@@ -337,7 +337,7 @@ def execSt1 {OsExt VmExt : Type} [VmMeta VmExt]
         go k (e + 1) (curAddr + step) curMem
   match go lanes 0 addr s.mem with
   | none => s.setStatus (.Exception "permission fault")
-  | some m' => (s.setMem m').advancePC
+  | some m' => (s.storeMem m').advancePC
 
 /-- Shared `LD1RQ*` execution (load 128-bit quadword predicated by low 16 bits of `Pg`, then
     replicate across all `vlQuads` quadwords of `Zt`). -/
@@ -436,7 +436,7 @@ def execStN {OsExt VmExt : Type} [VmMeta VmExt]
       | some (m', nextAddr) => goLane k (e + 1) nextAddr m'
   match goLane lanes 0 addr s.mem with
   | none => s.setStatus (.Exception "permission fault")
-  | some m' => (s.setMem m').advancePC
+  | some m' => (s.storeMem m').advancePC
 
 /-- Build a `PTRUE` predicate register value with the lowest `count` lanes active. -/
 def evalPtrue (es : SveElemSize) (lanes count : Nat) : BitVec 256 :=
@@ -785,7 +785,7 @@ def execMemOrCtrl? {OsExt VmExt : Type} [VmMeta VmExt] (op : SveInstr)
         some (s.setStatus (.Exception "permission fault"))
       else
         let m' := writeMemZ s.mem addr (s.readZReg zt) s.sve.vlBytes
-        some ((s.setMem m').advancePC)
+        some ((s.storeMem m').advancePC)
 
   | .ldrP pt rn imm9 =>
     if rn == 31#5 && !s.spAligned then
@@ -809,7 +809,7 @@ def execMemOrCtrl? {OsExt VmExt : Type} [VmMeta VmExt] (op : SveInstr)
         some (s.setStatus (.Exception "permission fault"))
       else
         let m' := writeMemP s.mem addr (s.readPReg pt) s.sve.plBytes
-        some ((s.setMem m').advancePC)
+        some ((s.storeMem m').advancePC)
 
   | .ld1Imm kind es msz signed pg rn zt imm4 =>
     match kind with
@@ -1013,7 +1013,7 @@ def execMemOrCtrl? {OsExt VmExt : Type} [VmMeta VmExt] (op : SveInstr)
             goScatterSV k (e + 1) m
       match goScatterSV lanes 0 s.mem with
       | .error msg => some (s.setStatus (.Exception msg))
-      | .ok m'     => some ((s.setMem m').advancePC)
+      | .ok m'     => some ((s.storeMem m').advancePC)
 
   | .st1ScatterVecImm is64 msz pg zn zt imm5 =>
     let es : SveElemSize := if is64 then .D64 else .S32
@@ -1040,7 +1040,7 @@ def execMemOrCtrl? {OsExt VmExt : Type} [VmMeta VmExt] (op : SveInstr)
           goScatterVI k (e + 1) m
     match goScatterVI lanes 0 s.mem with
     | .error msg => some (s.setStatus (.Exception msg))
-    | .ok m'     => some ((s.setMem m').advancePC)
+    | .ok m'     => some ((s.storeMem m').advancePC)
 
   | .prf _ =>
     some s.advancePC

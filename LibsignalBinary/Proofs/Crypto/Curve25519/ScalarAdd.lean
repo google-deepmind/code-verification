@@ -589,7 +589,9 @@ theorem scalar_ref_add_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           refine Entails.trans (by unfold cst16PtsTo1; sep_perm : _ ⊢
             ptsToUninit sret 32 ∗ cst16PtsTo2 ext.symAddr ∗
               (ptsTo x0 dqA a ∗ ptsTo x1 dqB b ∗ cst16PtsTo1 ext.symAddr)) ?_
-          exact Entails.trans ref_add_pack (wpRefBlk_mono (by sep_cancel)))
+          exact Entails.trans ref_add_pack (wpRefBlk_mono (by
+            dsimp only [s0, s1, s2, s3, s4, mask, d, d0, d1, d2, d3, d4, u, t0, t1, t2, t3, t4, sa, sb]
+            sep_cancel)))
     (by simp [callees, Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk]; rfl)
     (by omega)
   simpa [callees, Arm64ExtCallee.envCtxOf_symAddr, Arm64ExtCallee.symAddrOf,

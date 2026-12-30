@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` & `.rodata` Templates for LLVM 22 `libc++` `hash.cpp`
@@ -362,25 +361,28 @@ theorem atomVeneersLoaded_of_nextPrime_match {real : CodeAtom} {pl : LinkPlaceme
   obtain ⟨⟨_, hRels⟩, _⟩ := hMatch
   let idMap := hashIdMap real.id smallPrimesId indicesId overflowStrId
   let symMap := hashSymMap throwOverflowSym
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
-  have hmem' : remapReloc0 idMap symMap r ∈ real.relocs := by
+  unfold AtomVeneersLoaded
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, hven⟩ => ?_
+  let r' := remapReloc0 idMap symMap r
+  have hmem' : r' ∈ real.relocs := by
     rw [hRels]; exact List.mem_map_of_mem hmem
-  have hkind' : (remapReloc0 idMap symMap r).kind = .call26 ∨
-      (remapReloc0 idMap symMap r).kind = .jump26 := by
-    simpa [remapReloc0, remapReloc0For] using hkind
-  have hven' : pl.veneerAt real.id (remapReloc0 idMap symMap r).offset = some v := by
-    simpa [pullPlacement0, hashIdMap, nextPrimeCanonAtom, remapReloc0, remapReloc0For] using hven
+  have hkind' : r'.kind = .call26 ∨ r'.kind = .jump26 := by
+    simpa [r', remapReloc0, remapReloc0For] using hkind
+  have hven' : pl.veneerAt real.id r'.offset = some v := by
+    simpa [r', pullPlacement0, hashIdMap, nextPrimeCanonAtom, remapReloc0, remapReloc0For] using hven
   have hres : (pullPlacement0 pl idMap symMap).resolveTarget r.target r.addend =
-      pl.resolveTarget (remapReloc0 idMap symMap r).target (remapReloc0 idMap symMap r).addend := by
-    simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
+      pl.resolveTarget r'.target r'.addend := by
+    simp [r', pullPlacement0_resolveTarget, remapReloc0For]
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  refine Entails.trans (sepForall_elim _ r') ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
+  refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+  refine Entails.trans
+    (sepConj_mono_right _
+      (pure_intro (φ := r' ∈ real.relocs ∧ (r'.kind = .call26 ∨ r'.kind = .jump26) ∧
+        pl.veneerAt real.id r'.offset = some v) ⟨hmem', hkind', hven'⟩)) ?_
+  exact sepImp_elim Entails.rfl
 
 /-- Transport `RODataAtomLoaded real pl` onto `RODataAtomLoaded smallPrimesCanonAtom`. -/
 theorem roDataAtomLoaded_of_smallPrimes_match {real : ObjDataAtom} {pl : LinkPlacement}

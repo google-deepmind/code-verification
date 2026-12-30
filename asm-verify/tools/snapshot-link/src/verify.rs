@@ -282,7 +282,7 @@ pub fn check_images(
                     ));
                     break;
                 }
-                page_owner.insert(pg, (idx, flags));
+                page_owner.insert(pg, (idx, flags.0));
                 pg += PAGE;
             }
         }
@@ -483,8 +483,8 @@ pub fn check_images(
                 for off in o..o + n {
                     let a = base + off;
                     ro_pages.insert(a & !(PAGE - 1));
-                    let flags = seg_of(a).map(|p| p.p_flags(e) & rwx);
-                    if flags != Some(PF_R) && bad_ro.is_none() {
+                    let flags = seg_of(a).map(|p| (p.p_flags(e) & rwx).0);
+                    if flags != Some(PF_R.0) && bad_ro.is_none() {
                         bad_ro = Some((a, flags));
                     }
                     if let Some(p) = seg_of(a)
@@ -512,8 +512,8 @@ pub fn check_images(
                 }
                 let a = base + off;
                 rw_pages.insert(a & !(PAGE - 1));
-                let flags = seg_of(a).map(|p| p.p_flags(e) & rwx);
-                if flags != Some(PF_R | PF_W) && bad_rw.is_none() {
+                let flags = seg_of(a).map(|p| (p.p_flags(e) & rwx).0);
+                if flags != Some((PF_R | PF_W).0) && bad_rw.is_none() {
                     bad_rw = Some((a, flags));
                 }
             }
@@ -521,8 +521,8 @@ pub fn check_images(
                 for off in *o..*o + *sz {
                     let a = base + off;
                     rw_pages.insert(a & !(PAGE - 1));
-                    let flags = seg_of(a).map(|p| p.p_flags(e) & rwx);
-                    if flags != Some(PF_R | PF_W) && bad_rw.is_none() {
+                    let flags = seg_of(a).map(|p| (p.p_flags(e) & rwx).0);
+                    if flags != Some((PF_R | PF_W).0) && bad_rw.is_none() {
                         bad_rw = Some((a, flags));
                     }
                 }
@@ -538,8 +538,8 @@ pub fn check_images(
                 let g_end = (got_addr + 8 * li.got.len() as u64 + PAGE - 1) & !(PAGE - 1);
                 for a in g_start..g_end {
                     ro_pages.insert(a & !(PAGE - 1));
-                    let flags = seg_of(a).map(|p| p.p_flags(e) & rwx);
-                    if flags != Some(PF_R) && bad_got.is_none() {
+                    let flags = seg_of(a).map(|p| (p.p_flags(e) & rwx).0);
+                    if flags != Some(PF_R.0) && bad_got.is_none() {
                         bad_got = Some((a, flags));
                     }
                     if let Some(p) = seg_of(a)
@@ -621,7 +621,7 @@ pub fn check_images(
             }
             if li.data_end() > li.data_off {
                 match seg_of(data_addr) {
-                    Some(p) if p.p_flags(e) & PF_X == 0 => {}
+                    Some(p) if (p.p_flags(e).0 & PF_X.0) == 0 => {}
                     _ => errs_im.push(format!(
                         "image data at {data_addr:#x} is not in a non-executable PT_LOAD"
                     )),
@@ -629,7 +629,7 @@ pub fn check_images(
             }
             if !li.got.is_empty() {
                 match seg_of(got_addr) {
-                    Some(p) if p.p_flags(e) & PF_X == 0 => {}
+                    Some(p) if (p.p_flags(e).0 & PF_X.0) == 0 => {}
                     _ => errs_im.push(format!(
                         "image GOT at {got_addr:#x} is not in a non-executable PT_LOAD"
                     )),
@@ -691,8 +691,8 @@ pub fn check_images(
     let has_tls_phdr = phdrs.iter().any(|p| p.p_type(e) == PT_TLS);
     for s in elf.sections() {
         let name = s.name().unwrap_or("?");
-        if let SectionFlags::Elf { sh_flags } = s.flags()
-            && sh_flags & u64::from(SHF_TLS) != 0
+        if let SectionFlags::Elf { sh_flags, .. } = s.flags()
+            && (sh_flags.0 & SHF_TLS.0) != 0
             && s.size() > 0
             && !has_tls_phdr
         {
@@ -733,7 +733,7 @@ pub fn check_std_elf_exempting_for_arch(
     const USER_SPACE_LIMIT_AARCH64: u64 = 1u64 << 48;
     // Matches `X86.Trusted.Syscalls.Include.Uapi.X86_USER_VA_LIMIT` (`2^47 - 4096`).
     const USER_SPACE_LIMIT_X86_64: u64 = (1u64 << 47) - PAGE;
-    const PT_AARCH64_MEMTAG_MTE: u32 = 0x7000_0002;
+    const PT_AARCH64_MEMTAG_MTE: object::elf::ProgramType = object::elf::ProgramType(0x7000_0002);
 
     let (expected_machine, machine_name, user_space_limit, va_label, entry_align, entry_min_bytes) =
         match arch {
@@ -795,7 +795,7 @@ pub fn check_std_elf_exempting_for_arch(
             PT_INTERP => bail!("std ELF check failed: PT_INTERP segment is forbidden"),
             PT_GNU_STACK => {
                 ensure!(
-                    p.p_flags(e) & PF_X == 0,
+                    (p.p_flags(e).0 & PF_X.0) == 0,
                     "std ELF check failed: executable PT_GNU_STACK segment is forbidden"
                 );
             }
@@ -849,9 +849,9 @@ pub fn check_std_elf_exempting_for_arch(
                     "std ELF check failed: PT_LOAD[{idx}] [{vaddr:#x}, {page_end:#x}) exceeds {va_label} user address space"
                 );
 
-                let r = flags & PF_R != 0;
-                let w = flags & PF_W != 0;
-                let x = flags & PF_X != 0;
+                let r = (flags.0 & PF_R.0) != 0;
+                let w = (flags.0 & PF_W.0) != 0;
+                let x = (flags.0 & PF_X.0) != 0;
                 ensure!(
                     r || w || x,
                     "std ELF check failed: PT_LOAD[{idx}] has no R/W/X permissions"

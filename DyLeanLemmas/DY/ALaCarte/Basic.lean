@@ -47,4 +47,46 @@ theorem DY.ALaCarte.Container.PartialFun.combine_apply
   unfold _root_.DY.ALaCarte.Container.PartialFun.combine
   rfl
 
+theorem DY.ALaCarte.Container.pack_val
+    (f : Type → Type) {g : Type → Type}
+    [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
+    [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
+    (x : f (DY.ALaCarte.ContainerFor g)) :
+    (DY.ALaCarte.Container.pack f x).val =
+      { id := (DY.ALaCarte.Representable.toRepr (DY.ALaCarte.SubFunctorTC.inj (g := g) x)).id,
+        data := (DY.ALaCarte.Representable.toRepr (DY.ALaCarte.SubFunctorTC.inj (g := g) x)).data,
+        as := (DY.ALaCarte.Representable.toRepr (DY.ALaCarte.SubFunctorTC.inj (g := g) x)).as.toArray.unattach } := by
+  rfl
+
+theorem DY.ALaCarte.SubFunctorTC.inj_refl {f : Type → Type} [DY.ALaCarte.FunctorSizeOf f]
+    {a : Type} (x : f a) :
+    DY.ALaCarte.SubFunctorTC.inj (f := f) (g := f) x = x := by
+  rfl
+
+theorem DY.ALaCarte.SubFunctorTC.inj_step {f g h : Type → Type}
+    [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g] [DY.ALaCarte.FunctorSizeOf h]
+    [DY.ALaCarte.SubFunctor f g] [DY.ALaCarte.SubFunctorTC g h]
+    {a : Type} (x : f a) :
+    DY.ALaCarte.SubFunctorTC.inj (f := f) (g := h) x =
+      DY.ALaCarte.SubFunctorTC.inj (f := g) (g := h)
+        (DY.ALaCarte.SubFunctor.inj (f := f) (g := g) x) := by
+  rfl
+
+theorem DY.ALaCarte.FunctorUnion.inj_eq {a : Type} [DecidableEq a]
+    {fs : a → Type → Type} [∀ id, DY.ALaCarte.FunctorSizeOf (fs id)] (id : a)
+    {t : Type} (x : fs id t) :
+    DY.ALaCarte.SubFunctor.inj (f := fs id) (g := DY.ALaCarte.FunctorUnion fs) x =
+      { id := id, val := x } := by
+  rfl
+
+theorem DY.ALaCarte.FunctorUnion.toRepr_eq {a : Type}
+    {fs : a → Type → Type} [∀ id, DY.ALaCarte.FunctorSizeOf (fs id)]
+    [∀ id, DY.ALaCarte.Representable (fs id)]
+    {t : Type} (x : DY.ALaCarte.FunctorUnion fs t) :
+    DY.ALaCarte.Representable.toRepr x =
+      { id := { idHead := x.id, idTail := (DY.ALaCarte.Representable.toRepr (f := fs x.id) x.val).id },
+        data := (DY.ALaCarte.Representable.toRepr (f := fs x.id) x.val).data,
+        as := (DY.ALaCarte.Representable.toRepr (f := fs x.id) x.val).as } := by
+  rfl
+
 end

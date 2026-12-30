@@ -1931,6 +1931,34 @@ theorem liftFnAtom_abi_sound_withMaxCalleeStack (mcs : Nat) (hctx : ctx ⊢ Code
   liftFnAtom_abi_sound atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } }
     fn callees abiSpec argCount retCount hctx (checkFnDecompiled_withMaxCalleeStack mcs hdec)
     (allBlockIn64_withMaxCalleeStack mcs hall64) hentryBin hlocs hrets hstack honly hcallees hok hret hcallAddr
+/-- LSE-enabled variant of `liftFnAtom_abi_sound` requiring `ctx ⊢ cpuLse` (`FEAT_LSE`). -/
+theorem liftFnAtom_abi_sound_lse (hctx : ctx ⊢ CodeAtomLoaded atom pl) (hlse : ctx ⊢ cpuLse)
+    (hdec : checkFnDecompiledLse atom m hints fn flavor = true)
+    (hall64 : hints.allBlockIn64 = true) (hentryBin : hints.blockIns[m.entry]? = some entryBin)
+    (hlocs : entryBin.ssaLocs = abiEntryLocs argCount) (hrets : hints.retRegs = abiRetRegs retCount)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyArgsRets argCount retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms flavor m.symSimdSigs)
+    (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec)) (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor :=
+  liftFnAtom_sound_lse atom m hints fn callees (abiCallSpec argCount retCount abiSpec) abiSpec entryBin
+    hctx hlse hdec hall64 hentryBin hcallees (fnAbiBridge_of_only hlocs hrets hstack honly hret) hok hcallAddr
+/-- LSE-enabled variant of `liftFnAtom_abi_sound_withMaxCalleeStack` requiring `ctx ⊢ cpuLse` (`FEAT_LSE`). -/
+theorem liftFnAtom_abi_sound_withMaxCalleeStack_lse (mcs : Nat) (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hlse : ctx ⊢ cpuLse) (hdec : checkFnDecompiledLse atom m hints fn flavor = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin) (hlocs : entryBin.ssaLocs = abiEntryLocs argCount)
+    (hrets : hints.retRegs = abiRetRegs retCount) (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyArgsRets argCount retCount abiSpec) (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms flavor m.symSimdSigs)
+    (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec)) (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor :=
+  liftFnAtom_abi_sound_lse atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } }
+    fn callees abiSpec argCount retCount hctx hlse (checkFnDecompiledLse_withMaxCalleeStack mcs hdec)
+    (allBlockIn64_withMaxCalleeStack mcs hall64) hentryBin hlocs hrets hstack honly hcallees hok hret hcallAddr
 theorem liftFnAtom_abi_sound_alloca (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hdec : checkFnDecompiled atom m hints fn flavor = true)
     (hall64 : hints.allBlockIn64 = true) (hentryBin : hints.blockIns[m.entry]? = some entryBin)

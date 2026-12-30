@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Protocol.DefsLayout
 import GeneratedLean.VDec.CliV5SpqrDropOptPbCt1SentDecomp
 import GeneratedLean.VDec.CliV5SpqrDropPbChainDecomp
 import GeneratedLean.VDec.CliV5SpqrDropOptPbPolyEncDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet` Protobuf SPQR Drop Glues (`Cli.SpqrSendDropPb`)
@@ -39,6 +40,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendDropPb
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_uninit_of_full)
 open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)

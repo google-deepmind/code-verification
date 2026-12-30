@@ -15,7 +15,6 @@ public import ProofLib.Arm64.Core.ObjUnit
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Libcxx.Generated.StdIterSwapMov64Sp3Decomp
 import VerifiedLibraries.Libcxx.Generated.StdDestructNMov64Sp3Decomp

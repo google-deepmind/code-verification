@@ -704,7 +704,7 @@ theorem test_adrp_add_symAddr_check :
     checkL0L1 (arm64CheckData .traced testCcTable aluHints adrpAddMcfg) adrpAddMcfg adrpAddFn = true := by
   decide +kernel
 
--- LDXR X0, [X0] → Op.loadAtm
+-- LDXR X0, [X0] → Op.loadExcl
 private def ldxrMcfg : MachCFG Instr :=
   { entry := 0
     blocks :=
@@ -717,12 +717,54 @@ private def ldxrFn : V4Fn :=
     entry := 0
     blocks :=
       [ { params := [.int .w64, .int .w64]
-          ops := natAlignAssertOps 1 .X64 ++ [ .loadAtm .w64 .acquire 5 ]
+          ops := natAlignAssertOps 1 .X64 ++ [ .loadExcl .w64 .acquire 5 ]
           term := .ret [0] } ] }
 
-theorem test_ldxr_loadAtm_traced_check :
+theorem test_ldxr_loadExcl_traced_check :
     checkL0L1 (arm64CheckData .traced testCcTable aluHints ldxrMcfg) ldxrMcfg ldxrFn = true := by
   decide +kernel
+
+-- Monitor-tracked LDXR + STXR pair (`arm64CheckDataMon`)
+private def llscMcfg : MachCFG Instr :=
+  { entry := 0
+    blocks :=
+      [ mkTestBlock 0xa200#64
+          [ .ldxr .X64 true x0r x0r,
+            .stxr .X64 true x0r x1r x0r,
+            .ret x30r ] ] }
+
+private def llscFn : V4Fn :=
+  { cc := 0
+    entry := 0
+    blocks :=
+      [ { params := [.int .w64, .int .w64]
+          ops :=
+            natAlignAssertOps 1 .X64 ++
+            [ .loadExcl .w64 .acquire 5 ] ++
+            natAlignAssertOps 5 .X64 ++
+            [ .storeExcl .w64 .release 9 4,
+              .pure (.const .w64 0#64) [],
+              .pure (.const .w64 1#64) [],
+              .pure (.select (.int .w64)) [2, 1, 0] ]
+          term := .ret [0] } ] }
+
+theorem test_llsc_mon_check :
+    checkL0L1 (arm64CheckDataMon .erased testCcTable aluHints llscMcfg) llscMcfg llscFn = true := by
+  decide +kernel
+
+theorem test_llsc_mon_sound (cfg : Arm64CallCfg)
+    (envCtx : Arm64EnvCtx) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (args : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State) :
+    (l1Ctx arm64L0Machine .erased (arm64CfgCtx .erased llscMcfg) ∗
+      L1EntryRel arm64L0Machine .erased cfg aapcs64Default fs args tr s ∗
+      wpFnTermM arm64V4Arch .erased envCtx cfg llscFn fs.ab post tailPost onExit args) ⊢
+    arm64L0Machine.wpAtEff onExit 0xa200#64
+      (L1ExitRel arm64L0Machine .erased cfg aapcs64Default fs post tailPost) :=
+  arm64_l0ToL1_sound_of_check_term_mon .erased testCcTable aluHints llscMcfg llscFn
+    test_llsc_mon_check aapcs64Default rfl envCtx cfg fs post tailPost onExit args tr s
+    (mkTestBlock 0xa200#64 [ .ldxr .X64 true x0r x0r, .stxr .X64 true x0r x1r x0r, .ret x30r ]) rfl
 
 -- STXR W2, X1, [X0] → Op.storeExcl
 private def stxrSt : Arm64StepState :=

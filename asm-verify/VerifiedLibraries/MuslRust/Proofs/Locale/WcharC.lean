@@ -35,7 +35,6 @@ Placement-generic AtomSep `AbiCallOk` proofs for musl 1.2.5's C-locale
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

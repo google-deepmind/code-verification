@@ -12,21 +12,41 @@ module
 public import VerifiedLibraries.Mallocng.Generated.V4.NontrivialFreeV4
 public import VerifiedLibraries.Mallocng.Proofs.Inv
 public import VerifiedLibraries.Mallocng.Proofs.CcTable
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 
-public section
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 
 set_option autoImplicit false
+
+public section
 
 namespace VerifiedLibraries.Mallocng.V4
 
 open VerifiedLibraries.Mallocng.CcTable
 
-open Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 ProofLib.V4 ProofLib.Arm64.V4
+open Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 @[expose] def nfSelfSym : SymId := 0
 @[expose] def nfCtxSym : SymId := 1
 @[expose] def nfScSym : SymId := 2
+
+@[expose] def nfMidFn : MidFn :=
+  { fn := nontrivialFreeFn
+    cc := ccId2_2
+    abPred := FrameChunksAbLayout 32 nontrivialFreeHints.chunks }
+
+@[expose] def nfProg : MidProg :=
+  MidProg.add MidProg.empty nfSelfSym nfMidFn
+
+@[expose] def nfEnvCtx (pl : LinkPlacement) : Arm64EnvCtx :=
+  { symAddr := fun s =>
+      if s = nfCtxSym then pl.atomAddr malloc_contextAtom.id
+      else if s = nfScSym then pl.atomAddr malloc_size_classesAtom.id
+      else pl.atomAddr nontrivial_freeAtom.id
+    calls := fun _ _ _ => False
+    callsInd := fun _ _ _ => False
+    callConvs := mallocngCallConvs }
 
 abbrev nfFnBlocks0 : List V4Block := nontrivialFreeFn.blocks.take 18
 abbrev nfFnBlocks1 : List V4Block := (nontrivialFreeFn.blocks.drop 18).take 18
@@ -47,6 +67,18 @@ private theorem cc2_2_preserves_aapcs64 :
 private theorem nontrivialFree_noTls : fnUsesTlsBase nontrivialFreeFn = false := by
   decide +kernel
 
+private theorem nontrivialFree_noSvc : fnUsesSyscall nontrivialFreeFn = false := by
+  decide +kernel
+
+private theorem nontrivialFree_llscBlocksOk :
+    checkArm64AtomLlscBlocks nontrivial_freeAtom mallocngCallConvs nontrivialFreeHints nontrivialFreeFn = true := by
+  decide +kernel
+
+private theorem nontrivialFree_staticMonOk :
+    V5Helpers.fnStaticMonOk nontrivialFreeFn
+      (fun b => (V5Helpers.inferEntryMonList nontrivialFreeFn)[b]?.join) = true := by
+  decide +kernel
+
 theorem nontrivialFree_lower {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {envCtx : Arm64EnvCtx} {maxCalleeStack : Nat}
     (hpl : MallocngPlacement pl)
@@ -61,11 +93,14 @@ theorem nontrivialFree_lower {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr nontrivial_freeAtom.id) ctx envCtx cc2_2
       (32 + maxCalleeStack) .sysv
       (FrameChunksAbLayout 32 nontrivialFreeHints.chunks) nontrivialFreeFn := by
-  refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls onExit nontrivial_freeAtom pl ctx
+  refine V5Helpers.arm64AbiLowerSoundTermNoTpidrWith_of_mon
+    (fun b => (V5Helpers.inferEntryMonList nontrivialFreeFn)[b]?.join) nontrivialFree_staticMonOk ?_
+  refine arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith_noTls onExit nontrivial_freeAtom pl ctx
     mallocngCallConvs cc2_2 nontrivialFreeHints nontrivialFreeFn envCtx
-    maxCalleeStack (fun _ => maxCalleeStack) rfl cc2_2_preserves_aapcs64 nontrivialFree_noTls hCode
+    maxCalleeStack (fun _ => maxCalleeStack) rfl cc2_2_preserves_aapcs64 hCode
     (atomVeneersLoaded_nontrivial_free pl ctx) nontrivialFree_check_ok
-    (fun _ _ => Nat.le_refl _) ?_ ?_
+    nontrivialFree_noTls nontrivialFree_noSvc
+    (fun _ _ => Nat.le_refl _) ?_ ?_ (hMonOk := nontrivialFree_llscBlocksOk)
   · intro desc calleeCc sig spec hmem hcc hsig hcall
     simp only [nontrivialFreeHints, List.mem_singleton] at hmem
     subst hmem
@@ -89,6 +124,28 @@ theorem nontrivialFree_lower {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     · simp only [LinkPlacement.resolveTarget]
       change envCtx.symAddr nfScSym + 0#64 = pl.symAddr "__malloc_size_classes" + 0#64
       rw [hScAddr, hpl.sym_size_classes]
+
+theorem nontrivialFree_progLinkedDepth {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hpl : MallocngPlacement pl)
+    (hCode : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl) :
+    Arm64ProgLinkedDepth onExit ctx nfProg (nfEnvCtx pl) (fun d _ => d * 32) .sysv where
+  extSound _ _ _ _ _ _ _ hCall _ _ := False.elim hCall
+  fnLower d s mf cc envCtx hLk hCc hSym _ _ hEnv := by
+    by_cases hEq : s = nfSelfSym
+    · subst hEq
+      rw [nfProg, MidProg.lookup_add_eq] at hLk; cases hLk
+      have hCcEq : cc = cc2_2 := Option.some.inj (hCc.symm.trans rfl)
+      subst hCcEq
+      have hStack : 32 + d * 32 = (d + 1) * 32 := by omega
+      rw [← hStack]
+      exact nontrivialFree_lower hpl hCode
+        (by rw [hSym]; rfl) (by rw [hSym]; rfl)
+        (fun sig spec hSig hCall => by
+          have h := hEnv nfSelfSym ccId2_2 cc2_2 sig spec rfl hSig hCall
+          exact h)
+    · rw [nfProg, MidProg.lookup_add_ne _ _ hEq, MidProg.lookup_empty] at hLk
+      cases hLk
 
 end VerifiedLibraries.Mallocng.V4
 

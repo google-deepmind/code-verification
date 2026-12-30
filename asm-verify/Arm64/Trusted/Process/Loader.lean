@@ -98,9 +98,10 @@ abbrev parse (bytes : List (BitVec 8)) : Except String ElfImage :=
     - Maps all `PT_LOAD` segments and the populated stack frame `[sp, stackTop)` via
       `Snapshot.loadCellAt`, and zero-maps `[stackTop - stackSize, sp)` via `Mem.mapZero`.
     - Sets `pc = img.entry`, `sp` to the 16-byte-aligned initial stack pointer, zeroes `regs` and
-      `vregs`, configures `sve` at vector length `inputs.init.sveVl`, and populates `brkStart`,
-      `brk`, `physMemAvail`, `fs`, `exclFails`, `sigMask`, and `sigPending`. -/
-def loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String Arm64.State := do
+      `vregs`, installs `cpu` and configures `sve` at vector length `cpu.sveVl`, and populates
+      `brkStart`, `brk`, `physMemAvail`, `fs`, `exclFails`, `sigMask`, and `sigPending`. -/
+def loadState (img : ElfImage) (inputs : ProcessInputs := {})
+    (cpu : CpuProfile := .baseline) : Except String Arm64.State := do
   if !img.WellFormed then
     .error "ElfImage.loadState: image is not WellFormed"
   if inputs.dirs.any (fun d => hasLeadingSlash d || hasDotDot d) then
@@ -125,6 +126,7 @@ def loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String Ar
   let mappedStackSize :=
     if inputs.init.rlimits.rlimAs.isSome then initStackMapped else inputs.init.stackSize
   let stackLo := inputs.init.stackTop.toNat - mappedStackSize
+  let initStackFloor := inputs.init.stackTop.toNat - initStackMapped
   let stackBase := BitVec.ofNat 64 stackLo
   let baseMem : Memory := ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
   let mem := baseMem.mapZero stackBase mappedStackSize
@@ -139,7 +141,9 @@ def loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String Ar
     fpcr         := 0#32
     tbi0         := true
     exclFails    := inputs.init.exclFails
-    sve          := SveState.ofVlLen inputs.init.sveVl.toVlLen
+    exclMon      := none
+    cpu          := cpu
+    sve          := SveState.ofVlLen cpu.sveVl.toVlLen
     status       := .Running
     os           := {
       brkStart     := img.brkStart
@@ -149,10 +153,11 @@ def loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String Ar
       totalVm      := initTotalVm
       dataVm       := ptLoadDataBytes
       dataSegBytes := ptLoadDataBytes
-      isStackByte  := fun a => decide (stackLo ≤ a.toNat ∧ a.toNat < inputs.init.stackTop.toNat)
+      isStackByte    := fun a => decide (stackLo ≤ a.toNat ∧ a.toNat < inputs.init.stackTop.toNat)
+      initStackFloor := initStackFloor
       fs           := initFsState inputs
       trace        := []
-      sigMask      := 0#64
+      sigMask      := inputs.init.initSigMask &&& ~~~0x40100#64
       sigPending   := 0#64
     } }
 
@@ -165,8 +170,9 @@ export AsmCore.Process.ElfImage (WellFormedFor parseFor WellFormed parse loadSta
 end ElfImage
 
 /-- Parse raw ELF64 `ET_EXEC` bytes (`List (BitVec 8)`) and load the initial process `State`. -/
-def loadElf (elfBytes : List (BitVec 8)) (inputs : ProcessInputs := {}) : Except String State := do
+def loadElf (elfBytes : List (BitVec 8)) (inputs : ProcessInputs := {})
+    (cpu : CpuProfile := .baseline) : Except String State := do
   let img ← ElfImage.parse elfBytes
-  img.loadState inputs
+  img.loadState inputs cpu
 
 end Arm64.Process

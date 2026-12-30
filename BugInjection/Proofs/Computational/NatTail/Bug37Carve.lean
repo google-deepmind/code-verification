@@ -344,8 +344,7 @@ private theorem parseProgramHeader_mono {bytes : List (BitVec 8)}
     · cases h'; exact fun _ hr => hr
     by_cases h1 : (listReadU32LE ph 0 == 1) = true
     · rw [ite_eq_left h1] at h
-      rcases except_ite_pure_ok h with h' | h
-      · cases h'; exact fun _ hr => hr
+      replace h := except_ite_err_ok h
       replace h := except_do_guard_ok h
       replace h := except_do_guard_ok h
       replace h := except_do_guard_ok h
@@ -1064,6 +1063,23 @@ theorem bug37_carve_static_ro {img : ElfImage} {inputs : ProcessInputs} {s0 s0_r
   rw [← memPool_eq_R4 hparse hload hm] at h4
   rw [← memPool_eq_R5 hparse hload hm] at h5
   exact Entails.trans (memPool_split6 s0_ro.mem)
+    (bupd_pair (bupd_pair (bupd_pair h0 h1) (bupd_pair h2 h3)) (bupd_pair h4 h5))
+
+/-- Real-memory static carving theorem on `s0` (loaded directly from `img`) for
+`Natural/Bug37` `mutantCliElfBytes`, yielding the exact same `bug37RoLoadedCtx ∗ bug37RoWritableInit`. -/
+theorem bug37_carve_static_real {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (hparse : ElfImage.parse mutantCliElfBytes = Except.ok img)
+    (hload : ElfImage.loadState img inputs = Except.ok s0) :
+    memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
+      |==> (bug37RoLoadedCtx ∗ bug37RoWritableInit) := by
+  rw [staticRangeDom_zero_eq STACK_BASE_MIN]
+  have h0 := bug37_carve_R0 hparse hload
+  have h1 := bug37_carve_R1 hparse hload
+  have h2 := bug37_carve_R2 hparse hload
+  have h3 := bug37_carve_R3 hparse hload
+  have h4 := bug37_carve_R4 hparse hload
+  have h5 := bug37_carve_R5 hparse hload
+  exact Entails.trans (memPool_split6 s0.mem)
     (bupd_pair (bupd_pair (bupd_pair h0 h1) (bupd_pair h2 h3)) (bupd_pair h4 h5))
 
 /-! ## 4. Placement Aliasing (`bug37Pl`) and Rebinding -/

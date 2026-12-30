@@ -70,7 +70,8 @@ theorem dfracAgreeOptRel_op_own_one_frame_none {α : Type} {target v : α}
   | some p => exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l p.1 h.1.validN)
 theorem dataCellRel_mapped {m : Memory} {a : BitVec 64} {c : DataCellUR}
     (h : DataCellRel m a c) : (m.perm a).mapped = true := by
-  rcases c with (⟨⟨_ | _ | _⟩⟩ | _) | ⟨dq, _⟩ | _
+  rcases c with (⟨⟨_ | _ | _ | _⟩⟩ | _) | ⟨dq, _⟩ | _
+  · rw [h.1]; rfl
   · rw [h.1]; rfl
   · rw [h.1]; rfl
   · rw [h]; rfl
@@ -85,9 +86,10 @@ theorem dataCellRel_congr_cells {m m' : Memory} {a : BitVec 64} {c : DataCellUR}
   have hp : m'.perm a = m.perm a := by simp [Mem.perm, hcells]
   have hnlf : m'.isLazyFree a = m.isLazyFree a := by simp [Mem.isLazyFree, hcells]
   have hr8 : m'.read8 a = m.read8 a := by simp [Mem.read8, hcells]
-  rcases c with (⟨⟨_ | _ | _⟩⟩ | _) | ⟨dq, _⟩ | _
+  rcases c with (⟨⟨_ | _ | _ | _⟩⟩ | _) | ⟨dq, _⟩ | _
   · exact ⟨hp.trans h.1, hnlf.trans h.2⟩
   · exact ⟨hp.trans h.1, hnlf.trans h.2⟩
+  · exact ⟨hp.trans h.1, hr8.trans h.2.1, hnlf.trans h.2.2⟩
   · exact hp.trans h
   · exact False.elim h
   · obtain ⟨hdq, b, hag, h1, h2, h3⟩ := h
@@ -388,8 +390,8 @@ theorem linuxMemRel_stdin_stdioClosed {rem : List (BitVec 8)}
 theorem linuxMemRel_stdin_noClosedStdio {rem : List (BitVec 8)}
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdin rem)) :
     os.fs.hasClosedFreeStdioSlot = false := by
-  have hcl := linuxMemRel_stdin_stdioClosed hrel
-  simp [FsState.hasClosedFreeStdioSlot, FsState.isStdioClosed, hcl]
+  have hcl : os.fs.proc.stdioClosed = 0#3 := linuxMemRel_stdin_stdioClosed hrel
+  simp [FsState.hasClosedFreeStdioSlot, ProcFsState.isStdioClosed, hcl]
 theorem linuxMemRel_stdin_full {rem : List (BitVec 8)}
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdin rem)) :
     ∃ pos : Nat, os.fs.fds 0#64 = some (stdioStdinFd pos) ∧ os.fs.stdinPos = pos ∧
@@ -426,8 +428,8 @@ theorem linuxMemRel_stdinInteractive_noClosedStdio {pos : Nat} {avail : List (Bi
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragStdinInteractive pos avail queue kIn kOut kErr 0#3 allBytes)) :
     os.fs.hasClosedFreeStdioSlot = false := by
-  have hcl := (linuxMemRel_stdinInteractive_full hrel).2.2.2.1
-  simp [FsState.hasClosedFreeStdioSlot, FsState.isStdioClosed, hcl]
+  have hcl : os.fs.proc.stdioClosed = 0#3 := (linuxMemRel_stdinInteractive_full hrel).2.2.2.1
+  simp [FsState.hasClosedFreeStdioSlot, ProcFsState.isStdioClosed, hcl]
 theorem linuxMemRel_stdinInteractive_stdio12 {pos : Nat} {avail : List (BitVec 8)}
     {queue : List (List (BitVec 8))} {kIn kOut kErr : StdioKind} {closed : BitVec 3}
     {allBytes : Option (List (BitVec 8))}
@@ -469,21 +471,99 @@ theorem linuxMemRel_sigPending_eq {pend : BitVec 64}
 theorem linuxMemRel_vaSlots {f : LinuxMemFrag}
     (hrel : LinuxMemRel cfg m os f) : VaSlotsRelCore cfg m f.os.vaSlots := hrel.2.2.2.2.2.2.2.2.2.2.2.1
 
-theorem linuxMemRel_fd_eq {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
-    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) : fd ≠ 0#64 ∧ ✓ dq ∧ os.fs.fds fd = some entry := by
+theorem fdsEntryRel_exists_offset {fs : FsState} {fd : BitVec 64} {entry : FdEntry}
+    (h : FdsEntryRel fs fd entry) :
+    ∃ off', fs.fds fd = some { entry with offset := off' } := by
+  unfold FdsEntryRel at h
+  cases entry with
+  | mk ino accMode append cloexec nonblock offset kind dirSnapshot =>
+    cases kind with
+    | stdio => exact h
+    | _ => exact ⟨offset, h⟩
+
+theorem fdsEntryRel_congr {fs fs' : FsState} {fd : BitVec 64} {entry : FdEntry}
+    (heq : fs'.fds fd = fs.fds fd) (h : FdsEntryRel fs fd entry) :
+    FdsEntryRel fs' fd entry := by
+  unfold FdsEntryRel at h ⊢
+  cases entry with
+  | mk ino accMode append cloexec nonblock offset kind dirSnapshot =>
+    cases kind with
+    | stdio => obtain ⟨off', hoff'⟩ := h; exact ⟨off', heq.trans hoff'⟩
+    | _ => exact heq.trans h
+
+theorem linuxMemRel_fsOfdInv_of_hasFsRes {f : LinuxMemFrag}
+    (hhas : f.os.hasFsRes) (hrel : LinuxMemRel cfg m os f) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 hhas
+
+theorem linuxMemRel_fsOfdInv_of_fdOwn {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    ⟨fd, by by_cases h0 : fd = 0#64 <;> simp [LinuxMemFrag.fragFdOwn, h0]⟩)))))
+
+theorem linuxMemRel_fsOfdInv_of_fdCredit {k : Nat} (hk : 0 < k)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdCredit k)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inl hk)
+
+theorem linuxMemRel_fsOfdInv_of_stdin {rem : List (BitVec 8)}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdin rem)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inl rfl))
+
+theorem linuxMemRel_fsOfdInv_of_stdinInteractive {pos : Nat} {avail : List (BitVec 8)}
+    {queue : List (List (BitVec 8))} {kIn kOut kErr : StdioKind} {closed : BitVec 3}
+    {allBytes : Option (List (BitVec 8))}
+    (hrel : LinuxMemRel cfg m os
+      (LinuxMemFrag.fragStdinInteractive pos avail queue kIn kOut kErr closed allBytes)) :
+    FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inl rfl))
+
+theorem linuxMemRel_fsOfdInv_of_stdout {bs : List (BitVec 8)}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdout bs)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inl rfl)))
+
+theorem linuxMemRel_fsOfdInv_of_stderr {bs : List (BitVec 8)}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStderr bs)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+
+theorem linuxMemRel_fsOfdInv_of_channelTrace {evs : List StdioChannelEvent}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragChannelTrace evs)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inl rfl)))
+
+theorem linuxMemRel_fsOfdInv_of_fsEntries {dq : Iris.DFrac} {entries : FsPath → Option FsEntry}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFsEntries dq entries)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+
+theorem linuxMemRel_fsOfdInv_of_fsTree {dq : Iris.DFrac} {tree : FsTree}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFsTree dq tree)) : FsOfdInv os.fs :=
+  hrel.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+
+theorem linuxMemRel_fd_eq_rel {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) :
+    fd ≠ 0#64 ∧ ✓ dq ∧ FdsEntryRel os.fs fd entry := by
   have hne0 : fd ≠ 0#64 := fun h0 => by
-    subst h0; exact (hrel.2.2.2.2.2.1 0#64 (.discard, badAgreeFd) (by simp [LinuxMemFrag.fragFdOwn])).1.1 rfl
+    subst h0; exact (hrel.2.2.2.2.2.1.2 0#64 (.discard, badAgreeFd) (by simp [LinuxMemFrag.fragFdOwn])).1.1 rfl
   have hf : (LinuxMemFrag.fragFdOwn fd dq entry).os.fds fd = some (dq, Iris.toAgree ⟨entry⟩) := by
     simp [LinuxMemFrag.fragFdOwn, beq_eq_false_iff_ne.mpr hne0]
-  obtain ⟨_, hdq, e0, hag, hs0⟩ := hrel.2.2.2.2.2.1 fd _ hf
+  obtain ⟨_, hdq, e0, hag, hs0⟩ := hrel.2.2.2.2.2.1.2 fd _ hf
   cases Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) hag); exact ⟨hne0, hdq, hs0⟩
+
+theorem linuxMemRel_fd_eq {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) :
+    fd ≠ 0#64 ∧ ✓ dq ∧ FdsEntryRel os.fs fd entry :=
+  linuxMemRel_fd_eq_rel hrel
+
+theorem linuxMemRel_fd_eq_of_ne_stdio {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
+    (hne : entry.kind ≠ .stdio)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) :
+    fd ≠ 0#64 ∧ ✓ dq ∧ os.fs.fds fd = some entry := by
+  obtain ⟨hne0, hdq, hrelE⟩ := linuxMemRel_fd_eq_rel hrel
+  exact ⟨hne0, hdq, fdsEntryRel_eq_of_ne_stdio hne hrelE⟩
 
 theorem linuxMemRel_fd_lt_maxOpenFds {fd : BitVec 64} {dq : Iris.DFrac} {entry : FdEntry}
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd dq entry)) : fd.toNat < FsState.maxOpenFds := by
   have hne0 : fd ≠ 0#64 := (linuxMemRel_fd_eq hrel).1
   have hf : (LinuxMemFrag.fragFdOwn fd dq entry).os.fds fd = some (dq, Iris.toAgree ⟨entry⟩) := by
     simp [LinuxMemFrag.fragFdOwn, beq_eq_false_iff_ne.mpr hne0]
-  exact (hrel.2.2.2.2.2.1 fd _ hf).1.2
+  exact (hrel.2.2.2.2.2.1.2 fd _ hf).1.2
 
 theorem linuxMemRel_fsEntries_eq {dq : Iris.DFrac} {entries : FsPath → Option FsEntry}
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFsEntries dq entries)) : ✓ dq ∧ os.fs.entries = entries := by
@@ -514,6 +594,7 @@ theorem linuxMemRel_fsTree_fsStruct {dq : Iris.DFrac} {tree : FsTree}
 theorem linuxMemRel_allocFd_of_fdCredit (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdCredit 1)) :
     ∃ fd : Nat, (3 ≤ fd ∧ fd < FsState.maxOpenFds) ∧
       os.fs.allocFd = some (BitVec.ofNat 64 fd) ∧ os.fs.fds (BitVec.ofNat 64 fd) = none := by
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdCredit (by omega) hrel
   have hfc : 1 ≤ freeDynamicFds os.fs := linuxMemRel_fdCredit_le hrel
   unfold freeDynamicFds at hfc; let p := fun i : Nat => os.fs.fds (BitVec.ofNat 64 (i + 3)) == none
   cases hfind : (List.range (FsState.maxOpenFds - 3)).find? p with
@@ -527,14 +608,19 @@ theorem linuxMemRel_allocFd_of_fdCredit (hrel : LinuxMemRel cfg m os (LinuxMemFr
       cases hfd : os.fs.fds (BitVec.ofNat 64 (idx + 3)) <;> simp [p, hfd] at hp ⊢
     have hmax : FsState.maxOpenFds = 1024 := rfl
     refine ⟨idx + 3, ⟨by omega, by omega⟩, ?_, hnone⟩
-    unfold FsState.allocFd FsState.allocFdFrom
-    simp only [show ¬ (3 ≥ FsState.maxOpenFds) by omega, ↓reduceIte]
+    unfold FsState.allocFd ProcFsState.allocFdFrom
+    simp only [show ¬ (3 ≥ ProcFsState.maxOpenFds) by decide, ↓reduceIte]
+    have hbeq : ∀ fd, (os.fs.proc.fds fd == none) = (os.fs.fds fd == none) := fun fd => by
+      have hiff := fs_fds_eq_none_iff hinv fd
+      cases h1 : os.fs.proc.fds fd <;> cases h2 : os.fs.fds fd <;> simp_all
     have hpred : (fun i : Nat =>
-        (os.fs.fds (BitVec.ofNat 64 (i + 3)) == none) &&
-          (decide (i + 3 ≥ 3) || os.fs.isStdioClosed (BitVec.ofNat 64 (i + 3)))) = p := by
+        (os.fs.proc.fds (BitVec.ofNat 64 (i + 3)) == none) &&
+          (decide (i + 3 ≥ 3) || os.fs.proc.isStdioClosed (BitVec.ofNat 64 (i + 3)))) = p := by
       funext i
-      simp [p, show i + 3 ≥ 3 by omega]
-    rw [hpred, hfind]; rfl
+      simp [p, hbeq, show i + 3 ≥ 3 by omega]
+    rw [hpred]
+    change (Option.map (fun i => BitVec.ofNat 64 (i + 3)) ((List.range (FsState.maxOpenFds - 3)).find? p)) = _
+    rw [hfind]; rfl
 
 theorem allocFdFrom_zero_eq_allocFd_of_noClosed {fs : FsState}
     (hnc : fs.hasClosedFreeStdioSlot = false) :
@@ -542,11 +628,11 @@ theorem allocFdFrom_zero_eq_allocFd_of_noClosed {fs : FsState}
   unfold FsState.hasClosedFreeStdioSlot at hnc
   simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff] at hnc
   obtain ⟨⟨h0, h1⟩, h2⟩ := hnc
-  unfold FsState.allocFd FsState.allocFdFrom
-  have hmax : FsState.maxOpenFds = 1024 := rfl
-  simp only [show ¬ (0 ≥ FsState.maxOpenFds) by omega, show ¬ (3 ≥ FsState.maxOpenFds) by omega, ↓reduceIte]
-  have hrange : List.range (FsState.maxOpenFds - 0) =
-      0 :: 1 :: 2 :: (List.range (FsState.maxOpenFds - 3)).map (· + 3) := by
+  unfold FsState.allocFd FsState.allocFdFrom ProcFsState.allocFdFrom
+  have hmax : ProcFsState.maxOpenFds = 1024 := rfl
+  simp only [show ¬ (0 ≥ ProcFsState.maxOpenFds) by omega, show ¬ (3 ≥ ProcFsState.maxOpenFds) by omega, ↓reduceIte]
+  have hrange : List.range (ProcFsState.maxOpenFds - 0) =
+      0 :: 1 :: 2 :: (List.range (ProcFsState.maxOpenFds - 3)).map (· + 3) := by
     rw [hmax]
     have hsplit : ∀ n, List.range (n + 3) = 0 :: 1 :: 2 :: (List.range n).map (· + 3) := by
       intro n
@@ -560,11 +646,11 @@ theorem allocFdFrom_zero_eq_allocFd_of_noClosed {fs : FsState}
         · simp [List.getElem_cons_succ]
     exact hsplit 1021
   rw [hrange]
-  have hp0 : (fs.fds 0#64 == none && (decide (0 + 0 ≥ 3) || fs.isStdioClosed 0#64)) = false := by
+  have hp0 : (fs.proc.fds 0#64 == none && (decide (0 + 0 ≥ 3) || fs.proc.isStdioClosed 0#64)) = false := by
     rcases h0 with h | h <;> simp [h]
-  have hp1 : (fs.fds 1#64 == none && (decide (1 + 0 ≥ 3) || fs.isStdioClosed 1#64)) = false := by
+  have hp1 : (fs.proc.fds 1#64 == none && (decide (1 + 0 ≥ 3) || fs.proc.isStdioClosed 1#64)) = false := by
     rcases h1 with h | h <;> simp [h]
-  have hp2 : (fs.fds 2#64 == none && (decide (2 + 0 ≥ 3) || fs.isStdioClosed 2#64)) = false := by
+  have hp2 : (fs.proc.fds 2#64 == none && (decide (2 + 0 ≥ 3) || fs.proc.isStdioClosed 2#64)) = false := by
     rcases h2 with h | h <;> simp [h]
   simp only [List.find?_cons, Nat.add_zero, hp0, hp1, hp2, List.find?_map, Option.map_map]
   rfl
@@ -578,9 +664,10 @@ theorem linuxMemRel_of_os_same {os' : LinuxOsState} {f : LinuxMemFrag}
     (hch : stdioChannelTrace os'.trace = stdioChannelTrace os.trace)
     (hsa : os'.sigActions = os.sigActions) (hsas : os'.sigAltStack = os.sigAltStack)
     (hsm : os'.sigMask = os.sigMask) (hsp : os'.sigPending = os.sigPending)
-    (hrel : LinuxMemRel cfg m os f) : LinuxMemRel cfg m os' f := by
+    (hrel : LinuxMemRel cfg m os f)
+    (hstk : os'.isStackByte = os.isStackByte := by rfl) : LinuxMemRel cfg m os' f := by
   rcases hrel with ⟨hd, hc, ha, hbrkR, hphysR, hfdsR, hfdcR, hsiR, hsoR, hseR, hfsR, hvaR, hsaR, hsasR, hsmR, hspR⟩
-  refine ⟨hd, hc, ha, by show ExclOptRel (fun p => os'.brkStart = p.1 ∧ os'.brk = p.2) f.os.brk; rw [hbrkS, hbrk]; exact hbrkR,
+  refine ⟨hd, hc, hstk ▸ ha, by show ExclOptRel (fun p => os'.brkStart = p.1 ∧ os'.brk = p.2) f.os.brk; rw [hbrkS, hbrk]; exact hbrkR,
     hphys ▸ hphysR, hfs ▸ hfdsR, hfs ▸ hfdcR, ?_, ?_, ?_,
     ?_, hvaR, hsa ▸ hsaR, hsas ▸ hsasR, hsm ▸ hsmR, hsp ▸ hspR⟩
   · cases h : f.os.stdin with
@@ -623,11 +710,12 @@ theorem linuxMemRel_of_mem_same_perm {m' : Memory} {f f' : LinuxMemFrag}
     (hperm : ∀ a, m'.perm a = m.perm a) (hanon : ∀ a, m'.isAnon a = m.isAnon a)
     (hfr : KeepsFrozen m m') (hcode : f'.codeMem = f.codeMem) (hos : f'.os = f.os)
     (hdata : ∀ a c, f'.dataMem a = some c → DataCellRel m' a c) (hrel : LinuxMemRel cfg m os f) : LinuxMemRel cfg m' os f' := by
-  rcases hrel with ⟨_, hc, ha, hbrkR, hphysR, hfdsR, hfdcR, hsiR, hsoR, hseR, hfsR, hvaR, hsaR, hsasR, hsmR, hspR⟩
+  rcases hrel with ⟨_, hc, ha, hbrkR, hphysR, hfdsR, hfdcR, hsiR, hsoR, hseR, hfsR, hvaR, hsaR, hsasR, hsmR, hspR, hoomR, hmpR⟩
   exact ⟨hdata, hcode ▸ LinuxMem.codeMem_rel_of_keepsFrozen hfr hc,
-    hos ▸ fun a ag hag => let ⟨heq, han⟩ := ha a ag hag; ⟨heq, fun hmp => by rw [hanon]; exact han (by rwa [← hperm])⟩,
+    hos ▸ fun a ag hag => let ⟨heq, han, hns⟩ := ha a ag hag; ⟨heq, fun hmp => by rw [hanon]; exact han (by rwa [← hperm]), hns⟩,
     hos ▸ hbrkR, hos ▸ hphysR, hos ▸ hfdsR, hos ▸ hfdcR, hos ▸ hsiR, hos ▸ hsoR, hos ▸ hseR, hos ▸ hfsR,
-    hos ▸ LinuxMem.vaSlotsRelCore_congr_perm hperm hvaR, hos ▸ hsaR, hos ▸ hsasR, hos ▸ hsmR, hos ▸ hspR⟩
+    hos ▸ LinuxMem.vaSlotsRelCore_congr_perm hperm hvaR, hos ▸ hsaR, hos ▸ hsasR, hos ▸ hsmR, hos ▸ hspR, hos ▸ hoomR,
+    hos ▸ fun p => mappedPageOptRel_mono_mapped (fun a hm => by rw [hperm]; exact hm) (hmpR p)⟩
 
 private theorem linuxMemRel_upd_writeBytes_aux {addr : BitVec 64} {newBs : List (BitVec 8)} {fOld frame : LinuxMemFrag}
     (hcode : fOld.codeMem = fun _ => none) (hos : fOld.os = {}) (hlen64 : newBs.length ≤ 2 ^ 64)
@@ -732,24 +820,185 @@ theorem stdioChannelTrace_ofBytes_fd (fd : BitVec 64) (bs : List (BitVec 8)) :
   induction bs with
   | nil => rfl
   | cons _ _ ih => unfold stdioChannelTrace TraceEvent.ofBytes at ih ⊢; simp [ih]
+theorem fs_setFd_tree (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).tree = fs.tree := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_cwd (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).cwd = fs.cwd := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_umask (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).umask = fs.umask := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdioClosed (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdioClosed = fs.stdioClosed := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_isStdioClosed (fs : FsState) (fd k : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).isStdioClosed k = fs.isStdioClosed k := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdin (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdin = fs.stdin := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdinQueue (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdinQueue = fs.stdinQueue := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdinPos (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdinPos = fs.stdinPos := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdinKind (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdinKind = fs.stdinKind := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stdoutKind (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stdoutKind = fs.stdoutKind := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_stderrKind (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).stderrKind = fs.stderrKind := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+theorem fs_setFd_allStdin (fs : FsState) (fd : BitVec 64) (val : Option FdEntry) :
+    (fs.setFd fd val).allStdin = fs.allStdin := by
+  cases val with | none => rfl | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+
+theorem fs_setFdCloexec_tree (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).tree = fs.tree := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_cwd (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).cwd = fs.cwd := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_umask (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).umask = fs.umask := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdioClosed (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdioClosed = fs.stdioClosed := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_isStdioClosed (fs : FsState) (fd k : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).isStdioClosed k = fs.isStdioClosed k := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdin (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdin = fs.stdin := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdinQueue (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdinQueue = fs.stdinQueue := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdinPos (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdinPos = fs.stdinPos := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdinKind (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdinKind = fs.stdinKind := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stdoutKind (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stdoutKind = fs.stdoutKind := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_stderrKind (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).stderrKind = fs.stderrKind := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+theorem fs_setFdCloexec_allStdin (fs : FsState) (fd : BitVec 64) (c : Bool) :
+    (fs.setFdCloexec fd c).allStdin = fs.allStdin := by
+  unfold FsState.setFdCloexec; cases fs.proc.fds fd <;> rfl
+
+private theorem fsViewRel_congr {os os' : LinuxOsState}
+    {o : Option (Iris.DFrac × Iris.Agree (DiscreteVal FsView))}
+    (htree : os'.fs.tree = os.fs.tree) (hcwd : os'.fs.cwd = os.fs.cwd)
+    (humask : os'.fs.umask = os.fs.umask)
+    (hfs : DfracAgreePredOptRel (FsViewRel os) o) :
+    DfracAgreePredOptRel (FsViewRel os') o := by
+  cases o with
+  | none => trivial
+  | some p =>
+    obtain ⟨hdq, v, hag, hv⟩ := hfs
+    refine ⟨hdq, v, hag, ?_⟩
+    cases v with
+    | plain ents =>
+      exact ⟨by funext path; unfold FsState.entries; rw [show os'.fs.kernel.tree = os.fs.kernel.tree from htree]; exact congrFun hv.1 path,
+        hcwd.trans hv.2.1, humask.trans hv.2.2⟩
+    | tree t => exact ⟨htree.trans hv.1, hcwd.trans hv.2.1, humask.trans hv.2.2⟩
+
+theorem fs_fds_setFd_none_of_none_ne {fs : FsState} (hinv : FsOfdInv fs)
+    {fd k : BitVec 64} (hne : k ≠ fd) (val : Option FdEntry) (hnone : fs.fds k = none) :
+    (fs.setFd fd val).fds k = none := by
+  have hpnone : fs.proc.fds k = none := (fs_fds_eq_none_iff hinv k).mp hnone
+  cases val with
+  | none =>
+    simp [FsState.setFd, FsState.closeFd, FsState.fds, ProcFsState.setSlot, hne, hpnone]
+  | some d =>
+    unfold FsState.setFd
+    cases fs.proc.fds fd <;>
+      simp [FsState.openNewFd, FsState.fds, ProcFsState.setSlot, hne, hpnone]
+
+theorem fs_fds_setFd_eq_none_iff_ne {fs : FsState} (hinv : FsOfdInv fs)
+    {fd k : BitVec 64} (hne : k ≠ fd) (val : Option FdEntry)
+    (hinv' : FsOfdInv (fs.setFd fd val)) :
+    ((fs.setFd fd val).fds k == none) = (fs.fds k == none) := by
+  have hproc : (fs.setFd fd val).proc.fds k = fs.proc.fds k := by
+    cases val with
+    | none => simp [FsState.setFd, FsState.closeFd, ProcFsState.setSlot, hne]
+    | some d =>
+      unfold FsState.setFd
+      cases fs.proc.fds fd <;>
+        simp [FsState.openNewFd, ProcFsState.setSlot, hne]
+  have hiff : (fs.setFd fd val).fds k = none ↔ fs.fds k = none := by
+    rw [fs_fds_eq_none_iff hinv' k, hproc, ← fs_fds_eq_none_iff hinv k]
+  cases h1 : (fs.setFd fd val).fds k <;> cases h2 : fs.fds k <;> simp_all
+
+theorem fs_fds_setFd_zero_stdin_of_canWrite {fs : FsState}
+    {pos0 pos' : Nat} {k : BitVec 64} {d : FdEntry}
+    (hne : k ≠ 0#64) (hfd0 : fs.fds 0#64 = some (stdioStdinFd pos0))
+    (hfdk : fs.fds k = some d) (hwr : d.accMode.canWrite = true) :
+    (fs.setFd 0#64 (some (stdioStdinFd pos'))).fds k = some d := by
+  unfold FsState.fds at hfd0 hfdk
+  cases hs0 : fs.proc.fds 0#64 with
+  | none => simp [hs0] at hfd0
+  | some slot0 =>
+    rw [hs0] at hfd0
+    cases ho0 : fs.kernel.ofds slot0.ofd with
+    | none => simp [ho0] at hfd0
+    | some ofd0 =>
+      simp only [ho0, Option.bind_some, Option.map_some, Option.some.injEq] at hfd0
+      cases hsk : fs.proc.fds k with
+      | none => simp [hsk] at hfdk
+      | some slotk =>
+        rw [hsk] at hfdk
+        by_cases hoid : slotk.ofd = slot0.ofd
+        · simp only [hoid, ho0, Option.bind_some, Option.map_some, Option.some.injEq] at hfdk
+          have hacc0 : ofd0.accMode = .rdonly := by
+            have := congrArg FdEntry.accMode hfd0
+            simpa [FdEntry.ofSlotOfd, stdioStdinFd] using this
+          have haccd : d.accMode = .rdonly := by
+            have := congrArg FdEntry.accMode hfdk
+            simpa [FdEntry.ofSlotOfd, hacc0] using this.symm
+          rw [haccd] at hwr; cases hwr
+        · simp only [FsState.setFd, hs0, KernelFsState.setOfd, FsState.fds, ProcFsState.setSlot,
+            beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true, ↓reduceIte, hsk,
+            Option.bind_some, beq_eq_false_iff_ne.mpr hoid]
+          simpa only [Option.bind_some] using hfdk
+
+private theorem freeDynamicFds_setFd_zero_stdin {fs : FsState} (hinv : FsOfdInv fs)
+    {pos0 pos' : Nat} (hfd0 : fs.fds 0#64 = some (stdioStdinFd pos0)) :
+    freeDynamicFds (fs.setFd 0#64 (some (stdioStdinFd pos'))) = freeDynamicFds fs := by
+  have hinv' := fsOfdInv_setFd_existing hinv hfd0 (stdioStdinFd pos') (fun _ => ⟨rfl, rfl⟩)
+  unfold freeDynamicFds; refine List.countP_congr fun i hi => ?_
+  have hlt := List.mem_range.mp hi; have hmax : FsState.maxOpenFds = 1024 := rfl
+  have hne : BitVec.ofNat 64 (i + 3) ≠ 0#64 := fun heq => by
+    have hv := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at hv; rw [Nat.mod_eq_of_lt (by omega)] at hv; simp at hv
+  rw [fs_fds_setFd_eq_none_iff_ne hinv hne (some (stdioStdinFd pos')) hinv']
+
 theorem linuxMemRel_upd_stdin {rem rem' : List (BitVec 8)} {pos' : Nat} {frame : LinuxMemFrag}
     (hpos_eq : os.fs.stdinPos = pos')
     (hdrop : os.fs.stdin.drop pos' = rem') (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdin rem • frame)) :
     LinuxMemRel cfg m (os.setFs (os.fs.setFd 0#64 (some (stdioStdinFd pos')))) (LinuxMemFrag.fragStdin rem' • frame) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
-  obtain ⟨hfrNone, hnoCh, hcl, _, _, _, hq, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hsi
-  have hfreeEq : freeDynamicFds (os.fs.setFd 0#64 (some (stdioStdinFd pos'))) = freeDynamicFds os.fs := by
-    unfold freeDynamicFds; refine List.countP_congr fun i hi => ?_
-    have hlt := List.mem_range.mp hi; have hmax : FsState.maxOpenFds = 1024 := rfl
-    have hne : BitVec.ofNat 64 (i + 3) ≠ 0#64 := fun heq => by
-      have hv := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at hv; rw [Nat.mod_eq_of_lt (by omega)] at hv; simp at hv
-    simp only [FsState.setFd, beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true, ↓reduceIte]
+  have hinv : FsOfdInv os.fs := hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inl rfl)))
+  obtain ⟨hfrNone, hnoCh, hcl, pos0, hfd0, _, hq, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hsi
+  have hinv' := fsOfdInv_setFd_existing hinv hfd0 (stdioStdinFd pos') (fun _ => ⟨rfl, rfl⟩)
+  have hfreeEq := freeDynamicFds_setFd_zero_stdin hinv hfd0 (pos' := pos')
   refine ⟨hd, hc, ha, hbrk, hphys,
-    fun fd x hx => let ⟨hne0, hdq, e, hag, hget⟩ := hfds fd x hx;
-      ⟨hne0, hdq, e, hag, by simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.1, Bool.false_eq_true, ↓reduceIte, hget]⟩,
+    ⟨fun _ => hinv', fun fd x hx =>
+      let ⟨hne0, hdq, e, hag, hget⟩ := hfds.2 fd x hx;
+      ⟨hne0, hdq, e, hag, fs_fds_setFd_stdio_read_entryRel hinv hne0.1 hfd0 rfl hget⟩⟩,
     by show (LinuxMemFrag.fragStdin rem' • frame).os.fdCredit.val ≤ freeDynamicFds (os.fs.setFd 0#64 (some (stdioStdinFd pos'))); rw [hfreeEq]; exact hfdc,
-    by show ExclOptRel _ ((LinuxMemFrag.fragStdin rem').os.stdin • frame.os.stdin); rw [hfrNone]; exact ⟨hnoCh, hcl, pos', by simp [LinuxOsState.setFs, FsState.setFd], hpos_eq, hq, hdrop⟩,
-    ?_, ?_, hfs, hva, hsa, hsas, hsm, hsp⟩
+    by show ExclOptRel _ ((LinuxMemFrag.fragStdin rem').os.stdin • frame.os.stdin); rw [hfrNone]
+       exact ⟨hnoCh, (fs_setFd_stdioClosed ..).trans hcl, pos', fs_fds_setFd_self ..,
+         (fs_setFd_stdinPos ..).trans hpos_eq, (fs_setFd_stdinQueue ..).trans hq,
+         by dsimp only [LinuxOsState.setFs]; rw [fs_setFd_stdin]; exact hdrop⟩,
+    ?_, ?_, fsViewRel_congr (fs_setFd_tree ..) (fs_setFd_cwd ..) (fs_setFd_umask ..) hfs, hva, hsa, hsas, hsm, hsp⟩
   · show ExclOptRel _ frame.os.stdout
     change ExclOptRel _ frame.os.stdout at hso
     cases hfrOut : frame.os.stdout with
@@ -763,7 +1012,8 @@ theorem linuxMemRel_upd_stdin {rem rem' : List (BitVec 8)} {pos' : Nat} {frame :
         cases v with
         | batch bs =>
           obtain ⟨ho, ⟨d, hd1, hk, hw⟩, htr⟩ := hso
-          exact ⟨ho, ⟨d, by simp only [LinuxOsState.setFs, FsState.setFd, show (1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd1], hk, hw⟩, htr⟩
+          exact ⟨(fs_setFd_isStdioClosed ..).trans ho,
+            ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (by decide) hfd0 hd1 hw, hk, hw⟩, htr⟩
         | channel evs => exact hso
   · show ExclOptRel _ frame.os.stderr
     change ExclOptRel _ frame.os.stderr at hse
@@ -778,7 +1028,8 @@ theorem linuxMemRel_upd_stdin {rem rem' : List (BitVec 8)} {pos' : Nat} {frame :
         cases v with
         | batch bs =>
           obtain ⟨ho, ⟨d, hd2, hk, hw⟩, htr⟩ := hse
-          exact ⟨ho, ⟨d, by simp only [LinuxOsState.setFs, FsState.setFd, show (2#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd2], hk, hw⟩, htr⟩
+          exact ⟨(fs_setFd_isStdioClosed ..).trans ho,
+            ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (by decide) hfd0 hd2 hw, hk, hw⟩, htr⟩
         | inChannel => trivial
 theorem traceStreamBytes_append_ofStdinBytes (s : OutputStream) (tr : List TraceEvent) (bs : List (BitVec 8)) :
     ProcessOutcome.traceStreamBytes s (tr ++ TraceEvent.ofStdinBytes bs) = ProcessOutcome.traceStreamBytes s tr := by
@@ -790,22 +1041,27 @@ theorem traceStreamBytes_append_ofStdinBytes (s : OutputStream) (tr : List Trace
   rw [List.filterMap_append, hnil, List.append_nil]
 theorem linuxMemRel_upd_stdin_pos {rem rem' chunk : List (BitVec 8)} {pos' : Nat} {frame : LinuxMemFrag}
     (hdrop : os.fs.stdin.drop pos' = rem') (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragStdin rem • frame)) :
-    LinuxMemRel cfg m ((os.setFs ({ os.fs with stdinPos := pos' }.setFd 0#64 (some (stdioStdinFd pos')))).appendTrace (TraceEvent.ofStdinBytes chunk))
+    LinuxMemRel cfg m ((os.setFs ((os.fs.setStdinPos pos').setFd 0#64 (some (stdioStdinFd pos')))).appendTrace (TraceEvent.ofStdinBytes chunk))
       (LinuxMemFrag.fragStdin rem' • frame) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
-  obtain ⟨hfrNone, hnoCh, hcl, _, _, _, hq, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hsi
-  have hfreeEq : freeDynamicFds ({ os.fs with stdinPos := pos' }.setFd 0#64 (some (stdioStdinFd pos'))) = freeDynamicFds os.fs := by
-    unfold freeDynamicFds; refine List.countP_congr fun i hi => ?_
-    have hlt := List.mem_range.mp hi; have hmax : FsState.maxOpenFds = 1024 := rfl
-    have hne : BitVec.ofNat 64 (i + 3) ≠ 0#64 := fun heq => by
-      have hv := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at hv; rw [Nat.mod_eq_of_lt (by omega)] at hv; simp at hv
-    simp only [FsState.setFd, beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true, ↓reduceIte]
+  have hinv : FsOfdInv os.fs := hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inl rfl)))
+  obtain ⟨hfrNone, hnoCh, hcl, pos0, hfd0, _, hq, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hsi
+  let fs1 := os.fs.setStdinPos pos'
+  have hinv1 : FsOfdInv fs1 := fsOfdInv_setStdinPos hinv pos'
+  have hfd0_1 : fs1.fds 0#64 = some (stdioStdinFd pos0) := hfd0
+  have hinv' := fsOfdInv_setFd_existing hinv1 hfd0_1 (stdioStdinFd pos') (fun _ => ⟨rfl, rfl⟩)
+  have hfreeEq : freeDynamicFds (fs1.setFd 0#64 (some (stdioStdinFd pos'))) = freeDynamicFds os.fs :=
+    freeDynamicFds_setFd_zero_stdin hinv1 hfd0_1
   refine ⟨hd, hc, ha, hbrk, hphys,
-    fun fd x hx => let ⟨hne0, hdq, e, hag, hget⟩ := hfds fd x hx;
-      ⟨hne0, hdq, e, hag, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.1, Bool.false_eq_true, ↓reduceIte, hget]⟩,
+    ⟨fun _ => hinv', fun fd x hx =>
+      let ⟨hne0, hdq, e, hag, hget⟩ := hfds.2 fd x hx;
+      ⟨hne0, hdq, e, hag, fs_fds_setFd_stdio_read_entryRel hinv1 hne0.1 hfd0_1 rfl hget⟩⟩,
     hfreeEq.symm ▸ hfdc,
-    by show ExclOptRel _ ((LinuxMemFrag.fragStdin rem').os.stdin • frame.os.stdin); rw [hfrNone]; exact ⟨hnoCh, hcl, pos', by simp [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd], rfl, hq, hdrop⟩,
-    ?_, ?_, hfs, hva, hsa, hsas, hsm, hsp⟩
+    by show ExclOptRel _ ((LinuxMemFrag.fragStdin rem').os.stdin • frame.os.stdin); rw [hfrNone]
+       exact ⟨hnoCh, (fs_setFd_stdioClosed fs1 ..).trans hcl, pos', fs_fds_setFd_self fs1 ..,
+         fs_setFd_stdinPos fs1 .., (fs_setFd_stdinQueue fs1 ..).trans hq,
+         by dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs]; rw [fs_setFd_stdin fs1]; exact hdrop⟩,
+    ?_, ?_, fsViewRel_congr (fs_setFd_tree fs1 ..) (fs_setFd_cwd fs1 ..) (fs_setFd_umask fs1 ..) hfs, hva, hsa, hsas, hsm, hsp⟩
   · show ExclOptRel _ frame.os.stdout
     change ExclOptRel _ frame.os.stdout at hso
     cases hfrOut : frame.os.stdout with
@@ -819,7 +1075,8 @@ theorem linuxMemRel_upd_stdin_pos {rem rem' chunk : List (BitVec 8)} {pos' : Nat
         cases v with
         | batch bs =>
           obtain ⟨ho, ⟨d, hd1, hk, hw⟩, htr⟩ := hso
-          refine ⟨ho, ⟨d, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd1], hk, hw⟩, ?_⟩
+          refine ⟨(fs_setFd_isStdioClosed fs1 ..).trans ho,
+            ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (fs := fs1) (by decide) hfd0_1 hd1 hw, hk, hw⟩, ?_⟩
           show ProcessOutcome.traceStreamBytes .stdout (os.trace ++ TraceEvent.ofStdinBytes chunk) = bs
           rw [traceStreamBytes_append_ofStdinBytes]; exact htr
         | channel evs =>
@@ -837,7 +1094,8 @@ theorem linuxMemRel_upd_stdin_pos {rem rem' chunk : List (BitVec 8)} {pos' : Nat
         cases v with
         | batch bs =>
           obtain ⟨ho, ⟨d, hd2, hk, hw⟩, htr⟩ := hse
-          refine ⟨ho, ⟨d, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (2#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd2], hk, hw⟩, ?_⟩
+          refine ⟨(fs_setFd_isStdioClosed fs1 ..).trans ho,
+            ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (fs := fs1) (by decide) hfd0_1 hd2 hw, hk, hw⟩, ?_⟩
           show ProcessOutcome.traceStreamBytes .stderr (os.trace ++ TraceEvent.ofStdinBytes chunk) = bs
           rw [traceStreamBytes_append_ofStdinBytes]; exact htr
         | inChannel => trivial
@@ -846,7 +1104,9 @@ theorem linuxMemRel_upd_stdout_append {outBs bs : List (BitVec 8)} {frame : Linu
     LinuxMemRel cfg m (os.appendTrace (TraceEvent.ofBytes .stdout bs)) (LinuxMemFrag.fragStdout (outBs ++ bs) • frame) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   obtain ⟨hfrNone, hopen, hfd1, hEq⟩ := LinuxMem.exclOptRel_op_some_frame_none hso
-  refine ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, ?_,
+  have hfds' : FdsRel os.fs (LinuxMemFrag.fragStdout (outBs ++ bs) • frame).os :=
+    ⟨fun _ => hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inr (Or.inl rfl)))), hfds.2⟩
+  refine ⟨hd, hc, ha, hbrk, hphys, hfds', hfdc, ?_,
     by show ExclOptRel _ ((LinuxMemFrag.fragStdout (outBs ++ bs)).os.stdout • frame.os.stdout); rw [hfrNone]
        exact ⟨hopen, hfd1, by show ProcessOutcome.traceStreamBytes .stdout (os.trace ++ TraceEvent.ofBytes .stdout bs) = outBs ++ bs; rw [LinuxMem.traceStreamBytes_append_same, hEq]⟩,
     ?_, hfs, hva, hsa, hsas, hsm, hsp⟩
@@ -887,7 +1147,9 @@ theorem linuxMemRel_upd_stderr_append {errBs bs : List (BitVec 8)} {frame : Linu
     LinuxMemRel cfg m (os.appendTrace (TraceEvent.ofBytes .stderr bs)) (LinuxMemFrag.fragStderr (errBs ++ bs) • frame) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   obtain ⟨hfrNone, hopen, hfd2, hEq⟩ := LinuxMem.exclOptRel_op_some_frame_none hse
-  refine ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, ?_,
+  have hfds' : FdsRel os.fs (LinuxMemFrag.fragStderr (errBs ++ bs) • frame).os :=
+    ⟨fun _ => hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inr (Or.inr (Or.inl rfl))))), hfds.2⟩
+  refine ⟨hd, hc, ha, hbrk, hphys, hfds', hfdc, hsi, ?_,
     by show ExclOptRel _ ((LinuxMemFrag.fragStderr (errBs ++ bs)).os.stderr • frame.os.stderr); rw [hfrNone]
        exact ⟨hopen, hfd2, by show ProcessOutcome.traceStreamBytes .stderr (os.trace ++ TraceEvent.ofBytes .stderr bs) = errBs ++ bs; rw [LinuxMem.traceStreamBytes_append_same, hEq]⟩,
     hfs, hva, hsa, hsas, hsm, hsp⟩
@@ -925,7 +1187,9 @@ theorem linuxMemRel_upd_channel_stdout {evs : List StdioChannelEvent} {bs : List
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   obtain ⟨hfrOut, hnoErr, hChEq⟩ := LinuxMem.exclOptRel_op_some_frame_none hso
   obtain ⟨hfrErr, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hse
-  refine ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, ?_,
+  have hfds' : FdsRel os.fs (LinuxMemFrag.fragChannelTrace (evs ++ bs.map .stdoutByte) • frame).os :=
+    ⟨fun _ => hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inr (Or.inl rfl)))), hfds.2⟩
+  refine ⟨hd, hc, ha, hbrk, hphys, hfds', hfdc, ?_,
     by show ExclOptRel _ ((LinuxMemFrag.fragChannelTrace (evs ++ bs.map .stdoutByte)).os.stdout • frame.os.stdout)
        rw [hfrOut]
        refine ⟨(fun b hb => by
@@ -961,7 +1225,9 @@ theorem linuxMemRel_upd_channel_stderr {evs : List StdioChannelEvent} {bs : List
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   obtain ⟨hfrOut, hnoErr, hChEq⟩ := LinuxMem.exclOptRel_op_some_frame_none hso
   obtain ⟨hfrErr, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hse
-  refine ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, ?_,
+  have hfds' : FdsRel os.fs (LinuxMemFrag.fragChannelTrace (evs ++ bs.map .stderrByte) • frame).os :=
+    ⟨fun _ => hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inr (Or.inl rfl)))), hfds.2⟩
+  refine ⟨hd, hc, ha, hbrk, hphys, hfds', hfdc, ?_,
     by show ExclOptRel _ ((LinuxMemFrag.fragChannelTrace (evs ++ bs.map .stderrByte)).os.stdout • frame.os.stdout)
        rw [hfrOut]
        refine ⟨(fun b hb => by
@@ -1002,13 +1268,15 @@ theorem linuxMemRel_upd_stdinInteractive_read
         (LinuxMemFrag.fragChannelTrace evs • frame)))
     (hall' : stdin' ++ queue'.flatten = os.fs.allStdin := by rfl) :
     LinuxMemRel cfg m
-      ((os.setFs ({ os.fs with stdin := stdin', stdinQueue := queue', stdinPos := pos' }.setFd 0#64
+      ((os.setFs ((os.fs.setStdinState stdin' queue' pos').setFd 0#64
         (some (stdioStdinFd pos')))).appendTrace (TraceEvent.ofStdinBytes chunk))
       (LinuxMemFrag.fragStdinInteractive pos' avail' queue' kIn kOut kErr closed allBytes •
         (LinuxMemFrag.fragChannelTrace (evs ++ chunk.map .stdinByte) • frame)) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
-  obtain ⟨hfrIn, hk1, hk2, hk3, hcl, _, _, h1o, h1c, h2o, h2c, _, _, _, _, hall⟩ :=
+  have hinv : FsOfdInv os.fs := hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inl rfl)))
+  obtain ⟨hfrIn, hk1, hk2, hk3, hcl, hfd0_imp, _, h1o, h1c, h2o, h2c, _, _, _, _, hall⟩ :=
     LinuxMem.exclOptRel_op_some_frame_none hsi
+  obtain ⟨off0, _, hfd0⟩ := hfd0_imp hopen0
   have hfrIn0 : frame.os.stdin = none := by
     change none • frame.os.stdin = none at hfrIn; exact hfrIn
   have hso' : ExclOptRel (StdoutViewRel os ((LinuxMemFrag.fragChannelTrace evs).os.stderr • frame.os.stderr))
@@ -1016,20 +1284,23 @@ theorem linuxMemRel_upd_stdinInteractive_read
   obtain ⟨hfrOut, _, hChEq⟩ := LinuxMem.exclOptRel_op_some_frame_none hso'
   have hse' : ExclOptRel (StderrViewRel os) ((LinuxMemFrag.fragChannelTrace evs).os.stderr • frame.os.stderr) := hse
   obtain ⟨hfrErr, _⟩ := LinuxMem.exclOptRel_op_some_frame_none hse'
-  have hfreeEq : freeDynamicFds ({ os.fs with stdin := stdin', stdinQueue := queue', stdinPos := pos' }.setFd 0#64
-      (some (stdioStdinFd pos'))) = freeDynamicFds os.fs := by
-    unfold freeDynamicFds; refine List.countP_congr fun i hi => ?_
-    have hlt := List.mem_range.mp hi; have hmax : FsState.maxOpenFds = 1024 := rfl
-    have hne : BitVec.ofNat 64 (i + 3) ≠ 0#64 := fun heq => by
-      have hv := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at hv; rw [Nat.mod_eq_of_lt (by omega)] at hv; simp at hv
-    simp only [FsState.setFd, beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true, ↓reduceIte]
+  let fs1 := os.fs.setStdinState stdin' queue' pos'
+  have hinv1 : FsOfdInv fs1 := fsOfdInv_setStdinState hinv stdin' queue' pos'
+  have hfd0_1 : fs1.fds 0#64 = some (stdioStdinFd off0) := hfd0
+  have hinv' := fsOfdInv_setFd_existing hinv1 hfd0_1 (stdioStdinFd pos') (fun _ => ⟨rfl, rfl⟩)
+  have hfreeEq : freeDynamicFds (fs1.setFd 0#64 (some (stdioStdinFd pos'))) = freeDynamicFds os.fs :=
+    freeDynamicFds_setFd_zero_stdin hinv1 hfd0_1
   refine ⟨hd, hc, ha, hbrk, hphys,
-    fun fd x hx => let ⟨hne0, hdq, e, hag, hget⟩ := hfds fd x hx;
-      ⟨hne0, hdq, e, hag, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.1, Bool.false_eq_true, ↓reduceIte, hget]⟩,
-    hfreeEq.symm ▸ hfdc, ?_, ?_, ?_, hfs, hva, hsa, hsas, hsm, hsp⟩
+    ⟨fun _ => hinv', fun fd x hx =>
+      let ⟨hne0, hdq, e, hag, hget⟩ := hfds.2 fd x hx;
+      ⟨hne0, hdq, e, hag, fs_fds_setFd_stdio_read_entryRel hinv1 hne0.1 hfd0_1 rfl hget⟩⟩,
+    hfreeEq.symm ▸ hfdc, ?_, ?_, ?_,
+    fsViewRel_congr (fs_setFd_tree fs1 ..) (fs_setFd_cwd fs1 ..) (fs_setFd_umask fs1 ..) hfs,
+    hva, hsa, hsas, hsm, hsp⟩
   · show ExclOptRel _ ((LinuxMemFrag.fragStdinInteractive pos' avail' queue' kIn kOut kErr closed allBytes).os.stdin • (none • frame.os.stdin))
     rw [hfrIn0]
-    exact ⟨hk1, hk2, hk3, hcl,
+    exact ⟨(fs_setFd_stdinKind fs1 ..).trans hk1, (fs_setFd_stdoutKind fs1 ..).trans hk2,
+      (fs_setFd_stderrKind fs1 ..).trans hk3, (fs_setFd_stdioClosed fs1 ..).trans hcl,
       (fun _ => ⟨pos', by
         cases allBytes with
         | none => exact Nat.le_refl _
@@ -1038,16 +1309,37 @@ theorem linuxMemRel_upd_stdinInteractive_read
           have hlen : bs.length = stdin'.length + queue'.flatten.length := by
             rw [← hbs, ← hall', List.length_append]
           change pos' ≤ bs.length; omega,
-        by simp [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd]⟩),
+        fs_fds_setFd_self fs1 ..⟩),
       (fun hcl0 => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs] at hcl0
+        rw [fs_setFd_isStdioClosed fs1] at hcl0
         change os.fs.isStdioClosed 0#64 = true at hcl0
         rw [hopen0] at hcl0; cases hcl0),
-      (fun h => let ⟨d, hd1, hk, hw⟩ := h1o h; ⟨d, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd1], hk, hw⟩),
-      (fun h => by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte]; exact h1c h),
-      (fun h => let ⟨d, hd2, hk, hw⟩ := h2o h; ⟨d, by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (2#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte, hd2], hk, hw⟩),
-      (fun h => by simp only [LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, show (2#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte]; exact h2c h),
-      rfl, hplen', hdrop', rfl,
+      (fun h => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs] at h
+        rw [fs_setFd_isStdioClosed fs1] at h
+        let ⟨d, hd1, hk, hw⟩ := h1o h
+        exact ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (fs := fs1) (by decide) hfd0_1 hd1 hw, hk, hw⟩),
+      (fun h => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs] at h
+        rw [fs_setFd_isStdioClosed fs1] at h
+        exact fs_fds_setFd_none_of_none_ne hinv1 (by decide) _ (h1c h)),
+      (fun h => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs] at h
+        rw [fs_setFd_isStdioClosed fs1] at h
+        let ⟨d, hd2, hk, hw⟩ := h2o h
+        exact ⟨d, fs_fds_setFd_zero_stdin_of_canWrite (fs := fs1) (by decide) hfd0_1 hd2 hw, hk, hw⟩),
+      (fun h => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs] at h
+        rw [fs_setFd_isStdioClosed fs1] at h
+        exact fs_fds_setFd_none_of_none_ne hinv1 (by decide) _ (h2c h)),
+      fs_setFd_stdinPos fs1 ..,
+      by dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs]; rw [fs_setFd_stdin fs1]; exact hplen',
+      by dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs]; rw [fs_setFd_stdin fs1]; exact hdrop',
+      fs_setFd_stdinQueue fs1 ..,
       (fun bs hbs => by
+        dsimp only [LinuxOsState.appendTrace, LinuxOsState.setFs]
+        rw [fs_setFd_allStdin fs1]
         change stdin' ++ queue'.flatten = bs
         rw [hall']; exact hall bs hbs)⟩
   · show ExclOptRel _ ((LinuxMemFrag.fragChannelTrace (evs ++ chunk.map .stdinByte)).os.stdout • frame.os.stdout)
@@ -1113,35 +1405,34 @@ private theorem freeDynamicFds_flip {fs1 fs2 : FsState} {fd : BitVec 64}
     (by rw [hi0, h1]; rfl) (by rw [hi0]; cases h : fs2.fds fd with | none => exact absurd h h2 | some _ => rfl) fun i hi _ => ?_
   have := List.mem_range.mp hi
   exact congrArg (· == none) (heq _ fun h => by have hv := congrArg BitVec.toNat h; simp only [BitVec.toNat_ofNat] at hv; omega)
-private theorem stdio_fd_rel_setFd {k fd : BitVec 64} {val : Option FdEntry}
-    (hk : fd = k → ∀ d, os.fs.fds k = some d → ∃ d', val = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
-    (hkn : fd = k → os.fs.fds k = none → val = none) :
-    ((∃ d, os.fs.fds k = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true) →
-      ∃ d', (os.fs.setFd fd val).fds k = some d' ∧ d'.kind = .stdio ∧ d'.accMode.canWrite = true) ∧
-    (os.fs.fds k = none → (os.fs.setFd fd val).fds k = none) := by
-  constructor
-  · rintro ⟨d, hfd, hkd, hwr⟩
-    by_cases heq : k = fd
-    · subst heq
-      obtain ⟨d', rfl, hkd', hacc'⟩ := hk rfl d hfd
-      exact ⟨d', by simp [FsState.setFd], hkd'.trans hkd, by rw [hacc', hwr]⟩
-    · exact ⟨d, by simp only [FsState.setFd, beq_eq_false_iff_ne.mpr heq, Bool.false_eq_true, ↓reduceIte, hfd], hkd, hwr⟩
-  · intro hnone
-    by_cases heq : k = fd
-    · subst heq; simp [FsState.setFd, hkn rfl hnone]
-    · simp only [FsState.setFd, beq_eq_false_iff_ne.mpr heq, Bool.false_eq_true, ↓reduceIte, hnone]
+private theorem stdio_fd_rel_of_eq {fs fs' : FsState} {k : BitVec 64}
+    (hsome : ∀ d, fs.fds k = some d → ∃ d', fs'.fds k = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
+    (hnone : fs.fds k = none → fs'.fds k = none) :
+    ((∃ d, fs.fds k = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true) →
+      ∃ d', fs'.fds k = some d' ∧ d'.kind = .stdio ∧ d'.accMode.canWrite = true) ∧
+    (fs.fds k = none → fs'.fds k = none) :=
+  ⟨fun ⟨d, hfd, hkd, hwr⟩ =>
+    let ⟨d', hfd', hkd', hacc'⟩ := hsome d hfd
+    ⟨d', hfd', hkd'.trans hkd, by rw [hacc', hwr]⟩, hnone⟩
 
-private theorem stdin_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry}
+private theorem stdin_rel_fs_preserve {fs' : FsState}
     {stdoutSlot : Option (Iris.Excl (DiscreteVal StdoutView))}
-    {o : Option (Iris.Excl (DiscreteVal StdinView))} (hne0 : fd ≠ 0#64)
-    (h1 : fd = 1#64 → ∀ d, os.fs.fds 1#64 = some d → ∃ d', val = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
-    (h1n : fd = 1#64 → os.fs.fds 1#64 = none → val = none)
-    (h2 : fd = 2#64 → ∀ d, os.fs.fds 2#64 = some d → ∃ d', val = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
-    (h2n : fd = 2#64 → os.fs.fds 2#64 = none → val = none)
+    {o : Option (Iris.Excl (DiscreteVal StdinView))}
+    (h0 : fs'.fds 0#64 = os.fs.fds 0#64)
+    (h1 : ∀ d, os.fs.fds 1#64 = some d → ∃ d', fs'.fds 1#64 = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
+    (h1n : os.fs.fds 1#64 = none → fs'.fds 1#64 = none)
+    (h2 : ∀ d, os.fs.fds 2#64 = some d → ∃ d', fs'.fds 2#64 = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
+    (h2n : os.fs.fds 2#64 = none → fs'.fds 2#64 = none)
+    (hcl : fs'.stdioClosed = os.fs.stdioClosed)
+    (hiscl : ∀ k, fs'.isStdioClosed k = os.fs.isStdioClosed k)
+    (hstdin : fs'.stdin = os.fs.stdin) (hqueue : fs'.stdinQueue = os.fs.stdinQueue)
+    (hpos : fs'.stdinPos = os.fs.stdinPos) (hkin : fs'.stdinKind = os.fs.stdinKind)
+    (hkout : fs'.stdoutKind = os.fs.stdoutKind) (hkerr : fs'.stderrKind = os.fs.stderrKind)
+    (hall : fs'.allStdin = os.fs.allStdin)
     (hsi : ExclOptRel (StdinViewRel os stdoutSlot) o) :
-    ExclOptRel (StdinViewRel (os.setFs (os.fs.setFd fd val)) stdoutSlot) o := by
-  have hp1 := stdio_fd_rel_setFd h1 h1n
-  have hp2 := stdio_fd_rel_setFd h2 h2n
+    ExclOptRel (StdinViewRel (os.setFs fs') stdoutSlot) o := by
+  have hp1 := stdio_fd_rel_of_eq h1 h1n
+  have hp2 := stdio_fd_rel_of_eq h2 h2n
   cases o with
   | none => trivial
   | some v =>
@@ -1151,31 +1442,34 @@ private theorem stdin_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry}
       rcases w with ⟨w⟩
       cases w with
       | batch rem =>
-        obtain ⟨hnoCh, hcl, pos0, hfd0, hpos0, hq0, hdrop0⟩ := hsi
-        exact ⟨hnoCh, hcl, pos0, by simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.symm, Bool.false_eq_true, ↓reduceIte, hfd0], hpos0, hq0, hdrop0⟩
+        obtain ⟨hnoCh, hcl0, pos0, hfd0, hpos0, hq0, hdrop0⟩ := hsi
+        exact ⟨hnoCh, hcl.trans hcl0, pos0, h0.trans hfd0, hpos.trans hpos0, hqueue.trans hq0,
+          by dsimp only [LinuxOsState.setFs]; rw [hstdin]; exact hdrop0⟩
       | interactive pos0 avail queue kIn kOut kErr closed allBytes =>
-        obtain ⟨hk1, hk2, hk3, hcl, hfd0, hfd0_cl, h1o, h1c, h2o, h2c, hpos0, hplen0, hdrop0, hq0, hall0⟩ := hsi
-        exact ⟨hk1, hk2, hk3, hcl,
+        obtain ⟨hk1, hk2, hk3, hcl0, hfd0, hfd0_cl, h1o, h1c, h2o, h2c, hpos0, hplen0, hdrop0, hq0, hall0⟩ := hsi
+        exact ⟨hkin.trans hk1, hkout.trans hk2, hkerr.trans hk3, hcl.trans hcl0,
           (fun ho => by
-            obtain ⟨off0, hoff0, hget0⟩ := hfd0 ho
-            exact ⟨off0, hoff0, by
-              simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.symm, Bool.false_eq_true, ↓reduceIte]
-              exact hget0⟩),
-          (fun hcl0 => by
-            simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne0.symm, Bool.false_eq_true, ↓reduceIte]
-            exact hfd0_cl hcl0),
-          (fun ho => hp1.1 (h1o ho)), (fun hc => hp1.2 (h1c hc)),
-          (fun ho => hp2.1 (h2o ho)), (fun hc => hp2.2 (h2c hc)),
-          hpos0, hplen0, hdrop0, hq0, hall0⟩
+            obtain ⟨off0, hoff0, hget0⟩ := hfd0 (by rwa [← hiscl 0#64])
+            exact ⟨off0, hoff0, h0.trans hget0⟩),
+          (fun hcl0' => h0.trans (hfd0_cl (by rwa [← hiscl 0#64]))),
+          (fun ho => hp1.1 (h1o (by rwa [← hiscl 1#64]))),
+          (fun hc => hp1.2 (h1c (by rwa [← hiscl 1#64]))),
+          (fun ho => hp2.1 (h2o (by rwa [← hiscl 2#64]))),
+          (fun hc => hp2.2 (h2c (by rwa [← hiscl 2#64]))),
+          hpos.trans hpos0,
+          by dsimp only [LinuxOsState.setFs]; rw [hstdin]; exact hplen0,
+          by dsimp only [LinuxOsState.setFs]; rw [hstdin]; exact hdrop0,
+          hqueue.trans hq0, fun bs hbs => hall.trans (hall0 bs hbs)⟩
 
-private theorem stdout_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry}
+private theorem stdout_rel_fs_preserve {fs' : FsState}
     {stderrSlot : Option (Iris.Excl (DiscreteVal StderrView))}
     {o : Option (Iris.Excl (DiscreteVal StdoutView))}
-    (h1 : fd = 1#64 → ∀ d, os.fs.fds 1#64 = some d → ∃ d', val = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
-    (h1n : fd = 1#64 → os.fs.fds 1#64 = none → val = none)
+    (hiscl1 : fs'.isStdioClosed 1#64 = os.fs.isStdioClosed 1#64)
+    (h1 : ∀ d, os.fs.fds 1#64 = some d → ∃ d', fs'.fds 1#64 = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
+    (h1n : os.fs.fds 1#64 = none → fs'.fds 1#64 = none)
     (hso : ExclOptRel (StdoutViewRel os stderrSlot) o) :
-    ExclOptRel (StdoutViewRel (os.setFs (os.fs.setFd fd val)) stderrSlot) o := by
-  have hp1 := stdio_fd_rel_setFd h1 h1n
+    ExclOptRel (StdoutViewRel (os.setFs fs') stderrSlot) o := by
+  have hp1 := stdio_fd_rel_of_eq h1 h1n
   cases o with
   | none => trivial
   | some v =>
@@ -1184,16 +1478,17 @@ private theorem stdout_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry
     | excl w =>
       rcases w with ⟨w⟩
       cases w with
-      | batch bs => exact ⟨hso.1, hp1.1 hso.2.1, hso.2.2⟩
+      | batch bs => exact ⟨hiscl1.trans hso.1, hp1.1 hso.2.1, hso.2.2⟩
       | channel evs => exact hso
 
-private theorem stderr_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry}
+private theorem stderr_rel_fs_preserve {fs' : FsState}
     {o : Option (Iris.Excl (DiscreteVal StderrView))}
-    (h2 : fd = 2#64 → ∀ d, os.fs.fds 2#64 = some d → ∃ d', val = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
-    (h2n : fd = 2#64 → os.fs.fds 2#64 = none → val = none)
+    (hiscl2 : fs'.isStdioClosed 2#64 = os.fs.isStdioClosed 2#64)
+    (h2 : ∀ d, os.fs.fds 2#64 = some d → ∃ d', fs'.fds 2#64 = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode)
+    (h2n : os.fs.fds 2#64 = none → fs'.fds 2#64 = none)
     (hse : ExclOptRel (StderrViewRel os) o) :
-    ExclOptRel (StderrViewRel (os.setFs (os.fs.setFd fd val))) o := by
-  have hp2 := stdio_fd_rel_setFd h2 h2n
+    ExclOptRel (StderrViewRel (os.setFs fs')) o := by
+  have hp2 := stdio_fd_rel_of_eq h2 h2n
   cases o with
   | none => trivial
   | some v =>
@@ -1202,7 +1497,7 @@ private theorem stderr_rel_setFd_preserve {fd : BitVec 64} {val : Option FdEntry
     | excl w =>
       rcases w with ⟨w⟩
       cases w with
-      | batch bs => exact ⟨hse.1, hp2.1 hse.2.1, hse.2.2⟩
+      | batch bs => exact ⟨hiscl2.trans hse.1, hp2.1 hse.2.1, hse.2.2⟩
       | inChannel => trivial
 
 private theorem frame_fds_none_of_own {fd : BitVec 64} {desc : FdEntry} {frame : LinuxMemFrag}
@@ -1213,45 +1508,128 @@ private theorem frame_fds_none_of_own {fd : BitVec 64} {desc : FdEntry} {frame :
   | some p2 =>
     have hfrag : (LinuxMemFrag.fragFdOwn fd (.own 1) desc).os.fds fd = some (.own 1, Iris.toAgree ⟨desc⟩) := by
       simp [LinuxMemFrag.fragFdOwn, beq_eq_false_iff_ne.mpr hne0]
-    obtain ⟨_, hdq_op, _⟩ := hrel.2.2.2.2.2.1 fd _ (by
+    obtain ⟨_, hdq_op, _⟩ := hrel.2.2.2.2.2.1.2 fd _ (by
       change (LinuxMemFrag.fragFdOwn fd (.own 1) desc).os.fds fd • frame.os.fds fd = _; rw [hfrag, hff]; rfl)
     exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l p2.1 hdq_op.validN)
 
 theorem linuxMemRel_upd_fd {fd : BitVec 64} {desc desc' : FdEntry} {frame : LinuxMemFrag}
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd (.own 1) desc • frame))
     (hkind : desc'.kind = desc.kind := by rfl)
-    (hacc : desc'.accMode = desc.accMode := by rfl) :
+    (hacc : desc'.accMode = desc.accMode := by rfl)
+    (hns : ¬ (desc.kind = .stdio ∧ desc.accMode.canRead = true) := by simp) :
     LinuxMemRel cfg m (os.setFs (os.fs.setFd fd (some desc'))) (LinuxMemFrag.fragFdOwn fd (.own 1) desc' • frame) := by
-  obtain ⟨hne0, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdOwn (linuxMemRel_mono_left hrel)
+  obtain ⟨hne0, _, hrelE⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  obtain ⟨off0, hsfd⟩ := fdsEntryRel_exists_offset hrelE
   have hlt := linuxMemRel_fd_lt_maxOpenFds (linuxMemRel_mono_left hrel)
   have hfrNone := frame_fds_none_of_own hne0 hrel
+  have hinv' : FsOfdInv (os.fs.setFd fd (some desc')) :=
+    fsOfdInv_setFd_existing hinv hsfd desc' (fun h => False.elim (hns h))
+  have hne_eq : ∀ k, k ≠ fd → (os.fs.setFd fd (some desc')).fds k = os.fs.fds k := fun k hk =>
+    fs_fds_setFd_ne_of_unaliased hinv hk desc' (Or.inr (Or.inl ⟨{ desc with offset := off0 }, hsfd, hns⟩))
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   have hcnt : freeDynamicFds (os.fs.setFd fd (some desc')) = freeDynamicFds os.fs := by
     unfold freeDynamicFds; refine List.countP_congr fun i _ => ?_
-    by_cases hi : BitVec.ofNat 64 (i + 3) = fd <;> simp [FsState.setFd, hi, hsfd]
-  have h1 : fd = 1#64 → ∀ d, os.fs.fds 1#64 = some d → ∃ d', some desc' = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode := by
-    rintro rfl d hd1; rw [hsfd] at hd1; cases hd1; exact ⟨desc', rfl, hkind, hacc⟩
-  have h1n : fd = 1#64 → os.fs.fds 1#64 = none → some desc' = none := by
-    rintro rfl hn; rw [hsfd] at hn; cases hn
-  have h2 : fd = 2#64 → ∀ d, os.fs.fds 2#64 = some d → ∃ d', some desc' = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode := by
-    rintro rfl d hd2; rw [hsfd] at hd2; cases hd2; exact ⟨desc', rfl, hkind, hacc⟩
-  have h2n : fd = 2#64 → os.fs.fds 2#64 = none → some desc' = none := by
-    rintro rfl hn; rw [hsfd] at hn; cases hn
-  refine ⟨hd, hc, ha, hbrk, hphys, ?_,
+    by_cases hi : BitVec.ofNat 64 (i + 3) = fd
+    · rw [hi, fs_fds_setFd_self, hsfd]; rfl
+    · rw [hne_eq _ hi]
+  have hstdio_some : ∀ k, ∀ d, os.fs.fds k = some d →
+      ∃ d', (os.fs.setFd fd (some desc')).fds k = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode := by
+    intro k d hdk
+    by_cases hk : k = fd
+    · subst hk; rw [hsfd] at hdk; cases hdk
+      exact ⟨desc', fs_fds_setFd_self .., hkind, hacc⟩
+    · exact ⟨d, (hne_eq k hk).trans hdk, rfl, rfl⟩
+  have hstdio_none : ∀ k, os.fs.fds k = none → (os.fs.setFd fd (some desc')).fds k = none := by
+    intro k hnk
+    by_cases hk : k = fd
+    · subst hk; rw [hsfd] at hnk; cases hnk
+    · exact (hne_eq k hk).trans hnk
+  refine ⟨hd, hc, ha, hbrk, hphys, ⟨fun _ => hinv', ?_⟩,
     by show (LinuxMemFrag.fragFdOwn fd (.own 1) desc' • frame).os.fdCredit.val ≤ freeDynamicFds (os.fs.setFd fd (some desc')); rw [hcnt]; exact hfdc,
-    stdin_rel_setFd_preserve hne0 h1 h1n h2 h2n hsi,
-    stdout_rel_setFd_preserve h1 h1n hso,
-    stderr_rel_setFd_preserve h2 h2n hse,
-    hfs, hva, hsa, hsas, hsm, hsp⟩
+    stdin_rel_fs_preserve (hne_eq 0#64 hne0.symm) (hstdio_some 1#64) (hstdio_none 1#64) (hstdio_some 2#64) (hstdio_none 2#64)
+      (fs_setFd_stdioClosed ..) (fun k => fs_setFd_isStdioClosed os.fs fd k _) (fs_setFd_stdin ..) (fs_setFd_stdinQueue ..)
+      (fs_setFd_stdinPos ..) (fs_setFd_stdinKind ..) (fs_setFd_stdoutKind ..) (fs_setFd_stderrKind ..) (fs_setFd_allStdin ..) hsi,
+    stdout_rel_fs_preserve (fs_setFd_isStdioClosed ..) (hstdio_some 1#64) (hstdio_none 1#64) hso,
+    stderr_rel_fs_preserve (fs_setFd_isStdioClosed ..) (hstdio_some 2#64) (hstdio_none 2#64) hse,
+    fsViewRel_congr (fs_setFd_tree ..) (fs_setFd_cwd ..) (fs_setFd_umask ..) hfs, hva, hsa, hsas, hsm, hsp⟩
   intro k x hk_x; by_cases hk : k = fd
   · subst hk; change (LinuxMemFrag.fragFdOwn k (.own 1) desc').os.fds k • frame.os.fds k = some x at hk_x
     rw [show (LinuxMemFrag.fragFdOwn k (.own 1) desc').os.fds k = some (.own 1, Iris.toAgree ⟨desc'⟩) by simp [LinuxMemFrag.fragFdOwn, beq_eq_false_iff_ne.mpr hne0], hfrNone] at hk_x
-    injection hk_x with hx; subst hx; exact ⟨⟨hne0, hlt⟩, Iris.DFrac.valid_own_one, desc', rfl, by simp [LinuxOsState.setFs, FsState.setFd]⟩
-  · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds k x (by
+    injection hk_x with hx; subst hx
+    exact ⟨⟨hne0, hlt⟩, Iris.DFrac.valid_own_one, desc', rfl, fdsEntryRel_of_eq (fs_fds_setFd_self ..)⟩
+  · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds.2 k x (by
       change (LinuxMemFrag.fragFdOwn fd (.own 1) desc').os.fds k • frame.os.fds k = some x at hk_x
       change (LinuxMemFrag.fragFdOwn fd (.own 1) desc).os.fds k • frame.os.fds k = some x
       simp [LinuxMemFrag.fragFdOwn, hne0, hk] at hk_x ⊢; exact hk_x)
-    exact ⟨hne0_k, hdq_x, e0, hag_x, by simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hk, Bool.false_eq_true, ↓reduceIte, hs0]⟩
+    exact ⟨hne0_k, hdq_x, e0, hag_x, fdsEntryRel_congr (hne_eq k hk) hs0⟩
+
+private theorem fdsEntryRel_setFdCloexec {fs : FsState} {fd : BitVec 64} {desc : FdEntry} {c : Bool}
+    (h : FdsEntryRel fs fd desc) :
+    FdsEntryRel (fs.setFdCloexec fd c) fd { desc with cloexec := c } := by
+  unfold FdsEntryRel at h ⊢
+  cases desc with
+  | mk ino accMode append cloexec nonblock offset kind dirSnapshot =>
+    cases kind with
+    | stdio =>
+      obtain ⟨off', hoff'⟩ := h
+      exact ⟨off', by rw [fs_fds_setFdCloexec]; simp only [beq_self_eq_true, ↓reduceIte, hoff', Option.map_some]⟩
+    | _ =>
+      dsimp only at h ⊢
+      rw [fs_fds_setFdCloexec]; simp only [beq_self_eq_true, ↓reduceIte, h, Option.map_some]
+
+theorem linuxMemRel_upd_fd_cloexec {fd : BitVec 64} {desc : FdEntry} {c : Bool} {frame : LinuxMemFrag}
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd (.own 1) desc • frame)) :
+    LinuxMemRel cfg m (os.setFs (os.fs.setFdCloexec fd c))
+      (LinuxMemFrag.fragFdOwn fd (.own 1) { desc with cloexec := c } • frame) := by
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdOwn (linuxMemRel_mono_left hrel)
+  obtain ⟨hne0, _, hrelE⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  obtain ⟨off0, hsfd⟩ := fdsEntryRel_exists_offset hrelE
+  have hlt := linuxMemRel_fd_lt_maxOpenFds (linuxMemRel_mono_left hrel)
+  have hfrNone := frame_fds_none_of_own hne0 hrel
+  have hinv' : FsOfdInv (os.fs.setFdCloexec fd c) := fsOfdInv_setFdCloexec hinv fd c
+  have hne_eq : ∀ k, k ≠ fd → (os.fs.setFdCloexec fd c).fds k = os.fs.fds k := fun k hk => by
+    rw [fs_fds_setFdCloexec, beq_eq_false_iff_ne.mpr hk]; rfl
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
+  have hcnt : freeDynamicFds (os.fs.setFdCloexec fd c) = freeDynamicFds os.fs := by
+    unfold freeDynamicFds; refine List.countP_congr fun i _ => ?_
+    by_cases hi : BitVec.ofNat 64 (i + 3) = fd
+    · rw [hi, fs_fds_setFdCloexec]; simp [hsfd]
+    · rw [hne_eq _ hi]
+  have hstdio_some : ∀ k, ∀ d, os.fs.fds k = some d →
+      ∃ d', (os.fs.setFdCloexec fd c).fds k = some d' ∧ d'.kind = d.kind ∧ d'.accMode = d.accMode := by
+    intro k d hdk
+    by_cases hk : k = fd
+    · subst hk; exact ⟨{ d with cloexec := c }, by rw [fs_fds_setFdCloexec]; simp [hdk], rfl, rfl⟩
+    · exact ⟨d, (hne_eq k hk).trans hdk, rfl, rfl⟩
+  have hstdio_none : ∀ k, os.fs.fds k = none → (os.fs.setFdCloexec fd c).fds k = none := by
+    intro k hnk
+    by_cases hk : k = fd
+    · subst hk; rw [fs_fds_setFdCloexec]; simp [hnk]
+    · exact (hne_eq k hk).trans hnk
+  refine ⟨hd, hc, ha, hbrk, hphys, ⟨fun _ => hinv', ?_⟩,
+    by show (LinuxMemFrag.fragFdOwn fd (.own 1) { desc with cloexec := c } • frame).os.fdCredit.val ≤ freeDynamicFds (os.fs.setFdCloexec fd c); rw [hcnt]; exact hfdc,
+    stdin_rel_fs_preserve (hne_eq 0#64 hne0.symm) (hstdio_some 1#64) (hstdio_none 1#64) (hstdio_some 2#64) (hstdio_none 2#64)
+      (fs_setFdCloexec_stdioClosed ..) (fun k => fs_setFdCloexec_isStdioClosed os.fs fd k c) (fs_setFdCloexec_stdin ..)
+      (fs_setFdCloexec_stdinQueue ..) (fs_setFdCloexec_stdinPos ..) (fs_setFdCloexec_stdinKind ..)
+      (fs_setFdCloexec_stdoutKind ..) (fs_setFdCloexec_stderrKind ..) (fs_setFdCloexec_allStdin ..) hsi,
+    stdout_rel_fs_preserve (fs_setFdCloexec_isStdioClosed ..) (hstdio_some 1#64) (hstdio_none 1#64) hso,
+    stderr_rel_fs_preserve (fs_setFdCloexec_isStdioClosed ..) (hstdio_some 2#64) (hstdio_none 2#64) hse,
+    fsViewRel_congr (fs_setFdCloexec_tree ..) (fs_setFdCloexec_cwd ..) (fs_setFdCloexec_umask ..) hfs,
+    hva, hsa, hsas, hsm, hsp⟩
+  intro k x hk_x; by_cases hk : k = fd
+  · subst hk; change (LinuxMemFrag.fragFdOwn k (.own 1) { desc with cloexec := c }).os.fds k • frame.os.fds k = some x at hk_x
+    rw [show (LinuxMemFrag.fragFdOwn k (.own 1) { desc with cloexec := c }).os.fds k =
+        some (.own 1, Iris.toAgree ⟨{ desc with cloexec := c }⟩) by simp [LinuxMemFrag.fragFdOwn, beq_eq_false_iff_ne.mpr hne0], hfrNone] at hk_x
+    injection hk_x with hx; subst hx
+    refine ⟨⟨hne0, hlt⟩, Iris.DFrac.valid_own_one, { desc with cloexec := c }, rfl,
+      fdsEntryRel_setFdCloexec hrelE⟩
+  · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds.2 k x (by
+      change (LinuxMemFrag.fragFdOwn fd (.own 1) { desc with cloexec := c }).os.fds k • frame.os.fds k = some x at hk_x
+      change (LinuxMemFrag.fragFdOwn fd (.own 1) desc).os.fds k • frame.os.fds k = some x
+      simp [LinuxMemFrag.fragFdOwn, hne0, hk] at hk_x ⊢; exact hk_x)
+    exact ⟨hne0_k, hdq_x, e0, hag_x, fdsEntryRel_congr (hne_eq k hk) hs0⟩
+
 theorem linuxMemRel_alloc_fd {fdNat : Nat} {desc : FdEntry} {frame : LinuxMemFrag}
     (hrange : 3 ≤ fdNat ∧ fdNat < FsState.maxOpenFds) (hnone : os.fs.fds (BitVec.ofNat 64 fdNat) = none)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdCredit 1 • frame)) :
@@ -1262,61 +1640,144 @@ theorem linuxMemRel_alloc_fd {fdNat : Nat} {desc : FdEntry} {frame : LinuxMemFra
   have hne0 : fdBv ≠ 0#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
   have hne1 : fdBv ≠ 1#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
   have hne2 : fdBv ≠ 2#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdCredit (by omega) (linuxMemRel_mono_left hrel)
+  have hinv' : FsOfdInv (os.fs.setFd fdBv (some desc)) :=
+    fsOfdInv_setFd_of_none hinv hnone desc (fun h => absurd h hne1) (fun h => absurd h hne2)
+  have hne_eq : ∀ k, k ≠ fdBv → (os.fs.setFd fdBv (some desc)).fds k = os.fs.fds k := fun k hk =>
+    fs_fds_setFd_of_none_ne hinv hnone hk desc
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
   have hfrNone : frame.os.fds fdBv = none := by
     cases hff : frame.os.fds fdBv with | none => rfl | some x =>
-      obtain ⟨_, _, _, _, hs0⟩ := hfds fdBv x (by change (LinuxMemFrag.fragFdCredit 1).os.fds fdBv • frame.os.fds fdBv = some x; simp [LinuxMemFrag.fragFdCredit, hff]; rfl)
-      rw [hnone] at hs0; cases hs0
-  refine ⟨hd, hc, ha, hbrk, hphys, ?_, ?_,
-    stdin_rel_setFd_preserve hne0 (fun h => absurd h hne1) (fun h => absurd h hne1) (fun h => absurd h hne2) (fun h => absurd h hne2) hsi,
-    stdout_rel_setFd_preserve (fun h => absurd h hne1) (fun h => absurd h hne1) hso,
-    stderr_rel_setFd_preserve (fun h => absurd h hne2) (fun h => absurd h hne2) hse,
+      obtain ⟨_, _, _, _, hs0⟩ := hfds.2 fdBv x (by change (LinuxMemFrag.fragFdCredit 1).os.fds fdBv • frame.os.fds fdBv = some x; simp [LinuxMemFrag.fragFdCredit, hff]; rfl)
+      obtain ⟨_, hoff⟩ := fdsEntryRel_exists_offset hs0
+      rw [hnone] at hoff; cases hoff
+  refine ⟨hd, hc, ha, hbrk, hphys, ⟨fun _ => hinv', ?_⟩, ?_,
+    stdin_rel_fs_preserve (hne_eq 0#64 hne0.symm)
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h)
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h)
+      (fs_setFd_stdioClosed ..) (fun k => fs_setFd_isStdioClosed os.fs fdBv k _) (fs_setFd_stdin ..) (fs_setFd_stdinQueue ..)
+      (fs_setFd_stdinPos ..) (fs_setFd_stdinKind ..) (fs_setFd_stdoutKind ..) (fs_setFd_stderrKind ..) (fs_setFd_allStdin ..) hsi,
+    stdout_rel_fs_preserve (fs_setFd_isStdioClosed ..)
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h) hso,
+    stderr_rel_fs_preserve (fs_setFd_isStdioClosed ..)
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h) hse,
+    fsViewRel_congr (fs_setFd_tree ..) (fs_setFd_cwd ..) (fs_setFd_umask ..) hfs, hva, hsa, hsas, hsm, hsp⟩
+  · intro k x hk_x; by_cases hk : k = fdBv
+    · subst hk; change (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds fdBv • frame.os.fds fdBv = some x at hk_x
+      rw [show (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds fdBv = some (.own 1, Iris.toAgree ⟨desc⟩) by simp [LinuxMemFrag.fragFdOwn, hne0], hfrNone] at hk_x
+      injection hk_x with hx; subst hx
+      exact ⟨⟨hne0, htoNat ▸ hrange.2⟩, Iris.DFrac.valid_own_one, desc, rfl, fdsEntryRel_of_eq (fs_fds_setFd_self ..)⟩
+    · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds.2 k x (by
+        change (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds k • frame.os.fds k = some x at hk_x
+        change (LinuxMemFrag.fragFdCredit 1).os.fds k • frame.os.fds k = some x
+        simp [LinuxMemFrag.fragFdOwn, LinuxMemFrag.fragFdCredit, hne0, hk] at hk_x ⊢; exact hk_x)
+      exact ⟨hne0_k, hdq_x, e0, hag_x, fdsEntryRel_congr (hne_eq k hk) hs0⟩
+  · change 1 + frame.os.fdCredit.val ≤ freeDynamicFds os.fs at hfdc
+    change 0 + frame.os.fdCredit.val ≤ freeDynamicFds (os.fs.setFd fdBv (some desc))
+    have hdec := freeDynamicFds_flip (fs1 := os.fs) (fs2 := os.fs.setFd fdBv (some desc)) (fd := fdBv)
+      (by omega) hnone (by rw [fs_fds_setFd_self]; simp) hne_eq; omega
+
+theorem linuxMemRel_dup_stdin_fd {srcFd : BitVec 64} {fdNat : Nat} {slot : FdSlot} {ofd : OpenFileDesc}
+    {c : Bool} {frame : LinuxMemFrag}
+    (hrange : 3 ≤ fdNat ∧ fdNat < FsState.maxOpenFds)
+    (hnone : os.fs.fds (BitVec.ofNat 64 fdNat) = none)
+    (hsrc : os.fs.proc.fds srcFd = some slot)
+    (hofd : os.fs.kernel.ofds slot.ofd = some ofd)
+    (hkind : ofd.kind = .stdio) (hrd : ofd.accMode.canRead = true)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdCredit 1 • frame)) :
+    LinuxMemRel cfg m (os.setFs (os.fs.dupSlot (BitVec.ofNat 64 fdNat) slot.ofd c))
+      (LinuxMemFrag.fragFdOwn (BitVec.ofNat 64 fdNat) (.own 1)
+        (FdEntry.ofSlotOfd { ofd := slot.ofd, cloexec := c } ofd) • frame) := by
+  let fdBv := BitVec.ofNat 64 fdNat
+  let desc := FdEntry.ofSlotOfd { ofd := slot.ofd, cloexec := c } ofd
+  have hmax : FsState.maxOpenFds = 1024 := rfl
+  have htoNat : fdBv.toNat = fdNat := by simp [fdBv, BitVec.toNat_ofNat]; omega
+  have hne0 : fdBv ≠ 0#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
+  have hne1 : fdBv ≠ 1#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
+  have hne2 : fdBv ≠ 2#64 := fun heq => by have := congrArg BitVec.toNat heq; simp [htoNat] at this; omega
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdCredit (by omega) (linuxMemRel_mono_left hrel)
+  have hinv' : FsOfdInv (os.fs.dupSlot fdBv slot.ofd c) :=
+    fsOfdInv_dupSlot_stdio_read hinv hsrc hofd hkind hrd hne1 hne2 c
+  have hself : (os.fs.dupSlot fdBv slot.ofd c).fds fdBv = some desc := by
+    rw [fs_fds_dupSlot hofd c]; simp [desc]
+  have hne_eq : ∀ k, k ≠ fdBv → (os.fs.dupSlot fdBv slot.ofd c).fds k = os.fs.fds k := fun k hk => by
+    rw [fs_fds_dupSlot hofd c, beq_eq_false_iff_ne.mpr hk]; rfl
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
+  have hfrNone : frame.os.fds fdBv = none := by
+    cases hff : frame.os.fds fdBv with | none => rfl | some x =>
+      obtain ⟨_, _, _, _, hs0⟩ := hfds.2 fdBv x (by change (LinuxMemFrag.fragFdCredit 1).os.fds fdBv • frame.os.fds fdBv = some x; simp [LinuxMemFrag.fragFdCredit, hff]; rfl)
+      obtain ⟨_, hoff⟩ := fdsEntryRel_exists_offset hs0
+      rw [hnone] at hoff; cases hoff
+  refine ⟨hd, hc, ha, hbrk, hphys, ⟨fun _ => hinv', ?_⟩, ?_,
+    stdin_rel_fs_preserve (hne_eq 0#64 hne0.symm)
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h)
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h)
+      rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl hsi,
+    stdout_rel_fs_preserve rfl
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h) hso,
+    stderr_rel_fs_preserve rfl
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h) hse,
     hfs, hva, hsa, hsas, hsm, hsp⟩
   · intro k x hk_x; by_cases hk : k = fdBv
     · subst hk; change (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds fdBv • frame.os.fds fdBv = some x at hk_x
       rw [show (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds fdBv = some (.own 1, Iris.toAgree ⟨desc⟩) by simp [LinuxMemFrag.fragFdOwn, hne0], hfrNone] at hk_x
-      injection hk_x with hx; subst hx; exact ⟨⟨hne0, htoNat ▸ hrange.2⟩, Iris.DFrac.valid_own_one, desc, rfl, by simp [LinuxOsState.setFs, FsState.setFd, fdBv]⟩
-    · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds k x (by
+      injection hk_x with hx; subst hx
+      exact ⟨⟨hne0, htoNat ▸ hrange.2⟩, Iris.DFrac.valid_own_one, desc, rfl, fdsEntryRel_of_eq hself⟩
+    · obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds.2 k x (by
         change (LinuxMemFrag.fragFdOwn fdBv (.own 1) desc).os.fds k • frame.os.fds k = some x at hk_x
         change (LinuxMemFrag.fragFdCredit 1).os.fds k • frame.os.fds k = some x
         simp [LinuxMemFrag.fragFdOwn, LinuxMemFrag.fragFdCredit, hne0, hk] at hk_x ⊢; exact hk_x)
-      exact ⟨hne0_k, hdq_x, e0, hag_x, by show (if k == fdBv then some desc else os.fs.fds k) = some e0; rw [beq_eq_false_iff_ne.mpr hk]; exact hs0⟩
+      exact ⟨hne0_k, hdq_x, e0, hag_x, fdsEntryRel_congr (hne_eq k hk) hs0⟩
   · change 1 + frame.os.fdCredit.val ≤ freeDynamicFds os.fs at hfdc
-    change 0 + frame.os.fdCredit.val ≤ freeDynamicFds (os.fs.setFd fdBv (some desc))
-    have hdec := freeDynamicFds_flip (fs1 := os.fs) (fs2 := os.fs.setFd fdBv (some desc)) (fd := fdBv)
-      (by omega) hnone (by simp [FsState.setFd]) (fun k hk => by simp [FsState.setFd, hk]); omega
+    change 0 + frame.os.fdCredit.val ≤ freeDynamicFds (os.fs.dupSlot fdBv slot.ofd c)
+    have hdec := freeDynamicFds_flip (fs1 := os.fs) (fs2 := os.fs.dupSlot fdBv slot.ofd c) (fd := fdBv)
+      (by omega) hnone (by rw [hself]; simp) hne_eq; omega
+
 theorem linuxMemRel_close_fd {fd : BitVec 64} {desc : FdEntry} {frame : LinuxMemFrag}
     (hrange : 3 ≤ fd.toNat ∧ fd.toNat < FsState.maxOpenFds)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFdOwn fd (.own 1) desc • frame)) :
     LinuxMemRel cfg m (os.setFs (os.fs.setFd fd none)) (LinuxMemFrag.fragFdCredit 1 • frame) := by
-  obtain ⟨hne0, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdOwn (linuxMemRel_mono_left hrel)
+  obtain ⟨hne0, _, hrelE⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  obtain ⟨_, hsfd⟩ := fdsEntryRel_exists_offset hrelE
   have hne1 : fd ≠ 1#64 := fun heq => by subst heq; simp at hrange
   have hne2 : fd ≠ 2#64 := fun heq => by subst heq; simp at hrange
   have hfrNone := frame_fds_none_of_own hne0 hrel
+  have hinv' : FsOfdInv (os.fs.setFd fd none) := fsOfdInv_setFd_none hinv fd
+  have hne_eq : ∀ k, k ≠ fd → (os.fs.setFd fd none).fds k = os.fs.fds k := fun k hk =>
+    fs_fds_setFd_none_ne os.fs hk
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
-  refine ⟨hd, hc, ha, hbrk, hphys, ?_, ?_,
-    stdin_rel_setFd_preserve hne0 (fun h => absurd h hne1) (fun h => absurd h hne1) (fun h => absurd h hne2) (fun h => absurd h hne2) hsi,
-    stdout_rel_setFd_preserve (fun h => absurd h hne1) (fun h => absurd h hne1) hso,
-    stderr_rel_setFd_preserve (fun h => absurd h hne2) (fun h => absurd h hne2) hse,
+  refine ⟨hd, hc, ha, hbrk, hphys, ⟨fun _ => hinv', ?_⟩, ?_,
+    stdin_rel_fs_preserve (hne_eq 0#64 hne0.symm)
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h)
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h)
+      rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl hsi,
+    stdout_rel_fs_preserve rfl
+      (fun d hd1 => ⟨d, (hne_eq 1#64 hne1.symm).trans hd1, rfl, rfl⟩) (fun h => (hne_eq 1#64 hne1.symm).trans h) hso,
+    stderr_rel_fs_preserve rfl
+      (fun d hd2 => ⟨d, (hne_eq 2#64 hne2.symm).trans hd2, rfl, rfl⟩) (fun h => (hne_eq 2#64 hne2.symm).trans h) hse,
     hfs, hva, hsa, hsas, hsm, hsp⟩
   · intro k x hk_x; change frame.os.fds k = some x at hk_x
     have hne_k : k ≠ fd := fun h => by subst h; rw [hfrNone] at hk_x; cases hk_x
-    obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds k x (by
+    obtain ⟨hne0_k, hdq_x, e0, hag_x, hs0⟩ := hfds.2 k x (by
       change (LinuxMemFrag.fragFdOwn fd (.own 1) desc).os.fds k • frame.os.fds k = some x; simp [LinuxMemFrag.fragFdOwn, hne0, hne_k, hk_x]; rfl)
-    exact ⟨hne0_k, hdq_x, e0, hag_x, by simp only [LinuxOsState.setFs, FsState.setFd, beq_eq_false_iff_ne.mpr hne_k, Bool.false_eq_true, ↓reduceIte, hs0]⟩
+    exact ⟨hne0_k, hdq_x, e0, hag_x, fdsEntryRel_congr (hne_eq k hne_k) hs0⟩
   · change 0 + frame.os.fdCredit.val ≤ freeDynamicFds os.fs at hfdc
     change 1 + frame.os.fdCredit.val ≤ freeDynamicFds (os.fs.setFd fd none)
     have hinc := freeDynamicFds_flip (fs1 := os.fs.setFd fd none) (fs2 := os.fs) (fd := fd)
-      hrange (by simp [FsState.setFd]) (by rw [hsfd]; simp) (fun k hk => by simp [FsState.setFd, hk]); omega
+      hrange (fs_fds_setFd_self os.fs fd none) (by rw [hsfd]; simp) (fun k hk => (hne_eq k hk).symm); omega
 theorem linuxMemRel_upd_fsEntries {entries entries' : FsPath → Option FsEntry}
     {tree' : FsTree} {frame : LinuxMemFrag}
     (hent' : tree'.entries = entries')
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragFsEntries (.own 1) entries • frame)) :
-    LinuxMemRel cfg m (os.setFs { os.fs with tree := tree' }) (LinuxMemFrag.fragFsEntries (.own 1) entries' • frame) := by
+    LinuxMemRel cfg m (os.setFs (os.fs.setTree tree')) (LinuxMemFrag.fragFsEntries (.own 1) entries' • frame) := by
   rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom⟩
   obtain ⟨hfrNone, _, hcwd, humask⟩ := dfracAgreePredOptRel_op_own_one_frame_none hfs
-  exact ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse,
-    by show DfracAgreePredOptRel (FsViewRel (os.setFs { os.fs with tree := tree' }))
+  have hfds' : FdsRel (os.fs.setTree tree') (LinuxMemFrag.fragFsEntries (.own 1) entries' • frame).os :=
+    ⟨fun _ => fsOfdInv_setTree (hfds.1 (linuxUR_hasFsRes_op_left (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))) tree',
+     hfds.2⟩
+  exact ⟨hd, hc, ha, hbrk, hphys, hfds', hfdc, hsi, hso, hse,
+    by show DfracAgreePredOptRel (FsViewRel (os.setFs (os.fs.setTree tree')))
          ((LinuxMemFrag.fragFsEntries (.own 1) entries').os.fsEntries • frame.os.fsEntries)
        rw [hfrNone]
        exact ⟨Iris.DFrac.valid_own_one, .plain entries', rfl,

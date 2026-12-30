@@ -47,7 +47,7 @@ namespace Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfShapeBase
 
 open Classical (propDecidable)
 open _root_.MainSecurity (BitCodec Fits ShortAnsAt)
-open _root_.ReductionDsl (Comp CostedReduction Env Expr Iface PB Sig Ty Var bits bundleV
+open _root_.ReductionDsl (Comp CostedReduction Env Expr Iface PB Sig Ty Var bits bundleV drKeyT
   pqAtomicOps pqAtomicSig)
 open _root_.SignalPqxdh (AuthQuery Bytes PreKeyBundleInput PreKeyMsg QueryBudget Setup authSpec
   primSpec prfMsgKeysSpec)
@@ -60,11 +60,11 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT authRespTy bindV c
   idealShadowTy letV liftPrimComp queryDeriveMk queryPrim recvQTy sendQTy)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
 open Computational.Proofs.SignalPqxdh.AtomicLift (AtomicIface TagLift aiAuthPrim aiPrfMk
-  compRename embedCtx embedTy embedVar mapComp mapExpr tlAuthPrim tlPrfMk)
+  compRename embedCtx embedTy embedVar mapComp mapExpr mapSamp tlAuthPrim tlPrfMk)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels
   aDrKeyAtomicE aNoneAtomicE aRootKdfAtomicE authQueryAtomicTy authRecvQAtomicTy authRespAtomicTy
-  authSendQAtomicTy dispatchAuthQ emptyRoBothAvlE roBothAvlTy roRootShadowStepC roShadowStepC
-  syncRoBothC)
+  authSendQAtomicTy dispatchAuthQ emptyRoBothAvlE roAvlTy roBothAvlTy roListAtomicTy roRootAvlTy
+  roRootListAtomicTy roRootShadowStepC roShadowStepC syncRoBothC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCost
   (ofBudget_bits_K_cap_le)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (RSM5
@@ -81,15 +81,17 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSen
   ckSendArm_sendH ckSendKindHandleCH ckSendLegRecvHC ckSendLegSendHC mkSendArm_recvH mkSendArm_sendH
   mkSendKindHandleCH mkSendLegRecvHC mkSendLegSendHC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlot
-  (evalSlotTargetForgedChalKC evalSlotTargetForgedPrimKC m5SlotMetaAtomTy m5SlotMetaTy
-  m5SlotResLegTy m5SlotShadowStTy prfCkRecvInitLegC prfMkRecvInitLegC slotForgedAtomE
-  slotHaltedAtomE slotRoArmC slotRoRootArmC slotSyncMetaC)
+  (evalSlotTargetForgedChalKC evalSlotTargetForgedPrimKC isTargetB2RootKeyAtomE m5SlotMetaAtomTy
+  m5SlotMetaTy m5SlotResLegTy m5SlotShadowStTy prfCkRecvInitLegC prfMkRecvInitLegC
+  slotConsNonB2AtomE slotForgedAtomE slotHaltedAtomE slotRoArmC slotRoRootArmC slotSetHaltedAtomE
+  slotSyncMetaC slotTargetKeyAtomE)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotH
   (m5SlotRecvChalClosedHC m5SlotRecvChalHC m5SlotRecvPrimClosedHC m5SlotRecvPrimHC
   m5SlotSendClosedHC m5SlotSendHC m5SlotShadowStHTy)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH (shadowArmC
   shadowBindC shadowFstC shadowInitC)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlHeightCap)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (aop
+  avlHeightCap avlInsertAtPathC avlSearchB192C avlSearchPair32C)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bytes_len encode_nat_len_le)
 open Computational.Proofs.WordRAM.Compile.Auto.AbsDomain (AbsEnv AbsVal BoolAbs OptTag SumTag)
 open Computational.Proofs.WordRAM.Compile.BlobAIQ (mem_gsupp_pure_self)
@@ -112,7 +114,7 @@ open Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSend (ckSendH_pqAuth
   mkSendH_pqAuthMFOpB)
 open Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSlot (ckRecvH_inRange
   ckRecvH_pqAuthMFOpB mkRecvH_inRange mkRecvH_pqAuthMFOpB)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampI reSampR)
+open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
 open Computational.Proofs.WordRAM.Form1.AutoV3.PipelineTransport (gsupp_query_iff)
 open Computational.Proofs.WordRAM.Form1.PqAuthAnsBg (AuthDomShort)
@@ -155,7 +157,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeArms (CompOkAt SyncInT
   compOkAt_of_checkWp2 compOkAt_reSampMk_transport compOkAt_reSamp_transport compOkAt_ret
   compOkAt_shadowArmC compOkAt_shadowBindC compOkAt_shadowFstC compOkAt_shadowInitC
   compQFit_canonPrfMkC_reSamp_short compQFit_compRename_eq compQFit_dispatchAuthQ
-  compQFit_of_noQueriesB compQPred embedPrim gsupp_canonAuthPrimC_reSamp_honest
+  compQFit_of_noQueriesB compQPred drKeyShpW embedPrim gsupp_canonAuthPrimC_reSamp_honest
   gsupp_canonPrfMkC_reSamp_honest mapComp_tlPrfMk_liftPrimComp n0N nNext o1 prfMkTagInRangeB
   pullEnv_of_get r1 rawPrimLift1 recvShH recvShShortH recvShW renHead renHead2 respOffOutW
   respOffOutW_noDh_and_len roBothAvlShpW sendShH sendShW sidShp syncBodyC tsSync)
@@ -166,8 +168,8 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain (BaseShp FuelTa
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr (CapsOk RegimeCtx TagsSmall
   regimeCtx_of_unboundedAuthSide_step)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimePrim (AuthAtomicSmpOk AuthPTagDomSmall
-  HonestMkAnsR HonestPrimAnsR PrfMkDomSmall authAtomicSmpEval authQueryOffShpC_sat
-  authQueryOnShp_sat authQueryRecvShortKemShpH_sat authQueryRecvShpH_sat authQuerySendShpH_sat
+  HonestMkAnsR HonestPrimAnsR PrfMkDomSmall authAtomicSmpEval authQueryOffShpC
+  authQueryOffShpC_sat authQueryOnShp_sat authQueryRecvShortKemShpH_sat authQueryRecvShpH_sat authQuerySendShpH_sat
   auth_recvQ_ct_le auth_sendQ_len_le bMaxM encode_rdec_le_of_respFitR
   encode_rdec_le_of_respRecvOutH pqBaseSampFn_support_eq pqMkBitsQ pqMkCanonExtra
   pqMkHonestSiteD pqMkHooksDom pqMkHooksDom_sound_plus pqMkHooksHonest pqMkHooksHonest_sound
@@ -353,10 +355,13 @@ private theorem enc_pkm_le {ik ek kct eph pqm act : Bytes} {k1 k2 k3 k4 k5 k6 : 
     (BitCodec.encode (⟨⟨ik, ek, spkId, opk?, pqId, kct⟩, eph, pqm, act⟩ :
       PreKeyMsg)).length ≤
       9 * (k1 + k2 + k3 + k4 + k5 + k6) + 200 := by
-  have hu32 : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => by simp [BitCodec.encode]
+  have hu32 : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => List.length_ofFn
   have hopk : (BitCodec.encode opk?).length ≤ 33 := by
-    cases opk?
-    all_goals simp [BitCodec.encode]
+    cases opk? with
+    | none => decide
+    | some u =>
+      change 1 + (BitCodec.encode u).length ≤ 33
+      rw [hu32]
   have hL : (BitCodec.encode (⟨⟨ik, ek, spkId, opk?, pqId, kct⟩, eph, pqm, act⟩ :
       PreKeyMsg)).length =
       (BitCodec.encode ik).length + (BitCodec.encode ek).length + (BitCodec.encode spkId).length +
@@ -383,7 +388,7 @@ private theorem prfRespOnOutW_noDh_and_len {S : Setup} {w M idx N0 : ℕ} (t : A
   have hb := @pbLen_const w M idx N0
   have he := @bEnc_pb w M idx N0
   have ht : ∀ k, k < 31 → (BitCodec.encode k).length ≤ 12 := fun _ hk => encode_nat_le12 hk
-  have hu32 : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => by simp [BitCodec.encode]
+  have hu32 : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => List.length_ofFn
   have hPair : ∀ k (_ : k < 31) (a b : Bytes) {c1 c2 : ℕ},
       (BitCodec.encode a).length ≤ 9 * c1 + 2 → (BitCodec.encode b).length ≤ 9 * c2 + 2 →
       c1 ≤ 14563 → c2 ≤ 14563 →
@@ -1123,23 +1128,65 @@ attribute [local irreducible] gsupp
 
 section KrflCerts
 
-private abbrev roM5BodyC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ) :
-    Comp pqAtomicOps A.toIface [.prod authM5ShadowStTy (PB 192)]
-      (.prod authRespAtomicTy authM5ShadowStTy) :=
-  .ite (m5HasWonE (.fst (.fst .v0))) (.ret (.pair aNoneAtomicE (.fst .v0)))
-    (.bind (roShadowStepC A cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0))
-      (.ret (.pair (aDrKeyAtomicE (.fst .v0))
-        (.pair (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-          (.pair (.snd (.snd .v0)) (.snd (.snd (.fst .v1))))))))
+private abbrev roStepInTy : Ty pqAtomicSig :=
+  .prod roListAtomicTy (.prod roAvlTy (.prod (PB 192) (_root_.ReductionDsl.B 192)))
+private abbrev roStepOutTy : Ty pqAtomicSig :=
+  .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy)
+private abbrev roStepBodyC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    Comp pqAtomicOps A.toIface (roStepInTy :: Γ) roStepOutTy :=
+  .bind (avlSearchB192C cap (.fst (.snd .v0)) (.snd (.snd (.snd .v0))))
+    (.caseOpt (.fst .v0)
+      (.bind (mapSamp A .drKey96)
+        (.bind (avlInsertAtPathC cap
+            (.fst (.snd .v2))
+            (.snd .v1)
+            (.snd (.snd (.snd .v2)))
+            .v0)
+          (.ret (.pair .v1
+            (.pair (.cons (.pair (.fst (.snd (.snd .v3))) .v1) (.fst .v3)) .v0)))))
+      (.ret (.pair .v0 (.pair (.fst .v2) (.fst (.snd .v2))))))
 
-private abbrev roRootM5BodyC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ) :
-    Comp pqAtomicOps A.toIface [.prod authM5ShadowStTy (.prod (PB 32) (PB 32))]
-      (.prod authRespAtomicTy authM5ShadowStTy) :=
-  .ite (m5HasWonE (.fst (.fst .v0))) (.ret (.pair aNoneAtomicE (.fst .v0)))
-    (.bind (roRootShadowStepC A cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0))
-      (.ret (.pair (aRootKdfAtomicE (.fst .v0))
-        (.pair (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-          (.pair (.fst (.snd (.fst .v1))) (.snd (.snd .v0)))))))
+private abbrev roRootStepInTy : Ty pqAtomicSig :=
+  .prod roRootListAtomicTy (.prod roRootAvlTy (.prod (.prod (PB 32) (PB 32)) (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))))
+private abbrev roRootStepOutTy : Ty pqAtomicSig :=
+  .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy)
+private abbrev roRootStepBodyC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    Comp pqAtomicOps A.toIface (roRootStepInTy :: Γ) roRootStepOutTy :=
+  .bind (avlSearchPair32C cap (.fst (.snd .v0)) (.snd (.snd (.snd .v0))))
+    (.caseOpt (.fst .v0)
+      (.bind (.bind (mapSamp A .bytes32) (.bind (mapSamp A .bytes32) (.ret (.pair .v1 .v0))))
+        (.bind (avlInsertAtPathC cap
+            (.fst (.snd .v2))
+            (.snd .v1)
+            (.snd (.snd (.snd .v2)))
+            .v0)
+          (.ret (.pair .v1
+            (.pair (.cons (.pair (.fst (.snd (.snd .v3))) .v1) (.fst .v3)) .v0)))))
+      (.ret (.pair .v0 (.pair (.fst .v2) (.fst (.snd .v2))))))
+
+private def wk0 {t : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)} : ∀ {a}, Var [t] a → Var (t :: Γ) a
+  | _, .zero => .zero
+
+private theorem roStepBodyC_eq_rename {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    roStepBodyC A cap (Γ := Γ) = compRename wk0 (roStepBodyC A cap (Γ := [])) := by
+  dsimp only [roStepBodyC, compRename, wk0]; rfl
+
+private theorem roRootStepBodyC_eq_rename {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    roRootStepBodyC A cap (Γ := Γ) = compRename wk0 (roRootStepBodyC A cap (Γ := [])) := by
+  dsimp only [roRootStepBodyC, compRename, wk0]; rfl
+
+private def roStepInS : RShp roStepInTy :=
+  ((n0N, (bMaxM, drKeyShpW)), ((roBothAvlShpW n0N).1, (bMaxM, bMaxM)))
+private def roStepOutS : RShp roStepOutTy :=
+  (drKeyShpW, ((nNext, (bMaxM, drKeyShpW)), (roBothAvlShpW nNext).1))
+private def roRootStepInS : RShp roRootStepInTy :=
+  ((n0N, ((bMaxM, bMaxM), (b32, b32))), ((roBothAvlShpW n0N).2, ((bMaxM, bMaxM), (bMaxM, bMaxM))))
+private def roRootStepOutS : RShp roRootStepOutTy :=
+  ((b32, b32), ((nNext, ((bMaxM, bMaxM), (b32, b32))), (roBothAvlShpW nNext).2))
 
 private abbrev BaseStep (arg : PT) :=
   ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
@@ -1159,16 +1206,6 @@ private theorem lits_emptyRoBothAvl :
       (.ret (I := pqPrfMkIface) (emptyRoBothAvlE (Γ := []))) = true :=
   (compLitsLeBI_eq_fast pqPrfMkIface rfl 4096 _).trans (by krfl)
 
-private structure RoCert (S : Setup) (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    {stTy : Ty pqAtomicSig} (stW stH : NatB → RShp stTy) (εW εH : REnv Γ) (cCap : ℕ)
-    (c : Comp pqAtomicOps pqPrfMkIface Γ (.prod authRespAtomicTy stTy)) : Prop where
-  dom : checkWp2 respOffOutW (stW nNext) 600000 0 0 cCap
-    (evalCompR pqPrfMkIface pqMkHooksDom true [cK, cK] εW c) = true
-  hon : checkHon2 (respBaseOutH S) (stH nNext)
-    (evalCompR pqPrfMkIface pqMkHooksHonest true [cK, cK] εH c) = true
-  lits : compLitsLeBI pqPrfMkIface rfl 4096 c = true
-  caps : CapsOk F (compLoopCaps pqPrfMkIface c) [cK, cK]
-
 private structure CoreRoBundle (S : Setup) (F : AuthKindFuels) : Prop where
   syncDom : checkWp1 (roBothAvlShpW nNext) 1000000 0 0 25000000
     (evalCompR pqPrfMkIface pqMkHooksDom true tsSync
@@ -1182,30 +1219,27 @@ private structure CoreRoBundle (S : Setup) (F : AuthKindFuels) : Prop where
       (syncBodyC (I := pqPrfMkIface) F.K_cap)) = true
   syncLits : compLitsLeBI pqPrfMkIface rfl 4096 (syncBodyC (I := pqPrfMkIface) F.K_cap) = true
   syncCaps : CapsOk F (compLoopCaps pqPrfMkIface (syncBodyC (I := pqPrfMkIface) F.K_cap)) tsSync
-  ro : RoCert S F prfM5ShadowStShpW prfM5ShadowStShpH (.cons (prfM5ShadowStShpW n0N, bMaxM) .nil)
-    (.cons (prfM5ShadowStShpH n0N, bMaxM) .nil) 15000000 (roM5BodyC aiPrfMk F.K_cap)
-  roRt : RoCert S F prfM5ShadowStShpW prfM5ShadowStShpH
-    (.cons (prfM5ShadowStShpW n0N, (bMaxM, bMaxM)) .nil)
-    (.cons (prfM5ShadowStShpH n0N, (bMaxM, bMaxM)) .nil) 15000000 (roRootM5BodyC aiPrfMk F.K_cap)
-  slotRo : RoCert S F slotShadowStW slotShadowStH (.cons bMaxM (.cons (slotShadowStW n0N) .nil))
-    (.cons bMaxM (.cons (slotShadowStH n0N) .nil)) 15000000 (slotRoArmC aiPrfMk F.K_cap (Γ := []))
-  slotRoRt : RoCert S F slotShadowStW slotShadowStH
-    (.cons (bMaxM, bMaxM) (.cons (slotShadowStW n0N) .nil))
-    (.cons (bMaxM, bMaxM) (.cons (slotShadowStH n0N) .nil)) 16000000
-    (slotRoRootArmC aiPrfMk F.K_cap (Γ := []))
+  stepDom : checkWp1 roStepOutS 500000 0 0 15000000
+    (evalCompR pqPrfMkIface pqMkHooksDom true [cK, cK] (.cons roStepInS .nil)
+      (roStepBodyC aiPrfMk F.K_cap (Γ := []))) = true
+  stepHon : checkWp1 roStepOutS 500000 0 0 15000000
+    (evalCompR pqPrfMkIface pqMkHooksHonest true [cK, cK] (.cons roStepInS .nil)
+      (roStepBodyC aiPrfMk F.K_cap (Γ := []))) = true
+  stepLits : compLitsLeBI pqPrfMkIface rfl 4096 (roStepBodyC aiPrfMk F.K_cap (Γ := [])) = true
+  stepCaps : CapsOk F (compLoopCaps pqPrfMkIface (roStepBodyC aiPrfMk F.K_cap (Γ := []))) [cK, cK]
+  rtStepDom : checkWp1 roRootStepOutS 540000 0 0 15000000
+    (evalCompR pqPrfMkIface pqMkHooksDom true [cK, cK] (.cons roRootStepInS .nil)
+      (roRootStepBodyC aiPrfMk F.K_cap (Γ := []))) = true
+  rtStepHon : checkWp1 roRootStepOutS 540000 0 0 15000000
+    (evalCompR pqPrfMkIface pqMkHooksHonest true [cK, cK] (.cons roRootStepInS .nil)
+      (roRootStepBodyC aiPrfMk F.K_cap (Γ := []))) = true
+  rtStepLits : compLitsLeBI pqPrfMkIface rfl 4096 (roRootStepBodyC aiPrfMk F.K_cap (Γ := [])) = true
+  rtStepCaps : CapsOk F (compLoopCaps pqPrfMkIface (roRootStepBodyC aiPrfMk F.K_cap (Γ := []))) [cK, cK]
 
 section DirectPrfCerts
 attribute [local irreducible] checkWp1 checkWp2 checkShort checkHon1 checkHon2
   evalCompR compLoopCaps compLitsLeBI
 
-private noncomputable abbrev roDomB {Γ st} (c : Comp pqAtomicOps pqPrfMkIface Γ (.prod authRespAtomicTy st))
-    (stW : NatB → RShp st) (ε : REnv Γ) (cCap : ℕ) : Bool :=
-  checkWp2A respOffOutW (stW nNext) 600000 0 0 cCap
-    (evalAtCompFast pqPrfMkIface authAtomicSmpEval pqMkHooksDom.qryEval true c [cK, cK] (fAtEnvOfREnv ε))
-private noncomputable abbrev roHonB (S : Setup) {Γ st} (c : Comp pqAtomicOps pqPrfMkIface Γ (.prod authRespAtomicTy st))
-    (stH : NatB → RShp st) (ε : REnv Γ) : Bool :=
-  checkHon2A (respBaseOutH S) (stH nNext)
-    (evalAtCompFast pqPrfMkIface authAtomicSmpEval pqMkHooksHonest.qryEval true c [cK, cK] (fAtEnvOfREnv ε))
 private noncomputable abbrev roMetaOk {Γ t} (c : Comp pqAtomicOps pqPrfMkIface Γ t) (xs : List ℕ) : Prop :=
   compLitsLeBAtFast pqPrfMkIface rfl 4096 c = true ∧ compLoopCapsAtAcc pqPrfMkIface c [] = xs
 
@@ -1216,40 +1250,47 @@ private theorem coreRo_sync_eval (cap : ℕ) (qry) :
           ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N)) .nil))) = true := by krfl
 private theorem coreRo_sync_meta (cap : ℕ) :
     roMetaOk (syncBodyC (I := pqPrfMkIface) cap) [1, avlHeightCap cap, avlHeightCap cap, 1, avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
-private theorem coreRo_ro_dom (cap : ℕ) : roDomB (roM5BodyC aiPrfMk cap) prfM5ShadowStShpW (.cons (prfM5ShadowStShpW n0N, bMaxM) .nil) 15000000 = true := by krfl
-private theorem coreRo_ro_hon (S cap) : roHonB S (roM5BodyC aiPrfMk cap) prfM5ShadowStShpH (.cons (prfM5ShadowStShpH n0N, bMaxM) .nil) = true := by krfl
-private theorem coreRo_ro_meta (cap : ℕ) : roMetaOk (roM5BodyC aiPrfMk cap) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
-private theorem coreRo_roRt_dom (cap : ℕ) : roDomB (roRootM5BodyC aiPrfMk cap) prfM5ShadowStShpW (.cons (prfM5ShadowStShpW n0N, (bMaxM, bMaxM)) .nil) 15000000 = true := by krfl
-private theorem coreRo_roRt_hon (S cap) : roHonB S (roRootM5BodyC aiPrfMk cap) prfM5ShadowStShpH (.cons (prfM5ShadowStShpH n0N, (bMaxM, bMaxM)) .nil) = true := by krfl
-private theorem coreRo_roRt_meta (cap : ℕ) : roMetaOk (roRootM5BodyC aiPrfMk cap) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
-private theorem coreRo_slotRo_dom (cap : ℕ) : roDomB (slotRoArmC aiPrfMk cap (Γ := [])) slotShadowStW (.cons bMaxM (.cons (slotShadowStW n0N) .nil)) 15000000 = true := by krfl
-private theorem coreRo_slotRo_hon (S cap) : roHonB S (slotRoArmC aiPrfMk cap (Γ := [])) slotShadowStH (.cons bMaxM (.cons (slotShadowStH n0N) .nil)) = true := by krfl
-private theorem coreRo_slotRo_meta (cap : ℕ) : roMetaOk (slotRoArmC aiPrfMk cap (Γ := [])) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
-private theorem coreRo_slotRoRt_dom (cap : ℕ) : roDomB (slotRoRootArmC aiPrfMk cap (Γ := [])) slotShadowStW (.cons (bMaxM, bMaxM) (.cons (slotShadowStW n0N) .nil)) 16000000 = true := by krfl
-private theorem coreRo_slotRoRt_hon (S cap) : roHonB S (slotRoRootArmC aiPrfMk cap (Γ := [])) slotShadowStH (.cons (bMaxM, bMaxM) (.cons (slotShadowStH n0N) .nil)) = true := by krfl
-private theorem coreRo_slotRoRt_meta (cap : ℕ) : roMetaOk (slotRoRootArmC aiPrfMk cap (Γ := [])) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
+private theorem coreRo_step_eval (cap : ℕ) (qry) :
+    checkWp1A roStepOutS 500000 0 0 15000000
+      (evalAtCompFast pqPrfMkIface authAtomicSmpEval qry true (roStepBodyC aiPrfMk cap (Γ := [])) [cK, cK]
+        (fAtEnvOfREnv (.cons roStepInS .nil))) = true := by krfl
+private theorem coreRo_step_meta (cap : ℕ) :
+    roMetaOk (roStepBodyC aiPrfMk cap (Γ := [])) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
+private theorem coreRo_step_noQ {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    compQPred (fun _ => false) (roStepBodyC A cap (Γ := Γ)) = true :=
+  (compQPred_eq_fast A.toIface (fun _ => rfl) _).trans (by krfl)
+private theorem coreRo_rtStep_eval (cap : ℕ) (qry) :
+    checkWp1A roRootStepOutS 540000 0 0 15000000
+      (evalAtCompFast pqPrfMkIface authAtomicSmpEval qry true (roRootStepBodyC aiPrfMk cap (Γ := [])) [cK, cK]
+        (fAtEnvOfREnv (.cons roRootStepInS .nil))) = true := by krfl
+private theorem coreRo_rtStep_meta (cap : ℕ) :
+    roMetaOk (roRootStepBodyC aiPrfMk cap (Γ := [])) [avlHeightCap cap, avlHeightCap cap] := ⟨by krfl, by krfl⟩
+private theorem coreRo_rtStep_noQ {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
+    {Γ : List (Ty pqAtomicSig)} :
+    compQPred (fun _ => false) (roRootStepBodyC A cap (Γ := Γ)) = true :=
+  (compQPred_eq_fast A.toIface (fun _ => rfl) _).trans (by krfl)
 
 private theorem coreRoBundle_ok (S : Setup) (F : AuthKindFuels) : CoreRoBundle S F := by
   let hA := avlHeightCap F.K_cap
   have h1 : 1 ≤ c1.eval F := by simp [c1, FuelTag.eval]
   have hk : hA ≤ cK.eval F := by
     have h := avlHeightCap_le_two_bits_add_two F.K_cap; dsimp only [hA, cK, FuelTag.eval]; omega
-  have mkRo {Γ st stW stH εW εH cCap} {c : Comp pqAtomicOps pqPrfMkIface Γ (.prod authRespAtomicTy st)}
-      (hd : roDomB c stW εW cCap = true) (hh : roHonB S c stH εH = true) (hm : roMetaOk c [hA, hA]) :
-      RoCert S F stW stH εW εH cCap c :=
-    ⟨checkWp2_at_of_fast pqPrfMkIface pqMkHooksDom authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ _ hd,
-     checkHon2_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ hh,
-     (compLitsLeBI_eq_fast pqPrfMkIface rfl 4096 _).trans hm.1,
-     by rw [compLoopCaps_eq_acc pqPrfMkIface c, hm.2]; exact ⟨hk, hk, trivial⟩⟩
   have hSM := coreRo_sync_meta F.K_cap
+  have hStM := coreRo_step_meta F.K_cap
+  have hRtM := coreRo_rtStep_meta F.K_cap
   refine ⟨checkWp1_at_of_fast pqPrfMkIface pqMkHooksDom authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_sync_eval F.K_cap _),
     checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_sync_eval F.K_cap _),
     (compLitsLeBI_eq_fast pqPrfMkIface rfl 4096 _).trans hSM.1,
     by rw [compLoopCaps_eq_acc pqPrfMkIface _, hSM.2]; exact ⟨h1, hk, hk, h1, hk, hk, trivial⟩,
-    mkRo (coreRo_ro_dom F.K_cap) (coreRo_ro_hon S F.K_cap) (coreRo_ro_meta F.K_cap),
-    mkRo (coreRo_roRt_dom F.K_cap) (coreRo_roRt_hon S F.K_cap) (coreRo_roRt_meta F.K_cap),
-    mkRo (coreRo_slotRo_dom F.K_cap) (coreRo_slotRo_hon S F.K_cap) (coreRo_slotRo_meta F.K_cap),
-    mkRo (coreRo_slotRoRt_dom F.K_cap) (coreRo_slotRoRt_hon S F.K_cap) (coreRo_slotRoRt_meta F.K_cap)⟩
+    checkWp1_at_of_fast pqPrfMkIface pqMkHooksDom authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_step_eval F.K_cap _),
+    checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_step_eval F.K_cap _),
+    (compLitsLeBI_eq_fast pqPrfMkIface rfl 4096 _).trans hStM.1,
+    by rw [compLoopCaps_eq_acc pqPrfMkIface (roStepBodyC aiPrfMk F.K_cap (Γ := [])), hStM.2]; exact ⟨hk, hk, trivial⟩,
+    checkWp1_at_of_fast pqPrfMkIface pqMkHooksDom authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_rtStep_eval F.K_cap _),
+    checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl) _ _ _ _ _ _ _ _ (coreRo_rtStep_eval F.K_cap _),
+    (compLitsLeBI_eq_fast pqPrfMkIface rfl 4096 _).trans hRtM.1,
+    by rw [compLoopCaps_eq_acc pqPrfMkIface (roRootStepBodyC aiPrfMk F.K_cap (Γ := [])), hRtM.2]; exact ⟨hk, hk, trivial⟩⟩
 
 private structure BaseStepCert (S : Setup) (F : AuthKindFuels) (arg : PT) (step : BaseStep arg)
     (ts : List FuelTag) (argS : RShp (embedTy arg)) (c0 : ℕ) : Prop where
@@ -1608,12 +1649,8 @@ private structure PrfMode (F : M5PrfFlavor) where
     v ∈ gsupp AI.toIface A (wireEval (liftPrim1 c e) ρ) →
     v ∈ gsupp AI.toIface A (wireEval (rawLiftPrim1 c) (.cons (e.eval ρ) .nil))
   toMk_syncBody : ∀ cap, toMk (syncBodyC (I := AI.toIface) cap) = syncBodyC (I := pqPrfMkIface) cap
-  toMk_roM5Body : ∀ cap, toMk (roM5BodyC AI cap) = roM5BodyC aiPrfMk cap
-  toMk_roRootM5Body : ∀ cap, toMk (roRootM5BodyC AI cap) = roRootM5BodyC aiPrfMk cap
-  toMk_slotRo : ∀ cap,
-    toMk (slotRoArmC AI cap (Γ := [])) = slotRoArmC aiPrfMk cap (Γ := [])
-  toMk_slotRoRoot : ∀ cap,
-    toMk (slotRoRootArmC AI cap (Γ := [])) = slotRoRootArmC aiPrfMk cap (Γ := [])
+  toMk_roStepBody : ∀ cap, toMk (roStepBodyC AI cap (Γ := [])) = roStepBodyC aiPrfMk cap (Γ := [])
+  toMk_roRootStepBody : ∀ cap, toMk (roRootStepBodyC AI cap (Γ := [])) = roRootStepBodyC aiPrfMk cap (Γ := [])
   inShp : RShp F.X
   inShp_caps : RShp.capsOk F.X inShp = true
   inMap : F.X.denote → F.X.denote
@@ -1947,10 +1984,8 @@ private noncomputable def ckMode : PrfMode ckFlavor where
   liftPrim1_qfit c e ρ hQ := compQFit_liftM5Comp1_gen tlAuthPrim c e ρ hQ
   liftPrim1_gsupp c e ρ hv := gsupp_liftM5Comp1 tlAuthPrim c e ρ hv
   toMk_syncBody _ := by krfl
-  toMk_roM5Body _ := by krfl
-  toMk_roRootM5Body _ := by krfl
-  toMk_slotRo _ := by krfl
-  toMk_slotRoRoot _ := by krfl
+  toMk_roStepBody _ := by krfl
+  toMk_roRootStepBody _ := by krfl
   inShp := (b32, b32)
   inShp_caps := by krfl
   inMap x := (x.1.take 32, x.2.take 32)
@@ -2029,10 +2064,8 @@ private noncomputable def mkMode : PrfMode mkFlavor where
     have hv := gsupp_liftM5Comp1 tlPrfMk (liftPrimComp c) e ρ hv
     rwa [mapComp_tlPrfMk_liftPrimComp] at hv
   toMk_syncBody _ := rfl
-  toMk_roM5Body _ := rfl
-  toMk_roRootM5Body _ := rfl
-  toMk_slotRo _ := rfl
-  toMk_slotRoRoot _ := rfl
+  toMk_roStepBody _ := rfl
+  toMk_roRootStepBody _ := rfl
   inShp := ()
   inShp_caps := rfl
   inMap u := u
@@ -2186,6 +2219,698 @@ private theorem compQFit_syncResp_noQ {ι : Type} {T : OracleSpec ι} {I : Iface
     compQFit A Q (syncRespGenC (I := I) cap getMstE rsE roBothE) ρ :=
   ⟨trivial, fun _ _ => ⟨compQFit_syncRoBoth (I := I) _ (syncBody_noQ _) _ _ _ _, fun _ _ => trivial⟩⟩
 
+private theorem sat_r4_tail {w M N0 : ℕ} {t1 t2 t3 t4 : Ty pqAtomicSig}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4 : RShp t4}
+    {x : (Ty.prod t1 (.prod t2 (.prod t3 t4))).denote}
+    (h : AbsVal.Sat pqBaseAbs w (Ty.prod t1 (.prod t2 (.prod t3 t4)))
+      (RShp.toAbsVal M 0 N0 (Ty.prod t1 (.prod t2 (.prod t3 t4))) (a1, (a2, (a3, a4)))) x) :
+    AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4) x.2.2.2 :=
+  h.2.2.2
+
+private theorem sat_r4_upd {w M N0 : ℕ} {t1 t2 t3 t4 : Ty pqAtomicSig}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4 : RShp t4}
+    {x : (Ty.prod t1 (.prod t2 (.prod t3 t4))).denote} {y4 : t4.denote}
+    (h : AbsVal.Sat pqBaseAbs w (Ty.prod t1 (.prod t2 (.prod t3 t4)))
+      (RShp.toAbsVal M 0 N0 (Ty.prod t1 (.prod t2 (.prod t3 t4))) (a1, (a2, (a3, a4)))) x)
+    (hy : AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4) y4) :
+    AbsVal.Sat pqBaseAbs w (Ty.prod t1 (.prod t2 (.prod t3 t4)))
+      (RShp.toAbsVal M 0 N0 (Ty.prod t1 (.prod t2 (.prod t3 t4))) (a1, (a2, (a3, a4))))
+      (x.1, (x.2.1, (x.2.2.1, y4))) :=
+  ⟨h.1, h.2.1, h.2.2.1, hy⟩
+
+private theorem liftExpr2_eval_v01 {a b c : PT} {Γ : List (Ty pqAtomicSig)}
+    (e : Expr pqxdhOps [a, b] c) (arg0 : Expr pqAtomicOps Γ (embedTy a))
+    (arg1 : Expr pqAtomicOps Γ (embedTy b)) (ρ : Env Γ) :
+    (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2 e arg0 arg1).eval ρ =
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2 e
+        (.v1 : Expr pqAtomicOps [embedTy b, embedTy a] (embedTy a))
+        (.v0 : Expr pqAtomicOps [embedTy b, embedTy a] (embedTy b))).eval
+        (.cons (arg1.eval ρ) (.cons (arg0.eval ρ) .nil)) := by
+  simp only [Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2,
+    Expr.eval, Expr.v0, Expr.v1, Env.get, Computational.Proofs.SignalPqxdh.AtomicLift.exprRename]
+  rw [Computational.Proofs.SignalPqxdh.AtomicLift.exprRename_eval arg0 Var.succ ρ (.cons (arg1.eval ρ) ρ) (fun _ => rfl)]
+  exact (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename_eval (mapExpr e)
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.wk2
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) .nil))
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) ρ))
+      (fun | .zero => rfl | .succ .zero => rfl)).trans
+    (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename_eval (mapExpr e)
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.wk2
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) .nil))
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) (.cons (arg1.eval ρ) (.cons (arg0.eval ρ) .nil))))
+      (fun | .zero => rfl | .succ .zero => rfl)).symm
+
+private theorem m5SetRoCacheE_eval_v (mst : authM5AtomicTy.denote) (roNew : roListAtomicTy.denote) :
+    (m5SetRoCacheE (.v0 : Expr pqAtomicOps [authM5AtomicTy, roListAtomicTy] _) .v1).eval (.cons mst (.cons roNew .nil)) =
+    let b := mst.1.1; let u1 := b.2.2.2; let u2 := u1.2.2.2; let u3 := u2.2.2.2; let u4 := u3.2.2.2
+    (((b.1, (b.2.1, (b.2.2.1, (u1.1, (u1.2.1, (u1.2.2.1, (u2.1, (u2.2.1, (u2.2.2.1,
+      (u3.1, (u3.2.1, (u3.2.2.1, (u4.1, (u4.2.1, (roNew, u4.2.2.2))))))))))))))), mst.1.2), mst.2) := rfl
+
+private theorem m5SetRootRoCacheE_eval_v (mst : authM5AtomicTy.denote) (rtNew : roRootListAtomicTy.denote) :
+    (m5SetRootRoCacheE (.v0 : Expr pqAtomicOps [authM5AtomicTy, roRootListAtomicTy] _) .v1).eval (.cons mst (.cons rtNew .nil)) =
+    let b := mst.1.1; let u1 := b.2.2.2; let u2 := u1.2.2.2; let u3 := u2.2.2.2; let u4 := u3.2.2.2
+    (((b.1, (b.2.1, (b.2.2.1, (u1.1, (u1.2.1, (u1.2.2.1, (u2.1, (u2.2.1, (u2.2.2.1,
+      (u3.1, (u3.2.1, (u3.2.2.1, (u4.1, (u4.2.1, (u4.2.2.1, (rtNew, u4.2.2.2.2)))))))))))))))), mst.1.2), mst.2) := rfl
+
+private theorem m5SetRoCacheE_eval {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy) (ρ : Env Γ) :
+    (m5SetRoCacheE mstE roE).eval ρ =
+    let mst := mstE.eval ρ; let b := mst.1.1; let u1 := b.2.2.2; let u2 := u1.2.2.2; let u3 := u2.2.2.2; let u4 := u3.2.2.2
+    (((b.1, (b.2.1, (b.2.2.1, (u1.1, (u1.2.1, (u1.2.2.1, (u2.1, (u2.2.1, (u2.2.2.1,
+      (u3.1, (u3.2.1, (u3.2.2.1, (u4.1, (u4.2.1, (roE.eval ρ, u4.2.2.2))))))))))))))), mst.1.2), mst.2) := by
+  unfold m5SetRoCacheE; exact (liftExpr2_eval_v01 _ roE mstE ρ).trans (m5SetRoCacheE_eval_v _ _)
+
+private theorem m5SetRootRoCacheE_eval {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (rtE : Expr pqAtomicOps Γ roRootListAtomicTy) (ρ : Env Γ) :
+    (m5SetRootRoCacheE mstE rtE).eval ρ =
+    let mst := mstE.eval ρ; let b := mst.1.1; let u1 := b.2.2.2; let u2 := u1.2.2.2; let u3 := u2.2.2.2; let u4 := u3.2.2.2
+    (((b.1, (b.2.1, (b.2.2.1, (u1.1, (u1.2.1, (u1.2.2.1, (u2.1, (u2.2.1, (u2.2.2.1,
+      (u3.1, (u3.2.1, (u3.2.2.1, (u4.1, (u4.2.1, (u4.2.2.1, (rtE.eval ρ, u4.2.2.2.2)))))))))))))))), mst.1.2), mst.2) := by
+  unfold m5SetRootRoCacheE; exact (liftExpr2_eval_v01 _ rtE mstE ρ).trans (m5SetRootRoCacheE_eval_v _ _)
+
+private theorem sat_prfM5StW_ro {w M N0 : ℕ} {nL : NatB} {mst : authM5AtomicTy.denote}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpW nL)) mst) :
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (nL, (bMaxM, drKeyShpW)))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ∧
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (nL, ((bMaxM, bMaxM), (b32, b32))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 :=
+  let ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+  ⟨ht.1, ht.2.1⟩
+
+private theorem sat_prfM5StH_ro {w M N0 : ℕ} {nL : NatB} {mst : authM5AtomicTy.denote}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpH nL)) mst) :
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (nL, (bMaxM, drKeyShpW)))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ∧
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (nL, ((bMaxM, bMaxM), (b32, b32))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 :=
+  let ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+  ⟨ht.1, ht.2.1⟩
+
+private theorem sat_prfM5StW_setRo {w M N0 : ℕ} {nL : NatB} {Γ : List (Ty pqAtomicSig)}
+    {mstE : Expr pqAtomicOps Γ authM5AtomicTy} {roE : Expr pqAtomicOps Γ roListAtomicTy} {ρ : Env Γ}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpW nL)) (mstE.eval ρ))
+    (hRo' : AbsVal.Sat pqBaseAbs w roListAtomicTy (RShp.toAbsVal M 0 N0 _ (nL, (bMaxM, drKeyShpW))) (roE.eval ρ)) :
+    AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpW nL))
+      ((m5SetRoCacheE mstE roE).eval ρ) := by
+  rw [m5SetRoCacheE_eval]
+  let t1 := sat_r4_tail h.1.1
+  let t2 := sat_r4_tail t1
+  let t3 := sat_r4_tail t2
+  let t4 := sat_r4_tail t3
+  exact ⟨⟨sat_r4_upd h.1.1 (sat_r4_upd t1 (sat_r4_upd t2 (sat_r4_upd t3 ⟨t4.1, t4.2.1, hRo', t4.2.2.2⟩))), h.1.2⟩, h.2⟩
+
+private theorem sat_prfM5StH_setRo {w M N0 : ℕ} {nL : NatB} {Γ : List (Ty pqAtomicSig)}
+    {mstE : Expr pqAtomicOps Γ authM5AtomicTy} {roE : Expr pqAtomicOps Γ roListAtomicTy} {ρ : Env Γ}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpH nL)) (mstE.eval ρ))
+    (hRo' : AbsVal.Sat pqBaseAbs w roListAtomicTy (RShp.toAbsVal M 0 N0 _ (nL, (bMaxM, drKeyShpW))) (roE.eval ρ)) :
+    AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpH nL))
+      ((m5SetRoCacheE mstE roE).eval ρ) := by
+  rw [m5SetRoCacheE_eval]
+  let t1 := sat_r4_tail h.1.1
+  let t2 := sat_r4_tail t1
+  let t3 := sat_r4_tail t2
+  let t4 := sat_r4_tail t3
+  exact ⟨⟨sat_r4_upd h.1.1 (sat_r4_upd t1 (sat_r4_upd t2 (sat_r4_upd t3 ⟨t4.1, t4.2.1, hRo', t4.2.2.2⟩))), h.1.2⟩, h.2⟩
+
+private theorem sat_prfM5StW_setRt {w M N0 : ℕ} {nL : NatB} {Γ : List (Ty pqAtomicSig)}
+    {mstE : Expr pqAtomicOps Γ authM5AtomicTy} {rtE : Expr pqAtomicOps Γ roRootListAtomicTy} {ρ : Env Γ}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpW nL)) (mstE.eval ρ))
+    (hRt' : AbsVal.Sat pqBaseAbs w roRootListAtomicTy (RShp.toAbsVal M 0 N0 _ (nL, ((bMaxM, bMaxM), (b32, b32)))) (rtE.eval ρ)) :
+    AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpW nL))
+      ((m5SetRootRoCacheE mstE rtE).eval ρ) := by
+  rw [m5SetRootRoCacheE_eval]
+  let t1 := sat_r4_tail h.1.1
+  let t2 := sat_r4_tail t1
+  let t3 := sat_r4_tail t2
+  let t4 := sat_r4_tail t3
+  exact ⟨⟨sat_r4_upd h.1.1 (sat_r4_upd t1 (sat_r4_upd t2 (sat_r4_upd t3 ⟨t4.1, t4.2.1, t4.2.2.1, hRt', t4.2.2.2.2⟩))), h.1.2⟩, h.2⟩
+
+private theorem sat_prfM5StH_setRt {w M N0 : ℕ} {nL : NatB} {Γ : List (Ty pqAtomicSig)}
+    {mstE : Expr pqAtomicOps Γ authM5AtomicTy} {rtE : Expr pqAtomicOps Γ roRootListAtomicTy} {ρ : Env Γ}
+    (h : AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpH nL)) (mstE.eval ρ))
+    (hRt' : AbsVal.Sat pqBaseAbs w roRootListAtomicTy (RShp.toAbsVal M 0 N0 _ (nL, ((bMaxM, bMaxM), (b32, b32)))) (rtE.eval ρ)) :
+    AbsVal.Sat pqBaseAbs w authM5AtomicTy (RShp.toAbsVal M 0 N0 _ (prfM5StShpH nL))
+      ((m5SetRootRoCacheE mstE rtE).eval ρ) := by
+  rw [m5SetRootRoCacheE_eval]
+  let t1 := sat_r4_tail h.1.1
+  let t2 := sat_r4_tail t1
+  let t3 := sat_r4_tail t2
+  let t4 := sat_r4_tail t3
+  exact ⟨⟨sat_r4_upd h.1.1 (sat_r4_upd t1 (sat_r4_upd t2 (sat_r4_upd t3 ⟨t4.1, t4.2.1, t4.2.2.1, hRt', t4.2.2.2.2⟩))), h.1.2⟩, h.2⟩
+
+private theorem prfM5StShpW_le_nNext : RShp.le authM5AtomicTy (prfM5StShpW n0N) (prfM5StShpW nNext) = true := by krfl
+private theorem prfM5StShpH_le_nNext : RShp.le authM5AtomicTy (prfM5StShpH n0N) (prfM5StShpH nNext) = true := by krfl
+
+private theorem pbytes192_ret_ok (qry) :
+    checkWp1A bMaxM 10000 0 0 0
+      (evalAtCompFast pqPrfMkIface authAtomicSmpEval qry true
+        (.ret (I := pqPrfMkIface) (aop (.pbytesToBytes 192) .v0)) []
+        (fAtEnvOfREnv (.cons bMaxM .nil))) = true := by krfl
+
+private theorem pbytesPair32_ret_ok (qry) :
+    checkWp1A (bMaxM, bMaxM) 10000 0 0 0
+      (evalAtCompFast pqPrfMkIface authAtomicSmpEval qry true
+        (.ret (I := pqPrfMkIface) (Expr.letE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)
+          (.pair (aop (.pbytesToBytes 32) (.fst .v0)) (aop (.pbytesToBytes 32) (.snd .v0))))) []
+        (fAtEnvOfREnv (.cons (bMaxM, bMaxM) .nil))) = true := by krfl
+
+private theorem isTargetB2_ret_ok (qry) :
+    checkWp1A BoolAbs.top 50000 0 0 0
+      (evalAtCompFast pqPrfMkIface authAtomicSmpEval qry true
+        (.ret (I := pqPrfMkIface) (mapExpr (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.isTargetB2RootKeyE
+          (Γ := [.opt Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.bKeyTy, _root_.SignalPqxdh.LegacyCosted.B 32])
+          (.var .zero) (.var (.succ .zero))) :
+          Expr pqAtomicOps [embedTy (.opt Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.bKeyTy), PB 32] .bool)) []
+        (fAtEnvOfREnv (.cons (slotMetaShpW n0N).2.2.1 (.cons bMaxM .nil)))) = true := by krfl
+
+private theorem aNone_ret_okW :
+    checkWp1 respOffOutW 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] .nil (.ret (I := pqPrfMkIface) aNoneAtomicE)) = true := by krfl
+
+private theorem aNone_ret_okH (S : Setup) :
+    checkWp1 (respBaseOutH S) 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] .nil (.ret (I := pqPrfMkIface) aNoneAtomicE)) = true := by krfl
+
+private theorem aDrKey_ret_okW :
+    checkWp1 respOffOutW 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] (.cons drKeyShpW .nil)
+        (.ret (I := pqPrfMkIface) (aDrKeyAtomicE .v0))) = true := by krfl
+
+private theorem aDrKey_ret_okH (S : Setup) :
+    checkWp1 (respBaseOutH S) 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] (.cons drKeyShpW .nil)
+        (.ret (I := pqPrfMkIface) (aDrKeyAtomicE .v0))) = true := by krfl
+
+private theorem aRootKdf_ret_okW :
+    checkWp1 respOffOutW 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] (.cons (b32, b32) .nil)
+        (.ret (I := pqPrfMkIface) (aRootKdfAtomicE .v0))) = true := by krfl
+
+private theorem aRootKdf_ret_okH (S : Setup) :
+    checkWp1 (respBaseOutH S) 0 0 0 0
+      (evalCompR pqPrfMkIface pqMkHooksHonest true [] (.cons (b32, b32) .nil)
+        (.ret (I := pqPrfMkIface) (aRootKdfAtomicE .v0))) = true := by krfl
+
+private theorem compOkAt_ite_gen {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {w : ℕ} {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop}
+    {W : SiteD pqAtomicOps I} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {cond : Expr pqAtomicOps Γ .bool} {cT cF : Comp pqAtomicOps I Γ t} {ρ : Env Γ}
+    {P : t.denote → Prop} {wC cap : ℕ}
+    (hFc : exprFitsW w sEnc cond ρ) (hWc : exprWork W.f cond ρ ≤ wC)
+    (hT : CompOkAt I w A Q W cT ρ P cap) (hF : CompOkAt I w A Q W cF ρ P cap) :
+    CompOkAt I w A Q W (.ite cond cT cF) ρ P (wC + cap) := by
+  refine ⟨⟨hFc, ?_⟩, ?_, ?_, ?_⟩
+  · split_ifs; exact hT.1; exact hF.1
+  · intro y hy; dsimp only [wireEval] at hy; split_ifs at hy
+    · exact hT.2.1 y hy
+    · exact hF.2.1 y hy
+  · dsimp only [compQFit]; split_ifs; exact hT.2.2.1; exact hF.2.2.1
+  · dsimp only [dynX]; split_ifs
+    · exact Nat.add_le_add hWc hT.2.2.2
+    · exact Nat.add_le_add hWc hF.2.2.2
+
+private theorem roStepBody_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w N0 : ℕ}
+    {Fu : AuthKindFuels} (hCtx : RegimeCtx w 0 N0 Fu) (hN : 4096 ≤ N0)
+    {Γ : List (Ty pqAtomicSig)} (ρRest : Env Γ)
+    (z : roStepInTy.denote) (hFz : ValFitsW w sEnc roStepInTy z)
+    (hSz : AbsVal.Sat pqBaseAbs w roStepInTy (RShp.toAbsVal 0 0 N0 _ roStepInS) z) :
+    CompOkAt m.AI.toIface w m.rawAns m.domQ (m.siteD w) (roStepBodyC m.AI Fu.K_cap (Γ := Γ))
+      (.cons z ρRest)
+      (fun u => AbsVal.Sat pqBaseAbs w roStepOutTy (RShp.toAbsVal 0 0 N0 _ roStepOutS) u)
+      (500000 + 15000000 * (2 * bits Fu.K_cap + 2)) :=
+  let hB := coreRoBundle_ok S Fu
+  (roStepBodyC_eq_rename m.AI Fu.K_cap).symm ▸
+    compOkAt_compRename_eq wk0 rfl
+      (m.certMkDom1 hCtx (Nat.zero_le _) hN (m.toMk_roStepBody Fu.K_cap) hB.stepDom hB.stepCaps
+        (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hB.stepLits
+        (.cons z .nil) ⟨hFz, trivial⟩ ⟨hSz, trivial⟩ (fun _ h => h) (by
+          simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl))
+
+private theorem roStepBody_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 : ℕ}
+    {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    {Γ : List (Ty pqAtomicSig)} (ρRest : Env Γ)
+    (z : roStepInTy.denote) (hFz : ValFitsW w sEnc roStepInTy z)
+    (hSz : AbsVal.Sat pqBaseAbs w roStepInTy (RShp.toAbsVal M 0 N0 _ roStepInS) z) :
+    CompOkAt m.AI.toIface w m.honAns (fun _ _ => True) (m.honSiteD w) (roStepBodyC m.AI Fu.K_cap (Γ := Γ))
+      (.cons z ρRest)
+      (fun u => AbsVal.Sat pqBaseAbs w roStepOutTy (RShp.toAbsVal M 0 N0 _ roStepOutS) u)
+      (500000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+  let hB := coreRoBundle_ok S Fu
+  have hMk := m.toMk_roStepBody Fu.K_cap
+  rw [roStepBodyC_eq_rename]
+  refine compOkAt_compRename_eq wk0 rfl
+    (compOkAt_of_checkWp1 m.AI.toIface (m.honSiteD_opX w) hCtx m.pullHon_sound
+      (ε := .cons roStepInS .nil)
+      (by rw [m.eval_toMk, hMk]; exact hB.stepHon)
+      (by rw [m.caps_toMk, hMk]; exact hB.stepCaps)
+      (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1
+      (m.mkLits hN hMk hB.stepLits) (.cons z .nil) ⟨hFz, trivial⟩ ⟨hSz, trivial⟩ (fun _ h => h) (by
+        simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl))
+
+private theorem roRootStepBody_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w N0 : ℕ}
+    {Fu : AuthKindFuels} (hCtx : RegimeCtx w 0 N0 Fu) (hN : 4096 ≤ N0)
+    {Γ : List (Ty pqAtomicSig)} (ρRest : Env Γ)
+    (z : roRootStepInTy.denote) (hFz : ValFitsW w sEnc roRootStepInTy z)
+    (hSz : AbsVal.Sat pqBaseAbs w roRootStepInTy (RShp.toAbsVal 0 0 N0 _ roRootStepInS) z) :
+    CompOkAt m.AI.toIface w m.rawAns m.domQ (m.siteD w) (roRootStepBodyC m.AI Fu.K_cap (Γ := Γ))
+      (.cons z ρRest)
+      (fun u => AbsVal.Sat pqBaseAbs w roRootStepOutTy (RShp.toAbsVal 0 0 N0 _ roRootStepOutS) u)
+      (540000 + 15000000 * (2 * bits Fu.K_cap + 2)) :=
+  let hB := coreRoBundle_ok S Fu
+  (roRootStepBodyC_eq_rename m.AI Fu.K_cap).symm ▸
+    compOkAt_compRename_eq wk0 rfl
+      (m.certMkDom1 hCtx (Nat.zero_le _) hN (m.toMk_roRootStepBody Fu.K_cap) hB.rtStepDom hB.rtStepCaps
+        (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hB.rtStepLits
+        (.cons z .nil) ⟨hFz, trivial⟩ ⟨hSz, trivial⟩ (fun _ h => h) (by
+          simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl))
+
+private theorem roRootStepBody_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 : ℕ}
+    {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    {Γ : List (Ty pqAtomicSig)} (ρRest : Env Γ)
+    (z : roRootStepInTy.denote) (hFz : ValFitsW w sEnc roRootStepInTy z)
+    (hSz : AbsVal.Sat pqBaseAbs w roRootStepInTy (RShp.toAbsVal M 0 N0 _ roRootStepInS) z) :
+    CompOkAt m.AI.toIface w m.honAns (fun _ _ => True) (m.honSiteD w) (roRootStepBodyC m.AI Fu.K_cap (Γ := Γ))
+      (.cons z ρRest)
+      (fun u => AbsVal.Sat pqBaseAbs w roRootStepOutTy (RShp.toAbsVal M 0 N0 _ roRootStepOutS) u)
+      (540000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+  let hB := coreRoBundle_ok S Fu
+  have hMk := m.toMk_roRootStepBody Fu.K_cap
+  rw [roRootStepBodyC_eq_rename]
+  refine compOkAt_compRename_eq wk0 rfl
+    (compOkAt_of_checkWp1 m.AI.toIface (m.honSiteD_opX w) hCtx m.pullHon_sound
+      (ε := .cons roRootStepInS .nil)
+      (by rw [m.eval_toMk, hMk]; exact hB.rtStepHon)
+      (by rw [m.caps_toMk, hMk]; exact hB.rtStepCaps)
+      (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1
+      (m.mkLits hN hMk hB.rtStepLits) (.cons z .nil) ⟨hFz, trivial⟩ ⟨hSz, trivial⟩ (fun _ h => h) (by
+        simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl))
+
+private def exprPureStruct {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} :
+    Expr pqAtomicOps Γ t → Bool
+  | .var _ | .unit | .bool _ | .none | .nil => true
+  | .fst a | .snd a | .inl a | .inr a | .some a | .not a | .len a | .tconst a => exprPureStruct a
+  | .pair a b | .letE a b | .and a b | .sub a b | .lt a b | .eqN a b | .take a b | .tget a b =>
+      exprPureStruct a && exprPureStruct b
+  | _ => false
+
+private theorem exprPureStruct_rename {Γ Δ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ξ : ∀ {a}, Var Γ a → Var Δ a) (e : Expr pqAtomicOps Γ t) :
+    exprPureStruct (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename ξ e) = exprPureStruct e := by
+  induction e generalizing Δ <;> simp_all [exprPureStruct, Computational.Proofs.SignalPqxdh.AtomicLift.exprRename]
+
+private theorem exprFitsW_of_pureStruct {w : ℕ} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) (ρ : Env Γ) (h : exprPureStruct e = true) :
+    exprFitsW w sEnc e ρ := by
+  induction e <;> simp_all [exprPureStruct, exprFitsW]
+
+private theorem exprWork_of_pureStruct {f : ∀ o : pqAtomicOps.Op, (pqAtomicOps.dom o).denote → ℕ}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) (ρ : Env Γ) (h : exprPureStruct e = true) :
+    exprWork f e ρ = 0 := by
+  induction e <;> simp_all [exprPureStruct, exprWork]
+
+private theorem exprPureStruct_m5RoCacheE {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (h : exprPureStruct mstE = true) :
+    exprPureStruct (m5RoCacheE mstE) = true := by
+  unfold m5RoCacheE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr1
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨h, by krfl⟩
+
+private theorem exprPureStruct_m5RootRoCacheE {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (h : exprPureStruct mstE = true) :
+    exprPureStruct (m5RootRoCacheE mstE) = true := by
+  unfold m5RootRoCacheE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr1
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨h, by krfl⟩
+
+private theorem exprPureStruct_m5SetRoCacheE {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy)
+    (hm : exprPureStruct mstE = true) (hr : exprPureStruct roE = true) :
+    exprPureStruct (m5SetRoCacheE mstE roE) = true := by
+  unfold m5SetRoCacheE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨hm, hr, by krfl⟩
+
+private theorem exprPureStruct_m5SetRootRoCacheE {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (rtE : Expr pqAtomicOps Γ roRootListAtomicTy)
+    (hm : exprPureStruct mstE = true) (hr : exprPureStruct rtE = true) :
+    exprPureStruct (m5SetRootRoCacheE mstE rtE) = true := by
+  unfold m5SetRootRoCacheE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨hm, hr, by krfl⟩
+
+private theorem exprPureStruct_aDrKeyAtomicE {Γ : List (Ty pqAtomicSig)}
+    (dkE : Expr pqAtomicOps Γ (drKeyT (ℓ := 0) (Pt := Empty))) (h : exprPureStruct dkE = true) :
+    exprPureStruct (aDrKeyAtomicE dkE) = true := by
+  unfold aDrKeyAtomicE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr1
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨h, by krfl⟩
+
+private theorem exprPureStruct_aRootKdfAtomicE {Γ : List (Ty pqAtomicSig)}
+    (rkE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) (h : exprPureStruct rkE = true) :
+    exprPureStruct (aRootKdfAtomicE rkE) = true := by
+  unfold aRootKdfAtomicE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr1
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨h, by krfl⟩
+
+private theorem exprPureStruct_m5HasWonE {Γ : List (Ty pqAtomicSig)}
+    (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (h : exprPureStruct mstE = true) :
+    exprPureStruct (m5HasWonE mstE) = true := by
+  unfold m5HasWonE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr1
+  simp only [exprPureStruct, exprPureStruct_rename, Bool.and_eq_true]
+  exact ⟨h, by krfl⟩
+
+private theorem pbytes192_expr_ok {w M N0 : ℕ} {Fu : AuthKindFuels}
+    (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    (sec : (PB 192).denote) (hFsec : ValFitsW w sEnc (PB 192) sec)
+    (hSsec : AbsVal.Sat pqBaseAbs w (PB 192) (RShp.toAbsVal M 0 N0 _ bMaxM) sec) :
+    exprFitsW w sEnc (aop (.pbytesToBytes 192) (.v0 : Expr pqAtomicOps [PB 192] (PB 192))) (.cons sec .nil) ∧
+    AbsVal.Sat pqBaseAbs w (_root_.ReductionDsl.B 192) (RShp.toAbsVal M 0 N0 _ bMaxM)
+      ((aop (.pbytesToBytes 192) (.v0 : Expr pqAtomicOps [PB 192] (PB 192))).eval (.cons sec .nil)) ∧
+    exprWork (pqAuthEMF w).opX (aop (.pbytesToBytes 192) (.v0 : Expr pqAtomicOps [PB 192] (PB 192))) (.cons sec .nil) ≤ 10000 := by
+  have h := compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+    (checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl)
+      _ [] _ _ 10000 0 0 0 (pbytes192_ret_ok _))
+    trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons sec .nil) ⟨hFsec, trivial⟩ ⟨hSsec, trivial⟩
+    (fun _ hx => hx) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)
+  exact ⟨h.1, h.2.1 _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl), h.2.2.2⟩
+
+private theorem pbytesPair32_expr_ok {w M N0 : ℕ} {Fu : AuthKindFuels}
+    (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    (inp : (Ty.prod (PB 32) (PB 32)).denote) (hFinp : ValFitsW w sEnc (.prod (PB 32) (PB 32)) inp)
+    (hSinp : AbsVal.Sat pqBaseAbs w (.prod (PB 32) (PB 32)) (RShp.toAbsVal M 0 N0 _ (bMaxM, bMaxM)) inp) :
+    exprFitsW w sEnc (Expr.letE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)
+      (.pair (aop (.pbytesToBytes 32) (.fst .v0)) (aop (.pbytesToBytes 32) (.snd .v0)))) (.cons inp .nil) ∧
+    AbsVal.Sat pqBaseAbs w (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) (RShp.toAbsVal M 0 N0 _ (bMaxM, bMaxM))
+      ((Expr.letE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)
+        (.pair (aop (.pbytesToBytes 32) (.fst .v0)) (aop (.pbytesToBytes 32) (.snd .v0)))).eval (.cons inp .nil)) ∧
+    exprWork (pqAuthEMF w).opX (Expr.letE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)
+      (.pair (aop (.pbytesToBytes 32) (.fst .v0)) (aop (.pbytesToBytes 32) (.snd .v0)))) (.cons inp .nil) ≤ 10000 := by
+  have h := compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+    (checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl)
+      _ [] _ _ 10000 0 0 0 (pbytesPair32_ret_ok _))
+    trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons inp .nil) ⟨hFinp, trivial⟩ ⟨hSinp, trivial⟩
+    (fun _ hx => hx) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)
+  exact ⟨h.1, h.2.1 _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl), h.2.2.2⟩
+
+private theorem isTargetB2_expr_ok {w M N0 : ℕ} {Fu : AuthKindFuels}
+    (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    {Γ : List (Ty pqAtomicSig)}
+    (tkE : Expr pqAtomicOps Γ (embedTy (.opt Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.bKeyTy)))
+    (rkE : Expr pqAtomicOps Γ (PB 32)) (ρ : Env Γ)
+    (hPtk : exprPureStruct tkE = true) (hPrk : exprPureStruct rkE = true)
+    (hFtk : ValFitsW w sEnc _ (tkE.eval ρ)) (hFrk : ValFitsW w sEnc (PB 32) (rkE.eval ρ))
+    (hStk : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (slotMetaShpW n0N).2.2.1) (tkE.eval ρ))
+    (hSrk : AbsVal.Sat pqBaseAbs w (PB 32) (RShp.toAbsVal M 0 N0 _ bMaxM) (rkE.eval ρ)) :
+    exprFitsW w sEnc (isTargetB2RootKeyAtomE tkE rkE) ρ ∧
+    exprWork (pqAuthEMF w).opX (isTargetB2RootKeyAtomE tkE rkE) ρ ≤ 50000 := by
+  have hBase := compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+    (checkWp1_at_of_fast pqPrfMkIface pqMkHooksHonest authAtomicSmpEval (fun _ _ => rfl)
+      _ [] _ _ 50000 0 0 0 (isTargetB2_ret_ok _))
+    trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl)
+    (.cons (tkE.eval ρ) (.cons (rkE.eval ρ) .nil))
+    ⟨hFtk, hFrk, trivial⟩ ⟨hStk, hSrk, trivial⟩ (fun _ hx => hx)
+    (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)
+  have hRen := compOkAt_compRename_eq
+    (ρ := .cons (tkE.eval ρ) (.cons (rkE.eval ρ) ρ))
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.wk2 rfl hBase
+  unfold isTargetB2RootKeyAtomE Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.liftExpr2
+  have hEv : (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename Var.succ tkE).eval (.cons (rkE.eval ρ) ρ) = tkE.eval ρ :=
+    Computational.Proofs.SignalPqxdh.AtomicLift.exprRename_eval tkE Var.succ ρ (.cons (rkE.eval ρ) ρ) (fun _ => rfl)
+  have hPtk' : exprPureStruct (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename (Δ := PB 32 :: Γ) Var.succ tkE) = true := by
+    rw [exprPureStruct_rename]; exact hPtk
+  refine ⟨⟨exprFitsW_of_pureStruct _ _ hPrk, exprFitsW_of_pureStruct _ _ hPtk', hEv.symm ▸ hRen.1⟩, ?_⟩
+  dsimp only [exprWork]
+  rw [exprWork_of_pureStruct _ _ hPrk, exprWork_of_pureStruct _ _ hPtk', hEv, Nat.zero_add, Nat.zero_add]
+  exact hRen.2.2.2
+
+private theorem compOkAt_roM5ShadowArmC_gen {F : M5PrfFlavor} (m : PrfMode F)
+    {w M N0 : ℕ} {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    {A : AnsPred m.AI.toIface} {Q : ∀ g : m.AI.toIface.Tag, (m.AI.toIface.dom g).denote → Prop}
+    {W : SiteD pqAtomicOps m.AI.toIface} (hWopX : W.f = (pqAuthEMF w).opX)
+    (checkAuth : Bool) (isH : Bool) (respS : RShp authRespAtomicTy)
+    (hRespNone : AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) (.inl ()))
+    (hRespDr : ∀ dk, ValFitsW w sEnc _ dk →
+      AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ drKeyShpW) dk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS)
+        ((aDrKeyAtomicE (.v0 : Expr pqAtomicOps [drKeyT (ℓ := 0) (Pt := Empty)] _)).eval (.cons dk .nil)))
+    {Γ : List (Ty pqAtomicSig)} (ρ : Env Γ) (hF : EnvFitsW w sEnc ρ)
+    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (secE : Expr pqAtomicOps Γ (PB 192))
+    (hFms : exprFitsW w sEnc msE ρ) (hFsec : exprFitsW w sEnc secE ρ)
+    (hWms : exprWork W.f msE ρ = 0) (hWsec : exprWork W.f secE ρ = 0)
+    (hMstS : AbsVal.Sat pqBaseAbs w authM5AtomicTy
+      (RShp.toAbsVal M 0 N0 _ (if isH then prfM5StShpH n0N else prfM5StShpW n0N)) (msE.eval ρ).1)
+    (hAvlS : AbsVal.Sat pqBaseAbs w roBothAvlTy
+      (RShp.toAbsVal M 0 N0 _ (roBothAvlShpW n0N)) (msE.eval ρ).2)
+    (hSecS : AbsVal.Sat pqBaseAbs w (PB 192) (RShp.toAbsVal M 0 N0 _ bMaxM) (secE.eval ρ))
+    (hStep : ∀ (z : roStepInTy.denote), ValFitsW w sEnc roStepInTy z →
+      AbsVal.Sat pqBaseAbs w roStepInTy (RShp.toAbsVal M 0 N0 _ roStepInS) z →
+      CompOkAt m.AI.toIface w A Q W (roStepBodyC m.AI Fu.K_cap (Γ := .prod authM5ShadowStTy (PB 192) :: Γ))
+        (.cons z (.cons (msE.eval ρ, secE.eval ρ) ρ))
+        (fun u => AbsVal.Sat pqBaseAbs w roStepOutTy (RShp.toAbsVal M 0 N0 _ roStepOutS) u)
+        (500000 + 15000000 * (2 * bits Fu.K_cap + 2))) :
+    CompOkAt m.AI.toIface w A Q W (roM5ShadowArmC m.AI checkAuth Fu.K_cap msE secE) ρ
+      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
+        AbsVal.Sat pqBaseAbs w authM5ShadowStTy
+          (RShp.toAbsVal M 0 N0 _ (if isH then prfM5ShadowStShpH nNext else prfM5ShadowStShpW nNext)) u.2)
+      (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+  have hPw : exprWork W.f (.pair msE secE) ρ = 0 := by dsimp only [exprWork]; rw [hWms, hWsec]
+  unfold roM5ShadowArmC
+  refine compOkAt_mono (compOkAt_bind (w1 := 0) (w2 := 600000 + 15000000 * (2 * bits Fu.K_cap + 2)) hF
+    (compOkAt_ret (e := .pair msE secE) (cap := 0) ⟨hFms, hFsec⟩
+      (P := fun v => v = (msE.eval ρ, secE.eval ρ)) rfl hPw.le)
+    fun v hfv hv => ?_) (fun _ h => h) (Nat.zero_add _).le
+  subst hv
+  have hBody : CompOkAt m.AI.toIface w A Q W
+      (.bind (roShadowStepC m.AI Fu.K_cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0))
+        (.ret (.pair (aDrKeyAtomicE (.fst .v0))
+          (.pair (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
+            (.pair (.snd (.snd .v0)) (.snd (.snd (.fst .v1))))))))
+      (.cons (msE.eval ρ, secE.eval ρ) ρ)
+      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
+        AbsVal.Sat pqBaseAbs w authM5ShadowStTy
+          (RShp.toAbsVal M 0 N0 _ (if isH then prfM5ShadowStShpH nNext else prfM5ShadowStShpW nNext)) u.2)
+      (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+    have ⟨hFpb, hSpb, hWpb⟩ := pbytes192_expr_ok hCtx hN (secE.eval ρ) hfv.2 hSecS
+    have hRoS : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (n0N, (bMaxM, drKeyShpW)))
+        (msE.eval ρ).1.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
+      cases isH <;> [exact (sat_prfM5StW_ro hMstS).1; exact (sat_prfM5StH_ro hMstS).1]
+    have hStepOk : CompOkAt m.AI.toIface w A Q W
+        (roShadowStepC m.AI Fu.K_cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0))
+        (.cons (msE.eval ρ, secE.eval ρ) ρ)
+        (fun u => AbsVal.Sat pqBaseAbs w roStepOutTy (RShp.toAbsVal M 0 N0 _ roStepOutS) u)
+        (10000 + (500000 + 15000000 * (2 * bits Fu.K_cap + 2))) := by
+      unfold roShadowStepC
+      refine compOkAt_bind ⟨hfv, hF⟩
+        (compOkAt_ret (cap := 10000)
+          ⟨exprFitsW_of_pureStruct _ _ (exprPureStruct_m5RoCacheE _ rfl), trivial, trivial, hFpb⟩
+          (P := fun z => z = ((msE.eval ρ).1.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+            (msE.eval ρ).2.1, secE.eval ρ,
+            (aop (.pbytesToBytes 192) (.v0 : Expr pqAtomicOps [PB 192] (PB 192))).eval (.cons (secE.eval ρ) .nil)))
+          rfl (by
+            rw [exprWork, exprWork_of_pureStruct _ _ (exprPureStruct_m5RoCacheE _ rfl), hWopX]
+            simp only [exprWork, Expr.v0, Expr.eval, Env.get, Nat.zero_add] at hWpb ⊢
+            exact hWpb))
+        fun z hfz hz => by subst hz; exact hStep _ hfz ⟨hRoS, hAvlS.1, hSecS, hSpb⟩
+    refine compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hfv, hF⟩ hStepOk fun u hfu hu => ?_)
+      (fun _ h => h) (by clear * -; omega)
+    have hRetPure : exprPureStruct (Γ := roStepOutTy :: .prod authM5ShadowStTy (PB 192) :: Γ)
+        (.pair (aDrKeyAtomicE (.fst .v0))
+          (.pair (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
+            (.pair (.snd (.snd .v0)) (.snd (.snd (.fst .v1)))))) = true := by
+      dsimp only [exprPureStruct]
+      rw [exprPureStruct_aDrKeyAtomicE _ rfl, exprPureStruct_m5SetRoCacheE _ _ rfl rfl]
+      rfl
+    refine compOkAt_ret (cap := 0) (exprFitsW_of_pureStruct _ _ hRetPure) ⟨hRespDr u.1 hfu.1 hu.1, ?_⟩
+      (le_of_eq (exprWork_of_pureStruct _ _ hRetPure))
+    have hAvl2 : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (roBothAvlShpW nNext).2) (msE.eval ρ).2.2 :=
+      (sat_rshp_le le_roBoth_nNext hAvlS).2
+    cases isH
+    · exact ⟨sat_prfM5StW_setRo (sat_rshp_le prfM5StShpW_le_nNext hMstS) hu.2.1, hu.2.2, hAvl2⟩
+    · exact ⟨sat_prfM5StH_setRo (sat_rshp_le prfM5StShpH_le_nNext hMstS) hu.2.1, hu.2.2, hAvl2⟩
+  cases checkAuth
+  · exact hBody
+  · refine compOkAt_mono (compOkAt_ite_gen (wC := 0)
+      (exprFitsW_of_pureStruct _ _ (exprPureStruct_m5HasWonE _ rfl))
+      (le_of_eq (exprWork_of_pureStruct _ _ (exprPureStruct_m5HasWonE _ rfl)))
+      (compOkAt_ret (cap := 600000 + 15000000 * (2 * bits Fu.K_cap + 2)) ⟨trivial, trivial⟩
+        ⟨hRespNone, by
+          cases isH
+          · exact ⟨sat_rshp_le prfM5StShpW_le_nNext hMstS, sat_rshp_le le_roBoth_nNext hAvlS⟩
+          · exact ⟨sat_rshp_le prfM5StShpH_le_nNext hMstS, sat_rshp_le le_roBoth_nNext hAvlS⟩⟩
+        (by rw [hWopX]; exact Nat.zero_le _))
+      hBody) (fun _ h => h) (Nat.zero_add _).le
+
+private theorem compOkAt_roRootM5ShadowArmC_gen {F : M5PrfFlavor} (m : PrfMode F)
+    {w M N0 : ℕ} {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
+    {A : AnsPred m.AI.toIface} {Q : ∀ g : m.AI.toIface.Tag, (m.AI.toIface.dom g).denote → Prop}
+    {W : SiteD pqAtomicOps m.AI.toIface} (hWopX : W.f = (pqAuthEMF w).opX)
+    (checkAuth : Bool) (isH : Bool) (respS : RShp authRespAtomicTy)
+    (hRespNone : AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) (.inl ()))
+    (hRespRt : ∀ rk, ValFitsW w sEnc _ rk →
+      AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (b32, b32)) rk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS)
+        ((aRootKdfAtomicE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)).eval (.cons rk .nil)))
+    {Γ : List (Ty pqAtomicSig)} (ρ : Env Γ) (hF : EnvFitsW w sEnc ρ)
+    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32)))
+    (hFms : exprFitsW w sEnc msE ρ) (hFinp : exprFitsW w sEnc inpE ρ)
+    (hWms : exprWork W.f msE ρ = 0) (hWinp : exprWork W.f inpE ρ = 0)
+    (hMstS : AbsVal.Sat pqBaseAbs w authM5AtomicTy
+      (RShp.toAbsVal M 0 N0 _ (if isH then prfM5StShpH n0N else prfM5StShpW n0N)) (msE.eval ρ).1)
+    (hAvlS : AbsVal.Sat pqBaseAbs w roBothAvlTy
+      (RShp.toAbsVal M 0 N0 _ (roBothAvlShpW n0N)) (msE.eval ρ).2)
+    (hInpS : AbsVal.Sat pqBaseAbs w (.prod (PB 32) (PB 32)) (RShp.toAbsVal M 0 N0 _ (bMaxM, bMaxM)) (inpE.eval ρ))
+    (hStep : ∀ (z : roRootStepInTy.denote), ValFitsW w sEnc roRootStepInTy z →
+      AbsVal.Sat pqBaseAbs w roRootStepInTy (RShp.toAbsVal M 0 N0 _ roRootStepInS) z →
+      CompOkAt m.AI.toIface w A Q W (roRootStepBodyC m.AI Fu.K_cap (Γ := .prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ))
+        (.cons z (.cons (msE.eval ρ, inpE.eval ρ) ρ))
+        (fun u => AbsVal.Sat pqBaseAbs w roRootStepOutTy (RShp.toAbsVal M 0 N0 _ roRootStepOutS) u)
+        (540000 + 15000000 * (2 * bits Fu.K_cap + 2))) :
+    CompOkAt m.AI.toIface w A Q W (roRootM5ShadowArmC m.AI checkAuth Fu.K_cap msE inpE) ρ
+      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
+        AbsVal.Sat pqBaseAbs w authM5ShadowStTy
+          (RShp.toAbsVal M 0 N0 _ (if isH then prfM5ShadowStShpH nNext else prfM5ShadowStShpW nNext)) u.2)
+      (550000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+  have hPw : exprWork W.f (.pair msE inpE) ρ = 0 := by dsimp only [exprWork]; rw [hWms, hWinp]
+  unfold roRootM5ShadowArmC
+  refine compOkAt_mono (compOkAt_bind (w1 := 0) (w2 := 550000 + 15000000 * (2 * bits Fu.K_cap + 2)) hF
+    (compOkAt_ret (e := .pair msE inpE) (cap := 0) ⟨hFms, hFinp⟩
+      (P := fun v => v = (msE.eval ρ, inpE.eval ρ)) rfl hPw.le)
+    fun v hfv hv => ?_) (fun _ h => h) (Nat.zero_add _).le
+  subst hv
+  have hBody : CompOkAt m.AI.toIface w A Q W
+      (.bind (roRootShadowStepC m.AI Fu.K_cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0))
+        (.ret (.pair (aRootKdfAtomicE (.fst .v0))
+          (.pair (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
+            (.pair (.fst (.snd (.fst .v1))) (.snd (.snd .v0)))))))
+      (.cons (msE.eval ρ, inpE.eval ρ) ρ)
+      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
+        AbsVal.Sat pqBaseAbs w authM5ShadowStTy
+          (RShp.toAbsVal M 0 N0 _ (if isH then prfM5ShadowStShpH nNext else prfM5ShadowStShpW nNext)) u.2)
+      (550000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+    have ⟨hFpb, hSpb, hWpb⟩ := pbytesPair32_expr_ok hCtx hN (inpE.eval ρ) hfv.2 hInpS
+    have hRtS : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (n0N, ((bMaxM, bMaxM), (b32, b32))))
+        (msE.eval ρ).1.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
+      cases isH <;> [exact (sat_prfM5StW_ro hMstS).2; exact (sat_prfM5StH_ro hMstS).2]
+    have hStepOk : CompOkAt m.AI.toIface w A Q W
+        (roRootShadowStepC m.AI Fu.K_cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0))
+        (.cons (msE.eval ρ, inpE.eval ρ) ρ)
+        (fun u => AbsVal.Sat pqBaseAbs w roRootStepOutTy (RShp.toAbsVal M 0 N0 _ roRootStepOutS) u)
+        (10000 + (540000 + 15000000 * (2 * bits Fu.K_cap + 2))) := by
+      unfold roRootShadowStepC
+      refine compOkAt_bind ⟨hfv, hF⟩
+        (compOkAt_ret (cap := 10000)
+          ⟨exprFitsW_of_pureStruct _ _ (exprPureStruct_m5RootRoCacheE _ rfl), trivial, trivial, hFpb⟩
+          (P := fun z => z = ((msE.eval ρ).1.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+            (msE.eval ρ).2.2, inpE.eval ρ,
+            (Expr.letE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)
+              (.pair (aop (.pbytesToBytes 32) (.fst .v0)) (aop (.pbytesToBytes 32) (.snd .v0)))).eval (.cons (inpE.eval ρ) .nil)))
+          rfl (by
+            rw [exprWork, exprWork_of_pureStruct _ _ (exprPureStruct_m5RootRoCacheE _ rfl), hWopX]
+            simp only [exprWork, Expr.v0, Expr.eval, Env.get, Nat.zero_add] at hWpb ⊢
+            exact hWpb))
+        fun z hfz hz => by subst hz; exact hStep _ hfz ⟨hRtS, hAvlS.2, hInpS, hSpb⟩
+    refine compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hfv, hF⟩ hStepOk fun u hfu hu => ?_)
+      (fun _ h => h) (by clear * -; omega)
+    have hRetPure : exprPureStruct (Γ := roRootStepOutTy :: .prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ)
+        (.pair (aRootKdfAtomicE (.fst .v0))
+          (.pair (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
+            (.pair (.fst (.snd (.fst .v1))) (.snd (.snd .v0))))) = true := by
+      dsimp only [exprPureStruct]
+      rw [exprPureStruct_aRootKdfAtomicE _ rfl, exprPureStruct_m5SetRootRoCacheE _ _ rfl rfl]
+      rfl
+    refine compOkAt_ret (cap := 0) (exprFitsW_of_pureStruct _ _ hRetPure) ⟨hRespRt u.1 hfu.1 hu.1, ?_⟩
+      (le_of_eq (exprWork_of_pureStruct _ _ hRetPure))
+    have hAvl1 : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (roBothAvlShpW nNext).1) (msE.eval ρ).2.1 :=
+      (sat_rshp_le le_roBoth_nNext hAvlS).1
+    cases isH
+    · exact ⟨sat_prfM5StW_setRt (sat_rshp_le prfM5StShpW_le_nNext hMstS) hu.2.1, hAvl1, hu.2.2⟩
+    · exact ⟨sat_prfM5StH_setRt (sat_rshp_le prfM5StShpH_le_nNext hMstS) hu.2.1, hAvl1, hu.2.2⟩
+  cases checkAuth
+  · exact hBody
+  · refine compOkAt_mono (compOkAt_ite_gen (wC := 0)
+      (exprFitsW_of_pureStruct _ _ (exprPureStruct_m5HasWonE _ rfl))
+      (le_of_eq (exprWork_of_pureStruct _ _ (exprPureStruct_m5HasWonE _ rfl)))
+      (compOkAt_ret (cap := 550000 + 15000000 * (2 * bits Fu.K_cap + 2)) ⟨trivial, trivial⟩
+        ⟨hRespNone, by
+          cases isH
+          · exact ⟨sat_rshp_le prfM5StShpW_le_nNext hMstS, sat_rshp_le le_roBoth_nNext hAvlS⟩
+          · exact ⟨sat_rshp_le prfM5StShpH_le_nNext hMstS, sat_rshp_le le_roBoth_nNext hAvlS⟩⟩
+        (by rw [hWopX]; exact Nat.zero_le _))
+      hBody) (fun _ h => h) (Nat.zero_add _).le
+
+private theorem compQFit_roM5ShadowArmC_noQ {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    {Ap : AnsPred A.toIface} {Q : ∀ g : A.toIface.Tag, (A.toIface.dom g).denote → Prop}
+    (checkAuth : Bool) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
+    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (secE : Expr pqAtomicOps Γ (PB 192)) (ρ : Env Γ) :
+    compQFit Ap Q (roM5ShadowArmC A checkAuth cap msE secE) ρ := by
+  unfold roM5ShadowArmC
+  refine ⟨trivial, fun v _ => ?_⟩
+  cases checkAuth
+  · exact ⟨⟨trivial, fun z _ => compQFit_of_noQueriesB _ (coreRo_step_noQ A cap) (.cons z (.cons v ρ))⟩, fun _ _ => trivial⟩
+  · simp only [↓reduceIte, compQFit]
+    by_cases h : (m5HasWonE (.fst (.fst .v0))).eval (.cons v ρ) = true
+    · rw [ite_eq_left h]; trivial
+    · rw [ite_eq_right h]
+      exact ⟨⟨trivial, fun z _ => compQFit_of_noQueriesB _ (coreRo_step_noQ A cap) (.cons z (.cons v ρ))⟩, fun _ _ => trivial⟩
+
+private theorem compQFit_roRootM5ShadowArmC_noQ {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    {Ap : AnsPred A.toIface} {Q : ∀ g : A.toIface.Tag, (A.toIface.dom g).denote → Prop}
+    (checkAuth : Bool) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
+    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) (ρ : Env Γ) :
+    compQFit Ap Q (roRootM5ShadowArmC A checkAuth cap msE inpE) ρ := by
+  unfold roRootM5ShadowArmC
+  refine ⟨trivial, fun v _ => ?_⟩
+  cases checkAuth
+  · exact ⟨⟨trivial, fun z _ => compQFit_of_noQueriesB _ (coreRo_rtStep_noQ A cap) (.cons z (.cons v ρ))⟩, fun _ _ => trivial⟩
+  · simp only [↓reduceIte, compQFit]
+    by_cases h : (m5HasWonE (.fst (.fst .v0))).eval (.cons v ρ) = true
+    · rw [ite_eq_left h]; trivial
+    · rw [ite_eq_right h]
+      exact ⟨⟨trivial, fun z _ => compQFit_of_noQueriesB _ (coreRo_rtStep_noQ A cap) (.cons z (.cons v ρ))⟩, fun _ _ => trivial⟩
+
+private theorem resp_sat_helpers {S : Setup} {w M N0 : ℕ} {Fu : AuthKindFuels}
+    (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0) :
+    AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respOffOutW) (.inl ()) ∧
+    AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ (respBaseOutH S)) (.inl ()) ∧
+    (∀ dk, ValFitsW w sEnc _ dk → AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ drKeyShpW) dk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respOffOutW)
+        ((aDrKeyAtomicE (.v0 : Expr pqAtomicOps [drKeyT (ℓ := 0) (Pt := Empty)] _)).eval (.cons dk .nil))) ∧
+    (∀ dk, ValFitsW w sEnc _ dk → AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ drKeyShpW) dk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ (respBaseOutH S))
+        ((aDrKeyAtomicE (.v0 : Expr pqAtomicOps [drKeyT (ℓ := 0) (Pt := Empty)] _)).eval (.cons dk .nil))) ∧
+    (∀ rk, ValFitsW w sEnc _ rk → AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (b32, b32)) rk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respOffOutW)
+        ((aRootKdfAtomicE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)).eval (.cons rk .nil))) ∧
+    (∀ rk, ValFitsW w sEnc _ rk → AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (b32, b32)) rk →
+      AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ (respBaseOutH S))
+        ((aRootKdfAtomicE (.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32)] _)).eval (.cons rk .nil))) := by
+  have hNoneW := (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+    aNone_ret_okW trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) .nil trivial trivial
+    (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+    _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl)
+  have hNoneH := (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+    (aNone_ret_okH S) trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) .nil trivial trivial
+    (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+    _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl)
+  refine ⟨hNoneW, hNoneH,
+    fun dk hF hS => (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+      aDrKey_ret_okW trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons dk .nil) ⟨hF, trivial⟩ ⟨hS, trivial⟩
+      (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+      _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl),
+    fun dk hF hS => (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+      (aDrKey_ret_okH S) trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons dk .nil) ⟨hF, trivial⟩ ⟨hS, trivial⟩
+      (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+      _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl),
+    fun rk hF hS => (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+      aRootKdf_ret_okW trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons rk .nil) ⟨hF, trivial⟩ ⟨hS, trivial⟩
+      (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+      _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl),
+    fun rk hF hS => (compOkAt_of_checkWp1 pqPrfMkIface rfl hCtx pqMkHooksHonest_sound
+      (aRootKdf_ret_okH S) trivial trivial (compNatLitsOk_of_leBI _ rfl hN _ rfl) (.cons rk .nil) ⟨hF, trivial⟩ ⟨hS, trivial⟩
+      (cap := 0) (fun _ h => h) (by simp only [Nat.zero_mul, Nat.add_zero]; exact le_rfl)).2.1
+      _ ((RoBothAvlReach.mem_gsupp_pure_iff _).mpr rfl)⟩
+
 private theorem syncResp_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w N0 : ℕ}
     {Fu : AuthKindFuels} (hCtx : RegimeCtx w 0 N0 Fu) (hN : 4096 ≤ N0)
     {stTy argTy st2 : Ty pqAtomicSig}
@@ -2210,9 +2935,9 @@ private theorem syncResp_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w N0
         AbsVal.Sat pqBaseAbs w roBothAvlTy
           (RShp.toAbsVal 0 0 N0 roBothAvlTy (roBothAvlShpW nNext)) p.2.2)
       (1000000 + 25000000 * (2 * bits Fu.K_cap + 2)) :=
+  let ⟨hRo, hRt⟩ := sat_prfM5StW_ro hMst
   compOkAt_syncResp _ hF getMstE .v0 (.snd .v2) trivial trivial rfl rfl hFget hWget
-    hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hAvl
-    (syncBody_dom m (S := S) hCtx hN)
+    hRo hRt hAvl (syncBody_dom m (S := S) hCtx hN)
 
 private theorem gsupp_syncResp_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 : ℕ}
     {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0)
@@ -2238,9 +2963,9 @@ private theorem gsupp_syncResp_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Setup}
     p.1 = tv.1 ∧ p.2.1 = tv.2 ∧
     AbsVal.Sat pqBaseAbs w roBothAvlTy
       (RShp.toAbsVal M 0 N0 roBothAvlTy (roBothAvlShpW nNext)) p.2.2 :=
+  let ⟨hRo, hRt⟩ := sat_prfM5StH_ro hMst
   (compOkAt_syncResp _ hF getMstE .v0 (.snd .v2) trivial trivial rfl rfl hFget hWget
-    hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hAvl
-    (syncBody_hon m (S := S) hCtx hN)).2.1 p hp
+    hRo hRt hAvl (syncBody_hon m (S := S) hCtx hN)).2.1 p hp
 
 private theorem compOkAt_roM5Any {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {w : ℕ} {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop} {W : SiteD pqAtomicOps I}
@@ -2356,6 +3081,7 @@ private structure RoArmOk {F : M5PrfFlavor} (m : PrfMode F) (S : Setup)
     ValFitsW w sEnc inpTy inp → ValFitsW w sEnc (.prod σR shA) s → ValFitsW w sEnc (authCodec S).Q qv →
     AbsVal.Sat pqBaseAbs w inpTy (RShp.toAbsVal 0 0 N0 _ inpS) inp →
     AbsVal.Sat pqBaseAbs w (.prod σR shA) (RShp.toAbsVal 0 0 N0 _ (stW n0N, prfIdealShpW n0N)) s →
+    AbsVal.Sat pqBaseAbs w (authCodec S).Q (RShp.toAbsVal 0 0 N0 _ (authQueryOffShpC S)) qv →
     CompOkAt m.AI.toIface w m.rawAns m.domQ (m.siteD w) (arm Fu) (.cons inp (.cons s (.cons qv .nil)))
       (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal 0 0 N0 _ respOffOutW) u.1 ∧
         AbsVal.Sat pqBaseAbs w (.prod σR shA) (RShp.toAbsVal 0 0 N0 _ (stW nNext, prfIdealShpW nNext)) u.2)
@@ -2368,6 +3094,7 @@ private structure RoArmOk {F : M5PrfFlavor} (m : PrfMode F) (S : Setup)
     ValFitsW w sEnc inpTy inp → ValFitsW w sEnc (.prod σR shA) s → ValFitsW w sEnc (authCodec S).Q qv →
     AbsVal.Sat pqBaseAbs w inpTy (RShp.toAbsVal M 0 N0 _ inpS) inp →
     AbsVal.Sat pqBaseAbs w (.prod σR shA) (RShp.toAbsVal M 0 N0 _ (stH n0N, prfIdealShpH n0N)) s →
+    AbsVal.Sat pqBaseAbs w (authCodec S).Q (RShp.toAbsVal M 0 N0 _ (authQueryOffShpC S)) qv →
     ∀ u ∈ gsupp m.AI.toIface m.honAns (wireEval (arm Fu) (.cons inp (.cons s (.cons qv .nil)))),
       AbsVal.Sat pqBaseAbs w (authCodec S).R (RShp.toAbsVal M 0 N0 _ (respBaseOutH S)) u.1 ∧
       AbsVal.Sat pqBaseAbs w (.prod σR shA) (RShp.toAbsVal M 0 N0 _ (stH nNext, prfIdealShpH nNext)) u.2
@@ -2723,8 +3450,8 @@ private theorem PrfFamily.dispatchDom {F : M5PrfFlavor} {m : PrfMode F} {S : Set
     (fun _ _ _ _ _ ht => hOn (ht ▸ rfl) (hSend false _ hCtx hN hFs hFq (hFof ht) (hQof ht rfl)) hSendW)
     (fun _ _ _ _ ht => hOn (ht ▸ rfl) (hRecv true _ hCtx hN hFs hFq (hFof ht) (hQof ht rfl)) hOnW)
     (fun _ _ _ _ ht => hOn (ht ▸ rfl) (hRecv false _ hCtx hN hFs hFq (hFof ht) (hQof ht rfl)) hOnW)
-    (fun sec ht => hOff (ht ▸ rfl) (fam.roOk.dom hCtx hN sec s _ (hFof ht) hFs hFq (hOffOf ht rfl) hS))
-    (fun rk dh ht => hOff (ht ▸ rfl) (fam.roRtOk.dom hCtx hN (rk, dh) s _ (hFof ht) hFs hFq (hOffOf ht rfl) hS))
+    (fun sec ht => hOff (ht ▸ rfl) (fam.roOk.dom hCtx hN sec s _ (hFof ht) hFs hFq (hOffOf ht rfl) hS (ht ▸ hOffOf ht rfl)))
+    (fun rk dh ht => hOff (ht ▸ rfl) (fam.roRtOk.dom hCtx hN (rk, dh) s _ (hFof ht) hFs hFq (hOffOf ht rfl) hS (ht ▸ hOffOf ht rfl)))
     (fun ht => hOn (ht ▸ rfl) (compOkAt_mono
       (compOkAt_shadowArmC (a := .unit) (σR := fam.σR) (sh := shA) (r := authRespAtomicTy)
         (.ret (I := m.AI.toIface) (.pair aNoneAtomicE .v1)) () s.1 s.2 (.cons ((authCodec S).qenc t) .nil)
@@ -2839,10 +3566,11 @@ private theorem PrfFamily.dispatchHon {F : M5PrfFlavor} {m : PrfMode F} {S : Set
   have hRo {inpTy : Ty pqAtomicSig} {inpS : RShp inpTy} {arm} (hArm : RoArmOk m S fam.σR fam.stW fam.stH inpTy inpS arm)
       (inp : inpTy.denote) (hFinp : ValFitsW w sEnc inpTy inp)
       (hInp : AbsVal.Sat pqBaseAbs w inpTy (RShp.toAbsVal (n / 18) 0 N0 _ inpS) inp)
+      (hSqv : AbsVal.Sat pqBaseAbs w (authCodec S).Q (RShp.toAbsVal (n / 18) 0 N0 _ (authQueryOffShpC S)) ((authCodec S).qenc t))
       {v} (hv : v ∈ gsupp m.AI.toIface m.honAns
         (wireEval (arm Fu) (.cons inp (.cons s (.cons ((authCodec S).qenc t) .nil))))) :
       PrfHonPost w n fam.stHH t v :=
-    let ⟨h1, h2⟩ := hArm.hon hCtx hN inp s _ hFinp hFs hFq hInp hS v hv
+    let ⟨h1, h2⟩ := hArm.hon hCtx hN inp s _ hFinp hFs hFq hInp hS hSqv v hv
     hBaseRet h1 h2
   refine gsupp_dispatchAuthQ (sTy := fam.σH) (out := .prod (authCodec S).R fam.σH)
     _ _ _ _ _ _ _ _ _ _ _ _ s t _
@@ -2867,12 +3595,14 @@ private theorem PrfFamily.dispatchHon {F : M5PrfFlavor} {m : PrfMode F} {S : Set
     (fun k' j l msg hEq v hv =>
       let ⟨h1, h2, h3, h4, h5⟩ := auth_recvQ_sat_hon hs hN32 ht (Or.inr ⟨l, hEq, rfl⟩)
       hRecv false msg _ hCtx hN hS hFs hFq ⟨h1, h2, h3, h4, h5, hFof hEq⟩ v hv)
-    (fun sec hEq _ hv => hRo fam.roOk sec (hFof hEq)
-      (authQueryOffShpC_sat (w := w) (nQ := 2 ^ 20) (idx := 0) (N0 := N0) (M := n / 18)
-        le_rfl (.roQuery sec) rfl ((hqOf hEq).trans hs.2.2.1)) hv)
-    (fun rk dh hEq _ hv => hRo fam.roRtOk (rk, dh) (hFof hEq)
-      (authQueryOffShpC_sat (w := w) (nQ := 2 ^ 20) (idx := 0) (N0 := N0) (M := n / 18)
-        le_rfl (.roRootQuery rk dh) rfl ((hqOf hEq).trans hs.2.2.1)) hv)
+    (fun sec hEq _ hv =>
+      have hOff := authQueryOffShpC_sat (w := w) (nQ := 2 ^ 20) (idx := 0) (N0 := N0) (M := n / 18)
+        le_rfl (.roQuery sec) rfl ((hqOf hEq).trans hs.2.2.1)
+      hRo fam.roOk sec (hFof hEq) hOff (hEq ▸ hOff) hv)
+    (fun rk dh hEq _ hv =>
+      have hOff := authQueryOffShpC_sat (w := w) (nQ := 2 ^ 20) (idx := 0) (N0 := N0) (M := n / 18)
+        le_rfl (.roRootQuery rk dh) rfl ((hqOf hEq).trans hs.2.2.1)
+      hRo fam.roRtOk (rk, dh) (hFof hEq) hOff (hEq ▸ hOff) hv)
     (fun _ v hv => by
       have hNone := (compOkAt_shadowArmC (I := m.AI.toIface) (w := w) (A := m.honAns)
         (Q := fun _ _ => True) (W := m.honSiteD w) (a := .unit) (σR := fam.σR) (sh := shA)
@@ -3202,13 +3932,18 @@ private abbrev syncSendShadowRespC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqA
     Comp pqAtomicOps m.AI.toIface Γ (.prod authRespAtomicTy (sendShadowStTy X)) :=
   syncRespGenC (I := m.AI.toIface) cap (sendAtomMstE (.snd (.fst .v0))) rsE roBothE
 
-private abbrev sendRoBodyArmC {F : M5PrfFlavor} (m : PrfMode F) {X inpTy : Ty pqAtomicSig}
-    (S : Setup) (body : Comp pqAtomicOps m.AI.toIface [.prod authM5ShadowStTy inpTy]
-      (.prod authRespAtomicTy authM5ShadowStTy)) :
-    Comp pqAtomicOps m.AI.toIface [inpTy, sendShadowStTy X, authQueryAtomicTy]
+private abbrev sendRoArmC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqAtomicSig}
+    (S : Setup) (cap : ℕ) :
+    Comp pqAtomicOps m.AI.toIface [PB 192, sendShadowStTy X, authQueryAtomicTy]
       (.prod (authCodec S).R (sendShadowStTy X)) :=
-  .bind (.bind (.ret (.pair (.pair (sendAtomMstE (.fst .v1)) (.snd .v1)) .v0))
-      (compRename (renHead (Γ := [inpTy, sendShadowStTy X, authQueryAtomicTy])) body))
+  .bind (roM5ShadowArmC m.AI true cap (.pair (sendAtomMstE (.fst .v1)) (.snd .v1)) .v0)
+    (.ret (.pair (.fst .v0) (sendAtomRebuildShadowE (.fst .v2) (.snd .v0))))
+
+private abbrev sendRoRootArmC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqAtomicSig}
+    (S : Setup) (cap : ℕ) :
+    Comp pqAtomicOps m.AI.toIface [.prod (PB 32) (PB 32), sendShadowStTy X, authQueryAtomicTy]
+      (.prod (authCodec S).R (sendShadowStTy X)) :=
+  .bind (roRootM5ShadowArmC m.AI true cap (.pair (sendAtomMstE (.fst .v1)) (.snd .v1)) .v0)
     (.ret (.pair (.fst .v0) (sendAtomRebuildShadowE (.fst .v2) (.snd .v0))))
 
 private abbrev sendFinishC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqAtomicSig} (S : Setup)
@@ -3216,43 +3951,25 @@ private abbrev sendFinishC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqAtomicSig
   m.liftPrim1 (finalizeAuthM5ClosedKC true S Fu.K_on)
     (.pair (sendAtomMstE (.fst .v0)) (.pair .v1 (.fst (.fst .v0))))
 
-private theorem roM5ShadowArmC_eq_body {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
-    (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (secE : Expr pqAtomicOps Γ (PB 192)) :
-    roM5ShadowArmC A true cap msE secE =
-      .bind (.ret (.pair msE secE))
-        (compRename (renHead (Γ := Γ)) (roM5BodyC A cap)) := by
-  dsimp only [roM5ShadowArmC, roM5BodyC]
-  congr 1
-
-private theorem roRootM5ShadowArmC_eq_body {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
-    (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (msE : Expr pqAtomicOps Γ authM5ShadowStTy)
-    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    roRootM5ShadowArmC A true cap msE inpE =
-      .bind (.ret (.pair msE inpE))
-        (compRename (renHead (Γ := Γ)) (roRootM5BodyC A cap)) := by
-  dsimp only [roRootM5ShadowArmC, roRootM5BodyC]
-  congr 1
-
-private theorem compOkAt_sendRoAny {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 cap : ℕ}
+private theorem compOkAt_sendRoWrap {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 cap : ℕ}
     {A : AnsPred m.AI.toIface} {Q : ∀ g : m.AI.toIface.Tag, (m.AI.toIface.dom g).denote → Prop}
-    {W : SiteD pqAtomicOps m.AI.toIface} (hWopX : W.f = (pqAuthEMF w).opX)
+    {W : SiteD pqAtomicOps m.AI.toIface}
     {X inpTy : Ty pqAtomicSig} {xS : NatB → RShp X} (hxNext : RShp.le X (xS n0N) (xS nNext) = true)
     (respS : RShp authRespAtomicTy) (m5Shp : NatB → RShp authM5AtomicTy) (shShp : NatB → RShp shA)
     (hShNext : RShp.le shA (shShp n0N) (shShp nNext) = true)
-    (body : Comp pqAtomicOps m.AI.toIface [.prod authM5ShadowStTy inpTy]
+    (arm : Comp pqAtomicOps m.AI.toIface [inpTy, sendShadowStTy X, authQueryAtomicTy]
       (.prod authRespAtomicTy authM5ShadowStTy))
     (inp : inpTy.denote) (sS : (sendStTy X).denote) (sAvl : roBothAvlTy.denote)
     (sSh : shA.denote) (qv : (authCodec S).Q.denote)
     (hF : EnvFitsW w sEnc (.cons inp (.cons (t := sendShadowStHTy X) ((sS, sAvl), sSh) (.cons qv .nil))))
     (hS : AbsVal.Sat pqBaseAbs w (sendShadowStHTy X)
       (RShp.toAbsVal M 0 N0 _ (sendShadowShp X xS m5Shp n0N, shShp n0N)) ((sS, sAvl), sSh))
-    (hBody : CompOkAt m.AI.toIface w A Q W body (.cons ((sS.2.2.2.2, sAvl), inp) .nil)
+    (hArm : CompOkAt m.AI.toIface w A Q W arm (.cons inp (.cons (sS, sAvl) (.cons qv .nil)))
       (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
         AbsVal.Sat pqBaseAbs w authM5ShadowStTy
           (RShp.toAbsVal M 0 N0 _ (m5Shp nNext, roBothAvlShpW nNext)) u.2) cap) :
-    CompOkAt m.AI.toIface w A Q W (shadowArmC (sh := shA) (sendRoBodyArmC m (X := X) S body))
+    CompOkAt m.AI.toIface w A Q W
+      (shadowArmC (sh := shA) (.bind arm (.ret (.pair (.fst .v0) (sendAtomRebuildShadowE (.fst .v2) (.snd .v0))))))
       (.cons inp (.cons ((sS, sAvl), sSh) (.cons qv .nil)))
       (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
         AbsVal.Sat pqBaseAbs w (sendShadowStHTy X)
@@ -3260,25 +3977,20 @@ private theorem compOkAt_sendRoAny {F : M5PrfFlavor} (m : PrfMode F) {S : Setup}
   let ρRo : Env [inpTy, sendShadowStTy X, (authCodec S).Q] :=
     .cons inp (.cons (sS, sAvl) (.cons qv .nil))
   have hFRo : EnvFitsW w sEnc ρRo := ⟨hF.1, hF.2.1.1, hF.2.2⟩
-  have hInner : CompOkAt m.AI.toIface w A Q W (sendRoBodyArmC m (X := X) S body) ρRo
+  have hInner : CompOkAt m.AI.toIface w A Q W
+      (.bind arm (.ret (.pair (.fst .v0) (sendAtomRebuildShadowE (.fst .v2) (.snd .v0))))) ρRo
       (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
         AbsVal.Sat pqBaseAbs w (sendShadowStTy X)
           (RShp.toAbsVal M 0 N0 _ (sendShadowShp X xS m5Shp nNext)) u.2) cap :=
     compOkAt_mono
-      (compOkAt_bind (w1 := cap) (w2 := 0) hFRo
-        (compOkAt_roM5Any ρRo hFRo (.pair (sendAtomMstE (.fst .v1)) (.snd .v1)) .v0
-          ⟨trivial, trivial⟩ trivial (by
-            rw [hWopX]
-            rfl) (by
-            rw [hWopX]
-            rfl) hBody)
+      (compOkAt_bind (w1 := cap) (w2 := 0) hFRo hArm
         fun p _ hp => compOkAt_ret (cap := 0)
           ⟨trivial, ⟨⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩⟩
           ⟨hp.1, ⟨⟨trivial, sat_n0N_nNext hS.1.1.2.1,
             sat_n0N_nNext hS.1.1.2.2.1, sat_rshp_le hxNext hS.1.1.2.2.2.1, hp.2.1⟩,
             hp.2.2⟩⟩ (by rfl))
       (fun _ h => h) (Nat.add_zero cap).le
-  exact compOkAt_mono (compOkAt_shadowArmC (σR := sendShadowStTy X) (sendRoBodyArmC m (X := X) S body)
+  exact compOkAt_mono (compOkAt_shadowArmC (σR := sendShadowStTy X) _
       inp (sS, sAvl) sSh (.cons qv .nil) hF hInner)
     (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le hShNext hS.2⟩⟩) le_rfl
 
@@ -3314,41 +4026,63 @@ private structure SendArmCfg where
 private abbrev SendArmCfg.X (cfg : SendArmCfg) : Ty pqAtomicSig :=
   embedTy cfg.XPT
 
-private theorem sendRo_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} (cfg : SendArmCfg)
-    {inpTy : Ty pqAtomicSig} {inpS : RShp inpTy}
-    (body : AuthKindFuels → Comp pqAtomicOps m.AI.toIface [.prod authM5ShadowStTy inpTy]
-      (.prod authRespAtomicTy authM5ShadowStTy))
-    (bodyMk : AuthKindFuels → Comp pqAtomicOps pqPrfMkIface [.prod authM5ShadowStTy inpTy]
-      (.prod authRespAtomicTy authM5ShadowStTy))
-    (hMk : ∀ Fu, m.toMk (body Fu) = bodyMk Fu)
-    (hCert : ∀ Fu, RoCert S Fu prfM5ShadowStShpW prfM5ShadowStShpH
-      (.cons (prfM5ShadowStShpW n0N, inpS) .nil) (.cons (prfM5ShadowStShpH n0N, inpS) .nil)
-      15000000 (bodyMk Fu))
-    (hNoQ : ∀ Fu, compQPred (fun _ => false) (body Fu) = true) :
+private theorem sendRo_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} (cfg : SendArmCfg) :
     RoArmOk m S (sendShadowStTy cfg.X) (sendShadowShp cfg.X cfg.xS prfM5StShpW)
-      (sendShadowShp cfg.X cfg.xS prfM5StShpH) inpTy inpS
-      (fun Fu => shadowArmC (sh := shA) (sendRoBodyArmC m (X := cfg.X) S (body Fu))) where
-  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS :=
-    let hC := hCert Fu
-    compOkAt_sendRoAny m (m.siteD_opX _) cfg.hxNext respOffOutW prfM5StShpW prfIdealShpW le_idealW_nNext
-      (body Fu) inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS
-      (m.certMkDom2 hCtx (Nat.zero_le _) hN (hMk Fu) hC.dom hC.caps
-        (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hC.lits
-        (.cons ((s.1.1.2.2.2.2, s.1.2), inp) .nil) ⟨⟨⟨hFs.1.1.2.2.2.2, hFs.1.2⟩, hFinp⟩, trivial⟩
-        ⟨⟨⟨hS.1.1.2.2.2.2, hS.1.2⟩, hInp⟩, trivial⟩ (by
-          simp only [Nat.zero_mul, Nat.add_zero]
-          exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (by decide)) _))
+      (sendShadowShp cfg.X cfg.xS prfM5StShpH) (PB 192) bMaxM
+      (fun Fu => shadowArmC (sh := shA) (sendRoArmC m (X := cfg.X) S Fu.K_cap)) where
+  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv :=
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    compOkAt_mono (compOkAt_sendRoWrap m cfg.hxNext respOffOutW prfM5StShpW prfIdealShpW le_idealW_nNext _
+      inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS
+      (compOkAt_roM5ShadowArmC_gen m hCtx hN (m.siteD_opX _) true false respOffOutW hR.1 hR.2.2.1
+        (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0
+        ⟨trivial, trivial⟩ trivial (by rw [m.siteD_opX]; rfl) (by rw [m.siteD_opX]; rfl)
+        hS.1.1.2.2.2.2 hS.1.2 hInp fun z hfz hsz =>
+          roStepBody_dom m (S := S) hCtx hN _ z hfz hsz))
+      (fun _ h => h) (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by decide)) _)
   short {Fu} inp s qv :=
-    compQFit_shadowArmC_gen (sendRoBodyArmC m (X := cfg.X) S (body Fu)) inp s.1 s.2 (.cons qv .nil)
-      ⟨compQFit_roM5Any_noQ m.AI (body Fu) (hNoQ Fu) _ _ _, fun _ _ => trivial⟩
-  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS := by
-    let hC := hCert Fu
-    obtain ⟨_, hB⟩ := m.certMkHon2 hCtx hN (hMk Fu) hC.hon hC.caps
-      (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hC.lits
-      (.cons ((s.1.1.2.2.2.2, s.1.2), inp) .nil) ⟨⟨⟨hFs.1.1.2.2.2.2, hFs.1.2⟩, hFinp⟩, trivial⟩
-      ⟨⟨⟨hS.1.1.2.2.2.2, hS.1.2⟩, hInp⟩, trivial⟩
-    exact (compOkAt_sendRoAny m (m.honSiteD_opX _) cfg.hxNext (respBaseOutH S) prfM5StShpH prfIdealShpH
-      le_idealH_nNext (body Fu) inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS hB).2.1
+    compQFit_shadowArmC_gen (sendRoArmC m (X := cfg.X) S Fu.K_cap) inp s.1 s.2 (.cons qv .nil)
+      ⟨compQFit_roM5ShadowArmC_noQ m.AI true Fu.K_cap _ _ _, fun _ _ => trivial⟩
+  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv :=
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    (compOkAt_sendRoWrap m cfg.hxNext (respBaseOutH S) prfM5StShpH prfIdealShpH le_idealH_nNext _
+      inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS
+      (compOkAt_roM5ShadowArmC_gen m hCtx hN (m.honSiteD_opX _) true true (respBaseOutH S) hR.2.1 hR.2.2.2.1
+        (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0
+        ⟨trivial, trivial⟩ trivial (by rw [m.honSiteD_opX]; rfl) (by rw [m.honSiteD_opX]; rfl)
+        hS.1.1.2.2.2.2 hS.1.2 hInp fun z hfz hsz =>
+          roStepBody_hon m (S := S) hCtx hN _ z hfz hsz)).2.1
+
+private theorem sendRoRoot_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} (cfg : SendArmCfg) :
+    RoArmOk m S (sendShadowStTy cfg.X) (sendShadowShp cfg.X cfg.xS prfM5StShpW)
+      (sendShadowShp cfg.X cfg.xS prfM5StShpH) (.prod (PB 32) (PB 32)) (bMaxM, bMaxM)
+      (fun Fu => shadowArmC (sh := shA) (sendRoRootArmC m (X := cfg.X) S Fu.K_cap)) where
+  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv :=
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    compOkAt_mono (compOkAt_sendRoWrap m cfg.hxNext respOffOutW prfM5StShpW prfIdealShpW le_idealW_nNext _
+      inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS
+      (compOkAt_roRootM5ShadowArmC_gen m hCtx hN (m.siteD_opX _) true false respOffOutW hR.1 hR.2.2.2.2.1
+        (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0
+        ⟨trivial, trivial⟩ trivial (by rw [m.siteD_opX]; rfl) (by rw [m.siteD_opX]; rfl)
+        hS.1.1.2.2.2.2 hS.1.2 hInp fun z hfz hsz =>
+          roRootStepBody_dom m (S := S) hCtx hN _ z hfz hsz))
+      (fun _ h => h) (by clear * -; omega)
+  short {Fu} inp s qv :=
+    compQFit_shadowArmC_gen (sendRoRootArmC m (X := cfg.X) S Fu.K_cap) inp s.1 s.2 (.cons qv .nil)
+      ⟨compQFit_roRootM5ShadowArmC_noQ m.AI true Fu.K_cap _ _ _, fun _ _ => trivial⟩
+  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv :=
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    (compOkAt_sendRoWrap m cfg.hxNext (respBaseOutH S) prfM5StShpH prfIdealShpH le_idealH_nNext _
+      inp s.1.1 s.1.2 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS
+      (compOkAt_roRootM5ShadowArmC_gen m hCtx hN (m.honSiteD_opX _) true true (respBaseOutH S) hR.2.1 hR.2.2.2.2.2
+        (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0
+        ⟨trivial, trivial⟩ trivial (by rw [m.honSiteD_opX]; rfl) (by rw [m.honSiteD_opX]; rfl)
+        hS.1.1.2.2.2.2 hS.1.2 hInp fun z hfz hsz =>
+          roRootStepBody_hon m (S := S) hCtx hN _ z hfz hsz)).2.1
 
 private noncomputable def sendFamily {F : M5PrfFlavor} (m : PrfMode F) (S : Setup)
     (cfg : SendArmCfg) : PrfFamily F m S where
@@ -3377,13 +4111,10 @@ private noncomputable def sendFamily {F : M5PrfFlavor} (m : PrfMode F) (S : Setu
     sat_rshp_le cfg.hxNext h.1.2.2.2.1, hm⟩, sat_rshp_le le_roBoth_nNext h.2⟩
   setMst_satH h hm := ⟨⟨trivial, sat_n0N_nNext h.1.2.1, sat_n0N_nNext h.1.2.2.1,
     sat_rshp_le cfg.hxNext h.1.2.2.2.1, hm⟩, sat_rshp_le le_roBoth_nNext h.2⟩
-  aRo Fu := shadowArmC (sh := shA) (sendRoBodyArmC m (X := cfg.X) S (roM5BodyC m.AI Fu.K_cap))
-  aRoRoot Fu := shadowArmC (sh := shA) (sendRoBodyArmC m (X := cfg.X) S (roRootM5BodyC m.AI Fu.K_cap))
-  roOk := sendRo_ok m cfg (fun Fu => roM5BodyC m.AI Fu.K_cap) (fun Fu => roM5BodyC aiPrfMk Fu.K_cap)
-    (fun Fu => m.toMk_roM5Body Fu.K_cap) (fun Fu => (coreRoBundle_ok S Fu).ro) (fun _ => by krfl)
-  roRtOk := sendRo_ok m cfg (fun Fu => roRootM5BodyC m.AI Fu.K_cap)
-    (fun Fu => roRootM5BodyC aiPrfMk Fu.K_cap) (fun Fu => m.toMk_roRootM5Body Fu.K_cap)
-    (fun Fu => (coreRoBundle_ok S Fu).roRt) (fun _ => by krfl)
+  aRo Fu := shadowArmC (sh := shA) (sendRoArmC m (X := cfg.X) S Fu.K_cap)
+  aRoRoot Fu := shadowArmC (sh := shA) (sendRoRootArmC m (X := cfg.X) S Fu.K_cap)
+  roOk := sendRo_ok m cfg
+  roRtOk := sendRoRoot_ok m cfg
 
 private theorem sendLeg_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w N0 : ℕ}
     {Fu : AuthKindFuels} (hCtx : RegimeCtx w 0 N0 Fu) (hN : 4096 ≤ N0)
@@ -3639,35 +4370,75 @@ private theorem mkSendRecv_ne32 (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
 
 end IrredSendNeLen
 
+private theorem ckSendCfg_props :
+    RShp.le (embedTy (.prod (B 32) (B 32))) (b32, b32) (b32, b32) = true ∧
+    RShp.le (sendShadowStTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW n0N)
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW nNext) = true ∧
+    RShp.le (sendShadowStTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH n0N)
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH nNext) = true ∧
+    RShp.leShift 1560 (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW nNext, prfIdealShpW nNext)
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.noM (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.capsOk (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.leShift 1560 (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH nNext, prfIdealShpH nNext)
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH n0N, prfIdealShpH n0N) = true ∧
+    RShp.capsOk (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH n0N, prfIdealShpH n0N) = true ∧
+    rshpNatLeB (sendShadowStHTy (embedTy (.prod (B 32) (B 32))))
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpW n0N, prfIdealShpW n0N)
+      (sendShadowShp (embedTy (.prod (B 32) (B 32))) (fun _ => (b32, b32)) prfM5StShpH n0N, prfIdealShpH n0N) = true :=
+  ⟨by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
+
+private theorem mkSendCfg_props :
+    RShp.le (embedTy slotOfSidTy) (n0N, (sidShp, n0N)) (nNext, (sidShp, nNext)) = true ∧
+    RShp.le (sendShadowStTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW n0N)
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW nNext) = true ∧
+    RShp.le (sendShadowStTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH n0N)
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH nNext) = true ∧
+    RShp.leShift 1560 (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW nNext, prfIdealShpW nNext)
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.noM (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.capsOk (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW n0N, prfIdealShpW n0N) = true ∧
+    RShp.leShift 1560 (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH nNext, prfIdealShpH nNext)
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH n0N, prfIdealShpH n0N) = true ∧
+    RShp.capsOk (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH n0N, prfIdealShpH n0N) = true ∧
+    rshpNatLeB (sendShadowStHTy (embedTy slotOfSidTy))
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpW n0N, prfIdealShpW n0N)
+      (sendShadowShp (embedTy slotOfSidTy) (fun nL => (nL, (sidShp, nL))) prfM5StShpH n0N, prfIdealShpH n0N) = true :=
+  ⟨by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
+
 private abbrev ckSendCfg : SendArmCfg :=
-  ⟨.prod (B 32) (B 32), fun _ => (b32, b32), by krfl, by krfl, by krfl,
-    by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
+  ⟨.prod (B 32) (B 32), fun _ => (b32, b32), ckSendCfg_props.1, ckSendCfg_props.2.1,
+    ckSendCfg_props.2.2.1, ckSendCfg_props.2.2.2.1, ckSendCfg_props.2.2.2.2.1,
+    ckSendCfg_props.2.2.2.2.2.1, ckSendCfg_props.2.2.2.2.2.2.1, ckSendCfg_props.2.2.2.2.2.2.2.1,
+    ckSendCfg_props.2.2.2.2.2.2.2.2⟩
 
 private abbrev mkSendCfg : SendArmCfg :=
-  ⟨slotOfSidTy, fun nL => (nL, (sidShp, nL)), by krfl, by krfl, by krfl,
-    by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
+  ⟨slotOfSidTy, fun nL => (nL, (sidShp, nL)), mkSendCfg_props.1, mkSendCfg_props.2.1,
+    mkSendCfg_props.2.2.1, mkSendCfg_props.2.2.2.1, mkSendCfg_props.2.2.2.2.1,
+    mkSendCfg_props.2.2.2.2.2.1, mkSendCfg_props.2.2.2.2.2.2.1, mkSendCfg_props.2.2.2.2.2.2.2.1,
+    mkSendCfg_props.2.2.2.2.2.2.2.2⟩
 
 private theorem ckSendKindHandleCH_eq (S : Setup) (Fu : AuthKindFuels) :
     ckSendKindHandleCH S Fu =
-      (sendFamily ckMode S ckSendCfg).dispatchC Fu (ckSendArm_sendH S Fu) (ckSendArm_recvH S Fu) := by
-  dsimp only [ckSendKindHandleCH, PrfFamily.dispatchC, prfDispatchC, sendFamily]
-  refine congrArg₂ (fun x y => dispatchAuthQ (.var (.succ .zero)) _ _ _ _ (ckSendArm_sendH S Fu true)
-    (ckSendArm_sendH S Fu false) (ckSendArm_recvH S Fu true) (ckSendArm_recvH S Fu false) x y _ _) ?_ ?_
-  · exact congrArg (shadowArmC (sh := shA))
-      (congrArg (Comp.bind · _) (roM5ShadowArmC_eq_body aiAuthPrim Fu.K_cap _ _))
-  · exact congrArg (shadowArmC (sh := shA))
-      (congrArg (Comp.bind · _) (roRootM5ShadowArmC_eq_body aiAuthPrim Fu.K_cap _ _))
+      (sendFamily ckMode S ckSendCfg).dispatchC Fu (ckSendArm_sendH S Fu) (ckSendArm_recvH S Fu) := rfl
 
 private theorem mkSendKindHandleCH_eq (S : Setup) (Fu : AuthKindFuels) :
     mkSendKindHandleCH S Fu =
-      (sendFamily mkMode S mkSendCfg).dispatchC Fu (mkSendArm_sendH S Fu) (mkSendArm_recvH S Fu) := by
-  dsimp only [mkSendKindHandleCH, PrfFamily.dispatchC, prfDispatchC, sendFamily]
-  refine congrArg₂ (fun x y => dispatchAuthQ (.var (.succ .zero)) _ _ _ _ (mkSendArm_sendH S Fu true)
-    (mkSendArm_sendH S Fu false) (mkSendArm_recvH S Fu true) (mkSendArm_recvH S Fu false) x y _ _) ?_ ?_
-  · exact congrArg (shadowArmC (sh := shA))
-      (congrArg (Comp.bind · _) (roM5ShadowArmC_eq_body aiPrfMk Fu.K_cap _ _))
-  · exact congrArg (shadowArmC (sh := shA))
-      (congrArg (Comp.bind · _) (roRootM5ShadowArmC_eq_body aiPrfMk Fu.K_cap _ _))
+      (sendFamily mkMode S mkSendCfg).dispatchC Fu (mkSendArm_sendH S Fu) (mkSendArm_recvH S Fu) := rfl
 
 private abbrev sendInitC {F : M5PrfFlavor} (m : PrfMode F) {X : Ty pqAtomicSig}
     (initLeg : QueryBudget → Comp pqAtomicOps m.AI.toIface [F.X] (.prod .unit (sendStTy X)))
@@ -3932,6 +4703,47 @@ private theorem ckSend_recvShort (S : Setup) {b : QueryBudget} {w k : ℕ}
       dsimp only [syncM5ShadowRespC]
       exact compQFit_syncResp_noQ Fu.K_cap (.snd (.fst .v0)) .v0 (.snd .v2) _, fun _ _ => trivial⟩
 
+private theorem ckRecvHon_le (S : Setup) :
+    RShp.le (embedTy RSM5)
+      (RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), prfM5StShpH nNext)
+      (RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), prfM5StShpH nNext) = true := by krfl
+
+private theorem mkRecvHon_le (S : Setup) :
+    RShp.le (embedTy (.prod authRespTy mkSendStTy))
+      (RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), mkStShpH nNext)
+      (RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), mkStShpH nNext) = true := by krfl
+
+private theorem ckSendOut_capsOk (S : Setup) :
+    RShp.capsOk (.prod (.prod authRespAtomicTy (sendStTy ckSendCfg.X)) shA)
+      ((prfRespSendOutH S, sendStShp ckSendCfg.X ckSendCfg.xS prfM5StShpH nNext), prfIdealShpH nNext) = true := by krfl
+
+private theorem mkSendOut_capsOk (S : Setup) :
+    RShp.capsOk (.prod (.prod authRespAtomicTy (sendStTy mkSendCfg.X)) shA)
+      ((prfRespSendOutH S, sendStShp mkSendCfg.X mkSendCfg.xS prfM5StShpH nNext), prfIdealShpH nNext) = true := by krfl
+
+private theorem compQPred_reSampC_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (f : SampFn I) (p : I.Tag → Bool) :
+    ∀ {Γ t} (c : Comp pqAtomicOps I Γ t),
+      compQPred (I := reSampI I f) p (reSampC f c) = compQPred (I := I) p c := by
+  intro Γ t c; induction c <;> simp_all [reSampC, compQPred, reSampI]
+
+private theorem compQPred_mapQueryComp_false {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T}
+    (f : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
+      Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g)) :
+    ∀ {Γ t} (c : Comp pqAtomicOps I Γ t),
+      compQPred (fun _ => false) c = true →
+      compQPred (fun _ => false) (mapQueryComp f c) = true := by
+  intro Γ t c h; rw [PqAuthRegimeArms.mapQueryComp_eq_self_of_noQueriesB f c h]; exact h
+
+private theorem ckSendInit_noQ (S : Setup) (b : QueryBudget) :
+    compQPred (fun _ => false) (ckMode.initClamp (sendInitC ckMode (fun b => rawPrimLift1 (ckSendInitDslK S b.q_total)) b)) = true :=
+  (compQPred_eq_fast pqAuthPrimIface (fun _ => rfl) _).trans (by krfl)
+
+private theorem mkSendInit_noQ (S : Setup) (b : QueryBudget) :
+    compQPred (fun _ => false) (sendInitC mkMode (fun b => rawMkLift1 (mkSendInitDslK S b.q_total)) b) = true :=
+  (compQPred_eq_fast pqPrfMkIface (fun _ => rfl) _).trans (by krfl)
+
 private theorem ckSend_recvHon (S : Setup) {b : QueryBudget} {w n c : ℕ}
     (hs : UnboundedAuthSide S b w n) (hsum : c < b.q_total)
     {s : (sendShadowStHTy ckSendCfg.X).denote} (t : AuthQuery S) (ht : ((authGame S).encQ t).length ≤ n) :
@@ -3952,7 +4764,7 @@ private theorem ckSend_recvHon (S : Setup) {b : QueryBudget} {w n c : ℕ}
     (eval_ckSendRecv_shortKem S Fu.K_on Fu.K_ro opk) (capsOk_ckSendRecv S Fu opk).1
     (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) opk).2.2.1 (lits_ckSendRecv S Fu.K_on Fu.K_ro opk)
     t ht msg xv sCk.2.2.2.2 sSh ⟨⟨⟨hFs.1.1.2.2.2.2, hP.2.2.2.2.2⟩, hFs.2⟩, trivial⟩
-    hS.1.1.2.2.2.2 hS.2 hP (by krfl) (gsupp_liftM5Comp1 tlAuthPrim _ _ _ htv)
+    hS.1.1.2.2.2.2 hS.2 hP (ckRecvHon_le S) (gsupp_liftM5Comp1 tlAuthPrim _ _ _ htv)
   obtain ⟨q, hq', hp⟩ := mem_gsupp_bind hp
   have hpEq := mem_gsupp_pure hp
   obtain ⟨hq1, hq2, hSync⟩ := gsupp_syncResp_hon ckMode (S := S) hCtx hN tv.1 xv sCk sAvl ((authCodec S).qenc t)
@@ -4010,7 +4822,7 @@ private theorem mkSend_recvHon (S : Setup) {b : QueryBudget} {w n c : ℕ}
     (eval_mkSendRecv_honSt S Fu.K_on Fu.K_ro opk) (eval_mkSendRecv_hon S Fu.K_on Fu.K_ro opk)
     (eval_mkSendRecv_shortKem S Fu.K_on Fu.K_ro opk) (capsOk_mkSendRecv S Fu opk)
     (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) opk).2.2.2.1 (lits_mkSendRecv S Fu.K_on Fu.K_ro opk)
-    t ht msg xv sMk sSh ⟨⟨⟨hFs.1.1, hP.2.2.2.2.2⟩, hFs.2⟩, trivial⟩ hS.1.1 hS.2 hP (by krfl)
+    t ht msg xv sMk sSh ⟨⟨⟨hFs.1.1, hP.2.2.2.2.2⟩, hFs.2⟩, trivial⟩ hS.1.1 hS.2 hP (mkRecvHon_le S)
     (gsupp_liftM5Comp1 tlPrfMk _ _ _ htv)
   obtain ⟨hv1, hv21, hSync⟩ := gsupp_syncResp_hon mkMode (S := S) hCtx hN tv.1 xv sMk sAvl ((authCodec S).qenc t)
     ⟨hFtv1, hP.2.2.2.2.2, hFs.1, hFq, trivial⟩ (sendAtomMstE (.snd (.fst .v0))) trivial rfl hResS.2.2.2.2.2 hS.1.2 hp
@@ -4032,7 +4844,8 @@ noncomputable def m5CkSendShape (S : Setup) :
       rw [m5CkSendSplitNums_cOn]
       omega)
     (fun b => by rw [m5CkSendSplitNums_cOff])
-    (ckSendH_pqAuthMFOpB S) (ckSend_inRange_all S) (fun _ _ _ => by krfl)
+    (ckSendH_pqAuthMFOpB S) (ckSend_inRange_all S)
+    (fun b w hw => (compQPred_reSampC_eq _ _ _).trans (compQPred_mapQueryComp_false _ _ (ckSendInit_noQ S b)))
     (fun b => eval_ckSendInit_dom S b.q_total) (fun b => eval_ckSendInit_hon S b.q_total)
     (fun _ => trivial) (fun _ {_} h => lits_ckSendInit S h)
     (fun b opk => eval_ckSendSend_dom S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
@@ -4040,7 +4853,7 @@ noncomputable def m5CkSendShape (S : Setup) :
     (fun b opk => eval_ckSendSend_hon S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
     (fun b opk => (capsOk_ckSendSend S (AuthKindFuels.ofBudget S b) opk).1)
     (fun b opk => lits_ckSendSend S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
-    (by krfl)
+    (ckSendOut_capsOk S)
     (fun b opk sS xv sSh hm _ htv =>
       ckSendLegSendHC_hon_neLen S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk
         sS xv sSh hm htv)
@@ -4061,7 +4874,8 @@ noncomputable def m5MkSendShape (S : Setup) :
       rw [m5MkSendSplitNums_cOn]
       omega)
     (fun b => by rw [m5MkSendSplitNums_cOff])
-    (mkSendH_pqAuthMFOpB S) (mkSend_inRange_all S) (fun _ _ _ => by krfl)
+    (mkSendH_pqAuthMFOpB S) (mkSend_inRange_all S)
+    (fun b w hw => (compQPred_reSampC_eq _ _ _).trans (compQPred_mapQueryComp_false _ _ (mkSendInit_noQ S b)))
     (fun b => eval_mkSendInit_dom S b.q_total) (fun b => eval_mkSendInit_hon S b.q_total)
     (fun _ => trivial) (fun _ {_} h => lits_mkSendInit S h)
     (fun b opk => eval_mkSendSend_dom S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
@@ -4069,7 +4883,7 @@ noncomputable def m5MkSendShape (S : Setup) :
     (fun b opk => eval_mkSendSend_hon S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
     (fun b opk => capsOk_mkSendSend S (AuthKindFuels.ofBudget S b) opk)
     (fun b opk => lits_mkSendSend S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk)
-    (by krfl)
+    (mkSendOut_capsOk S)
     (fun b opk sS xv sSh hm _ htv =>
       mkSendLegSendHC_hon_neLen S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk
         sS xv sSh hm htv)
@@ -4177,9 +4991,8 @@ private theorem slotSyncMeta_dom {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {
         AbsVal.Sat pqBaseAbs w roBothAvlTy
           (RShp.toAbsVal 0 0 N0 roBothAvlTy (roBothAvlShpW nNext)) p.2.1.2)
       (1000000 + 25000000 * (2 * bits Fu.K_cap + 2)) :=
-  compOkAt_slotSyncMeta tv xv sSlot qv hF
-    hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hAvl
-    (syncBody_dom m (S := S) hCtx hN)
+  let ⟨hRo, hRt⟩ := sat_prfM5StW_ro hMst
+  compOkAt_slotSyncMeta tv xv sSlot qv hF hRo hRt hAvl (syncBody_dom m (S := S) hCtx hN)
 
 private theorem gsupp_slotSyncMeta_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {w M N0 : ℕ}
     {Fu : AuthKindFuels} (hCtx : RegimeCtx w M N0 Fu) (hN : 4096 ≤ N0) {argTy : Ty pqAtomicSig}
@@ -4196,9 +5009,8 @@ private theorem gsupp_slotSyncMeta_hon {F : M5PrfFlavor} (m : PrfMode F) {S : Se
     p.1 = tv.1.1 ∧ p.2.1.1 = tv.1.2 ∧ p.2.2 = tv.2 ∧
     AbsVal.Sat pqBaseAbs w roBothAvlTy
       (RShp.toAbsVal M 0 N0 roBothAvlTy (roBothAvlShpW nNext)) p.2.1.2 :=
-  (compOkAt_slotSyncMeta tv xv sSlot qv hF
-    hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hAvl
-    (syncBody_hon m (S := S) hCtx hN)).2.1 p hp
+  let ⟨hRo, hRt⟩ := sat_prfM5StH_ro hMst
+  (compOkAt_slotSyncMeta tv xv sSlot qv hF hRo hRt hAvl (syncBody_hon m (S := S) hCtx hN)).2.1 p hp
 
 private theorem compQFit_slotSyncMetaC_noQ {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop} {Γ : List (Ty pqAtomicSig)}
@@ -4208,94 +5020,171 @@ private theorem compQFit_slotSyncMetaC_noQ {ι : Type} {T : OracleSpec ι} {I : 
   ⟨trivial, fun _ _ => ⟨⟨trivial, fun _ _ => ⟨compQFit_syncRoBoth cap (syncBody_noQ cap) _ _ _ _,
     fun _ _ => trivial⟩⟩, fun _ _ => trivial⟩⟩
 
-private theorem compRename_slotRo {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
-    (S : Setup) :
-    compRename (renHead2 (u1 := PB 192) (u2 := m5SlotShadowStTy) (Γ := [(authCodec S).Q]))
-      (slotRoArmC A cap (Γ := [])) = slotRoArmC A cap (Γ := [(authCodec S).Q]) := by krfl
+private theorem slotTargetKeyH_le_W :
+    RShp.le _ (slotMetaShpH n0N).2.2.1 (slotMetaShpW n0N).2.2.1 = true := by krfl
 
-private theorem compRename_slotRoRoot {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : ℕ)
-    (S : Setup) :
-    compRename (renHead2 (u1 := .prod (PB 32) (PB 32)) (u2 := m5SlotShadowStTy) (Γ := [(authCodec S).Q]))
-      (slotRoRootArmC A cap (Γ := [])) = slotRoRootArmC A cap (Γ := [(authCodec S).Q]) := by krfl
+private theorem slotFamily_props :
+    RShp.le m5SlotShadowStTy (slotShadowStW n0N) (slotShadowStW nNext) = true ∧
+    RShp.le m5SlotShadowStTy (slotShadowStH n0N) (slotShadowStH nNext) = true ∧
+    RShp.leShift 1560 m5SlotShadowStHTy (slotStHW nNext) (slotStHW n0N) = true ∧
+    RShp.noM m5SlotShadowStHTy (slotStHW n0N) = true ∧
+    RShp.capsOk m5SlotShadowStHTy (slotStHW n0N) = true ∧
+    RShp.leShift 1560 m5SlotShadowStHTy (slotStHH nNext) (slotStHH n0N) = true ∧
+    RShp.capsOk m5SlotShadowStHTy (slotStHH n0N) = true ∧
+    rshpNatLeB m5SlotShadowStHTy (slotStHW n0N) (slotStHH n0N) = true :=
+  ⟨by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
 
-private theorem compOkAt_slotRoAny {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {S : Setup} {w M N0 cap : ℕ} {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop}
-    {W : SiteD pqAtomicOps I} {inpTy : Ty pqAtomicSig}
-    (respS : RShp authRespAtomicTy) (slotS : RShp m5SlotShadowStTy)
-    (shS0 shSNext : RShp shA) (hShNext : RShp.le shA shS0 shSNext = true)
-    (arm0 : Comp pqAtomicOps I [inpTy, m5SlotShadowStTy] (.prod authRespAtomicTy m5SlotShadowStTy))
-    (armQ : Comp pqAtomicOps I [inpTy, m5SlotShadowStTy, (authCodec S).Q] (.prod authRespAtomicTy m5SlotShadowStTy))
-    (hRen : compRename (renHead2 (u1 := inpTy) (u2 := m5SlotShadowStTy) (Γ := [(authCodec S).Q])) arm0 = armQ)
-    (inp : inpTy.denote) (sSlot : m5SlotShadowStTy.denote) (sSh : shA.denote)
-    (qv : (authCodec S).Q.denote)
-    (hF : EnvFitsW w sEnc (.cons inp (.cons (t := m5SlotShadowStHTy) (sSlot, sSh) (.cons qv .nil))))
-    (hShS : AbsVal.Sat pqBaseAbs w shA (RShp.toAbsVal M 0 N0 _ shS0) sSh)
-    (hBase : CompOkAt I w A Q W arm0 (.cons inp (.cons sSlot .nil))
-      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
-        AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal M 0 N0 _ slotS) u.2) cap) :
-    CompOkAt I w A Q W (shadowArmC (sh := shA) armQ) (.cons inp (.cons (sSlot, sSh) (.cons qv .nil)))
-      (fun v => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) v.1 ∧
-        AbsVal.Sat pqBaseAbs w m5SlotShadowStHTy (RShp.toAbsVal M 0 N0 _ (slotS, shSNext)) v.2) cap := by
-  have hArm : CompOkAt I w A Q W armQ (.cons inp (.cons sSlot (.cons qv .nil)))
-      (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ respS) u.1 ∧
-        AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal M 0 N0 _ slotS) u.2) cap := by
-    rw [← hRen]
-    exact compOkAt_compRename_eq (ξ := renHead2)
-      (pullEnv_of_get _ _ (.cons inp (.cons sSlot .nil)) fun _ x => by
-        cases x with
-        | zero => rfl
-        | succ x =>
-            cases x with
-            | zero => rfl
-            | succ y => nomatch y) hBase
-  exact compOkAt_mono (compOkAt_shadowArmC armQ inp sSlot sSh (.cons qv .nil) hF hArm)
-    (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le hShNext hShS⟩⟩) le_rfl
+private theorem slotRo_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} :
+    RoArmOk m S m5SlotShadowStTy slotShadowStW slotShadowStH (PB 192) bMaxM
+      (fun Fu => shadowArmC (sh := shA) (slotRoArmC m.AI Fu.K_cap)) where
+  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv := by
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    have hArm : CompOkAt m.AI.toIface w m.rawAns m.domQ (m.siteD w) (slotRoArmC m.AI Fu.K_cap)
+        (.cons inp (.cons s.1 (.cons qv .nil)))
+        (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal 0 0 N0 _ respOffOutW) u.1 ∧
+          AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal 0 0 N0 _ (slotShadowStW nNext)) u.2)
+        (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+      unfold slotRoArmC
+      refine compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (compOkAt_roM5ShadowArmC_gen m hCtx hN (m.siteD_opX _) false false respOffOutW hR.1 hR.2.2.1
+          (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩ (.fst .v1) .v0
+          trivial trivial (by rw [m.siteD_opX]; rfl) (by rw [m.siteD_opX]; rfl)
+          hS.1.1.1 hS.1.1.2 hInp fun z hfz hsz =>
+            roStepBody_dom m (S := S) hCtx hN _ z hfz hsz)
+        fun p _ hp => compOkAt_ret (cap := 0) ⟨trivial, ⟨trivial, trivial⟩⟩
+          ⟨hp.1, hp.2, sat_rshp_le le_slotMetaW_nNext hS.1.2⟩ (by rw [m.siteD_opX]; rfl))
+        (fun _ h => h) (Nat.add_zero _).le
+    exact compOkAt_mono (compOkAt_shadowArmC _ inp s.1 s.2 (.cons qv .nil) ⟨hFinp, hFs, hFq, trivial⟩ hArm)
+      (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le le_idealW_nNext hS.2⟩⟩)
+      (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by decide)) _)
+  short {Fu} inp s qv :=
+    compQFit_shadowArmC_gen (slotRoArmC m.AI Fu.K_cap) inp s.1 s.2 (.cons qv .nil)
+      ⟨compQFit_roM5ShadowArmC_noQ m.AI false Fu.K_cap _ _ _, fun _ _ => trivial⟩
+  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv := by
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    have hArm : CompOkAt m.AI.toIface w m.honAns (fun _ _ => True) (m.honSiteD w) (slotRoArmC m.AI Fu.K_cap)
+        (.cons inp (.cons s.1 (.cons qv .nil)))
+        (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ (respBaseOutH S)) u.1 ∧
+          AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal M 0 N0 _ (slotShadowStH nNext)) u.2)
+        (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+      unfold slotRoArmC
+      refine compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hFinp, hFs.1, hFq, trivial⟩
+        (compOkAt_roM5ShadowArmC_gen m hCtx hN (m.honSiteD_opX _) false true (respBaseOutH S) hR.2.1 hR.2.2.2.1
+          (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩ (.fst .v1) .v0
+          trivial trivial (by rw [m.honSiteD_opX]; rfl) (by rw [m.honSiteD_opX]; rfl)
+          hS.1.1.1 hS.1.1.2 hInp fun z hfz hsz =>
+            roStepBody_hon m (S := S) hCtx hN _ z hfz hsz)
+        fun p _ hp => compOkAt_ret (cap := 0) ⟨trivial, ⟨trivial, trivial⟩⟩
+          ⟨hp.1, hp.2, sat_rshp_le le_slotMetaH_nNext hS.1.2⟩ (by rw [m.honSiteD_opX]; rfl))
+        (fun _ h => h) (Nat.add_zero _).le
+    exact (compOkAt_mono (compOkAt_shadowArmC _ inp s.1 s.2 (.cons qv .nil) ⟨hFinp, hFs, hFq, trivial⟩ hArm)
+      (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le le_idealH_nNext hS.2⟩⟩) le_rfl).2.1
 
-private theorem slotRo_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} {inpTy : Ty pqAtomicSig}
-    {inpS : RShp inpTy} {cCap : ℕ} (hcCap : cCap ≤ 16000000)
-    (arm0 : AuthKindFuels → Comp pqAtomicOps m.AI.toIface [inpTy, m5SlotShadowStTy]
-      (.prod authRespAtomicTy m5SlotShadowStTy))
-    (armQ : AuthKindFuels → Comp pqAtomicOps m.AI.toIface [inpTy, m5SlotShadowStTy, (authCodec S).Q]
-      (.prod authRespAtomicTy m5SlotShadowStTy))
-    (armMk : AuthKindFuels → Comp pqAtomicOps pqPrfMkIface [inpTy, m5SlotShadowStTy]
-      (.prod authRespAtomicTy m5SlotShadowStTy))
-    (hRen : ∀ Fu, compRename (renHead2 (u1 := inpTy) (u2 := m5SlotShadowStTy) (Γ := [(authCodec S).Q]))
-      (arm0 Fu) = armQ Fu)
-    (hMk : ∀ Fu, m.toMk (arm0 Fu) = armMk Fu)
-    (hCert : ∀ Fu, RoCert S Fu slotShadowStW slotShadowStH
-      (.cons inpS (.cons (slotShadowStW n0N) .nil)) (.cons inpS (.cons (slotShadowStH n0N) .nil))
-      cCap (armMk Fu))
-    (hNoQ : ∀ Fu, compQPred (fun _ => false) (arm0 Fu) = true) :
-    RoArmOk m S m5SlotShadowStTy slotShadowStW slotShadowStH inpTy inpS
-      (fun Fu => shadowArmC (sh := shA) (armQ Fu)) where
-  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS :=
-    let hC := hCert Fu
-    compOkAt_slotRoAny respOffOutW (slotShadowStW nNext) (prfIdealShpW n0N) (prfIdealShpW nNext)
-      le_idealW_nNext (arm0 Fu) (armQ Fu) (hRen Fu) inp s.1 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS.2
-      (m.certMkDom2 hCtx (Nat.zero_le _) hN (hMk Fu) hC.dom hC.caps
-        (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hC.lits
-        (.cons inp (.cons s.1 .nil)) ⟨hFinp, hFs.1, trivial⟩ ⟨hInp, hS.1, trivial⟩ (by
-          simp only [Nat.zero_mul, Nat.add_zero]
-          exact Nat.add_le_add_left (Nat.mul_le_mul_right _ hcCap) _))
+private theorem slotConsNonB2_sat {w M N0 : ℕ} {isH : Bool}
+    {mt : m5SlotMetaAtomTy.denote} {rk : (PB 32).denote}
+    (hMt : AbsVal.Sat pqBaseAbs w m5SlotMetaAtomTy
+      (RShp.toAbsVal M 0 N0 _ (if isH then slotMetaShpH n0N else slotMetaShpW n0N)) mt)
+    (hRk : AbsVal.Sat pqBaseAbs w (PB 32) (RShp.toAbsVal M 0 N0 _ bMaxM) rk) :
+    AbsVal.Sat pqBaseAbs w m5SlotMetaAtomTy
+      (RShp.toAbsVal M 0 N0 _ (if isH then slotMetaShpH nNext else slotMetaShpW nNext))
+      (mt.1, mt.2.1, mt.2.2.1, rk :: mt.2.2.2.1, mt.2.2.2.2) := by
+  have hNext : AbsVal.Sat pqBaseAbs w m5SlotMetaAtomTy
+      (RShp.toAbsVal M 0 N0 _ (if isH then slotMetaShpH nNext else slotMetaShpW nNext)) mt := by
+    cases isH
+    · exact sat_rshp_le le_slotMetaW_nNext hMt
+    · exact sat_rshp_le le_slotMetaH_nNext hMt
+  cases isH
+  all_goals
+    refine ⟨hNext.1, hNext.2.1, hNext.2.2.1, ⟨?_, fun x hx => ?_⟩, hNext.2.2.2.2⟩
+    · have hL : mt.2.2.2.1.length ≤ 0 + 1 * N0 := hMt.2.2.2.1.1
+      change (rk :: mt.2.2.2.1).length ≤ 1560 + 1 * N0
+      rw [List.length_cons]
+      clear * - hL; omega
+    · rcases List.mem_cons.mp hx with rfl | hx'
+      · exact hRk
+      · exact hMt.2.2.2.1.2 x hx'
+
+private theorem slotRoRoot_ok {F : M5PrfFlavor} (m : PrfMode F) {S : Setup} :
+    RoArmOk m S m5SlotShadowStTy slotShadowStW slotShadowStH (.prod (PB 32) (PB 32)) (bMaxM, bMaxM)
+      (fun Fu => shadowArmC (sh := shA) (slotRoRootArmC m.AI Fu.K_cap)) where
+  dom {w N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv := by
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    have ⟨hFcond, hWcond⟩ := isTargetB2_expr_ok hCtx hN
+      (slotTargetKeyAtomE .v1) (.fst .v0) (.cons inp (.cons s.1 (.cons qv .nil)))
+      rfl rfl hFs.1.2.2.2.1 hFinp.1 hS.1.2.2.2.1 hInp.1
+    have hArm : CompOkAt m.AI.toIface w m.rawAns m.domQ (m.siteD w) (slotRoRootArmC m.AI Fu.K_cap)
+        (.cons inp (.cons s.1 (.cons qv .nil)))
+        (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal 0 0 N0 _ respOffOutW) u.1 ∧
+          AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal 0 0 N0 _ (slotShadowStW nNext)) u.2)
+        (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+      unfold slotRoRootArmC
+      refine compOkAt_mono (compOkAt_ite_gen (wC := 50000) hFcond
+        (by rw [m.siteD_opX]; exact hWcond)
+        (compOkAt_ret (cap := 550000 + 15000000 * (2 * bits Fu.K_cap + 2))
+          ⟨trivial, ⟨trivial, ⟨trivial, trivial⟩⟩⟩
+          ⟨hR.1, ⟨(sat_rshp_le slotFamily_props.1 hS.1).1,
+            ⟨trivial, (sat_rshp_le le_slotMetaW_nNext hS.1.2).2⟩⟩⟩
+          (by rw [m.siteD_opX]; exact Nat.zero_le _))
+        (compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hFinp, hFs.1, hFq, trivial⟩
+          (compOkAt_roRootM5ShadowArmC_gen m hCtx hN (m.siteD_opX _) false false respOffOutW hR.1 hR.2.2.2.2.1
+            (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩ (.fst .v1) .v0
+            trivial trivial (by rw [m.siteD_opX]; rfl) (by rw [m.siteD_opX]; rfl)
+            hS.1.1.1 hS.1.1.2 hInp fun z hfz hsz =>
+              roRootStepBody_dom m (S := S) hCtx hN _ z hfz hsz)
+          fun p _ hp => compOkAt_ret (cap := 0)
+            ⟨trivial, ⟨trivial, ⟨trivial, ⟨trivial, ⟨trivial, ⟨⟨trivial, trivial, by
+              have hG := hCtx.hGlob
+              have hL : s.1.2.2.2.2.1.length ≤ 0 + 1 * N0 := hS.1.2.2.2.2.1.1
+              unfold Fits at hG ⊢; change s.1.2.2.2.2.1.length + 1 < 2 ^ w; clear * - hG hL; omega⟩, trivial⟩⟩⟩⟩⟩⟩
+            ⟨hp.1, hp.2, slotConsNonB2_sat (isH := false) hS.1.2 hInp.1⟩
+            (by rw [m.siteD_opX]; rfl))
+          (fun _ h => h) (Nat.add_zero _).le))
+        (fun _ h => h) (by clear * -; omega)
+    exact compOkAt_mono (compOkAt_shadowArmC _ inp s.1 s.2 (.cons qv .nil) ⟨hFinp, hFs, hFq, trivial⟩ hArm)
+      (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le le_idealW_nNext hS.2⟩⟩)
+      (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by decide)) _)
   short {Fu} inp s qv := by
-    refine compQFit_shadowArmC_gen _ inp s.1 s.2 (.cons qv .nil) ?_
-    rw [← hRen Fu]
-    exact compQFit_compRename_eq (ξ := renHead2)
-      (pullEnv_of_get _ _ (.cons inp (.cons s.1 .nil)) fun _ x => by
-        cases x with
-        | zero => rfl
-        | succ x =>
-            cases x with
-            | zero => rfl
-            | succ y => nomatch y)
-      (compQFit_of_noQueriesB _ (hNoQ Fu) _)
-  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS := by
-    let hC := hCert Fu
-    obtain ⟨_, hB⟩ := m.certMkHon2 hCtx hN (hMk Fu) hC.hon hC.caps
-      (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) true).2.2.2.2.2.2.1 hC.lits
-      (.cons inp (.cons s.1 .nil)) ⟨hFinp, hFs.1, trivial⟩ ⟨hInp, hS.1, trivial⟩
-    exact (compOkAt_slotRoAny (respBaseOutH S) (slotShadowStH nNext) (prfIdealShpH n0N) (prfIdealShpH nNext)
-      le_idealH_nNext (arm0 Fu) (armQ Fu) (hRen Fu) inp s.1 s.2 qv ⟨hFinp, hFs, hFq, trivial⟩ hS.2 hB).2.1
+    refine compQFit_shadowArmC_gen (slotRoRootArmC m.AI Fu.K_cap) inp s.1 s.2 (.cons qv .nil) ?_
+    unfold slotRoRootArmC; dsimp only [compQFit]
+    by_cases h : (isTargetB2RootKeyAtomE (slotTargetKeyAtomE .v1) (.fst .v0)).eval (.cons inp (.cons s.1 (.cons qv .nil))) = true
+    · rw [ite_eq_left h]; trivial
+    · rw [ite_eq_right h]
+      exact ⟨compQFit_roRootM5ShadowArmC_noQ m.AI false Fu.K_cap _ _ _, fun _ _ => trivial⟩
+  hon {w M N0 Fu} hCtx hN inp s qv hFinp hFs hFq hInp hS hSqv := by
+    let hR := resp_sat_helpers (S := S) hCtx hN
+    have ⟨hFcond, hWcond⟩ := isTargetB2_expr_ok hCtx hN
+      (slotTargetKeyAtomE .v1) (.fst .v0) (.cons inp (.cons s.1 (.cons qv .nil)))
+      rfl rfl hFs.1.2.2.2.1 hFinp.1 (sat_rshp_le slotTargetKeyH_le_W hS.1.2.2.2.1) hInp.1
+    have hArm : CompOkAt m.AI.toIface w m.honAns (fun _ _ => True) (m.honSiteD w) (slotRoRootArmC m.AI Fu.K_cap)
+        (.cons inp (.cons s.1 (.cons qv .nil)))
+        (fun u => AbsVal.Sat pqBaseAbs w authRespAtomicTy (RShp.toAbsVal M 0 N0 _ (respBaseOutH S)) u.1 ∧
+          AbsVal.Sat pqBaseAbs w m5SlotShadowStTy (RShp.toAbsVal M 0 N0 _ (slotShadowStH nNext)) u.2)
+        (600000 + 15000000 * (2 * bits Fu.K_cap + 2)) := by
+      unfold slotRoRootArmC
+      refine compOkAt_mono (compOkAt_ite_gen (wC := 50000) hFcond
+        (by rw [m.honSiteD_opX]; exact hWcond)
+        (compOkAt_ret (cap := 550000 + 15000000 * (2 * bits Fu.K_cap + 2))
+          ⟨trivial, ⟨trivial, ⟨trivial, trivial⟩⟩⟩
+          ⟨hR.2.1, ⟨(sat_rshp_le slotFamily_props.2.1 hS.1).1,
+            ⟨trivial, (sat_rshp_le le_slotMetaH_nNext hS.1.2).2⟩⟩⟩
+          (by rw [m.honSiteD_opX]; exact Nat.zero_le _))
+        (compOkAt_mono (compOkAt_bind (w2 := 0) ⟨hFinp, hFs.1, hFq, trivial⟩
+          (compOkAt_roRootM5ShadowArmC_gen m hCtx hN (m.honSiteD_opX _) false true (respBaseOutH S) hR.2.1 hR.2.2.2.2.2
+            (.cons inp (.cons s.1 (.cons qv .nil))) ⟨hFinp, hFs.1, hFq, trivial⟩ (.fst .v1) .v0
+            trivial trivial (by rw [m.honSiteD_opX]; rfl) (by rw [m.honSiteD_opX]; rfl)
+            hS.1.1.1 hS.1.1.2 hInp fun z hfz hsz =>
+              roRootStepBody_hon m (S := S) hCtx hN _ z hfz hsz)
+          fun p _ hp => compOkAt_ret (cap := 0)
+            ⟨trivial, ⟨trivial, ⟨trivial, ⟨trivial, ⟨trivial, ⟨⟨trivial, trivial, by
+              have hG := hCtx.hGlob
+              have hL : s.1.2.2.2.2.1.length ≤ 0 + 1 * N0 := hS.1.2.2.2.2.1.1
+              unfold Fits at hG ⊢; change s.1.2.2.2.2.1.length + 1 < 2 ^ w; clear * - hG hL; omega⟩, trivial⟩⟩⟩⟩⟩⟩
+            ⟨hp.1, hp.2, slotConsNonB2_sat (isH := true) hS.1.2 hInp.1⟩
+            (by rw [m.honSiteD_opX]; rfl))
+          (fun _ h => h) (Nat.add_zero _).le))
+        (fun _ h => h) (by clear * -; omega)
+    exact (compOkAt_mono (compOkAt_shadowArmC _ inp s.1 s.2 (.cons qv .nil) ⟨hFinp, hFs, hFq, trivial⟩ hArm)
+      (fun v hv => ⟨hv.1.1, ⟨hv.1.2, hv.2.symm ▸ sat_rshp_le le_idealH_nNext hS.2⟩⟩) le_rfl).2.1
 
 private abbrev slotSendArmC {F : M5PrfFlavor} (m : PrfMode F) (S : Setup) (Fu : AuthKindFuels)
     (opk : Bool) :
@@ -4306,20 +5195,20 @@ private abbrev slotSendArmC {F : M5PrfFlavor} (m : PrfMode F) (S : Setup) (Fu : 
       (.pair (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0) .v2))
     (slotSyncMetaC Fu.K_cap .v0 (.snd (.fst .v2)))
 
-private noncomputable def slotFamily {F : M5PrfFlavor} (m : PrfMode F) (S : Setup) :
+private noncomputable abbrev slotFamily {F : M5PrfFlavor} (m : PrfMode F) (S : Setup) :
     PrfFamily F m S where
   σR := m5SlotShadowStTy
   stW := slotShadowStW
   stH := slotShadowStH
   checkAuth := false
-  hWNext := by krfl
-  hHNext := by krfl
-  hWLe := by krfl
-  hWNoM := by krfl
-  hWCaps := by krfl
-  hHLe := by krfl
-  hHCaps := by krfl
-  hNatLe := by krfl
+  hWNext := slotFamily_props.1
+  hHNext := slotFamily_props.2.1
+  hWLe := slotFamily_props.2.2.1
+  hWNoM := slotFamily_props.2.2.2.1
+  hWCaps := slotFamily_props.2.2.2.2.1
+  hHLe := slotFamily_props.2.2.2.2.2.1
+  hHCaps := slotFamily_props.2.2.2.2.2.2.1
+  hNatLe := slotFamily_props.2.2.2.2.2.2.2
   getMstE sE := .fst (.fst sE)
   setMstE sE mE := .pair (.pair mE (.snd (.fst sE))) (.snd sE)
   getMstE_fits := trivial
@@ -4333,18 +5222,8 @@ private noncomputable def slotFamily {F : M5PrfFlavor} (m : PrfMode F) (S : Setu
   setMst_satH h hm := ⟨⟨hm, sat_rshp_le le_roBoth_nNext h.1.2⟩, sat_rshp_le le_slotMetaH_nNext h.2⟩
   aRo Fu := shadowArmC (sh := shA) (slotRoArmC m.AI Fu.K_cap)
   aRoRoot Fu := shadowArmC (sh := shA) (slotRoRootArmC m.AI Fu.K_cap)
-  roOk := slotRo_ok m (by decide) (fun Fu => slotRoArmC m.AI Fu.K_cap (Γ := []))
-    (fun Fu => slotRoArmC m.AI Fu.K_cap) (fun Fu => slotRoArmC aiPrfMk Fu.K_cap (Γ := []))
-    (fun Fu => compRename_slotRo m.AI Fu.K_cap S) (fun Fu => m.toMk_slotRo Fu.K_cap)
-    (fun Fu => (coreRoBundle_ok S Fu).slotRo) (fun _ => by
-      rw [compQPred_eq_fast m.AI.toIface (fun _ => rfl)]
-      krfl)
-  roRtOk := slotRo_ok m le_rfl (fun Fu => slotRoRootArmC m.AI Fu.K_cap (Γ := []))
-    (fun Fu => slotRoRootArmC m.AI Fu.K_cap) (fun Fu => slotRoRootArmC aiPrfMk Fu.K_cap (Γ := []))
-    (fun Fu => compRename_slotRoRoot m.AI Fu.K_cap S) (fun Fu => m.toMk_slotRoRoot Fu.K_cap)
-    (fun Fu => (coreRoBundle_ok S Fu).slotRoRt) (fun _ => by
-      rw [compQPred_eq_fast m.AI.toIface (fun _ => rfl)]
-      krfl)
+  roOk := slotRo_ok m
+  roRtOk := slotRoRoot_ok m
 
 section IrredSlotSendNeLen
 attribute [local irreducible] prepareAuthM5SendHC prepareAuthM5RecvHC
@@ -4548,6 +5427,18 @@ private abbrev slotFinishC {F : M5PrfFlavor} (m : PrfMode F) :
   shadowFstC (sh := shA) (.ret (I := m.AI.toIface) (slotForgedAtomE .v0))
 
 set_option linter.style.haveILetI false in
+private theorem slotStHW_props :
+    RShp.leShift 0 m5SlotShadowStHTy (slotStHW n0N) (slotStHW n0N) = true ∧
+    RShp.le m5SlotShadowStHTy (slotStHW n0N) (slotStHW nNext) = true ∧
+    RShp.capsOk m5SlotShadowStHTy (slotStHW n0N) = true :=
+  ⟨by krfl, by krfl, by krfl⟩
+
+private theorem slotResHon_le (S : Setup) :
+    RShp.le (embedTy m5SlotResLegTy)
+      ((RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), prfM5StShpH nNext), slotMetaShpH nNext)
+      ((RShp.join authRespAtomicTy prfRespOnOutW (respRecvOutH S), prfM5StShpH nNext), slotMetaShpH nNext) = true := by
+  krfl
+
 private noncomputable def mkSlotShapePack (F : M5PrfFlavor) (m : PrfMode F) (S : Setup)
     {J : Iface pqSig F.T} (tl : TagLift J m.AI) {c0Recv : ℕ} (hc0 : c0Recv ≤ 4450000000)
     (initLeg : QueryBudget → Comp pqAtomicOps m.AI.toIface [F.X] (.prod authM5AtomicTy m5SlotMetaAtomTy))
@@ -4598,7 +5489,7 @@ private noncomputable def mkSlotShapePack (F : M5PrfFlavor) (m : PrfMode F) (S :
   let fam := slotFamily m S
   mkPrfShapePack F m S (slotInitC m initLeg)
     (fun b => slotHandleC m S tl cLegRecv (AuthKindFuels.ofBudget S b)) (fun _ => slotFinishC m)
-    sp slotStHW slotStHH (by krfl) hOps hInRange hNoQInit
+    sp slotStHW slotStHH slotStHW_props.1 hOps hInRange hNoQInit
     (fun {b _ _} hs x =>
       prfInit_dom m hs le_rfl (initLeg b)
         (.pair .unit (.pair (.pair (.fst .v0) emptyRoBothAvlE) (.snd .v0)))
@@ -4611,13 +5502,12 @@ private noncomputable def mkSlotShapePack (F : M5PrfFlavor) (m : PrfMode F) (S :
           omega)
         (fun _ hp hEmp => ⟨⟨hp.1, hEmp⟩, hp.2⟩))
     (fun {b w n k} hs hk {s} hS t hq => by
-      have hLeW : RShp.le m5SlotShadowStHTy (slotStHW n0N) (slotStHW nNext) = true := by krfl
       refine compOkAt_slotHalted_ite (by
           rw [m.siteD_opX]
           rfl) (by
           rw [m.siteD_opX]
           rfl)
-        ⟨trivial, sat_rshp_step fam.hWLe fam.hWNoM (prfN0_step b k) (sat_rshp_le hLeW hS),
+        ⟨trivial, sat_rshp_step fam.hWLe fam.hWNoM (prfN0_step b k) (sat_rshp_le slotStHW_props.2.1 hS),
           (aNone_rdec_le12 t).trans (by decide), fun _ => (aNone_rdec_le12 t).trans (by decide)⟩ ?_
       exact fam.dispatchDom hs hk (hcOn b) (hcOff b) (slotSendArmC m S _) (slotRecvArmC m S tl cLegRecv _) s t hq hS
         (fun opk xv hCtx hN hFs hFq hFxv hxv => by
@@ -4695,7 +5585,7 @@ private noncomputable def mkSlotShapePack (F : M5PrfFlavor) (m : PrfMode F) (S :
               (compQFit_liftM5Comp1_gen tl (cLegRecv Fu opk) _ _ hQ)
               fun _ => compQFit_slotSyncMetaC_noQ _ _ _ _))
     (fun {b w n c} hs hc {s} hS bv => by
-      have hFs := valFitsW_of_sat_rshp (prf_ctx hs (M := 0) (k := c) (Nat.zero_le _) (by omega)) (by krfl) hS
+      have hFs := valFitsW_of_sat_rshp (prf_ctx hs (M := 0) (k := c) (Nat.zero_le _) (by omega)) slotStHW_props.2.2 hS
       exact ⟨compOkAt_mono
           (compOkAt_shadowFstC (.ret (I := m.AI.toIface) (slotForgedAtomE .v0)) s.1 s.2
             (.cons (t := .bool) bv .nil) ⟨hFs, trivial, trivial⟩
@@ -4742,12 +5632,20 @@ private noncomputable def mkSlotShapePack (F : M5PrfFlavor) (m : PrfMode F) (S :
               hC.honSt hC.hon hC.shortKem hC.caps
               (tagsSmall_prf ((by decide : 4 ≤ 4096).trans hN) opk).2.2.2.2.1 hC.lits
               t ht msg xv (sMst, sMeta) sSh ⟨⟨⟨⟨hFs.1.1.1, hFs.1.2⟩, hP.2.2.2.2.2⟩, hFs.2⟩, trivial⟩
-              ⟨hS.1.1.1, hS.1.2⟩ hS.2 hP (by krfl) (gsupp_liftM5Comp1 tl (cLegRecv Fu opk) _ _ htv)
+              ⟨hS.1.1.1, hS.1.2⟩ hS.2 hP (slotResHon_le S) (gsupp_liftM5Comp1 tl (cLegRecv Fu opk) _ _ htv)
             obtain ⟨hv1, hv211, hv22, hSync⟩ := gsupp_slotSyncMeta_hon m (S := S) hCtx hN tv.1 xv
               ((sMst, sAvl), sMeta) ((authCodec S).qenc t) ⟨hFtv1, hP.2.2.2.2.2, hFs.1, hFq, trivial⟩
               hResS.1.2 hS.1.1.2 hp
             exact ⟨hv1.symm ▸ hRlen, ⟨prfN0 b (c + 1), sat_rshp_step_sameM fam.hHLe (prfN0_step b c)
               ⟨⟨⟨hv211.symm ▸ hResS.1.2, hSync⟩, hv22.symm ▸ hResS.2⟩, hvSh.symm ▸ hSh'⟩⟩⟩) v hv)
+
+private theorem ckRecvInit_noQ (S : Setup) (b : QueryBudget) :
+    compQPred (fun _ => false) (ckMode.initClamp (slotInitC ckMode (fun b => rawPrimLift1 (prfCkRecvInitLegC S b)) b)) = true :=
+  (compQPred_eq_fast pqAuthPrimIface (fun _ => rfl) _).trans (by krfl)
+
+private theorem mkRecvInit_noQ (S : Setup) (b : QueryBudget) :
+    compQPred (fun _ => false) (slotInitC mkMode (fun b => rawMkLift1 (prfMkRecvInitLegC S b)) b) = true :=
+  (compQPred_eq_fast pqPrfMkIface (fun _ => rfl) _).trans (by krfl)
 
 /-- Dynamic shape, `exactX`, and honest-run bundle for Audit-M5 Arm 6 (`ckRecv`). -/
 noncomputable def m5CkRecvShape (S : Setup) :
@@ -4759,7 +5657,8 @@ noncomputable def m5CkRecvShape (S : Setup) :
       rw [m5CkRecvSplitNums_cOn]
       omega)
     (fun b => by rw [m5CkRecvSplitNums_cOff])
-    (ckRecvH_pqAuthMFOpB S) (fun b => ck_inRange_all_of (ckRecvH_inRange S b)) (fun _ _ _ => by krfl)
+    (ckRecvH_pqAuthMFOpB S) (fun b => ck_inRange_all_of (ckRecvH_inRange S b))
+    (fun b w hw => (compQPred_reSampC_eq _ _ _).trans (compQPred_mapQueryComp_false _ _ (ckRecvInit_noQ S b)))
     (eval_ckRecvInit_ok S) (fun _ => trivial) (fun b {_} h => lits_ckRecvInit S b h) slotSendHC_prim_neLen
     (slotRecvP_cert S) (slotRecvP_ne32 S)
 
@@ -4773,7 +5672,8 @@ noncomputable def m5MkRecvShape (S : Setup) :
       rw [m5MkRecvSplitNums_cOn]
       omega)
     (fun b => by rw [m5MkRecvSplitNums_cOff])
-    (mkRecvH_pqAuthMFOpB S) (fun b => mk_inRange_all_of (mkRecvH_inRange S b)) (fun _ _ _ => by krfl)
+    (mkRecvH_pqAuthMFOpB S) (fun b => mk_inRange_all_of (mkRecvH_inRange S b))
+    (fun b w hw => (compQPred_reSampC_eq _ _ _).trans (compQPred_mapQueryComp_false _ _ (mkRecvInit_noQ S b)))
     (eval_mkRecvInit_ok S) (fun _ => trivial) (fun b {_} h => lits_mkRecvInit S b h) slotSendHC_mk_neLen
     (slotRecvC_cert S) (slotRecvC_ne32 S)
 

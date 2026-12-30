@@ -1382,7 +1382,130 @@ private theorem hndlKioKeyInd_tagImpl_sync (P : SignalPqxdh.Primitives) (kq : Si
       StateT.run_pure, pure_bind, map_pure, support_pure, Set.mem_singleton_iff]
     exact ⟨trivial, fun r σH' l1 hEq => by rcases hEq with ⟨⟨rfl, rfl⟩, rfl⟩; exact ⟨hSync, rfl⟩⟩
 
-set_option maxHeartbeats 400000 in
+private theorem hndlKioStartGen_run_none
+    (initTrack : SampledSessionKey → τ) (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
+    (σH : BHE2EDrvState S ℓ × List τ) (lst : KeyInd1KeyLazyState S)
+    (sid : SignalPqxdh.SessionId S) (hG : bhE2EGuard σH.1 sid = none)
+    (mkKB : ModelDriverKeyBitGen) :
+    ((hndlKioStartGen initTrack C K (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkKB sid).run σH).run lst =
+      pure ((none, σH), lst) := by
+  unfold hndlKioStartGen
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_pure]
+
+private theorem hndlKioStartGen_run_not_fresh
+    (initTrack : SampledSessionKey → τ) (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
+    (σH : BHE2EDrvState S ℓ × List τ) (lst : KeyInd1KeyLazyState S)
+    (sid : SignalPqxdh.SessionId S) (hdr : SignalPqxdh.HandshakeHdr)
+    (bnd : SignalPqxdh.PreKeyBundleInput) (u : Fin S.N_id) (j' : Fin S.N_recv)
+    (hG : bhE2EGuard σH.1 sid = some (hdr, bnd, (u, j')))
+    (hNotFresh : (!SignalPqxdh.isKeyIndSessionTestable lst.base sid) = true)
+    (mkKB : ModelDriverKeyBitGen) (rc : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) :
+    ((hndlKioStartGen initTrack C K (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkKB sid).run σH).run
+      { lst with randCache := rc } = pure ((none, σH), { lst with randCache := rc }) := by
+  have hTestEq : pqxdhKeyIndTagImpl1KeyHndl false false S P (.testSession sid) =
+      pqxdhKeyIndTagImpl1KeyReal false false S P (.testSession sid) := rfl
+  unfold hndlKioStartGen
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_lift, bind_assoc,
+    hTestEq, pqxdhKeyIndTagImpl1KeyReal_testSession_of_not_fresh false P sid lst hNotFresh rc,
+    StateT.run_pure]
+
+private theorem hndlKioStartGen_run_succ
+    (initTrack : SampledSessionKey → τ) (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
+    (σH : BHE2EDrvState S ℓ × List τ) (lst : KeyInd1KeyLazyState S)
+    (sid : SignalPqxdh.SessionId S) (hdr : SignalPqxdh.HandshakeHdr)
+    (bnd : SignalPqxdh.PreKeyBundleInput) (u : Fin S.N_id) (j' : Fin S.N_recv)
+    (hG : bhE2EGuard σH.1 sid = some (hdr, bnd, (u, j')))
+    (rootKey spkSk : SignalPqxdh.Bytes) (base_t base_after : SignalPqxdh.KeyIndState S)
+    (hSpkLen : spkSk.length = 32)
+    (hTestRun : ∀ rc, lst.randCache.map Prod.fst = rc.map Prod.fst →
+      (pqxdhKeyIndTagImpl1KeyReal false false S P (.testSession sid)).run { lst with randCache := rc } =
+      (do let dk ← SignalPqxdh.sampleDRKey96
+          return (.drKeyResp dk, { base := base_t, randCache := (rootKey, dk) :: rc })))
+    (hRevRun : ∀ rc,
+      (pqxdhKeyIndTagImpl1KeyReal false false S P (.revealSpkSk u j')).run { base := base_t, randCache := rc } =
+      pure (.spkSkResp spkSk, { base := base_after, randCache := rc }))
+    (mkKB : ModelDriverKeyBitGen) (rc : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
+    (hrc : lst.randCache.map Prod.fst = rc.map Prod.fst) :
+    ((hndlKioStartGen initTrack C K (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkKB sid).run σH).run
+      { lst with randCache := rc } =
+    (do let dk ← SignalPqxdh.sampleDRKey96; let kb ← mkKB (.drKeyResp dk) (.spkSkResp spkSk)
+        let p := hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk kb
+        pure ((p.1, (p.2, σH.2 ++ [initTrack kb.1])),
+          { base := base_after, randCache := (rootKey, dk) :: rc })) := by
+  have hTestEq : pqxdhKeyIndTagImpl1KeyHndl false false S P (.testSession sid) =
+      pqxdhKeyIndTagImpl1KeyReal false false S P (.testSession sid) := rfl
+  have hRevEq : pqxdhKeyIndTagImpl1KeyHndl false false S P (.revealSpkSk u j') =
+      pqxdhKeyIndTagImpl1KeyReal false false S P (.revealSpkSk u j') := rfl
+  unfold hndlKioStartGen
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_lift, bind_assoc,
+    hTestEq, hRevEq, hTestRun rc hrc]
+  refine prob_bind_congr_of_support SignalPqxdh.sampleDRKey96 _ _ fun dk hdk => ?_
+  have hFst : ∀ kb, (hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk kb).1 =
+      some σH.1.insts.length := fun _ => rfl
+  simp only [hRevRun ((rootKey, dk) :: rc), StateT.run_bind, StateT.run_monadLift,
+    monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
+  exact bind_congr fun kb => by
+    rw [hndlFinishStartSpkGen_eq_succ C K σH.1 sid hG hdk hSpkLen kb]
+    simp only [hFst, Option.isSome_some, ↓reduceIte]
+
+private theorem hndlBhMkPrefixLazy_eq_exact_of_ne (k : ℕ) (b_k : Bool) (len : ℕ)
+    (dk : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes) (hSlotF : (len == k) = false) :
+    bhMkPrefixLazy k b_k len (.drKeyResp dk) (.spkSkResp spkSk) =
+      bhMkPrefixExact k b_k len (.drKeyResp dk) (.spkSkResp spkSk) := by
+  unfold bhMkPrefixLazy bhMkPrefixExact
+  simp only [hSlotF, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+private theorem evalDist_hndlKioImplPrefix_startDR_slot
+    (k : ℕ) (b_k : Bool) (len : ℕ) (spkSk : SignalPqxdh.Bytes)
+    (hSpkLen : spkSk.length = 32) (hSlot : (len == k) = true)
+    (fLazy fExact : SignalPqxdh.DRKey → SampledSessionKey × Bool → ProbComp Bool)
+    (cont : SampledSessionKey → ProbComp Bool)
+    (hL_ih : ∀ dk ∈ support SignalPqxdh.sampleDRKey96, ∀ k_fresh,
+      𝒟[fLazy dk (k_fresh, b_k)] = 𝒟[cont k_fresh])
+    (hR_ih : ∀ dk ∈ support SignalPqxdh.sampleDRKey96, ∀ ac,
+      𝒟[fExact dk (keySOf dk ac, b_k)] = 𝒟[cont (keySOf dk ac)]) :
+    𝒟[SignalPqxdh.sampleDRKey96 >>= fun dk =>
+        bhMkPrefixLazy k b_k len (.drKeyResp dk) (.spkSkResp spkSk) >>= fLazy dk] =
+    𝒟[SignalPqxdh.sampleDRKey96 >>= fun dk =>
+        bhMkPrefixExact k b_k len (.drKeyResp dk) (.spkSkResp spkSk) >>= fExact dk] := by
+  have hL_step : ∀ dk ∈ support SignalPqxdh.sampleDRKey96,
+      𝒟[bhMkPrefixLazy k b_k len (.drKeyResp dk) (.spkSkResp spkSk) >>= fLazy dk] =
+      𝒟[($ᵗ SampledSessionKey : ProbComp SampledSessionKey) >>= cont] := fun dk hdk => by
+    rcases lengths_of_mem_support_sampleDRKey96 hdk with ⟨hrk, hck, hpqr⟩
+    rw [show bhMkPrefixLazy k b_k len (.drKeyResp dk) (.spkSkResp spkSk) =
+        (do let _ ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+            let k_fresh ← ($ᵗ SampledSessionKey : ProbComp SampledSessionKey)
+            return (k_fresh, b_k)) by
+      unfold bhMkPrefixLazy
+      simp only [hrk, hck, hpqr, hSpkLen, hSlot, beq_self_eq_true, Bool.and_self, ↓reduceIte]]
+    simp only [bind_assoc, pure_bind, OracleComp.evalDist_bind_const]
+    exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun k_fresh _ => hL_ih dk hdk k_fresh
+  have hKeyEq : ∀ dk ac, bhKeySOf dk ac = keySOf dk ac := fun _ _ => rfl
+  have hR_step : ∀ dk ∈ support SignalPqxdh.sampleDRKey96,
+      𝒟[bhMkPrefixExact k b_k len (.drKeyResp dk) (.spkSkResp spkSk) >>= fExact dk] =
+      𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun ac => cont (keySOf dk ac)] := fun dk hdk => by
+    rw [show bhMkPrefixExact k b_k len (.drKeyResp dk) (.spkSkResp spkSk) =
+        (do let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256)); return (keySOf dk ac, b_k)) by
+      unfold bhMkPrefixExact; simp only [hSlot, ↓reduceIte, hKeyEq]]
+    simp only [bind_assoc, pure_bind]
+    exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun ac _ => hR_ih dk hdk ac
+  rw [OracleComp.evalDist_bind_congr_of_support _ _ _ hL_step, OracleComp.evalDist_bind_const,
+    OracleComp.evalDist_bind_congr_of_support _ _ _ hR_step]
+  rw [show (SignalPqxdh.sampleDRKey96 >>= fun dk => ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>=
+      fun ac => cont (keySOf dk ac)) =
+      ((do let dk ← SignalPqxdh.sampleDRKey96
+           let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+           return keySOf dk ac) >>= cont) by simp only [bind_assoc, pure_bind],
+    evalDist_bind_of_discrete, evalDist_bind_of_discrete,
+    evalDist_sampleDRKey96_keySOf_eq_select_keyS, bind_pure]
+
+private theorem hndlStateT_run_liftM {M : Type → Type} [Monad M] {σ α : Type} (mx : M α) (s : σ) :
+    (liftM mx : StateT σ M α).run s = (mx >>= fun x => pure (x, s)) := rfl
+
+private theorem hndlKioDrvM_run_liftM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M] {α : Type}
+    (mx : ProbComp α) (σH : BHE2EDrvState S ℓ × List τ) :
+    (liftM mx : HndlKioDrvM τ S ℓ M α).run σH = ((liftM mx : M α) >>= fun x => pure (x, σH)) := rfl
+
 private theorem evalDist_hndlKioImplPrefix_tagImpl_Lazy_eq_Exact {α : Type}
     (initTrack : SampledSessionKey → τ)
     (smImpl : BHModelInst S ℓ → QueryImpl (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
@@ -1404,42 +1527,41 @@ private theorem evalDist_hndlKioImplPrefix_tagImpl_Lazy_eq_Exact {α : Type}
     simp only [simulateQ_pure, StateT.run_pure, pure_bind]
     exact congrArg (fun z => 𝒟[z]) (hObs (x, σH) lst rc2).symm
   | query_bind q mx ih =>
-    simp only [simulateQ_bind, StateT.run_bind, simulateQ_query, OracleQuery.input_query,
-      OracleQuery.cont_query, id_map, bind_assoc]
+    rw [OracleComp.run_simulateQ_query_bind, OracleComp.run_simulateQ_query_bind]
+    have hPref : ∀ mkP, (hndlKioImplPrefix initTrack smImpl P C K (pqxdhKeyIndTagImpl1KeyHndl false false S P)
+        mkP q).run σH =
+      (hndlKioImplGen initTrack smImpl P C K (pqxdhKeyIndTagImpl1KeyHndl false false S P)
+        (mkP σH.1.insts.length) q).run σH := fun _ => rfl
+    rw [hPref, hPref]
+    simp only [StateT.run_bind, bind_assoc]
     rcases q with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
-    · dsimp only [hndlKioImplPrefix, hndlKioImplGen, StateT.run_mk]
-      simp only [StateT.run_monadLift, monadLift_self, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
+    · dsimp only [hndlKioImplGen]
+      simp only [hndlKioDrvM_run_liftM, hndlStateT_run_liftM, StateT.run_bind, StateT.run_pure,
+        bind_assoc, pure_bind]
       exact OracleComp.evalDist_bind_congr_of_support _ _ _ (fun x _ => ih x σH lst rc2 hSync hCache)
-    · dsimp only [hndlKioImplPrefix, hndlKioImplGen, StateT.run_mk]
+    · dsimp only [hndlKioImplGen]
       have ⟨hRunEq, hInv⟩ := hndlKioKeyInd_tagImpl_sync P kq σH lst hSync rc2
       rw [hRunEq]
       simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
       refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun ⟨⟨r, σH'⟩, l1⟩ hMem => ?_
       obtain ⟨hSync', hl1_rc⟩ := hInv r σH' l1 hMem; exact ih r σH' l1 rc2 hSync' (by rw [hl1_rc, hCache])
-    · dsimp only [hndlKioImplPrefix, hndlKioImplGen, StateT.run_mk]
+    · dsimp only [hndlKioImplGen]
       cases hG : bhE2EGuard σH.1 sid with
       | none =>
-        unfold hndlKioStartGen
-        simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_pure]
+        rw [hndlKioStartGen_run_none initTrack P C K σH lst sid hG,
+          hndlKioStartGen_run_none initTrack P C K σH { lst with randCache := rc2 } sid hG]
+        simp only [pure_bind]
         exact ih none σH lst rc2 hSync hCache
       | some val =>
         rcases val with ⟨hdr, bnd, ⟨u, j'⟩⟩
-        have hTestEq : pqxdhKeyIndTagImpl1KeyHndl false false S P (.testSession sid) =
-          pqxdhKeyIndTagImpl1KeyReal false false S P (.testSession sid) := rfl
-        have hRevEq : pqxdhKeyIndTagImpl1KeyHndl false false S P (.revealSpkSk u j') =
-          pqxdhKeyIndTagImpl1KeyReal false false S P (.revealSpkSk u j') := rfl
         cases hNotFresh : (!SignalPqxdh.isKeyIndSessionTestable lst.base sid) with
         | true =>
-          have hNF : ∀ mkKB rc,
-            ((hndlKioStartGen initTrack C K (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkKB sid).run σH).run
-              { lst with randCache := rc } = pure ((none, σH), { lst with randCache := rc }) := fun mkKB rc => by
-            unfold hndlKioStartGen
-            simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_lift, bind_assoc,
-              hTestEq, pqxdhKeyIndTagImpl1KeyReal_testSession_of_not_fresh false P sid lst hNotFresh rc,
-              StateT.run_pure]
-          have hL := hNF (bhMkPrefixLazy k b_k σH.1.insts.length) lst.randCache
-          rw [show { lst with randCache := lst.randCache } = lst from rfl] at hL
-          rw [hL, hNF (bhMkPrefixExact k b_k σH.1.insts.length) rc2]
+          have hLstEta : ({ lst with randCache := lst.randCache } : KeyInd1KeyLazyState S) = lst := rfl
+          have hL := hndlKioStartGen_run_not_fresh initTrack P C K σH lst sid hdr bnd u j' hG
+            hNotFresh (bhMkPrefixLazy k b_k σH.1.insts.length) lst.randCache
+          rw [hLstEta] at hL
+          rw [hL, hndlKioStartGen_run_not_fresh initTrack P C K σH lst sid hdr bnd u j' hG
+            hNotFresh (bhMkPrefixExact k b_k σH.1.insts.length) rc2]
           simp only [pure_bind]
           exact ih none σH lst rc2 hSync hCache
         | false =>
@@ -1448,21 +1570,8 @@ private theorem evalDist_hndlKioImplPrefix_tagImpl_Lazy_eq_Exact {α : Type}
             (hndlToDrvState σH.1) lst hSync hsend hbnd hinst hNotFresh with ⟨rootKey, spkSk, base_t,
                                                                          base_after, hSpkLen, hTestRun,
                                                                            hRevRun, hSyncAfter⟩
-          have hRun : ∀ mkKB rc, lst.randCache.map Prod.fst = rc.map Prod.fst →
-              ((hndlKioStartGen initTrack C K
-                (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkKB sid).run σH).run { lst with randCache := rc } =
-                (do let dk ← SignalPqxdh.sampleDRKey96; let kb ← mkKB (.drKeyResp dk) (.spkSkResp spkSk)
-                    let (res, σ') := hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk kb
-                    pure ((res, (σ', σH.2 ++ [initTrack kb.1])),
-                      { base := base_after, randCache := (rootKey, dk) :: rc })) := fun mkKB rc hrc => by
-            unfold hndlKioStartGen
-            simp only [StateT.run_bind, StateT.run_get, pure_bind, hG, StateT.run_lift, bind_assoc,
-              hTestEq, hRevEq, hTestRun rc hrc]
-            refine prob_bind_congr_of_support SignalPqxdh.sampleDRKey96 _ _ fun dk hdk => ?_
-            simp only [hRevRun ((rootKey, dk) :: rc), StateT.run_bind, StateT.run_monadLift,
-              monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
-            exact bind_congr fun kb =>
-              by rw [hndlFinishStartSpkGen_eq_succ C K σH.1 sid hG hdk hSpkLen kb]; simp [hndlFinishStartSpkSucc]
+          have hRun := hndlKioStartGen_run_succ initTrack P C K σH lst sid hdr bnd u j' hG
+            rootKey spkSk base_t base_after hSpkLen hTestRun hRevRun
           have hSyncStep : ∀ dk ∈ support SignalPqxdh.sampleDRKey96, ∀ kb : SampledSessionKey × Bool,
               DrvTagSyncInv1KeyReal P
                 (hndlToDrvState (hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk kb).2)
@@ -1475,88 +1584,46 @@ private theorem evalDist_hndlKioImplPrefix_tagImpl_Lazy_eq_Exact {α : Type}
                   (sessionSchemeFixedSpk
                     (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) (bhIdKeyOf hdr.ikAPk)
                       (bhIdKeyOf bnd.ikB)) ℓ (bhBytesWord spkSk)).sendPart kb.1 kb.2) })
-              rfl rfl (by dsimp [hndlToDrvState, hndlFinishStartSpkSucc]; rw [List.map_append, List.map_singleton]) rfl
+              rfl rfl (by dsimp only [hndlToDrvState, hndlFinishStartSpkSucc]; rw [List.map_append, List.map_singleton]) rfl
+          have hLstEta : ({ lst with randCache := lst.randCache } : KeyInd1KeyLazyState S) = lst := rfl
           have hL := hRun (bhMkPrefixLazy k b_k σH.1.insts.length) lst.randCache rfl
-          rw [show { lst with randCache := lst.randCache } = lst from rfl] at hL
+          rw [hLstEta] at hL
           rw [hL, hRun (bhMkPrefixExact k b_k σH.1.insts.length) rc2 hCache]
           simp only [bind_assoc, pure_bind]
           by_cases hSlot : (σH.1.insts.length == k) = true
-          · let cont (k_fresh : SampledSessionKey) : ProbComp Bool :=
+          · let cont : SampledSessionKey → ProbComp Bool := fun k_fresh =>
               let p := hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk (k_fresh, b_k)
               (((simulateQ
                 (hndlKioImplPrefix initTrack smImpl P C K (pqxdhKeyIndTagImpl1KeyHndl false false S P)
                   (bhMkPrefixExact k b_k)) (mx p.1)).run (p.2, σH.2 ++ [initTrack k_fresh])).run
                     { base := base_after, randCache := (rootKey, default) :: rc2 }) >>= obs
-            let stepRun (mkP : BHDrvPrefixKeyBitGen) (kb : SampledSessionKey × Bool)
-              (rc : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) : ProbComp Bool :=
-              let p := hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk kb
-              (((simulateQ
-                (hndlKioImplPrefix initTrack smImpl P C K (pqxdhKeyIndTagImpl1KeyHndl false false S P) mkP)
-                  (mx p.1)).run (p.2, σH.2 ++ [initTrack kb.1])).run { base := base_after, randCache := rc }) >>= obs
-            have hLHS :
-              𝒟[SignalPqxdh.sampleDRKey96 >>=
-                fun dk => bhMkPrefixLazy k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) >>=
-                  fun kb => stepRun (bhMkPrefixLazy k b_k) kb ((rootKey, dk) :: lst.randCache)] =
-                𝒟[($ᵗ SampledSessionKey : ProbComp SampledSessionKey) >>= cont] := by
-              rw [OracleComp.evalDist_bind_congr_of_support _ _
-                (fun _ => ($ᵗ SampledSessionKey : ProbComp SampledSessionKey) >>= cont) fun dk hdk => by
-                rcases lengths_of_mem_support_sampleDRKey96 hdk with ⟨hrk, hck, hpqr⟩
-                rw [show bhMkPrefixLazy k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) =
-                  (do
-                    let _ ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-                    let k_fresh ← ($ᵗ SampledSessionKey : ProbComp SampledSessionKey)
-                    return (k_fresh, b_k)) by
-                  unfold bhMkPrefixLazy
-                  simp [hrk, hck, hpqr, hSpkLen, hSlot]]
-                simp only [bind_assoc, pure_bind, OracleComp.evalDist_bind_const]
-                exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun k_fresh _ =>
-                  ih _ _ _ _ (hSyncStep dk hdk (k_fresh, b_k)) (by simp [hCache]),
-                OracleComp.evalDist_bind_const]
-            have hR_step : ∀ dk ∈ support SignalPqxdh.sampleDRKey96,
-                𝒟[bhMkPrefixExact k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) >>=
-                  fun kb => stepRun (bhMkPrefixExact k b_k) kb ((rootKey, dk) :: rc2)] =
-                𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun ac => cont (bhKeySOf dk ac)] := fun dk hdk => by
-              rw [show bhMkPrefixExact k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) =
-                (do
-                  let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-                  return (bhKeySOf dk ac, b_k)) by
-                unfold bhMkPrefixExact
-                simp [hSlot]]
-              simp only [bind_assoc, pure_bind]
-              exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun ac _ =>
-                (ih _ _ { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
-                  ((rootKey, dk) :: rc2) (hSyncStep dk hdk _) (by simp [hCache])).symm.trans
-                (ih _ _ { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
-                  ((rootKey, default) :: rc2) (hSyncStep dk hdk _) (by simp [hCache]))
-            change 𝒟[SignalPqxdh.sampleDRKey96 >>=
-              fun dk => bhMkPrefixLazy k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) >>=
-                fun kb => stepRun (bhMkPrefixLazy k b_k) kb ((rootKey, dk) :: lst.randCache)] =
-              𝒟[SignalPqxdh.sampleDRKey96 >>=
-                fun dk => bhMkPrefixExact k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) >>=
-                  fun kb => stepRun (bhMkPrefixExact k b_k) kb ((rootKey, dk) :: rc2)]
-            rw [hLHS, OracleComp.evalDist_bind_congr_of_support _ _ _ hR_step]
-            change 𝒟[($ᵗ SampledSessionKey : ProbComp SampledSessionKey) >>= cont] =
-              𝒟[SignalPqxdh.sampleDRKey96 >>= fun dk => ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>=
-                fun ac => cont (keySOf dk ac)]
-            rw [show
-              (SignalPqxdh.sampleDRKey96 >>= fun dk => ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>=
-                fun ac => cont (keySOf dk ac)) =
-                ((do let dk ← SignalPqxdh.sampleDRKey96; let ac ← ($ᵗ BitVec 256 : ProbComp
-                                                                  (BitVec 256)); return keySOf dk ac) >>=
-                                                                                   cont) by simp only [bind_assoc, pure_bind],
-              evalDist_bind_of_discrete, evalDist_bind_of_discrete,
-                evalDist_sampleDRKey96_keySOf_eq_select_keyS, bind_pure]
+            exact evalDist_hndlKioImplPrefix_startDR_slot k b_k σH.1.insts.length spkSk
+              hSpkLen hSlot _ _ cont
+              (fun dk hdk k_fresh =>
+                ih _ _ { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
+                  ((rootKey, default) :: rc2) (hSyncStep dk hdk (k_fresh, b_k))
+                  (by simp only [List.map_cons, hCache]))
+              (fun dk hdk ac => by
+                dsimp only [cont]
+                let p := hndlFinishStartSpkSucc C K σH.1 sid hdr bnd (u, j') spkSk (keySOf dk ac, b_k)
+                have h1 := ih p.1 (p.2, σH.2 ++ [initTrack (keySOf dk ac)])
+                  { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
+                  ((rootKey, dk) :: rc2) (hSyncStep dk hdk (keySOf dk ac, b_k))
+                  (by simp only [List.map_cons, hCache])
+                have h2 := ih p.1 (p.2, σH.2 ++ [initTrack (keySOf dk ac)])
+                  { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
+                  ((rootKey, default) :: rc2) (hSyncStep dk hdk (keySOf dk ac, b_k))
+                  (by simp only [List.map_cons, hCache])
+                exact h1.symm.trans h2)
           · have hSlotF := Bool.eq_false_iff.mpr hSlot
             refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk hdk => ?_
-            rw [show bhMkPrefixLazy k b_k σH.1.insts.length (.drKeyResp dk) (.spkSkResp spkSk) =
-              bhMkPrefixExact k b_k σH.1.insts.length (.drKeyResp dk)
-                (.spkSkResp spkSk) by unfold bhMkPrefixLazy bhMkPrefixExact; simp [hSlotF]]
+            rw [hndlBhMkPrefixLazy_eq_exact_of_ne k b_k σH.1.insts.length dk spkSk hSlotF]
             exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun kb _ =>
               ih _ _ { base := base_after, randCache := (rootKey, dk) :: lst.randCache }
-                ((rootKey, dk) :: rc2) (hSyncStep dk hdk kb) (by simp [hCache])
-    · dsimp only [hndlKioImplPrefix, hndlKioImplGen, hndlKioSm, StateT.run_mk]
-      simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self, StateT.run_set,
-        StateT.run_pure, bind_assoc, pure_bind]
+                ((rootKey, dk) :: rc2) (hSyncStep dk hdk kb) (by simp only [List.map_cons, hCache])
+    · dsimp only [hndlKioImplGen, hndlKioSm]
+      simp only [StateT.run_bind, StateT.run_get, hndlKioDrvM_run_liftM, hndlStateT_run_liftM,
+        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
       exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun ⟨sr, σH'⟩ hSm =>
         ih (bhUnpackSmResp sq sr) σH' lst rc2
           (bhE2EStepLocalSmTracked_preserves_tagSync_hndl initTrack smImpl P i sq σH lst hSync hSm) hCache

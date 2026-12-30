@@ -13,9 +13,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallCp
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.MuslRust.Generated.PollDecomp
 
@@ -23,7 +22,7 @@ import VerifiedLibraries.MuslRust.Generated.PollDecomp
 # Musl `poll` Proof (`VerifiedLibraries.MuslRust.Proofs.Leaves.Poll`)
 
 Verifies `pollAtom` (`poll(fds, nfds, 0)` with zero timeout, used by Rust's
-`sanitize_standard_fds` in `lang_start_internal` on `{0, 1, 2}`) via ProofLib V4 (`IoSyscallsV4`):
+`sanitize_standard_fds` in `lang_start_internal` on `{0, 1, 2}`) via ProofLib V5 (`IoSyscallsV4`):
 1. `pollZeroSpec` (`nfds = 0`, `timeout = 0`): returns `0#64`.
 2. `pollStdioSpec` (`0 < nfds ≤ FsState.maxOpenFds`, `ValidPpollStdioBuf nfds ufdsBs`, `timeout = 0`):
    clears `revents` in `ufdsBs` via `ppollClearRevents` and returns `0#64`.
@@ -40,8 +39,9 @@ open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
 open ProofLib.V4.L1
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 open VerifiedLibraries.MuslRust.Generated.PollDecomp
 
@@ -174,6 +174,43 @@ private def pollSyscallRetOkV4Spec : V4CallSpec SepProp where
       | _, _ => ⌜False⌝
     | _ => ⌜False⌝
 
+private theorem wpOps_call_ret64_arm64
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {spec : V4CallSpec SepProp}
+    {postBody : BitVec 64 → SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hPost : ∀ rv : BitVec 64, spec.post (envGetList env argVars) [.int .w64 rv] ⊢ postBody rv)
+    (hPostOther : ∀ rets : List Val, (∀ rv : BitVec 64, rets ≠ [.int .w64 rv]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ rv : BitVec 64,
+      (postBody rv ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 rv :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine Entails.trans hPre ?_
+  change (spec.pre (envGetList env argVars) ∗ F) ⊢
+    wpOp arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars) env
+      (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  refine wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall fun rets => ?_
+  rcases rets with _ | ⟨r0, _ | _⟩
+  · exact Entails.trans (sepConj_mono_right _ (hPostOther [] fun _ h => nomatch h))
+      (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+  · cases r0 with
+    | int w rv =>
+      cases w with
+      | w64 =>
+        exact Entails.trans (sepConj_mono_right _ (hPost rv)) (Entails.trans (by sep_perm) (hCont rv))
+      | w8 | w16 | w32 =>
+        exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+          (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+    | bool _ | v128 _ =>
+      exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+        (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+  · exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+      (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+
 set_option maxRecDepth 16384 in
 private theorem poll_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {abiSpec : AbiSpec}
@@ -227,22 +264,26 @@ private theorem poll_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           intro desc calleeCc sig spec hMem hCc hSig hCall
           simp only [poll_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
           rcases hMem with rfl | rfl
-          · change some cc7_1 = some calleeCc at hCc; cases hCc
-            rw [callConvToCallSig?_cc7_1] at hSig; cases hSig
+          · change some (aapcs64CallConv 7 1 0 0 false) = some calleeCc at hCc; cases hCc
+            have hSig7 : callConvToCallSig? (aapcs64CallConv 7 1 0 0 false) 0 .sysv =
+                some (CallSig.c 7 1 0 .sysv) := rfl
+            rw [hSig7] at hSig; cases hSig
             rcases hCall with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
             · refine ⟨rfl, ?_⟩
               simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
                 BitVec.add_zero] using hCallCp
             · cases h01
-          · change some cc1_1 = some calleeCc at hCc; cases hCc
-            rw [callConvToCallSig?_cc1_1] at hSig; cases hSig
+          · change some (aapcs64CallConv 1 1 0 0 false) = some calleeCc at hCc; cases hCc
+            have hSig1 : callConvToCallSig? (aapcs64CallConv 1 1 0 0 false) 32 .sysv =
+                some (CallSig.c 1 1 32 .sysv) := rfl
+            rw [hSig1] at hSig; cases hSig
             rcases hCall with ⟨h10, _, _⟩ | ⟨_, _, rfl⟩
             · cases h10
             · refine ⟨rfl, ?_⟩
               simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
                 BitVec.add_zero] using
-                fnSpecAt_of_abiCallOk_v4 (cc := cc1_1) (stackNeed := 32)
-                  (callConvToCallSig?_cc1_1 32) rfl (Nat.le_refl 32)
+                fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 1 1 0 0 false) (stackNeed := 32)
+                  hSig1 rfl (Nat.le_refl 32)
                   (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
                   (AbiCallOk.mono_ctx (pollCtx_entails_ret pl) (syscall_ret_sym_fast_ok hsym_ret))))
   have hOkV4 : AbiCallOk onExit (pl.atomAddr pollAtom.id) ctx
@@ -260,62 +301,58 @@ private theorem poll_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           (ptsToUninit (ab 0) 16 ∗ P ufds nfds))
         (by sep_perm) (pure_sepConj_elim_left fun ⟨hPhi, htmo⟩ => ?_)
       -- Block 0: test sign bit of `tmo` (bit 31 = 0 since `tmo.truncate 32 = 0#32`) → branch to Block 1
-      wp_erased_enter_l2
-      wp_erased_steps
+      prog_enter
+      prog_steps_block
       rw [htmo]
-      wp_erased_split hneg
-      · exact False.elim (by simp [BitVec.zeroExtend] at hneg)
+      split
+      · rename_i hneg; exact False.elim (by simp [BitVec.zeroExtend] at hneg)
       · -- Block 1: `tmo = 0`, compute `tv_sec = 0`, `tv_nsec = 0`, store into `[ab 0 .. ab 0 + 16)`
-        wp_erased_enter_l2
-        wp_erased_steps
+        prog_alloca_split (ab 0) into [8, 8]
+        prog_steps_block
+        rw [ptsTo_encodeLE_w64, ptsTo_encodeLE_w64]
         have hSec0 :
             ((BitVec.zeroExtend 64
-                    (BitVec.truncate 32
-                        ((BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 0#32)) *
-                              BitVec.signExtend 64 (bvInsertBits 16 16 19923#32 4194#32)).sshiftRight
-                          38) -
-                      (BitVec.truncate 32 (BitVec.zeroExtend 64 0#32)).sshiftRight 31) <<<
+                    (BitVec.truncate 32 ((BitVec.signExtend 64 0#32 * BitVec.signExtend 64 274877907#32).sshiftRight 38) -
+                      (0#32).sshiftRight 31) <<<
                   32).sshiftRight 32) = 0#64 := by decide
         have hNsec0 :
             ((BitVec.zeroExtend 64
-                  ((BitVec.truncate 32 (BitVec.zeroExtend 64 0#32) -
-                      (BitVec.truncate 32
-                            ((BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 0#32)) *
-                                  BitVec.signExtend 64 (bvInsertBits 16 16 19923#32 4194#32)).sshiftRight
-                              38) -
-                          (BitVec.truncate 32 (BitVec.zeroExtend 64 0#32)).sshiftRight 31) *
+                  ((0#32 -
+                      (BitVec.truncate 32 ((BitVec.signExtend 64 0#32 * BitVec.signExtend 64 274877907#32).sshiftRight 38) -
+                          (0#32).sshiftRight 31) *
                         1000#32) *
-                    bvInsertBits 16 16 16960#32 15#32) <<<
+                    1000000#32) <<<
                 32).sshiftRight 32) = 0#64 := by decide
-        rw [hSec0, hNsec0, BitVec.zero_or]
+        rw [hSec0, hNsec0]
         -- Combine the two 8-byte stores into `ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64)`
-        have hMergeTsp : (ptsTo (ab 0) .full (leBytes64 0#64) ∗ ptsTo (ab 0 + 8#64) .full (leBytes64 0#64)) =
+        have hMergeTsp : (ptsToU64 (ab 0) .full 0#64 ∗ ptsToU64 (ab 0 + 8#64) .full 0#64) =
             ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) := by
           have hlen8 : (leBytes64 0#64).length = 8 := rfl
+          change (ptsTo (ab 0) .full (leBytes64 0#64) ∗ ptsTo (ab 0 + 8#64) .full (leBytes64 0#64)) = _
           rw [ptsTo_append (by rw [hlen8]; decide), hlen8]
         refine Entails.trans (Q := ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ P ufds nfds)
           (by rw [← hMergeTsp]; sep_perm) ?_
         -- Block 2: call `__syscall_cp(73, ufds, nfds, ab 0, 0, 8, 0)` and `__syscall_ret(0)`
-        wp_erased_enter_l2
-        wp_erased_steps
-        refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := cpSpec) (F := emp)
+        prog_enter
+        prog_steps
+        refine wpOps_call_ret64_arm64 (spec := cpSpec) (F := emp)
           (postBody := fun r => ⌜r = 0#64⌝ ∗ ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ Q ufds nfds)
           (Or.inl ⟨rfl, rfl, rfl⟩)
           (by
             simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
               List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-              BitVec.zero_or, cpSpec, sccpPpollV4Spec]
+              cpSpec, sccpPpollV4Spec]
             exact Entails.trans (Entails.of_eq (sepConj_emp _).symm)
               (sepConj_mono_left emp (pure_sepConj_intro_left ⟨rfl, hPhi, hAbNe, hAbNoWrap, trivial⟩ (Entails.refl _))))
           (fun r => by
             simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
               List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-              BitVec.zero_or, cpSpec, sccpPpollV4Spec]
+              cpSpec, sccpPpollV4Spec]
             exact Entails.refl _)
           (fun rets hne => by
             simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
               List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-              BitVec.zero_or, cpSpec, sccpPpollV4Spec]
+              cpSpec, sccpPpollV4Spec]
             rcases rets with _ | ⟨v, _ | _⟩
             · exact Entails.refl _
             · cases v with
@@ -327,7 +364,7 @@ private theorem poll_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         refine Entails.trans (Entails.of_eq (sepConj_emp _)) (pure_sepConj_elim_left fun hr => ?_)
         subst hr
         have h0lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-        refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := retSpec)
+        refine wpOps_call_ret64_arm64 (spec := retSpec)
           (F := ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ Q ufds nfds)
           (postBody := fun r2 => ⌜r2 = 0#64⌝)
           (Or.inr ⟨rfl, rfl, rfl⟩)
@@ -352,14 +389,16 @@ private theorem poll_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           (fun r2 => ?_)
         refine pure_sepConj_elim_left fun hr2 => ?_
         subst hr2
-        wp_erased_steps
+        prog_steps
         have hUn : ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) ⊢ |==> ptsToUninit (ab 0) 16 :=
           ptsTo_uninit_of_full (ab 0) (leBytes64 0#64 ++ leBytes64 0#64)
         refine Entails.trans (sepConj_mono_left (Q ufds nfds) hUn) ?_
         refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+        rw [show (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8) = ptsToUninit (ab 0) 16 from
+          (ptsToUninit_add (addr := ab 0) (m := 8) (n := 8) (by decide)).symm]
         refine Entails.trans (Q := (ptsToUninit (ab 0) 16 ∗ emp) ∗ Q ufds nfds) (by sep_perm) ?_
         exact sepConj_mono (pure_sepConj_intro_left hAbNoWrap (Entails.refl _))
-          (pure_sepConj_intro_left trivial (Entails.refl _))
+          (pure_sepConj_intro_left rfl (Entails.refl _))
     · exact pure_sepConj_elim_left False.elim
   exact AbiCallOk.conseq hStack (fun rb => hPre rb) (fun rb rb' => hPost rb rb') hOkV4
 
@@ -387,10 +426,10 @@ theorem poll_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
       FnSpecAt onExit (pl.symAddr "__syscall_cp")
         (V4CallSpec.toCallSpec (CallSig.c 7 1 0 .sysv)
           (sccpPpollV4Spec Φ (fun _ _ => emp) (fun _ _ => emp))) := by
-    refine fnSpecAt_of_abiCallOk_v4 (cc := cc7_1) (stackNeed := 0)
-      (callConvToCallSig?_cc7_1 0) rfl (Nat.le_refl 0)
+    refine fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 7 1 0 0 false) (stackNeed := 0)
+      rfl rfl (Nat.le_refl 0)
       (fun rb => by
-        dsimp only [sccpPpollV4Spec, sccpPpollZeroSpec, Φ, readCallConvArgs, cc7_1,
+        dsimp only [sccpPpollV4Spec, sccpPpollZeroSpec, Φ, readCallConvArgs,
           aapcs64CallConv, Arm64Loc.readMachineRegs, MachineRegs.readGpr]
         refine pure_sepConj_elim_left fun ⟨hnr, ⟨hnfds0, hufds_va⟩, htsp_ne, htsp_nw, hsig⟩ => ?_
         exact Entails.trans (by sep_perm)
@@ -459,10 +498,10 @@ theorem poll_stdio_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
         CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ⊢
       FnSpecAt onExit (pl.symAddr "__syscall_cp")
         (V4CallSpec.toCallSpec (CallSig.c 7 1 0 .sysv) (sccpPpollV4Spec Φ P Q)) := by
-    refine fnSpecAt_of_abiCallOk_v4 (cc := cc7_1) (stackNeed := 0)
-      (callConvToCallSig?_cc7_1 0) rfl (Nat.le_refl 0)
+    refine fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 7 1 0 0 false) (stackNeed := 0)
+      rfl rfl (Nat.le_refl 0)
       (fun rb => by
-        dsimp only [sccpPpollV4Spec, sccpPpollStdioSpec, Φ, P, readCallConvArgs, cc7_1,
+        dsimp only [sccpPpollV4Spec, sccpPpollStdioSpec, Φ, P, readCallConvArgs,
           aapcs64CallConv, Arm64Loc.readMachineRegs, MachineRegs.readGpr]
         refine pure_sepConj_elim_left fun ⟨hnr, ⟨h1, h2, h3, h4, he1, he2⟩, htsp_ne, htsp_nw, hsig⟩ => ?_
         refine Entails.trans (Q := ptsTo rb.x1 .full ufdsBs ∗

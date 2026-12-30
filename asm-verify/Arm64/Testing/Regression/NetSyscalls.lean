@@ -184,7 +184,7 @@ def checkExecSocketPositive : Bool :=
     ((SOCK_SEQPACKET ||| O_CLOEXEC_W32).zeroExtend 64) 0#64)
   let emptySkipStdio := execSocket (mkState Mem.empty {} (AF_INET.zeroExtend 64)
     (SOCK_STREAM.zeroExtend 64) 0#64)
-  let closedStdioSlot0 := execSocket (mkState Mem.empty { fs := { stdioClosed := 0b111#3 } }
+  let closedStdioSlot0 := execSocket (mkState Mem.empty { fs := ({} : FsState).setStdioClosed 0b111#3 }
     (AF_INET.zeroExtend 64) (SOCK_STREAM.zeroExtend 64) 0#64)
   inetStream0.status == .Running && inetStream0.pc == 0x1004#64 &&
   inetStream0.readReg64 .x0 == 3#64 &&
@@ -230,7 +230,12 @@ theorem execSocket_positive_ok : checkExecSocketPositive = true := by
 /-- Negative errno suite for `execSocket`: `-EMFILE`, `-EAFNOSUPPORT`, `-ESOCKTNOSUPPORT`,
     `-EPROTONOSUPPORT`, and `-EINVAL` (bad type flags, `baseType >= 11`, bad `AF_INET` proto). -/
 def checkExecSocketErrors : Bool :=
-  let osFull : LinuxOsState := { fs := { fds := fun _ => some regFileDesc } }
+  let osFull : LinuxOsState := {
+    fs := {
+      proc := { fds := fun _ => some { ofd := 0 } }
+      kernel := { ofds := fun _ => some regFileDesc.toOfd }
+    }
+  }
   let os0 : LinuxOsState := { fs := fsWithStdio }
   let emfile := execSocket (mkState Mem.empty osFull (AF_INET.zeroExtend 64)
     (SOCK_STREAM.zeroExtend 64) 0#64)
@@ -444,7 +449,7 @@ theorem sendto_deterministic_paths_ok :
     (∀ s', execSendtoRel (mkState netFixtureMem netFixtureOs 6#64 sampleBufPtr 65536#64 0#64 0#64 0#64) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -EMSGSIZE) ∧
     (∀ s', execSendtoRel (mkState netFixtureMem netFixtureOs 7#64 sampleBufPtr 65508#64 0#64 0#64 0#64) s' →
-      s'.status = .Running ∧ s'.readReg64 .x0 = -EMSGSIZE) ∧
+      s'.status = .Running ∧ ∃ e, (IsSocketErrno e ∨ e = ENOTCONN) ∧ s'.readReg64 .x0 = -e) ∧
     (∀ s', execSendtoRel (mkState netFixtureMem netFixtureOs 6#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -EDESTADDRREQ) ∧
     (∀ s', execSendtoRel (mkState zeroPortMem netFixtureOs 6#64 sampleBufPtr 4#64 0#64 sampleAddrPtr 16#64) s' →
@@ -458,12 +463,30 @@ theorem sendto_deterministic_paths_ok :
     (∀ s', execSendtoRel (mkState netFixtureMem osSigBlocked 4#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
       isExceptionStatus s'.status = true) := by
   dsimp only
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    (intro s' h; change s' = _ at h; subst h; decide +kernel)
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h
+    rcases h with ⟨e, he, hEq⟩
+    subst hEq
+    exact ⟨rfl, e, he, by
+      simp [AsmCore.SyscallResult.retVal, CpuState.readReg64, RegFile.read, RegFile.write]⟩
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
 
 /-- Deterministic `recvfrom` error and trap paths: `-EFAULT` (VA limit), `-EBADF`, `-ENOTSOCK`,
-    `-ENOTCONN` (unconnected and failed TCP sockets), and `MSG_TRUNC` on stream trap. -/
+    `-ENOTCONN` (unconnected and error-cleared failed TCP sockets), and `MSG_TRUNC` on stream trap. -/
 theorem recvfrom_deterministic_paths_ok :
+    let osFailedCleared := netFixtureOs.setFs (netFixtureOs.fs.setFd 10#64
+      (some { sockDescEntry (.inet .stream (.connectFailed samplePeer)) with sockErrCleared := true }))
     (∀ s', execRecvfromRel (mkState netFixtureMem netFixtureOs 5#64 (1#64 <<< 50) 4#64 0#64 0#64 0#64) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -EFAULT) ∧
     (∀ s', execRecvfromRel (mkState netFixtureMem netFixtureOs (-1#64) sampleBufPtr 4#64 0#64 0#64 0#64) s' →
@@ -472,10 +495,11 @@ theorem recvfrom_deterministic_paths_ok :
       s'.status = .Running ∧ s'.readReg64 .x0 = -ENOTSOCK) ∧
     (∀ s', execRecvfromRel (mkState netFixtureMem netFixtureOs 4#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -ENOTCONN) ∧
-    (∀ s', execRecvfromRel (mkState netFixtureMem netFixtureOs 10#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
+    (∀ s', execRecvfromRel (mkState netFixtureMem osFailedCleared 10#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -ENOTCONN) ∧
     (∀ s', execRecvfromRel (mkState netFixtureMem netFixtureOs 5#64 sampleBufPtr 4#64 (MSG_TRUNC.zeroExtend 64) 0#64 0#64) s' →
       isExceptionStatus s'.status = true) := by
+  dsimp only
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     (intro s' h; change s' = _ at h; subst h; decide +kernel)
 
@@ -595,6 +619,8 @@ theorem execSetsockopt_ok : checkExecSetsockopt = true := by
     and failed `AF_INET`, deterministic `0` on `AF_UNIX`) and connected `AF_INET` witnesses. -/
 theorem shutdown_paths_ok :
     let sConn := mkState netFixtureMem netFixtureOs 5#64 (SHUT_RDWR.zeroExtend 64)
+    let osConnShut := netFixtureOs.setFs (netFixtureOs.fs.setFd 5#64
+      (some { sockDescEntry (.inet .stream (.connected samplePeer)) with sockRcvShutdown := true }))
     (∀ s', execShutdownRel (mkState netFixtureMem netFixtureOs (-1#64) (SHUT_RDWR.zeroExtend 64)) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = -EBADF) ∧
     (∀ s', execShutdownRel (mkState netFixtureMem netFixtureOs 99#64 (SHUT_RDWR.zeroExtend 64)) s' →
@@ -611,8 +637,8 @@ theorem shutdown_paths_ok :
       s'.status = .Running ∧ s'.readReg64 .x0 = -ENOTCONN) ∧
     (∀ s', execShutdownRel (mkState netFixtureMem netFixtureOs 8#64 (SHUT_RDWR.zeroExtend 64)) s' →
       s'.status = .Running ∧ s'.readReg64 .x0 = 0#64) ∧
-    execShutdownRel sConn (applySyscallResult sConn (AsmCore.SyscallResult.retVal netFixtureMem netFixtureOs 0#64)) ∧
-    execShutdownRel sConn (applySyscallResult sConn (AsmCore.SyscallResult.retVal netFixtureMem netFixtureOs (-ENOTCONN))) := by
+    execShutdownRel sConn (applySyscallResult sConn (AsmCore.SyscallResult.retVal netFixtureMem osConnShut 0#64)) ∧
+    execShutdownRel sConn (applySyscallResult sConn (AsmCore.SyscallResult.retVal netFixtureMem osConnShut (-ENOTCONN))) := by
   dsimp only
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s' h; change s' = _ at h; subst h; decide +kernel
@@ -651,10 +677,22 @@ theorem execShutdownRel_bad_how_einval (s s' : State) (desc : FdEntry) (sock : S
     execShutdownRel s s' ↔
       s' = applySyscallResult s (AsmCore.SyscallResult.retVal s.mem s.os (-EINVAL)) := by
   unfold execShutdownRel AsmCore.execShutdownRel
-  dsimp only [arm64Args, FsState.lookupFd]
-  rw [hnonneg]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rw [hfd]
+  dsimp only [arm64Args]
+  have hlk : s.os.fs.lookupFd ((s.readReg64 .x0).truncate 32) =
+      .ok (((s.readReg64 .x0).truncate 32).zeroExtend 64, desc) := by
+    unfold FsState.lookupFd FsState.lookupFdSlot
+    simp only [hnonneg, Bool.false_eq_true, ↓reduceIte]
+    unfold FsState.fds at hfd
+    cases h1 : s.os.fs.proc.fds (((s.readReg64 .x0).truncate 32).zeroExtend 64) with
+    | none => simp [h1] at hfd
+    | some slot =>
+      rw [h1] at hfd
+      cases h2 : s.os.fs.kernel.ofds slot.ofd with
+      | none => simp [h2] at hfd
+      | some ofd =>
+        simp only [Option.bind_some, h2, Option.map_some, Option.some.injEq] at hfd
+        simp only [h2, hfd]
+  rw [hlk]
   simp only [hkind, hhow, ↓reduceIte]
 
 private theorem ite_mem (c : Prop) [Decidable c] (a b : AsmCore.SyscallResult) :
@@ -741,7 +779,7 @@ theorem connect_in_progress_transitions_ok :
         unfold IsSocketErrno at he
         rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
       exact hne (by simpa [applySyscallResult, AsmCore.SyscallResult.retVal, CpuState.readReg64,
         CpuState.writeReg64, CpuState.advancePC, RegFile.read, RegFile.write] using hx0)
   · intro h
@@ -908,7 +946,7 @@ theorem sendto_unreadable_buf_relational_ok :
         · unfold IsSocketErrno at hs
           rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
             rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-            rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd hval (by decide)
+            rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd hval (by decide)
         · exact absurd hval (by decide)
         · exact absurd hval (by decide)
 
@@ -937,7 +975,7 @@ theorem recvfrom_unwritable_buf_relational_ok :
       · unfold IsSocketErrno at hs
         rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd hval (by decide)
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd hval (by decide)
       · exact absurd hval (by decide)
       · exact absurd hnone (by decide)
     · exact absurd (congrArg (fun st => st.readReg64 .x0) heof) (by decide)
@@ -1177,5 +1215,91 @@ theorem ppoll_tsp_writeback_ok :
   · exact rfl
   · intro h
     exact absurd (congrArg (fun st => st.mem.read8 sampleAddrPtr) h) (by decide)
+
+/-- Net-#1: `shutdown(unconnected_tcp, SHUT_RD)` sets `sockRcvShutdown = true` while returning
+    `-ENOTCONN`, and a subsequent `recvfrom` on that socket returns `0` (`RCV_SHUTDOWN` checked
+    before `TCP_CLOSE` in `tcp_recvmsg_locked`). -/
+theorem shutdown_unconnected_tcp_sets_rcv_shutdown_and_recvfrom_eof :
+    let sShut := mkState netFixtureMem netFixtureOs 4#64 (SHUT_RD.zeroExtend 64)
+    let osShut := netFixtureOs.setFs (netFixtureOs.fs.setFd 4#64
+      (some { sockDescEntry (.inet .stream .unconnected) with sockRcvShutdown := true }))
+    (∀ s', execShutdownRel sShut s' →
+      s'.status = .Running ∧ s'.readReg64 .x0 = -ENOTCONN ∧
+      (s'.os.fs.fds 4#64).map (·.sockRcvShutdown) = some true) ∧
+    (∀ s', execRecvfromRel (mkState netFixtureMem osShut 4#64 sampleBufPtr 4#64 0#64 0#64 0#64) s' →
+      s'.status = .Running ∧ s'.readReg64 .x0 = 0#64) := by
+  dsimp only
+  refine ⟨?_, ?_⟩
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+  · intro s' h; change s' = _ at h; subst h; decide +kernel
+
+/-- Net-#2: `recvfrom` on a connected UDP socket with writable `*addrlenPtr` (`= 32`) and unmapped
+    `srcAddr` writes `klen = 16` into `*addrlenPtr` before returning `-EFAULT`, matching Linux
+    `move_addr_to_user`. -/
+theorem recvfrom_fault_srcaddr_updates_addrlen :
+    let unmappedSrc : BitVec 64 := 0x50000#64
+    let mem0 := memOfRegions
+      [{ start := sampleBufPtr, perm := .rw, bytes := [0#8, 0#8, 0#8, 0#8] },
+       { start := sampleLenPtr, perm := .rw, bytes := leBytes32 32#32 }]
+    let sIn := mkState mem0 netFixtureOs 7#64 sampleBufPtr 4#64 0#64 unmappedSrc sampleLenPtr
+    let mLen := mem0.writeBytes sampleLenPtr (leBytes32 16#32)
+    execRecvfromRel sIn (applySyscallResult sIn
+      (AsmCore.SyscallResult.retVal (mLen.writeBytes sampleBufPtr []) netFixtureOs (-EFAULT))) ∧
+    (mLen.writeBytes sampleBufPtr []).read32 sampleLenPtr = 16#32 := by
+  dsimp only
+  refine ⟨Or.inl ⟨[], by decide, rfl⟩, by decide +kernel⟩
+
+/-- D3.A: On `.inet .stream (.connectFailed _)` with `sockErrCleared = false`, the first `recvfrom`
+    permits both an `IsSocketErrno` error (e.g. `-ECONNREFUSED`) and `-ENOTCONN` while setting
+    `sockErrCleared := true` (rejecting post-states that leave `sockErrCleared = false`). A
+    subsequent `recvfrom` once `sockErrCleared = true` permits `-ENOTCONN` (or `0` when
+    `sockRcvShutdown = true`) and rejects `-ECONNREFUSED`. -/
+theorem recvfrom_connect_failed_err_consumed_once_ok :
+    let descFailed := sockDescEntry (.inet .stream (.connectFailed samplePeer))
+    let osCleared := netFixtureOs.setFs (netFixtureOs.fs.setFd 10#64
+      (some { descFailed with sockErrCleared := true }))
+    let osClearedShut := netFixtureOs.setFs (netFixtureOs.fs.setFd 10#64
+      (some { descFailed with sockErrCleared := true, sockRcvShutdown := true }))
+    let s1 := mkState netFixtureMem netFixtureOs 10#64 sampleBufPtr 4#64 0#64 0#64 0#64
+    let s2 := mkState netFixtureMem osCleared 10#64 sampleBufPtr 4#64 0#64 0#64 0#64
+    let s3 := mkState netFixtureMem osClearedShut 10#64 sampleBufPtr 4#64 0#64 0#64 0#64
+    execRecvfromRel s1 (applySyscallResult s1 (AsmCore.SyscallResult.retVal netFixtureMem osCleared (-ECONNREFUSED))) ∧
+    execRecvfromRel s1 (applySyscallResult s1 (AsmCore.SyscallResult.retVal netFixtureMem osCleared (-ENOTCONN))) ∧
+    ¬ execRecvfromRel s1 (applySyscallResult s1 (AsmCore.SyscallResult.retVal netFixtureMem netFixtureOs (-ENOTCONN))) ∧
+    (∀ s', execRecvfromRel s1 s' →
+      s'.status = .Running ∧
+      (s'.os.fs.fds 10#64).map (·.sockErrCleared) = some true ∧
+      ((∃ e, IsSocketErrno e ∧ s'.readReg64 .x0 = -e) ∨ s'.readReg64 .x0 = -ENOTCONN)) ∧
+    execRecvfromRel s2 (applySyscallResult s2 (AsmCore.SyscallResult.retVal netFixtureMem osCleared (-ENOTCONN))) ∧
+    ¬ execRecvfromRel s2 (applySyscallResult s2 (AsmCore.SyscallResult.retVal netFixtureMem osCleared (-ECONNREFUSED))) ∧
+    execRecvfromRel s3 (applySyscallResult s3 (AsmCore.SyscallResult.retVal netFixtureMem osClearedShut 0#64)) ∧
+    ¬ execRecvfromRel s3 (applySyscallResult s3 (AsmCore.SyscallResult.retVal netFixtureMem osClearedShut (-ECONNREFUSED))) ∧
+    ¬ execRecvfromRel s3 (applySyscallResult s3 (AsmCore.SyscallResult.retVal netFixtureMem osClearedShut (-ENOTCONN))) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact Or.inl ⟨ECONNREFUSED, by unfold IsSocketErrno; simp, rfl⟩
+  · exact Or.inr rfl
+  · intro h
+    rcases h with ⟨_, _, heq⟩ | heq
+    · have hclr := congrArg (fun st => (st.os.fs.fds 10#64).map (·.sockErrCleared)) heq
+      simp only [AsmCore.SyscallResult.retVal] at hclr
+      exact absurd hclr (by decide +kernel)
+    · exact absurd (congrArg (fun st => (st.os.fs.fds 10#64).map (·.sockErrCleared)) heq) (by decide +kernel)
+  · intro s' h
+    rcases h with ⟨e, he, hEq⟩ | hEq
+    · subst hEq
+      exact ⟨rfl,
+        by simp only [AsmCore.SyscallResult.retVal]; decide +kernel,
+        Or.inl ⟨e, he, by simp [AsmCore.SyscallResult.retVal, CpuState.readReg64, RegFile.read, RegFile.write]⟩⟩
+    · subst hEq
+      exact ⟨rfl, by decide +kernel, Or.inr (by decide +kernel)⟩
+  · exact rfl
+  · intro h
+    exact absurd (congrArg (fun st => st.readReg64 .x0) h) (by decide +kernel)
+  · exact rfl
+  · intro h
+    exact absurd (congrArg (fun st => st.readReg64 .x0) h) (by decide +kernel)
+  · intro h
+    exact absurd (congrArg (fun st => st.readReg64 .x0) h) (by decide +kernel)
 
 end Arm64.Testing.Regression.NetSyscalls

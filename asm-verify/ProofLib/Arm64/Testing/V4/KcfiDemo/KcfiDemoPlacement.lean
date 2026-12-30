@@ -13,7 +13,7 @@ public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Arm64.Process.FastElf
 public import ProofLib.Arm64.Testing.V4.KcfiDemo.KcfiDemoAtoms
-public import Arm64.Trusted.Surface.IncludeBytes
+import Arm64.Trusted.Surface.IncludeBytes
 
 /-!
 # Clang KCFI AArch64 Prototype Demo — ELF64 Placement Witness
@@ -30,7 +30,6 @@ public import Arm64.Trusted.Surface.IncludeBytes
 public section
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace ProofLib.Arm64.Testing.V4.KcfiDemo
 
@@ -62,8 +61,6 @@ namespace ProofLib.Arm64.Testing.V4.KcfiDemo
   include_bytes% "kcfi_demo.elf" 0x344 36
 
 section
-set_option maxRecDepth 65536
-set_option maxHeartbeats 4000000
 
 @[expose] def _kcfiDemo_pl_d4 (bs : List UInt8) : List UInt8 :=
   List.casesOn bs [] fun _ bs1 =>
@@ -204,8 +201,6 @@ end
 
 section
 set_option Elab.async true
-set_option maxRecDepth 65536
-set_option maxHeartbeats 1000000
 
 @[expose] def kcfiDemoPtLoads : List AtomSep.ObjLink.ParsedPtLoad := [
   { pFlags := 4, pOffset := 0x0, pVaddr := 0x200000, pFilesz := 0x20c, pMemsz := 0x20c },

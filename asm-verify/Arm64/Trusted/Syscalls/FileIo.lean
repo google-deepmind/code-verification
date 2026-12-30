@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.FileIo
 public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Stdio
 public import Arm64.Trusted.Syscalls.Fs.ReadWrite
@@ -34,41 +35,46 @@ into `Syscall.fileIoOnlyTable`, `Syscall.fileIoTable`, and `Syscall.fileIo`.
 
 namespace Arm64
 
+/-- Linux AArch64 syscall numbers for the `FileIo` family (excluding `Stdio`). -/
+def arm64FileIoNrs : AsmCore.FileIoNrs where
+  fcntl      := SYS_FCNTL
+  ioctl      := SYS_IOCTL
+  unlinkat   := SYS_UNLINKAT
+  renameat   := SYS_RENAMEAT
+  ftruncate  := SYS_FTRUNCATE
+  fchdir     := SYS_FCHDIR
+  openat     := SYS_OPENAT
+  close      := SYS_CLOSE
+  lseek      := SYS_LSEEK
+  pread64    := SYS_PREAD64
+  pwrite64   := SYS_PWRITE64
+  newfstatat := SYS_NEWFSTATAT
+  fstat      := SYS_FSTAT
+  fsync      := SYS_FSYNC
+  renameat2  := SYS_RENAMEAT2
+  mkdirat    := SYS_MKDIRAT
+  symlinkat  := SYS_SYMLINKAT
+  fallocate  := SYS_FALLOCATE
+  fchmod     := SYS_FCHMOD
+  fchmodat   := SYS_FCHMODAT
+  getdents64 := SYS_GETDENTS64
+  readlinkat := SYS_READLINKAT
+  utimensat  := SYS_UTIMENSAT
+  umask      := SYS_UMASK
+  statx      := SYS_STATX
+  openat2    := SYS_OPENAT2
+
 namespace Syscall
 
 /-- Dispatch entries specific to file-descriptor and path operations (excluding `Stdio`). -/
 def fileIoOnlyTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_FCNTL, SvcRel.ofFn execFcntl),
-   (SYS_IOCTL, SvcRel.ofFn execIoctl),
-   (SYS_UNLINKAT, SvcRel.ofFn execUnlinkat),
-   (SYS_RENAMEAT, SvcRel.ofFn execRenameat),
-   (SYS_FTRUNCATE, SvcRel.ofFn execFtruncate),
-   (SYS_FCHDIR, SvcRel.ofFn execFchdir),
-   (SYS_OPENAT, SvcRel.ofFn execOpenat),
-   (SYS_CLOSE, SvcRel.ofFn execClose),
-   (SYS_LSEEK, SvcRel.ofFn execLseek),
-   (SYS_PREAD64, execPread64Rel),
-   (SYS_PWRITE64, SvcRel.ofFn execPwrite64),
-   (SYS_FSTAT, SvcRel.ofFn execFstat),
-   (SYS_FSYNC, SvcRel.ofFn execFsync),
-   (SYS_RENAMEAT2, SvcRel.ofFn execRenameat2),
-   (SYS_MKDIRAT, SvcRel.ofFn execMkdirat),
-   (SYS_SYMLINKAT, SvcRel.ofFn execSymlinkat),
-   (SYS_FALLOCATE, SvcRel.ofFn execFallocate),
-   (SYS_FCHMOD, SvcRel.ofFn execFchmod),
-   (SYS_FCHMODAT, SvcRel.ofFn execFchmodat),
-   (SYS_GETDENTS64, execGetdents64Rel),
-   (SYS_READLINKAT, execReadlinkatRel),
-   (SYS_UTIMENSAT, SvcRel.ofFn execUtimensat),
-   (SYS_UMASK, SvcRel.ofFn execUmask),
-   (SYS_STATX, SvcRel.ofFn execStatx),
-   (SYS_OPENAT2, SvcRel.ofFn execOpenat2)]
+  liftTable (AsmCore.Syscall.fileIoOnlyTable arm64FileIoNrs)
 
-/-- Dispatch table for stream + file I/O (`Stdio` plus `25` file-descriptor and path syscalls). -/
+/-- Dispatch table for stream + file I/O (`Stdio` plus `26` file-descriptor and path syscalls). -/
 def fileIoTable : List (BitVec 64 × SyscallRel) :=
   stdioTable ++ fileIoOnlyTable
 
-/-- Bundle permitting standard I/O, process exit, and file-system syscalls (`31` syscalls). -/
+/-- Bundle permitting standard I/O, process exit, and file-system syscalls (`32` syscalls). -/
 def fileIo : SyscallRel := dispatch fileIoTable
 
 end Syscall

@@ -19,12 +19,10 @@ public import VerifiedLibraries.Mallocng.Proofs.Pure.SizeClass
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 public import VerifiedLibraries.MallocngX86.Proofs.Deps
-public import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
+public import VerifiedLibraries.MallocngX86.Proofs.FreeImplDefs
 
 import ProofLib.X86.Sep.Tactics
 import ProofLib.X86.Object.ObjUnit
-import VerifiedLibraries.MallocngX86.Proofs.HeapOps
-import VerifiedLibraries.MallocngX86.Proofs.V5Helpers
 
 /-!
 # Open-State Contracts & Spatial Enframe Helpers for `__libc_malloc_impl` (`MallocImplEnframe`)
@@ -337,6 +335,11 @@ private theorem ptsTo_zeros_split_enf (addr : BitVec 64) (m n : Nat) (hbound : m
     (X86.ptsTo addr .full (List.replicate m 0#8) ∗
      X86.ptsTo (addr + BitVec.ofNat 64 m) .full (List.replicate n 0#8)) := by
   rw [list_replicate_add_enf, X86.ptsTo_append (by simp; exact hbound), List.length_replicate]
+
+private theorem add_neg2 (p : BitVec 64) : p - 2#64 = p + 0xfffffffffffffffe#64 := by bv_omega
+private theorem add_neg3 (p : BitVec 64) : p - 3#64 = p + 0xfffffffffffffffd#64 := by bv_omega
+private theorem add_neg4 (p : BitVec 64) : p - 4#64 = p + 0xfffffffffffffffc#64 := by bv_omega
+private theorem add_neg5 (p : BitVec 64) : p - 5#64 = p + 0xfffffffffffffffb#64 := by bv_omega
 
 /-- Pack `[p - 4] = 0`, `[p - 3] = ibHdrByte idx remSlack`, `[p - 2 .. p) = offset16` into
     `X86.ptsTo (p - 4#64) .full (Pure.ibHeaderBytes idx remSlack offset16)`. -/

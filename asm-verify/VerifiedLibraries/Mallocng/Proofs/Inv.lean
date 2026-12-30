@@ -955,6 +955,7 @@ def groupSepOpt (ovg : Option VaGranularity) (g : Pure.GroupDesc) : SepProp :=
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      optVmaToken ovg g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗
@@ -982,6 +983,7 @@ def groupSepAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗
@@ -1020,6 +1022,7 @@ def groupSep (g : Pure.GroupDesc) : SepProp :=
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      vmaToken g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗

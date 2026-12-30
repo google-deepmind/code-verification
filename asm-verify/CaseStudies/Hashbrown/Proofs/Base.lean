@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import CaseStudies.Hashbrown.Spec.Top
+public import CaseStudies.Hashbrown.Spec.Core
 public import CaseStudies.Hashbrown.Generated.HashbrownAtoms
 public import CaseStudies.Hashbrown.Proofs.Pure.Defs
 public import VerifiedLibraries.Mallocng.Proofs.Iface
@@ -33,7 +33,7 @@ Defines the shared layout-generic (`D16.A` — zero `*Placement.lean` imports) i
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown
 
@@ -146,19 +146,19 @@ structure RawMapHdr where
   deriving DecidableEq, Repr
 
 /-- Ownership of the 32-byte `U64Map` header at `mapPtr` as 4 contiguous `u64` words. -/
-def rawMapHdrOwn (mapPtr : BitVec 64) (dq : Dfrac) (h : RawMapHdr) : SepProp :=
+@[expose] def rawMapHdrOwn (mapPtr : BitVec 64) (dq : Dfrac) (h : RawMapHdr) : SepProp :=
   ptsToU64 mapPtr dq h.ctrl ∗
   ptsToU64 (mapPtr + 8#64) dq h.bucketMask ∗
   ptsToU64 (mapPtr + 16#64) dq h.growthLeft ∗
   ptsToU64 (mapPtr + 24#64) dq h.items
 
 /-- Address `ctrl - 16 * (idx + 1)` of `(u64, u64)` bucket slot `idx` (`0 ≤ idx < buckets`). -/
-def bucketSlotAddr (ctrl : BitVec 64) (idx : Nat) : BitVec 64 :=
+@[expose] def bucketSlotAddr (ctrl : BitVec 64) (idx : Nat) : BitVec 64 :=
   ctrl - BitVec.ofNat 64 (16 * (idx + 1))
 
 /-- Ownership of a single 16-byte `(u64, u64)` bucket slot at `addr`:
     initialized `(k, v)` when `.full k v`, or `ptsToUninit addr 16` when `.empty` / `.deleted`. -/
-def BucketSlotOwn (addr : BitVec 64) : Pure.BucketEntry → SepProp
+@[expose] def BucketSlotOwn (addr : BitVec 64) : Pure.BucketEntry → SepProp
   | .full k v => ptsTo addr .full (leBytes64 k ++ leBytes64 v)
   | .empty => ptsToUninit addr 16
   | .deleted => ptsToUninit addr 16
@@ -176,24 +176,24 @@ theorem bucketSlotOwn_to_uninit (addr : BitVec 64) (e : Pure.BucketEntry) :
     exact ptsTo_uninit_of_full addr (leBytes64 k ++ leBytes64 v)
 
 /-- Ownership of the first `n` bucket slots `0 .. n - 1` (`[ctrl - 16*n, ctrl)`). -/
-def TableBucketsPrefixOwn (ctrl : BitVec 64) (entries : List Pure.BucketEntry) : Nat → SepProp
+@[expose] def TableBucketsPrefixOwn (ctrl : BitVec 64) (entries : List Pure.BucketEntry) : Nat → SepProp
   | 0 => emp
   | n + 1 =>
     TableBucketsPrefixOwn ctrl entries n ∗
     BucketSlotOwn (bucketSlotAddr ctrl n) (entries[n]?.getD .empty)
 
 /-- Ownership of all `entries.length` bucket slots `[ctrl - 16 * buckets, ctrl)`. -/
-def TableBucketsOwn (ctrl : BitVec 64) (entries : List Pure.BucketEntry) : SepProp :=
+@[expose] def TableBucketsOwn (ctrl : BitVec 64) (entries : List Pure.BucketEntry) : SepProp :=
   TableBucketsPrefixOwn ctrl entries entries.length
 
 /-- Live physical-pool charge in `HashbrownTableAlloc.Pool` for `entries`:
     `0` when unallocated (`entries = []`), or `tableAllocCost (17 * buckets + 8)` when allocated. -/
-def liveTableCost (entries : List Pure.BucketEntry) : Nat :=
+@[expose] def liveTableCost (entries : List Pure.BucketEntry) : Nat :=
   if entries.isEmpty then 0 else Pure.tableAllocCost (Pure.tableAllocBytes entries.length)
 
 /-- Live backing-table count in `HashbrownTableAlloc.Pool` for `entries`:
     `0` when unallocated (`entries = []`), or `1` when allocated (`entries ≠ []`). -/
-def liveTableCount (entries : List Pure.BucketEntry) : Nat :=
+@[expose] def liveTableCount (entries : List Pure.BucketEntry) : Nat :=
   if entries.isEmpty then 0 else 1
 
 @[simp] theorem liveTableCount_nil : liveTableCount [] = 0 := rfl
@@ -210,7 +210,7 @@ theorem liveTableCount_of_length_eq {e1 e2 : List Pure.BucketEntry} (h : e1.leng
       non-null, 16-byte aligned, within `USER_VA_LIMIT`, backed by `block allocBase (17*buckets+8)`,
       `TableBucketsOwn ctrl entries`, and `[ctrl, ctrl + buckets + 8)` holding
       `mirrorCtrlBytes buckets (entries.map BucketEntry.ctrlByte)`. -/
-def TableBackingOwn (block : BitVec 64 → Nat → SepProp) (h : RawMapHdr)
+@[expose] def TableBackingOwn (block : BitVec 64 → Nat → SepProp) (h : RawMapHdr)
     (entries : List Pure.BucketEntry) : SepProp :=
   if entries.isEmpty then
     ⌜entries = [] ∧
@@ -239,7 +239,7 @@ def TableBackingOwn (block : BitVec 64 → Nat → SepProp) (h : RawMapHdr)
 
 /-- Complete representation predicate for a valid `U64Map` at `mapPtr` refining logical bucket list
     `entries` and association list `m` (`CliMap`). -/
-def U64MapOwn (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+@[expose] def U64MapOwn (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : SepProp :=
   ∃ₛ h : RawMapHdr,
     ⌜mapPtr ≠ 0#64 ∧

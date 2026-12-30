@@ -18,6 +18,7 @@ import ProofLib.Arm64.V5
 import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs
 import LibsignalBinary.Proofs.Spqr.StatesFromPbUtil
 import GeneratedLean.VDec.SpqrV5StatesFromPbDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `States::from_pb` V5 Group 2 Arms (`Arm 5`, `Arm 9`)
@@ -30,6 +31,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

@@ -1202,7 +1202,7 @@ public theorem test_ctUpper_linearBounds_of_v4_traced
     CtUpperLinearBoundsStmt elfBytes :=
   elfRunsTo_memExact_of_v4_traced
     (B := fun inputs => 4 * inputs.stdin.length) hparse htop
-    (fun i hv => by have hr := hv.2.1.2.2; cases hrl : i.init.rlimits with | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl)
+    (fun i hv => by have hr := hv.2.1.2.2.1; cases hrl : i.init.rlimits with | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl)
     hload_ex hexec
 
 public theorem test_ctUpper_memBound_of_v4_traced
@@ -1234,7 +1234,7 @@ public theorem test_ctUpper_memBound_of_v4_traced
       (fun inputs _ tr => AsmCore.memAccessBytes tr ≤ 4 * inputs.stdin.length) :=
   elfRunsTo_memBound_of_v4_traced
     (B := fun inputs => 4 * inputs.stdin.length) hparse htop
-    (fun i hv => by have hr := hv.2.1.2.2; cases hrl : i.init.rlimits with | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl)
+    (fun i hv => by have hr := hv.2.1.2.2.1; cases hrl : i.init.rlimits with | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl)
     hload_ex hexec
 
 end ProofLib.Arm64.Testing.V4

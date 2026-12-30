@@ -178,19 +178,16 @@ abbrev invPow5SplitAtom : ObjDataAtom := rNvNtCshBn3uuIH8zE_3ryu14d2s_full_table
 abbrev invPow5SplitAtomId : AtomId := rNvNtCshBn3uuIH8zE_3ryu14d2s_full_table21DOUBLE_POW5_INV_SPLITAtomId
 abbrev invPow5SplitBytes : List (BitVec 8) := invPow5SplitAtom.bytes
 
-theorem pow5SplitBytes_length : pow5SplitBytes.length = 5216 := by decide +kernel
-theorem invPow5SplitBytes_length : invPow5SplitBytes.length = 5472 := by decide +kernel
+private def pack8Nat (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) : Nat :=
+  b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 *
+    (b4.toNat + 256 * (b5.toNat + 256 * (b6.toNat + 256 * b7.toNat))))))
 
-theorem ro_pow5_split_loaded (pl : LinkPlacement) :
-    RODataAtomLoaded pow5SplitAtom pl ⊢ X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes :=
-  roDataAtomLoaded_noRelocs rfl pow5SplitBytes_length
-
-theorem ro_inv_pow5_split_loaded (pl : LinkPlacement) :
-    RODataAtomLoaded invPow5SplitAtom pl ⊢ X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes :=
-  roDataAtomLoaded_noRelocs rfl invPow5SplitBytes_length
-
-private def pack8BV (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) : BitVec 64 :=
-  (b7 ++ b6 ++ b5 ++ b4) ++ (b3 ++ b2 ++ b1 ++ b0)
+private theorem pack8BV_toNat (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((b7 ++ b6 ++ b5 ++ b4) ++ (b3 ++ b2 ++ b1 ++ b0) : BitVec 64).toNat =
+      pack8Nat b0 b1 b2 b3 b4 b5 b6 b7 := by
+  unfold pack8Nat
+  simp only [BitVec.toNat_append_eq_mul_add]
+  omega
 
 private theorem word64OfBytesLE_drop (bs : List (BitVec 8)) (off n : Nat) :
     AsmCore.word64OfBytesLE bs (n + off) = AsmCore.word64OfBytesLE (bs.drop n) off := by
@@ -205,84 +202,179 @@ private theorem word64OfBytesLE_drop (bs : List (BitVec 8)) (off n : Nat) :
   have h7 : n + (off + 3) = n + off + 3 := by omega
   rw [h1, h2, h3, h4, h5, h6, h7]
 
-private def checkTable16 (expected : Nat → Nat × Nat) (nTotal : Nat) (idx : Nat) :
-    List (BitVec 8) → Bool
-  | [] => Nat.beq idx nTotal
+private def checkOne16 (expected : Nat → Nat × Nat) (idx : Nat) (bs : List (BitVec 8)) :
+    Option (List (BitVec 8)) :=
+  match bs with
   | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 ::
     c0 :: c1 :: c2 :: c3 :: c4 :: c5 :: c6 :: c7 :: rest =>
     let pair := expected idx
-    Nat.beq (pack8BV b0 b1 b2 b3 b4 b5 b6 b7).toNat pair.1 &&
-    Nat.beq (pack8BV c0 c1 c2 c3 c4 c5 c6 c7).toNat pair.2 &&
-    withNat (idx + 1) fun next => checkTable16 expected nTotal next rest
+    if Nat.beq (pack8Nat b0 b1 b2 b3 b4 b5 b6 b7) pair.1 &&
+       Nat.beq (pack8Nat c0 c1 c2 c3 c4 c5 c6 c7) pair.2 then
+      some rest
+    else none
+  | _ => none
+
+private def checkTable16Tree (expected : Nat → Nat × Nat) :
+    Nat → Nat → Nat → List (BitVec 8) → Option (List (BitVec 8))
+  | _, 0, _, bs => some bs
+  | _, 1, idx, bs => checkOne16 expected idx bs
+  | 0, _ + 2, _, _ => none
+  | d + 1, count, idx, bs =>
+    let half := count / 2
+    match checkTable16Tree expected d half idx bs with
+    | some rest =>
+      withNat (idx + half) fun next =>
+        checkTable16Tree expected d (count - half) next rest
+    | none => none
+
+private def checkTable16 (expected : Nat → Nat × Nat) (d nTotal : Nat) (bs : List (BitVec 8)) :
+    Bool :=
+  match checkTable16Tree expected d nTotal 0 bs with
+  | some [] => true
   | _ => false
 
-private theorem checkTable16_sound (expected : Nat → Nat × Nat) (nTotal : Nat) (k : Nat) :
-    ∀ (bs : List (BitVec 8)) (idx : Nat),
-      checkTable16 expected nTotal idx bs = true → idx + k < nTotal →
-      AsmCore.word64OfBytesLE bs (16 * k) = BitVec.ofNat 64 (expected (idx + k)).1 ∧
-      AsmCore.word64OfBytesLE bs (16 * k + 8) = BitVec.ofNat 64 (expected (idx + k)).2 := by
-  induction k with
+private theorem checkOne16_sound (expected : Nat → Nat × Nat) (idx : Nat)
+    (bs rest : List (BitVec 8)) (h : checkOne16 expected idx bs = some rest) :
+    bs.length = 16 + rest.length ∧
+    rest = bs.drop 16 ∧
+    AsmCore.word64OfBytesLE bs 0 = BitVec.ofNat 64 (expected idx).1 ∧
+    AsmCore.word64OfBytesLE bs 8 = BitVec.ofNat 64 (expected idx).2 := by
+  unfold checkOne16 at h
+  split at h
+  · rename_i b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 tail
+    dsimp only at h
+    split at h
+    · rename_i hcond
+      injection h with hrest
+      subst hrest
+      simp only [Bool.and_eq_true, Nat.beq_eq] at hcond
+      refine ⟨by simp; omega, rfl, ?_, ?_⟩
+      · apply BitVec.eq_of_toNat_eq
+        change ((b7 ++ b6 ++ b5 ++ b4) ++ (b3 ++ b2 ++ b1 ++ b0) : BitVec 64).toNat = _
+        have hlt := ((b7 ++ b6 ++ b5 ++ b4) ++ (b3 ++ b2 ++ b1 ++ b0) : BitVec 64).isLt
+        rw [pack8BV_toNat] at hlt ⊢
+        rw [hcond.1, BitVec.toNat_ofNat]
+        exact (Nat.mod_eq_of_lt (hcond.1 ▸ hlt)).symm
+      · apply BitVec.eq_of_toNat_eq
+        change ((c7 ++ c6 ++ c5 ++ c4) ++ (c3 ++ c2 ++ c1 ++ c0) : BitVec 64).toNat = _
+        have hlt := ((c7 ++ c6 ++ c5 ++ c4) ++ (c3 ++ c2 ++ c1 ++ c0) : BitVec 64).isLt
+        rw [pack8BV_toNat] at hlt ⊢
+        rw [hcond.2, BitVec.toNat_ofNat]
+        exact (Nat.mod_eq_of_lt (hcond.2 ▸ hlt)).symm
+    · cases h
+  · cases h
+
+private theorem checkTable16Tree_sound (expected : Nat → Nat × Nat) (d : Nat) :
+    ∀ (count idx : Nat) (bs rest : List (BitVec 8)),
+      checkTable16Tree expected d count idx bs = some rest →
+      bs.length = 16 * count + rest.length ∧
+      rest = bs.drop (16 * count) ∧
+      ∀ k, k < count →
+        AsmCore.word64OfBytesLE bs (16 * k) = BitVec.ofNat 64 (expected (idx + k)).1 ∧
+        AsmCore.word64OfBytesLE bs (16 * k + 8) = BitVec.ofNat 64 (expected (idx + k)).2 := by
+  induction d with
   | zero =>
-    intro bs idx h hk
-    match bs with
-    | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 ::
-      c0 :: c1 :: c2 :: c3 :: c4 :: c5 :: c6 :: c7 :: _ =>
-      simp only [checkTable16, withNat_eq, Bool.and_eq_true, Nat.beq_eq] at h
-      simp only [Nat.mul_zero, Nat.zero_add, Nat.add_zero]
-      exact ⟨BitVec.eq_of_toNat_eq (by
-          change (pack8BV b0 b1 b2 b3 b4 b5 b6 b7).toNat = _; rw [h.1.1, BitVec.toNat_ofNat]
-          exact (Nat.mod_eq_of_lt (h.1.1 ▸ (pack8BV b0 b1 b2 b3 b4 b5 b6 b7).isLt)).symm),
-        BitVec.eq_of_toNat_eq (by
-          change (pack8BV c0 c1 c2 c3 c4 c5 c6 c7).toNat = _; rw [h.1.2, BitVec.toNat_ofNat]
-          exact (Nat.mod_eq_of_lt (h.1.2 ▸ (pack8BV c0 c1 c2 c3 c4 c5 c6 c7).isLt)).symm)⟩
-    | [] => simp [checkTable16] at h; omega
-    | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _] | [_, _, _, _, _, _]
-    | [_, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] =>
-      simp [checkTable16] at h
-  | succ k' ih =>
-    intro bs idx h hk
-    match bs with
-    | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ ::
-      _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: tail =>
-      simp only [checkTable16, withNat_eq, Bool.and_eq_true, Nat.beq_eq] at h
-      have hstep := ih tail (idx + 1) h.2 (by omega)
-      rw [show idx + 1 + k' = idx + (k' + 1) by omega] at hstep
-      rw [show 16 * (k' + 1) = 16 + 16 * k' by omega,
-          show 16 + 16 * k' + 8 = 16 + (16 * k' + 8) by omega,
-          word64OfBytesLE_drop, word64OfBytesLE_drop]
-      simpa only [List.drop_succ_cons, List.drop_zero] using hstep
-    | [] => simp [checkTable16] at h; omega
-    | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _] | [_, _, _, _, _, _]
-    | [_, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _]
-    | [_, _, _, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] =>
-      simp [checkTable16] at h
+    intro count idx bs rest h
+    match count with
+    | 0 =>
+      simp only [checkTable16Tree, Option.some.injEq] at h
+      subst h
+      exact ⟨by simp, by simp, fun k hk => by omega⟩
+    | 1 =>
+      simp only [checkTable16Tree] at h
+      obtain ⟨hlen, hdrop, hlo, hhi⟩ := checkOne16_sound expected idx bs rest h
+      refine ⟨hlen, hdrop, fun k hk => ?_⟩
+      have hk0 : k = 0 := by omega
+      subst hk0
+      simpa using ⟨hlo, hhi⟩
+    | _ + 2 => simp [checkTable16Tree] at h
+  | succ d' ih =>
+    intro count idx bs rest h
+    match count with
+    | 0 =>
+      simp only [checkTable16Tree, Option.some.injEq] at h
+      subst h
+      exact ⟨by simp, by simp, fun k hk => by omega⟩
+    | 1 =>
+      simp only [checkTable16Tree] at h
+      obtain ⟨hlen, hdrop, hlo, hhi⟩ := checkOne16_sound expected idx bs rest h
+      refine ⟨hlen, hdrop, fun k hk => ?_⟩
+      have hk0 : k = 0 := by omega
+      subst hk0
+      simpa using ⟨hlo, hhi⟩
+    | m + 2 =>
+      simp only [checkTable16Tree] at h
+      cases hL : checkTable16Tree expected d' ((m + 2) / 2) idx bs with
+      | none => rw [hL] at h; cases h
+      | some mid =>
+        simp only [hL, withNat_eq] at h
+        obtain ⟨hlenL, hdropL, hvalsL⟩ := ih ((m + 2) / 2) idx bs mid hL
+        obtain ⟨hlenR, hdropR, hvalsR⟩ :=
+          ih (m + 2 - (m + 2) / 2) (idx + (m + 2) / 2) mid rest h
+        refine ⟨by omega, ?_, fun k hk => ?_⟩
+        · rw [hdropR, hdropL, List.drop_drop]
+          congr 1; omega
+        · by_cases hkl : k < (m + 2) / 2
+          · exact hvalsL k hkl
+          · have hk' := hvalsR (k - (m + 2) / 2) (by omega)
+            rw [show idx + (m + 2) / 2 + (k - (m + 2) / 2) = idx + k by omega] at hk'
+            rw [show 16 * k = 16 * ((m + 2) / 2) + 16 * (k - (m + 2) / 2) by omega,
+                show 16 * ((m + 2) / 2) + 16 * (k - (m + 2) / 2) + 8 =
+                  16 * ((m + 2) / 2) + (16 * (k - (m + 2) / 2) + 8) by omega,
+                word64OfBytesLE_drop, word64OfBytesLE_drop, ← hdropL]
+            exact hk'
 
-set_option maxRecDepth 2000000 in
-private theorem pow5Split_check_ok : checkTable16 pow5Split 326 0 pow5SplitBytes = true := by decide +kernel
+private theorem checkTable16_sound (expected : Nat → Nat × Nat) (d nTotal : Nat)
+    (bs : List (BitVec 8)) (h : checkTable16 expected d nTotal bs = true) :
+    bs.length = 16 * nTotal ∧
+    ∀ k, k < nTotal →
+      AsmCore.word64OfBytesLE bs (16 * k) = BitVec.ofNat 64 (expected k).1 ∧
+      AsmCore.word64OfBytesLE bs (16 * k + 8) = BitVec.ofNat 64 (expected k).2 := by
+  unfold checkTable16 at h
+  cases hT : checkTable16Tree expected d nTotal 0 bs with
+  | none => rw [hT] at h; cases h
+  | some rest =>
+    cases rest with
+    | nil =>
+      obtain ⟨hlen, _, hvals⟩ := checkTable16Tree_sound expected d nTotal 0 bs [] hT
+      exact ⟨by simpa using hlen, fun k hk => by simpa using hvals k hk⟩
+    | cons _ _ => rw [hT] at h; cases h
 
-set_option maxRecDepth 2000000 in
-private theorem invPow5Split_check_ok : checkTable16 pow5InvSplit 342 0 invPow5SplitBytes = true := by decide +kernel
+private theorem pow5Split_check_ok :
+    checkTable16 pow5Split 9 326 pow5SplitBytes = true := by decide +kernel
+
+private theorem invPow5Split_check_ok :
+    checkTable16 pow5InvSplit 9 342 invPow5SplitBytes = true := by decide +kernel
+
+theorem pow5SplitBytes_length : pow5SplitBytes.length = 5216 :=
+  (checkTable16_sound pow5Split 9 326 pow5SplitBytes pow5Split_check_ok).1
+
+theorem invPow5SplitBytes_length : invPow5SplitBytes.length = 5472 :=
+  (checkTable16_sound pow5InvSplit 9 342 invPow5SplitBytes invPow5Split_check_ok).1
+
+theorem ro_pow5_split_loaded (pl : LinkPlacement) :
+    RODataAtomLoaded pow5SplitAtom pl ⊢ X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes :=
+  roDataAtomLoaded_noRelocs rfl pow5SplitBytes_length
+
+theorem ro_inv_pow5_split_loaded (pl : LinkPlacement) :
+    RODataAtomLoaded invPow5SplitAtom pl ⊢ X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes :=
+  roDataAtomLoaded_noRelocs rfl invPow5SplitBytes_length
 
 theorem pow5Split_word64_lo (i : Nat) (hi : i < 326) :
-    AsmCore.word64OfBytesLE pow5SplitBytes (16 * i) = BitVec.ofNat 64 (pow5Split i).1 := by
-  simpa using (checkTable16_sound pow5Split 326 i pow5SplitBytes 0 pow5Split_check_ok (by omega)).1
+    AsmCore.word64OfBytesLE pow5SplitBytes (16 * i) = BitVec.ofNat 64 (pow5Split i).1 :=
+  ((checkTable16_sound pow5Split 9 326 pow5SplitBytes pow5Split_check_ok).2 i hi).1
 
 theorem pow5Split_word64_hi (i : Nat) (hi : i < 326) :
-    AsmCore.word64OfBytesLE pow5SplitBytes (16 * i + 8) = BitVec.ofNat 64 (pow5Split i).2 := by
-  simpa using (checkTable16_sound pow5Split 326 i pow5SplitBytes 0 pow5Split_check_ok (by omega)).2
+    AsmCore.word64OfBytesLE pow5SplitBytes (16 * i + 8) = BitVec.ofNat 64 (pow5Split i).2 :=
+  ((checkTable16_sound pow5Split 9 326 pow5SplitBytes pow5Split_check_ok).2 i hi).2
 
 theorem invPow5Split_word64_lo (q : Nat) (hq : q < 342) :
-    AsmCore.word64OfBytesLE invPow5SplitBytes (16 * q) = BitVec.ofNat 64 (pow5InvSplit q).1 := by
-  simpa using (checkTable16_sound pow5InvSplit 342 q invPow5SplitBytes 0 invPow5Split_check_ok (by omega)).1
+    AsmCore.word64OfBytesLE invPow5SplitBytes (16 * q) = BitVec.ofNat 64 (pow5InvSplit q).1 :=
+  ((checkTable16_sound pow5InvSplit 9 342 invPow5SplitBytes invPow5Split_check_ok).2 q hq).1
 
 theorem invPow5Split_word64_hi (q : Nat) (hq : q < 342) :
-    AsmCore.word64OfBytesLE invPow5SplitBytes (16 * q + 8) = BitVec.ofNat 64 (pow5InvSplit q).2 := by
-  simpa using (checkTable16_sound pow5InvSplit 342 q invPow5SplitBytes 0 invPow5Split_check_ok (by omega)).2
+    AsmCore.word64OfBytesLE invPow5SplitBytes (16 * q + 8) = BitVec.ofNat 64 (pow5InvSplit q).2 :=
+  ((checkTable16_sound pow5InvSplit 9 342 invPow5SplitBytes invPow5Split_check_ok).2 q hq).2
 
 theorem pow5Split_readSlice_lo (i : Nat) (hi : i < 326) :
     AtomSep.Pure.readSlice pow5SplitBytes (16 * i) 8 = AsmCore.leBytes64 (BitVec.ofNat 64 (pow5Split i).1) := by

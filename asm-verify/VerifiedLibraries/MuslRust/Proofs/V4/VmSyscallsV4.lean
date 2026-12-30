@@ -9,15 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Generated.VmSyscallsV4
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Core.V4.L2.Raise
 import ProofLib.Arm64.V4.Arm64RulesCtrl
 import ProofLib.Arm64.V4.Arm64RulesMem
@@ -53,8 +52,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.V4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2
+open ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Shared Private Helpers -/
@@ -139,16 +138,11 @@ local macro "dsimp_env" : tactic =>
     evalCorePureOp, argAt, Val.asInt, Val.asBool, Val.as64, Val.ty,
     ↓reduceDIte, ↓reduceIte, beq_self_eq_true])
 
-private theorem evalBinOp_sxtw32 (x : BitVec 64) (w : BitVec 32) (h : x.truncate 32 = w) :
-    evalBinOp .ashr .w64 (evalBinOp .shl .w64 x 0x20#64) 0x20#64 = w.signExtend 64 := by
+private theorem sxtw32_eq (x : BitVec 64) (w : BitVec 32) (h : x.truncate 32 = w) :
+    (x <<< 32).sshiftRight 32 = w.signExtend 64 := by
   subst h
-  simp only [evalBinOp]
-  have hshl : (0x20#64 : BitVec 64).toNat % 64 = 32 := rfl
-  rw [hshl]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  change i < 64 at hi
-  dsimp only [W.bits]
   simp only [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend, BitVec.truncate]
   have hnot64 : ¬ (64 ≤ i) := by omega
   by_cases h32 : i < 32
@@ -165,24 +159,13 @@ private theorem evalBinOp_sxtw32 (x : BitVec 64) (w : BitVec 32) (h : x.truncate
     rw [h63, h31]
     simp
 
-private theorem evalBinOp_sxtw32_zext (x : BitVec 64) (w : BitVec 32) (h : x.truncate 32 = w) :
-    evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((x.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 =
-      w.signExtend 64 := by
-  refine evalBinOp_sxtw32 ((x.truncate 32).zeroExtend 64) w ?_
+private theorem sxtw32_zext_eq (x : BitVec 64) (w : BitVec 32) (h : x.truncate 32 = w) :
+    (((x.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = w.signExtend 64 := by
+  refine sxtw32_eq ((x.truncate 32).zeroExtend 64) w ?_
   rw [h]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp [BitVec.truncate, BitVec.zeroExtend, hi]
-
-private theorem ugt_off_max_false_of_le {len : BitVec 64} (hle : len.toNat ≤ 0x7ffffffffffffffe) :
-    evalCmpPred .ugt .w64 len 0x7ffffffffffffffe#64 = false := by
-  simp only [evalCmpPred, BitVec.ult, decide_eq_false_iff_not]
-  have h1 : (0x7ffffffffffffffe#64 : BitVec 64).toNat = 0x7ffffffffffffffe := rfl
-  omega
-
-private theorem ugt_off_max_false {len : BitVec 64} (hle : len.toNat ≤ USER_VA_LIMIT) :
-    evalCmpPred .ugt .w64 len 0x7ffffffffffffffe#64 = false :=
-  ugt_off_max_false_of_le (Pure.le_off_max_of_le_user_va hle)
 
 private theorem readCallConvArgs_cc1_1 (rb : MachineRegs) :
     readCallConvArgs cc1_1 rb = [.int .w64 rb.x0] := rfl
@@ -304,6 +287,113 @@ private theorem svc_reaches_frame_tpidr {onExit : ProcessOutcome → Prop} {pc0 
     ((⌜pc' = pc0 + 4#64⌝ ∗ tpidrOwn .discarded tp0 ∗
       ∃ₛ r, regsOwn { rb with x0 := r } ∗ Q r) ∗ ctx)) ?_
   exact sepConj_elim_left _ _
+
+private theorem wpOps_call_raw {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {spec : V4CallSpec SepProp} {P F : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hCont : ∀ rets : List Val,
+      (spec.post (envGetList env argVars) rets ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  dsimp only [wpOps, wpOp]
+  refine Entails.trans hPre ?_
+  refine Entails.trans ?_ (sepExists_intro _ spec)
+  refine pure_sepConj_intro_left hCall ?_
+  refine sepConj_mono_right _ (sepForall_intro fun rets => sepImp_intro ?_)
+  exact Entails.trans (by sep_perm) (hCont rets)
+
+private theorem wpOps_call_ret64_raw {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {spec : V4CallSpec SepProp} {P F : SepProp}
+    {postBody : BitVec 64 → SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hPost : ∀ rv : BitVec 64, spec.post (envGetList env argVars) [.int .w64 rv] ⊢ postBody rv)
+    (hPostOther : ∀ rets : List Val, (∀ rv : BitVec 64, rets ≠ [.int .w64 rv]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ rv : BitVec 64,
+      (postBody rv ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 rv :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine wpOps_call_raw hCall hPre fun rets => ?_
+  match rets with
+  | [.int .w64 rv] => exact Entails.trans (sepConj_mono_left _ (hPost rv)) (hCont rv)
+  | [] | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] | _ :: _ :: _ =>
+      refine Entails.trans (sepConj_mono_left _ (hPostOther _ fun rv h => by cases h)) ?_
+      exact pure_sepConj_elim_left False.elim
+
+private theorem wpOps_call_void_raw {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {spec : V4CallSpec SepProp} {P F postBody : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hPost : spec.post (envGetList env argVars) [] ⊢ postBody)
+    (hPostNonNil : ∀ r rs, spec.post (envGetList env argVars) (r :: rs) ⊢ ⌜False⌝)
+    (hCont : (postBody ∗ F) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine wpOps_call_raw hCall hPre fun rets => ?_
+  match rets with
+  | [] => exact Entails.trans (sepConj_mono_left _ hPost) hCont
+  | r :: rs =>
+      refine Entails.trans (sepConj_mono_left _ (hPostNonNil r rs)) ?_
+      exact pure_sepConj_elim_left False.elim
+
+private theorem wpTerm_tailCall_raw {envCtx : Arm64EnvCtx} {blkId : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {env : List Val}
+    {spec : V4CallSpec SepProp} {P F : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hCont : ∀ rets : List Val, (spec.post (envGetList env argVars) rets ∗ F) ⊢ tailPost rets) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.tailCall sym cc argVars) env := by
+  dsimp only [wpTerm]
+  refine Entails.trans hPre ?_
+  refine Entails.trans ?_ (sepExists_intro _ spec)
+  refine pure_sepConj_intro_left hCall ?_
+  refine sepConj_mono_right _ (sepForall_intro fun rets => sepImp_intro ?_)
+  exact Entails.trans (by sep_perm) (hCont rets)
+
+private theorem abiCallOk_of_tpidr_with_pred {onExit : ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx] {envCtx : Arm64EnvCtx}
+    {cc : CallConv Arm64Loc} {stackNeed : Nat} {fn : V4Fn}
+    {abiSpec : AbiSpec} {post : BitVec 64 → MachineRegs → List Val → SepProp}
+    (hStack : stackNeed ≤ abiSpec.stackNeed)
+    (hPreSplit : ∀ rb, abiSpec.pre rb ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ abiSpec.pre rb)
+    (hPost : ∀ tp rb rb', CalleeSavedPreserved rb rb' →
+      post tp rb (readCallConvRets cc rb') ⊢ abiSpec.post rb rb')
+    (hLower : Arm64AbiLowerSoundTermTpidr onExit entry ctx envCtx cc stackNeed .sysv fn)
+    (hWp : ∀ (tp : BitVec 64) (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      (abiSpec.pre rb ∗ allocaRes fn.allocas ab) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ post tp rb rets))
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ post tp rb rets))
+          (fun out _ => onExit out) (readCallConvArgs cc rb)) :
+    AbiCallOk onExit entry ctx abiSpec := by
+  rw [AbiCallOk.def_iff]
+  intro rb cap hsp hcap
+  refine Reaches.mono_pre
+    (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hPreSplit rb))))
+      (by rw [sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]; exact Entails.refl _)) ?_
+  refine Reaches.exists_left fun tp => ?_
+  obtain ⟨ab, hReach⟩ := hLower tp rb cap (post tp rb) (post tp rb) hsp (Nat.le_trans hStack hcap)
+  refine Reaches.conseq (by
+    refine Entails.trans (by sep_perm :
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ tpidrOwn .discarded tp ∗ abiSpec.pre rb) ⊢
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ abiSpec.pre rb) ∗ tpidrOwn .discarded tp) ?_
+    exact sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepImp_intro (Entails.trans (hWp tp rb ab) (uninitBupd_intro arm64V4Arch.logic _)))))))
+    (fun pc' => ?_) hReach
+  refine Entails.trans (sepConj_elim_left _ _) ?_
+  refine sepConj_mono_right _ (sepExists_elim fun rb' => pure_sepConj_elim_left fun hcs => ?_)
+  refine Entails.trans ?_ (sepExists_intro _ rb')
+  refine pure_sepConj_intro_left hcs ?_
+  exact sepConj_mono_right _ (sepConj_mono_right _
+    (sepOr_elim (hPost tp rb rb' hcs) (hPost tp rb rb' hcs)))
 
 public section
 
@@ -806,55 +896,32 @@ theorem mprotect_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlaceme
   intro tp rb ab hφ
   obtain ⟨hpg, hlim, hprot⟩ := hFacts rb hφ
   rw [readCallConvArgs_cc3_1]
-  dsimp only [mprotect_l2, allocaRes, wpFnTerm]
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
-  -- Load `4096#64` from `__libc + 0x30`
-  have hAddrEq : ((arm64V4Arch.symAddr envCtx 10 &&& 0xfffffffffffff000#64) +
-      (arm64V4Arch.symAddr envCtx 10 &&& 0xfff#64)) =
-      pl.symAddr "__libc" + 0x30#64 := by
-    change ((envCtx.symAddr 10 &&& 0xfffffffffffff000#64) + (envCtx.symAddr 10 &&& 0xfff#64)) = _
+  have hAddrEq : ((envCtx.symAddr 10 &&& 0xfffffffffffff000#64) +
+      (envCtx.symAddr 10 &&& 0xfff#64)) = pl.symAddr "__libc" + 0x30#64 := by
     simp only [envCtx, beq_self_eq_true, ↓reduceIte, adrp_add_lo12_cancel]
-  refine Entails.trans (by sep_perm :
-    ((ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ preR rb) ∗ emp) ⊢
-    (ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (Arm64.leBytes64 4096#64) ∗ preR rb)) ?_
-  refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
-    (a := pl.symAddr "__libc" + 0x30#64) (dq := dqLibc) (bs := Arm64.leBytes64 4096#64)
-    ?_ rfl ?_
-  · dsimp_env; exact hAddrEq
-  rw [val_decodeLE_w64]
-  change (ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (Arm64.leBytes64 4096#64) ∗ preR rb) ⊢ _
-  wp_erased_pure
+  prog_enter
+  prog_steps
   -- Call 2 1 (`SVC #0` `SYS_mprotect`)
-  have hOr0 : evalBinOp .or .w64 0#64 rb.x0 = rb.x0 := BitVec.zero_or
-  have hSub1 : (4096#64 : BitVec 64) - 1#64 = 4095#64 := rfl
   have hNeg4k : (0#64 : BitVec 64) - 4096#64 = -4096#64 := rfl
-  have hAddrAl : evalBinOp .and .w64 (evalBinOp .or .w64 0#64 rb.x0) (0#64 - 4096#64) = rb.x0 := by
-    rw [hOr0, hNeg4k]; exact Pure.and_neg_pageSize_eq_self hpg
+  have hAddrAl : rb.x0 &&& (0#64 - 4096#64) = rb.x0 := by
+    rw [hNeg4k]; exact Pure.and_neg_pageSize_eq_self hpg
   have hLenAl :
-      evalBinOp .sub .w64
-        (evalBinOp .and .w64
-          (evalBinOp .add .w64 (evalBinOp .or .w64 0#64 rb.x0)
-            (evalBinOp .add .w64 (4096#64 - 1#64) rb.x1))
-          (0#64 - 4096#64))
-        (evalBinOp .and .w64 (evalBinOp .or .w64 0#64 rb.x0) (0#64 - 4096#64)) =
+      ((rb.x0 + (4095#64 + rb.x1) &&& (0#64 - 4096#64)) - (rb.x0 &&& (0#64 - 4096#64))) =
       BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat) := by
-    rw [hOr0, hSub1, hNeg4k]
-    exact Pure.mprotect_aligned_len_eq hpg hlim
-  have hProtExt :
-      evalBinOp .ashr .w64 (evalBinOp .shl .w64 rb.x2 0x20#64) 0x20#64 = (prot32 rb).signExtend 64 :=
-    evalBinOp_sxtw32 rb.x2 (prot32 rb) hprot
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := svcSpec rb)
+    rw [hNeg4k]; exact Pure.mprotect_aligned_len_eq hpg hlim
+  have hProtExt : (rb.x2 <<< 32).sshiftRight 32 = (prot32 rb).signExtend 64 :=
+    sxtw32_eq rb.x2 (prot32 rb) hprot
+  refine wpOps_call_ret64_raw (spec := svcSpec rb)
     (F := ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64)
     (postBody := fun rv => ⌜rv = 0#64⌝ ∗ postR rb)
     (hCall := Or.inr ⟨rfl, rfl, rb, rfl⟩)
     (hPre := by
-      dsimp only [svcSpec]
-      dsimp_env
+      dsimp only [svcSpec]; dsimp_env
       rw [hLenAl, hAddrAl, hProtExt]
+      simp only [allocaRes]
       refine Entails.trans (Q := preR rb ∗ ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64)
         (by sep_perm) ?_
-      exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, rfl⟩ (Entails.refl _)))
+      exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, trivial⟩ (Entails.refl _)))
     (hPost := fun rv => by
       dsimp only [svcSpec]
       refine pure_sepConj_elim_left fun hrv => ?_
@@ -864,18 +931,16 @@ theorem mprotect_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlaceme
       dsimp only [svcSpec]
       refine pure_sepConj_elim_left fun h0 => False.elim (hne 0#64 h0))
     fun rv => ?_
-  change ((⌜rv = 0#64⌝ ∗ postR rb) ∗ ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64) ⊢ _
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun hrv => ?_
   subst hrv
   -- Call 1 3 (`__syscall_ret` fast path on `0#64`)
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := syscallRet_ok_v4Spec)
+  refine wpOps_call_ret64_raw (spec := syscallRet_ok_v4Spec)
     (F := ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postR rb)
     (postBody := fun rv => ⌜rv = 0#64⌝)
     (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
     (hPre := by
-      dsimp only [syscallRet_ok_v4Spec]
-      dsimp_env
+      dsimp only [syscallRet_ok_v4Spec]; dsimp_env
       refine Entails.trans (by sep_perm :
         (postR rb ∗ ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64) ⊢
         emp ∗ (ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postR rb)) ?_
@@ -889,12 +954,11 @@ theorem mprotect_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlaceme
       dsimp only [syscallRet_ok_v4Spec]
       exact pure_elim fun h0 => False.elim (hne 0#64 h0))
     fun rv => ?_
-  dsimp only [wpOps]
-  refine wpTerm_ret_bupd_erased (A := arm64V4Arch) ?_
   refine pure_sepConj_elim_left fun hrv => ?_
   subst hrv
-  dsimp only [allocaRes, allocaResAux]
+  dsimp only [wpOps, wpTerm, allocaRes, allocaResAux]
   dsimp_env
+  refine Entails.trans ?_ (bupd_intro _)
   refine Entails.trans (by sep_perm :
     (ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postR rb) ⊢
     emp ∗ (ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postR rb)) ?_
@@ -1055,31 +1119,27 @@ theorem munmap_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
     hLower ?_
   intro tp rb ab hφ
   rw [readCallConvArgs_cc2_1]
-  dsimp only [munmap_l2, allocaRes, wpFnTerm]
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
+  prog_enter
+  prog_steps
   -- Call 0 0 (`__vm_wait`)
-  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := dummyNoop_v4Spec) (F := preR rb) (postBody := emp)
+  refine wpOps_call_void_raw (spec := dummyNoop_v4Spec) (F := preR rb) (postBody := emp)
     (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
     (hPre := by
-      dsimp only [dummyNoop_v4Spec]
-      dsimp_env
+      dsimp only [dummyNoop_v4Spec]; dsimp_env
+      simp only [allocaRes]
       refine Entails.trans (by sep_perm : (preR rb ∗ emp) ⊢ emp ∗ preR rb) ?_
       exact sepConj_mono_left _ (pure_intro trivial))
     (hPost := by dsimp only [dummyNoop_v4Spec]; exact pure_elim fun _ => Entails.refl emp)
     (hPostNonNil := fun _ _ => by dsimp only [dummyNoop_v4Spec]; exact pure_elim fun h => nomatch h) ?_
-  wp_erased_pure
+  prog_steps
   -- Call 2 1 (`SVC #0` `SYS_munmap`)
-  have hOr0 (x : BitVec 64) : evalBinOp .or .w64 0#64 x = x := BitVec.zero_or
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := svcSpec rb) (F := emp)
+  refine wpOps_call_ret64_raw (spec := svcSpec rb) (F := emp)
     (postBody := fun rv => ⌜rv = 0#64⌝ ∗ postR rb)
     (hCall := Or.inr (Or.inr ⟨rfl, rfl, rb, rfl⟩))
     (hPre := by
-      dsimp only [svcSpec]
-      dsimp_env
-      rw [hOr0, hOr0, hOr0, hOr0]
+      dsimp only [svcSpec]; dsimp_env
       refine Entails.trans (by sep_perm : (emp ∗ preR rb) ⊢ preR rb ∗ emp) ?_
-      exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, rfl⟩ (Entails.refl _)))
+      exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, trivial⟩ (Entails.refl _)))
     (hPost := fun rv => by
       dsimp only [svcSpec]
       refine pure_sepConj_elim_left fun hrv => ?_
@@ -1089,17 +1149,15 @@ theorem munmap_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
       dsimp only [svcSpec]
       exact pure_sepConj_elim_left fun h0 => False.elim (hne 0#64 h0))
     fun rv => ?_
-  change ((⌜rv = 0#64⌝ ∗ postR rb) ∗ emp) ⊢ _
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun hrv => ?_
   subst hrv
   -- Call 1 3 (`__syscall_ret` fast path on `0#64`)
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := syscallRet_ok_v4Spec) (F := postR rb)
+  refine wpOps_call_ret64_raw (spec := syscallRet_ok_v4Spec) (F := postR rb)
     (postBody := fun rv => ⌜rv = 0#64⌝)
     (hCall := Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
     (hPre := by
-      dsimp only [syscallRet_ok_v4Spec]
-      dsimp_env
+      dsimp only [syscallRet_ok_v4Spec]; dsimp_env
       refine Entails.trans (by sep_perm : (postR rb ∗ emp) ⊢ emp ∗ postR rb) ?_
       exact sepConj_mono_left _ (pure_intro ⟨0#64, rfl, by decide⟩))
     (hPost := fun rv => by
@@ -1111,12 +1169,11 @@ theorem munmap_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
       dsimp only [syscallRet_ok_v4Spec]
       exact pure_elim fun h0 => False.elim (hne 0#64 h0))
     fun rv => ?_
-  dsimp only [wpOps]
-  refine wpTerm_ret_bupd_erased (A := arm64V4Arch) ?_
   refine pure_sepConj_elim_left fun hrv => ?_
   subst hrv
-  dsimp only [allocaRes, allocaResAux]
+  dsimp only [wpOps, wpTerm, allocaRes, allocaResAux]
   dsimp_env
+  refine Entails.trans ?_ (bupd_intro _)
   refine Entails.trans (by sep_perm : postR rb ⊢ emp ∗ postR rb) ?_
   exact sepConj_mono_right _ (pure_sepConj_intro_left trivial (Entails.refl _))
 
@@ -1272,7 +1329,7 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
       pre := fun rb => ⌜φ rb⌝ ∗ preR rb ∗ ErrnoOwn
       post := abiSpec.post }
   have hSplitOk : AbiCallOk onExit (pl.atomAddr mremapAtom.id) ctx splitSpec := by
-    refine abiCallOk_of_v4_with_tpidr (cc := cc5_1) (fn := mremap_l2) (abiSpec := splitSpec)
+    refine abiCallOk_of_tpidr_with_pred (cc := cc5_1) (fn := mremap_l2) (abiSpec := splitSpec)
       (post := fun _ rb rets =>
         ⌜φ rb⌝ ∗ ErrnoOwn ∗
           ((∃ₛ r : BitVec 64, ⌜rets = [.int .w64 r]⌝ ∗ postOk rb r) ∨ₛ
@@ -1306,56 +1363,39 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
           exact hPostErr rb rb' hφ hr)
       hLower ?_
     intro tp rb ab
-    dsimp only [splitSpec, mremap_l2]
-    simp only [allocaRes, allocaResAux]
+    dsimp only [splitSpec]
+    simp only [allocaRes]
     refine Entails.trans (by sep_perm :
       ((⌜φ rb⌝ ∗ preR rb ∗ ErrnoOwn) ∗ (⌜(ab 0).toNat + 8 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 8 ∗ emp)) ⊢
       (⌜φ rb⌝ ∗ ⌜(ab 0).toNat + 8 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 8 ∗ preR rb ∗ ErrnoOwn))) ?_
     refine pure_sepConj_elim_left fun hφ => pure_sepConj_elim_left fun hab0 => ?_
     obtain ⟨hnew_lim, hflags⟩ := hFacts rb hφ
     rw [readCallConvArgs_cc5_1]
-    dsimp only [wpFnTerm]
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    refine wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := ab 0) ?_ ?_
-    · dsimp_env
-    dsimp_env
-    rw [val_encodeLE_w64]
-    change (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ preR rb ∗ ErrnoOwn) ⊢ _
-    wp_erased_pure
-    dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-      (by dsimp_env; exact ugt_off_max_false_of_le hnew_lim) ?_
+    prog_enter
+    prog_steps
+    -- Branch 0: `new_size > 0x7ffffffffffffffe` is false
+    prog_branch_false
     -- Block 1: check `MREMAP_FIXED` bit 1
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    have hNoFixed :
-        evalCmpPred .ne .w64 (evalBinOp .and .w64 ((rb.x3.truncate 32).zeroExtend 64) 2#64) 0#64 = false := by
-      rw [hflags]; decide
-    dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-      (by dsimp_env; exact hNoFixed) ?_
+    prog_steps
+    prog_branch_false
     -- Block 2: `sxtw x3, w19`, `svc #0`, `bl __syscall_ret`
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
+    prog_steps
     have hFlagsExt :
-        evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = 1#64 :=
-      evalBinOp_sxtw32_zext rb.x3 1#32 hflags
-    refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := svcSpec rb)
-      (F := ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ ErrnoOwn)
+        (((rb.x3.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = 1#64 :=
+      sxtw32_zext_eq rb.x3 1#32 hflags
+    rw [ptsTo_encodeLE_w64]
+    refine wpOps_call_ret64_raw (spec := svcSpec rb)
+      (F := ptsToU64 (ab 0) .full rb.x4 ∗ ErrnoOwn)
       (postBody := fun r =>
         (⌜r < syscallErrThreshold⌝ ∗ postOk rb r) ∨ₛ
         (⌜¬ r < syscallErrThreshold⌝ ∗ postErr rb))
       (hCall := Or.inr ⟨rfl, rfl, rb, rfl⟩)
       (hPre := by
-        dsimp only [svcSpec]
-        dsimp_env
+        dsimp only [svcSpec]; dsimp_env
         rw [hFlagsExt]
         refine Entails.trans (by sep_perm :
-          (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ preR rb ∗ ErrnoOwn) ⊢
-          preR rb ∗ (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ ErrnoOwn)) ?_
+          (ptsToU64 (ab 0) .full rb.x4 ∗ preR rb ∗ ErrnoOwn) ⊢
+          preR rb ∗ (ptsToU64 (ab 0) .full rb.x4 ∗ ErrnoOwn)) ?_
         exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, rfl⟩ (Entails.refl _)))
       (hPost := fun r => by
         dsimp only [svcSpec]
@@ -1368,23 +1408,20 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
           False.elim (hne r0 hr))
       fun r => ?_
     -- Split on success vs error BEFORE calling `__syscall_ret`
-    change (((⌜r < syscallErrThreshold⌝ ∗ postOk rb r) ∨ₛ (⌜¬ r < syscallErrThreshold⌝ ∗ postErr rb)) ∗
-      (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ ErrnoOwn)) ⊢ _
     rw [sepOr_sepConj_left]
     refine sepOr_elim ?_ ?_
     · -- Success branch: `r < syscallErrThreshold`
       rw [sepConj_assoc]
       refine pure_sepConj_elim_left fun hlt => ?_
-      refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := syscallRet_full_v4Spec)
-        (F := ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postOk rb r)
+      refine wpOps_call_ret64_raw (spec := syscallRet_full_v4Spec)
+        (F := ptsToU64 (ab 0) .full rb.x4 ∗ postOk rb r)
         (postBody := fun rv => ⌜rv = r⌝ ∗ ErrnoOwn)
         (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
         (hPre := by
-          dsimp only [syscallRet_full_v4Spec]
-          dsimp_env
+          dsimp only [syscallRet_full_v4Spec]; dsimp_env
           refine Entails.trans (by sep_perm :
-            (postOk rb r ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ ErrnoOwn) ⊢
-            ErrnoOwn ∗ (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postOk rb r)) ?_
+            (postOk rb r ∗ ptsToU64 (ab 0) .full rb.x4 ∗ ErrnoOwn) ⊢
+            ErrnoOwn ∗ (ptsToU64 (ab 0) .full rb.x4 ∗ postOk rb r)) ?_
           exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨r, rfl⟩ (Entails.refl _)))
         (hPost := fun rv => by
           dsimp only [syscallRet_full_v4Spec]
@@ -1398,21 +1435,17 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
           refine pure_sepConj_elim_left fun ⟨r0, _, hret⟩ =>
             False.elim (hne (if r0 < syscallErrThreshold then r0 else -1#64) hret))
         fun rv => ?_
-      dsimp only [wpOps]
-      refine wpTerm_ret_erased (A := arm64V4Arch) ?_
-      change ((⌜rv = r⌝ ∗ ErrnoOwn) ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postOk rb r) ⊢ _
       rw [sepConj_assoc]
       refine pure_sepConj_elim_left fun hrv => ?_
       subst rv
+      dsimp only [wpOps, wpTerm]
       dsimp_env
       refine Entails.trans (by sep_perm :
-        (ErrnoOwn ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postOk rb r) ⊢
-        ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ (ErrnoOwn ∗ postOk rb r)) ?_
+        (ErrnoOwn ∗ ptsToU64 (ab 0) .full rb.x4 ∗ postOk rb r) ⊢
+        ptsToU64 (ab 0) .full rb.x4 ∗ (ErrnoOwn ∗ postOk rb r)) ?_
       refine Entails.trans
-        (sepConj_mono (ptsTo_uninit_of_full (ab 0) (Arm64.leBytes64 rb.x4)) (bupd_intro _)) ?_
+        (sepConj_mono (AtomSep.ptsToU64_to_uninit (ab 0) rb.x4) (bupd_intro _)) ?_
       refine Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)
-      have hlen8 : (Arm64.leBytes64 rb.x4).length = 8 := rfl
-      rw [hlen8]
       refine Entails.trans (by sep_perm :
         (ptsToUninit (ab 0) 8 ∗ ErrnoOwn ∗ postOk rb r) ⊢
         (ptsToUninit (ab 0) 8 ∗ emp) ∗ (ErrnoOwn ∗ postOk rb r)) ?_
@@ -1424,16 +1457,15 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
     · -- Error branch: `¬ r < syscallErrThreshold`
       rw [sepConj_assoc]
       refine pure_sepConj_elim_left fun hnlt => ?_
-      refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := syscallRet_full_v4Spec)
-        (F := ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postErr rb)
+      refine wpOps_call_ret64_raw (spec := syscallRet_full_v4Spec)
+        (F := ptsToU64 (ab 0) .full rb.x4 ∗ postErr rb)
         (postBody := fun rv => ⌜rv = -1#64⌝ ∗ ErrnoOwn)
         (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
         (hPre := by
-          dsimp only [syscallRet_full_v4Spec]
-          dsimp_env
+          dsimp only [syscallRet_full_v4Spec]; dsimp_env
           refine Entails.trans (by sep_perm :
-            (postErr rb ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ ErrnoOwn) ⊢
-            ErrnoOwn ∗ (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postErr rb)) ?_
+            (postErr rb ∗ ptsToU64 (ab 0) .full rb.x4 ∗ ErrnoOwn) ⊢
+            ErrnoOwn ∗ (ptsToU64 (ab 0) .full rb.x4 ∗ postErr rb)) ?_
           exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨r, rfl⟩ (Entails.refl _)))
         (hPost := fun rv => by
           dsimp only [syscallRet_full_v4Spec]
@@ -1447,21 +1479,17 @@ theorem mremap_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : LinkPl
           refine pure_sepConj_elim_left fun ⟨r0, _, hret⟩ =>
             False.elim (hne (if r0 < syscallErrThreshold then r0 else -1#64) hret))
         fun rv => ?_
-      dsimp only [wpOps]
-      refine wpTerm_ret_erased (A := arm64V4Arch) ?_
-      change ((⌜rv = -1#64⌝ ∗ ErrnoOwn) ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postErr rb) ⊢ _
       rw [sepConj_assoc]
       refine pure_sepConj_elim_left fun hrv => ?_
       subst hrv
+      dsimp only [wpOps, wpTerm]
       dsimp_env
       refine Entails.trans (by sep_perm :
-        (ErrnoOwn ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ postErr rb) ⊢
-        ptsTo (ab 0) .full (Arm64.leBytes64 rb.x4) ∗ (ErrnoOwn ∗ postErr rb)) ?_
+        (ErrnoOwn ∗ ptsToU64 (ab 0) .full rb.x4 ∗ postErr rb) ⊢
+        ptsToU64 (ab 0) .full rb.x4 ∗ (ErrnoOwn ∗ postErr rb)) ?_
       refine Entails.trans
-        (sepConj_mono (ptsTo_uninit_of_full (ab 0) (Arm64.leBytes64 rb.x4)) (bupd_intro _)) ?_
+        (sepConj_mono (AtomSep.ptsToU64_to_uninit (ab 0) rb.x4) (bupd_intro _)) ?_
       refine Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)
-      have hlen8 : (Arm64.leBytes64 rb.x4).length = 8 := rfl
-      rw [hlen8]
       refine Entails.trans (by sep_perm :
         (ptsToUninit (ab 0) 8 ∗ ErrnoOwn ∗ postErr rb) ⊢
         (ptsToUninit (ab 0) 8 ∗ emp) ∗ (ErrnoOwn ∗ postErr rb)) ?_
@@ -1677,60 +1705,38 @@ theorem mmap_anon_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : Lin
   intro tp rb ab hφ
   obtain ⟨hx0, hlen_lim, hprot, hflg, hfd, hoff⟩ := hFacts rb hφ
   rw [readCallConvArgs_cc6_1]
-  dsimp only [mmapAnon_l2, allocaRes, wpFnTerm]
   -- Block 0: check `off & 0xfff == 0`
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
-  have hOffAligned : evalCmpPred .ne .w64 (evalBinOp .and .w64 rb.x5 0xfff#64) 0#64 = false := by
-    rw [hoff]; decide
-  dsimp only [wpOps]
-  refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-    (by dsimp_env; exact hOffAligned) ?_
+  prog_enter
+  prog_steps
+  prog_branch_false
   -- Block 1: check `len <= 0x7ffffffffffffffe`
-  dsimp_env
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
-  dsimp only [wpOps]
-  refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-    (by dsimp_env; exact ugt_off_max_false_of_le hlen_lim) ?_
+  prog_steps
+  prog_branch_false
   -- Block 2: zero-extend `w3, w2, w4`, check `MAP_FIXED` bit 4 = 0
-  dsimp_env
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
-  have hNoFixed :
-      evalCmpPred .ne .w64 (evalBinOp .and .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x10#64) 0#64 = false := by
-    rcases hflg with h | h <;> rw [h] <;> decide
-  dsimp only [wpOps]
-  refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-    (by dsimp_env; exact hNoFixed) ?_
+  prog_steps
+  prog_branch_false
   -- Block 3: sign-extend `prot, fd, flags`, `svc #0`, check `!(addr == 0 && base + 1 == 0)`
-  dsimp_env
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-  wp_erased_pure
-  have hAddr0 : evalBinOp .or .w64 0#64 (evalBinOp .or .w64 0#64 rb.x0) = 0#64 := by
-    rw [hx0]; decide
+  prog_steps
   have hProtExt :
-      evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x2.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 =
-        prot32.signExtend 64 :=
-    evalBinOp_sxtw32_zext rb.x2 prot32 hprot
+      (((rb.x2.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = prot32.signExtend 64 :=
+    sxtw32_zext_eq rb.x2 prot32 hprot
   have hFdExt :
-      evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x4.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 =
-        -1#64 :=
-    evalBinOp_sxtw32_zext rb.x4 0xffffffff#32 hfd
+      (((rb.x4.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = -1#64 :=
+    sxtw32_zext_eq rb.x4 0xffffffff#32 hfd
   have hFlgExt :
-      evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = 0x22#64 ∨
-      evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = 0x20022#64 := by
+      (((rb.x3.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = 0x22#64 ∨
+      (((rb.x3.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = 0x20022#64 := by
     rcases hflg with h | h
-    · left; exact evalBinOp_sxtw32_zext rb.x3 0x22#32 h
-    · right; exact evalBinOp_sxtw32_zext rb.x3 0x20022#32 h
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := svcSpec rb) (F := emp)
+    · left; exact sxtw32_zext_eq rb.x3 0x22#32 h
+    · right; exact sxtw32_zext_eq rb.x3 0x20022#32 h
+  refine wpOps_call_ret64_raw (spec := svcSpec rb) (F := emp)
     (postBody := fun base =>
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat ≤ USER_VA_LIMIT⌝ ∗ postR rb base)
     (hCall := Or.inr ⟨rfl, rfl, rb, rfl⟩)
     (hPre := by
-      dsimp only [svcSpec]
-      dsimp_env
-      rw [hAddr0, hProtExt, hFdExt, hoff]
+      dsimp only [svcSpec]; dsimp_env
+      rw [hx0, hProtExt, hFdExt, hoff]
+      simp only [allocaRes]
       exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, _, hFlgExt, rfl⟩ (Entails.refl _)))
     (hPost := fun base => by
       dsimp only [svcSpec]
@@ -1742,33 +1748,25 @@ theorem mmap_anon_v4_generic_offMax {onExit : ProcessOutcome → Prop} (pl : Lin
       refine sepExists_elim fun b0 => pure_sepConj_elim_left fun ⟨hb, _, _⟩ =>
         False.elim (hne b0 hb))
     fun base => ?_
-  change ((⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat ≤ USER_VA_LIMIT⌝ ∗ postR rb base) ∗ emp) ⊢ _
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun ⟨hmin, hlim⟩ => ?_
   have ⟨hlt_err, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin hlim
-  wp_erased_pure
-  dsimp only [wpOps]
-  refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-    (by
-      dsimp_env
-      have hEq0 : (base + 1#64 == 0#64) = false := beq_false_of_ne hne_neg1
-      cases evalCmpPred .eq .w64 (evalBinOp .or .w64 0#64 rb.x0) 0#64 <;> simp [hEq0]) ?_
+  prog_steps
+  prog_branch_false
   -- Block 5: tail call `__syscall_ret(base)`
-  dsimp_env
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
+  prog_enter
   dsimp only [wpOps]
-  refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := syscallRet_ok_v4Spec) (F := postR rb base)
+  refine wpTerm_tailCall_raw (spec := syscallRet_ok_v4Spec) (F := postR rb base)
     (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
     (hPre := by
-      dsimp only [syscallRet_ok_v4Spec]
-      dsimp_env
+      dsimp only [syscallRet_ok_v4Spec]; dsimp_env
       refine Entails.trans (by sep_perm : (postR rb base ∗ emp) ⊢ emp ∗ postR rb base) ?_
       exact sepConj_mono_left _ (pure_intro ⟨base, rfl, hlt_err⟩))
     fun rets => ?_
   refine Entails.trans ?_ (bupd_intro _)
-  dsimp only [syscallRet_ok_v4Spec]
-  dsimp_env
+  dsimp only [syscallRet_ok_v4Spec]; dsimp_env
   refine pure_sepConj_elim_left fun hrets => ?_
+  simp only [allocaRes]
   refine Entails.trans (by sep_perm : postR rb base ⊢ emp ∗ postR rb base) ?_
   refine sepConj_mono_right _ ?_
   refine Entails.trans ?_ (sepExists_intro _ base)
@@ -1978,7 +1976,7 @@ private def checkMmapFixedNoRelocStep (cc : CallConv Arm64Loc) (localBaseOff? : 
         some (st', eaOff :: (eaOff + 8) :: freeSlots, remOps)
       else none
   | none =>
-  if insnPcIrrel insn then
+  if insnPcIrrel insn && AtomSep.instrSupportedBy .baseline insn then
     match findArm64InsnSplit .erased cc 0#64 insn st remOps with
     | some (st', _ops1, ops2) => some (st', freeSlots, ops2)
     | none =>
@@ -3996,7 +3994,10 @@ private theorem checkMmapFixedBlockInsns_sound
                           simp only [hEpi] at hStepChk
                           -- 3. Standard insn or extended mem insn
                           split at hStepChk
-                          · rename_i hPcIrr
+                          · rename_i hPcCpu
+                            have hPcIrr : insnPcIrrel insn = true := (Bool.and_eq_true _ _).mp hPcCpu |>.1
+                            have hCpuBase : AtomSep.instrSupportedBy .baseline insn = true :=
+                              (Bool.and_eq_true _ _).mp hPcCpu |>.2
                             cases hStd : findArm64InsnSplit .erased cc6_1 0#64 insn st remOps with
                             | some tup =>
                                 rcases tup with ⟨st1, ops1, ops2⟩
@@ -4015,6 +4016,7 @@ private theorem checkMmapFixedBlockInsns_sound
                                   | _ => exact hChk1
                                 have hSim := checkArm64Insn_sound .erased (effErased ∗ ctx) cc6_1
                                   (base + BitVec.ofNat 64 curOff) insn st st1 ops1 hChkPc
+                                  (fun h => by rw [hCpuBase] at h; cases h)
                                   envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
                                   (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp }
                                     fs.ab (fun out _ => onExit out) ops2 env' (fun env'' =>
@@ -4677,187 +4679,91 @@ theorem mmap_fixed_v4_generic {onExit : ProcessOutcome → Prop} (pl : LinkPlace
     have ⟨hlt_err, hne0, _⟩ := Pure.user_va_mmap_facts hmin
       (Nat.le_trans (Nat.le_add_right _ _) hlim)
     rw [readCallConvArgs_cc6_1]
-    dsimp only [mmapFixed_l2, wpFnTerm]
-    simp only [allocaRes, allocaResAux]
+    simp only [allocaRes]
     refine Entails.trans (by sep_perm :
       (preR rb ∗ ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16 ∗ emp) ⊢
       ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 16 ∗ preR rb)) ?_
     refine pure_sepConj_elim_left fun hab16 => ?_
+    have hlen_offMax : rb.x1.toNat ≤ 0x7ffffffffffffffe :=
+      Pure.le_off_max_of_le_user_va hlen_lim
     -- Block 0: check `off & 0xfff != 0`
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    have hOffOk : evalCmpPred .ne .w64 (evalBinOp .and .w64 rb.x5 0xfff#64) 0#64 = false := by
-      rw [hoff]; decide
-    dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-      (by dsimp_env; exact hOffOk) ?_
+    prog_enter
+    prog_steps
+    prog_branch_false
     -- Block 1: check `len > 0x7ffffffffffffffe`
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-      (by dsimp_env; exact ugt_off_max_false hlen_lim) ?_
+    prog_steps
+    prog_branch_false
     -- Block 2: check `MAP_FIXED` bit 4 (TAKEN -> Block 8!)
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    have hFixedT :
-        evalCmpPred .ne .w64 (evalBinOp .and .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x10#64) 0#64 = true := by
-      rw [hflg]; decide
-    dsimp only [wpOps]
-    refine wpTerm_condBr_true_erased (A := arm64V4Arch)
-      (by dsimp_env; exact hFixedT) ?_
+    prog_steps
+    prog_branch_true
     -- Block 8: spill `x1, x5` to `ab 0`, `bl __vm_wait`, reload `x1, x5`, `b 3`
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
     have hSplit16 : ptsToUninit (ab 0) 16 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8) := by
       have h16 : (16 : Nat) = 8 + 8 := rfl
       rw [h16, ptsToUninit_add (by omega)]
     rw [hSplit16]
-    refine Entails.trans (by sep_perm :
-      ((ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8) ∗ preR rb) ⊢
-      ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ preR rb) ?_
-    wp_erased_pure
-    refine wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := ab 0) ?_ ?_
-    · dsimp_env
-    dsimp_env
-    rw [val_encodeLE_w64]
-    change (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ preR rb) ⊢ _
-    wp_erased_pure
-    refine Entails.trans (by sep_perm :
-      (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ preR rb) ⊢
-      ptsToUninit (ab 0 + 8#64) 8 ∗ ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ preR rb) ?_
-    refine wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := ab 0 + 8#64) ?_ ?_
-    · dsimp_env
-    dsimp_env
-    rw [val_encodeLE_w64]
-    change (ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ∗
-      ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ preR rb) ⊢ _
-    -- Lift the 2-slot spill alloca + `preR rb` into `Shallow` `WorldState SepProp`
-    let o0 : Origin := ⟨.mut, ⟨ab 0, 8⟩⟩
-    let o1 : Origin := ⟨.mut, ⟨ab 0 + 8#64, 8⟩⟩
-    let stSpill : MemState := memState2 o0 (Arm64.leBytes64 rb.x1) o1 (Arm64.leBytes64 rb.x5)
-    let wSpill : WorldState SepProp := ⟨stSpill, preR rb⟩
-    have hWsSpill : wSpill.mem.WellSized := by
-      refine memStateOfEntries_wellSized _ fun i o bs hi => ?_
-      match i with
-      | 0 => simp at hi; rcases hi with ⟨rfl, rfl⟩; rfl
-      | 1 => simp at hi; rcases hi with ⟨rfl, rfl⟩; rfl
-      | _ + 2 => simp at hi
-    have hNw0 : o0.ext.NoWrap := by
-      show (ab 0).toNat + 8 ≤ 2 ^ 64; omega
-    have hNw1 : o1.ext.NoWrap := by
-      show (ab 0 + 8#64).toNat + 8 ≤ 2 ^ 64
-      have h8 : (ab 0 + 8#64).toNat = (ab 0).toNat + 8 := by
-        rw [BitVec.toNat_add]; change ((ab 0).toNat + 8) % 2 ^ 64 = _; omega
-      omega
-    refine Entails.trans (by
-      change (ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ∗
-        ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ preR rb) ⊢
-        ((ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗
-          ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ∗ emp) ∗ preR rb) ∗ emp
-      sep_perm :
-      (ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ∗
-        ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗ preR rb) ⊢
-      (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep wSpill ∗ emp)) ?_
-    refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := wSpill)
-      (spec := dummyNoop_v4Spec)
-      (F' := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep wSpill)
+    prog_steps
+    rw [ptsTo_encodeLE_w64, ptsTo_encodeLE_w64]
+    refine wpOps_call_void_raw (spec := dummyNoop_v4Spec)
+      (F := ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full rb.x5 ∗ preR rb)
+      (postBody := emp)
       (hCall := Or.inl ⟨rfl, rfl, rfl⟩)
       (hPre := by
         dsimp only [dummyNoop_v4Spec]; dsimp_env
-        refine Entails.trans (by sep_perm : _ ⊢ emp ∗ _) ?_
+        refine Entails.trans (by sep_perm :
+          _ ⊢ emp ∗ (ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full rb.x5 ∗ preR rb)) ?_
         exact sepConj_mono_left _ (pure_intro trivial))
-      fun rets => ?_
-    dsimp only [dummyNoop_v4Spec]
-    refine pure_sepConj_elim_left fun hrets => ?_
-    subst hrets
-    dsimp only [List.reverse_nil, List.nil_append]
-    refine Entails.trans (by sep_perm :
-      Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep wSpill ⊢
-      Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep wSpill ∗ emp) ?_
-    wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := wSpill)
-      (oid := 0) (o := o0) (off := 0) (hO := rfl) (hNw := hNw0) (hWs := hWsSpill)
-      (hAddr := by simp [envGet, Val.as64, o0, BitVec.add_zero]) (hBnd := Nat.le_refl 8) ?_
-    have hLoad0 : wSpill.mem.loadVal .w64 ⟨0, 0, MemW.w64.bytes⟩ = .int .w64 rb.x1 := by
-      simp only [MemState.loadVal, MemState.readSlice, wSpill, stSpill, memState2, memStateOfEntries,
-        MemW.bytes, List.getElem?_cons_zero, List.drop_zero]
-      rw [List.take_of_length_le (by simp), val_decodeLE_w64]
-    rw [hLoad0]
-    wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := wSpill)
-      (oid := 1) (o := o1) (off := 0) (hO := rfl) (hNw := hNw1) (hWs := hWsSpill)
-      (hAddr := by simp [envGet, Val.as64, evalBinOp, o1, BitVec.add_zero]) (hBnd := Nat.le_refl 8) ?_
-    have hLoad1 : wSpill.mem.loadVal .w64 ⟨1, 0, MemW.w64.bytes⟩ = .int .w64 rb.x5 := by
-      simp only [MemState.loadVal, MemState.readSlice, wSpill, stSpill, memState2, memStateOfEntries,
-        MemW.bytes, List.getElem?_cons_succ, List.getElem?_cons_zero, List.drop_zero]
-      rw [List.take_of_length_le (by simp), val_decodeLE_w64]
-    rw [hLoad1]
-    dsimp only [wpOps]
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    -- Block 3: `sxtw` prot/flags/fd, `svc #0` SYS_mmap, check return value
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
-    wp_erased_pure
-    have hAddrEq : evalBinOp .or .w64 0#64 (evalBinOp .or .w64 0#64 rb.x0) = rb.x0 := by
-      simp [evalBinOp, BitVec.zero_or]
+      (hPost := by dsimp only [dummyNoop_v4Spec]; exact pure_elim fun _ => Entails.refl emp)
+      (hPostNonNil := fun _ _ => by dsimp only [dummyNoop_v4Spec]; exact pure_elim fun h => nomatch h) ?_
+    -- Reload `x1` and `x5`, branch to Block 3, sign-extend prot/flags/fd, `svc #0` SYS_mmap
+    prog_steps
     have hProtExt :
-        evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x2.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = 0#64 :=
-      evalBinOp_sxtw32_zext rb.x2 0#32 hprot
+        (((rb.x2.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = 0#64 :=
+      sxtw32_zext_eq rb.x2 0#32 hprot
     have hFlgExt :
-        evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x3.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = 0x32#64 :=
-      evalBinOp_sxtw32_zext rb.x3 0x32#32 hflg
+        (((rb.x3.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = 0x32#64 :=
+      sxtw32_zext_eq rb.x3 0x32#32 hflg
     have hFdExt :
-        evalBinOp .ashr .w64 (evalBinOp .shl .w64 ((rb.x4.truncate 32).zeroExtend 64) 0x20#64) 0x20#64 = -1#64 :=
-      evalBinOp_sxtw32_zext rb.x4 0xffffffff#32 hfd
-    refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := wSpill)
-      (spec := svcSpec rb)
-      (F' := Shallow.interp (L := arm64V4Arch.logic) stSpill)
+        (((rb.x4.truncate 32).zeroExtend 64) <<< 32).sshiftRight 32 = -1#64 :=
+      sxtw32_zext_eq rb.x4 0xffffffff#32 hfd
+    refine wpOps_call_ret64_raw (spec := svcSpec rb)
+      (F := ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full rb.x5)
+      (postBody := fun rv => ⌜rv = rb.x0⌝ ∗ postR rb)
       (hCall := Or.inr (Or.inr ⟨rfl, rfl, rb, rfl⟩))
       (hPre := by
         dsimp only [svcSpec]; dsimp_env
-        rw [hAddrEq, hProtExt, hFlgExt, hFdExt, hoff]
-        refine Entails.trans (by
-          rw [shallow_interpWorld_sep]; sep_perm :
-          (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep wSpill ∗ emp) ⊢
-          preR rb ∗ Shallow.interp (L := arm64V4Arch.logic) stSpill) ?_
+        rw [hProtExt, hFlgExt, hFdExt, hoff]
+        refine Entails.trans (by sep_perm :
+          _ ⊢ preR rb ∗ (ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full 0#64)) ?_
         exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hφ, rfl⟩ (Entails.refl _)))
-      fun rets => ?_
-    dsimp only [svcSpec]
+      (hPost := fun rv => by
+        dsimp only [svcSpec]
+        refine pure_sepConj_elim_left fun hrv => ?_
+        have hx0 : rv = rb.x0 := by simpa using hrv
+        exact pure_sepConj_intro_left hx0 (Entails.refl _))
+      (hPostOther := fun rets hne => by
+        dsimp only [svcSpec]
+        exact pure_sepConj_elim_left fun h0 => False.elim (hne rb.x0 h0))
+      fun rv => ?_
     rw [sepConj_assoc]
-    refine pure_sepConj_elim_left fun hrets => ?_
-    subst hrets
-    simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-    wp_erased_pure
-    dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-      (by
-        dsimp_env
-        have hOr : evalBinOp .or .w64 0#64 rb.x0 = rb.x0 := by simp [evalBinOp, BitVec.zero_or]
-        simp [hOr, hne0]) ?_
+    refine pure_sepConj_elim_left fun hrv => ?_
+    subst hrv
+    prog_steps
+    prog_branch_false
     -- Block 5: degrade the 16-byte alloca back to `ptsToUninit (ab 0) 16` via `bupd` and tail-call `__syscall_ret`
-    dsimp_env
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
+    prog_enter
     dsimp only [wpOps]
-    refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := retWithAlloca ab) (F := postR rb)
+    refine wpTerm_tailCall_raw (spec := retWithAlloca ab) (F := postR rb)
       (hCall := Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
       (hPre := by
         dsimp only [retWithAlloca, syscallRet_ok_v4Spec]; dsimp_env
-        have h1 : ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ⊢ |==> ptsToUninit (ab 0) 8 := by
-          simpa using ptsTo_uninit_of_full (ab 0) (Arm64.leBytes64 rb.x1)
-        have h2 : ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ⊢ |==> ptsToUninit (ab 0 + 8#64) 8 := by
-          simpa using ptsTo_uninit_of_full (ab 0 + 8#64) (Arm64.leBytes64 rb.x5)
-        refine Entails.trans (by
-          change (postR rb ∗ (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗
-            ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5) ∗ emp)) ⊢ _
-          sep_perm :
-          (postR rb ∗ Shallow.interp (L := arm64V4Arch.logic) stSpill) ⊢
-          (ptsTo (ab 0) .full (Arm64.leBytes64 rb.x1) ∗
-           ptsTo (ab 0 + 8#64) .full (Arm64.leBytes64 rb.x5)) ∗ postR rb) ?_
+        refine Entails.trans (by sep_perm :
+          (postR rb ∗ ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full rb.x5) ⊢
+          (ptsToU64 (ab 0) .full rb.x1 ∗ ptsToU64 (ab 0 + 8#64) .full rb.x5) ∗ postR rb) ?_
         refine sepConj_mono_left _ ?_
-        refine Entails.trans (Entails.trans (sepConj_mono h1 h2) (bupd_sepConj _ _)) (bupd_mono ?_)
+        refine Entails.trans
+          (Entails.trans (sepConj_mono (AtomSep.ptsToU64_to_uninit (ab 0) rb.x1)
+            (AtomSep.ptsToU64_to_uninit (ab 0 + 8#64) rb.x5)) (bupd_sepConj _ _))
+          (bupd_mono ?_)
         simp only [allocaRes, allocaResAux]
         rw [← hSplit16]
         refine Entails.trans (by sep_perm :

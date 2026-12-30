@@ -68,8 +68,8 @@ public section
 #derive_abi_frames madviseWipeOnForkSpec
 
 /-- `madvise(addr, len, advice)` for any behavioral/hugepage/coredump/keeponfork noop hint
-    (`isMadviseNoopHint (advice.zeroExtend 64) = true`) on an owned mapped region `P`: returns `0`
-    and preserves `P`. -/
+    (`isMadviseNoopHint (advice.zeroExtend 64) = true`) on an owned anonymous mapped region `P`:
+    returns `0` and preserves `P ∗ anonRange addr (Arm64.pageAlignUp len)`. -/
 @[expose] def madviseNoopSpec (addr : BitVec 64) (len : Nat) (advice : BitVec 32) (P : SepProp) :
     AbiSpec where
   stackNeed := 0
@@ -77,9 +77,10 @@ public section
     ⌜rb.x0 = addr ∧ rb.x1 = BitVec.ofNat 64 len ∧ rb.x2.truncate 32 = advice ∧
       isMadviseNoopHint (advice.zeroExtend 64) = true ∧
       addr.toNat % PAGE_SIZE = 0 ∧ 0 < len ∧ len < 2 ^ 64 ∧
-      addr.toNat + Arm64.pageAlignUp len ≤ USER_VA_LIMIT⌝ ∗ P
+      addr.toNat + Arm64.pageAlignUp len ≤ USER_VA_LIMIT⌝ ∗
+    P ∗ anonRange addr (Arm64.pageAlignUp len)
   post := fun _ rb' =>
-    ⌜rb'.x0 = 0#64⌝ ∗ P
+    ⌜rb'.x0 = 0#64⌝ ∗ P ∗ anonRange addr (Arm64.pageAlignUp len)
 
 #derive_abi_frames madviseNoopSpec
 

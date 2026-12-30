@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.InitLibcV4
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
@@ -22,11 +22,9 @@ import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
 import ProofLib.Arm64.Core.ObjUnit
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomRules
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 /-!
 # ProofLib V4 Cert 1 + Cert 2 Lowering for `__init_libc` (`init_libcAtom`)
@@ -374,7 +372,7 @@ private def segCheckBlockInsns (hints : MuslAtomHints) (retFreeSlots : List Int)
                                   decide (st.spOffset % 16 = 0) &&
                                   segCheckBlockInsns hints retFreeSlots term n (curOff + 4) st' (eaOff :: freeSlots) remOps
                               | none =>
-                                  if insnPcIrrel insn then
+                                  if insnPcIrrel insn && AtomSep.instrSupportedBy .baseline insn then
                                     match findArm64InsnSplit .erased cc2_0 0#64 insn st remOps with
                                     | some (st', _, opsRest) =>
                                         segCheckBlockInsns hints retFreeSlots term n (curOff + 4) st' freeSlots opsRest
@@ -2154,7 +2152,10 @@ private theorem segBlockInsns_sound {onExit : ProcessOutcome → Prop}
                               | none =>
                                   simp only [hLdr] at hChk
                                   split at hChk
-                                  · rename_i hPcIrr
+                                  · rename_i hPcCpu
+                                    have hPcIrr : insnPcIrrel insn = true := (Bool.and_eq_true _ _).mp hPcCpu |>.1
+                                    have hCpuBase : AtomSep.instrSupportedBy .baseline insn = true :=
+                                      (Bool.and_eq_true _ _).mp hPcCpu |>.2
                                     cases hSplit : findArm64InsnSplit .erased cc2_0 0#64 insn st remOps with
                                     | some r =>
                                         rcases r with ⟨st', ops1, opsRest⟩
@@ -2165,6 +2166,7 @@ private theorem segBlockInsns_sound {onExit : ProcessOutcome → Prop}
                                           exact hInsn0
                                         have hSimInsn := checkArm64Insn_sound .erased (effErased ∗ ctx) cc2_0
                                           (base + BitVec.ofNat 64 curOff) insn st st' ops1 hInsnPc
+                                          (fun h => by rw [hCpuBase] at h; cases h)
                                           envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
                                           (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                             (fun out _ => onExit out) opsRest env' termK)

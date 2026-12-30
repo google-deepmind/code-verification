@@ -10,17 +10,18 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Placement
 public import ProofLib.X86.Object.ObjUnit
-public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
 public import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
-public import VerifiedLibraries.RustStdX86.Proofs.OnceLockInit
 public import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.TlsGd
-public import VerifiedLibraries.RustStdX86.Proofs.DropHandler
+public import VerifiedLibraries.RustStdX86.Proofs.DropHandlerDefs
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartDefs
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupBase
+
+import ProofLib.X86.Lowering.Placement
+import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
+import VerifiedLibraries.RustStdX86.Proofs.OnceLockInit
 
 import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupSwap
 import ProofLib.X86.Lowering.CertReloc
@@ -40,8 +41,6 @@ Splits the warm-path `rt::cleanup` closure proof into 3 framed, minimal-footprin
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 800000
-set_option maxRecDepth 32000
 
 namespace VerifiedLibraries.RustStdX86
 
@@ -81,7 +80,7 @@ private theorem rc_warm_lock_a8 {runCfg : RunCfg} {pl : LinkPlacement}
         X86.codeAt base slice ∗ X86.regsOwn rbb7 ∗
         X86.ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 1#32) := by
   intro base
-  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide
+  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide +kernel
   have hcode : ∀ off len sub,
       sliceHasNoReloc rtCleanupClosureAtom.relocs off len = true →
       off + len ≤ 0x182 →
@@ -93,13 +92,13 @@ private theorem rc_warm_lock_a8 {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0xb9#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rcx) (rb := rb59)
     (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at ha8
-  refine step_bind_lsd (step_with_code (hcode 0xa8 5 _ (by decide) (by decide) (by decide)) ha8) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xa8 5 _ (by decide) (by decide +kernel) (by decide +kernel)) ha8) (by sep_perm) ?_
   rw [show base + 0xa8#64 + BitVec.ofNat 64 5 = base + 0xad#64 by rw [BitVec.add_assoc]; rfl]
   let rbad := rb59.writeReg64 .rcx 1#64
   -- 0xad (2B): xor eax, eax
   have had := step_xor_reg32_self (cfg := runCfg) (pc := base + 0xad#64)
     (bs := [0x31#8, 0xc0#8]) (r := .rax) (rb := rbad) (hNoExt _) (by simp) (by simp) rfl
-  refine step_bind_exists_lsd (hcode 0xad 2 _ (by decide) (by decide) (by decide)) had (by sep_perm) fun rbaf hAgaf => ?_
+  refine step_bind_exists_lsd (hcode 0xad 2 _ (by decide) (by decide +kernel) (by decide +kernel)) had (by sep_perm) fun rbaf hAgaf => ?_
   dsimp only [List.length]; rw [show base + 0xad#64 + BitVec.ofNat 64 2 = base + 0xaf#64 by rw [BitVec.add_assoc]; rfl]
   have hRegaf : ∀ r, rbaf.readReg64 r = (rbad.writeReg64 .rax 0#64).readReg64 r :=
     fun r => (readReg64_of_agree0_lsd hAgaf r).symm
@@ -131,7 +130,7 @@ private theorem rc_warm_lock_a8 {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .ne rbb7.rflags = false by simp [evalCond, hZfb7], ite_eq_right (by decide)] at hb7
   dsimp only [List.length] at hb7
-  refine step_bind_lsd (step_with_code (hcode 0xb7 6 _ (by decide) (by decide) (by decide)) hb7) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xb7 6 _ (by decide) (by decide +kernel) (by decide +kernel)) hb7) (by sep_perm) ?_
   rw [show base + 0xb7#64 + BitVec.ofNat 64 6 = base + 0xbd#64 by rw [BitVec.add_assoc]; rfl]
   refine X86.Reaches.mono_pre ?_ (X86.Reaches.refl runCfg (base + 0xbd#64) _)
   refine X86.Entails.trans ?_ (X86.sepExists_intro _ rbb7)
@@ -167,7 +166,7 @@ private theorem rc_warm_lock_47 {runCfg : RunCfg} {pl : LinkPlacement}
         X86.ptsToU64 tlsIdSlotAddr .full tidFin ∗
         X86.ptsToU64 (stdoutGlobalAddr pl) .full 0#64) := by
   intro base
-  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide
+  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide +kernel
   have hcode : ∀ off len sub,
       sliceHasNoReloc rtCleanupClosureAtom.relocs off len = true →
       off + len ≤ 0x182 →
@@ -180,14 +179,14 @@ private theorem rc_warm_lock_47 {runCfg : RunCfg} {pl : LinkPlacement}
     (q := .full) (v := tidFin) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at h47
   rw [show rb47.readReg64 .rax + 0#64 = tlsIdSlotAddr by simp [hRax47]] at h47
-  refine step_bind_lsd (step_with_code (hcode 0x47 3 _ (by decide) (by decide) (by decide)) h47) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x47 3 _ (by decide) (by decide +kernel) (by decide +kernel)) h47) (by sep_perm) ?_
   rw [show base + 0x47#64 + BitVec.ofNat 64 3 = base + 0x4a#64 by rw [BitVec.add_assoc]; rfl]
   let rb4a := rb47.writeReg64 .rdx tidFin
   -- 0x4a (3B): test rdx, rdx
   have h4a := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x4a#64)
     (bs := [0x48#8, 0x85#8, 0xd2#8]) (r1 := .rdx) (r2 := .rdx) (rb := rb4a)
     (hNoExt _) (by simp) (by simp) rfl
-  refine step_bind_exists_lsd (hcode 0x4a 3 _ (by decide) (by decide) (by decide)) h4a (by sep_perm) fun rb4d hAg4d => ?_
+  refine step_bind_exists_lsd (hcode 0x4a 3 _ (by decide) (by decide +kernel) (by decide +kernel)) h4a (by sep_perm) fun rb4d hAg4d => ?_
   dsimp only [List.length]; rw [show base + 0x4a#64 + BitVec.ofNat 64 3 = base + 0x4d#64 by rw [BitVec.add_assoc]; rfl]
   have hReg4d : ∀ r, rb4d.readReg64 r = rb4a.readReg64 r := fun r => (readReg64_of_agree0_lsd hAg4d r).symm
   have hDf4d : rb4d.rflags.df = false := by rw [← rflags_df_of_agree_af_lsd hAg4d]; exact hDf47
@@ -201,7 +200,7 @@ private theorem rc_warm_lock_47 {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x74#8, 0x1f#8]) (rb := rb4d) (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .e rb4d.rflags = false by simp [evalCond, hZf4d], ite_eq_right (by decide)] at h4d
   dsimp only [List.length] at h4d
-  refine step_bind_lsd (step_with_code (hcode 0x4d 2 _ (by decide) (by decide) (by decide)) h4d) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x4d 2 _ (by decide) (by decide +kernel) (by decide +kernel)) h4d) (by sep_perm) ?_
   rw [show base + 0x4d#64 + BitVec.ofNat 64 2 = base + 0x4f#64 by rw [BitVec.add_assoc]; rfl]
   -- 0x4f (7B): mov rax, [STDOUT]
   obtain ⟨a0, a1, a2, a3, hAddr4f, hCode4f⟩ := rc_pc32_step_prep hreal
@@ -221,7 +220,7 @@ private theorem rc_warm_lock_47 {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x48#8, 0x39#8, 0xc2#8]) (r1 := .rdx) (r2 := .rax) (rb := rb56)
     (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at h56s
-  refine step_bind_lsd (step_with_code (hcode 0x56 3 _ (by decide) (by decide) (by decide)) h56s) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x56 3 _ (by decide) (by decide +kernel) (by decide +kernel)) h56s) (by sep_perm) ?_
   rw [show base + 0x56#64 + BitVec.ofNat 64 3 = base + 0x59#64 by rw [BitVec.add_assoc]; rfl]
   let rf59 := (computeSub .Q64 (rb56.readReg64 .rdx) (rb56.readReg64 .rax) false rb56.rflags.df).2
   let rb59 := rb56.setRFlags rf59
@@ -240,7 +239,7 @@ private theorem rc_warm_lock_47 {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x75#8, 0x4d#8]) (rb := rb59) (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .ne rb59.rflags = true by simp [evalCond, hZf59], ite_eq_left rfl] at h59
   dsimp only [List.length] at h59
-  refine step_bind_lsd (step_with_code (hcode 0x59 2 _ (by decide) (by decide) (by decide)) h59) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x59 2 _ (by decide) (by decide +kernel) (by decide +kernel)) h59) (by sep_perm) ?_
   rw [show base + 0x59#64 + BitVec.ofNat 64 2 + 0x4d#64 = base + 0xa8#64 by simp only [BitVec.add_assoc]; rfl]
   refine X86.Reaches.mono_pre ?_ (X86.Reaches.refl runCfg (base + 0xa8#64) _)
   refine X86.Entails.trans ?_ (X86.sepExists_intro _ rb59)
@@ -283,7 +282,7 @@ private theorem rc_warm_lock_27 {runCfg : RunCfg} {pl : LinkPlacement}
         X86.ptsToU64 (stdoutGlobalAddr pl) .full 0#64 ∗
         X86.ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 1#32) := by
   intro base tlsIdSlotAddr
-  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide
+  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide +kernel
   have hcode : ∀ off len sub,
       sliceHasNoReloc rtCleanupClosureAtom.relocs off len = true →
       off + len ≤ 0x182 →
@@ -296,7 +295,7 @@ private theorem rc_warm_lock_27 {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .ne rb27.rflags = false by simp [evalCond, hZf27], ite_eq_right (by decide)] at h27
   dsimp only [List.length] at h27
-  refine step_bind_lsd (step_with_code (hcode 0x27 6 _ (by decide) (by decide) (by decide)) h27) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x27 6 _ (by decide) (by decide +kernel) (by decide +kernel)) h27) (by sep_perm) ?_
   rw [show base + 0x27#64 + BitVec.ofNat 64 6 = base + 0x2d#64 by rw [BitVec.add_assoc]; rfl]
   -- 0x2d (4B): cmp byte ptr [rbp - 9], 0
   have h2d := step_cmp_mem8_imm (cfg := runCfg) (pc := base + 0x2d#64) (disp := -9#64) (imm := 0#64)
@@ -304,7 +303,7 @@ private theorem rc_warm_lock_27 {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by simp) (by simp) rfl
   rw [hRbp27, show rbp + (-9#64) = rbp - 9#64 by rw [BitVec.sub_eq_add_neg]] at h2d
   dsimp only [List.length] at h2d
-  refine step_bind_lsd (step_with_code (hcode 0x2d 4 _ (by decide) (by decide) (by decide)) h2d) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x2d 4 _ (by decide) (by decide +kernel) (by decide +kernel)) h2d) (by sep_perm) ?_
   rw [show base + 0x2d#64 + BitVec.ofNat 64 4 = base + 0x31#64 by rw [BitVec.add_assoc]; rfl]
   let rf31 := (computeSub .B8 ((0#8 : BitVec 8).zeroExtend 64) (0#64 &&& 0xff#64) false rb27.rflags.df).2
   let rb31 := rb27.setRFlags rf31
@@ -318,7 +317,7 @@ private theorem rc_warm_lock_27 {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .ne rb31.rflags = false by simp [evalCond, hZf31], ite_eq_right (by decide)] at h31
   dsimp only [List.length] at h31
-  refine step_bind_lsd (step_with_code (hcode 0x31 6 _ (by decide) (by decide) (by decide)) h31) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x31 6 _ (by decide) (by decide +kernel) (by decide +kernel)) h31) (by sep_perm) ?_
   rw [show base + 0x31#64 + BitVec.ofNat 64 6 = base + 0x37#64 by rw [BitVec.add_assoc]; rfl]
   -- 0x37..0x47 (16B): TLSGD-to-LE for thread::current::id::ID
   have hTlsStep := step_tlsgd_le16_w5 (cfg := runCfg) (pl := pl) (ctx := ctx)
@@ -425,7 +424,7 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
         X86.ptsToU64 (rbp - 0x30#64) .full 0#64 ∗ X86.ptsToU64 (rbp - 0x28#64) .full 1#64 ∗
         X86.ptsToU64 (rbp - 0x20#64) .full 0#64 ∗ X86.ptsTo (rbp - 0x18#64) .full [0#8]) := by
   intro base
-  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide
+  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide +kernel
   have hcode : ∀ off len sub,
       sliceHasNoReloc rtCleanupClosureAtom.relocs off len = true →
       off + len ≤ 0x182 →
@@ -462,7 +461,7 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
     (base := .rbp) (rb := rbb7) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at hca
   rw [hRbp, show rbp + (-0x30#64) = rbp - 0x30#64 by rw [BitVec.sub_eq_add_neg]] at hca
-  refine step_bind_lsd (step_with_code (hcode 0xca 8 _ (by decide) (by decide) (by decide)) hca) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xca 8 _ (by decide) (by decide +kernel) (by decide +kernel)) hca) (by sep_perm) ?_
   rw [show base + 0xca#64 + BitVec.ofNat 64 8 = base + 0xd2#64 by rw [BitVec.add_assoc]; rfl]
   -- 0xd2 (8B): mov qword ptr [rbp - 0x28], 1
   have hd2 := step_mov_mem64_imm_uninit_w5 (cfg := runCfg) (pc := base + 0xd2#64) (disp := -0x28#64)
@@ -470,7 +469,7 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
     (base := .rbp) (rb := rbb7) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at hd2
   rw [hRbp, show rbp + (-0x28#64) = rbp - 0x28#64 by rw [BitVec.sub_eq_add_neg]] at hd2
-  refine step_bind_lsd (step_with_code (hcode 0xd2 8 _ (by decide) (by decide) (by decide)) hd2) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xd2 8 _ (by decide) (by decide +kernel) (by decide +kernel)) hd2) (by sep_perm) ?_
   rw [show base + 0xd2#64 + BitVec.ofNat 64 8 = base + 0xda#64 by rw [BitVec.add_assoc]; rfl]
   -- 0xda (8B): mov qword ptr [rbp - 0x20], 0
   have hda := step_mov_mem64_imm_uninit_w5 (cfg := runCfg) (pc := base + 0xda#64) (disp := -0x20#64)
@@ -478,7 +477,7 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
     (base := .rbp) (rb := rbb7) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at hda
   rw [hRbp, show rbp + (-0x20#64) = rbp - 0x20#64 by rw [BitVec.sub_eq_add_neg]] at hda
-  refine step_bind_lsd (step_with_code (hcode 0xda 8 _ (by decide) (by decide) (by decide)) hda) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xda 8 _ (by decide) (by decide +kernel) (by decide +kernel)) hda) (by sep_perm) ?_
   rw [show base + 0xda#64 + BitVec.ofNat 64 8 = base + 0xe2#64 by rw [BitVec.add_assoc]; rfl]
   -- 0xe2 (4B): mov byte ptr [rbp - 0x18], 0
   have he2 := step_mov_mem8_imm_uninit_lsd (cfg := runCfg) (pc := base + 0xe2#64) (disp := -0x18#64)
@@ -486,13 +485,13 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at he2
   rw [hRbp, show rbp + (-0x18#64) = rbp - 0x18#64 by rw [BitVec.sub_eq_add_neg]] at he2
-  refine step_bind_lsd (step_with_code (hcode 0xe2 4 _ (by decide) (by decide) (by decide)) he2) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xe2 4 _ (by decide) (by decide +kernel) (by decide +kernel)) he2) (by sep_perm) ?_
   rw [show base + 0xe2#64 + BitVec.ofNat 64 4 = base + 0xe6#64 by rw [BitVec.add_assoc]; rfl]
   -- 0xe6 (8B): cmp qword ptr [STDOUT + 0x10], 0
   obtain ⟨f0, f1, f2, f3, hAddre6, hCodee6⟩ := rc_pc32_step_prep hreal
     { offset := 0xe9, kind := .pc32, target := .atom rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6STDOUTAtomId 0, addend := 0xb }
     0xe6 8 [0x48#8, 0x83#8, 0x3d#8] [0x00#8] (stdoutGlobalAddr pl + 0x10#64)
-    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide) (by decide) (Or.inr (by decide))
+    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide +kernel) (by decide) (Or.inr (by decide))
   have he6 := step_cmp_rip_mem64_imm_eq_lsd (cfg := runCfg) (pc := base + 0xe6#64)
     (disp := (X86.Obj.word32OfBytesLE [f0, f1, f2, f3] 0).signExtend 64)
     (imm := 0#64) (bs := [0x48#8, 0x83#8, 0x3d#8, f0, f1, f2, f3, 0x00#8]) (rb := rbb7) (dq := .full)
@@ -517,13 +516,13 @@ private theorem rc_warm_setup_bd {runCfg : RunCfg} {pl : LinkPlacement}
   rw [show evalCond .ne rbee.rflags = false by simp [evalCond, rbee, X86Regs.setRFlags, hZfee],
     ite_eq_right (by decide)] at hee
   dsimp only [List.length] at hee
-  refine step_bind_lsd (step_with_code (hcode 0xee 6 _ (by decide) (by decide) (by decide)) hee) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0xee 6 _ (by decide) (by decide +kernel) (by decide +kernel)) hee) (by sep_perm) ?_
   rw [show base + 0xee#64 + BitVec.ofNat 64 6 = base + 0xf4#64 by rw [BitVec.add_assoc]; rfl]
   -- 0xf4 (11B): mov qword ptr [STDOUT + 0x10], -1
   obtain ⟨g0, g1, g2, g3, hAddrf4, hCodef4⟩ := rc_pc32_step_prep hreal
     { offset := 0xf7, kind := .pc32, target := .atom rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6STDOUTAtomId 0, addend := 8 }
     0xf4 11 [0x48#8, 0xc7#8, 0x05#8] [0xff#8, 0xff#8, 0xff#8, 0xff#8] (stdoutGlobalAddr pl + 0x10#64)
-    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide) (by decide) (Or.inr (by decide))
+    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide +kernel) (by decide) (Or.inr (by decide))
   have hf4 := step_mov_rip_mem64_imm_w5 (cfg := runCfg) (pc := base + 0xf4#64)
     (disp := (X86.Obj.word32OfBytesLE [g0, g1, g2, g3] 0).signExtend 64)
     (imm := 0xffffffffffffffff#64) (oldVal := 0#64)
@@ -688,7 +687,7 @@ public theorem rc_warm_27 {runCfg : RunCfg} {pl : LinkPlacement}
       (X86.ptsToU64 (stdoutGlobalAddr pl + 0x28#64) .full 0#64 ∗ PFlushPre)
       (X86.ptsToU64 (stdoutGlobalAddr pl + 0x28#64) .full 0#64 ∗ PFlushPost)
       8192 (some tp))
-    rb106 cap' hNoExt hreal (by decide) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide)
+    rb106 cap' hNoExt hreal (by decide) (rc_notTlsPaired _ (by decide)) (by decide +kernel) (by decide) (by decide +kernel)
     rsp_not_in_sysv6Cc_argLocs
     (by rw [hRsp106]; exact hRspAlign) (by rw [hRsp106]; exact hRspGe8)
     hDf106 hDropGlueCap (by dsimp only [cap']; omega)

@@ -16,18 +16,16 @@ public import VerifiedLibraries.Libcxx.Proofs.Containers.StringAt
 public import VerifiedLibraries.Libcxx.Generated.LibcxxAtoms
 
 import ProofLib.Arm64.Sep.Tactics
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.Libcxx.Proofs.CcTable
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.StringCoreWp
 
 /-!
 # LLVM `libc++` Core `std::string` & Throw-Helper Proofs (`VerifiedLibraries.Libcxx.Proofs.Runtime.StringCore`)
 
 Verifies all 13 core LLVM `22.1.8` `libc++` `string.cpp` and `new_helpers.cpp` atoms in
-`VerifiedLibraries.Libcxx.Generated.LibcxxAtoms` compiled under `-fno-exceptions` via ProofLib V4
-(`StringCoreV4` + `StringCoreWp` + `abiCallOk_of_v4_noTpidr`):
+`VerifiedLibraries.Libcxx.Generated.LibcxxAtoms` compiled under `-fno-exceptions` via ProofLib V5
+(`StringCoreV4` + `StringCoreWp` + `abiCallOk_of_singleMidFn_noTpidr`):
 
 1. **No-exceptions abort/throw helpers** (7 atoms composing with `VerifiedLibraries.CxxAbi`
    `_ZNSt3__122__libcpp_verbose_abortEPKcz`):
@@ -55,13 +53,11 @@ public section
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.Mallocng
 
-/-! ## 1. Internal ProofLib V4 Bridging Helpers -/
-
-private def emptyV4EnvCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-  { symAddr := fun _ => 0#64, calls := fun _ _ _ => False, callsInd := fun _ _ _ => False }
+/-! ## 1. Internal ProofLib V5 Bridging Helpers -/
 
 private theorem atomVeneersLoaded_of_single_none {ctx : SepProp} {atom : CodeAtom}
     {pl : LinkPlacement} {off : Nat} (hven : pl.veneerAt atom.id off = none)
@@ -75,165 +71,115 @@ private theorem atomVeneersLoaded_of_single_none {ctx : SepProp} {atom : CodeAto
   exact Entails.trans (by sep_perm : ctx ⊢ emp ∗ ctx)
     (Entails.trans (sepConj_mono_left ctx hEmp) (sepConj_elim_left _ _))
 
-private theorem reaches_of_v4_noTpidr_frame {onExit : ProcessOutcome → Prop}
-    {entry : BitVec 64} {ctx : SepProp} {envCtx : ProofLib.Arm64.V4.Arm64EnvCtx}
-    {cc : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc} {stackNeed : Nat}
-    {fn : ProofLib.V4.V4Fn} {rb : MachineRegs} {cap : Nat}
-    {P F : SepProp} {post : List ProofLib.V4.Val → SepProp}
-    (hSp : rb.sp.toNat % 16 = 0) (hCap : stackNeed ≤ cap)
-    (hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx cc stackNeed .sysv fn)
-    (hWp : ∀ (ab : ProofLib.V4.AllocaId → BitVec 64),
-      (P ∗ ProofLib.Arm64.V4.allocaRes fn.allocas ab) ⊢
-        ProofLib.V4.wpFnTerm ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
-          (fun rets => |==> (ProofLib.Arm64.V4.allocaRes fn.allocas ab ∗ post rets))
-          (fun rets => |==> (ProofLib.Arm64.V4.allocaRes fn.allocas ab ∗ post rets))
-          (fun out _ => onExit out) (ProofLib.Arm64.V4.readCallConvArgs cc rb)) :
-    Reaches onExit entry
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (P ∗ F))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb.sp cap ∗ (post (ProofLib.Arm64.V4.readCallConvRets cc rb') ∗ F)) := by
-  obtain ⟨ab, hReach⟩ := hLower 0#64 rb cap post post hSp hCap
-  have hBase :
-      Reaches onExit entry
-        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ P)
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp cap ∗ post (ProofLib.Arm64.V4.readCallConvRets cc rb')) := by
-    refine Reaches.conseq
-      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-        (sepImp_intro (Entails.trans (hWp ab)
-          (ProofLib.V4.uninitBupd_intro ProofLib.Arm64.V4.arm64V4Arch.logic _))))))
-      (fun pc' => sepConj_mono_right _ (sepExists_elim fun rb' => ?_))
-      hReach
-    refine Entails.trans ?_ (sepExists_intro _ rb')
-    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (sepOr_elim (Entails.refl _) (Entails.refl _))))
-  refine Reaches.conseq (by sep_perm) (fun pc' => ?_) (Reaches.frame F hBase)
-  refine Entails.trans (by sep_perm) ?_
-  refine sepConj_mono_right _ ?_
-  rw [sepExists_sepConj_left]
-  refine sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb')
-  sep_perm
-
-private theorem fnSpecAt_of_abiCallOk_bupd_core {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {ctx : SepProp} [SepPersistent ctx]
-    {cc : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc} {stackNeed : Nat}
-    {sig : AtomSep.ABI.V2.CallSig} {abiSpec : AbiSpec}
-    {v4Spec : ProofLib.V4.V4CallSpec SepProp}
-    (hSig : ProofLib.Arm64.V4.callConvToCallSig? cc stackNeed .sysv = some sig)
-    (hFlav : sig.flavor = .sysv)
-    (hStack : abiSpec.stackNeed ≤ stackNeed)
-    (hPre : ∀ rb : MachineRegs, v4Spec.pre (ProofLib.Arm64.V4.readCallConvArgs cc rb) ⊢ |==> abiSpec.pre rb)
-    (hPost : ∀ rb rb' : MachineRegs,
-      abiSpec.post rb rb' ⊢
-        v4Spec.post (ProofLib.Arm64.V4.readCallConvArgs cc rb)
-          (ProofLib.Arm64.V4.readCallConvRets cc rb'))
-    (hOk : AbiCallOk onExit entry ctx abiSpec) :
-    ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit entry (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig v4Spec) := by
-  apply AtomSep.ABI.V2.fnSpecAt_of_abiCallOk
-  rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq hSig]
-  change AbiCallOk onExit entry ctx (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec cc stackNeed v4Spec) sig.flavor
-  rw [hFlav]
-  intro rb cap hsp hcap
-  have hRun := hOk rb cap hsp (Nat.le_trans hStack hcap)
-  dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec]
-  refine Reaches.bupd_in_pre
-    (Pre := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap)
-    (A := v4Spec.pre (ProofLib.Arm64.V4.readCallConvArgs cc rb))
-    (B := abiSpec.pre rb)
-    (by sep_perm) (hPre rb) ?_
-  refine Reaches.mono_pre (by sep_perm) ?_
-  refine Reaches.mono_post ?_ hRun
-  intro pc'
-  refine pure_sepConj_elim_left fun hpc => pure_sepConj_intro_left hpc ?_
-  refine sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb')
-  refine pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs ?_
-  exact sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (hPost rb rb'))
-
-private def v4AbortEntry0Spec (abortPre : SepProp) : ProofLib.V4.V4CallSpec SepProp where
+private def v4AbortEntry0Spec (abortPre : SepProp) : V4CallSpec SepProp where
   cc := 0
   pre := fun
     | [] => abortPre
     | _ => ⌜False⌝
   post := fun _ _ => ⌜False⌝
 
-private def v4AbortEntry1Spec (abortPre : SepProp) : ProofLib.V4.V4CallSpec SepProp where
+private def v4AbortEntry1Spec (abortPre : SepProp) : V4CallSpec SepProp where
   cc := 1
   pre := fun
     | [.int .w64 _] => abortPre
     | _ => ⌜False⌝
   post := fun _ _ => ⌜False⌝
 
-private theorem throw0_atom_ok_of_v4 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+private theorem throw0_atom_ok_of_v5 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} [SepPersistent ctx] {calleeEntry : BitVec 64}
     (abortPre : SepProp) (calleeStack : Nat) (roAddr : BitVec 64)
     (hcallee : AbiCallOk onExit calleeEntry ctx (cxxAbortCallSpec (fun _ => abortPre) calleeStack))
-    (hLower : ∀ (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx),
-      (∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 0 1 spec →
+    (hLower : ∀ (envCtx : Arm64EnvCtx),
+      (∀ (spec : V4CallSpec SepProp), envCtx.calls 0 1 spec →
         ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit calleeEntry
-          (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 calleeStack .sysv) spec)) →
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 calleeStack .sysv) spec)) →
       envCtx.symAddr 1 = roAddr →
-      ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx lcxxCc0_0
+      Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx lcxxCc0_0
         (16 + calleeStack) .sysv throwAbort0_l2) :
     AbiCallOk onExit entry ctx (cxxAbortCallSpec (fun _ => abortPre) (calleeStack + 16)) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun s => if s = 1 then roAddr else 0#64
-      calls := fun sym ccId spec => sym = 0 ∧ ccId = 1 ∧ spec = v4AbortSpec 1 abortPre
-      callsInd := fun _ _ _ => False }
-  have hCall0 : ∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 0 1 spec →
-      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit calleeEntry
-        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 calleeStack .sysv) spec) := by
-    intro spec ⟨_, _, hEq⟩
-    subst hEq
-    exact fnSpecAt_of_abiCallOk_v4_sysv (callConvToCallSig?_lcxxCc1_0 calleeStack) (Nat.le_refl _)
-      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hcallee
-  refine abiCallOk_of_v4_noTpidr (cc := lcxxCc0_0) (v4Spec := v4AbortEntry0Spec abortPre)
-    (by dsimp only [cxxAbortCallSpec]; omega)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (hLower envCtx hCall0 rfl) ?_
-  intro args ab
-  match args with
-  | [] => exact throwAbort0_wp abortPre ⟨rfl, rfl, rfl⟩
-  | _ :: _ => exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty
+      (fun s => if s = 2 then entry else if s = 1 then roAddr else if s = 0 then calleeEntry else 0#64)
+      libcxxCcTable).withCall 0 1 (v4AbortSpec 1 abortPre)
+  let stackOf : SymId → Nat := fun s => if s = 2 then 16 + calleeStack else calleeStack
+  have hMid : AbiCallOk onExit entry ctx
+      (V4CallSpec.toAbiSpec lcxxCc0_0 (16 + calleeStack) (v4AbortEntry0Spec abortPre)) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := stackOf) (sym := 2) (ccId := 0)
+      (cc := lcxxCc0_0) (sig := AtomSep.ABI.V2.CallSig.c 0 0 (16 + calleeStack) .sysv)
+      (fn := throwAbort0_l2) (spec := v4AbortEntry0Spec abortPre) ?_ rfl (callConvToCallSig?_lcxxCc0_0 _) ?_ ?_
+    · intro s cId c sig' sp hCall hL hS
+      simp only [ext, Arm64EnvCtx.withCall_calls, Arm64EnvCtx.empty, or_false] at hCall
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      simp only [ext, Arm64EnvCtx.withCall_callConvs, libcxxCcTable] at hL
+      cases hL
+      have hS' : callConvToCallSig? lcxxCc1_0 calleeStack .sysv = some sig' := hS
+      rw [callConvToCallSig?_lcxxCc1_0] at hS'
+      cases hS'
+      exact fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_lcxxCc1_0 calleeStack) (Nat.le_refl _)
+        (fun _ => Entails.refl _) (fun _ _ _ => Entails.refl _) hcallee
+    · intro envCtx hSym _ _ hEnvCalls
+      refine hLower envCtx (fun spec hCall => ?_) (by rw [hSym]; rfl)
+      exact hEnvCalls 0 1 lcxxCc1_0 (AtomSep.ABI.V2.CallSig.c 1 0 calleeStack .sysv) spec
+        rfl (callConvToCallSig?_lcxxCc1_0 calleeStack) hCall
+    · intro args
+      match args with
+      | [] => exact throwAbort0_wp abortPre (Arm64EnvCtx.withCall_self _ _ _ _)
+      | _ :: _ => exact pure_elim False.elim
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec lcxxCc0_0 (16 + calleeStack) (v4AbortEntry0Spec abortPre))
+    (by dsimp only [cxxAbortCallSpec, V4CallSpec.toAbiSpec]; omega)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hMid
 
-private theorem throw1_atom_ok_of_v4 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+private theorem throw1_atom_ok_of_v5 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} [SepPersistent ctx] {calleeEntry : BitVec 64}
     (abortPre : SepProp) (vaStack : Nat) (roAddr : BitVec 64)
     (hcallee : AbiCallOk onExit calleeEntry ctx (cxxAbortCallSpec (fun _ => abortPre) vaStack))
-    (hLower : ∀ (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx),
-      (∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 0 3 spec →
+    (hLower : ∀ (envCtx : Arm64EnvCtx),
+      (∀ (spec : V4CallSpec SepProp), envCtx.calls 0 3 spec →
         ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit calleeEntry
-          (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 vaStack .sysv) spec)) →
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 vaStack .sysv) spec)) →
       envCtx.symAddr 1 = roAddr →
-      ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx lcxxCc1_0
+      Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx lcxxCc1_0
         (16 + vaStack) .sysv throwAbort1_l2) :
     AbiCallOk onExit entry ctx (cxxAbortCallSpec (fun _ => abortPre) (vaStack + 16)) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun s => if s = 1 then roAddr else 0#64
-      calls := fun sym ccId spec => sym = 0 ∧ ccId = 3 ∧ spec = v4AbortSpec 3 abortPre
-      callsInd := fun _ _ _ => False }
-  have hCall0 : ∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 0 3 spec →
-      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit calleeEntry
-        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 vaStack .sysv) spec) := by
-    intro spec ⟨_, _, hEq⟩
-    subst hEq
-    exact fnSpecAt_of_abiCallOk_v4_sysv (callConvToCallSig?_lcxxCc2_0 vaStack) (Nat.le_refl _)
-      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hcallee
-  refine abiCallOk_of_v4_noTpidr (cc := lcxxCc1_0) (v4Spec := v4AbortEntry1Spec abortPre)
-    (by dsimp only [cxxAbortCallSpec]; omega)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (hLower envCtx hCall0 rfl) ?_
-  intro args ab
-  rcases args with _ | ⟨v, rest⟩
-  · exact pure_sepConj_elim_left False.elim
-  · cases v with
-    | int w msg =>
-      cases w <;> cases rest <;>
-        first
-        | exact throwAbort1_wp abortPre msg ⟨rfl, rfl, rfl⟩
-        | exact pure_sepConj_elim_left False.elim
-    | _ => exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty
+      (fun s => if s = 2 then entry else if s = 1 then roAddr else if s = 0 then calleeEntry else 0#64)
+      libcxxCcTable).withCall 0 3 (v4AbortSpec 3 abortPre)
+  let stackOf : SymId → Nat := fun s => if s = 2 then 16 + vaStack else vaStack
+  have hMid : AbiCallOk onExit entry ctx
+      (V4CallSpec.toAbiSpec lcxxCc1_0 (16 + vaStack) (v4AbortEntry1Spec abortPre)) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := stackOf) (sym := 2) (ccId := 1)
+      (cc := lcxxCc1_0) (sig := AtomSep.ABI.V2.CallSig.c 1 0 (16 + vaStack) .sysv)
+      (fn := throwAbort1_l2) (spec := v4AbortEntry1Spec abortPre) ?_ rfl (callConvToCallSig?_lcxxCc1_0 _) ?_ ?_
+    · intro s cId c sig' sp hCall hL hS
+      simp only [ext, Arm64EnvCtx.withCall_calls, Arm64EnvCtx.empty, or_false] at hCall
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      simp only [ext, Arm64EnvCtx.withCall_callConvs, libcxxCcTable] at hL
+      cases hL
+      have hS' : callConvToCallSig? lcxxCc2_0 vaStack .sysv = some sig' := hS
+      rw [callConvToCallSig?_lcxxCc2_0] at hS'
+      cases hS'
+      exact fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_lcxxCc2_0 vaStack) (Nat.le_refl _)
+        (fun _ => Entails.refl _) (fun _ _ _ => Entails.refl _) hcallee
+    · intro envCtx hSym _ _ hEnvCalls
+      refine hLower envCtx (fun spec hCall => ?_) (by rw [hSym]; rfl)
+      exact hEnvCalls 0 3 lcxxCc2_0 (AtomSep.ABI.V2.CallSig.c 2 0 vaStack .sysv) spec
+        rfl (callConvToCallSig?_lcxxCc2_0 vaStack) hCall
+    · intro args
+      rcases args with _ | ⟨v, rest⟩
+      · exact pure_elim False.elim
+      · cases v with
+        | int w msg =>
+          cases w <;> cases rest <;>
+            first
+            | exact throwAbort1_wp abortPre msg (Arm64EnvCtx.withCall_self _ _ _ _)
+            | exact pure_elim False.elim
+        | _ => exact pure_elim False.elim
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec lcxxCc1_0 (16 + vaStack) (v4AbortEntry1Spec abortPre))
+    (by dsimp only [cxxAbortCallSpec, V4CallSpec.toAbiSpec]; omega)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hMid
 
 /-! ## 2. No-Exceptions Abort & Throw Helpers (7 Atoms) -/
 
@@ -246,7 +192,7 @@ theorem std_throw_bad_alloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       (cxxAbortCallSpec (fun _ => abortPre) vaStack)) :
     AbiCallOk onExit (pl.atomAddr std_throw_bad_allocAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (vaStack + 16)) :=
-  throw0_atom_ok_of_v4 abortPre vaStack (pl.atomAddr new_helpers_str1_1AtomId) hva fun envCtx hCall0 hData0 =>
+  throw0_atom_ok_of_v5 abortPre vaStack (pl.atomAddr new_helpers_str1_1AtomId) hva fun envCtx hCall0 hData0 =>
     throwBadAlloc_lower_l2 pl ctx envCtx vaStack hcode (atomVeneersLoaded_of_single_none hven) hCall0 hData0
 
 @[fn_spec "_ZSt17__throw_bad_allocv"]
@@ -270,7 +216,7 @@ theorem std_1_throw_length_error_atom_ok {onExit : ProcessOutcome → Prop} {pl 
       (cxxAbortCallSpec (fun _ => abortPre) vaStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_throw_length_errorAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (vaStack + 16)) :=
-  throw1_atom_ok_of_v4 abortPre vaStack (pl.atomAddr str1_1_off79AtomId) hva fun envCtx hCall0 hData0 =>
+  throw1_atom_ok_of_v5 abortPre vaStack (pl.atomAddr str1_1_off79AtomId) hva fun envCtx hCall0 hData0 =>
     throwLengthError_lower_l2 pl ctx envCtx vaStack hcode (atomVeneersLoaded_of_single_none hven) hCall0 hData0
 
 @[fn_spec "_ZNSt3__120__throw_length_errorB9nqn220108EPKc"]
@@ -295,7 +241,7 @@ theorem std_1_throw_out_of_range_atom_ok {onExit : ProcessOutcome → Prop} {pl 
       (cxxAbortCallSpec (fun _ => abortPre) vaStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_throw_out_of_rangeAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (vaStack + 16)) :=
-  throw1_atom_ok_of_v4 abortPre vaStack (pl.atomAddr str1_1_offbbAtomId) hva fun envCtx hCall0 hData0 =>
+  throw1_atom_ok_of_v5 abortPre vaStack (pl.atomAddr str1_1_offbbAtomId) hva fun envCtx hCall0 hData0 =>
     throwOutOfRange_lower_l2 pl ctx envCtx vaStack hcode (atomVeneersLoaded_of_single_none hven) hCall0 hData0
 
 @[fn_spec "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc"]
@@ -322,7 +268,7 @@ theorem basic_string_common_throw_length_error_atom_ok
       (cxxAbortCallSpec (fun _ => abortPre) calleeStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_common_true_throw_length_errorAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (calleeStack + 16)) :=
-  throw0_atom_ok_of_v4 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
+  throw0_atom_ok_of_v5 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
     commonThrowLengthError_lower_l2 pl ctx envCtx calleeStack hcode (atomVeneersLoaded_of_single_none hven)
       hdef hCall0 hData0
 
@@ -369,7 +315,7 @@ theorem basic_string_common_throw_out_of_range_atom_ok
       (cxxAbortCallSpec (fun _ => abortPre) calleeStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_common_true_throw_out_of_rangeAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (calleeStack + 16)) :=
-  throw0_atom_ok_of_v4 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
+  throw0_atom_ok_of_v5 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
     commonThrowOutOfRange_lower_l2 pl ctx envCtx calleeStack hcode (atomVeneersLoaded_of_single_none hven)
       hdef hCall0 hData0
 
@@ -416,7 +362,7 @@ theorem basic_string_throw_length_error_atom_ok
       (cxxAbortCallSpec (fun _ => abortPre) calleeStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_throw_length_errorAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (calleeStack + 16)) :=
-  throw0_atom_ok_of_v4 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
+  throw0_atom_ok_of_v5 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
     strThrowLengthError_lower_l2 pl ctx envCtx calleeStack hcode (atomVeneersLoaded_of_single_none hven)
       hdef hCall0 hData0
 
@@ -464,7 +410,7 @@ theorem basic_string_throw_out_of_range_atom_ok
       (cxxAbortCallSpec (fun _ => abortPre) calleeStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_throw_out_of_rangeAtom.id) ctx
       (cxxAbortCallSpec (fun _ => abortPre) (calleeStack + 16)) :=
-  throw0_atom_ok_of_v4 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
+  throw0_atom_ok_of_v5 abortPre calleeStack (pl.atomAddr str1_1_off0AtomId) hcallee fun envCtx hCall0 hData0 =>
     strThrowOutOfRange_lower_l2 pl ctx envCtx calleeStack hcode (atomVeneersLoaded_of_single_none hven)
       hdef hCall0 hData0
 
@@ -538,51 +484,39 @@ theorem basic_string_throw_out_of_range_via_va_ok
 
 private theorem fnSpecAt_v4DeleteBlock {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} [SepPersistent ctx]
-    (heapPre heapPost : SepProp) (block : BitVec 64 → Nat → SepProp)
-    (strPtr : BitVec 64) (freeStack : Nat)
+    (heapPre heapPost : SepProp) (block : BitVec 64 → Nat → SepProp) (freeStack : Nat)
     (hdel : ∀ (ptr : BitVec 64) (cap : Nat),
       AbiCallOk onExit entry ctx (cxxDeleteBlockSpec heapPre heapPost block ptr cap freeStack)) :
     ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit entry
-      (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 freeStack .sysv)
-        (v4DeleteBlockSpec heapPre heapPost block strPtr)) := by
+      (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 freeStack .sysv)
+        (v4DeleteBlockSpec heapPre heapPost block)) := by
   apply AtomSep.ABI.V2.fnSpecAt_of_abiCallOk
-  rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq (callConvToCallSig?_lcxxCc2_0 freeStack)]
+  rw [V4CallSpec.toCallSpec_toAbiSpec_eq (callConvToCallSig?_lcxxCc2_0 freeStack)]
   intro rb stackCap hsp hcap
-  dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec]
-  have hArgs : ProofLib.Arm64.V4.readCallConvArgs lcxxCc2_0 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
+  dsimp only [V4CallSpec.toAbiSpec]
+  have hArgs : readCallConvArgs lcxxCc2_0 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
   rw [hArgs]
   dsimp only [v4DeleteBlockSpec]
-  refine Reaches.bupd_in_pre
-    (Pre := ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackCap)
-    (A := |==> (⌜rb.x0 ≠ 0#64⌝ ∗ ptsToUninit strPtr 24 ∗ ptsToUninit rb.x0 rb.x1.toNat ∗
-      block rb.x0 rb.x1.toNat ∗ heapPre))
-    (B := ⌜rb.x0 ≠ 0#64⌝ ∗ ptsToUninit strPtr 24 ∗ ptsToUninit rb.x0 rb.x1.toNat ∗
-      block rb.x0 rb.x1.toNat ∗ heapPre)
-    (by sep_perm) (Entails.refl _) ?_
-  have hRun := Reaches.frame (ptsToUninit strPtr 24) (hdel rb.x0 rb.x1.toNat rb stackCap hsp hcap)
+  have hRun := hdel rb.x0 rb.x1.toNat rb stackCap hsp hcap
   refine Reaches.conseq ?_ (fun pc' => ?_) hRun
   · dsimp only [cxxDeleteBlockSpec]
     refine Entails.trans (Q := ⌜rb.x0 ≠ 0#64⌝ ∗
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackCap ∗
-         ptsToUninit rb.x0 rb.x1.toNat ∗ block rb.x0 rb.x1.toNat ∗ heapPre ∗
-         ptsToUninit strPtr 24)) (by sep_perm) ?_
+         ptsToUninit rb.x0 rb.x1.toNat ∗ block rb.x0 rb.x1.toNat ∗ heapPre)) (by sep_perm) ?_
     refine pure_sepConj_elim_left fun hne => ?_
     refine Entails.trans (Q := ⌜rb.x0 = rb.x0 ∧ rb.x0 ≠ 0#64⌝ ∗
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackCap ∗
-         ptsToUninit rb.x0 rb.x1.toNat ∗ block rb.x0 rb.x1.toNat ∗ heapPre ∗
-         ptsToUninit strPtr 24))
+         ptsToUninit rb.x0 rb.x1.toNat ∗ block rb.x0 rb.x1.toNat ∗ heapPre))
       (pure_sepConj_intro_left ⟨rfl, hne⟩ (Entails.refl _)) (by sep_perm)
-  · refine Entails.trans (by sep_perm) ?_
-    refine sepConj_mono_right _ ?_
-    rw [sepExists_sepConj_left]
-    refine sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb')
-    have hRets : ProofLib.Arm64.V4.readCallConvRets lcxxCc2_0 rb' = [] := rfl
+  · refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    have hRets : readCallConvRets lcxxCc2_0 rb' = [] := rfl
     rw [hRets]
     dsimp only [cxxDeleteBlockSpec]
     sep_frame
 
 /-- `string_std_1_basic_string_basic_stringAtom` (`~basic_string()` D2, 8 insns),
-    proved end-to-end via ProofLib V4. -/
+    proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_dtor_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (heapPre heapPost : SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -595,28 +529,15 @@ theorem libcxx_string_dtor_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (hheap : heapPre ⊢ heapPost := by exact Entails.refl _) :
     AbiCallOk onExit (pl.atomAddr string_std_1_basic_string_basic_stringAtom.id) ctx
       (libcxxStringDtorSpec heapPre heapPost block bs freeStack) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym ccId spec =>
-        sym = 0 ∧ ccId = 1 ∧ ∃ strPtr : BitVec 64, spec = v4DeleteBlockSpec heapPre heapPost block strPtr
-      callsInd := fun _ _ _ => False }
-  have hLower := (Generated.StringDtorDecomp.stringDtor_lowerSoundWith onExit pl ctx envCtx
-    freeStack (fun _ => freeStack)
-    hcode (atomVeneersLoaded_of_single_none hven)
-    (fun _ _ => Nat.le_refl _)
-    (by
-      intro desc calleeCc sig spec hMem hCc hSig hCall
-      simp only [Generated.StringDtorDecomp.stringDtor_hints, List.mem_singleton] at hMem
-      subst hMem
-      cases hCc
-      change ProofLib.Arm64.V4.callConvToCallSig? lcxxCc2_0 freeStack .sysv = some sig at hSig
-      rw [callConvToCallSig?_lcxxCc2_0] at hSig
-      cases hSig
-      rcases hCall with ⟨_, _, strPtr, rfl⟩
-      exact ⟨rfl, (by
-        simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-          fnSpecAt_v4DeleteBlock heapPre heapPost block strPtr freeStack hdel)⟩)).forget
-  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty
+      (fun s =>
+        if s = 1 then pl.atomAddr string_std_1_basic_string_basic_stringAtom.id
+        else if s = 0 then pl.symAddr "_ZdlPvm" else 0#64)
+      Generated.StringDtorDecomp.stringDtor_ccTable).withCall 0 1
+      (v4DeleteBlockSpec heapPre heapPost block)
+  let stackOf : SymId → Nat := fun _ => freeStack
+  let v4Spec : V4CallSpec SepProp :=
     { cc := 0
       pre := fun
         | [.int .w64 strPtr] => LibcxxStringAt block strPtr bs ∗ heapPre
@@ -625,21 +546,51 @@ theorem libcxx_string_dtor_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         match args with
         | [.int .w64 strPtr] => ⌜rets = []⌝ ∗ ptsToUninit strPtr 24 ∗ heapPost
         | _ => ⌜False⌝ }
-  refine abiCallOk_of_v4_noTpidr (cc := Generated.StringDtorDecomp.stringDtor_cc) (v4Spec := v4Spec)
-    (by dsimp only [Generated.StringDtorDecomp.stringDtor_hints, libcxxStringDtorSpec]; omega)
-    (fun _ => Entails.refl _)
-    (fun _ _ => sepConj_elim_right _ _)
-    hLower ?_
-  intro args ab
-  rcases args with _ | ⟨v, rest⟩
-  · exact pure_sepConj_elim_left False.elim
-  · cases v with
-    | int w strPtr =>
-      cases w <;> cases rest <;>
-        first
-        | exact stringDtor_wp heapPre heapPost block strPtr bs ⟨rfl, rfl, strPtr, rfl⟩ hheap
-        | exact pure_sepConj_elim_left False.elim
-    | _ => exact pure_sepConj_elim_left False.elim
+  have hMid : AbiCallOk onExit (pl.atomAddr string_std_1_basic_string_basic_stringAtom.id) ctx
+      (V4CallSpec.toAbiSpec Generated.StringDtorDecomp.stringDtor_cc freeStack v4Spec) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := stackOf) (sym := 1) (ccId := 0)
+      (cc := Generated.StringDtorDecomp.stringDtor_cc)
+      (sig := AtomSep.ABI.V2.CallSig.c 1 0 freeStack .sysv)
+      (fn := Generated.StringDtorDecomp.stringDtor_l2) (spec := v4Spec) ?_ rfl rfl ?_ ?_
+    · intro s cId c sig' sp hCall hL hS
+      simp only [ext, Arm64EnvCtx.withCall_calls, Arm64EnvCtx.empty, or_false] at hCall
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      simp only [ext, Arm64EnvCtx.withCall_callConvs, Generated.StringDtorDecomp.stringDtor_ccTable,
+        Generated.StringDtorDecomp.stringDtor_ccEntries] at hL
+      cases hL
+      have hS' : callConvToCallSig? lcxxCc2_0 freeStack .sysv = some sig' := hS
+      rw [callConvToCallSig?_lcxxCc2_0] at hS'
+      cases hS'
+      exact fnSpecAt_v4DeleteBlock heapPre heapPost block freeStack hdel
+    · intro envCtx _ _ _ hEnvCalls
+      have hLw := (Generated.StringDtorDecomp.stringDtor_lowerSoundWith onExit pl ctx envCtx
+        freeStack (fun _ => freeStack)
+        hcode (atomVeneersLoaded_of_single_none hven)
+        (fun _ _ => Nat.le_refl _)
+        (by
+          intro desc calleeCc sig spec hMem hCc hSig hCall
+          simp only [Generated.StringDtorDecomp.stringDtor_hints, List.mem_singleton] at hMem
+          subst hMem
+          cases hCc
+          change callConvToCallSig? lcxxCc2_0 freeStack .sysv = some sig at hSig
+          rw [callConvToCallSig?_lcxxCc2_0] at hSig
+          cases hSig
+          exact ⟨rfl, by
+            simpa [ext, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty,
+              LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
+              hEnvCalls 0 1 lcxxCc2_0 (AtomSep.ABI.V2.CallSig.c 2 0 freeStack .sysv) spec
+                rfl (callConvToCallSig?_lcxxCc2_0 freeStack) hCall⟩)).forget
+      simpa [ext, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty,
+        Generated.StringDtorDecomp.stringDtor_hints] using hLw
+    · intro args
+      dsimp only [v4Spec]
+      split
+      · exact stringDtor_wp heapPre heapPost block _ bs (Arm64EnvCtx.withCall_self _ _ _ _) hheap
+      · exact pure_elim False.elim
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec Generated.StringDtorDecomp.stringDtor_cc freeStack v4Spec)
+    (Nat.le_refl _) (fun _ => Entails.refl _)
+    (fun _ _ => sepConj_elim_right _ _) hMid
 
 @[fn_spec "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev"]
 theorem libcxx_string_dtor_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -704,7 +655,7 @@ theorem libcxx_string_dtor_budget_atom_ok {onExit : ProcessOutcome → Prop} {pl
 
 #derive_abi_frames libcxxStringAssignCharSpec
 
-/-- `std_1_basic_string_operatorAtom` (`operator=(char)`, 12 insns), proved end-to-end via ProofLib V4. -/
+/-- `std_1_basic_string_operatorAtom` (`operator=(char)`, 12 insns), proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_assign_char_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
@@ -715,54 +666,46 @@ theorem libcxx_string_assign_char_atom_ok {onExit : ProcessOutcome → Prop} {pl
     Entails.trans (by sep_perm : ctx ⊢ emp ∗ ctx)
       (Entails.trans (sepConj_mono_left ctx (AtomSep.ABI.V2.atomVeneersLoaded_of_noRelocs (by decide)))
         (sepConj_elim_left _ _))
-  have hLower := Generated.StringAssignCharDecomp.stringAssignChar_lowerSound
-    onExit pl ctx emptyV4EnvCtx hcode hVen
-  rw [AbiCallOk.def_iff]
-  intro rb0 stackCap hsp hcap
-  dsimp only [libcxxStringAssignCharSpec, LibcxxStringAt]
-  refine Reaches.mono_pre (P' := (LibcxxStringSsoAt rb0.x0 bs ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)) ∨ₛ
-      ((∃ₛ cap dataPtr, LibcxxStringLongAt block rb0.x0 bs cap dataPtr) ∗
-        (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)))
-    (by rw [← sepOr_sepConj_left]; sep_perm) (Reaches.or_left ?_ ?_)
-  · have hReach := reaches_of_v4_noTpidr_frame (F := emp) hsp hcap hLower
-      (fun ab => stringAssignChar_sso_wp rb0.x0 rb0.x1 bs)
-    refine Reaches.conseq (by sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringAssignCharDecomp.stringAssignChar_cc rb' =
-        [.int .w64 rb'.x0] := rfl
-    rw [hRet, sepConj_emp]
-    refine pure_sepConj_elim_left fun hEq => ?_
-    have hx0 : rb'.x0 = rb0.x0 := by injection hEq with h1; injection h1
-    exact pure_sepConj_intro_left hx0 (libcxxStringAt_of_sso block rb0.x0 [rb0.x1.truncate 8])
-  · refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun cap => ?_)
-    refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun dataPtr => ?_)
-    dsimp only [LibcxxStringLongAt]
-    refine Reaches.mono_pre (P' := ⌜cap % 2 = 0 ∧ 24 ≤ cap ∧ bs.length < cap ∧
-        dataPtr ≠ 0#64 ∧ dataPtr.toNat + cap ≤ USER_VA_LIMIT⌝ ∗ _)
-      (by sep_perm)
-      (Reaches.pure_left fun ⟨heven, hcap24, hlen, hne, hva⟩ => ?_)
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := LibcxxStringLongMemAt rb0.x0 bs cap dataPtr) (F := block dataPtr cap)
-      hsp hcap hLower
-      (fun ab => stringAssignChar_long_wp rb0.x0 rb0.x1 bs cap dataPtr hcap24 hlen hva)
-    refine Reaches.conseq (by dsimp only [LibcxxStringLongMemAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringAssignCharDecomp.stringAssignChar_cc rb' =
-        [.int .w64 rb'.x0] := rfl
-    rw [hRet, sepConj_assoc]
-    refine pure_sepConj_elim_left fun hEq => ?_
-    have hx0 : rb'.x0 = rb0.x0 := by injection hEq with h1; injection h1
-    refine pure_sepConj_intro_left hx0 ?_
-    refine Entails.trans ?_
-      (libcxxStringAt_of_long block rb0.x0 [rb0.x1.truncate 8] cap dataPtr)
-    dsimp only [LibcxxStringLongAt, LibcxxStringLongMemAt]
-    sep_frame
-    exact ⟨heven, hcap24, by omega, hne, hva⟩
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty
+      (fun _ => pl.atomAddr std_1_basic_string_operatorAtom.id)
+      Generated.StringAssignCharDecomp.stringAssignChar_ccTable
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun
+        | [.int .w64 strPtr, .int .w64 _] => LibcxxStringAt block strPtr bs
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args with
+        | [.int .w64 strPtr, .int .w64 c] =>
+            ⌜rets = [.int .w64 strPtr]⌝ ∗ LibcxxStringAt block strPtr [c.truncate 8]
+        | _ => ⌜False⌝ }
+  have hMid : AbiCallOk onExit (pl.atomAddr std_1_basic_string_operatorAtom.id) ctx
+      (V4CallSpec.toAbiSpec Generated.StringAssignCharDecomp.stringAssignChar_cc 0 v4Spec) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := fun _ => 0) (sym := 0) (ccId := 0)
+      (cc := Generated.StringAssignCharDecomp.stringAssignChar_cc)
+      (sig := AtomSep.ABI.V2.CallSig.c 2 1 0 .sysv)
+      (fn := Generated.StringAssignCharDecomp.stringAssignChar_l2) (spec := v4Spec)
+      (fun _ _ _ _ _ h => False.elim h) rfl rfl ?_ ?_
+    · intro envCtx _ _ _ _
+      exact Generated.StringAssignCharDecomp.stringAssignChar_lowerSound onExit pl ctx envCtx hcode hVen
+    · intro args
+      dsimp only [v4Spec]
+      split
+      · exact stringAssignChar_wp block _ _ bs
+      · exact pure_elim False.elim
+  refine AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec Generated.StringAssignCharDecomp.stringAssignChar_cc 0 v4Spec)
+    (Nat.le_refl _) (fun _ => Entails.refl _) (fun rb rb' => ?_) hMid
+  dsimp only [V4CallSpec.toAbiSpec, libcxxStringAssignCharSpec, v4Spec]
+  have hArgs : readCallConvArgs Generated.StringAssignCharDecomp.stringAssignChar_cc rb =
+      [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
+  have hRets : readCallConvRets Generated.StringAssignCharDecomp.stringAssignChar_cc rb' =
+      [.int .w64 rb'.x0] := rfl
+  rw [hArgs, hRets]
+  refine pure_sepConj_elim_left fun hEq => ?_
+  have hx0 : rb'.x0 = rb.x0 := by injection hEq with h1; injection h1
+  exact pure_sepConj_intro_left hx0 (Entails.refl _)
 
 @[fn_spec "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc"]
 theorem libcxx_string_assign_char_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -793,83 +736,68 @@ theorem libcxx_string_assign_char_sym_ok {onExit : ProcessOutcome → Prop} {pl 
 #derive_abi_frames libcxxStringAtSpec
 
 private theorem libcxx_string_at_of_lower {onExit : ProcessOutcome → Prop}
-    {entry : BitVec 64} {ctx : SepProp}
+    {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit entry ctx emptyV4EnvCtx
-      Generated.StringAtDecomp.stringAt_cc 0 .sysv Generated.StringAtDecomp.stringAt_l2) :
+    (hLower : ∀ (envCtx : Arm64EnvCtx),
+      Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx
+        Generated.StringAtDecomp.stringAt_cc 0 .sysv Generated.StringAtDecomp.stringAt_l2) :
     AbiCallOk onExit entry ctx (libcxxStringAtSpec block bs) := by
-  rw [AbiCallOk.def_iff]
-  intro rb0 stackCap hsp hcap
-  dsimp only [libcxxStringAtSpec]
-  refine Reaches.mono_pre (P' := ⌜rb0.x1.toNat < bs.length⌝ ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ LibcxxStringAt block rb0.x0 bs))
-    (by sep_perm) (Reaches.pure_left fun hpos => ?_)
-  dsimp only [LibcxxStringAt]
-  refine Reaches.mono_pre (P' := (LibcxxStringSsoAt rb0.x0 bs ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)) ∨ₛ
-      ((∃ₛ cap dataPtr, LibcxxStringLongAt block rb0.x0 bs cap dataPtr) ∗
-        (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)))
-    (by rw [← sepOr_sepConj_left]; sep_perm) (Reaches.or_left ?_ ?_)
-  · dsimp only [LibcxxStringSsoAt]
-    refine Reaches.mono_pre (P' := ⌜bs.length ≤ 22⌝ ∗
-        (ptsToU8 rb0.x0 .full (BitVec.ofNat 8 (bs.length * 2)) ∗
-         ptsTo (rb0.x0 + 1#64) .full bs ∗
-         ptsToU8 (rb0.x0 + BitVec.ofNat 64 (bs.length + 1)) .full 0#8 ∗
-         ptsToUninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ∗
-         ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap))
-      (by sep_perm) (Reaches.pure_left fun hlen => ?_)
-    refine Reaches.mono_pre (by sep_perm)
-      (Reaches.materialize_uninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ?_)
-    intro slack hslack
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := CoreStringSsoMatAt rb0.x0 bs slack) (F := emp) hsp hcap hLower
-      (fun ab => stringAt_sso_wp rb0.x0 rb0.x1 bs slack hpos hlen hslack)
-    refine Reaches.conseq (by dsimp only [CoreStringSsoMatAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringAtDecomp.stringAt_cc rb' =
-        [.int .w64 rb'.x0] := rfl
-    rw [hRet, sepConj_emp]
-    refine pure_sepConj_elim_left fun hEq => ?_
-    have hx0 : rb'.x0 = rb0.x0 + 1#64 + rb0.x1 := by injection hEq with h1; injection h1
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => entry) Generated.StringAtDecomp.stringAt_ccTable
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun
+        | [.int .w64 strPtr, .int .w64 pos] => ⌜pos.toNat < bs.length⌝ ∗ LibcxxStringAt block strPtr bs
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args with
+        | [.int .w64 strPtr, .int .w64 pos] =>
+            (⌜rets = [.int .w64 (strPtr + 1#64 + pos)]⌝ ∗ LibcxxStringSsoAt strPtr bs) ∨ₛ
+            (∃ₛ cap dataPtr, ⌜rets = [.int .w64 (dataPtr + pos)]⌝ ∗ LibcxxStringLongAt block strPtr bs cap dataPtr)
+        | _ => ⌜False⌝ }
+  have hMid : AbiCallOk onExit entry ctx
+      (V4CallSpec.toAbiSpec Generated.StringAtDecomp.stringAt_cc 0 v4Spec) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := fun _ => 0) (sym := 0) (ccId := 0)
+      (cc := Generated.StringAtDecomp.stringAt_cc)
+      (sig := AtomSep.ABI.V2.CallSig.c 2 1 0 .sysv)
+      (fn := Generated.StringAtDecomp.stringAt_l2) (spec := v4Spec)
+      (fun _ _ _ _ _ h => False.elim h) rfl rfl (fun envCtx _ _ _ _ => hLower envCtx) ?_
+    intro args
+    dsimp only [v4Spec]
+    split
+    · exact stringAt_wp block _ _ bs
+    · exact pure_elim False.elim
+  refine AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec Generated.StringAtDecomp.stringAt_cc 0 v4Spec)
+    (Nat.le_refl _) (fun _ => Entails.refl _) (fun rb rb' => ?_) hMid
+  dsimp only [V4CallSpec.toAbiSpec, libcxxStringAtSpec, v4Spec]
+  have hArgs : readCallConvArgs Generated.StringAtDecomp.stringAt_cc rb =
+      [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
+  have hRets : readCallConvRets Generated.StringAtDecomp.stringAt_cc rb' =
+      [.int .w64 rb'.x0] := rfl
+  rw [hArgs, hRets]
+  refine sepOr_elim ?_ ?_
+  · refine pure_sepConj_elim_left fun hEq => ?_
+    have hx0 : rb'.x0 = rb.x0 + 1#64 + rb.x1 := by injection hEq with h1; injection h1
     exact Entails.trans (pure_sepConj_intro_left hx0 (Entails.refl _)) (sepOr_intro_left _ _)
-  · refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun cap => ?_)
-    refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun dataPtr => ?_)
-    dsimp only [LibcxxStringLongAt]
-    refine Reaches.mono_pre (P' := ⌜cap % 2 = 0 ∧ 24 ≤ cap ∧ bs.length < cap ∧
-        dataPtr ≠ 0#64 ∧ dataPtr.toNat + cap ≤ USER_VA_LIMIT⌝ ∗ _)
-      (by sep_perm)
-      (Reaches.pure_left fun ⟨heven, hcap24, hlen, hne, hva⟩ => ?_)
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := LibcxxStringLongMemAt rb0.x0 bs cap dataPtr) (F := block dataPtr cap)
-      hsp hcap hLower
-      (fun ab => stringAt_long_wp rb0.x0 rb0.x1 bs cap dataPtr hpos hlen hva)
-    refine Reaches.conseq (by dsimp only [LibcxxStringLongMemAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringAtDecomp.stringAt_cc rb' =
-        [.int .w64 rb'.x0] := rfl
-    rw [hRet, sepConj_assoc]
+  · refine sepExists_elim fun cap => sepExists_elim fun dataPtr => ?_
     refine pure_sepConj_elim_left fun hEq => ?_
-    have hx0 : rb'.x0 = dataPtr + rb0.x1 := by injection hEq with h1; injection h1
+    have hx0 : rb'.x0 = dataPtr + rb.x1 := by injection hEq with h1; injection h1
     refine Entails.trans ?_ (sepOr_intro_right _ _)
     refine Entails.trans ?_
-      (sepExists_intro (fun c => ∃ₛ d, ⌜rb'.x0 = d + rb0.x1⌝ ∗ LibcxxStringLongAt block rb0.x0 bs c d) cap)
+      (sepExists_intro (fun c => ∃ₛ d, ⌜rb'.x0 = d + rb.x1⌝ ∗ LibcxxStringLongAt block rb.x0 bs c d) cap)
     refine Entails.trans ?_
-      (sepExists_intro (fun d => ⌜rb'.x0 = d + rb0.x1⌝ ∗ LibcxxStringLongAt block rb0.x0 bs cap d) dataPtr)
-    dsimp only [LibcxxStringLongAt, LibcxxStringLongMemAt]
-    sep_frame
+      (sepExists_intro (fun d => ⌜rb'.x0 = d + rb.x1⌝ ∗ LibcxxStringLongAt block rb.x0 bs cap d) dataPtr)
+    exact pure_sepConj_intro_left hx0 (Entails.refl _)
 
-/-- `std_1_basic_string_atAtom` (mutable `char& at(size_t)`, 15 insns), proved end-to-end via ProofLib V4. -/
+/-- `std_1_basic_string_atAtom` (mutable `char& at(size_t)`, 15 insns), proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_at_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded std_1_basic_string_atAtom pl) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_atAtom.id) ctx
       (libcxxStringAtSpec block bs) :=
-  libcxx_string_at_of_lower block bs (stringAt_lower_live pl ctx emptyV4EnvCtx hcode)
+  libcxx_string_at_of_lower block bs fun envCtx => stringAt_lower_live pl ctx envCtx hcode
 
 @[fn_spec "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm"]
 theorem libcxx_string_at_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -883,14 +811,14 @@ theorem libcxx_string_at_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ctx (libcxxStringAtSpec block bs) :=
   hsym ▸ libcxx_string_at_atom_ok block bs hcode
 
-/-- `string_std_1_basic_string_atAtom` (const `const char& at(size_t) const`, 15 insns), proved end-to-end via ProofLib V4. -/
+/-- `string_std_1_basic_string_atAtom` (const `const char& at(size_t) const`, 15 insns), proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_at_const_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded string_std_1_basic_string_atAtom pl) :
     AbiCallOk onExit (pl.atomAddr string_std_1_basic_string_atAtom.id) ctx
       (libcxxStringAtSpec block bs) :=
-  libcxx_string_at_of_lower block bs (stringAtConst_lower_live pl ctx emptyV4EnvCtx hcode)
+  libcxx_string_at_of_lower block bs fun envCtx => stringAtConst_lower_live pl ctx envCtx hcode
 
 @[fn_spec "_ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm"]
 theorem libcxx_string_at_const_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -996,7 +924,7 @@ theorem libcxx_string_assign_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {
 
 /-- `std_1_basic_string_resizeAtom` (`resize(n, c)`, 18 insns) satisfies
     `libcxxStringResizeSpec` (both in-place shrink and `append`-delegating grow),
-    proved end-to-end via ProofLib V4. -/
+    proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_resize_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (heapPre heapPost : SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -1011,79 +939,77 @@ theorem libcxx_string_resize_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (hheap : heapPre ⊢ heapPost := by exact Entails.refl _) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_resizeAtom.id) ctx
       (libcxxStringResizeSpec heapPre heapPost block bs countGuard appendStack) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym ccId spec =>
-        sym = 0 ∧ ccId = 1 ∧ spec = v4AppendFillSpec heapPre heapPost block bs countGuard
-      callsInd := fun _ _ _ => False }
-  have hLower := (Generated.StringResizeDecomp.stringResize_lowerSoundWith onExit pl ctx envCtx
-    appendStack (fun _ => appendStack)
-    hcode (atomVeneersLoaded_of_single_none hven)
-    (fun _ _ => Nat.le_refl _)
-    (by
-      intro desc calleeCc sig spec hMem hCc hSig hCall
-      simp only [Generated.StringResizeDecomp.stringResize_hints, List.mem_singleton] at hMem
-      subst hMem
-      cases hCc
-      change ProofLib.Arm64.V4.callConvToCallSig? lcxxCc3_0 appendStack .sysv = some sig at hSig
-      rw [callConvToCallSig?_lcxxCc3_0] at hSig
-      cases hSig
-      rcases hCall with ⟨_, _, rfl⟩
-      exact ⟨hdef, (by
-        simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-          fnSpecAt_of_abiCallOk_bupd_core (callConvToCallSig?_lcxxCc3_0 appendStack) rfl (Nat.le_refl _)
-            (fun _ => Entails.refl _)
-            (fun _ _ => pure_sepConj_intro_left rfl (Entails.refl _))
-            happend)⟩)).forget
-  rw [AbiCallOk.def_iff]
-  intro rb0 stackCap hsp hcap
-  dsimp only [libcxxStringResizeSpec]
-  refine Reaches.mono_pre (P' := ⌜bs.length < rb0.x1.toNat → countGuard (rb0.x1.toNat - bs.length)⌝ ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ LibcxxStringAt block rb0.x0 bs ∗ heapPre))
-    (by sep_perm) (Reaches.pure_left fun hguard => ?_)
-  dsimp only [LibcxxStringAt]
-  refine Reaches.mono_pre (P' := (LibcxxStringSsoAt rb0.x0 bs ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ heapPre)) ∨ₛ
-      ((∃ₛ cap dataPtr, LibcxxStringLongAt block rb0.x0 bs cap dataPtr) ∗
-        (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ heapPre)))
-    (by rw [← sepOr_sepConj_left]; sep_perm) (Reaches.or_left ?_ ?_)
-  · dsimp only [LibcxxStringSsoAt]
-    refine Reaches.mono_pre (P' := ⌜bs.length ≤ 22⌝ ∗
-        (ptsToU8 rb0.x0 .full (BitVec.ofNat 8 (bs.length * 2)) ∗
-         ptsTo (rb0.x0 + 1#64) .full bs ∗
-         ptsToU8 (rb0.x0 + BitVec.ofNat 64 (bs.length + 1)) .full 0#8 ∗
-         ptsToUninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ∗
-         ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ heapPre))
-      (by sep_perm) (Reaches.pure_left fun hlen => ?_)
-    refine Reaches.mono_pre (by sep_perm)
-      (Reaches.materialize_uninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ?_)
-    intro slack hslack
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := CoreStringSsoMatAt rb0.x0 bs slack ∗ heapPre) (F := emp) hsp
-      (by simpa [Generated.StringResizeDecomp.stringResize_hints, libcxxStringResizeSpec] using hcap) hLower
-      (fun ab => stringResize_sso_wp heapPre heapPost block rb0.x0 rb0.x1 rb0.x2 bs slack countGuard
-        hlen hslack hguard ⟨rfl, rfl, rfl⟩ hheap)
-    refine Reaches.conseq (by dsimp only [CoreStringSsoMatAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringResizeDecomp.stringResize_cc rb' = [] := rfl
-    rw [hRet, sepConj_emp]
-    exact sepConj_elim_right _ _
-  · refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun cap => ?_)
-    refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun dataPtr => ?_)
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := LibcxxStringLongAt block rb0.x0 bs cap dataPtr ∗ heapPre) (F := emp) hsp
-      (by simpa [Generated.StringResizeDecomp.stringResize_hints, libcxxStringResizeSpec] using hcap) hLower
-      (fun ab => stringResize_long_wp heapPre heapPost block rb0.x0 rb0.x1 rb0.x2 bs cap dataPtr
-        countGuard hguard ⟨rfl, rfl, rfl⟩ hheap)
-    refine Reaches.conseq (by sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringResizeDecomp.stringResize_cc rb' = [] := rfl
-    rw [hRet, sepConj_emp]
-    exact sepConj_elim_right _ _
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty
+      (fun s =>
+        if s = 1 then pl.atomAddr std_1_basic_string_resizeAtom.id
+        else if s = 0 then pl.symAddr "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc"
+        else 0#64)
+      Generated.StringResizeDecomp.stringResize_ccTable).withCall 0 1
+      (v4AppendFillSpec heapPre heapPost block bs countGuard)
+  let stackOf : SymId → Nat := fun _ => appendStack
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun
+        | [.int .w64 strPtr, .int .w64 nBv, .int .w64 _] =>
+            ⌜bs.length < nBv.toNat → countGuard (nBv.toNat - bs.length)⌝ ∗
+            LibcxxStringAt block strPtr bs ∗ heapPre
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args with
+        | [.int .w64 strPtr, .int .w64 nBv, .int .w64 cBv] =>
+            ⌜rets = []⌝ ∗
+            LibcxxStringAt block strPtr
+              (if nBv.toNat ≤ bs.length then bs.take nBv.toNat
+               else bs ++ List.replicate (nBv.toNat - bs.length) (cBv.truncate 8)) ∗ heapPost
+        | _ => ⌜False⌝ }
+  have hMid : AbiCallOk onExit (pl.atomAddr std_1_basic_string_resizeAtom.id) ctx
+      (V4CallSpec.toAbiSpec Generated.StringResizeDecomp.stringResize_cc appendStack v4Spec) .sysv := by
+    refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := stackOf) (sym := 1) (ccId := 0)
+      (cc := Generated.StringResizeDecomp.stringResize_cc)
+      (sig := AtomSep.ABI.V2.CallSig.c 3 0 appendStack .sysv)
+      (fn := Generated.StringResizeDecomp.stringResize_l2) (spec := v4Spec) ?_ rfl rfl ?_ ?_
+    · intro s cId c sig' sp hCall hL hS
+      simp only [ext, Arm64EnvCtx.withCall_calls, Arm64EnvCtx.empty, or_false] at hCall
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      simp only [ext, Arm64EnvCtx.withCall_callConvs, Generated.StringResizeDecomp.stringResize_ccTable,
+        Generated.StringResizeDecomp.stringResize_ccEntries] at hL
+      cases hL
+      have hS' : callConvToCallSig? lcxxCc3_0 appendStack .sysv = some sig' := hS
+      rw [callConvToCallSig?_lcxxCc3_0] at hS'
+      cases hS'
+      exact fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_lcxxCc3_0 appendStack) (Nat.le_refl _)
+        (fun _ => Entails.refl _) (fun _ _ _ => pure_sepConj_intro_left rfl (Entails.refl _)) happend
+    · intro envCtx _ _ _ hEnvCalls
+      have hLw := (Generated.StringResizeDecomp.stringResize_lowerSoundWith onExit pl ctx envCtx
+        appendStack (fun _ => appendStack)
+        hcode (atomVeneersLoaded_of_single_none hven)
+        (fun _ _ => Nat.le_refl _)
+        (by
+          intro desc calleeCc sig spec hMem hCc hSig hCall
+          simp only [Generated.StringResizeDecomp.stringResize_hints, List.mem_singleton] at hMem
+          subst hMem
+          cases hCc
+          change callConvToCallSig? lcxxCc3_0 appendStack .sysv = some sig at hSig
+          rw [callConvToCallSig?_lcxxCc3_0] at hSig
+          cases hSig
+          exact ⟨hdef, by
+            simpa [ext, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty,
+              LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
+              hEnvCalls 0 1 lcxxCc3_0 (AtomSep.ABI.V2.CallSig.c 3 0 appendStack .sysv) spec
+                rfl (callConvToCallSig?_lcxxCc3_0 appendStack) hCall⟩)).forget
+      simpa [ext, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty,
+        Generated.StringResizeDecomp.stringResize_hints] using hLw
+    · intro args
+      dsimp only [v4Spec]
+      split
+      · exact stringResize_wp heapPre heapPost block _ _ _ bs countGuard
+          (Arm64EnvCtx.withCall_self _ _ _ _) hheap
+      · exact pure_elim False.elim
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec Generated.StringResizeDecomp.stringResize_cc appendStack v4Spec)
+    (Nat.le_refl _) (fun _ => Entails.refl _)
+    (fun _ _ => sepConj_elim_right _ _) hMid
 
 @[fn_spec "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6resizeEmc"]
 theorem libcxx_string_resize_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1107,73 +1033,36 @@ theorem libcxx_string_resize_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     heapPre heapPost block bs countGuard appendStack hcode hven hdef happend hheap
 
 /-- Zero-stack, zero-callee specialization of `resize(n, c)` for shrinking (`n ≤ bs.length`),
-    proved end-to-end via ProofLib V4. -/
+    proved end-to-end via ProofLib V5. -/
 theorem libcxx_string_resize_shrink_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded std_1_basic_string_resizeAtom pl) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_resizeAtom.id) ctx
       (libcxxStringResizeShrinkSpec block bs) := by
-  have hLower := stringResize_lower_noCall (onExit := onExit) pl ctx emptyV4EnvCtx
-    (fun _ _ _ h => h) hcode
+  have hLower := stringResize_lower_noCall (onExit := onExit) pl ctx
+    (Arm64EnvCtx.empty (fun _ => 0#64)) (fun _ _ _ h => h) hcode
   rw [AbiCallOk.def_iff]
   intro rb0 stackCap hsp hcap
   dsimp only [libcxxStringResizeShrinkSpec]
-  refine Reaches.mono_pre (P' := ⌜rb0.x1.toNat ≤ bs.length⌝ ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap ∗ LibcxxStringAt block rb0.x0 bs))
-    (by sep_perm) (Reaches.pure_left fun hle => ?_)
-  dsimp only [LibcxxStringAt]
-  refine Reaches.mono_pre (P' := (LibcxxStringSsoAt rb0.x0 bs ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)) ∨ₛ
-      ((∃ₛ cap dataPtr, LibcxxStringLongAt block rb0.x0 bs cap dataPtr) ∗
-        (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap)))
-    (by rw [← sepOr_sepConj_left]; sep_perm) (Reaches.or_left ?_ ?_)
-  · dsimp only [LibcxxStringSsoAt]
-    refine Reaches.mono_pre (P' := ⌜bs.length ≤ 22⌝ ∗
-        (ptsToU8 rb0.x0 .full (BitVec.ofNat 8 (bs.length * 2)) ∗
-         ptsTo (rb0.x0 + 1#64) .full bs ∗
-         ptsToU8 (rb0.x0 + BitVec.ofNat 64 (bs.length + 1)) .full 0#8 ∗
-         ptsToUninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ∗
-         ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp stackCap))
-      (by sep_perm) (Reaches.pure_left fun hlen => ?_)
-    refine Reaches.mono_pre (by sep_perm)
-      (Reaches.materialize_uninit (rb0.x0 + BitVec.ofNat 64 (bs.length + 2)) (22 - bs.length) ?_)
-    intro slack hslack
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := CoreStringSsoMatAt rb0.x0 bs slack) (F := emp) hsp hcap hLower
-      (fun ab => stringResize_sso_shrink_wp rb0.x0 rb0.x1 rb0.x2 bs slack hle hlen hslack)
-    refine Reaches.conseq (by dsimp only [CoreStringSsoMatAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringResizeDecomp.stringResize_cc rb' = [] := rfl
-    rw [hRet, sepConj_emp]
-    exact Entails.trans (sepConj_elim_right _ _)
-      (libcxxStringAt_of_sso block rb0.x0 (bs.take rb0.x1.toNat))
-  · refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun cap => ?_)
-    refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-      (Reaches.exists_left fun dataPtr => ?_)
-    dsimp only [LibcxxStringLongAt]
-    refine Reaches.mono_pre (P' := ⌜cap % 2 = 0 ∧ 24 ≤ cap ∧ bs.length < cap ∧
-        dataPtr ≠ 0#64 ∧ dataPtr.toNat + cap ≤ USER_VA_LIMIT⌝ ∗ _)
-      (by sep_perm)
-      (Reaches.pure_left fun ⟨heven, hcap24, hlen, hne, hva⟩ => ?_)
-    have hReach := reaches_of_v4_noTpidr_frame
-      (P := LibcxxStringLongMemAt rb0.x0 bs cap dataPtr) (F := block dataPtr cap)
-      hsp hcap hLower
-      (fun ab => stringResize_long_shrink_wp rb0.x0 rb0.x1 rb0.x2 bs cap dataPtr hle hlen hva)
-    refine Reaches.conseq (by dsimp only [LibcxxStringLongMemAt]; sep_perm) (fun pc' => ?_) hReach
-    refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    have hRet : ProofLib.Arm64.V4.readCallConvRets Generated.StringResizeDecomp.stringResize_cc rb' = [] := rfl
-    rw [hRet, sepConj_assoc]
-    refine Entails.trans (sepConj_elim_right _ _) ?_
-    refine Entails.trans ?_
-      (libcxxStringAt_of_long block rb0.x0 (bs.take rb0.x1.toNat) cap dataPtr)
-    dsimp only [LibcxxStringLongAt, LibcxxStringLongMemAt]
-    have htake : (bs.take rb0.x1.toNat).length = rb0.x1.toNat := by simp [hle]
-    sep_frame
-    exact ⟨heven, hcap24, by omega, hne, hva⟩
+  obtain ⟨ab, hReach⟩ := hLower 0#64 rb0 stackCap
+    (fun rets => ⌜rets = []⌝ ∗ LibcxxStringAt block rb0.x0 (bs.take rb0.x1.toNat))
+    (fun rets => ⌜rets = []⌝ ∗ LibcxxStringAt block rb0.x0 (bs.take rb0.x1.toNat))
+    hsp hcap
+  refine Reaches.conseq
+    (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepImp_intro (Entails.trans (by
+          change (⌜rb0.x1.toNat ≤ bs.length⌝ ∗ LibcxxStringAt block rb0.x0 bs) ∗ emp ⊢ _
+          rw [sepConj_emp]
+          exact stringResize_shrink_wp block rb0.x0 rb0.x1 rb0.x2 bs)
+        (Entails.refl _))))))
+    (fun pc' => sepConj_mono_right _ (sepExists_elim fun rb' => ?_))
+    hReach
+  refine Entails.trans ?_ (sepExists_intro _ rb')
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+  have hRet : readCallConvRets Generated.StringResizeDecomp.stringResize_cc rb' = [] := rfl
+  rw [hRet]
+  exact sepOr_elim (sepConj_elim_right _ _) (sepConj_elim_right _ _)
 
 theorem libcxx_string_resize_shrink_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

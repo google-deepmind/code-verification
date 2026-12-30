@@ -65,6 +65,13 @@ fn ensure_fp_sources(repo_root: &Path, cache_dir: &Path) -> PathBuf {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    // Fixture-only binaries (`process_e2e`, `elf_loader_diff`, `std_syscall_inventory`) build
+    // with `--no-default-features` and never link SoftFloat, Sail, or Unicorn.
+    if env::var_os("CARGO_FEATURE_ORACLES").is_none() {
+        return;
+    }
+
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo_root = manifest_dir
         .parent()
@@ -88,7 +95,6 @@ fn main() {
     println!("cargo:rustc-link-lib=static=softfloat_ffi");
     println!("cargo:rustc-link-lib=static=softfloat_armvfpv2");
 
-    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/Makefile");
     println!("cargo:rerun-if-changed=csrc/softfloat_ffi.c");
 }

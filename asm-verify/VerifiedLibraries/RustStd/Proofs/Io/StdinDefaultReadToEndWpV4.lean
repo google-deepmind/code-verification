@@ -9,13 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndStep
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinDefaultReadToEndV4
 import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndRead
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 import VerifiedLibraries.Mallocng.Proofs.Pure.ReallocPure
 import ProofLib.Arm64.Sep.Tactics
 
@@ -35,7 +33,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 private theorem wpBlockTerm_step_erased

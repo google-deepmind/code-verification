@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64.ABI.V2
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import ProofLib.Arm64.Core.Lo12Reloc
 public import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomRules
 import ProofLib.Arm64.V4.Arm64Rules
@@ -23,7 +23,7 @@ import ProofLib.Core.V4.Core.Eval
 import ProofLib.Core.V4.WP.Algebra
 import ProofLib.Core.V4.WP.Refinement
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Logic.ABI
 import ProofLib.Arm64.Sep.Tactics
 
@@ -208,9 +208,9 @@ theorem MuslFrameChunksAbLayout.alloca_ne_zero {frameSize stackNeed : Nat}
   match checkMuslDcZvaInsn insn st remOps with
   | some (st', opsRest) => some (st', freeSlots, opsRest)
   | none =>
-  match checkMuslStxr32Insn cc insn st remOps with
-  | some (st', opsRest) => some (st', freeSlots, opsRest)
-  | none =>
+  match insn with
+  | .stxr _ _ _ _ _ => none
+  | _ =>
     checkArm64AtomNoRelocStep cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
       insn st freeSlots remOps
 
@@ -476,6 +476,132 @@ theorem MuslFrameChunksAbLayout.alloca_ne_zero {frameSize stackNeed : Nat}
            permSlots eh.freeSlots initFreeSlots
        | _, _ => false) &&
       checkMuslAtomBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hints.blocks fn.blocks
+
+/-- True iff `atom` does not decode `MRS Xt, DCZID_EL0` at byte offset `off`. -/
+@[expose] def atomOffsetNoDczid (atom : CodeAtom) (off : Nat) : Bool :=
+  match _root_.Arm64.decode (word32OfBytesLE atom.bytes off) with
+  | some (.sysReg true sr _) => sr != 0x5807#15
+  | _ => true
+
+/-- True iff `atom` does not decode `DC ZVA, Xt` at byte offset `off`. -/
+@[expose] def atomOffsetNoDcZva (atom : CodeAtom) (off : Nat) : Bool :=
+  match _root_.Arm64.decode (word32OfBytesLE atom.bytes off) with
+  | some (.dcZva _) => false
+  | _ => true
+
+/-- True iff every 4-byte instruction in `[off, off + 4 * count)` avoids `MRS DCZID_EL0`,
+    and (when `allowDcZva = false`) also avoids `DC ZVA`. -/
+@[expose] def atomRangeZvaOk (allowDcZva : Bool) (atom : CodeAtom) : Nat → Nat → Bool
+  | 0, _ => true
+  | n + 1, off =>
+      atomOffsetNoDczid atom off &&
+      (allowDcZva || atomOffsetNoDcZva atom off) &&
+      atomRangeZvaOk allowDcZva atom n (off + 4)
+
+/-- True iff no non-dead block in `hints.blocks` executes `MRS Xt, DCZID_EL0` or `DC ZVA, Xt`. -/
+@[expose] def checkMuslAtomNoZva (atom : CodeAtom) (hints : MuslAtomHints) : Bool :=
+  hints.blocks.all fun bh => bh.dead || atomRangeZvaOk false atom bh.insnsLen bh.off
+
+/-- De Bruijn argument list `[n, n-1, ..., 1]` recovering the `n` block parameters after 1 push. -/
+@[expose] def identityShift1Args (n : Nat) : List VarId :=
+  (List.range n).reverse.map (· + 1)
+
+/-- Replace a constant-folded `DCZID_EL0` guard block with a nondeterministic `.undef .bool`
+    branch over the same two targets (`thenBlk` for `.b128`, `elseBlk` for `.b64`), shifting the
+    branch argument de Bruijn indices from `blk.ops.length` pushes down to `1` push. -/
+@[expose] def patchDczidGuardBlock (blk : V4Block) : V4Block :=
+  let k := blk.ops.length
+  match blk.term with
+  | .condBr _ thenBlk thenArgs elseBlk elseArgs =>
+      { params := blk.params,
+        ops := [.undef .bool],
+        term := .condBr 0 thenBlk (thenArgs.map (· + 1 - k)) elseBlk (elseArgs.map (· + 1 - k)) }
+  | _ => blk
+
+/-- Replace block `bGuard` in `fn` using `patchDczidGuardBlock`, leaving all other blocks unchanged. -/
+@[expose] def patchDczidGuardFn (fn : V4Fn) (bGuard : BlockId) : V4Fn :=
+  { fn with blocks := fn.blocks.mapIdx fun i blk => if i == bGuard then patchDczidGuardBlock blk else blk }
+
+/-- Optional version of `patchDczidGuardFn`. -/
+@[expose] def patchDczidGuardFnOpt (fn : V4Fn) : Option BlockId → V4Fn
+  | none => fn
+  | some bGuard => patchDczidGuardFn fn bGuard
+
+/-- True iff `loc` is clobbered by the 4-instruction `DCZID_EL0` guard block (`x_{iRt}` or NZCV). -/
+@[expose] def arm64LocIsDczidClobber (iRt : BitVec 5) : Arm64Loc → Bool
+  | .x idx => idx.val == iRt.toNat
+  | .flagN | .flagZ | .flagC | .flagV => true
+  | _ => false
+
+/-- Decidable check for a 4-instruction `DCZID_EL0` 64-byte-granule guard block `bGuard`
+    (`mrs x_rt, DCZID_EL0; and x_rt, x_rt, #0x1f; cmp x_rt, #0x4; b.ne target`) branching to
+    `thenBlk` on `.b128` (`zvaBlocks thenBlk = false`) and falling through to `elseBlk` on `.b64`
+    (minting persistent `zvaGranuleOwn .b64`). -/
+@[expose] def checkMuslDczidGuardBlock (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (zvaBlocks : BlockId → Bool)
+    (bh : Arm64AtomBlockHint) (blk : V4Block) : Bool :=
+  if bh.dead then false
+  else if bh.insnsLen != 4 then false
+  else
+    match matchMuslDczidGuardBlockAt atom bh.off, blk.term with
+    | some (iRt, bneOff), .condBr _ thenBlk thenArgs elseBlk elseArgs =>
+        match hints.blocks[thenBlk]?, hints.blocks[elseBlk]? with
+        | some thenBh, some elseBh =>
+            let idArgs := identityShift1Args blk.params.length
+            let rtLoc? : Option Arm64Loc := arm64GprLoc? (.gpr iRt)
+            match rtLoc? with
+            | none => false
+            | some rtLoc =>
+                !zvaBlocks thenBlk &&
+                (BitVec.ofNat 64 bh.off + 12#64 + bneOff == BitVec.ofNat 64 thenBh.off) &&
+                (BitVec.ofNat 64 bh.off + 16#64 == BitVec.ofNat 64 elseBh.off) &&
+                (thenBh.spOff == bh.spOff) &&
+                (elseBh.spOff == bh.spOff) &&
+                arm64SavedMapEq thenBh.saved bh.saved &&
+                arm64SavedMapEq elseBh.saved bh.saved &&
+                SavedLocState.beq thenBh.retState bh.retState &&
+                SavedLocState.beq elseBh.retState bh.retState &&
+                permSlots bh.freeSlots thenBh.freeSlots &&
+                permSlots bh.freeSlots elseBh.freeSlots &&
+                arm64LocMapEq thenBh.entryLocs bh.entryLocs &&
+                arm64LocMapEq elseBh.entryLocs bh.entryLocs &&
+                (thenArgs.map (· + 1 - blk.ops.length) == idArgs) &&
+                (elseArgs.map (· + 1 - blk.ops.length) == idArgs) &&
+                (bh.entryLocs.all fun p =>
+                  !arm64LocIsDczidClobber iRt p.1 && decide (p.2 < blk.params.length)) &&
+                !(@PreservedMap.hasInReg Arm64Loc arm64LocDecEq bh.saved rtLoc) &&
+                !(@PreservedMap.hasInReg Arm64Loc arm64LocDecEq bh.saved .flagN) &&
+                !(@PreservedMap.hasInReg Arm64Loc arm64LocDecEq bh.saved .flagZ) &&
+                !(@PreservedMap.hasInReg Arm64Loc arm64LocDecEq bh.saved .flagC) &&
+                !(@PreservedMap.hasInReg Arm64Loc arm64LocDecEq bh.saved .flagV) &&
+                @retAddrDisjoint Arm64Loc arm64LocDecEq (some Arm64Loc.x30) cc bh.retState [rtLoc]
+        | _, _ => false
+    | _, _ => false
+
+/-- Auxiliary per-block ZVA/DCZID soundness check over `hints.blocks` and `fn.blocks`. -/
+@[expose] def checkMuslAtomZvaBlocksAux (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (zvaBlocks : BlockId → Bool) (guardBlk? : Option BlockId) :
+    Nat → List Arm64AtomBlockHint → List V4Block → Bool
+  | _, [], [] => true
+  | i, bh :: hs, blk :: bs =>
+      let ok : Bool :=
+        if bh.dead then true
+        else if guardBlk? == some i then
+          checkMuslDczidGuardBlock atom cc hints zvaBlocks bh blk
+        else
+          atomRangeZvaOk (zvaBlocks i) atom bh.insnsLen bh.off &&
+          (termTargets blk.term).all (fun tgt => !zvaBlocks tgt || zvaBlocks i)
+      ok && checkMuslAtomZvaBlocksAux atom cc hints zvaBlocks guardBlk? (i + 1) hs bs
+  | _, _, _ => false
+
+/-- Whole-atom decidable check that every `DC ZVA` runs under persistent `zvaGranuleOwn .b64`
+    (minted by `guardBlk?`, if any) and no non-guard block executes `MRS Xt, DCZID_EL0`. -/
+@[expose] def checkMuslAtomZvaConfig (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (fn : V4Fn) (zvaBlocks : BlockId → Bool)
+    (guardBlk? : Option BlockId) : Bool :=
+  !zvaBlocks fn.entry &&
+  (match guardBlk? with | none => true | some g => g != fn.entry) &&
+  checkMuslAtomZvaBlocksAux atom cc hints zvaBlocks guardBlk? 0 hints.blocks fn.blocks
 
 end -- public section
 
@@ -1505,40 +1631,275 @@ private theorem l1Ctx_dup_step_erased {ctx P : SepProp} [SepPersistent ctx] (h :
   ipm have [hL, hD] consuming hL by l1Ctx_dup_extract_erased (ctx := ctx) h
   ipm frame!
 
-private theorem findArm64StxrInsnSplitAux_sound (cc : CallConv Arm64Loc)
-    (insn : Instr) (st st' : Arm64StepState) (revPref ops ops1 ops2 : List Op)
-    (h : findArm64StxrInsnSplitAux cc insn st revPref ops = some (st', ops1, ops2)) :
-    checkArm64StxrInsn .erased cc insn st ops1 = some st' ∧ revPref.reverse ++ ops = ops1 ++ ops2 := by
-  induction ops generalizing revPref with
-  | nil =>
-      simp only [findArm64StxrInsnSplitAux] at h
-      cases hChk : checkArm64StxrInsn .erased cc insn st revPref.reverse with
-      | none => simp [hChk] at h
-      | some st0 =>
-          simp only [hChk, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl, rfl⟩
-          exact ⟨hChk, by simp⟩
-  | cons op more ih =>
-      simp only [findArm64StxrInsnSplitAux] at h
-      cases hChk : checkArm64StxrInsn .erased cc insn st revPref.reverse with
-      | none =>
-          simp only [hChk] at h
-          obtain ⟨h1, h2⟩ := ih (op :: revPref) h
-          exact ⟨h1, by simpa [List.reverse_cons, List.append_assoc] using h2⟩
-      | some st0 =>
-          simp only [hChk, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl, rfl⟩
-          exact ⟨hChk, rfl⟩
+private theorem l1Ctx_add_zva_erased {ctx : SepProp} [SepPersistent ctx] :
+    (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗ zvaGranuleOwn .b64) ⊢
+      l1Ctx arm64L0Machine .erased (effErased ∗ (ctx ∗ zvaGranuleOwn .b64)) := by
+  simp only [l1Ctx, arm64L0Machine_ditCtx_erased, v4_sepConj, v4_pers, sepConj_emp]
+  refine Entails.trans (sepConj_mono (pers_elim _) (Entails.refl _)) ?_
+  refine Entails.trans (Q := effErased ∗ (ctx ∗ zvaGranuleOwn .b64)) (by sep_perm) ?_
+  exact SepPersistent.persistent (P := effErased ∗ (ctx ∗ zvaGranuleOwn .b64))
 
-private theorem findArm64StxrInsnSplit_sound_local (cc : CallConv Arm64Loc)
-    (insn : Instr) (st st' : Arm64StepState) (ops ops1 ops2 : List Op)
-    (h : findArm64StxrInsnSplit cc insn st ops = some (st', ops1, ops2)) :
-    checkArm64StxrInsn .erased cc insn st ops1 = some st' ∧ ops = ops1 ++ ops2 := by
-  cases insn with
-  | stxr sz rel rs rt rn =>
-      have ⟨h1, h2⟩ := findArm64StxrInsnSplitAux_sound cc (.stxr sz rel rs rt rn) st st' [] ops ops1 ops2 h
-      exact ⟨h1, by simpa using h2⟩
-  | _ => simp [findArm64StxrInsnSplit] at h
+private theorem l1Ctx_drop_zva_erased {ctx : SepProp} [SepPersistent ctx] :
+    l1Ctx arm64L0Machine .erased (effErased ∗ (ctx ∗ zvaGranuleOwn .b64)) ⊢
+      l1Ctx arm64L0Machine .erased (effErased ∗ ctx) := by
+  simp only [l1Ctx, arm64L0Machine_ditCtx_erased, v4_sepConj, v4_pers, sepConj_emp]
+  refine Entails.trans (pers_elim _) ?_
+  refine Entails.trans (Q := (effErased ∗ ctx) ∗ zvaGranuleOwn .b64) (by sep_perm) ?_
+  exact Entails.trans (sepConj_elim_left _ _) (SepPersistent.persistent (P := effErased ∗ ctx))
+
+private theorem l1StepRel_unpack_erased {tp : BitVec 64} {cc : CallConv Arm64Loc}
+    {fs : FrameState Arm64Loc} {lm : LocMap Arm64Loc} {sm : PreservedMap Arm64Loc}
+    {rs : SavedLocState} {env : List Val} {tr : List (AsmCore.Effect RegWidth)}
+    {s : _root_.Arm64.State} :
+    L1StepRel arm64L0Machine .erased ({ tlsBase := tp } : Arm64CallCfg) cc fs lm sm rs env tr s =
+      (⌜@LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc lm env s ∧
+          s.sp = fs.currentSp ∧ s.tpidrEl0 = tp⌝ ∗
+        regsOwn (MachineRegs.ofState s) ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+        PreservedMap.interp arm64L0Machine fs sm s ∗
+        retAddrRes arm64L0Machine cc fs rs s) := by
+  simp only [L1StepRel, l0_readLoc, l0_readSp, l0_readTls, l0_stateOwn, arm64StateOwn,
+    v4_tlsBase, arm64L0Machine_leakRes_erased, v4_sepConj, v4_pure, emp_sepConj]
+  exact Entails.antisymm (by sep_perm) (by sep_perm)
+
+private theorem matchMuslDczidGuardBlockAt_elim {atom : CodeAtom} {off : Nat}
+    {iRt : BitVec 5} {bneOff : BitVec 64}
+    (h : matchMuslDczidGuardBlockAt atom off = some (iRt, bneOff)) :
+    off % 4 = 0 ∧ off + 16 ≤ atom.bytes.length ∧
+    relocSiteAt atom.relocs off = none ∧
+    relocSiteAt atom.relocs (off + 4) = none ∧
+    relocSiteAt atom.relocs (off + 8) = none ∧
+    relocSiteAt atom.relocs (off + 12) = none ∧
+    iRt.toNat < 31 ∧
+    _root_.Arm64.decode (word32OfBytesLE atom.bytes off) = some (.sysReg true 0x5807#15 (.gpr iRt)) ∧
+    _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 4)) =
+      some (.logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64) ∧
+    _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 8)) =
+      some (.addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false) ∧
+    _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 12)) = some (.bCond .NE bneOff) := by
+  unfold matchMuslDczidGuardBlockAt at h
+  split at h
+  · rename_i hBnd
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at hBnd
+    rcases hBnd with ⟨⟨⟨⟨⟨hOffAl, hOffBnd⟩, hR0⟩, hR4⟩, hR8⟩, hR12⟩
+    split at h
+    · rename_i iRt' iRt1 iRt2 iRt3 bneOff' hD0 hD4 hD8 hD12
+      split at h
+      · rename_i hCond
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hCond
+        rcases hCond with ⟨⟨⟨hLt, rfl⟩, rfl⟩, rfl⟩
+        exact ⟨hOffAl, hOffBnd, hR0, hR4, hR8, hR12, hLt, hD0, hD4, hD8, hD12⟩
+      · cases h
+    · cases h
+  · cases h
+
+private theorem savedLocState_eq_of_beq {a b : SavedLocState} (h : SavedLocState.beq a b = true) :
+    a = b := by
+  cases a with
+  | inReg => cases b <;> simp [SavedLocState.beq] at h; rfl
+  | spilled off1 w1 =>
+      cases b with
+      | inReg => simp [SavedLocState.beq] at h
+      | spilled off2 w2 =>
+          simp only [SavedLocState.beq, Bool.and_eq_true, decide_eq_true_eq] at h
+          rcases h with ⟨rfl, hw⟩
+          cases w1 <;> cases w2 <;> simp [memWEq] at hw <;> rfl
+
+private theorem atomRangeZvaOk_head {allowDcZva : Bool} {atom : CodeAtom} {n off : Nat}
+    (h : atomRangeZvaOk allowDcZva atom (n + 1) off = true) :
+    atomOffsetNoDczid atom off = true ∧ (allowDcZva = true ∨ atomOffsetNoDcZva atom off = true) := by
+  simp only [atomRangeZvaOk, Bool.and_eq_true, Bool.or_eq_true] at h
+  exact h.1
+
+private theorem atomRangeZvaOk_tail1 {allowDcZva : Bool} {atom : CodeAtom} {n off : Nat}
+    (h : atomRangeZvaOk allowDcZva atom (n + 1) off = true) :
+    atomRangeZvaOk allowDcZva atom n (off + 4) = true := by
+  simp only [atomRangeZvaOk, Bool.and_eq_true] at h
+  exact h.2
+
+private theorem atomRangeZvaOk_tail2 {allowDcZva : Bool} {atom : CodeAtom} {n off : Nat}
+    (h : atomRangeZvaOk allowDcZva atom (n + 2) off = true) :
+    atomRangeZvaOk allowDcZva atom n (off + 8) = true := by
+  have h1 := atomRangeZvaOk_tail1 h
+  have h2 := atomRangeZvaOk_tail1 h1
+  simpa [Nat.add_assoc] using h2
+
+private theorem atomRangeZvaOk_tail4 {allowDcZva : Bool} {atom : CodeAtom} {n off : Nat}
+    (h : atomRangeZvaOk allowDcZva atom (n + 4) off = true) :
+    atomRangeZvaOk allowDcZva atom n (off + 16) = true := by
+  have h1 := atomRangeZvaOk_tail2 h
+  have h2 := atomRangeZvaOk_tail2 h1
+  simpa [Nat.add_assoc] using h2
+
+private theorem checkMuslAtomZvaBlocksAux_getElem? (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (zvaBlocks : BlockId → Bool) (guardBlk? : Option BlockId) :
+    ∀ (baseIdx : Nat) (hs : List Arm64AtomBlockHint) (bs : List V4Block),
+      checkMuslAtomZvaBlocksAux atom cc hints zvaBlocks guardBlk? baseIdx hs bs = true →
+      ∀ (i : Nat) (bh : Arm64AtomBlockHint) (blk : V4Block),
+        hs[i]? = some bh → bs[i]? = some blk → bh.dead = false →
+        (guardBlk? = some (baseIdx + i) →
+          checkMuslDczidGuardBlock atom cc hints zvaBlocks bh blk = true) ∧
+        (guardBlk? ≠ some (baseIdx + i) →
+          atomRangeZvaOk (zvaBlocks (baseIdx + i)) atom bh.insnsLen bh.off = true ∧
+          ∀ tgt ∈ termTargets blk.term, zvaBlocks tgt = true → zvaBlocks (baseIdx + i) = true)
+  | _, [], [], _, _, _, _, hh, _, _ => by simp at hh
+  | _, [], _ :: _, hChk, _, _, _, _, _, _ => by simp [checkMuslAtomZvaBlocksAux] at hChk
+  | _, _ :: _, [], hChk, _, _, _, _, _, _ => by simp [checkMuslAtomZvaBlocksAux] at hChk
+  | baseIdx, h0 :: hs, b0 :: bs, hChk, 0, bh, blk, hh, hb, hNotDead => by
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hh hb
+      subst hh; subst hb
+      simp only [checkMuslAtomZvaBlocksAux, Bool.and_eq_true, hNotDead, Bool.false_eq_true, ↓reduceIte] at hChk
+      have hHead := hChk.1
+      simp only [Nat.add_zero]
+      constructor
+      · intro hG
+        have hBeq : (guardBlk? == some baseIdx) = true := beq_iff_eq.mpr hG
+        simpa [hBeq] using hHead
+      · intro hNe
+        have hBeq : (guardBlk? == some baseIdx) = false := beq_false_of_ne hNe
+        simp only [hBeq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, List.all_eq_true,
+          Bool.or_eq_true, Bool.not_eq_true'] at hHead
+        refine ⟨hHead.1, fun tgt hMem hTgt => ?_⟩
+        rcases hHead.2 tgt hMem with hF | hB
+        · rw [hTgt] at hF; cases hF
+        · exact hB
+  | baseIdx, _ :: hs, _ :: bs, hChk, i + 1, bh, blk, hh, hb, hNotDead => by
+      simp only [List.getElem?_cons_succ] at hh hb
+      simp only [checkMuslAtomZvaBlocksAux, Bool.and_eq_true] at hChk
+      have hRec := checkMuslAtomZvaBlocksAux_getElem? atom cc hints zvaBlocks guardBlk?
+        (baseIdx + 1) hs bs hChk.2 i bh blk hh hb hNotDead
+      have hIdx : baseIdx + 1 + i = baseIdx + (i + 1) := by omega
+      simpa [hIdx] using hRec
+
+private theorem checkMuslAtomNoZva_to_config (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (fn : V4Fn)
+    (hLen : hints.blocks.length = fn.blocks.length)
+    (hNoZva : checkMuslAtomNoZva atom hints = true) :
+    checkMuslAtomZvaConfig atom cc hints fn (fun _ => false) none = true := by
+  simp only [checkMuslAtomZvaConfig, Bool.not_false, Bool.true_and]
+  have hAux : ∀ (baseIdx : Nat) (hs : List Arm64AtomBlockHint) (bs : List V4Block),
+      hs.length = bs.length →
+      (hs.all fun bh => bh.dead || atomRangeZvaOk false atom bh.insnsLen bh.off) = true →
+      checkMuslAtomZvaBlocksAux atom cc hints (fun _ => false) none baseIdx hs bs = true := by
+    intro baseIdx hs
+    induction hs generalizing baseIdx with
+    | nil =>
+        intro bs hL _
+        cases bs with
+        | nil => rfl
+        | cons _ _ => simp at hL
+    | cons h hs ih =>
+        intro bs hL hAll
+        cases bs with
+        | nil => simp at hL
+        | cons b bs =>
+            simp only [List.all_cons, Bool.and_eq_true, Bool.or_eq_true] at hAll
+            simp only [checkMuslAtomZvaBlocksAux, Bool.and_eq_true]
+            refine ⟨?_, ih (baseIdx + 1) bs (Nat.succ.inj hL) hAll.2⟩
+            cases hd : h.dead with
+            | true => simp
+            | false =>
+                rcases hAll.1 with hD | hR
+                · rw [hd] at hD; cases hD
+                · simp [hR]
+  exact hAux 0 hints.blocks fn.blocks hLen hNoZva
+
+private theorem envGet_envGetList_identityShift1Args (v0 : Val) (env : List Val) (n idx : Nat)
+    (hIdx : idx < n) :
+    envGet (envGetList (v0 :: env) (identityShift1Args n)).reverse idx = envGet env idx := by
+  have hLen : (envGetList (v0 :: env) (identityShift1Args n)).length = n := by
+    simp [envGetList, identityShift1Args]
+  have hRev : (envGetList (v0 :: env) (identityShift1Args n)).reverse[idx]? =
+      (envGetList (v0 :: env) (identityShift1Args n))[n - 1 - idx]? := by
+    rw [List.getElem?_reverse (by omega), hLen]
+  simp only [envGet, List.getD, hRev]
+  have hGetId : (identityShift1Args n)[n - 1 - idx]? = some (idx + 1) := by
+    unfold identityShift1Args
+    rw [List.getElem?_map, List.getElem?_reverse (by simp; omega)]
+    simp only [List.length_range]
+    have hK : n - 1 - (n - 1 - idx) = idx := by omega
+    rw [hK, List.getElem?_range hIdx]
+    rfl
+  simp only [envGetList, List.getElem?_map, hGetId, Option.map_some, Option.getD_some,
+    envGet, List.getD, List.getElem?_cons_succ]
+
+private theorem envMatches_dczidGuard_preserve {iRt : BitVec 5} {hLtRt : iRt.toNat < 31}
+    {lm : LocMap Arm64Loc} {env : List Val} {s s' : _root_.Arm64.State} {v0 : Val} {n : Nat}
+    (hMatch : @LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc lm env s)
+    (hOk : lm.all (fun p => !arm64LocIsDczidClobber iRt p.1 && decide (p.2 < n)) = true)
+    (hEq : ∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+        l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+        Arm64Loc.readLoc s' l = Arm64Loc.readLoc s l) :
+    @LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc lm
+      (envGetList (v0 :: env) (identityShift1Args n)).reverse s' := by
+  intro l v hLk
+  have hMem : (l, v) ∈ lm := by
+    clear hMatch hOk
+    induction lm with
+    | nil => simp [LocMap.lookup] at hLk
+    | cons p rest ih =>
+        rcases p with ⟨l0, v0'⟩
+        simp only [LocMap.lookup] at hLk
+        by_cases hE : l0 = l
+        · subst hE; simp at hLk; subst hLk; exact List.mem_cons_self
+        · simp only [hE, ↓reduceIte] at hLk
+          exact List.mem_cons_of_mem _ (ih hLk)
+  have hP := List.all_eq_true.mp hOk (l, v) hMem
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hP
+  rcases hP with ⟨hNotClob, hVlt⟩
+  have hNeRt : l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ := by
+    intro h; subst h; simp [arm64LocIsDczidClobber] at hNotClob
+  have hNeN : l ≠ .flagN := by intro h; subst h; simp [arm64LocIsDczidClobber] at hNotClob
+  have hNeZ : l ≠ .flagZ := by intro h; subst h; simp [arm64LocIsDczidClobber] at hNotClob
+  have hNeC : l ≠ .flagC := by intro h; subst h; simp [arm64LocIsDczidClobber] at hNotClob
+  have hNeV : l ≠ .flagV := by intro h; subst h; simp [arm64LocIsDczidClobber] at hNotClob
+  rw [envGet_envGetList_identityShift1Args v0 env n v hVlt, hEq l hNeRt hNeN hNeZ hNeC hNeV]
+  exact hMatch l v hLk
+
+private theorem preservedMap_interp_dczidGuard_preserve {iRt : BitVec 5} {hLtRt : iRt.toNat < 31}
+    {fs : FrameState Arm64Loc} {pm : PreservedMap Arm64Loc} {s1 s2 : _root_.Arm64.State}
+    (hRt : @PreservedMap.hasInReg Arm64Loc arm64LocDecEq pm (.x ⟨iRt.toNat, hLtRt⟩) = false)
+    (hN : @PreservedMap.hasInReg Arm64Loc arm64LocDecEq pm .flagN = false)
+    (hZ : @PreservedMap.hasInReg Arm64Loc arm64LocDecEq pm .flagZ = false)
+    (hC : @PreservedMap.hasInReg Arm64Loc arm64LocDecEq pm .flagC = false)
+    (hV : @PreservedMap.hasInReg Arm64Loc arm64LocDecEq pm .flagV = false)
+    (hEq : ∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+        l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+        Arm64Loc.readLoc s1 l = Arm64Loc.readLoc s2 l) :
+    PreservedMap.interp arm64L0Machine fs pm s1 = PreservedMap.interp arm64L0Machine fs pm s2 := by
+  induction pm with
+  | nil => rfl
+  | cons p ps ih =>
+      rcases p with ⟨l, st⟩
+      cases st with
+      | inReg =>
+          simp only [PreservedMap.hasInReg, List.any_cons, Bool.or_eq_false_iff,
+            decide_eq_false_iff_not] at hRt hN hZ hC hV
+          simp only [PreservedMap.interp, PreservedMap.entryRes, l0_readLoc,
+            hEq l hRt.1 hN.1 hZ.1 hC.1 hV.1, ih hRt.2 hN.2 hZ.2 hC.2 hV.2]
+      | spilled off w =>
+          simp only [PreservedMap.hasInReg, List.any_cons, Bool.false_or] at hRt hN hZ hC hV
+          simp only [PreservedMap.interp, PreservedMap.entryRes, ih hRt hN hZ hC hV]
+
+private theorem retAddrRes_dczidGuard_preserve {iRt : BitVec 5} {hLtRt : iRt.toNat < 31}
+    {cc : CallConv Arm64Loc} {fs : FrameState Arm64Loc}
+    {rs : SavedLocState} {s1 s2 : _root_.Arm64.State}
+    (hRt : @retAddrDisjoint Arm64Loc arm64LocDecEq (some .x30) cc rs [.x ⟨iRt.toNat, hLtRt⟩] = true)
+    (hEq : ∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+        l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+        Arm64Loc.readLoc s1 l = Arm64Loc.readLoc s2 l) :
+    retAddrRes arm64L0Machine cc fs rs s1 = retAddrRes arm64L0Machine cc fs rs s2 := by
+  cases rs with
+  | spilled off w => rfl
+  | inReg =>
+      cases hSlot : cc.callerReturnSlot with
+      | true => simp [retAddrRes, hSlot]
+      | false =>
+          have hneRt : Arm64Loc.x30 ≠ .x ⟨iRt.toNat, hLtRt⟩ := fun heq => by
+            rw [← heq] at hRt; simp [retAddrDisjoint, hSlot] at hRt
+          simp only [retAddrRes, hSlot, arm64L0Machine,
+            hEq Arm64Loc.x30 hneRt (by decide) (by decide) (by decide) (by decide)]
 
 public theorem arm64WpSyscall_frame (lm : LeakModel) (cfg : Arm64CallCfg)
     (onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
@@ -3793,7 +4154,9 @@ private theorem checkMuslAtomBlockInsns_sound
         (StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
           frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks) ∗
         freeSlotsRes rb0.sp (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)) ⊢
-      cont pc') :
+      cont pc')
+    (allowDcZva : Bool)
+    (hZvaCtx : allowDcZva = true → (ctx ⊢ zvaGranuleOwn .b64)) :
     ∀ (count curOff : Nat) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op)
       (fs : FrameState Arm64Loc) (env : List Val) (tr : List (AsmCore.Effect RegWidth))
       (s : _root_.Arm64.State),
@@ -3801,6 +4164,7 @@ private theorem checkMuslAtomBlockInsns_sound
       checkMuslAtomBlockInsns atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
         (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks) term
         count curOff st freeSlots remOps = true →
+      atomRangeZvaOk allowDcZva atom count curOff = true →
       (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
         L1StepRel arm64L0Machine .erased { tlsBase := tp } cc (fs.withSpOffset st.spOffset)
           st.locMap st.savedMap st.retState env tr s ∗
@@ -3830,7 +4194,7 @@ private theorem checkMuslAtomBlockInsns_sound
   | ind count ih =>
   cases count with
   | zero =>
-      intro curOff st freeSlots remOps fs env tr s hCompat hChk
+      intro curOff st freeSlots remOps fs env tr s hCompat hChk _hZvaRange
       simp only [checkMuslAtomBlockInsns, Bool.and_eq_true] at hChk
       rcases hChk with ⟨hFall0, hTermFs⟩
       have hFall := checkArm64Fallthrough_shiftBase base fn.entry hints.blocks
@@ -3878,7 +4242,9 @@ private theorem checkMuslAtomBlockInsns_sound
         (by dsimp only [R, StackRem]; sep_perm) ?_
       exact sepConj_mono_right _ (sepConj_mono_right _ hFrameWp)
   | succ n =>
-      intro curOff st freeSlots remOps fs env tr s hCompat hChk
+      intro curOff st freeSlots remOps fs env tr s hCompat hChk hZvaRange
+      have hZvaHead := atomRangeZvaOk_head hZvaRange
+      have hZvaTail1 := atomRangeZvaOk_tail1 hZvaRange
       have hNextPc : (base + BitVec.ofNat 64 curOff) + 4#64 = base + BitVec.ofNat 64 (curOff + 4) := by
         rw [BitVec.add_assoc]; congr 1
         apply BitVec.eq_of_toNat_eq; simp [Nat.add_mod]
@@ -3945,7 +4311,7 @@ private theorem checkMuslAtomBlockInsns_sound
                         (fun s' env' => by
                           rw [hNextPc]
                           refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                            (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hS)))
+                            (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hS hZvaTail1)))
                     dsimp only [FrameR, StackRem]; sep_perm
               cases n with
               | zero => exact hDoSingleAdrp hChk
@@ -3980,7 +4346,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                         (fun s' env' => by
                                           rw [hNextPc8]
                                           refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                            (ih n' (by omega) (curOff + 8) st' freeSlots opsRest fs env' tr s' hCompat hChk))
+                                            (ih n' (by omega) (curOff + 8) st' freeSlots opsRest fs env' tr s' hCompat hChk (atomRangeZvaOk_tail2 hZvaRange)))
                                       have hFrameOp :
                                           (FrameR ∗
                                             wpOp arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
@@ -4037,7 +4403,7 @@ private theorem checkMuslAtomBlockInsns_sound
                           (fun s' env' => by
                             rw [hNextPc]
                             refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                              (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hS)))
+                              (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hS hZvaTail1)))
                       dsimp only [FrameR, StackRem]; sep_perm
                 cases n with
                 | zero => exact hDoSingleGot hChk
@@ -4058,7 +4424,7 @@ private theorem checkMuslAtomBlockInsns_sound
                             (fun s' env' => by
                               rw [hNextPc8]
                               refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                (ih n' (by omega) (curOff + 8) st' freeSlots opsRest fs env' tr s' hCompat hChk)))
+                                (ih n' (by omega) (curOff + 8) st' freeSlots opsRest fs env' tr s' hCompat hChk (atomRangeZvaOk_tail2 hZvaRange))))
                         dsimp only [FrameR, StackRem]; sep_perm
               · have hGotF : (r.kind == .adrGotPage) = false := Bool.eq_false_iff.mpr hGot
                 simp only [hGotF, Bool.false_eq_true, ↓reduceIte] at hChk
@@ -4077,7 +4443,7 @@ private theorem checkMuslAtomBlockInsns_sound
                           (fun s' env' => by
                             rw [hNextPc]
                             refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                              (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk)))
+                              (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk hZvaTail1)))
                       dsimp only [FrameR, StackRem]; sep_perm
                 · have hAddF : (r.kind == .addLo12) = false := Bool.eq_false_iff.mpr hAdd
                   simp only [hAddF, Bool.false_eq_true, ↓reduceIte] at hChk
@@ -4096,7 +4462,7 @@ private theorem checkMuslAtomBlockInsns_sound
                             (fun s' env' => by
                               rw [hNextPc]
                               refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk)))
+                                (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk hZvaTail1)))
                         dsimp only [FrameR, StackRem]; sep_perm
                   · have hGotLdrF : (r.kind == .ld64GotLo12Nc) = false := Bool.eq_false_iff.mpr hGotLdr
                     simp only [hGotLdrF, Bool.false_eq_true, ↓reduceIte] at hChk
@@ -4115,7 +4481,7 @@ private theorem checkMuslAtomBlockInsns_sound
                               (fun s' env' => by
                                 rw [hNextPc]
                                 refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                  (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk)))
+                                  (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr s' hCompat hChk hZvaTail1)))
                           dsimp only [FrameR, StackRem]; sep_perm
                     · have hLdstF : (lo12RelocScale? r.kind).isSome = false := Bool.eq_false_iff.mpr hLdst
                       simp only [hLdstF, Bool.false_eq_true, ↓reduceIte] at hChk
@@ -4145,7 +4511,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                       have hAbEq : fs'.ab = fs.ab := hCompat'.2.2.1.trans hCompat.2.2.1.symm
                                       rw [← hAbEq]
                                       refine Entails.trans (by dsimp only [FrameCall]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs' env' tr' s' hCompat' hChk))
+                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs' env' tr' s' hCompat' hChk hZvaTail1))
                                   have hFrameOp :
                                       (FrameCall ∗
                                         wpOp arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
@@ -4443,7 +4809,7 @@ private theorem checkMuslAtomBlockInsns_sound
                               (fun s' env' => by
                                 rw [hNextPc16]
                                 refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                  (ih n' (by omega) (curOff + 16) st1 freeSlots ops1 fs env' tr s' hCompat hChkNext)))
+                                  (ih n' (by omega) (curOff + 16) st1 freeSlots ops1 fs env' tr s' hCompat hChkNext (by subst hNEq; exact atomRangeZvaOk_tail4 hZvaRange))))
                           dsimp only [FrameR, StackRem]; sep_perm
                         cases hStepChk : checkMuslAtomNoRelocStep ccTable cc hints curOff insn st freeSlots remOps with
                         | none => simp only [hStepChk] at hChk; simp at hChk
@@ -4468,7 +4834,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                       (fun s' env' => by
                                         rw [hNextPc]
                                         refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                          (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk)))
+                                          (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk hZvaTail1)))
                                   dsimp only [FrameR, StackRem]; sep_perm
                                 · cases hSvcOpt
                             | none =>
@@ -4490,66 +4856,75 @@ private theorem checkMuslAtomBlockInsns_sound
                                     (fun fs' s' env' tr' hCompat' => by
                                       rw [hNextPc]
                                       refine Entails.trans (by dsimp only [FrameCall, StackRem]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs' env' tr' s' hCompat' hChk)))
+                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs' env' tr' s' hCompat' hChk hZvaTail1)))
                                 dsimp only [FrameCall, StackRem]; sep_perm
                             | none =>
                             simp only [hBlr] at hStepChk
-                            -- Subbranch 3: `MRS Xt, DCZID_EL0`
+                            -- Subbranch 3: `MRS Xt, DCZID_EL0` (excluded in non-guard blocks by `hZvaRange`)
                             cases hMrs : checkMuslMrsDczidInsn cc insn st remOps with
                             | some p =>
-                                rcases p with ⟨st1, ops1⟩
-                                simp only [hMrs, Option.some.injEq, Prod.mk.injEq] at hStepChk
-                                rcases hStepChk with ⟨rfl, rfl, rfl⟩
-                                refine Entails.trans ?_
-                                  (wpAtEff_frame_step (R := FrameR)
-                                    (fun cont0 hc => checkMuslMrsDczidInsn_step (envCtx := envCtx) (tp := tp)
-                                      (fs := fs) (env := env) (tr := tr) (s := s) (k := termK)
-                                      hAlignAtom hCode hOffAl hOffBound hRel hDec hMrs hc)
-                                    (fun s' env' => by
-                                      rw [hNextPc]
-                                      refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk)))
-                                dsimp only [FrameR, StackRem]; sep_perm
+                                exfalso
+                                have hNoDczid := hZvaHead.1
+                                unfold atomOffsetNoDczid at hNoDczid
+                                rw [hDec] at hNoDczid
+                                cases insn with
+                                | sysReg isRead sr rt =>
+                                    cases isRead with
+                                    | false => simp [checkMuslMrsDczidInsn] at hMrs
+                                    | true =>
+                                        simp only [checkMuslMrsDczidInsn] at hMrs
+                                        cases hSr : (sr == 0x5807#15) with
+                                        | false => simp [hSr] at hMrs
+                                        | true =>
+                                            have hSrEq : sr = 0x5807#15 := beq_iff_eq.mp hSr
+                                            subst hSrEq
+                                            simp at hNoDczid
+                                | _ => simp [checkMuslMrsDczidInsn] at hMrs
                             | none =>
                             simp only [hMrs] at hStepChk
-                            -- Subbranch 4: `DC ZVA, Xt`
+                            -- Subbranch 4: `DC ZVA, Xt` (requires `zvaGranuleOwn .b64` via `hZvaCtx`)
                             cases hZva : checkMuslDcZvaInsn insn st remOps with
                             | some p =>
                                 rcases p with ⟨st1, ops1⟩
                                 simp only [hZva, Option.some.injEq, Prod.mk.injEq] at hStepChk
                                 rcases hStepChk with ⟨rfl, rfl, rfl⟩
+                                have hAllow : allowDcZva = true := by
+                                  rcases hZvaHead.2 with hA | hNoZ
+                                  · exact hA
+                                  · exfalso
+                                    unfold atomOffsetNoDcZva at hNoZ
+                                    rw [hDec] at hNoZ
+                                    cases insn with
+                                    | dcZva _ => cases hNoZ
+                                    | _ => simp [checkMuslDcZvaInsn] at hZva
                                 refine Entails.trans ?_
                                   (wpAtEff_frame_step (R := FrameR)
                                     (fun cont0 hc => checkMuslDcZvaInsn_step (cc := cc) (envCtx := envCtx) (tp := tp)
                                       (fs := fs) (env := env) (tr := tr) (s := s) (k := termK)
-                                      hAlignAtom hCode hOffAl hOffBound hRel hDec hZva hc)
+                                      hAlignAtom hCode (hZvaCtx hAllow) hOffAl hOffBound hRel hDec hZva hc)
                                     (fun s' env' => by
                                       rw [hNextPc]
                                       refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk)))
+                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk hZvaTail1)))
                                 dsimp only [FrameR, StackRem]; sep_perm
                             | none =>
                             simp only [hZva] at hStepChk
-                            -- Subbranch 5: 32-bit `STXR`/`STLXR`
-                            cases hStxr : checkMuslStxr32Insn cc insn st remOps with
-                            | some p =>
-                                rcases p with ⟨st1, ops1⟩
-                                simp only [hStxr, Option.some.injEq, Prod.mk.injEq] at hStepChk
-                                rcases hStepChk with ⟨rfl, rfl, rfl⟩
-                                refine Entails.trans ?_
-                                  (wpAtEff_frame_step (R := FrameR)
-                                    (fun cont0 hc => checkMuslStxr32Insn_step (envCtx := envCtx) (tp := tp)
-                                      (fs := fs) (env := env) (tr := tr) (s := s) (k := termK)
-                                      hAlignAtom hCode hOffAl hOffBound hRel hDec hStxr hc)
-                                    (fun s' env' => by
-                                      rw [hNextPc]
-                                      refine Entails.trans (by dsimp only [FrameR, StackRem]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops1 fs env' tr s' hCompat hChk)))
-                                dsimp only [FrameR, StackRem]; sep_perm
-                            | none =>
-                            simp only [hStxr] at hStepChk
+                            -- Subbranch 5: Standalone `STXR`/`STLXR` is rejected (`checkMuslLlscOr32Loop` handles LL/SC loops)
+                            have hNotStxr : ∀ sz rel rs rn rt, insn ≠ .stxr sz rel rs rn rt := by
+                              intro sz rel rs rn rt hEq; subst hEq; simp at hStepChk
+                            have hStepChk' : checkArm64AtomNoRelocStep cc
+                                (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+                                insn st freeSlots remOps = some (st', fs', opsRest) := by
+                              cases insn with
+                              | stxr sz rel rs rn rt => exact absurd rfl (hNotStxr sz rel rs rn rt)
+                              | _ => simpa using hStepChk
+                            clear hStepChk; revert hStepChk'; intro hStepChk
                             -- Subbranch 6: Standard `checkArm64AtomNoRelocStep`
                             unfold checkArm64AtomNoRelocStep at hStepChk
+                            cases hCpuBase : instrSupportedBy .baseline insn with
+                            | false => simp [hCpuBase] at hStepChk
+                            | true =>
+                            simp only [hCpuBase, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hStepChk
                             cases hPro : checkArm64PrologueStpSpill cc insn st with
                             | some p =>
                                 rcases p with ⟨eaOff, st1⟩
@@ -4635,7 +5010,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                             apply sepExists_elim; intro s'
                                             apply sepExists_elim; intro tr'
                                             refine Entails.trans ?_
-                                              (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' fs' remOps fs env tr' s' hCompat hChk)
+                                              (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' fs' remOps fs env tr' s' hCompat hChk hZvaTail1)
                                             dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm
                                 · simp at hStepChk
                             | none =>
@@ -4715,7 +5090,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                         apply sepExists_elim; intro s'
                                         apply sepExists_elim; intro tr'
                                         refine Entails.trans ?_
-                                          (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' fs' remOps fs env tr' s' hCompat hChk)
+                                          (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' fs' remOps fs env tr' s' hCompat hChk hZvaTail1)
                                         dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm
                                 · simp at hStepChk
                             | none =>
@@ -4797,7 +5172,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                         freeSlotsRes rb0.sp (eaOff :: (eaOff + 8) :: freeSlots) ∗
                                         wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                           (fun out _ => onExit out) remOps env termK) ?_
-                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' (eaOff :: (eaOff + 8) :: freeSlots) remOps fs env tr' s' hCompat hChk)
+                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' (eaOff :: (eaOff + 8) :: freeSlots) remOps fs env tr' s' hCompat hChk hZvaTail1)
                                     have hb1 : ptsTo (fs.entrySp + intToBv64 eaOff) .full bs1 ⊢
                                         |==> ptsToUninit (rb0.sp + intToBv64 eaOff) 8 := by
                                       rw [hCompat.1, ← hl1]; exact ptsTo_uninit_of_full _ _
@@ -4904,7 +5279,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                         freeSlotsRes rb0.sp (eaOff :: freeSlots) ∗
                                         wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                           (fun out _ => onExit out) remOps env termK) ?_
-                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' (eaOff :: freeSlots) remOps fs env tr' s' hCompat hChk)
+                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' (eaOff :: freeSlots) remOps fs env tr' s' hCompat hChk hZvaTail1)
                                     have hb1 : ptsTo (fs.entrySp + intToBv64 eaOff) .full bs1 ⊢
                                         |==> ptsToUninit (rb0.sp + intToBv64 eaOff) 8 := by
                                       rw [hCompat.1, ← hl1]; exact ptsTo_uninit_of_full _ _
@@ -4947,7 +5322,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                     (fun s' env' tr' => by
                                       rw [hNextPc]
                                       exact Entails.trans (by dsimp only [FrameStep, StackRem]; sep_perm)
-                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk)))
+                                        (ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk hZvaTail1)))
                             | none =>
                             simp only [hSvcChk] at hStepChk
                             split at hStepChk
@@ -4960,10 +5335,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                       insn st remOps with
                                   | none =>
                                       simp only [hExtSplit] at hStepChk
-                                      cases hStxrSplit : findArm64StxrInsnSplit cc insn st remOps with
-                                      | none =>
-                                          simp only [hStxrSplit] at hStepChk
-                                          cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
+                                      cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
                                           | none =>
                                               simp only [hMovk, Option.bind_some] at hStepChk
                                               cases hSpF : checkArm64AtomSpFlagsStep cc
@@ -4991,7 +5363,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                                       (fun s' env' tr' => by
                                                         rw [hNextPc]
                                                         exact Entails.trans (by dsimp only [FrameSp, StackRem]; sep_perm)
-                                                          (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops2 fs env' tr' s' hCompat hChk)))
+                                                          (ih n (Nat.lt_succ_self n) (curOff + 4) st1 freeSlots ops2 fs env' tr' s' hCompat hChk hZvaTail1)))
                                           | some r =>
                                               rcases r with ⟨st1, ops2⟩
                                               simp only [hMovk] at hStepChk
@@ -5035,62 +5407,8 @@ private theorem checkMuslAtomBlockInsns_sound
                                                 apply sepExists_elim; intro env'
                                                 apply sepExists_elim; intro tr'
                                                 refine Entails.trans ?_
-                                                  (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk)
+                                                  (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk hZvaTail1)
                                                 dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm
-                                      | some r =>
-                                          rcases r with ⟨st1, ops1, ops2⟩
-                                          simp only [hStxrSplit] at hStepChk
-                                          injection hStepChk with hEqTup
-                                          have hStEq : st1 = st' := congrArg Prod.fst hEqTup
-                                          have hFsEq : freeSlots = fs' := congrArg (fun x => x.2.1) hEqTup
-                                          have hOpsEq : ops2 = opsRest := congrArg (fun x => x.2.2) hEqTup
-                                          subst st1; subst fs'; subst ops2
-                                          have ⟨hStxr0, hApp⟩ := findArm64StxrInsnSplit_sound_local cc
-                                            insn st st' remOps ops1 opsRest hStxrSplit
-                                          have hSimStxr := checkArm64StxrInsn_eff_sound .erased (effErased ∗ ctx) cc
-                                            (base + BitVec.ofNat 64 curOff) insn st st' ops1 hStxr0
-                                            envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
-                                            (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
-                                              (fun out _ => onExit out) opsRest env' termK)
-                                          let FrameStep :=
-                                            l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                                            StackRem ∗ freeSlotsRes rb0.sp freeSlots
-                                          refine L0Machine.wpAtEffAt_bind arm64L0Machine
-                                            (pc1 := base + BitVec.ofNat 64 curOff + 4#64)
-                                            (mid := (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
-                                              ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-                                              L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
-                                                (fs.withSpOffset st'.spOffset) st'.locMap st'.savedMap
-                                                st'.retState env' tr' s' ∗
-                                              wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
-                                                (fun out _ => onExit out) opsRest env' termK) ∗
-                                              FrameStep) ?_ ?_
-                                          · have hWpApp := wpOps_append arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
-                                              (fun out _ => onExit out) ops1 opsRest env termK
-                                            rw [hApp, hWpApp]
-                                            refine Entails.trans (sepConj_mono_left _ (l1Ctx_dup_step_erased hCodeAt)) ?_
-                                            refine Entails.trans
-                                              (Q := (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                                                arm64ModeCtx .erased ∗
-                                                arm64DecodedAt (base + BitVec.ofNat 64 curOff) insn ∗
-                                                L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
-                                                  { fs with spOffset := st.spOffset } st.locMap st.savedMap
-                                                  st.retState env tr s ∗
-                                                wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
-                                                  (fun out _ => onExit out) ops1 env (fun env' =>
-                                                    wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
-                                                      (fun out _ => onExit out) opsRest env' termK)) ∗
-                                                FrameStep)
-                                              (by dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm) ?_
-                                            exact L0Machine.wpAtEffAt_frame arm64L0Machine FrameStep hSimStxr
-                                          · rw [hNextPc]
-                                            simp only [sepExists_sepConj_left]
-                                            apply sepExists_elim; intro s'
-                                            apply sepExists_elim; intro env'
-                                            apply sepExists_elim; intro tr'
-                                            refine Entails.trans ?_
-                                              (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk)
-                                            dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm
                                   | some r =>
                                       rcases r with ⟨st1, ops1, ops2⟩
                                       simp only [hExtSplit] at hStepChk
@@ -5152,7 +5470,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                         apply sepExists_elim; intro env'
                                         apply sepExists_elim; intro tr'
                                         refine Entails.trans ?_
-                                          (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk)
+                                          (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk hZvaTail1)
                                         dsimp only [FrameStep, StackRem, FrameState.withSpOffset]; sep_perm
                               | some r =>
                                   rcases r with ⟨st1, ops1, ops2⟩
@@ -5168,6 +5486,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                     exact hInsn0
                                   have hSimInsn := checkArm64Insn_sound .erased (effErased ∗ ctx) cc
                                     (base + BitVec.ofNat 64 curOff) insn st st' ops1 hInsnPc
+                                    (fun h => by rw [hCpuBase] at h; cases h)
                                     envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
                                     (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                       (fun out _ => onExit out) opsRest env' termK)
@@ -5208,7 +5527,7 @@ private theorem checkMuslAtomBlockInsns_sound
                                     apply sepExists_elim; intro env'
                                     apply sepExists_elim; intro tr'
                                     refine Entails.trans ?_
-                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk)
+                                      (by rw [arm64L0Machine_wpAtEff_eq]; exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots opsRest fs env' tr' s' hCompat hChk hZvaTail1)
                                     dsimp only [FrameStep, StackRem]; sep_perm
                             · simp at hStepChk
           · have hBoundsF : decide (curOff % 4 = 0 ∧ curOff + 4 ≤ atom.bytes.length) = false :=
@@ -5303,7 +5622,7 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
           (fun pc' => ⌜pc' = pc0 + 4#64⌝ ∗ tpidrOwn .discarded tp0 ∗
             ∃ₛ r : BitVec 64, regsOwn { rb with x0 := r } ∗
               spec.post (desc.argLocs.map (Arm64Loc.readMachineRegs rb)) [.int .w64 r]))
-    (hSvcExiting : ∀ (desc : MuslSvcCallDesc) (spec : V4CallSpec SepProp),
+      (hSvcExiting : ∀ (desc : MuslSvcCallDesc) (spec : V4CallSpec SepProp),
       desc ∈ hints.svcCalls →
       desc.exiting = true →
       envCtx.calls desc.sym desc.ccId spec →
@@ -5312,10 +5631,62 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0) :
+          ExecAt onExit pc0)
+    (zvaBlocks : BlockId → Bool)
+    (guardBlk? : Option BlockId)
+    (hZvaCfg : checkMuslAtomZvaConfig atom cc hints fn zvaBlocks guardBlk? = true) :
     Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
-      (MuslFrameChunksAbLayout hints.frameSize abStackBound hints.chunks) fn := by
+      (MuslFrameChunksAbLayout hints.frameSize abStackBound hints.chunks)
+      (patchDczidGuardFnOpt fn guardBlk?) := by
+  let fnOut : V4Fn := patchDczidGuardFnOpt fn guardBlk?
+  have hFnOutAllocas : fnOut.allocas = fn.allocas := by cases guardBlk? <;> rfl
+  have hFnOutEntry : fnOut.entry = fn.entry := by cases guardBlk? <;> rfl
+  unfold checkMuslAtomZvaConfig at hZvaCfg
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hZvaCfg
+  rcases hZvaCfg with ⟨⟨hEntryZvaF, _hGuardNotEntry⟩, hZvaBlocksChk⟩
+  let ctxOf : BlockId → SepProp := fun b => if zvaBlocks b then ctx ∗ zvaGranuleOwn .b64 else ctx
+  have hCtxOf_pers : ∀ b : BlockId, SepPersistent (ctxOf b) := fun b => by
+    dsimp only [ctxOf]; split <;> infer_instance
+  have hCtxOf_to_ctx : ∀ b : BlockId, ctxOf b ⊢ ctx := fun b => by
+    dsimp only [ctxOf]; split
+    · exact sepConj_elim_left _ _
+    · exact Entails.rfl
+  have hCtxOf_zva : ∀ b : BlockId, zvaBlocks b = true → (ctxOf b ⊢ zvaGranuleOwn .b64) := fun b h => by
+    dsimp only [ctxOf]; rw [h]; exact sepConj_elim_right _ _
+  have hCtxOfEntry : ctxOf fn.entry = ctx := by dsimp only [ctxOf]; rw [hEntryZvaF]; rfl
+  have hL1CtxShift : ∀ (b tgt : BlockId),
+      (zvaBlocks tgt = true → zvaBlocks b = true) →
+      l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ⊢
+        l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf tgt) := by
+    intro b tgt hImp
+    dsimp only [ctxOf]
+    cases hT : zvaBlocks tgt with
+    | true =>
+        rw [hImp hT]; exact Entails.rfl
+    | false =>
+        cases zvaBlocks b with
+        | false => exact Entails.rfl
+        | true => exact l1Ctx_drop_zva_erased (ctx := ctx)
+  have hL1CtxToElse : ∀ (b tgt : BlockId),
+      (l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ∗ zvaGranuleOwn .b64) ⊢
+        l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf tgt) := by
+    intro b tgt
+    dsimp only [ctxOf]
+    cases zvaBlocks b with
+    | false =>
+        cases zvaBlocks tgt with
+        | false => exact sepConj_elim_left _ _
+        | true => exact l1Ctx_add_zva_erased (ctx := ctx)
+    | true =>
+        cases zvaBlocks tgt with
+        | false => exact Entails.trans (sepConj_elim_left _ _) (l1Ctx_drop_zva_erased (ctx := ctx))
+        | true => exact sepConj_elim_left _ _
+  have hL1CtxToThen : ∀ (b tgt : BlockId), zvaBlocks tgt = false →
+      l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ⊢
+        l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf tgt) := by
+    intro b tgt hF
+    exact hL1CtxShift b tgt (fun hT => by rw [hF] at hT; cases hT)
   unfold checkMuslAtom at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hChk
@@ -5358,11 +5729,11 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
             (effErased ∗ ctx ∗ regsOwn rb ∗ tpidrOwn .discarded tp ∗
              (allocaRes fn.allocas ab -∗
                uninitBupd arm64V4Arch.logic
-                 (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+                 (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fnOut ab
                    (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
                    (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
                    (fun out _ => onExit out) (readCallConvArgs cc rb)))))
-          (by sep_perm) ?_
+          (by rw [hFnOutAllocas]; sep_perm) ?_
         refine Entails.trans (sepConj_mono_left _ (stackBelow_alloc hFrameLeCap)) ?_
         refine Entails.trans
           (Q := ⌜hints.frameSize ≤ rb.sp.toNat⌝ ∗
@@ -5371,7 +5742,7 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
              effErased ∗ ctx ∗ regsOwn rb ∗ tpidrOwn .discarded tp ∗
              (allocaRes fn.allocas ab -∗
                uninitBupd arm64V4Arch.logic
-                 (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+                 (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fnOut ab
                    (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
                    (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
                    (fun out _ => onExit out) (readCallConvArgs cc rb)))))
@@ -5398,18 +5769,19 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
           ∀ₛ (bh : Arm64AtomBlockHint), ∀ₛ (fs : FrameState Arm64Loc),
           ∀ₛ (s : _root_.Arm64.State), ∀ₛ (tr : List (AsmCore.Effect RegWidth)),
             ⌜hints.blocks[b]? = some bh ∧ FsCompat rb ab fs⌝ -∗
-            l1Ctx arm64L0Machine .erased (effErased ∗ ctx) -∗
+            l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) -∗
             L1StepRel arm64L0Machine .erased { tlsBase := tp } cc (fs.withSpOffset bh.spOff)
               bh.entryLocs bh.saved bh.retState vs.reverse tr s -∗
             StackRem -∗
             freeSlotsRes rb.sp bh.freeSlots -∗
             WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 bh.off) innerTarget
         have hIndStep : ∀ (b : BlockId) (vs : List Val),
-            wpBlockStep arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+            wpBlockStep arm64V4Arch .erased envCtx { tlsBase := tp } fnOut ab
               (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
               (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
               (fun out _ => onExit out) Φ b vs ⊢ Φ b vs := by
           intro b vs
+          haveI : SepPersistent (ctxOf b) := hCtxOf_pers b
           dsimp only [Φ]
           apply sepForall_intro; intro bh
           apply sepForall_intro; intro fs
@@ -5420,10 +5792,16 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
           simp only [wpBlockStep, v4_sepConj, v4_pure]
           cases hBlk : fn.blocks[b]? with
           | none =>
+              have hBlkOutNone : fnOut.blocks[b]? = none := by
+                dsimp only [fnOut]
+                cases guardBlk? with
+                | none => exact hBlk
+                | some bGuard =>
+                    simp only [patchDczidGuardFnOpt, patchDczidGuardFn, List.getElem?_mapIdx, hBlk, Option.map_none]
+              rw [hBlkOutNone]
               simp only []
               refine Entails.trans (Q := ⌜False⌝ ∗ _) (by sep_perm) (pure_sepConj_elim_left False.elim)
           | some blk =>
-              simp only [arm64V4Arch_emitLeak_erased, emp_sepConj]
               have hBlkOk := checkMuslAtomBlocksAux_getElem? atom ccTable cc hints
                 (mcfgOfBase 0#64 fn.entry hints.blocks) initFreeSlots hints.blocks fn.blocks
                 hBlocksChk b bh blk hBh hBlk
@@ -5434,141 +5812,575 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
                   simp only [↓reduceIte, Bool.and_eq_true, List.isEmpty_iff] at hBlkOk
                   rcases hBlkOk with ⟨hOpsNil, hTermUnr⟩
                   cases hT : blk.term <;> simp [hT] at hTermUnr
-                  rw [hOpsNil]
-                  simp only [wpOps, wpTerm, v4_pure]
+                  have hBlkOutDead : fnOut.blocks[b]? = some blk := by
+                    dsimp only [fnOut]
+                    cases guardBlk? with
+                    | none => exact hBlk
+                    | some bGuard =>
+                        simp only [patchDczidGuardFnOpt, patchDczidGuardFn, List.getElem?_mapIdx, hBlk, Option.map_some]
+                        split
+                        · congr 1; simp [patchDczidGuardBlock, hT]
+                        · rfl
+                  rw [hBlkOutDead]
+                  simp only [arm64V4Arch_emitLeak_erased, emp_sepConj, hOpsNil, hT, wpOps, wpTerm, v4_pure]
                   exact Entails.trans (Q := ⌜False⌝ ∗ _) (by sep_perm) (pure_sepConj_elim_left False.elim)
               | false =>
                   rw [hDead] at hBlkOk
                   simp only [Bool.false_eq_true, ↓reduceIte] at hBlkOk
-                  have hBlockSim := checkMuslAtomBlockInsns_sound (atom := atom) (pl := pl)
-                    (ctx := ctx) (ccTable := ccTable) (cc := cc) (hints := hints) (fn := fn)
-                    (onExit := onExit) (envCtx := envCtx) (tp := tp) (rb0 := rb) (cap := cap)
-                    (ab := ab) (blkId := b) (term := blk.term)
-                    (post := fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
-                    (tailPost := fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
-                    (jump := Φ) (cont := innerTarget)
-                    hAlignAtom hFrameMod hSpAl rfl hCap hStackLe hTailStackLe
-                    hIndStackLe hIndTailStackLe hNoGoCallees hNoGoIndCalls hPres hCode hVen hDataRefs hGotRefs
-                    hCalls hIndCalls hSvcCalls hSvcExiting
-                    (fun hNoAlloc => by
-                      have hAlNil : fn.allocas = [] := allocas_nil_of_noLocalAlloca hChunksAlloc hNoAlloc
-                      have hAlEmp : allocaRes fn.allocas ab = emp := by rw [hAlNil]; rfl
-                      calc ((StackBelow (rb.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
-                              frameChunksPadRes rb.sp (-(hints.frameSize : Int)) hints.chunks) ∗
-                              freeSlotsRes rb.sp initFreeSlots)
-                          = (StackRem ∗ freeSlotsRes rb.sp initFreeSlots ∗ allocaRes fn.allocas ab) := by
-                              rw [hAlEmp]; dsimp only [StackRem, PadRes]
-                              exact Entails.antisymm (by sep_perm) (by sep_perm)
-                        _ = StackBelow rb.sp cap := hStackBack)
-                    (fun pc' rb2 hNoAlloc hPc' hCs => by
-                      have hAlNil : fn.allocas = [] := allocas_nil_of_noLocalAlloca hChunksAlloc hNoAlloc
-                      have hAlEmp : allocaRes fn.allocas ab = emp := by rw [hAlNil]; rfl
-                      dsimp only [innerTarget, retTarget]
-                      refine Entails.trans
-                        (Q := (|==> (allocaRes fn.allocas ab ∗ tailPost (readCallConvRets cc rb2))) ∗
-                          ((regsOwn rb2 ∗ StackBelow rb.sp cap) ∗ tpidrOwn .discarded tp))
-                        (by sep_perm)
-                        (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
-                      rw [hAlEmp]
-                      refine Entails.trans
-                        (Q := (regsOwn rb2 ∗ StackBelow rb.sp cap ∗ tailPost (readCallConvRets cc rb2)) ∗
-                          tpidrOwn .discarded tp)
-                        (by sep_perm) (sepConj_mono_left _ ?_)
-                      refine pure_sepConj_intro_left hPc' ?_
-                      refine Entails.trans ?_ (sepExists_intro _ rb2)
-                      refine pure_sepConj_intro_left hCs ?_
-                      exact sepConj_mono_right _ (sepConj_mono_right _ (sepOr_intro_right _ _)))
-                    (fun tgt tgtArgs tgtBh fs' tr' s' _hMem hTgtBh hCompat' => by
-                      have hElim : Φ tgt tgtArgs ⊢
-                          (⌜hints.blocks[tgt]? = some tgtBh ∧ FsCompat rb ab fs'⌝ -∗
-                            l1Ctx arm64L0Machine .erased (effErased ∗ ctx) -∗
-                            L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
-                              (fs'.withSpOffset tgtBh.spOff) tgtBh.entryLocs tgtBh.saved
-                              tgtBh.retState tgtArgs.reverse tr' s' -∗
-                            StackRem -∗
-                            freeSlotsRes rb.sp tgtBh.freeSlots -∗
-                            WpAtEff (fun out _ => onExit out)
-                              (pl.atomAddr atom.id + BitVec.ofNat 64 tgtBh.off) innerTarget) :=
-                        Entails.trans (sepForall_elim _ tgtBh)
-                          (Entails.trans (sepForall_elim _ fs')
-                            (Entails.trans (sepForall_elim _ s') (sepForall_elim _ tr')))
-                      refine Entails.trans
-                        (Q := ((((Φ tgt tgtArgs ∗ l1Ctx arm64L0Machine .erased (effErased ∗ ctx)) ∗
-                          L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
-                            (fs'.withSpOffset tgtBh.spOff) tgtBh.entryLocs tgtBh.saved
-                            tgtBh.retState tgtArgs.reverse tr' s') ∗
-                          StackRem) ∗
-                          freeSlotsRes rb.sp tgtBh.freeSlots))
-                        (by dsimp only [StackRem]; sep_perm) ?_
-                      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _
-                        (sepConj_mono_left _ (Entails.trans hElim (sepImp_elim_pure ⟨hTgtBh, hCompat'⟩)))))) ?_
-                      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _)))) ?_
-                      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _))) ?_
-                      refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
-                      exact sepImp_mp _ _)
-                    (fun fs' pc' hCompat' => by
-                      have hArm : ∀ (P : List Val → SepProp)
-                          (hInj : ∀ vs, P vs ⊢ (post vs ∨ₛ tailPost vs)),
-                          (L1RetRel arm64L0Machine .erased { tlsBase := tp } cc fs'
-                            (fun rets => |==> (allocaRes fn.allocas ab ∗ P rets)) pc' ∗
-                           StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ⊢ innerTarget pc' := by
-                        intro P hInj
-                        simp only [L1RetRel, l0_readLoc, l0_readSp, l0_readTls, l0_stateOwn,
-                          v4_tlsBase, v4_sepConj, v4_pure, v4_emp,
-                          v4_sepExistsT, hNoSlot, Bool.false_eq_true, ↓reduceIte]
-                        simp only [sepExists_sepConj_left]
-                        apply sepExists_elim; intro sRet
-                        apply sepExists_elim; intro retVals
-                        apply sepExists_elim; intro trRet
-                        rw [sepConj_assoc]
-                        refine pure_sepConj_elim_left fun hEx => ?_
-                        rcases hEx with ⟨hPcRet, hRetsRet, hPresRet, hSpRet, hTlsRet⟩
-                        let rb' := MachineRegs.ofState sRet
-                        have hCs : CalleeSavedPreserved rb rb' := by
-                          refine calleeSavedPreserved_of_fsCompat hCompat' hPres ?_ ?_
-                          · intro l hl hneSp
-                            exact (Arm64Loc.readMachineRegs_ofState sRet l).trans (hPresRet l hl hneSp)
-                          · exact hSpRet
-                        have hRetsEq : retVals = readCallConvRets cc rb' := by
-                          rw [← hRetsRet, readCallConvRets]
-                          apply List.map_congr_left; intro l _
-                          exact (Arm64Loc.readMachineRegs_ofState sRet l).symm
-                        have hStateRet : arm64StateOwn sRet = (regsOwn rb' ∗ tpidrOwn .discarded tp) := by
-                          simp [arm64StateOwn, rb', hTlsRet]
-                        rw [hStateRet, hRetsEq]
+                  have hZvaPair := checkMuslAtomZvaBlocksAux_getElem? atom cc hints zvaBlocks guardBlk?
+                    0 hints.blocks fn.blocks hZvaBlocksChk b bh blk hBh hBlk hDead
+                  simp only [Nat.zero_add] at hZvaPair
+                  by_cases hIsGuard : guardBlk? = some b
+                  · -- Guard block `b`: 4-instruction `MRS DCZID_EL0; AND #0x1f; CMP #4; B.NE`
+                    have hGuardOk := hZvaPair.1 hIsGuard
+                    have hBlkOutG : fnOut.blocks[b]? = some (patchDczidGuardBlock blk) := by
+                      dsimp only [fnOut]; rw [hIsGuard]
+                      simp only [patchDczidGuardFnOpt, patchDczidGuardFn, List.getElem?_mapIdx, hBlk,
+                        Option.map_some, beq_self_eq_true, ↓reduceIte]
+                    rw [hBlkOutG]
+                    simp only [arm64V4Arch_emitLeak_erased, emp_sepConj]
+                    unfold checkMuslDczidGuardBlock at hGuardOk
+                    rw [hDead] at hGuardOk
+                    simp only [Bool.false_eq_true, ↓reduceIte] at hGuardOk
+                    cases hLen4 : (bh.insnsLen != 4) with
+                    | true => rw [hLen4] at hGuardOk; simp at hGuardOk
+                    | false =>
+                        rw [hLen4] at hGuardOk
+                        simp only [Bool.false_eq_true, ↓reduceIte] at hGuardOk
+                        cases hMatchG : matchMuslDczidGuardBlockAt atom bh.off with
+                        | none => rw [hMatchG] at hGuardOk; simp at hGuardOk
+                        | some pG =>
+                            rcases pG with ⟨iRt, bneOff⟩
+                            rw [hMatchG] at hGuardOk
+                            cases hTermB : blk.term with
+                            | condBr condVar thenBlk thenArgs elseBlk elseArgs =>
+                                rw [hTermB] at hGuardOk
+                                simp only [] at hGuardOk
+                                cases hThenBh : hints.blocks[thenBlk]? with
+                                | none => rw [hThenBh] at hGuardOk; simp at hGuardOk
+                                | some thenBh =>
+                                    rw [hThenBh] at hGuardOk
+                                    cases hElseBh : hints.blocks[elseBlk]? with
+                                    | none => rw [hElseBh] at hGuardOk; simp at hGuardOk
+                                    | some elseBh =>
+                                        rw [hElseBh] at hGuardOk
+                                        cases hRtLoc : arm64GprLoc? (.gpr iRt) with
+                                        | none => rw [hRtLoc] at hGuardOk; simp at hGuardOk
+                                        | some rtLoc =>
+                                            rw [hRtLoc] at hGuardOk
+                                            simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hGuardOk
+                                            rcases hGuardOk with
+                                              ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hThenZvaF, hThenOff⟩, hElseOff⟩,
+                                                hThenSp⟩, hElseSp⟩, hThenSavedEq⟩, hElseSavedEq⟩,
+                                                hThenRetEq⟩, hElseRetEq⟩, hThenFsPerm⟩, hElseFsPerm⟩,
+                                                hThenLocsEq⟩, hElseLocsEq⟩, hThenArgsId⟩, hElseArgsId⟩,
+                                                hLocsOk⟩, hSavedRt⟩, hSavedN⟩, hSavedZ⟩, hSavedC⟩, hSavedV⟩, hRetDisj⟩
+                                            obtain ⟨hOffAl, hOffBnd, hNoRel0, hNoRel4, hNoRel8, hNoRel12,
+                                              hLtRt, hDec0, hDec4, hDec8, hDec12⟩ :=
+                                              matchMuslDczidGuardBlockAt_elim hMatchG
+                                            have hRtLocEq : rtLoc = Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ := by
+                                              simp [arm64GprLoc?, hLtRt] at hRtLoc
+                                              exact hRtLoc.symm
+                                            subst hRtLocEq
+                                            have hThenSaved : thenBh.saved = bh.saved := arm64SavedMapEq_sound' hThenSavedEq
+                                            have hElseSaved : elseBh.saved = bh.saved := arm64SavedMapEq_sound' hElseSavedEq
+                                            have hThenRet : thenBh.retState = bh.retState := savedLocState_eq_of_beq hThenRetEq
+                                            have hElseRet : elseBh.retState = bh.retState := savedLocState_eq_of_beq hElseRetEq
+                                            have hThenLocs : thenBh.entryLocs = bh.entryLocs := arm64LocMapEq_sound' hThenLocsEq
+                                            have hElseLocs : elseBh.entryLocs = bh.entryLocs := arm64LocMapEq_sound' hElseLocsEq
+                                            have hThenFsEq : freeSlotsRes rb.sp bh.freeSlots = freeSlotsRes rb.sp thenBh.freeSlots :=
+                                              permSlots_sound rb.sp hThenFsPerm
+                                            have hElseFsEq : freeSlotsRes rb.sp bh.freeSlots = freeSlotsRes rb.sp elseBh.freeSlots :=
+                                              permSlots_sound rb.sp hElseFsPerm
+                                            have hElsePc : (pl.atomAddr atom.id + BitVec.ofNat 64 bh.off) + 16#64 =
+                                                pl.atomAddr atom.id + BitVec.ofNat 64 elseBh.off := by
+                                              rw [BitVec.add_assoc, hElseOff]
+                                            have hThenPc : (pl.atomAddr atom.id + BitVec.ofNat 64 bh.off) + 12#64 + bneOff =
+                                                pl.atomAddr atom.id + BitVec.ofNat 64 thenBh.off := by
+                                              rw [BitVec.add_assoc, BitVec.add_assoc,
+                                                ← BitVec.add_assoc (BitVec.ofNat 64 bh.off), hThenOff]
+                                            have hPatchBlk : patchDczidGuardBlock blk =
+                                                { params := blk.params, ops := [.undef .bool],
+                                                  term := .condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                    elseBlk (identityShift1Args blk.params.length) } := by
+                                              simp only [patchDczidGuardBlock, hTermB, hThenArgsId, hElseArgsId]
+                                            rw [hPatchBlk]
+                                            simp only [wpOps]
+                                            rw [l1StepRel_unpack_erased]
+                                            refine Entails.trans
+                                              (Q := l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ∗
+                                                ((⌜@LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+                                                    bh.entryLocs vs.reverse s ∧
+                                                  s.sp = (fs.withSpOffset bh.spOff).currentSp ∧ s.tpidrEl0 = tp⌝ ∗
+                                                  regsOwn (MachineRegs.ofState s) ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+                                                  PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                  retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s) ∗
+                                                StackRem ∗ freeSlotsRes rb.sp bh.freeSlots ∗
+                                                wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                  (.undef .bool) vs.reverse (fun env' =>
+                                                    wpTerm arm64V4Arch .erased envCtx b Φ
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                      (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                        elseBlk (identityShift1Args blk.params.length)) env')))
+                                              (by sep_perm) ?_
+                                            refine Entails.trans (sepConj_mono_left _ (l1Ctx_dup_eff_ctx_erased (useTpidr := true) (ctx := ctxOf b))) ?_
+                                            refine Entails.trans
+                                              (Q := ⌜@LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+                                                  bh.entryLocs vs.reverse s ∧
+                                                s.sp = (fs.withSpOffset bh.spOff).currentSp ∧ s.tpidrEl0 = tp⌝ ∗
+                                                ((effErased ∗ (ctxOf b ∗ regsOwn (MachineRegs.ofState s) ∗ emp)) ∗
+                                                  (l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ∗
+                                                   tpidrOwn .discarded s.tpidrEl0 ∗
+                                                   PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                   retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s ∗
+                                                   StackRem ∗ freeSlotsRes rb.sp bh.freeSlots ∗
+                                                   wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                     (.undef .bool) vs.reverse (fun env' =>
+                                                       wpTerm arm64V4Arch .erased envCtx b Φ
+                                                         (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                         (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                         (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                           elseBlk (identityShift1Args blk.params.length)) env'))))
+                                              (by sep_perm)
+                                              (pure_sepConj_elim_left fun ⟨hMatch, hSpEq, hTlsEq⟩ => ?_)
+                                            let hCodeB : ctxOf b ⊢ CodeAtomLoaded atom pl :=
+                                              Entails.trans (hCtxOf_to_ctx b) hCode
+                                            let postGuard : BitVec 64 → SepProp := fun pc' =>
+                                              (⌜pc' = pl.atomAddr atom.id + BitVec.ofNat 64 elseBh.off⌝ ∗
+                                                zvaGranuleOwn .b64 ∗
+                                                ∃ₛ rb' : MachineRegs,
+                                                  ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                      l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                      Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                  regsOwn rb') ∨ₛ
+                                              (⌜pc' = pl.atomAddr atom.id + BitVec.ofNat 64 thenBh.off⌝ ∗
+                                                zvaGranuleOwn .b128 ∗
+                                                ∃ₛ rb' : MachineRegs,
+                                                  ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                      l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                      Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                  regsOwn rb')
+                                            have hStepGuard : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 bh.off)
+                                                (ctxOf b ∗ regsOwn (MachineRegs.ofState s) ∗ emp) postGuard := by
+                                              refine step_atom_dczid_guard_block (atom := atom) (pl := pl) (ctx := ctxOf b)
+                                                (off := bh.off) (iRt := iRt) (bneOff := bneOff)
+                                                (rb := MachineRegs.ofState s) (R := emp) (post := postGuard)
+                                                hLtRt hAlignAtom hCodeB hOffAl hOffBnd hNoRel0 hNoRel4 hNoRel8 hNoRel12
+                                                hDec0 hDec4 hDec8 hDec12 ?_ ?_
+                                              · intro rb' hPresRb
+                                                rw [hElsePc]
+                                                refine Reaches.conseq ?_ (fun pc' => ?_)
+                                                  (Reaches.refl onExit (pl.atomAddr atom.id + BitVec.ofNat 64 elseBh.off)
+                                                    (zvaGranuleOwn .b64 ∗
+                                                      ∃ₛ rb'' : MachineRegs,
+                                                        ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                            l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                            Arm64Loc.readMachineRegs rb'' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                        regsOwn rb''))
+                                                · refine Entails.trans (Q := (zvaGranuleOwn .b64 ∗ regsOwn rb') ∗ (ctxOf b ∗ emp))
+                                                    (by sep_perm) (Entails.trans (sepConj_elim_left _ _) ?_)
+                                                  refine sepConj_mono_right _ ?_
+                                                  refine Entails.trans ?_ (sepExists_intro _ rb')
+                                                  exact pure_sepConj_intro_left hPresRb Entails.rfl
+                                                · exact sepOr_intro_left _ _
+                                              · intro rb' hPresRb
+                                                rw [hThenPc]
+                                                refine Reaches.conseq ?_ (fun pc' => ?_)
+                                                  (Reaches.refl onExit (pl.atomAddr atom.id + BitVec.ofNat 64 thenBh.off)
+                                                    (zvaGranuleOwn .b128 ∗
+                                                      ∃ₛ rb'' : MachineRegs,
+                                                        ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                            l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                            Arm64Loc.readMachineRegs rb'' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                        regsOwn rb''))
+                                                · refine Entails.trans (Q := (zvaGranuleOwn .b128 ∗ regsOwn rb') ∗ (ctxOf b ∗ emp))
+                                                    (by sep_perm) (Entails.trans (sepConj_elim_left _ _) ?_)
+                                                  refine sepConj_mono_right _ ?_
+                                                  refine Entails.trans ?_ (sepExists_intro _ rb')
+                                                  exact pure_sepConj_intro_left hPresRb Entails.rfl
+                                                · exact sepOr_intro_right _ _
+                                            have hWpGuard := wpAtEff_of_reachesEff (reaches_iff_reachesEff_erased.mp hStepGuard)
+                                            let FrameG :=
+                                              l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ∗
+                                              tpidrOwn .discarded s.tpidrEl0 ∗
+                                              PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                              retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s ∗
+                                              StackRem ∗ freeSlotsRes rb.sp bh.freeSlots ∗
+                                              wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                (.undef .bool) vs.reverse (fun env' =>
+                                                  wpTerm arm64V4Arch .erased envCtx b Φ
+                                                    (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                    (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                    (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                      elseBlk (identityShift1Args blk.params.length)) env')
+                                            have hFramed := Entails.trans (sepConj_mono_left FrameG hWpGuard) (wpAtEff_frame FrameG)
+                                            refine Entails.trans (Entails.trans hFramed (Entails.of_eq (sepConj_emp _).symm)) ?_
+                                            refine Entails.trans (sepConj_mono_right _ (sepForall_intro fun pc' => sepImp_intro ?_))
+                                              wpAtEff_bind
+                                            refine Entails.trans (sepConj_elim_right _ _) ?_
+                                            refine Entails.trans (Q := postGuard pc' ∗ FrameG)
+                                              (by sep_perm) ?_
+                                            dsimp only [postGuard]
+                                            refine Entails.trans (Entails.of_eq (sepOr_sepConj_left _ _ _))
+                                              (sepOr_elim ?_ ?_)
+                                            · -- `.b64` branch -> jump to `elseBlk` with `zvaGranuleOwn .b64`
+                                              rw [sepConj_assoc]
+                                              refine pure_sepConj_elim_left fun hPc' => ?_
+                                              subst hPc'
+                                              rw [sepConj_assoc, sepExists_sepConj_left, sepExists_sepConj_right]
+                                              refine sepExists_elim fun rb' => ?_
+                                              refine Entails.trans (Q := ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                    l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                    Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                  (zvaGranuleOwn .b64 ∗ regsOwn rb' ∗ FrameG))
+                                                (by sep_perm) (pure_sepConj_elim_left fun hPresRb => ?_)
+                                              let s' : _root_.Arm64.State := arm64ApplyRegs rb' s
+                                              have hRb'Eq : MachineRegs.ofState s' = rb' := arm64ApplyRegs_ofState rb' s
+                                              have hLocEq : ∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                  l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                  Arm64Loc.readLoc s' l = Arm64Loc.readLoc s l := by
+                                                intro l h1 h2 h3 h4 h5
+                                                rw [← Arm64Loc.readMachineRegs_ofState s' l, hRb'Eq,
+                                                  hPresRb l h1 h2 h3 h4 h5, Arm64Loc.readMachineRegs_ofState s l]
+                                              have hSpS' : s'.sp = (fs.withSpOffset elseBh.spOff).currentSp := by
+                                                have hSpEq1 := hLocEq .sp (fun h => by cases h) (by decide) (by decide) (by decide) (by decide)
+                                                have hSpEq2 : s'.sp = s.sp := congrArg Val.as64 hSpEq1
+                                                rw [hSpEq2, hSpEq, hElseSp]
+                                              have hTlsS' : s'.tpidrEl0 = tp := by
+                                                rw [arm64ApplyRegs_tpidr, hTlsEq]
+                                              have hPresS' : PreservedMap.interp arm64L0Machine (fs.withSpOffset elseBh.spOff) elseBh.saved s' =
+                                                  PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s := by
+                                                rw [hElseSp, hElseSaved]
+                                                exact preservedMap_interp_dczidGuard_preserve hSavedRt hSavedN hSavedZ hSavedC hSavedV hLocEq
+                                              have hRetS' : retAddrRes arm64L0Machine cc (fs.withSpOffset elseBh.spOff) elseBh.retState s' =
+                                                  retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s := by
+                                                rw [hElseSp, hElseRet]
+                                                exact retAddrRes_dczidGuard_preserve hRetDisj hLocEq
+                                              let elseVals := envGetList (.bool false :: vs.reverse) (identityShift1Args blk.params.length)
+                                              have hMatchS' : @LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+                                                  elseBh.entryLocs elseVals.reverse s' := by
+                                                rw [hElseLocs]
+                                                exact envMatches_dczidGuard_preserve hMatch hLocsOk hLocEq
+                                              have hUndefF : wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                  (.undef .bool) vs.reverse (fun env' =>
+                                                    wpTerm arm64V4Arch .erased envCtx b Φ
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                      (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                        elseBlk (identityShift1Args blk.params.length)) env') ⊢
+                                                  Φ elseBlk elseVals := by
+                                                refine Entails.trans (wpOp_undef_elim arm64V4Arch .erased envCtx { tlsBase := tp } ab
+                                                  (fun out _ => onExit out) .bool vs.reverse _ (v := .bool false) rfl) ?_
+                                                simp only [wpTerm, arm64V4Arch_emitLeak_erased, v4_sepConj, emp_sepConj,
+                                                  envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
+                                                  Val.asBool, Bool.false_eq_true, ↓reduceIte]
+                                                exact Entails.rfl
+                                              have hElim : Φ elseBlk elseVals ⊢
+                                                  (⌜hints.blocks[elseBlk]? = some elseBh ∧ FsCompat rb ab fs⌝ -∗
+                                                    l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf elseBlk) -∗
+                                                    L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                                                      (fs.withSpOffset elseBh.spOff) elseBh.entryLocs elseBh.saved
+                                                      elseBh.retState elseVals.reverse tr s' -∗
+                                                    StackRem -∗
+                                                    freeSlotsRes rb.sp elseBh.freeSlots -∗
+                                                    WpAtEff (fun out _ => onExit out)
+                                                      (pl.atomAddr atom.id + BitVec.ofNat 64 elseBh.off) innerTarget) :=
+                                                Entails.trans (sepForall_elim _ elseBh)
+                                                  (Entails.trans (sepForall_elim _ fs)
+                                                    (Entails.trans (sepForall_elim _ s') (sepForall_elim _ tr)))
+                                              have hStepRel' :
+                                                  (regsOwn rb' ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+                                                    PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                    retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s) ⊢
+                                                  L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                                                    (fs.withSpOffset elseBh.spOff) elseBh.entryLocs elseBh.saved
+                                                    elseBh.retState elseVals.reverse tr s' := by
+                                                rw [l1StepRel_unpack_erased, hRb'Eq, arm64ApplyRegs_tpidr, hPresS', hRetS']
+                                                exact pure_sepConj_intro_left ⟨hMatchS', hSpS', hTlsS'⟩
+                                                  (Entails.of_eq (by sep_perm))
+                                              refine Entails.trans
+                                                (Q := ((((wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                  (.undef .bool) vs.reverse (fun env' =>
+                                                    wpTerm arm64V4Arch .erased envCtx b Φ
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                      (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                        elseBlk (identityShift1Args blk.params.length)) env') ∗
+                                                  (l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b) ∗ zvaGranuleOwn .b64)) ∗
+                                                  (regsOwn rb' ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+                                                    PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                    retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s)) ∗
+                                                  StackRem) ∗
+                                                  freeSlotsRes rb.sp bh.freeSlots))
+                                                (by dsimp only [FrameG]; sep_perm) ?_
+                                              rw [hElseFsEq]
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _
+                                                (sepConj_mono (Entails.trans hUndefF (Entails.trans hElim (sepImp_elim_pure ⟨hElseBh, hCompat⟩)))
+                                                  (hL1CtxToElse b elseBlk))))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono (sepImp_mp _ _) hStepRel'))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
+                                              exact sepImp_mp _ _
+                                            · -- `.b128` branch -> jump to `thenBlk` (`zvaBlocks thenBlk = false`)
+                                              rw [sepConj_assoc]
+                                              refine pure_sepConj_elim_left fun hPc' => ?_
+                                              subst hPc'
+                                              rw [sepConj_assoc, sepExists_sepConj_left, sepExists_sepConj_right]
+                                              refine sepExists_elim fun rb' => ?_
+                                              refine Entails.trans (Q := ⌜∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                    l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                    Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs (MachineRegs.ofState s) l⌝ ∗
+                                                  ((regsOwn rb' ∗ FrameG) ∗ zvaGranuleOwn .b128))
+                                                (by sep_perm) (pure_sepConj_elim_left fun hPresRb => ?_)
+                                              refine Entails.trans (sepConj_elim_left _ _) ?_
+                                              let s' : _root_.Arm64.State := arm64ApplyRegs rb' s
+                                              have hRb'Eq : MachineRegs.ofState s' = rb' := arm64ApplyRegs_ofState rb' s
+                                              have hLocEq : ∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+                                                  l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+                                                  Arm64Loc.readLoc s' l = Arm64Loc.readLoc s l := by
+                                                intro l h1 h2 h3 h4 h5
+                                                rw [← Arm64Loc.readMachineRegs_ofState s' l, hRb'Eq,
+                                                  hPresRb l h1 h2 h3 h4 h5, Arm64Loc.readMachineRegs_ofState s l]
+                                              have hSpS' : s'.sp = (fs.withSpOffset thenBh.spOff).currentSp := by
+                                                have hSpEq1 := hLocEq .sp (fun h => by cases h) (by decide) (by decide) (by decide) (by decide)
+                                                have hSpEq2 : s'.sp = s.sp := congrArg Val.as64 hSpEq1
+                                                rw [hSpEq2, hSpEq, hThenSp]
+                                              have hTlsS' : s'.tpidrEl0 = tp := by
+                                                rw [arm64ApplyRegs_tpidr, hTlsEq]
+                                              have hPresS' : PreservedMap.interp arm64L0Machine (fs.withSpOffset thenBh.spOff) thenBh.saved s' =
+                                                  PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s := by
+                                                rw [hThenSp, hThenSaved]
+                                                exact preservedMap_interp_dczidGuard_preserve hSavedRt hSavedN hSavedZ hSavedC hSavedV hLocEq
+                                              have hRetS' : retAddrRes arm64L0Machine cc (fs.withSpOffset thenBh.spOff) thenBh.retState s' =
+                                                  retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s := by
+                                                rw [hThenSp, hThenRet]
+                                                exact retAddrRes_dczidGuard_preserve hRetDisj hLocEq
+                                              let thenVals := envGetList (.bool true :: vs.reverse) (identityShift1Args blk.params.length)
+                                              have hMatchS' : @LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+                                                  thenBh.entryLocs thenVals.reverse s' := by
+                                                rw [hThenLocs]
+                                                exact envMatches_dczidGuard_preserve hMatch hLocsOk hLocEq
+                                              have hUndefT : wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                  (.undef .bool) vs.reverse (fun env' =>
+                                                    wpTerm arm64V4Arch .erased envCtx b Φ
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                      (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                        elseBlk (identityShift1Args blk.params.length)) env') ⊢
+                                                  Φ thenBlk thenVals := by
+                                                refine Entails.trans (wpOp_undef_elim arm64V4Arch .erased envCtx { tlsBase := tp } ab
+                                                  (fun out _ => onExit out) .bool vs.reverse _ (v := .bool true) rfl) ?_
+                                                simp only [wpTerm, arm64V4Arch_emitLeak_erased, v4_sepConj, emp_sepConj,
+                                                  envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
+                                                  Val.asBool, ↓reduceIte]
+                                                exact Entails.rfl
+                                              have hElim : Φ thenBlk thenVals ⊢
+                                                  (⌜hints.blocks[thenBlk]? = some thenBh ∧ FsCompat rb ab fs⌝ -∗
+                                                    l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf thenBlk) -∗
+                                                    L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                                                      (fs.withSpOffset thenBh.spOff) thenBh.entryLocs thenBh.saved
+                                                      thenBh.retState thenVals.reverse tr s' -∗
+                                                    StackRem -∗
+                                                    freeSlotsRes rb.sp thenBh.freeSlots -∗
+                                                    WpAtEff (fun out _ => onExit out)
+                                                      (pl.atomAddr atom.id + BitVec.ofNat 64 thenBh.off) innerTarget) :=
+                                                Entails.trans (sepForall_elim _ thenBh)
+                                                  (Entails.trans (sepForall_elim _ fs)
+                                                    (Entails.trans (sepForall_elim _ s') (sepForall_elim _ tr)))
+                                              have hStepRel' :
+                                                  (regsOwn rb' ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+                                                    PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                    retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s) ⊢
+                                                  L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                                                    (fs.withSpOffset thenBh.spOff) thenBh.entryLocs thenBh.saved
+                                                    thenBh.retState thenVals.reverse tr s' := by
+                                                rw [l1StepRel_unpack_erased, hRb'Eq, arm64ApplyRegs_tpidr, hPresS', hRetS']
+                                                exact pure_sepConj_intro_left ⟨hMatchS', hSpS', hTlsS'⟩
+                                                  (Entails.of_eq (by sep_perm))
+                                              refine Entails.trans
+                                                (Q := ((((wpOp arm64V4Arch .erased envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+                                                  (.undef .bool) vs.reverse (fun env' =>
+                                                    wpTerm arm64V4Arch .erased envCtx b Φ
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                                                      (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                                                      (.condBr 0 thenBlk (identityShift1Args blk.params.length)
+                                                        elseBlk (identityShift1Args blk.params.length)) env') ∗
+                                                  l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b)) ∗
+                                                  (regsOwn rb' ∗ tpidrOwn .discarded s.tpidrEl0 ∗
+                                                    PreservedMap.interp arm64L0Machine (fs.withSpOffset bh.spOff) bh.saved s ∗
+                                                    retAddrRes arm64L0Machine cc (fs.withSpOffset bh.spOff) bh.retState s)) ∗
+                                                  StackRem) ∗
+                                                  freeSlotsRes rb.sp bh.freeSlots))
+                                                (by dsimp only [FrameG]; sep_perm) ?_
+                                              rw [hThenFsEq]
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _
+                                                (sepConj_mono (Entails.trans hUndefT (Entails.trans hElim (sepImp_elim_pure ⟨hThenBh, hCompat⟩)))
+                                                  (hL1CtxToThen b thenBlk hThenZvaF))))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono (sepImp_mp _ _) hStepRel'))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _))) ?_
+                                              refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
+                                              exact sepImp_mp _ _
+                            | _ => rw [hTermB] at hGuardOk; simp at hGuardOk
+                  · -- Non-guard block `b`: standard `checkMuslAtomBlockInsns_sound` under `ctxOf b`
+                    have hBlkOutSame : fnOut.blocks[b]? = some blk := by
+                      dsimp only [fnOut]
+                      cases guardBlk? with
+                      | none => exact hBlk
+                      | some bGuard =>
+                          have hNe : (b == bGuard) = false := beq_false_of_ne (fun h => hIsGuard (by rw [h]))
+                          simp only [patchDczidGuardFnOpt, patchDczidGuardFn, List.getElem?_mapIdx, hBlk,
+                            Option.map_some, hNe, Bool.false_eq_true, ↓reduceIte]
+                    rw [hBlkOutSame]
+                    simp only [arm64V4Arch_emitLeak_erased, emp_sepConj]
+                    rcases hZvaPair.2 hIsGuard with ⟨hBlkZvaRange, hSuccZva⟩
+                    have hBlockSim := checkMuslAtomBlockInsns_sound (atom := atom) (pl := pl)
+                      (ctx := ctxOf b) (ccTable := ccTable) (cc := cc) (hints := hints) (fn := fn)
+                      (onExit := onExit) (envCtx := envCtx) (tp := tp) (rb0 := rb) (cap := cap)
+                      (ab := ab) (blkId := b) (term := blk.term)
+                      (post := fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                      (tailPost := fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                      (jump := Φ) (cont := innerTarget)
+                      hAlignAtom hFrameMod hSpAl rfl hCap hStackLe hTailStackLe
+                      hIndStackLe hIndTailStackLe hNoGoCallees hNoGoIndCalls hPres
+                      (Entails.trans (hCtxOf_to_ctx b) hCode)
+                      (Entails.trans (hCtxOf_to_ctx b) hVen)
+                      hDataRefs
+                      (fun d hd =>
+                        let hG := hGotRefs d hd
+                        ⟨hG.1, hG.2.1, Entails.trans (hCtxOf_to_ctx b) hG.2.2⟩)
+                      (fun d c' sig sp hd hc hs he =>
+                        let hC := hCalls d c' sig sp hd hc hs he
+                        ⟨hC.1, Entails.trans (hCtxOf_to_ctx b) hC.2⟩)
+                      (fun d c' sig fp sp hd hc hs he =>
+                        Entails.trans (hCtxOf_to_ctx b) (hIndCalls d c' sig fp sp hd hc hs he))
+                      (fun d sp hd he hc pc0 rb0' tp0 hAl =>
+                        Reaches.mono_pre (sepConj_mono_left _ (hCtxOf_to_ctx b))
+                          (hSvcCalls d sp hd he hc pc0 rb0' tp0 hAl))
+                      (fun d sp hd he hc pc0 rb0' tp0 hAl =>
+                        Entails.trans (sepConj_mono_left _ (hCtxOf_to_ctx b))
+                          (hSvcExiting d sp hd he hc pc0 rb0' tp0 hAl))
+                      (fun hNoAlloc => by
+                        have hAlNil : fn.allocas = [] := allocas_nil_of_noLocalAlloca hChunksAlloc hNoAlloc
+                        have hAlEmp : allocaRes fn.allocas ab = emp := by rw [hAlNil]; rfl
+                        calc ((StackBelow (rb.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+                                frameChunksPadRes rb.sp (-(hints.frameSize : Int)) hints.chunks) ∗
+                                freeSlotsRes rb.sp initFreeSlots)
+                            = (StackRem ∗ freeSlotsRes rb.sp initFreeSlots ∗ allocaRes fn.allocas ab) := by
+                                rw [hAlEmp]; dsimp only [StackRem, PadRes]
+                                exact Entails.antisymm (by sep_perm) (by sep_perm)
+                          _ = StackBelow rb.sp cap := hStackBack)
+                      (fun pc' rb2 hNoAlloc hPc' hCs => by
+                        have hAlNil : fn.allocas = [] := allocas_nil_of_noLocalAlloca hChunksAlloc hNoAlloc
+                        have hAlEmp : allocaRes fn.allocas ab = emp := by rw [hAlNil]; rfl
                         dsimp only [innerTarget, retTarget]
                         refine Entails.trans
-                          (Q := (|==> (allocaRes fn.allocas ab ∗ P (readCallConvRets cc rb'))) ∗
-                            ((regsOwn rb' ∗ StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ∗
-                              tpidrOwn .discarded tp))
-                          (by change (((regsOwn rb' ∗ tpidrOwn .discarded tp) ∗
-                                emp ∗ emp ∗ |==> (allocaRes fn.allocas ab ∗ P (readCallConvRets cc rb'))) ∗
-                                StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ⊢ _; sep_perm)
+                          (Q := (|==> (allocaRes fn.allocas ab ∗ tailPost (readCallConvRets cc rb2))) ∗
+                            ((regsOwn rb2 ∗ StackBelow rb.sp cap) ∗ tpidrOwn .discarded tp))
+                          (by sep_perm)
                           (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
+                        rw [hAlEmp]
                         refine Entails.trans
-                          (Q := (regsOwn rb' ∗ (StackRem ∗ freeSlotsRes rb.sp initFreeSlots ∗
-                            allocaRes fn.allocas ab) ∗ P (readCallConvRets cc rb')) ∗
+                          (Q := (regsOwn rb2 ∗ StackBelow rb.sp cap ∗ tailPost (readCallConvRets cc rb2)) ∗
                             tpidrOwn .discarded tp)
                           (by sep_perm) (sepConj_mono_left _ ?_)
-                        rw [hStackBack]
-                        refine pure_sepConj_intro_left (hPcRet.trans hCompat'.2.1) ?_
-                        refine Entails.trans ?_ (sepExists_intro _ rb')
+                        refine pure_sepConj_intro_left hPc' ?_
+                        refine Entails.trans ?_ (sepExists_intro _ rb2)
                         refine pure_sepConj_intro_left hCs ?_
-                        exact sepConj_mono_right _ (sepConj_mono_right _
-                          (hInj (readCallConvRets cc rb')))
-                      simp only [L1ExitRel, L1TailRel, v4_sepOr]
-                      refine Entails.trans (Entails.of_eq (sepOr_sepConj_left _ _ _)) ?_
-                      exact sepOr_elim
-                        (hArm post (fun _ => sepOr_intro_left _ _))
-                        (hArm tailPost (fun _ => sepOr_intro_right _ _)))
-                    bh.insnsLen bh.off
-                    { locMap := bh.entryLocs, spOffset := bh.spOff, savedMap := bh.saved,
-                      retState := bh.retState, spills := hints.spills }
-                    bh.freeSlots blk.ops fs vs.reverse tr s hCompat hBlkOk
-                  have hAbFs : fs.ab = ab := hCompat.2.2.1
-                  rw [hAbFs] at hBlockSim
-                  refine Entails.trans (by dsimp only [StackRem]; sep_perm) hBlockSim
-        have hWpInd := wpBlockTerm_ind arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+                        exact sepConj_mono_right _ (sepConj_mono_right _ (sepOr_intro_right _ _)))
+                      (fun tgt tgtArgs tgtBh fs' tr' s' hMem hTgtBh hCompat' => by
+                        have hElim : Φ tgt tgtArgs ⊢
+                            (⌜hints.blocks[tgt]? = some tgtBh ∧ FsCompat rb ab fs'⌝ -∗
+                              l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf tgt) -∗
+                              L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                                (fs'.withSpOffset tgtBh.spOff) tgtBh.entryLocs tgtBh.saved
+                                tgtBh.retState tgtArgs.reverse tr' s' -∗
+                              StackRem -∗
+                              freeSlotsRes rb.sp tgtBh.freeSlots -∗
+                              WpAtEff (fun out _ => onExit out)
+                                (pl.atomAddr atom.id + BitVec.ofNat 64 tgtBh.off) innerTarget) :=
+                          Entails.trans (sepForall_elim _ tgtBh)
+                            (Entails.trans (sepForall_elim _ fs')
+                              (Entails.trans (sepForall_elim _ s') (sepForall_elim _ tr')))
+                        refine Entails.trans
+                          (Q := ((((Φ tgt tgtArgs ∗ l1Ctx arm64L0Machine .erased (effErased ∗ ctxOf b)) ∗
+                            L1StepRel arm64L0Machine .erased { tlsBase := tp } cc
+                              (fs'.withSpOffset tgtBh.spOff) tgtBh.entryLocs tgtBh.saved
+                              tgtBh.retState tgtArgs.reverse tr' s') ∗
+                            StackRem) ∗
+                            freeSlotsRes rb.sp tgtBh.freeSlots))
+                          (by dsimp only [StackRem]; sep_perm) ?_
+                        refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _
+                          (sepConj_mono (Entails.trans hElim (sepImp_elim_pure ⟨hTgtBh, hCompat'⟩))
+                            (hL1CtxShift b tgt (hSuccZva tgt hMem)))))) ?_
+                        refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _)))) ?_
+                        refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepImp_mp _ _))) ?_
+                        refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
+                        exact sepImp_mp _ _)
+                      (fun fs' pc' hCompat' => by
+                        have hArm : ∀ (P : List Val → SepProp)
+                            (hInj : ∀ vs, P vs ⊢ (post vs ∨ₛ tailPost vs)),
+                            (L1RetRel arm64L0Machine .erased { tlsBase := tp } cc fs'
+                              (fun rets => |==> (allocaRes fn.allocas ab ∗ P rets)) pc' ∗
+                             StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ⊢ innerTarget pc' := by
+                          intro P hInj
+                          simp only [L1RetRel, l0_readLoc, l0_readSp, l0_readTls, l0_stateOwn,
+                            v4_tlsBase, v4_sepConj, v4_pure, v4_emp,
+                            v4_sepExistsT, hNoSlot, Bool.false_eq_true, ↓reduceIte]
+                          simp only [sepExists_sepConj_left]
+                          apply sepExists_elim; intro sRet
+                          apply sepExists_elim; intro retVals
+                          apply sepExists_elim; intro trRet
+                          rw [sepConj_assoc]
+                          refine pure_sepConj_elim_left fun hEx => ?_
+                          rcases hEx with ⟨hPcRet, hRetsRet, hPresRet, hSpRet, hTlsRet⟩
+                          let rb' := MachineRegs.ofState sRet
+                          have hCs : CalleeSavedPreserved rb rb' := by
+                            refine calleeSavedPreserved_of_fsCompat hCompat' hPres ?_ ?_
+                            · intro l hl hneSp
+                              exact (Arm64Loc.readMachineRegs_ofState sRet l).trans (hPresRet l hl hneSp)
+                            · exact hSpRet
+                          have hRetsEq : retVals = readCallConvRets cc rb' := by
+                            rw [← hRetsRet, readCallConvRets]
+                            apply List.map_congr_left; intro l _
+                            exact (Arm64Loc.readMachineRegs_ofState sRet l).symm
+                          have hStateRet : arm64StateOwn sRet = (regsOwn rb' ∗ tpidrOwn .discarded tp) := by
+                            simp [arm64StateOwn, rb', hTlsRet]
+                          rw [hStateRet, hRetsEq]
+                          dsimp only [innerTarget, retTarget]
+                          refine Entails.trans
+                            (Q := (|==> (allocaRes fn.allocas ab ∗ P (readCallConvRets cc rb'))) ∗
+                              ((regsOwn rb' ∗ StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ∗
+                                tpidrOwn .discarded tp))
+                            (by change (((regsOwn rb' ∗ tpidrOwn .discarded tp) ∗
+                                  emp ∗ emp ∗ |==> (allocaRes fn.allocas ab ∗ P (readCallConvRets cc rb'))) ∗
+                                  StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ⊢ _; sep_perm)
+                            (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
+                          refine Entails.trans
+                            (Q := (regsOwn rb' ∗ (StackRem ∗ freeSlotsRes rb.sp initFreeSlots ∗
+                              allocaRes fn.allocas ab) ∗ P (readCallConvRets cc rb')) ∗
+                              tpidrOwn .discarded tp)
+                            (by sep_perm) (sepConj_mono_left _ ?_)
+                          rw [hStackBack]
+                          refine pure_sepConj_intro_left (hPcRet.trans hCompat'.2.1) ?_
+                          refine Entails.trans ?_ (sepExists_intro _ rb')
+                          refine pure_sepConj_intro_left hCs ?_
+                          exact sepConj_mono_right _ (sepConj_mono_right _
+                            (hInj (readCallConvRets cc rb')))
+                        simp only [L1ExitRel, L1TailRel, v4_sepOr]
+                        refine Entails.trans (Entails.of_eq (sepOr_sepConj_left _ _ _)) ?_
+                        exact sepOr_elim
+                          (hArm post (fun _ => sepOr_intro_left _ _))
+                          (hArm tailPost (fun _ => sepOr_intro_right _ _)))
+                      (zvaBlocks b) (hCtxOf_zva b)
+                      bh.insnsLen bh.off
+                      { locMap := bh.entryLocs, spOffset := bh.spOff, savedMap := bh.saved,
+                        retState := bh.retState, spills := hints.spills }
+                      bh.freeSlots blk.ops fs vs.reverse tr s hCompat hBlkOk hBlkZvaRange
+                    have hAbFs : fs.ab = ab := hCompat.2.2.1
+                    rw [hAbFs] at hBlockSim
+                    refine Entails.trans (by dsimp only [StackRem]; sep_perm) hBlockSim
+        have hWpInd := wpBlockTerm_ind arm64V4Arch .erased envCtx { tlsBase := tp } fnOut ab
           (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
           (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
           (fun out _ => onExit out) Φ hIndStep fn.entry (readCallConvArgs cc rb)
@@ -5639,7 +6451,7 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
               StackRem ∗ freeSlotsRes rb.sp initFreeSlots) ∗
               ((allocaRes fn.allocas ab -∗
                 uninitBupd arm64V4Arch.logic
-                  (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+                  (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fnOut ab
                     (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
                     (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
                     (fun out _ => onExit out) (readCallConvArgs cc rb))) ∗
@@ -5648,7 +6460,8 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
           refine sepConj_mono
             (sepConj_mono hL1Ctx (sepConj_mono hEntryStepRel
               (sepConj_mono Entails.rfl (Entails.of_eq hEhFsEq))))
-            (Entails.trans (sepImp_mp _ _) (uninitBupd_mono arm64V4Arch.logic hWpInd))
+            (Entails.trans (sepImp_mp _ _) (uninitBupd_mono arm64V4Arch.logic
+              (by simpa only [wpFnTerm, hFnOutEntry] using hWpInd)))
         · rw [← hAddr0]
           refine wpAtEff_uninitBupd_elim ?_
           have hElim : Φ fn.entry (readCallConvArgs cc rb) ⊢
@@ -5659,8 +6472,9 @@ private theorem muslAtomBridge_abiLowerSoundTermTpidrCore
                 StackRem -∗
                 freeSlotsRes rb.sp eh.freeSlots -∗
                 WpAtEff (fun out _ => onExit out)
-                  (pl.atomAddr atom.id + BitVec.ofNat 64 eh.off) innerTarget) :=
-            Entails.trans (sepForall_elim _ eh)
+                  (pl.atomAddr atom.id + BitVec.ofNat 64 eh.off) innerTarget) := by
+            rw [← hCtxOfEntry]
+            exact Entails.trans (sepForall_elim _ eh)
               (Entails.trans (sepForall_elim _ fs0)
                 (Entails.trans (sepForall_elim _ s0) (sepForall_elim _ [])))
           refine Entails.trans
@@ -5757,10 +6571,14 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrWith
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (MuslFrameChunksAbLayout hints.frameSize (hints.frameSize + maxCalleeStack) hints.chunks) fn :=
+  have hLenEq : hints.blocks.length = fn.blocks.length := by
+    unfold checkMuslAtom at hChk; rw [hcc] at hChk
+    simp only [Bool.and_eq_true, beq_iff_eq] at hChk; exact hChk.1.1.2
   muslAtomBridge_abiLowerSoundTermTpidrCore onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack (hints.frameSize + maxCalleeStack) calleeStack indCalleeStack
     (Nat.le_add_right _ _) (Nat.le_refl _) hStackBound
@@ -5770,6 +6588,7 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrWith
     (fun d hd _ => hIndStackLe d hd)
     (fun d hd _ => Nat.le_trans (hIndStackLe d hd) (Nat.le_add_left _ _))
     hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting
+    (fun _ => false) none (checkMuslAtomNoZva_to_config atom cc hints fn hLenEq hNoZva)
 
 /-- Unbounded-`maxCalleeStack` variant of `muslAtomBridge_abiLowerSoundTermTpidrWith` requiring
     no `hStackBound` hypothesis on symbolic `maxCalleeStack`, exposing
@@ -5833,7 +6652,8 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrWithFrame
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (MuslFrameChunksAbLayout hints.frameSize hints.frameSize hints.chunks) fn := by
@@ -5842,6 +6662,9 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrWithFrame
     rw [hcc] at hChk
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hChk
     exact hChk.1.1.1.1.1.1.1.1.1.1.2
+  have hLenEq : hints.blocks.length = fn.blocks.length := by
+    unfold checkMuslAtom at hChk; rw [hcc] at hChk
+    simp only [Bool.and_eq_true, beq_iff_eq] at hChk; exact hChk.1.1.2
   exact muslAtomBridge_abiLowerSoundTermTpidrCore onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack hints.frameSize calleeStack indCalleeStack
     (Nat.le_refl _) (Nat.le_add_right _ _) hFrameCap
@@ -5851,6 +6674,7 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrWithFrame
     (fun d hd _ => hIndStackLe d hd)
     (fun d hd _ => Nat.le_trans (hIndStackLe d hd) (Nat.le_add_left _ _))
     hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting
+    (fun _ => false) none (checkMuslAtomNoZva_to_config atom cc hints fn hLenEq hNoZva)
 
 /-- Whole-atom Cert 1 soundness theorem exposing exact modulo-16 alignment of every local alloca. -/
 theorem muslAtomBridge_abiLowerSoundTermTpidrMod16
@@ -5908,7 +6732,8 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrMod16
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidrMod16 onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .sysv
       (fun s => (Int.emod (frameChunkAllocaOff hints.frameSize hints.chunks s) 16).toNat) fn := by
@@ -5917,12 +6742,16 @@ theorem muslAtomBridge_abiLowerSoundTermTpidrMod16
     rw [hcc] at hChk
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hChk
     exact hChk.1.1.1.1.1.1.1.1.1.1.2
+  have hLenEq : hints.blocks.length = fn.blocks.length := by
+    unfold checkMuslAtom at hChk; rw [hcc] at hChk
+    simp only [Bool.and_eq_true, beq_iff_eq] at hChk; exact hChk.1.1.2
   have hCore := muslAtomBridge_abiLowerSoundTermTpidrCore onExit atom pl ctx ccTable cc hints fn
     envCtx hints.maxCalleeStack hints.frameSize (fun d => d.stackNeed) (fun d => d.stackNeed)
     (Nat.le_refl _) (Nat.le_add_right _ _) hFrameCap
     hcc hPres hCode hVen hChk
     (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h)
     hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting
+    (fun _ => false) none (checkMuslAtomNoZva_to_config atom cc hints fn hLenEq hNoZva)
   intro tp rb cap post tailPost hSpAl hCap
   obtain ⟨ab, ⟨sp0, hSp0Al, _, _, rfl⟩, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
   exact ⟨_, fun s => add_intToBv64_toNat_mod16 sp0 _ hSp0Al, hReach⟩
@@ -5983,11 +6812,88 @@ theorem muslAtomBridge_abiLowerSoundTermTpidr
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .sysv fn :=
   (muslAtomBridge_abiLowerSoundTermTpidrMod16 onExit atom pl ctx ccTable cc hints fn envCtx
-    hcc hPres hCode hVen hChk hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting).to_tpidr
+    hcc hPres hCode hVen hChk hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting hNoZva).to_tpidr
+
+/-- Whole-atom Cert 1 soundness theorem for atoms with a 4-instruction `DCZID_EL0` 64-byte-granule
+    guard block (`bGuard`), producing `Arm64AbiLowerSoundTermTpidr` for `patchDczidGuardFn fn bGuard`
+    valid across both `.b64` and `.b128` hardware `CacheLineSize` values. -/
+theorem muslAtomBridge_abiLowerSoundTermTpidr_dczidGuard
+    (onExit : ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : MuslAtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (zvaBlocks : BlockId → Bool) (bGuard : BlockId)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hChk : checkMuslAtom atom ccTable hints fn = true)
+    (hZvaCfg : checkMuslAtomZvaConfig atom cc hints fn zvaBlocks (some bGuard) = true)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc desc.stackNeed desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpec sig spec)))
+    (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hGotRefs : ∀ (desc : MuslGotRefDesc), desc ∈ hints.gotRefs →
+      envCtx.symAddr desc.sym = pl.targetBase desc.target ∧
+      envCtx.symAddr desc.gotPageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hIndCalls : ∀ (desc : MuslIndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc desc.stackNeed desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec) := by intro _ _ _ _ _ h; cases h)
+    (hSvcCalls : ∀ (desc : MuslSvcCallDesc) (spec : V4CallSpec SepProp),
+      desc ∈ hints.svcCalls →
+      desc.exiting = false →
+      envCtx.calls desc.sym desc.ccId spec →
+      ∀ (pc0 : BitVec 64) (rb : MachineRegs) (tp0 : BitVec 64),
+        pc0.toNat % 4 = 0 →
+        Reaches onExit pc0
+          (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
+            regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
+            spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb)))
+          (fun pc' => ⌜pc' = pc0 + 4#64⌝ ∗ tpidrOwn .discarded tp0 ∗
+            ∃ₛ r : BitVec 64, regsOwn { rb with x0 := r } ∗
+              spec.post (desc.argLocs.map (Arm64Loc.readMachineRegs rb)) [.int .w64 r]) := by intro _ _ h; cases h)
+    (hSvcExiting : ∀ (desc : MuslSvcCallDesc) (spec : V4CallSpec SepProp),
+      desc ∈ hints.svcCalls →
+      desc.exiting = true →
+      envCtx.calls desc.sym desc.ccId spec →
+      ∀ (pc0 : BitVec 64) (rb : MachineRegs) (tp0 : BitVec 64),
+        pc0.toNat % 4 = 0 →
+        (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
+          regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
+          spec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
+          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+    Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
+      (hints.frameSize + hints.maxCalleeStack) .sysv (patchDczidGuardFn fn bGuard) := by
+  have hFrameCap : hints.frameSize ≤ 2 ^ 64 - 16 := by
+    unfold checkMuslAtom at hChk
+    rw [hcc] at hChk
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hChk
+    exact hChk.1.1.1.1.1.1.1.1.1.1.2
+  exact (muslAtomBridge_abiLowerSoundTermTpidrCore onExit atom pl ctx ccTable cc hints fn
+    envCtx hints.maxCalleeStack hints.frameSize (fun d => d.stackNeed) (fun d => d.stackNeed)
+    (Nat.le_refl _) (Nat.le_add_right _ _) hFrameCap
+    hcc hPres hCode hVen hChk
+    (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h)
+    hCalls hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting
+    zvaBlocks (some bGuard) hZvaCfg).forget
 
 /-- Convenience `tpidr`-eliminating wrapper calling `abiCallOk_of_abiLowerSoundTermTpidrWith`
     (`reaches_elim_tpidr_discarded`) over `MuslFrameChunksAbLayout` to produce a `tpidr`-free
@@ -6061,13 +6967,14 @@ theorem muslAtomBridge_abiLowerSoundNoTpidrWith
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           svcSpec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (V4CallSpec.toAbiSpec cc (hints.frameSize + maxCalleeStack) spec) .sysv :=
   abiCallOk_of_abiLowerSoundTermTpidrWith
     (muslAtomBridge_abiLowerSoundTermTpidrWith onExit atom pl ctx ccTable cc hints fn envCtx
       maxCalleeStack calleeStack hcc hPres hCode hVen hChk hStackLe hCalls
-      hStackBound indCalleeStack hIndStackLe hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting)
+      hStackBound indCalleeStack hIndStackLe hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting hNoZva)
     hWp
 
 /-- Unbounded-`maxCalleeStack` variant of `muslAtomBridge_abiLowerSoundNoTpidrWith`. -/
@@ -6139,13 +7046,14 @@ theorem muslAtomBridge_abiLowerSoundNoTpidrWithFrame
         (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
           regsOwn rb ∗ tpidrOwn .discarded tp0 ∗
           svcSpec.pre (desc.argLocs.map (Arm64Loc.readMachineRegs rb))) ⊢
-          ExecAt onExit pc0 := by intro _ _ h; cases h) :
+          ExecAt onExit pc0 := by intro _ _ h; cases h)
+    (hNoZva : checkMuslAtomNoZva atom hints = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (V4CallSpec.toAbiSpec cc (hints.frameSize + maxCalleeStack) spec) .sysv :=
   abiCallOk_of_abiLowerSoundTermTpidrWith
     (muslAtomBridge_abiLowerSoundTermTpidrWithFrame onExit atom pl ctx ccTable cc hints fn envCtx
       maxCalleeStack calleeStack hcc hPres hCode hVen hChk hStackLe hCalls
-      indCalleeStack hIndStackLe hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting)
+      indCalleeStack hIndStackLe hDataRefs hGotRefs hIndCalls hSvcCalls hSvcExiting hNoZva)
     hWp
 
 end -- public section

@@ -16,10 +16,8 @@ public import VerifiedLibraries.Libcxx.Generated.LibcxxAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Containers.StdExceptAt
 
 import ProofLib.Arm64.ABI.DeriveFnSpecs
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeAtoms
 import VerifiedLibraries.Libcxx.Generated.RuntimeErrorWhatDecomp
 import VerifiedLibraries.Libcxx.Generated.LogicErrorWhatDecomp
@@ -29,7 +27,7 @@ import VerifiedLibraries.Libcxx.Generated.RuntimeErrorCopyCtorDecomp
 /-!
 # LLVM `libc++` `<stdexcept>` & `<exception>` Runtime Proofs (`VerifiedLibraries.Libcxx.Proofs.Runtime.StdExcept`)
 
-Placement-generic ProofLib V4 `Shallow` machine-code proofs (`AbiCallOk`, `FnSpecAt`, and
+Placement-generic ProofLib V5 Tier 0 (`MidProg`) machine-code proofs (`AbiCallOk`, `FnSpecAt`, and
 `@[fn_spec]` symbol theorems) for 4 `stdexcept.cpp` / `exception.cpp` runtime atoms in
 `VerifiedLibraries.Libcxx.Generated.LibcxxAtoms`:
 
@@ -54,22 +52,13 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.RuntimeErrorWhatDecomp
 open VerifiedLibraries.Libcxx.Generated.LogicErrorWhatDecomp
 open VerifiedLibraries.Libcxx.Generated.ExceptionDtorDecomp
 open VerifiedLibraries.Libcxx.Generated.RuntimeErrorCopyCtorDecomp
 
 /-! ## Internal Helpers -/
-
-private def stdexceptEnvCtx (symFn : SymId → BitVec 64) : Arm64EnvCtx where
-  symAddr := symFn
-  calls := fun _ _ _ => False
-  callsInd := fun _ _ _ => False
-
-private theorem arm64V4Arch_symAddr_eq (e : Arm64EnvCtx) (s : SymId) :
-    arm64V4Arch.symAddr e s = e.symAddr s := rfl
 
 private theorem atomVeneersLoaded_of_noCall {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp}
     (h : ∀ r ∈ atom.relocs, r.kind ≠ .call26 ∧ r.kind ≠ .jump26) :
@@ -80,35 +69,51 @@ private theorem atomVeneersLoaded_of_noCall {atom : CodeAtom} {pl : LinkPlacemen
     · exact absurd hk h1
     · exact absurd hk h2)
 
-private theorem readCallConvArgs_runtimeErrorWhat_cc (rb : MachineRegs) :
-    readCallConvArgs runtimeErrorWhat_cc rb = [.int .w64 rb.x0] := rfl
-
-private theorem readCallConvRets_runtimeErrorWhat_cc (rb' : MachineRegs) :
-    readCallConvRets runtimeErrorWhat_cc rb' = [.int .w64 rb'.x0] := rfl
-
-private theorem readCallConvArgs_logicErrorWhat_cc (rb : MachineRegs) :
-    readCallConvArgs logicErrorWhat_cc rb = [.int .w64 rb.x0] := rfl
-
-private theorem readCallConvRets_logicErrorWhat_cc (rb' : MachineRegs) :
-    readCallConvRets logicErrorWhat_cc rb' = [.int .w64 rb'.x0] := rfl
-
-private theorem readCallConvArgs_runtimeErrorCopyCtor_cc (rb : MachineRegs) :
-    readCallConvArgs runtimeErrorCopyCtor_cc rb = [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
-
-private theorem readCallConvRets_runtimeErrorCopyCtor_cc (rb' : MachineRegs) :
-    readCallConvRets runtimeErrorCopyCtor_cc rb' = [] := rfl
-
-private theorem fn1_readArg0 (rb : MachineRegs) :
-    CallSpec.a64 ((CallSig.c 1 1 0 .sysv).readArgs rb) 0 = rb.x0 := rfl
-
-private theorem fn1_readRet0 (rb' : MachineRegs) :
-    CallSpec.a64 ((CallSig.c 1 1 0 .sysv).readRets rb') 0 = rb'.x0 := rfl
-
 private theorem fn2_readArg0 (rb : MachineRegs) :
     CallSpec.a64 ((CallSig.c 2 0 0 .sysv).readArgs rb) 0 = rb.x0 := rfl
 
 private theorem fn2_readArg1 (rb : MachineRegs) :
     CallSpec.a64 ((CallSig.c 2 0 0 .sysv).readArgs rb) 1 = rb.x1 := rfl
+
+private theorem runtimeErrorWhat_cc_eq :
+    runtimeErrorWhat_cc = aapcs64CallConv 1 1 0 0 false := by decide
+
+private theorem runtimeErrorWhat_lk0 :
+    runtimeErrorWhat_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+
+private theorem runtimeErrorWhat_sn_eq :
+    runtimeErrorWhat_hints.frameSize + runtimeErrorWhat_hints.maxCalleeStack = 0 := by decide
+
+private theorem logicErrorWhat_cc_eq :
+    logicErrorWhat_cc = aapcs64CallConv 1 1 0 0 false := by decide
+
+private theorem logicErrorWhat_lk0 :
+    logicErrorWhat_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+
+private theorem logicErrorWhat_sn_eq :
+    logicErrorWhat_hints.frameSize + logicErrorWhat_hints.maxCalleeStack = 0 := by decide
+
+private theorem exceptionDtor_cc_eq :
+    exceptionDtor_cc = aapcs64CallConv 1 0 0 0 false := by decide
+
+private theorem exceptionDtor_lk0 :
+    exceptionDtor_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
+
+private theorem exceptionDtor_sn_eq :
+    exceptionDtor_hints.frameSize + exceptionDtor_hints.maxCalleeStack = 0 := by decide
+
+private theorem runtimeErrorCopyCtor_cc_eq :
+    runtimeErrorCopyCtor_cc = aapcs64CallConv 2 0 0 0 false := by decide
+
+private theorem runtimeErrorCopyCtor_lk0 :
+    runtimeErrorCopyCtor_ccTable.lookup 0 = some (aapcs64CallConv 2 0 0 0 false) := by decide
+
+private theorem runtimeErrorCopyCtor_sn_eq :
+    runtimeErrorCopyCtor_hints.frameSize + runtimeErrorCopyCtor_hints.maxCalleeStack = 0 := by decide
+
+private def copyCtorSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr "_ZTVSt13runtime_error" + 16#64
+  | _ => pl.atomAddr stdexcept_std_runtime_error_runtime_error_s7Atom.id
 
 public section
 
@@ -128,54 +133,41 @@ public section
   atom.relocs.isEmpty &&
   (Nat.max atom.align 4 % 4 == 0)
 
-/-- Placement-generic ProofLib V4 `AbiCallOk` contract for `std_runtime_error_whatAtom`. -/
+/-- Placement-generic ProofLib V5 `AbiCallOk` contract for `std_runtime_error_whatAtom`. -/
 theorem std_runtime_error_what_abi_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dq : Dfrac) (msgPtr : BitVec 64)
     (hcode : ctx ⊢ CodeAtomLoaded std_runtime_error_whatAtom pl) :
     AbiCallOk onExit (pl.atomAddr std_runtime_error_whatAtom.id) ctx
       (runtimeErrorWhatSpec dq msgPtr).toAbiSpec := by
-  let envCtx : Arm64EnvCtx := stdexceptEnvCtx (fun _ => 0#64)
-  have hLower := runtimeErrorWhat_lowerSound onExit pl ctx envCtx hcode
-    (atomVeneersLoaded_of_noCall (by decide))
-  let v4Spec : V4CallSpec SepProp := {
-    cc := 0
-    pre := fun args =>
-      ∃ₛ objPtr : BitVec 64, ⌜args = [.int .w64 objPtr]⌝ ∗
-        ptsToU64 (objPtr + 8#64) dq msgPtr
-    post := fun args rets =>
-      ∃ₛ objPtr : BitVec 64, ⌜args = [.int .w64 objPtr] ∧ rets = [.int .w64 msgPtr]⌝ ∗
-        ptsToU64 (objPtr + 8#64) dq msgPtr
-  }
-  refine abiCallOk_of_v4_noTpidr (cc := runtimeErrorWhat_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [runtimeErrorWhatSpec, CallSpec.toAbiSpec, CallSpec.fn1, v4Spec]
-    rw [readCallConvArgs_runtimeErrorWhat_cc, fn1_readArg0]
-    refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
-  · intro rb rb'
-    dsimp only [runtimeErrorWhatSpec, CallSpec.toAbiSpec, CallSpec.fn1, v4Spec]
-    rw [readCallConvArgs_runtimeErrorWhat_cc, readCallConvRets_runtimeErrorWhat_cc,
-      fn1_readArg0, fn1_readRet0]
-    refine sepExists_elim fun objPtr => pure_sepConj_elim_left fun ⟨hArg, hRet⟩ => ?_
-    injection hArg with h0 _; cases h0
-    injection hRet with hr _; cases hr
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
-  · intro args ab
-    rw [show runtimeErrorWhat_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-    dsimp only [v4Spec]
-    refine sepExists_elim fun objPtr => pure_sepConj_elim_left fun hArgs => ?_
-    subst hArgs
-    wp_erased_steps
-    conv => rhs; arg 8; whnf
-    wp_erased_term
-    refine Entails.trans ?_ (bupd_intro _)
-    rw [emp_sepConj]
-    refine Entails.trans ?_ (sepExists_intro _ objPtr)
-    exact pure_sepConj_intro_left ⟨rfl, trivial⟩ (Entails.refl _)
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_runtime_error_whatAtom.id) runtimeErrorWhat_ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := runtimeErrorWhat_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      runtimeErrorWhat_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [runtimeErrorWhat_cc_eq, runtimeErrorWhat_sn_eq, ext, Arm64EnvCtx.empty] using
+          runtimeErrorWhat_lowerSound onExit pl ctx envCtx hcode
+            (atomVeneersLoaded_of_noCall (by decide))
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+    hLinked runtimeErrorWhat_lk0 (Nat.le_refl 0)
+    (fun xs => match xs with | [objPtr] => ptsToU64 (objPtr + 8#64) dq msgPtr | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [objPtr], [ret0] => ⌜ret0 = msgPtr⌝ ∗ ptsToU64 (objPtr + 8#64) dq msgPtr
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨objPtr, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  exact pure_sepConj_intro_left rfl (Entails.refl _)
 
-/-- Placement-generic ProofLib V2/V4 `FnSpecAt` contract for `std_runtime_error_whatAtom`. -/
+/-- Placement-generic ProofLib V2/V5 `FnSpecAt` contract for `std_runtime_error_whatAtom`. -/
 theorem std_runtime_error_what_fnSpecAt {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dq : Dfrac) (msgPtr : BitVec 64)
@@ -233,54 +225,41 @@ theorem libcxx_runtime_error_what_codeAtom_fnSpecAt {onExit : ProcessOutcome →
     (pre := fun objPtr => ptsToU64 (objPtr + 8#64) dq msgPtr)
     (post := fun objPtr ret0 => ⌜ret0 = msgPtr⌝ ∗ ptsToU64 (objPtr + 8#64) dq msgPtr)
 
-/-- Placement-generic ProofLib V4 `AbiCallOk` contract for `std_logic_error_whatAtom`. -/
+/-- Placement-generic ProofLib V5 `AbiCallOk` contract for `std_logic_error_whatAtom`. -/
 theorem std_logic_error_what_abi_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dq : Dfrac) (msgPtr : BitVec 64)
     (hcode : ctx ⊢ CodeAtomLoaded std_logic_error_whatAtom pl) :
     AbiCallOk onExit (pl.atomAddr std_logic_error_whatAtom.id) ctx
       (logicErrorWhatSpec dq msgPtr).toAbiSpec := by
-  let envCtx : Arm64EnvCtx := stdexceptEnvCtx (fun _ => 0#64)
-  have hLower := logicErrorWhat_lowerSound onExit pl ctx envCtx hcode
-    (atomVeneersLoaded_of_noCall (by decide))
-  let v4Spec : V4CallSpec SepProp := {
-    cc := 0
-    pre := fun args =>
-      ∃ₛ objPtr : BitVec 64, ⌜args = [.int .w64 objPtr]⌝ ∗
-        ptsToU64 (objPtr + 8#64) dq msgPtr
-    post := fun args rets =>
-      ∃ₛ objPtr : BitVec 64, ⌜args = [.int .w64 objPtr] ∧ rets = [.int .w64 msgPtr]⌝ ∗
-        ptsToU64 (objPtr + 8#64) dq msgPtr
-  }
-  refine abiCallOk_of_v4_noTpidr (cc := logicErrorWhat_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [logicErrorWhatSpec, CallSpec.toAbiSpec, CallSpec.fn1, v4Spec]
-    rw [readCallConvArgs_logicErrorWhat_cc, fn1_readArg0]
-    refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
-  · intro rb rb'
-    dsimp only [logicErrorWhatSpec, CallSpec.toAbiSpec, CallSpec.fn1, v4Spec]
-    rw [readCallConvArgs_logicErrorWhat_cc, readCallConvRets_logicErrorWhat_cc,
-      fn1_readArg0, fn1_readRet0]
-    refine sepExists_elim fun objPtr => pure_sepConj_elim_left fun ⟨hArg, hRet⟩ => ?_
-    injection hArg with h0 _; cases h0
-    injection hRet with hr _; cases hr
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
-  · intro args ab
-    rw [show logicErrorWhat_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-    dsimp only [v4Spec]
-    refine sepExists_elim fun objPtr => pure_sepConj_elim_left fun hArgs => ?_
-    subst hArgs
-    wp_erased_steps
-    conv => rhs; arg 8; whnf
-    wp_erased_term
-    refine Entails.trans ?_ (bupd_intro _)
-    rw [emp_sepConj]
-    refine Entails.trans ?_ (sepExists_intro _ objPtr)
-    exact pure_sepConj_intro_left ⟨rfl, trivial⟩ (Entails.refl _)
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_logic_error_whatAtom.id) logicErrorWhat_ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := logicErrorWhat_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      logicErrorWhat_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [logicErrorWhat_cc_eq, logicErrorWhat_sn_eq, ext, Arm64EnvCtx.empty] using
+          logicErrorWhat_lowerSound onExit pl ctx envCtx hcode
+            (atomVeneersLoaded_of_noCall (by decide))
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+    hLinked logicErrorWhat_lk0 (Nat.le_refl 0)
+    (fun xs => match xs with | [objPtr] => ptsToU64 (objPtr + 8#64) dq msgPtr | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [objPtr], [ret0] => ⌜ret0 = msgPtr⌝ ∗ ptsToU64 (objPtr + 8#64) dq msgPtr
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨objPtr, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  exact pure_sepConj_intro_left rfl (Entails.refl _)
 
-/-- Placement-generic ProofLib V2/V4 `FnSpecAt` contract for `std_logic_error_whatAtom`. -/
+/-- Placement-generic ProofLib V2/V5 `FnSpecAt` contract for `std_logic_error_whatAtom`. -/
 theorem std_logic_error_what_fnSpecAt {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dq : Dfrac) (msgPtr : BitVec 64)
@@ -314,31 +293,36 @@ theorem std_logic_error_what_sym_ok {onExit : ProcessOutcome → Prop}
   atom.relocs.isEmpty &&
   (Nat.max atom.align 4 % 4 == 0)
 
-/-- Placement-generic ProofLib V4 `AbiCallOk` contract for `std_bad_typeid_bad_typeidAtom`
+/-- Placement-generic ProofLib V5 `AbiCallOk` contract for `std_bad_typeid_bad_typeidAtom`
     (`std::exception::~exception()` D2/D1 and identically folded standard exception destructors). -/
 theorem std_exception_dtor_abi_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded std_bad_typeid_bad_typeidAtom pl) :
     AbiCallOk onExit (pl.atomAddr std_bad_typeid_bad_typeidAtom.id) ctx
       exceptionDtorSpec.toAbiSpec := by
-  let envCtx : Arm64EnvCtx := stdexceptEnvCtx (fun _ => 0#64)
-  have hLower := exceptionDtor_lowerSound onExit pl ctx envCtx hcode
-    (atomVeneersLoaded_of_noCall (by decide))
-  let v4Spec : V4CallSpec SepProp := {
-    cc := 0
-    pre := fun _ => emp
-    post := fun _ _ => emp
-  }
-  refine abiCallOk_of_v4_noTpidr (cc := exceptionDtor_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro args ab
-  rw [show exceptionDtor_l2.allocas = [] from rfl, allocaRes_nil]
-  wp_erased_steps
-  dsimp only [v4Spec]
-  exact Entails.trans (by sep_perm) (bupd_intro _)
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_bad_typeid_bad_typeidAtom.id) exceptionDtor_ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := exceptionDtor_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      exceptionDtor_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [exceptionDtor_cc_eq, exceptionDtor_sn_eq, ext, Arm64EnvCtx.empty] using
+          exceptionDtor_lowerSound onExit pl ctx envCtx hcode
+            (atomVeneersLoaded_of_noCall (by decide))
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+    hLinked exceptionDtor_lk0 (Nat.le_refl 0)
+    (fun _ => emp) (fun _ _ => emp)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨_, _ | _⟩ <;> try simp at hLen
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  prog_inline; intro ab _; prog_steps
+  exact Entails.refl _
 
-/-- Placement-generic ProofLib V2/V4 `FnSpecAt` contract for `std_bad_typeid_bad_typeidAtom`. -/
+/-- Placement-generic ProofLib V2/V5 `FnSpecAt` contract for `std_bad_typeid_bad_typeidAtom`. -/
 theorem std_exception_dtor_fnSpecAt {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded std_bad_typeid_bad_typeidAtom pl) :
@@ -423,7 +407,7 @@ theorem libcxx_exception_dtor_codeAtom_fnSpecAt {onExit : ProcessOutcome → Pro
       ptsToU64 (srcPtr + 8#64) dqSrc msgPtr ∗
       LibcppRefstringAt block msgPtr (rc + 1#32) bs)
 
-/-- Minimal-footprint ProofLib V4 `Shallow` `AbiCallOk` contract for
+/-- Minimal-footprint ProofLib V5 `AbiCallOk` contract for
     `stdexcept_std_runtime_error_runtime_error_s7Atom` (`std::runtime_error` copy constructor). -/
 theorem std_runtime_error_copy_ctor_core_abi_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -431,73 +415,58 @@ theorem std_runtime_error_copy_ctor_core_abi_ok {onExit : ProcessOutcome → Pro
     (hcode : ctx ⊢ CodeAtomLoaded stdexcept_std_runtime_error_runtime_error_s7Atom pl) :
     AbiCallOk onExit (pl.atomAddr stdexcept_std_runtime_error_runtime_error_s7Atom.id) ctx
       (runtimeErrorCopyCtorCoreSpec pl dqSrc msgPtr rc).toAbiSpec := by
-  let vtblAddr := pl.symAddr "_ZTVSt13runtime_error" + 16#64
-  let envCtx : Arm64EnvCtx := stdexceptEnvCtx (fun _ => vtblAddr)
-  have hLower := runtimeErrorCopyCtor_lowerSound onExit pl ctx envCtx hcode
-    (atomVeneersLoaded_of_noCall (by decide))
-    (by
-      intro d hd
-      simp only [runtimeErrorCopyCtor_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-      subst hd
-      simp [envCtx, stdexceptEnvCtx, vtblAddr, LinkPlacement.resolveTarget,
-        LinkPlacement.targetBase])
-  let v4Spec : V4CallSpec SepProp := {
-    cc := 0
-    pre := fun args =>
-      ∃ₛ dstPtr : BitVec 64, ∃ₛ srcPtr : BitVec 64,
-        ⌜args = [.int .w64 dstPtr, .int .w64 srcPtr]⌝ ∗
-        ptsToUninit dstPtr 16 ∗
-        ptsToU64 (srcPtr + 8#64) dqSrc msgPtr ∗
-        ptsToU32 (msgPtr + 0xfffffffffffffff8#64) .full rc
-    post := fun args rets =>
-      ∃ₛ dstPtr : BitVec 64, ∃ₛ srcPtr : BitVec 64,
-        ⌜args = [.int .w64 dstPtr, .int .w64 srcPtr] ∧ rets = []⌝ ∗
-        RuntimeErrorAt pl dstPtr msgPtr ∗
-        ptsToU64 (srcPtr + 8#64) dqSrc msgPtr ∗
-        ptsToU32 (msgPtr + 0xfffffffffffffff8#64) .full (rc + 1#32)
-  }
-  refine abiCallOk_of_v4_noTpidr (cc := runtimeErrorCopyCtor_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [runtimeErrorCopyCtorCoreSpec, CallSpec.toAbiSpec, CallSpec.fn2_void, v4Spec]
-    rw [readCallConvArgs_runtimeErrorCopyCtor_cc, fn2_readArg0, fn2_readArg1]
-    refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-    refine Entails.trans ?_ (sepExists_intro _ rb.x1)
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
-  · intro rb rb'
-    dsimp only [runtimeErrorCopyCtorCoreSpec, CallSpec.toAbiSpec, CallSpec.fn2_void, v4Spec]
-    rw [readCallConvArgs_runtimeErrorCopyCtor_cc, readCallConvRets_runtimeErrorCopyCtor_cc,
-      fn2_readArg0, fn2_readArg1]
-    refine sepExists_elim fun dstPtr => sepExists_elim fun srcPtr =>
-      pure_sepConj_elim_left fun ⟨hArgs, _⟩ => ?_
-    injection hArgs with h0 h1
-    injection h1 with h1 _
-    cases h0; cases h1
-    exact Entails.refl _
-  · intro args ab
-    rw [show runtimeErrorCopyCtor_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-    dsimp only [v4Spec]
-    refine sepExists_elim fun dstPtr => sepExists_elim fun srcPtr =>
-      pure_sepConj_elim_left fun hArgs => ?_
-    subst hArgs
-    have hSplit : ptsToUninit dstPtr 16 =
-        (ptsToUninit dstPtr 8 ∗ ptsToUninit (dstPtr + 8#64) 8) := by
-      rw [show (16 : Nat) = 8 + 8 from rfl, ← ptsToUninit_add (by omega)]
-    rw [hSplit]
-    wp_erased_steps
-    conv => rhs; arg 8; whnf
-    wp_erased_term
-    rw [arm64V4Arch_symAddr_eq]
-    refine Entails.trans ?_ (bupd_intro _)
-    rw [emp_sepConj]
-    refine Entails.trans ?_ (sepExists_intro _ dstPtr)
-    refine Entails.trans ?_ (sepExists_intro _ srcPtr)
-    refine pure_sepConj_intro_left ⟨rfl, trivial⟩ ?_
-    unfold RuntimeErrorAt ptsToU64 ptsToU32
-    dsimp only [envCtx, stdexceptEnvCtx, vtblAddr]
-    sep_perm
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (copyCtorSymAddr pl) runtimeErrorCopyCtor_ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 1 { fn := runtimeErrorCopyCtor_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      runtimeErrorCopyCtor_lk0
+      fun envCtx hSym _ _ _ => by
+        have hLo := runtimeErrorCopyCtor_lowerSound onExit pl ctx envCtx hcode
+          (atomVeneersLoaded_of_noCall (by decide))
+          fun d hd => by
+            simp only [runtimeErrorCopyCtor_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+            subst hd
+            rw [hSym]
+            simp [ext, Arm64EnvCtx.empty, copyCtorSymAddr, LinkPlacement.resolveTarget,
+              LinkPlacement.targetBase]
+        simpa [runtimeErrorCopyCtor_cc_eq, runtimeErrorCopyCtor_sn_eq, ext, Arm64EnvCtx.empty,
+          copyCtorSymAddr] using hLo
+  change AbiCallOk onExit (ext.symAddr 1) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 2) (nRets := 0)
+    hLinked runtimeErrorCopyCtor_lk0 (Nat.le_refl 0)
+    (fun xs => match xs with
+      | [dstPtr, srcPtr] =>
+          ptsToUninit dstPtr 16 ∗
+          ptsToU64 (srcPtr + 8#64) dqSrc msgPtr ∗
+          ptsToU32 (msgPtr + 0xfffffffffffffff8#64) .full rc
+      | _ => ⌜False⌝)
+    (fun xs _ => match xs with
+      | [dstPtr, srcPtr] =>
+          RuntimeErrorAt pl dstPtr msgPtr ∗
+          ptsToU64 (srcPtr + 8#64) dqSrc msgPtr ∗
+          ptsToU32 (msgPtr + 0xfffffffffffffff8#64) .full (rc + 1#32)
+      | _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨dstPtr, _ | ⟨srcPtr, _ | _⟩⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  have hSplit : ptsToUninit dstPtr 16 =
+      (ptsToUninit dstPtr 8 ∗ ptsToUninit (dstPtr + 8#64) 8) := by
+    rw [show (16 : Nat) = 8 + 8 from rfl, ← ptsToUninit_add (by omega)]
+  rw [hSplit]
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  unfold RuntimeErrorAt ptsToU64 ptsToU32
+  change (ptsTo (msgPtr + 0xfffffffffffffff8#64) .full (AsmCore.leBytes32 (rc + 1#32)) ∗
+    ptsTo (dstPtr + 8#64) .full (AsmCore.leBytes64 msgPtr) ∗
+    ptsTo dstPtr .full (AsmCore.leBytes64 (pl.symAddr "_ZTVSt13runtime_error" + 16#64)) ∗
+    ptsTo (srcPtr + 8#64) dqSrc (AsmCore.leBytes64 msgPtr)) ⊢ _
+  sep_perm
 
-/-- Placement-generic ProofLib V4 `AbiCallOk` contract for
+/-- Placement-generic ProofLib V5 `AbiCallOk` contract for
     `stdexcept_std_runtime_error_runtime_error_s7Atom` over `LibcppRefstringAt` and
     `RuntimeErrorAt`, derived from `std_runtime_error_copy_ctor_core_abi_ok` + `Reaches.frame`. -/
 theorem std_runtime_error_copy_ctor_abi_ok {onExit : ProcessOutcome → Prop}
@@ -542,7 +511,7 @@ theorem std_runtime_error_copy_ctor_abi_ok {onExit : ProcessOutcome → Prop}
     rw [sepExists_sepConj_left]
     exact sepExists_mono fun _ => by sep_perm
 
-/-- Placement-generic ProofLib V2/V4 `FnSpecAt` contract for
+/-- Placement-generic ProofLib V2/V5 `FnSpecAt` contract for
     `stdexcept_std_runtime_error_runtime_error_s7Atom` (`std::runtime_error` copy constructor). -/
 theorem std_runtime_error_copy_ctor_fnSpecAt {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

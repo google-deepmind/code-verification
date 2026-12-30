@@ -30,7 +30,7 @@ All five tactics reflect `∗`-trees into balanced binary `AtomSep.SepTree` spin
 - **Non-syntactic offsets & aliases**: reassociated or subtracted offsets (`sp - 64 + 16`), shifted indices (`base + (i <<< 3)`), local pointer aliases (`h : p = base + k`), and symbolic offsets.
 - **Multi-chunk coalescing & carving**: automatically merges contiguous `ptsTo` or `ptsToUninit` fragments before carving out the requested sub-slice.
 - **Byte-slice residuals (`sep_frame!`)**: `sep_frame!` additionally falls back to [`slice_smt`](../BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) on hard `readSlice`/`writeSlice` side equalities.
-- **Full zero-TCB solver decision table**: See [**Which Solver When?**](../../README.md#which-solver-when) (and [`../BV/README.md`](../BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) / [`../Solvers/README.md`](../Solvers/README.md)) for choosing between this automatic spatial planner, `bv_solve` / `bv_smt`, `list_solve` vs. `slice_smt`, and `nat_ring` / `nat_divmod` vs. `limb_smt`.
+- **Full zero-TCB solver decision table**: See [**Which Solver When?**](../../README.md#which-solver-when) (and [`../BV/README.md`](../BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) / [`../../Core/Solvers/README.md`](../../Core/Solvers/README.md)) for choosing between this automatic spatial planner, `bv_solve` / `bv_smt`, `list_solve` vs. `slice_smt`, and `nat_ring` / `nat_divmod` vs. `limb_smt`.
 - **Options**:
   - `set_option proofLib.sep.useSpatialPlanner true` *(default `true` — toggle automatic planner fallback)*
   - `set_option proofLib.sep.spatialTimeoutMs 1000` *(default `1000` ms wall-clock cap)*

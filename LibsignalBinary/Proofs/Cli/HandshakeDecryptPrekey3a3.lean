@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Part 2a3: Version Mismatch & `.err` Branches (`Cli.HandshakeDecryptPrekey3a3`)
@@ -51,6 +52,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a3
 
 open Arm64 (leBytes32 leBytes64 leBytes128 word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit ptsTo_append emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
@@ -425,6 +427,13 @@ theorem mdp_ver_mismatch_b302 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     ipm goal split left []
     · ipm goal pure; exact ⟨hcap_pos, hcap48, hbuf_nz, hbuf_al, hbuf_bnd, hpa1, hsa1⟩
     · ipm frame
+      ipm have h3f0_niche consuming [h3f0_niche, hnil_eb] by
+        Entails.of_eq (by rw [AtomSep.ptsTo_nil, sepConj_emp] :
+          (ptsTo (ab 0 + 1008#64) .full (leBytes64 18446744073709551615#64) ∗ ptsTo errBuf .full []) =
+            ptsTo (ab 0 + 1008#64) .full (leBytes64 18446744073709551615#64))
+      ipm goal split left [hctx]; · ipm goal exact hctx
+      ipm goal split left [h3e8_1]; · ipm goal exact h3e8_1
+      ipm goal exact h3f0_niche
 
 /-! ## 3. `try_decrypt_with_state` `.err` Branches (`b507 → b556/b508..b517 → b557 → b560 → b565`) -/
 
@@ -701,14 +710,13 @@ theorem mdp_try_decrypt_err_gen_b507 {onExit : ProcessOutcome → Prop} {pl : Li
     Entails.of_eq (uninit_merge buf17 16 1 17).symm
   ipm have [h290_old, h298_old] consuming [hr1] by Entails.of_eq hhr1_split
   ipm have [h2a0_old, h2a1] consuming [hr2] by Entails.of_eq hhr2_split
-  ipm ctx rename H12 to hheld
-  ipm ctx rename H11 to h940_0
-  ipm ctx rename H1 to h950_0
-  ipm ctx rename H119 to h960_0
+  ipm ctx rename H20 to h940_0
+  ipm ctx rename H21 to h950_0
+  ipm ctx rename H22 to h960_0
   ipm ctx rename H111 to heb_0
-  ipm ctx rename H123 to heb_1
-  ipm ctx rename H124 to heb_2
-  ipm ctx rename H126 to h3e8_1
+  ipm ctx rename H11 to heb_1
+  ipm ctx rename H1 to heb_2
+  ipm ctx rename H to h3e8_1
   ipm have [hheld, hl20_p] consuming [hheld] by hheld_l20
   ipm have hl20_s consuming [hl20_p] by Entails.rfl
   ipm have [hheld, hc40_p] consuming [hheld] by hheld_c40
@@ -773,7 +781,7 @@ theorem mdp_try_decrypt_err_gen_b507 {onExit : ProcessOutcome → Prop} {pl : Li
     pack_dec_failed_spe_wand m.Block a.pollSretPtr buf17 tail15 hsret48 hb17_nz hb17_bnd ht15
   ipm have [h280_tag, h288_17] consuming [H11] by Entails.of_eq hc40_split
   ipm update hu280_8 consuming [h280_tag] by u_reclaim8 _ _
-  ipm have htail40 consuming [h288_17, H1, H1111, H14, h2a1] by Entails.of_eq hpack40
+  ipm have htail40 consuming [h288_17, H1, H1111, H, h2a1] by Entails.of_eq hpack40
   ipm have heb_pts consuming [heb_0, heb_1, heb_2] by
     Entails.of_eq (split_ptsTo_48_q3 errBuf hrel48).symm
   ipm have heb_spe consuming [heb_pts, hrelW] by sepImp_mp_swap _ _

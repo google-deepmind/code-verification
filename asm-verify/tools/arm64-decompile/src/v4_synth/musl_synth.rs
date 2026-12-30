@@ -933,6 +933,7 @@ fn musl_op_pushes(cc_table: &[(u32, CallConvSpec)], cfg: &MuslAtomSynthConfig, o
         | Op::LoadAtm(_, _, _)
         | Op::RmwAtm(_, _, _, _, _)
         | Op::CasAtm(_, _, _, _, _, _)
+        | Op::LoadExcl(_, _, _)
         | Op::StoreExcl(_, _, _, _)
         | Op::Syscall(_, _) => 1,
         Op::Assert(_) | Op::Store(_, _, _) | Op::StoreAtm(_, _, _, _) => 0,
@@ -957,7 +958,7 @@ fn op_used_vars(op: &Op) -> Vec<VarId> {
         Op::Pure(_, args) | Op::Call(_, _, args) | Op::IsaRaw(_, args) => args.clone(),
         Op::Undef(_) => vec![],
         Op::Assert(c) => vec![*c],
-        Op::Load(_, a) | Op::LoadAtm(_, _, a) => vec![*a],
+        Op::Load(_, a) | Op::LoadAtm(_, _, a) | Op::LoadExcl(_, _, a) => vec![*a],
         Op::Store(_, a, v)
         | Op::StoreAtm(_, _, a, v)
         | Op::RmwAtm(_, _, _, a, v)

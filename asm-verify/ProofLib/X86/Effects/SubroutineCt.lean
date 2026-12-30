@@ -1470,13 +1470,16 @@ private theorem matches_wrap_apply_trap_x86 (sPre : X86.State) (m : X86.Memory) 
       CpuState.writeReg64]⟩
 
 private def pickMmapAtOutcomeX86 (os : LinuxOsState) (base : BitVec 64) (size : Nat)
-    (prot : BitVec 64) (reclaimed : Nat := 0) (oldMapped : Nat := 0) (oldData : Nat := 0) :
+    (prot : BitVec 64) (reclaimed : Nat := 0) (oldMapped : Nat := 0) (_oldData : Nat := 0) :
     SpecsX86.AllocOutcome :=
   if prot == AsmCore.MMAP_PROT_NONE then
     if decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
     else .ret base
+  else if prot == AsmCore.MMAP_PROT_READ then
+    if decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
+    else .ret base
   else if (decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) ||
-      (decide (oldData < size) && os.rlimitDataExceeded (size - oldData)) then .ret (-AsmCore.ENOMEM)
+      os.rlimitDataExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
   else if !decide (size ≤ os.physMemAvail + reclaimed) then .oom
   else .ret base
 
@@ -1490,10 +1493,12 @@ private theorem matches_execMmapAt_x86 (sPre : X86.State) (mem : X86.Memory) (os
   split
   · split <;> exact matches_wrap_apply_ret_x86 ..
   · split
-    · exact matches_wrap_apply_ret_x86 ..
+    · split <;> exact matches_wrap_apply_ret_x86 ..
     · split
-      · exact matches_wrap_apply_oom_x86 ..
       · exact matches_wrap_apply_ret_x86 ..
+      · split
+        · exact matches_wrap_apply_oom_x86 ..
+        · exact matches_wrap_apply_ret_x86 ..
 
 private theorem matches_pickMmapNonFixed_x86 (sPre : X86.State) (mem : X86.Memory)
     (os osQ : LinuxOsState)
@@ -1538,13 +1543,23 @@ theorem linuxAlloc_valid_nonempty :
       let prot := q.a2
       let flags := q.a3
       let vaLim := X86.x86Abi.userVaLimit.toNat
-      if (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE) ||
-          (flags != AsmCore.MMAP_FLAGS_PRIVATE_ANON &&
-            flags != AsmCore.MMAP_FLAGS_PRIVATE_ANON_STACK &&
-            flags != AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+      if (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE &&
+            prot != AsmCore.MMAP_PROT_READ) ||
+          !AsmCore.mmapFlagsSupported flags ||
           q.a5 != 0#64 then .trap
       else if len == 0 then .ret (-AsmCore.EINVAL)
-      else if flags == AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED then
+      else if !decide (len ≤ 2 ^ 64 - AsmCore.PAGE_SIZE) then .ret (-AsmCore.ENOMEM)
+      else if (flags &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64 then
+        let addr := q.a0
+        let size := AsmCore.pageAlignUp len
+        if !decide (addr.toNat + size ≤ vaLim) then .ret (-AsmCore.ENOMEM)
+        else if addr.toNat % AsmCore.PAGE_SIZE != 0 then .ret (-AsmCore.EINVAL)
+        else if addr.toNat < AsmCore.MMAP_MIN_ADDR then
+          if !m.canMap addr size then .ret (-AsmCore.EPERM)
+          else .trap
+        else if !m.canMap addr size then .ret (-AsmCore.EEXIST)
+        else pickMmapAtOutcomeX86 (queryOsX86 q) addr size prot
+      else if (flags &&& AsmCore.MAP_FIXED) != 0#64 then
         let addr := q.a0
         let size := AsmCore.pageAlignUp len
         if addr.toNat % AsmCore.PAGE_SIZE != 0 || addr.toNat < AsmCore.MMAP_MIN_ADDR ||
@@ -1622,10 +1637,9 @@ theorem linuxAlloc_valid_nonempty :
         rw [ite_eq_left (by simp [hq_nr]), ← hq_a0, ← hq_a1, ← hq_a2, ← hq_a3, ← hq_a5,
             ← hq_stack]
         by_cases h1 : ((q.a2 != AsmCore.MMAP_PROT_RW &&
-            q.a2 != AsmCore.MMAP_PROT_NONE) ||
-            (q.a3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON &&
-              q.a3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_STACK &&
-              q.a3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+            q.a2 != AsmCore.MMAP_PROT_NONE &&
+            q.a2 != AsmCore.MMAP_PROT_READ) ||
+            !AsmCore.mmapFlagsSupported q.a3 ||
             q.a5 != 0#64) = true
         · simp only [h1, ↓reduceIte]
           exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
@@ -1636,32 +1650,71 @@ theorem linuxAlloc_valid_nonempty :
             exact ⟨_, rfl, matches_wrap_apply_ret_x86 ..⟩
           · have h2f := Bool.eq_false_iff.mpr h2
             simp only [h2f, Bool.false_eq_true, ↓reduceIte]
-            by_cases h3 : (q.a3 == AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) = true
-            · simp only [h3, ↓reduceIte]
-              by_cases h4 : (q.a0.toNat % AsmCore.PAGE_SIZE != 0 ||
-                  decide (q.a0.toNat < AsmCore.MMAP_MIN_ADDR) ||
-                  !decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤
+            by_cases h2b : (!decide (q.a1.toNat ≤ 2 ^ 64 - AsmCore.PAGE_SIZE)) = true
+            · simp only [h2b, ↓reduceIte]
+              exact ⟨_, rfl, matches_wrap_apply_ret_x86 ..⟩
+            · have h2bf := Bool.eq_false_iff.mpr h2b
+              simp only [h2bf, Bool.false_eq_true, ↓reduceIte]
+              by_cases h3n : ((q.a3 &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64) = true
+              · simp only [h3n, ↓reduceIte]
+                by_cases hn2 : (!decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤
                     X86_USER_VA_LIMIT.toNat)) = true
-              · simp only [h4, ↓reduceIte]
-                exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
-              · have h4f := Bool.eq_false_iff.mpr h4
-                simp only [h4f, Bool.false_eq_true, ↓reduceIte]
-                have hcntEq : (queryMemX86 q).countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
-                    s.mem.countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) :=
-                  countPerm_of_perm_eq_x86 hperm' _ _ _
-                rw [allPerm_of_perm_eq_x86 hperm', hcntEq, countPerm_of_perm_eq_x86 hperm',
-                    countDataRw_of_perm_eq_x86 hperm']
-                by_cases h5 : (!s.mem.allPerm (fun p => !p.frozen) q.a0
-                    (AsmCore.pageAlignUp q.a1.toNat)) = true
-                · simp only [h5, ↓reduceIte]
-                  exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
-                · have h5f := Bool.eq_false_iff.mpr h5
-                  simp only [h5f, Bool.false_eq_true, ↓reduceIte, hpick_os]
-                  exact ⟨_, rfl, matches_execMmapAt_x86 sPre s.mem s.os ..⟩
-            · have h3f := Bool.eq_false_iff.mpr h3
-              simp only [h3f, Bool.false_eq_true, ↓reduceIte]
-              exact matches_pickMmapNonFixed_x86 sPre s.mem s.os (queryOsX86 q)
-                (fun b sz p => hpick_os b sz p 0 0 0) (queryMemX86 q) hperm' _ _ _
+                · simp only [hn2, ↓reduceIte]
+                  exact ⟨_, rfl, matches_wrap_apply_ret_x86 ..⟩
+                · have hn2f := Bool.eq_false_iff.mpr hn2
+                  simp only [hn2f, Bool.false_eq_true, ↓reduceIte]
+                  by_cases hn1 : (q.a0.toNat % AsmCore.PAGE_SIZE != 0) = true
+                  · simp only [hn1, ↓reduceIte]
+                    exact ⟨_, rfl, matches_wrap_apply_ret_x86 ..⟩
+                  · have hn1f := Bool.eq_false_iff.mpr hn1
+                    simp only [hn1f, Bool.false_eq_true, ↓reduceIte]
+                    have hcm : (queryMemX86 q).canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
+                        s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat) := by
+                      simp only [Mem.canMap, allPerm_of_perm_eq_x86 hperm']
+                    rw [hcm]
+                    by_cases hn3 : q.a0.toNat < AsmCore.MMAP_MIN_ADDR
+                    · simp only [hn3, ↓reduceIte]
+                      by_cases hn3b : (!s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat)) = true
+                      · simp only [hn3b, ↓reduceIte]
+                        exact ⟨_, Or.inl rfl, matches_wrap_apply_ret_x86 ..⟩
+                      · have hn3bf := Bool.eq_false_iff.mpr hn3b
+                        simp only [hn3bf, Bool.false_eq_true, ↓reduceIte]
+                        exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
+                    · simp only [hn3, ↓reduceIte]
+                      by_cases hn4 : (!s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat)) = true
+                      · simp only [hn4, ↓reduceIte]
+                        exact ⟨_, rfl, matches_wrap_apply_ret_x86 ..⟩
+                      · have hn4f := Bool.eq_false_iff.mpr hn4
+                        simp only [hn4f, Bool.false_eq_true, ↓reduceIte, hpick_os]
+                        exact ⟨_, rfl, matches_execMmapAt_x86 sPre s.mem s.os ..⟩
+              · have h3nf := Bool.eq_false_iff.mpr h3n
+                simp only [h3nf, Bool.false_eq_true, ↓reduceIte]
+                by_cases h3 : ((q.a3 &&& AsmCore.MAP_FIXED) != 0#64) = true
+                · simp only [h3, ↓reduceIte]
+                  by_cases h4 : (q.a0.toNat % AsmCore.PAGE_SIZE != 0 ||
+                      decide (q.a0.toNat < AsmCore.MMAP_MIN_ADDR) ||
+                      !decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤
+                        X86_USER_VA_LIMIT.toNat)) = true
+                  · simp only [h4, ↓reduceIte]
+                    exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
+                  · have h4f := Bool.eq_false_iff.mpr h4
+                    simp only [h4f, Bool.false_eq_true, ↓reduceIte]
+                    have hcntEq : (queryMemX86 q).countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
+                        s.mem.countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) :=
+                      countPerm_of_perm_eq_x86 hperm' _ _ _
+                    rw [allPerm_of_perm_eq_x86 hperm', hcntEq, countPerm_of_perm_eq_x86 hperm',
+                        countDataRw_of_perm_eq_x86 hperm']
+                    by_cases h5 : (!s.mem.allPerm (fun p => !p.frozen) q.a0
+                        (AsmCore.pageAlignUp q.a1.toNat)) = true
+                    · simp only [h5, ↓reduceIte]
+                      exact ⟨_, rfl, matches_wrap_apply_trap_x86 ..⟩
+                    · have h5f := Bool.eq_false_iff.mpr h5
+                      simp only [h5f, Bool.false_eq_true, ↓reduceIte, hpick_os]
+                      exact ⟨_, rfl, matches_execMmapAt_x86 sPre s.mem s.os ..⟩
+                · have h3f := Bool.eq_false_iff.mpr h3
+                  simp only [h3f, Bool.false_eq_true, ↓reduceIte]
+                  exact matches_pickMmapNonFixed_x86 sPre s.mem s.os (queryOsX86 q)
+                    (fun b sz p => hpick_os b sz p 0 0 0) (queryMemX86 q) hperm' _ _ _
       · have hdisp : X86.Syscall.alloc sPre = X86.execMremapRel sPre := by
           funext s'
           simp only [X86.Syscall.alloc, X86.Syscall.dispatch, hPreRax, hnr]

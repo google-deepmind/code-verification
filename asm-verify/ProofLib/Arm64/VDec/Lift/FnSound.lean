@@ -38,15 +38,15 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 /-! ## 1. Straight-Line Instruction Sequence Soundness -/
 
 theorem liftFnInsts_delta {lay : FrameLayout} {st st' : FnLiftState} {insts : List FnMachInst}
-    {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
+    {flavor : AbiFlavor} {stackArgs : List (Option Nat)} {allowLse : Bool}
     (hvalid : lay.checkValid = true)
-    (hlift : liftFnInsts lay st insts flavor stackArgs = some st') :
+    (hlift : liftFnInsts lay st insts flavor stackArgs allowLse = some st') :
     ∃ delta : List Op, st'.revOps = delta ++ st.revOps := by
   induction insts generalizing st with
   | nil => simp only [liftFnInsts, Option.some.injEq] at hlift; subst hlift; exact ⟨[], rfl⟩
   | cons mi rest ih =>
     unfold liftFnInsts at hlift
-    cases h1 : liftFnInst lay st mi flavor stackArgs with
+    cases h1 : liftFnInst lay st mi flavor stackArgs allowLse with
     | none => simp [h1] at hlift
     | some st1 =>
       simp only [h1, bind, Option.bind] at hlift
@@ -75,14 +75,14 @@ theorem liftFnInsts_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ mi ∈ insts, ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t)
     (hlive : ∀ off', off' ∈ fnMachInstsCallRelocOffsets off insts → liveOff off') :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
   induction insts generalizing off st delta env rb P with
   | nil =>
@@ -142,13 +142,13 @@ theorem liftFnInsts_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ mi ∈ insts, ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnInsts_sound_tail_sp_on hvalid hctx hatom_align (hcallees.toOn (fun _ => True)) hchk hchkSym
     hlift hrev hrel hwp hcont hcallAddr hgot (fun _ _ => trivial)
@@ -175,13 +175,13 @@ theorem liftFnInsts_sound_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ mi ∈ insts, ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnInsts_sound_tail_sp hvalid hctx hatom_align (hcallees.toSp _ _) hchk hchkSym hlift hrev
     hrel hwp hcont hcallAddr hgot
@@ -208,12 +208,12 @@ theorem liftFnInsts_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnInsts_sound_tail hvalid hctx hatom_align (hcallees.toTail (Nat.le_add_left _ _))
     hchk hchkSym hlift hrev hrel hwp hcont hcallAddr
@@ -226,7 +226,7 @@ theorem liftFnInsts_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {p
     {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
     {callees : CalleeEnv} {liveOff : Nat → Prop} {rb0 : MachineRegs}
     {dq : Dfrac} {stackVals : List (BitVec 64)} {stackArgs : List (Option Nat)}
-    {insts : List FnMachInst} {off : Nat} {st st' : FnLiftState} {allowGot : Bool}
+    {insts : List FnMachInst} {off : Nat} {st st' : FnLiftState} {allowGot : Bool} {allowLse : Bool}
     {delta opsTail : List Op} {env : List Val} {rb : MachineRegs} {P : SepProp}
     {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
@@ -235,7 +235,7 @@ theorem liftFnInsts_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {p
     (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees liveOff sretSyms flavor symSimdSigs)
     (hchk : checkFnMachInsts atom off insts allowGot = true)
     (hchkSym : checkFnMachInstsSym symSigs insts sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInsts lay st insts flavor stackArgs = some st')
+    (hlift : liftFnInsts lay st insts flavor stackArgs allowLse = some st')
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hsa : StackArgsRel lay stackVals stackArgs st.nextId env)
@@ -244,15 +244,16 @@ theorem liftFnInsts_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {p
       StackArgsRel lay stackVals stackArgs st'.nextId env' →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ mi ∈ insts, ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t)
-    (hlive : ∀ off', off' ∈ fnMachInstsCallRelocOffsets off insts → liveOff off') :
+    (hlive : ∀ off', off' ∈ fnMachInstsCallRelocOffsets off insts → liveOff off')
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post := by
   induction insts generalizing off st delta env rb P with
@@ -267,7 +268,7 @@ theorem liftFnInsts_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {p
     unfold checkFnMachInstsSym at hchkSym
     obtain ⟨hchkSym1, hchkSymRest⟩ := Bool.and_eq_true _ _ |>.mp hchkSym
     unfold liftFnInsts at hlift
-    cases h1 : liftFnInst lay st mi flavor stackArgs with
+    cases h1 : liftFnInst lay st mi flavor stackArgs allowLse with
     | none => simp [h1] at hlift
     | some st1 =>
       simp only [h1, bind, Option.bind] at hlift
@@ -279,7 +280,7 @@ theorem liftFnInsts_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {p
       rw [List.reverse_append, List.append_assoc] at hwp
       refine liftFnInst_stack_sound_sp_on hvalid hctx hatom_align hcallees hchk1 hchkSym1 h1 hd1 hrel hsa hwp ?_ hcallAddr
         (fun t ht => hgot mi (List.mem_cons_self ..) t ht)
-        (fun hcall => hlive off (by simp [fnMachInstsCallRelocOffsets, hcall]))
+        (fun hcall => hlive off (by simp [fnMachInstsCallRelocOffsets, hcall])) hlse
       intro env1 P1 rb1 hrel1 hsa1 hwp1
       refine ih hchkRest hchkSymRest hlift hd2 hrel1 hsa1 hwp1 ?_
         (fun mi' hmi' t ht => hgot mi' (List.mem_cons_of_mem _ hmi') t ht)
@@ -317,14 +318,14 @@ theorem liftFnInsts_stack_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl :
       StackArgsRel lay stackVals stackArgs st'.nextId env' →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + fnMachInstsByteLen insts))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ mi ∈ insts, ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post :=
   liftFnInsts_stack_sound_tail_sp_on hvalid hctx hatom_align (hcallees.toOn (fun _ => True))
@@ -458,7 +459,7 @@ private theorem initFnBlockState_entry_stack_sound {pl : LinkPlacement} {lay : F
     st0.slots = List.replicate lay.numSlots none := by
   unfold checkEntryBin at hchk
   simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.all_eq_true] at hchk
-  obtain ⟨⟨⟨⟨hsp0, hfl0⟩, hsymAll⟩, hssaAll⟩, _⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨hsp0, hfl0⟩, hsymAll⟩, hssaAll⟩, _⟩, _⟩ := hchk
   obtain ⟨hd, hvd, hspT, hspLo, hspHi, hspAl, hslLen, _, hflNext, hgprT, hvregT, hslotT⟩ :=
     initFnBlockState_spec hinit
   simp only [hfl0, Bool.false_eq_true, ↓reduceIte] at hflNext
@@ -507,7 +508,8 @@ private theorem initFnBlockState_entry_stack_sound {pl : LinkPlacement} {lay : F
       rw [hlen, ← hflNext.2] at hrev_v
       exact ⟨by rw [hflNext.2]; exact hk, hrev_v⟩
     slots_wf := fun sid sv hs => (hslots_none sid sv hs).elim
-    flags_ok := fun _ hf => by rw [hflNext.1] at hf; cases hf }, hsa_rel, hslots_eq⟩
+    flags_ok := fun _ hf => by rw [hflNext.1] at hf; cases hf
+    excl_ok := initFnBlockState_exclMon_lt hinit }, hsa_rel, hslots_eq⟩
   intro idx sv h31 hg
   rcases hgprT idx sv h31 hg with ⟨hsym_sv, hmem⟩ | ⟨k, ty, hk, hgetk, _, rfl⟩
   · have h1 := hsymAll (.gpr idx, sv) hmem
@@ -526,11 +528,12 @@ private theorem initFnBlockState_entry_stack_sound {pl : LinkPlacement} {lay : F
       rw [hlen, ← hflNext.2] at hrev_v
       exact ⟨by rw [hflNext.2]; exact hk, hrev_v⟩
 
-private theorem liftFnBlocks_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hints : FnHints) :
+private theorem liftFnBlocks_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hints : FnHints)
+    {allowLse : Bool} :
     ∀ (idx : Nat) (mbs : List FnMachBlock) (irbs : List BasicBlock) (k : Nat) (irb : BasicBlock),
-      liftFnBlocks m hints idx mbs flavor = some irbs →
+      liftFnBlocks m hints idx mbs flavor allowLse = some irbs →
       irbs[k]? = some irb →
-      ∃ mb, mbs[k]? = some mb ∧ liftFnBlock m hints (idx + k) mb flavor = some irb := by
+      ∃ mb, mbs[k]? = some mb ∧ liftFnBlock m hints (idx + k) mb flavor allowLse = some irb := by
   intro idx mbs
   induction mbs generalizing idx with
   | nil =>
@@ -539,11 +542,11 @@ private theorem liftFnBlocks_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hint
   | cons mb rest ih =>
     intro irbs k irb h hget
     unfold liftFnBlocks at h
-    cases hb : liftFnBlock m hints idx mb flavor with
+    cases hb : liftFnBlock m hints idx mb flavor allowLse with
     | none => simp [hb] at h
     | some irb0 =>
       simp only [hb, bind, Option.bind] at h
-      cases hrest : liftFnBlocks m hints (idx + 1) rest flavor with
+      cases hrest : liftFnBlocks m hints (idx + 1) rest flavor allowLse with
       | none => simp [hrest] at h
       | some irRest =>
         simp only [hrest, Option.some.injEq] at h; subst h
@@ -556,22 +559,23 @@ private theorem liftFnBlocks_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hint
           obtain ⟨mb', hmb', hlb'⟩ := ih (idx + 1) irRest k' irb hrest hget
           exact ⟨mb', hmb', by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hlb'⟩
 
-private theorem liftFnBlocks_of_mach_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hints : FnHints) :
+private theorem liftFnBlocks_of_mach_getElem? (flavor : AbiFlavor) (m : FnMachCFG) (hints : FnHints)
+    {allowLse : Bool} :
     ∀ (idx : Nat) (mbs : List FnMachBlock) (irbs : List BasicBlock) (k : Nat) (mb : FnMachBlock),
-      liftFnBlocks m hints idx mbs flavor = some irbs →
+      liftFnBlocks m hints idx mbs flavor allowLse = some irbs →
       mbs[k]? = some mb →
-      ∃ irb, liftFnBlock m hints (idx + k) mb flavor = some irb := by
+      ∃ irb, liftFnBlock m hints (idx + k) mb flavor allowLse = some irb := by
   intro idx mbs
   induction mbs generalizing idx with
   | nil => intro _ _ _ _ hget; simp at hget
   | cons mb0 rest ih =>
     intro irbs k mb h hget
     unfold liftFnBlocks at h
-    cases hb : liftFnBlock m hints idx mb0 flavor with
+    cases hb : liftFnBlock m hints idx mb0 flavor allowLse with
     | none => simp [hb] at h
     | some irb0 =>
       simp only [hb, bind, Option.bind] at h
-      cases hrest : liftFnBlocks m hints (idx + 1) rest flavor with
+      cases hrest : liftFnBlocks m hints (idx + 1) rest flavor allowLse with
       | none => simp [hrest] at h
       | some irRest =>
         cases k with
@@ -757,8 +761,8 @@ private theorem stackBelow_le_sp (sp : BitVec 64) (cap : Nat) :
   exact pure_sepConj_intro_left hcap (pure_sepConj_intro_left hcap Entails.rfl)
 
 private theorem checkFnDecompiledGotAt_entry {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
-    {fn : IRFn} {flavor : AbiFlavor} {entryBin : FnBlockInHint}
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    {fn : IRFn} {flavor : AbiFlavor} {allowLse : Bool} {entryBin : FnBlockInHint}
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hentryBin : hints.blockIns[m.entry]? = some entryBin) :
     hints.layout.checkValid = true ∧
     fn.entry = m.entry ∧
@@ -768,8 +772,8 @@ private theorem checkFnDecompiledGotAt_entry {atom : CodeAtom} {m : FnMachCFG} {
       m.blocks[m.entry]? = some entryMb ∧
       entryMb.startOff = m.entryOff ∧
       initFnBlockState hints.layout entryBin = some (stEntry, entryParamTys) := by
-  unfold checkFnDecompiledGotAt at hdec
-  have hlift : liftFnAt m hints flavor = some fn := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hdec).2
+  unfold checkFnDecompiledGotAtWith at hdec
+  have hlift : liftFnAt m hints flavor allowLse = some fn := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hdec).2
   unfold liftFnAt at hlift
   by_cases hvalid : hints.layout.checkValid = true
   · simp only [hvalid, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
@@ -787,7 +791,7 @@ private theorem checkFnDecompiledGotAt_entry {atom : CodeAtom} {m : FnMachCFG} {
           simp only [Bool.eq_false_iff.mpr hOff0, Bool.false_eq_true, ↓reduceIte] at hlift
           by_cases hEchk : checkEntryBin entryBin hints.layout.numStackArgs = true
           · simp only [hEchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
-            cases hirBlocks : liftFnBlocks m hints 0 m.blocks flavor with
+            cases hirBlocks : liftFnBlocks m hints 0 m.blocks flavor allowLse with
             | none => simp [hirBlocks] at hlift
             | some irBlocks =>
               simp only [hirBlocks, Option.some.injEq] at hlift
@@ -823,8 +827,8 @@ private theorem reaches_right3_pure {φ : Prop} {onExit : ProcessOutcome → Pro
     arguments `stackArgsOwn rb0.sp dq stackVals`, combining a uniform return-post finisher
     `hRetPost` (for both `ret` and tail-call exits) with an early-exit machine hook `hExitHook`
     for blocks where `exitHook` fires. -/
-theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+private theorem liftFnBlock_reaches_sp_on_with {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
     {callees : CalleeEnv} {rb0 : MachineRegs}
     {dq : Dfrac} {stackVals : List (BitVec 64)}
@@ -836,7 +840,7 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
     {blockSA : List (Option Nat)} {rb : MachineRegs}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hgot : GotSlotsOk m pl ctx)
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hall64 : hints.allBlockIn64 = true)
     (hsp_bound : hints.layout.frameSize ≤ rb0.sp.toNat)
     (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx hints.layout.maxCalleeStack
@@ -877,16 +881,17 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hrel : FnStateRel pl hints.layout rb0 st0 args.reverse rb (pl.atomAddr atom.id))
     (hsa : StackArgsRel hints.layout stackVals blockSA st0.nextId args.reverse)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h) :
+      by intro _ _ _ _ h; exact False.elim h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 mb.startOff)
-      (ctx ∗ regsOwn rb ∗
+      (ctx ∗ regsOwnMon (evalExclMon args.reverse st0.nextId bin.exclMon) rb ∗
         StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P)
       finalPost := by
-  unfold checkFnDecompiledGotAt at hdec
+  unfold checkFnDecompiledGotAtWith at hdec
   obtain ⟨hchkAtom, hliftEq⟩ := Bool.and_eq_true _ _ |>.mp hdec
-  have hlift : liftFnAt m hints flavor = some fn := beq_iff_eq.mp hliftEq
+  have hlift : liftFnAt m hints flavor allowLse = some fn := beq_iff_eq.mp hliftEq
   unfold liftFnAt at hlift
   by_cases hvalid : hints.layout.checkValid = true
   · simp only [hvalid, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
@@ -906,7 +911,7 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
           · simp only [Bool.eq_false_iff.mpr hOff0, Bool.false_eq_true, ↓reduceIte] at hlift
             by_cases hEchk : checkEntryBin entryBin hints.layout.numStackArgs = true
             · simp only [hEchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
-              cases hirBlocks : liftFnBlocks m hints 0 m.blocks flavor with
+              cases hirBlocks : liftFnBlocks m hints 0 m.blocks flavor allowLse with
               | none => simp [hirBlocks] at hlift
               | some irBlocks =>
                 simp only [hirBlocks, Option.some.injEq] at hlift
@@ -928,7 +933,8 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                     | some p0 => exact ⟨bin', p0.1, p0.2, rfl, hinit'⟩
                 induction hreach generalizing mb bin st0 paramTys blockSA rb with
                 | exit_hook hex =>
-                  exact hExitHook _ _ _ mb bin st0 paramTys blockSA rb hex hmb hbin hinit hba hrel hsa
+                  exact reaches_weaken_regsOwnMon (evalExclMon _ st0.nextId bin.exclMon)
+                    (hExitHook _ _ _ mb bin st0 paramTys blockSA rb hex hmb hbin hinit hba hrel hsa)
                 | conseq hpre _ ih =>
                   refine Reaches.conseq (sepConj_mono_right ctx (sepConj_mono_right _
                     (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right SA hpre)))))
@@ -947,11 +953,11 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                     (ih hmb hbin hinit hba hrel hsa)
                 | @pure_left _ args' φ P0 _ ih =>
                   refine Reaches.conseq (Entails.of_eq (show
-                    ctx ∗ regsOwn rb ∗
+                    ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                       StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                       framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                       SA ∗ (⌜φ⌝ ∗ P0) =
-                    ⌜φ⌝ ∗ (ctx ∗ regsOwn rb ∗
+                    ⌜φ⌝ ∗ (ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                       StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                       framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                       SA ∗ P0) by sep_perm))
@@ -960,11 +966,11 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                   exact ih hφ hmb hbin hinit hba hrel hsa
                 | @exists_left α _ args' Φ _ ih =>
                   refine Reaches.conseq (Entails.of_eq (show
-                    ctx ∗ regsOwn rb ∗
+                    ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                       StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                       framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                       SA ∗ (∃ₛ x, Φ x) =
-                    ∃ₛ x, (ctx ∗ regsOwn rb ∗
+                    ∃ₛ x, (ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                       StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                       framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                       SA ∗ Φ x)
@@ -990,11 +996,11 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                     unfold wpBlock at hwp; dsimp only [wpTerm] at hwp
                     exact Reaches.conseq
                       (Entails.of_eq (show
-                        ctx ∗ regsOwn rb ∗
+                        ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                           StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                           framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                           SA ∗ P' =
-                        (ctx ∗ regsOwn rb ∗
+                        (ctx ∗ regsOwnMon (evalExclMon args'.reverse st0.nextId bin.exclMon) rb ∗
                           StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                           framePrivateOwn pl lay rb0 args'.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
                           SA) ∗ P'
@@ -1002,7 +1008,7 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                       (fun _ => Entails.rfl)
                       (wpOps_nil_unreachable_reaches rfl (fun _ _ h => h) hwp)
                   simp only [Bool.eq_false_iff.mpr hbu, Bool.false_eq_true, ↓reduceIte] at hlb
-                  cases hinsts : liftFnInsts hints.layout st0 mb.insts flavor blockSA with
+                  cases hinsts : liftFnInsts hints.layout st0 mb.insts flavor blockSA allowLse with
                   | none => simp [hinsts] at hlb
                   | some st1 =>
                     simp only [hinsts] at hlb
@@ -1016,16 +1022,18 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
                       unfold checkFnMachBlock at hchkB
                       obtain ⟨hchkInsts, hchkTerm⟩ := Bool.and_eq_true _ _ |>.mp hchkB
                       have hrev0 : st0.revOps = [] := (initFnBlockState_spec hinit).2.2.2.2.2.2.2.1
+                      have hst0_mon : st0.exclMon = bin.exclMon := initFnBlockState_exclMon hinit
                       obtain ⟨dInsts, hdInsts⟩ := liftFnInsts_delta hvalid hinsts
                       obtain ⟨dTerm, hdTerm⟩ := liftFnTerm_delta hvalid hall64 hterm
                       have hops_eq : st2.revOps.reverse = dInsts.reverse ++ dTerm.reverse := by
                         rw [hdTerm, hdInsts, hrev0, List.append_nil, List.reverse_append]
                       unfold wpBlock at hwp; dsimp only at hwp; rw [hops_eq] at hwp
                       have hbu_false : mb.isUnreachable = false := Bool.eq_false_iff.mpr hbu
+                      rw [← hst0_mon]
                       refine liftFnInsts_stack_sound_tail_sp_on hvalid hctx hatom_al hcallees hchkInsts hchkSymInsts hinsts hdInsts
                         hrel hsa hwp ?_ hcallAddr
                         (fun mi hmi t ht => gotSlotsOk_of_mem_block_inst hgot (List.mem_of_getElem? hmb) hmi ht)
-                        (fun off' hoff' => mem_liveCallOffsets_of_inst_off (List.mem_of_getElem? hmb) hbu_false hoff')
+                        (fun off' hoff' => mem_liveCallOffsets_of_inst_off (List.mem_of_getElem? hmb) hbu_false hoff') hlse
                       intro env1 Q1 rb1 hrel1 hsa1 hwp1
                       have hsa1_lt : ∀ (sidx id : Nat), (blockSA[sidx]?).join = some id → id < st1.nextId :=
                         fun sidx id hg => (hsa1.ok sidx id hg).1
@@ -1109,6 +1117,70 @@ theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkP
             · simp [Bool.eq_false_iff.mpr hEchk] at hlift
   · simp [Bool.eq_false_iff.mpr hvalid] at hlift
 
+theorem liftFnBlock_reaches_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
+    {callees : CalleeEnv} {rb0 : MachineRegs}
+    {dq : Dfrac} {stackVals : List (BitVec 64)}
+    {irPost irTailPost : List Val → SepProp}
+    {exitHook : BlockId → List Val → SepProp → Prop}
+    {finalPost : BitVec 64 → SepProp}
+    {bid : BlockId} {args : List Val} {P : SepProp}
+    {mb : FnMachBlock} {bin : FnBlockInHint} {st0 : FnLiftState} {paramTys : List Ty}
+    {blockSA : List (Option Nat)} {rb : MachineRegs}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hgot : GotSlotsOk m pl ctx)
+    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hsp_bound : hints.layout.frameSize ≤ rb0.sp.toNat)
+    (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx hints.layout.maxCalleeStack
+      (hints.layout.frameSize + hints.layout.maxCalleeStack)
+      (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) rb0.sp
+      m.symSigs callees (· ∈ m.liveCallOffsets) m.sretSyms flavor m.symSimdSigs)
+    (hreach : IRReachesExit fn callees (allocaBaseOf hints.layout rb0.sp) irPost irTailPost exitHook
+      bid args P)
+    (hRetAlloca : ∀ (retVals : List Val),
+      irPost retVals ⊢ |==>
+        (allocasUninit (allocaBaseOf hints.layout rb0.sp) hints.layout.allocaSizes 0 ∗
+          (if hints.layout.allocaSizes.isEmpty then irPost retVals else irTailPost retVals)))
+    (hRetPost : ∀ (rb' : MachineRegs) (retVals : List Val),
+      CalleeSavedPreservedFor flavor rb0 rb' →
+      valsMatchRetLocs rb' hints.retRegs hints.retVRegs retVals →
+      (regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗
+        stackArgsOwn rb0.sp dq stackVals ∗
+        (if hints.layout.allocaSizes.isEmpty then irPost retVals else irTailPost retVals)) ⊢
+        |==> finalPost rb0.x30)
+    (hExitHook : ∀ bid args P mb bin st0 paramTys blockSA rb,
+      exitHook bid args P →
+      m.blocks[bid]? = some mb →
+      hints.blockIns[bid]? = some bin →
+      initFnBlockState hints.layout bin = some (st0, paramTys) →
+      blockStackArgs hints.layout bin = some blockSA →
+      FnStateRel pl hints.layout rb0 st0 args.reverse rb (pl.atomAddr atom.id) →
+      StackArgsRel hints.layout stackVals blockSA st0.nextId args.reverse →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 mb.startOff)
+        (ctx ∗ regsOwn rb ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+          framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
+          stackArgsOwn rb0.sp dq stackVals ∗ P)
+        finalPost)
+    (hmb : m.blocks[bid]? = some mb)
+    (hbin : hints.blockIns[bid]? = some bin)
+    (hinit : initFnBlockState hints.layout bin = some (st0, paramTys))
+    (hba : blockStackArgs hints.layout bin = some blockSA)
+    (hrel : FnStateRel pl hints.layout rb0 st0 args.reverse rb (pl.atomAddr atom.id))
+    (hsa : StackArgsRel hints.layout stackVals blockSA st0.nextId args.reverse)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 mb.startOff)
+      (ctx ∗ regsOwnMon (evalExclMon args.reverse st0.nextId bin.exclMon) rb ∗
+        StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
+        stackArgsOwn rb0.sp dq stackVals ∗ P)
+      finalPost :=
+  liftFnBlock_reaches_sp_on_with (allowLse := false) hctx hgot hdec hall64 hsp_bound hcallees
+    hreach hRetAlloca hRetPost hExitHook hmb hbin hinit hba hrel hsa hcallAddr (by intro h; cases h)
+
 theorem liftFnBlock_reaches_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
@@ -1165,7 +1237,7 @@ theorem liftFnBlock_reaches_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 mb.startOff)
-      (ctx ∗ regsOwn rb ∗
+      (ctx ∗ regsOwnMon (evalExclMon args.reverse st0.nextId bin.exclMon) rb ∗
         StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P)
@@ -1174,7 +1246,7 @@ theorem liftFnBlock_reaches_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     hreach hRetAlloca hRetPost hExitHook hmb hbin hinit hba hrel hsa hcallAddr
 
 private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
     (inv : (AllocaId → BitVec 64) → Prop)
     (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
@@ -1185,7 +1257,7 @@ private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Pr
     (finalPost : BitVec 64 → SepProp)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hgot : GotSlotsOk m pl ctx)
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hall64 : hints.allBlockIn64 = true)
     (hentryBin : hints.blockIns[m.entry]? = some entryBin)
     (hvalid : hints.layout.checkValid = true)
@@ -1235,7 +1307,8 @@ private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Pr
           framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P)
         finalPost)
-    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor) :
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff)
       (ctx ∗ regsOwn rb0 ∗
         StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
@@ -1282,7 +1355,7 @@ private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Pr
   refine Reaches.assert_pure hva_ent fun hva_all => ?_
   have hir0 := hok (allocaBaseOf lay rb0.sp) entryArgs (hinv hvalid hcap_bound hsp_align hva_all)
   rw [hfnEntry, hfnAllocas] at hir0
-  have hrun := liftFnBlock_reaches_sp_on hctx hgot hdec hall64 hsp_bound hcallees hir0
+  have hrun := liftFnBlock_reaches_sp_on_with (allowLse := allowLse) hctx hgot hdec hall64 hsp_bound hcallees hir0
     (fun retVals => by
       cases hA : lay.allocaSizes with
       | nil =>
@@ -1320,8 +1393,12 @@ private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Pr
       exact Entails.trans (Entails.of_eq (emp_sepConj _).symm)
         (sepConj_mono (pure_intro hcs) Entails.rfl))
     hExitHook
-    hEntryMb hentryBin hinitEntry hentrySA hrelEntry hsaEntry hcallAddr
-  rw [hStart0] at hrun
+    hEntryMb hentryBin hinitEntry hentrySA hrelEntry hsaEntry hcallAddr hlse
+  have hentryMon : entryBin.exclMon = none := by
+    unfold checkEntryBin at hEchk
+    simp only [Bool.and_eq_true] at hEchk
+    exact Option.isNone_iff_eq_none.mp hEchk.2
+  rw [hStart0, hentryMon, evalExclMon_none, regsOwnMon_none] at hrun
   exact hrun
 
 /-- Stack-argument-aware entry-setup and whole-function transfer from `IRFnOkExitWith` to
@@ -1329,6 +1406,113 @@ private theorem liftFnAtom_reaches_from_entry_sp {onExit : ProcessOutcome → Pr
     16-byte-aligned entry register bank `rb0`. Handles incoming read-only caller stack arguments,
     stack-frame splitting, `alloca` VA bounds, normal/tail returns via `hRetPost`, and
     early-exit blocks via `hExitHook`. -/
+private theorem liftFnAtom_reaches_core_stack_sp_on_with {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
+    (inv : (AllocaId → BitVec 64) → Prop)
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (irSpecFn : BitVec 64 → IRCallSpec) (abiSpec : AbiSpec)
+    (entryBin : FnBlockInHint)
+    (rb0 : MachineRegs)
+    (finalPost : BitVec 64 → SepProp)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hgot : GotSlotsOk m pl ctx)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin)
+    (hsp_align : rb0.sp.toNat % 16 = 0)
+    (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx hints.layout.maxCalleeStack
+      (hints.layout.frameSize + hints.layout.maxCalleeStack)
+      (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) rb0.sp
+      m.symSigs callees (· ∈ m.liveCallOffsets) m.sretSyms flavor m.symSimdSigs)
+    (hbridge : FnAbiBridgeStackSp hints entryBin irSpecFn abiSpec flavor)
+    (hinv : hints.layout.checkValid = true →
+      hints.layout.frameSize + hints.layout.maxCalleeStack ≤ rb0.sp.toNat →
+      rb0.sp.toNat % 16 = 0 →
+      (∀ (i sz : Nat), hints.layout.allocaSizes[i]? = some sz →
+        (allocaBaseOf hints.layout rb0.sp i).toNat + sz ≤ USER_VA_LIMIT) →
+      inv (allocaBaseOf hints.layout rb0.sp))
+    (hok : IRFnOkExitWith inv exitHook fn callees (irSpecFn rb0.sp))
+    (hRetPost :
+      (⌜rb0.x30 = rb0.x30⌝ ∗
+        ∃ₛ rb', ⌜CalleeSavedPreservedFor flavor rb0 rb'⌝ ∗
+          regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗
+          abiSpec.post rb0 rb') ⊢ |==> finalPost rb0.x30)
+    (hExitHook : ∀ (dq : Dfrac) (stackVals : List (BitVec 64)) (entryArgs : List Val)
+      (bid : BlockId) (args : List Val) (P : SepProp)
+      (mb : FnMachBlock) (bin : FnBlockInHint) (st0 : FnLiftState) (paramTys : List Ty)
+      (blockSA : List (Option Nat)) (rb : MachineRegs),
+      valsMatchEntryLocsStack rb0 stackVals entryBin.ssaLocs entryArgs →
+      hints.layout.frameSize + hints.layout.maxCalleeStack ≤ rb0.sp.toNat →
+      exitHook (allocaBaseOf hints.layout rb0.sp) entryArgs bid args P →
+      m.blocks[bid]? = some mb →
+      hints.blockIns[bid]? = some bin →
+      initFnBlockState hints.layout bin = some (st0, paramTys) →
+      blockStackArgs hints.layout bin = some blockSA →
+      FnStateRel pl hints.layout rb0 st0 args.reverse rb (pl.atomAddr atom.id) →
+      StackArgsRel hints.layout stackVals blockSA st0.nextId args.reverse →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 mb.startOff)
+        (ctx ∗ regsOwn rb ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+          framePrivateOwn pl hints.layout rb0 args.reverse st0.nextId st0.slots (pl.atomAddr atom.id) ∗
+          stackArgsOwn rb0.sp dq stackVals ∗ P)
+        finalPost)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff)
+      (ctx ∗ regsOwn rb0 ∗
+        StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗
+        abiSpec.pre rb0)
+      finalPost := by
+  obtain ⟨hvalid, hfnEntry, hfnAllocas, hEchk, entryMb, stEntry, entryParamTys,
+    hEntryMb, hStart0, hinitEntry⟩ := checkFnDecompiledGotAt_entry hdec hentryBin
+  let lay := hints.layout
+  let irSpec := irSpecFn rb0.sp
+  -- Extract total capacity bound `frameSize + maxCalleeStack ≤ rb0.sp.toNat` and split StackBelow.
+  have halloc : StackBelow rb0.sp (lay.frameSize + lay.maxCalleeStack) ⊢
+      ⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
+        ⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
+        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize := by
+    refine Entails.trans (stackBelow_le_sp rb0.sp (lay.frameSize + lay.maxCalleeStack)) ?_
+    have h := stackBelow_alloc (sp := rb0.sp)
+      (cap := lay.frameSize + lay.maxCalleeStack) (frame := lay.frameSize)
+      (Nat.le_add_right _ _)
+    exact sepConj_mono_right _ (by simpa [Nat.add_sub_cancel_left] using h)
+  refine Reaches.conseq
+    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb0)
+      (sepConj_mono halloc (hbridge.bridge_ok rb0))))
+    (fun _ => Entails.rfl) ?_
+  apply reaches_right3_exists; intro dq
+  apply reaches_right3_exists; intro stackVals
+  apply reaches_right3_exists; intro entryArgs
+  apply reaches_right3_pure; rintro ⟨hEntryArgs, hPostBridge⟩
+  refine Reaches.conseq (Entails.of_eq (show
+    ctx ∗ regsOwn rb0 ∗
+      (⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
+        ⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
+        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize) ∗
+      (stackArgsOwn rb0.sp dq stackVals ∗ irSpec.pre entryArgs) =
+    ⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
+      (⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
+        (ctx ∗ regsOwn rb0 ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize ∗
+          stackArgsOwn rb0.sp dq stackVals ∗ irSpec.pre entryArgs))
+    by sep_perm)) (fun _ => Entails.rfl) ?_
+  apply Reaches.pure_left; intro hcap_bound
+  apply Reaches.pure_left; intro hsp_bound
+  exact liftFnAtom_reaches_from_entry_sp inv exitHook atom m hints fn callees irSpec abiSpec
+    entryBin entryMb stEntry entryParamTys rb0 dq stackVals entryArgs finalPost
+    hctx hgot hdec hall64 hentryBin hvalid hfnEntry hfnAllocas hEchk hEntryMb hStart0 hinitEntry
+    hsp_align hcap_bound hsp_bound hEntryArgs hPostBridge hcallees hinv hok hRetPost
+    (fun bid args P mb bin st0 paramTys blockSA rb hex hmb hbin hinit hba hrel hsa =>
+      hExitHook dq stackVals entryArgs bid args P mb bin st0 paramTys blockSA rb
+        hEntryArgs hcap_bound hex hmb hbin hinit hba hrel hsa)
+    hcallAddr hlse
+
 theorem liftFnAtom_reaches_core_stack_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
     (inv : (AllocaId → BitVec 64) → Prop)
@@ -1386,54 +1570,10 @@ theorem liftFnAtom_reaches_core_stack_sp_on {onExit : ProcessOutcome → Prop} {
       (ctx ∗ regsOwn rb0 ∗
         StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗
         abiSpec.pre rb0)
-      finalPost := by
-  obtain ⟨hvalid, hfnEntry, hfnAllocas, hEchk, entryMb, stEntry, entryParamTys,
-    hEntryMb, hStart0, hinitEntry⟩ := checkFnDecompiledGotAt_entry hdec hentryBin
-  let lay := hints.layout
-  let irSpec := irSpecFn rb0.sp
-  -- Extract total capacity bound `frameSize + maxCalleeStack ≤ rb0.sp.toNat` and split StackBelow.
-  have halloc : StackBelow rb0.sp (lay.frameSize + lay.maxCalleeStack) ⊢
-      ⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
-        ⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
-        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-        ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize := by
-    refine Entails.trans (stackBelow_le_sp rb0.sp (lay.frameSize + lay.maxCalleeStack)) ?_
-    have h := stackBelow_alloc (sp := rb0.sp)
-      (cap := lay.frameSize + lay.maxCalleeStack) (frame := lay.frameSize)
-      (Nat.le_add_right _ _)
-    exact sepConj_mono_right _ (by simpa [Nat.add_sub_cancel_left] using h)
-  refine Reaches.conseq
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb0)
-      (sepConj_mono halloc (hbridge.bridge_ok rb0))))
-    (fun _ => Entails.rfl) ?_
-  apply reaches_right3_exists; intro dq
-  apply reaches_right3_exists; intro stackVals
-  apply reaches_right3_exists; intro entryArgs
-  apply reaches_right3_pure; rintro ⟨hEntryArgs, hPostBridge⟩
-  refine Reaches.conseq (Entails.of_eq (show
-    ctx ∗ regsOwn rb0 ∗
-      (⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
-        ⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
-        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-        ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize) ∗
-      (stackArgsOwn rb0.sp dq stackVals ∗ irSpec.pre entryArgs) =
-    ⌜lay.frameSize + lay.maxCalleeStack ≤ rb0.sp.toNat⌝ ∗
-      (⌜lay.frameSize ≤ rb0.sp.toNat⌝ ∗
-        (ctx ∗ regsOwn rb0 ∗
-          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-          ptsToUninit (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.frameSize ∗
-          stackArgsOwn rb0.sp dq stackVals ∗ irSpec.pre entryArgs))
-    by sep_perm)) (fun _ => Entails.rfl) ?_
-  apply Reaches.pure_left; intro hcap_bound
-  apply Reaches.pure_left; intro hsp_bound
-  exact liftFnAtom_reaches_from_entry_sp inv exitHook atom m hints fn callees irSpec abiSpec
-    entryBin entryMb stEntry entryParamTys rb0 dq stackVals entryArgs finalPost
-    hctx hgot hdec hall64 hentryBin hvalid hfnEntry hfnAllocas hEchk hEntryMb hStart0 hinitEntry
-    hsp_align hcap_bound hsp_bound hEntryArgs hPostBridge hcallees hinv hok hRetPost
-    (fun bid args P mb bin st0 paramTys blockSA rb hex hmb hbin hinit hba hrel hsa =>
-      hExitHook dq stackVals entryArgs bid args P mb bin st0 paramTys blockSA rb
-        hEntryArgs hcap_bound hex hmb hbin hinit hba hrel hsa)
-    hcallAddr
+      finalPost :=
+  liftFnAtom_reaches_core_stack_sp_on_with (allowLse := false) inv exitHook atom m hints fn
+    callees irSpecFn abiSpec entryBin rb0 finalPost hctx hgot hdec hall64 hentryBin hsp_align
+    hcallees hbridge hinv hok hRetPost hExitHook hcallAddr (by intro h; cases h)
 
 theorem liftFnAtom_reaches_core_stack_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
@@ -1667,14 +1807,14 @@ theorem liftFnAtom_reaches_core_sp {onExit : ProcessOutcome → Prop} {pl : Link
     hbridge hinv hok hRetPost hExitHook hcallAddr
 
 private theorem liftFnAtom_sound_core_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
     (inv : BitVec 64 → (AllocaId → BitVec 64) → Prop)
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (calleesFn : BitVec 64 → CalleeEnv) (irSpecFn : BitVec 64 → IRCallSpec) (abiSpec : AbiSpec)
     (entryBin : FnBlockInHint)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hgot : GotSlotsOk m pl ctx)
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hall64 : hints.allBlockIn64 = true)
     (hentryBin : hints.blockIns[m.entry]? = some entryBin)
     (hcallees : ∀ (sp0 : BitVec 64),
@@ -1693,12 +1833,13 @@ private theorem liftFnAtom_sound_core_sp {onExit : ProcessOutcome → Prop} {pl 
     (hok : ∀ (sp0 : BitVec 64), IRFnOkWith (inv sp0) fn (calleesFn sp0) (irSpecFn sp0))
     (hcallAddr : ∀ (sp0 : BitVec 64),
       CalleeAddrOk onExit ctx hints.layout.maxCalleeStack (calleesFn sp0).hasCallAddr flavor :=
-      by intro _ _ _ _ _ h; exact False.elim h) :
+      by intro _ _ _ _ _ h; exact False.elim h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     AbiCallOk onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) ctx abiSpec flavor := by
   apply AbiCallOk.of_exact_stack
   intro rb0 hsp_align
   rw [hbridge.stackEq]
-  exact liftFnAtom_reaches_core_stack_sp_on (inv rb0.sp) (fun _ _ _ _ _ => False)
+  exact liftFnAtom_reaches_core_stack_sp_on_with (allowLse := allowLse) (inv rb0.sp) (fun _ _ _ _ _ => False)
     atom m hints fn (calleesFn rb0.sp) irSpecFn abiSpec entryBin rb0
     (fun pc' => ⌜pc' = rb0.x30⌝ ∗
       ∃ₛ rb', ⌜CalleeSavedPreservedFor flavor rb0 rb'⌝ ∗
@@ -1708,17 +1849,17 @@ private theorem liftFnAtom_sound_core_sp {onExit : ProcessOutcome → Prop} {pl 
     (hinv rb0) (hok rb0.sp).toExit
     (bupd_intro _)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => False.elim h)
-    (hcallAddr rb0.sp)
+    (hcallAddr rb0.sp) hlse
 
 private theorem liftFnAtom_sound_core_stack {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
     (inv : (AllocaId → BitVec 64) → Prop)
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (callees : CalleeEnv) (irSpec : IRCallSpec) (abiSpec : AbiSpec)
     (entryBin : FnBlockInHint)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hgot : GotSlotsOk m pl ctx)
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hall64 : hints.allBlockIn64 = true)
     (hentryBin : hints.blockIns[m.entry]? = some entryBin)
     (hcallees : CalleeAbiEnvTailOn onExit atom pl ctx hints.layout.maxCalleeStack (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees (· ∈ m.liveCallOffsets) m.sretSyms flavor m.symSimdSigs)
@@ -1732,24 +1873,25 @@ private theorem liftFnAtom_sound_core_stack {onExit : ProcessOutcome → Prop} {
       inv (allocaBaseOf hints.layout rb0.sp))
     (hok : IRFnOkWith inv fn callees irSpec)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h) :
+      by intro _ _ _ _ h; exact False.elim h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     AbiCallOk onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) ctx abiSpec flavor :=
-  liftFnAtom_sound_core_sp (fun _ ab => inv ab) atom m hints fn (fun _ => callees) (fun _ => irSpec)
+  liftFnAtom_sound_core_sp (allowLse := allowLse) (fun _ ab => inv ab) atom m hints fn (fun _ => callees) (fun _ => irSpec)
     abiSpec entryBin hctx hgot hdec hall64 hentryBin
     (fun sp0 => hcallees.toSp (sp0 - BitVec.ofNat 64 hints.layout.frameSize) sp0)
     hbridge.toSp
     hinv
-    (fun _ => hok) (fun _ => hcallAddr)
+    (fun _ => hok) (fun _ => hcallAddr) hlse
 
 private theorem liftFnAtom_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor} {allowLse : Bool}
     (inv : (AllocaId → BitVec 64) → Prop)
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (callees : CalleeEnv) (irSpec : IRCallSpec) (abiSpec : AbiSpec)
     (entryBin : FnBlockInHint)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hgot : GotSlotsOk m pl ctx)
-    (hdec : checkFnDecompiledGotAt atom m hints fn flavor = true)
+    (hdec : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true)
     (hall64 : hints.allBlockIn64 = true)
     (hentryBin : hints.blockIns[m.entry]? = some entryBin)
     (hcallees : CalleeAbiEnvTailOn onExit atom pl ctx hints.layout.maxCalleeStack (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees (· ∈ m.liveCallOffsets) m.sretSyms flavor m.symSimdSigs)
@@ -1763,10 +1905,11 @@ private theorem liftFnAtom_sound_core {onExit : ProcessOutcome → Prop} {pl : L
       inv (allocaBaseOf hints.layout rb0.sp))
     (hok : IRFnOkWith inv fn callees irSpec)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h) :
+      by intro _ _ _ _ h; exact False.elim h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     AbiCallOk onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) ctx abiSpec flavor :=
-  liftFnAtom_sound_core_stack inv atom m hints fn callees irSpec abiSpec entryBin
-    hctx hgot hdec hall64 hentryBin hcallees hbridge.toStack hinv hok hcallAddr
+  liftFnAtom_sound_core_stack (allowLse := allowLse) inv atom m hints fn callees irSpec abiSpec entryBin
+    hctx hgot hdec hall64 hentryBin hcallees hbridge.toStack hinv hok hcallAddr hlse
 
 private theorem checkFnDecompiledAt_split {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
     {fn : IRFn} {flavor : AbiFlavor}
@@ -1785,21 +1928,22 @@ private theorem liftFnTerm_withEntryOff0 (m : FnMachCFG) (hints : FnHints)
   cases term? <;> rfl
 
 private theorem liftFnBlock_withEntryOff0 (m : FnMachCFG) (hints : FnHints)
-    (bid : BlockId) (mb : FnMachBlock) (flavor : AbiFlavor) :
-    liftFnBlock { m with entryOff := 0 } hints bid mb flavor =
-      liftFnBlock m hints bid mb flavor := by
+    (bid : BlockId) (mb : FnMachBlock) (flavor : AbiFlavor) (allowLse : Bool := false) :
+    liftFnBlock { m with entryOff := 0 } hints bid mb flavor allowLse =
+      liftFnBlock m hints bid mb flavor allowLse := by
   simp only [liftFnBlock, liftFnTerm_withEntryOff0]
 
 private theorem liftFnBlocks_withEntryOff0 (m : FnMachCFG) (hints : FnHints)
-    (bid : BlockId) (mbs : List FnMachBlock) (flavor : AbiFlavor) :
-    liftFnBlocks { m with entryOff := 0 } hints bid mbs flavor =
-      liftFnBlocks m hints bid mbs flavor := by
+    (bid : BlockId) (mbs : List FnMachBlock) (flavor : AbiFlavor) (allowLse : Bool := false) :
+    liftFnBlocks { m with entryOff := 0 } hints bid mbs flavor allowLse =
+      liftFnBlocks m hints bid mbs flavor allowLse := by
   induction mbs generalizing bid with
   | nil => rfl
   | cons mb rest ih => simp only [liftFnBlocks, liftFnBlock_withEntryOff0, ih]
 
-private theorem liftFnAt_withEntryOff0 (m : FnMachCFG) (hints : FnHints) (flavor : AbiFlavor) :
-    liftFnAt { m with entryOff := 0 } hints flavor = liftFn m hints flavor := by
+private theorem liftFnAt_withEntryOff0 (m : FnMachCFG) (hints : FnHints) (flavor : AbiFlavor)
+    (allowLse : Bool := false) :
+    liftFnAt { m with entryOff := 0 } hints flavor allowLse = liftFn m hints flavor allowLse := by
   simp only [liftFnAt, liftFn, liftFnBlocks_withEntryOff0]
 
 private theorem checkFnMachAtom_withEntryOff0 (atom : CodeAtom) (m : FnMachCFG) (allowGot : Bool) :
@@ -2681,11 +2825,11 @@ theorem liftFnAtom_sound_alloca_tail_got {onExit : ProcessOutcome → Prop} {pl 
   liftFnAtom_sound_alloca_tail_got_on atom m hints fn callees irSpec abiSpec entryBin
     hctx hgot hdec hall64 hentryBin (hcallees.toOn (· ∈ m.liveCallOffsets)) hbridge hok halign hnonnull hcallAddr
 
-/-- `checkFnDecompiledGotAt` is independent of `hints.layout.maxCalleeStack`. -/
-theorem checkFnDecompiledGotAt_withMaxCalleeStack
-    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor} (mcs : Nat)
-    (hchk : checkFnDecompiledGotAt atom m hints fn flavor = true) :
-    checkFnDecompiledGotAt atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } } fn flavor = true := by
+private theorem checkFnDecompiledGotAtWith_withMaxCalleeStack
+    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor}
+    {allowLse : Bool} (mcs : Nat)
+    (hchk : checkFnDecompiledGotAtWith atom m hints fn flavor allowLse = true) :
+    checkFnDecompiledGotAtWith atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } } fn flavor allowLse = true := by
   let lay := hints.layout
   let lay' : FrameLayout := { lay with maxCalleeStack := mcs }
   let hints' : FnHints := { hints with layout := lay' }
@@ -2729,7 +2873,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     induction k with
     | zero => intro _; rfl
     | succ k ih => intro st; simp only [liftStackProbeLoopAux, hprobeStep, ih]
-  have hinst : ∀ st mi sa, liftFnInst lay' st mi flavor sa = liftFnInst lay st mi flavor sa := by
+  have hinst : ∀ st mi sa, liftFnInst lay' st mi flavor sa allowLse = liftFnInst lay st mi flavor sa allowLse := by
     intro st mi sa
     unfold liftFnInst
     rcases mi with ⟨inst, rel⟩
@@ -2751,10 +2895,10 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
         liftFnLdpGen, liftFnLdpGen32, liftFnLdpGenSW, liftFnStpGen, liftFnStpGen32,
         liftFnLdrSimdGen, liftFnStrSimdGen, liftFnLdpSimdGen, liftFnStpSimdGen,
         liftFnSimdLdSt1Multi, liftFnSimdLdStMulti, liftFnSimdLd1r, liftFnSimdLd4r,
-        liftFnSimdLdSt1Single, liftFnSimdLdStSingle, liftFnLoadAtomic, liftFnStoreAtomic, liftFnAtomicRmw,
+        liftFnSimdLdSt1Single, liftFnSimdLdStSingle, liftFnLoadAtomic, liftFnLoadExcl, liftFnStoreAtomic, liftFnAtomicRmw,
         liftFnCas, liftFnStxr, liftFnExtend64, FnLiftState.readRegW,
         hmatE, hr64, hr64u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
-  have hinsts : ∀ st ms sa, liftFnInsts lay' st ms flavor sa = liftFnInsts lay st ms flavor sa := by
+  have hinsts : ∀ st ms sa, liftFnInsts lay' st ms flavor sa allowLse = liftFnInsts lay st ms flavor sa allowLse := by
     intro st ms sa; induction ms generalizing st with
     | nil => rfl
     | cons mi rest ih => simp only [liftFnInsts, hinst, ih]
@@ -2785,24 +2929,31 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     intro st off t? sa
     unfold liftFnTerm
     simp only [hjmp, hsw, hrets, FnLiftState.readRegW, hr64, hargsAll, hints', lay', lay]
-  have hblk : ∀ bid mb, liftFnBlock m hints' bid mb flavor = liftFnBlock m hints bid mb flavor := by
+  have hblk : ∀ bid mb, liftFnBlock m hints' bid mb flavor allowLse = liftFnBlock m hints bid mb flavor allowLse := by
     intro bid mb
     have hinit : ∀ bin, initFnBlockState lay' bin = initFnBlockState lay bin := fun _ => rfl
     have hbsa : ∀ bin, blockStackArgs lay' bin = blockStackArgs lay bin := fun _ => rfl
     simp only [liftFnBlock, hints', hinit, hbsa, hinsts, hterm, lay]
-  have hblks : ∀ bid mbs, liftFnBlocks m hints' bid mbs flavor = liftFnBlocks m hints bid mbs flavor := by
+  have hblks : ∀ bid mbs, liftFnBlocks m hints' bid mbs flavor allowLse = liftFnBlocks m hints bid mbs flavor allowLse := by
     intro bid mbs; induction mbs generalizing bid with
     | nil => rfl
     | cons mb rest ih => simp only [liftFnBlocks, hblk, ih]
-  have hlift : liftFnAt m hints' flavor = liftFnAt m hints flavor := by
+  have hlift : liftFnAt m hints' flavor allowLse = liftFnAt m hints flavor allowLse := by
     have hcv : lay'.checkValid = lay.checkValid := rfl
     have hnsa : lay'.numStackArgs = lay.numStackArgs := rfl
     have hasz : lay'.allocaSizes = lay.allocaSizes := rfl
     have hrt : retTysOfHints hints' = retTysOfHints hints := rfl
     simp only [liftFnAt, hrt, hints', hcv, hnsa, hasz, hblks, lay]
-  change checkFnDecompiledGotAt atom m hints' fn flavor = true
-  unfold checkFnDecompiledGotAt at hchk ⊢
+  change checkFnDecompiledGotAtWith atom m hints' fn flavor allowLse = true
+  unfold checkFnDecompiledGotAtWith at hchk ⊢
   rw [hlift]; exact hchk
+
+/-- `checkFnDecompiledGotAt` is independent of `hints.layout.maxCalleeStack`. -/
+theorem checkFnDecompiledGotAt_withMaxCalleeStack
+    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor} (mcs : Nat)
+    (hchk : checkFnDecompiledGotAt atom m hints fn flavor = true) :
+    checkFnDecompiledGotAt atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } } fn flavor = true :=
+  checkFnDecompiledGotAtWith_withMaxCalleeStack (allowLse := false) mcs hchk
 
 /-- `checkFnDecompiledAt` is independent of `hints.layout.maxCalleeStack`. -/
 theorem checkFnDecompiledAt_withMaxCalleeStack
@@ -4563,5 +4714,91 @@ theorem liftFnAtom_sound_sp_deadBlocks {onExit : ProcessOutcome → Prop} {pl : 
   liftFnAtom_sound_sp_on inv atom (m.markDeadBlocks deadBids) hints (fn.markDeadBlocks deadBids)
     callees irSpec abiSpec entryBin hctx (checkFnDecompiled_markDeadBlocks deadBids hdec)
     hall64 hentryBin hcallees hbridge hinv hok hcallAddr
+
+/-! ## LSE-Enabled (`FEAT_LSE`: `CAS*`/`LD<op>*`/`SWP*`) Function Soundness -/
+
+private theorem checkFnDecompiledAtLse_split {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AbiFlavor}
+    (hdec : checkFnDecompiledAtLse atom m hints fn flavor = true) :
+    checkFnDecompiledGotAtWith atom m hints fn flavor true = true ∧ m.hasGotRelocs = false := by
+  unfold checkFnDecompiledAtLse at hdec
+  obtain ⟨hmach, hlift⟩ := Bool.and_eq_true _ _ |>.mp hdec
+  exact ⟨Bool.and_eq_true _ _ |>.mpr ⟨checkFnMachAtom_mono_got hmach, hlift⟩,
+    checkFnMachAtom_noGot hmach⟩
+
+private theorem checkFnDecompiledLse_split {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AbiFlavor}
+    (hdec : checkFnDecompiledLse atom m hints fn flavor = true) :
+    checkFnDecompiledGotAtWith atom { m with entryOff := 0 } hints fn flavor true = true ∧
+      ({ m with entryOff := 0 } : FnMachCFG).hasGotRelocs = false :=
+  checkFnDecompiledAtLse_split (m := { m with entryOff := 0 }) (by
+    simpa only [checkFnDecompiledAtLse, checkFnDecompiledLse, checkFnMachAtom_withEntryOff0,
+      liftFnAt_withEntryOff0] using hdec)
+
+/-- `checkFnDecompiledGotAtLse` is independent of `hints.layout.maxCalleeStack`. -/
+theorem checkFnDecompiledGotAtLse_withMaxCalleeStack
+    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor} (mcs : Nat)
+    (hchk : checkFnDecompiledGotAtLse atom m hints fn flavor = true) :
+    checkFnDecompiledGotAtLse atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } } fn flavor = true :=
+  checkFnDecompiledGotAtWith_withMaxCalleeStack (allowLse := true) mcs hchk
+
+/-- `checkFnDecompiledLse` is independent of `hints.layout.maxCalleeStack`. -/
+theorem checkFnDecompiledLse_withMaxCalleeStack
+    {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor} (mcs : Nat)
+    (hchk : checkFnDecompiledLse atom m hints fn flavor = true) :
+    checkFnDecompiledLse atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } } fn flavor = true := by
+  obtain ⟨hgot, hno⟩ := checkFnDecompiledLse_split hchk
+  have hgot' := checkFnDecompiledGotAtWith_withMaxCalleeStack (allowLse := true) mcs hgot
+  unfold checkFnDecompiledGotAtWith at hgot'
+  obtain ⟨hmachGot, hlift'⟩ := Bool.and_eq_true _ _ |>.mp hgot'
+  rw [liftFnAt_withEntryOff0 m _ flavor true] at hlift'
+  unfold checkFnDecompiledLse
+  exact Bool.and_eq_true _ _ |>.mpr ⟨checkFnMachAtom_of_got_noGot hmachGot hno, hlift'⟩
+
+/-- LSE-enabled variant of `liftFnAtom_sound_at` requiring `ctx ⊢ cpuLse` (`FEAT_LSE`). -/
+theorem liftFnAtom_sound_at_lse {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (irSpec : IRCallSpec) (abiSpec : AbiSpec)
+    (entryBin : FnBlockInHint)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hlse : ctx ⊢ cpuLse)
+    (hdec : checkFnDecompiledAtLse atom m hints fn flavor = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms flavor m.symSimdSigs)
+    (hbridge : FnAbiBridge hints entryBin irSpec abiSpec flavor)
+    (hok : IRFnOk fn callees irSpec)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) ctx abiSpec flavor :=
+  let ⟨hdecGot, hnoGot⟩ := checkFnDecompiledAtLse_split hdec
+  liftFnAtom_sound_core (allowLse := true) (fun _ => True) atom m hints fn callees irSpec abiSpec entryBin
+    hctx (gotSlotsOk_of_noGot hnoGot) hdecGot hall64 hentryBin
+    ((hcallees.toOn (· ∈ m.liveCallOffsets)).toTail (Nat.le_add_left _ _))
+    hbridge (fun _ _ _ _ _ => trivial) hok.toWith hcallAddr (fun _ => hlse)
+
+/-- LSE-enabled variant of `liftFnAtom_sound` requiring `ctx ⊢ cpuLse` (`FEAT_LSE`). -/
+theorem liftFnAtom_sound_lse {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {flavor : AbiFlavor}
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (irSpec : IRCallSpec) (abiSpec : AbiSpec)
+    (entryBin : FnBlockInHint)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hlse : ctx ⊢ cpuLse)
+    (hdec : checkFnDecompiledLse atom m hints fn flavor = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms flavor m.symSimdSigs)
+    (hbridge : FnAbiBridge hints entryBin irSpec abiSpec flavor)
+    (hok : IRFnOk fn callees irSpec)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor := by
+  let ⟨hdecGot, hnoGot⟩ := checkFnDecompiledLse_split hdec
+  simpa using liftFnAtom_sound_core (allowLse := true) (fun _ => True) atom { m with entryOff := 0 }
+    hints fn callees irSpec abiSpec entryBin hctx (gotSlotsOk_of_noGot hnoGot) hdecGot hall64 hentryBin
+    ((hcallees.toOn (· ∈ ({ m with entryOff := 0 } : FnMachCFG).liveCallOffsets)).toTail (Nat.le_add_left _ _))
+    hbridge (fun _ _ _ _ _ => trivial) hok.toWith hcallAddr (fun _ => hlse)
 
 end VDec.Lift

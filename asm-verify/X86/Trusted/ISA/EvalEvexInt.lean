@@ -166,13 +166,13 @@ def computeEvexPmovExt (w : VecWidth) (ext : SsePmovExtOp) (src : BitVec 512) : 
   | op                      => op.maskElem
 
 /-- Whether `EvexBinOp` supports per-element memory fault suppression (SDM Type E4 vs E4NF/E7NM).
-    `VPMADDWD`, `VPMADDUBSW`, `VPAVGB`/`VPAVGW`, `VPSADBW`, and `VPSHUFB` are Type E4NF.nb: a
-    masked-off element on an unreadable page still faults. -/
+    `VPMADDWD`, `VPMADDUBSW`, `VPSADBW`, and `VPSHUFB` are Type E4NF.nb (no fault suppression),
+    while `VPAVGB`/`VPAVGW` are Type E4.nb (per-element memory fault suppression). -/
 @[inline] def EvexBinOp.faultSuppress : EvexBinOp → Bool
   | .vpsadbw | .vshiftReg _ | .vpunpckl _ | .vpunpckh _
   | .vpacksswb | .vpackssdw | .vpackuswb | .vpackusdw
   | .vpshufb | .vperm _ | .vaes _
-  | .vpmaddwd | .vpmaddubsw | .vpavg _ => false
+  | .vpmaddwd | .vpmaddubsw => false
   | _ => true
 
 /-- Element granularity of `EvexBinImmOp` for writemask handling. -/

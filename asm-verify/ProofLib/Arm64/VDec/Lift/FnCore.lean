@@ -12,6 +12,7 @@ module
 public import ProofLib.Arm64.VDec.Lift.FnLift
 public import ProofLib.Arm64.VDec.IR.WP
 import ProofLib.Arm64.Sep.Tactics
+import ProofLib.Arm64.BV.Atomics
 
 /-!
 # Function-Level Core Invariants, Frame Partition Separation, & Symbolic Runs (`VDec.Lift.FnCore`)
@@ -1083,6 +1084,16 @@ structure FnStateRel (pl : LinkPlacement) (lay : FrameLayout) (rb0 : MachineRegs
     (st.slots[id]?).join = some sv → symValWf st.nextId sv
   flags_ok : ∀ (id : Nat), st.flags = some id →
     id < st.nextId ∧ envGet env (toDeBruijn st.nextId id) = .flags rb.pstate
+  excl_ok : ∀ (id : Nat) (w : MemWidth), st.exclMon = some (id, w) → id < st.nextId
+
+/-- Clearing `st.exclMon := none` preserves `FnStateRel`. -/
+theorem fnStateRel_clearExclMon {pl : LinkPlacement} {lay : FrameLayout} {rb0 : MachineRegs}
+    {st : FnLiftState} {env : List Val} {rb : MachineRegs} {atomBase : BitVec 64}
+    (hrel : FnStateRel pl lay rb0 st env rb atomBase) :
+    FnStateRel pl lay rb0 { st with exclMon := none } env rb atomBase :=
+  ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
+   hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
+   hrel.gpr_ok, hrel.vreg_ok, hrel.slots_wf, hrel.flags_ok, fun _ _ h => nomatch h⟩
 
 /-- Agreement between `x0 .. x(n-1)` and a list of `.i64` `Val`s at a call site. -/
 @[expose] def valsMatchCallArgs (rb : MachineRegs) : Nat → Nat → List Val → Prop
@@ -2292,5 +2303,231 @@ theorem StackArgsRel.mono_env {lay : FrameLayout} {stackVals : List (BitVec 64)}
   ⟨hsa.len, fun idx id hget =>
     let ⟨hid_lt, v, hv, henv⟩ := hsa.ok idx id hget
     ⟨Nat.lt_of_lt_of_le hid_lt hle, v, hv, (hpres id hid_lt).trans henv⟩⟩
+
+/-! ## 6. Exclusive-Monitor Register Ownership (`regsOwnMon`) & Monitor-Preserving Steppers -/
+
+/-- Resolve static `FnLiftState.exclMon` (`Option (Nat × MemWidth)`) in environment `env` of
+    depth `nextId` to the runtime exclusive-monitor state `Option (BitVec 64 × Nat)`. -/
+@[expose] def evalExclMon (env : List Val) (nextId : Nat) :
+    Option (Nat × MemWidth) → Option (BitVec 64 × Nat)
+  | none => none
+  | some (addrId, w) => some ((envGet env (toDeBruijn nextId addrId)).as64, w.bytes)
+
+@[simp] theorem evalExclMon_none (env : List Val) (nextId : Nat) :
+    evalExclMon env nextId none = none := rfl
+
+@[simp] theorem evalExclMon_some (env : List Val) (nextId addrId : Nat) (w : MemWidth) :
+    evalExclMon env nextId (some (addrId, w)) =
+      some ((envGet env (toDeBruijn nextId addrId)).as64, w.bytes) := rfl
+
+theorem evalExclMon_congr {env env' : List Val} {n n' : Nat} {mon : Option (Nat × MemWidth)}
+    (hwf : ∀ id w, mon = some (id, w) → id < n)
+    (hpres : ∀ id, id < n → envGet env' (toDeBruijn n' id) = envGet env (toDeBruijn n id)) :
+    evalExclMon env' n' mon = evalExclMon env n mon := by
+  cases mon with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨id, w⟩
+    dsimp only [evalExclMon]
+    rw [hpres id (hwf id w rfl)]
+
+/-- Register-bank ownership indexed by the runtime thread-local exclusive monitor
+    (`none` = wildcard `regsOwn rb`, `some (ea, sz)` = exact reservation `regsOwnExclAt rb ea sz`). -/
+@[expose] def regsOwnMon (mon : Option (BitVec 64 × Nat)) (rb : MachineRegs) : SepProp :=
+  match mon with
+  | none => regsOwn rb
+  | some (ea, sz) => regsOwnExclAt rb ea sz
+
+@[simp] theorem regsOwnMon_none (rb : MachineRegs) : regsOwnMon none rb = regsOwn rb := rfl
+
+@[simp] theorem regsOwnMon_some (ea : BitVec 64) (sz : Nat) (rb : MachineRegs) :
+    regsOwnMon (some (ea, sz)) rb = regsOwnExclAt rb ea sz := rfl
+
+/-- Weaken `regsOwnMon mon rb` to `regsOwn rb` in the precondition of `Reaches`. -/
+theorem reaches_weaken_regsOwnMon {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (mon : Option (BitVec 64 × Nat))
+    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwnMon mon rb ∗ R) post := by
+  cases mon with
+  | none => exact h
+  | some p =>
+    rcases p with ⟨ea, sz⟩
+    refine Reaches.mono_pre (Entails.of_eq (show ctx ∗ regsOwnMon (some (ea, sz)) rb ∗ R =
+      regsOwnExclAt rb ea sz ∗ (ctx ∗ R) by simp only [regsOwnMon_some]; sep_perm)) ?_
+    exact Reaches.weaken_regsOwnExclAt (Reaches.mono_pre (Entails.of_eq (by sep_perm)) h)
+
+/-- Weaken `regsOwnMon src rb` to `regsOwnMon dst rb` along a valid CFG edge (`dst = none ∨ src = dst`). -/
+theorem reaches_weaken_regsOwnMon_edge {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    {src dst : Option (BitVec 64 × Nat)}
+    (hsub : dst = none ∨ src = dst)
+    (h : Reaches onExit pc (ctx ∗ regsOwnMon dst rb ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwnMon src rb ∗ R) post := by
+  rcases hsub with rfl | rfl
+  · exact reaches_weaken_regsOwnMon src h
+  · exact h
+
+/-- Helper lifting any primitive `codeAt ∗ P → ⌜pc' = nextPc⌝ ∗ Q` step into persistent `ctx`. -/
+theorem step_prim_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {ctx P Q R : SepProp} [SepPersistent ctx] {word : BitVec 32} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (hstep : Reaches onExit pc (codeAt pc (leBytes32 word) ∗ P) (fun pc' => ⌜pc' = nextPc⌝ ∗ Q))
+    (hcont : Reaches onExit nextPc (ctx ∗ Q ∗ R) post) :
+    Reaches onExit pc (ctx ∗ P ∗ R) post := by
+  have hdup : ctx ∗ P ∗ R ⊢ (codeAt pc (leBytes32 word) ∗ P) ∗ (ctx ∗ R) :=
+    Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+      (sepConj_mono_left ctx hcode))) (Entails.of_eq (by sep_perm))
+  refine Reaches.conseq hdup (fun _ => Entails.rfl) ?_
+  refine Reaches.trans (Reaches.frame (ctx ∗ R) hstep) fun pc' => ?_
+  refine Reaches.conseq (Entails.of_eq (show (⌜pc' = nextPc⌝ ∗ Q) ∗ (ctx ∗ R) =
+      ⌜pc' = nextPc⌝ ∗ (ctx ∗ Q ∗ R) by sep_perm)) (fun _ => Entails.rfl) ?_
+  exact Reaches.pure_left fun heq => heq ▸ hcont
+
+/-- Monitor-preserving non-relocated pure/branch instruction stepper over `regsOwnMon mon`. -/
+theorem step_atom_pure_noReloc_mon {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement} {off : Nat}
+    {inst : Instr} {mon : Option (BitVec 64 × Nat)} {rb rb' : MachineRegs} {nextPc : BitVec 64}
+    {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
+    (hnone : relocSiteAt atom.relocs off = none := by decide)
+    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
+    (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst)
+    (heval : evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+      some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwnMon mon rb' ∗ R) post)
+    (hnot_clrex : ∀ crm, inst ≠ .barrier crm 2#3 := by intro _ h; cases h)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwnMon mon rb ∗ R) post := by
+  cases mon with
+  | none =>
+    exact step_atom_pure_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec heval hcont (hcpu := hcpu)
+  | some p =>
+    rcases p with ⟨ea, sz⟩
+    have hcw := Entails.trans hctx (codeAtomLoaded_word_noReloc hoff_align hoff_bound hnone halign_atom)
+    refine Reaches.conseq (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+      (sepConj_mono_right ctx hcw))) (fun _ => Entails.rfl) ?_
+    refine Reaches.conseq (Entails.of_eq (show (ctx ∗ (⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)))) ∗
+        regsOwnExclAt rb ea sz ∗ R =
+        ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+        (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ ctx) ∗
+        regsOwnExclAt rb ea sz ∗ R by sep_perm)) (fun _ => Entails.rfl) ?_
+    apply Reaches.pure_left; intro halign_pc
+    have hcode : (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+        (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ ctx) ⊢
+        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+        (leBytes32 (word32OfBytesLE atom.bytes off)) := sepConj_elim_left _ _
+    refine Reaches.step_evalPure_exclAt_in_ctx hcode halign_pc hdec heval ?_
+      (by split
+          · exact False.elim (hnot_clrex _ rfl)
+          · rfl) (hcpu := hcpu)
+    exact Reaches.conseq (Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _))
+      (Entails.of_eq (show ctx ∗ regsOwnExclAt rb' ea sz ∗ R = ctx ∗ regsOwnMon (some (ea, sz)) rb' ∗ R by
+        simp only [regsOwnMon_some]))) (fun _ => Entails.rfl) hcont
+
+/-- Monitor-preserving exact-match memory load step over `regsOwnMon mon` (excluding `LDXR*`). -/
+theorem step_evalMemRead_in_ctx_mon {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {word : BitVec 32} {inst : Instr} {mon : Option (BitVec 64 × Nat)} {rb rb' : MachineRegs}
+    {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {width : Nat}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hsp : checkMemSPAligned inst rb = true)
+    (had : evalMemReadAddr? pc inst rb = some (addr, width))
+    (hlen : bs.length = width)
+    (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwnMon mon rb' ∗ ptsTo addr dq bs ∗ R) post)
+    (hnot_ldxr : ∀ sz acq rn rt, inst ≠ .ldxr sz acq rn rt := by intro _ _ _ _ h; cases h)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit pc (ctx ∗ regsOwnMon mon rb ∗ ptsTo addr dq bs ∗ R) post := by
+  cases mon with
+  | none =>
+    exact Reaches.step_evalMemRead_in_ctx hcode halign hdec hsp had hlen hfin hcont (hcpu := hcpu)
+  | some p =>
+    rcases p with ⟨ea0, sz0⟩
+    simp only [regsOwnMon_some] at hcont ⊢
+    exact Reaches.step_evalMemRead_exclAt_in_ctx hcode halign hdec hsp had hlen hfin hcont
+      (by split
+          · exact False.elim (hnot_ldxr _ _ _ _ rfl)
+          · rfl) (hcpu := hcpu)
+
+/-- Exact-match memory store step overwriting `ptsTo addr .full oldBs` over `regsOwnMon mon → regsOwn rb'`. -/
+theorem step_evalMemWrite_ptsTo_in_ctx_mon {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {word : BitVec 32} {inst : Instr} {mon : Option (BitVec 64 × Nat)} {rb rb' : MachineRegs}
+    {addr : BitVec 64} {oldBs newBs : List (BitVec 8)}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hsp : checkMemSPAligned inst rb = true)
+    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
+    (hlen : oldBs.length = newBs.length)
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit pc (ctx ∗ regsOwnMon mon rb ∗ ptsTo addr .full oldBs ∗ R) post :=
+  reaches_weaken_regsOwnMon mon
+    (Reaches.step_evalMemWrite_ptsTo_in_ctx hcode halign hdec hsp heval hlen hcont (hcpu := hcpu))
+
+/-- Exact-match memory store step into `ptsToUninit addr newBs.length` over `regsOwnMon mon → regsOwn rb'`. -/
+theorem step_evalMemWrite_uninit_in_ctx_mon {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {word : BitVec 32} {inst : Instr} {mon : Option (BitVec 64 × Nat)} {rb rb' : MachineRegs}
+    {addr : BitVec 64} {newBs : List (BitVec 8)}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hsp : checkMemSPAligned inst rb = true)
+    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit pc (ctx ∗ regsOwnMon mon rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
+  reaches_weaken_regsOwnMon mon
+    (Reaches.step_evalMemWrite_uninit_in_ctx hcode halign hdec hsp heval hcont (hcpu := hcpu))
+
+/-- `CLREX` (`Instr.barrier crm 2#3`) stepper over `regsOwnMon mon → regsOwn rb`. -/
+theorem step_fnAtom_clrex_mon {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx] {atom : CodeAtom} {pl : LinkPlacement}
+    {off : Nat} {crm : BitVec 4} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (hchk : checkFnMachInst atom off { inst := .barrier crm 2#3, reloc := .none } = true)
+    (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+      (ctx ∗ regsOwn rb ∗ R) post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwnMon mon rb ∗ R) post := by
+  obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
+  have hcw := Entails.trans hctx (codeAtomLoaded_word_noReloc ha hb hnone hatom_align)
+  refine Reaches.conseq (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+    (sepConj_mono_right ctx hcw))) (fun _ => Entails.rfl) ?_
+  refine Reaches.conseq (Entails.of_eq (show (ctx ∗ (⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+      codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)))) ∗
+      regsOwnMon mon rb ∗ R =
+      ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+      (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ ctx) ∗
+      regsOwnMon mon rb ∗ R by sep_perm)) (fun _ => Entails.rfl) ?_
+  apply Reaches.pure_left; intro halign_pc
+  have hcode : (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ ctx) ⊢
+      codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (leBytes32 (word32OfBytesLE atom.bytes off)) := sepConj_elim_left _ _
+  have hstep : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
+        regsOwnMon mon rb)
+      (fun pc' => ⌜pc' = pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4)⌝ ∗ regsOwn rb) := by
+    rw [← atomOff_add4]
+    cases mon with
+    | none => exact Reaches.step_clrex halign_pc hdec
+    | some p => exact Reaches.step_clrex_exclAt halign_pc hdec
+  refine step_prim_in_ctx hcode hstep ?_
+  exact Reaches.conseq (Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _))
+    (Entails.of_eq (by sep_perm))) (fun _ => Entails.rfl) hcont
 
 end VDec.Lift

@@ -592,7 +592,7 @@ mod tests {
         elf[60..62].copy_from_slice(&3u16.to_le_bytes()); // e_shnum
         elf[62..64].copy_from_slice(&1u16.to_le_bytes()); // e_shstrndx
         // 1 PT_LOAD program header at [64..120), payload at [120..128)
-        elf[64..68].copy_from_slice(&PT_LOAD.to_le_bytes());
+        elf[64..68].copy_from_slice(&PT_LOAD.0.to_le_bytes());
         elf[68..72].copy_from_slice(&5u32.to_le_bytes()); // PF_R | PF_X
         elf[72..80].copy_from_slice(&120u64.to_le_bytes()); // p_offset
         elf[80..88].copy_from_slice(&0x400000u64.to_le_bytes()); // p_vaddr
@@ -603,13 +603,13 @@ mod tests {
         elf[120..124].copy_from_slice(&[0xc0, 0x03, 0x5f, 0xd6]); // ret
         // sh[1] = .strtab at [192..256), bytes at [320..332): "\0.strtab\0$d\0"
         elf[192..196].copy_from_slice(&1u32.to_le_bytes()); // sh_name
-        elf[196..200].copy_from_slice(&elf::SHT_STRTAB.to_le_bytes());
+        elf[196..200].copy_from_slice(&elf::SHT_STRTAB.0.to_le_bytes());
         elf[216..224].copy_from_slice(&320u64.to_le_bytes()); // sh_offset
         elf[224..232].copy_from_slice(&12u64.to_le_bytes()); // sh_size
         elf[240..248].copy_from_slice(&1u64.to_le_bytes()); // sh_addralign
         // sh[2] = .symtab at [256..320), bytes at [336..384): 2 Sym64 entries
         elf[256..260].copy_from_slice(&1u32.to_le_bytes()); // sh_name
-        elf[260..264].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
+        elf[260..264].copy_from_slice(&SHT_SYMTAB.0.to_le_bytes());
         elf[280..288].copy_from_slice(&336u64.to_le_bytes()); // sh_offset
         elf[288..296].copy_from_slice(&48u64.to_le_bytes()); // sh_size
         elf[296..300].copy_from_slice(&1u32.to_le_bytes()); // sh_link -> .strtab
@@ -619,8 +619,8 @@ mod tests {
         elf[320..332].copy_from_slice(b"\0.strtab\0$d\0");
         // sym[1] at [360..384): local STT_NOTYPE SHN_ABS `$d`
         elf[360..364].copy_from_slice(&9u32.to_le_bytes()); // st_name -> "$d"
-        elf[364] = (STB_LOCAL << 4) | STT_NOTYPE;
-        elf[366..368].copy_from_slice(&SHN_ABS.to_le_bytes());
+        elf[364] = (STB_LOCAL.0 << 4) | STT_NOTYPE.0;
+        elf[366..368].copy_from_slice(&SHN_ABS.0.to_le_bytes());
         elf[368..376].copy_from_slice(&0x2au64.to_le_bytes()); // st_value
 
         let dir = tempfile::tempdir().unwrap();

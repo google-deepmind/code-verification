@@ -385,11 +385,11 @@ theorem buffering_not_lockStep (post : ProcessOutcome → Prop) :
 /-! ## `Arm64.Process.Responsive` is the `arm64Machine` instance -/
 
 example (prog : Arm64.Program) {Request : Type}
-    (rdy : Arm64.State → List Arm64.Effect → Request → Prop)
-    (hd : Arm64.State → List Arm64.Effect → Request → Arm64.State → List Arm64.Effect → Prop)
-    (s : Arm64.State) (tr : List Arm64.Effect) :
-    Arm64.Process.Responsive prog rdy hd s tr ↔
-      AsmCore.Process.Responsive Arm64.Process.arm64Machine prog rdy hd s tr :=
+    (rdy : Arm64.Process.MtState → List Arm64.Effect → Request → Prop)
+    (hd : Arm64.Process.MtState → List Arm64.Effect → Request → Arm64.Process.MtState → List Arm64.Effect → Prop)
+    (ms : Arm64.Process.MtState) (tr : List Arm64.Effect) :
+    Arm64.Process.Responsive prog rdy hd ms tr ↔
+      AsmCore.Process.Responsive Arm64.Process.arm64Machine prog rdy hd ms tr :=
   Iff.rfl
 
 /-! ## Axiom audit (no `sorryAx`, no `bv_decide` / `native_decide` certificates) -/

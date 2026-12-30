@@ -637,6 +637,7 @@ theorem aarch64_sha2_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     {ctx : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom pl)
     (hcst : ctx ⊢ Sha2Cst16Loaded pl)
+    (hcpu : ctx ⊢ AtomSep.cpuSha256)
     (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
     (initState : ShaState) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
     AbiCallOk onExit
@@ -650,7 +651,14 @@ theorem aarch64_sha2_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     Entails.trans hEmp (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
       have ⟨h1, h2⟩ := sha2_no_call_relocs r hr
       rcases hk with h | h <;> contradiction)
-  have hLower := sha2Compress256Hw_lowerSound onExit pl ctx (sha2EnvCtx pl) hcode hVen
+  have hCpu : ctx ⊢ AtomSep.cpuProp
+      (fun c => AtomSep.cpuProfileSupports sha2Compress256Hw_hints.reqCpu c = true) :=
+    Entails.trans hcpu (by
+      rw [AtomSep.cpuSha256_eq]
+      exact AtomSep.cpuProp_mono fun c hc => by
+        simp [AtomSep.cpuProfileSupports, sha2Compress256Hw_hints,
+          CpuProfile.pmullEnabled, CpuProfile.sha512Enabled, CpuProfile.lrcpc2Enabled, hc])
+  have hLower := sha2Compress256Hw_lowerSound onExit pl ctx (sha2EnvCtx pl) hcode hVen hCpu
     (sha2_dataRefs_ok pl)
   let finSt := (chunks64 blocksBytes).foldl sha256CompressState initState
   let v4Spec : V4CallSpec SepProp := {

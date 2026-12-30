@@ -45,7 +45,7 @@ public def woPerm : AsmCore.Perm := ⟨false, true, false⟩
 
 private theorem agrees_refl (res : EvalResult AsmCore.LinuxOsState AsmCore.LinuxVmMeta) :
     res.Agrees res.state :=
-  ⟨fun _ _ => rfl, rfl, rfl, rfl, rfl,
+  ⟨fun _ _ => by split <;> rfl, rfl, rfl, rfl, rfl,
    ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -143,7 +143,7 @@ public theorem check3_imul_undef_flags :
     Step Program.pureMem s sFlipped := by
   refine ⟨by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   exact Step.exec rfl (by decide) (by decide) (Or.inl rfl)
-    ⟨fun _ _ => rfl, rfl, rfl, rfl, rfl,
+    ⟨fun _ _ => by split <;> rfl, rfl, rfl, rfl, rfl,
      ⟨fun _ => rfl, by decide, by decide, by decide, by decide, fun _ => rfl, rfl⟩,
      rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -836,5 +836,189 @@ public theorem wave3b_opmask_and_evex_step_checks :
   · exact Step.exec rfl (by decide +kernel) (by decide +kernel) (Or.inl rfl) (agrees_refl _)
   · exact Step.exec rfl (by decide +kernel) (by decide +kernel) (Or.inl rfl) (agrees_refl _)
   · exact Step.exec rfl (by decide +kernel) (by decide +kernel) (Or.inr (by decide +kernel)) (agrees_refl _)
+
+/-! ## Soundness & Nondeterminism Regression Checks -/
+
+/-- `CPUID` and `XGETBV` are classified as `isNondetHw = true` and transition relationally via
+    `NondetHwStep`: real-world hardware responses (`max_leaf = 0x16`, `HTT=1`, non-zero APIC ID,
+    `XCR0` with `PKRU` bit 9 = `0x207`) are accepted, while wrong modeled feature / `XCR0` bits
+    are rejected. -/
+public theorem check15_cpuid_xgetbv_nondet_hw_step :
+    Instr.isNondetHw .cpuid = true ∧
+    Instr.isNondetHw .xgetbv = true ∧
+    let sCpuid0 := mkState [0x0F#8, 0xA2#8] AsmCore.Mem.empty { rax := 0#64, rcx := 0#64 }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v3_crypto
+    let sCpuid0Real := ((((sCpuid0.writeReg32 .rax 0x16#32).writeReg32 .rbx 0x756E6547#32).writeReg32
+      .rcx 0x6C65746E#32).writeReg32 .rdx 0x49656E69#32).setRip (codeBase + 2#64)
+    let sCpuid0Bad := ((((sCpuid0.writeReg32 .rax 6#32).writeReg32 .rbx 0#32).writeReg32
+      .rcx 0#32).writeReg32 .rdx 0#32).setRip (codeBase + 2#64)
+    let (_, _, refEcx1, refEdx1) := CpuProfile.x86_64_v3_crypto.cpuidLeaf 1#32 0#32
+    let sCpuid1 := mkState [0x0F#8, 0xA2#8] AsmCore.Mem.empty { rax := 1#64, rcx := 0#64 }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v3_crypto
+    let sCpuid1Real := ((((sCpuid1.writeReg32 .rax 0x000A0652#32).writeReg32 .rbx 0x05100800#32).writeReg32
+      .rcx refEcx1).writeReg32 .rdx (refEdx1 ||| (1#32 <<< 28))).setRip (codeBase + 2#64)
+    let sCpuid1Wrong := ((((sCpuid1.writeReg32 .rax 0x000A0652#32).writeReg32 .rbx 0x05100800#32).writeReg32
+      .rcx (refEcx1 &&& ~~~(1#32 <<< 28))).writeReg32 .rdx refEdx1).setRip (codeBase + 2#64)
+    let sXgetbv := mkState [0x0F#8, 0x01#8, 0xD0#8] AsmCore.Mem.empty { rcx := 0#64 }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v3_crypto
+    let sXgetbvPkru := ((sXgetbv.writeReg32 .rax 0x207#32).writeReg32 .rdx 0#32).setRip (codeBase + 3#64)
+    Step Program.pureMem sCpuid0 sCpuid0Real ∧
+    ¬ NondetHwStep .cpuid 2 sCpuid0 sCpuid0Bad ∧
+    Step Program.pureMem sCpuid1 sCpuid1Real ∧
+    ¬ NondetHwStep .cpuid 2 sCpuid1 sCpuid1Wrong ∧
+    Step Program.pureMem sXgetbv sXgetbvPkru ∧
+    ¬ CpuProfile.x86_64_v3_crypto.xcr0Agrees 0x203#64 := by
+  refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, ?_, by unfold CpuProfile.xcr0Agrees; decide⟩
+  · exact Step.exec_nondet (inst := .cpuid) (len := 2) rfl (by decide) rfl
+      ⟨0x16#32, 0x756E6547#32, 0x6C65746E#32, 0x49656E69#32,
+       ⟨by decide, trivial⟩, rfl⟩
+  · rintro ⟨eax, ebx, ecx, edx, hag, heq⟩
+    have hrax := congrArg (fun st => st.regs.rax.truncate 32) heq
+    have heax : eax = 6#32 := by
+      simpa [CpuState.writeReg32, CpuState.setRip, RegFile.set] using hrax.symm
+    subst heax
+    exact absurd hag.1 (by decide)
+  · exact Step.exec_nondet (inst := .cpuid) (len := 2) rfl (by decide) rfl
+      ⟨0x000A0652#32, 0x05100800#32, (CpuProfile.x86_64_v3_crypto.cpuidLeaf 1#32 0#32).2.2.1,
+       (CpuProfile.x86_64_v3_crypto.cpuidLeaf 1#32 0#32).2.2.2 ||| (1#32 <<< 28),
+       ⟨by decide, by decide⟩, rfl⟩
+  · rintro ⟨eax, ebx, ecx, edx, hag, heq⟩
+    have hrcx := congrArg (fun st => st.regs.rcx.truncate 32) heq
+    simp [CpuState.writeReg32, CpuState.setRip, RegFile.set] at hrcx
+    rw [← hrcx] at hag
+    exact absurd hag.1 (by decide)
+  · exact Step.exec_nondet (inst := .xgetbv) (len := 3) rfl (by decide) rfl
+      ⟨rfl, rfl, rfl, 0x207#64, by unfold CpuProfile.xcr0Agrees; decide, rfl⟩
+
+/-- 32-bit `BSF`/`BSR` with `src = 0` and 32-bit `CMPXCHG` mismatch set `undefGprHi32` (not
+    `undefGpr`), allowing upper-32-bit clearing while preserving `[31:0]`. -/
+public theorem check15_undef_gpr_hi32_bsf_bsr_cmpxchg :
+    let sBsf := mkState [0x0F#8, 0xBC#8, 0xC3#8] AsmCore.Mem.empty
+      { rax := 0xAABBCCDD11223344#64, rbx := 0#64 }
+    let rBsf := execInstPure (.bsf .D32 .rax (.reg .rbx)) 3 sBsf
+    let sBsfCleared := { rBsf.state with regs := rBsf.state.regs.set .rax 0x0000000011223344#64 }
+    let sBsfCorrupt := { rBsf.state with regs := rBsf.state.regs.set .rax 0x0000000011223345#64 }
+    let rBsr := execInstPure (.bsr .D32 .rax (.reg .rbx)) 3 sBsf
+    let sCx := mkState [0x0F#8, 0xB1#8, 0xD1#8] AsmCore.Mem.empty
+      { rax := 1#64, rcx := 0xAABBCCDD22222222#64, rdx := 3#64 }
+    let rCx := execInstPure (.cmpxchg .D32 (.reg .rcx) (.reg .rdx)) 3 sCx
+    let sCxCleared := { rCx.state with regs := rCx.state.regs.set .rcx 0x0000000022222222#64 }
+    rBsf.undefGpr = 0#16 ∧
+    rBsf.undefGprHi32 = gprMaskBit .rax ∧
+    rBsf.Agrees sBsfCleared ∧
+    ¬ rBsf.Agrees sBsfCorrupt ∧
+    rBsr.undefGpr = 0#16 ∧
+    rBsr.undefGprHi32 = gprMaskBit .rax ∧
+    rCx.undefGpr = 0#16 ∧
+    rCx.undefGprHi32 = gprMaskBit .rcx ∧
+    rCx.Agrees sCxCleared := by
+  refine ⟨by decide, by decide, ?_, ?_, by decide, by decide, by decide, by decide, ?_⟩
+  · refine ⟨fun r _ => by cases r <;> decide, rfl, rfl, rfl, rfl,
+      ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · intro h
+    have hrax := h.1 .rax (by decide)
+    exact absurd hrax (by decide)
+  · refine ⟨fun r _ => by cases r <;> decide, rfl, rfl, rfl, rfl,
+      ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- `mxcsrModeSupported` fails closed on `DAZ=1` (`0x1FC0`), `FTZ=1` (`0x9F80`), and unmasked
+    `#XM` (`0x1F00`), and `stmxcsr` masks reserved bits `[31:16]` to zero. -/
+public theorem check15_mxcsr_mode_supported_and_stmxcsr_mask :
+    let mRw := AsmCore.Mem.empty.mapFresh dataAddr 16 AsmCore.Perm.rw
+    let sBase := mkState [0xF3#8, 0x0F#8, 0x58#8, 0xC1#8] mRw { rdi := dataAddr }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v3
+    let fpInst := Instr.sseFpBin .add .f32 .xmm0 (.xmm .xmm1)
+    let vexFpInst := Instr.vexPackedFp .w256 .add .ps .xmm0 .xmm1 (.xmm .xmm2)
+    let rDaz := execInstPure fpInst 4 { sBase with mxcsr := 0x1FC0#32 }
+    let rFtz := execInstPure fpInst 4 { sBase with mxcsr := 0x9F80#32 }
+    let rUnm := execInstPure fpInst 4 { sBase with mxcsr := 0x1F00#32 }
+    let rVexDaz := execInstPure vexFpInst 4 { sBase with mxcsr := 0x1FC0#32 }
+    let rSt := execInstPure (.stmxcsr { base := some .rdi }) 3 { sBase with mxcsr := 0xDEAD1F80#32 }
+    mxcsrModeSupported 0x1F80#32 = true ∧
+    mxcsrModeSupported 0x1FC0#32 = false ∧
+    mxcsrModeSupported 0x9F80#32 = false ∧
+    mxcsrModeSupported 0x1F00#32 = false ∧
+    rDaz.state.status = .Exception "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)" ∧
+    rFtz.state.status = .Exception "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)" ∧
+    rUnm.state.status = .Exception "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)" ∧
+    rVexDaz.state.status = .Exception "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)" ∧
+    rSt.state.status = .Running ∧
+    rSt.state.mem.read32 dataAddr = 0x00001F80#32 := by
+  decide
+
+/-- Decoder rejections: `VCVTSS2SI` rejects `VEX.L=1`; `KMOVW`/`KANDW` reject `VEX.R=0`;
+    `VPCMPD`/`VPMOVD2M` reject `EVEX.R=0`. -/
+public theorem check15_vex_evex_decode_rejections :
+    -- VCVTSS2SI eax, xmm0: VEX.L=0 accepted, VEX.L=1 rejected
+    decode [0xC5#8, 0xFA#8, 0x2D#8, 0xC0#8] =
+      some (.vexCvtFpToGp false false .D32 .rax (.xmm .xmm0), 4) ∧
+    decode [0xC5#8, 0xFE#8, 0x2D#8, 0xC0#8] = none ∧
+    -- KMOVW k1, k2: VEX.R=1 accepted, VEX.R=0 (vex.r = true) rejected
+    decode [0xC5#8, 0xF8#8, 0x90#8, 0xCA#8] =
+      some (.opmaskMov .W16 (.kreg .k1) (.kreg .k2), 4) ∧
+    decode [0xC5#8, 0x78#8, 0x90#8, 0xCA#8] = none ∧
+    -- KANDW k1, k2, k3: VEX.R=1 accepted, VEX.R=0 (vex.r = true) rejected
+    decode [0xC4#8, 0xE1#8, 0x6C#8, 0x41#8, 0xCB#8] =
+      some (.opmaskBin .kand .W16 .k1 .k2 .k3, 5) ∧
+    decode [0xC4#8, 0x61#8, 0x6C#8, 0x41#8, 0xCB#8] = none ∧
+    -- VPCMPD k1, zmm2, zmm3, 0: EVEX.R=1 accepted, EVEX.R=0 (e.r = true) rejected
+    (decode [0x62#8, 0xF3#8, 0x6D#8, 0x48#8, 0x1F#8, 0xCB#8, 0x00#8]).isSome = true ∧
+    decode [0x62#8, 0x73#8, 0x6D#8, 0x48#8, 0x1F#8, 0xCB#8, 0x00#8] = none ∧
+    -- VPMOVD2M k1, zmm2: EVEX.R=1 accepted, EVEX.R=0 (e.r = true) rejected
+    (decode [0x62#8, 0xF2#8, 0x7E#8, 0x48#8, 0x39#8, 0xCA#8]).isSome = true ∧
+    decode [0x62#8, 0x72#8, 0x7E#8, 0x48#8, 0x39#8, 0xCA#8] = none := by
+  decide
+
+/-- Unaligned `SHA1RNDS4` / `SHA256RNDS2` fault `#GP`, EVEX `VEXTRACTI32x4` (`E6NF`) faults `#PF`
+    on unwritable memory even when masked off, and `VPAVGB` (`E4.nb`) / `VPBROADCASTD` (`E6`)
+    suppress `#PF` on masked-off lanes. -/
+public theorem check15_shani_align_and_evex_fault_suppression :
+    let m32 := AsmCore.Mem.empty.mapFresh dataAddr 32 AsmCore.Perm.rw
+    let sUnal := mkState [] m32 { rdi := dataAddr + 4#64 }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v4_crypto
+    let rSha1 := execInstPure (.sha1Rnds4 .xmm0 (.mem { base := some .rdi }) 0#8) 5 sUnal
+    let rSha256 := execInstPure (.shaOp .sha256Rnds2 .xmm0 (.mem { base := some .rdi })) 4 sUnal
+    -- VEXTRACTI32x4 [rdi]{k1}, zmm0, 0 with k1 = 0 to unmapped memory -> #PF (E6NF)
+    let sExt := { mkState [] AsmCore.Mem.empty { rdi := dataAddr }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v4_crypto with
+      kmasks := { KMaskRegFile.empty with k1 := 0#64 } }
+    let rExt := execInstPure (.evexLaneXfer true .i32x4 .w512 (.mem { base := some .rdi })
+      .zmm0 (.reg .zmm0) 0#8 { mask := .k1 }) 7 sExt
+    -- VPAVGB zmm0{k1}{z}, zmm1, [rdi] with k1 = 1 and only byte 0 mapped RO -> suppresses #PF (E4.nb)
+    let m1 := (AsmCore.Mem.empty.mapFresh dataAddr 1 AsmCore.Perm.ro).write8 dataAddr 10#8
+    let sAvg := { mkState [] m1 { rdi := dataAddr }
+      RFlags.zero { xmm1 := 20#128 } codeBase .x86_64_v4_crypto with
+      kmasks := { KMaskRegFile.empty with k1 := 1#64 } }
+    let rAvg := execInstPure (.evexBin (.vpavg .b8) .w512 .zmm0 .zmm1
+      (.mem { base := some .rdi }) { mask := .k1, zeroing := true }) 6 sAvg
+    -- VPBROADCASTD zmm0{k1}{z}, [rdi] with k1 = 0 and unmapped memory -> suppresses #PF (E6)
+    let sBcast0 := { mkState [] AsmCore.Mem.empty { rdi := dataAddr }
+      RFlags.zero XmmRegFile.empty codeBase .x86_64_v4_crypto with
+      kmasks := { KMaskRegFile.empty with k1 := 0#64 } }
+    let rBcast0 := execInstPure (.evexBroadcast (.vpbroadcast .d32) .w512 .zmm0
+      (.mem { base := some .rdi }) { mask := .k1, zeroing := true }) 6 sBcast0
+    rSha1.state.status = .Exception "#GP: unaligned 128-bit SSE memory load" ∧
+    rSha256.state.status = .Exception "#GP: unaligned 128-bit SSE memory load" ∧
+    rExt.state.status = .Exception "#PF: unwritable memory (evex extract store)" ∧
+    rAvg.state.status = .Running ∧
+    zmmLane (rAvg.state.readZmm .zmm0) 8 0 = 15#8 ∧
+    zmmLane (rAvg.state.readZmm .zmm0) 8 1 = 0#8 ∧
+    rBcast0.state.status = .Running ∧
+    rBcast0.state.readZmm .zmm0 = 0#512 := by
+  decide +kernel
+
+/-- Ambiguous `F3 + REX.B + 0x90` (`PAUSE` vs. `XCHG r8, rAX` across silicon) fails closed,
+    while canonical `PAUSE` (`F3 90`, `F3 48 90`) and `XCHG r8, rAX` (`41 90`, `49 90`) decode. -/
+public theorem check15_f3_rexb_90_fail_closed :
+    decode [0xF3#8, 0x90#8] = some (.pause, 2) ∧
+    decode [0xF3#8, 0x48#8, 0x90#8] = some (.pause, 3) ∧
+    decode [0x41#8, 0x90#8] = some (.xchg .D32 (.reg .rax) (.reg .r8), 2) ∧
+    decode [0x49#8, 0x90#8] = some (.xchg .Q64 (.reg .rax) (.reg .r8), 2) ∧
+    decode [0xF3#8, 0x41#8, 0x90#8] = none ∧
+    decode [0xF3#8, 0x49#8, 0x90#8] = none ∧
+    decode [0xF3#8, 0x66#8, 0x41#8, 0x90#8] = none := by
+  decide
 
 end X86.Testing.Conformance.FactoringCheck10

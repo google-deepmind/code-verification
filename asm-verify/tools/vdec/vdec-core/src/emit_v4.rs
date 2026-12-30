@@ -19,7 +19,9 @@
 //! `public section`), and Apache 2.0 headers.
 
 use crate::call_conv::{AbiFlavor, CallConvSpec};
-use crate::ir::{AllocaId, BlockId, CallConvId, CorePureOp, Op, SymId, Term, V4Block, V4Fn, VarId};
+use crate::ir::{
+    AllocaId, BlockId, CallConvId, CorePureOp, MemW, Op, SymId, Term, V4Block, V4Fn, VarId,
+};
 use crate::isa::{
     AtomIndCallSite, AtomJumpTableExtSite, AtomJumpTableSite, FrameChunkSpec, SpillSlotDesc,
     V4LiftOutput,
@@ -1337,6 +1339,14 @@ fn fmt_op(op: &Op, stack: &[VarId], alloca_idx: &BTreeMap<AllocaId, usize>) -> S
             db(*expected),
             db(*desired)
         ),
+        Op::LoadExcl { w, order, addr } => {
+            format!(
+                "Op.loadExcl {} {} {}",
+                w.to_lean(),
+                order.to_lean(),
+                db(*addr)
+            )
+        }
         Op::StoreExcl {
             w,
             order,
@@ -1533,6 +1543,155 @@ fn emit_origin_hints_doc(out: &mut String, hints: &OriginHints, fn_ident: &str) 
     let _ = writeln!(out, "]\n");
 }
 
+/// Optional AArch64 ISA feature profile required by a lifted atom (`Arm64AtomHints.reqCpu`).
+///
+/// Mirrors `Arm64.CpuProfile` boolean extension fields (`ProofLib.Arm64.BV.EvalPure.instrSupportedBy`):
+/// when all fields are `false` (`is_baseline()`), baseline Cert 1 checkers and lowering wrappers are
+/// emitted unchanged; when any field is `true`, `reqCpu := { ... }` is emitted in `<fn>_hints` and
+/// `*Cpu` checkers / `*_cpu` lowering wrappers (requiring `hCpu`) are used instead.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Arm64CpuProfileReq {
+    pub lse: bool,
+    pub dit: bool,
+    pub crc32: bool,
+    pub rdm: bool,
+    pub aes: bool,
+    pub pmull: bool,
+    pub sha1: bool,
+    pub sha256: bool,
+    pub sha512: bool,
+    pub sha3: bool,
+    pub fp16: bool,
+    pub dotprod: bool,
+    pub lrcpc: bool,
+    pub lrcpc2: bool,
+}
+
+impl Arm64CpuProfileReq {
+    pub const fn is_baseline(&self) -> bool {
+        !(self.lse
+            || self.dit
+            || self.crc32
+            || self.rdm
+            || self.aes
+            || self.pmull
+            || self.sha1
+            || self.sha256
+            || self.sha512
+            || self.sha3
+            || self.fp16
+            || self.dotprod
+            || self.lrcpc
+            || self.lrcpc2)
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.lse |= other.lse;
+        self.dit |= other.dit;
+        self.crc32 |= other.crc32;
+        self.rdm |= other.rdm;
+        self.aes |= other.aes;
+        self.pmull |= other.pmull;
+        self.sha1 |= other.sha1;
+        self.sha256 |= other.sha256;
+        self.sha512 |= other.sha512;
+        self.sha3 |= other.sha3;
+        self.fp16 |= other.fp16;
+        self.dotprod |= other.dotprod;
+        self.lrcpc |= other.lrcpc;
+        self.lrcpc2 |= other.lrcpc2;
+    }
+
+    /// Parse a single feature name (`"aes"`, `"pmull"`, `"sha1"`, `"sha256"`/`"sha2"`,
+    /// `"sha512"`, `"sha3"`, `"crc32"`, `"rdm"`, `"lse"`, `"fp16"`, `"dotprod"`,
+    /// `"lrcpc"`, `"lrcpc2"`, `"dit"`), enforcing architectural implications
+    /// (`pmull => aes`, `sha512 => sha256`, `lrcpc2 => lrcpc`).
+    pub fn add_feature_name(&mut self, name: &str) -> Result<(), String> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "lse" => self.lse = true,
+            "dit" => self.dit = true,
+            "crc32" => self.crc32 = true,
+            "rdm" => self.rdm = true,
+            "aes" => self.aes = true,
+            "pmull" => {
+                self.aes = true;
+                self.pmull = true;
+            }
+            "sha1" => self.sha1 = true,
+            "sha256" | "sha2" => self.sha256 = true,
+            "sha512" => {
+                self.sha256 = true;
+                self.sha512 = true;
+            }
+            "sha3" => self.sha3 = true,
+            "fp16" => self.fp16 = true,
+            "dotprod" => self.dotprod = true,
+            "lrcpc" => self.lrcpc = true,
+            "lrcpc2" => {
+                self.lrcpc = true;
+                self.lrcpc2 = true;
+            }
+            other => {
+                return Err(format!(
+                    "unknown AArch64 CPU feature `{other}` (expected one of: lse, dit, crc32, rdm, aes, pmull, sha1, sha256, sha2, sha512, sha3, fp16, dotprod, lrcpc, lrcpc2)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Render as a Lean `Arm64.CpuProfile` term (`.baseline` if baseline, else `{ aes := true, ... }`).
+    pub fn to_lean_expr(&self) -> String {
+        if self.is_baseline() {
+            return ".baseline".to_string();
+        }
+        let mut fields = Vec::new();
+        if self.lse {
+            fields.push("lse := true");
+        }
+        if self.dit {
+            fields.push("dit := true");
+        }
+        if self.crc32 {
+            fields.push("crc32 := true");
+        }
+        if self.rdm {
+            fields.push("rdm := true");
+        }
+        if self.aes {
+            fields.push("aes := true");
+        }
+        if self.pmull {
+            fields.push("pmull := true");
+        }
+        if self.sha1 {
+            fields.push("sha1 := true");
+        }
+        if self.sha256 {
+            fields.push("sha256 := true");
+        }
+        if self.sha512 {
+            fields.push("sha512 := true");
+        }
+        if self.sha3 {
+            fields.push("sha3 := true");
+        }
+        if self.fp16 {
+            fields.push("fp16 := true");
+        }
+        if self.dotprod {
+            fields.push("dotprod := true");
+        }
+        if self.lrcpc {
+            fields.push("lrcpc := true");
+        }
+        if self.lrcpc2 {
+            fields.push("lrcpc2 := true");
+        }
+        format!("{{ {} }}", fields.join(", "))
+    }
+}
+
 /// Configuration for placement-generic AArch64 `Arm64AtomBridge` Lean 4 emission
 /// (`checkArm64Atom` + `arm64AtomBridge_abiLowerSoundTermTpidr[_syms]` + optional L2 `raiseFn`).
 #[derive(Debug, Clone)]
@@ -1589,6 +1748,10 @@ pub struct AtomBridgeEmitConfig {
     pub target_ref_by_off: BTreeMap<u64, String>,
     /// Calling-convention ABI flavor (`.sysv`, `.fixedX18`, `.goInternal`).
     pub abi_flavor: AbiFlavor,
+    /// Optional AArch64 CPU feature profile required by the atom (`Arm64AtomHints.reqCpu`).
+    /// Auto-populated by `vdec_arm64::emit_arm64_v4_atom_bridge` from decoded instructions and
+    /// merged with any explicit TOML/CLI overrides.
+    pub req_cpu: Arm64CpuProfileReq,
 }
 
 impl Default for AtomBridgeEmitConfig {
@@ -1614,6 +1777,7 @@ impl Default for AtomBridgeEmitConfig {
             callee_stacks: BTreeMap::new(),
             target_ref_by_off: BTreeMap::new(),
             abi_flavor: AbiFlavor::Sysv,
+            req_cpu: Arm64CpuProfileReq::default(),
         }
     }
 }
@@ -2103,6 +2267,9 @@ fn emit_atom_bridge_meta_defs<Insn, Loc>(
         }
         let _ = writeln!(out_str, "  ],");
     }
+    if !cfg.req_cpu.is_baseline() {
+        let _ = writeln!(out_str, "  reqCpu := {},", cfg.req_cpu.to_lean_expr());
+    }
     let _ = writeln!(out_str, "  blocks := [");
     for (blk, hint) in lift
         .mach_cfg
@@ -2352,6 +2519,186 @@ fn fold_l2_slice_merge(fn_ident: &str, entries: &[(usize, usize, String)]) -> St
     format!("({fn_ident}_l2_slice_merge {lhs} {rhs})")
 }
 
+#[derive(Debug, Clone, Copy)]
+enum StaticMonOp {
+    LoadExcl(MemW, usize),
+    StoreExcl(MemW, usize),
+    Clear,
+    Preserve0,
+    Preserve1,
+}
+
+fn static_mon_shift(delta: usize, spec: Option<(usize, MemW)>) -> Option<(usize, MemW)> {
+    spec.map(|(v, w)| (v + delta, w))
+}
+
+fn static_mon_ops_check(
+    mut mon: Option<(usize, MemW)>,
+    ops: &[StaticMonOp],
+) -> Option<Option<(usize, MemW)>> {
+    for &op in ops {
+        match op {
+            StaticMonOp::LoadExcl(w, addr) => {
+                mon = Some((addr + 1, w));
+            }
+            StaticMonOp::StoreExcl(w, addr) => match mon {
+                Some((v, w2)) if v == addr && w2 == w => mon = None,
+                _ => return None,
+            },
+            StaticMonOp::Clear => mon = None,
+            StaticMonOp::Preserve0 => {}
+            StaticMonOp::Preserve1 => mon = static_mon_shift(1, mon),
+        }
+    }
+    Some(mon)
+}
+
+fn static_mon_infer_block(ops: &[StaticMonOp]) -> Option<(usize, MemW)> {
+    let mut pushes = 0usize;
+    for &op in ops {
+        match op {
+            StaticMonOp::StoreExcl(w, addr) => {
+                return if pushes <= addr {
+                    Some((addr - pushes, w))
+                } else {
+                    None
+                };
+            }
+            StaticMonOp::LoadExcl(_, _) | StaticMonOp::Clear => return None,
+            StaticMonOp::Preserve0 => {}
+            StaticMonOp::Preserve1 => pushes += 1,
+        }
+    }
+    None
+}
+
+fn static_mon_preserving_pushes(ops: &[StaticMonOp]) -> Option<usize> {
+    let mut pushes = 0usize;
+    for &op in ops {
+        match op {
+            StaticMonOp::Preserve0 => {}
+            StaticMonOp::Preserve1 => pushes += 1,
+            StaticMonOp::LoadExcl(_, _) | StaticMonOp::StoreExcl(_, _) | StaticMonOp::Clear => {
+                return None;
+            }
+        }
+    }
+    Some(pushes)
+}
+
+/// Bit-exact Rust mirror of `ProofLib.Arm64.V4.fnStaticMonOk fn (inferEntryMon fn)`.
+fn v4_fn_static_mon_ok(fn_ir: &V4Fn) -> bool {
+    let blk_idx: BTreeMap<BlockId, usize> = fn_ir
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.id, i))
+        .collect();
+    let entry = blk_idx.get(&fn_ir.entry).copied().unwrap_or(0);
+    let mut blocks_ops: Vec<Vec<StaticMonOp>> = Vec::with_capacity(fn_ir.blocks.len());
+    let mut blocks_edges: Vec<Vec<(usize, Vec<usize>)>> = Vec::with_capacity(fn_ir.blocks.len());
+    for blk in &fn_ir.blocks {
+        let mut stack: Vec<VarId> = blk.params.iter().map(|(v, _)| *v).collect();
+        let mut ops = Vec::with_capacity(blk.stmts.len());
+        for stmt in &blk.stmts {
+            let mop = match &stmt.op {
+                Op::LoadExcl { w, addr, .. } => StaticMonOp::LoadExcl(*w, debruijn(&stack, *addr)),
+                Op::StoreExcl { w, addr, .. } => {
+                    StaticMonOp::StoreExcl(*w, debruijn(&stack, *addr))
+                }
+                Op::Assert { .. } => StaticMonOp::Preserve0,
+                Op::Pure { .. } | Op::Undef(_) | Op::Load { .. } | Op::LoadAtm { .. } => {
+                    StaticMonOp::Preserve1
+                }
+                Op::Store { .. }
+                | Op::StoreAtm { .. }
+                | Op::RmwAtm { .. }
+                | Op::CasAtm { .. }
+                | Op::Call { .. }
+                | Op::CallInd { .. }
+                | Op::Syscall { .. }
+                | Op::IsaRaw { .. } => StaticMonOp::Clear,
+            };
+            ops.push(mop);
+            for (v, _) in &stmt.dsts {
+                stack.push(*v);
+            }
+        }
+        let b = |id: BlockId| blk_idx.get(&id).copied().unwrap_or(id as usize);
+        let dbs = |args: &[VarId]| args.iter().map(|v| debruijn(&stack, *v)).collect::<Vec<_>>();
+        let edges = match &blk.term {
+            Term::Br { target, args } => vec![(b(*target), dbs(args))],
+            Term::CondBr {
+                then_blk,
+                then_args,
+                else_blk,
+                else_args,
+                ..
+            } => vec![(b(*then_blk), dbs(then_args)), (b(*else_blk), dbs(else_args))],
+            Term::Switch { arms, .. } => arms.iter().map(|(t, a)| (b(*t), dbs(a))).collect(),
+            Term::Ret { .. }
+            | Term::TailCall { .. }
+            | Term::TailCallInd { .. }
+            | Term::Unreachable => Vec::new(),
+        };
+        blocks_ops.push(ops);
+        blocks_edges.push(edges);
+    }
+
+    let n = blocks_ops.len();
+    let mut cur: Vec<Option<(usize, MemW)>> =
+        blocks_ops.iter().map(|ops| static_mon_infer_block(ops)).collect();
+    for _ in 0..n {
+        let mut next = cur.clone();
+        for bi in 0..n {
+            if cur[bi].is_some() {
+                continue;
+            }
+            let Some(pushes) = static_mon_preserving_pushes(&blocks_ops[bi]) else {
+                continue;
+            };
+            for (tgt, args) in &blocks_edges[bi] {
+                if let Some((idx, w)) = cur.get(*tgt).copied().flatten() {
+                    let rev_idx = args.len().checked_sub(1).and_then(|m| m.checked_sub(idx));
+                    if let Some(pos) = rev_idx {
+                        let v_src = args[pos];
+                        if pushes <= v_src {
+                            next[bi] = Some((v_src - pushes, w));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+
+    if cur.get(entry).copied().flatten().is_some() {
+        return false;
+    }
+    for bi in 0..n {
+        let Some(mon_end) = static_mon_ops_check(cur[bi], &blocks_ops[bi]) else {
+            return false;
+        };
+        for (tgt, args) in &blocks_edges[bi] {
+            if let Some((idx, w)) = cur.get(*tgt).copied().flatten() {
+                let rev_idx = args.len().checked_sub(1).and_then(|m| m.checked_sub(idx));
+                let ok = match (mon_end, rev_idx) {
+                    (Some((v_end, w_end)), Some(pos)) => args[pos] == v_end && w_end == w,
+                    _ => false,
+                };
+                if !ok {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 fn emit_atom_bridge_l2_and_sound(
     out_str: &mut String,
@@ -2368,6 +2715,8 @@ fn emit_atom_bridge_l2_and_sound(
     has_tail_call: bool,
     has_l1_tail_call: bool,
     has_dead_blocks: bool,
+    has_store_excl: bool,
+    is_static_mon: bool,
     entry_off: u64,
     abi_flavor: AbiFlavor,
     go_fp_red_zone: bool,
@@ -2394,8 +2743,15 @@ fn emit_atom_bridge_l2_and_sound(
     } else {
         "frameChunksCallerSp"
     };
-    let materialized = cfg.emit_l2 && cfg.materialized_l2_blocks.is_some();
-    let target_fn = if cfg.emit_l2 {
+    let use_mon_bridge = has_store_excl
+        && !is_go_abi
+        && !use_go_red_zone_bridge
+        && entry_off == 0
+        && tail_alloc_callees.is_empty();
+    let use_dyn_mon = use_mon_bridge && !is_static_mon;
+    let effective_emit_l2 = cfg.emit_l2 && !use_dyn_mon;
+    let materialized = effective_emit_l2 && cfg.materialized_l2_blocks.is_some();
+    let target_fn = if effective_emit_l2 {
         if let Some(ref l2_blocks) = cfg.materialized_l2_blocks {
             if l2_sharded_entries.is_none() {
                 emit_l2_hints_def(out_str, fn_ident, cfg.l2_store_coalesce);
@@ -2535,7 +2891,7 @@ fn emit_atom_bridge_l2_and_sound(
                 ),
                 carrier, fn_ident, fn_ident, fn_ident, fn_ident, fn_ident, fn_ident, l1_proof
             );
-        } else if cfg.emit_l2 {
+        } else if effective_emit_l2 {
             let hints_expr = l2_hints_lean_expr(cfg.l2_store_coalesce);
             let _ = writeln!(
                 out_str,
@@ -2554,6 +2910,7 @@ fn emit_atom_bridge_l2_and_sound(
         }
     };
 
+    let has_req_cpu = !cfg.req_cpu.is_baseline();
     let emit_common_hyps = |out_str: &mut String, symbolic_stack: bool, live_veneers: bool| {
         let _ = writeln!(out_str, "    (onExit : AsmCore.Process.ProcessOutcome → Prop)");
         let _ = writeln!(out_str, "    (pl : AtomSep.ObjLink.LinkPlacement)");
@@ -2582,6 +2939,16 @@ fn emit_atom_bridge_l2_and_sound(
                 out_str,
                 "    (hVen : AtomSep.Entails ctx (AtomSep.ABI.V2.AtomVeneersLoaded ({}) pl))",
                 atom_expr
+            );
+        }
+        if has_req_cpu {
+            let _ = writeln!(
+                out_str,
+                concat!(
+                    "    (hCpu : AtomSep.Entails ctx\n",
+                    "      (AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports {}_hints.reqCpu c = true)))"
+                ),
+                fn_ident
             );
         }
         if symbolic_stack && !callees.is_empty() {
@@ -3024,12 +3391,19 @@ fn emit_atom_bridge_l2_and_sound(
         return;
     }
 
-    // 1. Primary lowering theorem (`<fn>_lowerSound`: `NoTpidr` when `cfg.no_tpidr`, else `Tpidr`).
+    // 1. Primary lowering theorem (`<fn>_lowerSound`: `NoTpidr` when `cfg.no_tpidr`, else `Tpidr`,
+    //    or monitor-tracked `Mon*` when the L1 IR contains non-statically-monitored `Op.storeExcl`).
     let lower_ty = if use_go_red_zone_bridge {
         if cfg.no_tpidr {
             "Arm64GoAbiLowerSoundTermNoTpidr"
         } else {
             "Arm64GoAbiLowerSoundTermTpidr"
+        }
+    } else if use_dyn_mon {
+        if cfg.no_tpidr {
+            "Arm64AbiLowerSoundTermMonNoTpidr"
+        } else {
+            "Arm64AbiLowerSoundTermMonTpidr"
         }
     } else if cfg.no_tpidr {
         "Arm64AbiLowerSoundTermNoTpidr"
@@ -3140,6 +3514,87 @@ fn emit_atom_bridge_l2_and_sound(
                 syms_named
             )
         }
+    } else if use_mon_bridge {
+        let mon_call = if cfg.no_tpidr {
+            format!(
+                "arm64AtomBridge_abiLowerSoundTermMonNoTpidr onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx\n    rfl {} hCode hVen {}_atom_ok {}_no_tpidr {}{}{}{}{}{}",
+                atom_expr,
+                fn_ident,
+                fn_ident,
+                fn_ident,
+                fn_ident,
+                h_pres,
+                fn_ident,
+                fn_ident,
+                h_calls_arg,
+                data_refs_arg,
+                got_pairs_arg,
+                ind_calls_arg,
+                syms_named,
+                jt_ext_arg,
+            )
+        } else {
+            format!(
+                "arm64AtomBridge_abiLowerSoundTermMonTpidr onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx\n    rfl {} hCode hVen {}_atom_ok {}{}{}{}{}{}",
+                atom_expr,
+                fn_ident,
+                fn_ident,
+                fn_ident,
+                fn_ident,
+                h_pres,
+                fn_ident,
+                h_calls_arg,
+                data_refs_arg,
+                got_pairs_arg,
+                ind_calls_arg,
+                syms_named,
+                jt_ext_arg,
+            )
+        };
+        if is_static_mon {
+            let lift_fn = if cfg.no_tpidr {
+                "arm64AbiLowerSoundTermNoTpidr_of_mon"
+            } else {
+                "arm64AbiLowerSoundTermTpidr_of_mon"
+            };
+            format!("{lift_fn} (inferEntryMon {fn_ident}_l1) (by decide +kernel) (\n    {mon_call})")
+        } else {
+            mon_call
+        }
+    } else if has_req_cpu && cfg.no_tpidr && entry_off == 0 {
+        format!(
+            "arm64AtomBridge_abiLowerSoundTermNoTpidr_cpu onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx\n    rfl {} hCode hVen {}_atom_ok hCpu {}_no_tpidr {}{}{}{}{}",
+            atom_expr,
+            fn_ident,
+            fn_ident,
+            fn_ident,
+            fn_ident,
+            h_pres,
+            fn_ident,
+            fn_ident,
+            h_calls_arg,
+            data_refs_arg,
+            got_pairs_arg,
+            ind_calls_arg,
+            syms_named
+        )
+    } else if has_req_cpu && entry_off == 0 {
+        format!(
+            "arm64AtomBridge_abiLowerSoundTermTpidr_cpu onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx\n    rfl {} hCode hVen {}_atom_ok hCpu {}{}{}{}{}{}",
+            atom_expr,
+            fn_ident,
+            fn_ident,
+            fn_ident,
+            fn_ident,
+            h_pres,
+            fn_ident,
+            h_calls_arg,
+            data_refs_arg,
+            got_pairs_arg,
+            ind_calls_arg,
+            syms_named,
+            jt_ext_arg
+        )
     } else if cfg.no_tpidr && !jump_tables_ext.is_empty() && entry_off == 0 {
         format!(
             "arm64AtomBridge_abiLowerSoundTermNoTpidr_noTls onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx\n    rfl {} (by decide +kernel) hCode hVen {}_atom_ok {}{}{}{}{}{}",
@@ -3219,6 +3674,12 @@ fn emit_atom_bridge_l2_and_sound(
                 "Arm64GoAbiLowerSoundTermNoTpidrWith"
             } else {
                 "Arm64GoAbiLowerSoundTermTpidrWith"
+            }
+        } else if use_dyn_mon {
+            if cfg.no_tpidr {
+                "Arm64AbiLowerSoundTermMonNoTpidrWith"
+            } else {
+                "Arm64AbiLowerSoundTermMonTpidrWith"
             }
         } else if cfg.no_tpidr {
             "Arm64AbiLowerSoundTermNoTpidrWith"
@@ -3393,9 +3854,73 @@ fn emit_atom_bridge_l2_and_sound(
                     jt_ext_arg,
                 )
             }
+        } else if use_mon_bridge {
+            let cpu_suffix = if has_req_cpu { "_cpu" } else { "" };
+            let h_cpu_arg = if has_req_cpu { " hCpu" } else { "" };
+            let mon_call = if cfg.no_tpidr {
+                format!(
+                    "arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok{} {}_no_tpidr {} {}{}{}{}{}{}{}",
+                    cpu_suffix,
+                    atom_expr,
+                    fn_ident,
+                    fn_ident,
+                    fn_ident,
+                    fn_ident,
+                    max_arg,
+                    stack_fn_arg,
+                    h_pres,
+                    fn_ident,
+                    h_cpu_arg,
+                    fn_ident,
+                    h_stack_le_arg,
+                    h_calls_arg,
+                    data_refs_arg,
+                    got_pairs_arg,
+                    ind_calls_arg,
+                    syms_named,
+                    tail_top_named,
+                    jt_ext_arg,
+                )
+            } else {
+                format!(
+                    "arm64AtomBridge_abiLowerSoundTermMonTpidrWith{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok{} {} {}{}{}{}{}{}{}",
+                    cpu_suffix,
+                    atom_expr,
+                    fn_ident,
+                    fn_ident,
+                    fn_ident,
+                    fn_ident,
+                    max_arg,
+                    stack_fn_arg,
+                    h_pres,
+                    fn_ident,
+                    h_cpu_arg,
+                    h_stack_le_arg,
+                    h_calls_arg,
+                    data_refs_arg,
+                    got_pairs_arg,
+                    ind_calls_arg,
+                    syms_named,
+                    tail_top_named,
+                    jt_ext_arg,
+                )
+            };
+            if is_static_mon {
+                let lift_fn = if cfg.no_tpidr {
+                    "arm64AbiLowerSoundTermNoTpidrWith_of_mon"
+                } else {
+                    "arm64AbiLowerSoundTermTpidrWith_of_mon"
+                };
+                format!("{lift_fn} (inferEntryMon {fn_ident}_l1) (by decide +kernel) (\n    {mon_call})")
+            } else {
+                mon_call
+            }
         } else if cfg.no_tpidr && !jump_tables_ext.is_empty() && entry_off == 0 {
+            let cpu_suffix = if has_req_cpu { "_cpu" } else { "" };
+            let h_cpu_arg = if has_req_cpu { " hCpu" } else { "" };
             format!(
-                "arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} (by decide +kernel) hCode hVen {}_atom_ok {} {}{}{}{}{}{}{}",
+                "arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} (by decide +kernel) hCode hVen {}_atom_ok{} {} {}{}{}{}{}{}{}",
+                cpu_suffix,
                 atom_expr,
                 fn_ident,
                 fn_ident,
@@ -3405,6 +3930,7 @@ fn emit_atom_bridge_l2_and_sound(
                 stack_fn_arg,
                 h_pres,
                 fn_ident,
+                h_cpu_arg,
                 h_stack_le_arg,
                 h_calls_arg,
                 data_refs_arg,
@@ -3415,9 +3941,12 @@ fn emit_atom_bridge_l2_and_sound(
                 jt_ext_arg,
             )
         } else if cfg.no_tpidr {
+            let cpu_suffix = if has_req_cpu && entry_off == 0 { "_cpu" } else { "" };
+            let h_cpu_arg = if has_req_cpu && entry_off == 0 { " hCpu" } else { "" };
             format!(
-                "arm64AtomBridge_abiLowerSoundTermNoTpidrWith{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok {}_no_tpidr {} {}{}{}{}{}{}",
+                "arm64AtomBridge_abiLowerSoundTermNoTpidrWith{}{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok{} {}_no_tpidr {} {}{}{}{}{}{}",
                 at_suffix,
+                cpu_suffix,
                 atom_expr,
                 fn_ident,
                 fn_ident,
@@ -3427,6 +3956,7 @@ fn emit_atom_bridge_l2_and_sound(
                 stack_fn_arg,
                 h_pres,
                 fn_ident,
+                h_cpu_arg,
                 fn_ident,
                 h_stack_le_arg,
                 h_calls_arg,
@@ -3437,9 +3967,12 @@ fn emit_atom_bridge_l2_and_sound(
                 tail_top_named,
             )
         } else {
+            let cpu_suffix = if has_req_cpu && entry_off == 0 { "_cpu" } else { "" };
+            let h_cpu_arg = if has_req_cpu && entry_off == 0 { " hCpu" } else { "" };
             format!(
-                "arm64AtomBridge_abiLowerSoundTermTpidrWith{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok {} {}{}{}{}{}{}{}",
+                "arm64AtomBridge_abiLowerSoundTermTpidrWith{}{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok{} {} {}{}{}{}{}{}{}",
                 at_suffix,
+                cpu_suffix,
                 atom_expr,
                 fn_ident,
                 fn_ident,
@@ -3449,6 +3982,7 @@ fn emit_atom_bridge_l2_and_sound(
                 stack_fn_arg,
                 h_pres,
                 fn_ident,
+                h_cpu_arg,
                 h_stack_le_arg,
                 h_calls_arg,
                 data_refs_arg,
@@ -3463,7 +3997,11 @@ fn emit_atom_bridge_l2_and_sound(
 
         // 3. Optional live-veneers `With` theorem (`AtomLiveVeneersLoaded`), emitted when
         //    `v4_dead_offsets` is configured (`emit_live_veneers`) or dead blocks were elided.
-        if entry_off == 0 && (cfg.emit_live_veneers || has_dead_blocks) {
+        if entry_off == 0
+            && (cfg.emit_live_veneers || has_dead_blocks)
+            && (!has_req_cpu
+                || (cfg.no_tpidr && !use_mon_bridge && !use_go_red_zone_bridge && !is_go_abi))
+        {
             let _ = writeln!(
                 out_str,
                 "/-- Placement-generic cyclic V4 lowering soundness exposing `{}` and symbolic callee stacks with live-only veneers (`AtomLiveVeneersLoaded`) for `{}` (`{}`). -/",
@@ -3526,7 +4064,11 @@ fn emit_atom_bridge_l2_and_sound(
                     "arm64AtomBridge_abiLowerSoundTermTpidrWith_goInternal_liveVeneers"
                 }
             } else if cfg.no_tpidr {
-                "arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers"
+                if has_req_cpu {
+                    "arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers_cpu"
+                } else {
+                    "arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers"
+                }
             } else {
                 "arm64AtomBridge_abiLowerSoundTermTpidrWith_liveVeneers"
             };
@@ -3535,9 +4077,65 @@ fn emit_atom_bridge_l2_and_sound(
             } else {
                 tail_top_named
             };
-            let l1_with_live_proof = if cfg.no_tpidr {
+            let l1_with_live_proof = if use_mon_bridge {
+                let mon_call = if cfg.no_tpidr {
+                    format!(
+                        "arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith_liveVeneers onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok {}_no_tpidr {} {}{}{}{}{}{}{}",
+                        atom_expr,
+                        fn_ident,
+                        fn_ident,
+                        fn_ident,
+                        fn_ident,
+                        max_arg,
+                        stack_fn_arg,
+                        h_pres,
+                        fn_ident,
+                        fn_ident,
+                        h_stack_le_arg,
+                        h_calls_arg,
+                        data_refs_arg,
+                        got_pairs_arg,
+                        ind_calls_arg,
+                        syms_named,
+                        live_tail_named,
+                        jt_ext_arg,
+                    )
+                } else {
+                    format!(
+                        "arm64AtomBridge_abiLowerSoundTermMonTpidrWith_liveVeneers onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} hCode hVen {}_atom_ok {} {}{}{}{}{}{}{}",
+                        atom_expr,
+                        fn_ident,
+                        fn_ident,
+                        fn_ident,
+                        fn_ident,
+                        max_arg,
+                        stack_fn_arg,
+                        h_pres,
+                        fn_ident,
+                        h_stack_le_arg,
+                        h_calls_arg,
+                        data_refs_arg,
+                        got_pairs_arg,
+                        ind_calls_arg,
+                        syms_named,
+                        live_tail_named,
+                        jt_ext_arg,
+                    )
+                };
+                if is_static_mon {
+                    let lift_fn = if cfg.no_tpidr {
+                        "arm64AbiLowerSoundTermNoTpidrWith_of_mon"
+                    } else {
+                        "arm64AbiLowerSoundTermTpidrWith_of_mon"
+                    };
+                    format!("{lift_fn} (inferEntryMon {fn_ident}_l1) (by decide +kernel) (\n    {mon_call})")
+                } else {
+                    mon_call
+                }
+            } else if cfg.no_tpidr {
+                let h_cpu_arg = if has_req_cpu { " hCpu" } else { "" };
                 format!(
-                    "{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} (by decide +kernel) hCode hVen {}_atom_ok {} {}{}{}{}{}{}{}",
+                    "{} onExit ({}) pl ctx\n    {}_ccTable {}_cc {}_hints {}_l1 envCtx {} {}\n    rfl {} (by decide +kernel) hCode hVen {}_atom_ok{} {} {}{}{}{}{}{}{}",
                     live_bridge_name,
                     atom_expr,
                     fn_ident,
@@ -3548,6 +4146,7 @@ fn emit_atom_bridge_l2_and_sound(
                     stack_fn_arg,
                     h_pres,
                     fn_ident,
+                    h_cpu_arg,
                     h_stack_le_arg,
                     h_calls_arg,
                     data_refs_arg,
@@ -3585,8 +4184,15 @@ fn emit_atom_bridge_l2_and_sound(
 
         // 4. Optional `AtSp` theorem (`FrameChunksAbLayoutAt` / `GoFrameChunksAbLayoutAt`),
         //    emitted when SP is accessed at or above `entry_sp` (`uses_sp_above_entry`) or under
-        //    Go's `-8(sp)` red-zone frame (`go_fp_red_zone`).
-        if cfg.no_tpidr && entry_off == 0 && (uses_sp_above_entry || go_fp_red_zone) {
+        //    Go's `-8(sp)` red-zone frame (`go_fp_red_zone`). Suppressed under `use_mon_bridge`
+        //    because the `AtSp` bridge lemmas expect `checkArm64Atom` rather than
+        //    `checkArm64AtomLlsc`.
+        if cfg.no_tpidr
+            && entry_off == 0
+            && !use_mon_bridge
+            && !has_req_cpu
+            && (uses_sp_above_entry || go_fp_red_zone)
+        {
             let at_sp_ty = if go_fp_red_zone {
                 "Arm64GoAbiLowerSoundTermNoTpidrWithAtSp"
             } else {
@@ -4060,6 +4666,20 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
         .blocks
         .iter()
         .any(|b| matches!(b.term, Term::TailCall { .. }));
+    let has_store_excl = out
+        .l1_fn
+        .blocks
+        .iter()
+        .any(|b| b.stmts.iter().any(|stmt| matches!(stmt.op, Op::StoreExcl { .. })));
+    let use_mon_bridge = has_store_excl
+        && !out.go_fp_red_zone
+        && eff_abi_flavor != AbiFlavor::GoInternal
+        && entry_off == 0
+        && tail_alloc_callees.is_empty();
+    let is_static_mon = use_mon_bridge && v4_fn_static_mon_ok(&out.l1_fn);
+    let use_llsc_cert = use_mon_bridge;
+    let use_dyn_mon = use_mon_bridge && !is_static_mon;
+    let effective_emit_l2 = cfg.emit_l2 && !use_dyn_mon;
 
     let emit_opens = |s: &mut String| {
         let _ = writeln!(s, "open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4");
@@ -4075,7 +4695,7 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
         let _ = writeln!(s, "public import ProofLib.Core.V4.Core.IR");
         let _ = writeln!(s, "public import ProofLib.Core.V4.Core.CallConv");
         let _ = writeln!(s, "public import ProofLib.Arm64.V4.Arm64AtomBridge");
-        if cfg.emit_l2 {
+        if effective_emit_l2 {
             let _ = writeln!(s, "public import ProofLib.Core.V4.L2.Raise");
         }
         let _ = writeln!(s, "public import {}", cfg.atom_import);
@@ -4125,24 +4745,45 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
             eff_abi_flavor,
         );
 
+        let has_req_cpu = !cfg.req_cpu.is_baseline();
         let check_atom_fn = if out.go_fp_red_zone {
             "checkArm64AtomGo"
+        } else if use_llsc_cert {
+            if has_req_cpu {
+                "checkArm64AtomLlscCpu"
+            } else {
+                "checkArm64AtomLlsc"
+            }
         } else if entry_off == 0 {
-            "checkArm64Atom"
+            if has_req_cpu {
+                "checkArm64AtomCpu"
+            } else {
+                "checkArm64Atom"
+            }
+        } else if has_req_cpu {
+            "checkArm64AtomAtCpu"
         } else {
             "checkArm64AtomAt"
         };
-        if out.go_fp_red_zone {
+        if out.go_fp_red_zone || use_llsc_cert {
+            let cert_desc = if out.go_fp_red_zone {
+                "Go Cert 1"
+            } else {
+                "LL/SC Cert 1"
+            };
             let _ = writeln!(
                 s,
                 concat!(
-                    "/-- Kernel-checked placement-generic Go Cert 1 certificate (`checkArm64AtomGo`) for `{}`. -/\n",
+                    "/-- Kernel-checked placement-generic {} certificate (`{}`) for `{}`. -/\n",
                     "public theorem {}_atom_ok :\n",
-                    "    checkArm64AtomGo ({}) {}_ccTable {}_hints {}_l1 = true := by\n",
+                    "    {} ({}) {}_ccTable {}_hints {}_l1 = true := by\n",
                     "  decide +kernel\n"
                 ),
+                cert_desc,
+                check_atom_fn,
                 out.l1_fn.name,
                 cfg.fn_ident,
+                check_atom_fn,
                 cfg.atom_expr,
                 cfg.fn_ident,
                 cfg.fn_ident,
@@ -4156,9 +4797,9 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
                         "public theorem {}_no_tpidr :\n",
                         "    checkAtomNoTpidr ({}) {}_hints = true := by\n",
                         "  decide +kernel\n\n",
-                        "/-- Combined Go `NoTpidr` certificate for `{}`. -/\n",
+                        "/-- Combined `{}` + `NoTpidr` certificate for `{}`. -/\n",
                         "public theorem {}_atom_no_tpidr_ok :\n",
-                        "    (checkArm64AtomGo ({}) {}_ccTable {}_hints {}_l1 &&\n",
+                        "    ({} ({}) {}_ccTable {}_hints {}_l1 &&\n",
                         "      checkAtomNoTpidr ({}) {}_hints) = true :=\n",
                         "  Bool.and_eq_true_iff.mpr ⟨{}_atom_ok, {}_no_tpidr⟩\n"
                     ),
@@ -4166,8 +4807,10 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
                     cfg.fn_ident,
                     cfg.atom_expr,
                     cfg.fn_ident,
+                    check_atom_fn,
                     out.l1_fn.name,
                     cfg.fn_ident,
+                    check_atom_fn,
                     cfg.atom_expr,
                     cfg.fn_ident,
                     cfg.fn_ident,
@@ -4180,22 +4823,46 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
             }
         } else if cfg.no_tpidr {
             let fast_fn = if entry_off == 0 {
-                "checkArm64AtomNoTpidrFast"
+                if has_req_cpu {
+                    "checkArm64AtomNoTpidrFastCpu"
+                } else {
+                    "checkArm64AtomNoTpidrFast"
+                }
+            } else if has_req_cpu {
+                "checkArm64AtomNoTpidrAtFastCpu"
             } else {
                 "checkArm64AtomNoTpidrAtFast"
             };
             let atom_of_fast = if entry_off == 0 {
-                "checkArm64Atom_of_noTpidrFast"
+                if has_req_cpu {
+                    "checkArm64AtomCpu_of_noTpidrFastCpu"
+                } else {
+                    "checkArm64Atom_of_noTpidrFast"
+                }
+            } else if has_req_cpu {
+                "checkArm64AtomAtCpu_of_noTpidrAtFastCpu"
             } else {
                 "checkArm64AtomAt_of_noTpidrAtFast"
             };
             let no_tpidr_of_fast = if entry_off == 0 {
-                "checkAtomNoTpidr_of_noTpidrFast"
+                if has_req_cpu {
+                    "checkAtomNoTpidr_of_noTpidrFastCpu"
+                } else {
+                    "checkAtomNoTpidr_of_noTpidrFast"
+                }
+            } else if has_req_cpu {
+                "checkAtomNoTpidr_of_noTpidrAtFastCpu"
             } else {
                 "checkAtomNoTpidr_of_noTpidrAtFast"
             };
             let comb_check = if entry_off == 0 {
-                "checkArm64AtomNoTpidr"
+                if has_req_cpu {
+                    "checkArm64AtomNoTpidrCpu"
+                } else {
+                    "checkArm64AtomNoTpidr"
+                }
+            } else if has_req_cpu {
+                "checkArm64AtomNoTpidrAtCpu"
             } else {
                 "checkArm64AtomNoTpidrAt"
             };
@@ -4295,6 +4962,8 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
             has_tail_call,
             has_l1_tail_call,
             has_dead_blocks,
+            has_store_excl,
+            is_static_mon,
             entry_off,
             eff_abi_flavor,
             out.go_fp_red_zone,
@@ -4319,7 +4988,7 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
     let materialized_l2 = cfg
         .materialized_l2_blocks
         .as_deref()
-        .filter(|_| cfg.emit_l2);
+        .filter(|_| effective_emit_l2);
     let meta_uses_atoms = callees
         .iter()
         .chain(tail_alloc_callees.iter())
@@ -4391,6 +5060,8 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
     let mut l2_shard_entries: Vec<(usize, usize, String)> = Vec::with_capacity(shard_blocks.len());
     let shard_slice_fn = if out.go_fp_red_zone {
         "checkArm64AtomGoBlocksSlice"
+    } else if use_llsc_cert {
+        "checkArm64AtomLlscBlocksSlice"
     } else if cfg.no_tpidr {
         "checkArm64AtomBlocksSliceNoTpidr"
     } else {
@@ -4492,7 +5163,7 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
     let _ = writeln!(top, "public import ProofLib.Core.V4.Core.IR");
     let _ = writeln!(top, "public import ProofLib.Core.V4.Core.CallConv");
     let _ = writeln!(top, "public import ProofLib.Arm64.V4.Arm64AtomBridge");
-    if cfg.emit_l2 {
+    if effective_emit_l2 {
         let _ = writeln!(top, "public import ProofLib.Core.V4.L2.Raise");
     }
     let _ = writeln!(top, "public import {}", cfg.atom_import);
@@ -4522,31 +5193,55 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
     }
     let _ = writeln!(top, "\nnamespace {}\n", cfg.namespace);
     emit_opens(&mut top);
-    let entry_off = out
-        .mach_cfg
-        .blocks
-        .iter()
-        .find(|b| b.id == out.mach_cfg.entry)
-        .map(|b| b.start_off)
-        .unwrap_or(0);
+    let has_req_cpu = !cfg.req_cpu.is_baseline();
     let header_fn = if out.go_fp_red_zone {
         "checkArm64AtomGoHeaderFor"
     } else if entry_off == 0 {
-        "checkArm64AtomHeader"
+        if has_req_cpu {
+            "checkArm64AtomHeaderCpu"
+        } else {
+            "checkArm64AtomHeader"
+        }
+    } else if has_req_cpu {
+        "checkArm64AtomHeaderAtCpu"
     } else {
         "checkArm64AtomHeaderAt"
     };
     let check_atom_fn = if out.go_fp_red_zone {
         "checkArm64AtomGo"
+    } else if use_llsc_cert {
+        if has_req_cpu {
+            "checkArm64AtomLlscCpu"
+        } else {
+            "checkArm64AtomLlsc"
+        }
     } else if entry_off == 0 {
-        "checkArm64Atom"
+        if has_req_cpu {
+            "checkArm64AtomCpu"
+        } else {
+            "checkArm64Atom"
+        }
+    } else if has_req_cpu {
+        "checkArm64AtomAtCpu"
     } else {
         "checkArm64AtomAt"
     };
     let of_hdr_fn = if out.go_fp_red_zone {
         "checkArm64AtomGo_of_headerFor_and_blocksAux"
+    } else if use_llsc_cert {
+        if has_req_cpu {
+            "checkArm64AtomLlscCpu_of_header_and_blocks"
+        } else {
+            "checkArm64AtomLlsc_of_header_and_blocks"
+        }
     } else if entry_off == 0 {
-        "checkArm64Atom_of_header_and_blocks"
+        if has_req_cpu {
+            "checkArm64AtomCpu_of_header_and_blocks"
+        } else {
+            "checkArm64Atom_of_header_and_blocks"
+        }
+    } else if has_req_cpu {
+        "checkArm64AtomAtCpu_of_header_and_blocks"
     } else {
         "checkArm64AtomAt_of_header_and_blocks"
     };
@@ -4573,24 +5268,33 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
     }
     let append_fn = if out.go_fp_red_zone {
         "checkArm64AtomGoBlocksSlice_append"
+    } else if use_llsc_cert {
+        "checkArm64AtomLlscBlocksSlice_append"
     } else if cfg.no_tpidr {
         "checkArm64AtomBlocksSliceNoTpidr_append"
     } else {
         "checkArm64AtomBlocksSlice_append"
     };
     let slice_tree = fold_atom_bridge_slices(&cfg.atom_expr, &cfg.fn_ident, append_fn, &slice_entries);
-    if out.go_fp_red_zone {
+    if out.go_fp_red_zone || use_llsc_cert {
+        let fix_arg = if use_llsc_cert {
+            " (by decide +kernel)"
+        } else {
+            ""
+        };
         let _ = writeln!(
             top,
             concat!(
-                "/-- Sharded placement-generic Go Cert 1 certificate (`checkArm64AtomGo`) for `{}`. -/\n",
+                "/-- Sharded placement-generic Cert 1 certificate (`{}`) for `{}`. -/\n",
                 "public theorem {}_atom_ok :\n",
-                "    checkArm64AtomGo ({}) {}_ccTable {}_hints {}_l1 = true :=\n",
+                "    {} ({}) {}_ccTable {}_hints {}_l1 = true :=\n",
                 "  {} ({}) {}_ccTable {}_cc {}_hints {}_l1\n",
-                "    rfl {}_atom_header_ok ({})\n"
+                "    rfl {}_atom_header_ok{} ({})\n"
             ),
+            check_atom_fn,
             out.l1_fn.name,
             cfg.fn_ident,
+            check_atom_fn,
             cfg.atom_expr,
             cfg.fn_ident,
             cfg.fn_ident,
@@ -4602,6 +5306,7 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
             cfg.fn_ident,
             cfg.fn_ident,
             cfg.fn_ident,
+            fix_arg,
             slice_tree
         );
         if cfg.no_tpidr {
@@ -4618,12 +5323,24 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
         }
     } else if cfg.no_tpidr {
         let of_hdr_nt_fn = if entry_off == 0 {
-            "checkArm64Atom_of_header_and_blocksNoTpidr"
+            if has_req_cpu {
+                "checkArm64AtomCpu_of_header_and_blocksNoTpidr"
+            } else {
+                "checkArm64Atom_of_header_and_blocksNoTpidr"
+            }
+        } else if has_req_cpu {
+            "checkArm64AtomAtCpu_of_header_and_blocksNoTpidr"
         } else {
             "checkArm64AtomAt_of_header_and_blocksNoTpidr"
         };
         let comb_check = if entry_off == 0 {
-            "checkArm64AtomNoTpidr"
+            if has_req_cpu {
+                "checkArm64AtomNoTpidrCpu"
+            } else {
+                "checkArm64AtomNoTpidr"
+            }
+        } else if has_req_cpu {
+            "checkArm64AtomNoTpidrAtCpu"
         } else {
             "checkArm64AtomNoTpidrAt"
         };
@@ -4738,6 +5455,8 @@ pub fn emit_arm64_atom_bridge<Insn, Loc>(
         has_tail_call,
         has_l1_tail_call,
         has_dead_blocks,
+        has_store_excl,
+        is_static_mon,
         entry_off,
         eff_abi_flavor,
         out.go_fp_red_zone,

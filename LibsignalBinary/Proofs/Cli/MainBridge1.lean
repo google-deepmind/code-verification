@@ -469,8 +469,9 @@ theorem StdFsTree.filesFold {a : FsState} (ha : StdFsTree a.tree)
       exact ih ((ha.foldl_dir _).setEntry_file (List.isEmpty_eq_false_iff.mp (Bool.eq_false_iff.mpr hne)) bs)
 
 theorem StdFsTree.initFsState (i : ProcessInputs) :
-    StdFsTree (Arm64.Process.initFsState i).tree :=
-  (StdFsTree.base.dirsFold i.dirs).filesFold i.files
+    StdFsTree (Arm64.Process.initFsState i).tree := by
+  rw [CryptoVerification.SignalSession.initFsState_tree]
+  exact (StdFsTree.base.dirsFold i.dirs).filesFold i.files
 
 theorem StdFsTree.writeFileTree_eq_setEntry {t : FsTree} (ht : StdFsTree t) {p : FsPath}
     (hnd : t.entries p ≠ some .dir) (bs : List (BitVec 8)) :
@@ -518,8 +519,8 @@ theorem StdFsTree.fsTreePathHasMode_file {t : FsTree} (ht : StdFsTree t) {p : Fs
   exact ⟨by decide, by decide⟩
 
 private theorem resolveDirFd_std {t : FsTree} (ht : StdFsTree t) :
-    resolveDirFd ({ tree := t } : FsState) AT_FDCWD_W32 = .ok (rootInodeId, some []) := by
-  unfold resolveDirFd
+    resolveDirFd (FsState.ofTree t) AT_FDCWD_W32 = .ok (rootInodeId, some []) := by
+  unfold resolveDirFd FsState.ofTree FsState.tree FsState.cwd
   simp only [beq_self_eq_true, ↓reduceIte, ht.2.2.1, ht.pathOf_of_lookupName ht.2.1]
   rfl
 
@@ -528,14 +529,14 @@ private theorem walkStep_last {t : FsTree} (ht : StdFsTree t) {curPath : FsPath}
       FsResolve (Option FsPath × Option FsPath × Option InodeId)}
     (hcur : t.inodes curIno = some { mode := 0o755#16, content := .dir })
     {s : String} (hs : ValidComp s) (hnd : t.entries (curPath ++ [s]) ≠ some .dir) :
-    AsmCore.resolveAtPath.walkStep ({ tree := t } : FsState) true false false false (some []) rootInodeId
+    AsmCore.resolveAtPath.walkStep (FsState.ofTree t) true false false false (some []) rootInodeId
       onSym (some curPath) curIno false [s] =
       .ok (some curPath, some (curPath ++ [s]), t.lookupName (curPath ++ [s])) := by
   rcases hs with ⟨_, hndot, hndd, _, hlen⟩
   unfold AsmCore.resolveAtPath.walkStep
   have hperm : checkOwnerPerm { mode := 0o755#16, content := .dir } S_IXUSR = .ok () := by decide
   have hnbne : (FsEntry.dir != FsEntry.dir) = false := rfl
-  simp only [hcur, hnbne, Bool.false_eq_true, ↓reduceIte, hperm,
+  simp only [FsState.ofTree, FsState.tree, hcur, hnbne, Bool.false_eq_true, ↓reduceIte, hperm,
     show ¬ s.length > NAME_MAX by omega, beq_false_of_ne hndot, beq_false_of_ne hndd]
   cases hlk : t.lookupName (curPath ++ [s]) with
   | none => rfl
@@ -553,16 +554,16 @@ private theorem walkStep_dir {t : FsTree} {curPath : FsPath} {curIno : InodeId}
     (hdlk : t.lookupName (curPath ++ [d]) = some dIno)
     (hdino : t.inodes dIno = some { mode := 0o755#16, content := .dir })
     {rest : List String} (hrest : rest ≠ []) :
-    AsmCore.resolveAtPath.walkStep ({ tree := t } : FsState) true false false false (some []) rootInodeId
+    AsmCore.resolveAtPath.walkStep (FsState.ofTree t) true false false false (some []) rootInodeId
       onSym (some curPath) curIno false (d :: rest) =
-      AsmCore.resolveAtPath.walkStep ({ tree := t } : FsState) true false false false (some []) rootInodeId
+      AsmCore.resolveAtPath.walkStep (FsState.ofTree t) true false false false (some []) rootInodeId
         onSym (some (curPath ++ [d])) dIno false rest := by
   rcases hd with ⟨_, hndot, hndd, _, hlen⟩
   conv_lhs => unfold AsmCore.resolveAtPath.walkStep
   have hperm : checkOwnerPerm { mode := 0o755#16, content := .dir } S_IXUSR = .ok () := by decide
   have hnbne : (FsEntry.dir != FsEntry.dir) = false := rfl
   have hr_ne : rest.isEmpty = false := by cases rest <;> [exact absurd rfl hrest; rfl]
-  simp only [hcur, hnbne, Bool.false_eq_true, ↓reduceIte, hperm,
+  simp only [FsState.ofTree, FsState.tree, hcur, hnbne, Bool.false_eq_true, ↓reduceIte, hperm,
     show ¬ d.length > NAME_MAX by omega, beq_false_of_ne hndot, beq_false_of_ne hndd, hdlk, hdino, hr_ne]
 
 private theorem hasLeading_and_trailing_false_of_validRel {p : String} (h : ValidRelFilePath p) :
@@ -575,12 +576,13 @@ private theorem hasLeading_and_trailing_false_of_validRel {p : String} (h : Vali
 
 theorem StdFsTree.resolveAtPath_single {t : FsTree} (ht : StdFsTree t) {s : String}
     (hs : ValidComp s) (hnd : t.entries [s] ≠ some .dir) :
-    resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 s (followLast := true) =
+    resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 s (followLast := true) =
       .ok (some [], some [s], t.lookupName [s]) := by
   obtain ⟨hne, hlead, htrail⟩ := hasLeading_and_trailing_false_of_validRel (validRelFilePath_single hs)
+  have hroot : (FsState.ofTree t).tree.pathOf rootInodeId = some [] := ht.pathOf_of_lookupName ht.2.1
   unfold resolveAtPath
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
-    resolveDirFd_std ht, ht.pathOf_of_lookupName ht.2.1,
+    resolveDirFd_std ht, hroot,
     splitSlash_single hs.2.2.2.1, List.filter_cons, Bool.not_false, List.filter_nil]
   unfold AsmCore.resolveAtPath.walk
   exact walkStep_last ht ht.2.2.1 hs (by simpa using hnd)
@@ -588,14 +590,15 @@ theorem StdFsTree.resolveAtPath_single {t : FsTree} (ht : StdFsTree t) {s : Stri
 theorem StdFsTree.resolveAtPath_pair {t : FsTree} (ht : StdFsTree t) {d nm : String}
     (hd : ValidComp d) (hnm : ValidComp nm) (hdir : t.entries [d] = some .dir)
     (hnd : t.entries [d, nm] ≠ some .dir) :
-    resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 (d ++ "/" ++ nm) (followLast := true) =
+    resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 (d ++ "/" ++ nm) (followLast := true) =
       .ok (some [d], some [d, nm], t.lookupName [d, nm]) := by
   obtain ⟨hne, hlead, htrail⟩ := hasLeading_and_trailing_false_of_validRel (validRelFilePath_pair hd hnm)
   obtain ⟨_, dIno, hdlk, hdino⟩ := ht.entry_cases hdir
+  have hroot : (FsState.ofTree t).tree.pathOf rootInodeId = some [] := ht.pathOf_of_lookupName ht.2.1
   dsimp only [FsInode.ofFsEntry] at hdino
   unfold resolveAtPath
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
-    resolveDirFd_std ht, ht.pathOf_of_lookupName ht.2.1,
+    resolveDirFd_std ht, hroot,
     splitSlash_pair hd.2.2.2.1 hnm.2.2.2.1, List.filter_cons, isEmpty_false_of_ne hd.1,
     isEmpty_false_of_ne hnm.1, Bool.not_false, List.filter_nil]
   unfold AsmCore.resolveAtPath.walk; dsimp only [MAXSYMLINKS]
@@ -606,15 +609,16 @@ theorem StdFsTree.resolveAtPath_triple {t : FsTree} (ht : StdFsTree t) {d1 d2 nm
     (h1 : ValidComp d1) (h2 : ValidComp d2) (hnm : ValidComp nm)
     (hdir1 : t.entries [d1] = some .dir) (hdir2 : t.entries [d1, d2] = some .dir)
     (hnd : t.entries [d1, d2, nm] ≠ some .dir) :
-    resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 (d1 ++ "/" ++ d2 ++ "/" ++ nm) (followLast := true) =
+    resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 (d1 ++ "/" ++ d2 ++ "/" ++ nm) (followLast := true) =
       .ok (some [d1, d2], some [d1, d2, nm], t.lookupName [d1, d2, nm]) := by
   obtain ⟨hne, hlead, htrail⟩ := hasLeading_and_trailing_false_of_validRel (validRelFilePath_triple h1 h2 hnm)
   obtain ⟨_, d1Ino, hd1lk, hd1ino⟩ := ht.entry_cases hdir1
   obtain ⟨_, d2Ino, hd2lk, hd2ino⟩ := ht.entry_cases hdir2
+  have hroot : (FsState.ofTree t).tree.pathOf rootInodeId = some [] := ht.pathOf_of_lookupName ht.2.1
   dsimp only [FsInode.ofFsEntry] at hd1ino hd2ino
   unfold resolveAtPath
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
-    resolveDirFd_std ht, ht.pathOf_of_lookupName ht.2.1,
+    resolveDirFd_std ht, hroot,
     splitSlash_triple h1.2.2.2.1 h2.2.2.2.1 hnm.2.2.2.1, List.filter_cons, isEmpty_false_of_ne h1.1,
     isEmpty_false_of_ne h2.1, isEmpty_false_of_ne hnm.1, Bool.not_false, List.filter_nil]
   unfold AsmCore.resolveAtPath.walk; dsimp only [MAXSYMLINKS]
@@ -624,12 +628,12 @@ theorem StdFsTree.resolveAtPath_triple {t : FsTree} (ht : StdFsTree t) {d1 d2 nm
 
 theorem StdFsTree.validRead_of_resolve {t : FsTree} (ht : StdFsTree t) {pathStr : String} {norm : FsPath}
     {parent? : Option FsPath} (hnd : t.entries norm ≠ some .dir)
-    (hres : resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 pathStr (followLast := true) =
+    (hres : resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 pathStr (followLast := true) =
       .ok (parent?, some norm, t.lookupName norm)) :
     match t.entries norm with
-    | none => fsResolveTargetIno? (resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some none
+    | none => fsResolveTargetIno? (resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 pathStr (followLast := true)) = some none
     | some (.file _) =>
-      fsResolveTargetIno? (resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some (t.lookupName norm) ∧
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 pathStr (followLast := true)) = some (t.lookupName norm) ∧
       fsTreePathHasMode t norm S_IRUSR = true
     | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False := by
   cases he : t.entries norm with
@@ -642,10 +646,10 @@ theorem StdFsTree.validRead_of_resolve {t : FsTree} (ht : StdFsTree t) {pathStr 
 
 theorem StdFsTree.commitEntryTail_of_resolve {t : FsTree} (ht : StdFsTree t) {effStr : String} {norm : FsPath}
     (hne : norm ≠ []) (hnd : t.entries norm ≠ some .dir) (hpdir : t.entries (parentDir norm) = some .dir)
-    (hres : resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 effStr (followLast := true) =
+    (hres : resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 effStr (followLast := true) =
       .ok (some (parentDir norm), some norm, t.lookupName norm)) :
     (∀ e, t.entries norm = some e → e.kind = .regFile) ∧
-    fsResolveParentTarget? (resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 effStr (followLast := true)) =
+    fsResolveParentTarget? (resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 effStr (followLast := true)) =
       some (some (parentDir norm), some norm, t.lookupName norm) ∧
     (if (t.lookupName norm).isSome then fsTreePathHasMode t norm S_IWUSR
      else fsTreePathHasMode t (parentDir norm) S_IWUSR) = true ∧
@@ -742,7 +746,8 @@ private theorem foldl_setEntry_dir {fs : FsState} (hwf : FsTreeWf fs.tree) (l : 
   induction l generalizing fs with
   | nil => simp
   | cons x xs ih =>
-    rw [List.foldl_cons, ih (FsTreeWf.setEntry hwf x (some .dir)), FsTreeWf.state_entries_setEntry hwf]
+    rw [List.foldl_cons, ih (fs := fs.setEntry x (some .dir)) (FsTreeWf.setEntry hwf x (some .dir)),
+      FsTreeWf.state_entries_setEntry hwf]
     simp only [List.mem_cons]; by_cases hqx : q = x <;> simp [hqx]
 
 theorem filesFold_entries_of_flat {files : List (String × List (BitVec 8))} (hflat : FlatTwoTierFiles files)
@@ -758,7 +763,7 @@ theorem filesFold_entries_of_flat {files : List (String × List (BitVec 8))} (hf
     let anc := ((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast).foldl (fun acc pref => acc.setEntry pref (some .dir)) a
     have hwf_anc : FsTreeWf anc.tree := FsTreeWf.foldl_dir hwf _
     let step := anc.setFile p (some (.file bs))
-    have hwf_step : FsTreeWf step.tree := FsTreeWf.setEntry hwf_anc _ _
+    have hwf_step : FsTreeWf step.tree := FsTreeWf.setEntry hwf_anc (normalizePath p) (some (.file bs))
     obtain ⟨ih_dir, ih_q, ih_ndir, ih_nf⟩ := ih (fun x hx => hflat x (List.mem_cons_of_mem _ hx)) step hwf_step
     have hstep_entries : ∀ u : FsPath, step.entries u = if u = normalizePath p then some (.file bs) else if u ∈ (FsPath.nonEmptyPrefixes (normalizePath p)).dropLast then some .dir else a.entries u := fun u => by
       dsimp only [step, FsState.setFile]
@@ -826,7 +831,8 @@ theorem dirsFold_partyDirs_entries (extraDirs : List String) (hextra : ∀ d ∈
       have hlk : ({} : FsState).tree.lookupName q = none := by
         unfold FsTree.lookupName; change (([([], rootInodeId)].find? fun kv => kv.1 == q).map Prod.snd) = none
         simp [hq.1]
-      unfold FsState.entries FsTree.entries; rw [hlk]; rfl)⟩
+      change ({} : FsState).tree.entries q = none
+      unfold FsTree.entries; rw [hlk]; rfl)⟩
   have hm : ∀ x ∈ ["identities", "sessions", "signed-pre-keys", "one-time-pre-keys", "one-time-kyber-pre-keys", "last-resort-kyber-pre-keys", "public"],
       x ∈ partyDirs ∧ x ∈ pqTopDirNames := by decide
   exact h2 d (List.mem_append_left _ (hm d hd).1) (hm d hd).2
@@ -848,7 +854,7 @@ theorem filesOf_eq_of_flat {files : List (String × List (BitVec 8))} (hflat : F
     simp only [FsState.files, FsState.getEntry, FsTree.getEntry]
     cases hemp : (normalizePath p).isEmpty with
     | true => rw [List.isEmpty_iff.mp hemp]; rfl
-    | false => rw [show (initFsState { files := files }).tree.entries (normalizePath p) = (initFsState { files := files }).entries (normalizePath p) from rfl, initFsState_entries { files := files } (normalizePath p) hstd]; exact fileOfEntry_filesFold_flat hflat [] (normalizePath p)
+    | false => rw [show (initFsState { files := files }).kernel.tree.entries (normalizePath p) = (initFsState { files := files }).entries (normalizePath p) from rfl, initFsState_entries { files := files } (normalizePath p) hstd]; exact fileOfEntry_filesFold_flat hflat [] (normalizePath p)
 
 /-! ## 3. `CommitStoresValid` & `fsView` of `commitStoresEntries` ↔ `filesOf` Updates -/
 
@@ -944,10 +950,13 @@ theorem commitStoresValid_and_fsView {i : ProcessInputs} {extraDirs : List Strin
     CommitStoresValid (initFsState i).tree st ∧
     (commitStoresTree (initFsState i).tree st).entries = commitStoresEntries (initFsState i).entries st ∧
     FlatTwoTierFiles (storesChangesToFiles st) ∧
-    fsView { initFsState i with tree := commitStoresTree (initFsState i).tree st } = filesOf (i.files ++ storesChangesToFiles st) := by
+    fsView ((initFsState i).setTree (commitStoresTree (initFsState i).tree st)) = filesOf (i.files ++ storesChangesToFiles st) := by
   rcases hbnd with ⟨ho0, hs0, hp0, htot, hpeers, hkot, hklr, hot, hsess⟩
   have hstd0 : StdFsTree (initFsState i).tree := StdFsTree.initFsState i
-  have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
+  have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := by
+    funext q
+    change (initFsState i).tree.entries q = (filesFold i.files (dirsFold i.dirs {})).tree.entries q
+    rw [CryptoVerification.SignalSession.initFsState_tree]
   obtain ⟨hd_base, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra
   obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
   have hdirs0 : ∀ d ∈ storeCommitDirNames, (initFsState i).tree.entries [d] = some .dir := fun d hd => by

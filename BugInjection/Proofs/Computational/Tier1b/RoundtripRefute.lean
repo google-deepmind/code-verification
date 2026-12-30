@@ -46,7 +46,7 @@ set_option autoImplicit false
 namespace BugInjection.Proofs.Computational.Tier1b.RoundtripRefute
 
 open Arm64 (Program State)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
+open Arm64.Process (ElfImage MtState ProcessExitsWith ProcessOutcome)
 open CryptoGames (Party)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (IdentityKey PublicKey SessionState
@@ -324,16 +324,18 @@ theorem preAbortStdoutExfil_refutes_all {bytes : List (BitVec 8)}
     (hNoExc : ∀ i ∈ z.2,
       ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
-    (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
+    (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
+    (hvalid : cpu.Valid := by decide)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv := by decide) :
     ProcessWellBehavedRefuted bytes ∧
       BenchmarkGuaranteeRefuted bytes ∧
       ¬ CliSecureStandardModel bytes ∧
       ¬ CliSecureRandomOracleHkdf bytes := by
   have h4 := preAbortStdoutExfil_refutes_processWellBehaved_and_guarantee
-    hParse A hSetup hℓ hz hNoExc hiBad hload hexit hsig hstdout
+    hParse A hSetup hℓ hz hNoExc hiBad hload hexit hsig hstdout hvalid hauxv
   have hR := processWellBehavedRefuted_refutes_readable_main h4.1
   exact ⟨h4.1, h4.2.1, hR.1, hR.2⟩
 

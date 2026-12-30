@@ -12,6 +12,7 @@ module
 public import Lean.Data.Json
 public import Arm64
 public import Arm64.Testing.Harness.TestCase
+import Arm64.Trusted.ISA.SimdFp
 
 /-!
 # IEEE-754 Floating-Point Test Harness
@@ -56,13 +57,20 @@ def fpOpName (op : Nat) : String :=
   | 8  => "FCVTZS.W.S" | 9 => "FCVTZU.W.S" | 10 => "FCVTZS.X.S" | 11 => "FCVTZU.X.S"
   | 12 => "SCVTF.S.W"  | 13 => "UCVTF.S.W" | 14 => "SCVTF.S.X"  | 15 => "UCVTF.S.X"
   | 16 => "FMIN.S"   | 17 => "FMAX.S"   | 18 => "FMINNM.S" | 19 => "FMAXNM.S"
-  | 20 => "FCMP.S"   | 21 => "FRINTX.S" | 22 => "FCMPE.S"
+  | 20 => "FCMP.S"   | 21 => "FRINTX.S" | 22 => "FCMPE.S"  | 23 => "FNMUL.S"
   | 32 => "FADD.D"   | 33 => "FSUB.D"   | 34 => "FMUL.D"   | 35 => "FDIV.D"
   | 36 => "FSQRT.D"  | 37 => "FMADD.D"  | 38 => "FRINT.D"  | 39 => "FCVT.S.D"
   | 40 => "FCVTZS.W.D" | 41 => "FCVTZU.W.D" | 42 => "FCVTZS.X.D" | 43 => "FCVTZU.X.D"
   | 44 => "SCVTF.D.W"  | 45 => "UCVTF.D.W" | 46 => "SCVTF.D.X"  | 47 => "UCVTF.D.X"
   | 48 => "FMIN.D"   | 49 => "FMAX.D"   | 50 => "FMINNM.D" | 51 => "FMAXNM.D"
-  | 52 => "FCMP.D"   | 53 => "FRINTX.D" | 54 => "FCMPE.D"
+  | 52 => "FCMP.D"   | 53 => "FRINTX.D" | 54 => "FCMPE.D"  | 55 => "FNMUL.D"
+  | 64 => "FADD.H"   | 65 => "FSUB.H"   | 66 => "FMUL.H"   | 67 => "FDIV.H"
+  | 68 => "FSQRT.H"  | 69 => "FMADD.H"  | 70 => "FRINT.H"  | 71 => "FCVT.S.H"
+  | 72 => "FCVTZS.W.H" | 73 => "FCVTZU.W.H" | 74 => "FCVTZS.X.H" | 75 => "FCVTZU.X.H"
+  | 76 => "SCVTF.H.W"  | 77 => "UCVTF.H.W" | 78 => "SCVTF.H.X"  | 79 => "UCVTF.H.X"
+  | 80 => "FMIN.H"   | 81 => "FMAX.H"   | 82 => "FMINNM.H" | 83 => "FMAXNM.H"
+  | 84 => "FCMP.H"   | 85 => "FRINTX.H" | 86 => "FCMPE.H"  | 87 => "FCVT.D.H"
+  | 88 => "FCVT.H.S" | 89 => "FCVT.H.D" | 90 => "FCVTXN.S.D"
   | _  => s!"FP_OP_{op}"
 
 /-! ## Single-Record and Batch Evaluation -/
@@ -79,6 +87,9 @@ def evalFpBatchRecordWithFlags (metaWord a b c : UInt64) : UInt64 × UInt64 :=
   let op := (metaWord &&& 0xff).toNat
   let rm := decodeRoundMode ((metaWord >>> 8) &&& 0xff)
   let fbits := ((metaWord >>> 16) &&& 0xff).toNat
+  let a16 : BitVec 16 := BitVec.ofNat 16 (a &&& 0xffff).toNat
+  let b16 : BitVec 16 := BitVec.ofNat 16 (b &&& 0xffff).toNat
+  let c16 : BitVec 16 := BitVec.ofNat 16 (c &&& 0xffff).toNat
   let a32 : BitVec 32 := BitVec.ofNat 32 (a &&& 0xffffffff).toNat
   let b32 : BitVec 32 := BitVec.ofNat 32 (b &&& 0xffffffff).toNat
   let c32 : BitVec 32 := BitVec.ofNat 32 (c &&& 0xffffffff).toNat
@@ -109,6 +120,7 @@ def evalFpBatchRecordWithFlags (metaWord a b c : UInt64) : UInt64 × UInt64 :=
   | 20 => packCmpPair (fpCmp fpFormat32 false a32 b32)
   | 21 => packPair (fpRint fpFormat32 rm true a32)
   | 22 => packCmpPair (fpCmp fpFormat32 true a32 b32)
+  | 23 => packPair (fpNMul fpFormat32 rm a32 b32)
   | 32 => packPair (fpAdd fpFormat64 rm a64 b64)
   | 33 => packPair (fpSub fpFormat64 rm a64 b64)
   | 34 => packPair (fpMul fpFormat64 rm a64 b64)
@@ -132,6 +144,34 @@ def evalFpBatchRecordWithFlags (metaWord a b c : UInt64) : UInt64 × UInt64 :=
   | 52 => packCmpPair (fpCmp fpFormat64 false a64 b64)
   | 53 => packPair (fpRint fpFormat64 rm true a64)
   | 54 => packCmpPair (fpCmp fpFormat64 true a64 b64)
+  | 55 => packPair (fpNMul fpFormat64 rm a64 b64)
+  | 64 => packPair (fpAdd fpFormat16 rm a16 b16)
+  | 65 => packPair (fpSub fpFormat16 rm a16 b16)
+  | 66 => packPair (fpMul fpFormat16 rm a16 b16)
+  | 67 => packPair (fpDiv fpFormat16 rm a16 b16)
+  | 68 => packPair (fpSqrt fpFormat16 rm a16)
+  | 69 => packPair (fpFma fpFormat16 rm c16 a16 b16)
+  | 70 => packPair (fpRint fpFormat16 rm false a16)
+  | 71 => packPair (fpConvert fpFormat16 fpFormat32 rm a16)
+  | 72 => packPair (fpToInt fpFormat16 32 false rm fbits a16)
+  | 73 => packPair (fpToInt fpFormat16 32 true  rm fbits a16)
+  | 74 => packPair (fpToInt fpFormat16 64 false rm fbits a16)
+  | 75 => packPair (fpToInt fpFormat16 64 true  rm fbits a16)
+  | 76 => packPair (fixedToFp fpFormat16 false rm fbits a32)
+  | 77 => packPair (fixedToFp fpFormat16 true  rm fbits a32)
+  | 78 => packPair (fixedToFp fpFormat16 false rm fbits a64)
+  | 79 => packPair (fixedToFp fpFormat16 true  rm fbits a64)
+  | 80 => packPair (fpMinMax fpFormat16 false false a16 b16)
+  | 81 => packPair (fpMinMax fpFormat16 true  false a16 b16)
+  | 82 => packPair (fpMinMax fpFormat16 false true  a16 b16)
+  | 83 => packPair (fpMinMax fpFormat16 true  true  a16 b16)
+  | 84 => packCmpPair (fpCmp fpFormat16 false a16 b16)
+  | 85 => packPair (fpRint fpFormat16 rm true a16)
+  | 86 => packCmpPair (fpCmp fpFormat16 true a16 b16)
+  | 87 => packPair (fpConvert fpFormat16 fpFormat64 rm a16)
+  | 88 => packPair (fpConvert fpFormat32 fpFormat16 rm a32)
+  | 89 => packPair (fpConvert fpFormat64 fpFormat16 rm a64)
+  | 90 => packPair (fpCvtRoundOdd a64)
   | _  => (0, 0)
 
 /-- Evaluate a single 32-byte `FpBatchRecord` `(metaWord, a, b, c)`, returning the raw 64-bit

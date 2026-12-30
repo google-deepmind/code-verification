@@ -14,6 +14,7 @@ import LibsignalBinary.Proofs.Cli.IoReadHelpers
 import LibsignalBinary.Proofs.Runtime.FileIo
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5IoReadFileDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `libsignal_cli_io::read_file` Proofs (`LibsignalBinary.Proofs.Cli.IoReadFile`) — [LibsignalBinary](../../../README.md) -/
 
@@ -22,6 +23,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.IoReadFile
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
@@ -738,7 +740,7 @@ theorem read_file_missing_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     have hφ : ab 0 = ab 0 ∧ (524288#64 : BitVec 64).truncate 32 = O_CLOEXEC_W32 ∧
         0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
         tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
-        fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
           (cStringOfBytes pathBytes) (followLast := true)) = some none :=
       ⟨rfl, by decide, hnnul, by dsimp [PATH_MAX]; exact hlen, hvalid, hnone, hanc⟩
     exact Entails.trans (pure_sepConj_intro_left hφ Entails.rfl) (by sep_perm)
@@ -1034,7 +1036,7 @@ theorem read_file_existing_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     have hφ : ab 0 = ab 0 ∧ (524288#64 : BitVec 64).truncate 32 &&& ~~~OPEN_AUX_MASK = 0#32 ∧
         0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
         tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
-        fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
           (cStringOfBytes pathBytes)
           (followLast := !(((524288#64 : BitVec 64).truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) =
           some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧

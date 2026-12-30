@@ -19,9 +19,8 @@ public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinClosure
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 
@@ -46,7 +45,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -204,6 +203,7 @@ theorem stdin_initialize_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom pl)
     (hcode_cas : ctx ⊢ CodeAtomLoaded aarch64_cas4_acqAtom pl)
     (hcode_swp : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hvtab : ctx ⊢ RODataAtomLoaded stdinInitVtableDataAtom pl)
     (hsym_once :
       pl.symAddr "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call" =
@@ -279,7 +279,7 @@ theorem stdin_initialize_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {
     (pl.atomAddr stdinInitClosureAtom.id) dqLse .discarded lseFlag (32 + allocStackNeed)
     (stdinInitClosurePre pl m (rb.sp - 48#64 + 16#64) (rb.sp - 48#64) physAvail slotsAvail)
     (stdinInitClosurePost pl m (rb.sp - 48#64 + 16#64) (rb.sp - 48#64) physAvail slotsAvail)
-    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp
+    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp hlse
     hven_once_cas1 hven_once_cas2 hven_once_swp hclos_ok
   let callSpec31 := onceCallIncompleteSpec (pl.symAddr "__aarch64_have_lse_atomics")
     (stdinInstanceAddr pl + 48#64) (rb.sp - 48#64 + 16#64)

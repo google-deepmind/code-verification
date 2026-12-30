@@ -17,7 +17,7 @@ public import VerifiedLibraries.Musl.Proofs.Snprintf.Defs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.BV.Solve
 import ProofLib.Core.Pure.Bytes
-import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V5
 import VerifiedLibraries.Musl.Proofs.Snprintf.WpFast
 import VerifiedLibraries.Musl.Generated.SnprintfV4Certs
 import VerifiedLibraries.Musl.Proofs.Snprintf.Leaf
@@ -1092,7 +1092,7 @@ public theorem vfprintf_u04X_abi_ok {onExit : ProcessOutcome → Prop} {pl : Lin
                       BitVec.truncate W.w32.bits (BitVec.zeroExtend W.w64.bits (BitVec.truncate W.w32.bits rv_emit))
                     else 4294967295#32))
                 else 4294967295#32)))).truncate 32 = 8#32 := by
-              simp [evalCmpPred, hab2_ne, hemit8]; decide
+              simp [evalCmpPred, hab2_ne, hemit8]
             refine Entails.trans ?_ (sepConj_mono Entails.rfl (pure_sep_intro' hret8 Entails.rfl))
             have hu04x : u04XBodyBytes c ++ [0#8] = u04XBytes c := rfl
             rw [hu04x]

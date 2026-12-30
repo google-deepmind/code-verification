@@ -29,6 +29,7 @@ import GeneratedLean.VDec.ProtoV5Core07Decomp
 import GeneratedLean.VDec.ProtoV5Core08Decomp
 import GeneratedLean.VDec.ProtoV5Core09Decomp
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.ConsumerBridges
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal-core::curve` Leaf Verification (`LibsignalBinary.Proofs.Protocol.CoreCurve`)
@@ -57,6 +58,7 @@ open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto ( EdPointRep ProtocolExtCrypto )
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.ConsumerBridges (x25519_clampScalarBytes)
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 private theorem veneers_of_no_veneers {ctx : SepProp} {atom : AtomSep.ObjLink.CodeAtom}
     {pl : LinkPlacement} (hno : ∀ off, pl.veneerAt atom.id off = none) :

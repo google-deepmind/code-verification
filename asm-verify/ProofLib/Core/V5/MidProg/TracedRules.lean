@@ -237,6 +237,14 @@ theorem effStep_rawVarTime {Prop_ : Type} (T : TracedArch Prop_) (id : RawId)
             else
               L.sepConj (L.ptsTo a .full bs)
                 (L.sepImp (L.ptsTo a .full newBs) (k (old :: env) tr1)))
+  | .loadExcl w _ord addr =>
+      let a := (envGet env addr).as64
+      effStep T (.memRead a w) tr fun tr' =>
+        L.sepExistsT fun dq : AtomSep.Dfrac =>
+          L.sepExistsT fun bs : List (BitVec 8) =>
+            L.sepConj (L.pure (bs.length = w.bytes))
+              (L.sepConj (L.ptsTo a dq bs)
+                (L.sepImp (L.ptsTo a dq bs) (k (Val.decodeLE w bs :: env) tr')))
   | .storeExcl w _ord addr val =>
       let a := (envGet env addr).as64
       let v := envGet env val
@@ -496,6 +504,13 @@ theorem wpTracedOp_mono {Prop_ : Type} {T : TracedArch Prop_}
       · exact effStep_mono fun tr2 => IpmLogic.sepConj_mono_right _
           (IpmLogic.sepImp_mono (L.entails_refl _) (hk _ tr2))
       · exact IpmLogic.sepConj_mono_right _ (IpmLogic.sepImp_mono (L.entails_refl _) (hk _ tr1))
+  | loadExcl w ord addr =>
+      dsimp only [wpTracedOp]
+      refine effStep_mono fun tr' => L.sepExistsT_elim fun dq => L.sepExistsT_elim fun bs => ?_
+      refine L.entails_trans ?_ (L.sepExistsT_intro _ dq)
+      refine L.entails_trans ?_ (L.sepExistsT_intro _ bs)
+      exact IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _
+        (IpmLogic.sepImp_mono (L.entails_refl _) (hk _ tr')))
   | storeExcl w ord addr val =>
       dsimp only [wpTracedOp]
       refine L.sepExistsT_elim fun fuel => L.entails_trans ?_ (L.sepExistsT_intro _ fuel)
@@ -1129,6 +1144,17 @@ theorem wpTracedOp_frame_l {Prop_ : Type} {T : TracedArch Prop_}
         refine IpmLogic.sepConj_mono_right _ (L.sepImp_intro ?_)
         rw [L.sepConj_assoc]
         exact IpmLogic.sepConj_mono_right R (IpmLogic.sepImp_mp _ _)
+  | loadExcl w ord addr =>
+      dsimp only [wpTracedOp]
+      refine L.entails_trans (effStep_frame_l R) (effStep_mono fun tr' => ?_)
+      rw [L.sepConj_comm R, IpmLogic.sepExistsT_sepConj_left]
+      refine L.sepExistsT_elim fun dq => L.entails_trans ?_ (L.sepExistsT_intro _ dq)
+      rw [IpmLogic.sepExistsT_sepConj_left]
+      refine L.sepExistsT_elim fun bs => L.entails_trans ?_ (L.sepExistsT_intro _ bs)
+      rw [L.sepConj_assoc, L.sepConj_assoc]
+      refine IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ (L.sepImp_intro ?_))
+      rw [L.sepConj_comm _ R, L.sepConj_assoc]
+      exact IpmLogic.sepConj_mono_right R (IpmLogic.sepImp_mp _ _)
   | storeExcl w ord addr val =>
       dsimp only [wpTracedOp]
       rw [L.sepConj_comm R, IpmLogic.sepExistsT_sepConj_left]

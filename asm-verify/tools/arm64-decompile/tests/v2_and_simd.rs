@@ -746,3 +746,83 @@ fn cli_list_inspect_and_actionable_diagnostics() {
         cold_stderr
     );
 }
+
+#[test]
+fn v2_cross_block_ldaxr_stlxr_emits_excl_mon_hint() {
+    // Cross-block LL/SC compare-and-decrement loop:
+    //   blk0: ldr w10, [x0, #0xe0]; cbz w10, ret_zero
+    //   blk1: add x8, x0, #0xe0
+    //   blk2: ldaxr w9, [x8]; cmp w9, w10; b.ne clrex_blk
+    //   blk3: sub w10, w10, #1; stlxr w11, w10, [x8]; cbnz w11, retry_zero
+    //   ...
+    let insns: &[u32] = &[
+        0xb940e00a, // ldr w10, [x0, #0xe0]
+        0x3400024a, // cbz w10, +0x4c
+        0x91038008, // add x8, x0, #0xe0
+        0x885ffd09, // ldaxr w9, [x8]
+        0x6b0a013f, // cmp w9, w10
+        0x54000121, // b.ne +0x38
+        0x5100054a, // sub w10, w10, #1
+        0x880bfd0a, // stlxr w11, w10, [x8]
+        0x3500012b, // cbnz w11, +0x44
+        0x52800020, // mov w0, #1
+        0x37000140, // tbnz w0, #0, +0x50
+        0x2a0903ea, // mov w10, w9
+        0x35fffee9, // cbnz w9, +0xc
+        0x14000007, // b +0x50
+        0x2a1f03e0, // mov w0, wzr
+        0xd5033f5f, // clrex
+        0x17fffffa, // b +0x28
+        0x2a1f03e0, // mov w0, wzr
+        0x17fffff8, // b +0x28
+        0x2a1f03e0, // mov w0, wzr
+        0xd65f03c0, // ret
+    ];
+    let byte_lits: Vec<String> = insns
+        .iter()
+        .flat_map(|w| w.to_le_bytes().into_iter().map(|b| format!("0x{:02x}#8", b)))
+        .collect();
+    let dir = TestDir::new("v2_excl_mon");
+    let atoms_path = dir.path().join("WidgetAtoms.lean");
+    let out_path = dir.path().join("WidgetClaimDecomp.lean");
+    fs::write(
+        &atoms_path,
+        format!(
+            "def widgetClaimAtom : CodeAtom := {{\n  id := ⟨\"widget\", 0⟩\n  align := 4\n  bytes := [{}]\n  relocs := []\n}}\n",
+            byte_lits.join(", ")
+        ),
+    )
+    .unwrap();
+
+    let st = Command::new(bin_exe())
+        .args([
+            "--v2",
+            "--no-dwarf",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            "widgetClaimAtom",
+            "--fn-name",
+            "widgetClaim",
+            "--args",
+            "x0",
+            "--ret",
+            "x0",
+            "--out",
+            out_path.to_str().unwrap(),
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        st.status.success(),
+        "arm64-decompile --v2 failed:\n{}",
+        String::from_utf8_lossy(&st.stderr)
+    );
+    let emitted = fs::read_to_string(&out_path).unwrap();
+    assert!(
+        emitted.contains("exclMon := some (1, .W32)"),
+        "expected cross-block exclMon hint for STLXR block, got:\n{}",
+        emitted
+    );
+}

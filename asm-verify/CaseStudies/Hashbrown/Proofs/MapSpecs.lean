@@ -21,7 +21,7 @@ points so `Phase 2` (`New`, `Len`, `IsEmpty`, `Clear`, `ContainsKey`, `Get`, `Re
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown
 
@@ -30,7 +30,7 @@ open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
 
 /-- `hashbrown_new()` (`x8 = mapPtr`): writes an unallocated empty `U64MapOwn` at `mapPtr`. -/
-def hbNewSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64) : AbiSpec where
+@[expose] def hbNewSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
     ⌜rb.x8 = mapPtr ∧ mapPtr ≠ 0#64 ∧ mapPtr.toNat % 8 = 0 ∧ mapPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
@@ -39,7 +39,7 @@ def hbNewSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64) : Abi
     U64MapOwn block mapPtr [] []
 
 /-- `hashbrown_len(&map)` (`x0 = mapPtr`): returns `m.length` in `x0`. -/
-def hbLenSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+@[expose] def hbLenSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -48,7 +48,7 @@ def hbLenSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
     ⌜rb'.x0 = BitVec.ofNat 64 m.length⌝ ∗ U64MapOwn block mapPtr entries m
 
 /-- `hashbrown_is_empty(&map)` (`x0 = mapPtr`): returns `1` if `m.isEmpty` else `0` in `x0`. -/
-def hbIsEmptySpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+@[expose] def hbIsEmptySpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -59,7 +59,7 @@ def hbIsEmptySpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
 /-- `hashbrown_clear(&mut map)` (`x0 = mapPtr`): erases all elements (`m' = []`), preserving
     `entries.length` (`liveTableCost`) and never increasing `.deleted` tombstones (when `items = 0`,
     `RawTable::clear` returns early without `memset`). -/
-def hbClearSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+@[expose] def hbClearSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 64
   pre := fun rb =>
@@ -72,7 +72,7 @@ def hbClearSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
 
 /-- `hashbrown_contains_key(&map, k)` (`x0 = mapPtr`, `x1 = k`): returns `1` if `k` is in `m`
     else `0` in `x0`. -/
-def hbContainsKeySpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
+@[expose] def hbContainsKeySpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -83,7 +83,7 @@ def hbContainsKeySpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec
 
 /-- `hashbrown_get(&map, k)` (`x0 = mapPtr`, `x1 = k`): returns `(1, v)` if `cliMapLookup k m = some v`
     or `(0, _)` if `none`. -/
-def hbGetSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
+@[expose] def hbGetSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -97,7 +97,7 @@ def hbGetSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
 /-- `hashbrown_remove(&mut map, k)` (`x0 = mapPtr`, `x1 = k`): erases `k` from `m`, preserving
     `entries.length` (`liveTableCost`) and adding at most `1` `.deleted` tombstone iff `k` was
     present in `m` (`0` tombstones added when `k` was absent). -/
-def hbRemoveSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
+@[expose] def hbRemoveSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
     (entries : List Pure.BucketEntry) (m : CliMap) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -114,7 +114,7 @@ def hbRemoveSpec (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
 
 /-- `hashbrown_drop(map)` (`x0 = mapPtr`): frees any allocated backing table into `ta.Pool` and
     leaves `ptsToUninit mapPtr 32`. -/
-def hbDropSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def hbDropSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
     (mapPtr : BitVec 64) (entries : List Pure.BucketEntry) (m : CliMap)
     (netBudget liveUsed : Nat) (sc : Bool) (freeStackNeed : Nat) : AbiSpec where
   stackNeed := 64 + freeStackNeed
@@ -128,7 +128,7 @@ def hbDropSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec
 
 /-- `hashbrown_with_capacity(cap)` (`x0 = cap`, `x8 = mapPtr`, `cap.toNat ≤ 4096`): initializes an
     empty `U64MapOwn` with `capacityToBuckets cap.toNat` buckets (`0` tombstones). -/
-def hbWithCapacitySpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def hbWithCapacitySpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
     (mapPtr cap : BitVec 64) (netBudget liveUsed : Nat) (sc : Bool) (mallocStackNeed : Nat) :
     AbiSpec where
   stackNeed := 128 + mallocStackNeed
@@ -158,7 +158,7 @@ def hbWithCapacitySpec (pool : Nat → Nat → Nat → Bool → SepProp) (block 
       `entries.length ≤ 2 ^ 29` (`2 * entries.length ≤ 2 ^ 30`) and
       `liveUsed + Pure.tableAllocCost (Pure.tableAllocBytes (2 * entries.length)) ≤ netBudget`;
     - otherwise (`growthLeft > 0` or `rehash_in_place`): `liveUsed ≤ netBudget`. -/
-def InsertBudgetOk (entries : List Pure.BucketEntry) (_k : BitVec 64) (_m : CliMap)
+@[expose] def InsertBudgetOk (entries : List Pure.BucketEntry) (_k : BitVec 64) (_m : CliMap)
     (netBudget liveUsed : Nat) : Prop :=
   liveTableCost entries ≤ liveUsed ∧
   liveUsed ≤ netBudget ∧
@@ -172,7 +172,7 @@ def InsertBudgetOk (entries : List Pure.BucketEntry) (_k : BitVec 64) (_m : CliM
 /-- `hashbrown_insert(&mut map, k, v)` (`x0 = mapPtr`, `x1 = k`, `x2 = v`): inserts or overwrites
     `(k, v)` in `m`, never increasing `.deleted` tombstone count (`entries'.countP isDeleted ≤
     entries.countP isDeleted`), and updating `ta.Pool`'s `liveUsed` and `liveTableCount`. -/
-def hbInsertSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def hbInsertSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitVec 64 → Nat → SepProp)
     (mapPtr k v : BitVec 64) (entries : List Pure.BucketEntry) (m : CliMap)
     (netBudget liveUsed : Nat) (sc : Bool) (mallocStackNeed freeStackNeed : Nat) : AbiSpec where
   stackNeed := 256 + Nat.max mallocStackNeed freeStackNeed

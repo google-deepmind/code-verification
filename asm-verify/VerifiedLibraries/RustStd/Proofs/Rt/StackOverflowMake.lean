@@ -17,10 +17,9 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.Getauxval
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Mmap
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Mprotect
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
 import VerifiedLibraries.RustStd.Proofs.Rt.StackOverflowMakeV4
 
@@ -113,7 +112,8 @@ abbrev altStackTotalPgLen (auxPairs : List (BitVec 64 × BitVec 64)) : Nat :=
       sigAltStackOwn { sp := base + 4096#64, size := stackSz, ssFlags := 0#32 } ∗
       protNoneRange base 4096 ∗
       ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
-      anonRange base pgLen
+      anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 @[expose] def makeHandlerMainSpec (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
     (dqNeed dqPage dqLibc dqAuxv : Dfrac)
@@ -153,7 +153,8 @@ abbrev altStackTotalPgLen (auxPairs : List (BitVec 64 × BitVec 64)) : Nat :=
       sigAltStackOwn { sp := base + 4096#64, size := stackSz, ssFlags := 0#32 } ∗
       protNoneRange base 4096 ∗
       ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
-      anonRange base pgLen
+      anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 theorem makeHandlerMainSpecAt_gib64 (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
     (dqNeed dqPage dqLibc dqAuxv : Dfrac)
@@ -536,7 +537,8 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
           ∃ₛ base : BitVec 64,
             ⌜rets = [.int .w64 base] ∧ MMAP_MIN_ADDR ≤ base.toNat ∧
               base.toNat % PAGE_SIZE = 0 ∧ base.toNat + pg ≤ USER_VA_LIMIT⌝ ∗
-            ptsToUninit base pg ∗ anonRange base pg
+            ptsToUninit base pg ∗ anonRange base pg ∗
+            mappedPageRange (base.toNat / PAGE_SIZE) (pg / PAGE_SIZE)
       | _ => ⌜False⌝
   }
   let mprotectV4 : V4CallSpec SepProp := {
@@ -548,7 +550,8 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
           ⌜x0.toNat % PAGE_SIZE = 0 ∧ 0 < x1.toNat ∧
             x0.toNat + pg ≤ USER_VA_LIMIT ∧ x2.truncate 32 = 0#32⌝ ∗
           ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-          ptsToUninit x0 pg
+          ptsToUninit x0 pg ∗
+          anonRange x0 pg
       | _ => ⌜False⌝,
     post := fun args rets =>
       match args with
@@ -556,7 +559,8 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
           let pg := Arm64.pageAlignUp x1.toNat
           ⌜rets = [.int .w64 0#64]⌝ ∗
           ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-          protNoneRange x0 pg
+          protNoneRange x0 pg ∗
+          anonRange x0 pg
       | _ => ⌜False⌝
   }
   let envCtx : Arm64EnvCtx := {
@@ -727,7 +731,8 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
         sigAltStackOwn { sp := base + 4096#64, size := stackSz, ssFlags := 0#32 } ∗
         protNoneRange base 4096 ∗
         ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
-        anonRange base pgLen
+        anonRange base pgLen ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
   }
   have hBase := abiCallOk_of_abiLowerSoundTermNoTpidrWithMin (spec := v4Spec) hLower fun args ab hAb => by
     obtain ⟨hAb0Ne, hAb0Nw⟩ := makeHandler_ab_facts hAb
@@ -954,11 +959,17 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
               have heq_len : 4096 + (pgLen - 4096) = pgLen := by omega
               conv => lhs; rw [← heq_len]
               exact ptsToUninit_add (by have hlim_val : USER_VA_LIMIT = 2 ^ 48 := rfl; omega)
-            rw [hsplit_pg]
+            have hsplit_anon : anonRange base pgLen =
+                (anonRange base 4096 ∗ anonRange (base + 4096#64) (pgLen - 4096)) := by
+              have heq_len : 4096 + (pgLen - 4096) = pgLen := by omega
+              conv => lhs; rw [← heq_len]
+              exact anonRange_add (by have hlim_val : USER_VA_LIMIT = 2 ^ 48 := rfl; omega)
+            rw [hsplit_pg, hsplit_anon]
             -- Call 3: mprotect(base, 4096, 0)
             refine Entails.trans (by
               sep_perm : _ ⊢
-                (ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗ ptsToUninit base 4096) ∗ _) ?_
+                (ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗ ptsToUninit base 4096 ∗
+                  anonRange base 4096) ∗ _) ?_
             refine Entails.trans (sepConj_mono_left _ (by
               dsimp only [mprotectV4]
               have hpg4096 : Arm64.pageAlignUp (4096#64 : BitVec 64).toNat = 4096 := by decide
@@ -974,6 +985,9 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
             refine Entails.trans (by sep_perm : _ ⊢ ⌜retMprot = [.int .w64 0#64]⌝ ∗ _) ?_
             refine pure_sepConj_elim_left fun hRetMprot => ?_
             subst hRetMprot
+            refine Entails.trans (by
+              sep_perm : _ ⊢ (anonRange base 4096 ∗ anonRange (base + 4096#64) (pgLen - 4096)) ∗ _) ?_
+            rw [← hsplit_anon]
             apply wpOps_pure_eq (.int .w32 0#32) rfl
             apply wpOps_pure_eq (.int .w32 0#32) rfl
             apply wpOps_pure_eq (.bool false) rfl

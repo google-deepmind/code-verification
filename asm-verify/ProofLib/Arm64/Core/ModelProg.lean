@@ -12,6 +12,7 @@ module
 public import ProofLib.Arm64.Core.World
 public import ProofLib.Core.ModelCore
 public import ProofLib.Core.Logic.CoreGeneric
+public import ProofLib.Arm64.Process.MtCompat
 import ProofLib.Arm64.Core.Model
 import ProofLib.Core.LinuxMemHelpers
 
@@ -22,15 +23,18 @@ import ProofLib.Core.LinuxMemHelpers
   `ProofLib.Logic.Core`).
 - **Purpose**: Instantiates the architecture-neutral `LinuxModelArch` / `ExecAtRawCore` /
   `ReachesRawCore` engine over an arbitrary `prog : Arm64.Program` sharing the exact same
-  `WorldUR` (`arm64LinuxCpuView`) as `Program.pureMem`:
-  1. `arm64MachineWithProg`, `arm64ModelArchProg`, and `elf_loadState_adequacy_prog_raw_at`.
-  2. `SafeRunTraceCore.lift_stepRel`, `execAtRawCore_lift_prog`, and `reachesRawCore_lift_prog`
-     (lifting `Reaches` / `ExecAt` across any `prog` agreeing with `Program.pureMem` on all
-     non-`.Exception` states, as well as `onExit` monotonicity).
-  3. `reachesRaw_prog_of_stepReaches_frag` and the concrete range-footprint bridges
-     (`reachesRaw_prog_of_stepReaches_bupd`, `reachesRaw_prog_step_mprotect_rw_to_rx`,
-     `reachesRaw_prog_of_pure_stepReaches`) for lifting raw `StepReaches prog` transitions
-     (such as `mprotect(RW → RX)` or zero-syscall pure functions) into `ReachesProg`.
+  `WorldUR` (`arm64LinuxCpuView`) and exclusive-monitor tracking (`arm64ExclMonReady prog` /
+  `arm64ExclMonNext prog`) as `Program.pureMem`:
+  1. `arm64MachineWithProg`, `arm64ModelArchProg`, `elf_loadState_adequacy_prog_raw_at`, and
+     unconditional `MtState` adequacy (`adequacy_mt_processRunsTo_prog_raw`,
+     `adequacy_mt_processRunsTo_prog_oom_raw`, `elf_loadState_adequacy_mt_prog_raw_at`) for
+     `prog.threading = .singleThread`.
+  2. `safeRunTraceMonCore_lift_stepRel`, `safeRunOomOrMonCore_lift_stepRel`, `execAtRaw_prog_lift`,
+     and `reachesRaw_prog_lift` (lifting `Reaches` / `ExecAt` across any `prog` agreeing with
+     `Program.pureMem` on all non-`.Exception` states, as well as `onExit` monotonicity).
+  3. `reachesRaw_prog_of_stepReaches_frag`, `reachesRaw_prog_of_stepReaches_bupd`, and
+     `reachesRaw_prog_of_stepReaches_bupd_noLlsc` for lifting raw `MonStepReachesTrace prog`
+     (or `StepReaches prog` + `NoLlscStore`) transitions into `ReachesProg`.
 -/
 
 set_option autoImplicit false
@@ -60,9 +64,9 @@ private theorem option_op_none_right {M : Type} [Iris.ORA M] (x : Option M) : x 
 
 /-! ## 1. `LinuxModelArch` Parameterized by Arbitrary `prog : Arm64.Program` -/
 
-/-- `arm64Machine` with `defaultProg` overridden to an arbitrary `prog : Arm64.Program`. -/
+/-- `singleArm64Machine` with `defaultProg` overridden to an arbitrary `prog : Arm64.Program`. -/
 abbrev arm64MachineWithProg (prog : Program) : AsmCore.Process.Machine :=
-  { arm64Machine with defaultProg := prog }
+  { singleArm64Machine with defaultProg := prog }
 
 /-- Operational laws for `arm64MachineWithProg prog` (identical to `arm64MachineOpLaws`). -/
 def arm64MachineOpLawsProg (prog : Program) : MachineOpLaws (arm64MachineWithProg prog) where
@@ -95,6 +99,8 @@ def arm64MachineOpLawsProg (prog : Program) : MachineOpLaws (arm64MachineWithPro
   view := arm64LinuxCpuView
   statePc := fun s => s.pc
   stateDit := fun s => s.dit
+  exclMonReady := arm64ExclMonReady prog
+  exclMonNext := arm64ExclMonNext prog
   opLaws := arm64MachineOpLawsProg prog
   step_exists_of_running := fun h => hstep _ h
 
@@ -107,21 +113,158 @@ abbrev ExecAtRawProg (prog : Program)
 /-- ELF initial-state adequacy for an arbitrary `prog : Program` at VA granularity `g`. -/
 theorem elf_loadState_adequacy_prog_raw_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
-    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
-    (hexec : ownFrag (fullStateFragAtCore arm64LinuxCpuView g s0) ⊢ ExecAtRawProg prog hstep onExit img.entry) :
-    Arm64.Process.ProcessRunsTo prog s0 onExit oom := by
+    (hload : img.loadState inputs cpu = .ok s0)
+    (hexec : ownFrag (fullStateFragAtCore arm64LinuxCpuView g s0) ⊢ ExecAtRawProg prog hstep onExit img.entry)
+    (hmon : ExclMonOptRel false (fullStateFragAtCore arm64LinuxCpuView g s0).exclMon := by first | assumption | trivial) :
+    Arm64.Process.SingleProcessRunsTo prog s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_raw_core (arm64ModelArchProg prog hstep)
     hrun hpc (loadState_userVaMapped htop hload) ?_ hexec (loadState_sigStateInv hrlim hload)
-    (loadState_fpcr hload)
+    ⟨loadState_fpcr hload, loadState_pendingMovprfx hload⟩ hmon
   refine machineRelProp_fullStateFragAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (fun a _ => by change 5 ≤ (s0.icache a).rank; rw [loadState_icache hload]; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs]; rfl
+  · rw [hfs]; rfl
+  · rw [hfs]; rfl
+
+/-- Unconditional multi-threaded lifting of monitored trace safety (`SafeRunTraceMonCore`) for any
+    `prog : Program` with `prog.threading = .singleThread` to
+    `ProcessRunsTo prog (MtState.ofSingle s0) onExit oom`, with zero `ExclMonReady` side-condition. -/
+theorem safeRunTraceMon_to_mt_processRunsTo_prog {prog : Program}
+    (hallow : prog.threading = .singleThread)
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMonCore (fun u : State => u.status) (fun u : State => u.os) (Step prog)
+      (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit (fun _ _ _ => False) false tr0 s0) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit oom := by
+  have hmon : ∀ (mon : Bool) (trS : List State) (s : State) (effTr : List Effect),
+      SafeRunTraceMonCore (fun u : State => u.status) (fun u : State => u.os) (Step prog)
+        (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit (fun _ _ _ => False) mon trS s →
+      MonStepReachesTrace prog
+        (fun _ sf _ => ∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out)
+        mon s effTr := by
+    intro mon trS s effTr hs
+    induction hs generalizing effTr with
+    | exited hst hout => exact .here ⟨_, Or.inl ⟨_, hst, rfl⟩, hout⟩
+    | signaled hst hout => exact .here ⟨_, Or.inr ⟨_, hst, rfl⟩, hout⟩
+    | stop _ hstop => exact False.elim hstop
+    | step hrun hready hprog _ ih =>
+      exact .step hrun hready hprog fun s' hs' => ih s' hs' _
+  exact mon_to_mt_stepReachesTrace_prog hallow (hmon false tr0 s0 [] h)
+    (fun _ s ms _ his ⟨out, hterm, hout⟩ =>
+      Or.inl ⟨out, (terminatedOutcome_of_isSingle his.1).mpr hterm, hout, trivial⟩)
+
+/-- Unconditional multi-threaded lifting of monitored OOM-tolerant safety (`SafeRunOomOrMonCore`)
+    for any `prog : Program` with `prog.threading = .singleThread` to
+    `ProcessRunsTo prog (MtState.ofSingle s0) onExit (fun _ => True)`, with zero `ExclMonReady`
+    side-condition. -/
+theorem safeRunOomOrMon_to_mt_processRunsTo_oom_prog {prog : Program}
+    (hallow : prog.threading = .singleThread)
+    {onExit : ProcessOutcome → Prop} {s0 : State}
+    (h : SafeRunOomOrMonCore (fun u : State => u.status) (fun u : State => u.os) (Step prog)
+      (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit (fun _ _ => False) false s0) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit (fun _ => True) := by
+  have hmon : ∀ (mon : Bool) (s : State) (effTr : List Effect),
+      SafeRunOomOrMonCore (fun u : State => u.status) (fun u : State => u.os) (Step prog)
+        (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit (fun _ _ => False) mon s →
+      MonStepReachesTrace prog
+        (fun _ sf _ => (∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out) ∨
+          sf.status = .OutOfMemory)
+        mon s effTr := by
+    intro mon s effTr hs
+    induction hs generalizing effTr with
+    | exited hst hout => exact .here (Or.inl ⟨_, Or.inl ⟨_, hst, rfl⟩, hout⟩)
+    | signaled hst hout => exact .here (Or.inl ⟨_, Or.inr ⟨_, hst, rfl⟩, hout⟩)
+    | oom hst => exact .here (Or.inr hst)
+    | stop _ hstop => exact False.elim hstop
+    | step hrun hready hprog _ ih =>
+      exact .step hrun hready hprog fun s' hs' => ih s' hs' _
+  exact mon_to_mt_stepReachesTrace_prog hallow (hmon false s0 [] h)
+    (fun _ s ms _ his hd => by
+      rcases hd with ⟨out, hterm, hout⟩ | hoom
+      · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his.1).mpr hterm, hout, trivial⟩
+      · exact Or.inr ⟨(procStatus_of_isSingle his.1).trans hoom, trivial⟩)
+
+/-- Unconditional multi-threaded adequacy (`ProcessRunsTo prog (MtState.ofSingle s0) onExit oom`)
+    for any `prog : Program` with `prog.threading = .singleThread`, with zero `ExclMonReady`
+    side-condition. -/
+theorem adequacy_mt_processRunsTo_prog_raw (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (hallow : prog.threading = .singleThread)
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : ownFrag f0 ⊢ ExecAtRawProg prog hstep onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit oom :=
+  safeRunTraceMon_to_mt_processRunsTo_prog hallow
+    (adequacy_safeRunTraceMon_raw_core (arm64ModelArchProg prog hstep) (onStop := fun _ => False)
+      hrun hpc hva hrel (Iris.BI.sep_elim_left.trans hexec) hsig ⟨hinv, hmov⟩ hmon hhw)
+
+/-- Unconditional multi-threaded OOM-tolerant adequacy
+    (`ProcessRunsTo prog (MtState.ofSingle s0) onExit (fun _ => True)`) for any `prog : Program`
+    with `prog.threading = .singleThread`, with zero `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processRunsTo_prog_oom_raw (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (hallow : prog.threading = .singleThread)
+    {onExit : ProcessOutcome → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0) ⊢ ExecAtRawProg prog hstep onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit (fun _ => True) :=
+  safeRunOomOrMon_to_mt_processRunsTo_oom_prog hallow
+    (adequacy_safeRunOomOrMon_raw_core (arm64ModelArchProg prog hstep)
+      hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw)
+
+/-- ELF initial-state unconditional multi-threaded adequacy for any `prog : Program` with
+    `prog.threading = .singleThread` at VA granularity `g`, with zero `ExclMonReady` side-condition. -/
+theorem elf_loadState_adequacy_mt_prog_raw_at (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (hallow : prog.threading = .singleThread)
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs cpu = .ok s0)
+    (hexec : ownFrag (fullStateFragAtCore arm64LinuxCpuView g s0) ⊢ ExecAtRawProg prog hstep onExit img.entry)
+    (hmon : ExclMonOptRel false (fullStateFragAtCore arm64LinuxCpuView g s0).exclMon := by first | assumption | trivial) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit oom := by
+  obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
+  refine adequacy_mt_processRunsTo_prog_raw prog hstep hallow
+    hrun hpc (loadState_userVaMapped htop hload) ?_ hexec (loadState_sigStateInv hrlim hload)
+    (loadState_fpcr hload) hmon (loadState_pendingMovprfx hload)
+  refine machineRelProp_fullStateFragAt g ?_ ?_ ?_ ?_ ?_ ?_
+    (by rw [hfs]; exact initFsState_cwd inputs)
+    (by rw [hfs]; exact initFsState_umask inputs)
+    (fun a _ => by change 5 ≤ (s0.icache a).rank; rw [loadState_icache hload]; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -133,22 +276,59 @@ theorem elf_loadState_adequacy_prog_raw_at (prog : Program)
     initializing the inode-backed filesystem tree (`fragFsTreeCore`). -/
 theorem elf_loadState_adequacy_prog_fsTree_raw_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
-    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : ownFrag (fullStateFragTreeAtCore arm64LinuxCpuView g s0) ⊢
-      ExecAtRawProg prog hstep onExit img.entry) :
-    Arm64.Process.ProcessRunsTo prog s0 onExit oom := by
+      ExecAtRawProg prog hstep onExit img.entry)
+    (hmon : ExclMonOptRel false (fullStateFragTreeAtCore arm64LinuxCpuView g s0).exclMon := by
+      first | assumption | (rw [fullStateFragTreeAtCore_eq_struct]; trivial) | trivial) :
+    Arm64.Process.SingleProcessRunsTo prog s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_raw_core (arm64ModelArchProg prog hstep)
     hrun hpc (loadState_userVaMapped htop hload) ?_ hexec (loadState_sigStateInv hrlim hload)
-    (loadState_fpcr hload)
+    ⟨loadState_fpcr hload, loadState_pendingMovprfx hload⟩ hmon
+    (hhw := by rw [fullStateFragTreeAtCore_eq_struct]; exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩)
   refine machineRelProp_fullStateFragTreeAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (fun a _ => by change 5 ≤ (s0.icache a).rank; rw [loadState_icache hload]; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs, initFsState_fds]; rfl
+  · rw [hfs]; rfl
+  · rw [hfs]; rfl
+  · rw [hfs]; rfl
+
+/-- ELF initial-state unconditional multi-threaded adequacy for any `prog : Program` with
+    `prog.threading = .singleThread` at VA granularity `g`, initializing the inode-backed
+    filesystem tree (`fragFsTreeCore`), with zero `ExclMonReady` side-condition. -/
+theorem elf_loadState_adequacy_mt_prog_fsTree_raw_at (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (hallow : prog.threading = .singleThread)
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs cpu = .ok s0)
+    (hexec : ownFrag (fullStateFragTreeAtCore arm64LinuxCpuView g s0) ⊢
+      ExecAtRawProg prog hstep onExit img.entry)
+    (hmon : ExclMonOptRel false (fullStateFragTreeAtCore arm64LinuxCpuView g s0).exclMon := by
+      first | assumption | (rw [fullStateFragTreeAtCore_eq_struct]; trivial) | trivial) :
+    Arm64.Process.ProcessRunsTo prog (MtState.ofSingle s0) onExit oom := by
+  obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
+  refine adequacy_mt_processRunsTo_prog_raw prog hstep hallow
+    hrun hpc (loadState_userVaMapped htop hload) ?_ hexec (loadState_sigStateInv hrlim hload)
+    (loadState_fpcr hload) hmon (loadState_pendingMovprfx hload)
+    (hhw := by rw [fullStateFragTreeAtCore_eq_struct]; exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩)
+  refine machineRelProp_fullStateFragTreeAt g ?_ ?_ ?_ ?_ ?_ ?_
+    (by rw [hfs]; exact initFsState_cwd inputs)
+    (by rw [hfs]; exact initFsState_umask inputs)
+    (fun a _ => by change 5 ≤ (s0.icache a).rank; rw [loadState_icache hload]; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -245,6 +425,80 @@ theorem safeRunOomOrCore_lift_stepRel {step1 step2 : State → State → Prop}
       fun s1 hs1 => stepRel_noExc_of_safeRunOomOr (hnext s1 hs1)
     exact .step hrun (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
 
+private theorem stepRel_noExc_of_safeRunTraceMon
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s) :
+    ∀ msg, statusOf s ≠ .Exception msg := by
+  intro msg hmsg
+  cases h with
+  | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ =>
+    rw [hmsg] at hst; cases hst
+
+/-- Lift a monitored `SafeRunTraceMonCore` derivation from `step1` to `step2` whenever `step2` is
+    total on `.Running` states and agrees with `step1` whenever all `step1`-successors are
+    non-`.Exception`. -/
+theorem safeRunTraceMonCore_lift_stepRel
+    {step1 step2 : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
+    (hexit : ∀ out, onExit1 out → onExit2 out)
+    (hagree : ∀ s,
+      (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', step2 s s' → step1 s s')
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1 onStop mon tr s) :
+    SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2 onStop mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | stop hrun hstop => exact .stop hrun hstop
+  | @step mon tr s hrun hmon _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunTraceMon (hnext s1 hs1)
+    exact .step hrun hmon (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
+
+private theorem stepRel_noExc_of_safeRunOomOrMon {statusOf : State → ExecStatus}
+    {osOf : State → LinuxOsState} {stepRel : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {mon : Bool} {s : State}
+    (h : SafeRunOomOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop mon s) :
+    ∀ msg, statusOf s ≠ .Exception msg := by
+  cases h with
+  | exited hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | signaled hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | oom hst => intro msg heq; rw [hst] at heq; cases heq
+  | stop hrun _ => intro msg heq; rw [hrun] at heq; cases heq
+  | step hrun _ _ _ => intro msg heq; rw [hrun] at heq; cases heq
+
+/-- Lift monitored `SafeRunOomOrMonCore` across any `step2` that agrees with `step1` on all
+    non-`.Exception` states, simultaneously weakening `onExit1` to `onExit2`. -/
+theorem safeRunOomOrMonCore_lift_stepRel {step1 step2 : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
+    (hexit : ∀ out, onExit1 out → onExit2 out)
+    (hagree : ∀ s,
+      (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', step2 s s' → step1 s s')
+    {mon : Bool} {s : State}
+    (h : SafeRunOomOrMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1 onOomStop mon s) :
+    SafeRunOomOrMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2 onOomStop mon s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | @step mon s hrun hmon _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunOomOrMon (hnext s1 hs1)
+    exact .step hrun hmon (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
+
 private theorem stepRel_noExc_of_safeRunOomInvOr {statusOf : State → ExecStatus}
     {osOf : State → LinuxOsState} {stepRel : State → State → Prop}
     {onExit : ProcessOutcome → Prop} {onOomStop onOom : State → Prop} {s : State}
@@ -279,41 +533,43 @@ theorem safeRunOomInvOrCore_lift_stepRel {step1 step2 : State → State → Prop
       fun s1 hs1 => stepRel_noExc_of_safeRunOomInvOr (hnext s1 hs1)
     exact .step hrun (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
 
-private theorem stepRel_noExc_of_partialOomRun {step1 : State → State → Prop}
-    {onExit1 : ProcessOutcome → Prop} {s : State}
-    (h : PartialOomRunCore (fun u => u.status) (fun u => u.os) step1 onExit1 s) :
-    ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg := by
-  intro s1 hs1 msg heq
-  rcases h s1 (.step hs1 (.refl s1)) with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ | hst | ⟨hst, _⟩ <;>
-    (dsimp only at hst; rw [hst] at heq; cases heq)
+private theorem stepRel_noExc_of_safeRunOomInvOrMon {statusOf : State → ExecStatus}
+    {osOf : State → LinuxOsState} {stepRel : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop} {mon : Bool} {s : State}
+    (h : SafeRunOomInvOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop onOom mon s) :
+    ∀ msg, statusOf s ≠ .Exception msg := by
+  cases h with
+  | exited hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | signaled hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | oom hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | stop hrun _ => intro msg heq; rw [hrun] at heq; cases heq
+  | step hrun _ _ _ => intro msg heq; rw [hrun] at heq; cases heq
 
-private theorem partialOomRunCore_lift_stepRel {step1 step2 : State → State → Prop}
-    {onExit1 onExit2 : ProcessOutcome → Prop}
+/-- Lift monitored `SafeRunOomInvOrMonCore` across any `step2` that agrees with `step1` on all
+    non-`.Exception` states, simultaneously weakening `onExit1` to `onExit2`. -/
+theorem safeRunOomInvOrMonCore_lift_stepRel {step1 step2 : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop}
     (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
     (hexit : ∀ out, onExit1 out → onExit2 out)
     (hagree : ∀ s,
       (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
       ∀ s', step2 s s' → step1 s s')
-    {s : State}
-    (h : PartialOomRunCore (fun u => u.status) (fun u => u.os) step1 onExit1 s) :
-    PartialOomRunCore (fun u => u.status) (fun u => u.os) step2 onExit2 s := by
-  intro sf hsteps2
-  have hsteps1 : StepsRelCore step1 s sf := by
-    suffices ∀ a b, StepsRelCore step2 a b →
-        PartialOomRunCore (fun u => u.status) (fun u => u.os) step1 onExit1 a →
-        StepsRelCore step1 a b from this s sf hsteps2 h
-    intro a b hab
-    induction hab with
-    | refl _ => intro _; exact .refl _
-    | @step s1 s2 s3 hs12 _ ih =>
-      intro ha
-      have h12 : step1 s1 s2 := hagree s1 (stepRel_noExc_of_partialOomRun ha) s2 hs12
-      exact .step h12 (ih (fun sf' hrest => ha sf' (.step h12 hrest)))
-  rcases h sf hsteps1 with ⟨code, hst, ho⟩ | ⟨sig, hst, ho⟩ | hoom | ⟨hrun, _⟩
-  · exact Or.inl ⟨code, hst, hexit _ ho⟩
-  · exact Or.inr (Or.inl ⟨sig, hst, hexit _ ho⟩)
-  · exact Or.inr (Or.inr (Or.inl hoom))
-  · exact Or.inr (Or.inr (Or.inr ⟨hrun, hstep2 sf hrun⟩))
+    {mon : Bool} {s : State}
+    (h : SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1 onOomStop onOom mon s) :
+    SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2 onOomStop onOom mon s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => exact .stop hrun hstop
+  | @step mon s hrun hmon _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunOomInvOrMon (hnext s1 hs1)
+    exact .step hrun hmon (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
 
 private theorem stepRel_noExc_of_safeRunTraceOom {statusOf : State → ExecStatus}
     {osOf : State → LinuxOsState} {stepRel : State → State → Prop}
@@ -326,6 +582,26 @@ private theorem stepRel_noExc_of_safeRunTraceOom {statusOf : State → ExecStatu
   | oom hst => intro msg heq; rw [hst] at heq; cases heq
   | stop hrun _ => intro msg heq; rw [hrun] at heq; cases heq
   | step hrun _ _ => intro msg heq; rw [hrun] at heq; cases heq
+
+private theorem safeRunTraceOomCore_lift_stepRel_plain {step1 step2 : State → State → Prop}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onStop : StopPredCore State}
+    (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
+    (hexit : ∀ out, onExit1 out → onExit2 out)
+    (hagree : ∀ s,
+      (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', step2 s s' → step1 s s')
+    {tr : List State} {s : State}
+    (h : SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) step1 onExit1 onStop tr s) :
+    SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) step2 onExit2 onStop tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | @step tr s hrun _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunTraceOom (hnext s1 hs1)
+    exact .step hrun (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
 
 /-- Lift `SafeRunTraceOomCore` with `oomRelaxStopCore` across any `step2` that agrees with `step1`
     on all non-`.Exception` states, simultaneously weakening `onExit1` to `onExit2`. -/
@@ -351,12 +627,80 @@ theorem safeRunTraceOomCore_lift_stepRel {step1 step2 : State → State → Prop
     rcases hstop with hrel | hhor
     · rcases hrel with hst | hpart
       · exact Or.inl (Or.inl hst)
-      · exact Or.inl (Or.inr (partialOomRunCore_lift_stepRel hstep2 hexit hagree hpart))
+      · exact Or.inl (Or.inr fun H => safeRunTraceOomCore_lift_stepRel_plain hstep2 hexit hagree (hpart H))
     · exact Or.inr hhor
   | @step tr s hrun _ hnext ih =>
     have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
       fun s1 hs1 => stepRel_noExc_of_safeRunTraceOom (hnext s1 hs1)
     exact .step hrun (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
+
+private theorem stepRel_noExc_of_safeRunTraceOomMon {statusOf : State → ExecStatus}
+    {osOf : State → LinuxOsState} {stepRel : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceOomMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s) :
+    ∀ msg, statusOf s ≠ .Exception msg := by
+  cases h with
+  | exited hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | signaled hst _ => intro msg heq; rw [hst] at heq; cases heq
+  | oom hst => intro msg heq; rw [hst] at heq; cases heq
+  | stop hrun _ => intro msg heq; rw [hrun] at heq; cases heq
+  | step hrun _ _ _ => intro msg heq; rw [hrun] at heq; cases heq
+
+private theorem safeRunTraceOomMonCore_lift_stepRel_plain {step1 step2 : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
+    (hexit : ∀ out, onExit1 out → onExit2 out)
+    (hagree : ∀ s,
+      (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', step2 s s' → step1 s s')
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1 onStop mon tr s) :
+    SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2 onStop mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | @step mon tr s hrun hmon _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunTraceOomMon (hnext s1 hs1)
+    exact .step hrun hmon (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
+
+/-- Lift monitored `SafeRunTraceOomMonCore` with `oomRelaxStopMonCore` across any `step2` that
+    agrees with `step1` on all non-`.Exception` states, simultaneously weakening `onExit1` to
+    `onExit2`. -/
+theorem safeRunTraceOomMonCore_lift_stepRel {step1 step2 : State → State → Prop}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {horizon : Option Nat}
+    (hstep2 : ∀ s, s.status = .Running → ∃ s', step2 s s')
+    (hexit : ∀ out, onExit1 out → onExit2 out)
+    (hagree : ∀ s,
+      (∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', step2 s s' → step1 s s')
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1
+      (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) step1 monReady monNext onExit1 onStop) horizon) mon tr s) :
+    SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2
+      (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) step2 monReady monNext onExit2 onStop) horizon) mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst (hexit _ hout)
+  | signaled hst hout => exact .signaled hst (hexit _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop =>
+    refine .stop hrun ?_
+    rcases hstop with hrel | hhor
+    · rcases hrel with hst | hpart
+      · exact Or.inl (Or.inl hst)
+      · exact Or.inl (Or.inr fun H => safeRunTraceOomMonCore_lift_stepRel_plain hstep2 hexit hagree (hpart H))
+    · exact Or.inr hhor
+  | @step mon tr s hrun hmon _ hnext ih =>
+    have hnoexc : ∀ s1, step1 s s1 → ∀ msg, s1.status ≠ .Exception msg :=
+      fun s1 hs1 => stepRel_noExc_of_safeRunTraceOomMon (hnext s1 hs1)
+    exact .step hrun hmon (hstep2 s hrun) fun s' hs' => ih s' (hagree s hnoexc s' hs')
 
 /-- Lift `ExecAtRawCore` from `prog1` to `prog2` and weaken `onExit1` to `onExit2`. -/
 theorem execAtRaw_prog_lift {prog1 prog2 : Program}
@@ -375,63 +719,71 @@ theorem execAtRaw_prog_lift {prog1 prog2 : Program}
   refine Iris.BI.and_intro ?_ (Iris.BI.and_intro ?_ ?_)
   · unfold ExecAtStrictRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     have hb1 : Body1 ⊢
         iprop(⌜s.status = .Running ∧ s.pc = pc ∧ tr.getLast? = some s⌝ -∗
-          StateInterpTraceHCore arm64LinuxCpuView RegWidth box.val horizon tr s -∗
-          |==> ⌜SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog1)
-            onExit1 (addHorizonCore box.val horizon) tr s⌝) := by
+          StateInterpTraceHMonCore arm64LinuxCpuView RegWidth box.val horizon tr mon s -∗
+          |==> ⌜SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+            (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+            onExit1 (addHorizonMonCore box.val horizon) mon tr s⌝) := by
       have hs : Body1 ⊢ ExecAtStrictRawCore (arm64ModelArchProg prog1 hstep1) onExit1 pc :=
         Iris.BI.and_elim_l
       unfold ExecAtStrictRawCore at hs
-      exact (((hs.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim horizon)).trans
-        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+      exact ((((hs.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim horizon)).trans
+        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     have h1 :=
       ((Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl).trans
         (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl)).trans (Iris.BI.wand_elim .rfl)
-    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunTraceCore_lift_stepRel hstep2 hexit hagree)))
+    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunTraceMonCore_lift_stepRel hstep2 hexit hagree)))
   · unfold ExecAtOomRawCore
-    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox => Iris.BI.forall_intro fun s => ?_
+    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox =>
+      Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     have hb1 : Body1 ⊢
         iprop(⌜s.status = .Running ∧ s.pc = pc⌝ -∗
-          StateInterpOomCore arm64LinuxCpuView RegWidth true s -∗
-          (StopTraceInterpOomCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
+          StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon s -∗
+          (StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
             ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val)) -∗
-          |==> ⌜SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog1)
-            onExit1 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) s⌝) := by
+          |==> ⌜SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+            (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+            onExit1 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon s⌝) := by
       have hs : Body1 ⊢ ExecAtOomRawCore (arm64ModelArchProg prog1 hstep1) onExit1 pc :=
         Iris.BI.and_elim_r.trans Iris.BI.and_elim_l
       unfold ExecAtOomRawCore at hs
-      exact ((hs.trans (Iris.BI.forall_elim oomBox)).trans (Iris.BI.forall_elim dmBox)).trans (Iris.BI.forall_elim s)
+      exact (((hs.trans (Iris.BI.forall_elim oomBox)).trans (Iris.BI.forall_elim dmBox)).trans
+        (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     have h1 :=
       (((Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl) .rfl).trans
         (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl) .rfl)).trans
         (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl)).trans (Iris.BI.wand_elim .rfl)
-    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunOomInvOrCore_lift_stepRel hstep2 hexit hagree)))
+    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunOomInvOrMonCore_lift_stepRel hstep2 hexit hagree)))
   · unfold ExecAtOomPartialRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     have hb1 : Body1 ⊢
         iprop(⌜s.status = .Running ∧ s.pc = pc ∧ tr.getLast? = some s⌝ -∗
-          StateInterpTraceHOomCore arm64LinuxCpuView RegWidth box.val horizon tr s -∗
-          |==> ⌜SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog1)
-            onExit1 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog1) onExit1 box.val) horizon) tr s⌝) := by
+          StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth box.val horizon tr mon s -∗
+          |==> ⌜SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+            (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+            onExit1 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+              (arm64ExclMonReady prog1) (arm64ExclMonNext prog1) onExit1 box.val) horizon) mon tr s⌝) := by
       have hs : Body1 ⊢ ExecAtOomPartialRawCore (arm64ModelArchProg prog1 hstep1) onExit1 pc :=
         Iris.BI.and_elim_r.trans Iris.BI.and_elim_r
       unfold ExecAtOomPartialRawCore at hs
-      exact (((hs.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim horizon)).trans
-        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+      exact ((((hs.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim horizon)).trans
+        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     have h1 :=
       ((Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl).trans
         (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl)).trans (Iris.BI.wand_elim .rfl)
-    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunTraceOomCore_lift_stepRel hstep2 hexit hagree)))
+    exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (safeRunTraceOomMonCore_lift_stepRel hstep2 hexit hagree)))
 
 private theorem list_getLast?_append_cons {α : Type} (xs : List α) (b : α) (rest : List α) :
     (xs ++ b :: rest).getLast? = (b :: rest).getLast? := by
@@ -467,10 +819,10 @@ private theorem list_tail_append_singleton_of_ne_nil {α : Type} {xs : List α} 
   | nil => exact False.elim (hne rfl)
   | cons _ _ => rfl
 
-private theorem stopTrace_validN_extend_trace {onStop : StopPredCore State} {horizon : Option Nat}
+private theorem stopTrace_validN_extend_trace {onStop : StopPredMonCore State} {horizon : Option Nat}
     {tr suffix : List State} {wSt : StopTraceURCore State RegWidth}
-    (hv : ✓{0} (authStopTraceHCore (DivW := RegWidth) onStop horizon tr • wSt)) :
-    ✓{0} (authStopTraceHCore (DivW := RegWidth) onStop horizon (tr ++ suffix) • wSt) := by
+    (hv : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) onStop horizon tr • wSt)) :
+    ✓{0} (authStopTraceHMonCore (DivW := RegWidth) onStop horizon (tr ++ suffix) • wSt) := by
   rcases hw : wSt with ⟨stAuth, stFrag⟩
   subst hw
   have hstAuth_none : stAuth = none := by
@@ -479,7 +831,7 @@ private theorem stopTrace_validN_extend_trace {onStop : StopPredCore State} {hor
     | some pa =>
       rcases pa with ⟨dq, _⟩
       dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-        authStopTraceHCore, authStopTraceEffCore, Iris.optionOp] at hv
+        authStopTraceHMonCore, authStopTraceEffMonCore, Iris.optionOp] at hv
       exact False.elim (dfrac_not_validN_own_one_op_prog dq hv.1)
   subst hstAuth_none
   have hrel :=
@@ -495,9 +847,9 @@ private theorem stopTrace_validN_extend_trace {onStop : StopPredCore State} {hor
   rw [List.getElem?_append_left hlt]
   exact hidx
 
-private theorem machine_validN_op_oomMode {allowOom : Bool} {s : State} {wM : MachineUR}
-    (hv : ✓{0} (authStateOomCore arm64LinuxCpuView allowOom s ⊙ wM)) :
-    ✓{0} (authStateOomCore arm64LinuxCpuView allowOom s ⊙
+private theorem machine_validN_op_oomMode {allowOom mon : Bool} {s : State} {wM : MachineUR}
+    (hv : ✓{0} (authStateOomMonCore arm64LinuxCpuView allowOom mon s ⊙ wM)) :
+    ✓{0} (authStateOomMonCore arm64LinuxCpuView allowOom mon s ⊙
       ((◯V (if allowOom then fragOomAllowedCore else fragStrictModeCore : MachineFrag)) ⊙ wM)) := by
   rcases hw : wM with ⟨mAuth, mFrag⟩
   subst hw
@@ -507,64 +859,69 @@ private theorem machine_validN_op_oomMode {allowOom : Bool} {s : State} {wM : Ma
     | some pa =>
       rcases pa with ⟨dq, _⟩
       dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-        authStateOomCore, Iris.optionOp] at hv
+        authStateOomMonCore, Iris.optionOp] at hv
       exact False.elim (dfrac_not_validN_own_one_op_prog dq hv.1)
   subst hmAuth_none
   have hrel :=
     (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mp hv
   refine (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr ?_
-  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, ?_⟩
-  have hlin := (machineRelPropOomCore_iff_linux arm64LinuxCpuView allowOom s mFrag).mp hrel.2.2.2
-  rw [machineRelPropOomCore_iff_linux]
-  rcases hlin with ⟨hr, htp, hex, hic, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
-  cases allowOom with
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte] at h5 h12
-    refine ⟨hr, htp, hex, hic, h1, h2, h3, h4,
-      by show 0 + (toLinuxCore mFrag).os.physBudget.val ≤ _; exact Nat.zero_add _ ▸ h5, h6,
-      by show 0 + (toLinuxCore mFrag).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ h7, h8, h9, h10, h11,
-      by show VaSlotsRelCore arm64LinuxCpuView.vaCfg (arm64LinuxCpuView.stateMem s)
-           (({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots)
-         rw [show ({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots = (toLinuxCore mFrag).os.vaSlots from
-           Iris.UORA.unit_left_id]
-         exact h12,
-      h13, h14, h15, h16, fun ag hag => ?_⟩
-    change some (Iris.toAgree (DiscreteVal.mk false)) • (toLinuxCore mFrag).os.oomMode = some ag at hag
-    cases hm : (toLinuxCore mFrag).os.oomMode with
-    | none => rw [hm] at hag; exact (Option.some.inj hag).symm
-    | some ag2 =>
-      rw [hm] at hag
-      have h2eq := h17 ag2 hm; subst h2eq
-      have heq : Iris.toAgree (DiscreteVal.mk false) • Iris.toAgree (DiscreteVal.mk false) = ag :=
-        Option.some.inj hag
-      rw [Iris.Agree.idemp] at heq; exact heq.symm
-  | true =>
-    simp only [↓reduceIte] at h12
-    refine ⟨hr, htp, hex, hic, h1, h2, h3, h4, trivial, h6,
-      by show 0 + (toLinuxCore mFrag).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ h7, h8, h9, h10, h11,
-      by show VaSlotsRelOomCore arm64LinuxCpuView.vaCfg (arm64LinuxCpuView.stateMem s)
-           (({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots)
-         rw [show ({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots = (toLinuxCore mFrag).os.vaSlots from
-           Iris.UORA.unit_left_id]
-         exact h12,
-      h13, h14, h15, h16, fun ag hag => ?_⟩
-    change some (Iris.toAgree (DiscreteVal.mk true)) • (toLinuxCore mFrag).os.oomMode = some ag at hag
-    cases hm : (toLinuxCore mFrag).os.oomMode with
-    | none => rw [hm] at hag; exact (Option.some.inj hag).symm
-    | some ag2 =>
-      rw [hm] at hag
-      have h2eq := h17 ag2 hm; subst h2eq
-      have heq : Iris.toAgree (DiscreteVal.mk true) • Iris.toAgree (DiscreteVal.mk true) = ag :=
-        Option.some.inj hag
-      rw [Iris.Agree.idemp] at heq; exact heq.symm
+  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, ?_, ?_⟩
+  · have hlin := (machineRelPropOomCore_iff_linux arm64LinuxCpuView allowOom s mFrag).mp hrel.2.2.2.1
+    rw [machineRelPropOomCore_iff_linux]
+    rcases hlin with ⟨hr, htp, hex, hic, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
+    cases allowOom with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at h5 h12
+      refine ⟨hr, htp, hex, hic, h1, h2, h3, h4,
+        by show 0 + (toLinuxCore mFrag).os.physBudget.val ≤ _; exact Nat.zero_add _ ▸ h5,
+        fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl h6,
+        by show 0 + (toLinuxCore mFrag).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ h7, h8, h9, h10, h11,
+        by show VaSlotsRelCore arm64LinuxCpuView.vaCfg (arm64LinuxCpuView.stateMem s)
+             (({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots)
+           rw [show ({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots = (toLinuxCore mFrag).os.vaSlots from
+             Iris.UORA.unit_left_id]
+           exact h12,
+        h13, h14, h15, h16, ?_, h18⟩
+      intro ag hag
+      change some (Iris.toAgree (DiscreteVal.mk false)) • (toLinuxCore mFrag).os.oomMode = some ag at hag
+      cases hm : (toLinuxCore mFrag).os.oomMode with
+      | none => rw [hm] at hag; exact (Option.some.inj hag).symm
+      | some ag2 =>
+        rw [hm] at hag
+        have h2eq := h17 ag2 hm; subst h2eq
+        have heq : Iris.toAgree (DiscreteVal.mk false) • Iris.toAgree (DiscreteVal.mk false) = ag :=
+          Option.some.inj hag
+        rw [Iris.Agree.idemp] at heq; exact heq.symm
+    | true =>
+      simp only [↓reduceIte] at h12
+      refine ⟨hr, htp, hex, hic, h1, h2, h3, h4, trivial,
+        fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl h6,
+        by show 0 + (toLinuxCore mFrag).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ h7, h8, h9, h10, h11,
+        by show VaSlotsRelOomCore arm64LinuxCpuView.vaCfg (arm64LinuxCpuView.stateMem s)
+             (({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots)
+           rw [show ({} : VaAccount) • (toLinuxCore mFrag).os.vaSlots = (toLinuxCore mFrag).os.vaSlots from
+             Iris.UORA.unit_left_id]
+           exact h12,
+        h13, h14, h15, h16, ?_, h18⟩
+      intro ag hag
+      change some (Iris.toAgree (DiscreteVal.mk true)) • (toLinuxCore mFrag).os.oomMode = some ag at hag
+      cases hm : (toLinuxCore mFrag).os.oomMode with
+      | none => rw [hm] at hag; exact (Option.some.inj hag).symm
+      | some ag2 =>
+        rw [hm] at hag
+        have h2eq := h17 ag2 hm; subst h2eq
+        have heq : Iris.toAgree (DiscreteVal.mk true) • Iris.toAgree (DiscreteVal.mk true) = ag :=
+          Option.some.inj hag
+        rw [Iris.Agree.idemp] at heq; exact heq.symm
+  · cases allowOom <;> exact hrel.2.2.2.2
 
-private theorem machine_validN_oomMode_contra {allowOom1 allowOom2 : Bool} (hne : allowOom1 ≠ allowOom2)
+private theorem machine_validN_oomMode_contra {allowOom1 allowOom2 mon : Bool} (hne : allowOom1 ≠ allowOom2)
     {s : State} {wRest : MachineUR}
-    (hv : ✓{0} ((authStateOomCore arm64LinuxCpuView allowOom1 s ⊙
+    (hv : ✓{0} ((authStateOomMonCore arm64LinuxCpuView allowOom1 mon s ⊙
       (◯V (if allowOom2 then fragOomAllowedCore else fragStrictModeCore : MachineFrag))) ⊙ wRest)) :
     False := by
   have hv1 := Iris.ORA.validN_op_left hv
-  have hrel := ((Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mp hv1).2.2.2
+  have hrel := ((Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mp hv1).2.2.2.1
   cases allowOom2 with
   | false =>
     have hag := hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (Iris.toAgree (DiscreteVal.mk false)) rfl
@@ -599,7 +956,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
   refine Iris.BI.and_intro ?_ (Iris.BI.and_intro ?_ ?_)
   · unfold ExecAtStrictRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
@@ -608,7 +966,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hsat0 :
         iprop(((P ∗ K2) ∗ ⌜(arm64MachineWithProg prog2).statusOf s = .Running ∧
           (arm64ModelArchProg prog2 hstep2).statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          StateInterpTraceHCore (arm64ModelArchProg prog2 hstep2).view RegWidth box.val horizon tr s) 0 ⟨w, hv0⟩ :=
+          StateInterpTraceHMonCore (arm64ModelArchProg prog2 hstep2).view RegWidth box.val horizon tr mon s) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPure, wSIST, hdw, hPKPure, hSIST⟩
     rcases hPKPure with ⟨wPK, wPure, hdw1, hPK, hPure⟩
@@ -625,32 +983,33 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvSI : ✓{0} wSI := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left (Iris.ORA.comm (x := wP • wK) ▸ hv_all))
     have hvST : ✓{0} wST :=
       Iris.ORA.validN_op_left (Iris.ORA.comm (x := wSI) ▸ Iris.ORA.validN_op_left (Iris.ORA.comm (x := wP • wK) ▸ hv_all))
-    -- Extract authStopTraceHCore from wST
+    -- Extract authStopTraceHMonCore from wST
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon tr) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon tr) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
-    have hv_stK : ✓{0} (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
-      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := by
+    have hv_stK : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
+      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := by
         have h : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ wST.2.1)) := hv_all.2.1
         rw [hwST_eq] at h
         exact h
-      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
-          (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
+      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
+          (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst_all)
-    -- Inner stop predicate: outer SafeRunTraceCore on `prog2` starting from `tr ++ tr_in.tail`.
-    let onStopIn : StopPredCore State := fun tr_in s' =>
-      SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog2)
-        onExit2 (addHorizonCore box.val horizon) ((tr : List State) ++ tr_in.tail) s'
+    -- Inner stop predicate: outer SafeRunTraceMonCore on `prog2` starting from `(mon', tr ++ tr_in.tail, s')`.
+    let onStopIn : StopPredMonCore State := fun mon' tr_in s' =>
+      SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+        (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+        onExit2 (addHorizonMonCore box.val horizon) mon' ((tr : List State) ++ tr_in.tail) s'
     let stFragIn : StopTraceURCore State RegWidth :=
-      fragStopTraceCore onStopIn ⊙ fragTraceAtCore 0 s
+      fragStopTraceMonCore onStopIn ⊙ fragTraceAtCore 0 s
     let wP_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wP
     let wSI_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI
     let wK_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wK
     let wStrictM : WorldUR := machineFragWorldCore arm64LinuxCpuView RegWidth fragStrictModeCore
     let wKin : WorldUR := (wStrictM ⊙ stopTraceWorldCore arm64LinuxCpuView RegWidth stFragIn) ⊙ wK_c
-    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore onStopIn none [s])
+    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore onStopIn none [s])
     let wIn : WorldUR := (wP_c ⊙ wKin) ⊙ (wSI_c ⊙ wST_in)
-    have hv_stIn_tot : ✓{0} (authStopTraceHCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn) := by
+    have hv_stIn_tot : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn) := by
       refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mpr ?_
       refine ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_op EffFragCore.isErasedOnly_unit EffFragCore.isErasedOnly_unit⟩
       · intro ag hag
@@ -666,9 +1025,9 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           simp only [hne, Bool.false_eq_true, ↓reduceIte] at hag; nomatch hag
     have hvIn_m : ✓{0} wIn.1 := by
       obtain ⟨rSI, hrSI⟩ := Iris.OrdIncN.ordN_incN hSI
-      have hwSI_eq : wSI = (authStateCore arm64LinuxCpuView s, Iris.UORA.unit) ⊙ rSI :=
+      have hwSI_eq : wSI = (authStateOomMonCore arm64LinuxCpuView false mon s, Iris.UORA.unit) ⊙ rSI :=
         Iris.OFE.Discrete.discrete_0 hrSI
-      have hm : wIn.1 = authStateOomCore arm64LinuxCpuView false s ⊙
+      have hm : wIn.1 = authStateOomMonCore arm64LinuxCpuView false mon s ⊙
           ((◯V (fragStrictModeCore : MachineFrag)) ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) := by
         calc wIn.1
             = (wP.1 ⊙ (((◯V (fragStrictModeCore : MachineFrag)) ⊙ (Iris.UORA.unit : MachineUR)) ⊙ wK.1)) ⊙
@@ -676,15 +1035,15 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           _ = (wP.1 ⊙ ((◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1)) ⊙ wSI.1 := by
                 congr 1; congr 1; congr 1; exact uora_unit_right_id
           _ = (wP.1 ⊙ ((◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1)) ⊙
-                (authStateOomCore arm64LinuxCpuView false s ⊙ rSI.1) := by rw [hwSI_eq]; rfl
+                (authStateOomMonCore arm64LinuxCpuView false mon s ⊙ rSI.1) := by rw [hwSI_eq]; rfl
           _ = _ := by ac_rfl
       rw [hm]
-      apply machine_validN_op_oomMode (allowOom := false)
+      apply machine_validN_op_oomMode (allowOom := false) (mon := mon)
       have h : ✓{0} ((wP.1 ⊙ wK.1) ⊙ (wSI.1 ⊙ wST.1)) := hv_all.1
       rw [hwSI_eq] at h
-      have h' : ✓{0} ((wP.1 ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView false s ⊙ rSI.1) ⊙ wST.1)) := h
-      have hperm : ((wP.1 ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView false s ⊙ rSI.1) ⊙ wST.1)) =
-          (authStateOomCore arm64LinuxCpuView false s ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) ⊙ wST.1 := by ac_rfl
+      have h' : ✓{0} ((wP.1 ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView false mon s ⊙ rSI.1) ⊙ wST.1)) := h
+      have hperm : ((wP.1 ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView false mon s ⊙ rSI.1) ⊙ wST.1)) =
+          (authStateOomMonCore arm64LinuxCpuView false mon s ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) ⊙ wST.1 := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ h')
     have hvIn_g : ✓{0} wIn.2.2 := by
       have hg : wIn.2.2 = (wP.2.2 ⊙ wK.2.2) ⊙ wSI.2.2 := by
@@ -696,12 +1055,12 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       have hperm : ((wP.2.2 ⊙ wK.2.2) ⊙ (wSI.2.2 ⊙ wST.2.2)) = ((wP.2.2 ⊙ wK.2.2) ⊙ wSI.2.2) ⊙ wST.2.2 := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ h)
     have hvIn_st : ✓{0} wIn.2.1 := by
-      have hst : wIn.2.1 = authStopTraceHCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn := by
+      have hst : wIn.2.1 = authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn := by
         change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
           (((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth))) ⊙
           ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-            authStopTraceHCore (DivW := RegWidth) onStopIn none [s]) = _
+            authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s]) = _
         rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
       rw [hst]; exact hv_stIn_tot
     have hvIn : ✓{0} wIn := ⟨hvIn_m, ⟨hvIn_st, hvIn_g⟩⟩
@@ -710,8 +1069,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvKin : ✓{0} wKin := validN_op_right (Iris.ORA.validN_op_left hvIn)
     have hvST_in : ✓{0} wST_in := validN_op_right (validN_op_right hvIn)
     have hP_c : P 0 ⟨wP_c, hvP_c⟩ := hnoStopP 0 wP hvP hP
-    have hSI_c : StateInterpCore arm64LinuxCpuView RegWidth s 0 ⟨wSI_c, hvSI_c⟩ :=
-      noStopUPredCore_stateInterp arm64LinuxCpuView RegWidth s 0 wSI hvSI hSI
+    have hSI_c : StateInterpMonCore arm64LinuxCpuView RegWidth mon s 0 ⟨wSI_c, hvSI_c⟩ :=
+      noStopUPredCore_stateInterpMon arm64LinuxCpuView RegWidth mon s 0 wSI hvSI hSI
     -- Build inner continuation at `(0, wKin)`
     have hKin : (iprop(∀ pc' : BitVec 64, post pc' -∗ ExecAtRawProg prog1 hstep1 onExit1 pc') :
         Iris.UPred WorldUR) 0 ⟨wKin, hvKin⟩ := by
@@ -720,7 +1079,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       have hk1 : k1 = 0 := Nat.eq_zero_of_le_zero hle1
       subst hk1
       refine ⟨?_, ?_, ?_⟩
-      · rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+      · rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 hPure'
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2
         subst hk2
@@ -736,18 +1095,18 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box'.val horizon' tr') ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box'.val horizon' tr') ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           rw [Iris.UORA.unit_left_id]; exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
           have hst : ✓{0} ((wKin.2.1 ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := hv_comb.2.1
           rw [hwST'_eq, hwKin_st] at hst
-          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
-          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
-              (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
+          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
+          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
+              (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
           (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mp hv_st'_in
@@ -764,11 +1123,11 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         let wPost_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wPost
         let wSI'_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI'
         let wST_out : WorldUR :=
-          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon (tr ++ tr'.tail))
+          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon (tr ++ tr'.tail))
         have hPost_c : post pc' 0 ⟨wPost_c, stripStopCore_validN _ _ hvPost⟩ :=
           hnoStopPost pc' 0 wPost hvPost hPost
-        have hSI'_c : StateInterpCore arm64LinuxCpuView RegWidth s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
-          noStopUPredCore_stateInterp arm64LinuxCpuView RegWidth s' 0 wSI' hvSI' hSI'
+        have hSI'_c : StateInterpMonCore arm64LinuxCpuView RegWidth mon' s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
+          noStopUPredCore_stateInterpMon arm64LinuxCpuView RegWidth mon' s' 0 wSI' hvSI' hSI'
         have hlast_out : (tr ++ tr'.tail).getLast? = some s' :=
           list_getLast?_append_tail hlast hhead' hlast'
         have hwKin_m : wKin.1 = (◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1 := by
@@ -798,10 +1157,10 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           exact Iris.ORA.validN_op_left (hperm ▸ h)
         have hvOut_st : ✓{0} ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ wST_out.2.1)) := by
           have hst : ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ wST_out.2.1)) =
-              authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail) ⊙ wK.2.1 := by
+              authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail) ⊙ wK.2.1 := by
             change (wK.2.1 ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth)) ⊙
               ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-                authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail)) = _
+                authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail)) = _
             rw [uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
           rw [hst]
           exact stopTrace_validN_extend_trace hv_stK
@@ -811,28 +1170,30 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           rwa [uora_unit_right_id]
         have hvOut3 : ✓{0} (((wK ⊙ wPost_c) ⊙ Iris.UORA.unit) ⊙ (wSI'_c ⊙ wST_out)) := by
           rwa [uora_unit_right_id]
-        have hST_out : StopTraceInterpHCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) 0
+        have hST_out : StopTraceInterpHMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) 0
             ⟨wST_out, validN_op_right (validN_op_right hvOut_comb)⟩ :=
           Iris.ORA.ordN_refl wST_out
-        have hSIST_out : StateInterpTraceHCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) s' 0
+        have hSIST_out : StateInterpTraceHMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) mon' s' 0
             ⟨wSI'_c ⊙ wST_out, validN_op_right hvOut_comb⟩ :=
           ⟨wSI'_c, wST_out, .rfl, hSI'_c, hST_out⟩
         have hbupd_out :
-            (iprop(|==> ⌜SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog2)
-              onExit2 (addHorizonCore box.val horizon) (tr ++ tr'.tail) s'⌝) : Iris.UPred WorldUR)
+            (iprop(|==> ⌜SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+              (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+              onExit2 (addHorizonMonCore box.val horizon) mon' (tr ++ tr'.tail) s'⌝) : Iris.UPred WorldUR)
               0 ⟨((wK ⊙ wPost_c) ⊙ Iris.UORA.unit) ⊙ (wSI'_c ⊙ wST_out), hvOut3⟩ := by
           have hK1 : ExecAtRawProg prog2 hstep2 onExit2 pc' 0 ⟨wK ⊙ wPost_c, hvOut1⟩ :=
             hK _ ⟨pc', rfl⟩ 0 wPost_c (Nat.le_refl 0) hvOut1 hPost_c
-          exact hK1.1 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ tr'.tail, rfl⟩ _ ⟨s', rfl⟩
+          exact hK1.1 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ tr'.tail, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
             0 Iris.UORA.unit (Nat.le_refl 0) hvOut2 ⟨hrun', hpc', hlast_out⟩
             0 (wSI'_c ⊙ wST_out) (Nat.le_refl 0) hvOut3 hSIST_out
-        have hsafe_out : SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog2)
-            onExit2 (addHorizonCore box.val horizon) (tr ++ tr'.tail) s' :=
+        have hsafe_out : SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+            (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+            onExit2 (addHorizonMonCore box.val horizon) mon' (tr ++ tr'.tail) s' :=
           bupd_pure_elim_core 0 ⟨_, hvOut3⟩ hbupd_out
         intro _ _ _ hvyf
-        exact ⟨_, hvyf, SafeRunTraceCore.stop hrun' (Or.inl (hbox'_eq ▸ hsafe_out))⟩
+        exact ⟨_, hvyf, SafeRunTraceMonCore.stop hrun' (Or.inl (hbox'_eq ▸ hsafe_out))⟩
       · -- OOM conjunct of `hKin`: vacuous because `stFragIn` holds strict `Sum.inl onStopIn`
-        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSI' hle3 hv3 _
@@ -843,20 +1204,20 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         have hv4' : ✓{0} ((((wKin ⊙ wPost) ⊙ wPure') ⊙ wSI') ⊙ (wST' ⊙ wDm')) :=
           Iris.ORA.validN_of_ordN (Iris.ORA.op_monoN_right_ord _ hdwSTDm') hv4
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox'.val dmBox'.val) ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox'.val dmBox'.val) ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           rw [Iris.UORA.unit_left_id]; exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
           have hst : ✓{0} ((((wKin.2.1 ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙ (wST'.2.1 ⊙ wDm'.2.1)) := hv4'.2.1
           rw [hwST'_eq, hwKin_st] at hst
           have hst' : ✓{0} ((((stFragIn ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙
-              ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) := hst
+              ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) := hst
           have hperm : ((((stFragIn ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙
-                ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) =
-              (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙
+                ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) =
+              (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙
                 (wPost.2.1 ⊙ wPure'.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1 ⊙ wDm'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
@@ -866,7 +1227,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           congrArg DiscreteVal.val (Iris.Agree.toAgree_injN hag)
         cases hsum
       · -- OOM-partial conjunct of `hKin`: vacuous because `wKin` holds `fragStrictModeCore` while `wSI'` has `allowOom = true`
-        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSIST' hle3 hv3 hSIST'
@@ -879,29 +1240,29 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rSI', hrSI'⟩ := Iris.OrdIncN.ordN_incN hSI'
-        have hwSI'_eq : wSI' = (authStateOomCore arm64LinuxCpuView true s', Iris.UORA.unit) ⊙ rSI' :=
+        have hwSI'_eq : wSI' = (authStateOomMonCore arm64LinuxCpuView true mon' s', Iris.UORA.unit) ⊙ rSI' :=
           Iris.OFE.Discrete.discrete_0 hrSI'
         have hwKin_m : wKin.1 = (◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1 := by
           change ((◯V (fragStrictModeCore : MachineFrag)) ⊙ (Iris.UORA.unit : MachineUR)) ⊙ wK.1 = _
           rw [uora_unit_right_id]
-        have hm : ✓{0} ((authStateOomCore arm64LinuxCpuView true s' ⊙ (◯V (fragStrictModeCore : MachineFrag))) ⊙
+        have hm : ✓{0} ((authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (◯V (fragStrictModeCore : MachineFrag))) ⊙
             ((wK.1 ⊙ wPost.1) ⊙ (rSI'.1 ⊙ wST'.1))) := by
           have h : ✓{0} ((wKin.1 ⊙ wPost.1) ⊙ (wSI'.1 ⊙ wST'.1)) := hv_comb.1
           rw [hwKin_m, hwSI'_eq] at h
           have h' : ✓{0} ((((◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1) ⊙ wPost.1) ⊙
-              ((authStateOomCore arm64LinuxCpuView true s' ⊙ rSI'.1) ⊙ wST'.1)) := h
+              ((authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ rSI'.1) ⊙ wST'.1)) := h
           have hperm : ((((◯V (fragStrictModeCore : MachineFrag)) ⊙ wK.1) ⊙ wPost.1) ⊙
-                ((authStateOomCore arm64LinuxCpuView true s' ⊙ rSI'.1) ⊙ wST'.1)) =
-              (authStateOomCore arm64LinuxCpuView true s' ⊙ (◯V (fragStrictModeCore : MachineFrag))) ⊙
+                ((authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ rSI'.1) ⊙ wST'.1)) =
+              (authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (◯V (fragStrictModeCore : MachineFrag))) ⊙
                 ((wK.1 ⊙ wPost.1) ⊙ (rSI'.1 ⊙ wST'.1)) := by ac_rfl
           exact hperm ▸ h'
-        exact False.elim (machine_validN_oomMode_contra (allowOom1 := true) (allowOom2 := false) (by decide) hm)
+        exact False.elim (machine_validN_oomMode_contra (allowOom1 := true) (allowOom2 := false) (mon := mon') (by decide) hm)
     -- Apply `hreach` at `(0, wIn)`!
     have hExecIn : ExecAtRawProg prog1 hstep1 onExit1 pc 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ :=
       hreach 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ ⟨wP_c, wKin, .rfl, hP_c, hKin⟩
-    have hST_in : StopTraceInterpHCore arm64LinuxCpuView RegWidth onStopIn none [s] 0 ⟨wST_in, hvST_in⟩ :=
+    have hST_in : StopTraceInterpHMonCore arm64LinuxCpuView RegWidth onStopIn none [s] 0 ⟨wST_in, hvST_in⟩ :=
       Iris.ORA.ordN_refl wST_in
-    have hSIST_in : StateInterpTraceHCore arm64LinuxCpuView RegWidth onStopIn none [s] s 0
+    have hSIST_in : StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopIn none [s] mon s 0
         ⟨wSI_c ⊙ wST_in, validN_op_right hvIn⟩ :=
       ⟨wSI_c, wST_in, .rfl, hSI_c, hST_in⟩
     have hvIn_u : ✓{0} ((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) := by
@@ -909,24 +1270,28 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvIn_full : ✓{0} (((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) ⊙ (wSI_c ⊙ wST_in)) := by
       rwa [uora_unit_right_id]
     have hbupd_in :
-        (iprop(|==> ⌜SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 (addHorizonCore onStopIn none) [s] s⌝) : Iris.UPred WorldUR)
+        (iprop(|==> ⌜SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 (addHorizonMonCore onStopIn none) mon [s] s⌝) : Iris.UPred WorldUR)
           0 ⟨((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) ⊙ (wSI_c ⊙ wST_in), hvIn_full⟩ :=
-      hExecIn.1 _ ⟨DiscreteVal.mk onStopIn, rfl⟩ _ ⟨none, rfl⟩ _ ⟨[s], rfl⟩ _ ⟨s, rfl⟩
+      hExecIn.1 _ ⟨DiscreteVal.mk onStopIn, rfl⟩ _ ⟨none, rfl⟩ _ ⟨[s], rfl⟩ _ ⟨mon, rfl⟩ _ ⟨s, rfl⟩
         0 Iris.UORA.unit (Nat.le_refl 0) hvIn_u
         ⟨hrun, hpc, rfl⟩ 0 (wSI_c ⊙ wST_in) (Nat.le_refl 0) hvIn_full hSIST_in
-    have hsafe_in : SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog1)
-        onExit1 (addHorizonCore onStopIn none) [s] s :=
+    have hsafe_in : SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+        (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+        onExit1 (addHorizonMonCore onStopIn none) mon [s] s :=
       bupd_pure_elim_core 0 ⟨_, hvIn_full⟩ hbupd_in
-    suffices ∀ tr_in s_cur, tr_in ≠ [] →
-        SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 (addHorizonCore onStopIn none) tr_in s_cur →
-        SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog2)
-          onExit2 (addHorizonCore box.val horizon) (tr ++ tr_in.tail) s_cur by
-      have hfin := this [s] s (List.cons_ne_nil s []) hsafe_in
+    suffices ∀ mon_cur tr_in s_cur, tr_in ≠ [] →
+        SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 (addHorizonMonCore onStopIn none) mon_cur tr_in s_cur →
+        SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+          (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+          onExit2 (addHorizonMonCore box.val horizon) mon_cur (tr ++ tr_in.tail) s_cur by
+      have hfin := this mon [s] s (List.cons_ne_nil s []) hsafe_in
       rw [List.tail_cons, List.append_nil] at hfin
       exact hfin
-    intro tr_in s_cur hne hcur
+    intro mon_cur tr_in s_cur hne hcur
     induction hcur with
     | exited hst hout => exact .exited hst (hexit _ hout)
     | signaled hst hout => exact .signaled hst (hexit _ hout)
@@ -934,16 +1299,17 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       rcases hstop with hst | ⟨_, hsome, _⟩
       · exact hst
       · nomatch hsome
-    | @step tr_c s_c hrun_c _ hnext_c ih =>
+    | @step mon_c tr_c s_c hrun_c hmon_c _ hnext_c ih =>
       have hnoexc : ∀ s1, Step prog1 s_c s1 → ∀ msg, s1.status ≠ .Exception msg :=
-        fun s1 hs1 => stepRel_noExc_of_safeRunTrace (hnext_c s1 hs1)
-      refine .step hrun_c (hstep2 s_c hrun_c) fun s' hs' => ?_
+        fun s1 hs1 => stepRel_noExc_of_safeRunTraceMon (hnext_c s1 hs1)
+      refine .step hrun_c hmon_c (hstep2 s_c hrun_c) fun s' hs' => ?_
       have hnext2 := ih s' (hagree s_c hnoexc s' hs') (by simp)
       rw [list_tail_append_singleton_of_ne_nil hne s', ← List.append_assoc] at hnext2
       exact hnext2
-  · -- OOM conjunct (`ExecAtOomRawCore`) using `fragOomStopCore onOomStopIn ⊙ fragOomDmCore dmBox.val`
+  · -- OOM conjunct (`ExecAtOomRawCore`) using `fragOomStopMonCore onOomStopIn ⊙ fragOomDmCore dmBox.val`
     unfold ExecAtOomRawCore
-    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox => Iris.BI.forall_intro fun s => ?_
+    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox =>
+      Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
@@ -953,8 +1319,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hsat0 :
         iprop((((P ∗ K2) ∗ ⌜(arm64MachineWithProg prog2).statusOf s = .Running ∧
           (arm64ModelArchProg prog2 hstep2).statePc s = pc⌝) ∗
-          StateInterpOomCore arm64LinuxCpuView RegWidth true s) ∗
-          (StopTraceInterpOomCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
+          StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon s) ∗
+          (StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
             ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val))) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPSI, wSTDm, hdw, hPKPSI, hSTDm⟩
@@ -978,29 +1344,30 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvSI : ✓{0} wSI := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left (Iris.ORA.comm (x := wP • wK) ▸ hv_all))
     have hvDm : ✓{0} wDm := validN_op_right (validN_op_right (validN_op_right hv_all))
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox.val dmBox.val) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox.val dmBox.val) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
-    have hv_stK : ✓{0} (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) := by
-      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) := by
+    have hv_stK : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) := by
+      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) := by
         have h : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (wST.2.1 ⊙ wDm.2.1))) := hv_all.2.1
         rw [hwST_eq] at h
         exact h
-      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) =
-          (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1 ⊙ wDm.2.1) := by ac_rfl
+      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) =
+          (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1 ⊙ wDm.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst_all)
-    let onOomStopIn : State → Prop := fun s' =>
-      SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog2) onExit2 oomBox.val
-        (fun s_pre => DataMemRel s_pre.mem dmBox.val) s'
+    let onOomStopIn : Bool → State → Prop := fun mon' s' =>
+      SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+        (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 oomBox.val
+        (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon' s'
     let stFragIn : StopTraceURCore State RegWidth :=
-      fragOomStopCore onOomStopIn ⊙ fragOomDmCore dmBox.val
+      fragOomStopMonCore onOomStopIn ⊙ fragOomDmCore dmBox.val
     let wP_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wP
     let wSI_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI
     let wDm_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wDm
     let wK_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wK
     let wKin : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth stFragIn ⊙ wK_c
-    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore onOomStopIn dmBox.val)
+    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore onOomStopIn dmBox.val)
     let wIn : WorldUR := (wP_c ⊙ wKin) ⊙ (wSI_c ⊙ (wST_in ⊙ wDm_c))
-    have hv_stIn_tot : ✓{0} (authStopTraceOomCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙ stFragIn) := by
+    have hv_stIn_tot : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙ stFragIn) := by
       refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mpr ?_
       refine ⟨?_, ?_, (fun _ _ h => nomatch h), EffFragCore.isErasedOnly_unit⟩
       · intro ag hag
@@ -1026,11 +1393,11 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       have hperm : ((wP.2.2 ⊙ wK.2.2) ⊙ (wSI.2.2 ⊙ (wST.2.2 ⊙ wDm.2.2))) = ((wP.2.2 ⊙ wK.2.2) ⊙ (wSI.2.2 ⊙ wDm.2.2)) ⊙ wST.2.2 := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ h)
     have hvIn_st : ✓{0} wIn.2.1 := by
-      have hst : wIn.2.1 = authStopTraceOomCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙ stFragIn := by
+      have hst : wIn.2.1 = authStopTraceOomMonCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙ stFragIn := by
         change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
           (stFragIn ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth))) ⊙
           ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-            (authStopTraceOomCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙
+            (authStopTraceOomMonCore (DivW := RegWidth) onOomStopIn dmBox.val ⊙
               (Iris.UORA.unit : StopTraceURCore State RegWidth))) = _
         rw [Iris.UORA.unit_left_id, uora_unit_right_id, uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
       rw [hst]; exact hv_stIn_tot
@@ -1041,7 +1408,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvKin : ✓{0} wKin := validN_op_right (Iris.ORA.validN_op_left hvIn)
     have hvST_in : ✓{0} wST_in := Iris.ORA.validN_op_left (validN_op_right (validN_op_right hvIn))
     have hP_c : P 0 ⟨wP_c, hvP_c⟩ := hnoStopP 0 wP hvP hP
-    have hSI_c : StateInterpOomCore arm64LinuxCpuView RegWidth true s 0 ⟨wSI_c, hvSI_c⟩ :=
+    have hSI_c : StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon s 0 ⟨wSI_c, hvSI_c⟩ :=
       noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wSI hvSI hSI
     have hDm_c : ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val) 0 ⟨wDm_c, hvDm_c⟩ :=
       noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wDm hvDm hDm
@@ -1053,7 +1420,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       subst hk1
       refine ⟨?_, ?_, ?_⟩
       · -- Strict conjunct of `hKin`: vacuous because `stFragIn` holds OOM `Sum.inr onOomStopIn`
-        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSIST' hle3 hv3 hSIST'
@@ -1066,17 +1433,17 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box'.val horizon' tr') ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box'.val horizon' tr') ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change stFragIn ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
           have hst : ✓{0} ((wKin.2.1 ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := hv_comb.2.1
           rw [hwST'_eq, hwKin_st] at hst
-          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
-          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
-              (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
+          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
+          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
+              (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
           (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mp hv_st'_in
@@ -1084,8 +1451,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         have hsum : Sum.inr onOomStopIn = Sum.inl box'.val :=
           congrArg DiscreteVal.val (Iris.Agree.toAgree_injN hag)
         cases hsum
-      · -- OOM conjunct of `hKin`: invoke outer `K2` in OOM mode and stop via `SafeRunOomInvOrCore.stop`
-        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨s', rfl⟩
+      · -- OOM conjunct of `hKin`: invoke outer `K2` in OOM mode and stop via `SafeRunOomInvOrMonCore.stop`
+        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 hPure'
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         rcases hPure' with ⟨hrun', hpc'⟩
@@ -1101,17 +1468,17 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               ((wKin ⊙ wPost) ⊙ (wSI' ⊙ (wST' ⊙ wDm'))) ⊙ wPure' := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hv4')
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox'.val dmBox'.val) ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox'.val dmBox'.val) ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change stFragIn ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
           have hst : ✓{0} ((wKin.2.1 ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (wST'.2.1 ⊙ wDm'.2.1))) := hv_comb.2.1
           rw [hwST'_eq, hwKin_st] at hst
-          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1))) := hst
-          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1))) =
-              (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1 ⊙ wDm'.2.1) := by ac_rfl
+          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1))) := hst
+          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1))) =
+              (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1 ⊙ wDm'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
           (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mp hv_st'_in
@@ -1130,10 +1497,10 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         let wSI'_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI'
         let wDm'_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wDm'
         let wST_out : WorldUR :=
-          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox.val dmBox.val)
+          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox.val dmBox.val)
         have hPost_c : post pc' 0 ⟨wPost_c, stripStopCore_validN _ _ hvPost⟩ :=
           hnoStopPost pc' 0 wPost hvPost hPost
-        have hSI'_c : StateInterpOomCore arm64LinuxCpuView RegWidth true s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
+        have hSI'_c : StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon' s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
           noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wSI' hvSI' hSI'
         have hDm'_c : ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val) 0 ⟨wDm'_c, stripStopCore_validN _ _ hvDm'⟩ := by
           have h := noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wDm' hvDm' hDm'
@@ -1164,10 +1531,10 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           exact Iris.ORA.validN_op_left (hperm ▸ h)
         have hvOut_st : ✓{0} ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ (wST_out.2.1 ⊙ wDm'_c.2.1))) := by
           have hst : ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ (wST_out.2.1 ⊙ wDm'_c.2.1))) =
-              authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1 := by
+              authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1 := by
             change (wK.2.1 ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth)) ⊙
               ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-                (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙
+                (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙
                   (Iris.UORA.unit : StopTraceURCore State RegWidth))) = _
             rw [uora_unit_right_id, uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
           rw [hst]
@@ -1185,27 +1552,29 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           have hperm : ((wK ⊙ wPost_c) ⊙ (wSI'_c ⊙ (wST_out ⊙ wDm'_c))) = ((wK ⊙ wPost_c) ⊙ wSI'_c) ⊙ (wST_out ⊙ wDm'_c) := by ac_rfl
           exact hperm ▸ hvOut_comb
         have hSTDm_out :
-            iprop(StopTraceInterpOomCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
+            iprop(StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
               ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val)) 0
             ⟨wST_out ⊙ wDm'_c, validN_op_right (validN_op_right hvOut_comb)⟩ :=
           ⟨wST_out, wDm'_c, Iris.ORA.ordN_refl _, Iris.ORA.ordN_refl wST_out, hDm'_c⟩
         have hbupd_out :
-            (iprop(|==> ⌜SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog2)
-              onExit2 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) s'⌝) : Iris.UPred WorldUR)
+            (iprop(|==> ⌜SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+              (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+              onExit2 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon' s'⌝) : Iris.UPred WorldUR)
               0 ⟨((((wK ⊙ wPost_c) ⊙ Iris.UORA.unit) ⊙ wSI'_c) ⊙ (wST_out ⊙ wDm'_c)), hvOut4⟩ := by
           have hK1 : ExecAtRawProg prog2 hstep2 onExit2 pc' 0 ⟨wK ⊙ wPost_c, hvOut1⟩ :=
             hK _ ⟨pc', rfl⟩ 0 wPost_c (Nat.le_refl 0) hvOut1 hPost_c
-          exact hK1.2.1 _ ⟨oomBox, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨s', rfl⟩
+          exact hK1.2.1 _ ⟨oomBox, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
             0 Iris.UORA.unit (Nat.le_refl 0) hvOut2 ⟨hrun', hpc'⟩
             0 wSI'_c (Nat.le_refl 0) hvOut3 hSI'_c
             0 (wST_out ⊙ wDm'_c) (Nat.le_refl 0) hvOut4 hSTDm_out
-        have hsafe_out : SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog2)
-            onExit2 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) s' :=
+        have hsafe_out : SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+            (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+            onExit2 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon' s' :=
           bupd_pure_elim_core 0 ⟨_, hvOut4⟩ hbupd_out
         intro _ _ _ hvyf
-        exact ⟨_, hvyf, SafeRunOomInvOrCore.stop hrun' (hoomBox'_eq ▸ hsafe_out)⟩
+        exact ⟨_, hvyf, SafeRunOomInvOrMonCore.stop hrun' (hoomBox'_eq ▸ hsafe_out)⟩
       · -- OOM-partial conjunct of `hKin`: vacuous because `stFragIn` holds OOM `Sum.inr onOomStopIn`
-        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSIST' hle3 hv3 hSIST'
@@ -1218,17 +1587,17 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box'.val horizon' tr') ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box'.val horizon' tr') ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change stFragIn ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
           have hst : ✓{0} ((wKin.2.1 ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := hv_comb.2.1
           rw [hwST'_eq, hwKin_st] at hst
-          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
-          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
-              (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
+          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
+          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
+              (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
           (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mp hv_st'_in
@@ -1239,7 +1608,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hExecIn : ExecAtRawProg prog1 hstep1 onExit1 pc 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ :=
       hreach 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ ⟨wP_c, wKin, .rfl, hP_c, hKin⟩
     have hSTDm_in :
-        iprop(StopTraceInterpOomCore arm64LinuxCpuView RegWidth onOomStopIn dmBox.val ∗
+        iprop(StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth onOomStopIn dmBox.val ∗
           ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val)) 0
         ⟨wST_in ⊙ wDm_c, validN_op_right (validN_op_right hvIn)⟩ :=
       ⟨wST_in, wDm_c, Iris.ORA.ordN_refl _, Iris.ORA.ordN_refl wST_in, hDm_c⟩
@@ -1256,36 +1625,41 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       have hperm : ((wP_c ⊙ wKin) ⊙ (wSI_c ⊙ (wST_in ⊙ wDm_c))) = ((wP_c ⊙ wKin) ⊙ wSI_c) ⊙ (wST_in ⊙ wDm_c) := by ac_rfl
       exact hperm ▸ hvIn'
     have hbupd_in :
-        (iprop(|==> ⌜SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 onOomStopIn (fun s_pre => DataMemRel s_pre.mem dmBox.val) s⌝) : Iris.UPred WorldUR)
+        (iprop(|==> ⌜SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 onOomStopIn (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon s⌝) : Iris.UPred WorldUR)
           0 ⟨((((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) ⊙ wSI_c) ⊙ (wST_in ⊙ wDm_c)), hvIn_full⟩ :=
-      hExecIn.2.1 _ ⟨DiscreteVal.mk onOomStopIn, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨s, rfl⟩
+      hExecIn.2.1 _ ⟨DiscreteVal.mk onOomStopIn, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨mon, rfl⟩ _ ⟨s, rfl⟩
         0 Iris.UORA.unit (Nat.le_refl 0) hvIn_u ⟨hrun, hpc⟩
         0 wSI_c (Nat.le_refl 0) hvIn_si hSI_c
         0 (wST_in ⊙ wDm_c) (Nat.le_refl 0) hvIn_full hSTDm_in
-    have hsafe_in : SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog1)
-        onExit1 onOomStopIn (fun s_pre => DataMemRel s_pre.mem dmBox.val) s :=
+    have hsafe_in : SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+        (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+        onExit1 onOomStopIn (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon s :=
       bupd_pure_elim_core 0 ⟨_, hvIn_full⟩ hbupd_in
-    suffices ∀ s_cur,
-        SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 onOomStopIn (fun s_pre => DataMemRel s_pre.mem dmBox.val) s_cur →
-        SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog2)
-          onExit2 oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) s_cur by
-      exact this s hsafe_in
-    intro s_cur hcur
+    suffices ∀ mon_cur s_cur,
+        SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1) onExit1 onOomStopIn
+          (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon_cur s_cur →
+        SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+          (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 oomBox.val
+          (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon_cur s_cur by
+      exact this mon s hsafe_in
+    intro mon_cur s_cur hcur
     induction hcur with
     | exited hst hout => exact .exited hst (hexit _ hout)
     | signaled hst hout => exact .signaled hst (hexit _ hout)
     | oom hst hoom => exact .oom hst hoom
     | stop _ hstop => exact hstop
-    | @step s_c hrun_c _ hnext_c ih =>
+    | @step mon_c s_c hrun_c hmon_c _ hnext_c ih =>
       have hnoexc : ∀ s1, Step prog1 s_c s1 → ∀ msg, s1.status ≠ .Exception msg :=
-        fun s1 hs1 => stepRel_noExc_of_safeRunOomInvOr (hnext_c s1 hs1)
-      exact .step hrun_c (hstep2 s_c hrun_c) fun s' hs' => ih s' (hagree s_c hnoexc s' hs')
-  · -- OOM-partial conjunct (`ExecAtOomPartialRawCore`) using `fragOomAllowedCore` + `fragStopTraceCore onStopIn`
+        fun s1 hs1 => stepRel_noExc_of_safeRunOomInvOrMon (hnext_c s1 hs1)
+      exact .step hrun_c hmon_c (hstep2 s_c hrun_c) fun s' hs' => ih s' (hagree s_c hnoexc s' hs')
+  · -- OOM-partial conjunct (`ExecAtOomPartialRawCore`) using `fragOomAllowedCore` + `fragStopTraceMonCore onStopIn`
     unfold ExecAtOomPartialRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
@@ -1294,7 +1668,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hsat0 :
         iprop(((P ∗ K2) ∗ ⌜(arm64MachineWithProg prog2).statusOf s = .Running ∧
           (arm64ModelArchProg prog2 hstep2).statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          StateInterpTraceHOomCore (arm64ModelArchProg prog2 hstep2).view RegWidth box.val horizon tr s) 0 ⟨w, hv0⟩ :=
+          StateInterpTraceHOomMonCore (arm64ModelArchProg prog2 hstep2).view RegWidth box.val horizon tr mon s) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPure, wSIST, hdw, hPKPure, hSIST⟩
     rcases hPKPure with ⟨wPK, wPure, hdw1, hPK, hPure⟩
@@ -1310,30 +1684,32 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvK : ✓{0} wK := Iris.ORA.validN_op_left (Iris.ORA.comm (x := wP) ▸ Iris.ORA.validN_op_left hv_all)
     have hvSI : ✓{0} wSI := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left (Iris.ORA.comm (x := wP • wK) ▸ hv_all))
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon tr) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon tr) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
-    have hv_stK : ✓{0} (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
-      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := by
+    have hv_stK : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
+      have hst_all : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := by
         have h : ✓{0} ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ wST.2.1)) := hv_all.2.1
         rw [hwST_eq] at h
         exact h
-      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
-          (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
+      have hperm : ((wP.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
+          (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wP.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst_all)
-    let onStopIn : StopPredCore State := fun tr_in s' =>
-      SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog2)
-        onExit2 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog2) onExit2 box.val) horizon)
-        ((tr : List State) ++ tr_in.tail) s'
+    let onStopIn : StopPredMonCore State := fun mon' tr_in s' =>
+      SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+        (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+        onExit2 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+          (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 box.val) horizon)
+        mon' ((tr : List State) ++ tr_in.tail) s'
     let stFragIn : StopTraceURCore State RegWidth :=
-      fragStopTraceCore onStopIn ⊙ fragTraceAtCore 0 s
+      fragStopTraceMonCore onStopIn ⊙ fragTraceAtCore 0 s
     let wP_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wP
     let wSI_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI
     let wK_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wK
     let wOomM : WorldUR := machineFragWorldCore arm64LinuxCpuView RegWidth fragOomAllowedCore
     let wKin : WorldUR := (wOomM ⊙ stopTraceWorldCore arm64LinuxCpuView RegWidth stFragIn) ⊙ wK_c
-    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore onStopIn none [s])
+    let wST_in : WorldUR := stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore onStopIn none [s])
     let wIn : WorldUR := (wP_c ⊙ wKin) ⊙ (wSI_c ⊙ wST_in)
-    have hv_stIn_tot : ✓{0} (authStopTraceHCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn) := by
+    have hv_stIn_tot : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn) := by
       refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mpr ?_
       refine ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_op EffFragCore.isErasedOnly_unit EffFragCore.isErasedOnly_unit⟩
       · intro ag hag
@@ -1349,9 +1725,9 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           simp only [hne, Bool.false_eq_true, ↓reduceIte] at hag; nomatch hag
     have hvIn_m : ✓{0} wIn.1 := by
       obtain ⟨rSI, hrSI⟩ := Iris.OrdIncN.ordN_incN hSI
-      have hwSI_eq : wSI = (authStateOomCore arm64LinuxCpuView true s, Iris.UORA.unit) ⊙ rSI :=
+      have hwSI_eq : wSI = (authStateOomMonCore arm64LinuxCpuView true mon s, Iris.UORA.unit) ⊙ rSI :=
         Iris.OFE.Discrete.discrete_0 hrSI
-      have hm : wIn.1 = authStateOomCore arm64LinuxCpuView true s ⊙
+      have hm : wIn.1 = authStateOomMonCore arm64LinuxCpuView true mon s ⊙
           ((◯V (fragOomAllowedCore : MachineFrag)) ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) := by
         calc wIn.1
             = (wP.1 ⊙ (((◯V (fragOomAllowedCore : MachineFrag)) ⊙ (Iris.UORA.unit : MachineUR)) ⊙ wK.1)) ⊙
@@ -1359,15 +1735,15 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           _ = (wP.1 ⊙ ((◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1)) ⊙ wSI.1 := by
                 congr 1; congr 1; congr 1; exact uora_unit_right_id
           _ = (wP.1 ⊙ ((◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1)) ⊙
-                (authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) := by rw [hwSI_eq]; rfl
+                (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) := by rw [hwSI_eq]; rfl
           _ = _ := by ac_rfl
       rw [hm]
-      apply machine_validN_op_oomMode (allowOom := true)
+      apply machine_validN_op_oomMode (allowOom := true) (mon := mon)
       have h : ✓{0} ((wP.1 ⊙ wK.1) ⊙ (wSI.1 ⊙ wST.1)) := hv_all.1
       rw [hwSI_eq] at h
-      have h' : ✓{0} ((wP.1 ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙ wST.1)) := h
-      have hperm : ((wP.1 ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙ wST.1)) =
-          (authStateOomCore arm64LinuxCpuView true s ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) ⊙ wST.1 := by ac_rfl
+      have h' : ✓{0} ((wP.1 ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙ wST.1)) := h
+      have hperm : ((wP.1 ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙ wST.1)) =
+          (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ ((wP.1 ⊙ wK.1) ⊙ rSI.1)) ⊙ wST.1 := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ h')
     have hvIn_g : ✓{0} wIn.2.2 := by
       have hg : wIn.2.2 = (wP.2.2 ⊙ wK.2.2) ⊙ wSI.2.2 := by
@@ -1379,12 +1755,12 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       have hperm : ((wP.2.2 ⊙ wK.2.2) ⊙ (wSI.2.2 ⊙ wST.2.2)) = ((wP.2.2 ⊙ wK.2.2) ⊙ wSI.2.2) ⊙ wST.2.2 := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ h)
     have hvIn_st : ✓{0} wIn.2.1 := by
-      have hst : wIn.2.1 = authStopTraceHCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn := by
+      have hst : wIn.2.1 = authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s] ⊙ stFragIn := by
         change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
           (((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth))) ⊙
           ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-            authStopTraceHCore (DivW := RegWidth) onStopIn none [s]) = _
+            authStopTraceHMonCore (DivW := RegWidth) onStopIn none [s]) = _
         rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
       rw [hst]; exact hv_stIn_tot
     have hvIn : ✓{0} wIn := ⟨hvIn_m, ⟨hvIn_st, hvIn_g⟩⟩
@@ -1393,8 +1769,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvKin : ✓{0} wKin := validN_op_right (Iris.ORA.validN_op_left hvIn)
     have hvST_in : ✓{0} wST_in := validN_op_right (validN_op_right hvIn)
     have hP_c : P 0 ⟨wP_c, hvP_c⟩ := hnoStopP 0 wP hvP hP
-    have hSI_c : StateInterpOomCore arm64LinuxCpuView RegWidth true s 0 ⟨wSI_c, hvSI_c⟩ :=
-      noStopUPredCore_stateInterpOom arm64LinuxCpuView RegWidth true s 0 wSI hvSI hSI
+    have hSI_c : StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon s 0 ⟨wSI_c, hvSI_c⟩ :=
+      noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wSI hvSI hSI
     have hKin : (iprop(∀ pc' : BitVec 64, post pc' -∗ ExecAtRawProg prog1 hstep1 onExit1 pc') :
         Iris.UPred WorldUR) 0 ⟨wKin, hvKin⟩ := by
       rintro _ ⟨pc', rfl⟩
@@ -1403,7 +1779,7 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
       subst hk1
       refine ⟨?_, ?_, ?_⟩
       · -- Strict conjunct of `hKin`: vacuous because `wKin` holds `fragOomAllowedCore` while `wSI'` has `allowOom = false`
-        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSIST' hle3 hv3 hSIST'
@@ -1416,25 +1792,25 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rSI', hrSI'⟩ := Iris.OrdIncN.ordN_incN hSI'
-        have hwSI'_eq : wSI' = (authStateOomCore arm64LinuxCpuView false s', Iris.UORA.unit) ⊙ rSI' :=
+        have hwSI'_eq : wSI' = (authStateOomMonCore arm64LinuxCpuView false mon' s', Iris.UORA.unit) ⊙ rSI' :=
           Iris.OFE.Discrete.discrete_0 hrSI'
         have hwKin_m : wKin.1 = (◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1 := by
           change ((◯V (fragOomAllowedCore : MachineFrag)) ⊙ (Iris.UORA.unit : MachineUR)) ⊙ wK.1 = _
           rw [uora_unit_right_id]
-        have hm : ✓{0} ((authStateOomCore arm64LinuxCpuView false s' ⊙ (◯V (fragOomAllowedCore : MachineFrag))) ⊙
+        have hm : ✓{0} ((authStateOomMonCore arm64LinuxCpuView false mon' s' ⊙ (◯V (fragOomAllowedCore : MachineFrag))) ⊙
             ((wK.1 ⊙ wPost.1) ⊙ (rSI'.1 ⊙ wST'.1))) := by
           have h : ✓{0} ((wKin.1 ⊙ wPost.1) ⊙ (wSI'.1 ⊙ wST'.1)) := hv_comb.1
           rw [hwKin_m, hwSI'_eq] at h
           have h' : ✓{0} ((((◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1) ⊙ wPost.1) ⊙
-              ((authStateOomCore arm64LinuxCpuView false s' ⊙ rSI'.1) ⊙ wST'.1)) := h
+              ((authStateOomMonCore arm64LinuxCpuView false mon' s' ⊙ rSI'.1) ⊙ wST'.1)) := h
           have hperm : ((((◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1) ⊙ wPost.1) ⊙
-                ((authStateOomCore arm64LinuxCpuView false s' ⊙ rSI'.1) ⊙ wST'.1)) =
-              (authStateOomCore arm64LinuxCpuView false s' ⊙ (◯V (fragOomAllowedCore : MachineFrag))) ⊙
+                ((authStateOomMonCore arm64LinuxCpuView false mon' s' ⊙ rSI'.1) ⊙ wST'.1)) =
+              (authStateOomMonCore arm64LinuxCpuView false mon' s' ⊙ (◯V (fragOomAllowedCore : MachineFrag))) ⊙
                 ((wK.1 ⊙ wPost.1) ⊙ (rSI'.1 ⊙ wST'.1)) := by ac_rfl
           exact hperm ▸ h'
-        exact False.elim (machine_validN_oomMode_contra (allowOom1 := false) (allowOom2 := true) (by decide) hm)
+        exact False.elim (machine_validN_oomMode_contra (allowOom1 := false) (allowOom2 := true) (mon := mon') (by decide) hm)
       · -- OOM-total conjunct of `hKin`: vacuous because `stFragIn` holds `Sum.inl onStopIn`
-        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨s', rfl⟩
+        rintro _ ⟨oomBox', rfl⟩ _ ⟨dmBox', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 _
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2; subst hk2
         intro k3 wSI' hle3 hv3 _
@@ -1445,20 +1821,20 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         have hv4' : ✓{0} ((((wKin ⊙ wPost) ⊙ wPure') ⊙ wSI') ⊙ (wST' ⊙ wDm')) :=
           Iris.ORA.validN_of_ordN (Iris.ORA.op_monoN_right_ord _ hdwSTDm') hv4
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox'.val dmBox'.val) ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox'.val dmBox'.val) ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           rw [Iris.UORA.unit_left_id]; exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) := by
           have hst : ✓{0} ((((wKin.2.1 ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙ (wST'.2.1 ⊙ wDm'.2.1)) := hv4'.2.1
           rw [hwST'_eq, hwKin_st] at hst
           have hst' : ✓{0} ((((stFragIn ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙
-              ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) := hst
+              ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) := hst
           have hperm : ((((stFragIn ⊙ wPost.2.1) ⊙ wPure'.2.1) ⊙ wSI'.2.1) ⊙
-                ((authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) =
-              (authStopTraceOomCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙
+                ((authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ rST'.2.1) ⊙ wDm'.2.1)) =
+              (authStopTraceOomMonCore (DivW := RegWidth) oomBox'.val dmBox'.val ⊙ stFragIn) ⊙
                 (wPost.2.1 ⊙ wPure'.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1 ⊙ wDm'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
@@ -1467,8 +1843,8 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         have hsum : Sum.inl onStopIn = Sum.inr oomBox'.val :=
           congrArg DiscreteVal.val (Iris.Agree.toAgree_injN hag)
         cases hsum
-      · -- OOM-partial conjunct of `hKin`: invoke outer `K2` in OOM-partial mode and stop via `SafeRunTraceOomCore.stop`
-        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨s', rfl⟩
+      · -- OOM-partial conjunct of `hKin`: invoke outer `K2` in OOM-partial mode and stop via `SafeRunTraceOomMonCore.stop`
+        rintro _ ⟨box', rfl⟩ _ ⟨horizon', rfl⟩ _ ⟨tr', rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
         intro k2 wPure' hle2 hv2 hPure'
         have hk2 : k2 = 0 := Nat.eq_zero_of_le_zero hle2
         subst hk2
@@ -1484,18 +1860,18 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
               hdwSIST'
           exact Iris.ORA.validN_of_ordN hord hv3
         obtain ⟨rST', hrST'⟩ := Iris.OrdIncN.ordN_incN hST'
-        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box'.val horizon' tr') ⊙ rST' :=
+        have hwST'_eq : wST' = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box'.val horizon' tr') ⊙ rST' :=
           Iris.OFE.Discrete.discrete_0 hrST'
         have hwKin_st : wKin.2.1 = stFragIn := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ stFragIn) ⊙
             (Iris.UORA.unit : StopTraceURCore State RegWidth) = stFragIn
           rw [Iris.UORA.unit_left_id]; exact uora_unit_right_id
-        have hv_st'_in : ✓{0} (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
+        have hv_st'_in : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) := by
           have hst : ✓{0} ((wKin.2.1 ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := hv_comb.2.1
           rw [hwST'_eq, hwKin_st] at hst
-          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
-          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
-              (authStopTraceHCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
+          have hst' : ✓{0} ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) := hst
+          have hperm : ((stFragIn ⊙ wPost.2.1) ⊙ (wSI'.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ rST'.2.1))) =
+              (authStopTraceHMonCore (DivW := RegWidth) box'.val horizon' tr' ⊙ stFragIn) ⊙ (wPost.2.1 ⊙ wSI'.2.1 ⊙ rST'.2.1) := by ac_rfl
           exact Iris.ORA.validN_op_left (hperm ▸ hst')
         have hrel_in :=
           (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mp hv_st'_in
@@ -1512,11 +1888,11 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
         let wPost_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wPost
         let wSI'_c : WorldUR := stripStopCore arm64LinuxCpuView RegWidth wSI'
         let wST_out : WorldUR :=
-          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon (tr ++ tr'.tail))
+          stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon (tr ++ tr'.tail))
         have hPost_c : post pc' 0 ⟨wPost_c, stripStopCore_validN _ _ hvPost⟩ :=
           hnoStopPost pc' 0 wPost hvPost hPost
-        have hSI'_c : StateInterpOomCore arm64LinuxCpuView RegWidth true s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
-          noStopUPredCore_stateInterpOom arm64LinuxCpuView RegWidth true s' 0 wSI' hvSI' hSI'
+        have hSI'_c : StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon' s' 0 ⟨wSI'_c, stripStopCore_validN _ _ hvSI'⟩ :=
+          noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth rfl 0 wSI' hvSI' hSI'
         have hlast_out : (tr ++ tr'.tail).getLast? = some s' :=
           list_getLast?_append_tail hlast hhead' hlast'
         have hwKin_m : wKin.1 = (◯V (fragOomAllowedCore : MachineFrag)) ⊙ wK.1 := by
@@ -1546,10 +1922,10 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           exact Iris.ORA.validN_op_left (hperm ▸ h)
         have hvOut_st : ✓{0} ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ wST_out.2.1)) := by
           have hst : ((wK.2.1 ⊙ wPost_c.2.1) ⊙ (wSI'_c.2.1 ⊙ wST_out.2.1)) =
-              authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail) ⊙ wK.2.1 := by
+              authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail) ⊙ wK.2.1 := by
             change (wK.2.1 ⊙ (Iris.UORA.unit : StopTraceURCore State RegWidth)) ⊙
               ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-                authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail)) = _
+                authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ tr'.tail)) = _
             rw [uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
           rw [hst]
           exact stopTrace_validN_extend_trace hv_stK
@@ -1559,33 +1935,37 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
           rwa [uora_unit_right_id]
         have hvOut3 : ✓{0} (((wK ⊙ wPost_c) ⊙ Iris.UORA.unit) ⊙ (wSI'_c ⊙ wST_out)) := by
           rwa [uora_unit_right_id]
-        have hST_out : StopTraceInterpHCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) 0
+        have hST_out : StopTraceInterpHMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) 0
             ⟨wST_out, validN_op_right (validN_op_right hvOut_comb)⟩ :=
           Iris.ORA.ordN_refl wST_out
-        have hSIST_out : StateInterpTraceHOomCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) s' 0
+        have hSIST_out : StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ tr'.tail) mon' s' 0
             ⟨wSI'_c ⊙ wST_out, validN_op_right hvOut_comb⟩ :=
           ⟨wSI'_c, wST_out, .rfl, hSI'_c, hST_out⟩
         have hbupd_out :
-            (iprop(|==> ⌜SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog2)
-              onExit2 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog2) onExit2 box.val) horizon)
-              (tr ++ tr'.tail) s'⌝) : Iris.UPred WorldUR)
+            (iprop(|==> ⌜SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+              (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+              onExit2 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+                (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 box.val) horizon)
+              mon' (tr ++ tr'.tail) s'⌝) : Iris.UPred WorldUR)
               0 ⟨((wK ⊙ wPost_c) ⊙ Iris.UORA.unit) ⊙ (wSI'_c ⊙ wST_out), hvOut3⟩ := by
           have hK1 : ExecAtRawProg prog2 hstep2 onExit2 pc' 0 ⟨wK ⊙ wPost_c, hvOut1⟩ :=
             hK _ ⟨pc', rfl⟩ 0 wPost_c (Nat.le_refl 0) hvOut1 hPost_c
-          exact hK1.2.2 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ tr'.tail, rfl⟩ _ ⟨s', rfl⟩
+          exact hK1.2.2 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ tr'.tail, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
             0 Iris.UORA.unit (Nat.le_refl 0) hvOut2 ⟨hrun', hpc', hlast_out⟩
             0 (wSI'_c ⊙ wST_out) (Nat.le_refl 0) hvOut3 hSIST_out
-        have hsafe_out : SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog2)
-            onExit2 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog2) onExit2 box.val) horizon)
-            (tr ++ tr'.tail) s' :=
+        have hsafe_out : SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+            (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+            onExit2 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+              (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 box.val) horizon)
+            mon' (tr ++ tr'.tail) s' :=
           bupd_pure_elim_core 0 ⟨_, hvOut3⟩ hbupd_out
         intro _ _ _ hvyf
-        exact ⟨_, hvyf, SafeRunTraceOomCore.stop hrun' (Or.inl (Or.inl (hbox'_eq ▸ hsafe_out)))⟩
+        exact ⟨_, hvyf, SafeRunTraceOomMonCore.stop hrun' (Or.inl (Or.inl (hbox'_eq ▸ hsafe_out)))⟩
     have hExecIn : ExecAtRawProg prog1 hstep1 onExit1 pc 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ :=
       hreach 0 ⟨wP_c ⊙ wKin, Iris.ORA.validN_op_left hvIn⟩ ⟨wP_c, wKin, .rfl, hP_c, hKin⟩
-    have hST_in : StopTraceInterpHCore arm64LinuxCpuView RegWidth onStopIn none [s] 0 ⟨wST_in, hvST_in⟩ :=
+    have hST_in : StopTraceInterpHMonCore arm64LinuxCpuView RegWidth onStopIn none [s] 0 ⟨wST_in, hvST_in⟩ :=
       Iris.ORA.ordN_refl wST_in
-    have hSIST_in : StateInterpTraceHOomCore arm64LinuxCpuView RegWidth onStopIn none [s] s 0
+    have hSIST_in : StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopIn none [s] mon s 0
         ⟨wSI_c ⊙ wST_in, validN_op_right hvIn⟩ :=
       ⟨wSI_c, wST_in, .rfl, hSI_c, hST_in⟩
     have hvIn_u : ✓{0} ((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) := by
@@ -1593,52 +1973,105 @@ theorem reachesRaw_prog_lift {prog1 prog2 : Program}
     have hvIn_full : ✓{0} (((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) ⊙ (wSI_c ⊙ wST_in)) := by
       rwa [uora_unit_right_id]
     have hbupd_in :
-        (iprop(|==> ⌜SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog1) onExit1 onStopIn) none) [s] s⌝) : Iris.UPred WorldUR)
+        (iprop(|==> ⌜SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+            (arm64ExclMonReady prog1) (arm64ExclMonNext prog1) onExit1 onStopIn) none) mon [s] s⌝) : Iris.UPred WorldUR)
           0 ⟨((wP_c ⊙ wKin) ⊙ Iris.UORA.unit) ⊙ (wSI_c ⊙ wST_in), hvIn_full⟩ :=
-      hExecIn.2.2 _ ⟨DiscreteVal.mk onStopIn, rfl⟩ _ ⟨none, rfl⟩ _ ⟨[s], rfl⟩ _ ⟨s, rfl⟩
+      hExecIn.2.2 _ ⟨DiscreteVal.mk onStopIn, rfl⟩ _ ⟨none, rfl⟩ _ ⟨[s], rfl⟩ _ ⟨mon, rfl⟩ _ ⟨s, rfl⟩
         0 Iris.UORA.unit (Nat.le_refl 0) hvIn_u
         ⟨hrun, hpc, rfl⟩ 0 (wSI_c ⊙ wST_in) (Nat.le_refl 0) hvIn_full hSIST_in
-    have hsafe_in : SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog1)
-        onExit1 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog1) onExit1 onStopIn) none) [s] s :=
+    have hsafe_in : SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+        (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+        onExit1 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1) onExit1 onStopIn) none) mon [s] s :=
       bupd_pure_elim_core 0 ⟨_, hvIn_full⟩ hbupd_in
-    suffices ∀ tr_in s_cur, tr_in ≠ [] →
-        SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog1)
-          onExit1 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog1) onExit1 onStopIn) none) tr_in s_cur →
-        SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog2)
-          onExit2 (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog2) onExit2 box.val) horizon) (tr ++ tr_in.tail) s_cur by
-      have hfin := this [s] s (List.cons_ne_nil s []) hsafe_in
+    have hlift_part : ∀ (H_out : Nat),
+        (horizon = some H_out ∨ horizon = none) →
+        ∀ (mon_cur : Bool) (tr_in : List State) (s_cur : State),
+        tr_in ≠ [] →
+        SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 (addHorizonMonCore onStopIn (some (H_out + 1)))
+          mon_cur tr_in s_cur →
+        SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+          (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+          onExit2 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+            (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 box.val) (some H_out))
+          mon_cur (tr ++ tr_in.tail) s_cur := by
+      intro H_out hhor mon_cur tr_in s_cur hne hcur
+      induction hcur with
+      | exited hst hout => exact .exited hst (hexit _ hout)
+      | signaled hst hout => exact .signaled hst (hexit _ hout)
+      | oom hst => exact .oom hst
+      | @stop mon_c tr_c s_c hrun_c hstop =>
+        rcases hstop with hon | ⟨H', hHeq, hHle⟩
+        · dsimp only [onStopIn] at hon
+          rcases hhor with heq | heq
+          · rw [heq] at hon; exact hon
+          · rw [heq] at hon
+            exact hon.mono_stop fun _ _ _ hs => hs.elim Or.inl fun ⟨_, hsome, _⟩ => nomatch hsome
+        · injection hHeq with hH'; subst hH'
+          refine .stop hrun_c (Or.inr ⟨H_out, rfl, ?_⟩)
+          have hne_len : 1 ≤ tr_c.length := List.length_pos_iff.mpr hne
+          have htail : tr_c.tail.length = tr_c.length - 1 := List.length_tail
+          simp only [List.length_append, htail]
+          omega
+      | @step mon_c tr_c s_c hrun_c hmon_c _ hnext_c ih =>
+        have hnoexc : ∀ s1, Step prog1 s_c s1 → ∀ msg, s1.status ≠ .Exception msg :=
+          fun s1 hs1 => stepRel_noExc_of_safeRunTraceOomMon (hnext_c s1 hs1)
+        refine .step hrun_c hmon_c (hstep2 s_c hrun_c) fun s' hs' => ?_
+        have hnext2 := ih s' (hagree s_c hnoexc s' hs') (by simp)
+        rw [list_tail_append_singleton_of_ne_nil hne s', ← List.append_assoc] at hnext2
+        exact hnext2
+    suffices ∀ mon_cur tr_in s_cur, tr_in ≠ [] →
+        SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+          (arm64ExclMonReady prog1) (arm64ExclMonNext prog1)
+          onExit1 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog1)
+            (arm64ExclMonReady prog1) (arm64ExclMonNext prog1) onExit1 onStopIn) none) mon_cur tr_in s_cur →
+        SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+          (arm64ExclMonReady prog2) (arm64ExclMonNext prog2)
+          onExit2 (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog2)
+            (arm64ExclMonReady prog2) (arm64ExclMonNext prog2) onExit2 box.val) horizon) mon_cur (tr ++ tr_in.tail) s_cur by
+      have hfin := this mon [s] s (List.cons_ne_nil s []) hsafe_in
       rw [List.tail_cons, List.append_nil] at hfin
       exact hfin
-    intro tr_in s_cur hne hcur
+    intro mon_cur tr_in s_cur hne hcur
     induction hcur with
     | exited hst hout => exact .exited hst (hexit _ hout)
     | signaled hst hout => exact .signaled hst (hexit _ hout)
     | oom hst => exact .oom hst
-    | stop hrun_c hstop =>
+    | @stop mon_c tr_c s_c hrun_c hstop =>
       rcases hstop with hrel | ⟨_, hsome, _⟩
       · rcases hrel with hst | hpart
         · exact hst
-        · exact .stop hrun_c (Or.inl (Or.inr (partialOomRunCore_lift_stepRel hstep2 hexit hagree hpart)))
+        · cases hhor_eq : horizon with
+          | some H0 =>
+            exact hlift_part H0 (Or.inl hhor_eq) mon_c tr_c s_c hne (hpart (H0 + 1))
+          | none =>
+            exact .stop hrun_c (Or.inl (Or.inr fun H_tgt =>
+              (hlift_part H_tgt (Or.inr hhor_eq) mon_c tr_c s_c hne (hpart (H_tgt + 1))).elim_oomRelax))
       · nomatch hsome
-    | @step tr_c s_c hrun_c _ hnext_c ih =>
+    | @step mon_c tr_c s_c hrun_c hmon_c _ hnext_c ih =>
       have hnoexc : ∀ s1, Step prog1 s_c s1 → ∀ msg, s1.status ≠ .Exception msg :=
-        fun s1 hs1 => stepRel_noExc_of_safeRunTraceOom (hnext_c s1 hs1)
-      refine .step hrun_c (hstep2 s_c hrun_c) fun s' hs' => ?_
+        fun s1 hs1 => stepRel_noExc_of_safeRunTraceOomMon (hnext_c s1 hs1)
+      refine .step hrun_c hmon_c (hstep2 s_c hrun_c) fun s' hs' => ?_
       have hnext2 := ih s' (hagree s_c hnoexc s' hs') (by simp)
       rw [list_tail_append_singleton_of_ne_nil hne s', ← List.append_assoc] at hnext2
       exact hnext2
 
-/-! ## 3. Lifting Raw `StepReaches prog` Transitions into `ReachesProg` -/
+/-! ## 3. Lifting Raw `MonStepReachesTrace prog` Transitions into `ReachesProg` -/
 
-private theorem machine_view_validN_decompose {allowOom : Bool} {s : State} {wM : MachineUR}
-    (hv : ✓{0} (authStateOomCore arm64LinuxCpuView allowOom s • wM)) :
+private theorem machine_view_validN_decompose {allowOom mon : Bool} {s : State} {wM : MachineUR}
+    (hv : ✓{0} (authStateOomMonCore arm64LinuxCpuView allowOom mon s • wM)) :
     ∃ fM : MachineFrag,
       wM = (◯V fM) ∧
       UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem ∧
       SigStateInvCore s.os ∧
       arm64LinuxCpuView.stateInv s ∧
-      MachineRelPropOomCore arm64LinuxCpuView allowOom s fM := by
+      MachineRelPropOomCore arm64LinuxCpuView allowOom s fM ∧
+      ExclMonOptRel mon fM.exclMon ∧
+      HwMonRel arm64LinuxCpuView s fM.hwMon := by
   rcases hw : wM with ⟨mAuth, mFrag⟩
   subst hw
   have hmAuth_none : mAuth = none := by
@@ -1647,40 +2080,59 @@ private theorem machine_view_validN_decompose {allowOom : Bool} {s : State} {wM 
     | some pa =>
       rcases pa with ⟨dq, _⟩
       dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-        authStateOomCore, Iris.optionOp] at hv
+        authStateOomMonCore, Iris.optionOp] at hv
       exact False.elim (dfrac_not_validN_own_one_op_prog dq hv.1)
   subst hmAuth_none
   have hrel :=
     (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mp hv
-  exact ⟨mFrag, rfl, hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2⟩
+  exact ⟨mFrag, rfl, hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2.1, hrel.2.2.2.2.1, hrel.2.2.2.2.2⟩
 
-/-- Core `StepReaches prog` → `ReachesRawCore` lifting rule over an arbitrary OOM-neutral
-    `MachineFrag` footprint `fPre` and frame-preserving update `fPre → fPost s'`, followed by an
-    arbitrary basic update `ownFrag (fPost s') ⊢ |==> post s'.pc`. -/
-theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
+/-- Upgrade any `StepReaches prog done s0` whose reachable running states satisfy `NoLlscStore`
+    into `MonStepReachesTrace prog (fun _ s' _ => done s') mon0 s0 tr0`. -/
+theorem monStepReachesTrace_of_stepReaches_noLlsc {prog : Program} {done : State → Prop}
+    {mon0 : Bool} {s0 : State} {tr0 : List Effect}
+    (hreach : StepReaches prog done s0)
+    (hnoLlsc : ∀ u, Steps prog s0 u → u.status = .Running → NoLlscStore u) :
+    MonStepReachesTrace prog (fun _ s' _ => done s') mon0 s0 tr0 := by
+  induction hreach generalizing mon0 tr0 with
+  | here hd => exact .here hd
+  | step hrun hprog _ ih =>
+    exact .step hrun (arm64ExclMonReady_of_noLlscStore (hnoLlsc _ (.refl _) hrun)) hprog
+      fun s' hs' => ih s' hs' (fun u hu => hnoLlsc u (.step hs' hu))
+
+/-- Core `MonStepReachesTrace prog` → `ReachesRawCore` lifting rule exposing `HwMonRel` on `fPre`. -/
+theorem reachesRaw_prog_of_stepReaches_frag_hw {prog : Program}
     {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
     {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {fPre : MachineFrag} {done : State → Prop} {fPost : State → MachineFrag}
+    {fPre : MachineFrag} {done : Bool → State → Prop} {fPost : Bool → State → MachineFrag}
     {post : BitVec 64 → Iris.UPred WorldUR}
     [hPreNeut : FragOomNeutral fPre]
-    [hPostNeut : ∀ s', FragOomNeutral (fPost s')]
-    (hstepReaches : ∀ s : State,
+    [hPostNeut : ∀ mon' s', FragOomNeutral (fPost mon' s')]
+    (hstepReaches : ∀ (mon : Bool) (s : State),
       s.status = .Running →
       s.pc = pc →
       UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
       SigStateInvCore s.os →
       arm64LinuxCpuView.stateInv s →
       MachineRelPropCore arm64LinuxCpuView s fPre →
-      StepReaches prog (fun s' =>
-        done s' ∧
+      ExclMonOptRel mon fPre.exclMon →
+      HwMonRel arm64LinuxCpuView s fPre.hwMon →
+      MonStepReachesTrace prog (fun mon' s' _ =>
+        done mon' s' ∧
         s'.status = .Running ∧
         UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
         SigStateInvCore s'.os ∧
         arm64LinuxCpuView.stateInv s' ∧
-        ∀ fFrame : MachineFrag,
+        (∀ fFrame : MachineFrag,
           MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame) →
-          MachineRelPropCore arm64LinuxCpuView s' (fPost s' • fFrame)) s)
-    (hpost : ∀ s', done s' → ownFrag (fPost s') ⊢ |==> post s'.pc) :
+          MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame)) ∧
+        (∀ fFrame : MachineFrag,
+          ExclMonOptRel mon (fPre.exclMon • fFrame.exclMon) →
+          ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame.exclMon)) ∧
+        (∀ fFrame : MachineFrag,
+          HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame.hwMon) →
+          HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame.hwMon))) mon s [])
+    (hpost : ∀ mon' s', done mon' s' → ownFrag (fPost mon' s') ⊢ |==> post s'.pc) :
     ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc (ownFrag fPre) post := by
   let K : Iris.UPred WorldUR :=
     iprop(∀ pc' : BitVec 64, post pc' -∗ ExecAtRawProg prog hstep onExit pc')
@@ -1689,7 +2141,8 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
   refine Iris.BI.and_intro ?_ (Iris.BI.and_intro ?_ ?_)
   · unfold ExecAtStrictRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
@@ -1698,7 +2151,7 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     have hsat0 :
         iprop(((ownFrag fPre ∗ K) ∗ ⌜(arm64MachineWithProg prog).statusOf s = .Running ∧
           (arm64ModelArchProg prog hstep).statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          StateInterpTraceHCore (arm64ModelArchProg prog hstep).view RegWidth box.val horizon tr s) 0 ⟨w, hv0⟩ :=
+          StateInterpTraceHMonCore (arm64ModelArchProg prog hstep).view RegWidth box.val horizon tr mon s) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPure, wSIST, hdw, hPKPure, hSIST⟩
     rcases hPKPure with ⟨wPK, wPure, hdw1, hPK, hPure⟩
@@ -1713,24 +2166,26 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     obtain ⟨rPre, hrPre⟩ := Iris.OrdIncN.ordN_incN hPre
     have hwPre_eq : wPre = machineFragWorld fPre ⊙ rPre := Iris.OFE.Discrete.discrete_0 hrPre
     obtain ⟨rSI, hrSI⟩ := Iris.OrdIncN.ordN_incN hSI
-    have hwSI_eq : wSI = (authStateCore arm64LinuxCpuView s, Iris.UORA.unit) • rSI :=
+    have hwSI_eq : wSI = (authStateMonCore arm64LinuxCpuView mon s, Iris.UORA.unit) • rSI :=
       Iris.OFE.Discrete.discrete_0 hrSI
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon tr) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon tr) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
-    have hv_mK : ✓{0} (authStateCore arm64LinuxCpuView s ⊙ ((◯V fPre) ⊙ wK.1)) := by
+    have hv_mK : ✓{0} (authStateMonCore arm64LinuxCpuView mon s ⊙ ((◯V fPre) ⊙ wK.1)) := by
       have hm : ✓{0} ((wPre.1 ⊙ wK.1) ⊙ (wSI.1 ⊙ wST.1)) := hv_all.1
       rw [hwPre_eq, hwSI_eq] at hm
-      have hm' : ✓{0} ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateCore arm64LinuxCpuView s ⊙ rSI.1) ⊙ wST.1)) := hm
-      have hperm : ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateCore arm64LinuxCpuView s ⊙ rSI.1) ⊙ wST.1)) =
-          (authStateCore arm64LinuxCpuView s ⊙ ((◯V fPre) ⊙ wK.1)) ⊙ (rPre.1 ⊙ rSI.1 ⊙ wST.1) := by ac_rfl
+      have hm' : ✓{0} ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateMonCore arm64LinuxCpuView mon s ⊙ rSI.1) ⊙ wST.1)) := hm
+      have hperm : ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateMonCore arm64LinuxCpuView mon s ⊙ rSI.1) ⊙ wST.1)) =
+          (authStateMonCore arm64LinuxCpuView mon s ⊙ ((◯V fPre) ⊙ wK.1)) ⊙ (rPre.1 ⊙ rSI.1 ⊙ wST.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hm')
-    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot⟩ := machine_view_validN_decompose (allowOom := false) hv_mK
-    have hv_mKonly : ✓{0} (authStateCore arm64LinuxCpuView s ⊙ wK.1) := by
-      have hperm : (authStateCore arm64LinuxCpuView s ⊙ ((◯V fPre) ⊙ wK.1)) =
-          (authStateCore arm64LinuxCpuView s ⊙ wK.1) ⊙ (◯V fPre) := by ac_rfl
+    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot, hmonTot, hhwTot⟩ :=
+      machine_view_validN_decompose (allowOom := false) (mon := mon) hv_mK
+    have hv_mKonly : ✓{0} (authStateMonCore arm64LinuxCpuView mon s ⊙ wK.1) := by
+      have hperm : (authStateMonCore arm64LinuxCpuView mon s ⊙ ((◯V fPre) ⊙ wK.1)) =
+          (authStateMonCore arm64LinuxCpuView mon s ⊙ wK.1) ⊙ (◯V fPre) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hv_mK)
-    obtain ⟨fFrame, hwK_m_eq, _, _, _, _⟩ := machine_view_validN_decompose (allowOom := false) hv_mKonly
+    obtain ⟨fFrame, hwK_m_eq, _, _, _, _, _, _⟩ :=
+      machine_view_validN_decompose (allowOom := false) (mon := mon) hv_mKonly
     have hfTot_decomp : fTot = fPre ⊙ fFrame := by
       rw [hwK_m_eq] at hfTot_eq
       injection hfTot_eq with _ hfrag
@@ -1738,59 +2193,70 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     subst hfTot_decomp
     have hrelPre : MachineRelPropCore arm64LinuxCpuView s fPre :=
       machineRelPropCore_mono arm64LinuxCpuView hrelTot ⟨fFrame, rfl⟩
-    have hv_stK : ✓{0} (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
+    have hmonPre : ExclMonOptRel mon fPre.exclMon := exclMonOptRel_mono_left hmonTot
+    have hv_stK : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
       have hst : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ wST.2.1)) := hv_all.2.1
       rw [hwST_eq] at hst
-      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := hst
-      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
-          (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
+      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := hst
+      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
+          (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst')
     have hvK_g : ✓{0} wK.2.2 :=
       validN_op_right (Iris.ORA.validN_op_left hv_all.2.2)
-    have hsr := hstepReaches s hrun hpc hva hsig hinv hrelPre
-    suffices ∀ s_cur (suffix : List State), (tr ++ suffix).getLast? = some s_cur →
-        StepReaches prog (fun s' =>
-          done s' ∧ s'.status = .Running ∧
+    have hsr := hstepReaches mon s hrun hpc hva hsig hinv hrelPre hmonPre
+      (hwMonRel_mono_left arm64LinuxCpuView hhwTot)
+    suffices ∀ mon_cur s_cur effTr (suffix : List State), (tr ++ suffix).getLast? = some s_cur →
+        MonStepReachesTrace prog (fun mon' s' _ =>
+          done mon' s' ∧ s'.status = .Running ∧
           UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
           SigStateInvCore s'.os ∧
           arm64LinuxCpuView.stateInv s' ∧
-          ∀ fFrame' : MachineFrag,
+          (∀ fFrame' : MachineFrag,
             MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame') →
-            MachineRelPropCore arm64LinuxCpuView s' (fPost s' • fFrame')) s_cur →
-        SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog)
-          onExit (addHorizonCore box.val horizon) (tr ++ suffix) s_cur by
-      have hfin := this s [] (by simpa using hlast) hsr
+            MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame')) ∧
+          (∀ fFrame' : MachineFrag,
+            ExclMonOptRel mon (fPre.exclMon • fFrame'.exclMon) →
+            ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame'.exclMon)) ∧
+          (∀ fFrame' : MachineFrag,
+            HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame'.hwMon) →
+            HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame'.hwMon))) mon_cur s_cur effTr →
+        SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+          (arm64ExclMonReady prog) (arm64ExclMonNext prog)
+          onExit (addHorizonMonCore box.val horizon) mon_cur (tr ++ suffix) s_cur by
+      have hfin := this mon s [] [] (by simpa using hlast) hsr
       rw [List.append_nil] at hfin
       exact hfin
-    intro s_cur suffix hlast_cur hsr_cur
+    intro mon_cur s_cur effTr suffix hlast_cur hsr_cur
     induction hsr_cur generalizing suffix with
-    | @step s_c hrun_c hprog_c _ ih =>
-      refine .step hrun_c hprog_c fun s1 hs1 => ?_
+    | @step mon_c s_c _ hrun_c hready_c hprog_c _ ih =>
+      refine .step hrun_c hready_c hprog_c fun s1 hs1 => ?_
       have h1 := ih s1 hs1 (suffix ++ [s1]) (by rw [← List.append_assoc]; exact getLast?_concat_core _ _)
       rwa [← List.append_assoc] at h1
-    | @here s' hdone =>
-      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd⟩
-      have hrel' : MachineRelPropCore arm64LinuxCpuView s' (fPost s' • fFrame) := hupd fFrame hrelTot
-      let wPostFrag : WorldUR := (◯V (fPost s'), Iris.UORA.unit)
-      let wSI' : WorldUR := (authStateCore arm64LinuxCpuView s', Iris.UORA.unit)
+    | @here mon' s' _ hdone =>
+      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd, hmonUpd, hhwUpd⟩
+      have hrel' : MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame) := hupd fFrame hrelTot
+      have hmon' : ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame.exclMon) := hmonUpd fFrame hmonTot
+      have hhw' : HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame.hwMon) := hhwUpd fFrame hhwTot
+      let wPostFrag : WorldUR := (◯V (fPost mon' s'), Iris.UORA.unit)
+      let wSI' : WorldUR := (authStateMonCore arm64LinuxCpuView mon' s', Iris.UORA.unit)
       let wST' : WorldUR :=
-        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon (tr ++ suffix))
+        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon (tr ++ suffix))
       have hv_m' : ✓{0} ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ wST'.1)) := by
         have hm : ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ wST'.1)) =
-            authStateCore arm64LinuxCpuView s' ⊙ (◯V (fPost s' ⊙ fFrame)) := by
+            authStateMonCore arm64LinuxCpuView mon' s' ⊙ (◯V (fPost mon' s' ⊙ fFrame)) := by
           rw [hwK_m_eq]
-          change (((◯V (fPost s')) ⊙ (◯V fFrame)) ⊙ (authStateCore arm64LinuxCpuView s' ⊙ (Iris.UORA.unit : MachineUR))) = _
+          change (((◯V (fPost mon' s')) ⊙ (◯V fFrame)) ⊙ (authStateMonCore arm64LinuxCpuView mon' s' ⊙ (Iris.UORA.unit : MachineUR))) = _
           rw [uora_unit_right_id, Iris.ORA.comm]
           rfl
         rw [hm]
         exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr
-          ⟨hva', hsig', hinv', hrel'⟩
+          ⟨hva', hsig', hinv', hrel', hmon', hhw'⟩
       have hv_st' : ✓{0} ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := by
         have hst : ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) =
-            authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ suffix) ⊙ wK.2.1 := by
+            authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ suffix) ⊙ wK.2.1 := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ wK.2.1) ⊙
             ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-              authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ suffix)) = _
+              authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ suffix)) = _
           rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
         rw [hst]
         exact stopTrace_validN_extend_trace hv_stK
@@ -1802,7 +2268,7 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have hv_tot' : ✓{0} ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ wST')) := ⟨hv_m', ⟨hv_st', hv_g'⟩⟩
       have hv_pf : ✓{0} wPostFrag := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left hv_tot')
       have hbupd_post : (iprop(|==> post s'.pc) : Iris.UPred WorldUR) 0 ⟨wPostFrag, hv_pf⟩ :=
-        hpost s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
+        hpost mon' s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
       have hv_pf_frame : ✓{0} (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ wST'))) := by
         have hperm : ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ wST')) = (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ wST'))) := by ac_rfl
         exact hperm ▸ hv_tot'
@@ -1816,22 +2282,24 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have hv_kpost'_full : ✓{0} (((wK ⊙ wPost') ⊙ Iris.UORA.unit) ⊙ (wSI' ⊙ wST')) := by
         rwa [uora_unit_right_id]
       have hv_sist' : ✓{0} (wSI' ⊙ wST') := validN_op_right hv_tot'
-      have hSIST' : StateInterpTraceHCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ suffix) s' 0
+      have hSIST' : StateInterpTraceHMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ suffix) mon' s' 0
           ⟨wSI' ⊙ wST', hv_sist'⟩ :=
         ⟨wSI', wST', .rfl, Iris.ORA.ordN_refl wSI', Iris.ORA.ordN_refl wST'⟩
       have hbupd_final :
-          (iprop(|==> ⌜SafeRunTraceCore (fun u => u.status) (fun u => u.os) (Step prog)
-            onExit (addHorizonCore box.val horizon) (tr ++ suffix) s'⌝) : Iris.UPred WorldUR)
+          (iprop(|==> ⌜SafeRunTraceMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+            (arm64ExclMonReady prog) (arm64ExclMonNext prog)
+            onExit (addHorizonMonCore box.val horizon) mon' (tr ++ suffix) s'⌝) : Iris.UPred WorldUR)
             0 ⟨((wK ⊙ wPost') ⊙ Iris.UORA.unit) ⊙ (wSI' ⊙ wST'), hv_kpost'_full⟩ := by
         have hK1 : ExecAtRawProg prog hstep onExit s'.pc 0 ⟨wK ⊙ wPost', hv_kpost'⟩ :=
           hK _ ⟨s'.pc, rfl⟩ 0 wPost' (Nat.le_refl 0) hv_kpost' hPost'
-        exact hK1.1 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ suffix, rfl⟩ _ ⟨s', rfl⟩
+        exact hK1.1 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ suffix, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
           0 Iris.UORA.unit (Nat.le_refl 0) hv_kpost'_u
           ⟨hrun', rfl, hlast_cur⟩ 0 (wSI' ⊙ wST') (Nat.le_refl 0) hv_kpost'_full hSIST'
       exact bupd_pure_elim_core 0 ⟨_, hv_kpost'_full⟩ hbupd_final
   · -- OOM conjunct (`ExecAtOomRawCore`) lifting `hupd` via `machineRelPropOomCore_of_strict_upd`
     unfold ExecAtOomRawCore
-    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox => Iris.BI.forall_intro fun s => ?_
+    refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox =>
+      Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
@@ -1841,8 +2309,8 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     have hsat0 :
         iprop((((ownFrag fPre ∗ K) ∗ ⌜(arm64MachineWithProg prog).statusOf s = .Running ∧
           (arm64ModelArchProg prog hstep).statePc s = pc⌝) ∗
-          StateInterpOomCore arm64LinuxCpuView RegWidth true s) ∗
-          (StopTraceInterpOomCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
+          StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon s) ∗
+          (StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
             ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val))) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPSI, wSTDm, hdw, hPKPSI, hSTDm⟩
@@ -1864,36 +2332,38 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     obtain ⟨rPre, hrPre⟩ := Iris.OrdIncN.ordN_incN hPre
     have hwPre_eq : wPre = machineFragWorld fPre ⊙ rPre := Iris.OFE.Discrete.discrete_0 hrPre
     obtain ⟨rSI, hrSI⟩ := Iris.OrdIncN.ordN_incN hSI
-    have hwSI_eq : wSI = (authStateOomCore arm64LinuxCpuView true s, Iris.UORA.unit) • rSI :=
+    have hwSI_eq : wSI = ((authStateOomMonCore arm64LinuxCpuView true mon s, Iris.UORA.unit) : WorldUR) • rSI :=
       Iris.OFE.Discrete.discrete_0 hrSI
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox.val dmBox.val) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox.val dmBox.val) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
     obtain ⟨rDm, hrDm⟩ := Iris.OrdIncN.ordN_incN hDm
     have hwDm_eq : wDm = (◯V (fragDataMemCore dmBox.val : MachineFrag), Iris.UORA.unit) • rDm :=
       Iris.OFE.Discrete.discrete_0 hrDm
-    have hv_mK : ✓{0} (authStateOomCore arm64LinuxCpuView true s ⊙
+    have hv_mK : ✓{0} (authStateOomMonCore arm64LinuxCpuView true mon s ⊙
         ((◯V fPre) ⊙ (wK.1 ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag))))) := by
       have hm : ✓{0} ((wPre.1 ⊙ wK.1) ⊙ (wSI.1 ⊙ (wST.1 ⊙ wDm.1))) := hv_all.1
       rw [hwPre_eq, hwSI_eq, hwDm_eq] at hm
       have hm' : ✓{0} ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙
-          ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙
+          ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙
             (wST.1 ⊙ ((◯V (fragDataMemCore dmBox.val : MachineFrag)) ⊙ rDm.1)))) := hm
       have hperm : ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙
-            ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙
+            ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙
               (wST.1 ⊙ ((◯V (fragDataMemCore dmBox.val : MachineFrag)) ⊙ rDm.1)))) =
-          (authStateOomCore arm64LinuxCpuView true s ⊙
+          (authStateOomMonCore arm64LinuxCpuView true mon s ⊙
             ((◯V fPre) ⊙ (wK.1 ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag))))) ⊙
           (rPre.1 ⊙ rSI.1 ⊙ wST.1 ⊙ rDm.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hm')
-    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot⟩ := machine_view_validN_decompose (allowOom := true) hv_mK
-    have hv_mKonly : ✓{0} (authStateOomCore arm64LinuxCpuView true s ⊙ wK.1) := by
-      have hperm : (authStateOomCore arm64LinuxCpuView true s ⊙
+    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot, hmonTot, hhwTot⟩ :=
+      machine_view_validN_decompose (allowOom := true) (mon := mon) hv_mK
+    have hv_mKonly : ✓{0} (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ wK.1) := by
+      have hperm : (authStateOomMonCore arm64LinuxCpuView true mon s ⊙
             ((◯V fPre) ⊙ (wK.1 ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag))))) =
-          (authStateOomCore arm64LinuxCpuView true s ⊙ wK.1) ⊙
+          (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ wK.1) ⊙
             ((◯V fPre) ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag))) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hv_mK)
-    obtain ⟨fFrameK, hwK_m_eq, _, _, _, _⟩ := machine_view_validN_decompose (allowOom := true) hv_mKonly
+    obtain ⟨fFrameK, hwK_m_eq, _, _, _, _, _, _⟩ :=
+      machine_view_validN_decompose (allowOom := true) (mon := mon) hv_mKonly
     let fFrame : MachineFrag := fFrameK ⊙ fragDataMemCore dmBox.val
     have hfTot_decomp : fTot = fPre ⊙ fFrame := by
       rw [hwK_m_eq] at hfTot_eq
@@ -1904,34 +2374,43 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have h := machineRelPropOomCore_stripOom arm64LinuxCpuView
         (machineRelPropOomCore_mono arm64LinuxCpuView hrelTot ⟨fFrame, rfl⟩)
       rwa [stripOom_of_neutral] at h
-    have hv_stK : ✓{0} (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) := by
+    have hmonPre : ExclMonOptRel mon fPre.exclMon := exclMonOptRel_mono_left hmonTot
+    have hv_stK : ✓{0} (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) := by
       have hst : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (wST.2.1 ⊙ wDm.2.1))) := hv_all.2.1
       rw [hwST_eq] at hst
-      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) := hst
-      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) =
-          (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1 ⊙ wDm.2.1) := by ac_rfl
+      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) := hst
+      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ ((authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ rST.2.1) ⊙ wDm.2.1))) =
+          (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1 ⊙ wDm.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst')
     have hvK_g : ✓{0} wK.2.2 :=
       validN_op_right (Iris.ORA.validN_op_left hv_all.2.2)
-    have hsr := hstepReaches s hrun hpc hva hsig hinv hrelPre
-    suffices ∀ s_cur,
-        StepReaches prog (fun s' =>
-          done s' ∧ s'.status = .Running ∧
+    have hsr := hstepReaches mon s hrun hpc hva hsig hinv hrelPre hmonPre
+      (hwMonRel_mono_left arm64LinuxCpuView hhwTot)
+    suffices ∀ mon_cur s_cur effTr,
+        MonStepReachesTrace prog (fun mon' s' _ =>
+          done mon' s' ∧ s'.status = .Running ∧
           UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
           SigStateInvCore s'.os ∧
           arm64LinuxCpuView.stateInv s' ∧
-          ∀ fFrame' : MachineFrag,
+          (∀ fFrame' : MachineFrag,
             MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame') →
-            MachineRelPropCore arm64LinuxCpuView s' (fPost s' • fFrame')) s_cur →
-        SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog) onExit oomBox.val
-          (fun s_pre => DataMemRel s_pre.mem dmBox.val) s_cur by
-      exact this s hsr
-    intro s_cur hsr_cur
+            MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame')) ∧
+          (∀ fFrame' : MachineFrag,
+            ExclMonOptRel mon (fPre.exclMon • fFrame'.exclMon) →
+            ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame'.exclMon)) ∧
+          (∀ fFrame' : MachineFrag,
+            HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame'.hwMon) →
+            HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame'.hwMon))) mon_cur s_cur effTr →
+        SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+          (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit oomBox.val
+          (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon_cur s_cur by
+      exact this mon s [] hsr
+    intro mon_cur s_cur effTr hsr_cur
     induction hsr_cur with
-    | @step s_c hrun_c hprog_c _ ih =>
-      exact .step hrun_c hprog_c ih
-    | @here s' hdone =>
-      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd⟩
+    | @step mon_c s_c _ hrun_c hready_c hprog_c _ ih =>
+      exact .step hrun_c hready_c hprog_c fun s1 hs1 => ih s1 hs1
+    | @here mon' s' _ hdone =>
+      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd, hmonUpd, hhwUpd⟩
       have hperm : ∀ a : BitVec 64, s.mem.perm a = none → s'.mem.perm a = none := by
         intro a hnone
         by_cases hlt : a.toNat < arm64LinuxCpuView.vaCfg.vaLimit
@@ -1939,12 +2418,12 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
               (fPre • fragBrkUnmapped a.toNat (a.toNat + 1)) := by
             rw [Iris.ORA.comm]
             rw [machineRelPropCore_iff_linux] at hrelPre ⊢
-            rcases hrelPre with ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk, hp_, hfd, hfc, hsi_, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom⟩
+            rcases hrelPre with ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk, hp_, hfd, hfc, hsi_, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom, hmp⟩
             refine ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk,
               by show 0 + fPre.physBudget.val ≤ _; rw [hPreNeut.physBudget_eq]; exact Nat.zero_le _,
-              hfd,
+              fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfd,
               by show 0 + (toLinuxCore fPre).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ hfc,
-              hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, hoom⟩
+              hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, hoom, hmp⟩
             change VaSlotsRelCore arm64LinuxCpuView.vaCfg s.mem ((fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots • fPre.vaSlots)
             rw [hPreNeut.vaSlots_eq, Iris.ORA.comm,
               show ({} : VaAccount) • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots =
@@ -1955,8 +2434,8 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
           have hrel_brk' := hupd (fragBrkUnmapped a.toNat (a.toNat + 1)) hrel_brk
           rw [machineRelPropCore_iff_linux] at hrel_brk'
           have hva_brk' := hrel_brk'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-          change VaSlotsRelCore arm64LinuxCpuView.vaCfg s'.mem ((fPost s').vaSlots • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots) at hva_brk'
-          rw [(hPostNeut s').vaSlots_eq,
+          change VaSlotsRelCore arm64LinuxCpuView.vaCfg s'.mem ((fPost mon' s').vaSlots • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots) at hva_brk'
+          rw [(hPostNeut mon' s').vaSlots_eq,
             show ({} : VaAccount) • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots =
               (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots from Iris.UORA.unit_left_id] at hva_brk'
           exact hva_brk'.2.2.2 a (Nat.le_refl _) (Nat.lt_succ_self _)
@@ -1965,38 +2444,40 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
           | some p =>
             have hm : (s'.mem.perm a).mapped = true := by rw [hp']; rfl
             exact absurd (hva' a hm) hlt
-      have hrel' : MachineRelPropOomCore arm64LinuxCpuView true s' (fPost s' • fFrame) :=
+      have hrel' : MachineRelPropOomCore arm64LinuxCpuView true s' (fPost mon' s' • fFrame) :=
         machineRelPropOomCore_of_strict_upd arm64LinuxCpuView
           hPreNeut.physBudget_eq hPreNeut.vaSlots_eq hPreNeut.oomMode_eq
-          (hPostNeut s').vaSlots_eq (hPostNeut s').oomMode_eq
+          (hPostNeut mon' s').vaSlots_eq (hPostNeut mon' s').oomMode_eq
           hperm hupd hrelTot
-      let wPostFrag : WorldUR := (◯V (fPost s'), Iris.UORA.unit)
-      let wSI' : WorldUR := (authStateOomCore arm64LinuxCpuView true s', Iris.UORA.unit)
+      have hmon' : ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame.exclMon) := hmonUpd fFrame hmonTot
+      have hhw' : HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame.hwMon) := hhwUpd fFrame hhwTot
+      let wPostFrag : WorldUR := (◯V (fPost mon' s'), Iris.UORA.unit)
+      let wSI' : WorldUR := (authStateOomMonCore arm64LinuxCpuView true mon' s', Iris.UORA.unit)
       let wST' : WorldUR :=
-        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomCore oomBox.val dmBox.val)
+        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceOomMonCore oomBox.val dmBox.val)
       let wDmFrag : WorldUR := (◯V (fragDataMemCore dmBox.val : MachineFrag), Iris.UORA.unit)
       have hv_m' : ✓{0} ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ (wST'.1 ⊙ wDmFrag.1))) := by
         have hm : ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ (wST'.1 ⊙ wDmFrag.1))) =
-            authStateOomCore arm64LinuxCpuView true s' ⊙ (◯V (fPost s' ⊙ fFrame)) := by
+            authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (◯V (fPost mon' s' ⊙ fFrame)) := by
           rw [hwK_m_eq]
-          change (((◯V (fPost s')) ⊙ (◯V fFrameK)) ⊙
-            (authStateOomCore arm64LinuxCpuView true s' ⊙
+          change (((◯V (fPost mon' s')) ⊙ (◯V fFrameK)) ⊙
+            (authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙
               ((Iris.UORA.unit : MachineUR) ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag))))) = _
           rw [Iris.UORA.unit_left_id]
-          have h1 : (((◯V (fPost s')) ⊙ (◯V fFrameK)) ⊙
-              (authStateOomCore arm64LinuxCpuView true s' ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag)))) =
-            authStateOomCore arm64LinuxCpuView true s' ⊙
-              ((◯V (fPost s')) ⊙ ((◯V fFrameK) ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag)))) := by ac_rfl
+          have h1 : (((◯V (fPost mon' s')) ⊙ (◯V fFrameK)) ⊙
+              (authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag)))) =
+            authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙
+              ((◯V (fPost mon' s')) ⊙ ((◯V fFrameK) ⊙ (◯V (fragDataMemCore dmBox.val : MachineFrag)))) := by ac_rfl
           rw [h1]; rfl
         rw [hm]
         exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr
-          ⟨hva', hsig', hinv', hrel'⟩
+          ⟨hva', hsig', hinv', hrel', hmon', hhw'⟩
       have hv_st' : ✓{0} ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ (wST'.2.1 ⊙ wDmFrag.2.1))) := by
         have hst : ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ (wST'.2.1 ⊙ wDmFrag.2.1))) =
-            authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1 := by
+            authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙ wK.2.1 := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ wK.2.1) ⊙
             ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-              (authStopTraceOomCore (DivW := RegWidth) oomBox.val dmBox.val ⊙
+              (authStopTraceOomMonCore (DivW := RegWidth) oomBox.val dmBox.val ⊙
                 (Iris.UORA.unit : StopTraceURCore State RegWidth))) = _
           rw [Iris.UORA.unit_left_id, uora_unit_right_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
         rw [hst]
@@ -2010,7 +2491,7 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have hv_tot' : ✓{0} ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ (wST' ⊙ wDmFrag))) := ⟨hv_m', ⟨hv_st', hv_g'⟩⟩
       have hv_pf : ✓{0} wPostFrag := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left hv_tot')
       have hbupd_post : (iprop(|==> post s'.pc) : Iris.UPred WorldUR) 0 ⟨wPostFrag, hv_pf⟩ :=
-        hpost s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
+        hpost mon' s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
       have hv_pf_frame : ✓{0} (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ (wST' ⊙ wDmFrag)))) := by
         have hperm : ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ (wST' ⊙ wDmFrag))) =
             (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ (wST' ⊙ wDmFrag)))) := by ac_rfl
@@ -2033,21 +2514,22 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
         have hperm : ((wK ⊙ wPost') ⊙ (wSI' ⊙ (wST' ⊙ wDmFrag))) =
             ((wK ⊙ wPost') ⊙ wSI') ⊙ (wST' ⊙ wDmFrag) := by ac_rfl
         exact hperm ▸ hv_kpost'_sist
-      have hSI' : StateInterpOomCore arm64LinuxCpuView RegWidth true s' 0
+      have hSI' : StateInterpOomMonCore arm64LinuxCpuView RegWidth true mon' s' 0
           ⟨wSI', Iris.ORA.validN_op_left (validN_op_right hv_tot')⟩ :=
         Iris.ORA.ordN_refl wSI'
       have hSTDm' :
-          iprop(StopTraceInterpOomCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
+          iprop(StopTraceInterpOomMonCore arm64LinuxCpuView RegWidth oomBox.val dmBox.val ∗
             ownFragCore arm64LinuxCpuView RegWidth (fragDataMemCore dmBox.val)) 0
           ⟨wST' ⊙ wDmFrag, validN_op_right (validN_op_right hv_tot')⟩ :=
         ⟨wST', wDmFrag, Iris.ORA.ordN_refl _, Iris.ORA.ordN_refl wST', Iris.ORA.ordN_refl wDmFrag⟩
       have hbupd_final :
-          (iprop(|==> ⌜SafeRunOomInvOrCore (fun u => u.status) (fun u => u.os) (Step prog)
-            onExit oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) s'⌝) : Iris.UPred WorldUR)
+          (iprop(|==> ⌜SafeRunOomInvOrMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+            (arm64ExclMonReady prog) (arm64ExclMonNext prog)
+            onExit oomBox.val (fun s_pre => DataMemRel s_pre.mem dmBox.val) mon' s'⌝) : Iris.UPred WorldUR)
             0 ⟨((((wK ⊙ wPost') ⊙ Iris.UORA.unit) ⊙ wSI') ⊙ (wST' ⊙ wDmFrag)), hv_kpost'_full⟩ := by
         have hK1 : ExecAtRawProg prog hstep onExit s'.pc 0 ⟨wK ⊙ wPost', hv_kpost'⟩ :=
           hK _ ⟨s'.pc, rfl⟩ 0 wPost' (Nat.le_refl 0) hv_kpost' hPost'
-        exact hK1.2.1 _ ⟨oomBox, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨s', rfl⟩
+        exact hK1.2.1 _ ⟨oomBox, rfl⟩ _ ⟨dmBox, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
           0 Iris.UORA.unit (Nat.le_refl 0) hv_kpost'_u ⟨hrun', rfl⟩
           0 wSI' (Nat.le_refl 0) hv_kpost'_si hSI'
           0 (wST' ⊙ wDmFrag) (Nat.le_refl 0) hv_kpost'_full hSTDm'
@@ -2055,7 +2537,8 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
   · -- OOM-partial conjunct (`ExecAtOomPartialRawCore`) lifting `hupd` via `machineRelPropOomCore_of_strict_upd`
     unfold ExecAtOomPartialRawCore
     refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun horizon =>
-      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun s => ?_
+      Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun mon =>
+      Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
@@ -2064,7 +2547,7 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     have hsat0 :
         iprop(((ownFrag fPre ∗ K) ∗ ⌜(arm64MachineWithProg prog).statusOf s = .Running ∧
           (arm64ModelArchProg prog hstep).statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          StateInterpTraceHOomCore (arm64ModelArchProg prog hstep).view RegWidth box.val horizon tr s) 0 ⟨w, hv0⟩ :=
+          StateInterpTraceHOomMonCore (arm64ModelArchProg prog hstep).view RegWidth box.val horizon tr mon s) 0 ⟨w, hv0⟩ :=
       Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
     rcases hsat0 with ⟨wPKPure, wSIST, hdw, hPKPure, hSIST⟩
     rcases hPKPure with ⟨wPK, wPure, hdw1, hPK, hPure⟩
@@ -2079,24 +2562,26 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
     obtain ⟨rPre, hrPre⟩ := Iris.OrdIncN.ordN_incN hPre
     have hwPre_eq : wPre = machineFragWorld fPre ⊙ rPre := Iris.OFE.Discrete.discrete_0 hrPre
     obtain ⟨rSI, hrSI⟩ := Iris.OrdIncN.ordN_incN hSI
-    have hwSI_eq : wSI = (authStateOomCore arm64LinuxCpuView true s, Iris.UORA.unit) • rSI :=
+    have hwSI_eq : wSI = ((authStateOomMonCore arm64LinuxCpuView true mon s, Iris.UORA.unit) : WorldUR) • rSI :=
       Iris.OFE.Discrete.discrete_0 hrSI
     obtain ⟨rST, hrST⟩ := Iris.OrdIncN.ordN_incN hST
-    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon tr) • rST :=
+    have hwST_eq : wST = stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon tr) • rST :=
       Iris.OFE.Discrete.discrete_0 hrST
-    have hv_mK : ✓{0} (authStateOomCore arm64LinuxCpuView true s ⊙ ((◯V fPre) ⊙ wK.1)) := by
+    have hv_mK : ✓{0} (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ ((◯V fPre) ⊙ wK.1)) := by
       have hm : ✓{0} ((wPre.1 ⊙ wK.1) ⊙ (wSI.1 ⊙ wST.1)) := hv_all.1
       rw [hwPre_eq, hwSI_eq] at hm
-      have hm' : ✓{0} ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙ wST.1)) := hm
-      have hperm : ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateOomCore arm64LinuxCpuView true s ⊙ rSI.1) ⊙ wST.1)) =
-          (authStateOomCore arm64LinuxCpuView true s ⊙ ((◯V fPre) ⊙ wK.1)) ⊙ (rPre.1 ⊙ rSI.1 ⊙ wST.1) := by ac_rfl
+      have hm' : ✓{0} ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙ wST.1)) := hm
+      have hperm : ((((◯V fPre) ⊙ rPre.1) ⊙ wK.1) ⊙ ((authStateOomMonCore arm64LinuxCpuView true mon s ⊙ rSI.1) ⊙ wST.1)) =
+          (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ ((◯V fPre) ⊙ wK.1)) ⊙ (rPre.1 ⊙ rSI.1 ⊙ wST.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hm')
-    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot⟩ := machine_view_validN_decompose (allowOom := true) hv_mK
-    have hv_mKonly : ✓{0} (authStateOomCore arm64LinuxCpuView true s ⊙ wK.1) := by
-      have hperm : (authStateOomCore arm64LinuxCpuView true s ⊙ ((◯V fPre) ⊙ wK.1)) =
-          (authStateOomCore arm64LinuxCpuView true s ⊙ wK.1) ⊙ (◯V fPre) := by ac_rfl
+    obtain ⟨fTot, hfTot_eq, hva, hsig, hinv, hrelTot, hmonTot, hhwTot⟩ :=
+      machine_view_validN_decompose (allowOom := true) (mon := mon) hv_mK
+    have hv_mKonly : ✓{0} (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ wK.1) := by
+      have hperm : (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ ((◯V fPre) ⊙ wK.1)) =
+          (authStateOomMonCore arm64LinuxCpuView true mon s ⊙ wK.1) ⊙ (◯V fPre) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hv_mK)
-    obtain ⟨fFrame, hwK_m_eq, _, _, _, _⟩ := machine_view_validN_decompose (allowOom := true) hv_mKonly
+    obtain ⟨fFrame, hwK_m_eq, _, _, _, _, _, _⟩ :=
+      machine_view_validN_decompose (allowOom := true) (mon := mon) hv_mKonly
     have hfTot_decomp : fTot = fPre ⊙ fFrame := by
       rw [hwK_m_eq] at hfTot_eq
       injection hfTot_eq with _ hfrag
@@ -2106,40 +2591,50 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have h := machineRelPropOomCore_stripOom arm64LinuxCpuView
         (machineRelPropOomCore_mono arm64LinuxCpuView hrelTot ⟨fFrame, rfl⟩)
       rwa [stripOom_of_neutral] at h
-    have hv_stK : ✓{0} (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
+    have hmonPre : ExclMonOptRel mon fPre.exclMon := exclMonOptRel_mono_left hmonTot
+    have hv_stK : ✓{0} (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) := by
       have hst : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ wST.2.1)) := hv_all.2.1
       rw [hwST_eq] at hst
-      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := hst
-      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
-          (authStopTraceHCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
+      have hst' : ✓{0} ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) := hst
+      have hperm : ((wPre.2.1 ⊙ wK.2.1) ⊙ (wSI.2.1 ⊙ (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ rST.2.1))) =
+          (authStopTraceHMonCore (DivW := RegWidth) box.val horizon tr ⊙ wK.2.1) ⊙ (wPre.2.1 ⊙ wSI.2.1 ⊙ rST.2.1) := by ac_rfl
       exact Iris.ORA.validN_op_left (hperm ▸ hst')
     have hvK_g : ✓{0} wK.2.2 :=
       validN_op_right (Iris.ORA.validN_op_left hv_all.2.2)
-    have hsr := hstepReaches s hrun hpc hva hsig hinv hrelPre
-    suffices ∀ s_cur,
-        StepReaches prog (fun s' =>
-          done s' ∧ s'.status = .Running ∧
+    have hsr := hstepReaches mon s hrun hpc hva hsig hinv hrelPre hmonPre
+      (hwMonRel_mono_left arm64LinuxCpuView hhwTot)
+    suffices ∀ mon_cur s_cur effTr,
+        MonStepReachesTrace prog (fun mon' s' _ =>
+          done mon' s' ∧ s'.status = .Running ∧
           UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
           SigStateInvCore s'.os ∧
           arm64LinuxCpuView.stateInv s' ∧
-          ∀ fFrame' : MachineFrag,
+          (∀ fFrame' : MachineFrag,
             MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame') →
-            MachineRelPropCore arm64LinuxCpuView s' (fPost s' • fFrame')) s_cur →
+            MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame')) ∧
+          (∀ fFrame' : MachineFrag,
+            ExclMonOptRel mon (fPre.exclMon • fFrame'.exclMon) →
+            ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame'.exclMon)) ∧
+          (∀ fFrame' : MachineFrag,
+            HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame'.hwMon) →
+            HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame'.hwMon))) mon_cur s_cur effTr →
         ∀ suffix : List State, (tr ++ suffix).getLast? = some s_cur →
-        SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog)
-          onExit (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog) onExit box.val) horizon) (tr ++ suffix) s_cur by
-      have hfin := this s hsr [] (by rw [List.append_nil]; exact hlast)
+        SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+          (arm64ExclMonReady prog) (arm64ExclMonNext prog)
+          onExit (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+            (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit box.val) horizon) mon_cur (tr ++ suffix) s_cur by
+      have hfin := this mon s [] hsr [] (by rw [List.append_nil]; exact hlast)
       rwa [List.append_nil] at hfin
-    intro s_cur hsr_cur
+    intro mon_cur s_cur effTr hsr_cur
     induction hsr_cur with
-    | @step s_c hrun_c hprog_c _ ih =>
+    | @step mon_c s_c _ hrun_c hready_c hprog_c _ ih =>
       intro suffix _
-      refine .step hrun_c hprog_c fun s1 hs1 => ?_
+      refine .step hrun_c hready_c hprog_c fun s1 hs1 => ?_
       have h1 := ih s1 hs1 (suffix ++ [s1]) (by rw [← List.append_assoc]; exact getLast?_concat_core _ _)
       rwa [← List.append_assoc] at h1
-    | @here s' hdone =>
+    | @here mon' s' _ hdone =>
       intro suffix hlast_cur
-      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd⟩
+      rcases hdone with ⟨hd, hrun', hva', hsig', hinv', hupd, hmonUpd, hhwUpd⟩
       have hperm : ∀ a : BitVec 64, s.mem.perm a = none → s'.mem.perm a = none := by
         intro a hnone
         by_cases hlt : a.toNat < arm64LinuxCpuView.vaCfg.vaLimit
@@ -2147,12 +2642,12 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
               (fPre • fragBrkUnmapped a.toNat (a.toNat + 1)) := by
             rw [Iris.ORA.comm]
             rw [machineRelPropCore_iff_linux] at hrelPre ⊢
-            rcases hrelPre with ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk, hp_, hfd, hfc, hsi_, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom⟩
+            rcases hrelPre with ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk, hp_, hfd, hfc, hsi_, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom, hmp⟩
             refine ⟨hr, htp, hex, hic, hd_, hc_, ha_, hbk,
               by show 0 + fPre.physBudget.val ≤ _; rw [hPreNeut.physBudget_eq]; exact Nat.zero_le _,
-              hfd,
+              fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfd,
               by show 0 + (toLinuxCore fPre).os.fdCredit.val ≤ _; exact Nat.zero_add _ ▸ hfc,
-              hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, hoom⟩
+              hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, hoom, hmp⟩
             change VaSlotsRelCore arm64LinuxCpuView.vaCfg s.mem ((fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots • fPre.vaSlots)
             rw [hPreNeut.vaSlots_eq, Iris.ORA.comm,
               show ({} : VaAccount) • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots =
@@ -2163,8 +2658,8 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
           have hrel_brk' := hupd (fragBrkUnmapped a.toNat (a.toNat + 1)) hrel_brk
           rw [machineRelPropCore_iff_linux] at hrel_brk'
           have hva_brk' := hrel_brk'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-          change VaSlotsRelCore arm64LinuxCpuView.vaCfg s'.mem ((fPost s').vaSlots • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots) at hva_brk'
-          rw [(hPostNeut s').vaSlots_eq,
+          change VaSlotsRelCore arm64LinuxCpuView.vaCfg s'.mem ((fPost mon' s').vaSlots • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots) at hva_brk'
+          rw [(hPostNeut mon' s').vaSlots_eq,
             show ({} : VaAccount) • (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots =
               (fragBrkUnmapped a.toNat (a.toNat + 1)).vaSlots from Iris.UORA.unit_left_id] at hva_brk'
           exact hva_brk'.2.2.2 a (Nat.le_refl _) (Nat.lt_succ_self _)
@@ -2173,30 +2668,32 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
           | some p =>
             have hm : (s'.mem.perm a).mapped = true := by rw [hp']; rfl
             exact absurd (hva' a hm) hlt
-      have hrel' : MachineRelPropOomCore arm64LinuxCpuView true s' (fPost s' • fFrame) :=
+      have hrel' : MachineRelPropOomCore arm64LinuxCpuView true s' (fPost mon' s' • fFrame) :=
         machineRelPropOomCore_of_strict_upd arm64LinuxCpuView
           hPreNeut.physBudget_eq hPreNeut.vaSlots_eq hPreNeut.oomMode_eq
-          (hPostNeut s').vaSlots_eq (hPostNeut s').oomMode_eq hperm hupd hrelTot
-      let wPostFrag : WorldUR := (◯V (fPost s'), Iris.UORA.unit)
-      let wSI' : WorldUR := (authStateOomCore arm64LinuxCpuView true s', Iris.UORA.unit)
+          (hPostNeut mon' s').vaSlots_eq (hPostNeut mon' s').oomMode_eq hperm hupd hrelTot
+      have hmon' : ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame.exclMon) := hmonUpd fFrame hmonTot
+      have hhw' : HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame.hwMon) := hhwUpd fFrame hhwTot
+      let wPostFrag : WorldUR := (◯V (fPost mon' s'), Iris.UORA.unit)
+      let wSI' : WorldUR := (authStateOomMonCore arm64LinuxCpuView true mon' s', Iris.UORA.unit)
       let wST' : WorldUR :=
-        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHCore box.val horizon (tr ++ suffix))
+        stopTraceWorldCore arm64LinuxCpuView RegWidth (authStopTraceHMonCore box.val horizon (tr ++ suffix))
       have hv_m' : ✓{0} ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ wST'.1)) := by
         have hm : ((wPostFrag.1 ⊙ wK.1) ⊙ (wSI'.1 ⊙ wST'.1)) =
-            authStateOomCore arm64LinuxCpuView true s' ⊙ (◯V (fPost s' ⊙ fFrame)) := by
+            authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (◯V (fPost mon' s' ⊙ fFrame)) := by
           rw [hwK_m_eq]
-          change (((◯V (fPost s')) ⊙ (◯V fFrame)) ⊙ (authStateOomCore arm64LinuxCpuView true s' ⊙ (Iris.UORA.unit : MachineUR))) = _
+          change (((◯V (fPost mon' s')) ⊙ (◯V fFrame)) ⊙ (authStateOomMonCore arm64LinuxCpuView true mon' s' ⊙ (Iris.UORA.unit : MachineUR))) = _
           rw [uora_unit_right_id, Iris.ORA.comm]
           rfl
         rw [hm]
         exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr
-          ⟨hva', hsig', hinv', hrel'⟩
+          ⟨hva', hsig', hinv', hrel', hmon', hhw'⟩
       have hv_st' : ✓{0} ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) := by
         have hst : ((wPostFrag.2.1 ⊙ wK.2.1) ⊙ (wSI'.2.1 ⊙ wST'.2.1)) =
-            authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ suffix) ⊙ wK.2.1 := by
+            authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ suffix) ⊙ wK.2.1 := by
           change ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙ wK.2.1) ⊙
             ((Iris.UORA.unit : StopTraceURCore State RegWidth) ⊙
-              authStopTraceHCore (DivW := RegWidth) box.val horizon (tr ++ suffix)) = _
+              authStopTraceHMonCore (DivW := RegWidth) box.val horizon (tr ++ suffix)) = _
           rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.ORA.comm]
         rw [hst]
         exact stopTrace_validN_extend_trace hv_stK
@@ -2208,7 +2705,7 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have hv_tot' : ✓{0} ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ wST')) := ⟨hv_m', ⟨hv_st', hv_g'⟩⟩
       have hv_pf : ✓{0} wPostFrag := Iris.ORA.validN_op_left (Iris.ORA.validN_op_left hv_tot')
       have hbupd_post : (iprop(|==> post s'.pc) : Iris.UPred WorldUR) 0 ⟨wPostFrag, hv_pf⟩ :=
-        hpost s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
+        hpost mon' s' hd 0 ⟨wPostFrag, hv_pf⟩ (Iris.ORA.ordN_refl wPostFrag)
       have hv_pf_frame : ✓{0} (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ wST'))) := by
         have hperm : ((wPostFrag ⊙ wK) ⊙ (wSI' ⊙ wST')) = (wPostFrag ⊙ (wK ⊙ (wSI' ⊙ wST'))) := by ac_rfl
         exact hperm ▸ hv_tot'
@@ -2222,16 +2719,18 @@ theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
       have hv_kpost'_full : ✓{0} (((wK ⊙ wPost') ⊙ Iris.UORA.unit) ⊙ (wSI' ⊙ wST')) := by
         rwa [uora_unit_right_id]
       have hv_sist' : ✓{0} (wSI' ⊙ wST') := validN_op_right hv_tot'
-      have hSIST' : StateInterpTraceHOomCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ suffix) s' 0
+      have hSIST' : StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth box.val horizon (tr ++ suffix) mon' s' 0
           ⟨wSI' ⊙ wST', hv_sist'⟩ :=
         ⟨wSI', wST', .rfl, Iris.ORA.ordN_refl wSI', Iris.ORA.ordN_refl wST'⟩
       have hbupd_final :
-          (iprop(|==> ⌜SafeRunTraceOomCore (fun u => u.status) (fun u => u.os) (Step prog)
-            onExit (addHorizonCore (oomRelaxStopCore (fun u => u.status) (fun u => u.os) (Step prog) onExit box.val) horizon) (tr ++ suffix) s'⌝) : Iris.UPred WorldUR)
+          (iprop(|==> ⌜SafeRunTraceOomMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+            (arm64ExclMonReady prog) (arm64ExclMonNext prog)
+            onExit (addHorizonMonCore (oomRelaxStopMonCore (fun u => u.status) (fun u => u.os) (Step prog)
+              (arm64ExclMonReady prog) (arm64ExclMonNext prog) onExit box.val) horizon) mon' (tr ++ suffix) s'⌝) : Iris.UPred WorldUR)
             0 ⟨((wK ⊙ wPost') ⊙ Iris.UORA.unit) ⊙ (wSI' ⊙ wST'), hv_kpost'_full⟩ := by
         have hK1 : ExecAtRawProg prog hstep onExit s'.pc 0 ⟨wK ⊙ wPost', hv_kpost'⟩ :=
           hK _ ⟨s'.pc, rfl⟩ 0 wPost' (Nat.le_refl 0) hv_kpost' hPost'
-        exact hK1.2.2 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ suffix, rfl⟩ _ ⟨s', rfl⟩
+        exact hK1.2.2 _ ⟨box, rfl⟩ _ ⟨horizon, rfl⟩ _ ⟨tr ++ suffix, rfl⟩ _ ⟨mon', rfl⟩ _ ⟨s', rfl⟩
           0 Iris.UORA.unit (Nat.le_refl 0) hv_kpost'_u
           ⟨hrun', rfl, hlast_cur⟩ 0 (wSI' ⊙ wST') (Nat.le_refl 0) hv_kpost'_full hSIST'
       exact bupd_pure_elim_core 0 ⟨_, hv_kpost'_full⟩ hbupd_final
@@ -2782,38 +3281,194 @@ private theorem fragFrozenCodeRanges_rel {m' : Memory} {fzs : List (BitVec 64 ×
         rw [h1] at hag
         exact ih_c a ag hag
 
-/-- Raw range-footprint `StepReaches prog` → `ReachesRawCore` lifting rule supporting:
-    - read-only executable code slices `codes` (`codeAt`),
-    - read-only/fractional data slices `ros` (`ptsTo`),
-    - exclusive writable slices `rws` updated in-place (`ptsTo .full`),
-    - exclusive writable slices `freezeRws` frozen to RX (`ptsTo .full` → `codeAt ∗ ptsTo .discarded`),
-    followed by an arbitrary frame-preserving `|==>` post-update `hbupd`. -/
-theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
+private theorem fragCodeRanges_exclMon_none (codes : List (BitVec 64 × List (BitVec 8))) :
+    (fragCodeRanges codes).exclMon = none := by
+  induction codes with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change (fragCodeAt addr bs).exclMon ⊙ (fragCodeRanges tl).exclMon = none
+    rw [ih]; rfl
+
+private theorem fragRoRanges_exclMon_none (ros : List (BitVec 64 × Dfrac × List (BitVec 8))) :
+    (fragRoRanges ros).exclMon = none := by
+  induction ros with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, dq, bs⟩
+    change (fragPtsTo addr (CoreGeneric.dfracToIris dq) bs).exclMon ⊙ (fragRoRanges tl).exclMon = none
+    rw [ih]; rfl
+
+private theorem fragRwRanges_exclMon_none (rws : List (BitVec 64 × List (BitVec 8))) :
+    (fragRwRanges rws).exclMon = none := by
+  induction rws with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change (fragPtsTo addr (.own 1) bs).exclMon ⊙ (fragRwRanges tl).exclMon = none
+    rw [ih]; rfl
+
+private theorem fragFrozenCodeRanges_exclMon_none (fzs : List (BitVec 64 × List (BitVec 8))) :
+    (fragFrozenCodeRanges fzs).exclMon = none := by
+  induction fzs with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change ((fragCodeAt addr bs).exclMon ⊙ (fragPtsTo addr .discard bs).exclMon) ⊙
+      (fragFrozenCodeRanges tl).exclMon = none
+    rw [ih]; rfl
+
+private theorem fragCodeRanges_hwMon_empty (codes : List (BitVec 64 × List (BitVec 8))) :
+    (fragCodeRanges codes).hwMon = {} := by
+  induction codes with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change (fragCodeAt addr bs).hwMon ⊙ (fragCodeRanges tl).hwMon = {}
+    rw [ih]; rfl
+
+private theorem fragRoRanges_hwMon_empty (ros : List (BitVec 64 × Dfrac × List (BitVec 8))) :
+    (fragRoRanges ros).hwMon = {} := by
+  induction ros with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, dq, bs⟩
+    change (fragPtsTo addr (CoreGeneric.dfracToIris dq) bs).hwMon ⊙ (fragRoRanges tl).hwMon = {}
+    rw [ih]; rfl
+
+private theorem fragRwRanges_hwMon_empty (rws : List (BitVec 64 × List (BitVec 8))) :
+    (fragRwRanges rws).hwMon = {} := by
+  induction rws with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change (fragPtsTo addr (.own 1) bs).hwMon ⊙ (fragRwRanges tl).hwMon = {}
+    rw [ih]; rfl
+
+private theorem fragFrozenCodeRanges_hwMon_empty (fzs : List (BitVec 64 × List (BitVec 8))) :
+    (fragFrozenCodeRanges fzs).hwMon = {} := by
+  induction fzs with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨addr, bs⟩
+    change ((fragCodeAt addr bs).hwMon ⊙ (fragPtsTo addr .discard bs).hwMon) ⊙
+      (fragFrozenCodeRanges tl).hwMon = {}
+    rw [ih]; rfl
+
+private theorem step_preserves_cpu {prog : Program} {s s' : State}
+    (hstep : Step prog s s') :
+    s'.cpu = s.cpu := by
+  have hcore : ∀ (inst : Instr) (u u' : State), (execInstCore inst u).Rel u' →
+      u'.cpu = u.cpu := by
+    intro inst u u' hr
+    unfold execInstCore at hr
+    split at hr
+    · dsimp only [] at hr
+      split at hr
+      · dsimp only [ExecResult.Rel] at hr; rw [hr]; rfl
+      · split at hr
+        · dsimp only [ExecResult.Rel] at hr; rw [hr]; rfl
+        · dsimp only [ExecResult.Rel] at hr; rcases hr with ⟨_, rfl⟩; rfl
+    · dsimp only [ExecResult.Rel] at hr
+      rw [hr]; exact execInstPure_cpu _ _
+  cases hstep with
+  | @exec _ inst _ _ _ hr =>
+    unfold execInst at hr
+    cases hmp : s.sve.pendingMovprfx with
+    | none =>
+      rw [hmp] at hr
+      exact hcore inst s s' hr
+    | some mp =>
+      rw [hmp] at hr
+      dsimp only [] at hr
+      by_cases hv : Sve.isValidMovprfxTarget mp inst = true
+      · simp only [hv, ↓reduceIte] at hr
+        exact hcore inst { s with sve := { s.sve with pendingMovprfx := none } } s' hr
+      · simp only [hv, Bool.false_eq_true, ↓reduceIte, ExecResult.Rel] at hr
+        rw [hr]; rfl
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, _, rfl⟩
+    rfl
+  | exec_svc_movprfx _ _ _ => rfl
+  | halt_unmapped _ _ => rfl
+
+/-- Raw range-footprint `MonStepReachesTrace prog` → `ReachesRawCore` lifting rule (wrapper
+    dropping `HwMonRel` from `reachesRaw_prog_of_stepReaches_frag_hw`). -/
+theorem reachesRaw_prog_of_stepReaches_frag {prog : Program}
+    {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {fPre : MachineFrag} {done : Bool → State → Prop} {fPost : Bool → State → MachineFrag}
+    {post : BitVec 64 → Iris.UPred WorldUR}
+    [hPreNeut : FragOomNeutral fPre]
+    [hPostNeut : ∀ mon' s', FragOomNeutral (fPost mon' s')]
+    (hstepReaches : ∀ (mon : Bool) (s : State),
+      s.status = .Running →
+      s.pc = pc →
+      UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
+      SigStateInvCore s.os →
+      arm64LinuxCpuView.stateInv s →
+      MachineRelPropCore arm64LinuxCpuView s fPre →
+      ExclMonOptRel mon fPre.exclMon →
+      MonStepReachesTrace prog (fun mon' s' _ =>
+        done mon' s' ∧
+        s'.status = .Running ∧
+        UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
+        SigStateInvCore s'.os ∧
+        arm64LinuxCpuView.stateInv s' ∧
+        (∀ fFrame : MachineFrag,
+          MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame) →
+          MachineRelPropCore arm64LinuxCpuView s' (fPost mon' s' • fFrame)) ∧
+        (∀ fFrame : MachineFrag,
+          ExclMonOptRel mon (fPre.exclMon • fFrame.exclMon) →
+          ExclMonOptRel mon' ((fPost mon' s').exclMon • fFrame.exclMon)) ∧
+        (∀ fFrame : MachineFrag,
+          HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame.hwMon) →
+          HwMonRel arm64LinuxCpuView s' ((fPost mon' s').hwMon • fFrame.hwMon))) mon s [])
+    (hpost : ∀ mon' s', done mon' s' → ownFrag (fPost mon' s') ⊢ |==> post s'.pc) :
+    ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc (ownFrag fPre) post :=
+  reachesRaw_prog_of_stepReaches_frag_hw
+    (fun mon s h1 h2 h3 h4 h5 h6 h7 _ => hstepReaches mon s h1 h2 h3 h4 h5 h6 h7) hpost
+
+private def fragOptCpuProfile : Option CpuProfile → MachineFrag
+  | none => {}
+  | some c => fragCpuProfile c
+
+private instance instFragOomNeutral_fragOptCpuProfile (co : Option CpuProfile) :
+    FragOomNeutral (fragOptCpuProfile co) := by
+  cases co with
+  | none => unfold fragOptCpuProfile; infer_instance
+  | some c => unfold fragOptCpuProfile; infer_instance
+
+private theorem reachesRaw_prog_of_stepReaches_bupd_gen {prog : Program}
     {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
     {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : MachineRegs}
+    (cpuOpt : Option CpuProfile)
     {codes : List (BitVec 64 × List (BitVec 8))}
     {ros : List (BitVec 64 × Dfrac × List (BitVec 8))}
     {rws freezeRws : List (BitVec 64 × List (BitVec 8))}
     {done : State → Prop}
     {post : BitVec 64 → Iris.UPred WorldUR}
-    (hstepReaches : ∀ s : State,
+    (hstepReaches : ∀ (mon : Bool) (s : State),
       s.status = .Running →
       s.pc = pc →
       MachineRegs.ofState s = rb →
       UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
       SigStateInvCore s.os →
+      s.sve.pendingMovprfx = none →
+      (∀ c, cpuOpt = some c → s.cpu = c) →
       memMatchesCodeRangesRaw s.mem codes →
       icacheMatchesCodeRangesRaw s.icache codes →
       memMatchesRoRangesRaw s.mem ros →
       memMatchesRwRangesRaw s.mem rws →
       memMatchesRwRangesRaw s.mem freezeRws →
-      StepReaches prog (fun s' =>
+      MonStepReachesTrace prog (fun _ s' _ =>
         done s' ∧
         s'.status = .Running ∧
         s'.tpidrEl0 = s.tpidrEl0 ∧
         s'.os = s.os ∧
         s'.exclFails = s.exclFails ∧
         s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
         (∀ a, inByteRangesRaw rws a →
           s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧
           s'.mem.isAnon a = s.mem.isAnon a) ∧
@@ -2824,34 +3479,61 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         (∀ a, ¬ inByteRangesRaw rws a → ¬ inByteRangesRaw freezeRws a →
           s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
           s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
-        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) s)
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) mon s [])
     (hbupd : ∀ s', done s' →
-      ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+      ownFrag (fragOptCpuProfile cpuOpt ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
         fragRegs (MachineRegs.ofState s') ⊙
         fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
         fragFrozenCodeRanges freezeRws) ⊢ |==> post s'.pc) :
     ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc
-      (ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+      (ownFrag (fragOptCpuProfile cpuOpt ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
         fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws))
       post := by
-  let fStatic : MachineFrag := fragCodeRanges codes ⊙ fragRoRanges ros
+  let fCpu : MachineFrag := fragOptCpuProfile cpuOpt
+  let fStatic : MachineFrag := fCpu ⊙ (fragCodeRanges codes ⊙ fragRoRanges ros)
   let fMut : MachineFrag := fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws
   let fPre : MachineFrag := fStatic ⊙ fMut
-  have hfPre_eq : fragCodeRanges codes ⊙ fragRoRanges ros ⊙ fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws = fPre := by
-    dsimp only [fPre, fStatic, fMut]; ac_rfl
+  have hfPre_eq : fragOptCpuProfile cpuOpt ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+      fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws = fPre := by
+    dsimp only [fPre, fStatic, fMut, fCpu]; ac_rfl
   rw [hfPre_eq]
-  refine reachesRaw_prog_of_stepReaches_frag (done := done)
-    (fPost := fun s' => fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+  have hfCpu_exclMon : fCpu.exclMon = none := by cases cpuOpt <;> rfl
+  have hfCpu_hwMon : fCpu.hwMon =
+      { cpuBits := cpuOpt.map (fun c => Iris.toAgree (DiscreteVal.mk (cpuProfileToBits c))) } := by
+    cases cpuOpt <;> rfl
+  have hfPre_exclMon : fPre.exclMon = some (.excl ⟨none⟩) := by
+    change (fCpu.exclMon ⊙ ((fragCodeRanges codes).exclMon ⊙ (fragRoRanges ros).exclMon)) ⊙
+      ((fragRegs rb).exclMon ⊙ ((fragRwRanges rws).exclMon ⊙ (fragRwRanges freezeRws).exclMon)) = _
+    rw [hfCpu_exclMon, fragCodeRanges_exclMon_none, fragRoRanges_exclMon_none,
+      fragRwRanges_exclMon_none, fragRwRanges_exclMon_none]
+    rfl
+  have hfPre_hwMon : fPre.hwMon =
+      { exclMonAddr := some (.excl ⟨none⟩),
+        cpuBits := cpuOpt.map (fun c => Iris.toAgree (DiscreteVal.mk (cpuProfileToBits c))) } := by
+    change (fCpu.hwMon ⊙ ((fragCodeRanges codes).hwMon ⊙ (fragRoRanges ros).hwMon)) ⊙
+      ((fragRegs rb).hwMon ⊙ ((fragRwRanges rws).hwMon ⊙ (fragRwRanges freezeRws).hwMon)) = _
+    rw [hfCpu_hwMon, fragCodeRanges_hwMon_empty, fragRoRanges_hwMon_empty,
+      fragRwRanges_hwMon_empty, fragRwRanges_hwMon_empty]
+    cases cpuOpt <;> rfl
+  refine reachesRaw_prog_of_stepReaches_frag_hw (done := fun _ s' => done s')
+    (fPost := fun _ s' => fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
       fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
       fragFrozenCodeRanges freezeRws)
     ?_ ?_
-  · intro s hrun hpc hva hsig hinv hrelPre
+  · intro mon s hrun hpc hva hsig hinv hrelPre _ hhwPre
+    have hcpuPre : ∀ c, cpuOpt = some c → s.cpu = c := by
+      intro c hc
+      rw [hfPre_hwMon, hc] at hhwPre
+      have hag := hhwPre.2.2.2 (Iris.toAgree (DiscreteVal.mk (cpuProfileToBits c))) rfl
+      have h2 : (DiscreteVal.mk (cpuProfileToBits c)) = DiscreteVal.mk (cpuProfileToBits s.cpu) :=
+        Iris.Agree.toAgree_inj hag
+      exact (cpuProfileToBits_injective (DiscreteVal.mk.inj h2)).symm
     have hrelCodes : MachineRelPropCore arm64LinuxCpuView s (fragCodeRanges codes) :=
       machineRelPropCore_mono arm64LinuxCpuView hrelPre
-        ⟨fragRoRanges ros ⊙ fMut, by dsimp only [fPre, fStatic]; ac_rfl⟩
+        ⟨fCpu ⊙ fragRoRanges ros ⊙ fMut, by dsimp only [fPre, fStatic]; ac_rfl⟩
     have hrelRos : MachineRelPropCore arm64LinuxCpuView s (fragRoRanges ros) :=
       machineRelPropCore_mono arm64LinuxCpuView hrelPre
-        ⟨fragCodeRanges codes ⊙ fMut, by dsimp only [fPre, fStatic]; ac_rfl⟩
+        ⟨fCpu ⊙ fragCodeRanges codes ⊙ fMut, by dsimp only [fPre, fStatic]; ac_rfl⟩
     have hrelRegs : MachineRelPropCore arm64LinuxCpuView s (fragRegs rb) :=
       machineRelPropCore_mono arm64LinuxCpuView hrelPre
         ⟨fStatic ⊙ (fragRwRanges rws ⊙ fragRwRanges freezeRws), by dsimp only [fPre, fMut]; ac_rfl⟩
@@ -2868,11 +3550,13 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
     obtain ⟨_, hros⟩ := fragRoRanges_extract hrelRos
     obtain ⟨hrws_le, hrws⟩ := fragRwRanges_extract hrelRws
     obtain ⟨hfzs_le, hfzs⟩ := fragRwRanges_extract hrelFzs
-    have hsr := hstepReaches s hrun hpc hrb hva hsig hcodes hicCodes hros hrws hfzs
-    -- Strengthen `StepReaches` postcondition to include `hva'`, `hsig'`, `hinv'`, and frame preservation!
-    have hmono : ∀ u, StepReaches prog (fun s' =>
+    have hsr := hstepReaches mon s hrun hpc hrb hva hsig hinv.2 hcpuPre hcodes hicCodes hros hrws hfzs
+    -- Strengthen `MonStepReachesTrace` postcondition to include `hva'`, `hsig'`, `hinv'`, and frame preservation!
+    have hmono : ∀ mon_u u eff_u, u.cpu = s.cpu →
+      MonStepReachesTrace prog (fun _ s' _ =>
         done s' ∧ s'.status = .Running ∧ s'.tpidrEl0 = s.tpidrEl0 ∧ s'.os = s.os ∧
         s'.exclFails = s.exclFails ∧ s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
         (∀ a, inByteRangesRaw rws a →
           s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
         (∀ a, inByteRangesRaw freezeRws a →
@@ -2882,23 +3566,37 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         (∀ a, ¬ inByteRangesRaw rws a → ¬ inByteRangesRaw freezeRws a →
           s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
           s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
-        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) u →
-      StepReaches prog (fun s' =>
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) mon_u u eff_u →
+      MonStepReachesTrace prog (fun mon' s' _ =>
         done s' ∧ s'.status = .Running ∧
         UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem ∧
         SigStateInvCore s'.os ∧
         arm64LinuxCpuView.stateInv s' ∧
-        ∀ fFrame : MachineFrag,
+        (∀ fFrame : MachineFrag,
           MachineRelPropCore arm64LinuxCpuView s (fPre • fFrame) →
           MachineRelPropCore arm64LinuxCpuView s'
             ((fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
               fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
-              fragFrozenCodeRanges freezeRws) • fFrame)) u := by
-      intro u hu
+              fragFrozenCodeRanges freezeRws) • fFrame)) ∧
+        (∀ fFrame : MachineFrag,
+          ExclMonOptRel mon (fPre.exclMon • fFrame.exclMon) →
+          ExclMonOptRel mon'
+            ((fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+              fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+              fragFrozenCodeRanges freezeRws).exclMon • fFrame.exclMon)) ∧
+        (∀ fFrame : MachineFrag,
+          HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame.hwMon) →
+          HwMonRel arm64LinuxCpuView s'
+            ((fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+              fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+              fragFrozenCodeRanges freezeRws).hwMon • fFrame.hwMon))) mon_u u eff_u := by
+      intro mon_u u eff_u hcpu_u hu
       induction hu with
-      | step hr hp _ ih => exact .step hr hp ih
-      | @here s' h =>
-        rcases h with ⟨hd, hrun', htpidr, hos, hexcl, hfpcr, hrw', hfz', hout', hicMono⟩
+      | step hr hready hp _ ih =>
+        exact .step hr hready hp fun s1 hs1 =>
+          ih s1 hs1 ((step_preserves_cpu hs1).trans hcpu_u)
+      | @here mon' s' _ h =>
+        rcases h with ⟨hd, hrun', htpidr, hos, hexcl, hfpcr, hmp, hrw', hfz', hout', hicMono⟩
         -- Both `rws` and `freezeRws` were mapped `.rw` in `s.mem`, so mapped set is unchanged!
         have hperm_rw_in_rws : ∀ a, inByteRangesRaw rws a → s.mem.perm a = some Perm.rw := by
           intro a ⟨r, hr, hlt⟩
@@ -2934,8 +3632,67 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         have hva' : UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s'.mem := fun a hm =>
           hva a (hmapped_eq a ▸ hm)
         have hsig' : SigStateInvCore s'.os := hos ▸ hsig
-        have hinv' : arm64LinuxCpuView.stateInv s' := hfpcr.trans hinv
-        refine .here ⟨hd, hrun', hva', hsig', hinv', fun fFrame hrelTot => ?_⟩
+        have hinv' : arm64LinuxCpuView.stateInv s' := ⟨hfpcr.trans hinv.1, hmp.trans hinv.2⟩
+        have hmonUpd : ∀ fFrame : MachineFrag,
+            ExclMonOptRel mon (fPre.exclMon • fFrame.exclMon) →
+            ExclMonOptRel mon'
+              ((fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+                fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+                fragFrozenCodeRanges freezeRws).exclMon • fFrame.exclMon) := by
+          intro fFrame hmonFrame
+          rw [hfPre_exclMon] at hmonFrame
+          have hfFrame_none : fFrame.exclMon = none := (exclMonOptRel_op_some_frame_none hmonFrame).1
+          have hpost_excl :
+              (fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+                fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+                fragFrozenCodeRanges freezeRws).exclMon = some (.excl ⟨none⟩) := by
+            change (fCpu.exclMon ⊙ ((fragCodeRanges codes).exclMon ⊙ (fragRoRanges ros).exclMon)) ⊙
+              ((fragRegs (MachineRegs.ofState s')).exclMon ⊙
+                ((fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length))).exclMon ⊙
+                  (fragFrozenCodeRanges freezeRws).exclMon)) = _
+            rw [hfCpu_exclMon, fragCodeRanges_exclMon_none, fragRoRanges_exclMon_none,
+              fragRwRanges_exclMon_none, fragFrozenCodeRanges_exclMon_none]
+            rfl
+          rw [hpost_excl, hfFrame_none]
+          trivial
+        have hhwUpd : ∀ fFrame : MachineFrag,
+            HwMonRel arm64LinuxCpuView s (fPre.hwMon • fFrame.hwMon) →
+            HwMonRel arm64LinuxCpuView s'
+              ((fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+                fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+                fragFrozenCodeRanges freezeRws).hwMon • fFrame.hwMon) := by
+          intro fFrame hhwFrame
+          have hpost_hw :
+              (fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
+                fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+                fragFrozenCodeRanges freezeRws).hwMon =
+              { exclMonAddr := some (.excl ⟨none⟩),
+                cpuBits := cpuOpt.map (fun c => Iris.toAgree (DiscreteVal.mk (cpuProfileToBits c))) } := by
+            change (fCpu.hwMon ⊙ ((fragCodeRanges codes).hwMon ⊙ (fragRoRanges ros).hwMon)) ⊙
+              ((fragRegs (MachineRegs.ofState s')).hwMon ⊙
+                ((fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length))).hwMon ⊙
+                  (fragFrozenCodeRanges freezeRws).hwMon)) = _
+            rw [hfCpu_hwMon, fragCodeRanges_hwMon_empty, fragRoRanges_hwMon_empty,
+              fragRwRanges_hwMon_empty, fragFrozenCodeRanges_hwMon_empty]
+            cases cpuOpt <;> rfl
+          rw [hfPre_hwMon] at hhwFrame
+          rw [hpost_hw]
+          refine ⟨?_, ?_, ?_, ?_⟩
+          · have hfFrame_none : fFrame.hwMon.exclMonAddr = none :=
+              (exclMonAddrRel_op_some_frame_none hhwFrame.1).1
+            change ExclMonAddrRel (arm64LinuxCpuView.stateExclMon s')
+              ((some (Iris.Excl.excl ⟨none⟩) : Option (Iris.Excl (DiscreteVal (Option (BitVec 64 × Nat))))) ⊙ fFrame.hwMon.exclMonAddr)
+            rw [hfFrame_none]; trivial
+          · intro ag hag
+            have h1 := hhwFrame.2.1 ag hag
+            simpa [arm64LinuxCpuView, CpuState.zvaGranule, hcpu_u] using h1
+          · intro ag hag
+            have h1 := hhwFrame.2.2.1 ag hag
+            simpa [arm64LinuxCpuView, CpuState.cacheLine, hcpu_u] using h1
+          · intro ag hag
+            have h1 := hhwFrame.2.2.2 ag hag
+            simpa [arm64LinuxCpuView, hcpu_u] using h1
+        refine .here ⟨hd, hrun', hva', hsig', hinv', fun fFrame hrelTot => ?_, hmonUpd, hhwUpd⟩
         -- Let `fRest := fStatic ⊙ fFrame`. Note `fPre • fFrame = fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws ⊙ fRest`.
         let fRest : MachineFrag := fStatic ⊙ fFrame
         have hrelRest_eq : fPre • fFrame = (fragRegs rb ⊙ (fragRwRanges rws ⊙ fragRwRanges freezeRws)) ⊙ fRest := by
@@ -2950,7 +3707,7 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
           dsimp only [fRest]; ac_rfl
         rw [hrelRest_eq] at hrelTot
         rw [hrelPost_eq]
-        have hvTot := machineRelPropCore_valid arm64LinuxCpuView hrelTot
+        have hvTot := machineRelPropOomCore_valid_parts arm64LinuxCpuView hrelTot
         have hrelRest : MachineRelPropCore arm64LinuxCpuView s fRest :=
           machineRelPropCore_mono arm64LinuxCpuView hrelTot
             ⟨fragRegs rb ⊙ (fragRwRanges rws ⊙ fragRwRanges freezeRws), Iris.ORA.comm⟩
@@ -3060,9 +3817,9 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
             exact ⟨(r0.1, s'.mem.readBytes r0.1 r0.2.length), List.mem_map.mpr ⟨r0, hr0, rfl⟩,
               by simpa only [mem_readBytes_length] using hlt⟩
         have hdisj_rws : ∀ a, ✓ ((fragRwRanges rws).dataMem a) := fun a =>
-          (machineRelPropCore_valid arm64LinuxCpuView hrelRws).2.2.1 a
+          (machineRelPropOomCore_valid_parts arm64LinuxCpuView hrelRws).2.2.1 a
         have hdisj_fzs : ∀ a, ✓ ((fragRwRanges freezeRws).dataMem a) := fun a =>
-          (machineRelPropCore_valid arm64LinuxCpuView hrelFzs).2.2.1 a
+          (machineRelPropOomCore_valid_parts arm64LinuxCpuView hrelFzs).2.2.1 a
         have hrel_rws' := fragRwRanges_updated_dataRel hrws_le hdisj_rws (fun a h => ⟨(hrw' a h).1, (hrw' a h).2.1⟩)
         have hrel_fzs' := fragFrozenCodeRanges_rel (m' := s'.mem) hfzs_le hdisj_fzs (fun r hr i hi => by
           let a := r.1 + BitVec.ofNat 64 i
@@ -3077,14 +3834,14 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         have hfzs'_non := fragFrozenCodeRanges_nonMem freezeRws
         rw [machineRelPropCore_iff_linux] at hrelRest ⊢
         rcases hrelRest with ⟨_, hRestTpidr, hRestExcl, hRestIc, hRestLin⟩
-        rcases hRestLin with ⟨hRData, hRCode, hRAnon, hRBrk, hRPhys, hRFds, hRFdCr, hRIn, hROut, hRErr, hRFs, hRVa, hRSa, hRSas, hRSm, hRSp, hROom⟩
+        rcases hRestLin with ⟨hRData, hRCode, hRAnon, hRBrk, hRPhys, hRFds, hRFdCr, hRIn, hROut, hRErr, hRFs, hRVa, hRSa, hRSas, hRSm, hRSp, hROom, hRMp⟩
         have hos_eq_frag :
             ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os = fRest.os := by
           change ((fragRegs (MachineRegs.ofState s')).os ⊙ ((fragRwRanges rws').os ⊙ (fragFrozenCodeRanges freezeRws).os)) ⊙ fRest.os = fRest.os
           rw [hrws'_non.2.2.2.2, hfzs'_non.2.2.2]
           show ((Iris.UORA.unit : LinuxUR) ⊙ (Iris.UORA.unit ⊙ Iris.UORA.unit)) ⊙ fRest.os = fRest.os
           rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
-        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
         -- 1. regs
         · change ExclOptRel _ (((fragRegs (MachineRegs.ofState s')).regs ⊙ ((fragRwRanges rws').regs ⊙ (fragFrozenCodeRanges freezeRws).regs)) ⊙ fRest.regs)
           rw [hrws'_non.1, hfzs'_non.1, hfRest_regs]; exact rfl
@@ -3161,9 +3918,10 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
               obtain ⟨hp, hnlf, hr8, _⟩ := hout' a h1 h2
               have hd0 := hRData a c hc
               dsimp only [arm64LinuxCpuView] at hd0 ⊢
-              rcases c with (⟨⟨_ | _ | _⟩⟩ | _) | ⟨dq, ag⟩ | _
+              rcases c with (⟨⟨_ | _ | _ | _⟩⟩ | _) | ⟨dq, ag⟩ | _
               · exact ⟨hp.trans hd0.1, hnlf.trans hd0.2⟩
               · exact ⟨hp.trans hd0.1, hnlf.trans hd0.2⟩
+              · exact ⟨hp.trans hd0.1, hr8.trans hd0.2.1, hnlf.trans hd0.2.2⟩
               · exact hp.trans hd0
               · exact hd0
               · obtain ⟨hdq, b, hag, hnlf0, hr80, hperm0⟩ := hd0
@@ -3193,16 +3951,15 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         · intro a ag hag
           change ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.anonMem a = some ag at hag
           rw [hos_eq_frag] at hag
-          obtain ⟨hb, ha⟩ := hRAnon a ag hag
-          dsimp only [arm64LinuxCpuView] at ha ⊢
-          exact ⟨hb, fun hm => (hanon_eq a).trans (ha (hmapped_eq a ▸ hm))⟩
+          obtain ⟨hb, ha, hns⟩ := hRAnon a ag hag
+          dsimp only [arm64LinuxCpuView] at ha hns ⊢
+          exact ⟨hb, fun hm => (hanon_eq a).trans (ha (hmapped_eq a ▸ hm)), hos ▸ hns⟩
         · change ExclOptRel _ ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.brk
           dsimp only [arm64LinuxCpuView]; rw [hos_eq_frag, hos]; exact hRBrk
         · change ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.physBudget.val ≤ _
           dsimp only [arm64LinuxCpuView]; rw [hos_eq_frag, hos]; exact hRPhys
-        · intro fd x hx
-          change ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.fds fd = some x at hx
-          dsimp only [arm64LinuxCpuView]; rw [hos_eq_frag] at hx; rw [hos]; exact hRFds fd x hx
+        · change FdsRel s'.os.fs ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os
+          rw [hos_eq_frag, hos]; exact hRFds
         · change ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.fdCredit.val ≤ _
           dsimp only [arm64LinuxCpuView]; rw [hos_eq_frag, hos]; exact hRFdCr
         · show ExclOptRel (StdinViewRel s'.os
@@ -3230,18 +3987,227 @@ theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
         · intro ag hag
           change ((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.oomMode = some ag at hag
           rw [hos_eq_frag] at hag; exact hROom ag hag
-    exact hmono s hsr
-  · intro s' hd
+        · intro p
+          change MappedPageOptRel s'.mem p (((fragRegs (MachineRegs.ofState s') ⊙ (fragRwRanges rws' ⊙ fragFrozenCodeRanges freezeRws)) ⊙ fRest).os.mappedPages p)
+          rw [hos_eq_frag]
+          exact mappedPageOptRel_mono_mapped (fun a hm => by
+            by_cases h1 : inByteRangesRaw rws a
+            · have hp' := (hrw' a h1).1; change s'.mem.perm a = some Perm.rw at hp'
+              show (s'.mem.perm a).mapped = true; rw [hp']; rfl
+            · by_cases h2 : inByteRangesRaw freezeRws a
+              · have hp' := (hfz' a h2).1; change s'.mem.perm a = some Perm.rx at hp'
+                show (s'.mem.perm a).mapped = true; rw [hp']; rfl
+              · have hp' := (hout' a h1 h2).1
+                show (s'.mem.perm a).mapped = true; rw [hp']; exact hm) (hRMp p)
+    exact hmono mon s [] rfl hsr
+  · intro _ s' hd
     have hpost_eq :
         fStatic ⊙ fragRegs (MachineRegs.ofState s') ⊙
           fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
           fragFrozenCodeRanges freezeRws =
-        fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragOptCpuProfile cpuOpt ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
           fragRegs (MachineRegs.ofState s') ⊙
           fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
           fragFrozenCodeRanges freezeRws := by
-      dsimp only [fStatic]; ac_rfl
+      dsimp only [fStatic, fCpu]; ac_rfl
     rw [hpost_eq]
     exact hbupd s' hd
+
+/-- Raw range-footprint `MonStepReachesTrace prog` → `ReachesRawCore` lifting rule supporting:
+    - read-only executable code slices `codes` (`codeAt`),
+    - read-only/fractional data slices `ros` (`ptsTo`),
+    - exclusive writable slices `rws` updated in-place (`ptsTo .full`),
+    - exclusive writable slices `freezeRws` frozen to RX (`ptsTo .full` → `codeAt ∗ ptsTo .discarded`),
+    followed by an arbitrary frame-preserving `|==>` post-update `hbupd`. -/
+theorem reachesRaw_prog_of_stepReaches_bupd {prog : Program}
+    {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : MachineRegs}
+    {codes : List (BitVec 64 × List (BitVec 8))}
+    {ros : List (BitVec 64 × Dfrac × List (BitVec 8))}
+    {rws freezeRws : List (BitVec 64 × List (BitVec 8))}
+    {done : State → Prop}
+    {post : BitVec 64 → Iris.UPred WorldUR}
+    (hstepReaches : ∀ (mon : Bool) (s : State),
+      s.status = .Running →
+      s.pc = pc →
+      MachineRegs.ofState s = rb →
+      UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
+      SigStateInvCore s.os →
+      s.sve.pendingMovprfx = none →
+      memMatchesCodeRangesRaw s.mem codes →
+      icacheMatchesCodeRangesRaw s.icache codes →
+      memMatchesRoRangesRaw s.mem ros →
+      memMatchesRwRangesRaw s.mem rws →
+      memMatchesRwRangesRaw s.mem freezeRws →
+      MonStepReachesTrace prog (fun _ s' _ =>
+        done s' ∧
+        s'.status = .Running ∧
+        s'.tpidrEl0 = s.tpidrEl0 ∧
+        s'.os = s.os ∧
+        s'.exclFails = s.exclFails ∧
+        s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
+        (∀ a, inByteRangesRaw rws a →
+          s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, inByteRangesRaw freezeRws a →
+          s'.mem.perm a = some Perm.rx ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a ∧
+          5 ≤ (s'.icache a).rank) ∧
+        (∀ a, ¬ inByteRangesRaw rws a → ¬ inByteRangesRaw freezeRws a →
+          s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) mon s [])
+    (hbupd : ∀ s', done s' →
+      ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs (MachineRegs.ofState s') ⊙
+        fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+        fragFrozenCodeRanges freezeRws) ⊢ |==> post s'.pc) :
+    ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc
+      (ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws))
+      post := by
+  have h := reachesRaw_prog_of_stepReaches_bupd_gen (prog := prog) (hstep := hstep)
+    (onExit := onExit) (pc := pc) (rb := rb) none
+    (codes := codes) (ros := ros) (rws := rws) (freezeRws := freezeRws)
+    (done := done) (post := post)
+    (fun mon s h1 h2 h3 h4 h5 h6 _ h7 h8 h9 h10 h11 =>
+      hstepReaches mon s h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11)
+    (fun s' hd => by
+      have heq : fragOptCpuProfile none ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+          fragRegs (MachineRegs.ofState s') ⊙
+          fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+          fragFrozenCodeRanges freezeRws =
+          fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+          fragRegs (MachineRegs.ofState s') ⊙
+          fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+          fragFrozenCodeRanges freezeRws := by
+        change Iris.UORA.unit ⊙ _ ⊙ _ ⊙ _ ⊙ _ ⊙ _ = _
+        rw [Iris.UORA.unit_left_id]
+      rw [heq]; exact hbupd s' hd)
+  have heq_pre : fragOptCpuProfile none ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+      fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws =
+      fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+      fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws := by
+    change Iris.UORA.unit ⊙ _ ⊙ _ ⊙ _ ⊙ _ ⊙ _ = _
+    rw [Iris.UORA.unit_left_id]
+  rwa [heq_pre] at h
+
+/-- `CpuProfile`-aware variant of `reachesRaw_prog_of_stepReaches_bupd`: carries
+    `fragCpuProfile c` in the precondition and exposes `s.cpu = c` in `hstepReaches`. -/
+theorem reachesRaw_prog_of_stepReaches_bupd_cpu {prog : Program}
+    {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : MachineRegs}
+    (c : CpuProfile)
+    {codes : List (BitVec 64 × List (BitVec 8))}
+    {ros : List (BitVec 64 × Dfrac × List (BitVec 8))}
+    {rws freezeRws : List (BitVec 64 × List (BitVec 8))}
+    {done : State → Prop}
+    {post : BitVec 64 → Iris.UPred WorldUR}
+    (hstepReaches : ∀ (mon : Bool) (s : State),
+      s.status = .Running →
+      s.pc = pc →
+      MachineRegs.ofState s = rb →
+      UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
+      SigStateInvCore s.os →
+      s.sve.pendingMovprfx = none →
+      s.cpu = c →
+      memMatchesCodeRangesRaw s.mem codes →
+      icacheMatchesCodeRangesRaw s.icache codes →
+      memMatchesRoRangesRaw s.mem ros →
+      memMatchesRwRangesRaw s.mem rws →
+      memMatchesRwRangesRaw s.mem freezeRws →
+      MonStepReachesTrace prog (fun _ s' _ =>
+        done s' ∧
+        s'.status = .Running ∧
+        s'.tpidrEl0 = s.tpidrEl0 ∧
+        s'.os = s.os ∧
+        s'.exclFails = s.exclFails ∧
+        s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
+        (∀ a, inByteRangesRaw rws a →
+          s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, inByteRangesRaw freezeRws a →
+          s'.mem.perm a = some Perm.rx ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a ∧
+          5 ≤ (s'.icache a).rank) ∧
+        (∀ a, ¬ inByteRangesRaw rws a → ¬ inByteRangesRaw freezeRws a →
+          s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) mon s [])
+    (hbupd : ∀ s', done s' →
+      ownFrag (fragCpuProfile c ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs (MachineRegs.ofState s') ⊙
+        fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+        fragFrozenCodeRanges freezeRws) ⊢ |==> post s'.pc) :
+    ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc
+      (ownFrag (fragCpuProfile c ⊙ fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws))
+      post :=
+  reachesRaw_prog_of_stepReaches_bupd_gen (prog := prog) (hstep := hstep)
+    (onExit := onExit) (pc := pc) (rb := rb) (some c)
+    (codes := codes) (ros := ros) (rws := rws) (freezeRws := freezeRws)
+    (done := done) (post := post)
+    (fun mon s h1 h2 h3 h4 h5 h6 hcpu h7 h8 h9 h10 h11 =>
+      hstepReaches mon s h1 h2 h3 h4 h5 h6 (hcpu c rfl) h7 h8 h9 h10 h11)
+    hbupd
+
+/-- Convenience wrapper for `reachesRaw_prog_of_stepReaches_bupd` taking a plain
+    `StepReaches prog` together with a `NoLlscStore` proof on reachable running states. -/
+theorem reachesRaw_prog_of_stepReaches_bupd_noLlsc {prog : Program}
+    {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : MachineRegs}
+    {codes : List (BitVec 64 × List (BitVec 8))}
+    {ros : List (BitVec 64 × Dfrac × List (BitVec 8))}
+    {rws freezeRws : List (BitVec 64 × List (BitVec 8))}
+    {done : State → Prop}
+    {post : BitVec 64 → Iris.UPred WorldUR}
+    (hstepReaches : ∀ s : State,
+      s.status = .Running →
+      s.pc = pc →
+      MachineRegs.ofState s = rb →
+      UserVaMappedCore arm64LinuxCpuView.vaCfg.vaLimit s.mem →
+      SigStateInvCore s.os →
+      s.sve.pendingMovprfx = none →
+      memMatchesCodeRangesRaw s.mem codes →
+      icacheMatchesCodeRangesRaw s.icache codes →
+      memMatchesRoRangesRaw s.mem ros →
+      memMatchesRwRangesRaw s.mem rws →
+      memMatchesRwRangesRaw s.mem freezeRws →
+      (∀ u, Steps prog s u → u.status = .Running → NoLlscStore u) ∧
+      StepReaches prog (fun s' =>
+        done s' ∧
+        s'.status = .Running ∧
+        s'.tpidrEl0 = s.tpidrEl0 ∧
+        s'.os = s.os ∧
+        s'.exclFails = s.exclFails ∧
+        s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
+        (∀ a, inByteRangesRaw rws a →
+          s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, inByteRangesRaw freezeRws a →
+          s'.mem.perm a = some Perm.rx ∧ s'.mem.isLazyFree a = false ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a ∧
+          5 ≤ (s'.icache a).rank) ∧
+        (∀ a, ¬ inByteRangesRaw rws a → ¬ inByteRangesRaw freezeRws a →
+          s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
+          s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) s)
+    (hbupd : ∀ s', done s' →
+      ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs (MachineRegs.ofState s') ⊙
+        fragRwRanges (rws.map fun r => (r.1, s'.mem.readBytes r.1 r.2.length)) ⊙
+        fragFrozenCodeRanges freezeRws) ⊢ |==> post s'.pc) :
+    ReachesRawCore (arm64ModelArchProg prog hstep) onExit pc
+      (ownFrag (fragCodeRanges codes ⊙ fragRoRanges ros ⊙
+        fragRegs rb ⊙ fragRwRanges rws ⊙ fragRwRanges freezeRws))
+      post :=
+  reachesRaw_prog_of_stepReaches_bupd
+    (fun mon s hrun hpc hrb hva hsig hmov hcodes hicCodes hros hrws hfzs =>
+      let ⟨hnoLlsc, hsr⟩ := hstepReaches s hrun hpc hrb hva hsig hmov hcodes hicCodes hros hrws hfzs
+      monStepReachesTrace_of_stepReaches_noLlsc (mon0 := mon) (tr0 := []) hsr hnoLlsc)
+    hbupd
 
 end AtomSep

@@ -246,7 +246,6 @@ local macro "norm_l2" : tactic =>
 
 public section
 
-set_option maxRecDepth 8000 in
 theorem write_mantissa_long_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
     (buf : BitVec 64) (bs : List (BitVec 8)) (d off : Nat)
@@ -285,7 +284,7 @@ theorem write_mantissa_long_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec
     let arch := progArch x86V4Arch .erased P env.toV4 env.callCfg (fun o x => runCfg.onExit o)
     have hSym1 : arch.symAddr env.toV4 1 = pl.atomAddr digitTableAtomId := by
       simp [arch, progArch, midArch, x86V4Arch, x86V4ArchWith, env, ProofLib.X86.Program.X86EnvCtx.toV4]
-    have hDtLen : digitTableBytes.length = 200 := by decide
+    have hDtLen : digitTableBytes.length = 200 := digitTableBytes_length
     let Q := fun (rets : List Val) =>
       ⌜rets.length = 1⌝ ∗
         X86.ptsTo buf .full (AtomSep.Pure.writeSlice bs off (digitsToAscii (AsmCore.natToDigits10 d)))
@@ -566,7 +565,7 @@ theorem write_mantissa_long_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec
       let p2 := pr (d % 100000000 % 10000 / 100)
       let p3 := pr (d % 100000000 % 10000 % 100)
       let o := off + decimalLength (d / 100000000)
-      prog_enter
+      prog_steps_block 1
       dsimp only [List.reverse, List.reverseAux]
       prog_pure_n 15
       simp only [Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat, evalBinOp_lshr64,

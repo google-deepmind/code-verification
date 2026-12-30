@@ -13,11 +13,9 @@ public import ProofLib.Arm64
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReservePool
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.FormatInnerV4
 
 /-!
@@ -174,12 +172,14 @@ theorem alloc_string_vtable_write_fmt_ptr (pl : LinkPlacement) :
 #derive_abi_frames formatInnerFmtWriteSpec
 
 /-- Pool-polymorphic indirect-return (`x8 = sretPtr`, `x0 = templatePtr`, `x1 = argsPtr`)
-    `CallSpec` for `alloc::fmt::format::format_inner`. -/
-@[expose] def formatInnerPoolSpec {B : Type} {onExit : ProcessOutcome → Prop}
+    `CallSpec` for `alloc::fmt::format::format_inner`, allowing `extraPre` and `extraPost` to
+    depend on `(templatePtr, argsPtr)` (e.g., to bind an argument table at `argsPtr`). -/
+@[expose] def formatInnerPoolDepSpec {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (fmtWriteStackNeed : Nat)
     (dqTpl : Dfrac) (tplBytes : List (BitVec 8)) (estCap : Nat) (b : B)
-    (extraPre : SepProp) (outBytes : List (BitVec 8))
-    (postCond : Nat → BitVec 64 → B → Prop) (extraPost : B → SepProp)
+    (extraPre : BitVec 64 → BitVec 64 → SepProp) (outBytes : List (BitVec 8))
+    (postCond : Nat → BitVec 64 → B → Prop)
+    (extraPost : BitVec 64 → BitVec 64 → B → SepProp)
     (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ) : CallSpec :=
   .sret2 (stackNeed := 96 + Nat.max ops.allocStackNeed fmtWriteStackNeed)
     (pre := fun sretPtr templatePtr argsPtr =>
@@ -194,14 +194,25 @@ theorem alloc_string_vtable_write_fmt_ptr (pl : LinkPlacement) :
       ptsToUninit sretPtr 24 ∗
       ptsTo templatePtr dqTpl tplBytes ∗
       ops.Heap b ∗
-      extraPre)
-    (post := fun sretPtr templatePtr _ =>
+      extraPre templatePtr argsPtr)
+    (post := fun sretPtr templatePtr argsPtr =>
       ∃ₛ outCap : Nat, ∃ₛ outPtr : BitVec 64, ∃ₛ bOut : B,
         ⌜postCond outCap outPtr bOut⌝ ∗
         RustVecU8AtPtr ops.Block sretPtr outCap outPtr outBytes maxReq ∗
         ptsTo templatePtr dqTpl tplBytes ∗
         ops.Heap bOut ∗
-        extraPost bOut)
+        extraPost templatePtr argsPtr bOut)
+
+/-- Pool-polymorphic indirect-return (`x8 = sretPtr`, `x0 = templatePtr`, `x1 = argsPtr`)
+    `CallSpec` for `alloc::fmt::format::format_inner`. -/
+@[expose] def formatInnerPoolSpec {B : Type} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (fmtWriteStackNeed : Nat)
+    (dqTpl : Dfrac) (tplBytes : List (BitVec 8)) (estCap : Nat) (b : B)
+    (extraPre : SepProp) (outBytes : List (BitVec 8))
+    (postCond : Nat → BitVec 64 → B → Prop) (extraPost : B → SepProp)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ) : CallSpec :=
+  formatInnerPoolDepSpec ops fmtWriteStackNeed dqTpl tplBytes estCap b
+    (fun _ _ => extraPre) outBytes postCond (fun _ _ => extraPost) maxReq
 
 /-! ## 4. Private Bit-Level, Spatial, & Pure-Block Helpers -/
 
@@ -384,7 +395,7 @@ private theorem leBytes16_word16OfBytesLE_pair (lo hi : BitVec 8) :
     List.getElem?_cons_succ, Option.getD_some, List.cons.injEq, and_true]
   exact ⟨by bv_solve, by bv_solve⟩
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
 private theorem format_inner_blk8_step {onExit : ProcessOutcome → Prop}
     (envCtx : Arm64EnvCtx) (ab : AllocaId → BitVec 64) (post : List Val → SepProp)
     (templatePtr argsPtr sretPtr : BitVec 64)
@@ -405,7 +416,7 @@ private theorem format_inner_blk8_step {onExit : ProcessOutcome → Prop}
        .int .w64 (BitVec.zeroExtend 64 b),
        .int .w64 (templatePtr + BitVec.ofNat 64 (off + 1)),
        .int .w64 sretPtr, .int .w64 argsPtr, .int .w64 templatePtr] := by
-  wp_erased_enter; wp_erased_pure
+  prog_enter; repeat prog_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_br_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -413,14 +424,14 @@ private theorem format_inner_blk8_step {onExit : ProcessOutcome → Prop}
   have hskip :
       BitVec.zeroExtend 64 (((BitVec.zeroExtend 64 b).truncate 32 >>> 1) &&& 2#32) +
         BitVec.zeroExtend 64 (((BitVec.zeroExtend 64 b).truncate 32 >>> 2) &&& 2#32) +
-        BitVec.zeroExtend 64 (evalUnOp .rbit .w32 ((BitVec.zeroExtend 64 b).truncate 32 &&& 3#32) >>> 29) =
+        BitVec.zeroExtend 64 (bvRbit ((BitVec.zeroExtend 64 b).truncate 32 &&& 3#32) >>> 29) =
       BitVec.ofNat 64 (formatPlaceholderSkip b) :=
     format_placeholder_skip_v4_bv b
   have hptr' :
       templatePtr + BitVec.ofNat 64 (off + 1) +
         BitVec.zeroExtend 64 (((BitVec.zeroExtend 64 b).truncate 32 >>> 1) &&& 2#32) +
         BitVec.zeroExtend 64 (((BitVec.zeroExtend 64 b).truncate 32 >>> 2) &&& 2#32) +
-        BitVec.zeroExtend 64 (evalUnOp .rbit .w32 ((BitVec.zeroExtend 64 b).truncate 32 &&& 3#32) >>> 29) =
+        BitVec.zeroExtend 64 (bvRbit ((BitVec.zeroExtend 64 b).truncate 32 &&& 3#32) >>> 29) =
       templatePtr + BitVec.ofNat 64 (off + 1 + formatPlaceholderSkip b) := by
     rw [BitVec.add_assoc (templatePtr + BitVec.ofNat 64 (off + 1)),
       BitVec.add_assoc (templatePtr + BitVec.ofNat 64 (off + 1)),
@@ -446,7 +457,7 @@ private theorem format_inner_blk8_step {onExit : ProcessOutcome → Prop}
 
 /-! ## 5. Modular ProofLib V4 Proofs (`format_inner`) -/
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
 private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement}
     (ops : RawVecPoolOps B onExit pl)
@@ -506,7 +517,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
   have hEnc128 : ∀ v : BitVec 128, Val.encodeLE .w128 (.v128 v) = leBytes128 v := fun _ => rfl
   -- Block 18: initialize stack String at ab 0, call core::fmt::write
   rw [ptsToUninit_split_8_8_8 (ab 0)]
-  wp_erased_enter; wp_erased_pure
+  prog_enter; repeat prog_pure
   -- Store estCap at ab 0
   refine Entails.trans (by sep_perm : _ ⊢
       ptsToUninit (ab 0) 8 ∗
@@ -519,7 +530,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
   · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
   · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
       envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, hEnc64]
-    wp_erased_pure
+    repeat prog_pure
     -- Store initPtr at ab 0 + 8
     refine Entails.trans (by sep_perm : _ ⊢
         ptsToUninit (ab 0 + 8#64) 8 ∗
@@ -533,7 +544,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
     · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
     · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
         envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, hEnc64]
-      wp_erased_pure
+      repeat prog_pure
       -- Store 0 at ab 0 + 16
       refine Entails.trans (by sep_perm : _ ⊢
           ptsToUninit (ab 0 + 16#64) 8 ∗
@@ -548,7 +559,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
       · simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64]
       · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
           envGet, List.getD, List.getElem?_cons_zero, Option.getD, hEnc64]
-        wp_erased_pure
+        repeat prog_pure
         -- Call core::fmt::write (sym 2, cc4_1 = 21)
         refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
           (F := ptsToUninit sretPtr 24) hfwCall ?_ fun retVals => ?_
@@ -556,7 +567,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
           have hsym3 : arm64V4Arch.symAddr envCtx 3 = pl.atomAddr allocStringFmtVtableAtom.id := hVtable
-          simp only [hsym3, BitVec.zero_or]
+          simp only [hsym3]
           rw [hfwDef]
           have hpack := pack_empty_vec_u8 (block := ops.Block) ha0_nz ha0_al ha0_bnd hest_max
             hinit_nz hinit_63 hinit_pos
@@ -583,7 +594,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
           rw [sepExists_sepConj_left]; refine sepExists_elim fun bOut => ?_
           rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hpost => ?_
           simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-          wp_erased_pure
+          repeat prog_pure
           refine wpOps_nil_erased (A := arm64V4Arch) ?_
           refine wpTerm_condBr_false_erased (A := arm64V4Arch)
             (by
@@ -595,7 +606,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
           refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ unpack_vec_u8_header)) ?_
           rw [ptsToUninit_split_16_8 sretPtr]
           dsimp only [ptsToU64]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; repeat prog_pure
           -- Load w128 from ab 0
           refine Entails.trans (by sep_perm : _ ⊢
               ptsTo (ab 0) .full (leBytes64 (BitVec.ofNat 64 outCap) ++ leBytes64 outPtr) ∗
@@ -609,7 +620,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
           have hdec128 : Val.decodeLE .w128 (leBytes64 (BitVec.ofNat 64 outCap) ++ leBytes64 outPtr) =
               .v128 (word128OfBytesLE (leBytes64 (BitVec.ofNat 64 outCap) ++ leBytes64 outPtr) 0) := rfl
           rw [hdec128]
-          wp_erased_pure
+          repeat prog_pure
           -- Load w64 from ab 0 + 16
           refine Entails.trans (by sep_perm : _ ⊢
               ptsTo (ab 0 + 16#64) .full (leBytes64 (BitVec.ofNat 64 outBytes.length)) ∗
@@ -639,7 +650,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
           · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
               envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
               hEnc128, leBytes128_word128OfBytesLE_pair64]
-            wp_erased_pure
+            repeat prog_pure
             -- Store w64 to sretPtr + 16
             refine Entails.trans (by sep_perm : _ ⊢
                 ptsToUninit (sretPtr + 16#64) 8 ∗
@@ -681,7 +692,7 @@ private theorem format_inner_blk18_ret {B : Type} {onExit : ProcessOutcome → P
               refine Entails.trans ?_ (sepExists_intro _ bOut)
               exact pure_sepConj_intro_left hpost (Entails.refl _)
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
 private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement}
     (ops : RawVecPoolOps B onExit pl)
@@ -749,7 +760,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
       [.int .w64 sretPtr, .int .w64 argsPtr, .int .w64 templatePtr,
        .int .w64 (BitVec.ofNat 64 estCap)] := by
   intro post
-  wp_erased_enter; wp_erased_pure
+  prog_enter; repeat prog_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   by_cases h0 : estCap = 0
   · -- Block 17 -> Block 18 with initPtr = 1#64
@@ -759,7 +770,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
         rfl) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    wp_erased_enter; wp_erased_pure
+    prog_enter; repeat prog_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     refine wpTerm_br_erased (A := arm64V4Arch) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -782,7 +793,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
         exact h0 htn) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    wp_erased_enter
+    prog_enter
     refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
       (F := ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗
         ptsTo templatePtr dqTpl tplBytes ∗ ops.Heap b ∗ extraPre)
@@ -794,7 +805,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
       refine pure_sepConj_elim_left fun hretShim => ?_
       rw [hretShim]
       simp only [List.reverse_nil, List.nil_append]
-      wp_erased_pure
+      repeat prog_pure
       refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (F := ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗
           ptsTo templatePtr dqTpl tplBytes ∗ extraPre)
@@ -802,14 +813,13 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
       · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        simp only [BitVec.zero_or]
+        simp only []
         refine Entails.trans ?_
           (sepConj_mono_left _ (pure_sepConj_intro_left ⟨trivial, hest_pos, hest_62, hcan_alloc hest_pos⟩ (Entails.refl _)))
         sep_perm
       · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        simp only [BitVec.zero_or]
         have hest_toNat : (BitVec.ofNat 64 estCap).toNat = estCap := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         rw [hest_toNat]
@@ -817,7 +827,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
         rw [sepConj_assoc]; refine pure_sepConj_elim_left ?_
         rintro ⟨rfl, hinit_nz, hinit_al, hinit_va, hinit_64⟩
         simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-        wp_erased_pure
+        repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
           (by
@@ -835,7 +845,7 @@ private theorem format_inner_alloc_write_ret {B : Type} {onExit : ProcessOutcome
         simp only [hest_pos, ↓reduceIte]
         sep_perm
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
 private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
     (envCtx : Arm64EnvCtx) (ab : AllocaId → BitVec 64)
     (post : List Val → SepProp)
@@ -848,7 +858,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
       tplBytes[off]? = some b →
       b ≠ 0#8 →
       formatTemplateScanFuel (fuel + 1) tplBytes off litLen startsWithPh = some estCap →
-      (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleImmut dqTpl templatePtr tplBytes) ∗
+      (ptsTo templatePtr dqTpl tplBytes ∗
         (ptsTo templatePtr dqTpl tplBytes -∗
           wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } formatInner_l2 ab post post
             (fun out _ => onExit out) 14
@@ -861,11 +871,8 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
          .int .w64 (BitVec.zeroExtend 64 b),
          .int .w64 (templatePtr + BitVec.ofNat 64 off),
          .int .w64 sretPtr, .int .w64 argsPtr, .int .w64 templatePtr] := by
-  let stTpl := memStateSingleImmut dqTpl templatePtr tplBytes
-  have hTplNw : (⟨templatePtr, tplBytes.length⟩ : Extent).NoWrap := htpl_bnd
-  have hTplWs : stTpl.WellSized := memStateSingleImmut_wellSized dqTpl templatePtr tplBytes
   have hExitBlk14 :
-      (Shallow.interp (L := arm64V4Arch.logic) stTpl ∗
+      (ptsTo templatePtr dqTpl tplBytes ∗
         (ptsTo templatePtr dqTpl tplBytes -∗
           wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } formatInner_l2 ab post post
             (fun out _ => onExit out) 14
@@ -875,7 +882,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
         (fun out _ => onExit out) 14
         [.int .w64 sretPtr, .int .w64 argsPtr, .int .w64 templatePtr,
          .int .w64 (BitVec.ofNat 64 estCap)] := by
-    rw [memStateSingleImmut_interp_eq, sepConj_comm]
+    rw [sepConj_comm]
     exact sepImp_elim (Entails.refl _)
   intro fuel
   induction fuel with
@@ -894,7 +901,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
     have hBlk4 : ∀ (off' litLen' : Nat) (sw' : Bool),
         litLen' ≤ off' →
         formatTemplateScanFuel (fuel + 1) tplBytes off' litLen' sw' = some estCap →
-        (Shallow.interp (L := arm64V4Arch.logic) stTpl ∗
+        (ptsTo templatePtr dqTpl tplBytes ∗
           (ptsTo templatePtr dqTpl tplBytes -∗
             wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } formatInner_l2 ab post post
               (fun out _ => onExit out) 14
@@ -911,13 +918,15 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
       | none => simp [formatTemplateScanFuel, hget'] at hscan'
       | some b' =>
         have hoff' : off' < tplBytes.length := (List.getElem?_eq_some_iff.mp hget').1
-        wp_erased_enter
-        refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := off') rfl hTplNw hTplWs
+        have hb' : tplBytes[off']'hoff' = b' :=
+          Option.some.inj ((List.getElem?_eq_getElem hoff').symm.trans hget')
+        prog_enter
+        refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+          (base := templatePtr) (dq := dqTpl) (bs := tplBytes) (off := off') rfl
           (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64])
-          (by change off' + 1 ≤ tplBytes.length; omega) ?_
-        have hLb' : stTpl.readSlice ⟨0, off', MemW.w8.bytes⟩ = [b'] := readSlice_one hget'
-        rw [loadVal_w8_eq hLb']
-        wp_erased_pure
+          hoff' ?_
+        rw [hb']
+        repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         by_cases hb'0 : b' = 0#8
         · -- Block 10: terminator reached
@@ -930,7 +939,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
             List.getElem?_cons_succ, Option.getD]
           simp only [formatTemplateScanFuel, hget', beq_self_eq_true, ↓reduceIte,
             Option.some.injEq] at hscan'
-          wp_erased_enter; wp_erased_pure
+          prog_enter; repeat prog_pure
           refine wpOps_nil_erased (A := arm64V4Arch) ?_
           have hlit64 : litLen' < 2 ^ 64 := by omega
           have huge : BitVec.ule 16#64 (BitVec.ofNat 64 litLen') = !decide (litLen' < 16) := by
@@ -953,7 +962,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
             dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD]
             have hest_eq : litLen' * 2 = estCap := by simpa [hzero] using hscan'
-            wp_erased_enter; wp_erased_pure
+            prog_enter; repeat prog_pure
             refine wpOps_nil_erased (A := arm64V4Arch) ?_
             have hshl_eq : (BitVec.ofNat 64 litLen') <<< 1 = BitVec.ofNat 64 estCap := by
               apply BitVec.eq_of_toNat_eq
@@ -995,7 +1004,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
             dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD]
             have hest0 : estCap = 0 := by simpa [hzero] using hscan'.symm
-            wp_erased_enter; wp_erased_pure
+            prog_enter; repeat prog_pure
             refine wpOps_nil_erased (A := arm64V4Arch) ?_
             refine wpTerm_br_erased (A := arm64V4Arch) ?_
             dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -1011,7 +1020,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
             List.getElem?_cons_succ, Option.getD]
           exact ih off' litLen' sw' b' hle' hoff' hget' hb'0 hscan'
     -- Block 5: step past opcode byte `b`, branch on bit 7
-    wp_erased_enter; wp_erased_pure
+    prog_enter; repeat prog_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hoff1_bv : templatePtr + BitVec.ofNat 64 off + 1#64 =
         templatePtr + BitVec.ofNat 64 (off + 1) := by
@@ -1027,7 +1036,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
       rw [hoff1_bv]
       rw [formatTemplateScanFuel] at hscan
       simp only [hget, beq_iff_eq, hbnz, hb_lt, ↓reduceIte] at hscan
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       refine wpTerm_br_erased (A := arm64V4Arch) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -1044,7 +1053,7 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
       rw [hoff1_bv]
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       by_cases hb80 : b = 0x80#8
       · -- Block 7: 16-bit literal length at off + 1
@@ -1066,15 +1075,17 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
           | some hi =>
             simp only [hlo, hhi] at hscan
             have hoff2 : off + 2 < tplBytes.length := (List.getElem?_eq_some_iff.mp hhi).1
-            wp_erased_enter
-            refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := off + 1) rfl hTplNw hTplWs
+            prog_enter
+            refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+              (base := templatePtr) (dq := dqTpl) (bs := tplBytes) (off := off + 1) rfl
               (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64])
               (by change (off + 1) + 2 ≤ tplBytes.length; omega) ?_
-            have hL16 : stTpl.readSlice ⟨0, off + 1, MemW.w16.bytes⟩ =
-                Arm64.leBytes16 (word16OfBytesLE [lo, hi] 0) := by
-              rw [leBytes16_word16OfBytesLE_pair]; exact readSlice_two hlo hhi
-            rw [loadVal_w16_eq hL16]
-            wp_erased_pure
+            have hL16 : (tplBytes.drop (off + 1)).take MemW.w16.bytes = [lo, hi] := by
+              simpa [MemW.bytes, AtomSep.Pure.readSlice] using readSlice_two hlo hhi
+            rw [hL16]
+            have hDec16 : Val.decodeLE .w16 [lo, hi] = .int .w16 (word16OfBytesLE [lo, hi] 0) := rfl
+            rw [hDec16]
+            repeat prog_pure
             refine wpOps_nil_erased (A := arm64V4Arch) ?_
             refine wpTerm_br_erased (A := arm64V4Arch) ?_
             dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -1106,13 +1117,15 @@ private theorem format_inner_scan_loop {onExit : ProcessOutcome → Prop}
           (hBlk4 (off + 1 + formatPlaceholderSkip b) litLen
             (startsWithPh || decide (litLen = 0)) (by omega) hscan)
 
-/-- ProofLib V4 `FnSpecAt` proof for `alloc::fmt::format::format_inner` (`108` insns). -/
-theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
+/-- ProofLib V5 `FnSpecAt` proof for `alloc::fmt::format::format_inner` (`108` insns) with
+    `(templatePtr, argsPtr)`-dependent `extraPre` and `extraPost`. -/
+theorem format_inner_dep_sound {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (ops : RawVecPoolOps B onExit pl) (fmtWriteStackNeed : Nat)
     (dqTpl : Dfrac) (tplBytes : List (BitVec 8)) (estCap : Nat) (b : B)
-    (extraPre : SepProp) (outBytes : List (BitVec 8))
-    (postCond : Nat → BitVec 64 → B → Prop) (extraPost : B → SepProp)
+    (extraPre : BitVec 64 → BitVec 64 → SepProp) (outBytes : List (BitVec 8))
+    (postCond : Nat → BitVec 64 → B → Prop)
+    (extraPost : BitVec 64 → BitVec 64 → B → SepProp)
     (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
     (hops_ctx : ctx ⊢ ops.Ctx)
     (hcode : ctx ⊢ CodeAtomLoaded
@@ -1125,12 +1138,13 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
       outStrPtr ≠ 0#64 → outStrPtr.toNat % 8 = 0 → outStrPtr.toNat + 24 ≤ 2 ^ 64 →
       AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") ctx
         (formatInnerFmtWriteSpec ops fmtWriteStackNeed templatePtr argsPtr dqTpl tplBytes
-          estCap b extraPre outBytes postCond extraPost outStrPtr initPtr maxReq)) :
+          estCap b (extraPre templatePtr argsPtr) outBytes postCond (extraPost templatePtr argsPtr)
+          outStrPtr initPtr maxReq)) :
     ctx ⊢ FnSpecAt onExit
       (pl.atomAddr rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id)
-      (formatInnerPoolSpec ops fmtWriteStackNeed dqTpl tplBytes estCap b extraPre
+      (formatInnerPoolDepSpec ops fmtWriteStackNeed dqTpl tplBytes estCap b extraPre
         outBytes postCond extraPost maxReq) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
   refine fnSpecAt_of_abiCallOk ?_
   let shimV4Spec : V4CallSpec SepProp :=
     { cc := ccId_gpr 0 0, pre := fun cargs => ⌜cargs = []⌝, post := fun _ rets => ⌜rets = []⌝ }
@@ -1158,7 +1172,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
         RustVecU8AtPtr ops.Block outStrPtr estCap initPtr [] maxReq ∗
         ptsTo templatePtr dqTpl tplBytes ∗
         ops.Heap (if 0 < estCap then ops.afterAlloc b estCap else b) ∗
-        extraPre
+        extraPre templatePtr argsPtr
       post := fun _ rets =>
         ∃ₛ rv : BitVec 64,
           ⌜rets = [.int .w64 rv] ∧ rv.truncate 32 = 0#32⌝ ∗
@@ -1167,7 +1181,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
             RustVecU8AtPtr ops.Block outStrPtr outCap outPtr outBytes maxReq ∗
             ptsTo templatePtr dqTpl tplBytes ∗
             ops.Heap bOut ∗
-            extraPost bOut }
+            extraPost templatePtr argsPtr bOut }
   let envCtx : Arm64EnvCtx :=
     { symAddr := fun s =>
         if s = 3 then pl.atomAddr allocStringFmtVtableAtom.id else 0#64
@@ -1276,7 +1290,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
           ptsToUninit sretPtr 24 ∗
           ptsTo templatePtr dqTpl tplBytes ∗
           ops.Heap b ∗
-          extraPre
+          extraPre templatePtr argsPtr
       post := fun args _ =>
         ∃ₛ templatePtr : BitVec 64, ∃ₛ argsPtr : BitVec 64, ∃ₛ sretPtr : BitVec 64,
           ⌜args = [.int .w64 templatePtr, .int .w64 argsPtr, .int .w64 sretPtr]⌝ ∗
@@ -1285,10 +1299,10 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
             RustVecU8AtPtr ops.Block sretPtr outCap outPtr outBytes maxReq ∗
             ptsTo templatePtr dqTpl tplBytes ∗
             ops.Heap bOut ∗
-            extraPost bOut }
+            extraPost templatePtr argsPtr bOut }
   refine abiCallOk_of_abiLowerSoundTermNoTpidrMod16_conseq (v4Spec := v4Spec) (Nat.le_refl _)
     (fun rb => by
-      dsimp only [v4Spec, formatInnerPoolSpec, CallSpec.toAbiSpec, CallSpec.sret2, CallSig.sret,
+      dsimp only [v4Spec, formatInnerPoolDepSpec, CallSpec.toAbiSpec, CallSpec.sret2, CallSig.sret,
         CallSig.readArgs, RegLoc.read, RegLoc.gprs, readCallConvArgs, ccSret2, aapcs64Sret,
         aapcs64CallConv, List.map, Arm64Loc.readMachineRegs, List.finRange]
       refine pure_sepConj_elim_left fun hp => ?_
@@ -1297,7 +1311,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
       refine Entails.trans ?_ (sepExists_intro _ rb.x8)
       exact pure_sepConj_intro_left ⟨rfl, hp⟩ (Entails.refl _))
     (fun rb rb' => by
-      dsimp only [v4Spec, formatInnerPoolSpec, CallSpec.toAbiSpec, CallSpec.sret2, CallSig.sret,
+      dsimp only [v4Spec, formatInnerPoolDepSpec, CallSpec.toAbiSpec, CallSpec.sret2, CallSig.sret,
         CallSig.readArgs, RegLoc.read, RegLoc.gprs, readCallConvArgs, ccSret2, aapcs64Sret,
         aapcs64CallConv, List.map, Arm64Loc.readMachineRegs, List.finRange]
       refine sepExists_elim fun tP => sepExists_elim fun aP => sepExists_elim fun sP => ?_
@@ -1326,7 +1340,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
         ptsToUninit sretPtr 24 ∗
         ptsTo templatePtr dqTpl tplBytes ∗
         ops.Heap b ∗
-        extraPre) ∗
+        extraPre templatePtr argsPtr) ∗
       (⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24) ∗ emp) ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun templatePtr => ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun argsPtr => ?_
@@ -1340,7 +1354,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
         (0 < estCap → ops.CanAlloc b estCap 1)⌝ ∗
       ⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗
       (ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗
-        ptsTo templatePtr dqTpl tplBytes ∗ ops.Heap b ∗ extraPre)) ?_
+        ptsTo templatePtr dqTpl tplBytes ∗ ops.Heap b ∗ extraPre templatePtr argsPtr)) ?_
   refine pure_sepConj_elim_left ?_
   rintro ⟨rfl, hsret_nz, hsret_al, hsret_bnd, htpl_bnd, hest_eq, hest_max, hest_62, hcan_alloc⟩
   refine pure_sepConj_elim_left fun ha0_bnd => ?_
@@ -1356,7 +1370,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
           RustVecU8AtPtr ops.Block sretPtr outCap outPtr outBytes maxReq ∗
           ptsTo templatePtr dqTpl tplBytes ∗
           ops.Heap bOut ∗
-          extraPost bOut) ⊢
+          extraPost templatePtr argsPtr bOut) ⊢
       |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗
         v4Spec.post [.int .w64 templatePtr, .int .w64 argsPtr, .int .w64 sretPtr] rets) := by
     intro _
@@ -1376,24 +1390,24 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
     fun initPtr => Or.inr (Or.inr ⟨rfl, rfl, templatePtr, argsPtr, ab 0, initPtr,
       htpl_bnd, hest_eq_orig, ha0_nz, ha0_al, ha0_bnd, rfl⟩)
   have hBlk14 := format_inner_alloc_write_ret ops envCtx ab sretPtr templatePtr argsPtr
-    dqTpl tplBytes estCap b extraPre outBytes postCond extraPost maxReq rfl
+    dqTpl tplBytes estCap b (extraPre templatePtr argsPtr) outBytes postCond
+      (extraPost templatePtr argsPtr) maxReq rfl
     hsret_nz hsret_al hsret_bnd ha0_nz ha0_al ha0_bnd hest_max hest_62 hcan_alloc
     hShimCall hAllocCall hFwCall
   -- Block 0: test argsPtr.getLsbD 0
-  wp_erased_enter; wp_erased_pure
+  prog_enter; repeat prog_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   cases hbit0 : argsPtr.getLsbD 0 with
   | true =>
     -- Block 9 (packed literal-only Arguments): estCap = (argsPtr >>> 1).toNat -> Block 14
     refine wpTerm_condBr_true_erased (A := arm64V4Arch)
       (by
-        simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool, BitVec.zero_or]
+        simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
         rw [bit0_and_ne_zero argsPtr, hbit0]) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    simp only [BitVec.zero_or]
     simp only [formatInnerEstCap, hbit0, ↓reduceIte, Option.some.injEq] at hest_eq
-    wp_erased_enter; wp_erased_pure
+    prog_enter; repeat prog_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     refine wpTerm_br_erased (A := arm64V4Arch) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -1407,29 +1421,27 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
     -- Block 1: load first template byte b0
     refine wpTerm_condBr_false_erased (A := arm64V4Arch)
       (by
-        simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool, BitVec.zero_or]
+        simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
         rw [bit0_and_ne_zero argsPtr, hbit0]) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    simp only [BitVec.zero_or]
     simp only [formatInnerEstCap, hbit0, Bool.false_eq_true, ↓reduceIte] at hest_eq
     cases hget0 : tplBytes[0]? with
     | none => simp [formatTemplateScanFuel, hget0] at hest_eq
     | some b0 =>
       have hlen_pos : 0 < tplBytes.length := (List.getElem?_eq_some_iff.mp hget0).1
-      let stTpl := memStateSingleImmut dqTpl templatePtr tplBytes
-      have hTplNw : (⟨templatePtr, tplBytes.length⟩ : Extent).NoWrap := htpl_bnd
-      have hTplWs : stTpl.WellSized := memStateSingleImmut_wellSized dqTpl templatePtr tplBytes
-      refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stTpl ∗
-          (ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗ ops.Heap b ∗ extraPre))
-        (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
-      wp_erased_enter
-      refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := 0) rfl hTplNw hTplWs
+      have hb0' : tplBytes[0]'hlen_pos = b0 :=
+        Option.some.inj ((List.getElem?_eq_getElem hlen_pos).symm.trans hget0)
+      refine Entails.trans (Q := ptsTo templatePtr dqTpl tplBytes ∗
+          (ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗ ops.Heap b ∗ extraPre templatePtr argsPtr))
+        (by sep_perm) ?_
+      prog_enter
+      refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+        (base := templatePtr) (dq := dqTpl) (bs := tplBytes) (off := 0) rfl
         (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, BitVec.add_zero])
-        (by change 0 + 1 ≤ tplBytes.length; omega) ?_
-      have hLb0 : stTpl.readSlice ⟨0, 0, MemW.w8.bytes⟩ = [b0] := readSlice_one hget0
-      rw [loadVal_w8_eq hLb0]
-      wp_erased_pure
+        hlen_pos ?_
+      rw [hb0']
+      repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       by_cases hb0_0 : b0 = 0#8
       · -- Block 12 -> Block 17 -> Block 18 (empty template, estCap = 0)
@@ -1443,22 +1455,22 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
         have hest0 : estCap = 0 := by
           simp [formatTemplateScanFuel, hget0] at hest_eq; exact hest_eq.symm
         have hnotpos : ¬ 0 < estCap := by omega
-        wp_erased_enter; wp_erased_pure
+        prog_enter; repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         refine wpTerm_br_erased (A := arm64V4Arch) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        wp_erased_enter; wp_erased_pure
+        prog_enter; repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         refine wpTerm_br_erased (A := arm64V4Arch) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
         rw [show Val.int .w64 0#64 = Val.int .w64 (BitVec.ofNat 64 estCap) by rw [hest0]]
         refine Entails.trans ?_ (format_inner_blk18_ret ops envCtx ab sretPtr templatePtr argsPtr 1#64
-          dqTpl tplBytes estCap b extraPre outBytes postCond extraPost maxReq rfl
+          dqTpl tplBytes estCap b (extraPre templatePtr argsPtr) outBytes postCond
+      (extraPost templatePtr argsPtr) maxReq rfl
           hsret_nz hsret_al hsret_bnd ha0_nz ha0_al ha0_bnd hest_max
           (by decide) (by decide) (fun h => absurd h hnotpos) _ rfl (hFwCall 1#64))
-        rw [memStateSingleImmut_interp_eq]
         simp only [hnotpos, ↓reduceIte]
         sep_perm
       · -- Block 2 -> Block 5 (scan loop)
@@ -1468,12 +1480,11 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
             rw [zext32_eq_zero_iff b0]; exact beq_false_of_ne hb0_0) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        wp_erased_enter; wp_erased_pure
+        prog_enter; repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         refine wpTerm_br_erased (A := arm64V4Arch) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        simp only [BitVec.zero_or]
         let postInner : List Val → SepProp := fun _ =>
           |==> (allocaRes formatInner_l2.allocas ab ∗
             ∃ₛ outCap : Nat, ∃ₛ outPtr : BitVec 64, ∃ₛ bOut : B,
@@ -1481,7 +1492,7 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
               RustVecU8AtPtr ops.Block sretPtr outCap outPtr outBytes maxReq ∗
               ptsTo templatePtr dqTpl tplBytes ∗
               ops.Heap bOut ∗
-              extraPost bOut)
+              extraPost templatePtr argsPtr bOut)
         have hloop := format_inner_scan_loop (onExit := onExit) envCtx ab postInner
           templatePtr argsPtr sretPtr dqTpl tplBytes estCap htpl_bnd hest_62
           tplBytes.length 0 0 false b0 (Nat.le_refl 0) hlen_pos hget0 hb0_0 hest_eq
@@ -1491,7 +1502,66 @@ theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
         refine sepImp_intro ?_
         refine Entails.trans (by sep_perm : _ ⊢
             ptsToUninit (ab 0) 24 ∗ ptsToUninit sretPtr 24 ∗
-            ptsTo templatePtr dqTpl tplBytes ∗ ops.Heap b ∗ extraPre) hBlk14
+            ptsTo templatePtr dqTpl tplBytes ∗ ops.Heap b ∗ extraPre templatePtr argsPtr) hBlk14
+
+/-- ProofLib V5 `FnSpecAt` proof for `alloc::fmt::format::format_inner` (`108` insns). -/
+theorem format_inner_sound {B : Type} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (ops : RawVecPoolOps B onExit pl) (fmtWriteStackNeed : Nat)
+    (dqTpl : Dfrac) (tplBytes : List (BitVec 8)) (estCap : Nat) (b : B)
+    (extraPre : SepProp) (outBytes : List (BitVec 8))
+    (postCond : Nat → BitVec 64 → B → Prop) (extraPost : B → SepProp)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
+    (hops_ctx : ctx ⊢ ops.Ctx)
+    (hcode : ctx ⊢ CodeAtomLoaded
+      rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom pl)
+    (hven : ∀ off ∈ [0xe8, 0xf8, 0x124, 0x174, 0x188, 0x1a4, 0x1ac],
+      pl.veneerAt rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id off = none)
+    (hfmt_write : ∀ (templatePtr argsPtr outStrPtr initPtr : BitVec 64),
+      templatePtr.toNat + tplBytes.length ≤ 2 ^ 64 →
+      formatInnerEstCap tplBytes argsPtr = some estCap →
+      outStrPtr ≠ 0#64 → outStrPtr.toNat % 8 = 0 → outStrPtr.toNat + 24 ≤ 2 ^ 64 →
+      AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") ctx
+        (formatInnerFmtWriteSpec ops fmtWriteStackNeed templatePtr argsPtr dqTpl tplBytes
+          estCap b extraPre outBytes postCond extraPost outStrPtr initPtr maxReq)) :
+    ctx ⊢ FnSpecAt onExit
+      (pl.atomAddr rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id)
+      (formatInnerPoolSpec ops fmtWriteStackNeed dqTpl tplBytes estCap b extraPre
+        outBytes postCond extraPost maxReq) :=
+  format_inner_dep_sound ops fmtWriteStackNeed dqTpl tplBytes estCap b (fun _ _ => extraPre)
+    outBytes postCond (fun _ _ => extraPost) maxReq hops_ctx hcode hven hfmt_write
+
+/-- Layout-independent V1 `AbiCallOk` verification of `alloc::fmt::format::format_inner` with
+    `(templatePtr, argsPtr)`-dependent `extraPre` and `extraPost`. -/
+theorem format_inner_dep_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (ops : RawVecPoolOps B onExit pl) (fmtWriteStackNeed : Nat)
+    (dqTpl : Dfrac) (tplBytes : List (BitVec 8)) (estCap : Nat) (b : B)
+    (extraPre : BitVec 64 → BitVec 64 → SepProp) (outBytes : List (BitVec 8))
+    (postCond : Nat → BitVec 64 → B → Prop)
+    (extraPost : BitVec 64 → BitVec 64 → B → SepProp)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
+    (hops_ctx : ctx ⊢ ops.Ctx)
+    (hcode : ctx ⊢ CodeAtomLoaded
+      rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom pl)
+    (hven : ∀ off ∈ [0xe8, 0xf8, 0x124, 0x174, 0x188, 0x1a4, 0x1ac],
+      pl.veneerAt rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id off = none)
+    (hfmt_write : ∀ (templatePtr argsPtr outStrPtr initPtr : BitVec 64),
+      templatePtr.toNat + tplBytes.length ≤ 2 ^ 64 →
+      formatInnerEstCap tplBytes argsPtr = some estCap →
+      outStrPtr ≠ 0#64 → outStrPtr.toNat % 8 = 0 → outStrPtr.toNat + 24 ≤ 2 ^ 64 →
+      AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") ctx
+        (formatInnerFmtWriteSpec ops fmtWriteStackNeed templatePtr argsPtr dqTpl tplBytes
+          estCap b (extraPre templatePtr argsPtr) outBytes postCond (extraPost templatePtr argsPtr)
+          outStrPtr initPtr maxReq)) :
+    AbiCallOk onExit
+      (pl.atomAddr rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id)
+      ctx
+      (formatInnerPoolDepSpec ops fmtWriteStackNeed dqTpl tplBytes estCap b extraPre
+        outBytes postCond extraPost maxReq).toAbiSpec :=
+  abiCallOk_of_fnSpecAt
+    (format_inner_dep_sound ops fmtWriteStackNeed dqTpl tplBytes estCap b extraPre
+      outBytes postCond extraPost maxReq hops_ctx hcode hven hfmt_write)
 
 /-- Layout-independent V1 `AbiCallOk` verification of `alloc::fmt::format::format_inner`. -/
 theorem format_inner_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}

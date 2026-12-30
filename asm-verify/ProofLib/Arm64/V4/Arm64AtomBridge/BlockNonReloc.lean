@@ -105,7 +105,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
     (hEpiLdr : checkArm64EpilogueLdrReload cc insn st = none)
     (hStepChk : checkArm64AtomNoRelocStep cc
       (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-      insn st freeSlots remOps = some (st', fs', opsRest))
+      insn st freeSlots remOps hints.reqCpu = some (st', fs', opsRest))
     (hChkStep : checkArm64AtomBlockInsnsSlow atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
       (frameChunksInitSlots hints.frameBaseOff hints.chunks) term
       n (curOff + 4) st' fs' d64Spills opsRest = true)
@@ -133,6 +133,9 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
     · exact Or.inr (Or.inr (Or.inl ⟨hN, (hNoTpSplit hT).2⟩))
     · exact Or.inr (Or.inr (Or.inr (hSubAll hSub hS)))
   unfold checkArm64AtomNoRelocStep at hStepChk
+  split at hStepChk
+  · cases hStepChk
+  rename_i hBaseNotFalse
   simp only [hPro, hProStr, hEpi, hEpiLdr] at hStepChk
   cases hSvcChk : checkArm64AtomSvc cc insn st remOps with
   | some p =>
@@ -229,10 +232,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
             insn st remOps with
         | none =>
             simp only [hExtSplit] at hStepChk
-            cases hStxrSplit : findArm64StxrInsnSplit cc insn st remOps with
-            | none =>
-                simp only [hStxrSplit] at hStepChk
-                cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
+            cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
                 | none =>
                     simp only [hMovk, Option.bind_some] at hStepChk
                     cases hSpFlg : checkArm64AtomSpFlagsStep cc
@@ -316,7 +316,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
                                           [l] st st1 remOps opsU env tr s hUndef (fun envU => by
                                             have hSimInsn := checkArm64Insn_soundOpt false .erased (effErased ∗ ctx) cc
                                               (base + BitVec.ofNat 64 curOff) (.moveWide w .MOVK rd imm16 hw) st1 stM ops1
-                                              hInsnPc (fun _ => rfl)
+                                              hInsnPc (fun _ => rfl) (fun h => by cases h)
                                               envCtx { tlsBase := tp } fs (fun out _ => onExit out) envU tr s
                                               (fun env' => wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
                                                 (fun out _ => onExit out) ops2' env' (fun env'' =>
@@ -391,69 +391,6 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
                                         dsimp only [FrameU, StackRem]; sep_perm
                         | MOVZ | MOVN => simp [checkArm64AtomMovkUndef] at hMovk
                     | _ => simp [checkArm64AtomMovkUndef] at hMovk
-            | some r =>
-                rcases r with ⟨st1, ops1, ops2⟩
-                simp only [hStxrSplit] at hStepChk
-                injection hStepChk with hEqTup
-                have hStEq : st1 = st' := congrArg Prod.fst hEqTup
-                have hFsEq : freeSlots = fs' := congrArg (fun x => x.2.1) hEqTup
-                have hOpsEq : ops2 = opsRest := congrArg (fun x => x.2.2) hEqTup
-                subst st1; subst fs'; subst ops2
-                have ⟨hStxr0, hApp⟩ := findArm64StxrInsnSplit_sound cc
-                  insn st st' remOps ops1 opsRest hStxrSplit
-                have hSubR : ∀ o ∈ opsRest, o ∈ remOps := fun o ho => by rw [← hApp]; exact List.mem_append_right _ ho
-                have hSimStxr := checkArm64StxrInsn_eff_soundOpt false .erased
-                  (effErased ∗ ctx) cc (base + BitVec.ofNat 64 curOff)
-                  insn st st' ops1 hStxr0
-                  envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
-                  (fun env' => wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
-                    (fun out _ => onExit out) opsRest env' (fun env'' =>
-                      wpTerm (arm64V4ArchOpt svcNoTpidr) .erased envCtx blkId jump post tailPost term env''))
-                let FrameStep :=
-                  l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctx) ∗
-                  StackRem ∗ freeSlotsRes rb0.sp freeSlots ∗ d64SpillsRes fs d64Spills ∗ tpidrOpt tpidrMode tp
-                refine L0Machine.wpAtEffAt_bind (arm64L0MachineOpt false)
-                  (pc1 := base + BitVec.ofNat 64 curOff + 4#64)
-                  (mid := (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
-                    ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-                    L1StepRel (arm64L0MachineOpt false) .erased { tlsBase := tp } cc
-                      (fs.withSpOffset st'.spOffset) st'.locMap st'.savedMap
-                      st'.retState env' tr' s' ∗
-                    wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
-                      (fun out _ => onExit out) opsRest env' (fun env'' =>
-                        wpTerm (arm64V4ArchOpt svcNoTpidr) .erased envCtx blkId jump post tailPost term env'')) ∗
-                    FrameStep) ?_ ?_
-                · have hWpApp := wpOps_append (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
-                    (fun out _ => onExit out) ops1 opsRest env (fun env'' =>
-                      wpTerm (arm64V4ArchOpt svcNoTpidr) .erased envCtx blkId jump post tailPost term env'')
-                  rw [← hApp, hWpApp]
-                  refine Entails.trans (sepConj_mono_left _ (l1Ctx_dup_step_erased (useTpidr := false) hCodeAt)) ?_
-                  refine Entails.trans
-                    (Q := (l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctx) ∗
-                      arm64ModeCtx .erased ∗ arm64DecodedAt (base + BitVec.ofNat 64 curOff) insn ∗
-                      L1StepRel (arm64L0MachineOpt false) .erased { tlsBase := tp } cc
-                        (fs.withSpOffset st.spOffset) st.locMap st.savedMap st.retState env tr s ∗
-                      wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
-                        (fun out _ => onExit out) ops1 env (fun env' =>
-                          wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
-                            (fun out _ => onExit out) opsRest env' (fun env'' =>
-                              wpTerm (arm64V4ArchOpt svcNoTpidr) .erased envCtx blkId jump post tailPost term env''))) ∗
-                      FrameStep)
-                    (by dsimp only [FrameStep, StackRem]; sep_perm) ?_
-                  refine Entails.trans (sepConj_mono_left FrameStep
-                    (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-                      (wpOps_arm64V4ArchOpt_to_arm64V4Arch svcNoTpidr .erased envCtx { tlsBase := tp } fs.ab
-                        (fun out _ => onExit out) ops1 env _)))))) ?_
-                  exact L0Machine.wpAtEffAt_frame (arm64L0MachineOpt false) FrameStep hSimStxr
-                · rw [hNextPc]; simp only [sepExists_sepConj_left]
-                  apply sepExists_elim; intro s'; apply sepExists_elim; intro env'; apply sepExists_elim; intro tr'
-                  refine Entails.trans ?_
-                    (by rw [arm64L0MachineOpt_wpAtEff_eq]
-                        exact ih n (Nat.lt_succ_self n) (curOff + 4) st' freeSlots d64Spills opsRest fs env' tr' s'
-                          hCompat (slotPerm_of_savedRetEq hSlots (checkArm64StxrInsn_saved_ret hStxr0))
-                          (fun o ho => hOpsSub o (hSubR o ho)) hLive4 hNoD64_4 hChkStep
-                          (hMkNoTp4 hSubR) (hMkNoSvc4 hSubR))
-                  dsimp only [FrameStep, StackRem]; sep_perm
         | some r =>
           rcases r with ⟨st1, ops1, ops2⟩
           simp only [hExtSplit] at hStepChk
@@ -543,6 +480,17 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepSvcSplit
         by_cases hInsnNoTp : insnUsesTpidr insn = false
         · have hSimInsn := checkArm64Insn_soundOpt false .erased (effErased ∗ ctx) cc
             (base + BitVec.ofNat 64 curOff) insn st st' ops1 hInsnPc (fun _ => hInsnNoTp)
+            (fun hNotBase => by
+              have hReqNe : hints.reqCpu ≠ .baseline := fun heq => by
+                rw [heq, hNotBase] at hBaseNotFalse; simp at hBaseNotFalse
+              have hReqTrue : AtomSep.instrSupportedBy hints.reqCpu insn = true := by
+                cases hR : AtomSep.instrSupportedBy hints.reqCpu insn
+                · simp [hR] at hBaseNotFalse
+                · rfl
+              exact Entails.trans (sepConj_elim_right effErased ctx)
+                (Entails.trans (H.hCpu hReqNe)
+                  (AtomSep.cpuProp_mono fun c hc =>
+                    AtomSep.instrSupportedBy_of_cpuProfileSupports hc hReqTrue)))
             envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
             (fun env' => wpOps (arm64V4ArchOpt svcNoTpidr) .erased envCtx { tlsBase := tp } fs.ab
               (fun out _ => onExit out) opsRest env' (fun env'' =>
@@ -754,7 +702,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepProEpi
       insnReadsTpidr insn = false ∧ checkAtomNoMrsTpidrBlockInsnsSlow atom n (curOff + 4) = true)
     (hStepChk : checkArm64AtomNoRelocStep cc
       (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-      insn st freeSlots remOps = some (st', fs', opsRest))
+      insn st freeSlots remOps hints.reqCpu = some (st', fs', opsRest))
     (hChkStep : checkArm64AtomBlockInsnsSlow atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
       (frameChunksInitSlots hints.frameBaseOff hints.chunks) term
       n (curOff + 4) st' fs' d64Spills opsRest = true)
@@ -782,6 +730,8 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_stepProEpi
     · exact Or.inr (Or.inr (Or.inl ⟨hN, (hNoTpSplit hT).2⟩))
     · exact Or.inr (Or.inr (Or.inr (hSubAll hSub hS)))
   unfold checkArm64AtomNoRelocStep at hStepChk
+  split at hStepChk
+  · cases hStepChk
   -- Branch 1: Prologue STP spill
   cases hPro : checkArm64PrologueStpSpill cc insn st with
   | some p =>
@@ -1135,7 +1085,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_run
       insnReadsTpidr insn = false ∧ checkAtomNoMrsTpidrBlockInsnsSlow atom n (curOff + 4) = true)
     (hChkStep : (match checkArm64AtomNoRelocStep cc
         (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-        insn st freeSlots remOps with
+        insn st freeSlots remOps hints.reqCpu with
       | some (st', fs', opsRest) =>
           checkArm64AtomBlockInsnsSlow atom ccTable cc hints
             (mcfgOfBase 0#64 fn.entry hints.blocks)
@@ -1190,7 +1140,7 @@ private theorem checkArm64AtomBlockInsns_sound_nonReloc_run
     · exact Or.inr (Or.inr (Or.inr (hSubAll hSub hS)))
   cases hStepChk : checkArm64AtomNoRelocStep cc
       (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-      insn st freeSlots remOps with
+      insn st freeSlots remOps hints.reqCpu with
   | none =>
       simp only [hStepChk] at hChkStep
       cases hMixChk : checkArm64AtomMixedStep cc
@@ -1971,7 +1921,7 @@ theorem checkArm64AtomBlockInsns_sound_nonReloc_d64
       | none =>
           match checkArm64AtomNoRelocStep cc
               (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-              insn st freeSlots remOps with
+              insn st freeSlots remOps hints.reqCpu with
           | some (st', fs', opsRest) =>
               checkArm64AtomBlockInsnsSlow atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
                 (frameChunksInitSlots hints.frameBaseOff hints.chunks) term

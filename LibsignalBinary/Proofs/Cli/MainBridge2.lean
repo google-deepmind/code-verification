@@ -320,7 +320,8 @@ theorem dirValidRead_root_of_flat {i : ProcessInputs} {extraDirs : List String} 
         rcases hr_mem with rfl | rfl | rfl | rfl <;> subst he <;> revert hd <;> decide, fun _ he => by simp at he⟩
     obtain ⟨_, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra
     obtain ⟨_, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
-    have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
+    have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries :=
+      congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i)
     have hnd : (initFsState i).tree.entries [rStr] ≠ some .dir := by
       change (initFsState i).entries [rStr] ≠ some .dir; rw [he_init]
       refine hf_ndir [rStr] (fun d hd he => hfq.2.1 d hd he) ?_; rw [hdirs, hnfq_base [rStr] hfq]; simp
@@ -344,7 +345,8 @@ theorem dirValidRead_sec_of_flat {i : ProcessInputs} {extraDirs : List String} (
     have hfq : IsFileQueryPath [dirStr, cStringOfBytes nameBytes] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with hs _; exact (by decide : ∀ x ∈ storeCommitDirNames, x ≠ "public") dirStr hdir_mem hs⟩
     obtain ⟨hd_base, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra
     obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
-    have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
+    have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries :=
+      congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i)
     have hdir_entry : (initFsState i).tree.entries [dirStr] = some .dir := by
       change (initFsState i).entries [dirStr] = some .dir; rw [he_init]
       have hm : ∀ x ∈ storeCommitDirNames, x ∈ ["identities", "sessions", "signed-pre-keys", "one-time-pre-keys", "one-time-kyber-pre-keys", "last-resort-kyber-pre-keys", "public"] ∧ x ∈ pqTopDirNames := by decide

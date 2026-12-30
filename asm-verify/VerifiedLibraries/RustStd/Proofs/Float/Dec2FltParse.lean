@@ -13,14 +13,13 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimal
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimalSound
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 import VerifiedLibraries.MuslRust.Proofs.Contracts
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memset
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParseV4
@@ -41,7 +40,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
@@ -127,15 +126,7 @@ theorem parse_decimal_seq_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
         rw [dec2fltMemcpyAtom_eq]
         exact memcpyUninitTrailingPad_fnSpecAt_of_abiCallOk prefixBs 3
           (fun srcBs => memcpy_uninit_sym_ok .full srcBs hpl.sym_memcpy)
-  refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidr (U := SepProp) (stSpec := shallowStateOfSep)
-    (rv := { entry := parseDecimalSeq_l2.entry, bodyBlocks := [], exits := [] })
-    (pre := fun ab args w =>
-      args = [.int .w64 slicePtr, .int .w64 (BitVec.ofNat 64 bs.length), .int .w64 sretPtr] ∧
-      bs.length < 2 ^ 62 ∧ sretPtr.toNat + 784 ≤ 2 ^ 64 ∧
-      w = ⟨memStateEmpty,
-        ptsToUninit sretPtr 784 ∗ ptsTo slicePtr dq bs ∗ allocaRes parseDecimalSeq_l2.allocas ab⟩)
-    (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-    (Nat.le_refl 848) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec) (Nat.le_refl 848) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [parseDecimalSeqSpec, v4Spec]
     rw [readCallConvArgs_ccSret2]
@@ -149,17 +140,10 @@ theorem parse_decimal_seq_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     dsimp only [v4Spec]
     rw [sepConj_assoc]
     refine pure_sepConj_elim_left fun ⟨hargs, hbs_lt, hsret_va⟩ => ?_
-    refine Entails.trans ?_
-      (sepExists_intro _ ⟨memStateEmpty,
-        ptsToUninit sretPtr 784 ∗ ptsTo slicePtr dq bs ∗ allocaRes parseDecimalSeq_l2.allocas ab⟩)
-    refine pure_sepConj_intro_left ⟨hargs, hbs_lt, hsret_va, rfl⟩ ?_
-    rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-    dsimp only
-    sep_perm
-  · intro args ab w0 ⟨hargs, hbs_lt, hsret_va, hw0⟩
-    subst hargs hw0
-    dsimp only [v4Spec]
-    refine regionLiftTerm_of_wpFnTerm_sep ?_
+    subst hargs
+    refine Entails.trans (by sep_perm :
+        (ptsToUninit sretPtr 784 ∗ ptsTo slicePtr dq bs) ∗ allocaRes parseDecimalSeq_l2.allocas ab ⊢
+        ptsToUninit sretPtr 784 ∗ ptsTo slicePtr dq bs ∗ allocaRes parseDecimalSeq_l2.allocas ab) ?_
     exact Entails.trans
       (parseDecimalSeq_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (Or.inl ⟨rfl, rfl, Or.inl rfl⟩)

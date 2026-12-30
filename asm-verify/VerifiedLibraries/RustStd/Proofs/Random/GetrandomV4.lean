@@ -9,11 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Generated.Random.GetrandomV4
-import ProofLib.Core.V4.L2.Raise
 
 /-!
 # ProofLib V4 L1/L2 Certificate for `std::sys::random::linux::getrandom` (`VerifiedLibraries.RustStd.Proofs.Random.GetrandomV4`)

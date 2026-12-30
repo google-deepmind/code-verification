@@ -12,10 +12,8 @@ module
 public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivContracts
 public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivPure
 public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivRemV4
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 
 /-!
 # Branch 5 Long-Division Loop & Shared V4 Helpers (`VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivLoop`)
@@ -32,7 +30,7 @@ public section
 namespace VerifiedLibraries.RustStd.U128DivLoop
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd
 open VerifiedLibraries.RustStd.U128DivPure
 
@@ -309,19 +307,19 @@ theorem shared_ret_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
         3 [Val.int .w64 r_lo, Val.int .w64 r_hi, Val.int .w64 sret,
            Val.int .w64 q_lo, Val.int .w64 q_hi] := by
   refine Entails.trans (sret_split_4 sret) ?_
-  wp_erased_enter
+  prog_enter
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
-  rw [sret_addr_16_8]
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_steps
+  prog_steps
+  dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   refine Entails.trans (by sep_perm : _ ⊢
     ptsTo sret .full (leBytes64 q_lo) ∗ ptsTo (sret + 8#64) .full (leBytes64 q_hi) ∗
     ptsTo (sret + 16#64) .full (leBytes64 r_lo) ∗ ptsTo (sret + 24#64) .full (leBytes64 r_hi)) ?_
@@ -376,21 +374,21 @@ private theorem branch5_exit1_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
     exact Nat.mod_lt _ hd_pos
   obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd128 heq hr_lt
   refine Entails.trans (sret_split_4 sret) ?_
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 128
   simp only [evalBinOp, ite_udiv_w64, evalOvfPred_addU_w64, cinc_not_c_eq]
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
-  rw [sret_addr_16_8]
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_steps
+  prog_steps
+  dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-- Exit 5.2 (block 21, `+02c8`): `lz_d ≤ lz_r` so `r < 2 * d`, compare `r` with `d` once. -/
@@ -408,7 +406,7 @@ private theorem branch5_exit2_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
         (fun out _ => onExit out)
         21 [Val.int .w64 r_lo, Val.int .w64 r_hi, Val.int .w64 d_lo, Val.int .w64 d_hi,
             Val.int .w64 sret, Val.int .w64 q_lo, Val.int .w64 q_hi] := by
-  wp_erased_steps
+  prog_steps
   simp only [evalSbbBorrow_w64_ult_eq_lt]
   by_cases hlt : (u128OfPair r_lo r_hi).toNat < (u128OfPair d_lo d_hi).toNat
   · simp only [hlt, decide_true, ↓reduceIte]
@@ -438,21 +436,22 @@ private theorem branch5_exit2_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
         (u128OfPair d_lo d_hi).toNat := by rw [hr_val]; omega
     obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
     refine Entails.trans (sret_split_4 sret) ?_
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     simp only [evalOvfPred_addU_w64, evalSbb_w64_ult_eq_sbcVal, cinc_not_c_eq]
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
-    rw [sret_addr_16_8]
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_steps
+    prog_steps
+    dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some]
     exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-- Exit 5.3 (block 19, `+0268`): `lz_r ≤ 63`, `lz_r < lz_d`, `lz_d - lz_r < 32`, and `r < 2^127`
@@ -519,12 +518,12 @@ private theorem branch5_exit3_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
   have hprod_eq := u128_mul_u64_toNat hprod_lt128
   have hd_pos : 0 < (u128OfPair d_lo d_hi).toNat :=
     Nat.pos_of_ne_zero fun h0 => hd_ne (BitVec.eq_of_toNat_eq (by simpa using h0))
-  wp_erased_enter
-  wp_erased_pure
-  simp only [evalBinOp, ite_udiv_w64, BitVec.zero_or]
+  prog_enter
+  prog_pure_n 128
+  simp only [evalBinOp, ite_udiv_w64]
   rw [hd_top_eq, hdiv_eq]
   refine wpOps_cons_umulh_erased (va := d_lo) (vb := qh) rfl ?_
-  wp_erased_steps
+  prog_steps
   simp only [evalSbbBorrow_w64_ult_eq_lt]
   dsimp only [qh]
   by_cases hlt_prod :
@@ -590,21 +589,22 @@ private theorem branch5_exit3_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
       rw [hr_val]; omega
     obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
     refine Entails.trans (sret_split_4 sret) ?_
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     simp only [evalOvfPred_addU_w64, evalAdc_w64_eq_adcVal, evalSbb_w64_ult_eq_sbcVal, cinc_not_c_eq]
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
-    rw [sret_addr_16_8]
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_steps
+    prog_steps
+    dsimp only [qh, Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some]
     exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
   · -- prod ≤ r → block 23 (+02f0): q + q_hat, r - prod
     have hlt_prod' := hlt_prod
@@ -644,21 +644,22 @@ private theorem branch5_exit3_blk_ok {onExit : ProcessOutcome → Prop} {tp : Bi
       omega
     obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
     refine Entails.trans (sret_split_4 sret) ?_
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     simp only [evalOvfPred_addU_w64, evalSbb_w64_ult_eq_sbcVal, cinc_not_c_eq]
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure
-    rw [sret_addr_16_8]
+    prog_pure_n 128
     refine Entails.trans (by sep_perm) ?_
     refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_steps
+    prog_steps
+    dsimp only [qh, Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some]
     exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-! ### Branch 5 Long-Division Loop (`B14..B16`, `+0188..+0228`) -/
@@ -701,7 +702,7 @@ theorem branch5_loop_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
       rw [show 64 + r_shift = 128 - clz128 r_lo r_hi by omega]; exact hr2
     have hr_top_lt : r_top_nat < 2 ^ 64 :=
       Nat.div_lt_of_lt_mul (by rw [← Nat.pow_add, Nat.add_comm]; exact hr_bd)
-    have hr_sh32 : BitVec.truncate 32 64#64 - BitVec.truncate 32 (BitVec.ofNat 64 (clz128 r_lo r_hi)) =
+    have hr_sh32 : 64#32 - BitVec.truncate 32 (BitVec.ofNat 64 (clz128 r_lo r_hi)) =
         BitVec.ofNat 32 r_shift := by
       have hz := zext_sub_trunc_ofNat (c := 64) (k := clz128 r_lo r_hi) (by omega) (by decide)
       apply BitVec.eq_of_toNat_eq
@@ -730,7 +731,7 @@ theorem branch5_loop_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
       rw [Nat.mod_eq_of_lt (by omega : r_shift < 2 ^ 32),
           Nat.mod_eq_of_lt (by omega : d_shift < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : d_shift < 2 ^ 32)]
-    wp_erased_steps
+    prog_steps
     simp only [hr_sh32, hr_sh64, hr_top_eq, hult_step_iff]
     by_cases hlt_step : r_shift < d_shift
     · -- Exit 5.3 (block 19, `+0268`): r_shift < d_shift, i.e., lz_d - lz_r < 32
@@ -842,13 +843,13 @@ theorem branch5_loop_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
         rw [hq'_val, hr'_val]; exact hnew_inv
       have hr'_dec : (u128OfPair r_lo' r_hi').toNat < m := by rw [hr'_val, ← hm]; exact hr_dec
       have hr'_lt127 : (u128OfPair r_lo' r_hi').toNat < 2 ^ 127 := by rw [hr'_val]; exact hr_lt127
-      wp_erased_enter
-      wp_erased_pure
-      simp only [evalBinOp, ite_udiv_w64, BitVec.zero_or, bv64_and64_eq_zero_of_lt hstep_lt, beq_self_eq_true]
+      prog_enter
+      prog_pure_n 128
+      simp only [evalBinOp, ite_udiv_w64, bv64_and64_eq_zero_of_lt hstep_lt, beq_self_eq_true]
       rw [hq_div_eq]
       refine wpOps_cons_umulh_erased (va := d_lo) (vb := qs) rfl ?_
-      wp_erased_steps
-      simp only [hnot_mod, hsh_mod, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      prog_steps
+      simp only [hnot_mod, hsh_mod,
         evalOvfPred_addU_w64, evalAdc_w64_eq_adcVal, evalSbb_w64_ult_eq_sbcVal,
         bvClz_eq_countLeadingZeros, clz128_bv32_eq]
       have hule_lz_iff :
@@ -891,7 +892,7 @@ theorem branch5_loop_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
           rw [Nat.mod_eq_of_lt (by omega : clz128 r_lo' r_hi' < 2 ^ 64),
               Nat.mod_eq_of_lt (by omega : clz128 r_lo' r_hi' < 2 ^ 32)]
         dsimp only [r_lo', r_hi', ps_lo, ps_hi, p_lo, p_hi, qs] at hule63_iff
-        wp_erased_steps
+        prog_steps
         rw [hule63_iff]
         by_cases hr'_63 : clz128 r_lo' r_hi' ≤ 63
         · -- Back-edge to block 14 (`+0188`): lz_r' ≤ 63

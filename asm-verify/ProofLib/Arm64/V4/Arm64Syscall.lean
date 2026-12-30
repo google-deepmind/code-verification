@@ -243,7 +243,7 @@ theorem arm64Svc_preserves_tpidrEl0 {OsExt VmExt : Type}
     (svc : SvcRel OsExt VmExt) {s s' : CpuState OsExt VmExt}
     (h : evalSvcRel svc s s') :
     s'.tpidrEl0 = s.tpidrEl0 := by
-  rcases h with ⟨_, _, _, _, rfl⟩
+  rcases h with ⟨_, _, _, _, _, rfl⟩
   rfl
 
 /-- Linux standard-syscall TLS-preservation hook: any `SVC #0` dispatched through

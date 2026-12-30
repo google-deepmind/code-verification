@@ -1,24 +1,6 @@
-# `ProofLib/Meta`: Standard-Library Compatibility Shims
+# `ProofLib/Core/Meta`: Standard-Library Lemma Reference
 
-[`Compat.lean`](Compat.lean) (re-exported automatically by `public import ProofLib.Arm64`) conditionally backfills standard `Init` lemmas added in Lean `4.34+` when elaborating under Lean `4.33`, while emitting **zero declarations** whenever `Init` already defines the constant.
-
----
-
-## 1. Conditional Backfill Command (`backfill_if_missing`)
-
-Defined in `namespace ProofLib.Core.Meta.Compat` (`open scoped ProofLib.Core.Meta.Compat`):
-
-```lean
-scoped syntax "backfill_if_missing " ident " : " command : command
-```
-
-`elabBackfillIfMissing` checks `(← Lean.getEnv).contains id.getId` and elaborates the trailing command **only** if `id` is absent from the environment. Use this pattern whenever introducing a compatibility shim so upgrading the Lean toolchain never causes duplicate-declaration errors.
-
----
-
-## 2. Available Backfilled Lemmas (Root Namespace)
-
-Because `ProofLib` re-exports `Compat.lean`, all lemmas below are directly available in every proof module with no extra `open`:
+Standard `Init` lemmas directly available in every Lean 4 proof module with no extra imports or `open`:
 
 | Category | Exact Lemma Names | Signature / Notes |
 |---|---|---|

@@ -560,32 +560,6 @@ v4_l2 = true
 [[fn]]
 atoms = "GeneratedLean/WireAtoms.lean"
 atom_import = "GeneratedLean.WireAtoms"
-namespace = "GeneratedLean.VDec.WireV5BytesFinishGrowDecomp"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytes"
-fn_name = "bytesFinishGrow"
-out = "WireV5BytesFinishGrowDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-
-[[fn]]
-atoms = "GeneratedLean/WireAtoms.lean"
-atom_import = "GeneratedLean.WireAtoms"
-namespace = "GeneratedLean.VDec.WireV5BytesDoReserveDecomp"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytes"
-fn_name = "bytesDoReserve"
-out = "WireV5BytesDoReserveDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-
-[[fn]]
-atoms = "GeneratedLean/WireAtoms.lean"
-atom_import = "GeneratedLean.WireAtoms"
 namespace = "GeneratedLean.VDec.WireV5BytesReserveInnerDecomp"
 atom = "rNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_inner"
 fn_name = "bytesReserveInner"
@@ -595,175 +569,6 @@ v4_atom_bridge = true
 v4_no_tpidr = true
 v4_emit_with = true
 v4_l2 = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5MemcmpDecomp"
-atom = "memcmp"
-fn_name = "rtMemcmp"
-out = "RuntimeV5MemcmpDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5BcmpDecomp"
-atom = "bcmp"
-fn_name = "rtBcmp"
-out = "RuntimeV5BcmpDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5StrlenDecomp"
-atom = "strlen"
-fn_name = "rtStrlen"
-out = "RuntimeV5StrlenDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5FromUtf8Decomp"
-atom = "rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8"
-fn_name = "rtFromUtf8"
-out = "RuntimeV5FromUtf8Decomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5AioCloseDecomp"
-atom = "aio_close"
-fn_name = "rtAioClose"
-out = "RuntimeV5AioCloseDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5CloseDecomp"
-atom = "close"
-fn_name = "rtClose"
-out = "RuntimeV5CloseDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5RustAllocDecomp"
-atom = "rNvCs1njKG4L9aB3_7_rustc12_rust_alloc"
-fn_name = "rtRustAlloc"
-out = "RuntimeV5RustAllocDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5RustDeallocDecomp"
-atom = "rNvCs1njKG4L9aB3_7_rustc14_rust_dealloc"
-fn_name = "rtRustDealloc"
-out = "RuntimeV5RustDeallocDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5RustReallocDecomp"
-atom = "rNvCs1njKG4L9aB3_7_rustc14_rust_realloc"
-fn_name = "rtRustRealloc"
-out = "RuntimeV5RustReallocDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5RustAllocZeroedDecomp"
-atom = "rNvCs1njKG4L9aB3_7_rustc19_rust_alloc_zeroed"
-fn_name = "rtRustAllocZeroed"
-out = "RuntimeV5RustAllocZeroedDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5RustNoAllocShimDecomp"
-atom = "rNvCs1njKG4L9aB3_7_rustc35_rust_no_alloc_shim_is_unstable_v2"
-fn_name = "rtRustNoAllocShim"
-out = "RuntimeV5RustNoAllocShimDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5FinishGrowAllocDecomp"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7"
-fn_name = "rtFinishGrowAlloc"
-out = "RuntimeV5FinishGrowAllocDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RuntimeV5FinishGrowStdDecomp"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3std"
-fn_name = "rtFinishGrowStd"
-out = "RuntimeV5FinishGrowStdDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_emit_with = true
-v4_l2 = true
-v4_no_tpidr = true
 
 [[fn]]
 atoms = "GeneratedLean/RuntimeAtoms.lean"
@@ -833,32 +638,6 @@ v4_emit_with = true
 v4_l2 = true
 v4_no_tpidr = true
 v4_dead_offsets = [0x44]
-
-[[fn]]
-atoms = "GeneratedLean/PanicHookAtoms.lean"
-atom_import = "GeneratedLean.PanicHookAtoms"
-namespace = "GeneratedLean.VDec.PhV5StrchrnulDecomp"
-atom = "strchrnul"
-fn_name = "phStrchrnul"
-out = "PhV5StrchrnulDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-
-[[fn]]
-atoms = "GeneratedLean/PanicHookAtoms.lean"
-atom_import = "GeneratedLean.PanicHookAtoms"
-namespace = "GeneratedLean.VDec.PhV5CstrFromBytesDecomp"
-atom = "rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul"
-fn_name = "phCstrFromBytes"
-out = "PhV5CstrFromBytesDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
 
 [[fn]]
 atoms = "GeneratedLean/PanicHookAtoms.lean"
@@ -984,19 +763,6 @@ namespace = "GeneratedLean.VDec.PhV5FormatterPadDecomp"
 atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad"
 fn_name = "phFormatterPad"
 out = "PhV5FormatterPadDecomp.lean"
-v4 = true
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-
-[[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.PhV5StrDisplayDecomp"
-atom = "rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmt"
-fn_name = "phStrDisplay"
-out = "PhV5StrDisplayDecomp.lean"
 v4 = true
 v4_atom_bridge = true
 v4_no_tpidr = true
@@ -2030,31 +1796,6 @@ no_dwarf = true
 [[fn]]
 atoms = "GeneratedLean/SpqrAtoms.lean"
 atom_import = "GeneratedLean.SpqrAtoms"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs9vWyNfiRYgx_4spqr"
-namespace = "GeneratedLean.VDec.SpqrV5FinishGrowDecomp"
-fn_name = "spqrFinishGrow"
-out = "SpqrV5FinishGrowDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs9vWyNfiRYgx_4spqr"
-namespace = "GeneratedLean.VDec.SpqrV5DoReserveDecomp"
-fn_name = "spqrDoReserve"
-out = "SpqrV5DoReserveDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_dead_offsets = [0x84]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
 atom = "rNvMs1_NtCs9vWyNfiRYgx_4spqr13authenticatorNtB5_13Authenticator6update"
 namespace = "GeneratedLean.VDec.SpqrV5AuthUpdateDecomp"
 fn_name = "spqrAuthUpdate"
@@ -2076,31 +1817,6 @@ v4_atom_bridge = true
 v4_no_tpidr = true
 v4_emit_with = true
 v4_dead_offsets = [0xf4]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/ProtocolAtoms.lean"
-atom_import = "GeneratedLean.ProtocolAtoms"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsaH01afIOROt_18libsignal_protocol"
-namespace = "GeneratedLean.VDec.ProtoV5FinishGrowDecomp"
-fn_name = "protoFinishGrow"
-out = "ProtoV5FinishGrowDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/ProtocolAtoms.lean"
-atom_import = "GeneratedLean.ProtocolAtoms"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsaH01afIOROt_18libsignal_protocol"
-namespace = "GeneratedLean.VDec.ProtoV5DoReserveDecomp"
-fn_name = "protoDoReserve"
-out = "ProtoV5DoReserveDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_dead_offsets = [0x84]
 no_dwarf = true
 
 [[fn]]
@@ -2552,19 +2268,6 @@ no_dwarf = true
 [[fn]]
 atoms = "GeneratedLean/CliAtoms.lean"
 atom_import = "GeneratedLean.CliAtoms"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs1I412x8Eqqt_13libsignal_cli"
-namespace = "GeneratedLean.VDec.CliV5ParseAlloc1Decomp"
-fn_name = "cliParseAlloc1"
-out = "CliV5ParseAlloc1Decomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_dead_offsets = [0x84]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
 atom = "rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecTNtNtB7_6string6StringINtNtB7_3vec3VechEEE8grow_oneCs1I412x8Eqqt_13libsignal_cli"
 namespace = "GeneratedLean.VDec.CliV5ParseAlloc2Decomp"
 fn_name = "cliParseAlloc2"
@@ -2573,18 +2276,6 @@ v4_atom_bridge = true
 v4_no_tpidr = true
 v4_emit_with = true
 v4_dead_offsets = [0x60]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs1I412x8Eqqt_13libsignal_cli"
-namespace = "GeneratedLean.VDec.CliV5ParseAlloc3Decomp"
-fn_name = "cliParseAlloc3"
-out = "CliV5ParseAlloc3Decomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
 no_dwarf = true
 
 [[fn]]
@@ -3337,31 +3028,6 @@ v4_atom_bridge = true
 v4_no_tpidr = true
 v4_emit_with = true
 v4_dead_offsets = [0xb8]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsluRIhIFoUaA_23libsignal_cli_handshake"
-namespace = "GeneratedLean.VDec.CliV5SmallDeserPool31Decomp"
-fn_name = "cliSmallDeserPool31"
-out = "CliV5SmallDeserPool31Decomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_dead_offsets = [0x70]
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
-atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsluRIhIFoUaA_23libsignal_cli_handshake"
-namespace = "GeneratedLean.VDec.CliV5SmallDeserPool32Decomp"
-fn_name = "cliSmallDeserPool32"
-out = "CliV5SmallDeserPool32Decomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
 no_dwarf = true
 
 [[fn]]

@@ -453,7 +453,8 @@ private theorem checkArm64Insn_stepFalse_withMem
         L1StepRel (arm64L0MachineOpt false) .erased { tlsBase := tp } cc (fs.withSpOffset stInsn.spOffset)
           stInsn.locMap stInsn.savedMap stInsn.retState envInsn tr' s' ∗
         Q_mem envInsn ∗ F) ⊢
-      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont) :
+      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctx) ∗
       arm64DecodedAt pc insn ∗
       L1StepRel (arm64L0MachineOpt false) .erased { tlsBase := tp } cc (fs.withSpOffset st.spOffset)
@@ -468,7 +469,7 @@ private theorem checkArm64Insn_stepFalse_withMem
     Entails.trans (Entails.of_eq (pers_dup _))
       (sepConj_mono_right _ (l1Ctx_dup_mode_erased_false (ctx := ctx)))
   have hSim := checkArm64Insn_soundOpt false .erased (effErased ∗ ctx) cc pc insn st stInsn opsInsn
-    hInsn (fun _ => hNoTp) envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s Q_mem
+    hInsn (fun _ => hNoTp) (fun h => by rw [hcpu] at h; cases h) envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s Q_mem
   have hInner :
       (l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctx) ∗
         arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗

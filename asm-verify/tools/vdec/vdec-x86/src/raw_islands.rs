@@ -175,6 +175,21 @@ pub enum X86RawId {
     // ── Rotate-through-carry `rcl`/`rcr` (`RawTiming::VarTime`, `109..=110`) ────────────────
     Rcl = 109,
     Rcr = 110,
+
+    // ── SSSE3 / SSE2-ext / AVX2 packed integer, blend, broadcast, permute, test (`DitSafe`, `111..=123`) ──
+    Pmulhuw = 111,
+    Pmullw = 112,
+    Psubusb = 113,
+    Pmaddubsw = 114,
+    Pmaddwd = 115,
+    Pblendw = 116,
+    Pblendd = 117,
+    BroadcastB = 118,
+    BroadcastW = 119,
+    BroadcastD = 120,
+    AvxVpermd = 121,
+    AvxVpermq = 122,
+    AvxVptest256 = 123,
 }
 
 impl X86RawId {
@@ -291,6 +306,19 @@ impl X86RawId {
         X86RawId::PsradReg,
         X86RawId::Rcl,
         X86RawId::Rcr,
+        X86RawId::Pmulhuw,
+        X86RawId::Pmullw,
+        X86RawId::Psubusb,
+        X86RawId::Pmaddubsw,
+        X86RawId::Pmaddwd,
+        X86RawId::Pblendw,
+        X86RawId::Pblendd,
+        X86RawId::BroadcastB,
+        X86RawId::BroadcastW,
+        X86RawId::BroadcastD,
+        X86RawId::AvxVpermd,
+        X86RawId::AvxVpermq,
+        X86RawId::AvxVptest256,
     ];
 
     pub const fn id(self) -> RawId {
@@ -410,6 +438,19 @@ impl X86RawId {
             X86RawId::PsradReg => "x86.psrad_reg",
             X86RawId::Rcl => "x86.rcl",
             X86RawId::Rcr => "x86.rcr",
+            X86RawId::Pmulhuw => "x86.pmulhuw",
+            X86RawId::Pmullw => "x86.pmullw",
+            X86RawId::Psubusb => "x86.psubusb",
+            X86RawId::Pmaddubsw => "x86.pmaddubsw",
+            X86RawId::Pmaddwd => "x86.pmaddwd",
+            X86RawId::Pblendw => "x86.pblendw",
+            X86RawId::Pblendd => "x86.pblendd",
+            X86RawId::BroadcastB => "x86.broadcast_b",
+            X86RawId::BroadcastW => "x86.broadcast_w",
+            X86RawId::BroadcastD => "x86.broadcast_d",
+            X86RawId::AvxVpermd => "x86.avx_vpermd",
+            X86RawId::AvxVpermq => "x86.avx_vpermq",
+            X86RawId::AvxVptest256 => "x86.avx_vptest256",
         }
     }
 
@@ -481,7 +522,20 @@ impl X86RawId {
             | X86RawId::Psraw
             | X86RawId::Psrad
             | X86RawId::Pextrw
-            | X86RawId::Pinsrw => RawTiming::DitSafe,
+            | X86RawId::Pinsrw
+            | X86RawId::Pmulhuw
+            | X86RawId::Pmullw
+            | X86RawId::Psubusb
+            | X86RawId::Pmaddubsw
+            | X86RawId::Pmaddwd
+            | X86RawId::Pblendw
+            | X86RawId::Pblendd
+            | X86RawId::BroadcastB
+            | X86RawId::BroadcastW
+            | X86RawId::BroadcastD
+            | X86RawId::AvxVpermd
+            | X86RawId::AvxVpermq
+            | X86RawId::AvxVptest256 => RawTiming::DitSafe,
 
             X86RawId::Bsf64
             | X86RawId::Bsr64
@@ -624,6 +678,25 @@ impl X86RawId {
             | X86RawId::Cvtsd2si64 => (vec![Ty::V128], vec![Ty::Int(W::W64)]),
             X86RawId::ReadMxcsr => (vec![], vec![Ty::Int(W::W32)]),
             X86RawId::ValidateMxcsr => (vec![Ty::Int(W::W32)], vec![Ty::Bool]),
+            X86RawId::Pblendw | X86RawId::Pblendd => (
+                vec![Ty::V128, Ty::V128, Ty::Int(W::W64)],
+                vec![Ty::V128],
+            ),
+            X86RawId::BroadcastB | X86RawId::BroadcastW | X86RawId::BroadcastD => {
+                (vec![Ty::Int(W::W64)], vec![Ty::V128])
+            }
+            X86RawId::AvxVpermd => (
+                vec![Ty::V128, Ty::V128, Ty::V128, Ty::V128],
+                vec![Ty::V128, Ty::V128],
+            ),
+            X86RawId::AvxVpermq => (
+                vec![Ty::V128, Ty::V128, Ty::Int(W::W64)],
+                vec![Ty::V128, Ty::V128],
+            ),
+            X86RawId::AvxVptest256 => (
+                vec![Ty::V128, Ty::V128, Ty::V128, Ty::V128],
+                vec![Ty::Bool, Ty::Bool],
+            ),
             // All remaining 2-operand `V128 -> V128` SIMD / scalar-FP operations.
             X86RawId::Pxor
             | X86RawId::Addsd
@@ -636,6 +709,11 @@ impl X86RawId {
             | X86RawId::Pshufb
             | X86RawId::Pand
             | X86RawId::Por
+            | X86RawId::Pmulhuw
+            | X86RawId::Pmullw
+            | X86RawId::Psubusb
+            | X86RawId::Pmaddubsw
+            | X86RawId::Pmaddwd
             | X86RawId::Subsd
             | X86RawId::Mulsd
             | X86RawId::Divsd

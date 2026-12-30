@@ -13,9 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegral
 import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralV4
 
@@ -42,8 +42,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 
 public section
 
@@ -81,6 +81,45 @@ structure FmtWriteStrCharVtable (onExit : ProcessOutcome → Prop) (ctx : SepPro
     ch.toNat < 0x80 →
     AbiCallOk onExit writeCharFn ctx
       (fmtWriteCharSpec writeCharStackNeed recv onWrite dataPtr ch s)
+
+/-- Guarded callback bundle extending `FmtWriteGuardedVtable` with a guarded `write_char`
+    method at `vtablePtr + 0x20` for ASCII characters (`ch.toNat < 0x80`). -/
+structure FmtWriteGuardedStrCharVtable (onExit : ProcessOutcome → Prop) (ctx : SepProp) (σ : Type)
+    extends FmtWriteGuardedVtable onExit ctx σ where
+  writeCharFn        : BitVec 64
+  writeCharStackNeed : Nat
+  canWriteChar       : σ → BitVec 32 → Prop
+  hvtable_char_slot  : ctx ⊢ ptsTo (vtablePtr + 0x20#64) .discarded (leBytes64 writeCharFn)
+  hwrite_char        : ∀ (dataPtr : BitVec 64) (ch : BitVec 32) (s : σ),
+    ch.toNat < 0x80 →
+    canWriteChar s ch →
+    AbiCallOk onExit writeCharFn ctx
+      (fmtWriteCharSpec writeCharStackNeed recv onWrite dataPtr ch s)
+
+/-- Lift any unguarded `FmtWriteStrCharVtable` to a `FmtWriteGuardedStrCharVtable` with trivial
+    `canWrite` and `canWriteChar`. -/
+@[expose] def FmtWriteStrCharVtable.toGuarded {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {σ : Type} (vt : FmtWriteStrCharVtable onExit ctx σ) :
+    FmtWriteGuardedStrCharVtable onExit ctx σ where
+  toFmtWriteGuardedVtable := vt.toFmtWriteVtable.toGuarded
+  writeCharFn := vt.writeCharFn
+  writeCharStackNeed := vt.writeCharStackNeed
+  canWriteChar := fun _ _ => True
+  hvtable_char_slot := vt.hvtable_char_slot
+  hwrite_char := fun dataPtr ch s hlt _ => vt.hwrite_char dataPtr ch s hlt
+
+/-- Budget/write precondition for signed `Formatter::pad_integral`: when `isNonNeg = true`, only
+    `canWrite s digits` is required; when `isNonNeg = false`, both writing `'-'` (`0x2d#32`) and
+    subsequently writing `digits` from any non-failing intermediate state `s_mid` are required. -/
+@[expose] def PadIntegralSignedCanWrite {σ : Type}
+    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
+    (canWrite : σ → List (BitVec 8) → Prop)
+    (canWriteChar : σ → BitVec 32 → Prop)
+    (isNonNeg : Bool) (digits : List (BitVec 8)) (s : σ) : Prop :=
+  if isNonNeg then
+    canWrite s digits
+  else
+    canWriteChar s 0x2d#32 ∧ ∀ s_mid : σ, onWrite s [0x2d#8] s_mid false → canWrite s_mid digits
 
 theorem FmtWriteStrCharVtable.char_slot_align {onExit : ProcessOutcome → Prop} {ctx : SepProp}
     {σ : Type} (vt : FmtWriteStrCharVtable onExit ctx σ) :
@@ -138,77 +177,76 @@ private theorem bit0_and_ne_zero_of_trunc32 {x : BitVec 64} {b : Bool}
   rw [hbit, h]
   cases b <;> decide
 
-private theorem vtable_slot_nw {vtPtr : BitVec 64} (hb : vtPtr.toNat + 0x20 ≤ 2 ^ 64) :
-    (vtPtr + 0x18#64).toNat + 8 ≤ 2 ^ 64 := by
-  have hadd : (vtPtr + 0x18#64).toNat = vtPtr.toNat + 24 := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by change vtPtr.toNat + 24 < 2 ^ 64; omega)]
-    rfl
-  omega
+private theorem fmtBytes_slice_0_8 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 0).take 8 = leBytes64 dataPtr := rfl
 
-private theorem vtable_char_slot_nw {vtPtr : BitVec 64} (hb : vtPtr.toNat + 0x28 ≤ 2 ^ 64) :
-    (vtPtr + 0x20#64).toNat + 8 ≤ 2 ^ 64 := by
-  have hadd : (vtPtr + 0x20#64).toNat = vtPtr.toNat + 32 := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by change vtPtr.toNat + 32 < 2 ^ 64; omega)]
-    rfl
-  omega
+private theorem fmtBytes_slice_8_8 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 8).take 8 = leBytes64 vtPtr := rfl
 
-private def padIntegralSignedMem (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) : MemState :=
-  memState2
-    ⟨.immut fdq, ⟨fmtPtr, 24⟩⟩ (formatterBytes dataPtr vtPtr flags width prec)
-    ⟨.immut .discarded, ⟨vtPtr + 0x18#64, 8⟩⟩ (leBytes64 writeStrFn)
+private theorem fmtBytes_slice_16_4 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 16).take 4 = leBytes32 flags := by
+  simp [formatterBytes, leBytes64, leBytes32, leBytes16]
 
-private theorem padIntegralSignedMem_wellSized (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).WellSized := by
-  refine memStateOfEntries_wellSized _ fun i o bs h => ?_
-  match i with
-  | 0 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | 1 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | _ + 2 => simp at h
+private theorem fmtBytes_slice_20_2 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 20).take 2 = leBytes16 width := by
+  simp [formatterBytes, leBytes64, leBytes32, leBytes16]
 
-private theorem padIntegralSignedMem_load_flags (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w32 ⟨0, 16, 4⟩ =
-      .int .w32 flags := by
-  refine loadVal_w32_eq ?_
-  simp [padIntegralSignedMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
+private theorem wp_load_slice {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hBound : off + w.bytes ≤ bs.length)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE w ((bs.drop off).take w.bytes) :: env) k) :
+    (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load w addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBound hCont
 
-private theorem padIntegralSignedMem_load_width (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w16 ⟨0, 20, 2⟩ =
-      .int .w16 width := by
-  refine loadVal_w16_eq ?_
-  simp [padIntegralSignedMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
-
-private theorem padIntegralSignedMem_load_dataPtr (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨0, 0, 8⟩ =
-      .int .w64 dataPtr := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralSignedMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
-
-private theorem padIntegralSignedMem_load_vtPtr (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨0, 8, 8⟩ =
-      .int .w64 vtPtr := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralSignedMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
-
-private theorem padIntegralSignedMem_load_writeStrFn (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralSignedMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨1, 0, 8⟩ =
-      .int .w64 writeStrFn := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralSignedMem, memState2, memStateOfEntries, MemState.readSlice, leBytes64]
+private theorem wp_load_pts {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {a : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hLen : bs.length = w.bytes)
+    (hCont : (ptsTo a dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE w bs :: env) k) :
+    (ptsTo a dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load w addrVar :: rest) env k :=
+  ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr hLen hCont
 
 public section
 
 /-! ## 3. Signed `Formatter::pad_integral::write_prefix` -/
+
+/-- Guarded AAPCS64 specification for `core::fmt::Formatter::pad_integral::write_prefix` when the
+    radix prefix pointer is null (`x3 = 0#64`). -/
+@[expose] def writePrefixSignedGuardedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {σ : Type} (vt : FmtWriteGuardedStrCharVtable onExit ctx σ)
+    (dataPtr : BitVec 64) (isNonNeg : Bool) (s : σ) : AbiSpec where
+  stackNeed := 48 + vt.writeCharStackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = dataPtr ∧
+      rb.x1 = vt.vtablePtr ∧
+      rb.x2.truncate 32 = (if isNonNeg then 0xffffffff#32 else 0x2d#32) ∧
+      rb.x3 = 0#64⌝ ∗
+    vt.recv dataPtr s false
+  post := fun _ rb' =>
+    if isNonNeg then
+      ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr s false
+    else
+      ∃ₛ failed : Bool, ∃ₛ s' : σ,
+        ⌜vt.onWrite s [0x2d#8] s' failed ∧
+          rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+        vt.recv dataPtr s' failed
+
+#derive_abi_frames writePrefixSignedGuardedSpec
 
 /-- AAPCS64 specification for `core::fmt::Formatter::pad_integral::write_prefix` when the
     radix prefix pointer is null (`x3 = 0#64`, arbitrary `x4`), handling both non-negative
@@ -234,34 +272,33 @@ public section
 
 #derive_abi_frames writePrefixSignedSpec
 
-/-- Atom-level verification of `core::fmt::Formatter::pad_integral::write_prefix` for both
-    non-negative (`isNonNeg = true`) and negative (`isNonNeg = false`, emitting `'-'`) sign
-    characters when `x3 = 0#64`. -/
-theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+/-- Guarded atom-level verification of `core::fmt::Formatter::pad_integral::write_prefix`. -/
+theorem write_prefix_signed_guarded_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] {σ : Type}
-    (vt : FmtWriteStrCharVtable onExit ctx σ)
+    (vt : FmtWriteGuardedStrCharVtable onExit ctx σ)
     (dataPtr : BitVec 64) (isNonNeg : Bool) (s : σ)
+    (hcan : isNonNeg = false → vt.canWriteChar s 0x2d#32)
     (hcode : ctx ⊢
       CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl) :
     AbiCallOk onExit
       (pl.atomAddr rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom.id)
       ctx
-      (writePrefixSignedSpec vt dataPtr isNonNeg s) := by
+      (writePrefixSignedGuardedSpec vt dataPtr isNonNeg s) := by
   cases isNonNeg with
   | true =>
     have hwp := write_prefix_atom_ok onExit pl ctx hcode
     intro rb cap hsp hcap
     have hcap' : writePrefixSpec.stackNeed ≤ cap := by
-      dsimp only [writePrefixSpec, writePrefixSignedSpec] at hcap ⊢; omega
+      dsimp only [writePrefixSpec, writePrefixSignedGuardedSpec] at hcap ⊢; omega
     have hfr := AbiCallOk.frame (R := vt.recv dataPtr s false) hwp rb cap hsp hcap'
     refine Reaches.mono_post ?_ (Reaches.mono_pre ?_ hfr)
     · intro pc'
       refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
         (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-      dsimp only [writePrefixSpec, writePrefixSignedSpec, AbiSpec.frame]
+      dsimp only [writePrefixSpec, writePrefixSignedGuardedSpec, AbiSpec.frame]
       simp only [↓reduceIte]
       refine sepConj_mono_left _ (pure_elim fun hx0 => pure_intro (by rw [hx0]; rfl))
-    · dsimp only [writePrefixSpec, writePrefixSignedSpec, AbiSpec.frame]
+    · dsimp only [writePrefixSpec, writePrefixSignedGuardedSpec, AbiSpec.frame]
       simp only [↓reduceIte]
       exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
         (sepConj_mono_left _ (pure_elim fun ⟨_, _, h2, h3⟩ => pure_intro ⟨h2, h3⟩))))
@@ -306,9 +343,9 @@ theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
             refine Entails.trans ?_ (sepExists_intro _ s')
             refine sepConj_mono_left _ (pure_elim fun ⟨hw, hr⟩ => pure_intro ?_)
             exact ⟨hw, rb'.x0, rfl, hr⟩)
-          (vt.hwrite_char dataPtr 0x2d#32 s (by decide)))
+          (vt.hwrite_char dataPtr 0x2d#32 s (by decide) (hcan rfl)))
       (fun _ _ _ _ hCall => by rcases hCall with ⟨_, hcc, _⟩; simp [ccId_gpr] at hcc)
-    let abiSpec := writePrefixSignedSpec vt dataPtr false s
+    let abiSpec := writePrefixSignedGuardedSpec vt dataPtr false s
     let v4Spec : V4CallSpec SepProp := {
       cc := ccId_gpr 5 1
       pre := fun args =>
@@ -337,13 +374,13 @@ theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       refine abiCallOk_of_v4_noTpidr_noAllocas (v4Spec := v4Spec) rfl
         (hStack := Nat.le_refl _)
         (hPre := fun rb => by
-          dsimp only [abiSpecCtx, abiSpec, writePrefixSignedSpec, v4Spec,
+          dsimp only [abiSpecCtx, abiSpec, writePrefixSignedGuardedSpec, v4Spec,
             readCallConvArgs, cc5_1, aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
           simp only [Bool.false_eq_true, ↓reduceIte]
           refine sepConj_mono_right _ (sepConj_mono_left _ (pure_elim fun ⟨h0, h1, h2, h3⟩ =>
             pure_intro ⟨h0, h1, h2, h3, rb.x0, rb.x1, rb.x2, rb.x3, rb.x4, rfl⟩)))
         (hPost := fun _ rb' => by
-          dsimp only [abiSpecCtx, abiSpec, writePrefixSignedSpec, v4Spec,
+          dsimp only [abiSpecCtx, abiSpec, writePrefixSignedGuardedSpec, v4Spec,
             readCallConvRets, cc5_1, aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact Entails.refl _)
@@ -356,20 +393,10 @@ theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
         Val.as64] at hx0 hx1 hw2 hx3
       subst x0; subst x1; subst x3
-      let mem0 := memStateSingleImmut .discarded (vt.vtablePtr + 0x20#64) (leBytes64 vt.writeCharFn)
-      let world0 : WorldState SepProp := { mem := mem0, user := vt.recv dataPtr s false }
-      have hWs0 : mem0.WellSized :=
-        memStateSingleImmut_wellSized .discarded (vt.vtablePtr + 0x20#64) (leBytes64 vt.writeCharFn)
-      have hCharSlotNw : (vt.vtablePtr + 0x20#64).toNat + 8 ≤ 2 ^ 64 :=
-        vtable_char_slot_nw vt.hvtable_char_bound
-      have hLoadWc : mem0.loadVal .w64 ⟨0, 0, 8⟩ = .int .w64 vt.writeCharFn := by
-        refine loadVal_w64_eq ?_
-        simp [mem0, memStateSingleImmut, memStateOfEntries, MemState.readSlice, leBytes64]
+      let wcBs := leBytes64 vt.writeCharFn
       have hPack : (vt.recv dataPtr s false ∗ ctx) ⊢
-          (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp) := by
+          (ptsTo (vt.vtablePtr + 0x20#64) .discarded wcBs ∗ vt.recv dataPtr s false) := by
         refine Entails.trans (sepConj_mono_right _ vt.hvtable_char_slot) ?_
-        change _ ⊢ ((ptsTo (vt.vtablePtr + 0x20#64) .discarded (leBytes64 vt.writeCharFn) ∗ emp) ∗
-          vt.recv dataPtr s false) ∗ emp
         sep_perm
       refine Entails.trans hPack ?_
       -- Block 0 -> condBr false -> Block 1
@@ -378,19 +405,13 @@ theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         Bool.false_eq_true, ↓reduceIte]
       -- Block 1: load vt.writeCharFn from [vt.vtablePtr + 0x20], callInd write_char(dataPtr, 0x2d)
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 0) rfl hCharSlotNw hWs0 (by simp) (by change 0 + 8 ≤ 8; decide) ?_
-      rw [hLoadWc]
-      wp_erased_steps
-      refine wpOps_cons_callInd_world_erased (stSpec := shallowStateOfSep) (world := world0)
-        (tgt := vt.writeCharFn) (spec := writeCharV4Spec) (F' := emp)
-        rfl ⟨rfl, rfl, rfl⟩
+      refine ProofLib.Core.V5.wpOps_callInd_mid (A := arm64V4Arch)
+        (spec := writeCharV4Spec) (F := emp)
+        ⟨by simp [envGet, wcBs, val_decodeLE_leBytes64], rfl, rfl⟩
         (by
           dsimp only [writeCharV4Spec]
-          change ((ptsTo (vt.vtablePtr + 0x20#64) .discarded (leBytes64 vt.writeCharFn) ∗ emp) ∗
-            vt.recv dataPtr s false) ∗ emp ⊢ _
           refine Entails.trans (Q := vt.recv dataPtr s false ∗ emp)
-            (sepConj_mono_left _ (sepConj_elim_right _ _)) ?_
+            (Entails.trans (sepConj_elim_right _ _) (Entails.of_eq (sepConj_emp _).symm)) ?_
           exact sepConj_mono_left _ (pure_sepConj_intro_left
             (by simp [BitVec.zero_or, hw2, show BitVec.zeroExtend 64 (0x2d#32 : BitVec 32) = 0x2d#64 from rfl])
             (Entails.refl _)))
@@ -485,6 +506,38 @@ theorem pad_integral_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : L
 
 /-! ## 5. Signed Unpadded `Formatter::pad_integral` -/
 
+/-- Guarded AAPCS64 specification for `core::fmt::Formatter::pad_integral` on the unpadded fast path
+    handling both non-negative (`w1 = 1#32`) and negative (`w1 = 0#32`, writing `'-'` via
+    `vt.writeCharFn` before writing `digits`). -/
+@[expose] def padIntegralSignedGuardedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {σ : Type} (vt : FmtWriteGuardedStrCharVtable onExit ctx σ)
+    (isNonNeg : Bool)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
+    (digitsPtr : BitVec 64) (ddq : Dfrac) (digits : List (BitVec 8)) (s : σ) : AbiSpec where
+  stackNeed := Nat.max (160 + vt.writeCharStackNeed) vt.stackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = fmtPtr ∧
+      rb.x1.truncate 32 = (if isNonNeg then 1#32 else 0#32) ∧
+      rb.x4 = digitsPtr ∧
+      rb.x5 = BitVec.ofNat 64 digits.length ∧
+      fmtPtr.toNat % 8 = 0 ∧
+      fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      digitsPtr.toNat + digits.length ≤ 2 ^ 64 ∧
+      flags &&& 0x200000#32 = 0#32 ∧
+      flags &&& 0x800000#32 = 0#32⌝ ∗
+    ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+    ptsTo digitsPtr ddq digits ∗
+    vt.recv dataPtr s false
+  post := fun _ rb' =>
+    ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+    ptsTo digitsPtr ddq digits ∗
+    ∃ₛ failed : Bool, ∃ₛ s' : σ,
+      ⌜PadIntegralSignedRel vt.onWrite isNonNeg digits s s' failed ∧
+        rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+      vt.recv dataPtr s' failed
+
+#derive_abi_frames padIntegralSignedGuardedSpec
+
 /-- AAPCS64 specification for `core::fmt::Formatter::pad_integral` on the unpadded fast path
     (`SIGN_PLUS = 0`, `ALTERNATE = 0`, `width = 0#16`, arbitrary `(x2, x3)`) handling both
     non-negative (`isNonNeg = true`, `w1 = 1#32`) and negative (`isNonNeg = false`, `w1 = 0#32`,
@@ -518,15 +571,31 @@ theorem pad_integral_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : L
 
 #derive_abi_frames padIntegralSignedSpec
 
-/-- Atom-level verification of `core::fmt::Formatter::pad_integral` handling both non-negative
-    (`w1 = 1#32`) and negative (`w1 = 0#32`, writing `'-'`) signed values on the unpadded
-    fast path. -/
-theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+/-- Atom-level verification of `core::fmt::Formatter::pad_integral::write_prefix` for both
+    non-negative (`isNonNeg = true`) and negative (`isNonNeg = false`, emitting `'-'`) sign
+    characters when `x3 = 0#64`. -/
+theorem write_prefix_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] {σ : Type}
     (vt : FmtWriteStrCharVtable onExit ctx σ)
+    (dataPtr : BitVec 64) (isNonNeg : Bool) (s : σ)
+    (hcode : ctx ⊢
+      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl) :
+    AbiCallOk onExit
+      (pl.atomAddr rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom.id)
+      ctx
+      (writePrefixSignedSpec vt dataPtr isNonNeg s) :=
+  write_prefix_signed_guarded_atom_ok onExit pl ctx vt.toGuarded dataPtr isNonNeg s (fun _ => trivial) hcode
+
+/-- Guarded atom-level verification of `core::fmt::Formatter::pad_integral` handling both
+    non-negative (`w1 = 1#32`) and negative (`w1 = 0#32`, writing `'-'`) signed values on the
+    unpadded fast path. -/
+theorem pad_integral_signed_guarded_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ctx : SepProp) [SepPersistent ctx] {σ : Type}
+    (vt : FmtWriteGuardedStrCharVtable onExit ctx σ)
     (isNonNeg : Bool)
     (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
     (digitsPtr : BitVec 64) (ddq : Dfrac) (digits : List (BitVec 8)) (s : σ)
+    (hcan : PadIntegralSignedCanWrite vt.onWrite vt.canWrite vt.canWriteChar isNonNeg digits s)
     (hcode_pad : ctx ⊢
       CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
     (hcode_wp : ctx ⊢
@@ -536,27 +605,30 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
     AbiCallOk onExit
       (pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
       ctx
-      (padIntegralSignedSpec vt isNonNeg fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s) := by
+      (padIntegralSignedGuardedSpec vt isNonNeg fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s) := by
   cases isNonNeg with
   | true =>
-    have hbase := pad_integral_any_prefix_atom_ok onExit pl ctx vt.toFmtWriteVtable
-      fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s hcode_pad hcode_wp hven_wp
+    have hbase := pad_integral_any_prefix_guarded_atom_ok onExit pl ctx vt.toFmtWriteGuardedVtable
+      fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s
+      (by simpa [PadIntegralSignedCanWrite] using hcan) hcode_pad hcode_wp hven_wp
     intro rb cap hsp hcap
-    have hcap' : (padIntegralAnyPrefixSpec vt.toFmtWriteVtable fmtPtr dataPtr fdq flags prec
+    have hcap' : (padIntegralAnyPrefixGuardedSpec vt.toFmtWriteGuardedVtable fmtPtr dataPtr fdq flags prec
         digitsPtr ddq digits s).stackNeed ≤ cap := by
-      dsimp only [padIntegralAnyPrefixSpec, padIntegralSignedSpec] at hcap ⊢
+      dsimp only [padIntegralAnyPrefixGuardedSpec, padIntegralSignedGuardedSpec] at hcap ⊢
       simp only [Nat.max_def] at hcap ⊢; split at hcap <;> split <;> omega
     refine Reaches.mono_post ?_ (Reaches.mono_pre ?_ (hbase rb cap hsp hcap'))
     · intro pc'
       refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
         (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-      dsimp only [padIntegralAnyPrefixSpec, padIntegralSignedSpec]
+      dsimp only [padIntegralAnyPrefixGuardedSpec, padIntegralSignedGuardedSpec]
       simp only [PadIntegralSignedRel_true]
       exact Entails.refl _
-    · dsimp only [padIntegralAnyPrefixSpec, padIntegralSignedSpec]
+    · dsimp only [padIntegralAnyPrefixGuardedSpec, padIntegralSignedGuardedSpec]
       simp only [↓reduceIte]
       exact Entails.refl _
   | false =>
+    have hcanPair : vt.canWriteChar s 0x2d#32 ∧ ∀ s_mid : σ, vt.onWrite s [0x2d#8] s_mid false → vt.canWrite s_mid digits := by
+      simpa [PadIntegralSignedCanWrite] using hcan
     let wpNegV4Spec : V4CallSpec SepProp := {
       cc := ccId_gpr 5 1
       pre := fun args =>
@@ -590,7 +662,8 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       symAddr := fun _ => 0#64
       calls := fun sym cc spec => sym = 0 ∧ cc = ccId_gpr 5 1 ∧ spec = wpNegV4Spec
       callsInd := fun fnPtr cc spec =>
-        fnPtr = vt.writeStrFn ∧ cc = ccId_gpr 3 1 ∧ ∃ s1, spec = writeStrV4Spec s1
+        fnPtr = vt.writeStrFn ∧ cc = ccId_gpr 3 1 ∧
+          ∃ s1, vt.onWrite s [0x2d#8] s1 false ∧ spec = writeStrV4Spec s1
     }
     have hLower := padIntegral_lower_l2 (onExit := onExit) pl ctx envCtx
       (Nat.max (48 + vt.writeCharStackNeed) (vt.stackNeed - 112))
@@ -606,15 +679,15 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         have hId : rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtomId =
             rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom.id := rfl
         rw [hId]
-        exact fnSpecAt_of_abiCallOk_v4 (abiSpec := writePrefixSignedSpec vt dataPtr false s)
+        exact fnSpecAt_of_abiCallOk_v4 (abiSpec := writePrefixSignedGuardedSpec vt dataPtr false s)
           hSig (Nat.le_refl _)
           (fun rb => by
-            dsimp only [wpNegV4Spec, writePrefixSignedSpec, readCallConvArgs, cc5_1,
+            dsimp only [wpNegV4Spec, writePrefixSignedGuardedSpec, readCallConvArgs, cc5_1,
               aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
             simp only [Bool.false_eq_true, ↓reduceIte]
             exact Entails.refl _)
           (fun rb rb' => by
-            dsimp only [wpNegV4Spec, writePrefixSignedSpec, readCallConvRets, cc5_1,
+            dsimp only [wpNegV4Spec, writePrefixSignedGuardedSpec, readCallConvRets, cc5_1,
               aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
             simp only [Bool.false_eq_true, ↓reduceIte]
             refine sepExists_elim fun failed1 => sepExists_elim fun s1 => ?_
@@ -622,9 +695,9 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
             refine Entails.trans ?_ (sepExists_intro _ s1)
             refine sepConj_mono_left _ (pure_elim fun ⟨hw1, hr1⟩ => pure_intro ?_)
             exact ⟨hw1, rb'.x0, rfl, hr1⟩)
-          (write_prefix_signed_atom_ok onExit pl ctx vt dataPtr false s hcode_wp))
+          (write_prefix_signed_guarded_atom_ok onExit pl ctx vt dataPtr false s (fun _ => hcanPair.1) hcode_wp))
       (fun sig fnPtr spec hSig hCall => by
-        rcases hCall with ⟨rfl, _, s1, rfl⟩
+        rcases hCall with ⟨rfl, _, s1, hw1_call, rfl⟩
         exact fnSpecAt_of_abiCallOk_v4 hSig (Nat.le_refl _)
           (fun rb => by
             dsimp only [writeStrV4Spec, fmtWriteStrSpec, readCallConvArgs, cc3_1,
@@ -639,8 +712,8 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
             dsimp only [writeStrV4Spec, fmtWriteStrSpec, readCallConvRets, cc3_1,
               aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
             exact Entails.refl _)
-          (vt.hwrite_str dataPtr digitsPtr ddq digits s1))
-    let abiSpec := padIntegralSignedSpec vt false fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s
+          (vt.hwrite_str dataPtr digitsPtr ddq digits s1 (hcanPair.2 s1 hw1_call)))
+    let abiSpec := padIntegralSignedGuardedSpec vt false fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s
     let v4Spec : V4CallSpec SepProp := {
       cc := ccId_gpr 6 1
       pre := fun args =>
@@ -678,10 +751,10 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         ctx abiSpecCtx := by
       refine abiCallOk_of_v4_noTpidr_noAllocas (v4Spec := v4Spec) rfl
         (hStack := by
-          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedSpec]
+          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedGuardedSpec]
           simp only [Nat.max_def]; split <;> split <;> omega)
         (hPre := fun rb => by
-          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedSpec, v4Spec,
+          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedGuardedSpec, v4Spec,
             readCallConvArgs, cc6_1, aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
           simp only [Bool.false_eq_true, ↓reduceIte]
           refine sepConj_mono_right _ (sepConj_mono_left _ (pure_elim fun h => pure_intro ?_))
@@ -689,7 +762,7 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
             h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2,
             rb.x0, rb.x1, rb.x2, rb.x3, rb.x4, rb.x5, rfl⟩)
         (hPost := fun _ rb' => by
-          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedSpec, v4Spec,
+          dsimp only [abiSpecCtx, abiSpec, padIntegralSignedGuardedSpec, v4Spec,
             readCallConvRets, cc6_1, aapcs64CallConv, List.map, Arm64Loc.readMachineRegs]
           exact Entails.refl _)
         hLower ?_
@@ -702,65 +775,55 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
         Val.as64] at hx0 hw1 hx4 hx5
       subst x0; subst x4; subst x5
-      let mem0 := padIntegralSignedMem fmtPtr dataPtr vt.vtablePtr vt.writeStrFn fdq flags 0#16 prec
-      let world0 : WorldState SepProp :=
-        { mem := mem0, user := ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false }
-      have hWs0 : mem0.WellSized :=
-        padIntegralSignedMem_wellSized fmtPtr dataPtr vt.vtablePtr vt.writeStrFn fdq flags 0#16 prec
-      have hVtSlotNw : (vt.vtablePtr + 0x18#64).toNat + 8 ≤ 2 ^ 64 :=
-        vtable_slot_nw vt.hvtable_bound
+      let fmtBs := formatterBytes dataPtr vt.vtablePtr flags 0#16 prec
+      let vtBs := leBytes64 vt.writeStrFn
       have hPack :
-          ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false) ∗ ctx) ⊢
-          (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp) := by
+          ((ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false) ∗ ctx) ⊢
+          (ptsTo fmtPtr fdq fmtBs ∗
+            (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+              ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) := by
         refine Entails.trans (sepConj_mono_right _ vt.hvtable_slot) ?_
-        change _ ⊢ ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-          ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-          (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) ∗ emp
         sep_perm
       refine Entails.trans hPack ?_
       -- Block 0: load flags at [fmtPtr + 16], isNonNeg = 0 -> sign = 0x2d ('-'), ALTERNATE = 0 -> Block 1
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 16) rfl hfmt_bnd hWs0 rfl (by change 16 + 4 ≤ 24; decide) ?_
-      rw [padIntegralSignedMem_load_flags]
+      refine wp_load_slice (base := fmtPtr) (off := 16) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_16_4, val_decodeLE_leBytes32]
       wp_erased_steps
       have h23_and := flags_bit23_zero_and hf23
       simp only [BitVec.zero_or, hw1, h23_and, bne_self_eq_false, Bool.false_eq_true,
         ↓reduceIte, show BitVec.zeroExtend 64 (0x2d#32 : BitVec 32) = 0x2d#64 from rfl]
       -- Block 1: load width = 0#16 at [fmtPtr + 20], check len < 0 -> false -> Block 2
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 20) rfl hfmt_bnd hWs0 rfl (by change 20 + 2 ≤ 24; decide) ?_
-      rw [padIntegralSignedMem_load_width]
+      refine wp_load_slice (base := fmtPtr) (off := 20) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_20_2, val_decodeLE_leBytes16]
       wp_erased_steps
       simp only [show BitVec.zeroExtend 64 (0#16 : BitVec 16) = 0#64 from rfl,
         show ∀ x : BitVec 64, x.ult 0#64 = false from fun x => by simp [BitVec.ult],
         Bool.false_eq_true, ↓reduceIte]
       -- Block 2: load dataPtr, vtPtr, call write_prefix(dataPtr, vtPtr, 0x2d, 0, x3)
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 0) rfl hfmt_bnd hWs0 (by simp) (by change 0 + 8 ≤ 24; decide) ?_
-      rw [padIntegralSignedMem_load_dataPtr]
+      refine wp_load_slice (base := fmtPtr) (off := 0) (by simp) (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_0_8, val_decodeLE_leBytes64]
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 8) rfl hfmt_bnd hWs0 rfl (by change 8 + 8 ≤ 24; decide) ?_
-      rw [padIntegralSignedMem_load_vtPtr]
+      refine wp_load_slice (base := fmtPtr) (off := 8) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_8_8, val_decodeLE_leBytes64]
       wp_erased_steps
-      refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world0)
+      refine ProofLib.V4.Tactics.wpOps_call_rule arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab _
         (spec := wpNegV4Spec)
-        (F' := Shallow.interp (L := arm64V4Arch.logic) mem0 ∗ ptsTo digitsPtr ddq digits)
+        (F := ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+          ptsTo digitsPtr ddq digits)
         ⟨rfl, rfl, rfl⟩
         (by
           dsimp only [wpNegV4Spec]
-          change (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗
-            (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) ∗ emp ⊢ _
           refine Entails.trans (Q := vt.recv dataPtr s false ∗
-              (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗ ptsTo digitsPtr ddq digits))
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+                ptsTo digitsPtr ddq digits))
             (by sep_perm) ?_
           exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or]) (Entails.refl _)))
         fun retVals => ?_
       dsimp only [wpNegV4Spec]
+      change ((∃ₛ failed1, ∃ₛ s1, _) ∗ _) ⊢ _
       rw [sepExists_sepConj_left]
       refine sepExists_elim fun failed1 => ?_
       rw [sepExists_sepConj_left]
@@ -775,50 +838,40 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         -- Block 14: return 1#64
         simp only [↓reduceIte]
         wp_erased_steps
-        change vt.recv dataPtr s1 true ∗
-          ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-            ptsTo digitsPtr ddq digits) ⊢ _
-        refine Entails.trans (Q := ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 true) ?_ ?_
-        · refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ (affine_elim _)))) ?_
-          sep_perm
-        · refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
-          refine Entails.trans ?_ (sepExists_intro _ true)
-          refine Entails.trans ?_ (sepExists_intro _ s1)
-          refine pure_sepConj_intro_left ?_ (Entails.refl _)
-          refine ⟨?_, rfl⟩
-          dsimp only [PadIntegralSignedRel]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          exact Or.inl ⟨trivial, hw1'⟩
+        refine Entails.trans (Q := ptsTo fmtPtr fdq fmtBs ∗
+            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 true)
+          (Entails.trans (by sep_perm : _ ⊢
+            (ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 true) ∗
+              ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs) (sepConj_elim_left _ _)) ?_
+        refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+        refine Entails.trans ?_ (sepExists_intro _ true)
+        refine Entails.trans ?_ (sepExists_intro _ s1)
+        refine pure_sepConj_intro_left ?_ (Entails.refl _)
+        refine ⟨?_, rfl⟩
+        dsimp only [PadIntegralSignedRel]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact Or.inl ⟨trivial, hw1'⟩
       | false =>
         -- Block 3: tail-call write_str(dataPtr, digitsPtr, digits.length) from s1
         simp only [Bool.false_eq_true, ↓reduceIte]
-        let world1 : WorldState SepProp :=
-          { mem := mem0, user := ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false }
-        refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world1 ∗ emp)
-          (by change _ ⊢ (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗
-                (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false)) ∗ emp
-              sep_perm) ?_
+        refine Entails.trans (by sep_perm :
+            vt.recv dataPtr s1 false ∗
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+                ptsTo digitsPtr ddq digits) ⊢
+            ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false)) ?_
         wp_erased_steps
-        refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world1)
-          (oid := 1) (off := 0) rfl hVtSlotNw hWs0 (by simp) (by change 0 + 8 ≤ 8; decide) ?_
-        rw [padIntegralSignedMem_load_writeStrFn]
-        wp_erased_steps
-        refine wpTerm_tailCallInd_erased (A := arm64V4Arch) (spec := writeStrV4Spec s1)
-          (F := ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec))
-          rfl ⟨rfl, rfl, s1, rfl⟩
+        refine wpTerm_tailCallInd_mid (A := arm64V4Arch) (spec := writeStrV4Spec s1)
+          (F := ptsTo fmtPtr fdq fmtBs)
+          ⟨by simp [envGet, vtBs, val_decodeLE_leBytes64], rfl, s1, hw1', rfl⟩
           (by
             dsimp only [writeStrV4Spec]
-            change ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-              ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-              (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false)) ∗ emp ⊢ _
             refine Entails.trans (Q := (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false) ∗
-                ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec)) ?_ ?_
-            · refine Entails.trans (sepConj_elim_left _ emp) ?_
-              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (affine_elim _))) ?_
-              sep_perm
-            · exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or, hdig_bnd]) (Entails.refl _)))
+                ptsTo fmtPtr fdq fmtBs)
+              (Entails.trans (by sep_perm : _ ⊢
+                ((ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s1 false) ∗ ptsTo fmtPtr fdq fmtBs) ∗
+                  ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs) (sepConj_elim_left _ _)) ?_
+            exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or, hdig_bnd]) (Entails.refl _)))
           fun retVals2 => ?_
         dsimp only [writeStrV4Spec]
         change (_ ∗ _) ⊢ _
@@ -843,6 +896,30 @@ theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
     refine Reaches.mono_pre ?_ (hokCtx rb cap hsp hcap)
     dsimp only [abiSpecCtx]
     sep_perm
+
+/-- Atom-level verification of `core::fmt::Formatter::pad_integral` handling both non-negative
+    (`w1 = 1#32`) and negative (`w1 = 0#32`, writing `'-'`) signed values on the unpadded
+    fast path. -/
+theorem pad_integral_signed_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ctx : SepProp) [SepPersistent ctx] {σ : Type}
+    (vt : FmtWriteStrCharVtable onExit ctx σ)
+    (isNonNeg : Bool)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
+    (digitsPtr : BitVec 64) (ddq : Dfrac) (digits : List (BitVec 8)) (s : σ)
+    (hcode_pad : ctx ⊢
+      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
+    (hcode_wp : ctx ⊢
+      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
+    (hven_wp : pl.veneerAt
+      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
+    AbiCallOk onExit
+      (pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
+      ctx
+      (padIntegralSignedSpec vt isNonNeg fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s) :=
+  pad_integral_signed_guarded_atom_ok onExit pl ctx vt.toGuarded isNonNeg fmtPtr dataPtr fdq flags prec
+    digitsPtr ddq digits s
+    (by cases isNonNeg <;> simp [PadIntegralSignedCanWrite, FmtWriteStrCharVtable.toGuarded, FmtWriteVtable.toGuarded])
+    hcode_pad hcode_wp hven_wp
 
 #derive_fn_specs sym "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral"
   from pad_integral_signed_atom_ok as pad_integral_signed_sym_ok

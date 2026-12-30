@@ -193,22 +193,6 @@ private theorem suffix_of_findArm64MemExtInsnSplitAux (cc : CallConv Arm64Loc)
           exact suffix_cons_trans
             (suffix_of_findArm64MemExtInsnSplitAux cc localBaseOff? insn st (op :: revPref) more st' ops1 ops2 h)
 
-private theorem suffix_of_findArm64StxrInsnSplitAux (cc : CallConv Arm64Loc)
-    (insn : Instr) (st : Arm64StepState) :
-    ∀ (revPref ops : List Op) (st' : Arm64StepState) (ops1 ops2 : List Op),
-      findArm64StxrInsnSplitAux cc insn st revPref ops = some (st', ops1, ops2) →
-      ops2 <:+ ops
-  | _, [], _, _, _, h => by
-      unfold findArm64StxrInsnSplitAux at h; step_opt h; exact List.suffix_refl _
-  | revPref, op :: more, st', ops1, ops2, h => by
-      unfold findArm64StxrInsnSplitAux at h
-      cases hC : checkArm64StxrInsn .erased cc insn st revPref.reverse with
-      | some _ => simp only [hC, Option.some.injEq, Prod.mk.injEq] at h; rw [← h.2.2]; exact List.suffix_refl _
-      | none =>
-          simp only [hC] at h
-          exact suffix_cons_trans
-            (suffix_of_findArm64StxrInsnSplitAux cc insn st (op :: revPref) more st' ops1 ops2 h)
-
 private theorem suffix_of_checkArm64AtomSvc (cc : CallConv Arm64Loc) (insn : Instr)
     (st st' : Arm64StepState) (remOps opsRest : List Op)
     (h : checkArm64AtomSvc cc insn st remOps = some (st', opsRest)) :
@@ -323,12 +307,14 @@ private theorem suffix_of_checkArm64AtomSpFlagsStep (cc : CallConv Arm64Loc) (lo
               rw [← (Prod.mk.inj hEq).2]
               exact suffix_cons_trans (suffix_of_findArm64FlagsSplitAux .erased cc insn _ [] rest st1 o1 o2 hF)
 
-private theorem suffix_of_checkArm64AtomNoRelocStep (cc : CallConv Arm64Loc)
+private theorem suffix_of_checkArm64AtomNoRelocStep (reqCpu : _root_.Arm64.CpuProfile)
+    (cc : CallConv Arm64Loc)
     (localBaseOff? : Option Int) (insn : Instr) (st st' : Arm64StepState)
     (freeSlots fs' : List Int) (remOps opsRest : List Op)
-    (h : checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps = some (st', fs', opsRest)) :
+    (h : checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu = some (st', fs', opsRest)) :
     opsRest <:+ remOps := by
   unfold checkArm64AtomNoRelocStep at h
+  step_opt h
   cases h1 : checkArm64PrologueStpSpill cc insn st with
   | some r1 =>
       simp only [h1] at h; step_opt h; step_opt h; step_opt h; exact List.suffix_refl _
@@ -367,17 +353,7 @@ private theorem suffix_of_checkArm64AtomNoRelocStep (cc : CallConv Arm64Loc)
                               exact suffix_of_findArm64MemExtInsnSplitAux cc localBaseOff? insn st [] remOps r7.1 r7.2.1 r7.2.2 h7
                           | none =>
                               simp only [h7] at h
-                              cases h8 : findArm64StxrInsnSplit cc insn st remOps with
-                              | some r8 =>
-                                  simp only [h8] at h; cases h
-                                  unfold findArm64StxrInsnSplit at h8
-                                  cases insn with
-                                  | stxr _ _ _ _ _ =>
-                                      exact suffix_of_findArm64StxrInsnSplitAux cc _ st [] remOps r8.1 r8.2.1 r8.2.2 h8
-                                  | _ => cases h8
-                              | none =>
-                                  simp only [h8] at h
-                                  cases h9 : checkArm64AtomMovkUndef cc insn st remOps with
+                              cases h9 : checkArm64AtomMovkUndef cc insn st remOps with
                                   | none =>
                                       simp only [h9] at h
                                       cases localBaseOff? with
@@ -1068,7 +1044,7 @@ private theorem checkArm64AtomBlockInsnsSlow_partition (atom : CodeAtom)
                                       | none =>
                                           match checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                              insn st freeSlots opsCur with
+                                              insn st freeSlots opsCur hints.reqCpu with
                                           | some (st', fs', opsRest) =>
                                               checkArm64AtomBlockInsnsSlow atom ccTable cc hints mcfg0 initFreeSlots term
                                                 n (curOff + 4) st' fs' d64Spills opsRest
@@ -1137,7 +1113,7 @@ private theorem checkArm64AtomBlockInsnsSlow_partition (atom : CodeAtom)
                                       | none =>
                                           match checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints'.frameBaseOff hints'.chunks))
-                                              insn st freeSlots opsCur with
+                                              insn st freeSlots opsCur hints'.reqCpu with
                                           | some (st', fs', opsRest) =>
                                               checkArm64AtomBlockInsnsSlow atom ccTable cc hints' mcfg0 initFreeSlots term
                                                 n (curOff + 4) st' fs' d64Spills opsRest
@@ -1299,19 +1275,19 @@ private theorem checkArm64AtomBlockInsnsSlow_partition (atom : CodeAtom)
                                       simp only [hGo] at hCur ⊢
                                       cases hNR : checkArm64AtomNoRelocStep cc
                                           (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                          insn st freeSlots opsCur with
+                                          insn st freeSlots opsCur hints.reqCpu with
                                       | some res =>
                                           rcases res with ⟨st', fs', opsRest⟩
                                           have hNR' : checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints'.frameBaseOff hints'.chunks))
-                                              insn st freeSlots opsCur = some (st', fs', opsRest) := hNR
+                                              insn st freeSlots opsCur hints'.reqCpu = some (st', fs', opsRest) := hNR
                                           simp only [hNR] at hCur; simp only [hNR']
                                           exact ihAll n (Nat.lt_succ_self n) (curOff + 4) st' fs' d64Spills opsRest
-                                            (all_of_suffix (suffix_of_checkArm64AtomNoRelocStep cc _ insn st st' freeSlots fs' opsCur opsRest hNR) hOpsCur) hCur
+                                            (all_of_suffix (suffix_of_checkArm64AtomNoRelocStep hints.reqCpu cc _ insn st st' freeSlots fs' opsCur opsRest hNR) hOpsCur) hCur
                                       | none =>
                                           have hNR' : checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints'.frameBaseOff hints'.chunks))
-                                              insn st freeSlots opsCur = none := hNR
+                                              insn st freeSlots opsCur hints'.reqCpu = none := hNR
                                           simp only [hNR] at hCur; simp only [hNR']
                                           cases hMx : checkArm64AtomMixedStep cc
                                               (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
@@ -1540,7 +1516,8 @@ theorem arm64AtomBridge_l1_tpidrWithTailAlloca
     (hNoIndOrig : ∀ d ∈ hints.indCallees, False := by intro _ h; cases h)
     (hNoGotRefs : ∀ d ∈ hints.gotRefs, False := by intro _ h; cases h)
     (hNoGotPairs : ∀ d ∈ hints.gotPairs, False := by intro _ h; cases h)
-    (hNoTlsDescRefs : ∀ d ∈ hints.tlsDescRefs, False := by intro _ h; cases h) :
+    (hNoTlsDescRefs : ∀ d ∈ hints.tlsDescRefs, False := by intro _ h; cases h)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidrWithTailAlloca onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
@@ -1575,6 +1552,7 @@ theorem arm64AtomBridge_l1_tpidrWithTailAlloca
     (hNoIndOrig := hNoIndOrig)
     (hGotPairs := fun _ d _ hd => False.elim (hNoGotPairs d hd))
     (hTlsDescRefs := fun _ d _ hd => False.elim (hNoTlsDescRefs d hd))
+    (hNoStxr := hNoStxr)
 
 /-- Placement-generic L2 soundness theorem with `.localAlloca` tail-call stack reclamation,
     derived directly from an existing `checkArm64Atom` certificate (with `tailAllocCallees = []`
@@ -1657,7 +1635,8 @@ theorem arm64AtomBridge_l2_tpidrWithTailAlloca
     (hNoTlsDescRefs : ∀ d ∈ hints.tlsDescRefs, False := by intro _ h; cases h)
     (hRo : RodataCtxOk arm64V4Arch ctx l2Hints.rodata := by intro _ _ _ _ h; simp [RodataTable.lookup] at h)
     (hRaw : RawTableConsistent arm64V4Arch (rawTableLookup l2Hints.rawTable) := by
-      exact rawTableConsistent_empty arm64V4Arch) :
+      exact rawTableConsistent_empty arm64V4Arch)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn = true := by decide +kernel) :
     Arm64AbiLowerSoundTermTpidrWithTailAlloca onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks)
@@ -1673,6 +1652,7 @@ theorem arm64AtomBridge_l2_tpidrWithTailAlloca
     (hNoTailInd := hNoTailInd) (hNoJumpTablesExt := hNoJumpTablesExt)
     (hNoIndCalls := hNoIndCalls) (hNoIndOrig := hNoIndOrig) (hNoGotRefs := hNoGotRefs)
     (hNoGotPairs := hNoGotPairs) (hNoTlsDescRefs := hNoTlsDescRefs)
+    (hNoStxr := hNoStxr)
   have hPers : arm64V4Arch.logic.Persistent ctx :=
     arm64V4Arch.logic.persistent_of_pers_eq ctx
       (Entails.antisymm (pers_elim ctx) (SepPersistent.persistent (P := ctx)))

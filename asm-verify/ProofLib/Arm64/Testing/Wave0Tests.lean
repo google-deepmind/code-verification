@@ -62,9 +62,12 @@ theorem wave0_dmb_and_mrs_dczid
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗
-          ⌜rb'.x0 = 4#64⌝) := by
+          ∃ₛ g : AsmCore.CacheLineSize, zvaGranuleOwn g ∗ ⌜rb'.x0 = Arm64.dczidVal g⌝) := by
   sym_steps
   sym_ret
+  refine Entails.trans (sepConj_elim_right _ _) (Entails.trans ?_ (bupd_intro _))
+  refine Entails.trans ?_ (sepExists_intro _ g)
+  exact Entails.trans (by sep_perm) (sepConj_mono Entails.rfl (pure_intro rfl))
 
 /-! ## 2. LSE Atomic RMW (`CAS` Exact `ptsTo` & `SWP` Subslice `ptsTo`) -/
 
@@ -87,7 +90,7 @@ theorem wave0_cas_exact_and_swp_slice
     (hal0 : rb0.x0.toNat % 8 = 0)
     (hal1 : rb0.x1.toNat % 8 = 0) :
     Reaches onExit (pl.atomAddr wave0AtomicRmwAtom.id)
-      (CodeAtomLoaded wave0AtomicRmwAtom pl ∗
+      ((CodeAtomLoaded wave0AtomicRmwAtom pl ∗ cpuLse) ∗
         regsOwn rb0 ∗
         ptsTo rb0.x0 .full (Arm64.leBytes64 old0) ∗
         ptsTo rb0.x1 .full (Arm64.leBytes64 f0 ++ Arm64.leBytes64 f1))
@@ -120,10 +123,12 @@ theorem wave0_dc_zva_64bytes
     Reaches onExit (pl.atomAddr wave0DcZvaAtom.id)
       (CodeAtomLoaded wave0DcZvaAtom pl ∗
         regsOwn rb0 ∗
+        zvaGranuleOwn .b64 ∗
         ptsToUninit rb0.x0 64)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗
+          zvaGranuleOwn .b64 ∗
           ptsTo rb0.x0 .full
             (Arm64.leBytes128 0#128 ++
               (Arm64.leBytes128 0#128 ++
@@ -428,11 +433,14 @@ theorem wave0_mmap_mprotect_munmap_lifecycle
   refine with_atom_svc_word wave0VmLifecycleAtom 40 fun hcode2 halign2 => ?_
   rw [show (CodeAtomLoaded wave0VmLifecycleAtom pl ∗
         (regsOwn _ ∗ protNoneRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
-          anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗ physMem 4096)) =
+          anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE) ∗
+          physMem 4096)) =
       (CodeAtomLoaded wave0VmLifecycleAtom pl ∗
         regsOwn _ ∗ protNoneRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
           physMem (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
-          anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat)) by
+          (mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE) ∗
+            anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat))) by
       rw [hpage]; ac_rfl]
   apply Reaches.step_sys_mprotect_protNone_to_uninit_in_ctx hcode2 halign2
   · rfl
@@ -445,6 +453,14 @@ theorem wave0_mmap_mprotect_munmap_lifecycle
   sym_steps
   -- At offset 52 (`svc #0` for `SYS_MUNMAP`)
   refine with_atom_svc_word wave0VmLifecycleAtom 52 fun hcode3 halign3 => ?_
+  rw [show (CodeAtomLoaded wave0VmLifecycleAtom pl ∗
+        (regsOwn _ ∗ ptsToUninit base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
+          (mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE) ∗
+            anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat)))) =
+      (CodeAtomLoaded wave0VmLifecycleAtom pl ∗
+        regsOwn _ ∗ ptsToUninit base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE) ∗
+          anonRange base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat)) by ac_rfl]
   apply Reaches.step_sys_munmap_in_ctx
     (P := ptsToUninit base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat))
     (refund := 4096) hcode3 halign3
@@ -621,7 +637,8 @@ theorem a20_mmap_zero_and_read_uninit_surface
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2 ∗ R) post :=
   Reaches.step_sys_mmap_anon_rw_zero_in_ctx hcode halign hnr
@@ -858,9 +875,11 @@ theorem wave0_vmaToken_mmap_munmap_replenish
   sym_steps
   refine with_atom_svc_word wave0VmaReplenishAtom 36 fun hcode2 halign2 => ?_
   rw [show (CodeAtomLoaded wave0VmaReplenishAtom pl ∗ regsOwn _ ∗
-        ptsToUninit base 4096 ∗ anonRange base 4096 ∗ vmaToken base 4096) =
+        ptsToUninit base 4096 ∗ anonRange base 4096 ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (4096 / PAGE_SIZE) ∗ vmaToken base 4096) =
       (CodeAtomLoaded wave0VmaReplenishAtom pl ∗ regsOwn _ ∗
         ptsToUninit base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE) ∗
         vmaToken base (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗
         anonRange base 4096) by
     rw [hp4096]; ac_rfl]
@@ -944,6 +963,7 @@ theorem wave0_blocked_sigabrt_queue_and_deliver
       onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit (pl.atomAddr wave0RaiseSigabrtAtom.id)
       (CodeAtomLoaded wave0RaiseSigabrtAtom pl ∗
+        singleThreadMode ∗
         regsOwn rb0 ∗
         sigActionsOwn acts ∗
         sigMaskOwn 0#64 ∗
@@ -957,13 +977,13 @@ theorem wave0_blocked_sigabrt_queue_and_deliver
   sym_steps
   refine with_atom_svc_word wave0RaiseSigabrtAtom 12 fun hcode1 halign1 => ?_
   rw [show (CodeAtomLoaded wave0RaiseSigabrtAtom pl ∗
-        regsOwn _ ∗ sigActionsOwn acts ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
+        regsOwn _ ∗ singleThreadMode ∗ sigActionsOwn acts ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
         ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT) ∗ ptsToUninit rb0.x2 8 ∗
         stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) =
       (CodeAtomLoaded wave0RaiseSigabrtAtom pl ∗
         regsOwn _ ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
         ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT) ∗ ptsToUninit rb0.x2 8 ∗
-        (sigActionsOwn acts ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) by ac_rfl]
+        (singleThreadMode ∗ sigActionsOwn acts ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) by ac_rfl]
   apply Reaches.step_sys_rt_sigprocmask_set_mask_old_zero_in_ctx hcode1 halign1
   · rfl
   · exact Or.inl rfl
@@ -979,9 +999,9 @@ theorem wave0_blocked_sigabrt_queue_and_deliver
         regsOwn _ ∗ sigMaskOwn _ ∗ sigPendingOwn 0#64 ∗
         ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT) ∗
         ptsTo rb0.x2 .full (Arm64.leBytes64 0#64) ∗
-        (sigActionsOwn acts ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) =
+        (singleThreadMode ∗ sigActionsOwn acts ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) =
       (CodeAtomLoaded wave0RaiseSigabrtAtom pl ∗
-        regsOwn _ ∗ sigActionsOwn acts ∗ sigMaskOwn _ ∗ sigPendingOwn 0#64 ∗
+        singleThreadMode ∗ regsOwn _ ∗ sigActionsOwn acts ∗ sigMaskOwn _ ∗ sigPendingOwn 0#64 ∗
         (ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT) ∗
          ptsTo rb0.x2 .full (Arm64.leBytes64 0#64) ∗
          stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) by ac_rfl]
@@ -996,7 +1016,7 @@ theorem wave0_blocked_sigabrt_queue_and_deliver
   sym_steps
   refine with_atom_svc_word wave0RaiseSigabrtAtom 52 fun hcode3 halign3 => ?_
   rw [show (CodeAtomLoaded wave0RaiseSigabrtAtom pl ∗
-        regsOwn _ ∗ sigActionsOwn acts ∗ sigMaskOwn _ ∗ sigPendingOwn _ ∗
+        regsOwn _ ∗ singleThreadMode ∗ sigActionsOwn acts ∗ sigMaskOwn _ ∗ sigPendingOwn _ ∗
         (ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT) ∗
          ptsTo rb0.x2 .full (Arm64.leBytes64 0#64) ∗
          stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) =
@@ -1004,7 +1024,7 @@ theorem wave0_blocked_sigabrt_queue_and_deliver
         regsOwn _ ∗ ptsTo rb0.x2 .full (Arm64.leBytes64 0#64) ∗ sigActionsOwn acts ∗
         sigMaskOwn _ ∗ sigPendingOwn _ ∗
         stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗
-        ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT)) by ac_rfl]
+        (singleThreadMode ∗ ptsTo rb0.x1 dqSet (Arm64.leBytes64 Arm64.SIGABRT_BIT))) by ac_rfl]
   apply Reaches.step_sys_rt_sigprocmask_deliver_sigabrt_in_ctx (fun _ => ⌜False⌝) hcode3 halign3
   · rfl
   · exact Or.inr (Or.inr rfl)

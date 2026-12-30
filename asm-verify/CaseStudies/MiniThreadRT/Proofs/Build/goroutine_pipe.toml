@@ -1,0 +1,32 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Atom extraction configuration for `CaseStudies/MiniThreadRT` (`goroutine_pipe`, `elf2lean`).
+
+obj_name = "goroutine_pipe"
+title = "`CaseStudies/MiniThreadRT/Implementation/c/goroutine_pipe.c`"
+namespace_prefix = "CaseStudies.MiniThreadRT.GoroutinePipe"
+hashed_inputs = [
+  "build_objects.sh",
+  "../../Implementation/mt/mt.h",
+  "../../Implementation/c/goroutine_pipe.c",
+]
+build_command = ["bash", "build_objects.sh", "goroutine_pipe"]
+c_archives = ["build/libgoroutine_pipe.a"]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/GoroutinePipeAtoms.lean"
+prefix = "goroutinePipe"
+exports = [
+  "producer_fn",
+  "c_main",
+]
+bind_strong_exports = false
+cone_only = false

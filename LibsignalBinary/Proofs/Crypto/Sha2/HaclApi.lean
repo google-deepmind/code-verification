@@ -129,7 +129,8 @@ private theorem linkSingleLiveFn {onExit : ProcessOutcome → Prop} {pl : LinkPl
       hints.indCalls = [] ∧ hints.gotRefs = [] ∧ hints.syms = [] ∧
       hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧
       hints.tailAllocIndCallees = [] ∧ hints.jumpTablesExt = [] := by
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) :
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true := by decide +kernel) :
     Arm64ProgLinked onExit ctx
       (MidProg.empty.add entrySym { fn := l2, cc := 0, abPred := FrameChunksAbLayout hints.frameSize hints.chunks })
       ext stackOf .sysv := by
@@ -163,6 +164,7 @@ private theorem linkSingleLiveFn {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (hNoIndExt := fun d hd => by rw [hIE] at hd; cases hd)
     (hNoTailInd := hTI)
     (hJumpTablesExt := fun d hd => by rw [hJT] at hd; cases hd)
+    (hNoStxr := hNoStxr)
 
 private theorem entails_elim_pre {ctx R S G : SepProp} {P Q : Prop}
     (h : P → Q → (ctx ∗ R ∗ S) ⊢ G) : ((ctx ∗ ⌜P⌝ ∗ R) ∗ ⌜Q⌝ ∗ S) ⊢ G := by

@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
+public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookBase -- proof-setup: allow-public-import
@@ -27,7 +28,6 @@ public import BugInjection.Proofs.Computational.Tier1b.PanicFmtAny
 public import BugInjection.Proofs.Computational.Bug17.Carve
 public import BugInjection.Proofs.Computational.Bug17.MainSendKit
 import VerifiedLibraries.MuslRust
-import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Runtime.Defs
 import LibsignalBinary.Proofs.Protocol.DefsLayout
 import LibsignalBinary.Proofs.Cli.IoBase
@@ -544,6 +544,7 @@ private theorem bug17_main_parse_utf8_114_2d8_gen {onExit : ProcessOutcome → P
       (LibsignalBinary.Proofs.Runtime.Defs.fromUtf8Spec addrPtr ((rb0.sp - 1264#64) + 0x1c8#64) .discarded addrBs))
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (haddr_nz : addrPtr ≠ 0#64) (haddr_bnd : addrPtr.toNat + addrBs.length < 2 ^ 64)
+    (haddr_len63 : addrBs.length < 2 ^ 63)
     (hutf8_addr : utf8Validate addrBs = none)
     (hsp : rb114.sp = rb0.sp - 1264#64) (h19 : rb114.x19 = cstrBufPtr)
     (h21 : rb114.x21 = strBufPtr) (h22 : rb114.x22 = cstrBufPtr + 32#64)
@@ -653,6 +654,7 @@ private theorem bug17_main_parse_utf8_0c0_114_gen {onExit : ProcessOutcome → P
   change spF + 0x1c8#64 ≠ 0#64 at h1c8_nz; change (spF + 0x1c8#64).toNat % 8 = 0 at h1c8_al
   change (spF + 0x1c8#64).toNat + 24 ≤ 2 ^ 64 at h1c8_bnd
   have hutf8_send : utf8Validate cmdSendBytes = none := utf8Validate_eq_none_of_ascii (by decide)
+  have hsend_len63 : cmdSendBytes.length < 2 ^ 63 := by decide
   have hcode' : (ctx ∗ ptsTo sendPtr .discarded cmdSendBytes) ⊢ CodeAtomLoaded b17Win00c0 pl :=
     Entails.trans (sepConj_elim_left _ _) hcode
   sym_steps 2
@@ -741,7 +743,7 @@ private theorem bug17_main_parse_utf8_addr {onExit : ProcessOutcome → Prop}
     fun rb114 strBufPtr hstr_nz hstr_al hstr_bnd a0 a1 a2 a3 a4 => ?_) (by sep_frame; exact Entails.rfl)
   refine reaches_perm (bug17_main_parse_utf8_114_2d8_gen hcode0 (b17_veneer_none b17Win00c0 0xc0)
     (liftB17SymOk' b17Win00c0 0xc0 htoS (deps.runtime.from_utf8_ok addrPtr ((rb0.sp - 1264#64) + 0x1c8#64) .discarded addrBs deps.runtimeCtx))
-    hsp0_al hsp0_bnd haddr_nz haddr_bnd hutf8_addr (rb114 := rb114) a0 a1 a2 a3 a4
+    hsp0_al hsp0_bnd haddr_nz haddr_bnd (by omega) hutf8_addr (rb114 := rb114) a0 a1 a2 a3 a4
     fun rb2d8 b0 b1 b2 b3 => ?_) (by sep_frame; exact Entails.rfl)
   b17_exit b17Win00c0, 0xc0, 0x2d8#64
   refine reaches_perm (bug17_main_parse_send_2d8_358 deps hsp0_al hsp0_bnd (rb2d8 := rb2d8) b0 b1 b2 b3
@@ -766,7 +768,7 @@ private theorem bug17_main_read_stdin_coins {onExit : ProcessOutcome → Prop}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
     (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes coinsPathBytes) (followLast := true)) =
       some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
     (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
@@ -1950,7 +1952,9 @@ private theorem bug17_post_commit_panic_1020 {onExit : ProcessOutcome → Prop}
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
     (htp : ctx ⊢ AtomSep.tpidrOwn .discarded tp)
     (htid : ctx ⊢ AtomSep.ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ AtomSep.ptsToU8 (bug17Pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron bug17Pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (bug17Pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64))
     (hin_lt : stdinBs.length < 2 ^ 64) (hspF_al : (rb0.sp - 1264#64).toNat % 16 = 0)
@@ -1976,7 +1980,7 @@ private theorem bug17_post_commit_panic_1020 {onExit : ProcessOutcome → Prop}
     LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom.shiftAtomPl_atomAddr_ne _ _ _ _ _ (by decide)
   have hpf0 := panic_fmt_static_any_ok bug17PanicStrAtom tp envpPtr (bug17Pl.atomAddr bug17PanicLocAtom.id)
     lseFlag bug17CliSrcFileBytes 104#32 17#32 deps.panicStrRo rfl (by decide) (by decide) b17_381_ne0
-    hplPh bug17FullPlacement.runtime hplEx hctxPh deps.runtimeCtx hctxEx htp htid hlse henv his_zero
+    hplPh bug17FullPlacement.runtime hplEx hctxPh deps.runtimeCtx hctxEx htp htid hmain hlse hlse_cpu henv his_zero
   rw [show BitVec.ofNat 64 (2 * bug17PanicStrAtom.bytes.length + 1) = 59#64 by decide,
       ← hstr_eq, ← hloc_eq] at hpf0
   have hloc0 : (CodeAtomLoaded b17Win0fe0 (shiftAtomPl bug17Pl bug17MainAtom.id b17Win0fe0.id 0xfe0) ∗ ctx) ⊢
@@ -2000,11 +2004,13 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
     (htp : ctx ⊢ AtomSep.tpidrOwn .discarded tp)
     (htid : ctx ⊢ AtomSep.ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ AtomSep.ptsToU8 (bug17Pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron bug17Pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (bug17Pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64))
     (hik_file : tree'.entries (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
-    (hik_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree' } : FsState) AT_FDCWD_W32
+    (hik_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree') AT_FDCWD_W32
       (cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
       some (tree'.lookupName (normalizePath (cStringOfBytes idKeyPairFileBytes))))
     (hik_mode : fsTreePathHasMode tree' (normalizePath (cStringOfBytes idKeyPairFileBytes)) S_IRUSR = true)
@@ -2075,7 +2081,7 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
     · subst hik0; sym_branch hbr_ik0; b17_exit b17Win0fe0, 0xfe0, 0x1020#64
       refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb20 hrb20 => ?_
       exact reaches_perm (bug17_post_commit_panic_1020 deps hplPh hplEx hctxPh hctxEx
-        htp htid hlse henv his_zero hin_lt hspF_al (rb20 := rb20) (by rw [hrb20]))
+        htp htid hmain hlse hlse_cpu henv his_zero hin_lt hspF_al (rb20 := rb20) (by rw [hrb20]))
         (by dsimp only [p64, spF]; sep_frame; exact Entails.rfl)
     · sym_branch hbr_ik0
       · exact absurd ((ofNat64_eq_zero_iff (by dsimp [FILE_CAP] at hikCap_le; omega)).mp hbr_ik0) hik0
@@ -2087,7 +2093,7 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
         b17_exit b17Win0fe0, 0xfe0, 0x1020#64
         refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb20 hrb20 => ?_
         exact reaches_perm (bug17_post_commit_panic_1020 deps hplPh hplEx hctxPh hctxEx
-          htp htid hlse henv his_zero hin_lt hspF_al (rb20 := rb20) (by rw [hrb20]))
+          htp htid hmain hlse hlse_cpu henv his_zero hin_lt hspF_al (rb20 := rb20) (by rw [hrb20]))
           (by dsimp only [p64, spF]; sep_frame; exact Entails.rfl)
 
 /-! ## 7. Top-Level 8-Dir Commit & Mutated `Bug17` `main` Contract (`bug17_main_send_abort_ok`) -/
@@ -2180,7 +2186,7 @@ private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
     (hparse_addr : parseCliAddress uuidTryParse addrBs = some (rName, rDev))
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
     (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes coinsPathBytes) (followLast := true)) =
       some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
     (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
@@ -2255,7 +2261,7 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (hparse_addr : parseCliAddress uuidTryParse addrBs = some (rName, rDev))
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
     (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes coinsPathBytes) (followLast := true)) =
       some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
     (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
@@ -2267,7 +2273,7 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (heval : re tree.entries (.send rName rDev) {} stdinBs coinsBs = .ok (st', outBs))
     (hcommit : CommitStoresValid tree st') (hout_lt : outBs.length < 2 ^ 64)
     (hik_file : (commitStoresTree tree st').entries (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
-    (hik_res : fsResolveTargetIno? (resolveAtPath ({ tree := commitStoresTree tree st' } : FsState) AT_FDCWD_W32
+    (hik_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree (commitStoresTree tree st')) AT_FDCWD_W32
       (cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
       some ((commitStoresTree tree st').lookupName (normalizePath (cStringOfBytes idKeyPairFileBytes))))
     (hik_mode : fsTreePathHasMode (commitStoresTree tree st') (normalizePath (cStringOfBytes idKeyPairFileBytes)) S_IRUSR = true)
@@ -2276,7 +2282,9 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
     (htp : ctx ⊢ AtomSep.tpidrOwn .discarded tp)
     (htid : ctx ⊢ AtomSep.ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ AtomSep.ptsToU8 (bug17Pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron bug17Pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (bug17Pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64))
     (hphys : 3 * IO_STEP_PHYS + 3 * IO_CALL_PHYS + rp stdinBs.length + 2 * COMMIT_ENTRY_PHYS ≤ physAvail)
@@ -2317,7 +2325,7 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (by sep_frame; exact Entails.rfl) ?_
   have hin_lt : stdinBs.length < 2 ^ 64 := by dsimp [MAX_SEND_PLAINTEXT] at hstdin_le; omega
   exact reaches_perm (bug17_post_commit_exfil_panic deps hsp0_al hsp0_bnd hplPh hplEx hctxPh hctxEx
-    htp htid hlse henv his_zero hik_file hik_res hik_mode hik_le hout_lt hin_lt
+    htp htid hmain hlse hlse_cpu henv his_zero hik_file hik_res hik_mode hik_le hout_lt hin_lt
     (outPtr := outPtr) (inPtr := inPtr) (outCap := outCap) (inCap := inCap)
     (pa := pa5) (sa := sa5) (by clear * - hpa2 hpa3 hpa5 hphys; omega)
     (by clear * - hsa2 hsa3 hsa5 hslots; omega) hr8.1 hr8.2.1 hr8.2.2.2.1 hr8.2.2.2.2.2)

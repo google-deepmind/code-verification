@@ -281,7 +281,7 @@ mode `0o666` (masked by default umask `0o022`) and writes `bytes`. -/
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       (∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e →
         e.kind = .regFile) ∧
-      fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes) (followLast := true)) =
         some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
               some (normalizePath (cStringOfBytes pathBytes)),
@@ -394,7 +394,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
       pathPtr.toNat + pathBytes.length ≤ 2 ^ 64 ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes) (followLast := true)) = some none⌝ ∗
     ptsToUninit sretPtr 24 ∗
     openatCap ∗
@@ -431,7 +431,7 @@ both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (
       pathPtr.toNat + pathBytes.length ≤ 2 ^ 64 ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes) (followLast := true)) =
         some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
       fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IRUSR = true ∧

@@ -832,6 +832,7 @@ theorem stderr_write_all_ro_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8) (errBytes : List (BitVec 8))
     (hpl_err : StderrPlacement pl)
     (hctx_err : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hnorel : atom.relocs = [] := by rfl)
     (hasize : atom.bytes.length = atom.size := by decide)
@@ -851,7 +852,7 @@ theorem stderr_write_all_ro_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hinvs : StderrWriteAllInvs pl stderrPtr (pl.atomAddr atom.id) tp tid atom.bytes.length :=
     ⟨hstd_al, hstdout_invs.tid_nonnull, hstdout_invs.tls_align, hbnd, hlen_lt⟩
   have hok := stderr_write_all_sym_ok (onExit := onExit) stderrPtr (pl.atomAddr atom.id) tp tid
-    dqStd .discarded dqTp dqTid dqLse lseFlag atom.bytes errBytes hpl_err hctx_err rb cap hsp hcap
+    dqStd .discarded dqTp dqTid dqLse lseFlag atom.bytes errBytes hpl_err hctx_err hlse rb cap hsp hcap
   refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hok)
   · dsimp only [stderrWriteAllSpec]
     have hp : rb.x0 = stderrPtr ∧ rb.x1 = pl.atomAddr atom.id ∧

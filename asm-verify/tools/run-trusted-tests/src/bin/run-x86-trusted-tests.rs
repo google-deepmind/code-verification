@@ -92,6 +92,15 @@ struct Cli {
     /// Maximum number of mismatch entries to print per phase.
     #[arg(long, default_value_t = 30)]
     max_print: usize,
+
+    /// Run only the runtime host Linux kernel-config & hardware assumption preflight check, print
+    /// the full diagnostic table + detected host x86-64 CPU profile, and exit (`0` clean, `1` mismatch).
+    #[arg(long, default_value_t = false)]
+    check_host_assumptions: bool,
+
+    /// Fail if any host assumption config/sysfs path is unreadable in a restricted sandbox.
+    #[arg(long, default_value_t = false)]
+    strict_assumptions: bool,
 }
 
 fn head_sha_seed() -> Option<u64> {
@@ -179,6 +188,35 @@ fn main() -> ExitCode {
     let repo_root = cli
         .repo_root
         .unwrap_or_else(run_trusted_tests::default_repo_root);
+    if cli.strict_assumptions {
+        // SAFETY: Called once at single-threaded CLI startup before spawning any worker threads.
+        unsafe { std::env::set_var("ASM_VERIFY_STRICT_ASSUMPTIONS", "1") };
+    }
+    if cli.check_host_assumptions {
+        let report = run_trusted_tests::host_assumptions::probe_and_evaluate_host_assumptions(
+            run_trusted_tests::host_assumptions::TargetArch::X86_64,
+        );
+        print!("{}", report.format_detailed());
+        if let Ok(prof) = run_trusted_tests::host_assumptions::detect_native_x86_cpu_profile() {
+            println!("[cpu-profile] native x86-64 host: {}", prof.summary());
+        }
+        return match report.ensure_valid(cli.strict_assumptions) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err:#}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    if let Err(err) = run_trusted_tests::host_assumptions::enforce_host_assumptions_once(
+        run_trusted_tests::host_assumptions::TargetArch::X86_64,
+    ) {
+        eprintln!("error: {err:#}");
+        return ExitCode::from(1);
+    }
+    if let Ok(prof) = run_trusted_tests::host_assumptions::detect_native_x86_cpu_profile() {
+        eprintln!("[cpu-profile] native x86-64 host detected: {}", prof.summary());
+    }
     let selection = match X86OracleSelection::parse(&cli.oracle) {
         Ok(s) => s,
         Err(err) => {

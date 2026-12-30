@@ -20,6 +20,7 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Sort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16IndTop
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexTop
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortTop
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.U64Top
 
 /-!
 # Umbrella & Bundled End-to-End Theorems for LLVM 22 `libc++` `std::sort<uint16_t*>` & `std::find<uint16_t*>`

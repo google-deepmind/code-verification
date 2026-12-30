@@ -252,9 +252,11 @@ public theorem bigStep_stepA_angelicSvc {prog : Program} {sA sRaw : State}
     (hrun : sA.status = .Running)
     (hfetch : prog.fetchState sA = some (.system false 0#16))
     (hsvc : prog.svc sA sRaw)
-    (hvl : sRaw.sve.vlLen = sA.sve.vlLen := by rfl) :
+    (hvl : sRaw.sve.vlLen = sA.sve.vlLen := by rfl)
+    (hmov : sA.sve.pendingMovprfx = none := by first | assumption | rfl)
+    (hmovRaw : sRaw.sve.pendingMovprfx = none := by first | exact hmov | assumption | rfl) :
     StepsPlus prog sA (wrapSvcState sA sRaw) :=
-  StepsPlus.single (Step.exec_svc hrun hfetch ⟨sRaw, sRaw.sve, hsvc, hvl, rfl⟩)
+  StepsPlus.single (Step.exec_svc hrun hfetch hmov ⟨sRaw, sRaw.sve, hsvc, hvl, hmovRaw, rfl⟩)
 
 /-- Targeted angelic witness for Linux `getrandom(buf, count, flags)` (`SYS_GETRANDOM = 278`):
     chooses an arbitrary `chosenBytes` of length `count.toNat` on reference `A` so `A`'s branch
@@ -270,13 +272,14 @@ public theorem angelic_getrandom_step {sA : State} (chosenBytes : List (BitVec 8
     (hcountPos : sA.readReg64 Reg.x1 ≠ 0#64)
     (hcountLe : (sA.readReg64 Reg.x1).toNat ≤ MAX_RW_COUNT)
     (hcanW : sA.mem.canWrite (sA.readReg64 Reg.x0) (sA.readReg64 Reg.x1).toNat = true)
-    (hlen : chosenBytes.length = (sA.readReg64 Reg.x1).toNat) :
+    (hlen : chosenBytes.length = (sA.readReg64 Reg.x1).toNat)
+    (hmov : sA.sve.pendingMovprfx = none := by first | assumption | rfl) :
     let sRaw := applySyscallResult sA
       (AsmCore.SyscallResult.retVal (sA.mem.writeBytes (sA.readReg64 Reg.x0) chosenBytes) sA.os
         (sA.readReg64 Reg.x1))
     StepsPlus Program.pureMem sA (wrapSvcState sA sRaw) := by
   intro sRaw
-  apply bigStep_stepA_angelicSvc hrun hfetch
+  apply bigStep_stepA_angelicSvc (sRaw := sRaw) hrun hfetch (hmov := hmov) (hmovRaw := hmov)
   have hFind : Syscall.standardTable.find? (·.1 == SYS_GETRANDOM) =
       some (SYS_GETRANDOM, execGetrandomRel) := rfl
   change Syscall.dispatch Syscall.standardTable sA sRaw
@@ -300,21 +303,25 @@ public theorem angelic_clockGettime_step {sA : State} (ts : Timespec)
     (hfetch : Program.pureMem.fetchState sA = some (.system false 0#16))
     (hnr : sA.readReg64 Reg.x8 = SYS_CLOCK_GETTIME)
     (hclk : ((sA.readReg64 Reg.x0).truncate 32).toNat ≤ 7)
-    (hcanW : sA.mem.canWrite (sA.readReg64 Reg.x1) 16 = true) :
+    (hcanW : sA.mem.canWrite (sA.readReg64 Reg.x1) 16 = true)
+    (hmov : sA.sve.pendingMovprfx = none := by first | assumption | rfl)
+    (htpVa : (sA.readReg64 Reg.x1).toNat + 16 ≤ USER_VA_LIMIT := by first | assumption | omega) :
     let sRaw := applySyscallResult sA
       (AsmCore.SyscallResult.retVal (sA.mem.writeBytes (sA.readReg64 Reg.x1) (AsmCore.encodeTimespec ts))
         sA.os 0#64)
     StepsPlus Program.pureMem sA (wrapSvcState sA sRaw) := by
   intro sRaw
-  apply bigStep_stepA_angelicSvc hrun hfetch
+  apply bigStep_stepA_angelicSvc (sRaw := sRaw) hrun hfetch (hmov := hmov) (hmovRaw := hmov)
   have hFind : Syscall.standardTable.find? (·.1 == SYS_CLOCK_GETTIME) =
       some (SYS_CLOCK_GETTIME, execClockGettimeRel) := rfl
   change Syscall.dispatch Syscall.standardTable sA sRaw
   unfold Syscall.dispatch
   rw [hnr, hFind]
-  dsimp only [execClockGettimeRel, AsmCore.execClockGettimeRel, arm64Args]
+  dsimp only [execClockGettimeRel, AsmCore.execClockGettimeRel, arm64Args, arm64Abi]
   have hNotGt : ¬ ((sA.readReg64 Reg.x0).truncate 32).toNat > 7 := Nat.not_lt.mpr hclk
-  simp only [hNotGt, ↓reduceIte, hcanW, Bool.not_true, Bool.false_eq_true]
+  have hVa : (sA.readReg64 Reg.x1).toNat + AsmCore.TIMESPEC_SIZE ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat := by
+    simpa [AsmCore.TIMESPEC_SIZE, USER_VA_LIMIT] using htpVa
+  simp only [hNotGt, hVa, decide_true, ↓reduceIte, hcanW, Bool.not_true, Bool.false_eq_true]
   exact ⟨ts, rfl⟩
 
 /-! ## 5. Ghost `peakA` Credit Sync (`AtomSep.physMem` Unlock) -/
@@ -518,15 +525,19 @@ private theorem os_execSveInst {OsExt VmExt : Type} [VmMeta VmExt]
     (op : SveInstr) (s : CpuState OsExt VmExt) :
     (execSveInst op s).os = s.os := by
   unfold execSveInst
-  cases h1 : Sve.execMemOrCtrl? op s with
-  | some s' => exact os_execSveMemOrCtrl? op s s' h1
-  | none =>
-    cases h2 : Sve.execArith? op s with
-    | some s' => exact os_execSveArith? op s s' h2
-    | none =>
-      cases h3 : Sve.execFp? op s with
-      | some s' => exact os_execSveFp? op s s' h3
-      | none => rfl
+  split
+  · rfl
+  · split
+    · rfl
+    · cases h1 : Sve.execMemOrCtrl? op s with
+      | some s' => exact os_execSveMemOrCtrl? op s s' h1
+      | none =>
+        cases h2 : Sve.execArith? op s with
+        | some s' => exact os_execSveArith? op s s' h2
+        | none =>
+          cases h3 : Sve.execFp? op s with
+          | some s' => exact os_execSveFp? op s s' h3
+          | none => rfl
 
 private theorem ite_os_eq {OsExt VmExt : Type} {c : Prop} [inst : Decidable c]
     {a b : CpuState OsExt VmExt} {o : OsExt}
@@ -546,9 +557,11 @@ public theorem execInstPure_os {OsExt VmExt : Type} [VmMeta VmExt]
   | sve op => exact os_execSveInst op s
   | simdElem op =>
     dsimp only [execInstPure]
-    with_reducible apply ite_bool_os_eq
+    split
     · rfl
-    · exact os_applySimdSatResult ..
+    · with_reducible apply ite_bool_os_eq
+      · rfl
+      · exact os_applySimdSatResult ..
   | simdScalar op =>
     dsimp only [execInstPure]
     with_reducible apply ite_bool_os_eq
@@ -604,24 +617,50 @@ public theorem execInstPure_os {OsExt VmExt : Type} [VmMeta VmExt]
       | exact os_applySimdSatResult ..
       | with_reducible apply ite_bool_os_eq
       | with_reducible apply ite_os_eq
-      | (simp only [CpuState.advancePC, CpuState.setMem, CpuState.setPState,
+      | (simp only [CpuState.advancePC, CpuState.setPState,
           CpuState.writeVReg128, os_writeReg64, os_writeReg]; rfl)
       | split)
 
+private theorem execInstCore_os {OsExt VmExt : Type} [VmMeta VmExt]
+    (inst : Instr) (s s' : CpuState OsExt VmExt)
+    (hRel : (execInstCore inst s).Rel s') : s'.os = s.os := by
+  unfold execInstCore at hRel
+  split at hRel
+  · dsimp only at hRel
+    split at hRel
+    · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; rfl
+    · split at hRel
+      · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; rfl
+      · dsimp only [ExecResult.Rel] at hRel; rcases hRel with ⟨_, rfl⟩; rfl
+  · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; exact execInstPure_os inst s
+
+private theorem execInst_os {OsExt VmExt : Type} [VmMeta VmExt]
+    (inst : Instr) (s s' : CpuState OsExt VmExt)
+    (hRel : (execInst inst s).Rel s') : s'.os = s.os := by
+  unfold execInst at hRel
+  split at hRel
+  · split at hRel
+    · dsimp only at hRel
+      exact execInstCore_os inst { s with sve := { s.sve with pendingMovprfx := none } } s' hRel
+    · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; rfl
+  · exact execInstCore_os inst s s' hRel
+
 /-- Trace monotonicity for any `Program.pureWithSvc svc` whose `svc` relation extends `s.trace`. -/
-public theorem traceMonotone_pureWithSvc {svc : Syscall.SyscallRel}
+public theorem traceMonotone_pureWithSvc {svc : Syscall.SyscallRel} {threading : ThreadingMode}
     (hSvc : ∀ s s', svc s s' → s.trace <+: s'.trace) :
-    TraceMonotone (Program.pureWithSvc svc) := by
+    TraceMonotone (Program.pureWithSvc svc threading) := by
   intro s s' hStep
   cases hStep with
-  | @exec inst _ _ _ =>
-      have hos : (execInstPure inst s).os = s.os := execInstPure_os inst s
-      show s.os.trace <+: (execInstPure inst s).os.trace
+  | exec _ _ _ hRel =>
+      have hos : s'.os = s.os := execInst_os _ s s' hRel
+      show s.os.trace <+: s'.os.trace
       rw [hos]
       exact List.prefix_refl _
-  | exec_svc _ _ hRel =>
-      rcases hRel with ⟨sRaw, _, hS, _, rfl⟩
+  | exec_svc _ _ _ hRel =>
+      rcases hRel with ⟨sRaw, _, hS, _, _, rfl⟩
       exact hSvc s sRaw hS
+  | exec_svc_movprfx _ _ _ =>
+      exact List.prefix_refl _
   | halt_unmapped _ _ =>
       exact List.prefix_refl _
 
@@ -691,6 +730,18 @@ private theorem tracePrefix_fsizeErr {os : LinuxOsState} {c1 : Prop} [Decidable 
       · cases h
   · cases h
 
+private theorem execEventfdRead_trace_eq (abi : AsmCore.SyscallAbi) (buf count fd : BitVec 64)
+    (desc : AsmCore.FdEntry) (efd : AsmCore.EventfdDesc) (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execEventfdRead abi buf count fd desc efd mem os).os.trace = os.trace := by
+  unfold AsmCore.execEventfdRead; dsimp only
+  repeat (first | rfl | split)
+
+private theorem execEventfdWrite_trace_eq (abi : AsmCore.SyscallAbi) (buf count fd : BitVec 64)
+    (desc : AsmCore.FdEntry) (efd : AsmCore.EventfdDesc) (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execEventfdWrite abi buf count fd desc efd mem os).os.trace = os.trace := by
+  unfold AsmCore.execEventfdWrite; dsimp only
+  repeat (first | rfl | split)
+
 private theorem execRead_trace_prefix_raw (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
     (mem : Memory) (os : LinuxOsState) :
     os.trace <+: (AsmCore.execRead abi args mem os).os.trace := by
@@ -704,8 +755,10 @@ private theorem execRead_trace_prefix_raw (abi : AsmCore.SyscallAbi) (args : Asm
     repeat (first
       | exact List.prefix_refl _
       | exact ⟨_, rfl⟩
+      | (rw [execEventfdRead_trace_eq]; exact List.prefix_refl _)
       | apply tracePrefix_ite
-      | (cases os.fs.stdinQueue; dsimp only))
+      | (cases os.fs.stdinQueue; dsimp only)
+      | (cases desc.kind; dsimp only))
 
 private theorem execWriteCommon_trace_prefix (useOffset : Bool)
     (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
@@ -714,26 +767,30 @@ private theorem execWriteCommon_trace_prefix (useOffset : Bool)
   unfold AsmCore.execWriteCommon
   dsimp only
   apply tracePrefix_ite; · exact List.prefix_refl _
-  cases os.fs.lookupFd (args.a0.truncate 32) with
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno _ | trap _ => exact List.prefix_refl _
   | ok p =>
-    rcases p with ⟨fd32, desc⟩
-    dsimp only
+    rcases p with ⟨fd32, slot, ofd⟩
+    dsimp only [AsmCore.FdEntry.ofSlotOfd]
     repeat (first
       | exact List.prefix_refl _
       | exact ⟨_, rfl⟩
+      | (rw [execEventfdWrite_trace_eq]; exact List.prefix_refl _)
       | apply tracePrefix_ite
-      | (cases os.fs.stdioKindOf _ _; dsimp only))
-    cases os.rlimits.rlimFsize with
-    | none =>
-        dsimp only
-        repeat (first | exact List.prefix_refl _ | exact ⟨_, rfl⟩ | apply tracePrefix_ite)
-    | some lim =>
-        dsimp only
-        split
-        · rename_i res hres
-          exact tracePrefix_ite_err hres (by rw [fsizeExceededResult_trace_eq]; exact List.prefix_refl _)
-        · repeat (first | exact List.prefix_refl _ | exact ⟨_, rfl⟩ | apply tracePrefix_ite)
+      | (cases os.fs.stdioKindOfSlot _ _ _; dsimp only)
+      | (cases os.fs.stdioOutputStream? _ _; dsimp only)
+      | (cases ofd.kind; dsimp only))
+    all_goals
+      cases os.rlimits.rlimFsize with
+      | none =>
+          dsimp only
+          repeat (first | exact List.prefix_refl _ | exact ⟨_, rfl⟩ | apply tracePrefix_ite)
+      | some lim =>
+          dsimp only
+          split
+          · rename_i res hres
+            exact tracePrefix_ite_err hres (by rw [fsizeExceededResult_trace_eq]; exact List.prefix_refl _)
+          · repeat (first | exact List.prefix_refl _ | exact ⟨_, rfl⟩ | apply tracePrefix_ite)
 
 private theorem execWrite_trace_prefix_raw (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
     (mem : Memory) (os : LinuxOsState) :
@@ -791,33 +848,44 @@ private theorem execRwvCommon_trace_prefix
     (mem : Memory) (os : LinuxOsState) :
     os.trace <+: (AsmCore.execRwvCommon step isRead abi args mem os).os.trace := by
   unfold AsmCore.execRwvCommon
-  cases hst : (step abi { args with a1 := 0#64, a2 := 0#64 } mem os).status <;>
-    simp only [hst]
+  dsimp only
+  apply tracePrefix_ite
   · repeat (apply tracePrefix_ite; · exact List.prefix_refl _)
     cases hR : AsmCore.readIovecs mem os args.a1 (BitVec.truncate 32 args.a2).toNat with
     | error r =>
-        dsimp only
-        rw [readIovecs_error_trace_eq mem os _ _ hR]
-        exact List.prefix_refl _
+      dsimp only
+      rw [readIovecs_error_trace_eq mem os _ _ hR]
+      exact List.prefix_refl _
     | ok segs =>
-        dsimp only
-        repeat (apply tracePrefix_ite; · exact List.prefix_refl _)
-        cases os.fs.lookupFd (args.a0.truncate 32) with
-        | errno _ | trap _ => exact List.prefix_refl _
-        | ok p =>
-          rcases p with ⟨_, desc⟩
+      dsimp only
+      repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite)
+  · cases hst : (step abi { args with a1 := 0#64, a2 := 0#64 } mem os).status <;>
+      dsimp only
+    · repeat (apply tracePrefix_ite; · exact List.prefix_refl _)
+      cases hR : AsmCore.readIovecs mem os args.a1 (BitVec.truncate 32 args.a2).toNat with
+      | error r =>
           dsimp only
-          apply tracePrefix_ite; · exact List.prefix_refl _
-          apply tracePrefix_ite
-          · cases os.rlimits.rlimFsize with
-            | none => exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
-            | some lim =>
-              dsimp only
-              apply tracePrefix_ite
-              · rw [fsizeExceededResult_trace_eq]; exact List.prefix_refl _
-              · exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
-          · exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
-  all_goals (simp only [AsmCore.SyscallResult.halt]; exact List.prefix_refl _)
+          rw [readIovecs_error_trace_eq mem os _ _ hR]
+          exact List.prefix_refl _
+      | ok segs =>
+          dsimp only
+          repeat (apply tracePrefix_ite; · exact List.prefix_refl _)
+          cases os.fs.lookupFd (args.a0.truncate 32) with
+          | errno _ | trap _ => exact List.prefix_refl _
+          | ok p =>
+            rcases p with ⟨_, desc⟩
+            dsimp only
+            apply tracePrefix_ite; · exact List.prefix_refl _
+            apply tracePrefix_ite
+            · cases os.rlimits.rlimFsize with
+              | none => exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
+              | some lim =>
+                dsimp only
+                apply tracePrefix_ite
+                · rw [fsizeExceededResult_trace_eq]; exact List.prefix_refl _
+                · exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
+            · exact execIovLoop_trace_prefix step hStep abi args mem os 0 _
+    all_goals (simp only [AsmCore.SyscallResult.halt]; exact List.prefix_refl _)
 
 private theorem execReadRel_trace_prefix {s s' : State} (h : execReadRel s s') :
     s.trace <+: s'.trace := by
@@ -842,7 +910,8 @@ public theorem traceMonotone_stdioCli : TraceMonotone Program.stdioCli := by
   apply traceMonotone_pureWithSvc
   apply traceMonotone_dispatch
   intro p hp s s' h
-  simp only [Syscall.stdioTable, List.mem_cons, List.not_mem_nil, or_false] at hp
+  simp only [Syscall.stdioTable, Arm64.liftTable, AsmCore.Syscall.stdioTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
   · exact execReadRel_trace_prefix h
   · rw [h]; exact execWrite_trace_prefix_raw arm64Abi (arm64Args s) s.mem s.os
@@ -1278,7 +1347,7 @@ private theorem execSocket_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.S
 private theorem execFchdir_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
     (mem : Memory) (os : LinuxOsState) :
     (AsmCore.execFchdir abi args mem os).os.trace = os.trace := by
-  unfold AsmCore.execFchdir; dsimp only
+  unfold AsmCore.execFchdir
   repeat (first | rfl | apply traceEq_ite | split)
 
 private theorem execFstat_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
@@ -1302,7 +1371,7 @@ private theorem execMunmap_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.S
 private theorem execMprotect_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
     (mem : Memory) (os : LinuxOsState) :
     (AsmCore.execMprotect abi args mem os).os.trace = os.trace := by
-  unfold AsmCore.execMprotect; dsimp only
+  unfold AsmCore.execMprotect AsmCore.execMprotectMapped; dsimp only
   repeat (first | rfl | apply traceEq_ite | (split; try dsimp only))
 
 private theorem execMadvise_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
@@ -1310,6 +1379,12 @@ private theorem execMadvise_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.
     (AsmCore.execMadvise abi args mem os).os.trace = os.trace := by
   unfold AsmCore.execMadvise; dsimp only
   repeat (first | rfl | apply traceEq_ite | (split; try dsimp only))
+
+private theorem execNewfstatat_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execNewfstatat abi args mem os).os.trace = os.trace := by
+  unfold AsmCore.execNewfstatat; dsimp only
+  repeat (first | rfl | apply traceEq_ite | (split; try dsimp only) | exact execFstat_trace_eq _ _ _ _)
 
 private theorem execMmapAt_trace_eq (mem : Memory) (os : LinuxOsState)
     (base : BitVec 64) (size : Nat) (prot : BitVec 64) (baseMem : Memory)
@@ -1326,6 +1401,26 @@ private theorem execMmapAt_trace_eq (mem : Memory) (os : LinuxOsState)
 private theorem rel_ite {c : Prop} [Decidable c] {P Q R : Prop}
     (hp : P → R) (hq : Q → R) : (if c then P else Q) → R := by
   intro h; split at h <;> first | exact hp h | exact hq h
+
+private theorem execMadviseRel_trace_eq {s s' : State}
+    (h : Arm64.liftRel AsmCore.execMadviseRel s s') : s'.trace = s.trace := by
+  dsimp only [Arm64.liftRel, AsmCore.execMadviseRel] at h
+  revert h
+  repeat (first
+    | (intro h; rw [h]; exact execMadvise_trace_eq _ _ _ _)
+    | (intro h; rw [h]; rfl)
+    | (refine rel_ite ?_ ?_)
+    | (refine fun h => Or.elim h ?_ ?_))
+
+private theorem execPrctlRel_trace_eq {s s' : State}
+    (h : Arm64.liftRel AsmCore.execPrctlRel s s') : s'.trace = s.trace := by
+  dsimp only [Arm64.liftRel, AsmCore.execPrctlRel] at h
+  revert h
+  repeat (first
+    | (intro h; rw [h]; rfl)
+    | (refine rel_ite ?_ ?_)
+    | (refine fun h => Or.elim h ?_ ?_)
+    | (intro h; split at h <;> revert h))
 
 private theorem execMmapRel_trace_eq {s s' : State} (h : execMmapRel s s') :
     s'.trace = s.trace := by
@@ -1399,7 +1494,7 @@ private theorem execGetrandomRel_trace_eq {s s' : State} (h : execGetrandomRel s
 
 private theorem execSchedGetaffinityRel_trace_eq {s s' : State} (h : execSchedGetaffinityRel s s') :
     s'.trace = s.trace := by
-  dsimp only [execSchedGetaffinityRel, AsmCore.execSchedGetaffinityRel] at h
+  dsimp only [execSchedGetaffinityRel, Arm64.liftRel, AsmCore.execSchedGetaffinityRel] at h
   revert h
   repeat (first
     | (intro h; rw [h]; rfl)
@@ -1517,7 +1612,55 @@ private theorem execShutdownRel_trace_eq {s s' : State} (h : execShutdownRel s s
     | (refine fun h => Or.elim h ?_ ?_)
     | (split; try dsimp only))
 
-/-- `Program.pureMem` (the full 57-syscall Linux AArch64 `Syscall.standard` table) is
+private theorem execEventfd2_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execEventfd2 abi args mem os).os.trace = os.trace := by
+  unfold AsmCore.execEventfd2; dsimp only
+  split
+  · rfl
+  · cases os.fs.allocFdFrom 0 <;> rfl
+
+private theorem execEpollCreate1_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execEpollCreate1 abi args mem os).os.trace = os.trace := by
+  unfold AsmCore.execEpollCreate1; dsimp only
+  split
+  · rfl
+  · cases os.fs.allocFdFrom 0 <;> rfl
+
+private theorem execEpollCtl_trace_eq (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    (AsmCore.execEpollCtl abi args mem os).os.trace = os.trace := by
+  unfold AsmCore.execEpollCtl; dsimp only
+  repeat (first | rfl | split)
+
+private theorem execEpollPwaitRel_trace_eq {s s' : State} (h : execEpollPwaitRel s s') :
+    s'.trace = s.trace := by
+  have hdel : ∀ {abi mem os ptr evs},
+      AsmCore.ValidEpollDelivery abi mem os ptr evs (fun r => s' = applySyscallResult s r) →
+      os = s.os → s'.trace = s.trace := by
+    intro abi mem os ptr evs hd hos
+    subst hos
+    unfold AsmCore.ValidEpollDelivery at hd
+    split at hd
+    · rw [hd]; rfl
+    · split at hd
+      · rw [hd]; rfl
+      · split at hd
+        · rw [hd]; rfl
+        · rw [hd]; rfl
+  dsimp only [execEpollPwaitRel, AsmCore.execEpollPwaitRel] at h
+  revert h
+  repeat (first
+    | (intro h; rw [h]; rfl)
+    | (intro h; rcases h with ⟨_, _, hd⟩; exact hdel hd rfl)
+    | (intro h; rcases h with ⟨_, _, _, hd⟩; exact hdel hd rfl)
+    | (intro h; rcases h with ⟨_, _, _, _, hd⟩; exact hdel hd rfl)
+    | (refine rel_ite ?_ ?_)
+    | (refine fun h => Or.elim h ?_ ?_)
+    | (split; try dsimp only))
+
+/-- `Program.pureMem` (the full 64-syscall Linux AArch64 `Syscall.standard` table) is
     trace-monotone. -/
 public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
   apply traceMonotone_pureWithSvc
@@ -1525,19 +1668,29 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
   intro p hp s s' h
   simp only [Syscall.standardTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
     Syscall.pollTable, Syscall.allocTable, Syscall.signalsTable, Syscall.timeTable,
-    Syscall.randomTable, Syscall.miscTable, Syscall.netTable,
+    Syscall.randomTable, Syscall.miscTable, Syscall.netTable, Syscall.eventpollTable,
+    Arm64.liftTable, AsmCore.Syscall.stdioTable, AsmCore.Syscall.fileIoOnlyTable,
+    AsmCore.Syscall.pollTable, AsmCore.Syscall.eventpollTable, AsmCore.Syscall.allocTable,
+    AsmCore.Syscall.signalsTable, AsmCore.Syscall.timeTable, AsmCore.Syscall.randomTable,
+    AsmCore.Syscall.miscTable, AsmCore.Syscall.netTable, AsmCore.Syscall.overrideEntry,
+    Arm64.arm64StdioNrs, Arm64.arm64FileIoNrs, Arm64.arm64PollNrs, Arm64.arm64EventpollNrs,
+    Arm64.arm64AllocNrs, Arm64.arm64SignalsNrs, Arm64.arm64TimeNrs, Arm64.arm64RandomNrs,
+    Arm64.arm64MiscNrs, Arm64.arm64NetNrs,
+    SYS_BRK, SYS_MUNMAP, SYS_MREMAP, SYS_MMAP, SYS_MPROTECT, SYS_MADVISE,
+    List.map_cons, List.map_nil, beq_self_eq_true, ↓reduceIte,
     List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with
     rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl |
+    rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl |
     rfl |
     rfl |
-    rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   -- stdioTable (6)
   · exact execReadRel_trace_prefix h
@@ -1546,7 +1699,7 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
   · rw [h]; exact execRwvCommon_trace_prefix AsmCore.execWrite execWrite_trace_prefix_raw false _ _ _ _
   · rw [h]; exact List.prefix_refl _
   · rw [h]; exact List.prefix_refl _
-  -- fileIoOnlyTable (25)
+  -- fileIoOnlyTable (26)
   · rw [h]; change s.os.trace <+: (AsmCore.execFcntl _ _ _ _).os.trace
     rw [execFcntl_trace_eq]; exact List.prefix_refl _
   · rw [h]; change s.os.trace <+: (AsmCore.execIoctl _ _ _ _).os.trace
@@ -1563,6 +1716,8 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
     rw [execLseek_trace_eq]; exact List.prefix_refl _
   · rw [execPread64Rel_trace_eq h]; exact List.prefix_refl _
   · rw [h]; exact execPwrite64_trace_prefix_raw arm64Abi (arm64Args s) s.mem s.os
+  · rw [h]; change s.os.trace <+: (AsmCore.execNewfstatat _ _ _ _).os.trace
+    rw [execNewfstatat_trace_eq]; exact List.prefix_refl _
   · rw [h]; change s.os.trace <+: (AsmCore.execFstat _ _ _ _).os.trace
     rw [execFstat_trace_eq]; exact List.prefix_refl _
   · rw [h]; change s.os.trace <+: (AsmCore.execFsync _ _ _ _).os.trace
@@ -1587,6 +1742,14 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
   · rw [h]; exact execOpenat2_trace_prefix arm64Abi (arm64Args s) s.mem s.os
   -- pollTable (1)
   · rw [execPpollRel_trace_eq h]; exact List.prefix_refl _
+  -- eventpollTable (4)
+  · rw [h]; change s.os.trace <+: (AsmCore.execEventfd2 _ _ _ _).os.trace
+    rw [execEventfd2_trace_eq]; exact List.prefix_refl _
+  · rw [h]; change s.os.trace <+: (AsmCore.execEpollCreate1 _ _ _ _).os.trace
+    rw [execEpollCreate1_trace_eq]; exact List.prefix_refl _
+  · rw [h]; change s.os.trace <+: (AsmCore.execEpollCtl _ _ _ _).os.trace
+    rw [execEpollCtl_trace_eq]; exact List.prefix_refl _
+  · rw [execEpollPwaitRel_trace_eq h]; exact List.prefix_refl _
   -- allocTable (6)
   · rw [h]; change s.os.trace <+: (AsmCore.execBrk _ _ _ _).os.trace
     rw [execBrk_trace_eq]; exact List.prefix_refl _
@@ -1600,23 +1763,23 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
       rw [execMprotect_trace_eq]; exact List.prefix_refl _
     · change s.os.trace <+: (AsmCore.execMprotect _ _ _ _).os.trace
       rw [execMprotect_trace_eq]; exact List.prefix_refl _
-  · rw [h]; change s.os.trace <+: (AsmCore.execMadvise _ _ _ _).os.trace
-    rw [execMadvise_trace_eq]; exact List.prefix_refl _
+  · rw [execMadviseRel_trace_eq h]; exact List.prefix_refl _
   -- signalsTable (5)
-  · rw [h]; unfold execTkill AsmCore.execTkill; dsimp only
+  · rw [h]; unfold AsmCore.execTkill; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite)
-  · rw [h]; unfold execTgkill AsmCore.execTgkill; dsimp only
+  · rw [h]; unfold AsmCore.execTgkill; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite)
-  · rw [h]; unfold execSigaltstack AsmCore.execSigaltstack; dsimp only
+  · rw [h]; unfold AsmCore.execSigaltstack; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite |
-      (simp only [AsmCore.SyscallResult.retVal, AsmCore.LinuxOsState.setSigAltStack, osTrace_ite, ite_self];
+      (simp only [AsmCore.SyscallResult.retVal, AsmCore.SyscallResult.trap,
+        AsmCore.LinuxOsState.setSigAltStack, osTrace_ite, ite_self];
        exact List.prefix_refl _))
-  · rw [h]; unfold execRtSigaction AsmCore.execRtSigaction; dsimp only
+  · rw [h]; unfold AsmCore.execRtSigaction; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite |
-      (simp only [AsmCore.SyscallResult.retVal, AsmCore.LinuxOsState.setSigAction,
-        AsmCore.LinuxOsState.setSigPending, osTrace_ite, ite_self];
+      (simp only [AsmCore.SyscallResult.retVal, AsmCore.SyscallResult.trap,
+        AsmCore.LinuxOsState.setSigAction, AsmCore.LinuxOsState.setSigPending, osTrace_ite, ite_self];
        exact List.prefix_refl _))
-  · rw [h]; unfold execRtSigprocmask AsmCore.execRtSigprocmask; dsimp only
+  · rw [h]; unfold AsmCore.execRtSigprocmask; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite |
       (simp only [AsmCore.SyscallResult.retVal,
         AsmCore.LinuxOsState.setSigMask, AsmCore.LinuxOsState.setSigPending, osTrace_ite, ite_self];
@@ -1625,11 +1788,13 @@ public theorem traceMonotone_pureMem : TraceMonotone Program.pureMem := by
   · rw [execClockGettimeRel_trace_eq h]; exact List.prefix_refl _
   -- randomTable (1)
   · rw [execGetrandomRel_trace_eq h]; exact List.prefix_refl _
-  -- miscTable (5)
+  -- miscTable (7)
   · rw [h]; exact List.prefix_refl _
-  · rw [h]; unfold execFutex AsmCore.execFutex; dsimp only
+  · rw [h]; unfold AsmCore.execFutex; dsimp only
     repeat (first | exact List.prefix_refl _ | apply tracePrefix_ite)
   · rw [execSchedGetaffinityRel_trace_eq h]; exact List.prefix_refl _
+  · rw [h]; exact List.prefix_refl _
+  · rw [execPrctlRel_trace_eq h]; exact List.prefix_refl _
   · rw [h]; exact List.prefix_refl _
   · rw [h]; exact List.prefix_refl _
   -- netTable (7)

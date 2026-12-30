@@ -12,7 +12,7 @@ use super::mach_cfg::{branch_target, ldst_reloc_matches_width};
 use super::state::{FnLiftState, to_db, ty_of_width};
 use super::{
     CalleeReg, FnBlockInHint, FnHints, FnMachCfg, FnMachInst, FrameLayout, Loc, RelocExpect,
-    SymVal,
+    SymVal, inst_clears_excl_mon_before,
 };
 use crate::atoms::RelocKind;
 use crate::cfg::IrTy;
@@ -99,6 +99,9 @@ impl FnLiftState {
     }
 
     fn lift_inst(&mut self, lay: &FrameLayout, mi: &FnMachInst) -> Result<()> {
+        if inst_clears_excl_mon_before(mi) {
+            self.excl_mon = None;
+        }
         match &mi.reloc {
             RelocExpect::Call26 {
                 sym_id,
@@ -504,9 +507,8 @@ impl FnLiftState {
                     rn,
                     rt,
                 } => self.lift_ldar_stlr(lay, sz, is_load, rn, rt),
-                Instr::Ldapr { sz, rn, rt } | Instr::Ldxr { sz, rn, rt, .. } => {
-                    self.lift_ldar_stlr(lay, sz, true, rn, rt)
-                }
+                Instr::Ldapr { sz, rn, rt } => self.lift_ldar_stlr(lay, sz, true, rn, rt),
+                Instr::Ldxr { sz, rn, rt, .. } => self.lift_ldxr(lay, sz, rn, rt),
                 Instr::Stxr { sz, rs, rn, rt, .. } => self.lift_stxr(lay, sz, rs, rn, rt),
                 Instr::AtomicRmw {
                     op,
@@ -935,6 +937,20 @@ impl FnLiftState {
             };
             ssa_ids.push(id);
         }
+        if let Some((dst_idx, w)) = bin.excl_mon {
+            match self.excl_mon {
+                Some((src_addr_id, w2))
+                    if w == w2 && ssa_ids.get(dst_idx).copied() == Some(src_addr_id) => {}
+                other => bail!(
+                    "edge to block {} exclMon mismatch: expected idx={} width={:?} (ssa={:?}), got {:?}",
+                    bid,
+                    dst_idx,
+                    w,
+                    ssa_ids.get(dst_idx),
+                    other
+                ),
+            }
+        }
         if bin.has_flags {
             let Some(fid) = self.flags else {
                 bail!("edge to block {} missing live flags", bid);
@@ -966,6 +982,15 @@ fn init_fn_block_state(
     lay: &FrameLayout,
     bin: &FnBlockInHint,
 ) -> Result<(FnLiftState, Vec<ParamTy>)> {
+    if let Some((idx, _)) = bin.excl_mon {
+        if idx >= bin.ssa_locs.len() {
+            bail!(
+                "FnBlockInHint exclMon index {} out of bounds (ssa_locs.len = {})",
+                idx,
+                bin.ssa_locs.len()
+            );
+        }
+    }
     let mut st = FnLiftState {
         sp_off: bin.sp_off,
         gpr: std::array::from_fn(|_| None),
@@ -976,6 +1001,7 @@ fn init_fn_block_state(
         flags: None,
         next_id: 0,
         ops: Vec::new(),
+        excl_mon: bin.excl_mon,
     };
     for (loc, sv) in &bin.sym_locs {
         if !sv.is_symbolic() || st.get_loc(*loc).is_some() {

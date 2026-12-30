@@ -43,7 +43,6 @@ public import ProofLib.Core.Sep.TacticsCore
 public import ProofLib.Core.IPM.CorePkg
 public import ProofLib.Core.Specs.AllocatorCore
 public import ProofLib.Core.Fulminate
-public import ProofLib.Core.Meta.Compat
 public import ProofLib.Core.VDec.IR.BV
 public import ProofLib.Core.VDec.IR.SimdPure
 public import ProofLib.Core.VDec.IR.Syntax

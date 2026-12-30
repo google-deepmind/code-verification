@@ -71,6 +71,8 @@ def evalVexScalarFp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SseScalarF
     (isSd : Bool) (dst src1 : XmmReg) (src2 : XmmRm) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: VEX scalar FP requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -111,6 +113,8 @@ def evalVexScalarFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (isSd : Bool)
     (dst src1 : XmmReg) (src2 : XmmRm) (imm : BitVec 8) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: vcmpss/vcmpsd requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
     let s1 := s.readXmm src1
@@ -139,6 +143,8 @@ def evalVexScalarCvt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : VexScalar
     (dst src1 : XmmReg) (src2 : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: vcvtss2sd/vcvtsd2ss requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -169,6 +175,8 @@ def evalVexCvtGpToFp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (isSd : Bool) (
     (dst src1 : XmmReg) (src2 : RmOperand) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: vcvtsi2ss/sd requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -192,6 +200,8 @@ def evalVexPackedFp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth) (
     (fpW : SsePackedFpWidth) (dst src1 : XmmReg) (src2 : XmmRm) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: VEX packed FP requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -216,6 +226,8 @@ def evalVexPackedFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth
     (fpW : SsePackedFpWidth) (dst src1 : XmmReg) (src2 : XmmRm) (imm : BitVec 8) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: vcmpps/vcmppd requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
     match readVecRm s w.is256 false src2 insnLen with
@@ -244,6 +256,8 @@ def evalVexCvt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth) (op : 
     (dst : XmmReg) (src : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: VEX packed cvt requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -358,6 +372,8 @@ def evalVexRound {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth) (kin
     (dst src1 : XmmReg) (src2 : XmmRm) (imm : BitVec 8) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.avxEnabled then EvalResult.fault s "#UD: vround* requires AVX"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let (rm, suppressPE) := roundImmControl s.mxcsr imm
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -398,6 +414,8 @@ def evalVcvtph2ps {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth)
     EvalResult OsExt VmExt :=
   if !(s.cpu.avxEnabled && s.cpu.f16c) then
     EvalResult.fault s "#UD: vcvtph2ps requires AVX and F16C"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
     let cvt4 (v64 : BitVec 64) : BitVec 128 × BitVec 32 :=
@@ -428,6 +446,8 @@ def evalVcvtps2ph {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !(s.cpu.avxEnabled && s.cpu.f16c) then
     EvalResult.fault s "#UD: vcvtps2ph requires AVX and F16C"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := if imm.getLsbD 2 then FpRoundMode.ofMxcsr s.mxcsr else FpRoundMode.ofBits2 (imm.toNat % 4)
     let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -489,6 +509,8 @@ def evalVexFma {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (kind : FmaKind) (ord
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !(s.cpu.avxEnabled && s.cpu.fma) then
     EvalResult.fault s "#UD: FMA3 requires AVX and FMA"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let rm := FpRoundMode.ofMxcsr s.mxcsr
     let nextRip := s.rip + BitVec.ofNat 64 insnLen

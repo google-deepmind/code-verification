@@ -485,7 +485,8 @@ private theorem lowerSoundWith_dead_l2 {onExit : ProcessOutcome → Prop}
     (hTailA : hints.tailAllocCallees = [] := by decide)
     (hIndE : hints.indCalleesExt = [] := by decide)
     (hTailI : hints.tailAllocIndCallees = [] := by decide)
-    (hJt : hints.jumpTablesExt = [] := by decide) :
+    (hJt : hints.jumpTablesExt = [] := by decide)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true := by decide +kernel) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (ProofLib.Arm64.V4.FrameChunksAbLayout hints.frameSize hints.chunks) (raiseL2 l1) := by
@@ -506,6 +507,7 @@ private theorem lowerSoundWith_dead_l2 {onExit : ProcessOutcome → Prop}
     (by rw [hIndE]; intro _ h; cases h)
     hTailI
     (by rw [hJt]; intro _ h; cases h)
+    (hNoStxr := hNoStxr)
   have hPers : arm64V4Arch.logic.Persistent emp := (inferInstance : SepPersistent emp)
   have hRef : ProofLib.V4.FnRefinesTerm arm64V4Arch .erased emp hPers (raiseL2 l1) l1 :=
     ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased emp hPers l1 {}

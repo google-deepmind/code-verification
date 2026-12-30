@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2InvNttPure
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh
+import LibsignalBinary.Proofs.Common.FastSep
 meta import Lean
 
 /-!
@@ -66,6 +67,8 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (PolyBounded16
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (lane16_simdAdd8h lane16_simdMul8h lane16_simdSqdmulh8h lane16_simdSshr8h lane16_simdSub8h simdAdd8h simdCmltZero8h simdExt16b simdMla8h simdMul8h simdSli2d simdSli4s simdSmlal4s simdSmull4s simdSqdmulh4s simdSqdmulh8h simdSshr8h simdSub8h simdTrn1_4s simdTrn1_8h simdTrn2_4s simdTrn2_8h)
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768V5ReencU
+
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4
 open ProofLib.Core.V5 ProofLib.Arm64.V5
@@ -677,15 +680,509 @@ private meta def reduceSymBuf (e : Expr) : MetaM Expr := do
 
 end BufSimTactics
 
-/-- Evaluate `stepMlKemOpsFast ...` by WHNF and bind `senvName`, `sbufsName`, and
-    `hName : lhs = some (senvName, sbufsName)` proved by `rfl`. -/
+/-! ### Kernel-fast 8-wide chunked `stepMlKemOpsCE` & `evalDecapsRaw` -/
+
+private inductive DChunk8 (α : Type) where
+  | mk (a0 a1 a2 a3 a4 a5 a6 a7 : α)
+
+private inductive DChunkEnv (α : Type) where
+  | c0 (rest : List (DChunk8 α))
+  | c1 (a0 : α) (rest : List (DChunk8 α))
+  | c2 (a0 a1 : α) (rest : List (DChunk8 α))
+  | c3 (a0 a1 a2 : α) (rest : List (DChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (rest : List (DChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (rest : List (DChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (rest : List (DChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (rest : List (DChunk8 α))
+
+private def dChunk8Get {α : Type} (c : DChunk8 α) (r : Nat) : α :=
+  match c with
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 =>
+    match r with
+    | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3
+    | 4 => a4 | 5 => a5 | 6 => a6 | _ => a7
+
+private def dChunk8ToList {α : Type} : DChunk8 α → List α
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 => [a0, a1, a2, a3, a4, a5, a6, a7]
+
+private def dChunkGetFrom {α : Type} (cs : List (DChunk8 α)) (k : Nat) (dflt : α) : α :=
+  match cs[k / 8]? with
+  | some c => dChunk8Get c (k % 8)
+  | none => dflt
+
+private def dEnvGet {α : Type} (e : DChunkEnv α) (v : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 cs => dChunkGetFrom cs v dflt
+  | .c1 a0 cs => match v with | 0 => a0 | v' + 1 => dChunkGetFrom cs v' dflt
+  | .c2 a0 a1 cs => match v with | 0 => a0 | 1 => a1 | v' + 2 => dChunkGetFrom cs v' dflt
+  | .c3 a0 a1 a2 cs => match v with | 0 => a0 | 1 => a1 | 2 => a2 | v' + 3 => dChunkGetFrom cs v' dflt
+  | .c4 a0 a1 a2 a3 cs => match v with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | v' + 4 => dChunkGetFrom cs v' dflt
+  | .c5 a0 a1 a2 a3 a4 cs => match v with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | v' + 5 => dChunkGetFrom cs v' dflt
+  | .c6 a0 a1 a2 a3 a4 a5 cs => match v with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | v' + 6 => dChunkGetFrom cs v' dflt
+  | .c7 a0 a1 a2 a3 a4 a5 a6 cs => match v with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | v' + 7 => dChunkGetFrom cs v' dflt
+
+private def dEnvPush {α : Type} (e : DChunkEnv α) (x : α) : DChunkEnv α :=
+  match e with
+  | .c0 cs => .c1 x cs
+  | .c1 a0 cs => .c2 x a0 cs
+  | .c2 a0 a1 cs => .c3 x a0 a1 cs
+  | .c3 a0 a1 a2 cs => .c4 x a0 a1 a2 cs
+  | .c4 a0 a1 a2 a3 cs => .c5 x a0 a1 a2 a3 cs
+  | .c5 a0 a1 a2 a3 a4 cs => .c6 x a0 a1 a2 a3 a4 cs
+  | .c6 a0 a1 a2 a3 a4 a5 cs => .c7 x a0 a1 a2 a3 a4 a5 cs
+  | .c7 a0 a1 a2 a3 a4 a5 a6 cs => .c0 (.mk x a0 a1 a2 a3 a4 a5 a6 :: cs)
+
+private def dEnvPushOuts (e : DChunkEnv SymVal) : List Val → DChunkEnv SymVal
+  | [] => e
+  | [v] => dEnvPush e (.val v)
+  | v :: vs => dEnvPushOuts (dEnvPush e (.val v)) vs
+
+private def dEnvOfListAux {α : Type} : List α → DChunkEnv α → DChunkEnv α
+  | [], acc => acc
+  | x :: xs, acc => dEnvOfListAux xs (dEnvPush acc x)
+
+private def dEnvOfList {α : Type} (l : List α) : DChunkEnv α :=
+  dEnvOfListAux l.reverse (.c0 [])
+
+private def dChunksToList {α : Type} : List (DChunk8 α) → List α
+  | [] => []
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 :: rest => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: dChunksToList rest
+
+private def dEnvToList {α : Type} : DChunkEnv α → List α
+  | .c0 cs => dChunksToList cs
+  | .c1 a0 cs => a0 :: dChunksToList cs
+  | .c2 a0 a1 cs => a0 :: a1 :: dChunksToList cs
+  | .c3 a0 a1 a2 cs => a0 :: a1 :: a2 :: dChunksToList cs
+  | .c4 a0 a1 a2 a3 cs => a0 :: a1 :: a2 :: a3 :: dChunksToList cs
+  | .c5 a0 a1 a2 a3 a4 cs => a0 :: a1 :: a2 :: a3 :: a4 :: dChunksToList cs
+  | .c6 a0 a1 a2 a3 a4 a5 cs => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: dChunksToList cs
+  | .c7 a0 a1 a2 a3 a4 a5 a6 cs => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: dChunksToList cs
+
+private theorem dEnvToList_push {α : Type} (e : DChunkEnv α) (x : α) :
+    dEnvToList (dEnvPush e x) = x :: dEnvToList e := by
+  cases e <;> rfl
+
+private theorem dEnvToList_pushOuts :
+    ∀ (outs : List Val) (e : DChunkEnv SymVal),
+      dEnvToList (dEnvPushOuts e outs) = outs.reverse.map .val ++ dEnvToList e
+  | [], _ => rfl
+  | [v], e => by simp [dEnvPushOuts, dEnvToList_push]
+  | v :: v2 :: vs, e => by
+      simp only [dEnvPushOuts, dEnvToList_pushOuts (v2 :: vs), dEnvToList_push,
+        List.reverse_cons, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+        List.cons_append, List.nil_append]
+
+private theorem dEnvToList_ofListAux {α : Type} :
+    ∀ (l : List α) (acc : DChunkEnv α),
+      dEnvToList (dEnvOfListAux l acc) = l.reverse ++ dEnvToList acc
+  | [], _ => rfl
+  | x :: xs, acc => by
+      simp only [dEnvOfListAux, dEnvToList_ofListAux xs, dEnvToList_push,
+        List.reverse_cons, List.append_assoc, List.singleton_append]
+
+private theorem dEnvToList_ofList {α : Type} (l : List α) : dEnvToList (dEnvOfList l) = l := by
+  unfold dEnvOfList; rw [dEnvToList_ofListAux]; simp [dEnvToList, dChunksToList]
+
+private theorem dChunkGetFrom_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (DChunk8 α)) (k : Nat),
+      dChunkGetFrom cs k dflt = (dChunksToList cs).getD k dflt
+  | [], k => by simp [dChunkGetFrom, dChunksToList]
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 :: rest, k => by
+      simp only [dChunkGetFrom, dChunksToList]
+      by_cases h : k < 8
+      · have hDiv : k / 8 = 0 := Nat.div_eq_of_lt h
+        have hMod : k % 8 = k := Nat.mod_eq_of_lt h
+        rw [hDiv, hMod]
+        match k with
+        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => rfl
+        | _ + 8 => omega
+      · have hDiv : k / 8 = (k - 8) / 8 + 1 := by omega
+        have hMod : k % 8 = (k - 8) % 8 := by omega
+        rw [hDiv, hMod, List.getElem?_cons_succ]
+        have ih := dChunkGetFrom_eq dflt rest (k - 8)
+        simp only [dChunkGetFrom] at ih
+        rw [ih]
+        have hGt : 8 ≤ k := by omega
+        simp only [List.getD_eq_getElem?_getD]
+        match k, hGt with
+        | k' + 8, _ => simp [List.getElem?_cons_succ]
+
+private theorem dEnvGet_eq {α : Type} (e : DChunkEnv α) (v : Nat) (dflt : α) :
+    dEnvGet e v dflt = (dEnvToList e).getD v dflt := by
+  cases e with
+  | c0 cs => exact dChunkGetFrom_eq dflt cs v
+  | c1 a0 cs => rcases v with _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c2 a0 a1 cs => rcases v with _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c3 a0 a1 a2 cs => rcases v with _ | _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c4 a0 a1 a2 a3 cs => rcases v with _ | _ | _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c5 a0 a1 a2 a3 a4 cs => rcases v with _ | _ | _ | _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c6 a0 a1 a2 a3 a4 a5 cs => rcases v with _ | _ | _ | _ | _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+  | c7 a0 a1 a2 a3 a4 a5 a6 cs => rcases v with _ | _ | _ | _ | _ | _ | _ | v' <;> first | rfl | exact dChunkGetFrom_eq dflt cs v'
+
+private def dSymEnvGet (e : DChunkEnv SymVal) (v : VarId) : SymVal :=
+  dEnvGet e v (.val (.int .w64 0#64))
+
+private theorem dSymEnvGet_eq (e : DChunkEnv SymVal) (v : VarId) :
+    dSymEnvGet e v = symEnvGet (dEnvToList e) v :=
+  dEnvGet_eq e v (.val (.int .w64 0#64))
+
+private def filterNeKey {α : Type} (key : Nat) : List (Nat × α) → List (Nat × α)
+  | [] => []
+  | (k, v) :: rest => if Nat.beq k key then filterNeKey key rest else (k, v) :: filterNeKey key rest
+
+private theorem filterNeKey_eq {α : Type} (key : Nat) :
+    ∀ xs : List (Nat × α), filterNeKey key xs = xs.filter (fun p => !Nat.beq p.1 key)
+  | [] => rfl
+  | (k, v) :: rest => by
+      simp only [filterNeKey, List.filter_cons]
+      cases Nat.beq k key <;> simp [filterNeKey_eq key rest]
+
+private def symBufStoreCE (sb : SymBuf) (w : MemW) (off : Nat) (sval : SymVal) : Option SymBuf :=
+  if MlKemV5BufSim.isDfracFull sb.dq && Nat.ble (off + w.bytes) sb.len then
+    match w, sval with
+    | .w128, .val (.v128 v) =>
+        if Nat.beq (off % 16) 0 then
+          let c8 := match sb.cache8 with | [] => [] | _ => sb.cache8.filter (fun p => MlKemV5BufSim.disjointRange p.1 8 off 16)
+          some (SymBuf.mk sb.base sb.len sb.dq none sb.chunk16 ((off, v) :: filterNeKey off sb.cache16) c8)
+        else
+          some (SymBuf.mk sb.base sb.len sb.dq none none
+            (sb.cache16.filter (fun p => MlKemV5BufSim.disjointRange p.1 16 off 16))
+            (sb.cache8.filter (fun p => MlKemV5BufSim.disjointRange p.1 8 off 16)))
+    | .w64, .val (.int .w64 v) =>
+        if Nat.beq (off % 8) 0 then
+          some (SymBuf.mk sb.base sb.len sb.dq none none
+            (sb.cache16.filter (fun p => MlKemV5BufSim.disjointRange p.1 16 off 8))
+            ((off, v) :: filterNeKey off sb.cache8))
+        else
+          some (SymBuf.mk sb.base sb.len sb.dq none none
+            (sb.cache16.filter (fun p => MlKemV5BufSim.disjointRange p.1 16 off 8))
+            (sb.cache8.filter (fun p => MlKemV5BufSim.disjointRange p.1 8 off 8)))
+    | _, _ =>
+        some (SymBuf.mk sb.base sb.len sb.dq none none
+          (sb.cache16.filter (fun p => MlKemV5BufSim.disjointRange p.1 16 off w.bytes))
+          (sb.cache8.filter (fun p => MlKemV5BufSim.disjointRange p.1 8 off w.bytes)))
+  else none
+
+private theorem symBufStoreCE_eq (sb : SymBuf) (w : MemW) (off : Nat) (sval : SymVal) :
+    symBufStoreCE sb w off sval = MlKemV5BufSim.symBufStore sb w off sval := by
+  rcases sb with ⟨base, len, dq, cb, ch, c16, c8⟩
+  unfold symBufStoreCE MlKemV5BufSim.symBufStore
+  cases MlKemV5BufSim.isDfracFull dq && Nat.ble (off + w.bytes) len with
+  | false => rfl
+  | true =>
+      simp only [↓reduceIte, filterNeKey_eq]
+      cases w with
+      | w128 =>
+          cases sval with
+          | val v =>
+              cases v with
+              | v128 _ => by_cases h16 : Nat.beq (off % 16) 0 = true <;> cases c8 <;> simp [h16, MemW.bytes]
+              | _ => rfl
+          | _ => rfl
+      | w64 =>
+          cases sval with
+          | val v =>
+              cases v with
+              | int iw _ => cases iw <;> rfl
+              | _ => rfl
+          | _ => rfl
+      | w8 | w16 | w32 => rfl
+
+private def evalDecapsRaw (id : RawId) (ins : List Val) : Option (List Val) :=
+  if Nat.ble 0x0830 id then
+    if Nat.ble 0x1440 id then
+      match id with
+      | 0x1441 => match ins with | [.int .w64 xn] => some [.v128 (dup4x32 (xn.truncate 32))] | _ => none
+      | 0x1463 => match ins with | [.v128 vd, .int .w64 xn] => some [.v128 (Ntt768SimdBase.simdIns16 vd 1 (xn.truncate 16))] | _ => none
+      | 0x14a3 => match ins with | [.v128 vd, .int .w64 xn] => some [.v128 (Ntt768SimdBase.simdIns16 vd 2 (xn.truncate 16))] | _ => none
+      | 0x14e3 => match ins with | [.v128 vd, .int .w64 xn] => some [.v128 (Ntt768SimdBase.simdIns16 vd 3 (xn.truncate 16))] | _ => none
+      | 0x62a0 => match ins with | [.v128 vn] => some [.v128 (simdSshr8h vn 11)] | _ => none
+      | 0x63e0 => match ins with | [.v128 vn] => some [.v128 (simdSshr8h vn 1)] | _ => none
+      | 0x648a => match ins with | [.v128 vn] => some [.v128 (simdShl4s vn 4)] | _ => none
+      | 0x654a => match ins with | [.v128 vn] => some [.v128 (simdShl4s vn 10)] | _ => none
+      | 0x754a => match ins with | [.v128 vd, .v128 vn] => some [.v128 (simdSli4s vd vn 10)] | _ => none
+      | 0x7680 => match ins with | [.v128 vn] => some [.v128 (simdUshr4s vn 12)] | _ => none
+      | 0x76c0 => match ins with | [.v128 vn] => some [.v128 (simdUshr4s vn 10)] | _ => none
+      | 0x7780 => match ins with | [.v128 vn] => some [.v128 (simdUshr4s vn 4)] | _ => none
+      | 0x7a8a => match ins with | [.v128 vd, .v128 vn] => some [.v128 (simdSli2d vd vn 20)] | _ => none
+      | _ => MlKemV5BufSim.evalMlKemRaw id ins
+    else
+      match id with
+      | 0x0832 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdTrn1_4s vn vm)] | _ => none
+      | 0x0836 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdTrn2_4s vn vm)] | _ => none
+      | 0x0858 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdExt16b vn vm 8)] | _ => none
+      | 0x0918 => match ins with | [.v128 vd, .v128 vn, .v128 vm] => some [.v128 (simdSmlal4s false vd vn vm)] | _ => none
+      | 0x091c => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdSmull4s false vn vm)] | _ => none
+      | 0x0998 => match ins with | [.v128 vd, .v128 vn, .v128 vm] => some [.v128 (simdSmlal4s true vd vn vm)] | _ => none
+      | 0x099c => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdSmull4s true vn vm)] | _ => none
+      | 0x1421 => match ins with | [.int .w64 xn] => some [.v128 (dup8x16 (xn.truncate 16))] | _ => none
+      | _ => MlKemV5BufSim.evalMlKemRaw id ins
+  else
+    match id with
+    | 0x0330 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdAdd8h vn vm)] | _ => none
+    | 0x0332 => match ins with | [.v128 vd, .v128 vn, .v128 vm] => some [.v128 (simdMla8h vd vn vm)] | _ => none
+    | 0x0333 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdMul8h vn vm)] | _ => none
+    | 0x0336 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdSqdmulh8h vn vm)] | _ => none
+    | 0x0350 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdAdd4s vn vm)] | _ => none
+    | 0x0356 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdSqdmulh4s vn vm)] | _ => none
+    | 0x03b0 => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdSub8h vn vm)] | _ => none
+    | 0x052a => match ins with | [.v128 vn] => some [.v128 (simdCmltZero8h vn)] | _ => none
+    | 0x082a => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdTrn1_8h vn vm)] | _ => none
+    | 0x082e => match ins with | [.v128 vn, .v128 vm] => some [.v128 (simdTrn2_8h vn vm)] | _ => none
+    | _ => MlKemV5BufSim.evalMlKemRaw id ins
+
+private theorem evalDecapsRaw_eq (id : RawId) (ins : List Val) :
+    evalDecapsRaw id ins = MlKemV5BufSim.evalMlKemRaw id ins := by
+  unfold evalDecapsRaw
+  split
+  · split <;> split <;> rfl
+  · split <;> rfl
+
+private def extractValsCE (e : DChunkEnv SymVal) : List VarId → Option (List Val)
+  | [] => some []
+  | v :: vs =>
+      match dSymEnvGet e v with
+      | .val x => match extractValsCE e vs with | some xs => some (x :: xs) | none => none
+      | _ => none
+
+private theorem extractValsCE_eq (e : DChunkEnv SymVal) :
+    ∀ vs : List VarId, extractValsCE e vs = MlKemV5BufSim.extractVals (vs.map (symEnvGet (dEnvToList e)))
+  | [] => rfl
+  | v :: vs => by
+      simp only [extractValsCE, List.map_cons, dSymEnvGet_eq, extractValsCE_eq e vs]
+      cases symEnvGet (dEnvToList e) v with
+      | val x =>
+          simp only [MlKemV5BufSim.extractVals]
+          cases MlKemV5BufSim.extractVals (vs.map (symEnvGet (dEnvToList e))) <;> rfl
+      | _ => rfl
+
+private def dStrictList {α β : Type} : List α → (List α → β) → β
+  | [], k => k []
+  | x :: xs, k => dStrictList xs fun xs' => k (x :: xs')
+
+private theorem dStrictList_eq {α β : Type} (l : List α) (k : List α → β) :
+    dStrictList l k = k l := by
+  induction l generalizing k with | nil => rfl | cons x xs ih => exact ih (fun xs' => k (x :: xs'))
+
+private def dStrictEnvTop {β : Type} (e : DChunkEnv SymVal) (k : DChunkEnv SymVal → β) : β :=
+  match e with
+  | .c0 cs => k (.c0 cs)
+  | .c1 a0 cs => k (.c1 a0 cs)
+  | .c2 a0 a1 cs => k (.c2 a0 a1 cs)
+  | .c3 a0 a1 a2 cs => k (.c3 a0 a1 a2 cs)
+  | .c4 a0 a1 a2 a3 cs => k (.c4 a0 a1 a2 a3 cs)
+  | .c5 a0 a1 a2 a3 a4 cs => k (.c5 a0 a1 a2 a3 a4 cs)
+  | .c6 a0 a1 a2 a3 a4 a5 cs => k (.c6 a0 a1 a2 a3 a4 a5 cs)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 cs => k (.c7 a0 a1 a2 a3 a4 a5 a6 cs)
+
+private theorem dStrictEnvTop_eq {β : Type} (e : DChunkEnv SymVal) (k : DChunkEnv SymVal → β) :
+    dStrictEnvTop e k = k e := by
+  cases e <;> rfl
+
+private def dStrictSymBuf {β : Type} (sb : SymBuf) (k : SymBuf → β) : β :=
+  match sb with
+  | ⟨base, len, dq, cb, ch, c16, c8⟩ =>
+      dStrictList c16 fun c16' => dStrictList c8 fun c8' =>
+        k ⟨base, len, dq, cb, ch, c16', c8'⟩
+
+private def dStrictSymBufs {β : Type} : List SymBuf → (List SymBuf → β) → β
+  | [], k => k []
+  | sb :: rest, k => dStrictSymBuf sb fun sb' => dStrictSymBufs rest fun rest' => k (sb' :: rest')
+
+private theorem dStrictSymBuf_eq {β : Type} (sb : SymBuf) (k : SymBuf → β) :
+    dStrictSymBuf sb k = k sb := by
+  cases sb; simp [dStrictSymBuf, dStrictList_eq]
+
+private theorem dStrictSymBufs_eq {β : Type} (sbufs : List SymBuf) (k : List SymBuf → β) :
+    dStrictSymBufs sbufs k = k sbufs := by
+  induction sbufs generalizing k with
+  | nil => rfl
+  | cons _ _ ih => dsimp only [dStrictSymBufs]; rw [dStrictSymBuf_eq, ih]
+
+private def stepMlKemOpCE (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (op : Op) (e : DChunkEnv SymVal) (sbufs : List SymBuf) :
+    Option (DChunkEnv SymVal × List SymBuf) :=
+  match op with
+  | .pure p argVars =>
+      match MlKemV5BufSim.stepMlKemPure symMap allocaMap p (argVars.map (dSymEnvGet e)) with
+      | some sv => some (dEnvPush e sv, sbufs)
+      | none => none
+  | .assert condVar =>
+      match dSymEnvGet e condVar with
+      | .val (.bool true) => some (e, sbufs)
+      | _ => none
+  | .isaRaw id argVars =>
+      match extractValsCE e argVars with
+      | some vals =>
+          match evalDecapsRaw id vals with
+          | some outs => some (dEnvPushOuts e outs, sbufs)
+          | none => none
+      | none => none
+  | .load w addrVar =>
+      match dSymEnvGet e addrVar with
+      | .ptr i off =>
+          match sbufs[i]? with
+          | some sb =>
+              match MlKemV5BufSim.symBufLoad sb w off with
+              | some v => some (dEnvPush e (.val v), sbufs)
+              | none => none
+          | none => none
+      | _ => none
+  | .store w addrVar valVar =>
+      match dSymEnvGet e addrVar with
+      | .ptr i off =>
+          match sbufs[i]? with
+          | some sb =>
+              match symBufStoreCE sb w off (dSymEnvGet e valVar) with
+              | some sb' => some (e, sbufs.set i sb')
+              | none => none
+          | none => none
+      | _ => none
+  | _ => none
+
+private def stepMlKemOpsCE (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (ops : List Op) (e : DChunkEnv SymVal) (sbufs : List SymBuf) :
+    Option (DChunkEnv SymVal × List SymBuf) :=
+  match ops with
+  | [] => some (e, sbufs)
+  | op :: rest =>
+      match stepMlKemOpCE symMap allocaMap op e sbufs with
+      | none => none
+      | some (e', sbufs') =>
+          match op with
+          | .store _ _ _ => dStrictSymBufs sbufs' fun sbufs'' => stepMlKemOpsCE symMap allocaMap rest e' sbufs''
+          | _ => dStrictEnvTop e' fun e'' => stepMlKemOpsCE symMap allocaMap rest e'' sbufs'
+termination_by structural ops
+
+private theorem stepMlKemOpCE_eq (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (op : Op) (e : DChunkEnv SymVal) (sbufs : List SymBuf) :
+    match stepMlKemOpCE symMap allocaMap op e sbufs,
+          MlKemV5BufSim.stepMlKemOp symMap allocaMap op (dEnvToList e) sbufs with
+    | none, none => True
+    | some (e1, b1), some (l2, b2) => dEnvToList e1 = l2 ∧ b1 = b2
+    | _, _ => False := by
+  have hMap : ∀ vs : List VarId, vs.map (dSymEnvGet e) = vs.map (symEnvGet (dEnvToList e)) :=
+    fun vs => List.map_congr_left fun v _ => dSymEnvGet_eq e v
+  cases op with
+  | pure p argVars =>
+      simp only [stepMlKemOpCE, MlKemV5BufSim.stepMlKemOp, hMap]
+      cases MlKemV5BufSim.stepMlKemPure symMap allocaMap p (argVars.map (symEnvGet (dEnvToList e))) with
+      | none => trivial
+      | some sv => exact ⟨dEnvToList_push e sv, rfl⟩
+  | assert condVar =>
+      simp only [stepMlKemOpCE, MlKemV5BufSim.stepMlKemOp, dSymEnvGet_eq]
+      cases symEnvGet (dEnvToList e) condVar with
+      | val v =>
+          cases v with
+          | bool b => cases b with | true => exact ⟨rfl, rfl⟩ | false => trivial
+          | int _ _ | v128 _ => trivial
+      | _ => trivial
+  | isaRaw id argVars =>
+      simp only [stepMlKemOpCE, MlKemV5BufSim.stepMlKemOp, extractValsCE_eq, evalDecapsRaw_eq]
+      cases MlKemV5BufSim.extractVals (argVars.map (symEnvGet (dEnvToList e))) with
+      | none => trivial
+      | some vals =>
+          simp only [Option.bind_some]
+          cases MlKemV5BufSim.evalMlKemRaw id vals with
+          | none => trivial
+          | some outs => exact ⟨dEnvToList_pushOuts outs e, rfl⟩
+  | load w addrVar =>
+      simp only [stepMlKemOpCE, MlKemV5BufSim.stepMlKemOp, dSymEnvGet_eq]
+      cases symEnvGet (dEnvToList e) addrVar with
+      | ptr i off =>
+          cases hS : sbufs[i]? with
+          | none => simp only [hS]; trivial
+          | some sb =>
+              simp only [hS, Option.bind_some]
+              cases hL : MlKemV5BufSim.symBufLoad sb w off with
+              | none => trivial
+              | some v => exact ⟨dEnvToList_push e (.val v), rfl⟩
+      | _ => trivial
+  | store w addrVar valVar =>
+      simp only [stepMlKemOpCE, MlKemV5BufSim.stepMlKemOp, dSymEnvGet_eq]
+      cases symEnvGet (dEnvToList e) addrVar with
+      | ptr i off =>
+          cases hS : sbufs[i]? with
+          | none => simp only [hS]; trivial
+          | some sb =>
+              simp only [hS, Option.bind_some, symBufStoreCE_eq]
+              cases hSt : MlKemV5BufSim.symBufStore sb w off (symEnvGet (dEnvToList e) valVar) with
+              | none => trivial
+              | some sb' => exact ⟨rfl, rfl⟩
+      | _ => trivial
+  | _ => trivial
+
+private theorem stepMlKemOpsCE_eq (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    ∀ (ops : List Op) (e : DChunkEnv SymVal) (sbufs : List SymBuf),
+      match stepMlKemOpsCE symMap allocaMap ops e sbufs,
+            MlKemV5BufSim.stepMlKemOps symMap allocaMap ops (dEnvToList e) sbufs with
+      | none, none => True
+      | some (e1, b1), some (l2, b2) => dEnvToList e1 = l2 ∧ b1 = b2
+      | _, _ => False
+  | [], _, _ => ⟨rfl, rfl⟩
+  | op :: rest, e, sbufs => by
+      simp only [stepMlKemOpsCE, MlKemV5BufSim.stepMlKemOps]
+      have h1 := stepMlKemOpCE_eq symMap allocaMap op e sbufs
+      cases hA : stepMlKemOpCE symMap allocaMap op e sbufs with
+      | none =>
+          cases hB : MlKemV5BufSim.stepMlKemOp symMap allocaMap op (dEnvToList e) sbufs with
+          | none => trivial
+          | some _ => simp only [hA, hB] at h1
+      | some p1 =>
+          cases hB : MlKemV5BufSim.stepMlKemOp symMap allocaMap op (dEnvToList e) sbufs with
+          | none => simp only [hA, hB] at h1
+          | some p2 =>
+              simp only [hA, hB] at h1
+              rcases p1 with ⟨e1, b1⟩; rcases p2 with ⟨l2, b2⟩
+              rcases h1 with ⟨rfl, rfl⟩
+              cases op <;> simp only [dStrictSymBufs_eq, dStrictEnvTop_eq, Option.bind_some] <;>
+                exact stepMlKemOpsCE_eq symMap allocaMap rest e1 b1
+
+private def stepMlKemOpsCEList (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (ops : List Op) (senv : List SymVal) (sbufs : List SymBuf) : Option (List SymVal × List SymBuf) :=
+  match stepMlKemOpsCE symMap allocaMap ops (dEnvOfList senv) sbufs with
+  | some (e', b') => some (dEnvToList e', b')
+  | none => none
+
+private theorem stepMlKemOpsCEList_eq (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (ops : List Op) (senv : List SymVal) (sbufs : List SymBuf) :
+    stepMlKemOpsCEList symMap allocaMap ops senv sbufs =
+      stepMlKemOpsFast symMap allocaMap ops senv sbufs := by
+  rw [MlKemV5BufSim.stepMlKemOpsFast_eq]
+  unfold stepMlKemOpsCEList
+  have h := stepMlKemOpsCE_eq symMap allocaMap ops (dEnvOfList senv) sbufs
+  rw [dEnvToList_ofList] at h
+  cases hA : stepMlKemOpsCE symMap allocaMap ops (dEnvOfList senv) sbufs with
+  | none =>
+      cases hB : MlKemV5BufSim.stepMlKemOps symMap allocaMap ops senv sbufs with
+      | none => rfl
+      | some _ => simp only [hA, hB] at h
+  | some p1 =>
+      cases hB : MlKemV5BufSim.stepMlKemOps symMap allocaMap ops senv sbufs with
+      | none => simp only [hA, hB] at h
+      | some p2 =>
+          simp only [hA, hB] at h
+          rcases p1 with ⟨e1, b1⟩; rcases p2 with ⟨l2, b2⟩
+          rcases h with ⟨rfl, rfl⟩; rfl
+
+/-- Evaluate `stepMlKemOpsFast ...` by WHNF (via kernel-fast `stepMlKemOpsCEList`) and bind
+    `senvName`, `sbufsName`, and `hName : lhs = some (senvName, sbufsName)`. -/
 local elab "eval_step_fast " hName:ident senvName:ident sbufsName:ident " : " e:term : tactic =>
   Lean.Elab.Tactic.withMainContext do
     let listSymVal := Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``SymVal)
     let listSymBuf := Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``SymBuf)
     let pairTy := Lean.mkApp2 (Lean.mkConst ``Prod [Lean.Level.zero, Lean.Level.zero]) listSymVal listSymBuf
-    let lhs ← Lean.Elab.Tactic.elabTerm e (some (Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) pairTy))
-    let opt ← Lean.Meta.whnf lhs
+    let optTy := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) pairTy
+    let lhs ← Lean.Elab.Tactic.elabTerm e (some optTy)
+    let lhsClean := lhs.consumeMData
+    let (evalTarget, hBridge?) :=
+      if lhsClean.isAppOfArity ``stepMlKemOpsFast 5 then
+        let args := lhsClean.getAppArgs
+        let ceLhs := Lean.mkAppN (Lean.mkConst ``stepMlKemOpsCEList) args
+        let hBridge := Lean.mkAppN (Lean.mkConst ``stepMlKemOpsCEList_eq) args
+        (ceLhs, some (ceLhs, hBridge))
+      else (lhs, none)
+    let opt ← Lean.Meta.whnf evalTarget
     unless opt.isAppOfArity ``Option.some 2 do
       throwError "eval_step_fast: reduced to {opt}, expected Option.some"
     let pr ← Lean.Meta.whnf (opt.getArg! 1)
@@ -702,7 +1199,12 @@ local elab "eval_step_fast " hName:ident senvName:ident sbufsName:ident " : " e:
       (Lean.mkApp4 (Lean.mkConst ``Prod.mk [Lean.Level.zero, Lean.Level.zero])
         listSymVal listSymBuf (Lean.mkFVar eFvar) (Lean.mkFVar bFvar))
     let eqTy ← Lean.Meta.mkEq lhs rhs
-    let pf ← Lean.Meta.mkEqRefl lhs
+    let pf ← match hBridge? with
+      | some (ceLhs, hBridge) =>
+          let hSymm ← Lean.Meta.mkEqSymm hBridge
+          let hRefl ← Lean.Meta.mkEqRefl rhs
+          pure (Lean.mkApp6 (Lean.mkConst ``Eq.trans [Lean.Level.one]) optTy lhs ceLhs rhs hSymm hRefl)
+      | none => Lean.Meta.mkEqRefl lhs
     let mvarId ← mvarId.assert hName.getId eqTy pf
     let (_, mvarId) ← mvarId.intro1P
     Lean.Elab.Tactic.replaceMainGoal [mvarId]
@@ -721,6 +1223,7 @@ private theorem interpBufMem_two (a1 : BitVec 64) (dq1 : Dfrac) (bs1 : List (Bit
   · change ptsTo a1 dq1 bs1 ∗ (ptsTo a2 dq2 bs2 ∗ emp) ⊢ ptsTo a1 dq1 bs1 ∗ ptsTo a2 dq2 bs2; sep_perm
   · change ptsTo a1 dq1 bs1 ∗ ptsTo a2 dq2 bs2 ⊢ ptsTo a1 dq1 bs1 ∗ (ptsTo a2 dq2 bs2 ∗ emp); sep_perm
 
+set_option maxHeartbeats 400000 in
 private theorem decaps768_b273_to_b275
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
@@ -822,22 +1325,27 @@ private theorem decaps768_b273_to_b275
       ¬ ((1424 ≤ idx ∧ idx < 1904) ∨ (1920 ≤ idx ∧ idx < 1936) ∨ (1952 ≤ idx ∧ idx < 1968)) →
       stackPre[idx]? = stack[idx]? := by
     intro idx hIdx hNot
-    have hM2' : (sbufs2[0]'(by simp [sbufs2])).Matches (.init (ab 0) .full stackPre) :=
-      ⟨stackPre, rfl, hPreLen, by simp [sbufs2], fun _ h => by simp [sbufs2] at h,
-       hPreC16, fun _ _ h => by simp [sbufs2, lookupNat] at h, hPreCh⟩
+    have hM2' : (sbufs2[0]'(Nat.zero_lt_succ 0)).Matches (.init (ab 0) .full stackPre) :=
+      ⟨stackPre, rfl, hPreLen, (by dsimp only [sbufs2, List.getElem_cons_zero]; decide),
+       fun _ h => (by dsimp only [sbufs2, List.getElem_cons_zero] at h; cases h),
+       hPreC16,
+       fun _ _ h => (by dsimp only [sbufs2, List.getElem_cons_zero, lookupNat] at h; cases h),
+       hPreCh⟩
     refine stack_preserved_of_matches_chunk16 hStackLen rfl rfl rfl hM2' hIdx ?_
     refine lookupNat_none_of_forall_ne ?_
     intro p hp
-    simp only [sbufs2, List.getElem_cons_zero, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl <;> omega
+    have hIn : ((sbufs2[0]'(Nat.zero_lt_succ 0)).cache16.map Prod.fst).all (fun k =>
+        decide ((1424 ≤ k ∧ k < 1904) ∨ k = 1920 ∨ k = 1952)) = true := by
+      dsimp only [sbufs2, List.getElem_cons_zero, List.map]; decide
+    have hMem : p.1 ∈ (sbufs2[0]'(Nat.zero_lt_succ 0)).cache16.map Prod.fst := List.mem_map.mpr ⟨p, hp, rfl⟩
+    have hQ := of_decide_eq_true (List.all_eq_true.mp hIn p.1 hMem)
+    omega
   have hStack1Pres : ∀ idx, idx < 25792 →
       ¬ ((1424 ≤ idx ∧ idx < 1904) ∨ (1920 ≤ idx ∧ idx < 1936) ∨
          (1952 ≤ idx ∧ idx < 1968) ∨ (22528 ≤ idx ∧ idx < 24064)) →
       stack1[idx]? = stack[idx]? := by
     intro idx hIdx hNot
-    rw [updateSlice_getElem?_of_outside (by simp; omega) (by simp; omega)]
+    rw [updateSlice_getElem?_of_outside (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; omega)]
     exact hPrePres idx hIdx (by omega)
   have hStack1_160 : (stack1.drop 160).take 16 = Val.encodeLE .w128 (.v128 cst3f0Vec) := by
     have hEq : (stack1.drop 160).take 16 = (stack.drop 160).take 16 :=
@@ -888,9 +1396,10 @@ private theorem decaps768_b273_to_b275
   have hArgs275 : envGetList (senv3.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval (symBases [sbPost])))
       [20, 28, 58, 57, 4, 0, 26, 56, 21, 24, 54, 9, 2, 30, 6, 33, 8, 22, 18, 16, 14, 12, 10] =
       b275Args ab zetasPtr x29Val 0 := by
-    simp only [b275Args, senv3, envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+    dsimp only [b275Args, senv3, envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, symBases, sbPost]
     rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]
+    rfl
   rw [hArgs275]
   -- Prove e2 slices and memset slice on stack1
   have hE2Chunk : ∀ j < 32, Val.encodeLE .w128 (.v128 (stackChunk16 stack (749 + j))) =
@@ -901,17 +1410,16 @@ private theorem decaps768_b273_to_b275
         show 11984 + 16 * j = 16 * (749 + j) by omega, Nat.min_eq_left (by omega)]
   have hStack1PreSlice : ∀ off, off + 16 ≤ 22528 →
       (stack1.drop off).take 16 = (stackPre.drop off).take 16 := fun off hOff =>
-    slice_eq_of_pointwise fun i hi => updateSlice_getElem?_of_outside (by simp; omega) (Or.inl (by omega))
+    slice_eq_of_pointwise fun i hi => updateSlice_getElem?_of_outside (by rw [List.length_replicate]; omega) (Or.inl (by omega))
   have hE2_480 : (stack1.drop 1424).take 480 = e2Bytes.take 480 := by
+    have hCov : (List.range 30).map (fun j => some (stackChunk16 stack (749 + j))) =
+        (List.range 30).map (fun j => lookupNat (sbufs2[0]'(by simp [sbufs2])).cache16 (1424 + 16 * j)) := rfl
     have h1 := slice16_eq_of_chunks (bs₁ := stack1) (bs₂ := e2Bytes) (off₁ := 1424) (off₂ := 0) (n := 30)
       fun j hj => by
         rw [hStack1PreSlice (1424 + 16 * j) (by omega), show 0 + 16 * j = 16 * j by omega, ← hE2Chunk j (by omega)]
-        have hLk : lookupNat (sbufs2[0]'(by simp [sbufs2])).cache16 (1424 + 16 * j) = some (stackChunk16 stack (749 + j)) := by
-          match j with
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 => rfl
-          | _ + 30 => omega
-        exact (hPreC16 _ _ hLk).2.2
+        have hAt := congrArg (fun l => l[j]?) hCov.symm
+        simp only [List.getElem?_map, List.getElem?_range hj, Option.map_some, Option.some.injEq] at hAt
+        exact (hPreC16 _ _ hAt).2.2
     simpa only [List.drop_zero] using h1
   have hE2_1920 : (stack1.drop 1920).take 16 = (e2Bytes.drop 480).take 16 := by
     rw [hStack1PreSlice 1920 (by omega), ← hE2Chunk 30 (by omega)]
@@ -920,7 +1428,7 @@ private theorem decaps768_b273_to_b275
     rw [hStack1PreSlice 1952 (by omega), ← hE2Chunk 31 (by omega)]
     exact (hPreC16 1952 (stackChunk16 stack 780) rfl).2.2
   have hZero : (stack1.drop 22528).take 1536 = List.replicate 1536 0#8 :=
-    updateSlice_slice_eq (by simp) (by omega)
+    updateSlice_slice_eq List.length_replicate (by omega)
   refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full stack1 ∗ F)
     (by rw [interpBufMem_one]; exact AtomSep.Entails.refl _) ?_
   exact hCont stack1 hStack1Len hE2_480 hE2_1920 hE2_1952 hZero hStack1Pres
@@ -958,6 +1466,17 @@ private theorem buf_eq_poly16ToBytes_of_matches {sb : SymBuf}
   have hj32 : j.val % 32 = j.val := Nat.mod_eq_of_lt j.isLt
   simpa only [polyChunk, hj32] using h1
 
+private theorem buf_eq_poly16ToBytes_of_list {sb : SymBuf}
+    {cell : BufCell} {p : Poly16} (hLen : sb.len = 512) (hp : p.size = 256)
+    (hM : LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.Matches sb cell)
+    (hCov : (List.range 32).map (fun j => some (polyChunk p j)) =
+            (List.range 32).map (fun j => lookupNat sb.cache16 (16 * j))) :
+    ∃ bs', cell = .init sb.base sb.dq bs' ∧ bs' = poly16ToBytes p := by
+  refine buf_eq_poly16ToBytes_of_matches hLen hp hM fun j => ?_
+  have hAt := congrArg (fun l => l[j.val]?) hCov.symm
+  simp only [List.getElem?_map, List.getElem?_range j.isLt, Option.map_some, Option.some.injEq] at hAt
+  exact hAt
+
 private theorem symBuf_matches_zetas {zetasPtr : BitVec 64} {dqZ : Dfrac} :
     LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.Matches
       { base := zetasPtr, len := 256, dq := dqZ, constBytes := some zetasAtom.bytes }
@@ -970,9 +1489,391 @@ private theorem eval_symVal_map_rev {bases : Nat → BitVec 64} (sargs : List Sy
     sargs.reverse.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases) = (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)).reverse :=
   List.map_reverse
 
+private theorem list_cons_head_congr {α : Type} {a a' : α} (tl : List α) (h : a = a') :
+    a :: tl = a' :: tl := h ▸ rfl
+
+private theorem list_cons_tail_congr {α : Type} (a : α) {tl tl' : List α} (h : tl = tl') :
+    a :: tl = a :: tl' := h ▸ rfl
+
+private theorem list_cons_congr {α : Type} {a a' : α} {tl tl' : List α}
+    (ha : a = a') (ht : tl = tl') :
+    a :: tl = a' :: tl' := ha ▸ ht ▸ rfl
+
+private theorem pair_snd_congr {α β : Type} (a : α) {b b' : β} (h : b = b') :
+    (a, b) = (a, b') := h ▸ rfl
+
+private theorem symBuf_cache16_congr (base : BitVec 64) (len : Nat) (dq : Dfrac)
+    (constBytes : Option (List (BitVec 8))) (chunk16 : Option (Nat → BitVec 128))
+    {c16 c16' : List (Nat × BitVec 128)} (cache8 : List (Nat × BitVec 64))
+    (h : c16 = c16') :
+    SymBuf.mk base len dq constBytes chunk16 c16 cache8 =
+    SymBuf.mk base len dq constBytes chunk16 c16' cache8 := h ▸ rfl
+
+private theorem symVal_v128_congr {v v' : BitVec 128} (h : v = v') :
+    SymVal.val (.v128 v) = SymVal.val (.v128 v') := h ▸ rfl
+
+private theorem symVal_int_congr (w : W) {v v' : BitVec w.bits} (h : v = v') :
+    SymVal.val (.int w v) = SymVal.val (.int w v') := h ▸ rfl
+
+private def stepMlKemBlockFast (bases : Nat → BitVec 64)
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (blk : V4Block) (sargs : List SymVal) (sbufs : List SymBuf) :
+    Option (BlockId × List SymVal × List SymBuf) :=
+  match stepMlKemOpsFast symMap allocaMap blk.ops sargs.reverse sbufs with
+  | some (senv', sbufs') =>
+      match blk.term with
+      | .br nextBlk argVars => some (nextBlk, argVars.map (symEnvGet senv'), sbufs')
+      | .condBr condVar tb tArgs eb eArgs =>
+          match (symEnvGet senv' condVar).eval bases with
+          | .bool true => some (tb, tArgs.map (symEnvGet senv'), sbufs')
+          | .bool false => some (eb, eArgs.map (symEnvGet senv'), sbufs')
+          | _ => none
+      | _ => none
+  | none => none
+
+private theorem stepMlKemBlockFast_preserves_bases
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {blk : V4Block} {sargs nextSargs : List SymVal} {sbufs sbufs' : List SymBuf} {nextBlk : BlockId}
+    (hStep : stepMlKemBlockFast bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i) :
+    ∀ i sb, sbufs'[i]? = some sb → sb.base = bases i := by
+  unfold stepMlKemBlockFast at hStep
+  cases hOps : stepMlKemOpsFast symMap allocaMap blk.ops sargs.reverse sbufs with
+  | none => rw [hOps] at hStep; cases hStep
+  | some p =>
+      rcases p with ⟨senv', sb'⟩
+      rw [hOps] at hStep; dsimp only at hStep
+      cases hT : blk.term with
+      | br _ _ => rw [hT] at hStep; dsimp only at hStep; cases hStep; exact stepMlKemOpsFast_preserves_bases hOps hBases
+      | condBr cv _ _ _ _ =>
+          rw [hT] at hStep; dsimp only at hStep
+          cases hC : (symEnvGet senv' cv).eval bases with
+          | bool b =>
+              rw [hC] at hStep
+              cases b <;> (cases hStep; exact stepMlKemOpsFast_preserves_bases hOps hBases)
+          | _ => rw [hC] at hStep; cases hStep
+      | _ => rw [hT] at hStep; cases hStep
+
+private theorem bufReaches_of_stepMlKemBlockFast
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {fn : V4Fn} {Stop : StepOutcome → BufMem → Prop}
+    {blkId nextBlk : BlockId} {blk : V4Block} {sargs nextSargs : List SymVal}
+    {sbufs sbufs' : List SymBuf} {regs : RegEnv} {m : BufMem}
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hSym : ∀ s sv, symMap s = some sv → sv.eval bases = .int .w64 (symAddr s))
+    (hAlloca : ∀ slot sv, allocaMap slot = some sv → sv.eval bases = .int .w64 (ab slot))
+    (hStep : stepMlKemBlockFast bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : ∀ m', SymBufsMatch sbufs' m' →
+      BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop nextBlk
+        (nextSargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m' arm64BufRawSem) :
+    BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop blkId
+      (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem := by
+  unfold stepMlKemBlockFast at hStep
+  cases hOps : stepMlKemOpsFast symMap allocaMap blk.ops sargs.reverse sbufs with
+  | none => rw [hOps] at hStep; cases hStep
+  | some p =>
+      rcases p with ⟨senv', sb'⟩
+      rw [hOps] at hStep; dsimp only at hStep
+      cases hT : blk.term with
+      | br nb avs =>
+          rw [hT] at hStep; dsimp only at hStep; cases hStep
+          exact bufReaches_br_of_stepMlKemOpsFast hBlk hT hBases hSym hAlloca hOps hMatch hCont
+      | condBr cv tb ta eb ea =>
+          rw [hT] at hStep; dsimp only at hStep
+          cases hC : (symEnvGet senv' cv).eval bases with
+          | bool b =>
+              rw [hC] at hStep
+              cases b with
+              | false =>
+                  cases hStep
+                  exact bufReaches_condBr_of_stepMlKemOpsFast hBlk hT hBases hSym hAlloca hOps hC hMatch hCont
+              | true =>
+                  cases hStep
+                  exact bufReaches_condBr_of_stepMlKemOpsFast hBlk hT hBases hSym hAlloca hOps hC hMatch hCont
+          | _ => rw [hC] at hStep; cases hStep
+      | _ => rw [hT] at hStep; cases hStep
+
+private theorem bufReaches_of_stepMlKemBlockFast_cont
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {fn : V4Fn} {Stop : StepOutcome → BufMem → Prop}
+    {blkId nextBlk : BlockId} {blk : V4Block} {sargs nextSargs : List SymVal}
+    {sbufs sbufs' : List SymBuf} {regs : RegEnv} {m : BufMem}
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hSym : ∀ s sv, symMap s = some sv → sv.eval bases = .int .w64 (symAddr s))
+    (hAlloca : ∀ slot sv, allocaMap slot = some sv → sv.eval bases = .int .w64 (ab slot))
+    (hStep : stepMlKemBlockFast bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : (∀ i sb, sbufs'[i]? = some sb → sb.base = bases i) →
+      ∀ m', SymBufsMatch sbufs' m' →
+        BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop nextBlk
+          (nextSargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m' arm64BufRawSem) :
+    BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop blkId
+      (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem :=
+  bufReaches_of_stepMlKemBlockFast hBlk hBases hSym hAlloca hStep hMatch
+    (hCont (stepMlKemBlockFast_preserves_bases hStep hBases))
+
+private theorem bufReaches_of_stepMlKemBlockFast_rw
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {fn : V4Fn} {Stop : StepOutcome → BufMem → Prop}
+    {blkId nextBlk : BlockId} {blk : V4Block} {sargs nextSargs nextSargs' : List SymVal}
+    {sbufs sbufs' sbufs'' : List SymBuf} {regs : RegEnv} {m : BufMem}
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hSym : ∀ s sv, symMap s = some sv → sv.eval bases = .int .w64 (symAddr s))
+    (hAlloca : ∀ slot sv, allocaMap slot = some sv → sv.eval bases = .int .w64 (ab slot))
+    (hStep : stepMlKemBlockFast bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hBufsEq : sbufs' = sbufs'')
+    (hSargsEq : nextSargs = nextSargs')
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : (∀ i sb, sbufs''[i]? = some sb → sb.base = bases i) →
+      ∀ m', SymBufsMatch sbufs'' m' →
+        BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop nextBlk
+          (nextSargs'.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m' arm64BufRawSem) :
+    BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop blkId
+      (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem := by
+  subst hBufsEq hSargsEq
+  exact bufReaches_of_stepMlKemBlockFast_cont hBlk hBases hSym hAlloca hStep hMatch hCont
+
+private def stepMlKemBlockCE (bases : Nat → BitVec 64)
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (blk : V4Block) (sargs : List SymVal) (sbufs : List SymBuf) :
+    Option (BlockId × List SymVal × List SymBuf) :=
+  match stepMlKemOpsCE symMap allocaMap blk.ops (dEnvOfListAux sargs (.c0 [])) sbufs with
+  | some (senv', sbufs') =>
+      match blk.term with
+      | .br nextBlk argVars => some (nextBlk, argVars.map (dSymEnvGet senv'), sbufs')
+      | .condBr condVar tb tArgs eb eArgs =>
+          match (dSymEnvGet senv' condVar).eval bases with
+          | .bool true => some (tb, tArgs.map (dSymEnvGet senv'), sbufs')
+          | .bool false => some (eb, eArgs.map (dSymEnvGet senv'), sbufs')
+          | _ => none
+      | _ => none
+  | none => none
+
+private theorem stepMlKemBlockCE_eq (bases : Nat → BitVec 64)
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (blk : V4Block) (sargs : List SymVal) (sbufs : List SymBuf) :
+    stepMlKemBlockCE bases symMap allocaMap blk sargs sbufs =
+      stepMlKemBlockFast bases symMap allocaMap blk sargs sbufs := by
+  unfold stepMlKemBlockCE stepMlKemBlockFast
+  rw [MlKemV5BufSim.stepMlKemOpsFast_eq]
+  have hL0 : dEnvToList (dEnvOfListAux sargs (.c0 [])) = sargs.reverse := by
+    rw [dEnvToList_ofListAux]; simp [dEnvToList, dChunksToList]
+  have hOps := stepMlKemOpsCE_eq symMap allocaMap blk.ops (dEnvOfListAux sargs (.c0 [])) sbufs
+  rw [hL0] at hOps
+  cases hA : stepMlKemOpsCE symMap allocaMap blk.ops (dEnvOfListAux sargs (.c0 [])) sbufs with
+  | none =>
+      cases hB : MlKemV5BufSim.stepMlKemOps symMap allocaMap blk.ops sargs.reverse sbufs with
+      | none => rfl
+      | some _ => simp only [hA, hB] at hOps
+  | some p1 =>
+      cases hB : MlKemV5BufSim.stepMlKemOps symMap allocaMap blk.ops sargs.reverse sbufs with
+      | none => simp only [hA, hB] at hOps
+      | some p2 =>
+          simp only [hA, hB] at hOps
+          rcases p1 with ⟨e1, b1⟩; rcases p2 with ⟨l2, b2⟩
+          rcases hOps with ⟨rfl, rfl⟩
+          have hMap : ∀ vs : List VarId, vs.map (dSymEnvGet e1) = vs.map (symEnvGet (dEnvToList e1)) :=
+            fun vs => List.map_congr_left fun v _ => dSymEnvGet_eq e1 v
+          cases blk.term with
+          | br nb avs => simp only [hMap]
+          | condBr cv tb ta eb ea => simp only [dSymEnvGet_eq e1, hMap]
+          | _ => rfl
+
+private theorem bufReaches_of_stepMlKemBlockCE_cont
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {fn : V4Fn} {Stop : StepOutcome → BufMem → Prop}
+    {blkId nextBlk : BlockId} {blk : V4Block} {sargs nextSargs : List SymVal}
+    {sbufs sbufs' : List SymBuf} {regs : RegEnv} {m : BufMem}
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hSym : ∀ s sv, symMap s = some sv → sv.eval bases = .int .w64 (symAddr s))
+    (hAlloca : ∀ slot sv, allocaMap slot = some sv → sv.eval bases = .int .w64 (ab slot))
+    (hStep : stepMlKemBlockCE bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : (∀ i sb, sbufs'[i]? = some sb → sb.base = bases i) →
+      ∀ m', SymBufsMatch sbufs' m' →
+        BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop nextBlk
+          (nextSargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m' arm64BufRawSem) :
+    BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop blkId
+      (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem :=
+  bufReaches_of_stepMlKemBlockFast_cont hBlk hBases hSym hAlloca
+    ((stepMlKemBlockCE_eq bases symMap allocaMap blk sargs sbufs).symm.trans hStep) hMatch hCont
+
+private theorem bufReaches_of_stepMlKemBlockCE_rw
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {bases : Nat → BitVec 64} {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {fn : V4Fn} {Stop : StepOutcome → BufMem → Prop}
+    {blkId nextBlk : BlockId} {blk : V4Block} {sargs nextSargs nextSargs' : List SymVal}
+    {sbufs sbufs' sbufs'' : List SymBuf} {regs : RegEnv} {m : BufMem}
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hSym : ∀ s sv, symMap s = some sv → sv.eval bases = .int .w64 (symAddr s))
+    (hAlloca : ∀ slot sv, allocaMap slot = some sv → sv.eval bases = .int .w64 (ab slot))
+    (hStep : stepMlKemBlockCE bases symMap allocaMap blk sargs sbufs = some (nextBlk, nextSargs, sbufs'))
+    (hBufsEq : sbufs' = sbufs'')
+    (hSargsEq : nextSargs = nextSargs')
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : (∀ i sb, sbufs''[i]? = some sb → sb.base = bases i) →
+      ∀ m', SymBufsMatch sbufs'' m' →
+        BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop nextBlk
+          (nextSargs'.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m' arm64BufRawSem) :
+    BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls Stop blkId
+      (sargs.map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem :=
+  bufReaches_of_stepMlKemBlockFast_rw hBlk hBases hSym hAlloca
+    ((stepMlKemBlockCE_eq bases symMap allocaMap blk sargs sbufs).symm.trans hStep) hBufsEq hSargsEq hMatch hCont
+
 /-! Universal 1-block `BufReaches` stepper for `mlkemV5Decaps768_l1` (`Term.br` and `Term.condBr`). -/
 section AutoBufStepper
 open Lean Elab Tactic Meta
+
+private meta def simpBv128Fast (v : Expr) (ctx : Simp.Context) (skipHeads : Array Name) :
+    MetaM (Expr × Option Expr) := do
+  let v := v.consumeMData
+  let fn := v.getAppFn
+  if fn.isConst && skipHeads.contains fn.constName! then
+    return (v, none)
+  let (r, _) ← Lean.Meta.simp v ctx
+  if r.expr == v then
+    return (v, none)
+  else
+    return (r.expr, some (← r.getProof))
+
+private meta partial def simpCache16 (c16 : Expr) (ctx : Simp.Context) (skipHeads : Array Name) :
+    MetaM (Expr × Option Expr) := do
+  let c16 := c16.consumeMData
+  if c16.isAppOfArity ``List.cons 3 then
+    let pairTy := c16.getArg! 0
+    let hd := (c16.getArg! 1).consumeMData
+    let tl := c16.getArg! 2
+    let (hd', hdPf?) ←
+      if hd.isAppOfArity ``Prod.mk 4 then
+        let off := hd.getArg! 2
+        let v := hd.getArg! 3
+        let (v', vPf?) ← simpBv128Fast v ctx skipHeads
+        match vPf? with
+        | none => pure (hd, none)
+        | some pf =>
+            let bv128 := mkApp (mkConst ``BitVec) (mkRawNatLit 128)
+            let hd' := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) (mkConst ``Nat) bv128 off v'
+            let pairPf := mkAppN (mkConst ``pair_snd_congr) #[mkConst ``Nat, bv128, off, v, v', pf]
+            pure (hd', some pairPf)
+      else pure (hd, none)
+    let (tl', tlPf?) ← simpCache16 tl ctx skipHeads
+    match hdPf?, tlPf? with
+    | none, none => return (c16, none)
+    | some hPf, none =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) pairTy hd' tl
+        let pf := mkAppN (mkConst ``list_cons_head_congr) #[pairTy, hd, hd', tl, hPf]
+        return (res, some pf)
+    | none, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) pairTy hd tl'
+        let pf := mkAppN (mkConst ``list_cons_tail_congr) #[pairTy, hd, tl, tl', tPf]
+        return (res, some pf)
+    | some hPf, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) pairTy hd' tl'
+        let pf := mkAppN (mkConst ``list_cons_congr) #[pairTy, hd, hd', tl, tl', hPf, tPf]
+        return (res, some pf)
+  else
+    return (c16, none)
+
+private meta partial def simpSymBufs (sbufs : Expr) (ctx : Simp.Context) (skipHeads : Array Name) :
+    MetaM (Expr × Option Expr) := do
+  let sbufs := sbufs.consumeMData
+  if sbufs.isAppOfArity ``List.cons 3 then
+    let sbTy := sbufs.getArg! 0
+    let hd := (sbufs.getArg! 1).consumeMData
+    let tl := sbufs.getArg! 2
+    let (hd', hdPf?) ←
+      if hd.isAppOfArity ``SymBuf.mk 7 then
+        let c16 := hd.getArg! 5
+        let (c16', c16Pf?) ← simpCache16 c16 ctx skipHeads
+        match c16Pf? with
+        | none => pure (hd, none)
+        | some pf =>
+            let base := hd.getArg! 0; let len := hd.getArg! 1; let dq := hd.getArg! 2
+            let cb := hd.getArg! 3; let ch16 := hd.getArg! 4; let c8 := hd.getArg! 6
+            let hd' := mkAppN (mkConst ``SymBuf.mk) #[base, len, dq, cb, ch16, c16', c8]
+            let sbPf := mkAppN (mkConst ``symBuf_cache16_congr) #[base, len, dq, cb, ch16, c16, c16', c8, pf]
+            pure (hd', some sbPf)
+      else pure (hd, none)
+    let (tl', tlPf?) ← simpSymBufs tl ctx skipHeads
+    match hdPf?, tlPf? with
+    | none, none => return (sbufs, none)
+    | some hPf, none =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) sbTy hd' tl
+        let pf := mkAppN (mkConst ``list_cons_head_congr) #[sbTy, hd, hd', tl, hPf]
+        return (res, some pf)
+    | none, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) sbTy hd tl'
+        let pf := mkAppN (mkConst ``list_cons_tail_congr) #[sbTy, hd, tl, tl', tPf]
+        return (res, some pf)
+    | some hPf, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) sbTy hd' tl'
+        let pf := mkAppN (mkConst ``list_cons_congr) #[sbTy, hd, hd', tl, tl', hPf, tPf]
+        return (res, some pf)
+  else
+    return (sbufs, none)
+
+private meta partial def simpSymVals (sargs : Expr) (ctx : Simp.Context) (skipHeads : Array Name) :
+    MetaM (Expr × Option Expr) := do
+  let sargs := sargs.consumeMData
+  if sargs.isAppOfArity ``List.cons 3 then
+    let svTy := sargs.getArg! 0
+    let hd := (sargs.getArg! 1).consumeMData
+    let tl := sargs.getArg! 2
+    let (hd', hdPf?) ←
+      if hd.isAppOfArity ``SymVal.val 1 then
+        let valE := (hd.getArg! 0).consumeMData
+        if valE.isAppOfArity ``Val.v128 1 then
+          let v := valE.getArg! 0
+          let (v', vPf?) ← simpBv128Fast v ctx skipHeads
+          match vPf? with
+          | none => pure (hd, none)
+          | some pf =>
+              let hd' := mkApp (mkConst ``SymVal.val) (mkApp (mkConst ``Val.v128) v')
+              let svPf := mkApp3 (mkConst ``symVal_v128_congr) v v' pf
+              pure (hd', some svPf)
+        else if valE.isAppOfArity ``Val.int 2 then
+          let w := valE.getArg! 0
+          let v := (valE.getArg! 1).consumeMData
+          if v.isFVar || v.isAppOf ``BitVec.ofNat then
+            pure (hd, none)
+          else
+            let (r, _) ← Lean.Meta.simp v ctx
+            if r.expr == v then
+              pure (hd, none)
+            else
+              let pf ← r.getProof
+              let hd' := mkApp (mkConst ``SymVal.val) (mkApp2 (mkConst ``Val.int) w r.expr)
+              let svPf := mkApp4 (mkConst ``symVal_int_congr) w v r.expr pf
+              pure (hd', some svPf)
+        else pure (hd, none)
+      else pure (hd, none)
+    let (tl', tlPf?) ← simpSymVals tl ctx skipHeads
+    match hdPf?, tlPf? with
+    | none, none => return (sargs, none)
+    | some hPf, none =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) svTy hd' tl
+        let pf := mkAppN (mkConst ``list_cons_head_congr) #[svTy, hd, hd', tl, hPf]
+        return (res, some pf)
+    | none, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) svTy hd tl'
+        let pf := mkAppN (mkConst ``list_cons_tail_congr) #[svTy, hd, tl, tl', tPf]
+        return (res, some pf)
+    | some hPf, some tPf =>
+        let res := mkApp3 (mkConst ``List.cons [Level.zero]) svTy hd' tl'
+        let pf := mkAppN (mkConst ``list_cons_congr) #[svTy, hd, hd', tl, tl', hPf, tPf]
+        return (res, some pf)
+  else
+    return (sargs, none)
 
 private meta def extractDecapsBlocksArray : MetaM (Array Expr) := do
   let fnVal ← whnf (mkConst ``mlkemV5Decaps768_l1)
@@ -988,16 +1889,14 @@ private meta def extractDecapsBlocksArray : MetaM (Array Expr) := do
 private meta def mkBasesInvType (sbufsE basesE : Expr) : MetaM Expr :=
   withLocalDeclD `i (mkConst ``Nat) fun i =>
     withLocalDeclD `sb (mkConst ``SymBuf) fun sb => do
-      let getE := mkAppN (mkConst ``GetElem?.getElem? [Level.zero, Level.zero, Level.zero])
-        #[mkApp (mkConst ``List [Level.zero]) (mkConst ``SymBuf), mkConst ``Nat, mkConst ``SymBuf,
-          mkApp (mkConst ``List.instGetElem?NatLtLength [Level.zero]) (mkConst ``SymBuf), sbufsE, i]
+      let getE ← mkAppM ``GetElem?.getElem? #[sbufsE, i]
       let hTy ← mkEq getE (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``SymBuf) sb)
       let eqTy ← mkEq (mkApp (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.base) sb) (mkApp basesE i)
       mkForallFVars #[i, sb] (← mkArrow hTy eqTy)
 
 private meta def stepOneDecapsBlock (blocksArr : Array Expr)
     (symMapE allocaMapE hSymE hAllocaE : Expr)
-    (simpCtx? : Option Simp.Context := none) : TacticM Unit := do
+    (simpCtx? : Option (Simp.Context × Array Name) := none) : TacticM Unit := do
   let mvarId0 ← getMainGoal
   let (nextMvar, _) ← mvarId0.withContext do
     let (hBasesFv, mvarId) ← mvarId0.intro1P
@@ -1018,107 +1917,125 @@ private meta def stepOneDecapsBlock (blocksArr : Array Expr)
       let basesE := (vsE.getArg! 2).getArg! 0
       let sargsE := vsE.getArg! 3
       let blkE := blocksArr[bNat]!
+      let env ← getEnv
+      let defName := Lean.mkPrivateName env (Name.mkSimple s!"decapsBlk_{bNat}")
+      let eqName := Lean.mkPrivateName env (Name.mkSimple s!"decapsBlkEq_{bNat}")
+      let (blkTerm, hBlkPf) ←
+        if env.contains defName && env.contains eqName then
+          pure (mkConst defName, mkConst eqName)
+        else
+          pure (blkE, ← mkEqRefl (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``V4Block) blkE))
       let blkWhnf ← if blkE.isAppOfArity ``V4Block.mk 3 then pure blkE else whnf blkE
       let opsE := (blkWhnf.getArg! 1).consumeMData
       let termRaw := (blkWhnf.getArg! 2).consumeMData
       let termE ← if termRaw.isAppOfArity ``Term.br 2 || termRaw.isAppOfArity ``Term.condBr 5
         then pure termRaw else whnf termRaw
-      let revArgs := mkApp2 (mkConst ``List.reverse [Level.zero]) (mkConst ``SymVal) sargsE
-      let stepCall := mkAppN (mkConst ``stepMlKemOpsFast) #[symMapE, allocaMapE, opsE, revArgs, sbufsE]
+      let svTy := mkConst ``SymVal
+      let emptyChunkEnv := mkApp2 (mkConst ``DChunkEnv.c0) svTy
+        (mkApp (mkConst ``List.nil [Level.zero]) (mkApp (mkConst ``DChunk8) svTy))
+      let initEnv := mkApp3 (mkConst ``dEnvOfListAux) svTy sargsE emptyChunkEnv
+      let stepCall := mkAppN (mkConst ``stepMlKemOpsCE) #[symMapE, allocaMapE, opsE, initEnv, sbufsE]
       let opt ← whnf stepCall
       unless opt.isAppOfArity ``Option.some 2 do
-        throwError "stepOneDecapsBlock b{bNat}: stepMlKemOpsFast returned {opt}"
+        throwError "stepOneDecapsBlock b{bNat}: stepMlKemOpsCE returned {opt}"
       let pr ← whnf (opt.getArg! 1)
       let senv' := pr.getArg! 2
       let sbufs' ← reduceListWith reduceSymBuf (pr.getArg! 3)
-      let hStepPf ← mkEqRefl stepCall
-      let hBlkPf ← mkEqRefl (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``V4Block) blkE)
-      let hTermPf ← mkEqRefl termE
-      let hBases' := mkAppN (mkConst ``stepMlKemOpsFast_preserves_bases)
-        #[symMapE, allocaMapE, opsE, revArgs, senv', sbufsE, sbufs', basesE, hStepPf, hBases]
-      let hBases'Ty ← inferType hBases'
-      if termE.isAppOfArity ``Term.br 2 then
-        let nextBlkE := termE.getArg! 0
-        let nextArgsVars := termE.getArg! 1
-        let rawNextSargs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
-          (mkConst ``VarId) (mkConst ``SymVal)
-          (mkApp (mkConst ``symEnvGet) senv') nextArgsVars
-        let nextSargs ← reduceListWith reduceSymVal rawNextSargs
-        let newGoalTy ← mkArrow hBases'Ty
-          (← withLocalDeclD `m' (mkConst ``BufMem) fun m' => do
-            let hM'Ty := mkApp2 (mkConst ``SymBufsMatch) sbufs' m'
-            let nextVs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
-              (mkConst ``SymVal) (mkConst ``Val) (mkApp (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval) basesE) nextSargs
-            let body := mkAppN (mkConst ``BufReaches)
-              #[reachTy.getArg! 0, reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3,
-                reachTy.getArg! 4, nextBlkE, nextVs, reachTy.getArg! 7, m', reachTy.getArg! 9]
-            mkForallFVars #[m'] (← mkArrow hM'Ty body))
-        let assignFn := fun (newMvar : Expr) => mvarId.withContext do
-          let contFn ← withLocalDeclD `m' (mkConst ``BufMem) fun m' => do
-            let hM'Ty := mkApp2 (mkConst ``SymBufsMatch) sbufs' m'
-            withLocalDeclD `hM' hM'Ty fun hM' => do
-              mkLambdaFVars #[m', hM'] (mkApp3 newMvar hBases' m' hM')
-          let pf := mkAppN (mkConst ``bufReaches_br_of_stepMlKemOpsFast)
-            #[reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3, basesE, symMapE, allocaMapE,
-              mkConst ``mlkemV5Decaps768_l1, reachTy.getArg! 4, bE, nextBlkE, blkE, nextArgsVars,
-              sargsE, senv', sbufsE, sbufs', reachTy.getArg! 7, mkFVar mFv,
-              hBlkPf, hTermPf, hBases, hSymE, hAllocaE, hStepPf, hMatch, contFn]
-          mvarId.assign pf
-        return (newGoalTy, assignFn)
-      else if termE.isAppOfArity ``Term.condBr 5 then
-        let condVarE := termE.getArg! 0
-        let tbE := termE.getArg! 1
-        let tArgsE := termE.getArg! 2
-        let ebE := termE.getArg! 3
-        let eArgsE := termE.getArg! 4
-        let condVal ← whnf (mkApp2 (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval) basesE (mkApp2 (mkConst ``symEnvGet) senv' condVarE))
-        unless condVal.isAppOfArity ``Val.bool 1 do
-          throwError "stepOneDecapsBlock b{bNat}: condVal not Val.bool: {condVal}"
-        let condBoolE ← whnf (condVal.getArg! 0)
-        let isTrue := condBoolE.isConstOf ``Bool.true
-        let (targetBlkE, targetArgsVars) := if isTrue then (tbE, tArgsE) else (ebE, eArgsE)
-        let rawNextSargs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
-          (mkConst ``VarId) (mkConst ``SymVal)
-          (mkApp (mkConst ``symEnvGet) senv') targetArgsVars
-        let nextSargs ← reduceListWith reduceSymVal rawNextSargs
-        let hCondPf ← mkEqRefl condVal
-        let newGoalTy ← mkArrow hBases'Ty
-          (← withLocalDeclD `m' (mkConst ``BufMem) fun m' => do
-            let hM'Ty := mkApp2 (mkConst ``SymBufsMatch) sbufs' m'
-            let nextVs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
-              (mkConst ``SymVal) (mkConst ``Val) (mkApp (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval) basesE) nextSargs
-            let body := mkAppN (mkConst ``BufReaches)
-              #[reachTy.getArg! 0, reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3,
-                reachTy.getArg! 4, targetBlkE, nextVs, reachTy.getArg! 7, m', reachTy.getArg! 9]
-            mkForallFVars #[m'] (← mkArrow hM'Ty body))
-        let assignFn := fun (newMvar : Expr) => mvarId.withContext do
-          let contFn ← withLocalDeclD `m' (mkConst ``BufMem) fun m' => do
-            let hM'Ty := mkApp2 (mkConst ``SymBufsMatch) sbufs' m'
-            withLocalDeclD `hM' hM'Ty fun hM' => do
-              mkLambdaFVars #[m', hM'] (mkApp3 newMvar hBases' m' hM')
-          let pf := mkAppN (mkConst ``bufReaches_condBr_of_stepMlKemOpsFast)
-            #[reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3, basesE, symMapE, allocaMapE,
-              mkConst ``mlkemV5Decaps768_l1, reachTy.getArg! 4, bE, tbE, ebE, blkE,
-              condVarE, tArgsE, eArgsE, condBoolE,
-              sargsE, senv', sbufsE, sbufs', reachTy.getArg! 7, mkFVar mFv,
-              hBlkPf, hTermPf, hBases, hSymE, hAllocaE, hStepPf, hCondPf, hMatch, contFn]
-          mvarId.assign pf
-        return (newGoalTy, assignFn)
-      else
-        throwError "stepOneDecapsBlock b{bNat}: unsupported terminator {termE}"
+      let (targetBlkE, targetArgsVars) ←
+        if termE.isAppOfArity ``Term.br 2 then
+          pure (termE.getArg! 0, termE.getArg! 1)
+        else if termE.isAppOfArity ``Term.condBr 5 then
+          let condVarE := termE.getArg! 0
+          let tbE := termE.getArg! 1
+          let tArgsE := termE.getArg! 2
+          let ebE := termE.getArg! 3
+          let eArgsE := termE.getArg! 4
+          let condVal ← whnf (mkApp2 (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval) basesE (mkApp2 (mkConst ``dSymEnvGet) senv' condVarE))
+          unless condVal.isAppOfArity ``Val.bool 1 do
+            throwError "stepOneDecapsBlock b{bNat}: condVal not Val.bool: {condVal}"
+          let condBoolE ← whnf (condVal.getArg! 0)
+          if condBoolE.isConstOf ``Bool.true then pure (tbE, tArgsE) else pure (ebE, eArgsE)
+        else
+          throwError "stepOneDecapsBlock b{bNat}: unsupported terminator {termE}"
+      let rawNextSargs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
+        (mkConst ``VarId) (mkConst ``SymVal)
+        (mkApp (mkConst ``dSymEnvGet) senv') targetArgsVars
+      let nextSargs ← reduceListWith reduceSymVal rawNextSargs
+      let (sbufs'', hBufsPf?, nextSargs'', hSargsPf?) ← match simpCtx? with
+        | none => pure (sbufs', none, nextSargs, none)
+        | some (ctx, skipHeads) =>
+            let (sb2, sbPf?) ← simpSymBufs sbufs' ctx skipHeads
+            let (sa2, saPf?) ← simpSymVals nextSargs ctx skipHeads
+            pure (sb2, sbPf?, sa2, saPf?)
+      let hBases''Ty ← mkBasesInvType sbufs'' basesE
+      let newGoalTy ← mkArrow hBases''Ty
+        (← withLocalDeclD `m' (mkConst ``BufMem) fun m' => do
+          let hM'Ty := mkApp2 (mkConst ``SymBufsMatch) sbufs'' m'
+          let nextVs := mkApp4 (mkConst ``List.map [Level.zero, Level.zero])
+            (mkConst ``SymVal) (mkConst ``Val) (mkApp (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval) basesE) nextSargs''
+          let body := mkAppN (mkConst ``BufReaches)
+            #[reachTy.getArg! 0, reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3,
+              reachTy.getArg! 4, targetBlkE, nextVs, reachTy.getArg! 7, m', reachTy.getArg! 9]
+          mkForallFVars #[m'] (← mkArrow hM'Ty body))
+      let blockCall := mkAppN (mkConst ``stepMlKemBlockCE) #[basesE, symMapE, allocaMapE, blkTerm, sargsE, sbufsE]
+      let hStepPf ← mkEqRefl blockCall
+      let assignFn := fun (newMvar : Expr) => mvarId.withContext do
+        let pf ←
+          if hBufsPf?.isNone && hSargsPf?.isNone then
+            pure (mkAppN (mkConst ``bufReaches_of_stepMlKemBlockCE_cont)
+              #[reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3, basesE, symMapE, allocaMapE,
+                mkConst ``mlkemV5Decaps768_l1, reachTy.getArg! 4, bE, targetBlkE, blkTerm,
+                sargsE, nextSargs, sbufsE, sbufs', reachTy.getArg! 7, mkFVar mFv,
+                hBlkPf, hBases, hSymE, hAllocaE, hStepPf, hMatch, newMvar])
+          else
+            let hBufsPf ← match hBufsPf? with | some p => pure p | none => mkEqRefl sbufs'
+            let hSargsPf ← match hSargsPf? with | some p => pure p | none => mkEqRefl nextSargs
+            pure (mkAppN (mkConst ``bufReaches_of_stepMlKemBlockCE_rw)
+              #[reachTy.getArg! 1, reachTy.getArg! 2, reachTy.getArg! 3, basesE, symMapE, allocaMapE,
+                mkConst ``mlkemV5Decaps768_l1, reachTy.getArg! 4, bE, targetBlkE, blkTerm,
+                sargsE, nextSargs, nextSargs'', sbufsE, sbufs', sbufs'', reachTy.getArg! 7, mkFVar mFv,
+                hBlkPf, hBases, hSymE, hAllocaE, hStepPf, hBufsPf, hSargsPf, hMatch, newMvar])
+        mvarId.assign pf
+      return (newGoalTy, assignFn)
     let newMvar ← mkFreshExprSyntheticOpaqueMVar newGoalTy
     assignFn newMvar
     return (newMvar.mvarId!, ())
-  let finalMvar ← match simpCtx? with
-    | none => pure nextMvar
-    | some ctx =>
-        let (r?, _) ← simpTarget nextMvar ctx
-        match r? with
-        | some g => pure g
-        | none => throwError "stepOneDecapsBlock: simp unexpectedly closed goal"
-  replaceMainGoal [finalMvar]
+  replaceMainGoal [nextMvar]
 
 end AutoBufStepper
+
+local elab "declare_decaps768_blk_cache " lo:num hi:num : command =>
+  Lean.Elab.Command.liftTermElabM do
+    let blocksArr ← extractDecapsBlocksArray
+    let env0 ← Lean.getEnv
+    let fnBlocks := Lean.mkApp (Lean.mkConst ``V4Fn.blocks) (Lean.mkConst ``mlkemV5Decaps768_l1)
+    let v4BlkTy := Lean.mkConst ``V4Block
+    for b in [lo.getNat : hi.getNat] do
+      if h : b < blocksArr.size then
+        let blkE := blocksArr[b]
+        let defName := Lean.mkPrivateName env0 (Lean.Name.mkSimple s!"decapsBlk_{b}")
+        let eqName := Lean.mkPrivateName env0 (Lean.Name.mkSimple s!"decapsBlkEq_{b}")
+        Lean.addDecl (.defnDecl {
+          name := defName
+          levelParams := []
+          type := v4BlkTy
+          value := blkE
+          hints := .abbrev
+          safety := .safe
+        })
+        let blkConst := Lean.mkConst defName
+        let lhs ← Lean.Meta.mkAppM ``GetElem?.getElem? #[fnBlocks, Lean.mkNatLit b]
+        let rhs := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) v4BlkTy blkConst
+        let eqTy ← Lean.Meta.mkEq lhs rhs
+        let pf ← Lean.Meta.mkEqRefl rhs
+        Lean.addDecl (.thmDecl {
+          name := eqName
+          levelParams := []
+          type := eqTy
+          value := pf
+        })
+
+declare_decaps768_blk_cache 273 317
 
 local elab "step_decaps_blocks " n:num " with " symMapE:term " , " allocaMapE:term " , "
     hSymE:term " , " hAllocaE:term : tactic =>
@@ -1879,7 +2796,7 @@ private def zeroPoly16 : Poly16 := Array.replicate 256 0#16
 private theorem zeroPoly16_size : zeroPoly16.size = 256 := rfl
 
 private theorem zeroPoly16_bytes : poly16ToBytes zeroPoly16 = List.replicate 512 0#8 := by
-  refine (poly16ToBytes_of_chunks (bs := List.replicate 512 0#8) (by simp) zeroPoly16_size fun j => ?_).symm
+  refine (poly16ToBytes_of_chunks (bs := List.replicate 512 0#8) List.length_replicate zeroPoly16_size fun j => ?_).symm
   have hSl : ((List.replicate 512 (0#8 : BitVec 8)).drop (16 * j.val)).take 16 = List.replicate 16 0#8 := by
     rw [List.drop_replicate, List.take_replicate, Nat.min_eq_left (by omega)]
   have hZero : PolyVec128 zeroPoly16 j = 0#128 := by
@@ -2238,6 +3155,20 @@ private theorem decaps768_b276_step
       ↓reduceDIte, BitVec.zero_or]
     exact hDone stackLo' hLen' hPres)
 
+private theorem buf_eq_polyAdd16_of_list {sb : SymBuf} {cell : BufCell}
+    {stackLo : List (BitVec 8)} {acc prod : Poly16}
+    (hLen : sb.len = 512)
+    (hProdChunk : ∀ idx, 749 ≤ idx → idx < 781 → stackChunk16 stackLo idx = polyChunk prod (idx - 749))
+    (hM : LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.Matches sb cell)
+    (hCov : (List.range 32).map (fun k => some (simdAdd8h (stackChunk16 stackLo (749 + k)) (polyChunk acc k))) =
+            (List.range 32).map (fun k => lookupNat sb.cache16 (16 * k))) :
+    ∃ bs', cell = .init sb.base sb.dq bs' ∧ bs' = poly16ToBytes (polyAdd16 acc prod) := by
+  refine buf_eq_poly16ToBytes_of_matches hLen (polyAdd16_size acc prod) hM fun k => ?_
+  have hAt := congrArg (fun l => l[k.val]?) hCov.symm
+  simp only [List.getElem?_map, List.getElem?_range k.isLt, Option.map_some, Option.some.injEq] at hAt
+  rw [hAt, hProdChunk (749 + k.val) (by omega) (by omega),
+      show 749 + k.val - 749 = k.val by omega, simdAdd8h_polyChunk_comm acc prod k.val k.isLt]
+
 /-- Step `b282 -> b283 -> (b276 if j < 2 else b284)`: accumulates `prod` (`ab 0 + 11984..12496`)
     into `acc` (`uPtr = ab 0 + 22528 + 512 * row`). -/
 private theorem decaps768_b282_b283
@@ -2341,22 +3272,23 @@ private theorem decaps768_b282_b283
       .int .w64 (ab 0 + 11984#64), .int .w64 20159#64 ] = (mkSargs j.val).map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases) := by
     simp [mkSargs, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sb0, sb1, uPtr]
   rw [hEq0]
-  fin_cases j <;> (
-    suffices hMain : (∀ i sb, sbufs0[i]? = some sb → sb.base = bases i) →
-        ∀ m, SymBufsMatch sbufs0 m →
-        BufReaches (promoteFn mlkemV5Decaps768_l1 Mem2RegPlan.empty) symAddr ab tls Stop 282
-          ((mkSargs _).map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem from
-      hMain (symBases_agree sbufs0) _ hMatch0
-    dsimp only [mkSargs]
-    step_decaps_blocks 2 with emptySymMap , allocaMap0 , hSym , hAll
+  suffices hMain : (∀ i sb, sbufs0[i]? = some sb → sb.base = bases i) →
+      ∀ m, SymBufsMatch sbufs0 m →
+      BufReaches (promoteFn mlkemV5Decaps768_l1 Mem2RegPlan.empty) symAddr ab tls Stop 282
+        ((mkSargs j.val).map (LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval bases)) regs m arm64BufRawSem from
+    hMain (symBases_agree sbufs0) _ hMatch0
+  dsimp only [mkSargs]
+  step_decaps_blocks 1 with emptySymMap , allocaMap0 , hSym , hAll
+  rcases j with ⟨vj, hvj⟩
+  match vj, hvj with
+  | 0, _ | 1, _ | 2, _ =>
+    step_decaps_blocks 1 with emptySymMap , allocaMap0 , hSym , hAll
     intro _ m' hM'
-    rcases symBufsMatch_cons_elim hM' with ⟨c0, r1, rfl, hM0, hR1⟩
-    rcases symBufsMatch_cons_elim hR1 with ⟨c1, r2, rfl, hM1, hR2⟩
-    rcases symBufsMatch_nil_elim hR2 with rfl
-    rcases hM0 with ⟨lo', rfl, _, _, hC0, _, _, _⟩; cases hC0 _ rfl
-    have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_matches (p := polyAdd16 acc prod)
-      rfl (polyAdd16_size acc prod) hM1 (fun k => by
-        fin_cases k <;> simp [lookupNat, hProdChunk, simdAdd8h_polyChunk_comm])
+    rcases symBufsMatch_cons_elim hM' with ⟨c0', r1', rfl, hM0', hR1'⟩
+    rcases symBufsMatch_cons_elim hR1' with ⟨c1', r2', rfl, hM1'', hR2'⟩
+    rcases symBufsMatch_nil_elim hR2' with rfl
+    rcases hM0' with ⟨lo'', rfl, _, _, hC0', _, _, _⟩; cases hC0' _ rfl
+    have ⟨uBs', hUEq, hUVal⟩ := buf_eq_polyAdd16_of_list rfl hProdChunk hM1'' rfl
     subst hUEq hUVal
     refine BufReaches.done _ _ _ _ ?_
     split at hDone
@@ -2364,17 +3296,18 @@ private theorem decaps768_b282_b283
         dsimp only at hLt
         first
         | omega
-        | (simp only [b276Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sb0, sb1, uPtr,
-            List.map, List.getElem?_cons_zero, List.getElem?_cons_succ,
-            Nat.add_eq, Nat.succ_eq_add_one, Nat.add_assoc] at hDone ⊢
+        | (dsimp only [b276Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sb0, sb1, uPtr,
+            List.map, List.getElem?_cons_zero, List.getElem?_cons_succ] at hDone ⊢
+           simp only [Nat.add_eq, Nat.succ_eq_add_one, Nat.add_assoc] at hDone ⊢
            exact hDone)
     · next hGe =>
         dsimp only at hGe
         first
         | omega
-        | (simp only [b284Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sb0, sb1, uPtr,
+        | (dsimp only [b284Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sb0, sb1, uPtr,
             List.map, List.getElem?_cons_zero, List.getElem?_cons_succ] at hDone ⊢
-           exact hDone))
+           exact hDone)
+  | _ + 3, h => exact absurd h (by omega)
 
 /-- One inner dot iteration `b276 -> b277..b281 -> b282..b283` on a single `ptsTo (ab 0) .full stack`. -/
 private theorem decaps768_dot_iter
@@ -2713,8 +3646,14 @@ private theorem hwBarrett_mla_lit (v : BitVec 128) :
 private theorem bvInsertBits_64_64_or_self_eq_zip1 (a b : BitVec 128) :
     bvInsertBits 64 64 (a ||| a) b = Ntt768SimdBase.simdZip1_2d a b := by
   rw [BitVec.or_self]
-  unfold bvInsertBits Ntt768SimdBase.simdZip1_2d pack2x64 lane64
-  bv_solve
+  apply BitVec.eq_of_getElem_eq; intro i hi
+  simp only [← BitVec.getLsbD_eq_getElem, bvInsertBits, Ntt768SimdBase.simdZip1_2d, pack2x64, lane64,
+    BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_not,
+    BitVec.getLsbD_append, hi, decide_true, Bool.true_and]
+  by_cases h64 : i < 64
+  · simp [h64]
+  · have hLt : i - 64 < 64 := by omega
+    simp [h64, hLt]
 
 private def b285Args (ab : AllocaId → BitVec 64) (zetasPtr x29Val : BitVec 64) (row : Nat) :
     List Val :=
@@ -2952,8 +3891,8 @@ private theorem decaps768_b285_to_b286
   rcases symBufsMatch_nil_elim hR2 with rfl
   have hp1Size : (neonInvNttStage16 2 127 true p0).1.size = 256 :=
     neonInvNttStage16_size hp0 (by decide) (by decide)
-  have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_matches (p := (neonInvNttStage16 2 127 true p0).1)
-    rfl hp1Size hMU (fun j => by fin_cases j <;> rfl)
+  have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_list (p := (neonInvNttStage16 2 127 true p0).1)
+    rfl hp1Size hMU rfl
   rcases hMZ with ⟨zBs', rfl, _, _, hCZ, _, _, _⟩; cases hCZ _ rfl
   subst hUEq hUVal
   refine BufReaches.done _ _ _ _ ?_
@@ -3138,8 +4077,8 @@ private theorem decaps768_b287_to_b288
   rcases symBufsMatch_nil_elim hR2 with rfl
   have hp2Size : (neonInvNttStage16 4 63 false p1).1.size = 256 :=
     neonInvNttStage16_size hp1 (by decide) (by decide)
-  have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_matches (p := (neonInvNttStage16 4 63 false p1).1)
-    rfl hp2Size hMU (fun j => by fin_cases j <;> rfl)
+  have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_list (p := (neonInvNttStage16 4 63 false p1).1)
+    rfl hp2Size hMU rfl
   rcases hMZ with ⟨zBs', rfl, _, _, hCZ, _, _, _⟩; cases hCZ _ rfl
   subst hUEq hUVal
   refine BufReaches.done _ _ _ _ ?_
@@ -3171,66 +4110,122 @@ private theorem hwStage3_add_rule (blk : Fin 16) (s : LibsignalBinary.Proofs.Cry
     simdAdd8h (s.get ⟨(2 * blk.val) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(2 * blk.val + 1) % 32, Nat.mod_lt _ (by decide)⟩) =
     (hwStage3 s).get ⟨(2 * blk.val) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> rfl
+  rcases blk with ⟨b, hb⟩
+  match b, hb with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => rfl
+  | _ + 16, h => exact absurd h (by omega)
 
 private theorem hwStage3_sub_rule (blk : Fin 16) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwMontMulTwisted8h (simdSub8h (s.get ⟨(2 * blk.val + 1) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(2 * blk.val) % 32, Nat.mod_lt _ (by decide)⟩)) (31 - blk.val) =
     (hwStage3 s).get ⟨(2 * blk.val + 1) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> rfl
+  rcases blk with ⟨b, hb⟩
+  match b, hb with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => rfl
+  | _ + 16, h => exact absurd h (by omega)
 
 private theorem hwStage4_add_rule (blk : Fin 8) (off : Fin 2) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwBarrett8h (simdAdd8h (s.get ⟨(4 * blk.val + off.val + 2) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(4 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) =
     (hwStage4 s).get ⟨(4 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 1, _, 0, _ | 1, _, 1, _ | 2, _, 0, _ | 2, _, 1, _ | 3, _, 0, _ | 3, _, 1, _
+  | 4, _, 0, _ | 4, _, 1, _ | 5, _, 0, _ | 5, _, 1, _ | 6, _, 0, _ | 6, _, 1, _ | 7, _, 0, _ | 7, _, 1, _ => rfl
+  | _ + 8, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 2, h => exact absurd h (by omega)
 
 private theorem hwStage4_sub_rule (blk : Fin 8) (off : Fin 2) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwMontMulTwisted8h (simdSub8h (s.get ⟨(4 * blk.val + off.val + 2) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(4 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) (15 - blk.val) =
     (hwStage4 s).get ⟨(4 * blk.val + off.val + 2) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 1, _, 0, _ | 1, _, 1, _ | 2, _, 0, _ | 2, _, 1, _ | 3, _, 0, _ | 3, _, 1, _
+  | 4, _, 0, _ | 4, _, 1, _ | 5, _, 0, _ | 5, _, 1, _ | 6, _, 0, _ | 6, _, 1, _ | 7, _, 0, _ | 7, _, 1, _ => rfl
+  | _ + 8, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 2, h => exact absurd h (by omega)
 
 private theorem hwStage5_add_rule (blk : Fin 4) (off : Fin 4) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwBarrett8h (simdAdd8h (s.get ⟨(8 * blk.val + off.val + 4) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(8 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) =
     (hwStage5 s).get ⟨(8 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _
+  | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 1, _, 3, _
+  | 2, _, 0, _ | 2, _, 1, _ | 2, _, 2, _ | 2, _, 3, _
+  | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ | 3, _, 3, _ => rfl
+  | _ + 4, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 4, h => exact absurd h (by omega)
 
 private theorem hwStage5_sub_rule (blk : Fin 4) (off : Fin 4) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwMontMulTwisted8h (simdSub8h (s.get ⟨(8 * blk.val + off.val + 4) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(8 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) (7 - blk.val) =
     (hwStage5 s).get ⟨(8 * blk.val + off.val + 4) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _
+  | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 1, _, 3, _
+  | 2, _, 0, _ | 2, _, 1, _ | 2, _, 2, _ | 2, _, 3, _
+  | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ | 3, _, 3, _ => rfl
+  | _ + 4, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 4, h => exact absurd h (by omega)
 
 private theorem hwStage6_add_rule (blk : Fin 2) (off : Fin 8) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwBarrett8h (simdAdd8h (s.get ⟨(16 * blk.val + off.val + 8) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(16 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) =
     (hwStage6 s).get ⟨(16 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _ | 0, _, 4, _ | 0, _, 5, _ | 0, _, 6, _ | 0, _, 7, _
+  | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 1, _, 3, _ | 1, _, 4, _ | 1, _, 5, _ | 1, _, 6, _ | 1, _, 7, _ => rfl
+  | _ + 2, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 8, h => exact absurd h (by omega)
 
 private theorem hwStage6_sub_rule (blk : Fin 2) (off : Fin 8) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwMontMulTwisted8h (simdSub8h (s.get ⟨(16 * blk.val + off.val + 8) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨(16 * blk.val + off.val) % 32, Nat.mod_lt _ (by decide)⟩)) (3 - blk.val) =
     (hwStage6 s).get ⟨(16 * blk.val + off.val + 8) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases blk <;> fin_cases off <;> rfl
+  rcases blk with ⟨b, hb⟩; rcases off with ⟨o, ho⟩
+  match b, hb, o, ho with
+  | 0, _, 0, _ | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _ | 0, _, 4, _ | 0, _, 5, _ | 0, _, 6, _ | 0, _, 7, _
+  | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 1, _, 3, _ | 1, _, 4, _ | 1, _, 5, _ | 1, _, 6, _ | 1, _, 7, _ => rfl
+  | _ + 2, h, _, _ => exact absurd h (by omega)
+  | _, _, _ + 8, h => exact absurd h (by omega)
 
 private theorem hwStage7_add_rule (off : Fin 16) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwBarrett8h (simdAdd8h (s.get ⟨(off.val + 16) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨off.val % 32, Nat.mod_lt _ (by decide)⟩)) =
     (hwStage7 s).get ⟨off.val % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases off <;> rfl
+  rcases off with ⟨o, ho⟩
+  match o, ho with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => rfl
+  | _ + 16, h => exact absurd h (by omega)
 
 private theorem hwStage7_sub_rule (off : Fin 16) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwMontMulTwisted8h (simdSub8h (s.get ⟨(off.val + 16) % 32, Nat.mod_lt _ (by decide)⟩)
       (s.get ⟨off.val % 32, Nat.mod_lt _ (by decide)⟩)) 1 =
     (hwStage7 s).get ⟨(off.val + 16) % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases off <;> rfl
+  rcases off with ⟨o, ho⟩
+  match o, ho with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ => rfl
+  | _ + 16, h => exact absurd h (by omega)
 
 private theorem hwStage8_get_rule (i : Fin 32) (s : LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure.Vec32) :
     hwBarrett8h (s.get ⟨i.val % 32, Nat.mod_lt _ (by decide)⟩) =
     (hwStage8Barrett s).get ⟨i.val % 32, Nat.mod_lt _ (by decide)⟩ := by
-  fin_cases i <;> rfl
+  rcases i with ⟨v, hv⟩
+  match v, hv with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _
+  | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ | 23, _
+  | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _ => rfl
+  | _ + 32, h => exact absurd h (by omega)
 
 private theorem inv_const128_202 : 1048859969757069804220670949892686026#128 = dup8x16 202#16 := by decide +kernel
 private theorem inv_const128_182 : 945012447998944081030505509309251766#128 = dup8x16 182#16 := by decide +kernel
@@ -3412,7 +4407,7 @@ local elab "step_decaps_invntt " nLit:num " , " pTerm:term " with " symMapE:term
     let ha ← Lean.Elab.Tactic.elabTerm hAllocaE none
     let ctx ← mkInvNttSimpCtx pE
     for _ in [:nLit.getNat] do
-      stepOneDecapsBlock blocksArr sm am hs ha (some ctx)
+      stepOneDecapsBlock blocksArr sm am hs ha (some (ctx, #[``invV]))
 
 private theorem fold_or_zero_evalBinOp (v : BitVec 64) :
     evalBinOp BinOp.or W.w64
@@ -3857,11 +4852,16 @@ private theorem decaps768_b307_to_b310
         (by decide) (by decide)) (by decide) (by decide))
       (by decide) (by decide)) (by decide) (by decide))
       (by decide) (by decide)) (by decide) (by decide)
-  have ⟨uBs', hUEq, hUVal⟩ := buf_eq_poly16ToBytes_of_matches (p := neonInvNttMontgomery16 p0)
-    rfl hInvSize hMU (fun j => by
-      fin_cases j <;> (
-        rw [← invV_8_eq_polyChunk hp0 _ (by decide)]
-        rfl))
+  have ⟨uBs', hUEq, hUVal⟩ := (fun {sb : SymBuf} {cell : BufCell}
+      (hM : LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.Matches sb cell)
+      (hLen : sb.len = 512)
+      (hC : (List.range 32).map (fun k => some (invV 8 p2 k)) =
+            (List.range 32).map (fun k => lookupNat sb.cache16 (16 * k))) =>
+    buf_eq_poly16ToBytes_of_matches (p := neonInvNttMontgomery16 p0) hLen hInvSize hM fun j => by
+      rw [← invV_8_eq_polyChunk hp0 j.val j.isLt]
+      have hAt := congrArg (fun l => l[j.val]?) hC.symm
+      simp only [List.getElem?_map, List.getElem?_range j.isLt, Option.map_some, Option.some.injEq] at hAt
+      exact hAt) hMU rfl rfl
   subst hUEq hUVal
   refine BufReaches.done _ _ _ _ ?_
   dsimp only [b310Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, List.map] at hDone ⊢
@@ -3983,6 +4983,22 @@ private theorem fold_b310_vec (dot e1 : Poly16) (hdot : dot.size = 256) (k : Nat
     Array.getElem_ofFn]
   rw [BitVec.add_comm]
 
+private theorem fold_b310_vec_direct {uAll : List (BitVec 8)} (dot e1 : Poly16)
+    (hdot : dot.size = 256) (idx k : Nat) (hk : k < 32)
+    (hChunk : stackChunk16 uAll idx = polyChunk (neonInvNttMontgomery16 dot) k) :
+    let u := stackChunk16 uAll idx
+    let e := polyChunk e1 k
+    let m := simdSub8h
+      (simdSshr8h (simdSqdmulh8h u (dup8x16 (BitVec.truncate 16 1441#64))) 1)
+      (simdSshr8h (simdSqdmulh8h (simdMul8h u (dup8x16 (BitVec.truncate 16 55457#64))) (dup8x16 3329#16)) 1)
+    let s := simdAdd8h e m
+    simdMla8h s
+      (simdSshr8h (simdAdd8h (simdSqdmulh8h s (dup8x16 20159#16))
+        5316993114016037027336470557871834112#128) 11)
+      323002139300386343124531078118684750591#128 =
+    polyChunk ((polyAdd16 (neonPolyInvNttFromMontInv16 dot) e1).map neonBarrettReduce16) k := by
+  dsimp only; rw [hChunk]; exact fold_b310_vec dot e1 hdot k hk
+
 private theorem stackChunk16_row_eq_polyChunk {uAll : List (BitVec 8)} {p : Poly16}
     (hp : p.size = 256) (rv : Nat) (hUAllLen : uAll.length = 1536) (hrv : rv < 3)
     (hSlice : (uAll.drop (512 * rv)).take 512 = poly16ToBytes p)
@@ -4007,14 +5023,13 @@ private meta def stepB310Loop (dotE e1E hdotE hChunkFnE : Expr) (rv : Nat)
     let rhsIdx ← mkAppM ``HAdd.hAdd #[← mkAppM ``HMul.hMul #[mkRawNatLit 32, mkRawNatLit rv], kE]
     let hIdxPf ← mkDecideProof (← mkEq idxE rhsIdx)
     let pfChunk := mkAppN hChunkFnE #[idxE, kE, hkPf, hIdxPf]
-    thms ← thms.add (.other (Name.mkSimple s!"b310_rc_{k}")) #[] pfChunk
-    let pfFold := mkAppN (mkConst ``fold_b310_vec) #[dotE, e1E, hdotE, kE, hkPf]
+    let pfFold ← mkAppM ``fold_b310_vec_direct #[dotE, e1E, hdotE, idxE, kE, hkPf, pfChunk]
     thms ← thms.add (.other (Name.mkSimple s!"b310_{k}")) #[] pfFold
   let ctx ← Simp.mkContext
     (config := { decide := false, zeta := false, beta := false, eta := false, iota := false, proj := false })
     (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
   for _ in [:16] do
-    stepOneDecapsBlock blocksArr symMapE allocaMapE hSymE hAllocaE (some ctx)
+    stepOneDecapsBlock blocksArr symMapE allocaMapE hSymE hAllocaE (some (ctx, #[``polyChunk]))
 
 end B310SimpBuilder
 
@@ -4051,6 +5066,45 @@ private def b310MkSargs (ab : AllocaId → BitVec 64) (zetasPtr x29Val : BitVec 
     .val (.int .w64 (BitVec.ofNat 64 (16 + 512 * rv))),
     .val (.int .w64 (ab 0 + 19296#64)), .val (.int .w64 62209#64), .val (.int .w64 3329#64),
     .val (.int .w64 (ab 0 + 11984#64)), .val (.int .w64 20159#64) ]
+
+private theorem uAll_eq_updateSlice_of_cache16_list {uAll uAll' : List (BitVec 8)} {uOut : Poly16}
+    {sbU : SymBuf} {rowOff : Nat}
+    (hRowOff : rowOff + 512 ≤ 1536) (hRowMod : rowOff % 16 = 0)
+    (hUAllLen : uAll.length = 1536) (hUAll'Len : uAll'.length = 1536)
+    (hUOutSize : uOut.size = 256)
+    (hSbLen : sbU.len = 1536)
+    (hSbCh : sbU.chunk16 = some (stackChunk16 uAll))
+    (hMU : LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymBuf.Matches sbU (.init sbU.base .full uAll'))
+    (hCov : (List.range 32).map (fun j => some (polyChunk uOut j)) =
+            (List.range 32).map (fun j => lookupNat sbU.cache16 (rowOff + 16 * j)))
+    (hKeys : (sbU.cache16.map Prod.fst).all (fun k => decide (rowOff ≤ k ∧ k < rowOff + 512)) = true) :
+    uAll' = updateSlice uAll rowOff (poly16ToBytes uOut) := by
+  have hUOutLen : (poly16ToBytes uOut).length = 512 := by
+    rw [poly16ToBytes_eq_vec32 uOut hUOutSize]; exact vec32ToBytes_length _
+  have ⟨bs0, hCell, _, _, _, hC16, _, _⟩ := hMU
+  injection hCell with _ _ hBsEq; subst hBsEq
+  apply List.ext_getElem?
+  intro idx
+  by_cases hLt : idx < 1536
+  · by_cases hIn : rowOff ≤ idx ∧ idx < rowOff + 512
+    · have hSlice : (uAll'.drop rowOff).take 512 = poly16ToBytes uOut :=
+        poly16ToBytes_of_chunks (by simp [hUAll'Len]; omega) hUOutSize fun j => by
+          have hAt := congrArg (fun l => l[j.val]?) hCov.symm
+          simp only [List.getElem?_map, List.getElem?_range j.isLt, Option.map_some, Option.some.injEq] at hAt
+          have h1 := (hC16 (rowOff + 16 * j.val) (polyChunk uOut j.val) hAt).2.2
+          have hj32 : j.val % 32 = j.val := Nat.mod_eq_of_lt j.isLt
+          rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+          simpa only [polyChunk, hj32] using h1
+      have hUpd := updateSlice_slice_eq (bs := uAll) (off := rowOff) (n := 512) hUOutLen (by omega)
+      have hAt := congrArg (fun l => l[idx - rowOff]?) (hSlice.trans hUpd.symm)
+      simp only [List.getElem?_take_of_lt (show idx - rowOff < 512 by omega), List.getElem?_drop,
+        show rowOff + (idx - rowOff) = idx by omega] at hAt
+      exact hAt
+    · rw [updateSlice_getElem?_of_outside (by rw [hUOutLen]; omega) (by rw [hUOutLen]; omega)]
+      exact stack_preserved_of_matches_chunk16 hUAllLen hSbLen rfl hSbCh hMU hLt
+        (lookupNat_none_of_keys_range rowOff (rowOff + 512) hKeys (by omega))
+  · rw [List.getElem?_eq_none (by omega),
+        List.getElem?_eq_none (by rw [updateSlice_length (by rw [hUOutLen]; omega)]; omega)]
 
 private theorem decaps768_b310_row0
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -4109,28 +5163,11 @@ private theorem decaps768_b310_row0
   rcases symBufsMatch_cons_elim hR1 with ⟨cE, r2, rfl, hME, hR2⟩
   rcases symBufsMatch_nil_elim hR2 with rfl
   rcases hME with ⟨eBs', rfl, _, _, hCE, _, _, _⟩; cases hCE _ rfl
-  have ⟨uAll', hCUEq, hUAll'Len, _, _, hC16, _, _⟩ := hMU
+  have ⟨uAll', hCUEq, hUAll'Len, _, _, _, _, _⟩ := hMU
   subst hCUEq
-  have hEqUpd : uAll' = updateSlice uAll 0 (poly16ToBytes uOut) := by
-    apply List.ext_getElem?
-    intro idx
-    by_cases hLt : idx < 1536
-    · by_cases hIn : idx < 512
-      · have hSlice : (uAll'.drop 0).take 512 = poly16ToBytes uOut :=
-          poly16ToBytes_of_chunks (by simp [hUAll'Len]) hUOutSize fun j => by
-            have h1 := (hC16 (16 * j.val) (polyChunk uOut j.val) (by fin_cases j <;> rfl)).2.2
-            have hj32 : j.val % 32 = j.val := Nat.mod_eq_of_lt j.isLt
-            rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
-            simpa only [polyChunk, hj32, Nat.zero_add] using h1
-        have hUpd := updateSlice_slice_eq (bs := uAll) (off := 0) (n := 512) hUOutLen (by omega)
-        have hAt := congrArg (fun l => l[idx]?) (hSlice.trans hUpd.symm)
-        simpa only [List.getElem?_take_of_lt hIn, List.drop_zero] using hAt
-      · rw [updateSlice_getElem?_of_outside (by rw [hUOutLen]; omega) (by rw [hUOutLen]; omega)]
-        exact stack_preserved_of_matches_chunk16 hUAllLen rfl rfl rfl hMU hLt
-          (lookupNat_none_of_keys_range 0 512
-            (by simp only [List.map_cons, List.map_nil]; decide) (by omega))
-    · rw [List.getElem?_eq_none (by simp only [hUAll'Len]; omega),
-          List.getElem?_eq_none (by rw [updateSlice_length (by rw [hUOutLen]; omega)]; omega)]
+  have hEqUpd : uAll' = updateSlice uAll 0 (poly16ToBytes uOut) :=
+    uAll_eq_updateSlice_of_cache16_list (rowOff := 0) (by decide) (by decide) hUAllLen hUAll'Len hUOutSize
+      rfl rfl hMU rfl (by dsimp only [List.map]; decide)
   subst hEqUpd
   refine BufReaches.done _ _ _ _ ?_
   simp only [b311Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sbU, sbE, e1Ptr, List.map,
@@ -4194,30 +5231,11 @@ private theorem decaps768_b310_row1
   rcases symBufsMatch_cons_elim hR1 with ⟨cE, r2, rfl, hME, hR2⟩
   rcases symBufsMatch_nil_elim hR2 with rfl
   rcases hME with ⟨eBs', rfl, _, _, hCE, _, _, _⟩; cases hCE _ rfl
-  have ⟨uAll', hCUEq, hUAll'Len, _, _, hC16, _, _⟩ := hMU
+  have ⟨uAll', hCUEq, hUAll'Len, _, _, _, _, _⟩ := hMU
   subst hCUEq
-  have hEqUpd : uAll' = updateSlice uAll 512 (poly16ToBytes uOut) := by
-    apply List.ext_getElem?
-    intro idx
-    by_cases hLt : idx < 1536
-    · by_cases hIn : 512 ≤ idx ∧ idx < 1024
-      · have hSlice : (uAll'.drop 512).take 512 = poly16ToBytes uOut :=
-          poly16ToBytes_of_chunks (by simp [hUAll'Len]) hUOutSize fun j => by
-            have h1 := (hC16 (512 + 16 * j.val) (polyChunk uOut j.val) (by fin_cases j <;> rfl)).2.2
-            have hj32 : j.val % 32 = j.val := Nat.mod_eq_of_lt j.isLt
-            rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
-            simpa only [polyChunk, hj32] using h1
-        have hUpd := updateSlice_slice_eq (bs := uAll) (off := 512) (n := 512) hUOutLen (by omega)
-        have hAt := congrArg (fun l => l[idx - 512]?) (hSlice.trans hUpd.symm)
-        simp only [List.getElem?_take_of_lt (show idx - 512 < 512 by omega), List.getElem?_drop,
-          show 512 + (idx - 512) = idx by omega] at hAt
-        exact hAt
-      · rw [updateSlice_getElem?_of_outside (by rw [hUOutLen]; omega) (by rw [hUOutLen]; omega)]
-        exact stack_preserved_of_matches_chunk16 hUAllLen rfl rfl rfl hMU hLt
-          (lookupNat_none_of_keys_range 512 1024
-            (by simp only [List.map_cons, List.map_nil]; decide) (by omega))
-    · rw [List.getElem?_eq_none (by simp only [hUAll'Len]; omega),
-          List.getElem?_eq_none (by rw [updateSlice_length (by rw [hUOutLen]; omega)]; omega)]
+  have hEqUpd : uAll' = updateSlice uAll 512 (poly16ToBytes uOut) :=
+    uAll_eq_updateSlice_of_cache16_list (rowOff := 512) (by decide) (by decide) hUAllLen hUAll'Len hUOutSize
+      rfl rfl hMU rfl (by dsimp only [List.map]; decide)
   subst hEqUpd
   refine BufReaches.done _ _ _ _ ?_
   simp only [b311Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sbU, sbE, e1Ptr, List.map,
@@ -4281,30 +5299,11 @@ private theorem decaps768_b310_row2
   rcases symBufsMatch_cons_elim hR1 with ⟨cE, r2, rfl, hME, hR2⟩
   rcases symBufsMatch_nil_elim hR2 with rfl
   rcases hME with ⟨eBs', rfl, _, _, hCE, _, _, _⟩; cases hCE _ rfl
-  have ⟨uAll', hCUEq, hUAll'Len, _, _, hC16, _, _⟩ := hMU
+  have ⟨uAll', hCUEq, hUAll'Len, _, _, _, _, _⟩ := hMU
   subst hCUEq
-  have hEqUpd : uAll' = updateSlice uAll 1024 (poly16ToBytes uOut) := by
-    apply List.ext_getElem?
-    intro idx
-    by_cases hLt : idx < 1536
-    · by_cases hIn : 1024 ≤ idx ∧ idx < 1536
-      · have hSlice : (uAll'.drop 1024).take 512 = poly16ToBytes uOut :=
-          poly16ToBytes_of_chunks (by simp [hUAll'Len]) hUOutSize fun j => by
-            have h1 := (hC16 (1024 + 16 * j.val) (polyChunk uOut j.val) (by fin_cases j <;> rfl)).2.2
-            have hj32 : j.val % 32 = j.val := Nat.mod_eq_of_lt j.isLt
-            rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
-            simpa only [polyChunk, hj32] using h1
-        have hUpd := updateSlice_slice_eq (bs := uAll) (off := 1024) (n := 512) hUOutLen (by omega)
-        have hAt := congrArg (fun l => l[idx - 1024]?) (hSlice.trans hUpd.symm)
-        simp only [List.getElem?_take_of_lt (show idx - 1024 < 512 by omega), List.getElem?_drop,
-          show 1024 + (idx - 1024) = idx by omega] at hAt
-        exact hAt
-      · rw [updateSlice_getElem?_of_outside (by rw [hUOutLen]; omega) (by rw [hUOutLen]; omega)]
-        exact stack_preserved_of_matches_chunk16 hUAllLen rfl rfl rfl hMU hLt
-          (lookupNat_none_of_keys_range 1024 1536
-            (by simp only [List.map_cons, List.map_nil]; decide) (by omega))
-    · rw [List.getElem?_eq_none (by simp only [hUAll'Len]; omega),
-          List.getElem?_eq_none (by rw [updateSlice_length (by rw [hUOutLen]; omega)]; omega)]
+  have hEqUpd : uAll' = updateSlice uAll 1024 (poly16ToBytes uOut) :=
+    uAll_eq_updateSlice_of_cache16_list (rowOff := 1024) (by decide) (by decide) hUAllLen hUAll'Len hUOutSize
+      rfl rfl hMU rfl (by dsimp only [List.map]; decide)
   subst hEqUpd
   refine BufReaches.done _ _ _ _ ?_
   simp only [b311Args, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, bases, symBases, sbufs0, sbU, sbE, e1Ptr, List.map,
@@ -4330,10 +5329,12 @@ private theorem decaps768_b310_to_b311
       [.init (ab 0 + 22528#64) .full uAll,
        .init (ab 0 + BitVec.ofNat 64 (20832 + 512 * row.val)) .full (poly16ToBytes e1)]
       arm64BufRawSem := by
-  fin_cases row
-  · exact decaps768_b310_row0 hUAllLen hdot he1 hRowSlice hDone
-  · exact decaps768_b310_row1 hUAllLen hdot he1 hRowSlice hDone
-  · exact decaps768_b310_row2 hUAllLen hdot he1 hRowSlice hDone
+  rcases row with ⟨vr, hvr⟩
+  match vr, hvr with
+  | 0, _ => exact decaps768_b310_row0 hUAllLen hdot he1 hRowSlice hDone
+  | 1, _ => exact decaps768_b310_row1 hUAllLen hdot he1 hRowSlice hDone
+  | 2, _ => exact decaps768_b310_row2 hUAllLen hdot he1 hRowSlice hDone
+  | _ + 3, h => exact absurd h (by omega)
 
 /-- Step `b311 -> (b275 if row < 2 else b312)`: loads `cst3f0Vec` from `ab 0 + 160` and bumps row pointers. -/
 private theorem decaps768_b311_step
@@ -5777,8 +6778,9 @@ private theorem decaps768_b315_iter
           ((16 - (18446744073709551616 - (18446744073709551600#64).toNat)) / 16)) = v0 := rfl
       have hV1Idx : ((fun k => if (k == 0) = true then v0 else v1)
           ((16 - (18446744073709551616 - (18446744073709551600#64).toNat) + (16#64).toNat) / 16)) = v1 := rfl
-      simp only [senv66, List.take, v6, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, List.map, evalCorePureOp, evalBinOp, argAt,
-        List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+      dsimp only [senv66, List.take, v6, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, List.map,
+        List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+      simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
         Val.asInt, ↓reduceDIte, hV0Idx, hV1Idx, hk0, hk1, hk2, hk3, hCmp0, hCmp1, hMix0, hMix1]
     · exact congrArg (fun f => (senv66.drop 8).map f) (funext fun _ => rfl)
   rw [hAlign67]
@@ -5919,7 +6921,7 @@ private theorem decaps768_b315_iter
                     316 [100, 99, 98, 97, 96, 95, 94, 93] := rfl
   rw [hTerm315]
   dsimp only [evalPromotedOps, evalPromotedTerm, envGetList, envGet, senv97, senv66,
-    List.map, List.map_append, List.cons_append, List.drop, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, symBases, sbIn,
+    List.map, HAppend.hAppend, Append.append, List.append, List.drop, LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim.SymVal.eval, symBases, sbIn,
     List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
     evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt, Val.asBool,
     arm64WpFuncM_ret]

@@ -34,6 +34,7 @@ structure X86Regs where
   xmms   : XmmRegFile := XmmRegFile.empty
   rflags : RFlags := RFlags.zero
   mxcsr  : BitVec 32 := 0x00001F80#32
+  vecHi  : VecHiFile := VecHiFile.empty
   deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace X86Regs
@@ -44,10 +45,11 @@ namespace X86Regs
   xmms   := s.xmms
   rflags := s.rflags
   mxcsr  := s.mxcsr
+  vecHi  := s.vecHi
 
 /-- Build a minimal `X86.State` with register bank `rb` and instruction pointer `rip`. -/
 @[expose, inline] def withState (rb : X86Regs) (s : State) : State :=
-  { s with regs := rb.regs, xmms := rb.xmms, rflags := rb.rflags, mxcsr := rb.mxcsr }
+  { s with regs := rb.regs, xmms := rb.xmms, rflags := rb.rflags, mxcsr := rb.mxcsr, vecHi := rb.vecHi }
 
 /-- Read a 64-bit general-purpose register from `rb`. -/
 @[expose, inline] def readReg64 (rb : X86Regs) (r : Reg64) : BitVec 64 :=
@@ -89,6 +91,32 @@ namespace X86Regs
 @[expose, inline] def writeXmm (rb : X86Regs) (r : XmmReg) (v : BitVec 128) : X86Regs :=
   { rb with xmms := rb.xmms.set r v }
 
+/-- Read the upper 128-bit YMM lane (`[255:128]`) of `ymm0..ymm15` from `rb`. -/
+@[expose, inline] def readYmmHi (rb : X86Regs) (x : XmmReg) : BitVec 128 :=
+  (rb.vecHi.getHi16 x).extractLsb' 0 128
+
+/-- Write the upper 128-bit YMM lane (`[255:128]`) of `ymm0..ymm15` in `rb`, zeroing `[511:256]`. -/
+@[expose, inline] def writeYmmHi (rb : X86Regs) (x : XmmReg) (v : BitVec 128) : X86Regs :=
+  { rb with vecHi := rb.vecHi.setHi16 x (v.zeroExtend 384) }
+
+/-- Read a 256-bit YMM register (`ymm0..ymm15`) from `rb`, combining `[255:128]` with `[127:0]`. -/
+@[expose, inline] def readYmm (rb : X86Regs) (x : XmmReg) : BitVec 256 :=
+  rb.readYmmHi x ++ rb.xmms.get x
+
+/-- Write a 256-bit YMM result to `x` in `rb`, zeroing `[511:256]`. -/
+@[expose, inline] def writeYmm (rb : X86Regs) (x : XmmReg) (v : BitVec 256) : X86Regs :=
+  { rb with
+    xmms  := rb.xmms.set x (v.extractLsb' 0 128)
+    vecHi := rb.vecHi.setHi16 x ((v.extractLsb' 128 128).zeroExtend 384) }
+
+/-- Write a 128-bit VEX/EVEX XMM result to `x` in `rb`, zeroing `[511:128]`. -/
+@[expose, inline] def writeVexXmm (rb : X86Regs) (x : XmmReg) (v : BitVec 128) : X86Regs :=
+  { rb with xmms := rb.xmms.set x v, vecHi := rb.vecHi.setHi16 x 0#384 }
+
+/-- Zero bits `[511:128]` of `zmm0..zmm15` while preserving `xmm0..xmm15` and `zmm16..zmm31` (`VZEROUPPER`). -/
+@[expose, inline] def zeroUpperAll (rb : X86Regs) : X86Regs :=
+  { rb with vecHi := rb.vecHi.zeroUpper0_15 }
+
 /-- Replace `rflags` in `rb`. -/
 @[expose, inline] def setRFlags (rb : X86Regs) (f : RFlags) : X86Regs :=
   { rb with rflags := f }
@@ -99,17 +127,18 @@ namespace X86Regs
   RegFile.agreeExcept undefGpr rb1.regs rb2.regs ∧
   rb2.xmms = rb1.xmms ∧
   RFlags.agreeExcept undefFlags rb1.rflags rb2.rflags ∧
-  rb2.mxcsr = rb1.mxcsr
+  rb2.mxcsr = rb1.mxcsr ∧
+  rb2.vecHi = rb1.vecHi
 
 theorem agreeExcept_refl (undefGpr : BitVec 16) (undefFlags : RFlagsMask) (rb : X86Regs) :
     agreeExcept undefGpr undefFlags rb rb := by
   refine ⟨fun _ _ => rfl, rfl, ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl,
-    fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩, rfl⟩
+    fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩, rfl, rfl⟩
 
 theorem agreeExcept_zero_iff {rb1 rb2 : X86Regs} :
     agreeExcept 0#16 RFlagsMask.none rb1 rb2 ↔ rb2 = rb1 := by
   constructor
-  · rintro ⟨hr, hxm, hf, hmx⟩
+  · rintro ⟨hr, hxm, hf, hmx, hvh⟩
     apply X86Regs.ext
     · apply RegFile.ext
       all_goals
@@ -125,12 +154,80 @@ theorem agreeExcept_zero_iff {rb1 rb2 : X86Regs} :
       exact RFlags.ext (hcf rfl).symm (hpf rfl).symm (haf rfl).symm
         (hzf rfl).symm (hsf rfl).symm (hof rfl).symm hdf.symm
     · exact hmx
+    · exact hvh
   · intro h; subst h; exact agreeExcept_refl _ _ _
 
 @[simp] theorem ofState_withState (rb : X86Regs) (s : State) :
     ofState (rb.withState s) = rb := rfl
 
+/-- Two register banks agree everywhere except on full GPRs selected by `undefGpr`, upper 32 bits
+    `[63:32]` of GPRs selected by `undefGprHi32` (preserving `[31:0]`), and status flags selected
+    by `undefFlags`. -/
+@[expose] def agreeExceptMask (undefGpr undefGprHi32 : BitVec 16) (undefFlags : RFlagsMask)
+    (rb1 rb2 : X86Regs) : Prop :=
+  RegFile.agreeExceptMask undefGpr undefGprHi32 rb1.regs rb2.regs ∧
+  rb2.xmms = rb1.xmms ∧
+  RFlags.agreeExcept undefFlags rb1.rflags rb2.rflags ∧
+  rb2.mxcsr = rb1.mxcsr ∧
+  rb2.vecHi = rb1.vecHi
+
+theorem agreeExceptMask_refl (undefGpr undefGprHi32 : BitVec 16) (undefFlags : RFlagsMask)
+    (rb : X86Regs) :
+    agreeExceptMask undefGpr undefGprHi32 undefFlags rb rb := by
+  refine ⟨fun _ _ => by split <;> rfl, rfl, ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl,
+    fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩, rfl, rfl⟩
+
+theorem agreeExcept_of_agreeExceptMask_zero {ug : BitVec 16} {uf : RFlagsMask} {rb1 rb2 : X86Regs}
+    (h : agreeExceptMask ug 0#16 uf rb1 rb2) :
+    agreeExcept ug uf rb1 rb2 := by
+  refine ⟨fun r hr => ?_, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+  have hzero : (0#16 : BitVec 16).getLsbD r.toNat = false := by simp
+  simpa [hzero] using h.1 r hr
+
+theorem agreeExcept_or_of_agreeExceptMask {ug ugHi32 : BitVec 16} {uf : RFlagsMask}
+    {rb1 rb2 : X86Regs} (h : agreeExceptMask ug ugHi32 uf rb1 rb2) :
+    agreeExcept (ug ||| ugHi32) uf rb1 rb2 := by
+  refine ⟨fun r hr => ?_, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+  rw [BitVec.getLsbD_or, Bool.or_eq_false_iff] at hr
+  simpa [hr.2] using h.1 r hr.1
+
 end X86Regs
+
+theorem RegFile.agreeExceptMask_refl (fullMask hi32Mask : BitVec 16) (r : RegFile) :
+    RegFile.agreeExceptMask fullMask hi32Mask r r := by
+  intro _ _; split <;> rfl
+
+theorem RegFile.agreeExcept_of_agreeExceptMask_zero {ug : BitVec 16} {r1 r2 : RegFile}
+    (h : RegFile.agreeExceptMask ug 0#16 r1 r2) :
+    RegFile.agreeExcept ug r1 r2 := by
+  intro r hr
+  have hzero : (0#16 : BitVec 16).getLsbD r.toNat = false := by simp
+  simpa [hzero] using h r hr
+
+theorem RegFile.agreeExceptMask_zero_iff {ug : BitVec 16} {r1 r2 : RegFile} :
+    RegFile.agreeExceptMask ug 0#16 r1 r2 ↔ RegFile.agreeExcept ug r1 r2 := by
+  constructor
+  · exact RegFile.agreeExcept_of_agreeExceptMask_zero
+  · intro h r hr
+    have hzero : (0#16 : BitVec 16).getLsbD r.toNat = false := by simp
+    simpa [hzero] using h r hr
+
+theorem RegFile.agreeExcept_or_of_agreeExceptMask {ug ugHi32 : BitVec 16} {r1 r2 : RegFile}
+    (h : RegFile.agreeExceptMask ug ugHi32 r1 r2) :
+    RegFile.agreeExcept (ug ||| ugHi32) r1 r2 := by
+  intro r hr
+  rw [BitVec.getLsbD_or, Bool.or_eq_false_iff] at hr
+  simpa [hr.2] using h r hr.1
+
+/-- True for instructions whose `EvalResult.undefGprHi32` may be non-zero (32-bit `BSF`/`BSR` and
+    their `TZCNT`/`LZCNT` fallbacks on `src = 0`, and 32-bit register `CMPXCHG` mismatch). -/
+@[expose] def Instr.mayUndefGprHi32 : Instr → Bool
+  | .bsf .D32 _ _ => true
+  | .bsr .D32 _ _ => true
+  | .tzcnt .D32 _ _ => true
+  | .lzcnt .D32 _ _ => true
+  | .cmpxchg .D32 (.reg _) _ => true
+  | _ => false
 
 /-- Pre-synthesize `enumToBitVec` once centrally in `ProofLib.X86.Core.Regs` for core x86-64
     enums so independent leaf modules invoking `bv_solve` / `bv_normalize` never synthesize

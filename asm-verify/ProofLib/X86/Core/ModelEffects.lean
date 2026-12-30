@@ -104,10 +104,12 @@ theorem execAtEffRaw_mono {prog : X86.Program}
 
 private theorem safeRun_to_safeRunTraceEff {prog : X86.Program}
     {onExit : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop}
-    {onStop : StopPredCore X86.State} {tr : List X86.State} {eff : List X86.Effect} {s : X86.State}
-    (h : SafeRun prog (fun o => ∀ trEff, onExit o trEff) (fun _ => False) (fun _ => False) s) :
+    {onStop : StopPredCore X86.State} {horizon : Option Nat}
+    {tr : List X86.State} {eff : List X86.Effect} {s : X86.State}
+    (h : SafeRun prog (fun o => ∀ trEff, onExit o trEff) (fun _ => False) (fun _ => False)
+      (fun st => ∀ tr', onStop tr' st) s) :
     SafeRunTraceEffCore (fun st => st.status) (fun st => st.os)
-      (X86.Step prog) (X86.stepEffects prog) onExit onStop tr eff s := by
+      (X86.Step prog) (X86.stepEffects prog) onExit (addHorizonCore onStop horizon) tr eff s := by
   induction h generalizing tr eff with
   | exited hterm hok =>
     rcases hterm with ⟨code, hex, rfl⟩ | ⟨sig, hsig, rfl⟩
@@ -115,6 +117,7 @@ private theorem safeRun_to_safeRunTraceEff {prog : X86.Program}
     · exact .signaled hsig (hok eff)
   | oom_stop _ hoom => exact False.elim hoom
   | faulted _ hflt => exact False.elim hflt
+  | stopped hrun hstop => exact .stop hrun (Or.inl (hstop tr))
   | step hrun hprog _ ih =>
     exact .step hrun hprog fun s' hs' => ih s' hs'
 
@@ -129,12 +132,15 @@ theorem execAtRaw_to_execAtEffRaw {prog : X86.Program}
     BI.forall_intro fun eff => BI.forall_intro fun memCap => BI.forall_intro fun synced =>
     BI.forall_intro fun s => BI.wand_intro (BI.wand_intro ?_)
   refine (BI.sep_mono
-    (BI.sep_mono (BI.forall_elim s)
+    (BI.sep_mono
+      ((((((((BI.forall_elim box).trans (BI.forall_elim tr)).trans
+        (BI.forall_elim true)).trans (BI.forall_elim eff)).trans (BI.forall_elim memCap)).trans
+        (BI.forall_elim horizon)).trans (BI.forall_elim synced)).trans (BI.forall_elim s))
       (BI.pure_mono (φ1 := s.status = .Running ∧ s.rip = pc ∧
           tr.getLast? = some s ∧ (synced = true → eff = traceEffectsCore (X86.stepEffects prog) tr))
         (φ2 := s.status = .Running ∧ s.rip = pc)
         fun h => ⟨h.1, h.2.1⟩))
-    BI.sep_elim_left).trans ?_
+    .rfl).trans ?_
   refine (BI.sep_mono (BI.wand_elim .rfl) .rfl).trans ?_
   refine (BI.wand_elim .rfl).trans ?_
   exact BIUpdate.mono (BI.pure_elim' fun hs => BI.pure_intro (safeRun_to_safeRunTraceEff hs))
@@ -307,7 +313,7 @@ theorem step_exec_eff {prog : X86.Program}
       ∀ s', (execInstPure inst bs.length s).Agrees s' →
         Pdelta (.pc pc :: X86.instEffects s s' inst bs.length) ∧
         ((∃ (out : AsmCore.Process.ProcessOutcome) (Pobs : List X86.Effect → Prop),
-            ProcessTerminatedOutcome s' out ∧
+            SingleTerminatedOutcome s' out ∧
             EffExitObsRawCore fEffPost Pobs ∧
             (∀ effFinal, Pobs effFinal → onExit out effFinal)) ∨
          (s'.status = .Running ∧
@@ -466,7 +472,8 @@ theorem step_pure_eff_raw {prog : X86.Program}
       res.undefGpr = ug ∧
       res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → Pdelta (.pc pc :: X86.instEffects s s' inst bs.length))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffRaw prog onExit pc
       iprop((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownEffFrag fEffPre)
       (fun pc' => iprop(⌜pc' = nextPc⌝ ∗
@@ -474,23 +481,31 @@ theorem step_pure_eff_raw {prog : X86.Program}
         ownEffFrag fEffPost)) := by
   have hnsvc : inst ≠ .syscall :=
     not_syscall_of_running_pure
-      (heval { regs := rb.regs, xmms := rb.xmms, rip := pc, rflags := rb.rflags,
+      (heval { regs := rb.regs, xmms := rb.xmms, vecHi := rb.vecHi, rip := pc, rflags := rb.rflags,
+               mxcsr := rb.mxcsr, status := .Running, os := default } rfl rfl rfl).1
+  have hnoLdmxcsr : isLdmxcsr inst = false :=
+    not_ldmxcsr_of_running_empty rfl
+      (heval { regs := rb.regs, xmms := rb.xmms, vecHi := rb.vecHi, rip := pc, rflags := rb.rflags,
                mxcsr := rb.mxcsr, status := .Running, os := default } rfl rfl rfl).1
   refine step_exec_eff hext hpos hle15 hdec hnsvc (fun _ _ _ _ => Or.inl hdet) hEffStep fun s hrun hrip hrel s' hagree => ?_
   have hregsRel : X86Regs.ofState s = rb :=
     regs_eq_of_rel ⟨hrel.1, hrel.2.1, by rw [ORA.comm] at hrel; exact hrel.2.2⟩
   obtain ⟨hst', hrip', hrb', hmem', hfs', hgs', hos', hug', huf', hpd⟩ := heval s hrun hrip hregsRel
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
   rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr,
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
      by rw [← hrb']; exact hagXmm,
      by rw [← huf', ← hrb']; exact hagFlg,
-     by rw [← hrb']; exact hagMx⟩
+     by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd s' ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩,
     Or.inr ⟨hagSt.trans hst', fragRegs (X86Regs.ofState s'), ?_, ?_⟩⟩
   · intro frame hfr
     exact x86WorldRel_update_regs_only (hagMem.trans hmem') (hagFs.trans hfs')
-      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr
+      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hagRip.trans hrip']
     exact pure_sep_intro_l rfl
       (BI.sep_mono
@@ -521,11 +536,12 @@ theorem step_pure_det_eff_raw {prog : X86.Program}
       res.undefGpr = 0#16 ∧
       res.undefFlags = RFlagsMask.none ∧
       ∀ s', res.Agrees s' → Pdelta (.pc pc :: X86.instEffects s s' inst bs.length))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffRaw prog onExit pc
       iprop((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownEffFrag fEffPre)
       (fun pc' => iprop(⌜pc' = nextPc⌝ ∗ ownFrag (fragRegs rb') ∗ ownEffFrag fEffPost)) := by
-  refine ReachesEffRaw.mono_post ?_ (step_pure_eff_raw hext hpos hle15 hdec hEffStep heval hdet)
+  refine ReachesEffRaw.mono_post ?_ (step_pure_eff_raw hext hpos hle15 hdec hEffStep heval hdet hnoHi32)
   intro pc'
   refine BI.sep_mono .rfl (BI.sep_mono (BI.exists_elim fun rbFinal => pure_sep_elim_l fun hag => ?_) .rfl)
   have heq : rbFinal = rb' := X86Regs.agreeExcept_zero_iff.mp hag
@@ -552,7 +568,9 @@ theorem step_mem_read_eff_raw {prog : X86.Program}
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → Pdelta (.pc pc :: X86.instEffects s s' inst bs.length))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffRaw prog onExit pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownFrag (fragPtsTo addr dq memBs)) ∗
         ownEffFrag fEffPre)
@@ -586,10 +604,14 @@ theorem step_mem_read_eff_raw {prog : X86.Program}
   obtain ⟨_, hcr, hpt⟩ := ptsTo_bytes_of_rel hmemRel
   obtain ⟨hst', hrip', hrb', hmem', hfs', hgs', hos', hug', huf', hpd⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1 hcr (fun i hi => (hpt i hi).2.1)
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
   rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd s' ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩,
     Or.inr ⟨hagSt.trans hst', fragRegs (X86Regs.ofState s') • fragPtsTo addr dq memBs, ?_, ?_⟩⟩
   · intro frame hfr
@@ -598,7 +620,8 @@ theorem step_mem_read_eff_raw {prog : X86.Program}
         (fragCodeAt pc bs • (fragRegs rb • fragPtsTo addr dq memBs)) • frame =
         (fragCodeAt pc bs • fragRegs rb) • (fragPtsTo addr dq memBs • frame)) ▸ hfr.2.2⟩
     have hupd := x86WorldRel_update_regs_only (hagMem.trans hmem') (hagFs.trans hfs')
-      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr'
+      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr' (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
     exact ⟨hupd.1, hupd.2.1, (by simp only [ORA.assoc] :
       fragRegs (X86Regs.ofState s') • (fragPtsTo addr dq memBs • frame) =
       (fragRegs (X86Regs.ofState s') • fragPtsTo addr dq memBs) • frame) ▸ hupd.2.2⟩
@@ -638,7 +661,9 @@ theorem step_mem_write_ptsTo_eff_raw {prog : X86.Program}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → Pdelta (.pc pc :: X86.instEffects s s' inst bs.length))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffRaw prog onExit pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗
           ownFrag (fragPtsTo addr (.own 1) bsOld)) ∗ ownEffFrag fEffPre)
@@ -661,7 +686,7 @@ theorem step_mem_write_ptsTo_eff_raw {prog : X86.Program}
     have hmem0 : X86MachineRel s0 (fragPtsTo addr (.own 1) bsOld) :=
       x86MachineRel_mono_left (by rw [ORA.comm] at hrel0; exact hrel0)
     obtain ⟨_, hcr0, hpt0⟩ := ptsTo_bytes_of_rel hmem0
-    obtain ⟨_, hcw0⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmem0.2.2.2
+    obtain ⟨_, hcw0⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmem0.2.2.2.2.2
     have hst := (heval { s0 with rip := pc, status := .Running } rfl rfl
       (x86MachineRel_mono_left hrel0).1 (hlenEq.symm ▸ hcw0) hcr0 (fun i hi => (hpt0 i hi).2.1)).1
     cases hst
@@ -672,14 +697,18 @@ theorem step_mem_write_ptsTo_eff_raw {prog : X86.Program}
     x86MachineRel_mono_left (by rw [ORA.comm] at hrf; exact hrf)
   obtain ⟨hlenNew, hpermRw, hexcl⟩ := memOld_ptsTo_ok hlenEq hmemRel
   obtain ⟨_, hcr, hpt⟩ := ptsTo_bytes_of_rel hmemRel
-  obtain ⟨_, hcwOld⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmemRel.2.2.2
+  obtain ⟨_, hcwOld⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmemRel.2.2.2.2.2
   obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf', hpd⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1 (hlenEq.symm ▸ hcwOld) hcr
       (fun i hi => (hpt i hi).2.1)
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
   rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd s' ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩,
     Or.inr ⟨hagSt.trans hst', fragRegs (X86Regs.ofState s') • fragPtsTo addr (.own 1) bsNew, ?_, ?_⟩⟩
   · intro frame hfr
@@ -691,6 +720,8 @@ theorem step_mem_write_ptsTo_eff_raw {prog : X86.Program}
       (fun a => by rw [hagMem]; exact hperm' a) (fun a => by rw [hagMem]; exact hanon' a)
       (fun i hi => by rw [hagMem]; exact hwin i hi) (fun a hout => by rw [hagMem]; exact hwout a hout)
       (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfr'
+      (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hagRip.trans hrip', ownFrag_op]
     exact pure_sep_intro_l rfl
       (BI.sep_mono
@@ -724,7 +755,9 @@ theorem step_mem_write_uninit_eff_raw {prog : X86.Program}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → Pdelta (.pc pc :: X86.instEffects s s' inst bs.length))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffRaw prog onExit pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗
           ownFrag (fragPtsToUninit addr bsNew.length)) ∗ ownEffFrag fEffPre)
@@ -747,7 +780,7 @@ theorem step_mem_write_uninit_eff_raw {prog : X86.Program}
     have hmem0 : X86MachineRel s0 (fragPtsToUninit addr bsNew.length) :=
       x86MachineRel_mono_left (by rw [ORA.comm] at hrel0; exact hrel0)
     have hst := (heval { s0 with rip := pc, status := .Running } rfl rfl
-      (x86MachineRel_mono_left hrel0).1 (AtomSep.linuxMemRel_ptsToUninit_canWrite hmem0.2.2.2).2).1
+      (x86MachineRel_mono_left hrel0).1 (AtomSep.linuxMemRel_ptsToUninit_canWrite hmem0.2.2.2.2.2).2).1
     cases hst
   refine step_exec_eff hext hpos hle15 hdec hnsvc (fun _ _ _ _ => Or.inl hdet) hEffStep fun s hrun hrip hrel s' hagree => ?_
   have hrf : X86MachineRel s (fragRegs rb • fragPtsToUninit addr bsNew.length) :=
@@ -757,11 +790,15 @@ theorem step_mem_write_uninit_eff_raw {prog : X86.Program}
   obtain ⟨hlenNew, hpermRw, hexcl⟩ := memOld_uninit_ok hmemRel
   obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf', hpd⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1
-      (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel.2.2.2).2
+      (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel.2.2.2.2.2).2
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
   rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd s' ⟨hagGpr, hagXmm, hagVecHi, hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩,
     Or.inr ⟨hagSt.trans hst', fragRegs (X86Regs.ofState s') • fragPtsTo addr (.own 1) bsNew, ?_, ?_⟩⟩
   · intro frame hfr
@@ -773,6 +810,8 @@ theorem step_mem_write_uninit_eff_raw {prog : X86.Program}
       (fun a => by rw [hagMem]; exact hperm' a) (fun a => by rw [hagMem]; exact hanon' a)
       (fun i hi => by rw [hagMem]; exact hwin i hi) (fun a hout => by rw [hagMem]; exact hwout a hout)
       (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfr'
+      (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hagRip.trans hrip', ownFrag_op]
     exact pure_sep_intro_l rfl
       (BI.sep_mono
@@ -868,7 +907,7 @@ private theorem safeRunEffCore_to_stepReachesTrace {prog : X86.Program}
       (X86.Step prog) (X86.stepEffects prog) (fun out tr => onExit out ∧ tracePost out tr) eff s0) :
     X86.StepReachesTrace prog
       (fun sf tr =>
-        (∃ out, AsmCore.Process.ProcessTerminatedOutcome x86Machine sf out ∧ onExit out ∧ tracePost out tr) ∨
+        (∃ out, SingleTerminatedOutcome sf out ∧ onExit out ∧ tracePost out tr) ∨
         sf.status = .OutOfMemory ∧ False) s0 eff := by
   induction h with
   | exited hst hout =>
@@ -878,13 +917,13 @@ private theorem safeRunEffCore_to_stepReachesTrace {prog : X86.Program}
   | step hrun hprog _ ih =>
     exact X86.StepReachesTrace.step hrun hprog ih
 
-/-- Lift `SafeRunEffCore` directly into `X86.Process.ProcessRunsTo` with a trace postcondition. -/
+/-- Lift `SafeRunEffCore` directly into `X86.Process.SingleProcessRunsTo` with a trace postcondition. -/
 theorem safeRunEffCore_to_processRunsTo {prog : X86.Program}
     {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {tracePost : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop} {s0 : X86.State}
     (h : SafeRunEffCore (fun st => st.status) (fun st => st.os)
       (X86.Step prog) (X86.stepEffects prog) (fun out tr => onExit out ∧ tracePost out tr) [] s0) :
-    ProcessRunsTo prog s0 onExit (fun _ => False) tracePost :=
+    SingleProcessRunsTo prog s0 onExit (fun _ => False) tracePost :=
   safeRunEffCore_to_stepReachesTrace h
 
 /-- Traced stop-predicate adequacy with `synced = true`, supplying `ownStopTrace onStop` and
@@ -927,7 +966,7 @@ theorem adequacy_safeRunTraceEff_stop {prog : X86.Program}
           [s0] [] s0⌝ :=
     (BI.sep_symm.trans ((BI.sep_mono h1 .rfl).trans (BI.wand_elim .rfl))).trans bupd_pure_elim
   let stFrag : AtomSep.StopTraceFragURCore X86.State X86.X86DivW :=
-    (((some (toAgree ⟨Sum.inl onStop⟩), none), fun _ => none),
+    (((some (toAgree ⟨Sum.inl (fun _ => onStop)⟩), none), fun _ => none),
       initEffFrag memCap • fragEffSynced true)
   let x0 : X86WorldUR :=
     (ORA.op (authState s0) (◯V f0),
@@ -949,8 +988,9 @@ theorem adequacy_safeRunTraceEff_stop {prog : X86.Program}
           simp [AsmCore.memAccessBytes]
       · intro ag hag; injection hag with heq; subst heq; exact .rfl
   have hstFragOp :
-      (AtomSep.fragEffCore (State := X86.State) (initEffFrag memCap) •
-        (AtomSep.fragStopTraceCore onStop • AtomSep.fragEffCore (fragEffSynced true))) =
+      ORA.op (AtomSep.fragEffCore (State := X86.State) (initEffFrag memCap))
+        (ORA.op (AtomSep.fragStopTraceCore onStop)
+          (AtomSep.fragEffCore (fragEffSynced true))) =
       (◯V stFrag : X86StopTraceUR) := by
     apply congrArg View.Frag
     refine Prod.ext (Prod.ext (Prod.ext rfl rfl) rfl) ?_
@@ -1313,7 +1353,7 @@ theorem step_exec_eff_hist_inv_raw
       ∀ s', stepRel eff0 s s' →
         Pdelta (stepEffects s s') ∧
         ((∃ (out : AsmCore.Process.ProcessOutcome) (Pobs : List X86.Effect → Prop),
-            ProcessTerminatedOutcome s' out ∧
+            SingleTerminatedOutcome s' out ∧
             EffExitObsRawCore fEffPost Pobs ∧
             (∀ effFinal, Pobs effFinal → onExit out effFinal)) ∨
          (s'.status = .Running ∧
@@ -1494,7 +1534,8 @@ theorem step_pure_eff_hist_inv_raw
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffHistInvRaw stepRel stepEffects onExit Pstate Pstate' pc
       iprop((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownEffFrag fEffPre)
       (fun pc' => iprop(⌜pc' = nextPc⌝ ∗
@@ -1502,7 +1543,11 @@ theorem step_pure_eff_hist_inv_raw
         ownEffFrag fEffPost)) := by
   have hnsvc : inst ≠ .syscall :=
     not_syscall_of_running_pure
-      (heval { regs := rb.regs, xmms := rb.xmms, rip := pc, rflags := rb.rflags,
+      (heval { regs := rb.regs, xmms := rb.xmms, vecHi := rb.vecHi, rip := pc, rflags := rb.rflags,
+               mxcsr := rb.mxcsr, status := .Running, os := default } rfl rfl rfl).1
+  have hnoLdmxcsr : isLdmxcsr inst = false :=
+    not_ldmxcsr_of_running_empty rfl
+      (heval { regs := rb.regs, xmms := rb.xmms, vecHi := rb.vecHi, rip := pc, rflags := rb.rflags,
                mxcsr := rb.mxcsr, status := .Running, os := default } rfl rfl rfl).1
   rw [← ownFrag_op]
   refine step_exec_eff_hist_inv_raw hprog hEffStep
@@ -1513,17 +1558,22 @@ theorem step_pure_eff_hist_inv_raw
   obtain ⟨hmstep, hmeta⟩ := href eff0 memCap synced s s' hrun hrip hpst heffRel hs'
   have hagree := pureMem_step_exec_of_fetch hrip hpos hle15 hdec hnsvc hdet hcodeRel hmstep
   obtain ⟨hst', hrip', hrb', hmem', hfs', hgs', hos', hug', huf'⟩ := heval s hrun hrip hregsRel
-  rcases hagree with ⟨hagGpr, hagXmm, _hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, _hagCpu, hagOs⟩
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hrun' : s'.status = .Running := hagSt.trans hst'
   have hrip_s' : s'.rip = nextPc := hagRip.trans hrip'
   obtain ⟨hpst', hpd⟩ := hmeta hrun' hrip_s'
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd, Or.inr ⟨hrun', hrip_s' ▸ hpst', fragRegs (X86Regs.ofState s'), ?_, ?_⟩⟩
   · intro frame hfr
     exact x86WorldRel_update_regs_only (hagMem.trans hmem') (hagFs.trans hfs')
-      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr
+      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hrip_s']
     exact pure_sep_intro_l rfl
       (BI.sep_mono
@@ -1558,12 +1608,13 @@ theorem step_pure_det_eff_hist_inv_raw
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffHistInvRaw stepRel stepEffects onExit Pstate Pstate' pc
       iprop((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownEffFrag fEffPre)
       (fun pc' => iprop(⌜pc' = nextPc⌝ ∗ ownFrag (fragRegs rb') ∗ ownEffFrag fEffPost)) := by
   refine ReachesEffHistInvRaw.mono_post ?_
-    (step_pure_eff_hist_inv_raw hpos hle15 hdec hprog hEffStep href heval hdet)
+    (step_pure_eff_hist_inv_raw hpos hle15 hdec hprog hEffStep href heval hdet hnoHi32)
   intro pc'
   refine BI.sep_mono .rfl (BI.sep_mono (BI.exists_elim fun rbFinal => pure_sep_elim_l fun hag => ?_) .rfl)
   have heq : rbFinal = rb' := X86Regs.agreeExcept_zero_iff.mp hag
@@ -1600,7 +1651,9 @@ theorem step_mem_read_eff_hist_inv_raw
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInvRaw stepRel stepEffects onExit Pstate Pstate' pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗ ownFrag (fragPtsTo addr dq memBs)) ∗
         ownEffFrag fEffPre)
@@ -1640,13 +1693,17 @@ theorem step_mem_read_eff_hist_inv_raw
   have hagree := pureMem_step_exec_of_fetch hrip hpos hle15 hdec hnsvc hdet hcodeRel hmstep
   obtain ⟨hst', hrip', hrb', hmem', hfs', hgs', hos', hug', huf'⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1 hcr (fun i hi => (hpt i hi).2.1)
-  rcases hagree with ⟨hagGpr, hagXmm, _hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, _hagCpu, hagOs⟩
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hrun' : s'.status = .Running := hagSt.trans hst'
   have hrip_s' : s'.rip = nextPc := hagRip.trans hrip'
   obtain ⟨hpst', hpd⟩ := hmeta hrun' hrip_s'
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd, Or.inr ⟨hrun', hrip_s' ▸ hpst',
     fragRegs (X86Regs.ofState s') • fragPtsTo addr dq memBs, ?_, ?_⟩⟩
   · intro frame hfr
@@ -1655,7 +1712,8 @@ theorem step_mem_read_eff_hist_inv_raw
         (fragCodeAt pc bs • (fragRegs rb • fragPtsTo addr dq memBs)) • frame =
         (fragCodeAt pc bs • fragRegs rb) • (fragPtsTo addr dq memBs • frame)) ▸ hfr.2.2⟩
     have hupd := x86WorldRel_update_regs_only (hagMem.trans hmem') (hagFs.trans hfs')
-      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr'
+      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr' (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
     exact ⟨hupd.1, hupd.2.1, (by simp only [ORA.assoc] :
       fragRegs (X86Regs.ofState s') • (fragPtsTo addr dq memBs • frame) =
       (fragRegs (X86Regs.ofState s') • fragPtsTo addr dq memBs) • frame) ▸ hupd.2.2⟩
@@ -1705,7 +1763,9 @@ theorem step_mem_write_ptsTo_eff_hist_inv_raw
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInvRaw stepRel stepEffects onExit Pstate Pstate' pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗
           ownFrag (fragPtsTo addr (.own 1) bsOld)) ∗ ownEffFrag fEffPre)
@@ -1730,7 +1790,7 @@ theorem step_mem_write_ptsTo_eff_hist_inv_raw
     have hmem0 : X86MachineRel s0 (fragPtsTo addr (.own 1) bsOld) :=
       x86MachineRel_mono_left (by rw [ORA.comm] at hrf0; exact hrf0)
     obtain ⟨_, hcr0, hpt0⟩ := ptsTo_bytes_of_rel hmem0
-    obtain ⟨_, hcw0⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmem0.2.2.2
+    obtain ⟨_, hcw0⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmem0.2.2.2.2.2
     have hst := (heval { s0 with rip := pc, status := .Running } rfl rfl
       (x86MachineRel_mono_left hrf0).1 (hlenEq.symm ▸ hcw0) hcr0 (fun i hi => (hpt0 i hi).2.1)).1
     cases hst
@@ -1743,19 +1803,23 @@ theorem step_mem_write_ptsTo_eff_hist_inv_raw
     x86MachineRel_mono_left (by rw [ORA.comm] at hrf; exact hrf)
   obtain ⟨hlenNew, hpermRw, hexcl⟩ := memOld_ptsTo_ok hlenEq hmemRel
   obtain ⟨_, hcr, hpt⟩ := ptsTo_bytes_of_rel hmemRel
-  obtain ⟨_, hcwOld⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmemRel.2.2.2
+  obtain ⟨_, hcwOld⟩ := AtomSep.linuxMemRel_ptsTo_canWrite_full hmemRel.2.2.2.2.2
   obtain ⟨hmstep, hmeta⟩ := href eff0 memCap synced s s' hrun hrip hpst heffRel hs'
   have hagree := pureMem_step_exec_of_fetch hrip hpos hle15 hdec hnsvc hdet hcodeRel hmstep
   obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf'⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1 (hlenEq.symm ▸ hcwOld) hcr
       (fun i hi => (hpt i hi).2.1)
-  rcases hagree with ⟨hagGpr, hagXmm, _hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, _hagCpu, hagOs⟩
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hrun' : s'.status = .Running := hagSt.trans hst'
   have hrip_s' : s'.rip = nextPc := hagRip.trans hrip'
   obtain ⟨hpst', hpd⟩ := hmeta hrun' hrip_s'
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd, Or.inr ⟨hrun', hrip_s' ▸ hpst',
     fragRegs (X86Regs.ofState s') • fragPtsTo addr (.own 1) bsNew, ?_, ?_⟩⟩
   · intro frame hfr
@@ -1767,6 +1831,8 @@ theorem step_mem_write_ptsTo_eff_hist_inv_raw
       (fun a => by rw [hagMem]; exact hperm' a) (fun a => by rw [hagMem]; exact hanon' a)
       (fun i hi => by rw [hagMem]; exact hwin i hi) (fun a hout => by rw [hagMem]; exact hwout a hout)
       (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfr'
+      (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hrip_s', ownFrag_op]
     exact pure_sep_intro_l rfl
       (BI.sep_mono
@@ -1810,7 +1876,9 @@ theorem step_mem_write_uninit_eff_hist_inv_raw
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInvRaw stepRel stepEffects onExit Pstate Pstate' pc
       iprop(((ownFrag (fragCodeAt pc bs) ∗ ownFrag (fragRegs rb)) ∗
           ownFrag (fragPtsToUninit addr bsNew.length)) ∗ ownEffFrag fEffPre)
@@ -1835,7 +1903,7 @@ theorem step_mem_write_uninit_eff_hist_inv_raw
     have hmem0 : X86MachineRel s0 (fragPtsToUninit addr bsNew.length) :=
       x86MachineRel_mono_left (by rw [ORA.comm] at hrf0; exact hrf0)
     have hst := (heval { s0 with rip := pc, status := .Running } rfl rfl
-      (x86MachineRel_mono_left hrf0).1 (AtomSep.linuxMemRel_ptsToUninit_canWrite hmem0.2.2.2).2).1
+      (x86MachineRel_mono_left hrf0).1 (AtomSep.linuxMemRel_ptsToUninit_canWrite hmem0.2.2.2.2.2).2).1
     cases hst
   refine step_exec_eff_hist_inv_raw hprog hEffStep
     fun eff0 memCap synced s hrun hrip hpst hrel heffRel s' hs' => ?_
@@ -1849,14 +1917,18 @@ theorem step_mem_write_uninit_eff_hist_inv_raw
   have hagree := pureMem_step_exec_of_fetch hrip hpos hle15 hdec hnsvc hdet hcodeRel hmstep
   obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf'⟩ :=
     heval s hrun hrip (x86MachineRel_mono_left hrf).1
-      (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel.2.2.2).2
-  rcases hagree with ⟨hagGpr, hagXmm, _hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, _hagCpu, hagOs⟩
+      (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel.2.2.2.2.2).2
+  have hhi32 : (execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    execInstPure_undefGprHi32_zero hnoHi32
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
   have hrun' : s'.status = .Running := hagSt.trans hst'
   have hrip_s' : s'.rip = nextPc := hagRip.trans hrip'
   obtain ⟨hpst', hpd⟩ := hmeta hrun' hrip_s'
   have hAgreeRb : X86Regs.agreeExcept ug uf rb' (X86Regs.ofState s') :=
-    ⟨by rw [← hug', ← hrb']; exact hagGpr, by rw [← hrb']; exact hagXmm,
-     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx⟩
+    ⟨RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [← hhi32, ← hug', ← hrb']; exact hagGpr),
+     by rw [← hrb']; exact hagXmm,
+     by rw [← huf', ← hrb']; exact hagFlg, by rw [← hrb']; exact hagMx,
+     by rw [← hrb']; exact hagVecHi⟩
   refine ⟨hpd, Or.inr ⟨hrun', hrip_s' ▸ hpst',
     fragRegs (X86Regs.ofState s') • fragPtsTo addr (.own 1) bsNew, ?_, ?_⟩⟩
   · intro frame hfr
@@ -1868,6 +1940,8 @@ theorem step_mem_write_uninit_eff_hist_inv_raw
       (fun a => by rw [hagMem]; exact hperm' a) (fun a => by rw [hagMem]; exact hanon' a)
       (fun i hi => by rw [hagMem]; exact hwin i hi) (fun a hout => by rw [hagMem]; exact hwout a hout)
       (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfr'
+      (hagCpu.trans (execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact execInstPure_mxcsrCtrl_preserved inst bs.length s hnoLdmxcsr)
   · rw [hrip_s', ownFrag_op]
     exact pure_sep_intro_l rfl
       (BI.sep_mono

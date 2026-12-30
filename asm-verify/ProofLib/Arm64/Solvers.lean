@@ -9,60 +9,17 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.Pure
-public import ProofLib.Core.Solvers.ListSliceLemmas
-public import ProofLib.Core.Solvers.ListSlice
-public import ProofLib.Core.Solvers.NatAlgebraLemmas
-public import ProofLib.Core.Solvers.NatAlgebra
-public import ProofLib.Core.Solvers.CondNormLemmas
-public import ProofLib.Core.Solvers.CondNorm
-public import ProofLib.Core.Solvers.ListSumLemmas
-public import ProofLib.Core.Solvers.ListSum
-public import ProofLib.Arm64.Solvers.EncCursorLemmas
-public import ProofLib.Arm64.Solvers.EncCursor
-public import ProofLib.Core.Solvers.BoundSolveLemmas
-public import ProofLib.Core.Solvers.BoundSolve
-public import ProofLib.Core.Solvers.NatMaxLe
-public import ProofLib.Arm64.Solvers.BitSchemaLemmas
-public import ProofLib.Arm64.Solvers.BitSchema
-public import ProofLib.Arm64.Solvers.SupportSolveLemmas
-public import ProofLib.Arm64.Solvers.SupportSolve
-public meta import ProofLib.Core.Solvers.ListSlice
-public meta import ProofLib.Core.Solvers.NatAlgebra
-public meta import ProofLib.Core.Solvers.CondNorm
-public meta import ProofLib.Core.Solvers.ListSum
-public meta import ProofLib.Arm64.Solvers.EncCursor
-public meta import ProofLib.Core.Solvers.BoundSolve
-public meta import ProofLib.Core.Solvers.NatMaxLe
-public meta import ProofLib.Arm64.Solvers.BitSchema
-public meta import ProofLib.Arm64.Solvers.SupportSolve
+public import ProofLib.Core.Solvers
+public meta import ProofLib.Core.Solvers
 
 /-!
-# Deterministic Pure Solvers Umbrella (`ProofLib.Solvers`)
+# Deterministic Pure Solvers Umbrella (`ProofLib.Arm64.Solvers`)
 
-- **Layer / Role**: Untrusted deterministic solver suite (`ProofLib:Proof`, zero extra axioms,
+- **Status**: **Deprecated compatibility barrel** — prefer importing `ProofLib.Core.Solvers`
+  directly to avoid an unnecessary dependency on `prooflib-arm64`.
+- **Layer / Role**: Untrusted deterministic solver umbrella (`ProofLib:Proof`, zero extra axioms,
   zero Mathlib/ISA/SepProp imports).
-- **Purpose**: Re-exports deterministic non-BV, non-SMT solvers for pure structural and algebraic
-  obligations:
-  - `ProofLib.Solvers.ListSlice`: piece-table / segment-interval solver `list_solve` and
-    normalizer `list_norm` for `List` / byte-slice / `readSlice` / `writeSlice` / `set` /
-    `replicate` / `map` / indexing / little-endian roundtrip goals.
-  - `ProofLib.Solvers.NatAlgebra`: Mathlib-free zero-axiom reflective commutative semiring/ring
-    & modular polynomial normalizer (`nat_ring`) and radix-`2^k` Euclidean `div`/`mod`/shift/mask
-    & alignment solver (`nat_divmod`).
-  - `ProofLib.Solvers.CondNorm`: hypothesis-aware `ite`/`dite`/`cond` pruner, non-unfolding
-    `Bool`↔`Prop` reflector, and `Option`/`Except`/`Prod` monadic inverter (`cond_norm`,
-    `cond_solve`, `cond_solve!`).
-  - `ProofLib.Solvers.ListSum`: linear functional normalizer for `List.sum`, `map`, `filter`,
-    `flatMap`, `take`, `drop`, and `length` (`list_sum_solve`).
-  - `ProofLib.Solvers.EncCursor`: relational `Specs.Codec.Enc` combinator & prefix-cursor
-    wire-framing solver (`enc_cursor_norm`, `enc_cursor_solve`, `cursor_solve`).
-  - `ProofLib.Solvers.BoundSolve`: deterministic `Nat` monotone-inequality & `2^k` budget
-    solver (`bound_norm`, `bound_solve`, `@[bound_simp]`).
-  - `ProofLib.Solvers.BitSchema`: declarative prefix-free bit/byte wire schema combinators
-    (`BitSchema`) and roundtrip/uniqueness/length solver (`bit_schema_norm`, `bit_schema_solve`,
-    `@[bit_schema_simp]`).
-  - `ProofLib.Solvers.SupportSolve`: meta-level support-membership & invariant-propagation
-    solver over open Lean terms (`supp_norm`, `supp_solve`, `supp_solve!`, `@[supp_simp]`,
-    `@[supp_inv]`).
+- **Purpose**: Re-exports `ProofLib.Core.Solvers` (both runtime and `meta` phases) inside the
+  `prooflib-arm64` package for backwards compatibility with downstream `ProofLib.Arm64.Solvers`
+  importers.
 -/

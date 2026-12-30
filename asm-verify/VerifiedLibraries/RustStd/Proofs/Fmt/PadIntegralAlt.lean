@@ -13,10 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegral
 import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralV4
 
@@ -39,8 +38,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.IPM
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 
 public section
 
@@ -128,66 +127,49 @@ private theorem bit0_and_ne_zero_of_trunc32 {x : BitVec 64} {b : Bool}
   rw [hbit, h]
   cases b <;> decide
 
-private theorem vtable_slot_nw {vtPtr : BitVec 64} (hb : vtPtr.toNat + 0x20 ≤ 2 ^ 64) :
-    (vtPtr + 0x18#64).toNat + 8 ≤ 2 ^ 64 := by
-  have hadd : (vtPtr + 0x18#64).toNat = vtPtr.toNat + 24 := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by change vtPtr.toNat + 24 < 2 ^ 64; omega)]
-    rfl
-  omega
+private theorem fmtBytes_slice_0_8 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 0).take 8 = leBytes64 dataPtr := rfl
 
-private def padIntegralAltMem (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) : MemState :=
-  memState2
-    ⟨.immut fdq, ⟨fmtPtr, 24⟩⟩ (formatterBytes dataPtr vtPtr flags width prec)
-    ⟨.immut .discarded, ⟨vtPtr + 0x18#64, 8⟩⟩ (leBytes64 writeStrFn)
+private theorem fmtBytes_slice_8_8 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 8).take 8 = leBytes64 vtPtr := rfl
 
-private theorem padIntegralAltMem_wellSized (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).WellSized := by
-  refine memStateOfEntries_wellSized _ fun i o bs h => ?_
-  match i with
-  | 0 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | 1 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | _ + 2 => simp at h
+private theorem fmtBytes_slice_16_4 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 16).take 4 = leBytes32 flags := by
+  simp [formatterBytes, leBytes64, leBytes32, leBytes16]
 
-private theorem padIntegralAltMem_load_flags (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w32 ⟨0, 16, 4⟩ =
-      .int .w32 flags := by
-  refine loadVal_w32_eq ?_
-  simp [padIntegralAltMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
+private theorem fmtBytes_slice_20_2 (dataPtr vtPtr : BitVec 64) (flags : BitVec 32)
+    (width prec : BitVec 16) :
+    ((formatterBytes dataPtr vtPtr flags width prec).drop 20).take 2 = leBytes16 width := by
+  simp [formatterBytes, leBytes64, leBytes32, leBytes16]
 
-private theorem padIntegralAltMem_load_width (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w16 ⟨0, 20, 2⟩ =
-      .int .w16 width := by
-  refine loadVal_w16_eq ?_
-  simp [padIntegralAltMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
+private theorem wp_load_slice {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hBound : off + w.bytes ≤ bs.length)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE w ((bs.drop off).take w.bytes) :: env) k) :
+    (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load w addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBound hCont
 
-private theorem padIntegralAltMem_load_dataPtr (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨0, 0, 8⟩ =
-      .int .w64 dataPtr := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralAltMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
-
-private theorem padIntegralAltMem_load_vtPtr (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨0, 8, 8⟩ =
-      .int .w64 vtPtr := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralAltMem, memState2, memStateOfEntries, MemState.readSlice,
-    formatterBytes, leBytes64, leBytes32, leBytes16]
-
-private theorem padIntegralAltMem_load_writeStrFn (fmtPtr dataPtr vtPtr writeStrFn : BitVec 64)
-    (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16) :
-    (padIntegralAltMem fmtPtr dataPtr vtPtr writeStrFn fdq flags width prec).loadVal .w64 ⟨1, 0, 8⟩ =
-      .int .w64 writeStrFn := by
-  refine loadVal_w64_eq ?_
-  simp [padIntegralAltMem, memState2, memStateOfEntries, MemState.readSlice, leBytes64]
+private theorem wp_load_pts {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {a : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hLen : bs.length = w.bytes)
+    (hCont : (ptsTo a dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE w bs :: env) k) :
+    (ptsTo a dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load w addrVar :: rest) env k :=
+  ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr hLen hCont
 
 private def writePrefixEmptySpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
     (vt : FmtWriteVtable onExit ctx σ) (dataPtr : BitVec 64) (s : σ) : AbiSpec where
@@ -297,20 +279,10 @@ private theorem write_prefix_empty_str_atom_ok (onExit : ProcessOutcome → Prop
     simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
       Val.as64] at hx0 hx1 hw2 hx4
     subst x0; subst x1; subst x4
-    let mem0 := memStateSingleImmut .discarded (vt.vtablePtr + 0x18#64) (leBytes64 vt.writeStrFn)
-    let world0 : WorldState SepProp := { mem := mem0, user := vt.recv dataPtr s false }
-    have hWs0 : mem0.WellSized :=
-      memStateSingleImmut_wellSized .discarded (vt.vtablePtr + 0x18#64) (leBytes64 vt.writeStrFn)
-    have hVtSlotNw : (vt.vtablePtr + 0x18#64).toNat + 8 ≤ 2 ^ 64 :=
-      vtable_slot_nw vt.hvtable_bound
-    have hLoadWs : mem0.loadVal .w64 ⟨0, 0, 8⟩ = .int .w64 vt.writeStrFn := by
-      refine loadVal_w64_eq ?_
-      simp [mem0, memStateSingleImmut, memStateOfEntries, MemState.readSlice, leBytes64]
+    let vtBs := leBytes64 vt.writeStrFn
     have hPack : (vt.recv dataPtr s false ∗ ctx) ⊢
-        (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp) := by
+        (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗ vt.recv dataPtr s false) := by
       refine Entails.trans (sepConj_mono_right _ vt.hvtable_slot) ?_
-      change _ ⊢ ((ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-        vt.recv dataPtr s false) ∗ emp
       sep_perm
     refine Entails.trans hPack ?_
     -- Block 0 -> Block 3
@@ -323,30 +295,21 @@ private theorem write_prefix_empty_str_atom_ok (onExit : ProcessOutcome → Prop
     · simp only [hx3, beq_self_eq_true, ↓reduceIte]
       -- Block 5: return 0#64
       wp_erased_steps
-      change ((ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-        vt.recv dataPtr s false) ∗ emp ⊢ _
-      refine Entails.trans (Q := vt.recv dataPtr s false) ?_ ?_
-      · refine Entails.trans (sepConj_elim_left _ emp) (sepConj_elim_right _ _)
-      · refine Entails.trans ?_ (sepExists_intro _ false)
-        refine Entails.trans ?_ (sepExists_intro _ s)
-        exact pure_sepConj_intro_left ⟨Or.inl ⟨rfl, rfl⟩, rfl⟩ (Entails.refl _)
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      refine Entails.trans ?_ (sepExists_intro _ false)
+      refine Entails.trans ?_ (sepExists_intro _ s)
+      exact pure_sepConj_intro_left ⟨Or.inl ⟨rfl, rfl⟩, rfl⟩ (Entails.refl _)
     · have hbeq : (x3 == 0#64) = false := beq_false_of_ne hx3
       simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
       -- Block 4: load writeStrFn and tail-call write_str(dataPtr, x3, 0)
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 0) rfl hVtSlotNw hWs0 (by simp) (by change 0 + 8 ≤ 8; decide) ?_
-      rw [hLoadWs]
-      wp_erased_steps
-      refine wpTerm_tailCallInd_erased (A := arm64V4Arch) (spec := writeStrEmptyV4Spec x3) (F := emp)
-        rfl ⟨rfl, rfl, x3, rfl⟩
+      refine wpTerm_tailCallInd_mid (A := arm64V4Arch) (spec := writeStrEmptyV4Spec x3) (F := emp)
+        ⟨by simp [envGet, vtBs, val_decodeLE_leBytes64], rfl, x3, rfl⟩
         (by
           dsimp only [writeStrEmptyV4Spec]
-          change ((ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-            vt.recv dataPtr s false) ∗ emp ⊢ _
-          refine Entails.trans (Q := vt.recv dataPtr s false ∗ emp) ?_ ?_
-          · refine Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _)) (Entails.refl _)
-          · exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or]) (Entails.refl _)))
+          refine Entails.trans (Q := vt.recv dataPtr s false ∗ emp)
+            (Entails.trans (sepConj_elim_right _ _) (Entails.of_eq (sepConj_emp _).symm)) ?_
+          exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or]) (Entails.refl _)))
         fun retVals => ?_
       dsimp only [writeStrEmptyV4Spec]
       change (_ ∗ emp) ⊢ _
@@ -539,28 +502,20 @@ theorem pad_integral_alt_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
       simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
         Val.as64] at hx0 hw1 hx3 hx4 hx5
       subst x0; subst x3; subst x4; subst x5
-      let mem0 := padIntegralAltMem fmtPtr dataPtr vt.vtablePtr vt.writeStrFn fdq flags 0#16 prec
-      let world0 : WorldState SepProp :=
-        { mem := mem0, user := ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false }
-      have hWs0 : mem0.WellSized :=
-        padIntegralAltMem_wellSized fmtPtr dataPtr vt.vtablePtr vt.writeStrFn fdq flags 0#16 prec
-      have hVtSlotNw : (vt.vtablePtr + 0x18#64).toNat + 8 ≤ 2 ^ 64 :=
-        vtable_slot_nw vt.hvtable_bound
+      let fmtBs := formatterBytes dataPtr vt.vtablePtr flags 0#16 prec
+      let vtBs := leBytes64 vt.writeStrFn
       have hPack :
-          ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false) ∗ ctx) ⊢
-          (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp) := by
+          ((ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false) ∗ ctx) ⊢
+          (ptsTo fmtPtr fdq fmtBs ∗
+            (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+              ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) := by
         refine Entails.trans (sepConj_mono_right _ vt.hvtable_slot) ?_
-        change _ ⊢ ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-          ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-          (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) ∗ emp
         sep_perm
       refine Entails.trans hPack ?_
       -- Block 0: load flags at [fmtPtr + 16], ALTERNATE = 1 -> Block 4
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 16) rfl hfmt_bnd hWs0 rfl (by change 16 + 4 ≤ 24; decide) ?_
-      rw [padIntegralAltMem_load_flags]
+      refine wp_load_slice (base := fmtPtr) (off := 16) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_16_4, val_decodeLE_leBytes32]
       wp_erased_steps
       have h21_and := flags_bit21_zero_and hf21
       have h23_ne := flags_bit23_ne_zero hf23
@@ -576,37 +531,35 @@ theorem pad_integral_alt_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
       wp_erased_steps
       wp_erased_steps
       -- Block 12: load width = 0#16 at [fmtPtr + 20] -> uge true -> Block 2
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 20) rfl hfmt_bnd hWs0 rfl (by change 20 + 2 ≤ 24; decide) ?_
-      rw [padIntegralAltMem_load_width]
+      refine wp_load_slice (base := fmtPtr) (off := 20) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_20_2, val_decodeLE_leBytes16]
       wp_erased_steps
       simp only [show BitVec.zeroExtend 64 (0#16 : BitVec 16) = 0#64 from rfl,
         show ∀ x : BitVec 64, (0#64 : BitVec 64).ule x = true from fun x => by simp [BitVec.ule],
         ↓reduceIte]
       -- Block 2: load dataPtr, vtPtr, call write_prefix(dataPtr, vtPtr, 0xffffffff, x2, 0)
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 0) rfl hfmt_bnd hWs0 (by simp) (by change 0 + 8 ≤ 24; decide) ?_
-      rw [padIntegralAltMem_load_dataPtr]
+      refine wp_load_slice (base := fmtPtr) (off := 0) (by simp) (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_0_8, val_decodeLE_leBytes64]
       wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 8) rfl hfmt_bnd hWs0 rfl (by change 8 + 8 ≤ 24; decide) ?_
-      rw [padIntegralAltMem_load_vtPtr]
+      refine wp_load_slice (base := fmtPtr) (off := 8) rfl (by simp [fmtBs, MemW.bytes]) ?_
+      rw [fmtBytes_slice_8_8, val_decodeLE_leBytes64]
       wp_erased_steps
-      refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world0)
+      refine ProofLib.V4.Tactics.wpOps_call_rule arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab _
         (spec := wpV4Spec)
-        (F' := Shallow.interp (L := arm64V4Arch.logic) mem0 ∗ ptsTo digitsPtr ddq digits)
+        (F := ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+          ptsTo digitsPtr ddq digits)
         ⟨rfl, rfl, rfl⟩
         (by
           dsimp only [wpV4Spec]
-          change (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗
-            (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s false)) ∗ emp ⊢ _
           refine Entails.trans (Q := vt.recv dataPtr s false ∗
-              (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗ ptsTo digitsPtr ddq digits))
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+                ptsTo digitsPtr ddq digits))
             (by sep_perm) ?_
           exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or]) (Entails.refl _)))
         fun retVals => ?_
       dsimp only [wpV4Spec]
+      change ((∃ₛ failed0, ∃ₛ s0, _) ∗ _) ⊢ _
       rw [sepExists_sepConj_left]
       refine sepExists_elim fun failed0 => ?_
       rw [sepExists_sepConj_left]
@@ -625,46 +578,36 @@ theorem pad_integral_alt_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
           · exact Bool.noConfusion habs
           · exact (hEmpty' s0 true hw0).1 rfl
         wp_erased_steps
-        change vt.recv dataPtr s0 true ∗
-          ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-            ptsTo digitsPtr ddq digits) ⊢ _
-        refine Entails.trans (Q := ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 true) ?_ ?_
-        · refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ (affine_elim _)))) ?_
-          sep_perm
-        · refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
-          refine Entails.trans ?_ (sepExists_intro _ true)
-          refine Entails.trans ?_ (sepExists_intro _ s0)
-          exact pure_sepConj_intro_left ⟨hw_err, rfl⟩ (Entails.refl _)
+        refine Entails.trans (Q := ptsTo fmtPtr fdq fmtBs ∗
+            ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 true)
+          (Entails.trans (by sep_perm : _ ⊢
+            (ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 true) ∗
+              ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs) (sepConj_elim_left _ _)) ?_
+        refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+        refine Entails.trans ?_ (sepExists_intro _ true)
+        refine Entails.trans ?_ (sepExists_intro _ s0)
+        exact pure_sepConj_intro_left ⟨hw_err, rfl⟩ (Entails.refl _)
       | false =>
         -- Block 3: load writeStrFn and tail-call write_str(dataPtr, digitsPtr, digits.length) from s0
         simp only [Bool.false_eq_true, ↓reduceIte]
-        let world1 : WorldState SepProp :=
-          { mem := mem0, user := ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false }
-        refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world1 ∗ emp)
-          (by change _ ⊢ (Shallow.interp (L := arm64V4Arch.logic) mem0 ∗
-                (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false)) ∗ emp
-              sep_perm) ?_
+        refine Entails.trans (by sep_perm :
+            vt.recv dataPtr s0 false ∗
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+                ptsTo digitsPtr ddq digits) ⊢
+            ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+              (ptsTo fmtPtr fdq fmtBs ∗ ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false)) ?_
         wp_erased_steps
-        refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world1)
-          (oid := 1) (off := 0) rfl hVtSlotNw hWs0 (by simp) (by change 0 + 8 ≤ 8; decide) ?_
-        rw [padIntegralAltMem_load_writeStrFn]
-        wp_erased_steps
-        refine wpTerm_tailCallInd_erased (A := arm64V4Arch) (spec := writeStrV4Spec s0)
-          (F := ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec))
-          rfl ⟨rfl, rfl, s0, rfl⟩
+        refine wpTerm_tailCallInd_mid (A := arm64V4Arch) (spec := writeStrV4Spec s0)
+          (F := ptsTo fmtPtr fdq fmtBs)
+          ⟨by simp [envGet, vtBs, val_decodeLE_leBytes64], rfl, s0, rfl⟩
           (by
             dsimp only [writeStrV4Spec]
-            change ((ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-              ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗ emp) ∗
-              (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false)) ∗ emp ⊢ _
             refine Entails.trans (Q := (ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false) ∗
-                ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec)) ?_ ?_
-            · refine Entails.trans (sepConj_elim_left _ emp) ?_
-              refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (affine_elim _))) ?_
-              sep_perm
-            · exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or, hdig_bnd]) (Entails.refl _)))
+                ptsTo fmtPtr fdq fmtBs)
+              (Entails.trans (by sep_perm : _ ⊢
+                ((ptsTo digitsPtr ddq digits ∗ vt.recv dataPtr s0 false) ∗ ptsTo fmtPtr fdq fmtBs) ∗
+                  ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs) (sepConj_elim_left _ _)) ?_
+            exact sepConj_mono_left _ (pure_sepConj_intro_left (by simp [BitVec.zero_or, hdig_bnd]) (Entails.refl _)))
           fun retVals2 => ?_
         dsimp only [writeStrV4Spec]
         change (_ ∗ _) ⊢ _

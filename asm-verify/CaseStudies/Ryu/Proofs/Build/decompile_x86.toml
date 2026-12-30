@@ -26,7 +26,9 @@ module = "CaseStudies.Ryu.Generated.RyuX86Format32Certs"
 out = "../../Generated/RyuX86Format32Certs.lean"
 fns = ["rNvNtCshBn3uuIH8zE_3ryu6pretty8format32"]
 cc = "sysv-float1"
-shards = 4
+shards = 12
+shard_dir = true
+shard_dir_sibling = true
 leak_model = "erased"
 [target.callee_cc]
 memmove = "sysv6"
@@ -39,7 +41,9 @@ module = "CaseStudies.Ryu.Generated.RyuX86Format64Certs"
 out = "../../Generated/RyuX86Format64Certs.lean"
 fns = ["rNvNtCshBn3uuIH8zE_3ryu6pretty8format64"]
 cc = "sysv-float1"
-shards = 8
+shards = 12
+shard_dir = true
+shard_dir_sibling = true
 leak_model = "erased"
 [target.callee_cc]
 memmove = "sysv6"

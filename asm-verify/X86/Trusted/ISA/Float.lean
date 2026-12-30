@@ -37,6 +37,13 @@ namespace X86
 /-- Default architectural MXCSR value after reset (`0x1F80`: RNE, all 6 exceptions masked). -/
 def mxcsrDefault : BitVec 32 := 0x00001F80#32
 
+/-- Whether `mxcsr` selects a modeled FP control configuration: `FTZ = 0` (bit 15), `DAZ = 0`
+    (bit 6), and all 6 SIMD FP exceptions masked (`PM..IM`, bits `[12:7] = 0b111111`), while
+    allowing arbitrary rounding mode `MXCSR.RC` (`bits[14:13]`) and sticky status flags
+    (`bits[5:0]`). -/
+@[inline] def mxcsrModeSupported (mxcsr : BitVec 32) : Bool :=
+  (mxcsr &&& 0x00009FC0#32) == 0x00001F80#32
+
 /-- MXCSR Invalid Operation flag (`IE`, bit 0). -/
 def mxcsrIE : BitVec 32 := 0x00000001#32
 /-- MXCSR Denormal flag (`DE`, bit 1). -/
@@ -149,6 +156,8 @@ def roundDyadic (fmt : FpFormat) (rm : FpRoundMode) (sign : Bool) (sig : Nat) (e
     let isTinyBefore : Bool := exp2Norm < fmt.minExp2
     let ulpExp2 : Int := if isTinyBefore then fmt.minExp2 else exp2Norm
     let shift : Int := exp2 - ulpExp2
+    -- Note: callers only pass `stickyIn = true` when `sig` already carries at least `fmt.fracBits + 4`
+    -- bits (so `shift < 0`); guard `shift > 0` defensively against non-zero `stickyIn`.
     let (quot, roundBit, stickyBit) : Nat × Bool × Bool :=
       if shift ≥ 0 then
         (sig <<< shift.toNat, false, stickyIn)

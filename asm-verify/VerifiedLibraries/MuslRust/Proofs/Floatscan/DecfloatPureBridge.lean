@@ -14,11 +14,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Floatscan.ScanFloatPure
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPost
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
-
-public section
 
 private theorem decfloatParseDigits_consumed_ge_pb :
     ∀ (bs : List (BitVec 8)) (st : DecParseState),
@@ -133,6 +130,135 @@ local macro "close_exp_branch " ops:term:arg bs:term:arg cIdx:term:arg stVar:ter
         (if ($stVar).gotrad then ($stVar).rp else ($stVar).l) (($stVar).consumed - 1)
   ))
 
+private theorem decfloatPure_eq_postRes_dot_nil (ops : F128Ops) (bs : List (BitVec 8)) (cIdx : Nat)
+    (c0 : BitVec 8) (bits emin sign pok : BitVec 32)
+    (n1 : Nat) (gd1 : Bool)
+    (h1 : decfloatSkipZeros c0 false (bs.drop (cIdx + 1)) = (0x2e#8, n1, gd1))
+    (hBs1 : (bs.drop (cIdx + 1)).drop n1 = []) :
+    let initSt : DecParseState :=
+      { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+        lastrp := 0#32, gotdig := gd1, gotrad := true, c := 0x2e#8, consumed := 1 + n1 + 0 }
+    decfloatPure ops (bs.drop (cIdx + 1)) c0 bits emin sign pok =
+      decfloatPostRes ops bs cIdx
+        (decfloatParseDigits initSt (bs.drop (cIdx + 1 + n1 + 0))) bits emin sign pok := by
+  intro initSt
+  have hBs2 : [].drop 0 = bs.drop (cIdx + 1 + n1 + 0) := by
+    rw [← hBs1, List.drop_drop, List.drop_drop]; congr 1
+  have hge : 1 ≤ (decfloatParseDigits initSt ([].drop 0)).consumed := by
+    have := decfloatParseDigits_consumed_ge_pb ([].drop 0) initSt
+    change 1 + n1 + 0 ≤ _ at this; omega
+  have hBs : (bs.drop (cIdx + 1)).drop ((decfloatParseDigits initSt ([].drop 0)).consumed - 1) =
+      bs.drop (cIdx + (decfloatParseDigits initSt ([].drop 0)).consumed) := by
+    rw [List.drop_drop]; congr 1; omega
+  unfold decfloatPure
+  split
+  next c1' n1' gd1' h1' =>
+    rw [h1] at h1'; simp only [Prod.mk.injEq] at h1'
+    rcases h1' with ⟨rfl, rfl, rfl⟩
+    split
+    · next _ =>
+      rw [hBs1, ← hBs2]
+      have hInitEq : initSt =
+          { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+            lastrp := 0#32, gotdig := gd1, gotrad := true, c := 0x2e#8, consumed := 1 + n1 + 0 } := rfl
+      rw [hInitEq] at hBs ⊢
+      unfold decfloatPostRes
+      refine ite_congr rfl (fun _ => rfl) fun _ => ?_
+      generalize decfloatParseDigits
+        ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+           lastrp := 0#32, gotdig := gd1, gotrad := true, c := 0x2e#8, consumed := 1 + n1 + 0 } : DecParseState)
+        ([].drop 0) = stVar at hBs ⊢
+      close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
+    · next hne => exact absurd rfl hne
+
+private theorem decfloatPure_eq_postRes_dot_cons (ops : F128Ops) (bs : List (BitVec 8)) (cIdx : Nat)
+    (c0 : BitVec 8) (bits emin sign pok : BitVec 32)
+    (n1 : Nat) (gd1 : Bool) (b : BitVec 8) (rest : List (BitVec 8))
+    (c' : BitVec 8) (m : Nat) (rp' : BitVec 64) (gd' : Bool)
+    (h1 : decfloatSkipZeros c0 false (bs.drop (cIdx + 1)) = (0x2e#8, n1, gd1))
+    (hBs1 : (bs.drop (cIdx + 1)).drop n1 = b :: rest)
+    (hSF : decfloatSkipFracZeros b 0#64 gd1 rest = (c', m, rp', gd')) :
+    let initSt : DecParseState :=
+      { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := rp',
+        lastrp := 0#32, gotdig := gd', gotrad := true, c := c', consumed := 1 + n1 + (m + 1) }
+    decfloatPure ops (bs.drop (cIdx + 1)) c0 bits emin sign pok =
+      decfloatPostRes ops bs cIdx
+        (decfloatParseDigits initSt (bs.drop (cIdx + 1 + n1 + (m + 1)))) bits emin sign pok := by
+  intro initSt
+  have hBs2 : (b :: rest).drop (m + 1) = bs.drop (cIdx + 1 + n1 + (m + 1)) := by
+    rw [← hBs1, List.drop_drop, List.drop_drop]; congr 1; omega
+  have hge : 1 ≤ (decfloatParseDigits initSt ((b :: rest).drop (m + 1))).consumed := by
+    have := decfloatParseDigits_consumed_ge_pb ((b :: rest).drop (m + 1)) initSt
+    change 1 + n1 + (m + 1) ≤ _ at this; omega
+  have hBs : (bs.drop (cIdx + 1)).drop ((decfloatParseDigits initSt ((b :: rest).drop (m + 1))).consumed - 1) =
+      bs.drop (cIdx + (decfloatParseDigits initSt ((b :: rest).drop (m + 1))).consumed) := by
+    rw [List.drop_drop]; congr 1; omega
+  unfold decfloatPure
+  split
+  next c1' n1' gd1' h1' =>
+    rw [h1] at h1'; simp only [Prod.mk.injEq] at h1'
+    rcases h1' with ⟨rfl, rfl, rfl⟩
+    split
+    · next _ =>
+      rw [hBs1, ← hBs2]
+      have hInitEq : initSt =
+          { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := rp',
+            lastrp := 0#32, gotdig := gd', gotrad := true, c := c', consumed := 1 + n1 + (m + 1) } := rfl
+      rw [hInitEq] at hBs ⊢
+      zeta_head_eq
+      conv => lhs; arg 2; dsimp only; rw [hSF]; dsimp only
+      unfold decfloatPostRes
+      refine ite_congr rfl (fun _ => rfl) fun _ => ?_
+      generalize decfloatParseDigits
+        ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := rp',
+           lastrp := 0#32, gotdig := gd', gotrad := true, c := c', consumed := 1 + n1 + (m + 1) } : DecParseState)
+        ((b :: rest).drop (m + 1)) = stVar at hBs ⊢
+      close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
+    · next hne => exact absurd rfl hne
+
+private theorem decfloatPure_eq_postRes_ne_dot (ops : F128Ops) (bs : List (BitVec 8)) (cIdx : Nat)
+    (c0 : BitVec 8) (bits emin sign pok : BitVec 32)
+    (c1 : BitVec 8) (n1 : Nat) (gd1 : Bool)
+    (h1 : decfloatSkipZeros c0 false (bs.drop (cIdx + 1)) = (c1, n1, gd1))
+    (hc1 : c1 ≠ 0x2e#8) :
+    let initSt : DecParseState :=
+      { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+        lastrp := 0#32, gotdig := gd1, gotrad := false, c := c1, consumed := 1 + n1 + 0 }
+    decfloatPure ops (bs.drop (cIdx + 1)) c0 bits emin sign pok =
+      decfloatPostRes ops bs cIdx
+        (decfloatParseDigits initSt (bs.drop (cIdx + 1 + n1 + 0))) bits emin sign pok := by
+  intro initSt
+  have hDrop2 : ((bs.drop (cIdx + 1)).drop n1).drop 0 = bs.drop (cIdx + 1 + n1 + 0) := by
+    rw [List.drop_drop, List.drop_drop]; congr 1
+  have hge : 1 ≤ (decfloatParseDigits initSt (((bs.drop (cIdx + 1)).drop n1).drop 0)).consumed := by
+    have := decfloatParseDigits_consumed_ge_pb (((bs.drop (cIdx + 1)).drop n1).drop 0) initSt
+    change 1 + n1 + 0 ≤ _ at this; omega
+  have hBs : (bs.drop (cIdx + 1)).drop ((decfloatParseDigits initSt (((bs.drop (cIdx + 1)).drop n1).drop 0)).consumed - 1) =
+      bs.drop (cIdx + (decfloatParseDigits initSt (((bs.drop (cIdx + 1)).drop n1).drop 0)).consumed) := by
+    rw [List.drop_drop]; congr 1; omega
+  unfold decfloatPure
+  split
+  next c1' n1' gd1' h1' =>
+    rw [h1] at h1'; simp only [Prod.mk.injEq] at h1'
+    rcases h1' with ⟨rfl, rfl, rfl⟩
+    split
+    · next hEq => exact absurd hEq hc1
+    · next _ =>
+      rw [← hDrop2]
+      have hInitEq : initSt =
+          { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+            lastrp := 0#32, gotdig := gd1, gotrad := false, c := c1, consumed := 1 + n1 + 0 } := rfl
+      rw [hInitEq] at hBs ⊢
+      unfold decfloatPostRes
+      refine ite_congr rfl (fun _ => rfl) fun _ => ?_
+      generalize decfloatParseDigits
+        ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
+           lastrp := 0#32, gotdig := gd1, gotrad := false, c := c1, consumed := 1 + n1 + 0 } : DecParseState)
+        (((bs.drop (cIdx + 1)).drop n1).drop 0) = stVar at hBs ⊢
+      close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
+
+public section
+
 /-- Bridge equating the full `decfloatPure` model with `decfloatPostRes` after leading-zero
     and fractional-zero skipping. -/
 theorem decfloatPure_eq_postRes (ops : F128Ops) (bs : List (BitVec 8)) (cIdx : Nat)
@@ -153,85 +279,21 @@ theorem decfloatPure_eq_postRes (ops : F128Ops) (bs : List (BitVec 8)) (cIdx : N
     decfloatPure ops (bs.drop (cIdx + 1)) c0 bits emin sign pok =
       decfloatPostRes ops bs cIdx
         (decfloatParseDigits initSt (bs.drop (cIdx + 1 + n1 + n2))) bits emin sign pok := by
-  intro initSt
-  have hDrop2 : ((bs.drop (cIdx + 1)).drop n1).drop n2 = bs.drop (cIdx + 1 + n1 + n2) := by
-    rw [List.drop_drop, List.drop_drop]; congr 1; omega
-  have hConsDrop : ∀ (st : DecParseState), 1 ≤ st.consumed →
-      (bs.drop (cIdx + 1)).drop (st.consumed - 1) = bs.drop (cIdx + st.consumed) := by
-    intro st hge; rw [List.drop_drop]; congr 1; omega
-  unfold decfloatPure
-  split
-  next c1' n1' gd1' h1' =>
-    rw [h1] at h1'; simp only [Prod.mk.injEq] at h1'
-    rcases h1' with ⟨rfl, rfl, rfl⟩
-    split
-    · next hc1 =>
-      subst hc1
-      cases hBs1 : (bs.drop (cIdx + 1)).drop n1 with
-      | nil =>
-        simp only [↓reduceIte, hBs1, Prod.mk.injEq] at h2
-        rcases h2 with ⟨rfl, rfl, rfl, rfl, rfl⟩
-        have hBs2 : [].drop 0 = bs.drop (cIdx + 1 + n1 + 0) := by
-          rw [← hDrop2, hBs1]
-        rw [← hBs2]
-        have hge : 1 ≤ (decfloatParseDigits initSt ([].drop 0)).consumed := by
-          have := decfloatParseDigits_consumed_ge_pb ([].drop 0) initSt
-          change 1 + n1 + 0 ≤ _ at this; omega
-        have hBs := hConsDrop _ hge
-        have hInitEq : initSt =
-            { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
-              lastrp := 0#32, gotdig := gd1, gotrad := true, c := 0x2e#8, consumed := 1 + n1 + 0 } := rfl
-        rw [hInitEq] at hBs ⊢
-        unfold decfloatPostRes
-        refine ite_congr rfl (fun _ => rfl) fun _ => ?_
-        generalize decfloatParseDigits
-          ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
-             lastrp := 0#32, gotdig := gd1, gotrad := true, c := 0x2e#8, consumed := 1 + n1 + 0 } : DecParseState)
-          ([].drop 0) = stVar at hBs ⊢
-        close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
-      | cons b rest =>
-        rcases hSF : decfloatSkipFracZeros b 0#64 gd1 rest with ⟨c', m, rp', gd'⟩
-        simp only [↓reduceIte, hBs1, hSF, Prod.mk.injEq] at h2
-        rcases h2 with ⟨rfl, rfl, rfl, rfl, rfl⟩
-        have hBs2 : (b :: rest).drop (m + 1) = bs.drop (cIdx + 1 + n1 + (m + 1)) := by
-          rw [← hDrop2, hBs1]
-        rw [← hBs2]
-        have hge : 1 ≤ (decfloatParseDigits initSt ((b :: rest).drop (m + 1))).consumed := by
-          have := decfloatParseDigits_consumed_ge_pb ((b :: rest).drop (m + 1)) initSt
-          change 1 + n1 + (m + 1) ≤ _ at this; omega
-        have hBs := hConsDrop _ hge
-        have hInitEq : initSt =
-            { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := rp',
-              lastrp := 0#32, gotdig := gd', gotrad := true, c := c', consumed := 1 + n1 + (m + 1) } := rfl
-        rw [hInitEq] at hBs ⊢
-        zeta_head_eq
-        conv => lhs; arg 2; dsimp only; rw [hSF]; dsimp only
-        unfold decfloatPostRes
-        refine ite_congr rfl (fun _ => rfl) fun _ => ?_
-        generalize decfloatParseDigits
-          ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := rp',
-             lastrp := 0#32, gotdig := gd', gotrad := true, c := c', consumed := 1 + n1 + (m + 1) } : DecParseState)
-          ((b :: rest).drop (m + 1)) = stVar at hBs ⊢
-        close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
-    · next hc1 =>
-      simp only [hc1, ↓reduceIte, Prod.mk.injEq] at h2
+  by_cases hc1 : c1 = 0x2e#8
+  · subst hc1
+    cases hBs1 : (bs.drop (cIdx + 1)).drop n1 with
+    | nil =>
+      simp only [↓reduceIte, hBs1, Prod.mk.injEq] at h2
       rcases h2 with ⟨rfl, rfl, rfl, rfl, rfl⟩
-      rw [← hDrop2]
-      have hge : 1 ≤ (decfloatParseDigits initSt (((bs.drop (cIdx + 1)).drop n1).drop 0)).consumed := by
-        have := decfloatParseDigits_consumed_ge_pb (((bs.drop (cIdx + 1)).drop n1).drop 0) initSt
-        change 1 + n1 + 0 ≤ _ at this; omega
-      have hBs := hConsDrop _ hge
-      have hInitEq : initSt =
-          { arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
-            lastrp := 0#32, gotdig := gd1, gotrad := false, c := c1, consumed := 1 + n1 + 0 } := rfl
-      rw [hInitEq] at hBs ⊢
-      unfold decfloatPostRes
-      refine ite_congr rfl (fun _ => rfl) fun _ => ?_
-      generalize decfloatParseDigits
-        ({ arr := List.replicate 2048 0#32, k := 0, j := 0, l := 0#64, rp := 0#64,
-           lastrp := 0#32, gotdig := gd1, gotrad := false, c := c1, consumed := 1 + n1 + 0 } : DecParseState)
-        (((bs.drop (cIdx + 1)).drop n1).drop 0) = stVar at hBs ⊢
-      close_exp_branch ops bs cIdx stVar bits emin sign pok hBs
+      exact decfloatPure_eq_postRes_dot_nil ops bs cIdx c0 bits emin sign pok n1 gd1 h1 hBs1
+    | cons b rest =>
+      rcases hSF : decfloatSkipFracZeros b 0#64 gd1 rest with ⟨c', m, rp', gd'⟩
+      simp only [↓reduceIte, hBs1, hSF, Prod.mk.injEq] at h2
+      rcases h2 with ⟨rfl, rfl, rfl, rfl, rfl⟩
+      exact decfloatPure_eq_postRes_dot_cons ops bs cIdx c0 bits emin sign pok n1 gd1 b rest c' m rp' gd' h1 hBs1 hSF
+  · simp only [hc1, ↓reduceIte, Prod.mk.injEq] at h2
+    rcases h2 with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    exact decfloatPure_eq_postRes_ne_dot ops bs cIdx c0 bits emin sign pok c1 n1 gd1 h1 hc1
 
 end
 

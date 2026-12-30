@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.Spqr.KeyHistoryDrop
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5UcSendCt2Decomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `Ct1SentEkReceived::send_ct2` Verification (`ChunkedRecvSendCt2`)
@@ -44,6 +45,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvSendCt2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

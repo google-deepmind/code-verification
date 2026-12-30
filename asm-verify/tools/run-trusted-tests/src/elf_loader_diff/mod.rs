@@ -731,6 +731,9 @@ fn verify_committed_vs_live_manifest(
 /// Regenerate or check `Arm64/Testing/ElfLoaderDiff/expected_snapshots.json` for the committed
 /// small corpus.
 pub fn regen_or_check_snapshots(repo_root: &Path, check_only: bool) -> Result<()> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     build_or_check_corpus(repo_root, true)?;
     let qemu = find_qemu(repo_root)?;
     let proc_snapshot = ensure_proc_snapshot_bin(repo_root)?;
@@ -791,6 +794,9 @@ pub fn regen_or_check_snapshots(repo_root: &Path, check_only: bool) -> Result<()
 /// rejected binaries), snapshot every positive case under `qemu-aarch64`, and run the Lean
 /// comparison harness (`elf_eval --loader-diff`).
 pub fn run_live_diff_suite(repo_root: &Path) -> Result<()> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     build_or_check_corpus(repo_root, true)?;
     let qemu = find_qemu(repo_root)?;
     let proc_snapshot = ensure_proc_snapshot_bin(repo_root)?;

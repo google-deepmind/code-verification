@@ -13,7 +13,7 @@ public import ProofLib.Arm64
 public import CaseStudies.Ryu.Proofs.Shared.Interfaces
 public import CaseStudies.Ryu.Proofs.Shared.RoTables
 public import CaseStudies.Ryu.Generated.RyuAtoms
-import ProofLib.Arm64.IPM
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.ABI.V2
 
 /-!

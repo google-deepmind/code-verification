@@ -1,4 +1,4 @@
-# `ProofLib/Logic`: Sealed Separation Logic, World Resources, Hoare Judgments, & Syscalls
+# `ProofLib/Arm64/Logic`: Sealed Separation Logic, World Resources, Hoare Judgments, & Syscalls
 
 [`ProofLib/Arm64/Logic.lean`](../Logic.lean) re-exports the core program-logic surface (`namespace AtomSep`):
 - [`Core.lean`](Core.lean): strictly sealed `SepProp`, `Qp` & `Dfrac` ownership, `SepPersistent`, ghost state, machine/OS resource assertions, `ExecAt`, `Reaches`, and orthogonal effect-trace resources & judgments (`effectsOwn`/`effectsIgnored`, `ctTraceOwn`/`ctTraceIgnored`, `syscallTraceOwn`/`syscallTraceIgnored`, `ditOwn`, `memBoundCap`/`memCredits`/`memCreditsUnbounded`/`memSpent`, `EffStep`, `EffExitObs`, `ExecAtEff`, `ReachesEff`).
@@ -9,8 +9,8 @@
 - [`Syscalls.lean`](Syscalls.lean) & [`SyscallsFs.lean`](SyscallsFs.lean): Linux AArch64 `SVC #0` rules in persistent code contexts (paired with [`../Core/SyscallDefs.lean`](../Core/SyscallDefs.lean) and [`../Core/SyscallFsDefs.lean`](../Core/SyscallFsDefs.lean)).
 - [`Generic.lean`](Generic.lean): sealed OS-portable separation logic (`SepPropFor`, `ReachesFor`, `ReachesOrRunsForever`, `SafeForHorizon`, `SafeForever`, `AbiSpecFor`, `AbiCallOkFor`) and the Linux instantiation (`linuxWorldModel`, `linuxMachineModel`).
 
-Opt-in ground-DSL bridge modules in `ProofLib/Logic/` (not re-exported by `Logic.lean`):
-- [`DslBridge.lean`](DslBridge.lean) (`namespace AtomSep.DslBridge`): exact `Specs.Dsl.Heap` ↔ `GroundHeap` bijection (`toGroundHeap`, `ofGroundHeap`), witness-patching helpers (`patchRw`, `patchRw_in`, `patchRw_other`, `patchRw_self`, `patchRw_userVaMapped`), embeddings (`toDslExact`, `toDslAt`, `GroundPeel`), and `AbiCallOk` adequacy bridges (`abiCallOk_to_subroutine_ok`, `abiCallOk_to_elfLib_subroutineOk`, `abiCallOk_to_elfLib_uniqueSubroutineOk`, `abiCallOk_to_elfLib_rustSubroutineOk`, `abiCallOk_to_subroutine_ok_with`).
+Opt-in ground-DSL bridge modules in `ProofLib/Arm64/Logic/` (not re-exported by `Logic.lean`):
+- [`DslBridge.lean`](DslBridge.lean) (`namespace AtomSep.DslBridge`): exact `Specs.Dsl.Heap` ↔ `GroundHeap` bijection (`toGroundHeap`, `ofGroundHeap`), witness-patching helpers (`patchRw`, `patchRw_in`, `patchRw_other`, `patchRw_self`, `patchRw_userVaMapped`), embeddings (`toDslExact`, `toDslAt`, `toDslAtOomEnvVm*`, `SepAllocEnvVm`, `GroundPeel`), and `AbiCallOk` adequacy bridges (`abiCallOk_to_subroutine_ok`, `abiCallOk_to_elfLib_subroutineOk`, `abiCallOk_to_elfLib_uniqueSubroutineOk`, `abiCallOk_to_elfLib_rustSubroutineOk`, `abiCallOk_to_subroutine_ok_with`).
 - [`DslSymbolLookup.lean`](DslSymbolLookup.lean) (`namespace AtomSep.DslBridge`): fast byte-level kernel checkers for `Specs.Dsl` ELF queries (`fastCheckSymbol` / `findSymbolAddr_of_fastCheckSymbol`, `fastCheckUniqueSym` / `findUniqueSymAddr_of_fastCheckUniqueSym`, `fastCheckUniqueSymsBatch` / `findUniqueSymAddr_of_fastCheckUniqueSymsBatch`, `fastCheckRustSym` / `findRustSymAddr_of_fastCheckRustSym`, `fastHasRoSegment` / `elfFrozenDom_of_fastHasRoSegment`, `fastAllFrozenBelow` / `frozenSegments_below_of_fastAllFrozenBelow`).
 
 ---
@@ -106,13 +106,15 @@ abbrev Dfrac.full : Dfrac := Dfrac.own Qp.full
 | `codeAt` / `codeWordAt` | `codeAt (addr : BitVec 64) (bs : List (BitVec 8)) : SepProp` | Persistent `Perm.rx` executable instruction bytes (`codeWordAt`, `codeWordsAt`) |
 | `StackBelow` | `StackBelow (sp : BitVec 64) (cap : Nat) : SepProp` | `@[expose]` `⌜cap ≤ sp.toNat⌝ ∗ ptsToUninit (sp - cap) cap` downward stack capacity |
 | `CalleeSavedAt` | `CalleeSavedAt (base : BitVec 64) (vals : List (BitVec 64)) : SepProp` | Contiguous spilled 64-bit register slots on stack ([`../Sep/StackFrame.lean`](../Sep/StackFrame.lean)) |
-| `memPool` | `memPool (m : Memory) (dom : BitVec 64 → Bool) : SepProp` | Initial raw memory pool carved into atoms during `ElfInit` / `StaticCarve` |
+| `memPool` | `memPool (m : Memory) (dom : BitVec 64 → Bool) : SepProp` | Initial raw memory pool carved into atoms during `ElfInit` / `StaticCarve` (`memPool_mono_rx_to_ro`) |
 | `physMem` | `physMem (bytes : Nat) : SepProp` | Additive physical RAM budget token consumed by `brk`/`mmap`/`mprotect` and refunded by `munmap`/`MADV_DONTNEED` (`physMem_add`) |
 | `vaSlotsAt` / `vaSlots` | `vaSlotsAt (g : VaGranularity) (k : Nat) : SepProp` | Supply of free anonymous-`mmap` VA slots (`VaGranularity`: `.gib64` = 64 GiB / `2^36` default `vaSlots`, `.gib2` = 2 GiB / `2^31`, `.gib1` = 1 GiB / `2^30`, `.mib512` = 512 MiB / `2^29`, `.mib256` = 256 MiB / `2^28`, `.mib64` = 64 MiB / `2^26`; `vaSlotsAt_add`) |
 | `vmaTokenAt` / `vmaToken` | `vmaTokenAt (g : VaGranularity) (addr : BitVec 64) (size : Nat) : SepProp` | Active VMA slot token returned by `mmap_anon_*_vma` and reclaimed into `vaSlotsAt` on full `munmap` |
 | `brkOwn` | `brkOwn (brkStart brk : BitVec 64) : SepProp` | Exclusive ownership of current program break `(s.brkStart, s.brk)` |
 | `brkUnmapped` | `brkUnmapped (lo hi : Nat) : SepProp` | Exclusive unmapped `[lo, hi)` gap above `brk` for deterministic `SYS_brk` growth ([`../Process/Brk.lean`](../Process/Brk.lean)) |
 | `exclFuel` | `exclFuel (k : Nat) : SepProp` | Spurious-failure fuel for `STXR*`/`STLXR*` loops (introduced anywhere via `Reaches.intro_exclFuel`) |
+| `exclMonAtOwn` / `regsOwnExclAt` | `exclMonAtOwn ea sz` / `regsOwnExclAt rb ea sz : SepProp` | Local exclusive-monitor state (`LDXR*` → `STXR*`) paired with `regsOwn` (`regsOwnExclAt_eq_raw_sep_exclMonAt`, `weaken_regsOwnExclAt`) |
+| `cpuProfileOwn` / `zvaGranuleOwn` / `cacheLineOwn` | `cpuProfileOwn c`, `cpuProp P`, `cpuLse`, `cpuDit`, `zvaGranuleOwn g`, `cacheLineOwn c : SepProp` | Persistent fixed-before-execution AArch64 hardware properties (`CpuProfile`, `DCZID_EL0` / `CTR_EL0` granules; `SepNoStop`/`SepNoOom` instances on `cpu*`, `GroundHoldsAt{,Oom}.with_{cpuProfileOwn,zvaGranuleOwn,cacheLineOwn}`, `ground_adequacy_{stepReachesTrace,reaches}_with_hw`, `step_mrs_{dczid,ctr}`, `step_dc_zva_{uninit,ptsTo}`) |
 | `fdOwn` | `fdOwn (fd : BitVec 64) (dq : Dfrac) (entry : FdEntry) : SepProp` | Open file descriptor table entry (`fd ≥ 3` dynamic files) |
 | `fdCredit` | `fdCredit (k : Nat) : SepProp` | Free dynamic FD slot supply consumed by `openat` and refunded by `close` (`fdCredit_add`) |
 | `stdinStream` | `stdinStream (bs : List (BitVec 8)) : SepProp` | Remaining unread bytes on FD `0` |
@@ -122,7 +124,7 @@ abbrev Dfrac.full : Dfrac := Dfrac.own Qp.full
 | `sigActionsOwn` / `sigAltStackOwn` | `sigActionsOwn acts` / `sigAltStackOwn sas : SepProp` | Signal handler table (`BitVec 32 → SigAction`) and alternate signal stack |
 | `sigMaskOwn` / `sigPendingOwn` | `sigMaskOwn (mask : BitVec 64)` / `sigPendingOwn (pend : BitVec 64) : SepProp` | Blocked signal mask (`rt_sigprocmask`) and pending signal bitmask (`tkill` / `SIGABRT` delivery) |
 | `effectsOwn` | `effectsOwn (eff : List Effect) : SepProp` | Exclusive ownership of the emitted effect trace so far for `ExecAtEff` / `ReachesEff` proofs |
-| `stopAllowed` | `stopAllowed (onStop : State → Prop) : SepProp` | Persistent excused-stop / partial-correctness token (`ExecAt.stop_here`, `ExecAt.stop_regs`, `ExecAt.stop_ptsTo`, `Reaches.stop_diverge_loop_*`, and partial-correctness loops `Reaches.partial_loop` / `Reaches.partial_loop_multi` / `Reaches.partial_loop_here` / `Reaches.partial_loop_here_partialStop` under `partialStop onExit`; `[SepNoStop P]` intentionally has **no** instance for `stopAllowed`) |
+| `stopAllowed` / `stopAllowedMon` | `stopAllowed (onStop : State → Prop)` / `stopAllowedMon (onStop : Bool → State → Prop) : SepProp` | Persistent excused-stop / partial-correctness tokens (`ExecAt.stop_here`, `ExecAt.stop_regs`, `ExecAt.stop_ptsTo`, `Reaches.stop_diverge_loop_*` + `MtSteps` lifts `stop_diverge_loop_*_mt`, and partial-correctness loops `Reaches.partial_loop{,_multi,_here,_here_partialStop,_mon,_multi_mon,_here_partialStopMon}` under `partialStop` / `partialStopMon`; `[SepNoStop P]` intentionally has **no** instance for `stopAllowed`) |
 | Ghost state | `ghostExclNat`, `ghostExclBytes`, `ghostAgreeBytes`, `ghostDfracNat`, `ghostDfracBytes`, `ghostNatMapAuth`, `ghostNatMapFrag` | Ghost tokens indexed by `γ : GName` (`Nat`), allocated/updated via `\|==>` (`ghost*_alloc`, `ghost*_update`) |
 
 > **Common name redirects (do not guess non-existent names):**

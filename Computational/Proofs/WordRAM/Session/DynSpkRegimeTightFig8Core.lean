@@ -323,29 +323,114 @@ private def litCapSpec (S : Sig) (O : Ops S) {ι : Type} {T : OracleSpec ι} (I 
 variable {S : Sig} {O O₁ O₂ : Ops S} {ι ι' ι₂ : Type}
   {T : OracleSpec ι} {T' : OracleSpec ι'} {T₂ : OracleSpec ι₂} {I : Iface S T}
 
+private theorem nat_eq1 {c a a' : ℕ} (ha : a = a') : c + a = c + a' := congrArg (c + ·) ha
+private theorem nat_eq1r {c a a' : ℕ} (ha : a = a') : a + c = a' + c := congrArg (· + c) ha
+private theorem nat_eq1c {c a a' : ℕ} (ha : a = a') : a + c = c + a' := by rw [ha, Nat.add_comm]
+private theorem nat_eq2 {c a a' b b' : ℕ} (ha : a = a') (hb : b = b') :
+    a + b + c = c + a' + b' := by rw [ha, hb, Nat.add_comm (a' + b') c, Nat.add_assoc]
+private theorem nat_eq2r {c a a' b b' : ℕ} (ha : a = a') (hb : b = b') :
+    c + a + b = c + a' + b' := by rw [ha, hb]
+private theorem nat_eq3 {c a a' b b' d d' : ℕ} (ha : a = a') (hb : b = b') (hd : d = d') :
+    a + b + d + c = c + a' + b' + d' := by omega
+private theorem nat_eq3r {c a a' b b' d d' : ℕ} (ha : a = a') (hb : b = b') (hd : d = d') :
+    c + a + b + d = c + a' + b' + d' := by rw [ha, hb, hd]
+private theorem nat_inter1 {c1 c2 a1 a2 : ℕ} :
+    (c1 + a1) + (c2 + a2) = (c1 + c2) + (a1 + a2) := by omega
+private theorem nat_inter2 {c1 c2 a1 a2 b1 b2 : ℕ} :
+    (c1 + a1 + b1) + (c2 + a2 + b2) = (c1 + c2) + (a1 + a2) + (b1 + b2) := by omega
+private theorem nat_inter3 {c1 c2 a1 a2 b1 b2 d1 d2 : ℕ} :
+    (c1 + a1 + b1 + d1) + (c2 + a2 + b2 + d2) = (c1 + c2) + (a1 + a2) + (b1 + b2) + (d1 + d2) := by omega
+private theorem nat_le1 {c a a' : ℕ} (ha : a ≤ a') : c + a ≤ c + a' := Nat.add_le_add_left ha c
+private theorem nat_le1r {c a a' : ℕ} (ha : a ≤ a') : a + c ≤ a' + c := Nat.add_le_add_right ha c
+private theorem nat_le2 {c a a' b b' : ℕ} (ha : a ≤ a') (hb : b ≤ b') :
+    c + a + b ≤ c + a' + b' := Nat.add_le_add (Nat.add_le_add_left ha c) hb
+private theorem nat_le2r {c a a' b b' : ℕ} (ha : a ≤ a') (hb : b ≤ b') :
+    a + b + c ≤ a' + b' + c := Nat.add_le_add_right (Nat.add_le_add ha hb) c
+private theorem nat_le3 {c a a' b b' d d' : ℕ} (ha : a ≤ a') (hb : b ≤ b') (hd : d ≤ d') :
+    c + a + b + d ≤ c + a' + b' + d' := Nat.add_le_add (nat_le2 ha hb) hd
+private theorem nat_le3r {c a a' b b' d d' : ℕ} (ha : a ≤ a') (hb : b ≤ b') (hd : d ≤ d') :
+    a + b + d + c ≤ a' + b' + d' + c := Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add ha hb) hd) c
+private theorem nat_add_le_zero_l {a b : ℕ} (h : a + b ≤ 0) : a ≤ 0 := Nat.le_trans (Nat.le_add_right a b) h
+private theorem nat_add_le_zero_r {a b : ℕ} (h : a + b ≤ 0) : b ≤ 0 := Nat.le_trans (Nat.le_add_left b a) h
+private theorem nat_add_eq_zero2 {a b : ℕ} (ha : a = 0) (hb : b = 0) : a + b = 0 := by rw [ha, hb]
+private theorem nat_add_eq_zero3 {a b c : ℕ} (ha : a = 0) (hb : b = 0) (hc : c = 0) : a + b + c = 0 := by
+  rw [ha, hb, hc]
+
 private theorem exprQFree_eq (qOp : O.Op → Bool) {Γ t} (e : Expr O Γ t) :
     exprQFree qOp e = Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) e := by
-  induction e <;> simp only [exprQFree, Compile.Auto.AstMetric.exprQFree, Bool.not_not, *]
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+    show (qOp o && exprQFree qOp _) = (!(!qOp o) && Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) _)
+    rw [Bool.not_not, ih]
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact congrArg₂ (· && ·) iha ihb
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    exact congrArg₂ (· && ·) (congrArg₂ (· && ·) iha ihb) ihc
 
 theorem qFree_eq_ast (tbl : OpQTbl O T') {Γ t} (e : Expr O Γ t) :
     qFree tbl e = Compile.Auto.AstMetric.exprQFree (fun o => (tbl o).isSome) e := by
-  induction e <;> simp only [qFree, Compile.Auto.AstMetric.exprQFree, *]
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih => exact congrArg (_ && ·) ih
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact congrArg₂ (· && ·) iha ihb
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    exact congrArg₂ (· && ·) (congrArg₂ (· && ·) iha ihb) ihc
 
 theorem tightExprLen_eq_ast (I : Iface S T) (opL : O.Op → ℕ) (sL : I.smp.Samp → ℕ)
     (qL : I.Tag → ℕ) {Γ t} (e : Expr O Γ t) :
     tightExprLen opL e = astExprM (tightLenSpec I opL sL qL) e := by
-  induction e <;> simp only [tightExprLen, astExprM, tightLenSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact nat_eq1c ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact nat_eq2 iha ihb
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact nat_eq3 iha ihb ihc
 
 theorem macroExprLen_eq_ast (I : Iface S T) (opW : O.Op → ℕ) (sW : I.smp.Samp → ℕ)
     (qW : I.Tag → ℕ) {Γ t} (e : Expr O Γ t) :
     macroExprLen opW e = astExprM (macroLenSpec I opW sW qW) e := by
-  induction e <;> simp only [macroExprLen, astExprM, macroLenSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact nat_eq1c ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact nat_eq2 iha ihb
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact nat_eq3 iha ihb ihc
 
 theorem macroCompLen_eq_ast (opW : O.Op → ℕ) (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ)
     {Γ t} (c : Comp O I Γ t) :
     macroCompLen opW sW qW c = astCompM (macroLenSpec I opW sW qW) c := by
-  induction c <;>
-    simp only [macroCompLen, astCompM, macroLenSpec, macroExprLen_eq_ast I opW sW qW, *] <;> omega
+  induction c with
+  | ret e => exact (Nat.zero_add _).symm.trans (congrArg (0 + ·) (macroExprLen_eq_ast I opW sW qW e))
+  | bind _ _ ih1 ih2 => exact nat_eq2 ih1 ih2
+  | sample _ e | query _ e => exact nat_eq1c (macroExprLen_eq_ast I opW sW qW e)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact nat_eq3 (macroExprLen_eq_ast I opW sW qW b) ih1 ih2
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact nat_eq2 (macroExprLen_eq_ast I opW sW qW e) ih
+  | consumeFirstM _ l _ mk ih =>
+    exact nat_eq3 (macroExprLen_eq_ast I opW sW qW l) ih (macroExprLen_eq_ast I opW sW qW mk)
+  | foldM _ l z _ ih =>
+    exact nat_eq3 (macroExprLen_eq_ast I opW sW qW l) (macroExprLen_eq_ast I opW sW qW z) ih
 
 theorem qfExprLen_eq_ast (I : Iface S T) (qOp : O.Op → Bool) (tOpL mOpL : O.Op → ℕ)
     (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) {Γ t} (e : Expr O Γ t) :
@@ -353,11 +438,40 @@ theorem qfExprLen_eq_ast (I : Iface S T) (qOp : O.Op → Bool) (tOpL mOpL : O.Op
       astExprQF (fun o => !qOp o)
         (tightLenSpec I tOpL (fun s => sW s + 6) (fun g => qW g + 6))
         (macroLenSpec I (fun o => mOpL o + 6) (fun s => sW s + 6) (fun g => qW g + 6)) e := by
-  induction e <;> first
-    | rfl
-    | (unfold qfExprLen astExprQF; rw [exprQFree_eq]; split_ifs
-       · exact tightExprLen_eq_ast I tOpL _ _ _
-       · simp only [macroLenSpec, *]; omega)
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o a ih =>
+    change (if exprQFree qOp (.op o a) then _ else qfExprLen qOp tOpL mOpL a + mOpL o + 6) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) (.op o a) then _ else
+        (mOpL o + 6) + astExprQF _ _ _ a
+    rw [exprQFree_eq]; split_ifs
+    · exact tightExprLen_eq_ast I tOpL _ _ _
+    · rw [ih, Nat.add_assoc, Nat.add_comm]
+  | mulK _ a ih | divK _ a ih | modK _ a ih | not a ih | fst a ih | snd a ih
+  | inl a ih | inr a ih | some a ih | len a ih | tconst a ih =>
+    change (if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) _ then _ else _ + astExprQF _ _ _ a
+    rw [exprQFree_eq]; split_ifs
+    · exact tightExprLen_eq_ast I tOpL _ _ _
+    · exact nat_eq1c ih
+  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
+  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
+  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
+  | letE a b iha ihb =>
+    change (if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + qfExprLen qOp tOpL mOpL b + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) _ then _ else
+        _ + astExprQF _ _ _ a + astExprQF _ _ _ b
+    rw [exprQFree_eq]; split_ifs
+    · exact tightExprLen_eq_ast I tOpL _ _ _
+    · exact nat_eq2 iha ihb
+  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
+  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
+    change (if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + qfExprLen qOp tOpL mOpL b + qfExprLen qOp tOpL mOpL c + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) _ then _ else
+        _ + astExprQF _ _ _ a + astExprQF _ _ _ b + astExprQF _ _ _ c
+    rw [exprQFree_eq]; split_ifs
+    · exact tightExprLen_eq_ast I tOpL _ _ _
+    · exact nat_eq3 iha ihb ihc
 
 theorem qfCompLen_eq_ast (qOp : O.Op → Bool) (tOpL mOpL : O.Op → ℕ)
     (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) {Γ t} (c : Comp O I Γ t) :
@@ -365,9 +479,37 @@ theorem qfCompLen_eq_ast (qOp : O.Op → Bool) (tOpL mOpL : O.Op → ℕ)
       astCompQF (fun o => !qOp o)
         (tightLenSpec I tOpL (fun s => sW s + 6) (fun g => qW g + 6))
         (macroLenSpec I (fun o => mOpL o + 6) (fun s => sW s + 6) (fun g => qW g + 6)) c := by
-  induction c <;> (
-    simp only [qfCompLen, astCompQF, tightLenSpec, macroLenSpec,
-      qfExprLen_eq_ast I qOp tOpL mOpL sW qW, exprQFree_eq, *]; (try split_ifs) <;> omega)
+  induction c with
+  | ret e => exact (Nat.zero_add _).symm.trans (congrArg (0 + ·) (qfExprLen_eq_ast I qOp tOpL mOpL sW qW e))
+  | bind _ _ ih1 ih2 => exact nat_eq2 ih1 ih2
+  | sample s e =>
+    show qfExprLen qOp tOpL mOpL e + sW s + 6 = (sW s + 6) + astExprQF _ _ _ e
+    rw [qfExprLen_eq_ast I qOp tOpL mOpL sW qW e, Nat.add_assoc, Nat.add_comm]
+  | query g e =>
+    show qfExprLen qOp tOpL mOpL e + qW g + 6 = (qW g + 6) + astExprQF _ _ _ e
+    rw [qfExprLen_eq_ast I qOp tOpL mOpL sW qW e, Nat.add_assoc, Nat.add_comm]
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    show qfExprLen qOp tOpL mOpL b + qfCompLen qOp tOpL mOpL sW qW _ + qfCompLen qOp tOpL mOpL sW qW _ + (if exprQFree qOp b then _ else _) =
+      (if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) b then _ else _) + astExprQF _ _ _ b + astCompQF _ _ _ _ + astCompQF _ _ _ _
+    rw [exprQFree_eq]; exact nat_eq3 (qfExprLen_eq_ast I qOp tOpL mOpL sW qW b) ih1 ih2
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    show qfExprLen qOp tOpL mOpL e + qfCompLen qOp tOpL mOpL sW qW _ + (if exprQFree qOp e then _ else _) =
+      (if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) e then _ else _) + astExprQF _ _ _ e + astCompQF _ _ _ _
+    rw [exprQFree_eq]; exact nat_eq2 (qfExprLen_eq_ast I qOp tOpL mOpL sW qW e) ih
+  | consumeFirstM _ l _ mk ih =>
+    show qfExprLen qOp tOpL mOpL l + qfCompLen qOp tOpL mOpL sW qW _ + qfExprLen qOp tOpL mOpL mk +
+        (if exprQFree qOp l && exprQFree qOp mk then _ else _) =
+      (if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) l && Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) mk then _ else _) +
+        astExprQF _ _ _ l + astCompQF _ _ _ _ + astExprQF _ _ _ mk
+    rw [exprQFree_eq, exprQFree_eq]
+    exact nat_eq3 (qfExprLen_eq_ast I qOp tOpL mOpL sW qW l) ih (qfExprLen_eq_ast I qOp tOpL mOpL sW qW mk)
+  | foldM _ l z _ ih =>
+    show qfExprLen qOp tOpL mOpL l + qfExprLen qOp tOpL mOpL z + qfCompLen qOp tOpL mOpL sW qW _ +
+        (if exprQFree qOp l && exprQFree qOp z then _ else _) =
+      (if Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) l && Compile.Auto.AstMetric.exprQFree (fun o => !qOp o) z then _ else _) +
+        astExprQF _ _ _ l + astExprQF _ _ _ z + astCompQF _ _ _ _
+    rw [exprQFree_eq, exprQFree_eq]
+    exact nat_eq3 (qfExprLen_eq_ast I qOp tOpL mOpL sW qW l) (qfExprLen_eq_ast I qOp tOpL mOpL sW qW z) ih
 
 theorem liftExprLen_eq_ast (I : Iface S T) (tbl : OpQTbl O T') (opL : O.Op → ℕ)
     (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ)
@@ -375,72 +517,239 @@ theorem liftExprLen_eq_ast (I : Iface S T) (tbl : OpQTbl O T') (opL : O.Op → �
     liftExprLen tbl opL qL_op e =
       astExprQF (fun o => (tbl o).isSome) (tightLenSpec I opL sT qT)
         (macroLenSpec I (liftOpMacroL tbl opL qL_op) sM qM) e := by
-  induction e <;> first
-    | (dsimp only [liftExprLen, qFree, astExprQF, Compile.Auto.AstMetric.exprQFree, ↓reduceIte]; rfl)
-    | (unfold liftExprLen astExprQF; rw [qFree_eq_ast tbl]; split_ifs
-       · exact tightExprLen_eq_ast I opL sT qT _
-       · simp only [macroLenSpec, liftOpMacroL, *]; (try split_ifs) <;> omega)
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o a ih =>
+    unfold liftExprLen astExprQF; rw [qFree_eq_ast tbl]; split_ifs
+    · exact tightExprLen_eq_ast I opL sT qT _
+    · simp only [macroLenSpec, liftOpMacroL, ih]; split_ifs <;> omega
+  | mulK _ a ih | divK _ a ih | modK _ a ih | not a ih | fst a ih | snd a ih
+  | inl a ih | inr a ih | some a ih | len a ih | tconst a ih =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op a + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => (tbl o).isSome) _ then _ else _ + astExprQF _ _ _ a
+    rw [qFree_eq_ast tbl]; split_ifs
+    · exact tightExprLen_eq_ast I opL sT qT _
+    · exact nat_eq1c ih
+  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
+  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
+  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
+  | letE a b iha ihb =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => (tbl o).isSome) _ then _ else
+        _ + astExprQF _ _ _ a + astExprQF _ _ _ b
+    rw [qFree_eq_ast tbl]; split_ifs
+    · exact tightExprLen_eq_ast I opL sT qT _
+    · exact nat_eq2 iha ihb
+  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
+  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + liftExprLen tbl opL qL_op c + _) =
+      if Compile.Auto.AstMetric.exprQFree (fun o => (tbl o).isSome) _ then _ else
+        _ + astExprQF _ _ _ a + astExprQF _ _ _ b + astExprQF _ _ _ c
+    rw [qFree_eq_ast tbl]; split_ifs
+    · exact tightExprLen_eq_ast I opL sT qT _
+    · exact nat_eq3 iha ihb ihc
 
 theorem exprOpW_eq_ast (I : Iface S T) (opW : O.Op → ℕ) {Γ t} (e : Expr O Γ t) :
     exprOpW opW e = astExprM (opWSpec I opW) e := by
-  induction e <;> simp only [exprOpW, astExprM, opWSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih => exact nat_eq1 ih
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact (Nat.zero_add _).symm.trans (nat_eq1 ih)
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact (Nat.add_zero _).symm.trans (nat_eq2 iha ihb)
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact (Nat.add_zero _).symm.trans (nat_eq3 iha ihb ihc)
 
 theorem compOpW_eq_ast (opW : O.Op → ℕ) {Γ t} (c : Comp O I Γ t) :
     compOpW opW c = astCompM (opWSpec I opW) c := by
-  induction c <;> simp only [compOpW, astCompM, opWSpec, exprOpW_eq_ast I opW, *] <;> omega
+  induction c with
+  | ret e | sample _ e | query _ e => exact (Nat.zero_add _).symm.trans (nat_eq1 (exprOpW_eq_ast I opW e))
+  | bind _ _ ih1 ih2 => exact (Nat.add_zero _).symm.trans (nat_eq2 ih1 ih2)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprOpW_eq_ast I opW b) ih1 ih2)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq2 (exprOpW_eq_ast I opW e) ih)
+  | consumeFirstM _ l _ mk ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprOpW_eq_ast I opW l) ih (exprOpW_eq_ast I opW mk))
+  | foldM _ l z _ ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprOpW_eq_ast I opW l) (exprOpW_eq_ast I opW z) ih)
 
 theorem exprVarCount_eq_ast (I : Iface S T) {Γ t} (e : Expr O Γ t) :
     exprVarCount e = astExprM (varCountSpec S O I) e := by
-  induction e <;> simp only [exprVarCount, astExprM, varCountSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact (Nat.zero_add _).symm.trans (nat_eq1 ih)
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact (Nat.add_zero _).symm.trans (nat_eq2 iha ihb)
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact (Nat.add_zero _).symm.trans (nat_eq3 iha ihb ihc)
 
 theorem compVarCount_eq_ast {Γ t} (c : Comp O I Γ t) :
     compVarCount c = astCompM (varCountSpec S O I) c := by
-  induction c <;>
-    simp only [compVarCount, astCompM, varCountSpec, exprVarCount_eq_ast I, *] <;> omega
+  induction c with
+  | ret e | sample _ e | query _ e => exact (Nat.zero_add _).symm.trans (nat_eq1 (exprVarCount_eq_ast I e))
+  | bind _ _ ih1 ih2 => exact (Nat.add_zero _).symm.trans (nat_eq2 ih1 ih2)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprVarCount_eq_ast I b) ih1 ih2)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq2 (exprVarCount_eq_ast I e) ih)
+  | consumeFirstM _ l _ mk ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprVarCount_eq_ast I l) ih (exprVarCount_eq_ast I mk))
+  | foldM _ l z _ ih =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprVarCount_eq_ast I l) (exprVarCount_eq_ast I z) ih)
 
 theorem exprLitW_eq_ast (I : Iface S T) {Γ t} (e : Expr O Γ t) :
     exprLitW e = astExprM (litWSpec S O I) e := by
-  induction e <;> simp only [exprLitW, astExprM, litWSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih => exact nat_eq1 ih
+  | op _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact (Nat.zero_add _).symm.trans (nat_eq1 ih)
+  | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb => exact nat_eq2r iha ihb
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact (Nat.add_zero _).symm.trans (nat_eq2 iha ihb)
+  | foldrB _ _ _ _ iha ihb ihc => exact nat_eq3r iha ihb ihc
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | tset _ _ _ iha ihb ihc => exact (Nat.add_zero _).symm.trans (nat_eq3 iha ihb ihc)
 
 theorem compLitW_eq_ast {Γ t} (c : Comp O I Γ t) :
     compLitW c = astCompM (litWSpec S O I) c := by
-  induction c <;> simp only [compLitW, astCompM, litWSpec, exprLitW_eq_ast I, *] <;> omega
+  induction c with
+  | ret e | sample _ e | query _ e => exact (Nat.zero_add _).symm.trans (nat_eq1 (exprLitW_eq_ast I e))
+  | bind _ _ ih1 ih2 => exact (Nat.add_zero _).symm.trans (nat_eq2 ih1 ih2)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprLitW_eq_ast I b) ih1 ih2)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact nat_eq2r (exprLitW_eq_ast I e) ih
+  | consumeFirstM _ l _ mk ih =>
+    exact nat_eq3r (exprLitW_eq_ast I l) ih (exprLitW_eq_ast I mk)
+  | foldM _ l z _ ih =>
+    exact nat_eq3r (exprLitW_eq_ast I l) (exprLitW_eq_ast I z) ih
 
 private theorem exprLitCap_eq_ast (I : Iface S T) {Γ t} (e : Expr O Γ t) :
     exprLitCap e = astExprM (litCapSpec S O I) e := by
-  induction e <;> simp only [exprLitCap, astExprM, litCapSpec, litWSpec, *] <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih => exact nat_eq1 ih
+  | op _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact (Nat.zero_add _).symm.trans (nat_eq1 ih)
+  | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb => exact nat_eq2r iha ihb
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact (Nat.add_zero _).symm.trans (nat_eq2 iha ihb)
+  | foldrB _ _ _ _ iha ihb ihc => exact nat_eq3r iha ihb ihc
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | tset _ _ _ iha ihb ihc => exact (Nat.add_zero _).symm.trans (nat_eq3 iha ihb ihc)
 
 private theorem compLitCap_eq_ast {Γ t} (c : Comp O I Γ t) :
     compLitCap c = astCompM (litCapSpec S O I) c := by
-  induction c <;>
-    simp only [compLitCap, astCompM, litCapSpec, litWSpec, exprLitCap_eq_ast I, *] <;> omega
+  induction c with
+  | ret e | sample _ e | query _ e => exact (Nat.zero_add _).symm.trans (nat_eq1 (exprLitCap_eq_ast I e))
+  | bind _ _ ih1 ih2 => exact (Nat.add_zero _).symm.trans (nat_eq2 ih1 ih2)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact (Nat.add_zero _).symm.trans (nat_eq3 (exprLitCap_eq_ast I b) ih1 ih2)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact nat_eq2r (exprLitCap_eq_ast I e) ih
+  | consumeFirstM _ l _ mk ih =>
+    exact nat_eq3r (exprLitCap_eq_ast I l) ih (exprLitCap_eq_ast I mk)
+  | foldM _ l z _ ih =>
+    exact nat_eq3r (exprLitCap_eq_ast I l) (exprLitCap_eq_ast I z) ih
 
-local macro "prove_ctrl_eq_ast" fn:ident "," sp:term "," spId:ident : tactic =>
+private theorem astExprM_zero_of_all {sp : AstCostSpec S O I}
+    (h0 : sp.cVar = 0 ∧ sp.cUnit = 0 ∧ sp.cBool = 0 ∧ (∀ n, sp.cNat n = 0) ∧ sp.cNone = 0 ∧ sp.cNil = 0 ∧
+      (∀ o, sp.cOp o = 0) ∧ sp.cNot = 0 ∧ sp.cFst = 0 ∧ sp.cSnd = 0 ∧ sp.cInl = 0 ∧ sp.cInr = 0 ∧
+      sp.cSome = 0 ∧ sp.cLen = 0 ∧ sp.cTconst = 0 ∧ (∀ k, sp.cMulK k = 0) ∧ (∀ k, sp.cDivK k = 0) ∧
+      (∀ k, sp.cModK k = 0) ∧ sp.cAdd = 0 ∧ sp.cSub = 0 ∧ sp.cLt = 0 ∧ sp.cEqN = 0 ∧ sp.cAnd = 0 ∧
+      sp.cPair = 0 ∧ sp.cCons = 0 ∧ sp.cTake = 0 ∧ sp.cTget = 0 ∧ sp.cLetE = 0 ∧
+      (∀ k, sp.cAppendL k = 0) ∧ (∀ k, sp.cFindB k = 0) ∧ (∀ k, sp.cAnyB k = 0) ∧ (∀ k, sp.cMapB k = 0) ∧
+      sp.cIte = 0 ∧ sp.cCaseOpt = 0 ∧ sp.cCaseSum = 0 ∧ sp.cTset = 0 ∧ (∀ k, sp.cFoldrB k = 0)) :
+    ∀ {Δ u} (e : Expr O Δ u), astExprM sp e = 0 := by
+  rcases h0 with ⟨hVar, hUnit, hBool, hNat, hNone, hNil, hOp, hNot, hFst, hSnd, hInl, hInr, hSome, hLen,
+    hTconst, hMulK, hDivK, hModK, hAdd, hSub, hLt, hEqN, hAnd, hPair, hCons, hTake, hTget, hLetE,
+    hAppendL, hFindB, hAnyB, hMapB, hIte, hCaseOpt, hCaseSum, hTset, hFoldrB⟩
+  intro _ _ e; induction e with
+  | var _ => exact hVar | unit => exact hUnit | bool _ => exact hBool | nat n => exact hNat n
+  | none => exact hNone | nil => exact hNil
+  | op o _ ih => exact nat_add_eq_zero2 (hOp o) ih
+  | mulK k _ ih => exact nat_add_eq_zero2 (hMulK k) ih
+  | divK k _ ih => exact nat_add_eq_zero2 (hDivK k) ih
+  | modK k _ ih => exact nat_add_eq_zero2 (hModK k) ih
+  | not _ ih => exact nat_add_eq_zero2 hNot ih | fst _ ih => exact nat_add_eq_zero2 hFst ih
+  | snd _ ih => exact nat_add_eq_zero2 hSnd ih | inl _ ih => exact nat_add_eq_zero2 hInl ih
+  | inr _ ih => exact nat_add_eq_zero2 hInr ih | some _ ih => exact nat_add_eq_zero2 hSome ih
+  | len _ ih => exact nat_add_eq_zero2 hLen ih | tconst _ ih => exact nat_add_eq_zero2 hTconst ih
+  | add _ _ iha ihb => exact nat_add_eq_zero3 hAdd iha ihb | sub _ _ iha ihb => exact nat_add_eq_zero3 hSub iha ihb
+  | lt _ _ iha ihb => exact nat_add_eq_zero3 hLt iha ihb | eqN _ _ iha ihb => exact nat_add_eq_zero3 hEqN iha ihb
+  | and _ _ iha ihb => exact nat_add_eq_zero3 hAnd iha ihb | pair _ _ iha ihb => exact nat_add_eq_zero3 hPair iha ihb
+  | cons _ _ iha ihb => exact nat_add_eq_zero3 hCons iha ihb | take _ _ iha ihb => exact nat_add_eq_zero3 hTake iha ihb
+  | tget _ _ iha ihb => exact nat_add_eq_zero3 hTget iha ihb | letE _ _ iha ihb => exact nat_add_eq_zero3 hLetE iha ihb
+  | appendL k _ _ iha ihb => exact nat_add_eq_zero3 (hAppendL k) iha ihb
+  | findB k _ _ iha ihb => exact nat_add_eq_zero3 (hFindB k) iha ihb
+  | anyB k _ _ iha ihb => exact nat_add_eq_zero3 (hAnyB k) iha ihb
+  | mapB k _ _ iha ihb => exact nat_add_eq_zero3 (hMapB k) iha ihb
+  | ite _ _ _ iha ihb ihc => exact nat_add_eq_zero2 (nat_add_eq_zero3 hIte iha ihb) ihc
+  | caseOpt _ _ _ iha ihb ihc => exact nat_add_eq_zero2 (nat_add_eq_zero3 hCaseOpt iha ihb) ihc
+  | caseSum _ _ _ iha ihb ihc => exact nat_add_eq_zero2 (nat_add_eq_zero3 hCaseSum iha ihb) ihc
+  | tset _ _ _ iha ihb ihc => exact nat_add_eq_zero2 (nat_add_eq_zero3 hTset iha ihb) ihc
+  | foldrB k _ _ _ iha ihb ihc => exact nat_add_eq_zero2 (nat_add_eq_zero3 (hFoldrB k) iha ihb) ihc
+
+local macro "prove_ctrl_eq_ast" sp:term : tactic =>
   `(tactic| (
-    have he0 : ∀ {Δ u} (e : Expr O Δ u), astExprM $sp e = 0 := by
-      intro _ _ e; induction e <;> (simp only [astExprM, *]; rfl)
-    induction ‹Comp _ _ _ _› <;>
-      (simp only [$fn:ident, astCompM, he0, *]; dsimp only [$spId:ident]; try omega)))
+    have he0 : ∀ {Δ u} (e : Expr O Δ u), astExprM $sp e = 0 :=
+      astExprM_zero_of_all ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl,
+        rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl,
+        rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
+        rfl, rfl, rfl, rfl, fun _ => rfl⟩
+    induction ‹Comp _ _ _ _› with
+    | ret e | sample _ e | query _ e =>
+      dsimp only [astCompM]; rw [he0 e, Nat.add_zero]; rfl
+    | bind _ _ ih1 ih2 =>
+      dsimp only [astCompM]; rw [← ih1, ← ih2]
+      dsimp only [qWeightSpec, sqWeightSpec, smallCtrlSpec, loopCtrlSpec, leafCtrlSpec]
+      first | (rw [Nat.zero_add]; rfl) | exact nat_eq2 rfl rfl
+    | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+      dsimp only [astCompM]; rw [he0 b, Nat.add_zero, ← ih1, ← ih2]
+      dsimp only [qWeightSpec, sqWeightSpec, smallCtrlSpec, loopCtrlSpec, leafCtrlSpec]
+      first | (rw [Nat.zero_add]; rfl) | exact nat_eq2 rfl rfl
+    | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+      dsimp only [astCompM]; rw [he0 e, Nat.add_zero, ← ih]
+      dsimp only [qWeightSpec, sqWeightSpec, smallCtrlSpec, loopCtrlSpec, leafCtrlSpec]
+      first | (rw [Nat.zero_add]; rfl) | exact nat_eq1c rfl
+    | consumeFirstM _ l _ mk ih =>
+      dsimp only [astCompM]; rw [he0 l, Nat.add_zero, he0 mk, Nat.add_zero, ← ih]
+      dsimp only [qWeightSpec, sqWeightSpec, smallCtrlSpec, loopCtrlSpec, leafCtrlSpec]
+      first | (rw [Nat.zero_add]; rfl) | exact nat_eq1c rfl
+    | foldM _ l z _ ih =>
+      dsimp only [astCompM]; rw [he0 l, Nat.add_zero, he0 z, Nat.add_zero, ← ih]
+      dsimp only [qWeightSpec, sqWeightSpec, smallCtrlSpec, loopCtrlSpec, leafCtrlSpec]
+      first | (rw [Nat.zero_add]; rfl) | exact nat_eq1c rfl))
 
 theorem compQWeight_eq_ast (qW : I.Tag → ℕ) {Γ t} (c : Comp O I Γ t) :
     compQWeight qW c = astCompM (qWeightSpec I qW) c := by
-  prove_ctrl_eq_ast compQWeight, (qWeightSpec I qW), qWeightSpec
+  prove_ctrl_eq_ast (qWeightSpec I qW)
 
 theorem compSQWeight_eq_ast (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) {Γ t} (c : Comp O I Γ t) :
     compSQWeight sW qW c = astCompM (sqWeightSpec I sW qW) c := by
-  prove_ctrl_eq_ast compSQWeight, (sqWeightSpec I sW qW), sqWeightSpec
+  prove_ctrl_eq_ast (sqWeightSpec I sW qW)
 
 theorem compSmallCtrlNodes_eq_ast {Γ t} (c : Comp O I Γ t) :
     compSmallCtrlNodes c = astCompM (smallCtrlSpec S O I) c := by
-  prove_ctrl_eq_ast compSmallCtrlNodes, (smallCtrlSpec S O I), smallCtrlSpec
+  prove_ctrl_eq_ast (smallCtrlSpec S O I)
 
 theorem compLoopCtrlNodes_eq_ast {Γ t} (c : Comp O I Γ t) :
     compLoopCtrlNodes c = astCompM (loopCtrlSpec S O I) c := by
-  prove_ctrl_eq_ast compLoopCtrlNodes, (loopCtrlSpec S O I), loopCtrlSpec
+  prove_ctrl_eq_ast (loopCtrlSpec S O I)
 
 private theorem compLeafNodes_eq_ast {Γ t} (c : Comp O I Γ t) :
     compLeafNodes c = astCompM (leafCtrlSpec S O I) c := by
-  prove_ctrl_eq_ast compLeafNodes, (leafCtrlSpec S O I), leafCtrlSpec
+  prove_ctrl_eq_ast (leafCtrlSpec S O I)
 
 /-- Universal `AstCostSpec` re-indexing across signatures, ops, samplers, and query tags. -/
 @[expose] def mapStructSpec {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂} {ι₁ ι₂ : Type}
@@ -496,12 +805,30 @@ private abbrev mapAstSpec (I₂ : Iface S T₂) (sp : AstCostSpec S O I)
 
 private theorem astExprM_addSpec (a b : AstCostSpec S O I) {Γ t} (e : Expr O Γ t) :
     astExprM a e + astExprM b e = astExprM (addSpec a b) e := by
-  induction e <;> simp only [astExprM, addSpec, zipSpec] at * <;> omega
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact nat_inter1.trans (nat_eq1 ih)
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact nat_inter2.trans (nat_eq2r iha ihb)
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact nat_inter3.trans (nat_eq3r iha ihb ihc)
 
 theorem astCompM_addSpec (a b : AstCostSpec S O I) {Γ t} (c : Comp O I Γ t) :
     astCompM a c + astCompM b c = astCompM (addSpec a b) c := by
-  induction c <;>
-    simp only [astCompM, ← astExprM_addSpec a b] at * <;> dsimp only [addSpec, zipSpec] at * <;> omega
+  induction c with
+  | ret e | sample _ e | query _ e => exact nat_inter1.trans (nat_eq1 (astExprM_addSpec a b e))
+  | bind _ _ ih1 ih2 => exact nat_inter2.trans (nat_eq2r ih1 ih2)
+  | ite b' _ _ ih1 ih2 | caseOpt b' _ _ ih1 ih2 | caseSum b' _ _ ih1 ih2 =>
+    exact nat_inter3.trans (nat_eq3r (astExprM_addSpec a b b') ih1 ih2)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact nat_inter2.trans (nat_eq2r (astExprM_addSpec a b e) ih)
+  | consumeFirstM _ l _ mk ih =>
+    exact nat_inter3.trans (nat_eq3r (astExprM_addSpec a b l) ih (astExprM_addSpec a b mk))
+  | foldM _ l z _ ih =>
+    exact nat_inter3.trans (nat_eq3r (astExprM_addSpec a b l) (astExprM_addSpec a b z) ih)
 
 private theorem astExprM_scaleSpec (m : ℕ) (a : AstCostSpec S O I) {Γ t} (e : Expr O Γ t) :
     m * astExprM a e = astExprM (scaleSpec m a) e := by
@@ -532,19 +859,37 @@ theorem cWeightForm_eq_ast (opM opW : O.Op → ℕ) (sW : I.smp.Samp → ℕ) (q
 theorem exprOps_of_opW_zero {P : O.Op → Prop} {w : O.Op → ℕ} (hw : ∀ o, w o = 0 → P o)
     {Γ t} {e : Expr O Γ t} (h : astExprM (opWSpec I w) e ≤ 0) : ExprOps P e := by
   induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => trivial
   | op o _ ih =>
-    dsimp only [astExprM] at h; change w o + _ ≤ 0 at h
-    exact ⟨hw o (by omega), ih (by omega)⟩
-  | _ =>
-    simp only [astExprM, ExprOps] at h ⊢
-    repeat (first | trivial | constructor | exact ‹_ → _› (by omega))
+    exact ⟨hw o (Nat.le_zero.mp (nat_add_le_zero_l h)), ih (nat_add_le_zero_r h)⟩
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih (nat_add_le_zero_r h)
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb =>
+    exact ⟨iha (nat_add_le_zero_r (nat_add_le_zero_l h)), ihb (nat_add_le_zero_r h)⟩
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    exact ⟨iha (nat_add_le_zero_r (nat_add_le_zero_l (nat_add_le_zero_l h))),
+      ihb (nat_add_le_zero_r (nat_add_le_zero_l h)), ihc (nat_add_le_zero_r h)⟩
 
 theorem compOps_of_opW_zero {P : O.Op → Prop} {w : O.Op → ℕ} (hw : ∀ o, w o = 0 → P o)
     {Γ t} {c : Comp O I Γ t} (h : astCompM (opWSpec I w) c ≤ 0) : CompOps P c := by
-  induction c <;> (
-    simp only [astCompM, CompOps] at h ⊢
-    repeat (first | constructor | exact exprOps_of_opW_zero (I := I) hw (by omega)
-                  | exact ‹_ → _› (by omega)))
+  induction c with
+  | ret _ | sample _ _ | query _ _ => exact exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r h)
+  | bind _ _ ih1 ih2 => exact ⟨ih1 (nat_add_le_zero_r (nat_add_le_zero_l h)), ih2 (nat_add_le_zero_r h)⟩
+  | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    exact ⟨exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r (nat_add_le_zero_l (nat_add_le_zero_l h))),
+      ih1 (nat_add_le_zero_r (nat_add_le_zero_l h)), ih2 (nat_add_le_zero_r h)⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih =>
+    exact ⟨exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r (nat_add_le_zero_l h)), ih (nat_add_le_zero_r h)⟩
+  | consumeFirstM _ _ _ _ ih =>
+    exact ⟨exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r (nat_add_le_zero_l (nat_add_le_zero_l h))),
+      ih (nat_add_le_zero_r (nat_add_le_zero_l h)), exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r h)⟩
+  | foldM _ _ _ _ ih =>
+    exact ⟨exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r (nat_add_le_zero_l (nat_add_le_zero_l h))),
+      exprOps_of_opW_zero (I := I) hw (nat_add_le_zero_r (nat_add_le_zero_l h)), ih (nat_add_le_zero_r h)⟩
 
 theorem astExprM_renExpr (sp : AstCostSpec S O I) ⦃Γ Δ : List (Ty S)⦄ ⦃t : Ty S⦄
     (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr O Γ t) : astExprM sp (renExpr f e) = astExprM sp e := by
@@ -604,11 +949,12 @@ private theorem astExprM_liftOpExpr {ι : Type} {T : OracleSpec ι} {I' : Iface 
         astExprM sp a := by
   rcases o with o | cc | c
   · cases o <;>
-      simp only [liftOpExpr, liftPureOpExpr, sessPureOp, astExprM, Nat.add_zero] <;> try ac_rfl
+      (dsimp only [liftOpExpr, liftPureOpExpr, sessPureOp, astExprM]; simp only [Nat.add_zero]; ac_rfl)
   · cases cc <;>
-      simp only [liftOpExpr, liftCurveOpExpr, sessCurveOp, astExprM, Nat.add_zero] <;> try ac_rfl
-  · cases c <;> simp only [liftOpExpr, liftCryptoOpExpr, sessPureOp, sessSymOp, sessSpqrKemOp,
-      astExprM, Nat.add_zero] <;> try ac_rfl
+      (dsimp only [liftOpExpr, liftCurveOpExpr, sessCurveOp, astExprM]; simp only [Nat.add_zero]; ac_rfl)
+  · cases c <;>
+      (dsimp only [liftOpExpr, liftCryptoOpExpr, sessPureOp, sessSymOp, sessSpqrKemOp, astExprM];
+       simp only [Nat.add_zero]; ac_rfl)
 
 theorem astExprM_liftExpr {ι : Type} {T : OracleSpec ι} {I' : Iface (atomicSig ℓ Pt) T}
     (hsmp : I'.smp = atomicSamplers ℓ Pt) (sp : AstCostSpec (atomicSig ℓ Pt) AOps I')
@@ -656,19 +1002,36 @@ private theorem astCompM_inlOpsC (sp : AstCostSpec S (Ops.sum O₁ O₂) I) {Γ 
       astCompM (mapAstSpec I sp (fun o => sp.cOp (.inl o)) sp.cSample sp.cQuery) c := by
   induction c <;> simp only [inlOpsC, astCompM, astExprM_inlOpsE, *] <;> rfl
 
+private theorem dynPureAuxInit_cases {ℓ : ℕ} {Pt : Type} {O₂ : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I₂ : Iface (atomicSig ℓ Pt) T} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp O₂ I₂ [.unit] t) :
+    (∃ (e₁ : Expr O₂ [.unit] (.prod .unit (.prod (.base _root_.ReductionDsl.AtomicSort.idKey) (.base _root_.ReductionDsl.AtomicSort.idKey))))
+       (tail : Comp O₂ I₂ [.prod .unit (.prod (.base _root_.ReductionDsl.AtomicSort.idKey) (.base _root_.ReductionDsl.AtomicSort.idKey)), .unit] t)
+       (ρ : ∀ ⦃u⦄, Var [.prod .unit (.prod (.base _root_.ReductionDsl.AtomicSort.idKey) (.base _root_.ReductionDsl.AtomicSort.idKey)), .unit] u →
+         Var [.unit, .prod .unit (.prod (.base _root_.ReductionDsl.AtomicSort.idKey) (.base _root_.ReductionDsl.AtomicSort.idKey)), dynInTy .unit] u),
+      c = .bind (.ret e₁) tail ∧
+      dynPureAuxInit c = .bind (.ret (.pair .unit (.fst .v0))) (.bind (.ret .unit) (tail.renameM ρ))) ∨
+    (∃ (ρ : ∀ ⦃u⦄, Var [.unit] u → Var [.unit, dynInTy .unit] u),
+      dynPureAuxInit c = .bind (.ret (.snd .v0)) (c.renameM ρ)) := by
+  cases c with
+  | bind c₁ tail =>
+    cases c₁ with
+    | ret e₁ =>
+      dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
+      split
+      · exact Or.inl ⟨_, _, _, rfl, rfl⟩
+      · exact Or.inr ⟨_, rfl⟩
+    | _ => exact Or.inr ⟨_, rfl⟩
+  | _ => exact Or.inr ⟨_, rfl⟩
+
 private theorem astCompM_dynPureAuxInit_le {ℓ : ℕ} {Pt : Type} {O₂ : Ops (atomicSig ℓ Pt)}
     {I₂ : Iface (atomicSig ℓ Pt) T} (sp : AstCostSpec (atomicSig ℓ Pt) O₂ I₂)
     {t : Ty (atomicSig ℓ Pt)} (c : Comp O₂ I₂ [.unit] t) :
     astCompM sp (dynPureAuxInit c) ≤
       astCompM sp c + sp.cBind + sp.cRet + sp.cPair + 2 * sp.cUnit + sp.cFst + sp.cSnd + sp.cVar := by
-  cases c with
-  | bind c₁ _ =>
-    cases c₁ with
-    | ret _ =>
-      dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
-      split <;> (simp only [astCompM, astExprM, Expr.v0, astCompM_renameM]; omega)
-    | _ => simp only [dynPureAuxInit, astCompM, astExprM, Expr.v0, astCompM_renameM]; omega
-  | _ => simp only [dynPureAuxInit, astCompM, astExprM, Expr.v0, astCompM_renameM]; omega
+  rcases dynPureAuxInit_cases c with ⟨e₁, tail, ρ, rfl, h⟩ | ⟨ρ, h⟩ <;> rw [h]
+  · simp only [astCompM, astExprM, Expr.v0, astCompM_renameM]; omega
+  · simp only [astCompM, astExprM, Expr.v0, astCompM_renameM]; omega
 
 theorem compLeafNodes_renameM {Γ Δ t} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t) :
     compLeafNodes (c.renameM ρ) = compLeafNodes c := by
@@ -709,7 +1072,15 @@ private theorem compLeafNodes_le_smallCtrl {Γ t} (c : Comp O I Γ t) :
 
 private theorem compCtrlNodes_eq_small_add_loop {Γ t} (c : Comp O I Γ t) :
     compCtrlNodes c = compSmallCtrlNodes c + compLoopCtrlNodes c := by
-  induction c <;> simp only [compCtrlNodes, compSmallCtrlNodes, compLoopCtrlNodes, *] <;> omega
+  induction c with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    show compCtrlNodes _ + compCtrlNodes _ + 1 = (compSmallCtrlNodes _ + compSmallCtrlNodes _ + 1) + (compLoopCtrlNodes _ + compLoopCtrlNodes _)
+    rw [ih1, ih2, Nat.add_right_comm _ 1, nat_inter1]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    show compCtrlNodes _ + 1 = compSmallCtrlNodes _ + (compLoopCtrlNodes _ + 1)
+    rw [ih, Nat.add_assoc]; rfl
 
 theorem compLitCap_elimDynComp_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O)
@@ -735,7 +1106,7 @@ theorem compLitCap_elimDynComp_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig �
         split_ifs <;> dsimp only [exprLitCap] <;> omega
     | _ => simp only [elimDynExpr, instDynExpr, exprLitCap, *]
   intro _ _ c
-  induction c <;> (simp only [elimDynComp, instDynComp, compLitCap, *]; try simp only [hE])
+  induction c <;> simp only [elimDynComp, instDynComp, compLitCap, *]
 
 theorem compLeafNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -743,9 +1114,19 @@ theorem compLeafNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
     compLeafNodes (compilePureAuxComp M c) =
       compLeafNodes c + compSQWeight (fun s => compLeafNodes (M.sampMacro s))
         (fun g => compLeafNodes (M.queryMacro g)) c := by
-  induction c <;>
-    (simp only [compilePureAuxComp, callMacroAux, compLeafNodes, compSQWeight,
-      compLeafNodes_renameM, *]; try omega)
+  induction c with
+  | ret _ => rfl
+  | sample s _ =>
+    show 1 + compLeafNodes ((M.sampMacro s).renameM _) = 1 + compLeafNodes (M.sampMacro s)
+    rw [compLeafNodes_renameM]
+  | query g _ =>
+    show 1 + compLeafNodes ((M.queryMacro g).renameM _) = 1 + compLeafNodes (M.queryMacro g)
+    rw [compLeafNodes_renameM]
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    show compLeafNodes _ + compLeafNodes _ = (compLeafNodes _ + compLeafNodes _) + (compSQWeight _ _ _ + compSQWeight _ _ _)
+    rw [ih1, ih2, nat_inter1]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 theorem compSmallCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -753,9 +1134,20 @@ theorem compSmallCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁
     compSmallCtrlNodes (compilePureAuxComp M c) =
       compSmallCtrlNodes c + compSQWeight (fun s => compSmallCtrlNodes (M.sampMacro s) + 1)
         (fun g => compSmallCtrlNodes (M.queryMacro g) + 1) c := by
-  induction c <;>
-    (simp only [compilePureAuxComp, compSmallCtrlNodes, compSQWeight, callMacroAux,
-      compSmallCtrlNodes_renameM, *]; try omega)
+  induction c with
+  | ret _ => rfl
+  | sample s _ =>
+    show 1 + compSmallCtrlNodes ((M.sampMacro s).renameM _) + 1 = 1 + (compSmallCtrlNodes (M.sampMacro s) + 1)
+    rw [compSmallCtrlNodes_renameM, Nat.add_assoc]
+  | query g _ =>
+    show 1 + compSmallCtrlNodes ((M.queryMacro g).renameM _) + 1 = 1 + (compSmallCtrlNodes (M.queryMacro g) + 1)
+    rw [compSmallCtrlNodes_renameM, Nat.add_assoc]
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    show compSmallCtrlNodes _ + compSmallCtrlNodes _ + 1 =
+      (compSmallCtrlNodes _ + compSmallCtrlNodes _ + 1) + (compSQWeight _ _ _ + compSQWeight _ _ _)
+    rw [ih1, ih2, Nat.add_right_comm _ 1, nat_inter1]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 theorem compLoopCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -763,9 +1155,22 @@ theorem compLoopCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁}
     compLoopCtrlNodes (compilePureAuxComp M c) =
       compLoopCtrlNodes c + compSQWeight (fun s => compLoopCtrlNodes (M.sampMacro s))
         (fun g => compLoopCtrlNodes (M.queryMacro g)) c := by
-  induction c <;>
-    (simp only [compilePureAuxComp, compLoopCtrlNodes, compSQWeight, callMacroAux,
-      compLoopCtrlNodes_renameM, *]; try omega)
+  induction c with
+  | ret _ => rfl
+  | sample s _ =>
+    show 0 + compLoopCtrlNodes ((M.sampMacro s).renameM _) = 0 + compLoopCtrlNodes (M.sampMacro s)
+    rw [compLoopCtrlNodes_renameM]
+  | query g _ =>
+    show 0 + compLoopCtrlNodes ((M.queryMacro g).renameM _) = 0 + compLoopCtrlNodes (M.queryMacro g)
+    rw [compLoopCtrlNodes_renameM]
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    show compLoopCtrlNodes _ + compLoopCtrlNodes _ =
+      (compLoopCtrlNodes _ + compLoopCtrlNodes _) + (compSQWeight _ _ _ + compSQWeight _ _ _)
+    rw [ih1, ih2, nat_inter1]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    show compLoopCtrlNodes _ + 1 = compLoopCtrlNodes _ + 1 + compSQWeight _ _ _
+    rw [ih, Nat.add_right_comm]; rfl
 
 section CompilePureAuxQf
 variable {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -776,12 +1181,23 @@ private theorem qFree_compilePureAuxExpr (M : PureAuxBundle S₁ S₂ O₁ O₂ 
     (hOp : ∀ o, qOp o = true → qFree tbl (M.opMacro o) = true) {Γ t} (e : Expr O₁ Γ t) :
     exprQFree qOp e = true → qFree tbl (compilePureAuxExpr M e) = true := by
   induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => intro _; rfl
   | op o _ iha =>
     intro h; obtain ⟨ho, ha⟩ := Bool.and_eq_true_iff.mp h
-    dsimp only [compilePureAuxExpr, callPureMacroAux, qFree]
+    show qFree tbl (compilePureAuxExpr M _) && qFree tbl ((M.opMacro o).renameM _) = true
     rw [qFree_renameM, hOp o ho, iha ha]; rfl
-  | _ =>
-    intro h; simp only [compilePureAuxExpr, exprQFree, qFree, Bool.and_eq_true] at h ⊢; try tauto
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb =>
+    intro h; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h
+    exact Bool.and_eq_true_iff.mpr ⟨iha ha, ihb hb⟩
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    intro h; obtain ⟨hab, hc⟩ := Bool.and_eq_true_iff.mp h; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hab
+    exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨iha ha, ihb hb⟩, ihc hc⟩
 
 private theorem tightExprLen_compilePureAuxExpr_le_of_qFree
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opL : O₂.Op → ℕ)
@@ -793,18 +1209,20 @@ private theorem tightExprLen_compilePureAuxExpr_le_of_qFree
   | var _ | unit | bool _ | nat _ | none | nil => intro _; exact le_rfl
   | op o _ iha =>
     intro h; obtain ⟨ho, ha⟩ := Bool.and_eq_true_iff.mp h
-    have := iha ha; have := htOp o ho
-    dsimp only [compilePureAuxExpr, callPureMacroAux, tightExprLen]
-    rw [tightExprLen_renameM]; omega
-  | _ =>
-    intro h; dsimp only [exprQFree] at h; dsimp only [compilePureAuxExpr, tightExprLen]
-    first
-      | (rename_i ih; have := ih h; omega)
-      | (rename_i iha ihb; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h
-         have := iha ha; have := ihb hb; omega)
-      | (rename_i iha ihb ihc; obtain ⟨hab, hc⟩ := Bool.and_eq_true_iff.mp h
-         obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hab
-         have := iha ha; have := ihb hb; have := ihc hc; omega)
+    show tightExprLen opL (compilePureAuxExpr M _) + tightExprLen opL ((M.opMacro o).renameM _) + 6 ≤
+      tightExprLen tOpL _ + tOpL o
+    rw [tightExprLen_renameM, Nat.add_assoc]; exact Nat.add_le_add (iha ha) (htOp o ho)
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact fun h => nat_le1r (ih h)
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb =>
+    intro h; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h; exact nat_le2r (iha ha) (ihb hb)
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    intro h; obtain ⟨hab, hc⟩ := Bool.and_eq_true_iff.mp h; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hab
+    exact nat_le3r (iha ha) (ihb hb) (ihc hc)
 
 private theorem liftExprLen_compilePureAuxExpr_le_qf (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT)
     (tbl : OpQTbl O₂ T') (opL : O₂.Op → ℕ) (qL_op : {o : O₂.Op // (tbl o).isSome = true} → ℕ)
@@ -813,25 +1231,64 @@ private theorem liftExprLen_compilePureAuxExpr_le_qf (M : PureAuxBundle S₁ S�
     (htOp : ∀ o, qOp o = true → tightExprLen opL (M.opMacro o) + 6 ≤ tOpL o)
     (hmOp : ∀ o, liftExprLen tbl opL qL_op (M.opMacro o) ≤ mOpL o) {Γ t} (e : Expr O₁ Γ t) :
     liftExprLen tbl opL qL_op (compilePureAuxExpr M e) ≤ qfExprLen qOp tOpL mOpL e := by
+  have h1 : ∀ {c₁ c₂ a a' : ℕ} (hc : c₁ ≤ c₂) (ha : a ≤ a'), a + c₁ ≤ a' + c₂ :=
+    fun hc ha => Nat.add_le_add ha hc
+  have h2 : ∀ {c₁ c₂ a a' b b' : ℕ} (hc : c₁ ≤ c₂) (ha : a ≤ a') (hb : b ≤ b'), a + b + c₁ ≤ a' + b' + c₂ :=
+    fun hc ha hb => Nat.add_le_add (Nat.add_le_add ha hb) hc
+  have h3 : ∀ {c₁ c₂ a a' b b' d d' : ℕ} (hc : c₁ ≤ c₂) (ha : a ≤ a') (hb : b ≤ b') (hd : d ≤ d'),
+      a + b + d + c₁ ≤ a' + b' + d' + c₂ :=
+    fun hc ha hb hd => Nat.add_le_add (Nat.add_le_add (Nat.add_le_add ha hb) hd) hc
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
-  | op o _ _ =>
-    conv_rhs => unfold qfExprLen
+  | op o _ ih =>
+    change _ ≤ if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL _ + mOpL o + 6
     split_ifs with hq
     · rw [liftExprLen_of_qFree _ _ _ _ (qFree_compilePureAuxExpr M tbl qOp hqOp _ hq)]
       exact tightExprLen_compilePureAuxExpr_le_of_qFree M opL qOp tOpL htOp _ hq
-    · have := hmOp o; dsimp only [compilePureAuxExpr, callPureMacroAux]
-      rw [liftExprLen_letE, liftExprLen_renameM]; omega
-  | _ =>
-    conv_rhs => unfold qfExprLen
-    split_ifs with hq
-    · rw [liftExprLen_of_qFree _ _ _ _ (qFree_compilePureAuxExpr M tbl qOp hqOp _ hq)]
-      exact tightExprLen_compilePureAuxExpr_le_of_qFree M opL qOp tOpL htOp _ hq
-    · dsimp only [compilePureAuxExpr]; conv_lhs => unfold liftExprLen
-      split_ifs with h2
-      · simp only [qFree, Bool.and_eq_true] at h2; simp only [tightExprLen]
-        simp_all only [liftExprLen_of_qFree]; omega
-      · dsimp only [ReductionDsl.MacroLift.mapTy]; omega
+    · dsimp only [compilePureAuxExpr, callPureMacroAux]
+      rw [liftExprLen_letE, liftExprLen_renameM]; exact nat_le2r ih (hmOp o)
+  | mulK _ a ih | divK _ a ih | modK _ a ih | not a ih | fst a ih | snd a ih
+  | inl a ih | inr a ih | some a ih | len a ih | tconst a ih =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op (compilePureAuxExpr M a) + _) ≤
+      if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + _
+    split_ifs with h2q hq hq
+    · exact tightExprLen_compilePureAuxExpr_le_of_qFree M opL qOp tOpL htOp _ hq
+    · dsimp only [compilePureAuxExpr, qFree] at h2q
+      rw [liftExprLen_of_qFree tbl opL qL_op (compilePureAuxExpr M a) h2q] at ih
+      exact h1 (by decide) ih
+    · exact absurd (qFree_compilePureAuxExpr M tbl qOp hqOp _ hq) h2q
+    · exact nat_le1r ih
+  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
+  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
+  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
+  | letE a b iha ihb =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op (compilePureAuxExpr M a) +
+        liftExprLen tbl opL qL_op (compilePureAuxExpr M b) + _) ≤
+      if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + qfExprLen qOp tOpL mOpL b + _
+    split_ifs with h2q hq hq
+    · exact tightExprLen_compilePureAuxExpr_le_of_qFree M opL qOp tOpL htOp _ hq
+    · dsimp only [compilePureAuxExpr, qFree] at h2q
+      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h2q
+      rw [liftExprLen_of_qFree tbl opL qL_op _ ha] at iha
+      rw [liftExprLen_of_qFree tbl opL qL_op _ hb] at ihb
+      exact h2 (by decide) iha ihb
+    · exact absurd (qFree_compilePureAuxExpr M tbl qOp hqOp _ hq) h2q
+    · exact nat_le2r iha ihb
+  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
+  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
+    change (if qFree tbl _ then _ else liftExprLen tbl opL qL_op (compilePureAuxExpr M a) +
+        liftExprLen tbl opL qL_op (compilePureAuxExpr M b) + liftExprLen tbl opL qL_op (compilePureAuxExpr M c) + _) ≤
+      if exprQFree qOp _ then _ else qfExprLen qOp tOpL mOpL a + qfExprLen qOp tOpL mOpL b + qfExprLen qOp tOpL mOpL c + _
+    split_ifs with h2q hq hq
+    · exact tightExprLen_compilePureAuxExpr_le_of_qFree M opL qOp tOpL htOp _ hq
+    · dsimp only [compilePureAuxExpr, qFree] at h2q
+      obtain ⟨hab, hc⟩ := Bool.and_eq_true_iff.mp h2q; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hab
+      rw [liftExprLen_of_qFree tbl opL qL_op _ ha] at iha
+      rw [liftExprLen_of_qFree tbl opL qL_op _ hb] at ihb
+      rw [liftExprLen_of_qFree tbl opL qL_op _ hc] at ihc
+      exact h3 (by decide) iha ihb ihc
+    · exact absurd (qFree_compilePureAuxExpr M tbl qOp hqOp _ hq) h2q
+    · exact nat_le3r iha ihb ihc
 
 theorem liftCompLen_compilePureAuxComp_le_qf (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT)
     (E : TEmbed T T') (tbl : OpQTbl O₂ T') (stbl : SampQTbl I₂ T') (opL : O₂.Op → ℕ) (sL : ℕ)
@@ -848,27 +1305,40 @@ theorem liftCompLen_compilePureAuxComp_le_qf (M : PureAuxBundle S₁ S₂ O₁ O
   have hE := fun {Γ' t'} e =>
     liftExprLen_compilePureAuxExpr_le_qf M tbl opL (fun g => qL (.inl g))
       qOp tOpL mOpL hqOp htOp hmOp (Γ := Γ') (t := t') e
+  have hIteLe : ∀ {a b : Bool} {k₁ k₂ : ℕ}, (b = true → a = true) → k₁ ≤ k₂ →
+      (if a then k₁ else k₂) ≤ (if b then k₁ else k₂) := by
+    intro a b k₁ k₂ h hk; cases b
+    · cases a <;> [exact le_rfl; exact hk]
+    · rw [h rfl]
   induction c with
   | ret e => exact hE e
-  | bind => dsimp only [compilePureAuxComp, liftCompLen, qfCompLen]; omega
-  | sample s e | query s e =>
-    have := hE e; dsimp only [compilePureAuxComp, callMacroAux, liftCompLen, qfCompLen]
-    rw [liftCompLen_renameM]
-    first | (have := hsW s; omega) | (have := hqW s; omega)
-  | consumeFirstM _ l _ mk | foldM _ l mk =>
-    have := hE l; have := hE mk; dsimp only [compilePureAuxComp, liftCompLen, qfCompLen]
-    cases hql : exprQFree qOp l <;> cases hqm : exprQFree qOp mk <;>
-      first
-        | (rw [qFree_compilePureAuxExpr M tbl qOp hqOp l hql,
-              qFree_compilePureAuxExpr M tbl qOp hqOp mk hqm]
-           simp only [Bool.and_self, ↓reduceIte]; omega)
-        | (simp only [Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-           split_ifs <;> omega)
-  | _ =>
-    have := hE ‹Expr _ _ _›; dsimp only [compilePureAuxComp, liftCompLen, qfCompLen]
-    cases hq : exprQFree qOp ‹Expr _ _ _› with
-    | true => rw [qFree_compilePureAuxExpr M tbl qOp hqOp _ hq]; simp only [↓reduceIte]; omega
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+  | bind _ _ ih1 ih2 => exact nat_le2r ih1 ih2
+  | sample s e =>
+    show liftExprLen _ _ _ _ + liftCompLen _ _ _ _ _ _ _ ((M.sampMacro s).renameM _) + 6 ≤
+      qfExprLen _ _ _ _ + sW s + 6
+    rw [liftCompLen_renameM]; exact nat_le2r (hE e) (hsW s)
+  | query g e =>
+    show liftExprLen _ _ _ _ + liftCompLen _ _ _ _ _ _ _ ((M.queryMacro g).renameM _) + 6 ≤
+      qfExprLen _ _ _ _ + qW g + 6
+    rw [liftCompLen_renameM]; exact nat_le2r (hE e) (hqW g)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
+    exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (hE b) ih1) ih2)
+      (hIteLe (qFree_compilePureAuxExpr M tbl qOp hqOp b) (by decide))
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    exact Nat.add_le_add (Nat.add_le_add (hE e) ih)
+      (hIteLe (qFree_compilePureAuxExpr M tbl qOp hqOp e) (by decide))
+  | consumeFirstM _ l _ mk ih =>
+    exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (hE l) ih) (hE mk))
+      (hIteLe (fun h => by
+        obtain ⟨hl, hm⟩ := Bool.and_eq_true_iff.mp h
+        exact Bool.and_eq_true_iff.mpr ⟨qFree_compilePureAuxExpr M tbl qOp hqOp l hl,
+          qFree_compilePureAuxExpr M tbl qOp hqOp mk hm⟩) (by decide))
+  | foldM _ l z _ ih =>
+    exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (hE l) (hE z)) ih)
+      (hIteLe (fun h => by
+        obtain ⟨hl, hz⟩ := Bool.and_eq_true_iff.mp h
+        exact Bool.and_eq_true_iff.mpr ⟨qFree_compilePureAuxExpr M tbl qOp hqOp l hl,
+          qFree_compilePureAuxExpr M tbl qOp hqOp z hz⟩) (by decide))
 
 end CompilePureAuxQf
 
@@ -1359,30 +1829,48 @@ private theorem compNodes_le_two_tightCompLen {S : Sig} {O : Ops S} {ι : Type} 
     {I : Iface S T} {opL : O.Op → ℕ} {sL : ℕ} {qL : I.Tag → ℕ} (hs : 1 ≤ sL) (hq : ∀ g, 1 ≤ qL g) :
     ∀ {Γ t} (c : Comp O I Γ t),
       CompOps (fun o => 1 ≤ opL o) c → compNodes c ≤ 2 * tightCompLen opL sL qL c := by
+  have h1 : ∀ {n t k : ℕ}, 1 ≤ k → 1 ≤ n ∧ n ≤ t → 1 ≤ 1 + n ∧ 1 + n ≤ t + k :=
+    fun hk ⟨_, h2⟩ => ⟨Nat.le_add_right 1 _, (Nat.add_comm 1 _).le.trans (Nat.add_le_add h2 hk)⟩
+  have h2 : ∀ {n1 n2 t1 t2 k : ℕ}, 1 ≤ k → 1 ≤ n1 ∧ n1 ≤ t1 → 1 ≤ n2 ∧ n2 ≤ t2 →
+      1 ≤ 1 + n1 + n2 ∧ 1 + n1 + n2 ≤ t1 + t2 + k := fun hk ⟨_, ha⟩ ⟨_, hb⟩ => by omega
+  have h3 : ∀ {n1 n2 n3 t1 t2 t3 k : ℕ}, 1 ≤ k →
+      1 ≤ n1 ∧ n1 ≤ t1 → 1 ≤ n2 ∧ n2 ≤ t2 → 1 ≤ n3 ∧ n3 ≤ t3 →
+      1 ≤ 1 + n1 + n2 + n3 ∧ 1 + n1 + n2 + n3 ≤ t1 + t2 + t3 + k := fun hk ⟨_, ha⟩ ⟨_, hb⟩ ⟨_, hc⟩ => by omega
   have hE : ∀ {Γ t} (e : Expr O Γ t), ExprOps (fun o => 1 ≤ opL o) e →
       1 ≤ exprNodes e ∧ exprNodes e ≤ tightExprLen opL e := by
     intro _ _ e h; induction e with
-    | var _ | unit | bool _ | nat _ | none | nil => dsimp only [exprNodes, tightExprLen]; omega
-    | op _ _ ih => have := ih h.2; have := h.1; dsimp only [exprNodes, tightExprLen]; omega
-    | _ =>
-      dsimp only [exprNodes, tightExprLen]
-      first
-        | (rename_i ih; have := ih h; omega)
-        | (rename_i iha ihb; have := iha h.1; have := ihb h.2; omega)
-        | (rename_i iha ihb ihc; have := iha h.1; have := ihb h.2.1; have := ihc h.2.2; omega)
+    | var _ | unit | bool _ | nat _ | none | nil => exact ⟨le_rfl, by dsimp only [exprNodes, tightExprLen]; decide⟩
+    | op _ _ ih => exact h1 h.1 (ih h.2)
+    | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+    | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact h1 (by decide) (ih h)
+    | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+    | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+    | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+    | letE _ _ iha ihb => exact h2 (by decide) (iha h.1) (ihb h.2)
+    | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+    | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact h3 (by decide) (iha h.1) (ihb h.2.1) (ihc h.2.2)
+  have hc2 : ∀ {n1 n2 t1 t2 k : ℕ}, 1 ≤ k → n1 ≤ 2 * t1 → n2 ≤ 2 * t2 →
+      1 + n1 + n2 ≤ 2 * (t1 + t2 + k) := fun hk h1 h2 => by omega
+  have hc3 : ∀ {n1 n2 n3 t1 t2 t3 k : ℕ}, 1 ≤ k → n1 ≤ t1 → n2 ≤ 2 * t2 → n3 ≤ 2 * t3 →
+      1 + n1 + n2 + n3 ≤ 2 * (t1 + t2 + t3 + k) := fun hk h1 h2 h3 => by omega
+  have hc3e : ∀ {n1 n2 n3 t1 t2 t3 k : ℕ}, 1 ≤ k → n1 ≤ t1 → n2 ≤ t2 → n3 ≤ 2 * t3 →
+      1 + n1 + n2 + n3 ≤ 2 * (t1 + t2 + t3 + k) := fun hk h1 h2 h3 => by omega
+  have hc3m : ∀ {n1 n2 n3 t1 t2 t3 k : ℕ}, 1 ≤ k → n1 ≤ t1 → n2 ≤ 2 * t2 → n3 ≤ t3 →
+      1 + n1 + n2 + n3 ≤ 2 * (t1 + t2 + t3 + k) := fun hk h1 h2 h3 => by omega
+  have hc1e : ∀ {n1 n2 t1 t2 k : ℕ}, 1 ≤ k → n1 ≤ t1 → n2 ≤ 2 * t2 →
+      1 + n1 + n2 ≤ 2 * (t1 + t2 + k) := fun hk h1 h2 => by omega
   intro _ _ c h; induction c with
-  | ret e => have := hE e h; dsimp only [compNodes, tightCompLen]; omega
-  | sample _ e => have := hE e h; dsimp only [compNodes, tightCompLen]; omega
-  | query g e => have := hE e h; have := hq g; dsimp only [compNodes, tightCompLen]; omega
-  | bind _ _ ih1 ih2 => have := ih1 h.1; have := ih2 h.2; dsimp only [compNodes, tightCompLen]; omega
+  | ret e =>
+    have ⟨he1, he2⟩ := hE e h; exact (Nat.add_le_add_right he1 _).trans (by rw [Nat.two_mul]; exact Nat.add_le_add he2 he2)
+  | sample _ e => have ⟨_, he2⟩ := hE e h; dsimp only [compNodes, tightCompLen]; omega
+  | query g e => have ⟨_, he2⟩ := hE e h; have := hq g; exact by dsimp only [compNodes, tightCompLen]; omega
+  | bind _ _ ih1 ih2 => exact hc2 (by decide) (ih1 h.1) (ih2 h.2)
   | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
-    have := hE b h.1; have := ih1 h.2.1; have := ih2 h.2.2; dsimp only [compNodes, tightCompLen]; omega
+    exact hc3 (by decide) (hE b h.1).2 (ih1 h.2.1) (ih2 h.2.2)
   | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
-    have := hE e h.1; have := ih h.2; dsimp only [compNodes, tightCompLen]; omega
-  | consumeFirstM _ l _ mk ih =>
-    have := hE l h.1; have := ih h.2.1; have := hE mk h.2.2; dsimp only [compNodes, tightCompLen]; omega
-  | foldM _ l z _ ih =>
-    have := hE l h.1; have := hE z h.2.1; have := ih h.2.2; dsimp only [compNodes, tightCompLen]; omega
+    exact hc1e (by decide) (hE e h.1).2 (ih h.2)
+  | consumeFirstM _ l _ mk ih => exact hc3m (by decide) (hE l h.1).2 (ih h.2.1) (hE mk h.2.2).2
+  | foldM _ l z _ ih => exact hc3e (by decide) (hE l h.1).2 (hE z h.2.1).2 (ih h.2.2)
 
 private theorem compOpW_liftC_queried_zero {S : Sig} {O : Ops S} {ι ι' : Type}
     {T : OracleSpec ι} {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T')
@@ -1391,62 +1879,75 @@ private theorem compOpW_liftC_queried_zero {S : Sig} {O : Ops S} {ι ι' : Type}
     ∀ {Γ t} (c : Comp O I Γ t), compOpW w (liftC I E tbl stbl c) = 0 := by
   have hQ : ∀ {Γ t} (e : Expr O Γ t), qFree tbl e = true → exprOpW w e = 0 := by
     intro _ _ e h; induction e with
+    | var _ | unit | bool _ | nat _ | none | nil => rfl
     | op o _ ih =>
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
-      dsimp only [exprOpW]; rw [hNonQ o (by cases h' : tbl o <;> simp_all), ih h2]
-    | _ => simp_all only [qFree, Bool.and_eq_true, exprOpW]
+      exact nat_add_eq_zero2 (hNonQ o (by cases h' : tbl o <;> simp_all)) (ih h2)
+    | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+    | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+    | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+    | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+    | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+    | letE _ _ iha ihb =>
+      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h; exact nat_add_eq_zero2 (iha ha) (ihb hb)
+    | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+    | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+      obtain ⟨hab, hc⟩ := Bool.and_eq_true_iff.mp h; obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hab
+      exact nat_add_eq_zero3 (iha ha) (ihb hb) (ihc hc)
+  have hG : ∀ {Γ t} (e : Expr O Γ t) (c : Comp O (withOpQ I E tbl stbl) Γ t),
+      compOpW w c = 0 → compOpW w (guardQ tbl e c) = 0 := fun e c hc => by
+    dsimp only [guardQ]; split_ifs with hq
+    · exact hQ e hq
+    · exact hc
   have hE : ∀ {Γ t} (e : Expr O Γ t), compOpW w (liftE I E tbl stbl e) = 0 := by
     intro _ _ e; induction e with
-    | @op Γ o a ih =>
-      by_cases his : (tbl o).isSome = true
-      · have hp := hPost o his
-        have hpe : exprOpW w (((tbl o).get his).postE Γ) = exprOpW w ((tbl o).get his).post :=
-          exprOpW_renameM w _ _
-        dsimp only [liftE]; simp only [his, ↓reduceDIte, compOpW, exprOpW]
-        change compOpW w (liftE I E tbl stbl a) + (0 + exprOpW w (((tbl o).get his).postE Γ)) = 0
-        omega
-      · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
-        have hw0 := hNonQ o hnot
-        dsimp only [liftE]; simp only [hnot, Bool.false_eq_true, ↓reduceDIte, guardQ]
-        split_ifs with hq
-        · exact hQ _ hq
-        · simp only [compOpW, exprOpW] at *; omega
     | var _ | unit | bool _ | nat _ | none | nil => rfl
+    | @op Γ o a ih =>
+      dsimp only [liftE]; split_ifs with his
+      · have hpe : exprOpW w (((tbl o).get his).postE Γ) = 0 :=
+          (exprOpW_renameM w _ _).trans (hPost o his)
+        change compOpW w (liftE I E tbl stbl a) + (0 + exprOpW w (((tbl o).get his).postE Γ)) = 0
+        rw [ih, hpe]
+      · exact hG _ _ (nat_add_eq_zero2 ih (nat_add_eq_zero2 (hNonQ o (Bool.eq_false_iff.mpr his)) rfl))
     | _ =>
-      dsimp only [liftE, guardQ]
-      (try split_ifs with hq) <;>
-        first
-          | exact hQ _ hq
-          | (try simp only [compOpW, exprOpW, Comp.wk1, Comp.wk2, compOpW_renameM] at *); omega
+      exact hG _ _ (by
+        dsimp only [compOpW, exprOpW, Comp.wk1, Comp.wk2]
+        simp only [compOpW_renameM, Nat.add_zero, *])
   intro _ _ c
   induction c with
   | ret e => exact hE e
-  | bind _ _ ih1 ih2 => dsimp only [liftC, compOpW]; omega
+  | bind _ _ ih1 ih2 => exact nat_add_eq_zero2 ih1 ih2
   | sample s e =>
     dsimp only [liftC]
     by_cases hs : (stbl s).isSome = true <;> (
       simp only [hs, Bool.false_eq_true, ↓reduceDIte]
       cases hq : qFree tbl e
-      · have := hE e; simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW]; omega
-      · simp only [↓reduceIte, compOpW]; exact hQ e hq)
+      · exact nat_add_eq_zero2 (hE e) rfl
+      · exact hQ e hq)
   | query _ e =>
-    dsimp only [liftC]
-    cases hq : qFree tbl e
-    · have := hE e; simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW]; omega
-    · simp only [↓reduceIte, compOpW]; exact hQ e hq
+    dsimp only [liftC]; cases hq : qFree tbl e
+    · exact nat_add_eq_zero2 (hE e) rfl
+    · exact hQ e hq
   | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
     dsimp only [liftC]; split_ifs with hq
-    · have := hQ b hq; dsimp only [compOpW]; omega
-    · have := hE b; simp only [compOpW, exprOpW, Comp.wk1, compOpW_renameM]; omega
+    · exact nat_add_eq_zero3 (hQ b hq) ih1 ih2
+    · dsimp only [compOpW, exprOpW, Comp.wk1, Comp.wk2]
+      simp only [compOpW_renameM, hE b, ih1, ih2, Nat.add_zero]
   | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
     dsimp only [liftC]; split_ifs with hq
-    · have := hQ e hq; dsimp only [compOpW]; omega
-    · have := hE e; simp only [compOpW, exprOpW, compOpW_renameM]; omega
-  | consumeFirstM _ l _ mk ih | foldM _ l mk _ ih =>
+    · exact nat_add_eq_zero2 (hQ e hq) ih
+    · dsimp only [compOpW, exprOpW, Comp.wk1, Comp.wk2]
+      simp only [compOpW_renameM, hE e, ih, Nat.add_zero]
+  | consumeFirstM _ l _ mk ih =>
     dsimp only [liftC]; split_ifs with hq
-    · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hq
-      have := hQ l h1; have := hQ mk h2; dsimp only [compOpW]; omega
-    · have := hE l; have := hE mk; simp only [compOpW, exprOpW, compOpW_renameM]; omega
+    · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hq; exact nat_add_eq_zero3 (hQ l h1) ih (hQ mk h2)
+    · dsimp only [compOpW, exprOpW, Comp.wk1, Comp.wk2]
+      simp only [compOpW_renameM, hE l, hE mk, ih, Nat.add_zero]
+  | foldM _ l z _ ih =>
+    dsimp only [liftC]; split_ifs with hq
+    · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hq; exact nat_add_eq_zero3 (hQ l h1) (hQ z h2) ih
+    · dsimp only [compOpW, exprOpW, Comp.wk1, Comp.wk2]
+      simp only [compOpW_renameM, hE l, hE z, ih, Nat.add_zero]
 
 section GenericClosers
 variable {ℓ w n_red qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt]
@@ -1966,24 +2467,34 @@ private theorem astCompM_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S�
   have hE : ∀ {Δ u} (e : Expr O₁ Δ u),
       astExprM sp₂ (compilePureAuxExpr M e) ≤ astExprM (mapStructSpec I₁ sp₂ op₁ s₁ q₁) e := by
     intro _ _ e; induction e with
+    | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
     | op o _ ih =>
-      have := hOp o; dsimp only [compilePureAuxExpr, callPureMacroAux, astExprM, mapStructSpec] at *
-      rw [astExprM_renameM]; omega
-    | _ => dsimp only [compilePureAuxExpr, astExprM, mapStructSpec] at *; omega
+      show sp₂.cLetE + astExprM sp₂ (compilePureAuxExpr M _) + astExprM sp₂ ((M.opMacro o).renameM _) ≤
+        op₁ o + astExprM _ _
+      rw [astExprM_renameM, Nat.add_right_comm]; exact Nat.add_le_add (hOp o) ih
+    | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+    | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact nat_le1 ih
+    | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+    | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+    | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+    | letE _ _ iha ihb => exact nat_le2 iha ihb
+    | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+    | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc => exact nat_le3 iha ihb ihc
   induction c with
-  | ret e => have := hE e; dsimp only [compilePureAuxComp, astCompM, mapStructSpec] at *; omega
+  | ret e => exact nat_le1 (hE e)
+  | bind _ _ ih1 ih2 => exact nat_le2 ih1 ih2
   | sample s e =>
-    have := hE e; have := hS s
-    dsimp only [compilePureAuxComp, callMacroAux, astCompM, mapStructSpec] at *
-    rw [astCompM_renameM]; omega
+    show sp₂.cBind + (sp₂.cRet + astExprM sp₂ (compilePureAuxExpr M e)) + astCompM sp₂ ((M.sampMacro s).renameM _) ≤
+      s₁ s + astExprM _ e
+    rw [astCompM_renameM, ← Nat.add_assoc, Nat.add_right_comm (sp₂.cBind + sp₂.cRet)]; exact Nat.add_le_add (hS s) (hE e)
   | query g e =>
-    have := hE e; have := hQ g
-    dsimp only [compilePureAuxComp, callMacroAux, astCompM, mapStructSpec] at *
-    rw [astCompM_renameM]; omega
-  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
-    have := hE l; have := hE mk; dsimp only [compilePureAuxComp, astCompM, mapStructSpec] at *; omega
-  | _ =>
-    (try have := hE ‹Expr O₁ _ _›); dsimp only [compilePureAuxComp, astCompM, mapStructSpec] at *; omega
+    show sp₂.cBind + (sp₂.cRet + astExprM sp₂ (compilePureAuxExpr M e)) + astCompM sp₂ ((M.queryMacro g).renameM _) ≤
+      q₁ g + astExprM _ e
+    rw [astCompM_renameM, ← Nat.add_assoc, Nat.add_right_comm (sp₂.cBind + sp₂.cRet)]; exact Nat.add_le_add (hQ g) (hE e)
+  | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 => exact nat_le3 (hE b) ih1 ih2
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih => exact nat_le2 (hE e) ih
+  | consumeFirstM _ l _ mk ih => exact nat_le3 (hE l) ih (hE mk)
+  | foldM _ l z _ ih => exact nat_le3 (hE l) (hE z) ih
 
 theorem compOpW_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2038,16 +2549,10 @@ private theorem liftCompLen_dynPureAuxInit_le {ℓ : ℕ} {Pt : Type} {O₂ : Op
     {t : Ty (atomicSig ℓ Pt)} (c : Comp O₂ I₂ [.unit] t) :
     liftCompLen I₂ E tbl stbl opL sL qL (dynPureAuxInit c) ≤
       liftCompLen I₂ E tbl stbl opL sL qL c + 50 := by
-  cases c with
-  | bind c₁ _ =>
-    cases c₁ with
-    | ret _ =>
-      dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
-      split <;> (simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, Bool.and_true,
-        ↓reduceIte, liftCompLen_renameM]; omega)
-    | _ => simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
-        ↓reduceIte, liftCompLen_renameM]; omega
-  | _ => simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
+  rcases dynPureAuxInit_cases c with ⟨e₁, tail, ρ, rfl, h⟩ | ⟨ρ, h⟩ <;> rw [h]
+  · simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, Bool.and_true,
+      ↓reduceIte, liftCompLen_renameM]; omega
+  · simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
       ↓reduceIte, liftCompLen_renameM]; omega
 
 end PureAuxFunctor
@@ -2099,12 +2604,12 @@ theorem exprOps_ckaOpMacro_smallHmac (idOf : Party → IdentityKey) (B0 : ℕ) (
   | fsSend =>
     dsimp only [ckaOpMacro, fsSendExpr, chainGenExpr, appAux, opSym, opPure, ExprOps]
     repeat' first
-      | exact trivial | exact rfl | exact (exprOps_renameM _ _).2 hEnc
+      | exact trivial | exact (exprOps_renameM _ _).2 hEnc
       | (dsimp only [fig8SmallHmacOpB]; decide) | constructor
   | fsReceive _ =>
     dsimp only [ckaOpMacro, fsRecvExpr, lPubOfExpr, chainGenExpr, appAux, opSym, opPure, ExprOps]
     repeat' first
-      | exact trivial | exact rfl | exact (exprOps_renameM _ _).2 hDec
+      | exact trivial | exact (exprOps_renameM _ _).2 hDec
       | exact exprOps_unitsPowExpr_sh 15 | (dsimp only [fig8SmallHmacOpB]; decide) | constructor
   | _ =>
     dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, ckaSendExpr, ckaRecvExpr, prngInitExpr,

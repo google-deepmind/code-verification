@@ -337,6 +337,7 @@ structure SystemCpuState where
       successful instruction fetch (both higher priority) but before decode via
       `AArch64_CheckIllegalState` (`EC = 0x0e`), and cleared on exception entry. -/
   il        : Bool := false
+  cpu       : CpuProfile := CpuProfile.baseline
   sve       : SveState := SveState.empty
   exclLocal : Bool := false
   exclFails : List Bool := []
@@ -491,6 +492,7 @@ def toPureCpuState (s : SystemCpuState) : CpuState Unit Unit :=
     fpcr      := s.fpcr
     dit       := s.dit
     exclFails := s.exclFails
+    cpu       := s.cpu
     sve       := s.sve
     status    := s.status
     os        := () }
@@ -509,6 +511,7 @@ def applyPureCpuState (s : SystemCpuState) (s' : CpuState Unit Unit) : SystemCpu
     fpcr      := s'.fpcr
     dit       := s'.dit
     exclFails := s'.exclFails
+    cpu       := s'.cpu
     sve       := s'.sve
     status    := s'.status }
 
@@ -526,6 +529,7 @@ def ofUserCpuState (u : CpuState Unit Unit) (vbarEl1 : BitVec 64 := 0#64)
     fpsr      := u.fpsr
     fpcr      := u.fpcr
     dit       := u.dit
+    cpu       := u.cpu
     sve       := u.sve
     exclLocal := exclLocal
     exclFails := u.exclFails
@@ -551,6 +555,7 @@ def toUserCpuState (s : SystemCpuState) (mem : Mem Unit) : CpuState Unit Unit :=
     fpcr      := s.fpcr
     dit       := s.dit
     exclFails := s.exclFails
+    cpu       := s.cpu
     sve       := s.sve
     status    := s.status
     os        := () }

@@ -113,7 +113,7 @@ private theorem stepsOn_trans {stepB : State → State → Prop} {s1 s2 s3 : Sta
   | step h1 _ ih => exact StepsOn.step h1 (ih h23)
 
 private theorem terminated_exited_unique {s : State} {code : BitVec 64} {out : ProcessOutcome}
-    (hEx : s.status = .Exited code) (hTerm : ProcessTerminatedOutcome s out) :
+    (hEx : s.status = .Exited code) (hTerm : SingleTerminatedOutcome s out) :
     out = ProcessOutcome.ofOsState code s.os := by
   rcases hTerm with ⟨c, hEq, hOut⟩ | ⟨sig, hEq, _⟩
   · change s.status = .Exited c at hEq
@@ -125,7 +125,7 @@ private theorem terminated_exited_unique {s : State} {code : BitVec 64} {out : P
     cases hEq
 
 private theorem not_terminated_of_running {s : State} {out : ProcessOutcome}
-    (hRun : s.status = .Running) (hTerm : ProcessTerminatedOutcome s out) : False := by
+    (hRun : s.status = .Running) (hTerm : SingleTerminatedOutcome s out) : False := by
   rcases hTerm with ⟨c, hEq, _⟩ | ⟨sig, hEq, _⟩
   · change s.status = .Exited c at hEq; rw [hRun] at hEq; cases hEq
   · change s.status = .Signaled sig at hEq; rw [hRun] at hEq; cases hEq
@@ -154,9 +154,9 @@ private def detChain_trans {s0 s1 s2 : State} {n1 n2 : Nat}
     by_cases h1 : i.1 < n1
     · simp only [h1, ↓reduceDIte]
       have hst := c1.hstep ⟨i.1, h1⟩
-      refine ⟨hst.1, fun sve => ?_⟩
+      refine ⟨hst.1, fun sve hmov => ?_⟩
       by_cases h2 : i.1 + 1 < n1
-      · simp only [h2, ↓reduceDIte]; exact hst.2 sve
+      · simp only [h2, ↓reduceDIte]; exact hst.2 sve hmov
       · simp only [h2, ↓reduceDIte]
         have hEq1 : (⟨i.1 + 1, Nat.succ_lt_succ h1⟩ : Fin (n1 + 1)) =
             ⟨n1, Nat.lt_succ_self n1⟩ := Fin.ext (by dsimp only; omega)
@@ -165,15 +165,15 @@ private def detChain_trans {s0 s1 s2 : State} {n1 n2 : Nat}
         have hEnd : c2.states ⟨0, Nat.zero_lt_succ n2⟩ = c1.states ⟨n1, Nat.lt_succ_self n1⟩ :=
           c2.h0.trans c1.hf.symm
         rw [hEq2, hEnd, ← hEq1]
-        exact hst.2 sve
+        exact hst.2 sve hmov
     · have h2 : ¬ i.1 + 1 < n1 := by omega
       simp only [h1, h2, ↓reduceDIte]
       have hst := c2.hstep ⟨i.1 - n1, by omega⟩
-      refine ⟨hst.1, fun sve => ?_⟩
+      refine ⟨hst.1, fun sve hmov => ?_⟩
       have hIdx : (⟨i.1 - n1 + 1, by omega⟩ : Fin (n2 + 1)) =
           ⟨i.1 + 1 - n1, by omega⟩ := Fin.ext (by dsimp only; omega)
       rw [← hIdx]
-      exact hst.2 sve
+      exact hst.2 sve hmov
 
 /-- Deterministic-modulo-SVE `n`-step chain under `Program.pureMem` where every non-final state
     is `.Running` and satisfies `P`. -/
@@ -184,11 +184,12 @@ private structure DetChainProp (P : State → Prop) (s0 sf : State) (n : Nat) : 
   hstep  : ∀ i : Fin n,
     (states ⟨i.1, Nat.lt_succ_of_lt i.2⟩).status = .Running ∧
     P (states ⟨i.1, Nat.lt_succ_of_lt i.2⟩) ∧
-    ∀ sve : SveState,
+    ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { states ⟨i.1, Nat.lt_succ_of_lt i.2⟩ with sve := sve }
         { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve } ∧
       ∀ s', Step Program.pureMem { states ⟨i.1, Nat.lt_succ_of_lt i.2⟩ with sve := sve } s' →
-        ∃ sve' : SveState, s' = { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve' }
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+          s' = { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve' }
 
 private def detChainProp_nil {P : State → Prop} (s : State) : DetChainProp P s s 0 where
   states := fun _ => s
@@ -198,10 +199,10 @@ private def detChainProp_nil {P : State → Prop} (s : State) : DetChainProp P s
 
 private def detChainProp_cons {P : State → Prop} {s0 s1 sf : State} {n : Nat}
     (hrun : s0.status = .Running) (hP : P s0)
-    (huniq : ∀ sve : SveState,
+    (huniq : ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { s0 with sve := sve } { s1 with sve := sve } ∧
       ∀ s', Step Program.pureMem { s0 with sve := sve } s' →
-        ∃ sve' : SveState, s' = { s1 with sve := sve' })
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { s1 with sve := sve' })
     (rest : DetChainProp P s1 sf n) : DetChainProp P s0 sf (n + 1) where
   states := fun i =>
     match i with
@@ -211,7 +212,7 @@ private def detChainProp_cons {P : State → Prop} {s0 s1 sf : State} {n : Nat}
   hf := rest.hf
   hstep := fun i =>
     match i with
-    | ⟨0, _⟩ => ⟨hrun, hP, fun sve => by dsimp only; rw [rest.h0]; exact huniq sve⟩
+    | ⟨0, _⟩ => ⟨hrun, hP, fun sve hmov => by dsimp only; rw [rest.h0]; exact huniq sve hmov⟩
     | ⟨k + 1, hk⟩ => rest.hstep ⟨k, Nat.lt_of_succ_lt_succ hk⟩
 
 private def detChainProp_trans {P : State → Prop} {s0 s1 s2 : State} {n1 n2 : Nat}
@@ -238,9 +239,9 @@ private def detChainProp_trans {P : State → Prop} {s0 s1 s2 : State} {n1 n2 : 
     by_cases h1 : i.1 < n1
     · simp only [h1, ↓reduceDIte]
       have hst := c1.hstep ⟨i.1, h1⟩
-      refine ⟨hst.1, hst.2.1, fun sve => ?_⟩
+      refine ⟨hst.1, hst.2.1, fun sve hmov => ?_⟩
       by_cases h2 : i.1 + 1 < n1
-      · simp only [h2, ↓reduceDIte]; exact hst.2.2 sve
+      · simp only [h2, ↓reduceDIte]; exact hst.2.2 sve hmov
       · simp only [h2, ↓reduceDIte]
         have hEq1 : (⟨i.1 + 1, Nat.succ_lt_succ h1⟩ : Fin (n1 + 1)) =
             ⟨n1, Nat.lt_succ_self n1⟩ := Fin.ext (by dsimp only; omega)
@@ -249,15 +250,15 @@ private def detChainProp_trans {P : State → Prop} {s0 s1 s2 : State} {n1 n2 : 
         have hEnd : c2.states ⟨0, Nat.zero_lt_succ n2⟩ = c1.states ⟨n1, Nat.lt_succ_self n1⟩ :=
           c2.h0.trans c1.hf.symm
         rw [hEq2, hEnd, ← hEq1]
-        exact hst.2.2 sve
+        exact hst.2.2 sve hmov
     · have h2 : ¬ i.1 + 1 < n1 := by omega
       simp only [h1, h2, ↓reduceDIte]
       have hst := c2.hstep ⟨i.1 - n1, by omega⟩
-      refine ⟨hst.1, hst.2.1, fun sve => ?_⟩
+      refine ⟨hst.1, hst.2.1, fun sve hmov => ?_⟩
       have hIdx : (⟨i.1 - n1 + 1, by omega⟩ : Fin (n2 + 1)) =
           ⟨i.1 + 1 - n1, by omega⟩ := Fin.ext (by dsimp only; omega)
       rw [← hIdx]
-      exact hst.2.2 sve
+      exact hst.2.2 sve hmov
 
 private theorem stepsOn_mono {R1 R2 : State → State → Prop}
     {s u : State} (h : StepsOn R1 s u) (hImp : ∀ s s', R1 s s' → R2 s s') : StepsOn R2 s u := by
@@ -269,11 +270,11 @@ private theorem detChainProp_steps_split {P : State → Prop} {s0 sf u : State} 
     {valid : State → State → Prop}
     (c : DetChainProp P s0 sf n)
     (hValid : ∀ s sve s', P s → valid { s with sve := sve } s')
-    (k : Nat) (hk : k ≤ n) (sve : SveState)
+    (k : Nat) (hk : k ≤ n) (sve : SveState) (hmov : sve.pendingMovprfx = none)
     (hSt : Steps Program.pureMem { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } u) :
     StepsOn (fun s s' => Step Program.pureMem s s' ∧ valid s s')
       { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } u ∨
-    ∃ sveMid : SveState,
+    ∃ sveMid : SveState, sveMid.pendingMovprfx = none ∧
       StepsOn (fun s s' => Step Program.pureMem s s' ∧ valid s s')
         { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } { sf with sve := sveMid } ∧
       Steps Program.pureMem { sf with sve := sveMid } u := by
@@ -288,33 +289,34 @@ private theorem detChainProp_steps_split {P : State → Prop} {s0 sf u : State} 
       by_cases hEq : k = n
       · subst hEq
         rw [c.hf] at h1 ⊢
-        exact Or.inr ⟨sve, StepsOn.refl _, Steps.step h1 h2⟩
+        exact Or.inr ⟨sve, hmov, StepsOn.refl _, Steps.step h1 h2⟩
       · have hkLt : k < n := by omega
         have hst := c.hstep ⟨k, hkLt⟩
-        obtain ⟨sve', hs2⟩ := (hst.2.2 sve).2 s2 h1
-        rcases ih (k + 1) hkLt sve' hs2.symm with hOn | ⟨sveMid, hPre, hAfter⟩
+        obtain ⟨sve', hmov', hs2⟩ := (hst.2.2 sve hmov).2 s2 h1
+        rcases ih (k + 1) hkLt sve' hmov' hs2.symm with hOn | ⟨sveMid, hmovMid, hPre, hAfter⟩
         · exact Or.inl (StepsOn.step ⟨h1, hValid _ sve s2 hst.2.1⟩ (hs2 ▸ hOn))
-        · exact Or.inr ⟨sveMid, StepsOn.step ⟨h1, hValid _ sve s2 hst.2.1⟩ (hs2 ▸ hPre), hAfter⟩
+        · exact Or.inr ⟨sveMid, hmovMid, StepsOn.step ⟨h1, hValid _ sve s2 hst.2.1⟩ (hs2 ▸ hPre), hAfter⟩
 
 private theorem detChainProp_run_eq {P : State → Prop} {s0 sf : State} {n : Nat}
     (c : DetChainProp P s0 sf n) {run : Nat → State} {off : Nat} {sve0 : SveState}
+    (hmov0 : sve0.pendingMovprfx = none)
     (hStart : run off = { s0 with sve := sve0 })
     (hRun : ∀ m, Step Program.pureMem (run m) (run (m + 1))) :
-    ∀ k (hk : k ≤ n), ∃ sve : SveState,
+    ∀ k (hk : k ≤ n), ∃ sve : SveState, sve.pendingMovprfx = none ∧
       run (off + k) = { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } := by
   intro k hk
   induction k with
   | zero =>
       simp only [Nat.add_zero]
-      exact ⟨sve0, by rw [hStart, c.h0]⟩
+      exact ⟨sve0, hmov0, by rw [hStart, c.h0]⟩
   | succ k ih =>
       have hkLt : k < n := by omega
-      obtain ⟨sve, hPrev⟩ := ih (Nat.le_of_lt hkLt)
+      obtain ⟨sve, hmov, hPrev⟩ := ih (Nat.le_of_lt hkLt)
       have hStep := hRun (off + k)
       rw [hPrev] at hStep
       have hst := c.hstep ⟨k, hkLt⟩
-      obtain ⟨sve', hEq⟩ := (hst.2.2 sve).2 _ hStep
-      exact ⟨sve', by simpa [Nat.add_assoc] using hEq⟩
+      obtain ⟨sve', hmov', hEq⟩ := (hst.2.2 sve hmov).2 _ hStep
+      exact ⟨sve', hmov', by simpa [Nat.add_assoc] using hEq⟩
 
 /-- Zero-TCB prophecy elimination for a terminating `B` execution with a single nondeterministic
     branch at `sMid` (`pc = midPc`) choosing `b : P`, refined against `A` where `A` chooses `b` early. -/
@@ -322,22 +324,25 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
     {obs : Observer Ev Out}
     {s0A s0B sMid : State} {midPc : BitVec 64} {n1 n2 : Nat}
     {sPost sFin sfA : P → State} {codeB : P → BitVec 64} {outA : P → ProcessOutcome}
+    (hMov0 : s0B.sve.pendingMovprfx = none)
     (hMidPc : sMid.pc = midPc)
     (cPre : DetChainProp (fun s => s.pc ≠ midPc) s0B sMid n1)
     (hMidRun : sMid.status = .Running)
-    (hMidStep : ∀ sve s', Step Program.pureMem { sMid with sve := sve } s' ↔
-      ∃ (b : P) (sve' : SveState), sve'.vlLen = sve.vlLen ∧ s' = { sPost b with sve := sve' })
+    (hMidStep : ∀ sve, sve.pendingMovprfx = none → ∀ s',
+      Step Program.pureMem { sMid with sve := sve } s' ↔
+        ∃ (b : P) (sve' : SveState), sve'.vlLen = sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+          s' = { sPost b with sve := sve' })
     (cPost : ∀ b : P, DetChainProp (fun s => s.pc ≠ midPc) (sPost b) (sFin b) n2)
     (hFinEx : ∀ b : P, (sFin b).status = .Exited (codeB b))
     (hStepsA : ∀ b : P, Steps Program.pureMem s0A (sfA b))
-    (hTermA : ∀ b : P, ProcessTerminatedOutcome (sfA b) (outA b))
+    (hTermA : ∀ b : P, SingleTerminatedOutcome (sfA b) (outA b))
     (hTr : ∀ b : P, obs.projectTrace (sfA b).trace = obs.projectTrace (sFin b).trace)
     (hOut : ∀ b : P, obs.outcome (outA b) = obs.outcome (ProcessOutcome.ofOsState (codeB b) (sFin b).os)) :
     (∀ tr, ¬ HasBehavior obs s0B (.wrong tr)) ∧
     (∀ tr, ¬ HasBehavior obs s0B (.oom tr)) ∧
     (∀ beh, HasBehavior obs s0B beh → HasBehavior obs s0A beh) := by
   let valid : P → State → State → Prop := fun π s s' =>
-    s.pc = midPc → ∃ sve' : SveState, s' = { sPost π with sve := sve' }
+    s.pc = midPc → ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { sPost π with sve := sve' }
   let N : Nat := n1 + 1 + n2
   let statesπ : P → Fin (N + 1) → State := fun π i =>
     if h : i.1 ≤ n1 then
@@ -346,7 +351,8 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
       (cPost π).states ⟨i.1 - (n1 + 1), by omega⟩
   let I : P → Nat → Bool → State → State → Prop := fun π k progA sA sB =>
     ∃ (i : Fin (N + 1)) (sve : SveState),
-      k = N - i.1 ∧ { statesπ π i with sve := sve } = sB ∧ s0A = sA ∧ false = progA
+      sve.pendingMovprfx = none ∧ k = N - i.1 ∧ { statesπ π i with sve := sve } = sB ∧
+      s0A = sA ∧ false = progA
   refine prophecy_elim (lt := (· < ·)) (hwf := Nat.lt_wfRel.wf)
     valid I (fun _ => N) traceMonotone_pureMem ?_ ?_ ?_ ?_
   · -- `hCoverFin`
@@ -354,8 +360,8 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
     have hPre0 : ({ cPre.states ⟨0, Nat.zero_lt_succ n1⟩ with sve := s0B.sve } : State) = s0B := by
       rw [cPre.h0]
     rcases detChainProp_steps_split (valid := fun s s' => ∀ π, valid π s s') cPre
-        (fun _ _ _ hne _ heq => absurd heq hne) 0 (Nat.zero_le n1) s0B.sve
-        (by rw [hPre0]; exact hSteps) with hInPre | ⟨sveMid, hPreOnAll, hFromMid⟩
+        (fun _ _ _ hne _ heq => absurd heq hne) 0 (Nat.zero_le n1) s0B.sve hMov0
+        (by rw [hPre0]; exact hSteps) with hInPre | ⟨sveMid, hmovMid, hPreOnAll, hFromMid⟩
     · rw [hPre0] at hInPre
       exact ⟨default, stepsOn_mono hInPre (fun _ _ h => ⟨h.1, h.2 default⟩)⟩
     · rw [hPre0] at hPreOnAll
@@ -364,18 +370,18 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
           exact ⟨default, stepsOn_mono hPreOnAll (fun _ _ h => ⟨h.1, h.2 default⟩)⟩
       | step hMidS hAfter =>
           rename_i sNext
-          rcases (hMidStep sveMid sNext).mp hMidS with ⟨b, svePost, _, rfl⟩
+          rcases (hMidStep sveMid hmovMid sNext).mp hMidS with ⟨b, svePost, _, hmovPost, rfl⟩
           have hPreOn : StepsOn (fun s s' => Step Program.pureMem s s' ∧ valid b s s')
               s0B { sMid with sve := sveMid } :=
             stepsOn_mono hPreOnAll (fun _ _ h => ⟨h.1, h.2 b⟩)
           have hMidOn : StepsOn (fun s s' => Step Program.pureMem s s' ∧ valid b s s')
               { sMid with sve := sveMid } { sPost b with sve := svePost } :=
-            StepsOn.step ⟨hMidS, fun _ => ⟨svePost, rfl⟩⟩ (StepsOn.refl _)
+            StepsOn.step ⟨hMidS, fun _ => ⟨svePost, hmovPost, rfl⟩⟩ (StepsOn.refl _)
           have hPost0 : ({ (cPost b).states ⟨0, Nat.zero_lt_succ n2⟩ with sve := svePost } : State) =
               { sPost b with sve := svePost } := by rw [(cPost b).h0]
           rcases detChainProp_steps_split (valid := valid b) (cPost b)
-              (fun _ _ _ hne heq => absurd heq hne) 0 (Nat.zero_le n2) svePost
-              (by rw [hPost0]; exact hAfter) with hInPost | ⟨sveFin, hPostOn, hFromFin⟩
+              (fun _ _ _ hne heq => absurd heq hne) 0 (Nat.zero_le n2) svePost hmovPost
+              (by rw [hPost0]; exact hAfter) with hInPost | ⟨sveFin, _, hPostOn, hFromFin⟩
           · rw [hPost0] at hInPost
             exact ⟨b, stepsOn_trans hPreOn (stepsOn_trans hMidOn hInPost)⟩
           · cases hFromFin with
@@ -386,14 +392,14 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
                 exact False.elim (exited_no_step (s := { sFin b with sve := sveFin }) (hFinEx b) _ hImpossible)
   · -- `hCoverInf`: vacuous because every run of `B` terminates after `n1 + 1 + n2` steps
     intro run h0 hRun
-    obtain ⟨sveMid, hAtMid⟩ := detChainProp_run_eq cPre (off := 0) (sve0 := s0B.sve)
-      (by simpa using h0) hRun n1 (Nat.le_refl n1)
+    obtain ⟨sveMid, hmovMid, hAtMid⟩ := detChainProp_run_eq cPre (off := 0) (sve0 := s0B.sve)
+      hMov0 (by simpa using h0) hRun n1 (Nat.le_refl n1)
     rw [Nat.zero_add, cPre.hf] at hAtMid
     have hStepMid : Step Program.pureMem { sMid with sve := sveMid } (run (n1 + 1)) :=
       hAtMid ▸ hRun n1
-    rcases (hMidStep sveMid _).mp hStepMid with ⟨b, svePost, _, hPostEq⟩
-    obtain ⟨sveFin, hAtFin⟩ := detChainProp_run_eq (cPost b) (off := n1 + 1) (sve0 := svePost)
-      hPostEq hRun n2 (Nat.le_refl n2)
+    rcases (hMidStep sveMid hmovMid _).mp hStepMid with ⟨b, svePost, _, hmovPost, hPostEq⟩
+    obtain ⟨sveFin, _, hAtFin⟩ := detChainProp_run_eq (cPost b) (off := n1 + 1) (sve0 := svePost)
+      hmovPost hPostEq hRun n2 (Nat.le_refl n2)
     rw [(cPost b).hf] at hAtFin
     have hBad : Step Program.pureMem { sFin b with sve := sveFin } (run (n1 + 1 + n2 + 1)) :=
       hAtFin ▸ hRun (n1 + 1 + n2)
@@ -405,7 +411,7 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
         noWrongB := ?_
         termMatch := ?_
         stepMatch := ?_ }
-    · intro k progA sA sB ⟨i, sve, _, hSB, _, _⟩
+    · intro k progA sA sB ⟨i, sve, _, _, hSB, _, _⟩
       subst hSB
       by_cases hi : i.1 < N
       · left
@@ -433,7 +439,7 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
         rw [hFinEq]
         exact ⟨ProcessOutcome.ofOsState (codeB π) (sFin π).os,
           terminated_of_exited (s := { sFin π with sve := sve }) (hFinEx π)⟩
-    · intro k progA sA sB outB ⟨i, sve, _, hSB, hSA, _⟩ hTermB
+    · intro k progA sA sB outB ⟨i, sve, _, _, hSB, hSA, _⟩ hTermB
       subst hSB; subst hSA
       by_cases hi : i.1 < N
       · have hRun : ({ statesπ π i with sve := sve } : State).status = .Running := by
@@ -461,7 +467,7 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
         rw [hFinEq] at hTermB ⊢
         have hOutEq := terminated_exited_unique (s := { sFin π with sve := sve }) (hFinEx π) hTermB
         exact ⟨sfA π, outA π, hStepsA π, hTermA π, hTr π, hOutEq ▸ hOut π⟩
-    · intro k progA sA sB ⟨i, sve, hkEq, hSB, hSA, hPA⟩ hRunB
+    · intro k progA sA sB ⟨i, sve, hmov, hkEq, hSB, hSA, hPA⟩ hRunB
       subst hSB; subst hSA; subst hPA
       by_cases hi : i.1 < N
       · have hNext : ∃ sB', Step Program.pureMem { statesπ π i with sve := sve } sB' := by
@@ -469,26 +475,27 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
           · have hle : i.1 ≤ n1 := Nat.le_of_lt h1
             simp only [statesπ, hle, ↓reduceDIte]
             exact ⟨{ cPre.states ⟨i.1 + 1, Nat.succ_lt_succ h1⟩ with sve := sve },
-              ((cPre.hstep ⟨i.1, h1⟩).2.2 sve).1⟩
+              ((cPre.hstep ⟨i.1, h1⟩).2.2 sve hmov).1⟩
           · by_cases hEq : i.1 = n1
             · have hle : i.1 ≤ n1 := Nat.le_of_eq hEq
               simp only [statesπ, hle, ↓reduceDIte]
               have hIdx : (⟨i.1, Nat.lt_succ_of_le hle⟩ : Fin (n1 + 1)) =
                   ⟨n1, Nat.lt_succ_self n1⟩ := Fin.ext hEq
               rw [hIdx, cPre.hf]
-              exact ⟨{ sPost π with sve := sve }, (hMidStep sve _).mpr ⟨π, sve, rfl, rfl⟩⟩
+              exact ⟨{ sPost π with sve := sve }, (hMidStep sve hmov _).mpr ⟨π, sve, rfl, hmov, rfl⟩⟩
             · have hgt : ¬ i.1 ≤ n1 := by omega
               simp only [statesπ, hgt, ↓reduceDIte]
               exact ⟨{ (cPost π).states ⟨i.1 - (n1 + 1) + 1, by omega⟩ with sve := sve },
-                (((cPost π).hstep ⟨i.1 - (n1 + 1), by omega⟩).2.2 sve).1⟩
+                (((cPost π).hstep ⟨i.1 - (n1 + 1), by omega⟩).2.2 sve hmov).1⟩
         refine ⟨hNext, fun sB' ⟨hStepB, hValB⟩ => Or.inr ?_⟩
-        have hsB' : ∃ sve' : SveState, { statesπ π ⟨i.1 + 1, Nat.succ_lt_succ hi⟩ with sve := sve' } = sB' := by
+        have hsB' : ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+            { statesπ π ⟨i.1 + 1, Nat.succ_lt_succ hi⟩ with sve := sve' } = sB' := by
           by_cases h1 : i.1 < n1
           · have hle : i.1 ≤ n1 := Nat.le_of_lt h1
             have hle1 : i.1 + 1 ≤ n1 := h1
             simp only [statesπ, hle, hle1, ↓reduceDIte] at hStepB ⊢
-            obtain ⟨sve', hEq⟩ := ((cPre.hstep ⟨i.1, h1⟩).2.2 sve).2 sB' hStepB
-            exact ⟨sve', hEq.symm⟩
+            obtain ⟨sve', hmov', hEq⟩ := ((cPre.hstep ⟨i.1, h1⟩).2.2 sve hmov).2 sB' hStepB
+            exact ⟨sve', hmov', hEq.symm⟩
           · by_cases hEq : i.1 = n1
             · have hle : i.1 ≤ n1 := Nat.le_of_eq hEq
               have hgt1 : ¬ i.1 + 1 ≤ n1 := by omega
@@ -503,19 +510,21 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
                     ⟨0, Nat.zero_lt_succ n2⟩ := Fin.ext (by dsimp only; omega)
                 rw [hIdx, (cPost π).h0]
               rw [hNextEq]
-              obtain ⟨sve', hEq'⟩ := hValB (show ({ statesπ π i with sve := sve } : State).pc = midPc from hCur ▸ hMidPc)
-              exact ⟨sve', hEq'.symm⟩
+              obtain ⟨sve', hmov', hEq'⟩ :=
+                hValB (show ({ statesπ π i with sve := sve } : State).pc = midPc from hCur ▸ hMidPc)
+              exact ⟨sve', hmov', hEq'.symm⟩
             · have hgt : ¬ i.1 ≤ n1 := by omega
               have hgt1 : ¬ i.1 + 1 ≤ n1 := by omega
               simp only [statesπ, hgt, hgt1, ↓reduceDIte] at hStepB ⊢
-              obtain ⟨sve', hEqStep⟩ := (((cPost π).hstep ⟨i.1 - (n1 + 1), by omega⟩).2.2 sve).2 sB' hStepB
+              obtain ⟨sve', hmov', hEqStep⟩ :=
+                (((cPost π).hstep ⟨i.1 - (n1 + 1), by omega⟩).2.2 sve hmov).2 sB' hStepB
               have hIdx : (⟨i.1 - (n1 + 1) + 1, by omega⟩ : Fin (n2 + 1)) =
                   ⟨i.1 + 1 - (n1 + 1), by omega⟩ := Fin.ext (by dsimp only; omega)
               rw [hIdx] at hEqStep
-              exact ⟨sve', hEqStep.symm⟩
-        obtain ⟨sve', hsB'Eq⟩ := hsB'
+              exact ⟨sve', hmov', hEqStep.symm⟩
+        obtain ⟨sve', hmov', hsB'Eq⟩ := hsB'
         refine ⟨N - (i.1 + 1), false, s0A, by omega, Or.inr ⟨rfl, rfl⟩,
-          ⟨⟨i.1 + 1, Nat.succ_lt_succ hi⟩, sve', rfl, hsB'Eq, rfl, rfl⟩⟩
+          ⟨⟨i.1 + 1, Nat.succ_lt_succ hi⟩, sve', hmov', rfl, hsB'Eq, rfl, rfl⟩⟩
       · have hgt : ¬ i.1 ≤ n1 := by omega
         have hFinEq : statesπ π i = sFin π := by
           simp only [statesπ, hgt, ↓reduceDIte]
@@ -531,7 +540,7 @@ private theorem prophecy_elim_single_branch {Ev Out P : Type} [Inhabited P]
     have h0Eq : ({ statesπ π ⟨0, Nat.zero_lt_succ N⟩ with sve := s0B.sve } : State) = s0B := by
       simp only [statesπ, Nat.zero_le, ↓reduceDIte]
       rw [cPre.h0]
-    exact ⟨⟨0, Nat.zero_lt_succ N⟩, s0B.sve, by simp, h0Eq, rfl, rfl⟩
+    exact ⟨⟨0, Nat.zero_lt_succ N⟩, s0B.sve, hMov0, by simp, h0Eq, rfl, rfl⟩
 
 /-! ## Pilot 4a: Early Choice in `A` vs Late Choice in `B` via `prophecy_elim` -/
 
@@ -664,18 +673,19 @@ private def lateChoiceBParsed : PilotParsed lateChoiceBElf lateChoiceBInstrs :=
 private theorem earlyChoiceA_phase1 {s0 : State}
     (hRun0 : s0.status = .Running) (hPc0 : s0.pc = 0x400100#64)
     (hRx0 : PilotRxLoaded earlyChoiceAParsed.img s0.mem) (hBuf0 : PilotBufReady s0.mem)
-    (hIc0 : ∀ a, s0.icache a = .synced)
+    (hIc0 : ∀ a, s0.icache a = .synced) (hMov0 : s0.sve.pendingMovprfx = none)
     (b : BitVec 8) :
     ∃ s6, Steps Program.pureMem s0 s6 ∧
       s6.status = .Running ∧ s6.pc = 0x400118#64 ∧
       PilotRxLoaded earlyChoiceAParsed.img s6.mem ∧ PilotBufReady s6.mem ∧
       s6.readReg64 (Reg.gpr 4#5) = 0x410000#64 ∧
       s6.mem.read8 (pilotBufAddr + 1#64) = b ∧
-      s6.trace = s0.trace ∧ s6.fs = s0.fs ∧ (∀ a, s6.icache a = .synced) := by
+      s6.trace = s0.trace ∧ s6.fs = s0.fs ∧ (∀ a, s6.icache a = .synced) ∧
+      s6.sve.pendingMovprfx = none := by
   let s1 := (s0.writeReg64 (Reg.gpr 4#5) 0x410000#64).advancePC
   have hStep0 : Step Program.pureMem s0 s1 := by
     have hf := earlyChoiceAParsed.fetch hRx0 hPc0 0 rfl
-    rw [step_pure_iff hRun0 hf (by decide)]
+    rw [step_pure_iff hRun0 hf (by decide) hIc0 hMov0]
     exact (exec_movz_x_eq s0 (Reg.gpr 4#5) 0x41#16 16 0x410000#64 (by decide +kernel)).symm
   have hRun1 : s1.status = .Running := hRun0
   have hPc1 : s1.pc = 0x400104#64 := by dsimp only [s1]; rw [pc_writeReg64_adv, hPc0]; decide +kernel
@@ -684,7 +694,7 @@ private theorem earlyChoiceA_phase1 {s0 : State}
   let s2 := (s1.writeReg64 Reg.x0 (pilotBufAddr + 1#64)).advancePC
   have hStep1 : Step Program.pureMem s1 s2 := by
     have hf := earlyChoiceAParsed.fetch (s := s1) hRx0 hPc1 1 rfl
-    rw [step_pure_iff hRun1 hf (by decide)]
+    rw [step_pure_iff hRun1 hf (by decide) hIc0 hMov0]
     rw [exec_add_imm_x_eq s1 Reg.x0 (Reg.gpr 4#5) 1#12 false 1#64 (by decide +kernel), hx4_1]; rfl
   have hRun2 : s2.status = .Running := hRun1
   have hPc2 : s2.pc = 0x400108#64 := by dsimp only [s2]; rw [pc_writeReg64_adv, hPc1]; decide +kernel
@@ -695,7 +705,7 @@ private theorem earlyChoiceA_phase1 {s0 : State}
   let s3 := (s2.writeReg64 Reg.x1 1#64).advancePC
   have hStep2 : Step Program.pureMem s2 s3 := by
     have hf := earlyChoiceAParsed.fetch (s := s2) hRx0 hPc2 2 rfl
-    rw [step_pure_iff hRun2 hf (by decide)]
+    rw [step_pure_iff hRun2 hf (by decide) hIc0 hMov0]
     exact (exec_movz_x_eq s2 Reg.x1 1#16 0 1#64 (by decide +kernel)).symm
   have hRun3 : s3.status = .Running := hRun2
   have hPc3 : s3.pc = 0x40010c#64 := by dsimp only [s3]; rw [pc_writeReg64_adv, hPc2]; decide +kernel
@@ -707,7 +717,7 @@ private theorem earlyChoiceA_phase1 {s0 : State}
   let s4 := (s3.writeReg64 Reg.x2 0#64).advancePC
   have hStep3 : Step Program.pureMem s3 s4 := by
     have hf := earlyChoiceAParsed.fetch (s := s3) hRx0 hPc3 3 rfl
-    rw [step_pure_iff hRun3 hf (by decide)]
+    rw [step_pure_iff hRun3 hf (by decide) hIc0 hMov0]
     exact (exec_movz_x_eq s3 Reg.x2 0#16 0 0#64 (by decide +kernel)).symm
   have hRun4 : s4.status = .Running := hRun3
   have hPc4 : s4.pc = 0x400110#64 := by dsimp only [s4]; rw [pc_writeReg64_adv, hPc3]; decide +kernel
@@ -721,7 +731,7 @@ private theorem earlyChoiceA_phase1 {s0 : State}
   let s5 := (s4.writeReg64 Reg.x8 SYS_GETRANDOM).advancePC
   have hStep4 : Step Program.pureMem s4 s5 := by
     have hf := earlyChoiceAParsed.fetch (s := s4) hRx0 hPc4 4 rfl
-    rw [step_pure_iff hRun4 hf (by decide)]
+    rw [step_pure_iff hRun4 hf (by decide) hIc0 hMov0]
     exact (exec_movz_x_eq s4 Reg.x8 278#16 0 SYS_GETRANDOM (by decide +kernel)).symm
   have hRun5 : s5.status = .Running := hRun4
   have hPc5 : s5.pc = 0x400114#64 := by dsimp only [s5]; rw [pc_writeReg64_adv, hPc4]; decide +kernel
@@ -740,11 +750,11 @@ private theorem earlyChoiceA_phase1 {s0 : State}
   have hStep5 : Step Program.pureMem s5 s6 := by
     have hf := earlyChoiceAParsed.fetch (s := s5) hRx0 hPc5 5 rfl
     exact (step_getrandom1_iff hRun5 hf hx8_5 hx0_5 hx1_5 hx2_5
-      (pilotBufReady_canWrite1_off1 hBuf0)).mpr ⟨b, s5.sve, rfl, rfl⟩
+      (pilotBufReady_canWrite1_off1 hBuf0) hIc0 hMov0).mpr ⟨b, s5.sve, rfl, hMov0, rfl⟩
   refine ⟨s6,
     Steps.step hStep0 <| Steps.step hStep1 <| Steps.step hStep2 <| Steps.step hStep3 <|
       Steps.step hStep4 <| Steps.step hStep5 (Steps.refl _),
-    hRun5, ?_, ?_, ?_, ?_, ?_, rfl, rfl, icache_synced_wrapSvc hIc0 hIc0⟩
+    hRun5, ?_, ?_, ?_, ?_, ?_, rfl, rfl, icache_synced_wrapSvc hIc0 hIc0, hMov0⟩
   · dsimp only [s6]; rw [pc_wrapSvc_retVal, hPc5]; decide +kernel
   · exact pilotRxLoaded_wrapSvc hRx0 (pilotRxLoaded_write8_of_ge hRx0 (by decide +kernel) b)
   · exact pilotBufReady_wrapSvc hBuf0 (pilotBufReady_write8 hBuf0 b)
@@ -760,7 +770,7 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
     (hx4_6 : s6.readReg64 (Reg.gpr 4#5) = 0x410000#64)
     (hByteB6 : s6.mem.read8 (pilotBufAddr + 1#64) = b)
     (hOpen6 : StdoutOpen s6.os.fs)
-    (hIc6 : ∀ a, s6.icache a = .synced) :
+    (hIc6 : ∀ a, s6.icache a = .synced) (hMov6 : s6.sve.pendingMovprfx = none) :
     ∃ s13, Steps Program.pureMem s6 s13 ∧
       s13.status = .Running ∧ s13.pc = 0x400134#64 ∧
       PilotRxLoaded earlyChoiceAParsed.img s13.mem ∧ PilotBufReady s13.mem ∧
@@ -768,27 +778,27 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
       s13.readReg64 Reg.x2 = 1#64 ∧ s13.readReg64 Reg.x8 = SYS_WRITE ∧
       s13.mem.read8 (pilotBufAddr + 1#64) = b ∧
       s13.trace = s6.trace ++ [.writeByte .stdout 0x48#8] ∧ s13.fs = s6.fs ∧
-      (∀ a, s13.icache a = .synced) := by
+      (∀ a, s13.icache a = .synced) ∧ s13.sve.pendingMovprfx = none := by
   let s7 := (s6.writeReg64 Reg.x0 0x48#64).advancePC
   have hStep6 : Step Program.pureMem s6 s7 := by
     have hf := earlyChoiceAParsed.fetch hRx6 hPc6 6 rfl
-    rw [step_pure_iff hRun6 hf (by decide)]
+    rw [step_pure_iff hRun6 hf (by decide) hIc6 hMov6]
     exact (exec_movz_x_eq s6 Reg.x0 0x48#16 0 0x48#64 (by decide +kernel)).symm
   have hRun7 : s7.status = .Running := hRun6
   have hPc7 : s7.pc = 0x40011c#64 := by dsimp only [s7]; rw [pc_writeReg64_adv, hPc6]; decide +kernel
   have hx4_7 : s7.readReg64 (Reg.gpr 4#5) = 0x410000#64 := by
     dsimp only [s7]; rw [readReg64_writeReg64_ne s6 (by decide), hx4_6]
   have hx0_7 : s7.readReg64 Reg.x0 = 0x48#64 := readReg64_writeReg64_eq s6 (by decide) 0x48#64
-  let s8 := (s7.setMem (s7.mem.write8 pilotBufAddr 0x48#8)).advancePC
+  let s8 := (s7.storeMem (s7.mem.write8 pilotBufAddr 0x48#8)).advancePC
   have hStep7 : Step Program.pureMem s7 s8 := by
     have hf := earlyChoiceAParsed.fetch (s := s7) hRx6 hPc7 7 rfl
-    rw [step_pure_iff hRun7 hf (by decide)]
+    rw [step_pure_iff hRun7 hf (by decide) hIc6 hMov6]
     have hAddr : s7.readReg64 (Reg.gpr 4#5) + 0#64 = pilotBufAddr := by rw [hx4_7]; decide +kernel
     have hWr : s7.mem.canWrite (s7.readReg64 (Reg.gpr 4#5) + 0#64) 1 = true := by
       rw [hAddr]; exact pilotBufReady_canWrite1 hBuf6
     rw [exec_strb_imm s7 Reg.x0 (Reg.gpr 4#5) 0#64 (by decide) hWr, hAddr, hx0_7]; rfl
   have hRun8 : s8.status = .Running := hRun7
-  have hPc8 : s8.pc = 0x400120#64 := by dsimp only [s8]; rw [pc_setMem_adv, hPc7]; decide +kernel
+  have hPc8 : s8.pc = 0x400120#64 := by dsimp only [s8]; rw [pc_storeMem_adv, hPc7]; decide +kernel
   have hRx8 : PilotRxLoaded earlyChoiceAParsed.img s8.mem :=
     pilotRxLoaded_write8_of_ge hRx6 (by decide +kernel) 0x48#8
   have hBuf8 : PilotBufReady s8.mem := pilotBufReady_write8 hBuf6 0x48#8
@@ -800,7 +810,7 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
   let s9 := (s8.writeReg64 Reg.x0 1#64).advancePC
   have hStep8 : Step Program.pureMem s8 s9 := by
     have hf := earlyChoiceAParsed.fetch hRx8 hPc8 8 rfl
-    rw [step_pure_iff hRun8 hf (by decide)]
+    rw [step_pure_iff hRun8 hf (by decide) hIc6 hMov6]
     exact (exec_movz_x_eq s8 Reg.x0 1#16 0 1#64 (by decide +kernel)).symm
   have hRun9 : s9.status = .Running := hRun8
   have hPc9 : s9.pc = 0x400124#64 := by dsimp only [s9]; rw [pc_writeReg64_adv, hPc8]; decide +kernel
@@ -810,7 +820,7 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
   let s10 := (s9.writeReg64 Reg.x1 pilotBufAddr).advancePC
   have hStep9 : Step Program.pureMem s9 s10 := by
     have hf := earlyChoiceAParsed.fetch (s := s9) hRx8 hPc9 9 rfl
-    rw [step_pure_iff hRun9 hf (by decide)]
+    rw [step_pure_iff hRun9 hf (by decide) hIc6 hMov6]
     exact (exec_movz_x_eq s9 Reg.x1 0x41#16 16 pilotBufAddr (by decide +kernel)).symm
   have hRun10 : s10.status = .Running := hRun9
   have hPc10 : s10.pc = 0x400128#64 := by dsimp only [s10]; rw [pc_writeReg64_adv, hPc9]; decide +kernel
@@ -823,7 +833,7 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
   let s11 := (s10.writeReg64 Reg.x2 1#64).advancePC
   have hStep10 : Step Program.pureMem s10 s11 := by
     have hf := earlyChoiceAParsed.fetch (s := s10) hRx8 hPc10 10 rfl
-    rw [step_pure_iff hRun10 hf (by decide)]
+    rw [step_pure_iff hRun10 hf (by decide) hIc6 hMov6]
     exact (exec_movz_x_eq s10 Reg.x2 1#16 0 1#64 (by decide +kernel)).symm
   have hRun11 : s11.status = .Running := hRun10
   have hPc11 : s11.pc = 0x40012c#64 := by dsimp only [s11]; rw [pc_writeReg64_adv, hPc10]; decide +kernel
@@ -837,7 +847,7 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
   let s12 := (s11.writeReg64 Reg.x8 SYS_WRITE).advancePC
   have hStep11 : Step Program.pureMem s11 s12 := by
     have hf := earlyChoiceAParsed.fetch (s := s11) hRx8 hPc11 11 rfl
-    rw [step_pure_iff hRun11 hf (by decide)]
+    rw [step_pure_iff hRun11 hf (by decide) hIc6 hMov6]
     exact (exec_movz_x_eq s11 Reg.x8 64#16 0 SYS_WRITE (by decide +kernel)).symm
   have hRun12 : s12.status = .Running := hRun11
   have hPc12 : s12.pc = 0x400130#64 := by dsimp only [s12]; rw [pc_writeReg64_adv, hPc11]; decide +kernel
@@ -858,13 +868,14 @@ private theorem earlyChoiceA_phase2 {s6 : State} {b : BitVec 8}
   have hStep12 : Step Program.pureMem s12 s13 := by
     have hf := earlyChoiceAParsed.fetch (s := s12) hRx8 hPc12 12 rfl
     exact (step_write_stdout_iff hRun12 hf hx8_12 hx0_12 hx1_12 hx2_12
-      (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf8) hOpen6).mpr
-      ⟨s12.sve, rfl, rfl⟩
+      (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf8) hOpen6
+      hIc6 hMov6).mpr
+      ⟨s12.sve, rfl, hMov6, rfl⟩
   refine ⟨s13,
     Steps.step hStep6 <| Steps.step hStep7 <| Steps.step hStep8 <| Steps.step hStep9 <|
       Steps.step hStep10 <| Steps.step hStep11 <| Steps.step hStep12 (Steps.refl _),
     hRun12, ?_, pilotRxLoaded_wrapSvc hRx8 hRx8, pilotBufReady_wrapSvc hBuf8 hBuf8,
-    ?_, ?_, ?_, ?_, ?_, rfl, icache_synced_wrapSvc hIc6 hIc6⟩
+    ?_, ?_, ?_, ?_, ?_, rfl, icache_synced_wrapSvc hIc6 hIc6, hMov6⟩
   · dsimp only [s13]; rw [pc_wrapSvc_retVal, hPc12]; decide +kernel
   · dsimp only [s13]; rw [readReg64_wrapSvc_retVal_ne _ _ _ _ (by decide), hx4_12]
   · dsimp only [s13]; rw [readReg64_wrapSvc_retVal_ne _ _ _ _ (by decide), hx2_12]
@@ -882,16 +893,16 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
     (hx2_13 : s13.readReg64 Reg.x2 = 1#64) (hx8_13 : s13.readReg64 Reg.x8 = SYS_WRITE)
     (hByteB13 : s13.mem.read8 (pilotBufAddr + 1#64) = b)
     (hOpen13 : StdoutOpen s13.os.fs)
-    (hIc13 : ∀ a, s13.icache a = .synced) :
+    (hIc13 : ∀ a, s13.icache a = .synced) (hMov13 : s13.sve.pendingMovprfx = none) :
     ∃ s20, Steps Program.pureMem s13 s20 ∧
       s20.status = .Running ∧ s20.pc = 0x400150#64 ∧
       PilotRxLoaded earlyChoiceAParsed.img s20.mem ∧
       s20.trace = s13.trace ++ [.writeByte .stdout (((b.zeroExtend 64 &&& 1#64) + 0x30#64).setWidth 8)] ∧
-      s20.fs = s13.fs ∧ (∀ a, s20.icache a = .synced) := by
+      s20.fs = s13.fs ∧ (∀ a, s20.icache a = .synced) ∧ s20.sve.pendingMovprfx = none := by
   let s14 := (s13.writeReg64 Reg.x0 (b.zeroExtend 64)).advancePC
   have hStep13 : Step Program.pureMem s13 s14 := by
     have hf := earlyChoiceAParsed.fetch hRx13 hPc13 13 rfl
-    rw [step_pure_iff hRun13 hf (by decide)]
+    rw [step_pure_iff hRun13 hf (by decide) hIc13 hMov13]
     have hAddr : s13.readReg64 (Reg.gpr 4#5) + 1#64 = pilotBufAddr + 1#64 := by rw [hx4_13]; rfl
     have hRd : s13.mem.canRead (s13.readReg64 (Reg.gpr 4#5) + 1#64) 1 = true := by
       rw [hAddr]; exact pilotBufReady_canRead1_off1 hBuf13
@@ -909,7 +920,7 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   let s15 := (s14.writeReg64 Reg.x0 (b.zeroExtend 64 &&& 1#64)).advancePC
   have hStep14 : Step Program.pureMem s14 s15 := by
     have hf := earlyChoiceAParsed.fetch (s := s14) hRx13 hPc14 14 rfl
-    rw [step_pure_iff hRun14 hf (by decide)]
+    rw [step_pure_iff hRun14 hf (by decide) hIc13 hMov13]
     rw [exec_and_x0_1, hx0_14]
   have hRun15 : s15.status = .Running := hRun14
   have hPc15 : s15.pc = 0x40013c#64 := by dsimp only [s15]; rw [pc_writeReg64_adv, hPc14]; decide +kernel
@@ -925,7 +936,7 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   let s16 := (s15.writeReg64 Reg.x0 outVal64).advancePC
   have hStep15 : Step Program.pureMem s15 s16 := by
     have hf := earlyChoiceAParsed.fetch (s := s15) hRx13 hPc15 15 rfl
-    rw [step_pure_iff hRun15 hf (by decide)]
+    rw [step_pure_iff hRun15 hf (by decide) hIc13 hMov13]
     rw [exec_add_imm_x_eq s15 Reg.x0 Reg.x0 0x30#12 false 0x30#64 (by decide +kernel), hx0_15]
   have hRun16 : s16.status = .Running := hRun15
   have hPc16 : s16.pc = 0x400140#64 := by dsimp only [s16]; rw [pc_writeReg64_adv, hPc15]; decide +kernel
@@ -936,16 +947,16 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   have hx8_16 : s16.readReg64 Reg.x8 = SYS_WRITE := by
     dsimp only [s16]; rw [readReg64_writeReg64_ne s15 (by decide), hx8_15]
   have hx0_16 : s16.readReg64 Reg.x0 = outVal64 := readReg64_writeReg64_eq s15 (by decide) outVal64
-  let s17 := (s16.setMem (s16.mem.write8 (pilotBufAddr + 1#64) (outVal64.setWidth 8))).advancePC
+  let s17 := (s16.storeMem (s16.mem.write8 (pilotBufAddr + 1#64) (outVal64.setWidth 8))).advancePC
   have hStep16 : Step Program.pureMem s16 s17 := by
     have hf := earlyChoiceAParsed.fetch (s := s16) hRx13 hPc16 16 rfl
-    rw [step_pure_iff hRun16 hf (by decide)]
+    rw [step_pure_iff hRun16 hf (by decide) hIc13 hMov13]
     have hAddr : s16.readReg64 (Reg.gpr 4#5) + 1#64 = pilotBufAddr + 1#64 := by rw [hx4_16]; rfl
     have hWr : s16.mem.canWrite (s16.readReg64 (Reg.gpr 4#5) + 1#64) 1 = true := by
       rw [hAddr]; exact pilotBufReady_canWrite1_off1 hBuf13
     rw [exec_strb_imm s16 Reg.x0 (Reg.gpr 4#5) 1#64 (by decide) hWr, hAddr, hx0_16]
   have hRun17 : s17.status = .Running := hRun16
-  have hPc17 : s17.pc = 0x400144#64 := by dsimp only [s17]; rw [pc_setMem_adv, hPc16]; decide +kernel
+  have hPc17 : s17.pc = 0x400144#64 := by dsimp only [s17]; rw [pc_storeMem_adv, hPc16]; decide +kernel
   have hRx17 : PilotRxLoaded earlyChoiceAParsed.img s17.mem :=
     pilotRxLoaded_write8_of_ge hRx13 (by decide +kernel) _
   have hBuf17 : PilotBufReady s17.mem := pilotBufReady_write8 hBuf13 _
@@ -957,7 +968,7 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   let s18 := (s17.writeReg64 Reg.x0 1#64).advancePC
   have hStep17 : Step Program.pureMem s17 s18 := by
     have hf := earlyChoiceAParsed.fetch hRx17 hPc17 17 rfl
-    rw [step_pure_iff hRun17 hf (by decide)]
+    rw [step_pure_iff hRun17 hf (by decide) hIc13 hMov13]
     exact (exec_movz_x_eq s17 Reg.x0 1#16 0 1#64 (by decide +kernel)).symm
   have hRun18 : s18.status = .Running := hRun17
   have hPc18 : s18.pc = 0x400148#64 := by dsimp only [s18]; rw [pc_writeReg64_adv, hPc17]; decide +kernel
@@ -971,7 +982,7 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   let s19 := (s18.writeReg64 Reg.x1 (pilotBufAddr + 1#64)).advancePC
   have hStep18 : Step Program.pureMem s18 s19 := by
     have hf := earlyChoiceAParsed.fetch (s := s18) hRx17 hPc18 18 rfl
-    rw [step_pure_iff hRun18 hf (by decide)]
+    rw [step_pure_iff hRun18 hf (by decide) hIc13 hMov13]
     rw [exec_add_imm_x_eq s18 Reg.x1 (Reg.gpr 4#5) 1#12 false 1#64 (by decide +kernel), hx4_18]; rfl
   have hRun19 : s19.status = .Running := hRun18
   have hPc19 : s19.pc = 0x40014c#64 := by dsimp only [s19]; rw [pc_writeReg64_adv, hPc18]; decide +kernel
@@ -990,12 +1001,13 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
   have hStep19 : Step Program.pureMem s19 s20 := by
     have hf := earlyChoiceAParsed.fetch (s := s19) hRx17 hPc19 19 rfl
     exact (step_write_stdout_iff hRun19 hf hx8_19 hx0_19 hx1_19 hx2_19
-      (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1_off1 hBuf17) hOpen13).mpr
-      ⟨s19.sve, rfl, rfl⟩
+      (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1_off1 hBuf17) hOpen13
+      hIc13 hMov13).mpr
+      ⟨s19.sve, rfl, hMov13, rfl⟩
   refine ⟨s20,
     Steps.step hStep13 <| Steps.step hStep14 <| Steps.step hStep15 <| Steps.step hStep16 <|
       Steps.step hStep17 <| Steps.step hStep18 <| Steps.step hStep19 (Steps.refl _),
-    hRun19, ?_, pilotRxLoaded_wrapSvc hRx17 hRx17, ?_, rfl, icache_synced_wrapSvc hIc13 hIc13⟩
+    hRun19, ?_, pilotRxLoaded_wrapSvc hRx17 hRx17, ?_, rfl, icache_synced_wrapSvc hIc13 hIc13, hMov13⟩
   · dsimp only [s20]; rw [pc_wrapSvc_retVal, hPc19]; decide +kernel
   · change s13.trace ++ TraceEvent.ofBytes .stdout [s17.mem.read8 (pilotBufAddr + 1#64)] = _
     rw [hByteOut17]; simp only [TraceEvent.ofBytes, List.map_cons, List.map_nil]; rfl
@@ -1003,13 +1015,13 @@ private theorem earlyChoiceA_phase3 {s13 : State} {b : BitVec 8}
 private theorem earlyChoiceA_phase4 {s20 : State}
     (hRun20 : s20.status = .Running) (hPc20 : s20.pc = 0x400150#64)
     (hRx20 : PilotRxLoaded earlyChoiceAParsed.img s20.mem)
-    (hIc20 : ∀ a, s20.icache a = .synced) :
+    (hIc20 : ∀ a, s20.icache a = .synced) (hMov20 : s20.sve.pendingMovprfx = none) :
     ∃ s23, Steps Program.pureMem s20 s23 ∧
       s23.status = .Exited 0#64 ∧ s23.trace = s20.trace ∧ s23.fs = s20.fs := by
   let s21 := (s20.writeReg64 Reg.x0 0#64).advancePC
   have hStep20 : Step Program.pureMem s20 s21 := by
     have hf := earlyChoiceAParsed.fetch hRx20 hPc20 20 rfl
-    rw [step_pure_iff hRun20 hf (by decide)]
+    rw [step_pure_iff hRun20 hf (by decide) hIc20 hMov20]
     exact (exec_movz_x_eq s20 Reg.x0 0#16 0 0#64 (by decide +kernel)).symm
   have hRun21 : s21.status = .Running := hRun20
   have hPc21 : s21.pc = 0x400154#64 := by dsimp only [s21]; rw [pc_writeReg64_adv, hPc20]; decide +kernel
@@ -1017,7 +1029,7 @@ private theorem earlyChoiceA_phase4 {s20 : State}
   let s22 := (s21.writeReg64 Reg.x8 SYS_EXIT_GROUP).advancePC
   have hStep21 : Step Program.pureMem s21 s22 := by
     have hf := earlyChoiceAParsed.fetch (s := s21) hRx20 hPc21 21 rfl
-    rw [step_pure_iff hRun21 hf (by decide)]
+    rw [step_pure_iff hRun21 hf (by decide) hIc20 hMov20]
     exact (exec_movz_x_eq s21 Reg.x8 94#16 0 SYS_EXIT_GROUP (by decide +kernel)).symm
   have hRun22 : s22.status = .Running := hRun21
   have hPc22 : s22.pc = 0x400158#64 := by dsimp only [s22]; rw [pc_writeReg64_adv, hPc21]; decide +kernel
@@ -1029,7 +1041,7 @@ private theorem earlyChoiceA_phase4 {s20 : State}
     (AsmCore.SyscallResult.halt s22.mem s22.os (.Exited (s22.readReg64 Reg.x0 &&& 0xff#64))))
   have hStep22 : Step Program.pureMem s22 s23 := by
     have hf := earlyChoiceAParsed.fetch (s := s22) hRx20 hPc22 22 rfl
-    exact (step_exitGroup_iff hRun22 hf hx8_22).mpr ⟨s22.sve, rfl, rfl⟩
+    exact (step_exitGroup_iff hRun22 hf hx8_22 hIc20 hMov20).mpr ⟨s22.sve, rfl, hMov20, rfl⟩
   refine ⟨s23, Steps.step hStep20 <| Steps.step hStep21 <| Steps.step hStep22 (Steps.refl _),
     ?_, rfl, rfl⟩
   change ExecStatus.Exited (s22.readReg64 Reg.x0 &&& 0xff#64) = .Exited 0#64
@@ -1039,22 +1051,23 @@ private theorem earlyChoiceA_runs_for_byte {s0 : State}
     (hRun0 : s0.status = .Running) (hPc0 : s0.pc = pilotEntry) (hTr0 : s0.trace = [])
     (hRx0 : PilotRxLoaded earlyChoiceAParsed.img s0.mem) (hBuf0 : PilotBufReady s0.mem)
     (hOpen0 : StdoutOpen s0.os.fs) (hIc0 : ∀ a, s0.icache a = .synced)
+    (hMov0 : s0.sve.pendingMovprfx = none)
     (b : BitVec 8) :
     ∃ sf, Steps Program.pureMem s0 sf ∧
       sf.status = .Exited 0#64 ∧ sf.fs = s0.fs ∧
       Observer.stdio.projectTrace sf.trace =
         [.stdout 0x48#8, .stdout (((b.zeroExtend 64 &&& 1#64) + 0x30#64).setWidth 8)] := by
-  obtain ⟨s6, hSt1, hRun6, hPc6, hRx6, hBuf6, hx4_6, hByteB6, hTr6, hFs6, hIc6⟩ :=
-    earlyChoiceA_phase1 hRun0 hPc0 hRx0 hBuf0 hIc0 b
+  obtain ⟨s6, hSt1, hRun6, hPc6, hRx6, hBuf6, hx4_6, hByteB6, hTr6, hFs6, hIc6, hMov6⟩ :=
+    earlyChoiceA_phase1 hRun0 hPc0 hRx0 hBuf0 hIc0 hMov0 b
   have hOpen6 : StdoutOpen s6.os.fs := by
     change StdoutOpen s6.fs; rw [hFs6]; exact hOpen0
-  obtain ⟨s13, hSt2, hRun13, hPc13, hRx13, hBuf13, hx4_13, hx2_13, hx8_13, hByteB13, hTr13, hFs13, hIc13⟩ :=
-    earlyChoiceA_phase2 hRun6 hPc6 hRx6 hBuf6 hx4_6 hByteB6 hOpen6 hIc6
+  obtain ⟨s13, hSt2, hRun13, hPc13, hRx13, hBuf13, hx4_13, hx2_13, hx8_13, hByteB13, hTr13, hFs13, hIc13, hMov13⟩ :=
+    earlyChoiceA_phase2 hRun6 hPc6 hRx6 hBuf6 hx4_6 hByteB6 hOpen6 hIc6 hMov6
   have hOpen13 : StdoutOpen s13.os.fs := by
     change StdoutOpen s13.fs; rw [hFs13]; exact hOpen6
-  obtain ⟨s20, hSt3, hRun20, hPc20, hRx20, hTr20, hFs20, hIc20⟩ :=
-    earlyChoiceA_phase3 hRun13 hPc13 hRx13 hBuf13 hx4_13 hx2_13 hx8_13 hByteB13 hOpen13 hIc13
-  obtain ⟨s23, hSt4, hEx23, hTr23, hFs23⟩ := earlyChoiceA_phase4 hRun20 hPc20 hRx20 hIc20
+  obtain ⟨s20, hSt3, hRun20, hPc20, hRx20, hTr20, hFs20, hIc20, hMov20⟩ :=
+    earlyChoiceA_phase3 hRun13 hPc13 hRx13 hBuf13 hx4_13 hx2_13 hx8_13 hByteB13 hOpen13 hIc13 hMov13
+  obtain ⟨s23, hSt4, hEx23, hTr23, hFs23⟩ := earlyChoiceA_phase4 hRun20 hPc20 hRx20 hIc20 hMov20
   refine ⟨s23, steps_trans hSt1 (steps_trans hSt2 (steps_trans hSt3 hSt4)), hEx23,
     by rw [hFs23, hFs20, hFs13, hFs6], ?_⟩
   rw [hTr23, hTr20, hTr13, hTr6, hTr0]
@@ -1099,7 +1112,7 @@ private def lateChoiceB_phase1 {s0 : State}
   have hx4_2 : s2.readReg64 (Reg.gpr 4#5) = 0x410000#64 := by
     dsimp only [s2]; rw [readReg64_writeReg64_ne s1 (by decide), hx4_1]
   have hx0_2 : s2.readReg64 Reg.x0 = 0x48#64 := readReg64_writeReg64_eq s1 (by decide) 0x48#64
-  let s3 := (s2.setMem (s2.mem.write8 pilotBufAddr 0x48#8)).advancePC
+  let s3 := (s2.storeMem (s2.mem.write8 pilotBufAddr 0x48#8)).advancePC
   have hU2 := by
     have hf := lateChoiceBParsed.fetch (s := s2) hRx0 hPc2 2 rfl
     have hAddr : s2.readReg64 (Reg.gpr 4#5) + 0#64 = pilotBufAddr := by rw [hx4_2]; decide +kernel
@@ -1108,7 +1121,7 @@ private def lateChoiceB_phase1 {s0 : State}
     exact step_pure_mod_sve_of_indep (s1 := s3) hRun2 hf rfl (by
       rw [exec_strb_imm s2 Reg.x0 (Reg.gpr 4#5) 0#64 (by decide) hWr, hAddr, hx0_2]; rfl)
   have hRun3 : s3.status = .Running := hRun2
-  have hPc3 : s3.pc = 0x40010c#64 := by dsimp only [s3]; rw [pc_setMem_adv, hPc2]; decide +kernel
+  have hPc3 : s3.pc = 0x40010c#64 := by dsimp only [s3]; rw [pc_storeMem_adv, hPc2]; decide +kernel
   have hRx3 : PilotRxLoaded lateChoiceBParsed.img s3.mem :=
     pilotRxLoaded_write8_of_ge hRx0 (by decide +kernel) 0x48#8
   have hBuf3 : PilotBufReady s3.mem := pilotBufReady_write8 hBuf0 0x48#8
@@ -1173,9 +1186,10 @@ private def lateChoiceB_phase1 {s0 : State}
       (BitVec.ofNat 64 1)))
   have hU7 := by
     have hf := lateChoiceBParsed.fetch (s := s7) hRx3 hPc7 7 rfl
-    exact step_svc_mod_sve (s := s7) (s1 := s8) (fun sve s' =>
+    exact step_svc_mod_sve (s := s7) (s1 := s8) (fun sve hmov s' =>
       step_write_stdout_iff (s := { s7 with sve := sve }) hRun7 hf hx8_7 hx0_7 hx1_7 hx2_7
-        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf3) hOpen0)
+        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf3) hOpen0
+        hIc0 hmov)
   exact
     { s8 := s8
       chain :=
@@ -1205,8 +1219,10 @@ private structure LateBPhase2Res (s8 : State) : Type where
   hRun     : s12.status = .Running
   hPc      : s12.pc = 0x400130#64
   sPost    : BitVec 8 → State
-  hMidStep : ∀ sve s', Step Program.pureMem { s12 with sve := sve } s' ↔
-    ∃ (b : BitVec 8) (sve' : SveState), sve'.vlLen = sve.vlLen ∧ s' = { sPost b with sve := sve' }
+  hMidStep : ∀ sve, sve.pendingMovprfx = none → ∀ s',
+    Step Program.pureMem { s12 with sve := sve } s' ↔
+      ∃ (b : BitVec 8) (sve' : SveState), sve'.vlLen = sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s' = { sPost b with sve := sve' }
   hPostRun : ∀ b, (sPost b).status = .Running
   hPostPc  : ∀ b, (sPost b).pc = 0x400134#64
   hPostRx  : ∀ b, PilotRxLoaded lateChoiceBParsed.img (sPost b).mem
@@ -1291,10 +1307,10 @@ private def lateChoiceB_phase2 {s8 : State}
       hRun := hRun12
       hPc := hPc12
       sPost := sPost
-      hMidStep := fun sve s' => by
+      hMidStep := fun sve hmov s' => by
         have hf := lateChoiceBParsed.fetch (s := s12) hRx8 hPc12 12 rfl
         exact step_getrandom1_iff (s := { s12 with sve := sve }) hRun12 hf hx8_12 hx0_12 hx1_12 hx2_12
-          (pilotBufReady_canWrite1_off1 hBuf8)
+          (pilotBufReady_canWrite1_off1 hBuf8) hIc8 hmov
       hPostRun := fun _ => hRun12
       hPostPc := fun _ => by dsimp only [sPost]; rw [pc_wrapSvc_retVal, hPc12]; decide +kernel
       hPostRx := fun b =>
@@ -1364,7 +1380,7 @@ private def lateChoiceB_phase3 {s13 : State} {b : BitVec 8}
   have hx4_16 : s16.readReg64 (Reg.gpr 4#5) = 0x410000#64 := by
     dsimp only [s16]; rw [readReg64_writeReg64_ne s15 (by decide), hx4_15]
   have hx0_16 : s16.readReg64 Reg.x0 = outVal64 := readReg64_writeReg64_eq s15 (by decide) outVal64
-  let s17 := (s16.setMem (s16.mem.write8 (pilotBufAddr + 1#64) (outVal64.setWidth 8))).advancePC
+  let s17 := (s16.storeMem (s16.mem.write8 (pilotBufAddr + 1#64) (outVal64.setWidth 8))).advancePC
   have hU16 := by
     have hf := lateChoiceBParsed.fetch (s := s16) hRx13 hPc16 16 rfl
     have hAddr : s16.readReg64 (Reg.gpr 4#5) + 1#64 = pilotBufAddr + 1#64 := by rw [hx4_16]; rfl
@@ -1373,7 +1389,7 @@ private def lateChoiceB_phase3 {s13 : State} {b : BitVec 8}
     exact step_pure_mod_sve_of_indep hRun16 hf rfl (by
       rw [exec_strb_imm s16 Reg.x0 (Reg.gpr 4#5) 1#64 (by decide) hWr, hAddr, hx0_16])
   have hRun17 : s17.status = .Running := hRun16
-  have hPc17 : s17.pc = 0x400144#64 := by dsimp only [s17]; rw [pc_setMem_adv, hPc16]; decide +kernel
+  have hPc17 : s17.pc = 0x400144#64 := by dsimp only [s17]; rw [pc_storeMem_adv, hPc16]; decide +kernel
   have hRx17 : PilotRxLoaded lateChoiceBParsed.img s17.mem :=
     pilotRxLoaded_write8_of_ge hRx13 (by decide +kernel) _
   have hBuf17 : PilotBufReady s17.mem := pilotBufReady_write8 hBuf13 _
@@ -1433,9 +1449,10 @@ private def lateChoiceB_phase3 {s13 : State} {b : BitVec 8}
       (BitVec.ofNat 64 1)))
   have hU21 := by
     have hf := lateChoiceBParsed.fetch (s := s21) hRx17 hPc21 21 rfl
-    exact step_svc_mod_sve (s := s21) (s1 := s22) (fun sve s' =>
+    exact step_svc_mod_sve (s := s21) (s1 := s22) (fun sve hmov s' =>
       step_write_stdout_iff (s := { s21 with sve := sve }) hRun21 hf hx8_21 hx0_21 hx1_21 hx2_21
-        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1_off1 hBuf17) hOpen13)
+        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1_off1 hBuf17) hOpen13
+        hIc13 hmov)
   exact
     { s22 := s22
       chain :=
@@ -1493,8 +1510,8 @@ private def lateChoiceB_phase4 {s22 : State}
     (AsmCore.SyscallResult.halt s24.mem s24.os (.Exited (s24.readReg64 Reg.x0 &&& 0xff#64))))
   have hU24 := by
     have hf := lateChoiceBParsed.fetch (s := s24) hRx22 hPc24 24 rfl
-    exact step_svc_mod_sve (s := s24) (s1 := s25) (fun sve s' =>
-      step_exitGroup_iff (s := { s24 with sve := sve }) hRun24 hf hx8_24)
+    exact step_svc_mod_sve (s := s24) (s1 := s25) (fun sve hmov s' =>
+      step_exitGroup_iff (s := { s24 with sve := sve }) hRun24 hf hx8_24 hIc22 hmov)
   exact
     { s25 := s25
       chain :=
@@ -1513,13 +1530,13 @@ public theorem pilot4a_prophecy_refines :
     ElfInteractiveRefines lateChoiceBElf earlyChoiceAElf ProcessInputs.Valid Observer.stdio := by
   refine ⟨earlyChoiceAParsed.img, lateChoiceBParsed.img,
     earlyChoiceAParsed.hParse, lateChoiceBParsed.hParse, ?_⟩
-  intro inputs hValid
+  intro cpu _ inputs hValid _
   obtain ⟨s0A, hLoadA, hRunA0, hPcA0, _, _, _, hFsA0, hTrA0, hCellsA0, _⟩ :=
-    pilot_load_ok earlyChoiceAParsed.hWf earlyChoiceAParsed.hBrkLe hValid
+    pilot_load_ok earlyChoiceAParsed.hWf earlyChoiceAParsed.hBrkLe hValid cpu
   refine ⟨s0A, hLoadA, 0, trivial, fun mB _ => ?_⟩
   have hValidB := withPhysMem_valid hValid mB
   obtain ⟨s0B, hLoadB, hRunB0, hPcB0, _, _, _, hFsB0, hTrB0, hCellsB0, _⟩ :=
-    pilot_load_ok lateChoiceBParsed.hWf lateChoiceBParsed.hBrkLe hValidB
+    pilot_load_ok lateChoiceBParsed.hWf lateChoiceBParsed.hBrkLe hValidB cpu
   have hRxA0 : PilotRxLoaded earlyChoiceAParsed.img s0A.mem := pilotRxLoaded_of_segments hCellsA0
   have hBufA0 : PilotBufReady s0A.mem :=
     pilotBufReady_of_segments hCellsA0 earlyChoiceAParsed.hBufSnap
@@ -1549,7 +1566,8 @@ public theorem pilot4a_prophecy_refines :
         Observer.stdio.projectTrace sfA.trace =
           [.stdout 0x48#8, .stdout (((b.zeroExtend 64 &&& 1#64) + 0x30#64).setWidth 8)] :=
     fun b => earlyChoiceA_runs_for_byte hRunA0 hPcA0 hTrA0 hRxA0 hBufA0 hOpenA0
-      (AtomSep.loadState_icache_of_eq hLoadA rfl) b
+      (AtomSep.loadState_icache_of_eq hLoadA rfl)
+      (AtomSep.loadState_pendingMovprfx_of_eq hLoadA rfl) b
   let sfAFn : BitVec 8 → State := fun b => Classical.choose (hAAll b)
   have hAFnSpec : ∀ b : BitVec 8,
       Steps Program.pureMem s0A (sfAFn b) ∧ (sfAFn b).status = .Exited 0#64 ∧
@@ -1562,6 +1580,7 @@ public theorem pilot4a_prophecy_refines :
     (sPost := p2.sPost) (sFin := fun b => (p4 b).s25)
     (codeB := fun _ => 0#64)
     (outA := fun b => ProcessOutcome.ofOsState 0#64 (sfAFn b).os)
+    (AtomSep.loadState_pendingMovprfx_of_eq hLoadB rfl)
     p2.hPc cPreB p2.hRun p2.hMidStep cPostB (fun b => (p4 b).hEx)
     (fun b => (hAFnSpec b).1)
     (fun b => terminated_of_exited (hAFnSpec b).2.1)
@@ -1672,20 +1691,22 @@ private structure MemBrkSetupRes (s0 : State) (newBrk : BitVec 64) : Type where
   hMem3    : s3.mem = s0.mem
   hOs3     : s3.os = s0.os
   hIc3     : ∀ a, s3.icache a = .synced
-  hBrkIff  : ∀ sve s', Step Program.pureMem { s3 with sve := sve } s' ↔
-    ∃ sve' : SveState, sve'.vlLen = sve.vlLen ∧
-      s' = { wrapSvcState s3 (applySyscallResult s3
-        (if !decide (newBrk.toNat - s3.os.brk.toNat ≤ s3.os.physMemAvail) then
-          AsmCore.SyscallResult.oom s3.mem s3.os
-        else
-          AsmCore.SyscallResult.retVal
-            (s3.mem.mapZero s3.os.brk (newBrk.toNat - s3.os.brk.toNat))
-            (((s3.os.setBrk newBrk).setPhysMemAvail
-              (s3.os.physMemAvail - (newBrk.toNat - s3.os.brk.toNat))).setVmAccounting
-              (s3.os.totalVm + (newBrk.toNat - s3.os.brk.toNat))
-              (s3.os.dataVm + (newBrk.toNat - s3.os.brk.toNat)))
-            newBrk)) with
-        sve := sve' }
+  hBrkIff  : ∀ sve, sve.pendingMovprfx = none → ∀ s',
+    Step Program.pureMem { s3 with sve := sve } s' ↔
+      ∃ sve' : SveState, sve'.vlLen = sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s' = { wrapSvcState s3 (applySyscallResult s3
+          (if !decide (newBrk.toNat - s3.os.brk.toNat ≤ s3.os.physMemAvail) then
+            AsmCore.SyscallResult.oom s3.mem s3.os
+          else
+            AsmCore.SyscallResult.retVal
+              (s3.mem.mapZero s3.os.brk (newBrk.toNat - s3.os.brk.toNat))
+              ((((s3.os.setBrk newBrk).setPhysMemAvail
+                (s3.os.physMemAvail - (newBrk.toNat - s3.os.brk.toNat))).setVmAccounting
+                (s3.os.totalVm + (newBrk.toNat - s3.os.brk.toNat))
+                (s3.os.dataVm + (newBrk.toNat - s3.os.brk.toNat))).clearStackRange
+                s3.os.brk (newBrk.toNat - s3.os.brk.toNat))
+              newBrk)) with
+          sve := sve' }
 
 private def mem_brk_setup {e : List (BitVec 8)} {imm12 : BitVec 12}
     (P : PilotParsed e (memInstrs imm12)) {s0 : State}
@@ -1754,7 +1775,7 @@ private def mem_brk_setup {e : List (BitVec 8)} {imm12 : BitVec 12}
       hMem3 := rfl
       hOs3 := rfl
       hIc3 := hIc0
-      hBrkIff := fun sve s' => by
+      hBrkIff := fun sve hmov s' => by
         have hf := P.fetch (s := s3) hRx0 hPc3 3 rfl
         exact step_brk_grow_iff (s := { s3 with sve := sve }) hRun3 hf hx8_3 hx0_3
           (by change s0.brkStart.toNat ≤ _; rw [hBrkStart0]; exact hGe)
@@ -1762,7 +1783,7 @@ private def mem_brk_setup {e : List (BitVec 8)} {imm12 : BitVec 12}
           (by change s0.brk.toNat % PAGE_SIZE = 0; rw [hBrk0]; decide +kernel)
           hAl
           (by change s0.brk.toNat < _; rw [hBrk0]; exact hLt)
-          hVa hMap hRlim0 }
+          hVa hMap hRlim0 hIc0 hmov }
 
 private def mem_brk_succeed {img : ElfImage} {s0 : State} {newBrk : BitVec 64} {delta : Nat}
     (setup : MemBrkSetupRes s0 newBrk)
@@ -1780,13 +1801,14 @@ private def mem_brk_succeed {img : ElfImage} {s0 : State} {newBrk : BitVec 64} {
   let s4 := wrapSvcState setup.s3 (applySyscallResult setup.s3
     (AsmCore.SyscallResult.retVal
       (setup.s3.mem.mapZero setup.s3.os.brk (newBrk.toNat - setup.s3.os.brk.toNat))
-      (((setup.s3.os.setBrk newBrk).setPhysMemAvail
+      ((((setup.s3.os.setBrk newBrk).setPhysMemAvail
         (setup.s3.os.physMemAvail - (newBrk.toNat - setup.s3.os.brk.toNat))).setVmAccounting
         (setup.s3.os.totalVm + (newBrk.toNat - setup.s3.os.brk.toNat))
-        (setup.s3.os.dataVm + (newBrk.toNat - setup.s3.os.brk.toNat)))
+        (setup.s3.os.dataVm + (newBrk.toNat - setup.s3.os.brk.toNat))).clearStackRange
+        setup.s3.os.brk (newBrk.toNat - setup.s3.os.brk.toNat))
       newBrk))
-  have hU3 := step_svc_mod_sve (s := setup.s3) (s1 := s4) (fun sve s' => by
-    have h := setup.hBrkIff sve s'
+  have hU3 := step_svc_mod_sve (s := setup.s3) (s1 := s4) (fun sve hmov s' => by
+    have h := setup.hBrkIff sve hmov s'
     simp only [hDec, Bool.false_eq_true, ↓reduceIte] at h
     exact h)
   have hRx3 : PilotRxLoaded img setup.s3.mem := by rw [setup.hMem3]; exact hRx0
@@ -1826,8 +1848,8 @@ private def mem_brk_oom {s0 : State} {newBrk : BitVec 64} {delta : Nat}
     rw [hDelta3, hPhys3]; simp [hLt]
   let s4 := wrapSvcState setup.s3 (applySyscallResult setup.s3
     (AsmCore.SyscallResult.oom setup.s3.mem setup.s3.os))
-  have hU3 := step_svc_mod_sve (s := setup.s3) (s1 := s4) (fun sve s' => by
-    have h := setup.hBrkIff sve s'
+  have hU3 := step_svc_mod_sve (s := setup.s3) (s1 := s4) (fun sve hmov s' => by
+    have h := setup.hBrkIff sve hmov s'
     simp only [hDec, ↓reduceIte] at h
     exact h)
   exact
@@ -1871,7 +1893,7 @@ private def mem_write_phase {e : List (BitVec 8)} {imm12 : BitVec 12}
   have hx4_6 : s6.readReg64 (Reg.gpr 4#5) = 0x410000#64 := by
     dsimp only [s6]; rw [readReg64_writeReg64_ne s5 (by decide), hx4_5]
   have hx0_6 : s6.readReg64 Reg.x0 = 0x4d#64 := readReg64_writeReg64_eq s5 (by decide) 0x4d#64
-  let s7 := (s6.setMem (s6.mem.write8 pilotBufAddr 0x4d#8)).advancePC
+  let s7 := (s6.storeMem (s6.mem.write8 pilotBufAddr 0x4d#8)).advancePC
   have hU6 := by
     have hf := P.fetch (s := s6) hRx4 hPc6 6 rfl
     have hAddr : s6.readReg64 (Reg.gpr 4#5) + 0#64 = pilotBufAddr := by rw [hx4_6]; decide +kernel
@@ -1880,7 +1902,7 @@ private def mem_write_phase {e : List (BitVec 8)} {imm12 : BitVec 12}
     exact step_pure_mod_sve_of_indep (s1 := s7) hRun6 hf rfl (by
       rw [exec_strb_imm s6 Reg.x0 (Reg.gpr 4#5) 0#64 (by decide) hWr, hAddr, hx0_6]; rfl)
   have hRun7 : s7.status = .Running := hRun6
-  have hPc7 : s7.pc = 0x40011c#64 := by dsimp only [s7]; rw [pc_setMem_adv, hPc6]; decide +kernel
+  have hPc7 : s7.pc = 0x40011c#64 := by dsimp only [s7]; rw [pc_storeMem_adv, hPc6]; decide +kernel
   have hRx7 : PilotRxLoaded P.img s7.mem := pilotRxLoaded_write8_of_ge hRx4 (by decide +kernel) 0x4d#8
   have hBuf7 : PilotBufReady s7.mem := pilotBufReady_write8 hBuf4 0x4d#8
   have hByteM7 : s7.mem.read8 pilotBufAddr = 0x4d#8 := read8_write8_eq s6.mem pilotBufAddr 0x4d#8
@@ -1934,9 +1956,10 @@ private def mem_write_phase {e : List (BitVec 8)} {imm12 : BitVec 12}
       (BitVec.ofNat 64 1)))
   have hU11 := by
     have hf := P.fetch (s := s11) hRx7 hPc11 11 rfl
-    exact step_svc_mod_sve (s := s11) (s1 := s12) (fun sve s' =>
+    exact step_svc_mod_sve (s := s11) (s1 := s12) (fun sve hmov s' =>
       step_write_stdout_iff (s := { s11 with sve := sve }) hRun11 hf hx8_11 hx0_11 hx1_11 hx2_11
-        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf7) hOpen4)
+        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf7) hOpen4
+        hIc4 hmov)
   exact
     { s12 := s12
       chain :=
@@ -1994,8 +2017,8 @@ private def mem_exit_phase {e : List (BitVec 8)} {imm12 : BitVec 12}
     (AsmCore.SyscallResult.halt s14.mem s14.os (.Exited (s14.readReg64 Reg.x0 &&& 0xff#64))))
   have hU14 := by
     have hf := P.fetch (s := s14) hRx12 hPc14 14 rfl
-    exact step_svc_mod_sve (s := s14) (s1 := s15) (fun sve s' =>
-      step_exitGroup_iff (s := { s14 with sve := sve }) hRun14 hf hx8_14)
+    exact step_svc_mod_sve (s := s14) (s1 := s15) (fun sve hmov s' =>
+      step_exitGroup_iff (s := { s14 with sve := sve }) hRun14 hf hx8_14 hIc12 hmov)
   exact
     { s15 := s15
       chain :=
@@ -2031,16 +2054,16 @@ public theorem pilot4b_relative_mem_refines :
       (MemLimit.scaled 2 0) := by
   refine elfInteractiveRefines_of_hybridSim traceMonotone_pureMem
     memAParsed.img memBParsed.img memAParsed.hParse memBParsed.hParse ?_
-  intro inputs hValid
+  intro cpu _ inputs hValid _
   let mA0 : Nat := inputs.init.physMemAvail
   obtain ⟨s0A, hLoadA, hRunA0, hPcA0, hBrkStartA0, hBrkA0, hPhysA0, hFsA0, hTrA0, hCellsA0, hUnmapA0⟩ :=
-    pilot_load_ok memAParsed.hWf memAParsed.hBrkLe hValid
+    pilot_load_ok memAParsed.hWf memAParsed.hBrkLe hValid cpu
   refine ⟨s0A, hLoadA, 2 * mA0 + 0,
     by change 2 * mA0 + 0 ≤ 2 * mA0 + 0; omega,
     fun mB hmB => ?_⟩
   have hValidB : (withPhysMem mB inputs).Valid := withPhysMem_valid hValid _
   obtain ⟨s0B, hLoadB, hRunB0, hPcB0, hBrkStartB0, hBrkB0, hPhysB0, hFsB0, hTrB0, hCellsB0, hUnmapB0⟩ :=
-    pilot_load_ok memBParsed.hWf memBParsed.hBrkLe hValidB
+    pilot_load_ok memBParsed.hWf memBParsed.hBrkLe hValidB cpu
   change s0B.physMemAvail = mB at hPhysB0
   rw [memAParsed.hEntry] at hPcA0
   rw [memAParsed.hBrk] at hBrkStartA0 hBrkA0 hUnmapA0
@@ -2100,14 +2123,17 @@ public theorem pilot4b_relative_mem_refines :
       rw [exA.hFs, wrA.hFs, brkA.hFs, hFsA0, exB.hFs, wrB.hFs, brkB.hFs, hFsB0]
       rfl
     obtain ⟨I, hSim, hInit⟩ := DetChain.hybridSim_terminating (obs := Observer.stdio)
-      cFullB (terminated_of_exited exB.hEx) cFullA.steps (terminated_of_exited exA.hEx)
+      cFullB (terminated_of_exited exB.hEx)
+      (cFullA.steps (hmov := AtomSep.loadState_pendingMovprfx_of_eq hLoadA rfl))
+      (terminated_of_exited exA.hEx)
       hTrEq (by simp only [Observer.stdio, ProcessOutcome.ofOsState, hFsEq])
     exact ⟨Nat, (· < ·), Nat.lt_wfRel.wf, I, 15, hSim, hInit⟩
   · -- Case `mA0 < 4096`: `A` hits clean `.OutOfMemory`; `B` either exits cleanly (`mB ≥ 8192`) or OOMs cleanly (`mB < 8192`).
     have hLtA : ¬ 4096 ≤ s0A.physMemAvail := by rw [hPhysA0]; exact hMem
     let oomA := mem_brk_oom setupA hBrkA0 (by decide +kernel) hLtA
     have hOomA : HasBehavior Observer.stdio s0A (.oom []) := by
-      refine ⟨oomA.s4, oomA.chain.steps, oomA.hOom, ?_⟩
+      refine ⟨oomA.s4, oomA.chain.steps (hmov := AtomSep.loadState_pendingMovprfx_of_eq hLoadA rfl),
+        oomA.hOom, ?_⟩
       rw [oomA.hTr, hTrA0]; rfl
     by_cases hMemB : 8192 ≤ mB
     · have hAvailB : 8192 ≤ s0B.physMemAvail := by rw [hPhysB0]; exact hMemB

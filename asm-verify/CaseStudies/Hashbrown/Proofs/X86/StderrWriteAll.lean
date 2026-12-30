@@ -73,7 +73,6 @@ public section
   tls := tls
   spec := stderrWriteAllV4Spec selfPtr bufPtr bufLen P Q
 
-set_option maxRecDepth 4000 in
 /-- Whole-atom ProofLib V5 proof of `Stderr::write_all`. -/
 theorem stderrWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]

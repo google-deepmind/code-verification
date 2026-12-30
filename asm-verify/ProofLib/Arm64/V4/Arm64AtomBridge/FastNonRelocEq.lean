@@ -364,9 +364,26 @@ private theorem findArm64MemExtInsnSplit_none_of'
 
 private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
     (localBaseOff? : Option Int) (insn : Instr) (st : Arm64StepState)
-    (freeSlots : List Int) (remOps : List Op) :
-    checkArm64AtomNoRelocStepFast cc localBaseOff? insn st freeSlots remOps =
-    checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps := by
+    (freeSlots : List Int) (remOps : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile := .baseline) :
+    checkArm64AtomNoRelocStepFast cc localBaseOff? insn st freeSlots remOps reqCpu =
+    checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu := by
+  by_cases hF : AtomSep.instrSupportedBy reqCpu insn = false
+  · rw [show checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu = none by
+      simp [checkArm64AtomNoRelocStep, hF]]
+    have hBaseFalse : AtomSep.instrSupportedBy .baseline insn = false := by
+      cases h : AtomSep.instrSupportedBy .baseline insn
+      · rfl
+      · have hT := AtomSep.instrSupportedBy_of_baseline h reqCpu; rw [hT] at hF; cases hF
+    cases insn <;>
+      first
+      | (exfalso; exact Bool.noConfusion hBaseFalse)
+      | rfl
+      | (dsimp only [checkArm64AtomNoRelocStepFast]; simp only [hF, Bool.not_false, ↓reduceIte])
+  have hBase : AtomSep.instrSupportedBy reqCpu insn = true := by
+    cases h : AtomSep.instrSupportedBy reqCpu insn
+    · exact absurd h hF
+    · rfl
   have hSpNone : ∀ (i : Instr), (∀ lb, checkArm64AtomSpFlagsStep cc lb i st remOps = none) →
       (localBaseOff?.bind fun lb => checkArm64AtomSpFlagsStep cc lb i st remOps) = none := by
     intro i hi; cases localBaseOff? with | none => rfl | some lb => exact hi lb
@@ -386,10 +403,11 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
       (match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
        | some (st', _, ops2) => some (st', freeSlots, ops2)
        | none => none) =
-      checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps := by
-    intro h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
-    simp only [checkArm64AtomNoRelocStep, h1, h2, h3, h4, h5, h6, ↓reduceIte,
-      findArm64InsnSplitFast_eq, findArm64MemExtInsnSplit_none_of' _ _ _ _ _ h7, h8, h9,
+      checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu := by
+    intro h1 h2 h3 h4 h5 h6 h7 _h8 h9 h10
+    simp only [checkArm64AtomNoRelocStep, hBase, Bool.not_true, Bool.false_eq_true,
+      h1, h2, h3, h4, h5, h6, ↓reduceIte,
+      findArm64InsnSplitFast_eq, findArm64MemExtInsnSplit_none_of' _ _ _ _ _ h7, h9,
       hSpNone insn h10]
     cases findArm64InsnSplitFast .erased cc 0#64 insn st remOps <;> rfl
   have hDirectMemExt :
@@ -408,10 +426,11 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
            match findArm64MemExtInsnSplit cc localBaseOff? insn st remOps with
            | some (st', _, ops2) => some (st', freeSlots, ops2)
            | none => none) =
-      checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps := by
-    intro h1 h2 h3 h4 h5 h6 h8 h9 h10
-    simp only [checkArm64AtomNoRelocStep, h1, h2, h3, h4, h5, h6, ↓reduceIte,
-      findArm64InsnSplitFast_eq, h8, h9, hSpNone insn h10]
+      checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu := by
+    intro h1 h2 h3 h4 h5 h6 _h8 h9 h10
+    simp only [checkArm64AtomNoRelocStep, hBase, Bool.not_true, Bool.false_eq_true,
+      h1, h2, h3, h4, h5, h6, ↓reduceIte,
+      findArm64InsnSplitFast_eq, h9, hSpNone insn h10]
     cases findArm64InsnSplitFast .erased cc 0#64 insn st remOps <;>
       (try cases findArm64MemExtInsnSplit cc localBaseOff? insn st remOps) <;> rfl
   cases insn with
@@ -421,9 +440,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
       | W64 =>
           have hSp := hSpNone (.stp .W64 rt1 rt2 addr) (fun _ => rfl)
           simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
             checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload, checkArm64EpilogueLdrReload,
             checkArm64AtomSvc, insnPcIrrel, ↓reduceIte, findArm64InsnSplitFast_eq,
-            findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hSp]
+            checkArm64AtomMovkUndef, hSp]
       | W32 =>
           exact hDirectMemExt rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
   | ldp w signed rt1 rt2 addr =>
@@ -434,9 +454,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
           | false =>
               have hSp := hSpNone (.ldp .W64 false rt1 rt2 addr) (fun _ => rfl)
               simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                 checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdrReload,
                 checkArm64AtomSvc, insnPcIrrel, ↓reduceIte, findArm64InsnSplitFast_eq,
-                findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hSp]
+                checkArm64AtomMovkUndef, hSp]
           | true =>
               exact hDirect rfl rfl rfl rfl rfl rfl
                 (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
@@ -449,9 +470,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
               cases sz with
               | X64 =>
                   simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                     checkArm64PrologueStpSpill, checkArm64EpilogueLdpReload, checkArm64EpilogueLdrReload,
                     checkArm64AtomSvc, insnPcIrrel, ↓reduceIte, findArm64InsnSplitFast_eq,
-                    findArm64StxrInsnSplit, checkArm64AtomMovkUndef, checkArm64AtomSpFlagsStep,
+                    checkArm64AtomMovkUndef, checkArm64AtomSpFlagsStep,
                     Bool.not_false, hBindNone]
               | _ => exact hDirectMemExt rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
           | gpr _ | xzr =>
@@ -469,9 +491,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
                     (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
                   have hSp := hSpNone (.str .X64 rt (.PreIndex .sp imm)) (fun _ => rfl)
                   simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                     checkArm64PrologueStpSpill, checkArm64EpilogueLdpReload, checkArm64EpilogueLdrReload,
                     checkArm64AtomSvc, insnPcIrrel, ↓reduceIte, findArm64InsnSplitFast_eq,
-                    findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hM, hSp]
+                    checkArm64AtomMovkUndef, hM, hSp]
               | _ =>
                   exact hDirect rfl rfl rfl rfl rfl rfl
                     (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
@@ -506,9 +529,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
                       cases signed with
                       | false =>
                           simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                             checkArm64PrologueStpSpill, checkArm64PrologueStrSpill,
                             checkArm64EpilogueLdpReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
-                            findArm64InsnSplitFast_eq, findArm64StxrInsnSplit, checkArm64AtomMovkUndef,
+                            findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef,
                             checkArm64AtomSpFlagsStep, Bool.not_false, hBindNone]
                       | true => exact hDirectMemExt rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
                   | _ => exact hDirectMemExt rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
@@ -532,9 +556,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
                             (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
                           have hSp := hSpNone (.ldr .W64 .X64 false rt (.PostIndex .sp imm)) (fun _ => rfl)
                           simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                             checkArm64PrologueStpSpill, checkArm64PrologueStrSpill,
                             checkArm64EpilogueLdpReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
-                            findArm64InsnSplitFast_eq, findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hM, hSp]
+                            findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef, hM, hSp]
                       | true =>
                           exact hDirect rfl rfl rfl rfl rfl rfl
                             (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
@@ -563,9 +588,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
         (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
       have hSp := hSpNone (.system isBrk imm16) (fun _ => rfl)
       simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
         checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload,
         checkArm64EpilogueLdrReload, insnPcIrrel, ↓reduceIte, findArm64InsnSplitFast_eq,
-        findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hM, hSp]
+        checkArm64AtomMovkUndef, hM, hSp]
   | addSubImm w op rd rn imm12 shift12 =>
       cases w with
       | W32 =>
@@ -576,9 +602,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
           cases rn with
           | sp =>
               simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                 checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload,
                 checkArm64EpilogueLdrReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
-                findArm64InsnSplitFast_eq, findArm64StxrInsnSplit, checkArm64AtomMovkUndef]
+                findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef]
           | gpr _ | xzr =>
               exact hDirect rfl rfl rfl rfl rfl rfl
                 (fun _ => by cases localBaseOff? <;> simp [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn])
@@ -596,9 +623,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
                 (.addSubExt .W64 op rd .sp rm ext amt) st remOps
                 (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
               simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
                 checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload,
                 checkArm64EpilogueLdrReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
-                findArm64InsnSplitFast_eq, findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hM]
+                findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef, hM]
           | gpr _ | xzr =>
               exact hDirect rfl rfl rfl rfl rfl rfl
                 (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
@@ -622,6 +650,7 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
         (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
       have hSp := hSpNone (.stxr sz rel rs rn rt) (fun _ => rfl)
       simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
         checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload,
         checkArm64EpilogueLdrReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
         findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef, hM, hSp]
@@ -633,9 +662,10 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
             (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
           have hSp := hSpNone (.moveWide w .MOVK rd imm16 hw) (fun _ => rfl)
           simp only [checkArm64AtomNoRelocStepFast, checkArm64AtomNoRelocStep,
+            hBase, Bool.not_true, Bool.false_eq_true,
             checkArm64PrologueStpSpill, checkArm64PrologueStrSpill, checkArm64EpilogueLdpReload,
             checkArm64EpilogueLdrReload, checkArm64AtomSvc, insnPcIrrel, ↓reduceIte,
-            findArm64InsnSplitFast_eq, findArm64StxrInsnSplit, checkArm64AtomMovkUndef, hM, hSp]
+            findArm64InsnSplitFast_eq, checkArm64AtomMovkUndef, hM, hSp]
           split
           · rfl
           · split
@@ -648,6 +678,8 @@ private theorem checkArm64AtomNoRelocStepFast_eq (cc : CallConv Arm64Loc)
             (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
             rfl rfl (fun _ => rfl)
   | _ =>
+      dsimp only [checkArm64AtomNoRelocStepFast]
+      simp only [hBase, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       exact hDirect rfl rfl rfl rfl rfl rfl
         (fun _ => by cases localBaseOff? with | none => rfl | some _ => simp only [checkArm64MemExtInsn, checkSpAllocaAddrInsn, checkSpAllocaMemInsn, ite_self])
         rfl rfl (fun _ => rfl)
@@ -720,7 +752,7 @@ theorem insnUsesTpidr_false_of_badInsn_true {w : BitVec 32} {insn : Instr}
                     | some (extra, st', fs') =>
                         .goMulti extra (atom.bytes.drop (curOff + 4 * (extra + 1))) st' fs'
                     | none =>
-                        match checkArm64AtomNoRelocStep cc localBaseOff insn st freeSlots remOps with
+                        match checkArm64AtomNoRelocStep cc localBaseOff insn st freeSlots remOps hints.reqCpu with
                         | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                         | none =>
                             match checkArm64AtomMixedStep cc localBaseOff insn st freeSlots remOps with
@@ -745,7 +777,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
       false n curOff w remRest insn st freeSlots d64Spills remOps =
     checkArm64AtomNonRelocStepSlowRef atom ccTable cc hints localBaseOff anyBlkD64
       n curOff w insn st freeSlots d64Spills remOps := by
-  have hNoReloc := checkArm64AtomNoRelocStepFast_eq cc localBaseOff insn st freeSlots remOps
+  have hNoReloc := checkArm64AtomNoRelocStepFast_eq cc localBaseOff insn st freeSlots remOps hints.reqCpu
   have hCommon :
       ((insn == .system false 0#16) && (w != AtomSep.svc0InstrWord)) = false →
       checkArm64AtomSelfCallOpt atom ccTable cc hints curOff insn st remOps = none →
@@ -760,7 +792,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
       checkArm64AtomMixedStep cc localBaseOff insn st freeSlots remOps = none →
       checkArm64FramePtrSetup cc insn st [] = none →
       checkArm64AtomGoFramePtrSetup cc insn st = none →
-      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
        | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
        | none => .fail) =
       checkArm64AtomNonRelocStepSlowRef atom ccTable cc hints localBaseOff anyBlkD64
@@ -787,7 +819,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
       checkArm64AtomMixedStep cc localBaseOff insn st freeSlots remOps = none →
       checkArm64FramePtrSetup cc insn st [] = none →
       checkArm64AtomGoFramePtrSetup cc insn st = none →
-      checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps =
+      checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu =
         (match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
          | some (st', _, ops2) => some (st', freeSlots, ops2)
          | none => none) →
@@ -854,8 +886,16 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
           (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl
   | sysReg isRead sysreg rt =>
       dsimp only [checkArm64AtomNonRelocStepFast]
-      exact hDirectCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
-        rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl rfl
+      by_cases hBase : AtomSep.instrSupportedBy hints.reqCpu (.sysReg isRead sysreg rt) = true
+      · simp only [Bool.false_and, Bool.false_or, hBase, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hDirectCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
+          rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl
+          (by dsimp only [checkArm64AtomNoRelocStepFast]; simp only [hBase, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl)
+      · have hF : AtomSep.instrSupportedBy hints.reqCpu (.sysReg isRead sysreg rt) = false := Bool.eq_false_iff.mpr hBase
+        simp only [Bool.false_and, Bool.false_or, hF, Bool.not_false, ↓reduceIte]
+        rw [← hCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
+          rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl]
+        simp only [checkArm64AtomNoRelocStepFast, hF, Bool.not_false, ↓reduceIte]
   | bl disp =>
       have hBad := hNotSys (.bl disp) (fun _ _ h => by cases h)
       have hMix := hMixNone (.bl disp) (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)
@@ -946,7 +986,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
                            | some (extra, st', fs', remAfter) => NonRelocStepRes.goMulti extra remAfter st' fs'
                            | none =>
                                match checkArm64AtomNoRelocStepFast cc localBaseOff
-                                   (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st freeSlots remOps with
+                                   (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st freeSlots remOps hints.reqCpu with
                                | some (st', fs', opsRest) => NonRelocStepRes.step1 st' fs' d64Spills opsRest
                                | none =>
                                    match checkArm64AtomGoFramePtrSetup cc
@@ -959,7 +999,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
                                NonRelocStepRes.goMulti extra (atom.bytes.drop (curOff + 4 * (extra + 1))) st' fs'
                            | none =>
                                match checkArm64AtomNoRelocStepFast cc localBaseOff
-                                   (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st freeSlots remOps with
+                                   (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st freeSlots remOps hints.reqCpu with
                                | some (st', fs', opsRest) => NonRelocStepRes.step1 st' fs' d64Spills opsRest
                                | none =>
                                    match checkArm64AtomGoFramePtrSetup cc
@@ -1036,7 +1076,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
                         checkArm64AtomStpD64Spill, checkArm64AtomLdpD64Reload, checkArm64AtomGoMultiInsn,
                         hMix, checkArm64AtomGoFramePtrSetup, ← hNoReloc, ite_self]
                       cases checkArm64FramePtrSetup cc (.addSubImm .W64 .ADD (.gpr r) .sp imm12 shift12) st [] <;>
-                        (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.addSubImm .W64 .ADD (.gpr r) .sp imm12 shift12) st freeSlots remOps) <;> rfl
+                        (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.addSubImm .W64 .ADD (.gpr r) .sp imm12 shift12) st freeSlots remOps hints.reqCpu) <;> rfl
                   | sp | xzr =>
                       exact hCommon hBad rfl (fun _ => rfl) (fun _ => rfl)
                         (by cases shift12 <;> cases localBaseOff <;> rfl) rfl rfl rfl rfl rfl hMix rfl rfl
@@ -1098,12 +1138,12 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
             hMix, checkArm64FramePtrSetup, checkArm64AtomGoFramePtrSetup, ← hNoReloc]
           by_cases hTrack : (!d64Spills.isEmpty || anyBlkD64) = true <;> simp only [hTrack, ↓reduceIte]
           · cases checkArm64AtomD64Epilogue cc (.ldpSimd .D64 vt1 vt2 addr) st freeSlots d64Spills <;>
-              (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldpSimd .D64 vt1 vt2 addr) st freeSlots remOps) <;> rfl
+              (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldpSimd .D64 vt1 vt2 addr) st freeSlots remOps hints.reqCpu) <;> rfl
           · cases checkArm64AtomLdpD64Reload (.ldpSimd .D64 vt1 vt2 addr) st freeSlots with
             | some _ => rfl
             | none =>
                 cases checkArm64AtomD64Epilogue cc (.ldpSimd .D64 vt1 vt2 addr) st freeSlots d64Spills <;>
-                  (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldpSimd .D64 vt1 vt2 addr) st freeSlots remOps) <;> rfl
+                  (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldpSimd .D64 vt1 vt2 addr) st freeSlots remOps hints.reqCpu) <;> rfl
       | _ =>
           cases addr with
           | Offset rn _ | UnscaledOffset rn _ =>
@@ -1150,7 +1190,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
             hMix, checkArm64FramePtrSetup, checkArm64AtomGoFramePtrSetup,
             ← hNoReloc, ite_self]
           cases checkArm64AtomD64Epilogue cc (.ldrSimd .D64 vt addr) st freeSlots d64Spills <;>
-            (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldrSimd .D64 vt addr) st freeSlots remOps) <;> rfl
+            (try cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldrSimd .D64 vt addr) st freeSlots remOps hints.reqCpu) <;> rfl
       | _ =>
           cases addr with
           | Offset rn _ | UnscaledOffset rn _ =>
@@ -1173,7 +1213,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
             checkArm64EpilogueLdrSimdD64Reload, checkArm64AtomStpD64Spill,
             checkArm64AtomLdpD64Reload, checkArm64AtomGoMultiInsn,
             checkArm64FramePtrSetup, checkArm64AtomGoFramePtrSetup, ← hNoReloc, ite_self]
-          cases checkArm64AtomNoRelocStepFast cc localBaseOff (.stp .W64 rt1 rt2 addr) st freeSlots remOps <;>
+          cases checkArm64AtomNoRelocStepFast cc localBaseOff (.stp .W64 rt1 rt2 addr) st freeSlots remOps hints.reqCpu <;>
             (try cases checkArm64AtomMixedStep cc localBaseOff (.stp .W64 rt1 rt2 addr) st freeSlots remOps) <;> rfl
       | W32 =>
           exact hCommon hBad rfl (fun _ => rfl) (fun _ => rfl) rfl rfl rfl rfl rfl rfl
@@ -1194,7 +1234,7 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
                 checkArm64EpilogueLdrSimdD64Reload, checkArm64AtomStpD64Spill,
                 checkArm64AtomLdpD64Reload, checkArm64AtomGoMultiInsn,
                 checkArm64FramePtrSetup, checkArm64AtomGoFramePtrSetup, ← hNoReloc, ite_self]
-              cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldp .W64 false rt1 rt2 addr) st freeSlots remOps <;>
+              cases checkArm64AtomNoRelocStepFast cc localBaseOff (.ldp .W64 false rt1 rt2 addr) st freeSlots remOps hints.reqCpu <;>
                 (try cases checkArm64AtomMixedStep cc localBaseOff (.ldp .W64 false rt1 rt2 addr) st freeSlots remOps) <;> rfl
           | true =>
               exact hCommon hBad rfl (fun _ => rfl) (fun _ => rfl) rfl rfl rfl rfl rfl rfl
@@ -1276,8 +1316,17 @@ theorem checkArm64AtomNonRelocStepFast_eq_slow
                     simp only [hNe, hGMNone, Bool.false_eq_true, ↓reduceIte]
                     cases findArm64InsnSplitFast .erased cc 0#64 (.moveWide .W64 .MOVZ (.gpr r) imm16 hw) st remOps <;> rfl
   | _ =>
-      exact hDirectCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
-        rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl rfl
+      dsimp only [checkArm64AtomNonRelocStepFast]
+      split
+      · rename_i hNotBase
+        rw [← hCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
+          rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl]
+        dsimp only [checkArm64AtomNoRelocStepFast]
+        rw [ite_eq_left_of_eq_true _ _ (eq_true hNotBase)]
+      · rename_i hNotBase
+        exact hDirectCommon (hNotSys _ (fun _ _ h => by cases h)) rfl (fun _ => rfl) (fun _ => rfl)
+          rfl rfl rfl rfl rfl rfl (hMixNone _ (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)) rfl rfl
+          (by dsimp only [checkArm64AtomNoRelocStepFast]; exact ite_eq_right_of_eq_false _ _ (eq_false hNotBase))
 
 end -- public section
 

@@ -287,6 +287,78 @@ def cpuidLeaf (p : CpuProfile) (eax ecx : BitVec 32) :
   | _ =>
     (0#32, 0#32, 0#32, 0#32)
 
+/-- Relational `XCR0` agreement predicate for `XGETBV` (`ECX = 0`): constrains the modeled OS state
+    component bits (`XCR0[2:0]` and `XCR0[7:5]`, mask `0xE7`) to match `p.xcr0Value`, while leaving
+    all unmodeled and unimplemented `XCR0` bits (e.g. MPX, PKRU bit 9, AMX, APX) unconstrained per
+    Intel SDM Vol. 2D `XGETBV`. -/
+def xcr0Agrees (p : CpuProfile) (xcr0 : BitVec 64) : Prop :=
+  (xcr0 &&& 0x00000000000000E7#64) = p.xcr0Value
+
+/-- Modeled feature-bit mask for `CPUID` leaf `01H:ECX`. -/
+def cpuidLeaf1EcxMask : BitVec 32 :=
+  bit32 true 0 ||| bit32 true 1 ||| bit32 true 9 ||| bit32 true 12 ||| bit32 true 13 |||
+  bit32 true 19 ||| bit32 true 20 ||| bit32 true 22 ||| bit32 true 23 ||| bit32 true 25 |||
+  bit32 true 26 ||| bit32 true 27 ||| bit32 true 28 ||| bit32 true 29 ||| bit32 true 30
+
+/-- Modeled baseline feature-bit mask for `CPUID` leaf `01H:EDX`. -/
+def cpuidLeaf1EdxMask : BitVec 32 :=
+  bit32 true 0 ||| bit32 true 4 ||| bit32 true 8 ||| bit32 true 15 ||| bit32 true 19 |||
+  bit32 true 23 ||| bit32 true 24 ||| bit32 true 25 ||| bit32 true 26
+
+/-- Modeled feature-bit mask for `CPUID` leaf `07H.0:EBX`. -/
+def cpuidLeaf7EbxMask : BitVec 32 :=
+  bit32 true 0 ||| bit32 true 3 ||| bit32 true 5 ||| bit32 true 8 ||| bit32 true 9 |||
+  bit32 true 16 ||| bit32 true 17 ||| bit32 true 18 ||| bit32 true 19 ||| bit32 true 21 |||
+  bit32 true 23 ||| bit32 true 24 ||| bit32 true 28 ||| bit32 true 29 ||| bit32 true 30 |||
+  bit32 true 31
+
+/-- Modeled feature-bit mask for `CPUID` leaf `07H.0:ECX`. -/
+def cpuidLeaf7EcxMask : BitVec 32 :=
+  bit32 true 1 ||| bit32 true 6 ||| bit32 true 8 ||| bit32 true 9 ||| bit32 true 10 |||
+  bit32 true 11 ||| bit32 true 12 ||| bit32 true 14 ||| bit32 true 22
+
+/-- Modeled feature-bit mask for `CPUID` leaf `07H.0:EDX`. -/
+def cpuidLeaf7EdxMask : BitVec 32 :=
+  bit32 true 4
+
+/-- Modeled feature-bit mask for `CPUID` leaf `80000001H:ECX`. -/
+def cpuidExt1EcxMask : BitVec 32 :=
+  bit32 true 0 ||| bit32 true 5 ||| bit32 true 8
+
+/-- Modeled feature-bit mask for `CPUID` leaf `80000001H:EDX`. -/
+def cpuidExt1EdxMask : BitVec 32 :=
+  bit32 true 11 ||| bit32 true 20 ||| bit32 true 27 ||| bit32 true 29
+
+/-- Relational `CPUID` agreement predicate for `(leaf, subleaf) -> (eax, ebx, ecx, edx)`:
+    constrains only the modeled `CpuProfile` feature bits, vendor ID (when `.intel`/`.amd`), and
+    minimum supported leaf numbers (leaf `0` assumes max basic leaf `≥ 7`; leaf `0x80000000`
+    assumes max extended leaf `≥ 0x80000001`), while leaving stepping, dynamic per-core APIC ID
+    (`01H:EBX[31:24]`), unmodeled feature flags (e.g. `HTT`, `SMEP`, `SMAP`, `PKU`, `HYPERVISOR`),
+    and all unmodeled leaves/subleaves unconstrained. -/
+def cpuidAgrees (p : CpuProfile) (leaf subleaf eax ebx ecx edx : BitVec 32) : Prop :=
+  let (_, refEbx, refEcx, refEdx) := p.cpuidLeaf leaf subleaf
+  match leaf.toNat with
+  | 0x00000000 =>
+    eax.toNat ≥ 7 ∧
+    match p.vendor with
+    | .intel | .amd => ebx = refEbx ∧ ecx = refEcx ∧ edx = refEdx
+    | .generic      => True
+  | 0x00000001 =>
+    (ecx &&& cpuidLeaf1EcxMask) = refEcx ∧
+    (edx &&& cpuidLeaf1EdxMask) = refEdx
+  | 0x00000007 =>
+    if subleaf == 0#32 then
+      (ebx &&& cpuidLeaf7EbxMask) = refEbx ∧
+      (ecx &&& cpuidLeaf7EcxMask) = refEcx ∧
+      (edx &&& cpuidLeaf7EdxMask) = refEdx
+    else True
+  | 0x80000000 =>
+    eax.toNat ≥ 0x80000001
+  | 0x80000001 =>
+    (ecx &&& cpuidExt1EcxMask) = refEcx ∧
+    (edx &&& cpuidExt1EdxMask) = refEdx
+  | _ => True
+
 end CpuProfile
 
 end X86

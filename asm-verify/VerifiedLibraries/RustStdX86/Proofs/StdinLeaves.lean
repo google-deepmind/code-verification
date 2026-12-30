@@ -229,7 +229,6 @@ public section
         X86.ptsToU64 (outPtr + 8#64) .full dataPtr ∗
         X86.ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 bs.length) }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `core::str::converts::from_utf8` on ASCII byte slices. -/
 theorem convertsFromUtf8_ascii_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]

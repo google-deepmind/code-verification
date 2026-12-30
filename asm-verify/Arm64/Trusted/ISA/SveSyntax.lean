@@ -404,6 +404,7 @@ inductive SveInstr where
   | bitBinUnpred (op : SveBitOp) (zn zm zd : BitVec 5)
   | bitBinImm (op : SveBitOp) (zdn : BitVec 5) (imm13 : BitVec 13) (mask : BitVec 64)
   | intBinPred (es : SveElemSize) (op : SveIntBinPredOp) (pg : BitVec 3) (zm zdn : BitVec 5)
+  -- `zeroing` is reserved for `FEAT_SVE2p2` `/Z` predication (always `false` under SVE/SVE2 decode).
   | intUnaryPred (es : SveElemSize) (op : SveIntUnaryOp) (zeroing : Bool) (pg : BitVec 3) (zn zd : BitVec 5)
   | intMlaPred (es : SveElemSize) (op : SveIntMlaOp) (pg : BitVec 3) (zn zm zda : BitVec 5)
   | intDotVec (is64 unsigned : Bool) (zn zm zda : BitVec 5)
@@ -474,5 +475,39 @@ inductive SveInstr where
   | fpCpyImm (es : SveElemSize) (pg : BitVec 4) (zd : BitVec 5) (imm8 : BitVec 8)
   | fpReduce (es : SveElemSize) (op : SveFpReduceOp) (pg : BitVec 3) (zn vd : BitVec 5)
   deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- True iff `op` requires `FEAT_SVE2` (`HaveSVE2()`) rather than baseline `FEAT_SVE`. -/
+def SveInstr.isSve2 : SveInstr → Bool
+  | .whileCmp _ op _ _ _ _ =>
+    match op with
+    | .ge | .gt | .hs | .hi => true
+    | .lt | .le | .lo | .ls => false
+  | .intBinPred _ op _ _ _ =>
+    match op with
+    | .shadd | .uhadd | .srhadd | .urhadd | .shsub | .uhsub | .shsubr | .uhsubr
+    | .sqadd | .uqadd | .sqsub | .uqsub | .sqsubr | .uqsubr | .suqadd | .usqadd
+    | .addp | .smaxp | .umaxp | .sminp | .uminp => true
+    | _ => false
+  | .intUnaryPred _ op _ _ _ _ =>
+    match op with
+    | .sqabs | .sqneg => true
+    | _ => false
+  | .shiftImmPred _ op _ _ _ =>
+    match op with
+    | .srshr | .urshr | .sqshl | .uqshl | .sqshlu => true
+    | _ => false
+  | .shiftVecPred _ op _ _ _ =>
+    match op with
+    | .srshl | .urshl | .srshlr | .urshlr
+    | .sqshl | .uqshl | .sqshlr | .uqshlr
+    | .sqrshl | .uqrshl | .sqrshlr | .uqrshlr => true
+    | _ => false
+  | .sraImm .. => true
+  | .extCon .. | .tbl2 .. | .tbx .. => true
+  | .splice _ constructive _ _ _ _ => constructive
+  | .sve2WideBin .. | .sve2WideMla .. | .sve2Adalp .. | .sve2MulUnpred ..
+  | .sve2Indexed .. | .sve2ShiftNarrow .. | .sve2AddSubNarrow ..
+  | .sve2ExtractNarrow .. | .sve2BitTernary .. | .sve2Xar .. => true
+  | _ => false
 
 end Arm64

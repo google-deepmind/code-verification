@@ -97,6 +97,7 @@ open LibsignalBinary.Proofs.Cli.Base (CliWritableInit)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsGlobalsOwn coinsGlobals_of_writableInit)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (CliArgvCstrsOwn)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
+  CliCpuCryptoCtx cli_loadState_cpuProfileOwn_ctx
   outcomeMatchesProcess_exited_of_u8 outcomeMatchesProcess_aborted
   cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap cli_world_init_at
   transparentArgvPairs_cliInputs0_length transparent_cliArgvCstrsOwn
@@ -187,9 +188,10 @@ theorem abiCallOk_divergeSpec_exists {α : Type} {onExit : ProcessOutcome → Pr
   MaxLogOffCtx pl ∗ CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs (cliInputs0 i)) ∗
   ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseFlag ∗
   ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗
-  tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗
+  tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ AtomSep.singleThreadMode ∗
   ptsToU64 (pl.symAddr "__environ") .discarded (AtomSep.Process.execveEnvpPtr sp0 (cliInputs0 i)) ∗
-  TransparentExecveStackLayout sp0 (cliInputs0 i) phdrAddr 56 phnum entryAddr
+  TransparentExecveStackLayout sp0 (cliInputs0 i) phdrAddr 56 phnum entryAddr ∗
+  CliCpuCryptoCtx
 
 instance instSepPersistentCliMainStartupCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (ExtraLoaded : SepProp) [SepPersistent ExtraLoaded]
@@ -260,13 +262,17 @@ private theorem cliWritableInit_to_coins_and_maxLog {pl : LinkPlacement} (hpl : 
   exact Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm))
 
 private theorem cryptoWritableInit_to_storageInvs {pl : LinkPlacement} (hpl : CliAllPlacement pl) :
-    CryptoWritableInit pl ⊢ AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl := by
-  unfold CryptoWritableInit
-  exact sepConj_mono (AesHwStorageInv_init hpl.sym_aes_storage)
-    (sepConj_mono (Sha256HwStorageInv_init pl) (Sha512HwStorageInv_init pl))
+    (CryptoWritableInit pl ∗ CliCpuCryptoCtx) ⊢
+      AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl := by
+  unfold CryptoWritableInit CliCpuCryptoCtx
+  refine Entails.trans ?_
+    (sepConj_mono (AesHwStorageInv_init hpl.sym_aes_storage)
+      (sepConj_mono (Sha256HwStorageInv_init pl) (Sha512HwStorageInv_init pl)))
+  sep_cancel
 
 set_option maxHeartbeats 400000 in
-theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0 : State}
+theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
     {P : Outcome → Prop} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
     {finalTree : FsTree} {LoadedCtx ExtraCtx WritableInit : SepProp}
@@ -276,7 +282,8 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     (hentry : elf.entry = entryAddr) (hphdr : elf.phdrVaddr = phdrAddr)
     (hphent : elf.phent = 56) (hphnum : elf.phnum = phnum) (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
     (hcarve : memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢ |==> (LoadedCtx ∗ WritableInit))
     (hloaded_static : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
     (hloaded_cli : LoadedCtx ⊢ CliAllLoadedCtx pl)
@@ -284,12 +291,14 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     (mkM : GName → MallocngIface (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl)
     (hmk_ctx : ∀ γ, (MallocngLoadedAtoms pl ∗ MallocngLibcAuxvCtx (pl.symAddr "__libc")
       (execveAuxvPtr s0.sp (cliInputs0 i)) (transparentAuxvEntries (cliInputs0 i) phdrAddr 56 phnum entryAddr)
-      (transparentRandomAddr (cliInputs0 i)) (cliInputs0 i).init.auxv.randomBytes 0#8 ∗ MuslAllocDepsCtx pl) ⊢ (mkM γ).Ctx)
+      (transparentRandomAddr (cliInputs0 i)) (cliInputs0 i).init.auxv.randomBytes 0#8 ∗
+      MuslAllocDepsCtx pl ∗ CliCpuCryptoCtx) ⊢ (mkM γ).Ctx)
     (hmk_init : ((MallocngGlobalsInit pl ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗ vaSlotsAt vg vg.initSupply) ∗
       (Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl)) ⊢
       |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply)
     (hmain : CliMainStepPlainAt vg pl (LoadedCtx ∗ ExtraCtx) s0.sp i P mkM phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
-    (fullStateWorldTreeAt vg s0 ∗ ExtraCtx) ⊢ ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
+    (fullStateWorldTreeAt vg s0 ∗ AtomSep.cpuProfileOwn s0.cpu ∗ ExtraCtx) ⊢
+      ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
   let onExit : ProcessOutcome → Prop := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
   let inputs := cliInputs0 i; let sp0 := s0.sp
   let auxvPtr := execveAuxvPtr sp0 inputs
@@ -308,23 +317,25 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
         |==> (LoadedCtx ∗
           (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
-            (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗ SpqrWritableInit pl ∗
+            CryptoWritableInit pl ∗ SpqrWritableInit pl ∗
             (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl))) := by
     refine Entails.trans hcarve (bupd_bind ?_)
     refine Entails.trans (sepConj_mono_right LoadedCtx hwritable) ?_
     unfold LibsignalCliStaticWritable
     refine Entails.trans (sepConj_mono_right LoadedCtx
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono (cryptoWritableInit_to_storageInvs hpl.cliAll)
-          (sepConj_mono_right _ (cliWritableInit_to_coins_and_maxLog hpl.cliAll))))))) ?_
+        (sepConj_mono_right _ (sepConj_mono_right _ (cliWritableInit_to_coins_and_maxLog hpl.cliAll))))))) ?_
     let RestW := LoadedCtx ∗ MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗
-      LibsignalCliRustStdWritable pl ∗
-      (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗ SpqrWritableInit pl
+      LibsignalCliRustStdWritable pl ∗ CryptoWritableInit pl ∗ SpqrWritableInit pl
     refine Entails.trans (by dsimp only [RestW]; sep_perm :
       _ ⊢ (|==> (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗ RestW) ?_
     exact Entails.trans (bupd_frame_r _ RestW) (bupd_mono (by dsimp only [RestW]; sep_perm))
   have hworld := cli_world_init_at vg hcarve' hentry hphdr hphent hphnum hbrk hascii hfit hload
-  refine ExecAt.bupd_left (Entails.trans (sepConj_mono_left ExtraCtx hworld) (bupd_frame_r _ ExtraCtx)) ?_
+  have hcpu_ctx : AtomSep.cpuProfileOwn s0.cpu ⊢ CliCpuCryptoCtx :=
+    cli_loadState_cpuProfileOwn_ctx hvalid hauxv hload
+  refine ExecAt.bupd_left
+    (Entails.trans (sepConj_mono hworld (sepConj_mono_left ExtraCtx hcpu_ctx))
+      (bupd_frame_r _ (CliCpuCryptoCtx ∗ ExtraCtx))) ?_
   let E := TransparentExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr
   have hauxv_enc := transparent_auxv_encode (sp := sp0) (phdrAddr := phdrAddr) (phent := 56)
     (phnum := phnum) (entryAddr := entryAddr) hv0
@@ -348,7 +359,8 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     CodeAtomLoaded getauxvalAtom pl ∗ MallocngLoadedAtoms pl ∗ RuntimeLoadedCtx pl ∗
     CliAllLoadedCtx pl ∗ LoadedCtx ∗ ExtraCtx ∗ MaxLogOffCtx pl ∗
     CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs inputs) ∗
-    ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗ ptsTo randPtr .discarded rand16 ∗ E
+    ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗ ptsTo randPtr .discarded rand16 ∗ E ∗
+    CliCpuCryptoCtx
   have : SepPersistent crtCtx := by dsimp only [crtCtx, E]; unfold MaxLogOffCtx; infer_instance
   let initArrGlobals : SepProp :=
     ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
@@ -373,14 +385,14 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
   have hprep :
       ((LoadedCtx ∗
           (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
-            (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
+            CryptoWritableInit pl ∗
             SpqrWritableInit pl ∗ (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗
           regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
           tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗
           fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗ sigActionsOwn (fun _ => {}) ∗
           sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗ stdinStream i.stdin ∗
           fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-          stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) ∗ ExtraCtx) ⊢
+          stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) ∗ (CliCpuCryptoCtx ∗ ExtraCtx)) ⊢
       (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
         ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
         MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) := by
@@ -396,8 +408,13 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
         rw [← pers_dup E, ← pers_dup E, ← pers_dup E, ← pers_dup E, ← pers_dup E, ← pers_dup E]; exact Entails.rfl
       exact Entails.trans hd (sepConj_mono_right E (sepConj_mono_right E
         (sepConj_mono hauxv_enc (sepConj_mono hauxv_enc (sepConj_mono hrand_pts (sepConj_mono hargv_own hargv_own))))))
+    have hcpu2 : (CryptoWritableInit pl ∗ CliCpuCryptoCtx) ⊢
+        (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗ CliCpuCryptoCtx := by
+      have hd : CliCpuCryptoCtx ⊢ CliCpuCryptoCtx ∗ CliCpuCryptoCtx := by
+        rw [← pers_dup CliCpuCryptoCtx]; exact Entails.rfl
+      exact Entails.trans (sepConj_mono_right (CryptoWritableInit pl) hd)
+        (Entails.trans (by sep_perm) (sepConj_mono_left CliCpuCryptoCtx (cryptoWritableInit_to_storageInvs hpl.cliAll)))
     let Wrest := (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
-      (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
       SpqrWritableInit pl ∗ (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗
       regsOwn (initMachineRegs sp0) ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
       tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗
@@ -405,8 +422,9 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗ stdinStream i.stdin ∗
       fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
       stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0 ∗ ExtraCtx
-    refine Entails.trans (by dsimp only [Wrest]; sep_perm : _ ⊢ LoadedCtx ∗ E ∗ Wrest) ?_
-    refine Entails.trans (sepConj_mono hL4 (sepConj_mono_left Wrest hE7)) ?_
+    refine Entails.trans (by dsimp only [Wrest]; sep_perm :
+      _ ⊢ LoadedCtx ∗ E ∗ (CryptoWritableInit pl ∗ CliCpuCryptoCtx) ∗ Wrest) ?_
+    refine Entails.trans (sepConj_mono hL4 (sepConj_mono hE7 (sepConj_mono_left Wrest hcpu2))) ?_
     dsimp only [Wrest, crtCtx, initArrGlobals, mainRest, mallocPre, mainNonHeap, abortCore, E]
     unfold MuslRustWritableInit LibsignalCliRustStdWritable
     rw [hfdc_split, hfeat_bss,
@@ -416,25 +434,33 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     sep_cancel
   refine Entails.trans hprep ?_; rw [hentry, hpl.full.entry_eq]
   refine Reaches.to_execAt (post := fun _ => ⌜False⌝) ?_ (fun _ => false_elim _)
-  have hunpack_stdio :
+  refine Reaches.mono_pre (P' := tpidrOwn .full 0#64 ∗
       (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
         ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
-        MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) ⊢
+        MuslRustStartupGlobalsInit pl ∗ initArrGlobals ∗ mainRest)) (by sep_perm) ?_
+  refine Reaches.intro_singleThread_of_tpidr_full ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_right AtomSep.singleThreadMode (AtomSep.sepConj_elim_right AtomSep.isMainThread _)) ?_
+  let crtCtxM := crtCtx ∗ AtomSep.singleThreadMode
+  have hunpack_stdio :
+      (AtomSep.singleThreadMode ∗ tpidrOwn .full 0#64 ∗
+        crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
+        ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
+        MuslRustStartupGlobalsInit pl ∗ initArrGlobals ∗ mainRest) ⊢
       ∃ₛ fileBs, ⌜UntouchedFileBytes fileBs⌝ ∗
-        (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
+        (crtCtxM ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
           (ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
             initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals) ∗
           (mainRest ∗ StdioExitUntouchedGlobals pl .full .full .full .full .full (pl.atomAddr stderr_FILEAtom.id) fileBs)) := by
     unfold MuslRustStartupGlobalsInit
-    let Urest := crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
+    let Urest := crtCtxM ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
       ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
       initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest
-    refine Entails.trans (by dsimp only [Urest]; sep_perm : _ ⊢ MuslRustStdioGlobalsInit pl ∗ Urest) ?_
+    refine Entails.trans (by dsimp only [Urest, crtCtxM]; sep_perm : _ ⊢ MuslRustStdioGlobalsInit pl ∗ Urest) ?_
     refine Entails.trans (sepConj_mono_left Urest (unpack_muslRustStdioGlobalsInit hpl.full.startup)) ?_
     rw [AtomSep.sepExists_sepConj_left]; exact sepExists_mono fun _ => by dsimp only [Urest]; sep_perm
   refine Reaches.mono_pre hunpack_stdio (Reaches.exists_left fun fileBs => Reaches.pure_left fun hunt => ?_)
   let postCtx := LibcPostInitCtx (pl.symAddr "__libc") auxvPtr
-  let stage2Ctx := crtCtx ∗ postCtx
+  let stage2Ctx := crtCtxM ∗ postCtx
   let auxCalleeCtx := CodeAtomLoaded getauxvalAtom pl ∗ CodeAtomLoaded errno_locationAtom pl
   have hgetauxval : AbiCallOk onExit (pl.symAddr "getauxval") auxCalleeCtx
       (getauxvalSpec (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs) :=
@@ -443,23 +469,23 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
   have hfn0_ok : AbiCallOk onExit fn0 stage2Ctx
       (initHaveLseAtomicsSpec (pl.atomAddr aarch64_have_lse_atomicsAtom.id)
         (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#8) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
+    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtxM, crtCtx, auxCalleeCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
       (init_have_lse_atomics_atom_ok onExit pl auxCalleeCtx (pl.symAddr "__libc") auxvPtr
         .discarded .discarded auxvPairs 0#8 hgetauxval hpl.cliAll.ven_lse_aux)
   have hfn1_ok : AbiCallOk onExit fn1 stage2Ctx (doInitSpec pl) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx]; sep_cancel) (do_init_atom_ok onExit pl hpl.full.reg_frame_zero)
+    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtxM, crtCtx]; sep_cancel) (do_init_atom_ok onExit pl hpl.full.reg_frame_zero)
   have hfn2_ok : AbiCallOk onExit fn2 stage2Ctx
       (initCpuFeaturesSpec (pl.atomAddr aarch64_cpu_featuresAtom.id)
         (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#64) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
+    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtxM, crtCtx, auxCalleeCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
       (init_cpu_features_sym_ok auxCalleeCtx (pl.symAddr "__libc") auxvPtr .discarded .discarded
         auxvPairs 0#64 hpl.cliAll.sym_init_cpu_features hgetauxval
         hpl.cliAll.ven_cpu_aux1 hpl.cliAll.ven_cpu_aux2 hpl.cliAll.ven_cpu_ctor)
   have hfini_ok : AbiCallOk onExit fnFini0 stage2Ctx (doFiniSpec pl) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx]; sep_cancel)
+    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtxM, crtCtx]; sep_cancel)
       (do_fini_atom_ok onExit pl hpl.full.cxa_fin_zero hpl.full.dereg_frame_zero)
   have hlock_ok : AbiCallOk onExit (pl.symAddr "__lock") stage2Ctx (lockNoopSpec (pl.symAddr "__libc") .discarded) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
+    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtxM, crtCtx]; unfold CliAllLoadedCtx MuslAllocDepsCtx; sep_cancel)
       (lock_sym_ok .discarded hpl.cliAll.sym_lock)
   let tlsTail := ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
     tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
@@ -564,22 +590,27 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr auxvPairs randPtr rand16 0#8 :=
         pure_sepConj_intro_left ⟨hauxv_nz, hauxv_rand, hauxv_end, hrand_len, hrand_end⟩ Entails.rfl
       have hm_in : (MallocngLoadedAtoms pl ∗ (postCtx ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-          ptsTo randPtr .discarded rand16) ∗ CliAllLoadedCtx pl) ⊢ m.Ctx :=
-        Entails.trans (sepConj_mono Entails.rfl (sepConj_mono hm_aux (by unfold CliAllLoadedCtx; sep_cancel))) (hmk_ctx γ)
+          ptsTo randPtr .discarded rand16) ∗ CliAllLoadedCtx pl ∗ CliCpuCryptoCtx) ⊢ m.Ctx :=
+        Entails.trans (sepConj_mono Entails.rfl (sepConj_mono hm_aux
+          (sepConj_mono (by unfold CliAllLoadedCtx; sep_cancel) Entails.rfl))) (hmk_ctx γ)
       have hdup_p : postCtx ⊢ postCtx ∗ postCtx := by rw [← pers_dup postCtx]; exact Entails.rfl
+      have hdup_c : CliCpuCryptoCtx ⊢ CliCpuCryptoCtx ∗ CliCpuCryptoCtx := by
+        rw [← pers_dup CliCpuCryptoCtx]; exact Entails.rfl
       let Ckeep := (LoadedCtx ∗ ExtraCtx) ∗ MaxLogOffCtx pl ∗
         CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs inputs) ∗
         ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid ∗ E
+        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid ∗ AtomSep.singleThreadMode ∗ E
       let Min := MallocngLoadedAtoms pl ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
         ptsTo randPtr .discarded rand16 ∗ CliAllLoadedCtx pl
       have h1 : (stage2Ctx ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
           ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid) ⊢
-          postCtx ∗ (Min ∗ Ckeep) := by dsimp only [stage2Ctx, crtCtx, Min, Ckeep]; sep_cancel
-      refine Entails.trans h1 (Entails.trans (sepConj_mono_left _ hdup_p) ?_)
-      have h2 : (postCtx ∗ postCtx) ∗ (Min ∗ Ckeep) ⊢
+          (postCtx ∗ CliCpuCryptoCtx) ∗ (Min ∗ Ckeep) := by
+        dsimp only [stage2Ctx, crtCtxM, crtCtx, Min, Ckeep]; sep_cancel
+      refine Entails.trans h1 (Entails.trans (sepConj_mono_left _ (sepConj_mono hdup_p hdup_c)) ?_)
+      have h2 : ((postCtx ∗ postCtx) ∗ (CliCpuCryptoCtx ∗ CliCpuCryptoCtx)) ∗ (Min ∗ Ckeep) ⊢
           (MallocngLoadedAtoms pl ∗ (postCtx ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-            ptsTo randPtr .discarded rand16) ∗ CliAllLoadedCtx pl) ∗ (postCtx ∗ Ckeep) := by
+            ptsTo randPtr .discarded rand16) ∗ CliAllLoadedCtx pl ∗ CliCpuCryptoCtx) ∗
+          (postCtx ∗ CliCpuCryptoCtx ∗ Ckeep) := by
         dsimp only [Min]; sep_perm
       refine Entails.trans h2 (Entails.trans (sepConj_mono_left _ hm_in) ?_)
       dsimp only [mainCtx, CliMainStartupCtx, postCtx, Ckeep, tpTid, envPers, inputs, E]; sep_perm
@@ -654,13 +685,13 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     refine pure_sepConj_intro_left hcs (Entails.trans ?_
       (sepConj_mono_right _ (sepConj_mono_right _ (sepExists_intro _ code))))
     sep_perm
-  have hinit_libc_ok : AbiCallOk onExit (pl.symAddr "__init_libc") crtCtx
+  have hinit_libc_ok : AbiCallOk onExit (pl.symAddr "__init_libc") crtCtxM
       ((initLibcTidSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx phdrBytes tdataBytes 0#64).frame initArrGlobals) := by
     have hmset : AbiCallOk onExit (pl.symAddr "memset") (initLibcRustCtx pl) _ :=
       AbiCallOk.mono_ctx (by unfold initLibcRustCtx; sep_cancel) (memset_uninit_sym_ok hpl.sym_memset)
     have hmcpy : AbiCallOk onExit (pl.symAddr "memcpy") (initLibcRustCtx pl) _ :=
       AbiCallOk.mono_ctx (by unfold initLibcRustCtx; sep_cancel) (memcpy_sym_ok .discarded (List.replicate 48 0#8) tdataBytes hpl.cliAll.hrm.sym_memcpy)
-    exact AbiCallOk.mono_ctx (by dsimp only [crtCtx]; sep_cancel) (AbiCallOk.frame initArrGlobals
+    exact AbiCallOk.mono_ctx (by dsimp only [crtCtxM, crtCtx]; sep_cancel) (AbiCallOk.frame initArrGlobals
       (init_libc_with_tid_sym_ok sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx phdrBytes tdataBytes 0#64 hpl.full.startup.toMuslRustInitLibcPlacement hmset hmcpy))
   have hargc_eq : BitVec.ofNat 64 inputs.argv.length = BitVec.ofNat 64 ((transparentArgvPairs inputs).length + 1) := by
     rw [transparentArgvPairs_cliInputs0_length]; simp [inputs, cliInputs0, cliProcessInputs, CryptoVerification.SignalSession.processInputs]
@@ -676,7 +707,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       StdioExitUntouchedGlobals pl .full .full .full .full .full (pl.atomAddr stderr_FILEAtom.id) fileBs)
     (R_exit := emp)
     hpl.full.startup.toMuslRustStartPlacement hk
-    (by dsimp only [crtCtx]; sep_cancel)
+    (by dsimp only [crtCtxM, crtCtx]; sep_cancel)
     (by dsimp only [AbiSpec.frame, initLibcTidSpec, outerMainSpec, hk, stage2StackNeed, sp0, inputs] at hcap_raw ⊢; omega)
     hinit_libc_ok
     (fun rb_in _ hx0 hx1 => by

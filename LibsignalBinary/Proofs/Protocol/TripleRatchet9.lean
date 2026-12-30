@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Protocol.SessionMutators1
 import LibsignalBinary.Proofs.Protocol.SessionBuild3
 import LibsignalBinary.Proofs.Protocol.SessionMerge2a
 import LibsignalBinary.Proofs.Protocol.TripleRatchetV1Common
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `OutgoingTripleRatchet::from_session_state` ProofLib V5 Proof (`Protocol.TripleRatchet9`, `P118`)
@@ -45,6 +46,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Protocol.TripleRatchet9
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk SepProp SepPersistent Entails Dfrac emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit sepExists_intro emp_sepConj sepConj_emp sepConj_mono_left)
@@ -650,7 +652,7 @@ private theorem otr_blk26 {pqBuf : BitVec 64} {pqCap : Nat} (locPk : PublicKey) 
   simp only [ptsTo_val64, ptsTo_val32, ptsTo_val16, ptsTo_val8, ptsTo_le64, ptsTo_le16, ptsTo_le8]
   rw [TripleRatchetV1Common.trunc8_lsr48_loc6_direct, pack_loc06_mid, TripleRatchetV1Common.trunc32_pack_lo, TripleRatchetV1Common.trunc16_lsr40_w64, TripleRatchetV1Common.trunc8_lsr16_lsr40_w64, TripleRatchetV1Common.trunc32_w64_eq, TripleRatchetV1Common.trunc8_lsr32_w64, trunc8_v32]
   sep_apply hclose_prev; sep_rw [hsr_join]; sep_rw [hsk_join]; sep_rw [hloc_join]; sep_rw [hrem_join]; sep_rw [hck_join]; sep_apply hpack_ok
-  exact bupd_pull hab_all (by dsimp only [Ab26Live]; sep_perm) (by have hbnd := c.hbnd; prog_reclaim)
+  exact bupd_pull hab_all (by dsimp only [Ab26Live]; sep_perm) (by have hbnd := c.hbnd; prog_reclaim; dsimp only [otrPostRes]; sep_perm)
 
 set_option maxHeartbeats 400000 in
 private theorem otr_blk25 {pqBuf : BitVec 64} {pqCap : Nat} (locPk : PublicKey) (remIk : CryptoGames.LibsignalSession.IdentityKey)

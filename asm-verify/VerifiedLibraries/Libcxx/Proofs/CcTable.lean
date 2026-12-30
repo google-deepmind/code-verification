@@ -9,12 +9,13 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.ABI.V2
+public import ProofLib.Arm64.V5.Arm64Bridge
 
 /-!
 # Immutable AAPCS64 Calling Convention Table (`VerifiedLibraries.Libcxx`)
 
-Separated from `ShallowHelpers.lean` so proof-helper edits never invalidate generated
+Separated from proof files so proof-helper edits never invalidate generated
 `v4_mode = "synth"` certificate shards (`Generated/StringCoreV4.lean`).
 -/
 

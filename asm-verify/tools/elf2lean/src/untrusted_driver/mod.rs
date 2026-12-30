@@ -41,6 +41,7 @@
 
 pub mod config;
 pub mod externs;
+pub mod go_driver;
 pub mod pipeline;
 pub use config::*;
 

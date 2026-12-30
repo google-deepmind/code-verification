@@ -346,12 +346,14 @@ theorem test_partialStop_subsumes_diverge_loop
 /-- End-to-end adequacy bridge: `stopAllowed (partialStop onExit)` discharges
     `ProcessPartialRunsTo Program.pureMem` for any `oom` via `stateBaseWorld_partial_adequacy`. -/
 theorem test_partialStop_adequacy_bridge
-    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
     {s0 : State} {entryPc : BitVec 64}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = entryPc)
     (hva : UserVaMappedMem s0.mem)
     (hexec : (stateBaseWorld s0 ∗ stopAllowed (partialStop onExit)) ⊢ ExecAt onExit entryPc)
+    (hmon : ∀ u s ms, partialStop onExit u → Steps Program.pureMem u s →
+      IsSingleThreadOf ms s → ExclMonReady ms s)
     (hsig : SigStateInvState s0)
     (hstd : s0.fs.stdioClosed = 0#3 := by rfl)
     (hfd1 : ∃ d : FdEntry, s0.fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
@@ -361,10 +363,24 @@ theorem test_partialStop_adequacy_bridge
     (hcwd : s0.fs.cwd = rootInodeId := by rfl)
     (humask : s0.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s0.icache a = .synced := by intro _; rfl)
-    (hfpcr : s0.fpcr = 0#32 := by rfl) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit oom :=
-  stateBaseWorld_partial_adequacy hrun hpc hva hexec
-    (fun _ _ h => partialStop_to_processPartialRunsTo h) hsig hstd hfd1 hfd2 hcwd humask hicache hfpcr
+    (hfpcr : s0.fpcr = 0#32 := by rfl)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hofd : FsOfdValid s0.fs := by exact fsOfdValid_empty) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  stateBaseWorld_partial_adequacy_sig hrun hpc hva hexec
+    (fun u _ _ his hsig_u _ h ms' tr hmt_steps => by
+      have hsingle : SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) :=
+        partialStop_to_processPartialRunsTo h
+      obtain ⟨s', his', hs'_steps⟩ :=
+        mt_to_single_stepsTrace_of_isSingle his.1 hmt_steps (hmon u · · h)
+          (no_trap_of_singleProcessPartialRunsTo hsingle) hsig_u
+      refine ⟨trivial, ?_⟩
+      rcases (hsingle s' tr hs'_steps).2 with ⟨out, hterm, hpost, htr⟩ | ⟨_, hfalse⟩ | ⟨hrun', hprog⟩
+      · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his').mpr hterm, hpost, htr⟩
+      · exact False.elim hfalse
+      · exact Or.inr (Or.inr ⟨(procStatus_of_isSingle his').trans hrun',
+          mtStepU_progress_of_single his' hprog⟩))
+    hsig hstd hfd1 hfd2 hcwd humask (hicache := hicache) (hfpcr := hfpcr) (hmov := hmov) (hofd := hofd)
 
 /-- True nested non-deterministic `SYS_getrandom` rejection loops proved via `Reaches.partial_loop`:
     the outer loop calls the inner rejection loop (`widgetGetrandomRejectAtom`) via `blr x20`
@@ -616,15 +632,17 @@ theorem test_multi_midpoint_partial_loop
 theorem test_partialStop_elfPartialRunsTo_bridge
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
-        (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) (fun _ => ⌜False⌝)) :
+        (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs u s ms, pre inputs → partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
     ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
-  AtomSep.Process.elfPartialRunsTo_of_loadState_reaches_partialStop hparse hbrk hvalid hrun
+  AtomSep.Process.elfPartialRunsTo_of_loadState_reaches_partialStop hparse hbrk hvalid hrun hmon
 
 /-- Converting a `partialStop (fun _ => False)` proof of a non-terminating loop into an
     excused-stop `ExecAt onExit` proof for an arbitrary `onStop` predicate observing registers,
@@ -666,5 +684,129 @@ theorem test_execAt_stop_of_partial_false_spin
  Quot.sound] -/
 #guard_msgs in
 #print axioms test_execAt_stop_of_partial_false_spin
+
+/-- Converting a monitored `partialStopMon (fun _ => False)` proof of a non-terminating loop
+    (proved via `Reaches.partial_loop_mon`) into an excused-stop `ExecAt onExit` proof yielding
+    unconditional `MtSteps` divergence via `AtomSep.ExecAt.stop_of_partial_false_mt`. -/
+theorem test_execAt_stop_of_partial_false_mt_spin
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs)
+    (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
+    let pc0 := pl.atomAddr widgetPartialSpinAtom.id
+    let P_entry := CodeAtomLoaded widgetPartialSpinAtom pl ∗ regsOwn rb0 ∗ ptsTo ptr dq bs
+    let onStop : State → Prop := fun u =>
+      u.status = .Running ∧ u.pc = pc0 ∧
+      MachineRegs.ofState u = rb0 ∧ u.mem.readBytes ptr bs.length = bs ∧
+      (∀ mu mon, IsSingleThreadMonOf mu u mon → ∀ msf, MtSteps Program.pureMem mu msf → msf.procStatus = .Running)
+    (stopAllowed onStop ∗ P_entry) ⊢ ExecAt onExit pc0 := by
+  intro pc0 P_entry onStop
+  let Inv : SepProp := CodeAtomLoaded widgetPartialSpinAtom pl ∗ regsOwn rb0
+  have hSpin :
+      Reaches (fun _ => False) pc0
+        (stopAllowedMon (partialStopMon (fun _ => False)) ∗ Inv)
+        (fun _ => ⌜False⌝) := by
+    refine Reaches.partial_loop_mon (pc_hdr := pc0) (pc_mid := pc0 + 4#64)
+      (Inv := Inv) (Mid := Inv) (post := fun _ => ⌜False⌝) ?_ ?_ ?_
+    · dsimp only [pc0]
+      intro hEq
+      have h4 : (4#64 : BitVec 64) = 0#64 := by bv_omega
+      revert h4; decide
+    · dsimp only [Inv, pc0]
+      refine Reaches.mono_pre (sepConj_elim_right _ _) ?_
+      sym_step
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      have hrb : ({ rb0 with sp := rb0.sp } : MachineRegs) = rb0 := rfl
+      rw [hrb]
+      sep_frame
+    · dsimp only [Inv, pc0]
+      refine Reaches.mono_pre (sepConj_elim_right _ _) ?_
+      sym_branch
+      have h0 : pl.atomAddr widgetPartialSpinAtom.id + 0#64 = pl.atomAddr widgetPartialSpinAtom.id :=
+        BitVec.add_zero _
+      rw [h0]
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      have hrb : ({ rb0 with sp := rb0.sp } : MachineRegs) = rb0 := rfl
+      rw [hrb]
+      sep_frame
+  have hPart :
+      (stopAllowedMon (partialStopMon (fun _ => False)) ∗ P_entry) ⊢ ExecAt (fun _ => False) pc0 := by
+    have hFrame := Reaches.frame (ptsTo ptr dq bs) hSpin
+    have hExec :
+        ((stopAllowedMon (partialStopMon (fun _ => False)) ∗ Inv) ∗ ptsTo ptr dq bs) ⊢
+          ExecAt (fun _ => False) pc0 :=
+      Reaches.to_execAt hFrame fun _ => Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+    dsimp only [Inv] at hExec
+    dsimp only [P_entry]
+    exact Entails.trans (by sep_perm) hExec
+  exact AtomSep.ExecAt.stop_of_partial_false_mt
+    (rb := rb0) (ptr := ptr) (dq := dq) (bs := bs)
+    (sepConj_elim_right _ _) hPart
+    (fun u hrun hpc hrb hbs hdiv => ⟨hrun, hpc, hrb, hbs, hdiv⟩)
+
+/-- info: 'AtomSep.Testing.PartialLoop.test_execAt_stop_of_partial_false_mt_spin' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in
+#print axioms test_execAt_stop_of_partial_false_mt_spin
+
+/-- Composing `elf_loadState_adequacy_or_stop_mt_fsTree_at` with
+    `pureMem_not_mt_processRunsTo_of_steps_diverges` refutes whole-binary multi-threaded
+    termination `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) ...` directly from a
+    diverging excused-stop proof. -/
+theorem test_not_mt_processRunsTo_via_or_stop_mt_fsTree_at
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop} {onStop : State → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec : (fullStateWorldTreeAt g s0 ∗ stopAllowed onStop) ⊢ ExecAt (fun _ => False) img.entry)
+    (hdiv : ∀ u mu mon, IsSingleThreadMonOf mu u mon → u.status = .Running → onStop u →
+      ∀ msf, MtSteps Program.pureMem mu msf → msf.procStatus = .Running) :
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom tracePost := by
+  rcases elf_loadState_adequacy_or_stop_mt_fsTree_at g (oom := fun _ => False) htop hrlim hload hexec with
+    hfalse | ⟨u, mu, mon, hsteps, his, hrun, hstop⟩
+  · exfalso
+    have hnot : ∀ ms tr,
+        MtStepReachesTrace Program.pureMem
+          (fun sf tr =>
+            (∃ out, ProcessTerminatedOutcome sf out ∧ False ∧ True) ∨
+              (sf.procStatus = .OutOfMemory ∧ False)) ms tr → False := by
+      intro ms tr hr
+      induction hr with
+      | here hdone =>
+        rcases hdone with ⟨_, _, hf, _⟩ | ⟨_, hf⟩ <;> exact hf
+      | step _ hprog _ ih =>
+        obtain ⟨tid, ms', hstep⟩ := hprog
+        exact ih tid ms' hstep
+    exact hnot _ _ hfalse
+  · exact pureMem_not_mt_processRunsTo_of_steps_diverges hsteps (hdiv u mu mon his hrun hstop)
+
+/-- info: 'AtomSep.Testing.PartialLoop.test_not_mt_processRunsTo_via_or_stop_mt_fsTree_at' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in
+#print axioms test_not_mt_processRunsTo_via_or_stop_mt_fsTree_at
+
+/-- Single-threaded `Arm64.State` filesystem-tree adequacy via
+    `elf_loadState_adequacy_singleState_fsTree_at`. -/
+theorem test_elf_loadState_adequacy_singleState_fsTree_at
+    (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec : (singleThreadMode ∗ fullStateWorldTreeAt g s0) ⊢ ExecAt onExit img.entry) :
+    SingleProcessRunsTo Program.pureMem s0 onExit oom :=
+  elf_loadState_adequacy_singleState_fsTree_at g htop hrlim hload hexec
+
+/-- info: 'AtomSep.Testing.PartialLoop.test_elf_loadState_adequacy_singleState_fsTree_at' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in
+#print axioms test_elf_loadState_adequacy_singleState_fsTree_at
 
 end AtomSep.Testing.PartialLoop

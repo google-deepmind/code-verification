@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDirNoMatch
 public import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
-import all Init.Data.Repr
 public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs -- proof-setup: allow-public-import
 import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
@@ -238,32 +237,10 @@ theorem pqStep_preserves_idsNodup {X : UnreachedPqxdhPrimitives} {W : PEParams} 
   rw [hs, ho, hko, hkl]
   exact hnd
 
-private def digitVal : Char →
-    Nat | '0' => 0 | '1' => 1 | '2' => 2 | '3' => 3 | '4' => 4 | '5' => 5 | '6' => 6 | '7' => 7 | '8' => 8 | '9' => 9 | _ => 0
-private def evalDigits (acc : Nat) : List Char → Nat | [] => acc | c :: cs => evalDigits (acc * 10 + digitVal c) cs
-
-private theorem evalDigits_toDigitsCore : ∀ (fuel n : Nat) (ds : List Char), n < fuel →
-    evalDigits 0 (Nat.toDigitsCore 10 fuel n ds) = evalDigits n ds
-  | 0, _, _, h => by omega
-  | fuel + 1, n, ds, hlt => by
-    have hd : digitVal (Nat.digitChar (n % 10)) = n % 10 := by
-      match hm : n % 10 with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => rfl | _ + 10 => omega
-    unfold Nat.toDigitsCore
-    dsimp only
-    split
-    · dsimp only [evalDigits]
-      rw [hd]
-      exact congrArg (fun k => evalDigits k ds) (by omega)
-    · rw [evalDigits_toDigitsCore fuel (n / 10) _ (by omega)]
-      dsimp only [evalDigits]
-      rw [hd]
-      exact congrArg (fun k => evalDigits k ds) (by omega)
-
 private theorem toString_bv32_inj {i j : BitVec 32} (h : toString i.toNat = toString j.toNat) : i = j := by
-  have hev : ∀ n : Nat, evalDigits 0 (toString n).toList = n := fun n => by
-    rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]
-    exact evalDigits_toDigitsCore (n + 1) n [] (by omega)
-  exact BitVec.eq_of_toNat_eq (by have := hev i.toNat; rw [h, hev] at this; exact this.symm)
+  have hev := congrArg (fun s => Nat.ofDigitChars 10 s.toList 0) h
+  simp only [Nat.toString_eq_ofList_toDigits, String.toList_ofList, Nat.ofDigitChars_ten_toDigits] at hev
+  exact BitVec.eq_of_toNat_eq hev
 
 private theorem toString_ne_baseKeys (m n : Nat) : toString m ≠ toString n ++ ".base-keys" := fun h => by
   have hdot := count_dot_toString m
@@ -295,23 +272,16 @@ private theorem splitSlash_go_two : ∀ (cs1 cs2 cur : List Char), '/' ∉ cs1 �
       List.append_assoc] using hstep.trans (splitSlash_go_two cs1 cs2 (c :: cur) (fun hm => h1 (List.Mem.tail _ hm)) h2)
 
 private theorem toString_nat_toList_nonempty (n : Nat) : (toString n).toList ≠ [] := by
-  have hcore : ∀ (fuel k : Nat) (ds : List Char), ds ≠ [] → Nat.toDigitsCore 10 fuel k ds ≠ [] := by
-    intro fuel
-    induction fuel with
-    | zero => exact fun _ _ h => h
-    | succ f ih =>
-      intro k ds _
-      unfold Nat.toDigitsCore
-      dsimp only
-      split
-      · simp
-      · exact ih (k / 10) _ (by simp)
   rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]
-  unfold Nat.toDigits Nat.toDigitsCore
-  dsimp only
-  split
-  · simp
-  · exact hcore n (n / 10) _ (by simp)
+  exact Nat.toDigits_ne_nil
+
+private theorem norm_sessionFile_partyAddress (p : Party) :
+    Arm64.normalizePath (sessionFile (partyAddress p)) = ["sessions", (partyAddress p).text] := by
+  have ht1 : toString (1 : Nat) = "1" := by
+    rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide),
+      ← Nat.one_eq_digitChar.mpr rfl]
+  simp only [sessionFile, partyAddress, Address.text, ht1]
+  cases p <;> decide
 
 private theorem toString_nat_mem_digit {n : Nat} {c : Char} (hc : c ∈ (toString n).toList) : Char.isDigit c = true := by
   rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList] at hc
@@ -408,7 +378,8 @@ private theorem filesOf_hit (pre suf : List (String × List (BitVec 8))) (p : St
     induction prefs with | nil => exact fun _ _ _ _ => rfl | cons pr ps ih =>
       intro fs hfs k hnin
       have hne : k ≠ pr := fun he => hnin (he ▸ List.Mem.head _)
-      rw [List.foldl_cons, ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hfs pr (some .dir)) _ (fun hm => hnin (List.Mem.tail _ hm)),
+      rw [List.foldl_cons, ih (fs.setEntry pr (some .dir))
+        (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hfs pr (some .dir)) _ (fun hm => hnin (List.Mem.tail _ hm)),
         LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hfs]
       simp [hne]
   have hMiss : ∀ (s : List (String × List (BitVec 8))) (fs : Arm64.FsState) (_hfs : FsTreeWf fs.tree) (k : Arm64.FsPath), IsValidFsKey k →
@@ -426,7 +397,10 @@ private theorem filesOf_hit (pre suf : List (String × List (BitVec 8))) (p : St
           let withAnc := ((Arm64.FsPath.nonEmptyPrefixes np).dropLast).foldl (fun acc pref => acc.setEntry pref (some .dir)) fs
           withAnc.setEntry np (some (.file qbs))).tree) := by
         simp only [hq_ne_nil, Bool.false_eq_true, ↓reduceIte]
-        exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hfs _) _ _
+        exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hfs
+            (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast)
+          (Arm64.normalizePath q) (some (.file qbs))
       rw [ih _ hstep_wf k hk (fun x hx => hs x (List.Mem.tail _ hx)) (fun x hx => hn x (List.Mem.tail _ hx))]
       simp only [hq_ne_nil, Bool.false_eq_true, ↓reduceIte]
       have hwfAnc := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast)
@@ -459,9 +433,12 @@ private theorem filesOf_hit (pre suf : List (String × List (BitVec 8))) (p : St
   simp only [hNotStd, ↓reduceIte]
   change fileOfEntry ((Arm64.Process.initFsState { files := _ }).files p) = _
   simp only [Arm64.FsState.files, Arm64.FsState.getEntry]
-  have hget_eq : (Arm64.Process.initFsState { files := pre ++ (p, bs) :: suf }).tree.getEntry (Arm64.normalizePath p) =
+  have hget_eq : (Arm64.Process.initFsState { files := pre ++ (p, bs) :: suf }).kernel.tree.getEntry (Arm64.normalizePath p) =
       (Arm64.Process.initFsState { files := pre ++ (p, bs) :: suf }).entries (Arm64.normalizePath p) := by
-    simp [Arm64.FsState.entries, Arm64.FsTree.entries, Arm64.FsTree.getEntry, hNE]
+    unfold Arm64.FsState.entries Arm64.FsTree.entries Arm64.FsTree.getEntry
+    cases h : Arm64.normalizePath p with
+    | nil => simp [h] at hNE
+    | cons _ _ => rfl
   rw [hget_eq, initFsState_entries { files := pre ++ (p, bs) :: suf } (Arm64.normalizePath p) hNotStd]
   change fileOfEntry ((filesFold (pre ++ (p, bs) :: suf) {}).entries (Arm64.normalizePath p)) = some bs
   have hfold_step : filesFold (pre ++ (p, bs) :: suf) {} =
@@ -475,7 +452,10 @@ private theorem filesOf_hit (pre suf : List (String × List (BitVec 8))) (p : St
   have hwfMid : FsTreeWf ((let norm := Arm64.normalizePath p; if norm.isEmpty then filesFold pre {} else
       ((Arm64.FsPath.nonEmptyPrefixes norm).dropLast.foldl (fun acc pref => acc.setEntry pref (some .dir)) (filesFold pre {})).setEntry norm (some (.file bs))).tree) := by
     simp only [hNE, Bool.false_eq_true, ↓reduceIte]
-    exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwfPre _) _ _
+    exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+      (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwfPre
+        (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+      (Arm64.normalizePath p) (some (.file bs))
   rw [hMiss suf _ hwfMid (Arm64.normalizePath p) hp hsuf hnin]
   simp only [hNE, Bool.false_eq_true, ↓reduceIte]
   rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwfPre _)]
@@ -495,8 +475,8 @@ theorem filesOf_append_encodeDir_sessionFile_eq (W : PEParams) (prefixFiles : Li
     (match st'.peerId with | some k => [(identityFile (partyAddressName st'.party.other), k.serialize)] | none => [])
   rw [show prefixFiles ++ encodeDir W st' = (prefixFiles ++ hdr) ++ (sessionFile (partyAddress st'.party.other), encodeRecordUnderExtras (fun _ => x) g) :: preKeySuffix W st' by cases hp : st'.peerId <;> simp only [encodeDir, preKeySuffix, hdr, hp, hsess, List.append_assoc, List.cons_append, List.nil_append, List.drop_succ_cons, List.drop_zero]]
   have hNormS : Arm64.normalizePath (sessionFile (partyAddress st'.party.other)) = ["sessions",
-    (partyAddress st'.party.other).text] := by
-    cases st'.party.other <;> decide
+    (partyAddress st'.party.other).text] :=
+    norm_sessionFile_partyAddress st'.party.other
   have hPre : ∀ f ∈ preKeySuffix W st', IsValidFsKey (Arm64.normalizePath f.1) ∧ 1 ≤
     keyGroupTag (Arm64.normalizePath f.1) := fun f hf => by
     unfold preKeySuffix encodeDir at hf
@@ -620,7 +600,7 @@ theorem readBackDir_append_encodeDir_full_eq (W : PEParams) (prefixFiles : List 
       exact Or.inl ⟨"registration-id", rfl, by decide⟩
     · rw [h, show Arm64.normalizePath (identityFile (partyAddressName st'.party.other)) = ["identities", partyAddressName st'.party.other] by cases st'.party.other <;> decide]
       exact Or.inr ⟨"identities", _, rfl, by decide⟩
-    · rw [h, show Arm64.normalizePath (sessionFile (partyAddress st'.party.other)) = ["sessions", (partyAddress st'.party.other).text] by cases st'.party.other <;> decide]
+    · rw [h, norm_sessionFile_partyAddress]
       exact Or.inr ⟨"sessions", _, rfl, by decide⟩
     · rw [← h, norm_signedPreKeyFile]
       exact Or.inr ⟨"signed-pre-keys", _, rfl, by decide⟩
@@ -708,6 +688,7 @@ theorem readBackDir_append_encodeDir_full_eq (W : PEParams) (prefixFiles : List 
       sessionFile (partyAddress st'.party.other)].map Arm64.normalizePath =
         [["address"], ["identity-key-pair"], ["registration-id"], ["identities", partyAddressName st'.party.other],
           ["sessions", (partyAddress st'.party.other).text]] := by
+      simp only [List.map_cons, List.map_nil, norm_sessionFile_partyAddress, List.cons.injEq, and_true]
       cases st'.party.other <;> decide
     have s0 : ([addressFile, identityKeyPairFile, registrationIdFile, identityFile (partyAddressName st'.party.other),
       sessionFile (partyAddress st'.party.other)].map Arm64.normalizePath).Nodup ∧ ∀ k ∈ [addressFile,

@@ -104,7 +104,7 @@ open _root_.SignalPqxdh.Security (authKindCounts authQueryKind samplerZeroQueryW
 open _root_.SignalPqxdh.Security.RAM (authGame cpaWire)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs renaming letV → hsLetV
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT authHybridStateTy authRespTy
-  idealAuthSessionTy idealShadowTy letV sendQTy)
+  idealAuthSessionTy idealShadowTy letV recvQTy sendQTy)
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_prod_length lawfulBitCodec_prod)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
 open Computational.Proofs.SignalPqxdh.AtomicLift (embedCtx embedTy embedVar mapComp mapExpr
@@ -118,7 +118,7 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBas
   authM5AtomicTy authM5StateTy finalizeAuthM5ClosedKC liftM5Comp1 m5CorruptB
   m5GenOpkB m5GenSpkB m5InitPrin1KeyB m5RegisterB preparedM5SendTy syncM5ShadowRespC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH (shA
-  prepareAuthM5SendHC)
+  prepareAuthM5RecvHC prepareAuthM5SendHC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa
   (aeadCpaM5_1KeyKindProg cmIncSend cpaM5BaseArmC cpaM5KindChDoneC cpaM5KindFinishC cpaM5KindInitC
   cpaM5RoArmC cpaM5RoRootArmC m5CpaChDoneLegC m5CpaChOutAtomTy m5CpaInitLegC m5CpaMetaTy
@@ -126,7 +126,7 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaH
   (aeadCpaM5_1KeyKindProgH cpaM5KindChDoneHC cpaM5KindFinishHC cpaM5KindHandlePostHC
   cpaM5KindHandlePreHC cpaM5KindInitHC cpaM5KindResumeHC cpaM5RecvArmHC cpaM5SendPostArmHC
-  cpaM5SendPreArmHC cpaM5WrapInlH m5CpaPreLegHTy m5CpaRecvClosedHC m5CpaResLegHTy
+  cpaM5SendPreArmHC cpaM5WrapInlH m5CpaPreLegHTy m5CpaRecvClosedHC m5CpaRecvHC m5CpaResLegHTy
   m5CpaResumeLegHC m5CpaSendPostClosedHC m5CpaSendPostHC m5CpaSendPreClosedHC m5CpaSendPreHC
   m5CpaShadowStHTy)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaHCost
@@ -230,8 +230,9 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt (canonSpace_lt_tw
   pqCanonHm_natWidthAt_of_ramWidthOK pqCanonLayoutOK pqCanonTSMax
   q_total_le_two_pow_192_of_ramWidthOK wireAnsPred)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalAtBase (checkHon2_at_of_fast
-  checkWp1_at_of_fast checkWp2_at_of_fast compLitsLeBI_eq_fast compLoopCaps_eq_acc)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalBase (AtT)
+  checkWp1_at_of_fast checkWp2_at_of_fast compLitsLeBI_eq_fast compLoopCaps_eq_acc
+  evalAtCompFast)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalBase (AtT checkWp1A fAtEnvOfREnv)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalHooks (checkFin_mapPrim_dom
   checkHon1_mapPrim_hon checkShort_mapPrim_short checkWp1_mapPrim_dom checkWpM_mapPrim_dom)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalLegBase (compLitsLeBI_mapPrim
@@ -398,23 +399,47 @@ private theorem cpaSt_step_keepSh {isH : Bool} {w M : ℕ} {b : QueryBudget} {k 
   cpaSt_step ⟨h1,
     sat_rshp_to_next_noM (cpaSt_props isH).2.2.2.2.2.1 (cpaSt_props isH).2.2.2.2.2.2.1 hsh⟩
 
+private theorem cpaIasShpH_le_iasShpH : RShp.le _ cpaIasShpH iasShpH = true := by krfl
+
+private theorem sat_m5Hyb_mapIas {w M N0 : ℕ} {tA tB tC tIas tM : AtT}
+    {aA : RShp tA} {aB : RShp tB} {aC : RShp tC} {nL : NatB}
+    {aIas1 aIas2 : RShp tIas} {aM : RShp tM}
+    {x : (_root_.ReductionDsl.Ty.prod (.prod tA (.prod tB (.prod tC (.list tIas)))) tM).denote}
+    (h : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ ((aA, (aB, (aC, (nL, aIas1)))), aM)) x)
+    (f : ∀ y, AbsVal.Sat pqBaseAbs w tIas (RShp.toAbsVal M 0 N0 tIas aIas1) y →
+      AbsVal.Sat pqBaseAbs w tIas (RShp.toAbsVal M 0 N0 tIas aIas2) y) :
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ ((aA, (aB, (aC, (nL, aIas2)))), aM)) x :=
+  ⟨⟨h.1.1, h.1.2.1, h.1.2.2.1, ⟨h.1.2.2.2.1, fun y hy => f y (h.1.2.2.2.2 y hy)⟩⟩, h.2⟩
+
+private theorem sat_r4_map {w M N0 : ℕ} {t1 t2 t3 t4 : AtT}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4a a4b : RShp t4}
+    {x : (_root_.ReductionDsl.Ty.prod t1 (.prod t2 (.prod t3 t4))).denote}
+    (h : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (a1, (a2, (a3, a4a)))) x)
+    (f : ∀ y, AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4a) y →
+      AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4b) y) :
+    AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (a1, (a2, (a3, a4b)))) x :=
+  ⟨h.1, h.2.1, h.2.2.1, f _ h.2.2.2⟩
+
+private theorem sat_r4_tail {w M N0 : ℕ} {t1 t2 t3 t4 : AtT}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4 : RShp t4}
+    {x : (_root_.ReductionDsl.Ty.prod t1 (.prod t2 (.prod t3 t4))).denote}
+    (h : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (a1, (a2, (a3, a4)))) x) :
+    AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4) x.2.2.2 :=
+  h.2.2.2
+
 private theorem cpaM5StH_to_m5StH0 {w N0 : ℕ} {nL : NatB} {mst : authM5AtomicTy.denote}
     (h : SatW w 0 N0 (cpaM5StShpH nL) mst) :
     SatW w 0 N0 (m5StShpH nL) mst :=
-  ⟨⟨h.1.1, h.1.2.1, h.1.2.2.1,
-    ⟨h.1.2.2.2.1, fun _ hx => sat_rshp_le (by krfl : RShp.le _ cpaIasShpH iasShpH = true)
-      (h.1.2.2.2.2 _ hx)⟩⟩, h.2⟩
+  sat_m5Hyb_mapIas h fun _ h0 =>
+    sat_r4_map h0 fun _ h1 => sat_r4_map h1 fun _ h2 => sat_r4_map h2 fun _ h3 =>
+      sat_r4_map h3 fun _ h4 => ⟨h4.1, h4.2.1, h4.2.2⟩
 
 private theorem m5StH0_to_cpaM5StH {w N0 : ℕ} {nL : NatB} {mst : authM5AtomicTy.denote}
     (h : SatW w 0 N0 (m5StShpH nL) mst) :
     SatW w 0 N0 (cpaM5StShpH nL) mst :=
-  ⟨⟨h.1.1, h.1.2.1, h.1.2.2.1,
-    ⟨h.1.2.2.2.1, fun _ hx =>
-      let z := h.1.2.2.2.2 _ hx
-      ⟨z.1, z.2.1, z.2.2.1, z.2.2.2.1, z.2.2.2.2.1, z.2.2.2.2.2.1, z.2.2.2.2.2.2.1,
-       z.2.2.2.2.2.2.2.1, z.2.2.2.2.2.2.2.2.1, z.2.2.2.2.2.2.2.2.2.1,
-       z.2.2.2.2.2.2.2.2.2.2.1, z.2.2.2.2.2.2.2.2.2.2.2.1, z.2.2.2.2.2.2.2.2.2.2.2.2.1,
-       z.2.2.2.2.2.2.2.2.2.2.2.2.2.1, z.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩⟩⟩, h.2⟩
+  sat_m5Hyb_mapIas h fun _ h0 =>
+    sat_r4_map h0 fun _ h1 => sat_r4_map h1 fun _ h2 => sat_r4_map h2 fun _ h3 =>
+      sat_r4_map h3 fun _ h4 => ⟨h4.1, h4.2.1, h4.2.2⟩
 
 private theorem sat_cpaMeta_incSend {w N0 : ℕ} {m : (embedTy m5CpaMetaTy).denote}
     (h : SatW w 0 N0 (cpaMetaShp n0N) m) :
@@ -623,9 +648,13 @@ private abbrev CpaRecvDomP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop :
     (evalCompR pqAuthPrimIface pqPrimHooksDom true (tsRecv opk)
       (.cons (((m5StShpW n0N, recvShW), idealShpW n0N)) .nil)
       (rawPrimLift1 (m5CpaRecvClosedHC S F.K_on F.K_ro opk))) = true
-private abbrev CpaRecvShortP (S : Setup) (F : AuthKindFuels) (opk : Bool) (fi : Fin 3) : Prop :=
+private def cpaRecvShLen32 : RShp authRecvQAtomicTy :=
+  (NatB.ofN, (NatB.ofN, (NatB.ofN,
+    ((b32, (b32, ((), ((.any, ()), ((), bMaxM))))), (b32, (bMaxM, bMaxM))))))
+
+private abbrev CpaRecvShort32P (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop :=
   checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true (tsRecv opk)
-    (.cons (((m5StShpW n0N, recvSh3 fi), idealShpW n0N)) .nil)
+    (.cons (((m5StShpW n0N, cpaRecvShLen32), idealShpW n0N)) .nil)
     (rawPrimLift1 (m5CpaRecvClosedHC S F.K_on F.K_ro opk))) = true
 private abbrev CpaRecvHonP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop :=
   checkHon1 (t := embedTy RSM5) (respRecvOutH S, cpaM5StShpH nNext)
@@ -642,12 +671,10 @@ private theorem cpa_recv_dom_f (S : Setup) (F : AuthKindFuels) : CpaRecvDomP S F
   checkWp1_mapPrim_dom (m5CpaRecvClosedHC S F.K_on F.K_ro false) _ _ _ _ _ _ _ (by krfl)
 private theorem cpa_recv_dom_t (S : Setup) (F : AuthKindFuels) : CpaRecvDomP S F true :=
   checkWp1_mapPrim_dom (m5CpaRecvClosedHC S F.K_on F.K_ro true) _ _ _ _ _ _ _ (by krfl)
-private theorem cpa_recv_short0 (S : Setup) (F : AuthKindFuels) (opk : Bool) : CpaRecvShortP S F opk 0 := by
-  refine checkShort_mapPrim_short (m5CpaRecvClosedHC S F.K_on F.K_ro opk) _ _ ?_; cases opk <;> krfl
-private theorem cpa_recv_short1 (S : Setup) (F : AuthKindFuels) (opk : Bool) : CpaRecvShortP S F opk 1 := by
-  refine checkShort_mapPrim_short (m5CpaRecvClosedHC S F.K_on F.K_ro opk) _ _ ?_; cases opk <;> krfl
-private theorem cpa_recv_short2 (S : Setup) (F : AuthKindFuels) (opk : Bool) : CpaRecvShortP S F opk 2 := by
-  refine checkShort_mapPrim_short (m5CpaRecvClosedHC S F.K_on F.K_ro opk) _ _ ?_; cases opk <;> krfl
+private theorem cpa_recv_short32_f (S : Setup) (F : AuthKindFuels) : CpaRecvShort32P S F false :=
+  checkShort_mapPrim_short (m5CpaRecvClosedHC S F.K_on F.K_ro false) _ _ (by krfl)
+private theorem cpa_recv_short32_t (S : Setup) (F : AuthKindFuels) : CpaRecvShort32P S F true :=
+  checkShort_mapPrim_short (m5CpaRecvClosedHC S F.K_on F.K_ro true) _ _ (by krfl)
 private theorem cpa_recv_hon_f (S : Setup) (F : AuthKindFuels) : CpaRecvHonP S F false :=
   checkHon1_mapPrim_hon (m5CpaRecvClosedHC S F.K_on F.K_ro false) _ _ _ (by krfl)
 private theorem cpa_recv_hon_t (S : Setup) (F : AuthKindFuels) : CpaRecvHonP S F true :=
@@ -661,14 +688,13 @@ private theorem cpa_recv_certs (S : Setup) (F : AuthKindFuels) (opk : Bool) {N0 
     CapsOk F (compLoopCaps pqAuthPrimIface (rawPrimLift1 c)) (tsRecv opk) ∧
     CompNatLitsOk pqAuthPrimIface N0 (AuthAtomicSmpOk N0) (rawPrimLift1 c) ∧
     TagsSmall N0 (tsRecv opk) ∧ CpaRecvDomP S F opk ∧
-    (∀ fi : Fin 3, CpaRecvShortP S F opk fi) ∧
+    CpaRecvShort32P S F opk ∧
     CpaRecvHonP S F opk ∧ CpaRecvHonShortP S F opk := by
   intro c
   refine ⟨capsOk_mapPrim_pat (S := S) c (ps := patRecv opk) ?_ ?_,
     lits_mapPrim (by omega) c ?_, tagsSmall_of_smallB (by omega) _ ?_,
     match opk with | false => cpa_recv_dom_f S F | true => cpa_recv_dom_t S F,
-    fun | ⟨0, _⟩ => cpa_recv_short0 S F opk | ⟨1, _⟩ => cpa_recv_short1 S F opk
-        | ⟨2, _⟩ => cpa_recv_short2 S F opk,
+    match opk with | false => cpa_recv_short32_f S F | true => cpa_recv_short32_t S F,
     match opk with | false => cpa_recv_hon_f S F | true => cpa_recv_hon_t S F,
     cpa_recv_honShort S F opk⟩
   all_goals cases opk <;> krfl
@@ -702,6 +728,12 @@ private theorem cpa_ro_cert (S : Setup) (F : AuthKindFuels) (isRoot : Bool) {N0 
     (hN : 2 ^ 32 ≤ N0) : CpaRoCertP S F isRoot N0 :=
   match isRoot with | false => cpa_ro_cert_f S F hN | true => cpa_ro_cert_t S F hN
 
+private theorem syncBody_eval_fast (cap : ℕ) (qry) :
+    checkWp1A (roBothAvlShpW nNext) 759800 0 0 22274000
+      (evalAtCompFast pqAuthPrimIface authAtomicSmpEval qry true (syncBodyC (I := pqAuthPrimIface) cap) tsSync
+        (fAtEnvOfREnv (.cons (((nNext, (bMaxM, (b32, (b32, b32)))),
+          ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N))) .nil))) = true := by krfl
+
 private theorem syncBody_certs (F : AuthKindFuels) {N0 : ℕ} (hN : 2 ^ 32 ≤ N0) :
     let si : RShp SyncInTy :=
       ((nNext, (bMaxM, (b32, (b32, b32)))), ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N))
@@ -720,9 +752,9 @@ private theorem syncBody_certs (F : AuthKindFuels) {N0 : ℕ} (hN : 2 ^ 32 ≤ N
      ((compLitsLeBI_eq_fast pqAuthPrimIface rfl 4096 sb).trans (by krfl)),
    tagsSmall_of_smallB (by omega) tsSync rfl,
    checkWp1_at_of_fast pqAuthPrimIface pqPrimHooksDom authAtomicSmpEval (fun _ _ => rfl)
-     sb tsSync _ (roBothAvlShpW nNext) 759800 0 0 22274000 (by krfl),
+     sb tsSync _ (roBothAvlShpW nNext) 759800 0 0 22274000 (syncBody_eval_fast F.K_cap _),
    checkWp1_at_of_fast pqAuthPrimIface pqPrimHooksHonest authAtomicSmpEval (fun _ _ => rfl)
-     sb tsSync _ (roBothAvlShpW nNext) 759800 0 0 22274000 (by krfl)⟩
+     sb tsSync _ (roBothAvlShpW nNext) 759800 0 0 22274000 (syncBody_eval_fast F.K_cap _)⟩
 
 private theorem compQPred_of_queriesIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {U : I.Tag → Prop} {p : I.Tag → Bool} (h : ∀ g, U g → p g = true)
@@ -794,6 +826,30 @@ private theorem syncBody_hon_ok {w M N0 : ℕ} {F : AuthKindFuels}
       clear * -
       omega)
 
+private theorem sat_cpaM5St_ro {isH : Bool} {w M N0 : ℕ} {mst : authM5AtomicTy.denote}
+    (h : SatW w M N0 (m5StShp isH nNext) mst) :
+    AbsVal.Sat pqBaseAbs w _
+      (RShp.toAbsVal M 0 N0 _ (nNext, (bMaxM, (b32, (b32, b32)))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ∧
+    AbsVal.Sat pqBaseAbs w _
+      (RShp.toAbsVal M 0 N0 _ (nNext, ((bMaxM, bMaxM), (b32, b32))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
+  cases isH
+  · have ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+    exact ⟨ht.1, ht.2.1⟩
+  · have ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+    exact ⟨ht.1, ht.2.1⟩
+
+private theorem sat_prod4_unpack {w M N0 : ℕ} {t1 t2 t3 t4 : AtT}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4 : RShp t4}
+    {x : (_root_.ReductionDsl.Ty.prod (.prod (.prod t1 t2) t3) t4).denote}
+    (h : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (((a1, a2), a3), a4)) x) :
+    AbsVal.Sat pqBaseAbs w t1 (RShp.toAbsVal M 0 N0 t1 a1) x.1.1.1 ∧
+    AbsVal.Sat pqBaseAbs w t2 (RShp.toAbsVal M 0 N0 t2 a2) x.1.1.2 ∧
+    AbsVal.Sat pqBaseAbs w t3 (RShp.toAbsVal M 0 N0 t3 a3) x.1.2 ∧
+    AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4) x.2 :=
+  ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
 private theorem compOkAt_syncM5 {isH : Bool} {w M N0 : ℕ} {F : AuthKindFuels}
     {A : AnsPred pqAuthPrimIface}
     {Q : ∀ g : pqAuthPrimIface.Tag, (pqAuthPrimIface.dom g).denote → Prop}
@@ -806,11 +862,9 @@ private theorem compOkAt_syncM5 {isH : Bool} {w M N0 : ℕ} {F : AuthKindFuels}
     (hroS : SatW w M N0 (roBothAvlShpW n0N) (roE.eval ρ)) :
     CompOkAt pqAuthPrimIface w A Q W (syncM5ShadowRespC F.K_cap rsmE roE) ρ
       (fun p => p.1 = (rsmE.eval ρ).1 ∧ p.2.1 = (rsmE.eval ρ).2 ∧
-        SatW w M N0 (roBothAvlShpW nNext) p.2.2) (45307800 + 44548000 * bits F.K_cap) := by
-  cases isH
-  all_goals
-    exact compOkAt_syncM5ShadowResp hSync ρ hF rsmE roE hrsmF hroF hrsmW hroW
-      hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hMst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hroS
+        SatW w M N0 (roBothAvlShpW nNext) p.2.2) (45307800 + 44548000 * bits F.K_cap) :=
+  let ⟨hRo, hRt⟩ := sat_cpaM5St_ro hMst
+  compOkAt_syncM5ShadowResp hSync ρ hF rsmE roE hrsmF hroF hrsmW hroW hRo hRt hroS
 
 private theorem compOkAt_syncRet {isH : Bool} {b : QueryBudget} {w M k : ℕ} {F : AuthKindFuels}
     {A : AnsPred pqAuthPrimIface}
@@ -922,6 +976,9 @@ private theorem compOkAt_cpaBaseArm {w : ℕ} {A : AnsPred pqAuthPrimIface}
       dsimp only at h2
       subst h2
       exact h1) le_rfl
+
+section IrredCpaSendRecv1
+attribute [local irreducible] m5CpaSendPostClosedHC m5CpaSendPreClosedHC m5CpaRecvClosedHC
 
 private theorem compOkAt_cpaSendPost {isH : Bool} {S : Setup} {b : QueryBudget} {w M k : ℕ}
     {opk : Bool} {A : AnsPred pqAuthPrimIface}
@@ -1051,6 +1108,8 @@ private theorem compOkAt_cpaRecv {isH : Bool} {S : Setup} {b : QueryBudget} {w M
           (hR _ htv.1.1) htv.1.2 hSM.1.1.2
           (sat_rshp_to_next_noM (cpaSt_props isH).2.2.2.1 (cpaSt_props isH).2.2.2.2.1 hSM.1.2) htv.2)
         fun _ _ hp => compOkAt_ret ⟨trivial, ⟨trivial, trivial⟩⟩ hp (by rfl)
+
+end IrredCpaSendRecv1
 
 private theorem cpa_sendQ_len_le {S : Setup} {n : ℕ} {t : AuthQuery S}
     (hq : ((authGame S).encQ t).length ≤ n) :
@@ -1285,6 +1344,35 @@ private theorem cpa_cd_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
     (cpa_inRange_all S b).2.2.1 (cpa_ops_all S b).chDone hF0 hRaw
     (compQFit_of_noQueriesB (aeadCpaM5_1KeyKindProgH S b).chDone cpa_cd_noQ (.cons s (.cons c₀ .nil)))
 
+private theorem cpa_res_caps_eq :
+    compLoopCapsPqAcc pqPrimIface m5CpaResumeLegHC [] = [] := by krfl
+private theorem cpa_res_lits_eq :
+    compLitsLeBPqFast pqPrimIface (psampLitsLeBFast 4096) 4096 m5CpaResumeLegHC = true := by krfl
+private theorem cpa_oyDom_capsOk :
+    RShp.capsOk (.opt (PB authMaxWireLen)) (.any, bC 145636) = true := by krfl
+private theorem cpa_oyHon_capsOk :
+    RShp.capsOk (.opt (PB authMaxWireLen)) (.any, LinB.mk 24 1) = true := by krfl
+private abbrev cpaResInShpD : RShp (embedTy (.prod (.prod (.prod authM5StateTy m5CpaMetaTy)
+    (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))) idealShadowTy)) :=
+  ((((m5StShpW n0N, cpaMetaShp n0N), (cpaPayShp false n0N, (.any, bC 145636))), idealShpW n0N))
+private abbrev cpaResInShpH : RShp (embedTy (.prod (.prod (.prod authM5StateTy m5CpaMetaTy)
+    (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))) idealShadowTy)) :=
+  ((((cpaM5StShpH n0N, cpaMetaShp n0N), (cpaPayShp true n0N, (.any, LinB.mk 24 1))), cpaIdealShpH n0N))
+private theorem cpa_res_eval_dom (S : Setup) :
+    checkWpM (cpaResShp false S) 200000000 10 0 0 0
+      (evalCompR pqAuthPrimIface pqPrimHooksDom true [] (.cons cpaResInShpD .nil)
+        (rawPrimLift1 m5CpaResumeLegHC)) = true :=
+  checkWpM_mapPrim_dom m5CpaResumeLegHC [] cpaResInShpD (cpaResShp false S) 200000000 10 0 0 0 (by krfl)
+private theorem cpa_res_eval_short :
+    checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true [] (.cons cpaResInShpD .nil)
+      (rawPrimLift1 m5CpaResumeLegHC)) = true :=
+  checkShort_mapPrim_short m5CpaResumeLegHC [] cpaResInShpD (by krfl)
+private theorem cpa_res_eval_hon (S : Setup) :
+    checkHon1 (cpaResShp true S)
+      (evalCompR pqAuthPrimIface pqPrimHooksHonest true [] (.cons cpaResInShpH .nil)
+        (rawPrimLift1 m5CpaResumeLegHC)) = true :=
+  checkHon1_mapPrim_hon m5CpaResumeLegHC [] cpaResInShpH (cpaResShp true S) (by krfl)
+
 private theorem cpa_res_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
     (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 1)
     (pv : m5CpaPayloadAtomTy.denote) (s : m5CpaShadowStHTy.denote) (y : Option Bytes) :
@@ -1310,8 +1398,8 @@ private theorem cpa_res_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
     (reSampC (pqBaseSampFn w hw0) (canonAuthPrimC tightWidths (aeadCpaM5_1KeyKindProgH S b).resume)) _ _ _) ∧ _
   have hn : n ≤ 2 ^ 20 := hs.2.2.1
   have hN := authN0_ge32 b k
-  have hCaps := capsOk_mapPrim_raw (F := FK S b) m5CpaResumeLegHC [] (by krfl)
-  have hLits := lits_mapPrim (N0 := authN0 b k) (by omega) m5CpaResumeLegHC (by krfl)
+  have hCaps := capsOk_mapPrim_raw (F := FK S b) m5CpaResumeLegHC [] cpa_res_caps_eq
+  have hLits := lits_mapPrim (N0 := authN0 b k) (by clear * - hN; omega) m5CpaResumeLegHC cpa_res_lits_eq
   have hMkF0 : ∀ {isH : Bool} {M : ℕ} {oyShp : RShp (.opt (PB authMaxWireLen))},
       RegimeCtx w M (authN0 b k) (FK S b) → RShp.capsOk _ oyShp = true →
       SatW w M (authN0 b k) (cpaSt isH n0N) s → SatW w M (authN0 b k) (cpaPayShp isH n0N) pv →
@@ -1324,45 +1412,47 @@ private theorem cpa_res_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
        valFitsW_of_sat_rshp hCtx hOyC hOy, trivial⟩
   constructor
   · intro hS hPv hy
-    have hM : n / 9 ≤ 116508 := by omega
-    have hCtx := auth_ctx hs (M := n / 9) (k := k) (by omega) (hk.trans (Nat.le_succ _))
+    have hM : n / 9 ≤ 116508 := by clear * - hn; omega
+    have hCtx := auth_ctx hs (M := n / 9) (k := k) (by clear * - hM; omega) (hk.trans (Nat.le_succ _))
     have hSM := sat_rshp_mono_noM (M2 := n / 9) (cpaSt_props false).2.1 le_rfl hS
+    have ⟨hSM1, hSM2, hSM3, hSM4⟩ := sat_prod4_unpack hSM
     have hOy := cpa_optCt_dom_sat (w := w) (M := n / 9) (N0 := authN0 b k) hn hy
-    have hF0 := hMkF0 hCtx (by krfl) hSM hPv hOy
-    let inShpD : RShp (embedTy (.prod (.prod (.prod authM5StateTy m5CpaMetaTy)
-        (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))) idealShadowTy)) :=
-      ((((m5StShpW n0N, cpaMetaShp n0N), (cpaPayShp false n0N, (.any, bC 145636))), idealShpW n0N))
-    let wRes := 200000000 + 10 * (n / 9)
-    have hCoreD := cert_prim_domM hCtx hM
-      (checkWpM_mapPrim_dom m5CpaResumeLegHC [] inShpD (cpaResShp false S) 200000000 10 0 0 0 (by krfl))
-      hCaps trivial hLits (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil)
+    have hF0 := hMkF0 hCtx cpa_oyDom_capsOk hSM hPv hOy
+    have hFenv : EnvFitsW w sEnc (.cons (t := embedTy
+        (((_root_.ReductionDsl.Ty.prod authM5StateTy m5CpaMetaTy).prod
+          (_root_.ReductionDsl.Ty.prod m5CpaPayloadTy
+            (_root_.SignalPqxdh.LegacyCosted.B authMaxWireLen).opt)).prod idealShadowTy))
+        (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil) :=
       ⟨⟨⟨⟨hF0.1.1.1.1, hF0.1.1.2⟩, ⟨hF0.2.1, hF0.2.2.1⟩⟩, hF0.1.2⟩, trivial⟩
-      ⟨⟨⟨⟨hSM.1.1.1, hSM.1.2⟩, ⟨hPv, hOy⟩⟩, hSM.2⟩, trivial⟩
-      (cap := wRes) (fun _ h => h) (by
-        dsimp only [wRes]
-        omega)
+    have hSenv : AbsEnv.Sat pqBaseAbs w (REnv.toAbsEnv (n / 9) 0 (authN0 b k)
+        (.cons cpaResInShpD .nil))
+        (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil) :=
+      ⟨⟨⟨⟨hSM1, hSM3⟩, ⟨hPv, hOy⟩⟩, hSM4⟩, trivial⟩
+    let wRes := 200000000 + 10 * (n / 9)
+    have hCoreD := cert_prim_domM hCtx hM (cpa_res_eval_dom S)
+      hCaps trivial hLits (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil) hFenv hSenv
+      (cap := wRes) (fun _ h => h) (by dsimp only [wRes]; clear * -; omega)
     have hRaw : DomOk w (aeadCpaM5_1KeyKindProgH S b).resume (.cons s (.cons pv (.cons y .nil)))
         (fun v => SatW w (n / 9) (authN0 b k) respOnOutW v.1 ∧
           SatW w 0 (authN0 b (k + 1)) (cpaSt false n0N) v.2) (authM5CpaXR n) :=
       compOkAt_mono (compOkAt_cpaRes hF0 hCoreD fun _ hz =>
-        ⟨hz.1.1.1, cpaSt_step_keepRo hz.1.1.2 hSM.1.1.2 hz.1.2 hz.2⟩)
+        let ⟨hz1, hz2, hz3, hz4⟩ := sat_prod4_unpack hz
+        ⟨hz1, cpaSt_step_keepRo hz2 hSM2 hz3 hz4⟩)
         (fun _ h => h) (by
           unfold authM5CpaXR
           have := authNIO_ge_n n
           clear * - this hM
           omega)
-    obtain ⟨_, hShortQ⟩ := cpa_short_ok hCtx hM
-      (checkShort_mapPrim_short m5CpaResumeLegHC [] inShpD (by krfl)) hCaps trivial hLits
-      (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil)
-      ⟨⟨⟨⟨hF0.1.1.1.1, hF0.1.1.2⟩, ⟨hF0.2.1, hF0.2.2.1⟩⟩, hF0.1.2⟩, trivial⟩
-      ⟨⟨⟨⟨hSM.1.1.1, hSM.1.2⟩, ⟨hPv, hOy⟩⟩, hSM.2⟩, trivial⟩
+    obtain ⟨_, hShortQ⟩ := cpa_short_ok hCtx hM cpa_res_eval_short hCaps trivial hLits
+      (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil) hFenv hSenv
     exact prim_reSamp_dom_short hs (aeadCpaM5_1KeyKindProgH S b).resume
       (.cons s (.cons pv (.cons y .nil))) (cpa_inRange_all S b).2.2.2.1 (cpa_ops_all S b).resume
       hF0 hRaw (compOkAt_cpaRes hF0 hShortQ (Pout := fun _ => True) fun _ _ => trivial).2.2.1
   · intro M ch t hM' ht hch0 hch1 hSH hPvH hyH
     refine gsupp_canonAuthPrimC_reSamp_honest hw0 _ (cpa_inRange_all S b).2.2.2.1 ?_
-    have hCtxH := auth_ctx hs (M := M) (k := k) (by omega) (hk.trans (Nat.le_succ _))
+    have hCtxH := auth_ctx hs (M := M) (k := k) (by clear * - hM'; omega) (hk.trans (Nat.le_succ _))
     have hSHM := sat_rshp_mono_noM (M2 := M) (cpaSt_props true).2.1 le_rfl hSH
+    have ⟨hSH1, hSH2, hSH3, hSH4⟩ := sat_prod4_unpack hSHM
     have hOyH : SatW w M (authN0 b k) (t := .opt (PB authMaxWireLen)) (.any, LinB.mk 24 1) y := by
       cases y with
       | none => trivial
@@ -1370,19 +1460,17 @@ private theorem cpa_res_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
           have hct := hyH ct rfl
           exact sat_pbDom (w := w) (by
             dsimp [LinB.eval]
+            clear * - hct hch0 hch1
             omega)
-    have hF0 := hMkF0 hCtxH (by krfl) hSHM hPvH hOyH
-    let inShpH : RShp (embedTy (.prod (.prod (.prod authM5StateTy m5CpaMetaTy)
-        (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))) idealShadowTy)) :=
-      ((((cpaM5StShpH n0N, cpaMetaShp n0N), (cpaPayShp true n0N, (.any, LinB.mk 24 1))), cpaIdealShpH n0N))
-    obtain ⟨_, hCoreH⟩ := cert_prim_hon1 hCtxH
-      (checkHon1_mapPrim_hon m5CpaResumeLegHC [] inShpH (cpaResShp true S) (by krfl))
+    have hF0 := hMkF0 hCtxH cpa_oyHon_capsOk hSHM hPvH hOyH
+    obtain ⟨_, hCoreH⟩ := cert_prim_hon1 hCtxH (cpa_res_eval_hon S)
       hCaps trivial hLits (.cons (((s.1.1.1, s.1.2), (pv, y)), s.2) .nil)
       ⟨⟨⟨⟨hF0.1.1.1.1, hF0.1.1.2⟩, ⟨hF0.2.1, hF0.2.2.1⟩⟩, hF0.1.2⟩, trivial⟩
-      ⟨⟨⟨⟨hSHM.1.1.1, hSHM.1.2⟩, ⟨hPvH, hOyH⟩⟩, hSHM.2⟩, trivial⟩
+      ⟨⟨⟨⟨hSH1, hSH3⟩, ⟨hPvH, hOyH⟩⟩, hSH4⟩, trivial⟩
     exact (compOkAt_cpaRes hF0 hCoreH fun _ hz =>
-      ⟨respSendOutH_to_respFitR ht hz.1.1.1,
-       cpaSt_step_keepRo hz.1.1.2 hSHM.1.1.2 hz.1.2 hz.2⟩).2.1
+      let ⟨hz1, hz2, hz3, hz4⟩ := sat_prod4_unpack hz
+      ⟨respSendOutH_to_respFitR ht hz1,
+       cpaSt_step_keepRo hz2 hSH2 hz3 hz4⟩).2.1
 
 end IrredCpaInitRes
 
@@ -1405,7 +1493,7 @@ private theorem cpa_fin_all {S : Setup} {b : QueryBudget} {w n k : ℕ}
   have hN := authN0_ge32 b k
   have hFs : ValFitsW w sEnc m5CpaShadowStHTy s := valFitsW_of_sat_rshp hCtx (cpaSt_props false).1 hS
   have hFy : ValFitsW w sEnc (.opt (PB authMaxWireLen)) y :=
-    valFitsW_of_sat_rshp hCtx (by krfl)
+    valFitsW_of_sat_rshp hCtx cpa_oyDom_capsOk
       (cpa_optCt_dom_sat (w := w) (M := 0) (N0 := authN0 b k) hs.2.2.1 hy)
   let ρ1 : Env [m5CpaShadowStTy, (.bool : AtT), (.opt (PB authMaxWireLen) : AtT)] :=
     .cons s.1 (.cons c₀ (.cons y .nil))
@@ -1565,6 +1653,106 @@ private abbrev CpaHonP2 (S : Setup) (b : QueryBudget) (w n k : ℕ) (t : AuthQue
     SatW w M (authN0 b (k + 1)) (cpaPayShp true n0N) u.2.1 ∧
     SatW w 0 (authN0 b (k + 1)) (cpaSt true n0N) u.2.2
 
+private def CpaDetPure {Γ : List AtT} {t : AtT}
+    (c : Comp pqAtomicOps pqAuthPrimIface Γ t) (ρ : Env Γ) (v : t.denote) : Prop :=
+  (∀ A Q, compQFit A Q c ρ) ∧ wireEval c ρ = pure v
+
+private theorem cpaDet_ret {Γ a} (e : Expr pqxdhOps Γ a) (ρ : Env (embedCtx Γ)) :
+    CpaDetPure (mapComp tlAuthPrim (.ret e)) ρ ((mapExpr e).eval ρ) :=
+  ⟨fun _ _ => trivial, rfl⟩
+
+private theorem cpaDet_letV {Γ a b} (e : Expr pqxdhOps Γ b)
+    (k : Var (b :: Γ) b → Comp pqxdhOps pqPrimIface (b :: Γ) a) (ρ : Env (embedCtx Γ)) (v : (embedTy a).denote)
+    (h : CpaDetPure (mapComp tlAuthPrim (k .zero)) (.cons ((mapExpr e).eval ρ) ρ) v) :
+    CpaDetPure (mapComp tlAuthPrim (letV e k)) ρ v :=
+  ⟨fun A Q => ⟨trivial, fun _ hx => (mem_gsupp_pure hx).symm ▸ h.1 A Q⟩,
+   by change pure ((mapExpr e).eval ρ) >>= _ = pure v; rw [pure_bind]; exact h.2⟩
+
+private theorem cpaDet_iteT {Γ a} (b : Expr pqxdhOps Γ .bool) (c d : Comp pqxdhOps pqPrimIface Γ a)
+    (ρ : Env (embedCtx Γ)) (v : (embedTy a).denote)
+    (hb : (mapExpr b).eval ρ = true) (hc : CpaDetPure (mapComp tlAuthPrim c) ρ v) :
+    CpaDetPure (mapComp tlAuthPrim (.ite b c d)) ρ v :=
+  ⟨fun A Q => by dsimp only [mapComp, compQFit]; rw [hb]; exact hc.1 A Q,
+   by dsimp only [mapComp, wireEval]; rw [hb]; exact hc.2⟩
+
+private theorem compQFit_bind_let {Γ a b} {A : AnsPred pqAuthPrimIface}
+    {Q : ∀ g : pqAuthPrimIface.Tag, (pqAuthPrimIface.dom g).denote → Prop}
+    {e : Expr pqAtomicOps Γ a} {k : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) b} {ρ : Env Γ}
+    (hk : compQFit A Q k (.cons (e.eval ρ) ρ)) :
+    compQFit A Q (.bind (.ret e) k) ρ :=
+  ⟨trivial, fun _ hx => (mem_gsupp_pure hx).symm ▸ hk⟩
+
+private theorem compQFit_bind_det {Γ a b} {A : AnsPred pqAuthPrimIface}
+    {Q : ∀ g : pqAuthPrimIface.Tag, (pqAuthPrimIface.dom g).denote → Prop}
+    {c : Comp pqAtomicOps pqAuthPrimIface Γ a} {k : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) b}
+    {ρ : Env Γ} {v : a.denote} (hc : CpaDetPure c ρ v) (hk : compQFit A Q k (.cons v ρ)) :
+    compQFit A Q (.bind c k) ρ :=
+  ⟨hc.1 A Q, fun _ hx => by rw [hc.2] at hx; exact (mem_gsupp_pure hx).symm ▸ hk⟩
+
+private theorem cpa_prepRecv_early_ne32 (S : Setup) (K_on : ℕ) (opk : Bool)
+    {Γ₁ Γ₂ Γ₃ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
+    (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
+    (ρ : Env (embedCtx Δ))
+    (hne : ¬((ρ.get (embedVar (Ext.wk x))).2.2.2.1.1.length = 32 ∧
+      (ρ.get (embedVar (Ext.wk x))).2.2.2.1.2.1.length = 32 ∧
+      (ρ.get (embedVar (Ext.wk x))).2.2.2.2.1.length = 32)) :
+    CpaDetPure (mapComp tlAuthPrim (prepareAuthM5RecvHC false S K_on opk mst x sh)) ρ none := by
+  have hFalse : ∀ (b1 b2 b3 : Bool) (h1 h2 e1 : Bytes),
+      ¬(h1.length = 32 ∧ h2.length = 32 ∧ e1.length = 32) →
+      (!(((((b1 && b2) && b3) && decide (h1.length = 32)) && decide (h2.length = 32)) &&
+        decide (e1.length = 32))) = true := by
+    intro _ _ _ h1 h2 e1 h
+    by_cases c1 : h1.length = 32
+    · by_cases c2 : h2.length = 32
+      · simp [decide_eq_false (fun c3 => h ⟨c1, c2, c3⟩)]
+      · simp [decide_eq_false c2]
+    · simp [decide_eq_false c1]
+  unfold prepareAuthM5RecvHC
+  refine cpaDet_letV _ _ _ _ (cpaDet_letV _ _ _ _ ?_)
+  rw [ite_eq_right Bool.false_ne_true]
+  dsimp only [id]
+  exact cpaDet_letV _ _ _ _ (cpaDet_letV _ _ _ _ (cpaDet_letV _ _ _ _
+    (cpaDet_iteT _ _ _ _ _ (hFalse _ _ _ _ _ _ hne) (cpaDet_ret _ _))))
+
+section CpaRecvEarly
+attribute [local irreducible] prepareAuthM5RecvHC
+
+private theorem cpa_recv_ne32_qfit (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
+    (mst : authM5AtomicTy.denote) (xv : authRecvQAtomicTy.denote) (sh : shA.denote)
+    (hne : ¬(xv.2.2.2.1.1.length = 32 ∧ xv.2.2.2.1.2.1.length = 32 ∧ xv.2.2.2.2.1.length = 32)) :
+    compQFit pqPrimShortRawAns AuthPTagDomQ (rawPrimLift1 (m5CpaRecvClosedHC S K_on K_ro opk))
+      (.cons ((mst, xv), sh) .nil) := by
+  unfold rawPrimLift1 m5CpaRecvClosedHC m5CpaRecvHC
+  iterate 3 refine compQFit_bind_let ?_
+  let ρ3 : Env (embedCtx [idealShadowTy, recvQTy, authM5StateTy,
+      (_root_.ReductionDsl.Ty.prod authM5StateTy recvQTy).prod idealShadowTy]) :=
+    .cons sh (.cons xv (.cons mst (.cons ((mst, xv), sh) .nil)))
+  change compQFit _ _ _ ρ3
+  exact compQFit_bind_det (cpa_prepRecv_early_ne32 S K_on opk
+    (Γ₁ := [authM5StateTy, (_root_.ReductionDsl.Ty.prod authM5StateTy recvQTy).prod idealShadowTy])
+    (Γ₂ := [recvQTy, authM5StateTy, (_root_.ReductionDsl.Ty.prod authM5StateTy recvQTy).prod idealShadowTy])
+    (Γ₃ := [idealShadowTy, recvQTy, authM5StateTy, (_root_.ReductionDsl.Ty.prod authM5StateTy recvQTy).prod idealShadowTy])
+    (Δ := [idealShadowTy, recvQTy, authM5StateTy, (_root_.ReductionDsl.Ty.prod authM5StateTy recvQTy).prod idealShadowTy])
+    .zero .zero .zero ρ3 hne) trivial
+end CpaRecvEarly
+
+private theorem cpaRecvShLen32_sat {w M N0 : ℕ} {xv : authRecvQAtomicTy.denote}
+    (hxw : SatW w M N0 recvShW xv)
+    (h32 : xv.2.2.2.1.1.length = 32 ∧ xv.2.2.2.1.2.1.length = 32 ∧ xv.2.2.2.2.1.length = 32) :
+    SatW w M N0 cpaRecvShLen32 xv :=
+  ⟨hxw.1, hxw.2.1, hxw.2.2.1,
+   ⟨⟨sat_pbDom (w := w) (by dsimp only [b32, bC, LinB.const, LinB.eval]; clear * - h32; omega),
+     sat_pbDom (w := w) (by dsimp only [b32, bC, LinB.const, LinB.eval]; clear * - h32; omega),
+     hxw.2.2.2.1.2.2⟩,
+    sat_pbDom (w := w) (by dsimp only [b32, bC, LinB.const, LinB.eval]; clear * - h32; omega),
+    hxw.2.2.2.2.2⟩⟩
+
+private theorem recvSh3_le_recvShW (i : Fin 3) : RShp.le _ (recvSh3 i) recvShW = true := by
+  fin_cases i <;> krfl
+
+section IrredCpaSendRecv2
+attribute [local irreducible] m5CpaSendPostClosedHC m5CpaSendPreClosedHC m5CpaRecvClosedHC
+
 private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ}
     {s : m5CpaShadowStHTy.denote} {t : AuthQuery S} (C : CpaCtx false S b w n k s t)
     (hq1 : 1 ≤ b.q_total) (opk : Bool) (xv : authSendQAtomicTy.denote)
@@ -1580,8 +1768,8 @@ private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ
       compQFit pqPrimShortRawAns AuthPTagDomQ (cpaM5SendPreArmHC S F opk) ρ) := by
   intro F ρ
   have hn : n ≤ 2 ^ 20 := C.1.2.2.1
-  have hM : n / 9 ≤ 116508 := by omega
-  have hCtx := cpaCtx_ctx C (M := n / 9) (by omega)
+  have hM : n / 9 ≤ 116508 := by clear * - hn; omega
+  have hCtx := cpaCtx_ctx C (M := n / 9) (by clear * - hM; omega)
   have hN := authN0_ge32 b k
   have hFv : ValFitsW w sEnc authSendQAtomicTy xv := by
     have hq := cpaCtx_hFq C
@@ -1601,10 +1789,10 @@ private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ
     sat_pbDom (w := w) (by
       have h1 : _ ≤ linOfM.eval (n / 9) := hm.1
       dsimp [linOfM, LinB.eval, bMaxM, bC, LinB.const] at h1 ⊢
-      omega)
+      clear * - h1 hM; omega)
   have hxvW : SatW w (n / 9) (authN0 b k) sendShW xv :=
     ⟨hxvM.1, hxvM.2.1, hxvM.2.2.1, hMtoW _ hxvM.2.2.2.1, hMtoW _ hxvM.2.2.2.2⟩
-  have hSm := tagsSmall_of_smallB (N0 := authN0 b k) (by omega) tsSend rfl
+  have hSm := tagsSmall_of_smallB (N0 := authN0 b k) (by clear * - hN; omega) tsSend rfl
   obtain ⟨⟨hPreC, hPreL, hPreD, hPreS, _⟩, ⟨hPostC, hPostL, hPostD, hPostS, _⟩⟩ :=
     cpa_send_certs S F opk hN
   have hSM := cpaCtx_hSM C (M := n / 9)
@@ -1626,14 +1814,12 @@ private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ
         (syncBody_dom_ok hCtx hN hM)
         (cert_prim_dom1 hCtx hM hPostD hPostC hSm hPostL _ hEnvF
           ⟨⟨⟨⟨hSM.1.1.1, hSM.1.2⟩, hxvW⟩, hSM.2⟩, trivial⟩ (cap := wPost) (fun _ h => h) (by
-            dsimp only [wPost, F, FK]
-            omega))
+            dsimp only [wPost, F, FK]; clear * -; omega))
         hR)
       (fun _ h => h)
       (cpa_onCap_le hk0 hq1 (c0 := 3955307800) (cM := 0) (cOn := 140000000) (cRo := 230000)
         (cCap := 44548000) (by
-          dsimp only [wPost, F]
-          omega) (by decide) (by decide) (by decide) (by decide) (by decide))
+          dsimp only [wPost, F]; clear * -; omega) (by decide) (by decide) (by decide) (by decide) (by decide))
   have hPostShort : compQFit pqPrimShortRawAns AuthPTagDomQ (cpaM5SendPostArmHC S F opk) ρ :=
     compQFit_shadowBindC_sync _ _ xv s _
       (compQFit_liftM5Comp1 (m5CpaSendPostClosedHC S F.K_on F.K_ro opk) _
@@ -1647,8 +1833,7 @@ private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ
         (syncBody_dom_ok hCtx hN hM)
         (cert_prim_domM hCtx hM hPreD hPreC hSm hPreL _ hEnvF
           ⟨⟨⟨⟨hSM.1.1.1, hSM.1.2⟩, hxvM⟩, hSM.2⟩, trivial⟩ (cap := wPre) (fun _ h => h) (by
-            dsimp only [wPre, F, FK]
-            omega))
+            dsimp only [wPre, F, FK]; clear * -; omega))
         hR
         (fun ch pv hch hpv =>
           let ⟨hc1, hc2⟩ := cpa_cpaChOutW_props rfl hn hch
@@ -1657,8 +1842,7 @@ private theorem cpa_sendBoth_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ
       (fun _ h => h)
       (cpa_onCap_le hk0 hq1 (c0 := 3905307800) (cM := 500) (cOn := 140000000) (cRo := 230000)
         (cCap := 44548000) (by
-          dsimp only [wPre, F]
-          omega) (by decide) (by decide) (by decide) (by decide) (by decide))
+          dsimp only [wPre, F]; clear * -; omega) (by decide) (by decide) (by decide) (by decide) (by decide))
   have hPreShort : compQFit pqPrimShortRawAns AuthPTagDomQ (cpaM5SendPreArmHC S F opk) ρ := by
     unfold cpaM5SendPreArmHC
     refine ⟨compQFit_liftM5Comp1 (m5CpaSendPreClosedHC S F.K_on F.K_ro opk) _
@@ -1680,15 +1864,13 @@ private theorem cpa_recv_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ}
     compQFit pqPrimShortRawAns AuthPTagDomQ (cpaM5RecvArmHC S F opk) ρ := by
   intro F ρ
   have hn : n ≤ 2 ^ 20 := C.1.2.2.1
-  have hM : n / 9 ≤ 116508 := by omega
-  have hCtx := cpaCtx_ctx C (M := n / 9) (by omega)
+  have hM : n / 9 ≤ 116508 := by clear * - hn; omega
+  have hCtx := cpaCtx_ctx C (M := n / 9) (by clear * - hM; omega)
   have hN := authN0_ge32 b k
   have hFs := cpaCtx_hFs C
   have hSM := cpaCtx_hSM C (M := n / 9)
   have hF0 : EnvFitsW w sEnc ρ := ⟨hFv, cpaCtx_hF C⟩
-  have hxw : SatW w (n / 9) (authN0 b k) recvShW xv := by
-    fin_cases i
-    all_goals exact sat_rshp_le (by krfl) hx3
+  have hxw : SatW w (n / 9) (authN0 b k) recvShW xv := sat_rshp_le (recvSh3_le_recvShW i) hx3
   obtain ⟨hCaps, hLits, hSm, hEvD, hEvS, _, _⟩ := cpa_recv_certs S F opk hN
   let w1 := 2600000000 + 900000000 * F.K_on + 200000 * F.K_ro
   have hDom : DomOk w (cpaM5RecvArmHC S F opk) ρ (CpaDomP1 S b w n k t) (CpaDomCap S b n t) :=
@@ -1699,25 +1881,27 @@ private theorem cpa_recv_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ}
         hF0 hSM (syncBody_dom_ok hCtx hN hM)
         (cert_prim_dom1 hCtx hM hEvD hCaps hSm hLits (.cons ((s.1.1.1, xv), s.2) .nil)
           ⟨⟨⟨hFs.1.1.1, hFv⟩, hFs.2⟩, trivial⟩ ⟨⟨⟨hSM.1.1.1, hxw⟩, hSM.2⟩, trivial⟩ (cap := w1)
-          (fun _ h => h) (by
-            dsimp only [w1, F, FK]
-            omega))
+          (fun _ h => h) (by dsimp only [w1, F, FK]; clear * -; omega))
         (fun _ h => by
           simp only [hk0, ↓reduceIte]
           exact h))
       (fun _ h => h)
       (cpa_onCap_le hk0 hq1 (c0 := 2645307800) (cM := 0) (cOn := 900000000) (cRo := 200000)
-        (cCap := 44548000) (by
-          dsimp only [w1, F]
-          omega) (by decide) (by decide) (by decide) (by decide) (by decide))
+        (cCap := 44548000) (by dsimp only [w1, F]; clear * -; omega)
+        (by decide) (by decide) (by decide) (by decide) (by decide))
   have hShort : compQFit pqPrimShortRawAns AuthPTagDomQ (cpaM5RecvArmHC S F opk) ρ :=
     compQFit_shadowBindC_sync _ _ xv s _
-      ⟨compQFit_liftM5Comp1 (m5CpaRecvClosedHC S F.K_on F.K_ro opk) _
-        (cert_prim_short hCtx hM (hEvS i) hCaps hSm hLits (.cons ((s.1.1.1, xv), s.2) .nil)
-          ⟨⟨⟨hFs.1.1.1, hFv⟩, hFs.2⟩, trivial⟩ ⟨⟨⟨hSM.1.1.1, hx3⟩, hSM.2⟩, trivial⟩),
+      ⟨compQFit_liftM5Comp1 (m5CpaRecvClosedHC S F.K_on F.K_ro opk) _ (by
+          by_cases h32 : xv.2.2.2.1.1.length = 32 ∧ xv.2.2.2.1.2.1.length = 32 ∧ xv.2.2.2.2.1.length = 32
+          · exact cert_prim_short hCtx hM hEvS hCaps hSm hLits (.cons ((s.1.1.1, xv), s.2) .nil)
+              ⟨⟨⟨hFs.1.1.1, hFv⟩, hFs.2⟩, trivial⟩
+              ⟨⟨⟨hSM.1.1.1, cpaRecvShLen32_sat hxw h32⟩, hSM.2⟩, trivial⟩
+          · exact cpa_recv_ne32_qfit S F.K_on F.K_ro opk s.1.1.1 xv s.2 h32),
        fun _ _ => trivial⟩
       fun _ => ⟨compQFit_syncM5ShadowResp _ (syncBody_noQ _) _ _ _, fun _ _ => trivial⟩
   exact ⟨hDom, hShort⟩
+
+end IrredCpaSendRecv2
 
 private theorem cpa_baseArm_domShort {S : Setup} {b : QueryBudget} {w n k : ℕ}
     {s : m5CpaShadowStHTy.denote} {t : AuthQuery S} (C : CpaCtx false S b w n k s t)
@@ -2339,10 +2523,10 @@ private theorem cpa_sendBoth_hon {S : Setup} {b : QueryBudget} {w n k : ℕ}
       · exact ⟨(hlen.2 _ _ _ _ _ rfl).1, Or.inr ⟨u', i, bu, m0, m1, rfl, rfl, hmEq.symm⟩,
           authQuerySendShpH_sat (w := w) (M := m0.length) (idx := 0) C.1.2.2.2.1 hN hn _
             (Or.inr ⟨u', i, bu, m0, m1, rfl, le_rfl, hmEq.ge⟩) C.2.2.1⟩
-    have hM17 : m0.length ≤ 116508 := by omega
-    have hCtx := cpaCtx_ctx C (M := m0.length) (by omega)
+    have hM17 : m0.length ≤ 116508 := by clear * - hM hn; omega
+    have hCtx := cpaCtx_ctx C (M := m0.length) (by clear * - hM17; omega)
     have hSM := cpaCtx_hSM C (M := m0.length)
-    have hSm := tagsSmall_of_smallB (N0 := authN0 b k) (by omega) tsSend rfl
+    have hSm := tagsSmall_of_smallB (N0 := authN0 b k) (by clear * - hN; omega) tsSend rfl
     obtain ⟨⟨hPreC, hPreL, _, _, hPreH⟩, ⟨hPostC, hPostL, _, _, hPostH⟩⟩ := cpa_send_certs S F opk hN
     have hEnvF : EnvFitsW w sEnc
         (.cons (t := embedTy (.prod (.prod (.prod authM5StateTy m5CpaMetaTy) sendQTy) idealShadowTy))
@@ -2362,12 +2546,13 @@ private theorem cpa_sendBoth_hon {S : Setup} {b : QueryBudget} {w n k : ℕ}
           have hc0 : ch.2.1.length ≤ m0.length := by
             have h0 : ch.2.1.length ≤ linOfM.eval m0.length := hch.2.1.1
             simp only [linOfM, LinB.eval] at h0
-            omega
+            clear * - h0; omega
           have hc1 : ch.2.2.length ≤ m0.length := by
             have h1 : ch.2.2.length ≤ linOfM.eval m0.length := hch.2.2.1
             simp only [linOfM, LinB.eval] at h1
-            omega
-          exact ⟨⟨show 9 * ch.2.1.length ≤ n by omega, show 9 * ch.2.2.length ≤ n by omega⟩,
+            clear * - h1; omega
+          exact ⟨⟨show 9 * ch.2.1.length ≤ n by clear * - hc0 hM; omega,
+              show 9 * ch.2.2.length ≤ n by clear * - hc1 hM; omega⟩,
             m0.length, hM17, htEx, hc0, hc1,
             sat_rshp_step_sameM (cpaPay_props true).2 (authN0_succ b k).le hpv,
             sat_rshp_mono_noM (cpaSt_props true).2.1 (authN0_mono_succ b k) C.2.2.2⟩)).2.1⟩

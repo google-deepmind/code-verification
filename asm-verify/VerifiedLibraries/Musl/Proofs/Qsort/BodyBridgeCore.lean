@@ -23,7 +23,6 @@ import ProofLib.Arm64.V5.Arm64Bridge
 import ProofLib.Arm64.BV.Decode
 import ProofLib.Core.V4.WP.Algebra
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Logic.ABI
 import ProofLib.Arm64.Sep.Tactics
 
@@ -395,7 +394,7 @@ private theorem qsortBody_reloc_some {off : Nat} {r : RelocSite}
     SP-based flag-setting ALU op, or Go multi-insn / frame-pointer setup instruction. -/
 private def qsortBodyNoSimdInsn (insn : Instr) : Bool :=
   match insn with
-  | .stpSimd _ _ _ _ | .ldpSimd _ _ _ _ | .strSimd _ _ _ | .ldrSimd _ _ _ => false
+  | .stpSimd _ _ _ _ | .ldpSimd _ _ _ _ | .strSimd _ _ _ | .ldrSimd _ _ _ | .stxr _ _ _ _ _ => false
   | .addSubImm .W64 .SUB (.gpr _) .sp _ true => false
   | .addSubImm .W64 .SUB (.gpr 29#5) .sp _ _ => false
   | .addSubImm .W64 .SUB (.gpr 20#5) .sp _ _ => false
@@ -411,7 +410,7 @@ private def checkQsortBodyNoSimdAux : Nat → Nat → List (BitVec 8) → Bool
         if (relocSiteAt qsortBodySynthAtom.relocs curOff).isSome then true
         else
           match _root_.Arm64.decode (b3 ++ b2 ++ b1 ++ b0) with
-          | some insn => qsortBodyNoSimdInsn insn
+          | some insn => qsortBodyNoSimdInsn insn && instrSupportedBy .baseline insn
           | none => false
       ok && checkQsortBodyNoSimdAux n (curOff + 4) rest
   | _ + 1, _, _ => false
@@ -427,7 +426,7 @@ private theorem checkQsortBodyNoSimdAux_getElem :
       k < count →
       relocSiteAt qsortBodySynthAtom.relocs (curOff + 4 * k) = none →
       ∀ insn, _root_.Arm64.decode (word32OfBytesLE qsortBodySynthAtom.bytes (curOff + 4 * k)) = some insn →
-        qsortBodyNoSimdInsn insn = true
+        qsortBodyNoSimdInsn insn = true ∧ instrSupportedBy .baseline insn = true
   | 0, _, _, _, _, _, hk, _, _, _ => by omega
   | n + 1, curOff, rem, 0, hRem, hOk, _, hRel, insn, hDec => by
       cases rem with
@@ -453,7 +452,8 @@ private theorem checkQsortBodyNoSimdAux_getElem :
                   rw [h0, h1, h2, h3]
                 rw [hw] at hDec
                 have hHead := hOk.1
-                simp only [hRel, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hDec] at hHead
+                simp only [hRel, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hDec,
+                  Bool.and_eq_true] at hHead
                 exact hHead
   | n + 1, curOff, rem, k + 1, hRem, hOk, hk, hRel, insn, hDec => by
       cases rem with
@@ -482,8 +482,19 @@ private theorem qsortBody_noSimd_at {off : Nat} {insn : Instr}
   have hk : (off - 4) / 4 < 1066 := by omega
   have hEq : 4 + 4 * ((off - 4) / 4) = off := by omega
   rw [← hEq] at hRel hDec
-  exact checkQsortBodyNoSimdAux_getElem 1066 4 (qsortBodySynthAtom.bytes.drop 4)
-    ((off - 4) / 4) rfl qsortBody_noSimd_check hk hRel insn hDec
+  exact (checkQsortBodyNoSimdAux_getElem 1066 4 (qsortBodySynthAtom.bytes.drop 4)
+    ((off - 4) / 4) rfl qsortBody_noSimd_check hk hRel insn hDec).1
+
+private theorem qsortBody_baseline_at {off : Nat} {insn : Instr}
+    (hGe4 : 4 ≤ off) (hLt : off < 4268) (hMod : off % 4 = 0)
+    (hRel : relocSiteAt qsortBodySynthAtom.relocs off = none)
+    (hDec : _root_.Arm64.decode (word32OfBytesLE qsortBodySynthAtom.bytes off) = some insn) :
+    instrSupportedBy .baseline insn = true := by
+  have hk : (off - 4) / 4 < 1066 := by omega
+  have hEq : 4 + 4 * ((off - 4) / 4) = off := by omega
+  rw [← hEq] at hRel hDec
+  exact (checkQsortBodyNoSimdAux_getElem 1066 4 (qsortBodySynthAtom.bytes.drop 4)
+    ((off - 4) / 4) rfl qsortBody_noSimd_check hk hRel insn hDec).2
 
 /-! ## 4. Shared Micro-Helpers (`mcfgOfBase`, `CodeAtomLoaded`, `FsCompat`) -/
 
@@ -678,39 +689,6 @@ private theorem findArm64MemExtInsnSplit_sound (cc : CallConv Arm64Loc)
   unfold findArm64MemExtInsnSplit at h
   simpa using hAux [] ops h
 
-private theorem findArm64StxrInsnSplit_sound (cc : CallConv Arm64Loc)
-    (insn : Instr) (st st' : Arm64StepState) (ops ops1 ops2 : List Op)
-    (h : findArm64StxrInsnSplit cc insn st ops = some (st', ops1, ops2)) :
-    checkArm64StxrInsn .erased cc insn st ops1 = some st' ∧ ops1 ++ ops2 = ops := by
-  have hAux : ∀ (revPref rest : List Op),
-      findArm64StxrInsnSplitAux cc insn st revPref rest = some (st', ops1, ops2) →
-      checkArm64StxrInsn .erased cc insn st ops1 = some st' ∧
-        ops1 ++ ops2 = revPref.reverse ++ rest := by
-    intro revPref rest
-    induction rest generalizing revPref with
-    | nil =>
-        intro h1; unfold findArm64StxrInsnSplitAux at h1; dsimp only at h1
-        cases hc : checkArm64StxrInsn .erased cc insn st revPref.reverse with
-        | none => rw [hc] at h1; cases h1
-        | some st0 =>
-            rw [hc] at h1; simp only [Option.some.injEq, Prod.mk.injEq] at h1
-            rcases h1 with ⟨rfl, rfl, rfl⟩; exact ⟨hc, by simp⟩
-    | cons o rs ih =>
-        intro h1; unfold findArm64StxrInsnSplitAux at h1; dsimp only at h1
-        cases hc : checkArm64StxrInsn .erased cc insn st revPref.reverse with
-        | some st0 =>
-            rw [hc] at h1; simp only [Option.some.injEq, Prod.mk.injEq] at h1
-            rcases h1 with ⟨rfl, rfl, rfl⟩; exact ⟨hc, rfl⟩
-        | none =>
-            rw [hc] at h1
-            have ⟨hC, hEq⟩ := ih (o :: revPref) h1
-            exact ⟨hC, by simpa [List.append_assoc] using hEq⟩
-  cases insn with
-  | stxr _ _ _ _ _ =>
-      unfold findArm64StxrInsnSplit at h
-      simpa using hAux [] ops h
-  | _ => simp [findArm64StxrInsnSplit] at h
-
 private theorem v4_sepConj (P Q : SepProp) : arm64V4Arch.logic.sepConj P Q = (P ∗ Q) := rfl
 private theorem v4_pure (φ : Prop) : arm64V4Arch.logic.pure φ = ⌜φ⌝ := rfl
 private theorem v4_pers (P : SepProp) : arm64V4Arch.logic.pers P = □ P := rfl
@@ -749,11 +727,10 @@ private theorem l1Ctx_extract_eff_ctx {ctx : SepProp} [SepPersistent ctx] :
     simp only [l1Ctx, v4_sepConj, v4_pers]
     exact Entails.trans (sepConj_elim_left _ _) (Entails.trans (pers_elim _) (sepConj_elim_right _ _))
   have hMode : effErased ⊢ arm64ModeCtx .erased := effErased_to_channels
-  ipm enter as [hL]
-  ipm have [hL, hE1] consuming hL by Entails.trans (Entails.of_eq (pers_dup _)) (sepConj_mono_right _ hEff)
-  ipm have [hL, hE2] consuming hL by Entails.trans (Entails.of_eq (pers_dup _)) (sepConj_mono_right _ (Entails.trans hEff hMode))
-  ipm have [hL, hC1] consuming hL by Entails.trans (Entails.of_eq (pers_dup _)) (sepConj_mono_right _ hCtx')
-  ipm frame!
+  refine Entails.trans (Entails.of_eq (pers_dup _))
+    (sepConj_mono_right _ (Entails.trans (Entails.of_eq (pers_dup _))
+      (sepConj_mono hEff (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hEff hMode) hCtx')))))
 
 private theorem arm64WpSyscall_frame_erased (cfg : Arm64CallCfg)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop) :
@@ -1220,7 +1197,8 @@ private theorem bodyFnSpecCall_core
           st'.locMap st'.savedMap st'.retState env' tr' s' ∗
         StackBelow sp1 remCap ∗
         k env') ⊢
-      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont) :
+      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctx) ∗
       effErased ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
       FnSpecAt onExit dest (V4CallSpec.toCallSpec sig spec) ∗
@@ -1282,7 +1260,7 @@ private theorem bodyFnSpecCall_core
       WpAtEff (fun out _ => onExit out) pc (fun pc' => ⌜pc' = dest⌝ ∗ regsOwn rb1) := by
     have hStep := arm64_step_pure_erased_wp_opt false (onExit := fun out _ => onExit out)
       (pc := pc) (nextPc := dest) (insn := insn) (s := s) (rb' := rb1) (tr := tr)
-      hEval hZero hDitPres
+      hEval hZero hDitPres (hcpu := hcpu)
     simp only [L0Machine.wpAtEffAt, arm64L0MachineOpt_wpAtEff_eq, arm64L0MachineOpt_ditCtx_erased,
       arm64L0MachineOpt_leakRes_erased, v4_sepConj, v4_pure] at hStep
     refine Entails.trans (by sep_perm) (Entails.trans hStep (wpAtEff_mono fun pc' => ?_))
@@ -2349,6 +2327,10 @@ private theorem qsortBody_step_noReloc
   rcases hStep with hNoRel | hMixed | ⟨hFp, rfl, rfl⟩
   · -- Case 1: `checkArm64AtomNoRelocStep`
     unfold checkArm64AtomNoRelocStep at hNoRel
+    cases hCpuBase : instrSupportedBy .baseline insn with
+    | false => simp [hCpuBase] at hNoRel
+    | true =>
+    simp only [hCpuBase, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hNoRel
     cases hStp : checkArm64PrologueStpSpill qsortBodyCc insn st with
     | some p =>
         rcases p with ⟨eaOff, st1⟩
@@ -2649,6 +2631,7 @@ private theorem qsortBody_step_noReloc
                       rw [checkArm64Insn_pcIrrel .erased qsortBodyCc pc insn st ops1 hIrrel]; exact hChk0
                     exact finishInsnSim ops1 hApp rfl
                       (checkArm64Insn_soundOpt false .erased (effErased ∗ ctx) qsortBodyCc pc insn st st1 ops1 hChkPc (fun _ => hNoTp)
+                        (fun h => by rw [hCpuBase] at h; cases h)
                         envCtx { tlsBase := 0#64 } fs (fun out _ => onExit out) env tr s _)
                 | none =>
                   rw [hInsn] at hNoRel; dsimp only at hNoRel
@@ -2664,18 +2647,7 @@ private theorem qsortBody_step_noReloc
                           (fun baseOff hEq => by injection hEq with hB; subst hB; exact ⟨hAb0, hEntrySpAlFs⟩))
                   | none =>
                     rw [hExt] at hNoRel; dsimp only at hNoRel
-                    cases hStxr : findArm64StxrInsnSplit qsortBodyCc insn st remOps with
-                    | some res =>
-                        rcases res with ⟨st1, ops1, ops2⟩
-                        rw [hStxr] at hNoRel; simp only [Option.some.injEq, Prod.mk.injEq] at hNoRel
-                        rcases hNoRel with ⟨rfl, rfl, rfl⟩
-                        obtain ⟨hChkStxr, hApp⟩ := findArm64StxrInsnSplit_sound qsortBodyCc insn st st1 remOps ops1 ops2 hStxr
-                        exact finishInsnSim ops1 hApp rfl
-                          (checkArm64StxrInsn_eff_soundOpt false .erased (effErased ∗ ctx) qsortBodyCc pc insn st st1 ops1 hChkStxr
-                            envCtx { tlsBase := 0#64 } fs (fun out _ => onExit out) env tr s _)
-                    | none =>
-                      rw [hStxr] at hNoRel; dsimp only at hNoRel
-                      cases hMovk : checkArm64AtomMovkUndef qsortBodyCc insn st remOps with
+                    cases hMovk : checkArm64AtomMovkUndef qsortBodyCc insn st remOps with
                       | some res =>
                           rcases res with ⟨st1, ops2⟩
                           rw [hMovk] at hNoRel; simp only [Option.some.injEq, Prod.mk.injEq] at hNoRel
@@ -3439,7 +3411,7 @@ public theorem qsortBody_blockInsns_sound
                            | none =>
                                match checkArm64AtomNoRelocStep qsortBodyCc
                                    (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                   insn st freeSlots remOps' with
+                                   insn st freeSlots remOps' hints.reqCpu with
                                | some (st', fs', opsRest) =>
                                    checkArm64AtomBlockInsnsSlow qsortBodySynthAtom qsortBodyCcTable qsortBodyCc hints
                                      (mcfgOfBase 0#64 fn1.entry hints.blocks)
@@ -3527,8 +3499,10 @@ public theorem qsortBody_blockInsns_sound
                               | _ => simp [checkArm64AtomGoFramePtrSetup]
                           | _ => rfl
                       | _ => rfl
+                    have hBaseInsn := qsortBody_baseline_at hGe4 (by omega) hMod4 hRel hDec
                     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, hNoAnyD64,
-                      Bool.false_eq_true, ↓reduceIte, hD64None, hGoMultiNone, hGoFpNone, hLocalBase] at hChkNoBlr
+                      Bool.false_eq_true, ↓reduceIte, hD64None, hGoMultiNone, hGoFpNone, hLocalBase,
+                      checkArm64AtomNoRelocStep_eq_baseline _ _ _ _ _ _ hints.reqCpu hBaseInsn] at hChkNoBlr
                     have runStep : ∀ (st' : Arm64StepState) (fs' : List Int) (opsRest : List Op),
                         (checkArm64AtomNoRelocStep qsortBodyCc (some (-16 : Int)) insn st freeSlots remOps' = some (st', fs', opsRest) ∨
                          checkArm64AtomMixedStep qsortBodyCc (some (-16 : Int)) insn st freeSlots remOps' = some (st', fs', opsRest) ∨

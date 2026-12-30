@@ -33,8 +33,10 @@ use crate::x86_suite::{
     BOUNDARY_U64S, X86_CODE_BASE, X86_DATA_BASE, X86_DATA_LEN, X86_FS_BASE, X86_STACK_TOP,
 };
 
-/// All 40 x86-64 differential fuzzing families covering every modeled ISA class plus prefix/SIB,
-/// IEEE-754 FP, fault, decode-boundary, and multi-step lockstep blocks.
+/// All 46 x86-64 differential fuzzing families covering every modeled baseline ISA class,
+/// prefix/SIB, IEEE-754 FP, fault, decode-boundary, multi-step lockstep blocks, plus Wave 1
+/// (`BMI1`/`BMI2`/`ADX`), Wave 2A (packed FP + `ROUND*` + `PCMP*STR*`), and Wave 2B (VEX FP,
+/// `FMA3`, `F16C`, `AVX2` with non-zero `ymm_hi` canaries).
 pub const X86_FAMILY_NAMES: &[&str] = &[
     "alu_reg_rm",
     "alu_imm",
@@ -76,6 +78,12 @@ pub const X86_FAMILY_NAMES: &[&str] = &[
     "fault_probes",
     "decode_boundary_random",
     "multi_step_blocks",
+    "wave1_bmi1_bmi2_adx",
+    "wave2a_packed_fp_round",
+    "wave2a_pcmpstr",
+    "wave2b_vex_fp",
+    "wave2b_fma3_f16c",
+    "wave2b_avx2_int",
 ];
 
 /// Generated x86-64 differential probe carrying its family label, raw bytes, and runnable input.
@@ -123,6 +131,97 @@ fn push_rex(out: &mut Vec<u8>, w: bool, r: u8, x: u8, b: u8, force: bool) {
     let byte = rex(w, r, x, b);
     if force || byte != 0x40 {
         out.push(byte);
+    }
+}
+
+/// Emit a 2-byte (`0xC5`) or 3-byte (`0xC4`) VEX prefix.
+/// `r`, `x`, `b` take 4-bit register numbers `0..16`; `vvvv` takes `0..16` (pass `0` when unused).
+/// `map`: `1 = 0F`, `2 = 0F38`, `3 = 0F3A`; `pp`: `0 = NP`, `1 = 66`, `2 = F3`, `3 = F2`.
+fn push_vex(
+    out: &mut Vec<u8>,
+    r: u8,
+    x: u8,
+    b: u8,
+    map: u8,
+    w: bool,
+    vvvv: u8,
+    l: bool,
+    pp: u8,
+    prefer_2byte: bool,
+) {
+    if prefer_2byte && map == 1 && !w && (x & 8) == 0 && (b & 8) == 0 {
+        let p0 = ((!(r >> 3) & 1) << 7)
+            | ((!(vvvv & 0x0f) & 0x0f) << 3)
+            | ((l as u8) << 2)
+            | (pp & 0x03);
+        out.push(0xC5);
+        out.push(p0);
+    } else {
+        let p0 = ((!(r >> 3) & 1) << 7)
+            | ((!(x >> 3) & 1) << 6)
+            | ((!(b >> 3) & 1) << 5)
+            | (map & 0x1f);
+        let p1 = ((w as u8) << 7)
+            | ((!(vvvv & 0x0f) & 0x0f) << 3)
+            | ((l as u8) << 2)
+            | (pp & 0x03);
+        out.push(0xC4);
+        out.push(p0);
+        out.push(p1);
+    }
+}
+
+/// Curated IEEE-754 binary16 (`f16`) edge values for F16C fuzzing.
+const FP16_EDGES: &[u16] = &[
+    0x0000, // +0.0
+    0x8000, // -0.0
+    0x0001, // +minSub
+    0x8001, // -minSub
+    0x03ff, // +maxSub
+    0x83ff, // -maxSub
+    0x0400, // +minNorm
+    0x8400, // -minNorm
+    0x3c00, // +1.0
+    0xbc00, // -1.0
+    0x3e00, // +1.5
+    0x7bff, // +maxFin (65504)
+    0xfbff, // -maxFin
+    0x7c00, // +Inf
+    0xfc00, // -Inf
+    0x7e01, // +QNaN
+    0xfe02, // -QNaN
+    0x7c03, // +SNaN
+    0xfc04, // -SNaN
+];
+
+fn sample_x86_f16(rng: &mut SplitMix64) -> u16 {
+    if (rng.next_u64() % 10) < 7 {
+        rng.choose(FP16_EDGES)
+    } else {
+        rng.next_u64() as u16
+    }
+}
+
+fn fill_ymm_hi_canaries(rng: &mut SplitMix64, st: &mut X86State, fp_mode: bool) {
+    for (idx, y) in st.ymm_hi.iter_mut().enumerate() {
+        if fp_mode {
+            let v = if (rng.next_u64() & 1) == 0 {
+                let lo = sample_x86_f64(rng) as u128;
+                let hi = sample_x86_f64(rng) as u128;
+                (hi << 64) | lo
+            } else {
+                let f0 = sample_x86_f32(rng) as u128;
+                let f1 = sample_x86_f32(rng) as u128;
+                let f2 = sample_x86_f32(rng) as u128;
+                let f3 = sample_x86_f32(rng) as u128;
+                f0 | (f1 << 32) | (f2 << 64) | (f3 << 96)
+            };
+            // Ensure canary is non-zero so 128-bit VEX upper-lane zeroing is always observable.
+            *y = if v == 0 { 0xa5a5_0000_0000_0001u128 | ((idx as u128) << 64) } else { v };
+        } else {
+            let v = ((sample_x86_u64(rng) as u128) << 64) | (sample_x86_u64(rng) as u128);
+            *y = if v == 0 { 0xdead_beef_0000_0001u128 | ((idx as u128) << 64) } else { v };
+        }
     }
 }
 
@@ -441,8 +540,11 @@ fn choose_size(rng: &mut SplitMix64, allow_8: bool) -> u8 {
 pub fn gen_x86_family_case(rng: &mut SplitMix64, family_idx: usize) -> GeneratedX86Case {
     let fidx = family_idx % X86_FAMILY_NAMES.len();
     let family = X86_FAMILY_NAMES[fidx];
-    let fp_mode = matches!(fidx, 31..=36);
-    let (mut st, mem) = make_base_state(rng, fp_mode);
+    let fp_mode = matches!(fidx, 31..=36 | 41 | 43 | 44);
+    let (mut st, mut mem) = make_base_state(rng, fp_mode);
+    if matches!(fidx, 43..=45) {
+        fill_ymm_hi_canaries(rng, &mut st, fp_mode);
+    }
 
     match fidx {
         // 0: alu_reg_rm (00..3B, 8/16/32/64, incl. AH..BH vs REX SPL..DIL)
@@ -1800,6 +1902,16 @@ pub fn gen_x86_family_case(rng: &mut SplitMix64, family_idx: usize) -> Generated
 
         // 38: decode_boundary_random (random 1..16B, illegal LOCK, 16B overlong, mutated valid)
         38 => {
+            // Clear unmodeled POPFQ system/trap/ID bits (`TF|NT|AC|ID = 0x244100`) on the top-of-stack
+            // slot `[RSP]` so random `0x9D` hits exercise architectural status flags instead of
+            // tripping Lean's intentional fail-closed `evalPopf` guard (or native `TF` single-step trap).
+            if let Some((_, stack_bytes)) = mem.get_mut(2)
+                && stack_bytes.len() >= 0x48
+            {
+                let mut w = u64::from_le_bytes(stack_bytes[0x40..0x48].try_into().unwrap());
+                w &= !0x0024_4100u64;
+                stack_bytes[0x40..0x48].copy_from_slice(&w.to_le_bytes());
+            }
             let mut b = Vec::new();
             match rng.next_u64() % 6 {
                 0 => {
@@ -1854,7 +1966,7 @@ pub fn gen_x86_family_case(rng: &mut SplitMix64, family_idx: usize) -> Generated
         }
 
         // 39: multi_step_blocks (4..10 instruction lockstep blocks chaining GP + flags + stack + SSE)
-        _ => {
+        39 => {
             let n_insns = 4 + (rng.next_u64() % 7) as usize;
             let mut b = Vec::new();
             // Track whether `OF` is architecturally defined (shifts with `count > 1` leave `OF`
@@ -1946,6 +2058,637 @@ pub fn gen_x86_family_case(rng: &mut SplitMix64, family_idx: usize) -> Generated
             let mut c = wrap_case(family, format!("block_{n_insns}"), b, st, mem, n_insns * 2, false, true);
             c.input.exit_rip = exit_rip;
             c
+        }
+
+        // 40: wave1_bmi1_bmi2_adx (BMI1 ANDN/BEXTR/BLSI/BLSMSK/BLSR, BMI2 BZHI/MULX/PDEP/PEXT/RORX/SARX/SHLX/SHRX, ADX ADCX/ADOX)
+        40 => {
+            let w = (rng.next_u64() & 1) != 0;
+            let dst = rng.choose(SAFE_REGS);
+            let vvvv = rng.choose(SAFE_REGS);
+            let mut b = Vec::new();
+            let tag = match rng.next_u64() % 13 {
+                0 => {
+                    // ANDN dst, vvvv, r/m (VEX.LZ.0F38.W F2 /r)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 0, false);
+                    b.push(0xF2);
+                    b.extend_from_slice(&tail);
+                    "andn"
+                }
+                1 => {
+                    // BEXTR dst, r/m, vvvv (VEX.LZ.0F38.W F7 /r)
+                    let start = (rng.next_u64() % 72) as u64;
+                    let len = (rng.next_u64() % 72) as u64;
+                    st.gpr[vvvv as usize] = (len << 8) | start;
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 0, false);
+                    b.push(0xF7);
+                    b.extend_from_slice(&tail);
+                    "bextr"
+                }
+                2 => {
+                    // BLSR (/1), BLSMSK (/2), BLSI (/3): VEX.LZ.0F38.W F3 /ext (vvvv=dst)
+                    let ext = rng.choose(&[1u8, 2, 3]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, ext, true, false, false, &mut st);
+                    push_vex(&mut b, 0, rx, rb, 2, w, dst, false, 0, false);
+                    b.push(0xF3);
+                    b.extend_from_slice(&tail);
+                    "blsi_ms_r"
+                }
+                3 => {
+                    // BZHI dst, r/m, vvvv (VEX.LZ.0F38.W F5 /r)
+                    st.gpr[vvvv as usize] = rng.choose(&[0u64, 1, 7, 31, 32, 63, 64, 65, 255, 0x100]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 0, false);
+                    b.push(0xF5);
+                    b.extend_from_slice(&tail);
+                    "bzhi"
+                }
+                4 => {
+                    // MULX dst_hi, dst_lo(vvvv), r/m (VEX.LZ.F2.0F38.W F6 /r)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 3, false);
+                    b.push(0xF6);
+                    b.extend_from_slice(&tail);
+                    "mulx"
+                }
+                5 => {
+                    // PDEP dst, vvvv, r/m (VEX.LZ.F2.0F38.W F5 /r)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 3, false);
+                    b.push(0xF5);
+                    b.extend_from_slice(&tail);
+                    "pdep"
+                }
+                6 => {
+                    // PEXT dst, vvvv, r/m (VEX.LZ.F3.0F38.W F5 /r)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, 2, false);
+                    b.push(0xF5);
+                    b.extend_from_slice(&tail);
+                    "pext"
+                }
+                7 => {
+                    // RORX dst, r/m, imm8 (VEX.LZ.F2.0F3A.W F0 /r ib)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 3, w, 0, false, 3, false);
+                    b.push(0xF0);
+                    b.extend_from_slice(&tail);
+                    b.push(rng.choose(SHIFT_COUNTS));
+                    "rorx"
+                }
+                8..=10 => {
+                    // SHLX (pp=1), SARX (pp=2), SHRX (pp=3): VEX.LZ.pp.0F38.W F7 /r
+                    let pp = match rng.next_u64() % 3 {
+                        0 => 1u8,
+                        1 => 2,
+                        _ => 3,
+                    };
+                    st.gpr[vvvv as usize] = rng.choose(SHIFT_COUNTS) as u64;
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, false, pp, false);
+                    b.push(0xF7);
+                    b.extend_from_slice(&tail);
+                    "shiftx"
+                }
+                _ => {
+                    // ADX: ADCX (66 0F 38 F6 /r) / ADOX (F3 0F 38 F6 /r)
+                    let is_adox = (rng.next_u64() & 1) != 0;
+                    b.push(if is_adox { 0xF3 } else { 0x66 });
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_rex(&mut b, w, dst, rx, rb, false);
+                    b.extend_from_slice(&[0x0F, 0x38, 0xF6]);
+                    b.extend_from_slice(&tail);
+                    if is_adox { "adox" } else { "adcx" }
+                }
+            };
+            let mut c = wrap_case(family, format!("{tag}_w{}", w as u8), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+
+        // 41: wave2a_packed_fp_round (packed SSE FP arith/cmp/cvt + SSE4.1 ROUND{PS,PD,SS,SD})
+        41 => {
+            // Pack all 4 f32 lanes / 2 f64 lanes from FP edges across XMMs.
+            for x in &mut st.xmm {
+                if (rng.next_u64() & 1) == 0 {
+                    let f0 = sample_x86_f32(rng) as u128;
+                    let f1 = sample_x86_f32(rng) as u128;
+                    let f2 = sample_x86_f32(rng) as u128;
+                    let f3 = sample_x86_f32(rng) as u128;
+                    *x = f0 | (f1 << 32) | (f2 << 64) | (f3 << 96);
+                } else {
+                    let d0 = sample_x86_f64(rng) as u128;
+                    let d1 = sample_x86_f64(rng) as u128;
+                    *x = d0 | (d1 << 64);
+                }
+            }
+            let dst = (rng.next_u64() % 16) as u8;
+            let mut b = Vec::new();
+            let tag = match rng.next_u64() % 4 {
+                0 => {
+                    // Packed FP arith: ADD/SUB/MUL/DIV/SQRT/MIN/MAX PS (NP) & PD (66)
+                    let is_pd = (rng.next_u64() & 1) != 0;
+                    let op = rng.choose(&[0x58u8, 0x5C, 0x59, 0x5E, 0x51, 0x5D, 0x5F]);
+                    if is_pd {
+                        b.push(0x66);
+                    }
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, true, false, &mut st);
+                    push_rex(&mut b, false, dst, rx, rb, false);
+                    b.extend_from_slice(&[0x0F, op]);
+                    b.extend_from_slice(&tail);
+                    if is_pd { "packed_fp_pd" } else { "packed_fp_ps" }
+                }
+                1 => {
+                    // CMPPS (NP 0F C2 /r ib) / CMPPD (66 0F C2 /r ib)
+                    let is_pd = (rng.next_u64() & 1) != 0;
+                    if is_pd {
+                        b.push(0x66);
+                    }
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, true, false, &mut st);
+                    push_rex(&mut b, false, dst, rx, rb, false);
+                    b.extend_from_slice(&[0x0F, 0xC2]);
+                    b.extend_from_slice(&tail);
+                    b.push((rng.next_u64() % 8) as u8);
+                    if is_pd { "cmppd" } else { "cmpps" }
+                }
+                2 => {
+                    // Packed FP conversions: CVTPS2PD/CVTPD2PS/CVTDQ2PS/CVTPS2DQ/CVTTPS2DQ/CVTPD2DQ/CVTTPD2DQ/CVTDQ2PD
+                    const CVTS: &[(Option<u8>, u8, bool)] = &[
+                        (None, 0x5A, false),        // CVTPS2PD (8B mem ok unaligned!)
+                        (Some(0x66), 0x5A, true),   // CVTPD2PS
+                        (None, 0x5B, true),         // CVTDQ2PS
+                        (Some(0x66), 0x5B, true),   // CVTPS2DQ
+                        (Some(0xF3), 0x5B, true),   // CVTTPS2DQ
+                        (Some(0xF2), 0xE6, true),   // CVTPD2DQ
+                        (Some(0x66), 0xE6, true),   // CVTTPD2DQ
+                        (Some(0xF3), 0xE6, false),  // CVTDQ2PD
+                    ];
+                    let (pfx, op, align16) = rng.choose(CVTS);
+                    if let Some(p) = pfx {
+                        b.push(p);
+                    }
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, align16, false, &mut st);
+                    push_rex(&mut b, false, dst, rx, rb, false);
+                    b.extend_from_slice(&[0x0F, op]);
+                    b.extend_from_slice(&tail);
+                    "packed_cvt"
+                }
+                _ => {
+                    // SSE4.1 ROUNDPS (08), ROUNDPD (09), ROUNDSS (0A), ROUNDSD (0B)
+                    let op = rng.choose(&[0x08u8, 0x09, 0x0A, 0x0B]);
+                    let align16 = matches!(op, 0x08 | 0x09);
+                    b.push(0x66);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, align16, false, &mut st);
+                    push_rex(&mut b, false, dst, rx, rb, false);
+                    b.extend_from_slice(&[0x0F, 0x3A, op]);
+                    b.extend_from_slice(&tail);
+                    b.push(rng.choose(&[0x00u8, 0x01, 0x02, 0x03, 0x04, 0x08, 0x09, 0x0A, 0x0B, 0x0C]));
+                    "round"
+                }
+            };
+            let mut c = wrap_case(family, tag.to_string(), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+
+        // 42: wave2a_pcmpstr (SSE4.2 PCMPESTRM/PCMPESTRI/PCMPISTRM/PCMPISTRI)
+        42 => {
+            // Seed XMMs with realistic string patterns (short ASCII, embedded NULs, repeated bytes, edges).
+            let mk_str_xmm = |rng: &mut SplitMix64| -> u128 {
+                let mut bytes = [0u8; 16];
+                match rng.next_u64() % 4 {
+                    0 => {
+                        let len = (rng.next_u64() % 17) as usize;
+                        for b in &mut bytes[..len] {
+                            *b = b'a' + (rng.next_u64() % 8) as u8;
+                        }
+                    }
+                    1 => {
+                        // 16-bit word string with embedded zero word
+                        let len = (rng.next_u64() % 9) as usize;
+                        for w in 0..len {
+                            let ch = 1u16 + (rng.next_u64() % 6) as u16;
+                            bytes[2 * w..2 * w + 2].copy_from_slice(&ch.to_le_bytes());
+                        }
+                    }
+                    2 => {
+                        // Ranges / high-bit signed chars
+                        for b in &mut bytes {
+                            *b = rng.choose(&[0x00u8, 0x01, 0x41, 0x5a, 0x7f, 0x80, 0xfe, 0xff]);
+                        }
+                    }
+                    _ => {
+                        let lo = sample_x86_u64(rng);
+                        let hi = sample_x86_u64(rng);
+                        bytes[..8].copy_from_slice(&lo.to_le_bytes());
+                        bytes[8..].copy_from_slice(&hi.to_le_bytes());
+                    }
+                }
+                u128::from_le_bytes(bytes)
+            };
+            for x in &mut st.xmm {
+                *x = mk_str_xmm(rng);
+            }
+            const EXP_LENS: &[u64] = &[
+                0,
+                1,
+                3,
+                7,
+                8,
+                15,
+                16,
+                17,
+                100,
+                (-1i64) as u64,
+                (-8i64) as u64,
+                0x8000_0001, // Avoid i32::MIN (-2^31) which triggers signed-abs UB/SIGSEGV in Unicorn 2.1.3 TCG
+                0x7fff_ffff,
+            ];
+            st.gpr[reg::RAX] = rng.choose(EXP_LENS);
+            st.gpr[reg::RDX] = rng.choose(EXP_LENS);
+            let op = rng.choose(&[0x60u8, 0x61, 0x62, 0x63]); // PCMPESTRM/I, PCMPISTRM/I
+            let rexw = (rng.next_u64() % 4) == 0;
+            let dst = (rng.next_u64() % 16) as u8;
+            let mut b = vec![0x66];
+            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+            push_rex(&mut b, rexw, dst, rx, rb, false);
+            b.extend_from_slice(&[0x0F, 0x3A, op]);
+            b.extend_from_slice(&tail);
+            b.push(rng.next_u64() as u8);
+            let mut c = wrap_case(family, format!("pcmpstr_{op:02x}"), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+
+        // 43: wave2b_vex_fp (VEX 128/256 scalar & packed FP, VCMP 0..31, VROUND, VCVT, VUCOMI/VCOMI)
+        43 => {
+            for x in &mut st.xmm {
+                if (rng.next_u64() & 1) == 0 {
+                    let f0 = sample_x86_f32(rng) as u128;
+                    let f1 = sample_x86_f32(rng) as u128;
+                    let f2 = sample_x86_f32(rng) as u128;
+                    let f3 = sample_x86_f32(rng) as u128;
+                    *x = f0 | (f1 << 32) | (f2 << 64) | (f3 << 96);
+                } else {
+                    let d0 = sample_x86_f64(rng) as u128;
+                    let d1 = sample_x86_f64(rng) as u128;
+                    *x = d0 | (d1 << 64);
+                }
+            }
+            let dst = (rng.next_u64() % 16) as u8;
+            let vvvv = (rng.next_u64() % 16) as u8;
+            let l256 = (rng.next_u64() & 1) != 0;
+            let prefer2 = (rng.next_u64() & 1) != 0;
+            let mut b = Vec::new();
+            let tag = match rng.next_u64() % 6 {
+                0 => {
+                    // VADD/VSUB/VMUL/VDIV/VMIN/VMAX {PS,PD,SS,SD}
+                    let pp = (rng.next_u64() % 4) as u8; // 0=PS, 1=PD, 2=SS, 3=SD
+                    let l = if pp < 2 { l256 } else { false };
+                    let op = rng.choose(&[0x58u8, 0x5C, 0x59, 0x5E, 0x5D, 0x5F]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 1, false, vvvv, l, pp, prefer2);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    "vex_fp_bin"
+                }
+                1 => {
+                    // VSQRT {PS,PD,SS,SD}
+                    let pp = (rng.next_u64() % 4) as u8;
+                    let l = if pp < 2 { l256 } else { false };
+                    let src1 = if pp < 2 { 0 } else { vvvv };
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 1, false, src1, l, pp, prefer2);
+                    b.push(0x51);
+                    b.extend_from_slice(&tail);
+                    "vex_vsqrt"
+                }
+                2 => {
+                    // VCMP {PS,PD,SS,SD} across all 32 AVX predicates (0..31)!
+                    let pp = (rng.next_u64() % 4) as u8;
+                    let l = if pp < 2 { l256 } else { false };
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 1, false, vvvv, l, pp, prefer2);
+                    b.push(0xC2);
+                    b.extend_from_slice(&tail);
+                    b.push((rng.next_u64() % 32) as u8);
+                    "vex_vcmp"
+                }
+                3 => {
+                    // VROUND {PS,PD,SS,SD} (VEX.66.0F3A 08/09/0A/0B /r ib)
+                    let op = rng.choose(&[0x08u8, 0x09, 0x0A, 0x0B]);
+                    let is_scalar = op >= 0x0A;
+                    let l = if is_scalar { false } else { l256 };
+                    let src1 = if is_scalar { vvvv } else { 0 };
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 3, false, src1, l, 1, false);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    b.push(rng.choose(&[0x00u8, 0x01, 0x02, 0x03, 0x04, 0x08, 0x09, 0x0C]));
+                    "vex_vround"
+                }
+                4 => {
+                    // VUCOMISS/SD, VCOMISS/SD (VEX.LIG.{NP,66}.0F 2E/2F)
+                    let pp = (rng.next_u64() & 1) as u8;
+                    let op = if (rng.next_u64() & 1) == 0 { 0x2Eu8 } else { 0x2Fu8 };
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 1, false, 0, false, pp, prefer2);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    "vex_vucomi"
+                }
+                _ => {
+                    // VEX conversions: VCVT[T]S{S,D}2SI (L=0!), VCVTSI2S{S,D}, VCVTS{S,D}2S{D,S}, VCVTPD2PS/PS2PD/PS2DQ/DQ2PS
+                    match rng.next_u64() % 4 {
+                        0 => {
+                            // VCVT[T]SS2SI / VCVT[T]SD2SI (VEX.L0.{F3,F2}.0F.W{0,1} 2C/2D)
+                            let pp = if (rng.next_u64() & 1) == 0 { 2u8 } else { 3 };
+                            let op = if (rng.next_u64() & 1) == 0 { 0x2Cu8 } else { 0x2D };
+                            let w = (rng.next_u64() & 1) != 0;
+                            let gdst = rng.choose(SAFE_REGS);
+                            let (rx, rb, tail) = encode_rm_operand(rng, gdst, true, false, false, &mut st);
+                            push_vex(&mut b, gdst, rx, rb, 1, w, 0, false, pp, prefer2);
+                            b.push(op);
+                            b.extend_from_slice(&tail);
+                            "vex_cvt_fp2si"
+                        }
+                        1 => {
+                            // VCVTSI2SS / VCVTSI2SD (VEX.L0.{F3,F2}.0F.W{0,1} 2A)
+                            let pp = if (rng.next_u64() & 1) == 0 { 2u8 } else { 3 };
+                            let w = (rng.next_u64() & 1) != 0;
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 1, w, vvvv, false, pp, prefer2);
+                            b.push(0x2A);
+                            b.extend_from_slice(&tail);
+                            "vex_cvt_si2fp"
+                        }
+                        2 => {
+                            // VCVTSS2SD (F3 5A) / VCVTSD2SS (F2 5A)
+                            let pp = if (rng.next_u64() & 1) == 0 { 2u8 } else { 3 };
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 1, false, vvvv, false, pp, prefer2);
+                            b.push(0x5A);
+                            b.extend_from_slice(&tail);
+                            "vex_cvt_scalar"
+                        }
+                        _ => {
+                            // VCVTPS2PD/PD2PS/DQ2PS/PS2DQ/TTPS2DQ/PD2DQ/TTPD2DQ
+                            let (pp, op) = rng.choose(&[
+                                (0u8, 0x5Au8),
+                                (1, 0x5A),
+                                (0, 0x5B),
+                                (1, 0x5B),
+                                (2, 0x5B),
+                                (3, 0xE6),
+                                (1, 0xE6),
+                            ]);
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 1, false, 0, l256, pp, prefer2);
+                            b.push(op);
+                            b.extend_from_slice(&tail);
+                            "vex_cvt_packed"
+                        }
+                    }
+                }
+            };
+            let mut c = wrap_case(family, tag.to_string(), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+
+        // 44: wave2b_fma3_f16c (FMA3 128/256 scalar+packed & F16C VCVTPH2PS / VCVTPS2PH)
+        44 => {
+            for x in &mut st.xmm {
+                if (rng.next_u64() & 1) == 0 {
+                    let f0 = sample_x86_f32(rng) as u128;
+                    let f1 = sample_x86_f32(rng) as u128;
+                    let f2 = sample_x86_f32(rng) as u128;
+                    let f3 = sample_x86_f32(rng) as u128;
+                    *x = f0 | (f1 << 32) | (f2 << 64) | (f3 << 96);
+                } else {
+                    let d0 = sample_x86_f64(rng) as u128;
+                    let d1 = sample_x86_f64(rng) as u128;
+                    *x = d0 | (d1 << 64);
+                }
+            }
+            let dst = (rng.next_u64() % 16) as u8;
+            let vvvv = (rng.next_u64() % 16) as u8;
+            let l256 = (rng.next_u64() & 1) != 0;
+            let mut b = Vec::new();
+            let tag = match rng.next_u64() % 5 {
+                0..=2 => {
+                    // FMA3 packed (L=0/1) or scalar (L=0): VEX.66.0F38.W{0=S,1=D}
+                    let w = (rng.next_u64() & 1) != 0;
+                    let is_scalar = (rng.next_u64() & 1) != 0;
+                    let op = if is_scalar {
+                        rng.choose(&[
+                            0x99u8, 0xA9, 0xB9, 0x9B, 0xAB, 0xBB, 0x9D, 0xAD, 0xBD, 0x9F, 0xAF,
+                            0xBF,
+                        ])
+                    } else {
+                        rng.choose(&[
+                            0x96u8, 0xA6, 0xB6, 0x97, 0xA7, 0xB7, 0x98, 0xA8, 0xB8, 0x9A, 0xAA,
+                            0xBA, 0x9C, 0xAC, 0xBC, 0x9E, 0xAE, 0xBE,
+                        ])
+                    };
+                    let l = if is_scalar { false } else { l256 };
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, l, 1, false);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    if is_scalar { "fma3_scalar" } else { "fma3_packed" }
+                }
+                3 => {
+                    // F16C VCVTPH2PS xmm/ymm, xmm/m64/m128 (VEX.{128,256}.66.0F38.W0 13 /r)
+                    for x in &mut st.xmm {
+                        let mut h = 0u128;
+                        for lane in 0..8 {
+                            h |= (sample_x86_f16(rng) as u128) << (lane * 16);
+                        }
+                        *x = h;
+                    }
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, false, 0, l256, 1, false);
+                    b.push(0x13);
+                    b.extend_from_slice(&tail);
+                    "f16c_ph2ps"
+                }
+                _ => {
+                    // F16C VCVTPS2PH xmm/m64/m128, xmm/ymm, imm8 (VEX.{128,256}.66.0F3A.W0 1D /r ib)
+                    let src = (rng.next_u64() % 16) as u8;
+                    let (rx, rb, tail) = encode_rm_operand(rng, src, true, false, false, &mut st);
+                    push_vex(&mut b, src, rx, rb, 3, false, 0, l256, 1, false);
+                    b.push(0x1D);
+                    b.extend_from_slice(&tail);
+                    b.push(rng.choose(&[0u8, 1, 2, 3, 4]));
+                    "f16c_ps2ph"
+                }
+            };
+            let mut c = wrap_case(family, tag.to_string(), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+
+        // 45: wave2b_avx2_int (AVX2 128/256 integer arithmetic, shuffles, variable shifts, broadcasts, permutes)
+        _ => {
+            let dst = (rng.next_u64() % 16) as u8;
+            let vvvv = (rng.next_u64() % 16) as u8;
+            let l256 = (rng.next_u64() & 1) != 0;
+            let prefer2 = (rng.next_u64() & 1) != 0;
+            let mut b = Vec::new();
+            let tag = match rng.next_u64() % 6 {
+                0 => {
+                    // AVX2 0F binary ops: VPADD/VPSUB/VPAND/VPOR/VPXOR/VPMUL*
+                    let op = rng.choose(&[
+                        0xFCu8, 0xFD, 0xFE, 0xD4, 0xF8, 0xF9, 0xFA, 0xFB, 0xDB, 0xDF, 0xEB, 0xEF,
+                        0xD5, 0xE5, 0xE4, 0xF4,
+                    ]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 1, false, vvvv, l256, 1, prefer2);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    "avx2_bin_0f"
+                }
+                1 => {
+                    // AVX2 0F38: VPSHUFB (00), VPMULDQ (28), VPMULLD (40), VPSRLVD/Q (45), VPSRAVD (46), VPSLLVD/Q (47)
+                    let (op, w) = rng.choose(&[
+                        (0x00u8, false),
+                        (0x28, false),
+                        (0x40, false),
+                        (0x45, false),
+                        (0x45, true),
+                        (0x46, false),
+                        (0x47, false),
+                        (0x47, true),
+                    ]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, w, vvvv, l256, 1, false);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    "avx2_0f38"
+                }
+                2 => {
+                    // VPBROADCAST {B,W,D,Q} (VEX.{128,256}.66.0F38.W0 78/79/58/59 /r, vvvv=0)
+                    let op = rng.choose(&[0x78u8, 0x79, 0x58, 0x59]);
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 2, false, 0, l256, 1, false);
+                    b.push(op);
+                    b.extend_from_slice(&tail);
+                    "avx2_bcast"
+                }
+                3 => {
+                    // VPALIGNR (0F3A 0F /r ib)
+                    let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                    push_vex(&mut b, dst, rx, rb, 3, false, vvvv, l256, 1, false);
+                    b.push(0x0F);
+                    b.extend_from_slice(&tail);
+                    b.push((rng.next_u64() % 33) as u8);
+                    "avx2_vpalignr"
+                }
+                4 => {
+                    // 256-bit permutes: VPERMD (0F38 36), VPERMQ (0F3A 00 W=1), VPERM2I128 (0F3A 46)
+                    match rng.next_u64() % 3 {
+                        0 => {
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 2, false, vvvv, true, 1, false);
+                            b.push(0x36);
+                            b.extend_from_slice(&tail);
+                            "avx2_vpermd"
+                        }
+                        1 => {
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 3, true, 0, true, 1, false);
+                            b.push(0x00);
+                            b.extend_from_slice(&tail);
+                            b.push(rng.next_u64() as u8);
+                            "avx2_vpermq"
+                        }
+                        _ => {
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 3, false, vvvv, true, 1, false);
+                            b.push(0x46);
+                            b.extend_from_slice(&tail);
+                            b.push(rng.next_u64() as u8);
+                            "avx2_vperm2i128"
+                        }
+                    }
+                }
+                _ => {
+                    // VEXTRACTI128 (0F3A 39), VINSERTI128 (0F3A 38), VPMOVMSKB (0F D7)
+                    match rng.next_u64() % 3 {
+                        0 => {
+                            let src = (rng.next_u64() % 16) as u8;
+                            let (rx, rb, tail) = encode_rm_operand(rng, src, true, false, false, &mut st);
+                            push_vex(&mut b, src, rx, rb, 3, false, 0, true, 1, false);
+                            b.push(0x39);
+                            b.extend_from_slice(&tail);
+                            b.push((rng.next_u64() & 1) as u8);
+                            "avx2_vextracti128"
+                        }
+                        1 => {
+                            let (rx, rb, tail) = encode_rm_operand(rng, dst, true, false, false, &mut st);
+                            push_vex(&mut b, dst, rx, rb, 3, false, vvvv, true, 1, false);
+                            b.push(0x38);
+                            b.extend_from_slice(&tail);
+                            b.push((rng.next_u64() & 1) as u8);
+                            "avx2_vinserti128"
+                        }
+                        _ => {
+                            let gdst = rng.choose(SAFE_REGS);
+                            let src = (rng.next_u64() % 16) as u8;
+                            push_vex(&mut b, gdst, 0, src, 1, false, 0, l256, 1, prefer2);
+                            b.extend_from_slice(&[0xD7, modrm(3, gdst, src)]);
+                            "avx2_vpmovmskb"
+                        }
+                    }
+                }
+            };
+            let mut c = wrap_case(family, tag.to_string(), b, st, mem, 1, false, false);
+            c.input.cpu_profile = Some("x86_64_v3_crypto".to_string());
+            c
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+    use isa_oracle::x86::{X86Oracle, X86Outcome};
+    use x86_native_oracle::NativeX86Oracle;
+
+    /// Smoke-test that all 6 Wave 1/2A/2B byte-fuzzer families (indices `40..46`) emit valid
+    /// machine encodings that execute cleanly (`X86Outcome::Ok`) on physical x86-64 silicon.
+    #[test]
+    fn test_wave1_wave2_byte_fuzz_families_native_valid() {
+        assert!(
+            std::is_x86_feature_detected!("bmi1")
+                && std::is_x86_feature_detected!("bmi2")
+                && std::is_x86_feature_detected!("adx")
+                && std::is_x86_feature_detected!("avx2")
+                && std::is_x86_feature_detected!("fma")
+                && std::is_x86_feature_detected!("f16c"),
+            "host CPU must support BMI1/BMI2/ADX/AVX2/FMA/F16C"
+        );
+        let mut native = NativeX86Oracle::new().expect("init NativeX86Oracle");
+        let mut rng = SplitMix64::new(0x2026_1226_feed_face);
+        for fidx in 40..X86_FAMILY_NAMES.len() {
+            let mut batch = Vec::with_capacity(60);
+            for _ in 0..60 {
+                batch.push(gen_x86_family_case(&mut rng, fidx));
+            }
+            let inputs: Vec<X86TestInput> = batch.iter().map(|c| c.input.clone()).collect();
+            let outs = native.run_batch(&inputs);
+            for (c, out) in batch.iter().zip(outs.iter()) {
+                assert!(
+                    matches!(out, X86Outcome::Ok(_)),
+                    "family `{}` case `{}` (bytes={:02x?}) failed on NativeX86Oracle: {}",
+                    c.family,
+                    c.label,
+                    c.bytes,
+                    out.summary()
+                );
+            }
         }
     }
 }

@@ -21,8 +21,7 @@ public import Arm64.Trusted.Pure.Bytes
 - **Purpose & Key Exports**: Re-exports shared ELF64 process types from `AsmCore.Process.Types`
   (`Snapshot.Region`, `Snapshot.cellAt`, `Snapshot.loadCellAt`, `AuxvTag`, `AuxvConfig`,
   `ProcessInit`, `ProcessInputs`, `ElfImage`, `ProcessOutcome`) under `Arm64` / `Arm64.Process`,
-  and provides AArch64 `State`-level `ProcessOutcome` projections (`ofState`, `ofSignal`,
-  `ofTerminated?`).
+  and provides AArch64 `State`-level `ProcessOutcome` projections (`ofState`, `ofSignal`).
 -/
 
 @[expose] public section
@@ -34,9 +33,10 @@ end Arm64.Snapshot
 namespace Arm64.Process
 
 export AsmCore.Process (
-  AuxvConfig defaultStackTop defaultStackSize StackInfoLayout SveVl
-  ProcessInit ProcessInputs ElfImage ProcessOutcome
+  AuxvConfig defaultStackTop defaultStackSize StackInfoLayout
+  ProcessInit ProcessInputs ElfImage ProcessOutcome ProcessOomOutcome TermOutcome
 )
+export Arm64 (SveVl CpuProfile)
 export AsmCore (StdioKind TtyWinsize TtyTermios defaultTermiosCc)
 
 namespace AuxvTag
@@ -47,12 +47,12 @@ export AsmCore.Process.AuxvTag (
 end AuxvTag
 
 namespace SveVl
-export AsmCore.Process.SveVl (toVlLen bits bytes)
+export Arm64.SveVl (toVlLen bits bytes)
 end SveVl
 
 namespace ProcessInputs
 export AsmCore.Process.ProcessInputs (
-  auxv stackTop stackSize stackLayout physMemAvail rlimits exclFails sveVl ofStrings
+  auxv stackTop stackSize stackLayout physMemAvail rlimits exclFails ofStrings
 )
 end ProcessInputs
 
@@ -78,14 +78,6 @@ def ofSignal (sig : BitVec 7) (sf : State) : ProcessOutcome :=
     stdout   := traceStreamBytes .stdout sf.trace
     stderr   := traceStreamBytes .stderr sf.trace
     fs       := sf.fs }
-
-/-- Extract `some ProcessOutcome` if `sf` has terminated via `.Exited` or `.Signaled`, or `none`
-    otherwise. -/
-def ofTerminated? (sf : State) : Option ProcessOutcome :=
-  match sf.status with
-  | .Exited code  => some (ofState code sf)
-  | .Signaled sig => some (ofSignal sig sf)
-  | _             => none
 
 end ProcessOutcome
 

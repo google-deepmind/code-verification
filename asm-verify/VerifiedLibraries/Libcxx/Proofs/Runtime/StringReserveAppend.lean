@@ -18,21 +18,18 @@ public import VerifiedLibraries.Libcxx.Proofs.Containers.StringAt
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringGrow
 public import VerifiedLibraries.Libcxx.Generated.LibcxxAtoms
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.L2.Raise
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Libcxx.Generated.ReserveDecomp
 import VerifiedLibraries.Libcxx.Generated.AppendDecomp
-import VerifiedLibraries.Libcxx.Proofs.CcTable
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.StringReserveAppendWp
 
 /-!
 # LLVM `libc++` `basic_string<char>::reserve` & `append(const char*, size_t)` Proofs
 
-Machine-code `AbiCallOk` contracts over abstract `pl : LinkPlacement`, verified via ProofLib V4
-(generated `ReserveDecomp` / `AppendDecomp` + `reserve_wpFnTerm` / `append_wpFnTerm` +
-`abiCallOk_of_v4_noTpidr`):
+Machine-code `AbiCallOk` contracts over abstract `pl : LinkPlacement`, verified via ProofLib V5
+Tier 0 (`MidProg`, generated `ReserveDecomp` / `AppendDecomp` + `reserve_wpProgCall` /
+`append_wpProgCall` + `abiCallOk_of_singleMidFn_noTpidr`):
 1. `std::__1::basic_string<char>::reserve(size_t)` (`std_1_basic_string_reserveAtom`, 47 insns):
    proves both the zero-allocation no-op path (`requestedCap ≤ currentCap`) and the heap-growth
    path (`_Znwm` → `memmove` → conditional `_ZdlPvm` → Long header update with
@@ -46,26 +43,44 @@ Machine-code `AbiCallOk` contracts over abstract `pl : LinkPlacement`, verified 
 
 set_option autoImplicit false
 
-public section
-
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.CxxAbi VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
+open VerifiedLibraries.Libcxx.Generated.ReserveDecomp
+open VerifiedLibraries.Libcxx.Generated.AppendDecomp
 
 private theorem reserveAtom_live_relocs :
     ∀ r ∈ std_1_basic_string_reserveAtom.relocs,
       (r.kind = .call26 ∨ r.kind = .jump26) →
-      ProofLib.Arm64.V4.isLiveAtomOffset
-        VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_hints r.offset →
+      isLiveAtomOffset reserve_hints r.offset →
       r.offset = 0x60 ∨ r.offset = 0x84 ∨ r.offset = 0x94 := by
-  unfold ProofLib.Arm64.V4.isLiveAtomOffset
+  unfold isLiveAtomOffset
   decide
 
 private theorem appendAtom_relocs_offs :
     ∀ r ∈ string_std_1_basic_string_append_s15Atom.relocs,
       r.offset = 0x70 ∨ r.offset = 0x94 := by
   decide
+
+private theorem reserve_cc0 :
+    reserve_ccTable.lookup 0 = some (aapcs64CallConv 2 0 0 0 false) := by decide
+private theorem reserve_cc1 :
+    reserve_ccTable.lookup 1 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+private theorem reserve_cc2 :
+    reserve_ccTable.lookup 2 = some (aapcs64CallConv 3 1 0 0 false) := by decide
+private theorem reserve_cc3 :
+    reserve_ccTable.lookup 3 = some (aapcs64CallConv 2 0 0 0 false) := by decide
+
+private theorem append_cc0 :
+    append_ccTable.lookup 0 = some (aapcs64CallConv 3 1 0 0 false) := by decide
+private theorem append_cc1 :
+    append_ccTable.lookup 1 = some (aapcs64CallConv 8 0 0 0 false) := by decide
+private theorem append_cc2 :
+    append_ccTable.lookup 2 = some (aapcs64CallConv 3 1 0 0 false) := by decide
+
+public section
 
 /-! ## 1. `basic_string<char>::reserve(size_t)` -/
 
@@ -130,27 +145,103 @@ theorem libcxx_string_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         (freeBlockBudgetSpec heap block ptr cap physAfter slotsAfter deleteStack)) :
     AbiCallOk onExit (pl.atomAddr std_1_basic_string_reserveAtom.id) ctx
       (libcxxStringReserveSpec heap block bs physAvail slotsAvail newStack deleteStack) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
+  let symAddr : SymId → BitVec 64 := fun s =>
+    if s == 0 then pl.symAddr "_Znwm"
+    else if s == 1 then pl.symAddr "memmove"
+    else if s == 2 then pl.symAddr "_ZdlPvm"
+    else pl.atomAddr std_1_basic_string_reserveAtom.id
+  let stackOf : SymId → Nat := fun s =>
+    if s == 0 then newStack
+    else if s == 1 then 0
+    else if s == 2 then deleteStack
+    else 80 + max newStack deleteStack
+  let ext : Arm64EnvCtx :=
+    { symAddr := symAddr
       calls := fun sym ccId spec =>
         (sym = 0 ∧ ccId = 1 ∧ spec = reserveNewV4Spec heap block physAvail slotsAvail) ∨
         (sym = 1 ∧ ccId = 2 ∧ spec = reserveMemmoveV4Spec .full (bs ++ [0#8])) ∨
         (sym = 2 ∧ ccId = 3 ∧ ∃ (ptr : BitVec 64) (cap physAfter slotsAfter : Nat),
           spec = reserveDelV4Spec heap block ptr cap physAfter slotsAfter)
-      callsInd := fun _ _ _ => False }
-  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args => match args with
-        | [.int .w64 strPtr, .int .w64 reqCapBv] =>
+      callsInd := fun _ _ _ => False
+      callConvs := reserve_ccTable }
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    intro s cId c sig sp hCall hLk hSig
+    rcases hCall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, ptr, cap, physAfter, slotsAfter, rfl⟩
+    · have hcc := Option.some.inj (hLk.symm.trans reserve_cc1); subst hcc
+      have h1 : callConvToCallSig? (aapcs64CallConv 1 1 0 0 false) (stackOf 0) .sysv =
+          some (CallSig.c 1 1 newStack .sysv) := by simp [stackOf, callConvToCallSig?_aapcs64C]
+      have hSigEq := Option.some.inj (hSig.symm.trans h1); subst hSigEq
+      exact fnSpecAt_reserveNewV4 hnew
+    · have hcc := Option.some.inj (hLk.symm.trans reserve_cc2); subst hcc
+      have h1 : callConvToCallSig? (aapcs64CallConv 3 1 0 0 false) (stackOf 1) .sysv =
+          some (CallSig.c 3 1 0 .sysv) := by simp [stackOf, callConvToCallSig?_aapcs64C]
+      have hSigEq := Option.some.inj (hSig.symm.trans h1); subst hSigEq
+      exact fnSpecAt_reserveMemmoveV4 hmemmove
+    · have hcc := Option.some.inj (hLk.symm.trans reserve_cc3); subst hcc
+      have h1 : callConvToCallSig? (aapcs64CallConv 2 0 0 0 false) (stackOf 2) .sysv =
+          some (CallSig.c 2 0 deleteStack .sysv) := by simp [stackOf, callConvToCallSig?_aapcs64C]
+      have hSigEq := Option.some.inj (hSig.symm.trans h1); subst hSigEq
+      exact fnSpecAt_reserveDelV4 (hdel ptr cap physAfter slotsAfter)
+  have hVenLive : ctx ⊢ AtomLiveVeneersLoaded std_1_basic_string_reserveAtom reserve_hints pl := by
+    refine Entails.trans (affine_elim ctx)
+      (atomLiveVeneersLoaded_of_relocs fun r hr hkind hlive => ?_)
+    rcases reserveAtom_live_relocs r hr hkind hlive with h | h | h <;> rw [h]
+    · exact hven_new
+    · exact hven_memmove
+    · exact hven_del
+  have hLower : ∀ (envCtx : Arm64EnvCtx),
+      envCtx.symAddr = ext.symAddr → envCtx.callsInd = ext.callsInd →
+      envCtx.callConvs = ext.callConvs →
+      (∀ (s : SymId) (cId : CallConvId) (c : CallConv Arm64Loc) (sig' : CallSig)
+          (sp : V4CallSpec SepProp),
+        ext.callConvs.lookup cId = some c →
+        callConvToCallSig? c (stackOf s) .sysv = some sig' →
+        envCtx.calls s cId sp →
+        ctx ⊢ FnSpecAt onExit (ext.symAddr s) (V4CallSpec.toCallSpec sig' sp)) →
+      Arm64AbiLowerSoundTermNoTpidr onExit (ext.symAddr 3) ctx envCtx
+        (aapcs64CallConv 2 0 0 0 false) (stackOf 3) .sysv reserve_l2 := by
+    intro envCtx _ _ _ hEnvCalls
+    have hStackLe : ∀ d ∈ reserve_hints.callees, stackOf d.sym ≤ max newStack deleteStack := by
+      intro d hd
+      simp only [reserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | rfl | rfl
+      · exact Nat.le_max_left _ _
+      · exact Nat.zero_le _
+      · exact Nat.le_max_right _ _
+    have hLo := reserve_lowerSoundWith_liveVeneers onExit pl ctx envCtx
+      (max newStack deleteStack) (fun d => stackOf d.sym) hcode hVenLive hStackLe
+      (by
+        intro desc calleeCc sig spec hMem hLk hSig hCall
+        simp only [reserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+        rcases hMem with rfl | rfl | rfl
+        · refine ⟨rfl, ?_⟩
+          simpa [ext, symAddr, LinkPlacement.resolveTarget] using
+            hEnvCalls 0 1 calleeCc sig spec hLk hSig hCall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext, symAddr, LinkPlacement.resolveTarget] using
+            hEnvCalls 1 2 calleeCc sig spec hLk hSig hCall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext, symAddr, LinkPlacement.resolveTarget] using
+            hEnvCalls 2 3 calleeCc sig spec hLk hSig hCall)
+    have hEntryEq : pl.atomAddr std_1_basic_string_reserveAtom.id = ext.symAddr 3 := rfl
+    have hCcEq : reserve_cc = aapcs64CallConv 2 0 0 0 false := by decide
+    have hSnEq : reserve_hints.frameSize + max newStack deleteStack = stackOf 3 := by
+      simp [reserve_hints, stackOf]
+    simpa [hEntryEq, hCcEq, hSnEq] using hLo.forget
+  let v4Spec : V4CallSpec SepProp :=
+    mkV4GprSpec 0 2 0
+      (fun
+        | [strPtr, reqCapBv] =>
             let newCap := Pure.alignAllocSize reqCapBv.toNat
             ⌜newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
               Mallocng.Pure.mallocPhysCost newCap ≤ physAvail ∧
               Mallocng.Pure.mallocSlotsCost newCap ≤ slotsAvail⌝ ∗
             ReserveStringMatAt block strPtr bs ∗
             heap physAvail slotsAvail
-        | _ => ⌜False⌝
-      post := fun args rets => match args, rets with
-        | [.int .w64 strPtr, .int .w64 reqCapBv], [] =>
+        | _ => ⌜False⌝)
+      (fun args _ =>
+        match args with
+        | [strPtr, reqCapBv] =>
             let newCap := Pure.alignAllocSize reqCapBv.toNat
             ((⌜reqCapBv.toNat ≤ 22⌝ ∗ LibcxxStringSsoAt strPtr bs) ∨ₛ
              (∃ₛ cap : Nat, ∃ₛ dataPtr : BitVec 64,
@@ -159,135 +250,63 @@ theorem libcxx_string_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
               ⌜physAvail - Mallocng.Pure.mallocPhysCost newCap ≤ phys' ∧
                 slotsAvail - Mallocng.Pure.mallocSlotsCost newCap ≤ slots'⌝ ∗
               heap phys' slots')
-        | _, _ => ⌜False⌝ }
-  let matSpec : AbiSpec :=
-    { stackNeed := 80 + max newStack deleteStack
-      pre := fun rb =>
-        let newCap := Pure.alignAllocSize rb.x1.toNat
-        ⌜newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
-          Mallocng.Pure.mallocPhysCost newCap ≤ physAvail ∧
-          Mallocng.Pure.mallocSlotsCost newCap ≤ slotsAvail⌝ ∗
-        ReserveStringMatAt block rb.x0 bs ∗
-        heap physAvail slotsAvail
-      post := (libcxxStringReserveSpec heap block bs physAvail slotsAvail newStack deleteStack).post }
-  have hVenLive : ctx ⊢ ProofLib.Arm64.V4.AtomLiveVeneersLoaded std_1_basic_string_reserveAtom
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_hints pl := by
-    refine Entails.trans (affine_elim ctx)
-      (ProofLib.Arm64.V4.atomLiveVeneersLoaded_of_relocs fun r hr hkind hlive => ?_)
-    rcases reserveAtom_live_relocs r hr hkind hlive with h | h | h <;> rw [h]
-    · exact hven_new
-    · exact hven_memmove
-    · exact hven_del
-  let cStack : ProofLib.Arm64.V4.Arm64AtomCalleeDesc → Nat := fun d =>
-    if d.sym == 0 then newStack else if d.sym == 2 then deleteStack else 0
-  have hLower1With := ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
-    onExit std_1_basic_string_reserveAtom pl ctx
-    VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_ccTable
-    VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_cc
-    VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_hints
-    VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l1
-    envCtx (max newStack deleteStack) cStack
-    rfl (fun _ h => h) (by decide) hcode hVenLive
-    ((Bool.and_eq_true _ _).mp
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_atom_no_tpidr_ok).1
-    (by
-      intro d hd
-      simp only [VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_hints,
-        List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl | rfl
-      · exact Nat.le_max_left _ _
-      · exact Nat.zero_le _
-      · exact Nat.le_max_right _ _)
-    (by
-      intro desc calleeCc sig spec hMem hCc hSig hCall
-      simp only [VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_hints,
-        List.mem_cons, List.not_mem_nil, or_false] at hMem
-      rcases hMem with rfl | rfl | rfl
-      · cases hCc
-        change some (AtomSep.ABI.V2.CallSig.c 1 1 newStack .sysv) = some sig at hSig; cases hSig
-        rcases hCall with ⟨_, _, rfl⟩ | ⟨h, _⟩ | ⟨h, _⟩
-        · exact ⟨rfl, by simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-            fnSpecAt_reserveNewV4 hnew⟩
-        · cases h
-        · cases h
-      · cases hCc
-        change some (AtomSep.ABI.V2.CallSig.c 3 1 0 .sysv) = some sig at hSig; cases hSig
-        rcases hCall with ⟨h, _⟩ | ⟨_, _, rfl⟩ | ⟨h, _⟩
-        · cases h
-        · exact ⟨rfl, by simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-            fnSpecAt_reserveMemmoveV4 hmemmove⟩
-        · cases h
-      · cases hCc
-        change some (AtomSep.ABI.V2.CallSig.c 2 0 deleteStack .sysv) = some sig at hSig; cases hSig
-        rcases hCall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, _, ptr, cap, physAfter, slotsAfter, rfl⟩
-        · cases h
-        · cases h
-        · exact ⟨rfl, by simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-            fnSpecAt_reserveDelV4 (hdel ptr cap physAfter slotsAfter)⟩)
-  have hRef : ProofLib.V4.FnRefinesTerm ProofLib.Arm64.V4.arm64V4Arch .erased ctx
-      (inferInstance : SepPersistent ctx)
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l1 :=
-    ProofLib.V4.L2.raiseFn_refines_term ProofLib.Arm64.V4.arm64V4Arch .erased ctx
-      (inferInstance : SepPersistent ctx)
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l1
-      ProofLib.V4.L2.L2Hints.default
-      (by simp [ProofLib.V4.L2.RodataCtxOk, ProofLib.V4.L2.L2Hints.default])
-      (by simp [ProofLib.V4.L2.RawTableConsistent, ProofLib.V4.L2.rawTableLookup,
-        ProofLib.V4.L2.L2Hints.default])
-  have hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit
-      (pl.atomAddr std_1_basic_string_reserveAtom.id) ctx envCtx
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_cc
-      (80 + max newStack deleteStack) .sysv
-      VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2 :=
-    (ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidrWith.of_refines
-      (fnHi := VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2)
-      (fnLo := VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l1)
-      rfl (Entails.refl _) hRef hLower1With).forget
-  have hMat : AbiCallOk onExit (pl.atomAddr std_1_basic_string_reserveAtom.id) ctx matSpec := by
-    refine abiCallOk_of_v4_noTpidr
-      (cc := VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_cc)
-      (fn := VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2) (v4Spec := v4Spec)
-      (Nat.le_refl _) (fun rb => Entails.refl _) (fun rb rb' => Entails.refl _) hLower ?_
-    intro args ab
-    have hAlloc : ProofLib.Arm64.V4.allocaRes
-        VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2.allocas ab = emp := rfl
-    rw [hAlloc]
-    dsimp only [v4Spec]
-    split
-    · rename_i strPtr reqCapBv
-      refine Entails.trans (by sep_perm) ?_
-      have hWp := reserve_wpFnTerm (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
-        (onExit := fun out _ => onExit out) (heap := heap) (block := block) (bs := bs)
-        (physAvail := physAvail) (slotsAvail := slotsAvail) strPtr reqCapBv
-        (Or.inl ⟨rfl, rfl, rfl⟩)
-        (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
-        (fun ptr cap => Or.inr (Or.inr ⟨rfl, rfl, ptr, cap, _, _, rfl⟩))
-      refine Entails.trans hWp ?_
-      refine ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx
-        { tlsBase := 0#64 } VerifiedLibraries.Libcxx.Generated.ReserveDecomp.reserve_l2 ab
-        ?_ ?_ (fun _ _ h => h) _
-      · intro rets
-        refine bupd_mono ?_
-        refine pure_sepConj_elim_left fun hRets => ?_
-        subst hRets
-        sep_perm
-      · intro rets
-        refine bupd_mono ?_
-        refine pure_sepConj_elim_left fun hRets => ?_
-        subst hRets
-        sep_perm
-    · exact pure_sepConj_elim_left False.elim
-  exact abiCallOk_materialize_libcxxStringAt (block := block) (bs := bs) (s2 := matSpec)
+        | _ => ⌜False⌝)
+  have hMat : AbiCallOk onExit (pl.atomAddr std_1_basic_string_reserveAtom.id) ctx
+      (V4CallSpec.toAbiSpec (aapcs64CallConv 2 0 0 0 false) (stackOf 3) v4Spec) := by
+    refine abiCallOk_of_singleMidFn_noTpidr
+      (ext := ext) (stackOf := stackOf) (sym := 3) (ccId := 0)
+      (cc := aapcs64CallConv 2 0 0 0 false) (sig := CallSig.c 2 0 (stackOf 3) .sysv)
+      (fn := reserve_l2) (spec := v4Spec)
+      hExt reserve_cc0 (by simp [callConvToCallSig?_aapcs64C]) hLower ?_
+    intro args
+    dsimp only [v4Spec, mkV4GprSpec]
+    refine matchGprList_elim 2 args _
+      (fun a => wpProgCall arm64V4Arch .erased reserveProg ext { tlsBase := 0#64 }
+        (fun o _ => onExit o) 3 0 a (fun rets => matchGprList 2 a fun xs => matchGprList 0 rets fun _ =>
+          match xs with
+          | [strPtr, reqCapBv] =>
+              let newCap := Pure.alignAllocSize reqCapBv.toNat
+              ((⌜reqCapBv.toNat ≤ 22⌝ ∗ LibcxxStringSsoAt strPtr bs) ∨ₛ
+               (∃ₛ cap : Nat, ∃ₛ dataPtr : BitVec 64,
+                 ⌜reqCapBv.toNat + 1 ≤ cap⌝ ∗ LibcxxStringLongAt block strPtr bs cap dataPtr)) ∗
+              (∃ₛ phys' slots' : Nat,
+                ⌜physAvail - Mallocng.Pure.mallocPhysCost newCap ≤ phys' ∧
+                  slotsAvail - Mallocng.Pure.mallocSlotsCost newCap ≤ slots'⌝ ∗
+                heap phys' slots')
+          | _ => ⌜False⌝))
+      fun xs hxs => ?_
+    rcases xs with _ | ⟨strPtr, _ | ⟨reqCapBv, _ | _⟩⟩ <;> try simp at hxs
+    exact reserve_wpProgCall (ext := ext) (cfg := { tlsBase := 0#64 })
+      (onExit := fun o _ => onExit o) (heap := heap) (block := block) (bs := bs)
+      (physAvail := physAvail) (slotsAvail := slotsAvail) strPtr reqCapBv
+      (Or.inl ⟨rfl, rfl, rfl⟩)
+      (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
+      (fun ptr cap => Or.inr (Or.inr ⟨rfl, rfl, ptr, cap, _, _, rfl⟩))
+  exact abiCallOk_materialize_libcxxStringAt (block := block) (bs := bs)
+    (s2 := V4CallSpec.toAbiSpec (aapcs64CallConv 2 0 0 0 false) (stackOf 3) v4Spec)
     (frame := fun rb =>
       let newCap := Pure.alignAllocSize rb.x1.toNat
       ⌜newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
         Mallocng.Pure.mallocPhysCost newCap ≤ physAvail ∧
         Mallocng.Pure.mallocSlotsCost newCap ≤ slotsAvail⌝ ∗
       heap physAvail slotsAvail)
-    (Nat.le_refl _)
+    (by simp [libcxxStringReserveSpec, V4CallSpec.toAbiSpec, stackOf])
     (fun rb => by dsimp only [libcxxStringReserveSpec]; sep_perm)
-    (fun rb => by dsimp only [matSpec]; sep_perm)
+    (fun rb => by
+      change (ReserveStringMatAt block rb.x0 bs ∗
+        (let newCap := Pure.alignAllocSize rb.x1.toNat
+         ⌜newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
+           Mallocng.Pure.mallocPhysCost newCap ≤ physAvail ∧
+           Mallocng.Pure.mallocSlotsCost newCap ≤ slotsAvail⌝ ∗
+         heap physAvail slotsAvail)) ⊢
+        (let newCap := Pure.alignAllocSize rb.x1.toNat
+         ⌜newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
+           Mallocng.Pure.mallocPhysCost newCap ≤ physAvail ∧
+           Mallocng.Pure.mallocSlotsCost newCap ≤ slotsAvail⌝ ∗
+         ReserveStringMatAt block rb.x0 bs ∗
+         heap physAvail slotsAvail)
+      dsimp only
+      sep_perm)
     (fun rb rb' => Entails.refl _)
     hMat
 
@@ -365,121 +384,148 @@ theorem libcxx_string_append_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (hheap : heapPre ⊢ heapPost := by exact Entails.refl _) :
     AbiCallOk onExit (pl.atomAddr string_std_1_basic_string_append_s15Atom.id) ctx
       (libcxxStringAppendSpec heapPre heapPost block dq bs srcBs growGuard growStack) := by
-  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
+  let growSym :=
+    "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc"
+  let symAddr : SymId → BitVec 64 := fun s =>
+    if s == 0 then pl.symAddr growSym
+    else if s == 1 then pl.symAddr "memmove"
+    else pl.atomAddr string_std_1_basic_string_append_s15Atom.id
+  let stackOf : SymId → Nat := fun s =>
+    if s == 0 then growStack
+    else if s == 1 then 0
+    else 48 + growStack
+  let ext : Arm64EnvCtx :=
+    { symAddr := symAddr
       calls := fun sym ccId spec =>
         (sym = 0 ∧ ccId = 1 ∧
           spec = appendGrowV4Spec heapPre heapPost block dq bs srcBs growGuard) ∨
         (sym = 1 ∧ ccId = 2 ∧ spec = reserveMemmoveV4Spec dq srcBs)
-      callsInd := fun _ _ _ => False }
-  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args => match args with
-        | [.int .w64 strPtr, .int .w64 srcPtr, .int .w64 nBv] =>
+      callsInd := fun _ _ _ => False
+      callConvs := append_ccTable }
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    intro s cId c sig sp hCall hLk hSig
+    rcases hCall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+    · have hcc := Option.some.inj (hLk.symm.trans append_cc1); subst hcc
+      have h1 : callConvToCallSig? (aapcs64CallConv 8 0 0 0 false) (stackOf 0) .sysv =
+          some (CallSig.c 8 0 growStack .sysv) := by simp [stackOf, callConvToCallSig?_aapcs64C]
+      have hSigEq := Option.some.inj (hSig.symm.trans h1); subst hSigEq
+      exact fnSpecAt_appendGrowV4 hgrow
+    · have hcc := Option.some.inj (hLk.symm.trans append_cc2); subst hcc
+      have h1 : callConvToCallSig? (aapcs64CallConv 3 1 0 0 false) (stackOf 1) .sysv =
+          some (CallSig.c 3 1 0 .sysv) := by simp [stackOf, callConvToCallSig?_aapcs64C]
+      have hSigEq := Option.some.inj (hSig.symm.trans h1); subst hSigEq
+      exact fnSpecAt_reserveMemmoveV4 hmemmove
+  have hVen : ctx ⊢ AtomVeneersLoaded string_std_1_basic_string_append_s15Atom pl := by
+    refine Entails.trans (affine_elim ctx)
+      (atomVeneersLoaded_of_relocs fun r hr _ => ?_)
+    rcases appendAtom_relocs_offs r hr with h | h <;> rw [h]
+    · exact hven_grow
+    · exact hven_memmove
+  have hLower : ∀ (envCtx : Arm64EnvCtx),
+      envCtx.symAddr = ext.symAddr → envCtx.callsInd = ext.callsInd →
+      envCtx.callConvs = ext.callConvs →
+      (∀ (s : SymId) (cId : CallConvId) (c : CallConv Arm64Loc) (sig' : CallSig)
+          (sp : V4CallSpec SepProp),
+        ext.callConvs.lookup cId = some c →
+        callConvToCallSig? c (stackOf s) .sysv = some sig' →
+        envCtx.calls s cId sp →
+        ctx ⊢ FnSpecAt onExit (ext.symAddr s) (V4CallSpec.toCallSpec sig' sp)) →
+      Arm64AbiLowerSoundTermNoTpidr onExit (ext.symAddr 2) ctx envCtx
+        (aapcs64CallConv 3 1 0 0 false) (stackOf 2) .sysv append_l2 := by
+    intro envCtx _ _ _ hEnvCalls
+    have hStackLe : ∀ d ∈ append_hints.callees, stackOf d.sym ≤ growStack := by
+      intro d hd
+      simp only [append_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | rfl <;> simp [stackOf]
+    have hLo := append_lowerSoundWith onExit pl ctx envCtx growStack (fun d => stackOf d.sym)
+      hcode hVen hStackLe
+      (by
+        intro desc calleeCc sig spec hMem hLk hSig hCall
+        simp only [append_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+        rcases hMem with rfl | rfl
+        · refine ⟨by simpa [LinkPlacement.isUndefWeakTarget] using hdef_grow, ?_⟩
+          simpa [ext, symAddr, growSym, LinkPlacement.resolveTarget] using
+            hEnvCalls 0 1 calleeCc sig spec hLk hSig hCall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext, symAddr, LinkPlacement.resolveTarget] using
+            hEnvCalls 1 2 calleeCc sig spec hLk hSig hCall)
+    have hEntryEq : pl.atomAddr string_std_1_basic_string_append_s15Atom.id = ext.symAddr 2 := rfl
+    have hCcEq : append_cc = aapcs64CallConv 3 1 0 0 false := by decide
+    have hSnEq : append_hints.frameSize + growStack = stackOf 2 := by
+      simp [append_hints, stackOf]
+    simpa [hEntryEq, hCcEq, hSnEq] using hLo.forget
+  let v4Spec : V4CallSpec SepProp :=
+    mkV4GprSpec 0 3 1
+      (fun
+        | [strPtr, srcPtr, nBv] =>
             ⌜nBv.toNat = srcBs.length ∧
               (22 < bs.length + srcBs.length → growGuard (bs.length + srcBs.length))⌝ ∗
             ReserveStringMatAt block strPtr bs ∗
             ptsTo srcPtr dq srcBs ∗
             heapPre
-        | _ => ⌜False⌝
-      post := fun args rets => match args, rets with
-        | [.int .w64 strPtr, .int .w64 srcPtr, _], [.int .w64 rv] =>
-            ⌜rv = strPtr⌝ ∗
-            LibcxxStringAt block strPtr (bs ++ srcBs) ∗
-            ptsTo srcPtr dq srcBs ∗
-            heapPost
-        | _, _ => ⌜False⌝ }
-  let matSpec : AbiSpec :=
-    { stackNeed := 48 + growStack
-      pre := fun rb =>
-        ⌜rb.x2.toNat = srcBs.length ∧
-          (22 < bs.length + srcBs.length → growGuard (bs.length + srcBs.length))⌝ ∗
-        ReserveStringMatAt block rb.x0 bs ∗
-        ptsTo rb.x1 dq srcBs ∗
-        heapPre
-      post := (libcxxStringAppendSpec heapPre heapPost block dq bs srcBs growGuard growStack).post }
-  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded string_std_1_basic_string_append_s15Atom pl := by
-    refine Entails.trans (affine_elim ctx)
-      (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr _ => ?_)
-    rcases appendAtom_relocs_offs r hr with h | h <;> rw [h]
-    · exact hven_grow
-    · exact hven_memmove
-  let cStack : ProofLib.Arm64.V4.Arm64AtomCalleeDesc → Nat := fun d =>
-    if d.sym == 0 then growStack else 0
-  have hLower := (VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_lowerSoundWith
-    onExit pl ctx envCtx growStack cStack hcode hVen
-    (by
-      intro d hd
-      simp only [VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_hints,
-        List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl <;> simp [cStack] <;> omega)
-    (by
-      intro desc calleeCc sig spec hMem hCc hSig hCall
-      simp only [VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_hints,
-        List.mem_cons, List.not_mem_nil, or_false] at hMem
-      rcases hMem with rfl | rfl
-      · cases hCc
-        change some (AtomSep.ABI.V2.CallSig.c 8 0 growStack .sysv) = some sig at hSig; cases hSig
-        rcases hCall with ⟨_, _, rfl⟩ | ⟨h, _⟩
-        · exact ⟨by simpa [LinkPlacement.isUndefWeakTarget] using hdef_grow,
-            by simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-              fnSpecAt_appendGrowV4 hgrow⟩
-        · cases h
-      · cases hCc
-        change some (AtomSep.ABI.V2.CallSig.c 3 1 0 .sysv) = some sig at hSig; cases hSig
-        rcases hCall with ⟨h, _⟩ | ⟨_, _, rfl⟩
-        · cases h
-        · exact ⟨rfl, by simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-            fnSpecAt_reserveMemmoveV4 hmemmove⟩)).forget
+        | _ => ⌜False⌝)
+      (fun args rets =>
+        match args with
+        | [strPtr, srcPtr, _] =>
+            match rets with
+            | [rv] =>
+                ⌜rv = strPtr⌝ ∗
+                LibcxxStringAt block strPtr (bs ++ srcBs) ∗
+                ptsTo srcPtr dq srcBs ∗
+                heapPost
+            | _ => ⌜False⌝
+        | _ => ⌜False⌝)
   have hMat : AbiCallOk onExit (pl.atomAddr string_std_1_basic_string_append_s15Atom.id) ctx
-      matSpec := by
-    refine abiCallOk_of_v4_noTpidr
-      (cc := VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_cc)
-      (fn := VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_l2) (v4Spec := v4Spec)
-      (Nat.le_refl _) (fun rb => Entails.refl _) (fun rb rb' => Entails.refl _) hLower ?_
-    intro args ab
-    have hAlloc : ProofLib.Arm64.V4.allocaRes
-        VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_l2.allocas ab = emp := rfl
-    rw [hAlloc]
-    dsimp only [v4Spec]
-    split
-    · rename_i strPtr srcPtr nBv
-      refine Entails.trans (by sep_perm) ?_
-      have hWp := append_wpFnTerm (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
-        (onExit := fun out _ => onExit out) (heapPre := heapPre) (heapPost := heapPost)
-        (block := block) (dq := dq) (bs := bs) (srcBs := srcBs) (growGuard := growGuard)
-        strPtr srcPtr nBv
-        (Or.inl ⟨rfl, rfl, rfl⟩)
-        (Or.inr ⟨rfl, rfl, rfl⟩)
-        hheap
-      refine Entails.trans hWp ?_
-      refine ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx
-        { tlsBase := 0#64 } VerifiedLibraries.Libcxx.Generated.AppendDecomp.append_l2 ab
-        ?_ ?_ (fun _ _ h => h) _
-      · intro rets
-        refine bupd_mono ?_
-        refine pure_sepConj_elim_left fun hRets => ?_
-        subst hRets
-        refine Entails.trans (by sep_perm : _ ⊢
-          emp ∗ (LibcxxStringAt block strPtr (bs ++ srcBs) ∗ ptsTo srcPtr dq srcBs ∗ heapPost)) ?_
-        exact sepConj_mono_right _ (pure_sepConj_intro_left rfl (Entails.refl _))
-      · intro rets
-        refine bupd_mono ?_
-        refine pure_sepConj_elim_left fun hRets => ?_
-        subst hRets
-        refine Entails.trans (by sep_perm : _ ⊢
-          emp ∗ (LibcxxStringAt block strPtr (bs ++ srcBs) ∗ ptsTo srcPtr dq srcBs ∗ heapPost)) ?_
-        exact sepConj_mono_right _ (pure_sepConj_intro_left rfl (Entails.refl _))
-    · exact pure_sepConj_elim_left False.elim
-  exact abiCallOk_materialize_libcxxStringAt (block := block) (bs := bs) (s2 := matSpec)
+      (V4CallSpec.toAbiSpec (aapcs64CallConv 3 1 0 0 false) (stackOf 2) v4Spec) := by
+    refine abiCallOk_of_singleMidFn_noTpidr
+      (ext := ext) (stackOf := stackOf) (sym := 2) (ccId := 0)
+      (cc := aapcs64CallConv 3 1 0 0 false) (sig := CallSig.c 3 1 (stackOf 2) .sysv)
+      (fn := append_l2) (spec := v4Spec)
+      hExt append_cc0 (by simp [callConvToCallSig?_aapcs64C]) hLower ?_
+    intro args
+    dsimp only [v4Spec, mkV4GprSpec]
+    refine matchGprList_elim 3 args _
+      (fun a => wpProgCall arm64V4Arch .erased appendProg ext { tlsBase := 0#64 }
+        (fun o _ => onExit o) 2 0 a (fun rets => matchGprList 3 a fun xs => matchGprList 1 rets fun rs =>
+          match xs with
+          | [strPtr, srcPtr, _] =>
+              match rs with
+              | [rv] =>
+                  ⌜rv = strPtr⌝ ∗
+                  LibcxxStringAt block strPtr (bs ++ srcBs) ∗
+                  ptsTo srcPtr dq srcBs ∗
+                  heapPost
+              | _ => ⌜False⌝
+          | _ => ⌜False⌝))
+      fun xs hxs => ?_
+    rcases xs with _ | ⟨strPtr, _ | ⟨srcPtr, _ | ⟨nBv, _ | _⟩⟩⟩ <;> try simp at hxs
+    dsimp only [List.map, matchGprList]
+    exact append_wpProgCall (ext := ext) (cfg := { tlsBase := 0#64 })
+      (onExit := fun o _ => onExit o) (heapPre := heapPre) (heapPost := heapPost)
+      (block := block) (dq := dq) (bs := bs) (srcBs := srcBs) (growGuard := growGuard)
+      strPtr srcPtr nBv
+      (Or.inl ⟨rfl, rfl, rfl⟩)
+      (Or.inr ⟨rfl, rfl, rfl⟩)
+      hheap
+  exact abiCallOk_materialize_libcxxStringAt (block := block) (bs := bs)
+    (s2 := V4CallSpec.toAbiSpec (aapcs64CallConv 3 1 0 0 false) (stackOf 2) v4Spec)
     (frame := fun rb =>
       ⌜rb.x2.toNat = srcBs.length ∧
         (22 < bs.length + srcBs.length → growGuard (bs.length + srcBs.length))⌝ ∗
       ptsTo rb.x1 dq srcBs ∗
       heapPre)
-    (Nat.le_refl _)
+    (by simp [libcxxStringAppendSpec, V4CallSpec.toAbiSpec, stackOf])
     (fun rb => by dsimp only [libcxxStringAppendSpec]; sep_perm)
-    (fun rb => by dsimp only [matSpec]; sep_perm)
+    (fun rb => by
+      change (ReserveStringMatAt block rb.x0 bs ∗
+        (⌜rb.x2.toNat = srcBs.length ∧
+           (22 < bs.length + srcBs.length → growGuard (bs.length + srcBs.length))⌝ ∗
+         ptsTo rb.x1 dq srcBs ∗ heapPre)) ⊢
+        (⌜rb.x2.toNat = srcBs.length ∧
+           (22 < bs.length + srcBs.length → growGuard (bs.length + srcBs.length))⌝ ∗
+         ReserveStringMatAt block rb.x0 bs ∗
+         ptsTo rb.x1 dq srcBs ∗ heapPre)
+      sep_perm)
     (fun rb rb' => Entails.refl _)
     hMat
 
@@ -510,6 +556,6 @@ theorem libcxx_string_append_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     heapPre heapPost block dq bs srcBs growGuard growStack
     hcode hven_grow hdef_grow hven_memmove hgrow hmemmove hheap
 
-end VerifiedLibraries.Libcxx
+end -- public section
 
-end
+end VerifiedLibraries.Libcxx

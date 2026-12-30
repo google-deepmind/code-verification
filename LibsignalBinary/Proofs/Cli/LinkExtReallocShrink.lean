@@ -24,11 +24,13 @@ import VerifiedLibraries.MuslRust.Proofs.V4.VmSyscallsV4
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
 import VerifiedLibraries.RustStd.Proofs.Alloc.RdlAllocZeroed
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import LibsignalBinary.Proofs.Common.V4ShallowCompat
 import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShimsV4
 import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V4.Arm64V4Arch
+import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Arm64.V4.Arm64WpSteps
 import VerifiedLibraries.Mallocng.Proofs.CcTable
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
 import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 import VerifiedLibraries.Mallocng.Proofs.ReallocEntry
 import VerifiedLibraries.Mallocng.Proofs.ReallocInPlaceA
@@ -37,6 +39,7 @@ import VerifiedLibraries.Mallocng.Proofs.ReallocFallback
 import VerifiedLibraries.Mallocng.Proofs.ReallocMremapA
 import LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a
 import LibsignalBinary.Proofs.Cli.SmallDeserPool0
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Top-Level Shrinking `realloc` & `RdlReallocShrinkOk` (`Cli.LinkExtReallocShrink`)
@@ -54,6 +57,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.LinkExtReallocShrink
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
@@ -61,7 +65,7 @@ open AtomSep (SepProp SepPersistent Entails MachineRegs AbiSpec AbiCallOk Reache
   CalleeSavedPreserved StackBelow GName VaGranularity
   CodeAtomLoaded RODataAtomLoaded codeAt codeAtomLoaded_word_noReloc
   step_atom_tail_jump26_conseq svc0InstrWord pers_dup
-  vmaTokenAt vaSlotsAt vaSlotsAt_add anonRange physMem physMem_add brkOwn protNoneRange
+  vmaTokenAt vaSlotsAt vaSlotsAt_add anonRange mappedPageRange physMem physMem_add brkOwn protNoneRange
   regsOwn emp emp_sepConj sepConj_emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
   ghostNatMapAuth ghostNatMapFrag ghostNatMap_update
@@ -69,14 +73,13 @@ open AtomSep (SepProp SepPersistent Entails MachineRegs AbiSpec AbiCallOk Reache
   sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
   sepOr_intro_left sepOr_intro_right sepOr_elim sepOr_sepConj_left sepOr_sepConj_right
   sepConj_assoc sepConj_elim_left sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right
-  sepImp_intro pure_sepConj_intro_left pure_sepConj_elim_left)
+  sepImp_intro pure_sepConj_intro_left pure_sepConj_elim_left false_elim)
 open AtomSep.ObjLink (LinkPlacement)
 open ProofLib.V4 (AllocaId SymId CallConvId VarId Op Val Ty W V4CallSpec
   evalCorePureOp evalBinOp evalUnOp evalCmpPred evalOvfPred
   wpBlockTerm wpFnTerm wpOps envGet envGetList)
 open ProofLib.Arm64.V4 (Arm64EnvCtx Arm64CallCfg arm64V4Arch allocaRes readCallConvArgs readCallConvRets
-  writeCallConvLocs wpOps_cons_pure_erased wpOps_nil_erased
-  wpTerm_br_erased wpTerm_condBr_erased)
+  writeCallConvLocs wpOps_nil_erased wpTerm_tailCall_erased)
 open CryptoVerification.SignalSession (Inputs Outcome)
 open VerifiedLibraries.MuslRust (ErrnoOwn MuslAllocVmaDepsIfaceAt MuslAllocDepsCtx
   LibcPostInitCtx libcPostInitCtx_need_locks_zero
@@ -84,14 +87,16 @@ open VerifiedLibraries.MuslRust (ErrnoOwn MuslAllocVmaDepsIfaceAt MuslAllocDepsC
 open VerifiedLibraries.Mallocng.CcTable (cc1_1 cc3_1 cc1_0 cc4_1 cc2_1
   callConvToCallSig?_cc1_1 callConvToCallSig?_cc3_1 callConvToCallSig?_cc1_0
   callConvToCallSig?_cc4_1)
-open VerifiedLibraries.Mallocng.ShallowHelpers (abiCallOk_of_v4_noTpidrWith_rb
-  wpOps_store_u8_erased wpOps_store_u64_erased
-  wpOps_store_uninit_u8_erased wpOps_store_uninit_u32_erased
-  wpOps_cons_call_0_erased wpOps_cons_call_1_erased)
-open VerifiedLibraries.Mallocng.ReallocV4 (libc_realloc_l2 libc_realloc_lower_l2
-  symMallocImpl symMemcpy symLibcFree symMremap symMallocContext symSizeClasses symDebruijn5048
-  ccMallocImpl ccMemcpy ccLibcFree ccMremap)
+open LibsignalBinary.Proofs.Common.V4ShallowCompat (abiCallOk_of_v4_noTpidrWith_rb)
+open VerifiedLibraries.Mallocng.ReallocV4 (libc_realloc_l2 libcReallocArch libcReallocProg
+  libcReallocExt
+  symMallocImpl symMemcpy symLibcFree symMremap symErrnoLoc symMallocContext symSizeClasses symDebruijn5048
+  ccLibcReallocEntry ccMallocImpl ccMemcpy ccLibcFree ccMremap ccErrnoLoc)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface MallocngDepsIfaceAt
+  libc_realloc_abiCallOk_v5
+  wpOps_nil_v5 wpOps_cons_pure_v5 wpTerm_br_v5 wpTerm_condBr_v5
+  wpOps_store_u8_v5 wpOps_store_u64_v5 wpOps_store_uninit_u8_v5 wpOps_store_uninit_u32_v5
+  wpOps_cons_call_0_frame_v5 wpOps_cons_call_1_frame_v5
   HeapStatePred MallocngHeapPAt Gib2IfacePred MallocngBlock
   MallocngCodeRodataCtx MallocngLibcAuxvCtx mkMallocngIfaceGib2
   reallocAtom libc_reallocAtom libc_freeAtom nontrivial_freeAtom
@@ -169,7 +174,7 @@ private theorem length_take_of_le {α : Type} {xs : List α} {n : Nat} (hle : n 
       bs.length ≤ oldPg ∧ rb.x3.truncate 32 = 1#32⌝ ∗
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
-    anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn
+    anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn
   post := fun rb rb' =>
     let oldPg := Arm64.pageAlignUp rb.x1.toNat
     let newPg := Arm64.pageAlignUp rb.x2.toNat
@@ -179,12 +184,12 @@ private theorem length_take_of_le {α : Type} {xs : List α} {n : Nat} (hle : n 
       ptsTo rb'.x0 .full (bs.take newPg) ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 (bs.take newPg).length)
         (newPg - (bs.take newPg).length) ∗
-      anonRange rb'.x0 newPg ∗ vmaTokenAt vg rb'.x0 newPg ∗
+      anonRange rb'.x0 newPg ∗ mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'.x0 newPg ∗
       physMem (oldPg - newPg) ∗ vaSlotsAt vg 2) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
-      anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2))
+      anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2))
 
 private #derive_abi_frames mremapShrinkVmaSpecAt
 
@@ -205,7 +210,7 @@ private theorem mremap_shrink_vma_at_sym_ok (vg : VaGranularity) {onExit : Proce
   let preRes (rb : MachineRegs) : SepProp :=
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg rb - bs.length) ∗
-    anonRange rb.x0 (oldPg rb) ∗ vmaTokenAt vg rb.x0 (oldPg rb) ∗ vaSlotsAt vg 2
+    anonRange rb.x0 (oldPg rb) ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg rb / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 (oldPg rb) ∗ vaSlotsAt vg 2
   refine VerifiedLibraries.MuslRust.V4.mremap_v4_generic_offMax pl (mremapShrinkVmaSpecAt vg bs)
     (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧ 0 < rb.x2.toNat ∧
       newPg rb ≤ oldPg rb ∧ newPg rb ≤ vg.slotBytes ∧ rb.x0.toNat + oldPg rb ≤ USER_VA_LIMIT ∧
@@ -217,7 +222,7 @@ private theorem mremap_shrink_vma_at_sym_ok (vg : VaGranularity) {onExit : Proce
       ptsTo newBase .full (bs.take (newPg rb)) ∗
       ptsToUninit (newBase + BitVec.ofNat 64 (bs.take (newPg rb)).length)
         (newPg rb - (bs.take (newPg rb)).length) ∗
-      anonRange newBase (newPg rb) ∗ vmaTokenAt vg newBase (newPg rb) ∗
+      anonRange newBase (newPg rb) ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newPg rb / PAGE_SIZE) ∗ vmaTokenAt vg newBase (newPg rb) ∗
       physMem (oldPg rb - newPg rb) ∗ vaSlotsAt vg 2)
     (postErr := preRes)
     hsym_ret hsym_errno hven_ret hven_errno (Nat.le_refl _)
@@ -303,10 +308,13 @@ private theorem wpOps_call_erased_0 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
     (hPost : spec.post (envGetList env argVars) [] ⊢ postBody)
     (hPostOther : ∀ r rs, spec.post (envGetList env argVars) (r :: rs) ⊢ ⌜False⌝)
-    (hCont : (postBody ∗ F) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
-  Entails.trans hPre (wpOps_cons_call_0_erased hCall hPost
-    (fun r hr => by cases r with | nil => exact absurd rfl hr | cons x xs => exact hPostOther x xs)
+    (hCont : (postBody ∗ F) ⊢ wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k)
+    (hNone : libcReallocProg.fns sym = none := by rfl) :
+    P ⊢ wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  Entails.trans hPre (wpOps_cons_call_0_frame_v5 hNone hCall
+    (fun rets => match rets with
+      | [] => pure_sepConj_intro_left rfl hPost
+      | r :: rs => Entails.trans (hPostOther r rs) (false_elim _))
     hCont)
 
 private theorem wpOps_call_erased_1 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
@@ -320,9 +328,65 @@ private theorem wpOps_call_erased_1 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hPostOther : ∀ retVals, (∀ r : BitVec 64, retVals ≠ [.int .w64 r]) →
       spec.post (envGetList env argVars) retVals ⊢ ⌜False⌝)
     (hCont : ∀ r : BitVec 64, (postBody r ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 r :: env) k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
-  Entails.trans hPre (wpOps_cons_call_1_erased hCall hPost hPostOther hCont)
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest (.int .w64 r :: env) k)
+    (hNone : libcReallocProg.fns sym = none := by rfl) :
+    P ⊢ wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  Entails.trans hPre (wpOps_cons_call_1_frame_v5 hNone hCall
+    (fun rets => by
+      by_cases h1 : ∃ r : BitVec 64, rets = [.int .w64 r]
+      · rcases h1 with ⟨r, rfl⟩
+        exact Entails.trans (pure_sepConj_intro_left rfl (hPost r))
+          (sepExists_intro (fun rv => ⌜[Val.int .w64 r] = [.int .w64 rv]⌝ ∗ postBody rv) r)
+      · exact Entails.trans (hPostOther rets fun r h => h1 ⟨r, h⟩) (false_elim _))
+    hCont)
+
+private theorem wpOps_store_u8_lr {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {addr : BitVec 64} {oldV newV : BitVec 8} {P : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w8 newV)
+    (hCont : (ptsToU8 addr .full newV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToU8 addr .full oldV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.store .w8 addrVar valVar :: rest) env k :=
+  wpOps_store_u8_v5 hAddr (by rw [hVal]; rfl) hCont
+
+private theorem wpOps_store_u64_lr {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {addr oldV newV : BitVec 64} {P : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w64 newV)
+    (hCont : (ptsToU64 addr .full newV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToU64 addr .full oldV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.store .w64 addrVar valVar :: rest) env k :=
+  wpOps_store_u64_v5 hAddr (by rw [hVal]; rfl) hCont
+
+private theorem wpOps_store_uninit_u8_lr {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {addr : BitVec 64} {newV : BitVec 8} {P : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w8 newV)
+    (hCont : (ptsToU8 addr .full newV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToUninit addr 1 ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.store .w8 addrVar valVar :: rest) env k :=
+  wpOps_store_uninit_u8_v5 hAddr (by rw [hVal]; rfl) hCont
+
+private theorem wpOps_store_uninit_u32_lr {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {addr : BitVec 64} {newV : BitVec 32} {P : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w32 newV)
+    (hCont : (ptsToU32 addr .full newV ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToUninit addr 4 ∗ P) ⊢
+      wpOps (libcReallocArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.store .w32 addrVar valVar :: rest) env k :=
+  wpOps_store_uninit_u32_v5 hAddr (by rw [hVal]; rfl) hCont
 
 private theorem abiCallOk_with_pers_pre_loc {onExit : ProcessOutcome → Prop}
     {entry : BitVec 64} {ctx P : SepProp} [SepPersistent ctx]
@@ -758,7 +822,7 @@ private def mremapShrinkPrefixSpecAt (vg : VaGranularity) (metaAddr : BitVec 64)
       rb.x3.truncate 32 = 1#32⌝ ∗
     mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
     mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-    anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn
+    anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn
   post := fun rb rb' =>
     let oldPg := Arm64.pageAlignUp rb.x1.toNat
     let newPg := Arm64.pageAlignUp rb.x2.toNat
@@ -768,12 +832,12 @@ private def mremapShrinkPrefixSpecAt (vg : VaGranularity) (metaAddr : BitVec 64)
         rb'.x0.toNat % PAGE_SIZE = 0 ∧ rb'.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
       mmapPrefixAt metaAddr activeByte remSlack off bs rb'.x0 ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) ∗
-      anonRange rb'.x0 newPg ∗ vmaTokenAt vg rb'.x0 newPg ∗
+      anonRange rb'.x0 newPg ∗ mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'.x0 newPg ∗
       physMem (oldPg - newPg) ∗ vaSlotsAt vg 2) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-      anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2))
+      anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2))
 
 private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -804,12 +868,12 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
   refine Reaches.mono_pre (show _ ⊢ mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗
         mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn) by sep_frame) ?_
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapPrefixAt metaAddr activeByte remSlack off bs).run rb.x0 hbase_pref
     fun bsPref hbsPref hrecPref => ?_
   refine Reaches.mono_pre (show _ ⊢ mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗ ptsTo rb.x0 .full bsPref ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn) by sep_frame) ?_
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2 ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapOldSuffixAt uninitReq remSlack).run (rb.x0 + BitVec.ofNat 64 prefLen) hbSuf_bnd
     fun bsSuf hbsSuf hrecSuf => ?_
   let fullBs := bsPref ++ bsSuf
@@ -841,11 +905,11 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
         ptsTo rb'_reg.x0 .full (fullBs.take newPg) ∗
         ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 (fullBs.take newPg).length)
           (newPg - (fullBs.take newPg).length) ∗
-        anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
+        anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
         physMem (oldPg - newPg) ∗ vaSlotsAt vg 2) ∨ₛ
        (⌜rb'_reg.x0 = -1#64⌝ ∗
         ptsTo rb.x0 .full fullBs ∗ ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2)) by sep_frame) ?_
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2)) by sep_frame) ?_
     rw [sepOr_sepConj_right]
     refine sepOr_elim ?_ ?_
     · rw [htake_len, Nat.sub_self, ptsToUninit_zero]
@@ -853,7 +917,7 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
           rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
         (ptsTo rb'_reg.x0 .full (fullBs.take newPg) ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
           physMem (oldPg - newPg) ∗ vaSlotsAt vg 2)) by sep_frame) ?_
       refine pure_sepConj_elim_left fun ⟨hne1, hmin, hpg, hva⟩ => ?_
       have hnb_pref : rb'_reg.x0.toNat + prefLen ≤ 2 ^ 64 := by omega
@@ -882,7 +946,7 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
             rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
           mmapPrefixAt metaAddr activeByte remSlack off bs rb'_reg.x0 ∗
           ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
           physMem (oldPg - newPg) ∗ vaSlotsAt vg 2) by
         have hp : rb'_reg.x0 ≠ -1#64 ∧ MMAP_MIN_ADDR ≤ rb'_reg.x0.toNat ∧
             rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT :=
@@ -895,7 +959,7 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
         (ptsTo rb.x0 .full fullBs ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-          anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2)) by sep_frame) ?_
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2)) by sep_frame) ?_
       refine pure_sepConj_elim_left fun hneg1 => ?_
       rw [Nat.sub_self, ptsToUninit_zero, ← hjoin_full]
       have hboth := bupd_both_mr (hrecPref rb.x0 hbase_pref) (hrecSuf (rb.x0 + BitVec.ofNat 64 prefLen) hbSuf_bnd)
@@ -907,7 +971,7 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
         (⌜rb'_reg.x0 = -1#64⌝ ∗
           mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
           mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-          anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2) by sep_frame) ?_
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗ vaSlotsAt vg 2) by sep_frame) ?_
       dsimp only [oldPg, prefLen]
       simp only [sepConj_assoc]
       exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepOr_intro_right _ _)))
@@ -971,7 +1035,7 @@ private theorem wp_realloc_shrink_fallback_34_at
       sepList (slotSep g) (eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
       physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets))
       tailPost onExitV4 34
@@ -991,7 +1055,7 @@ private theorem wp_realloc_shrink_fallback_34_at
   have hold_toNat : (BitVec.ofNat 64 oldReq).toNat = oldReq := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine wpBlockTerm_step_v4 (blkId := 34) (by rfl) ?_
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
   let malSpec := v4SpecOfAbiSpec1 ccMallocImpl cc1_1
     (mallocNonOomSpec (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) physAvail slotsAvail 4880)
   refine wpOps_call_erased_1 (spec := malSpec)
@@ -1049,16 +1113,16 @@ private theorem wp_realloc_shrink_fallback_34_at
         ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
         MallocngBlock γ ptr oldReq) by sep_frame) ?_
   refine pure_sepConj_elim_left fun ⟨hnp_nz, _hnp_al, _hnp_va, hnp_64⟩ => ?_
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
-  apply wpOps_nil_erased; apply wpTerm_condBr_erased
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
+  apply wpOps_nil_v5; apply wpTerm_condBr_v5
   simp only [evalCorePureOp, evalBinOp, evalCmpPred, envGetList_cons_v4, envGetList_nil_v4,
     envGet_zero_v4, envGet_succ_v4, val_asInt_self_v4, List.reverse, List.reverseAux, BitVec.zero_or,
     beq_iff_eq, hnp_nz, ↓reduceIte]
   refine wpBlockTerm_step_v4 (blkId := 35) (by rfl) ?_
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
-  apply wpOps_cons_pure_erased
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
+  apply wpOps_cons_pure_v5
   have hsub_old : (ptr + BitVec.ofNat 64 oldReq) - ptr = BitVec.ofNat 64 oldReq := by bv_omega
   have hule_old : (BitVec.ofNat 64 oldReq).ule (BitVec.ofNat 64 bs.length) = false := by
     simp only [BitVec.ule, hold_toNat, hbs_toNat, decide_eq_false_iff_not]; omega
@@ -1106,7 +1170,7 @@ private theorem wp_realloc_shrink_fallback_34_at
     dsimp only [cpSpec, v4SpecOfAbiSpec1]
     exact sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => False.elim (hne rv hEq)
   intro _
-  apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
+  apply wpOps_cons_pure_v5; apply wpOps_cons_pure_v5
   let frSpec := v4SpecOfAbiSpec0 ccLibcFree cc1_0
     (freeBlockVecPrefixSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg P γ pl)
       (MallocngBlock γ) ptr bs oldReq
@@ -1136,7 +1200,7 @@ private theorem wp_realloc_shrink_fallback_34_at
   · intro r rs
     dsimp only [frSpec, v4SpecOfAbiSpec0]
     exact pure_sepConj_elim_left fun h => False.elim (by cases h)
-  apply wpOps_nil_erased; apply wpTerm_br_erased
+  apply wpOps_nil_v5; apply wpTerm_br_v5
   simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, envGet_succ_v4,
     List.reverse, List.reverseAux]
   refine wp_realloc_epilogue_36_gen ?_
@@ -1156,14 +1220,14 @@ private theorem step_blk43_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hb3 : BitVec.truncate W.w8.bits newB3Val = newB3)
     (hpost : (ptsToU8 (ptr - 3#64) .full newB3 ∗ F) ⊢ post [.int .w64 ptr]) :
     (ptsToU8 (ptr - 3#64) .full oldB3 ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 43
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 43
       [.int .w64 ptr, .int .w64 newB3Val] := by
   refine wpBlockTerm_step_erased_env (blkId := 43) (by rfl) (by v4_rev) ?_
   v4_pures
-  refine wpOps_store_u8_erased (addr := ptr - 3#64) (oldV := oldB3) (newV := newB3)
+  refine wpOps_store_u8_lr (addr := ptr - 3#64) (oldV := oldB3) (newV := newB3)
     (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg3_64 ptr)
     (by rw [envGet_zero_v4, hb3]) ?_
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   refine realloc_wpTerm_br_eq (by v4_args_norm; rw [BitVec.zero_or]) ?_
   exact wp_realloc_epilogue_36_gen hpost
 
@@ -1177,7 +1241,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         ptsToU8 (ptr - 3#64) .full (ibHdrByte idx remSlack) ∗ F))
     (hpost : (ptsToU8 (ptr - 3#64) .full (ibHdrByte idx newRemSlack) ∗
         activeSlotSuffixSep pEndNew slotEnd newRemSlack ∗ F) ⊢ post [.int .w64 ptr]) :
-    P0 ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 41
+    P0 ⊢ wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 41
       [.int .w64 (BitVec.ofNat 64 newRemSlack), .int .w64 ptr, .int .w64 slotEnd] := by
   have haddr_strb : slotEnd +
       BitVec.signExtend W.w64.bits (0#32 - BitVec.truncate W.w32.bits (BitVec.ofNat 64 newRemSlack)) = pEndNew := by
@@ -1205,7 +1269,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact haddr_strb)
     (by rw [envGet_zero_v4]; rfl)
     (Entails.trans hBupd (bupd_mono (by rw [hu_split]; sep_frame))) ?_
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   by_cases hnr4 : newRemSlack ≤ 4
   · have hsle_t : BitVec.sle (BitVec.truncate W.w32.bits (BitVec.ofNat 64 newRemSlack)) 4#32 = true := by
       rw [trunc32_ofNat64 newRemSlack, BitVec.sle_eq_decide, decide_eq_true_iff, htoInt_nr]
@@ -1220,7 +1284,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     refine wpOps_load_w8_keep (addr := ptr - 3#64) (dq := .full) (v := ibHdrByte idx remSlack)
       (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg3_64 ptr)
       (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-    v4_pures; apply wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     refine realloc_wpTerm_br_eq (by v4_args_norm; rw [ibHdrByte_and1f_zext32 hidx_lt32]) ?_
     refine Entails.trans (by rw [← hsuf_eq]; sep_frame)
       (step_blk43_to_36 (oldB3 := ibHdrByte idx remSlack) (newB3 := ibHdrByte idx newRemSlack)
@@ -1238,12 +1302,12 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       have hu4 : ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) = ptsToUninit (slotEnd - 4#64) 4 := by
         rw [hp5, sub5_add1_eq_sub4 slotEnd, hnr5]
       rw [hu4, hp5]
-      refine wpOps_store_u8_erased (addr := slotEnd - 5#64) (oldV := 0#8) (newV := 0#8)
+      refine wpOps_store_u8_lr (addr := slotEnd - 5#64) (oldV := 0#8) (newV := 0#8)
         (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg5_64 slotEnd)
         (by rw [envGet_zero_v4]; rfl) ?_
       v4_pures
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u32_erased (addr := slotEnd - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
+        (wpOps_store_uninit_u32_lr (addr := slotEnd - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
           (P := ptsToU8 (slotEnd - 5#64) .full 0#8 ∗
             ptsToU8 (ptr - 3#64) .full (ibHdrByte idx remSlack) ∗ F)
           (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg4_64 slotEnd)
@@ -1252,7 +1316,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       refine wpOps_load_w8_keep (addr := ptr - 3#64) (dq := .full) (v := ibHdrByte idx remSlack)
         (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg3_64 ptr)
         (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-      v4_pures; apply wpOps_nil_erased
+      v4_pures; apply wpOps_nil_v5
       refine realloc_wpTerm_br_eq (by v4_args_norm; rw [ibHdrByte_and1f_zext32 hidx_lt32]) ?_
       have hsuf5 : (ptsToU8 (slotEnd - 5#64) .full 0#8 ∗ ptsToU32 (slotEnd - 4#64) .full (BitVec.ofNat 32 5)) =
           activeSlotSuffixSep pEndNew slotEnd 5 := by
@@ -1272,7 +1336,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
           ptsToUninit_add (by decide), sub5_add1_eq_sub4 slotEnd]
       rw [hu6]
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u8_erased (addr := slotEnd - 5#64) (newV := 0#8)
+        (wpOps_store_uninit_u8_lr (addr := slotEnd - 5#64) (newV := 0#8)
           (P := ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToUninit (slotEnd - 4#64) 4 ∗
             ptsToU8 (ptr - 3#64) .full (ibHdrByte idx remSlack) ∗ F)
@@ -1280,7 +1344,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
           (by rw [envGet_zero_v4]; rfl) ?_)
       v4_pures
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u32_erased (addr := slotEnd - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
+        (wpOps_store_uninit_u32_lr (addr := slotEnd - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
           (P := ptsToU8 (slotEnd - 5#64) .full 0#8 ∗ ptsToU8 pEndNew .full 0#8 ∗
             ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToU8 (ptr - 3#64) .full (ibHdrByte idx remSlack) ∗ F)
@@ -1290,7 +1354,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       refine wpOps_load_w8_keep (addr := ptr - 3#64) (dq := .full) (v := ibHdrByte idx remSlack)
         (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg3_64 ptr)
         (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-      v4_pures; apply wpOps_nil_erased
+      v4_pures; apply wpOps_nil_v5
       refine realloc_wpTerm_br_eq (by v4_args_norm; rw [ibHdrByte_and1f_zext32 hidx_lt32]) ?_
       have hsuf6 :
           (ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
@@ -1350,7 +1414,7 @@ private theorem wp_realloc_shrink_inplace_40_at
       sepList (slotSep g) (eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
       physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets))
       tailPost onExitV4 40
@@ -1652,7 +1716,7 @@ private theorem wp_realloc_shrink_inplace_40_at
       simp [newRemSlack]; omega
     rw [hsub32]; exact zext32_ofNat64 (by omega)
   refine wpBlockTerm_step_erased_env (blkId := 40) (by rfl) (by v4_rev) ?_
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   have hneq_f : (BitVec.truncate W.w32.bits (BitVec.ofNat 64 maxReq) ==
       BitVec.truncate W.w32.bits (BitVec.ofNat 64 bs.length)) = false := by
     rw [trunc32_ofNat64 maxReq, trunc32_ofNat64 bs.length, beq_eq_false_iff_ne]
@@ -1673,7 +1737,7 @@ private theorem step_mremap_blk52_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
     (hpost : (ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 newRemSlack) ∗ F) ⊢
       post [.int .w64 newPtr]) :
     (ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 52
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 52
       [.int .w64 newPtr, .int .w64 tag64] := by
   refine wpBlockTerm_step_erased_env (blkId := 52) (by rfl) (by v4_rev) ?_
   v4_pures
@@ -1681,11 +1745,11 @@ private theorem step_mremap_blk52_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
     (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg3_64 newPtr)
     (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
   v4_pures
-  refine wpOps_store_u8_erased (addr := newPtr - 3#64)
+  refine wpOps_store_u8_lr (addr := newPtr - 3#64)
     (oldV := ibHdrByte 0 remSlack) (newV := ibHdrByte 0 newRemSlack)
     (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg3_64 newPtr)
     (by rw [envGet_zero_v4, ibHdrByte_and1f_zext32 (by decide), mremap_ibHdrByte_eq_tag htag]) ?_
-  apply wpOps_nil_erased
+  apply wpOps_nil_v5
   refine realloc_wpTerm_br_eq (by v4_args) ?_
   exact wp_realloc_epilogue_36_gen hpost
 
@@ -1700,7 +1764,7 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
       activeSlotSuffixSep pEndNew newEndAll newRemSlack ∗ F) ⊢ post [.int .w64 newPtr]) :
     (ptsToUninit pEndNew newRemSlack ∗
       ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 50
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExitV4 50
       [.int .w64 (BitVec.ofNat 64 newRemSlack), .int .w64 newPtr, .int .w64 newEndAll] := by
   have hu_split : ptsToUninit pEndNew newRemSlack =
       (ptsToUninit pEndNew 1 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 1)) := by
@@ -1716,12 +1780,12 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
   refine wpBlockTerm_step_erased_env (blkId := 50) (by rfl) (by v4_rev) ?_
   v4_pures
   refine Entails.trans (by sep_frame)
-    (wpOps_store_uninit_u8_erased (addr := pEndNew) (newV := 0#8)
+    (wpOps_store_uninit_u8_lr (addr := pEndNew) (newV := 0#8)
       (P := ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) ∗
         ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F)
       (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact haddr_strb)
       (by rw [envGet_zero_v4]; rfl) ?_)
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   by_cases hnr4 : newRemSlack ≤ 4
   · refine realloc_wpTerm_condBr_true
       (by v4_cond; rw [trunc32_ofNat64 newRemSlack, sle32_4_ofNat hnr_lt, decide_eq_true hnr4])
@@ -1752,17 +1816,17 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
       have hu4 : ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) = ptsToUninit (newEndAll - 4#64) 4 := by
         rw [hp5, sub5_add1_eq_sub4 newEndAll, hnr5]
       rw [hu4, hp5]
-      refine wpOps_store_u8_erased (addr := newEndAll - 5#64) (oldV := 0#8) (newV := 0#8)
+      refine wpOps_store_u8_lr (addr := newEndAll - 5#64) (oldV := 0#8) (newV := 0#8)
         (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg5_64 newEndAll)
         (by rw [envGet_zero_v4]; rfl) ?_
       v4_pures
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u32_erased (addr := newEndAll - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
+        (wpOps_store_uninit_u32_lr (addr := newEndAll - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
           (P := ptsToU8 (newEndAll - 5#64) .full 0#8 ∗
             ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F)
           (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg4_64 newEndAll)
           (by rw [envGet_zero_v4, trunc32_ofNat64 newRemSlack]) ?_)
-      apply wpOps_nil_erased
+      apply wpOps_nil_v5
       refine realloc_wpTerm_br_eq (by v4_args) ?_
       have hsuf5 : (ptsToU8 (newEndAll - 5#64) .full 0#8 ∗
           ptsToU32 (newEndAll - 4#64) .full (BitVec.ofNat 32 5)) =
@@ -1782,7 +1846,7 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
           ptsToUninit_add (by decide), sub5_add1_eq_sub4 newEndAll]
       rw [hu6]
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u8_erased (addr := newEndAll - 5#64) (newV := 0#8)
+        (wpOps_store_uninit_u8_lr (addr := newEndAll - 5#64) (newV := 0#8)
           (P := ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToUninit (newEndAll - 4#64) 4 ∗
             ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F)
@@ -1790,13 +1854,13 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
           (by rw [envGet_zero_v4]; rfl) ?_)
       v4_pures
       refine Entails.trans (by sep_frame)
-        (wpOps_store_uninit_u32_erased (addr := newEndAll - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
+        (wpOps_store_uninit_u32_lr (addr := newEndAll - 4#64) (newV := BitVec.ofNat 32 newRemSlack)
           (P := ptsToU8 (newEndAll - 5#64) .full 0#8 ∗ ptsToU8 pEndNew .full 0#8 ∗
             ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗ F)
           (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact add_neg4_64 newEndAll)
           (by rw [envGet_zero_v4, trunc32_ofNat64 newRemSlack]) ?_)
-      apply wpOps_nil_erased
+      apply wpOps_nil_v5
       refine realloc_wpTerm_br_eq (by v4_args) ?_
       have hsuf6 :
           (ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
@@ -1892,13 +1956,14 @@ private theorem step_shrink_mremap_commit_49_at
     (mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
       P_suf ∗
       anonRange newBase newLen ∗
+      mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗
       vmaTokenAt vg newBase newLen ∗
       groupMetaOnlySep g ∗
       sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
       ghostNatMapFrag γ allocId .full (encodeBlockInfo info) ∗
       ghostNatMapAuth γ st.allocTable ∗
       mremapHeapTail vg γ pl st retiredIds physRem physExtra slotsRem slotsExtra) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets))
       tailPost onExitV4 49
@@ -1991,7 +2056,7 @@ private theorem step_shrink_mremap_commit_49_at
     ptsToU8 (newPtr - 4#64) .full 0#8 ∗
     ptsTo (newPtr - 2#64) .full (leBytes16 (BitVec.ofNat 16 off))
   let TailRest : SepProp :=
-    ptsToUninit (newEndAll + 1#64) 3 ∗ anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen
+    ptsToUninit (newEndAll + 1#64) 3 ∗ anonRange newBase newLen ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗ vmaTokenAt vg newBase newLen
   let RestM : SepProp :=
     MetaOther ∗ HdrNew ∗ SlotStatic ∗ TailRest ∗ ptsTo newPtr .full bs ∗
     sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
@@ -2145,7 +2210,7 @@ private theorem step_shrink_mremap_commit_49_at
     rw [hsub32]; exact zext32_ofNat64 (by omega)
   have hBupd49 :
       (mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
-        P_suf ∗ anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen ∗
+        P_suf ∗ anonRange newBase newLen ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗ vmaTokenAt vg newBase newLen ∗
         groupMetaOnlySep g ∗ sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
         ghostNatMapFrag γ allocId .full (encodeBlockInfo info) ∗
         ghostNatMapAuth γ st.allocTable ∗
@@ -2170,7 +2235,7 @@ private theorem step_shrink_mremap_commit_49_at
         (P_suf ∗ (ghostNatMapAuth γ st.allocTable ∗ ghostNatMapFrag γ allocId .full (encodeBlockInfo info))) ∗
         mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
         groupMetaOnlySep g ∗
-        anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen ∗
+        anonRange newBase newLen ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗ vmaTokenAt vg newBase newLen ∗
         sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
         mremapHeapTail vg γ pl st retiredIds physRem physExtra slotsRem slotsExtra by sep_frame) ?_
     refine Entails.trans (bupd_left_mr hboth) (bupd_mono ?_)
@@ -2192,7 +2257,7 @@ private theorem step_shrink_mremap_commit_49_at
     hBupd49 ?_
   v4_pures
   refine Entails.trans (by sep_frame)
-    (wpOps_store_u64_erased (addr := g.metaAddr + 32#64) (oldV := flags) (newV := newFlags)
+    (wpOps_store_u64_lr (addr := g.metaAddr + 32#64) (oldV := flags) (newV := newFlags)
       (P := ptsToU64 (g.metaAddr + 16#64) .full newBase ∗
         ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗
         ptsToUninit newEndAll 1 ∗ ptsToUninit pEndNew newRemSlack ∗ RestM)
@@ -2201,14 +2266,14 @@ private theorem step_shrink_mremap_commit_49_at
           exact congrArg (Val.int .w64) (bvInsertBits_packMetaFlags_pages hnp_lt52)) ?_)
   v4_pures
   refine Entails.trans (by sep_frame)
-    (wpOps_store_uninit_u8_erased (addr := newEndAll) (newV := 0#8)
+    (wpOps_store_uninit_u8_lr (addr := newEndAll) (newV := 0#8)
       (P := ptsToU64 (g.metaAddr + 32#64) .full newFlags ∗
         ptsToU64 (g.metaAddr + 16#64) .full newBase ∗
         ptsToU8 (newPtr - 3#64) .full (ibHdrByte 0 remSlack) ∗
         ptsToUninit pEndNew newRemSlack ∗ RestM)
       (by rw [envGet_succ_v4, envGet_zero_v4, val_as64_int64]; exact hnewEnd_eq)
       (by rw [envGet_zero_v4]; rfl) ?_)
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   by_cases hnr0 : newRemSlack = 0
   · have hmax_eq_new : newMaxReq = bs.length := by dsimp only [newRemSlack] at hnr0; omega
     refine realloc_wpTerm_condBr_true
@@ -2310,7 +2375,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       sepList (slotSep g) (eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (eraseAt st.groups gPos) ∗
       physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExitV4) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets))
       tailPost onExitV4 45
@@ -2330,14 +2395,14 @@ private theorem wp_realloc_shrink_mremap_45_at
     hptr hptr_nz hptr_al hptr_64 hinfo_ptr hinfo_req hnew_pos hnew_max hlt_shrink
     hphys_avail hslots_avail
   refine wpBlockTerm_step_erased_env (blkId := 45) (by rfl) (by v4_rev) ?_
-  v4_pures; apply wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   by_cases hmmap : g.sc = MMAP_SC ∧ MMAP_THRESHOLD ≤ bs.length
   · rcases hmmap with ⟨hsc63, hnew_thr⟩
     refine realloc_wpTerm_condBr_true
       (by v4_cond; exact (blk45_cond_eval hnew_max hsf.sc_cases).trans (decide_eq_true ⟨hsc63, hnew_thr⟩))
       (by v4_args) ?_
     refine wpBlockTerm_step_erased_env (blkId := 46) (by rfl) (by v4_rev) ?_
-    v4_pures; apply wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     refine realloc_wpTerm_condBr_false
       (by v4_cond; dsimp only [flags]; rw [hsc63]; exact packMetaFlags_lo16_and_fc0_ne_false)
       (by v4_args) ?_
@@ -2393,6 +2458,7 @@ private theorem wp_realloc_shrink_mremap_45_at
         (ptsTo (g.slotEndAddr 0) .full [0#8] ∗
           ptsToUninit (g.slotEndAddr 0 + 1#64) 3 ∗
           anonRange g.groupAddr oldLen ∗
+          mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (oldLen / PAGE_SIZE) ∗
           vmaTokenAt vg g.groupAddr oldLen) := by
       unfold groupTailSepAt
       simp only [hmp_pos, ↓reduceIte, hendAll_eq]
@@ -2467,7 +2533,7 @@ private theorem wp_realloc_shrink_mremap_45_at
           StaticGrp) =
         (mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
           mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
-          anonRange g.groupAddr oldLen ∗ vmaTokenAt vg g.groupAddr oldLen ∗
+          anonRange g.groupAddr oldLen ∗ mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (oldLen / PAGE_SIZE) ∗ vmaTokenAt vg g.groupAddr oldLen ∗
           ErrnoOwn ∗ physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra) ∗
           StaticGrp) := by
       rw [herase_slots, htail_eq, ← hsuf_assemble]
@@ -2476,7 +2542,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       exact Entails.antisymm (by sep_frame) (by sep_frame)
     rw [hpack_io]
     refine wpBlockTerm_step_erased_env (blkId := 47) (by rfl) (by v4_rev) ?_
-    v4_pures; apply wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     by_cases heq_len : oldLen = newLen
     · refine realloc_wpTerm_condBr_false
         (by v4_cond; rw [holdLen_bv, hsub_off, hadd_4115, hnewLen_bv, heq_len]; exact bne_self_eq_false _)
@@ -2488,7 +2554,7 @@ private theorem wp_realloc_shrink_mremap_45_at
         have : (-1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
         rw [this] at htn; omega
       refine wpBlockTerm_step_erased_env (blkId := 48) (by rfl) (by v4_rev) ?_
-      v4_pures; apply wpOps_nil_erased
+      v4_pures; apply wpOps_nil_v5
       refine realloc_wpTerm_condBr_false
         (by v4_cond; rw [add1_eq_zero_iff_neg1, beq_false_of_ne hgrp_ne_neg1])
         (by v4_args_norm; rw [← hnew_pg]) ?_
@@ -2556,12 +2622,12 @@ private theorem wp_realloc_shrink_mremap_45_at
               newBase.toNat % PAGE_SIZE = 0 ∧ newBase.toNat + newLen ≤ USER_VA_LIMIT⌝ ∗
             mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
             ptsToUninit (newBase + BitVec.ofNat 64 prefLen) (newLen - prefLen) ∗
-            anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen ∗
+            anonRange newBase newLen ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗ vmaTokenAt vg newBase newLen ∗
             physMem dRefund ∗ vaSlotsAt vg 2) ∨ₛ
            (⌜newBase = -1#64⌝ ∗
             mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
             mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
-            anonRange g.groupAddr oldLen ∗ vmaTokenAt vg g.groupAddr oldLen ∗ vaSlotsAt vg 2)))
+            anonRange g.groupAddr oldLen ∗ mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (oldLen / PAGE_SIZE) ∗ vmaTokenAt vg g.groupAddr oldLen ∗ vaSlotsAt vg 2)))
         (hCallMremap g.metaAddr activeByte remSlack off (oldReq - bs.length)) ?_ ?_ ?_ ?_
       · have hz1 : BitVec.zeroExtend W.w64.bits 1#32 = 1#64 := rfl
         simp only [List.reverse, List.reverseAux, envGetList_cons_v4, envGetList_nil_v4,
@@ -2582,6 +2648,7 @@ private theorem wp_realloc_shrink_mremap_45_at
             mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
             mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
             anonRange g.groupAddr (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat) ∗
+            mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat / PAGE_SIZE) ∗
             vmaTokenAt vg g.groupAddr (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat) ∗
             vaSlotsAt vg 2 ∗ ErrnoOwn) := rfl
         rw [hPreEq, hold_pg_eq, hnew_pg_eq, hold_tn, hnew_tn, hva_split]
@@ -2615,6 +2682,7 @@ private theorem wp_realloc_shrink_mremap_45_at
                 ptsToUninit (newBase + BitVec.ofNat 64 prefLen)
                   (Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat - prefLen) ∗
                 anonRange newBase (Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat) ∗
+                mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat / PAGE_SIZE) ∗
                 vmaTokenAt vg newBase (Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat) ∗
                 physMem (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat -
                   Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat) ∗
@@ -2623,6 +2691,7 @@ private theorem wp_realloc_shrink_mremap_45_at
                 mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
                 mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
                 anonRange g.groupAddr (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat) ∗
+                mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat / PAGE_SIZE) ∗
                 vmaTokenAt vg g.groupAddr (Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat) ∗
                 vaSlotsAt vg 2))) := rfl
         rw [hPostEq, hold_pg_eq, hnew_pg_eq]; exact Entails.rfl
@@ -2630,7 +2699,7 @@ private theorem wp_realloc_shrink_mremap_45_at
         dsimp only [mrSpec, v4SpecOfAbiSpec1]
         exact sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => False.elim (hne rv hEq)
       intro newBase
-      apply wpOps_nil_erased
+      apply wpOps_nil_v5
       refine realloc_wpTerm_br_eq
         (args := [.int .w64 newBase, .int .w64 (BitVec.ofNat 64 bs.length), .int .w64 ptr,
           .int .w64 (BitVec.ofNat 64 (16 * off)), .int .w64 g.metaAddr,
@@ -2642,12 +2711,12 @@ private theorem wp_realloc_shrink_mremap_45_at
               newBase.toNat % PAGE_SIZE = 0 ∧ newBase.toNat + newLen ≤ USER_VA_LIMIT⌝ ∗
             mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
             ptsToUninit (newBase + BitVec.ofNat 64 prefLen) (newLen - prefLen) ∗
-            anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen ∗
+            anonRange newBase newLen ∗ mappedPageRange (newBase.toNat / PAGE_SIZE) (newLen / PAGE_SIZE) ∗ vmaTokenAt vg newBase newLen ∗
             physMem dRefund ∗ vaSlotsAt vg 2) ∨ₛ
            (⌜newBase = -1#64⌝ ∗
             mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
             mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
-            anonRange g.groupAddr oldLen ∗ vmaTokenAt vg g.groupAddr oldLen ∗ vaSlotsAt vg 2)) ∗
+            anonRange g.groupAddr oldLen ∗ mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (oldLen / PAGE_SIZE) ∗ vmaTokenAt vg g.groupAddr oldLen ∗ vaSlotsAt vg 2)) ∗
           (ErrnoOwn ∗ StaticGrp ∗ physMem (physAvail + physExtra) ∗
             vaSlotsAt vg (slotsAvail + slotsExtra - 2)) by sep_frame) ?_
       rw [sepOr_sepConj_left]
@@ -2655,7 +2724,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       · rw [sepConj_assoc]
         refine pure_sepConj_elim_left fun ⟨hne1, hnb_min, hnb_pg, hnb_va⟩ => ?_
         refine wpBlockTerm_step_erased_env (blkId := 48) (by rfl) (by v4_rev) ?_
-        v4_pures; apply wpOps_nil_erased
+        v4_pures; apply wpOps_nil_v5
         refine realloc_wpTerm_condBr_false
           (by v4_cond; rw [add1_eq_zero_iff_neg1, beq_false_of_ne hne1])
           (by v4_args_norm; rw [← hnew_pg]) ?_
@@ -2696,7 +2765,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       · rw [sepConj_assoc]
         refine pure_sepConj_elim_left fun hneg1 => ?_
         refine wpBlockTerm_step_erased_env (blkId := 48) (by rfl) (by v4_rev) ?_
-        v4_pures; apply wpOps_nil_erased
+        v4_pures; apply wpOps_nil_v5
         refine realloc_wpTerm_condBr_true
           (by v4_cond; rw [hneg1, neg1_add1_eq_zero]; rfl)
           (by v4_args) ?_
@@ -2712,7 +2781,7 @@ private theorem wp_realloc_shrink_mremap_45_at
         refine Entails.trans (show _ ⊢
             (mmapPrefixAt g.metaAddr activeByte remSlack off bs g.groupAddr ∗
               mmapOldSuffixAt (oldReq - bs.length) remSlack (g.groupAddr + BitVec.ofNat 64 prefLen) ∗
-              anonRange g.groupAddr oldLen ∗ vmaTokenAt vg g.groupAddr oldLen ∗
+              anonRange g.groupAddr oldLen ∗ mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (oldLen / PAGE_SIZE) ∗ vmaTokenAt vg g.groupAddr oldLen ∗
               ErrnoOwn ∗ physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra) ∗
               StaticGrp) by rw [hva_split]; sep_frame) ?_
         rw [← hpack_io]
@@ -2790,25 +2859,31 @@ private theorem realloc_shrink_sym_ok_at (hpl : MallocngPlacement pl)
       (freeBlockVecPrefixSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg P γ pl)
         (MallocngBlock γ) ptr bs oldReq
         (physAvail - mallocPhysCost bs.length) (slotsAvail - mallocSlotsCost bs.length) 1680)
-    let envCtx : Arm64EnvCtx := {
-      symAddr := fun sym =>
-        if sym == symMallocContext then pl.symAddr "__malloc_context"
-        else if sym == symSizeClasses then pl.symAddr "__malloc_size_classes"
-        else pl.atomAddr debruijn32_5048Atom.id
-      calls := fun sym cc s =>
-        (sym = symMallocImpl ∧ cc = ccMallocImpl ∧ s = malV4) ∨
-        (sym = symMemcpy ∧ cc = ccMemcpy ∧ s = mcpV4) ∨
-        (sym = symLibcFree ∧ cc = ccLibcFree ∧ s = freV4) ∨
-        (sym = symMremap ∧ cc = ccMremap ∧
-          ∃ metaAddr activeByte remSlack off' uninitReq,
-            s = v4SpecOfAbiSpec1 ccMremap cc4_1
-              (mremapShrinkPrefixSpecAt vg metaAddr activeByte remSlack off' uninitReq bs))
-      callsInd := fun _ _ _ => False
-    }
+    let extCalls : SymId → CallConvId → V4CallSpec SepProp → Prop := fun sym cc s =>
+      (sym = symMallocImpl ∧ cc = ccMallocImpl ∧ s = malV4) ∨
+      (sym = symMemcpy ∧ cc = ccMemcpy ∧ s = mcpV4) ∨
+      (sym = symLibcFree ∧ cc = ccLibcFree ∧ s = freV4) ∨
+      (sym = symMremap ∧ cc = ccMremap ∧
+        ∃ metaAddr activeByte remSlack off' uninitReq,
+          s = v4SpecOfAbiSpec1 ccMremap cc4_1
+            (mremapShrinkPrefixSpecAt vg metaAddr activeByte remSlack off' uninitReq bs))
+    let envCtx := libcReallocExt pl extCalls
     have hSymCtx : envCtx.symAddr symMallocContext = pl.atomAddr malloc_contextAtom.id := hpl.sym_malloc_context
     have hSymSc : envCtx.symAddr symSizeClasses = pl.atomAddr malloc_size_classesAtom.id := hpl.sym_size_classes
     have hSymDeb : envCtx.symAddr symDebruijn5048 = pl.atomAddr debruijn32_5048Atom.id := rfl
-    have hLower := libc_realloc_lower_l2 onExit pl ctx envCtx hpl hcode_lr
+    let shrinkV4Spec : V4CallSpec SepProp := {
+      cc := ccLibcReallocEntry
+      pre := fun args =>
+        ⌜args = [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 bs.length)] ∧
+          ptr ≠ 0#64 ∧ 0 < bs.length ∧ bs.length < oldReq ∧
+          bs.length ≤ MAX_MALLOC_REQ ∧ reallocPhysCost bs.length ≤ physAvail ∧
+          reallocSlotsCost bs.length ≤ slotsAvail⌝ ∗
+        roPair ∗ ptsTo ptr .full bs ∗
+        ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
+        MallocngBlock γ ptr oldReq ∗ MallocngHeapPAt vg P γ pl physAvail slotsAvail
+      post := fun _ rets => reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets
+    }
+    refine libc_realloc_abiCallOk_v5 extCalls shrinkV4Spec hpl hcode_lr (Nat.le_refl _)
       (fun s h => by
         rcases h with ⟨_, _, rfl⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩
         · exact fnSpecAt_v4SpecOfAbiSpec1 ccMallocImpl (callConvToCallSig?_cc1_1 4880) rfl (Nat.le_refl _) rfl
@@ -2842,38 +2917,47 @@ private theorem realloc_shrink_sym_ok_at (hpl : MallocngPlacement pl)
             (mremapShrinkPrefix_ok_at hpl hmremap metaAddr activeByte remSlack off' uninitReq bs))
       (fun s h => by
         rcases h with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> exact absurd h0 (by decide))
-      rfl rfl rfl
-    refine abiCallOk_of_v4_noTpidrWith_rb
-      (post := fun _ rets => reallocShrinkV4Post vg P γ pl bs physAvail slotsAvail rets)
-      (Nat.le_refl _)
-      (fun _ rb' _ => ?_) hLower ?_
-    · unfold reallocShrinkV4Post
-      refine sepExists_elim fun retPtr => sepExists_elim fun pa => sepExists_elim fun sa =>
-        pure_sepConj_elim_left fun ⟨hEq, hnz, h64, hpa, hsa⟩ => ?_
-      have hret : rb'.x0 = retPtr := by injection hEq with h1; injection h1
-      subst hret
-      dsimp only [reallocShrinkSpec, rdlReallocShrinkBudgetSpec]
-      refine Entails.trans ?_ (sepExists_intro _ pa)
-      refine Entails.trans ?_ (sepExists_intro _ sa)
-      exact pure_sepConj_intro_left ⟨hnz, h64, hpa, hsa⟩ (by sep_frame)
-    · intro rb ab _hab
+      (fun s c sp h => by
+        rcases h with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
+        · exact Or.inl ⟨rfl, rfl⟩
+        · exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))))
+      (fun rb => by
+        dsimp only [shrinkV4Spec, reallocShrinkSpec, cc2_1, readCallConvArgs]
+        refine Entails.trans (show _ ⊢
+            ⌜rb.x0 = ptr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧
+              ptr ≠ 0#64 ∧ 0 < bs.length ∧ bs.length < oldReq ∧
+              bs.length ≤ MAX_MALLOC_REQ ∧ reallocPhysCost bs.length ≤ physAvail ∧
+              reallocSlotsCost bs.length ≤ slotsAvail⌝ ∗
+            (roPair ∗ ptsTo ptr .full bs ∗
+              ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
+              MallocngBlock γ ptr oldReq ∗ MallocngHeapPAt vg P γ pl physAvail slotsAvail) by sep_frame) ?_
+        refine pure_sepConj_elim_left fun ⟨hx0, hx1, hrest⟩ => ?_
+        have hargs : readCallConvArgs cc2_1 rb = [Val.int .w64 ptr, Val.int .w64 (BitVec.ofNat 64 bs.length)] := by
+          change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _; rw [hx0, hx1]
+        exact pure_sepConj_intro_left ⟨hargs, hrest⟩ Entails.rfl)
+      (fun _ rb' => by
+        dsimp only [shrinkV4Spec, cc2_1, readCallConvRets]
+        unfold reallocShrinkV4Post
+        refine sepExists_elim fun retPtr => sepExists_elim fun pa => sepExists_elim fun sa =>
+          pure_sepConj_elim_left fun ⟨hEq, hnz, h64, hpa, hsa⟩ => ?_
+        have hret : rb'.x0 = retPtr := by injection hEq with h1; injection h1
+        subst hret
+        dsimp only [reallocShrinkSpec, rdlReallocShrinkBudgetSpec]
+        refine Entails.trans ?_ (sepExists_intro _ pa)
+        refine Entails.trans ?_ (sepExists_intro _ sa)
+        exact pure_sepConj_intro_left ⟨hnz, h64, hpa, hsa⟩ (by sep_frame))
+      ?_
+    · intro x0 x1 ab _hab
       have halloc : allocaRes libc_realloc_l2.allocas ab = emp := rfl
       rw [halloc, sepConj_emp]
-      dsimp only [reallocShrinkSpec, roPair]
-      refine Entails.trans (show _ ⊢
-          ⌜rb.x0 = ptr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧
-            ptr ≠ 0#64 ∧ 0 < bs.length ∧ bs.length < oldReq ∧
-            bs.length ≤ MAX_MALLOC_REQ ∧ reallocPhysCost bs.length ≤ physAvail ∧
-            reallocSlotsCost bs.length ≤ slotsAvail⌝ ∗
-          (RODataAtomLoaded malloc_size_classesAtom pl ∗ RODataAtomLoaded debruijn32_5048Atom pl ∗
-            ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
-            MallocngBlock γ ptr oldReq ∗ MallocngHeapPAt vg P γ pl physAvail slotsAvail) by sep_frame) ?_
+      dsimp only [shrinkV4Spec, roPair]
       refine pure_sepConj_elim_left fun
-        ⟨hx0, hx1, hptr_nz, hnew_lo, hlt_shrink, hnew_hi, hphys_avail, hslots_avail⟩ => ?_
-      have hargs : readCallConvArgs cc2_1 rb = [Val.int .w64 ptr, Val.int .w64 (BitVec.ofNat 64 bs.length)] := by
-        change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _
-        rw [hx0, hx1]
-      rw [hargs]
+        ⟨hEq, hptr_nz, hnew_lo, hlt_shrink, hnew_hi, hphys_avail, hslots_avail⟩ => ?_
+      have hx0 : x0 = ptr := by injection hEq with h1; injection h1
+      have hx1 : x1 = BitVec.ofNat 64 bs.length := by injection hEq with _ h2; injection h2 with h2; injection h2
+      subst x0; subst x1
       have hCallMalloc : envCtx.calls symMallocImpl ccMallocImpl malV4 := Or.inl ⟨rfl, rfl, rfl⟩
       have hCallMemcpy : envCtx.calls symMemcpy ccMemcpy mcpV4 := Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
       have hCallFree : envCtx.calls symLibcFree ccLibcFree freV4 := Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
@@ -2883,7 +2967,6 @@ private theorem realloc_shrink_sym_ok_at (hpl : MallocngPlacement pl)
               (mremapShrinkPrefixSpecAt vg metaAddr activeByte remSlack off' uninitReq bs)) :=
         fun metaAddr activeByte remSlack off' uninitReq =>
           Or.inr (Or.inr (Or.inr ⟨rfl, rfl, metaAddr, activeByte, remSlack, off', uninitReq, rfl⟩))
-      dsimp only [wpFnTerm]
       refine Entails.trans (by sep_frame)
         (wp_realloc_entry_to_21_p_at (vg := vg) (F := RODataAtomLoaded debruijn32_5048Atom pl)
           hSymCtx hSymSc hptr_nz hnew_hi ?_)
@@ -3051,7 +3134,7 @@ theorem rdl_realloc_shrink_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (AbiCallOk.mono_ctx hm_ctx hrealloc)
   have hLower := rdlRealloc_lower_l2 (envCtx := envCtx) m.reallocStackNeed hcode hven
     (fun spec ⟨_, _, hEq⟩ => hEq ▸ hReallocFn)
-  refine VerifiedLibraries.RustStd.abiCallOk_of_v4_noTpidr (v4Spec := rdlReallocV4)
+  refine LibsignalBinary.Proofs.Common.V4ShallowCompat.abiCallOk_of_v4_noTpidr (v4Spec := rdlReallocV4)
     (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hLower (fun args ab => ?_)
   dsimp only [rdlReallocV4, allocaRes, rdlRealloc_l2, wpFnTerm]
   rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, _ | _⟩⟩⟩⟩
@@ -3215,7 +3298,7 @@ theorem rdlReallocShrinkOk_cliMkMallocngGib2RawOnExit {onExit : ProcessOutcome �
     RdlReallocShrinkOk ctx (cliMkMallocngGib2RawOnExit onExit hpl sp0 i phdrAddr phnum γ) := by
   dsimp only [cliMkMallocngGib2RawOnExit] at hm ⊢
   exact rdlReallocShrinkOk_mkMallocngIfaceGib2 hpl.full.mallocng hpl.full.runtime _ _ _ _ _ 0#8 γ hrt hm
-    (by rw [cliMuslAllocDepsGib2_ctx]; exact Entails.rfl)
+    (by rw [cliMuslAllocDepsGib2_ctx]; exact AtomSep.sepConj_elim_left _ _)
     hpl.cliAll.sym_mremap hpl.cliAll.sym_ret hpl.cliAll.sym_errno_alias
     hpl.cliAll.ven_mremap_ret hpl.cliAll.ven_syscall_ret_errno
 

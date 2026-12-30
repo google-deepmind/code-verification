@@ -1681,7 +1681,7 @@ private theorem td_blk0_to_8_ok (sretPtr statePtr senderPtr receiverPtr smPtr ms
     ipm have a12 consuming [a11, u1280] by u_merge_ab (p := ab 0) (off := 56) (m := 1224) (n := 32) (k := 1256) (off2 := 1280)
     ipm have a13 consuming [a12, u1312] by u_merge_ab (p := ab 0) (off := 56) (m := 1256) (n := 96) (k := 1352) (off2 := 1312)
     ipm update intro; ipm goal exact a13
-  ipm have hu56_1352 consuming [hrikAt56, hu88_264, H111121, H111120, hu361_39, h400_1, h401_8,
+  ipm have hu56_1352 consuming [hrikAt56, hu88_264, H111111, H111112, hu361_39, h400_1, h401_8,
     hu409_47, hu456_520, h976_4, h980_2, hu982_298, hlikAt1280, hu1312_96] by hreAll
   ipm have hk8' from hyp hk8 with [val (BitVec.zeroExtend 64 (resW.truncate 32)), proof hres_bool]
   ipm goal apply hyp hk8'; ipm frame

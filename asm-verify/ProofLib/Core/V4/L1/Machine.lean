@@ -239,6 +239,19 @@ structure L0Machine (Prop_ : Type) (A : V4Arch Prop_) (Insn : Type) where
     A.logic.Entails (A.logic.bupd (execAtEff onExit pc)) (execAtEff onExit pc)
   /-- Ownership of the full architectural state `s`. -/
   stateOwn : State → Prop_
+  /-- Monitor-indexed architectural state ownership (`none` = unmonitored/generic state,
+      `some (ea, sz)` = local exclusive monitor armed at address `ea` of size `sz` bytes).
+      Defaults to `stateOwn` on ISAs without an explicit exclusive monitor resource. -/
+  stateOwnMon : Option (BitVec 64 × Nat) → State → Prop_ := fun _ s => stateOwn s
+  /-- Unmonitored `stateOwnMon none s` coincides with `stateOwn s`. -/
+  stateOwnMon_none : ∀ s, stateOwnMon none s = stateOwn s := by intro _; rfl
+  /-- Forgetting an armed local exclusive monitor in the precondition of `execAtEff`:
+      if unmonitored `stateOwn s ∗ R` reaches safe execution at `pc`, then `stateOwnMon m s ∗ R`
+      does as well. -/
+  stateOwnMon_forget_execAtEff : ∀ m s onExit pc R,
+    A.logic.Entails (A.logic.sepConj (stateOwn s) R) (execAtEff onExit pc) →
+    A.logic.Entails (A.logic.sepConj (stateOwnMon m s) R) (execAtEff onExit pc) := by
+    intro _ _ _ _ _ h; exact h
   /-- Static V4 type carried by each architectural location `A.Loc` (e.g., `.int .w64` for GPRs,
       `.v128` for vector regs, `.bool` for condition flags). -/
   locTy : A.Loc → Ty

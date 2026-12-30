@@ -17,13 +17,15 @@ public import LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement -- proof-setup: a
 public import LibsignalBinary.Proofs.Spqr.ChunkedRecvDeps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChunkedRecvDefs -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 import LibsignalBinary.Proofs.Spqr.Defs
 import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.PolyBase
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.RawVecBase
 import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64WpSteps
+import ProofLib.Arm64.V4.Arm64ErasedSteps
 import GeneratedLean.VDec.SpqrV5ChunkedRecvCtEkDecomp
 
 /-!
@@ -371,7 +373,7 @@ private theorem heap_dup_tpidr {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (m : MallocngIface onExit pl) (pa sa : Nat) :
     m.Heap pa sa ⊢ ∃ₛ tp : BitVec 64, AtomSep.tpidrOwn .discarded tp ∗ m.Heap pa sa := by
   refine Entails.trans (m.split_errno pa sa) ?_
-  refine Entails.trans (sepConj_mono VerifiedLibraries.Mallocng.ShallowHelpers.errnoOwn_dup_tpidr Entails.rfl) ?_
+  refine Entails.trans (sepConj_mono VerifiedLibraries.Mallocng.V5Helpers.errnoOwn_dup_tpidr Entails.rfl) ?_
   rw [AtomSep.sepExists_sepConj_left]
   refine sepExists_elim fun tp => Entails.trans ?_ (sepExists_intro _ tp)
   rw [sepConj_assoc]

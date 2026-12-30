@@ -426,34 +426,35 @@ theorem test_stxr_outline2_clobber_x2_rejected :
       (.stxr .X64 false x2r x1r .xzr) stOutline2 stxrZeroOps = none := by
   decide +kernel
 
-/-- Zero-assumption `STXR` soundness directly on `AtomSep.Effects.WpAtEff` in `LeakModel.erased`
-    under `outlineAtomicCallConv 2`. -/
+/-- Zero-assumption monitor-tracked `STXR` soundness directly on `AtomSep.Effects.WpAtEff` in
+    `LeakModel.erased` under `outlineAtomicCallConv 2`. -/
 theorem test_stxr_outline2_eff_sound (ctx : AtomSep.SepProp)
     (pc : BitVec 64) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
     (fs : FrameState Arm64Loc)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
-    (env : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State)
-    (k : List Val → AtomSep.SepProp) :
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp) :
     (l1Ctx arm64L0Machine .erased ctx ∗
       arm64ModeCtx .erased ∗ arm64DecodedAt pc insnStxrW0XzrX1 ∗
-      L1StepRel arm64L0Machine .erased cfg (outlineAtomicCallConv 2)
+      L1StepRelMon arm64L0Machine .erased cfg (outlineAtomicCallConv 2)
         (fs.withSpOffset stOutline2.spOffset) stOutline2.locMap stOutline2.savedMap
-        stOutline2.retState env tr s ∗
-      wpOps arm64V4Arch .erased envCtx cfg fs.ab onExit stxrZeroOps env k) ⊢
+        stOutline2.retState mon env tr s ∗
+      wpOpsM arm64V4Arch .erased envCtx cfg fs.ab onExit mon stxrZeroOps env k) ⊢
     AtomSep.Effects.WpAtEff onExit pc
       (fun pc' => ⌜pc' = pc + 4#64⌝ ∗
-        (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-          L1StepRel arm64L0Machine .erased cfg (outlineAtomicCallConv 2)
+        (∃ₛ s' : _root_.Arm64.State, ∃ₛ mon' : Option (BitVec 64 × Nat), ∃ₛ env' : List Val,
+          ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+          L1StepRelMon arm64L0Machine .erased cfg (outlineAtomicCallConv 2)
             (fs.withSpOffset stOutline2AfterStxr.spOffset) stOutline2AfterStxr.locMap
-            stOutline2AfterStxr.savedMap stOutline2AfterStxr.retState env' tr' s' ∗
-          k env')) :=
+            stOutline2AfterStxr.savedMap stOutline2AfterStxr.retState mon' env' tr' s' ∗
+          k mon' env')) :=
   checkArm64StxrInsn_eff_sound .erased ctx (outlineAtomicCallConv 2) pc insnStxrW0XzrX1
     stOutline2 stOutline2AfterStxr stxrZeroOps (test_stxr_outline2_check .erased)
-    envCtx cfg fs onExit env tr s k
+    envCtx cfg fs onExit mon env tr s k
 
 /-- Companion `stxr w0, x1, [x2]` (`0xC8007C41`) under `outlineAtomicCallConv 3`. -/
 theorem test_stxr_outline3_eff_sound (ctx : AtomSep.SepProp) (pc : BitVec 64) :
-    Arm64InsnSimOk .erased ctx (outlineAtomicCallConv 3) pc (pc + 4#64) insnStxrW0X1X2
+    Arm64InsnSimOkMon .erased ctx (outlineAtomicCallConv 3) pc (pc + 4#64) insnStxrW0X1X2
       stOutline3
       { stOutline3 with
         locMap := @LocMap.set Arm64Loc arm64LocDecEq (LocMap.shift stOutline3.locMap 8) Arm64Loc.x0 0 }
@@ -498,41 +499,43 @@ theorem test_stlxr32_outline3_check (lm : LeakModel) :
       some stOutline3AfterStlxr32 := by
   cases lm <;> rfl
 
-/-- Zero-assumption 32-bit `stlxr w0, w1, [x2]` (`0x8800FC41`) soundness in `.erased` mode. -/
+/-- Zero-assumption monitor-tracked 32-bit `stlxr w0, w1, [x2]` (`0x8800FC41`) soundness in
+    `.erased` mode. -/
 theorem test_stlxr32_outline3_eff_sound (ctx : AtomSep.SepProp) (pc : BitVec 64) :
-    Arm64InsnSimOk .erased ctx (outlineAtomicCallConv 3) pc (pc + 4#64) insnStlxrW0W1X2
+    Arm64InsnSimOkMon .erased ctx (outlineAtomicCallConv 3) pc (pc + 4#64) insnStlxrW0W1X2
       stOutline3 stOutline3AfterStlxr32 stlxr32RegOps :=
   checkArm64StxrInsn_eff_sound .erased ctx (outlineAtomicCallConv 3) pc insnStlxrW0W1X2
     stOutline3 stOutline3AfterStlxr32 stlxr32RegOps (test_stlxr32_outline3_check .erased)
 
 /-- Companion 32-bit `stlxr w0, wzr, [x1]` (`0x8800FC3F`) soundness in `.erased` mode. -/
 theorem test_stlxr32_outline2_eff_sound (ctx : AtomSep.SepProp) (pc : BitVec 64) :
-    Arm64InsnSimOk .erased ctx (outlineAtomicCallConv 2) pc (pc + 4#64) insnStlxrW0WzrX1
+    Arm64InsnSimOkMon .erased ctx (outlineAtomicCallConv 2) pc (pc + 4#64) insnStlxrW0WzrX1
       stOutline2 stOutline2AfterStlxr32 stlxr32ZeroOps :=
   checkArm64StxrInsn_eff_sound .erased ctx (outlineAtomicCallConv 2) pc insnStlxrW0WzrX1
     stOutline2 stOutline2AfterStlxr32 stlxr32ZeroOps rfl
 
-/-- Direct `AtomSep.Reaches` soundness of 32-bit `stlxr w0, w1, [x2]` in `.erased` mode. -/
+/-- Direct monitor-tracked `AtomSep.Reaches` soundness of 32-bit `stlxr w0, w1, [x2]` in `.erased` mode. -/
 theorem test_stlxr32_outline3_reaches_sound (pc : BitVec 64)
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
     (onExit : AsmCore.Process.ProcessOutcome → Prop)
     (onExitEff : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
-    (env : List Val) (s : _root_.Arm64.State) (k : List Val → AtomSep.SepProp) :
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (s : _root_.Arm64.State)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp) :
     AtomSep.Reaches onExit pc
       (arm64DecodedAt pc insnStlxrW0W1X2 ∗
-        L1StepRel arm64L0Machine .erased cfg (outlineAtomicCallConv 3)
+        L1StepRelMon arm64L0Machine .erased cfg (outlineAtomicCallConv 3)
           { fs with spOffset := stOutline3.spOffset }
-          stOutline3.locMap stOutline3.savedMap stOutline3.retState env [] s ∗
-        wpOps arm64V4Arch .erased envCtx cfg fs.ab onExitEff stlxr32RegOps env k)
+          stOutline3.locMap stOutline3.savedMap stOutline3.retState mon env [] s ∗
+        wpOpsM arm64V4Arch .erased envCtx cfg fs.ab onExitEff mon stlxr32RegOps env k)
       (fun pc' => ⌜pc' = pc + 4#64⌝ ∗
-        ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
-        L1StepRel arm64L0Machine .erased cfg (outlineAtomicCallConv 3)
+        ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ mon' : Option (BitVec 64 × Nat),
+        L1StepRelMon arm64L0Machine .erased cfg (outlineAtomicCallConv 3)
           { fs with spOffset := stOutline3AfterStlxr32.spOffset }
           stOutline3AfterStlxr32.locMap stOutline3AfterStlxr32.savedMap
-          stOutline3AfterStlxr32.retState env' [] s' ∗ k env') :=
+          stOutline3AfterStlxr32.retState mon' env' [] s' ∗ k mon' env') :=
   checkArm64StxrInsn_reaches_sound (outlineAtomicCallConv 3) pc insnStlxrW0W1X2
     stOutline3 stOutline3AfterStlxr32 stlxr32RegOps (test_stlxr32_outline3_check .erased)
-    envCtx cfg fs onExit onExitEff env s k
+    envCtx cfg fs onExit onExitEff mon env s k
 
 private def insnLdrX0X0 : Instr := .ldr .W64 .X64 false x0r (.Offset x0r 0#64)
 private def stAapcs2 : Arm64StepState := mkEntryState aapcs64Default
@@ -565,8 +568,8 @@ theorem test_ldr_load_ptsToUninit_sound (ctx : AtomSep.SepProp) (pc : BitVec 64)
         L1StepRel arm64L0Machine .erased cfg aapcs64Default (fs.withSpOffset stAapcs2AfterLdr.spOffset)
           stAapcs2AfterLdr.locMap stAapcs2AfterLdr.savedMap stAapcs2AfterLdr.retState env' tr' s' ∗
         k env') := by
-  have hSim := checkArm64MemInsn_sound .erased ctx aapcs64Default pc insnLdrX0X0
-    stAapcs2 stAapcs2AfterLdr [.load .w64 1] rfl
+  have hSim := (checkArm64MemInsn_sound .erased ctx aapcs64Default pc insnLdrX0X0
+    stAapcs2 stAapcs2AfterLdr [.load .w64 1] rfl)
     envCtx cfg fs onExit env tr s k
   refine AtomSep.Entails.trans ?_ hSim
   refine AtomSep.sepConj_mono (AtomSep.Entails.refl _)
@@ -611,8 +614,9 @@ theorem test_aese_island_bridge_sound (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg
     (s : _root_.Arm64.State) (k : List Val → AtomSep.SepProp)
     (hCfgDit : cfg.ditEnabled = true) (hRun : s.status = .Running)
     (hFpcr : s.fpcr = 0#32)
-    (hPc : s.pc = pc) (hDit : s.dit = true) :
-    let ctx := arm64ModeCtx .erased ∗ arm64DecodedAt pc insnAese
+    (hPc : s.pc = pc) (hDit : s.dit = true) (hAes : s.cpu.aes = true) :
+    let ctx := arm64ModeCtx .erased ∗ arm64DecodedAt pc insnAese ∗
+      AtomSep.cpuProp (fun c => c.aes = true)
     let savedMap := @PreservedMap.allInReg Arm64Loc arm64LocDecEq Arm64Loc.sp cc2Vec1Vec
     (l1Ctx arm64L0Machine .erased ctx ∗
       L1StepRel arm64L0Machine .erased cfg cc2Vec1Vec fs aeseLocMap savedMap .inReg env tr s ∗
@@ -622,7 +626,9 @@ theorem test_aese_island_bridge_sound (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg
         L1StepRel arm64L0Machine .erased cfg cc2Vec1Vec fs aeseLocMap' savedMap .inReg env' tr' s' ∗
         k env') := by
   refine checkIsaIslandOp_sound arm64L0Machine arm64IslandSpec arm64IslandMachineBridgeDitSafe
-    .erased (arm64ModeCtx .erased ∗ arm64DecodedAt pc insnAese) envCtx cfg cc2Vec1Vec fs onExit
+    .erased (arm64ModeCtx .erased ∗ arm64DecodedAt pc insnAese ∗
+      AtomSep.cpuProp (fun c => c.aes = true))
+    envCtx cfg cc2Vec1Vec fs onExit
     pc (pc + 4#64) insnAese aeseLocMap aeseLocMap'
     (@PreservedMap.allInReg Arm64Loc arm64LocDecEq Arm64Loc.sp cc2Vec1Vec) .inReg aeseOp
     env tr s k (test_aese_checkIsaIslandOp .erased) ?_ ?_
@@ -630,7 +636,10 @@ theorem test_aese_island_bridge_sound (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg
     simp only [arm64IslandSpec_classify, arm64RawClassify, insnAese] at hCls
     rcases hCls with ⟨_, _, rfl⟩
     constructor <;> decide +kernel
-  · exact ⟨AtomSep.Entails.refl _, rfl, hCfgDit, hRun, hFpcr, hPc, hDit,
+  · dsimp only [arm64IslandMachineBridgeDitSafe, arm64IslandMachineBridgeDitSafeOpt]
+    exact ⟨AtomSep.sepConj_mono (AtomSep.Entails.refl _) (AtomSep.sepConj_elim_left _ _),
+      fun _ => AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _),
+      rfl, hCfgDit, hRun, hFpcr, hPc, hDit, hAes,
       Arm64RawId.aese.toRawId, [Arm64Loc.v0, Arm64Loc.v1], [Arm64Loc.v0],
       by simp only [arm64IslandSpec_classify]; rfl, rawTiming?_aese, rfl⟩
 

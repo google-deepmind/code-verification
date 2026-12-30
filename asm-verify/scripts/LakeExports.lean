@@ -170,9 +170,240 @@ def writeFileAtomic (path : FilePath) (content : String) : IO Unit := do
     removeFileIfExists tmpPath
     throw e
 
+/-- Return `true` iff `p` is an existing, non-empty, regular executable file (following symlinks). -/
+private def isExecutableFile (p : FilePath) : IO Bool := do
+  try
+    unless ← p.pathExists do return false
+    if ← p.isDir then return false
+    let m ← p.metadata
+    if m.byteSize == 0 then return false
+    let out ← IO.Process.output { cmd := "test", args := #["-f", p.toString, "-a", "-x", p.toString] }
+    return out.exitCode == 0
+  catch _ =>
+    return false
+
+/-- Extract relative `path = "..."` values from a `Cargo.toml` file for transitive workspace
+path-dependency traversal. -/
+private def cargoManifestPathDeps (cargoToml : FilePath) : IO (Array String) := do
+  let text ← IO.FS.readFile cargoToml
+  let isIdentChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '-'
+  let mut out : Array String := #[]
+  for rawLine in text.splitOn "\n" do
+    let line := rawLine.trimAscii.toString
+    if line.isEmpty || line.startsWith "#" then
+      continue
+    let parts := line.splitOn "path"
+    if parts.length > 1 then
+      for i in [1 : parts.length] do
+        let prev := parts[i - 1]!
+        let part := parts[i]!
+        let boundaryOk := match prev.toList.getLast? with
+          | none => true
+          | some c => !isIdentChar c
+        if boundaryOk then
+          let rest := part.trimAsciiStart.toString
+          if rest.startsWith "=" then
+            let rhs := (rest.drop 1).trimAsciiStart.toString
+            if rhs.startsWith "\"" then
+              match (rhs.drop 1).toString.splitOn "\"" with
+              | rel :: _ :: _ =>
+                if !rel.isEmpty && !out.contains rel then
+                  out := out.push rel
+              | _ => pure ()
+  return out
+
+/-- Primary crate directory under `repoRoot / "tools"` for a shipped host Rust binary. -/
+private def shippedToolPrimaryCrate? (repoRoot : FilePath) (binName : String) :
+    IO (Option FilePath) := do
+  let toolsDir := repoRoot / "tools"
+  let direct := toolsDir / binName
+  if ← (direct / "Cargo.toml").pathExists then
+    return some direct
+  if binName == "x86-decompile" then
+    let x86Dir := toolsDir / "vdec" / "vdec-x86"
+    if ← (x86Dir / "Cargo.toml").pathExists then
+      return some x86Dir
+  return none
+
+/-- Fail-closed mtime freshness check for an unstamped prebuilt binary under `.lake/build/bin/`.
+Returns `true` iff `binPath`'s mtime is strictly newer than `tools/Cargo.toml`, `tools/Cargo.lock`,
+any `.cargo/` config files, and every non-`target` file and directory in `binName`'s crate and its
+transitive workspace `path` dependencies (with at least one `.rs` source file observed). -/
+private partial def isUnstampedBinFreshByMTime (repoRoot binPath : FilePath) (binName : String) :
+    IO Bool := do
+  try
+    let binMTime ← getMTime binPath
+    let toolsDir := repoRoot / "tools"
+    for reqFile in #[toolsDir / "Cargo.toml", toolsDir / "Cargo.lock"] do
+      unless ← reqFile.pathExists do return false
+      unless (← getMTime reqFile) < binMTime do return false
+    let rec checkTree (dir : FilePath) : IO (Bool × Bool) := do
+      unless (← getMTime dir) < binMTime do return (false, false)
+      let mut sawRs := false
+      let entries ← dir.readDir
+      for entry in entries do
+        if entry.fileName == "target" then
+          continue
+        let p := entry.path
+        if ← p.isDir then
+          let (ok, subRs) ← checkTree p
+          unless ok do return (false, false)
+          sawRs := sawRs || subRs
+        else
+          unless (← getMTime p) < binMTime do return (false, false)
+          if p.extension == some "rs" then
+            sawRs := true
+      return (true, sawRs)
+    for cargoCfgDir in #[repoRoot / ".cargo", toolsDir / ".cargo"] do
+      if ← cargoCfgDir.isDir then
+        let (ok, _) ← checkTree cargoCfgDir
+        unless ok do return false
+    let some primaryDir ← shippedToolPrimaryCrate? repoRoot binName
+      | return false
+    let toolsReal ← IO.FS.realPath toolsDir
+    let toolsPrefix := toolsReal.toString ++ "/"
+    let primaryReal ← IO.FS.realPath primaryDir
+    unless primaryReal.toString.startsWith toolsPrefix do return false
+    unless ← (primaryReal / "Cargo.toml").pathExists do return false
+    let mut queue : Array FilePath := #[primaryReal]
+    let mut visited : Array String := #[]
+    let mut sawAnyRs := false
+    while !queue.isEmpty do
+      let crateDir := queue[0]!
+      queue := queue.eraseIdxIfInBounds 0
+      let key := crateDir.toString
+      if visited.contains key then
+        continue
+      visited := visited.push key
+      let (ok, crateRs) ← checkTree crateDir
+      unless ok do return false
+      sawAnyRs := sawAnyRs || crateRs
+      for rel in (← cargoManifestPathDeps (crateDir / "Cargo.toml")) do
+        let cand := crateDir / FilePath.mk rel
+        if ← cand.isDir then
+          let depReal ← IO.FS.realPath cand
+          if depReal.toString.startsWith toolsPrefix && (← (depReal / "Cargo.toml").pathExists) then
+            if !visited.contains depReal.toString then
+              queue := queue.push depReal
+    return sawAnyRs
+  catch _ =>
+    return false
+
+/-- Resolve `<git-common-dir>/../.lake/build/bin` for a git worktree, or `none` if unavailable. -/
+private def commonCheckoutBinDir? (repoRoot : FilePath) : IO (Option FilePath) := do
+  try
+    let out ← IO.Process.output {
+      cmd := "git"
+      args := #["-C", repoRoot.toString, "rev-parse", "--git-common-dir"]
+    }
+    if out.exitCode != 0 then
+      return none
+    let raw := out.stdout.trimAscii.toString
+    if raw.isEmpty then
+      return none
+    let gitCommon := FilePath.mk raw
+    let gitCommonAbs := if gitCommon.isAbsolute then gitCommon else repoRoot / gitCommon
+    let commonRoot ← IO.FS.realPath (gitCommonAbs / "..")
+    return some (commonRoot / ".lake" / "build" / "bin")
+  catch _ =>
+    return none
+
+/-- Verify a stamped prebuilt binary in `binDir` using `scripts/dev/tool-bin-fresh.sh check`. -/
+private def checkStampedBinInDir (repoRoot binDir : FilePath) (binName : String) : IO Bool := do
+  let freshScript := repoRoot / "scripts" / "dev" / "tool-bin-fresh.sh"
+  unless ← isExecutableFile freshScript do return false
+  unless ← isExecutableFile (binDir / binName) do return false
+  try
+    let out ← IO.Process.output {
+      cmd := freshScript.toString
+      args := #["check", binName]
+      cwd := repoRoot
+      env := #[("TOOL_BIN_DIR", some binDir.toString)]
+    }
+    return out.exitCode == 0
+  catch _ =>
+    return false
+
+/--
+Resolve a verified, up-to-date, executable prebuilt binary for `binName` (`elf2lean`,
+`arm64-decompile`, or `x86-decompile`) under `repoRoot / ".lake" / "build" / "bin"`, or `none` to
+fall back to `cargo run --release`.
+
+Fail-closed policy:
+1. If `LAKE_FORCE_CARGO_TOOLS=true`, always return `none`.
+2. If `<binName>.srchash` or `.<binName>.srchash` exists in `repoRoot / ".lake" / "build" / "bin"`,
+   verify the stamp(s) cryptographically via `scripts/dev/tool-bin-fresh.sh check`. Any mismatch,
+   disagreement, or missing checker rejects the local binary immediately (never falling back to
+   mtime).
+3. If neither `.srchash` stamp exists and `repoRoot / ".lake" / "build" / "bin" / binName` is an
+   executable regular file, require its mtime to be strictly newer than `tools/Cargo.toml`,
+   `tools/Cargo.lock`, any `.cargo/` configs, and every non-`target` file and directory in
+   `binName`'s crate and transitive workspace `path` dependencies.
+4. When no usable binary is found in `repoRoot / ".lake" / "build" / "bin"`, check whether a git
+   worktree's shared common checkout has a stamped binary in `.lake/build/bin/` whose `.srchash`
+   passes `tool-bin-fresh.sh check` against `repoRoot`'s current sources.
+-/
+def resolvePrebuiltToolBin? (repoRoot : FilePath) (binName : String) : IO (Option FilePath) := do
+  if (← IO.getEnv "LAKE_FORCE_CARGO_TOOLS") == some "true" then
+    return none
+  let binDir := repoRoot / ".lake" / "build" / "bin"
+  let binPath := binDir / binName
+  if ← isExecutableFile binPath then
+    let hasPlain ← (binDir / s!"{binName}.srchash").pathExists
+    let hasDot ← (binDir / s!".{binName}.srchash").pathExists
+    if hasPlain || hasDot then
+      if ← checkStampedBinInDir repoRoot binDir binName then
+        return some binPath
+    else
+      if ← isUnstampedBinFreshByMTime repoRoot binPath binName then
+        return some binPath
+  if let some commonBinDir ← commonCheckoutBinDir? repoRoot then
+    let localBinReal? ← try some <$> IO.FS.realPath binDir catch _ => pure none
+    let commonBinReal? ← try some <$> IO.FS.realPath commonBinDir catch _ => pure none
+    if localBinReal? != commonBinReal? then
+      if ← checkStampedBinInDir repoRoot commonBinDir binName then
+        return some (commonBinDir / binName)
+  return none
+
+/-- Run a shipped host Rust tool (`elf2lean`, `arm64-decompile`, `x86-decompile`), executing
+`prebuiltBin?` directly when present and otherwise falling back to
+`cargo run --release --quiet --locked --manifest-path tools/Cargo.toml --bin <binName> -- ...`.
+If executing `prebuiltBin?` fails to spawn (e.g. `ENOEXEC` or concurrent removal), falls back to
+`cargo run`. -/
+def runShippedToolWith (repoRoot : FilePath) (binName : String) (prebuiltBin? : Option FilePath)
+    (toolArgs : Array String) (env : Array (String × Option String) := #[]) :
+    IO IO.Process.Output := do
+  let runCargo : IO IO.Process.Output := do
+    let manifest := repoRoot / "tools" / "Cargo.toml"
+    let cargoArgs : Array String := #[
+      "run", "--release", "--quiet", "--locked",
+      "--manifest-path", manifest.toString,
+      "--bin", binName,
+      "--"
+    ] ++ toolArgs
+    IO.Process.output {
+      cmd := "cargo"
+      args := cargoArgs
+      cwd := repoRoot
+      env := env
+    }
+  match prebuiltBin? with
+  | some binPath =>
+    try
+      IO.Process.output {
+        cmd := binPath.toString
+        args := toolArgs
+        cwd := repoRoot
+        env := env
+      }
+    catch _ =>
+      runCargo
+  | none =>
+    runCargo
+
 /-- Extract relative `<genRelDir>/<Mod>.lean` paths imported by a generated `.lean` file. -/
-def generatedImportsOfFile (path : FilePath) (genRelDir : String := "Examples/Generated")
-    (genModPrefix : String := "Examples.Generated") : IO (Array String) := do
+def generatedImportsOfFile (path : FilePath) (genRelDir : String := "Generated")
+    (genModPrefix : String := "Generated") : IO (Array String) := do
   unless path.extension == some "lean" && (← path.pathExists) do
     return #[]
   let text ← try IO.FS.readFile path catch _ => return #[]
@@ -249,6 +480,9 @@ def ensureGeneratedElfs (dir : FilePath) (specs : Array ElfBuildSpec)
           cmd := "bash"
           args := #[scriptPath.toString]
           cwd := dir
+          -- Strip any host-tools `CARGO_TARGET_DIR` exported by `pre-push-check` so target ELF
+          -- rebuild scripts never redirect crate outputs into the shared host Cargo target dir.
+          env := #[("CARGO_TARGET_DIR", none)]
         }
         unless out.stdout.isEmpty do IO.eprint out.stdout
         unless out.stderr.isEmpty do IO.eprint out.stderr
@@ -280,87 +514,227 @@ Warm-path behavior:
   inside `IO`-typed `try ... catch` helpers so read-only subpackage `.lake/build` mounts never lift
   an `IO.Error` into `JobM`.
 -/
-def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
-    (stampName : String := "rustExports") (fetchTargets : Array String := #[])
-    (repoRoot : FilePath := dir) (genRelDir : String := "Examples/Generated")
-    (genModPrefix : String := "Examples.Generated")
-    (buildDir : FilePath := dir / ".lake" / "build") :
-    JobM (BuildTrace × Array FilePath) := do
-  let allFilesExist (base : FilePath) (files : Array String) : IO Bool := do
-    for rel in files do
-      unless ← (base / rel).pathExists do
+private def allFilesExist (base : FilePath) (files : Array String) : IO Bool := do
+  for rel in files do
+    unless ← (base / rel).pathExists do
+      return false
+  return true
+
+private def allGeneratedExist (dir : FilePath) (genRelDir genModPrefix : String)
+    (files : Array String) : IO Bool := do
+  for output in files do
+    let p := dir / output
+    unless ← p.pathExists do
+      return false
+    for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
+      unless ← (dir / imp).pathExists do
         return false
-    return true
-  let allExist (files : Array String) : IO Bool := do
-    for output in files do
+  return true
+
+private def stampMatches (p : FilePath) (expected : String) : IO Bool := do
+  if ← p.pathExists then
+    let text ← try IO.FS.readFile p catch _ => return false
+    return text.trimAscii.toString == expected
+  else
+    return false
+
+private def traceMatches (p : FilePath) (expected : Hash) : JobM Bool := do
+  match (← readTraceFile p) with
+  | .ok data => return data.depHash == expected
+  | _ => return false
+
+-- Catch filesystem errors inside `IO` before `MonadLift IO JobM` can log an error to the job.
+private def writeTraceBestEffort (buildDir traceFile : FilePath) (trace : BuildTrace)
+    (outputs : Array String) (overwrite : Bool := false) : IO Unit := do
+  if overwrite || !(← traceFile.pathExists) then
+    try
+      IO.FS.createDirAll buildDir
+      writeBuildTrace traceFile trace outputs {}
+    catch _ =>
+      pure ()
+
+private def writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
+  try
+    writeFileAtomic stampFile content
+  catch _ =>
+    pure ()
+
+private def readManifestOutputs (manifestFile : FilePath) : IO (Option (Array String)) := do
+  if !(← manifestFile.pathExists) then return none
+  let text ← try IO.FS.readFile manifestFile catch _ => return none
+  let lines := (text.splitOn "\n").filterMap fun l =>
+    let t := l.trimAscii.toString
+    if t.isEmpty then none else some t
+  if lines.isEmpty then return none
+  return some lines.toArray
+
+private def allRelsExist (dir : FilePath) (rels : Array String) : IO Bool := do
+  for rel in rels do
+    unless ← (dir / FilePath.mk rel).pathExists do
+      return false
+  return true
+
+private def allExportInputsExist (dir repoRoot : FilePath)
+    (specs : Array ExportTargetSpec) : IO Bool := do
+  unless ← allFilesExist repoRoot exportToolInputs do
+    return false
+  for spec in specs do
+    unless ← allFilesExist dir spec.inputs do
+      return false
+  return true
+
+private def specPerturbBytesFor (perturbBytes : String) (perturbTargets : Array String)
+    (spec : ExportTargetSpec) : String :=
+  if perturbBytes != "0" && (perturbTargets.isEmpty || perturbTargets.contains spec.name) then
+    perturbBytes
+  else
+    "0"
+
+private def computeExportTraces (dir repoRoot : FilePath) (specs : Array ExportTargetSpec)
+    (stampName perturbBytes : String) (perturbTargets : Array String) :
+    IO (Array (ExportTargetSpec × BuildTrace × BuildTrace × String) × BuildTrace × String) := do
+  let baseToolTrace ← computeRelativeFilesTrace repoRoot "elf2lean" exportToolInputs
+  let specTraces ← specs.mapM fun spec => do
+    let specFilesTrace ← computeRelativeFilesTrace dir s!"inputs:{spec.name}" spec.inputs
+    let sp := specPerturbBytesFor perturbBytes perturbTargets spec
+    let specToolTrace := if sp == "0" then
+      baseToolTrace
+    else
+      baseToolTrace.mix (perturbBuildTrace sp)
+    let tInputsTrace := (BuildTrace.nil s!"target:{spec.name}").mix specToolTrace |>.mix specFilesTrace
+    return (spec, specFilesTrace, tInputsTrace, sp)
+  let topToolTrace := if perturbBytes != "0" && perturbTargets.isEmpty then
+    baseToolTrace.mix (perturbBuildTrace perturbBytes)
+  else
+    baseToolTrace
+  let inputsTrace := specTraces.foldl (init := (BuildTrace.nil stampName).mix topToolTrace)
+    fun acc (spec, specFilesTrace, _, sp) =>
+      let acc' := acc.mix specFilesTrace
+      if sp != "0" && !perturbTargets.isEmpty then
+        acc'.mix (perturbBuildTrace s!"{spec.name}:{sp}")
+      else
+        acc'
+  return (specTraces, inputsTrace, inputsTrace.hash.hex)
+
+private def mixRustcOpt (rustcOpt : Option String) (tr : BuildTrace) : BuildTrace :=
+  match rustcOpt with
+  | some r => tr.mix (rustcBuildTrace r)
+  | none => tr
+
+private def allTargetsCachedByInputsStamp (dir genDir : FilePath)
+    (stampName genRelDir genModPrefix : String)
+    (specTraces : Array (ExportTargetSpec × BuildTrace × BuildTrace × String)) : IO Bool := do
+  for (spec, _, tInputsTrace, _) in specTraces do
+    let tOutExist ← allGeneratedExist dir genRelDir genModPrefix spec.outputs
+    let tGenInputsStamp := genDir / s!".{stampName}.{spec.name}.inputs.stamp"
+    unless tOutExist && (← stampMatches tGenInputsStamp tInputsTrace.hash.hex) do
+      return false
+  return true
+
+private def collectDirtyExportSpecs (dir buildDir genDir : FilePath)
+    (stampName genRelDir genModPrefix : String)
+    (trustCached : Bool) (rustcOpt : Option String)
+    (curSpecTraces : Array (ExportTargetSpec × BuildTrace × BuildTrace × String)) :
+    JobM (Array (ExportTargetSpec × BuildTrace × String × String × String)) := do
+  let mut dirty : Array (ExportTargetSpec × BuildTrace × String × String × String) := #[]
+  for (spec, _, tInputsTrace, sp) in curSpecTraces do
+    let tOutExist ← allGeneratedExist dir genRelDir genModPrefix spec.outputs
+    let tTrace := mixRustcOpt rustcOpt tInputsTrace
+    let tInputsFp := tInputsTrace.hash.hex
+    let tFp := tTrace.hash.hex
+    let tTraceFile := buildDir / s!"{stampName}.{spec.name}.trace"
+    let tBuildStamp := buildDir / s!"{stampName}.{spec.name}.stamp"
+    let tGenStamp := genDir / s!".{stampName}.{spec.name}.stamp"
+    let tGenInputsStamp := genDir / s!".{stampName}.{spec.name}.inputs.stamp"
+    let tUpToDate ← if tOutExist then
+      pure ((rustcOpt.isSome && ((← traceMatches tTraceFile tTrace.hash) ||
+                                 (← stampMatches tBuildStamp tFp) ||
+                                 (← stampMatches tGenStamp tFp))) ||
+            ((trustCached || rustcOpt.isNone) && (← stampMatches tGenInputsStamp tInputsFp)))
+    else
+      pure false
+    if tUpToDate then
+      writeTraceBestEffort buildDir tTraceFile tTrace spec.outputs
+    else
+      dirty := dirty.push (spec, tTrace, tFp, tInputsFp, sp)
+  return dirty
+
+private def runDirtyRustExports (dir repoRoot buildDir genDir : FilePath)
+    (stampName genRelDir genModPrefix : String)
+    (rustcOpt : Option String) (prebuiltBin? : Option FilePath)
+    (upstreamEnv : Array (String × Option String))
+    (dirtySpecs : Array (ExportTargetSpec × BuildTrace × String × String × String))
+    (iniPos : Log.Pos) : JobM Unit := do
+  updateAction .build
+  IO.FS.createDirAll genDir
+  let mut distinctPerturbs : Array String := #[]
+  for (_, _, _, _, sp) in dirtySpecs do
+    unless distinctPerturbs.contains sp do
+      distinctPerturbs := distinctPerturbs.push sp
+  for sp in distinctPerturbs do
+    let mut toolArgs : Array String := #[
+      "--out-dir", dir.toString,
+      "--module-prefix", genModPrefix
+    ]
+    if sp != "0" then
+      toolArgs := toolArgs.push "--perturb-layout"
+      toolArgs := toolArgs.push sp
+    for (spec, _, _, _, specSp) in dirtySpecs do
+      if specSp == sp then
+        toolArgs := toolArgs.push "--config"
+        toolArgs := toolArgs.push (dir / spec.config).toString
+    let out ← runShippedToolWith repoRoot "elf2lean" prebuiltBin? toolArgs
+      (upstreamEnv.push ("ELF2LEAN_PERTURB_BYTES", some sp))
+    unless out.stdout.isEmpty do IO.eprint out.stdout
+    unless out.stderr.isEmpty do IO.eprint out.stderr
+    if out.exitCode != 0 then
+      unless out.stderr.isEmpty do logError out.stderr
+      for (spec, _, _, _, _) in dirtySpecs do
+        for output in spec.outputs do
+          let p := dir / output
+          for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
+            removeFileIfExists (dir / imp)
+          if ← p.pathExists then
+            IO.FS.removeFile p
+      error s!"elf2lean failed with exit code {out.exitCode}"
+  for (spec, _, _, _, _) in dirtySpecs do
+    for output in spec.outputs do
       let p := dir / output
       unless ← p.pathExists do
-        return false
+        error s!"elf2lean succeeded for target '{spec.name}', but expected output is missing: {p}"
       for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
-        unless ← (dir / imp).pathExists do
-          return false
-    return true
-  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
-    if ← p.pathExists then
-      let text ← try IO.FS.readFile p catch _ => return false
-      return text.trimAscii.toString == expected
-    else
-      return false
-  let traceMatches (p : FilePath) (expected : Hash) : JobM Bool := do
-    match (← readTraceFile p) with
-    | .ok data => return data.depHash == expected
-    | _ => return false
-  let allInputsExist : IO Bool := do
-    unless ← allFilesExist repoRoot exportToolInputs do
-      return false
-    for spec in specs do
-      unless ← allFilesExist dir spec.inputs do
-        return false
-    return true
+        let impPath := dir / imp
+        unless ← impPath.pathExists do
+          error s!"elf2lean succeeded for target '{spec.name}', but imported output is missing: {impPath}"
+  let buildLog := (← getLog).takeFrom iniPos
+  IO.FS.createDirAll buildDir
+  for (spec, tTrace, tFp, tInputsFp, _) in dirtySpecs do
+    writeBuildTrace (buildDir / s!"{stampName}.{spec.name}.trace") tTrace spec.outputs buildLog
+    if rustcOpt.isSome then
+      writeFileAtomic (buildDir / s!"{stampName}.{spec.name}.stamp") tFp
+      writeFileAtomic (genDir / s!".{stampName}.{spec.name}.stamp") tFp
+    writeFileAtomic (genDir / s!".{stampName}.{spec.name}.inputs.stamp") tInputsFp
+
+def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
+    (stampName : String := "rustExports") (fetchTargets : Array String := #[])
+    (repoRoot : FilePath := dir) (genRelDir : String := "Generated")
+    (genModPrefix : String := "Generated")
+    (buildDir : FilePath := dir / ".lake" / "build") :
+    JobM (BuildTrace × Array FilePath) := do
   let allRelOutputs : Array String := specs.foldl (fun acc s => acc ++ s.outputs) #[]
   let allOutputPaths := allRelOutputs.map fun rel => dir / FilePath.mk rel
-  let outputsExist ← allExist allRelOutputs
-  let inputsExist ← allInputsExist
+  let outputsExist ← allGeneratedExist dir genRelDir genModPrefix allRelOutputs
+  let inputsExist ← allExportInputsExist dir repoRoot specs
   -- Fetch and SHA-256-verify upstream sources upfront only when an output or tracked input is
   -- missing on disk, so warm builds with matching stamps do not run `fetch-upstream-sources.sh`.
-  let mut upstreamEnv? : Option (Array (String × Option String)) := none
-  if !outputsExist || !inputsExist then
-    upstreamEnv? := some (← fetchUpstreamSources repoRoot fetchTargets)
+  let upstreamEnv? ← if !outputsExist || !inputsExist then
+    pure (some (← fetchUpstreamSources repoRoot fetchTargets))
+  else
+    pure none
   let perturbBytes ← perturbBytesEnv
   let perturbTargets ← perturbTargetsEnv
-  let specPerturbBytes (spec : ExportTargetSpec) : String :=
-    if perturbBytes != "0" && (perturbTargets.isEmpty || perturbTargets.contains spec.name) then
-      perturbBytes
-    else
-      "0"
-  let computeTraces :
-      IO (Array (ExportTargetSpec × BuildTrace × BuildTrace × String) × BuildTrace × String) := do
-    let baseToolTrace ← computeRelativeFilesTrace repoRoot "elf2lean" exportToolInputs
-    let specTraces ← specs.mapM fun spec => do
-      let specFilesTrace ← computeRelativeFilesTrace dir s!"inputs:{spec.name}" spec.inputs
-      let sp := specPerturbBytes spec
-      let specToolTrace := if sp == "0" then
-        baseToolTrace
-      else
-        baseToolTrace.mix (perturbBuildTrace sp)
-      let tInputsTrace := (BuildTrace.nil s!"target:{spec.name}").mix specToolTrace |>.mix specFilesTrace
-      return (spec, specFilesTrace, tInputsTrace, sp)
-    let topToolTrace := if perturbBytes != "0" && perturbTargets.isEmpty then
-      baseToolTrace.mix (perturbBuildTrace perturbBytes)
-    else
-      baseToolTrace
-    let inputsTrace := specTraces.foldl (init := (BuildTrace.nil stampName).mix topToolTrace)
-      fun acc (spec, specFilesTrace, _, sp) =>
-        let acc' := acc.mix specFilesTrace
-        if sp != "0" && !perturbTargets.isEmpty then
-          acc'.mix (perturbBuildTrace s!"{spec.name}:{sp}")
-        else
-          acc'
-    return (specTraces, inputsTrace, inputsTrace.hash.hex)
-  let (specTraces0, inputsTrace0, inputsFp0) ← computeTraces
-  let mut specTraces := specTraces0
-  let mut inputsTrace := inputsTrace0
-  let mut inputsFp := inputsFp0
+  let (specTraces0, inputsTrace0, inputsFp0) ←
+    computeExportTraces dir repoRoot specs stampName perturbBytes perturbTargets
   let genDir := dir / FilePath.mk genRelDir
   let genInputsStamp := genDir / s!".{stampName}.inputs.stamp"
   let genStamp := genDir / s!".{stampName}.stamp"
@@ -368,168 +742,79 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
   let buildTraceFile := buildDir / s!"{stampName}.trace"
   let trustCached := (← IO.getEnv "LAKE_TRUST_CACHED_RUST_EXPORTS") == some "true"
   let rustcOpt ← if trustCached && outputsExist then pure none else rustcVersion?
-  -- Catch filesystem errors inside `IO` before `MonadLift IO JobM` can log an error to the job.
-  let writeTraceBestEffort (traceFile : FilePath) (trace : BuildTrace) (outputs : Array String)
-      (overwrite : Bool := false) : IO Unit := do
-    if overwrite || !(← traceFile.pathExists) then
-      try
-        IO.FS.createDirAll buildDir
-        writeBuildTrace traceFile trace outputs {}
-      catch _ =>
-        pure ()
-  let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
-    try
-      writeFileAtomic stampFile content
-    catch _ =>
-      pure ()
-  let ensureTraceWritten (trace : BuildTrace) : IO Unit :=
-    writeTraceBestEffort buildTraceFile trace allRelOutputs
-  if outputsExist && (trustCached || rustcOpt.isNone) && (← stampMatches genInputsStamp inputsFp) then
-    let trace := match rustcOpt with | some r => inputsTrace.mix (rustcBuildTrace r) | none => inputsTrace
-    ensureTraceWritten trace
+  if outputsExist && (trustCached || rustcOpt.isNone) && (← stampMatches genInputsStamp inputsFp0) then
+    let trace := mixRustcOpt rustcOpt inputsTrace0
+    writeTraceBestEffort buildDir buildTraceFile trace allRelOutputs
     return (trace, allOutputPaths)
   -- Check if only a subset of targets need regeneration when `trustCached` or `rustcOpt.isNone`
   if trustCached || rustcOpt.isNone then
-    let mut allTargetsCached := true
-    for (spec, _, tInputsTrace, _) in specTraces do
-      let tOutExist ← allExist spec.outputs
-      let tGenInputsStamp := genDir / s!".{stampName}.{spec.name}.inputs.stamp"
-      unless tOutExist && (← stampMatches tGenInputsStamp tInputsTrace.hash.hex) do
-        allTargetsCached := false
-    if allTargetsCached then
-      let trace := match rustcOpt with | some r => inputsTrace.mix (rustcBuildTrace r) | none => inputsTrace
-      ensureTraceWritten trace
+    if ← allTargetsCachedByInputsStamp dir genDir stampName genRelDir genModPrefix specTraces0 then
+      let trace := mixRustcOpt rustcOpt inputsTrace0
+      writeTraceBestEffort buildDir buildTraceFile trace allRelOutputs
       return (trace, allOutputPaths)
-  let some rustc ←
-      (match rustcOpt with
-      | some r => pure (some r)
-      | none => if trustCached && outputsExist then rustcVersion? else pure none)
-    | error <|
-        "`rustc` is not on PATH.\n" ++
-        "This repository compiles its Rust sources to AArch64 machine code and exports the\n" ++
-        "result to Lean as part of the build, so a Rust toolchain (with the\n" ++
-        "aarch64-unknown-linux-gnu target and the LLVM binutils) is required. See the\n" ++
-        "'Prerequisites' section of README.md."
-  let rustcTrace := rustcBuildTrace rustc
-  let mut fullTrace := inputsTrace.mix rustcTrace
-  let mut fingerprint := fullTrace.hash.hex
-  if outputsExist && ((← traceMatches buildTraceFile fullTrace.hash) ||
-      (← stampMatches buildStamp fingerprint) || (← stampMatches genStamp fingerprint)) then
-    ensureTraceWritten fullTrace
-    if !(← stampMatches genInputsStamp inputsFp) then
-      writeStampBestEffort genInputsStamp inputsFp
-    return (fullTrace, allOutputPaths)
+  let rustcOpt ←
+    match rustcOpt with
+    | some r => pure (some r)
+    | none => if trustCached && outputsExist then rustcVersion? else pure none
+  let (prebuiltBin?, prebuiltChecked) ←
+    if rustcOpt.isNone then
+      let bin? ← resolvePrebuiltToolBin? repoRoot "elf2lean"
+      if bin?.isNone then
+        error <|
+          "`rustc` is not on PATH.\n" ++
+          "This repository compiles its Rust sources to AArch64 machine code and exports the\n" ++
+          "result to Lean as part of the build, so a Rust toolchain (with the\n" ++
+          "aarch64-unknown-linux-gnu target and the LLVM binutils) is required. See the\n" ++
+          "'Prerequisites' section of README.md."
+      pure (bin?, true)
+    else
+      pure (none, false)
+  let fullTrace0 := mixRustcOpt rustcOpt inputsTrace0
+  let fingerprint0 := fullTrace0.hash.hex
+  if outputsExist && rustcOpt.isSome && ((← traceMatches buildTraceFile fullTrace0.hash) ||
+      (← stampMatches buildStamp fingerprint0) || (← stampMatches genStamp fingerprint0)) then
+    writeTraceBestEffort buildDir buildTraceFile fullTrace0 allRelOutputs
+    if !(← stampMatches genInputsStamp inputsFp0) then
+      writeStampBestEffort genInputsStamp inputsFp0
+    return (fullTrace0, allOutputPaths)
   -- Determine which individual targets are dirty
-  let collectDirtySpecs (curSpecTraces : Array (ExportTargetSpec × BuildTrace × BuildTrace × String)) :
-      JobM (Array (ExportTargetSpec × BuildTrace × String × String × String)) := do
-    let mut dirty : Array (ExportTargetSpec × BuildTrace × String × String × String) := #[]
-    for (spec, _, tInputsTrace, sp) in curSpecTraces do
-      let tOutExist ← allExist spec.outputs
-      let tTrace := tInputsTrace.mix rustcTrace
-      let tInputsFp := tInputsTrace.hash.hex
-      let tFp := tTrace.hash.hex
-      let tTraceFile := buildDir / s!"{stampName}.{spec.name}.trace"
-      let tBuildStamp := buildDir / s!"{stampName}.{spec.name}.stamp"
-      let tGenStamp := genDir / s!".{stampName}.{spec.name}.stamp"
-      let tGenInputsStamp := genDir / s!".{stampName}.{spec.name}.inputs.stamp"
-      let tUpToDate ← if tOutExist then
-        pure ((← traceMatches tTraceFile tTrace.hash) ||
-              (← stampMatches tBuildStamp tFp) ||
-              (← stampMatches tGenStamp tFp) ||
-              ((trustCached || rustcOpt.isNone) && (← stampMatches tGenInputsStamp tInputsFp)))
-      else
-        pure false
-      if tUpToDate then
-        writeTraceBestEffort tTraceFile tTrace spec.outputs
-      else
-        dirty := dirty.push (spec, tTrace, tFp, tInputsFp, sp)
-    return dirty
-  let mut dirtySpecs ← collectDirtySpecs specTraces
-  if dirtySpecs.isEmpty then
-    writeTraceBestEffort buildTraceFile fullTrace allRelOutputs (overwrite := true)
-    writeStampBestEffort buildStamp fingerprint
-    writeStampBestEffort genStamp fingerprint
-    writeStampBestEffort genInputsStamp inputsFp
-    return (fullTrace, allOutputPaths)
-  let upstreamEnv ← match upstreamEnv? with
-    | some env => pure env
+  let dirtySpecs0 ← collectDirtyExportSpecs dir buildDir genDir stampName genRelDir genModPrefix
+    trustCached rustcOpt specTraces0
+  if dirtySpecs0.isEmpty then
+    writeTraceBestEffort buildDir buildTraceFile fullTrace0 allRelOutputs (overwrite := true)
+    if rustcOpt.isSome then
+      writeStampBestEffort buildStamp fingerprint0
+      writeStampBestEffort genStamp fingerprint0
+    writeStampBestEffort genInputsStamp inputsFp0
+    return (fullTrace0, allOutputPaths)
+  let (upstreamEnv, inputsFp, fullTrace, fingerprint, dirtySpecs) ←
+    match upstreamEnv? with
+    | some env => pure (env, inputsFp0, fullTrace0, fingerprint0, dirtySpecs0)
     | none =>
       let env ← fetchUpstreamSources repoRoot fetchTargets
       if fetchTargets != #["none"] then
-        let (st, it, ifp) ← computeTraces
-        specTraces := st
-        inputsTrace := it
-        inputsFp := ifp
-        fullTrace := inputsTrace.mix rustcTrace
-        fingerprint := fullTrace.hash.hex
-        dirtySpecs ← collectDirtySpecs specTraces
-      pure env
+        let (st, it, ifp) ←
+          computeExportTraces dir repoRoot specs stampName perturbBytes perturbTargets
+        let ft := mixRustcOpt rustcOpt it
+        let fp := ft.hash.hex
+        let ds ← collectDirtyExportSpecs dir buildDir genDir stampName genRelDir genModPrefix
+          trustCached rustcOpt st
+        pure (env, ifp, ft, fp, ds)
+      else
+        pure (env, inputsFp0, fullTrace0, fingerprint0, dirtySpecs0)
   let iniPos ← getLogPos
   if !dirtySpecs.isEmpty then
-    updateAction .build
-    IO.FS.createDirAll genDir
     -- Do not pre-delete outputs before running `elf2lean` so its `write_if_changed` check
     -- preserves existing `.lean` mtimes when generated output text is unchanged.
-    let manifest := repoRoot / "tools" / "Cargo.toml"
-    let mut distinctPerturbs : Array String := #[]
-    for (_, _, _, _, sp) in dirtySpecs do
-      unless distinctPerturbs.contains sp do
-        distinctPerturbs := distinctPerturbs.push sp
-    for sp in distinctPerturbs do
-      let mut args : Array String := #[
-        "run", "--release", "--quiet", "--locked",
-        "--manifest-path", manifest.toString,
-        "--bin", "elf2lean",
-        "--",
-        "--out-dir", dir.toString,
-        "--module-prefix", genModPrefix
-      ]
-      if sp != "0" then
-        args := args.push "--perturb-layout"
-        args := args.push sp
-      for (spec, _, _, _, specSp) in dirtySpecs do
-        if specSp == sp then
-          args := args.push "--config"
-          args := args.push (dir / spec.config).toString
-      let out ← IO.Process.output {
-        cmd := "cargo"
-        args := args
-        cwd := repoRoot
-        env := upstreamEnv.push ("ELF2LEAN_PERTURB_BYTES", some sp)
-      }
-      unless out.stdout.isEmpty do IO.eprint out.stdout
-      unless out.stderr.isEmpty do IO.eprint out.stderr
-      if out.exitCode != 0 then
-        unless out.stderr.isEmpty do logError out.stderr
-        for (spec, _, _, _, _) in dirtySpecs do
-          for output in spec.outputs do
-            let p := dir / output
-            for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
-              removeFileIfExists (dir / imp)
-            if ← p.pathExists then
-              IO.FS.removeFile p
-        error s!"elf2lean failed with exit code {out.exitCode}"
-    for (spec, _, _, _, _) in dirtySpecs do
-      for output in spec.outputs do
-        let p := dir / output
-        unless ← p.pathExists do
-          error s!"elf2lean succeeded for target '{spec.name}', but expected output is missing: {p}"
-        for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
-          let impPath := dir / imp
-          unless ← impPath.pathExists do
-            error s!"elf2lean succeeded for target '{spec.name}', but imported output is missing: {impPath}"
-    let buildLog := (← getLog).takeFrom iniPos
-    IO.FS.createDirAll buildDir
-    for (spec, tTrace, tFp, tInputsFp, _) in dirtySpecs do
-      writeBuildTrace (buildDir / s!"{stampName}.{spec.name}.trace") tTrace spec.outputs buildLog
-      writeFileAtomic (buildDir / s!"{stampName}.{spec.name}.stamp") tFp
-      writeFileAtomic (genDir / s!".{stampName}.{spec.name}.stamp") tFp
-      writeFileAtomic (genDir / s!".{stampName}.{spec.name}.inputs.stamp") tInputsFp
-  let buildLog := (← getLog).takeFrom iniPos
-  writeTraceBestEffort buildTraceFile fullTrace allRelOutputs (overwrite := true)
-  writeStampBestEffort buildStamp fingerprint
+    let prebuiltBin? ← if prebuiltChecked then pure prebuiltBin? else resolvePrebuiltToolBin? repoRoot "elf2lean"
+    runDirtyRustExports dir repoRoot buildDir genDir stampName genRelDir genModPrefix
+      rustcOpt prebuiltBin? upstreamEnv dirtySpecs iniPos
+  writeTraceBestEffort buildDir buildTraceFile fullTrace allRelOutputs (overwrite := true)
+  if rustcOpt.isSome then
+    writeStampBestEffort buildStamp fingerprint
   IO.FS.createDirAll genDir
-  writeStampBestEffort genStamp fingerprint
+  if rustcOpt.isSome then
+    writeStampBestEffort genStamp fingerprint
   writeStampBestEffort genInputsStamp inputsFp
   return (fullTrace, allOutputPaths)
 
@@ -550,20 +835,80 @@ Regenerate `elf2lean place-elf` witnesses in `specs` unless they are already up 
 honoring `LAKE_TRUST_CACHED_RUST_EXPORTS=true` and `.inputs.stamp` / `.stamp` files in `genRelDir`
 so warm CI shards (`verify-examples*`, `verify-all-examples`) never invoke `cargo`, `rustc`, or `zig`.
 -/
+private def computePlacementInputsTrace (dir repoRoot : FilePath)
+    (toolTrace : BuildTrace) (spec : ElfPlacementSpec) : IO BuildTrace := do
+  let elfTrace ← computeRelativeFileTrace dir spec.elf
+  let argsKey :=
+    s!"place-elf:{spec.elf}:{spec.elfSha256}:{spec.placementOut}:{spec.prefixIdent}:" ++
+    s!"{spec.placementNamespace}:{spec.requireExports}:{spec.units}" ++
+    (if spec.carveUnwindTables then ":carve-unwind-tables" else "")
+  let mut pInputsTrace :=
+    (BuildTrace.nil s!"place-elf:{spec.name}").mix toolTrace
+      |>.mix elfTrace
+      |>.mix (.ofHash (pureHash argsKey) s!"args:{spec.name}")
+  for u in spec.units do
+    match u.splitOn "=" with
+    | cfgRaw :: rest@(_ :: _) =>
+      let cfgRel := cfgRaw.trimAscii.toString
+      if ← (repoRoot / cfgRel).pathExists then
+        pInputsTrace := pInputsTrace.mix (← computeRelativeFileTrace repoRoot cfgRel)
+      let rhs := "=".intercalate rest
+      let atomsMod := ((rhs.splitOn ":").headD "").trimAscii.toString
+      if !atomsMod.isEmpty then
+        let modStem := atomsMod.replace "." "/"
+        for ext in #[".lean", ".bin"] do
+          let rel := modStem ++ ext
+          if ← (repoRoot / rel).pathExists then
+            pInputsTrace := pInputsTrace.mix (← computeRelativeFileTrace repoRoot rel)
+    | _ => pure ()
+  return pInputsTrace
+
+private def buildPlacementToolArgs (dir outPath : FilePath)
+    (spec : ElfPlacementSpec) : Array String := Id.run do
+  let mut toolArgs : Array String := #[
+    "place-elf",
+    "--elf", (dir / FilePath.mk spec.elf).toString,
+    "--elf-sha256", spec.elfSha256,
+    "--placement-out", outPath.toString,
+    "--prefix", spec.prefixIdent
+  ]
+  if !spec.placementNamespace.isEmpty then
+    toolArgs := toolArgs ++ #["--placement-namespace", spec.placementNamespace]
+  for req in spec.requireExports do
+    toolArgs := toolArgs ++ #["--require-export", req]
+  if spec.carveUnwindTables then
+    toolArgs := toolArgs.push "--carve-unwind-tables"
+  for u in spec.units do
+    toolArgs := toolArgs ++ #["--unit", u]
+  return toolArgs
+
+private def runSingleElfPlacement (dir repoRoot buildDir genDir outPath : FilePath)
+    (spec : ElfPlacementSpec) (prebuiltBin? : Option FilePath)
+    (upstreamEnv : Array (String × Option String)) (specRustcOpt : Option String)
+    (pBuildStamp pGenStamp pGenInputsStamp : FilePath) (pFp pInputsFp : String) : JobM Unit := do
+  updateAction .build
+  IO.FS.createDirAll genDir
+  let toolArgs := buildPlacementToolArgs dir outPath spec
+  let out ← runShippedToolWith repoRoot "elf2lean" prebuiltBin? toolArgs upstreamEnv
+  unless out.stdout.isEmpty do IO.eprint out.stdout
+  unless out.stderr.isEmpty do IO.eprint out.stderr
+  if out.exitCode != 0 then
+    unless out.stderr.isEmpty do logError out.stderr
+    error s!"elf2lean place-elf ({spec.name}) failed with exit code {out.exitCode}"
+  unless ← outPath.pathExists do
+    error s!"elf2lean place-elf succeeded for '{spec.name}', but expected output is missing: {outPath}"
+  IO.FS.createDirAll buildDir
+  if specRustcOpt.isSome then
+    writeStampBestEffort pBuildStamp pFp
+    writeStampBestEffort pGenStamp pFp
+  writeStampBestEffort pGenInputsStamp pInputsFp
+
 def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
-    (depTrace : BuildTrace) (stampName : String := "rustExports")
+    (_depTrace : BuildTrace) (stampName : String := "rustExports")
     (repoRoot : FilePath := dir) (genRelDir : String := "Generated")
     (buildDir : FilePath := dir / ".lake" / "build")
     (fetchTargets : Array String := #["none"]) :
     JobM (BuildTrace × Array FilePath) := do
-  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
-    if ← p.pathExists then
-      let text ← try IO.FS.readFile p catch _ => return false
-      return text.trimAscii.toString == expected
-    else
-      return false
-  let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
-    try writeFileAtomic stampFile content catch _ => pure ()
   let baseToolTrace ← computeRelativeFilesTrace repoRoot "elf2lean" exportToolInputs
   let perturbBytes ← perturbBytesEnv
   let toolTrace := if perturbBytes == "0" then baseToolTrace else baseToolTrace.mix (perturbBuildTrace perturbBytes)
@@ -574,94 +919,44 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
   let mut combinedTrace : BuildTrace := .nil s!"{stampName}:place-elf"
   let mut outPaths : Array FilePath := #[]
   let mut upstreamEnv? : Option (Array (String × Option String)) := none
+  let mut prebuiltBin? : Option FilePath := none
+  let mut prebuiltChecked : Bool := false
   for spec in specs do
     let outPath := dir / FilePath.mk spec.placementOut
     outPaths := outPaths.push outPath
-    let elfTrace ← computeRelativeFileTrace dir spec.elf
-    let argsKey :=
-      s!"place-elf:{spec.elf}:{spec.elfSha256}:{spec.placementOut}:{spec.prefixIdent}:" ++
-      s!"{spec.placementNamespace}:{spec.requireExports}:{spec.units}" ++
-      (if spec.carveUnwindTables then ":carve-unwind-tables" else "")
-    let mut pInputsTrace :=
-      (BuildTrace.nil s!"place-elf:{spec.name}").mix toolTrace
-        |>.mix elfTrace
-        |>.mix (.ofHash (pureHash argsKey) s!"args:{spec.name}")
-    for u in spec.units do
-      match u.splitOn "=" with
-      | cfgRaw :: rest@(_ :: _) =>
-        let cfgRel := cfgRaw.trimAscii.toString
-        if ← (repoRoot / cfgRel).pathExists then
-          pInputsTrace := pInputsTrace.mix (← computeRelativeFileTrace repoRoot cfgRel)
-        let rhs := "=".intercalate rest
-        let atomsMod := ((rhs.splitOn ":").headD "").trimAscii.toString
-        if !atomsMod.isEmpty then
-          let modStem := atomsMod.replace "." "/"
-          for ext in #[".lean", ".bin"] do
-            let rel := modStem ++ ext
-            if ← (repoRoot / rel).pathExists then
-              pInputsTrace := pInputsTrace.mix (← computeRelativeFileTrace repoRoot rel)
-      | _ => pure ()
+    let pInputsTrace ← computePlacementInputsTrace dir repoRoot toolTrace spec
     let pInputsFp := pInputsTrace.hash.hex
     let pGenInputsStamp := genDir / s!".{stampName}.place_elf.{spec.name}.inputs.stamp"
     let pGenStamp := genDir / s!".{stampName}.place_elf.{spec.name}.stamp"
     let pBuildStamp := buildDir / s!"{stampName}.place_elf.{spec.name}.stamp"
     let outExists ← outPath.pathExists
     if outExists && (trustCached || rustcOpt.isNone) && (← stampMatches pGenInputsStamp pInputsFp) then
-      let tr := match rustcOpt with | some r => pInputsTrace.mix (rustcBuildTrace r) | none => pInputsTrace
-      combinedTrace := combinedTrace.mix tr
+      combinedTrace := combinedTrace.mix (mixRustcOpt rustcOpt pInputsTrace)
     else
-      let some rustc ←
-          (match rustcOpt with
-          | some r => pure (some r)
-          | none => if trustCached && outExists then rustcVersion? else pure none)
-        | error "`rustc` is not on PATH (required to run `elf2lean place-elf`)."
-      let pFullTrace := pInputsTrace.mix (rustcBuildTrace rustc)
+      let specRustcOpt ←
+        match rustcOpt with
+        | some r => pure (some r)
+        | none => if trustCached && outExists then rustcVersion? else pure none
+      let pFullTrace := mixRustcOpt specRustcOpt pInputsTrace
       let pFp := pFullTrace.hash.hex
-      if outExists && ((← stampMatches pBuildStamp pFp) || (← stampMatches pGenStamp pFp)) then
+      if outExists && specRustcOpt.isSome && ((← stampMatches pBuildStamp pFp) || (← stampMatches pGenStamp pFp)) then
         if !(← stampMatches pGenInputsStamp pInputsFp) then
           writeStampBestEffort pGenInputsStamp pInputsFp
         combinedTrace := combinedTrace.mix pFullTrace
       else
-        updateAction .build
-        IO.FS.createDirAll genDir
+        if !prebuiltChecked then
+          prebuiltBin? ← resolvePrebuiltToolBin? repoRoot "elf2lean"
+          prebuiltChecked := true
+        if specRustcOpt.isNone && prebuiltBin?.isNone then
+          error "`rustc` is not on PATH (required to run `elf2lean place-elf`)."
         let upstreamEnv ← match upstreamEnv? with
           | some env => pure env
           | none =>
             let env ← fetchUpstreamSources repoRoot fetchTargets
             upstreamEnv? := some env
             pure env
-        let manifest := repoRoot / "tools" / "Cargo.toml"
-        let mut args : Array String := #[
-          "run", "--release", "--quiet", "--locked",
-          "--manifest-path", manifest.toString,
-          "--bin", "elf2lean",
-          "--",
-          "place-elf",
-          "--elf", (dir / FilePath.mk spec.elf).toString,
-          "--elf-sha256", spec.elfSha256,
-          "--placement-out", outPath.toString,
-          "--prefix", spec.prefixIdent
-        ]
-        if !spec.placementNamespace.isEmpty then
-          args := args ++ #["--placement-namespace", spec.placementNamespace]
-        for req in spec.requireExports do
-          args := args ++ #["--require-export", req]
-        if spec.carveUnwindTables then
-          args := args.push "--carve-unwind-tables"
-        for u in spec.units do
-          args := args ++ #["--unit", u]
-        let out ← IO.Process.output { cmd := "cargo", args := args, cwd := repoRoot, env := upstreamEnv }
-        unless out.stdout.isEmpty do IO.eprint out.stdout
-        unless out.stderr.isEmpty do IO.eprint out.stderr
-        if out.exitCode != 0 then
-          unless out.stderr.isEmpty do logError out.stderr
-          error s!"elf2lean place-elf ({spec.name}) failed with exit code {out.exitCode}"
-        unless ← outPath.pathExists do
-          error s!"elf2lean place-elf succeeded for '{spec.name}', but expected output is missing: {outPath}"
-        IO.FS.createDirAll buildDir
-        writeStampBestEffort pBuildStamp pFp
-        writeStampBestEffort pGenStamp pFp
-        writeStampBestEffort pGenInputsStamp pInputsFp
+        runSingleElfPlacement dir repoRoot buildDir genDir outPath spec prebuiltBin? upstreamEnv
+          specRustcOpt pBuildStamp pGenStamp pGenInputsStamp pFp pInputsFp
         combinedTrace := combinedTrace.mix pFullTrace
   return (combinedTrace, outPaths)
 
@@ -749,70 +1044,33 @@ hash `fullTrace` (which also mixes `depTrace` and `rustcBuildTrace`). This keeps
 identical between `rustc`-enabled core builds and `LAKE_TRUST_CACHED_RUST_EXPORTS=true` shard
 runners without `rustc` on `PATH`.
 -/
-def ensureDecompiles (dir : FilePath) (configRel : String := "Proofs/Build/decompile.toml")
-    (depTrace : BuildTrace) (stampName : String := "rustExports")
-    (repoRoot : FilePath := dir) (genRelDir : String := "Generated")
-    (buildDir : FilePath := dir / ".lake" / "build") :
+private def ensureDecompileCommon (dir repoRoot buildDir : FilePath)
+    (configRel stampName genRelDir toolName suffix caption manifestFlag : String)
+    (toolInputs : Array String) (depTrace depInputsTrace : BuildTrace) :
     JobM (BuildTrace × Array FilePath × Array String) := do
   let cfgPath := dir / FilePath.mk configRel
   let genDir := dir / FilePath.mk genRelDir
-  let manifestFile := genDir / s!".{stampName}.decompile.outputs"
-  let genInputsStamp := genDir / s!".{stampName}.decompile.inputs.stamp"
-  let genStamp := genDir / s!".{stampName}.decompile.stamp"
-  let buildStamp := buildDir / s!"{stampName}.decompile.stamp"
-  unless ← cfgPath.pathExists do
-    removeFileIfExists manifestFile
-    removeFileIfExists genInputsStamp
-    removeFileIfExists genStamp
-    removeFileIfExists buildStamp
-    return (.nil s!"{stampName}:decompile", #[], #[])
-  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
-    if ← p.pathExists then
-      let text ← try IO.FS.readFile p catch _ => return false
-      return text.trimAscii.toString == expected
-    else
-      return false
-  let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
-    try writeFileAtomic stampFile content catch _ => pure ()
-  let readManifestOutputs : IO (Option (Array String)) := do
-    if !(← manifestFile.pathExists) then return none
-    let text ← try IO.FS.readFile manifestFile catch _ => return none
-    let lines := (text.splitOn "\n").filterMap fun l =>
-      let t := l.trimAscii.toString
-      if t.isEmpty then none else some t
-    if lines.isEmpty then return none
-    return some lines.toArray
-  let allOutputsExist (rels : Array String) : IO Bool := do
-    for rel in rels do
-      unless ← (dir / FilePath.mk rel).pathExists do
-        return false
-    return true
-  let decompRsFiles ← collectRelativeFilesWithExt repoRoot "tools/arm64-decompile/src" "rs"
-  let toolInputs : Array String := #[
-    "tools/Cargo.toml",
-    "tools/Cargo.lock",
-    "tools/arm64-decompile/Cargo.toml"
-  ] ++ decompRsFiles ++ exportToolInputs
-  let toolTrace ← computeRelativeFilesTrace repoRoot "arm64-decompile" toolInputs
+  let manifestFile := genDir / s!".{stampName}.{suffix}.outputs"
+  let genInputsStamp := genDir / s!".{stampName}.{suffix}.inputs.stamp"
+  let genStamp := genDir / s!".{stampName}.{suffix}.stamp"
+  let buildStamp := buildDir / s!"{stampName}.{suffix}.stamp"
+  let toolTrace ← computeRelativeFilesTrace repoRoot toolName toolInputs
   let cfgTrace ← computeRelativeFileTrace dir configRel
-  let depInputsTrace ← computeDecompileDepInputsTrace dir genDir cfgPath stampName
   let inputsTrace :=
-    (BuildTrace.nil s!"{stampName}:decompile").mix toolTrace
+    (BuildTrace.nil s!"{stampName}:{caption}").mix toolTrace
       |>.mix depInputsTrace
       |>.mix cfgTrace
   let inputsFp := inputsTrace.hash.hex
   let trustCached := (← IO.getEnv "LAKE_TRUST_CACHED_RUST_EXPORTS") == some "true"
-  let cachedRels? ← readManifestOutputs
+  let cachedRels? ← readManifestOutputs manifestFile
   let outputsExist ← match cachedRels? with
-    | some rels => allOutputsExist rels
+    | some rels => allRelsExist dir rels
     | none => pure false
   let rustcOpt ← if trustCached && outputsExist then pure none else rustcVersion?
   if let some rels := cachedRels? then
     if outputsExist then
       if (trustCached || rustcOpt.isNone) && (← stampMatches genInputsStamp inputsFp) then
-        let tr := match rustcOpt with
-          | some r => inputsTrace.mix depTrace |>.mix (rustcBuildTrace r)
-          | none => inputsTrace.mix depTrace
+        let tr := mixRustcOpt rustcOpt (inputsTrace.mix depTrace)
         return (tr, rels.map fun rel => dir / FilePath.mk rel, rels)
       if let some rustc := rustcOpt then
         let fullTrace := inputsTrace.mix depTrace |>.mix (rustcBuildTrace rustc)
@@ -821,43 +1079,65 @@ def ensureDecompiles (dir : FilePath) (configRel : String := "Proofs/Build/decom
           if !(← stampMatches genInputsStamp inputsFp) then
             writeStampBestEffort genInputsStamp inputsFp
           return (fullTrace, rels.map fun rel => dir / FilePath.mk rel, rels)
-  let some rustc ←
-      (match rustcOpt with
-      | some r => pure (some r)
-      | none => if trustCached && outputsExist then rustcVersion? else pure none)
-    | error "`rustc` is not on PATH (required to run `arm64-decompile --config`)."
-  let fullTrace := inputsTrace.mix depTrace |>.mix (rustcBuildTrace rustc)
+  let rustcOpt ←
+    match rustcOpt with
+    | some r => pure (some r)
+    | none => if trustCached && outputsExist then rustcVersion? else pure none
+  let prebuiltBin? ← resolvePrebuiltToolBin? repoRoot toolName
+  if rustcOpt.isNone && prebuiltBin?.isNone then
+    error s!"`rustc` is not on PATH (required to run `{toolName} --config`)."
+  let fullTrace := mixRustcOpt rustcOpt (inputsTrace.mix depTrace)
   let fp := fullTrace.hash.hex
   updateAction .build
   IO.FS.createDirAll genDir
-  let manifest := repoRoot / "tools" / "Cargo.toml"
-  let args : Array String := #[
-    "run", "--release", "--quiet", "--locked",
-    "--manifest-path", manifest.toString,
-    "--bin", "arm64-decompile",
-    "--",
+  let toolArgs : Array String := #[
     "--config", cfgPath.toString,
     "--base-dir", dir.toString,
-    "--out-manifest", manifestFile.toString,
+    manifestFlag, manifestFile.toString,
     "--quiet"
   ]
-  let out ← IO.Process.output { cmd := "cargo", args := args, cwd := repoRoot }
+  let out ← runShippedToolWith repoRoot toolName prebuiltBin? toolArgs
   unless out.stdout.isEmpty do IO.eprint out.stdout
   unless out.stderr.isEmpty do IO.eprint out.stderr
   if out.exitCode != 0 then
     unless out.stderr.isEmpty do logError out.stderr
-    error s!"arm64-decompile --config {configRel} failed with exit code {out.exitCode}"
-  let some rels ← readManifestOutputs
-    | error s!"arm64-decompile succeeded for '{configRel}', but output manifest is missing or empty: {manifestFile}"
+    error s!"{toolName} --config {configRel} failed with exit code {out.exitCode}"
+  let some rels ← readManifestOutputs manifestFile
+    | error s!"{toolName} succeeded for '{configRel}', but output manifest is missing or empty: {manifestFile}"
   for rel in rels do
     let p := dir / FilePath.mk rel
     unless ← p.pathExists do
-      error s!"arm64-decompile succeeded for '{configRel}', but expected output is missing: {p}"
+      error s!"{toolName} succeeded for '{configRel}', but expected output is missing: {p}"
   IO.FS.createDirAll buildDir
-  writeStampBestEffort buildStamp fp
-  writeStampBestEffort genStamp fp
+  if rustcOpt.isSome then
+    writeStampBestEffort buildStamp fp
+    writeStampBestEffort genStamp fp
   writeStampBestEffort genInputsStamp inputsFp
   return (fullTrace, rels.map fun rel => dir / FilePath.mk rel, rels)
+
+def ensureDecompiles (dir : FilePath) (configRel : String := "Proofs/Build/decompile.toml")
+    (depTrace : BuildTrace) (stampName : String := "rustExports")
+    (repoRoot : FilePath := dir) (genRelDir : String := "Generated")
+    (buildDir : FilePath := dir / ".lake" / "build") :
+    JobM (BuildTrace × Array FilePath × Array String) := do
+  let cfgPath := dir / FilePath.mk configRel
+  let genDir := dir / FilePath.mk genRelDir
+  unless ← cfgPath.pathExists do
+    removeFileIfExists (genDir / s!".{stampName}.decompile.outputs")
+    removeFileIfExists (genDir / s!".{stampName}.decompile.inputs.stamp")
+    removeFileIfExists (genDir / s!".{stampName}.decompile.stamp")
+    removeFileIfExists (buildDir / s!"{stampName}.decompile.stamp")
+    return (.nil s!"{stampName}:decompile", #[], #[])
+  let decompRsFiles ← collectRelativeFilesWithExt repoRoot "tools/arm64-decompile/src" "rs"
+  let toolInputs : Array String := #[
+    "tools/Cargo.toml",
+    "tools/Cargo.lock",
+    "tools/arm64-decompile/Cargo.toml"
+  ] ++ decompRsFiles ++ exportToolInputs
+  let depInputsTrace ← computeDecompileDepInputsTrace dir genDir cfgPath stampName
+  ensureDecompileCommon dir repoRoot buildDir configRel stampName genRelDir
+    "arm64-decompile" "decompile" "decompile" "--out-manifest"
+    toolInputs depTrace depInputsTrace
 
 /-- Extract optional top-level `base_dir = "..."` and sorted unique input paths (`atoms`,
 `atoms_bin`, `elf`) from an x86-64 `decompile_x86.toml` file. -/
@@ -945,9 +1225,8 @@ Regenerate out-of-source x86-64 V4/V5 certificate modules declared in `configRel
 When `dir / configRel` does not exist, returns an empty trace and empty output arrays with zero
 overhead and no `cargo`/`rustc` invocation. Mirrors `ensureDecompiles` (honoring
 `LAKE_TRUST_CACHED_RUST_EXPORTS=true` and `.decompile_x86.{outputs,inputs.stamp,stamp}` files
-under `genRelDir` so warm CI shards never invoke `cargo` or `rustc`), and uses prebuilt
-`tools/target/release/x86-decompile` directly when fresher than all traced `vdec-x86`/`vdec-core`
-sources.
+under `genRelDir` so warm CI shards never invoke `cargo` or `rustc`), and reuses a verified
+prebuilt `.lake/build/bin/x86-decompile` binary directly when up to date.
 -/
 def ensureX86Decompiles (dir : FilePath) (configRel : String := "Proofs/Build/decompile_x86.toml")
     (depTrace : BuildTrace) (stampName : String := "rustExports")
@@ -956,37 +1235,12 @@ def ensureX86Decompiles (dir : FilePath) (configRel : String := "Proofs/Build/de
     JobM (BuildTrace × Array FilePath × Array String) := do
   let cfgPath := dir / FilePath.mk configRel
   let genDir := dir / FilePath.mk genRelDir
-  let manifestFile := genDir / s!".{stampName}.decompile_x86.outputs"
-  let genInputsStamp := genDir / s!".{stampName}.decompile_x86.inputs.stamp"
-  let genStamp := genDir / s!".{stampName}.decompile_x86.stamp"
-  let buildStamp := buildDir / s!"{stampName}.decompile_x86.stamp"
   unless ← cfgPath.pathExists do
-    removeFileIfExists manifestFile
-    removeFileIfExists genInputsStamp
-    removeFileIfExists genStamp
-    removeFileIfExists buildStamp
+    removeFileIfExists (genDir / s!".{stampName}.decompile_x86.outputs")
+    removeFileIfExists (genDir / s!".{stampName}.decompile_x86.inputs.stamp")
+    removeFileIfExists (genDir / s!".{stampName}.decompile_x86.stamp")
+    removeFileIfExists (buildDir / s!"{stampName}.decompile_x86.stamp")
     return (.nil s!"{stampName}:decompile-x86", #[], #[])
-  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
-    if ← p.pathExists then
-      let text ← try IO.FS.readFile p catch _ => return false
-      return text.trimAscii.toString == expected
-    else
-      return false
-  let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
-    try writeFileAtomic stampFile content catch _ => pure ()
-  let readManifestOutputs : IO (Option (Array String)) := do
-    if !(← manifestFile.pathExists) then return none
-    let text ← try IO.FS.readFile manifestFile catch _ => return none
-    let lines := (text.splitOn "\n").filterMap fun l =>
-      let t := l.trimAscii.toString
-      if t.isEmpty then none else some t
-    if lines.isEmpty then return none
-    return some lines.toArray
-  let allOutputsExist (rels : Array String) : IO Bool := do
-    for rel in rels do
-      unless ← (dir / FilePath.mk rel).pathExists do
-        return false
-    return true
   let vdecX86RsFiles ← collectRelativeFilesWithExt repoRoot "tools/vdec/vdec-x86/src" "rs"
   let vdecCoreRsFiles ← collectRelativeFilesWithExt repoRoot "tools/vdec/vdec-core/src" "rs"
   let toolInputs : Array String := #[
@@ -995,73 +1249,10 @@ def ensureX86Decompiles (dir : FilePath) (configRel : String := "Proofs/Build/de
     "tools/vdec/vdec-x86/Cargo.toml",
     "tools/vdec/vdec-core/Cargo.toml"
   ] ++ vdecX86RsFiles ++ vdecCoreRsFiles
-  let toolTrace ← computeRelativeFilesTrace repoRoot "x86-decompile" toolInputs
-  let cfgTrace ← computeRelativeFileTrace dir configRel
   let depInputsTrace ← computeX86DecompileDepInputsTrace dir genDir cfgPath stampName
-  let inputsTrace :=
-    (BuildTrace.nil s!"{stampName}:decompile-x86").mix toolTrace
-      |>.mix depInputsTrace
-      |>.mix cfgTrace
-  let inputsFp := inputsTrace.hash.hex
-  let trustCached := (← IO.getEnv "LAKE_TRUST_CACHED_RUST_EXPORTS") == some "true"
-  let cachedRels? ← readManifestOutputs
-  let outputsExist ← match cachedRels? with
-    | some rels => allOutputsExist rels
-    | none => pure false
-  let rustcOpt ← if trustCached && outputsExist then pure none else rustcVersion?
-  if let some rels := cachedRels? then
-    if outputsExist then
-      if (trustCached || rustcOpt.isNone) && (← stampMatches genInputsStamp inputsFp) then
-        let tr := match rustcOpt with
-          | some r => inputsTrace.mix depTrace |>.mix (rustcBuildTrace r)
-          | none => inputsTrace.mix depTrace
-        return (tr, rels.map fun rel => dir / FilePath.mk rel, rels)
-      if let some rustc := rustcOpt then
-        let fullTrace := inputsTrace.mix depTrace |>.mix (rustcBuildTrace rustc)
-        let fp := fullTrace.hash.hex
-        if (← stampMatches buildStamp fp) || (← stampMatches genStamp fp) then
-          if !(← stampMatches genInputsStamp inputsFp) then
-            writeStampBestEffort genInputsStamp inputsFp
-          return (fullTrace, rels.map fun rel => dir / FilePath.mk rel, rels)
-  let some rustc ←
-      (match rustcOpt with
-      | some r => pure (some r)
-      | none => if trustCached && outputsExist then rustcVersion? else pure none)
-    | error "`rustc` is not on PATH (required to run `x86-decompile --config`)."
-  let fullTrace := inputsTrace.mix depTrace |>.mix (rustcBuildTrace rustc)
-  let fp := fullTrace.hash.hex
-  updateAction .build
-  IO.FS.createDirAll genDir
-  let x86Args : Array String := #[
-    "--config", cfgPath.toString,
-    "--base-dir", dir.toString,
-    "--manifest-out", manifestFile.toString,
-    "--quiet"
-  ]
-  let manifest := repoRoot / "tools" / "Cargo.toml"
-  let args : Array String := #[
-    "run", "--release", "--quiet", "--locked",
-    "--manifest-path", manifest.toString,
-    "--bin", "x86-decompile",
-    "--"
-  ] ++ x86Args
-  let out ← IO.Process.output { cmd := "cargo", args := args, cwd := repoRoot }
-  unless out.stdout.isEmpty do IO.eprint out.stdout
-  unless out.stderr.isEmpty do IO.eprint out.stderr
-  if out.exitCode != 0 then
-    unless out.stderr.isEmpty do logError out.stderr
-    error s!"x86-decompile --config {configRel} failed with exit code {out.exitCode}"
-  let some rels ← readManifestOutputs
-    | error s!"x86-decompile succeeded for '{configRel}', but output manifest is missing or empty: {manifestFile}"
-  for rel in rels do
-    let p := dir / FilePath.mk rel
-    unless ← p.pathExists do
-      error s!"x86-decompile succeeded for '{configRel}', but expected output is missing: {p}"
-  IO.FS.createDirAll buildDir
-  writeStampBestEffort buildStamp fp
-  writeStampBestEffort genStamp fp
-  writeStampBestEffort genInputsStamp inputsFp
-  return (fullTrace, rels.map fun rel => dir / FilePath.mk rel, rels)
+  ensureDecompileCommon dir repoRoot buildDir configRel stampName genRelDir
+    "x86-decompile" "decompile_x86" "decompile-x86" "--manifest-out"
+    toolInputs depTrace depInputsTrace
 
 /-- Check whether the binary header (first 128 bytes) of `oleanFile` embeds `expectedGithash`.
 Lake 5.0 writes synthetic `.trace` files (`"synthetic": true`, `"inputs": []`) when restoring
@@ -1228,7 +1419,9 @@ def standardLeanOptions : Array LeanOption := #[
   ⟨`autoImplicit, false⟩,
   ⟨`relaxedAutoImplicit, false⟩,
   ⟨`weak.linter.unreachableTactic, false⟩,
-  ⟨`weak.linter.unnecessarySeqFocus, false⟩
+  ⟨`weak.linter.unnecessarySeqFocus, false⟩,
+  ⟨`weak.linter.iris.dupNamespace, false⟩,
+  ⟨`weak.linter.iris.style.nameCheck, false⟩
 ]
 
 /-- Whether `text` mentions the module whose last component is `name` (as `.<name>` followed by a

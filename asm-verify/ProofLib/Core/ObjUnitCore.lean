@@ -1574,6 +1574,24 @@ theorem CodeWordTree.validFor_length_le {RK : Type} {arch : RelocArch RK} {atom 
   exact (verifyCodeWordTreeFast_props tree nWords 0 (arch.codeBytes atom) bsOut
     (arch.codeRelocs atom) (arch.codeRelocs atom) relsOut hv hinv0).1
 
+/-- Generic `O(log K)` raw range-word extraction (`codeWordAtRangeFor arch atom startOff endOff off = w`)
+    from a certified whole-atom `CodeWordTree.ValidFor` (covering both non-relocated and relocated
+    instruction offsets). -/
+theorem CodeWordTree.wordAtRangeG_of_lookupRaw {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree} {nWords startOff endOff off : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidFor arch atom nWords = true)
+    (hstart : startOff ≤ off)
+    (hoff_align : off % 4 = 0)
+    (hoff_bound : off + 4 ≤ endOff)
+    (hend_le : endOff ≤ 4 * nWords)
+    (hlookup : tree.lookupRaw (off / 4) = some w) :
+    codeWordAtRangeFor arch atom startOff endOff off = w := by
+  obtain ⟨_, _, hw⟩ := CodeWordTree.validFor_lookupRaw_props hvalid hoff_align hlookup
+  have hlen_le : 4 * nWords ≤ (arch.codeBytes atom).length :=
+    CodeWordTree.validFor_length_le hvalid
+  rw [wordAtRange_eq_word32OfBytesLE_of_full_for arch atom hstart hoff_bound (by omega)]
+  exact hw
+
 /-- Generic `O(log K)` `CodeWordAtG` extraction from `CodeAtomRangeLoadedG` using a certified
     whole-atom `CodeWordTree.ValidFor` and a per-ISA range non-relocated word-extraction rule. -/
 theorem CodeWordTree.codeWordAtRangeG_of_lookup {Prop_ RK : Type} [L : IpmLogic Prop_]
@@ -1788,6 +1806,66 @@ theorem CodeWordTree.codeWordAtRangeG_of_chunkLookup_of_len {Prop_ RK : Type} [L
   rw [← hwr]
   exact hwordNoReloc hstart hoff_align hoff_bound hnone halign_atom
 
+/-- Generic `O(log K)` raw range-word extraction (`codeWordAtRangeFor arch atom startOff endOff off = w`)
+    from a certified chunked `CodeWordTree.ValidChunkFor` (covering both non-relocated and relocated
+    instruction offsets). -/
+theorem CodeWordTree.wordAtRangeG_of_chunkLookupRaw {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree}
+    {startWord chunkWords startOff endOff off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidChunkFor arch atom startWord chunkWords = true)
+    (hstart : startOff ≤ off)
+    (hoff_bound : off + 4 ≤ endOff)
+    (hfull : startOff = 0 ∨ endOff - startOff < 4 * (startWord + chunkWords))
+    (hoff_eq : 4 * (startWord + localIdx) = off)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    codeWordAtRangeFor arch atom startOff endOff off = w := by
+  obtain ⟨_, hsort, bsOut, relsOut, hv⟩ := CodeWordTree.validChunkFor_unpack hvalid
+  have hinv0 : RelocTailInvFor arch (arch.codeRelocs atom) (arch.codeRelocs atom) 0 :=
+    ⟨fun _ hr _ => hr, hsort⟩
+  have hinvStart := relocTailInvFor_drop (Nat.zero_le (4 * startWord)) hinv0
+  obtain ⟨hlen_le, _, _, _, hlkRaw⟩ :=
+    verifyCodeWordTreeFast_props tree chunkWords (4 * startWord)
+      ((arch.codeBytes atom).drop (4 * startWord)) bsOut
+      (arch.codeRelocs atom) (dropRelocsLtFor arch (4 * startWord) (arch.codeRelocs atom))
+      relsOut hv hinvStart
+  obtain ⟨hlt, hw⟩ := hlkRaw localIdx w hlookup
+  rw [List.length_drop] at hlen_le
+  rw [word32OfBytesLE_drop_cw] at hw
+  have hsum : 4 * startWord + 4 * localIdx = off := by omega
+  rw [hsum] at hw
+  have hchunk_end : 4 * (startWord + chunkWords) ≤ (arch.codeBytes atom).length := by omega
+  have hrbytes : codeRangeBytesFor arch atom startOff endOff =
+      ((arch.codeBytes atom).drop startOff).take (endOff - startOff) := by
+    unfold codeRangeBytesFor
+    rcases hfull with rfl | hlt_len
+    · simp
+    · have hne : ((arch.codeBytes atom).length == endOff - startOff) = false :=
+        beq_false_of_ne (by omega)
+      simp [hne]
+  unfold codeWordAtRangeFor
+  rw [hrbytes, word32OfBytesLE_drop_take (arch.codeBytes atom) (by omega),
+    Nat.add_sub_of_le hstart]
+  exact hw
+
+/-- Generic `O(log K)` raw range-word extraction (`codeWordAtRangeFor arch atom startOff endOff off = w`)
+    from a certified chunked `CodeWordTree.ValidChunkFor` on a full parent atom certified by
+    `endOff ≤ FastElfCore.fastLenBytes (arch.codeBytes atom)`. -/
+theorem CodeWordTree.wordAtRangeG_of_chunkLookupRaw_of_len {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree}
+    {startWord chunkWords startOff endOff off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidChunkFor arch atom startWord chunkWords = true)
+    (hstart : startOff ≤ off)
+    (hoff_bound : off + 4 ≤ endOff)
+    (hfull_len : endOff ≤ FastElfCore.fastLenBytes (arch.codeBytes atom))
+    (hoff_eq : 4 * (startWord + localIdx) = off)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    codeWordAtRangeFor arch atom startOff endOff off = w := by
+  obtain ⟨_, _, hw⟩ := CodeWordTree.validChunkFor_lookupRaw_props hvalid hoff_eq hlookup
+  have hend_le : endOff ≤ (arch.codeBytes atom).length := by
+    rw [← FastElfCore.fastLenBytes_eq_length]; exact hfull_len
+  rw [wordAtRange_eq_word32OfBytesLE_of_full_for arch atom hstart hoff_bound hend_le]
+  exact hw
+
 private theorem CodeWordTree.validSlicedFor_unpack {RK : Type} {arch : RelocArch RK}
     {atom : arch.CodeAtom} {tree : CodeWordTree} {startOff nWords : Nat}
     (hvalid : tree.ValidSlicedFor arch atom startOff nWords = true) :
@@ -1945,6 +2023,100 @@ theorem CodeWordTree.validSlicedChunkFor_lookup_props {RK : Type} {arch : RelocA
   rw [hrel_off] at hnone
   rw [hbyte_off] at hw
   exact ⟨halign_atom, hstart4, hse, hlen_atom, hw, hnone⟩
+
+/-- Pure raw-word soundness of `CodeWordTree.ValidSlicedFor` on a presliced sub-atom starting at
+    `startOff` (covering both non-relocated and relocated instruction offsets). -/
+theorem CodeWordTree.validSlicedFor_lookupRaw_props {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree} {startOff nWords localIdx : Nat}
+    {w : BitVec 32}
+    (hvalid : tree.ValidSlicedFor arch atom startOff nWords = true)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    Nat.max (arch.codeAlign atom) 4 % 4 = 0 ∧
+    startOff % 4 = 0 ∧
+    (arch.codeBytes atom).length = 4 * nWords ∧
+    localIdx < nWords ∧
+    AsmCore.word32OfBytesLE (arch.codeBytes atom) (4 * localIdx) = w := by
+  obtain ⟨halign_atom, hstart4, hsort, relsOut, hv⟩ := CodeWordTree.validSlicedFor_unpack hvalid
+  have hinv0 : RelocTailInvFor arch (arch.codeRelocs atom) (arch.codeRelocs atom) 0 :=
+    ⟨fun _ hr _ => hr, hsort⟩
+  have hinvStart := relocTailInvFor_drop (Nat.zero_le startOff) hinv0
+  obtain ⟨hlen_le, hbsOut, _, _, hlkRaw⟩ :=
+    verifyCodeWordTreeFast_props tree nWords startOff
+      (arch.codeBytes atom) []
+      (arch.codeRelocs atom) (dropRelocsLtFor arch startOff (arch.codeRelocs atom))
+      relsOut hv hinvStart
+  have hdrop0 : ((arch.codeBytes atom).drop (4 * nWords)).length = 0 := by
+    rw [← hbsOut]; rfl
+  rw [List.length_drop] at hdrop0
+  have hlen_eq : (arch.codeBytes atom).length = 4 * nWords := by omega
+  obtain ⟨hlt, hw⟩ := hlkRaw localIdx w hlookup
+  exact ⟨halign_atom, hstart4, hlen_eq, hlt, hw⟩
+
+/-- Pure raw-word soundness of `CodeWordTree.ValidSlicedChunkFor` on a presliced sub-atom for
+    `[startOff, endOff)` (covering both non-relocated and relocated instruction offsets). -/
+theorem CodeWordTree.validSlicedChunkFor_lookupRaw_props {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree}
+    {startOff endOff startWord chunkWords off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidSlicedChunkFor arch atom startOff endOff startWord chunkWords = true)
+    (hoff_eq : startOff + 4 * (startWord + localIdx) = off)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    Nat.max (arch.codeAlign atom) 4 % 4 = 0 ∧
+    startOff % 4 = 0 ∧
+    startOff ≤ endOff ∧
+    (arch.codeBytes atom).length = endOff - startOff ∧
+    AsmCore.word32OfBytesLE (arch.codeBytes atom) (off - startOff) = w := by
+  obtain ⟨halign_atom, hstart4, hse, hsort, bsOut, relsOut, htail, hv⟩ :=
+    CodeWordTree.validSlicedChunkFor_unpack hvalid
+  have hinv0 : RelocTailInvFor arch (arch.codeRelocs atom) (arch.codeRelocs atom) 0 :=
+    ⟨fun _ hr _ => hr, hsort⟩
+  have hinvStart := relocTailInvFor_drop (Nat.zero_le (startOff + 4 * startWord)) hinv0
+  obtain ⟨hlen_le, hbsOut, _, _, hlkRaw⟩ :=
+    verifyCodeWordTreeFast_props tree chunkWords (startOff + 4 * startWord)
+      ((arch.codeBytes atom).drop (4 * startWord)) bsOut
+      (arch.codeRelocs atom)
+      (dropRelocsLtFor arch (startOff + 4 * startWord) (arch.codeRelocs atom))
+      relsOut hv hinvStart
+  obtain ⟨hlt, hw⟩ := hlkRaw localIdx w hlookup
+  rw [List.length_drop] at hlen_le
+  have hbsOutLen : bsOut.length = (arch.codeBytes atom).length - 4 * startWord - 4 * chunkWords := by
+    rw [hbsOut, List.length_drop, List.length_drop]
+  have hlen_atom : (arch.codeBytes atom).length = endOff - startOff := by omega
+  rw [word32OfBytesLE_drop_cw] at hw
+  have hbyte_off : 4 * startWord + 4 * localIdx = off - startOff := by omega
+  rw [hbyte_off] at hw
+  exact ⟨halign_atom, hstart4, hse, hlen_atom, hw⟩
+
+/-- Generic `O(log K)` raw range-word extraction on a presliced sub-atom using
+    `CodeWordTree.ValidSlicedFor`. -/
+theorem CodeWordTree.wordAtRangeG_of_slicedLookupRaw {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree} {startOff nWords endOff off localIdx : Nat}
+    {w : BitVec 32}
+    (hvalid : tree.ValidSlicedFor arch atom startOff nWords = true)
+    (hstart : startOff ≤ off)
+    (hoff_bound : off + 4 ≤ endOff)
+    (hlen_eq : endOff - startOff = 4 * nWords)
+    (hoff_eq : startOff + 4 * localIdx = off)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    codeWordAtRangeFor arch atom startOff endOff off = w := by
+  obtain ⟨_, _, hbytes_len, _, hw⟩ :=
+    CodeWordTree.validSlicedFor_lookupRaw_props hvalid hlookup
+  have hsub : off - startOff = 4 * localIdx := by omega
+  rw [wordAtRange_eq_word32OfBytesLE_of_presliced_for arch atom (by omega) (by omega), hsub]
+  exact hw
+
+/-- Generic `O(log K)` raw range-word extraction on a presliced sub-atom using chunked
+    `CodeWordTree.ValidSlicedChunkFor`. -/
+theorem CodeWordTree.wordAtRangeG_of_slicedChunkLookupRaw {RK : Type} {arch : RelocArch RK}
+    {atom : arch.CodeAtom} {tree : CodeWordTree}
+    {startOff endOff startWord chunkWords off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidSlicedChunkFor arch atom startOff endOff startWord chunkWords = true)
+    (hoff_eq : startOff + 4 * (startWord + localIdx) = off)
+    (hlookup : tree.lookupRaw localIdx = some w) :
+    codeWordAtRangeFor arch atom startOff endOff off = w := by
+  obtain ⟨_, _, hse, hlen_atom, hw⟩ :=
+    CodeWordTree.validSlicedChunkFor_lookupRaw_props hvalid hoff_eq hlookup
+  rw [wordAtRange_eq_word32OfBytesLE_of_presliced_for arch atom hse hlen_atom]
+  exact hw
 
 /-- Generic `O(log K)` `CodeWordAtG` extraction from a presliced `CodeAtomRangeLoadedG` using a
     certified whole-atom `CodeWordTree.ValidSlicedFor`. -/

@@ -230,9 +230,9 @@ private theorem arm64ArgsMatchLocs_gprs :
     obtain ⟨h1, h2⟩ := arm64ArgsMatchLocs_gprs (RegLoc.gprs nArgs) args hmem hmatch
     exact ⟨h1.trans hlen, h2⟩
   fnSpecAt_cSig_mono := fun hstack hpre hpost =>
-    AtomSep.ABI.V2.fnSpecAt_mono hpre hpost hstack rfl rfl rfl
+    AtomSep.ABI.V2.fnSpecAt_mono hpre hpost hstack (by abi_sig_rfl) (by abi_sig_rfl) (by abi_sig_rfl)
   fnSpecAt_cSig_conseq := fun hstack hpre =>
-    AtomSep.ABI.V2.fnSpecAt_conseq hpre hstack rfl rfl rfl
+    AtomSep.ABI.V2.fnSpecAt_conseq hpre hstack (by abi_sig_rfl) (by abi_sig_rfl) (by abi_sig_rfl)
   fnSpecAt_frame := fun onExit entry spec R =>
     AtomSep.ABI.V2.fnSpecAt_frame (onExit := onExit) (entry := entry) spec R
 
@@ -249,11 +249,11 @@ private theorem arm64ArgsMatchLocs_gprs :
   mallocStackNeed := a.mallocStackNeed
   freeStackNeed := a.freeStackNeed
   malloc_ok :=
-    fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-      (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (a.malloc_ok onExit)
+    fnSpecAt_of_abiCallOk_conseq (by abi_stack_refl)
+      (by abi_entails_rfl) (by abi_entails_rfl) (a.malloc_ok onExit)
   free_ok :=
-    fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-      (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (a.free_ok onExit)
+    fnSpecAt_of_abiCallOk_conseq (by abi_stack_refl)
+      (by abi_entails_rfl) (by abi_entails_rfl) (a.free_ok onExit)
 
 
 /-- AArch64 `wpOpBody` specialization of `wpOpBodyG`. -/

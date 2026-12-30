@@ -20,6 +20,7 @@ public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-i
 public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenPoolDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainRunKeygenBase -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Runtime.AllocShims
@@ -38,6 +39,7 @@ import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunKeygenPreludeSeed
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5MainRunDecompShards.Meta
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli::run` `Call::Keygen` Loop Body — Kyber Half & Drops (`Cli.MainRunKeygenLoopKyber`)
@@ -153,6 +155,7 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_53Atom
   rINvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB6_10PrivateKey41calculate_signature_for_multipart_messageNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsECs1I412x8Eqqt_13libsignal_cliAtom
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 private abbrev xeddsaSignMultipartCoinsAtom : CodeAtom :=
   rINvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB6_10PrivateKey41calculate_signature_for_multipart_messageNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsECs1I412x8Eqqt_13libsignal_cliAtom

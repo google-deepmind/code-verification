@@ -13,10 +13,10 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShimsV4
 
 /-!
@@ -105,7 +105,7 @@ theorem rdl_alloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     AbiCallOk onExit (pl.atomAddr rNvCs1njKG4L9aB3_7_rustc11_rdl_allocAtom.id)
       (rdlAllocCtx pl m)
       (rdlAllocSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed maxSingleReq) := by
-  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   have hm_ctx : rdlAllocCtx pl m ⊢ m.Ctx := sepConj_elim_right _ _
   have hcode : rdlAllocCtx pl m ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc11_rdl_allocAtom pl :=
     sepConj_elim_left _ _
@@ -178,16 +178,15 @@ theorem rdl_alloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     rw [BitVec.ult]; simp; omega
   have hReq : rb.x0.ult rb.x1 = false := by
     rw [BitVec.ult]; simp; omega
-  wp_erased_steps
-  simp only [BitVec.zero_or]
-  wp_erased_steps
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) ?_
+  prog_steps
+  simp only [h16, Bool.false_eq_true, ↓reduceIte]
+  prog_steps
+  simp only [hReq, Bool.false_eq_true, ↓reduceIte]
+  prog_steps
   refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := mallocV4) (F := emp)
     ⟨rfl, rfl, rfl⟩ ?_ ?_
   · simp only [mallocV4, envGetList, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-      List.map, BitVec.zero_or]
+      List.map]
     refine Entails.trans ?_ (Entails.of_eq (sepConj_emp _).symm)
     exact pure_sepConj_intro_left ⟨hreq1, hreqMax, hphys, hslots⟩ Entails.rfl
   · intro retVals
@@ -200,7 +199,7 @@ theorem rdl_alloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           cases w with
           | w64 =>
               simp only [mallocV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                Option.getD_some, List.map, BitVec.zero_or]
+                Option.getD_some, List.map]
               refine Entails.trans (sepConj_elim_left _ _) ?_
               refine Entails.trans (Entails.of_eq (emp_sepConj _).symm) (bupd_intro _)
           | _ =>
@@ -248,7 +247,7 @@ private theorem rdl_dealloc_v4_lift {onExit : ProcessOutcome → Prop} {pl : Lin
     (hFreeOk : AbiCallOk onExit (pl.symAddr "free") (rdlDeallocCtx pl m) spec) :
     AbiCallOk onExit (pl.atomAddr rNvCs1njKG4L9aB3_7_rustc13_rdl_deallocAtom.id)
       (rdlDeallocCtx pl m) spec := by
-  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   have hcode : rdlDeallocCtx pl m ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc13_rdl_deallocAtom pl :=
     sepConj_elim_left _ _
   let freeV4 : V4CallSpec SepProp :=
@@ -286,7 +285,7 @@ private theorem rdl_dealloc_v4_lift {onExit : ProcessOutcome → Prop} {pl : Lin
   change (spec.pre rb ∗ emp) ⊢
     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := tp } rdlDealloc_l2 ab _ _ _ 0 [.int .w64 rb.x0]
   refine Entails.trans (Entails.of_eq (sepConj_emp _)) ?_
-  wp_erased_enter
+  prog_enter
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := freeV4) (F := emp)
     ⟨rfl, rfl, rfl⟩ ?_ ?_
@@ -412,7 +411,7 @@ theorem rdl_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (rdlReallocCtx pl m)
       (rdlReallocGrowSpec m.Heap m.Block ptr bs oldReq physAvail slotsAvail
         (Nat.max 64 m.reallocStackNeed) maxSingleReq) := by
-  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   have hm_ctx : rdlReallocCtx pl m ⊢ m.Ctx := sepConj_elim_right _ _
   have hcode : rdlReallocCtx pl m ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc13_rdl_reallocAtom pl :=
     sepConj_elim_left _ _
@@ -518,17 +517,16 @@ theorem rdl_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
                       rw [BitVec.ult]; simp; omega
                     have hReq : x3.ult x2 = false := by
                       rw [BitVec.ult]; simp; omega
-                    wp_erased_steps
-                    simp only [BitVec.zero_or]
-                    wp_erased_steps
-                    wp_erased_enter
-                    wp_erased_pure
-                    refine wpOps_nil_erased (A := arm64V4Arch) ?_
+                    prog_steps
+                    simp only [h16, Bool.false_eq_true, ↓reduceIte]
+                    prog_steps
+                    simp only [hReq, Bool.false_eq_true, ↓reduceIte]
+                    prog_steps
                     refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := reallocV4) (F := emp)
                       ⟨rfl, rfl, rfl⟩ ?_ ?_
                     · simp only [reallocV4, envGetList, envGet, List.getD,
                         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-                        List.map, BitVec.zero_or]
+                        List.map]
                       refine Entails.trans ?_ (Entails.of_eq (sepConj_emp _).symm)
                       exact pure_sepConj_intro_left
                         ⟨hx0, hne, hbsOld, holdNew, hnew1, hnewMax, hphys, hslots⟩ Entails.rfl
@@ -542,7 +540,7 @@ theorem rdl_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
                           | w64 =>
                             simp only [reallocV4, envGetList, envGet, List.getD,
                               List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-                              List.map, BitVec.zero_or]
+                              List.map]
                             refine Entails.trans (sepConj_elim_left _ _) ?_
                             exact Entails.trans (Entails.of_eq (emp_sepConj _).symm) (bupd_intro _)
                           | _ =>
@@ -616,7 +614,7 @@ theorem outlined_function_72_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
     AbiCallOk onExit (pl.atomAddr oUTLINED_FUNCTION_72Atom.id)
       (CodeAtomLoaded oUTLINED_FUNCTION_72Atom pl)
       (outlinedFunction72Spec pl) := by
-  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   let targetAddr := pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_5AtomId
   let envCtx : Arm64EnvCtx :=
     { symAddr := fun _ => targetAddr
@@ -659,7 +657,7 @@ theorem outlined_function_72_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
   refine Entails.trans (Entails.of_eq (sepConj_emp _)) ?_
   refine pure_elim fun ⟨x0, x1, x2, x3, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x17, x18, hArgs⟩ => ?_
   subst hArgs
-  wp_erased_steps
+  prog_steps
   refine Entails.trans (Entails.of_eq (emp_sepConj _).symm) ?_
   refine Entails.trans ?_ (bupd_intro _)
   refine sepConj_mono_right _ ?_

@@ -11,7 +11,8 @@ module
 
 public import VerifiedLibraries.MallocngX86.Proofs.TablePoolBase
 public import VerifiedLibraries.MallocngX86.Proofs.ReallocBase
-public import VerifiedLibraries.MallocngX86.Proofs.Turnkey
+public import VerifiedLibraries.MallocngX86.Proofs.TurnkeyDefs
+public import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSpecs
 
 import ProofLib.X86.Sep.Tactics
 import VerifiedLibraries.Mallocng.Proofs.Pure.SlabPoolInv

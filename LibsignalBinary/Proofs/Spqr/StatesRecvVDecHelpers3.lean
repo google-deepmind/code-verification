@@ -22,6 +22,7 @@ public import LibsignalBinary.Proofs.Spqr.StatesRecvDefs -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Spqr.StatesRecvArmHelpers -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.RelocOwn -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import ProofLib.Arm64.V4.Arm64WpSteps
 import VerifiedLibraries.MuslRust
 

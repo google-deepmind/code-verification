@@ -21,7 +21,7 @@ public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedErasePure
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 public import VerifiedLibraries.MallocngX86.Proofs.HeapOps
-public import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
+public import VerifiedLibraries.MallocngX86.Proofs.FreeImplDefs
 public import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeBase
 
 import ProofLib.X86.Sep.Tactics
@@ -474,7 +474,9 @@ public theorem collapseAllFreeMmapGroup_sep {vg : VaGranularity} (g : Pure.Group
     (hsl_len : g.slots.length = g.lastIdx + 1)
     (hfree : ∀ (j : Nat) (hj : j < g.slots.length), ∃ h3, g.slots[j]'hj = .free h3) :
     GroupAt x86VmResources vg g ⊢
-      |==> (X86.ptsToUninit g.groupAddr g.physBytes ∗ X86.vmaTokenAt vg g.groupAddr g.physBytes) := by
+      |==> (X86.ptsToUninit g.groupAddr g.physBytes ∗
+            X86.mappedPageRange (g.groupAddr.toNat / AsmCore.PAGE_SIZE) (g.physBytes / AsmCore.PAGE_SIZE) ∗
+            X86.vmaTokenAt vg g.groupAddr g.physBytes) := by
   have hPhysEq : g.physBytes = g.mapPages * 4096 := rfl
   have hstr64 : g.stride ≤ 2 ^ 64 := by
     have hm : (g.lastIdx + 1) * g.stride = g.lastIdx * g.stride + g.stride := by rw [Nat.add_mul, Nat.one_mul]
@@ -498,6 +500,7 @@ public theorem collapseAllFreeMmapGroup_sep {vg : VaGranularity} (g : Pure.Group
           sepList (fun p => SlotAt g p.2 p.1) g.slots.zipIdx) ∗
          (X86.ptsToU8 endAll .full 0#8 ∗
           X86.ptsToUninit (endAll + BitVec.ofNat 64 1) (g.physBytes - (13 + (g.lastIdx + 1) * g.stride)) ∗
+          X86.mappedPageRange (g.groupAddr.toNat / AsmCore.PAGE_SIZE) (g.physBytes / AsmCore.PAGE_SIZE) ∗
           X86.vmaTokenAt vg g.groupAddr g.physBytes)) ∗
          X86.anonRange g.groupAddr g.physBytes) ?_
   refine X86.Entails.trans (X86.sepConj_elim_left _ _) ?_
@@ -528,6 +531,7 @@ public theorem collapseAllFreeMmapGroup_sep {vg : VaGranularity} (g : Pure.Group
           (X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 12) ((g.lastIdx + 1) * g.stride) ∗
            (X86.ptsToUninit endAll 1 ∗
             X86.ptsToUninit (endAll + BitVec.ofNat 64 1) (g.physBytes - (13 + (g.lastIdx + 1) * g.stride))))) ∗
+         X86.mappedPageRange (g.groupAddr.toNat / AsmCore.PAGE_SIZE) (g.physBytes / AsmCore.PAGE_SIZE) ∗
          X86.vmaTokenAt vg g.groupAddr g.physBytes)) ?_
   rw [hTail, hMid, hFull]
   exact X86.Entails.rfl

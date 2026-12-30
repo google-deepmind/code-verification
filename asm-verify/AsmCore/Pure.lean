@@ -15,6 +15,7 @@ public import AsmCore.Pure.Ascii
 public import AsmCore.Pure.FloatFormat
 public import AsmCore.Pure.BitVecOps
 public import AsmCore.Pure.SimdOps
+public import AsmCore.Pure.CacheLine
 
 /-!
 # Trusted Pure Definitions Umbrella (`AsmCore.Pure`)

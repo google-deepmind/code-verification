@@ -197,10 +197,10 @@ theorem groundPhysFrag_empty : groundPhysFrag (fun _ => none) = ({} : X86Machine
 theorem x86MachineRel_groundPhysFrag {s : X86.State} {phys : BitVec 64 → Option GroundCell}
     (hm : GroundHeap.PhysMatches phys s.mem) :
     X86MachineRel s (groundPhysFrag phys) := by
-  refine ⟨trivial, trivial, trivial, ?_, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-    trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+  refine ⟨trivial, trivial, trivial, trivial, trivial, ?_, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
+    trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
     trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
-    trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+    trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
   intro a c hc
   dsimp only [groundPhysFrag, ofLinux] at hc
   cases hpa : phys a with
@@ -326,11 +326,12 @@ theorem physOfDataMem_matches {s : X86.State} {f : X86MachineFrag} (hrel : X86Ma
   | none => rw [hdm] at hc; nomatch hc
   | some cell =>
     rw [hdm] at hc
-    have hcell := hrel.2.2.2.1 a cell hdm
+    have hcell := hrel.2.2.2.2.2.1 a cell hdm
     rcases cell with (⟨⟨tag⟩⟩ | _) | ⟨dq, ag⟩ | _
     · cases tag with
       | uninit => injection hc with heq; subst heq; exact ⟨rfl, hcell.1, hcell.2⟩
       | protNone => injection hc with heq; subst heq; exact hcell
+      | protNoneZero => injection hc with heq; subst heq; exact ⟨hcell.1, hcell.2.2⟩
       | lazyFree => injection hc with heq; subst heq; exact hcell
     · nomatch hc
     · obtain ⟨_, b, _, hnlf, hr8, hperm⟩ := hcell
@@ -367,18 +368,20 @@ theorem x86MachineRel_op_groundPhys {s : X86.State} {f : X86MachineFrag}
     (hdisj : ∀ a, physOfDataMem s.mem f.linux.dataMem a = none ∨ phys a = none ∨
       ∃ b, physOfDataMem s.mem f.linux.dataMem a = some (.ro b) ∧ phys a = some (.ro b)) :
     X86MachineRel s (f • groundPhysFrag phys) := by
-  rcases hrel with ⟨hregs, hfs, hgs, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
+  rcases hrel with ⟨hregs, hfs, hgs, hcpu, hmx, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
     hstdin, hstdout, hstderr, hfsE, hva, hsa, hsas, hsm, hsp⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ExclOptRel _ (f.regs • none); rwa [opt_op_none_id]
   · change DfracAgreeOptRel _ (f.fsBase • none); rwa [opt_op_none_id]
   · change ExclOptRel _ (f.gsBase • none); rwa [opt_op_none_id]
+  · change CpuAgreeOptRel _ (f.cpu • none); rwa [opt_op_none_id]
+  · change MxcsrCtrlAgreeOptRel _ (f.mxcsrCtrl • none); rwa [opt_op_none_id]
   · intro a c hc
     change (f.linux.dataMem a • (phys a).map groundCellToDataCell) = some c at hc
     cases hfa : f.linux.dataMem a with
     | none =>
       rw [hfa, opt_none_op_id] at hc
-      exact (x86MachineRel_groundPhysFrag hm).2.2.2.1 a c hc
+      exact (x86MachineRel_groundPhysFrag hm).2.2.2.2.2.1 a c hc
     | some c1 =>
       cases hpa : phys a with
       | none =>
@@ -432,9 +435,7 @@ theorem x86MachineRel_op_groundPhys {s : X86.State} {f : X86MachineFrag}
     rw [opt_op_none_id] at hag; exact hanon a ag hag
   · change ExclOptRel _ (f.linux.os.brk • none); rwa [opt_op_none_id]
   · change f.linux.os.physBudget.val + 0 ≤ s.os.physMemAvail; simpa using hphys
-  · intro fd x hx
-    change ORA.op (f.linux.os.fds fd) (none : Option (DFrac × Agree (DiscreteVal AsmCore.FdEntry))) = some x at hx
-    rw [opt_op_none_id] at hx; exact hfds fd x hx
+  · exact AtomSep.fdsRel_op_right_no_fs rfl rfl rfl rfl rfl rfl hfds
   · change f.linux.os.fdCredit.val + 0 ≤ AtomSep.freeDynamicFds s.os.fs; simpa using hfdc
   · change ExclOptRel (AtomSep.StdinViewRel s.os (f.linux.os.stdout • none)) (f.linux.os.stdin • none)
     rw [opt_op_none_id, opt_op_none_id]; exact hstdin
@@ -446,9 +447,12 @@ theorem x86MachineRel_op_groundPhys {s : X86.State} {f : X86MachineFrag}
   · change ExclOptRel _ (f.linux.os.sigActions • (none : Option _)); rwa [opt_op_none_id]
   · change ExclOptRel _ (f.linux.os.sigAltStack • (none : Option _)); rwa [opt_op_none_id]
   · change ExclOptRel _ (f.linux.os.sigMask • (none : Option _)); rwa [opt_op_none_id]
-  · refine ⟨by change ExclOptRel _ (f.linux.os.sigPending • (none : Option _)); rw [opt_op_none_id]; exact hsp.1, fun ag hag => ?_⟩
-    change ORA.op f.linux.os.oomMode (none : Option (Agree (DiscreteVal Bool))) = some ag at hag
-    rw [opt_op_none_id] at hag; exact hsp.2 ag hag
+  · refine ⟨by change ExclOptRel _ (f.linux.os.sigPending • (none : Option _)); rw [opt_op_none_id]; exact hsp.1,
+      fun ag hag => ?_, fun p => ?_⟩
+    · change ORA.op f.linux.os.oomMode (none : Option (Agree (DiscreteVal Bool))) = some ag at hag
+      rw [opt_op_none_id] at hag; exact hsp.2.1 ag hag
+    · change AtomSep.MappedPageOptRel s.mem p (f.linux.os.mappedPages p • (none : Option _))
+      rw [opt_op_none_id]; exact hsp.2.2 p
 
 theorem x86MachineRel_op_frozenMemPool {s : X86.State} {f : X86MachineFrag}
     {frozenDom : BitVec 64 → Bool}
@@ -457,12 +461,14 @@ theorem x86MachineRel_op_frozenMemPool {s : X86.State} {f : X86MachineFrag}
       (s.mem.perm a = some Perm.rx ∨ s.mem.perm a = some Perm.ro) ∧
       s.mem.isLazyFree a = false) :
     X86MachineRel s (fragMemPool s.mem frozenDom • f) := by
-  rcases hrel with ⟨hregs, hfs, hgs, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
+  rcases hrel with ⟨hregs, hfs, hgs, hcpu, hmx, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
     hstdin, hstdout, hstderr, hfsE, hva, hsa, hsas, hsm, hsp⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ExclOptRel _ (none • f.regs); rwa [opt_none_op_id]
   · change DfracAgreeOptRel _ (none • f.fsBase); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.gsBase); rwa [opt_none_op_id]
+  · change CpuAgreeOptRel _ (none • f.cpu); rwa [opt_none_op_id]
+  · change MxcsrCtrlAgreeOptRel _ (none • f.mxcsrCtrl); rwa [opt_none_op_id]
   · intro a c hc
     change ((fragMemPool s.mem frozenDom).linux.dataMem a • f.linux.dataMem a) = some c at hc
     by_cases hdom : frozenDom a = true
@@ -537,7 +543,7 @@ theorem x86MachineRel_op_frozenMemPool {s : X86.State} {f : X86MachineFrag}
   · intro a ag hag; change ORA.op (none : Option _) _ = some ag at hag; rw [opt_none_op_id] at hag; exact hanon a ag hag
   · change ExclOptRel _ (none • f.linux.os.brk); rwa [opt_none_op_id]
   · change 0 + f.linux.os.physBudget.val ≤ s.os.physMemAvail; simpa using hphys
-  · intro fd x hx; change ORA.op (none : Option _) _ = some x at hx; rw [opt_none_op_id] at hx; exact hfds fd x hx
+  · exact AtomSep.fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfds
   · change 0 + f.linux.os.fdCredit.val ≤ AtomSep.freeDynamicFds s.os.fs; simpa using hfdc
   · change ExclOptRel _ (none • f.linux.os.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.linux.os.stdout); rwa [opt_none_op_id]
@@ -547,19 +553,50 @@ theorem x86MachineRel_op_frozenMemPool {s : X86.State} {f : X86MachineFrag}
   · change ExclOptRel _ ((none : Option _) • f.linux.os.sigActions); rwa [opt_none_op_id]
   · change ExclOptRel _ ((none : Option _) • f.linux.os.sigAltStack); rwa [opt_none_op_id]
   · change ExclOptRel _ ((none : Option _) • f.linux.os.sigMask); rwa [opt_none_op_id]
-  · refine ⟨by change ExclOptRel _ ((none : Option _) • f.linux.os.sigPending); rw [opt_none_op_id]; exact hsp.1, fun ag hag => ?_⟩
-    change ORA.op (none : Option _) f.linux.os.oomMode = some ag at hag
-    rw [opt_none_op_id] at hag; exact hsp.2 ag hag
+  · refine ⟨by change ExclOptRel _ ((none : Option _) • f.linux.os.sigPending); rw [opt_none_op_id]; exact hsp.1,
+      fun ag hag => ?_, fun p => ?_⟩
+    · change ORA.op (none : Option _) f.linux.os.oomMode = some ag at hag
+      rw [opt_none_op_id] at hag; exact hsp.2.1 ag hag
+    · change AtomSep.MappedPageOptRel s.mem p ((none : Option _) • f.linux.os.mappedPages p)
+      rw [opt_none_op_id]; exact hsp.2.2 p
 
 theorem x86MachineRel_op_regs {s : X86.State} {f : X86MachineFrag}
     (hregs_none : f.regs = none) (hrel : X86MachineRel s f) :
     X86MachineRel s (fragRegs (X86Regs.ofState s) • f) := by
-  rcases hrel with ⟨_, hfs, hgs, hlin⟩
-  refine ⟨?_, ?_, ?_, ?_⟩
+  rcases hrel with ⟨_, hfs, hgs, hcpu, hmx, hlin⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ExclOptRel _ (some (Excl.excl ⟨X86Regs.ofState s⟩) • f.regs)
     rw [hregs_none, opt_op_none_id]; rfl
   · change DfracAgreeOptRel _ (none • f.fsBase); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.gsBase); rwa [opt_none_op_id]
+  · change CpuAgreeOptRel _ (none • f.cpu); rwa [opt_none_op_id]
+  · change MxcsrCtrlAgreeOptRel _ (none • f.mxcsrCtrl); rwa [opt_none_op_id]
+  · change AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os (UORA.unit • f.linux)
+    rwa [UORA.unit_left_id]
+
+theorem x86MachineRel_op_cpu {s : X86.State} {f : X86MachineFrag}
+    (hrel : X86MachineRel s f) :
+    X86MachineRel s (fragCpu s.cpu • f) := by
+  rcases hrel with ⟨hregs, hfs, hgs, hcpu, hmx, hlin⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · change ExclOptRel _ (none • f.regs); rwa [opt_none_op_id]
+  · change DfracAgreeOptRel _ (none • f.fsBase); rwa [opt_none_op_id]
+  · change ExclOptRel _ (none • f.gsBase); rwa [opt_none_op_id]
+  · exact cpuAgreeOptRel_op rfl hcpu
+  · change MxcsrCtrlAgreeOptRel _ (none • f.mxcsrCtrl); rwa [opt_none_op_id]
+  · change AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os (UORA.unit • f.linux)
+    rwa [UORA.unit_left_id]
+
+theorem x86MachineRel_op_mxcsrCtrl {s : X86.State} {f : X86MachineFrag}
+    (hrel : X86MachineRel s f) :
+    X86MachineRel s (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll) • f) := by
+  rcases hrel with ⟨hregs, hfs, hgs, hcpu, hmx, hlin⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · change ExclOptRel _ (none • f.regs); rwa [opt_none_op_id]
+  · change DfracAgreeOptRel _ (none • f.fsBase); rwa [opt_none_op_id]
+  · change ExclOptRel _ (none • f.gsBase); rwa [opt_none_op_id]
+  · change CpuAgreeOptRel _ (none • f.cpu); rwa [opt_none_op_id]
+  · exact mxcsrCtrlAgreeOptRel_op rfl hmx
   · change AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os (UORA.unit • f.linux)
     rwa [UORA.unit_left_id]
 
@@ -591,10 +628,10 @@ theorem extractGroundHeap_disjoint_groundWorld {s : X86.State} {f : X86MachineFr
           AtomSep.groundPhysFragCore (fun _ => none)) := by
       rw [AtomSep.groundPhysFragCore_empty, UORA.unit_left_id]
       refine ⟨trivial, trivial, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-        (fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+        (fun _ _ h => nomatch h), trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
         trivial, trivial, trivial, trivial, ?_,
         trivial, trivial, (fun _ h => nomatch h), trivial, trivial, (fun _ h => nomatch h),
-        AtomSep.icacheRelCore_unit dummyCpuView s⟩
+        AtomSep.icacheRelCore_unit dummyCpuView s, fun _ => trivial⟩
       exact AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem
     exact AtomSep.extractGroundHeapCore_disjoint_groundWorld dummyCpuView hrel0
       (hf := { auth := hf.auth, frag := hf.frag }) (hfv := hfv') hg
@@ -609,7 +646,7 @@ theorem extractGroundHeap_disjoint_groundWorld {s : X86.State} {f : X86MachineFr
           some (c1 • groundCellToDataCell gc) := by
         change (f.linux.dataMem a • (hf.phys a).map groundCellToDataCell) = _
         rw [hfa, hpa]; rfl
-      have hcell := hrel.2.2.2.1 a _ hcomb
+      have hcell := hrel.2.2.2.2.2.1 a _ hcomb
       rcases c1 with (⟨⟨_⟩⟩ | _) | ⟨dq1, ag1⟩ | _
       · cases gc <;> exact False.elim hcell
       · cases gc <;> exact False.elim hcell
@@ -652,10 +689,10 @@ theorem extractGroundHeap_sub_op_groundWorld {s : X86.State} {f : X86MachineFrag
           (UORA.unit : AtomSep.MachineFragCore Unit AtomSep.LinuxUR)) := by
       rw [AtomSep.groundPhysFragCore_empty, UORA.unit_left_id]
       refine ⟨trivial, trivial, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-        (fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+        (fun _ _ h => nomatch h), trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
         trivial, trivial, trivial, trivial, ?_,
         trivial, trivial, (fun _ h => nomatch h), trivial, trivial, (fun _ h => nomatch h),
-        AtomSep.icacheRelCore_unit dummyCpuView s⟩
+        AtomSep.icacheRelCore_unit dummyCpuView s, fun _ => trivial⟩
       exact AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem
     exact AtomSep.extractGroundHeapCore_sub_op_groundWorld dummyCpuView hrel0
       (h1 := { auth := h1.auth, frag := h1.frag }) (hv1 := hv1) hg
@@ -675,7 +712,7 @@ theorem extractGroundHeap_sub_op_groundWorld {s : X86.State} {f : X86MachineFrag
       have hcomb : (groundPhysFrag h1.phys • f).linux.dataMem a = some (groundCellToDataCell gc1) := by
         change ((h1.phys a).map groundCellToDataCell • f.linux.dataMem a) = _
         rw [hp1, hfa, Option.map_some, opt_op_none_id]
-      have hcell := hrel.2.2.2.1 a _ hcomb
+      have hcell := hrel.2.2.2.2.2.1 a _ hcomb
       refine .inl ?_
       dsimp only [extractGroundHeap, physOfDataMem]; rw [hcomb]
       cases gc1 with
@@ -694,7 +731,7 @@ theorem extractGroundHeap_sub_op_groundWorld {s : X86.State} {f : X86MachineFrag
           some (groundCellToDataCell gc1 • c2) := by
         change ((h1.phys a).map groundCellToDataCell • f.linux.dataMem a) = _
         rw [hp1, hfa]; rfl
-      have hcell := hrel.2.2.2.1 a _ hcomb
+      have hcell := hrel.2.2.2.2.2.1 a _ hcomb
       cases gc1 with
       | rw b =>
         rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨dq2, _⟩ | _
@@ -833,7 +870,7 @@ theorem sep_holdsAt {s : X86.State} {h1 h2 : GroundHeap} {P1 P2 : UPred X86World
                 some (groundCellToDataCell (.ro b) • c2) := by
               change ((h1.phys a).map groundCellToDataCell • f2.linux.dataMem a) = _
               rw [hp1a, hfa]; rfl
-            have hcell := hrel12.2.2.2.1 a _ hcomb
+            have hcell := hrel12.2.2.2.2.2.1 a _ hcomb
             rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨dq2, ag2⟩ | _
             · exact False.elim hcell
             · exact False.elim hcell
@@ -1050,11 +1087,11 @@ theorem fsBaseOwn_full_holdsAt {s : X86.State}
     (hva : X86UserVaMapped s.mem) (hsig : X86SigStateInv s) :
     GroundHoldsAtRaw s GroundHeap.empty (ownFrag (fragFsBase s.fsBase)) := by
   have hrel : X86MachineRel s (fragFsBase s.fsBase) :=
-    ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, trivial,
+    ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, trivial, trivial, trivial,
      (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-     trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+     trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
      trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
-     trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
   refine ⟨fragFsBase s.fsBase, UORA.unit, UORA.unit_valid.validN, hva, hsig, rfl, hrel, ?_,
     ORA.ordN_refl _⟩
   exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
@@ -1063,14 +1100,80 @@ theorem gsBaseOwn_full_holdsAt {s : X86.State}
     (hva : X86UserVaMapped s.mem) (hsig : X86SigStateInv s) :
     GroundHoldsAtRaw s GroundHeap.empty (ownFrag (fragGsBase s.gsBase)) := by
   have hrel : X86MachineRel s (fragGsBase s.gsBase) :=
-    ⟨trivial, trivial, rfl,
+    ⟨trivial, trivial, rfl, trivial, trivial,
      (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-     trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+     trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
      trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
-     trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
   refine ⟨fragGsBase s.gsBase, UORA.unit, UORA.unit_valid.validN, hva, hsig, rfl, hrel, ?_,
     ORA.ordN_refl _⟩
   exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
+
+theorem cpuOwn_sound {s : X86.State} {h : GroundHeap} {c : CpuProfile}
+    (hp : GroundHoldsAtRaw s h (ownFrag (fragCpu c))) : s.cpu = c := by
+  obtain ⟨f, g, hg, hva, hsig, _, hrel, _, hinc⟩ := hp
+  obtain ⟨⟨⟨ra, rf⟩, rst, rg⟩, hr⟩ := OrdIncN.ordN_incN hinc
+  have heq := congrArg Prod.fst (OFE.Discrete.discrete_0 hr)
+  dsimp only [fragWorld] at heq
+  have hfeq : f = fragCpu c • rf := congrArg View.frag heq
+  exact x86MachineRel_cpu_eq (x86MachineRel_mono_left (hfeq ▸ hrel))
+
+theorem cpuOwn_holdsAt {s : X86.State}
+    (hva : X86UserVaMapped s.mem) (hsig : X86SigStateInv s) :
+    GroundHoldsAtRaw s GroundHeap.empty (ownFrag (fragCpu s.cpu)) := by
+  have hrel : X86MachineRel s (fragCpu s.cpu) :=
+    ⟨trivial, trivial, trivial, rfl, trivial,
+     (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
+     trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
+     trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
+  refine ⟨fragCpu s.cpu, UORA.unit, UORA.unit_valid.validN, hva, hsig, rfl, hrel, ?_,
+    ORA.ordN_refl _⟩
+  exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
+
+theorem mxcsrCtrlOwn_sound {s : X86.State} {h : GroundHeap} {ctrl : BitVec 32}
+    (hp : GroundHoldsAtRaw s h (ownFrag (fragMxcsrCtrl ctrl))) :
+    (s.mxcsr &&& mxcsrCtrlMaskAll) = ctrl := by
+  obtain ⟨f, g, hg, hva, hsig, _, hrel, _, hinc⟩ := hp
+  obtain ⟨⟨⟨ra, rf⟩, rst, rg⟩, hr⟩ := OrdIncN.ordN_incN hinc
+  have heq := congrArg Prod.fst (OFE.Discrete.discrete_0 hr)
+  dsimp only [fragWorld] at heq
+  have hfeq : f = fragMxcsrCtrl ctrl • rf := congrArg View.frag heq
+  exact x86MachineRel_mxcsrCtrl_eq (x86MachineRel_mono_left (hfeq ▸ hrel))
+
+theorem mxcsrCtrlOwn_holdsAt {s : X86.State}
+    (hva : X86UserVaMapped s.mem) (hsig : X86SigStateInv s) :
+    GroundHoldsAtRaw s GroundHeap.empty (ownFrag (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll))) := by
+  have hrel : X86MachineRel s (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll)) :=
+    ⟨trivial, trivial, trivial, trivial, rfl,
+     (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
+     trivial, Nat.zero_le _, AtomSep.fdsRel_unit s.os.fs, Nat.zero_le _,
+     trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
+  refine ⟨fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll), UORA.unit, UORA.unit_valid.validN,
+    hva, hsig, rfl, hrel, ?_, ORA.ordN_refl _⟩
+  exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
+
+/-- Conjoin persistent `fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll)` onto any `GroundHoldsAtRaw`
+    witness without changing the extracted ground heap. -/
+theorem sep_mxcsrCtrlOwn {s : X86.State} {h : GroundHeap} {P : UPred X86WorldUR}
+    (hp : GroundHoldsAtRaw s h P) :
+    GroundHoldsAtRaw s h iprop(ownFrag (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll)) ∗ P) := by
+  obtain ⟨f, g, hg, hva, hsig, hregs, hrel, hh, hP⟩ := hp
+  have hregs' : (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll) • f).regs = none := by
+    change (none : Option (Excl (DiscreteVal X86Regs))) • f.regs = none
+    rw [hregs]; rfl
+  have hrel' : X86MachineRel s (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll) • f) :=
+    x86MachineRel_op_mxcsrCtrl hrel
+  have hh' : extractGroundHeap s.mem (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll) • f) g = h := by
+    rw [← hh]
+    simp only [extractGroundHeap, X86MachineFrag.op_linux, fragMxcsrCtrl, AtomSep.LinuxMemFrag.empty_op]
+  refine ⟨fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll) • f, g, hg, hva, hsig, hregs', hrel', hh', ?_⟩
+  refine ⟨fragWorld (fragMxcsrCtrl (s.mxcsr &&& mxcsrCtrlMaskAll)),
+    (◯V f, ((UORA.unit : X86StopTraceUR), g)), ?_, ORA.ordN_refl _, hP⟩
+  refine IncOrd.incN_ordN ⟨UORA.unit, OFE.Dist.of_eq ?_⟩
+  rw [ucmra_unit_right_id]
+  exact Prod.ext rfl (Prod.ext UORA.unit_left_id.symm UORA.unit_left_id.symm)
 
 /-- Combine `fsBaseOwn` and `gsBaseOwn` into a single `GroundHoldsAtRaw` witness at `GroundHeap.empty`. -/
 theorem fsBase_gsBase_full_holdsAt {s : X86.State}
@@ -1078,11 +1181,12 @@ theorem fsBase_gsBase_full_holdsAt {s : X86.State}
     GroundHoldsAtRaw s GroundHeap.empty
       iprop(ownFrag (fragFsBase s.fsBase) ∗ ownFrag (fragGsBase s.gsBase)) := by
   have hrel : X86MachineRel s (fragFsBase s.fsBase • fragGsBase s.gsBase) :=
-    ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, rfl,
+    ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, rfl, trivial, trivial,
      (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-     trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+     trivial, Nat.zero_le _,
+     AtomSep.fdsRel_of_fs_fields_eq rfl rfl rfl rfl rfl rfl (AtomSep.fdsRel_unit s.os.fs), Nat.zero_le _,
      trivial, trivial, trivial, trivial, AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
-     trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
   refine ⟨fragFsBase s.fsBase • fragGsBase s.gsBase, UORA.unit, UORA.unit_valid.validN,
     hva, hsig, rfl, hrel, ?_, ?_⟩
   · exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
@@ -1100,11 +1204,12 @@ theorem physMem_vaSlotsAt_holdsAt (g : AtomSep.VaGranularity) {s : X86.State}
       ofLinux (AtomSep.LinuxMemFrag.fragVaSlotsAt g
         (AtomSep.freeVaSlotsAtCore x86VaSlotConfig g s.mem))
   have hrel : X86MachineRel s f := by
-    refine ⟨trivial, trivial, trivial,
+    refine ⟨trivial, trivial, trivial, trivial, trivial,
       (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-      trivial, ?_, (fun _ _ h => nomatch h), Nat.zero_le _,
+      trivial, ?_,
+      AtomSep.fdsRel_of_fs_fields_eq rfl rfl rfl rfl rfl rfl (AtomSep.fdsRel_unit s.os.fs), Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_,
-      trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+      trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
     · change s.os.physMemAvail + 0 ≤ s.os.physMemAvail
       exact Nat.le_refl _
     · have hva_eq : f.linux.os.vaSlots =
@@ -1131,11 +1236,12 @@ theorem fsBase_gsBase_physMem_vaSlotsAt_holdsAt (g : AtomSep.VaGranularity) {s :
         ofLinux (AtomSep.LinuxMemFrag.fragVaSlotsAt g
           (AtomSep.freeVaSlotsAtCore x86VaSlotConfig g s.mem))))
   have hrel : X86MachineRel s f := by
-    refine ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, rfl,
+    refine ⟨trivial, ⟨DFrac.valid_own_one, rfl⟩, rfl, trivial, trivial,
       (fun _ _ h => nomatch h), (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-      trivial, ?_, (fun _ _ h => nomatch h), Nat.zero_le _,
+      trivial, ?_,
+      AtomSep.fdsRel_of_fs_fields_eq rfl rfl rfl rfl rfl rfl (AtomSep.fdsRel_unit s.os.fs), Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_,
-      trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+      trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
     · change 0 + (0 + (s.os.physMemAvail + 0)) ≤ s.os.physMemAvail
       omega
     · have hva_eq : f.linux.os.vaSlots =
@@ -1166,6 +1272,20 @@ theorem peel_gsBase {s : X86.State} {h : GroundHeap} {v : BitVec 64}
     (hp : GroundHoldsAtRaw s h iprop(ownFrag (fragGsBase v) ∗ P)) :
     s.gsBase = v ∧ GroundHoldsAtRaw s h P := by
   refine ⟨gsBaseOwn_sound (entails BI.sep_elim_left hp), entails BI.sep_elim_right hp⟩
+
+/-- Peel a `fragCpu c` conjunct without changing the extracted ground heap. -/
+theorem peel_cpuOwn {s : X86.State} {h : GroundHeap} {c : CpuProfile}
+    {P : UPred X86WorldUR}
+    (hp : GroundHoldsAtRaw s h iprop(ownFrag (fragCpu c) ∗ P)) :
+    s.cpu = c ∧ GroundHoldsAtRaw s h P := by
+  refine ⟨cpuOwn_sound (entails BI.sep_elim_left hp), entails BI.sep_elim_right hp⟩
+
+/-- Peel a `fragMxcsrCtrl ctrl` conjunct without changing the extracted ground heap. -/
+theorem peel_mxcsrCtrlOwn {s : X86.State} {h : GroundHeap} {ctrl : BitVec 32}
+    {P : UPred X86WorldUR}
+    (hp : GroundHoldsAtRaw s h iprop(ownFrag (fragMxcsrCtrl ctrl) ∗ P)) :
+    (s.mxcsr &&& mxcsrCtrlMaskAll) = ctrl ∧ GroundHoldsAtRaw s h P := by
+  refine ⟨mxcsrCtrlOwn_sound (entails BI.sep_elim_left hp), entails BI.sep_elim_right hp⟩
 
 /-- Exact peeling of an `ownM (groundWorld h1 hv1)` left conjunct. -/
 theorem peel_ownM {s : X86.State} {h h1 : GroundHeap} {hv1 : h1.GhostValid} {P2 : UPred X86WorldUR}
@@ -1280,7 +1400,7 @@ theorem peel_fragPtsToUninit {s : X86.State} {h : GroundHeap} {addr : BitVec 64}
           change ((fragPtsToUninit addr len).linux.dataMem a • f2.linux.dataMem a) = _
           simp only [fragPtsToUninit, ofLinux, AtomSep.LinuxMemFrag.fragPtsToUninit, hlen, hlt,
             ↓reduceIte, hfa]; rfl
-        have hcell := hrel_op.2.2.2.1 a _ hcomb
+        have hcell := hrel_op.2.2.2.2.2.1 a _ hcomb
         rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hcell
     · exact .inl (by dsimp only [h1]; simp only [hlt, ↓reduceIte])
   have hsub : (h1.union h2).Sub h := by
@@ -1299,7 +1419,7 @@ theorem peel_fragPtsToUninit {s : X86.State} {h : GroundHeap} {addr : BitVec 64}
             change ((fragPtsToUninit addr len).linux.dataMem a • f2.linux.dataMem a) = _
             simp only [fragPtsToUninit, ofLinux, AtomSep.LinuxMemFrag.fragPtsToUninit, hlen, hlt,
               ↓reduceIte, hfa']; rfl
-          have hcell := hrel_op.2.2.2.1 a _ hcomb
+          have hcell := hrel_op.2.2.2.2.2.1 a _ hcomb
           rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hcell
       refine .inl ?_
       dsimp only [extractGroundHeap, physOfDataMem]
@@ -1489,10 +1609,13 @@ theorem ground_reachesEff_stop_adequacy {prog : X86.Program}
       (View.auth_one_op_frag_validN_iff
         (R := StopTraceViewRelCore X86.State X86.X86DivW) (n := 0)).mp hst_v
     have hbox_eq : box.val = onStop := by
-      have hag := hstop_r (toAgree ⟨Sum.inl onStop⟩) rfl
-      have heq : Sum.inl box.val = (Sum.inl onStop : Sum (StopPredCore X86.State) (X86.State → Prop)) :=
+      have hag := hstop_r (toAgree ⟨Sum.inl (fun _ => onStop)⟩) rfl
+      have heq :
+          (Sum.inl (fun _ => box.val) : Sum (AtomSep.StopPredMonCore X86.State) (Bool → X86.State → Prop)) =
+            Sum.inl (fun _ => onStop) :=
         congrArg DiscreteVal.val (toAgree.inj hag.symm)
-      injection heq
+      injection heq with hfun
+      exact congrFun hfun false
     have hsynced_eq : synced = true := by
       have hag := hsync_r (toAgree ⟨true⟩) (by
         change (ORA.op (UORA.unit : AtomSep.EffFragCore X86.X86DivW)
@@ -1592,7 +1715,7 @@ theorem ground_reachesEff_stop_adequacy {prog : X86.Program}
       have hrel_fr : X86MachineRel sf (groundPhysFrag h_frame.phys) :=
         x86MachineRel_mono_left (ORA.comm (x := fPost) (y := groundPhysFrag h_frame.phys) ▸ hrel_post_fr)
       refine ⟨fun a c hc => ?_, hm_frame.2⟩
-      have hcell := hrel_fr.2.2.2.1 a (groundCellToDataCell c) (by
+      have hcell := hrel_fr.2.2.2.2.2.1 a (groundCellToDataCell c) (by
         dsimp only [groundPhysFrag, ofLinux]; rw [hc]; rfl)
       cases c with
       | rw b | ro b =>
@@ -1663,7 +1786,7 @@ theorem ground_reachesEff_stop_adequacy {prog : X86.Program}
   have hg0 : ✓{0} g0 :=
     ghostUR_validN_op_groundGhost hvg_pre hm_frame.2 hd.2.1 hd.2.2.1 hd.2.2.2
   let stFrag : AtomSep.StopTraceFragURCore X86.State X86.X86DivW :=
-    (((some (toAgree ⟨Sum.inl onStop⟩), none), fun _ => none),
+    (((some (toAgree ⟨Sum.inl (fun _ => onStop)⟩), none), fun _ => none),
       initEffFrag none • fragEffSynced true)
   let x0 : X86WorldUR :=
     (ORA.op (authState s0) (◯V f0),
@@ -1929,10 +2052,13 @@ theorem ground_reachesEffHistInv_stop_adequacy
       (View.auth_one_op_frag_validN_iff
         (R := StopTraceViewRelCore X86.State X86.X86DivW) (n := 0)).mp hst_v
     have hbox_eq : box.val = onStop := by
-      have hag := hstop_r (toAgree ⟨Sum.inl onStop⟩) rfl
-      have heq : Sum.inl box.val = (Sum.inl onStop : Sum (StopPredCore X86.State) (X86.State → Prop)) :=
+      have hag := hstop_r (toAgree ⟨Sum.inl (fun _ => onStop)⟩) rfl
+      have heq :
+          (Sum.inl (fun _ => box.val) : Sum (AtomSep.StopPredMonCore X86.State) (Bool → X86.State → Prop)) =
+            Sum.inl (fun _ => onStop) :=
         congrArg DiscreteVal.val (toAgree.inj hag.symm)
-      injection heq
+      injection heq with hfun
+      exact congrFun hfun false
     have hsynced_eq : synced = true := by
       have hag := hsync_r (toAgree ⟨true⟩) (by
         change (ORA.op (UORA.unit : AtomSep.EffFragCore X86.X86DivW)
@@ -2031,7 +2157,7 @@ theorem ground_reachesEffHistInv_stop_adequacy
       have hrel_fr : X86MachineRel sf (groundPhysFrag h_frame.phys) :=
         x86MachineRel_mono_left (ORA.comm (x := fPost) (y := groundPhysFrag h_frame.phys) ▸ hrel_post_fr)
       refine ⟨fun a c hc => ?_, hm_frame.2⟩
-      have hcell := hrel_fr.2.2.2.1 a (groundCellToDataCell c) (by
+      have hcell := hrel_fr.2.2.2.2.2.1 a (groundCellToDataCell c) (by
         dsimp only [groundPhysFrag, ofLinux]; rw [hc]; rfl)
       cases c with
       | rw b | ro b =>
@@ -2100,7 +2226,7 @@ theorem ground_reachesEffHistInv_stop_adequacy
   have hg0 : ✓{0} g0 :=
     ghostUR_validN_op_groundGhost hvg_pre hm_frame.2 hd.2.1 hd.2.2.1 hd.2.2.2
   let stFrag : AtomSep.StopTraceFragURCore X86.State X86.X86DivW :=
-    (((some (toAgree ⟨Sum.inl onStop⟩), none), fun _ => none),
+    (((some (toAgree ⟨Sum.inl (fun _ => onStop)⟩), none), fun _ => none),
       initEffFrag none • fragEffSynced true)
   let x0 : X86WorldUR :=
     (ORA.op (authState s0) (◯V f0),
@@ -2183,5 +2309,367 @@ theorem ground_reachesEffHistInv_stop_adequacy
           ⟨wSync, wFr, ORA.ordN_refl _, ORA.ordN_refl _, ORA.ordN_refl _⟩⟩
   have hsafe := h3 0 ⟨x0, hv0⟩ hsat0
   exact safeRunTraceEffHist_stop_to_reaches hHere hStep (fun _ _ _ h => h) hsafe
+
+/-! ## 7. Untraced Ground Adequacy (`ground_reaches_stop_adequacy`) -/
+
+/-- Lift a plain `ReachesRaw` derivation directly into concrete `X86.StepReaches`, framing any
+    disjoint caller ground heap `h_frame` across the entire execution and providing persistent
+    `ownFrag (fragCpu s0.cpu)` in the entry precondition. -/
+theorem ground_reaches_stop_adequacy {prog : X86.Program}
+    {s0 : X86.State} {entryPc : BitVec 64}
+    {h_pre h_frame : GroundHeap} {frozenDom : BitVec 64 → Bool}
+    {ctx P_pre : UPred X86WorldUR}
+    {P_reg : BitVec 64 → X86Regs → Prop}
+    {R_post : BitVec 64 → X86Regs → UPred X86WorldUR}
+    (hns : ∀ pc' rb', NoStopUPred (R_post pc' rb'))
+    (hrun : s0.status = .Running)
+    (hpc : s0.rip = entryPc)
+    (hva : X86UserVaMapped s0.mem)
+    (hsig : X86SigStateInv s0)
+    (hd : h_pre.Disjoint h_frame)
+    (hm : (h_pre.union h_frame).Matches s0.mem)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hctx : ownFrag (fragMemPool s0.mem frozenDom) ⊢ |==> ctx)
+    (hpre : GroundHoldsAtRaw s0 h_pre P_pre)
+    (hreach :
+      ReachesRaw prog (fun _ => False) (fun _ => False) (fun _ => False) entryPc
+        iprop(ctx ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗ ownFrag (fragCpu s0.cpu) ∗ P_pre)
+        (fun pc' => iprop(∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFrag (fragRegs rb') ∗ R_post pc' rb'))) :
+    X86.StepReaches prog
+      (fun sf =>
+        ∃ h_post : GroundHeap,
+          sf.status = .Running ∧
+          P_reg sf.rip (X86Regs.ofState sf) ∧
+          h_post.Disjoint h_frame ∧
+          (h_post.union h_frame).Matches sf.mem ∧
+          GroundHoldsAtRaw sf h_post (R_post sf.rip (X86Regs.ofState sf)))
+      s0 := by
+  have hm_frame : h_frame.Matches s0.mem := GroundHeap.matches_union_right hd hm
+  let donePred : X86.State → Prop := fun sf =>
+    ∃ h_post : GroundHeap,
+      sf.status = .Running ∧
+      P_reg sf.rip (X86Regs.ofState sf) ∧
+      h_post.Disjoint h_frame ∧
+      (h_post.union h_frame).Matches sf.mem ∧
+      GroundHoldsAtRaw sf h_post (R_post sf.rip (X86Regs.ofState sf))
+  let onStop : StopPredCore X86.State := fun _ sf => donePred sf
+  let F : UPred X86WorldUR :=
+    iprop(ownStopTrace onStop ∗ UPred.ownM (groundWorld h_frame hm_frame.2))
+  have hcont : ∀ pc',
+      iprop((∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFrag (fragRegs rb') ∗ R_post pc' rb') ∗ F) ⊢
+        ExecAtRaw prog (fun _ => False) (fun _ => False) (fun _ => False) pc' := by
+    intro pc'
+    unfold ExecAtRaw
+    refine BI.forall_intro fun box => BI.forall_intro fun tr => BI.forall_intro fun trackEff =>
+      BI.forall_intro fun eff => BI.forall_intro fun memCap => BI.forall_intro fun horizon =>
+      BI.forall_intro fun synced => BI.forall_intro fun sf => BI.wand_intro (BI.wand_intro ?_)
+    refine (?_ : _ ⊢ ⌜sf.status = .Running ∧ ∀ tr', box.val tr' sf⌝).trans
+      (BI.pure_elim' fun ⟨hsf_run, hbox⟩ =>
+        BIUpdate.intro.trans (BIUpdate.mono (BI.pure_intro (SafeRun.stopped hsf_run hbox))))
+    intro n ⟨w, hw⟩ hsat
+    have hw0_v : ✓{0} w := ORA.validN_of_le (Nat.zero_le n) hw
+    have hsat0 :
+        iprop((((∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFrag (fragRegs rb') ∗ R_post pc' rb') ∗ F) ∗
+            ⌜sf.status = .Running ∧ sf.rip = pc'⌝) ∗
+          (StateInterp sf ∗ StopTraceEffInterp box.val tr trackEff eff memCap horizon synced)) 0 ⟨w, hw0_v⟩ :=
+      UPred.mono _ hsat (ORA.ordN_refl w) (Nat.zero_le n)
+    rcases hsat0 with ⟨wA, wSI, hdw_ord, hA, hSI⟩
+    rcases hA with ⟨wB, wPure, hdwA_ord, hB, hrun_pc⟩
+    rcases hrun_pc with ⟨hsf_run, hsf_pc⟩
+    rcases hB with ⟨wPost, wF, hdwB_ord, ⟨Qpost, ⟨rb', rfl⟩, hPost⟩, hF⟩
+    rcases hPost with ⟨wPReg, wPost1, hdwP_ord, hPreg, hPost1⟩
+    rcases hPost1 with ⟨wRegs, wRPost, hdwP1_ord, hincRegs_ord, hRPost⟩
+    rcases hF with ⟨wStop, wFr, hdwF_ord, hincStop_ord, hincFr_ord⟩
+    rcases hSI with ⟨wState, wTrace, hdwSI_ord, hincState_ord, hincTrace_ord⟩
+    obtain ⟨r0, e0⟩ := OrdIncN.ordN_incN hdw_ord
+    obtain ⟨r1, e1⟩ := OrdIncN.ordN_incN hdwA_ord
+    obtain ⟨r2, e2⟩ := OrdIncN.ordN_incN hdwB_ord
+    obtain ⟨r3, e3⟩ := OrdIncN.ordN_incN hdwP_ord
+    obtain ⟨r4, e4⟩ := OrdIncN.ordN_incN hdwP1_ord
+    obtain ⟨r5, e5⟩ := OrdIncN.ordN_incN hdwF_ord
+    obtain ⟨r6, e6⟩ := OrdIncN.ordN_incN hdwSI_ord
+    obtain ⟨rRegs, eRegs⟩ := OrdIncN.ordN_incN hincRegs_ord
+    obtain ⟨rStop, eStop⟩ := OrdIncN.ordN_incN hincStop_ord
+    obtain ⟨rFr, eFr⟩ := OrdIncN.ordN_incN hincFr_ord
+    obtain ⟨rState, eState⟩ := OrdIncN.ordN_incN hincState_ord
+    obtain ⟨rTrace, eTrace⟩ := OrdIncN.ordN_incN hincTrace_ord
+    let rRest : X86WorldUR :=
+      ORA.op r0 (ORA.op r1 (ORA.op r2 (ORA.op r3 (ORA.op r4 (ORA.op r5 (ORA.op r6
+        (ORA.op rRegs (ORA.op rStop (ORA.op rFr (ORA.op rState (ORA.op rTrace
+          (ORA.op wPure wPReg))))))))))))
+    let wSI' : X86WorldUR :=
+      (authState sf, (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced,
+        (UORA.unit : GhostUR)))
+    let wStop' : X86WorldUR := stopTraceWorld (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop)
+    let wFr' : X86WorldUR := groundWorld h_frame hm_frame.2
+    let wRegs' : X86WorldUR := fragWorld (fragRegs rb')
+    have hw_eq : w =
+        ORA.op wSI' (ORA.op wStop' (ORA.op wFr' (ORA.op wRegs' (ORA.op wRPost rRest)))) := by
+      have d0 := OFE.Discrete.discrete_0 e0
+      have d1 := OFE.Discrete.discrete_0 e1
+      have d2 := OFE.Discrete.discrete_0 e2
+      have d3 := OFE.Discrete.discrete_0 e3
+      have d4 := OFE.Discrete.discrete_0 e4
+      have d5 := OFE.Discrete.discrete_0 e5
+      have d6 := OFE.Discrete.discrete_0 e6
+      have dRegs := OFE.Discrete.discrete_0 eRegs
+      have dStop := OFE.Discrete.discrete_0 eStop
+      have dFr := OFE.Discrete.discrete_0 eFr
+      have dState := OFE.Discrete.discrete_0 eState
+      have dTrace := OFE.Discrete.discrete_0 eTrace
+      dsimp only [StateInterp, StopTraceEffInterp, ownFrag, ownStopTrace] at d0 d1 d2 d3 d4 d5 d6 dRegs dStop dFr dState dTrace
+      have hsi_eq :
+          wSI' =
+          ORA.op (authState sf, ((UORA.unit : X86StopTraceUR), (UORA.unit : GhostUR)))
+            (stopTraceWorld (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced)) :=
+        Prod.ext ucmra_unit_right_id.symm (Prod.ext UORA.unit_left_id.symm UORA.unit_left_id.symm)
+      rw [d0, d1, d2, d3, d4, d5, d6, dRegs, dStop, dFr, dState, dTrace, hsi_eq]
+      dsimp only [rRest, wStop', wFr', wRegs']; ac_rfl
+    have hw0 : ✓{0} w := hw0_v
+    rw [hw_eq] at hw0
+    have hst_v : ✓{0} (ORA.op (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced)
+        (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop)) := by
+      have hv_st := hw0.2.1
+      change ✓{0} (ORA.op (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced)
+        (ORA.op (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop)
+          (ORA.op (UORA.unit : X86StopTraceUR)
+            (ORA.op (UORA.unit : X86StopTraceUR) (ORA.op wRPost.2.1 rRest.2.1))))) at hv_st
+      have hre :
+          ORA.op (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced)
+            (ORA.op (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop)
+              (ORA.op (UORA.unit : X86StopTraceUR)
+                (ORA.op (UORA.unit : X86StopTraceUR) (ORA.op wRPost.2.1 rRest.2.1)))) =
+          ORA.op (ORA.op (AtomSep.authStopTraceEffCore box.val tr trackEff eff false memCap horizon synced)
+            (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop))
+            (ORA.op (UORA.unit : X86StopTraceUR)
+              (ORA.op (UORA.unit : X86StopTraceUR) (ORA.op wRPost.2.1 rRest.2.1))) := by ac_rfl
+      exact ORA.validN_op_left (hre ▸ hv_st)
+    have hstop_r := ((View.auth_one_op_frag_validN_iff
+      (R := StopTraceViewRelCore X86.State X86.X86DivW) (n := 0)).mp hst_v).1
+    have hbox_eq : box.val = onStop := by
+      have hag := hstop_r (toAgree ⟨Sum.inl (fun _ => onStop)⟩) rfl
+      have heq :
+          (Sum.inl (fun _ => box.val) : Sum (AtomSep.StopPredMonCore X86.State) (Bool → X86.State → Prop)) =
+            Sum.inl (fun _ => onStop) :=
+        congrArg DiscreteVal.val (toAgree.inj hag.symm)
+      injection heq with hfun
+      exact congrFun hfun false
+    rcases wRPost with ⟨mPost, stPost, gPost⟩
+    have hm_tot : ✓{0} (ORA.op (authState sf)
+        (ORA.op (◯V (groundPhysFrag h_frame.phys) : X86MachineUR)
+          (ORA.op (◯V (fragRegs rb') : X86MachineUR) mPost))) := by
+      have hv_m := hw0.1
+      change ✓{0} (ORA.op (authState sf) (ORA.op (UORA.unit : X86MachineUR)
+        (ORA.op (◯V (groundPhysFrag h_frame.phys) : X86MachineUR)
+          (ORA.op (◯V (fragRegs rb') : X86MachineUR) (ORA.op mPost rRest.1))))) at hv_m
+      have hre :
+          ORA.op (authState sf) (ORA.op (UORA.unit : X86MachineUR)
+            (ORA.op (◯V (groundPhysFrag h_frame.phys) : X86MachineUR)
+              (ORA.op (◯V (fragRegs rb') : X86MachineUR) (ORA.op mPost rRest.1)))) =
+          ORA.op (ORA.op (authState sf)
+            (ORA.op (◯V (groundPhysFrag h_frame.phys) : X86MachineUR)
+              (ORA.op (◯V (fragRegs rb') : X86MachineUR) mPost))) rRest.1 := by
+        rw [UORA.unit_left_id]; ac_rfl
+      exact ORA.validN_op_left (hre ▸ hv_m)
+    rcases mPost with ⟨maPost, fPost⟩
+    have hmaPost_none : maPost = none := by
+      cases maPost with
+      | none => rfl
+      | some pa =>
+        rcases pa with ⟨dq, _⟩
+        dsimp only [ORA.ValidN, View.ValidN, ORA.op, View.Op, authState, optionOp] at hm_tot
+        exact False.elim (dfrac_not_validN_own_one_op dq hm_tot.1)
+    subst hmaPost_none
+    obtain ⟨hsf_va, hsf_sig, hrel_all⟩ :=
+      (View.auth_one_op_frag_validN_iff (R := X86WorldViewRel) (n := 0)).mp hm_tot
+    have hrel_regs_post : X86MachineRel sf (fragRegs rb' • fPost) :=
+      x86MachineRel_mono_left (ORA.comm (x := groundPhysFrag h_frame.phys) (y := fragRegs rb' • fPost) ▸ hrel_all)
+    have hregs_post : fPost.regs = none := by
+      cases hrf : fPost.regs with
+      | none => rfl
+      | some _ =>
+        have h1 := hrel_regs_post.1
+        change ExclOptRel _ (some (Excl.excl ⟨rb'⟩) • fPost.regs) at h1
+        rw [hrf] at h1; exact False.elim h1
+    have hrb'_eq : rb' = X86Regs.ofState sf := by
+      have h1 := hrel_regs_post.1
+      change ExclOptRel _ (some (Excl.excl ⟨rb'⟩) • fPost.regs) at h1
+      rw [hregs_post, opt_op_none_id] at h1; exact h1.symm
+    have hrel_post_fr : X86MachineRel sf (fPost • groundPhysFrag h_frame.phys) :=
+      x86MachineRel_mono_left
+        (f2 := fragRegs rb')
+        ((by ac_rfl : groundPhysFrag h_frame.phys • (fragRegs rb' • fPost) =
+          (fPost • groundPhysFrag h_frame.phys) • fragRegs rb') ▸ hrel_all)
+    have hrel_post : X86MachineRel sf fPost := x86MachineRel_mono_left hrel_post_fr
+    have hg_post_fr : ✓{0} (gPost • groundGhostUR h_frame hm_frame.2) := by
+      have hv_g := hw0.2.2
+      change ✓{0} (ORA.op (UORA.unit : GhostUR) (ORA.op (UORA.unit : GhostUR)
+        (ORA.op (groundGhostUR h_frame hm_frame.2)
+          (ORA.op (UORA.unit : GhostUR) (ORA.op gPost rRest.2.2))))) at hv_g
+      have hre :
+          ORA.op (UORA.unit : GhostUR) (ORA.op (UORA.unit : GhostUR)
+            (ORA.op (groundGhostUR h_frame hm_frame.2)
+              (ORA.op (UORA.unit : GhostUR) (ORA.op gPost rRest.2.2)))) =
+          ORA.op (ORA.op gPost (groundGhostUR h_frame hm_frame.2)) rRest.2.2 := by
+        rw [UORA.unit_left_id, UORA.unit_left_id, UORA.unit_left_id]; ac_rfl
+      exact ORA.validN_op_left (hre ▸ hv_g)
+    have hg_post : ✓{0} gPost := ORA.validN_op_left hg_post_fr
+    have hwRPost_v : ✓{0} ((◯V fPost : X86MachineUR), (stPost, gPost)) := by
+      have hre :
+          ORA.op wSI' (ORA.op wStop' (ORA.op wFr' (ORA.op wRegs'
+            (ORA.op ((◯V fPost : X86MachineUR), (stPost, gPost)) rRest)))) =
+          ORA.op ((◯V fPost : X86MachineUR), (stPost, gPost))
+            (ORA.op wSI' (ORA.op wStop' (ORA.op wFr' (ORA.op wRegs' rRest)))) := by ac_rfl
+      exact ORA.validN_op_left (hre ▸ hw0)
+    have hRPost_clean : R_post pc' rb' 0
+        ⟨(◯V fPost, ((UORA.unit : X86StopTraceUR), gPost)),
+         x86WorldUR_validN_of_rel_ghost hsf_va hsf_sig hrel_post hg_post⟩ :=
+      hns pc' rb' 0 ((◯V fPost : X86MachineUR), (stPost, gPost)) hwRPost_v hRPost
+    let h_post : GroundHeap := extractGroundHeap sf.mem fPost gPost
+    have hd_post : h_post.Disjoint h_frame :=
+      extractGroundHeap_disjoint_groundWorld hrel_post_fr hg_post_fr
+    have hm_post : h_post.Matches sf.mem := extractGroundHeap_matches hrel_post hg_post
+    have hm_frame_sf : h_frame.Matches sf.mem := by
+      have hrel_fr : X86MachineRel sf (groundPhysFrag h_frame.phys) :=
+        x86MachineRel_mono_left (ORA.comm (x := fPost) (y := groundPhysFrag h_frame.phys) ▸ hrel_post_fr)
+      refine ⟨fun a c hc => ?_, hm_frame.2⟩
+      have hcell := hrel_fr.2.2.2.2.2.1 a (groundCellToDataCell c) (by
+        dsimp only [groundPhysFrag, ofLinux]; rw [hc]; rfl)
+      cases c with
+      | rw b | ro b =>
+        obtain ⟨_, b', hag, hnlf, hr8, hperm⟩ := hcell
+        have : b' = b := congrArg DiscreteVal.val (Agree.toAgree_inj hag.symm)
+        subst this; exact ⟨hr8, hperm, hnlf⟩
+      | protNone | lazy => exact hcell
+    refine ⟨hsf_run, fun _ => ?_⟩
+    rw [hbox_eq]
+    refine ⟨h_post, hsf_run, ?_, hd_post, GroundHeap.union_matches hd_post hm_post hm_frame_sf, ?_⟩
+    · rw [hsf_pc, ← hrb'_eq]; exact hPreg
+    · rw [hsf_pc, ← hrb'_eq]
+      exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hregs_post, hrel_post, rfl, hRPost_clean⟩
+  have hreach_F := ReachesRaw.frame F hreach
+  have hpre_bupd :
+      iprop((ownFrag (fragMemPool s0.mem frozenDom) ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F) ⊢
+        |==> iprop((ctx ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F) :=
+    (BI.sep_mono (BI.sep_mono hctx .rfl) .rfl).trans
+      ((BI.sep_mono BIUpdate.frame_right .rfl).trans BIUpdate.frame_right)
+  have hexec :
+      iprop((ownFrag (fragMemPool s0.mem frozenDom) ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F) ⊢
+        ExecAtRaw prog (fun _ => False) (fun _ => False) (fun _ => False) entryPc :=
+    BI.sep_emp.mpr.trans
+      ((BI.sep_mono .rfl (BI.forall_intro fun pc' => BI.wand_intro (BI.emp_sep.mp.trans (hcont pc')))).trans
+        (BI.wand_elim (ReachesRaw.bupd_left hpre_bupd hreach_F)))
+  have h1 :
+      iprop((ownFrag (fragMemPool s0.mem frozenDom) ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F) ⊢
+        iprop((StateInterp s0 ∗ StopTraceEffInterp onStop [s0] false [] none none false) -∗
+          |==> ⌜SafeRun prog (fun _ => False) (fun _ => False) (fun _ => False)
+            (fun st => ∀ tr', onStop tr' st) s0⌝) := by
+    have he := ((((((((hexec.trans (BI.forall_elim (DiscreteVal.mk onStop))).trans
+      (BI.forall_elim [s0])).trans (BI.forall_elim false)).trans
+      (BI.forall_elim [])).trans (BI.forall_elim (none : Option Nat))).trans
+      (BI.forall_elim (none : Option Nat))).trans (BI.forall_elim false)).trans
+      (BI.forall_elim s0))
+    exact (pure_sep_intro_l ⟨hrun, hpc⟩ he).trans (BI.sep_symm.trans (BI.wand_elim .rfl))
+  have h3 :
+      iprop((StateInterp s0 ∗ StopTraceEffInterp onStop [s0] false [] none none false) ∗
+        ((ownFrag (fragMemPool s0.mem frozenDom) ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F)) ⊢
+        ⌜SafeRun prog (fun _ => False) (fun _ => False) (fun _ => False) donePred s0⌝ := by
+    refine ((BI.sep_symm.trans ((BI.sep_mono h1 .rfl).trans (BI.wand_elim .rfl))).trans bupd_pure_elim).trans
+      (BI.pure_mono fun h => ?_)
+    have heq : (fun st => ∀ tr', onStop tr' st) = donePred :=
+      funext fun _ => propext ⟨fun hf => hf [], fun hd _ => hd⟩
+    exact heq ▸ h
+  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hregs_pre, hrel_pre, rfl, hP_pre⟩ := hpre
+  have hrel_pre_fr : X86MachineRel s0 (f_pre • groundPhysFrag h_frame.phys) :=
+    x86MachineRel_op_groundPhys hrel_pre hm_frame.1 hd.1
+  have hrel_cpu_pre_fr : X86MachineRel s0 (fragCpu s0.cpu • (f_pre • groundPhysFrag h_frame.phys)) :=
+    x86MachineRel_op_cpu hrel_pre_fr
+  have hregs_cpu_pre_fr : (fragCpu s0.cpu • (f_pre • groundPhysFrag h_frame.phys)).regs = none := by
+    change (none : Option (Excl (DiscreteVal X86Regs))) •
+      (f_pre.regs • (none : Option (Excl (DiscreteVal X86Regs)))) = none
+    rw [hregs_pre]; rfl
+  have hrel_regs_cpu_pre_fr :
+      X86MachineRel s0 (fragRegs (X86Regs.ofState s0) • (fragCpu s0.cpu • (f_pre • groundPhysFrag h_frame.phys))) :=
+    x86MachineRel_op_regs hregs_cpu_pre_fr hrel_cpu_pre_fr
+  let f0 : X86MachineFrag :=
+    fragMemPool s0.mem frozenDom •
+      (fragRegs (X86Regs.ofState s0) • (fragCpu s0.cpu • (f_pre • groundPhysFrag h_frame.phys)))
+  have hrel0 : X86MachineRel s0 f0 :=
+    x86MachineRel_op_frozenMemPool hrel_regs_cpu_pre_fr hfrozen
+  let g0 : GhostUR := g_pre • groundGhostUR h_frame hm_frame.2
+  have hg0 : ✓{0} g0 :=
+    ghostUR_validN_op_groundGhost hvg_pre hm_frame.2 hd.2.1 hd.2.2.1 hd.2.2.2
+  let x0 : X86WorldUR :=
+    (ORA.op (authState s0) (◯V f0),
+      (ORA.op (AtomSep.authStopTraceEffCore onStop [s0] false [] false none none false)
+        (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop), g0))
+  have hv0 : ✓{0} x0 := by
+    refine ⟨(View.auth_one_op_frag_validN_iff (R := X86WorldViewRel) (n := 0)).mpr ⟨hva, hsig, hrel0⟩,
+      ?_, hg0⟩
+    refine (View.auth_one_op_frag_validN_iff
+      (R := StopTraceViewRelCore X86.State X86.X86DivW) (n := 0)).mpr
+      ⟨?_, (fun _ h => nomatch h), (fun _ _ h => nomatch h), AtomSep.EffFragCore.isErasedOnly_unit⟩
+    intro ag hag; injection hag with heq; subst heq; exact .rfl
+  let wSI : X86WorldUR :=
+    (authState s0, (AtomSep.authStopTraceEffCore onStop [s0] false [] false none none false,
+      (UORA.unit : GhostUR)))
+  let wPool : X86WorldUR := fragWorld (fragMemPool s0.mem frozenDom)
+  let wRegs : X86WorldUR := fragWorld (fragRegs (X86Regs.ofState s0))
+  let wCpu : X86WorldUR := fragWorld (fragCpu s0.cpu)
+  let wPre : X86WorldUR := (◯V f_pre, ((UORA.unit : X86StopTraceUR), g_pre))
+  let wStop : X86WorldUR := stopTraceWorld (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop)
+  let wFr : X86WorldUR := groundWorld h_frame hm_frame.2
+  have hx0_eq : x0 = ORA.op wSI (ORA.op (ORA.op wPool (ORA.op wRegs (ORA.op wCpu wPre)))
+      (ORA.op wStop wFr)) := by
+    refine Prod.ext ?_ (Prod.ext ?_ ?_)
+    · change ORA.op (authState s0) (◯V f0) =
+        ORA.op (authState s0) (ORA.op (ORA.op (◯V (fragMemPool s0.mem frozenDom))
+          (ORA.op (◯V (fragRegs (X86Regs.ofState s0))) (ORA.op (◯V (fragCpu s0.cpu)) (◯V f_pre))))
+          (ORA.op (UORA.unit : X86MachineUR) (◯V (groundPhysFrag h_frame.phys))))
+      rw [UORA.unit_left_id]
+      dsimp only [f0]; congr 1
+      change ORA.op (◯V (fragMemPool s0.mem frozenDom) : X86MachineUR)
+          (ORA.op (◯V (fragRegs (X86Regs.ofState s0)) : X86MachineUR)
+            (ORA.op (◯V (fragCpu s0.cpu) : X86MachineUR)
+              (ORA.op (◯V f_pre : X86MachineUR) (◯V (groundPhysFrag h_frame.phys))))) = _
+      ac_rfl
+    · change ORA.op (AtomSep.authStopTraceEffCore onStop [s0] false [] false none none false)
+          (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop) =
+        ORA.op (AtomSep.authStopTraceEffCore onStop [s0] false [] false none none false)
+          (ORA.op (ORA.op (UORA.unit : X86StopTraceUR) (ORA.op (UORA.unit : X86StopTraceUR)
+            (ORA.op (UORA.unit : X86StopTraceUR) (UORA.unit : X86StopTraceUR))))
+            (ORA.op (AtomSep.fragStopTraceCore (DivW := X86.X86DivW) onStop) (UORA.unit : X86StopTraceUR)))
+      simp only [UORA.unit_left_id, ucmra_unit_right_id]
+    · change ORA.op g_pre (groundGhostUR h_frame hm_frame.2) =
+        ORA.op (UORA.unit : GhostUR) (ORA.op (ORA.op (UORA.unit : GhostUR) (ORA.op (UORA.unit : GhostUR)
+          (ORA.op (UORA.unit : GhostUR) g_pre)))
+          (ORA.op (UORA.unit : GhostUR) (groundGhostUR h_frame hm_frame.2)))
+      simp only [UORA.unit_left_id]
+  have hsat0 :
+      iprop((StateInterp s0 ∗ StopTraceEffInterp onStop [s0] false [] none none false) ∗
+        ((ownFrag (fragMemPool s0.mem frozenDom) ∗ ownFrag (fragRegs (X86Regs.ofState s0)) ∗
+          ownFrag (fragCpu s0.cpu) ∗ P_pre) ∗ F)) 0 ⟨x0, hv0⟩ := by
+    refine ⟨wSI, ORA.op (ORA.op wPool (ORA.op wRegs (ORA.op wCpu wPre))) (ORA.op wStop wFr),
+      IncOrd.incN_ordN ⟨UORA.unit, OFE.Dist.of_eq (hx0_eq.trans ucmra_unit_right_id.symm)⟩, ?_, ?_⟩
+    · refine ⟨(authState s0, ((UORA.unit : X86StopTraceUR), (UORA.unit : GhostUR))),
+        stopTraceWorld (AtomSep.authStopTraceEffCore onStop [s0] false [] false none none false),
+        IncOrd.incN_ordN ⟨UORA.unit, OFE.Dist.of_eq ?_⟩, ORA.ordN_refl _, ORA.ordN_refl _⟩
+      change wSI = _
+      rw [ucmra_unit_right_id]
+      exact Prod.ext ucmra_unit_right_id.symm (Prod.ext UORA.unit_left_id.symm UORA.unit_left_id.symm)
+    · refine ⟨ORA.op wPool (ORA.op wRegs (ORA.op wCpu wPre)), ORA.op wStop wFr,
+        ORA.ordN_refl _, ?_, ?_⟩
+      · refine ⟨wPool, ORA.op wRegs (ORA.op wCpu wPre), ORA.ordN_refl _, ORA.ordN_refl _,
+          ⟨wRegs, ORA.op wCpu wPre, ORA.ordN_refl _, ORA.ordN_refl _,
+            ⟨wCpu, wPre, ORA.ordN_refl _, ORA.ordN_refl _, hP_pre⟩⟩⟩
+      · exact ⟨wStop, wFr, ORA.ordN_refl _, ORA.ordN_refl _, ORA.ordN_refl _⟩
+  exact (h3 0 ⟨x0, hv0⟩ hsat0).to_stepReaches_stop
 
 end X86.GroundBridge

@@ -271,7 +271,7 @@ theorem musl_crt_elfRunsTo_at (g : VaGranularity)
     {phdrVaddr : BitVec 64} {phnum : Nat} {phdrBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop}
     {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     {mainSpec : ProcessInputs → AbiSpec}
     {R_main : ProcessInputs → SepProp}
     {outBytes errBytes : ProcessInputs → List (BitVec 8)}
@@ -383,7 +383,7 @@ theorem musl_crt_elfRunsTo
     {phdrVaddr : BitVec 64} {phnum : Nat} {phdrBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop}
     {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     {mainSpec : ProcessInputs → AbiSpec}
     {R_main : ProcessInputs → SepProp}
     {outBytes errBytes : ProcessInputs → List (BitVec 8)}
@@ -452,7 +452,7 @@ theorem musl_crt_elfRunsTo_brk
     {phdrVaddr : BitVec 64} {phnum : Nat} {phdrBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop}
     {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     {mainSpec : ProcessInputs → AbiSpec}
     {R_main : ProcessInputs → SepProp}
     {outBytes errBytes : ProcessInputs → List (BitVec 8)}

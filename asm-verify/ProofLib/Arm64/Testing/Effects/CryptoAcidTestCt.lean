@@ -646,10 +646,11 @@ private theorem chacha20Qr_reachesEffAt {onExit : ProcessOutcome → List Effect
       (rbA rbB : MachineRegs) (nextPc : BitVec 64)
       (heval : evalPureInstr? (arm64TextBase + BitVec.ofNat 64 (fnOff + idx)) inst rbA = some (nextPc, rbB))
       (hpure : isCtPureNoEff inst = true) (hdit : ∀ s : State, (execInstPure inst s).dit = s.dit)
+      (hcpu : instrSupportedBy .baseline inst = true)
       (ct : List Effect) =>
     step_pure_ct_unbounded_ctx (onExit := onExit) (dq := dqDit) (ct0 := ct)
       hclen (by rw [hlenEq]; omega) rfl (align4_textOff _ (by omega))
-      (qr_word_slice hbody idx w hidxB hw) hdec heval hpure hdit
+      (qr_word_slice hbody idx w hidxB hw) hdec heval hpure hdit hcpu
   -- Steps 2..12: pure ARX operations
   let rb3 := setQrRegs rb (a1.zeroExtend 64) (b.zeroExtend 64) (d.zeroExtend 64) (c.zeroExtend 64)
   let rb4 := setQrRegs rb (a1.zeroExtend 64) (b.zeroExtend 64) ((d ^^^ a1).zeroExtend 64) (c.zeroExtend 64)
@@ -665,50 +666,50 @@ private theorem chacha20Qr_reachesEffAt {onExit : ProcessOutcome → List Effect
   have hs2 := stepP 0x08 (by decide) (by decide) _ (by decide) _ dec_qr_08 rb2 rb3
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x0c))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb2, rb3, setQrRegs, trunc32_zext64, a1, BitVec.add_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs3 := stepP 0x0c (by decide) (by decide) _ (by decide) _ dec_qr_0c rb3 rb4
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x10))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb3, rb4, setQrRegs, trunc32_zext64, trunc32_xor_zext64])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs4 := stepP 0x10 (by decide) (by decide) _ (by decide) _ dec_qr_10 rb4 rb5
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x14))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb4, rb5, setQrRegs, trunc32_zext64,
           extr32_shr_eq_rotl32 _ 16 (by decide), d1])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs5 := stepP 0x14 (by decide) (by decide) _ (by decide) _ dec_qr_14 rb5 rb6
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x18))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb5, rb6, setQrRegs, trunc32_zext64, c1, BitVec.add_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs6 := stepP 0x18 (by decide) (by decide) _ (by decide) _ dec_qr_18 rb6 rb7
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x1c))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb6, rb7, setQrRegs, trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs7 := stepP 0x1c (by decide) (by decide) _ (by decide) _ dec_qr_1c rb7 rb8
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x20))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb7, rb8, setQrRegs, trunc32_zext64,
           extr32_shr_eq_rotl32 _ 20 (by decide), b1])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs8 := stepP 0x20 (by decide) (by decide) _ (by decide) _ dec_qr_08 rb8 rb9
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x24))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb8, rb9, setQrRegs, trunc32_zext64, a2, BitVec.add_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs9 := stepP 0x24 (by decide) (by decide) _ (by decide) _ dec_qr_24 rb9 rb10
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x28))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb9, rb10, setQrRegs, trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs10 := stepP 0x28 (by decide) (by decide) _ (by decide) _ dec_qr_28 rb10 rb11
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x2c))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb10, rb11, setQrRegs, trunc32_zext64,
           extr32_shr_eq_rotl32 _ 24 (by decide), d2])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs11 := stepP 0x2c (by decide) (by decide) _ (by decide) _ dec_qr_14 rb11 rb12
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x30))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb11, rb12, setQrRegs, trunc32_zext64, c2, BitVec.add_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   have hs12 := stepP 0x30 (by decide) (by decide) _ (by decide) _ dec_qr_18 rb12 rb13
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x34))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb12, rb13, setQrRegs, trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   -- Step 13: `stp w11, w10, [x0, #8]`
   have hs13 : ∀ ct, ReachesEffAt onExit (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x34))
       (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn ct ∗
@@ -729,7 +730,7 @@ private theorem chacha20Qr_reachesEffAt {onExit : ProcessOutcome → List Effect
     (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x3c))
     (by eff_eval_gpr; rw [pc_add_off]; simp only [rb13, rbEnd, setQrRegs, trunc32_zext64,
           extr32_shr_eq_rotl32 _ 25 (by decide), b2])
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   -- Step 15: `stp w8, w9, [x0]`
   have hs15 : ∀ ct, ReachesEffAt onExit (arm64TextBase + BitVec.ofNat 64 (fnOff + 0x3c))
       (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn ct ∗
@@ -747,7 +748,7 @@ private theorem chacha20Qr_reachesEffAt {onExit : ProcessOutcome → List Effect
   -- Step 16: `ret`
   have hs16 := stepP 0x40 (by decide) (by decide) _ (by decide) _ dec_qr_40 rbEnd rbEnd rb.x30
     (by eff_eval_gpr; rfl)
-    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide))
+    (by decide) (execInstPure_dit_of_isPureAluBranch (by decide)) rfl
   rw [hpts_in, hpts_out]
   let P_hi0 := ptsTo (stPtr + 8#64) .full (leBytes32 c ++ leBytes32 d)
   let P_lo0 := ptsTo stPtr .full (leBytes32 a ++ leBytes32 b)
@@ -1037,7 +1038,7 @@ private theorem chacha20QrEnc_total {syms} (ditPol : DitPolicy) (entry : BitVec 
       ⟨mkElfRwMem_userVa [(stPtr, 16)] (by intro r hm; cases hm with | head => exact hvl.1 | tail _ h => cases h),
        by decide, by decide, rfl, rfl, rfl, mkElfRwMem_elfCodeLoaded _⟩)
     (hmkRegs_lr := fun _ _ _ _ => rfl)
-    (hbase_pre := fun _ stPtr _ _ _ _ s _ hvl _ => by
+    (hbase_pre := fun _ stPtr _ _ _ _ _ s _ hvl _ => by
       have hbound : stPtr.toNat + (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2).length ≤ 2 ^ 64 := by
         have h1 := hvl.1
         have hlim : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
@@ -1166,7 +1167,8 @@ private theorem chacha20QrTrace_noSvc_noStxr {m : Memory} {fnOff : Nat} {stPtr :
     noSvcEffects (chacha20QrTrace fnOff stPtr) ∧
     (∀ pc0, Effect.pc pc0 ∈ chacha20QrTrace fnOff stPtr →
       isRxWord m pc0 = true ∧
-      ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+      ∀ inst, fetchMemStatic m pc0 = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
   have hlenEq : arm64TextBytes.length = arm64TextLen := arm64TextBytes_len
   refine ⟨by intro e he; simp only [chacha20QrTrace, List.mem_cons, List.not_mem_nil, or_false] at he
              rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -1175,10 +1177,11 @@ private theorem chacha20QrTrace_noSvc_noStxr {m : Memory} {fnOff : Nat} {stPtr :
   have hcheck : ∀ (idx : Nat) (w : BitVec 32) (inst : Instr),
       idx % 4 = 0 → idx + 4 ≤ 0x44 →
       (qrBodyBytes.drop idx).take 4 = leBytes32 w →
-      Arm64.decode w = some inst → isStxrInstr inst = false →
+      Arm64.decode w = some inst →
+      isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false →
       isRxWord m (arm64TextBase + BitVec.ofNat 64 (fnOff + idx)) = true ∧
       ∀ inst', fetchMemStatic m (arm64TextBase + BitVec.ofNat 64 (fnOff + idx)) = some inst' →
-        isStxrInstr inst' = false := fun idx w inst hi4 hiB hw hdec hns => by
+        isStxrInstr inst' = false ∧ isFpsrWriteInstr inst' = false := fun idx w inst hi4 hiB hw hdec hns => by
     refine ⟨codeBytesLoaded_isRxWord hcode (by rw [hlenEq]; omega), fun inst' hf => ?_⟩
     have hf' := codeBytesLoaded_fetchMemStatic hcode (by rw [hlenEq]; omega)
       (align4_textOff _ (by omega)) (qr_word_slice hbody idx w hiB hw)
@@ -1186,23 +1189,23 @@ private theorem chacha20QrTrace_noSvc_noStxr {m : Memory} {fnOff : Nat} {stPtr :
   simp only [chacha20QrTrace, List.mem_cons, List.not_mem_nil, or_false, false_or, reduceCtorEq] at hmem
   rcases hmem with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
     (injection h with h; subst h)
-  · exact hcheck 0x00 _ _ (by decide) (by decide) (by decide) dec_qr_00 rfl
-  · exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_qr_04 rfl
-  · exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_qr_08 rfl
-  · exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_qr_0c rfl
-  · exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_qr_10 rfl
-  · exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_qr_14 rfl
-  · exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_qr_18 rfl
-  · exact hcheck 0x1c _ _ (by decide) (by decide) (by decide) dec_qr_1c rfl
-  · exact hcheck 0x20 _ _ (by decide) (by decide) (by decide) dec_qr_08 rfl
-  · exact hcheck 0x24 _ _ (by decide) (by decide) (by decide) dec_qr_24 rfl
-  · exact hcheck 0x28 _ _ (by decide) (by decide) (by decide) dec_qr_28 rfl
-  · exact hcheck 0x2c _ _ (by decide) (by decide) (by decide) dec_qr_14 rfl
-  · exact hcheck 0x30 _ _ (by decide) (by decide) (by decide) dec_qr_18 rfl
-  · exact hcheck 0x34 _ _ (by decide) (by decide) (by decide) dec_qr_34 rfl
-  · exact hcheck 0x38 _ _ (by decide) (by decide) (by decide) dec_qr_38 rfl
-  · exact hcheck 0x3c _ _ (by decide) (by decide) (by decide) dec_qr_3c rfl
-  · exact hcheck 0x40 _ _ (by decide) (by decide) (by decide) dec_qr_40 rfl
+  · exact hcheck 0x00 _ _ (by decide) (by decide) (by decide) dec_qr_00 ⟨rfl, rfl⟩
+  · exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_qr_04 ⟨rfl, rfl⟩
+  · exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_qr_08 ⟨rfl, rfl⟩
+  · exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_qr_0c ⟨rfl, rfl⟩
+  · exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_qr_10 ⟨rfl, rfl⟩
+  · exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_qr_14 ⟨rfl, rfl⟩
+  · exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_qr_18 ⟨rfl, rfl⟩
+  · exact hcheck 0x1c _ _ (by decide) (by decide) (by decide) dec_qr_1c ⟨rfl, rfl⟩
+  · exact hcheck 0x20 _ _ (by decide) (by decide) (by decide) dec_qr_08 ⟨rfl, rfl⟩
+  · exact hcheck 0x24 _ _ (by decide) (by decide) (by decide) dec_qr_24 ⟨rfl, rfl⟩
+  · exact hcheck 0x28 _ _ (by decide) (by decide) (by decide) dec_qr_28 ⟨rfl, rfl⟩
+  · exact hcheck 0x2c _ _ (by decide) (by decide) (by decide) dec_qr_14 ⟨rfl, rfl⟩
+  · exact hcheck 0x30 _ _ (by decide) (by decide) (by decide) dec_qr_18 ⟨rfl, rfl⟩
+  · exact hcheck 0x34 _ _ (by decide) (by decide) (by decide) dec_qr_34 ⟨rfl, rfl⟩
+  · exact hcheck 0x38 _ _ (by decide) (by decide) (by decide) dec_qr_38 ⟨rfl, rfl⟩
+  · exact hcheck 0x3c _ _ (by decide) (by decide) (by decide) dec_qr_3c ⟨rfl, rfl⟩
+  · exact hcheck 0x40 _ _ (by decide) (by decide) (by decide) dec_qr_40 ⟨rfl, rfl⟩
 
 /-- End-to-end strict `Specs.Dsl.ComputesCT (.armFeatDit .callerEnabled) .noSyscalls` on real
     Clang `-O2` compiled `chacha20_quarter_round` (`0x201120`, 17 instructions). -/
@@ -1231,7 +1234,7 @@ private theorem chacha20_quarter_round_elf_computesCt {syms} :
   rcases hpre_dsl with ⟨_, h_buf, _, rfl, ⟨rfl, hx0⟩, hhbuf⟩
   have hpre_eq : Specs.Dsl.Heap.empty.union h_buf = h_buf := by cases h_buf; rfl
   rw [hpre_eq]
-  have hdit : s0.dit = true := hentry.2.2.1
+  have hdit : s0.dit = true := hentry.2.2.1.1
   have hcode := elfCodeLoaded_to_textLoaded hentry.2.2.2.2.1
   have ⟨_, hnoStxr⟩ := chacha20QrTrace_noSvc_noStxr (stPtr := stPtr) hcode (by decide) (by decide) arm64Text_qr_at_00
   let out := chacha20QuarterRound s.1 s.2.1 s.2.2.1 s.2.2.2
@@ -1289,6 +1292,91 @@ theorem chacha20_quarter_round_elfLib_computesCt :
       hparse cryptoAcidArm64_sym_qr cryptoAcidArm64_hasRx
       (by decide) (by decide) (by decide) (chacha20_quarter_round_elf_computesCt (syms := syms))
 
+private theorem modelStepReaches_prepend_pc_selfEnabled {done1 done2 : State → List Effect → Prop}
+    {pc0 : BitVec 64} {s : State} {tr : List Effect}
+    (h : ModelStepReaches (.armFeatDit .callerEnabled) .noSyscalls () done1 s tr)
+    (himp : ∀ sf tr', done1 sf tr' → done2 sf (.pc pc0 :: tr')) :
+    ModelStepReaches (.armFeatDit .selfEnabled) .noSyscalls () done2 s (.pc pc0 :: tr) := by
+  induction h with
+  | here hd => exact .here (himp _ _ hd)
+  | @step s tr hrun hprog _ ih =>
+    refine .step hrun hprog fun s' hs' => ?_
+    have heff : (.pc pc0 :: tr) ++
+          LeakageModel.stepEffects (.armFeatDit .selfEnabled) EnvModel.noSyscalls.prog s s' =
+        .pc pc0 :: (tr ++
+          LeakageModel.stepEffects (.armFeatDit .callerEnabled) EnvModel.noSyscalls.prog s s') := rfl
+    rw [heff]
+    exact ih s' hs'
+
+/-- Lift a `callerEnabled` `subroutine_ct_with` proof at `entry + 4` across a leading
+    `MSR DIT, #1` at `entry` into `.armFeatDit .selfEnabled`. -/
+private theorem subroutine_ct_selfEnabled_of_msrDit1_prefix {Layout Pub : Type} {Sec : Pub → Type}
+    {codeLoaded : Memory → Prop} {entry : BitVec 64}
+    {validLayout : BitVec 64 → Layout → Pub → Prop} {spec : Spec (Layout × Sigma Sec)}
+    (hRxMsr : ∀ m, codeLoaded m → isRxWord m entry = true)
+    (hFetchMsr : ∀ m, codeLoaded m → fetchMemStatic m entry = some (.msrDitImm 1#4))
+    (hPreDit : ∀ x s0, spec.pre x (s0.setDit true).advancePC = spec.pre x s0)
+    (hPostDit : ∀ x s0 sf, spec.post x (s0.setDit true).advancePC sf = spec.post x s0 sf)
+    (hPanicDit : ∀ x s0 sf, spec.onPanic x (s0.setDit true).advancePC sf = spec.onPanic x s0 sf)
+    (hExitDit : ∀ x c s0 sf, spec.onExit x c (s0.setDit true).advancePC sf = spec.onExit x c s0 sf)
+    (hOomDit : ∀ x s0 sf, spec.onOom x (s0.setDit true).advancePC sf = spec.onOom x s0 sf)
+    (hTail : subroutine_ct_with (.armFeatDit .callerEnabled) .noSyscalls .sysvPreserveTpidr
+      codeLoaded (entry + 4#64) validLayout spec WellFormedEntry) :
+    subroutine_ct_with (.armFeatDit .selfEnabled) .noSyscalls .sysvPreserveTpidr
+      codeLoaded entry validLayout spec WellFormedEntry := by
+  intro () _ cenv () loc p hvl
+  obtain ⟨tailTrace, exitEnv, exitStatus, hBody⟩ :=
+    hTail () trivial { cenv with dit := true } () loc p hvl
+  refine ⟨.pc entry :: tailTrace, exitEnv, exitStatus, fun s R s0 hentry _ hpre => ?_⟩
+  rcases hentry with ⟨⟨hpc, hrun, hsp, hmov⟩, hcenv, ⟨_, hcpuVal, hcpuDit⟩, hwf, hcode, hic⟩
+  have hic0 := codeIcacheSynced_word_of_isRxWord hic hRxMsr
+  have hfetch : Program.noSyscalls.fetchState s0 = some (.msrDitImm 1#4) := by
+    have h1 := fetchState_eq_of_keepsFrozen_rx_word (prog := Program.noSyscalls) (m0 := s0.mem)
+      (fun _ _ => rfl) (by simpa [hpc] using hic0) (by simpa [hpc] using hRxMsr s0.mem hcode)
+    rw [h1, hpc]
+    exact hFetchMsr s0.mem hcode
+  let s1 : State := (s0.setDit true).advancePC
+  have hstep1 : Step Program.noSyscalls s0 s1 :=
+    Step.exec hrun hfetch (by decide)
+      (by simp [execInst, hmov, execInstCore, execInstPure, hcpuDit, ExecResult.Rel, s1])
+  have hOk1 : CtEntryOk (.armFeatDit .callerEnabled) codeLoaded (entry + 4#64)
+      WellFormedEntry { cenv with dit := true } s1 := by
+    refine ⟨⟨by simp [s1, CpuState.advancePC, CpuState.setDit, hpc], hrun, hsp, hmov⟩,
+      by cases hcenv; rfl, ⟨rfl, hcpuVal, hcpuDit⟩, hwf, hcode, hic⟩
+  have hpre1 : s1.mem ⊨ spec.pre (loc, ⟨p, s⟩) s1 ∗ R := by
+    change s0.mem ⊨ spec.pre (loc, ⟨p, s⟩) (s0.setDit true).advancePC ∗ R
+    rw [hPreDit]; exact hpre
+  have htailRun := hBody s R s1 hOk1 rfl hpre1
+  refine .step hrun ⟨s1, hstep1⟩ fun s' hs' => ?_
+  have hs'_eq : s' = s1 := by
+    cases hs' with
+    | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
+    | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+    | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; cases hf
+    | exec _ hf _ hrel =>
+      rw [hfetch] at hf; injection hf with hi; subst hi
+      simpa [execInst, hmov, execInstCore, execInstPure, hcpuDit, ExecResult.Rel, s1] using hrel
+  subst hs'_eq
+  have heff0 : [] ++ LeakageModel.stepEffects (.armFeatDit .selfEnabled) EnvModel.noSyscalls.prog s0 s1 =
+      [.pc entry] := by
+    rw [show EnvModel.noSyscalls.prog = Program.noSyscalls from rfl, List.nil_append,
+      LeakageModel.stepEffects, stepEffects, hfetch, hpc]
+    simp [instEffects, instEffectsBase, nonDitDataVals, hcpuDit]
+  rw [heff0]
+  refine modelStepReaches_prepend_pc_selfEnabled htailRun fun sf tr' ⟨hout, hst, hexit, htr⟩ => ?_
+  refine ⟨?_, hst, ?_, ?_⟩
+  · rcases hout with ⟨hret, hcc, hpost⟩ | ⟨hpan, hpp⟩ | ⟨c, hex, hpe⟩ | ⟨hoom, hpo⟩
+    · exact .inl ⟨hret, hcc, by simpa [s1, hPostDit] using hpost⟩
+    · exact .inr (.inl ⟨hpan, by simpa [s1, hPanicDit] using hpp⟩)
+    · exact .inr (.inr (.inl ⟨c, hex, by simpa [s1, hExitDit] using hpe⟩))
+    · exact .inr (.inr (.inr ⟨hoom, by simpa [s1, hOomDit] using hpo⟩))
+  · intro hret
+    have hx := hexit hret
+    exact ⟨fun _ => hx.1, hx.2⟩
+  · simp only [ctTrace?, List.mapM_cons, ctEffect?]
+    change (ctTrace? tr').bind (fun t => some (.pc entry :: t)) = _
+    rw [htr]; rfl
+
 /-- End-to-end strict `Specs.Dsl.ComputesCT (.armFeatDit .selfEnabled) .noSyscalls` on real
     Clang `-O2` compiled `chacha20_qr_self_dit` (`0x201204`: `MSR DIT, #1` + 17-insn quarter round). -/
 private theorem chacha20_qr_self_dit_elf_computesCt {syms} :
@@ -1297,106 +1385,89 @@ private theorem chacha20_qr_self_dit_elf_computesCt {syms} :
       0x201204#64
       (fun _ s => chacha20QuarterRound s.1 s.2.1 s.2.2.1 s.2.2.2)
       chacha20QrEnc := by
-  refine computesCt_of_reachesEff_dit .selfEnabled .noSyscalls
-    (pureMemEnvRefines_ofProgram Program.noSyscalls) .sysvPreserveTpidr _ 0x201204#64 _ chacha20QrEnc
-    (frozenDom := addrRangeDom arm64TextBase arm64TextBytes.length)
-    (ctx := codeAt arm64TextBase arm64TextBytes)
-    (chacha20QrEnc_total .selfEnabled 0x201204#64)
-    (fun _ h => h)
-    (fun m hm => codeBytesLoaded_frozen (elfCodeLoaded_to_textLoaded hm))
-    (fun m hm => codeBytesLoaded_to_codeAt arm64TextBytes_len_le (elfCodeLoaded_to_textLoaded hm))
-    ?_
-  intro _ _ cenv _ stPtr _ _
-  let fullTrace : List Effect := .pc 0x201204#64 :: chacha20QrTrace 0xe8 stPtr
-  refine ⟨fullTrace, true, (fun _ => rfl), (fun _ _ => rfl),
-    (fun _ e he => by
-      simp only [fullTrace, chacha20QrTrace, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl), ?_⟩
-  intro s s0 h_pre hentry _ hpre_dsl _
-  rcases hpre_dsl with ⟨_, h_buf, _, rfl, ⟨rfl, hx0⟩, hhbuf⟩
-  have hpre_eq : Specs.Dsl.Heap.empty.union h_buf = h_buf := by cases h_buf; rfl
-  rw [hpre_eq]
-  have hcode := elfCodeLoaded_to_textLoaded hentry.2.2.2.2.1
-  have ⟨_, hnoStxr_qr⟩ := chacha20QrTrace_noSvc_noStxr (stPtr := stPtr) hcode (by decide) (by decide) arm64Text_qr_at_e8
-  have hnoStxr : ∀ pc0, Effect.pc pc0 ∈ fullTrace →
-      isRxWord s0.mem pc0 = true ∧
-      ∀ inst, fetchMemStatic s0.mem pc0 = some inst → isStxrInstr inst = false := by
-    intro pc0 hpc0
-    rcases List.mem_cons.mp hpc0 with h | h
-    · injection h with h; subst h
-      have hrx := codeBytesLoaded_isRxWord (off := 0xe4) hcode (by rw [arm64TextBytes_len]; decide)
-      have hf := codeBytesLoaded_fetchMemStatic (off := 0xe4) (w := 0xd503415f#32) hcode
-        (by rw [arm64TextBytes_len]; decide) (by decide) arm64Text_selfDit_msr
-      refine ⟨by simpa [arm64TextBase] using hrx, fun inst hfi => ?_⟩
-      have hf' : fetchMemStatic s0.mem 0x201204#64 = some (.msrDitImm 1#4) := by
-        simpa [arm64TextBase, dec_msr_dit1] using hf
-      rw [hf'] at hfi; injection hfi with hi; subst hi; rfl
-    · exact hnoStxr_qr pc0 h
-  let out := chacha20QuarterRound s.1 s.2.1 s.2.2.1 s.2.2.2
-  have hmsr := step_msr_dit_ct_unbounded_ctx (onExit := fun _ _ => False)
-    (off := 0xe4) (w := 0xd503415f#32) (imm4 := 1#4) (oldDit := s0.dit) (ct0 := [])
-    arm64TextBytes_len_le (by rw [arm64TextBytes_len]; decide) rfl
-    (align4_textOff 0xe4 (by decide)) arm64Text_selfDit_msr dec_msr_dit1
-  obtain ⟨rb', hcs, hx18, hqr⟩ := chacha20Qr_reachesEffAt (onExit := fun _ _ => False)
-    0xe8 (by decide) (by decide) arm64Text_qr_at_e8 (MachineRegs.ofState s0) stPtr
-    s.1 s.2.1 s.2.2.1 s.2.2.2 hx0 .full [.pc 0x201204#64]
-  have hcomb : ReachesEffAt (fun _ _ => False) 0x201204#64
-      (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗
-        ditOwn .full s0.dit ∗ regsOwn (MachineRegs.ofState s0) ∗
-        ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2))
-      (MachineRegs.ofState s0).x30
-      (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn fullTrace ∗
-        ditOwn .full true ∗ regsOwn rb' ∗
-        ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2)) := by
-    have hmsr' : ReachesEffAt (fun _ _ => False) 0x201204#64
-        (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗
-          ditOwn .full s0.dit)
-        0x201208#64
-        (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [.pc 0x201204#64] ∗
-          ditOwn .full true) := by
-      simpa [arm64TextBase, List.nil_append] using hmsr
-    have hqr' : ReachesEffAt (fun _ _ => False) 0x201208#64
-        (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [.pc 0x201204#64] ∗
-          ditOwn .full true ∗ regsOwn (MachineRegs.ofState s0) ∗
-          ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2))
-        (MachineRegs.ofState s0).x30
-        (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn fullTrace ∗
-          ditOwn .full true ∗ regsOwn rb' ∗
-          ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2)) := by
-      dsimp only [out, chacha20QuarterRound]
-      simpa [arm64TextBase, fullTrace] using hqr
-    exact ReachesEffAt.bind
-      (ReachesEffAt.conseq (by sep_perm)
-        (ReachesEffAt.frame (regsOwn (MachineRegs.ofState s0) ∗
-          ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2)) hmsr')
-        (by sep_perm))
-      hqr'
-  have hexact : GroundHoldsExactBupd (toGroundHeap h_buf)
-      (ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2)) :=
-    dsl_pointsToBytes_to_exact (by rw [pack4u32_len]; decide) hhbuf
-  refine ⟨.full, Or.inl rfl, hnoStxr,
-    ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2),
-    fun _ _ => ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2),
-    fun _ _ => inferInstance, hexact, ?_, ?_⟩
-  · refine ReachesEff.conseq (by sep_perm) hcomb fun pc' => ?_
-    refine pure_sepConj_elim_left fun hpc' => ?_
-    refine Entails.trans ?_ (sepExists_intro _ rb')
-    refine pure_sepConj_intro_left ⟨hpc', hcs, fun h => nomatch h⟩ ?_
-    refine Entails.trans (by sep_perm :
-      (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗
-        ctTraceOwn fullTrace ∗ ditOwn .full true ∗
-        regsOwn rb' ∗ ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2)) ⊢
-      (codeAt arm64TextBase arm64TextBytes ∗
-        (regsOwn rb' ∗ ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2) ∗
-          (ctUnboundedCtx ∗ ctTraceOwn fullTrace ∗ ditOwn .full true))))
-      (sepConj_elim_right _ _)
-  · intro sf h_post _ _ _ _ _ _ hpost_at
-    have hbuf_emp : GroundHoldsAt sf h_post
-        (ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2) ∗ AtomSep.emp) :=
-      hpost_at.entails (by rw [sepConj_emp]; exact Entails.refl _)
-    obtain ⟨h_dsl, h_rem, _, hsub, hdsl_pts, _⟩ := peel_ptsTo_full_to_pointsToBytes hbuf_emp
-    exact ⟨h_dsl, GroundHeap.sub_trans (gh_sub_union_left (toGroundHeap h_dsl) h_rem) hsub, hdsl_pts⟩
+  refine ⟨chacha20QrEnc_total .selfEnabled 0x201204#64, ?_⟩
+  have hSub : ∀ (codeLoaded : Memory → Prop),
+      (∀ m, codeLoaded m → CodeBytesLoaded arm64TextBase arm64TextBytes m) →
+      subroutine_ct_with (.armFeatDit .selfEnabled) .noSyscalls .sysvPreserveTpidr
+        codeLoaded 0x201204#64 chacha20QrEnc.validLayout
+        (chacha20QrEnc.toSpec (fun _ s => chacha20QuarterRound s.1 s.2.1 s.2.2.1 s.2.2.2))
+        WellFormedEntry := by
+    intro codeLoaded hText
+    refine subroutine_ct_selfEnabled_of_msrDit1_prefix
+      (fun m hm => by
+        have hcode := hText m hm
+        simpa [arm64TextBase] using codeBytesLoaded_isRxWord (off := 0xe4) hcode (by rw [arm64TextBytes_len]; decide))
+      (fun m hm => by
+        have hcode := hText m hm
+        have hf := codeBytesLoaded_fetchMemStatic (off := 0xe4) (w := 0xd503415f#32) hcode
+          (by rw [arm64TextBytes_len]; decide) (by decide) arm64Text_selfDit_msr
+        simpa [arm64TextBase, dec_msr_dit1] using hf)
+      (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) ?_
+    refine subroutine_ct_with_of_reachesEff_dit .callerEnabled .noSyscalls
+      (pureMemEnvRefines_ofProgram Program.noSyscalls) .sysvPreserveTpidr
+      codeLoaded (0x201204#64 + 4#64) _ _
+      (frozenDom := addrRangeDom arm64TextBase arm64TextBytes.length)
+      (ctx := codeAt arm64TextBase arm64TextBytes)
+      (fun _ h => h)
+      (fun m hm => codeBytesLoaded_frozen (hText m hm))
+      (fun m hm => codeBytesLoaded_to_codeAt arm64TextBytes_len_le (hText m hm))
+      ?_
+    intro _ _ cenv _ stPtr _ _
+    refine ⟨chacha20QrTrace 0xe8 stPtr, true, (fun _ => rfl), (fun h _ => by cases h),
+      (fun _ e he => by
+        simp only [chacha20QrTrace, List.mem_cons, List.not_mem_nil, or_false] at he
+        rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl), ?_⟩
+    intro s s0 h_pre hentry _ hpre_dsl _
+    rcases hpre_dsl with ⟨_, h_buf, _, rfl, ⟨rfl, hx0⟩, hhbuf⟩
+    have hpre_eq : Specs.Dsl.Heap.empty.union h_buf = h_buf := by cases h_buf; rfl
+    rw [hpre_eq]
+    have hdit : s0.dit = true := hentry.2.2.1.1
+    have hcode := hText s0.mem hentry.2.2.2.2.1
+    have ⟨_, hnoStxr⟩ := chacha20QrTrace_noSvc_noStxr (stPtr := stPtr) hcode (by decide) (by decide) arm64Text_qr_at_e8
+    let out := chacha20QuarterRound s.1 s.2.1 s.2.2.1 s.2.2.2
+    obtain ⟨rb', hcs, hx18, hqr⟩ := chacha20Qr_reachesEffAt (onExit := fun _ _ => False)
+      0xe8 (by decide) (by decide) arm64Text_qr_at_e8 (MachineRegs.ofState s0) stPtr
+      s.1 s.2.1 s.2.2.1 s.2.2.2 hx0 .discarded []
+    have hexact : GroundHoldsExactBupd (toGroundHeap h_buf)
+        (ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2)) :=
+      dsl_pointsToBytes_to_exact (by rw [pack4u32_len]; decide) hhbuf
+    refine ⟨.discarded, Or.inr rfl, hnoStxr,
+      ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2),
+      fun _ _ => ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2),
+      fun _ _ => inferInstance, hexact, ?_, ?_⟩
+    · rw [hdit]
+      have hqr' : ReachesEff (fun _ _ => False) (0x201204#64 + 4#64)
+          (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗
+            ditOwn .discarded true ∗ regsOwn (MachineRegs.ofState s0) ∗
+            ptsTo stPtr .full (pack4u32 s.1 s.2.1 s.2.2.1 s.2.2.2))
+          (fun pc' => ⌜pc' = (MachineRegs.ofState s0).x30⌝ ∗
+            codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗
+            ctTraceOwn (chacha20QrTrace 0xe8 stPtr) ∗ ditOwn .discarded true ∗
+            regsOwn rb' ∗ ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2)) := by
+        dsimp only [out, chacha20QuarterRound]
+        have hpc_eq : arm64TextBase + BitVec.ofNat 64 0xe8 = 0x201204#64 + 4#64 := rfl
+        rw [hpc_eq, List.nil_append] at hqr
+        exact hqr
+      refine ReachesEff.conseq (by sep_perm) hqr' fun pc' => ?_
+      refine pure_sepConj_elim_left fun hpc' => ?_
+      refine Entails.trans ?_ (sepExists_intro _ rb')
+      refine pure_sepConj_intro_left ⟨hpc', hcs, fun h => nomatch h⟩ ?_
+      refine Entails.trans (by sep_perm :
+        (codeAt arm64TextBase arm64TextBytes ∗ ctUnboundedCtx ∗
+          ctTraceOwn (chacha20QrTrace 0xe8 stPtr) ∗ ditOwn .discarded true ∗
+          regsOwn rb' ∗ ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2)) ⊢
+        (codeAt arm64TextBase arm64TextBytes ∗
+          (regsOwn rb' ∗ ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2) ∗
+            (ctUnboundedCtx ∗ ctTraceOwn (chacha20QrTrace 0xe8 stPtr) ∗ ditOwn .discarded true))))
+        (sepConj_elim_right _ _)
+    · intro sf h_post _ _ _ _ _ _ hpost_at
+      have hbuf_emp : GroundHoldsAt sf h_post
+          (ptsTo stPtr .full (pack4u32 out.1 out.2.1 out.2.2.1 out.2.2.2) ∗ AtomSep.emp) :=
+        hpost_at.entails (by rw [sepConj_emp]; exact Entails.refl _)
+      obtain ⟨h_dsl, h_rem, _, hsub, hdsl_pts, _⟩ := peel_ptsTo_full_to_pointsToBytes hbuf_emp
+      exact ⟨h_dsl, GroundHeap.sub_trans (gh_sub_union_left (toGroundHeap h_dsl) h_rem) hsub, hdsl_pts⟩
+  exact hSub _ (fun _ hm => elfCodeLoaded_to_textLoaded hm)
 
 /-- Whole-ELF `ElfLib.computesCt` certificate for Clang `-O2` compiled `chacha20_qr_self_dit`. -/
 theorem chacha20_qr_self_dit_elfLib_computesCt :
@@ -2097,15 +2168,17 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
     noSvcEffects (xorLoopTrace fnOff outPtr inPtr ksPtr len) ∧
     (∀ pc0, Effect.pc pc0 ∈ xorLoopTrace fnOff outPtr inPtr ksPtr len →
       isRxWord m pc0 = true ∧
-      ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+      ∀ inst, fetchMemStatic m pc0 = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
   have hlenEq : arm64TextBytes.length = arm64TextLen := arm64TextBytes_len
   have hcheck : ∀ (idx : Nat) (w : BitVec 32) (inst : Instr),
       idx % 4 = 0 → idx + 4 ≤ 0x1c →
       (xorLoopBytes.drop idx).take 4 = leBytes32 w →
-      Arm64.decode w = some inst → isStxrInstr inst = false →
+      Arm64.decode w = some inst →
+      isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false →
       isRxWord m (arm64TextBase + BitVec.ofNat 64 (fnOff + idx)) = true ∧
       ∀ inst', fetchMemStatic m (arm64TextBase + BitVec.ofNat 64 (fnOff + idx)) = some inst' →
-        isStxrInstr inst' = false := fun idx w inst hi4 hiB hw hdec hns => by
+        isStxrInstr inst' = false ∧ isFpsrWriteInstr inst' = false := fun idx w inst hi4 hiB hw hdec hns => by
     refine ⟨codeBytesLoaded_isRxWord hcode (by rw [hlenEq]; omega), fun inst' hf => ?_⟩
     have hf' := codeBytesLoaded_fetchMemStatic hcode (by rw [hlenEq]; omega)
       (align4_textOff _ (by omega)) (xorLoop_word_slice hbody idx w hiB hw)
@@ -2114,7 +2187,8 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
       noSvcEffects (xorInnerTrace fnOff o i k n) ∧
       (∀ pc0, Effect.pc pc0 ∈ xorInnerTrace fnOff o i k n →
         isRxWord m pc0 = true ∧
-        ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+        ∀ inst, fetchMemStatic m pc0 = some inst →
+          isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
     intro n
     induction n with
     | zero => intro o i k; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
@@ -2129,12 +2203,12 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
         · intro pc0 hmem
           simp only [xorInnerTrace, List.mem_cons, List.not_mem_nil, or_false, false_or, reduceCtorEq] at hmem
           rcases hmem with h | h | h | h | h | h <;> (injection h with h; subst h)
-          · exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_xor_ldrb1 rfl
-          · exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_xor_subs rfl
-          · exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_xor_ldrb2 rfl
-          · exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_xor_eor rfl
-          · exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_xor_strb rfl
-          · exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_xor_bne rfl
+          · exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_xor_ldrb1 ⟨rfl, rfl⟩
+          · exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_xor_subs ⟨rfl, rfl⟩
+          · exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_xor_ldrb2 ⟨rfl, rfl⟩
+          · exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_xor_eor ⟨rfl, rfl⟩
+          · exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_xor_strb ⟨rfl, rfl⟩
+          · exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_xor_bne ⟨rfl, rfl⟩
       | succ m1 =>
         obtain ⟨ih1, ih2⟩ := ih (o + 1#64) (i + 1#64) (k + 1#64)
         refine ⟨?_, ?_⟩
@@ -2146,12 +2220,12 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
           simp only [xorInnerTrace, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
             false_or, reduceCtorEq] at hmem
           rcases hmem with (h | h | h | h | h | h) | htail
-          · injection h with h; subst h; exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_xor_ldrb1 rfl
-          · injection h with h; subst h; exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_xor_subs rfl
-          · injection h with h; subst h; exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_xor_ldrb2 rfl
-          · injection h with h; subst h; exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_xor_eor rfl
-          · injection h with h; subst h; exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_xor_strb rfl
-          · injection h with h; subst h; exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_xor_bne rfl
+          · injection h with h; subst h; exact hcheck 0x04 _ _ (by decide) (by decide) (by decide) dec_xor_ldrb1 ⟨rfl, rfl⟩
+          · injection h with h; subst h; exact hcheck 0x08 _ _ (by decide) (by decide) (by decide) dec_xor_subs ⟨rfl, rfl⟩
+          · injection h with h; subst h; exact hcheck 0x0c _ _ (by decide) (by decide) (by decide) dec_xor_ldrb2 ⟨rfl, rfl⟩
+          · injection h with h; subst h; exact hcheck 0x10 _ _ (by decide) (by decide) (by decide) dec_xor_eor ⟨rfl, rfl⟩
+          · injection h with h; subst h; exact hcheck 0x14 _ _ (by decide) (by decide) (by decide) dec_xor_strb ⟨rfl, rfl⟩
+          · injection h with h; subst h; exact hcheck 0x18 _ _ (by decide) (by decide) (by decide) dec_xor_bne ⟨rfl, rfl⟩
           · exact ih2 pc0 htail
   cases len with
   | zero =>
@@ -2160,7 +2234,7 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
       fun pc0 hmem => ?_⟩
     simp only [xorLoopTrace, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq] at hmem
     injection hmem with h; subst h
-    simpa using hcheck 0 _ _ (by decide) (by decide) (by decide) dec_xor_cbz rfl
+    simpa using hcheck 0 _ _ (by decide) (by decide) (by decide) dec_xor_cbz ⟨rfl, rfl⟩
   | succ n =>
     obtain ⟨h1, h2⟩ := hinner (n + 1) outPtr inPtr ksPtr
     refine ⟨by intro e he
@@ -2174,7 +2248,7 @@ private theorem xorLoopTrace_noSvc_noStxr {m : Memory} {fnOff : Nat}
       reduceCtorEq] at hmem
     rcases hmem with h | ht
     · injection h with h; subst h
-      simpa using hcheck 0 _ _ (by decide) (by decide) (by decide) dec_xor_cbz rfl
+      simpa using hcheck 0 _ _ (by decide) (by decide) (by decide) dec_xor_cbz ⟨rfl, rfl⟩
     · exact h2 pc0 ht
 
 /-- Public stream length (`len < 2 ^ 32`, supporting buffers up to 4 GiB). -/
@@ -2323,7 +2397,7 @@ private theorem chacha20XorEnc_total {syms} :
             · exact hvl.2.2.1),
        by decide, by decide, rfl, rfl, rfl, mkElfRwMem_elfCodeLoaded _⟩)
     (hmkRegs_lr := fun _ _ _ _ => rfl)
-    (hbase_pre := fun _ loc p _ _ _ s _ hvl _ => by
+    (hbase_pre := fun _ loc p _ _ _ _ s _ hvl _ => by
       let rs := [(loc.outPtr, p.val), (loc.inPtr, p.val), (loc.ksPtr, p.val)]
       obtain ⟨h0, hh0, _, _, _, hm0⟩ := mkElfRwMem_sat_zeroBufSep rs rs (fun _ h => h)
         (by intro r hr
@@ -2436,13 +2510,14 @@ private theorem chacha20_xor_stream_elf_computesCt {syms} :
     · exact hno e h
     · rfl
   · intro s s0 h_pre hentry _ hpre_dsl _
-    have hdit : s0.dit = true := hentry.2.2.1
+    have hdit : s0.dit = true := hentry.2.2.1.1
     have hcode := elfCodeLoaded_to_textLoaded hentry.2.2.2.2.1
     have ⟨_, hnoStxr_loop⟩ := xorLoopTrace_noSvc_noStxr (outPtr := loc.outPtr) (inPtr := loc.inPtr)
       (ksPtr := loc.ksPtr) (len := p.val) hcode (by decide) (by decide) arm64Text_xorLoop_at_44
     have hnoStxr : ∀ pc0, Effect.pc pc0 ∈ fullTrace →
         isRxWord s0.mem pc0 = true ∧
-        ∀ inst, fetchMemStatic s0.mem pc0 = some inst → isStxrInstr inst = false := by
+        ∀ inst, fetchMemStatic s0.mem pc0 = some inst →
+          isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by
       intro pc0 hmem
       simp only [fullTrace, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
       rcases hmem with h | h
@@ -2455,7 +2530,7 @@ private theorem chacha20_xor_stream_elf_computesCt {syms} :
         have hf' := codeBytesLoaded_fetchMemStatic (off := 0x60) hcode
           (by rw [arm64TextBytes_len]; decide) (align4_textOff 0x60 (by decide)) arm64Text_xor_ret
         rw [dec_qr_40] at hf'
-        rw [hf'] at hf; injection hf with hi; subst hi; rfl
+        rw [hf'] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     rcases hpre_dsl with ⟨_, h_bufs, _, rfl, ⟨rfl, hx0, hx1, hx2, hx3⟩,
       ⟨h_out, h_inks, hd_oi, rfl, hh_out, ⟨h_in, h_ks, hd_ik, rfl, hh_in, hh_ks⟩⟩⟩
     rw [dsl_heap_union_empty_left]
@@ -3244,7 +3319,7 @@ private theorem aeadOpenEnc_total {syms} :
             · exact hvl.2.2.2.2.1),
        by decide, by decide, rfl, rfl, rfl, mkElfRwMem_elfCodeLoaded _⟩)
     (hmkRegs_lr := fun _ _ _ _ => rfl)
-    (hbase_pre := fun _ loc p _ _ _ s _ hvl _ => by
+    (hbase_pre := fun _ loc p _ _ _ _ s _ hvl _ => by
       let rs := [(loc.outPtr, p.val), (loc.ctPtr, p.val), (loc.ksPtr, p.val),
         (loc.tagPtr, 16), (loc.expPtr, 16)]
       obtain ⟨h0, hh0, _, _, _, hm0⟩ := mkElfRwMem_sat_zeroBufSep rs rs (fun _ h => h)
@@ -3325,14 +3400,16 @@ private theorem aead_check_word {m : Memory} (hcode : CodeBytesLoaded arm64TextB
     (halign : off % 4 = 0) (hoff : off + 4 ≤ arm64TextLen)
     (haddr : pc0 = arm64TextBase + BitVec.ofNat 64 off)
     (hbytes : (arm64TextBytes.drop off).take 4 = leBytes32 w)
-    (hdec : Arm64.decode w = some inst) (hns : isStxrInstr inst = false) :
+    (hdec : Arm64.decode w = some inst) (hns : isStxrInstr inst = false)
+    (hnf : isFpsrWriteInstr inst = false := by rfl) :
     isRxWord m pc0 = true ∧
-    ∀ inst', fetchMemStatic m pc0 = some inst' → isStxrInstr inst' = false := by
+    ∀ inst', fetchMemStatic m pc0 = some inst' →
+      isStxrInstr inst' = false ∧ isFpsrWriteInstr inst' = false := by
   subst haddr
   refine ⟨codeBytesLoaded_isRxWord (off := off) hcode (by rw [arm64TextBytes_len]; omega), fun inst' hf => ?_⟩
   have hf' := codeBytesLoaded_fetchMemStatic (off := off) hcode (by rw [arm64TextBytes_len]; omega)
     (align4_textOff off halign) hbytes
-  rw [hf', hdec] at hf; injection hf with hi; subst hi; exact hns
+  rw [hf', hdec] at hf; injection hf with hi; subst hi; exact ⟨hns, hnf⟩
 
 private theorem aeadPhase1Trace_props {m : Memory} (hcode : CodeBytesLoaded arm64TextBase arm64TextBytes m)
     (tagPtr expPtr : BitVec 64) :
@@ -3340,13 +3417,15 @@ private theorem aeadPhase1Trace_props {m : Memory} (hcode : CodeBytesLoaded arm6
     noSvcEffects (aeadPhase1Trace tagPtr expPtr) ∧
     (∀ pc0, Effect.pc pc0 ∈ aeadPhase1Trace tagPtr expPtr →
       isRxWord m pc0 = true ∧
-      ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+      ∀ inst, fetchMemStatic m pc0 = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
   have hloop : ∀ n idx,
       traceAvoidsSites [(0x2011a8#64, .branch false)] (aeadTagLoopTrace tagPtr expPtr idx n) ∧
       noSvcEffects (aeadTagLoopTrace tagPtr expPtr idx n) ∧
       (∀ pc0, Effect.pc pc0 ∈ aeadTagLoopTrace tagPtr expPtr idx n →
         isRxWord m pc0 = true ∧
-        ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+        ∀ inst, fetchMemStatic m pc0 = some inst →
+          isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
     intro n; induction n with
     | zero => intro _; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩
     | succ m0 ih =>
@@ -3506,11 +3585,13 @@ private theorem aeadRejectTrace_noSvc_noStxr {m : Memory}
     noSvcEffects (aeadRejectTrace outPtr len) ∧
     (∀ pc0, Effect.pc pc0 ∈ aeadRejectTrace outPtr len →
       isRxWord m pc0 = true ∧
-      ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+      ∀ inst, fetchMemStatic m pc0 = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
   have hinner : ∀ n o, noSvcEffects (aeadZeroInnerTrace o n) ∧
       (∀ pc0, Effect.pc pc0 ∈ aeadZeroInnerTrace o n →
         isRxWord m pc0 = true ∧
-        ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+        ∀ inst, fetchMemStatic m pc0 = some inst →
+          isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
     intro n; induction n with
     | zero => intro _; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
     | succ m0 ih =>
@@ -3583,7 +3664,8 @@ private theorem aeadAcceptTrace_noSvc_noStxr {m : Memory}
     noSvcEffects (aeadAcceptTrace outPtr ctPtr ksPtr len) ∧
     (∀ pc0, Effect.pc pc0 ∈ aeadAcceptTrace outPtr ctPtr ksPtr len →
       isRxWord m pc0 = true ∧
-      ∀ inst, fetchMemStatic m pc0 = some inst → isStxrInstr inst = false) := by
+      ∀ inst, fetchMemStatic m pc0 = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) := by
   obtain ⟨hnoSvcL, hnoStxrL⟩ := xorLoopTrace_noSvc_noStxr (outPtr := outPtr) (inPtr := ctPtr)
     (ksPtr := ksPtr) (len := len) hcode (by decide) (by decide) arm64Text_xorLoop_at_a4
   refine ⟨?_, ?_⟩
@@ -3735,7 +3817,7 @@ private theorem aead_open_elf_computesCtDeclass {syms} :
     ?_ ?_
   · -- Phase 1: `0x201184..0x2011a4` → cut at `0x2011a8`
     intro cenv loc p _ s s0 h_pre hentry hpre_dsl _
-    have hdit0 : s0.dit = true := hentry.2.2.1
+    have hdit0 : s0.dit = true := hentry.2.2.1.1
     have hcode := elfCodeLoaded_to_textLoaded hentry.2.2.2.2.1
     have hlenEq : arm64TextBytes.length = arm64TextLen := arm64TextBytes_len
     obtain ⟨_, hnoSvc1, hnoStxr1⟩ := aeadPhase1Trace_props hcode loc.tagPtr loc.expPtr
@@ -3839,7 +3921,7 @@ private theorem aead_open_elf_computesCtDeclass {syms} :
             (ctUnboundedCtx ∗ ctTraceOwn (aeadPhase1Trace loc.tagPtr loc.expPtr) ∗
               ditOwn .discarded true))))
         (sepConj_elim_right _ _)
-    · intro s1 h1 _ _ _ hPreg1 hkf1 hRmid1
+    · intro s1 h1 _ _ _ hPreg1 hkf1 hmov1 hRmid1
       have hcode1 : CodeBytesLoaded arm64TextBase arm64TextBytes s1.mem :=
         codeBytesLoaded_of_atomKeepsFrozen hkf1 hcode
       have hfetch_cut : Program.noSyscalls.fetchMem s1.mem 0x2011a8#64 =
@@ -3885,7 +3967,7 @@ private theorem aead_open_elf_computesCtDeclass {syms} :
         (by rw [s.ksBs.property]; omega) (by rw [s.tag.property]; decide)
         (by rw [s.expTag.property]; decide) hRmid1
       exact ⟨⟨.cbz .W32 false (.gpr 8#5) 0x1c#64, decide (s.tag.val = s.expTag.val), 0x1c#64,
-        hfetch_cut, by simp [condBranchInfo?, hact_eq], by simp⟩,
+        hfetch_cut, by simp [condBranchInfo?, hmov1, hact_eq], by simp⟩,
         hPreg1.1, hPreg1.2.1, hPreg1.2.2.1, hPreg1.2.2.2.1, hPreg1.2.2.2.2.1,
         hPreg1.2.2.2.2.2.1, hPreg1.2.2.2.2.2.2.1, toGroundHeap h_dsl_mid, hsub_mid, hex_mid⟩
   · -- Phase 2: post-cut accept (`b = true`, `0x2011c4..0x2011e4`) and reject (`b = false`, `0x2011ac..0x2011c0`)
@@ -3905,8 +3987,14 @@ private theorem aead_open_elf_computesCtDeclass {syms} :
       rw [dec_aead_cbz_w8] at hf
       exact hf
     rw [hfetch_cut] at hfetch1; injection hfetch1 with hinst; subst hinst
-    simp only [condBranchInfo?] at hinfo1
-    injection hinfo1 with hp_info; rcases Prod.mk.inj hp_info with ⟨_, h_off⟩; subst h_off
+    have h_off : offset = 0x1c#64 := by
+      unfold condBranchInfo? at hinfo1
+      cases hmp1 : s1.sve.pendingMovprfx with
+      | some _ => simp [hmp1] at hinfo1
+      | none =>
+        simp only [hmp1, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hinfo1
+        injection hinfo1 with hp_info; exact (Prod.mk.inj hp_info).2.symm
+    subst h_off
     refine ⟨by simp [forcedBranchEffects, hpc1, hdit1, ctTrace?, ctEffect?], ?_⟩
     let P_mid : AtomSep.SepProp :=
       ptsTo loc.outPtr .full s.out0.val ∗ ptsTo loc.ctPtr .full s.ctBs.val ∗
@@ -4436,7 +4524,7 @@ private theorem allocQrEnc_total {syms} :
       ((RegFile.empty.write 30#5 cenv.lr).write 0#5 loc.outPtr).write 1#5 loc.inPtr)
     (mkVRegs := fun _ _ _ _ => VRegFile.empty)
     (mkPatches := fun loc _ s => [(loc.outPtr, s.out0.val), (loc.inPtr, pack4u32 s.a s.b s.c s.d)])
-    (hbase_inv := fun _ loc _ _ _ _ _ hvl _ =>
+    (hbase_inv := fun _ loc _ _ _ _ _ _ hvl _ =>
       ⟨⟨⟨mkElfRwMem_userVa [(loc.outPtr, 16), (loc.inPtr, 16)]
           (by intro r hm; simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
               rcases hm with rfl | rfl
@@ -4447,7 +4535,7 @@ private theorem allocQrEnc_total {syms} :
         mkElfRwMem_exists_free_4k loc.outPtr loc.inPtr hvl.1 hvl.2.1⟩,
        mkElfRwMem_elfCodeLoaded _⟩)
     (hmkRegs_lr := fun _ _ _ _ => rfl)
-    (hbase_pre := fun _ loc _ _ _ _ s _ hvl _ => by
+    (hbase_pre := fun _ loc _ _ _ _ _ s _ hvl _ => by
       let rs := [(loc.outPtr, 16), (loc.inPtr, 16)]
       obtain ⟨h0, hh0, _, _, _, hm0⟩ := mkElfRwMem_sat_zeroBufSep rs rs (fun _ h => h)
         (by intro r hr; simp only [rs, List.mem_cons, List.not_mem_nil, or_false] at hr
@@ -4515,7 +4603,8 @@ private theorem alloc_of_reachesEff_ctUnbounded
     (hnoSvc : ∀ e ∈ ctDelta, match e with | .svcObs _ _ => False | .syscall _ => False | _ => True)
     (hnoStxr : ∀ p, Effect.pc p ∈ ctDelta →
       isRxWord s0.mem p = true ∧
-      ∀ inst, fetchMemStatic s0.mem p = some inst → isStxrInstr inst = false) :
+      ∀ inst, fetchMemStatic s0.mem p = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false) :
     AllocCtExec (.armFeatDit .callerEnabled) oracle s0 h_fr pc vm ct true P
       (fun pc' vm' ct' dit' sf h_post =>
         pc' = nextPc ∧
@@ -4691,6 +4780,7 @@ private theorem afterMmapAnon_4k_notFrozen {vm : AllocVmPub} {base : BitVec 64}
     have hdata' : vm.toOs.rlimitDataExceeded 4096 = false := hdata
     have hphys' : 4096 ≤ vm.toOs.physMemAvail := hphys
     simp only [show (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false by decide,
+      show (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false by decide,
       Bool.false_eq_true, ↓reduceIte, Nat.sub_zero, Nat.add_zero, show (0 : Nat) < 4096 by decide,
       decide_true, Bool.true_and, has', hdata', Bool.or_self, hphys', Bool.not_true]
     rfl
@@ -4849,11 +4939,12 @@ private theorem allocQr_block3_reachesEffAt
       (hw : (arm64TextBytes.drop off).take 4 = leBytes32 w)
       (hdec : Arm64.decode w = some inst)
       (hev : evalPureInstr? (arm64TextBase + BitVec.ofNat 64 off) inst ra = some (nextPc, rb'))
-      (hct : isCtPureNoEff inst = true) (hbr : isPureAluBranch inst = true) =>
+      (hct : isCtPureNoEff inst = true) (hbr : isPureAluBranch inst = true)
+      (hcpu : instrSupportedBy .baseline inst = true) =>
     step_pure_ct_unbounded_ctx (onExit := fun _ _ => False) (off := off) (w := w)
       (nextPc := nextPc) (rb := ra) (rb' := rb') (dq := .discarded) (ct0 := ct)
       arm64TextBytes_len_le (by rw [hlenEq]; exact ho) rfl (align4_textOff off ha) hw hdec hev
-      hct (execInstPure_dit_of_isPureAluBranch hbr)
+      hct (execInstPure_dit_of_isPureAluBranch hbr) hcpu
   -- Split `ptsTo` buffers:
   -- 1. `base[0..16)` = `base[0..4) ∗ base[4..8) ∗ base[8..12) ∗ base[12..16)` (and also `base[0..16)` for final `stp`).
   have hbase_split : ptsTo base .full (List.replicate 16 (0#8 : BitVec 8)) =
@@ -4931,7 +5022,7 @@ private theorem allocQr_block3_reachesEffAt
   -- Step 3 (`0x15c`): `mov w1, #0x1000`
   have hs03 := mkPure 0x15c _ _ 0x201280#64 r1 r2
     [.pc 0x201274#64, .branch false, .pc 0x201278#64, .memRead inPtr 4]
-    (by decide) (by decide) arm64Text_alloc_15c dec_alloc_mov_w1_4k (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_15c dec_alloc_mov_w1_4k (by eff_eval_gpr; rfl) rfl rfl rfl
   -- Step 4 (`0x160`): `str w8, [x0]`
   have hs04 := step_mem_write_ct_unbounded_ctx (onExit := fun _ _ => False)
     (off := 0x160) (w := 0xb9000008#32) (nextPc := 0x201284#64)
@@ -4976,7 +5067,7 @@ private theorem allocQr_block3_reachesEffAt
      .pc 0x201280#64, .memWrite base 4, .pc 0x201284#64, .memRead (inPtr + 4#64) 4,
      .pc 0x201288#64, .memWrite (base + 4#64) 4]
     (by decide) (by decide) arm64Text_alloc_16c dec_alloc_add_w8
-    (by eff_eval_gpr; dsimp only [r4, r3, r2, r1]; simp only [trunc32_zext64, a1, BitVec.add_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r4, r3, r2, r1]; simp only [trunc32_zext64, a1, BitVec.add_comm]; rfl) rfl rfl rfl
   -- Step 8 (`0x170`): `ldr w12, [x10, #8]`
   have hs08 := step_mem_read_ct_unbounded_ctx (onExit := fun _ _ => False)
     (off := 0x170) (w := 0xb940094c#32) (nextPc := 0x201294#64)
@@ -5030,43 +5121,43 @@ private theorem allocQr_block3_reachesEffAt
      .pc 0x201298#64, .memRead (inPtr + 12#64) 4]
   have hs11 := mkPure 0x17c _ _ 0x2012a0#64 r6 r7 ct10
     (by decide) (by decide) arm64Text_alloc_17c dec_qr_0c
-    (by eff_eval_gpr; dsimp only [r7, r6, r5, r4, r3, r2, r1]; simp only [trunc32_zext64, trunc32_xor_zext64]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r7, r6, r5, r4, r3, r2, r1]; simp only [trunc32_zext64, trunc32_xor_zext64]; rfl) rfl rfl rfl
   have hs12 := mkPure 0x180 _ _ 0x2012a4#64 r7 r8 (ct10 ++ [.pc 0x20129c#64])
     (by decide) (by decide) arm64Text_alloc_180 dec_qr_10
-    (by eff_eval_gpr; dsimp only [r8, r7]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 16 (by decide), d1]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r8, r7]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 16 (by decide), d1]; rfl) rfl rfl rfl
   have hs13 := mkPure 0x184 _ _ 0x2012a8#64 r8 r9 (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64])
     (by decide) (by decide) arm64Text_alloc_184 dec_alloc_add_w12
-    (by eff_eval_gpr; dsimp only [r9, r8, r7, r6, r5]; simp only [trunc32_zext64, c1, BitVec.add_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r9, r8, r7, r6, r5]; simp only [trunc32_zext64, c1, BitVec.add_comm]; rfl) rfl rfl rfl
   have hs14 := mkPure 0x188 _ _ 0x2012ac#64 r9 r10 (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64])
     (by decide) (by decide) arm64Text_alloc_188 dec_alloc_eor_w11
-    (by eff_eval_gpr; dsimp only [r10, r9, r8, r7, r6, r5, r4, r3]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r10, r9, r8, r7, r6, r5, r4, r3]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl rfl
   have hs15 := mkPure 0x18c _ _ 0x2012b0#64 r10 r11
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64])
     (by decide) (by decide) arm64Text_alloc_18c dec_alloc_ror_w11_20
-    (by eff_eval_gpr; dsimp only [r11, r10]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 20 (by decide), b1]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r11, r10]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 20 (by decide), b1]; rfl) rfl rfl rfl
   have hs16 := mkPure 0x190 _ _ 0x2012b4#64 r11 r12
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64])
     (by decide) (by decide) arm64Text_alloc_190 dec_alloc_add_w8
-    (by eff_eval_gpr; dsimp only [r12, r11, r10, r9, r8, r7, r6, r5, r4]; simp only [trunc32_zext64, a2, BitVec.add_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r12, r11, r10, r9, r8, r7, r6, r5, r4]; simp only [trunc32_zext64, a2, BitVec.add_comm]; rfl) rfl rfl rfl
   have hs17 := mkPure 0x194 _ _ 0x2012b8#64 r12 r13
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64, .pc 0x2012b0#64])
     (by decide) (by decide) arm64Text_alloc_194 dec_qr_24
-    (by eff_eval_gpr; dsimp only [r13, r12, r11, r10, r9, r8]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r13, r12, r11, r10, r9, r8]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl rfl
   have hs18 := mkPure 0x198 _ _ 0x2012bc#64 r13 r14
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64,
               .pc 0x2012b0#64, .pc 0x2012b4#64])
     (by decide) (by decide) arm64Text_alloc_198 dec_qr_28
-    (by eff_eval_gpr; dsimp only [r14, r13]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 24 (by decide), d2]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r14, r13]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 24 (by decide), d2]; rfl) rfl rfl rfl
   have hs19 := mkPure 0x19c _ _ 0x2012c0#64 r14 r15
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64,
               .pc 0x2012b0#64, .pc 0x2012b4#64, .pc 0x2012b8#64])
     (by decide) (by decide) arm64Text_alloc_19c dec_alloc_add_w12
-    (by eff_eval_gpr; dsimp only [r15, r14, r13, r12, r11, r10, r9]; simp only [trunc32_zext64, c2, BitVec.add_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r15, r14, r13, r12, r11, r10, r9]; simp only [trunc32_zext64, c2, BitVec.add_comm]; rfl) rfl rfl rfl
   have hs20 := mkPure 0x1a0 _ _ 0x2012c4#64 r15 r16
     (ct10 ++ [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64,
               .pc 0x2012b0#64, .pc 0x2012b4#64, .pc 0x2012b8#64, .pc 0x2012bc#64])
     (by decide) (by decide) arm64Text_alloc_1a0 dec_alloc_eor_w11
-    (by eff_eval_gpr; dsimp only [r16, r15, r14, r13, r12, r11]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r16, r15, r14, r13, r12, r11]; simp only [trunc32_zext64, trunc32_xor_zext64, BitVec.xor_comm]; rfl) rfl rfl rfl
   let ct20 : List Effect := ct10 ++
     [.pc 0x20129c#64, .pc 0x2012a0#64, .pc 0x2012a4#64, .pc 0x2012a8#64, .pc 0x2012ac#64,
      .pc 0x2012b0#64, .pc 0x2012b4#64, .pc 0x2012b8#64, .pc 0x2012bc#64, .pc 0x2012c0#64]
@@ -5089,7 +5180,7 @@ private theorem allocQr_block3_reachesEffAt
   have hs22 := mkPure 0x1a8 _ _ 0x2012cc#64 r16 r17
     (ct20 ++ [.pc 0x2012c4#64, .memWrite (outPtr + 8#64) 4, .memWrite (outPtr + 12#64) 4])
     (by decide) (by decide) arm64Text_alloc_1a8 dec_alloc_ror_w10_25
-    (by eff_eval_gpr; dsimp only [r17, r16]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 25 (by decide), b2]; rfl) rfl rfl
+    (by eff_eval_gpr; dsimp only [r17, r16]; simp only [trunc32_zext64, extr32_shr_eq_rotl32 _ 25 (by decide), b2]; rfl) rfl rfl rfl
   -- Step 23 (`0x1ac`): `stp w8, w10, [x9]`
   have hs23 := step_mem_write_ct_unbounded_ctx (onExit := fun _ _ => False)
     (off := 0x1ac) (w := 0x29002928#32) (nextPc := 0x2012d0#64)
@@ -5110,7 +5201,7 @@ private theorem allocQr_block3_reachesEffAt
   have hs24 := mkPure 0x1b0 _ _ 0x2012d4#64 r17 r18
     (ct20 ++ [.pc 0x2012c4#64, .memWrite (outPtr + 8#64) 4, .memWrite (outPtr + 12#64) 4,
               .pc 0x2012c8#64, .pc 0x2012cc#64, .memWrite outPtr 4, .memWrite (outPtr + 4#64) 4])
-    (by decide) (by decide) arm64Text_alloc_1b0 dec_alloc_mov_w8_215 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_1b0 dec_alloc_mov_w8_215 (by eff_eval_gpr; rfl) rfl rfl rfl
   -- Step 25 (`0x1b4`): `stp xzr, xzr, [x0]` (zeroize scratch[0..16))
   have hs25 := step_mem_write_ct_unbounded_ctx (onExit := fun _ _ => False)
     (off := 0x1b4) (w := 0xa9007c1f#32) (nextPc := 0x2012d8#64)
@@ -5277,38 +5368,39 @@ private theorem allocQr_block1_reachesEffAt
       (hw : (arm64TextBytes.drop off).take 4 = leBytes32 w)
       (hdec : Arm64.decode w = some inst)
       (hev : evalPureInstr? (arm64TextBase + BitVec.ofNat 64 off) inst ra = some (nextPc, rb'))
-      (hct : isCtPureNoEff inst = true) (hbr : isPureAluBranch inst = true) =>
+      (hct : isCtPureNoEff inst = true) (hbr : isPureAluBranch inst = true)
+      (hcpu : instrSupportedBy .baseline inst = true) =>
     step_pure_ct_unbounded_ctx (onExit := fun _ _ => False) (off := off) (w := w)
       (nextPc := nextPc) (rb := ra) (rb' := rb') (dq := .discarded) (ct0 := ct)
       arm64TextBytes_len_le (by rw [hlenEq]; exact ho) rfl (align4_textOff off ha) hw hdec hev
-      hct (execInstPure_dit_of_isPureAluBranch hbr)
+      hct (execInstPure_dit_of_isPureAluBranch hbr) hcpu
   have h1 : 0#64 ||| rb0.x1 = inPtr := by rw [BitVec.zero_or, hx1]
   have s1 := mkP 0x12c _ _ 0x201250#64 rb0 p1 [] (by decide) (by decide)
-    arm64Text_alloc_12c dec_alloc_mov_x10_x1 (by eff_eval_gpr; rw [h1]; rfl) rfl rfl
+    arm64Text_alloc_12c dec_alloc_mov_x10_x1 (by eff_eval_gpr; rw [h1]; rfl) rfl rfl rfl
   have h2 : 0#64 ||| rb0.x0 = outPtr := by rw [BitVec.zero_or, hx0]
   have s2 := mkP 0x130 _ _ 0x201254#64 p1 p2 [.pc 0x20124c#64] (by decide) (by decide)
-    arm64Text_alloc_130 dec_alloc_mov_x9_x0 (by eff_eval_gpr; dsimp only [p2, p1]; rw [h2]; rfl) rfl rfl
+    arm64Text_alloc_130 dec_alloc_mov_x9_x0 (by eff_eval_gpr; dsimp only [p2, p1]; rw [h2]; rfl) rfl rfl rfl
   have s3 := mkP 0x134 _ _ 0x201258#64 p2 p3 [.pc 0x20124c#64, .pc 0x201250#64] (by decide) (by decide)
-    arm64Text_alloc_134 dec_aead_mov_x0_z (by eff_eval_gpr; rfl) rfl rfl
+    arm64Text_alloc_134 dec_aead_mov_x0_z (by eff_eval_gpr; rfl) rfl rfl rfl
   have s4 := mkP 0x138 _ _ 0x20125c#64 p3 p4 [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64]
-    (by decide) (by decide) arm64Text_alloc_138 dec_alloc_mov_w1_4k (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_138 dec_alloc_mov_w1_4k (by eff_eval_gpr; rfl) rfl rfl rfl
   have s5 := mkP 0x13c _ _ 0x201260#64 p4 p5
     [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64, .pc 0x201258#64]
-    (by decide) (by decide) arm64Text_alloc_13c dec_alloc_mov_w2_3 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_13c dec_alloc_mov_w2_3 (by eff_eval_gpr; rfl) rfl rfl rfl
   have s6 := mkP 0x140 _ _ 0x201264#64 p5 p6
     [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64, .pc 0x201258#64, .pc 0x20125c#64]
-    (by decide) (by decide) arm64Text_alloc_140 dec_alloc_mov_w3_22 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_140 dec_alloc_mov_w3_22 (by eff_eval_gpr; rfl) rfl rfl rfl
   have s7 := mkP 0x144 _ _ 0x201268#64 p6 p7
     [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64, .pc 0x201258#64, .pc 0x20125c#64, .pc 0x201260#64]
-    (by decide) (by decide) arm64Text_alloc_144 dec_alloc_mov_x4_m1 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_144 dec_alloc_mov_x4_m1 (by eff_eval_gpr; rfl) rfl rfl rfl
   have s8 := mkP 0x148 _ _ 0x20126c#64 p7 p8
     [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64, .pc 0x201258#64, .pc 0x20125c#64,
      .pc 0x201260#64, .pc 0x201264#64]
-    (by decide) (by decide) arm64Text_alloc_148 dec_alloc_mov_x5_0 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_148 dec_alloc_mov_x5_0 (by eff_eval_gpr; rfl) rfl rfl rfl
   have s9 := mkP 0x14c _ _ 0x201270#64 p8 p9
     [.pc 0x20124c#64, .pc 0x201250#64, .pc 0x201254#64, .pc 0x201258#64, .pc 0x20125c#64,
      .pc 0x201260#64, .pc 0x201264#64, .pc 0x201268#64]
-    (by decide) (by decide) arm64Text_alloc_14c dec_alloc_mov_w8_222 (by eff_eval_gpr; rfl) rfl rfl
+    (by decide) (by decide) arm64Text_alloc_14c dec_alloc_mov_w8_222 (by eff_eval_gpr; rfl) rfl rfl rfl
   have h12c : arm64TextBase + BitVec.ofNat 64 0x12c = 0x20124c#64 := rfl
   have h130 : arm64TextBase + BitVec.ofNat 64 0x130 = 0x201250#64 := rfl
   have h134 : arm64TextBase + BitVec.ofNat 64 0x134 = 0x201254#64 := rfl
@@ -5351,7 +5443,7 @@ private theorem chacha20_qr_alloc_scratch_elf_computesCt {syms} :
     (hExitDit := fun _ _ _ _ _ => rfl)
     ?_
   intro oracle horacle cenv envPub loc _ _ s R s0 h_pre h_fr hentry hpub hpre_dsl _ _ _
-  have hdit0 : s0.dit = true := hentry.2.2.1
+  have hdit0 : s0.dit = true := hentry.2.2.1.1
   have hcode := elfCodeLoaded_to_textLoaded hentry.2.2.2.2.1
   have hic0 : ∀ a, addrRangeDom arm64TextBase arm64TextBytes.length a = true → s0.icache a = .synced :=
     codeIcacheSynced_of_frozenDom
@@ -5376,7 +5468,8 @@ private theorem chacha20_qr_alloc_scratch_elf_computesCt {syms} :
   have hblk1_reaches := allocQr_block1_reachesEffAt rb0 loc.outPtr loc.inPtr hx0 hx1
   have hblk1_stxr : ∀ p, Effect.pc p ∈ allocQrBlock1Trace →
       isRxWord s0.mem p = true ∧
-      ∀ inst, fetchMemStatic s0.mem p = some inst → isStxrInstr inst = false := by
+      ∀ inst, fetchMemStatic s0.mem p = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by
     intro p hm
     simp only [allocQrBlock1Trace, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h | h | h | h | h | h | h | h <;> (injection h with h; subst h)
@@ -5503,7 +5596,8 @@ private theorem chacha20_qr_alloc_scratch_elf_computesCt {syms} :
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> trivial
   have hblk3_stxr : ∀ p, Effect.pc p ∈ allocQrBlock3Trace loc.outPtr loc.inPtr base →
       isRxWord s0.mem p = true ∧
-      ∀ inst, fetchMemStatic s0.mem p = some inst → isStxrInstr inst = false := by
+      ∀ inst, fetchMemStatic s0.mem p = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by
     intro p hm
     simp only [allocQrBlock3Trace, List.mem_cons, List.not_mem_nil, or_false, false_or, reduceCtorEq] at hm
     rcases hm with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
@@ -5693,7 +5787,8 @@ private theorem chacha20_qr_alloc_scratch_elf_computesCt {syms} :
     exact ReachesEffAt.conseq (by sep_perm) c (by simp only [List.cons_append, List.nil_append]; sep_perm)
   have hblk5_stxr : ∀ p, Effect.pc p ∈ [.pc 0x2012dc#64, .pc 0x2012e0#64] →
       isRxWord s0.mem p = true ∧
-      ∀ inst, fetchMemStatic s0.mem p = some inst → isStxrInstr inst = false := by
+      ∀ inst, fetchMemStatic s0.mem p = some inst →
+        isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by
     intro p hm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with h | h <;> (injection h with h; subst h)
@@ -5742,13 +5837,14 @@ private theorem chacha20_qr_alloc_scratch_elf_computesCt {syms} :
         ⟨hpc, hvm, by simpa [ctAfterMunmap, hx0_3, hx1_3] using hct, hdit, hrb, hh⟩)
   have hExec45 := AllocCtExec.bind_fixed hExec4_adapt hExec5
   refine AllocCtExec.conseq (fun _ _ _ _ h => h) hExec45
-    (fun pc' _ ct' dit' sf _ h_post _ ⟨hpc, _, hreg, hdit, hct, h_o5, hd5, hpost5, _⟩ => ?_)
+    (fun pc' _ ct' dit' sf _ h_post hinv' ⟨hpc, _, hreg, hdit, hct, h_o5, hd5, hpost5, _⟩ => ?_)
   have hcs04 : CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) := by
     rw [hreg]
     exact CalleeSavedPreserved.trans {} (CalleeSavedPreserved.trans hcs23 {})
   have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
     refine ⟨hcs04.sp_eq, hcs04.x19_eq, hcs04.x20_eq, hcs04.x21_eq, hcs04.x22_eq, hcs04.x23_eq,
-      hcs04.x24_eq, hcs04.x25_eq, hcs04.x26_eq, hcs04.x27_eq, hcs04.x28_eq, hcs04.x29_eq, ?_⟩
+      hcs04.x24_eq, hcs04.x25_eq, hcs04.x26_eq, hcs04.x27_eq, hcs04.x28_eq, hcs04.x29_eq, ?_,
+      hinv'.fpcr_eq.trans hentry.2.2.2.1.1.2.2.2.symm⟩
     dsimp only [Specs.Dsl.calleeSavedVRegs]
     exact Prod.ext hcs04.d8_eq (Prod.ext hcs04.d9_eq (Prod.ext hcs04.d10_eq (Prod.ext hcs04.d11_eq
       (Prod.ext hcs04.d12_eq (Prod.ext hcs04.d13_eq (Prod.ext hcs04.d14_eq hcs04.d15_eq))))))

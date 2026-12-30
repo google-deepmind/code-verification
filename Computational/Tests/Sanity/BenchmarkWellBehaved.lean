@@ -63,8 +63,9 @@ set_option autoImplicit false
 namespace Computational.Tests.Sanity.BenchmarkWellBehaved
 
 open OracleComp OracleSpec
-open Arm64 (Effect FsState Program State Step Steps StepReachesTrace)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome ProcessTerminatedOutcome bytesOfString)
+open Arm64 (Effect FsState Program State)
+open Arm64.Process (ElfImage MtState MtStep MtStepReachesTrace MtSteps MtStepU ProcessExitsWith
+  ProcessOutcome ProcessTerminatedOutcome Tid bytesOfString)
 open CryptoGames (Party)
 open CryptoGames.RFC7748 (x25519DecT x25519EncT)
 open SignalPqxdh (Setup)
@@ -82,22 +83,27 @@ open Computational.Tests.Sanity.PreAbortStdoutExfil (cliRun_eq_none_of_exitsWith
   not_outcomeMatchesProcess_of_abort_stdout_ne_nil processTerminatedOutcome_det
   stderrExfilExitedOutcome stderrExfilExitedOutcome_unmatched)
 
-private theorem step_status_running {prog : Program} {s s' : State}
-    (h : Step prog s s') : s.status = .Running := by
-  cases h <;> assumption
+private theorem mtStep_procStatus_running {prog : Program} {ms ms' : MtState} {tid : Tid}
+    (h : MtStep prog ms tid ms') : ms.procStatus = .Running := by
+  cases h <;> simp [MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
 
-private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+private theorem mtStepU_procStatus_running {prog : Program} {ms ms' : MtState}
+    (h : MtStepU prog ms ms') : ms.procStatus = .Running := by
+  obtain ⟨_, hs⟩ := h
+  exact mtStep_procStatus_running hs
+
+private theorem terminated_not_running {sf : MtState} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.procStatus ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp at hst <;> simp [hst]
 
 private theorem stepReachesTrace_exitsWith_spec {prog : Program}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {s0 sf : State} {pfx : List Effect} {out : ProcessOutcome}
-    (hreach : StepReachesTrace prog (fun sf tr =>
+    {s0 sf : MtState} {pfx : List Effect} {out : ProcessOutcome}
+    (hreach : MtStepReachesTrace prog (fun sf tr =>
       (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
-    (hsteps : Steps prog s0 sf)
+      (sf.procStatus = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : MtSteps prog s0 sf)
     (hterm : ProcessTerminatedOutcome sf out) :
     post out := by
   induction hreach with
@@ -105,23 +111,27 @@ private theorem stepReachesTrace_exitsWith_spec {prog : Program}
     rcases hdone with ⟨out', hterm', hp', _⟩ | ⟨_, hf⟩
     · cases hsteps with
       | refl _ => exact processTerminatedOutcome_det hterm hterm' ▸ hp'
-      | step h1 _ => exact absurd (step_status_running h1) (terminated_not_running hterm')
+      | step h1 _ => exact absurd (mtStepU_procStatus_running h1) (terminated_not_running hterm')
     · exact False.elim hf
   | step hrun _ _ ih =>
     cases hsteps with
     | refl _ => exact absurd hrun (terminated_not_running hterm)
-    | step h1 hrest => exact ih _ h1 hrest
+    | step h1 hrest =>
+      obtain ⟨tid, hs⟩ := h1
+      exact ih tid _ hs hrest
 
 private theorem outcomeMatchesProcess_of_cliRun_some_exitsWith {elf : ElfImage}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome} {o : Outcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hrun : cliRun elf i = some o) :
     OutcomeMatchesProcess o out := by
   unfold cliRun at hrun
   split_ifs at hrun with h
   have ho : Classical.choose h = o := Option.some.inj hrun
-  rcases Classical.choose_spec h with ⟨s0', hload', hreach⟩
+  rcases Classical.choose_spec h cpu hvalid hauxv with ⟨s0', hload', hreach⟩
   have hs0 : s0' = s0 := Except.ok.inj (hload'.symm.trans hload)
   subst hs0
   obtain ⟨sf, hsteps, htermOut⟩ := hexit
@@ -185,15 +195,17 @@ theorem preAbortStdoutExfil_refutes_concrete_guarantees {bytes : List (BitVec 8)
       realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
     (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
     ¬ ConcreteCliGuarantee bytes ∧
     ¬ CliSecureStandardModel bytes ∧
     ¬ CliSecureRandomOracleHkdf bytes := by
   have hNone : cliRun elf iBad = none :=
-    cliRun_eq_none_of_exitsWith_unmatched hload hexit
+    cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
       (not_outcomeMatchesProcess_of_abort_stdout_ne_nil hsig hstdout)
   refine refute_all_of_not_wellBehaved hParse fun hWB => ?_
   rcases hWB.gameTraceSilentAndTotal S ℓ qep A hSetup hℓ z hz with ⟨i, hi, hExc⟩ | hAll
@@ -211,14 +223,17 @@ theorem concreteBug17ExfilOutcome_refutes_concrete_guarantees {bytes : List (Bit
       realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
     (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {fs : FsState}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 (exfilProcessOutcome fs)) :
+    {cpu : Arm64.CpuProfile} {s0 : State} {fs : FsState}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) (exfilProcessOutcome fs)) :
     ¬ ConcreteCliGuarantee bytes ∧
     ¬ CliSecureStandardModel bytes ∧
     ¬ CliSecureRandomOracleHkdf bytes := by
   have hNone : cliRun elf iBad = none :=
-    cliRun_eq_none_of_exitsWith_unmatched hload hexit (exfilProcessOutcome_unmatched fs)
+    cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
+      (exfilProcessOutcome_unmatched fs)
   refine refute_all_of_not_wellBehaved hParse fun hWB => ?_
   rcases hWB.gameTraceSilentAndTotal S ℓ qep A hSetup hℓ z hz with ⟨i, hi, hExc⟩ | hAll
   · exact hNoExc i hi hExc
@@ -236,14 +251,17 @@ theorem stderrExfil_refutes_concrete_guarantees {bytes : List (BitVec 8)} {elf :
       realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
     (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {fs : FsState}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 (stderrExfilExitedOutcome fs)) :
+    {cpu : Arm64.CpuProfile} {s0 : State} {fs : FsState}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) (stderrExfilExitedOutcome fs)) :
     ¬ ConcreteCliGuarantee bytes ∧
     ¬ CliSecureStandardModel bytes ∧
     ¬ CliSecureRandomOracleHkdf bytes := by
   have hNone : cliRun elf iBad = none :=
-    cliRun_eq_none_of_exitsWith_unmatched hload hexit (stderrExfilExitedOutcome_unmatched fs)
+    cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
+      (stderrExfilExitedOutcome_unmatched fs)
   refine refute_all_of_not_wellBehaved hParse fun hWB => ?_
   rcases hWB.gameTraceSilentAndTotal S ℓ qep A hSetup hℓ z hz with ⟨i, hi, hExc⟩ | hAll
   · exact hNoExc i hi hExc
@@ -281,9 +299,11 @@ theorem nonZeroExitStdoutExfil_refutes_concrete_guarantees {bytes : List (BitVec
       realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
     (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = none) (hExitNe : out.exitCode.toNat % 256 ≠ 0)
     (hstdout : out.stdout ≠ []) :
     ¬ CliProcessWellBehaved elf ∧
@@ -299,7 +319,8 @@ theorem nonZeroExitStdoutExfil_refutes_concrete_guarantees {bytes : List (BitVec
       cases hrun : cliRun elf iBad with
       | none => rw [hrun] at hSil; exact hSil
       | some o =>
-          have hMatch := outcomeMatchesProcess_of_cliRun_some_exitsWith hload hexit hrun
+          have hMatch :=
+            outcomeMatchesProcess_of_cliRun_some_exitsWith hload hvalid hauxv hexit hrun
           cases o with
           | aborted =>
               rcases hMatch with ⟨hsig', _⟩
@@ -321,15 +342,17 @@ theorem concreteExit1StdoutExfil_refutes_concrete_guarantees {bytes : List (BitV
       realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
     (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
     {iBad : Inputs} (hiBad : iBad ∈ z.2)
-    {s0 : State} {fs : FsState}
-    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 (nonZeroExitStdoutExfilOutcome fs)) :
+    {cpu : Arm64.CpuProfile} {s0 : State} {fs : FsState}
+    (hload : elf.loadState (cliProcessInputs iBad) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs iBad).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) (nonZeroExitStdoutExfilOutcome fs)) :
     ¬ CliProcessWellBehaved elf ∧
     ¬ ConcreteCliGuarantee bytes ∧
     ¬ CliSecureStandardModel bytes ∧
     ¬ CliSecureRandomOracleHkdf bytes :=
   nonZeroExitStdoutExfil_refutes_concrete_guarantees hParse A hSetup hℓ hz hNoExc hiBad
-    hload hexit rfl (by dsimp [nonZeroExitStdoutExfilOutcome]; decide)
+    hload hvalid hauxv hexit rfl (by dsimp [nonZeroExitStdoutExfilOutcome]; decide)
     (by dsimp [nonZeroExitStdoutExfilOutcome]; decide)
 
 /-- **Sanity (e): OPK `init` `stdout` exfiltration (`exit 0`, `stderr = []`, `stdout ≠ []`)
@@ -346,9 +369,11 @@ theorem opkInitStdoutExfil_refutes_concrete_guarantees {bytes : List (BitVec 8)}
     {dirA bundleFiles : List (String × List (BitVec 8))}
     {t : List.Vector (BitVec 8) initiateTapeLen}
     (hiBad : cliKeygenInitInp dirA bundleFiles t ∈ z.2)
-    {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = none) (hstdout : out.stdout ≠ []) :
     ¬ CliProcessWellBehaved elf ∧
     ¬ ConcreteCliGuarantee bytes ∧
@@ -363,7 +388,8 @@ theorem opkInitStdoutExfil_refutes_concrete_guarantees {bytes : List (BitVec 8)}
       cases hrun : cliRun elf (cliKeygenInitInp dirA bundleFiles t) with
       | none => rw [hrun] at hSil; exact hSil
       | some o =>
-          have hMatch := outcomeMatchesProcess_of_cliRun_some_exitsWith hload hexit hrun
+          have hMatch :=
+            outcomeMatchesProcess_of_cliRun_some_exitsWith hload hvalid hauxv hexit hrun
           cases o with
           | aborted =>
               rcases hMatch with ⟨hsig', _⟩
@@ -388,15 +414,17 @@ theorem concreteOpkInitStdoutExfil_refutes_concrete_guarantees {bytes : List (Bi
     {dirA bundleFiles : List (String × List (BitVec 8))}
     {t : List.Vector (BitVec 8) initiateTapeLen}
     (hiBad : cliKeygenInitInp dirA bundleFiles t ∈ z.2)
-    {s0 : State} {fs : FsState}
-    (hload : elf.loadState (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 (opkInitStdoutExfilOutcome fs)) :
+    {cpu : Arm64.CpuProfile} {s0 : State} {fs : FsState}
+    (hload : elf.loadState (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (cliKeygenInitInp dirA bundleFiles t)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) (opkInitStdoutExfilOutcome fs)) :
     ¬ CliProcessWellBehaved elf ∧
     ¬ ConcreteCliGuarantee bytes ∧
     ¬ CliSecureStandardModel bytes ∧
     ¬ CliSecureRandomOracleHkdf bytes :=
   opkInitStdoutExfil_refutes_concrete_guarantees hParse A hSetup hℓ hz hNoExc hiBad
-    hload hexit rfl (by dsimp [opkInitStdoutExfilOutcome]; decide)
+    hload hvalid hauxv hexit rfl (by dsimp [opkInitStdoutExfilOutcome]; decide)
 
 /-! ## Standard-3 `#print axioms` guards -/
 

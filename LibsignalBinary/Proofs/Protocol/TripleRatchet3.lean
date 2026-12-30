@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.SessionMutators1
 import LibsignalBinary.Proofs.Protocol.TripleRatchetV1Common
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `TripleRatchet::apply_to_session_state` ProofLib V5 Verification (`Protocol.TripleRatchet3`, `P119`)
@@ -76,6 +77,7 @@ open LibsignalBinary.Generated.Protocol (cst16_off3b0Atom cst16_off3b0AtomId)
 open GeneratedLean.VDec.ProtoV5TripleApplyDecomp (protoTripleApply_cc protoTripleApply_ccTable
   protoTripleApply_hints protoTripleApply_l2 protoTripleApply_lowerSoundWith)
 open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 attribute [local irreducible]
   RustVecU8Own VecProtoChainOwn OptPendingPreKeyOwn OptPendingKyberOwn IdentityKeyAt
@@ -622,7 +624,7 @@ private theorem hb16_ok (hab0_bd : (ab 0).toNat + 128 ≤ 2 ^ 64) (hst344 : stat
   simp only [val_enc64, val_enc32, ptsToU64]
   refine Entails.trans (by sep_rw [hsc]; sep_perm) ?_
   prog_ext_call! (trApplyExt_dropChain (statePtr + 0x48#64) sd.receiverChains pa sa) => _; dsimp only
-  ipm enter as [[hUnRc, hHeap], hScNew, hRo, hTrRc, hTrPqr, hTrC8, hSessF, hStPq, hAb0, hTr18, hStRk, hStPctr]
+  ipm enter as [[hUnRc, hHeap], hScNew, [[hRo, hTrRc], [hTrPqr, hTrC8], hSessF], [hStPq, hAb0, hTr18], hStRk, hStPctr]
   ipm have exists rcCap, exists rcBuf, [pure hRcP, hTrRc0, hTrRc1, hTrRc2, hTrRcTail] consuming hTrRc by
     vecChain_open m.Block trPtr (tr.ratchet.receiverChains.map .ofReceiverChain)
   ipm have exists oldPqCap, exists oldPqBuf, [pure hOldPqP, hOldPq0, hOldPq1, hOldPq2, hOldPqTail] consuming hStPq by

@@ -13,10 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimal
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimalSound
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltRoundV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltDecimalV4
@@ -45,7 +44,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
@@ -170,13 +169,7 @@ theorem decimal_seq_right_shift_atom_ok (onExit : ProcessOutcome → Prop) (pl :
          ⌜(pureDecimalRightShift ds shift).WF⌝) }
   have hLower := decSeqRightShift_lower_l2 onExit pl (CodeAtomLoaded decSeqRightShiftAtom pl) envCtx
     (Entails.refl _)
-  refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidr (U := SepProp) (stSpec := shallowStateOfSep)
-    (rv := { entry := decSeqRightShift_l2.entry, bodyBlocks := [], exits := [] })
-    (pre := fun _ args w =>
-      args = [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 shift)] ∧
-      1 ≤ shift ∧ shift ≤ 60 ∧ ds.WF ∧ w = ⟨memStateEmpty, DecimalSeqAt ptr .full ds⟩)
-    (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-    (Nat.le_refl 16) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec) (Nat.le_refl 16) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [decimalRightShiftSpec, v4Spec]
     rw [readCallConvArgs_cc2_0]
@@ -191,13 +184,8 @@ theorem decimal_seq_right_shift_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     have halloc : allocaRes decSeqRightShift_l2.allocas ab = emp := rfl
     rw [halloc, sepConj_assoc]
     refine pure_sepConj_elim_left fun ⟨hargs, hs1, hs60, hwf⟩ => ?_
-    refine Entails.trans ?_ (sepExists_intro _ ⟨memStateEmpty, DecimalSeqAt ptr .full ds⟩)
-    refine pure_sepConj_intro_left ⟨hargs, hs1, hs60, hwf, rfl⟩ ?_
-    rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-    exact sepConj_elim_left _ _
-  · intro args ab w0 ⟨hargs, hs1, hs60, hwf, hw0⟩
-    subst hargs hw0
-    refine regionLiftTerm_of_wpFnTerm_sep ?_
+    subst hargs
+    refine Entails.trans (by sep_perm : DecimalSeqAt ptr .full ds ∗ emp ⊢ DecimalSeqAt ptr .full ds) ?_
     exact Entails.trans
       (decSeqRightShift_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         ptr ds shift hs1 hs60 hwf)
@@ -265,17 +253,7 @@ theorem decimal_seq_left_shift_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       AbiCallOk onExit (pl.atomAddr decSeqLeftShiftAtom.id)
         (CodeAtomLoaded decSeqLeftShiftAtom pl)
         (AbiSpec.withPersCtx roCtx (decimalLeftShiftSpec ptr ds shift)) := by
-    refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidr (U := SepProp) (stSpec := shallowStateOfSep)
-      (rv := { entry := decSeqLeftShift_l2.entry, bodyBlocks := [], exits := [] })
-      (pre := fun _ args w =>
-        args = [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 shift)] ∧
-        1 ≤ shift ∧ shift ≤ 60 ∧ ds.WF ∧
-        w = ⟨memStateEmpty,
-          RODataAtomLoaded leftShiftOffs270Atom pl ∗
-          RODataAtomLoaded leftShiftDigits271Atom pl ∗
-          DecimalSeqAt ptr .full ds⟩)
-      (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-      (Nat.le_refl 16) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+    refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec) (Nat.le_refl 16) ?_ ?_ hLower ?_
     · intro rb
       dsimp only [AbiSpec.withPersCtx, decimalLeftShiftSpec, v4Spec]
       rw [readCallConvArgs_cc2_0]
@@ -295,18 +273,11 @@ theorem decimal_seq_left_shift_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       have halloc : allocaRes decSeqLeftShift_l2.allocas ab = emp := rfl
       rw [halloc, sepConj_assoc]
       refine pure_sepConj_elim_left fun ⟨hargs, hs1, hs60, hwf⟩ => ?_
-      refine Entails.trans ?_
-        (sepExists_intro _ ⟨memStateEmpty,
-          RODataAtomLoaded leftShiftOffs270Atom pl ∗
-          RODataAtomLoaded leftShiftDigits271Atom pl ∗
-          DecimalSeqAt ptr .full ds⟩)
-      refine pure_sepConj_intro_left ⟨hargs, hs1, hs60, hwf, rfl⟩ ?_
-      rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-      dsimp only
-      exact Entails.trans (sepConj_elim_left _ _) (by sep_perm)
-    · intro args ab w0 ⟨hargs, hs1, hs60, hwf, hw0⟩
-      subst hargs hw0
-      refine regionLiftTerm_of_wpFnTerm_sep ?_
+      subst hargs
+      refine Entails.trans (by sep_perm :
+          _ ⊢
+          RODataAtomLoaded leftShiftOffs270Atom pl ∗ RODataAtomLoaded leftShiftDigits271Atom pl ∗
+            DecimalSeqAt ptr .full ds) ?_
       exact Entails.trans
         (decSeqLeftShift_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
           pl ptr ds shift hs1 hs60 hwf rfl rfl)

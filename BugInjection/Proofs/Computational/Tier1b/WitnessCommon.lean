@@ -1424,7 +1424,7 @@ theorem ratchetEnc_send_reachable_ok
     cliExecEval (cliRunEval hops) cmd fs0 coins.toList pt =
       .exited 0 (encodeSendWire (.preKey pksm sm.addresses))
         (CryptoVerification.SignalSession.fsView
-          { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+          (fs0.setTree (commitStoresTree fs0.tree st'))) := by
   intro inp fs0 cmd rName rDev serAddrsAB sm pksm st'
   rcases hhops with ⟨stk, rfl⟩
   have hpair := validAddressPair_partyAddress

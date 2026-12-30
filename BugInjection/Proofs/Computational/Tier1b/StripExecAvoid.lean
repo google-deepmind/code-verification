@@ -41,8 +41,10 @@ namespace BugInjection.Proofs.Computational.Tier1b.StripExecAvoid
 
 open Arm64
 open Arm64.Process (
-  ElfImage ProcessInputs ProcessOutcome ProcessExitsWith ProcessRunsTo
-  ProcessTerminatedOutcome parseProgramHeader parseProgramHeaders parseSymtab
+  ElfImage MtState MtSteps MtStepReachesTrace
+  ProcessInputs ProcessOutcome ProcessExitsWith ProcessRunsTo
+  ProcessTerminatedOutcome SingleProcessRunsTo SingleProcessTerminatedOutcome
+  parseProgramHeader parseProgramHeaders parseSymtab
   listReadU16LE listReadU32LE listReadU64LE
   insertRegionSorted regionAlignedValid regionsDisjointAndAligned entryInExecRegion
   buildInitialStack
@@ -266,6 +268,17 @@ theorem stripExecMem_allMetaReadable (bad : BitVec 64 → Bool) (m : Memory) :
       m.allPerm (· == some Perm.rw) addr n :=
   stripExecMem_allPerm_congr (stripExecMem_perm_eq_rw bad m) addr n
 
+@[local simp] theorem stripExecMem_allPerm_w (bad : BitVec 64 → Bool) (m : Memory) (addr : BitVec 64) (n : Nat) :
+    (stripExecMem bad m).allPerm (·.w) addr n = m.allPerm (·.w) addr n :=
+  stripExecMem_allPerm_congr (stripExecMem_perm_w bad m) addr n
+
+@[local simp] theorem stripExecMem_touchesUnfaultedStack (bad : BitVec 64 → Bool)
+    (os : LinuxOsState) (m : Memory) (base : BitVec 64) (len : Nat) :
+    os.touchesUnfaultedStack (stripExecMem bad m) base len =
+      os.touchesUnfaultedStack m base len := by
+  unfold AsmCore.LinuxOsState.touchesUnfaultedStack
+  simp only [stripExecMem_perm_eq_rw]
+
 @[local simp] theorem stripExecMem_read16 (bad : BitVec 64 → Bool) (m : Memory) (a : BitVec 64) :
     (stripExecMem bad m).read16 a = m.read16 a := by simp [Mem.read16]
 
@@ -473,6 +486,9 @@ private theorem stripExecCell_nonFrozen_eq (bad : BitVec 64 → Bool) {m : Memor
 @[local simp] theorem stripExecState_setStatus (bad : BitVec 64 → Bool) (s : State) (st : ExecStatus) : (stripExecState bad s).setStatus st = stripExecState bad (s.setStatus st) := rfl
 @[local simp] theorem stripExecState_stepExclOracle (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).stepExclOracle = stripExecState bad s.stepExclOracle := rfl
 @[local simp] theorem stripExecState_setMem (bad : BitVec 64 → Bool) (s : State) (m : Memory) : (stripExecState bad s).setMem (stripExecMem bad m) = stripExecState bad (s.setMem m) := rfl
+@[local simp] private theorem stripExecState_storeMem (bad : BitVec 64 → Bool) (s : State) (m : Memory) : (stripExecState bad s).storeMem (stripExecMem bad m) = stripExecState bad (s.storeMem m) := rfl
+@[local simp] private theorem stripExecState_setExclMon (bad : BitVec 64 → Bool) (s : State) (mon : Option ExclMonitor) : (stripExecState bad s).setExclMon mon = stripExecState bad (s.setExclMon mon) := rfl
+@[local simp] private theorem stripExecState_clearExclMon (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).clearExclMon = stripExecState bad s.clearExclMon := rfl
 @[local simp] private theorem stripExecState_regs (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).regs = s.regs := rfl
 @[local simp] private theorem stripExecState_vregs (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).vregs = s.vregs := rfl
 @[local simp] private theorem stripExecState_sp (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).sp = s.sp := rfl
@@ -484,6 +500,10 @@ private theorem stripExecCell_nonFrozen_eq (bad : BitVec 64 → Bool) {m : Memor
 @[local simp] private theorem stripExecState_tbi0 (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).tbi0 = s.tbi0 := rfl
 @[local simp] private theorem stripExecState_dit (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).dit = s.dit := rfl
 @[local simp] private theorem stripExecState_exclFails (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).exclFails = s.exclFails := rfl
+@[local simp] private theorem stripExecState_exclMon (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).exclMon = s.exclMon := rfl
+@[local simp] private theorem stripExecState_cpu (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).cpu = s.cpu := rfl
+@[local simp] private theorem stripExecState_zvaGranule (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).zvaGranule = s.zvaGranule := rfl
+@[local simp] private theorem stripExecState_cacheLine (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).cacheLine = s.cacheLine := rfl
 @[local simp] private theorem stripExecState_sve (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).sve = s.sve := rfl
 @[local simp] private theorem stripExecState_icache (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).icache = s.icache := rfl
 @[local simp] theorem stripExecState_allIcacheSynced (bad : BitVec 64 → Bool) (s : State) (addr : BitVec 64) :
@@ -502,9 +522,9 @@ private theorem stripExecCell_nonFrozen_eq (bad : BitVec 64 → Bool) {m : Memor
 @[local simp] private theorem stripExecState_exclWillFail (bad : BitVec 64 → Bool) (s : State) : (stripExecState bad s).exclWillFail = s.exclWillFail := rfl
 
 @[local simp] private theorem stripExecState_mk (bad : BitVec 64 → Bool)
-    (regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status os) :
-    (CpuState.mk regs vregs sp pc pstate (stripExecMem bad mem) tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status os : State) =
-      stripExecState bad (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status os) := rfl
+    (regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails exclMon cpu sve icache status os) :
+    (CpuState.mk regs vregs sp pc pstate (stripExecMem bad mem) tpidrEl0 fpsr fpcr tbi0 dit exclFails exclMon cpu sve icache status os : State) =
+      stripExecState bad (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails exclMon cpu sve icache status os) := rfl
 
 @[local simp] theorem stripExecState_simdCanReadElems (bad : BitVec 64 → Bool) (s : State) (elemBytes : Nat) :
     ∀ (k : Nat) (rawEa : BitVec 64),
@@ -612,7 +632,8 @@ private theorem decide_eq_canonDecide (p : Prop) {d : Decidable p} :
 local macro "strip_inst_simp" : tactic =>
   `(tactic| simp only [stripExecState_regs, stripExecState_vregs, stripExecState_sp, stripExecState_pc,
     stripExecState_pstate, stripExecState_mem, stripExecState_tpidrEl0, stripExecState_fpsr,
-    stripExecState_dit, stripExecState_exclFails, stripExecState_sve, stripExecState_icache,
+    stripExecState_dit, stripExecState_exclFails, stripExecState_exclMon, stripExecState_cpu,
+    stripExecState_zvaGranule, stripExecState_cacheLine, stripExecState_sve, stripExecState_icache,
     stripExecState_dcCvauLine, stripExecState_icIvauLine, stripExecState_dsbIcache,
     stripExecState_isbIcache, stripExecState_status, stripExecState_os,
     stripExecState_checkRegSPAligned, stripExecState_checkAddrSPAligned,
@@ -634,6 +655,7 @@ local macro "strip_inst_simp" : tactic =>
     stripExecState_untagDataAddr, stripExecState_untagDataAddr_fn,
     stripExecState_fpcr, stripExecState_tbi0, stripExecState_setDit,
     stripExecState_setStatus, stripExecState_stepExclOracle, stripExecState_setMem,
+    stripExecState_storeMem, stripExecState_setExclMon, stripExecState_clearExclMon,
     stripExecState_mk, stripExecState_applySimdResult, stripExecState_applySimdSatResult,
     ↓ite_eq_canonIte, ↓decide_eq_canonDecide, canonIte_fst, canonIte_snd,
     stripExecMem_canonIte, stripExecState_canonIte])
@@ -924,7 +946,7 @@ private theorem execSveInst_stripExec (bad : BitVec 64 → Bool) (op : SveInstr)
         stripExecMem_readMemP, stripExecMem_writeMemP, stripExecState_readZReg,
         stripExecState_readPReg, stripExecState_readFfr, stripExecState_writeReg64,
         stripExecState_writeZReg, stripExecState_writePReg, stripExecState_writeFfr,
-        stripExecState_setMem, stripExecState_setPState, stripExecState_setStatus,
+        stripExecState_storeMem, stripExecState_setPState, stripExecState_setStatus,
         stripExecState_advancePC, execSt1_stripExec, execLd1rq_stripExec,
         execLdN_stripExec, execStN_stripExec, goGatherSV_stripExec, goGatherVI_stripExec]
       repeat (first | rfl | split)
@@ -949,14 +971,21 @@ private theorem execSveInst_stripExec (bad : BitVec 64 → Bool) (op : SveInstr)
           stripExecState_writeZReg, stripExecState_writePReg, stripExecState_orFpsr,
           stripExecState_setStatus, stripExecState_advancePC]
         repeat (first | rfl | split))
-  unfold execSveInst; rw [hmc, har, hfp]
-  cases Sve.execMemOrCtrl? op s with
-  | some _ => rfl
-  | none =>
-    cases Sve.execArith? op s with
-    | some _ => rfl
-    | none =>
-      cases Sve.execFp? op s <;> rfl
+  unfold execSveInst; simp only [stripExecState_cpu, stripExecState_setStatus]
+  by_cases h1 : (!s.cpu.sve) = true
+  · simp only [h1, ↓reduceIte]
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : (op.isSve2 && !s.cpu.sve2) = true
+    · simp only [h2, ↓reduceIte]
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      rw [hmc, har, hfp]
+      cases Sve.execMemOrCtrl? op s with
+      | some _ => rfl
+      | none =>
+        cases Sve.execArith? op s with
+        | some _ => rfl
+        | none =>
+          cases Sve.execFp? op s <;> rfl
 
 set_option maxHeartbeats 600000 in
 /-- Every pure AArch64 instruction commutes unconditionally with `stripExecState bad`. -/
@@ -1007,6 +1036,16 @@ theorem execInstPure_stripExec (bad : BitVec 64 → Bool) (inst : Instr) (s : St
       simp only [stripExecState_readVReg128, stripExecState_writeVReg128,
         stripExecState_advancePC, stripExecState_applySimdSatResult,
         ↓ite_eq_canonIte, stripExecState_canonIte]
+  | stxr _ _ _ _ _ | stxp _ _ _ _ _ _ =>
+    dsimp only [execInstPure]
+    simp only [stripExecState_exclMon]
+    cases s.exclMon <;> strip_inst_simp
+  | simdElem _ =>
+    dsimp only [execInstPure]
+    simp only [stripExecState_cpu, stripExecState_fpcr, stripExecState_readVReg128,
+      stripExecState_setStatus, stripExecState_applySimdSatResult,
+      ↓ite_eq_canonIte, stripExecState_canonIte]
+    split <;> rfl
   | _ =>
     dsimp only [execInstPure, execLdrLit,
       execBitfield, execCondSelect, execDataProc1, execDataProc2, execDataProc3]
@@ -1202,6 +1241,9 @@ private theorem memSafe_simdStoreRegsUntag (sz : SimdMemSize) (rd : BitVec 5 →
 @[local simp] private theorem setDit_mem (s : State) (d : Bool) : (s.setDit d).mem = s.mem := rfl
 @[local simp] private theorem setStatus_mem (s : State) (st : ExecStatus) : (s.setStatus st).mem = s.mem := rfl
 @[local simp] private theorem setMem_mem (s : State) (m : Memory) : (s.setMem m).mem = m := rfl
+@[local simp] private theorem storeMem_mem (s : State) (m : Memory) : (s.storeMem m).mem = m := rfl
+@[local simp] private theorem setExclMon_mem (s : State) (mon : Option ExclMonitor) : (s.setExclMon mon).mem = s.mem := rfl
+@[local simp] private theorem clearExclMon_mem (s : State) : s.clearExclMon.mem = s.mem := rfl
 @[local simp] private theorem applySimdResult_mem (s : State) (rd : BitVec 5) (r : Except String (BitVec 128)) : (applySimdResult s rd r).mem = s.mem := by cases r <;> rfl
 @[local simp] private theorem applySimdSatResult_mem (s : State) (rd : BitVec 5) (r : Except String (BitVec 128)) (f : Option (BitVec 32)) : (applySimdSatResult s rd r f).mem = s.mem := by cases r <;> cases f <;> rfl
 @[local simp] private theorem ite_mem (c : Prop) {inst : Decidable c} (a b : State) :
@@ -1232,7 +1274,7 @@ private theorem execStp_memSafe (w : Width) (rt1 rt2 : Reg) (addr : AddrMode) (s
       · exact MemSafe.of_eq rfl
       · rename_i hw; have hw' := Bool.and_eq_true _ _ |>.mp (eq_true_of_not_bang hw)
         rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
-          (simp only [advancePC_mem, writeReg64_mem, setMem_mem]; exact memSafe_writeSized2 hw'.1 hw'.2))
+          (simp only [advancePC_mem, writeReg64_mem, storeMem_mem]; exact memSafe_writeSized2 hw'.1 hw'.2))
 
 private theorem simdLdStSingle_memSafe (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg)
     (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : BitVec 5) (s : State) (a : BitVec 64) :
@@ -1257,7 +1299,7 @@ private theorem simdLdStSingle_memSafe (isLoad q postIdx : Bool) (selem : Nat) (
               (∀ x, m'.perm x = s.mem.perm x) → s.mem.canWrite addr msz.bytes = true →
               MemSafe m' (m'.writeSized msz addr v) a := fun hp hcw =>
             memSafe_writeSized (by rw [canWrite_of_perm_eq hp]; exact hcw)
-          simp only [ite_mem, advancePC_mem, writeReg64_mem, setMem_mem, ite_self]
+          simp only [ite_mem, advancePC_mem, writeReg64_mem, storeMem_mem, ite_self]
           rcases hselem with rfl | rfl | rfl
           · simp only [simdCanWriteElems, Bool.and_eq_true] at hw'
             simp only [show ¬(2 ≥ 3) by decide, show ¬(2 ≥ 4) by decide, ↓reduceIte]
@@ -1458,15 +1500,19 @@ private theorem execSveInst_memSafe (op : SveInstr) (s : State) (a : BitVec 64) 
   have hfp : ∀ s', Sve.execFp? op s = some s' → s'.mem = s.mem := fun s' h => by
     cases op <;> (dsimp only [Sve.execFp?] at h; repeat (first | (cases h <;> first | rfl | (split <;> rfl)) | split at h))
   unfold execSveInst
-  cases h1 : Sve.execMemOrCtrl? op s with
-  | some s' => exact hmc s' h1
-  | none =>
-    cases h2 : Sve.execArith? op s with
-    | some s' => exact MemSafe.of_eq (har s' h2)
-    | none =>
-      cases h3 : Sve.execFp? op s with
-      | some s' => exact MemSafe.of_eq (hfp s' h3)
-      | none => exact MemSafe.of_eq rfl
+  split
+  · exact MemSafe.of_eq rfl
+  · split
+    · exact MemSafe.of_eq rfl
+    · cases h1 : Sve.execMemOrCtrl? op s with
+      | some s' => exact hmc s' h1
+      | none =>
+        cases h2 : Sve.execArith? op s with
+        | some s' => exact MemSafe.of_eq (har s' h2)
+        | none =>
+          cases h3 : Sve.execFp? op s with
+          | some s' => exact MemSafe.of_eq (hfp s' h3)
+          | none => exact MemSafe.of_eq rfl
 
 local macro "memsafe_guard" : tactic =>
   `(tactic| repeat (split; · exact MemSafe.of_eq rfl))
@@ -1478,7 +1524,7 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
   | str sz rt addr =>
     dsimp only [execInstPure, execStr]; memsafe_guard; rename_i hw
     rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
-      (simp only [advancePC_mem, writeReg64_mem, setMem_mem]; exact memSafe_writeSized (eq_true_of_not_bang hw))
+      (simp only [advancePC_mem, writeReg64_mem, storeMem_mem]; exact memSafe_writeSized (eq_true_of_not_bang hw))
   | stp w rt1 rt2 addr => exact execStp_memSafe w rt1 rt2 addr s a
   | stnp sz rn rt rt2 offset => exact execStp_memSafe (match sz with | .X64 => .W64 | _ => .W32) rt rt2 (.Offset rn offset) s a
   | ldarStlr sz isLoad rn rt =>
@@ -1487,17 +1533,25 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
       exact memSafe_writeSized (eq_true_of_not_bang hw)
     · exact MemSafe.of_eq (by simp only [↓reduceIte, ite_mem, setStatus_mem, advancePC_mem, writeReg_mem, ite_self])
   | stxr sz _ rs rn rt =>
-    dsimp only [execInstPure]; memsafe_guard; rename_i hw _
-    exact memSafe_writeSized (eq_true_of_not_bang hw)
+    dsimp only [execInstPure]
+    split; · exact MemSafe.of_eq rfl
+    split; · exact MemSafe.of_eq rfl
+    split; · exact MemSafe.of_eq rfl
+    rename_i hw
+    cases s.exclMon with
+    | none => exact MemSafe.of_eq rfl
+    | some _ =>
+      dsimp only; memsafe_guard
+      exact memSafe_writeSized (eq_true_of_not_bang hw)
   | strSimd sz vt addr =>
     dsimp only [execInstPure]; memsafe_guard; rename_i hw
     rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
-      (simp only [advancePC_mem, writeReg64_mem, setMem_mem]; exact memSafe_writeSimdSized (eq_true_of_not_bang hw))
+      (simp only [advancePC_mem, writeReg64_mem, storeMem_mem]; exact memSafe_writeSimdSized (eq_true_of_not_bang hw))
   | stpSimd sz vt1 vt2 addr =>
     dsimp only [execInstPure]; memsafe_guard; cases sz <;> (
       dsimp only; memsafe_guard; rename_i hw; have hw' := Bool.and_eq_true _ _ |>.mp (eq_true_of_not_bang hw)
       rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
-        (simp only [advancePC_mem, writeReg64_mem, setMem_mem]; exact memSafe_writeSimdSized2 hw'.1 hw'.2))
+        (simp only [advancePC_mem, writeReg64_mem, storeMem_mem]; exact memSafe_writeSimdSized2 hw'.1 hw'.2))
   | st1SinglePost q rm opcode sBit size rn vt =>
     dsimp only [execInstPure]; memsafe_guard; split
     · memsafe_guard; rename_i hw; exact memSafe_write8 (by simpa using canWrite_perm_w (eq_true_of_not_bang hw) (i := 0) (by decide))
@@ -1507,15 +1561,23 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
         · memsafe_guard; rename_i hw; exact memSafe_write32 (eq_true_of_not_bang hw)
         · memsafe_guard; rename_i hw; exact memSafe_write64 (eq_true_of_not_bang hw)
   | stxp sz _ rs rn rt rt2 =>
-    dsimp only [execInstPure]; memsafe_guard; rename_i hw _
-    have hw' := eq_true_of_not_bang hw
-    exact memSafe_writeSized2
-      (by cases sz <;> simpa using canWrite_sub hw' (off := 0) (k := _) (by decide))
-      (by cases sz <;> exact canWrite_sub hw' (off := _) (k := _) (by decide))
+    dsimp only [execInstPure]
+    split; · exact MemSafe.of_eq rfl
+    split; · exact MemSafe.of_eq rfl
+    split; · exact MemSafe.of_eq rfl
+    rename_i hw
+    cases s.exclMon with
+    | none => exact MemSafe.of_eq rfl
+    | some _ =>
+      dsimp only; memsafe_guard
+      have hw' := eq_true_of_not_bang hw
+      exact memSafe_writeSized2
+        (by cases sz <;> simpa using canWrite_sub hw' (off := 0) (k := _) (by decide))
+        (by cases sz <;> exact canWrite_sub hw' (off := _) (k := _) (by decide))
   | cas sz _ _ rs rn rt =>
     dsimp only [execInstPure]; memsafe_guard; rename_i hw
     have hw' := Bool.and_eq_true _ _ |>.mp (eq_true_of_not_bang hw)
-    simp only [advancePC_mem, writeReg_mem, ite_mem, setMem_mem]
+    simp only [advancePC_mem, writeReg_mem, ite_mem, storeMem_mem, clearExclMon_mem]
     cases sz <;> (
       dsimp only; split
       · exact memSafe_writeSized hw'.2
@@ -1523,7 +1585,7 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
   | casp sz _ _ rs rs2 rn rt rt2 =>
     dsimp only [execInstPure]; memsafe_guard; rename_i hw
     have hw' := Bool.and_eq_true _ _ |>.mp (eq_true_of_not_bang hw)
-    simp only [advancePC_mem, writeReg_mem, ite_mem, setMem_mem]
+    simp only [advancePC_mem, writeReg_mem, ite_mem, storeMem_mem, clearExclMon_mem]
     cases sz <;> (
       dsimp only; split
       · exact memSafe_writeSized2 (by simpa using canWrite_sub hw'.2 (off := 0) (k := _) (by decide))
@@ -1549,7 +1611,7 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
         else if (size.extractLsb' 0 1 == 0#1) = true then .W32 else .X64
       by_cases hw : (!s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) msz.bytes) = true
       · simp only [msz, hw, ↓reduceIte]; exact MemSafe.of_eq rfl
-      · simp only [msz, hw, Bool.false_eq_true, ↓reduceIte, ite_mem, advancePC_mem, writeReg64_mem, setMem_mem, ite_self]
+      · simp only [msz, hw, Bool.false_eq_true, ↓reduceIte, ite_mem, advancePC_mem, writeReg64_mem, storeMem_mem, ite_self]
         exact memSafe_writeSized (eq_true_of_not_bang hw)
     · exact MemSafe.of_eq (by simp only [↓reduceIte, ite_mem, setStatus_mem, advancePC_mem, writeReg64_mem, writeVReg128_mem, ite_self])
   | simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
@@ -1557,7 +1619,7 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
   | simdLdSt1Multi isLoad q _ nregs rn postIdx rm vt =>
     dsimp only [execInstPure]; memsafe_guard; cases isLoad
     · simp only [Bool.false_eq_true, ↓reduceIte]; memsafe_guard; rename_i hw
-      simp only [ite_mem, advancePC_mem, writeReg64_mem, setMem_mem, ite_self]
+      simp only [ite_mem, advancePC_mem, writeReg64_mem, storeMem_mem, ite_self]
       exact memSafe_simdStoreRegsUntag _ _ _ _ _ a _ (eq_true_of_not_bang hw)
     · exact MemSafe.of_eq (by simp only [↓reduceIte, ite_mem, setStatus_mem, advancePC_mem, writeReg64_mem, simdLoadRegsUntag_mem_eq, ite_self])
   | simdLdStMulti isLoad q size selem rn postIdx rm vt =>
@@ -1565,14 +1627,22 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
     · by_cases h1 : ((size == 3#2 && !q) || !(selem == 2 || selem == 3 || selem == 4)) = true
       · simp only [h1, ↓reduceIte]; exact MemSafe.of_eq rfl
       · simp only [h1, Bool.false_eq_true, ↓reduceIte]; memsafe_guard; rename_i hw
-        simp only [ite_mem, advancePC_mem, writeReg64_mem, setMem_mem, ite_self]
+        simp only [ite_mem, advancePC_mem, writeReg64_mem, storeMem_mem, ite_self]
         exact memSafe_simdStoreRegsUntag _ _ _ _ _ a _ (eq_true_of_not_bang hw)
     · exact MemSafe.of_eq (by simp only [↓reduceIte, ite_mem, setStatus_mem, advancePC_mem, writeReg64_mem, writeVReg128_mem, ite_self])
   | dcZva rt =>
     dsimp only [execInstPure]; memsafe_guard; rename_i hw
-    have hw'' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64) (4 * SimdMemSize.Q128.bytes) = true :=
-      (congrArg (s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64) · = true) (by decide)).mp (eq_true_of_not_bang hw)
-    simp only [advancePC_mem, setMem_mem]; exact memSafe_simdStoreRegs .Q128 _ 4 0#5 _ a _ hw''
+    have hbytes : s.zvaGranule.bytes = s.zvaGranule.quads * SimdMemSize.Q128.bytes := by
+      cases s.zvaGranule <;> rfl
+    have hw'' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask)
+        (s.zvaGranule.quads * SimdMemSize.Q128.bytes) = true :=
+      hbytes ▸ eq_true_of_not_bang hw
+    simp only [advancePC_mem, storeMem_mem]; exact memSafe_simdStoreRegs .Q128 _ _ 0#5 _ a _ hw''
+  | simdElem _ =>
+    refine MemSafe.of_eq ?_; dsimp only [execInstPure]
+    split
+    · rfl
+    · simp only [ite_mem, setStatus_mem, applySimdSatResult_mem, ite_self]
   | simdThreeSame q u size rm opcode rn rd =>
     refine MemSafe.of_eq ?_; dsimp only [execInstPure]
     by_cases h0 : (opcode == 0b00011#5) = true
@@ -1610,12 +1680,45 @@ private theorem execInstPure_mem_perm_and_not_w (inst : Instr) (s : State) (a : 
       execMoveWide, execBitfield, execCondSelect, execDataProc1, execDataProc2, execDataProc3]
     simp only [ite_mem, writeReg64_mem, writeReg32_mem, writeReg_mem,
       writeVReg128_mem, writeVReg64_mem, writeVReg32_mem, writeVReg16_mem, advancePC_mem, setPC_mem, setPState_mem,
-      setFpsr_mem, orFpsr_mem, setFpcr_mem, setDit_mem, setStatus_mem,
+      setFpsr_mem, orFpsr_mem, setFpcr_mem, setDit_mem, setStatus_mem, setExclMon_mem, clearExclMon_mem,
       show ∀ s ea, (CpuState.dcCvauLine s ea).mem = s.mem from fun _ _ => rfl,
       show ∀ s ea, (CpuState.icIvauLine s ea).mem = s.mem from fun _ _ => rfl,
       show ∀ s, (CpuState.dsbIcache s).mem = s.mem from fun _ => rfl,
       show ∀ s, (CpuState.isbIcache s).mem = s.mem from fun _ => rfl,
       applySimdResult_mem, applySimdSatResult_mem, ite_self]
+
+private theorem execInstCore_eq_det {inst : Instr} (hne : ∀ pn, inst ≠ .sve (.wrffr pn)) (s : State) :
+    execInstCore inst s = .det (execInstPure inst s) := by
+  cases inst with
+  | sve op =>
+    cases op with
+    | wrffr pn => exact absurd rfl (hne pn)
+    | _ => rfl
+  | _ => rfl
+
+private theorem execInstCore_memSafe (inst : Instr) {s s' : State}
+    (h : (execInstCore inst s).Rel s') (a : BitVec 64) : MemSafe s.mem s'.mem a := by
+  by_cases hw : ∃ pn, inst = .sve (.wrffr pn)
+  · rcases hw with ⟨pn, rfl⟩
+    unfold execInstCore at h; dsimp only at h
+    split at h
+    · cases h; exact MemSafe.of_eq rfl
+    · split at h
+      · cases h; exact MemSafe.of_eq rfl
+      · rcases h with ⟨_, rfl⟩; exact MemSafe.of_eq rfl
+  · rw [execInstCore_eq_det (fun pn heq => hw ⟨pn, heq⟩) s] at h
+    cases h; exact execInstPure_mem_perm_and_not_w inst s a
+
+private theorem execInst_memSafe (inst : Instr) {s s' : State}
+    (h : (execInst inst s).Rel s') (a : BitVec 64) : MemSafe s.mem s'.mem a := by
+  unfold execInst at h
+  cases hmp : s.sve.pendingMovprfx with
+  | none => rw [hmp] at h; exact execInstCore_memSafe inst h a
+  | some mp =>
+    rw [hmp] at h; dsimp only at h
+    split at h
+    · exact execInstCore_memSafe inst h a
+    · cases h; exact MemSafe.of_eq rfl
 
 /-! ### Syscall Commutation with `stripExecState` and `NoWeirdExec` Preservation -/
 
@@ -1924,36 +2027,190 @@ private theorem execIovLoop_stripExec (bad : BitVec 64 → Bool) {step : Syscall
           exact execIovLoop_stripExec bad hstep abi args rest r.mem r.os _
     | _ => rfl
 
+private theorem execEventfdRead_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (buf count fd : BitVec 64) (desc : FdEntry) (efd : EventfdDesc) (m : Memory) (os : LinuxOsState) :
+    AsmCore.execEventfdRead abi buf count fd desc efd (stripExecMem bad m) os =
+      stripExecResult bad (AsmCore.execEventfdRead abi buf count fd desc efd m os) := by
+  unfold AsmCore.execEventfdRead; strip_asm_solve
+
+private theorem execEventfdWrite_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (buf count fd : BitVec 64) (desc : FdEntry) (efd : EventfdDesc) (m : Memory) (os : LinuxOsState) :
+    AsmCore.execEventfdWrite abi buf count fd desc efd (stripExecMem bad m) os =
+      stripExecResult bad (AsmCore.execEventfdWrite abi buf count fd desc efd m os) := by
+  unfold AsmCore.execEventfdWrite; strip_asm_solve
+
+private theorem readEpollEvent_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (m : Memory) (ptr : BitVec 64) :
+    AsmCore.readEpollEvent abi (stripExecMem bad m) ptr = AsmCore.readEpollEvent abi m ptr := by
+  unfold AsmCore.readEpollEvent
+  simp only [stripExecMem_allPerm_r, stripExecMem_canRead, stripExecMem_read32, stripExecMem_read64]
+
+private theorem writeEpollEvent_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (m : Memory) (ptr : BitVec 64) (ev : AsmCore.EpollEvent) :
+    AsmCore.writeEpollEvent abi (stripExecMem bad m) ptr ev =
+      stripExecMem bad (AsmCore.writeEpollEvent abi m ptr ev) := by
+  unfold AsmCore.writeEpollEvent
+  simp only [stripExecMem_write32, stripExecMem_write64]
+
+private theorem writeEpollEvents_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi) :
+    ∀ (evs : List AsmCore.EpollEvent) (m : Memory) (ptr : BitVec 64),
+      AsmCore.writeEpollEvents abi (stripExecMem bad m) ptr evs =
+        stripExecMem bad (AsmCore.writeEpollEvents abi m ptr evs)
+  | [], _, _ => rfl
+  | ev :: rest, m, ptr => by
+    unfold AsmCore.writeEpollEvents
+    rw [writeEpollEvent_stripExec, writeEpollEvents_stripExec]
+
+private theorem allEpollEventsWritable_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (m : Memory) (ptr : BitVec 64) (n : Nat) :
+    AsmCore.allEpollEventsWritable abi (stripExecMem bad m) ptr n =
+      AsmCore.allEpollEventsWritable abi m ptr n := by
+  unfold AsmCore.allEpollEventsWritable
+  simp only [stripExecMem_canWrite]
+
+private theorem readAnonVmaNameAux_stripExec (bad : BitVec 64 → Bool) (m : Memory) :
+    ∀ (fuel : Nat) (ptr : BitVec 64) (acc : List (BitVec 8)),
+      AsmCore.readAnonVmaNameAux (stripExecMem bad m) ptr fuel acc =
+        AsmCore.readAnonVmaNameAux m ptr fuel acc
+  | 0, _, _ => rfl
+  | fuel + 1, ptr, acc => by
+    unfold AsmCore.readAnonVmaNameAux
+    simp only [stripExecMem_allPerm_r, stripExecMem_canRead, stripExecMem_read8,
+      readAnonVmaNameAux_stripExec]
+
 private theorem execRead_asm_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
     (args : SyscallArgs) (m : Memory) (os : LinuxOsState) :
     AsmCore.execRead abi args (stripExecMem bad m) os =
       stripExecResult bad (AsmCore.execRead abi args m os) := by
-  unfold AsmCore.execRead; dsimp only; strip_asm_simp
+  unfold AsmCore.execRead; dsimp only
   cases os.fs.lookupFd (args.a0.truncate 32) with
   | errno _ | trap _ => rfl
-  | ok p => cases os.fs.stdinQueue <;> strip_asm_simp
+  | ok p =>
+    rcases p with ⟨fd, desc⟩; dsimp only
+    cases desc.kind with
+    | eventfd efd =>
+      dsimp only
+      simp only [show (FdKind.eventfd efd == FdKind.oPath) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.localDir) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.localFile) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.memfd) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.stdio) = false from rfl,
+        Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte, execEventfdRead_stripExec]
+    | _ =>
+      cases os.fs.stdinQueue <;> strip_asm_simp
 
 private theorem execWriteCommon_asm_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
     (args : SyscallArgs) (m : Memory) (os : LinuxOsState) (usePos : Bool) :
     AsmCore.execWriteCommon abi args (stripExecMem bad m) os usePos =
       stripExecResult bad (AsmCore.execWriteCommon abi args m os usePos) := by
   unfold AsmCore.execWriteCommon; dsimp only
-  cases os.fs.lookupFd (args.a0.truncate 32) with
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno _ | trap _ => strip_asm_simp
   | ok p =>
-    rcases p with ⟨fd32, desc⟩; dsimp only
-    cases os.fs.stdioKindOf fd32 desc <;> cases os.rlimits.rlimFsize with
-    | none => strip_asm_simp
-    | some lim =>
-      cases os.fs.tree.inodes desc.ino with
-      | none =>
-        by_cases hlim : (if desc.append = true then 0 else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
-        · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
-        · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
-      | some inode =>
-        by_cases hlim : (if desc.append = true then inode.content.size else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
-        · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
-        · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
+    rcases p with ⟨fd32, slot, ofd⟩; dsimp only
+    generalize AsmCore.FdEntry.ofSlotOfd slot ofd = desc
+    cases desc.kind with
+    | oPath =>
+      simp only [show (FdKind.oPath == FdKind.oPath) = true from rfl, ↓reduceIte]
+      strip_asm_simp
+    | stdio =>
+      simp only [show (FdKind.stdio == FdKind.oPath) = false from rfl,
+        show (FdKind.stdio == FdKind.stdio) = true from rfl, Bool.false_eq_true, ↓reduceIte]
+      cases os.fs.stdioKindOfSlot fd32 slot ofd <;> cases os.fs.stdioOutputStream? fd32 slot <;> strip_asm_simp
+    | socket s =>
+      dsimp only
+      simp only [show (FdKind.socket s == FdKind.oPath) = false from rfl,
+        show (FdKind.socket s == FdKind.stdio) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | pipeEnd pid pe =>
+      dsimp only
+      simp only [show (FdKind.pipeEnd pid pe == FdKind.oPath) = false from rfl,
+        show (FdKind.pipeEnd pid pe == FdKind.stdio) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | localDir =>
+      dsimp only
+      simp only [show (FdKind.localDir == FdKind.oPath) = false from rfl,
+        show (FdKind.localDir == FdKind.stdio) = false from rfl,
+        show (FdKind.localDir == FdKind.localDir) = true from rfl, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | devUrandom =>
+      dsimp only
+      simp only [show (FdKind.devUrandom == FdKind.oPath) = false from rfl,
+        show (FdKind.devUrandom == FdKind.stdio) = false from rfl,
+        show (FdKind.devUrandom == FdKind.localDir) = false from rfl,
+        show (FdKind.devUrandom == FdKind.devUrandom) = true from rfl, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | eventfd efd =>
+      dsimp only
+      simp only [show (FdKind.eventfd efd == FdKind.oPath) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.stdio) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.localDir) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.devUrandom) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.localFile) = false from rfl,
+        show (FdKind.eventfd efd == FdKind.memfd) = false from rfl,
+        Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+        execEventfdWrite_stripExec, stripExecResult_retVal, stripExecResult_trap, stripExecResult_ite]
+    | epoll ep =>
+      dsimp only
+      simp only [show (FdKind.epoll ep == FdKind.oPath) = false from rfl,
+        show (FdKind.epoll ep == FdKind.stdio) = false from rfl,
+        show (FdKind.epoll ep == FdKind.localDir) = false from rfl,
+        show (FdKind.epoll ep == FdKind.devUrandom) = false from rfl,
+        show (FdKind.epoll ep == FdKind.localFile) = false from rfl,
+        show (FdKind.epoll ep == FdKind.memfd) = false from rfl,
+        Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | custom c =>
+      dsimp only
+      simp only [show (FdKind.custom c == FdKind.oPath) = false from rfl,
+        show (FdKind.custom c == FdKind.stdio) = false from rfl,
+        show (FdKind.custom c == FdKind.localDir) = false from rfl,
+        show (FdKind.custom c == FdKind.devUrandom) = false from rfl,
+        show (FdKind.custom c == FdKind.localFile) = false from rfl,
+        show (FdKind.custom c == FdKind.memfd) = false from rfl,
+        Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+      strip_asm_simp
+    | localFile =>
+      dsimp only
+      simp only [show (FdKind.localFile == FdKind.oPath) = false from rfl,
+        show (FdKind.localFile == FdKind.stdio) = false from rfl,
+        show (FdKind.localFile == FdKind.localDir) = false from rfl,
+        show (FdKind.localFile == FdKind.devUrandom) = false from rfl,
+        show (FdKind.localFile == FdKind.localFile) = true from rfl,
+        Bool.true_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases os.rlimits.rlimFsize with
+      | none => strip_asm_simp
+      | some lim =>
+        cases os.fs.tree.inodes desc.ino with
+        | none =>
+          by_cases hlim : (if desc.append = true then 0 else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+          · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
+          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
+        | some inode =>
+          by_cases hlim : (if desc.append = true then inode.content.size else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+          · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
+          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
+    | memfd =>
+      dsimp only
+      simp only [show (FdKind.memfd == FdKind.oPath) = false from rfl,
+        show (FdKind.memfd == FdKind.stdio) = false from rfl,
+        show (FdKind.memfd == FdKind.localDir) = false from rfl,
+        show (FdKind.memfd == FdKind.devUrandom) = false from rfl,
+        show (FdKind.memfd == FdKind.localFile) = false from rfl,
+        show (FdKind.memfd == FdKind.memfd) = true from rfl,
+        Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases os.rlimits.rlimFsize with
+      | none => strip_asm_simp
+      | some lim =>
+        cases os.fs.tree.inodes desc.ino with
+        | none =>
+          by_cases hlim : (if desc.append = true then 0 else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+          · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
+          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
+        | some inode =>
+          by_cases hlim : (if desc.append = true then inode.content.size else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+          · simp only [hlim, decide_true, ↓reduceIte]; strip_asm_simp
+          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; strip_asm_simp
 
 private theorem execRwvCommon_stripExec (bad : BitVec 64 → Bool) {step : SyscallHandler}
     (hstep : ∀ abi args m os,
@@ -1961,24 +2218,30 @@ private theorem execRwvCommon_stripExec (bad : BitVec 64 → Bool) {step : Sysca
     (isRead : Bool) (abi : SyscallAbi) (args : SyscallArgs) (m : Memory) (os : LinuxOsState) :
     execRwvCommon step isRead abi args (stripExecMem bad m) os =
       stripExecResult bad (execRwvCommon step isRead abi args m os) := by
-  unfold execRwvCommon; dsimp only; rw [hstep]
-  generalize step abi { args with a1 := 0#64, a2 := 0#64 } m os = p
-  simp only [stripExecResult_status, stripExecResult_ret]
-  cases p.status with
-  | Running =>
-    dsimp only; simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecResult_retVal,
+  unfold execRwvCommon; dsimp only
+  refine stripExecResult_ite_congr bad ?_ ?_
+  · simp only [↓ite_eq_canonIte, stripExecResult_retVal,
       stripExecResult_trap, readIovecs_stripExec]
-    cases readIovecs m os args.a1 (args.a2.truncate 32).toNat with
-    | error _ => simp only [stripExecResult_canonIte]
-    | ok _ =>
-      dsimp only
-      cases os.fs.lookupFd (args.a0.truncate 32) with
-      | errno _ | trap _ => simp only [stripExecResult_canonIte]
+    cases readIovecs m os args.a1 (args.a2.truncate 32).toNat <;>
+      simp only [stripExecResult_canonIte]
+  · rw [hstep]
+    generalize step abi { args with a1 := 0#64, a2 := 0#64 } m os = p
+    simp only [stripExecResult_status, stripExecResult_ret]
+    cases p.status with
+    | Running =>
+      dsimp only; simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecResult_retVal,
+        stripExecResult_trap, readIovecs_stripExec]
+      cases readIovecs m os args.a1 (args.a2.truncate 32).toNat with
+      | error _ => simp only [stripExecResult_canonIte]
       | ok _ =>
-        cases os.rlimits.rlimFsize <;>
-          simp only [execIovLoop_stripExec bad hstep, stripExecResult_fsizeExceededResult,
-            stripExecResult_canonIte]
-  | _ => rfl
+        dsimp only
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ | trap _ => simp only [stripExecResult_canonIte]
+        | ok _ =>
+          cases os.rlimits.rlimFsize <;>
+            simp only [execIovLoop_stripExec bad hstep, stripExecResult_fsizeExceededResult,
+              stripExecResult_canonIte]
+    | _ => rfl
 
 private theorem execLseek_stripExec (bad : BitVec 64 → Bool) (s : State) :
     execLseek (stripExecState bad s) = stripExecState bad (execLseek s) := by
@@ -2012,6 +2275,130 @@ private theorem stripExecMem_allPerm_rx_imp (bad : BitVec 64 → Bool) (m : Memo
         rw [hm] at h1; simp only [Option.map_some, Option.some.injEq] at h1
         cases p with | mk r w x => cases r <;> cases w <;> cases x <;> simp [stripExecPerm, Perm.rx, Perm.ro] at h1
 
+private theorem stripExecMem_allPerm_ro_of_ro (bad : BitVec 64 → Bool) (m : Memory) :
+    ∀ (addr : BitVec 64) (n : Nat),
+      m.allPerm (· == some Perm.ro) addr n = true →
+      (stripExecMem bad m).allPerm (· == some Perm.ro) addr n = true
+  | _, 0, _ => rfl
+  | addr, n + 1, h => by
+    simp only [Mem.allPerm, Bool.and_eq_true, beq_iff_eq] at h ⊢
+    refine ⟨?_, stripExecMem_allPerm_ro_of_ro bad m (addr + 1#64) n h.2⟩
+    rw [stripExecMem_perm, h.1]; cases bad addr <;> rfl
+
+private theorem allPerm_ro_stripExec_imp_mapped_and_frozen (bad : BitVec 64 → Bool) (m : Memory) :
+    ∀ (addr : BitVec 64) (n : Nat),
+      (stripExecMem bad m).allPerm (· == some Perm.ro) addr n = true →
+      m.allPerm (·.mapped) addr n = true ∧
+      (∀ k < n, (m.perm (addr + BitVec.ofNat 64 k)).frozen = true)
+  | _, 0, _ => ⟨rfl, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+  | addr, n + 1, h => by
+    simp only [Mem.allPerm, Bool.and_eq_true, beq_iff_eq] at h ⊢
+    have h0 : (m.perm addr).mapped = true ∧ (m.perm addr).frozen = true := by
+      have h1 := h.1; rw [stripExecMem_perm] at h1
+      cases hb : bad addr
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at h1; rw [h1]; exact ⟨rfl, rfl⟩
+      · simp only [hb, ↓reduceIte] at h1
+        cases hm : m.perm addr with
+        | none => simp [hm] at h1
+        | some p =>
+          rw [hm] at h1; simp only [Option.map_some, Option.some.injEq] at h1
+          cases p with | mk r w x => cases r <;> cases w <;> cases x <;> simp [stripExecPerm, Perm.rx, Perm.ro] at h1 <;> exact ⟨rfl, rfl⟩
+    obtain ⟨hmap, hfr⟩ := allPerm_ro_stripExec_imp_mapped_and_frozen bad m (addr + 1#64) n h.2
+    refine ⟨⟨h0.1, hmap⟩, fun k hk => ?_⟩
+    cases k with
+    | zero => simpa using h0.2
+    | succ k' =>
+      rw [show addr + BitVec.ofNat 64 (k' + 1) = (addr + 1#64) + BitVec.ofNat 64 k' by bv_omega]
+      exact hfr k' (Nat.lt_of_succ_lt_succ hk)
+
+private theorem stripExecMem_mappedPagePrefixAux (bad : BitVec 64 → Bool) (m : Memory) :
+    ∀ (pages : Nat) (addr : BitVec 64),
+      AsmCore.mappedPagePrefixAux (stripExecMem bad m) addr pages =
+        AsmCore.mappedPagePrefixAux m addr pages
+  | 0, _ => rfl
+  | pages + 1, addr => by
+    unfold AsmCore.mappedPagePrefixAux
+    rw [stripExecMem_allPerm_mapped, stripExecMem_mappedPagePrefixAux bad m pages]
+
+private theorem stripExecMem_mappedPagePrefix (bad : BitVec 64 → Bool) (m : Memory)
+    (addr : BitVec 64) (size : Nat) :
+    AsmCore.mappedPagePrefix (stripExecMem bad m) addr size =
+      AsmCore.mappedPagePrefix m addr size :=
+  stripExecMem_mappedPagePrefixAux bad m (size / PAGE_SIZE) addr
+
+set_option maxRecDepth 4096 in
+private theorem execMprotectMapped_asm_stripExec (bad : BitVec 64 → Bool)
+    (prot : BitVec 64) (m : Memory) (os : LinuxOsState) (addr : BitVec 64)
+    (span : Nat) (retCode : BitVec 64)
+    (hbf : BadFrozen bad m) (h0 : 0 < span) :
+    AsmCore.execMprotectMapped prot (stripExecMem bad m) os addr span retCode =
+      stripExecResult bad (AsmCore.execMprotectMapped prot m os addr span retCode) ∨
+    (AsmCore.execMprotectMapped prot (stripExecMem bad m) os addr span retCode).status =
+      .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" ∨
+    (AsmCore.execMprotectMapped prot m os addr span retCode).status =
+      .Exception "mprotect on frozen memory" := by
+  unfold AsmCore.execMprotectMapped; dsimp only
+  have hpn : Perm.protNone ≠ Perm.rx := by decide
+  have hpr : Perm.ro ≠ Perm.rx := by decide
+  have hpw : Perm.rw ≠ Perm.rx := by decide
+  simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide,
+    stripExecMem_allPerm_notFrozen, stripExecMem_allPerm_rw,
+    stripExecMem_allMetaReadable, stripExecMem_countRw,
+    stripExecMem_countDataRw, stripExecMem_countDataMapped,
+    stripExecMem_setPermNonFrozen bad _ _ _ _ hpn, stripExecMem_setPermNonFrozen bad _ _ _ _ hpr,
+    stripExecMem_setPermNonFrozen bad _ _ _ _ hpw,
+    stripExecResult_retVal, stripExecResult_trap, stripExecResult_oom, stripExecResult_canonIte]
+  unfold canonIte
+  by_cases h6 : (prot == MMAP_PROT_RX) = true
+  · simp only [h6, ↓reduceIte]
+    cases hsrx : (stripExecMem bad m).allPerm (· == some Perm.rx) addr span
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      by_cases hrw : m.allPerm (· == some Perm.rw) addr span = true
+      · simp only [hrw, ↓reduceIte]
+        cases hmr : m.allPerm (· == some Perm.rx) addr span
+        · left
+          have hdisj : ∀ a, (a - addr).toNat < span → bad a = false := by
+            intro a hlt
+            have hp := beq_iff_eq.mp (allPerm_pointwise hrw (a - addr).toNat hlt)
+            have hadd : addr + BitVec.ofNat 64 (a - addr).toNat = a := by
+              have : BitVec.ofNat 64 (a - addr).toNat = a - addr := by
+                apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]
+              rw [this]; bv_omega
+            rw [hadd] at hp
+            cases hba : bad a with
+            | false => rfl
+            | true =>
+              have hfr := hbf a hba
+              rw [hp] at hfr; cases hfr
+          simp only [Bool.false_eq_true, ↓reduceIte,
+            stripExecMem_setPermNonFrozen_of_disj bad m _ _ Perm.rx hdisj,
+            stripExecResult_retVal]
+          split <;> rfl
+        · exfalso
+          have hp1 := beq_iff_eq.mp (allPerm_pointwise hrw 0 h0)
+          have hp2 := beq_iff_eq.mp (allPerm_pointwise hmr 0 h0)
+          rw [hp1] at hp2; cases hp2
+      · right; left; simp only [hrw, Bool.false_eq_true, ↓reduceIte]; rfl
+    · left; simp only [stripExecMem_allPerm_rx_imp bad m _ _ hsrx, ↓reduceIte]
+  · simp only [h6, Bool.false_eq_true, ↓reduceIte]
+    by_cases h7 : (prot == MMAP_PROT_READ) = true
+    · simp only [h7, ↓reduceIte]
+      cases hmro : m.allPerm (· == some Perm.ro) addr span
+      · cases hsro : (stripExecMem bad m).allPerm (· == some Perm.ro) addr span
+        · left; simp only [Bool.false_eq_true, ↓reduceIte]
+        · right; right
+          obtain ⟨_, hfr⟩ := allPerm_ro_stripExec_imp_mapped_and_frozen bad m _ _ hsro
+          have hnfF : m.allPerm (fun p => !p.frozen) addr span = false := by
+            cases hnf : m.allPerm (fun p => !p.frozen) addr span
+            · rfl
+            · exfalso
+              have hp1 := allPerm_pointwise hnf 0 h0
+              have hp2 := hfr 0 h0
+              rw [hp2] at hp1; cases hp1
+          simp only [hnfF, Bool.false_eq_true, ↓reduceIte]; rfl
+      · left; simp only [stripExecMem_allPerm_ro_of_ro bad m _ _ hmro, ↓reduceIte]
+    · left; simp only [h7, Bool.false_eq_true, ↓reduceIte]
+
 set_option maxRecDepth 4096 in
 private theorem execMprotect_asm_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
     (args : SyscallArgs) (m : Memory) (os : LinuxOsState)
@@ -2019,18 +2406,16 @@ private theorem execMprotect_asm_stripExec (bad : BitVec 64 → Bool) (abi : Sys
     AsmCore.execMprotect abi args (stripExecMem bad m) os =
       stripExecResult bad (AsmCore.execMprotect abi args m os) ∨
     (AsmCore.execMprotect abi args (stripExecMem bad m) os).status =
-      .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" := by
+      .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" ∨
+    (AsmCore.execMprotect abi args m os).status =
+      .Exception "mprotect on frozen memory" := by
   unfold AsmCore.execMprotect; dsimp only
-  have hpn : Perm.protNone ≠ Perm.rx := by decide
-  have hpw : Perm.rw ≠ Perm.rx := by decide
   simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecMem_canMap,
-    stripExecMem_allPerm_mapped, stripExecMem_allPerm_notFrozen, stripExecMem_allPerm_rw,
-    stripExecMem_allMetaReadable, stripExecMem_countRw,
-    stripExecMem_countDataRw, stripExecMem_countDataMapped,
-    stripExecMem_setPermNonFrozen bad _ _ _ _ hpn, stripExecMem_setPermNonFrozen bad _ _ _ _ hpw,
-    stripExecResult_retVal, stripExecResult_trap, stripExecResult_oom, stripExecResult_canonIte]
+    stripExecMem_allPerm_mapped, stripExecMem_touchesUnfaultedStack,
+    stripExecMem_mappedPagePrefix,
+    stripExecResult_retVal, stripExecResult_trap]
   unfold canonIte
-  by_cases h1 : (args.a2 != MMAP_PROT_NONE && args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_RX) = true
+  by_cases h1 : (args.a2 != MMAP_PROT_NONE && args.a2 != MMAP_PROT_READ && args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_RX) = true
   · left; simp only [h1, ↓reduceIte]
   simp only [h1, Bool.false_eq_true, ↓reduceIte]
   by_cases h2 : ((abi.untagAddr args.a0).toNat % PAGE_SIZE != 0) = true
@@ -2046,84 +2431,62 @@ private theorem execMprotect_asm_stripExec (bad : BitVec 64 → Bool) (abi : Sys
   by_cases h5 : (!canonDecide ((abi.untagAddr args.a0).toNat + pageAlignUp args.a1.toNat ≤ abi.userVaLimit.toNat)) = true
   · left; simp only [h5, ↓reduceIte]
   simp only [h5, Bool.false_eq_true, ↓reduceIte]
-  by_cases h6 : (args.a2 == MMAP_PROT_RX) = true
-  · simp only [h6, ↓reduceIte]
-    cases hsrx : (stripExecMem bad m).allPerm (· == some Perm.rx) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hcm : m.canMap (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = true
-      · simp only [hcm, ↓reduceIte]
-        cases hmr : m.allPerm (· == some Perm.rx) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)
-        · left; simp only [Bool.false_eq_true, ↓reduceIte]
-        · exfalso
-          have hlen : args.a1.toNat ≠ 0 := by simpa using h3
-          have h0 : 0 < pageAlignUp args.a1.toNat := by unfold pageAlignUp PAGE_SIZE; omega
-          have hp1 := allPerm_pointwise hcm 0 h0
-          rw [beq_iff_eq.mp (allPerm_pointwise hmr 0 h0)] at hp1; cases hp1
-      · simp only [hcm, Bool.false_eq_true, ↓reduceIte]
-        by_cases hmap : (!m.allPerm (·.mapped) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)) = true
-        · simp only [hmap, ↓reduceIte]
-          cases hmr : m.allPerm (· == some Perm.rx) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)
-          · left; simp only [Bool.false_eq_true, ↓reduceIte]
-          · exfalso
-            have hnot : m.allPerm (·.mapped) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = false := by simpa using hmap
-            have hall : ∀ (a : BitVec 64) (n : Nat),
-                m.allPerm (· == some Perm.rx) a n = true → m.allPerm (·.mapped) a n = true := fun a n => by
-              induction n generalizing a with
-              | zero => intro _; rfl
-              | succ k ih => simp only [Mem.allPerm, Bool.and_eq_true, beq_iff_eq]; rintro ⟨ha, hk⟩; exact ⟨by rw [ha]; rfl, ih _ hk⟩
-            rw [hall _ _ hmr] at hnot; cases hnot
-        · by_cases hrw : m.allPerm (· == some Perm.rw) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = true
-          · simp only [hmap, Bool.false_eq_true, hrw, ↓reduceIte]
-            cases hmr : m.allPerm (· == some Perm.rx) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)
-            · left
-              have hdisj : ∀ a, (a - abi.untagAddr args.a0).toNat < pageAlignUp args.a1.toNat →
-                  bad a = false := by
-                intro a hlt
-                have hp := beq_iff_eq.mp (allPerm_pointwise hrw (a - abi.untagAddr args.a0).toNat hlt)
-                have hadd : abi.untagAddr args.a0 + BitVec.ofNat 64 (a - abi.untagAddr args.a0).toNat = a := by
-                  have : BitVec.ofNat 64 (a - abi.untagAddr args.a0).toNat = a - abi.untagAddr args.a0 := by
-                    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]
-                  rw [this]; bv_omega
-                rw [hadd] at hp
-                cases hba : bad a with
-                | false => rfl
-                | true =>
-                  have hfr := hbf a hba
-                  rw [hp] at hfr; cases hfr
-              simp only [Bool.false_eq_true, ↓reduceIte,
-                stripExecMem_setPermNonFrozen_of_disj bad m _ _ Perm.rx hdisj,
-                stripExecResult_retVal]
-              split <;> rfl
-            · exfalso
-              have hlen : args.a1.toNat ≠ 0 := by simpa using h3
-              have h0 : 0 < pageAlignUp args.a1.toNat := by unfold pageAlignUp PAGE_SIZE; omega
-              have hp1 := beq_iff_eq.mp (allPerm_pointwise hrw 0 h0)
-              have hp2 := beq_iff_eq.mp (allPerm_pointwise hmr 0 h0)
-              rw [hp1] at hp2; cases hp2
-          · right; simp only [hmap, hrw, Bool.false_eq_true, ↓reduceIte]; rfl
-    · left; simp only [stripExecMem_allPerm_rx_imp bad m _ _ hsrx, ↓reduceIte]
-  · left; simp only [h6, Bool.false_eq_true, ↓reduceIte]
+  by_cases h5b : os.touchesUnfaultedStack m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = true
+  · left; simp only [h5b, ↓reduceIte]
+  simp only [h5b, Bool.false_eq_true, ↓reduceIte]
+  by_cases hmap : m.allPerm (·.mapped) (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = true
+  · simp only [hmap, ↓reduceIte]
+    have hlen : args.a1.toNat ≠ 0 := by simpa using h3
+    have h0 : 0 < pageAlignUp args.a1.toNat := by unfold pageAlignUp PAGE_SIZE; omega
+    exact execMprotectMapped_asm_stripExec bad args.a2 m os (abi.untagAddr args.a0)
+      (pageAlignUp args.a1.toNat) 0#64 hbf h0
+  simp only [hmap, Bool.false_eq_true, ↓reduceIte]
+  by_cases hcm : m.canMap (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) = true
+  · left; simp only [hcm, ↓reduceIte]
+  simp only [hcm, Bool.false_eq_true, ↓reduceIte]
+  by_cases hpart : (!m.canMap (abi.untagAddr args.a0 + BitVec.ofNat 64 (AsmCore.mappedPagePrefix m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat))) PAGE_SIZE) = true
+  · left; simp only [hpart, ↓reduceIte]
+  simp only [hpart, Bool.false_eq_true, ↓reduceIte]
+  by_cases hpref : (AsmCore.mappedPagePrefix m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) == 0) = true
+  · left; simp only [hpref, ↓reduceIte]
+  simp only [hpref, Bool.false_eq_true, ↓reduceIte]
+  have h0 : 0 < AsmCore.mappedPagePrefix m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) := by
+    have hne : AsmCore.mappedPagePrefix m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat) ≠ 0 := by
+      simpa using hpref
+    omega
+  exact execMprotectMapped_asm_stripExec bad args.a2 m os (abi.untagAddr args.a0)
+    (AsmCore.mappedPagePrefix m (abi.untagAddr args.a0) (pageAlignUp args.a1.toNat)) (-ENOMEM) hbf h0
+
+private theorem execMprotectDirtySpan_stripExec (bad : BitVec 64 → Bool) (s : State)
+    (sr : SyscallResult) :
+    execMprotectDirtySpan (stripExecState bad s) (stripExecResult bad sr) =
+      execMprotectDirtySpan s sr := by
+  unfold execMprotectDirtySpan
+  simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecState_readReg64,
+    stripExecState_mem, stripExecResult_writeRet, stripExecResult_ret,
+    stripExecMem_allPerm_rw, stripExecMem_mappedPagePrefix]
 
 private theorem execMprotect_stripExec (bad : BitVec 64 → Bool) (s : State)
     (hbf : BadFrozen bad s.mem) :
     execMprotect (stripExecState bad s) = stripExecState bad (execMprotect s) ∨
     (execMprotect (stripExecState bad s)).status =
-      .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" := by
+      .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" ∨
+    (execMprotect s).status =
+      .Exception "mprotect on frozen memory" := by
   unfold execMprotect
   dsimp only [arm64Args_stripExec, stripExecState_mem, stripExecState_os]
-  rcases execMprotect_asm_stripExec bad arm64Abi (arm64Args s) s.mem s.os hbf with h | h
+  have hst : ∀ (opt : Option (BitVec 64 × Nat)) (st : State),
+      (match opt with | some (addr, span) => st.dirtyIcacheRange addr span | none => st).status = st.status :=
+    fun opt _ => by cases opt <;> rfl
+  have hst_apply : ∀ (st : State) (sr : SyscallResult) (msg : String),
+      sr.status = .Exception msg → (applySyscallResult st sr).status = .Exception msg :=
+    fun _ sr _ hsr => by unfold applySyscallResult; dsimp only; rw [hsr]
+  rcases execMprotect_asm_stripExec bad arm64Abi (arm64Args s) s.mem s.os hbf with h | h | h
   · left
-    simp only [h, stripExecResult_writeRet, stripExecResult_ret,
-      stripExecMem_allPerm_rw, applySyscallResult_stripExec]
-    split <;> rfl
-  · right
-    have hst : ∀ (c : Bool) (st : State) (addr : BitVec 64) (sz : Nat),
-        (if c = true then st.dirtyIcacheRange addr sz else st).status = st.status :=
-      fun c _ _ _ => by cases c <;> rfl
-    have hst_apply : ∀ (st : State) (sr : SyscallResult) (msg : String),
-        sr.status = .Exception msg → (applySyscallResult st sr).status = .Exception msg :=
-      fun _ sr _ hsr => by unfold applySyscallResult; dsimp only; rw [hsr]
-    exact (hst _ _ _ _).trans (hst_apply _ _ _ h)
+    rw [h, execMprotectDirtySpan_stripExec, applySyscallResult_stripExec]
+    cases execMprotectDirtySpan s (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os) <;> rfl
+  · right; left; exact (hst _ _).trans (hst_apply _ _ _ h)
+  · right; right; exact (hst _ _).trans (hst_apply _ _ _ h)
 
 private theorem execMmapAt_asm_stripExec (bad : BitVec 64 → Bool) (m : Memory) (os : LinuxOsState)
     (base : BitVec 64) (size : Nat) (prot : BitVec 64) (baseMem : Memory)
@@ -2133,9 +2496,10 @@ private theorem execMmapAt_asm_stripExec (bad : BitVec 64 → Bool) (m : Memory)
       stripExecResult bad (AsmCore.execMmapAt m os base size prot baseMem reclaimed oldMapped oldData) := by
   unfold AsmCore.execMmapAt; dsimp only
   have hpn : Perm.protNone ≠ Perm.rx := by decide
+  have hpr : Perm.ro ≠ Perm.rx := by decide
   simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecMem_mapZero,
-    stripExecMem_setPermNonFrozen bad _ _ _ _ hpn, stripExecResult_retVal,
-    stripExecResult_oom, stripExecResult_canonIte]
+    stripExecMem_setPermNonFrozen bad _ _ _ _ hpn, stripExecMem_setPermNonFrozen bad _ _ _ _ hpr,
+    stripExecResult_retVal, stripExecResult_oom, stripExecResult_canonIte]
 
 private theorem validMmapAddr_asm_stripExec (bad : BitVec 64 → Bool) (vaLimit : Nat) (m : Memory)
     (base : BitVec 64) (size : Nat) :
@@ -2208,9 +2572,16 @@ local macro "relSim_simp" : tactic =>
     stripExecResult_retVal, stripExecResult_trap, stripExecResult_halt, stripExecResult_ite,
     applySyscallResult_stripExec])
 
+private theorem relSim_ofFn_asm {bad : BitVec 64 → Bool} {fn : AsmCore.SyscallHandler}
+    (hf : ∀ abi args m os,
+      fn abi args (stripExecMem bad m) os = stripExecResult bad (fn abi args m os)) :
+    RelSim bad (liftRel (AsmCore.SyscallHandlerRel.ofFn fn)) := fun s sRaw' => by
+  unfold liftRel AsmCore.SyscallHandlerRel.ofFn; dsimp only
+  rw [arm64Args_stripExec, stripExecState_mem, stripExecState_os, hf, applySyscallResult_stripExec]
+  exact relSim_eq
+
 local macro "strip_ofFn_asm" fn:ident : tactic =>
-  `(tactic| (exact Or.inl (relSim_ofFn fun s => execHandler_stripExec _ $fn
-    (fun abi args m os => by unfold $fn; strip_asm_solve) s)))
+  `(tactic| (exact Or.inl (relSim_ofFn_asm fun abi args m os => by unfold $fn; strip_asm_solve)))
 
 private theorem execDevUrandomReadRel_stripExec (bad : BitVec 64 → Bool)
     (abi : SyscallAbi) (buf count : BitVec 64) (pos : Nat) (acc : FdAccessMode)
@@ -2424,40 +2795,106 @@ private theorem execShutdownRel_stripExec (bad : BitVec 64 → Bool) : RelSim ba
       dsimp only; refine relSim_ite relSim_eq ?_
       cases sock with
       | unix _ => exact relSim_eq
-      | inet _ sockState => cases sockState <;> dsimp only <;> relSim_solve
+      | inet st sockState => cases st <;> cases sockState <;> (try dsimp only) <;> relSim_solve
     | _ => exact relSim_eq
+
+private theorem validEpollDelivery_stripExec (bad : BitVec 64 → Bool) (abi : SyscallAbi)
+    (eventsPtr : BitVec 64) (outEvents : List AsmCore.EpollEvent) (s sRaw' : State) :
+    AsmCore.ValidEpollDelivery abi (stripExecMem bad s.mem) s.os eventsPtr outEvents
+        (fun r => sRaw' = applySyscallResult (stripExecState bad s) r) ↔
+      ∃ sRaw, AsmCore.ValidEpollDelivery abi s.mem s.os eventsPtr outEvents
+        (fun r => sRaw = applySyscallResult s r) ∧ sRaw' = stripExecState bad sRaw := by
+  unfold AsmCore.ValidEpollDelivery; dsimp only
+  simp only [allEpollEventsWritable_stripExec, writeEpollEvents_stripExec,
+    stripExecMem_canWrite, stripExecResult_retVal, stripExecResult_trap,
+    applySyscallResult_stripExec]
+  relSim_solve
+
+private theorem execEpollPwaitRel_stripExec (bad : BitVec 64 → Bool) :
+    RelSim bad (liftRel AsmCore.execEpollPwaitRel) := by
+  intro s sRaw'
+  unfold liftRel AsmCore.execEpollPwaitRel
+  rw [arm64Args_stripExec, stripExecState_mem, stripExecState_os]
+  generalize arm64Args s = args
+  dsimp only; relSim_simp
+  refine relSim_ite relSim_eq (relSim_ite (by relSim_solve) ?_)
+  cases s.os.fs.lookupFd (args.a0.truncate 32) with
+  | errno _ | trap _ => exact relSim_eq
+  | ok p =>
+    rcases p with ⟨_, epDesc⟩; dsimp only
+    cases epDesc.kind with
+    | epoll ep =>
+      dsimp only
+      refine relSim_ite relSim_eq (relSim_ite relSim_eq (relSim_ite relSim_eq ?_))
+      refine relSim_ite ?_ ?_
+      · refine relSim_ite ?_ ?_
+        · refine relSim_exists fun _ => relSim_and_left (validEpollDelivery_stripExec bad _ _ _ s sRaw')
+        · refine relSim_exists fun _ => relSim_and_left (relSim_and_left (validEpollDelivery_stripExec bad _ _ _ s sRaw'))
+      · refine relSim_ite ?_ ?_
+        · refine relSim_or relSim_eq (relSim_exists fun _ => relSim_and_left (relSim_and_left (validEpollDelivery_stripExec bad _ _ _ s sRaw')))
+        · refine relSim_or relSim_eq (relSim_exists fun _ => relSim_and_left (relSim_and_left (relSim_and_left (validEpollDelivery_stripExec bad _ _ _ s sRaw'))))
+    | _ => dsimp only; relSim_solve
+
+private theorem eventpollTable_stripExec (bad : BitVec 64 → Bool)
+    (e : BitVec 64 × Syscall.SyscallRel) (he : e ∈ Syscall.eventpollTable) :
+    RelSim bad e.2 := by
+  simp only [Syscall.eventpollTable, AsmCore.Syscall.eventpollTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl
+  · exact relSim_ofFn_asm fun abi args m os => by
+      unfold AsmCore.execEventfd2; dsimp only; split
+      · rfl
+      · cases os.fs.allocFdFrom 0 <;> rfl
+  · exact relSim_ofFn_asm fun abi args m os => by
+      unfold AsmCore.execEpollCreate1; dsimp only; split
+      · rfl
+      · cases os.fs.allocFdFrom 0 <;> rfl
+  · exact relSim_ofFn_asm fun abi args m os => by
+      unfold AsmCore.execEpollCtl; dsimp only; simp only [readEpollEvent_stripExec]
+      cases (if (args.a1.truncate 32 != AsmCore.EPOLL_CTL_DEL) = true then AsmCore.readEpollEvent abi m args.a3 else .ok {}) with
+      | errno _ | trap _ => rfl
+      | ok ev =>
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ | trap _ => rfl
+        | ok epP =>
+          rcases epP with ⟨epFd, epDesc⟩; dsimp only
+          cases epDesc.kind with
+          | oPath => rfl
+          | _ =>
+            cases os.fs.lookupFd (args.a2.truncate 32) with
+            | errno _ | trap _ => rfl
+            | ok tP =>
+              rcases tP with ⟨tFd, tDesc⟩; dsimp only
+              cases tDesc.kind <;> dsimp only <;>
+                repeat (first | rfl | split)
+  · exact execEpollPwaitRel_stripExec bad
 
 private theorem stdioTable_stripExec (bad : BitVec 64 → Bool)
     (e : BitVec 64 × Syscall.SyscallRel) (he : e ∈ Syscall.stdioTable) :
     RelSim bad e.2 := by
-  simp only [Syscall.stdioTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.stdioTable, AsmCore.Syscall.stdioTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl
   · exact execReadRel_stripExec bad
-  · exact relSim_ofFn (execHandler_stripExec bad AsmCore.execWrite
-      fun abi args m os => execWriteCommon_asm_stripExec bad abi args m os false)
-  · exact relSim_ofFn (execHandler_stripExec bad AsmCore.execReadv
-      fun abi args m os => execRwvCommon_stripExec bad (execRead_asm_stripExec bad) true abi args m os)
-  · exact relSim_ofFn (execHandler_stripExec bad AsmCore.execWritev
-      fun abi args m os => execRwvCommon_stripExec bad
-        (fun a b c d => execWriteCommon_asm_stripExec bad a b c d false) false abi args m os)
-  · exact relSim_ofFn fun _ => rfl
-  · exact relSim_ofFn fun _ => rfl
+  · exact relSim_ofFn_asm fun abi args m os => execWriteCommon_asm_stripExec bad abi args m os false
+  · exact relSim_ofFn_asm fun abi args m os => execRwvCommon_stripExec bad (execRead_asm_stripExec bad) true abi args m os
+  · exact relSim_ofFn_asm fun abi args m os => execRwvCommon_stripExec bad
+      (fun a b c d => execWriteCommon_asm_stripExec bad a b c d false) false abi args m os
+  · exact relSim_ofFn_asm fun _ _ _ _ => rfl
+  · exact relSim_ofFn_asm fun _ _ _ _ => rfl
 
 private theorem fileIoOnlyTable_stripExec (bad : BitVec 64 → Bool)
     (e : BitVec 64 × Syscall.SyscallRel) (he : e ∈ Syscall.fileIoOnlyTable) :
     RelSim bad e.2 := by
-  simp only [Syscall.fileIoOnlyTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.fileIoOnlyTable, AsmCore.Syscall.fileIoOnlyTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFcntl (fun abi args m os => by
-      unfold AsmCore.execFcntl; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execIoctl (fun abi args m os => by
-      unfold AsmCore.execIoctl; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execUnlinkat (fun abi args m os => by
-      unfold AsmCore.execUnlinkat; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execRenameat (fun abi args m os => by
-      unfold AsmCore.execRenameat AsmCore.execRenameatCommon; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFtruncate (fun abi args m os => by
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execFcntl; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execIoctl; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execUnlinkat; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execRenameat AsmCore.execRenameatCommon; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execFtruncate; dsimp only
       cases os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => strip_asm_simp
@@ -2485,10 +2922,25 @@ private theorem fileIoOnlyTable_stripExec (bad : BitVec 64 → Bool)
           · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte]
             cases os.fs.tree.inodes desc.ino with
             | none => strip_asm_simp
-            | some inode => cases inode with | mk _ content => cases content <;> strip_asm_simp) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFchdir (fun abi args m os => by
-      unfold AsmCore.execFchdir; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execOpenat (fun abi args m os => by
+            | some inode => cases inode with | mk _ content => cases content <;> strip_asm_simp
+  · exact relSim_ofFn_asm fun abi args m os => by
+      unfold AsmCore.execFchdir
+      cases os.fs.lookupFd (args.a0.truncate 32) with
+      | errno _ | trap _ => rfl
+      | ok p =>
+        rcases p with ⟨_, desc⟩; dsimp only
+        cases desc.kind with
+        | localDir | oPath =>
+          dsimp only
+          cases os.fs.tree.inodes desc.ino with
+          | none => rfl
+          | some inode =>
+            dsimp only
+            cases checkOwnerPerm inode S_IXUSR with
+            | errno _ | trap _ => exact stripExecResult_ite_congr bad rfl rfl
+            | ok u => cases u; exact stripExecResult_ite_congr bad rfl rfl
+        | _ => rfl
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execOpenat; dsimp only; simp only [readCString_stripExec]
       cases AsmCore.checkOpenFlags abi (args.a2.truncate 32) with
       | some _ => exact applyOpenVerdict_asm_stripExec bad m os _
@@ -2496,16 +2948,14 @@ private theorem fileIoOnlyTable_stripExec (bad : BitVec 64 → Bool)
         cases readCString m args.a1 with
         | trap _ => rfl
         | errno _ => cases os.fs.allocFdFrom 0 <;> rfl
-        | ok _ => exact applyOpenVerdict_asm_stripExec bad m os _) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execClose (fun abi args m os => by
-      unfold AsmCore.execClose; strip_asm_solve) s
-  · exact relSim_ofFn (execLseek_stripExec bad)
+        | ok _ => exact applyOpenVerdict_asm_stripExec bad m os _
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execClose; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execLseek; strip_asm_solve
   · exact execPread64Rel_stripExec bad
-  · exact relSim_ofFn (execHandler_stripExec bad AsmCore.execPwrite64
-      fun abi args m os => execWriteCommon_asm_stripExec bad abi args m os true)
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFstat (fun abi args m os => by
-      unfold AsmCore.execFstat; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFsync (fun abi args m os => by
+  · exact relSim_ofFn_asm fun abi args m os => execWriteCommon_asm_stripExec bad abi args m os true
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execNewfstatat AsmCore.execFstat; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execFstat; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execFsync
       cases os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => rfl
@@ -2513,14 +2963,11 @@ private theorem fileIoOnlyTable_stripExec (bad : BitVec 64 → Bool)
         rcases p with ⟨fd, desc⟩; dsimp only
         cases desc.kind with
         | stdio => cases os.fs.stdioKindOf fd desc <;> rfl
-        | _ => rfl) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execRenameat2 (fun abi args m os => by
-      unfold AsmCore.execRenameat2 AsmCore.execRenameatCommon; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execMkdirat (fun abi args m os => by
-      unfold AsmCore.execMkdirat; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execSymlinkat (fun abi args m os => by
-      unfold AsmCore.execSymlinkat; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFallocate (fun abi args m os => by
+        | _ => rfl
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execRenameat2 AsmCore.execRenameatCommon; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execMkdirat; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execSymlinkat; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execFallocate; dsimp only
       cases os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => rfl
@@ -2540,56 +2987,98 @@ private theorem fileIoOnlyTable_stripExec (bad : BitVec 64 → Bool)
           · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]
             cases os.fs.tree.inodes desc.ino with
             | none => strip_asm_simp
-            | some inode => cases inode with | mk _ content => cases content <;> strip_asm_simp) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFchmod (fun abi args m os => by
-      unfold AsmCore.execFchmod; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execFchmodat (fun abi args m os => by
-      unfold AsmCore.execFchmodat; strip_asm_solve) s
+            | some inode => cases inode with | mk _ content => cases content <;> strip_asm_simp
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execFchmod; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execFchmodat; strip_asm_solve
   · exact execGetdents64Rel_stripExec bad
   · exact execReadlinkatRel_stripExec bad
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execUtimensat (fun abi args m os => by
-      unfold AsmCore.execUtimensat; strip_asm_solve) s
-  · exact relSim_ofFn fun _ => rfl
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execStatx (fun abi args m os => by
-      unfold AsmCore.execStatx; strip_asm_solve) s
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execOpenat2 (fun abi args m os => by
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execUtimensat; strip_asm_solve
+  · exact relSim_ofFn_asm fun _ _ _ _ => rfl
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execStatx; strip_asm_solve
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execOpenat2; dsimp only; simp only [readCString_stripExec]
       cases readCString m args.a1 with
       | trap _ => strip_asm_simp
       | errno _ => cases os.fs.allocFdFrom 0 <;> strip_asm_simp
-      | ok _ => strip_asm_simp) s
+      | ok _ => strip_asm_simp
 
 private theorem netTable_stripExec (bad : BitVec 64 → Bool)
     (e : BitVec 64 × Syscall.SyscallRel) (he : e ∈ Syscall.netTable) :
     RelSim bad e.2 := by
-  simp only [Syscall.netTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.netTable, AsmCore.Syscall.netTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execSocket (fun abi args m os => by
+  · exact relSim_ofFn_asm fun abi args m os => by
       unfold AsmCore.execSocket; dsimp only
-      cases os.fs.allocFdFrom 0 <;> strip_asm_simp) s
+      cases os.fs.allocFdFrom 0 <;> strip_asm_simp
   · exact execConnectRel_stripExec bad
   · exact execSendtoRel_stripExec bad
   · exact execRecvfromRel_stripExec bad
-  · exact relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execSetsockopt (fun abi args m os => by
-      unfold AsmCore.execSetsockopt; strip_asm_solve) s
+  · exact relSim_ofFn_asm fun abi args m os => by unfold AsmCore.execSetsockopt; strip_asm_solve
   · exact execGetsockoptRel_stripExec bad
   · exact execShutdownRel_stripExec bad
+
+private theorem execMadviseRel_stripExec (bad : BitVec 64 → Bool) :
+    RelSim bad (liftRel AsmCore.execMadviseRel) := by
+  intro s sRaw'
+  unfold liftRel AsmCore.execMadviseRel
+  rw [arm64Args_stripExec, stripExecState_mem, stripExecState_os]
+  generalize arm64Args s = args
+  dsimp only
+  have hmadv : AsmCore.execMadvise arm64Abi args (stripExecMem bad s.mem) s.os =
+      stripExecResult bad (AsmCore.execMadvise arm64Abi args s.mem s.os) := by
+    unfold AsmCore.execMadvise; dsimp only
+    simp only [stripExecMem_touchesUnfaultedStack, stripExecMem_allPerm_notFrozen,
+      stripExecMem_allPerm_mapped, stripExecMem_canMap, stripExecMem_allAnon,
+      stripExecMem_zeroNonFrozen, stripExecMem_madvFreeNonFrozen,
+      stripExecResult_retVal, stripExecResult_trap, stripExecResult_ite]
+  simp only [stripExecMem_touchesUnfaultedStack, stripExecMem_allPerm_notFrozen,
+    stripExecMem_allPerm_mapped, stripExecMem_canMap,
+    stripExecMem_allPerm_r, stripExecMem_allPerm_w, stripExecMem_allMetaReadable,
+    hmadv, stripExecResult_retVal, stripExecResult_trap, applySyscallResult_stripExec]
+  relSim_solve
+
+private theorem execPrctlRel_stripExec (bad : BitVec 64 → Bool) :
+    RelSim bad (liftRel AsmCore.execPrctlRel) := by
+  intro s sRaw'
+  unfold liftRel AsmCore.execPrctlRel
+  rw [arm64Args_stripExec, stripExecState_mem, stripExecState_os]
+  generalize arm64Args s = args
+  dsimp only
+  simp only [stripExecMem_allPerm_notFrozen, stripExecMem_allPerm_mapped, stripExecMem_canMap,
+    stripExecMem_allAnon, readAnonVmaNameAux_stripExec,
+    stripExecResult_retVal, stripExecResult_trap, applySyscallResult_stripExec]
+  refine relSim_ite relSim_eq (relSim_ite relSim_eq (relSim_ite (by relSim_solve) ?_))
+  cases AsmCore.readAnonVmaNameAux s.mem args.a4 AsmCore.ANON_VMA_NAME_MAX_LEN [] <;>
+    dsimp only <;> relSim_solve
+
+private theorem allocTable_eq :
+    Syscall.allocTable =
+      [(SYS_BRK,      liftRel (AsmCore.SyscallHandlerRel.ofFn AsmCore.execBrk)),
+       (SYS_MUNMAP,   liftRel (AsmCore.SyscallHandlerRel.ofFn AsmCore.execMunmap)),
+       (SYS_MREMAP,   liftRel AsmCore.execMremapRel),
+       (SYS_MMAP,     liftRel AsmCore.execMmapRel),
+       (SYS_MPROTECT, SvcRel.ofFn execMprotect),
+       (SYS_MADVISE,  liftRel AsmCore.execMadviseRel)] := rfl
 
 private theorem standardTable_stripExec (bad : BitVec 64 → Bool)
     (e : BitVec 64 × Syscall.SyscallRel) (he : e ∈ Syscall.standardTable) :
     RelSim bad e.2 ∨ e.2 = SvcRel.ofFn execMprotect := by
   simp only [Syscall.standardTable, List.mem_append, or_assoc] at he
-  rcases he with he | he | he | he | he | he | he | he | he
+  rcases he with he | he | he | he | he | he | he | he | he | he
   · exact Or.inl (stdioTable_stripExec bad e he)
   · exact Or.inl (fileIoOnlyTable_stripExec bad e he)
-  · simp only [Syscall.pollTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  · simp only [Syscall.pollTable, AsmCore.Syscall.pollTable,
+      List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
     subst he; exact Or.inl (execPpollRel_stripExec bad)
-  · simp only [Syscall.allocTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  · exact Or.inl (eventpollTable_stripExec bad e he)
+  · rw [allocTable_eq] at he
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl
     · strip_ofFn_asm AsmCore.execBrk
     · strip_ofFn_asm AsmCore.execMunmap
     · exact Or.inl fun s sRaw' => by
-        unfold execMremapRel AsmCore.execMremapRel; dsimp only
+        unfold liftRel AsmCore.execMremapRel; dsimp only
         simp only [stripExecState_readReg64, stripExecState_mem, stripExecState_os,
           stripExecMem_canMap, stripExecMem_allPerm_notFrozen, stripExecMem_allPerm_rw,
           stripExecMem_allAnon, stripExecMem_unmapNonFrozen, stripExecMem_remapRw,
@@ -2602,22 +3091,24 @@ private theorem standardTable_stripExec (bad : BitVec 64 → Bool)
               Bool.false_eq_true, ↓reduceIte, applySyscallResult_stripExec]; exact relSim_eq)
         · relSim_solve
     · exact Or.inl fun s sRaw' => by
-        unfold execMmapRel AsmCore.execMmapRel; dsimp only
-        simp only [stripExecState_mem, stripExecState_os, stripExecMem_allPerm_notFrozen,
+        unfold liftRel AsmCore.execMmapRel; dsimp only
+        simp only [stripExecState_mem, stripExecState_os,
+          stripExecMem_canMap, stripExecMem_allPerm_notFrozen,
           stripExecMem_countPerm_mapped, stripExecMem_countDataRw, stripExecMem_countRw,
           stripExecMem_unmapNonFrozen, stripExecResult_retVal, stripExecResult_trap,
           stripExecResult_oom, execMmapAt_asm_stripExec, validMmapAddr_asm_stripExec,
           applySyscallResult_stripExec]
         relSim_solve
     · exact Or.inr rfl
-    · strip_ofFn_asm AsmCore.execMadvise
-  · simp only [Syscall.signalsTable, List.mem_cons, List.not_mem_nil, or_false] at he
+    · exact Or.inl (execMadviseRel_stripExec bad)
+  · simp only [Syscall.signalsTable, AsmCore.Syscall.signalsTable,
+      List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl
     · strip_ofFn_asm AsmCore.execTkill
     · strip_ofFn_asm AsmCore.execTgkill
     · strip_ofFn_asm AsmCore.execSigaltstack
     · strip_ofFn_asm AsmCore.execRtSigaction
-    · exact Or.inl (relSim_ofFn fun s => execHandler_stripExec bad AsmCore.execRtSigprocmask (fun abi args m os => by
+    · exact Or.inl (relSim_ofFn_asm fun abi args m os => by
         unfold AsmCore.execRtSigprocmask; dsimp only
         simp only [↓ite_eq_canonIte, ↓decide_eq_canonDecide, stripExecMem_read64,
           stripExecMem_allPerm_r, stripExecMem_canRead, stripExecMem_canWrite, stripExecMem_writeBytes]
@@ -2630,26 +3121,33 @@ private theorem standardTable_stripExec (bad : BitVec 64 → Bool)
           · exact ⟨rfl, rfl⟩
           · split <;> exact ⟨rfl, rfl⟩
         have hp := hpair ((args.a2 == 0#64) = true)
-          ((!canonDecide (args.a2.toNat + 8 ≤ 2 ^ 64) || !m.canWrite args.a2 8) = true)
+          ((!canonDecide (args.a2.toNat + 8 ≤ abi.userVaLimit.toNat) || !m.canWrite args.a2 8) = true)
           m (m.writeBytes args.a2 (leBytes64 os.sigMask)) 0#64 EFAULT_RET 0#64
-        rw [hp.1, hp.2]; simp only [stripExecResult_retVal, stripExecResult_trap, stripExecResult_mk, stripExecResult_canonIte]) s)
-  · simp only [Syscall.timeTable, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-    relSim_rw_simple execClockGettimeRel AsmCore.execClockGettimeRel
-  · simp only [Syscall.randomTable, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-    relSim_rw_simple execGetrandomRel AsmCore.execGetrandomRel
-  · simp only [Syscall.miscTable, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl
-    · exact Or.inl (relSim_ofFn fun _ => rfl)
+        rw [hp.1, hp.2]; simp only [stripExecResult_retVal, stripExecResult_trap, stripExecResult_mk, stripExecResult_canonIte])
+  · simp only [Syscall.timeTable, AsmCore.Syscall.timeTable,
+      List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
+    relSim_rw_simple liftRel AsmCore.execClockGettimeRel
+  · simp only [Syscall.randomTable, AsmCore.Syscall.randomTable,
+      List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
+    relSim_rw_simple liftRel AsmCore.execGetrandomRel
+  · simp only [Syscall.miscTable, AsmCore.Syscall.miscTable,
+      List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact Or.inl (relSim_ofFn_asm fun _ _ _ _ => rfl)
     · strip_ofFn_asm AsmCore.execFutex
-    · relSim_rw_simple execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel
-    · exact Or.inl (relSim_ofFn fun _ => rfl)
-    · exact Or.inl (relSim_ofFn fun _ => rfl)
+    · relSim_rw_simple liftRel AsmCore.execSchedGetaffinityRel
+    · exact Or.inl (relSim_ofFn_asm fun _ _ _ _ => rfl)
+    · exact Or.inl (execPrctlRel_stripExec bad)
+    · exact Or.inl (relSim_ofFn_asm fun _ _ _ _ => rfl)
+    · exact Or.inl (relSim_ofFn_asm fun _ _ _ _ => rfl)
   · exact Or.inl (netTable_stripExec bad e he)
+
 private theorem standard_stripExec_fwd (bad : BitVec 64 → Bool) {s sRaw : State}
     (h : Syscall.standard s sRaw) (hbf : BadFrozen bad s.mem) :
     Syscall.standard (stripExecState bad s) (stripExecState bad sRaw) ∨
-    ∃ sRaw', Syscall.standard (stripExecState bad s) sRaw' ∧
-      sRaw'.status = .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" := by
+    (∃ sRaw', Syscall.standard (stripExecState bad s) sRaw' ∧
+      sRaw'.status = .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory") ∨
+    sRaw.status = .Exception "mprotect on frozen memory" := by
   unfold Syscall.standard Syscall.dispatch at h ⊢
   rw [stripExecState_readReg64]
   cases hf : Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
@@ -2659,27 +3157,10 @@ private theorem standard_stripExec_fwd (bad : BitVec 64 → Bool) {s sRaw : Stat
     rcases standardTable_stripExec bad p (List.mem_of_find?_eq_some hf) with hsim | hmp
     · exact Or.inl ((hsim s (stripExecState bad sRaw)).mpr ⟨sRaw, h, rfl⟩)
     · rw [hmp] at h ⊢
-      rcases execMprotect_stripExec bad s hbf with heq | hex
+      rcases execMprotect_stripExec bad s hbf with heq | hex | hfr
       · exact Or.inl (by unfold SvcRel.ofFn at h ⊢; rw [h, heq])
-      · exact Or.inr ⟨execMprotect (stripExecState bad s), rfl, hex⟩
-
-private theorem standard_stripExec_bwd (bad : BitVec 64 → Bool) {s sRaw' : State}
-    (h : Syscall.standard (stripExecState bad s) sRaw')
-    (hbf : BadFrozen bad s.mem)
-    (hnotEx : ∀ msg, sRaw'.status ≠ .Exception msg) :
-    ∃ sRaw, Syscall.standard s sRaw ∧ sRaw' = stripExecState bad sRaw := by
-  unfold Syscall.standard Syscall.dispatch at h ⊢
-  rw [stripExecState_readReg64] at h
-  cases hf : Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-  | none => rw [hf] at h; exact ⟨s.setStatus (.Exception "unmodeled syscall (svc)"), rfl, h⟩
-  | some p =>
-    rw [hf] at h; dsimp only at h ⊢
-    rcases standardTable_stripExec bad p (List.mem_of_find?_eq_some hf) with hsim | hmp
-    · exact (hsim s sRaw').mp h
-    · rw [hmp] at h ⊢
-      rcases execMprotect_stripExec bad s hbf with heq | hex
-      · exact ⟨execMprotect s, rfl, by unfold SvcRel.ofFn at h; rw [h, heq]⟩
-      · unfold SvcRel.ofFn at h; rw [h] at hnotEx; exact absurd hex (hnotEx _)
+      · exact Or.inr (Or.inl ⟨execMprotect (stripExecState bad s), rfl, hex⟩)
+      · exact Or.inr (Or.inr (by unfold SvcRel.ofFn at h; rw [h]; exact hfr))
 
 /-! ### `NoWeirdExec` Preservation across `Syscall.standard` and `Step Program.pureMem` -/
 
@@ -2771,7 +3252,9 @@ private theorem evalPpollEntries_perm_eq (fs : FsState) (ufds : BitVec 64) :
     · split at h
       · cases h
       · split at h
-        · rw [evalPpollEntries_perm_eq fs ufds rem _ _ _ _ _ h a, perm_write16_eq]
+        · split at h
+          · rw [evalPpollEntries_perm_eq fs ufds rem _ _ _ _ _ h a, perm_write16_eq]
+          · cases h
         · split at h
           · rw [evalPpollEntries_perm_eq fs ufds rem _ _ _ _ _ h a, perm_write16_eq]
           · cases h
@@ -2783,6 +3266,27 @@ private theorem noWeirdExec_writeBytes {m : Memory} (addr : BitVec 64) (bs : Lis
 private theorem noWeirdExec_writePollRevents {m : Memory} (ufds : BitVec 64) (revs : List (BitVec 16))
     (hnw : NoWeirdExec m) : NoWeirdExec (writePollRevents m ufds revs) :=
   noWeirdExec_of_perm_eq (writePollRevents_perm_eq m ufds revs) hnw
+
+private theorem writeEpollEvent_perm_eq (abi : SyscallAbi) (m : Memory) (ptr : BitVec 64)
+    (ev : AsmCore.EpollEvent) (a : BitVec 64) :
+    (AsmCore.writeEpollEvent abi m ptr ev).perm a = m.perm a := by
+  unfold AsmCore.writeEpollEvent
+  rw [Mem.write64, perm_write8_eq, perm_write8_eq, perm_write8_eq, perm_write8_eq,
+      perm_write8_eq, perm_write8_eq, perm_write8_eq, perm_write8_eq,
+      Mem.write32, perm_write8_eq, perm_write8_eq, perm_write8_eq, perm_write8_eq]
+
+private theorem writeEpollEvents_perm_eq (abi : SyscallAbi) :
+    ∀ (evs : List AsmCore.EpollEvent) (m : Memory) (ptr : BitVec 64) (a : BitVec 64),
+      (AsmCore.writeEpollEvents abi m ptr evs).perm a = m.perm a
+  | [], _, _, _ => rfl
+  | ev :: rest, m, ptr, a => by
+    unfold AsmCore.writeEpollEvents
+    rw [writeEpollEvents_perm_eq abi rest, writeEpollEvent_perm_eq]
+
+private theorem noWeirdExec_writeEpollEvents {abi : SyscallAbi} {m : Memory}
+    (ptr : BitVec 64) (evs : List AsmCore.EpollEvent) (hnw : NoWeirdExec m) :
+    NoWeirdExec (AsmCore.writeEpollEvents abi m ptr evs) :=
+  noWeirdExec_of_perm_eq (writeEpollEvents_perm_eq abi evs m ptr) hnw
 
 @[local simp] private theorem ite_res_mem (c : Prop) {inst : Decidable c} (a b : SyscallResult) :
     (@ite SyscallResult c inst a b).mem = @ite Memory c inst a.mem b.mem := by cases inst <;> rfl
@@ -2885,32 +3389,70 @@ private theorem execIovLoop_preserves_noWeirdExec {step : SyscallHandler}
         · simp only [h2, ↓reduceIte]; exact execIovLoop_preserves_noWeirdExec hstep abi args rest r.mem r.os _ hnw1
     | _ => exact hnw1
 
+private theorem execEventfdRead_perm_eq (abi : SyscallAbi) (buf count fd : BitVec 64)
+    (desc : FdEntry) (efd : EventfdDesc) (m : Memory) (os : LinuxOsState) (a : BitVec 64) :
+    (AsmCore.execEventfdRead abi buf count fd desc efd m os).mem.perm a = m.perm a := by
+  unfold AsmCore.execEventfdRead; perm_asm_solve
+
+private theorem execEventfdWrite_perm_eq (abi : SyscallAbi) (buf count fd : BitVec 64)
+    (desc : FdEntry) (efd : EventfdDesc) (m : Memory) (os : LinuxOsState) (a : BitVec 64) :
+    (AsmCore.execEventfdWrite abi buf count fd desc efd m os).mem.perm a = m.perm a := by
+  unfold AsmCore.execEventfdWrite; perm_asm_solve
+
 private theorem execRead_asm_noWeirdExec (abi : SyscallAbi) (args : SyscallArgs)
     (m : Memory) (os : LinuxOsState) (hnw : NoWeirdExec m) :
     NoWeirdExec (AsmCore.execRead abi args m os).mem :=
-  noWeirdExec_of_perm_eq (fun a => by unfold AsmCore.execRead; perm_asm_solve) hnw
+  noWeirdExec_of_perm_eq (fun a => by
+    unfold AsmCore.execRead; dsimp only
+    cases os.fs.lookupFd (args.a0.truncate 32) with
+    | errno _ | trap _ => rfl
+    | ok p =>
+      rcases p with ⟨fd, desc⟩; dsimp only
+      cases desc.kind with
+      | eventfd efd =>
+        dsimp only
+        simp only [show (FdKind.eventfd efd == FdKind.oPath) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.localDir) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.localFile) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.memfd) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.stdio) = false from rfl,
+          Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte, execEventfdRead_perm_eq]
+      | _ => perm_asm_solve) hnw
 
 private theorem execWriteCommon_asm_noWeirdExec (abi : SyscallAbi) (args : SyscallArgs)
     (m : Memory) (os : LinuxOsState) (usePos : Bool) (hnw : NoWeirdExec m) :
     NoWeirdExec (AsmCore.execWriteCommon abi args m os usePos).mem :=
   noWeirdExec_of_perm_eq (fun a => by
     unfold AsmCore.execWriteCommon; dsimp only
-    cases os.fs.lookupFd (args.a0.truncate 32) with
+    cases os.fs.lookupFdSlot (args.a0.truncate 32) with
     | errno _ | trap _ => perm_asm_simp
     | ok p =>
-      rcases p with ⟨fd32, desc⟩; dsimp only
-      cases os.fs.stdioKindOf fd32 desc <;> cases os.rlimits.rlimFsize with
-      | none => perm_asm_simp
-      | some lim =>
-        cases os.fs.tree.inodes desc.ino with
-        | none =>
-          by_cases hlim : (if desc.append = true then 0 else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
-          · simp only [hlim, decide_true, ↓reduceIte]; perm_asm_simp
-          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; perm_asm_simp
-        | some inode =>
-          by_cases hlim : (if desc.append = true then inode.content.size else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
-          · simp only [hlim, decide_true, ↓reduceIte]; perm_asm_simp
-          · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; perm_asm_simp) hnw
+      rcases p with ⟨fd32, slot, ofd⟩; dsimp only
+      generalize AsmCore.FdEntry.ofSlotOfd slot ofd = desc
+      cases desc.kind with
+      | eventfd efd =>
+        dsimp only
+        simp only [show (FdKind.eventfd efd == FdKind.oPath) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.stdio) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.localDir) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.devUrandom) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.localFile) = false from rfl,
+          show (FdKind.eventfd efd == FdKind.memfd) = false from rfl,
+          Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+        repeat (first | split | exact execEventfdWrite_perm_eq .. | rfl)
+      | _ =>
+        cases os.fs.stdioKindOfSlot fd32 slot ofd <;> cases os.fs.stdioOutputStream? fd32 slot <;> cases os.rlimits.rlimFsize with
+        | none => perm_asm_simp
+        | some lim =>
+          cases os.fs.tree.inodes desc.ino with
+          | none =>
+            by_cases hlim : (if desc.append = true then 0 else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+            · simp only [hlim, decide_true, ↓reduceIte]; perm_asm_simp
+            · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; perm_asm_simp
+          | some inode =>
+            by_cases hlim : (if desc.append = true then inode.content.size else if usePos = true then args.a3.toNat else desc.offset) ≥ lim
+            · simp only [hlim, decide_true, ↓reduceIte]; perm_asm_simp
+            · simp only [hlim, decide_false, Bool.false_eq_true, ↓reduceIte]; perm_asm_simp) hnw
 
 private theorem readIovecs_error_mem (m : Memory) (os : LinuxOsState) :
     ∀ (k : Nat) (v : BitVec 64) (e : SyscallResult), readIovecs m os v k = .error e → e.mem = m
@@ -2932,26 +3474,31 @@ private theorem execRwvCommon_asm_noWeirdExec {step : SyscallHandler}
     (isRead : Bool) (abi : SyscallAbi) (args : SyscallArgs) (m : Memory) (os : LinuxOsState)
     (hnw : NoWeirdExec m) : NoWeirdExec (execRwvCommon step isRead abi args m os).mem := by
   unfold execRwvCommon; dsimp only
-  cases (step abi { args with a1 := 0#64, a2 := 0#64 } m os).status with
-  | Running =>
-    dsimp only
+  apply noWeirdExec_res_ite
+  · repeat (first | exact hnw | apply noWeirdExec_res_ite)
     cases hread : readIovecs m os args.a1 (args.a2.truncate 32).toNat with
-    | error _ => simp only [ite_res_mem, retVal_mem, readIovecs_error_mem m os _ _ _ hread, ite_self]; exact hnw
-    | ok segs =>
-      repeat (first | exact hnw | apply noWeirdExec_res_ite)
-      cases os.fs.lookupFd (args.a0.truncate 32) with
-      | errno _ | trap _ => exact hnw
-      | ok _ =>
-        dsimp only
+    | error _ => rw [readIovecs_error_mem m os _ _ _ hread]; exact hnw
+    | ok _ => repeat (first | exact hnw | apply noWeirdExec_res_ite)
+  · cases (step abi { args with a1 := 0#64, a2 := 0#64 } m os).status with
+    | Running =>
+      dsimp only
+      cases hread : readIovecs m os args.a1 (args.a2.truncate 32).toNat with
+      | error _ => simp only [ite_res_mem, retVal_mem, readIovecs_error_mem m os _ _ _ hread, ite_self]; exact hnw
+      | ok segs =>
         repeat (first | exact hnw | apply noWeirdExec_res_ite)
-        · cases os.rlimits.rlimFsize with
-          | none => exact execIovLoop_preserves_noWeirdExec hstep abi args segs m os 0 hnw
-          | some _ =>
-            dsimp only
-            exact noWeirdExec_res_ite (by rw [fsizeExceededResult_mem]; exact hnw)
-              (execIovLoop_preserves_noWeirdExec hstep abi args _ m os 0 hnw)
-        · exact execIovLoop_preserves_noWeirdExec hstep abi args segs m os 0 hnw
-  | _ => exact hnw
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ | trap _ => exact hnw
+        | ok _ =>
+          dsimp only
+          repeat (first | exact hnw | apply noWeirdExec_res_ite)
+          · cases os.rlimits.rlimFsize with
+            | none => exact execIovLoop_preserves_noWeirdExec hstep abi args segs m os 0 hnw
+            | some _ =>
+              dsimp only
+              exact noWeirdExec_res_ite (by rw [fsizeExceededResult_mem]; exact hnw)
+                (execIovLoop_preserves_noWeirdExec hstep abi args _ m os 0 hnw)
+          · exact execIovLoop_preserves_noWeirdExec hstep abi args segs m os 0 hnw
+    | _ => exact hnw
 
 private theorem execMmapAt_asm_noWeirdExec (m : Memory) (os : LinuxOsState) (base : BitVec 64)
     (size : Nat) (prot : BitVec 64) (baseMem : Memory) (reclaimed oldMapped oldData : Nat)
@@ -2982,8 +3529,13 @@ private theorem nwe_ofFn {f : State → State} {s sRaw : State}
     (hf : NoWeirdExec (f s).mem) (heq : SvcRel.ofFn f s sRaw) : NoWeirdExec sRaw.mem := by
   unfold SvcRel.ofFn at heq; rw [heq]; exact hf
 
-local macro "nwe_ofFn_perm" fn:ident f2:ident h:ident hnw:ident : tactic =>
-  `(tactic| exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by unfold $fn $f2; perm_asm_solve) $hnw) $h)
+private theorem nwe_ofFn_asm {fn : AsmCore.SyscallHandler} {s sRaw : State}
+    (hf : NoWeirdExec (fn arm64Abi (arm64Args s) s.mem s.os).mem)
+    (heq : liftRel (AsmCore.SyscallHandlerRel.ofFn fn) s sRaw) : NoWeirdExec sRaw.mem := by
+  unfold liftRel AsmCore.SyscallHandlerRel.ofFn at heq; rw [heq]; exact hf
+
+local macro "nwe_ofFn_perm" fn:ident h:ident hnw:ident : tactic =>
+  `(tactic| exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by unfold $fn; perm_asm_solve) $hnw) $h)
 
 private theorem or_elim_nwe {A B P : Prop} (h : A ∨ B) (h1 : A → P) (h2 : B → P) : P := h.elim h1 h2
 private theorem exists_elim_nwe {α : Type _} {A : α → Prop} {P : Prop} (h : ∃ x, A x)
@@ -3024,27 +3576,29 @@ private theorem execReadRel_noWeirdExec {s sRaw : State}
 private theorem standard_nwe_stdio {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
     (he : p ∈ Syscall.stdioTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
     NoWeirdExec sRaw.mem := by
-  simp only [Syscall.stdioTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.stdioTable, AsmCore.Syscall.stdioTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl
   · exact execReadRel_noWeirdExec h hnw
-  · exact nwe_ofFn (execWriteCommon_asm_noWeirdExec arm64Abi (arm64Args s) s.mem s.os false hnw) h
-  · exact nwe_ofFn (execRwvCommon_asm_noWeirdExec execRead_asm_noWeirdExec true arm64Abi (arm64Args s) s.mem s.os hnw) h
-  · exact nwe_ofFn (execRwvCommon_asm_noWeirdExec (fun abi args m os => execWriteCommon_asm_noWeirdExec abi args m os false) false arm64Abi (arm64Args s) s.mem s.os hnw) h
-  · exact nwe_ofFn hnw h
-  · exact nwe_ofFn hnw h
+  · exact nwe_ofFn_asm (execWriteCommon_asm_noWeirdExec arm64Abi (arm64Args s) s.mem s.os false hnw) h
+  · exact nwe_ofFn_asm (execRwvCommon_asm_noWeirdExec execRead_asm_noWeirdExec true arm64Abi (arm64Args s) s.mem s.os hnw) h
+  · exact nwe_ofFn_asm (execRwvCommon_asm_noWeirdExec (fun abi args m os => execWriteCommon_asm_noWeirdExec abi args m os false) false arm64Abi (arm64Args s) s.mem s.os hnw) h
+  · exact nwe_ofFn_asm hnw h
+  · exact nwe_ofFn_asm hnw h
 
 private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
     (he : p ∈ Syscall.fileIoOnlyTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
     NoWeirdExec sRaw.mem := by
-  simp only [Syscall.fileIoOnlyTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.fileIoOnlyTable, AsmCore.Syscall.fileIoOnlyTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · nwe_ofFn_perm execFcntl AsmCore.execFcntl h hnw
-  · nwe_ofFn_perm execIoctl AsmCore.execIoctl h hnw
-  · nwe_ofFn_perm execUnlinkat AsmCore.execUnlinkat h hnw
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by unfold execRenameat AsmCore.execRenameat AsmCore.execRenameatCommon; perm_asm_solve) hnw) h
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execFtruncate; generalize arm64Args s = args
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · nwe_ofFn_perm AsmCore.execFcntl h hnw
+  · nwe_ofFn_perm AsmCore.execIoctl h hnw
+  · nwe_ofFn_perm AsmCore.execUnlinkat h hnw
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by unfold AsmCore.execRenameat AsmCore.execRenameatCommon; perm_asm_solve) hnw) h
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execFtruncate; dsimp only
       cases s.os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => perm_asm_simp
@@ -3073,9 +3627,9 @@ private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.S
             cases s.os.fs.tree.inodes desc.ino with
             | none => perm_asm_simp
             | some inode => cases inode with | mk _ content => cases content <;> perm_asm_simp) hnw) h
-  · nwe_ofFn_perm execFchdir AsmCore.execFchdir h hnw
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execOpenat; generalize arm64Args s = args
+  · nwe_ofFn_perm AsmCore.execFchdir h hnw
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execOpenat; dsimp only
       cases AsmCore.checkOpenFlags arm64Abi (args.a2.truncate 32) with
       | some _ => perm_asm_simp
@@ -3084,19 +3638,20 @@ private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.S
         | trap _ => rfl
         | errno _ => cases s.os.fs.allocFdFrom 0 <;> rfl
         | ok _ => perm_asm_simp) hnw) h
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execClose; generalize arm64Args s = args
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execClose
       cases s.os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => rfl
       | ok p => rcases p with ⟨fd, desc⟩; dsimp only; cases desc.kind <;> rfl) hnw) h
-  · nwe_ofFn_perm execLseek AsmCore.execLseek h hnw
-  · dsimp only at h; unfold execPread64Rel AsmCore.execPread64Rel AsmCore.execDevUrandomReadRel at h; dsimp only at h
+  · nwe_ofFn_perm AsmCore.execLseek h hnw
+  · dsimp only at h; unfold liftRel AsmCore.execPread64Rel AsmCore.execDevUrandomReadRel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · exact nwe_ofFn (execWriteCommon_asm_noWeirdExec arm64Abi (arm64Args s) s.mem s.os true hnw) h
-  · nwe_ofFn_perm execFstat AsmCore.execFstat h hnw
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execFsync; generalize arm64Args s = args
+  · exact nwe_ofFn_asm (execWriteCommon_asm_noWeirdExec arm64Abi (arm64Args s) s.mem s.os true hnw) h
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by unfold AsmCore.execNewfstatat AsmCore.execFstat; perm_asm_solve) hnw) h
+  · nwe_ofFn_perm AsmCore.execFstat h hnw
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execFsync
       cases s.os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => rfl
@@ -3105,11 +3660,11 @@ private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.S
         cases desc.kind with
         | stdio => cases s.os.fs.stdioKindOf fd desc <;> rfl
         | _ => rfl) hnw) h
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by unfold execRenameat2 AsmCore.execRenameat2 AsmCore.execRenameatCommon; perm_asm_solve) hnw) h
-  · nwe_ofFn_perm execMkdirat AsmCore.execMkdirat h hnw
-  · nwe_ofFn_perm execSymlinkat AsmCore.execSymlinkat h hnw
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execFallocate; generalize arm64Args s = args
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by unfold AsmCore.execRenameat2 AsmCore.execRenameatCommon; perm_asm_solve) hnw) h
+  · nwe_ofFn_perm AsmCore.execMkdirat h hnw
+  · nwe_ofFn_perm AsmCore.execSymlinkat h hnw
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execFallocate; dsimp only
       cases s.os.fs.lookupFd (args.a0.truncate 32) with
       | errno _ | trap _ => rfl
@@ -3130,17 +3685,17 @@ private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.S
             cases s.os.fs.tree.inodes desc.ino with
             | none => perm_asm_simp
             | some inode => cases inode with | mk _ content => cases content <;> perm_asm_simp) hnw) h
-  · nwe_ofFn_perm execFchmod AsmCore.execFchmod h hnw
-  · nwe_ofFn_perm execFchmodat AsmCore.execFchmodat h hnw
-  · dsimp only at h; unfold execGetdents64Rel AsmCore.execGetdents64Rel at h; dsimp only at h
+  · nwe_ofFn_perm AsmCore.execFchmod h hnw
+  · nwe_ofFn_perm AsmCore.execFchmodat h hnw
+  · dsimp only at h; unfold liftRel AsmCore.execGetdents64Rel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · dsimp only at h; unfold execReadlinkatRel AsmCore.execReadlinkatRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execReadlinkatRel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · nwe_ofFn_perm execUtimensat AsmCore.execUtimensat h hnw
-  · exact nwe_ofFn hnw h
-  · nwe_ofFn_perm execStatx AsmCore.execStatx h hnw
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execOpenat2; generalize arm64Args s = args
+  · nwe_ofFn_perm AsmCore.execUtimensat h hnw
+  · exact nwe_ofFn_asm hnw h
+  · nwe_ofFn_perm AsmCore.execStatx h hnw
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      generalize arm64Args s = args
       unfold AsmCore.execOpenat2; dsimp only
       cases readCString s.mem args.a1 with
       | trap _ => perm_asm_simp
@@ -3150,8 +3705,9 @@ private theorem standard_nwe_fileIo {s sRaw : State} {p : BitVec 64 × Syscall.S
 private theorem standard_nwe_poll {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
     (he : p ∈ Syscall.pollTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
     NoWeirdExec sRaw.mem := by
-  simp only [Syscall.pollTable, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-  dsimp only at h; unfold execPpollRel at h; generalize arm64Args s = args at h
+  simp only [Syscall.pollTable, AsmCore.Syscall.pollTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
+  dsimp only at h; unfold liftRel at h; generalize arm64Args s = args at h
   unfold AsmCore.execPpollRel at h; dsimp only at h
   cases hpp : evalPpollEntries s.os.fs s.mem args.a0 (args.a1.truncate 32).toNat 0 0 with
   | none =>
@@ -3173,17 +3729,61 @@ private theorem standard_nwe_poll {s sRaw : State} {p : BitVec 64 × Syscall.Sys
       | (refine and_elim_nwe h (fun h => ?_))
       | (split at h))
 
+private theorem standard_nwe_eventpoll {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
+    (he : p ∈ Syscall.eventpollTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
+    NoWeirdExec sRaw.mem := by
+  simp only [Syscall.eventpollTable, AsmCore.Syscall.eventpollTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl
+  · refine nwe_ofFn_asm ?_ h
+    unfold AsmCore.execEventfd2; dsimp only
+    split
+    · exact hnw
+    · cases s.os.fs.allocFdFrom 0 <;> exact hnw
+  · refine nwe_ofFn_asm ?_ h
+    unfold AsmCore.execEpollCreate1; dsimp only
+    split
+    · exact hnw
+    · cases s.os.fs.allocFdFrom 0 <;> exact hnw
+  · exact nwe_ofFn_asm (by
+      unfold AsmCore.execEpollCtl; dsimp only
+      cases (if ((arm64Args s).a1.truncate 32 != AsmCore.EPOLL_CTL_DEL) = true then AsmCore.readEpollEvent arm64Abi s.mem (arm64Args s).a3 else .ok {}) with
+      | errno _ | trap _ => exact hnw
+      | ok ev =>
+        cases s.os.fs.lookupFd ((arm64Args s).a0.truncate 32) with
+        | errno _ | trap _ => exact hnw
+        | ok epP =>
+          rcases epP with ⟨epFd, epDesc⟩; dsimp only
+          cases epDesc.kind with
+          | oPath => exact hnw
+          | _ =>
+            cases s.os.fs.lookupFd ((arm64Args s).a2.truncate 32) with
+            | errno _ | trap _ => exact hnw
+            | ok tP =>
+              rcases tP with ⟨tFd, tDesc⟩; dsimp only
+              cases tDesc.kind <;> dsimp only <;> repeat (first | exact hnw | split)) h
+  · dsimp only at h; unfold liftRel AsmCore.execEpollPwaitRel AsmCore.ValidEpollDelivery at h; dsimp only at h
+    repeat (first
+      | (rw [h]; exact hnw)
+      | (rw [h]; exact noWeirdExec_writeEpollEvents _ _ hnw)
+      | (refine ite_elim_imp h (fun h => ?_) (fun h => ?_))
+      | (refine or_elim_nwe h (fun h => ?_) (fun h => ?_))
+      | (refine exists_elim_nwe h (fun _ h => ?_))
+      | (refine and_elim_nwe h (fun h => ?_))
+      | (split at h))
+
 private theorem standard_nwe_net {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
     (he : p ∈ Syscall.netTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
     NoWeirdExec sRaw.mem := by
-  simp only [Syscall.netTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [Syscall.netTable, AsmCore.Syscall.netTable,
+    List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact nwe_ofFn (noWeirdExec_of_perm_eq (fun a => by
-      unfold execSocket AsmCore.execSocket; dsimp only
+  · exact nwe_ofFn_asm (noWeirdExec_of_perm_eq (fun a => by
+      unfold AsmCore.execSocket; dsimp only
       cases s.os.fs.allocFdFrom 0 <;> perm_asm_simp) hnw) h
-  · dsimp only at h; unfold execConnectRel AsmCore.execConnectRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execConnectRel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · dsimp only at h; unfold execSendtoRel AsmCore.execSendtoRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execSendtoRel at h; dsimp only at h
     repeat (first
       | (rw [h]; dsimp only [applySyscallResult]; nwe_sys_solve hnw)
       | (refine ite_elim_imp h (fun h => ?_) (fun h => ?_))
@@ -3191,12 +3791,12 @@ private theorem standard_nwe_net {s sRaw : State} {p : BitVec 64 × Syscall.Sysc
       | (refine exists_elim_nwe h (fun _ h => ?_))
       | (refine and_elim_nwe h (fun h => ?_))
       | (split at h))
-  · dsimp only at h; unfold execRecvfromRel AsmCore.execRecvfromRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execRecvfromRel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · nwe_ofFn_perm execSetsockopt AsmCore.execSetsockopt h hnw
-  · dsimp only at h; unfold execGetsockoptRel AsmCore.execGetsockoptRel at h; dsimp only at h
+  · nwe_ofFn_perm AsmCore.execSetsockopt h hnw
+  · dsimp only at h; unfold liftRel AsmCore.execGetsockoptRel at h; dsimp only at h
     rel_nwe_solve h hnw
-  · dsimp only at h; unfold execShutdownRel AsmCore.execShutdownRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execShutdownRel at h; dsimp only at h
     rel_nwe_solve h hnw
 
 private theorem execMremapRel_asm_noWeirdExec (abi : SyscallAbi) (args : SyscallArgs)
@@ -3233,36 +3833,51 @@ private theorem execMremapRel_asm_noWeirdExec (abi : SyscallAbi) (args : Syscall
 private theorem standard_nwe_mm {s sRaw : State} {p : BitVec 64 × Syscall.SyscallRel}
     (he : p ∈ Syscall.allocTable) (h : p.2 s sRaw) (hnw : NoWeirdExec s.mem) :
     NoWeirdExec sRaw.mem := by
-  simp only [Syscall.allocTable, List.mem_cons, List.not_mem_nil, or_false] at he
+  rw [allocTable_eq] at he
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact nwe_ofFn (by unfold execBrk AsmCore.execBrk; dsimp only; nwe_sys_solve hnw) h
-  · exact nwe_ofFn (by unfold execMunmap AsmCore.execMunmap; dsimp only; nwe_sys_solve hnw) h
+  · exact nwe_ofFn_asm (by unfold AsmCore.execBrk; dsimp only; nwe_sys_solve hnw) h
+  · exact nwe_ofFn_asm (by unfold AsmCore.execMunmap; dsimp only; nwe_sys_solve hnw) h
   · dsimp only at h
     exact execMremapRel_asm_noWeirdExec arm64Abi (arm64Args s) s.mem s.os h hnw
       fun _ hr hm => by rw [hr]; exact hm
-  · dsimp only at h; unfold execMmapRel AsmCore.execMmapRel at h; dsimp only at h
+  · dsimp only at h; unfold liftRel AsmCore.execMmapRel at h; dsimp only at h
     repeat (first
       | (rw [h]; exact hnw)
+      | (rw [h]; exact execMmapAt_asm_noWeirdExec s.mem s.os _ _ _ _ _ _ _ hnw hnw)
       | (rw [h]; exact execMmapAt_asm_noWeirdExec s.mem s.os _ _ _ _ _ _ _ hnw (noWeirdExec_unmapNonFrozen _ _ hnw))
-      | (cases h with
-          | inl h1 => rcases h1 with ⟨_, _, rfl⟩; exact execMmapAt_asm_noWeirdExec s.mem s.os _ _ _ _ _ _ _ hnw hnw
-          | inr h2 => rcases h2 with ⟨_, rfl⟩; exact hnw)
+      | (refine ite_elim_imp h (fun h => ?_) (fun h => ?_))
+      | (refine or_elim_nwe h (fun h => ?_) (fun h => ?_))
+      | (refine exists_elim_nwe h (fun _ h => ?_))
+      | (refine and_elim_nwe h (fun h => ?_))
       | (split at h))
   · exact nwe_ofFn (by
-      unfold execMprotect
-      have hmem : ∀ (c : Bool) (st : State) (addr : BitVec 64) (sz : Nat),
-          (if c then st.dirtyIcacheRange addr sz else st).mem = st.mem :=
-        fun c st addr sz => by cases c <;> rfl
-      dsimp only
-      rw [hmem]
-      change NoWeirdExec (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os).mem
-      unfold AsmCore.execMprotect; dsimp only
-      repeat (first
-        | exact hnw
-        | exact noWeirdExec_setPermNonFrozen _ _ rfl hnw
-        | exact noWeirdExec_setPermNonFrozen_rx _ _ hnw
-        | apply noWeirdExec_res_ite)) h
-  · exact nwe_ofFn (by unfold execMadvise AsmCore.execMadvise; dsimp only; nwe_sys_solve hnw) h
+      unfold execMprotect; dsimp only
+      have hmapped : ∀ (prot : BitVec 64) (addr : BitVec 64) (span : Nat) (retCode : BitVec 64),
+          NoWeirdExec (AsmCore.execMprotectMapped prot s.mem s.os addr span retCode).mem := by
+        intro prot addr span retCode
+        unfold AsmCore.execMprotectMapped; dsimp only
+        repeat (first
+          | exact hnw
+          | exact noWeirdExec_setPermNonFrozen _ _ rfl hnw
+          | exact noWeirdExec_setPermNonFrozen_rx _ _ hnw
+          | apply noWeirdExec_res_ite)
+      have hres : NoWeirdExec (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os).mem := by
+        unfold AsmCore.execMprotect; dsimp only
+        repeat (first
+          | exact hnw
+          | exact hmapped _ _ _ _
+          | apply noWeirdExec_res_ite)
+      cases execMprotectDirtySpan s (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os) with
+      | none => exact hres
+      | some _ => exact hres) h
+  · dsimp only at h; unfold liftRel AsmCore.execMadviseRel at h; dsimp only at h
+    repeat (first
+      | (rw [h]; exact hnw)
+      | (rw [h]; change NoWeirdExec (AsmCore.execMadvise arm64Abi (arm64Args s) s.mem s.os).mem; unfold AsmCore.execMadvise; dsimp only; nwe_sys_solve hnw)
+      | (refine ite_elim_imp h (fun h => ?_) (fun h => ?_))
+      | (refine or_elim_nwe h (fun h => ?_) (fun h => ?_))
+      | (split at h))
 
 private theorem standard_preserves_noWeirdExec {s sRaw : State}
     (h : Syscall.standard s sRaw) (hnw : NoWeirdExec s.mem) : NoWeirdExec sRaw.mem := by
@@ -3270,34 +3885,39 @@ private theorem standard_preserves_noWeirdExec {s sRaw : State}
   cases hf : Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
   | none => rw [hf] at h; rw [h]; exact hnw
   | some p =>
-    rw [hf] at h; have he := List.mem_of_find?_eq_some hf
+    rw [hf] at h; dsimp only at h; have he := List.mem_of_find?_eq_some hf
     simp only [Syscall.standardTable, List.mem_append, or_assoc] at he
-    rcases he with he | he | he | he | he | he | he | he | he
+    rcases he with he | he | he | he | he | he | he | he | he | he
     · exact standard_nwe_stdio he h hnw
     · exact standard_nwe_fileIo he h hnw
     · exact standard_nwe_poll he h hnw
+    · exact standard_nwe_eventpoll he h hnw
     · exact standard_nwe_mm he h hnw
-    · simp only [Syscall.signalsTable, List.mem_cons, List.not_mem_nil, or_false] at he
+    · simp only [Syscall.signalsTable, AsmCore.Syscall.signalsTable,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl | rfl | rfl | rfl
-      · exact nwe_ofFn (by unfold execTkill AsmCore.execTkill; dsimp only; nwe_sys_solve hnw) h
-      · exact nwe_ofFn (by unfold execTgkill AsmCore.execTgkill; dsimp only; nwe_sys_solve hnw) h
-      · exact nwe_ofFn (by unfold execSigaltstack AsmCore.execSigaltstack; dsimp only; nwe_sys_solve hnw) h
-      · exact nwe_ofFn (by unfold execRtSigaction AsmCore.execRtSigaction; dsimp only; nwe_sys_solve hnw) h
-      · exact nwe_ofFn (by
-          unfold execRtSigprocmask AsmCore.execRtSigprocmask; dsimp only
+      · exact nwe_ofFn_asm (by unfold AsmCore.execTkill; dsimp only; nwe_sys_solve hnw) h
+      · exact nwe_ofFn_asm (by unfold AsmCore.execTgkill; dsimp only; nwe_sys_solve hnw) h
+      · exact nwe_ofFn_asm (by unfold AsmCore.execSigaltstack; dsimp only; nwe_sys_solve hnw) h
+      · exact nwe_ofFn_asm (by unfold AsmCore.execRtSigaction; dsimp only; nwe_sys_solve hnw) h
+      · exact nwe_ofFn_asm (by
+          unfold AsmCore.execRtSigprocmask; dsimp only
           repeat (first | exact hnw | apply noWeirdExec_res_ite)
           repeat (first | exact hnw | exact noWeirdExec_of_perm_eq (perm_writeBytes_eq _ _ _) hnw | split)) h
-    · simp only [Syscall.timeTable, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-      dsimp only at h; unfold execClockGettimeRel AsmCore.execClockGettimeRel at h; dsimp only at h
+    · simp only [Syscall.timeTable, AsmCore.Syscall.timeTable,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
+      dsimp only at h; unfold liftRel AsmCore.execClockGettimeRel at h; dsimp only at h
       repeat (first | (rw [h]; exact hnw) | (rcases h with ⟨_, rfl⟩; exact noWeirdExec_of_perm_eq (perm_writeBytes_eq _ _ _) hnw) | (split at h))
-    · simp only [Syscall.randomTable, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-      dsimp only at h; unfold execGetrandomRel AsmCore.execGetrandomRel at h; dsimp only at h
+    · simp only [Syscall.randomTable, AsmCore.Syscall.randomTable,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he; subst he
+      dsimp only at h; unfold liftRel AsmCore.execGetrandomRel at h; dsimp only at h
       repeat (first | (rw [h]; exact hnw) | (rcases h with ⟨_, _, rfl⟩; exact noWeirdExec_of_perm_eq (perm_writeBytes_eq _ _ _) hnw) | (split at h))
-    · simp only [Syscall.miscTable, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl
-      · exact nwe_ofFn hnw h
-      · exact nwe_ofFn (by unfold execFutex AsmCore.execFutex; dsimp only; repeat (first | exact hnw | split)) h
-      · dsimp only at h; unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel at h; dsimp only at h
+    · simp only [Syscall.miscTable, AsmCore.Syscall.miscTable,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact nwe_ofFn_asm hnw h
+      · exact nwe_ofFn_asm (by unfold AsmCore.execFutex; dsimp only; repeat (first | exact hnw | split)) h
+      · dsimp only at h; unfold liftRel AsmCore.execSchedGetaffinityRel at h; dsimp only at h
         split at h
         · rw [h]; exact hnw
         · rcases h with ⟨_, _, _, h⟩
@@ -3314,21 +3934,25 @@ private theorem standard_preserves_noWeirdExec {s sRaw : State}
                   · split at h
                     · split at h <;> (rw [h]; exact hnw)
                     · rcases h with ⟨_, rfl⟩; exact noWeirdExec_of_perm_eq (perm_writeBytes_eq _ _ _) hnw
-      · exact nwe_ofFn hnw h
-      · exact nwe_ofFn hnw h
+      · exact nwe_ofFn_asm hnw h
+      · dsimp only at h; unfold liftRel AsmCore.execPrctlRel at h; dsimp only at h
+        rel_nwe_solve h hnw
+      · exact nwe_ofFn_asm hnw h
+      · exact nwe_ofFn_asm hnw h
     · exact standard_nwe_net he h hnw
 
 private theorem step_preserves_noWeirdExec {s s' : State}
     (hstep : Step Program.pureMem s s') (hnw : NoWeirdExec s.mem) : NoWeirdExec s'.mem := by
   cases hstep with
-  | exec _ _ _ => exact noWeirdExec_of_perm_eq (fun a => (execInstPure_mem_perm_and_not_w _ s a).1) hnw
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', hstd, _, rfl⟩
+  | exec _ _ _ hexec => exact noWeirdExec_of_perm_eq (fun a => (execInst_memSafe _ hexec a).1) hnw
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', hstd, _, _, rfl⟩
     have hnwRaw := standard_preserves_noWeirdExec hstd hnw
     intro a hx; unfold Mem.perm wrapSvcState at hx ⊢; dsimp only at hx ⊢
     by_cases hf : (s.mem.perm a).frozen = true
     · simp only [hf, ↓reduceIte] at hx ⊢; exact hnw a hx
     · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hx ⊢; exact hnwRaw a hx
+  | exec_svc_movprfx _ _ _ => exact hnw
   | halt_unmapped _ _ => exact hnw
 
 /-- Every `Step Program.pureMem` transition preserves any `Perm.rx` cell verbatim. -/
@@ -3336,11 +3960,12 @@ theorem step_preserves_rx_cell {s s' : State} {a : BitVec 64}
     (hstep : Step Program.pureMem s s') (hrx : s.mem.perm a = some Perm.rx) :
     s'.mem.cells a = s.mem.cells a := by
   cases hstep with
-  | exec _ _ _ => exact (execInstPure_mem_perm_and_not_w _ s a).2 (by rw [hrx]; rfl)
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨_, _, _, _, rfl⟩; unfold wrapSvcState; dsimp only
+  | exec _ _ _ hexec => exact (execInst_memSafe _ hexec a).2 (by rw [hrx]; rfl)
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, _, rfl⟩; unfold wrapSvcState; dsimp only
     have hfr : (s.mem.perm a).frozen = true := by rw [hrx]; rfl
     simp [hfr]
+  | exec_svc_movprfx _ _ _ => rfl
   | halt_unmapped _ _ => rfl
 
 /-- Every `Steps Program.pureMem` execution preserves any `Perm.rx` cell verbatim. -/
@@ -3360,14 +3985,15 @@ theorem step_preserves_badFrozen {bad : BitVec 64 → Bool} {s s' : State}
   intro a hbad
   have hfr : (s.mem.perm a).frozen = true := hbf a hbad
   cases hstep with
-  | exec _ _ _ =>
-    rw [(execInstPure_mem_perm_and_not_w _ s a).1]
+  | exec _ _ _ hexec =>
+    rw [(execInst_memSafe _ hexec a).1]
     exact hfr
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨_, _, _, _, rfl⟩
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, _, rfl⟩
     unfold Mem.perm wrapSvcState; dsimp only
     simp only [hfr, ↓reduceIte]
     exact hfr
+  | exec_svc_movprfx _ _ _ => exact hfr
   | halt_unmapped _ _ => exact hfr
 
 private theorem execLdN_goRegs_icache (zt : BitVec 5) (res : Nat → Option (BitVec 2048)) :
@@ -3426,15 +4052,19 @@ private theorem execSveInst_icache (op : SveInstr) (s : State) :
   have hfp : ∀ s', Sve.execFp? op s = some s' → s'.icache = s.icache := fun s' h => by
     cases op <;> (dsimp only [Sve.execFp?] at h; repeat (first | (cases h <;> first | rfl | (split <;> rfl)) | split at h))
   unfold execSveInst
-  cases h1 : Sve.execMemOrCtrl? op s with
-  | some s' => exact hmc s' h1
-  | none =>
-    cases h2 : Sve.execArith? op s with
-    | some s' => exact har s' h2
-    | none =>
-      cases h3 : Sve.execFp? op s with
-      | some s' => exact hfp s' h3
-      | none => rfl
+  split
+  · rfl
+  · split
+    · rfl
+    · cases h1 : Sve.execMemOrCtrl? op s with
+      | some s' => exact hmc s' h1
+      | none =>
+        cases h2 : Sve.execArith? op s with
+        | some s' => exact har s' h2
+        | none =>
+          cases h3 : Sve.execFp? op s with
+          | some s' => exact hfp s' h3
+          | none => rfl
 
 private theorem simdLoadRegsUntag_icache (untag : BitVec 64 → BitVec 64) (sz : SimdMemSize) (m : Memory) :
     ∀ (k : Nat) (vt : BitVec 5) (ea : BitVec 64) (s : State),
@@ -3458,10 +4088,12 @@ private theorem execInstPure_icache_synced (inst : Instr) {s : State} {a : BitVe
   | barrier crm op2 =>
     dsimp only [execInstPure]
     split
-    · simp [CpuState.advancePC, CpuState.dsbIcache, hic, ICacheState.onDsb]
+    · exact hic
     · split
-      · simp [CpuState.advancePC, CpuState.isbIcache, hic, ICacheState.onIsb]
-      · exact hic
+      · simp [CpuState.advancePC, CpuState.dsbIcache, hic, ICacheState.onDsb]
+      · split
+        · simp [CpuState.advancePC, CpuState.isbIcache, hic, ICacheState.onIsb]
+        · exact hic
   | dcCvau rt =>
     dsimp only [execInstPure]
     split
@@ -3509,7 +4141,7 @@ private theorem execInstPure_icache_synced (inst : Instr) {s : State} {a : BitVe
         show ∀ st r v, (CpuState.writeReg64 st r v).icache = st.icache from fun _ _ _ => rfl,
         show ∀ st w r v, (CpuState.writeReg st w r v).icache = st.icache from fun _ _ _ _ => rfl,
         show ∀ st r v, (CpuState.writeVReg128 st r v).icache = st.icache from fun _ _ _ => rfl,
-        show ∀ st m, (CpuState.setMem st m).icache = st.icache from fun _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).icache = st.icache from fun _ _ => rfl,
         show ∀ st x, (CpuState.setStatus st x).icache = st.icache from fun _ _ => rfl, ite_self]
   | ldnp _ _ _ _ _ | stnp _ _ _ _ _ =>
     refine h_eq ?_
@@ -3517,8 +4149,24 @@ private theorem execInstPure_icache_synced (inst : Instr) {s : State} {a : BitVe
     simp only [h_ite,
       show ∀ st, (CpuState.advancePC st).icache = st.icache from fun _ => rfl,
       show ∀ st w r v, (CpuState.writeReg st w r v).icache = st.icache from fun _ _ _ _ => rfl,
-      show ∀ st m, (CpuState.setMem st m).icache = st.icache from fun _ _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).icache = st.icache from fun _ _ => rfl,
       show ∀ st x, (CpuState.setStatus st x).icache = st.icache from fun _ _ => rfl, ite_self]
+  | stxr _ _ _ _ _ | stxp _ _ _ _ _ _ =>
+    refine h_eq ?_; dsimp only [execInstPure]
+    cases s.exclMon <;>
+      simp only [h_ite,
+        show ∀ st, (CpuState.advancePC st).icache = st.icache from fun _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).icache = st.icache from fun _ _ _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).icache = st.icache from fun _ _ => rfl,
+        show ∀ st, (CpuState.clearExclMon st).icache = st.icache from fun _ => rfl,
+        show ∀ st, (CpuState.stepExclOracle st).icache = st.icache from fun _ => rfl,
+        show ∀ st x, (CpuState.setStatus st x).icache = st.icache from fun _ _ => rfl, ite_self]
+  | simdElem _ =>
+    refine h_eq ?_; dsimp only [execInstPure]
+    split
+    · rfl
+    · simp only [h_ite, h_simdSat,
+        show ∀ st x, (CpuState.setStatus st x).icache = st.icache from fun _ _ => rfl, ite_self]
   | _ =>
     refine h_eq ?_
     dsimp only [execInstPure, execLdrLit,
@@ -3538,10 +4186,35 @@ private theorem execInstPure_icache_synced (inst : Instr) {s : State} {a : BitVe
       show ∀ st f, (CpuState.orFpsr st f).icache = st.icache from fun _ _ => rfl,
       show ∀ st f, (CpuState.setFpcr st f).icache = st.icache from fun _ _ => rfl,
       show ∀ st d, (CpuState.setDit st d).icache = st.icache from fun _ _ => rfl,
-      show ∀ st m, (CpuState.setMem st m).icache = st.icache from fun _ _ => rfl,
-      show ∀ st, (CpuState.stepExclOracle st).icache = st.icache from fun _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).icache = st.icache from fun _ _ => rfl,
+      show ∀ st mon, (CpuState.setExclMon st mon).icache = st.icache from fun _ _ => rfl,
+      show ∀ st, (CpuState.clearExclMon st).icache = st.icache from fun _ => rfl,
       show ∀ st x, (CpuState.setStatus st x).icache = st.icache from fun _ _ => rfl,
       ite_self]
+
+private theorem execInstCore_icache_synced (inst : Instr) {s s' : State} {a : BitVec 64}
+    (h : (execInstCore inst s).Rel s') (hic : s.icache a = .synced) : s'.icache a = .synced := by
+  by_cases hw : ∃ pn, inst = .sve (.wrffr pn)
+  · rcases hw with ⟨pn, rfl⟩
+    unfold execInstCore at h; dsimp only at h
+    split at h
+    · cases h; exact hic
+    · split at h
+      · cases h; exact hic
+      · rcases h with ⟨_, rfl⟩; exact hic
+  · rw [execInstCore_eq_det (fun pn heq => hw ⟨pn, heq⟩) s] at h
+    cases h; exact execInstPure_icache_synced inst hic
+
+private theorem execInst_icache_synced (inst : Instr) {s s' : State} {a : BitVec 64}
+    (h : (execInst inst s).Rel s') (hic : s.icache a = .synced) : s'.icache a = .synced := by
+  unfold execInst at h
+  cases hmp : s.sve.pendingMovprfx with
+  | none => rw [hmp] at h; exact execInstCore_icache_synced inst h hic
+  | some mp =>
+    rw [hmp] at h; dsimp only at h
+    split at h
+    · exact execInstCore_icache_synced inst h hic
+    · cases h; exact hic
 
 /-- Every `Step Program.pureMem` transition preserves `icache a = .synced` on any `Perm.rx` byte. -/
 theorem step_preserves_rx_icache {s s' : State} {a : BitVec 64}
@@ -3549,12 +4222,13 @@ theorem step_preserves_rx_icache {s s' : State} {a : BitVec 64}
     (hic : s.icache a = .synced) :
     s'.icache a = .synced := by
   cases hstep with
-  | exec _ _ _ => exact execInstPure_icache_synced _ hic
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨_, _, _, _, rfl⟩
+  | exec _ _ _ hexec => exact execInst_icache_synced _ hexec hic
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, _, rfl⟩
     unfold wrapSvcState; dsimp only
     have hfr : (s.mem.perm a).frozen = true := by rw [hrx]; rfl
     simp [hfr, hic]
+  | exec_svc_movprfx _ _ _ => exact hic
   | halt_unmapped _ _ => exact hic
 
 /-- Every `Steps Program.pureMem` execution preserves `icache a = .synced` on any `Perm.rx` byte. -/
@@ -3632,146 +4306,168 @@ private theorem fetchState_of_stripExec {bad : BitVec 64 → Bool} {s : State}
 private theorem not_stepReachesTrace_of_bad_status {onExit : ProcessOutcome → Prop}
     {s : State} {tr : List Effect}
     (h : StepReachesTrace Program.pureMem
-      (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
+      (fun sf _ => (∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
         (sf.status = .OutOfMemory ∧ False)) s tr)
     (hbad : s.status = .Halted ∨ ∃ msg, s.status = .Exception msg) : False := by
   cases h with
   | here hd =>
     rcases hd with ⟨_, (⟨_, h1, _⟩ | ⟨_, h1, _⟩), _⟩ | ⟨_, hf⟩
-    · dsimp only [Process.arm64Machine] at h1; rcases hbad with hb | ⟨_, hb⟩ <;> rw [hb] at h1 <;> cases h1
-    · dsimp only [Process.arm64Machine] at h1; rcases hbad with hb | ⟨_, hb⟩ <;> rw [hb] at h1 <;> cases h1
+    · dsimp only [Process.singleArm64Machine] at h1; rcases hbad with hb | ⟨_, hb⟩ <;> rw [hb] at h1 <;> cases h1
+    · dsimp only [Process.singleArm64Machine] at h1; rcases hbad with hb | ⟨_, hb⟩ <;> rw [hb] at h1 <;> cases h1
     · exact hf
   | step hrun _ _ => rcases hbad with hb | ⟨_, hb⟩ <;> rw [hb] at hrun <;> cases hrun
 
-private theorem stripExec_stepReachesTrace_inv (bad : BitVec 64 → Bool)
+private theorem execInstCore_stripExec (bad : BitVec 64 → Bool) (inst : Instr) {s s' : State}
+    (h : (execInstCore inst s).Rel s') :
+    (execInstCore inst (stripExecState bad s)).Rel (stripExecState bad s') := by
+  by_cases hw : ∃ pn, inst = .sve (.wrffr pn)
+  · rcases hw with ⟨pn, rfl⟩
+    unfold execInstCore at h ⊢; dsimp only at h ⊢
+    simp only [stripExecState_cpu, stripExecState_readPReg]
+    by_cases h1 : (!s.cpu.sve) = true
+    · simp only [h1, ↓reduceIte] at h ⊢; cases h; rfl
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      by_cases h2 : Sve.isMonotonicPred (s.readPReg pn) = true
+      · simp only [h2, ↓reduceIte] at h ⊢; cases h; rfl
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        rcases h with ⟨ffr', rfl⟩
+        exact ⟨ffr', rfl⟩
+  · have hne : ∀ pn, inst ≠ .sve (.wrffr pn) := fun pn heq => hw ⟨pn, heq⟩
+    rw [execInstCore_eq_det hne s] at h
+    rw [execInstCore_eq_det hne (stripExecState bad s)]
+    cases h
+    exact (execInstPure_stripExec bad inst s).symm
+
+private theorem execInst_stripExec (bad : BitVec 64 → Bool) (inst : Instr) {s s' : State}
+    (h : (execInst inst s).Rel s') :
+    (execInst inst (stripExecState bad s)).Rel (stripExecState bad s') := by
+  unfold execInst at h ⊢
+  simp only [stripExecState_sve]
+  cases hmp : s.sve.pendingMovprfx with
+  | none => rw [hmp] at h; exact execInstCore_stripExec bad inst h
+  | some mp =>
+    rw [hmp] at h; dsimp only at h ⊢
+    split at h
+    · rename_i hv; simp only [hv, ↓reduceIte]
+      exact execInstCore_stripExec bad inst h
+    · rename_i hv; simp only [hv, Bool.false_eq_true, ↓reduceIte]
+      cases h; rfl
+
+private theorem stripExec_stepReachesTrace_avoid (bad : BitVec 64 → Bool)
     (onExit : ProcessOutcome → Prop) (Inv : Memory → Prop)
     (hinv_nwe : ∀ m, Inv m → NoWeirdExecOn bad m)
     (hinv_step : ∀ s s', Step Program.pureMem s s' → Inv s.mem → Inv s'.mem) :
     ∀ {s' : State} {tr0 : List Effect},
       StepReachesTrace Program.pureMem
-        (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
+        (fun sf _ => (∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
           (sf.status = .OutOfMemory ∧ False)) s' tr0 →
       ∀ s : State, s' = stripExecState bad s → Inv s.mem → BadFrozen bad s.mem →
-        (∀ tr, StepReachesTrace Program.pureMem
-          (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
-            (sf.status = .OutOfMemory ∧ False)) s tr) ∧
-        (∀ u, Steps Program.pureMem s u → u.status = .Running →
-          Inv u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false) := by
+        ∀ u, Steps Program.pureMem s u → u.status = .Running →
+          Inv u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false := by
   intro s' tr0 hreach
   induction hreach with
   | here hdone =>
-    intro s hs' _ _
+    intro s hs' _ _ u hsteps huRun
     subst hs'
-    rcases hdone with ⟨out, hterm, honExit, _⟩ | ⟨_, hf⟩
+    rcases hdone with ⟨out, hterm, _, _⟩ | ⟨_, hf⟩
     · have hnotRun : s.status ≠ .Running := by
         rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
-          (dsimp only [Process.arm64Machine] at hst; simp [stripExecState_status] at hst; simp [hst])
-      refine ⟨fun _ => .here (Or.inl ⟨out, hterm, honExit, trivial⟩), fun u hsteps huRun => ?_⟩
+          (dsimp only [Process.singleArm64Machine] at hst; simp [stripExecState_status] at hst; simp [hst])
       cases hsteps with
       | refl _ => exact absurd huRun hnotRun
       | step h1 _ => exact absurd (by cases h1 <;> assumption) hnotRun
     · exact False.elim hf
-  | step hrun' hprog' hnext ih =>
-    intro s hs' hinv hbf
+  | step hrun' _ hnext ih =>
+    intro s hs' hinv hbf u hsteps huRun
     subst hs'
-    have hrun : s.status = .Running := hrun'
     cases hf' : Program.pureMem.fetchState (stripExecState bad s) with
     | none =>
       exact False.elim (not_stepReachesTrace_of_bad_status
         (hnext _ (Step.halt_unmapped hrun' hf')) (Or.inl rfl))
     | some inst =>
       obtain ⟨hfetch, havoid_s⟩ := fetchState_of_stripExec (hinv_nwe s.mem hinv) hf'
-      have hlift : ∀ s1, Step Program.pureMem s s1 →
-          ∃ s1', Step Program.pureMem (stripExecState bad s) s1' ∧ s1' = stripExecState bad s1 := by
-        intro s1 hstep
-        cases hstep with
-        | exec _ hf2 hne =>
+      cases hsteps with
+      | refl _ => exact ⟨hinv, havoid_s⟩
+      | step h1 h2 =>
+        rename_i s1
+        cases h1 with
+        | exec hrun hf2 hne hexec =>
           rw [hfetch] at hf2; cases hf2
-          exact ⟨_, Step.exec hrun' hf' hne, execInstPure_stripExec bad _ s⟩
+          exact ih _ (Step.exec hrun' hf' hne (execInst_stripExec bad _ hexec)) _ rfl
+            (hinv_step s _ (Step.exec hrun hfetch hne hexec) hinv)
+            (step_preserves_badFrozen (Step.exec hrun hfetch hne hexec) hbf) u h2 huRun
         | halt_unmapped _ hf2 => rw [hfetch] at hf2; cases hf2
-        | exec_svc _ hf2 heval =>
+        | exec_svc hrun hf2 hmp heval =>
           rw [hfetch] at hf2; cases hf2
-          rcases heval with ⟨sRaw, sve', hstd, hvl, rfl⟩
-          rcases standard_stripExec_fwd bad hstd hbf with hstd' | ⟨sRaw', hstd', hex⟩
-          · exact ⟨_, Step.exec_svc hrun' hf' ⟨stripExecState bad sRaw, sve', hstd', hvl, rfl⟩,
-              by rw [stripExecState_wrapSvcState bad s sRaw]; rfl⟩
+          rcases heval with ⟨sRaw, sve', hstd, hvl, hmp', rfl⟩
+          rcases standard_stripExec_fwd bad hstd hbf with hstd' | ⟨sRaw', hstd', hex⟩ | hfr
+          · exact ih _ (Step.exec_svc hrun' hf' hmp ⟨stripExecState bad sRaw, sve', hstd', hvl, hmp', rfl⟩)
+              _ (by rw [stripExecState_wrapSvcState bad s sRaw]; rfl)
+              (hinv_step s _ (Step.exec_svc hrun hfetch hmp ⟨sRaw, sve', hstd, hvl, hmp', rfl⟩) hinv)
+              (step_preserves_badFrozen (Step.exec_svc hrun hfetch hmp ⟨sRaw, sve', hstd, hvl, hmp', rfl⟩) hbf)
+              u h2 huRun
           · exact False.elim (not_stepReachesTrace_of_bad_status
-              (hnext _ (Step.exec_svc hrun' hf' ⟨sRaw', sve', hstd', hvl, rfl⟩)) (Or.inr ⟨_, hex⟩))
-      have hprog : ∃ s1, Step Program.pureMem s s1 := by
-        by_cases hsvc : inst = .system false 0#16
-        · subst hsvc
-          obtain ⟨u', hstep'⟩ := hprog'
-          cases hstep' with
-          | exec _ hf2 hne => rw [hf'] at hf2; cases hf2; exact absurd rfl hne
-          | halt_unmapped _ hf2 => rw [hf'] at hf2; cases hf2
-          | exec_svc _ _ heval' =>
-            rcases heval' with ⟨sRaw', sve', hstd', hvl', rfl⟩
-            obtain ⟨sRaw, hstd, _⟩ := standard_stripExec_bwd bad hstd' hbf fun msg hst =>
-              not_stepReachesTrace_of_bad_status (hnext _ (Step.exec_svc hrun' hf' ⟨sRaw', sve', hstd', hvl', rfl⟩)) (Or.inr ⟨msg, hst⟩)
-            exact ⟨_, Step.exec_svc hrun hfetch ⟨sRaw, sve', hstd, hvl', rfl⟩⟩
-        · exact ⟨_, Step.exec hrun hfetch hsvc⟩
-      refine ⟨fun _ => .step hrun hprog fun s1 hstep => ?_, fun u hsteps huRun => ?_⟩
-      · obtain ⟨s1', hstep', hs1'⟩ := hlift s1 hstep
-        exact (ih s1' hstep' s1 hs1' (hinv_step s s1 hstep hinv)
-          (step_preserves_badFrozen hstep hbf)).1 _
-      · cases hsteps with
-        | refl _ => exact ⟨hinv, havoid_s⟩
-        | step h1 h2 =>
-          obtain ⟨s1', hstep', hs1'⟩ := hlift _ h1
-          exact (ih s1' hstep' _ hs1' (hinv_step s _ h1 hinv)
-            (step_preserves_badFrozen h1 hbf)).2 u h2 huRun
+              (hnext _ (Step.exec_svc hrun' hf' hmp ⟨sRaw', sve', hstd', hvl, hmp', rfl⟩)) (Or.inr ⟨_, hex⟩))
+          · have hnotRun1 : ({ wrapSvcState s sRaw with sve := sve' } : State).status ≠ .Running := by
+              unfold wrapSvcState; dsimp only; rw [hfr]; intro hc; cases hc
+            cases h2 with
+            | refl _ => exact absurd huRun hnotRun1
+            | step h2a _ => exact absurd (by cases h2a <;> assumption) hnotRun1
+        | exec_svc_movprfx hrun hf2 hmp =>
+          rw [hfetch] at hf2; cases hf2
+          exact False.elim (not_stepReachesTrace_of_bad_status
+            (hnext _ (Step.exec_svc_movprfx hrun' hf' hmp)) (Or.inr ⟨_, rfl⟩))
 
-/-- General stripped-execute transfer for any step-invariant `Inv` implying `NoWeirdExecOn bad`
-    when every byte in `bad` is initially frozen (`BadFrozen bad s0.mem`). -/
-theorem stripExec_runsTo_inv {bad : BitVec 64 → Bool} {s0 : State}
+/-- General single-threaded stripped-execute avoidance theorem: if `stripExecState bad s0`
+    terminates cleanly under `SingleProcessRunsTo` (zero OOM) and `Inv s0.mem` holds for any
+    step-invariant `Inv` implying `NoWeirdExecOn bad` with `BadFrozen bad s0.mem`, then every
+    reachable `.Running` state `u` of `s0` satisfies `Inv u.mem` and avoids fetching any byte in
+    `bad`. -/
+theorem stripExec_avoid_inv {bad : BitVec 64 → Bool} {s0 : State}
     {onExit : ProcessOutcome → Prop} {Inv : Memory → Prop}
     (hinv_nwe : ∀ m, Inv m → NoWeirdExecOn bad m)
     (hinv_step : ∀ s s', Step Program.pureMem s s' → Inv s.mem → Inv s'.mem)
     (hinv0 : Inv s0.mem)
-    (hruns : ProcessRunsTo Program.pureMem (stripExecState bad s0) onExit (fun _ => False))
+    (hruns : SingleProcessRunsTo Program.pureMem (stripExecState bad s0) onExit (fun _ => False))
     (hbad_frozen : BadFrozen bad s0.mem := by with_reducible assumption) :
-    ProcessRunsTo Program.pureMem s0 onExit (fun _ => False) ∧
-    (∀ u, Steps Program.pureMem s0 u → u.status = .Running →
-      Inv u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false) :=
-  let h := stripExec_stepReachesTrace_inv bad onExit Inv hinv_nwe hinv_step hruns s0 rfl hinv0 hbad_frozen
-  ⟨h.1 [], h.2⟩
+    ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
+      Inv u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false :=
+  stripExec_stepReachesTrace_avoid bad onExit Inv hinv_nwe hinv_step hruns s0 rfl hinv0 hbad_frozen
 
 /-- Extract a terminating `ProcessExitsWith` witness from a zero-OOM `ProcessRunsTo` derivation. -/
-theorem exitsWith_of_processRunsTo {s : State} {onExit : ProcessOutcome → Prop}
-    (h : ProcessRunsTo Program.pureMem s onExit (fun _ => False)) :
-    ∃ out, ProcessExitsWith Program.pureMem s out ∧ onExit out := by
-  have aux : ∀ {s : State} {tr : List Effect},
-      StepReachesTrace Program.pureMem
+theorem exitsWith_of_processRunsTo {ms : MtState} {onExit : ProcessOutcome → Prop}
+    (h : ProcessRunsTo Program.pureMem ms onExit (fun _ => False)) :
+    ∃ out, ProcessExitsWith Program.pureMem ms out ∧ onExit out := by
+  have aux : ∀ {ms : MtState} {tr : List Effect},
+      MtStepReachesTrace Program.pureMem
         (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
-          (sf.status = .OutOfMemory ∧ False)) s tr →
-      ∃ out, ProcessExitsWith Program.pureMem s out ∧ onExit out := by
-    intro s tr hr
+          (sf.procStatus = .OutOfMemory ∧ False)) ms tr →
+      ∃ out, ProcessExitsWith Program.pureMem ms out ∧ onExit out := by
+    intro ms tr hr
     induction hr with
     | here hd =>
       rcases hd with ⟨out, ht, ho, _⟩ | ⟨_, hf⟩
-      · exact ⟨out, ⟨_, Steps.refl _, ht⟩, ho⟩
+      · exact ⟨out, ⟨_, AsmCore.Process.MtSteps.refl _, ht⟩, ho⟩
       · exact False.elim hf
     | step _ hprog _ ih =>
-      obtain ⟨s', hs⟩ := hprog
-      obtain ⟨out, ⟨sf, hst, ht⟩, ho⟩ := ih s' hs
-      exact ⟨out, ⟨sf, Steps.step hs hst, ht⟩, ho⟩
+      obtain ⟨tid, ms', hs⟩ := hprog
+      obtain ⟨out, ⟨sf, hst, ht⟩, ho⟩ := ih tid ms' hs
+      exact ⟨out, ⟨sf, AsmCore.Process.MtSteps.step ⟨tid, hs⟩ hst, ht⟩, ho⟩
   exact aux h
 
-/-- **Main Stripped-Execute Soundness Theorem:** if `stripExecState bad s0` terminates cleanly
-    under `ProcessRunsTo Program.pureMem` with `onExit` (zero OOM) and `NoWeirdExec s0.mem`, then:
-    1. the real unpatched state `s0` exits with some `out` satisfying `onExit out`, and
-    2. every reachable `.Running` state `u` avoids fetching any byte in `bad`. -/
-theorem stripExec_runsTo_sound {bad : BitVec 64 → Bool} {s0 : State}
+/-- **Main Stripped-Execute Avoidance Theorem:** if `stripExecState bad s0` terminates cleanly
+    under `SingleProcessRunsTo` with `onExit` (zero OOM) and `NoWeirdExec s0.mem`, then every
+    single-threaded reachable `.Running` state `u` of `s0` satisfies `NoWeirdExec u.mem` and
+    avoids fetching any byte in `bad`. -/
+theorem stripExec_avoid_sound {bad : BitVec 64 → Bool} {s0 : State}
     {onExit : ProcessOutcome → Prop}
     (hnw : NoWeirdExec s0.mem)
-    (hruns : ProcessRunsTo Program.pureMem (stripExecState bad s0) onExit (fun _ => False))
+    (hruns_s : SingleProcessRunsTo Program.pureMem (stripExecState bad s0) onExit (fun _ => False))
     (hbad_frozen : BadFrozen bad s0.mem := by with_reducible assumption) :
-    (∃ out, ProcessExitsWith Program.pureMem s0 out ∧ onExit out) ∧
-    (∀ u, Steps Program.pureMem s0 u → u.status = .Running →
-      NoWeirdExec u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false) :=
-  let h := stripExec_runsTo_inv (Inv := NoWeirdExec) (fun _ h a _ hx => h a hx)
-    (fun _ _ hs h => step_preserves_noWeirdExec hs h) hnw hruns hbad_frozen
-  ⟨exitsWith_of_processRunsTo h.1, h.2⟩
+    ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
+      NoWeirdExec u.mem ∧ ∀ k < 4, bad (u.pc + BitVec.ofNat 64 k) = false :=
+  stripExec_avoid_inv (Inv := NoWeirdExec) (fun _ h a _ hx => h a hx)
+    (fun _ _ hs h => step_preserves_noWeirdExec hs h) hnw hruns_s hbad_frozen
 
 /-! ## 4. Unreachability of `MOV* + B target` Trampolines into `bad` -/
 
@@ -3833,23 +4529,269 @@ private theorem allIcacheSynced_of_rxWordAt_steps {s0 u : State} {pc : BitVec 64
   have b3 : u.icache (pc + 3#64) = .synced := hbyte 3 (by decide)
   simp [CpuState.allIcacheSynced, b0, b1, b2, b3]
 
+private theorem simdLoadRegsUntag_cpu (untag : BitVec 64 → BitVec 64) (sz : SimdMemSize) (m : Memory) :
+    ∀ (k : Nat) (vt : BitVec 5) (ea : BitVec 64) (s : State),
+      (simdLoadRegsUntag untag sz m k vt ea s).cpu = s.cpu
+  | 0, _, _, _ => rfl
+  | k + 1, vt, ea, s => by simp only [simdLoadRegsUntag, simdLoadRegsUntag_cpu untag sz m k]; rfl
+
+private theorem simdLoadRegsUntag_pendingMovprfx (untag : BitVec 64 → BitVec 64) (sz : SimdMemSize) (m : Memory) :
+    ∀ (k : Nat) (vt : BitVec 5) (ea : BitVec 64) (s : State),
+      (simdLoadRegsUntag untag sz m k vt ea s).sve.pendingMovprfx = s.sve.pendingMovprfx
+  | 0, _, _, _ => rfl
+  | k + 1, vt, ea, s => by simp only [simdLoadRegsUntag, simdLoadRegsUntag_pendingMovprfx untag sz m k]; rfl
+
+private theorem execInstPure_cpu (inst : Instr) {s : State} (hnosve : s.cpu.sve = false) :
+    (execInstPure inst s).cpu = s.cpu := by
+  have h_ite : ∀ (c : Prop) [Decidable c] (s1 s2 : State),
+      (if c then s1 else s2).cpu = if c then s1.cpu else s2.cpu := fun c _ _ _ => by
+    by_cases h : c <;> simp [h]
+  have h_simdRes : ∀ (st : State) (rd : BitVec 5) (r : Except String (BitVec 128)),
+      (applySimdResult st rd r).cpu = st.cpu := fun _ _ r => by cases r <;> rfl
+  have h_simdSat : ∀ (st : State) (rd : BitVec 5) (r : Except String (BitVec 128)) (f : Option (BitVec 32)),
+      (applySimdSatResult st rd r f).cpu = st.cpu := fun _ _ r f => by cases r <;> cases f <;> rfl
+  cases inst with
+  | sve op => simp [execInstPure, execSveInst, hnosve, CpuState.setStatus]
+  | simdThreeSame q u size rm opcode rn rd =>
+    dsimp only [execInstPure]
+    by_cases h0 : (opcode == 0b00011#5) = true
+    · simp only [h0, ↓reduceIte]
+      have hsize : size = 0#2 ∨ size = 1#2 ∨ size = 2#2 ∨ size = 3#2 := by revert size; decide
+      cases u with
+      | false => rcases hsize with rfl | rfl | rfl | rfl <;> rfl
+      | true =>
+        rcases hsize with rfl | rfl | rfl | rfl <;> try rfl
+        all_goals (dsimp; cases evalSimdThreeSameExt q true _ opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm) <;>
+          cases evalSimdThreeSameExtSatFlags q true _ opcode (s.readVReg128 rn) (s.readVReg128 rm) <;> rfl)
+    · simp only [h0, Bool.false_eq_true, ↓reduceIte, h_ite, h_simdSat,
+        show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st r v, (CpuState.writeVReg128 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+        ite_self]
+  | addSubImm _ _ _ _ _ _ | addSubExt _ _ _ _ _ _ _ | addSubShift _ _ _ _ _ _ _
+  | addSubCarry _ _ _ _ _ | condCompareReg _ _ _ _ _ _ | condCompareImm _ _ _ _ _ _ =>
+    dsimp only [execInstPure, execAddSubImm, execAddSubExt, execAddSubShift, execAddSubCarry, execCondCompare]
+    cases (evalAddSub _ _ _ _ _).2 <;>
+      simp only [h_ite, show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).cpu = st.cpu from fun _ _ _ _ => rfl,
+        show ∀ st p, (CpuState.setPState st p).cpu = st.cpu from fun _ _ => rfl, ite_self]
+  | logicalImm _ _ _ _ _ | logicalShift _ _ _ _ _ _ _ =>
+    dsimp only [execInstPure, execLogicalImm, execLogicalShift]
+    cases (evalLogical _ _ _ _ _).2 <;> rfl
+  | ldr _ _ _ _ addr | str _ _ addr | ldp _ _ _ _ addr | stp _ _ _ addr
+  | ldrSimd _ _ addr | strSimd _ _ addr | ldpSimd _ _ _ addr | stpSimd _ _ _ addr =>
+    dsimp only [execInstPure, execLdr, execStr, execLdp, execStp]
+    rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
+      simp only [h_ite,
+        show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st r v, (CpuState.writeReg64 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).cpu = st.cpu from fun _ _ _ _ => rfl,
+        show ∀ st r v, (CpuState.writeVReg128 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).cpu = st.cpu from fun _ _ => rfl,
+        show ∀ st x, (CpuState.setStatus st x).cpu = st.cpu from fun _ _ => rfl, ite_self]
+  | ldnp _ _ _ _ _ | stnp _ _ _ _ _ =>
+    dsimp only [execInstPure, execLdp, execStp, evalAddrMode]
+    simp only [h_ite,
+      show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+      show ∀ st w r v, (CpuState.writeReg st w r v).cpu = st.cpu from fun _ _ _ _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st x, (CpuState.setStatus st x).cpu = st.cpu from fun _ _ => rfl, ite_self]
+  | stxr _ _ _ _ _ | stxp _ _ _ _ _ _ =>
+    dsimp only [execInstPure]
+    cases s.exclMon <;>
+      simp only [h_ite,
+        show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).cpu = st.cpu from fun _ _ _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).cpu = st.cpu from fun _ _ => rfl,
+        show ∀ st, (CpuState.clearExclMon st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st, (CpuState.stepExclOracle st).cpu = st.cpu from fun _ => rfl,
+        show ∀ st x, (CpuState.setStatus st x).cpu = st.cpu from fun _ _ => rfl, ite_self]
+  | simdElem _ =>
+    dsimp only [execInstPure]
+    split
+    · rfl
+    · simp only [h_ite, h_simdSat,
+        show ∀ st x, (CpuState.setStatus st x).cpu = st.cpu from fun _ _ => rfl, ite_self]
+  | _ =>
+    dsimp only [execInstPure, execLdrLit,
+      execMoveWide, execBitfield, execCondSelect, execDataProc1, execDataProc2, execDataProc3]
+    simp only [h_ite, h_simdRes, h_simdSat, simdLoadRegsUntag_cpu,
+      show ∀ st r v, (CpuState.writeReg64 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeReg32 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st w r v, (CpuState.writeReg st w r v).cpu = st.cpu from fun _ _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg128 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg64 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg32 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg16 st r v).cpu = st.cpu from fun _ _ _ => rfl,
+      show ∀ st, (CpuState.advancePC st).cpu = st.cpu from fun _ => rfl,
+      show ∀ st p, (CpuState.setPC st p).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st p, (CpuState.setPState st p).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st f, (CpuState.setFpsr st f).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st f, (CpuState.orFpsr st f).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st f, (CpuState.setFpcr st f).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st d, (CpuState.setDit st d).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st mon, (CpuState.setExclMon st mon).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st, (CpuState.clearExclMon st).cpu = st.cpu from fun _ => rfl,
+      show ∀ st ea, (CpuState.dcCvauLine st ea).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st ea, (CpuState.icIvauLine st ea).cpu = st.cpu from fun _ _ => rfl,
+      show ∀ st, (CpuState.dsbIcache st).cpu = st.cpu from fun _ => rfl,
+      show ∀ st, (CpuState.isbIcache st).cpu = st.cpu from fun _ => rfl,
+      show ∀ st x, (CpuState.setStatus st x).cpu = st.cpu from fun _ _ => rfl,
+      ite_self]
+
+private theorem execInstPure_pendingMovprfx (inst : Instr) {s : State} (hnosve : s.cpu.sve = false) :
+    (execInstPure inst s).sve.pendingMovprfx = s.sve.pendingMovprfx := by
+  have h_ite : ∀ (c : Prop) [Decidable c] (s1 s2 : State),
+      (if c then s1 else s2).sve.pendingMovprfx = if c then s1.sve.pendingMovprfx else s2.sve.pendingMovprfx :=
+    fun c _ _ _ => by by_cases h : c <;> simp [h]
+  have h_simdRes : ∀ (st : State) (rd : BitVec 5) (r : Except String (BitVec 128)),
+      (applySimdResult st rd r).sve.pendingMovprfx = st.sve.pendingMovprfx := fun _ _ r => by cases r <;> rfl
+  have h_simdSat : ∀ (st : State) (rd : BitVec 5) (r : Except String (BitVec 128)) (f : Option (BitVec 32)),
+      (applySimdSatResult st rd r f).sve.pendingMovprfx = st.sve.pendingMovprfx :=
+    fun _ _ r f => by cases r <;> cases f <;> rfl
+  cases inst with
+  | sve op => simp [execInstPure, execSveInst, hnosve, CpuState.setStatus]
+  | simdThreeSame q u size rm opcode rn rd =>
+    dsimp only [execInstPure]
+    by_cases h0 : (opcode == 0b00011#5) = true
+    · simp only [h0, ↓reduceIte]
+      have hsize : size = 0#2 ∨ size = 1#2 ∨ size = 2#2 ∨ size = 3#2 := by revert size; decide
+      cases u with
+      | false => rcases hsize with rfl | rfl | rfl | rfl <;> rfl
+      | true =>
+        rcases hsize with rfl | rfl | rfl | rfl <;> try rfl
+        all_goals (dsimp; cases evalSimdThreeSameExt q true _ opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm) <;>
+          cases evalSimdThreeSameExtSatFlags q true _ opcode (s.readVReg128 rn) (s.readVReg128 rm) <;> rfl)
+    · simp only [h0, Bool.false_eq_true, ↓reduceIte, h_ite, h_simdSat,
+        show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st r v, (CpuState.writeVReg128 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+        ite_self]
+  | addSubImm _ _ _ _ _ _ | addSubExt _ _ _ _ _ _ _ | addSubShift _ _ _ _ _ _ _
+  | addSubCarry _ _ _ _ _ | condCompareReg _ _ _ _ _ _ | condCompareImm _ _ _ _ _ _ =>
+    dsimp only [execInstPure, execAddSubImm, execAddSubExt, execAddSubShift, execAddSubCarry, execCondCompare]
+    cases (evalAddSub _ _ _ _ _).2 <;>
+      simp only [h_ite, show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ _ => rfl,
+        show ∀ st p, (CpuState.setPState st p).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl, ite_self]
+  | logicalImm _ _ _ _ _ | logicalShift _ _ _ _ _ _ _ =>
+    dsimp only [execInstPure, execLogicalImm, execLogicalShift]
+    cases (evalLogical _ _ _ _ _).2 <;> rfl
+  | ldr _ _ _ _ addr | str _ _ addr | ldp _ _ _ _ addr | stp _ _ _ addr
+  | ldrSimd _ _ addr | strSimd _ _ addr | ldpSimd _ _ _ addr | stpSimd _ _ _ addr =>
+    dsimp only [execInstPure, execLdr, execStr, execLdp, execStp]
+    rcases (evalAddrMode s addr).snd with _ | ⟨_, _⟩ <;>
+      simp only [h_ite,
+        show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st r v, (CpuState.writeReg64 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ _ => rfl,
+        show ∀ st r v, (CpuState.writeVReg128 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+        show ∀ st x, (CpuState.setStatus st x).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl, ite_self]
+  | ldnp _ _ _ _ _ | stnp _ _ _ _ _ =>
+    dsimp only [execInstPure, execLdp, execStp, evalAddrMode]
+    simp only [h_ite,
+      show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+      show ∀ st w r v, (CpuState.writeReg st w r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st x, (CpuState.setStatus st x).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl, ite_self]
+  | stxr _ _ _ _ _ | stxp _ _ _ _ _ _ =>
+    dsimp only [execInstPure]
+    cases s.exclMon <;>
+      simp only [h_ite,
+        show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st w r v, (CpuState.writeReg st w r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ _ => rfl,
+        show ∀ st m, (CpuState.storeMem st m).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+        show ∀ st, (CpuState.clearExclMon st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st, (CpuState.stepExclOracle st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+        show ∀ st x, (CpuState.setStatus st x).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl, ite_self]
+  | simdElem _ =>
+    dsimp only [execInstPure]
+    split
+    · rfl
+    · simp only [h_ite, h_simdSat,
+        show ∀ st x, (CpuState.setStatus st x).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl, ite_self]
+  | _ =>
+    dsimp only [execInstPure, execLdrLit,
+      execMoveWide, execBitfield, execCondSelect, execDataProc1, execDataProc2, execDataProc3]
+    simp only [h_ite, h_simdRes, h_simdSat, simdLoadRegsUntag_pendingMovprfx,
+      show ∀ st r v, (CpuState.writeReg64 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeReg32 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st w r v, (CpuState.writeReg st w r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg128 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg64 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg32 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st r v, (CpuState.writeVReg16 st r v).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ _ => rfl,
+      show ∀ st, (CpuState.advancePC st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+      show ∀ st p, (CpuState.setPC st p).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st p, (CpuState.setPState st p).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st f, (CpuState.setFpsr st f).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st f, (CpuState.orFpsr st f).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st f, (CpuState.setFpcr st f).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st d, (CpuState.setDit st d).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st m, (CpuState.storeMem st m).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st mon, (CpuState.setExclMon st mon).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st, (CpuState.clearExclMon st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+      show ∀ st ea, (CpuState.dcCvauLine st ea).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st ea, (CpuState.icIvauLine st ea).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      show ∀ st, (CpuState.dsbIcache st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+      show ∀ st, (CpuState.isbIcache st).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ => rfl,
+      show ∀ st x, (CpuState.setStatus st x).sve.pendingMovprfx = st.sve.pendingMovprfx from fun _ _ => rfl,
+      ite_self]
+
+private theorem step_preserves_noSve_mp {s s' : State}
+    (hstep : Step Program.pureMem s s')
+    (hmp : s.sve.pendingMovprfx = none) (hnosve : s.cpu.sve = false) :
+    s'.sve.pendingMovprfx = none ∧ s'.cpu.sve = false := by
+  cases hstep with
+  | exec _ _ _ hexec =>
+    rename_i inst _ _ _
+    unfold execInst at hexec; rw [hmp] at hexec; dsimp only at hexec
+    by_cases hw : ∃ pn, inst = .sve (.wrffr pn)
+    · rcases hw with ⟨pn, rfl⟩
+      unfold execInstCore at hexec
+      simp only [hnosve, Bool.not_false, ↓reduceIte, ExecResult.Rel] at hexec
+      cases hexec; exact ⟨hmp, hnosve⟩
+    · rw [execInstCore_eq_det (fun pn heq => hw ⟨pn, heq⟩) s] at hexec; cases hexec
+      exact ⟨(execInstPure_pendingMovprfx inst hnosve).trans hmp,
+        by rw [execInstPure_cpu inst hnosve]; exact hnosve⟩
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, hmp', rfl⟩
+    exact ⟨hmp', hnosve⟩
+  | exec_svc_movprfx _ _ hmp' => rw [hmp] at hmp'; cases hmp'
+  | halt_unmapped _ _ => exact ⟨hmp, hnosve⟩
+
+theorem steps_preserves_pendingMovprfx_none {s0 u : State}
+    (hsteps : Steps Program.pureMem s0 u)
+    (hmp : s0.sve.pendingMovprfx = none) (hnosve : s0.cpu.sve = false) :
+    u.sve.pendingMovprfx = none := by
+  induction hsteps with
+  | refl _ => exact hmp
+  | step h1 _ ih =>
+    obtain ⟨hmp', hnosve'⟩ := step_preserves_noSve_mp h1 hmp hnosve
+    exact ih hmp' hnosve'
+
 theorem step_of_mov_word {u : State} {w : BitVec 32} {rd rm : Reg}
     (hrun : u.status = .Running) (hrx : RxWordAt u.mem u.pc w)
     (hdec : decode w = some (.logicalShift .W64 .ORR rd .xzr rm .LSL 0))
-    (hic : u.allIcacheSynced u.pc 4 = true := by first | rfl | (with_reducible assumption)) :
+    (hic : u.allIcacheSynced u.pc 4 = true := by first | rfl | (with_reducible assumption))
+    (hmp : u.sve.pendingMovprfx = none := by first | rfl | (with_reducible assumption)) :
     ∃ u', Step Program.pureMem u u' ∧ u'.status = .Running ∧ u'.pc = u.pc + 4#64 ∧ u'.mem = u.mem := by
   have hf := (fetchState_of_rxWordAt hrx hic).trans hdec
   refine ⟨execInstPure (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) u,
-    Step.exec hrun hf (by intro h; cases h), ?_, ?_, ?_⟩ <;>
+    Step.exec hrun hf (by intro h; cases h) (by simp [execInst, execInstCore, hmp, ExecResult.Rel]), ?_, ?_, ?_⟩ <;>
     (dsimp only [execInstPure, execLogicalShift, evalLogical]
      simp [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64, hrun])
 
 theorem step_of_b_word {u : State} {w : BitVec 32} {imm26 : BitVec 64}
     (hrun : u.status = .Running) (hrx : RxWordAt u.mem u.pc w)
     (hdec : decode w = some (.b imm26))
-    (hic : u.allIcacheSynced u.pc 4 = true := by first | rfl | (with_reducible assumption)) :
+    (hic : u.allIcacheSynced u.pc 4 = true := by first | rfl | (with_reducible assumption))
+    (hmp : u.sve.pendingMovprfx = none := by first | rfl | (with_reducible assumption)) :
     ∃ u', Step Program.pureMem u u' ∧ u'.status = .Running ∧ u'.pc = u.pc + imm26 :=
-  ⟨execInstPure (.b imm26) u, Step.exec hrun ((fetchState_of_rxWordAt hrx hic).trans hdec) (by intro h; cases h), hrun, rfl⟩
+  ⟨execInstPure (.b imm26) u,
+    Step.exec hrun ((fetchState_of_rxWordAt hrx hic).trans hdec) (by intro h; cases h)
+      (by simp [execInst, execInstCore, hmp, ExecResult.Rel]),
+    hrun, rfl⟩
 
 /-- Predicate checking that `w` decodes to a register-only 64-bit `MOV Xd, Xm` (`ORR Xd, XZR, Xm`). -/
 def isMovXWord (w : BitVec 32) : Bool :=
@@ -3875,15 +4817,25 @@ theorem steps_of_mov_trampoline {s0 u : State} {entry target : BitVec 64}
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmp : u.sve.pendingMovprfx = none ∨ (s0.sve.pendingMovprfx = none ∧ s0.cpu.sve = false) := by
+      first
+      | exact Or.inl rfl
+      | exact Or.inl (by with_reducible assumption)
+      | exact Or.inr ⟨by apply _root_.AtomSep.loadState_pendingMovprfx; (with_reducible assumption),
+          by rw [_root_.AtomSep.loadState_cpu (by with_reducible assumption)]; rfl⟩
+      | exact Or.inr ⟨by with_reducible assumption, by with_reducible assumption⟩) :
     ∃ v, Steps Program.pureMem s0 v ∧ v.status = .Running ∧ v.pc = target := by
+  have hmp_u : u.sve.pendingMovprfx = none :=
+    hmp.elim id (fun ⟨h0, hns⟩ => steps_preserves_pendingMovprfx_none hreach h0 hns)
   have hwalk : ∀ k ≤ movWords.length,
-      ∃ uk, Steps Program.pureMem s0 uk ∧ uk.status = .Running ∧ uk.pc = entry + BitVec.ofNat 64 (4 * k) := by
+      ∃ uk, Steps Program.pureMem s0 uk ∧ uk.status = .Running ∧
+        uk.pc = entry + BitVec.ofNat 64 (4 * k) ∧ uk.sve.pendingMovprfx = none := by
     intro k; induction k with
-    | zero => intro _; exact ⟨u, hreach, hrun, by simpa using hpc⟩
+    | zero => intro _; exact ⟨u, hreach, hrun, by simpa using hpc, hmp_u⟩
     | succ k ih =>
       intro hle
-      obtain ⟨uk, hsk, hruk, hpck⟩ := ih (Nat.le_of_succ_le hle)
+      obtain ⟨uk, hsk, hruk, hpck, hmpk⟩ := ih (Nat.le_of_succ_le hle)
       obtain ⟨hrx0, hmov⟩ := hmovs k (Nat.lt_of_succ_le hle)
       have hrx := hpck ▸ rxWordAt_of_steps hsk hrx0
       have hic := hpck ▸ allIcacheSynced_of_rxWordAt_steps hsk hrx0 hicache
@@ -3903,10 +4855,19 @@ theorem steps_of_mov_trampoline {s0 u : State} {entry target : BitVec 64}
             | zero =>
               have hrn : rn = .xzr := by cases rn <;> first | rfl | cases hmov
               subst hrn
-              obtain ⟨uk', hstep, hruk', hpck', _⟩ := step_of_mov_word hruk hrx hdec hic
-              exact ⟨uk', steps_trans hsk (Steps.step hstep (Steps.refl _)), hruk', by rw [hpck', hpck]; bv_omega⟩
+              have hf := (fetchState_of_rxWordAt hrx hic).trans hdec
+              have hstep : Step Program.pureMem uk (execInstPure (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) uk) :=
+                Step.exec hruk hf (by intro h; cases h) (by simp [execInst, execInstCore, hmpk, ExecResult.Rel])
+              refine ⟨execInstPure (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) uk,
+                steps_trans hsk (Steps.step hstep (Steps.refl _)), ?_, ?_, ?_⟩
+              · dsimp only [execInstPure, execLogicalShift, evalLogical]
+                simp [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64, hruk]
+              · dsimp only [execInstPure, execLogicalShift, evalLogical]
+                simp [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64, hpck]; bv_omega
+              · dsimp only [execInstPure, execLogicalShift, evalLogical]
+                simp [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64, hmpk]
         | _ => cases hmov
-  obtain ⟨uEnd, hsEnd, hruEnd, hpcEnd⟩ := hwalk movWords.length (Nat.le_refl _)
+  obtain ⟨uEnd, hsEnd, hruEnd, hpcEnd, hmpEnd⟩ := hwalk movWords.length (Nat.le_refl _)
   have hrxB := hpcEnd ▸ rxWordAt_of_steps hsEnd hb.1
   have hicB := hpcEnd ▸ allIcacheSynced_of_rxWordAt_steps hsEnd hb.1 hicache
   have hbr := hb.2; unfold isBranchToWord at hbr
@@ -3917,7 +4878,7 @@ theorem steps_of_mov_trampoline {s0 u : State} {entry target : BitVec 64}
     cases inst with
     | b imm26 =>
       simp only [beq_iff_eq] at hbr
-      obtain ⟨v, hstepB, hrv, hpcv⟩ := step_of_b_word hruEnd hrxB hdecB hicB
+      obtain ⟨v, hstepB, hrv, hpcv⟩ := step_of_b_word hruEnd hrxB hdecB hicB hmpEnd
       exact ⟨v, steps_trans hsEnd (Steps.step hstepB (Steps.refl _)), hrv, by rw [hpcv, hpcEnd, hbr]⟩
     | _ => cases hbr
 
@@ -3938,9 +4899,16 @@ theorem not_reaches_mov_trampoline {bad : BitVec 64 → Bool} {s0 u : State}
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmp : u.sve.pendingMovprfx = none ∨ (s0.sve.pendingMovprfx = none ∧ s0.cpu.sve = false) := by
+      first
+      | exact Or.inl rfl
+      | exact Or.inl (by with_reducible assumption)
+      | exact Or.inr ⟨by apply _root_.AtomSep.loadState_pendingMovprfx; (with_reducible assumption),
+          by rw [_root_.AtomSep.loadState_cpu (by with_reducible assumption)]; rfl⟩
+      | exact Or.inr ⟨by with_reducible assumption, by with_reducible assumption⟩) :
     False := by
-  obtain ⟨v, hsv, hrv, hpcv⟩ := steps_of_mov_trampoline hreach hrun hpc hmovs hb hicache
+  obtain ⟨v, hsv, hrv, hpcv⟩ := steps_of_mov_trampoline hreach hrun hpc hmovs hb hicache hmp
   have hf := havoid v hsv hrv 0 (by decide)
   rw [BitVec.add_zero, hpcv, hbad] at hf; cases hf
 
@@ -4497,7 +5465,7 @@ private theorem parseProgramHeader_execAreRx {bytes ph : List (BitVec 8)}
   by_cases hp1 : (listReadU32LE ph 0 == 1) = true
   · simp only [hp1, ↓reduceIte] at hparse
     by_cases hmz : (listReadU64LE ph 40 == 0) = true
-    · simp only [hmz, ↓reduceIte] at hparse; cases hparse; exact hacc
+    · simp only [hmz, ↓reduceIte] at hparse; cases hparse
     simp only [hmz, Bool.false_eq_true, ↓reduceIte] at hparse
     have hparse := (except_ite_err_ok (except_ite_err_ok (except_ite_err_ok (except_ite_err_ok hparse).2).2).2).2
     obtain ⟨hnotwx, hparse⟩ := except_ite_err_ok hparse

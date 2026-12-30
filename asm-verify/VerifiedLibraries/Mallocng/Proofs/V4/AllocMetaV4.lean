@@ -9,12 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Mallocng.Generated.V4.AllocMetaV4
 public import VerifiedLibraries.Mallocng.Proofs.Inv
 public import VerifiedLibraries.Mallocng.Proofs.CcTable
-
-import ProofLib.Core.V4.L2.Raise
 
 /-!
 # ProofLib V4 Certificates for `__malloc_alloc_meta` (`AllocMetaV4`)

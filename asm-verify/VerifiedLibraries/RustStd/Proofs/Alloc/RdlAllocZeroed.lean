@@ -15,10 +15,10 @@ public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShims
 public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Alloc.RdlAllocZeroedV4
 
 /-!
@@ -355,7 +355,7 @@ private theorem rdl_alloc_zeroed_fast_v4_ok {onExit : ProcessOutcome → Prop} {
       (callocCustomSpec callocStack heapPre heapPost)) :
     AbiCallOk onExit (pl.atomAddr rNvCs1njKG4L9aB3_7_rustc18_rdl_alloc_zeroedAtom.id)
       ctx rustSpec := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   let callocV4 : V4CallSpec SepProp :=
     { cc := ccId_gpr 2 1
       pre := fun args =>
@@ -401,16 +401,15 @@ private theorem rdl_alloc_zeroed_fast_v4_ok {onExit : ProcessOutcome → Prop} {
     refine pure_sepConj_elim_left fun ⟨halign16, halignReq⟩ => ?_
     have h16 : (16#64 : BitVec 64).ult rb.x1 = false := by rw [BitVec.ult]; simp; omega
     have hReq : rb.x0.ult rb.x1 = false := by rw [BitVec.ult]; simp; omega
-    wp_erased_steps
-    simp only [BitVec.zero_or]
-    wp_erased_steps
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) ?_
+    prog_steps
+    simp only [h16, Bool.false_eq_true, ↓reduceIte]
+    prog_steps
+    simp only [hReq, Bool.false_eq_true, ↓reduceIte]
+    prog_steps
     refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := callocV4) (F := emp)
       ⟨rfl, rfl, rfl⟩ ?_ ?_
     · simp only [callocV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+        List.getElem?_cons_succ, Option.getD_some, List.map]
       exact Entails.of_eq (sepConj_emp _).symm
     · intro retVals
       rcases retVals with _ | ⟨r0, _ | _⟩
@@ -421,7 +420,7 @@ private theorem rdl_alloc_zeroed_fast_v4_ok {onExit : ProcessOutcome → Prop} {
         | int rw ptr => cases rw with
           | w64 =>
             simp only [callocV4, postV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-              List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+              List.getElem?_cons_succ, Option.getD_some, List.map]
             refine Entails.trans (sepConj_elim_left _ _) ?_
             exact Entails.trans (Entails.of_eq (emp_sepConj _).symm) (bupd_intro _)
           | _ =>
@@ -537,7 +536,7 @@ private theorem rdl_alloc_zeroed_slow_v4_ok {onExit : ProcessOutcome → Prop} {
             Mallocng.Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
           heap physAvail slotsAvail
         post := (rdlAllocZeroedAnyAlign16Spec heap block maxReq physAvail slotsAvail 0).post } := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics VerifiedLibraries.RustStd.AllocV4 in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.AllocV4 in
   let pmV4 : V4CallSpec SepProp :=
     { cc := ccId_gpr 3 1
       pre := fun args =>
@@ -695,20 +694,20 @@ private theorem rdl_alloc_zeroed_slow_v4_ok {onExit : ProcessOutcome → Prop} {
             have hltBv : reqBv.ult alignBv = true := by
               rw [BitVec.ult]; simp; omega
             -- Block 0 -> Block 1 -> Block 3
-            wp_erased_enter; wp_erased_pure
+            prog_enter; repeat prog_pure
             refine wpOps_nil_erased (A := arm64V4Arch) ?_
             refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
             simp only [envGetList, envGet, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD_some, List.map, Val.asBool,
-              BitVec.zero_or, h16, Bool.false_eq_true, ↓reduceIte]
-            wp_erased_enter; wp_erased_pure
+              h16, Bool.false_eq_true, ↓reduceIte]
+            prog_enter; repeat prog_pure
             refine wpOps_nil_erased (A := arm64V4Arch) ?_
             refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
             simp only [envGetList, envGet, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD_some, List.map, Val.asBool,
               hltBv, ↓reduceIte]
-            wp_erased_enter
-            wp_erased_pure
+            prog_enter
+            repeat prog_pure
             -- Store 0#64 into ab0
             change (ptsToUninit ab0 MemW.w64.bytes ∗ heap physAvail slotsAvail) ⊢ _
             refine wpOps_store_uninit_erased (A := arm64V4Arch)
@@ -722,7 +721,6 @@ private theorem rdl_alloc_zeroed_slow_v4_ok {onExit : ProcessOutcome → Prop} {
               · simp only [Bool.not_eq_true] at h8
                 simp only [h8, Bool.false_eq_true, ↓reduceIte]
                 exact Or.inl rfl
-            simp only [BitVec.zero_or]
             refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } _
               (fun out _ => onExit out) (spec := pmV4) (F := emp)
               (Or.inl ⟨rfl, rfl, rfl⟩) ?_ fun retVals => ?_
@@ -755,42 +753,28 @@ private theorem rdl_alloc_zeroed_slow_v4_ok {onExit : ProcessOutcome → Prop} {
                   refine pure_sepConj_elim_left fun ⟨hptr_al, hptr_va⟩ => ?_
                   have hret_ne : (retBv.truncate 32 != 0#32) = false := by rw [hret0]; rfl
                   have hptr_eq0 : (ptr == 0#64) = false := beq_eq_false_iff_ne.mpr hptr_nz
-                  wp_erased_pure
+                  repeat prog_pure
                   refine wpOps_nil_erased (A := arm64V4Arch) ?_
                   refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                   simp only [envGetList, envGet, List.getD, List.getElem?_cons_zero,
                     List.getElem?_cons_succ, Option.getD_some, List.map, Val.asBool,
                     hret_ne, Bool.false_eq_true, ↓reduceIte]
-                  -- Block 4: load ptr from ab0 via Shallow `MemState`
-                  wp_erased_enter
-                  wp_erased_pure
-                  let stSlot := memStateSingleMut ab0 (leBytes64 ptr)
-                  have hStSlot : (ptsToU64 ab0 .full ptr ∗ ptsToUninit ptr reqBv.toNat ∗
-                      block ptr reqBv.toNat ∗
-                      heap (physAvail - Mallocng.Pure.mallocPhysCost reqBv.toNat)
-                        (slotsAvail - Mallocng.Pure.mallocSlotsCost reqBv.toNat)) =
-                      Shallow.interp (L := arm64V4Arch.logic) stSlot ∗
-                        (ptsToUninit ptr reqBv.toNat ∗ block ptr reqBv.toNat ∗
-                          heap (physAvail - Mallocng.Pure.mallocPhysCost reqBv.toNat)
-                            (slotsAvail - Mallocng.Pure.mallocSlotsCost reqBv.toNat)) := by
-                    rw [memStateSingleMut_interp_eq]; rfl
-                  rw [hStSlot]
-                  refine wpOps_cons_load_shallow_off_erased (st := stSlot) (oid := 0) (off := 0)
-                    rfl (by simpa [Extent.NoWrap, leBytes64] using hab0_bnd)
-                    (memStateSingleMut_wellSized ab0 (leBytes64 ptr))
+                  -- Block 4: load ptr from ab0
+                  prog_enter
+                  repeat prog_pure
+                  refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+                    (a := ab0) (dq := .full) (bs := leBytes64 ptr)
                     (by simp [envGet, ab0]) (by simp [MemW.bytes, leBytes64]) ?_
-                  rw [loadVal_w64_eq (v := ptr) (by simp [stSlot, MemState.readSlice, memStateSingleMut, memStateOfEntries, MemW.bytes, leBytes64])]
-                  rw [← hStSlot]
-                  wp_erased_pure
+                  rw [val_decodeLE_w64]
+                  repeat prog_pure
                   refine wpOps_nil_erased (A := arm64V4Arch) ?_
                   refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                   simp only [envGetList, envGet, List.getD, List.getElem?_cons_zero,
                     List.getElem?_cons_succ, Option.getD_some, List.map, Val.asBool,
                     hptr_eq0, Bool.false_eq_true, ↓reduceIte]
                   -- Block 5: call memset(ptr, 0, reqBv), br 6 [ptr]
-                  wp_erased_enter
-                  wp_erased_pure
-                  simp only [BitVec.zero_or]
+                  prog_enter
+                  repeat prog_pure
                   refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } _
                     (fun out _ => onExit out) (spec := msV4)
                     (F := ptsToU64 ab0 .full ptr ∗ block ptr reqBv.toNat ∗
@@ -817,14 +801,14 @@ private theorem rdl_alloc_zeroed_slow_v4_ok {onExit : ProcessOutcome → Prop} {
                         change ((⌜mrPtr = ptr⌝ ∗ _) ∗ _) ⊢ _
                         rw [sepConj_assoc]
                         refine pure_sepConj_elim_left fun _ => ?_
-                        wp_erased_pure
+                        repeat prog_pure
                         refine wpOps_nil_erased (A := arm64V4Arch) ?_
                         refine wpTerm_br_erased (A := arm64V4Arch) ?_
-                        wp_erased_enter
+                        prog_enter
                         refine wpOps_nil_erased (A := arm64V4Arch) ?_
                         refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                         simp only [envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                          Option.getD_some, List.map, BitVec.zero_or]
+                          Option.getD_some, List.map]
                         have htr0 : BitVec.truncate 8 (0#64 : BitVec 64) = 0#8 := rfl
                         rw [htr0]
                         have hReclaim : ptsToU64 ab0 .full ptr ⊢ |==> ptsToUninit ab0 8 := by

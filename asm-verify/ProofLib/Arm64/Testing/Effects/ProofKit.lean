@@ -32,12 +32,12 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process AtomSep.Effects
 /-- Carve `.text` (`codeAt`) and a 64-byte uninitialized stack buffer `[sp - 64, sp)`
     (`ptsToUninit`), plus registers, stdio streams, and filesystem entries from `fullStateWorld s0`. -/
 theorem elf_world_init_stack64 {elfBytes hdrBytes textSlice : List (BitVec 8)}
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {ePhnum textFileOff textLen : Nat} {textVaddr : BitVec 64}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (htext_slice : textSlice = (elfBytes.drop textFileOff).take textLen)
     (htext_check : phdrMapsFileSlice hdrBytes ePhnum textFileOff textVaddr textLen 5 2 = true)
@@ -125,13 +125,13 @@ theorem elf_world_init_stack64 {elfBytes hdrBytes textSlice : List (BitVec 8)}
 /-- Carve `.text` (`codeAt`) and a disjoint 64-byte zero-initialized `.bss` buffer (`ptsTo`),
     plus registers, stdio streams, and filesystem entries from `fullStateWorld s0`. -/
 theorem elf_world_init_bss64 {elfBytes hdrBytes textSlice : List (BitVec 8)}
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {ePhnum textFileOff textLen : Nat} {textVaddr bssVaddr : BitVec 64}
     {bssAtom : ObjDataAtom} {pl : LinkPlacement}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (htext_slice : textSlice = (elfBytes.drop textFileOff).take textLen)
     (htext_check : phdrMapsFileSlice hdrBytes ePhnum textFileOff textVaddr textLen 5 2 = true)

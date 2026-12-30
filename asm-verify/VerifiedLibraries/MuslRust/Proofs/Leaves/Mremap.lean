@@ -54,6 +54,7 @@ theorem mremap_maymove_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned rb - bs.length) ∗
     anonRange rb.x0 (oldAligned rb) ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned rb / PAGE_SIZE) ∗
     physMem (newAligned rb - oldAligned rb) ∗
     vaSlots 2
   refine mremap_v4_generic pl (mremapMaymoveSpec bs)
@@ -68,7 +69,8 @@ theorem mremap_maymove_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
         newBase.toNat + newAligned rb ≤ USER_VA_LIMIT⌝ ∗
       ptsTo newBase .full bs ∗
       ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned rb - bs.length) ∗
-      anonRange newBase (newAligned rb))
+      anonRange newBase (newAligned rb) ∗
+      mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned rb / PAGE_SIZE))
     (postErr := preRes)
     hsym_ret hsym_errno hven_ret hven_errno (Nat.le_refl _)
     (fun rb => by dsimp only [mremapMaymoveSpec, preRes, oldAligned, newAligned]; sep_perm)

@@ -14,7 +14,6 @@ public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Generated.StdStableSortMoveMov64Sp3Decomp
-import ProofLib.Arm64.IPM
 
 /-!
 # Shared V5 Helpers, Epilogue, & Base Cases for `std::__1::__stable_sort_move` (`Movable64Sp3`)

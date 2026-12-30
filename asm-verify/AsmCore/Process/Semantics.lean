@@ -37,6 +37,12 @@ def ProcessTerminatedOutcome (M : Machine) (sf : M.State) (out : ProcessOutcome)
   (∃ code, M.statusOf sf = .Exited code ∧ out = ProcessOutcome.ofOsState code (M.osOf sf)) ∨
   (∃ sig, M.statusOf sf = .Signaled sig ∧ out = ProcessOutcome.ofOsSignal sig (M.osOf sf))
 
+/-- State `sf` has reached a first-class terminal outcome `o` (`.Exited`, `.Signaled`, or
+    `.OutOfMemory`). -/
+def ProcessTerminated (M : Machine) (sf : M.State) (o : TermOutcome) : Prop :=
+  (∃ out, ProcessTerminatedOutcome M sf out ∧ o = .exited out) ∨
+  (M.statusOf sf = .OutOfMemory ∧ o = .oom (ProcessOomOutcome.ofOsState (M.osOf sf)))
+
 /-- Execution of `prog` from initial state `s0` reaches a terminated state `sf` (`.Exited` or
     `.Signaled`) whose observable outcome (`exitCode`, `signal`, `stdout`, `stderr`, `fs`) is
     `out` and whose emitted effect trace is `tr`. -/
@@ -45,6 +51,44 @@ def ProcessExitsWith (M : Machine) (prog : M.Program) (s0 : M.State) (out : Proc
   ∃ sf,
     M.StepsTrace prog s0 sf tr ∧
     ProcessTerminatedOutcome M sf out
+
+/-- Unified partial correctness (step safety) with first-class `TermOutcome` (treating `.Exited`,
+    `.Signaled`, and `.OutOfMemory` uniformly under a single postcondition `post`). -/
+def ProcessPartialRunsToOutcome (M : Machine) (prog : M.Program) (s0 : M.State)
+    (post : TermOutcome → List M.Effect → Prop) : Prop :=
+  ∀ s' tr, M.StepsTrace prog s0 s' tr →
+    (∃ o, ProcessTerminated M s' o ∧ post o tr) ∨
+    (M.statusOf s' = .Running ∧ ∃ s'', M.Step prog s' s'')
+
+/-- Unified total correctness (demonic reachability) with first-class `TermOutcome` (treating
+    `.Exited`, `.Signaled`, and `.OutOfMemory` uniformly under a single postcondition `post`). -/
+def ProcessRunsToOutcome (M : Machine) (prog : M.Program) (s0 : M.State)
+    (post : TermOutcome → List M.Effect → Prop) : Prop :=
+  M.StepReachesTrace prog (fun sf tr =>
+    ∃ o, ProcessTerminated M sf o ∧ post o tr) s0 []
+
+/-- Whole-binary total-correctness specification over first-class `TermOutcome` (OOM is handled
+    directly by `post inputs (.oom io) tr` with zero separate OOM predicate). -/
+def ElfRunsToOutcome (M : Machine) (elfBytes : List (BitVec 8))
+    (pre : ProcessInputs → Prop)
+    (post : ProcessInputs → TermOutcome → List M.Effect → Prop)
+    (prog : M.Program := M.defaultProg) : Prop :=
+  ∃ img,
+    M.parseElf elfBytes = .ok img ∧
+    ∀ inputs, pre inputs →
+      ∃ s0, M.loadState img inputs = .ok s0 ∧
+        ProcessRunsToOutcome M prog s0 (post inputs)
+
+/-- Whole-binary partial-correctness specification over first-class `TermOutcome`. -/
+def ElfPartialRunsToOutcome (M : Machine) (elfBytes : List (BitVec 8))
+    (pre : ProcessInputs → Prop)
+    (post : ProcessInputs → TermOutcome → List M.Effect → Prop)
+    (prog : M.Program := M.defaultProg) : Prop :=
+  ∃ img,
+    M.parseElf elfBytes = .ok img ∧
+    ∀ inputs, pre inputs →
+      ∃ s0, M.loadState img inputs = .ok s0 ∧
+        ProcessPartialRunsToOutcome M prog s0 (post inputs)
 
 /-- Partial correctness (step safety) of the process run of `prog` from initial state `s0`: every
     state `s'` reachable from `s0` under `M.StepsTrace prog` with effect trace `tr` either

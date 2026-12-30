@@ -4950,6 +4950,7 @@ mod tests {
                 ssa_locs,
                 has_flags: false,
                 d_saved: 0xff,
+                excl_mon: None,
             }],
             ret_regs: ret_regs
                 .iter()

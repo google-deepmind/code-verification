@@ -2909,8 +2909,7 @@ private theorem parseProgramHeaderFor_preserves_mem (cfg : ElfArchConfig) (bytes
   by_cases h1 : (listReadU32LE ph 0 == 1) = true
   · rw [h1] at h; simp only [↓reduceIte] at h
     by_cases hmz : (listReadU64LE ph 40 == 0) = true
-    · rw [hmz] at h; simp only [↓reduceIte, Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ fun _ hr => hr
+    · rw [hmz] at h; simp only [↓reduceIte] at h; cases h
     simp only [Bool.not_eq_true] at hmz; rw [hmz] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
     have ⟨_, h⟩ := except_ite_err_ok_sym h; have ⟨_, h⟩ := except_ite_err_ok_sym h
     have ⟨_, h⟩ := except_ite_err_ok_sym h; have ⟨_, h⟩ := except_ite_err_ok_sym h
@@ -3318,8 +3317,7 @@ private theorem parseProgramHeaderFor_frozen_below (cfg : ElfArchConfig) (bytes 
   by_cases h1 : (listReadU32LE ph 0 == 1) = true
   · rw [h1] at h; simp only [↓reduceIte] at h
     by_cases hmz : (listReadU64LE ph 40 == 0) = true
-    · rw [hmz] at h; simp only [↓reduceIte, Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ hacc
+    · rw [hmz] at h; simp only [↓reduceIte] at h; cases h
     simp only [Bool.not_eq_true] at hmz; rw [hmz] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
     have ⟨_, h⟩ := except_ite_err_ok_sym h; have ⟨hfle, h⟩ := except_ite_err_ok_sym h
     have ⟨_, h⟩ := except_ite_err_ok_sym h; have ⟨_, h⟩ := except_ite_err_ok_sym h

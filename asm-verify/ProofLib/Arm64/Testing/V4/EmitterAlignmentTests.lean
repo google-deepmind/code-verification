@@ -873,7 +873,7 @@ public theorem multiSpLlsc_prologue_valid :
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.cmp .eq .w64) [1, 0],
         Op.assert 0,
-        Op.loadAtm .w64 .relaxed 4,
+        Op.loadExcl .w64 .relaxed 4,
         Op.pure (.const .w64 (1#64)) [],
         Op.pure (.bin .add .w64) [1, 0],
         Op.pure (.const .w64 (7#64)) [],
@@ -1009,7 +1009,7 @@ public theorem multiSpLlsc_l1_wf :
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.cmp .eq .w64) [1, 0],
         Op.assert 0,
-        Op.loadAtm .w64 .relaxed 4,
+        Op.loadExcl .w64 .relaxed 4,
         Op.pure (.const .w64 (1#64)) [],
         Op.pure (.bin .add .w64) [1, 0],
         Op.pure (.const .w64 (7#64)) [],
@@ -2709,7 +2709,7 @@ public theorem simdLoadStore_l1ToL2_refines (ctx : AtomSep.SepProp)
 @[expose] public def atomicAlignAtom : AtomSep.ObjLink.CodeAtom := {
   id := ⟨"emitter_align", 0⟩,
   align := 4,
-  bytes := [0x02#8, 0xfc#8, 0xdf#8, 0xc8#8, 0x03#8, 0xfc#8, 0xdf#8, 0x88#8, 0x04#8, 0xfc#8, 0xdf#8, 0x08#8, 0x22#8, 0xfc#8, 0x9f#8, 0xc8#8, 0x23#8, 0xfc#8, 0x9f#8, 0x88#8, 0x24#8, 0xfc#8, 0x9f#8, 0x08#8, 0x05#8, 0x7c#8, 0x5f#8, 0xc8#8, 0x06#8, 0x7c#8, 0x5f#8, 0x88#8, 0x07#8, 0x7c#8, 0x5f#8, 0x08#8, 0x25#8, 0x7c#8, 0x08#8, 0xc8#8, 0x26#8, 0x7c#8, 0x09#8, 0x88#8, 0x27#8, 0x7c#8, 0x0a#8, 0x08#8, 0x22#8, 0xfc#8, 0xe5#8, 0xc8#8, 0x27#8, 0xfc#8, 0xe4#8, 0x08#8, 0x2b#8, 0x00#8, 0xe2#8, 0xf8#8, 0x2c#8, 0x00#8, 0xe4#8, 0x38#8, 0xe0#8, 0x03#8, 0x08#8, 0xaa#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8],
+  bytes := [0x02#8, 0xfc#8, 0xdf#8, 0xc8#8, 0x03#8, 0xfc#8, 0xdf#8, 0x88#8, 0x04#8, 0xfc#8, 0xdf#8, 0x08#8, 0x22#8, 0xfc#8, 0x9f#8, 0xc8#8, 0x23#8, 0xfc#8, 0x9f#8, 0x88#8, 0x24#8, 0xfc#8, 0x9f#8, 0x08#8, 0x40#8, 0x00#8, 0x00#8, 0xb5#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8, 0x05#8, 0x7c#8, 0x5f#8, 0xc8#8, 0x25#8, 0x7c#8, 0x08#8, 0xc8#8, 0x06#8, 0x7c#8, 0x5f#8, 0x88#8, 0x26#8, 0x7c#8, 0x09#8, 0x88#8, 0x07#8, 0x7c#8, 0x5f#8, 0x08#8, 0x27#8, 0x7c#8, 0x0a#8, 0x08#8, 0xe0#8, 0x03#8, 0x08#8, 0xaa#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8],
   relocs := []
 }
 
@@ -2741,7 +2741,9 @@ public theorem simdLoadStore_l1ToL2_refines (ctx : AtomSep.SepProp)
   spills := [],
   callees := [],
   blocks := [
-    { off := 0x0, insnsLen := 18, entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0, Arm64Loc.x1], spOff := (0), saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp atomicAlign_cc, retState := .inReg, freeSlots := [], dead := false },
+    { off := 0x0, insnsLen := 7, entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0, Arm64Loc.x1], spOff := (0), saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp atomicAlign_cc, retState := .inReg, freeSlots := [], dead := false },
+    { off := 0x1c, insnsLen := 1, entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0], spOff := (0), saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp atomicAlign_cc, retState := .inReg, freeSlots := [], dead := false },
+    { off := 0x20, insnsLen := 8, entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0, Arm64Loc.x1], spOff := (0), saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp atomicAlign_cc, retState := .inReg, freeSlots := [], dead := false },
   ]
 }
 
@@ -2783,74 +2785,65 @@ public theorem simdLoadStore_l1ToL2_refines (ctx : AtomSep.SepProp)
         Op.storeAtm .w32 .release 22 0,
         Op.pure (.trunc .w64 .w8) [9],
         Op.storeAtm .w8 .release 23 0,
+        Op.pure (.const .w64 (0#64)) [],
+        Op.pure (.cmp .ne .w64) [25, 0],
+      ],
+      term := Term.condBr 0 2 [26, 25] 1 [26] },
+    { params := [(.int .w64)],
+      ops := [
+      ],
+      term := Term.ret [0] },
+    { params := [(.int .w64), (.int .w64)],
+      ops := [
         Op.pure (.const .w64 (7#64)) [],
-        Op.pure (.bin .and .w64) [25, 0],
+        Op.pure (.bin .and .w64) [2, 0],
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.cmp .eq .w64) [1, 0],
         Op.assert 0,
-        Op.loadAtm .w64 .relaxed 28,
+        Op.loadExcl .w64 .relaxed 5,
+        Op.pure (.const .w64 (7#64)) [],
+        Op.pure (.bin .and .w64) [6, 0],
+        Op.pure (.const .w64 (0#64)) [],
+        Op.pure (.cmp .eq .w64) [1, 0],
+        Op.assert 0,
+        Op.storeExcl .w64 .relaxed 9 4,
+        Op.pure (.const .w64 (0#64)) [],
+        Op.pure (.const .w64 (1#64)) [],
+        Op.pure (.select (.int .w64)) [2, 1, 0],
         Op.pure (.const .w64 (3#64)) [],
-        Op.pure (.bin .and .w64) [30, 0],
+        Op.pure (.bin .and .w64) [15, 0],
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.cmp .eq .w64) [1, 0],
         Op.assert 0,
-        Op.loadAtm .w32 .relaxed 33,
+        Op.loadExcl .w32 .relaxed 18,
         Op.pure (.zext .w32 .w64) [0],
-        Op.loadAtm .w8 .relaxed 35,
-        Op.pure (.zext .w8 .w64) [0],
-        Op.pure (.const .w64 (7#64)) [],
-        Op.pure (.bin .and .w64) [37, 0],
-        Op.pure (.const .w64 (0#64)) [],
-        Op.pure (.cmp .eq .w64) [1, 0],
-        Op.assert 0,
-        Op.storeExcl .w64 .relaxed 40 12,
-        Op.pure (.const .w64 (0#64)) [],
-        Op.pure (.const .w64 (1#64)) [],
-        Op.pure (.select (.int .w64)) [2, 1, 0],
         Op.pure (.const .w64 (3#64)) [],
-        Op.pure (.bin .and .w64) [45, 0],
+        Op.pure (.bin .and .w64) [20, 0],
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.cmp .eq .w64) [1, 0],
         Op.assert 0,
-        Op.pure (.trunc .w64 .w32) [14],
-        Op.storeExcl .w32 .relaxed 49 0,
+        Op.pure (.trunc .w64 .w32) [4],
+        Op.storeExcl .w32 .relaxed 24 0,
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.const .w64 (1#64)) [],
         Op.pure (.select (.int .w64)) [2, 1, 0],
-        Op.pure (.trunc .w64 .w8) [17],
-        Op.storeExcl .w8 .relaxed 54 0,
+        Op.loadExcl .w8 .relaxed 29,
+        Op.pure (.zext .w8 .w64) [0],
+        Op.pure (.trunc .w64 .w8) [0],
+        Op.storeExcl .w8 .relaxed 31 0,
         Op.pure (.const .w64 (0#64)) [],
         Op.pure (.const .w64 (1#64)) [],
         Op.pure (.select (.int .w64)) [2, 1, 0],
-        Op.pure (.const .w64 (7#64)) [],
-        Op.pure (.bin .and .w64) [59, 0],
         Op.pure (.const .w64 (0#64)) [],
-        Op.pure (.cmp .eq .w64) [1, 0],
-        Op.assert 0,
-        Op.casAtm .w64 .acqRel .acquire 62 34 57,
-        Op.pure (.trunc .w64 .w8) [50],
-        Op.pure (.trunc .w64 .w8) [28],
-        Op.casAtm .w8 .acqRel .acquire 65 1 0,
-        Op.pure (.zext .w8 .w64) [0],
-        Op.pure (.const .w64 (7#64)) [],
-        Op.pure (.bin .and .w64) [68, 0],
-        Op.pure (.const .w64 (0#64)) [],
-        Op.pure (.cmp .eq .w64) [1, 0],
-        Op.assert 0,
-        Op.rmwAtm .add .w64 .acqRel 71 66,
-        Op.pure (.trunc .w64 .w8) [5],
-        Op.rmwAtm .add .w8 .acqRel 73 0,
-        Op.pure (.zext .w8 .w64) [0],
-        Op.pure (.const .w64 (0#64)) [],
-        Op.pure (.bin .or .w64) [0, 32],
+        Op.pure (.bin .or .w64) [0, 23],
       ],
       term := Term.ret [0] },
   ]
 }
 
-/-- Kernel-checked placement-generic Cert 1 certificate (`checkArm64Atom`) for `atomic_align`. -/
+/-- Kernel-checked placement-generic LL/SC Cert 1 certificate (`checkArm64AtomLlsc`) for `atomic_align`. -/
 public theorem atomicAlign_atom_ok :
-    checkArm64Atom (atomicAlignAtom) atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true := by
+    checkArm64AtomLlsc (atomicAlignAtom) atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true := by
   decide +kernel
 
 /-- Placement-generic cyclic V4 lowering soundness for `atomicAlign` (`atomicAlign_l1`). -/
@@ -2861,9 +2854,9 @@ public theorem atomicAlign_lowerSound
     (envCtx : Arm64EnvCtx)
     (hCode : AtomSep.Entails ctx (AtomSep.ObjLink.CodeAtomLoaded (atomicAlignAtom) pl))
     (hVen : AtomSep.Entails ctx (AtomSep.ABI.V2.AtomVeneersLoaded (atomicAlignAtom) pl))
-    : Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr (atomicAlignAtom).id) ctx envCtx
+    : Arm64AbiLowerSoundTermMonTpidr onExit (pl.atomAddr (atomicAlignAtom).id) ctx envCtx
         atomicAlign_cc (atomicAlign_hints.frameSize + atomicAlign_hints.maxCalleeStack) .sysv atomicAlign_l1 :=
-  arm64AtomBridge_abiLowerSoundTermTpidr onExit (atomicAlignAtom) pl ctx
+  arm64AtomBridge_abiLowerSoundTermMonTpidr onExit (atomicAlignAtom) pl ctx
     atomicAlign_ccTable atomicAlign_cc atomicAlign_hints atomicAlign_l1 envCtx
     rfl (fun _ h => h) hCode hVen atomicAlign_atom_ok (fun _ _ _ _ h => nomatch h)
 
@@ -3086,7 +3079,7 @@ private theorem emitted_noreturnBl_live_unreachable_fallthrough :
     noreturnBl_hints.blocks[1]?.map (·.dead) = some false ∧
     noreturnBl_l1.blocks[1]?.map (·.term) = some Term.unreachable ∧
     checkArm64Atom noreturnBlAtom noreturnBl_ccTable noreturnBl_hints noreturnBl_l1 = true ∧
-    checkArm64Atom atomicAlignAtom atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true :=
+    checkArm64AtomLlsc atomicAlignAtom atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true :=
   ⟨rfl, rfl, noreturnBl_atom_ok, atomicAlign_atom_ok⟩
 
 end ProofLib.Arm64.Testing.V4.EmitterAlignment

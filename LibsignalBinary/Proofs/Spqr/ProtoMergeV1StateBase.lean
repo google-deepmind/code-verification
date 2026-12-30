@@ -32,6 +32,7 @@ public import LibsignalBinary.Proofs.Spqr.ProtoMergePolyEnc -- proof-setup: allo
 public import LibsignalBinary.Proofs.Spqr.AutoProtoChunkedEngine -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.VDec.SpqrV5MergeV1StateDecomp -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `V1State` Merge Shared V5 Setup, Helpers, & Arm Macros (`ProtoMergeV1StateBase`)
@@ -48,6 +49,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateBase
 
 open Arm64 (leBytes16 leBytes32 leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk AbiSpec MachineRegs SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   length_leBytes64 length_leBytes128
@@ -1193,7 +1195,7 @@ theorem v1_b5_err (hlin : mode = .linear) (wt : WireType) (mErr : V1State)
   · exact ⟨rfl, hab240, hkt.1, hkt.2.1, hkt.2.2, by omega, by omega⟩
   v5_ipm_do prog_steps_block
   ipm exit
-  ipm enter as [pers hctx, [[[[[[[ha0, ha288], hm], hb], hs], hd], hh'], ha48'], herr]
+  ipm enter as [pers _hemp, [[[[[[[[[ha48', herr], hh'], hctx], ha0], ha288], hm], hb], hs], hd]]
   ipm have ha720 consuming [ha0, ha48', ha288] by uninit_720_rejoin_err (ab 0)
   v5_ipm_apply (v1_b6_err deps hab0 rfl wt mErr retF 0 (by decide)
     (pa - prostErrStepPhys) (sa - prostErrStepSlots) e hmm (by omega) (by omega))

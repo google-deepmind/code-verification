@@ -1,0 +1,37 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+obj_name = "mt_demo"
+title = "Compiled Multi-Threaded AArch64 Demo"
+namespace_prefix = "ProofLib.Arm64.Testing.Concurrency.CompiledMtDemo"
+hashed_inputs = ["build.sh", "mt_demo.c"]
+c_archives = ["build/libmt_demo.a"]
+
+[atoms]
+atoms_file = "ProofLib/Arm64/Testing/Concurrency/CompiledMtDemo/MtDemoAtoms.lean"
+placement_file = "ProofLib/Arm64/Testing/Concurrency/CompiledMtDemo/MtDemoPlacement.lean"
+prefix = "mtDemo"
+elf = "mt_demo.elf"
+elf_sha256 = "c81cba280a2866c8e67723934891905346be43d42f68445322f5dc646aff0fda"
+exports = [
+  "_start",
+  "parent_main",
+  "child_main",
+  "upper_buf",
+  "spin_lock",
+  "spin_unlock",
+  "latch_signal",
+  "latch_wait",
+  "g_lock",
+  "g_done",
+  "g_total",
+  "g_buf_parent",
+  "g_buf_child",
+  "g_worker_stack",
+]
+bind_strong_exports = false
+cone_only = false

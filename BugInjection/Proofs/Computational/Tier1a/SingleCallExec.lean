@@ -509,7 +509,7 @@ private theorem cliMainPost_align {onExit : ProcessOutcome → Prop}
   have hdone : ∀ (code : Nat) (out : List (BitVec 8))
       (tr : FsTree) (P : SepProp),
       code < 256 →
-      Q (.exited code out (fsView { fs0 with tree := tr })) →
+      Q (.exited code out (fsView (fs0.setTree tr))) →
       (P ⊢ ⌜rbOut.x0 = BitVec.ofNat 64 code⌝ ∗
         stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) →
       (P ∗ emp ∗ emp) ⊢
@@ -1117,11 +1117,10 @@ noncomputable abbrev aliceSendOut (sm : SignalMessage) (serBs : List (BitVec 8))
   let rDev := BitVec.ofNat 8 (partyAddress .B).device
   .exited 0
     (wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session sm)
-    (fsView { aliceSendFs0 with
-      tree := commitStoresTree aliceSendFs0.tree
+    (fsView (aliceSendFs0.setTree (commitStoresTree aliceSendFs0.tree
         { identityPeers :=
             [(rName, (⟨⟨bobBundle.idPub⟩⟩ : IdentityKey).publicKey.serialize)]
-          sessions := [(addressTextBytes rName rDev, serBs)] } })
+          sessions := [(addressTextBytes rName rDev, serBs)] })))
 
 noncomputable abbrev aliceSendPops (allowSetSessionState : Prop) : CliProtocolModelOps :=
   cliProtocolOpsWith False False (fun _ _ => False)

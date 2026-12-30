@@ -303,7 +303,7 @@ theorem liftFnLdpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt1 rt2 : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -316,10 +316,10 @@ theorem liftFnLdpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnLdpGen at hlift
   by_cases heq : (rt1 == rt2) = true
@@ -448,9 +448,9 @@ theorem liftFnLdpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         have hjoin := ptsTo_append (addr := ea) (dq := dq) (bs1 := bs1) (bs2 := bs2)
           (by rw [hlen1, hlen2]; decide)
         rw [hlen1] at hjoin
-        have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-            ctx ∗ regsOwn rb ∗ ptsTo ea dq (bs1 ++ bs2) ∗
+            ctx ∗ regsOwnMon mon rb ∗ ptsTo ea dq (bs1 ++ bs2) ∗
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) := by
           refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -471,11 +471,11 @@ theorem liftFnLdpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
               word64OfBytesLE_append_eight bs1 bs2 hlen1, atomOff_add4]
         refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
         refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok had hlen16 hfin ?_
-        have hpost_rw : ctx ∗ regsOwn ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
+        have hpost_rw : ctx ∗ regsOwnMon mon ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
             ptsTo ea dq (bs1 ++ bs2) ∗
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) ⊢
-            ctx ∗ regsOwn ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
+            ctx ∗ regsOwnMon mon ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
             StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗
             (ptsTo ea dq bs1 ∗ ptsTo (ea + 8#64) dq bs2 ∗ R) := by
@@ -487,7 +487,7 @@ theorem liftFnStpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt1 rt2 : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -503,7 +503,7 @@ theorem liftFnStpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnStpGen at hlift
   cases ha_m : liftFnAddrMode lay st addr with
@@ -556,7 +556,7 @@ theorem liftFnStpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         have hrel4 : FnStateRel pl lay rb0 st4 env3 rb atomBase :=
           ⟨hrel3.depth, hrel3.vdepth, hrel3.slots_len, hrel3.len_eq, hrel3.sp_bound, hrel3.sp_align,
            hrel3.sp_eq, hrel3.sp_range, hrel3.sp_off_align, hrel3.d_saved,
-           hrel3.gpr_ok, hrel3.vreg_ok, hrel3.slots_wf, hrel3.flags_ok⟩
+           hrel3.gpr_ok, hrel3.vreg_ok, hrel3.slots_wf, hrel3.flags_ok, hrel3.excl_ok⟩
         have hrb_fin : ∃ rb',
             applyAddrWritebackPure rb (evalAddrModePure rb addr).2 = rb' ∧
             FnStateRel pl lay rb0 st' env3 rb' atomBase := by
@@ -590,9 +590,9 @@ theorem liftFnStpGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           rw [hmeta.2.1, hmeta.2.2, pr.slots_eq]
           exact framePrivateOwn_mono_env hpres03 hrel.slots_wf
         let ea := (evalAddrModePure rb addr).1
-        have hbupd_full : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        have hbupd_full : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-            |==> (ctx ∗ regsOwn rb ∗ ptsToUninit ea 16 ∗
+            |==> (ctx ∗ regsOwnMon mon rb ∗ ptsToUninit ea 16 ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 env3 st'.nextId st'.slots atomBase ∗ R)) := by
           refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -643,7 +643,7 @@ private theorem liftFnLdrSimdGen_finish {onExit : ProcessOutcome → Prop} {pl :
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {sz : SimdMemSize} {vt : VReg} {addr : AddrMode}
     {st st1 st2 st' : FnLiftState} {wb? : Option (Reg × Nat)} {valId : Nat}
-    {opsTail : List Op} {env env1 env2 : List Val} {rb : MachineRegs}
+    {opsTail : List Op} {env env1 env2 : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {dq : Dfrac} {bs : List (BitVec 8)} {P R : SepProp}
     {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -679,10 +679,10 @@ private theorem liftFnLdrSimdGen_finish {onExit : ProcessOutcome → Prop} {pl :
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   have hmeta : st'.nextId = st2.nextId ∧ st'.slots = st2.slots := by
     cases wb? with
@@ -749,9 +749,9 @@ private theorem liftFnLdrSimdGen_finish {onExit : ProcessOutcome → Prop} {pl :
     exact framePrivateOwn_mono_env hpres02 hrel.slots_wf
   have hsp_ok : checkMemSPAligned (.ldrSimd sz vt addr) rb = true :=
     fnStateRel_checkAddrSPAligned hrel addr
-  have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+  have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
       framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-      ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+      ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
       (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) := by
     refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -760,10 +760,10 @@ private theorem liftFnLdrSimdGen_finish {onExit : ProcessOutcome → Prop} {pl :
   refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
   refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok rfl hlen hfin ?_
   refine Reaches.conseq (Entails.of_eq (show
-    ctx ∗ regsOwn rb' ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+    ctx ∗ regsOwnMon mon rb' ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
       (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) =
-    ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+    ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
       framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R)
     by sep_perm)) (fun _ => Entails.rfl) ?_
   exact hcont env2 (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R) rb' hrel' hwp2
@@ -794,7 +794,7 @@ private theorem liftFnLdrSimdGen_sub64 {onExit : ProcessOutcome → Prop} {pl : 
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {sz : SimdMemSize} {mw : MemWidth} {vt : VReg} {addr : AddrMode}
     {st st1 st' : FnLiftState} {addrId : Nat} {wb? : Option (Reg × Nat)}
-    {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -817,10 +817,10 @@ private theorem liftFnLdrSimdGen_sub64 {onExit : ProcessOutcome → Prop} {pl : 
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   have prA := liftFnAddrMode_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid ha_m
   let loadOp : Op := .load mw false true (toDeBruijn st1.nextId addrId)
@@ -882,7 +882,7 @@ theorem liftFnLdrSimdGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {sz : SimdMemSize} {vt : VReg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -895,10 +895,10 @@ theorem liftFnLdrSimdGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnLdrSimdGen at hlift
   cases ha_m : liftFnAddrMode lay st addr with
@@ -976,7 +976,7 @@ theorem liftFnInst_ldrSimd_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {sz : SimdMemSize} {vt : VReg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -989,10 +989,10 @@ theorem liftFnInst_ldrSimd_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post :=
   liftFnLdrSimdGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
 
@@ -1005,7 +1005,7 @@ private theorem fnStateRel_orFpsr {pl : LinkPlacement} {lay : FrameLayout} {rb0 
     FnStateRel pl lay rb0 st env (rb.orFpsr flags) atomBase :=
   ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, hrel.gpr_ok, hrel.vreg_ok,
-   hrel.slots_wf, hrel.flags_ok⟩
+   hrel.slots_wf, hrel.flags_ok, hrel.excl_ok⟩
 
 private theorem liftSimdSatResult?_ok_exists (pc : BitVec 64) (rb : MachineRegs) (rd : VReg)
     (res : BitVec 128) (satFlags : Option (BitVec 32)) :
@@ -1574,7 +1574,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -1590,9 +1590,9 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -1611,7 +1611,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
       have hres := hvrval1 _ (fun h => hpres1 vnId h) hvn_lt
       have hrel' := fnWriteGpr_stateRel (v := rb.readVReg64 rn) hrel1 hlift hvr1 (by
         rw [symValDenotes64, hres, hvn_val]; rfl)
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
       dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
   · split at hlift
@@ -1630,7 +1630,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         have hres := hvrval1 _ (fun h => hpres1 vnId h) hvn_lt
         have hrel' := fnWriteGpr32_stateRel (w := rb.readVReg32 rn) hrel1 hlift hvr1 (by
           rw [hres, hvn_val]; rfl)
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
     · split at hlift
@@ -1650,7 +1650,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           have hres := hvrval2 _ (fun h => hpres12 rnId h) hrn1
           have hrel' := fnWriteVreg_stateRel (val := (rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128)
             hrel2 hlift hvr2 (by rw [hres, hrnval1])
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
           dsimp only [evalPureInstr?, evalFmovGprVecPure?, MachineRegs.writeVReg64]
           simp [atomOff_add4]
@@ -1672,7 +1672,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               rw [symValDenotes64, hres, hvn_val]
               dsimp only [evalPureOp, Val.as128]
               rw [bv128_shr64_truncate64_eq_extractLsb'])
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
         · split at hlift
@@ -1692,7 +1692,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               have hres := hvrval2 _ (fun h => hpres12 rnId h) hrn1
               have hrel' := fnWriteVreg_stateRel (val := (rb.readReg32 (Reg.fromZRBits rn)).zeroExtend 128)
                 hrel2 hlift hvr2 (by rw [hres, hrnval1])
-              refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+              refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                 (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
               dsimp only [evalPureInstr?, evalFmovGprVecPure?, MachineRegs.writeVReg32]
               simp [atomOff_add4]
@@ -1726,7 +1726,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                       rw [hres, hrnval1]
                       dsimp only [evalPureOp, Val.as128, Val.as64]
                       rw [bv128_insertHi64_eq_append])
-                  refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+                  refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                     (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
                   dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
             · cases hlift
@@ -1735,7 +1735,7 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q op : Bool} {immh : BitVec 4} {immb : BitVec 3} {opc : BitVec 5} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -1750,9 +1750,9 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -1767,7 +1767,7 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
       obtain ⟨env1, hrel1, hpres1, ⟨hvr1, hvrval1⟩, hwp1⟩ :=
         fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
       have hrel' := fnWriteVreg_stateRel (val := c128) hrel1 hlift hvr1 (by simpa [evalPureOp] using hvrval1)
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
       dsimp only [evalPureInstr?]
       rw [evalSimdMoviImm?_sound hm, atomOff_add4]
@@ -1788,7 +1788,7 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
           have hrel' := fnWriteVreg_stateRel
             (val := evalSimdModImmRmwVal q op immb opc rn (rb.readVReg128 rd))
             hrel1 hlift hvr1 (by rw [hres, hvd_val])
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?]
           rw [evalSimdModImmRmw_pure_eq _ q op immb opc rn rd rb hrmw, atomOff_add4]
@@ -1820,7 +1820,7 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
             obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdImmShift_pure_eq
               (pl.atomAddr atom.id + BitVec.ofNat 64 off) q op immh immb opc rn rd rb (rb.readVReg128 rd)
               hval (fun _ => rfl)
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
                 (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -1841,7 +1841,7 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
           obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdImmShift_pure_eq
             (pl.atomAddr atom.id + BitVec.ofNat 64 off) q op immh immb opc rn rd rb 0#128
             hval (fun h => absurd h hnotrmw)
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
               (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -1850,7 +1850,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q op : Bool} {imm5 : BitVec 5} {imm4 : BitVec 4} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -1866,9 +1866,9 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -1888,7 +1888,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
       have hres := hvrval2 _ (fun h => hpres12 rnId h) hrn1
       have hrel' := fnWriteVreg_stateRel (val := evalDup8b (rb.readReg32 (Reg.fromZRBits rn)))
         hrel2 hlift hvr2 (by rw [hres, hrnval1])
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
       dsimp only [evalPureInstr?, evalSimdInsDupPure?]
       rw [atomOff_add4]
@@ -1921,7 +1921,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           have hrel' := fnWriteVreg_stateRel
             (val := evalSimdInsDupVecVal q false imm5 1#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) 0#128)
             hrel2 hlift hvr2 hval_res
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
           have hq64' : ((if (imm5.extractLsb' 0 1) == 1#1 then 8
               else if (imm5.extractLsb' 0 2) == 2#2 then 16
@@ -1950,7 +1950,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
             have hrel' := fnWriteVreg_stateRel
               (val := evalSimdInsDupVecVal q false imm5 0#4 (rb.readVReg128 rn) 0#128)
               hrel1 hlift hvr1 hval_res
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             have hq64' : ((if (imm5.extractLsb' 0 1) == 1#1 then 8
                 else if (imm5.extractLsb' 0 2) == 2#2 then 16
@@ -1992,7 +1992,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                 have hrel' := fnWriteVreg_stateRel
                   (val := evalSimdInsDupVecVal true false imm5 3#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) (rb.readVReg128 rd))
                   hrel2 hlift hvr2 hval_res
-                refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+                refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                   (hcont env2 _ hrel' (hsl.trans (pr2.slots_eq.trans pr1.slots_eq)) (fun id hid => by
                     rw [hn, hpres12 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]) hwp2)
                 dsimp only [evalPureInstr?, evalSimdInsDupPure?, evalSimdInsDupVecVal, simdInsDupEsize, simdInsDupDstIdx]
@@ -2024,7 +2024,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                     simp only [Bool.false_eq_true, ↓reduceIte] at hlift ⊢
                     exact fnWriteGpr32_stateRel (w := (evalSimdInsDupGprVal imm5 7#4 (rb.readVReg128 rn)).truncate 32)
                       hrel1 hlift hvr1 (by rw [hres, hvn_val]; rfl)
-                refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+                refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                   (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
                 have hqsz' : (q && (if (imm5.extractLsb' 0 1) == 1#1 then 8
                     else if (imm5.extractLsb' 0 2) == 2#2 then 16
@@ -2061,7 +2061,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                       simp only [Bool.false_eq_true, ↓reduceIte] at hlift ⊢
                       exact fnWriteGpr32_stateRel (w := (evalSimdInsDupGprVal imm5 5#4 (rb.readVReg128 rn)).truncate 32)
                         hrel1 hlift hvr1 (by rw [hres, hvn_val]; rfl)
-                  refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+                  refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                     (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
                   have hqsz' : (q && decide ((if (imm5.extractLsb' 0 1) == 1#1 then 8
                       else if (imm5.extractLsb' 0 2) == 2#2 then 16
@@ -2097,7 +2097,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                       have hrel' := fnWriteVreg_stateRel
                         (val := evalSimdInsDupVecVal true true imm5 imm4 (rb.readVReg128 rn) (rb.readVReg128 rd))
                         hrel1 hlift hvr1 hval_res
-                      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+                      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
                       dsimp only [evalPureInstr?, evalSimdInsDupPure?, evalSimdInsDupVecVal, simdInsDupEsize, simdInsDupDstIdx]
                       rw [atomOff_add4]
@@ -2108,7 +2108,7 @@ theorem liftFnInst_simdThreeSame_sound {onExit : ProcessOutcome → Prop} {pl : 
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q u : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 5} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2123,9 +2123,9 @@ theorem liftFnInst_simdThreeSame_sound {onExit : ProcessOutcome → Prop} {pl : 
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2148,7 +2148,7 @@ theorem liftFnInst_simdThreeSame_sound {onExit : ProcessOutcome → Prop} {pl : 
         have hres := hvrval1 _ _ (fun h => hpres1 vnId h) (fun h => hpres1 vmId h) hvn_lt hvm_lt
         have hrel' := fnWriteVreg_stateRel (val := evalCmeq8b (rb.readVReg128 rn) (rb.readVReg128 rm))
           hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         dsimp only [evalPureInstr?, evalSimdThreeSamePure?]; rw [atomOff_add4]; rfl
   · split at hlift
@@ -2182,7 +2182,7 @@ theorem liftFnInst_simdThreeSame_sound {onExit : ProcessOutcome → Prop} {pl : 
               obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdThreeSame_pure_eq
                 (pl.atomAddr atom.id + BitVec.ofNat 64 off) q u size rm opcode rn rd rb (rb.readVReg128 rd)
                 hval (fun _ => rfl)
-              refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+              refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
                 (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
                   (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
               dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -2207,7 +2207,7 @@ theorem liftFnInst_simdThreeSame_sound {onExit : ProcessOutcome → Prop} {pl : 
             obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdThreeSame_pure_eq
               (pl.atomAddr atom.id + BitVec.ofNat 64 off) q u size rm opcode rn rd rb 0#128
               hval (fun h => absurd h hnotrmw)
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
                 (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -2216,7 +2216,7 @@ theorem liftFnInst_simdTwoRegMisc_sound {onExit : ProcessOutcome → Prop} {pl :
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q u : Bool} {size : BitVec 2} {opcode : BitVec 5} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2231,9 +2231,9 @@ theorem liftFnInst_simdTwoRegMisc_sound {onExit : ProcessOutcome → Prop} {pl :
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2252,7 +2252,7 @@ theorem liftFnInst_simdTwoRegMisc_sound {onExit : ProcessOutcome → Prop} {pl :
       have hres := hvrval1 _ (fun h => hpres1 vnId h) hvn_lt
       have hrel' := fnWriteVreg_stateRel (val := evalCmltZero8b (rb.readVReg128 rn))
         hrel1 hlift hvr1 (by rw [hres, hvn_val])
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
       dsimp only [evalPureInstr?, evalSimdTwoRegMiscPure?]; rw [atomOff_add4]; rfl
   · split at hlift
@@ -2281,7 +2281,7 @@ theorem liftFnInst_simdTwoRegMisc_sound {onExit : ProcessOutcome → Prop} {pl :
             obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdTwoRegMisc_pure_eq
               (pl.atomAddr atom.id + BitVec.ofNat 64 off) q u size opcode rn rd rb (rb.readVReg128 rd)
               hval (fun _ => rfl)
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
                 (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -2302,7 +2302,7 @@ theorem liftFnInst_simdTwoRegMisc_sound {onExit : ProcessOutcome → Prop} {pl :
           obtain ⟨rb', heval, hrel_rb'⟩ := evalSimdTwoRegMisc_pure_eq
             (pl.atomAddr atom.id + BitVec.ofNat 64 off) q u size opcode rn rd rb 0#128
             hval (fun h => absurd h hnotrmw)
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env1 rb' (hrel_rb' hrel_base) (hsl.trans pr.slots_eq)
               (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
@@ -2311,7 +2311,7 @@ theorem liftFnInst_simdAcrossLanes_sound {onExit : ProcessOutcome → Prop} {pl 
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q u : Bool} {size : BitVec 2} {opcode : BitVec 5} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2326,9 +2326,9 @@ theorem liftFnInst_simdAcrossLanes_sound {onExit : ProcessOutcome → Prop} {pl 
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2347,7 +2347,7 @@ theorem liftFnInst_simdAcrossLanes_sound {onExit : ProcessOutcome → Prop} {pl 
       have hres := hvrval1 _ (fun h => hpres1 vnId h) hvn_lt
       have hrel' := fnWriteVreg_stateRel (val := evalUmaxv8b (rb.readVReg128 rn))
         hrel1 hlift hvr1 (by rw [hres, hvn_val])
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
       dsimp only [evalPureInstr?, evalSimdAcrossLanesPure?]
       rw [atomOff_add4, evalUmaxv8b_eq_simdUmaxvVal]; rfl
@@ -2369,7 +2369,7 @@ theorem liftFnInst_simdAcrossLanes_sound {onExit : ProcessOutcome → Prop} {pl 
         have hrel' := fnWriteVreg_stateRel
           (val := evalSimdAcrossLanesVal q u size opcode (rb.readVReg128 rn))
           hrel1 hlift hvr1 (by rw [hres, hvn_val])
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         dsimp only [evalPureInstr?]
         rw [evalSimdAcrossLanes_pure_eq _ q u size opcode rn rd rb hval, atomOff_add4]
@@ -2378,7 +2378,7 @@ theorem liftFnInst_simdPermute_sound {onExit : ProcessOutcome → Prop} {pl : Li
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 3} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2393,9 +2393,9 @@ theorem liftFnInst_simdPermute_sound {onExit : ProcessOutcome → Prop} {pl : Li
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2420,7 +2420,7 @@ theorem liftFnInst_simdPermute_sound {onExit : ProcessOutcome → Prop} {pl : Li
         have hrel' := fnWriteVreg_stateRel
           (val := VDec.IR.evalSimdPermuteVal q size opcode (rb.readVReg128 rn) (rb.readVReg128 rm))
           hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         unfold validSimdPermute at hval
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hval
@@ -2440,7 +2440,7 @@ theorem liftFnInst_simdExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q : Bool} {rm : VReg} {imm4 : BitVec 4} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2455,9 +2455,9 @@ theorem liftFnInst_simdExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2482,7 +2482,7 @@ theorem liftFnInst_simdExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
         have hrel' := fnWriteVreg_stateRel
           (val := evalSimdExtVal q imm4 (rb.readVReg128 rn) (rb.readVReg128 rm))
           hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         unfold validSimdExt at hval
         simp only [Bool.not_eq_true'] at hval
@@ -2493,7 +2493,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q : Bool} {rm : VReg} {len : BitVec 2} {isTbx : Bool} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2508,9 +2508,9 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   have htblStep : ∀ (len' : BitVec 2) (tblIds : List Nat) (tblVals : List Val),
@@ -2536,7 +2536,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
         let (resId, st1) := emitMany st (.simdTbl q len' isTbx) argIds
         st1.writeVreg rd resId) = some st' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-        (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+        (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
     intro len' tblIds tblVals hlt_tbl hval_tbl heq_op hlen_eq hf
     subst hlen_eq
     cases hrm : st.readVreg rm with
@@ -2573,7 +2573,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
             (if len' == 3#2 then rb.readVReg128 (rn + 3#5) else 0#128)
             (rb.readVReg128 rm) 0#128)
           hrel1 hf hvr1 hres'
-        refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
         dsimp only [evalPureInstr?, evalSimdTblPure?]; rw [atomOff_add4]; rfl
       | true =>
@@ -2612,7 +2612,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
               (if len' == 3#2 then rb.readVReg128 (rn + 3#5) else 0#128)
               (rb.readVReg128 rm) (rb.readVReg128 rd))
             hrel1 hf hvr1 hres'
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?, evalSimdTblPure?]; rw [atomOff_add4]; rfl
   have hlen : len = 0#2 ∨ len = 1#2 ∨ len = 2#2 ∨ len = 3#2 := by bv_omega
@@ -2681,7 +2681,7 @@ theorem liftFnInst_simdThreeDiff_sound {onExit : ProcessOutcome → Prop} {pl : 
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q u : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 4} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2696,9 +2696,9 @@ theorem liftFnInst_simdThreeDiff_sound {onExit : ProcessOutcome → Prop} {pl : 
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2731,7 +2731,7 @@ theorem liftFnInst_simdThreeDiff_sound {onExit : ProcessOutcome → Prop} {pl : 
             have hrel' := fnWriteVreg_stateRel
               (val := evalSimdThreeDiff q u size opcode (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm))
               hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val, hvd_val])
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
             unfold simdThreeDiffIsRmw at hrmw
             dsimp only [evalPureInstr?, evalSimdThreeDiffPure?]
@@ -2757,7 +2757,7 @@ theorem liftFnInst_simdThreeDiff_sound {onExit : ProcessOutcome → Prop} {pl : 
           have hrel' := fnWriteVreg_stateRel
             (val := evalSimdThreeDiff q u size opcode 0#128 (rb.readVReg128 rn) (rb.readVReg128 rm))
             hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
-          refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+          refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
             (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?, evalSimdThreeDiffPure?]
           rw [atomOff_add4]; simp [hbad, hrmwf]
@@ -2766,7 +2766,7 @@ theorem liftFnInst_simdDupScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {imm5 : BitVec 5} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2781,9 +2781,9 @@ theorem liftFnInst_simdDupScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   split at hlift
@@ -2805,7 +2805,7 @@ theorem liftFnInst_simdDupScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
       have hrel' := fnWriteVreg_stateRel
         (val := evalSimdDupScalar imm5 (rb.readVReg128 rn))
         hrel1 hlift hvr1 (by rw [hres, hvn_val])
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
       dsimp only [evalPureInstr?, evalSimdDupScalarPure?]
       rw [atomOff_add4]; simp [hne]
@@ -2814,7 +2814,7 @@ theorem liftFnInst_simdAddpScalar_sound {onExit : ProcessOutcome → Prop} {pl :
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2829,9 +2829,9 @@ theorem liftFnInst_simdAddpScalar_sound {onExit : ProcessOutcome → Prop} {pl :
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   cases hr : st.readVreg rn with
@@ -2847,7 +2847,7 @@ theorem liftFnInst_simdAddpScalar_sound {onExit : ProcessOutcome → Prop} {pl :
     have hrel' := fnWriteVreg_stateRel
       (val := ((rb.readVReg128 rn).extractLsb' 0 64 + (rb.readVReg128 rn).extractLsb' 64 64).zeroExtend 128)
       hrel1 hlift hvr1 (by rw [hres, hvn_val])
-    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
       (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
     dsimp only [evalPureInstr?, evalSimdAddpScalarPure, MachineRegs.writeVReg64]
     rw [atomOff_add4]
@@ -2856,7 +2856,7 @@ theorem liftFnInst_simdShlScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {shift : BitVec 6} {rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2871,9 +2871,9 @@ theorem liftFnInst_simdShlScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
   unfold liftFnInst at hlift; dsimp only at hlift
   cases hr : st.readVreg rn with
@@ -2889,7 +2889,7 @@ theorem liftFnInst_simdShlScalar_sound {onExit : ProcessOutcome → Prop} {pl : 
     have hrel' := fnWriteVreg_stateRel
       (val := ((rb.readVReg64 rn) <<< shift.toNat).zeroExtend 128)
       hrel1 hlift hvr1 (by rw [hres, hvn_val]; rfl)
-    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
       (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
     dsimp only [evalPureInstr?, MachineRegs.writeVReg64]
     rw [atomOff_add4]
@@ -2898,7 +2898,7 @@ theorem liftFnInst_simdPmull_sound {onExit : ProcessOutcome → Prop} {pl : Link
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {q is64 : Bool} {rm rn rd : VReg}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
     (hatom_align : Nat.max atom.align 4 % 4 = 0)
@@ -2913,30 +2913,33 @@ theorem liftFnInst_simdPmull_sound {onExit : ProcessOutcome → Prop} {pl : Link
         envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ F ∗ P) post) :
+        (ctx ∗ regsOwnMon mon rb' ∗ F ∗ P) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
+      (ctx ∗ regsOwnMon mon rb ∗ F ∗ P) post := by
   obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
-  unfold liftFnInst at hlift; dsimp only at hlift
-  cases hr1 : st.readVreg rn with
-  | none => simp [hr1] at hlift
-  | some vnId =>
-    cases hr2 : st.readVreg rm with
-    | none => simp [hr1, hr2] at hlift
-    | some vmId =>
-      simp only [hr1, hr2, bind, Option.bind] at hlift
-      obtain ⟨hvn_lt, hvn_val⟩ := hrel.vreg_ok rn vnId hr1
-      obtain ⟨hvm_lt, hvm_val⟩ := hrel.vreg_ok rm vmId hr2
-      obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-      have pr := fnEmit2_run (pl := pl) lay callees rb0 st rb (.simdPmull q is64) vnId vmId
-      obtain ⟨env1, hrel1, hpres1, ⟨hvr1, hvrval1⟩, hwp1⟩ :=
-        fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
-      have hres := hvrval1 _ _ (fun h => hpres1 vnId h) (fun h => hpres1 vmId h) hvn_lt hvm_lt
-      have hrel' := fnWriteVreg_stateRel
-        (val := evalPmull q is64 (rb.readVReg128 rn) (rb.readVReg128 rm))
-        hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
-      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
-        (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
-      dsimp only [evalPureInstr?, evalSimdPmullPure?]; rw [atomOff_add4]
+  cases is64 with
+  | true => simp [liftFnInst] at hlift
+  | false =>
+    unfold liftFnInst at hlift; dsimp only at hlift
+    cases hr1 : st.readVreg rn with
+    | none => simp [hr1] at hlift
+    | some vnId =>
+      cases hr2 : st.readVreg rm with
+      | none => simp [hr1, hr2] at hlift
+      | some vmId =>
+        simp only [hr1, hr2, bind, Option.bind] at hlift
+        obtain ⟨hvn_lt, hvn_val⟩ := hrel.vreg_ok rn vnId hr1
+        obtain ⟨hvm_lt, hvm_val⟩ := hrel.vreg_ok rm vmId hr2
+        obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
+        have pr := fnEmit2_run (pl := pl) lay callees rb0 st rb (.simdPmull q false) vnId vmId
+        obtain ⟨env1, hrel1, hpres1, ⟨hvr1, hvrval1⟩, hwp1⟩ :=
+          fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
+        have hres := hvrval1 _ _ (fun h => hpres1 vnId h) (fun h => hpres1 vmId h) hvn_lt hvm_lt
+        have hrel' := fnWriteVreg_stateRel
+          (val := evalPmull q false (rb.readVReg128 rn) (rb.readVReg128 rm))
+          hrel1 hlift hvr1 (by rw [hres, hvn_val, hvm_val])
+        refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec ?_
+          (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
+        dsimp only [evalPureInstr?, evalSimdPmullPure?]; rw [atomOff_add4]
 
 end VDec.Lift

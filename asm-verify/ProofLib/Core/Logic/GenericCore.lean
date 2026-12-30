@@ -89,7 +89,8 @@ private def cpuRelViewCore {Regs V : Type} [VmMeta V] (c : CpuViewFor Regs V)
 
 private def MachineViewRelForCore {Regs : Type} (W : WorldModelFor Regs) :
     Iris.ViewRel (DiscreteVal W.State) (MachineFragCore Regs (DiscreteUCMRAWrap W.OsUR)) :=
-  fun _ s f => W.stateInv s.val ∧ cpuRelViewCore (W.cpuOf s.val) f.cpu ∧ W.osRel s.val f.os.val
+  fun _ s f => W.stateInv s.val ∧ cpuRelViewCore (W.cpuOf s.val) f.cpu ∧ W.osRel s.val f.os.val ∧
+    ✓ f.exclMon ∧ ✓ f.hwMon
 
 private instance instIsViewRelMachineForCore {Regs : Type} (W : WorldModelFor Regs) :
     Iris.IsViewRel (MachineViewRelForCore W) :=
@@ -101,15 +102,16 @@ private instance instIsViewRelMachineForCore {Regs : Type} (W : WorldModelFor Re
       have hbf_eq : b1 = b2 • bf := Iris.OFE.Discrete.discrete_0 (hbf.le (Nat.zero_le _))
       rw [hbf_eq] at hrel
       exact ⟨hrel.1, cpuRelPropCore_mono_left (f1 := b2.cpu) (f2 := bf.cpu) hrel.2.1,
-        W.osRel_mono _ _ _ hrel.2.2⟩)
+        W.osRel_mono _ _ _ hrel.2.2.1, Iris.ORA.valid_op_left hrel.2.2.2.1,
+        Iris.ORA.valid_op_left hrel.2.2.2.2⟩)
     (rel_validN := fun _ a b hrel =>
-      MachineFragCore.validProp_of_cpu_os (cpuRelPropCore_valid hrel.2.1)
-        (W.osRel_valid a.val b.os.val hrel.2.2))
+      MachineFragCore.validProp_of_cpu_os (cpuRelPropCore_valid hrel.2.1 hrel.2.2.2.1 hrel.2.2.2.2)
+        (W.osRel_valid a.val b.os.val hrel.2.2.1))
     (rel_unit := fun _ => by
       obtain ⟨s0, hinv⟩ := W.stateInv_inhabited
       exact ⟨⟨s0⟩, hinv,
         cpuRelPropCore_unit (W.cpuOf s0).regs (W.cpuOf s0).tpidrEl0 (W.cpuOf s0).mem (W.cpuOf s0).exclFails,
-        W.osRel_unit s0⟩)
+        W.osRel_unit s0, trivial, ⟨trivial, trivial, trivial, trivial⟩⟩)
 
 private instance instIsViewRelDiscreteMachineForCore {Regs : Type} (W : WorldModelFor Regs) :
     Iris.IsViewRelDiscrete (MachineViewRelForCore W) where
@@ -198,7 +200,7 @@ private theorem coreId_cpuFragCodeAtForCore {Regs : Type} (W : WorldModelFor Reg
       some (◯V (MachineFragCore.ofCpuOs (cpuFragCodeAtFor addr bs) Iris.UORA.unit))
     congr 1; congr 1
     refine MachineFragCore.ext_cpu_os ?_ (DiscreteUCMRAWrap.ext W.OsUR.core_unit)
-    refine CpuFragFor.ext rfl rfl (funext fun _ => rfl) (funext fun a => ?_) rfl (funext fun _ => rfl)
+    refine CpuFragFor.ext rfl rfl (funext fun _ => rfl) (funext fun a => ?_) rfl rfl (funext fun _ => rfl)
     change Iris.ORA.core ((cpuFragCodeAtFor (Regs := Regs) addr bs).codeMem a) =
       (cpuFragCodeAtFor (Regs := Regs) addr bs).codeMem a
     cases (cpuFragCodeAtFor (Regs := Regs) addr bs).codeMem a <;> rfl
@@ -215,7 +217,7 @@ private theorem coreId_cpuFragPtsTo_discardForCore {Regs : Type} (W : WorldModel
       some (◯V (MachineFragCore.ofCpuOs (cpuFragPtsToFor addr .discard bs) Iris.UORA.unit))
     congr 1; congr 1
     refine MachineFragCore.ext_cpu_os ?_ (DiscreteUCMRAWrap.ext W.OsUR.core_unit)
-    refine CpuFragFor.ext rfl rfl (funext fun a => ?_) (funext fun _ => rfl) rfl (funext fun _ => rfl)
+    refine CpuFragFor.ext rfl rfl (funext fun a => ?_) (funext fun _ => rfl) rfl rfl (funext fun _ => rfl)
     change Iris.ORA.core ((cpuFragPtsToFor (Regs := Regs) addr .discard bs).dataMem a) =
       (cpuFragPtsToFor (Regs := Regs) addr .discard bs).dataMem a
     simp only [cpuFragPtsToFor]
@@ -235,7 +237,7 @@ private theorem coreId_cpuFragTpidr_discardForCore {Regs : Type} (W : WorldModel
       some (◯V (MachineFragCore.ofCpuOs (cpuFragTpidrFor .discard tp) Iris.UORA.unit))
     congr 1; congr 1
     refine MachineFragCore.ext_cpu_os ?_ (DiscreteUCMRAWrap.ext W.OsUR.core_unit)
-    exact CpuFragFor.ext rfl rfl (funext fun _ => rfl) (funext fun _ => rfl) rfl (funext fun _ => rfl)
+    exact CpuFragFor.ext rfl rfl (funext fun _ => rfl) (funext fun _ => rfl) rfl rfl (funext fun _ => rfl)
 
 private theorem stateInterpForCore_ownFragForCore_rel {Regs : Type} (W : WorldModelFor Regs)
     (s : W.State) (f : MachineFragCore Regs (DiscreteUCMRAWrap W.OsUR)) :
@@ -253,7 +255,8 @@ private theorem stateInterpForCore_ownFragForCore_rel {Regs : Type} (W : WorldMo
       (Iris.UORA.unit : GhostUR)) : WorldURForCore W) :=
     Iris.ORA.validN_of_ordN (hx.le (Nat.zero_le n))
       (Iris.ORA.validN_of_le (Nat.zero_le n) x.property)
-  exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelForCore W) (n := 0)).mp hv0.1
+  have hrel := (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelForCore W) (n := 0)).mp hv0.1
+  exact ⟨hrel.1, hrel.2.1, hrel.2.2.1⟩
 
 private theorem stateInterpForCore_frame_update {Regs : Type} (W : WorldModelFor Regs)
     (s s' : W.State) (f f' : MachineFragCore Regs (DiscreteUCMRAWrap W.OsUR))
@@ -263,7 +266,9 @@ private theorem stateInterpForCore_frame_update {Regs : Type} (W : WorldModelFor
       W.osRel s (W.OsUR.op f.os.val bf.os.val) →
       W.stateInv s' ∧
       cpuRelViewCore (W.cpuOf s') (f'.cpu • bf.cpu) ∧
-      W.osRel s' (W.OsUR.op f'.os.val bf.os.val)) :
+      W.osRel s' (W.OsUR.op f'.os.val bf.os.val))
+    (hmon : f'.exclMon = f.exclMon := by rfl)
+    (hhw : f'.hwMon = f.hwMon := by rfl) :
     iprop(StateInterpForCore W s ∗ ownFragForCore W f) ⊢
       |==> iprop(StateInterpForCore W s' ∗ ownFragForCore W f') := by
   have h1 : iprop(StateInterpForCore W s ∗ ownFragForCore W f) =
@@ -282,7 +287,10 @@ private theorem stateInterpForCore_frame_update {Regs : Type} (W : WorldModelFor
   apply UPred.bupd_ownM_update
   refine Iris.Update.prod _ ?_ Iris.Update.id
   exact Iris.View.auth_one_op_frag_update (R := MachineViewRelForCore W) fun _ bf hr =>
-    hupd bf hr.1 hr.2.1 hr.2.2
+    let h := hupd bf hr.1 hr.2.1 hr.2.2.1
+    ⟨h.1, h.2.1, h.2.2,
+      by change ✓ (f'.exclMon • bf.exclMon); rw [hmon]; exact hr.2.2.2.1,
+      by change ✓ (f'.hwMon • bf.hwMon); rw [hhw]; exact hr.2.2.2.2⟩
 
 private theorem stateInterpForCore_cpu_update {Regs : Type} (W : WorldModelFor Regs)
     (s s' : W.State) (c c' : CpuFragFor Regs)
@@ -290,11 +298,13 @@ private theorem stateInterpForCore_cpu_update {Regs : Type} (W : WorldModelFor R
     (hos : ∀ os, W.osRel s os → W.osRel s' os)
     (hcpu : ∀ bc : CpuFragFor Regs,
       cpuRelViewCore (W.cpuOf s) (c • bc) →
-      cpuRelViewCore (W.cpuOf s') (c' • bc)) :
+      cpuRelViewCore (W.cpuOf s') (c' • bc))
+    (hmon : c'.exclMon = c.exclMon := by rfl)
+    (hhw : c'.hwMon = c.hwMon := by rfl) :
     iprop(StateInterpForCore W s ∗ ownCpuFragForCore W c) ⊢
       |==> iprop(StateInterpForCore W s' ∗ ownCpuFragForCore W c') := by
   refine stateInterpForCore_frame_update W s s'
-    (MachineFragCore.ofCpuOs c Iris.UORA.unit) (MachineFragCore.ofCpuOs c' Iris.UORA.unit) ?_
+    (MachineFragCore.ofCpuOs c Iris.UORA.unit) (MachineFragCore.ofCpuOs c' Iris.UORA.unit) ?_ hmon hhw
   intro bf hinv_s hcpu_s hos_s
   refine ⟨hinv hinv_s, hcpu bf.cpu hcpu_s, ?_⟩
   change W.osRel s (W.OsUR.op W.OsUR.unit bf.os.val) at hos_s
@@ -305,13 +315,15 @@ private theorem stateInterpForCore_cpu_update {Regs : Type} (W : WorldModelFor R
 private theorem init_world_holds_core {Regs : Type} {W : WorldModelFor Regs} {s0 : W.State}
     {f0 : MachineFragCore Regs (DiscreteUCMRAWrap W.OsUR)}
     (hinv : W.stateInv s0) (hcpu : cpuRelViewCore (W.cpuOf s0) f0.cpu)
-    (hos : W.osRel s0 f0.os.val) :
+    (hos : W.osRel s0 f0.os.val)
+    (hmon : ✓ f0.exclMon := by trivial)
+    (hhw : ✓ f0.hwMon := by exact ⟨trivial, trivial, trivial, trivial⟩) :
     ∃ (w0 : WorldURForCore W) (hv : ✓{0} w0),
       iprop(StateInterpForCore W s0 ∗ ownFragForCore W f0) 0 ⟨w0, hv⟩ := by
   let m0 : MachineURForCore W := Iris.ORA.op (●V (DiscreteVal.mk s0) : MachineURForCore W) (◯V f0)
   let w0 : WorldURForCore W := (m0, Iris.UORA.unit)
   have hm0 : ✓{0} m0 :=
-    (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelForCore W) (n := 0)).mpr ⟨hinv, hcpu, hos⟩
+    (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelForCore W) (n := 0)).mpr ⟨hinv, hcpu, hos, hmon, hhw⟩
   have hv : ✓{0} w0 := ⟨hm0, Iris.UORA.unit_valid.validN⟩
   refine ⟨w0, hv, ?_⟩
   have hcomb : iprop(StateInterpForCore W s0 ∗ ownFragForCore W f0) = UPred.ownM w0 := by

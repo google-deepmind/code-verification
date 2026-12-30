@@ -574,7 +574,7 @@ theorem test_norm_regs_neg_not_reaches : True := by
 
 -- Negative test: `norm_regs` rejects `Reaches` goals without a `regsOwn` atom.
 /--
-error: norm_regs: no `regsOwn <rb>` found in spatial precondition
+error: norm_regs: no `regsOwn <rb>` or `regsOwnExcl <rb>` found in spatial precondition
 -/
 #guard_msgs in
 theorem test_norm_regs_neg_no_regsOwn

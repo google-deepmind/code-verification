@@ -1267,7 +1267,8 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
           (fun _ => |==> (ptsToUninit (ab 0) 4096 ∗ abiSpec.post {} {}))
           (fun _ => |==> abiSpec.post {} {})
           (fun o _ => onExit o)
-          [.int .w64 x0, .int .w64 x1, .int .w64 x2, .v128 v0, .v128 v1, .v128 v2, .v128 v3]) :
+          [.int .w64 x0, .int .w64 x1, .int .w64 x2, .v128 v0, .v128 v1, .v128 v2, .v128 v3])
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl (statesRecvPatchFn l1) = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr statesRecvAtom.id) ctx abiSpec := by
   have hNoOpCallTail : ∀ sym ∈ ([3, 6, 32, 902, 905] : List SymId),
       ∀ b ∈ (statesRecvPatchFn l1).blocks, ∀ ccId argVars, Op.call sym ccId argVars ∉ b.ops := by
@@ -1363,6 +1364,7 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
       (hNoIndExt := fun d hd => by rw [statesRecvHintsSplit, hNoIndExt] at hd; cases hd)
       (hNoTailInd := fun d hd => by rw [statesRecvHintsSplit, hNoTailInd] at hd; cases hd)
       (hJumpTablesExt := fun _ d _ hd => by rw [statesRecvHintsSplit, hNoJtExt] at hd; cases hd)
+      (hNoStxr := hNoStxr)
     · -- hCalls: non-tail Op.call sites
       intro ab desc calleeCc sig spec _ hOpCall hMem hLk hSig hCall
       rw [statesRecvHintsSplit, hCallees] at hMem

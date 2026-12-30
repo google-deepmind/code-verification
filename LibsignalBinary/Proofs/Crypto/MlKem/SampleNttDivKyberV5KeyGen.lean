@@ -35,7 +35,7 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyberV5KeyGen
 
 open AtomSep (SepProp SepPersistent SepNoStop Entails Dfrac MachineRegs
   regsOwn ptsTo ptsToUninit StackBelow Reaches ExecAt AbiSpec AbiCallOk
-  stopAllowed partialStop emp)
+  stopAllowed partialStopMon stopAllowedMon emp)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded AtomId)
 open AtomSep.ABI.V2 (CallSig FnSpecAt AtomVeneersLoaded fnSpecAt_of_abiCallOk)
 open AsmCore.Process (ProcessOutcome)
@@ -54,9 +54,9 @@ open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64CallCfg Arm64AtomHints
   atomLiveVeneersLoaded_of_relocs
   callConvToCallSig? readCallConvArgs readCallConvRets
   checkArm64AtomPartialProgress
-  Arm64AbiLowerSoundPartialNoTpidrWith
-  arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
-  abiCallOk_of_abiLowerSoundPartialNoTpidrWith
+  Arm64AbiLowerSoundPartialMonNoTpidrWith
+  arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
+  abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith
   abiCallOk_of_abiLowerSoundTermNoTpidrWith)
 open ProofLib.Core.V5 (Mem2RegPlan RegEnv PromotedOp PromotedFn StepOutcome
   BufCell BufMem BufRawSem BufFuncMReaches BufReaches BufReachesAux
@@ -296,14 +296,14 @@ private theorem kyberKgDiv_pres :
 
 private theorem kyberKgDiv_lowerSound
     {pl : LinkPlacement} (hpl : KyberKeyGenPlacement pl) :
-    Arm64AbiLowerSoundPartialNoTpidrWith (fun _ => False)
+    Arm64AbiLowerSoundPartialMonNoTpidrWith (fun _ => False)
       (pl.atomAddr kyberKeyGenNeonAtom.id)
       (KyberKeyGenLoadedCtx pl)
       (kyberKgDivEnvCtx pl)
       mlkemV5KyberKg_cc 26736 .sysv
       (FrameChunksAbLayout mlkemV5KyberKg_hints.frameSize mlkemV5KyberKg_hints.chunks)
       mlkemV5KyberKg_l1 := by
-  have hLower := arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
+  have hLower := arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
     (fun _ => False) kyberKeyGenNeonAtom pl (KyberKeyGenLoadedCtx pl)
     mlkemV5KyberKg_ccTable mlkemV5KyberKg_cc mlkemV5KyberKg_hints mlkemV5KyberKg_l1
     (kyberKgDivEnvCtx pl) 1136 (fun _ => 1136)
@@ -2612,47 +2612,449 @@ private theorem stepGlueRawDetVal_sound {st0 st1 : Nat → KeccakState} {ab0 rcB
     cases hStep
   · cases hStep
 
-/-- Single-op symbolic stepper for all 19 glue & squeeze blocks. -/
+private def gValBeq : GVal → GVal → Bool
+  | .spPtr a, .spPtr b => Nat.beq a b
+  | .rcPtr, .rcPtr | .col, .col | .colPlus1, .colPlus1
+  | .c2910, .c2910 | .c2920, .c2920 | .c2930, .c2930 | .c2940, .c2940 | .c2950, .c2950
+  | .ins8C, .ins8C | .bslC0, .bslC0 | .bslC1, .bslC1 | .bitC2, .bitC2 | .bslC3, .bslC3
+  | .dead128, .dead128 => true
+  | .const32 a, .const32 b => Nat.beq a.toNat b.toNat
+  | .const64 a, .const64 b => Nat.beq a.toNat b.toNat
+  | .const128 a, .const128 b => Nat.beq a.toNat b.toNat
+  | .lane t1 k1, .lane t2 k2 | .lane0_64 t1 k1, .lane0_64 t2 k2
+  | .lane1_128 t1 k1, .lane1_128 t2 k2 | .lane1_64 t1 k1, .lane1_64 t2 k2 => Nat.beq t1 t2 && Nat.beq k1 k2
+  | .zip1 t1 a1 b1, .zip1 t2 a2 b2 | .zip2 t1 a1 b1, .zip2 t2 a2 b2 =>
+      Nat.beq t1 t2 && Nat.beq a1 a2 && Nat.beq b1 b2
+  | _, _ => false
+
+private theorem gValBeq_eq_true {a b : GVal} (h : gValBeq a b = true) : a = b := by
+  cases a <;> cases b <;> dsimp only [gValBeq] at h <;> try (cases h; done)
+  all_goals first
+    | rfl
+    | (simp only [Nat.beq_eq] at h; subst h; rfl)
+    | (simp only [Nat.beq_eq] at h; exact congrArg _ (BitVec.eq_of_toNat_eq h))
+    | (simp only [Bool.and_eq_true, Nat.beq_eq] at h; rcases h with ⟨rfl, rfl⟩; rfl)
+    | (simp only [Bool.and_eq_true, Nat.beq_eq] at h; rcases h with ⟨⟨rfl, rfl⟩, rfl⟩; rfl)
+
+private def optGValBeq : Option GVal → Option GVal → Bool
+  | none, none => true
+  | some a, some b => gValBeq a b
+  | _, _ => false
+
+private theorem optGValBeq_eq_true {a b : Option GVal} (h : optGValBeq a b = true) : a = b := by
+  cases a <;> cases b <;> dsimp only [optGValBeq] at h <;> try (cases h; done)
+  · rfl
+  · exact congrArg some (gValBeq_eq_true h)
+
+private def gValListBeq : List GVal → List GVal → Bool
+  | [], [] => true
+  | a :: xs, b :: ys => gValBeq a b && gValListBeq xs ys
+  | _, _ => false
+
+private theorem gValListBeq_eq_true : ∀ {xs ys : List GVal}, gValListBeq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | a :: xs, b :: ys, h => by
+      simp only [gValListBeq, Bool.and_eq_true] at h
+      rw [gValBeq_eq_true h.1, gValListBeq_eq_true h.2]
+  | [], _ :: _, h | _ :: _, [], h => by cases h
+
+private def optMemWBeq : Option MemW → MemW → Bool
+  | some w1, w2 => MlKemV5SymEngine.memWBeq w1 w2
+  | none, _ => false
+
+private theorem optMemWBeq_eq_true {ow : Option MemW} {w : MemW} (h : optMemWBeq ow w = true) : ow = some w := by
+  cases ow with
+  | none => cases h
+  | some w1 =>
+      simp only [optMemWBeq, MlKemV5SymEngine.memWBeq_eq_beq, beq_iff_eq] at h
+      rw [h]
+
+private abbrev GStackTrie := MlKemV5SymEngine.NatTrie (MemW × GVal)
+
+private def gStackTrieLookup (off : Nat) (w : MemW) (gt : GStackTrie) : Option GVal :=
+  if Nat.beq (Nat.land off 7) 0 then
+    match gt.get? (Nat.shiftRight off 3) with
+    | some (w', gv) => if MlKemV5SymEngine.memWBeq w' w then some gv else none
+    | none => none
+  else none
+
+private def gStackTrieClear (k : Nat) (w : MemW) (gt : GStackTrie) : GStackTrie :=
+  let gt1 := match k with
+    | 0 => gt
+    | k' + 1 => match gt.get? k' with
+      | some (.w128, _) => gt.set k' none
+      | _ => gt
+  match w with
+  | .w128 => gt1.set (Nat.add k 1) none
+  | _ => gt1
+
+private def gStackTrieUpdate (off : Nat) (w : MemW) (gv : GVal) (gt : GStackTrie) : GStackTrie :=
+  let k := Nat.shiftRight off 3
+  (gStackTrieClear k w gt).set k (some (w, gv))
+
+private def gStackTrieClearMany (gt : GStackTrie) : List Nat → GStackTrie
+  | [] => gt
+  | w :: rest =>
+      let k := Nat.shiftRight w 3
+      gStackTrieClearMany ((gStackTrieClear k .w128 gt).set k none) rest
+
+private def gStackTrieInsertExitSpills (outTag : Nat) (gt : GStackTrie) : List (Nat × Nat) → GStackTrie
+  | [] => gt
+  | (off, lane) :: rest =>
+      gStackTrieInsertExitSpills outTag (gStackTrieUpdate off .w128 (.lane outTag lane) gt) rest
+
+private def gStackTrieOfList : List (Nat × MemW × GVal) → GStackTrie
+  | [] => .empty
+  | (off, w, gv) :: rest => (gStackTrieOfList rest).set (Nat.shiftRight off 3) (some (w, gv))
+
+private def GStackTrieMatches (st0 st1 : Nat → KeccakState) (ab0 rcBase : BitVec 64) (c : Nat)
+    (gt : GStackTrie) (stack : List (BitVec 8)) : Prop :=
+  stack.length = 25440 ∧
+  ∀ (k : Nat) (w : MemW) (gv : GVal), gt.get? k = some (w, gv) →
+    8 * k + w.bytes ≤ 25440 ∧ (w = .w64 ∨ w = .w128) ∧
+    ∃ v, gv.Matches st0 st1 ab0 rcBase c v ∧ v.ty = w.toTy ∧
+      (stack.drop (8 * k)).take w.bytes = Val.encodeLE w v
+
+private theorem nat_land7_eq_mod8 (n : Nat) : Nat.land n 7 = n % 8 :=
+  Nat.and_two_pow_sub_one_eq_mod n 3
+
+private theorem nat_shr3_eq_div8 (n : Nat) : Nat.shiftRight n 3 = n / 8 :=
+  Nat.shiftRight_eq_div_pow n 3
+
+private theorem gStackTrieLookup_sound {st0 st1 ab0 rcBase c} {off : Nat} {w : MemW} {gv : GVal}
+    {gt : GStackTrie} {stack : List (BitVec 8)}
+    (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack)
+    (hLk : gStackTrieLookup off w gt = some gv) :
+    off + w.bytes ≤ 25440 ∧ ∃ v, gv.Matches st0 st1 ab0 rcBase c v ∧ v.ty = w.toTy ∧
+      (stack.drop off).take w.bytes = Val.encodeLE w v := by
+  dsimp only [gStackTrieLookup] at hLk
+  split at hLk; swap; · cases hLk
+  rename_i hMod
+  rw [Nat.beq_eq, nat_land7_eq_mod8] at hMod
+  cases hGet : gt.get? (Nat.shiftRight off 3) with
+  | none => rw [hGet] at hLk; cases hLk
+  | some p =>
+      rcases p with ⟨w', gv'⟩; rw [hGet] at hLk; dsimp only at hLk
+      split at hLk; swap; · cases hLk
+      rename_i hW; rw [MlKemV5SymEngine.memWBeq_eq_beq, beq_iff_eq] at hW; subst hW; cases hLk
+      have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+      rcases hStk.2 (Nat.shiftRight off 3) w' gv hGet with ⟨hBnd, _, hEx⟩
+      rw [hOff] at hBnd hEx
+      exact ⟨hBnd, hEx⟩
+
+private theorem gStackTrieClear_get? {k j : Nat} {w w' : MemW} {gv' : GVal} {gt : GStackTrie}
+    (h : (gStackTrieClear k w gt).get? j = some (w', gv')) :
+    gt.get? j = some (w', gv') ∧
+    (j + 1 = k → w' ≠ .w128) ∧
+    (w = .w128 → j ≠ k + 1) := by
+  dsimp only [gStackTrieClear] at h
+  have hStep2 : ∀ (gt1 : GStackTrie),
+      (match w with | .w128 => gt1.set (Nat.add k 1) none | _ => gt1).get? j = some (w', gv') →
+      gt1.get? j = some (w', gv') ∧ (w = .w128 → j ≠ k + 1) := by
+    intro gt1 h2
+    cases w with
+    | w128 =>
+        rw [MlKemV5SymEngine.NatTrie.get?_set] at h2
+        by_cases hEq : j = Nat.add k 1
+        · simp only [hEq, ↓reduceIte] at h2; cases h2
+        · simp only [hEq, ↓reduceIte] at h2; exact ⟨h2, fun _ hjk => hEq hjk⟩
+    | w8 | w16 | w32 | w64 => exact ⟨h2, fun hw => by cases hw⟩
+  rcases hStep2 _ h with ⟨h1, hNeK1⟩
+  cases k with
+  | zero => exact ⟨h1, fun h0 => by omega, hNeK1⟩
+  | succ k' =>
+      dsimp only at h1
+      cases hPrev : gt.get? k' with
+      | none =>
+          rw [hPrev] at h1; dsimp only at h1
+          exact ⟨h1, (fun hjk _ => by have hjk' : j = k' := (by omega); subst hjk'; rw [hPrev] at h1; cases h1), hNeK1⟩
+      | some p =>
+          rcases p with ⟨pw, pgv⟩
+          cases pw with
+          | w128 =>
+              rw [hPrev] at h1; dsimp only at h1
+              rw [MlKemV5SymEngine.NatTrie.get?_set] at h1
+              by_cases hEq : j = k'
+              · simp only [hEq, ↓reduceIte] at h1; cases h1
+              · simp only [hEq, ↓reduceIte] at h1; exact ⟨h1, fun hjk _ => hEq (by omega), hNeK1⟩
+          | w8 | w16 | w32 | w64 =>
+              rw [hPrev] at h1; dsimp only at h1
+              refine ⟨h1, fun hjk hw' => ?_, hNeK1⟩
+              have : j = k' := by omega
+              subst this; rw [hPrev] at h1; cases h1; cases hw'
+
+private theorem gStackTrieClear_disjoint {k j : Nat} {w w' : MemW} {gv' : GVal} {gt : GStackTrie}
+    (hw : w = .w64 ∨ w = .w128) (hw' : w' = .w64 ∨ w' = .w128)
+    (hNe : j ≠ k) (h : (gStackTrieClear k w gt).get? j = some (w', gv')) :
+    MlKemV5BufSim.disjointRange (8 * k) w.bytes (8 * j) w'.bytes = true := by
+  rcases gStackTrieClear_get? h with ⟨_, hPrev, hNext⟩
+  simp only [MlKemV5BufSim.disjointRange, Bool.or_eq_true, Nat.ble_eq]
+  rcases hw with rfl | rfl <;> rcases hw' with rfl | rfl <;> simp only [MemW.bytes]
+  · omega
+  · have : j + 1 ≠ k := fun hEq => hPrev hEq rfl; omega
+  · have : j ≠ k + 1 := hNext rfl; omega
+  · have h1 : j + 1 ≠ k := fun hEq => hPrev hEq rfl
+    have h2 : j ≠ k + 1 := hNext rfl; omega
+
+private theorem gStackTrieMatches_update {st0 st1 ab0 rcBase c}
+    {gt : GStackTrie} {stack : List (BitVec 8)} {off : Nat} {w : MemW} {gv : GVal} {v : Val}
+    (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack)
+    (hMod : off % 8 = 0) (hw : w = .w64 ∨ w = .w128) (hBnd : off + w.bytes ≤ 25440)
+    (hMv : gv.Matches st0 st1 ab0 rcBase c v) (hTy : v.ty = w.toTy) :
+    GStackTrieMatches st0 st1 ab0 rcBase c (gStackTrieUpdate off w gv gt)
+      (ProofLib.Core.V5.updateBytes stack off (Val.encodeLE w v)) := by
+  have hEncLen : (Val.encodeLE w v).length = w.bytes := Val.encodeLE_length w v
+  have hLen' : (ProofLib.Core.V5.updateBytes stack off (Val.encodeLE w v)).length = 25440 := by
+    rw [updateBytes_length_eq stack off _ (by rw [hStk.1, hEncLen]; exact hBnd), hStk.1]
+  refine ⟨hLen', fun j w' gv' hGet => ?_⟩
+  dsimp only [gStackTrieUpdate] at hGet
+  rw [MlKemV5SymEngine.NatTrie.get?_set] at hGet
+  set k := Nat.shiftRight off 3
+  have hOffK : 8 * k = off := by dsimp only [k]; rw [nat_shr3_eq_div8]; omega
+  by_cases hEq : j = k
+  · simp only [hEq, ↓reduceIte] at hGet; cases hGet; subst hEq; rw [hOffK]
+    exact ⟨hBnd, hw, v, hMv, hTy, by simpa [hEncLen] using updateBytes_slice_eq' stack off (Val.encodeLE w v) (by rw [hStk.1, hEncLen]; exact hBnd)⟩
+  · simp only [hEq, ↓reduceIte] at hGet
+    rcases gStackTrieClear_get? hGet with ⟨hOld, _, _⟩
+    rcases hStk.2 j w' gv' hOld with ⟨hjBnd, hjW, pv, hPv, hPTy, hPSl⟩
+    have hDisj := gStackTrieClear_disjoint hw hjW hEq hGet
+    rw [hOffK] at hDisj
+    exact ⟨hjBnd, hjW, pv, hPv, hPTy, by
+      rw [updateBytes_slice_disjoint' stack off (8 * j) w'.bytes (Val.encodeLE w v)
+        (by rw [hStk.1, hEncLen]; exact hBnd) (by rw [hEncLen]; exact disjointRange_symm hDisj), hPSl]⟩
+
+private theorem gStackTrieMatches_filterKey_disjoint {st0 st1 ab0 rcBase c}
+    {gt : GStackTrie} {stack stack' : List (BitVec 8)} {dst len : Nat}
+    (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack) (hLen' : stack'.length = 25440)
+    (hPres : ∀ lo n, MlKemV5BufSim.disjointRange lo n dst len = true → (stack'.drop lo).take n = (stack.drop lo).take n) :
+    GStackTrieMatches st0 st1 ab0 rcBase c
+      (gt.filterKey fun k => MlKemV5BufSim.disjointRange (8 * k) 16 dst len) stack' := by
+  refine ⟨hLen', fun j w' gv' hGet => ?_⟩
+  rw [MlKemV5SymEngine.NatTrie.get?_filterKey] at hGet
+  split at hGet; swap; · cases hGet
+  rename_i hD16
+  rcases hStk.2 j w' gv' hGet with ⟨hBnd, hW, v, hMv, hTy, hSl⟩
+  have hDw : MlKemV5BufSim.disjointRange (8 * j) w'.bytes dst len = true := by
+    simp only [MlKemV5BufSim.disjointRange, Bool.or_eq_true, Nat.ble_eq] at hD16 ⊢
+    rcases hW with rfl | rfl <;> simp only [MemW.bytes] at * <;> omega
+  exact ⟨hBnd, hW, v, hMv, hTy, by rw [hPres (8 * j) w'.bytes hDw, hSl]⟩
+
+private theorem gStackTrieClearMany_get? :
+    ∀ (ws : List Nat) (gt : GStackTrie) {j : Nat} {w' : MemW} {gv' : GVal},
+      (w' = .w64 ∨ w' = .w128) →
+      (∀ w ∈ ws, w % 8 = 0) →
+      (gStackTrieClearMany gt ws).get? j = some (w', gv') →
+      gt.get? j = some (w', gv') ∧ (ws.all fun w => MlKemV5BufSim.disjointRange (8 * j) w'.bytes w 16) = true
+  | [], _, _, _, _, _, _, h => ⟨h, rfl⟩
+  | w :: rest, gt, j, w', gv', hW', hMods, h => by
+      dsimp only [gStackTrieClearMany] at h
+      rcases gStackTrieClearMany_get? rest _ hW' (fun x hx => hMods x (List.mem_cons_of_mem _ hx)) h with ⟨hStep, hAllRest⟩
+      rw [MlKemV5SymEngine.NatTrie.get?_set] at hStep
+      by_cases hEq : j = Nat.shiftRight w 3
+      · simp only [hEq, ↓reduceIte] at hStep; cases hStep
+      · simp only [hEq, ↓reduceIte] at hStep
+        rcases gStackTrieClear_get? hStep with ⟨hOld, _, _⟩
+        have hModW : w % 8 = 0 := hMods w (by simp)
+        have hWk : 8 * Nat.shiftRight w 3 = w := by rw [nat_shr3_eq_div8]; omega
+        have hDisj := gStackTrieClear_disjoint (Or.inr rfl) hW' hEq hStep
+        rw [hWk] at hDisj
+        refine ⟨hOld, ?_⟩
+        simp only [List.all_cons, Bool.and_eq_true]
+        exact ⟨disjointRange_symm hDisj, hAllRest⟩
+
+private theorem gStackTrieMatches_after_keccak {st0 st1 ab0 rcBase c}
+    {m : KeccakLoopMeta} {outTag : Nat} {gt : GStackTrie} {stack stack' : List (BitVec 8)}
+    (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack)
+    (hWrMod : ∀ w ∈ m.writtenOffs, w % 8 = 0)
+    (hExMod : ∀ p ∈ m.exitSpills, p.1 % 8 = 0)
+    (hExitSp : KSpillsMatch (st0 outTag) (st1 outTag) m.exitSpills stack')
+    (hPres : ∀ lo n, (m.writtenOffs.all fun w => MlKemV5BufSim.disjointRange lo n w 16) = true →
+      (stack'.drop lo).take n = (stack.drop lo).take n) :
+    GStackTrieMatches st0 st1 ab0 rcBase c
+      (gStackTrieInsertExitSpills outTag (gStackTrieClearMany gt m.writtenOffs) m.exitSpills) stack' := by
+  have hBase : GStackTrieMatches st0 st1 ab0 rcBase c (gStackTrieClearMany gt m.writtenOffs) stack' := by
+    refine ⟨hExitSp.1, fun j w' gv' hGet => ?_⟩
+    have hOld0 : gt.get? j = some (w', gv') := by
+      -- First recover `gt.get? j = some (w', gv')` without needing `hW'` yet
+      have aux : ∀ (ws : List Nat) (t : GStackTrie),
+          (gStackTrieClearMany t ws).get? j = some (w', gv') → t.get? j = some (w', gv') := by
+        intro ws; induction ws with
+        | nil => intro t ht; exact ht
+        | cons w rest ih =>
+            intro t ht; dsimp only [gStackTrieClearMany] at ht
+            have ht1 := ih _ ht
+            rw [MlKemV5SymEngine.NatTrie.get?_set] at ht1
+            by_cases hEq : j = Nat.shiftRight w 3
+            · simp only [hEq, ↓reduceIte] at ht1; cases ht1
+            · simp only [hEq, ↓reduceIte] at ht1; exact (gStackTrieClear_get? ht1).1
+      exact aux m.writtenOffs gt hGet
+    rcases hStk.2 j w' gv' hOld0 with ⟨hBnd, hW', v, hMv, hTy, hSl⟩
+    have hDisj := (gStackTrieClearMany_get? m.writtenOffs gt hW' hWrMod hGet).2
+    exact ⟨hBnd, hW', v, hMv, hTy, by rw [hPres (8 * j) w'.bytes hDisj, hSl]⟩
+  have auxIns : ∀ (spills : List (Nat × Nat)) (t : GStackTrie),
+      GStackTrieMatches st0 st1 ab0 rcBase c t stack' →
+      (∀ p ∈ spills, p.1 % 8 = 0) →
+      (∀ p ∈ spills, p.1 + 16 ≤ 25440 ∧ (stack'.drop p.1).take 16 = Val.encodeLE .w128 (.v128 (dualLane (st0 outTag) (st1 outTag) p.2))) →
+      GStackTrieMatches st0 st1 ab0 rcBase c (gStackTrieInsertExitSpills outTag t spills) stack' := by
+    intro spills; induction spills with
+    | nil => intro t ht _ _; exact ht
+    | cons p rest ih =>
+        intro t ht hM hS
+        dsimp only [gStackTrieInsertExitSpills]
+        refine ih _ ⟨ht.1, fun j w' gv' hGet => ?_⟩ (fun q hq => hM q (List.mem_cons_of_mem _ hq))
+          (fun q hq => hS q (List.mem_cons_of_mem _ hq))
+        dsimp only [gStackTrieUpdate] at hGet
+        rw [MlKemV5SymEngine.NatTrie.get?_set] at hGet
+        by_cases hEq : j = Nat.shiftRight p.1 3
+        · simp only [hEq, ↓reduceIte] at hGet; cases hGet; subst hEq
+          have hPMod : p.1 % 8 = 0 := hM p (by simp)
+          have hOff : 8 * Nat.shiftRight p.1 3 = p.1 := by rw [nat_shr3_eq_div8]; omega
+          rcases hS p (by simp) with ⟨hBnd, hSl⟩
+          rw [hOff]
+          exact ⟨hBnd, Or.inr rfl, .v128 (dualLane (st0 outTag) (st1 outTag) p.2), rfl, rfl, hSl⟩
+        · simp only [hEq, ↓reduceIte] at hGet
+          exact ht.2 j w' gv' (gStackTrieClear_get? hGet).1
+  exact auxIns m.exitSpills _ hBase hExMod hExitSp.2
+
+private theorem gStackTrieMatches_ofList {st0 st1 ab0 rcBase c} {stack : List (BitVec 8)} :
+    ∀ (l : List (Nat × MemW × GVal)),
+      (∀ p ∈ l, p.1 % 8 = 0 ∧ (p.2.1 = .w64 ∨ p.2.1 = .w128)) →
+      GStackMatches st0 st1 ab0 rcBase c l stack →
+      GStackTrieMatches st0 st1 ab0 rcBase c (gStackTrieOfList l) stack
+  | [], _, hStk => ⟨hStk.1, fun _ _ _ h => by cases h⟩
+  | (off, w, gv) :: rest, hWf, hStk => by
+      have ih := gStackTrieMatches_ofList rest (fun p hp => hWf p (List.mem_cons_of_mem _ hp))
+        ⟨hStk.1, fun p hp => hStk.2 p (List.mem_cons_of_mem _ hp)⟩
+      refine ⟨hStk.1, fun j w' gv' hGet => ?_⟩
+      dsimp only [gStackTrieOfList] at hGet
+      rw [MlKemV5SymEngine.NatTrie.get?_set] at hGet
+      by_cases hEq : j = Nat.shiftRight off 3
+      · simp only [hEq, ↓reduceIte] at hGet; cases hGet; subst hEq
+        rcases hWf (off, w, gv) (by simp) with ⟨hMod, hW⟩
+        have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+        rcases hStk.2 (off, w, gv) (by simp) with ⟨hBnd, hEx⟩
+        rw [hOff]
+        exact ⟨hBnd, hW, hEx⟩
+      · simp only [hEq, ↓reduceIte] at hGet
+        exact ih.2 j w' gv' hGet
+
+private def gStackTrieHasAll (req : List (Nat × MemW × GVal)) (gt : GStackTrie) : Bool :=
+  req.all fun (off, w, gv) => optGValBeq (gStackTrieLookup off w gt) (some gv)
+
+private theorem gStackMatches_of_trieHasAll {st0 st1 ab0 rcBase c}
+    {req : List (Nat × MemW × GVal)} {gt : GStackTrie} {stack : List (BitVec 8)}
+    (hHas : gStackTrieHasAll req gt = true) (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack) :
+    GStackMatches st0 st1 ab0 rcBase c req stack := by
+  refine ⟨hStk.1, fun p hp => ?_⟩
+  have hLk := optGValBeq_eq_true (List.all_eq_true.mp hHas p hp)
+  exact gStackTrieLookup_sound hStk hLk
+
+private def gFastEnvMatches (st0 st1 : Nat → KeccakState) (ab0 rcBase : BitVec 64) (c : Nat)
+    (fe : MlKemV5SymEngine.FastEnv GVal) (env : List Val) : Prop :=
+  ∃ gs : List GVal, fe.Equiv gs ∧ gEnvMatches st0 st1 ab0 rcBase c gs env
+
+private theorem gFastEnvMatches_ofArgs {st0 st1 ab0 rcBase c} {args : List GVal} {vs : List Val}
+    (h : gEnvMatches st0 st1 ab0 rcBase c args vs) :
+    gFastEnvMatches st0 st1 ab0 rcBase c (MlKemV5SymEngine.FastEnv.ofArgs args) vs.reverse :=
+  ⟨args.reverse, MlKemV5SymEngine.FastEnv.equiv_ofArgs args, envRel_reverse h⟩
+
+private theorem gFastEnvMatches_push {st0 st1 ab0 rcBase c} {fe : MlKemV5SymEngine.FastEnv GVal}
+    {env : List Val} {gv : GVal} {v : Val}
+    (hE : gFastEnvMatches st0 st1 ab0 rcBase c fe env) (hM : gv.Matches st0 st1 ab0 rcBase c v) :
+    gFastEnvMatches st0 st1 ab0 rcBase c (fe.push gv) (v :: env) := by
+  rcases hE with ⟨gs, hEq, hRel⟩
+  exact ⟨gv :: gs, MlKemV5SymEngine.FastEnv.equiv_push hEq gv, ⟨hM, hRel⟩⟩
+
+private theorem gFastEnvMatches_get? {st0 st1 ab0 rcBase c} {fe : MlKemV5SymEngine.FastEnv GVal}
+    {env : List Val} {i : Nat} {gv : GVal}
+    (hE : gFastEnvMatches st0 st1 ab0 rcBase c fe env) (hGet : fe.get? i = some gv) :
+    gv.Matches st0 st1 ab0 rcBase c (envGet env i) := by
+  rcases hE with ⟨gs, hEq, hRel⟩
+  have h0 := MlKemV5SymEngine.FastEnv.equiv_getD hEq i .rcPtr
+  have h1 := MlKemV5SymEngine.FastEnv.equiv_getD hEq i .col
+  simp only [MlKemV5SymEngine.FastEnv.getD, hGet, List.getD_eq_getElem?_getD] at h0 h1
+  have hGs : gs[i]? = some gv := by
+    cases hg : gs[i]? with
+    | none => rw [hg] at h0 h1; exact False.elim (by cases (h0.symm.trans h1))
+    | some x => rw [hg] at h0; exact congrArg some h0.symm
+  exact envRel_get? hRel hGs
+
+private def fastEnvMapArgs (fe : MlKemV5SymEngine.FastEnv GVal) : List VarId → Option (List GVal)
+  | [] => some []
+  | i :: rest =>
+      match fe.get? i with
+      | none => none
+      | some v => match fastEnvMapArgs fe rest with | none => none | some vs => some (v :: vs)
+
+private theorem gFastEnvMatches_mapArgs {st0 st1 ab0 rcBase c} {fe : MlKemV5SymEngine.FastEnv GVal}
+    {env : List Val} (hE : gFastEnvMatches st0 st1 ab0 rcBase c fe env) :
+    ∀ {idxs : List VarId} {out : List GVal}, fastEnvMapArgs fe idxs = some out →
+      gEnvMatches st0 st1 ab0 rcBase c out (envGetList env idxs)
+  | [], _, h => by cases h; trivial
+  | i :: rest, out, h => by
+      dsimp only [fastEnvMapArgs] at h
+      cases hG : fe.get? i with
+      | none => rw [hG] at h; cases h
+      | some v =>
+          rw [hG] at h; dsimp only at h
+          cases hR : fastEnvMapArgs fe rest with
+          | none => rw [hR] at h; cases h
+          | some vs =>
+              rw [hR] at h; cases h
+              exact ⟨gFastEnvMatches_get? hE hG, gFastEnvMatches_mapArgs hE hR⟩
+
 private def stepGlueOp (allow : Nat → Nat → Bool) (initMode : Bool)
-    (op : Op) (genv : List GVal) (gstk : List (Nat × MemW × GVal)) :
-    Option (List GVal × List (Nat × MemW × GVal)) :=
+    (op : Op) (fe : MlKemV5SymEngine.FastEnv GVal) (gt : GStackTrie) :
+    Option (MlKemV5SymEngine.FastEnv GVal × GStackTrie) :=
   match op with
   | .pure pop argVars =>
-      (argVars.mapM (fun i => genv[i]?)) >>= fun gargs =>
-      (stepGluePureVal initMode pop gargs).map fun gv => (gv :: genv, gstk)
+      match fastEnvMapArgs fe argVars with
+      | none => none
+      | some gargs =>
+          match stepGluePureVal initMode pop gargs with
+          | none => none
+          | some gv => some (fe.push gv, gt)
   | .load w a =>
-      if w == .w64 || w == .w128 then
-        match genv[a]? with
-        | some (.spPtr off) => (gStackLookup off w gstk).map fun gv => (gv :: genv, gstk)
+      if MlKemV5SymEngine.memWBeq w .w64 || MlKemV5SymEngine.memWBeq w .w128 then
+        match fe.get? a with
+        | some (.spPtr off) =>
+            match gStackTrieLookup off w gt with
+            | none => none
+            | some gv => some (fe.push gv, gt)
         | _ => none
       else none
   | .store w a v =>
-      if w == .w64 || w == .w128 then
-        match genv[a]?, genv[v]? with
+      if MlKemV5SymEngine.memWBeq w .w64 || MlKemV5SymEngine.memWBeq w .w128 then
+        match fe.get? a, fe.get? v with
         | some (.spPtr off), some gv =>
-            if off + w.bytes ≤ 25440 && allow off w.bytes && gv.memWTy == some w then
-              some (genv, gStackUpdate off w gv gstk)
+            if Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off w.bytes) 25440 && allow off w.bytes && optMemWBeq gv.memWTy w then
+              MlKemV5RejKeccak.forceTrie (gStackTrieUpdate off w gv gt) fun gt' => some (fe, gt')
             else none
         | _, _ => none
       else none
   | .isaRaw id argVars =>
-      if id == 0x0118 then
+      if Nat.beq id 0x0118 then
         match argVars with
-        | [a] => match genv[a]? with
-            | some gv => if gv.memWTy == some .w128 then some (.dead128 :: genv, gstk) else none
+        | [a] => match fe.get? a with
+            | some gv => if optMemWBeq gv.memWTy .w128 then some (fe.push .dead128, gt) else none
             | none => none
         | _ => none
       else
-        (argVars.mapM (fun i => genv[i]?)) >>= fun gargs =>
-        (stepGlueRawDetVal initMode id gargs).map fun gv => (gv :: genv, gstk)
+        match fastEnvMapArgs fe argVars with
+        | none => none
+        | some gargs =>
+            match stepGlueRawDetVal initMode id gargs with
+            | none => none
+            | some gv => some (fe.push gv, gt)
   | _ => none
 
 private def stepGlueOps (allow : Nat → Nat → Bool) (initMode : Bool) :
-    List Op → List GVal → List (Nat × MemW × GVal) → Option (List GVal × List (Nat × MemW × GVal))
-  | [], genv, gstk => some (genv, gstk)
-  | op :: rest, genv, gstk =>
-      stepGlueOp allow initMode op genv gstk >>= fun (genv', gstk') =>
-        stepGlueOps allow initMode rest genv' gstk'
+    List Op → MlKemV5SymEngine.FastEnv GVal → GStackTrie → Option (MlKemV5SymEngine.FastEnv GVal × GStackTrie)
+  | [], fe, gt => some (fe, gt)
+  | op :: rest, fe, gt =>
+      match stepGlueOp allow initMode op fe gt with
+      | none => none
+      | some (fe', gt') => stepGlueOps allow initMode rest fe' gt'
 
 private theorem bufFuncMReaches_of_stepGlueOps {α : Type}
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -2660,73 +3062,109 @@ private theorem bufFuncMReaches_of_stepGlueOps {α : Type}
     {mTail : BufMem} {regs : RegEnv} {k : List Val → RegEnv → ProofLib.Core.V5.FuncM α}
     {Q : α → BufMem → Prop} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c) :
-    ∀ {ops : List Op} {genv genv' : List GVal} {env : List Val}
-      {gstk gstk' : List (Nat × MemW × GVal)} {stack : List (BitVec 8)},
-      stepGlueOps allow initMode ops genv gstk = some (genv', gstk') →
-      gEnvMatches st0 st1 (ab 0) rcBase c genv env → GStackMatches st0 st1 (ab 0) rcBase c gstk stack →
-      (∀ env' stack', gEnvMatches st0 st1 (ab 0) rcBase c genv' env' → GStackMatches st0 st1 (ab 0) rcBase c gstk' stack' →
+    ∀ {ops : List Op} {fe fe' : MlKemV5SymEngine.FastEnv GVal} {env : List Val}
+      {gt gt' : GStackTrie} {stack : List (BitVec 8)},
+      stepGlueOps allow initMode ops fe gt = some (fe', gt') →
+      gFastEnvMatches st0 st1 (ab 0) rcBase c fe env → GStackTrieMatches st0 st1 (ab 0) rcBase c gt stack →
+      (∀ env' stack', gFastEnvMatches st0 st1 (ab 0) rcBase c fe' env' → GStackTrieMatches st0 st1 (ab 0) rcBase c gt' stack' →
         (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n) →
         BufFuncMReaches (.init (ab 0) .full stack' :: mTail) (k env' regs) Q arm64BufRawSem) →
       BufFuncMReaches (.init (ab 0) .full stack :: mTail) (evalPromotedOps symAddr ab tls (ops.map .orig) env regs k) Q arm64BufRawSem
   | [], _, _, env, _, _, stack, hSt, hEnv, hStk, hCont => by cases hSt; exact hCont env stack hEnv hStk (fun _ _ _ => rfl)
-  | op :: rest, genv, genv', env, gstk, gstk', stack, hSt, hEnv, hStk, hCont => by
-      simp only [stepGlueOps, bind, Option.bind_eq_some_iff] at hSt; rcases hSt with ⟨⟨genv1, gstk1⟩, h1, hRest⟩
+  | op :: rest, fe, fe', env, gt, gt', stack, hSt, hEnv, hStk, hCont => by
+      dsimp only [stepGlueOps] at hSt
+      cases h1 : stepGlueOp allow initMode op fe gt with
+      | none => rw [h1] at hSt; cases hSt
+      | some p =>
+      rcases p with ⟨fe1, gt1⟩; rw [h1] at hSt; dsimp only at hSt
       have hRec := fun {env1 stack1} =>
         bufFuncMReaches_of_stepGlueOps (symAddr := symAddr) (ab := ab) (tls := tls) (st0 := st0) (st1 := st1) (rcBase := rcBase) (c := c)
-          (mTail := mTail) (regs := regs) (k := k) (Q := Q) (allow := allow) (initMode := initMode) hSide (ops := rest) (env := env1) (stack := stack1) hRest
+          (mTail := mTail) (regs := regs) (k := k) (Q := Q) (allow := allow) (initMode := initMode) hSide (ops := rest) (env := env1) (stack := stack1) hSt
       cases op with
       | pure pop argVars =>
-        simp only [stepGlueOp, bind, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h1
-        rcases h1 with ⟨gargs, hMap, gv, hP, hEq⟩; cases hEq; simp only [List.map_cons, evalPromotedOps]
-        exact hRec ⟨stepGluePureVal_sound hSide hP (envRel_mapM hEnv hMap), hEnv⟩ hStk hCont
+        dsimp only [stepGlueOp] at h1
+        cases hMap : fastEnvMapArgs fe argVars with
+        | none => rw [hMap] at h1; cases h1
+        | some gargs =>
+          rw [hMap] at h1; dsimp only at h1
+          cases hP : stepGluePureVal initMode pop gargs with
+          | none => rw [hP] at h1; cases h1
+          | some gv =>
+            rw [hP] at h1; cases h1; simp only [List.map_cons, evalPromotedOps]
+            exact hRec (gFastEnvMatches_push hEnv (stepGluePureVal_sound hSide hP (gFastEnvMatches_mapArgs hEnv hMap))) hStk hCont
       | load w addrVar =>
         dsimp only [stepGlueOp] at h1; split at h1; swap; · cases h1
-        split at h1; swap; · cases h1
-        rename_i off hA; simp only [Option.map_eq_some_iff] at h1; rcases h1 with ⟨gv, hLk, hEq⟩; cases hEq
-        have hMa : envGet env addrVar = .int .w64 (ab 0 + BitVec.ofNat 64 off) := envRel_get? hEnv hA
-        rcases hStk.2 (off, w, gv) (gStackLookup_mem hLk) with ⟨hBnd, v, hMv, hTy, hSl⟩
-        have hRead : (BufCell.init (ab 0) .full stack).read (ab 0 + BitVec.ofNat 64 off) w = some v := by
-          rw [ProofLib.Core.V5.BufCell.read_init_at (ab 0) .full stack off w (by rw [hStk.1]; decide) (by rw [hStk.1]; exact hBnd), hSl, ProofLib.V4.Val.decodeLE_encodeLE w hTy]
-        simp only [List.map_cons, evalPromotedOps, show (envGet env addrVar).as64 = ab 0 + BitVec.ofNat 64 off by rw [hMa]]
-        exact ProofLib.Core.V5.BufFuncMReaches.load_at (idx := 0) rfl hRead (hRec ⟨hMv, hEnv⟩ hStk hCont)
+        cases hA : fe.get? addrVar with
+        | none => rw [hA] at h1; cases h1
+        | some gAddr =>
+          rw [hA] at h1; cases gAddr <;> try cases h1
+          rename_i off; dsimp only at h1
+          cases hLk : gStackTrieLookup off w gt with
+          | none => rw [hLk] at h1; cases h1
+          | some gv =>
+            rw [hLk] at h1; cases h1
+            have hMa : envGet env addrVar = .int .w64 (ab 0 + BitVec.ofNat 64 off) := gFastEnvMatches_get? hEnv hA
+            rcases gStackTrieLookup_sound hStk hLk with ⟨hBnd, v, hMv, hTy, hSl⟩
+            have hRead : (BufCell.init (ab 0) .full stack).read (ab 0 + BitVec.ofNat 64 off) w = some v := by
+              rw [ProofLib.Core.V5.BufCell.read_init_at (ab 0) .full stack off w (by rw [hStk.1]; decide) (by rw [hStk.1]; exact hBnd), hSl, ProofLib.V4.Val.decodeLE_encodeLE w hTy]
+            simp only [List.map_cons, evalPromotedOps, show (envGet env addrVar).as64 = ab 0 + BitVec.ofNat 64 off by rw [hMa]]
+            exact ProofLib.Core.V5.BufFuncMReaches.load_at (idx := 0) rfl hRead (hRec (gFastEnvMatches_push hEnv hMv) hStk hCont)
       | store w addrVar valVar =>
         dsimp only [stepGlueOp] at h1; split at h1; swap; · cases h1
-        split at h1; swap; · cases h1
-        rename_i off gv hA hV; split at h1; swap; · cases h1
-        rename_i hC; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hC; rcases hC with ⟨⟨hBnd, hAllow⟩, hTy⟩; cases h1
-        have hMa : envGet env addrVar = .int .w64 (ab 0 + BitVec.ofNat 64 off) := envRel_get? hEnv hA
-        have hMv := envRel_get? hEnv hV; let v := envGet env valVar; let enc := Val.encodeLE w v
-        have hEncLen : enc.length = w.bytes := Val.encodeLE_length w v
-        let stack' := ProofLib.Core.V5.updateBytes stack off enc
-        have hWr := ProofLib.Core.V5.BufCell.write_init_at (ab 0) stack off w v (by rw [hStk.1]; decide) (by rw [hStk.1]; exact hBnd)
-        have hStk' : GStackMatches st0 st1 (ab 0) rcBase c (gStackUpdate off w gv gstk) stack' := by
-          refine ⟨by rw [updateBytes_length_eq stack off enc (by rw [hStk.1, hEncLen]; exact hBnd), hStk.1], fun p hp => ?_⟩
-          simp only [gStackUpdate, List.mem_cons, List.mem_filter] at hp
-          rcases hp with rfl | ⟨hpMem, hpDisj⟩
-          · exact ⟨hBnd, v, hMv, GVal.memWTy_sound hTy hMv, by simpa [stack', enc, hEncLen] using updateBytes_slice_eq' stack off enc (by rw [hStk.1, hEncLen]; exact hBnd)⟩
-          · rcases hStk.2 p hpMem with ⟨hpBnd, pv, hPv, hPTy, hPSl⟩
-            exact ⟨hpBnd, pv, hPv, hPTy, by rw [updateBytes_slice_disjoint' stack off p.1 p.2.1.bytes enc (by rw [hStk.1, hEncLen]; exact hBnd) (by rw [hEncLen]; exact disjointRange_symm hpDisj), hPSl]⟩
-        simp only [List.map_cons, evalPromotedOps, show (envGet env addrVar).as64 = ab 0 + BitVec.ofNat 64 off by rw [hMa]]
-        exact ProofLib.Core.V5.BufFuncMReaches.store_at (idx := 0) rfl hWr (hRec hEnv hStk' fun env'' stack'' hE'' hS'' hP'' =>
-          hCont env'' stack'' hE'' hS'' fun lo n hAll => by rw [hP'' lo n hAll, updateBytes_slice_disjoint' stack off lo n enc (by rw [hStk.1, hEncLen]; exact hBnd) (by rw [hEncLen]; exact hAll off w.bytes hAllow)])
+        rename_i hWBool
+        have hW : w = .w64 ∨ w = .w128 := by
+          simp only [Bool.or_eq_true, MlKemV5SymEngine.memWBeq_eq_beq, beq_iff_eq] at hWBool; exact hWBool
+        cases hA : fe.get? addrVar with
+        | none => rw [hA] at h1; cases h1
+        | some gAddr =>
+          rw [hA] at h1
+          cases hV : fe.get? valVar with
+          | none => rw [hV] at h1; cases gAddr <;> cases h1
+          | some gv =>
+            rw [hV] at h1; cases gAddr <;> try cases h1
+            rename_i off; dsimp only at h1
+            split at h1; swap; · cases h1
+            rename_i hC
+            simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land7_eq_mod8] at hC
+            rcases hC with ⟨⟨⟨hMod, hBnd⟩, hAllow⟩, hTyBool⟩
+            have hTy : gv.memWTy = some w := optMemWBeq_eq_true hTyBool
+            have hForce : MlKemV5RejKeccak.forceTrie (gStackTrieUpdate off w gv gt) (fun gt' => some (fe, gt')) = some (fe, gStackTrieUpdate off w gv gt) := by
+              cases gStackTrieUpdate off w gv gt <;> rfl
+            rw [hForce] at h1; cases h1
+            have hMa : envGet env addrVar = .int .w64 (ab 0 + BitVec.ofNat 64 off) := gFastEnvMatches_get? hEnv hA
+            have hMv := gFastEnvMatches_get? hEnv hV; let v := envGet env valVar; let enc := Val.encodeLE w v
+            have hEncLen : enc.length = w.bytes := Val.encodeLE_length w v
+            have hBnd' : off + w.bytes ≤ 25440 := by simpa [Nat.add_eq] using hBnd
+            have hWr := ProofLib.Core.V5.BufCell.write_init_at (ab 0) stack off w v (by rw [hStk.1]; decide) (by rw [hStk.1]; exact hBnd')
+            have hStk' := gStackTrieMatches_update hStk hMod hW hBnd' hMv (GVal.memWTy_sound hTy hMv)
+            simp only [List.map_cons, evalPromotedOps, show (envGet env addrVar).as64 = ab 0 + BitVec.ofNat 64 off by rw [hMa]]
+            exact ProofLib.Core.V5.BufFuncMReaches.store_at (idx := 0) rfl hWr (hRec hEnv hStk' fun env'' stack'' hE'' hS'' hP'' =>
+              hCont env'' stack'' hE'' hS'' fun lo n hAll => by rw [hP'' lo n hAll, updateBytes_slice_disjoint' stack off lo n enc (by rw [hStk.1, hEncLen]; exact hBnd') (by rw [hEncLen]; exact hAll off w.bytes hAllow)])
       | isaRaw id argVars =>
         dsimp only [stepGlueOp] at h1
         by_cases h118 : id = 0x0118
-        · subst h118; simp only [beq_self_eq_true, ↓reduceIte] at h1; rcases argVars with _ | ⟨a, _ | _⟩ <;> try cases h1
-          cases ha : genv[a]? with
+        · subst h118; simp only [show Nat.beq 0x0118 0x0118 = true from rfl, ↓reduceIte] at h1; rcases argVars with _ | ⟨a, _ | _⟩ <;> try cases h1
+          cases ha : fe.get? a with
           | none => simp [ha] at h1
           | some ga =>
             simp only [ha] at h1; split at h1; swap; · cases h1
-            rename_i hTy; simp only [beq_iff_eq] at hTy; cases h1
-            have hV128 := GVal.memWTy_sound hTy (envRel_get? hEnv ha)
+            rename_i hTyBool; have hTy := optMemWBeq_eq_true hTyBool; cases h1
+            have hV128 := GVal.memWTy_sound hTy (gFastEnvMatches_get? hEnv ha)
             cases hv : envGet env a with
-            | v128 x => simp only [List.map_cons, evalPromotedOps]; refine ProofLib.Arm64.V5.buf_step_isaRaw_preserveLow64 (env := env) (argVars := [a]) (v := x) (by simp only [envGetList, List.map, hv]) fun x' _ => hRec ⟨⟨x', rfl⟩, hEnv⟩ hStk hCont
+            | v128 x => simp only [List.map_cons, evalPromotedOps]; refine ProofLib.Arm64.V5.buf_step_isaRaw_preserveLow64 (env := env) (argVars := [a]) (v := x) (by simp only [envGetList, List.map, hv]) fun x' _ => hRec (gFastEnvMatches_push hEnv ⟨x', rfl⟩) hStk hCont
             | int _ _ | bool _ => rw [hv] at hV128; cases hV128
-        · simp only [show (id == 0x0118) = false from beq_false_of_ne h118, Bool.false_eq_true, ↓reduceIte, bind, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h1
-          rcases h1 with ⟨gargs, hMap, gv, hR, hEq⟩; cases hEq
-          rcases stepGlueRawDetVal_sound hSide hR (envRel_mapM hEnv hMap) with ⟨outV, ⟨_, _, _, hTab, hDet⟩, hMo⟩
-          simp only [List.map_cons, evalPromotedOps]
-          exact ProofLib.Core.V5.BufFuncMReaches.isaRaw_det1 (raw := arm64BufRawSem) hTab (fun outs' ⟨cfg, hRel⟩ => hDet cfg outs' hRel) (hRec ⟨hMo, hEnv⟩ hStk hCont)
+        · simp only [show Nat.beq id 0x0118 = false from MlKemV5SymEngine.nat_beq_false h118, Bool.false_eq_true, ↓reduceIte] at h1
+          cases hMap : fastEnvMapArgs fe argVars with
+          | none => rw [hMap] at h1; cases h1
+          | some gargs =>
+            rw [hMap] at h1; dsimp only at h1
+            cases hR : stepGlueRawDetVal initMode id gargs with
+            | none => rw [hR] at h1; cases h1
+            | some gv =>
+              rw [hR] at h1; cases h1
+              rcases stepGlueRawDetVal_sound hSide hR (gFastEnvMatches_mapArgs hEnv hMap) with ⟨outV, ⟨_, _, _, hTab, hDet⟩, hMo⟩
+              simp only [List.map_cons, evalPromotedOps]
+              exact ProofLib.Core.V5.BufFuncMReaches.isaRaw_det1 (raw := arm64BufRawSem) hTab (fun outs' ⟨cfg, hRel⟩ => hDet cfg outs' hRel) (hRec (gFastEnvMatches_push hEnv hMo) hStk hCont)
       | _ => simp [stepGlueOp] at h1
 
 private theorem wpFuncM_of_stepGlueOps_kyberKg {α : Type}
@@ -2737,11 +3175,11 @@ private theorem wpFuncM_of_stepGlueOps_kyberKg {α : Type}
     {mTail : BufMem} {regs : RegEnv} {k : List Val → RegEnv → ProofLib.Core.V5.FuncM α}
     {F : SepProp} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c)
-    {ops : List Op} {rest : List PromotedOp} {genv genv' : List GVal} {env : List Val}
-    {gstk gstk' : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
-    (hStep : stepGlueOps allow initMode ops genv gstk = some (genv', gstk'))
-    (hEnv : gEnvMatches st0 st1 (ab 0) rcBase c genv env) (hStk : GStackMatches st0 st1 (ab 0) rcBase c gstk stack)
-    (hCont : ∀ env' stack', gEnvMatches st0 st1 (ab 0) rcBase c genv' env' → GStackMatches st0 st1 (ab 0) rcBase c gstk' stack' →
+    {ops : List Op} {rest : List PromotedOp} {fe fe' : MlKemV5SymEngine.FastEnv GVal} {env : List Val}
+    {gt gt' : GStackTrie} {stack : List (BitVec 8)}
+    (hStep : stepGlueOps allow initMode ops fe gt = some (fe', gt'))
+    (hEnv : gFastEnvMatches st0 st1 (ab 0) rcBase c fe env) (hStk : GStackTrieMatches st0 st1 (ab 0) rcBase c gt stack)
+    (hCont : ∀ env' stack', gFastEnvMatches st0 st1 (ab 0) rcBase c fe' env' → GStackTrieMatches st0 st1 (ab 0) rcBase c gt' stack' →
       (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n) →
       (interpBufMem arm64V4Arch.logic (.init (ab 0) .full stack' :: mTail) ∗ F) ⊢
         wpFuncM arm64V4Arch envCtx cfg onExit post tailPost (evalPromotedOps envCtx.symAddr ab cfg.tlsBase rest env' regs k)) :
@@ -2750,29 +3188,39 @@ private theorem wpFuncM_of_stepGlueOps_kyberKg {α : Type}
   rw [MlKemV5BufSim.evalPromotedOps_append_bind, ProofLib.Core.V5.wpFuncM_bind arm64V4Arch envCtx cfg onExit post tailPost]
   refine ProofLib.Core.V5.wpFuncM_of_bufFuncMReaches (A := arm64V4Arch) (envCtx := envCtx) (cfg := cfg) (onExit := onExit) (tailPost := tailPost) (raw := arm64BufRawSem)
     (Q := fun p m' => ∃ env' stack', m' = .init (ab 0) .full stack' :: mTail ∧ p = (env', regs) ∧
-      gEnvMatches st0 st1 (ab 0) rcBase c genv' env' ∧ GStackMatches st0 st1 (ab 0) rcBase c gstk' stack' ∧
+      gFastEnvMatches st0 st1 (ab 0) rcBase c fe' env' ∧ GStackTrieMatches st0 st1 (ab 0) rcBase c gt' stack' ∧
       (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n)) (F := F)
     (bufFuncMReaches_of_stepGlueOps hSide hStep hEnv hStk (fun env' stack' hE' hS' hP' => ProofLib.Core.V5.BufFuncMReaches.ret ⟨env', stack', rfl, rfl, hE', hS', hP'⟩))
     (by rintro ⟨env', regs'⟩ m' ⟨_, stack', rfl, hEq, hE', hS', hP'⟩; cases hEq; exact hCont env' stack' hE' hS' hP')
 
-/-- Step a single `.br` glue block or chain via `stepGlueOps`. -/
-private def stepGlueBlock (allow : Nat → Nat → Bool) (initMode : Bool)
-    (bid : BlockId) (inArgs : List GVal) (inStk : List (Nat × MemW × GVal)) :
-    Option (BlockId × List GVal × List (Nat × MemW × GVal)) :=
-  let blk := kgBlk bid
-  stepGlueOps allow initMode blk.ops inArgs.reverse inStk >>= fun (genv', gstk') =>
-  match blk.term with
-  | .br nextBlk argVars => (argVars.mapM (fun i => genv'[i]?)).map fun outArgs => (nextBlk, outArgs, gstk')
-  | _ => none
+/-- Step a single `.br` glue block or chain via `stepGlueOps` (O(log N) `IdxTree` + `FastEnv` + `NatTrie`). -/
+private def stepGlueBlock (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (allow : Nat → Nat → Bool) (initMode : Bool)
+    (bid : BlockId) (inArgs : List GVal) (inStk : GStackTrie) :
+    Option (BlockId × List GVal × GStackTrie) :=
+  match blkTree.get? bid with
+  | none => none
+  | some blk =>
+      match stepGlueOps allow initMode blk.ops (MlKemV5SymEngine.FastEnv.ofArgs inArgs) inStk with
+      | none => none
+      | some (fe', gt') =>
+          match blk.term with
+          | .br nextBlk argVars =>
+              match fastEnvMapArgs fe' argVars with
+              | none => none
+              | some outArgs => some (nextBlk, outArgs, gt')
+          | _ => none
 
-private def stepGlueChainTo (allow : Nat → Nat → Bool) (initMode : Bool) :
-    List BlockId → BlockId → List GVal → List (Nat × MemW × GVal) → Option (List GVal × List (Nat × MemW × GVal))
+private def stepGlueChainTo (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (allow : Nat → Nat → Bool) (initMode : Bool) :
+    List BlockId → BlockId → List GVal → GStackTrie → Option (List GVal × GStackTrie)
   | [], _, _, _ => none
   | [b], expectNext, inArgs, inStk =>
-      stepGlueBlock allow initMode b inArgs inStk >>= fun (nb, oa, os) => if nb == expectNext then some (oa, os) else none
+      match stepGlueBlock blkTree allow initMode b inArgs inStk with
+      | some (nb, oa, os) => if Nat.beq nb expectNext then some (oa, os) else none
+      | none => none
   | b :: b2 :: rest, expectNext, inArgs, inStk =>
-      stepGlueBlock allow initMode b inArgs inStk >>= fun (nb, oa, os) =>
-        if nb == b2 then stepGlueChainTo allow initMode (b2 :: rest) expectNext oa os else none
+      match stepGlueBlock blkTree allow initMode b inArgs inStk with
+      | some (nb, oa, os) => if Nat.beq nb b2 then stepGlueChainTo blkTree allow initMode (b2 :: rest) expectNext oa os else none
+      | none => none
 
 private theorem bufReaches_of_stepGlueBlock
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -2780,22 +3228,34 @@ private theorem bufReaches_of_stepGlueBlock
     {st0 st1 : Nat → KeccakState} {rcBase : BitVec 64} {c : Nat} {mTail : BufMem} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c)
     {bid nextBlk : BlockId} {inArgs outArgs : List GVal} {args : List Val}
-    {inStk outStk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
-    (hBlk : mlkemV5KyberKg_l1.blocks[bid]? = some (kgBlk bid))
-    (hStep : stepGlueBlock allow initMode bid inArgs inStk = some (nextBlk, outArgs, outStk))
-    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c inArgs args) (hStk : GStackMatches st0 st1 (ab 0) rcBase c inStk stack)
-    (hNext : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackMatches st0 st1 (ab 0) rcBase c outStk stack' →
+    {inStk outStk : GStackTrie} {stack : List (BitVec 8)}
+    (hStep : stepGlueBlock (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode bid inArgs inStk = some (nextBlk, outArgs, outStk))
+    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c inArgs args) (hStk : GStackTrieMatches st0 st1 (ab 0) rcBase c inStk stack)
+    (hNext : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackTrieMatches st0 st1 (ab 0) rcBase c outStk stack' →
       (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n) →
       BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop nextBlk args' rs (.init (ab 0) .full stack' :: mTail) arm64BufRawSem) :
     BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop bid args rs (.init (ab 0) .full stack :: mTail) arm64BufRawSem := by
-  simp only [stepGlueBlock, bind, Option.bind_eq_some_iff] at hStep; rcases hStep with ⟨⟨genv', gstk'⟩, hOps, hT⟩
-  cases hTerm : (kgBlk bid).term with
-  | br nb argVars =>
-    rw [hTerm] at hT; simp only [Option.map_eq_some_iff] at hT; rcases hT with ⟨oa, hMap, hEq⟩; cases hEq
-    refine ProofLib.Core.V5.BufReaches.step_blk_eq hBlk (ops := (kgBlk bid).ops.map .orig) (by simp only [promoteBlock, Mem2RegPlan.empty, promoteOps_nil_fields]) ?_
-    refine bufFuncMReaches_of_stepGlueOps hSide hOps (envRel_reverse hArgs) hStk fun env' stack' hE' hS' hP' => ?_
-    simp only [evalPromotedTerm, hTerm]; exact ProofLib.Core.V5.BufFuncMReaches.ret (hNext _ stack' (envRel_mapM hE' hMap) hS' hP')
-  | _ => rw [hTerm] at hT; cases hT
+  dsimp only [stepGlueBlock] at hStep
+  rw [MlKemV5SymEngine.get?_idxTreeOfList] at hStep
+  cases hBlk : mlkemV5KyberKg_l1.blocks[bid]? with
+  | none => rw [hBlk] at hStep; cases hStep
+  | some blk =>
+    rw [hBlk] at hStep; dsimp only at hStep
+    cases hOps : stepGlueOps allow initMode blk.ops (MlKemV5SymEngine.FastEnv.ofArgs inArgs) inStk with
+    | none => rw [hOps] at hStep; cases hStep
+    | some p =>
+      rcases p with ⟨fe', gt'⟩; rw [hOps] at hStep; dsimp only at hStep
+      cases hTerm : blk.term with
+      | br nb argVars =>
+        rw [hTerm] at hStep; dsimp only at hStep
+        cases hMap : fastEnvMapArgs fe' argVars with
+        | none => rw [hMap] at hStep; cases hStep
+        | some oa =>
+          rw [hMap] at hStep; cases hStep
+          refine ProofLib.Core.V5.BufReaches.step_blk_eq hBlk (ops := blk.ops.map .orig) (by simp only [promoteBlock, Mem2RegPlan.empty, promoteOps_nil_fields]) ?_
+          refine bufFuncMReaches_of_stepGlueOps hSide hOps (gFastEnvMatches_ofArgs hArgs) hStk fun env' stack' hE' hS' hP' => ?_
+          simp only [evalPromotedTerm, hTerm]; exact ProofLib.Core.V5.BufFuncMReaches.ret (hNext _ stack' (gFastEnvMatches_mapArgs hE' hMap) hS' hP')
+      | _ => rw [hTerm] at hStep; cases hStep
 
 private theorem bufReaches_of_stepGlueChainTo
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -2803,84 +3263,62 @@ private theorem bufReaches_of_stepGlueChainTo
     {st0 st1 : Nat → KeccakState} {rcBase : BitVec 64} {c : Nat} {mTail : BufMem} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c) :
     ∀ {bids : List BlockId} {b0 nextBlk : BlockId} {inArgs outArgs : List GVal} {args : List Val}
-      {inStk outStk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)},
-      bids.head? = some b0 → (∀ b ∈ bids, mlkemV5KyberKg_l1.blocks[b]? = some (kgBlk b)) →
-      stepGlueChainTo allow initMode bids nextBlk inArgs inStk = some (outArgs, outStk) →
-      gEnvMatches st0 st1 (ab 0) rcBase c inArgs args → GStackMatches st0 st1 (ab 0) rcBase c inStk stack →
-      (∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackMatches st0 st1 (ab 0) rcBase c outStk stack' →
+      {inStk outStk : GStackTrie} {stack : List (BitVec 8)},
+      bids.head? = some b0 →
+      stepGlueChainTo (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode bids nextBlk inArgs inStk = some (outArgs, outStk) →
+      gEnvMatches st0 st1 (ab 0) rcBase c inArgs args → GStackTrieMatches st0 st1 (ab 0) rcBase c inStk stack →
+      (∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackTrieMatches st0 st1 (ab 0) rcBase c outStk stack' →
         (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n) →
         BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop nextBlk args' rs (.init (ab 0) .full stack' :: mTail) arm64BufRawSem) →
       BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop b0 args rs (.init (ab 0) .full stack :: mTail) arm64BufRawSem := by
   intro bids; induction bids with
   | nil => intro _ _ _ _ _ _ _ _ hHd; cases hHd
   | cons b tl ih =>
-    intro b0 nextBlk inArgs outArgs args inStk outStk stack hHd hBlks hCh hArgs hStk hNext; cases hHd
+    intro b0 nextBlk inArgs outArgs args inStk outStk stack hHd hCh hArgs hStk hNext; cases hHd
     cases tl with
     | nil =>
-      simp only [stepGlueChainTo, bind, Option.bind_eq_some_iff] at hCh; rcases hCh with ⟨⟨nb, oa, os⟩, hB, hIf⟩
-      split at hIf; swap; · cases hIf
-      rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq; cases hIf
-      exact bufReaches_of_stepGlueBlock hSide (hBlks b (by simp)) hB hArgs hStk hNext
+      dsimp only [stepGlueChainTo] at hCh
+      cases hB : stepGlueBlock (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode b inArgs inStk with
+      | none => rw [hB] at hCh; cases hCh
+      | some p =>
+        rcases p with ⟨nb, oa, os⟩; rw [hB] at hCh; dsimp only at hCh; split at hCh; swap; · cases hCh
+        rename_i hEq; rw [Nat.beq_eq] at hEq; subst hEq; cases hCh
+        exact bufReaches_of_stepGlueBlock hSide hB hArgs hStk hNext
     | cons b2 rest =>
-      simp only [stepGlueChainTo, bind, Option.bind_eq_some_iff] at hCh; rcases hCh with ⟨⟨nb, midArgs, midStk⟩, hB, hIf⟩
-      split at hIf; swap; · cases hIf
-      rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq
-      refine bufReaches_of_stepGlueBlock hSide (hBlks b (by simp)) hB hArgs hStk fun args1 stack1 hA1 hS1 hP1 => ?_
-      exact ih rfl (fun x hx => hBlks x (List.mem_cons_of_mem _ hx)) hIf hA1 hS1
-        (fun args2 stack2 hA2 hS2 hP2 => hNext args2 stack2 hA2 hS2 fun lo n hD => by rw [hP2 lo n hD, hP1 lo n hD])
-
-private theorem gStackMatches_filter_disjoint {st0 st1 ab0 rcBase c}
-    {gstk : List (Nat × MemW × GVal)} {stack stack' : List (BitVec 8)} {dst len : Nat}
-    (hStk : GStackMatches st0 st1 ab0 rcBase c gstk stack) (hLen' : stack'.length = 25440)
-    (hPres : ∀ lo n, MlKemV5BufSim.disjointRange lo n dst len = true → (stack'.drop lo).take n = (stack.drop lo).take n) :
-    GStackMatches st0 st1 ab0 rcBase c
-      (gstk.filter fun p => MlKemV5BufSim.disjointRange p.1 p.2.1.bytes dst len) stack' := by
-  refine ⟨hLen', fun p hp => ?_⟩
-  simp only [List.mem_filter] at hp
-  rcases hStk.2 p hp.1 with ⟨hBnd, v, hMv, hTy, hSl⟩
-  exact ⟨hBnd, v, hMv, hTy, by rw [hPres p.1 p.2.1.bytes hp.2, hSl]⟩
-
-private theorem gStackMatches_after_keccak {st0 st1 ab0 rcBase c}
-    {m : KeccakLoopMeta} {outTag : Nat} {gstk : List (Nat × MemW × GVal)} {stack stack' : List (BitVec 8)}
-    (hStk : GStackMatches st0 st1 ab0 rcBase c gstk stack)
-    (hExitSp : KSpillsMatch (st0 outTag) (st1 outTag) m.exitSpills stack')
-    (hPres : ∀ lo n, (m.writtenOffs.all fun w => MlKemV5BufSim.disjointRange lo n w 16) = true →
-      (stack'.drop lo).take n = (stack.drop lo).take n) :
-    GStackMatches st0 st1 ab0 rcBase c
-      ((m.exitSpills.map fun (off, k) => (off, MemW.w128, GVal.lane outTag k)) ++
-        gstk.filter fun p => m.writtenOffs.all fun w => MlKemV5BufSim.disjointRange p.1 p.2.1.bytes w 16)
-      stack' := by
-  refine ⟨hExitSp.1, fun p hp => ?_⟩
-  simp only [List.mem_append, List.mem_map, List.mem_filter] at hp
-  rcases hp with ⟨q, hq, rfl⟩ | ⟨hpMem, hpDisj⟩
-  · rcases hExitSp.2 q hq with ⟨hBnd, hSl⟩
-    exact ⟨hBnd, .v128 (dualLane (st0 outTag) (st1 outTag) q.2), rfl, rfl, hSl⟩
-  · rcases hStk.2 p hpMem with ⟨hBnd, v, hMv, hTy, hSl⟩
-    exact ⟨hBnd, v, hMv, hTy, by rw [hPres p.1 p.2.1.bytes hpDisj, hSl]⟩
+      dsimp only [stepGlueChainTo] at hCh
+      cases hB : stepGlueBlock (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode b inArgs inStk with
+      | none => rw [hB] at hCh; cases hCh
+      | some p =>
+        rcases p with ⟨nb, midArgs, midStk⟩; rw [hB] at hCh; dsimp only at hCh; split at hCh; swap; · cases hCh
+        rename_i hEq; rw [Nat.beq_eq] at hEq; subst hEq
+        refine bufReaches_of_stepGlueBlock hSide hB hArgs hStk fun args1 stack1 hA1 hS1 hP1 => ?_
+        exact ih rfl hCh hA1 hS1
+          (fun args2 stack2 hA2 hS2 hP2 => hNext args2 stack2 hA2 hS2 fun lo n hD => by rw [hP2 lo n hD, hP1 lo n hD])
 
 private def gValMatchesKArg (inTag : Nat) (initMode : Bool) (carries : List GVal)
     (gv : GVal) (sp : KArgSpec) : Bool :=
   match sp with
-  | .rcPtr => gv == .rcPtr
-  | .rcOff => gv == .const64 0#64
-  | .carry i => gv != .dead128 && carries[i]? == some gv
+  | .rcPtr => gValBeq gv .rcPtr
+  | .rcOff => gValBeq gv (.const64 0#64)
+  | .carry i => !gValBeq gv .dead128 && optGValBeq carries[i]? (some gv)
   | .lane k =>
-      if gv == .lane inTag k then true
+      if gValBeq gv (.lane inTag k) then true
       else if initMode then
-        (k < 4 && gv == .lane 0 k) || (k == 20 && gv == .lane 0 20) || (5 ≤ k && k ≠ 20 && gv == .const128 0#128)
+        (Nat.blt k 4 && gValBeq gv (.lane 0 k)) || (Nat.beq k 20 && gValBeq gv (.lane 0 20)) ||
+        (Nat.ble 5 k && !Nat.beq k 20 && gValBeq gv (.const128 0#128))
       else false
 
 private def gCheckKEntry (inTag : Nat) (initMode : Bool) (m : KeccakLoopMeta)
-    (gargs : List GVal) (gstk : List (Nat × MemW × GVal)) (carries : List GVal) : Bool :=
-  gargs.length == m.hdrArgs.length &&
+    (gargs : List GVal) (gt : GStackTrie) (carries : List GVal) : Bool :=
+  Nat.beq gargs.length m.hdrArgs.length &&
   (gargs.zip m.hdrArgs).all (fun (gv, sp) => gValMatchesKArg inTag initMode carries gv sp) &&
-  m.inSpills.all (fun (off, k) => gStackLookup off .w128 gstk == some (.lane inTag k))
+  m.inSpills.all (fun (off, k) => optGValBeq (gStackTrieLookup off .w128 gt) (some (.lane inTag k)))
 
 private def gExtractCarries (m : KeccakLoopMeta) (gargs : List GVal) : List GVal :=
   let pairs := (gargs.zip m.hdrArgs).filterMap fun (gv, sp) =>
     match sp with | .carry i => some (i, gv) | _ => none
   let maxI := pairs.foldl (fun acc p => max acc (p.1 + 1)) 0
-  (List.range maxI).map fun i => (pairs.find? (fun p => p.1 == i)).map Prod.snd |>.getD .dead128
+  (List.range maxI).map fun i => (pairs.find? (fun p => Nat.beq p.1 i)).map Prod.snd |>.getD .dead128
 
 private def gKExitArgs (outTag : Nat) (m : KeccakLoopMeta) (carries : List GVal) : List GVal :=
   m.exitArgs.map fun
@@ -2889,31 +3327,30 @@ private def gKExitArgs (outTag : Nat) (m : KeccakLoopMeta) (carries : List GVal)
     | .rcOff => .const64 192#64
     | .lane k => .lane outTag k
 
-private def gKExitStk (outTag : Nat) (m : KeccakLoopMeta) (gstk : List (Nat × MemW × GVal)) :
-    List (Nat × MemW × GVal) :=
-  (m.exitSpills.map fun (off, k) => (off, MemW.w128, GVal.lane outTag k)) ++
-    gstk.filter fun p => m.writtenOffs.all fun w => MlKemV5BufSim.disjointRange p.1 p.2.1.bytes w 16
+private def gKExitStk (outTag : Nat) (m : KeccakLoopMeta) (gt : GStackTrie) : GStackTrie :=
+  gStackTrieInsertExitSpills outTag (gStackTrieClearMany gt m.writtenOffs) m.exitSpills
 
 private def stepKMeta (inTag outTag : Nat) (initMode : Bool) (m : KeccakLoopMeta)
-    (gargs : List GVal) (gstk : List (Nat × MemW × GVal)) :
-    Option (List GVal × List (Nat × MemW × GVal)) :=
+    (gargs : List GVal) (gt : GStackTrie) : Option (List GVal × GStackTrie) :=
   let carries := gExtractCarries m gargs
-  if gCheckKEntry inTag initMode m gargs gstk carries &&
-      m.exitArgs.all (fun sp => match sp with | .carry i => i < carries.length | _ => true) then
-    some (gKExitArgs outTag m carries, gKExitStk outTag m gstk)
+  if gCheckKEntry inTag initMode m gargs gt carries &&
+      m.exitArgs.all (fun sp => match sp with | .carry i => Nat.blt i carries.length | _ => true) &&
+      m.writtenOffs.all (fun w => Nat.beq (Nat.land w 7) 0) &&
+      m.exitSpills.all (fun p => Nat.beq (Nat.land p.1 7) 0) then
+    MlKemV5RejKeccak.forceTrie (gKExitStk outTag m gt) fun gt' => some (gKExitArgs outTag m carries, gt')
   else none
 
 private theorem gCheckKEntry_sound {st0 st1 : Nat → KeccakState} {ab0 rcBase : BitVec 64} {c : Nat}
     {inTag : Nat} {initMode : Bool} {m : KeccakLoopMeta}
-    {gargs : List GVal} {args : List Val} {gstk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)} {carries : List GVal}
+    {gargs : List GVal} {args : List Val} {gt : GStackTrie} {stack : List (BitVec 8)} {carries : List GVal}
     (hInit : initMode = true → (∀ k < 4, dualLane (st0 0) (st1 0) k = dualLane (st0 inTag) (st1 inTag) k) ∧
       dualLane (st0 0) (st1 0) 20 = dualLane (st0 inTag) (st1 inTag) 20 ∧ (∀ k, 5 ≤ k → k ≠ 20 → 0#128 = dualLane (st0 inTag) (st1 inTag) k))
-    (hChk : gCheckKEntry inTag initMode m gargs gstk carries = true)
-    (hArgs : gEnvMatches st0 st1 ab0 rcBase c gargs args) (hStk : GStackMatches st0 st1 ab0 rcBase c gstk stack) :
+    (hChk : gCheckKEntry inTag initMode m gargs gt carries = true)
+    (hArgs : gEnvMatches st0 st1 ab0 rcBase c gargs args) (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack) :
     args = m.hdrArgs.map (KArgSpec.eval (st0 inTag) (st1 inTag) rcBase 0 (carries.map (GVal.eval st0 st1 ab0 rcBase c))) ∧
     KSpillsMatch (st0 inTag) (st1 inTag) m.inSpills stack := by
   let carryVals := carries.map (GVal.eval st0 st1 ab0 rcBase c)
-  simp only [gCheckKEntry, Bool.and_eq_true, beq_iff_eq] at hChk; rcases hChk with ⟨⟨hLen, hAllArgs⟩, hAllSp⟩
+  simp only [gCheckKEntry, Bool.and_eq_true, Nat.beq_eq] at hChk; rcases hChk with ⟨⟨hLen, hAllArgs⟩, hAllSp⟩
   have hArgsEq : ∀ {gl : List GVal} {vl : List Val} {sl : List KArgSpec}, gl.length = sl.length → gEnvMatches st0 st1 ab0 rcBase c gl vl →
       ((gl.zip sl).all fun (gv, sp) => gValMatchesKArg inTag initMode carries gv sp) = true →
       vl = sl.map (KArgSpec.eval (st0 inTag) (st1 inTag) rcBase 0 carryVals) := by
@@ -2926,38 +3363,42 @@ private theorem gCheckKEntry_sound {st0 st1 : Nat → KeccakState} {ab0 rcBase :
       rw [List.map_cons, ih (by simp at hl; omega) hM.2 hAll.2]; congr 1
       have hG := hAll.1; have hMv := hM.1
       cases sp with
-      | rcPtr | rcOff => simp only [gValMatchesKArg, beq_iff_eq] at hG; subst hG; exact hMv
+      | rcPtr | rcOff => have hEq := gValBeq_eq_true hG; subst hEq; exact hMv
       | carry i =>
-        simp only [gValMatchesKArg, Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hG
-        simpa [KArgSpec.eval, carryVals, List.getD_eq_getElem?_getD, List.getElem?_map, hG.2] using GVal.matches_eq_eval hG.1 hMv
+        simp only [gValMatchesKArg, Bool.and_eq_true, Bool.not_eq_true'] at hG
+        have hNd : g ≠ .dead128 := fun h => by subst h; cases hG.1
+        have hCi := optGValBeq_eq_true hG.2
+        simpa [KArgSpec.eval, carryVals, List.getD_eq_getElem?_getD, List.getElem?_map, hCi] using GVal.matches_eq_eval hNd hMv
       | lane k =>
         dsimp only [gValMatchesKArg] at hG; split at hG
-        · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq; exact hMv
+        · rename_i hEq; have hEq' := gValBeq_eq_true hEq; subst hEq'; exact hMv
         · split at hG; swap; · cases hG
           rename_i hIm; rcases hInit hIm with ⟨hRho, hL20, hZ⟩
-          simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hG
-          rcases hG with (⟨hk4, rfl⟩ | ⟨rfl, rfl⟩) | ⟨⟨h5, hne⟩, rfl⟩ <;> dsimp only [GVal.Matches, GVal.eval] at hMv
-          · rw [hMv, hRho k hk4]; rfl
-          · rw [hMv, hL20]; rfl
-          · rw [hMv, hZ k h5 hne]; rfl
+          simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq, Nat.ble_eq, Nat.beq_eq] at hG
+          rcases hG with (⟨hk4, hG0⟩ | ⟨rfl, hG20⟩) | ⟨⟨h5, hne⟩, hGZ⟩
+          · have hEq := gValBeq_eq_true hG0; subst hEq; dsimp only [GVal.Matches, GVal.eval] at hMv; rw [hMv, hRho k hk4]; rfl
+          · have hEq := gValBeq_eq_true hG20; subst hEq; dsimp only [GVal.Matches, GVal.eval] at hMv; rw [hMv, hL20]; rfl
+          · have hEq := gValBeq_eq_true hGZ; subst hEq; dsimp only [GVal.Matches, GVal.eval] at hMv
+            have hne' : k ≠ 20 := fun h => by subst h; cases hne
+            rw [hMv, hZ k h5 hne']; rfl
   refine ⟨hArgsEq hLen hArgs hAllArgs, ⟨hStk.1, fun p hp => ?_⟩⟩
-  have hLk := List.all_eq_true.mp hAllSp p hp; simp only [beq_iff_eq] at hLk
-  rcases hStk.2 (p.1, .w128, .lane inTag p.2) (gStackLookup_mem hLk) with ⟨hBnd, v, hMv, _, hSl⟩
+  have hLk := optGValBeq_eq_true (List.all_eq_true.mp hAllSp p hp)
+  rcases gStackTrieLookup_sound hStk hLk with ⟨hBnd, v, hMv, _, hSl⟩
   dsimp only [GVal.Matches, GVal.eval] at hMv; rw [hMv] at hSl; exact ⟨hBnd, hSl⟩
 
 private theorem gEnvMatches_kExitArgs {st0 st1 : Nat → KeccakState} {ab0 rcBase : BitVec 64} {c outTag : Nat}
     {m : KeccakLoopMeta} {carries : List GVal}
-    (hNoOob : m.exitArgs.all (fun sp => match sp with | .carry i => i < carries.length | _ => true) = true) :
+    (hNoOob : m.exitArgs.all (fun sp => match sp with | .carry i => Nat.blt i carries.length | _ => true) = true) :
     gEnvMatches st0 st1 ab0 rcBase c (gKExitArgs outTag m carries)
       (m.exitArgs.map (KArgSpec.eval (st0 outTag) (st1 outTag) rcBase 24 (carries.map (GVal.eval st0 st1 ab0 rcBase c)))) := by
-  have aux : ∀ l : List KArgSpec, l.all (fun sp => match sp with | .carry i => i < carries.length | _ => true) = true →
+  have aux : ∀ l : List KArgSpec, l.all (fun sp => match sp with | .carry i => Nat.blt i carries.length | _ => true) = true →
       gEnvMatches st0 st1 ab0 rcBase c (l.map fun sp => match sp with | .carry i => carries.getD i .dead128 | .rcPtr => .rcPtr | .rcOff => .const64 192#64 | .lane k => .lane outTag k)
         (l.map (KArgSpec.eval (st0 outTag) (st1 outTag) rcBase 24 (carries.map (GVal.eval st0 st1 ab0 rcBase c)))) := by
     intro l; induction l with | nil => intro _; trivial | cons sp sps ih =>
       intro hAll; simp only [List.all_cons, Bool.and_eq_true] at hAll; refine ⟨?_, ih hAll.2⟩
       cases sp with
       | carry i =>
-        have hi : i < carries.length := by simpa using hAll.1
+        have hi : i < carries.length := Nat.blt_eq.mp hAll.1
         simp only [KArgSpec.eval, List.getD_eq_getElem?_getD, List.getElem?_map]
         cases hq : carries[i]? with | none => exact False.elim (by have := List.getElem?_eq_none_iff.mp hq; omega) | some gv => simpa using GVal.matches_eval st0 st1 ab0 rcBase c gv
       | rcPtr | rcOff | lane _ => rfl
@@ -2966,22 +3407,32 @@ private theorem gEnvMatches_kExitArgs {st0 st1 : Nat → KeccakState} {ab0 rcBas
 private theorem bufReaches_of_stepKMeta {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
     {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv} {st0 st1 : Nat → KeccakState} {rcBase : BitVec 64} {c : Nat} {mTail : BufMem}
     {inTag outTag : Nat} {initMode : Bool} {m : KeccakLoopMeta} {gargs outArgs : List GVal} {args : List Val}
-    {gstk outStk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
+    {gt outGt : GStackTrie} {stack : List (BitVec 8)}
     (hOut0 : st0 outTag = keccakF1600 (st0 inTag)) (hOut1 : st1 outTag = keccakF1600 (st1 inTag))
     (hInit : initMode = true → (∀ k < 4, dualLane (st0 0) (st1 0) k = dualLane (st0 inTag) (st1 inTag) k) ∧
       dualLane (st0 0) (st1 0) 20 = dualLane (st0 inTag) (st1 inTag) 20 ∧ (∀ k, 5 ≤ k → k ≠ 20 → 0#128 = dualLane (st0 inTag) (st1 inTag) k))
     (hRcCell : mTail[0]? = some (BufCell.init rcBase .discarded keccakRcAtom.bytes)) (hKChk : checkKeccakRound m = true)
-    (hStep : stepKMeta inTag outTag initMode m gargs gstk = some (outArgs, outStk))
-    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c gargs args) (hStk : GStackMatches st0 st1 (ab 0) rcBase c gstk stack)
-    (hCont : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackMatches st0 st1 (ab 0) rcBase c outStk stack' →
+    (hStep : stepKMeta inTag outTag initMode m gargs gt = some (outArgs, outGt))
+    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c gargs args) (hStk : GStackTrieMatches st0 st1 (ab 0) rcBase c gt stack)
+    (hCont : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackTrieMatches st0 st1 (ab 0) rcBase c outGt stack' →
       (∀ lo n, (m.writtenOffs.all fun w => MlKemV5BufSim.disjointRange lo n w 16) = true → (stack'.drop lo).take n = (stack.drop lo).take n) →
       BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop m.exitBlk args' rs (.init (ab 0) .full stack' :: mTail) arm64BufRawSem) :
     BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop m.hdr args rs (.init (ab 0) .full stack :: mTail) arm64BufRawSem := by
   dsimp only [stepKMeta] at hStep; split at hStep; swap; · cases hStep
-  rename_i hCond; simp only [Bool.and_eq_true] at hCond; cases hStep
-  rcases gCheckKEntry_sound hInit hCond.1 hArgs hStk with ⟨hArgsEq, hSp0⟩; rw [hArgsEq]
+  rename_i hCond; simp only [Bool.and_eq_true] at hCond
+  have hForce : MlKemV5RejKeccak.forceTrie (gKExitStk outTag m gt) (fun gt' => some (gKExitArgs outTag m (gExtractCarries m gargs), gt')) =
+      some (gKExitArgs outTag m (gExtractCarries m gargs), gKExitStk outTag m gt) := by
+    cases gKExitStk outTag m gt <;> rfl
+  rw [hForce] at hStep; cases hStep
+  rcases hCond with ⟨⟨⟨hEnt, hNoOob⟩, hWrMod⟩, hExMod⟩
+  have hWrMod' : ∀ w ∈ m.writtenOffs, w % 8 = 0 := fun w hw => by
+    have := List.all_eq_true.mp hWrMod w hw; rwa [Nat.beq_eq, nat_land7_eq_mod8] at this
+  have hExMod' : ∀ p ∈ m.exitSpills, p.1 % 8 = 0 := fun p hp => by
+    have := List.all_eq_true.mp hExMod p hp; rwa [Nat.beq_eq, nat_land7_eq_mod8] at this
+  rcases gCheckKEntry_sound hInit hEnt hArgs hStk with ⟨hArgsEq, hSp0⟩; rw [hArgsEq]
   refine keccakLoop_bufReaches m hKChk hRcCell hSp0 fun stack' hExitSp hPres => ?_
-  rw [← hOut0, ← hOut1] at hExitSp ⊢; exact hCont _ stack' (gEnvMatches_kExitArgs hCond.2) (gStackMatches_after_keccak hStk hExitSp hPres) hPres
+  rw [← hOut0, ← hOut1] at hExitSp ⊢
+  exact hCont _ stack' (gEnvMatches_kExitArgs hNoOob) (gStackTrieMatches_after_keccak hStk hWrMod' hExMod' hExitSp hPres) hPres
 
 /-- Prologue stack slots represented as `GVal` entries. -/
 private def kgProlGStk : List (Nat × MemW × GVal) :=
@@ -3020,26 +3471,27 @@ private def kgRefillSt0 (s01_0 s23_0 : KeccakState) : Nat → KeccakState
 private def kgRefillSt1 (s01_1 s23_1 : KeccakState) : Nat → KeccakState
   | 0 => s01_1 | 1 => s23_1 | 2 => keccakF1600 s01_1 | _ => keccakF1600 s23_1
 
-private def checkSqueezeBlockInGStk (base tag : Nat) (is1 : Bool) (gstk : List (Nat × MemW × GVal)) : Bool :=
+private def checkSqueezeBlockInGStk (base tag : Nat) (is1 : Bool) (gt : GStackTrie) : Bool :=
   ((List.range 10).all fun k =>
-    gStackLookup (base + 16 * k) .w128 gstk ==
-      some (if is1 then .zip2 tag (2 * k) (2 * k + 1) else .zip1 tag (2 * k) (2 * k + 1))) &&
-  (gStackLookup (base + 160) .w64 gstk == some (if is1 then .lane1_64 tag 20 else .lane0_64 tag 20))
+    optGValBeq (gStackTrieLookup (base + 16 * k) .w128 gt)
+      (some (if is1 then .zip2 tag (2 * k) (2 * k + 1) else .zip1 tag (2 * k) (2 * k + 1)))) &&
+  optGValBeq (gStackTrieLookup (base + 160) .w64 gt) (some (if is1 then .lane1_64 tag 20 else .lane0_64 tag 20))
 
-private theorem squeezeBlock_of_gStackMatches {st0 st1 : Nat → KeccakState}
+private theorem squeezeBlock_of_gStackTrieMatches {st0 st1 : Nat → KeccakState}
     {ab0 rcBase : BitVec 64} {c base tag : Nat} {is1 : Bool}
-    {gstk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
-    (hChk : checkSqueezeBlockInGStk base tag is1 gstk = true)
-    (hStk : GStackMatches st0 st1 ab0 rcBase c gstk stack) :
+    {gt : GStackTrie} {stack : List (BitVec 8)}
+    (hChk : checkSqueezeBlockInGStk base tag is1 gt = true)
+    (hStk : GStackTrieMatches st0 st1 ab0 rcBase c gt stack) :
     (stack.drop base).take 168 = CryptoGames.SHA3.keccakExtractRate 21 (if is1 then st1 tag else st0 tag) := by
-  simp only [checkSqueezeBlockInGStk, Bool.and_eq_true, beq_iff_eq] at hChk
+  simp only [checkSqueezeBlockInGStk, Bool.and_eq_true] at hChk
   refine keccakExtractRate_21_eq_of_slices (if is1 then st1 tag else st0 tag) (fun k hk => ?_) ?_
-  · have hk' := List.all_eq_true.mp hChk.1 k (List.mem_range.mpr hk); simp only [beq_iff_eq] at hk'
-    rcases hStk.2 _ (gStackLookup_mem hk') with ⟨_, v, hMv, _, hSl⟩
+  · have hk' := optGValBeq_eq_true (List.all_eq_true.mp hChk.1 k (List.mem_range.mpr hk))
+    rcases gStackTrieLookup_sound hStk hk' with ⟨_, v, hMv, _, hSl⟩
     cases is1 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hMv ⊢ <;> dsimp only [GVal.Matches, GVal.eval] at hMv
     · rw [hSl, hMv, encodeLE_w128_zip1_dualLane]
     · rw [hSl, hMv, encodeLE_w128_zip2_dualLane]
-  · rcases hStk.2 _ (gStackLookup_mem hChk.2) with ⟨_, v, hMv, _, hSl⟩
+  · have h2 := optGValBeq_eq_true hChk.2
+    rcases gStackTrieLookup_sound hStk h2 with ⟨_, v, hMv, _, hSl⟩
     cases is1 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hMv ⊢ <;> dsimp only [GVal.Matches, GVal.eval] at hMv
     · rw [hSl, hMv, encodeLE_w64_trunc_dualLane]
     · rw [hSl, hMv, encodeLE_w64_lane1_dualLane]
@@ -3124,44 +3576,58 @@ private theorem brTermOf_eq_some {blk : V4Block} {nb : BlockId} {args : List Var
     (h : brTermOf blk = some (nb, args)) : blk.term = .br nb args := by
   unfold brTermOf at h; cases hT : blk.term <;> rw [hT] at h <;> cases h; rfl
 
-private def stepGlueMemsetBlock (allow : Nat → Nat → Bool) (initMode : Bool)
+private def stepGlueMemsetBlock (blkTree : ProofLib.Arm64.V4.IdxTree V4Block)
+    (allow : Nat → Nat → Bool) (initMode : Bool)
     (bid splitIdx : Nat) (vDst vCh vLen : VarId) (dstOff len : Nat) (expectNext : BlockId)
-    (inArgs : List GVal) (inStk : List (Nat × MemW × GVal)) :
-    Option (List GVal × List (Nat × MemW × GVal)) :=
-  let blk := kgBlk bid
-  stepGlueOps allow initMode (blk.ops.take splitIdx) inArgs.reverse inStk >>= fun (ea, sa) =>
-  optGuard (ea[vDst]? == some (.spPtr dstOff) && ea[vCh]? == some (.const64 0#64) &&
-    ea[vLen]? == some (.const64 (BitVec.ofNat 64 len))) fun _ =>
-  let sm := sa.filter fun p => MlKemV5BufSim.disjointRange p.1 p.2.1.bytes dstOff len
-  stepGlueOps allow initMode (blk.ops.drop (splitIdx + 1)) (.spPtr dstOff :: ea) sm >>= fun (eb, sb) =>
-  brTermOf blk >>= fun (nb, aNext) =>
-  optGuard (nb == expectNext) fun _ =>
-  aNext.mapM (fun i => eb[i]?) >>= fun gNext => some (gNext, sb)
+    (inArgs : List GVal) (inStk : GStackTrie) :
+    Option (List GVal × GStackTrie) :=
+  match blkTree.get? bid with
+  | none => none
+  | some blk =>
+      match stepGlueOps allow initMode (blk.ops.take splitIdx) (MlKemV5SymEngine.FastEnv.ofArgs inArgs) inStk with
+      | none => none
+      | some (ea, sa) =>
+          optGuard (optGValBeq (ea.get? vDst) (some (.spPtr dstOff)) &&
+            optGValBeq (ea.get? vCh) (some (.const64 0#64)) &&
+            optGValBeq (ea.get? vLen) (some (.const64 (BitVec.ofNat 64 len)))) fun _ =>
+          MlKemV5RejKeccak.forceTrie (sa.filterKey fun k => MlKemV5BufSim.disjointRange (8 * k) 16 dstOff len) fun sm =>
+          match stepGlueOps allow initMode (blk.ops.drop (splitIdx + 1)) (ea.push (.spPtr dstOff)) sm with
+          | none => none
+          | some (eb, sb) =>
+              match brTermOf blk with
+              | none => none
+              | some (nb, aNext) =>
+                  optGuard (Nat.beq nb expectNext) fun _ =>
+                  match fastEnvMapArgs eb aNext with
+                  | none => none
+                  | some gNext => some (gNext, sb)
 
-private def initPhaseStep1 : Option (List GVal × List (Nat × MemW × GVal)) :=
-  stepGlueMemsetBlock allowInit true 4 14 8 4 2 2384 2176 5 b4GArgs kgProlGStk >>= fun (g5, s4) =>
+private def initPhaseStep1 (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) :
+    Option (List GVal × GStackTrie) :=
+  stepGlueMemsetBlock blkTree allowInit true 4 14 8 4 2 2384 2176 5 b4GArgs (gStackTrieOfList kgProlGStk) >>= fun (g5, s4) =>
   stepKMeta 0 2 true k0Meta g5 s4 >>= fun (g9, s9) =>
-  stepGlueChainTo allowInit true [9] 10 g9 s9 >>= fun (g10, s10) => stepKMeta 1 3 true k1Meta g10 s10
+  stepGlueChainTo blkTree allowInit true [9] 10 g9 s9 >>= fun (g10, s10) => stepKMeta 1 3 true k1Meta g10 s10
 
-private def initPhaseStep2 (g14 : List GVal) (s14 : List (Nat × MemW × GVal)) :
-    Option (List GVal × List (Nat × MemW × GVal)) :=
-  stepGlueMemsetBlock allowInit true 14 56 33 29 27 22376 712 15 g14 s14 >>= fun (g15, s15) =>
+private def initPhaseStep2 (blkTree : ProofLib.Arm64.V4.IdxTree V4Block)
+    (g14 : List GVal) (s14 : GStackTrie) : Option (List GVal × GStackTrie) :=
+  stepGlueMemsetBlock blkTree allowInit true 14 56 33 29 27 22376 712 15 g14 s14 >>= fun (g15, s15) =>
   stepKMeta 2 4 false k2Meta g15 s15 >>= fun (g19, s19) =>
-  stepGlueChainTo allowInit true [19] 20 g19 s19 >>= fun (g20, s20) =>
+  stepGlueChainTo blkTree allowInit true [19] 20 g19 s19 >>= fun (g20, s20) =>
   stepKMeta 4 5 false k3Meta g20 s20 >>= fun (g24, s24) =>
-  stepGlueChainTo allowInit true [24] 25 g24 s24 >>= fun (g25, s25) =>
+  stepGlueChainTo blkTree allowInit true [24] 25 g24 s24 >>= fun (g25, s25) =>
   stepKMeta 3 6 false k4Meta g25 s25 >>= fun (g29, s29) =>
-  stepGlueChainTo allowInit true [29] 30 g29 s29 >>= fun (g30, s30) =>
+  stepGlueChainTo blkTree allowInit true [29] 30 g29 s29 >>= fun (g30, s30) =>
   stepKMeta 6 7 false k5Meta g30 s30 >>= fun (g34, s34) =>
-  stepGlueChainTo allowInit true [34, 35, 36, 37, 38, 39, 40, 41] 43 g34 s34
+  stepGlueChainTo blkTree allowInit true [34, 35, 36, 37, 38, 39, 40, 41] 43 g34 s34
 
 private def checkInitialPhaseOpt : Option Unit :=
-  initPhaseStep1 >>= fun (g14, s14) =>
-  initPhaseStep2 g14 s14 >>= fun (g43, s43) =>
-  optGuard ((g43 == b43GArgs) &&
-    gStkHasAll (refillCoreSpills 5 7) s43 && gStkHasAll (clamp1ExtraSpills 5 7) s43 &&
-    (gStackLookup 25040 .w128 s43 == some (.const128 0#128)) &&
-    (gStackLookup 25056 .w128 s43 == some (.const128 0#128)) &&
+  let blkTree := MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks
+  initPhaseStep1 blkTree >>= fun (g14, s14) =>
+  initPhaseStep2 blkTree g14 s14 >>= fun (g43, s43) =>
+  optGuard (gValListBeq g43 b43GArgs &&
+    gStackTrieHasAll (refillCoreSpills 5 7) s43 && gStackTrieHasAll (clamp1ExtraSpills 5 7) s43 &&
+    optGValBeq (gStackTrieLookup 25040 .w128 s43) (some (.const128 0#128)) &&
+    optGValBeq (gStackTrieLookup 25056 .w128 s43) (some (.const128 0#128)) &&
     checkSqueezeBlockInGStk 21072 2 false s43 && checkSqueezeBlockInGStk 21240 4 false s43 &&
     checkSqueezeBlockInGStk 21408 5 false s43 && checkSqueezeBlockInGStk 21576 2 true s43 &&
     checkSqueezeBlockInGStk 21744 4 true s43 && checkSqueezeBlockInGStk 21912 5 true s43 &&
@@ -3173,16 +3639,17 @@ set_option maxRecDepth 32768 in
 private theorem checkInitialPhaseOpt_ok : checkInitialPhaseOpt = some () := rfl
 
 private def checkRefillOpt : Option Unit :=
-  stepGlueChainTo allowRefill false [88] 89 b88GArgs (refillCoreSpills 0 1) >>= fun (g89, s89) =>
+  let blkTree := MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks
+  stepGlueChainTo blkTree allowRefill false [88] 89 b88GArgs (gStackTrieOfList (refillCoreSpills 0 1)) >>= fun (g89, s89) =>
   stepKMeta 0 2 false k6Meta g89 s89 >>= fun (g93, s93) =>
-  stepGlueChainTo allowRefill false [93, 94] 95 g93 s93 >>= fun (g95, s95) =>
+  stepGlueChainTo blkTree allowRefill false [93, 94] 95 g93 s93 >>= fun (g95, s95) =>
   stepKMeta 1 3 false k7Meta g95 s95 >>= fun (g99, s99) =>
-  stepGlueChainTo allowRefill false [99, 100] 102 g99 s99 >>= fun (g102, s102) =>
-  optGuard ((g102 == b102GArgs) &&
-    gStkHasAll (refillB102Spills 2 3) s102 &&
-    (gStackLookup 2048 .w128 s102 == some (.lane 2 1)) &&
-    (gStackLookup 2352 .w128 s102 == some (.lane 2 2)) &&
-    (gStackLookup 2368 .w128 s102 == some (.lane 2 4)) &&
+  stepGlueChainTo blkTree allowRefill false [99, 100] 102 g99 s99 >>= fun (g102, s102) =>
+  optGuard (gValListBeq g102 b102GArgs &&
+    gStackTrieHasAll (refillB102Spills 2 3) s102 &&
+    optGValBeq (gStackTrieLookup 2048 .w128 s102) (some (.lane 2 1)) &&
+    optGValBeq (gStackTrieLookup 2352 .w128 s102) (some (.lane 2 2)) &&
+    optGValBeq (gStackTrieLookup 2368 .w128 s102) (some (.lane 2 4)) &&
     checkSqueezeBlockInGStk 23504 2 false s102 && checkSqueezeBlockInGStk 23672 2 true s102 &&
     checkSqueezeBlockInGStk 23840 3 false s102 && checkSqueezeBlockInGStk 24008 3 true s102) fun _ => some ()
 
@@ -3290,15 +3757,15 @@ private theorem glueBlockWithMemset_wpBlockPartial {pl : LinkPlacement} {ab : Al
     {st0 st1 : Nat → KeccakState} {c : Nat} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c) (hab : (ab 0).toNat + 25440 ≤ 2 ^ 64)
     {bid splitIdx : Nat} {vDst vCh vLen : VarId} {dstOff len : Nat} {nextBlk : BlockId}
-    {inArgs outArgs : List GVal} {args : List Val} {inStk outStk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
-    (hBlk : mlkemV5KyberKg_l1.blocks[bid]? = some (kgBlk bid))
-    (hOpsSplit : (kgBlk bid).ops = (kgBlk bid).ops.take splitIdx ++ [.call 0 1 [vDst, vCh, vLen]] ++ (kgBlk bid).ops.drop (splitIdx + 1))
+    {inArgs outArgs : List GVal} {args : List Val} {inStk outStk : GStackTrie} {stack : List (BitVec 8)}
+    (hOpsSplit : ∀ blk, mlkemV5KyberKg_l1.blocks[bid]? = some blk →
+      blk.ops = blk.ops.take splitIdx ++ [.call 0 1 [vDst, vCh, vLen]] ++ blk.ops.drop (splitIdx + 1))
     (hBnd : dstOff + len ≤ 25440) (hPos : 0 < len)
-    (hStep : stepGlueMemsetBlock allow initMode bid splitIdx vDst vCh vLen dstOff len nextBlk inArgs inStk = some (outArgs, outStk))
+    (hStep : stepGlueMemsetBlock (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode bid splitIdx vDst vCh vLen dstOff len nextBlk inArgs inStk = some (outArgs, outStk))
     (hArgs : gEnvMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c inArgs args)
-    (hStk : GStackMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c inStk stack)
+    (hStk : GStackTrieMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c inStk stack)
     (hCont : ∀ args' stack', gEnvMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c outArgs args' →
-      GStackMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c outStk stack' →
+      GStackTrieMatches st0 st1 (ab 0) ((kyberKgDivEnvCtx pl).symAddr 4) c outStk stack' →
       (∀ lo n, (∀ off l, allow off l = true → MlKemV5BufSim.disjointRange lo n off l = true) → MlKemV5BufSim.disjointRange lo n dstOff len = true → (stack'.drop lo).take n = (stack.drop lo).take n) →
       ((∀ off l, allow off l = true → MlKemV5BufSim.disjointRange dstOff len off l = true) → (stack'.drop dstOff).take len = List.replicate len 0#8) →
       (interpBufMem arm64V4Arch.logic [.init (ab 0) .full stack', .init ((kyberKgDivEnvCtx pl).symAddr 4) .discarded keccakRcAtom.bytes] ∗ emp) ⊢
@@ -3306,37 +3773,63 @@ private theorem glueBlockWithMemset_wpBlockPartial {pl : LinkPlacement} {ab : Al
     (interpBufMem arm64V4Arch.logic [.init (ab 0) .full stack, .init ((kyberKgDivEnvCtx pl).symAddr 4) .discarded keccakRcAtom.bytes] ∗ emp) ⊢
       wpBlockPartial arm64V4Arch .erased (kyberKgDivEnvCtx pl) {} mlkemV5KyberKg_l1 ab (fun _ => ⌜False⌝) (fun _ => ⌜False⌝) (fun _ _ => False) bid args := by
   let rcBase := (kyberKgDivEnvCtx pl).symAddr 4
-  simp only [stepGlueMemsetBlock, bind, Option.bind_eq_some_iff] at hStep
-  rcases hStep with ⟨⟨ea, sa⟩, hA, h1⟩; rcases optGuard_eq_some h1 with ⟨hCallArgs, h2⟩
-  simp only [Bool.and_eq_true, beq_iff_eq] at hCallArgs; rcases hCallArgs with ⟨⟨hDst, hCh⟩, hLen⟩
-  rcases Option.bind_eq_some_iff.mp h2 with ⟨⟨eb, sb⟩, hB, h3⟩; rcases Option.bind_eq_some_iff.mp h3 with ⟨⟨nb, aNext⟩, hTOpt, h4⟩
-  have hT := brTermOf_eq_some hTOpt; rcases optGuard_eq_some h4 with ⟨hNb, h5⟩; simp only [beq_iff_eq] at hNb; subst hNb
-  rcases Option.bind_eq_some_iff.mp h5 with ⟨gNext, hMap, hEq⟩; cases hEq
-  refine AtomSep.Entails.trans ?_ (ProofLib.V4.wpBlockPartial_fold arm64V4Arch _ _ _ _ _ _ _ _ _ _)
-  refine wpBlockStep_of_evalPromoted_kyberKg (blk := kgBlk bid) hBlk ?_
-  rw [hOpsSplit, List.map_append, List.map_append, List.append_assoc]
-  refine wpFuncM_of_stepGlueOps_kyberKg hSide hA (envRel_reverse hArgs) hStk fun envA stackA hEA hSA hPA => ?_
-  simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append]
-  refine ProofLib.Core.V5.funcm_step_call_val (A := arm64V4Arch) (env := envA) (argVars := [vDst, vCh, vLen])
-    (vs := [.int .w64 (ab 0 + BitVec.ofNat 64 dstOff), .int .w64 0#64, .int .w64 (BitVec.ofNat 64 len)])
-    (by have h0 : envGet envA vDst = .int .w64 (ab 0 + BitVec.ofNat 64 dstOff) := envRel_get? hEA hDst
-        have h1 : envGet envA vCh = .int .w64 0#64 := envRel_get? hEA hCh
-        have h2 : envGet envA vLen = .int .w64 (BitVec.ofNat 64 len) := envRel_get? hEA hLen
-        simp only [envGetList, List.map, h0, h1, h2]) ?_
-  rw [← memFmt_stack_rc (ab 0) rcBase stackA]
-  refine wpFuncM_call_memset_stack (pl := pl) (off := dstOff) (len := len) (ch := 0#64) hab hSA.1 hBnd hPos ?_
-  rw [show BitVec.truncate 8 0#64 = 0#8 from rfl]
-  set stackM := ProofLib.Core.V5.updateBytes stackA dstOff (List.replicate len 0#8)
-  have hMLen : stackM.length = 25440 := by rw [updateBytes_length (by rw [hSA.1, List.length_replicate]; exact hBnd), hSA.1]
-  have hMPres : ∀ lo n, MlKemV5BufSim.disjointRange lo n dstOff len = true → (stackM.drop lo).take n = (stackA.drop lo).take n :=
-    fun lo n hD => updateBytes_slice_disjoint' stackA dstOff lo n (List.replicate len 0#8) (by rw [hSA.1, List.length_replicate]; exact hBnd) (by rw [List.length_replicate]; exact hD)
-  rw [memFmt_stack_rc (ab 0) rcBase stackM]; simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-  rw [show ((kgBlk bid).ops.drop (splitIdx + 1)).map PromotedOp.orig = ((kgBlk bid).ops.drop (splitIdx + 1)).map PromotedOp.orig ++ [] from (List.append_nil _).symm]
-  refine wpFuncM_of_stepGlueOps_kyberKg hSide hB (show gEnvMatches st0 st1 (ab 0) rcBase c (.spPtr dstOff :: ea) (.int .w64 (ab 0 + BitVec.ofNat 64 dstOff) :: envA) from ⟨rfl, hEA⟩)
-    (gStackMatches_filter_disjoint hSA hMLen hMPres) fun envB stackB hEB hSB hPB => ?_
-  simp only [evalPromotedOps, wpFuncM, hT, wpTerm]
-  exact hCont _ stackB (envRel_mapM hEB hMap) hSB (fun lo n hAll hD => by rw [hPB lo n hAll, hMPres lo n hD, hPA lo n hAll])
-    (fun hAll => by rw [hPB dstOff len hAll]; simpa [List.length_replicate] using updateBytes_slice_eq' stackA dstOff (List.replicate len 0#8) (by rw [hSA.1, List.length_replicate]; exact hBnd))
+  dsimp only [stepGlueMemsetBlock] at hStep
+  rw [MlKemV5SymEngine.get?_idxTreeOfList] at hStep
+  cases hBlk : mlkemV5KyberKg_l1.blocks[bid]? with
+  | none => rw [hBlk] at hStep; cases hStep
+  | some blk =>
+    rw [hBlk] at hStep; dsimp only at hStep
+    cases hA : stepGlueOps allow initMode (blk.ops.take splitIdx) (MlKemV5SymEngine.FastEnv.ofArgs inArgs) inStk with
+    | none => rw [hA] at hStep; cases hStep
+    | some pA =>
+      rcases pA with ⟨ea, sa⟩; rw [hA] at hStep; dsimp only at hStep
+      rcases optGuard_eq_some hStep with ⟨hCallArgs, h2⟩
+      simp only [Bool.and_eq_true] at hCallArgs
+      have hDst := optGValBeq_eq_true hCallArgs.1.1
+      have hCh := optGValBeq_eq_true hCallArgs.1.2
+      have hLen := optGValBeq_eq_true hCallArgs.2
+      set sm := sa.filterKey fun k => MlKemV5BufSim.disjointRange (8 * k) 16 dstOff len
+      have hForceSm : ∀ {β : Type} (k : GStackTrie → β), MlKemV5RejKeccak.forceTrie sm k = k sm := fun k => by cases sm <;> rfl
+      rw [hForceSm] at h2
+      cases hB : stepGlueOps allow initMode (blk.ops.drop (splitIdx + 1)) (ea.push (.spPtr dstOff)) sm with
+      | none => rw [hB] at h2; cases h2
+      | some pB =>
+        rcases pB with ⟨eb, sb⟩; rw [hB] at h2; dsimp only at h2
+        cases hTOpt : brTermOf blk with
+        | none => rw [hTOpt] at h2; cases h2
+        | some pT =>
+          rcases pT with ⟨nb, aNext⟩; rw [hTOpt] at h2; dsimp only at h2
+          have hT := brTermOf_eq_some hTOpt
+          rcases optGuard_eq_some h2 with ⟨hNb, h5⟩; rw [Nat.beq_eq] at hNb; subst hNb
+          cases hMap : fastEnvMapArgs eb aNext with
+          | none => rw [hMap] at h5; cases h5
+          | some gNext =>
+            rw [hMap] at h5; cases h5
+            refine AtomSep.Entails.trans ?_ (ProofLib.V4.wpBlockPartial_fold arm64V4Arch _ _ _ _ _ _ _ _ _ _)
+            refine wpBlockStep_of_evalPromoted_kyberKg (blk := blk) hBlk ?_
+            rw [hOpsSplit blk hBlk, List.map_append, List.map_append, List.append_assoc]
+            refine wpFuncM_of_stepGlueOps_kyberKg hSide hA (gFastEnvMatches_ofArgs hArgs) hStk fun envA stackA hEA hSA hPA => ?_
+            simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append]
+            refine ProofLib.Core.V5.funcm_step_call_val (A := arm64V4Arch) (env := envA) (argVars := [vDst, vCh, vLen])
+              (vs := [.int .w64 (ab 0 + BitVec.ofNat 64 dstOff), .int .w64 0#64, .int .w64 (BitVec.ofNat 64 len)])
+              (by have h0 : envGet envA vDst = .int .w64 (ab 0 + BitVec.ofNat 64 dstOff) := gFastEnvMatches_get? hEA hDst
+                  have h1 : envGet envA vCh = .int .w64 0#64 := gFastEnvMatches_get? hEA hCh
+                  have h2' : envGet envA vLen = .int .w64 (BitVec.ofNat 64 len) := gFastEnvMatches_get? hEA hLen
+                  simp only [envGetList, List.map, h0, h1, h2']) ?_
+            rw [← memFmt_stack_rc (ab 0) rcBase stackA]
+            refine wpFuncM_call_memset_stack (pl := pl) (off := dstOff) (len := len) (ch := 0#64) hab hSA.1 hBnd hPos ?_
+            rw [show BitVec.truncate 8 0#64 = 0#8 from rfl]
+            set stackM := ProofLib.Core.V5.updateBytes stackA dstOff (List.replicate len 0#8)
+            have hMLen : stackM.length = 25440 := by rw [updateBytes_length (by rw [hSA.1, List.length_replicate]; exact hBnd), hSA.1]
+            have hMPres : ∀ lo n, MlKemV5BufSim.disjointRange lo n dstOff len = true → (stackM.drop lo).take n = (stackA.drop lo).take n :=
+              fun lo n hD => updateBytes_slice_disjoint' stackA dstOff lo n (List.replicate len 0#8) (by rw [hSA.1, List.length_replicate]; exact hBnd) (by rw [List.length_replicate]; exact hD)
+            rw [memFmt_stack_rc (ab 0) rcBase stackM]; simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+            rw [show (blk.ops.drop (splitIdx + 1)).map PromotedOp.orig = (blk.ops.drop (splitIdx + 1)).map PromotedOp.orig ++ [] from (List.append_nil _).symm]
+            refine wpFuncM_of_stepGlueOps_kyberKg hSide hB (gFastEnvMatches_push hEA (show GVal.Matches st0 st1 (ab 0) rcBase c (.spPtr dstOff) (.int .w64 (ab 0 + BitVec.ofNat 64 dstOff)) from rfl))
+              (gStackTrieMatches_filterKey_disjoint hSA hMLen hMPres) fun envB stackB hEB hSB hPB => ?_
+            simp only [evalPromotedOps, wpFuncM, hT, wpTerm]
+            exact hCont _ stackB (gFastEnvMatches_mapArgs hEB hMap) hSB (fun lo n hAll hD => by rw [hPB lo n hAll, hMPres lo n hD, hPA lo n hAll])
+              (fun hAll => by rw [hPB dstOff len hAll]; simpa [List.length_replicate] using updateBytes_slice_eq' stackA dstOff (List.replicate len 0#8) (by rw [hSA.1, List.length_replicate]; exact hBnd))
 
 private def InitPresRange (lo n : Nat) : Prop :=
   (lo = 64 ∧ n = 96) ∨ (lo = 192 ∧ n = 80) ∨ (lo = 2384 ∧ n = 2176)
@@ -3368,8 +3861,10 @@ private theorem initialPhase_b4_b43_wpBlockPartial
     rcases hm with rfl | rfl | rfl | rfl | rfl | rfl <;> (rcases hC with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide)
   have hChk0 := checkInitialPhaseOpt_ok; unfold checkInitialPhaseOpt at hChk0
   rcases Option.bind_eq_some_iff.mp hChk0 with ⟨⟨g14, s14⟩, hS1, hChk1⟩; rcases Option.bind_eq_some_iff.mp hChk1 with ⟨⟨g43, s43⟩, hS2, hChk2⟩
-  rcases optGuard_eq_some hChk2 with ⟨hChk, _⟩; simp only [Bool.and_eq_true, beq_iff_eq] at hChk
-  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, hCoreOk⟩, hExtraOk⟩, hZ0⟩, hZ1⟩, hSq00⟩, hSq01⟩, hSq02⟩, hSq10⟩, hSq11⟩, hSq12⟩, hSq20⟩, hSq21⟩, hSq22⟩, hSq30⟩, hSq31⟩, hSq32⟩
+  rcases optGuard_eq_some hChk2 with ⟨hChk, _⟩; simp only [Bool.and_eq_true] at hChk
+  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hG43Eq, hCoreOk⟩, hExtraOk⟩, hZ0b⟩, hZ1b⟩, hSq00⟩, hSq01⟩, hSq02⟩, hSq10⟩, hSq11⟩, hSq12⟩, hSq20⟩, hSq21⟩, hSq22⟩, hSq30⟩, hSq31⟩, hSq32⟩
+  have hG43 : g43 = b43GArgs := gValListBeq_eq_true hG43Eq; subst hG43
+  have hZ0 := optGValBeq_eq_true hZ0b; have hZ1 := optGValBeq_eq_true hZ1b
   unfold initPhaseStep1 at hS1
   rcases Option.bind_eq_some_iff.mp hS1 with ⟨⟨g5, s4⟩, hB4, hS1a⟩; rcases Option.bind_eq_some_iff.mp hS1a with ⟨⟨g9, s9⟩, hK0, hS1b⟩
   rcases Option.bind_eq_some_iff.mp hS1b with ⟨⟨g10, s10⟩, h9, hK1⟩
@@ -3380,31 +3875,36 @@ private theorem initialPhase_b4_b43_wpBlockPartial
   rcases Option.bind_eq_some_iff.mp hS2f with ⟨⟨g30, s30⟩, h29, hS2g⟩; rcases Option.bind_eq_some_iff.mp hS2g with ⟨⟨g34, s34⟩, hK5, h34⟩
   clear hChk0 hChk1 hChk2 hS1a hS1b hS2a hS2b hS2c hS2d hS2e hS2f hS2g
   rw [show b4Args (ab 0) rcBase c = b4GArgs.map (GVal.eval st0 st1 (ab 0) rcBase c) from rfl, memFmt_stack_rc (ab 0) rcBase stack]
-  refine glueBlockWithMemset_wpBlockPartial (fun _ => hSide) hab (by rfl) (by rfl) (by omega) (by omega) hB4
-    (envRel_map_of (GVal.matches_eval st0 st1 (ab 0) rcBase c) b4GArgs) (kgProlGStk_matches hRho hProl) fun a5 stack4b hA5 hS4b hP4 h4Z => ?_
+  have hProlTrie : GStackTrieMatches st0 st1 (ab 0) rcBase c (gStackTrieOfList kgProlGStk) stack :=
+    gStackTrieMatches_ofList kgProlGStk (by decide) (kgProlGStk_matches hRho hProl)
+  refine glueBlockWithMemset_wpBlockPartial (fun _ => hSide) hab
+    (fun blk hB => by rw [show mlkemV5KyberKg_l1.blocks[4]? = some (kgBlk 4) from rfl] at hB; cases hB; rfl)
+    (by omega) (by omega) hB4
+    (envRel_map_of (GVal.matches_eval st0 st1 (ab 0) rcBase c) b4GArgs) hProlTrie fun a5 stack4b hA5 hS4b hP4 h4Z => ?_
   refine wpBlockPartial_of_bufReaches (Stop := fun o m => ∃ a14 st14', o = .jump 14 a14 [] ∧
       m = [.init (ab 0) .full st14', .init rcBase .discarded keccakRcAtom.bytes] ∧
-      gEnvMatches st0 st1 (ab 0) rcBase c g14 a14 ∧ GStackMatches st0 st1 (ab 0) rcBase c s14 st14' ∧
+      gEnvMatches st0 st1 (ab 0) rcBase c g14 a14 ∧ GStackTrieMatches st0 st1 (ab 0) rcBase c s14 st14' ∧
       ∀ lo n, InitPresRange lo n → (st14'.drop lo).take n = (stack4b.drop lo).take n) (F := emp) ?_ ?_ (by intro _ _ _ ⟨_, _, hO, _⟩; cases hO)
   · refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k0Meta) (inTag := 0) (outTag := 2) (initMode := true) rfl rfl (fun _ => gInitSide_k0 hRho c) rfl k0_chk hK0 hA5 hS4b fun a9 st9 hA9 hS9 hPk0 => ?_
-    refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [9]) rfl (fun b hb => by simp at hb; subst hb; rfl) h9 hA9 hS9 fun a10 st10 hA10 hS10 hP9 => ?_
+    refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [9]) rfl h9 hA9 hS9 fun a10 st10 hA10 hS10 hP9 => ?_
     refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k1Meta) (inTag := 1) (outTag := 3) (initMode := true) rfl rfl (fun _ => gInitSide_k1 hRho c) rfl k1_chk hK1 hA10 hS10 fun a14 st14' hA14 hS14' hPk1 => ?_
     exact ProofLib.Core.V5.BufReaches.done _ _ _ _ ⟨a14, st14', rfl, rfl, hA14, hS14', fun lo n hC => by rw [hPk1 _ _ (hKDisj _ (by simp) _ _ hC), hP9 _ _ (allowInit_disj hC), hPk0 _ _ (hKDisj _ (by simp) _ _ hC)]⟩
   · rintro _ _ _ _ ⟨a14, st14', hO, rfl, hA14, hS14', hP14⟩; cases hO
-    refine glueBlockWithMemset_wpBlockPartial (fun _ => hSide) hab (by rfl) (by rfl) (by omega) (by omega) hB14 hA14 hS14' fun a15 stack14b hA15 hS14b hP14b _ => ?_
+    refine glueBlockWithMemset_wpBlockPartial (fun _ => hSide) hab
+      (fun blk hB => by rw [show mlkemV5KyberKg_l1.blocks[14]? = some (kgBlk 14) from rfl] at hB; cases hB; rfl)
+      (by omega) (by omega) hB14 hA14 hS14' fun a15 stack14b hA15 hS14b hP14b _ => ?_
     refine wpBlockPartial_of_bufReaches (Stop := fun o m => ∃ a43 st43, o = .jump 43 a43 [] ∧
         m = [.init (ab 0) .full st43, .init rcBase .discarded keccakRcAtom.bytes] ∧
-        gEnvMatches st0 st1 (ab 0) rcBase c b43GArgs a43 ∧ GStackMatches st0 st1 (ab 0) rcBase c s43 st43 ∧
+        gEnvMatches st0 st1 (ab 0) rcBase c b43GArgs a43 ∧ GStackTrieMatches st0 st1 (ab 0) rcBase c s43 st43 ∧
         ∀ lo n, InitPresRange lo n → (st43.drop lo).take n = (stack14b.drop lo).take n) (F := emp) ?_ ?_ (by intro _ _ _ ⟨_, _, hO, _⟩; cases hO)
     · refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k2Meta) (inTag := 2) (outTag := 4) (initMode := false) rfl rfl (fun h => by cases h) rfl k2_chk hK2 hA15 hS14b fun a19 st19 hA19 hS19 hPk2 => ?_
-      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [19]) rfl (fun b hb => by simp at hb; subst hb; rfl) h19 hA19 hS19 fun a20 st20 hA20 hS20 hP19 => ?_
+      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [19]) rfl h19 hA19 hS19 fun a20 st20 hA20 hS20 hP19 => ?_
       refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k3Meta) (inTag := 4) (outTag := 5) (initMode := false) rfl rfl (fun h => by cases h) rfl k3_chk hK3 hA20 hS20 fun a24 st24 hA24 hS24 hPk3 => ?_
-      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [24]) rfl (fun b hb => by simp at hb; subst hb; rfl) h24 hA24 hS24 fun a25 st25 hA25 hS25 hP24 => ?_
+      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [24]) rfl h24 hA24 hS24 fun a25 st25 hA25 hS25 hP24 => ?_
       refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k4Meta) (inTag := 3) (outTag := 6) (initMode := false) rfl rfl (fun h => by cases h) rfl k4_chk hK4 hA25 hS25 fun a29 st29 hA29 hS29 hPk4 => ?_
-      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [29]) rfl (fun b hb => by simp at hb; subst hb; rfl) h29 hA29 hS29 fun a30 st30 hA30 hS30 hP29 => ?_
+      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [29]) rfl h29 hA29 hS29 fun a30 st30 hA30 hS30 hP29 => ?_
       refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k5Meta) (inTag := 6) (outTag := 7) (initMode := false) rfl rfl (fun h => by cases h) rfl k5_chk hK5 hA30 hS30 fun a34 st34 hA34 hS34 hPk5 => ?_
-      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [34, 35, 36, 37, 38, 39, 40, 41]) rfl
-        (fun b hb => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hb; rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl) h34 hA34 hS34 fun a43 st43 hA43 hS43 hP34 => ?_
+      refine bufReaches_of_stepGlueChainTo (fun _ => hSide) (bids := [34, 35, 36, 37, 38, 39, 40, 41]) rfl h34 hA34 hS34 fun a43 st43 hA43 hS43 hP34 => ?_
       exact ProofLib.Core.V5.BufReaches.done _ _ _ _ ⟨a43, st43, rfl, rfl, hA43, hS43, fun lo n hC => by
         rw [hP34 _ _ (allowInit_disj hC), hPk5 _ _ (hKDisj _ (by simp) _ _ hC), hP29 _ _ (allowInit_disj hC), hPk4 _ _ (hKDisj _ (by simp) _ _ hC),
           hP24 _ _ (allowInit_disj hC), hPk3 _ _ (hKDisj _ (by simp) _ _ hC), hP19 _ _ (allowInit_disj hC), hPk2 _ _ (hKDisj _ (by simp) _ _ hC)]⟩
@@ -3416,7 +3916,7 @@ private theorem initialPhase_b4_b43_wpBlockPartial
         (by rw [hPresAll 64 96 (Or.inl ⟨rfl, rfl⟩), hP4 64 96 (allowInit_disj (Or.inl ⟨rfl, rfl⟩)) (by decide)])
         (by rw [hPresAll 192 80 (Or.inr (Or.inl ⟨rfl, rfl⟩)), hP4 192 80 (allowInit_disj (Or.inr (Or.inl ⟨rfl, rfl⟩))) (by decide)])
       have hZCnt : (st43.drop 25040).take 32 = List.replicate 32 0#8 := by
-        rcases hS43.2 _ (gStackLookup_mem hZ0) with ⟨_, _, hMv0, _, hSl0⟩; rcases hS43.2 _ (gStackLookup_mem hZ1) with ⟨_, _, hMv1, _, hSl1⟩
+        rcases gStackTrieLookup_sound hS43 hZ0 with ⟨_, _, hMv0, _, hSl0⟩; rcases gStackTrieLookup_sound hS43 hZ1 with ⟨_, _, hMv1, _, hSl1⟩
         dsimp only [MemW.bytes, GVal.Matches, GVal.eval] at hMv0 hMv1 hSl0 hSl1; rw [hMv0, encodeLE_w128_zero] at hSl0; rw [hMv1, encodeLE_w128_zero] at hSl1
         simpa [← List.replicate_add] using slice_concat_two hSl0 hSl1
       have hSqLane : ∀ (base t0 t1 t2 : Nat) (is1 : Bool) (r : Nat),
@@ -3425,9 +3925,9 @@ private theorem initialPhase_b4_b43_wpBlockPartial
           (if is1 then st1 t1 else st0 t1) = keccakF1600 (keccakF1600 (shake128AbsorbRaw (rho ++ [BitVec.ofNat 8 c, BitVec.ofNat 8 r]))) →
           (if is1 then st1 t2 else st0 t2) = keccakF1600 (keccakF1600 (keccakF1600 (shake128AbsorbRaw (rho ++ [BitVec.ofNat 8 c, BitVec.ofNat 8 r])))) →
           (st43.drop base).take 504 = CryptoGames.MLKEM.shake128FirstBlocks (rho ++ [BitVec.ofNat 8 c, BitVec.ofNat 8 r]) 3 := fun base t0 t1 t2 is1 r h0 h1 h2 e0 e1 e2 => by
-        have hCat := slice_concat_two (slice_concat_two (squeezeBlock_of_gStackMatches h0 hS43) (squeezeBlock_of_gStackMatches h1 hS43)) (squeezeBlock_of_gStackMatches h2 hS43)
+        have hCat := slice_concat_two (slice_concat_two (squeezeBlock_of_gStackTrieMatches h0 hS43) (squeezeBlock_of_gStackTrieMatches h1 hS43)) (squeezeBlock_of_gStackTrieMatches h2 hS43)
         rw [e0, e1, e2] at hCat; rw [hCat]; exact shake128FirstBlocks_3_of_raw (by simp [hRho])
-      refine hCont st43 hProl' (gStackMatches_subset hCoreOk hS43) (gStackMatches_subset hExtraOk hS43)
+      refine hCont st43 hProl' (gStackMatches_of_trieHasAll hCoreOk hS43) (gStackMatches_of_trieHasAll hExtraOk hS43)
         (by rw [hPresAll 2384 2176 (Or.inr (Or.inr ⟨rfl, rfl⟩)), h4Z (allowInit_disj (Or.inr (Or.inr ⟨rfl, rfl⟩)))]) hZCnt fun r hr => ?_
       match r with
       | 0 => exact hSqLane 21072 2 4 5 false 0 hSq00 hSq01 hSq02 rfl rfl rfl
@@ -3439,25 +3939,37 @@ private theorem wpBlockStep_of_stepGlueBlockTo_kyberKg {envCtx : Arm64EnvCtx} {c
     {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop} {post tailPost : List Val → SepProp} {jump : BlockId → List Val → SepProp}
     {st0 st1 : Nat → KeccakState} {rcBase : BitVec 64} {c : Nat} {mTail : BufMem} {F : SepProp} {allow : Nat → Nat → Bool} {initMode : Bool}
     (hSide : initMode = true → GlueInitSide st0 st1 c) {bid nextBlk : BlockId} {inArgs outArgs : List GVal} {args : List Val}
-    {inStk outStk : List (Nat × MemW × GVal)} {stack : List (BitVec 8)}
-    (hBlk : mlkemV5KyberKg_l1.blocks[bid]? = some (kgBlk bid)) (hStep : stepGlueChainTo allow initMode [bid] nextBlk inArgs inStk = some (outArgs, outStk))
-    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c inArgs args) (hStk : GStackMatches st0 st1 (ab 0) rcBase c inStk stack)
-    (hNext : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackMatches st0 st1 (ab 0) rcBase c outStk stack' →
+    {inStk outStk : GStackTrie} {stack : List (BitVec 8)}
+    (hStep : stepGlueChainTo (MlKemV5SymEngine.idxTreeOfList mlkemV5KyberKg_l1.blocks) allow initMode [bid] nextBlk inArgs inStk = some (outArgs, outStk))
+    (hArgs : gEnvMatches st0 st1 (ab 0) rcBase c inArgs args) (hStk : GStackTrieMatches st0 st1 (ab 0) rcBase c inStk stack)
+    (hNext : ∀ args' stack', gEnvMatches st0 st1 (ab 0) rcBase c outArgs args' → GStackTrieMatches st0 st1 (ab 0) rcBase c outStk stack' →
       (∀ lo n, (∀ off len, allow off len = true → MlKemV5BufSim.disjointRange lo n off len = true) → (stack'.drop lo).take n = (stack.drop lo).take n) →
       (interpBufMem arm64V4Arch.logic (.init (ab 0) .full stack' :: mTail) ∗ F) ⊢ jump nextBlk args') :
     (interpBufMem arm64V4Arch.logic (.init (ab 0) .full stack :: mTail) ∗ F) ⊢
       wpBlockStep arm64V4Arch .erased envCtx cfg mlkemV5KyberKg_l1 ab post tailPost onExit jump bid args := by
-  simp only [stepGlueChainTo, stepGlueBlock, bind, Option.bind_eq_some_iff] at hStep
-  rcases hStep with ⟨⟨nb, oa, os⟩, ⟨⟨genv', gstk'⟩, hOps, hT⟩, hIf⟩; split at hIf; swap; · cases hIf
-  rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq; cases hIf
-  cases hTerm : (kgBlk bid).term with
-  | br nb' argVars =>
-    rw [hTerm] at hT; simp only [Option.map_eq_some_iff] at hT; rcases hT with ⟨oa', hMap, hEq2⟩; cases hEq2
-    refine wpBlockStep_of_evalPromoted_kyberKg hBlk ?_
-    rw [show (kgBlk bid).ops.map PromotedOp.orig = (kgBlk bid).ops.map PromotedOp.orig ++ [] from (List.append_nil _).symm]
-    refine wpFuncM_of_stepGlueOps_kyberKg hSide hOps (envRel_reverse hArgs) hStk fun env' stack' hE' hS' hP' => ?_
-    simp only [evalPromotedOps, wpFuncM, hTerm, wpTerm]; exact hNext _ stack' (envRel_mapM hE' hMap) hS' hP'
-  | _ => rw [hTerm] at hT; cases hT
+  dsimp only [stepGlueChainTo, stepGlueBlock] at hStep
+  rw [MlKemV5SymEngine.get?_idxTreeOfList] at hStep
+  cases hBlk : mlkemV5KyberKg_l1.blocks[bid]? with
+  | none => rw [hBlk] at hStep; cases hStep
+  | some blk =>
+    rw [hBlk] at hStep; dsimp only at hStep
+    cases hOps : stepGlueOps allow initMode blk.ops (MlKemV5SymEngine.FastEnv.ofArgs inArgs) inStk with
+    | none => rw [hOps] at hStep; cases hStep
+    | some p =>
+      rcases p with ⟨fe', gt'⟩; rw [hOps] at hStep; dsimp only at hStep
+      cases hTerm : blk.term with
+      | br nb' argVars =>
+        rw [hTerm] at hStep; dsimp only at hStep
+        cases hMap : fastEnvMapArgs fe' argVars with
+        | none => rw [hMap] at hStep; cases hStep
+        | some oa' =>
+          rw [hMap] at hStep; dsimp only at hStep; split at hStep; swap; · cases hStep
+          rename_i hEq; rw [Nat.beq_eq] at hEq; subst hEq; cases hStep
+          refine wpBlockStep_of_evalPromoted_kyberKg hBlk ?_
+          rw [show blk.ops.map PromotedOp.orig = blk.ops.map PromotedOp.orig ++ [] from (List.append_nil _).symm]
+          refine wpFuncM_of_stepGlueOps_kyberKg hSide hOps (gFastEnvMatches_ofArgs hArgs) hStk fun env' stack' hE' hS' hP' => ?_
+          simp only [evalPromotedOps, wpFuncM, hTerm, wpTerm]; exact hNext _ stack' (gFastEnvMatches_mapArgs hE' hMap) hS' hP'
+      | _ => rw [hTerm] at hStep; cases hStep
 
 private def RefillPresRange (lo n : Nat) : Prop := InitPresRange lo n ∨ (lo = 25040 ∧ n = 32)
 
@@ -3486,7 +3998,9 @@ private theorem refillPhase_b88_wpBlockStep {envCtx : Arm64EnvCtx} {cfg : Arm64C
   rcases Option.bind_eq_some_iff.mp hChk0 with ⟨⟨g89, s89⟩, h88, hChk1⟩; rcases Option.bind_eq_some_iff.mp hChk1 with ⟨⟨g93, s93⟩, hK6, hChk2⟩
   rcases Option.bind_eq_some_iff.mp hChk2 with ⟨⟨g95, s95⟩, h93, hChk3⟩; rcases Option.bind_eq_some_iff.mp hChk3 with ⟨⟨g99, s99⟩, hK7, hChk4⟩
   rcases Option.bind_eq_some_iff.mp hChk4 with ⟨⟨g102, s102⟩, h99, hChk5⟩; rcases optGuard_eq_some hChk5 with ⟨hFinal, _⟩
-  simp only [Bool.and_eq_true, beq_iff_eq] at hFinal; rcases hFinal with ⟨⟨⟨⟨⟨⟨⟨⟨rfl, hCore⟩, h2048⟩, h2352⟩, h2368⟩, hSq0⟩, hSq1⟩, hSq2⟩, hSq3⟩
+  simp only [Bool.and_eq_true] at hFinal; rcases hFinal with ⟨⟨⟨⟨⟨⟨⟨⟨hG102Eq, hCore⟩, h2048b⟩, h2352b⟩, h2368b⟩, hSq0⟩, hSq1⟩, hSq2⟩, hSq3⟩
+  have hG102 : g102 = b102GArgs := gValListBeq_eq_true hG102Eq; subst hG102
+  have h2048 := optGValBeq_eq_true h2048b; have h2352 := optGValBeq_eq_true h2352b; have h2368 := optGValBeq_eq_true h2368b
   clear hChk0 hChk1 hChk2 hChk3 hChk4 hChk5
   have hAllowPres : ∀ lo n, RefillPresRange lo n → ∀ off len, allowRefill off len = true → MlKemV5BufSim.disjointRange lo n off len = true := fun lo n hC off len hAl => by
     simp only [allowRefill, Bool.and_eq_true] at hAl; rcases hC with hI | ⟨rfl, rfl⟩
@@ -3496,25 +4010,27 @@ private theorem refillPhase_b88_wpBlockStep {envCtx : Arm64EnvCtx} {cfg : Arm64C
     intro m hm lo n hC; simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl <;> (rcases hC with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩ <;> decide)
   rw [memFmt_stack_rc (ab 0) rcBase stack]
-  refine wpBlockStep_of_stepGlueBlockTo_kyberKg (fun h => by cases h) (by rfl) h88 (envRel_map_of (GVal.matches_eval st0 st1 (ab 0) rcBase c) b88GArgs) hStk fun a89 st89 hA89 hS89 hP88 => ?_
+  have hStkTrie : GStackTrieMatches st0 st1 (ab 0) rcBase c (gStackTrieOfList (refillCoreSpills 0 1)) stack :=
+    gStackTrieMatches_ofList (refillCoreSpills 0 1) (by decide) hStk
+  refine wpBlockStep_of_stepGlueBlockTo_kyberKg (fun h => by cases h) h88 (envRel_map_of (GVal.matches_eval st0 st1 (ab 0) rcBase c) b88GArgs) hStkTrie fun a89 st89 hA89 hS89 hP88 => ?_
   refine jump_of_bufReaches hStep (Stop := fun o m => ∃ a102 st102, o = .jump 102 a102 [] ∧
       m = [.init (ab 0) .full st102, .init rcBase .discarded keccakRcAtom.bytes] ∧ gEnvMatches st0 st1 (ab 0) rcBase c b102GArgs a102 ∧
-      GStackMatches st0 st1 (ab 0) rcBase c s102 st102 ∧ ∀ lo n, RefillPresRange lo n → (st102.drop lo).take n = (st89.drop lo).take n) (F := emp) ?_ ?_ (by intro _ _ _ ⟨_, _, hO, _⟩; cases hO)
+      GStackTrieMatches st0 st1 (ab 0) rcBase c s102 st102 ∧ ∀ lo n, RefillPresRange lo n → (st102.drop lo).take n = (st89.drop lo).take n) (F := emp) ?_ ?_ (by intro _ _ _ ⟨_, _, hO, _⟩; cases hO)
   · refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k6Meta) (inTag := 0) (outTag := 2) (initMode := false) rfl rfl (fun h => by cases h) rfl k6_chk hK6 hA89 hS89 fun a93 st93 hA93 hS93 hPk6 => ?_
-    refine bufReaches_of_stepGlueChainTo (fun h => by cases h) (bids := [93, 94]) rfl (fun b hb => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hb; rcases hb with rfl | rfl <;> rfl) h93 hA93 hS93 fun a95 st95 hA95 hS95 hP93 => ?_
+    refine bufReaches_of_stepGlueChainTo (fun h => by cases h) (bids := [93, 94]) rfl h93 hA93 hS93 fun a95 st95 hA95 hS95 hP93 => ?_
     refine bufReaches_of_stepKMeta (st0 := st0) (st1 := st1) (m := k7Meta) (inTag := 1) (outTag := 3) (initMode := false) rfl rfl (fun h => by cases h) rfl k7_chk hK7 hA95 hS95 fun a99 st99 hA99 hS99 hPk7 => ?_
-    refine bufReaches_of_stepGlueChainTo (fun h => by cases h) (bids := [99, 100]) rfl (fun b hb => by simp only [List.mem_cons, List.not_mem_nil, or_false] at hb; rcases hb with rfl | rfl <;> rfl) h99 hA99 hS99 fun a102 st102 hA102 hS102 hP99 => ?_
+    refine bufReaches_of_stepGlueChainTo (fun h => by cases h) (bids := [99, 100]) rfl h99 hA99 hS99 fun a102 st102 hA102 hS102 hP99 => ?_
     exact ProofLib.Core.V5.BufReaches.done _ _ _ _ ⟨a102, st102, rfl, rfl, hA102, hS102, fun lo n hC => by
       rw [hP99 _ _ (hAllowPres _ _ hC), hPk7 _ _ (hKDisj _ (by simp) _ _ hC), hP93 _ _ (hAllowPres _ _ hC), hPk6 _ _ (hKDisj _ (by simp) _ _ hC)]⟩
   · rintro _ nvs _ _ ⟨a102, st102, hO, rfl, hA102, hS102, hPr⟩; cases hO; rw [← memFmt_stack_rc (ab 0) rcBase st102]
-    have hSpOf : ∀ off k, gStackLookup off .w128 s102 = some (.lane 2 k) → (st102.drop off).take 16 = Val.encodeLE .w128 (.v128 (dualLane (keccakF1600 s01_0) (keccakF1600 s01_1) k)) :=
-      fun off k hLk => by rcases hS102.2 _ (gStackLookup_mem hLk) with ⟨_, _, rfl, _, hSl⟩; exact hSl
+    have hSpOf : ∀ off k, gStackTrieLookup off .w128 s102 = some (.lane 2 k) → (st102.drop off).take 16 = Val.encodeLE .w128 (.v128 (dualLane (keccakF1600 s01_0) (keccakF1600 s01_1) k)) :=
+      fun off k hLk => by rcases gStackTrieLookup_sound hS102 hLk with ⟨_, _, rfl, _, hSl⟩; exact hSl
     have hP : ∀ lo n, RefillPresRange lo n → (st102.drop lo).take n = (stack.drop lo).take n := fun lo n hC => by rw [hPr lo n hC, hP88 lo n (hAllowPres lo n hC)]
-    exact hCont nvs st102 hA102 (gStackMatches_subset hCore hS102) (hSpOf 2048 1 h2048) (hSpOf 2352 2 h2352) (hSpOf 2368 4 h2368)
-      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackMatches hSq0 hS102)
-      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackMatches hSq1 hS102)
-      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackMatches hSq2 hS102)
-      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackMatches hSq3 hS102)
+    exact hCont nvs st102 hA102 (gStackMatches_of_trieHasAll hCore hS102) (hSpOf 2048 1 h2048) (hSpOf 2352 2 h2352) (hSpOf 2368 4 h2368)
+      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackTrieMatches hSq0 hS102)
+      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackTrieMatches hSq1 hS102)
+      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackTrieMatches hSq2 hS102)
+      (by simpa [st0, st1, kgRefillSt0, kgRefillSt1] using squeezeBlock_of_gStackTrieMatches hSq3 hS102)
       (hP 64 96 (Or.inl (Or.inl ⟨rfl, rfl⟩))) (hP 192 80 (Or.inl (Or.inr (Or.inl ⟨rfl, rfl⟩))))
       (hP 2384 2176 (Or.inl (Or.inr (Or.inr ⟨rfl, rfl⟩)))) (hP 25040 32 (Or.inr ⟨rfl, rfl⟩))
 
@@ -3535,35 +4051,18 @@ private def rejInitEnv (nCarry : Nat) : List MlKemV5RejKeccak.RVal :=
 private def rejExitEnv (nCarry : Nat) : List MlKemV5RejKeccak.RVal :=
   (List.range nCarry).map .pass ++ [.pass nCarry, .sampled, .slotPtr, .ldAddr 11, .pass (nCarry + 1), .acc 0]
 
-private def buildRejNodesFull (base exitBid : BlockId) (initEnv : List MlKemV5RejKeccak.RVal) : List RejNode :=
-  let rec go : Nat → List RejNode → List (Nat × RejNode) → List RejNode
-    | 0, acc, _ => acc.reverse
-    | _ + 1, acc, [] => acc.reverse
-    | k + 1, acc, hd :: tl =>
-        let best := tl.foldl (fun b n => if Nat.blt n.1 b.1 then n else b) hd
-        let bestN := best.2
-        let rest := (hd :: tl).filter (fun n => !(n.2 == bestN))
-        let nexts := ((expandRejNode mlkemV5KyberKg_l1 exitBid bestN).filter
-          (fun n => !acc.any (· == n) && !rest.any (fun p => p.2 == n))).map
-          (fun n => (rejAutoRank mlkemV5KyberKg_l1 n, n))
-        go k (bestN :: acc) (rest ++ nexts)
-  let init : RejNode := { bid := base, stage := 0, pend := none, accIsZero := true, envIn := initEnv }
-  go 128 [] [(rejAutoRank mlkemV5KyberKg_l1 init, init)]
+private def kgRejTopoOffs : List Nat :=
+  [0, 1, 2, 3, 4, 5, 6, 20, 7, 21, 8, 22, 9, 23, 10, 24, 11, 25, 12, 26, 13, 27, 14, 28,
+   15, 29, 16, 30, 17, 31, 18, 19, 32, 33]
 
 private def checkRejLadderFull (base exitBid : BlockId) (initEnv exitEnv : List MlKemV5RejKeccak.RVal) : Bool :=
-  let nodes := buildRejNodesFull base exitBid initEnv
-  let n0 : RejNode := { bid := base, stage := 0, pend := none, accIsZero := true, envIn := initEnv }
-  (match nodes with | n :: _ => n == n0 | [] => false) &&
-  nodes.all (fun n => decide (n.stage ≤ 16) && n.envIn.all MlKemV5RejKeccak.RVal.isLive) &&
-  checkRejNodes mlkemV5KyberKg_l1 exitBid exitEnv nodes
+  MlKemV5RejKeccak.checkRejLadderWith mlkemV5KyberKg_l1 base exitBid initEnv exitEnv (kgRejTopoOffs.map (· + base))
 
 private theorem checkRej1Ladder_ok :
-    checkRejLadderFull 47 44 (rejInitEnv 27) (rejExitEnv 27) = true := by
-  decide +kernel
+    checkRejLadderFull 47 44 (rejInitEnv 27) (rejExitEnv 27) = true := rfl
 
 private theorem checkRej2Ladder_ok :
-    checkRejLadderFull 106 103 (rejInitEnv 28) (rejExitEnv 28) = true := by
-  decide +kernel
+    checkRejLadderFull 106 103 (rejInitEnv 28) (rejExitEnv 28) = true := rfl
 
 private theorem bufReaches_rejLadderFull_flat
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -3586,23 +4085,8 @@ private theorem bufReaches_rejLadderFull_flat
         rs (m.set stkIdx (.init stkBase .full stkBsFinal)) arm64BufRawSem) :
     BufReaches (promoteFn mlkemV5KyberKg_l1 Mem2RegPlan.empty) symAddr ab tls Stop base
       (initEnv.map (MlKemV5RejKeccak.RVal.denote passVals sampled (stkBase + BitVec.ofNat 64 slotOff) (stkBase + BitVec.ofNat 64 rateOff) ((stkBs.drop rateOff).take 24) 0))
-      rs m arm64BufRawSem := by
-  simp only [checkRejLadderFull, Bool.and_eq_true] at hFull; rcases hFull with ⟨⟨hHead, hLive⟩, hChk⟩
-  set nodes := buildRejNodesFull base exitBid initEnv
-  set n0 : RejNode := { bid := base, stage := 0, pend := none, accIsZero := true, envIn := initEnv }
-  cases hNs : nodes with
-  | nil => rw [hNs] at hHead; cases hHead
-  | cons nh nt =>
-    rw [hNs] at hHead; have hEq : nh = n0 := by simpa [beq_iff_eq] using hHead
-    subst hEq
-    have hLive' : ∀ n' ∈ nodes, n'.stage ≤ 16 ∧ ∀ v ∈ n'.envIn, v.isLive = true := fun n' hn' => by
-      have h1 := List.all_eq_true.mp hLive n' hn'; simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
-      exact ⟨h1.1, fun v hv => List.all_eq_true.mp h1.2 v hv⟩
-    refine bufReaches_rejNodes_flat_of_check (fn := mlkemV5KyberKg_l1) (symAddr := symAddr) (ab := ab) (tls := tls) (Stop := Stop)
-      (passVals := passVals) (rs := rs) (n := n0) hSamp hSlotOff hRateOff hDisj hStkLen hStkLen64 hChk hLive' (by rw [hNs]; exact List.mem_cons_self)
-      (acc := 0) (fun _ => rfl) (by omega) (by intro h; cases h) hHwsLen hSlot hStkAt fun stkBsFinal hLenF hSlotF hPresF => ?_
-    simpa only [n0, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, Nat.zero_add, MlKemV5RejKeccak.rejCandsFrom_0_eq_parseRej12Chunk24] using
-      hCont stkBsFinal hLenF (by simpa only [n0, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, MlKemV5RejKeccak.rejWritePend, MlKemV5RejKeccak.rejCandsFrom_0_eq_parseRej12Chunk24] using hSlotF) hPresF
+      rs m arm64BufRawSem :=
+  MlKemV5RejKeccak.bufReaches_rejLadderWith_flat_of_check hFull hSamp hSlotOff hRateOff hDisj hStkLen hStkLen64 hHwsLen hSlot hStkAt hCont
 
 private theorem exists_packHalfwordsLE (bs : List (BitVec 8)) (hLen : bs.length = 544) :
     ∃ hws : List (BitVec 16), hws.length = 272 ∧ bs = LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec.packHalfwordsLE hws := by
@@ -5359,8 +5843,8 @@ private def kyberKeyGenWrapDivSpec (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64
 private theorem kyber_keygen_neon_div_ok {pl : LinkPlacement} (hpl : KyberKeyGenPlacement pl)
     (dqSeed : Dfrac) (outPtr seedPtr : BitVec 64) (seed : List.Vector (BitVec 8) 64) (hdiv : ¬ Kyber1024KeyGenTerminates seed) :
     AbiCallOk (fun _ => False) (pl.atomAddr kyberKeyGenNeonAtom.id)
-      (stopAllowed (partialStop (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl) (kyberKeyGenInnerDivSpec dqSeed outPtr seedPtr seed) := by
-  have hOk := abiCallOk_of_abiLowerSoundPartialNoTpidrWith (kyberKgDiv_lowerSound hpl)
+      (stopAllowedMon (partialStopMon (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl) (kyberKeyGenInnerDivSpec dqSeed outPtr seedPtr seed) := by
+  have hOk := abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith (kyberKgDiv_lowerSound hpl)
     (spec := kyberKgDivInnerV4Spec pl dqSeed outPtr seedPtr seed) (by
       intro args ab ⟨sp0, hsp0Al, hAbEq⟩
       have hAlign : (ab 0).toNat % 16 = 0 := by
@@ -5401,9 +5885,9 @@ private def wrapDivEnvCtx (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64) (seed :
 private theorem kyber1024_keygen_wrap_div_ok {pl : LinkPlacement} (hpl : KyberKeyGenPlacement pl)
     (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64) (seed : List.Vector (BitVec 8) 64) (hdiv : ¬ Kyber1024KeyGenTerminates seed) :
     AbiCallOk (fun _ => False) (pl.symAddr kyberKeyGenSym)
-      (stopAllowed (partialStop (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl) (kyberKeyGenWrapDivSpec dqSeed sretPtr seedPtr seed) := by
+      (stopAllowedMon (partialStopMon (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl) (kyberKeyGenWrapDivSpec dqSeed sretPtr seedPtr seed) := by
   rw [hpl.sym_kyber_keygen]
-  let ctx' : SepProp := stopAllowed (partialStop (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl
+  let ctx' : SepProp := stopAllowedMon (partialStopMon (fun _ => False)) ∗ KyberKeyGenLoadedCtx pl
   have hVen : KyberKeyGenLoadedCtx pl ⊢ AtomVeneersLoaded kyberKeyGenAtom pl :=
     AtomSep.Entails.trans (by show KyberKeyGenLoadedCtx pl ⊢ emp; ipm enter as [_]; ipm frame!) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hMem hKind => by
       have h1 := List.all_eq_true.mp (by decide : kyberKeyGenAtom.relocs.all (fun r => !(r.kind == .call26 || r.kind == .jump26) || r.offset == 8) = true) r hMem
@@ -5457,7 +5941,7 @@ public theorem kyber1024_keygen_sampleNttStuckPost
       ptsToUninit rb.x8 4736 ∗ ptsTo rb.x0 dqSeed seed.toList ∗ R) ⊢
     SampleNttStuckPostKeygen pl (pl.symAddr kyberKeyGenSym) := by
   let P_entry : SepProp := KyberKeyGenLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗ ptsToUninit rb.x8 4736 ∗ ptsTo rb.x0 dqSeed seed.toList
-  have hPart : (stopAllowed (partialStop (fun _ => False)) ∗ P_entry) ⊢ ExecAt (fun _ => False) (pl.symAddr kyberKeyGenSym) := by
+  have hPart : (stopAllowedMon (partialStopMon (fun _ => False)) ∗ P_entry) ⊢ ExecAt (fun _ => False) (pl.symAddr kyberKeyGenSym) := by
     have hWrap := kyber1024_keygen_wrap_div_ok hpl dqSeed rb.x8 rb.x0 seed hdiv; rw [AtomSep.AbiCallOk.def_iff] at hWrap
     refine AtomSep.Entails.trans ?_
       (AtomSep.Reaches.to_execAt (hWrap rb stackNeed hsp hstack) fun _ => by dsimp only [kyberKeyGenWrapDivSpec]; ipm enter as [_, hEx]; ipm have exists rb', [_, _, _, pure hF] from hyp hEx; exact False.elim hF)
@@ -5465,7 +5949,7 @@ public theorem kyber1024_keygen_sampleNttStuckPost
   have hCore : P_entry ⊢ SampleNttStuckPostKeygen pl (pl.symAddr kyberKeyGenSym) := by
     unfold SampleNttStuckPostKeygen; ipm enter as [hP]; ipm goal exists P_entry; ipm goal split; swap; · ipm goal exact hP
     intro onExit
-    refine AtomSep.ExecAt.stop_of_partial_false (rb := rb) (ptr := rb.x0) (dq := dqSeed) (bs := seed.toList)
+    refine AtomSep.ExecAt.stop_of_partial_false_mt (rb := rb) (ptr := rb.x0) (dq := dqSeed) (bs := seed.toList)
       (by ipm enter as [_, hReg, _, _, hSeed]; ipm frame!) hPart fun u hRun hPc hRegs hMem hDiv => ⟨hRun, Or.inr ⟨hPc, ?_⟩, hDiv⟩
     have hx0 : u.readReg64 .x0 = rb.x0 := by simpa [AtomSep.MachineRegs.ofState, Arm64.CpuState.readReg64] using congrArg MachineRegs.x0 hRegs
     have hVec : (⟨u.mem.readBytes (u.readReg64 .x0) 64, SampleNttDivBase.readBytes_len_eq u.mem (u.readReg64 .x0) 64⟩ : List.Vector (BitVec 8) 64) = seed :=

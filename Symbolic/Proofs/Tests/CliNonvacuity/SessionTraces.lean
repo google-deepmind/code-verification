@@ -11,7 +11,6 @@ module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04 -- proof-setup: allow-public-import
 import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces
-import all Init.Data.Repr
 import Symbolic.Proofs.Swarm.CREF.Cli.DirCodecBridge
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
 
@@ -128,12 +127,26 @@ private theorem not_preKeyNoMatch_call3 {stA : PqParty} {sent : List HwBytes} :
     records_none_of_dir (withOpk := false) (st := stB0_cli) (by simp [mkTurn, show ("bob" : String) ≠ "alice" by decide]) (by decide)
   change (mkTurn stA stB0_cli sent).records r0 "bob" = some _ at hrec; rw [h0] at hrec; cases hrec
 
+private theorem toString_nat_1 : toString (1 : Nat) = "1" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 1 < 10),
+    Nat.digitChar_eq_one.mpr rfl]
+
+private theorem toString_nat_2 : toString (2 : Nat) = "2" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 2 < 10),
+    Nat.digitChar_eq_two.mpr rfl]
+
+private theorem bv32_1_toNat : (1#32).toNat = 1 := rfl
+private theorem bv32_2_toNat : (2#32).toNat = 2 := rfl
+
 private theorem not_preKeyNoMatch_call4 {stA : PqParty} {sent : List HwBytes} :
     ¬ PreKeyNoMatch r0 (mkTurn stA stB1_cli sent) call4 := by
   rintro ⟨_, _, _, _, hrec, hnelig⟩
   have hrecB : (mkTurn stA stB1_cli sent).records r0 "bob" = some (encodeRecordUnderExtras (fun _ => x_B) g_B1) :=
     records_some_of_session (withOpk := false) (st := stB1_cli) (by simp [mkTurn]) rfl
-      (by decide) ⟨by decide, by decide, rfl, by decide⟩
+      (by simp only [DY.Libsignal.Composed.Refinement.Cli.sessionPathOf, peerOf,
+            CryptoVerification.SignalSession.sessionFile, CryptoVerification.SignalSession.partyAddress,
+            CryptoGames.Party.other, CryptoVerification.SignalSession.Address.text, toString_nat_1]; decide)
+      ⟨by decide, by decide, rfl, by decide⟩
   change (mkTurn stA stB1_cli sent).records r0 "bob" = some _ at hrec; rw [hrecB] at hrec
   exact hnelig (Option.some.inj hrec ▸ eligible_call4)
 
@@ -142,7 +155,10 @@ private theorem leaksFrom_evLeaks {stB : PqParty} {sent : List HwBytes} :
   have hrecA : (mkTurn stA4_cli stB sent).records r0 "alice" =
       some (recordBytes (sessionToRecordRec (pqSession x_A g_A4))) := by
     rw [records_some_of_session (withOpk := false) (st := stA4_cli) (by simp [mkTurn]) rfl
-          (by decide) ⟨by decide, by decide, rfl, by decide⟩, encodeRecordX_eq_recordBytes_of_wfPq wfPq_stA4 rfl rfl]
+          (by simp only [DY.Libsignal.Composed.Refinement.Cli.sessionPathOf, peerOf,
+                CryptoVerification.SignalSession.sessionFile, CryptoVerification.SignalSession.partyAddress,
+                CryptoGames.Party.other, CryptoVerification.SignalSession.Address.text, toString_nat_1]; decide)
+          ⟨by decide, by decide, rfl, by decide⟩, encodeRecordX_eq_recordBytes_of_wfPq wfPq_stA4 rfl rfl]
   intro e he
   simp only [evLeaks, leakEvCkr, leakEvCks, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
@@ -157,10 +173,20 @@ private theorem leaksFrom_evLeaks {stB : PqParty} {sent : List HwBytes} :
       rw [hs] at h; exact ⟨sc, rfl, Or.inr ⟨(0, cksBytes), h, rfl⟩⟩
 
 local macro "dir_ok" : tactic =>
-  `(tactic| (dsimp only [encodeDir, stA1_cli, stA2_cli, stA3_cli, stA4_cli, stA5_cli,
-    stB0_cli, stB1_cli, stB2_cli, stB3_cli, stB4_cli,
-    HandshakeModel.stA0_cli, HandshakeModel.stA1_cli, HandshakeModel.stA2_cli,
-    HandshakeModel.stB0_cli, HandshakeModel.stB0Marked, List.map, List.flatten]; decide))
+  `(tactic| (
+    dsimp only [HandshakeCliTraces.EncPathsOk, HandshakeCliTraces.EncPathsSub,
+      encodeDir, stA1_cli, stA2_cli, stA3_cli, stA4_cli, stA5_cli,
+      stB0_cli, stB1_cli, stB2_cli, stB3_cli, stB4_cli,
+      HandshakeModel.stA0_cli, HandshakeModel.stA1_cli, HandshakeModel.stA2_cli,
+      HandshakeModel.stB0_cli, HandshakeModel.stB0Marked, SessionCliModel04.stB0Marked,
+      List.map, List.flatten]
+    simp only [CryptoVerification.SignalSession.sessionFile, CryptoVerification.SignalSession.partyAddress,
+      CryptoGames.Party.other, CryptoVerification.SignalSession.Address.text,
+      CryptoVerification.SignalSession.signedPreKeyFile,
+      CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+      CryptoVerification.SignalSession.baseKeysFile,
+      bv32_1_toNat, bv32_2_toNat, toString_nat_1, toString_nat_2]
+    decide))
 
 local macro "s_send" hSpec:ident "," wf:term "," c:ident "," cv:ident "," body:term "," leaks:term ","
     hp:term "," hdir:term "," hmod:term "," haft:term "," hlk:term : tactic =>

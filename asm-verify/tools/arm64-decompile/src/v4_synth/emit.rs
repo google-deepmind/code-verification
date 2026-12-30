@@ -209,12 +209,189 @@ impl EmitArm64Item {
             .any(|c| matches!(c, FrameChunk::LocalAlloca { .. }))
     }
 
+    pub fn has_store_excl(&self) -> bool {
+        self.l1
+            .blocks
+            .iter()
+            .any(|b| b.ops.iter().any(|op| matches!(op, super::ir::Op::StoreExcl(..))))
+    }
+
+    /// True when Cert 1 should use `checkArm64AtomLlsc` (and any emitted lowering theorem should
+    /// route through `arm64AtomBridge_abiLowerSoundTermMon*`). Tail-alloc bridges do not yet have
+    /// `Mon*` counterparts, so they keep `checkArm64Atom`.
+    pub fn uses_llsc_cert(&self) -> bool {
+        self.has_store_excl()
+            && matches!(
+                self.bridge_kind,
+                Arm64BridgeKind::None
+                    | Arm64BridgeKind::Tpidr
+                    | Arm64BridgeKind::TpidrWith
+                    | Arm64BridgeKind::NoTpidr
+            )
+    }
+
+    /// Mirror of `ProofLib.Arm64.V4.fnStaticMonOk fn (inferEntryMon fn)` on `v4_synth::ir::V4Fn`.
+    pub fn is_static_mon(&self) -> bool {
+        v4_synth_fn_static_mon_ok(&self.l1)
+    }
+
     fn has_tail_call(&self) -> bool {
         self.l1
             .blocks
             .iter()
             .any(|b| matches!(b.term, Term::TailCall(..) | Term::TailCallInd(..)))
     }
+}
+
+/// Mirror of `ProofLib.Arm64.V4.opsStaticMonCheck` on `v4_synth::ir::Op`.
+fn v4_synth_ops_static_mon_check(
+    mut mon: Option<(usize, super::ir::MemW)>,
+    ops: &[super::ir::Op],
+) -> Option<Option<(usize, super::ir::MemW)>> {
+    use super::ir::Op;
+    for op in ops {
+        match op {
+            Op::LoadExcl(w, _, addr) => {
+                mon = Some((addr + 1, *w));
+            }
+            Op::StoreExcl(w, _, addr, _) => {
+                if mon == Some((*addr, *w)) {
+                    mon = None;
+                } else {
+                    return None;
+                }
+            }
+            Op::Assert(_) => {}
+            Op::Pure(_, _) | Op::Undef(_) | Op::Load(_, _) | Op::LoadAtm(_, _, _) => {
+                mon = mon.map(|(v, w)| (v + 1, w));
+            }
+            Op::Store(..)
+            | Op::StoreAtm(..)
+            | Op::RmwAtm(..)
+            | Op::CasAtm(..)
+            | Op::Call(..)
+            | Op::CallInd(..)
+            | Op::Syscall(..)
+            | Op::IsaRaw(..) => {
+                mon = None;
+            }
+        }
+    }
+    Some(mon)
+}
+
+/// Mirror of `ProofLib.Arm64.V4.termEdges` on `v4_synth::ir::Term`.
+fn v4_synth_term_edges(term: &Term) -> Vec<(usize, &[usize])> {
+    match term {
+        Term::Br(tgt, args) => vec![(*tgt, args.as_slice())],
+        Term::CondBr(_, t_blk, t_args, e_blk, e_args) => {
+            vec![(*t_blk, t_args.as_slice()), (*e_blk, e_args.as_slice())]
+        }
+        Term::Switch(_, arms, def_tgt) => {
+            let mut edges: Vec<(usize, &[usize])> =
+                arms.iter().map(|(b, args)| (*b, args.as_slice())).collect();
+            if let Some((b, args)) = def_tgt {
+                edges.push((*b, args.as_slice()));
+            }
+            edges
+        }
+        Term::Ret(_) | Term::TailCall(..) | Term::TailCallInd(..) | Term::Unreachable => vec![],
+    }
+}
+
+/// Mirror of `ProofLib.Arm64.V4.inferBlockEntryMonAux` on `v4_synth::ir::Op`.
+fn v4_synth_infer_block_entry_mon(ops: &[super::ir::Op]) -> Option<(usize, super::ir::MemW)> {
+    use super::ir::Op;
+    let mut pushes = 0usize;
+    for op in ops {
+        match op {
+            Op::StoreExcl(w, _, addr, _) => {
+                return (*addr >= pushes).then_some((*addr - pushes, *w));
+            }
+            Op::Assert(_) => {}
+            Op::Pure(_, _) | Op::Undef(_) | Op::Load(_, _) | Op::LoadAtm(_, _, _) => {
+                pushes += 1;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Mirror of `ProofLib.Arm64.V4.opsMonPreservingPushes` on `v4_synth::ir::Op`.
+fn v4_synth_ops_mon_preserving_pushes(ops: &[super::ir::Op]) -> Option<usize> {
+    use super::ir::Op;
+    let mut pushes = 0usize;
+    for op in ops {
+        match op {
+            Op::Assert(_) => {}
+            Op::Pure(_, _) | Op::Undef(_) | Op::Load(_, _) | Op::LoadAtm(_, _, _) => {
+                pushes += 1;
+            }
+            _ => return None,
+        }
+    }
+    Some(pushes)
+}
+
+/// Mirror of `ProofLib.Arm64.V4.fnStaticMonOk fn (inferEntryMon fn)` on `v4_synth::ir::V4Fn`.
+fn v4_synth_fn_static_mon_ok(fn_ir: &V4Fn) -> bool {
+    let n = fn_ir.blocks.len();
+    let mut cur: Vec<Option<(usize, super::ir::MemW)>> = fn_ir
+        .blocks
+        .iter()
+        .map(|b| v4_synth_infer_block_entry_mon(&b.ops))
+        .collect();
+    for _ in 0..n {
+        let mut next = cur.clone();
+        for (b, blk) in fn_ir.blocks.iter().enumerate() {
+            if next[b].is_some() {
+                continue;
+            }
+            let Some(pushes) = v4_synth_ops_mon_preserving_pushes(&blk.ops) else {
+                continue;
+            };
+            for (tgt, args) in v4_synth_term_edges(&blk.term) {
+                let Some(Some((idx, w))) = cur.get(tgt).copied() else {
+                    continue;
+                };
+                if idx < args.len() {
+                    let v_src = args[args.len() - 1 - idx];
+                    if v_src >= pushes {
+                        next[b] = Some((v_src - pushes, w));
+                        break;
+                    }
+                }
+            }
+        }
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    if cur.get(fn_ir.entry).copied().flatten().is_some() {
+        return false;
+    }
+    for (b, blk) in fn_ir.blocks.iter().enumerate() {
+        let Some(mon_end) = v4_synth_ops_static_mon_check(cur[b], &blk.ops) else {
+            return false;
+        };
+        for (tgt, args) in v4_synth_term_edges(&blk.term) {
+            if let Some((idx, w)) = cur.get(tgt).copied().flatten() {
+                let Some((v_end, w_end)) = mon_end else {
+                    return false;
+                };
+                if idx >= args.len() {
+                    return false;
+                }
+                let v_src = args[args.len() - 1 - idx];
+                if v_src != v_end || w_end != w {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 /// Emission specification for one CPS / exception-handling `Arm64AtomCps` function.
@@ -243,8 +420,8 @@ pub struct EmitCpsItem {
     /// `checkCpsAtom_mapCalleeStacks` so downstream proofs can instantiate symbolic callee stack
     /// bounds without re-running `decide +kernel`.
     pub emit_sym_callee_stacks: bool,
-    /// Optional external `checkCpsAtom_mapCalleeStacks` theorem expression. When `None` and
-    /// `emit_sym_callee_stacks` is true, emits a self-contained private helper once per module.
+    /// Optional external `checkCpsAtom_mapCalleeStacks` theorem expression. When `None`,
+    /// defaults to `ProofLib.Arm64.V4.checkCpsAtom_mapCalleeStacks` (in scope via `open ProofLib.Arm64.V4`).
     pub sym_callee_stacks_helper: Option<String>,
     /// Optional inline sharding when `shards <= 1` and `inline_shards > 1`.
     pub inline_shards: usize,
@@ -748,7 +925,6 @@ struct ModuleImportNeeds {
     has_concrete: bool,
     needs_l2_public: bool,
     needs_l2_any: bool,
-    needs_cps_sym_helper: bool,
 }
 
 fn analyze_imports(items: &[EmitItem]) -> ModuleImportNeeds {
@@ -758,7 +934,6 @@ fn analyze_imports(items: &[EmitItem]) -> ModuleImportNeeds {
         has_concrete: false,
         needs_l2_public: false,
         needs_l2_any: false,
-        needs_cps_sym_helper: false,
     };
     for item in items {
         match item {
@@ -783,9 +958,6 @@ fn analyze_imports(items: &[EmitItem]) -> ModuleImportNeeds {
                     if c.expose_cert2 {
                         needs.needs_l2_public = true;
                     }
-                }
-                if c.emit_sym_callee_stacks && c.sym_callee_stacks_helper.is_none() {
-                    needs.needs_cps_sym_helper = true;
                 }
             }
             EmitItem::Concrete(k) => {
@@ -991,36 +1163,56 @@ fn emit_arm64_shard_theorem(out: &mut String, item: &EmitArm64Item, shard_idx: u
     let cc = paren_if_compound(&item.cc_expr);
     let hints = item.hints_ident();
     let fn_name = &item.fn_name;
-    let _ = writeln!(
-        out,
-        "public theorem {fn_name}_cert1_s{shard_idx} :\n    \
-         checkArm64AtomBlocksAux {atom} {cc_table} {cc} {hints}\n      \
-         {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
-         {fn_name}_hints_s{shard_idx} {fn_name}_l1_s{shard_idx} = true := by\n  \
-         decide +kernel\n"
-    );
+    if item.uses_llsc_cert() {
+        let l1 = item.l1_ident();
+        let _ = writeln!(
+            out,
+            "public theorem {fn_name}_cert1_s{shard_idx} :\n    \
+             checkArm64AtomLlscAllBlocksAux {atom} {cc_table} {cc} {hints} {l1}\n      \
+             {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
+             {fn_name}_hints_s{shard_idx} {fn_name}_l1_s{shard_idx} = true := by\n  \
+             decide +kernel\n"
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "public theorem {fn_name}_cert1_s{shard_idx} :\n    \
+             checkArm64AtomBlocksAux {atom} {cc_table} {cc} {hints}\n      \
+             {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
+             {fn_name}_hints_s{shard_idx} {fn_name}_l1_s{shard_idx} = true := by\n  \
+             decide +kernel\n"
+        );
+    }
 }
 
-/// Emit a balanced binary fold tree of `checkArm64AtomBlocksAux_append_true` calls.
+/// Emit a balanced binary fold tree of `checkArm64Atom[LlscAll]BlocksAux_append_true` calls.
 /// Returns `(proof_ident, hints_concat_expr, l1_concat_expr)`.
 fn emit_arm64_fold_tree(
     out: &mut String,
     leaves: &[(String, String, String)],
     lo: usize,
     hi: usize,
+    is_llsc: bool,
 ) -> (String, String, String) {
     debug_assert!(lo < hi);
     if lo + 1 == hi {
         return leaves[lo].clone();
     }
     let mid = lo + (hi - lo) / 2;
-    let (lp, lh, lb) = emit_arm64_fold_tree(out, leaves, lo, mid);
-    let (rp, rh, rb) = emit_arm64_fold_tree(out, leaves, mid, hi);
+    let (lp, lh, lb) = emit_arm64_fold_tree(out, leaves, lo, mid, is_llsc);
+    let (rp, rh, rb) = emit_arm64_fold_tree(out, leaves, mid, hi, is_llsc);
     let name = format!("h_{lo}_{}", hi - 1);
-    let _ = writeln!(
-        out,
-        "  have {name} := checkArm64AtomBlocksAux_append_true _ _ _ _ _ _ {lp} {rp}"
-    );
+    if is_llsc {
+        let _ = writeln!(
+            out,
+            "  have {name} := checkArm64AtomLlscAllBlocksAux_append_true _ _ _ _ _ _ _ {lp} {rp}"
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "  have {name} := checkArm64AtomBlocksAux_append_true _ _ _ _ _ _ {lp} {rp}"
+        );
+    }
     (name, format!("({lh} ++ {rh})"), format!("({lb} ++ {rb})"))
 }
 
@@ -1036,12 +1228,24 @@ fn emit_arm64_cert1_and_cert2(
     let l1 = item.l1_ident();
     let cert1 = item.cert1_ident();
     let cert1_kw = thm_vis(item.expose_cert1);
+    let is_llsc = item.uses_llsc_cert();
+    let check_fn = if is_llsc {
+        "checkArm64AtomLlsc"
+    } else {
+        "checkArm64Atom"
+    };
+    let of_hdr_fn = if is_llsc {
+        "checkArm64AtomLlsc_of_headerFor_and_blocksAux"
+    } else {
+        "checkArm64Atom_of_headerFor_and_blocksAux"
+    };
+    let fix_arg = if is_llsc { " (by decide +kernel)" } else { "" };
 
     if let Some(ranges) = external_ranges {
         if ranges.is_empty() {
             let _ = writeln!(
                 out,
-                "{cert1_kw} {cert1} :\n    checkArm64Atom {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
+                "{cert1_kw} {cert1} :\n    {check_fn} {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
             );
         } else {
             let fn_name = &item.fn_name;
@@ -1054,12 +1258,12 @@ fn emit_arm64_cert1_and_cert2(
             let _ = writeln!(
                 out,
                 "{cert1_kw} {cert1} :\n    \
-                 checkArm64Atom {atom} {cc_table} {hints} {l1} = true := by"
+                 {check_fn} {atom} {cc_table} {hints} {l1} = true := by"
             );
             let _ = writeln!(
                 out,
-                "  refine checkArm64Atom_of_headerFor_and_blocksAux\n    \
-                 {atom} {cc_table} {cc} {hints} {l1} rfl {fn_name}_cert1_hdr ?_"
+                "  refine {of_hdr_fn}\n    \
+                 {atom} {cc_table} {cc} {hints} {l1} rfl {fn_name}_cert1_hdr{fix_arg} ?_"
             );
             let leaves: Vec<(String, String, String)> = (0..ranges.len())
                 .map(|i| {
@@ -1070,7 +1274,8 @@ fn emit_arm64_cert1_and_cert2(
                     )
                 })
                 .collect();
-            let (root_p, root_h, root_b) = emit_arm64_fold_tree(out, &leaves, 0, leaves.len());
+            let (root_p, root_h, root_b) =
+                emit_arm64_fold_tree(out, &leaves, 0, leaves.len(), is_llsc);
             if leaves.len() == 1 {
                 let _ = writeln!(out, "  have hAll := {root_p}");
                 let _ = writeln!(out, "  have hh : {root_h} = {hints}.blocks := rfl");
@@ -1089,7 +1294,7 @@ fn emit_arm64_cert1_and_cert2(
         if ranges.len() <= 1 {
             let _ = writeln!(
                 out,
-                "{cert1_kw} {cert1} :\n    checkArm64Atom {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
+                "{cert1_kw} {cert1} :\n    {check_fn} {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
             );
         } else {
             let fn_name = &item.fn_name;
@@ -1108,25 +1313,37 @@ fn emit_arm64_cert1_and_cert2(
                  decide +kernel\n"
             );
             for (idx, (start, len)) in ranges.iter().enumerate() {
-                let _ = writeln!(
-                    out,
-                    "private theorem {fn_name}_cert1_s{idx} :\n    \
-                     checkArm64AtomBlocksAux {atom} {cc_table} {cc} {hints}\n      \
-                     {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
-                     (({hints}.blocks.drop {start}).take {len})\n      \
-                     (({l1}.blocks.drop {start}).take {len}) = true := by\n  \
-                     decide +kernel\n"
-                );
+                if is_llsc {
+                    let _ = writeln!(
+                        out,
+                        "private theorem {fn_name}_cert1_s{idx} :\n    \
+                         checkArm64AtomLlscAllBlocksAux {atom} {cc_table} {cc} {hints} {l1}\n      \
+                         {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
+                         (({hints}.blocks.drop {start}).take {len})\n      \
+                         (({l1}.blocks.drop {start}).take {len}) = true := by\n  \
+                         decide +kernel\n"
+                    );
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "private theorem {fn_name}_cert1_s{idx} :\n    \
+                         checkArm64AtomBlocksAux {atom} {cc_table} {cc} {hints}\n      \
+                         {fn_name}_mcfg0 {fn_name}_initFreeSlots\n      \
+                         (({hints}.blocks.drop {start}).take {len})\n      \
+                         (({l1}.blocks.drop {start}).take {len}) = true := by\n  \
+                         decide +kernel\n"
+                    );
+                }
             }
             let _ = writeln!(
                 out,
                 "{cert1_kw} {cert1} :\n    \
-                 checkArm64Atom {atom} {cc_table} {hints} {l1} = true := by"
+                 {check_fn} {atom} {cc_table} {hints} {l1} = true := by"
             );
             let _ = writeln!(
                 out,
-                "  refine checkArm64Atom_of_headerFor_and_blocksAux\n    \
-                 {atom} {cc_table} {cc} {hints} {l1} rfl {fn_name}_cert1_hdr ?_"
+                "  refine {of_hdr_fn}\n    \
+                 {atom} {cc_table} {cc} {hints} {l1} rfl {fn_name}_cert1_hdr{fix_arg} ?_"
             );
             let leaves: Vec<(String, String, String)> = ranges
                 .iter()
@@ -1139,7 +1356,8 @@ fn emit_arm64_cert1_and_cert2(
                     )
                 })
                 .collect();
-            let (root_p, root_h, root_b) = emit_arm64_fold_tree(out, &leaves, 0, leaves.len());
+            let (root_p, root_h, root_b) =
+                emit_arm64_fold_tree(out, &leaves, 0, leaves.len(), is_llsc);
             let _ = writeln!(out, "  have hh : {root_h} = {hints}.blocks := rfl");
             let _ = writeln!(out, "  have hb : {root_b} = {l1}.blocks := rfl");
             let _ = writeln!(out, "  rw [hh, hb] at {root_p}");
@@ -1148,7 +1366,7 @@ fn emit_arm64_cert1_and_cert2(
     } else {
         let _ = writeln!(
             out,
-            "{cert1_kw} {cert1} :\n    checkArm64Atom {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
+            "{cert1_kw} {cert1} :\n    {check_fn} {atom} {cc_table} {hints} {l1} = true := by\n  decide +kernel\n"
         );
     }
 
@@ -1198,7 +1416,11 @@ fn emit_arm64_bridge_theorem_one(
     let cc = paren_if_compound(&item.cc_expr);
     let hints = item.hints_ident();
     let l1 = item.l1_ident();
-    let target_fn = if item.l2.is_some() {
+    let use_mon_bridge = item.uses_llsc_cert();
+    let is_static_mon = use_mon_bridge && item.is_static_mon();
+    let use_dyn_mon = use_mon_bridge && !is_static_mon;
+    let effective_l2 = item.l2.is_some() && !use_dyn_mon;
+    let target_fn = if effective_l2 {
         item.l2_ident()
     } else {
         l1.clone()
@@ -1697,14 +1919,14 @@ fn emit_arm64_bridge_theorem_one(
         );
     }
 
-    if item.l2.is_some() && l2_rodata_nonempty {
+    if effective_l2 && l2_rodata_nonempty {
         let l2_h = item.l2_hints_expr();
         let _ = writeln!(
             out,
             "    (hRo : L2.RodataCtxOk arm64V4Arch ctx {l2_h}.rodata)"
         );
     }
-    if item.l2.is_some() && l2_raw_nonempty {
+    if effective_l2 && l2_raw_nonempty {
         let l2_h = item.l2_hints_expr();
         let _ = writeln!(
             out,
@@ -1714,21 +1936,35 @@ fn emit_arm64_bridge_theorem_one(
 
     let flavor_lit = item.flavor.fmt_lean();
     let (carrier_ty, ret_sig) = match item.bridge_kind {
-        Arm64BridgeKind::Tpidr => (
-            "Arm64AbiLowerSoundTermTpidr",
-            format!(
-                "Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
-                 {cc} ({frame_size} + {max_stack_expr}) {flavor_lit} {target_fn}"
-            ),
-        ),
-        Arm64BridgeKind::TpidrWith => (
-            "Arm64AbiLowerSoundTermTpidrWith",
-            format!(
-                "Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
-                 {cc} ({frame_size} + {max_stack_expr}) {flavor_lit}\n        \
-                 (FrameChunksAbLayout {frame_size} {chunks_ref}) {target_fn}"
-            ),
-        ),
+        Arm64BridgeKind::Tpidr => {
+            let ty = if use_dyn_mon {
+                "Arm64AbiLowerSoundTermMonTpidr"
+            } else {
+                "Arm64AbiLowerSoundTermTpidr"
+            };
+            (
+                ty,
+                format!(
+                    "{ty} onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
+                     {cc} ({frame_size} + {max_stack_expr}) {flavor_lit} {target_fn}"
+                ),
+            )
+        }
+        Arm64BridgeKind::TpidrWith => {
+            let ty = if use_dyn_mon {
+                "Arm64AbiLowerSoundTermMonTpidrWith"
+            } else {
+                "Arm64AbiLowerSoundTermTpidrWith"
+            };
+            (
+                ty,
+                format!(
+                    "{ty} onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
+                     {cc} ({frame_size} + {max_stack_expr}) {flavor_lit}\n        \
+                     (FrameChunksAbLayout {frame_size} {chunks_ref}) {target_fn}"
+                ),
+            )
+        }
         Arm64BridgeKind::TpidrWithTailAlloc => (
             "Arm64AbiLowerSoundTermTpidrWithEnv",
             format!(
@@ -1737,13 +1973,20 @@ fn emit_arm64_bridge_theorem_one(
                  (FrameChunksAbLayout {frame_size} {chunks_ref}) {target_fn}"
             ),
         ),
-        Arm64BridgeKind::NoTpidr => (
-            "Arm64AbiLowerSoundTermNoTpidr",
-            format!(
-                "Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
-                 {cc} ({frame_size} + {max_stack_expr}) {flavor_lit} {target_fn}"
-            ),
-        ),
+        Arm64BridgeKind::NoTpidr => {
+            let ty = if use_dyn_mon {
+                "Arm64AbiLowerSoundTermMonNoTpidr"
+            } else {
+                "Arm64AbiLowerSoundTermNoTpidr"
+            };
+            (
+                ty,
+                format!(
+                    "{ty} onExit (pl.atomAddr {atom}.id) ctx envCtx\n        \
+                     {cc} ({frame_size} + {max_stack_expr}) {flavor_lit} {target_fn}"
+                ),
+            )
+        }
         Arm64BridgeKind::NoTpidrWithTailAlloc => (
             "Arm64AbiLowerSoundTermNoTpidrWithTailAlloca",
             format!(
@@ -1789,7 +2032,24 @@ fn emit_arm64_bridge_theorem_one(
             if has_jt_ext {
                 extra.push_str(" (hJumpTablesExt := hJumpTablesExt)");
             }
-            if has_syms {
+            if use_mon_bridge {
+                if has_syms {
+                    extra.push_str(" (hSyms := hSyms)");
+                }
+                let mon_call = format!(
+                    "arm64AtomBridge_abiLowerSoundTermMonTpidr onExit {atom} pl ctx\n      \
+                     {cc_table} {cc} {hints} {l1} envCtx\n      \
+                     rfl {h_pres} hCode hVen {cert1} {h_calls}{extra}"
+                );
+                if is_static_mon {
+                    format!(
+                        "arm64AbiLowerSoundTermTpidr_of_mon (inferEntryMon {l1}) (by decide +kernel) (\n      \
+                         {mon_call})"
+                    )
+                } else {
+                    mon_call
+                }
+            } else if has_syms {
                 format!(
                     "arm64AtomBridge_abiLowerSoundTermTpidr_syms onExit {atom} pl ctx\n      \
                      {cc_table} {cc} {hints} {l1} envCtx\n      \
@@ -1838,11 +2098,27 @@ fn emit_arm64_bridge_theorem_one(
             if has_jt_ext {
                 extra.push_str(" (hJumpTablesExt := hJumpTablesExt)");
             }
-            format!(
-                "arm64AtomBridge_abiLowerSoundTermTpidrWith onExit {atom} pl ctx\n      \
-                 {cc_table} {cc} {hints} {l1} envCtx {max_stack_expr} {stack_fn}\n      \
-                 rfl {h_pres} hCode hVen {cert1} {h_stack_le} {h_calls}{extra}"
-            )
+            if use_mon_bridge {
+                let mon_call = format!(
+                    "arm64AtomBridge_abiLowerSoundTermMonTpidrWith onExit {atom} pl ctx\n      \
+                     {cc_table} {cc} {hints} {l1} envCtx {max_stack_expr} {stack_fn}\n      \
+                     rfl {h_pres} hCode hVen {cert1} {h_stack_le} {h_calls}{extra}"
+                );
+                if is_static_mon {
+                    format!(
+                        "arm64AbiLowerSoundTermTpidrWith_of_mon (inferEntryMon {l1}) (by decide +kernel) (\n      \
+                         {mon_call})"
+                    )
+                } else {
+                    mon_call
+                }
+            } else {
+                format!(
+                    "arm64AtomBridge_abiLowerSoundTermTpidrWith onExit {atom} pl ctx\n      \
+                     {cc_table} {cc} {hints} {l1} envCtx {max_stack_expr} {stack_fn}\n      \
+                     rfl {h_pres} hCode hVen {cert1} {h_stack_le} {h_calls}{extra}"
+                )
+            }
         }
         Arm64BridgeKind::TpidrWithTailAlloc | Arm64BridgeKind::NoTpidrWithTailAlloc => {
             let stack_fn = if has_callees {
@@ -1913,17 +2189,34 @@ fn emit_arm64_bridge_theorem_one(
             if has_ind_callees {
                 extra.push_str(" (hCallsInd := hCallsInd)");
             }
-            format!(
-                "arm64AtomBridge_abiLowerSoundTermNoTpidr onExit {atom} pl ctx\n      \
-                 {cc_table} {cc} {hints} {l1} envCtx\n      \
-                 rfl {h_pres} hCode hVen {cert1} {}_no_tpidr {h_calls}{extra}",
-                item.fn_name
-            )
+            if use_mon_bridge {
+                let mon_call = format!(
+                    "arm64AtomBridge_abiLowerSoundTermMonNoTpidr onExit {atom} pl ctx\n      \
+                     {cc_table} {cc} {hints} {l1} envCtx\n      \
+                     rfl {h_pres} hCode hVen {cert1} {}_no_tpidr {h_calls}{extra}",
+                    item.fn_name
+                );
+                if is_static_mon {
+                    format!(
+                        "arm64AbiLowerSoundTermNoTpidr_of_mon (inferEntryMon {l1}) (by decide +kernel) (\n      \
+                         {mon_call})"
+                    )
+                } else {
+                    mon_call
+                }
+            } else {
+                format!(
+                    "arm64AtomBridge_abiLowerSoundTermNoTpidr onExit {atom} pl ctx\n      \
+                     {cc_table} {cc} {hints} {l1} envCtx\n      \
+                     rfl {h_pres} hCode hVen {cert1} {}_no_tpidr {h_calls}{extra}",
+                    item.fn_name
+                )
+            }
         }
         Arm64BridgeKind::None => unreachable!(),
     };
 
-    if item.l2.is_some() {
+    if effective_l2 {
         let l2 = item.l2_ident();
         let cert2 = item.cert2_ident();
         let l2_hints = item.l2_hints_expr();
@@ -1959,226 +2252,6 @@ private theorem list_take_drop_split {α : Type} (l : List α) (a b : Nat) :
     (l.drop a).take b ++ (l.drop (a + b)) = l.drop a := by
   rw [← List.drop_drop]
   exact List.take_append_drop b (l.drop a)
-";
-
-const CPS_MAP_CALLEE_STACKS_HELPER: &str = "\
-private theorem v4Synth_filter_map_calleeStack (f : Arm64AtomCalleeDesc → Nat)
-    (q : Arm64AtomCalleeDesc → Bool)
-    (hq : ∀ d, q { d with stackNeed := f d } = q d) :
-    ∀ cs : List Arm64AtomCalleeDesc,
-      (cs.map (fun d => { d with stackNeed := f d })).filter q =
-      (cs.filter q).map (fun d => { d with stackNeed := f d })
-  | [] => rfl
-  | c :: cs => by
-    simp only [List.map_cons, List.filter_cons, hq c]
-    cases q c <;> simp [v4Synth_filter_map_calleeStack f q hq cs]
-
-private theorem v4Synth_find_map_calleeStack (f : Arm64AtomCalleeDesc → Nat)
-    (p : Arm64AtomCalleeDesc → Bool)
-    (hp : ∀ d, p { d with stackNeed := f d } = p d) :
-    ∀ cs : List Arm64AtomCalleeDesc,
-      (cs.map (fun d => { d with stackNeed := f d })).find? p =
-      (cs.find? p).map (fun d => { d with stackNeed := f d })
-  | [] => rfl
-  | c :: cs => by
-    simp only [List.map_cons, List.find?_cons, hp c]
-    cases p c <;> simp [v4Synth_find_map_calleeStack f p hp cs]
-
-private theorem v4Synth_callConvToCallSig_isSome_stackNeed (cc : CallConv Arm64Loc)
-    (s1 s2 : Nat) (fl : AtomSep.AbiFlavor) :
-    (callConvToCallSig? cc s1 fl).isSome = (callConvToCallSig? cc s2 fl).isSome := by
-  unfold callConvToCallSig? callConvToCallSigAux
-  cases List.mapM arm64LocToRegLoc? cc.argLocs <;> cases List.mapM arm64LocToRegLoc? cc.retLocs <;> rfl
-
-private theorem v4Synth_checkArm64AtomCall26_mapCalleeStacks_some
-    (atom : AtomSep.ObjLink.CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
-    (hints : CpsAtomHints) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
-    (off : Nat) (st st' : Arm64StepState) (op : Op)
-    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee')
-    (hOk : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off st op = some st') :
-    checkArm64AtomCall26 atom ccTable cc
-      ({ hints with
-        maxCalleeStack := maxCallee'
-        callees := hints.callees.map (fun d => { d with stackNeed := f d }) } : CpsAtomHints).toArm64Hints
-      off st op = some st' := by
-  unfold checkArm64AtomCall26 at hOk ⊢
-  cases op with
-  | call sym ccId argVars =>
-    simp only [CpsAtomHints.toArm64Hints] at hOk ⊢
-    cases hrel : AtomSep.ObjLink.relocSiteAt atom.relocs off with
-    | none => rw [hrel] at hOk; simp at hOk
-    | some r =>
-      rw [hrel] at hOk
-      dsimp only at hOk ⊢
-      rw [v4Synth_filter_map_calleeStack f (fun c => c.flavor != .goInternal) (fun _ => rfl) hints.callees]
-      have hfind := v4Synth_find_map_calleeStack f
-        (fun c => c.sym == sym && c.ccId == ccId && c.target == r.target && c.addend == r.addend)
-        (fun _ => rfl) (hints.callees.filter (fun c => c.flavor != .goInternal))
-      rw [hfind]
-      cases hfc : (hints.callees.filter (fun c => c.flavor != .goInternal)).find?
-          (fun c => c.sym == sym && c.ccId == ccId && c.target == r.target && c.addend == r.addend) with
-      | none => rw [hfc] at hOk; simp at hOk
-      | some c =>
-        rw [hfc] at hOk
-        have hmem : c ∈ hints.callees := (List.mem_filter.mp (List.mem_of_find?_eq_some hfc)).1
-        have hle' : f c ≤ maxCallee' := hLe c hmem
-        simp only [Option.map_some]
-        cases hcc : ccTable.lookup ccId with
-        | none => rw [hcc] at hOk; simp at hOk
-        | some calleeCc =>
-          rw [hcc] at hOk
-          dsimp only at hOk ⊢
-          split at hOk
-          · rename_i hcond
-            rw [v4Synth_callConvToCallSig_isSome_stackNeed calleeCc (f c) c.stackNeed c.flavor]
-            split
-            · exact hOk
-            · rename_i hneg
-              exfalso; apply hneg
-              simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond ⊢
-              rcases hcond with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩
-              exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, decide_eq_true hle'⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩
-          · simp at hOk
-  | _ => simp at hOk
-
-private theorem v4Synth_checkCpsBlockInsns_mapCalleeStacks
-    (atom : AtomSep.ObjLink.CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
-    (hints : CpsAtomHints) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
-    (mcfg0 : MachCFG _root_.Arm64.Instr) (initFreeSlots : List Int) (term : Term)
-    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
-    ∀ (n curOff : Nat) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op),
-      checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term n curOff st freeSlots remOps = true →
-      checkCpsBlockInsns atom ccTable cc
-        { hints with
-          maxCalleeStack := maxCallee'
-          callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-        mcfg0 initFreeSlots term n curOff st freeSlots remOps = true
-  | 0, _, _, _, _, h => h
-  | 1, _, _, _, [], h => by
-    unfold checkCpsBlockInsns at h ⊢
-    exact h
-  | 1, curOff, st, freeSlots, op :: ops2, h => by
-    unfold checkCpsBlockInsns at h ⊢
-    dsimp only at h ⊢
-    have hnr_eq : checkCpsNoreturnCall26 atom
-        { hints with maxCalleeStack := maxCallee', callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-        curOff st freeSlots (op :: ops2) term =
-        checkCpsNoreturnCall26 atom hints curOff st freeSlots (op :: ops2) term := rfl
-    have hinv_eq : checkCpsInvokeCall26 atom
-        { hints with maxCalleeStack := maxCallee', callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-        curOff st freeSlots (op :: ops2) term =
-        checkCpsInvokeCall26 atom hints curOff st freeSlots (op :: ops2) term := rfl
-    rw [hnr_eq, hinv_eq]
-    split at h
-    · rename_i hc; simp [hc]
-    · rename_i hc; simp only [hc]
-      split at h
-      · rename_i hi; simp [hi]
-      · rename_i hi; simp only [hi]
-        split at h
-        · rename_i hb; simp only [hb, ↓reduceIte]
-          cases hrel : AtomSep.ObjLink.relocSiteAt atom.relocs curOff with
-          | none => rw [hrel] at h; exact h
-          | some r =>
-            rw [hrel] at h; dsimp only at h ⊢
-            split at h
-            · rename_i hnr; simp only [hnr, ↓reduceIte]
-              cases hcall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints curOff st op with
-              | none => rw [hcall] at h; simp at h
-              | some st' =>
-                rw [hcall] at h
-                rw [v4Synth_checkArm64AtomCall26_mapCalleeStacks_some atom ccTable cc hints maxCallee' f curOff st st' op hLe hcall]
-                exact h
-            · simp at h
-        · simp at h
-  | n + 2, curOff, st, freeSlots, remOps, h => by
-    unfold checkCpsBlockInsns at h ⊢
-    dsimp only at h ⊢
-    have hadrp_eq : checkCpsAdrpAdd atom cc
-        { hints with maxCalleeStack := maxCallee', callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-        curOff st remOps =
-        checkCpsAdrpAdd atom cc hints curOff st remOps := rfl
-    rw [hadrp_eq]
-    cases hadrp : checkCpsAdrpAdd atom cc hints curOff st remOps with
-    | some res =>
-      rw [hadrp] at h
-      rcases res with ⟨st', ops2⟩
-      exact v4Synth_checkCpsBlockInsns_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0 initFreeSlots term hLe n (curOff + 8) st' freeSlots ops2 h
-    | none =>
-      rw [hadrp] at h; dsimp only at h ⊢
-      split at h
-      · rename_i hb; simp only [hb, ↓reduceIte]
-        cases hrel : AtomSep.ObjLink.relocSiteAt atom.relocs curOff with
-        | none =>
-          rw [hrel] at h; dsimp only at h ⊢
-          cases hdec : _root_.Arm64.decode (AsmCore.word32OfBytesLE atom.bytes curOff) with
-          | none => rw [hdec] at h; simp at h
-          | some insn =>
-            rw [hdec] at h; dsimp only at h ⊢
-            split at h
-            · rename_i hsvc; simp only [hsvc, ↓reduceIte]
-              cases hstep : checkCpsNoRelocStep cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks)) insn st freeSlots remOps with
-              | none => rw [hstep] at h; simp at h
-              | some res =>
-                rw [hstep] at h
-                rcases res with ⟨st', fs', ops2⟩
-                exact v4Synth_checkCpsBlockInsns_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0 initFreeSlots term hLe (n + 1) (curOff + 4) st' fs' ops2 h
-            · simp at h
-        | some r =>
-          rw [hrel] at h; dsimp only at h ⊢
-          cases remOps with
-          | nil => simp at h
-          | cons op ops2 =>
-            dsimp only at h ⊢
-            split at h
-            · rename_i hnr; simp only [hnr, ↓reduceIte]
-              cases hcall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints curOff st op with
-              | none => rw [hcall] at h; simp at h
-              | some st' =>
-                rw [hcall] at h
-                rw [v4Synth_checkArm64AtomCall26_mapCalleeStacks_some atom ccTable cc hints maxCallee' f curOff st st' op hLe hcall]
-                exact v4Synth_checkCpsBlockInsns_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0 initFreeSlots term hLe (n + 1) (curOff + 4) st' freeSlots ops2 h
-            · simp at h
-      · simp at h
-
-private theorem v4Synth_checkCpsBlocksAux_mapCalleeStacks
-    (atom : AtomSep.ObjLink.CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
-    (hints : CpsAtomHints) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
-    (mcfg0 : MachCFG _root_.Arm64.Instr) (initFreeSlots : List Int)
-    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
-    ∀ (hs : List Arm64AtomBlockHint) (bs : List V4Block),
-      checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs = true →
-      checkCpsBlocksAux atom ccTable cc
-        { hints with
-          maxCalleeStack := maxCallee'
-          callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-        mcfg0 initFreeSlots hs bs = true
-  | [], [], _ => rfl
-  | h :: hs, b :: bs, hOk => by
-    simp only [checkCpsBlocksAux, Bool.and_eq_true] at hOk ⊢
-    refine ⟨?_, v4Synth_checkCpsBlocksAux_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0 initFreeSlots hLe hs bs hOk.2⟩
-    have hb := hOk.1
-    unfold checkCpsBlock at hb ⊢
-    by_cases hd : h.dead
-    · simp only [hd, ↓reduceIte] at hb ⊢; exact hb
-    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at hb ⊢
-      exact v4Synth_checkCpsBlockInsns_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0 initFreeSlots b.term hLe h.insnsLen h.off _ h.freeSlots b.ops hb
-  | [], _ :: _, h => by simp [checkCpsBlocksAux] at h
-  | _ :: _, [], h => by simp [checkCpsBlocksAux] at h
-
-private theorem checkCpsAtom_mapCalleeStacks
-    (atom : AtomSep.ObjLink.CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
-    (hints : CpsAtomHints) (fn : V4Fn) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
-    (hChk : checkCpsAtom atom ccTable cc hints fn = true)
-    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
-    checkCpsAtom atom ccTable cc
-      { hints with
-        maxCalleeStack := maxCallee'
-        callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
-      fn = true := by
-  unfold checkCpsAtom at hChk ⊢
-  simp only [Bool.and_eq_true] at hChk ⊢
-  exact ⟨hChk.1, v4Synth_checkCpsBlocksAux_mapCalleeStacks atom ccTable cc hints maxCallee' f _ _ hLe _ _ hChk.2⟩
 ";
 
 fn emit_cps_defs_single(out: &mut String, item: &EmitCpsItem) {
@@ -2720,10 +2793,6 @@ pub fn emit_v4_synth_module(
             content.push_str(CPS_LIST_TAKE_DROP_SPLIT);
             content.push('\n');
         }
-        if needs.needs_cps_sym_helper {
-            content.push_str(CPS_MAP_CALLEE_STACKS_HELPER);
-            content.push('\n');
-        }
 
         for item in items {
             match item {
@@ -2871,10 +2940,6 @@ pub fn emit_v4_synth_module(
         .any(|(item, ranges)| matches!(item, EmitItem::Cps(_)) && !ranges.is_empty());
     if has_sharded_cps {
         top_content.push_str(CPS_LIST_TAKE_DROP_SPLIT);
-        top_content.push('\n');
-    }
-    if needs.needs_cps_sym_helper {
-        top_content.push_str(CPS_MAP_CALLEE_STACKS_HELPER);
         top_content.push('\n');
     }
 
@@ -3396,7 +3461,7 @@ mod tests {
         assert!(top.content.contains("checkCpsBlocksAux_append _ _ _ _ _ _ _ _ _ _ gamma_cert1_s3 hTail"));
         assert!(top.content.contains("rw [list_take_drop_split gamma_hints.blocks 12 1, list_take_drop_split gamma_l1.blocks 12 1]"));
         assert!(top.content.contains("checkCpsAtom_of_header_and_blocks _ _ _ _ _ gamma_cert1_hdr ?_"));
-        assert!(top.content.contains("private theorem checkCpsAtom_mapCalleeStacks"));
+        assert!(!top.content.contains("private theorem checkCpsAtom_mapCalleeStacks"));
         assert!(top.content.contains("public theorem gamma_cert1_sym"));
         assert!(top.content.contains("checkCpsAtom_mapCalleeStacks gammaAtom myCcTable (myCcC 1 1) gamma_hints gamma_l1 maxCallee' f gamma_cert1 hLe"));
     }
@@ -3654,5 +3719,79 @@ mod tests {
                 f.rel_path
             );
         }
+    }
+
+    #[test]
+    fn arm64_v4_synth_llsc_emits_mon_bridge_for_static_and_dynamic_and_keeps_tail_alloc_plain() {
+        use super::super::ir::{AtomOrd, MemW, Op, Ty, W};
+
+        let header = EmitModuleHeader {
+            module_prefix: "MyPkg.Generated".to_string(),
+            out_rel_path: "LlscBridgeV4.lean".to_string(),
+            namespace: "MyPkg.V4".to_string(),
+            public_imports: vec!["MyPkg.Atoms".to_string()],
+            private_imports: vec![],
+            opens: vec![],
+        };
+
+        // 1. Static-mon LL/SC (`ldxr` [arg0] -> `stxr` [arg0]) with L2 + TpidrWith:
+        //    emits `checkArm64AtomLlsc` + `arm64AbiLowerSoundTermTpidrWith_of_mon` + L2 `.of_refines`.
+        let mut static_item = make_arm64_item("llscStatic", 1, Arm64BridgeKind::TpidrWith);
+        static_item.l1.blocks[0].params = vec![Ty::Int(W::W64), Ty::Int(W::W64)];
+        static_item.l1.blocks[0].ops = vec![
+            Op::LoadExcl(MemW::W64, AtomOrd::Relaxed, 1),
+            Op::StoreExcl(MemW::W64, AtomOrd::Relaxed, 2, 1),
+        ];
+        static_item.l2 = Some(static_item.l1.clone());
+
+        // 2. Dynamic-mon LL/SC (`ldxr` [arg0] -> `stxr` [arg1], mismatched addr) with L2 + NoTpidr:
+        //    emits `checkArm64AtomLlsc` + `Arm64AbiLowerSoundTermMonNoTpidr` targeting `_l1` (NO `.of_refines`, NO `_of_mon`).
+        let mut dyn_item = make_arm64_item("llscDyn", 1, Arm64BridgeKind::NoTpidr);
+        dyn_item.l1.blocks[0].params = vec![Ty::Int(W::W64), Ty::Int(W::W64)];
+        dyn_item.l1.blocks[0].ops = vec![
+            Op::LoadExcl(MemW::W64, AtomOrd::Relaxed, 1),
+            Op::StoreExcl(MemW::W64, AtomOrd::Relaxed, 1, 0),
+        ];
+        dyn_item.l2 = Some(dyn_item.l1.clone());
+
+        // 3. Tail-alloc bridge with `StoreExcl` must stay on `checkArm64Atom` (matching `*_tailAlloc`).
+        let mut tail_item =
+            make_arm64_item("llscTail", 1, Arm64BridgeKind::NoTpidrWithTailAlloc);
+        tail_item.l1.blocks[0].params = vec![Ty::Int(W::W64), Ty::Int(W::W64)];
+        tail_item.l1.blocks[0].ops = vec![
+            Op::LoadExcl(MemW::W64, AtomOrd::Relaxed, 1),
+            Op::StoreExcl(MemW::W64, AtomOrd::Relaxed, 2, 1),
+        ];
+
+        let files = emit_v4_synth_module(
+            &header,
+            &[
+                EmitItem::Arm64(static_item),
+                EmitItem::Arm64(dyn_item),
+                EmitItem::Arm64(tail_item),
+            ],
+            1,
+        )
+        .unwrap();
+        assert_eq!(files.len(), 1);
+        let content = &files[0].content;
+
+        // Static-mon TpidrWith:
+        assert!(content.contains("checkArm64AtomLlsc llscStaticAtom"));
+        assert!(content.contains("Arm64AbiLowerSoundTermTpidrWith onExit"));
+        assert!(content.contains("arm64AbiLowerSoundTermTpidrWith_of_mon (inferEntryMon llscStatic_l1) (by decide +kernel)"));
+        assert!(content.contains("arm64AtomBridge_abiLowerSoundTermMonTpidrWith onExit"));
+        assert!(content.contains("Arm64AbiLowerSoundTermTpidrWith.of_refines (fnHi := llscStatic_l2)"));
+
+        // Dynamic-mon NoTpidr:
+        assert!(content.contains("checkArm64AtomLlsc llscDynAtom"));
+        assert!(content.contains("Arm64AbiLowerSoundTermMonNoTpidr onExit"));
+        assert!(content.contains("arm64AtomBridge_abiLowerSoundTermMonNoTpidr onExit"));
+        assert!(!content.contains("arm64AbiLowerSoundTermNoTpidr_of_mon"));
+        assert!(!content.contains("Arm64AbiLowerSoundTermMonNoTpidr.of_refines"));
+
+        // Tail-alloc stays consistent on `checkArm64Atom`:
+        assert!(content.contains("checkArm64Atom llscTailAtom"));
+        assert!(!content.contains("checkArm64AtomLlsc llscTailAtom"));
     }
 }

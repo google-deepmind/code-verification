@@ -15,6 +15,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base -- proof-setup: al
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlue0 -- proof-setup: allow-public-import
 import ProofLib.Arm64.V4
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Proofs.Contracts
 import GeneratedLean.CryptoAtoms

@@ -12,9 +12,8 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinPoolLoop
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinReadToEnd
 public import VerifiedLibraries.RustStd.Proofs.IfaceBase
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinBufReaderV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinBufReaderWpV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinReadToEndV4
@@ -38,7 +37,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 /-! ## 1. Public Staged `Stdin::read_to_end` Pool Specification -/
 
@@ -464,6 +463,7 @@ theorem stdin_read_pool_init_rust_sym_ok {onExit : ProcessOutcome → Prop} {pl 
     (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat)
     (hpl : RustStdPlacement pl)
     (hcode_rs : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hmono12 : ∀ pa sa : Nat, initHeap 1 pa sa ⊢ initHeap 2 pa sa)
     (hread : ∀ rem', AbiCallOk onExit (pl.symAddr "read") ctx (muslStdinReadSpec rem'))
     (hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx
@@ -493,9 +493,9 @@ theorem stdin_read_pool_init_rust_sym_ok {onExit : ProcessOutcome → Prop} {pl 
   have hcode_swp : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl :=
     Entails.trans hcode_rs
       (by dsimp only [RustStdCodeCtx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
-  have hcas4 := AbiCallOk.mono_ctx hcode_cas
+  have hcas4 := AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hcode_cas hlse)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#32 hpl.sym_cas4_acq)
-  have hswp4 := AbiCallOk.mono_ctx hcode_swp
+  have hswp4 := AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hcode_swp hlse)
     (aarch64_swp4_rel_sym_ok (onExit := onExit) dqLse lseFlag 1#32 hpl.sym_swp4_rel)
   let drRest := defaultReadToEndStackRest allocStackNeed reallocStackNeed
   let extraPre : SepProp :=
@@ -635,6 +635,7 @@ theorem stdin_read_pool_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat)
     (hpl : RustStdPlacement pl)
     (hcode_rs : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hextra : ctx ⊢ extraCtx)
     (hfwd : RustStdAllocShimFwd onExit pl extraCtx)
     (hmusl : RustStdIoMuslDeps onExit pl extraCtx)
@@ -669,7 +670,7 @@ theorem stdin_read_pool_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           (hrealloc2 oldP bs oldReq pAvail sAvail))
   exact stdin_read_pool_init_rust_sym_ok m initHeap selfPtr vecPtr oldPtr dqSelf dqLse dqPanic
     lseFlag origStdin physAvail slotsAvail allocStackNeed (Nat.max 64 reallocStackNeed)
-    hpl hcode_rs hmono12
+    hpl hcode_rs hlse hmono12
     (fun rem' => AbiCallOk.mono_ctx hextra (hmusl.read_ok rem'))
     (AbiCallOk.mono_ctx hextra (hmusl.memcpy_ok .full (origStdin.take 32)))
     (AbiCallOk.mono_ctx hextra hfwd.no_alloc_shim_ok)

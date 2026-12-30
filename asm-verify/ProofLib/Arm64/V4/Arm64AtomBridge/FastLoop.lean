@@ -11,6 +11,8 @@ module
 
 public import ProofLib.Arm64.V4.Arm64AtomBridge.Checkers
 
+import ProofLib.Arm64.V4.Arm64FastRules
+import ProofLib.Arm64.V4.Arm64FastRulesMem
 import ProofLib.Arm64.V4.Arm64AtomBridge.StepStateEquiv
 
 /-!
@@ -34,16 +36,14 @@ open AtomSep.ABI.V2
 open AtomSep.Effects
 open AtomSep.FastDecode
 
-public section
-
 /-! ## 1. `Bytes4` & `BytesCursor` Invariants -/
 
 /-- Well-formedness invariant for an incremental `BytesCursor` over `bytes`. -/
-@[expose] def CursorValid (bytes : List (BitVec 8)) (cur : BytesCursor) : Prop :=
+@[expose] public def CursorValid (bytes : List (BitVec 8)) (cur : BytesCursor) : Prop :=
   cur.2.2 = bytes.drop cur.1 ∧
   (∀ b4, cur.2.1 = some b4 → 4 ≤ cur.1 ∧ word32Of4Bytes b4 = word32OfRem (bytes.drop (cur.1 - 4)))
 
-theorem cursorValid_init (bytes : List (BitVec 8)) : CursorValid bytes (0, none, bytes) :=
+public theorem cursorValid_init (bytes : List (BitVec 8)) : CursorValid bytes (0, none, bytes) :=
   ⟨by simp, fun _ h => (nomatch h)⟩
 
 private theorem word32Of4Bytes_bytes4OfRem (l : List (BitVec 8)) :
@@ -1241,9 +1241,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
   | simdThreeSame _ _ _ _ _ _ _ | simdTwoRegMisc _ _ _ _ _ _
   | simdAcrossLanes _ _ _ _ _ _ | simdPermute _ _ _ _ _ _
   | simdExt _ _ _ _ _ | simdAddpScalar _ _ | simdTbl _ _ _ _ _ _
-  | simdDupScalar _ _ _ | simdPmull _ _ _ | simdThreeDiff _ _ _ _ _ _ _
-  | aes _ _ _ | cryptoSha2Reg _ _ _ | cryptoSha3Reg _ _ _ _
-  | cryptoSha512Reg2 _ _ | cryptoSha512Reg3 _ _ _ _ =>
+  | simdDupScalar _ _ _ | simdThreeDiff _ _ _ _ _ _ _ =>
       exact ofAlu rfl rfl
   | addSubImm w op rd rn imm12 shift12 =>
       cases w with
@@ -1270,7 +1268,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                               n curOff b remRest (.addSubImm .W64 .ADD (.gpr idx) .sp imm12 shift12) fst freeSlots d64Spills remOps =
                               fallbackNonRelocStep atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                                 n curOff b remRest (.addSubImm .W64 .ADD (.gpr idx) .sp imm12 shift12) fst freeSlots d64Spills remOps := by
-                            simp [checkArm64AtomNonRelocStepSuperFast, hCond]
+                            simp only [checkArm64AtomNonRelocStepSuperFast, hCond, Bool.false_eq_true, ↓reduceIte]
                           rw [hSup]; exact hFb
                       | true =>
                           simp only [Bool.and_eq_true, Bool.not_eq_true'] at hCond
@@ -1281,14 +1279,14 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                                   n curOff b remRest (.addSubImm .W64 .ADD (.gpr idx) .sp imm12 shift12) fst freeSlots d64Spills remOps =
                                   fallbackNonRelocStep atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                                     n curOff b remRest (.addSubImm .W64 .ADD (.gpr idx) .sp imm12 shift12) fst freeSlots d64Spills remOps := by
-                                simp [checkArm64AtomNonRelocStepSuperFast, hNot31, hAll, hExt]
+                                simp only [checkArm64AtomNonRelocStepSuperFast, hNot31, Bool.not_false, hAll, Bool.and_self, ↓reduceIte, hExt]
                               rw [hSup]; exact hFb
                           | some p =>
                               rcases p with ⟨fst1, ops1⟩
                               have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                                   n curOff b remRest (.addSubImm .W64 .ADD (.gpr idx) .sp imm12 shift12) fst freeSlots d64Spills remOps =
                                   .step1 fst1 freeSlots d64Spills ops1 := by
-                                simp [checkArm64AtomNonRelocStepSuperFast, hNot31, hAll, hExt]
+                                simp only [checkArm64AtomNonRelocStepSuperFast, hNot31, Bool.not_false, hAll, Bool.and_self, ↓reduceIte, hExt]
                               rw [hSup]
                               rcases findArm64MemExtInsnSplit_of_fast cc localBaseOff _ hRel hExt with ⟨_, st', _, hRel', hSp⟩
                               have hNe31 : idx ≠ 31#5 := by
@@ -1297,7 +1295,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                               refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                               intro fst' fs' d64' opsRest h
                               injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                              exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                              exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
   | addSubExt w op rd rn rm ext amt =>
       cases w with
       | W32 =>
@@ -1355,20 +1353,20 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   n curOff b remRest (.moveWide w .MOVK rd imm16 hw) fst freeSlots d64Spills remOps =
                   fallbackNonRelocStep atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                     n curOff b remRest (.moveWide w .MOVK rd imm16 hw) fst freeSlots d64Spills remOps := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hA]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hA]
               rw [hSup]; exact hFb
           | some p =>
               rcases p with ⟨fst1, ops1⟩
               have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                   n curOff b remRest (.moveWide w .MOVK rd imm16 hw) fst freeSlots d64Spills remOps =
                   .step1 fst1 freeSlots d64Spills ops1 := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hA]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hA]
               rw [hSup]
               rcases checkArm64AluInsnFast_findSplit .erased cc _ hRel hA with ⟨_, st', _, hRel', hSp⟩
               refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
               intro fst' fs' d64' opsRest h
               injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-              exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
+              exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
   | str sz rt addr =>
       by_cases hSpAddr : ∃ imm, addr = .Offset .sp imm ∨ addr = .UnscaledOffset .sp imm
       · rcases hSpAddr with ⟨imm, hAddr⟩
@@ -1421,8 +1419,8 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                     intro fst' fs' d64' opsRest h
                     injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
                     cases sz with
-                    | X64 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoPr rfl, hNoFast, hSp]⟩
-                    | B8 | H16 | W32 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                    | X64 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoPr rfl, hNoFast, hSp]⟩
+                    | B8 | H16 | W32 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
             | false =>
                 cases hM : checkArm64MemOrSimdFast cc (.str sz rt addr) fst remOps with
                 | none =>
@@ -1438,8 +1436,8 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                     intro fst' fs' d64' opsRest h
                     injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
                     cases sz with
-                    | X64 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoPr rfl, hSp]⟩
-                    | B8 | H16 | W32 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hSp]⟩
+                    | X64 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoPr rfl, hSp]⟩
+                    | B8 | H16 | W32 => exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hSp]⟩
       · cases addr with
         | Offset base imm =>
             cases base with
@@ -1509,13 +1507,16 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                     injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
                     refine ⟨st', hRel', ?_⟩
                     rw [hRefEq]
-                    rcases hAddr with rfl | rfl
-                    · cases w <;> cases sz <;> cases signed <;>
-                        try (simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]; done)
-                      simp [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hNoFast, hSp]
-                    · cases w <;> cases sz <;> cases signed <;>
-                        try (simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]; done)
-                      simp [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hNoFast, hSp]
+                    rcases hAddr with rfl | rfl <;>
+                      (cases w with
+                       | W32 => simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]
+                       | W64 =>
+                           cases sz with
+                           | X64 =>
+                               cases signed with
+                               | false => simp only [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hNoFast, hSp]
+                               | true => simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]
+                           | B8 | H16 | W32 => simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp])
             | false =>
                 cases hM : checkArm64MemOrSimdFast cc (.ldr w sz signed rt addr) fst remOps with
                 | none =>
@@ -1532,13 +1533,16 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                     injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
                     refine ⟨st', hRel', ?_⟩
                     rw [hRefEq]
-                    rcases hAddr with rfl | rfl
-                    · cases w <;> cases sz <;> cases signed <;>
-                        try (simp [checkArm64AtomNoRelocStepFast, hSp]; done)
-                      simp [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hSp]
-                    · cases w <;> cases sz <;> cases signed <;>
-                        try (simp [checkArm64AtomNoRelocStepFast, hSp]; done)
-                      simp [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hSp]
+                    rcases hAddr with rfl | rfl <;>
+                      (cases w with
+                       | W32 => simp only [checkArm64AtomNoRelocStepFast, hSp]
+                       | W64 =>
+                           cases sz with
+                           | X64 =>
+                               cases signed with
+                               | false => simp only [checkArm64AtomNoRelocStepFast, hNoEp rfl rfl rfl, hSp]
+                               | true => simp only [checkArm64AtomNoRelocStepFast, hSp]
+                           | B8 | H16 | W32 => simp only [checkArm64AtomNoRelocStepFast, hSp])
       · cases addr with
         | Offset base imm =>
             cases base with
@@ -1615,7 +1619,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoPr, findArm64InsnSplitFast, hSp]⟩
+                  exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoPr, findArm64InsnSplitFast, hSp]⟩
       | W32 =>
           cases hM : checkArm64MemOrSimdFast cc (.stp .W32 rt1 rt2 addr) fst remOps with
           | none =>
@@ -1623,21 +1627,21 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   n curOff b remRest (.stp .W32 rt1 rt2 addr) fst freeSlots d64Spills remOps =
                   fallbackNonRelocStep atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                     n curOff b remRest (.stp .W32 rt1 rt2 addr) fst freeSlots d64Spills remOps := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hM]
               rw [hSup]; exact hFb
           | some p =>
               rcases p with ⟨fst1, ops1⟩
               have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                   n curOff b remRest (.stp .W32 rt1 rt2 addr) fst freeSlots d64Spills remOps =
                   .step1 fst1 freeSlots d64Spills ops1 := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hM]
               rw [hSup]
               rcases checkArm64MemOrSimdFast_findSplit cc _ fst fst1 st remOps ops1 hRel hM with
                 ⟨_, st', _, hRel', hSp⟩
               refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
               intro fst' fs' d64' opsRest h
               injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-              exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
+              exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
   | ldp w signed rt1 rt2 addr =>
       cases w with
       | W64 =>
@@ -1647,7 +1651,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
               | none =>
                   have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                       n curOff b remRest (.ldp .W64 true rt1 rt2 addr) fst freeSlots d64Spills remOps = .fail := by
-                    simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                    simp only [checkArm64AtomNonRelocStepSuperFast, hM]
                   rw [hSup]
                   exact ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
               | some p =>
@@ -1655,14 +1659,14 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                       n curOff b remRest (.ldp .W64 true rt1 rt2 addr) fst freeSlots d64Spills remOps =
                       .step1 fst1 freeSlots d64Spills ops1 := by
-                    simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                    simp only [checkArm64AtomNonRelocStepSuperFast, hM]
                   rw [hSup]
                   rcases checkArm64MemOrSimdFast_findSplit cc _ fst fst1 st remOps ops1 hRel hM with
                     ⟨_, st', _, hRel', hSp⟩
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
+                  exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
           | false =>
               let mayEp : Bool :=
                 match addr with
@@ -1744,7 +1748,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                       refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                       intro fst' fs' d64' opsRest h
                       injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                      exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoEp, hNoFast, hSp]⟩
+                      exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hNoEp, hNoFast, hSp]⟩
       | W32 =>
           cases hM : checkArm64MemOrSimdFast cc (.ldp .W32 signed rt1 rt2 addr) fst remOps with
           | none =>
@@ -1752,21 +1756,21 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   n curOff b remRest (.ldp .W32 signed rt1 rt2 addr) fst freeSlots d64Spills remOps =
                   fallbackNonRelocStep atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                     n curOff b remRest (.ldp .W32 signed rt1 rt2 addr) fst freeSlots d64Spills remOps := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hM]
               rw [hSup]; exact hFb
           | some p =>
               rcases p with ⟨fst1, ops1⟩
               have hSup : checkArm64AtomNonRelocStepSuperFast atom ccTable cc hints localBaseOff anyBlkD64 forbidTpidr
                   n curOff b remRest (.ldp .W32 signed rt1 rt2 addr) fst freeSlots d64Spills remOps =
                   .step1 fst1 freeSlots d64Spills ops1 := by
-                simp [checkArm64AtomNonRelocStepSuperFast, hM]
+                simp only [checkArm64AtomNonRelocStepSuperFast, hM]
               rw [hSup]
               rcases checkArm64MemOrSimdFast_findSplit cc _ fst fst1 st remOps ops1 hRel hM with
                 ⟨_, st', _, hRel', hSp⟩
               refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
               intro fst' fs' d64' opsRest h
               injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-              exact ⟨st', hRel', by simp [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
+              exact ⟨st', hRel', by simp only [checkArm64AtomNonRelocStepFast, checkArm64AtomNoRelocStepFast, hSp]⟩
   | ldrSimd sz vt addr =>
       by_cases hD64 : sz = .D64
       · subst hD64; exact hFb
@@ -1806,7 +1810,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
           | false =>
               cases hM : checkArm64MemOrSimdFast cc (.ldrSimd sz vt addr) fst remOps with
               | none => rw [hSupEq, hAl, hM]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hFb
@@ -1818,7 +1822,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hSp]⟩
         · cases sz with
           | D64 => exact (hD64 rfl).elim
           | _ =>
@@ -1865,7 +1869,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
           | false =>
               cases hM : checkArm64MemOrSimdFast cc (.strSimd sz vt addr) fst remOps with
               | none => rw [hSupEq, hAl, hM]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hFb
@@ -1877,7 +1881,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hSp]⟩
         · cases sz with
           | D64 => exact (hD64 rfl).elim
           | _ =>
@@ -1924,7 +1928,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
           | false =>
               cases hM : checkArm64MemOrSimdFast cc (.ldpSimd sz vt1 vt2 addr) fst remOps with
               | none => rw [hSupEq, hAl, hM]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hFb
@@ -1936,7 +1940,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hSp]⟩
         · cases sz with
           | D64 => exact (hD64 rfl).elim
           | _ =>
@@ -1983,7 +1987,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hNoFast, hSp]⟩
           | false =>
               cases hM : checkArm64MemOrSimdFast cc (.stpSimd sz vt1 vt2 addr) fst remOps with
               | none => rw [hSupEq, hAl, hM]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hFb
@@ -1995,7 +1999,7 @@ private theorem checkArm64AtomNonRelocStepSuperFast_sound
                   refine ⟨?_, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
                   intro fst' fs' d64' opsRest h
                   injection h with h1 h2 h3 h4; subst h1 h2 h3 h4
-                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp [checkArm64AtomNoRelocStepFast, hSp]⟩
+                  exact ⟨st', hRel', by rw [hRefEq]; rcases hAddr with rfl | rfl <;> simp only [checkArm64AtomNoRelocStepFast, hSp]⟩
         · cases sz with
           | D64 => exact (hD64 rfl).elim
           | _ =>
@@ -2105,25 +2109,21 @@ private theorem checkArm64TermFast_eq_nonSystem (cc : CallConv Arm64Loc) (entry 
       pc insn st ops term := by
   have hMcfg := mcfgOfBase_blocks_addr entry blocks
   have hLocRel := hRel.1
-  cases term with
-  | unreachable =>
+  cases insn with
+  | system isBrk imm16 => exact (hNotSys isBrk imm16 rfl).elim
+  | b offset =>
       cases ops with
-      | nil => cases insn <;> simp [checkArm64TermFast, checkArm64Term]
-      | cons _ _ =>
-          cases insn with
-          | system isBrk imm16 => exact (hNotSys isBrk imm16 rfl).elim
-          | _ => simp [checkArm64TermFast, checkArm64Term]
-  | br tgt argVars =>
-      cases insn with
-      | b offset =>
-          cases ops with
-          | nil =>
+      | nil =>
+          cases term with
+          | unreachable => rfl
+          | br tgt argVars =>
               exact checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hLocRel hRel _ _ _
-          | cons _ _ => simp [checkArm64TermFast, checkArm64Term]
-      | _ => simp [checkArm64TermFast, checkArm64Term]
-  | condBr condVar thenBlk thenArgs elseBlk elseArgs =>
-      cases insn with
-      | bCond cond offset =>
+          | _ => rfl
+      | cons _ _ => cases term <;> rfl
+  | bCond cond offset =>
+      cases term with
+      | unreachable => cases ops <;> rfl
+      | condBr condVar thenBlk thenArgs elseBlk elseArgs =>
           simp only [checkArm64TermFast, checkArm64Term, arm64CondOpsFast_eq hLocRel]
           cases hC : arm64CondOps cond st.locMap with
           | none => rfl
@@ -2135,7 +2135,11 @@ private theorem checkArm64TermFast_eq_nonSystem (cc : CallConv Arm64Loc) (entry 
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel,
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel]
               rfl
-      | cbz w isNonZero rt offset =>
+      | _ => cases ops <;> rfl
+  | cbz w isNonZero rt offset =>
+      cases term with
+      | unreachable => cases ops <;> rfl
+      | condBr condVar thenBlk thenArgs elseBlk elseArgs =>
           simp only [checkArm64TermFast, checkArm64Term, arm64CbzOpsFast_eq w isNonZero rt hLocRel]
           cases hC : arm64CbzOps w isNonZero rt st.locMap with
           | none => rfl
@@ -2147,7 +2151,11 @@ private theorem checkArm64TermFast_eq_nonSystem (cc : CallConv Arm64Loc) (entry 
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel,
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel]
               rfl
-      | tbz _ isNonZero rt bitPos offset =>
+      | _ => cases ops <;> rfl
+  | tbz _ isNonZero rt bitPos offset =>
+      cases term with
+      | unreachable => cases ops <;> rfl
+      | condBr condVar thenBlk thenArgs elseBlk elseArgs =>
           simp only [checkArm64TermFast, checkArm64Term, arm64TbzOpsFast_eq isNonZero rt bitPos hLocRel]
           cases hC : arm64TbzOps isNonZero rt bitPos st.locMap with
           | none => rfl
@@ -2159,14 +2167,15 @@ private theorem checkArm64TermFast_eq_nonSystem (cc : CallConv Arm64Loc) (entry 
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel,
                 checkBranchTargetFast_eq (mcfgOfBase 0#64 entry blocks) blocks hMcfg hSh hRel]
               rfl
-      | _ => simp [checkArm64TermFast, checkArm64Term]
-  | ret retVars =>
-      cases insn with
-      | ret r =>
-          cases r with
-          | gpr idx =>
-              cases ops with
-              | nil =>
+      | _ => cases ops <;> rfl
+  | ret r =>
+      cases ops with
+      | nil =>
+          cases term with
+          | unreachable => rfl
+          | ret retVars =>
+              cases r with
+              | gpr idx =>
                   rcases hRel with ⟨hL, hSp, hSaved, _, hRet, _⟩
                   simp only [checkArm64TermFast, checkArm64Term, hSp, hSaved, hRet,
                     checkLocsVarsFast_eq hL]
@@ -2183,11 +2192,13 @@ private theorem checkArm64TermFast_eq_nonSystem (cc : CallConv Arm64Loc) (entry 
                   have hSp0 : (st.spOffset == 0) = decide (st.spOffset = 0) := by
                     by_cases he : st.spOffset = 0 <;> simp [he]
                   rw [h30, hSp0]
-              | cons _ _ => simp [checkArm64TermFast, checkArm64Term]
-          | _ => simp [checkArm64TermFast, checkArm64Term]
-      | _ => simp [checkArm64TermFast, checkArm64Term]
-  | switch _ _ _ | tailCall _ _ _ | tailCallInd _ _ _ =>
-      cases insn <;> cases ops <;> simp [checkArm64TermFast, checkArm64Term]
+              | _ => rfl
+          | _ => rfl
+      | cons _ _ => cases term <;> rfl
+  | _ =>
+      cases ops with
+      | nil => cases term <;> rfl
+      | cons _ _ => cases term <;> rfl
 
 /-! ## 6. Soundness & Cursor Independence of `checkArm64AtomBlockInsnsSuperFast` -/
 
@@ -2545,7 +2556,7 @@ private theorem checkArm64AtomBlockSuperFast_cursor_indep
                           initFreeSlots blkTree relocIdx allInRegSaved localBaseOff anyBlkD64 forbidTpidr
                           blkTerm h.insnsLen h.off _ _ fst1 h.freeSlots h.d64Spills ops1 c' hs1.1 hPrev1 hc
 
-theorem checkArm64AtomBlocksAuxSuperFast_cursor_indep
+public theorem checkArm64AtomBlocksAuxSuperFast_cursor_indep
     (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (entry : BlockId) (initFreeSlots : List Int)
     (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
@@ -2584,7 +2595,7 @@ theorem checkArm64AtomBlocksAuxSuperFast_cursor_indep
                 blkTree relocIdx allInRegSaved localBaseOff anyBlkD64 forbidTpidr hs bs
                 (hB12.2 c1' hr1) (hB21.2 c2' hr2)
 
-theorem checkArm64AtomBlocksAuxSuperFast_append
+public theorem checkArm64AtomBlocksAuxSuperFast_append
     (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (entry : BlockId) (initFreeSlots : List Int)
     (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
@@ -3072,7 +3083,7 @@ private theorem checkArm64AtomBlockInsnsSuperFast_sound
                           | zero => cases hRec
                       | fail => rw [hStep] at hChk; cases hChk
 
-theorem checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux
+public theorem checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux
     (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (entry : BlockId) (initFreeSlots : List Int)
     (localBaseOff : Option Int) (anyBlkD64 : Bool) :
@@ -3184,8 +3195,6 @@ theorem checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux
                                 rwa [hDrop4]
                               · simp only [hGe4, ↓reduceIte] at hSound ⊢
                                 exact hSound
-
-end -- public section
 
 end ProofLib.Arm64.V4
 

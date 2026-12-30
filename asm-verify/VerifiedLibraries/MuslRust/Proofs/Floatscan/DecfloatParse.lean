@@ -18,7 +18,6 @@ import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftRightPure
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 /-!
 # Musl `decfloat` Congruence & Digit-Parsing Loop (`+0114..+01cc`, `+0ae0..+0aec`)
@@ -442,6 +441,358 @@ public instance instSepPersistentDecfloatParseCode (pl : LinkPlacement) :
 
 private theorem decfloatAtom_id_eq_dp : (⟨"floatscan", 4⟩ : AtomId) = decfloatAtom.id := rfl
 
+private theorem bv64_add1_toNat_dp (x : BitVec 64) (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (by omega)
+
+/-- Extracted `+0120..+0138`: read next byte `b`, advance `f->rpos`, and continue to `+013c`. -/
+private theorem decfloat_parse_read_next_120_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (f rpos shend : BitVec 64) (dqBuf dqShend : Dfrac) (bs : List (BitVec 8))
+    (cIdx rem : Nat) (emin : BitVec 32) (rb0 : MachineRegs) (RFrame : SepProp)
+    (Q : DecParseState → BitVec 64 → SepProp)
+    (hbd : rpos.toNat + bs.length ≤ 2 ^ 64)
+    (hNoShend : ∀ i < bs.length, rpos + BitVec.ofNat 64 i ≠ shend)
+    (st stNext : DecParseState) (rbN : MachineRegs)
+    (hLt : cIdx + st.consumed < bs.length)
+    (hRem : bs.length - (cIdx + st.consumed) = rem + 1)
+    (hZ : st.c ≠ 0#8 → 0#8 ∈ bs.drop (cIdx + st.consumed))
+    (hcN : stNext.c = bs[cIdx + st.consumed]'hLt)
+    (hConsN : stNext.consumed = st.consumed + 1)
+    (hcNe0 : st.c ≠ 0#8)
+    (hInvN : ParseInv stNext bs.length)
+    (hLBdN : stNext.l.toNat + rem ≤ bs.length)
+    (hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
+      decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)))
+    (hspN : rbN.sp = rb0.sp - 0x20b0#64)
+    (hw19N : BitVec.truncate 32 rbN.x19 = emin)
+    (hw20N : BitVec.truncate 32 rbN.x20 = (if stNext.gotrad then 1#32 else 0#32))
+    (hx21N : rbN.x21 = rb0.sp - 0x2000#64)
+    (hx22N : rbN.x22 = f)
+    (hw23N : BitVec.truncate 32 rbN.x23 = stNext.lastrp)
+    (hx24N : rbN.x24 = stNext.l)
+    (hw25N : BitVec.truncate 32 rbN.x25 = BitVec.ofNat 32 stNext.k)
+    (hw26N : BitVec.truncate 32 rbN.x26 = (if stNext.gotdig then 1#32 else 0#32))
+    (hw27N : BitVec.truncate 32 rbN.x27 = BitVec.ofNat 32 stNext.j)
+    (hx28N : rbN.x28 = stNext.rp)
+    (hSimdN : CalleeSavedSimd rb0 rbN)
+    (ih : ∀ (st' : DecParseState) (rb' : MachineRegs),
+      bs.length - (cIdx + st'.consumed) = rem →
+      ParseInv st' bs.length →
+      1 ≤ st'.consumed →
+      cIdx + st'.consumed ≤ bs.length →
+      st'.l.toNat + rem ≤ bs.length →
+      (st'.c ≠ 0#8 → 0#8 ∈ bs.drop (cIdx + st'.consumed)) →
+      rb'.sp = rb0.sp - 0x20b0#64 →
+      BitVec.truncate 32 rb'.x0 = BitVec.zeroExtend 32 st'.c →
+      BitVec.truncate 32 rb'.x19 = emin →
+      BitVec.truncate 32 rb'.x20 = (if st'.gotrad then 1#32 else 0#32) →
+      rb'.x21 = rb0.sp - 0x2000#64 →
+      rb'.x22 = f →
+      BitVec.truncate 32 rb'.x23 = st'.lastrp →
+      rb'.x24 = st'.l →
+      BitVec.truncate 32 rb'.x25 = BitVec.ofNat 32 st'.k →
+      BitVec.truncate 32 rb'.x26 = (if st'.gotdig then 1#32 else 0#32) →
+      BitVec.truncate 32 rb'.x27 = BitVec.ofNat 32 st'.j →
+      rb'.x28 = st'.rp →
+      CalleeSavedSimd rb0 rb' →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x13c#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rb' ∗
+          ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (cIdx + st'.consumed))) ∗
+          ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+          ptsTo rpos dqBuf bs ∗
+          ptsToWords32 (rb0.sp - 0x2000#64) st'.arr ∗ RFrame)
+        (Q (decfloatParseDigits st' (bs.drop (cIdx + st'.consumed))))) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x120#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbN ∗
+        ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (cIdx + st.consumed))) ∗
+        ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+        ptsTo rpos dqBuf bs ∗
+        ptsToWords32 (rb0.sp - 0x2000#64) stNext.arr ∗ RFrame)
+      (Q (decfloatParseDigits st (bs.drop (cIdx + st.consumed)))) := by
+  have hrbN : rbN = { rbN with sp := rb0.sp - 0x20b0#64, x21 := rb0.sp - 0x2000#64, x22 := f } := by
+    cases rbN; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx21N, hx22N, hspN⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbN))
+  sym_steps 3
+  sym_branch hEqShend
+  · exfalso; exact hNoShend (cIdx + st.consumed) hLt (by simpa using hEqShend)
+  · sep_apply (ptsTo_focus_byte_dp rpos dqBuf bs (cIdx + st.consumed) hLt hbd)
+    sym_open_inv as ⟨Rbuf, hRestore⟩
+    sym_steps 3
+    sep_apply hRestore
+    rw [show cIdx + st.consumed + 1 = cIdx + stNext.consumed by omega]
+    have hZNext : stNext.c ≠ 0#8 → 0#8 ∈ bs.drop (cIdx + stNext.consumed) := by
+      intro hbNe0
+      rw [show cIdx + stNext.consumed = cIdx + st.consumed + 1 by omega]
+      exact mem_zero_drop_succ_dp hLt (hZ hcNe0) (by rwa [← hcN])
+    rw [hStepEq]
+    sym_bind_regs rbLoop
+    exact Reaches.mono_pre (by sep_perm)
+      (ih stNext rbLoop (by omega) hInvN (by omega) (by omega) hLBdN hZNext
+        rfl (by dsimp only [rbLoop]; rw [hcN]; exact trunc32_zext64_byte_dp _)
+        hw19N hw20N rfl rfl hw23N hx24N hw25N hw26N hw27N hx28N
+        (calleeSavedSimd_of_eq_dp hSimdN))
+
+/-- Extracted `k ≤ 2044` digit accumulation branch (`+0160..+01cc`, `+0ae0..+0aec`) -> `+0120`. -/
+private theorem decfloat_parse_dig_160_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (f : BitVec 64) (bs : List (BitVec 8)) (cIdx rem : Nat) (emin : BitVec 32)
+    (rb0 rbE : MachineRegs) (F : SepProp) (Q : DecParseState → BitVec 64 → SepProp)
+    (hArrBd : (rb0.sp - 0x2000#64).toNat + 8192 ≤ 2 ^ 64)
+    (st : DecParseState) (b : BitVec 8)
+    (hDrop : bs.drop (cIdx + st.consumed) = b :: bs.drop (cIdx + st.consumed + 1))
+    (hInv : ParseInv st bs.length) (hLBd : st.l.toNat + (rem + 1) ≤ bs.length)
+    (hNotDot : st.c ≠ 0x2e#8) (hDig : isAsciiDigitByte st.c = true) (hkLe : st.k ≤ 2044)
+    (hspE : rbE.sp = rb0.sp - 0x20b0#64)
+    (hw0E : BitVec.truncate 32 rbE.x0 = BitVec.zeroExtend 32 st.c)
+    (hw1E : BitVec.truncate 32 rbE.x1 = BitVec.zeroExtend 32 st.c - BitVec.truncate 32 0x30#64)
+    (hw19E : BitVec.truncate 32 rbE.x19 = emin)
+    (hw20E : BitVec.truncate 32 rbE.x20 = (if st.gotrad then 1#32 else 0#32))
+    (hx21E : rbE.x21 = rb0.sp - 0x2000#64)
+    (hx22E : rbE.x22 = f)
+    (hw23E : BitVec.truncate 32 rbE.x23 = st.lastrp)
+    (hx24E : rbE.x24 = st.l + 1#64)
+    (hw25E : BitVec.truncate 32 rbE.x25 = BitVec.ofNat 32 st.k)
+    (hw27E : BitVec.truncate 32 rbE.x27 = BitVec.ofNat 32 st.j)
+    (hx28E : rbE.x28 = st.rp)
+    (hSimdE : CalleeSavedSimd rb0 rbE)
+    (hReadNext : ∀ (stNext : DecParseState) (rbN : MachineRegs),
+      stNext.c = b → stNext.consumed = st.consumed + 1 → st.c ≠ 0#8 →
+      ParseInv stNext bs.length → stNext.l.toNat + rem ≤ bs.length →
+      decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
+        decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) →
+      rbN.sp = rb0.sp - 0x20b0#64 → BitVec.truncate 32 rbN.x19 = emin →
+      BitVec.truncate 32 rbN.x20 = (if stNext.gotrad then 1#32 else 0#32) →
+      rbN.x21 = rb0.sp - 0x2000#64 → rbN.x22 = f →
+      BitVec.truncate 32 rbN.x23 = stNext.lastrp → rbN.x24 = stNext.l →
+      BitVec.truncate 32 rbN.x25 = BitVec.ofNat 32 stNext.k →
+      BitVec.truncate 32 rbN.x26 = (if stNext.gotdig then 1#32 else 0#32) →
+      BitVec.truncate 32 rbN.x27 = BitVec.ofNat 32 stNext.j → rbN.x28 = stNext.rp →
+      CalleeSavedSimd rb0 rbN →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x120#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbN ∗
+          ptsToWords32 (rb0.sp - 0x2000#64) stNext.arr ∗ F)
+        (Q (decfloatParseDigits st (bs.drop (cIdx + st.consumed))))) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x160#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbE ∗
+        ptsToWords32 (rb0.sp - 0x2000#64) st.arr ∗ F)
+      (Q (decfloatParseDigits st (bs.drop (cIdx + st.consumed)))) := by
+  have hcNe0 : st.c ≠ 0#8 := digit_ne_nul_dp st.c hDig
+  have hSubEq := digit_sub_zext_eq_dp st.c hDig
+  have hdLt : (BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 := by
+    have h1 : (st.c - 0x30#8).toNat ≤ 9 := by
+      unfold isAsciiDigitByte at hDig; exact of_decide_eq_true hDig
+    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]; omega
+  have hkLt2048 : st.k < 2048 := by omega
+  have hkMod : st.k % 2048 = st.k := Nat.mod_eq_of_lt hkLt2048
+  have hlEq := hInv.hlEq hkLe
+  have hlSmall : st.l.toNat + 1 ≤ 18405 := by have := hInv.hj; omega
+  have hl' : (st.l + 1#64).toNat = st.l.toNat + 1 :=
+    bv64_add1_toNat_dp st.l (by omega)
+  have htrInt : (BitVec.truncate 32 (st.l + 1#64)).toInt = (st.l.toNat + 1 : Int) := by
+    have h1 : (BitVec.truncate 32 (st.l + 1#64)).toNat = st.l.toNat + 1 := by
+      simp [BitVec.truncate, BitVec.toNat_setWidth, hl']; omega
+    rw [BitVec.toInt_eq_toNat_cond, h1]; split <;> omega
+  have hlastLo' : 0 ≤ (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt := by
+    split
+    · exact hInv.hlastLo
+    · omega
+  have hlastHi' : (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt ≤ 18405 := by
+    split
+    · exact hInv.hlastHi
+    · omega
+  have hrbE : rbE = { rbE with sp := rb0.sp - 0x20b0#64, x21 := rb0.sp - 0x2000#64, x22 := f, x24 := st.l + 1#64 } := by
+    cases rbE; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx21E, hx22E, hx24E, hspE⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbE))
+  -- `+0160..+016c`: `cmp w0, #0x30; add w5, w27, #1; csel w23, w23, w24, eq; cbz w27, 0xae0`
+  sym_steps 3
+  rw [hw0E, hw27E, zext32_eq_zero_iff]
+  have hLastrpEq :
+      BitVec.truncate 32
+        (if decide (st.c = 0x30#8) = true then BitVec.zeroExtend 64 (BitVec.truncate 32 rbE.x23)
+         else BitVec.zeroExtend 64 (BitVec.truncate 32 (st.l + 1#64))) =
+      (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)) := by
+    by_cases hc30 : st.c = 0x30#8
+    · simp only [hc30, decide_true, ↓reduceIte, trunc32_zext64_dp, hw23E]
+    · simp only [hc30, decide_false, Bool.false_eq_true, ↓reduceIte, trunc32_zext64_dp]
+  sym_branch hJ0
+  · rw [hw27E, j_eq_zero_iff st.j hInv.hj] at hJ0
+    have hj0 : st.j = 0 := of_decide_eq_true hJ0
+    -- `+0ae0..+0aec`: `mov w27, #1; mov w26, w27; str w1, [x21, w25, sxtw #2]; b 0x120`
+    sep_apply (ptsTo_focus_u32_ring st.k hInv.hlen hArrBd)
+    sym_open_inv as ⟨Rarr, hRestArr⟩
+    rw [hkMod] at hRestArr ⊢
+    sym_steps 2
+    rw [← sxtw_lsl2_of_lt2048 st.k hkLt2048, ← hw25E]
+    sym_steps 2
+    rw [hw25E, sxtw_lsl2_of_lt2048 st.k hkLt2048, hw1E, hSubEq]
+    sep_apply (hRestArr (BitVec.zeroExtend 32 (st.c - 0x30#8)))
+    have hRingSetEq : ringSet st.arr st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)) =
+        st.arr.set st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)) := by
+      unfold ringSet; rw [hkMod]
+    rw [hRingSetEq]
+    let stNext : DecParseState :=
+      { st with arr := st.arr.set st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)),
+                j := 1, l := st.l + 1#64,
+                lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
+                gotdig := true, c := b, consumed := st.consumed + 1 }
+    have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
+        decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
+      conv => lhs; rw [hDrop]; unfold decfloatParseDigits
+      simp only [hNotDot, hDig, hkLe, hj0, ↓reduceIte]
+      dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
+    have hInvN : ParseInv stNext bs.length := by
+      refine ⟨by dsimp only [stNext]; simp [hInv.hlen], hInv.hk, by dsimp only [stNext]; omega, by dsimp only [stNext]; omega,
+        fun _ => by dsimp only [stNext]; simp [hl', hlEq, hj0],
+        by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_, ?_,
+        by dsimp only [stNext]; omega, ?_, by dsimp only [stNext]; omega, fun _ => rfl⟩
+      · intro i hi
+        dsimp only [stNext, parseUsed] at hi ⊢
+        simp only [show (1 : Nat) ≠ 0 by omega, ↓reduceIte] at hi
+        by_cases hik : i = st.k
+        · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; omega
+        · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
+          exact hInv.hWords i (by simp only [parseUsed, hj0, ↓reduceIte]; omega)
+      · intro _
+        dsimp only [stNext]; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]
+        simpa using hdLt
+      · intro hnz
+        dsimp only [stNext] at hnz ⊢
+        by_cases hk0 : st.k = 0
+        · rw [hk0, getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)] at hnz
+          have hcne : st.c ≠ 0x30#8 := by
+            intro heq; rw [heq] at hnz; exact hnz (by decide)
+          simp only [hcne, ↓reduceIte]; omega
+        · rw [getD_set_ne_dp _ _ _ _ hk0] at hnz
+          split
+          · exact hInv.hNzLast hnz
+          · omega
+    sym_bind_regs rbN
+    exact Reaches.mono_pre (by sep_perm)
+      (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
+        rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
+        rfl hw25E (by dsimp only [rbN, stNext]; simp only [trunc32_zext64_dp, trunc32_orr0_dp]; rfl) (by dsimp only [rbN, stNext]; rfl) hx28E
+        (calleeSavedSimd_of_eq_dp hSimdE))
+  · rw [hw27E, j_eq_zero_iff st.j hInv.hj] at hJ0
+    have hjNz : st.j ≠ 0 := of_decide_eq_false hJ0
+    -- `+0170..+0188`: `sxtw x6, w25; cmp w5, #9; ldr w0, [x21, x6, lsl #2]; add w0, w0, w0, lsl #2; add w1, w1, w0, lsl #1; str w1, [x21, x6, lsl #2]; b.ne 0x1b8`
+    have hCurLt := hInv.hCurJ (by omega)
+    have hPowLe : 10 ^ st.j ≤ 10 ^ 8 := Nat.pow_le_pow_right (by omega) hInv.hj
+    have hnvNat : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat =
+        (st.arr.getD st.k 0#32).toNat * 10 + (BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat := by
+      have hmul : (st.arr.getD st.k 0#32 * 10#32).toNat = (st.arr.getD st.k 0#32).toNat * 10 := by
+        rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+        exact Nat.mod_eq_of_lt (by omega)
+      rw [BitVec.toNat_add, hmul]; exact Nat.mod_eq_of_lt (by omega)
+    have hnvLtPow : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 ^ (st.j + 1) := by
+      rw [hnvNat, Nat.pow_succ]; omega
+    have hnvLt1e9 : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 ^ 9 := by
+      have : 10 ^ (st.j + 1) ≤ 10 ^ 9 := Nat.pow_le_pow_right (by omega) (by have := hInv.hj; omega)
+      omega
+    have hNzLast' : (st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8))).getD 0 0#32 ≠ 0#32 →
+        1 ≤ (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt := by
+      intro hnz
+      by_cases hc : st.c = 0x30#8
+      · simp only [hc, ↓reduceIte]
+        by_cases hk0 : st.k = 0
+        · rw [hk0, getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)] at hnz
+          have holdNz : st.arr.getD 0 0#32 ≠ 0#32 := by
+            intro h0; apply hnz; rw [h0, hc]; decide
+          exact hInv.hNzLast holdNz
+        · rw [getD_set_ne_dp _ _ _ _ hk0] at hnz
+          exact hInv.hNzLast hnz
+      · simp only [hc, ↓reduceIte]; omega
+    sep_apply (ptsTo_focus_u32_ring st.k hInv.hlen hArrBd)
+    sym_open_inv as ⟨Rarr, hRestArr⟩
+    rw [hkMod] at hRestArr ⊢
+    sym_steps 2
+    rw [sbfm_sxtw_of_lt2048 rbE.x25 st.k hkLt2048 hw25E]
+    rw [← ofNat64_lsl2_dp st.k hkLt2048]
+    sym_steps 4
+    rw [ofNat64_lsl2_dp st.k hkLt2048, hw1E]
+    have hStoreVal :
+        BitVec.zeroExtend 32 st.c - BitVec.truncate 32 0x30#64 +
+          (ringGet st.arr st.k + ringGet st.arr st.k <<< 2) <<< 1 =
+        st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8) := by
+      rw [hSubEq]; unfold ringGet; rw [hkMod]
+      exact mul10_add_eq_dp (st.arr.getD st.k 0#32) (BitVec.zeroExtend 32 (st.c - 0x30#8))
+    rw [hStoreVal]
+    sep_apply (hRestArr (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)))
+    have hRingSetEq : ringSet st.arr st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)) =
+        st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)) := by
+      unfold ringSet; rw [hkMod]
+    rw [hRingSetEq]
+    sym_branch hNe9
+    · -- `st.j + 1 ≠ 9` (`+01b8..+01c0`: `mov w27, w5; mov w26, #1; b 0x120`)
+      rw [j_succ_ne_9_iff st.j hInv.hj] at hNe9
+      have hjNe9 : st.j + 1 ≠ 9 := of_decide_eq_true hNe9
+      sym_steps 3
+      let stNext : DecParseState :=
+        { st with arr := st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)),
+                  j := st.j + 1, l := st.l + 1#64,
+                  lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
+                  gotdig := true, c := b, consumed := st.consumed + 1 }
+      have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
+          decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
+        conv => lhs; rw [hDrop]; unfold decfloatParseDigits
+        simp only [hNotDot, hDig, hkLe, hjNz, hjNe9, ↓reduceIte]
+        dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
+      have hInvN : ParseInv stNext bs.length := by
+        refine ⟨by dsimp only [stNext]; simp [hInv.hlen], hInv.hk, by dsimp only [stNext]; have := hInv.hj; omega,
+          by dsimp only [stNext]; omega, fun _ => by dsimp only [stNext]; simp [hl', hlEq]; omega,
+          by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_, ?_,
+          by dsimp only [stNext]; omega, hNzLast', by dsimp only [stNext]; omega, fun _ => rfl⟩
+        · intro i hi
+          dsimp only [stNext, parseUsed] at hi ⊢
+          simp only [show st.j + 1 ≠ 0 by omega, ↓reduceIte] at hi
+          by_cases hik : i = st.k
+          · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; exact hnvLt1e9
+          · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
+            exact hInv.hWords i (by simp only [parseUsed, hjNz, ↓reduceIte]; omega)
+        · intro _
+          dsimp only [stNext]; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]
+          exact hnvLtPow
+      sym_bind_regs rbN
+      exact Reaches.mono_pre (by sep_perm)
+        (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
+          rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
+          rfl hw25E (by dsimp only [rbN, stNext]; rfl)
+          (by dsimp only [rbN, stNext]; rw [trunc32_orr0_dp, trunc32_zext64_dp, ofNat32_add1_dp])
+          hx28E (calleeSavedSimd_of_eq_dp hSimdE))
+    · -- `st.j + 1 = 9` (`+018c..+0198`: `add w25, w25, #1; mov w26, #1; mov w27, #0; b 0x120`)
+      rw [j_succ_ne_9_iff st.j hInv.hj] at hNe9
+      have hj9 : st.j + 1 = 9 := Decidable.not_not.mp (of_decide_eq_false hNe9)
+      sym_steps 4
+      let stNext : DecParseState :=
+        { st with arr := st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)),
+                  k := st.k + 1, j := 0, l := st.l + 1#64,
+                  lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
+                  gotdig := true, c := b, consumed := st.consumed + 1 }
+      have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
+          decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
+        conv => lhs; rw [hDrop]; unfold decfloatParseDigits
+        simp only [hNotDot, hDig, hkLe, hjNz, hj9, ↓reduceIte]
+        dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
+      have hInvN : ParseInv stNext bs.length := by
+        refine ⟨by dsimp only [stNext]; simp [hInv.hlen], by dsimp only [stNext]; omega, by dsimp only [stNext]; omega,
+          fun _ => rfl, fun _ => by dsimp only [stNext]; simp [hl', hlEq]; omega,
+          by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_,
+          by dsimp only [stNext]; omega, by dsimp only [stNext]; omega, hNzLast',
+          by dsimp only [stNext]; omega, fun _ => rfl⟩
+        intro i hi
+        dsimp only [stNext, parseUsed] at hi ⊢
+        simp only [↓reduceIte] at hi
+        by_cases hik : i = st.k
+        · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; exact hnvLt1e9
+        · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
+          exact hInv.hWords i (by simp only [parseUsed, hjNz, ↓reduceIte]; omega)
+      sym_bind_regs rbN
+      exact Reaches.mono_pre (by sep_perm)
+        (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
+          rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
+          rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp, hw25E, ofNat32_add1_dp])
+          (by dsimp only [rbN, stNext]; rfl) (by dsimp only [rbN, stNext]; rfl)
+          hx28E (calleeSavedSimd_of_eq_dp hSimdE))
+
 /-- Machine-code proof of `decfloat`'s base-`10^9` digit parsing loop (`+013c`).
     Terminates either at `+01d0` (non-digit, non-`.` byte) or at `+0af0` (second `.` byte),
     with final state `decfloatParseDigits st (bs.drop (cIdx + st.consumed))`. -/
@@ -561,58 +912,10 @@ public theorem decfloat_parse_digits_13c_ok (onExit : ProcessOutcome → Prop) (
       cases rbE; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx21E, hx22E, hspE⟩
     sep_apply (Entails.of_eq (congrArg regsOwn hrbE))
     -- Shared helper for `+0120..+0138`: read next byte `b`, advance `f->rpos`, and invoke `ih`.
-    have hReadNext :
-        ∀ (stNext : DecParseState) (rbN : MachineRegs),
-          stNext.c = b →
-          stNext.consumed = st.consumed + 1 →
-          st.c ≠ 0#8 →
-          ParseInv stNext bs.length →
-          stNext.l.toNat + rem ≤ bs.length →
-          decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
-            decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) →
-          rbN.sp = rb0.sp - 0x20b0#64 →
-          BitVec.truncate 32 rbN.x19 = emin →
-          BitVec.truncate 32 rbN.x20 = (if stNext.gotrad then 1#32 else 0#32) →
-          rbN.x21 = rb0.sp - 0x2000#64 →
-          rbN.x22 = f →
-          BitVec.truncate 32 rbN.x23 = stNext.lastrp →
-          rbN.x24 = stNext.l →
-          BitVec.truncate 32 rbN.x25 = BitVec.ofNat 32 stNext.k →
-          BitVec.truncate 32 rbN.x26 = (if stNext.gotdig then 1#32 else 0#32) →
-          BitVec.truncate 32 rbN.x27 = BitVec.ofNat 32 stNext.j →
-          rbN.x28 = stNext.rp →
-          CalleeSavedSimd rb0 rbN →
-          Reaches onExit (pl.atomAddr decfloatAtom.id + 0x120#64)
-            (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbN ∗
-              ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (cIdx + st.consumed))) ∗
-              ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
-              ptsTo rpos dqBuf bs ∗
-              ptsToWords32 (rb0.sp - 0x2000#64) stNext.arr ∗ RFrame)
-            (Q (decfloatParseDigits st (bs.drop (cIdx + st.consumed)))) := by
-      intro stNext rbN hcN hConsN hcNe0 hInvN hLBdN hStepEq hspN hw19N hw20N hx21N hx22N hw23N hx24N hw25N hw26N hw27N hx28N hSimdN
-      have hrbN : rbN = { rbN with sp := rb0.sp - 0x20b0#64, x21 := rb0.sp - 0x2000#64, x22 := f } := by
-        cases rbN; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx21N, hx22N, hspN⟩
-      sep_apply (Entails.of_eq (congrArg regsOwn hrbN))
-      sym_steps 3
-      sym_branch hEqShend
-      · exfalso; exact hNoShend (cIdx + st.consumed) hLt (by simpa using hEqShend)
-      · sep_apply (ptsTo_focus_byte_dp rpos dqBuf bs (cIdx + st.consumed) hLt hbd)
-        sym_open_inv as ⟨Rbuf, hRestore⟩
-        sym_steps 3
-        sep_apply hRestore
-        rw [show cIdx + st.consumed + 1 = cIdx + stNext.consumed by omega]
-        have hZNext : stNext.c ≠ 0#8 → 0#8 ∈ bs.drop (cIdx + stNext.consumed) := by
-          intro hbNe0
-          rw [show cIdx + stNext.consumed = cIdx + st.consumed + 1 by omega]
-          dsimp only [b] at hcN
-          exact mem_zero_drop_succ_dp hLt (hZ hcNe0) (by rwa [← hcN])
-        rw [hStepEq]
-        sym_bind_regs rbLoop
-        exact Reaches.mono_pre (by sep_perm)
-          (ih stNext rbLoop (by omega) hInvN (by omega) (by omega) hLBdN hZNext
-            rfl (by dsimp only [rbLoop]; rw [hcN]; exact trunc32_zext64_byte_dp b)
-            hw19N hw20N rfl rfl hw23N hx24N hw25N hw26N hw27N hx28N
-            (calleeSavedSimd_of_eq_dp hSimdN))
+    have hReadNext := fun stNext rbN hcN hConsN hcNe0 hInvN hLBdN hStepEq hspN hw19N hw20N hx21N hx22N hw23N hx24N hw25N hw26N hw27N hx28N hSimdN =>
+      decfloat_parse_read_next_120_ok onExit pl f rpos shend dqBuf dqShend bs cIdx rem emin rb0 RFrame Q
+        hbd hNoShend st stNext rbN hLt hRem hZ hcN hConsN hcNe0 hInvN hLBdN hStepEq
+        hspN hw19N hw20N hx21N hx22N hw23N hx24N hw25N hw26N hw27N hx28N hSimdN ih
     -- `+013c..+0148`: `cmp w0, #0x2e; sub w1, w0, #0x30; ccmp w1, #9, #0, ne; b.hi 0x1d0`
     sym_steps! 3
     rw [hw0E]
@@ -686,13 +989,8 @@ public theorem decfloat_parse_digits_13c_ok (onExit : ProcessOutcome → Prop) (
           · exact absurd h hNotDot
           · exact h
         have hcNe0 : st.c ≠ 0#8 := digit_ne_nul_dp st.c hDig
-        have hSubEq := digit_sub_zext_eq_dp st.c hDig
-        have hdLt : (BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 := by
-          have h1 : (st.c - 0x30#8).toNat ≤ 9 := by
-            unfold isAsciiDigitByte at hDig; exact of_decide_eq_true hDig
-          simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]; omega
-        have hl' : (st.l + 1#64).toNat = st.l.toNat + 1 := by
-          have := hInv.hlBd; bv_omega
+        have hl' : (st.l + 1#64).toNat = st.l.toNat + 1 :=
+          bv64_add1_toNat_dp st.l (by have := hInv.hlBd; omega)
         -- `+0154..+015c`: `add x24, x24, #1; cmp w25, #0x7fc; b.gt 0x19c`
         sym_steps 2
         rw [hx24E, hw25E]
@@ -773,210 +1071,20 @@ public theorem decfloat_parse_digits_13c_ok (onExit : ProcessOutcome → Prop) (
                 (calleeSavedSimd_of_eq_dp hSimdE))
         · rw [k_gt_2044_iff st.k hInv.hk] at hGt2044
           have hkLe : st.k ≤ 2044 := Decidable.not_not.mp (of_decide_eq_false hGt2044)
-          have hkLt2048 : st.k < 2048 := by omega
-          have hkMod : st.k % 2048 = st.k := Nat.mod_eq_of_lt hkLt2048
-          have hlEq := hInv.hlEq hkLe
-          have hlSmall : st.l.toNat + 1 ≤ 18405 := by have := hInv.hj; omega
-          have htrInt : (BitVec.truncate 32 (st.l + 1#64)).toInt = (st.l.toNat + 1 : Int) := by
-            have h1 : (BitVec.truncate 32 (st.l + 1#64)).toNat = st.l.toNat + 1 := by
-              simp [BitVec.truncate, BitVec.toNat_setWidth, hl']; omega
-            rw [BitVec.toInt_eq_toNat_cond, h1]; split <;> omega
-          have hlastLo' : 0 ≤ (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt := by
-            split
-            · exact hInv.hlastLo
-            · omega
-          have hlastHi' : (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt ≤ 18405 := by
-            split
-            · exact hInv.hlastHi
-            · omega
-          -- `+0160..+016c`: `cmp w0, #0x30; add w5, w27, #1; csel w23, w23, w24, eq; cbz w27, 0xae0`
-          sym_steps 3
-          rw [hw0E, hw27E, zext32_eq_zero_iff]
-          have hLastrpEq :
-              BitVec.truncate 32
-                (if decide (st.c = 0x30#8) = true then BitVec.zeroExtend 64 (BitVec.truncate 32 rbE.x23)
-                 else BitVec.zeroExtend 64 (BitVec.truncate 32 (st.l + 1#64))) =
-              (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)) := by
-            by_cases hc30 : st.c = 0x30#8
-            · simp only [hc30, decide_true, ↓reduceIte, trunc32_zext64_dp, hw23E]
-            · simp only [hc30, decide_false, Bool.false_eq_true, ↓reduceIte, trunc32_zext64_dp]
-          sym_branch hJ0
-          · rw [hw27E, j_eq_zero_iff st.j hInv.hj] at hJ0
-            have hj0 : st.j = 0 := of_decide_eq_true hJ0
-            -- `+0ae0..+0aec`: `mov w27, #1; mov w26, w27; str w1, [x21, w25, sxtw #2]; b 0x120`
-            sep_apply (ptsTo_focus_u32_ring st.k hInv.hlen hArrBd)
-            sym_open_inv as ⟨Rarr, hRestArr⟩
-            rw [hkMod] at hRestArr ⊢
-            sym_steps 2
-            rw [← sxtw_lsl2_of_lt2048 st.k hkLt2048, ← hw25E]
-            sym_steps 2
-            rw [hw25E, sxtw_lsl2_of_lt2048 st.k hkLt2048, hSubEq]
-            sep_apply (hRestArr (BitVec.zeroExtend 32 (st.c - 0x30#8)))
-            have hRingSetEq : ringSet st.arr st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)) =
-                st.arr.set st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)) := by
-              unfold ringSet; rw [hkMod]
-            rw [hRingSetEq]
-            let stNext : DecParseState :=
-              { st with arr := st.arr.set st.k (BitVec.zeroExtend 32 (st.c - 0x30#8)),
-                        j := 1, l := st.l + 1#64,
-                        lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
-                        gotdig := true, c := b, consumed := st.consumed + 1 }
-            have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
-                decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
-              conv => lhs; rw [hDrop]; unfold decfloatParseDigits
-              simp only [hNotDot, hDig, hkLe, hj0, ↓reduceIte]
-              dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
-            have hInvN : ParseInv stNext bs.length := by
-              refine ⟨by dsimp only [stNext]; simp [hInv.hlen], hInv.hk, by dsimp only [stNext]; omega, by dsimp only [stNext]; omega,
-                fun _ => by dsimp only [stNext]; simp [hl', hlEq, hj0],
-                by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_, ?_,
-                by dsimp only [stNext]; omega, ?_, by dsimp only [stNext]; omega, fun _ => rfl⟩
-              · intro i hi
-                dsimp only [stNext, parseUsed] at hi ⊢
-                simp only [show (1 : Nat) ≠ 0 by omega, ↓reduceIte] at hi
-                by_cases hik : i = st.k
-                · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; omega
-                · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
-                  exact hInv.hWords i (by simp only [parseUsed, hj0, ↓reduceIte]; omega)
-              · intro _
-                dsimp only [stNext]; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]
-                simpa using hdLt
-              · intro hnz
-                dsimp only [stNext] at hnz ⊢
-                by_cases hk0 : st.k = 0
-                · rw [hk0, getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)] at hnz
-                  have hcne : st.c ≠ 0x30#8 := by
-                    intro heq; rw [heq] at hnz; exact hnz (by decide)
-                  simp only [hcne, ↓reduceIte]; omega
-                · rw [getD_set_ne_dp _ _ _ _ hk0] at hnz
-                  split
-                  · exact hInv.hNzLast hnz
-                  · omega
-            sym_bind_regs rbN
-            exact Reaches.mono_pre (by sep_perm)
-              (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
-                rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
-                rfl hw25E (by dsimp only [rbN, stNext]; simp only [trunc32_zext64_dp, trunc32_orr0_dp]; rfl) (by dsimp only [rbN, stNext]; rfl) hx28E
-                (calleeSavedSimd_of_eq_dp hSimdE))
-          · rw [hw27E, j_eq_zero_iff st.j hInv.hj] at hJ0
-            have hjNz : st.j ≠ 0 := of_decide_eq_false hJ0
-            -- `+0170..+0188`: `sxtw x6, w25; cmp w5, #9; ldr w0, [x21, x6, lsl #2]; add w0, w0, w0, lsl #2; add w1, w1, w0, lsl #1; str w1, [x21, x6, lsl #2]; b.ne 0x1b8`
-            have hCurLt := hInv.hCurJ (by omega)
-            have hPowLe : 10 ^ st.j ≤ 10 ^ 8 := Nat.pow_le_pow_right (by omega) hInv.hj
-            have hnvNat : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat =
-                (st.arr.getD st.k 0#32).toNat * 10 + (BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat := by
-              have hmul : (st.arr.getD st.k 0#32 * 10#32).toNat = (st.arr.getD st.k 0#32).toNat * 10 := by
-                rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-                exact Nat.mod_eq_of_lt (by omega)
-              rw [BitVec.toNat_add, hmul]; exact Nat.mod_eq_of_lt (by omega)
-            have hnvLtPow : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 ^ (st.j + 1) := by
-              rw [hnvNat, Nat.pow_succ]; omega
-            have hnvLt1e9 : (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)).toNat < 10 ^ 9 := by
-              have : 10 ^ (st.j + 1) ≤ 10 ^ 9 := Nat.pow_le_pow_right (by omega) (by have := hInv.hj; omega)
-              omega
-            have hNzLast' : (st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8))).getD 0 0#32 ≠ 0#32 →
-                1 ≤ (if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64)).toInt := by
-              intro hnz
-              by_cases hc : st.c = 0x30#8
-              · simp only [hc, ↓reduceIte]
-                by_cases hk0 : st.k = 0
-                · rw [hk0, getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)] at hnz
-                  have holdNz : st.arr.getD 0 0#32 ≠ 0#32 := by
-                    intro h0; apply hnz; rw [h0, hc]; decide
-                  exact hInv.hNzLast holdNz
-                · rw [getD_set_ne_dp _ _ _ _ hk0] at hnz
-                  exact hInv.hNzLast hnz
-              · simp only [hc, ↓reduceIte]; omega
-            sep_apply (ptsTo_focus_u32_ring st.k hInv.hlen hArrBd)
-            sym_open_inv as ⟨Rarr, hRestArr⟩
-            rw [hkMod] at hRestArr ⊢
-            sym_steps 2
-            rw [sbfm_sxtw_of_lt2048 rbE.x25 st.k hkLt2048 hw25E]
-            rw [← ofNat64_lsl2_dp st.k hkLt2048]
-            sym_steps 4
-            rw [ofNat64_lsl2_dp st.k hkLt2048]
-            have hStoreVal :
-                BitVec.zeroExtend 32 st.c - BitVec.truncate 32 0x30#64 +
-                  (ringGet st.arr st.k + ringGet st.arr st.k <<< 2) <<< 1 =
-                st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8) := by
-              rw [hSubEq]; unfold ringGet; rw [hkMod]
-              exact mul10_add_eq_dp (st.arr.getD st.k 0#32) (BitVec.zeroExtend 32 (st.c - 0x30#8))
-            rw [hStoreVal]
-            sep_apply (hRestArr (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)))
-            have hRingSetEq : ringSet st.arr st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)) =
-                st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)) := by
-              unfold ringSet; rw [hkMod]
-            rw [hRingSetEq]
-            sym_branch hNe9
-            · -- `st.j + 1 ≠ 9` (`+01b8..+01c0`: `mov w27, w5; mov w26, #1; b 0x120`)
-              rw [j_succ_ne_9_iff st.j hInv.hj] at hNe9
-              have hjNe9 : st.j + 1 ≠ 9 := of_decide_eq_true hNe9
-              sym_steps 3
-              let stNext : DecParseState :=
-                { st with arr := st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)),
-                          j := st.j + 1, l := st.l + 1#64,
-                          lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
-                          gotdig := true, c := b, consumed := st.consumed + 1 }
-              have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
-                  decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
-                conv => lhs; rw [hDrop]; unfold decfloatParseDigits
-                simp only [hNotDot, hDig, hkLe, hjNz, hjNe9, ↓reduceIte]
-                dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
-              have hInvN : ParseInv stNext bs.length := by
-                refine ⟨by dsimp only [stNext]; simp [hInv.hlen], hInv.hk, by dsimp only [stNext]; have := hInv.hj; omega,
-                  by dsimp only [stNext]; omega, fun _ => by dsimp only [stNext]; simp [hl', hlEq]; omega,
-                  by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_, ?_,
-                  by dsimp only [stNext]; omega, hNzLast', by dsimp only [stNext]; omega, fun _ => rfl⟩
-                · intro i hi
-                  dsimp only [stNext, parseUsed] at hi ⊢
-                  simp only [show st.j + 1 ≠ 0 by omega, ↓reduceIte] at hi
-                  by_cases hik : i = st.k
-                  · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; exact hnvLt1e9
-                  · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
-                    exact hInv.hWords i (by simp only [parseUsed, hjNz, ↓reduceIte]; omega)
-                · intro _
-                  dsimp only [stNext]; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]
-                  exact hnvLtPow
-              sym_bind_regs rbN
-              exact Reaches.mono_pre (by sep_perm)
-                (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
-                  rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
-                  rfl hw25E (by dsimp only [rbN, stNext]; rfl)
-                  (by dsimp only [rbN, stNext]; rw [trunc32_orr0_dp, trunc32_zext64_dp, ofNat32_add1_dp])
-                  hx28E (calleeSavedSimd_of_eq_dp hSimdE))
-            · -- `st.j + 1 = 9` (`+018c..+0198`: `add w25, w25, #1; mov w26, #1; mov w27, #0; b 0x120`)
-              rw [j_succ_ne_9_iff st.j hInv.hj] at hNe9
-              have hj9 : st.j + 1 = 9 := Decidable.not_not.mp (of_decide_eq_false hNe9)
-              sym_steps 4
-              let stNext : DecParseState :=
-                { st with arr := st.arr.set st.k (st.arr.getD st.k 0#32 * 10#32 + BitVec.zeroExtend 32 (st.c - 0x30#8)),
-                          k := st.k + 1, j := 0, l := st.l + 1#64,
-                          lastrp := if st.c = 0x30#8 then st.lastrp else BitVec.truncate 32 (st.l + 1#64),
-                          gotdig := true, c := b, consumed := st.consumed + 1 }
-              have hStepEq : decfloatParseDigits st (bs.drop (cIdx + st.consumed)) =
-                  decfloatParseDigits stNext (bs.drop (cIdx + stNext.consumed)) := by
-                conv => lhs; rw [hDrop]; unfold decfloatParseDigits
-                simp only [hNotDot, hDig, hkLe, hjNz, hj9, ↓reduceIte]
-                dsimp only [stNext]; rw [show cIdx + (st.consumed + 1) = cIdx + st.consumed + 1 by omega]
-              have hInvN : ParseInv stNext bs.length := by
-                refine ⟨by dsimp only [stNext]; simp [hInv.hlen], by dsimp only [stNext]; omega, by dsimp only [stNext]; omega,
-                  fun _ => rfl, fun _ => by dsimp only [stNext]; simp [hl', hlEq]; omega,
-                  by dsimp only [stNext]; omega, hlastLo', hlastHi', ?_,
-                  by dsimp only [stNext]; omega, by dsimp only [stNext]; omega, hNzLast',
-                  by dsimp only [stNext]; omega, fun _ => rfl⟩
-                intro i hi
-                dsimp only [stNext, parseUsed] at hi ⊢
-                simp only [↓reduceIte] at hi
-                by_cases hik : i = st.k
-                · subst hik; rw [getD_set_eq_dp _ _ _ (by have := hInv.hlen; omega)]; exact hnvLt1e9
-                · rw [getD_set_ne_dp _ _ _ _ (Ne.symm hik)]
-                  exact hInv.hWords i (by simp only [parseUsed, hjNz, ↓reduceIte]; omega)
-              sym_bind_regs rbN
-              exact Reaches.mono_pre (by sep_perm)
-                (hReadNext stNext rbN rfl rfl hcNe0 hInvN (by dsimp only [stNext]; omega) hStepEq
-                  rfl hw19E hw20E rfl rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp]; exact hLastrpEq)
-                  rfl (by dsimp only [rbN, stNext]; rw [trunc32_zext64_dp, hw25E, ofNat32_add1_dp])
-                  (by dsimp only [rbN, stNext]; rfl) (by dsimp only [rbN, stNext]; rfl)
-                  hx28E (calleeSavedSimd_of_eq_dp hSimdE))
+          sym_bind_regs rb160
+          let F160 : SepProp :=
+            ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (cIdx + st.consumed))) ∗
+            ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+            ptsTo rpos dqBuf bs ∗ RFrame
+          exact Reaches.mono_pre (by dsimp only [F160]; sep_perm)
+            (decfloat_parse_dig_160_ok onExit pl f bs cIdx rem emin rb0 rb160 F160 Q
+              hArrBd st b hDrop hInv hLBd hNotDot hDig hkLe
+              rfl hw0E (by dsimp only [rb160]; exact trunc32_zext64_dp _)
+              hw19E hw20E rfl rfl hw23E rfl hw25E hw27E hx28E
+              (calleeSavedSimd_of_eq_dp hSimdE)
+              (fun stNext rbN hcN hConsN hcNe0' hInvN hLBdN hStepEq hspN hw19N hw20N hx21N hx22N hw23N hx24N hw25N hw26N hw27N hx28N hSimdN =>
+                Reaches.mono_pre (by dsimp only [F160]; sep_perm)
+                  (hReadNext stNext rbN hcN hConsN hcNe0' hInvN hLBdN hStepEq
+                    hspN hw19N hw20N hx21N hx22N hw23N hx24N hw25N hw26N hw27N hx28N hSimdN)))
 
 end VerifiedLibraries.MuslRust

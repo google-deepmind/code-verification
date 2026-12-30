@@ -1,6 +1,6 @@
-# `ProofLib/ABI`: `#derive_fn_specs`, `x8` `sret`, `.rodata` Vtables, & Rust Layouts
+# `ProofLib/Arm64/ABI`: `#derive_fn_specs`, `x8` `sret`, `.rodata` Vtables, & Rust Layouts
 
-`ProofLib/ABI/` bridges relocatable atom proofs to symbol-level `@[fn_spec]` contracts, automatic `FrameX16`/`FrameX30` synthesis, AAPCS64 indirect-result (`x8` `sret`) buffers, relocated `.rodata` / `.data.rel.ro` pointer tables, `rustc` memory/niche representations, PC-relative jump tables, and ProofLib V2 ABI-abstract contracts:
+`ProofLib/Arm64/ABI/` bridges relocatable atom proofs to symbol-level `@[fn_spec]` contracts, automatic `FrameX16`/`FrameX30` synthesis, AAPCS64 indirect-result (`x8` `sret`) buffers, relocated `.rodata` / `.data.rel.ro` pointer tables, `rustc` memory/niche representations, PC-relative jump tables, and ProofLib V2 ABI-abstract contracts:
 - [`DeriveFnSpecs.lean`](DeriveFnSpecs.lean) (`namespace AtomSep`): `#derive_fn_specs` (`sym`, `alias`, `unit`).
 - [`FrameAuto.lean`](FrameAuto.lean) (`namespace AtomSep.FrameAuto`): `abi_frame_regs` tactic and `#derive_abi_frames` command for `AbiSpec.FrameX16` / `AbiSpec.FrameX30`.
 - [`Sret.lean`](Sret.lean) (`namespace AtomSep`): `AbiSpec.sretUninit`, `AbiSpec.sretBytes`, `AbiCallOkSret`.
@@ -8,6 +8,7 @@
 - [`RodataReloc.lean`](RodataReloc.lean) (`namespace AtomSep.ObjLink`): `checkRODataRelocs`, `realizeRODataBytes`.
 - [`RustRepr.lean`](RustRepr.lean) (`namespace AtomSep.ABI.Rust`): slices, `Vec<u8>`, `String`, niche `Option`/`Result`, `dropInPlaceSpec`, and `sym_br_table`.
 - [`V2.lean`](V2.lean), [`V2/Contract.lean`](V2/Contract.lean), [`V2/FnSpecAt.lean`](V2/FnSpecAt.lean), & [`V2/Unwind.lean`](V2/Unwind.lean) (`namespace AtomSep.ABI.V2`, canonical V2 contracts): ABI-abstract `CallSpec` (`fn0`–`fn8`, `fn0_void`–`fn8_void`, `fn0_pair`–`fn4_pair`, `sret0`–`sret4`, FP/SIMD `fn_v*`, `CallSpec.ofAbiSpec`), `FnSpecAt` (with `fnSpecAt_of_abiCallOk_c`/`sret`/`ofAbiSpec`, `fnSpecAt_mono`, `fnSpecAt_frame`), `SymFnSpec`, `AtomVeneersLoaded`, `GotSlotsLoaded`, and dual-exit `setjmp`/`longjmp` unwind contracts (`UnwindEnv`, `UnwindFnSpecAt`, `UnwindSymFnSpec`, `UnwindAbiCallOk`).
+- [`FrameCert.lean`](FrameCert.lean) (`Frame/Checker.lean`, `Frame/IsaSound.lean`, `Frame/SepBridge.lean`, `Frame/EffectsBridge.lean`, `namespace ProofLib.Arm64.ABI.Frame`): **0-TCB ISA-level certified ABI frame & stack-bound inference**. Infers and kernel-checks exact stack frame depth, callee-saved register save/restore (`X19..X30`, `X18`, `D8..D15`/`Q8..Q15`), interleaved pure prologue/epilogue moves, and `SP` restoration directly over decoded AArch64 bytes, stripping prologue/epilogue/frame-reclaim boilerplate in one call (`abiCallOk_of_frameCert`, `fnSpecAt_of_frameCert`, `reaches_frameExit`, `reachesEff_of_frameCert_ct_*`, `fnSpecEffAt_of_frameCert_ct`, plus whole-function CFG Kildall inference `inferCfgAbiBytes` / `checkCfgAbiBytes_reach_sound`).
 
 ---
 
@@ -116,7 +117,7 @@ Instead of writing repetitive `FrameX16` and `FrameX30` boilerplate for each `Ab
 
 ## 7. ProofLib V2 ABI-Abstract Contracts ([`V2.lean`](V2.lean), [`V2/Contract.lean`](V2/Contract.lean), [`V2/FnSpecAt.lean`](V2/FnSpecAt.lean))
 
-Import `ProofLib.Arm64.ABI.V2` (`namespace AtomSep.ABI.V2`) for ABI-abstract, IPM-native function contracts used with [`ProofLib/IPM/`](../IPM/README.md) and [`ProofLib/VDec/V2/`](../VDec/V2/README.md) (see [`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md) for worked end-to-end recipes).
+Import `ProofLib.Arm64.ABI.V2` (`namespace AtomSep.ABI.V2`) for ABI-abstract, IPM-native function contracts used with [`ProofLib/Arm64/IPM/`](../IPM/README.md) and [`ProofLib/Arm64/VDec/V2/`](../VDec/V2/README.md) (see [`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md) for worked end-to-end recipes).
 
 ### `CallSpec` Constructors ([`V2/Contract.lean`](V2/Contract.lean))
 

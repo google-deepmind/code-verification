@@ -83,6 +83,7 @@ theorem stdio_print_lit_cli_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (netBudget liveUsed liveTables : Nat) (sc : Bool) (outBytes : List (BitVec 8))
     (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : StdoutFmtWriteDeps onExit pl ctx outBytes)
     (hnorel : atom.relocs = [] := by rfl)
     (hasize : atom.bytes.length = atom.size := by decide)
@@ -119,7 +120,7 @@ theorem stdio_print_lit_cli_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       stdoutStream (outBytes ++ bs)
     have hready := rs.stdio_print_ready_ok hrs
       (pl.atomAddr atom.id) (BitVec.ofNat 64 (2 * bs.length + 1)) tp tid
-      dqCap .full dqTp dqTid dqLse lseFlag 256 fmtPre fmtPost
+      dqCap .full dqTp dqTid dqLse lseFlag 256 fmtPre fmtPost hlse
       (fun adapterPtr lockPtr _ had_al hlk_al => by
         have hab : StdoutAdapterBounds adapterPtr lockPtr (stdoutGlobalAddr pl) 1024#64 bufPtr :=
           ⟨had_al, hlk_al, hstd_al, by omega,
@@ -195,7 +196,7 @@ theorem stdio_print_lit_cli_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ptsTo (pl.atomAddr atom.id) .discarded bs ∗ stdoutStream (outBytes ++ bs)
       have hfirst := rs.stdio_print_first_ok hrs
         (pl.atomAddr atom.id) (BitVec.ofNat 64 (2 * bs.length + 1)) tp tid
-        dqCap dqTp dqTid dqLse lseFlag pa sa 256 [] fmtPre fmtPost
+        dqCap dqTp dqTid dqLse lseFlag pa sa 256 [] fmtPre fmtPost hlse
         (fun adapterPtr lockPtr bufPtr _ had_al hlk_al _ _ hbuf_bnd => by
           have hab : StdoutAdapterBounds adapterPtr lockPtr (stdoutGlobalAddr pl) 1024#64 bufPtr :=
             ⟨had_al, hlk_al, hstd_al, by omega,
@@ -272,12 +273,13 @@ theorem stdio_print_none_cli_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (netBudget liveUsed liveTables : Nat) (sc : Bool) (outBytes : List (BitVec 8))
     (hro : ctx ⊢ RODataAtomLoaded noneLitAtom pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : StdoutFmtWriteDeps onExit pl ctx outBytes) :
     AbiCallOk onExit (pl.symAddr stdioPrintSym) ctx
       (stdioPrintLitCliSpec pl m ta rs noneLitAtom (bytesOfString "none\n") tp tid
         dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes) :=
   stdio_print_lit_cli_ok m ta rs noneLitAtom (bytesOfString "none\n") tp tid
-    dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes hro hrs hfwd
+    dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes hro hrs hlse hfwd
 
 /-! ## 2. `hashbrown_cli::print_bool` (`printBoolAtom`, `@[fn_spec]`) -/
 
@@ -321,6 +323,7 @@ theorem print_bool_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (htrue : ctx ⊢ RODataAtomLoaded trueLitAtom pl)
     (hfalse : ctx ⊢ RODataAtomLoaded falseLitAtom pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : StdoutFmtWriteDeps onExit pl ctx outBytes)
     (hven_t : pl.veneerAt printBoolAtom.id 0x10 = none)
     (hven_f : pl.veneerAt printBoolAtom.id 0x20 = none) :
@@ -350,10 +353,10 @@ theorem print_bool_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     cases b
     · exact stdio_print_lit_cli_ok m ta rs falseLitAtom (bytesOfString "false\n")
         tp tid dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes
-        hfalse hrs hfwd
+        hfalse hrs hlse hfwd
     · exact stdio_print_lit_cli_ok m ta rs trueLitAtom (bytesOfString "true\n")
         tp tid dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes
-        htrue hrs hfwd
+        htrue hrs hlse hfwd
   let callees : List (Arm64ExtCallee onExit ctx cliPrintBool_ccTable .sysv) :=
     [ Arm64ExtCallee.ofAbiCallOk 1 1 2 0 (pl.symAddr stdioPrintSym)
         (fun xs =>
@@ -485,6 +488,7 @@ theorem print_bool_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hpl : CliHelpersPlacement pl)
     (hctx : ctx ⊢ CliHelpersCodeCtx pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : StdoutFmtWriteDeps onExit pl ctx outBytes) :
     AbiCallOk onExit (pl.symAddr printBoolSym) ctx
       (printBoolCliSpec pl m ta rs b tp tid
@@ -497,7 +501,7 @@ theorem print_bool_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   have hfalse : ctx ⊢ RODataAtomLoaded falseLitAtom pl :=
     Entails.trans hctx (by unfold CliHelpersCodeCtx; sep_frame)
   exact print_bool_atom_ok m ta rs b tp tid dqCap dqTp dqTid dqLse lseFlag
-    netBudget liveUsed liveTables sc outBytes hcode htrue hfalse hrs hfwd
+    netBudget liveUsed liveTables sc outBytes hcode htrue hfalse hrs hlse hfwd
     hpl.ven_print_bool_t hpl.ven_print_bool_f
 
 /-! ## 3. `hashbrown_cli::print_u64` (`printU64Atom`, `@[fn_spec]`) -/
@@ -542,7 +546,8 @@ private theorem stdio_print_u64_cli_ok {onExit : ProcessOutcome → Prop} {pl : 
     (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
     (netBudget liveUsed liveTables : Nat) (sc : Bool) (outBytes : List (BitVec 8))
     (hstr : ctx ⊢ RODataAtomLoaded u64FmtTemplateAtom pl)
-    (hrs : ctx ⊢ rs.Ctx) :
+    (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stdioPrintSym) ctx
       (stdioPrintU64CliSpec pl m ta rs argsPtr valPtr v tp tid
         dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes) := by
@@ -566,7 +571,7 @@ private theorem stdio_print_u64_cli_ok {onExit : ProcessOutcome → Prop} {pl : 
     simp only [Bool.false_eq_true, ↓reduceIte]
     have hready := rs.stdio_print_u64_ready_ok_in_ctx hrs
       (pl.atomAddr u64FmtTemplateAtom.id) .discarded argsPtr valPtr (pl.symAddr displayU64Sym)
-      .full .full v tp tid dqCap dqTp dqTid dqLse lseFlag outBytes rfl
+      .full .full v tp tid dqCap dqTp dqTid dqLse lseFlag outBytes rfl hlse
     have hneed : 672 ≤ stdioPrintCliStackNeed rs := by
       dsimp only [stdioPrintCliStackNeed]
       have h576 : 576 ≤ Nat.max (176 + rs.allocStackNeed) 576 := Nat.le_max_right _ _
@@ -623,7 +628,7 @@ private theorem stdio_print_u64_cli_ok {onExit : ProcessOutcome → Prop} {pl : 
       rintro ⟨hpa, hsa⟩
       have hfirst := rs.stdio_print_u64_first_ok_in_ctx hrs
         (pl.atomAddr u64FmtTemplateAtom.id) .discarded argsPtr valPtr (pl.symAddr displayU64Sym)
-        .full .full v tp tid dqCap dqTp dqTid dqLse lseFlag pa sa outBytes rfl
+        .full .full v tp tid dqCap dqTp dqTid dqLse lseFlag pa sa outBytes rfl hlse
       have hrun0 := ReachesAt.frame (ta.StdoutBorrow netBudget liveUsed liveTables pa sa)
         (hfirst rb (stdioPrintCliStackNeed rs) hsp (Nat.le_refl _))
       apply Reaches.bupd_post
@@ -747,6 +752,7 @@ theorem print_u64_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hcode : ctx ⊢ CodeAtomLoaded printU64Atom pl)
     (hstr : ctx ⊢ RODataAtomLoaded u64FmtTemplateAtom pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hven : pl.veneerAt printU64Atom.id 0x2c = none) :
     AbiCallOk onExit (pl.atomAddr printU64Atom.id) ctx
       (printU64CliSpec pl m ta rs v tp tid
@@ -768,7 +774,7 @@ theorem print_u64_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     AbiCallOk.def_iff.mpr fun rb cap hsp hcap => by
       have h1 := AbiCallOk.def_iff.mp
         (stdio_print_u64_cli_ok m ta rs rb.x1 (rb.x1 - 8#64) v tp tid
-          dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes hstr hrs)
+          dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes hstr hrs hlse)
         rb cap hsp hcap
       have hmerge :
           (ptsTo rb.x1 .full (leBytes64 (rb.x1 - 8#64)) ∗
@@ -951,7 +957,8 @@ theorem print_u64_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (netBudget liveUsed liveTables : Nat) (sc : Bool) (outBytes : List (BitVec 8))
     (hpl : CliHelpersPlacement pl)
     (hctx : ctx ⊢ CliHelpersCodeCtx pl)
-    (hrs : ctx ⊢ rs.Ctx) :
+    (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr printU64Sym) ctx
       (printU64CliSpec pl m ta rs v tp tid
         dqCap dqTp dqTid dqLse lseFlag netBudget liveUsed liveTables sc outBytes) := by
@@ -961,7 +968,7 @@ theorem print_u64_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hstr : ctx ⊢ RODataAtomLoaded u64FmtTemplateAtom pl :=
     Entails.trans hctx (by unfold CliHelpersCodeCtx; sep_frame)
   exact print_u64_atom_ok m ta rs v tp tid dqCap dqTp dqTid dqLse lseFlag
-    netBudget liveUsed liveTables sc outBytes hcode hstr hrs hpl.ven_print_u64
+    netBudget liveUsed liveTables sc outBytes hcode hstr hrs hlse hpl.ven_print_u64
 
 end CaseStudies.Hashbrown.Proofs.V2
 

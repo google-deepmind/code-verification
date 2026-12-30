@@ -16,7 +16,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Deque.Atoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Deque.Defs
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.Libcxx.Generated.DequeAddBackCap512x4096Decomp
 import VerifiedLibraries.Libcxx.Generated.DequeAddBackCap256x4096Decomp
 import VerifiedLibraries.Libcxx.Generated.DequeAddBackCap170x4080Decomp
@@ -1662,7 +1661,8 @@ private theorem libcxx_deque_add_back_capacity_canon_fnSpecAt
     (hUwEbLval : pl.isUndefWeakTarget ebLval = false := by rfl)
     (hUwEbRval : pl.isUndefWeakTarget ebRval = false := by rfl)
     (hUwEfLval : pl.isUndefWeakTarget efLval = false := by rfl)
-    (hUwEfRval : pl.isUndefWeakTarget efRval = false := by rfl) :
+    (hUwEfRval : pl.isUndefWeakTarget efRval = false := by rfl)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true := by decide) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr real.id)
       (dequeAddBackCapSpec block elemSize elemRep allocPre allocPost mapFirst mapCap frontSpare
         startIdx blocks xs memmoveStack newStack delStack) := by
@@ -1771,6 +1771,7 @@ private theorem libcxx_deque_add_back_capacity_canon_fnSpecAt
         (hNoIndExt := by rw [hHintsEq]; intro _ h; cases h)
         (hNoTailInd := by rw [hHintsEq]; rfl)
         (hJumpTablesExt := by rw [hHintsEq]; intro _ h; cases h)
+        (hNoStxr := hNoStxr)
       have hPersEmp : arm64V4Arch.logic.Persistent emp := pers_emp_persistent arm64V4Arch.logic
       have hRef : FnRefinesTerm arm64V4Arch .erased emp hPersEmp l2 l1 := by
         rw [hRaise]

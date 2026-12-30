@@ -15,7 +15,6 @@ public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 public import VerifiedLibraries.MallocngX86.Proofs.Deps
 
 import ProofLib.X86.Sep.Tactics
-import VerifiedLibraries.MallocngX86.Proofs.Leaves
 
 /-!
 # Spatial Heap Operations & `.rodata`/`.bss` Bridges (`VerifiedLibraries.MallocngX86.Proofs.HeapOps`)

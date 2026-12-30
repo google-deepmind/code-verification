@@ -30,8 +30,6 @@ Parameterized over:
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 2000
 
 namespace VerifiedLibraries.RustStdX86
 

@@ -9,21 +9,27 @@ limitations under the License.
 
 module
 
-public import CaseStudies.Hashbrown.Proofs.V2.New
-public import CaseStudies.Hashbrown.Proofs.V2.Len
-public import CaseStudies.Hashbrown.Proofs.V2.IsEmpty
-public import CaseStudies.Hashbrown.Proofs.V2.Clear
-public import CaseStudies.Hashbrown.Proofs.V2.ContainsKey
-public import CaseStudies.Hashbrown.Proofs.V2.Get
-public import CaseStudies.Hashbrown.Proofs.V2.Remove
-public import CaseStudies.Hashbrown.Proofs.V2.Drop
-public import CaseStudies.Hashbrown.Proofs.V2.RehashInPlace
-public import CaseStudies.Hashbrown.Proofs.V2.Insert
-public import CaseStudies.Hashbrown.Proofs.V2.RustMainTop
+public import CaseStudies.Hashbrown.Proofs.AllocShims
+public import CaseStudies.Hashbrown.Proofs.V2.Stderr
 public import CaseStudies.Hashbrown.Proofs.V2.Main
-public import VerifiedLibraries.MuslRust
-public import VerifiedLibraries.Mallocng
-public import VerifiedLibraries.RustStd
+public import VerifiedLibraries.MuslRust.Proofs.Leaves.Bundle
+public import VerifiedLibraries.MuslRust.Proofs.Startup.ExecveBridge
+public import VerifiedLibraries.RustStd.Proofs.TableAlloc
+import CaseStudies.Hashbrown.Proofs.V2.New
+import CaseStudies.Hashbrown.Proofs.V2.Len
+import CaseStudies.Hashbrown.Proofs.V2.IsEmpty
+import CaseStudies.Hashbrown.Proofs.V2.Clear
+import CaseStudies.Hashbrown.Proofs.V2.ContainsKey
+import CaseStudies.Hashbrown.Proofs.V2.Get
+import CaseStudies.Hashbrown.Proofs.V2.Remove
+import CaseStudies.Hashbrown.Proofs.V2.Drop
+import CaseStudies.Hashbrown.Proofs.V2.RehashInPlace
+import CaseStudies.Hashbrown.Proofs.V2.Insert
+import CaseStudies.Hashbrown.Proofs.V2.RustMainTop
+import VerifiedLibraries.MuslRust.Proofs.Leaves.Memset
+import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
+import VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeaturesCtor
+import ProofLib.Core.Object.ReifyAtom
 
 /-!
 # Layout-Generic Whole-Binary `ElfRunsTo` Bridge (`CaseStudies.Hashbrown.Proofs.ExecveLink`)
@@ -47,7 +53,7 @@ re-proving a single caller instruction.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown.Proofs.V2
 
@@ -73,13 +79,14 @@ theorem stderr_ref_write_all_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (dqRef dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
     (bs errBytes : List (BitVec 8))
     (hpl : StderrPlacement pl)
-    (hctx : ctx ⊢ StderrCodeCtx pl) :
+    (hctx : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stderrRefWriteAllSym) ctx
       (stderrRefWriteAllSpec pl selfRefPtr stderrPtr bufPtr tp tid
         dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes) := by
   rw [hpl.sym_stderr_ref_write_all]
   exact stderr_ref_write_all_atom_ok selfRefPtr stderrPtr bufPtr tp tid
-    dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hpl hctx
+    dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hpl hctx hlse
 
 /-- Public symbol-level `@[fn_spec "hashbrown_insert"]` contract composing
     `hb_insert_with_reserve_ok` with `reserve_rehash_one_sym_ok`. -/
@@ -132,7 +139,7 @@ attribute [instance] HashbrownOpsIface.ctx_pers HashbrownOpsIface.extraCtx_pers
 
 /-- Persistent code and `.rodata` bundle for the stock 10 `hashbrown_verified` entrypoints and
     `RawTable::reserve_rehash`. -/
-def DefaultHashbrownOpsCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def DefaultHashbrownOpsCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded hbNewAtom pl ∗
   RODataAtomLoaded hbNewTemplateDataAtom pl ∗
   RODataAtomLoaded hbEmptyCtrlDataAtom pl ∗
@@ -226,6 +233,19 @@ def mkDefaultHashbrownOpsIface (onExit : ProcessOutcome → Prop) {pl : LinkPlac
         hb_insert_ok m ta mapPtr k v entries mapM nb lu sc hpl_rs hpl_app hins hreh
           hs_no hs_al hrdl_al hs_de hrdl_de hm_ctx hmemset_uninit hmemmove_full }
 
+theorem mkDefaultHashbrownOpsIface_ctx (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
+    (hpl_leaves : MuslRustLeavesPlacement pl)
+    (hpl_rs : RustStdPlacement pl)
+    (hpl_app : HashbrownAppPlacement pl) :
+    (mkDefaultHashbrownOpsIface onExit hpl_leaves hpl_rs hpl_app).Ctx =
+      DefaultHashbrownOpsCtx pl := by rfl
+
+theorem mkDefaultHashbrownOpsIface_extraCtx (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
+    (hpl_leaves : MuslRustLeavesPlacement pl)
+    (hpl_rs : RustStdPlacement pl)
+    (hpl_app : HashbrownAppPlacement pl) :
+    (mkDefaultHashbrownOpsIface onExit hpl_leaves hpl_rs hpl_app).ExtraCtx = emp := by rfl
+
 /-! ## 2. Static Placement, Extracted Context/Writable Bundles, & `HashbrownHeapPoolInit` -/
 
 /-- `VerifiedLibraries.RustStd` copy of `<unix::Stderr as Write>::write_all` selected by
@@ -235,7 +255,7 @@ abbrev rsUnixStderrWriteAllAtom : CodeAtom :=
   VerifiedLibraries.RustStd.rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom
 
 /-- Computable per-offset relocation equivalence between two deduplicated `CodeAtom`s under `pl`. -/
-def relocSiteEquivAt (pl : LinkPlacement) (id1 id2 : AtomId) (off : Nat)
+@[expose] def relocSiteEquivAt (pl : LinkPlacement) (id1 id2 : AtomId) (off : Nat)
     (r1 r2 : RelocSite) : Bool :=
   r1.kind == r2.kind &&
   pl.resolveTarget r1.target r1.addend == pl.resolveTarget r2.target r2.addend &&
@@ -244,7 +264,7 @@ def relocSiteEquivAt (pl : LinkPlacement) (id1 id2 : AtomId) (off : Nat)
   pl.veneerAt id1 off == pl.veneerAt id2 off
 
 /-- Computable per-instruction-step equivalence for `codeAtomRealizesWords`. -/
-def wordStepEquivUnder (pl : LinkPlacement) (a1 a2 : CodeAtom) (off : Nat) : Bool :=
+@[expose] def wordStepEquivUnder (pl : LinkPlacement) (a1 a2 : CodeAtom) (off : Nat) : Bool :=
   (match relaxableAdrpAddAt a1 off, relaxableAdrpAddAt a2 off with
     | none, none => true
     | some (rd1, r1), some (rd2, r2) =>
@@ -270,7 +290,7 @@ def wordStepEquivUnder (pl : LinkPlacement) (a1 a2 : CodeAtom) (off : Nat) : Boo
     | _, _ => false)
 
 /-- Bounded recursion checking `wordStepEquivUnder` across all `n` 4-byte instruction slots. -/
-def allWordStepsEquiv (pl : LinkPlacement) (a1 a2 : CodeAtom) : Nat → Nat → Bool
+@[expose] def allWordStepsEquiv (pl : LinkPlacement) (a1 a2 : CodeAtom) : Nat → Nat → Bool
   | 0, _ => true
   | k + 1, off => wordStepEquivUnder pl a1 a2 off && allWordStepsEquiv pl a1 a2 k (off + 4)
 
@@ -334,7 +354,7 @@ structure HashbrownFullPlacement (pl : LinkPlacement) (entryAddr : BitVec 64) : 
 
 /-- Crate-local `std_stderr` code atoms (plus `rsUnixStderrWriteAllAtom`, disjoint from
     `MuslRustLeavesCtx` and `RustStdCodeCtx`). -/
-def HashbrownStdErrLocalCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def HashbrownStdErrLocalCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded stderrWriteAllAtom pl ∗
   CodeAtomLoaded stderrRefWriteAllAtom pl ∗
   CodeAtomLoaded rsUnixStderrWriteAllAtom pl
@@ -344,7 +364,7 @@ instance instSepPersistentHashbrownStdErrLocalCtx (pl : LinkPlacement) :
   unfold HashbrownStdErrLocalCtx; infer_instance
 
 /-- Crate-local `hashbrown_cli_bin` + `std_stderr` persistent code and `.rodata` bundle. -/
-def HashbrownBinCodeCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def HashbrownBinCodeCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rustMainAtom pl ∗
   CliHelpersCodeCtx pl ∗
   HashbrownStdErrLocalCtx pl ∗
@@ -357,7 +377,7 @@ instance instSepPersistentHashbrownBinCodeCtx (pl : LinkPlacement) :
 /-- Persistent code, `.rodata`, `.data.rel.ro`, GOT, `.phdr`, and `PT_TLS` `.tdata` bundle carved
     from the static ELF image for the runtime + `hashbrown_cli` caller crate (`hbOps.Ctx` is passed
     alongside so `PerturbedLink` supplies its own callee `.rodata` LUT). -/
-def HashbrownStaticLoaded (pl : LinkPlacement)
+@[expose] def HashbrownStaticLoaded (pl : LinkPlacement)
     (phdrAddr tdataVaddr : BitVec 64)
     (phdrBytes tdataBytes : List (BitVec 8)) : SepProp :=
   ptsTo phdrAddr .discarded phdrBytes ∗
@@ -404,7 +424,7 @@ instance instSepPersistentHashbrownStaticLoaded (pl : LinkPlacement)
 
 /-- Initial writable `.data` and zero-filled `.bss` globals owned by `MuslRust`, `Mallocng`,
     `RustStd`, and `stderr::INSTANCE` at `execve(2)` entry. -/
-def HashbrownStaticWritable (pl : LinkPlacement) : SepProp :=
+@[expose] def HashbrownStaticWritable (pl : LinkPlacement) : SepProp :=
   MuslRustStartupGlobalsInit pl ∗
   BssDataAtomInit initialized_3266Atom pl ∗
   BssDataAtomInit finalized_3275Atom pl ∗
@@ -965,14 +985,29 @@ private theorem codeAtomLoaded_of_equiv {a1 a2 : CodeAtom} {pl : LinkPlacement}
   unfold CodeAtomLoaded
   simp only [haddr, hreal]
 
-set_option maxRecDepth 2000000 in
 private theorem stderrCodeCtx_of_loaded {pl : LinkPlacement}
     (hpl_c : HashbrownCallerPlacement pl) :
     (RustStdCodeCtx pl ∗ MuslRustLeavesCtx pl ∗ HashbrownStdErrLocalCtx pl) ⊢
       StderrCodeCtx pl := by
+  have hbytes : rsUnixStderrWriteAllAtom.bytes = unixStderrWriteAllAtom.bytes := by prove_bytes_eq
+  have hrel :
+      rsUnixStderrWriteAllAtom.relocs.all
+          (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ rsUnixStderrWriteAllAtom.bytes.length)) =
+        unixStderrWriteAllAtom.relocs.all
+          (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ unixStderrWriteAllAtom.bytes.length)) := by
+    have hlen : rsUnixStderrWriteAllAtom.bytes.length = unixStderrWriteAllAtom.bytes.length :=
+      congrArg List.length hbytes
+    rw [hlen]
+    have hoffs : rsUnixStderrWriteAllAtom.relocs.map RelocSite.offset =
+        unixStderrWriteAllAtom.relocs.map RelocSite.offset := by decide
+    have hfn : ∀ (rs : List RelocSite) (n : Nat),
+        rs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ n)) =
+          (rs.map RelocSite.offset).all (fun o => o % 4 == 0 && decide (o + 4 ≤ n)) := by
+      intro rs n; induction rs <;> simp [*]
+    rw [hfn, hfn, hoffs]
   have heq : CodeAtomLoaded rsUnixStderrWriteAllAtom pl =
       CodeAtomLoaded unixStderrWriteAllAtom pl :=
-    codeAtomLoaded_of_equiv hpl_c.unix_stderr_addr_eq rfl rfl (by decide) hpl_c.unix_stderr_words_eq
+    codeAtomLoaded_of_equiv hpl_c.unix_stderr_addr_eq rfl hbytes hrel hpl_c.unix_stderr_words_eq
   unfold StderrCodeCtx HashbrownStdErrLocalCtx RustStdCodeCtx langStartCodeCtx
     langStartCleanupCodeCtx MuslRustLeavesCtx MuslAllocDepsCtx
   rw [heq]
@@ -1132,12 +1167,13 @@ private theorem main_ex_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hrs_code : ctx ⊢ RustStdCodeCtx pl)
     (hta_stdin : ctx ⊢ ta.StdinCtx)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
     AbiCallOk onExit (pl.symAddr "main") ctx
       (hashbrownMainExSpec pl m ta rs tp auxvPtr lseFlag auxPairs origStdin physInit slotsInit) := by
   have hrust_main := rust_main_sym_ok m ta rs ops tp 1#64
     .full .discarded .full .full .full lseFlag origStdin [] [] physInit slotsInit
-    hpl_c.rustMain hpl_c.cliHelpers hpl_c.stderr hrm_code hta_stdin hrs hfwd
+    hpl_c.rustMain hpl_c.cliHelpers hpl_c.stderr hrm_code hta_stdin hrs hlse hfwd
   apply AbiCallOk.of_exact_stack
   intro rb hsp
   dsimp only [hashbrownMainExSpec]
@@ -1150,7 +1186,7 @@ private theorem main_ex_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     lseFlag thrByte auxPairs origStdin [] [] stdioOutFdEntry stdioOutFdEntry
     physInit slotsInit hpl_c.cMain hpl_rs
     (mkExecveLangStartMuslDeps hpl_leaves hctx_leaves tp auxvPtr thrByte auxPairs origStdin)
-    hmain_code hrs_code hrs hrust_main
+    hmain_code hrs_code hrs hlse hrust_main
   refine Reaches.mono_post ?_ (hm rb _ hsp (Nat.le_refl _))
   intro pc'
   apply sepConj_mono_right
@@ -1176,6 +1212,122 @@ private theorem hashbrownCliPost_of_cliFinal (stdin : List (BitVec 8)) (fs : FsS
   · exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-! ## 4. Layout-Generic Whole-Binary `ElfRunsTo` Theorem -/
+
+private theorem loadState_mem_baseline {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid)
+    (hload : img.loadState inputs cpu = .ok s0) :
+    ∃ s_base : State, img.loadState inputs = .ok s_base ∧ s_base.mem = s0.mem := by
+  have hrlim := rlimits_eq_default_of_valid hvalid
+  unfold ElfImage.loadState at hload ⊢
+  dsimp only [Bind.bind, Pure.pure, Except.pure, Except.bind] at hload ⊢
+  rw [hrlim] at hload ⊢
+  split at hload
+  · cases hload
+  · next h1 =>
+    simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    split at hload
+    · cases hload
+    · next h2 =>
+      simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      split at hload
+      · cases hload
+      · next h3 =>
+        simp only [h3, Bool.false_eq_true, ↓reduceIte]
+        cases hbi : buildInitialStack img inputs with
+        | error e => rw [hbi] at hload; cases hload
+        | ok pr =>
+          rcases pr with ⟨sp, stackReg⟩
+          rw [hbi] at hload
+          simp only [Bool.false_eq_true, ↓reduceIte] at hload ⊢
+          cases hload
+          exact ⟨_, rfl, rfl⟩
+
+private theorem lookupAuxvFirst_16_execveAuxvEntries (inputs : ProcessInputs)
+    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64) :
+    lookupAuxvFirst (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr) 16#64 =
+      inputs.init.auxv.hwcap := by
+  rfl
+
+private theorem world_init_with_sigs_of_carve_static_cpu
+    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State} {LoadedCtx WritableInit : SepProp}
+    {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
+    (hcarve : ∀ {s_base : State}, ElfImage.parse elfBytes = .ok img →
+      img.loadState inputs = .ok s_base →
+      memPool s_base.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
+        |==> (LoadedCtx ∗ WritableInit))
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hentry : img.entry = entry) (hphdr : img.phdrVaddr = phdrVaddr)
+    (hphent : img.phent = 56) (hphnum : img.phnum = ePhnum)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : inputs.Valid)
+    (hload : img.loadState inputs cpu = .ok s0) :
+    fullStateWorld s0 ⊢ |==> (LoadedCtx ∗
+      regsOwn (initMachineRegs s0.sp) ∗
+      ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
+      StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
+      WritableInit ∗
+      tpidrOwn .full 0#64 ∗
+      brkOwn img.brkStart img.brkStart ∗
+      physMem inputs.init.physMemAvail ∗
+      fdCredit (FsState.maxOpenFds - 3) ∗
+      vaSlots 3998 ∗
+      sigActionsOwn (fun _ => {}) ∗
+      sigAltStackOwn {} ∗
+      sigMaskOwn 0#64 ∗
+      sigPendingOwn 0#64 ∗
+      stdinStream inputs.stdin ∗
+      fdOwn 1#64 .full stdioOutFdEntry ∗
+      fdOwn 2#64 .full stdioOutFdEntry ∗
+      stdoutStream [] ∗
+      stderrStream [] ∗
+      fsEntries .full (initFsState inputs).entries) := by
+  obtain ⟨s_base, hload_base, hmem_eq⟩ := loadState_mem_baseline hvalid hload
+  have hcarve_s0 :
+      memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
+        |==> (LoadedCtx ∗ WritableInit) := by
+    rw [← hmem_eq]
+    exact hcarve hparse hload_base
+  have hw := loadState_world_init_with_sigs hvalid hbrk hload
+  rw [hentry, hphdr, hphent, hphnum] at hw
+  refine Entails.trans hw (Entails.trans (bupd_mono ?_) (by rw [bupd_trans]; exact Entails.rfl))
+  refine Entails.trans (by sep_perm)
+    (Entails.trans (sepConj_mono_left _ hcarve_s0) (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
+  sep_perm
+
+private theorem elfRunsTo_of_loadState_reaches_cpu_own
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hwf : img.WellFormed = true)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpu.Valid → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu) (fun _ => ⌜False⌝)) :
+    ElfRunsTo elfBytes pre post oom Program.pureMem := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre haux => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hv cpu
+  refine ⟨s0, hload, elf_loadState_adequacy_at_cpu .gib64
+    (execve_nat_bounds hv).2.2.1 (rlimits_eq_default_of_valid hv) hload ?_⟩
+  rw [fullStateWorldAt_gib64]
+  exact (hrun cpu inputs s0 hcpu hpre haux hload).to_execAt (fun _ => pure_elim False.elim)
+
+private theorem cpuProfileOwn_to_lseFlagGuard_execve
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64)
+    (haux : cpu.AuxvConsistent inputs.init.auxv)
+    (hload : img.loadState inputs cpu = .ok s0) :
+    cpuProfileOwn s0.cpu ⊢
+      lseFlagGuard (lseFlagOfHwcap
+        (lookupAuxvFirst (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr) 16#64)) := by
+  rw [loadState_cpu_eq hload]
+  exact lseFlagGuard_of_auxv_pairs cpu inputs.init.auxv
+    (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr) haux
+    (lookupAuxvFirst_16_execveAuxvEntries inputs phdrAddr phnum entryAddr)
 
 /-- Layout-generic whole-binary `ElfRunsTo` proof for any static `ET_EXEC` binary linking
     `VerifiedLibraries.{MuslRust, Mallocng, RustStd}`, `hashbrown_cli_bin`,
@@ -1220,23 +1372,26 @@ theorem hashbrownCli_elfRunsTo_of_pool
       Program.pureMem := by
   rcases hparse_ex with ⟨img, hparse, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩
   let postOut : ProcessInputs → ProcessOutcome → Prop := fun inputs => HashbrownCliPost inputs.stdin
-  refine elfRunsTo_of_loadState_reaches (post := postOut) hparse hbrk (fun _ h => h.1) ?_
-  intro inputs s0 ⟨hv, hstdin_max, hphys_avail⟩ hload
+  refine elfRunsTo_of_loadState_reaches_cpu_own (post := postOut) hparse hwf hbrk (fun _ h => h.1) ?_
+  intro cpu inputs s0 _hcpu ⟨hv, hstdin_max, hphys_avail⟩ haux hload
   have hs0 := loadState_state_props hv hbrk hload
   have hsp_eq : s0.sp = execveInitialSp inputs := hs0.2.2.2.1
   have hcap_ge : 0x5fe000 ≤ s0.sp.toNat - execveStackBaseNat inputs := hs0.2.2.2.2.2.2.1
   obtain ⟨hbrk_min, hbrk_va⟩ := brk_bounds_of_wellFormed hwf hentry hpl.entry_ge_mmap_min hbrk
   let onExit : ProcessOutcome → Prop := postOut inputs
   let opsI := hbOps onExit
-  -- 1. Carve `fullStateWorld s0` via `world_init_with_sigs_of_carve_static` + `hwritable`
-  have hw := world_init_with_sigs_of_carve_static
+  let auxvPtr := execveAuxvPtr s0.sp inputs
+  let auxPairs := execveAuxvEntries inputs phdrAddr 56 phnum entryAddr
+  let lseFlag := lseFlagOfHwcap (lookupAuxvFirst auxPairs 16#64)
+  -- 1. Carve `fullStateWorld s0` via `world_init_with_sigs_of_carve_static_cpu` + `hwritable`
+  have hw := world_init_with_sigs_of_carve_static_cpu
     (fun hp hl => hcarve hp hl) hparse hentry hphdr hphent hphnum hbrk hv hload
   have hld_both : LoadedCtx ⊢
       HashbrownStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes ∗ opsI.Ctx := by
     have hdup : LoadedCtx ⊢ LoadedCtx ∗ LoadedCtx := by rw [← pers_dup LoadedCtx]; exact Entails.rfl
     exact Entails.trans hdup (sepConj_mono hloaded (hops_ctx onExit))
-  apply Reaches.bupd_left
-    (goal_bupd_trans _ _ _ hw
+  have hcarve_full :=
+    goal_bupd_trans _ _ _ hw
       (Entails.trans
         (sepConj_mono hld_both
           (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -1250,10 +1405,14 @@ theorem hashbrownCli_elfRunsTo_of_pool
                 (Entails.trans
                   (sepConj_mono_right _ (bupd_frame_l _ _))
                   (bupd_frame_l _ _)))))
-          (bupd_frame_l _ _))))
+          (bupd_frame_l _ _)))
+  apply Reaches.bupd_left
+    (Entails.trans
+      (sepConj_mono hcarve_full
+        (show cpuProfileOwn s0.cpu ⊢ lseFlagGuard lseFlag from
+          cpuProfileOwn_to_lseFlagGuard_execve phdrAddr phnum entryAddr haux hload))
+      (bupd_frame_r _ _))
   -- 2. Unpack budgets (`physMem` & `vaSlots`) and initialize `poolInit` (`InitHeapCore 0`)
-  let auxvPtr := execveAuxvPtr s0.sp inputs
-  let auxPairs := execveAuxvEntries inputs phdrAddr 56 phnum entryAddr
   obtain ⟨haux51_bound, halt_pg_le⟩ :=
     lookupAuxv51_and_altStack_bounds (phdrAddr := phdrAddr) (phnum := phnum) (entryAddr := entryAddr) hv
   let physInit := hashbrownMainPhysNeed inputs.stdin.length
@@ -1304,12 +1463,13 @@ theorem hashbrownCli_elfRunsTo_of_pool
     HashbrownBinCodeCtx pl ∗
     opsI.Ctx ∗
     opsI.ExtraCtx ∗
-    E
+    E ∗
+    lseFlagGuard lseFlag
   haveI : SepPersistent ctx := by
     dsimp only [ctx, E]; infer_instance
   have hloaded_to_ctx :
       ((HashbrownStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes ∗ opsI.Ctx) ∗
-        opsI.ExtraCtx ∗ E) ⊢
+        opsI.ExtraCtx ∗ E ∗ lseFlagGuard lseFlag) ⊢
       ctx ∗ E ∗ ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes := by
     have harr := init_fini_arrays_of_rodata hpl
     have hdupE : E ⊢ E ∗ E := by rw [← pers_dup E]; exact Entails.rfl
@@ -1344,7 +1504,8 @@ theorem hashbrownCli_elfRunsTo_of_pool
         libcStartMainRustCtx libcStartInitRustCtx libcExitFiniRustCtx
       dsimp only [fn0, fn1, fn2, fnFini0]
       sep_perm
-    refine Entails.trans (sepConj_mono (sepConj_mono_left _ h1) (sepConj_mono_right _ hdupE)) ?_
+    refine Entails.trans (sepConj_mono (sepConj_mono_left _ h1)
+      (sepConj_mono_right _ (sepConj_mono_left _ hdupE))) ?_
     dsimp only [ctx]
     sep_perm
   have hwrit_unpack :
@@ -1535,7 +1696,6 @@ theorem hashbrownCli_elfRunsTo_of_pool
   let ops := opsI.mkOps m ta hops_c hops_ec hm_ctx hrs_code hshims_ctx hctx_leaves
   -- 5. Build `.init_array` / `.fini_array` `MuslRustExecveHooks` (`hkExec`)
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-  let lseFlag := lseFlagOfHwcap (lookupAuxvFirst auxPairs 16#64)
   let outExpected := cliFinalOut inputs.stdin
   let errExpected := cliFinalErr inputs.stdin
   let initCarry : SepProp :=
@@ -1682,7 +1842,7 @@ theorem hashbrownCli_elfRunsTo_of_pool
   have hmain_ok : AbiCallOk onExit (pl.symAddr "main") ctxPost mainSpec :=
     main_ex_sym_ok m ta rs ops tp auxvPtr lseFlag auxPairs inputs.stdin physInit slotsInit
       hpl.leaves hpl.rustStd hpl.caller hctx_leaves hrm_code hmain_code hrs_code
-      hrs_ctx hrs_ctx hfmt_fwd
+      hrs_ctx hrs_ctx (by dsimp only [ctxPost, ctx]; sep_cancel) hfmt_fwd
   have hcap_ok :
       max (48 + initLibcSpec.stackNeed)
         (stage2StackNeed 112 mainSpec.stackNeed 0) ≤

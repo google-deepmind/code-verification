@@ -107,7 +107,7 @@ struct ExtractedFn {
 }
 
 fn map_elf_x86_reloc_kind(r_type: u32) -> RelocKind {
-    match r_type {
+    match elf::RelocationType(r_type) {
         elf::R_X86_64_PC32 => RelocKind::Pc32,
         elf::R_X86_64_PLT32 => RelocKind::Plt32,
         elf::R_X86_64_GOTPCREL => RelocKind::GotPcRel,
@@ -132,7 +132,7 @@ fn extract_x86_elf_functions(file: &File<'_>, filter: Option<&str>) -> Result<Ve
         let mut list = Vec::new();
         for (r_off, rel) in sec.relocations() {
             let kind = match rel.flags() {
-                RelocationFlags::Elf { r_type } => map_elf_x86_reloc_kind(r_type),
+                RelocationFlags::Elf { r_type } => map_elf_x86_reloc_kind(r_type.0),
                 _ => RelocKind::Generic,
             };
             let (sym_name, is_local_atom) = match rel.target() {

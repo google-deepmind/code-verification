@@ -27,14 +27,19 @@ By keeping build-driver orchestration (`untrusted_driver/`), fine-grained `AtomS
 | [`src/untrusted_atoms/aarch64_reloc.rs`](./src/untrusted_atoms/aarch64_reloc.rs) | `[OUTSIDE TCB]` (`[proof]`) | Pure AArch64 instruction/relocation codecs (`NOP`, `patch_reloc_word`, `code_reloc_in_range`, branch/ADRP/ADR/LDR/ADD decoders, `__AArch64AbsLongThunk` 16-byte veneer builder). |
 | [`src/untrusted_atoms/extract.rs`](./src/untrusted_atoms/extract.rs) | `[OUTSIDE TCB]` (`[proof]`) | Per-section atom extraction (`extract_atoms`, `extract_atoms_from_objects`) mapping each allocatable section to a `CodeAtomIr` or `DataAtomIr` with `AtomId := ⟨unit, idx⟩`. |
 | [`src/untrusted_atoms/emit.rs`](./src/untrusted_atoms/emit.rs) | `[OUTSIDE TCB]` (`[proof]`) | Standalone per-atom Lean emitter (`emit_atoms_module`) with inline byte literals for small atoms and companion `.bin` + `include_bytes%` slices for large atoms. |
-| [`src/untrusted_atoms/elf_placement.rs`](./src/untrusted_atoms/elf_placement.rs) | `[OUTSIDE TCB]` (`[proof]`) | ELF64 binary matcher (`match_elf_placement`) and `LinkPlacement` + `PT_LOAD` slice witness emitter (`emit_elf_placement_module`), handling `--gc-sections`, `STB_LOCAL` / anonymous `.rodata` propagation, `>128 MiB` veneers, GOT & `ADRP+ADD -> NOP+ADR` relaxations, undefined weak symbols, and scattered `.bss` globals. |
-| [`src/untrusted_atoms/gopclntab/`](./src/untrusted_atoms/gopclntab/mod.rs) | `[OUTSIDE TCB]` (`[proof]`) | Go `.gopclntab`, `moduledata`, `pctab`, `stackmap`, and `stackObjectRecord` parser (`mod.rs`), Lean 4 `module` & summary emitter ([`emit.rs`](./src/untrusted_atoms/gopclntab/emit.rs)), `elf2lean gopclntab` CLI ([`cli.rs`](./src/untrusted_atoms/gopclntab/cli.rs)), and unit tests ([`tests.rs`](./src/untrusted_atoms/gopclntab/tests.rs), `[testing]`). |
+| [`src/untrusted_atoms/elf_placement.rs`](./src/untrusted_atoms/elf_placement.rs) | `[OUTSIDE TCB]` (`[proof]`) | ELF64 binary matcher (`match_elf_placement`, `match_elf_placement_with_sym_elf`) and `LinkPlacement` + `PT_LOAD` slice witness emitter (`emit_elf_placement_module`), handling `--gc-sections`, `STB_LOCAL` / anonymous `.rodata` propagation, stripped Go ELFs via `.gopclntab`/`--sym-elf`, `>128 MiB` veneers, GOT & `ADRP+ADD -> NOP+ADR` relaxations, undefined weak symbols, and scattered `.bss` globals. |
+| [`src/untrusted_atoms/extract_elf.rs`](./src/untrusted_atoms/extract_elf.rs) | `[OUTSIDE TCB]` (`[proof]`) | Direct static AArch64 `ET_EXEC` ELF64 `CodeAtom` extractor (`extract_atoms_from_elf`) unified with `.gopclntab` for stripped Go ELFs, reachable call-graph cone slicing (`--root` / `--cone-only`), and 2-ELF differential relocation verification (`verify_extracted_atoms_against_elf`). |
+| [`src/untrusted_atoms/go_data.rs`](./src/untrusted_atoms/go_data.rs) | `[OUTSIDE TCB]` (`[proof]`) | Go `firstmoduledata` parser (`parse_go_moduledata`), GC-program length decoder (`gcprog_encoded_len`), and self-verified Go `ObjDataAtom` extractor (`extract_go_data_atoms`: `firstmoduledata`, `gcdata`/`gcbss`, `..inittask`, `go:funcdesc`, `go:itab`, `go:type`, `.rodata`/`.data`/`.bss`). |
+| [`src/untrusted_atoms/go_placement.rs`](./src/untrusted_atoms/go_placement.rs) | `[OUTSIDE TCB]` (`[proof]`) | Go static ELF64 placement witness emitter (`place_go_elf`, `emit_go_elf_placement_module`) producing `StaticElfConfig` + carved `.gopclntab`/`gcdata`/`gcbss` RO slices + `firstmoduledata` & ordered `..inittask` witnesses. |
+| [`src/untrusted_atoms/gopclntab/`](./src/untrusted_atoms/gopclntab/mod.rs) | `[OUTSIDE TCB]` (`[proof]`) | Go `.gopclntab`, `moduledata`, `pctab`, `stackmap`, and `stackObjectRecord` parser (`mod.rs`), Go `ABIInternal`/`ABI0` + `morestack` + `gcWriteBarrier` analyzer ([`abi.rs`](./src/untrusted_atoms/gopclntab/abi.rs)), Lean 4 `module` & summary emitter ([`emit.rs`](./src/untrusted_atoms/gopclntab/emit.rs)), `elf2lean gopclntab` CLI ([`cli.rs`](./src/untrusted_atoms/gopclntab/cli.rs)), and unit tests ([`tests.rs`](./src/untrusted_atoms/gopclntab/tests.rs), `[testing]`). |
+| [`src/untrusted_atoms/go_tests.rs`](./src/untrusted_atoms/go_tests.rs) | `[TEST ONLY]` (`[testing]`) | Unit and end-to-end tests for direct Go ELF extraction, call-graph cones, Go data atoms, `place-go-elf`, Go ABI metadata, and `[go_binary]` driver mode. |
 | [`src/untrusted_atoms/tests.rs`](./src/untrusted_atoms/tests.rs) | `[TEST ONLY]` (`[testing]`) | Unit and end-to-end tests for atom extraction, `bind_strong_exports`, `cone`, synthetic ELF64 veneers/relaxations, `zig cc -Wl,--gc-sections`, and real static ELF binaries. |
-| [`src/untrusted_driver/config.rs`](./src/untrusted_driver/config.rs) | `[OUTSIDE TCB]` (`[infra]`) | `clap` CLI (`Cli`, `CommandName`), `translation.toml` serde schema & validator (`load_config`, `load_configs`, `select_configs`, `apply_overrides`), and deterministic compiler flags (`DETERMINISTIC_CODEGEN_FLAGS`, `NATIVE_CFLAGS`). |
+| [`src/untrusted_driver/config.rs`](./src/untrusted_driver/config.rs) | `[OUTSIDE TCB]` (`[infra]`) | `clap` CLI (`Cli`, `CommandName`), `translation.toml` serde schema & validator (`load_config`, `load_configs`, `select_configs`, `apply_overrides`, `[go_binary]`), and deterministic compiler flags (`DETERMINISTIC_CODEGEN_FLAGS`, `NATIVE_CFLAGS`). |
+| [`src/untrusted_driver/go_driver.rs`](./src/untrusted_driver/go_driver.rs) | `[OUTSIDE TCB]` (`[infra]`) | Deterministic Go toolchain discovery, static AArch64 `ET_EXEC` build driver (`[go_binary]`), SHA-256 verification, and end-to-end Go atom/placement/gopclntab/layout generation. |
 | [`src/untrusted_driver/mod.rs`](./src/untrusted_driver/mod.rs) | `[OUTSIDE TCB]` (`[infra]`) | Build driver (`Toolchain`, `build_crate_object`, `extract_native_object`), `[upstream]` git/symlink management, reproducible path remapping (`path_remaps`, `check_no_host_paths`), `.rlib`/`.a` archive unpacking, and `root_section_closure`. |
 | [`src/untrusted_driver/externs.rs`](./src/untrusted_driver/externs.rs) | `[OUTSIDE TCB]` (`[infra]`) | Q1 `ExternDecl` synthesis (`needed_externs`, `resolve_externs_with_config`, `check_extern_collisions`) consumed by `snapshot-link` and `spec-oracle`. |
-| [`src/untrusted_driver/pipeline.rs`](./src/untrusted_driver/pipeline.rs) | `[OUTSIDE TCB]` (`[infra]`) | Top-level CLI dispatch (`export`, `print-cflags`, `layout`), `generate_config` pipeline sequencing, and `--check` diffing. |
-| [`src/untrusted_dwarf/`](./src/untrusted_dwarf/mod.rs) | `[OUTSIDE TCB]` (`[infra]`) | Pure `gimli` DWARF reader (`mod.rs`), `elf2lean layout` subcommand ([`cli.rs`](./src/untrusted_dwarf/cli.rs)), and tests ([`tests.rs`](./src/untrusted_dwarf/tests.rs)). |
+| [`src/untrusted_driver/pipeline.rs`](./src/untrusted_driver/pipeline.rs) | `[OUTSIDE TCB]` (`[infra]`) | Top-level CLI dispatch (`export`, `extract-elf`, `place-elf`, `place-go-elf`, `print-cflags`, `layout`, `gopclntab`), `generate_config` pipeline sequencing, and `--check` diffing. |
+| [`src/untrusted_dwarf/`](./src/untrusted_dwarf/mod.rs) | `[OUTSIDE TCB]` (`[infra]`) | Pure `gimli` DWARF reader (`mod.rs`) with pure-Rust zlib `SHF_COMPRESSED` decompression ([`zlib.rs`](./src/untrusted_dwarf/zlib.rs)) and cross-CU `DebugInfoRef` resolution, Go layout & `.go.type` cross-checker ([`go_layout.rs`](./src/untrusted_dwarf/go_layout.rs)), `elf2lean layout [--go]` CLI ([`cli.rs`](./src/untrusted_dwarf/cli.rs)), and tests ([`tests.rs`](./src/untrusted_dwarf/tests.rs)). |
 | [`src/untrusted_index/mod.rs`](./src/untrusted_index/mod.rs) | `[OUTSIDE TCB]` (`[infra]`) | `*Index.json` symbol/function-index serde schema and `load_symbol_indices` helper used by `spec-coverage` and `untrusted_dwarf`. |
 
 ---
@@ -103,6 +108,27 @@ cone_only = true
 
 Each `translation.toml` configures a **Rust** library (`crates` plus optional `[[sysroot_objects]]`), a **pure-C** library (`[native_compiler]` plus `[[native_objects]]`, `c_sources`, `c_objects`, or `c_archives`), or a **mixed Rust + C** library. Native objects are compiled with `NATIVE_CFLAGS` (`untrusted_driver/config.rs`: `-target aarch64-linux-musl -O2 -fno-pic -fno-jump-tables -fno-common -ffunction-sections -fdata-sections`, no unwind tables, stack protector, or auto-vectorization; query via `elf2lean print-cflags`).
 
+#### Go static binaries (`[go_binary]`)
+
+A `translation.toml` can also drive deterministic static AArch64 Go builds (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -buildvcs=false`) together with direct atom/data extraction, `place-go-elf` witness generation, `.gopclntab` + ABI metadata emission, and Go DWARF struct layout emission:
+
+```toml
+obj_name = "my_go_app"
+namespace_prefix = "CaseStudies.MyGoApp"
+
+[go_binary]
+package = "./my_go_app"
+go_version = "go1.28rc1"
+ldflags = "-s -w -X runtime.godebugDefault=asyncpreemptoff=1"
+
+[atoms]
+extract_prefixes = ["main."]
+placement_file = "Generated/MyGoAppPlacement.lean"
+gopclntab_file = "Generated/MyGoAppPcln.lean"
+layout_file = "Generated/MyGoAppLayout.lean"
+emit_inittask_witness = true
+```
+
 ---
 
 ## 4. Usage
@@ -112,17 +138,27 @@ Each `translation.toml` configures a **Rust** library (`crates` plus optional `[
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- \
   --config CaseStudies/<Campaign>/Implementation/translation.toml [--elf <bin>] [--check]
 
+# Extract placement-generic CodeAtoms + Go ObjDataAtoms directly from a static AArch64 Go ELF (stripped or unstripped):
+cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- \
+  extract-elf --elf app.elf [--sym-elf app_sym.elf] [--prefix main.] [--root main.main] \
+  [--extract-data] [--verify-elf other.elf] --out Generated/AppAtoms.lean
+
+# Emit a Go StaticElfConfig + PT_LOAD slice + firstmoduledata/inittask placement witness:
+cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- \
+  place-go-elf --elf app.elf [--sym-elf app_sym.elf] --extract-prefix main. --extract-data \
+  --atoms-out Generated/AppAtoms.lean --placement-out Generated/AppPlacement.lean --prefix myApp
+
 # Print verification-friendly C compiler flags for external build scripts:
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- print-cflags
 
-# Inspect DWARF struct/union layouts:
+# Inspect DWARF struct/union layouts (including compressed Go DWARF with --go and .go.type cross-checks):
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- \
-  layout <file.o | *Index.json | translation.toml> [NAME_FILTER] [--lean]
+  layout <file.o | app_sym.elf | *Index.json | translation.toml> [NAME_FILTER] [--go] [--go-runtime-core] [--check-go-types] [--lean] [--bitvec]
 
-# Parse Go .gopclntab and stack-map metadata (JSON, Lean 4 module, or summary):
+# Parse Go .gopclntab, stack-map, and ABIInternal/ABI0/morestack/gcWriteBarrier metadata:
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin elf2lean -- \
   gopclntab <app.elf> [--format json|lean] [--func <regex>] [--out <path>] \
-  [--namespace <ns>] [--emit-raw] [--hints-dir <dir>] [--summary]
+  [--namespace <ns>] [--emit-raw] [--emit-abi] [--sym-elf <app_sym.elf>] [--hints-dir <dir>] [--summary]
 
 # Run the unit and end-to-end test suite:
 cargo test --locked --manifest-path tools/Cargo.toml -p elf2lean

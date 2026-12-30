@@ -51,6 +51,7 @@ inductive IPat where
   | tuple (pats : List IPat)
   | disj (l r : IPat)
   | mod (inner : IPat)
+  | named (pfx? : Option String := none)
   deriving Inhabited
 
 /-- Reference to a hypothesis in `Δs` or `Δp`. -/
@@ -359,6 +360,7 @@ private def reduceIpmHead? (e : Expr) : MetaM (Option Expr) := do
       fnNm == `AtomSep.IPM.IpmLogic.pers || fnNm == `AtomSep.IPM.IpmLogic.bupd ||
       fnNm == `AtomSep.IPM.IpmLogic.pure || fnNm == `AtomSep.IPM.IpmLogic.emp ||
       fnNm == `AtomSep.IPM.IpmLogic.sepExistsT || fnNm == `AtomSep.IPM.IpmLogic.sepForallT ||
+      fnNm == ``AtomSep.IPM.named ||
       fnNm == `AtomSep.ABI.V2.FnSpecAt || fnNm == `AtomSep.ObjLink.CodeAtomLoaded ||
       fnNm == `AtomSep.ObjLink.RODataAtomLoaded || fnNm == `AtomSep.ObjLink.AtomVeneersLoaded ||
       fnNm == `VDec.V2.wpBlockG || fnNm == `VDec.V2.wpOpsG || fnNm == `VDec.V2.wpTermG
@@ -392,6 +394,11 @@ private def stripGoalHeadLets (g : MVarId) : TacticM MVarId := do
     let next? ← cur.withContext do
       let some (ctx, Δp, Δs, Q0) ← parseEnvsEntailsCtx? (← cur.getType) | return none
       let Q0 ← instantiateMVars Q0
+      if (isNamed? Q0).isSome then
+        let Q1 := stripHeadNamed Q0
+        if Q1 != Q0 then
+          let g1 ← cur.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs Q1)
+          return some g1
       if !Q0.cleanupAnnotations.isLet then
         return none
       let Q1 := stripHeadLets Q0
@@ -530,7 +537,7 @@ private partial def insertPatIdentNames (pat : IPat) (acc : Std.HashSet String) 
   | .conj ps | .tuple ps => ps.foldl (fun s p => insertPatIdentNames p s) acc
   | .disj l r => insertPatIdentNames r (insertPatIdentNames l acc)
   | .mod inner => insertPatIdentNames inner acc
-  | .pers _ | .pure _ | .wild => acc
+  | .pers _ | .pure _ | .wild | .named _ => acc
 
 private structure ConjBatchState where
   used : Std.HashSet String
@@ -576,13 +583,15 @@ private partial def compileConjBatch (ctx : IpmCtx) (p : Expr) (pat : IPat)
   match pat with
   | .wild => return (.drop, st)
   | .ident nm =>
-    return (.refl (ctx.mkEnvLeaf (mkStrLit nm.toString) p), st)
+    let pClean := stripHeadNamed p
+    return (.refl (ctx.mkEnvLeaf (mkStrLit nm.toString) pClean), st)
   | .conj [p1] => compileConjBatch ctx p p1 st
   | .conj (p1 :: rest) =>
+    let pUn := stripHeadNamed p
     let split? ← do
-      if let some ab := ctx.isSepConj? p then
+      if let some ab := ctx.isSepConj? pUn then
         Pure.pure (some ab)
-      else if let some p' ← reduceIpmHead? p then
+      else if let some p' ← reduceIpmHead? pUn then
         let p' := unfoldIpmProj ctx p'
         Pure.pure (ctx.isSepConj? p')
       else
@@ -628,23 +637,179 @@ private partial def compileConjBatch (ctx : IpmCtx) (p : Expr) (pat : IPat)
     let st := { st with deferred := st.deferred.push (tmp, pat) }
     return (.refl (ctx.mkEnvLeaf (mkStrLit tmp) p), st)
 
-/-- Mirror `Env.flattenLeft` on concrete `Env` expressions so the resulting subgoal has a
-    strictly left-associated concrete `Env` spine definitionally equal to `Env.flattenLeft acc env`. -/
-private partial def flattenLeftMeta (ctx : IpmCtx) (acc env : Expr) : Expr :=
-  let c := env.cleanupAnnotations
-  if c.isAppOfArity ``Env.empty 1 then
-    acc
-  else if c.isAppOfArity ``Env.leaf 3 then
-    mkEnvNodeCtx ctx acc c
-  else if c.isAppOfArity ``Env.node 3 then
-    let acc1 := flattenLeftMeta ctx acc (c.getArg! 1)
-    flattenLeftMeta ctx acc1 (c.getArg! 2)
-  else
-    mkEnvNodeCtx ctx acc c
+/-- Recursively unpack a spatial hypothesis `hName` using embedded `"h" ∷ P` names
+    (`emp`, `∗`, `∃ₛ`, and `named` tags `"_"`, `"%h"`, `"#h"`, `"!h"`, and auto-routed `"h"`).
+    Stops recursion at named leaves so `"hSub" ∷ SubInv` stays intact as `hSub : SubInv`.
+    When `allowUnfold` is true (top-level call), unfolds a single user predicate definition once. -/
+partial def unpackNamedSpatial (mvarId : MVarId) (hName : String)
+    (pfx? : Option String := none) (allowUnfold : Bool := true) :
+    TacticM (List MVarId) := do
+  let mvarId ← normIpmGoal mvarId
+  mvarId.withContext do
+    let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← mvarId.getType)
+      | throwError "IPM unpack: expected EnvsEntails goal"
+    let some (p0, Δs', hpull) ← pullEnvNameCtx? ctx Δs hName
+      | throwError "IPM unpack: spatial hypothesis `{hName}` not found"
+    let p0 ← if p0.hasExprMVar then instantiateMVars p0 else Pure.pure p0
+    let rec go (p : Expr) (didUnfold : Bool) : TacticM (List MVarId) := do
+      let p := stripHeadLets p
+      -- 1. Explicit `named` wrapper: honor tag and stop recursing into `body`!
+      if let some (tag?, body0) := isNamed? p then
+        let body := stripHeadLets body0
+        let rawTag := tag?.getD (if hName.startsWith "__" then "H" else hName)
+        match parseNamedTag rawTag pfx? with
+        | .drop =>
+          let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp Δs' Q) (← mvarId.getTag)
+          mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_clear
+            #[Δp, Δs, Δs', p0, Q, hpull, mNew])
+          return [mNew.mvarId!]
+        | .pure nmStr =>
+          let b ← match ctx.isPure? body with
+            | some _ => Pure.pure body
+            | none => Pure.pure ((← reduceIpmHead? body).getD body)
+          if let some φ := ctx.isPure? b then
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_pure #[Δp, Δs, Δs', φ, Q, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: pure elim failed"
+            let leanNm := if nmStr.isEmpty || nmStr == "_" then `_ else Name.mkSimple nmStr
+            let (fv, g') ← g.intro leanNm
+            let g' ← reducePureHypLiteralCtorProjs g' fv
+            return [← normIpmGoal g']
+          else
+            throwError "IPM unpack: `%{nmStr}` expects `⌜φ⌝`, got `{body}`"
+        | .pers nmStr =>
+          let target ← freshName Δp Δs' (if nmStr.isEmpty || nmStr == "_" then "H" else nmStr)
+          if let some inner := ctx.isPers? body then
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_box
+              #[mkStrLit target, Δp, Δs, Δs', inner, Q, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: box elim failed"
+            return [← normIpmGoal g]
+          else if let some inst ← trySynthPersistentCtx? ctx body then
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_persistentG
+              #[mkStrLit target, Δp, Δs, Δs', body, Q, inst, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: persistent intro failed"
+            return [← normIpmGoal g]
+          else
+            throwError "IPM unpack: `#{nmStr}` expects `□ _` or `SepPersistent`, got `{body}`"
+        | .spatial nmStr =>
+          let target ← freshName Δp Δs' (if nmStr.isEmpty || nmStr == "_" then "H" else nmStr)
+          let leaf := ctx.mkEnvLeaf (mkStrLit target) body
+          let ΔsNext :=
+            if isConcreteEnvCtor Δs' then mkEnvNodeCtx ctx Δs' leaf
+            else ctx.mkEnvMkNode Δs' leaf
+          let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) (← mvarId.getTag)
+          let he := ctx.mkEntailsRefl body
+          mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_entails
+            #[mkStrLit target, Δp, Δs, Δs', p0, body, Q, hpull, he, mNew])
+          return [mNew.mvarId!]
+        | .auto nmStr =>
+          if let some φ := ctx.isPure? body then
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_pure #[Δp, Δs, Δs', φ, Q, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: pure elim failed"
+            let leanNm := if nmStr.isEmpty || nmStr == "_" then `_ else Name.mkSimple nmStr
+            let (fv, g') ← g.intro leanNm
+            let g' ← reducePureHypLiteralCtorProjs g' fv
+            return [← normIpmGoal g']
+          else if let some inner := ctx.isPers? body then
+            let target ← freshName Δp Δs' (if nmStr.isEmpty || nmStr == "_" then "H" else nmStr)
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_box
+              #[mkStrLit target, Δp, Δs, Δs', inner, Q, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: box elim failed"
+            return [← normIpmGoal g]
+          else if let some inst ← trySynthPersistentCtx? ctx body then
+            let target ← freshName Δp Δs' (if nmStr.isEmpty || nmStr == "_" then "H" else nmStr)
+            let prf := ctx.mkApp ``EnvsEntails.elim_spatial_persistentG
+              #[mkStrLit target, Δp, Δs, Δs', body, Q, inst, hpull]
+            let [g] ← mvarId.apply prf | throwError "IPM unpack: persistent intro failed"
+            return [← normIpmGoal g]
+          else
+            let target ← freshName Δp Δs' (if nmStr.isEmpty || nmStr == "_" then "H" else nmStr)
+            let leaf := ctx.mkEnvLeaf (mkStrLit target) body
+            let ΔsNext :=
+              if isConcreteEnvCtor Δs' then mkEnvNodeCtx ctx Δs' leaf
+              else ctx.mkEnvMkNode Δs' leaf
+            let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) (← mvarId.getTag)
+            let he := ctx.mkEntailsRefl body
+            mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_entails
+              #[mkStrLit target, Δp, Δs, Δs', p0, body, Q, hpull, he, mNew])
+            return [mNew.mvarId!]
+      -- 2. `emp`: drop cleanly.
+      if ctx.isEmp p then
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_emp #[Δp, Δs, Δs', Q, hpull]
+        let [g] ← mvarId.apply prf | return [mvarId]
+        return [← normIpmGoal g]
+      -- 3. `P1 ∗ P2`: split and recurse left-to-right (without unfolding sub-predicates).
+      if let some (a, b) := ctx.isSepConj? p then
+        let n1 ← freshName Δp Δs' "__nu"
+        let rem1 := ctx.mkEnvMkNode Δs' (ctx.mkEnvLeaf (mkStrLit n1) a)
+        let n2 ← freshName Δp rem1 "__nu"
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_sepConj
+          #[mkStrLit n1, mkStrLit n2, Δp, Δs, Δs', a, b, Q, hpull]
+        let [g1] ← mvarId.apply prf | throwError "IPM unpack: sepConj elim failed"
+        let gsL ← unpackNamedSpatial g1 n1 pfx? false
+        let mut out : List MVarId := []
+        for gL in gsL do
+          out := out ++ (← unpackNamedSpatial gL n2 pfx? false)
+        return out
+      -- 4. `∃ₛ x, Φ x`: introduce binder using Lean's binder name and continue unpacking.
+      if let some (u, α, Φ) := ctx.isSepExists? p then
+        let (ex, hexElim, hexL) := ctx.mkSepExistsElimArgs u α
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_existsG
+          #[α, ex, hexElim, hexL, mkStrLit hName, Δp, Δs, Δs', Φ, Q, hpull] [u]
+        let [g1] ← mvarId.apply prf | throwError "IPM unpack: sepExists elim failed"
+        let bName := match Φ.cleanupAnnotations with
+          | .lam bn _ _ _ => if bn.isAnonymous || bn.hasMacroScopes then `x else bn
+          | _ => `x
+        let (_, g2) ← g1.intro bName
+        return ← unpackNamedSpatial g2 hName pfx? false
+      -- 5. Unnamed `⌜φ⌝`: move to `LCtx`.
+      if let some φ := ctx.isPure? p then
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_pure #[Δp, Δs, Δs', φ, Q, hpull]
+        let [g] ← mvarId.apply prf | throwError "IPM unpack: pure elim failed"
+        let base := if hName.startsWith "__" || hName == "H" then `h else Name.mkSimple hName
+        let (fv, g') ← g.intro base
+        let g' ← reducePureHypLiteralCtorProjs g' fv
+        return [← normIpmGoal g']
+      -- 6. Unnamed `□ inner` or `SepPersistent`: move to `Δp`.
+      if let some inner := ctx.isPers? p then
+        let base := if hName.startsWith "__" then "H" else hName
+        let target ← freshName Δp Δs' base
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_box
+          #[mkStrLit target, Δp, Δs, Δs', inner, Q, hpull]
+        let [g] ← mvarId.apply prf | throwError "IPM unpack: box elim failed"
+        return [← normIpmGoal g]
+      if let some inst ← trySynthPersistentCtx? ctx p then
+        let base := if hName.startsWith "__" then "H" else hName
+        let target ← freshName Δp Δs' base
+        let prf := ctx.mkApp ``EnvsEntails.elim_spatial_persistentG
+          #[mkStrLit target, Δp, Δs, Δs', p, Q, inst, hpull]
+        let [g] ← mvarId.apply prf | throwError "IPM unpack: persistent intro failed"
+        return [← normIpmGoal g]
+      -- 7. Top-level invariant `def`: unfold 1 step and recurse if it exposed structure.
+      if allowUnfold && !didUnfold then
+        if let some p' ← reduceIpmHead? p then
+          let p' := unfoldIpmProj ctx p'
+          if p' != p then
+            return ← go p' true
+      -- 8. Unnamed atomic spatial leaf: if temp name, assign a clean `H*` name.
+      if hName.startsWith "__" then
+        let target ← freshName Δp Δs' "H"
+        let leaf := ctx.mkEnvLeaf (mkStrLit target) p0
+        let ΔsNext :=
+          if isConcreteEnvCtor Δs' then mkEnvNodeCtx ctx Δs' leaf
+          else ctx.mkEnvMkNode Δs' leaf
+        let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) (← mvarId.getTag)
+        let he := ctx.mkEntailsRefl p0
+        mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_entails
+          #[mkStrLit target, Δp, Δs, Δs', p0, p0, Q, hpull, he, mNew])
+        return [mNew.mvarId!]
+      return [mvarId]
+    go p0 false
 
 /-- Apply an `IPat` to a named spatial hypothesis `hName` in `EnvsEntails Δp Δs Q`. -/
 partial def destructSpatialHyp (mvarId : MVarId) (hName : String) (pat : IPat) :
     TacticM (List MVarId) := do
+  if let .named pfx? := pat then
+    return ← unpackNamedSpatial mvarId hName pfx? true
   let mvarId ← normIpmGoal mvarId
   mvarId.withContext do
     let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← mvarId.getType)
@@ -653,12 +818,14 @@ partial def destructSpatialHyp (mvarId : MVarId) (hName : String) (pat : IPat) :
       | throwError "IPM: spatial hypothesis `{hName}` not found"
     let p0 ← if p0.hasExprMVar then instantiateMVars p0 else Pure.pure p0
     let rec go (p : Expr) (didReduce : Bool) : TacticM (List MVarId) := do
+      let p := stripHeadNamed p
       let retryOr (err : MessageData) : TacticM (List MVarId) := do
         if !didReduce then
           if let some p' ← reduceIpmHead? p then
             return ← go p' true
         throwError err
       match pat with
+      | .named pfx? => unpackNamedSpatial mvarId hName pfx? true
       | .wild =>
         let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp Δs' Q) (← mvarId.getTag)
         mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_clear
@@ -666,16 +833,16 @@ partial def destructSpatialHyp (mvarId : MVarId) (hName : String) (pat : IPat) :
         return [mNew.mvarId!]
       | .ident nm =>
         let newName := nm.toString
-        if newName == hName then
+        if newName == hName && p == p0 then
           return [mvarId]
-        let leaf := ctx.mkEnvLeaf (mkStrLit newName) p0
+        let leaf := ctx.mkEnvLeaf (mkStrLit newName) p
         let ΔsNext :=
           if isConcreteEnvCtor Δs' then mkEnvNodeCtx ctx Δs' leaf
           else ctx.mkEnvMkNode Δs' leaf
         let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) (← mvarId.getTag)
-        let he := ctx.mkEntailsRefl p0
+        let he := ctx.mkEntailsRefl p
         mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_entails
-          #[mkStrLit newName, Δp, Δs, Δs', p0, p0, Q, hpull, he, mNew])
+          #[mkStrLit newName, Δp, Δs, Δs', p0, p, Q, hpull, he, mNew])
         return [mNew.mvarId!]
       | .pers nm =>
         let newName := nm.toString
@@ -751,21 +918,29 @@ partial def destructSpatialHyp (mvarId : MVarId) (hName : String) (pat : IPat) :
                   #[Δp, Δs, Δs', p0, Q, hpull, mNew])
                 Pure.pure mNew.mvarId!
               | .refl env =>
+                let useBal := isAllConcreteEnv Δs' && isAllConcreteEnv env &&
+                  (countEnvLeaves Δs' + countEnvLeaves env ≥ 8)
+                let balExpr := mkConst (if useBal then ``Bool.true else ``Bool.false)
                 let ΔsNext :=
-                  if isConcreteEnvCtor Δs' then flattenLeftMeta ctx Δs' env
+                  if useBal then flattenBalancedMeta ctx Δs' env
+                  else if isConcreteEnvCtor Δs' then flattenLeftMeta ctx Δs' env
                   else mkApp3 (mkConst ``Env.flattenLeft) ctx.propTy Δs' env
                 let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) tag
                 let he := ctx.mkEntailsRefl p0
                 mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_env
-                  #[Δp, Δs, Δs', env, p0, Q, hpull, he, mNew])
+                  #[Δp, Δs, Δs', env, p0, Q, balExpr, hpull, he, mNew])
                 Pure.pure mNew.mvarId!
               | .entails env _ prf =>
+                let useBal := isAllConcreteEnv Δs' && isAllConcreteEnv env &&
+                  (countEnvLeaves Δs' + countEnvLeaves env ≥ 8)
+                let balExpr := mkConst (if useBal then ``Bool.true else ``Bool.false)
                 let ΔsNext :=
-                  if isConcreteEnvCtor Δs' then flattenLeftMeta ctx Δs' env
+                  if useBal then flattenBalancedMeta ctx Δs' env
+                  else if isConcreteEnvCtor Δs' then flattenLeftMeta ctx Δs' env
                   else mkApp3 (mkConst ``Env.flattenLeft) ctx.propTy Δs' env
                 let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) tag
                 mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_env
-                  #[Δp, Δs, Δs', env, p0, Q, hpull, prf, mNew])
+                  #[Δp, Δs, Δs', env, p0, Q, balExpr, hpull, prf, mNew])
                 Pure.pure mNew.mvarId!
             if st.deferred.isEmpty then
               return [gNew]
@@ -972,7 +1147,7 @@ partial def introOnePat (mvarId : MVarId) (pat : IPat) : TacticM (List MVarId) :
         else if let some (p0, q) := ctx.isSepImp? Q then
           match pat with
           | .pure nm =>
-            let p1 := stripHeadLets p0
+            let p1 := stripHeadNamed (stripHeadLets p0)
             let p ← match ctx.isPure? p1 with
               | some _ => Pure.pure p1
               | none => Pure.pure ((← reduceIpmHead? p1).getD p1)
@@ -992,7 +1167,7 @@ partial def introOnePat (mvarId : MVarId) (pat : IPat) : TacticM (List MVarId) :
             let [g] ← gCur.apply prf | throwError "IPM intro: wand_intro_drop failed"
             return [← normIpmGoal g]
           | .pers nm =>
-            let p1 := stripHeadLets p0
+            let p1 := stripHeadNamed (stripHeadLets p0)
             let p ← match ctx.isPers? p1 with
               | some _ => Pure.pure p1
               | none =>
@@ -1014,8 +1189,12 @@ partial def introOnePat (mvarId : MVarId) (pat : IPat) : TacticM (List MVarId) :
             else
               throwError "IPM intro: `{p}` is not `□ _` and has no `SepPersistent` instance"
           | .ident nm =>
+            let pClean := stripHeadNamed p0
+            let gCur ← if pClean != p0 then
+                gCur.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs (ctx.mkSepImp pClean q))
+              else Pure.pure gCur
             let prf := ctx.mkApp ``EnvsEntails.wand_intro_spatial
-              #[mkStrLit nm.toString, Δp, Δs, p0, q]
+              #[mkStrLit nm.toString, Δp, Δs, pClean, q]
             let [g] ← gCur.apply prf | throwError "IPM intro: wand_intro_spatial failed"
             return [← normIpmGoal g]
           | other =>
@@ -1530,17 +1709,29 @@ def startCore (mvarId : MVarId) (pat? : Option IPat) : TacticM (List MVarId) := 
   let (g', hName?) ← ensureIpmGoal mvarId
   match pat?, hName? with
   | some pat, some h => destructSpatialHyp g' h pat
-  | none, some h => return [← autoSplitSpatial g' h]
+  | none, some h =>
+    let useNamed ← g'.withContext do
+      let some (ctx, _, Δs, _) ← parseEnvsEntailsCtx? (← g'.getType) | return false
+      let some (p, _, _) ← pullEnvNameCtx? ctx Δs h | return false
+      let p ← instantiateMVars p
+      return hasTopNamed ctx p
+    if useNamed then
+      unpackNamedSpatial g' h none false
+    else
+      return [← autoSplitSpatial g' h]
   | _, none => return [← normIpmGoal g']
 
 def stopCore (mvarId : MVarId) : TacticM (List MVarId) := do
   let some (ctx, Δp, Δs, Q) ← mvarId.withContext do parseEnvsEntailsCtx? (← mvarId.getType)
     | throwError "IPM stop: goal is not an `EnvsEntails`"
-  let [g'] ← mvarId.apply (ctx.mkApp ``EnvsEntails.stop #[])
+  let useLeft := !isLeftSpineEnv Δs && isAllConcreteEnv Δs
+  let stopConst := if useLeft then ``EnvsEntails.stop_left else ``EnvsEntails.stop
+  let [g'] ← mvarId.apply (ctx.mkApp stopConst #[])
     | throwError "IPM stop: goal is not an `EnvsEntails`"
   let g'' ← g'.withContext do
     let pExpr ← interpEnvConcrete ctx Δp
-    let sExpr ← interpEnvConcrete ctx Δs
+    let ΔsOut := if useLeft then flattenLeftMeta ctx ctx.mkEnvEmpty Δs else Δs
+    let sExpr ← interpEnvConcrete ctx ΔsOut
     let qExpr := unfoldIpmProj ctx (← instantiateMVars Q)
     let newTy := ctx.mkEntails (ctx.mkSepConj (ctx.mkPers pExpr) sExpr) qExpr
     g'.change newTy
@@ -1654,8 +1845,8 @@ private partial def pureIntroIpmAux (g : MVarId) : TacticM (List MVarId) := do
         | throwError "IPM pure: pure_intro failed"
       return [gPure]
     else if let some (q1, q2) := ctx.isSepConj? Q then
-      let q1' := stripHeadLets q1
-      let q2' := stripHeadLets q2
+      let q1' := stripHeadNamed (stripHeadLets q1)
+      let q2' := stripHeadNamed (stripHeadLets q2)
       let (g, q1, q2) ←
         if q1' != q1 || q2' != q2 then
           Pure.pure (← g.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs (ctx.mkSepConj q1' q2')), q1', q2')
@@ -1737,8 +1928,8 @@ def splitAutoCore (mvarId : MVarId) : TacticM (List MVarId) := do
     if (ctx.isSepAnd? Q).isSome then
       g.apply (ctx.mkApp ``EnvsEntails.sepAnd_intro #[])
     else if let some (q1, q2) := ctx.isSepConj? Q then
-      let q1' := stripHeadLets q1
-      let q2' := stripHeadLets q2
+      let q1' := stripHeadNamed (stripHeadLets q1)
+      let q2' := stripHeadNamed (stripHeadLets q2)
       let (g, q1, q2) ←
         if q1' != q1 || q2' != q2 then
           Pure.pure (← g.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs (ctx.mkSepConj q1' q2')), q1', q2')
@@ -1789,6 +1980,7 @@ def splitPartitionCore (mvarId : MVarId) (sendLeft : Bool) (names : Array String
 def exactHypCore (mvarId : MVarId) (hName : String) : TacticM (List MVarId) := do
   let (g, _) ← ensureIpmGoal mvarId
   let g ← normIpmGoal g
+  let g ← stripGoalHeadLets g
   g.withContext do
     let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← g.getType)
       | throwError "IPM exact: expected EnvsEntails goal"
@@ -1820,6 +2012,7 @@ def exactHypCore (mvarId : MVarId) (hName : String) : TacticM (List MVarId) := d
 def assumptionCore (mvarId : MVarId) : TacticM (List MVarId) := do
   let (g, _) ← ensureIpmGoal mvarId
   let g ← normIpmGoal g
+  let g ← stripGoalHeadLets g
   g.withContext do
     let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← g.getType)
       | throwError "IPM assumption: expected EnvsEntails goal"

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 import ProofLib.Core.Testing.PolyIpmTests
+import ProofLib.Core.Testing.SolversUmbrellaTest
 import ProofLib.Core.Testing.SyscallArchTests
 import ProofLib.Core.Testing.V4.OriginsTests
 import ProofLib.Core.Testing.V4.CiscFixture
@@ -22,12 +23,14 @@ import ProofLib.Core.Testing.V4.ShallowTacticTests
 import ProofLib.Core.Testing.V4.ErasedStepAllocaTests
 import ProofLib.Core.Testing.V4.L2Tests
 import ProofLib.Core.Testing.V4.AllocModelTests
-import ProofLib.Core.Testing.V4.KrakenAutomationTests
+import ProofLib.Core.Testing.V4.FastContainersTests
+import ProofLib.Core.Testing.V5PeelL2Tests
 
 /-!
 # ISA-Agnostic `ProofLib/Core` Regression Test Umbrella (`ProofLib.Core.Testing`)
 
 Aggregates zero-ISA regression tests (`PolyIpmTests`, `SyscallArchTests`, `V4.OriginsTests`,
 `V4.CiscFixture`, `V4.RefinementTests`, `V4.EvalWfTests`, `V4.WpAlgebraTests`, `V4.L1CiscMachine`,
-`V4.L1Tests`, `V4.ShallowTacticTests`, `V4.ErasedStepAllocaTests`, `V4.L2Tests`) inside `ProofLib/Core`.
+`V4.L1Tests`, `V4.ShallowTacticTests`, `V4.ErasedStepAllocaTests`, `V4.L2Tests`,
+`V4.AllocModelTests`, `V4.FastContainersTests`, `V5PeelL2Tests`) inside `ProofLib/Core`.
 -/

@@ -119,7 +119,13 @@ private def dirsFold (dirs : List String) (a : Arm64.FsState) : Arm64.FsState :=
 private theorem initFsState_cliProcessInputs_files (i : Inputs) (p : String) :
     (Arm64.Process.initFsState (cliProcessInputs i)).files p =
       if (Arm64.normalizePath p).isEmpty then some .dir
-      else (filesFold i.files (dirsFold i.dirs {})).entries (Arm64.normalizePath p) := rfl
+      else (filesFold i.files (dirsFold i.dirs {})).entries (Arm64.normalizePath p) := by
+  unfold Arm64.FsState.files Arm64.FsState.getEntry Arm64.FsTree.getEntry
+  split
+  · rfl
+  · change (Arm64.Process.initFsState (cliProcessInputs i)).tree.entries (Arm64.normalizePath p) = _
+    rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
+    rfl
 
 private theorem dropLast_map {α β : Type} (f : α → β) :
     ∀ l : List α, (l.map f).dropLast = l.dropLast.map f
@@ -168,7 +174,9 @@ private theorem fileStep_wf (kv : String × HwBytes) {a : Arm64.FsState} (ha : F
   unfold fileStep; dsimp only
   split
   · exact ha
-  · exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry (setDirs_wf _ ha) _ _
+  · exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+      (setDirs_wf (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath kv.1)).dropLast ha)
+      (Arm64.normalizePath kv.1) (some (.file kv.2))
 
 private theorem fileStep_entries (kv : String × HwBytes) {a : Arm64.FsState}
     (ha : FsTreeWf a.tree) (q : Arm64.FsPath) :
@@ -336,6 +344,9 @@ private theorem exists_filesOf_below_of_entries_dir {files : List (String × HwB
   unfold filesOf CryptoVerification.SignalSession.fsView
   simp only [hfm_vis.2.1, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry,
     Arm64.FsTree.getEntry, List.isEmpty_eq_false_iff.mpr hfm_vis.1, Bool.false_eq_true]
+  change (match (Arm64.Process.initFsState { files := files }).tree.entries (Arm64.normalizePath fm.1) with
+    | some (.file bs) => some bs | _ => none) = some bs
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
   change (match (filesFold files {}).entries (Arm64.normalizePath fm.1) with
     | some (.file bs) => some bs | _ => none) = some bs
   rw [hbs]
@@ -380,7 +391,11 @@ private theorem filesOf_eq_fileOfEntry_filesFold (files : List (String × HwByte
       | _ => none := by
   unfold filesOf CryptoVerification.SignalSession.fsView
   simp only [hnstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry,
-    Arm64.FsTree.getEntry, List.isEmpty_eq_false_iff.mpr hne, Bool.false_eq_true]; rfl
+    Arm64.FsTree.getEntry, List.isEmpty_eq_false_iff.mpr hne, Bool.false_eq_true]
+  change (match (Arm64.Process.initFsState { files := files }).tree.entries (Arm64.normalizePath p) with
+    | some (.file bs) => some bs | _ => none) = _
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
+  rfl
 
 private theorem filesFold_not_file_of_forall_ne (l : List (String × HwBytes)) (q : Arm64.FsPath)
     (hne_l : ∀ f ∈ l, Arm64.normalizePath f.1 ≠ q) :

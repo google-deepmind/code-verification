@@ -12,9 +12,8 @@ module
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionBase
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionLibcSpecs
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.MuslRust.Generated.GetHandlerSetDecomp
 import VerifiedLibraries.MuslRust.Generated.SigactionDecomp
@@ -24,11 +23,11 @@ import VerifiedLibraries.MuslRust.Generated.SigactionDecomp
 
 Verifies:
 - `get_handler_setAtom` (`@[fn_spec "__get_handler_set"]`, `16` bytes, `.jump26` to `memcpy`) via
-  ProofLib V4 (`getHandlerSet_l2` + `get_handler_set_lower_l2`), and
+  ProofLib V5 (`getHandlerSet_l2` + `getHandlerSet_lowerSound` + `abiCallOk_of_singleMidFn_noTpidr`), and
 - `sigactionAtom` (`@[fn_spec "sigaction"]` and `@[fn_spec "__sigaction"]`, `180` bytes,
   `stackNeed := 224`, covering `QueryNull`, `QueryOldUninit`, `QueryOldOwnUninit`, `QueryOld`,
-  `SetNull`, `SetOldUninit`, and `SetOld`) via ProofLib V4 (`sigaction_l2` + `sigaction_lower_l2` +
-  `wp_sigaction_delegate`).
+  `SetNull`, `SetOldUninit`, and `SetOld`) via ProofLib V5 (`sigaction_l2` +
+  `abiCallOk_of_singleMidFn_noTpidr` + `wp_sigaction_delegate`).
 -/
 
 set_option autoImplicit false
@@ -42,10 +41,10 @@ open AtomSep.Reaches
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
-open ProofLib.V4.Shallow
-open ProofLib.V4.Tactics
+open ProofLib.Core.V5
 open ProofLib.Arm64.V4
 open ProofLib.Arm64.V4.Bridges
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 open VerifiedLibraries.MuslRust.Generated.GetHandlerSetDecomp
 open VerifiedLibraries.MuslRust.Generated.SigactionDecomp
@@ -94,66 +93,63 @@ instance instSepPersistentGetHandlerSetCodeCtx (pl : LinkPlacement) :
 
 end -- public section
 
-private def getHandlerSetUninitV4Spec (pl : LinkPlacement) : V4CallSpec SepProp where
-  cc := 3
-  pre := fun args =>
-    ∃ₛ dst : BitVec 64,
-      ⌜args = [.int .w64 dst] ∧ dst.toNat + 8 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit dst 8 ∗
-      MuslSigactionGlobals pl
-  post := fun args rets =>
-    ∃ₛ dst : BitVec 64, ∃ₛ setBytes : List (BitVec 8),
-      ⌜args = [.int .w64 dst] ∧ rets = [.int .w64 dst] ∧ setBytes.length = 8⌝ ∗
-      ptsTo dst .full setBytes ∗
-      MuslSigactionGlobals pl
+private def getHandlerSetUninitV5Spec (pl : LinkPlacement) : V4CallSpec SepProp :=
+  mkV4GprSpec 0 1 1
+    (fun xs => match xs with
+      | [dst] => ⌜dst.toNat + 8 ≤ 2 ^ 64⌝ ∗ ptsToUninit dst 8 ∗ MuslSigactionGlobals pl
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [dst], [rv] =>
+          ∃ₛ setBytes : List (BitVec 8),
+            ⌜setBytes.length = 8 ∧ rv = dst⌝ ∗ ptsTo dst .full setBytes ∗ MuslSigactionGlobals pl
+      | _, _ => ⌜False⌝)
 
-private def memcpyUninit8V4Spec (srcBs : List (BitVec 8)) : V4CallSpec SepProp where
-  cc := 7
-  pre := fun args =>
-    ∃ₛ dst src : BitVec 64,
-      ⌜args = [.int .w64 dst, .int .w64 src, .int .w64 8#64] ∧
-        srcBs.length = 8 ∧ dst.toNat + 8 ≤ 2 ^ 64 ∧ src.toNat + 8 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit dst 8 ∗
-      ptsTo src .full srcBs
-  post := fun args rets =>
-    ∃ₛ dst src len : BitVec 64,
-      ⌜args = [.int .w64 dst, .int .w64 src, .int .w64 len] ∧ rets = [.int .w64 dst]⌝ ∗
-      ptsTo dst .full srcBs ∗
-      ptsTo src .full srcBs
+private def memcpyUninit8V5Spec (srcBs : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 1
+    (fun xs => match xs with
+      | [dst, src, len] =>
+          ⌜len = 8#64 ∧ srcBs.length = 8 ∧ dst.toNat + 8 ≤ 2 ^ 64 ∧ src.toNat + 8 ≤ 2 ^ 64⌝ ∗
+          ptsToUninit dst 8 ∗ ptsTo src .full srcBs
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [dst, src, _], [rv] =>
+          ⌜rv = dst⌝ ∗ ptsTo dst .full srcBs ∗ ptsTo src .full srcBs
+      | _, _ => ⌜False⌝)
+
+private abbrev cc1_1 : CallConv Arm64Loc := aapcs64CallConv 1 1 0 0 false
+private abbrev cc3_1 : CallConv Arm64Loc := aapcs64CallConv 3 1 0 0 false
 
 private def getHandlerSetEnvCtx (pl : LinkPlacement) : Arm64EnvCtx where
-  symAddr := fun s => if s = 0 then pl.atomAddr handler_setAtom.id else 0#64
+  symAddr := fun s =>
+    match s with
+    | 0 => pl.atomAddr handler_setAtom.id
+    | 1 => pl.symAddr "memcpy"
+    | 2 => pl.atomAddr get_handler_setAtom.id
+    | _ => 0#64
   calls := fun sym ccId spec =>
-    sym = 1 ∧ ccId = 1 ∧ ∃ srcBs : List (BitVec 8), spec = memcpyUninit8V4Spec srcBs
+    sym = 1 ∧ ccId = 1 ∧ ∃ srcBs : List (BitVec 8), spec = memcpyUninit8V5Spec srcBs
   callsInd := fun _ _ _ => False
+  callConvs := getHandlerSet_ccTable
 
-private theorem adrp_add_recombine (a : BitVec 64) :
-    (a &&& 18446744073709547520#64) + (a &&& 4095#64) = a := by
-  bv_solve
+private def getHandlerSetProg : MidProg :=
+  MidProg.add MidProg.empty 2 { fn := getHandlerSet_l2, cc := 0 }
 
 private theorem wp_getHandlerSetUninit (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((getHandlerSetUninitV4Spec pl).pre args ∗ allocaRes getHandlerSet_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased (getHandlerSetEnvCtx pl) { tlsBase := 0#64 } getHandlerSet_l2 ab
-        (fun rets => |==> (allocaRes getHandlerSet_l2.allocas ab ∗
-          (getHandlerSetUninitV4Spec pl).post args rets))
-        (fun rets => |==> (allocaRes getHandlerSet_l2.allocas ab ∗
-          (getHandlerSetUninitV4Spec pl).post args rets))
-        (fun out _ => onExit out) args := by
-  dsimp only [getHandlerSetUninitV4Spec]
-  rw [sepExists_sepConj_left]
-  refine sepExists_elim fun dst => ?_
-  rw [sepConj_assoc]
-  refine pure_sepConj_elim_left fun ⟨hargs, hdst_nw⟩ => ?_
-  subst hargs
-  refine Entails.trans (Q := MuslSigactionGlobals pl ∗
-      (ptsToUninit dst 8 ∗ allocaRes getHandlerSet_l2.allocas ab)) (by sep_perm) ?_
-  refine Entails.trans (sepConj_mono_left _ (by dsimp only [MuslSigactionGlobals]; exact Entails.rfl)) ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun hs0 => ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun hs1 => ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun unmask => ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun eintr => ?_
-  rw [sepConj_assoc]
+    (args : List Val) :
+    (getHandlerSetUninitV5Spec pl).pre args ⊢
+      wpProgCall arm64V4Arch .erased getHandlerSetProg (getHandlerSetEnvCtx pl) { tlsBase := 0#64 }
+        (fun out _ => onExit out) 2 0 args ((getHandlerSetUninitV5Spec pl).post args) := by
+  dsimp only [getHandlerSetUninitV5Spec, mkV4GprSpec]
+  refine matchGprList_elim1 (Q := fun a =>
+      wpProgCall arm64V4Arch .erased getHandlerSetProg (getHandlerSetEnvCtx pl) { tlsBase := 0#64 }
+        (fun out _ => onExit out) 2 0 a ((getHandlerSetUninitV5Spec pl).post a)) fun dst => ?_
+  refine pure_sepConj_elim_left fun hdst_nw => ?_
+  refine Entails.trans (Q := MuslSigactionGlobals pl ∗ ptsToUninit dst 8) (by sep_perm) ?_
+  unfold MuslSigactionGlobals
+  simp only [sepExists_sepConj_left]
+  refine sepExists_elim fun hs0 => sepExists_elim fun hs1 =>
+    sepExists_elim fun unmask => sepExists_elim fun eintr => ?_
+  simp only [sepConj_assoc]
   refine pure_sepConj_elim_left fun ⟨hinv, hhs_al, hhs_nw, hun_al, hei_al⟩ => ?_
   have hmerge_hs :
       (ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗
@@ -164,52 +160,39 @@ private theorem wp_getHandlerSetUninit (onExit : ProcessOutcome → Prop) (pl : 
     rfl
   let srcBs : List (BitVec 8) := leBytes32 hs0 ++ leBytes32 hs1
   have hsrc_len : srcBs.length = 8 := rfl
-  wp_erased_enter_l2
-  wp_erased_steps
-  have hrecomb :
-      (arm64V4Arch.symAddr (getHandlerSetEnvCtx pl) 0 &&& 18446744073709547520#64) +
-        (arm64V4Arch.symAddr (getHandlerSetEnvCtx pl) 0 &&& 4095#64) =
-      pl.atomAddr handler_setAtom.id := by
-    change (pl.atomAddr handler_setAtom.id &&& 18446744073709547520#64) +
-      (pl.atomAddr handler_setAtom.id &&& 4095#64) = _
-    exact adrp_add_recombine _
-  rw [hrecomb]
-  refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := memcpyUninit8V4Spec srcBs)
+  prog_inline
+  intro ab _
+  prog_enter
+  prog_steps
+  refine wpProgTerm_tailCall_ext_gpr1 (P := getHandlerSetProg) (ext := getHandlerSetEnvCtx pl)
+    (onExit := onExit) (sym := 1) (cc := 1) (nArgs := 3)
+    (preFn := fun xs => match xs with
+      | [d, s, l] =>
+          ⌜l = 8#64 ∧ srcBs.length = 8 ∧ d.toNat + 8 ≤ 2 ^ 64 ∧ s.toNat + 8 ≤ 2 ^ 64⌝ ∗
+          ptsToUninit d 8 ∗ ptsTo s .full srcBs
+      | _ => ⌜False⌝)
+    (postFn := fun xs rs => match xs, rs with
+      | [d, s, _], [rv] => ⌜rv = d⌝ ∗ ptsTo d .full srcBs ∗ ptsTo s .full srcBs
+      | _, _ => ⌜False⌝)
+    (xs := [dst, pl.atomAddr handler_setAtom.id, 8#64])
     (F := ptsToU32 (pl.atomAddr unmask_doneAtom.id) .full unmask ∗
-          ptsToU32 (pl.atomAddr eintr_valid_flagAtom.id) .full eintr ∗
-          allocaRes getHandlerSet_l2.allocas ab)
-    ⟨rfl, rfl, srcBs, rfl⟩ ?_ fun rets => ?_
-  · dsimp only [memcpyUninit8V4Spec, envGetList, envGet, List.map, List.getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ dst))
-    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ (pl.atomAddr handler_setAtom.id)))
-    refine Entails.trans ?_
-      (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, hsrc_len, hdst_nw, hhs_nw⟩ (Entails.refl _)))
+          ptsToU32 (pl.atomAddr eintr_valid_flagAtom.id) .full eintr)
+    rfl ⟨rfl, rfl, srcBs, rfl⟩ rfl rfl ?_ fun rv => ?_
+  · refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, hsrc_len, hdst_nw, hhs_nw⟩ (Entails.refl _)))
     change _ ⊢ (ptsToUninit dst 8 ∗ ptsTo (pl.atomAddr handler_setAtom.id) .full (leBytes32 hs0 ++ leBytes32 hs1)) ∗ _
     rw [← hmerge_hs]
     sep_perm
-  · change (_ ∗ _) ⊢ _
-    dsimp only [memcpyUninit8V4Spec, envGetList, envGet, List.map, List.getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-    rw [sepExists_sepConj_left]; refine sepExists_elim fun dst' => ?_
-    rw [sepExists_sepConj_left]; refine sepExists_elim fun src' => ?_
-    rw [sepExists_sepConj_left]; refine sepExists_elim fun _len' => ?_
-    rw [sepConj_assoc]
-    refine pure_sepConj_elim_left fun ⟨heq, hrets⟩ => ?_
-    have hdst_eq : dst' = dst := by
-      have h := List.cons.inj heq
-      exact Val.int.inj h.1 |>.2 |> eq_of_heq |>.symm
-    have hsrc_eq : src' = pl.atomAddr handler_setAtom.id := by
-      have h := List.cons.inj (List.cons.inj heq).2
-      exact Val.int.inj h.1 |>.2 |> eq_of_heq |>.symm
-    rw [hdst_eq] at hrets ⊢
-    rw [hsrc_eq]
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans (by sep_perm) (sepConj_mono_right _ ?_)
-    refine Entails.trans ?_ (sepExists_intro _ dst)
+  · dsimp only
+    refine Entails.trans (Q := ⌜rv = dst⌝ ∗
+      (ptsTo dst .full srcBs ∗
+       ptsTo (pl.atomAddr handler_setAtom.id) .full srcBs ∗
+       ptsToU32 (pl.atomAddr unmask_doneAtom.id) .full unmask ∗
+       ptsToU32 (pl.atomAddr eintr_valid_flagAtom.id) .full eintr)) (by sep_perm) ?_
+    refine pure_sepConj_elim_left fun hrv => ?_
+    dsimp only [getHandlerSetUninitV5Spec, mkV4GprSpec, matchGprList]
     refine Entails.trans ?_ (sepExists_intro _ srcBs)
-    refine pure_sepConj_intro_left ⟨rfl, hrets, hsrc_len⟩ ?_
-    refine Entails.trans (by sep_perm) (sepConj_mono_right _ ?_)
+    refine pure_sepConj_intro_left ⟨hsrc_len, hrv⟩ ?_
+    refine sepConj_mono_right _ ?_
     unfold MuslSigactionGlobals
     refine Entails.trans ?_ (sepExists_intro _ hs0)
     refine Entails.trans ?_ (sepExists_intro _ hs1)
@@ -234,89 +217,69 @@ theorem get_handler_set_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       have h0c : r.offset = 0x0c := by
         revert r hr hk; decide
       rw [h0c]; exact hven_0c)
-  have hLower := getHandlerSet_lowerSound onExit pl (getHandlerSetCodeCtx pl)
-    (getHandlerSetEnvCtx pl)
-    (by dsimp only [getHandlerSetCodeCtx]; exact sepConj_elim_left _ _)
-    hVen
-    (by
-      intro desc calleeCc sig spec hMem hCc hSig hCall
-      simp only [getHandlerSet_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      change some cc3_1 = some calleeCc at hCc; cases hCc
-      rw [callConvToCallSig?_cc3_1] at hSig; cases hSig
-      rcases hCall with ⟨_, _, srcBs, rfl⟩
-      refine ⟨rfl, ?_⟩
-      simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-        BitVec.add_zero] using by
-        rw [hsym_memcpy]
-        refine fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc3_1 0) rfl (Nat.le_refl 0) ?_ ?_
-          (AbiCallOk.mono_ctx (ctx := CodeAtomLoaded memcpyAtom pl)
-            (by dsimp only [getHandlerSetCodeCtx]; exact sepConj_elim_right _ _)
-            (memcpy_uninit_atom_ok onExit pl .full srcBs))
-        · intro rb
-          have hargs : readCallConvArgs cc3_1 rb =
-              [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
-          dsimp only [memcpyUninit8V4Spec, memcpyUninitSpec]
-          rw [hargs]
-          refine sepExists_elim fun dst => sepExists_elim fun src =>
-            pure_sepConj_elim_left fun ⟨heq, hlen, hdnw, hsnw⟩ => ?_
-          have h1 : dst = rb.x0 := by
-            have h := List.cons.inj heq
-            exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-          have h2 : src = rb.x1 := by
-            have h := List.cons.inj (List.cons.inj heq).2
-            exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-          have h3 : rb.x2 = 8#64 := by
-            have h := List.cons.inj (List.cons.inj (List.cons.inj heq).2).2
-            exact Val.int.inj h.1 |>.2 |> eq_of_heq
-          rw [h1] at hdnw ⊢
-          rw [h2] at hsnw ⊢
-          rw [h3]
-          refine pure_sepConj_intro_left ⟨hlen, hdnw, hsnw⟩ ?_
-          sep_perm
-        · intro rb rb'
-          have hargs : readCallConvArgs cc3_1 rb =
-              [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
-          have hrets : readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] := rfl
-          dsimp only [memcpyUninit8V4Spec, memcpyUninitSpec]
-          rw [hargs, hrets]
-          refine Entails.trans (Q := ⌜rb'.x0 = rb.x0⌝ ∗
-            (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 .full srcBs)) (by sep_perm) ?_
-          refine pure_sepConj_elim_left fun hx0 => ?_
-          refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-          refine Entails.trans ?_ (sepExists_intro _ rb.x1)
-          refine Entails.trans ?_ (sepExists_intro _ rb.x2)
-          refine pure_sepConj_intro_left ⟨rfl, by rw [hx0]⟩ ?_
-          sep_perm)
-    (by
-      intro desc hMem
-      simp only [getHandlerSet_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      simp only [getHandlerSetEnvCtx, LinkPlacement.resolveTarget, LinkPlacement.targetBase,
-        handler_setAtomId, BitVec.ofInt_ofNat, BitVec.add_zero, ite_true]
-      rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := getHandlerSetUninitV4Spec pl) (Nat.le_refl 0) ?_ ?_
-    hLower (wp_getHandlerSetUninit onExit pl)
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := getHandlerSetCodeCtx pl)
+    (ext := getHandlerSetEnvCtx pl) (stackOf := fun _ => 0) (flavor := .sysv)
+    (sym := 2) (ccId := 0) (cc := cc1_1) (sig := CallSig.c 1 1 0 .sysv)
+    (fn := getHandlerSet_l2) (spec := getHandlerSetUninitV5Spec pl)
+    (fun s cId c sig' sp hCall hLk hSig => by
+      rcases hCall with ⟨rfl, rfl, srcBs, rfl⟩
+      change some cc3_1 = some c at hLk; cases hLk
+      rw [callConvToCallSig?_aapcs64C 3 1 0 .sysv (by omega) (by omega)] at hSig; cases hSig
+      change getHandlerSetCodeCtx pl ⊢ FnSpecAt onExit (pl.symAddr "memcpy") _
+      rw [hsym_memcpy]
+      refine ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4
+        (callConvToCallSig?_aapcs64C 3 1 0 .sysv (by omega) (by omega))
+        (Nat.le_refl 0) ?_ ?_
+        (AbiCallOk.mono_ctx (ctx := CodeAtomLoaded memcpyAtom pl)
+          (by dsimp only [getHandlerSetCodeCtx]; exact sepConj_elim_right _ _)
+          (memcpy_uninit_atom_ok onExit pl .full srcBs))
+      · intro rb
+        have hargs : readCallConvArgs cc3_1 rb =
+            [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
+        rw [hargs]; dsimp only [memcpyUninit8V5Spec, mkV4GprSpec, matchGprList, memcpyUninitSpec]
+        refine pure_sepConj_elim_left fun ⟨hx2, hlen, hdnw, hsnw⟩ => ?_
+        rw [hx2]
+        exact pure_sepConj_intro_left ⟨hlen, hdnw, hsnw⟩ (Entails.refl _)
+      · intro rb rb'
+        have hargs : readCallConvArgs cc3_1 rb =
+            [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
+        have hrets : readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] := rfl
+        rw [hargs, hrets]; dsimp only [memcpyUninit8V5Spec, mkV4GprSpec, matchGprList, memcpyUninitSpec]
+        sep_perm)
+    rfl (callConvToCallSig?_aapcs64C 1 1 0 .sysv (by omega) (by omega))
+    (fun envCtx hSymAddr _ _ hEnvCalls =>
+      getHandlerSet_lowerSound onExit pl (getHandlerSetCodeCtx pl) envCtx
+        (by dsimp only [getHandlerSetCodeCtx]; exact sepConj_elim_left _ _)
+        hVen
+        (by
+          intro desc calleeCc sig spec hMem hCc hSig hCall
+          simp only [getHandlerSet_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+          subst hMem
+          change some cc3_1 = some calleeCc at hCc; cases hCc
+          rw [callConvToCallSig?_aapcs64C 3 1 0 .sysv (by omega) (by omega)] at hSig; cases hSig
+          refine ⟨rfl, ?_⟩
+          simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
+            BitVec.add_zero, getHandlerSetEnvCtx] using hEnvCalls 1 1 cc3_1 (CallSig.c 3 1 0 .sysv) spec
+            rfl (callConvToCallSig?_aapcs64C 3 1 0 .sysv (by omega) (by omega)) hCall)
+        (by
+          intro desc hMem
+          simp only [getHandlerSet_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+          subst hMem
+          rw [hSymAddr]
+          simp only [getHandlerSetEnvCtx, LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+            handler_setAtomId, BitVec.ofInt_ofNat, BitVec.add_zero]
+          rfl))
+    (wp_getHandlerSetUninit onExit pl)
+  refine AbiCallOk.conseq (Nat.le_refl 0) ?_ ?_ hOk
   · intro rb
-    dsimp only [getHandlerSetUninitSpec, getHandlerSetUninitV4Spec, readCallConvArgs, cc1_1,
-      aapcs64CallConv, Arm64Loc.readMachineRegs]
-    refine pure_sepConj_elim_left fun hnw => ?_
-    refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-    refine pure_sepConj_intro_left ⟨rfl, hnw⟩ (Entails.refl _)
+    dsimp only [getHandlerSetUninitSpec, V4CallSpec.toAbiSpec, getHandlerSetUninitV5Spec,
+      mkV4GprSpec, matchGprList, readCallConvArgs, cc1_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
+    exact Entails.refl _
   · intro rb rb'
-    dsimp only [getHandlerSetUninitSpec, getHandlerSetUninitV4Spec, readCallConvArgs,
-      readCallConvRets, cc1_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
-    refine sepExists_elim fun dst => sepExists_elim fun setBytes =>
-      pure_sepConj_elim_left fun ⟨hargs, hrets, hlen⟩ => ?_
-    have hdst : dst = rb.x0 := by
-      have h := List.cons.inj hargs
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hret : rb'.x0 = dst := by
-      have h := List.cons.inj hrets
-      exact Val.int.inj h.1 |>.2 |> eq_of_heq
-    subst hdst
-    refine Entails.trans ?_ (sepExists_intro _ setBytes)
-    exact pure_sepConj_intro_left ⟨hlen, hret⟩ (Entails.refl _)
+    dsimp only [getHandlerSetUninitSpec, V4CallSpec.toAbiSpec, getHandlerSetUninitV5Spec,
+      mkV4GprSpec, matchGprList, readCallConvArgs, readCallConvRets, cc1_1, aapcs64CallConv,
+      Arm64Loc.readMachineRegs]
+    exact Entails.refl _
 
 /-- `get_handler_setAtom` satisfies `getHandlerSetSpec pl dstBs`. -/
 theorem get_handler_set_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -444,7 +407,7 @@ instance instSepPersistentSigactionCodeCtx (pl : LinkPlacement) :
 
 end -- public section
 
-/-! ## 3. Parameterized ProofLib V4 WP Proof for `sigaction_l2` -/
+/-! ## 3. Parameterized ProofLib V5 `MidProg` WP Proof for `sigaction_l2` -/
 
 private theorem ValidMuslSignum.sigaction_v4_conds {sig : BitVec 32} (h : ValidMuslSignum sig) :
     (sig - 1#32).ule 63#32 = true ∧
@@ -476,106 +439,80 @@ private theorem ValidMuslSignum.sigaction_v4_conds {sig : BitVec 32} (h : ValidM
       change 2 ≤ sig.toNat - 32
       omega
 
-private def sigactionDelegateV4Spec
-    (Pre Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp) : V4CallSpec SepProp where
-  cc := 7
-  pre := fun args =>
-    ∃ₛ x0 x1 x2 : BitVec 64,
-      ⌜args = [.int .w64 x0, .int .w64 x1, .int .w64 x2]⌝ ∗ Pre x0 x1 x2
-  post := fun args rets =>
-    ∃ₛ x0 x1 x2 : BitVec 64,
-      ⌜args = [.int .w64 x0, .int .w64 x1, .int .w64 x2] ∧ rets = [.int .w64 0#64]⌝ ∗
-      Post x0 x1 x2
+private def sigactionDelegateV5Spec
+    (Pre Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 1
+    (fun xs => match xs with
+      | [x0, x1, x2] => Pre x0 x1 x2
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [x0, x1, x2], [rv] => ⌜rv = 0#64⌝ ∗ Post x0 x1 x2
+      | _, _ => ⌜False⌝)
 
-private def sigactionDelegateEnvCtx
+private def sigactionDelegateEnvCtx (pl : LinkPlacement)
     (Pre Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp) : Arm64EnvCtx where
-  symAddr := fun _ => 0#64
+  symAddr := fun s =>
+    match s with
+    | 0 => pl.symAddr "__libc_sigaction"
+    | 1 => pl.atomAddr sigactionAtom.id
+    | _ => 0#64
   calls := fun sym ccId spec =>
-    sym = 0 ∧ ccId = 1 ∧ spec = sigactionDelegateV4Spec Pre Post
+    sym = 0 ∧ ccId = 1 ∧ spec = sigactionDelegateV5Spec Pre Post
   callsInd := fun _ _ _ => False
+  callConvs := sigaction_ccTable
 
-/-- Parameterized V4 WP proof for `sigaction_l2`: verifies that for any `(Pre, Post)` whose
-    precondition entails `ValidMuslSignum (x0.truncate 32)`, `sigaction_l2` skips both cold
+private def sigactionProg : MidProg :=
+  MidProg.add MidProg.empty 1 { fn := sigaction_l2, cc := 0 }
+
+/-- Parameterized V5 `MidProg` WP proof for `sigaction_l2`: verifies that for any `(Pre, Post)`
+    whose precondition entails `ValidMuslSignum (x0.truncate 32)`, `sigaction_l2` skips both cold
     branches (`+0x44` invalid signum, `+0x58` `SIGABRT`), delegates to `__libc_sigaction`, and
     returns `0#64`. -/
-private theorem wp_sigaction_delegate {onExit : ProcessOutcome → Prop}
+private theorem wp_sigaction_delegate {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     (Pre Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
     (hvalid_pre : ∀ x0 x1 x2, Pre x0 x1 x2 ⊢ ⌜ValidMuslSignum (x0.truncate 32)⌝)
-    (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((sigactionDelegateV4Spec Pre Post).pre args ∗ allocaRes sigaction_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased (sigactionDelegateEnvCtx Pre Post) { tlsBase := 0#64 }
-        sigaction_l2 ab
-        (fun rets => |==> (allocaRes sigaction_l2.allocas ab ∗
-          (sigactionDelegateV4Spec Pre Post).post args rets))
-        (fun rets => |==> (allocaRes sigaction_l2.allocas ab ∗
-          (sigactionDelegateV4Spec Pre Post).post args rets))
-        (fun out _ => onExit out) args := by
-  dsimp only [sigactionDelegateV4Spec]
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun x0 => ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun x1 => ?_
-  rw [sepExists_sepConj_left]; refine sepExists_elim fun x2 => ?_
-  rw [sepConj_assoc]
-  refine pure_sepConj_elim_left fun hargs => ?_
-  subst hargs
-  have hAssert : (Pre x0 x1 x2 ∗ allocaRes sigaction_l2.allocas ab) ⊢
-      ⌜ValidMuslSignum (x0.truncate 32)⌝ ∗ (Pre x0 x1 x2 ∗ allocaRes sigaction_l2.allocas ab) :=
-    Entails.trans (sepConj_mono_left _ (assert_pure_left (hvalid_pre x0 x1 x2))) (by sep_perm)
+    (args : List Val) :
+    (sigactionDelegateV5Spec Pre Post).pre args ⊢
+      wpProgCall arm64V4Arch .erased sigactionProg (sigactionDelegateEnvCtx pl Pre Post)
+        { tlsBase := 0#64 } (fun out _ => onExit out) 1 0 args
+        ((sigactionDelegateV5Spec Pre Post).post args) := by
+  dsimp only [sigactionDelegateV5Spec, mkV4GprSpec]
+  refine matchGprList_elim3 (Q := fun a =>
+      wpProgCall arm64V4Arch .erased sigactionProg (sigactionDelegateEnvCtx pl Pre Post)
+        { tlsBase := 0#64 } (fun out _ => onExit out) 1 0 a
+        ((sigactionDelegateV5Spec Pre Post).post a)) fun x0 x1 x2 => ?_
+  have hAssert : Pre x0 x1 x2 ⊢ ⌜ValidMuslSignum (x0.truncate 32)⌝ ∗ Pre x0 x1 x2 :=
+    assert_pure_left (hvalid_pre x0 x1 x2)
   refine Entails.trans hAssert (pure_sepConj_elim_left fun hvalid => ?_)
   obtain ⟨hule, hne2, huge2, hne6⟩ := hvalid.sigaction_v4_conds
+  prog_inline
+  intro ab _
   -- Block 0 (+0x00): range check + ccmp
-  wp_erased_enter_l2
-  wp_erased_steps
+  prog_enter
+  prog_steps_block
   simp only [hule, ↓reduceIte, hne2, huge2, Bool.not_false, Bool.and_self]
   -- Block 1 (+0x20): SIGABRT check (`sig == 6`)
-  wp_erased_enter_l2
-  wp_erased_steps
+  prog_enter
+  prog_steps_block
+  simp only [hne6, Bool.false_eq_true, ↓reduceIte]
   -- Block 2 (+0x2c): call `__libc_sigaction`, trunc/zext `0#64`, ret
-  wp_erased_enter_l2
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := sigactionDelegateV4Spec Pre Post)
-    (F := allocaRes sigaction_l2.allocas ab)
-    (postBody := fun rv => ⌜rv = 0#64⌝ ∗ Post x0 x1 x2)
-    ⟨rfl, rfl, rfl⟩ ?_ ?_ ?_ fun rv => ?_
-  · dsimp only [sigactionDelegateV4Spec, envGetList, envGet, List.map, List.getD,
-      List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some]
-    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ x0))
-    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ x1))
-    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ x2))
-    exact sepConj_mono_left _ (pure_sepConj_intro_left rfl (Entails.refl _))
-  · intro rv
-    dsimp only [sigactionDelegateV4Spec, envGetList, envGet, List.map, List.getD,
-      List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some]
-    refine sepExists_elim fun y0 => sepExists_elim fun y1 => sepExists_elim fun y2 =>
-      pure_sepConj_elim_left fun ⟨heq, hret⟩ => ?_
-    have hy0 : y0 = x0 := by
-      have h := List.cons.inj heq
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hy1 : y1 = x1 := by
-      have h := List.cons.inj (List.cons.inj heq).2
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hy2 : y2 = x2 := by
-      have h := List.cons.inj (List.cons.inj (List.cons.inj heq).2).2
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hrv : rv = 0#64 := by
-      have h := List.cons.inj hret
-      exact Val.int.inj h.1 |>.2 |> eq_of_heq
-    subst hy0 hy1 hy2
-    exact pure_sepConj_intro_left hrv (Entails.refl _)
-  · intro rets hne
-    dsimp only [sigactionDelegateV4Spec]
-    refine sepExists_elim fun _ => sepExists_elim fun _ => sepExists_elim fun _ =>
-      pure_sepConj_elim_left fun ⟨_, hret⟩ => ?_
-    exact pure_intro (hne 0#64 hret)
-  · change ((⌜rv = 0#64⌝ ∗ Post x0 x1 x2) ∗ allocaRes sigaction_l2.allocas ab) ⊢ _
-    rw [sepConj_assoc]
-    refine pure_sepConj_elim_left fun hrv => ?_
-    subst hrv
-    wp_erased_steps
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans (by sep_perm) (sepConj_mono_right _ ?_)
-    refine Entails.trans ?_ (sepExists_intro _ x0)
-    refine Entails.trans ?_ (sepExists_intro _ x1)
-    refine Entails.trans ?_ (sepExists_intro _ x2)
-    exact pure_sepConj_intro_left ⟨rfl, rfl⟩ (Entails.refl _)
+  prog_enter
+  refine wpProgOps_call_ext_gpr1 (P := sigactionProg) (ext := sigactionDelegateEnvCtx pl Pre Post)
+    (onExit := onExit) (sym := 0) (cc := 1) (nArgs := 3)
+    (preFn := fun xs => match xs with | [a0, a1, a2] => Pre a0 a1 a2 | _ => ⌜False⌝)
+    (postFn := fun xs rs => match xs, rs with
+      | [a0, a1, a2], [rv] => ⌜rv = 0#64⌝ ∗ Post a0 a1 a2
+      | _, _ => ⌜False⌝)
+    (xs := [x0, x1, x2])
+    (F := emp)
+    rfl ⟨rfl, rfl, rfl⟩ rfl rfl (by dsimp only; sep_perm) fun rv => ?_
+  dsimp only
+  refine Entails.trans (by sep_perm : ((⌜rv = 0#64⌝ ∗ Post x0 x1 x2) ∗ emp) ⊢ (⌜rv = 0#64⌝ ∗ Post x0 x1 x2)) ?_
+  refine pure_sepConj_elim_left fun hrv => ?_
+  subst hrv
+  prog_steps
+  dsimp only [sigactionDelegateV5Spec, mkV4GprSpec, matchGprList]
+  exact pure_sepConj_intro_left rfl (Entails.refl _)
 
 private def mkDelegatedAbiSpec (Pre Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
     (sn : Nat) : AbiSpec where
@@ -605,91 +542,58 @@ private theorem sigaction_delegates_v4 {onExit : ProcessOutcome → Prop} {pl : 
         · rw [hd] at hnd; simp at hnd
         · omega
         · omega)
-  have hLower : Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr sigactionAtom.id)
-      (sigactionCodeCtx pl) (sigactionDelegateEnvCtx Pre Post) sigaction_cc 224 .sysv sigaction_l2 :=
-    (Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := sigaction_l2) (fnLo := sigaction_l1)
-      (hPers := (inferInstance : SepPersistent (sigactionCodeCtx pl)))
-      rfl (Entails.refl _)
-      (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased (sigactionCodeCtx pl)
-        (inferInstance : SepPersistent (sigactionCodeCtx pl)) sigaction_l1
-        ProofLib.V4.L2.L2Hints.default
-        (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch (sigactionCodeCtx pl))
-        (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-      (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit sigactionAtom pl
-        (sigactionCodeCtx pl) sigaction_ccTable sigaction_cc sigaction_hints sigaction_l1
-        (sigactionDelegateEnvCtx Pre Post) 144 (fun _ => 144)
-        rfl (fun _ h => h) (by decide)
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := sigactionCodeCtx pl)
+    (ext := sigactionDelegateEnvCtx pl Pre Post)
+    (stackOf := fun s => if s = 0 then 144 else 224) (flavor := .sysv)
+    (sym := 1) (ccId := 0) (cc := sigaction_cc) (sig := CallSig.c 3 1 224 .sysv)
+    (fn := sigaction_l2) (spec := sigactionDelegateV5Spec Pre Post)
+    (fun s cId c sig' sp hCall hLk hSig => by
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      change some cc3_1 = some c at hLk; cases hLk
+      change callConvToCallSig? (aapcs64CallConv 3 1 0 0 false) 144 .sysv = some sig' at hSig
+      rw [callConvToCallSig?_aapcs64C 3 1 144 .sysv (by omega) (by omega)] at hSig; cases hSig
+      change sigactionCodeCtx pl ⊢ FnSpecAt onExit (pl.symAddr "__libc_sigaction") _
+      refine ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4
+        (callConvToCallSig?_aapcs64C 3 1 144 .sysv (by omega) (by omega))
+        (Nat.le_refl 144)
+        (fun rb => by
+          dsimp only [sigactionDelegateV5Spec, mkV4GprSpec, matchGprList, mkDelegatedAbiSpec,
+            readCallConvArgs, cc3_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
+          exact Entails.refl _)
+        (fun rb rb' => by
+          dsimp only [sigactionDelegateV5Spec, mkV4GprSpec, matchGprList, mkDelegatedAbiSpec,
+            readCallConvArgs, readCallConvRets, cc3_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
+          exact Entails.refl _)
+        (AbiCallOk.mono_ctx (ctx := libcSigactionCodeCtx pl)
+          (by dsimp only [sigactionCodeCtx]; exact sepConj_elim_right _ _)
+          hcallee))
+    rfl (callConvToCallSig?_aapcs64C 3 1 224 .sysv (by omega) (by omega))
+    (fun envCtx _ _ _ hEnvCalls =>
+      (sigaction_lowerSoundWith_liveVeneers onExit pl (sigactionCodeCtx pl) envCtx
+        144 (fun _ => 144)
         (by dsimp only [sigactionCodeCtx]; exact sepConj_elim_left _ _)
-        hVenLive sigaction_atom_ok (fun _ _ => Nat.le_refl _)
+        hVenLive (fun _ _ => Nat.le_refl _)
         (by
           intro desc calleeCc sig spec hMem hCc hSig hCall
           simp only [sigaction_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
           subst hMem
           change some cc3_1 = some calleeCc at hCc; cases hCc
-          rw [callConvToCallSig?_cc3_1] at hSig; cases hSig
-          rcases hCall with ⟨_, _, rfl⟩
+          rw [callConvToCallSig?_aapcs64C 3 1 144 .sysv (by omega) (by omega)] at hSig; cases hSig
           refine ⟨rfl, ?_⟩
           simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-            BitVec.add_zero] using
-            fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc3_1 144) rfl (Nat.le_refl 144)
-              (fun rb => by
-                dsimp only [sigactionDelegateV4Spec, mkDelegatedAbiSpec, readCallConvArgs, cc3_1,
-                  aapcs64CallConv, Arm64Loc.readMachineRegs]
-                refine sepExists_elim fun y0 => sepExists_elim fun y1 => sepExists_elim fun y2 =>
-                  pure_sepConj_elim_left fun heq => ?_
-                have hy0 : rb.x0 = y0 := by
-                  have h := List.cons.inj heq
-                  exact Val.int.inj h.1 |>.2 |> eq_of_heq
-                have hy1 : rb.x1 = y1 := by
-                  have h := List.cons.inj (List.cons.inj heq).2
-                  exact Val.int.inj h.1 |>.2 |> eq_of_heq
-                have hy2 : rb.x2 = y2 := by
-                  have h := List.cons.inj (List.cons.inj (List.cons.inj heq).2).2
-                  exact Val.int.inj h.1 |>.2 |> eq_of_heq
-                subst hy0 hy1 hy2
-                exact Entails.refl _)
-              (fun rb rb' => by
-                have hargs : readCallConvArgs cc3_1 rb =
-                    [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
-                have hrets : readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] := rfl
-                dsimp only [sigactionDelegateV4Spec, mkDelegatedAbiSpec]
-                rw [hargs, hrets]
-                refine pure_sepConj_elim_left fun hx0 => ?_
-                refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-                refine Entails.trans ?_ (sepExists_intro _ rb.x1)
-                refine Entails.trans ?_ (sepExists_intro _ rb.x2)
-                exact pure_sepConj_intro_left ⟨rfl, by rw [hx0]⟩ (Entails.refl _))
-              (AbiCallOk.mono_ctx (ctx := libcSigactionCodeCtx pl)
-                (by dsimp only [sigactionCodeCtx]; exact sepConj_elim_right _ _)
-                hcallee)))).forget
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sigactionDelegateV4Spec Pre Post) (Nat.le_refl 224) ?_ ?_
-    hLower (wp_sigaction_delegate Pre Post hvalid_pre)
+            BitVec.add_zero, sigactionDelegateEnvCtx] using hEnvCalls 0 1 cc3_1 (CallSig.c 3 1 144 .sysv) spec
+            rfl (callConvToCallSig?_aapcs64C 3 1 144 .sysv (by omega) (by omega)) hCall)).forget)
+    (wp_sigaction_delegate pl Pre Post hvalid_pre)
+  refine AbiCallOk.conseq (Nat.le_refl 224) ?_ ?_ hOk
   · intro rb
-    dsimp only [mkDelegatedAbiSpec, sigactionDelegateV4Spec, readCallConvArgs, cc3_1,
-      aapcs64CallConv, Arm64Loc.readMachineRegs]
-    refine Entails.trans ?_ (sepExists_intro _ rb.x0)
-    refine Entails.trans ?_ (sepExists_intro _ rb.x1)
-    refine Entails.trans ?_ (sepExists_intro _ rb.x2)
-    exact pure_sepConj_intro_left rfl (Entails.refl _)
+    dsimp only [mkDelegatedAbiSpec, V4CallSpec.toAbiSpec, sigactionDelegateV5Spec, mkV4GprSpec,
+      matchGprList, readCallConvArgs, sigaction_cc, cc3_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
+    exact Entails.refl _
   · intro rb rb'
-    dsimp only [mkDelegatedAbiSpec, sigactionDelegateV4Spec, readCallConvArgs, readCallConvRets,
-      cc3_1, aapcs64CallConv, Arm64Loc.readMachineRegs]
-    refine sepExists_elim fun y0 => sepExists_elim fun y1 => sepExists_elim fun y2 =>
-      pure_sepConj_elim_left fun ⟨heq, hret⟩ => ?_
-    have hy0 : y0 = rb.x0 := by
-      have h := List.cons.inj heq
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hy1 : y1 = rb.x1 := by
-      have h := List.cons.inj (List.cons.inj heq).2
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hy2 : y2 = rb.x2 := by
-      have h := List.cons.inj (List.cons.inj (List.cons.inj heq).2).2
-      exact (Val.int.inj h.1 |>.2 |> eq_of_heq).symm
-    have hx0 : rb'.x0 = 0#64 := by
-      have h := List.cons.inj hret
-      exact Val.int.inj h.1 |>.2 |> eq_of_heq
-    subst hy0 hy1 hy2
-    exact pure_sepConj_intro_left hx0 (Entails.refl _)
+    dsimp only [mkDelegatedAbiSpec, V4CallSpec.toAbiSpec, sigactionDelegateV5Spec, mkV4GprSpec,
+      matchGprList, readCallConvArgs, readCallConvRets, sigaction_cc, cc3_1, aapcs64CallConv,
+      Arm64Loc.readMachineRegs]
+    exact Entails.refl _
 
 private theorem abiCallOk_pull_exists_post {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} [SepPersistent ctx] {sn : Nat}

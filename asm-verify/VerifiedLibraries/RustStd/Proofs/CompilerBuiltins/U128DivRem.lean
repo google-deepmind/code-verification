@@ -14,9 +14,8 @@ public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivRemV4
 import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivPure
 import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivLoop
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # 128-Bit Unsigned Division-and-Remainder Proof (`VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivRem`)
@@ -32,7 +31,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.U128DivPure
 open VerifiedLibraries.RustStd.U128DivLoop
 
@@ -73,8 +72,8 @@ private theorem branch2_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
         (fun out _ => onExit out)
         2 [Val.int .w64 n_lo, Val.int .w64 d_lo, Val.int .w64 sret] := by
   obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := branch2_correct (n_lo := n_lo) hd_ne
-  wp_erased_steps
-  simp only [ite_udiv_w64]
+  prog_steps_block
+  simp only [evalBinOp, ite_udiv_w64]
   exact shared_ret_blk_ok hqlo hqhi hrlo hrhi
 
 /-- Branch 3 (block 7, `+0074`): 3-limb base-`2^32` short division (`d_hi = 0`, `0 < d_lo < 2^32`). -/
@@ -90,21 +89,21 @@ private theorem branch3_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
         7 [Val.int .w64 n_lo, Val.int .w64 n_hi, Val.int .w64 d_lo, Val.int .w64 sret] := by
   obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := branch3_correct n_lo n_hi hd_ne hd32
   refine Entails.trans (sret_split_4 sret) ?_
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 128
   simp only [evalBinOp, ite_udiv_w64, mid_or_eq, bvInsertBits_32_32_eq_bfm]
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
-  rw [sret_addr_16_8]
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_steps
+  prog_steps
+  dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-- Branch 4 adjustment block 18 (`+0248`): decrements `q_hat` by 1 and computes `(n + d) - prod`
@@ -155,21 +154,21 @@ private theorem branch4_adjust_blk_ok {onExit : ProcessOutcome → Prop} {tp : B
     rw [hr_val]; omega
   obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
   refine Entails.trans (sret_split_4 sret) ?_
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 128
   simp only [evalOvfPred_addU_w64, evalAdc_w64_eq_adcVal, evalSbb_w64_ult_eq_sbcVal]
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_pure
-  rw [sret_addr_16_8]
+  prog_pure_n 128
   refine Entails.trans (by sep_perm) ?_
   refine wpOps_store_sret_uninit rfl ?_
-  wp_erased_steps
+  prog_steps
+  dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-- Branch 4 (block 10, `+00cc`): normalized top-64 division when `lz_n ≤ 63`, `lz_n < lz_d`,
@@ -234,14 +233,14 @@ private theorem branch4_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
     simp only [qh, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   have hdecomp := u128_mul_u64_decomp d_lo d_hi qh
   dsimp only at hdecomp
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 128
   simp only [evalBinOp, ite_udiv_w64, hs_eq, hn_top_eq, hd_top_eq]
   rw [hdiv_eq]
   refine wpOps_cons_umulh_erased (va := d_lo) (vb := qh) rfl ?_
-  wp_erased_pure
+  prog_pure_n 128
   refine wpOps_cons_umulh_erased (va := d_hi) (vb := qh) rfl ?_
-  wp_erased_steps
+  prog_steps
   simp only [evalOvfPred_addU_w64]
   let topV := if (!(addPState
       (((d_lo.zeroExtend 128 * qh.zeroExtend 128) >>> 64).truncate 64) (d_hi * qh)).c) = true then
@@ -278,7 +277,7 @@ private theorem branch4_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
     dsimp only [topV, qh] at htop_bne'
     simp only [htop_bne', Bool.false_eq_true, ↓reduceIte]
     rw [htop0, BitVec.toNat_zero, Nat.mul_zero, Nat.add_zero] at hdecomp
-    wp_erased_steps
+    prog_steps
     simp only [evalSbbBorrow_w64_ult_eq_lt]
     by_cases hlt_np :
         (u128OfPair n_lo n_hi).toNat <
@@ -329,21 +328,22 @@ private theorem branch4_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
             Nat.mul_comm (u128OfPair d_lo d_hi).toNat qh.toNat]; omega
       obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
       refine Entails.trans (sret_split_4 sret) ?_
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 128
       simp only [evalSbb_w64_ult_eq_sbcVal]
       refine wpOps_store_sret_uninit rfl ?_
-      wp_erased_pure
+      prog_pure_n 128
       refine Entails.trans (by sep_perm) ?_
       refine wpOps_store_sret_uninit rfl ?_
-      wp_erased_pure
+      prog_pure_n 128
       refine Entails.trans (by sep_perm) ?_
       refine wpOps_store_sret_uninit rfl ?_
-      wp_erased_pure
-      rw [sret_addr_16_8]
+      prog_pure_n 128
       refine Entails.trans (by sep_perm) ?_
       refine wpOps_store_sret_uninit rfl ?_
-      wp_erased_steps
+      prog_steps
+      dsimp only [qh, Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some]
       exact Entails.trans (by sep_perm) (sret_pack_4 hqlo hqhi hrlo hrhi)
 
 /-- Branch 5 setup (block 13, `+014c`): precomputes `d_shift = 96 - lz_d` and
@@ -399,7 +399,7 @@ private theorem branch5_blk_ok {onExit : ProcessOutcome → Prop} {tp : BitVec 6
     rw [Nat.mod_eq_of_lt (by omega : q < 2 ^ 64), Nat.mod_eq_of_lt hq32,
         Nat.mod_eq_of_lt (by omega : q < 2 ^ 64), show 1 % 2 ^ 64 = 1 by decide,
         Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
-  wp_erased_steps
+  prog_steps_block
   simp only [hd_shift_eq, hd_shr_eq, hd_hat_eq]
   exact branch5_loop_ok hd_ne hd95 (u128OfPair n_lo n_hi).toNat 0#64 0#64 n_lo n_hi
     rfl hn63 (by omega) (by simp [u128OfPair_toNat]) (Or.inl hdiff)
@@ -471,13 +471,13 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
         simp only [BitVec.ule, BitVec.toNat_ofNat, decide_eq_true_eq]
         rw [Nat.mod_eq_of_lt (by omega : clz128 a3 a4 < 2 ^ 32),
             Nat.mod_eq_of_lt (by omega : clz128 a1 a2 < 2 ^ 32)]
-      wp_erased_steps
+      prog_steps
       simp only [bvClz_eq_countLeadingZeros, clz128_bv32_eq, hule_dn_iff]
       by_cases hle_lz : clz128 a3 a4 ≤ clz128 a1 a2
       · -- Branch 1 (block 4, `+0054`): `lz_d ≤ lz_n` → `n < 2 * d`
         simp only [hle_lz, decide_true, ↓reduceIte]
         have hlt2d := clz128_le_imp_lt_two_mul hd_ne hle_lz
-        wp_erased_steps
+        prog_steps
         simp only [evalSbbBorrow_w64_ult_eq_lt]
         by_cases hlt_nd : (u128OfPair a1 a2).toNat < (u128OfPair a3 a4).toNat
         · -- `n < d` (block 5, `+0060`): `q = 0, r = n`
@@ -488,15 +488,15 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
           obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hlt_nd
           have h0_128 : (0#128 : BitVec 128) = 0#64 ++ 0#64 := by decide
           refine Entails.trans (sret_split_16_8_8 sret) ?_
-          wp_erased_enter
-          wp_erased_pure
-          rw [sret_addr_16_8]
+          prog_enter
+          prog_pure_n 128
           refine wpOps_store_sret_uninit rfl ?_
           refine Entails.trans (by sep_perm) ?_
           refine wpOps_store_sret_uninit rfl ?_
           refine Entails.trans (by sep_perm) ?_
           refine wpOps_store_sret_uninit rfl ?_
-          wp_erased_steps
+          prog_steps
+          dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
           rw [h0_128]
           exact Entails.trans (by sep_perm) (sret_pack_16_8_8 hqlo hqhi hrlo hrhi)
         · -- `d ≤ n` (block 8, `+00ac`): `q = 1, r = n - d`
@@ -514,15 +514,16 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
           obtain ⟨hqlo, hqhi, hrlo, hrhi⟩ := u128_pair_div_mod_of_eq hd_ne heq hr_lt
           have h1_128 : (1#128 : BitVec 128) = 0#64 ++ 1#64 := by decide
           refine Entails.trans (sret_split_16_8_8 sret) ?_
-          wp_erased_enter
-          wp_erased_pure
-          simp only [evalSbb_w64_ult_eq_sbcVal, sret_addr_16_8]
+          prog_enter
+          prog_pure_n 128
+          simp only [evalSbb_w64_ult_eq_sbcVal]
           refine wpOps_store_sret_uninit rfl ?_
           refine Entails.trans (by sep_perm) ?_
           refine wpOps_store_sret_uninit rfl ?_
           refine Entails.trans (by sep_perm) ?_
           refine wpOps_store_sret_uninit rfl ?_
-          wp_erased_steps
+          prog_steps
+          dsimp only [Val.encodeLE, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
           rw [h1_128]
           exact Entails.trans (by sep_perm) (sret_pack_16_8_8 hqlo hqhi hrlo hrhi)
       · -- `lz_n < lz_d` → block 1 (`+0030`)
@@ -553,7 +554,7 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
             BitVec.toNat_ofNat, decide_eq_true_eq]
           rw [Nat.mod_eq_of_lt (by omega : clz128 a1 a2 < 2 ^ 64),
               Nat.mod_eq_of_lt (by omega : clz128 a1 a2 < 2 ^ 32)]
-        wp_erased_steps
+        prog_steps
         rw [hule63_iff]
         by_cases hn63 : clz128 a1 a2 ≤ 63
         · -- `lz_n ≤ 63` → block 6 (`+006c`)
@@ -566,7 +567,7 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
               BitVec.toNat_ofNat, decide_eq_true_eq]
             rw [Nat.mod_eq_of_lt (by omega : clz128 a3 a4 < 2 ^ 64),
                 Nat.mod_eq_of_lt (by omega : clz128 a3 a4 < 2 ^ 32)]
-          wp_erased_steps
+          prog_steps
           rw [hule95_iff]
           by_cases hd95 : clz128 a3 a4 ≤ 95
           · -- `lz_d ≤ 95` → block 9 (`+00c4`)
@@ -580,7 +581,7 @@ theorem u128_div_rem_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
                 BitVec.toNat_ofNat, decide_eq_true_eq]
               rw [Nat.mod_eq_of_lt (by omega : clz128 a3 a4 - clz128 a1 a2 < 2 ^ 64),
                   Nat.mod_eq_of_lt (by omega : clz128 a3 a4 - clz128 a1 a2 < 2 ^ 32)]
-            wp_erased_steps
+            prog_steps
             rw [huge32_iff]
             by_cases hdiff : 32 ≤ clz128 a3 a4 - clz128 a1 a2
             · -- Branch 5 (block 13, `+014c`): `lz_d - lz_n ≥ 32`

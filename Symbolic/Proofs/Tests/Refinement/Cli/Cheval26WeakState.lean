@@ -12,7 +12,6 @@ module
 public import BugInjection.Framework.CliSatisfiable
 public import Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Fixture -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Session -- proof-setup: allow-public-import
-import all Init.Data.Repr
 import Symbolic.Proofs.Tests.Refinement.Cli.StdinGuard
 
 /-!
@@ -496,8 +495,18 @@ private theorem aliceBaseList_fp : ∀ x ∈ aliceBaseList, CliFilePath x.1 :=
   commonFiles_alice_cliFilePath chevalInterp chevalRecords
 private theorem bobBaseList_fp : ∀ x ∈ bobBaseList, CliFilePath x.1 := fun x hx =>
   (List.mem_append.mp hx).elim (commonFiles_bob_cliFilePath chevalRecords_wf.1 x) (bobPreKeyFiles_cliFilePath rfl rfl rfl x)
-private theorem aliceSessPath_fp : CliFilePath aliceSessPath := by rw [aliceSessPath_eq]; decide
-private theorem bobSessPath_fp : CliFilePath bobSessPath := by rw [bobSessPath_eq]; decide
+private theorem toString_nat_1 : toString (1 : Nat) = "1" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 1 < 10),
+    Nat.digitChar_eq_one.mpr rfl]
+
+private theorem sessionFile_one_eq (name : String) :
+    CryptoVerification.SignalSession.sessionFile ⟨name, 1⟩ = "sessions/" ++ name ++ ".1" := by
+  simp only [CryptoVerification.SignalSession.sessionFile,
+    CryptoVerification.SignalSession.Address.text, toString_nat_1, String.append_assoc]
+  rfl
+
+private theorem aliceSessPath_fp : CliFilePath aliceSessPath := by rw [aliceSessPath_eq, sessionFile_one_eq]; decide
+private theorem bobSessPath_fp : CliFilePath bobSessPath := by rw [bobSessPath_eq, sessionFile_one_eq]; decide
 private theorem aliceSessList_fp : ∀ x ∈ aliceSessList, CliFilePath x.1 := fun x hx =>
   (List.mem_append.mp hx).elim (aliceBaseList_fp x) fun h => by rw [List.mem_singleton] at h; subst h; exact aliceSessPath_fp
 private theorem bobSessList_fp : ∀ x ∈ bobSessList, CliFilePath x.1 := fun x hx =>
@@ -606,7 +615,7 @@ private theorem clearSession_alice_mkTurn (bDir : DirectorySnapshot) (sent : Lis
   have hdir := clearSession_filesOf_eq (r := chevalRecords) (p := "alice")
     (base := aliceBaseList) (sPath := aliceSessPath) (recBytes := chevalSessionBytes)
     aliceBaseList_fp aliceSessPath_fp aliceBaseList_no_cb_sess.2
-    (by rw [show sessionPathOf chevalRecords "alice" = aliceSessPath from rfl, aliceSessPath_eq]; decide)
+    (by rw [show sessionPathOf chevalRecords "alice" = aliceSessPath from rfl, aliceSessPath_eq, sessionFile_one_eq]; decide)
     (fun q => if q = "bob" then bDir else fun _ => none) sent false
   unfold CliTurn.clearSession mkTurn; simp only [Bool.false_and]
   refine cliTurn_mk_eq (funext fun q => ?_) rfl rfl

@@ -42,13 +42,15 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SimdEvalAux
 import LibsignalBinary.Proofs.Crypto.MlKem.GenKpV5Sample
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec
+import LibsignalBinary.Proofs.Common.FastSep
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768V5GenKp
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open AsmCore.Process (ProcessOutcome)
 open Arm64 (State Steps Program)
 open AtomSep (SepProp SepPersistent SepNoStop MachineRegs Dfrac
-  stopAllowed partialStop regsOwn StackBelow ptsTo ptsToUninit ExecAt Reaches
+  stopAllowed partialStopMon stopAllowedMon regsOwn StackBelow ptsTo ptsToUninit ExecAt Reaches
   AbiSpec AbiCallOk emp Entails sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_left sepConj_elim_right sepConj_emp emp_sepConj sepConj_comm
   pure_intro pure_elim pure_sepConj_intro_left pure_sepConj_elim_left pure_sepConj_elim_right
@@ -83,9 +85,9 @@ open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64CallCfg Arm64AtomHints
   Arm64AtomCalleeDesc Arm64DataRefDesc FrameChunksAbLayout AtomLiveVeneersLoaded
   arm64V4Arch allocaRes callConvToCallSig? readCallConvArgs readCallConvRets
   checkArm64AtomPartialProgress atomLiveVeneersLoaded_of_relocs
-  Arm64AbiLowerSoundPartialNoTpidrWith
-  arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
-  abiCallOk_of_abiLowerSoundPartialNoTpidrWith)
+  Arm64AbiLowerSoundPartialMonNoTpidrWith
+  arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
+  abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith)
 open ProofLib.Core.V5 (Mem2RegPlan BufMem BufRawSem BufReaches BufFuncMReaches
   StepOutcome promoteFn checkMem2Reg evalPromotedBlockStep
   interpBufMem wpFuncM wpFuncM_of_bufFuncMReaches mem2reg_blockStep_sound
@@ -270,7 +272,7 @@ private theorem fnSpecAt_of_abiCallOk_v4_cc1_bupd
 
 private theorem genKpDiv_lowerSound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (hpl : FromSeedPlacement pl) :
-    Arm64AbiLowerSoundPartialNoTpidrWith onExit
+    Arm64AbiLowerSoundPartialMonNoTpidrWith onExit
       (pl.atomAddr generateKeypairAtom.id)
       (FromSeedLoadedCtx pl) (genKpDivEnvCtx pl)
       mlkemV5GenKp_cc 31264 .sysv
@@ -284,7 +286,7 @@ private theorem genKpDiv_lowerSound
   have hSyms : ∀ desc ∈ mlkemV5GenKp_hints.syms, (genKpDivEnvCtx pl).symAddr desc.sym = pl.resolveTarget desc.target desc.addend := fun desc hmem => by
     have hfind : ∀ d ∈ mlkemV5GenKp_hints.syms, mlkemV5GenKp_hints.syms.find? (fun s => s.sym == d.sym) = some d := by decide +kernel
     simp only [genKpDivEnvCtx, genKpDivSymAddr, hfind desc hmem]
-  exact arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
+  exact arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
     onExit generateKeypairAtom pl (FromSeedLoadedCtx pl) mlkemV5GenKp_ccTable mlkemV5GenKp_cc mlkemV5GenKp_hints mlkemV5GenKp_l1
     (genKpDivEnvCtx pl) 1136 (fun _ => 1136) (by decide) (fun l hl => hl) (ctx_genKp pl)
     (Entails.trans (sep_to_emp _) (liveVeneers_genKp hpl)) mlkemV5GenKp_atom_ok mlkemV5GenKp_no_tpidr (by intro d _; omega)
@@ -3346,308 +3348,479 @@ private theorem forceSWord_eq {β : Type} : ∀ (w : SWord) (k : SWord → β), 
   | .bsl m a b, k => by dsimp only [forceSWord]; rw [forceSWord_eq m, forceSWord_eq a, forceSWord_eq b]
   | .fneg64 v, k => by dsimp only [forceSWord]; rw [forceSWord_eq v]
 
-private def forceSBool {β : Type} (b : SBool) (k : SBool → β) : β :=
-  match b with
-  | .eq255 i => forceNatS i fun i' => k (.eq255 i')
-  | .ne255 i => forceNatS i fun i' => k (.ne255 i')
-  | .ge255 i => forceNatS i fun i' => k (.ge255 i')
-  | .gt255 i => forceNatS i fun i' => k (.gt255 i')
-  | .ge256 i => forceNatS i fun i' => k (.ge256 i')
-  | .lt256 i => forceNatS i fun i' => k (.lt256 i')
+private theorem nat_land7_eq_mod8 (n : Nat) : Nat.land n 7 = n % 8 :=
+  Nat.and_two_pow_sub_one_eq_mod n 3
 
-private theorem forceSBool_eq {β : Type} (b : SBool) (k : SBool → β) : forceSBool b k = k b := by
-  cases b <;> simp only [forceSBool, forceNatS_eq]
+private theorem nat_land15_eq_mod16 (n : Nat) : Nat.land n 15 = n % 16 :=
+  Nat.and_two_pow_sub_one_eq_mod n 4
 
-private def forceSVal {β : Type} (v : SVal) (k : SVal → β) : β :=
-  match v with
-  | .w64 w => forceSWord w fun w' => k (.w64 w')
-  | .w32 x => forceBVS x fun x' => k (.w32 x')
-  | .v128 lo hi => forceSWord lo fun lo' => forceSWord hi fun hi' => k (.v128 lo' hi')
-  | .sb b => forceSBool b fun b' => k (.sb b')
-  | .any t => forceNatS t fun t' => k (.any t')
-  | .unk => k .unk
+private theorem nat_shr3_eq_div8 (n : Nat) : Nat.shiftRight n 3 = n / 8 :=
+  Nat.shiftRight_eq_div_pow n 3
 
-private theorem forceSVal_eq {β : Type} (v : SVal) (k : SVal → β) : forceSVal v k = k v := by
-  cases v with
-  | w64 w => dsimp only [forceSVal]; exact forceSWord_eq w _
-  | w32 x => dsimp only [forceSVal]; exact forceBVS_eq x _
-  | v128 lo hi => dsimp only [forceSVal]; rw [forceSWord_eq lo, forceSWord_eq hi]
-  | sb b => dsimp only [forceSVal]; exact forceSBool_eq b _
-  | any t => dsimp only [forceSVal]; exact forceNatS_eq t _
-  | unk => rfl
+private def disjointPhase1A8Fast (w : Nat) : Bool :=
+  (Nat.ble 168 w && Nat.ble (Nat.add w 8) 384) || Nat.ble 464 w
 
-private def strictSValList {β : Type} : List SVal → (List SVal → β) → β
-  | [], k => k []
-  | v :: rest, k => forceSVal v fun v' => strictSValList rest fun rest' => k (v' :: rest')
+private theorem disjointPhase1A8Fast_eq (w : Nat) : disjointPhase1A8Fast w = disjointPhase1A8 w := by
+  unfold disjointPhase1A8Fast disjointPhase1A8
+  exact Bool.eq_iff_iff.mpr (by simp [Nat.ble_eq, Nat.add_eq])
 
-private theorem strictSValList_eq {β : Type} : ∀ (l : List SVal) (k : List SVal → β), strictSValList l k = k l
-  | [], _ => rfl
-  | v :: rest, k => by dsimp only [strictSValList]; rw [forceSVal_eq, strictSValList_eq]
+private def SlotTrieEquiv (t : MlKemV5SymEngine.NatTrie SWord) (slots : List (Nat × SWord)) : Prop :=
+  ∀ k, t.get? k = MlKemV5BufSim.lookupNat slots (8 * k)
 
-private def strictSSlots {β : Type} : List (Nat × SWord) → (List (Nat × SWord) → β) → β
-  | [], k => k []
-  | (o, w) :: rest, k => forceNatS o fun o' => forceSWord w fun w' => strictSSlots rest fun rest' => k ((o', w') :: rest')
+private def slotTrieOfList : List (Nat × SWord) → MlKemV5SymEngine.NatTrie SWord
+  | [] => .empty
+  | (off, w) :: rest => (slotTrieOfList rest).set (Nat.shiftRight off 3) (some w)
 
-private theorem strictSSlots_eq {β : Type} : ∀ (l : List (Nat × SWord)) (k : List (Nat × SWord) → β), strictSSlots l k = k l
-  | [], _ => rfl
-  | (o, w) :: rest, k => by dsimp only [strictSSlots]; rw [forceNatS_eq, forceSWord_eq, strictSSlots_eq]
+private theorem slotTrieOfList_equiv : ∀ (l : List (Nat × SWord)),
+    (∀ p ∈ l, p.1 % 8 = 0) → SlotTrieEquiv (slotTrieOfList l) l
+  | [], _, k => rfl
+  | (off, w) :: rest, hMod, k => by
+      have hModOff : off % 8 = 0 := hMod (off, w) (by simp)
+      have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+      have ih := slotTrieOfList_equiv rest (fun p hp => hMod p (List.mem_cons_of_mem _ hp)) k
+      dsimp only [slotTrieOfList]
+      rw [MlKemV5SymEngine.NatTrie.get?_set]
+      dsimp only [MlKemV5BufSim.lookupNat]
+      by_cases hEq : k = Nat.shiftRight off 3
+      · subst hEq; simp only [↓reduceIte, hOff, show Nat.beq off off = true from Nat.beq_eq.mpr rfl]
+      · simp only [hEq, ↓reduceIte]
+        have hNe : off ≠ 8 * k := fun h => hEq (by rw [nat_shr3_eq_div8]; omega)
+        simp only [MlKemV5SymEngine.nat_beq_false hNe, Bool.false_eq_true, ↓reduceIte]; exact ih
 
-private def strictNatListS {β : Type} : List Nat → (List Nat → β) → β
-  | [], k => k []
-  | n :: rest, k => forceNatS n fun n' => strictNatListS rest fun rest' => k (n' :: rest')
+private theorem slotTrieEquiv_sPut8 {t : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) {off : Nat} (hMod : off % 8 = 0) (w : SWord) :
+    SlotTrieEquiv (t.set (Nat.shiftRight off 3) (some w)) (sPut8 slots off w) := by
+  intro k
+  rw [MlKemV5SymEngine.NatTrie.get?_set]
+  dsimp only [sPut8, MlKemV5BufSim.lookupNat]
+  have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+  by_cases hk : k = Nat.shiftRight off 3
+  · subst hk; simp only [↓reduceIte, hOff, show Nat.beq off off = true from Nat.beq_eq.mpr rfl]
+  · simp only [hk, ↓reduceIte]
+    have hNe : off ≠ 8 * k := fun h => hk (by rw [nat_shr3_eq_div8]; omega)
+    simp only [MlKemV5SymEngine.nat_beq_false hNe, Bool.false_eq_true, ↓reduceIte]
+    rw [MlKemV5SymEngine.lookupNat_filter_key slots (fun x => x != off) (8 * k)]
+    have hNe2 : (8 * k != off) = true := bne_iff_ne.mpr (Ne.symm hNe)
+    simp only [hNe2, ↓reduceIte]; exact hEq k
 
-private theorem strictNatListS_eq {β : Type} : ∀ (l : List Nat) (k : List Nat → β), strictNatListS l k = k l
-  | [], _ => rfl
-  | n :: rest, k => by dsimp only [strictNatListS]; rw [forceNatS_eq, strictNatListS_eq]
+private def slotTrieClear16s (t : MlKemV5SymEngine.NatTrie SWord) : List Nat → MlKemV5SymEngine.NatTrie SWord
+  | [] => t
+  | w :: rest =>
+      let k := Nat.shiftRight w 3
+      slotTrieClear16s ((t.set k none).set (Nat.add k 1) none) rest
 
-private def sEnvGetFast : List SVal → Nat → SVal
-  | [], _ => .w64 (.c64 0#64)
-  | v :: _, 0 => v
-  | _ :: rest, n + 1 => sEnvGetFast rest n
+private theorem slotTrieClear16s_get? : ∀ (ws : List Nat) (t : MlKemV5SymEngine.NatTrie SWord) (k : Nat),
+    (∀ w ∈ ws, w % 16 = 0) →
+    (slotTrieClear16s t ws).get? k =
+      if !(ws.any fun w => decide (w ≤ 8 * k) && decide (8 * k < w + 16)) then t.get? k else none
+  | [], t, k, _ => rfl
+  | w :: rest, t, k, hMod => by
+      dsimp only [slotTrieClear16s]
+      rw [slotTrieClear16s_get? rest _ k (fun x hx => hMod x (List.mem_cons_of_mem _ hx))]
+      have hMw : w % 16 = 0 := hMod w (by simp)
+      have hWdiv : 8 * Nat.shiftRight w 3 = w := by rw [nat_shr3_eq_div8]; omega
+      simp only [List.any_cons, Bool.not_or]
+      cases hRest : rest.any fun x => decide (x ≤ 8 * k) && decide (8 * k < x + 16)
+      · simp only [Bool.not_false, Bool.and_true]
+        rw [MlKemV5SymEngine.NatTrie.get?_set, MlKemV5SymEngine.NatTrie.get?_set]
+        by_cases h1 : k = Nat.add (Nat.shiftRight w 3) 1
+        · have hIn : (decide (w ≤ 8 * k) && decide (8 * k < w + 16)) = true := by
+            simp only [Bool.and_eq_true, decide_eq_true_eq]; rw [Nat.add_eq] at h1; omega
+          rw [hIn]; simp only [h1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        · simp only [h1, ↓reduceIte]
+          by_cases h0 : k = Nat.shiftRight w 3
+          · have hIn : (decide (w ≤ 8 * k) && decide (8 * k < w + 16)) = true := by
+              simp only [Bool.and_eq_true, decide_eq_true_eq]; omega
+            rw [hIn]; simp only [h0, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          · have hOut : (decide (w ≤ 8 * k) && decide (8 * k < w + 16)) = false := by
+              apply Bool.eq_false_iff.mpr; intro hT
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hT
+              rw [Nat.add_eq] at h1; omega
+            rw [hOut]; simp only [h0, Bool.not_false, ↓reduceIte]
+      · simp
 
-private theorem sEnvGetFast_eq : ∀ (env : List SVal) (n : Nat), sEnvGetFast env n = sEnvGet env n
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: rest, n + 1 => sEnvGetFast_eq rest n
+private theorem slotTrieEquiv_clear16s {t : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) {ws : List Nat} (hMod : ∀ w ∈ ws, w % 16 = 0) :
+    SlotTrieEquiv (slotTrieClear16s t ws)
+      (slots.filter fun p => !ws.any fun w => decide (w ≤ p.1) && decide (p.1 < w + 16)) := by
+  intro k
+  rw [slotTrieClear16s_get? ws t k hMod,
+    MlKemV5SymEngine.lookupNat_filter_key slots (fun x => !ws.any fun w => decide (w ≤ x) && decide (x < w + 16)) (8 * k),
+    hEq k]
 
-private def sPut8Fast (slots : List (Nat × SWord)) (off : Nat) (w : SWord) : List (Nat × SWord) :=
-  let rec go : List (Nat × SWord) → List (Nat × SWord)
-    | [] => []
-    | p :: rest => if Nat.beq p.1 off then go rest else p :: go rest
-  (off, w) :: go slots
+private def slotTriePutOutSlots (st0' st1' : Nat) (t : MlKemV5SymEngine.NatTrie SWord) :
+    List (Nat × Nat) → MlKemV5SymEngine.NatTrie SWord
+  | [] => t
+  | p :: rest =>
+      let k := Nat.shiftRight p.1 3
+      slotTriePutOutSlots st0' st1' ((t.set k (some (.lane st0' p.2))).set (Nat.add k 1) (some (.lane st1' p.2))) rest
 
-private theorem sPut8Fast_go_eq (off : Nat) : ∀ slots : List (Nat × SWord),
-    sPut8Fast.go off slots = slots.filter (fun p => p.1 != off)
-  | [] => rfl
-  | p :: rest => by
-      dsimp only [sPut8Fast.go, List.filter]
-      have h : (p.1 != off) = !Nat.beq p.1 off := rfl
-      rw [h]
-      cases Nat.beq p.1 off <;> simp [sPut8Fast_go_eq off rest]
+private theorem slotTrieEquiv_outSlots (st0' st1' : Nat) :
+    ∀ (outSlots : List (Nat × Nat)) (t : MlKemV5SymEngine.NatTrie SWord) (slots : List (Nat × SWord)),
+      SlotTrieEquiv t slots → (∀ p ∈ outSlots, p.1 % 8 = 0) →
+      SlotTrieEquiv (slotTriePutOutSlots st0' st1' t outSlots)
+        (outSlots.foldl (fun acc p => sPut8 (sPut8 acc p.1 (.lane st0' p.2)) (p.1 + 8) (.lane st1' p.2)) slots)
+  | [], _, _, hEq, _ => hEq
+  | p :: rest, t, slots, hEq, hMod => by
+      have hMp : p.1 % 8 = 0 := hMod p (by simp)
+      have h1 := slotTrieEquiv_sPut8 hEq hMp (.lane st0' p.2)
+      have h2 := slotTrieEquiv_sPut8 h1 (by omega : (p.1 + 8) % 8 = 0) (.lane st1' p.2)
+      have hShr : Nat.shiftRight (p.1 + 8) 3 = Nat.add (Nat.shiftRight p.1 3) 1 := by
+        rw [nat_shr3_eq_div8, nat_shr3_eq_div8, Nat.add_eq]; omega
+      rw [hShr] at h2
+      exact slotTrieEquiv_outSlots st0' st1' rest _ _ h2 (fun q hq => hMod q (List.mem_cons_of_mem _ hq))
 
-private theorem sPut8Fast_eq (slots : List (Nat × SWord)) (off : Nat) (w : SWord) :
-    sPut8Fast slots off w = sPut8 slots off w := by
-  simp only [sPut8Fast, sPut8, sPut8Fast_go_eq]
+private def stepSPureTrie (p : CorePureOp) (args : List SVal) : Option SVal :=
+  match p, args with
+  | .allocaAddr 0 (.ofNat off), [] => some (.w64 (.ptr off))
+  | .const .w64 c, [] => some (.w64 (.c64 c))
+  | .const .w32 c, [] => some (.w32 c)
+  | .const128 c, [] => some (.v128 (.c64 (c.truncate 64)) (.c64 ((c >>> 64).truncate 64)))
+  | .zext .w32 .w64, [.w32 c] => some (.w64 (.c64 (c.zeroExtend 64)))
+  | .bin .or .w32, [.w32 x, .w32 y] => some (.w32 (x ||| y))
+  | .bin .or .w64, [.w64 (.c64 x), .w64 w] =>
+      if Nat.beq x.toNat 0 then some (.w64 w)
+      else match w with | .c64 y => if Nat.beq y.toNat 0 then some (.w64 (.c64 x)) else some (.w64 (.c64 (x ||| y))) | _ => none
+  | .bin .or .w64, [.w64 w, .w64 (.c64 y)] =>
+      if Nat.beq y.toNat 0 then some (.w64 w) else none
+  | .bin .add .w64, [.w64 (.ptr o), .w64 (.c64 c)] | .bin .add .w64, [.w64 (.c64 c), .w64 (.ptr o)] =>
+      if Nat.blt (Nat.add o c.toNat) 29968 then some (.w64 (.ptr (Nat.add o c.toNat))) else none
+  | .bin .add .w64, [.w64 (.c64 x), .w64 (.c64 y)] => some (.w64 (.c64 (x + y)))
+  | .bin .add .w64, [.w64 .colVal, .w64 (.c64 c)] | .bin .add .w64, [.w64 (.c64 c), .w64 .colVal] =>
+      if Nat.beq c.toNat 1 then some (.w64 .colPlus1) else none
+  | .insertLane128 lo wd, [.v128 lo0 _, .v128 x _] =>
+      if Nat.beq lo 64 && Nat.beq wd 64 then some (.v128 lo0 x) else none
+  | _, _ => none
 
-private def sContainsNat (off : Nat) : List Nat → Bool
-  | [] => false
-  | x :: xs => if Nat.beq x off then true else sContainsNat off xs
+private theorem stepSPureTrie_sound {p : CorePureOp} {args : List SVal} {sv : SVal}
+    (h : stepSPureTrie p args = some sv) : stepSPure false p args = some sv := by
+  dsimp only [stepSPureTrie] at h
+  split at h <;> try (cases h; done)
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · rename_i x w
+    split at h
+    · rename_i hx; have hx0 : x = 0#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hx); subst hx0; exact h
+    · rename_i hNx
+      have hx0 : x ≠ 0#64 := fun he => hNx (by subst he; rfl)
+      cases w with
+      | c64 y =>
+        dsimp only at h; split at h
+        · rename_i hy; have hy0 : y = 0#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hy); subst hy0; cases h
+          simp [stepSPure, hx0]
+        · rename_i hNy; have : y ≠ 0#64 := fun he => hNy (by subst he; rfl); cases h
+          simp [stepSPure]
+      | _ => cases h
+  · rename_i w y hNotC64
+    split at h; swap; · cases h
+    rename_i hy; have hy0 : y = 0#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hy); subst hy0; cases h
+    cases w with
+    | c64 x => exact False.elim (hNotC64 x rfl)
+    | _ => simp [stepSPure]
+  · split at h; swap; · cases h
+    rename_i o c hlt; cases h; have hlt' : o + c.toNat < 29968 := by simpa [Nat.blt_eq, Nat.add_eq] using hlt
+    simp [stepSPure, hlt', Nat.add_eq]
+  · split at h; swap; · cases h
+    rename_i c o hlt; cases h; have hlt' : o + c.toNat < 29968 := by simpa [Nat.blt_eq, Nat.add_eq] using hlt
+    simp [stepSPure, hlt', Nat.add_eq]
+  · cases h; rfl
+  · split at h; swap; · cases h
+    rename_i c hc; have hc1 : c = 1#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hc); subst hc1; cases h; rfl
+  · split at h; swap; · cases h
+    rename_i c hc; have hc1 : c = 1#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hc); subst hc1; cases h; rfl
+  · split at h; swap; · cases h
+    rename_i lo wd _ _ hC; simp only [Bool.and_eq_true, Nat.beq_eq] at hC; rcases hC with ⟨rfl, rfl⟩; cases h; rfl
 
-private theorem sContainsNat_eq (off : Nat) : ∀ ws : List Nat, sContainsNat off ws = ws.contains off
-  | [] => rfl
-  | x :: xs => by
-      dsimp only [sContainsNat]
-      rw [List.contains_cons]
-      have h : (off == x) = Nat.beq x off :=
-        Bool.eq_iff_iff.mpr (by rw [beq_iff_eq, Nat.beq_eq, eq_comm])
-      rw [h]
-      cases Nat.beq x off <;> simp [sContainsNat_eq off xs]
+private def stepSRawTrie (id : Nat) (args : List SVal) : Option SVal :=
+  match id, args with
+  | 835, [.v128 l1 h1, .v128 l2 h2] => if sWordBeq l1 l2 && sWordBeq h1 h2 then some (.v128 l1 h1) else none
+  | 2107, [.v128 l1 _, .v128 l2 _] => some (.v128 l1 l2)
+  | 2111, [.v128 _ h1, .v128 _ h2] => some (.v128 h1 h2)
+  | 2232, [.v128 _ h] => some (.v128 h (.c64 0#64))
+  | 5248, [.v128 l _] => some (.v128 l l)
+  | 5504, [.v128 _ h] => some (.v128 h h)
+  | 263, [.v128 l _] | 273, [.v128 l _] => some (.w64 l)
+  | 5511, [.v128 _ h] => some (.w64 h)
+  | 1519, [.v128 l h] => some (.v128 (.fneg64 l) (.fneg64 h))
+  | 931, [.v128 ml mh, .v128 al ah, .v128 bl bh] => some (.v128 (.bsl ml al bl) (.bsl mh ah bh))
+  | 5139, [.v128 l h, .w64 x] => some (.v128 (.insB0 l x) h)
+  | _, _ => none
 
-private def sAddW8Fast (ws : List Nat) (off : Nat) : List Nat :=
-  if sContainsNat off ws then ws else off :: ws
+private theorem stepSRawTrie_sound {id : Nat} {args : List SVal} {sv : SVal}
+    (h : stepSRawTrie id args = some sv) : stepSRaw id args = some sv := by
+  dsimp only [stepSRawTrie] at h
+  split at h <;> try (cases h; done)
+  · simp only [sWordBeq_eq_beq] at h; exact h
+  all_goals exact h
 
-private theorem sAddW8Fast_eq (ws : List Nat) (off : Nat) : sAddW8Fast ws off = sAddW8 ws off := by
-  simp only [sAddW8Fast, sAddW8, sContainsNat_eq]
+private def sFastGet (fe : MlKemV5SymEngine.FastEnv SVal) (i : Nat) : SVal :=
+  fe.getD i (.w64 (.c64 0#64))
 
-private def stepSRawFast (id : Nat) (args : List SVal) : Option SVal :=
-  match id with
-  | 835 => match args with | [.v128 l1 h1, .v128 l2 h2] => if sWordBeq l1 l2 && sWordBeq h1 h2 then some (.v128 l1 h1) else none | _ => none
-  | 2107 => match args with | [.v128 l1 _, .v128 l2 _] => some (.v128 l1 l2) | _ => none
-  | 2111 => match args with | [.v128 _ h1, .v128 _ h2] => some (.v128 h1 h2) | _ => none
-  | 2232 => match args with | [.v128 _ h] => some (.v128 h (.c64 0#64)) | _ => none
-  | 5248 => match args with | [.v128 l _] => some (.v128 l l) | _ => none
-  | 5504 => match args with | [.v128 _ h] => some (.v128 h h) | _ => none
-  | 263 | 273 => match args with | [.v128 l _] => some (.w64 l) | _ => none
-  | 5511 => match args with | [.v128 _ h] => some (.w64 h) | _ => none
-  | 1519 => match args with | [.v128 l h] => some (.v128 (.fneg64 l) (.fneg64 h)) | _ => none
-  | 931 => match args with | [.v128 ml mh, .v128 al ah, .v128 bl bh] => some (.v128 (.bsl ml al bl) (.bsl mh ah bh)) | _ => none
-  | 5139 => match args with | [.v128 l h, .w64 x] => some (.v128 (.insB0 l x) h) | _ => none
-  | _ => none
+private theorem sFastGet_eq {fe : MlKemV5SymEngine.FastEnv SVal} {env : List SVal}
+    (h : fe.Equiv env) (i : Nat) : sFastGet fe i = sEnvGet env i := by
+  dsimp only [sFastGet, sEnvGet]
+  rw [MlKemV5SymEngine.FastEnv.equiv_getD h i (.w64 (.c64 0#64)), List.getD_eq_getElem?_getD]
 
-private theorem stepSRawFast_eq (id : Nat) (args : List SVal) : stepSRawFast id args = stepSRaw id args := by
-  unfold stepSRawFast stepSRaw
-  by_cases h1 : id = 835
-  · subst h1; rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (try cases a) <;> (try cases b) <;> simp [sWordBeq_eq_beq]
-  by_cases h2 : id = 2107
-  · subst h2; rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (try cases a) <;> (try cases b) <;> rfl
-  by_cases h3 : id = 2111
-  · subst h3; rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (try cases a) <;> (try cases b) <;> rfl
-  by_cases h4 : id = 2232
-  · subst h4; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h5 : id = 5248
-  · subst h5; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h6 : id = 5504
-  · subst h6; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h7 : id = 263
-  · subst h7; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h8 : id = 273
-  · subst h8; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h9 : id = 5511
-  · subst h9; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h10 : id = 1519
-  · subst h10; rcases args with _ | ⟨a, _ | _⟩ <;> (try cases a) <;> rfl
-  by_cases h11 : id = 931
-  · subst h11; rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | _⟩⟩⟩ <;> (try cases a) <;> (try cases b) <;> (try cases c) <;> rfl
-  by_cases h12 : id = 5139
-  · subst h12; rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (try cases a) <;> (try cases b) <;> rfl
-  split <;> simp_all
-
-private def stepSOpWithFast (allowUnk : Bool) (op : Op) (env : List SVal) (slots : List (Nat × SWord))
-    (written : List Nat) : Option (List SVal × List (Nat × SWord) × List Nat) :=
+private def stepSOpTrie (wPred : Nat → Bool) (op : Op) (fe : MlKemV5SymEngine.FastEnv SVal)
+    (t : MlKemV5SymEngine.NatTrie SWord) : Option (MlKemV5SymEngine.FastEnv SVal × MlKemV5SymEngine.NatTrie SWord) :=
   match op with
   | .pure p avs =>
-    match stepSPure allowUnk p (avs.map (sEnvGetFast env)) with
-    | some sv => some (sv :: env, slots, written)
-    | none => none
+      match stepSPureTrie p (avs.map (sFastGet fe)) with
+      | some sv => some (fe.push sv, t)
+      | none => none
   | .isaRaw id avs =>
-    match stepSRawFast id (avs.map (sEnvGetFast env)) with
-    | some sv => some (sv :: env, slots, written)
-    | none => none
+      match stepSRawTrie id (avs.map (sFastGet fe)) with
+      | some sv => some (fe.push sv, t)
+      | none => none
   | .load .w64 av =>
-    match sEnvGetFast env av with
-    | .w64 (.ptr off) =>
-      if Nat.beq (off % 8) 0 && Nat.ble (off + 8) 29968 then
-        match MlKemV5BufSim.lookupNat slots off with
-        | some w => some (.w64 w :: env, slots, written)
-        | none => none
-      else none
-    | _ => none
+      match sFastGet fe av with
+      | .w64 (.ptr off) =>
+          if Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 29968 then
+            match t.get? (Nat.shiftRight off 3) with
+            | some w => some (fe.push (.w64 w), t)
+            | none => none
+          else none
+      | _ => none
   | .load .w128 av =>
-    match sEnvGetFast env av with
-    | .w64 (.ptr off) =>
-      if Nat.beq (off % 8) 0 && Nat.ble (off + 16) 29968 then
-        match MlKemV5BufSim.lookupNat slots off, MlKemV5BufSim.lookupNat slots (off + 8) with
-        | some lo, some hi => some (.v128 lo hi :: env, slots, written)
-        | _, _ => none
-      else none
-    | _ => none
+      match sFastGet fe av with
+      | .w64 (.ptr off) =>
+          if Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 29968 then
+            let k := Nat.shiftRight off 3
+            match t.get? k, t.get? (Nat.add k 1) with
+            | some lo, some hi => some (fe.push (.v128 lo hi), t)
+            | _, _ => none
+          else none
+      | _ => none
   | .store .w64 av vv =>
-    match sEnvGetFast env av, sEnvGetFast env vv with
-    | .w64 (.ptr off), .w64 w =>
-      if Nat.beq (off % 8) 0 && Nat.ble (off + 8) 29968 then
-        some (env, sPut8Fast slots off w, sAddW8Fast written off)
-      else none
-    | _, _ => none
+      match sFastGet fe av, sFastGet fe vv with
+      | .w64 (.ptr off), .w64 w =>
+          if Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 29968 && wPred off then
+            MlKemV5RejKeccak.forceTrie (t.set (Nat.shiftRight off 3) (some w)) fun t' => some (fe, t')
+          else none
+      | _, _ => none
   | .store .w128 av vv =>
-    match sEnvGetFast env av, sEnvGetFast env vv with
-    | .w64 (.ptr off), .v128 lo hi =>
-      if Nat.beq (off % 8) 0 && Nat.ble (off + 16) 29968 then
-        some (env, sPut8Fast (sPut8Fast slots off lo) (off + 8) hi, sAddW8Fast (sAddW8Fast written off) (off + 8))
-      else none
-    | _, _ => none
+      match sFastGet fe av, sFastGet fe vv with
+      | .w64 (.ptr off), .v128 lo hi =>
+          if Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 29968 && wPred off && wPred (Nat.add off 8) then
+            let k := Nat.shiftRight off 3
+            MlKemV5RejKeccak.forceTrie ((t.set k (some lo)).set (Nat.add k 1) (some hi)) fun t' => some (fe, t')
+          else none
+      | _, _ => none
   | _ => none
 
-private theorem stepSOpWithFast_eq (allowUnk : Bool) (op : Op) (env : List SVal) (slots : List (Nat × SWord))
-    (written : List Nat) : stepSOpWithFast allowUnk op env slots written = stepSOpWith allowUnk op env slots written := by
-  have hMap : ∀ avs : List Nat, avs.map (sEnvGetFast env) = avs.map (sEnvGet env) := fun avs =>
-    List.map_congr_left fun v _ => sEnvGetFast_eq env v
+private theorem stepSOpTrie_sound {wPred : Nat → Bool} {op : Op}
+    {fe fe' : MlKemV5SymEngine.FastEnv SVal} {env : List SVal}
+    {t t' : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)} {w0 : List Nat}
+    (hE : fe.Equiv env) (hT : SlotTrieEquiv t slots) (hW0 : ∀ x ∈ w0, wPred x = true)
+    (hStep : stepSOpTrie wPred op fe t = some (fe', t')) :
+    ∃ env' slots' w',
+      stepSOpWith false op env slots w0 = some (env', slots', w') ∧
+      fe'.Equiv env' ∧ SlotTrieEquiv t' slots' ∧
+      (∀ x ∈ w', wPred x = true) ∧
+      (∀ p ∈ slots', p ∈ slots ∨ wPred p.1 = true) := by
+  have hMap : ∀ avs : List Nat, avs.map (sFastGet fe) = avs.map (sEnvGet env) :=
+    fun avs => List.map_congr_left fun v _ => sFastGet_eq hE v
   cases op with
   | pure p avs =>
-      dsimp only [stepSOpWithFast, stepSOpWith]; rw [hMap]
-      cases stepSPure allowUnk p (avs.map (sEnvGet env)) <;> rfl
+      dsimp only [stepSOpTrie] at hStep
+      cases hP : stepSPureTrie p (avs.map (sFastGet fe)) with
+      | none => rw [hP] at hStep; cases hStep
+      | some sv =>
+          rw [hP] at hStep; cases hStep
+          rw [hMap] at hP
+          exact ⟨sv :: env, slots, w0, by simp [stepSOpWith, stepSPureTrie_sound hP],
+            MlKemV5SymEngine.FastEnv.equiv_push hE sv, hT, hW0, fun _ hp => Or.inl hp⟩
   | isaRaw id avs =>
-      dsimp only [stepSOpWithFast, stepSOpWith]; rw [hMap, stepSRawFast_eq]
-      cases stepSRaw id (avs.map (sEnvGet env)) <;> rfl
-  | load w av =>
-      cases w <;> try rfl
-      · dsimp only [stepSOpWithFast, stepSOpWith]; rw [sEnvGetFast_eq]
-        cases sEnvGet env av with
-        | w64 sw => cases sw with
-          | ptr off =>
-            dsimp only
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 8) 29968) = (off % 8 == 0 && decide (off + 8 ≤ 29968)) :=
-              Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq])
-            rw [hC]; split
-            · cases MlKemV5BufSim.lookupNat slots off <;> rfl
-            · rfl
-          | _ => rfl
-        | _ => rfl
-      · dsimp only [stepSOpWithFast, stepSOpWith]; rw [sEnvGetFast_eq]
-        cases sEnvGet env av with
-        | w64 sw => cases sw with
-          | ptr off =>
-            dsimp only
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 16) 29968) = (off % 8 == 0 && decide (off + 16 ≤ 29968)) :=
-              Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq])
-            rw [hC]
-          | _ => rfl
-        | _ => rfl
-  | store w av vv =>
-      cases w <;> try rfl
-      · dsimp only [stepSOpWithFast, stepSOpWith]; rw [sEnvGetFast_eq, sEnvGetFast_eq]
-        cases sEnvGet env av <;> try rfl
-        rename_i sw; cases sw <;> try rfl
-        cases sEnvGet env vv <;> try rfl
-        rename_i off w'; dsimp only
-        have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 8) 29968) = (off % 8 == 0 && decide (off + 8 ≤ 29968)) :=
-          Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq])
-        rw [hC]; split
-        · rw [sPut8Fast_eq, sAddW8Fast_eq]
-        · rfl
-      · dsimp only [stepSOpWithFast, stepSOpWith]; rw [sEnvGetFast_eq, sEnvGetFast_eq]
-        cases sEnvGet env av <;> try rfl
-        rename_i sw; cases sw <;> try rfl
-        cases sEnvGet env vv <;> try rfl
-        rename_i off lo hi; dsimp only
-        have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 16) 29968) = (off % 8 == 0 && decide (off + 16 ≤ 29968)) :=
-          Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq])
-        rw [hC]; split
-        · rw [sPut8Fast_eq, sPut8Fast_eq, sAddW8Fast_eq, sAddW8Fast_eq]
-        · rfl
-  | _ => rfl
+      dsimp only [stepSOpTrie] at hStep
+      cases hR : stepSRawTrie id (avs.map (sFastGet fe)) with
+      | none => rw [hR] at hStep; cases hStep
+      | some sv =>
+          rw [hR] at hStep; cases hStep
+          rw [hMap] at hR
+          exact ⟨sv :: env, slots, w0, by simp [stepSOpWith, stepSRawTrie_sound hR],
+            MlKemV5SymEngine.FastEnv.equiv_push hE sv, hT, hW0, fun _ hp => Or.inl hp⟩
+  | load mw av =>
+      cases mw <;> try cases hStep
+      · dsimp only [stepSOpTrie] at hStep; rw [sFastGet_eq hE av] at hStep
+        cases hA : sEnvGet env av <;> rw [hA] at hStep <;> try cases hStep
+        rename_i sw; cases sw <;> try cases hStep
+        rename_i off; dsimp only at hStep; split at hStep; swap; · cases hStep
+        rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land7_eq_mod8, Nat.add_eq] at hC
+        have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+        have hLk : t.get? (Nat.shiftRight off 3) = MlKemV5BufSim.lookupNat slots off := by rw [hT, hOff]
+        rw [hLk] at hStep
+        cases hL : MlKemV5BufSim.lookupNat slots off with
+        | none => rw [hL] at hStep; cases hStep
+        | some w =>
+            rw [hL] at hStep; cases hStep
+            exact ⟨.w64 w :: env, slots, w0,
+              by simp [stepSOpWith, hA, hC.1, hC.2, hL],
+              MlKemV5SymEngine.FastEnv.equiv_push hE (.w64 w), hT, hW0, fun _ hp => Or.inl hp⟩
+      · dsimp only [stepSOpTrie] at hStep; rw [sFastGet_eq hE av] at hStep
+        cases hA : sEnvGet env av <;> rw [hA] at hStep <;> try cases hStep
+        rename_i sw; cases sw <;> try cases hStep
+        rename_i off; dsimp only at hStep; split at hStep; swap; · cases hStep
+        rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land7_eq_mod8, Nat.add_eq] at hC
+        have hOff : 8 * Nat.shiftRight off 3 = off := by rw [nat_shr3_eq_div8]; omega
+        have hOff8 : 8 * Nat.add (Nat.shiftRight off 3) 1 = off + 8 := by rw [Nat.add_eq]; omega
+        have hLk1 : t.get? (Nat.shiftRight off 3) = MlKemV5BufSim.lookupNat slots off := by rw [hT, hOff]
+        have hLk2 : t.get? (Nat.add (Nat.shiftRight off 3) 1) = MlKemV5BufSim.lookupNat slots (off + 8) := by rw [hT, hOff8]
+        rw [hLk1, hLk2] at hStep
+        cases hL1 : MlKemV5BufSim.lookupNat slots off with
+        | none => rw [hL1] at hStep; cases hStep
+        | some lo =>
+            rw [hL1] at hStep
+            cases hL2 : MlKemV5BufSim.lookupNat slots (off + 8) with
+            | none => rw [hL2] at hStep; cases hStep
+            | some hi =>
+                rw [hL2] at hStep; cases hStep
+                exact ⟨.v128 lo hi :: env, slots, w0,
+                  by simp [stepSOpWith, hA, hC.1, hC.2, hL1, hL2],
+                  MlKemV5SymEngine.FastEnv.equiv_push hE (.v128 lo hi), hT, hW0, fun _ hp => Or.inl hp⟩
+  | store mw av vv =>
+      cases mw <;> try cases hStep
+      · dsimp only [stepSOpTrie] at hStep; rw [sFastGet_eq hE av, sFastGet_eq hE vv] at hStep
+        cases hA : sEnvGet env av <;> rw [hA] at hStep <;> try cases hStep
+        rename_i sw; cases sw <;> try cases hStep
+        cases hV : sEnvGet env vv <;> rw [hV] at hStep <;> try cases hStep
+        rename_i off w; dsimp only at hStep; split at hStep; swap; · cases hStep
+        rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land7_eq_mod8, Nat.add_eq] at hC
+        have hForce : MlKemV5RejKeccak.forceTrie (t.set (Nat.shiftRight off 3) (some w)) (fun t1 => some (fe, t1)) =
+            some (fe, t.set (Nat.shiftRight off 3) (some w)) := by cases t.set (Nat.shiftRight off 3) (some w) <;> rfl
+        rw [hForce] at hStep; cases hStep
+        refine ⟨env, sPut8 slots off w, sAddW8 w0 off,
+          by simp [stepSOpWith, hA, hV, hC.1.1, hC.1.2], hE,
+          slotTrieEquiv_sPut8 hT hC.1.1 w, ?_, ?_⟩
+        · intro x hx; dsimp only [sAddW8] at hx; split at hx
+          · exact hW0 x hx
+          · rcases List.mem_cons.mp hx with rfl | hx'; exact hC.2; exact hW0 x hx'
+        · intro p hp; simp only [sPut8, List.mem_cons, List.mem_filter] at hp
+          rcases hp with rfl | ⟨hp', _⟩; exact Or.inr hC.2; exact Or.inl hp'
+      · dsimp only [stepSOpTrie] at hStep; rw [sFastGet_eq hE av, sFastGet_eq hE vv] at hStep
+        cases hA : sEnvGet env av <;> rw [hA] at hStep <;> try cases hStep
+        rename_i sw; cases sw <;> try cases hStep
+        cases hV : sEnvGet env vv <;> rw [hV] at hStep <;> try cases hStep
+        rename_i off lo hi; dsimp only at hStep; split at hStep; swap; · cases hStep
+        rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land7_eq_mod8, Nat.add_eq] at hC
+        set k := Nat.shiftRight off 3
+        have hForce : MlKemV5RejKeccak.forceTrie ((t.set k (some lo)).set (Nat.add k 1) (some hi)) (fun t1 => some (fe, t1)) =
+            some (fe, (t.set k (some lo)).set (Nat.add k 1) (some hi)) := by
+          cases (t.set k (some lo)).set (Nat.add k 1) (some hi) <;> rfl
+        rw [hForce] at hStep; cases hStep
+        have hT1 := slotTrieEquiv_sPut8 hT hC.1.1.1 lo
+        have hT2 := slotTrieEquiv_sPut8 hT1 (by omega : (off + 8) % 8 = 0) hi
+        have hShr : Nat.shiftRight (off + 8) 3 = Nat.add k 1 := by dsimp only [k]; rw [nat_shr3_eq_div8, nat_shr3_eq_div8, Nat.add_eq]; omega
+        rw [hShr] at hT2
+        refine ⟨env, sPut8 (sPut8 slots off lo) (off + 8) hi, sAddW8 (sAddW8 w0 off) (off + 8),
+          by simp [stepSOpWith, hA, hV, hC.1.1.1, hC.1.1.2], hE, hT2, ?_, ?_⟩
+        · intro x hx
+          have h1 : ∀ y ∈ sAddW8 w0 off, wPred y = true := fun y hy => by
+            dsimp only [sAddW8] at hy; split at hy; exact hW0 y hy
+            rcases List.mem_cons.mp hy with rfl | hy'; exact hC.1.2; exact hW0 y hy'
+          rw [sAddW8] at hx; split at hx
+          · exact h1 x hx
+          · rcases List.mem_cons.mp hx with rfl | hx'; exact hC.2; exact h1 x hx'
+        · intro p hp; simp only [sPut8, List.mem_cons, List.mem_filter] at hp
+          rcases hp with rfl | ⟨⟨rfl | ⟨hp', _⟩, _⟩⟩
+          · exact Or.inr hC.2
+          · exact Or.inr hC.1.2
+          · exact Or.inl hp'
+  | _ => cases hStep
 
-private def stepSOpsWithFast (allowUnk : Bool) : List Op → List SVal → List (Nat × SWord) → List Nat →
-    Option (List SVal × List (Nat × SWord) × List Nat)
-  | [], env, slots, w => some (env, slots, w)
-  | op :: rest, env, slots, w =>
-    match stepSOpWithFast allowUnk op env slots w with
-    | none => none
-    | some (e', s', w') => stepSOpsWithFast allowUnk rest e' s' w'
+private def stepSOpsTrie (wPred : Nat → Bool) :
+    List Op → MlKemV5SymEngine.FastEnv SVal → MlKemV5SymEngine.NatTrie SWord →
+    Option (MlKemV5SymEngine.FastEnv SVal × MlKemV5SymEngine.NatTrie SWord)
+  | [], fe, t => some (fe, t)
+  | op :: rest, fe, t =>
+      match stepSOpTrie wPred op fe t with
+      | none => none
+      | some (fe', t') => stepSOpsTrie wPred rest fe' t'
 
-private theorem stepSOpsWithFast_eq (allowUnk : Bool) : ∀ ops env slots w,
-    stepSOpsWithFast allowUnk ops env slots w = stepSOpsWith allowUnk ops env slots w
-  | [], _, _, _ => rfl
-  | op :: rest, env, slots, w => by
-      dsimp only [stepSOpsWithFast, stepSOpsWith]; rw [stepSOpWithFast_eq]
-      cases stepSOpWith allowUnk op env slots w with
-      | none => rfl
-      | some r => exact stepSOpsWithFast_eq allowUnk rest r.1 r.2.1 r.2.2
+private theorem stepSOpsTrie_sound {wPred : Nat → Bool} :
+    ∀ (ops : List Op) {fe fe' : MlKemV5SymEngine.FastEnv SVal} {env : List SVal}
+      {t t' : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)} {w0 : List Nat},
+      fe.Equiv env → SlotTrieEquiv t slots → (∀ x ∈ w0, wPred x = true) →
+      stepSOpsTrie wPred ops fe t = some (fe', t') →
+      ∃ env' slots' w',
+        stepSOps ops env slots w0 = some (env', slots', w') ∧
+        fe'.Equiv env' ∧ SlotTrieEquiv t' slots' ∧
+        (∀ x ∈ w', wPred x = true) ∧
+        (∀ p ∈ slots', p ∈ slots ∨ wPred p.1 = true)
+  | [], fe, fe', env, t, t', slots, w0, hE, hT, hW0, hStep => by
+      cases hStep; exact ⟨env, slots, w0, rfl, hE, hT, hW0, fun _ hp => Or.inl hp⟩
+  | op :: rest, fe, fe', env, t, t', slots, w0, hE, hT, hW0, hStep => by
+      dsimp only [stepSOpsTrie] at hStep
+      cases h1 : stepSOpTrie wPred op fe t with
+      | none => rw [h1] at hStep; cases hStep
+      | some r1 =>
+          rcases r1 with ⟨fe1, t1⟩; rw [h1] at hStep
+          obtain ⟨env1, slots1, w1, hS1, hE1, hT1, hW1, hMem1⟩ := stepSOpTrie_sound hE hT hW0 h1
+          obtain ⟨env', slots', w', hS2, hE', hT', hW', hMem2⟩ := stepSOpsTrie_sound rest hE1 hT1 hW1 hStep
+          refine ⟨env', slots', w', ?_, hE', hT', hW', fun p hp => ?_⟩
+          · dsimp only [stepSOps, stepSOpsWith]; rw [hS1]; exact hS2
+          · rcases hMem2 p hp with hp1 | hpW
+            · exact hMem1 p hp1
+            · exact Or.inr hpW
 
-private def runShuffleBlocksFast (fn : V4Fn) : List BlockId → BlockId → List SVal →
-    List (Nat × SWord) → List Nat →
-    Option (BlockId × List SVal × List (Nat × SWord) × List Nat)
-  | [], b, args, slots, w => some (b, args, slots, w)
-  | b0 :: bs, b, args, slots, w =>
-    if !Nat.beq b0 b then none
-    else match fn.blocks[b0]? with
-    | none => none
-    | some blk =>
-      match blk.term, stepSOpsWithFast false blk.ops args.reverse slots w with
-      | .br nb idxs, some (e', s', w') =>
-        runShuffleBlocksFast fn bs nb (idxs.map (sEnvGetFast e')) s' w'
-      | _, _ => none
+private def runShuffleBlocksTrie (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) :
+    List BlockId → BlockId → List SVal → MlKemV5SymEngine.NatTrie SWord →
+    Option (BlockId × List SVal × MlKemV5SymEngine.NatTrie SWord)
+  | [], b, args, t => some (b, args, t)
+  | b0 :: bs, b, args, t =>
+      if !Nat.beq b0 b then none
+      else match blkTree.get? b0 with
+      | none => none
+      | some blk =>
+          match blk.term, stepSOpsTrie disjointPhase1A8Fast blk.ops (MlKemV5SymEngine.FastEnv.ofArgs args) t with
+          | .br nb idxs, some (fe', t') =>
+              runShuffleBlocksTrie blkTree bs nb (idxs.map (sFastGet fe')) t'
+          | _, _ => none
 
-private theorem runShuffleBlocksFast_eq (fn : V4Fn) : ∀ bs b args slots w,
-    runShuffleBlocksFast fn bs b args slots w = runShuffleBlocks fn bs b args slots w
-  | [], _, _, _, _ => rfl
-  | b0 :: bs, b, args, slots, w => by
-      dsimp only [runShuffleBlocksFast, runShuffleBlocks]
-      have hB : (!Nat.beq b0 b) = (b0 != b) := rfl
-      rw [hB]; split
-      · rfl
-      · cases fn.blocks[b0]? with
-        | none => rfl
-        | some blk =>
-          dsimp only [stepSOps]; rw [stepSOpsWithFast_eq]
-          cases blk.term <;> try rfl
+private theorem runShuffleBlocksTrie_sound (fn : V4Fn) :
+    ∀ (bs : List BlockId) {b b' : BlockId} {args args' : List SVal}
+      {t t' : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)} {w0 : List Nat},
+      SlotTrieEquiv t slots → (∀ x ∈ w0, disjointPhase1A8 x = true) →
+      runShuffleBlocksTrie (MlKemV5SymEngine.idxTreeOfList fn.blocks) bs b args t = some (b', args', t') →
+      ∃ slots' w',
+        runShuffleBlocks fn bs b args slots w0 = some (b', args', slots', w') ∧
+        SlotTrieEquiv t' slots' ∧ (∀ x ∈ w', disjointPhase1A8 x = true)
+  | [], _, _, _, _, _, _, slots, w0, hT, hW0, hR => by
+      cases hR; exact ⟨slots, w0, rfl, hT, hW0⟩
+  | b0 :: bs, b, b', args, args', t, t', slots, w0, hT, hW0, hR => by
+      dsimp only [runShuffleBlocksTrie] at hR
+      split at hR; · cases hR
+      rename_i hNe; have hEqB : b0 = b := by
+        cases hb : Nat.beq b0 b
+        · rw [hb] at hNe; cases hNe rfl
+        · exact Nat.beq_eq.mp hb
+      subst hEqB
+      rw [MlKemV5SymEngine.get?_idxTreeOfList] at hR
+      cases hBlk : fn.blocks[b0]? with
+      | none => rw [hBlk] at hR; cases hR
+      | some blk =>
+          rw [hBlk] at hR; dsimp only at hR
+          cases hTerm : blk.term <;> rw [hTerm] at hR <;> try cases hR
           rename_i nb idxs
-          cases stepSOpsWith false blk.ops args.reverse slots w with
-          | none => rfl
-          | some r =>
-            dsimp only
-            have hM : idxs.map (sEnvGetFast r.1) = idxs.map (sEnvGet r.1) :=
-              List.map_congr_left fun v _ => sEnvGetFast_eq r.1 v
-            rw [hM]; exact runShuffleBlocksFast_eq fn bs nb _ r.2.1 r.2.2
+          cases hOps : stepSOpsTrie disjointPhase1A8Fast blk.ops (MlKemV5SymEngine.FastEnv.ofArgs args) t with
+          | none => rw [hOps] at hR; cases hR
+          | some r1 =>
+              rcases r1 with ⟨fe1, t1⟩; rw [hOps] at hR; dsimp only at hR
+              have hW0' : ∀ x ∈ w0, disjointPhase1A8Fast x = true := fun x hx => by rw [disjointPhase1A8Fast_eq]; exact hW0 x hx
+              obtain ⟨env1, slots1, w1, hS1, hE1, hT1, hW1, _⟩ :=
+                stepSOpsTrie_sound blk.ops (MlKemV5SymEngine.FastEnv.equiv_ofArgs args) hT hW0' hOps
+              have hW1' : ∀ x ∈ w1, disjointPhase1A8 x = true := fun x hx => by rw [← disjointPhase1A8Fast_eq]; exact hW1 x hx
+              have hMap : idxs.map (sFastGet fe1) = idxs.map (sEnvGet env1) :=
+                List.map_congr_left fun v _ => sFastGet_eq hE1 v
+              rw [hMap] at hR
+              obtain ⟨slots', w', hRun2, hT', hW'⟩ := runShuffleBlocksTrie_sound fn bs hT1 hW1' hR
+              refine ⟨slots', w', ?_, hT', hW'⟩
+              dsimp only [runShuffleBlocks]
+              simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hBlk, hTerm, hS1]
+              exact hRun2
 
 private def checkKeccakInArgFast (inLane0 inLane1 : Nat → SWord) (i : Nat)
     (ks : KeccakNeonPermute.KParamDesc) (sv : SVal) : Bool :=
@@ -3664,18 +3837,18 @@ private theorem checkKeccakInArgFast_eq (inLane0 inLane1 : Nat → SWord) (i : N
   cases ks with
   | rcOff | rcBase | abOff _ => simp [checkKeccakInArgFast, checkKeccakInArg, sValBeq_eq_beq]
   | lane j =>
-    dsimp only [checkKeccakInArgFast, checkKeccakInArg]
-    rw [sValBeq_eq_beq]
-    exact Bool.eq_iff_iff.mpr (by simp [Nat.blt_eq])
+      dsimp only [checkKeccakInArgFast, checkKeccakInArg]
+      rw [sValBeq_eq_beq]
+      exact Bool.eq_iff_iff.mpr (by simp [Nat.blt_eq])
   | pass k =>
-    dsimp only [checkKeccakInArgFast, checkKeccakInArg]
-    exact Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq])
+      dsimp only [checkKeccakInArgFast, checkKeccakInArg]
+      exact Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq])
 
 private def checkKeccakInArgsFast (inLane0 inLane1 : Nat → SWord) :
     Nat → List KeccakNeonPermute.KParamDesc → List SVal → Bool
   | _, [], [] => true
   | i, ks :: krs, sv :: svs =>
-    checkKeccakInArgFast inLane0 inLane1 i ks sv && checkKeccakInArgsFast inLane0 inLane1 (i + 1) krs svs
+      checkKeccakInArgFast inLane0 inLane1 i ks sv && checkKeccakInArgsFast inLane0 inLane1 (i + 1) krs svs
   | _, _, _ => false
 
 private theorem checkKeccakInArgsFast_eq (inLane0 inLane1 : Nat → SWord) : ∀ i kss svs,
@@ -3685,447 +3858,348 @@ private theorem checkKeccakInArgsFast_eq (inLane0 inLane1 : Nat → SWord) : ∀
       dsimp only [checkKeccakInArgsFast, checkKeccakInArgs]
       rw [checkKeccakInArgFast_eq, checkKeccakInArgsFast_eq]
 
-private def applyKeccakOutSlotsFast (st0' st1' : Nat) :
-    List (Nat × Nat) → List (Nat × SWord) → List (Nat × SWord)
-  | [], acc => acc
-  | p :: rest, acc =>
-    applyKeccakOutSlotsFast st0' st1' rest (sPut8Fast (sPut8Fast acc p.1 (.lane st0' p.2)) (p.1 + 8) (.lane st1' p.2))
-
-private theorem applyKeccakOutSlotsFast_eq (st0' st1' : Nat) : ∀ outSlots acc,
-    applyKeccakOutSlotsFast st0' st1' outSlots acc =
-      outSlots.foldl (fun acc p => sPut8 (sPut8 acc p.1 (.lane st0' p.2)) (p.1 + 8) (.lane st1' p.2)) acc
-  | [], _ => rfl
-  | p :: rest, acc => by
-      dsimp only [applyKeccakOutSlotsFast, List.foldl]
-      rw [sPut8Fast_eq, sPut8Fast_eq]
-      exact applyKeccakOutSlotsFast_eq st0' st1' rest _
-
-private def applyKeccakStepFast (sp : KeccakLoopSpec) (inLane0 inLane1 : Nat → SWord)
-    (st0' st1' : Nat) (inArgs : List SVal) (slots : List (Nat × SWord)) :
-    Option (List SVal × List (Nat × SWord)) :=
+private def applyKeccakStepTrie (sp : KeccakLoopSpec) (inLane0 inLane1 : Nat → SWord)
+    (st0' st1' : Nat) (inArgs : List SVal) (t : MlKemV5SymEngine.NatTrie SWord) :
+    Option (List SVal × MlKemV5SymEngine.NatTrie SWord) :=
   if !checkKeccakInArgsFast inLane0 inLane1 0 sp.inArgs inArgs then none
   else if !sp.inSlots.all (fun p =>
-      Nat.beq (p.1 % 16) 0 && Nat.ble (p.1 + 16) 29968 && Nat.blt p.2 25 &&
-      optSWordBeq (MlKemV5BufSim.lookupNat slots p.1) (some (inLane0 p.2)) &&
-      optSWordBeq (MlKemV5BufSim.lookupNat slots (p.1 + 8)) (some (inLane1 p.2))) then none
-  else if !sp.outSlots.all (fun p => Nat.beq (p.1 % 16) 0 && Nat.ble (p.1 + 16) 29968 && Nat.blt p.2 25) then none
+      Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25 &&
+      let k := Nat.shiftRight p.1 3
+      optSWordBeq (t.get? k) (some (inLane0 p.2)) &&
+      optSWordBeq (t.get? (Nat.add k 1)) (some (inLane1 p.2))) then none
+  else if !sp.outSlots.all (fun p => Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25) then none
   else
     match sp.exitArgs.mapM (mapKeccakExitArg inArgs st0' st1') with
     | none => none
     | some outArgs =>
-      let kept := slots.filter fun p => !sp.written.any fun w => Nat.ble w p.1 && Nat.blt p.1 (w + 16)
-      some (outArgs, applyKeccakOutSlotsFast st0' st1' sp.outSlots kept)
+        MlKemV5RejKeccak.forceTrie (slotTriePutOutSlots st0' st1' (slotTrieClear16s t sp.written) sp.outSlots) fun t' =>
+          some (outArgs, t')
 
-private theorem applyKeccakStepFast_eq (sp : KeccakLoopSpec) (inLane0 inLane1 : Nat → SWord)
-    (st0' st1' : Nat) (inArgs : List SVal) (slots : List (Nat × SWord)) :
-    applyKeccakStepFast sp inLane0 inLane1 st0' st1' inArgs slots =
-      applyKeccakStep sp inLane0 inLane1 st0' st1' inArgs slots := by
-  unfold applyKeccakStepFast applyKeccakStep
-  rw [checkKeccakInArgsFast_eq]
-  have hIn : (fun p : Nat × Nat =>
-      Nat.beq (p.1 % 16) 0 && Nat.ble (p.1 + 16) 29968 && Nat.blt p.2 25 &&
-      optSWordBeq (MlKemV5BufSim.lookupNat slots p.1) (some (inLane0 p.2)) &&
-      optSWordBeq (MlKemV5BufSim.lookupNat slots (p.1 + 8)) (some (inLane1 p.2))) =
-      (fun p : Nat × Nat =>
+private theorem applyKeccakStepTrie_sound {sp : KeccakLoopSpec} {inLane0 inLane1 : Nat → SWord}
+    {st0' st1' : Nat} {inArgs outArgs : List SVal}
+    {t t' : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) (hWr16 : ∀ w ∈ sp.written, w % 16 = 0)
+    (hStep : applyKeccakStepTrie sp inLane0 inLane1 st0' st1' inArgs t = some (outArgs, t')) :
+    ∃ slots', applyKeccakStep sp inLane0 inLane1 st0' st1' inArgs slots = some (outArgs, slots') ∧
+      SlotTrieEquiv t' slots' := by
+  dsimp only [applyKeccakStepTrie] at hStep
+  split at hStep; · cases hStep
+  rename_i hInA
+  have hInA' : checkKeccakInArgs inLane0 inLane1 0 sp.inArgs inArgs = true := by
+    rw [← checkKeccakInArgsFast_eq]; cases h : checkKeccakInArgsFast inLane0 inLane1 0 sp.inArgs inArgs
+    · exact False.elim (hInA (by simp [h]))
+    · rfl
+  split at hStep; · cases hStep
+  rename_i hInS
+  have hAll : (sp.inSlots.all fun p =>
+      Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25 &&
+      (optSWordBeq (t.get? (Nat.shiftRight p.1 3)) (some (inLane0 p.2)) &&
+       optSWordBeq (t.get? (Nat.add (Nat.shiftRight p.1 3) 1)) (some (inLane1 p.2)))) = true := by
+    cases h : (sp.inSlots.all fun p =>
+      Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25 &&
+      (optSWordBeq (t.get? (Nat.shiftRight p.1 3)) (some (inLane0 p.2)) &&
+       optSWordBeq (t.get? (Nat.add (Nat.shiftRight p.1 3) 1)) (some (inLane1 p.2))))
+    · exact False.elim (hInS (by rw [h]; rfl))
+    · rfl
+  have hInS' : sp.inSlots.all (fun p =>
       p.1 % 16 == 0 && decide (p.1 + 16 ≤ 29968) && decide (p.2 < 25) &&
       (MlKemV5BufSim.lookupNat slots p.1 == some (inLane0 p.2)) &&
-      (MlKemV5BufSim.lookupNat slots (p.1 + 8) == some (inLane1 p.2))) := by
-    funext p; exact Bool.eq_iff_iff.mpr (by simp [optSWordBeq_eq_beq, Nat.beq_eq, Nat.ble_eq, Nat.blt_eq])
-  have hOut : (fun p : Nat × Nat => Nat.beq (p.1 % 16) 0 && Nat.ble (p.1 + 16) 29968 && Nat.blt p.2 25) =
-      (fun p : Nat × Nat => p.1 % 16 == 0 && decide (p.1 + 16 ≤ 29968) && decide (p.2 < 25)) := by
-    funext p; exact Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq, Nat.blt_eq])
-  have hWr : (fun p : Nat × SWord => !sp.written.any fun w => Nat.ble w p.1 && Nat.blt p.1 (w + 16)) =
-      (fun p : Nat × SWord => !sp.written.any fun w => decide (w ≤ p.1) && decide (p.1 < w + 16)) :=
-    funext fun p => congrArg Bool.not (congrArg (List.any sp.written)
-      (funext fun w => Bool.eq_iff_iff.mpr (by simp [Nat.ble_eq, Nat.blt_eq])))
-  rw [hIn, hOut]
-  split; · rfl
-  split; · rfl
-  split; · rfl
-  cases sp.exitArgs.mapM (mapKeccakExitArg inArgs st0' st1') with
-  | none => rfl
-  | some outArgs =>
-      dsimp only; rw [applyKeccakOutSlotsFast_eq, hWr]
+      (MlKemV5BufSim.lookupNat slots (p.1 + 8) == some (inLane1 p.2))) = true := by
+    refine List.all_eq_true.mpr fun p hp => ?_
+    have hP := List.all_eq_true.mp hAll p hp
+    simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, Nat.blt_eq, nat_land15_eq_mod16, Nat.add_eq, optSWordBeq_eq_beq, beq_iff_eq, decide_eq_true_eq] at hP ⊢
+    rcases hP with ⟨⟨⟨hM16, hBnd⟩, hLt⟩, ⟨hL0, hL1⟩⟩
+    have hO0 : 8 * Nat.shiftRight p.1 3 = p.1 := by rw [nat_shr3_eq_div8]; omega
+    have hO1 : 8 * (Nat.shiftRight p.1 3 + 1) = p.1 + 8 := by omega
+    rw [hEq, hO0] at hL0; rw [hEq, hO1] at hL1
+    exact ⟨⟨⟨⟨hM16, hBnd⟩, hLt⟩, hL0⟩, hL1⟩
+  split at hStep; · cases hStep
+  rename_i hOutS
+  have hOutAll : (sp.outSlots.all fun p =>
+      Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25) = true := by
+    cases h : (sp.outSlots.all fun p =>
+      Nat.beq (Nat.land p.1 15) 0 && Nat.ble (Nat.add p.1 16) 29968 && Nat.blt p.2 25)
+    · exact False.elim (hOutS (by rw [h]; rfl))
+    · rfl
+  have hOutS' : sp.outSlots.all (fun p => p.1 % 16 == 0 && decide (p.1 + 16 ≤ 29968) && decide (p.2 < 25)) = true := by
+    refine List.all_eq_true.mpr fun p hp => ?_
+    have hP := List.all_eq_true.mp hOutAll p hp
+    simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, Nat.blt_eq, nat_land15_eq_mod16, Nat.add_eq, beq_iff_eq, decide_eq_true_eq] at hP ⊢
+    exact hP
+  have hOutMod8 : ∀ p ∈ sp.outSlots, p.1 % 8 = 0 := fun p hp => by
+    have hP := List.all_eq_true.mp hOutAll p hp
+    simp only [Bool.and_eq_true, Nat.beq_eq, nat_land15_eq_mod16] at hP; omega
+  cases hEx : sp.exitArgs.mapM (mapKeccakExitArg inArgs st0' st1') with
+  | none => rw [hEx] at hStep; cases hStep
+  | some oa =>
+      rw [hEx] at hStep; dsimp only at hStep
+      have hForce : MlKemV5RejKeccak.forceTrie (slotTriePutOutSlots st0' st1' (slotTrieClear16s t sp.written) sp.outSlots)
+          (fun t1 => some (oa, t1)) = some (oa, slotTriePutOutSlots st0' st1' (slotTrieClear16s t sp.written) sp.outSlots) := by
+        cases slotTriePutOutSlots st0' st1' (slotTrieClear16s t sp.written) sp.outSlots <;> rfl
+      rw [hForce] at hStep; cases hStep
+      refine ⟨_, ?_, slotTrieEquiv_outSlots st0' st1' sp.outSlots _ _ (slotTrieEquiv_clear16s hEq hWr16) hOutMod8⟩
+      unfold applyKeccakStep
+      simp only [hInA', Bool.not_true, Bool.false_eq_true, ↓reduceIte, hInS', hOutS', hEx]
 
-private def runSqueezeStagesFast (fn : V4Fn) : List SqueezeStage → BlockId → List SVal → List (Nat × SWord) →
-    Option (BlockId × List SVal × List (Nat × SWord))
-  | [], b, args, slots => some (b, args, slots)
-  | .shuffle bs :: rest, b, args, slots =>
-    match runShuffleBlocksFast fn bs b args slots [] with
-    | some (b', args', slots', w) =>
-      if w.all disjointPhase1A8 then runSqueezeStagesFast fn rest b' args' slots' else none
-    | none => none
-  | .keccak sp in0 in1 o0 o1 :: rest, b, args, slots =>
-    if Nat.beq b sp.b0 && sp.written.all (fun w => Nat.beq (w % 16) 0 && Nat.ble 464 w) then
-      match applyKeccakStepFast sp in0 in1 o0 o1 args slots with
-      | some (args', slots') => runSqueezeStagesFast fn rest sp.bExit args' slots'
+private def runSqueezeStagesTrie (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) :
+    List SqueezeStage → BlockId → List SVal → MlKemV5SymEngine.NatTrie SWord →
+    Option (BlockId × List SVal × MlKemV5SymEngine.NatTrie SWord)
+  | [], b, args, t => some (b, args, t)
+  | .shuffle bs :: rest, b, args, t =>
+      match runShuffleBlocksTrie blkTree bs b args t with
+      | some (b', args', t') => runSqueezeStagesTrie blkTree rest b' args' t'
       | none => none
-    else none
+  | .keccak sp in0 in1 o0 o1 :: rest, b, args, t =>
+      if Nat.beq b sp.b0 && sp.written.all (fun w => Nat.beq (Nat.land w 15) 0 && Nat.ble 464 w) then
+        match applyKeccakStepTrie sp in0 in1 o0 o1 args t with
+        | some (args', t') => runSqueezeStagesTrie blkTree rest sp.bExit args' t'
+        | none => none
+      else none
 
-private theorem runSqueezeStagesFast_eq (fn : V4Fn) : ∀ stages b args slots,
-    runSqueezeStagesFast fn stages b args slots = runSqueezeStages fn stages b args slots
-  | [], _, _, _ => rfl
-  | .shuffle bs :: rest, b, args, slots => by
-      dsimp only [runSqueezeStagesFast, runSqueezeStages]
-      rw [runShuffleBlocksFast_eq]
-      cases runShuffleBlocks fn bs b args slots [] with
-      | none => rfl
-      | some r => dsimp only; split <;> [exact runSqueezeStagesFast_eq fn rest _ _ _; rfl]
-  | .keccak sp in0 in1 o0 o1 :: rest, b, args, slots => by
-      dsimp only [runSqueezeStagesFast, runSqueezeStages]
-      have hC : (Nat.beq b sp.b0 && sp.written.all (fun w => Nat.beq (w % 16) 0 && Nat.ble 464 w)) =
-          (b == sp.b0 && sp.written.all (fun w => w % 16 == 0 && decide (464 ≤ w))) :=
-        congrArg (Nat.beq b sp.b0 && ·) (congrArg (List.all sp.written)
-          (funext fun w => Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, Nat.ble_eq])))
-      rw [hC]; split
-      · rw [applyKeccakStepFast_eq]
-        cases applyKeccakStep sp in0 in1 o0 o1 args slots with
-        | none => rfl
-        | some r => exact runSqueezeStagesFast_eq fn rest _ _ _
-      · rfl
+private theorem runSqueezeStagesTrie_sound (fn : V4Fn) :
+    ∀ (stages : List SqueezeStage) {b b' : BlockId} {args args' : List SVal}
+      {t t' : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)},
+      SlotTrieEquiv t slots →
+      runSqueezeStagesTrie (MlKemV5SymEngine.idxTreeOfList fn.blocks) stages b args t = some (b', args', t') →
+      ∃ slots', runSqueezeStages fn stages b args slots = some (b', args', slots') ∧ SlotTrieEquiv t' slots'
+  | [], _, _, _, _, _, _, slots, hT, hR => by cases hR; exact ⟨slots, rfl, hT⟩
+  | .shuffle bs :: rest, b, b', args, args', t, t', slots, hT, hR => by
+      dsimp only [runSqueezeStagesTrie] at hR
+      cases hSh : runShuffleBlocksTrie (MlKemV5SymEngine.idxTreeOfList fn.blocks) bs b args t with
+      | none => rw [hSh] at hR; cases hR
+      | some r1 =>
+          rcases r1 with ⟨b1, a1, t1⟩; rw [hSh] at hR
+          obtain ⟨slots1, w1, hRun1, hT1, hW1⟩ := runShuffleBlocksTrie_sound fn bs (w0 := []) hT (fun _ h => by cases h) hSh
+          obtain ⟨slots', hRun2, hT'⟩ := runSqueezeStagesTrie_sound fn rest hT1 hR
+          refine ⟨slots', ?_, hT'⟩
+          dsimp only [runSqueezeStages]; rw [hRun1]; dsimp only
+          simp only [List.all_eq_true.mpr hW1, ↓reduceIte]; exact hRun2
+  | .keccak sp in0 in1 o0 o1 :: rest, b, b', args, args', t, t', slots, hT, hR => by
+      dsimp only [runSqueezeStagesTrie] at hR
+      split at hR; swap; · cases hR
+      rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq] at hC
+      rcases hC with ⟨rfl, hWrAll⟩
+      have hWr16 : ∀ w ∈ sp.written, w % 16 = 0 := fun w hw => by
+        have h := List.all_eq_true.mp hWrAll w hw; simp only [Bool.and_eq_true, Nat.beq_eq, nat_land15_eq_mod16] at h; exact h.1
+      have hWrC : sp.written.all (fun w => w % 16 == 0 && decide (464 ≤ w)) = true := by
+        refine List.all_eq_true.mpr fun w hw => ?_
+        have h := List.all_eq_true.mp hWrAll w hw
+        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_land15_eq_mod16, beq_iff_eq, decide_eq_true_eq] at h ⊢
+        exact h
+      cases hApp : applyKeccakStepTrie sp in0 in1 o0 o1 args t with
+      | none => rw [hApp] at hR; cases hR
+      | some r1 =>
+          rcases r1 with ⟨a1, t1⟩; rw [hApp] at hR
+          obtain ⟨slots1, hAppS, hT1⟩ := applyKeccakStepTrie_sound hT hWr16 hApp
+          obtain ⟨slots', hRun2, hT'⟩ := runSqueezeStagesTrie_sound fn rest hT1 hR
+          refine ⟨slots', ?_, hT'⟩
+          dsimp only [runSqueezeStages]; simp only [beq_self_eq_true, hWrC, Bool.and_true, ↓reduceIte, hAppS]
+          exact hRun2
 
-private def checkSqueezeOutSlotsFast (st0 st1 st2 : Nat) (l2 : List (Nat × Nat)) (slots : List (Nat × SWord)) : Bool :=
+private def checkSqueezeOutSlotsTrie (st0 st1 st2 : Nat) (l2 : List (Nat × Nat))
+    (t : MlKemV5SymEngine.NatTrie SWord) : Bool :=
   lanes01Slots.all (fun p =>
-    optSWordBeq (MlKemV5BufSim.lookupNat slots p.1) (some (.lane st0 p.2)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat slots (p.1 + 8)) (some (.lane st1 p.2))) &&
+    let k := Nat.shiftRight p.1 3
+    optSWordBeq (t.get? k) (some (.lane st0 p.2)) &&
+    optSWordBeq (t.get? (Nat.add k 1)) (some (.lane st1 p.2))) &&
   l2.all (fun p =>
-    optSWordBeq (MlKemV5BufSim.lookupNat slots p.1) (some (.lane st2 p.2)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat slots (p.1 + 8)) (some (.lane st2 p.2)))
+    let k := Nat.shiftRight p.1 3
+    optSWordBeq (t.get? k) (some (.lane st2 p.2)) &&
+    optSWordBeq (t.get? (Nat.add k 1)) (some (.lane st2 p.2)))
 
-private theorem checkSqueezeOutSlotsFast_eq (st0 st1 st2 : Nat) (l2 : List (Nat × Nat)) (slots : List (Nat × SWord)) :
-    checkSqueezeOutSlotsFast st0 st1 st2 l2 slots = checkSqueezeOutSlots st0 st1 st2 l2 slots := by
-  unfold checkSqueezeOutSlotsFast checkSqueezeOutSlots
-  congr 1 <;> (congr 1; funext p; simp [optSWordBeq_eq_beq])
+private theorem checkSqueezeOutSlotsTrie_sound {st0 st1 st2 : Nat} {l2 : List (Nat × Nat)}
+    {t : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) (hL2 : ∀ p ∈ l2, p.1 % 8 = 0)
+    (h : checkSqueezeOutSlotsTrie st0 st1 st2 l2 t = true) :
+    checkSqueezeOutSlots st0 st1 st2 l2 slots = true := by
+  have hL01 : ∀ p ∈ lanes01Slots, p.1 % 8 = 0 := by decide
+  simp only [checkSqueezeOutSlotsTrie, checkSqueezeOutSlots, Bool.and_eq_true] at h ⊢
+  refine ⟨List.all_eq_true.mpr fun p hp => ?_, List.all_eq_true.mpr fun p hp => ?_⟩
+  · have hP := List.all_eq_true.mp h.1 p hp
+    have hM := hL01 p hp
+    have hO0 : 8 * Nat.shiftRight p.1 3 = p.1 := by rw [nat_shr3_eq_div8]; omega
+    have hO1 : 8 * Nat.add (Nat.shiftRight p.1 3) 1 = p.1 + 8 := by rw [Nat.add_eq]; omega
+    simp only [Bool.and_eq_true, optSWordBeq_eq_beq] at hP ⊢
+    rw [hEq, hO0, hEq, hO1] at hP; exact hP
+  · have hP := List.all_eq_true.mp h.2 p hp
+    have hM := hL2 p hp
+    have hO0 : 8 * Nat.shiftRight p.1 3 = p.1 := by rw [nat_shr3_eq_div8]; omega
+    have hO1 : 8 * Nat.add (Nat.shiftRight p.1 3) 1 = p.1 + 8 := by rw [Nat.add_eq]; omega
+    simp only [Bool.and_eq_true, optSWordBeq_eq_beq] at hP ⊢
+    rw [hEq, hO0, hEq, hO1] at hP; exact hP
 
-private def checkInitShakeWordsFast (slots : List (Nat × SWord)) : Bool :=
+private def checkInitShakeWordsTrie (t : MlKemV5SymEngine.NatTrie SWord) : Bool :=
   (List.range 3).all fun r =>
     (List.range 3).all fun blk =>
       (List.range 21).all fun j =>
-        optSWordBeq (MlKemV5BufSim.lookupNat slots (10032 + 504 * r + 168 * blk + 8 * j))
-          (some (.lane (3 + 3 * blk + r) j))
+        optSWordBeq (t.get? (1254 + 63 * r + 21 * blk + j)) (some (.lane (3 + 3 * blk + r) j))
 
-private theorem checkInitShakeWordsFast_eq (slots : List (Nat × SWord)) :
-    checkInitShakeWordsFast slots = checkInitShakeWords slots := by
-  unfold checkInitShakeWordsFast checkInitShakeWords
-  congr 1; funext r; congr 1; funext blk; congr 1; funext j; exact optSWordBeq_eq_beq _ _
+private theorem checkInitShakeWordsTrie_sound {t : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) (h : checkInitShakeWordsTrie t = true) :
+    checkInitShakeWords slots = true := by
+  refine List.all_eq_true.mpr fun r hr => List.all_eq_true.mpr fun blk hb => List.all_eq_true.mpr fun j hj => ?_
+  have hP := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp h r hr) blk hb) j hj
+  rw [optSWordBeq_eq_beq, hEq, show 8 * (1254 + 63 * r + 21 * blk + j) = 10032 + 504 * r + 168 * blk + 8 * j by omega] at hP
+  exact hP
 
-private def checkExtraShakeWordsFast (slots : List (Nat × SWord)) : Bool :=
+private def checkExtraShakeWordsTrie (t : MlKemV5SymEngine.NatTrie SWord) : Bool :=
   (List.range 3).all fun r =>
     (List.range 21).all fun j =>
-      optSWordBeq (MlKemV5BufSim.lookupNat slots (27888 + 168 * r + 8 * j))
-        (some (.lane (3 + r) j))
+      optSWordBeq (t.get? (3486 + 21 * r + j)) (some (.lane (3 + r) j))
 
-private theorem checkExtraShakeWordsFast_eq (slots : List (Nat × SWord)) :
-    checkExtraShakeWordsFast slots = checkExtraShakeWords slots := by
-  unfold checkExtraShakeWordsFast checkExtraShakeWords
-  congr 1; funext r; congr 1; funext j; exact optSWordBeq_eq_beq _ _
+private theorem checkExtraShakeWordsTrie_sound {t : MlKemV5SymEngine.NatTrie SWord} {slots : List (Nat × SWord)}
+    (hEq : SlotTrieEquiv t slots) (h : checkExtraShakeWordsTrie t = true) :
+    checkExtraShakeWords slots = true := by
+  refine List.all_eq_true.mpr fun r hr => List.all_eq_true.mpr fun j hj => ?_
+  have hP := List.all_eq_true.mp (List.all_eq_true.mp h r hr) j hj
+  rw [optSWordBeq_eq_beq, hEq, show 8 * (3486 + 21 * r + j) = 27888 + 168 * r + 8 * j by omega] at hP
+  exact hP
 
-private def checkInitSqueezeFnFast (fn : V4Fn) : Bool :=
-  match fn.blocks[4]? with
+private def preB4Pred (w : Nat) : Bool :=
+  disjointPhase1A8Fast w && (Nat.ble (Nat.add w 8) 17424 || Nat.ble 19056 w)
+
+private def checkInitSqueezeFnTrie (fn : V4Fn) : Bool :=
+  let blkTree := MlKemV5SymEngine.idxTreeOfList fn.blocks
+  match blkTree.get? 4 with
   | some b4 =>
-    match b4.ops[17]?, b4.term with
-    | some (.call 0 1 [9, 5, 3]), .br 5 b5Idxs =>
-      match stepSOpsWithFast false (b4.ops.take 17) b4ArgsSym.reverse phase1AInitSlots [] with
-      | some (ePre, sPre, wPre) =>
-        sValBeq (sEnvGetFast ePre 9) (.w64 (.ptr 17424)) && sValBeq (sEnvGetFast ePre 5) (.w64 (.c64 0#64)) &&
-        sValBeq (sEnvGetFast ePre 3) (.w64 (.c64 0x660#64)) && wPre.all disjointPhase1A8 &&
-        sPre.all (fun p => Nat.ble (p.1 + 8) 17424 || Nat.ble 19056 p.1) &&
-        match stepSOpsWithFast false (b4.ops.drop 18) (.w64 (.ptr 17424) :: ePre) sPre [] with
-        | some (ePost, s5, wPost) =>
-          wPost.all disjointPhase1A8 &&
-            match runSqueezeStagesFast fn initSqueezeStages 5 (b5Idxs.map (sEnvGetFast ePost)) s5 with
-            | some (41, a41, s41) =>
-              sValListBeq a41 (b41ArgsSym 9 10 11) && checkInitShakeWordsFast s41 &&
-              checkSqueezeOutSlotsFast 9 10 11 lanes2NonArgSlots s41 &&
-              optSWordBeq (MlKemV5BufSim.lookupNat s41 29072) (some (.c64 0#64)) &&
-              optSWordBeq (MlKemV5BufSim.lookupNat s41 29080) (some (.c64 0#64)) &&
-              optSWordBeq (MlKemV5BufSim.lookupNat s41 29088) (some (.c64 0#64)) &&
-              optSWordBeq (MlKemV5BufSim.lookupNat s41 2112) (some (.lane 11 23)) &&
-              optSWordBeq (MlKemV5BufSim.lookupNat s41 2120) (some (.lane 11 23))
-            | _ => false
-        | none => false
-      | none => false
-    | _, _ => false
+      match b4.ops[17]?, b4.term with
+      | some (Op.call 0 1 [9, 5, 3]), Term.br 5 b5Idxs =>
+          match stepSOpsTrie preB4Pred (b4.ops.take 17) (MlKemV5SymEngine.FastEnv.ofArgs b4ArgsSym) (slotTrieOfList phase1AInitSlots) with
+          | some (ePre, tPre) =>
+              sValBeq (sFastGet ePre 9) (.w64 (.ptr 17424)) &&
+              sValBeq (sFastGet ePre 5) (.w64 (.c64 0#64)) &&
+              sValBeq (sFastGet ePre 3) (.w64 (.c64 0x660#64)) &&
+              match stepSOpsTrie disjointPhase1A8Fast (b4.ops.drop 18) (ePre.push (.w64 (.ptr 17424))) tPre with
+              | some (ePost, t5) =>
+                  match runSqueezeStagesTrie blkTree initSqueezeStages 5 (b5Idxs.map (sFastGet ePost)) t5 with
+                  | some (41, a41, t41) =>
+                      sValListBeq a41 (b41ArgsSym 9 10 11) && checkInitShakeWordsTrie t41 &&
+                      checkSqueezeOutSlotsTrie 9 10 11 lanes2NonArgSlots t41 &&
+                      optSWordBeq (t41.get? 3634) (some (.c64 0#64)) &&
+                      optSWordBeq (t41.get? 3635) (some (.c64 0#64)) &&
+                      optSWordBeq (t41.get? 3636) (some (.c64 0#64)) &&
+                      optSWordBeq (t41.get? 264) (some (.lane 11 23)) &&
+                      optSWordBeq (t41.get? 265) (some (.lane 11 23))
+                  | _ => false
+              | none => false
+          | none => false
+      | _, _ => false
   | none => false
 
-private theorem checkInitSqueezeFnFast_eq (fn : V4Fn) : checkInitSqueezeFnFast fn = checkInitSqueezeFn fn := by
-  unfold checkInitSqueezeFnFast checkInitSqueezeFn
-  cases fn.blocks[4]? with | none => rfl | some b4 =>
-  dsimp only [stepSOps]
-  split
-  · rename_i b5Idxs _ _
-    rw [stepSOpsWithFast_eq]
-    cases stepSOpsWith false (b4.ops.take 17) b4ArgsSym.reverse phase1AInitSlots [] with
-    | none => rfl
-    | some rPre =>
-      rcases rPre with ⟨ePre, sPre, wPre⟩; dsimp only
-      rw [sEnvGetFast_eq, sEnvGetFast_eq, sEnvGetFast_eq, sValBeq_eq_beq, sValBeq_eq_beq, sValBeq_eq_beq]
-      have hSP : (fun p : Nat × SWord => Nat.ble (p.1 + 8) 17424 || Nat.ble 19056 p.1) =
-          (fun p : Nat × SWord => decide (p.1 + 8 ≤ 17424) || decide (19056 ≤ p.1)) := by
-        funext p; exact Bool.eq_iff_iff.mpr (by simp [Nat.ble_eq])
-      rw [hSP, stepSOpsWithFast_eq]
-      cases stepSOpsWith false (b4.ops.drop 18) (.w64 (.ptr 17424) :: ePre) sPre [] with
-      | none => rfl
-      | some rPost =>
-        rcases rPost with ⟨ePost, s5, wPost⟩; dsimp only
-        rw [runSqueezeStagesFast_eq]
-        have hM : b5Idxs.map (sEnvGetFast ePost) = b5Idxs.map (sEnvGet ePost) :=
-          List.map_congr_left fun v _ => sEnvGetFast_eq ePost v
-        rw [hM]
-        cases runSqueezeStages fn initSqueezeStages 5 (b5Idxs.map (sEnvGet ePost)) s5 with
-        | none => rfl
-        | some rRun =>
-          rcases rRun with ⟨bidEnd, a41, s41⟩
-          by_cases hBid : bidEnd = 41
-          · subst hBid
-            simp only [sValListBeq_eq_beq, checkInitShakeWordsFast_eq, checkSqueezeOutSlotsFast_eq, optSWordBeq_eq_beq]
-          · split
-            · rename_i a' s' hEq; cases hEq; exact absurd rfl hBid
-            · rfl
-  · rfl
-
-private def checkExtraSqueezeFnFast (fn : V4Fn) : Bool :=
-  match runSqueezeStagesFast fn extraSqueezeStages 84 (b84ArgsSym 0 1 2) b84InitSlots with
-  | some (98, a98, s98) =>
-    sValListBeq a98 (b98ArgsSym 5) && checkExtraShakeWordsFast s98 &&
-    checkSqueezeOutSlotsFast 3 4 5 lanes2AtB98 s98 &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s98 29072) (some (.any 0)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s98 29080) (some (.any 1)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s98 29088) (some (.any 2))
-  | _ => false
-
-private theorem checkExtraSqueezeFnFast_eq (fn : V4Fn) : checkExtraSqueezeFnFast fn = checkExtraSqueezeFn fn := by
-  unfold checkExtraSqueezeFnFast checkExtraSqueezeFn
-  rw [runSqueezeStagesFast_eq]
-  cases runSqueezeStages fn extraSqueezeStages 84 (b84ArgsSym 0 1 2) b84InitSlots with
-  | none => rfl
-  | some r =>
-    rcases r with ⟨bidEnd, a98, s98⟩
-    by_cases hBid : bidEnd = 98
-    · subst hBid
-      simp only [sValListBeq_eq_beq, checkExtraShakeWordsFast_eq, checkSqueezeOutSlotsFast_eq, optSWordBeq_eq_beq]
-    · split
-      · rename_i a' s' hEq; cases hEq; exact absurd rfl hBid
-      · rfl
-
-private def sSlotsListBeq : List (Nat × SWord) → List (Nat × SWord) → Bool
-  | [], [] => true
-  | (k1, w1) :: r1, (k2, w2) :: r2 => Nat.beq k1 k2 && sWordBeq w1 w2 && sSlotsListBeq r1 r2
-  | _, _ => false
-
-private theorem sSlotsListBeq_eq : ∀ xs ys : List (Nat × SWord), sSlotsListBeq xs ys = true → xs = ys
-  | [], [], _ => rfl
-  | (k1, w1) :: r1, (k2, w2) :: r2, h => by
-      simp only [sSlotsListBeq, Bool.and_eq_true, Nat.beq_eq, sWordBeq_eq_beq, beq_iff_eq] at h
-      rcases h with ⟨⟨rfl, rfl⟩, hr⟩
-      rw [sSlotsListBeq_eq r1 r2 hr]
-
-private theorem runSqueezeStages_append (fn : V4Fn) : ∀ s1 s2 b a sl b1 a1 sl1,
-    runSqueezeStages fn s1 b a sl = some (b1, a1, sl1) →
-    runSqueezeStages fn (s1 ++ s2) b a sl = runSqueezeStages fn s2 b1 a1 sl1
-  | [], _, _, _, _, _, _, _, h => by cases h; rfl
-  | .shuffle bs :: rest, s2, b, a, sl, b1, a1, sl1, h => by
-      dsimp only [List.cons_append, runSqueezeStages] at h ⊢
-      cases hR : runShuffleBlocks fn bs b a sl [] with
-      | none => rw [hR] at h; cases h
-      | some r =>
-        rw [hR] at h; dsimp only at h ⊢
-        split at h
-        · rename_i hW; simp only [hW, ↓reduceIte]; exact runSqueezeStages_append fn rest s2 r.1 r.2.1 r.2.2.1 b1 a1 sl1 h
-        · cases h
-  | .keccak sp in0 in1 o0 o1 :: rest, s2, b, a, sl, b1, a1, sl1, h => by
-      dsimp only [List.cons_append, runSqueezeStages] at h ⊢
-      split at h
-      · rename_i hC; simp only [hC, ↓reduceIte]
-        cases hK : applyKeccakStep sp in0 in1 o0 o1 a sl with
-        | none => rw [hK] at h; cases h
-        | some r => rw [hK] at h; exact runSqueezeStages_append fn rest s2 sp.bExit r.1 r.2 b1 a1 sl1 h
-      · cases h
-
-private def checkStageChunkFast (fn : V4Fn) (st : List SqueezeStage)
-    (b0 : BlockId) (a0 : List SVal) (sl0 : List (Nat × SWord))
-    (b1 : BlockId) (a1 : List SVal) (sl1 : List (Nat × SWord)) : Bool :=
-  match runSqueezeStagesFast fn st b0 a0 sl0 with
-  | some (b', a', sl') => Nat.beq b' b1 && sValListBeq a' a1 && sSlotsListBeq sl' sl1
-  | none => false
-
-private theorem runSqueezeStages_of_chunk {fn : V4Fn} {st : List SqueezeStage}
-    {b0 b1 : BlockId} {a0 a1 : List SVal} {sl0 sl1 : List (Nat × SWord)}
-    (h : checkStageChunkFast fn st b0 a0 sl0 b1 a1 sl1 = true) :
-    runSqueezeStages fn st b0 a0 sl0 = some (b1, a1, sl1) := by
-  unfold checkStageChunkFast at h; rw [runSqueezeStagesFast_eq] at h
-  cases hR : runSqueezeStages fn st b0 a0 sl0 with
-  | none => rw [hR] at h; cases h
-  | some p =>
-    rcases p with ⟨b', a', sl'⟩; rw [hR] at h
-    simp only [Bool.and_eq_true, Nat.beq_eq, sValListBeq_eq_beq, beq_iff_eq] at h
-    rcases h with ⟨⟨rfl, rfl⟩, hSl⟩
-    rw [sSlotsListBeq_eq _ _ hSl]
-
-private def checkInitPreFast (fn : V4Fn) (a0 : List SVal) (sl0 : List (Nat × SWord)) : Bool :=
-  match fn.blocks[4]? with
-  | some b4 =>
-    match b4.ops[17]?, b4.term with
-    | some (.call 0 1 [9, 5, 3]), .br 5 b5Idxs =>
-      match stepSOpsWithFast false (b4.ops.take 17) b4ArgsSym.reverse phase1AInitSlots [] with
-      | some (ePre, sPre, wPre) =>
-        sValBeq (sEnvGetFast ePre 9) (.w64 (.ptr 17424)) && sValBeq (sEnvGetFast ePre 5) (.w64 (.c64 0#64)) &&
-        sValBeq (sEnvGetFast ePre 3) (.w64 (.c64 0x660#64)) && wPre.all disjointPhase1A8 &&
-        sPre.all (fun p => Nat.ble (p.1 + 8) 17424 || Nat.ble 19056 p.1) &&
-        match stepSOpsWithFast false (b4.ops.drop 18) (.w64 (.ptr 17424) :: ePre) sPre [] with
-        | some (ePost, s5, wPost) =>
-          wPost.all disjointPhase1A8 && sValListBeq (b5Idxs.map (sEnvGetFast ePost)) a0 && sSlotsListBeq s5 sl0
-        | none => false
-      | none => false
-    | _, _ => false
-  | none => false
-
-private def checkInitTailFast (fn : V4Fn) (st : List SqueezeStage)
-    (b0 : BlockId) (a0 : List SVal) (sl0 : List (Nat × SWord)) : Bool :=
-  match runSqueezeStagesFast fn st b0 a0 sl0 with
-  | some (41, a41, s41) =>
-    sValListBeq a41 (b41ArgsSym 9 10 11) && checkInitShakeWordsFast s41 &&
-    checkSqueezeOutSlotsFast 9 10 11 lanes2NonArgSlots s41 &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s41 29072) (some (.c64 0#64)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s41 29080) (some (.c64 0#64)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s41 29088) (some (.c64 0#64)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s41 2112) (some (.lane 11 23)) &&
-    optSWordBeq (MlKemV5BufSim.lookupNat s41 2120) (some (.lane 11 23))
-  | _ => false
-
-private theorem checkInitSqueezeFn_of_pre_and_tail (fn : V4Fn) (a0 : List SVal) (sl0 : List (Nat × SWord))
-    (hPre : checkInitPreFast fn a0 sl0 = true)
-    (hTail : checkInitTailFast fn initSqueezeStages 5 a0 sl0 = true) :
+private theorem checkInitSqueezeFn_of_trie {fn : V4Fn} (h : checkInitSqueezeFnTrie fn = true) :
     checkInitSqueezeFn fn = true := by
-  rw [← checkInitSqueezeFnFast_eq]
-  unfold checkInitPreFast at hPre; unfold checkInitSqueezeFnFast
-  cases hB4 : fn.blocks[4]? with | none => rw [hB4] at hPre; cases hPre | some b4 =>
-  rw [hB4] at hPre; dsimp only at hPre ⊢
-  revert hPre; split
-  · intro hPre
-    cases hS1 : stepSOpsWithFast false (b4.ops.take 17) b4ArgsSym.reverse phase1AInitSlots [] with
-    | none => rw [hS1] at hPre; cases hPre
-    | some rPre =>
-      rcases rPre with ⟨ePre, sPre, wPre⟩; rw [hS1] at hPre; dsimp only at hPre ⊢
-      simp only [Bool.and_eq_true] at hPre
-      rcases hPre with ⟨hCPre, hDrop⟩
-      cases hS2 : stepSOpsWithFast false (b4.ops.drop 18) (.w64 (.ptr 17424) :: ePre) sPre [] with
-      | none => rw [hS2] at hDrop; cases hDrop
-      | some rPost =>
-        rcases rPost with ⟨ePost, s5, wPost⟩; rw [hS2] at hDrop; dsimp only at hDrop ⊢
-        simp only [Bool.and_eq_true, sValListBeq_eq_beq, beq_iff_eq] at hDrop
-        rcases hDrop with ⟨⟨hWPost, hA0⟩, hSl0⟩
-        have hSlEq := sSlotsListBeq_eq _ _ hSl0
-        simp only [hCPre, Bool.true_and, hWPost, hA0, hSlEq]
-        exact hTail
-  · intro hPre; exact hPre
+  dsimp only [checkInitSqueezeFnTrie] at h
+  rw [MlKemV5SymEngine.get?_idxTreeOfList] at h
+  unfold checkInitSqueezeFn
+  cases hB4 : fn.blocks[4]? with
+  | none => rw [hB4] at h; cases h
+  | some b4 =>
+      rw [hB4] at h; dsimp only at h ⊢
+      split at h; swap; · cases h
+      rename_i b5Idxs _ _
+      cases hPre : stepSOpsTrie preB4Pred (b4.ops.take 17) (MlKemV5SymEngine.FastEnv.ofArgs b4ArgsSym) (slotTrieOfList phase1AInitSlots) with
+      | none => rw [hPre] at h; cases h
+      | some rPre =>
+          rcases rPre with ⟨ePre, tPre⟩; rw [hPre] at h; dsimp only at h
+          have hInitT : SlotTrieEquiv (slotTrieOfList phase1AInitSlots) phase1AInitSlots :=
+            slotTrieOfList_equiv phase1AInitSlots (by decide)
+          obtain ⟨envPre, sPre, wPre, hSPre, hEPre, hTPre, hWPre, hMemPre⟩ :=
+            stepSOpsTrie_sound (w0 := []) (b4.ops.take 17) (MlKemV5SymEngine.FastEnv.equiv_ofArgs b4ArgsSym) hInitT (fun _ hx => by cases hx) hPre
+          rw [hSPre]; dsimp only
+          simp only [Bool.and_eq_true] at h
+          rcases h with ⟨⟨⟨hE9, hE5⟩, hE3⟩, hDrop⟩
+          have hE9' : (sEnvGet envPre 9 == .w64 (.ptr 17424)) = true := by rw [← sFastGet_eq hEPre, ← sValBeq_eq_beq]; exact hE9
+          have hE5' : (sEnvGet envPre 5 == .w64 (.c64 0#64)) = true := by rw [← sFastGet_eq hEPre, ← sValBeq_eq_beq]; exact hE5
+          have hE3' : (sEnvGet envPre 3 == .w64 (.c64 0x660#64)) = true := by rw [← sFastGet_eq hEPre, ← sValBeq_eq_beq]; exact hE3
+          have hWPre' : wPre.all disjointPhase1A8 = true := List.all_eq_true.mpr fun x hx => by
+            have := hWPre x hx; simp only [preB4Pred, Bool.and_eq_true] at this; rw [← disjointPhase1A8Fast_eq]; exact this.1
+          have hSPreAll : sPre.all (fun p => decide (p.1 + 8 ≤ 17424) || decide (19056 ≤ p.1)) = true := by
+            have hInitAll : ∀ p ∈ phase1AInitSlots, (decide (p.1 + 8 ≤ 17424) || decide (19056 ≤ p.1)) = true := by decide
+            refine List.all_eq_true.mpr fun p hp => ?_
+            rcases hMemPre p hp with hOld | hNew
+            · exact hInitAll p hOld
+            · simp only [preB4Pred, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.add_eq, decide_eq_true_eq] at hNew ⊢
+              exact hNew.2
+          simp only [hE9', hE5', hE3', hWPre', hSPreAll, Bool.and_true, Bool.true_and]
+          cases hPost : stepSOpsTrie disjointPhase1A8Fast (b4.ops.drop 18) (ePre.push (.w64 (.ptr 17424))) tPre with
+          | none => rw [hPost] at hDrop; cases hDrop
+          | some rPost =>
+              rcases rPost with ⟨ePost, t5⟩; rw [hPost] at hDrop; dsimp only at hDrop
+              obtain ⟨envPost, s5, wPost, hSPost, hEPost, hT5, hWPost, _⟩ :=
+                stepSOpsTrie_sound (w0 := []) (b4.ops.drop 18) (MlKemV5SymEngine.FastEnv.equiv_push hEPre (.w64 (.ptr 17424))) hTPre (fun _ hx => by cases hx) hPost
+              rw [hSPost]; dsimp only
+              have hWPost' : wPost.all disjointPhase1A8 = true := List.all_eq_true.mpr fun x hx => by
+                rw [← disjointPhase1A8Fast_eq]; exact hWPost x hx
+              simp only [hWPost', Bool.true_and]
+              have hMap5 : b5Idxs.map (sFastGet ePost) = b5Idxs.map (sEnvGet envPost) :=
+                List.map_congr_left fun v _ => sFastGet_eq hEPost v
+              rw [hMap5] at hDrop
+              cases hRun : runSqueezeStagesTrie (MlKemV5SymEngine.idxTreeOfList fn.blocks) initSqueezeStages 5 (b5Idxs.map (sEnvGet envPost)) t5 with
+              | none => rw [hRun] at hDrop; cases hDrop
+              | some rRun =>
+                  rcases rRun with ⟨bidEnd, a41, t41⟩; rw [hRun] at hDrop
+                  if hBid : bidEnd = 41 then
+                    subst hBid
+                    obtain ⟨s41, hRunS, hT41⟩ := runSqueezeStagesTrie_sound fn initSqueezeStages hT5 hRun
+                    simp only [hRunS, Bool.and_eq_true] at hDrop ⊢
+                    rcases hDrop with ⟨⟨⟨⟨⟨⟨⟨hA41, hSh⟩, hSl⟩, hC0⟩, hC1⟩, hC2⟩, hL0⟩, hL1⟩
+                    refine ⟨⟨⟨⟨⟨⟨⟨?_, checkInitShakeWordsTrie_sound hT41 hSh⟩,
+                      checkSqueezeOutSlotsTrie_sound hT41 (by decide) hSl⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+                    · rw [← sValListBeq_eq_beq]; exact hA41
+                    · rw [← optSWordBeq_eq_beq, ← hT41 3634]; exact hC0
+                    · rw [← optSWordBeq_eq_beq, ← hT41 3635]; exact hC1
+                    · rw [← optSWordBeq_eq_beq, ← hT41 3636]; exact hC2
+                    · rw [← optSWordBeq_eq_beq, ← hT41 264]; exact hL0
+                    · rw [← optSWordBeq_eq_beq, ← hT41 265]; exact hL1
+                  else
+                    split at hDrop
+                    · rename_i a' s' hEq; cases hEq; exact absurd rfl hBid
+                    · cases hDrop
 
-private theorem checkInitTailFast_prepend {fn : V4Fn} {s1 s2 : List SqueezeStage}
-    {b0 b1 : BlockId} {a0 a1 : List SVal} {sl0 sl1 : List (Nat × SWord)}
-    (hChunk : checkStageChunkFast fn s1 b0 a0 sl0 b1 a1 sl1 = true)
-    (hTail : checkInitTailFast fn s2 b1 a1 sl1 = true) :
-    checkInitTailFast fn (s1 ++ s2) b0 a0 sl0 = true := by
-  unfold checkInitTailFast at hTail ⊢
-  rw [runSqueezeStagesFast_eq] at hTail ⊢
-  rw [runSqueezeStages_append fn s1 s2 b0 a0 sl0 b1 a1 sl1 (runSqueezeStages_of_chunk hChunk)]
-  exact hTail
+private def checkExtraSqueezeFnTrie (fn : V4Fn) : Bool :=
+  let blkTree := MlKemV5SymEngine.idxTreeOfList fn.blocks
+  match runSqueezeStagesTrie blkTree extraSqueezeStages 84 (b84ArgsSym 0 1 2) (slotTrieOfList b84InitSlots) with
+  | some (98, a98, t98) =>
+      sValListBeq a98 (b98ArgsSym 5) && checkExtraShakeWordsTrie t98 &&
+      checkSqueezeOutSlotsTrie 3 4 5 lanes2AtB98 t98 &&
+      optSWordBeq (t98.get? 3634) (some (.any 0)) &&
+      optSWordBeq (t98.get? 3635) (some (.any 1)) &&
+      optSWordBeq (t98.get? 3636) (some (.any 2))
+  | _ => false
 
-private def initSqA0 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 2) (.rhoW 2), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 0) (.rhoW 0), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 1) (.rhoW 1), .v128 (.c64 0#64) (.c64 0#64), .v128 (.fneg64 (.c64 0#64)) (.fneg64 (.c64 0#64)), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64)]
-private def initSqSl0 : List (Nat × SWord) := [(2216, .bsl (.cst16 6) (.insB0 (.c64 0#64) (.colVal)) (.cst16 4)), (2208, .bsl (.cst16 6) (.insB0 (.c64 0#64) (.colVal)) (.c64 8725857424048159#64)), (1656, .rhoW 3), (1648, .rhoW 3), (2232, .c64 0#64), (2224, .insB0 (.c64 0#64) (.colVal)), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA2 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.bsl (.cst16 7) (.c64 0#64) (.cst16 3)) (.bsl (.cst16 7) (.c64 0#64) (.cst16 3)), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 0) (.rhoW 0), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.fneg64 (.c64 0#64)) (.fneg64 (.c64 0#64)), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 2) (.rhoW 2), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 1) (.rhoW 1), .v128 (.c64 0#64) (.c64 0#64), .v128 (.c64 0#64) (.c64 0#64), .v128 (.rhoW 3) (.rhoW 3), .v128 (.c64 0#64) (.c64 0#64)]
-private def initSqSl2 : List (Nat × SWord) := [(2136, .lane 4 24), (2128, .lane 3 24), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (2232, .bsl (.cst16 6) (.insB0 (.c64 0#64) (.colVal)) (.cst16 2)), (2224, .bsl (.cst16 6) (.insB0 (.c64 0#64) (.colVal)) (.cst16 2)), (2200, .lane 4 23), (2192, .lane 3 23), (1672, .lane 4 19), (1664, .lane 3 19), (1880, .lane 4 22), (1872, .lane 3 22), (1256, .lane 4 21), (1248, .lane 3 21), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1528, .c64 0#64), (1520, .c64 0#64), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA4 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 3 10) (.lane 4 10), .v128 (.lane 3 13) (.lane 4 13), .v128 (.lane 3 18) (.lane 4 18), .v128 (.lane 3 11) (.lane 4 11), .v128 (.lane 3 6) (.lane 4 6), .v128 (.lane 3 14) (.lane 4 14), .v128 (.lane 3 7) (.lane 4 7), .v128 (.lane 3 9) (.lane 4 9), .v128 (.lane 3 20) (.lane 4 20), .v128 (.lane 3 22) (.lane 4 22), .v128 (.lane 3 24) (.lane 4 24), .v128 (.lane 3 21) (.lane 4 21), .v128 (.lane 3 16) (.lane 4 16), .v128 (.lane 3 17) (.lane 4 17), .v128 (.lane 3 12) (.lane 4 12), .v128 (.lane 3 15) (.lane 4 15), .v128 (.lane 3 1) (.lane 4 1), .v128 (.lane 3 2) (.lane 4 2), .v128 (.lane 3 19) (.lane 4 19), .v128 (.lane 3 23) (.lane 4 23), .v128 (.lane 3 5) (.lane 4 5), .v128 (.lane 3 3) (.lane 4 3), .v128 (.lane 3 0) (.lane 4 0)]
-private def initSqSl4 : List (Nat × SWord) := [(11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11368, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (1240, .lane 5 21), (1232, .lane 5 21), (1944, .lane 5 9), (1936, .lane 5 9), (1928, .lane 4 4), (1920, .lane 3 4), (2168, .lane 5 24), (2160, .lane 5 24), (1592, .lane 5 14), (1584, .lane 5 14), (1544, .lane 5 19), (1536, .lane 5 19), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (2120, .lane 5 23), (2112, .lane 5 23), (2024, .lane 5 22), (2016, .lane 5 22), (1576, .lane 5 8), (1568, .lane 5 8), (1560, .lane 5 13), (1552, .lane 5 13), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (1864, .lane 4 8), (1856, .lane 3 8), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1528, .lane 5 7), (1520, .lane 5 7), (1432, .lane 5 2), (1424, .lane 5 2), (1416, .lane 5 1), (1408, .lane 5 1), (2136, .lane 4 24), (2128, .lane 3 24), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (2200, .lane 4 23), (2192, .lane 3 23), (1672, .lane 4 19), (1664, .lane 3 19), (1880, .lane 4 22), (1872, .lane 3 22), (1256, .lane 4 21), (1248, .lane 3 21), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA6 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 6 10) (.lane 7 10), .v128 (.lane 6 8) (.lane 7 8), .v128 (.lane 6 13) (.lane 7 13), .v128 (.lane 6 15) (.lane 7 15), .v128 (.lane 6 20) (.lane 7 20), .v128 (.lane 6 14) (.lane 7 14), .v128 (.lane 6 4) (.lane 7 4), .v128 (.lane 6 22) (.lane 7 22), .v128 (.lane 6 24) (.lane 7 24), .v128 (.lane 6 9) (.lane 7 9), .v128 (.lane 6 21) (.lane 7 21), .v128 (.lane 6 16) (.lane 7 16), .v128 (.lane 6 11) (.lane 7 11), .v128 (.lane 6 18) (.lane 7 18), .v128 (.lane 6 17) (.lane 7 17), .v128 (.lane 6 12) (.lane 7 12), .v128 (.lane 6 6) (.lane 7 6), .v128 (.lane 6 19) (.lane 7 19), .v128 (.lane 6 23) (.lane 7 23), .v128 (.lane 6 5) (.lane 7 5), .v128 (.lane 6 3) (.lane 7 3), .v128 (.lane 6 0) (.lane 7 0)]
-private def initSqSl6 : List (Nat × SWord) := [(472, .lane 7 0), (464, .lane 6 0), (1832, .lane 7 1), (1824, .lane 6 1), (2040, .lane 7 2), (2032, .lane 6 2), (1896, .lane 7 7), (1888, .lane 6 7), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11368, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (1240, .lane 5 21), (1232, .lane 5 21), (1944, .lane 5 9), (1936, .lane 5 9), (2168, .lane 5 24), (2160, .lane 5 24), (1592, .lane 5 14), (1584, .lane 5 14), (1544, .lane 5 19), (1536, .lane 5 19), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (2120, .lane 5 23), (2112, .lane 5 23), (2024, .lane 5 22), (2016, .lane 5 22), (1576, .lane 5 8), (1568, .lane 5 8), (1560, .lane 5 13), (1552, .lane 5 13), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1528, .lane 5 7), (1520, .lane 5 7), (1432, .lane 5 2), (1424, .lane 5 2), (1416, .lane 5 1), (1408, .lane 5 1), (2136, .lane 4 24), (2128, .lane 3 24), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1880, .lane 4 22), (1872, .lane 3 22), (1256, .lane 4 21), (1248, .lane 3 21), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA8 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 5 2) (.lane 5 2), .v128 (.lane 5 0) (.lane 5 0), .v128 (.lane 5 22) (.lane 5 22), .v128 (.lane 5 10) (.lane 5 10), .v128 (.lane 5 18) (.lane 5 18), .v128 (.lane 5 24) (.lane 5 24), .v128 (.lane 5 8) (.lane 5 8), .v128 (.lane 5 4) (.lane 5 4), .v128 (.lane 5 13) (.lane 5 13), .v128 (.lane 5 19) (.lane 5 19), .v128 (.lane 5 16) (.lane 5 16), .v128 (.lane 5 11) (.lane 5 11), .v128 (.lane 5 5) (.lane 5 5), .v128 (.lane 5 12) (.lane 5 12), .v128 (.lane 5 20) (.lane 5 20), .v128 (.lane 5 1) (.lane 5 1), .v128 (.lane 5 21) (.lane 5 21), .v128 (.lane 5 9) (.lane 5 9), .v128 (.lane 5 15) (.lane 5 15), .v128 (.lane 5 14) (.lane 5 14), .v128 (.lane 5 23) (.lane 5 23), .v128 (.lane 5 6) (.lane 5 6), .v128 (.lane 5 17) (.lane 5 17)]
-private def initSqSl8 : List (Nat × SWord) := [(1448, .lane 5 3), (1440, .lane 5 3), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (1960, .lane 5 7), (1952, .lane 5 7), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11368, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (1240, .lane 5 21), (1232, .lane 5 21), (1944, .lane 5 9), (1936, .lane 5 9), (2168, .lane 5 24), (2160, .lane 5 24), (1592, .lane 5 14), (1584, .lane 5 14), (1544, .lane 5 19), (1536, .lane 5 19), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (2120, .lane 5 23), (2112, .lane 5 23), (2024, .lane 5 22), (2016, .lane 5 22), (1576, .lane 5 8), (1568, .lane 5 8), (1560, .lane 5 13), (1552, .lane 5 13), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1528, .lane 5 7), (1520, .lane 5 7), (1432, .lane 5 2), (1424, .lane 5 2), (1416, .lane 5 1), (1408, .lane 5 1), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA10 : List SVal := [.w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 8 22) (.lane 8 22), .v128 (.lane 8 15) (.lane 8 15), .v128 (.lane 8 8) (.lane 8 8), .v128 (.lane 8 24) (.lane 8 24), .v128 (.lane 8 9) (.lane 8 9), .v128 (.lane 8 0) (.lane 8 0), .v128 (.lane 8 12) (.lane 8 12), .v128 (.lane 8 16) (.lane 8 16), .v128 (.lane 8 21) (.lane 8 21), .v128 (.lane 8 3) (.lane 8 3), .v128 (.lane 8 11) (.lane 8 11), .v128 (.lane 8 20) (.lane 8 20), .v128 (.lane 8 19) (.lane 8 19), .v128 (.lane 8 23) (.lane 8 23), .v128 (.lane 8 17) (.lane 8 17), .v128 (.lane 8 18) (.lane 8 18), .v128 (.lane 8 14) (.lane 8 14)]
-private def initSqSl10 : List (Nat × SWord) := [(1768, .lane 8 1), (1760, .lane 8 1), (1800, .lane 8 2), (1792, .lane 8 2), (1784, .lane 8 6), (1776, .lane 8 6), (1816, .lane 8 7), (1808, .lane 8 7), (360, .lane 8 8), (352, .lane 8 8), (1336, .lane 8 9), (1328, .lane 8 9), (1720, .lane 8 10), (1712, .lane 8 10), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (1736, .lane 8 5), (1728, .lane 8 5), (312, .lane 8 11), (304, .lane 8 11), (1912, .lane 8 13), (1904, .lane 8 13), (1304, .lane 8 13), (1296, .lane 8 13), (1352, .lane 8 14), (1344, .lane 8 14), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (2152, .lane 8 4), (2144, .lane 8 4), (1368, .lane 8 4), (1360, .lane 8 4), (1320, .lane 8 19), (1312, .lane 8 19), (1960, .lane 8 7), (1952, .lane 8 7), (1448, .lane 8 3), (1440, .lane 8 3), (1272, .lane 8 2), (1264, .lane 8 2), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11368, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (1240, .lane 5 21), (1232, .lane 5 21), (1944, .lane 5 9), (1936, .lane 5 9), (1592, .lane 5 14), (1584, .lane 5 14), (1544, .lane 5 19), (1536, .lane 5 19), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (2024, .lane 5 22), (2016, .lane 5 22), (1576, .lane 5 8), (1568, .lane 5 8), (1560, .lane 5 13), (1552, .lane 5 13), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1528, .lane 5 7), (1520, .lane 5 7), (1432, .lane 5 2), (1424, .lane 5 2), (1416, .lane 5 1), (1408, .lane 5 1), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
+private theorem checkExtraSqueezeFn_of_trie {fn : V4Fn} (h : checkExtraSqueezeFnTrie fn = true) :
+    checkExtraSqueezeFn fn = true := by
+  dsimp only [checkExtraSqueezeFnTrie] at h
+  unfold checkExtraSqueezeFn
+  cases hRun : runSqueezeStagesTrie (MlKemV5SymEngine.idxTreeOfList fn.blocks) extraSqueezeStages 84 (b84ArgsSym 0 1 2) (slotTrieOfList b84InitSlots) with
+  | none => rw [hRun] at h; cases h
+  | some rRun =>
+      rcases rRun with ⟨bidEnd, a98, t98⟩; rw [hRun] at h
+      if hBid : bidEnd = 98 then
+        subst hBid
+        have hInitT : SlotTrieEquiv (slotTrieOfList b84InitSlots) b84InitSlots :=
+          slotTrieOfList_equiv b84InitSlots (by decide)
+        obtain ⟨s98, hRunS, hT98⟩ := runSqueezeStagesTrie_sound fn extraSqueezeStages hInitT hRun
+        simp only [hRunS, Bool.and_eq_true] at h ⊢
+        rcases h with ⟨⟨⟨⟨⟨hA98, hSh⟩, hSl⟩, hC0⟩, hC1⟩, hC2⟩
+        refine ⟨⟨⟨⟨⟨?_, checkExtraShakeWordsTrie_sound hT98 hSh⟩,
+          checkSqueezeOutSlotsTrie_sound hT98 (by decide) hSl⟩, ?_⟩, ?_⟩, ?_⟩
+        · rw [← sValListBeq_eq_beq]; exact hA98
+        · rw [← optSWordBeq_eq_beq, ← hT98 3634]; exact hC0
+        · rw [← optSWordBeq_eq_beq, ← hT98 3635]; exact hC1
+        · rw [← optSWordBeq_eq_beq, ← hT98 3636]; exact hC2
+      else
+        split at h
+        · rename_i a' s' hEq; cases hEq; exact absurd rfl hBid
+        · cases h
 
-private theorem initSq_pre_ok : checkInitPreFast mlkemV5GenKp_l1 initSqA0 initSqSl0 = true := by decide +kernel
-private theorem initSq_c0_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k1Spec (initLane 0) (initLane 1) 3 4, .shuffle [9]]
-      5 initSqA0 initSqSl0 10 initSqA2 initSqSl2 = true := by decide +kernel
-private theorem initSq_c1_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k2Spec (initLane 2) (initLane 2) 5 5, .shuffle [14]]
-      10 initSqA2 initSqSl2 15 initSqA4 initSqSl4 = true := by decide +kernel
-private theorem initSq_c2_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k3Spec (.lane 3) (.lane 4) 6 7, .shuffle [19]]
-      15 initSqA4 initSqSl4 20 initSqA6 initSqSl6 = true := by decide +kernel
-private theorem initSq_c3_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k4Spec (.lane 6) (.lane 7) 9 10, .shuffle [24]]
-      20 initSqA6 initSqSl6 25 initSqA8 initSqSl8 = true := by decide +kernel
-private theorem initSq_c4_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k5Spec (.lane 5) (.lane 5) 8 8, .shuffle [29]]
-      25 initSqA8 initSqSl8 30 initSqA10 initSqSl10 = true := by decide +kernel
-private def initSqA_k6 : List SVal := [.w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 11 22) (.lane 11 22), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 11 24) (.lane 11 24), .v128 (.lane 11 9) (.lane 11 9), .v128 (.lane 11 0) (.lane 11 0), .v128 (.lane 11 12) (.lane 11 12), .v128 (.lane 11 16) (.lane 11 16), .v128 (.lane 11 21) (.lane 11 21), .v128 (.lane 11 3) (.lane 11 3), .v128 (.lane 11 11) (.lane 11 11), .v128 (.lane 11 20) (.lane 11 20), .v128 (.lane 11 19) (.lane 11 19), .v128 (.lane 11 23) (.lane 11 23), .v128 (.lane 11 17) (.lane 11 17), .v128 (.lane 11 18) (.lane 11 18), .v128 (.lane 11 14) (.lane 11 14)]
-private def initSqSl_k6 : List (Nat × SWord) := [(2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (1336, .lane 8 9), (1328, .lane 8 9), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (1304, .lane 8 13), (1296, .lane 8 13), (1352, .lane 8 14), (1344, .lane 8 14), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1368, .lane 8 4), (1360, .lane 8 4), (1320, .lane 8 19), (1312, .lane 8 19), (1960, .lane 8 7), (1952, .lane 8 7), (1448, .lane 8 3), (1440, .lane 8 3), (1272, .lane 8 2), (1264, .lane 8 2), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11368, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (1240, .lane 5 21), (1232, .lane 5 21), (1944, .lane 5 9), (1936, .lane 5 9), (1592, .lane 5 14), (1584, .lane 5 14), (1544, .lane 5 19), (1536, .lane 5 19), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (1576, .lane 5 8), (1568, .lane 5 8), (1560, .lane 5 13), (1552, .lane 5 13), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1528, .lane 5 7), (1520, .lane 5 7), (1432, .lane 5 2), (1424, .lane 5 2), (1416, .lane 5 1), (1408, .lane 5 1), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b34 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .v128 (.lane 5 19) (.lane 5 19), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 3 6) (.lane 4 6), .v128 (.lane 3 12) (.lane 4 12), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 9) (.lane 11 9), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 11 16) (.lane 11 16), .v128 (.lane 5 15) (.lane 5 15), .v128 (.lane 3 10) (.lane 4 10), .v128 (.lane 11 3) (.lane 11 3), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 11 20) (.lane 11 20), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 3 9) (.lane 4 9), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 3 13) (.lane 4 13), .v128 (.lane 11 19) (.lane 11 19), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10032), .v128 (.lane 8 2) (.lane 8 2), .v128 (.lane 3 5) (.lane 4 5), .v128 (.lane 9 15) (.lane 10 15), .v128 (.lane 5 14) (.lane 5 14), .v128 (.lane 3 0) (.lane 4 0), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b34 : List (Nat × SWord) := [(1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (1336, .lane 8 9), (1328, .lane 8 9), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (1304, .lane 8 13), (1296, .lane 8 13), (1352, .lane 8 14), (1344, .lane 8 14), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1368, .lane 8 4), (1360, .lane 8 4), (1320, .lane 8 19), (1312, .lane 8 19), (1960, .lane 8 7), (1952, .lane 8 7), (1448, .lane 8 3), (1440, .lane 8 3), (1272, .lane 8 2), (1264, .lane 8 2), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (840, .lane 5 3), (832, .lane 5 3), (824, .lane 5 18), (816, .lane 5 18), (744, .lane 5 16), (736, .lane 5 16), (728, .lane 5 10), (720, .lane 5 10), (808, .lane 5 12), (800, .lane 5 12), (792, .lane 5 6), (784, .lane 5 6), (776, .lane 5 11), (768, .lane 5 11), (760, .lane 5 17), (752, .lane 5 17), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (2232, .lane 5 4), (2224, .lane 5 4), (1432, .lane 5 2), (1424, .lane 5 2), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b35 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .v128 (.lane 3 1) (.lane 4 1), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 3 6) (.lane 4 6), .v128 (.lane 3 16) (.lane 4 16), .v128 (.lane 3 12) (.lane 4 12), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 3 1) (.lane 4 1), .v128 (.lane 9 3) (.lane 10 3), .v128 (.lane 3 10) (.lane 4 10), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 9 10) (.lane 10 10), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 3 9) (.lane 4 9), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 3 13) (.lane 4 13), .v128 (.lane 9 7) (.lane 10 7), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10032), .v128 (.lane 3 2) (.lane 3 3), .v128 (.lane 3 4) (.lane 3 5), .v128 (.lane 3 7) (.lane 4 7), .v128 (.lane 9 15) (.lane 10 15), .v128 (.lane 3 18) (.lane 4 18), .v128 (.lane 3 15) (.lane 4 15), .v128 (.lane 3 0) (.lane 4 0), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b35 : List (Nat × SWord) := [(1336, .lane 8 19), (1328, .lane 8 18), (1352, .lane 8 17), (1344, .lane 8 16), (760, .lane 8 15), (752, .lane 8 14), (744, .lane 8 11), (736, .lane 8 10), (1304, .lane 8 13), (1296, .lane 8 12), (792, .lane 8 7), (784, .lane 8 6), (776, .lane 8 9), (768, .lane 8 8), (1960, .lane 11 19), (1952, .lane 11 19), (1368, .lane 8 5), (1360, .lane 8 4), (1272, .lane 8 3), (1264, .lane 8 2), (1448, .lane 11 20), (1440, .lane 11 20), (1432, .lane 8 1), (1424, .lane 8 0), (824, .lane 5 19), (816, .lane 5 18), (808, .lane 5 17), (800, .lane 5 16), (840, .lane 5 15), (832, .lane 5 14), (2072, .lane 11 9), (2064, .lane 11 9), (2232, .lane 11 3), (2224, .lane 11 3), (1752, .lane 11 16), (1744, .lane 11 16), (1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1320, .lane 8 19), (1312, .lane 8 19), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (728, .lane 5 10), (720, .lane 5 10), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b36 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .v128 (.lane 9 0) (.lane 9 1), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 3 8) (.lane 4 8), .v128 (.lane 3 16) (.lane 4 16), .v128 (.lane 3 12) (.lane 4 12), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 3 2) (.lane 4 2), .v128 (.lane 9 3) (.lane 10 3), .v128 (.lane 3 10) (.lane 4 10), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 9 10) (.lane 10 10), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 3 9) (.lane 4 9), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 3 13) (.lane 4 13), .v128 (.lane 9 7) (.lane 10 7), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10296), .v128 (.lane 9 2) (.lane 10 2), .v128 (.lane 6 16) (.lane 6 17), .v128 (.lane 6 18) (.lane 6 19), .v128 (.lane 9 15) (.lane 10 15), .v128 (.lane 9 4) (.lane 10 4), .v128 (.lane 3 15) (.lane 4 15), .v128 (.lane 4 0) (.lane 4 1), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b36 : List (Nat × SWord) := [(10320, .lane 6 15), (10312, .lane 6 14), (10304, .lane 6 13), (10296, .lane 6 12), (10288, .lane 6 11), (10280, .lane 6 10), (10272, .lane 6 9), (10264, .lane 6 8), (10256, .lane 6 7), (10248, .lane 6 6), (10240, .lane 6 5), (10232, .lane 6 4), (10224, .lane 6 3), (10216, .lane 6 2), (10208, .lane 6 1), (10200, .lane 6 0), (10168, .lane 3 17), (10160, .lane 3 16), (10184, .lane 3 19), (10176, .lane 3 18), (10152, .lane 3 15), (10144, .lane 3 14), (10104, .lane 3 9), (10096, .lane 3 8), (10136, .lane 3 13), (10128, .lane 3 12), (10120, .lane 3 11), (10112, .lane 3 10), (10088, .lane 3 7), (10080, .lane 3 6), (10040, .lane 3 1), (10032, .lane 3 0), (10072, .lane 3 5), (10064, .lane 3 4), (10056, .lane 3 3), (10048, .lane 3 2), (1336, .lane 8 19), (1328, .lane 8 18), (1352, .lane 8 17), (1344, .lane 8 16), (760, .lane 8 15), (752, .lane 8 14), (744, .lane 8 11), (736, .lane 8 10), (1304, .lane 8 13), (1296, .lane 8 12), (792, .lane 8 7), (784, .lane 8 6), (776, .lane 8 9), (768, .lane 8 8), (1960, .lane 11 19), (1952, .lane 11 19), (1368, .lane 8 5), (1360, .lane 8 4), (1272, .lane 8 3), (1264, .lane 8 2), (1448, .lane 11 20), (1440, .lane 11 20), (1432, .lane 8 1), (1424, .lane 8 0), (824, .lane 5 19), (816, .lane 5 18), (808, .lane 5 17), (800, .lane 5 16), (840, .lane 5 15), (832, .lane 5 14), (2072, .lane 11 9), (2064, .lane 11 9), (2232, .lane 11 3), (2224, .lane 11 3), (1752, .lane 11 16), (1744, .lane 11 16), (1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1320, .lane 8 19), (1312, .lane 8 19), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1928, .lane 7 4), (1920, .lane 6 4), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11536, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (728, .lane 5 10), (720, .lane 5 10), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b37 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .v128 (.lane 3 20) (.lane 4 20), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 6 20) (.lane 7 20), .v128 (.lane 6 6) (.lane 7 6), .v128 (.lane 11 20) (.lane 11 20), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 11 12) (.lane 11 12), .v128 (.lane 9 3) (.lane 10 3), .v128 (.lane 11 0) (.lane 11 0), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 9 10) (.lane 10 10), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 9 7) (.lane 10 7), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10296), .v128 (.lane 6 2) (.lane 7 2), .v128 (.lane 7 0) (.lane 7 1), .v128 (.lane 6 3) (.lane 7 3), .v128 (.lane 9 15) (.lane 10 15), .v128 (.lane 9 4) (.lane 10 4), .v128 (.lane 9 20) (.lane 10 20), .v128 (.lane 6 4) (.lane 7 4), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b37 : List (Nat × SWord) := [(11536, .lane 11 20), (10688, .lane 4 19), (10680, .lane 4 18), (10672, .lane 4 17), (10664, .lane 4 16), (10656, .lane 4 15), (10648, .lane 4 14), (10640, .lane 4 13), (10632, .lane 4 12), (10528, .lane 9 20), (1928, .lane 11 8), (1920, .lane 11 8), (10624, .lane 4 11), (10616, .lane 4 10), (10608, .lane 4 9), (10600, .lane 4 8), (10592, .lane 4 7), (10584, .lane 4 6), (10576, .lane 4 5), (10568, .lane 4 4), (10360, .lane 6 20), (10560, .lane 4 3), (10552, .lane 4 2), (10544, .lane 4 1), (10536, .lane 4 0), (10520, .lane 9 19), (10512, .lane 9 18), (10504, .lane 9 17), (10496, .lane 9 16), (10488, .lane 9 15), (10480, .lane 9 14), (10472, .lane 9 13), (10464, .lane 9 12), (10456, .lane 9 11), (10448, .lane 9 10), (10424, .lane 9 7), (10416, .lane 9 6), (10440, .lane 9 9), (10432, .lane 9 8), (10408, .lane 9 5), (10400, .lane 9 4), (10392, .lane 9 3), (10384, .lane 9 2), (10376, .lane 9 1), (10368, .lane 9 0), (10352, .lane 6 19), (10344, .lane 6 18), (10336, .lane 6 17), (10328, .lane 6 16), (10320, .lane 6 15), (10312, .lane 6 14), (10304, .lane 6 13), (10296, .lane 6 12), (10288, .lane 6 11), (10280, .lane 6 10), (10272, .lane 6 9), (10264, .lane 6 8), (10256, .lane 6 7), (10248, .lane 6 6), (10240, .lane 6 5), (10232, .lane 6 4), (10224, .lane 6 3), (10216, .lane 6 2), (10208, .lane 6 1), (10200, .lane 6 0), (10168, .lane 3 17), (10160, .lane 3 16), (10184, .lane 3 19), (10176, .lane 3 18), (10152, .lane 3 15), (10144, .lane 3 14), (10104, .lane 3 9), (10096, .lane 3 8), (10136, .lane 3 13), (10128, .lane 3 12), (10120, .lane 3 11), (10112, .lane 3 10), (10088, .lane 3 7), (10080, .lane 3 6), (10040, .lane 3 1), (10032, .lane 3 0), (10072, .lane 3 5), (10064, .lane 3 4), (10056, .lane 3 3), (10048, .lane 3 2), (1336, .lane 8 19), (1328, .lane 8 18), (1352, .lane 8 17), (1344, .lane 8 16), (760, .lane 8 15), (752, .lane 8 14), (744, .lane 8 11), (736, .lane 8 10), (1304, .lane 8 13), (1296, .lane 8 12), (792, .lane 8 7), (784, .lane 8 6), (776, .lane 8 9), (768, .lane 8 8), (1960, .lane 11 19), (1952, .lane 11 19), (1368, .lane 8 5), (1360, .lane 8 4), (1272, .lane 8 3), (1264, .lane 8 2), (1448, .lane 11 20), (1440, .lane 11 20), (1432, .lane 8 1), (1424, .lane 8 0), (824, .lane 5 19), (816, .lane 5 18), (808, .lane 5 17), (800, .lane 5 16), (840, .lane 5 15), (832, .lane 5 14), (2072, .lane 11 9), (2064, .lane 11 9), (2232, .lane 11 3), (2224, .lane 11 3), (1752, .lane 11 16), (1744, .lane 11 16), (1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1320, .lane 8 19), (1312, .lane 8 19), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (728, .lane 5 10), (720, .lane 5 10), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b38 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .v128 (.lane 10 16) (.lane 10 17), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 11 11) (.lane 11 11), .v128 (.lane 11 0) (.lane 11 0), .v128 (.lane 11 20) (.lane 11 20), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 11 8) (.lane 11 8), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 11 12) (.lane 11 12), .v128 (.lane 11 5) (.lane 11 5), .v128 (.lane 11 0) (.lane 11 0), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 9 10) (.lane 10 10), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 9 7) (.lane 10 7), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10296), .v128 (.lane 10 18) (.lane 10 19), .v128 (.lane 11 7) (.lane 11 7), .v128 (.lane 9 4) (.lane 10 4), .v128 (.lane 11 1) (.lane 11 1), .v128 (.lane 8 18) (.lane 8 19), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b38 : List (Nat × SWord) := [(11032, .lane 10 20), (10992, .lane 10 15), (10984, .lane 10 14), (10976, .lane 10 13), (10968, .lane 10 12), (10960, .lane 10 11), (10952, .lane 10 10), (10944, .lane 10 9), (10936, .lane 10 8), (10928, .lane 10 7), (10920, .lane 10 6), (10912, .lane 10 5), (10904, .lane 10 4), (10896, .lane 10 3), (10888, .lane 10 2), (10880, .lane 10 1), (10872, .lane 10 0), (10856, .lane 7 19), (10848, .lane 7 18), (10864, .lane 7 20), (10840, .lane 7 17), (10832, .lane 7 16), (10824, .lane 7 15), (10816, .lane 7 14), (10808, .lane 7 13), (10800, .lane 7 12), (10792, .lane 7 11), (10784, .lane 7 10), (10776, .lane 7 9), (10768, .lane 7 8), (10760, .lane 7 7), (10752, .lane 7 6), (10744, .lane 7 5), (10736, .lane 7 4), (10728, .lane 7 3), (10720, .lane 7 2), (10696, .lane 4 20), (10712, .lane 7 1), (10704, .lane 7 0), (10192, .lane 3 20), (11536, .lane 11 20), (10688, .lane 4 19), (10680, .lane 4 18), (10672, .lane 4 17), (10664, .lane 4 16), (10656, .lane 4 15), (10648, .lane 4 14), (10640, .lane 4 13), (10632, .lane 4 12), (10528, .lane 9 20), (1928, .lane 11 8), (1920, .lane 11 8), (10624, .lane 4 11), (10616, .lane 4 10), (10608, .lane 4 9), (10600, .lane 4 8), (10592, .lane 4 7), (10584, .lane 4 6), (10576, .lane 4 5), (10568, .lane 4 4), (10360, .lane 6 20), (10560, .lane 4 3), (10552, .lane 4 2), (10544, .lane 4 1), (10536, .lane 4 0), (10520, .lane 9 19), (10512, .lane 9 18), (10504, .lane 9 17), (10496, .lane 9 16), (10488, .lane 9 15), (10480, .lane 9 14), (10472, .lane 9 13), (10464, .lane 9 12), (10456, .lane 9 11), (10448, .lane 9 10), (10424, .lane 9 7), (10416, .lane 9 6), (10440, .lane 9 9), (10432, .lane 9 8), (10408, .lane 9 5), (10400, .lane 9 4), (10392, .lane 9 3), (10384, .lane 9 2), (10376, .lane 9 1), (10368, .lane 9 0), (10352, .lane 6 19), (10344, .lane 6 18), (10336, .lane 6 17), (10328, .lane 6 16), (10320, .lane 6 15), (10312, .lane 6 14), (10304, .lane 6 13), (10296, .lane 6 12), (10288, .lane 6 11), (10280, .lane 6 10), (10272, .lane 6 9), (10264, .lane 6 8), (10256, .lane 6 7), (10248, .lane 6 6), (10240, .lane 6 5), (10232, .lane 6 4), (10224, .lane 6 3), (10216, .lane 6 2), (10208, .lane 6 1), (10200, .lane 6 0), (10168, .lane 3 17), (10160, .lane 3 16), (10184, .lane 3 19), (10176, .lane 3 18), (10152, .lane 3 15), (10144, .lane 3 14), (10104, .lane 3 9), (10096, .lane 3 8), (10136, .lane 3 13), (10128, .lane 3 12), (10120, .lane 3 11), (10112, .lane 3 10), (10088, .lane 3 7), (10080, .lane 3 6), (10040, .lane 3 1), (10032, .lane 3 0), (10072, .lane 3 5), (10064, .lane 3 4), (10056, .lane 3 3), (10048, .lane 3 2), (1336, .lane 8 19), (1328, .lane 8 18), (1352, .lane 8 17), (1344, .lane 8 16), (760, .lane 8 15), (752, .lane 8 14), (744, .lane 8 11), (736, .lane 8 10), (1304, .lane 8 13), (1296, .lane 8 12), (792, .lane 8 7), (784, .lane 8 6), (776, .lane 8 9), (768, .lane 8 8), (1960, .lane 11 19), (1952, .lane 11 19), (1368, .lane 8 5), (1360, .lane 8 4), (1272, .lane 8 3), (1264, .lane 8 2), (1448, .lane 11 20), (1440, .lane 11 20), (1432, .lane 8 1), (1424, .lane 8 0), (824, .lane 5 19), (816, .lane 5 18), (808, .lane 5 17), (800, .lane 5 16), (840, .lane 5 15), (832, .lane 5 14), (2072, .lane 11 9), (2064, .lane 11 9), (2232, .lane 11 3), (2224, .lane 11 3), (1752, .lane 11 16), (1744, .lane 11 16), (1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1320, .lane 8 19), (1312, .lane 8 19), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (11344, .c64 0#64), (11336, .c64 0#64), (11528, .c64 0#64), (11520, .c64 0#64), (11512, .c64 0#64), (11504, .c64 0#64), (11496, .c64 0#64), (11488, .c64 0#64), (11480, .c64 0#64), (11472, .c64 0#64), (11464, .c64 0#64), (11456, .c64 0#64), (11448, .c64 0#64), (11440, .c64 0#64), (11432, .c64 0#64), (11424, .c64 0#64), (11416, .c64 0#64), (11408, .c64 0#64), (11400, .c64 0#64), (11392, .c64 0#64), (11384, .c64 0#64), (11376, .c64 0#64), (11360, .c64 0#64), (11352, .c64 0#64), (728, .lane 5 10), (720, .lane 5 10), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
-private def initSqA_b39 : List SVal := [.w64 (.colPlus1), .w64 (.c64 0#64), .w64 (.ptr 27899), .w64 (.ptr 28152), .w64 (.c64 544#64), .w64 (.c64 256#64), .w64 (.ptr 27888), .w64 (.ptr 30032), .w64 (.ptr 29072), .w64 (.colVal), .w64 (.ptr 17424), .w64 (.ptr 8464), .w64 (.rcBase), .v128 (.lane 11 12) (.lane 11 12), .v128 (.lane 11 0) (.lane 11 0), .v128 (.lane 11 20) (.lane 11 20), .v128 (.lane 9 12) (.lane 10 12), .v128 (.lane 9 8) (.lane 10 8), .v128 (.lane 11 19) (.lane 11 19), .v128 (.lane 9 11) (.lane 10 11), .v128 (.lane 9 1) (.lane 10 1), .v128 (.lane 11 15) (.lane 11 15), .v128 (.lane 9 16) (.lane 10 16), .v128 (.lane 9 10) (.lane 10 10), .v128 (.lane 9 13) (.lane 10 13), .v128 (.lane 9 19) (.lane 10 19), .v128 (.lane 9 18) (.lane 10 18), .v128 (.lane 9 9) (.lane 10 9), .v128 (.lane 9 14) (.lane 10 14), .v128 (.lane 9 7) (.lane 10 7), .v128 (.lane 9 5) (.lane 10 5), .w64 (.ptr 10043), .v128 (.lane 11 1) (.lane 11 1), .v128 (.lane 11 5) (.lane 11 5), .v128 (.lane 11 7) (.lane 11 7), .v128 (.lane 9 4) (.lane 10 4), .v128 (.lane 9 0) (.lane 10 0)]
-private def initSqSl_b39 : List (Nat × SWord) := [(11512, .lane 11 17), (11504, .lane 11 16), (11496, .lane 11 15), (11488, .lane 11 14), (11480, .lane 11 13), (11472, .lane 11 12), (11432, .lane 11 7), (11424, .lane 11 6), (11464, .lane 11 11), (11456, .lane 11 10), (11416, .lane 11 5), (11408, .lane 11 4), (11528, .lane 11 19), (11520, .lane 11 18), (11400, .lane 11 3), (11392, .lane 11 2), (11344, .lane 8 17), (11336, .lane 8 16), (11384, .lane 11 1), (11376, .lane 11 0), (11328, .lane 8 15), (11320, .lane 8 14), (11312, .lane 8 13), (11304, .lane 8 12), (11296, .lane 8 11), (11288, .lane 8 10), (11280, .lane 8 9), (11272, .lane 8 8), (11264, .lane 8 7), (11256, .lane 8 6), (11248, .lane 8 5), (11240, .lane 8 4), (11232, .lane 8 3), (11224, .lane 8 2), (11216, .lane 8 1), (11208, .lane 8 0), (11448, .lane 11 9), (11440, .lane 11 8), (11192, .lane 5 19), (11184, .lane 5 18), (11176, .lane 5 17), (11168, .lane 5 16), (11160, .lane 5 15), (11152, .lane 5 14), (11144, .lane 5 13), (11136, .lane 5 12), (11360, .lane 8 19), (11352, .lane 8 18), (11024, .lane 10 19), (11016, .lane 10 18), (11008, .lane 10 17), (11000, .lane 10 16), (11032, .lane 10 20), (10992, .lane 10 15), (10984, .lane 10 14), (10976, .lane 10 13), (10968, .lane 10 12), (10960, .lane 10 11), (10952, .lane 10 10), (10944, .lane 10 9), (10936, .lane 10 8), (10928, .lane 10 7), (10920, .lane 10 6), (10912, .lane 10 5), (10904, .lane 10 4), (10896, .lane 10 3), (10888, .lane 10 2), (10880, .lane 10 1), (10872, .lane 10 0), (10856, .lane 7 19), (10848, .lane 7 18), (10864, .lane 7 20), (10840, .lane 7 17), (10832, .lane 7 16), (10824, .lane 7 15), (10816, .lane 7 14), (10808, .lane 7 13), (10800, .lane 7 12), (10792, .lane 7 11), (10784, .lane 7 10), (10776, .lane 7 9), (10768, .lane 7 8), (10760, .lane 7 7), (10752, .lane 7 6), (10744, .lane 7 5), (10736, .lane 7 4), (10728, .lane 7 3), (10720, .lane 7 2), (10696, .lane 4 20), (10712, .lane 7 1), (10704, .lane 7 0), (10192, .lane 3 20), (11536, .lane 11 20), (10688, .lane 4 19), (10680, .lane 4 18), (10672, .lane 4 17), (10664, .lane 4 16), (10656, .lane 4 15), (10648, .lane 4 14), (10640, .lane 4 13), (10632, .lane 4 12), (10528, .lane 9 20), (1928, .lane 11 8), (1920, .lane 11 8), (10624, .lane 4 11), (10616, .lane 4 10), (10608, .lane 4 9), (10600, .lane 4 8), (10592, .lane 4 7), (10584, .lane 4 6), (10576, .lane 4 5), (10568, .lane 4 4), (10360, .lane 6 20), (10560, .lane 4 3), (10552, .lane 4 2), (10544, .lane 4 1), (10536, .lane 4 0), (10520, .lane 9 19), (10512, .lane 9 18), (10504, .lane 9 17), (10496, .lane 9 16), (10488, .lane 9 15), (10480, .lane 9 14), (10472, .lane 9 13), (10464, .lane 9 12), (10456, .lane 9 11), (10448, .lane 9 10), (10424, .lane 9 7), (10416, .lane 9 6), (10440, .lane 9 9), (10432, .lane 9 8), (10408, .lane 9 5), (10400, .lane 9 4), (10392, .lane 9 3), (10384, .lane 9 2), (10376, .lane 9 1), (10368, .lane 9 0), (10352, .lane 6 19), (10344, .lane 6 18), (10336, .lane 6 17), (10328, .lane 6 16), (10320, .lane 6 15), (10312, .lane 6 14), (10304, .lane 6 13), (10296, .lane 6 12), (10288, .lane 6 11), (10280, .lane 6 10), (10272, .lane 6 9), (10264, .lane 6 8), (10256, .lane 6 7), (10248, .lane 6 6), (10240, .lane 6 5), (10232, .lane 6 4), (10224, .lane 6 3), (10216, .lane 6 2), (10208, .lane 6 1), (10200, .lane 6 0), (10168, .lane 3 17), (10160, .lane 3 16), (10184, .lane 3 19), (10176, .lane 3 18), (10152, .lane 3 15), (10144, .lane 3 14), (10104, .lane 3 9), (10096, .lane 3 8), (10136, .lane 3 13), (10128, .lane 3 12), (10120, .lane 3 11), (10112, .lane 3 10), (10088, .lane 3 7), (10080, .lane 3 6), (10040, .lane 3 1), (10032, .lane 3 0), (10072, .lane 3 5), (10064, .lane 3 4), (10056, .lane 3 3), (10048, .lane 3 2), (1336, .lane 8 19), (1328, .lane 8 18), (1352, .lane 8 17), (1344, .lane 8 16), (760, .lane 8 15), (752, .lane 8 14), (744, .lane 8 11), (736, .lane 8 10), (1304, .lane 8 13), (1296, .lane 8 12), (792, .lane 8 7), (784, .lane 8 6), (776, .lane 8 9), (768, .lane 8 8), (1960, .lane 11 19), (1952, .lane 11 19), (1368, .lane 8 5), (1360, .lane 8 4), (1272, .lane 8 3), (1264, .lane 8 2), (1448, .lane 11 20), (1440, .lane 11 20), (1432, .lane 8 1), (1424, .lane 8 0), (824, .lane 5 19), (816, .lane 5 18), (808, .lane 5 17), (800, .lane 5 16), (840, .lane 5 15), (832, .lane 5 14), (2072, .lane 11 9), (2064, .lane 11 9), (2232, .lane 11 3), (2224, .lane 11 3), (1752, .lane 11 16), (1744, .lane 11 16), (1416, .lane 5 13), (1408, .lane 5 12), (1592, .lane 11 18), (1584, .lane 11 18), (11128, .lane 5 11), (11120, .lane 5 10), (11112, .lane 5 9), (11104, .lane 5 8), (1560, .lane 11 17), (1552, .lane 11 17), (11096, .lane 5 7), (11088, .lane 5 6), (1528, .lane 11 0), (1520, .lane 11 0), (1944, .lane 11 11), (1936, .lane 11 11), (1544, .lane 11 15), (1536, .lane 11 15), (11080, .lane 5 5), (11072, .lane 5 4), (11064, .lane 5 3), (11056, .lane 5 2), (11368, .lane 8 20), (11048, .lane 5 1), (11040, .lane 5 0), (2168, .lane 11 24), (2160, .lane 11 24), (2120, .lane 11 23), (2112, .lane 11 23), (2056, .lane 11 14), (2048, .lane 11 14), (1576, .lane 11 12), (1568, .lane 11 12), (2024, .lane 11 22), (2016, .lane 11 22), (1240, .lane 11 21), (1232, .lane 11 21), (11200, .lane 5 20), (2152, .lane 11 4), (2144, .lane 11 4), (1912, .lane 11 13), (1904, .lane 11 13), (1816, .lane 11 7), (1808, .lane 11 7), (1800, .lane 11 2), (1792, .lane 11 2), (1784, .lane 11 6), (1776, .lane 11 6), (1768, .lane 11 1), (1760, .lane 11 1), (1736, .lane 11 5), (1728, .lane 11 5), (1720, .lane 11 10), (1712, .lane 11 10), (360, .lane 8 8), (352, .lane 8 8), (296, .lane 8 6), (288, .lane 8 6), (280, .lane 8 16), (272, .lane 8 16), (232, .lane 8 15), (224, .lane 8 15), (216, .lane 8 10), (208, .lane 8 10), (1288, .lane 8 17), (1280, .lane 8 17), (200, .lane 8 0), (192, .lane 8 0), (184, .lane 8 20), (176, .lane 8 20), (312, .lane 8 11), (304, .lane 8 11), (344, .lane 8 18), (336, .lane 8 18), (328, .lane 8 12), (320, .lane 8 12), (264, .lane 8 1), (256, .lane 8 1), (248, .lane 8 5), (240, .lane 8 5), (1320, .lane 8 19), (1312, .lane 8 19), (2104, .lane 10 19), (2096, .lane 9 19), (1192, .lane 10 13), (1184, .lane 9 13), (1160, .lane 10 11), (1152, .lane 9 11), (1096, .lane 10 0), (1088, .lane 9 0), (2248, .lane 10 4), (2240, .lane 9 4), (1992, .lane 10 14), (1984, .lane 9 14), (2088, .lane 10 18), (2080, .lane 9 18), (1176, .lane 10 12), (1168, .lane 9 12), (1224, .lane 10 6), (1216, .lane 9 6), (1144, .lane 10 16), (1136, .lane 9 16), (1128, .lane 10 10), (1120, .lane 9 10), (1112, .lane 10 15), (1104, .lane 9 15), (1080, .lane 10 20), (1072, .lane 9 20), (2200, .lane 10 23), (2192, .lane 9 23), (2136, .lane 10 24), (2128, .lane 9 24), (1880, .lane 10 22), (1872, .lane 9 22), (1256, .lane 10 21), (1248, .lane 9 21), (2008, .lane 10 9), (2000, .lane 9 9), (1976, .lane 10 8), (1968, .lane 9 8), (1208, .lane 10 17), (1200, .lane 9 17), (2184, .lane 10 3), (2176, .lane 9 3), (2040, .lane 10 2), (2032, .lane 9 2), (1896, .lane 10 7), (1888, .lane 9 7), (1832, .lane 10 1), (1824, .lane 9 1), (1704, .lane 10 5), (1696, .lane 9 5), (472, .lane 7 0), (464, .lane 6 0), (632, .lane 7 3), (624, .lane 6 3), (616, .lane 7 7), (608, .lane 6 7), (1496, .lane 7 9), (1488, .lane 6 9), (1512, .lane 7 14), (1504, .lane 6 14), (648, .lane 7 18), (640, .lane 6 18), (1480, .lane 7 19), (1472, .lane 6 19), (376, .lane 7 20), (368, .lane 6 20), (600, .lane 7 12), (592, .lane 6 12), (584, .lane 7 17), (576, .lane 6 17), (536, .lane 7 6), (528, .lane 6 6), (520, .lane 7 15), (512, .lane 6 15), (568, .lane 7 11), (560, .lane 6 11), (552, .lane 7 16), (544, .lane 6 16), (504, .lane 7 5), (496, .lane 6 5), (488, .lane 7 10), (480, .lane 6 10), (1464, .lane 7 13), (1456, .lane 6 13), (1864, .lane 7 8), (1856, .lane 6 8), (1400, .lane 7 2), (1392, .lane 6 2), (1384, .lane 7 1), (1376, .lane 6 1), (728, .lane 5 10), (720, .lane 5 10), (712, .lane 5 5), (704, .lane 5 5), (696, .lane 5 15), (688, .lane 5 15), (680, .lane 5 20), (672, .lane 5 20), (664, .lane 5 0), (656, .lane 5 0), (1640, .lane 4 9), (1632, .lane 3 9), (1064, .lane 4 18), (1056, .lane 3 18), (1048, .lane 4 7), (1040, .lane 3 7), (1672, .lane 4 19), (1664, .lane 3 19), (1688, .lane 4 14), (1680, .lane 3 14), (952, .lane 4 13), (944, .lane 3 13), (1624, .lane 4 8), (1616, .lane 3 8), (1032, .lane 4 2), (1024, .lane 3 2), (1016, .lane 4 17), (1008, .lane 3 17), (1000, .lane 4 11), (992, .lane 3 11), (984, .lane 4 6), (976, .lane 3 6), (968, .lane 4 5), (960, .lane 3 5), (936, .lane 4 12), (928, .lane 3 12), (920, .lane 4 16), (912, .lane 3 16), (904, .lane 4 15), (896, .lane 3 15), (888, .lane 4 20), (880, .lane 3 20), (872, .lane 4 10), (864, .lane 3 10), (856, .lane 4 0), (848, .lane 3 0), (2216, .lane 4 4), (2208, .lane 3 4), (1656, .lane 4 3), (1648, .lane 3 3), (1608, .lane 4 1), (1600, .lane 3 1), (29080, .c64 0#64), (29072, .c64 0#64), (29088, .c64 0#64), (56, .ptr 3792), (64, .ptr 17440), (72, .ptr 28152), (136, .ptr 27899), (144, .ptr 10043), (152, .ptr 11336), (160, .ptr 10296), (80, .cst16 0), (88, .cst16 1), (96, .cst16 2), (104, .cst16 3), (112, .cst16 4), (120, .cst16 5), (384, .cst16 6), (392, .cst16 7), (400, .rhoW 3), (408, .rhoW 3), (416, .rhoW 2), (424, .rhoW 2), (432, .rhoW 1), (440, .rhoW 1), (448, .rhoW 0), (456, .rhoW 0)]
+set_option maxRecDepth 32768 in
+private theorem checkInitSqueeze_ok : checkInitSqueezeFn mlkemV5GenKp_l1 = true :=
+  checkInitSqueezeFn_of_trie rfl
 
-private theorem initSq_k6_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.keccak k6Spec (.lane 8) (.lane 8) 11 11]
-      30 initSqA10 initSqSl10 34 initSqA_k6 initSqSl_k6 = true := by decide +kernel
-private theorem initSq_b34_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [34]]
-      34 initSqA_k6 initSqSl_k6 35 initSqA_b34 initSqSl_b34 = true := by decide +kernel
-private theorem initSq_b35_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [35]]
-      35 initSqA_b34 initSqSl_b34 36 initSqA_b35 initSqSl_b35 = true := by decide +kernel
-private theorem initSq_b36_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [36]]
-      36 initSqA_b35 initSqSl_b35 37 initSqA_b36 initSqSl_b36 = true := by decide +kernel
-private theorem initSq_b37_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [37]]
-      37 initSqA_b36 initSqSl_b36 38 initSqA_b37 initSqSl_b37 = true := by decide +kernel
-private theorem initSq_b38_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [38]]
-      38 initSqA_b37 initSqSl_b37 39 initSqA_b38 initSqSl_b38 = true := by decide +kernel
-private theorem initSq_b39_ok :
-    checkStageChunkFast mlkemV5GenKp_l1 [.shuffle [39]]
-      39 initSqA_b38 initSqSl_b38 41 initSqA_b39 initSqSl_b39 = true := by decide +kernel
-private theorem initSq_post_ok :
-    checkInitTailFast mlkemV5GenKp_l1 [] 41 initSqA_b39 initSqSl_b39 = true := by decide +kernel
-
-private theorem checkInitSqueeze_ok : checkInitSqueezeFn mlkemV5GenKp_l1 = true := by
-  refine checkInitSqueezeFn_of_pre_and_tail mlkemV5GenKp_l1 initSqA0 initSqSl0 initSq_pre_ok ?_
-  have h :=
-    checkInitTailFast_prepend initSq_c0_ok
-      (checkInitTailFast_prepend initSq_c1_ok
-        (checkInitTailFast_prepend initSq_c2_ok
-          (checkInitTailFast_prepend initSq_c3_ok
-            (checkInitTailFast_prepend initSq_c4_ok
-              (checkInitTailFast_prepend initSq_k6_ok
-                (checkInitTailFast_prepend initSq_b34_ok
-                  (checkInitTailFast_prepend initSq_b35_ok
-                    (checkInitTailFast_prepend initSq_b36_ok
-                      (checkInitTailFast_prepend initSq_b37_ok
-                        (checkInitTailFast_prepend initSq_b38_ok
-                          (checkInitTailFast_prepend initSq_b39_ok initSq_post_ok)))))))))))
-  have hEq :
-      ([.keccak k1Spec (initLane 0) (initLane 1) 3 4, .shuffle [9]] ++
-       ([.keccak k2Spec (initLane 2) (initLane 2) 5 5, .shuffle [14]] ++
-        ([.keccak k3Spec (.lane 3) (.lane 4) 6 7, .shuffle [19]] ++
-         ([.keccak k4Spec (.lane 6) (.lane 7) 9 10, .shuffle [24]] ++
-          ([.keccak k5Spec (.lane 5) (.lane 5) 8 8, .shuffle [29]] ++
-           ([.keccak k6Spec (.lane 8) (.lane 8) 11 11] ++
-            ([.shuffle [34]] ++ ([.shuffle [35]] ++ ([.shuffle [36]] ++
-             ([.shuffle [37]] ++ ([.shuffle [38]] ++ ([.shuffle [39]] ++ [])))))))))))) =
-      initSqueezeStages := rfl
-  rwa [hEq] at h
-private theorem checkExtraSqueeze_ok : checkExtraSqueezeFn mlkemV5GenKp_l1 = true := by
-  rw [← checkExtraSqueezeFnFast_eq]; decide +kernel
+set_option maxRecDepth 32768 in
+private theorem checkExtraSqueeze_ok : checkExtraSqueezeFn mlkemV5GenKp_l1 = true :=
+  checkExtraSqueezeFn_of_trie rfl
 
 private theorem sSlotsMatch8_of_liveTri {ab0 rcAddr col : BitVec 64} {rho stack : List (BitVec 8)}
     {states : Nat → CryptoGames.SHA3.KeccakState} {extraW : Nat → BitVec 64}
@@ -4447,71 +4521,14 @@ private def rValEval (ab0 : BitVec 64) (dstOff inOff : Nat) (sampled : BitVec 64
   MlKemV5RejKeccak.RVal.denote passVals sampled.toNat
     (ab0 + BitVec.ofNat 64 dstOff) (ab0 + BitVec.ofNat 64 inOff) chunk acc
 
-private def normGenKpRVal (accIsZero : Bool) (delta : Nat) : MlKemV5RejKeccak.RVal → MlKemV5RejKeccak.RVal
-  | .const64 v =>
-    if accIsZero && delta == 0 && v == 0#64 then .acc 0
-    else if accIsZero && delta == 1 && v == 1#64 then .acc 0
-    else .const64 v
-  | v => v.unshiftAcc delta
-
-private def expandGenKpRejNode (fn : V4Fn) (exitBid : BlockId) (node : MlKemV5RejKeccak.RejNode) :
-    List MlKemV5RejKeccak.RejNode :=
-  match fn.blocks[node.bid]? with
-  | none => []
-  | some blk =>
-    match MlKemV5RejKeccak.simRejOps node.accIsZero blk.ops node.envIn.reverse with
-    | none => []
-    | some (envOut, sts) =>
-      let delta := if node.pend.isSome then 1 else 0
-      match blk.term with
-      | .br tgt argIdxs =>
-        if tgt == exitBid then []
-        else
-          let out := argIdxs.map (MlKemV5RejKeccak.rEnvGet envOut)
-          if sts.isEmpty && node.pend.isSome then
-            [{ bid := tgt, envIn := out, stage := node.stage, pend := node.pend, accIsZero := node.accIsZero }]
-          else
-            [{ bid := tgt, envIn := out.map (normGenKpRVal node.accIsZero delta), stage := node.stage,
-               pend := none, accIsZero := false }]
-      | .condBr cIdx tBid tArgs fBid fArgs =>
-        let tOut := (tArgs.map (MlKemV5RejKeccak.rEnvGet envOut)).map (normGenKpRVal node.accIsZero delta)
-        let fOut := (fArgs.map (MlKemV5RejKeccak.rEnvGet envOut)).map (normGenKpRVal node.accIsZero delta)
-        let az' := node.accIsZero && node.pend.isNone && (node.stage == 0)
-        let (accBid, accOut, rejBid, rejOut) :=
-          match MlKemV5RejKeccak.rEnvGet envOut cIdx with | .cLt _ => (tBid, tOut, fBid, fOut) | _ => (fBid, fOut, tBid, tOut)
-        let nAcc : MlKemV5RejKeccak.RejNode := { bid := accBid, envIn := accOut, stage := node.stage + 1, pend := some node.stage, accIsZero := az' }
-        let nRej : MlKemV5RejKeccak.RejNode := { bid := rejBid, envIn := rejOut, stage := node.stage + 1, pend := none, accIsZero := az' }
-        (if accBid == exitBid then [] else [nAcc]) ++ (if rejBid == exitBid then [] else [nRej])
-      | _ => []
-
-private def buildGenKpRejNodes (fn : V4Fn) (base exitBid : BlockId)
-    (initEnv : List MlKemV5RejKeccak.RVal) (fuel : Nat := 64) : List MlKemV5RejKeccak.RejNode :=
-  let init : MlKemV5RejKeccak.RejNode := { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }
-  let rec go : Nat → List MlKemV5RejKeccak.RejNode → List (Nat × MlKemV5RejKeccak.RejNode) → List MlKemV5RejKeccak.RejNode
-    | 0, acc, _ => acc.reverse
-    | _ + 1, acc, [] => acc.reverse
-    | k + 1, acc, hd :: tl =>
-      let best := tl.foldl (fun b x => if Nat.blt x.1 b.1 then x else b) hd
-      let bestN := best.2
-      let qRest := (hd :: tl).filter (fun x => x.2.bid != bestN.bid)
-      let seen (bid : BlockId) : Bool :=
-        bid == bestN.bid || acc.any (fun x => x.bid == bid) || qRest.any (fun x => x.2.bid == bid)
-      let qNext := (expandGenKpRejNode fn exitBid bestN).foldl
-        (fun wl n' => if seen n'.bid then wl else wl ++ [(MlKemV5RejKeccak.rejAutoRank fn n', n')]) qRest
-      go k (bestN :: acc) qNext
-  go fuel [] [(MlKemV5RejKeccak.rejAutoRank fn init, init)]
+private def genKpRejTopoOffs : List Nat :=
+  [0, 1, 2, 3, 4, 5, 20, 6, 21, 7, 22, 8, 23, 9, 24, 10, 25, 11, 26, 12, 27, 13, 28,
+   14, 29, 15, 30, 16, 31, 17, 32, 18, 19, 33]
 
 private def checkRejDagFn (fn : V4Fn) (bStart bExit nP dstIdx sampIdx inIdx : Nat) : Bool :=
   let initArgs := mkInitRArgs nP dstIdx sampIdx inIdx
   let exitArgs := initArgs ++ [.acc 0]
-  let nodes := buildGenKpRejNodes fn bStart bExit initArgs 64
-  match nodes with
-  | n0 :: _ =>
-    (n0 == { bid := bStart, envIn := initArgs, stage := 0, pend := none, accIsZero := true }) &&
-    nodes.all (fun n => Nat.ble n.stage 16 && n.envIn.all MlKemV5RejKeccak.RVal.isLive) &&
-    exitArgs.all MlKemV5RejKeccak.RVal.isLive &&
-    MlKemV5RejKeccak.checkRejNodes fn bExit exitArgs nodes
-  | [] => false
+  MlKemV5RejKeccak.checkRejLadderWith fn bStart bExit initArgs exitArgs (genKpRejTopoOffs.map (· + bStart))
 
 private theorem bufReaches_rejChunk
     {fn : V4Fn} {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -4530,38 +4547,29 @@ private theorem bufReaches_rejChunk
       bStart (initArgs.map (rValEval (ab 0) dstOff inOff sampled chunk passVals 0))
       [] (.init (ab 0) .full stack :: extraCells) arm64BufRawSem := by
   dsimp only; unfold checkRejDagFn at hChk; dsimp only at hChk
-  cases hNodes : buildGenKpRejNodes fn bStart bExit (mkInitRArgs nP dstIdx sampIdx inIdx) 64 with
-  | nil => simp [hNodes] at hChk
-  | cons n0 rest =>
-    rw [hNodes] at hChk; simp only [Bool.and_eq_true, beq_iff_eq] at hChk; rcases hChk with ⟨⟨⟨hN0, hLiveAll⟩, _⟩, hNodesChk⟩
-    obtain ⟨hws, hHwsLen, hPack⟩ := exists_packHalfwordsLE 272 ((stack.drop dstOff).take 544) (by simp [hStackLen]; omega)
-    have hLive : ∀ n' ∈ n0 :: rest, n'.stage ≤ 16 ∧ ∀ v ∈ n'.envIn, v.isLive = true := fun n' hn' => by
-      simpa [Bool.and_eq_true, Nat.ble_eq, List.all_eq_true] using List.all_eq_true.mp hLiveAll n' hn'
-    refine MlKemV5BufSim.bufReaches_keptAllocaPlan ?_
-    have hRun := MlKemV5RejKeccak.bufReaches_rejNodes_flat_of_check (fn := fn) (symAddr := symAddr) (ab := ab) (tls := tls)
-      (Stop := fun out m' => ∃ stack',
-        out = .jump bExit ((mkInitRArgs nP dstIdx sampIdx inIdx).map (rValEval (ab 0) dstOff inOff sampled chunk passVals 0) ++
-          [.int .w64 (BitVec.ofNat 64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec.parseRej12Chunk24 chunk).length)]) [] ∧
-        m' = .init (ab 0) .full stack' :: extraCells ∧ stack'.length = 29968 ∧ PreservedOutsideRange dstOff 544 stack stack')
-      (exitBid := bExit) (exitEnv := mkInitRArgs nP dstIdx sampIdx inIdx ++ [.acc 0])
-      (passVals := passVals) (sampled := sampled.toNat) (hSamp := hSampLt) (stkBase := ab 0) (slotOff := dstOff) (rateOff := inOff)
-      (stkLen := 29968) (stkBs := stack) (stkIdx := 0) (rs := []) (nodes := n0 :: rest) (n := n0) (acc := 0)
-      (m := .init (ab 0) .full stack :: extraCells)
-      hDstBnd hInBnd (by omega) hStackLen (by decide) hNodesChk hLive List.mem_cons_self
-      (fun _ => rfl) (Nat.zero_le _) (by rw [hN0]; intro h; cases h) hHwsLen hPack.symm rfl
-      fun stkFinal hLenF _ hPresIdx => ProofLib.Core.V5.BufReaches.done _ _ _ _ ⟨stkFinal, by
-        congr 1; rw [List.map_append, List.map_singleton]; congr 1
-        · exact List.map_congr_left fun r hr => by
-            rcases List.mem_map.mp hr with ⟨_, _, rfl⟩; split_ifs <;> simp [rValEval, MlKemV5RejKeccak.RVal.denote]
-        · simp [MlKemV5RejKeccak.RVal.denote, hN0, hChunkAt, MlKemV5RejKeccak.rejCandsFrom_0_eq_parseRej12Chunk24],
-        rfl, hLenF, fun off len hDisj => MlKemV5SymEngine.list_slice_eq_of_getElem? fun idx hLo hHi => hPresIdx idx (by omega)⟩
-    simpa only [hN0, hChunkAt, rValEval] using hRun
+  obtain ⟨hws, hHwsLen, hPack⟩ := exists_packHalfwordsLE 272 ((stack.drop dstOff).take 544) (by simp [hStackLen]; omega)
+  refine MlKemV5BufSim.bufReaches_keptAllocaPlan ?_
+  have hRun := MlKemV5RejKeccak.bufReaches_rejLadderWith_flat_of_check (symAddr := symAddr) (ab := ab) (tls := tls) hChk hSampLt
+    (Stop := fun out m' => ∃ stack',
+      out = .jump bExit ((mkInitRArgs nP dstIdx sampIdx inIdx).map (rValEval (ab 0) dstOff inOff sampled chunk passVals 0) ++
+        [.int .w64 (BitVec.ofNat 64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec.parseRej12Chunk24 chunk).length)]) [] ∧
+      m' = .init (ab 0) .full stack' :: extraCells ∧ stack'.length = 29968 ∧ PreservedOutsideRange dstOff 544 stack stack')
+    (stkBase := ab 0) (slotOff := dstOff) (rateOff := inOff) (stkLen := 29968) (stkBs := stack) (stkIdx := 0)
+    (passVals := passVals) (rs := []) (m := .init (ab 0) .full stack :: extraCells)
+    hDstBnd hInBnd (by omega) hStackLen (by decide) hHwsLen hPack.symm rfl
+    fun stkFinal hLenF _ hPresIdx => ProofLib.Core.V5.BufReaches.done _ _ _ _ ⟨stkFinal, by
+      congr 1; rw [List.map_append, List.map_singleton]; congr 1
+      · exact List.map_congr_left fun r hr => by
+          rcases List.mem_map.mp hr with ⟨_, _, rfl⟩; split_ifs <;> simp [rValEval, MlKemV5RejKeccak.RVal.denote]
+      · simp [MlKemV5RejKeccak.RVal.denote, hChunkAt],
+      rfl, hLenF, fun off len hDisj => MlKemV5SymEngine.list_slice_eq_of_getElem? fun idx hLo hHi => hPresIdx idx (by omega)⟩
+  simpa only [hChunkAt, rValEval] using hRun
 
 private theorem checkRejDag_init_ok :
-    checkRejDagFn mlkemV5GenKp_l1 45 42 42 39 38 40 = true := by decide +kernel
+    checkRejDagFn mlkemV5GenKp_l1 45 42 42 39 38 40 = true := rfl
 
 private theorem checkRejDag_extra_ok :
-    checkRejDagFn mlkemV5GenKp_l1 102 99 39 36 35 37 = true := by decide +kernel
+    checkRejDagFn mlkemV5GenKp_l1 102 99 39 36 35 37 = true := rfl
 
 /-! ### Subsection 4c-2: Pure Rejection Fold & Row/Chunk Loop Stepping (`B41..B79`, `B98..B136`) -/
 
@@ -6497,10 +6505,10 @@ private theorem genKpDiv_abiCallOk
     (seed : List.Vector (BitVec 8) 64)
     (hdiv : ¬ Mlkem768FromSeedTerminates seed) :
     AbiCallOk (fun _ => False) (pl.atomAddr generateKeypairAtom.id)
-      (stopAllowed (partialStop (fun _ => False)) ∗ FromSeedLoadedCtx pl)
+      (stopAllowedMon (partialStopMon (fun _ => False)) ∗ FromSeedLoadedCtx pl)
       (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec mlkemV5GenKp_cc 31264
         (genKpDivV4Spec pl dqSeed seedPtr outPtr seed)) .sysv := by
-  refine abiCallOk_of_abiLowerSoundPartialNoTpidrWith (genKpDiv_lowerSound hpl) ?_
+  refine abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith (genKpDiv_lowerSound hpl) ?_
   intro args ab hAbLayout
   have habAlign : (ab 0).toNat % 16 = 0 := frameChunksAbLayout_genKp_align hAbLayout
   refine Entails.trans (sepConj_elim_right _ _) ?_
@@ -6528,12 +6536,12 @@ private theorem step_from_seed_wrapper_diverge
     (hsp : rb.sp.toNat % 16 = 0)
     (hstack : 33712 ≤ stackNeed)
     (hdiv : ¬ Mlkem768FromSeedTerminates seed) :
-    (stopAllowed (partialStop (fun _ => False)) ∗
+    (stopAllowedMon (partialStopMon (fun _ => False)) ∗
       (FromSeedLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
         ptsTo rb.x0 dqSeed seed.toList)) ⊢
       ExecAt (fun _ => False) (pl.symAddr mlkemFromSeedSym) := by
   rw [hpl.sym_from_seed]
-  let ctx : SepProp := stopAllowed (partialStop (fun _ => False)) ∗ FromSeedLoadedCtx pl
+  let ctx : SepProp := stopAllowedMon (partialStopMon (fun _ => False)) ∗ FromSeedLoadedCtx pl
   have hctxFrom : ctx ⊢ CodeAtomLoaded fromSeedAtom pl := Entails.trans (sepConj_elim_right _ _) (ctx_fromSeed pl)
   have hctxMemset : ctx ⊢ CodeAtomLoaded VerifiedLibraries.MuslRust.memsetAtom pl := Entails.trans (sepConj_elim_right _ _) (ctx_memset pl)
   have hctxRo : ctx ⊢ genKpDivSampleRo pl := Entails.trans (sepConj_elim_right _ _) (fromSeedLoadedCtx_sampleRo pl)
@@ -6669,11 +6677,13 @@ public theorem step_from_seed_diverge_execAt_of_onStop
     (hdiv : ¬ Mlkem768FromSeedTerminates seed)
     (hstop : ∀ u : State, u.status = .Running → u.pc = pl.symAddr mlkemFromSeedSym →
       MachineRegs.ofState u = rb → u.mem.readBytes rb.x0 64 = seed.toList →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) → onStop u) :
+      (∀ (mu : Arm64.Process.MtState) (mon : Bool), Arm64.Process.IsSingleThreadMonOf mu u mon →
+        ∀ msf : Arm64.Process.MtState, Arm64.Process.MtSteps Program.pureMem mu msf →
+          msf.procStatus = .Running) → onStop u) :
     (stopAllowed onStop ∗ (FromSeedLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
       ptsTo rb.x0 dqSeed seed.toList)) ⊢ ExecAt onExit (pl.symAddr mlkemFromSeedSym) := by
   have : SepNoStop (FromSeedLoadedCtx pl) := sepNoStop_fromSeedLoadedCtx pl
-  refine AtomSep.ExecAt.stop_of_partial_false
+  refine AtomSep.ExecAt.stop_of_partial_false_mt
     (rb := rb) (ptr := rb.x0) (dq := dqSeed) (bs := seed.toList)
     (hobs := ?_)
     (hPart := step_from_seed_wrapper_diverge hpl hsp hstack hdiv)

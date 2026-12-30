@@ -12,6 +12,10 @@ module
 public import ProofLib.Arm64.FastExec.State
 public import ProofLib.Arm64.FastExec.FastSyscallsSignal
 
+-- Reuse `AsmCore.exec*._sparseCasesOn_*.else_eq` aux lemmas already emitted by `MtPhysMem`
+-- so `Runner` can import both `HoareHookBridge` and `FastSyscalls` without diamond collisions.
+import ProofLib.Arm64.Process.MtPhysMem
+
 /-!
 # Fast Partial & Relocatable-`mmap` Linux AArch64 Syscall Evaluator (`ProofLib.Arm64.FastExec.FastSyscalls`)
 
@@ -107,7 +111,7 @@ open ProofLib.Core.FastExec
     whenever the post-state remains `.Running`. -/
 @[expose] def svcIsNoVarTime (nr : BitVec 64) : Bool :=
   nr == 57#64  || nr == 62#64  ||
-  nr == 63#64  || nr == 64#64  || nr == 67#64  || nr == 80#64  ||
+  nr == 63#64  || nr == 67#64  || nr == 80#64  ||
   nr == 96#64  || nr == 113#64 || nr == 123#64 || nr == 130#64 ||
   nr == 131#64 || nr == 172#64 || nr == 178#64 || nr == 214#64 ||
   nr == 215#64 || nr == 216#64 || nr == 222#64 || nr == 226#64 ||
@@ -229,7 +233,8 @@ inductive FastOpenVerdict where
           if inode.content == .dir then some (.ok (desc.ino, ff.pathOf desc.ino))
           else some (.errno AsmCore.ENOTDIR)
         | none => some (.errno AsmCore.ENOTDIR)
-      | .localFile | .memfd | .stdio | .socket _ | .devUrandom => some (.errno AsmCore.ENOTDIR)
+      | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ =>
+        some (.errno AsmCore.ENOTDIR)
       | .custom _ => none
 
 /-- Closure-free non-symlink, non-`..` path walk mirroring `AsmCore.resolveAtPath`'s `walkStep`
@@ -702,6 +707,8 @@ inductive FastOpenVerdict where
     if ps.fs.mem.fastCanMap addr size then
       some (retSyscallConc ps (-AsmCore.ENOMEM))
     else none
+  else if !decide (addr.toNat + size ≤ ps.staticHiStart) then
+    none
   else if prot == AsmCore.MMAP_PROT_NONE then
     let fm1 := ps.fs.mem.setPermNonFrozen addr size AsmCore.Perm.protNone
     some (retSyscallConc { ps with fs := ps.fs.withMem fm1 } 0#64)
@@ -809,6 +816,8 @@ inductive FastOpenVerdict where
     if ps.fs.mem.fastCanMap addr size then
       some (retSyscallConc ps (-AsmCore.ENOMEM))
     else none
+  else if !decide (addr.toNat + size ≤ ps.staticHiStart) then
+    none
   else if advice == AsmCore.MADV_DONTNEED then
     if !ps.fs.mem.fastAllAnon addr size || overlapsGuarded ps.guardedStatic addr size then none
     else
@@ -1220,7 +1229,7 @@ end
     Option AsmCore.FdEntry → Option Arm64PartialFastState
   | none => if fd < 3#64 then none else some (retSyscallConc ps (-AsmCore.EBADF))
   | some desc =>
-    if desc.kind != .localFile && desc.kind != .localDir then none
+    if fd < 3#64 || (desc.kind != .localFile && desc.kind != .localDir) then none
     else some (retSyscallConc (psWithFs ps (ps.fs.fs.setFd fd none)) 0#64)
 
 /-- Partial `SYS_close` (`57`) evaluator. -/
@@ -1375,12 +1384,13 @@ end
 
 /-! ### 4.3 Master Syscall Dispatcher (`fastExecSyscallPartial`) -/
 
-/-- Partial Linux AArch64 `SVC #0` evaluator over `Arm64PartialFastState`, dispatching on concrete
-    `X8` across 25 modeled syscalls (`read`, `write`, `writev`, `mmap`, `munmap`, `brk`,
-    `mprotect`, `madvise`, `openat`, `close`, `lseek`, `fstat`, `ioctl`, `fcntl`,
-    `set_tid_address`, `getpid`, `gettid`, `exit`, `exit_group`, plus signal/futex syscalls
-    `tkill`, `tgkill`, `sigaltstack`, `rt_sigaction`, `rt_sigprocmask`, `futex`). -/
-@[expose] def fastExecSyscallPartial (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+/-- Core partial Linux AArch64 `SVC #0` evaluator over `Arm64PartialFastState` (before clearing
+    `exclMonState`), dispatching on concrete `X8` across 25 modeled syscalls (`read`, `write`,
+    `writev`, `mmap`, `munmap`, `brk`, `mprotect`, `madvise`, `openat`, `close`, `lseek`, `fstat`,
+    `ioctl`, `fcntl`, `set_tid_address`, `getpid`, `gettid`, `exit`, `exit_group`, plus
+    signal/futex syscalls `tkill`, `tgkill`, `sigaltstack`, `rt_sigaction`, `rt_sigprocmask`,
+    `futex`). -/
+@[expose] def fastExecSyscallPartialCore (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
   if !isRunningStatus ps.fs.status || !(ps.getGprTag .x8).isConc then
     none
   else
@@ -1406,7 +1416,12 @@ end
       if (ps.getGprTag .x0).isConc then
         some (ps.setStatus (.Exited (ps.fs.readReg64 .x0 &&& 0xff#64)))
       else none
-    else fastExecSignalSyscallPartial nr ps
+    else fastExecSignalSyscallPartialCore nr ps
+
+/-- Top-level partial Linux AArch64 syscall dispatcher, clearing the local exclusive reservation
+    monitor across the `SVC #0` exception boundary. -/
+@[expose] def fastExecSyscallPartial (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  (fastExecSyscallPartialCore ps).map Arm64PartialFastState.clearExclMonState
 
 /-! ## 5. Core Bridge, Arithmetic, & State-Update Soundness Lemmas -/
 
@@ -1752,23 +1767,26 @@ private theorem canRead_append {m : AsmCore.Memory} {a : BitVec 64} {n1 n2 : Nat
 
 private theorem step_pureMem_svc_iff {s s' : Arm64.State}
     (hrun : s.status = .Running)
-    (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16)) :
+    (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
+    (hmp : s.sve.pendingMovprfx = none) :
     Arm64.Step Arm64.Program.pureMem s s' ↔ Arm64.evalSvcRel Arm64.Syscall.standard s s' := by
   constructor
   · intro hstep
     cases hstep with
-    | exec _ hf hnot =>
+    | exec _ hf hnot _ =>
       rw [hfetch] at hf
       injection hf with heq
       exact absurd heq.symm hnot
-    | exec_svc _ _ hsvc => exact hsvc
+    | exec_svc _ _ _ hsvc => exact hsvc
+    | exec_svc_movprfx _ _ hmp' => rw [hmp] at hmp'; cases hmp'
     | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  · exact Arm64.Step.exec_svc hrun hfetch
+  · exact Arm64.Step.exec_svc hrun hfetch hmp
 
 private theorem wrapSvcState_eq_of_keepsFrozen {s sRaw : Arm64.State}
     (hkf : s.mem.KeepsFrozen sRaw.mem) (htpidr : sRaw.tpidrEl0 = s.tpidrEl0)
-    (hicache : ∀ a, sRaw.icache a = .synced) :
-    Arm64.wrapSvcState s sRaw = sRaw := by
+    (hicache : ∀ a, sRaw.icache a = .synced)
+    (hcpu : sRaw.cpu = s.cpu) :
+    Arm64.wrapSvcState s sRaw = { sRaw with exclMon := none } := by
   have hmem :
       (⟨fun a => if (s.mem.perm a).frozen then s.mem.cells a else sRaw.mem.cells a⟩ : AsmCore.Memory) =
         sRaw.mem := by
@@ -1795,35 +1813,12 @@ private theorem wrapSvcState_eq_of_keepsFrozen {s sRaw : Arm64.State}
     funext a
     split <;> simp [hicache a]
   cases sRaw
-  dsimp only [Arm64.wrapSvcState] at hmem htpidr hic ⊢
-  simp only [hmem, htpidr, hic]
-
-private theorem step_of_evalSvcRel_det {ρ : Nat → BitVec 64}
-    {ps' : Arm64PartialFastState} {s sRaw : Arm64.State}
-    (hrun : s.status = .Running)
-    (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
-    (hsvc : ∀ sr, Arm64.Syscall.standard s sr ↔ sr = sRaw)
-    (hag' : ps'.Agrees ρ sRaw)
-    (hkf : s.mem.KeepsFrozen sRaw.mem)
-    (htpidr : sRaw.tpidrEl0 = s.tpidrEl0) :
-    s.status = .Running ∧
-    (∃ s', Arm64.Step Arm64.Program.pureMem s s') ∧
-    (∀ s', Arm64.Step Arm64.Program.pureMem s s' →
-      ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem) := by
-  have hwrap : Arm64.wrapSvcState s sRaw = sRaw :=
-    wrapSvcState_eq_of_keepsFrozen hkf htpidr hag'.icacheSynced
-  refine ⟨hrun,
-    ⟨{ sRaw with sve := s.sve }, (step_pureMem_svc_iff hrun hfetch).mpr
-      ⟨sRaw, s.sve, (hsvc sRaw).mpr rfl, rfl, by rw [hwrap]⟩⟩, ?_⟩
-  intro s' hstep
-  obtain ⟨sr, sve', hsr, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
-  have hsr_eq : sr = sRaw := (hsvc sr).mp hsr
-  subst hsr_eq
-  rw [hwrap]
-  exact ⟨ρ, hag'.setSve sve', hkf⟩
+  dsimp only [Arm64.wrapSvcState] at hmem htpidr hic hcpu ⊢
+  simp only [hmem, htpidr, hic, hcpu]
 
 private theorem step_of_evalSvcRel_det_guarded {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s sRaw : Arm64.State}
+    (hag : ps.Agrees ρ s)
     (hrun : s.status = .Running)
     (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
     (hsvc : ∀ sr, Arm64.Syscall.standard s sr ↔ sr = sRaw)
@@ -1832,25 +1827,28 @@ private theorem step_of_evalSvcRel_det_guarded {ρ : Nat → BitVec 64}
     (htpidr : sRaw.tpidrEl0 = s.tpidrEl0)
     (hgs : ps'.guardedStatic = ps.guardedStatic)
     (hgm : GuardedStaticMapped ps →
-      GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem sRaw.mem) :
+      GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem sRaw.mem)
+    (hcpu : sRaw.cpu = s.cpu := by first | rfl | assumption) :
     s.status = .Running ∧
     (∃ s', Arm64.Step Arm64.Program.pureMem s s') ∧
     (∀ s', Arm64.Step Arm64.Program.pureMem s s' →
-      ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
-        ps'.guardedStatic = ps.guardedStatic ∧
+      ∃ ρ', ps'.clearExclMonState.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        ps'.clearExclMonState.guardedStatic = ps.guardedStatic ∧
         (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
-  have hwrap : Arm64.wrapSvcState s sRaw = sRaw :=
-    wrapSvcState_eq_of_keepsFrozen hkf htpidr hag'.icacheSynced
+          GuardedStaticMapped ps'.clearExclMonState ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
+  have hwrap : Arm64.wrapSvcState s sRaw = { sRaw with exclMon := none } :=
+    wrapSvcState_eq_of_keepsFrozen hkf htpidr hag'.icacheSynced hcpu
   refine ⟨hrun,
-    ⟨{ sRaw with sve := s.sve }, (step_pureMem_svc_iff hrun hfetch).mpr
-      ⟨sRaw, s.sve, (hsvc sRaw).mpr rfl, rfl, by rw [hwrap]⟩⟩, ?_⟩
+    ⟨{ sRaw with exclMon := none, sve := s.sve },
+      (step_pureMem_svc_iff hrun hfetch hag.pendingMovprfx).mpr
+        ⟨sRaw, s.sve, (hsvc sRaw).mpr rfl, rfl, hag.pendingMovprfx, by rw [hwrap]⟩⟩, ?_⟩
   intro s' hstep
-  obtain ⟨sr, sve', hsr, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  obtain ⟨sr, sve', hsr, _, hmp', rfl⟩ :=
+    (step_pureMem_svc_iff hrun hfetch hag.pendingMovprfx).mp hstep
   have hsr_eq : sr = sRaw := (hsvc sr).mp hsr
   subst hsr_eq
   rw [hwrap]
-  exact ⟨ρ, hag'.setSve sve', hkf, hgs, hgm⟩
+  exact ⟨ρ, hag'.clearExclMonState_none.setSve sve' hmp', hkf, hgs, hgm⟩
 
 /-! ### `Arm64PartialFastState` Field Update Preservation Helpers -/
 
@@ -1966,7 +1964,106 @@ private theorem agrees_setVmAccounting {ρ : Nat → BitVec 64} {ps : Arm64Parti
 private theorem agrees_setVmAndClearStack {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
     {s : Arm64.State} (h : ps.Agrees ρ s) (totalVm dataVm : Nat) (base : BitVec 64) (len : Nat) :
     ps.Agrees ρ { s with os := (s.os.setVmAccounting totalVm dataVm).clearStackRange base len } :=
-  { h with }
+  { h with
+    noStackBelowHi :=
+      ⟨fun a ha => by
+         simp [AsmCore.LinuxOsState.clearStackRange, AsmCore.LinuxOsState.setVmAccounting,
+           h.noStackBelowHi.1 a ha],
+       fun r hr hact off hoff => by
+         simp [AsmCore.LinuxOsState.clearStackRange, AsmCore.LinuxOsState.setVmAccounting,
+           h.noStackBelowHi.2 r hr hact off hoff]⟩ }
+
+private theorem touchesUnfaultedStack_false_of_allPerm_ne_rw {os : AsmCore.LinuxOsState}
+    {m : AsmCore.Memory} {base : BitVec 64} {len : Nat}
+    (hne : ∀ i, i < len → m.perm (base + BitVec.ofNat 64 i) ≠ some AsmCore.Perm.rw) :
+    os.touchesUnfaultedStack m base len = false := by
+  unfold AsmCore.LinuxOsState.touchesUnfaultedStack
+  split
+  · rfl
+  · next hcond =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, not_or] at hcond
+    rw [List.any_eq_false]
+    intro k hk
+    rw [List.mem_range] at hk
+    have hhi_le : min (base.toNat + len) os.initStackFloor ≤ base.toNat + len := Nat.min_le_left _ _
+    have hk_lt : k * 4096 < len := by omega
+    have hbeq : (m.perm (base + BitVec.ofNat 64 (k * 4096)) == some AsmCore.Perm.rw) = false :=
+      beq_eq_false_iff_ne.mpr (hne (k * 4096) hk_lt)
+    simp [hbeq]
+
+private theorem touchesUnfaultedStack_false_of_allPerm_rx {os : AsmCore.LinuxOsState}
+    {m : AsmCore.Memory} {base : BitVec 64} {len : Nat}
+    (hrx : m.allPerm (· == some AsmCore.Perm.rx) base len = true) :
+    os.touchesUnfaultedStack m base len = false := by
+  refine touchesUnfaultedStack_false_of_allPerm_ne_rw fun i hi => ?_
+  rw [allPerm_iff_forall] at hrx
+  have h1 := hrx i hi
+  simp only [beq_iff_eq] at h1
+  rw [h1]; decide
+
+private theorem touchesUnfaultedStack_false_of_canMap {os : AsmCore.LinuxOsState}
+    {m : AsmCore.Memory} {base : BitVec 64} {len : Nat}
+    (hcm : m.canMap base len = true) :
+    os.touchesUnfaultedStack m base len = false := by
+  refine touchesUnfaultedStack_false_of_allPerm_ne_rw fun i hi => ?_
+  rw [AsmCore.Mem.canMap, allPerm_iff_forall] at hcm
+  have h1 := hcm i hi
+  cases hp : m.perm (base + BitVec.ofNat 64 i) with
+  | none => simp
+  | some p => simp [hp, Option.mapped] at h1
+
+private theorem touchesUnfaultedStack_false_of_le_staticHiStart {ρ : Nat → BitVec 64}
+    {ps : Arm64PartialFastState} {s : Arm64.State} (h : ps.Agrees ρ s)
+    {base : BitVec 64} {len : Nat}
+    (hhi : base.toNat + len ≤ ps.staticHiStart) :
+    s.os.touchesUnfaultedStack s.mem base len = false := by
+  unfold AsmCore.LinuxOsState.touchesUnfaultedStack
+  split
+  · rfl
+  · next hcond =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, not_or] at hcond
+    rw [List.any_eq_false]
+    intro k hk
+    rw [List.mem_range] at hk
+    have hhi_le : min (base.toNat + len) s.os.initStackFloor ≤ base.toNat + len := Nat.min_le_left _ _
+    have hk_lt : k * 4096 < len := by omega
+    have hst_le : ps.staticHiStart ≤ Arm64.USER_VA_LIMIT := h.placementOk.2.2.1
+    have hlt64 : base.toNat + k * 4096 < 2 ^ 64 := by unfold Arm64.USER_VA_LIMIT at hst_le; omega
+    have ha_lt : (base + BitVec.ofNat 64 (k * 4096)).toNat < ps.staticHiStart := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (show k * 4096 < 2 ^ 64 by omega), Nat.mod_eq_of_lt hlt64]
+      omega
+    dsimp only
+    simp [h.noStackBelowHi.1 _ ha_lt]
+
+private theorem touchesUnfaultedStack_false_of_rel_subrange {ρ : Nat → BitVec 64}
+    {ps : Arm64PartialFastState} {s : Arm64.State} (h : ps.Agrees ρ s)
+    {r0 : MmapRegion} (hr0_mem : r0 ∈ ps.mmaps) (hact0 : r0.active = true)
+    {off : BitVec 64} {size : Nat} (hle : off.toNat + size ≤ r0.len) :
+    s.os.touchesUnfaultedStack s.mem (ρ r0.id + off) size = false := by
+  unfold AsmCore.LinuxOsState.touchesUnfaultedStack
+  split
+  · rfl
+  · next hcond =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, not_or] at hcond
+    rw [List.any_eq_false]
+    intro k hk
+    rw [List.mem_range] at hk
+    have hhi_le : min ((ρ r0.id + off).toNat + size) s.os.initStackFloor ≤ (ρ r0.id + off).toNat + size :=
+      Nat.min_le_left _ _
+    have hk_lt : k * 4096 < size := by omega
+    have hr0_b := h.placementOk.2.2.2.2.1 r0 hr0_mem hact0
+    have hlt64 : off.toNat + k * 4096 < 2 ^ 64 := by
+      have := hr0_b.2.2.1; unfold MAX_MMAP_LEN at this; omega
+    have haddr : (ρ r0.id + off) + BitVec.ofNat 64 (k * 4096) =
+        ρ r0.id + BitVec.ofNat 64 (off.toNat + k * 4096) := by
+      rw [BitVec.add_assoc]
+      congr 1
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (show k * 4096 < 2 ^ 64 by omega), Nat.mod_eq_of_lt hlt64]
+    dsimp only
+    simp [haddr, h.noStackBelowHi.2 r0 hr0_mem hact0 (off.toNat + k * 4096) (by omega)]
 
 private theorem applySyscallResult_retVal_eq (s : Arm64.State) (m' : AsmCore.Memory)
     (os' : AsmCore.LinuxOsState) (v : BitVec 64) :
@@ -2013,7 +2110,7 @@ private theorem standard_dispatch_read {s s' : Arm64.State}
       (desc.kind == .devUrandom) = false) :
     Arm64.Syscall.standard s s' ↔ s' = Arm64.execRead s := by
   rw [standard_dispatch_of_find h rfl]
-  unfold Arm64.execReadRel AsmCore.execReadRel Arm64.execRead Arm64.arm64Args
+  unfold Arm64.liftRel AsmCore.execReadRel Arm64.execRead Arm64.arm64Args
   cases hlk : s.os.fs.lookupFd ((s.readReg64 .x0).truncate 32) with
   | errno _ | trap _ => exact Iff.rfl
   | ok p =>
@@ -2091,9 +2188,18 @@ private theorem standard_dispatch_mprotect {s s' : Arm64.State}
   standard_dispatch_of_find h rfl
 
 private theorem standard_dispatch_madvise {s s' : Arm64.State}
-    (h : s.readReg64 .x8 = Arm64.SYS_MADVISE) :
-    Arm64.Syscall.standard s s' ↔ s' = Arm64.execMadvise s :=
-  standard_dispatch_of_find h rfl
+    (h : s.readReg64 .x8 = Arm64.SYS_MADVISE)
+    (hnotRel :
+      let advice := ((s.readReg64 .x2).truncate 32).signExtend 64
+      (advice == AsmCore.MADV_MERGEABLE || advice == AsmCore.MADV_UNMERGEABLE ||
+        advice == AsmCore.MADV_POPULATE_READ || advice == AsmCore.MADV_POPULATE_WRITE ||
+        advice == AsmCore.MADV_COLLAPSE) = false) :
+    Arm64.Syscall.standard s s' ↔ s' = Arm64.execMadvise s := by
+  rw [standard_dispatch_of_find (h := Arm64.liftRel AsmCore.execMadviseRel) h rfl]
+  dsimp only [Arm64.liftRel, AsmCore.execMadviseRel, Arm64.execMadvise, Arm64.liftHandler,
+    Arm64.arm64Args, AsmCore.SyscallHandlerRel.ofFn] at hnotRel ⊢
+  rw [hnotRel]
+  simp only [Bool.false_eq_true, ↓reduceIte]
 
 private theorem standard_dispatch_set_tid_address {s s' : Arm64.State}
     (h : s.readReg64 .x8 = Arm64.SYS_SET_TID_ADDRESS) :
@@ -2351,7 +2457,13 @@ private theorem agrees_static_vma_unmap {ρ : Nat → BitVec 64} {ps : Arm64Part
       noLazyFree := FastMem.noLazyFree_unmapNonFrozen h.noLazyFree addr len
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · obtain ⟨hp0, hv0, hb0⟩ := h.staticMem a hva hno
     dsimp only [Arm64.CpuState.setMem]
     by_cases hin : (a - addr).toNat < len
@@ -2572,7 +2684,14 @@ private theorem agrees_static_vma_mapZero {ρ : Nat → BitVec 64} {ps : Arm64Pa
       noLazyFree := FastMem.noLazyFree_mapZero h.noLazyFree addr len perm true
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := ⟨h.brkBounds.1, Nat.le_trans h.brkBounds.2 hlo_mono⟩
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi :=
+        ⟨fun a ha => h.noStackBelowHi.1 a (Nat.lt_of_lt_of_le ha hhi_mono), h.noStackBelowHi.2⟩ }
   · obtain ⟨hp0, hv0, hb0⟩ := h.staticMem a hva hno
     dsimp only [Arm64.CpuState.setMem]
     by_cases hin : (a - addr).toNat < len
@@ -2722,7 +2841,13 @@ private theorem agrees_static_vma_setPerm {ρ : Nat → BitVec 64} {ps : Arm64Pa
       noLazyFree := FastMem.noLazyFree_setPermNonFrozen h.noLazyFree addr len p
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · obtain ⟨hp0, hv0, hb0⟩ := h.staticMem a hva hno
     dsimp only [Arm64.CpuState.setMem]
     have hp0' : s.mem.perm a = ps.fs.mem.toMem.perm a := by rwa [FastMem.perm_eq] at hp0
@@ -2863,7 +2988,13 @@ private theorem agrees_static_vma_zero {ρ : Nat → BitVec 64} {ps : Arm64Parti
       noLazyFree := FastMem.noLazyFree_zeroNonFrozen h.noLazyFree addr len
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · obtain ⟨hp0, hv0, hb0⟩ := h.staticMem a hva hno
     dsimp only [Arm64.CpuState.setMem]
     have hp0' : s.mem.perm a = ps.fs.mem.toMem.perm a := by rwa [FastMem.perm_eq] at hp0
@@ -2951,7 +3082,7 @@ private theorem agrees_rel_mmap_alloc {ρ : Nat → BitVec 64} {ps : Arm64Partia
       mt'.force fun mt'' =>
         { ps with fs := ps.fs.withMem fm', memTags := mt'',
                   mmaps := reg :: ps.mmaps, nextMmapId := id + 1 }
-    ps'.Agrees ρ' (s.setMem m') ∧ s.mem.KeepsFrozen m' := by
+    ps'.Agrees ρ' { s with mem := m', os := s.os.clearStackRange base size } ∧ s.mem.KeepsFrozen m' := by
   obtain ⟨hszPos, hszAlign, hbaseMin, hbaseAlign, hbaseHi, hcm⟩ := hval
   have hshWrap : (shadowBaseOfId ps.nextMmapId).toNat + size ≤ 2 ^ 64 := by
     rw [shadowBaseOfId_toNat hid_lt]
@@ -3154,7 +3285,40 @@ private theorem agrees_rel_mmap_alloc {ρ : Nat → BitVec 64} {ps : Arm64Partia
       noLazyFree := FastMem.noLazyFree_mapZero h.noLazyFree (shadowBaseOfId ps.nextMmapId) size perm true
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := PartialExclMon.agrees_of_env_eq h.exclMonIdsLt henv h.exclMonArch
+      exclMonIdsLt := by
+        cases hms : ps.exclMonState with
+        | cleared | unknown => trivial
+        | active ra sz =>
+          cases ra with
+          | static _ => trivial
+          | rel id _ _ =>
+            have hid := h.exclMonIdsLt
+            rw [hms] at hid
+            dsimp only [PartialExclMon.idsLt] at hid ⊢
+            omega
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi :=
+        ⟨fun a ha => by
+           simp [AsmCore.LinuxOsState.clearStackRange, h.noStackBelowHi.1 a ha],
+         fun r hr hact off hoff => by
+           rcases List.mem_cons.mp hr with rfl | hr_old
+           · dsimp only at hoff ⊢
+             simp only [beq_self_eq_true, ↓reduceIte, AsmCore.LinuxOsState.clearStackRange]
+             have htn : (base + BitVec.ofNat 64 off).toNat = base.toNat + off := by
+               rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+                 Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+             have hin : base.toNat ≤ (base + BitVec.ofNat 64 off).toNat ∧
+                 (base + BitVec.ofNat 64 off).toNat < base.toNat + size := by omega
+             simp only [decide_eq_true hin, ↓reduceIte]
+           · have hlt := h.mmapIdsLt r hr_old
+             have hne : (r.id == ps.nextMmapId) = false := beq_eq_false_iff_ne.mpr (by omega)
+             dsimp only
+             simp only [hne, Bool.false_eq_true, ↓reduceIte, AsmCore.LinuxOsState.clearStackRange,
+               h.noStackBelowHi.2 r hr_old hact off hoff, ite_self]⟩ }
   · dsimp only [Arm64.CpuState.setMem]
     have hnot_new : ¬ ((a - base).toNat < size) := fun hlt => by
       have hr := (sub_lt_iff_bounds hreWrap).mp hlt
@@ -3428,7 +3592,15 @@ private theorem agrees_rel_munmap_full {ρ : Nat → BitVec 64} {ps : Arm64Parti
       noLazyFree := FastMem.noLazyFree_unmapNonFrozen h.noLazyFree r0.shadowBase r0.len
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi :=
+        ⟨h.noStackBelowHi.1, fun r hr hact off hoff =>
+          h.noStackBelowHi.2 r (hdeact_active r hr hact).1 hact off hoff⟩ }
   · dsimp only [Arm64.CpuState.setMem]
     have hnot_sh := hnot_sh_user a hva
     by_cases hin0 : (a - ρ r0.id).toNat < r0.len
@@ -3716,7 +3888,13 @@ private theorem agrees_rel_subrange_mapFixed {ρ : Nat → BitVec 64} {ps : Arm6
       noLazyFree := FastMem.noLazyFree_mapZero (FastMem.noLazyFree_unmapNonFrozen h.noLazyFree sa size) sa size perm true
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · dsimp only [Arm64.CpuState.setMem]
     have hnot_re : ¬ ((a - ra).toNat < size) := fun hlt => hno r0 hr0_mem (hra_in_r0 a hlt)
     have hnot_sh := hnot_sh_user a hva
@@ -3913,7 +4091,13 @@ private theorem agrees_rel_subrange_setPerm {ρ : Nat → BitVec 64} {ps : Arm64
       noLazyFree := FastMem.noLazyFree_setPermNonFrozen h.noLazyFree sa size p
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · dsimp only [Arm64.CpuState.setMem]
     have hnot_re : ¬ ((a - ra).toNat < size) := fun hlt => hno r0 hr0_mem (hra_in_r0 a hlt)
     have hnot_sh := hnot_sh_user a hva
@@ -4088,7 +4272,13 @@ private theorem agrees_rel_subrange_zero {ρ : Nat → BitVec 64} {ps : Arm64Par
       noLazyFree := FastMem.noLazyFree_zeroNonFrozen h.noLazyFree sa size
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · dsimp only [Arm64.CpuState.setMem]
     have hnot_re : ¬ ((a - ra).toNat < size) := fun hlt => hno r0 hr0_mem (hra_in_r0 a hlt)
     have hnot_sh := hnot_sh_user a hva
@@ -4589,9 +4779,17 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
     unfold Arm64.execMmapRel AsmCore.execMmapRel Arm64.arm64Args Arm64.arm64Abi
     dsimp only
     rw [hx0_eq, hx1_eq, hprot_eq, hflags_eq, hx5_eq]
-    have hvalid_prot : (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE) = false := by
+    have hvalid_prot : (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE &&
+        prot != AsmCore.MMAP_PROT_READ) = false := by
       rcases hprot_ok with rfl | rfl <;> decide
+    have hflags_ok : (!AsmCore.mmapFlagsSupported AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by decide
     have hlen0 : (len == 0) = false := beq_eq_false_iff_ne.mpr hlen_ne
+    have hlen_le : len ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by
+      have h1 : len ≤ AsmCore.pageAlignUp len := by unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
+      have h2 : Arm64.USER_VA_LIMIT ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by decide
+      omega
+    have hnr_f : ((AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64) = false := by decide
+    have hfix_t : ((AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED &&& AsmCore.MAP_FIXED) != 0#64) = true := by decide
     have hbd : ((ps.fs.readReg64 .x0).toNat % AsmCore.PAGE_SIZE != 0 ||
         (ps.fs.readReg64 .x0).toNat < AsmCore.MMAP_MIN_ADDR ||
         !decide ((ps.fs.readReg64 .x0).toNat + AsmCore.pageAlignUp len ≤ Arm64.USER_VA_LIMIT)) = false := by
@@ -4599,8 +4797,8 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
         Bool.not_eq_false', decide_eq_true_eq]
       exact ⟨⟨hmod0, by omega⟩, hlim⟩
     have hva_eq : (BitVec.ofNat 64 Arm64.USER_VA_LIMIT).toNat = Arm64.USER_VA_LIMIT := by decide
-    simp only [hvalid_prot, bne_self_eq_false, Bool.and_false, Bool.or_false, Bool.false_eq_true,
-      ↓reduceIte, hlen0, beq_self_eq_true, hva_eq, hbd, hnf_s, Bool.not_true]
+    simp only [hvalid_prot, hflags_ok, bne_self_eq_false, Bool.or_false, Bool.false_eq_true,
+      ↓reduceIte, hlen0, hlen_le, decide_true, Bool.not_true, hnr_f, hfix_t, hva_eq, hbd, hnf_s]
     rfl
   -- Step 1: unmapNonFrozen agreement
   obtain ⟨hag1, _⟩ := agrees_static_vma_unmap h hlim hsafe hnfrz
@@ -4750,6 +4948,8 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
             rw [setPermNonFrozen_cells_outside hout, mapZero_cells_outside hout,
               unmapNonFrozen_cells_outside hout])⟩
     · have hpnF := Bool.eq_false_iff.mpr hpn
+      have hroF : (prot == AsmCore.MMAP_PROT_READ) = false := by
+        rcases hprot_ok with rfl | rfl <;> decide
       simp only [hpnF, Bool.false_eq_true, ↓reduceIte] at hstep
       by_cases hoom : (!decide (AsmCore.pageAlignUp len ≤
           ps.fs.physMemAvail + ps.fs.mem.fastCountRw (ps.fs.readReg64 .x0) (AsmCore.pageAlignUp len))) = true
@@ -4758,7 +4958,7 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
         subst hps'
         have hsraw : sRaw = s.setStatus .OutOfMemory := by
           dsimp only [sRaw, AsmCore.execMmapAt]
-          simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+          simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
             Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
           rw [h.physMemAvail, ← hrecl_eq, hoom]
           rfl
@@ -4810,7 +5010,7 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
                   s.mem.countDataRw s.os.isStackByte (ps.fs.readReg64 .x0) (AsmCore.pageAlignUp len))).clearStackRange
                 (ps.fs.readReg64 .x0) (AsmCore.pageAlignUp len)) }).writeReg64 .x0 (ps.fs.readReg64 .x0)).advancePC) := by
           dsimp only [sRaw, s3, AsmCore.execMmapAt]
-          simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+          simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
             Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
           rw [h.physMemAvail, ← hrecl_eq, hoomF]
           simp only [Bool.false_eq_true, ↓reduceIte]; rfl
@@ -4833,8 +5033,11 @@ private theorem fastExecMmapFixedStatic_sound {ρ : Nat → BitVec 64}
     · exact keepsFrozen_trans (keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem _ _)
         (keepsFrozen_mapZero _ _ _)) (keepsFrozen_setPermNonFrozen _ _ _ AsmCore.Perm.protNone)
     · split
-      · exact keepsFrozen_refl s.mem
-      · exact keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem _ _) (keepsFrozen_mapZero _ _ _)
+      · exact keepsFrozen_trans (keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem _ _)
+          (keepsFrozen_mapZero _ _ _)) (keepsFrozen_setPermNonFrozen _ _ _ AsmCore.Perm.ro)
+      · split
+        · exact keepsFrozen_refl s.mem
+        · exact keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem _ _) (keepsFrozen_mapZero _ _ _)
   · exact applySyscallResult_tpidrEl0 s _
 
 private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
@@ -4911,12 +5114,21 @@ private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
       unfold Arm64.execMmapRel AsmCore.execMmapRel Arm64.arm64Args Arm64.arm64Abi
       dsimp only
       rw [hx0_real, hx1_eq, hprot_eq, hflags_eq, hx5_eq]
-      have hvalid_prot : (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE) = false := by
+      have hvalid_prot : (prot != AsmCore.MMAP_PROT_RW && prot != AsmCore.MMAP_PROT_NONE &&
+          prot != AsmCore.MMAP_PROT_READ) = false := by
         rcases hprot_ok with rfl | rfl <;> decide
+      have hflags_ok : (!AsmCore.mmapFlagsSupported AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by decide
       have hlen0 : (len == 0) = false := beq_eq_false_iff_ne.mpr hlen_ne
+      have hlen_le : len ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by
+        have h1 : len ≤ AsmCore.pageAlignUp len := by unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
+        have h2 : Arm64.USER_VA_LIMIT ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by decide
+        have h3 := hr0_b.2.2.2.2.2
+        omega
+      have hnr_f : ((AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64) = false := by decide
+      have hfix_t : ((AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED &&& AsmCore.MAP_FIXED) != 0#64) = true := by decide
       have hva_eq : (BitVec.ofNat 64 Arm64.USER_VA_LIMIT).toNat = Arm64.USER_VA_LIMIT := by decide
-      simp only [hvalid_prot, bne_self_eq_false, Bool.and_false, Bool.or_false, Bool.false_eq_true,
-        ↓reduceIte, hlen0, beq_self_eq_true, hva_eq, hbd_s, hnf_s, Bool.not_true]
+      simp only [hvalid_prot, hflags_ok, bne_self_eq_false, Bool.or_false, Bool.false_eq_true,
+        ↓reduceIte, hlen0, hlen_le, decide_true, Bool.not_true, hnr_f, hfix_t, hva_eq, hbd_s, hnf_s]
       rfl
     have hids_x0 : (RegTag.relPtr r0.id off).idsLt ps.nextMmapId := h.mmapIdsLt r0 hr0_mem
     refine ⟨sRaw, hrel, ?_, ?_, ?_⟩
@@ -4980,6 +5192,8 @@ private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
             rw [setPermNonFrozen_cells_outside hout, mapZero_cells_outside hout,
               unmapNonFrozen_cells_outside hout])⟩
       · have hpnF := Bool.eq_false_iff.mpr hpn
+        have hroF : (prot == AsmCore.MMAP_PROT_READ) = false := by
+          rcases hprot_ok with rfl | rfl <;> decide
         simp only [hpnF, Bool.false_eq_true, ↓reduceIte] at hstep
         by_cases hoom : (!decide (AsmCore.pageAlignUp len ≤
             ps.fs.physMemAvail + ps.fs.mem.fastCountRw (ps.fs.readReg64 .x0) (AsmCore.pageAlignUp len))) = true
@@ -4988,7 +5202,7 @@ private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
           subst hps'
           have hsraw : sRaw = s.setStatus .OutOfMemory := by
             dsimp only [sRaw, AsmCore.execMmapAt]
-            simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+            simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
               Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
             rw [h.physMemAvail, ← hrecl_eq, hoom]; rfl
           rw [hsraw]
@@ -5020,7 +5234,7 @@ private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
                   (s.os.dataVm + AsmCore.pageAlignUp len - s.mem.countDataRw s.os.isStackByte ra (AsmCore.pageAlignUp len))).clearStackRange
                   ra (AsmCore.pageAlignUp len)) }).writeReg64 .x0 ra).advancePC) := by
             dsimp only [sRaw, s2, AsmCore.execMmapAt]
-            simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+            simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
               Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
             rw [h.physMemAvail, ← hrecl_eq, hoomF]
             simp only [Bool.false_eq_true, ↓reduceIte]; rfl
@@ -5056,8 +5270,11 @@ private theorem fastExecMmapFixedRelOpt_sound {ρ : Nat → BitVec 64}
       · exact keepsFrozen_trans (keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem ra _)
           (keepsFrozen_mapZero _ ra _)) (keepsFrozen_setPermNonFrozen _ ra _ AsmCore.Perm.protNone)
       · split
-        · exact keepsFrozen_refl s.mem
-        · exact keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem ra _) (keepsFrozen_mapZero _ ra _)
+        · exact keepsFrozen_trans (keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem ra _)
+            (keepsFrozen_mapZero _ ra _)) (keepsFrozen_setPermNonFrozen _ ra _ AsmCore.Perm.ro)
+        · split
+          · exact keepsFrozen_refl s.mem
+          · exact keepsFrozen_trans (keepsFrozen_unmapNonFrozen s.mem ra _) (keepsFrozen_mapZero _ ra _)
     · exact applySyscallResult_tpidrEl0 s _
 
 private theorem regTag_isConc_iff (t : RegTag) : t.isConc = true ↔ t = .conc := by
@@ -5066,6 +5283,21 @@ private theorem regTag_isConc_iff (t : RegTag) : t.isConc = true ↔ t = .conc :
 private theorem regTag_eq_conc_of_isConc_ne_false {t : RegTag} (h : t.isConc ≠ false) :
     t = .conc :=
   (regTag_isConc_iff t).mp (Bool.eq_true_of_ne_false h)
+
+private theorem execMmapRel_preserves_cpu {s sr : Arm64.State}
+    (h : Arm64.execMmapRel s sr) :
+    sr.cpu = s.cpu := by
+  have hres : ∀ r : AsmCore.SyscallResult, sr = Arm64.applySyscallResult s r →
+      sr.cpu = s.cpu := by
+    rintro r rfl; unfold Arm64.applySyscallResult; split <;> rfl
+  unfold Arm64.execMmapRel AsmCore.execMmapRel at h
+  dsimp only at h
+  repeat
+    first
+    | exact hres _ h
+    | split at h
+    | (rcases h with h | h | h <;> exact hres _ h)
+    | (rcases h with ⟨_, _, h⟩ | ⟨_, h⟩ <;> exact hres _ h)
 
 private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s : Arm64.State}
@@ -5077,10 +5309,10 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
     s.status = .Running ∧
     (∃ s', Arm64.Step Arm64.Program.pureMem s s') ∧
     (∀ s', Arm64.Step Arm64.Program.pureMem s s' →
-      ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
-        ps'.guardedStatic = ps.guardedStatic ∧
+      ∃ ρ', ps'.clearExclMonState.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        ps'.clearExclMonState.guardedStatic = ps.guardedStatic ∧
         (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
+          GuardedStaticMapped ps'.clearExclMonState ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
   unfold fastExecMmapPartial at hstep
   split at hstep
   · cases hstep
@@ -5125,18 +5357,17 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
       unfold Arm64.execMmapRel AsmCore.execMmapRel Arm64.arm64Args Arm64.arm64Abi
       dsimp only
       rw [hx1_eq, hx2_eq, hx3_eq, hx5_eq]
-      have hp_f : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW && ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE) = false := by
-        rcases hprot_ok with h1 | h1 <;> simp [h1]
-      have hf_f : (ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON &&
-          ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_STACK &&
-          ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
-        rcases hflags_ok with h1 | h1 | h1 <;> simp [h1]
+      have hp_f : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW && ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE &&
+          ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_READ) = false := by
+        rcases hprot_ok with h1 | h1 <;> rw [h1] <;> decide
+      have hf_f : (!AsmCore.mmapFlagsSupported (ps.fs.readReg64 .x3)) = false := by
+        rcases hflags_ok with h1 | h1 | h1 <;> rw [h1] <;> decide
       simp only [hp_f, hf_f, hoff0, bne_self_eq_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hlen0]
       rfl
     have hfetchS : Arm64.Program.pureMem.fetchState s = some (.system false 0#16) :=
       (h.fetchState_eq_fetchMem Arm64.Program.pureMem).trans hfetch
     have ⟨hgs', hgm'⟩ := sys_guarded_same_retConc ps (-AsmCore.EINVAL) (m := s.mem)
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS hsraw (retSyscallConc_agrees h (-AsmCore.EINVAL))
+    exact step_of_evalSvcRel_det_guarded h hrun hfetchS hsraw (retSyscallConc_agrees h (-AsmCore.EINVAL))
       (keepsFrozen_refl s.mem) rfl hgs' hgm'
   · have hfetchS : Arm64.Program.pureMem.fetchState s = some (.system false 0#16) :=
       (h.fetchState_eq_fetchMem Arm64.Program.pureMem).trans hfetch
@@ -5157,15 +5388,17 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
         obtain ⟨sRaw, hrel, ⟨hag', hgs', hgm'⟩, hkf, htpidr⟩ :=
           fastExecMmapFixedStatic_sound h hx2_eq hprot_ok hx0_eq (congrArg BitVec.toNat hx1_eq)
             hlen_ne (hx3_eq.trans hfix_eq) (hx5_eq.trans hoff0) hstep
-        exact step_of_evalSvcRel_det_guarded hrun hfetchS
-          (fun sr => (standard_dispatch_mmap hx8).trans (hrel sr)) hag' hkf htpidr hgs' hgm'
+        have hcpu := execMmapRel_preserves_cpu ((hrel sRaw).mpr rfl)
+        exact step_of_evalSvcRel_det_guarded h hrun hfetchS
+          (fun sr => (standard_dispatch_mmap hx8).trans (hrel sr)) hag' hkf htpidr hgs' hgm' hcpu
       | relPtr id off =>
         rw [ht0] at hstep
         obtain ⟨sRaw, hrel, ⟨hag', hgs', hgm'⟩, hkf, htpidr⟩ :=
           fastExecMmapFixedRelOpt_sound h hx2_eq hprot_ok ht0 (congrArg BitVec.toNat hx1_eq)
             hlen_ne (hx3_eq.trans hfix_eq) (hx5_eq.trans hoff0) hstep
-        exact step_of_evalSvcRel_det_guarded hrun hfetchS
-          (fun sr => (standard_dispatch_mmap hx8).trans (hrel sr)) hag' hkf htpidr hgs' hgm'
+        have hcpu := execMmapRel_preserves_cpu ((hrel sRaw).mpr rfl)
+        exact step_of_evalSvcRel_det_guarded h hrun hfetchS
+          (fun sr => (standard_dispatch_mmap hx8).trans (hrel sr)) hag' hkf htpidr hgs' hgm' hcpu
     · -- Demonic non-fixed anonymous `mmap` (`execMmapRel`)!
       have hfixF := Bool.eq_false_iff.mpr hfix
       simp only [hfixF, Bool.false_eq_true, ↓reduceIte] at hstep
@@ -5194,15 +5427,26 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
         unfold Arm64.execMmapRel AsmCore.execMmapRel Arm64.arm64Args Arm64.arm64Abi
         dsimp only
         rw [hx1_eq, hx2_eq, hx3_eq, hx5_eq]
-        have hp_f : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW && ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE) = false := by
-          rcases hprot_ok with h1 | h1 <;> simp [h1]
-        have hf_f : (ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON &&
-            ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_STACK &&
-            ps.fs.readReg64 .x3 != AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
-          rcases hflags_ok with h1 | h1 | h1 <;> simp [h1]
+        have hp_f : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW && ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE &&
+            ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_READ) = false := by
+          rcases hprot_ok with h1 | h1 <;> rw [h1] <;> decide
+        have hf_f : (!AsmCore.mmapFlagsSupported (ps.fs.readReg64 .x3)) = false := by
+          rcases hflags_ok with h1 | h1 | h1 <;> rw [h1] <;> decide
+        have hlen_le : (ps.fs.readReg64 .x1).toNat ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by
+          have h1 : (ps.fs.readReg64 .x1).toNat ≤ size := by
+            dsimp only [size]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
+          have h2 : MAX_MMAP_LEN ≤ 2 ^ 64 - AsmCore.PAGE_SIZE := by decide
+          omega
+        have hnr_f : ((ps.fs.readReg64 .x3 &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64) = false := by
+          rcases hflags_ok with h1 | h1 | h1 <;> rw [h1] <;> decide
+        have hfix_b : ((ps.fs.readReg64 .x3 &&& AsmCore.MAP_FIXED) != 0#64) = false := by
+          rcases hflags_ok with h1 | h1 | h1
+          · rw [h1]; decide
+          · rw [h1]; decide
+          · rw [h1] at hfixF; cases hfixF
         have hva_eq : (BitVec.ofNat 64 Arm64.USER_VA_LIMIT).toNat = Arm64.USER_VA_LIMIT := by decide
         simp only [hp_f, hf_f, hoff0, bne_self_eq_false, Bool.or_false, Bool.false_eq_true,
-          ↓reduceIte, hlen0F, hfixF, hva_eq]
+          ↓reduceIte, hlen0F, hlen_le, decide_true, Bool.not_true, hnr_f, hfix_b, hva_eq]
         constructor
         · rintro (hgood | ⟨hnone, _⟩)
           · exact hgood
@@ -5219,8 +5463,11 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
         · exact keepsFrozen_trans (keepsFrozen_mapZero s.mem base size)
             (keepsFrozen_setPermNonFrozen _ base size AsmCore.Perm.protNone)
         · split
-          · exact keepsFrozen_refl s.mem
-          · exact keepsFrozen_mapZero s.mem base size
+          · exact keepsFrozen_trans (keepsFrozen_mapZero s.mem base size)
+              (keepsFrozen_setPermNonFrozen _ base size AsmCore.Perm.ro)
+          · split
+            · exact keepsFrozen_refl s.mem
+            · exact keepsFrozen_mapZero s.mem base size
       have hbase_tpidr : ∀ base,
           (Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base size (ps.fs.readReg64 .x2))).tpidrEl0 =
           s.tpidrEl0 := fun _ => applySyscallResult_tpidrEl0 s _
@@ -5229,18 +5476,24 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
           .synced := fun _ a => by
         unfold Arm64.applySyscallResult
         split <;> simp [h.icacheSynced a]
+      have hbase_cpu : ∀ base,
+          (Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base size (ps.fs.readReg64 .x2))).cpu =
+          s.cpu := fun _ => by unfold Arm64.applySyscallResult; split <;> rfl
       -- Progress witness from `hex_base`
       obtain ⟨base0, hval0⟩ := hex_base
       let sr0 := Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base0 size (ps.fs.readReg64 .x2))
       have hprog : ∃ s', Arm64.Step Arm64.Program.pureMem s s' :=
-        ⟨{ sr0 with sve := s.sve }, (step_pureMem_svc_iff hrun hfetchS).mpr
-          ⟨sr0, s.sve, (hstd_iff sr0).mpr ⟨base0, hval0, rfl⟩, rfl,
-           by rw [wrapSvcState_eq_of_keepsFrozen (hbase_kf base0) (hbase_tpidr base0) (hbase_ic base0)]⟩⟩
+        ⟨{ sr0 with exclMon := none, sve := s.sve },
+          (step_pureMem_svc_iff hrun hfetchS h.pendingMovprfx).mpr
+            ⟨sr0, s.sve, (hstd_iff sr0).mpr ⟨base0, hval0, rfl⟩, rfl, h.pendingMovprfx,
+             by rw [wrapSvcState_eq_of_keepsFrozen (hbase_kf base0) (hbase_tpidr base0) (hbase_ic base0)
+                      (hbase_cpu base0)]⟩⟩
       refine ⟨hrun, hprog, ?_⟩
       intro s' hst
-      obtain ⟨sr, sve', hsr, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetchS).mp hst
+      obtain ⟨sr, sve', hsr, _, hmp', rfl⟩ := (step_pureMem_svc_iff hrun hfetchS h.pendingMovprfx).mp hst
       obtain ⟨base, hval, rfl⟩ := (hstd_iff sr).mp hsr
-      rw [wrapSvcState_eq_of_keepsFrozen (hbase_kf base) (hbase_tpidr base) (hbase_ic base)]
+      rw [wrapSvcState_eq_of_keepsFrozen (hbase_kf base) (hbase_tpidr base) (hbase_ic base)
+            (hbase_cpu base)]
       by_cases hpn : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_NONE) = true
       · simp only [hpn, ↓reduceIte] at hstep
         injection hstep with hps'
@@ -5253,7 +5506,7 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
         have hids : (RegTag.relPtr ps.nextMmapId 0#64).idsLt (ps.nextMmapId + 1) := by
           dsimp only [RegTag.idsLt]; omega
         let s1 := s.setMem ((s.mem.mapZero base size).setPermNonFrozen base size AsmCore.Perm.protNone)
-        have hag1' := agrees_setVmAndClearStack hag1 (s.os.totalVm + size - 0) (s.os.dataVm - 0) base size
+        have hag1' := agrees_setVmAccounting hag1 (s.os.totalVm + size - 0) (s.os.dataVm - 0)
         have hag2 := retSyscallTag_agrees hag1' htag (by simp only [PartialMemTags.force_eq]; exact hids)
         have hres : Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base size (ps.fs.readReg64 .x2)) =
             ((({ s1 with os := (s1.os.setVmAccounting (s.os.totalVm + size - 0) (s.os.dataVm - 0)).clearStackRange base size }).writeReg64 .x0 base).advancePC) := by
@@ -5263,15 +5516,18 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
           rfl
         rw [hres]
         obtain ⟨_, _, _, _, hbaseHi, hcm⟩ := hval
-        exact ⟨ρ', hag2.setSve sve', hkf1, sys_guarded_vma_fresh_map h (by simp [PartialMemTags.force_eq])
+        exact ⟨ρ', hag2.clearExclMonState_none.setSve sve' hmp', hkf1, sys_guarded_vma_fresh_map h (by simp [PartialMemTags.force_eq])
           (fun a _ hm => by
-            simp only [retSyscallTag_fs_mem, PartialMemTags.force_eq, Arm64FastState.withMem]
+            simp only [Arm64PartialFastState.clearExclMonState_fs, retSyscallTag_fs_mem,
+              PartialMemTags.force_eq, Arm64FastState.withMem]
             rw [fastMem_perm_mapZero_of_mapped hm]; exact hm)
           (fun a hm => by
             have hout := not_sub_lt_of_canMap_and_mapped hbaseHi hcm hm
             dsimp only [s1, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg64, Arm64.CpuState.setMem]
             rw [setPermNonFrozen_cells_outside hout, mapZero_cells_outside hout])⟩
       · have hpnF := Bool.eq_false_iff.mpr hpn
+        have hroF : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_READ) = false := by
+          rcases hprot_ok with h1 | h1 <;> rw [h1] <;> decide
         simp only [hpnF, Bool.false_eq_true, ↓reduceIte] at hstep
         by_cases hoom : (!decide (AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat ≤ ps.fs.physMemAvail)) = true
         · simp only [hoom, ↓reduceIte] at hstep
@@ -5280,12 +5536,12 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
           have hres : Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base size (ps.fs.readReg64 .x2)) =
               s.setStatus .OutOfMemory := by
             unfold AsmCore.execMmapAt
-            simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+            simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
               Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Nat.add_zero,
               h.physMemAvail, size, hoom]
             rfl
           rw [hres]
-          exact ⟨ρ, (Arm64PartialFastState.setStatus_agrees h .OutOfMemory).setSve sve', keepsFrozen_refl s.mem,
+          exact ⟨ρ, (Arm64PartialFastState.setStatus_agrees h .OutOfMemory).clearExclMonState_none.setSve sve' hmp', keepsFrozen_refl s.mem,
             sys_guarded_same_setStatus ps .OutOfMemory⟩
         · have hoomF := Bool.eq_false_iff.mpr hoom
           simp only [hoomF, Bool.false_eq_true, ↓reduceIte] at hstep
@@ -5295,8 +5551,8 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
           simp only [show (AsmCore.Perm.rw == AsmCore.Perm.protNone) = false by decide,
             Bool.false_eq_true, ↓reduceIte] at hag1
           have hag2 := psWithPhysMemAvail_agrees hag1 (ps.fs.physMemAvail - size)
-          let s2 := (s.setMem (s.mem.mapZero base size)).setPhysMemAvail (ps.fs.physMemAvail - size)
-          have hag2' := agrees_setVmAndClearStack hag2 (s.os.totalVm + size - 0) (s.os.dataVm + size - 0) base size
+          let s2 := ({ s with mem := s.mem.mapZero base size, os := s.os.clearStackRange base size }).setPhysMemAvail (ps.fs.physMemAvail - size)
+          have hag2' := agrees_setVmAccounting hag2 (s.os.totalVm + size - 0) (s.os.dataVm + size - 0)
           let ρ' : Nat → BitVec 64 := fun k => if k == ps.nextMmapId then base else ρ k
           have htag : (RegTag.relPtr ps.nextMmapId 0#64).agrees ρ' (shadowBaseOfId ps.nextMmapId) base :=
             ⟨by simp, by dsimp only [ρ']; simp⟩
@@ -5305,20 +5561,21 @@ private theorem fastExecMmapPartial_sound {ρ : Nat → BitVec 64}
           have hag3 := retSyscallTag_agrees hag2' htag
             (by simp only [psWithPhysMemAvail, PartialMemTags.force_eq]; exact hids)
           have hres : Arm64.applySyscallResult s (AsmCore.execMmapAt s.mem s.os base size (ps.fs.readReg64 .x2)) =
-              ((({ s2 with os := (s2.os.setVmAccounting (s.os.totalVm + size - 0) (s.os.dataVm + size - 0)).clearStackRange base size }).writeReg64 .x0 base).advancePC) := by
+              ((({ s2 with os := s2.os.setVmAccounting (s.os.totalVm + size - 0) (s.os.dataVm + size - 0) }).writeReg64 .x0 base).advancePC) := by
             unfold AsmCore.execMmapAt
-            simp only [hpnF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
+            simp only [hpnF, hroF, agrees_rlimitAsExceeded_false h, agrees_rlimitDataExceeded_false h,
               Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Nat.add_zero,
               h.physMemAvail, size, hoomF]
             rfl
           rw [hres]
-          exact ⟨ρ', Arm64PartialFastState.Agrees.setSve (by simpa only [psWithPhysMemAvail,
-            PartialMemTags.force_eq, Arm64FastState.withPhysMemAvail, forceNat_eq] using hag3) sve',
+          exact ⟨ρ', (Arm64PartialFastState.Agrees.clearExclMonState_none (by simpa only [psWithPhysMemAvail,
+            PartialMemTags.force_eq, Arm64FastState.withPhysMemAvail, forceNat_eq] using hag3)).setSve sve' hmp',
             hkf1,
             sys_guarded_vma_fresh_map h (by simp [PartialMemTags.force_eq])
               (fun a _ hm => by
-                simp only [retSyscallTag_fs_mem, PartialMemTags.force_eq,
-                  Arm64FastState.withPhysMemAvail, Arm64FastState.withMem, forceNat_eq]
+                simp only [Arm64PartialFastState.clearExclMonState_fs, retSyscallTag_fs_mem,
+                  PartialMemTags.force_eq, Arm64FastState.withPhysMemAvail,
+                  Arm64FastState.withMem, forceNat_eq]
                 rw [fastMem_perm_mapZero_of_mapped hm]; exact hm)
               (fun a hm => mapZero_cells_of_mapped hm)⟩
 
@@ -5818,11 +6075,11 @@ private theorem fastExecBrkPartial_sound {ρ : Nat → BitVec 64}
               have hag3 := psWithPhysMemAvail_agrees hag2 (ps.fs.physMemAvail - growBytes)
               let s3 := ((s.setMem (s.mem.mapZero growBase growBytes)).setBrk addr).setPhysMemAvail
                 (ps.fs.physMemAvail - growBytes)
-              have hag3' := agrees_setVmAccounting hag3 (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)
+              have hag3' := agrees_setVmAndClearStack hag3 (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)
+                growBase growBytes
               have hag4 := retSyscallConc_agrees hag3' addr
               have hexec : Arm64.execBrk s =
-                  ((({ s3 with os := s3.os.setVmAccounting (s.os.totalVm + growBytes) (s.os.dataVm + growBytes) }).writeReg64
-                    .x0 addr).advancePC) := by
+                  ((({ s3 with os := ((s3.os.setVmAccounting (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)).clearStackRange growBase growBytes) }).writeReg64 .x0 addr).advancePC) := by
                 unfold Arm64.execBrk AsmCore.execBrk Arm64.arm64Args Arm64.arm64Abi
                 dsimp only [s3]; rw [hx0_eq, h.brkStart, h.brk, hqF]
                 dsimp only [growBase, growBytes, oldPage, newPage] at hcm_s ⊢
@@ -5877,13 +6134,28 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
           ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RX) = true
       · simp only [hprot_t, ↓reduceIte] at hstep; cases hstep
       have hprot_fB := Bool.eq_false_iff.mpr hprot_t
+      have hprot_fB4 : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE &&
+          ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_READ &&
+          ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW &&
+          ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RX) = false := by
+        simp only [Bool.and_eq_false_iff] at hprot_fB ⊢
+        rcases hprot_fB with (h1 | h2) | h3
+        · exact .inl (.inl (.inl h1))
+        · exact .inl (.inr h2)
+        · exact .inr h3
+      have hroF : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_READ) = false := by
+        cases hro : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_READ)
+        · rfl
+        · exfalso; rw [beq_iff_eq.mp hro] at hprot_fB; cases hprot_fB
       simp only [hprot_fB, Bool.false_eq_true, ↓reduceIte] at hstep
       by_cases hmod : ((Arm64.untaggedAddr (ps.fs.readReg64 .x0)).toNat % AsmCore.PAGE_SIZE != 0) = true
       · simp only [hmod, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-          unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+          unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
           dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-          simp only [hprot_fB, Bool.false_eq_true, ↓reduceIte, hmod]; rfl
+          have hmodEq : ((Arm64.untaggedAddr (ps.fs.readReg64 .x0)).toNat % AsmCore.PAGE_SIZE == 0) = false := by
+            simpa [bne] using hmod
+          simp only [hprot_fB4, hmod, hmodEq, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
       · have hmodF := Bool.eq_false_iff.mpr hmod
@@ -5891,10 +6163,10 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
         by_cases hlen0 : ((ps.fs.readReg64 .x1).toNat == 0) = true
         · simp only [hlen0, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 0#64).advancePC := by
-            unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
             dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
             have hlen0_ne : ((ps.fs.readReg64 .x1).toNat != 0) = false := by simp [bne, hlen0]
-            simp only [hprot_fB, hmodF, hlen0, hlen0_ne, Bool.and_false, Bool.false_and,
+            simp only [hprot_fB4, hmodF, hlen0, hlen0_ne, Bool.and_false, Bool.false_and,
               Bool.false_eq_true, ↓reduceIte]; rfl
           rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps 0#64⟩
@@ -5905,9 +6177,16 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                 AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat < 2 ^ 64)) = true
           · simp only [hovf, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
             have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 (-AsmCore.ENOMEM)).advancePC := by
-              unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+              unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
               dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-              simp only [hprot_fB, hmodF, hlen0F, Bool.false_eq_true, ↓reduceIte, hovf]; rfl
+              have hovfAnd : (decide ((ps.fs.readReg64 .x1).toNat ≤ 2 ^ 64 - AsmCore.PAGE_SIZE) &&
+                  decide ((Arm64.untaggedAddr (ps.fs.readReg64 .x0)).toNat +
+                    AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat < 2 ^ 64)) = false := by
+                simp only [Bool.or_eq_true, Bool.not_eq_true'] at hovf
+                rcases hovf with h | h <;> simp [h]
+              simp only [hprot_fB4, hmodF, hlen0F, hovf, Bool.false_eq_true, ↓reduceIte]
+              rcases (Bool.and_eq_false_iff.mp hovfAnd) with h | h <;>
+                simp only [h, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte] <;> rfl
             rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.ENOMEM), keepsFrozen_refl s.mem, rfl,
               sys_guarded_same_retConc ps (-AsmCore.ENOMEM)⟩
           · have hovfF := Bool.eq_false_iff.mpr hovf
@@ -5946,12 +6225,33 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                   rw [hk] at hallRx_s ⊢
                   simp only [AsmCore.Mem.allPerm, Bool.and_eq_true, beq_iff_eq] at hallRx_s
                   simp only [AsmCore.Mem.allPerm, hallRx_s.1]; rfl
+                have hallMap_s : s.mem.allPerm (·.mapped) addr size = true := by
+                  have haux : ∀ (a : BitVec 64) (n : Nat),
+                      s.mem.allPerm (· == some AsmCore.Perm.rx) a n = true →
+                      s.mem.allPerm (·.mapped) a n = true := by
+                    intro a n; induction n generalizing a with
+                    | zero => intro _; rfl
+                    | succ k ih =>
+                      simp only [AsmCore.Mem.allPerm, Bool.and_eq_true, beq_iff_eq]
+                      rintro ⟨h1, h2⟩; exact ⟨by rw [h1]; rfl, ih _ h2⟩
+                  exact haux addr size hallRx_s
                 have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 0#64).advancePC := by
-                  unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
-                  dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                  dsimp only [addr, size] at hallRx_s hnotRw_s
-                  simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, Bool.false_eq_true,
-                    ↓reduceIte, hrx, hallRx_s, hnotRw_s, Bool.and_false]; rfl
+                  have htus := touchesUnfaultedStack_false_of_allPerm_rx (os := s.os) hallRx_s
+                  have h0ne : ((0#64 : BitVec 64) == -AsmCore.ENOMEM) = false := by decide
+                  dsimp only [addr, size] at hallRx_s hallMap_s hnotRw_s htus
+                  have hsr : AsmCore.execMprotect Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os =
+                      AsmCore.SyscallResult.retVal s.mem s.os 0#64 := by
+                    unfold AsmCore.execMprotect AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
+                    simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hallMap_s,
+                      Bool.false_eq_true, ↓reduceIte, hrx, hallRx_s]
+                  unfold Arm64.execMprotect
+                  dsimp only; rw [hsr]
+                  have hdirty : Arm64.execMprotectDirtySpan s (AsmCore.SyscallResult.retVal s.mem s.os 0#64) = none := by
+                    unfold Arm64.execMprotectDirtySpan Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only [AsmCore.SyscallResult.retVal]; rw [hx0_eq, hx1_eq, hx2_eq]
+                    simp only [hnotRw_s, h0ne, Bool.and_false, Bool.false_eq_true, ↓reduceIte, ite_self]
+                  rw [hdirty]; rfl
                 rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps 0#64⟩
               · have hallRxF := Bool.eq_false_iff.mpr hallRx
@@ -5962,12 +6262,46 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                     (AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat) = true
                 · simp only [hcm, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hcm_s : s.mem.canMap addr size = true := by rw [← hfq.2.2.2.2.1]; exact hcm
+                  have hlen_ne : (ps.fs.readReg64 .x1).toNat ≠ 0 := by simpa [beq_iff_eq] using hlen0
+                  have hsz_ge : AsmCore.PAGE_SIZE ≤ size := by
+                    dsimp only [size]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
+                  have hnotMap_s : s.mem.allPerm (·.mapped) addr size = false := by
+                    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (show size ≠ 0 by unfold AsmCore.PAGE_SIZE at hsz_ge; omega)
+                    rw [hk] at hcm_s ⊢
+                    simp only [AsmCore.Mem.canMap, AsmCore.Mem.allPerm, Bool.and_eq_true, Bool.not_eq_true'] at hcm_s
+                    simp only [AsmCore.Mem.allPerm, hcm_s.1, Bool.false_and]
+                  have hpref0 : AsmCore.mappedPagePrefix s.mem addr size = 0 := by
+                    unfold AsmCore.mappedPagePrefix
+                    have hdiv_pos : 0 < size / AsmCore.PAGE_SIZE := Nat.div_pos hsz_ge (by decide)
+                    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hdiv_pos)
+                    rw [hk]; unfold AsmCore.mappedPagePrefixAux
+                    have hpage0 : s.mem.allPerm (·.mapped) addr AsmCore.PAGE_SIZE = false := by
+                      have hcm0 : (s.mem.perm addr).mapped = false := by
+                        obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (show size ≠ 0 by unfold AsmCore.PAGE_SIZE at hsz_ge; omega)
+                        rw [hm] at hcm_s
+                        simp only [AsmCore.Mem.canMap, AsmCore.Mem.allPerm, Bool.and_eq_true, Bool.not_eq_true'] at hcm_s
+                        exact hcm_s.1
+                      change s.mem.allPerm (·.mapped) addr (4095 + 1) = false
+                      unfold AsmCore.Mem.allPerm
+                      simp only [hcm0, Bool.false_and]
+                    simp only [hpage0, Bool.false_eq_true, ↓reduceIte]
                   have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 (-AsmCore.ENOMEM)).advancePC := by
-                    unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
-                    dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                    dsimp only [addr, size] at hallRx_s hcm_s
-                    simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrx, hallRx_s,
-                      Bool.false_eq_true, ↓reduceIte, hcm_s]; rfl
+                    have htus := touchesUnfaultedStack_false_of_canMap (os := s.os) hcm_s
+                    have henNe0 : ((-AsmCore.ENOMEM : BitVec 64) == 0#64) = false := by decide
+                    dsimp only [addr, size] at hnotMap_s hpref0 hcm_s htus
+                    have hsr : AsmCore.execMprotect Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os =
+                        AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.ENOMEM) := by
+                      unfold AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                      dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
+                      simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hnotMap_s, hcm_s,
+                        Bool.false_eq_true, ↓reduceIte]
+                    unfold Arm64.execMprotect
+                    dsimp only; rw [hsr]
+                    have hdirty : Arm64.execMprotectDirtySpan s (AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.ENOMEM)) = none := by
+                      unfold Arm64.execMprotectDirtySpan Arm64.arm64Args Arm64.arm64Abi
+                      dsimp only [AsmCore.SyscallResult.retVal]; rw [hx0_eq, hx1_eq, hx2_eq]
+                      simp only [hpref0, henNe0, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ite_self]
+                    rw [hdirty]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.ENOMEM), keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same_retConc ps (-AsmCore.ENOMEM)⟩
                 · simp only [Bool.eq_false_iff.mpr hcm, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
@@ -5993,17 +6327,27 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                 · simp only [hcm, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hcm_s : s.mem.canMap addr size = true := by rw [← hfq.2.2.2.2.1]; exact hcm
                   have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 (-AsmCore.ENOMEM)).advancePC := by
-                    unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                    unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
                     dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                    dsimp only [addr, size] at hnf_s hm_s hcm_s
-                    simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                      Bool.not_true, Bool.false_eq_true, ↓reduceIte, hm_s, hcm_s]; rfl
+                    have htus := touchesUnfaultedStack_false_of_canMap (os := s.os) hcm_s
+                    have hmapF : s.mem.allPerm (·.mapped) addr size = false := by
+                      simpa [Bool.not_eq_true'] using hm_s
+                    dsimp only [addr, size] at hmapF hcm_s htus
+                    simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hmapF, hcm_s,
+                      Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.ENOMEM), keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same_retConc ps (-AsmCore.ENOMEM)⟩
                 · simp only [Bool.eq_false_iff.mpr hcm, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
               · have hm_fF := Bool.eq_false_iff.mpr hm_f
                 have hm_s : (!s.mem.allPerm (·.mapped) addr size) = false := by rw [← hfq.2.2.1]; exact hm_fF
                 simp only [hm_fF, Bool.false_eq_true, ↓reduceIte] at hstep
+                by_cases hhi_t : (!decide ((Arm64.untaggedAddr (ps.fs.readReg64 .x0)).toNat +
+                    AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat ≤ ps.staticHiStart)) = true
+                · simp only [hhi_t, ↓reduceIte] at hstep; cases hstep
+                have hhiF := Bool.eq_false_iff.mpr hhi_t
+                simp only [hhiF, Bool.false_eq_true, ↓reduceIte] at hstep
+                have hhi_le : addr.toNat + size ≤ ps.staticHiStart := by simpa using hhiF
+                have htus := touchesUnfaultedStack_false_of_le_staticHiStart h hhi_le
                 by_cases hpn : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_NONE) = true
                 · simp only [hpn, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   obtain ⟨hag1, hkf1⟩ := agrees_static_vma_setPerm h AsmCore.Perm.protNone hlim hsafe
@@ -6013,11 +6357,14 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                   have hexec : Arm64.execMprotect s =
                       (({ s1 with os := (s1.os.setVmAccounting s.os.totalVm
                           (s.os.dataVm - s.mem.countDataRw s.os.isStackByte addr size)) }).writeReg64 .x0 0#64).advancePC := by
-                    unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                    unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect
+                      AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
                     dsimp only [s1]; rw [hx0_eq, hx1_eq, hx2_eq]
-                    dsimp only [addr, size] at hnf_s hm_s ⊢
-                    simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                      Bool.not_true, hm_s, Bool.false_eq_true, ↓reduceIte, hpn, Bool.and_false,
+                    have hmapT : s.mem.allPerm (·.mapped) addr size = true := by
+                      simpa [Bool.not_eq_false'] using hm_s
+                    dsimp only [addr, size] at hnf_s hmapT htus ⊢
+                    simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                      Bool.not_true, hmapT, Bool.false_eq_true, ↓reduceIte, hpn, hroF, Bool.and_false,
                       Bool.false_and]; rfl
                   rw [hexec]
                   exact ⟨retSyscallConc_agrees hag1' 0#64, hkf1, rfl,
@@ -6034,12 +6381,15 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                         (AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat) ≤ ps.fs.physMemAvail)) = true
                   · simp only [hoom, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                     have hexec : Arm64.execMprotect s = s.setStatus .OutOfMemory := by
-                      unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect
+                        AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
                       dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                      dsimp only [addr, size] at hnf_s hm_s hrw_eq
-                      simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                        Bool.not_true, hm_s, hpnF, agrees_rlimitDataExceeded_false h, Bool.and_false,
-                        Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoom]; rfl
+                      have hmapT : s.mem.allPerm (·.mapped) addr size = true := by
+                        simpa [Bool.not_eq_false'] using hm_s
+                      dsimp only [addr, size] at hnf_s hmapT hrw_eq htus
+                      simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                        Bool.not_true, hmapT, hpnF, hroF, agrees_rlimitDataExceeded_false h, Bool.and_false,
+                        Bool.false_and, Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoom]; rfl
                     rw [hexec]
                     exact ⟨Arm64PartialFastState.setStatus_agrees h .OutOfMemory,
                       keepsFrozen_refl s.mem, rfl, sys_guarded_same_setStatus ps .OutOfMemory⟩
@@ -6058,11 +6408,14 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                         (({ s2 with os := (s2.os.setVmAccounting s.os.totalVm
                             (s.os.dataVm + (s.mem.countDataMapped s.os.isStackByte addr size -
                               s.mem.countDataRw s.os.isStackByte addr size))) }).writeReg64 .x0 0#64).advancePC := by
-                      unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect
+                        AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
                       dsimp only [s2]; rw [hx0_eq, hx1_eq, hx2_eq]
-                      dsimp only [addr, size] at hnf_s hm_s hrw_eq ⊢
-                      simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                        Bool.not_true, hm_s, hpnF, agrees_rlimitDataExceeded_false h, Bool.and_false,
+                      have hmapT : s.mem.allPerm (·.mapped) addr size = true := by
+                        simpa [Bool.not_eq_false'] using hm_s
+                      dsimp only [addr, size] at hnf_s hmapT hrw_eq htus ⊢
+                      simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                        Bool.not_true, hmapT, hpnF, hroF, agrees_rlimitDataExceeded_false h, Bool.and_false,
                         Bool.false_and, Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoomF]; rfl
                     rw [hexec]
                     exact ⟨by simpa only [psWithPhysMemAvail, Arm64FastState.withPhysMemAvail, forceNat_eq] using hag3,
@@ -6089,6 +6442,19 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
             ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RX) = true
         · simp only [hprot_t, ↓reduceIte] at hstep; cases hstep
         have hprot_fB := Bool.eq_false_iff.mpr hprot_t
+        have hprot_fB4 : (ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_NONE &&
+            ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_READ &&
+            ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RW &&
+            ps.fs.readReg64 .x2 != AsmCore.MMAP_PROT_RX) = false := by
+          simp only [Bool.and_eq_false_iff] at hprot_fB ⊢
+          rcases hprot_fB with (h1 | h2) | h3
+          · exact .inl (.inl (.inl h1))
+          · exact .inl (.inr h2)
+          · exact .inr h3
+        have hroF : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_READ) = false := by
+          cases hro : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_READ)
+          · rfl
+          · exfalso; rw [beq_iff_eq.mp hro] at hprot_fB; cases hprot_fB
         simp only [hprot_fB, Bool.false_eq_true, ↓reduceIte] at hstep
         split at hstep
         · cases hstep
@@ -6112,9 +6478,10 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
         by_cases hmod : (off.toNat % AsmCore.PAGE_SIZE != 0) = true
         · simp only [hmod, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-            unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
             dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
-            simp only [hprot_fB, Bool.false_eq_true, ↓reduceIte, hmod]; rfl
+            have hmodEq : (off.toNat % AsmCore.PAGE_SIZE == 0) = false := by simpa [bne] using hmod
+            simp only [hprot_fB4, hmod, hmodEq, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; rfl
           rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
         · have hmodF := Bool.eq_false_iff.mpr hmod
@@ -6122,10 +6489,10 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
           by_cases hlen0 : ((ps.fs.readReg64 .x1).toNat == 0) = true
           · simp only [hlen0, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
             have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 0#64).advancePC := by
-              unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+              unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
               dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
               have hlen0_ne : ((ps.fs.readReg64 .x1).toNat != 0) = false := by simp [bne, hlen0]
-              simp only [hprot_fB, hmodF, hlen0, hlen0_ne, Bool.and_false, Bool.false_and,
+              simp only [hprot_fB4, hmodF, hlen0, hlen0_ne, Bool.and_false, Bool.false_and,
                 Bool.false_eq_true, ↓reduceIte]; rfl
             rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
               sys_guarded_same_retConc ps 0#64⟩
@@ -6151,6 +6518,7 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
             have hfq := rel_subrange_fastQueries_eq h hr0_mem hact0 hle
             have hmp_s : s.mem.allPerm (·.mapped) (ρ r0.id + off) size = true :=
               rel_subrange_allMapped_true h hr0_mem hact0 hle
+            have htus := touchesUnfaultedStack_false_of_rel_subrange h hr0_mem hact0 hle
             by_cases hrx : (ps.fs.readReg64 .x2 == AsmCore.MMAP_PROT_RX) = true
             · simp only [hrx, ↓reduceIte] at hstep
               split at hstep
@@ -6166,11 +6534,21 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                   simp only [AsmCore.Mem.allPerm, Bool.and_eq_true, beq_iff_eq] at hallRx_s
                   simp only [AsmCore.Mem.allPerm, hallRx_s.1]; rfl
                 have hexec : Arm64.execMprotect s = (s.writeReg64 .x0 0#64).advancePC := by
-                  unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
-                  dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
-                  dsimp only [size, len] at hovfF hlimF hallRx_s hnotRw_s
-                  simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, Bool.false_eq_true,
-                    ↓reduceIte, hrx, hallRx_s, hnotRw_s, Bool.and_false]; rfl
+                  have h0ne : ((0#64 : BitVec 64) == -AsmCore.ENOMEM) = false := by decide
+                  dsimp only [size, len] at hovfF hlimF hallRx_s hnotRw_s hmp_s htus
+                  have hsr : AsmCore.execMprotect Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os =
+                      AsmCore.SyscallResult.retVal s.mem s.os 0#64 := by
+                    unfold AsmCore.execMprotect AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
+                    simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hmp_s,
+                      Bool.false_eq_true, ↓reduceIte, hrx, hallRx_s]
+                  unfold Arm64.execMprotect
+                  dsimp only; rw [hsr]
+                  have hdirty : Arm64.execMprotectDirtySpan s (AsmCore.SyscallResult.retVal s.mem s.os 0#64) = none := by
+                    unfold Arm64.execMprotectDirtySpan Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only [AsmCore.SyscallResult.retVal]; rw [hx0_real, hx1_eq, hx2_eq, hunt]
+                    simp only [hnotRw_s, h0ne, Bool.and_false, Bool.false_eq_true, ↓reduceIte, ite_self]
+                  rw [hdirty]; rfl
                 rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps 0#64⟩
               · cases hstep
@@ -6194,11 +6572,12 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                 have hexec : Arm64.execMprotect s =
                     (({ s1 with os := (s1.os.setVmAccounting s.os.totalVm
                         (s.os.dataVm - s.mem.countDataRw s.os.isStackByte (ρ r0.id + off) size)) }).writeReg64 .x0 0#64).advancePC := by
-                  unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                  unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect
+                    AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
                   dsimp only [s1]; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
-                  dsimp only [size, len] at hovfF hlimF hnf_s hmp_s ⊢
-                  simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                    hmp_s, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hpn, Bool.and_false,
+                  dsimp only [size, len] at hovfF hlimF hnf_s hmp_s htus ⊢
+                  simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                    hmp_s, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hpn, hroF, Bool.and_false,
                     Bool.false_and]; rfl
                 rw [hexec, haddr_eq, ← MmapRegion.shadowBase]
                 have hr0_v := h.mmapsWf.1 r0 hr0_mem
@@ -6221,12 +6600,16 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                       (AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat) ≤ ps.fs.physMemAvail)) = true
                 · simp only [hoom, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hexec : Arm64.execMprotect s = s.setStatus .OutOfMemory := by
-                    unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
-                    dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
-                    dsimp only [size, len] at hovfF hlimF hnf_s hmp_s hrw_eq
-                    simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                      hmp_s, Bool.not_true, hpnF, agrees_rlimitDataExceeded_false h, Bool.and_false,
-                      Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoom]; rfl
+                    have hsr : AsmCore.execMprotect Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os =
+                        AsmCore.SyscallResult.oom s.mem s.os := by
+                      unfold AsmCore.execMprotect AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
+                      dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
+                      dsimp only [size, len] at hovfF hlimF hnf_s hmp_s hrw_eq htus
+                      simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                        hmp_s, Bool.not_true, hpnF, hroF, agrees_rlimitDataExceeded_false h, Bool.and_false,
+                        Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoom]
+                    unfold Arm64.execMprotect
+                    dsimp only; rw [hsr]; rfl
                   rw [hexec]
                   exact ⟨Arm64PartialFastState.setStatus_agrees h .OutOfMemory,
                     keepsFrozen_refl s.mem, rfl, sys_guarded_same_setStatus ps .OutOfMemory⟩
@@ -6245,11 +6628,12 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                       (({ s2 with os := (s2.os.setVmAccounting s.os.totalVm
                           (s.os.dataVm + (s.mem.countDataMapped s.os.isStackByte (ρ r0.id + off) size -
                             s.mem.countDataRw s.os.isStackByte (ρ r0.id + off) size))) }).writeReg64 .x0 0#64).advancePC := by
-                    unfold Arm64.execMprotect AsmCore.execMprotect Arm64.arm64Args Arm64.arm64Abi
+                    unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect
+                      AsmCore.execMprotectMapped Arm64.arm64Args Arm64.arm64Abi
                     dsimp only [s2]; rw [hx0_real, hx1_eq, hx2_eq, hunt, hmod_eq]
-                    dsimp only [size, len] at hovfF hlimF hnf_s hmp_s hrw_eq ⊢
-                    simp only [hva_eq, hprot_fB, hmodF, hlen0F, hovfF, hlimF, hrxF, hnf_s,
-                      hmp_s, Bool.not_true, hpnF, agrees_rlimitDataExceeded_false h, Bool.and_false,
+                    dsimp only [size, len] at hovfF hlimF hnf_s hmp_s hrw_eq htus ⊢
+                    simp only [hva_eq, hprot_fB4, hmodF, hlen0F, hovfF, hlimF, htus, hrxF, hnf_s,
+                      hmp_s, Bool.not_true, hpnF, hroF, agrees_rlimitDataExceeded_false h, Bool.and_false,
                       Bool.false_and, Bool.false_eq_true, ↓reduceIte, ← hrw_eq, h.physMemAvail, hoomF]; rfl
                   rw [hexec]
                   have hr0_v := h.mmapsWf.1 r0 hr0_mem
@@ -6274,6 +6658,72 @@ private theorem fastExecMprotectPartial_sound {ρ : Nat → BitVec 64}
                     rw [haddr_eq, ← MmapRegion.shadowBase]
                     simp only [psWithPhysMemAvail, Arm64FastState.withPhysMemAvail, forceNat_eq]
                   rw [hps_eq]; exact hag3
+  · cases hstep
+
+private theorem isMadvNoopHint_implies_asmCore (adv : BitVec 64) (h : isMadvNoopHint adv = true) :
+    (adv == AsmCore.MADV_NORMAL || adv == AsmCore.MADV_RANDOM || adv == AsmCore.MADV_SEQUENTIAL ||
+     adv == AsmCore.MADV_WILLNEED || adv == AsmCore.MADV_DONTFORK || adv == AsmCore.MADV_DOFORK ||
+     adv == AsmCore.MADV_HUGEPAGE || adv == AsmCore.MADV_NOHUGEPAGE ||
+     adv == AsmCore.MADV_DONTDUMP || adv == AsmCore.MADV_DODUMP || adv == AsmCore.MADV_KEEPONFORK ||
+     adv == AsmCore.MADV_COLD || adv == AsmCore.MADV_PAGEOUT) = true := by
+  unfold isMadvNoopHint at h
+  simp only [Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with (((((((rfl | rfl) | rfl) | rfl) | rfl) | rfl) | rfl) | rfl) | rfl <;> decide
+
+private theorem execMadvise_not_unmodeled (adv : BitVec 64)
+    (h : (adv != AsmCore.MADV_DONTNEED && adv != AsmCore.MADV_WIPEONFORK &&
+      !isMadvNoopHint adv) = false) :
+    (!(adv == AsmCore.MADV_DONTNEED || adv == AsmCore.MADV_DONTNEED_LOCKED) &&
+      adv != AsmCore.MADV_FREE && adv != AsmCore.MADV_WIPEONFORK &&
+      !(adv == AsmCore.MADV_NORMAL || adv == AsmCore.MADV_RANDOM || adv == AsmCore.MADV_SEQUENTIAL ||
+        adv == AsmCore.MADV_WILLNEED || adv == AsmCore.MADV_DONTFORK || adv == AsmCore.MADV_DOFORK ||
+        adv == AsmCore.MADV_HUGEPAGE || adv == AsmCore.MADV_NOHUGEPAGE ||
+        adv == AsmCore.MADV_DONTDUMP || adv == AsmCore.MADV_DODUMP || adv == AsmCore.MADV_KEEPONFORK ||
+        adv == AsmCore.MADV_COLD || adv == AsmCore.MADV_PAGEOUT)) = false := by
+  simp only [Bool.and_eq_false_iff, bne_eq_false_iff_eq, Bool.not_eq_false'] at h
+  rcases h with (rfl | rfl) | hnoop
+  · decide
+  · decide
+  · rw [isMadvNoopHint_implies_asmCore adv hnoop]; simp
+
+private theorem fastExecMadvisePartial_not_rel {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {s : Arm64.State}
+    (h : ps.Agrees ρ s) (hstep : fastExecMadvisePartial ps = some ps') :
+    let advice := ((s.readReg64 .x2).truncate 32).signExtend 64
+    (advice == AsmCore.MADV_MERGEABLE || advice == AsmCore.MADV_UNMERGEABLE ||
+      advice == AsmCore.MADV_POPULATE_READ || advice == AsmCore.MADV_POPULATE_WRITE ||
+      advice == AsmCore.MADV_COLLAPSE) = false := by
+  unfold fastExecMadvisePartial at hstep
+  split at hstep
+  · rename_i htags
+    simp only [Bool.and_eq_true, regTag_isConc_iff] at htags
+    have hx2_eq : (s.readReg64 .x2).truncate 32 = ps.fs.readReg32 .x2 :=
+      readReg32_eq_of_low32Conc h htags.2
+    dsimp only
+    rw [hx2_eq]
+    cases hrel : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_MERGEABLE ||
+        (ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_UNMERGEABLE ||
+        (ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_POPULATE_READ ||
+        (ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_POPULATE_WRITE ||
+        (ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_COLLAPSE)
+    · rfl
+    · exfalso
+      simp only [Bool.or_eq_true, beq_iff_eq] at hrel
+      cases ht0 : ps.getGprTag .x0 with
+      | conc =>
+        rw [ht0] at hstep
+        dsimp only [fastExecMadviseTag, fastExecMadviseStatic] at hstep
+        rcases hrel with (((h1 | h1) | h1) | h1) | h1 <;> rw [h1] at hstep <;> cases hstep
+      | relPtr id off =>
+        rw [ht0] at hstep
+        dsimp only [fastExecMadviseTag] at hstep
+        cases hlu : lookupMmapRegion ps.mmaps id with
+        | none => rw [hlu] at hstep; cases hstep
+        | some r0 =>
+          rw [hlu] at hstep
+          dsimp only [fastExecMadviseRelOpt] at hstep
+          rcases hrel with (((h1 | h1) | h1) | h1) | h1 <;> rw [h1] at hstep <;> cases hstep
+      | _ => rw [ht0] at hstep; cases hstep
   · cases hstep
 
 private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
@@ -6313,7 +6763,7 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
       by_cases hbv : (!isMadvBehaviorValid ((ps.fs.readReg32 .x2).signExtend 64)) = true
       · simp only [hbv, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-          unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+          unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
           dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
           change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else _) = _
           simp only [advice, hbv, ↓reduceIte]; rfl
@@ -6333,28 +6783,23 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
           · exfalso
             rw [beq_iff_eq.mp hfr] at hadv_fB
             cases hadv_fB
-        have hadv_s : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_DONTNEED &&
-            (ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_FREE &&
-            (ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_WIPEONFORK &&
-            !isMadvNoopHint ((ps.fs.readReg32 .x2).signExtend 64)) = false := by
-          cases h1 : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_DONTNEED)
-          · simp []
-          · cases h2 : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_WIPEONFORK)
-            · simp []
-            · cases h3 : (!isMadvNoopHint ((ps.fs.readReg32 .x2).signExtend 64))
-              · simp []
-              · rw [h1, h2, h3] at hadv_fB; cases hadv_fB
+        have hnotDnLocked : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED_LOCKED) = false := by
+          cases hdl : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED_LOCKED)
+          · rfl
+          · exfalso
+            rw [beq_iff_eq.mp hdl] at hadv_fB
+            cases hadv_fB
+        have hadv_s := execMadvise_not_unmodeled ((ps.fs.readReg32 .x2).signExtend 64) hadv_fB
         by_cases hbd : ((ps.fs.readReg64 .x0).toNat % AsmCore.PAGE_SIZE != 0 ||
             !decide ((ps.fs.readReg64 .x1).toNat ≤ 2 ^ 64 - AsmCore.PAGE_SIZE) ||
             !decide ((ps.fs.readReg64 .x0).toNat + AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat < 2 ^ 64)) = true
         · simp only [hbd, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-            unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
             dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-            change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-              if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                  advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-            simp only [advice, hbvF, hadv_s, Bool.false_eq_true, ↓reduceIte, hbd]; rfl
+            have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+            simp only [advice, hbvF', hadv_s, Bool.false_eq_true, ↓reduceIte, hbd]; rfl
           rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
         · have hbdF := Bool.eq_false_iff.mpr hbd
@@ -6362,12 +6807,11 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
           by_cases hlen0 : ((ps.fs.readReg64 .x1).toNat == 0) = true
           · simp only [hlen0, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
             have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-              unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+              unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
               dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-              change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                    advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-              simp only [advice, hbvF, hadv_s, hbdF, Bool.false_eq_true, ↓reduceIte, hlen0]; rfl
+              have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                  (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+              simp only [advice, hbvF', hadv_s, hbdF, Bool.false_eq_true, ↓reduceIte, hlen0]; rfl
             rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
               sys_guarded_same_retConc ps 0#64⟩
           · have hlen0F := Bool.eq_false_iff.mpr hlen0
@@ -6403,13 +6847,13 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
               · simp only [hcm, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                 have hcm_s : s.mem.canMap addr size = true := by rw [← hfq.2.2.2.2.1]; exact hcm
                 have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.ENOMEM)).advancePC := by
-                  unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                  unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                   dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                  change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                    if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                        advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                  dsimp only [addr, rawStart, size, len] at hnf_s hm_s hcm_s
-                  simp only [advice, hva_eq, hbvF, hadv_s, hbdF, hlen0F, hlimF, hnf_s, Bool.not_true,
+                  have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                      (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                  have htus := touchesUnfaultedStack_false_of_canMap (os := s.os) hcm_s
+                  dsimp only [addr, rawStart, size, len] at hnf_s hm_s hcm_s htus
+                  simp only [advice, hva_eq, hbvF', hadv_s, hbdF, hlen0F, hlimF, htus, hnf_s, Bool.not_true,
                     Bool.false_eq_true, ↓reduceIte, hm_s, hcm_s]; rfl
                 rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.ENOMEM), keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps (-AsmCore.ENOMEM)⟩
@@ -6418,6 +6862,13 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
               have hmT : ps.fs.mem.fastAllMapped addr size = true := by simpa using hm_fF
               have hm_s : (!s.mem.allPerm (·.mapped) addr size) = false := by rw [← hfq.2.2.1]; exact hm_fF
               simp only [hm_fF, Bool.false_eq_true, ↓reduceIte] at hstep
+              by_cases hhi_t : (!decide ((Arm64.untaggedAddr (ps.fs.readReg64 .x0)).toNat +
+                  AsmCore.pageAlignUp (ps.fs.readReg64 .x1).toNat ≤ ps.staticHiStart)) = true
+              · simp only [hhi_t, ↓reduceIte] at hstep; cases hstep
+              have hhiF := Bool.eq_false_iff.mpr hhi_t
+              simp only [hhiF, Bool.false_eq_true, ↓reduceIte] at hstep
+              have hhi_le : addr.toNat + size ≤ ps.staticHiStart := by simpa using hhiF
+              have htus := touchesUnfaultedStack_false_of_le_staticHiStart h hhi_le
               by_cases hdn : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED) = true
               · simp only [hdn, ↓reduceIte] at hstep
                 by_cases han_t : (!ps.fs.mem.fastAllAnon (Arm64.untaggedAddr (ps.fs.readReg64 .x0))
@@ -6435,14 +6886,14 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
                 obtain ⟨hag1, hkf1⟩ := agrees_static_vma_zero h hlim hsafe hnfrz hmT
                 have hexec : Arm64.execMadvise s =
                     ((s.setMem (s.mem.zeroNonFrozen addr size)).writeReg64 .x0 0#64).advancePC := by
-                  unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                  unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                   dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                  change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                    if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                        advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                  dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s
-                  simp only [advice, hva_eq, hbvF, hadv_s, hbdF, hlen0F, hlimF, hnf_s, hm_s, han_s,
-                    Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hdn]; rfl
+                  have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                      (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                  dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s htus
+                  simp only [advice, hva_eq, hbvF', hadv_s, hbdF, hlen0F, hlimF, htus, hnf_s, hm_s, han_s,
+                    Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+                  simp only [hdn, Bool.true_or, ↓reduceIte]; rfl
                 rw [hexec]
                 exact ⟨retSyscallConc_agrees hag1 0#64, hkf1, rfl,
                   sys_guarded_vma_static (by simp) hlim hno_g
@@ -6459,43 +6910,43 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
                   · simp only [han_f, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                     have han_s : (!s.mem.allAnon addr size) = true := by rw [← hfq.2.2.2.2.2.2]; exact han_f
                     have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-                      unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                       dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                      change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                        if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                            advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                      dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s
-                      simp only [advice, hva_eq, hbvF, hadv_s, hbdF, hlen0F, hlimF, hnf_s, hm_s, hdnF,
-                        hnotFree, Bool.or_self, Bool.false_and, Bool.not_true, Bool.false_eq_true,
-                        ↓reduceIte, hwf, han_s, Bool.true_and]; rfl
+                      have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                          (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                      dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s htus
+                      simp only [advice, hva_eq, hbvF', hadv_s, hbdF, hlen0F, hlimF, htus, hnf_s, hm_s,
+                        Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                      simp only [hdnF, hnotDnLocked, hnotFree, Bool.or_self, Bool.false_and,
+                        Bool.false_eq_true, ↓reduceIte, hwf, han_s, Bool.true_and]; rfl
                     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
                       sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
                   · have han_fF := Bool.eq_false_iff.mpr han_f
                     have han_s : (!s.mem.allAnon addr size) = false := by rw [← hfq.2.2.2.2.2.2]; exact han_fF
                     simp only [han_fF, Bool.false_eq_true, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                     have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-                      unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                       dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                      change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                        if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                            advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                      dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s
-                      simp only [advice, hva_eq, hbvF, hadv_s, hbdF, hlen0F, hlimF, hnf_s, hm_s, hdnF,
-                        hnotFree, Bool.or_self, Bool.not_true, hwf, han_s,
+                      have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                          (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                      dsimp only [addr, rawStart, size, len] at hnf_s hm_s han_s htus
+                      simp only [advice, hva_eq, hbvF', hadv_s, hbdF, hlen0F, hlimF, htus, hnf_s, hm_s,
+                        Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                      simp only [hdnF, hnotDnLocked, hnotFree, Bool.or_self, hwf, han_s,
                         Bool.and_false, Bool.false_eq_true, ↓reduceIte]; rfl
                     rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                       sys_guarded_same_retConc ps 0#64⟩
                 · have hwfF := Bool.eq_false_iff.mpr hwf
                   simp only [hwfF, Bool.false_eq_true, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-                    unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                    unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                     dsimp only; rw [hx0_eq, hx1_eq, hx2_eq]
-                    change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                      if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                          advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                    dsimp only [addr, rawStart, size, len] at hnf_s hm_s
-                    simp only [advice, hva_eq, hbvF, hadv_s, hbdF, hlen0F, hlimF, hnf_s, hm_s, hdnF,
-                      hnotFree, hwfF, Bool.or_self, Bool.false_and, Bool.not_true,
+                    have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                        (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                    dsimp only [addr, rawStart, size, len] at hnf_s hm_s htus
+                    simp only [advice, hva_eq, hbvF', hadv_s, hbdF, hlen0F, hlimF, htus, hnf_s, hm_s,
+                      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                    simp only [hdnF, hnotDnLocked, hnotFree, hwfF, Bool.or_self, Bool.false_and,
                       Bool.false_eq_true, ↓reduceIte]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same_retConc ps 0#64⟩
@@ -6510,7 +6961,7 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
         by_cases hbv : (!isMadvBehaviorValid ((ps.fs.readReg32 .x2).signExtend 64)) = true
         · simp only [hbv, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-            unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
             dsimp only; rw [hx2_eq]
             change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else _) = _
             simp only [advice, hbv, ↓reduceIte]; rfl
@@ -6530,17 +6981,13 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
             · exfalso
               rw [beq_iff_eq.mp hfr] at hadv_fB
               cases hadv_fB
-          have hadv_s : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_DONTNEED &&
-              (ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_FREE &&
-              (ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_WIPEONFORK &&
-              !isMadvNoopHint ((ps.fs.readReg32 .x2).signExtend 64)) = false := by
-            cases h1 : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_DONTNEED)
-            · simp []
-            · cases h2 : ((ps.fs.readReg32 .x2).signExtend 64 != AsmCore.MADV_WIPEONFORK)
-              · simp []
-              · cases h3 : (!isMadvNoopHint ((ps.fs.readReg32 .x2).signExtend 64))
-                · simp []
-                · rw [h1, h2, h3] at hadv_fB; cases hadv_fB
+          have hnotDnLocked : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED_LOCKED) = false := by
+            cases hdl : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED_LOCKED)
+            · rfl
+            · exfalso
+              rw [beq_iff_eq.mp hdl] at hadv_fB
+              cases hadv_fB
+          have hadv_s := execMadvise_not_unmodeled ((ps.fs.readReg32 .x2).signExtend 64) hadv_fB
           split at hstep
           · cases hstep
           rename_i hchk
@@ -6564,12 +7011,11 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
               !decide ((ps.fs.readReg64 .x1).toNat ≤ 2 ^ 64 - AsmCore.PAGE_SIZE)) = true
           · simp only [hbd, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
             have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-              unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+              unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
               dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hmod_eq]
-              change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                    advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-              simp only [advice, hbvF, hadv_s, Bool.false_eq_true, ↓reduceIte, hbd, Bool.true_or]; rfl
+              have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                  (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+              simp only [advice, hbvF', hadv_s, Bool.false_eq_true, ↓reduceIte, hbd, Bool.true_or]; rfl
             rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
               sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
           · have hbdF := Bool.eq_false_iff.mpr hbd
@@ -6588,13 +7034,12 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
                 simp only [Bool.or_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq]
                 exact ⟨hbdF_parts, by unfold Arm64.USER_VA_LIMIT at hr0_b; omega⟩
               have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-                unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                 dsimp only; rw [hx0_real, hx1_eq, hx2_eq]
-                change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                  if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                      advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
+                have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                    (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
                 dsimp only [len] at hbd_s
-                simp only [advice, hbvF, hadv_s, hbd_s, Bool.false_eq_true, ↓reduceIte, hlen0]; rfl
+                simp only [advice, hbvF', hadv_s, hbd_s, Bool.false_eq_true, ↓reduceIte, hlen0]; rfl
               rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                 sys_guarded_same_retConc ps 0#64⟩
             · have hlen0F := Bool.eq_false_iff.mpr hlen0
@@ -6631,6 +7076,7 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
               have han_eq : ps.fs.mem.fastAllAnon (ps.fs.readReg64 .x0) size =
                   s.mem.allAnon (ρ r0.id + off) size := by
                 rw [haddr_eq, ← MmapRegion.shadowBase]; exact hfq.2.2.2.2
+              have htus := touchesUnfaultedStack_false_of_rel_subrange h hr0_mem hact0 hle
               by_cases hdn : ((ps.fs.readReg32 .x2).signExtend 64 == AsmCore.MADV_DONTNEED) = true
               · simp only [hdn, ↓reduceIte] at hstep
                 by_cases han_t : (!ps.fs.mem.fastAllAnon (ps.fs.readReg64 .x0)
@@ -6644,14 +7090,14 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
                 obtain ⟨hag1, hkf1⟩ := agrees_rel_subrange_zero h hlu hact0 hle hnfrz
                 have hexec : Arm64.execMadvise s =
                     ((s.setMem (s.mem.zeroNonFrozen (ρ r0.id + off) size)).writeReg64 .x0 0#64).advancePC := by
-                  unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                  unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                   dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt]
-                  change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                    if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                        advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                  dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s
-                  simp only [advice, hva_eq, hbvF, hadv_s, hbd_s, hlen0F, hlimF, hnf_s, hmp_s, han_s,
-                    Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hdn]; rfl
+                  have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                      (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                  dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s htus
+                  simp only [advice, hva_eq, hbvF', hadv_s, hbd_s, hlen0F, hlimF, htus, hnf_s, hmp_s, han_s,
+                    Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+                  simp only [hdn, Bool.true_or, ↓reduceIte]; rfl
                 rw [hexec, haddr_eq, ← MmapRegion.shadowBase]
                 have hr0_v := h.mmapsWf.1 r0 hr0_mem
                 have hstride : off.toNat + size ≤ SHADOW_MMAP_STRIDE := by
@@ -6672,43 +7118,43 @@ private theorem fastExecMadvisePartial_sound {ρ : Nat → BitVec 64}
                   · simp only [han_f, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                     have han_s : (!s.mem.allAnon (ρ r0.id + off) size) = true := by rw [← han_eq]; exact han_f
                     have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-                      unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                       dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt]
-                      change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                        if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                            advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                      dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s
-                      simp only [advice, hva_eq, hbvF, hadv_s, hbd_s, hlen0F, hlimF, hnf_s, hmp_s, hdnF,
-                        hnotFree, Bool.or_self, Bool.false_and, Bool.not_true, Bool.false_eq_true,
-                        ↓reduceIte, hwf, han_s, Bool.true_and]; rfl
+                      have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                          (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                      dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s htus
+                      simp only [advice, hva_eq, hbvF', hadv_s, hbd_s, hlen0F, hlimF, htus, hnf_s, hmp_s,
+                        Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                      simp only [hdnF, hnotDnLocked, hnotFree, Bool.or_self, Bool.false_and,
+                        Bool.false_eq_true, ↓reduceIte, hwf, han_s, Bool.true_and]; rfl
                     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
                       sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
                   · have han_fF := Bool.eq_false_iff.mpr han_f
                     have han_s : (!s.mem.allAnon (ρ r0.id + off) size) = false := by rw [← han_eq]; exact han_fF
                     simp only [han_fF, Bool.false_eq_true, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                     have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-                      unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                      unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                       dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt]
-                      change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                        if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                            advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                      dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s
-                      simp only [advice, hva_eq, hbvF, hadv_s, hbd_s, hlen0F, hlimF, hnf_s, hmp_s, hdnF,
-                        hnotFree, Bool.or_self, Bool.not_true, hwf, han_s,
+                      have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                          (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                      dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s han_s htus
+                      simp only [advice, hva_eq, hbvF', hadv_s, hbd_s, hlen0F, hlimF, htus, hnf_s, hmp_s,
+                        Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                      simp only [hdnF, hnotDnLocked, hnotFree, Bool.or_self, hwf, han_s,
                         Bool.and_false, Bool.false_eq_true, ↓reduceIte]; rfl
                     rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                       sys_guarded_same_retConc ps 0#64⟩
                 · have hwfF := Bool.eq_false_iff.mpr hwf
                   simp only [hwfF, Bool.false_eq_true, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hexec : Arm64.execMadvise s = (s.writeReg64 .x0 0#64).advancePC := by
-                    unfold Arm64.execMadvise AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
+                    unfold Arm64.execMadvise Arm64.liftHandler AsmCore.execMadvise Arm64.arm64Args Arm64.arm64Abi
                     dsimp only; rw [hx0_real, hx1_eq, hx2_eq, hunt]
-                    change Arm64.applySyscallResult s (if !isMadvBehaviorValid advice then _ else
-                      if advice != AsmCore.MADV_DONTNEED && advice != AsmCore.MADV_FREE &&
-                          advice != AsmCore.MADV_WIPEONFORK && !isMadvNoopHint advice then _ else _) = _
-                    dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s
-                    simp only [advice, hva_eq, hbvF, hadv_s, hbd_s, hlen0F, hlimF, hnf_s, hmp_s, hdnF,
-                      hnotFree, hwfF, Bool.or_self, Bool.false_and, Bool.not_true,
+                    have hbvF' : (!(BitVec.ult advice 5#64 || (!BitVec.ult advice 8#64 && BitVec.ult advice 26#64) ||
+                        (!BitVec.ult advice 100#64 && BitVec.ult advice 104#64))) = false := hbvF
+                    dsimp only [size, len] at hbd_s hlimF hnf_s hmp_s htus
+                    simp only [advice, hva_eq, hbvF', hadv_s, hbd_s, hlen0F, hlimF, htus, hnf_s, hmp_s,
+                      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                    simp only [hdnF, hnotDnLocked, hnotFree, hwfF, Bool.or_self, Bool.false_and,
                       Bool.false_eq_true, ↓reduceIte]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same_retConc ps 0#64⟩
@@ -6761,6 +7207,99 @@ private theorem writeBytesConcrete?_addr_le_userVaLimit {ρ : Nat → BitVec 64}
     have hle := resolvedAddr_realEa_add_le_userVaLimit h hval
     rwa [hre] at hle
 
+private theorem lookupFdSlot_slt (fs : AsmCore.FsState) {rawFd : BitVec 32}
+    (hslt : rawFd.slt 0#32 = true) :
+    fs.lookupFdSlot rawFd = .errno AsmCore.EBADF := by
+  unfold AsmCore.FsState.lookupFdSlot
+  simp only [hslt, ↓reduceIte]; rfl
+
+private theorem lookupFd_slt (fs : AsmCore.FsState) {rawFd : BitVec 32}
+    (hslt : rawFd.slt 0#32 = true) :
+    fs.lookupFd rawFd = .errno AsmCore.EBADF := by
+  unfold AsmCore.FsState.lookupFd
+  rw [lookupFdSlot_slt fs hslt]
+
+private theorem lookupFdSlot_none_ge3 {ff : FastFs} {fs : AsmCore.FsState}
+    (hfs : ff.Agrees fs) {rawFd : BitVec 32}
+    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = none)
+    (hlt3 : ¬ rawFd.zeroExtend 64 < 3#64) :
+    fs.lookupFdSlot rawFd = .errno AsmCore.EBADF := by
+  have hproc : fs.proc.fds (rawFd.zeroExtend 64) = none := by
+    have hiff := FastFs.procFds_eq_none_iff hfs (rawFd.zeroExtend 64)
+    rw [hfd] at hiff
+    cases hslot : fs.proc.fds (rawFd.zeroExtend 64) with
+    | none => rfl
+    | some slot => rw [hslot] at hiff; cases hiff
+  unfold AsmCore.FsState.lookupFdSlot
+  simp only [hsltF, Bool.false_eq_true, ↓reduceIte, hproc, hlt3, decide_false, Bool.false_and]
+  rfl
+
+private theorem lookupFd_none_ge3 {ff : FastFs} {fs : AsmCore.FsState}
+    (hfs : ff.Agrees fs) {rawFd : BitVec 32}
+    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = none)
+    (hlt3 : ¬ rawFd.zeroExtend 64 < 3#64) :
+    fs.lookupFd rawFd = .errno AsmCore.EBADF := by
+  unfold AsmCore.FsState.lookupFd
+  rw [lookupFdSlot_none_ge3 hfs hsltF hfd hlt3]
+
+private theorem lookupFdSlot_some (fs : AsmCore.FsState) {rawFd : BitVec 32} {desc : AsmCore.FdEntry}
+    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = some desc) :
+    ∃ slot ofd,
+      fs.proc.fds (rawFd.zeroExtend 64) = some slot ∧
+      fs.kernel.ofds slot.ofd = some ofd ∧
+      AsmCore.FdEntry.ofSlotOfd slot ofd = desc ∧
+      fs.lookupFdSlot rawFd = .ok (rawFd.zeroExtend 64, slot, ofd) := by
+  unfold AsmCore.FsState.fds at hfd
+  cases hslot : fs.proc.fds (rawFd.zeroExtend 64) with
+  | none => rw [hslot] at hfd; cases hfd
+  | some slot =>
+    rw [hslot] at hfd
+    dsimp only [Option.bind] at hfd
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => rw [hofd] at hfd; cases hfd
+    | some ofd =>
+      rw [hofd] at hfd
+      dsimp only [Option.map] at hfd
+      injection hfd with hdesc
+      refine ⟨slot, ofd, rfl, hofd, hdesc, ?_⟩
+      unfold AsmCore.FsState.lookupFdSlot
+      simp only [hsltF, Bool.false_eq_true, ↓reduceIte, hslot, hofd]
+
+private theorem lookupFd_some (fs : AsmCore.FsState) {rawFd : BitVec 32} {desc : AsmCore.FdEntry}
+    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = some desc) :
+    fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, desc) := by
+  obtain ⟨slot, ofd, _, _, hdesc, hlk⟩ := lookupFdSlot_some fs hsltF hfd
+  unfold AsmCore.FsState.lookupFd
+  rw [hlk]; dsimp only; rw [hdesc]
+
+private theorem setFdCloexec_eq_setFd {fs : AsmCore.FsState} {fd : BitVec 64}
+    {desc : AsmCore.FdEntry} (hfd : fs.fds fd = some desc) (b : Bool) :
+    fs.setFdCloexec fd b = fs.setFd fd (some { desc with cloexec := b }) := by
+  unfold AsmCore.FsState.fds at hfd
+  cases hslot : fs.proc.fds fd with
+  | none => rw [hslot] at hfd; cases hfd
+  | some slot =>
+    rw [hslot] at hfd
+    dsimp only [Option.bind] at hfd
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => rw [hofd] at hfd; cases hfd
+    | some ofd =>
+      rw [hofd] at hfd
+      dsimp only [Option.map] at hfd
+      injection hfd with hdesc
+      subst hdesc
+      unfold AsmCore.FsState.setFdCloexec AsmCore.FsState.setFd AsmCore.KernelFsState.setOfd
+        AsmCore.FdEntry.toOfd AsmCore.FdEntry.ofSlotOfd
+      simp only [hslot]
+      congr 1
+      cases hk : fs.kernel
+      simp only [hk] at hofd ⊢
+      congr 1
+      funext k
+      by_cases hkeq : k = slot.ofd
+      · subst hkeq; cases ofd; simp only [beq_self_eq_true, ↓reduceIte, hofd]
+      · simp only [beq_false_of_ne hkeq, Bool.false_eq_true, ↓reduceIte]
+
 private theorem fastExecReadPartial_not_devUrandom {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s : Arm64.State}
     (h : ps.Agrees ρ s) (hstep : fastExecReadPartial ps = some ps')
@@ -6774,19 +7313,23 @@ private theorem fastExecReadPartial_not_devUrandom {ρ : Nat → BitVec 64}
   simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at htags_f
   have hx0_eq : (s.readReg64 .x0).truncate 32 = ps.fs.readReg32 .x0 :=
     readReg32_eq_of_low32Conc h (Bool.eq_true_of_ne_false htags_f.1)
-  unfold AsmCore.FsState.lookupFd at hlk
   rw [hx0_eq] at hlk
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
-  · rw [hslt] at hlk; cases hlk
+  · rw [lookupFd_slt s.os.fs hslt] at hlk; cases hlk
   have hsltF := Bool.eq_false_iff.mpr hslt
   dsimp only at hstep
-  rw [hsltF] at hstep hlk
-  simp only [Bool.false_eq_true, ↓reduceIte] at hstep hlk
+  rw [hsltF] at hstep
+  simp only [Bool.false_eq_true, ↓reduceIte] at hstep
   rw [FastFs.getFd_agrees h.fs] at hstep
   cases hfd : s.os.fs.fds ((ps.fs.readReg32 .x0).zeroExtend 64) with
-  | none => rw [hfd] at hlk; dsimp only at hlk; split at hlk <;> cases hlk
+  | none =>
+    rw [hfd] at hstep; dsimp only [fastExecReadFdOpt] at hstep
+    by_cases hlt3 : (ps.fs.readReg32 .x0).zeroExtend 64 < 3#64
+    · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
+    · rw [lookupFd_none_ge3 h.fs hsltF hfd hlt3] at hlk; cases hlk
   | some d =>
-    rw [hfd] at hlk hstep
+    rw [lookupFd_some s.os.fs hsltF hfd] at hlk
+    rw [hfd] at hstep
     injection hlk with hp; injection hp with _ hd; subst hd
     dsimp only [fastExecReadFdOpt, fastExecReadDesc] at hstep
     cases hk : d.kind <;> simp only [hk] at hstep ⊢ <;> first | rfl | cases hstep
@@ -6819,8 +7362,8 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-      dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+      dsimp only; rw [hx0_eq, lookupFd_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -6835,9 +7378,8 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-          dsimp only; rw [hx0_eq, hsltF, hfd_eq, hfd]
-          simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+          dsimp only; rw [hx0_eq, lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
@@ -6849,9 +7391,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
         by_cases hcr : (!desc.accMode.canRead) = true
         · simp only [hcr, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-            unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-            dsimp only; rw [hx0_eq, hsltF, hfd_eq, hfd]
-            simp only [Bool.false_eq_true, ↓reduceIte, 
+            unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+            dsimp only; rw [hx0_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+            simp only [Bool.false_eq_true, ↓reduceIte,
               hopathF, hdir, hcr]; rfl
           rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
@@ -6867,9 +7409,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
               simp only [Bool.not_false, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
               have hgt := hokF rfl
               have hexec : Arm64.execRead s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
-                unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                simp only [Bool.false_eq_true, ↓reduceIte, 
+                unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                simp only [Bool.false_eq_true, ↓reduceIte,
                   hopathF, hdir, hcrF, hva_eq, hgt]; rfl
               rw [hexec]; exact ⟨retSyscallConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
                 sys_guarded_same_retConc ps AsmCore.EFAULT_RET⟩
@@ -6880,18 +7422,18 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
               by_cases hlfs : decide (desc.offset + (ps.fs.readReg64 .x2).toNat > AsmCore.MAX_LFS_FILESIZE) = true
               · simp only [hlfs, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                 have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-                  unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                  dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                  simp only [Bool.false_eq_true, ↓reduceIte, 
+                  unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                  dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                  simp only [Bool.false_eq_true, ↓reduceIte,
                     hopathF, hdir, hcrF, hva_eq, hngt, hlfs]; rfl
                 rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
               · have hlfsF := Bool.eq_false_iff.mpr hlfs
                 simp only [hlfsF, Bool.false_eq_true, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                 have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EISDIR)).advancePC := by
-                  unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                  dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                  simp only [Bool.false_eq_true, ↓reduceIte, 
+                  unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                  dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                  simp only [Bool.false_eq_true, ↓reduceIte,
                     hopathF, hdir, hcrF, hva_eq, hngt, hlfsF]; rfl
                 rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EISDIR), keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps (-AsmCore.EISDIR)⟩
@@ -6911,9 +7453,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
         by_cases hcr : (!desc.accMode.canRead) = true
         · simp only [hcr, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-            unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-            dsimp only; rw [hx0_eq, hsltF, hfd_eq, hfd]
-            simp only [Bool.false_eq_true, ↓reduceIte, 
+            unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+            dsimp only; rw [hx0_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+            simp only [Bool.false_eq_true, ↓reduceIte,
               hopathF, hdirF, hkind3F, hcr]; rfl
           rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
@@ -6930,9 +7472,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
               have hgt : decide ((s.readReg64 .x1).toNat + (ps.fs.readReg64 .x2).toNat > Arm64.USER_VA_LIMIT) = true :=
                 decide_eq_true (hokF rfl)
               have hexec : Arm64.execRead s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
-                unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                simp only [Bool.false_eq_true, ↓reduceIte, 
+                unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                simp only [Bool.false_eq_true, ↓reduceIte,
                   hopathF, hdirF, hkind3F, hcrF, hva_eq, hgt]; rfl
               rw [hexec]; exact ⟨retSyscallConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
                 sys_guarded_same_retConc ps AsmCore.EFAULT_RET⟩
@@ -6950,9 +7492,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
                     decide (min (ps.fs.readReg64 .x2).toNat AsmCore.MAX_RW_COUNT > 0)) = true
                 · simp only [hemp, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hexec : Arm64.execRead s = (s.writeReg64 .x0 0#64).advancePC := by
-                    unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                    dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                    simp only [Bool.false_eq_true, ↓reduceIte, 
+                    unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                    simp only [Bool.false_eq_true, ↓reduceIte,
                       hopathF, hdirF, hkind3F, hcrF, hva_eq, hngt]
                     simp only [hstd, ↓reduceIte, hst_eq, hpos_eq, hemp, hq_nil]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
@@ -6977,13 +7519,13 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
                     have hag4 := retSyscallConc_agrees hag3 (BitVec.ofNat 64 chunk.length)
                     have hexec : Arm64.execRead s =
                         ((((s.setMem (s.mem.writeBytes (s.readReg64 .x1) chunk)).setFs
-                          ({ s.os.fs with stdinPos := newPos }.setFd ((ps.fs.readReg32 .x0).zeroExtend 64)
+                          ((s.os.fs.setStdinPos newPos).setFd ((ps.fs.readReg32 .x0).zeroExtend 64)
                             (some { desc with offset := newPos }))).appendTrace
                           (AsmCore.TraceEvent.ofStdinBytes chunk)).writeReg64
                           .x0 (BitVec.ofNat 64 chunk.length)).advancePC := by
-                      unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                      dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                      simp only [Bool.false_eq_true, ↓reduceIte, 
+                      unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                      dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                      simp only [Bool.false_eq_true, ↓reduceIte,
                         hopathF, hdirF, hkind3F, hcrF, hva_eq, hngt]
                       simp only [hstd, ↓reduceIte, hst_eq, hpos_eq, hempF, Bool.false_eq_true]
                       dsimp only [chunk] at hcw ⊢
@@ -6998,9 +7540,9 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
                 by_cases hlfs : decide (desc.offset + (ps.fs.readReg64 .x2).toNat > AsmCore.MAX_LFS_FILESIZE) = true
                 · simp only [hlfs, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                   have hexec : Arm64.execRead s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-                    unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                    dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
-                    simp only [Bool.false_eq_true, ↓reduceIte, 
+                    unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                    dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+                    simp only [Bool.false_eq_true, ↓reduceIte,
                       hopathF, hdirF, hkind3F, hcrF, hva_eq, hngt]
                     simp only [hstdF, Bool.false_eq_true, ↓reduceIte, hlfs]; rfl
                   rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
@@ -7047,8 +7589,8 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
                                 (min (ps.fs.readReg64 .x2).toNat AsmCore.MAX_RW_COUNT)).length }))).writeReg64
                           .x0 (BitVec.ofNat 64 (((ps.fs.fs.fdBytes desc).drop desc.offset).take
                             (min (ps.fs.readReg64 .x2).toNat AsmCore.MAX_RW_COUNT)).length)).advancePC) := by
-                      unfold Arm64.execRead AsmCore.execRead AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-                      dsimp only; rw [hx0_eq, hx2_eq, hsltF, hfd_eq, hfd]
+                      unfold Arm64.execRead AsmCore.execRead Arm64.arm64Args Arm64.arm64Abi
+                      dsimp only; rw [hx0_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
                       simp only [Bool.false_eq_true, ↓reduceIte,
                         hopathF, hdirF, hkind3F, hcrF, hva_eq, hngt]
                       simp only [hstdF, Bool.false_eq_true, ↓reduceIte, hlfsF]
@@ -7069,19 +7611,6 @@ private theorem fastExecReadPartial_sound {ρ : Nat → BitVec 64}
                       sys_guarded_write_post hgs1 hperm1 hgp1
                         (retSyscallConc_guardedStatic (psWithFs ps1 _) _)
                         ((retSyscallConc_fs_mem (psWithFs ps1 _) _).trans (psWithFs_fs_mem ps1 _))⟩
-
-private theorem lookupFd_none_ge3 (fs : AsmCore.FsState) {rawFd : BitVec 32}
-    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = none)
-    (hlt3 : ¬ rawFd.zeroExtend 64 < 3#64) : fs.lookupFd rawFd = .errno AsmCore.EBADF := by
-  unfold AsmCore.FsState.lookupFd
-  simp only [hsltF, Bool.false_eq_true, ↓reduceIte, hfd, hlt3, decide_false, Bool.false_and]
-  rfl
-
-private theorem lookupFd_some (fs : AsmCore.FsState) {rawFd : BitVec 32} {desc : AsmCore.FdEntry}
-    (hsltF : rawFd.slt 0#32 = false) (hfd : fs.fds (rawFd.zeroExtend 64) = some desc) :
-    fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, desc) := by
-  unfold AsmCore.FsState.lookupFd
-  simp only [hsltF, Bool.false_eq_true, ↓reduceIte, hfd]
 
 private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s : Arm64.State} (h : ps.Agrees ρ s)
@@ -7106,7 +7635,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
         AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EBADF) := by
-      unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd; dsimp only; rw [ha0, hslt]; rfl
+      unfold AsmCore.execWrite AsmCore.execWriteCommon; dsimp only; rw [ha0, lookupFdSlot_slt s.os.fs hslt]; rfl
     dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
     exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
@@ -7123,24 +7652,27 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
         have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
             AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EBADF) := by
           unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-          simp only [ha0, lookupFd_none_ge3 s.os.fs hsltF (hfd_eq.trans hfd) hlt3,
+          simp only [ha0, lookupFdSlot_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3,
             Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
         exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
       rw [hfd] at hstep; dsimp only [fastExecWriteFdOpt, fastExecWriteDesc] at hstep
+      obtain ⟨slot, ofd, hslot, hofd, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF (hfd_eq.trans hfd)
       by_cases hstd : ((rawFd.zeroExtend 64 == 1#64 || rawFd.zeroExtend 64 == 2#64) && desc.kind == .stdio) = true
       · simp only [hstd, ↓reduceIte] at hstep
         obtain ⟨hfd12, hkind_std⟩ := Bool.and_eq_true_iff.mp hstd
+        have hstream := FastFs.stdioOutputStream?_of_fd12 h.fs hfd12 hslot
         have hkind_op : (desc.kind == .oPath) = false := by
           cases hk : desc.kind <;> rw [hk] at hkind_std <;> first | exact rfl | cases hkind_std
         by_cases hcw : (!desc.accMode.canWrite) = true
         · simp only [hcw, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
               AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EBADF) := by
-            unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, hsltF, hfd_eq, hfd]
-            simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcw]
+            unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+            simp only [ha0, hlkSlot, hdesc_eq, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+              hkind_op, hkind_std, hcw]
           dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
           exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
@@ -7158,9 +7690,9 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                 decide_eq_true (hokF rfl)
               have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                   AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET := by
-                unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, ha1, ha2, hsltF, hfd_eq, hfd]
-                simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-                  FastFs.isStdioClosed_eq_false h.fs, hva_eq, hgt]
+                unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+                simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hstream, Bool.false_and,
+                  Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hcwF, hva_eq, hgt]
               dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
               exact ⟨retSyscallConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
                 sys_guarded_same_retConc ps AsmCore.EFAULT_RET⟩
@@ -7173,9 +7705,9 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
               · simp only [hcnt0, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
                 have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                     AsmCore.SyscallResult.retVal s.mem s.os 0#64 := by
-                  unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, ha1, ha2, hsltF, hfd_eq, hfd]
-                  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-                    FastFs.isStdioClosed_eq_false h.fs, hva_eq, hngt, hcnt0]
+                  unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+                  simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hstream, Bool.false_and,
+                    Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hcwF, hva_eq, hngt, hcnt0]
                 dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
                 exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                   sys_guarded_same_retConc ps 0#64⟩
@@ -7191,9 +7723,10 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                       AsmCore.SyscallResult.retVal s.mem
                         (s.os.appendTrace (AsmCore.TraceEvent.ofBytes (AsmCore.OutputStream.ofFd (rawFd.zeroExtend 64)) data))
                         (BitVec.ofNat 64 (min count.toNat AsmCore.MAX_RW_COUNT)) := by
-                    unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, ha1, ha2, hsltF, hfd_eq, hfd]
-                    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-                      FastFs.isStdioClosed_eq_false h.fs, hva_eq, hngt, hcnt0F, hcr, hbytes]
+                    unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+                    simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hstream, Bool.false_and,
+                      Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hcwF, hva_eq, hngt,
+                      hcnt0F, hcr, hbytes]
                   dsimp only; rw [hres]
                   exact ⟨retSyscallConc_agrees (psAppendTrace_agrees h _) _, keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same (by simp) (by simp)⟩
@@ -7206,7 +7739,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
           have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
               AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EBADF) := by
             unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-            simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind_d,
+            simp only [ha0, hlkSlot, hdesc_eq, hkind_d,
               Bool.false_and, Bool.false_eq_true, ↓reduceIte]
             rfl
           dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
@@ -7232,7 +7765,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
             have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                 AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EBADF) := by
               unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-              simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+              simp only [ha0, hlkSlot, hdesc_eq, hkind,
                 Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                 hdirF', hurF, hnf2F, hcw]
             dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
@@ -7253,7 +7786,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                 have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                     AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET := by
                   unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-                  simp only [ha0, ha1, ha2, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+                  simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hkind,
                     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                     hdirF', hurF, hnf2F, hcwF, hva_eq, hgt]
                 dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
@@ -7270,7 +7803,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                   have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                       AsmCore.SyscallResult.retVal s.mem s.os (-AsmCore.EINVAL) := by
                     unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-                    simp only [ha0, ha1, ha2, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+                    simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hkind,
                       Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                       hdirF', hurF, hnf2F, hcwF, hva_eq, hngt, hlfsP, decide_true]
                   dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
@@ -7284,7 +7817,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                     have hres : AsmCore.execWrite Arm64.arm64Abi args s.mem s.os =
                         AsmCore.SyscallResult.retVal s.mem s.os 0#64 := by
                       unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-                      simp only [ha0, ha1, ha2, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+                      simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hkind,
                         Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                         hdirF', hurF, hnf2F, hcwF, hva_eq, hngt, hlfsNP, decide_false, hcnt0]
                     dsimp only; rw [hres, applySyscallResult_retVal_same_eq]
@@ -7320,12 +7853,12 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                             | .opaqueFile sz => .opaqueFile (max sz (pos + data.length))
                             | .file bs => .file (AsmCore.writeFileBytes bs pos data)
                             | _ => .file (AsmCore.writeFileBytes [] pos data)
-                          { s.os.fs with
-                            tree := s.os.fs.tree.setInode desc.ino (some { inode with content := newContent }) }
+                          s.os.fs.setTree
+                            (s.os.fs.tree.setInode desc.ino (some { inode with content := newContent }))
                         | none =>
-                          { s.os.fs with
-                            tree := s.os.fs.tree.setInode desc.ino
-                              (some (AsmCore.FsInode.ofFsEntry (.file (AsmCore.writeFileBytes [] pos data)))) }
+                          s.os.fs.setTree
+                            (s.os.fs.tree.setInode desc.ino
+                              (some (AsmCore.FsInode.ofFsEntry (.file (AsmCore.writeFileBytes [] pos data)))))
                       have hfs' := FastFs.setFd_agrees
                         (FastFs.writeLocalFile_agrees h.fs desc.ino pos data)
                         (rawFd.zeroExtend 64)
@@ -7344,7 +7877,7 @@ private theorem fastExecWriteArgs_sound {ρ : Nat → BitVec 64}
                               (AsmCore.TraceEvent.ofBytes (AsmCore.OutputStream.fd (rawFd.zeroExtend 64)) data))
                             (BitVec.ofNat 64 (min count.toNat AsmCore.MAX_RW_COUNT)) := by
                         unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-                        simp only [ha0, ha1, ha2, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+                        simp only [ha0, ha1, ha2, hlkSlot, hdesc_eq, hkind,
                           Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                           hdirF', hurF, hnf2F, hcwF, hva_eq, hngt, hlfsNP, decide_false, hcnt0F]
                         cases hin : ps.fs.fs.getInode desc.ino with
@@ -7506,6 +8039,9 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
     (ha0 : args.a0.truncate 32 = rawFd)
     (hp : fastWritevProbe ps rawFd = some probeErr?) :
     let probe := AsmCore.execWrite Arm64.arm64Abi { args with a1 := 0#64, a2 := 0#64 } s.mem s.os
+    (s.os.fs.lookupFd rawFd = .errno AsmCore.EBADF ∨
+      ∃ d, s.os.fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, d) ∧
+        (d.kind = .stdio ∨ d.kind = .localDir ∨ d.kind = .localFile)) ∧
     match probeErr? with
     | some err => probe = AsmCore.SyscallResult.retVal s.mem s.os err ∧ err.slt 0#64 = true
     | none =>
@@ -7523,8 +8059,8 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
   unfold fastWritevProbe at hp
   by_cases hslt : rawFd.slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hp; injection hp with he; subst he
-    refine ⟨?_, hEBADF_slt⟩
-    unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd; dsimp only; rw [ha0, hslt]; rfl
+    refine ⟨Or.inl (lookupFd_slt s.os.fs hslt), ?_, hEBADF_slt⟩
+    unfold AsmCore.execWrite AsmCore.execWriteCommon; dsimp only; rw [ha0, lookupFdSlot_slt s.os.fs hslt]; rfl
   · have hsltF := Bool.eq_false_iff.mpr hslt
     simp only [hsltF, Bool.false_eq_true, ↓reduceIte] at hp
     have hfd_eq : s.os.fs.fds (rawFd.zeroExtend 64) = ps.fs.fs.getFd (rawFd.zeroExtend 64) :=
@@ -7535,38 +8071,48 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
       by_cases hlt3 : (rawFd.zeroExtend 64) < 3#64
       · simp only [hlt3, ↓reduceIte] at hp; cases hp
       · simp only [hlt3, ↓reduceIte] at hp; injection hp with he; subst he
-        refine ⟨?_, hEBADF_slt⟩
+        refine ⟨Or.inl (lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3), ?_, hEBADF_slt⟩
         unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-        simp only [ha0, lookupFd_none_ge3 s.os.fs hsltF (hfd_eq.trans hfd) hlt3,
+        simp only [ha0, lookupFdSlot_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3,
           Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     | some desc =>
       rw [hfd] at hp; dsimp only [fastWritevProbeFdOpt] at hp
+      obtain ⟨slot, ofd, hslot, hofd, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF (hfd_eq.trans hfd)
       by_cases hstd : ((rawFd.zeroExtend 64 == 1#64 || rawFd.zeroExtend 64 == 2#64) && desc.kind == .stdio) = true
       · simp only [hstd, ↓reduceIte] at hp
         obtain ⟨hfd12, hkind_std⟩ := Bool.and_eq_true_iff.mp hstd
-        have hkind_op : (desc.kind == .oPath) = false := by
+        have hstream := FastFs.stdioOutputStream?_of_fd12 h.fs hfd12 hslot
+        have hkind_eq : desc.kind = .stdio := by
           cases hk : desc.kind <;> rw [hk] at hkind_std <;> first | exact rfl | cases hkind_std
+        have hkind_op : (desc.kind == .oPath) = false := by rw [hkind_eq]; rfl
+        have hnot_efd :
+            s.os.fs.lookupFd rawFd = .errno AsmCore.EBADF ∨
+              ∃ d, s.os.fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, d) ∧
+                (d.kind = .stdio ∨ d.kind = .localDir ∨ d.kind = .localFile) :=
+          Or.inr ⟨desc, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), Or.inl hkind_eq⟩
         by_cases hcw : (!desc.accMode.canWrite) = true
         · simp only [hcw, ↓reduceIte] at hp; injection hp with he; subst he
-          refine ⟨?_, hEBADF_slt⟩
-          unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, hsltF, hfd_eq, hfd]
-          simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcw]
+          refine ⟨hnot_efd, ?_, hEBADF_slt⟩
+          unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+          simp only [ha0, hlkSlot, hdesc_eq, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+            hkind_op, hkind_std, hcw]
         · have hcwF := Bool.eq_false_iff.mpr hcw
           have hcwT : desc.accMode.canWrite = true := by simpa using hcwF
           simp only [hcwF, Bool.false_eq_true, ↓reduceIte] at hp; injection hp with he; subst he
-          refine ⟨?_, hsltF, ⟨desc, hfd_eq.trans hfd, Or.inl ⟨hstd, hcwT⟩⟩⟩
-          unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, hsltF, hfd_eq, hfd]
-          simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-            FastFs.isStdioClosed_eq_false h.fs, hva_eq, h0_lim, beq_self_eq_true]
+          refine ⟨hnot_efd, ?_, hsltF, ⟨desc, hfd_eq.trans hfd, Or.inl ⟨hstd, hcwT⟩⟩⟩
+          unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+          simp only [ha0, hlkSlot, hdesc_eq, hstream, Bool.false_and, Bool.false_eq_true,
+            ↓reduceIte, hkind_op, hkind_std, hcwF, hva_eq, h0_lim, beq_self_eq_true]
       · have hstdF := Bool.eq_false_iff.mpr hstd
         simp only [hstdF, Bool.false_eq_true, ↓reduceIte] at hp
         by_cases hdir : (desc.kind == .localDir) = true
         · simp only [hdir, ↓reduceIte] at hp; injection hp with he; subst he
           have hkind_d : desc.kind = .localDir := by
             cases hk : desc.kind <;> rw [hk] at hdir <;> first | exact rfl | cases hdir
-          refine ⟨?_, hEBADF_slt⟩
+          refine ⟨Or.inr ⟨desc, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), Or.inr (Or.inl hkind_d)⟩,
+            ?_, hEBADF_slt⟩
           unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-          simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind_d,
+          simp only [ha0, hlkSlot, hdesc_eq, hkind_d,
             Bool.false_and, Bool.false_eq_true, ↓reduceIte]
           rfl
         · have hdirF := Bool.eq_false_iff.mpr hdir
@@ -7578,6 +8124,11 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
             cases hk : desc.kind with
             | localFile => rfl
             | _ => rw [hk] at hnfF; cases hnfF
+          have hnot_efd :
+              s.os.fs.lookupFd rawFd = .errno AsmCore.EBADF ∨
+                ∃ d, s.os.fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, d) ∧
+                  (d.kind = .stdio ∨ d.kind = .localDir ∨ d.kind = .localFile) :=
+            Or.inr ⟨desc, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), Or.inr (Or.inr hkind)⟩
           have hkind_op : (AsmCore.FdKind.localFile == .oPath) = false := rfl
           have hkind_ns : (AsmCore.FdKind.localFile == .stdio) = false := rfl
           have hdirF' : (AsmCore.FdKind.localFile == .localDir) = false := rfl
@@ -7586,9 +8137,9 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
           simp only [hnfF, Bool.false_eq_true, ↓reduceIte] at hp
           by_cases hcw : (!desc.accMode.canWrite) = true
           · simp only [hcw, ↓reduceIte] at hp; injection hp with he; subst he
-            refine ⟨?_, hEBADF_slt⟩
+            refine ⟨hnot_efd, ?_, hEBADF_slt⟩
             unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-            simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+            simp only [ha0, hlkSlot, hdesc_eq, hkind,
               Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
               hdirF', hurF, hnf2F, hcw]
           · have hcwF := Bool.eq_false_iff.mpr hcw
@@ -7598,9 +8149,9 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
             · simp only [hlfs, ↓reduceIte] at hp; injection hp with he; subst he
               have hlfsP : desc.offset + (0#64).toNat > AsmCore.MAX_LFS_FILESIZE := by
                 simpa using of_decide_eq_true hlfs
-              refine ⟨?_, hEINVAL_slt⟩
+              refine ⟨hnot_efd, ?_, hEINVAL_slt⟩
               unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-              simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+              simp only [ha0, hlkSlot, hdesc_eq, hkind,
                 Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                 hdirF', hurF, hnf2F, hcwF, hva_eq, h0_lim, hlfsP, decide_true]
             · have hlfsF := Bool.eq_false_iff.mpr hlfs
@@ -7610,9 +8161,9 @@ private theorem fastWritevProbe_sound {ρ : Nat → BitVec 64}
                 have := of_decide_eq_false hlfsF; omega
               have hlfsNP : ¬ (desc.offset + (0#64).toNat > AsmCore.MAX_LFS_FILESIZE) := by
                 simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero]; omega
-              refine ⟨?_, hsltF, ⟨desc, hfd_eq.trans hfd, Or.inr ⟨hkind, hcwT, hlfsLe⟩⟩⟩
+              refine ⟨hnot_efd, ?_, hsltF, ⟨desc, hfd_eq.trans hfd, Or.inr ⟨hkind, hcwT, hlfsLe⟩⟩⟩
               unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-              simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+              simp only [ha0, hlkSlot, hdesc_eq, hkind,
                 Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
                 hdirF', hurF, hnf2F, hcwF, hva_eq, h0_lim, hlfsNP, decide_false, beq_self_eq_true]
 
@@ -7654,12 +8205,15 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
     rcases hfd_ok with ⟨desc, hfd, ⟨hstd, hcw⟩ | ⟨hkind, hcw, hoff⟩⟩
     · have hcwF : (!desc.accMode.canWrite) = false := by rw [hcw]; rfl
       obtain ⟨hfd12, hkind_std⟩ := Bool.and_eq_true_iff.mp hstd
+      obtain ⟨slot, ofd, hslot, _, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF hfd
+      have hstream := FastFs.stdioOutputStream?_of_fd12 h.fs hfd12 hslot
       have hkind_op : (desc.kind == .oPath) = false := by
         cases hk : desc.kind <;> rw [hk] at hkind_std <;> first | exact rfl | cases hkind_std
-      unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, hsltF, hfd]
-      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-        FastFs.isStdioClosed_eq_false h.fs, hva_eq, hngt, hlen0]
-    · have hkind_op : (AsmCore.FdKind.localFile == .oPath) = false := rfl
+      unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+      simp only [ha0, hlkSlot, hdesc_eq, hstream, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+        hkind_op, hkind_std, hcwF, hva_eq, hngt, hlen0]
+    · obtain ⟨slot, ofd, _, _, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF hfd
+      have hkind_op : (AsmCore.FdKind.localFile == .oPath) = false := rfl
       have hkind_ns : (AsmCore.FdKind.localFile == .stdio) = false := rfl
       have hdirF : (AsmCore.FdKind.localFile == .localDir) = false := rfl
       have hurF : (AsmCore.FdKind.localFile == .devUrandom) = false := rfl
@@ -7668,7 +8222,7 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
       have hlfsNP : ¬ (desc.offset + seg.len.toNat > AsmCore.MAX_LFS_FILESIZE) := by
         rw [hlen0_eq]; simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero]; omega
       unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-      simp only [ha0, lookupFd_some s.os.fs hsltF hfd, hkind,
+      simp only [ha0, hlkSlot, hdesc_eq, hkind,
         Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_ns,
         hdirF, hurF, hnf2F, hcwF, hva_eq, hngt, hlfsNP, decide_false, hlen0]
   · have hlen0F := Bool.eq_false_iff.mpr hlen0
@@ -7679,9 +8233,11 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
     | none => rw [hfd] at hstep; cases hstep
     | some desc =>
       rw [hfd] at hstep; dsimp only at hstep
+      obtain ⟨slot, ofd, hslot, _, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF (hfd_eq.trans hfd)
       by_cases hstd : ((rawFd.zeroExtend 64 == 1#64 || rawFd.zeroExtend 64 == 2#64) && desc.kind == .stdio) = true
       · simp only [hstd, ↓reduceIte] at hstep
         obtain ⟨hfd12, hkind_std⟩ := Bool.and_eq_true_iff.mp hstd
+        have hstream := FastFs.stdioOutputStream?_of_fd12 h.fs hfd12 hslot
         have hkind_op : (desc.kind == .oPath) = false := by
           cases hk : desc.kind <;> rw [hk] at hkind_std <;> first | exact rfl | cases hkind_std
         by_cases hcw : (!desc.accMode.canWrite) = true
@@ -7697,9 +8253,9 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
           obtain ⟨hcr, hbytes⟩ := ps.readBytesConcrete?_sound h hbag hrd
           refine ⟨s.os.appendTrace (AsmCore.TraceEvent.ofBytes (AsmCore.OutputStream.ofFd (rawFd.zeroExtend 64)) data),
             ?_, psAppendTrace_agrees h _, ⟨desc, hfd_eq.trans hfd, Or.inl ⟨hstd, hcwT⟩⟩, rfl, psAppendTrace_fs_mem ps _⟩
-          unfold AsmCore.execWrite AsmCore.execWriteCommon AsmCore.FsState.lookupFd Arm64.arm64Abi; dsimp only; rw [ha0, hsltF, hfd_eq, hfd]
-          simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hkind_op, hkind_std, hfd12, hcwF,
-            FastFs.isStdioClosed_eq_false h.fs, hva_eq, hngt, hlen0F, hmin, hcr, hbytes]
+          unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
+          simp only [ha0, hlkSlot, hdesc_eq, hstream, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+            hkind_op, hkind_std, hcwF, hva_eq, hngt, hlen0F, hmin, hcr, hbytes]
       · have hstdF := Bool.eq_false_iff.mpr hstd
         simp only [hstdF, Bool.false_eq_true, ↓reduceIte] at hstep
         by_cases hkc : (desc.kind != .localFile || !desc.accMode.canWrite) = true
@@ -7745,12 +8301,12 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
                 | .opaqueFile sz => .opaqueFile (max sz (pos + data.length))
                 | .file bs => .file (AsmCore.writeFileBytes bs pos data)
                 | _ => .file (AsmCore.writeFileBytes [] pos data)
-              { s.os.fs with
-                tree := s.os.fs.tree.setInode desc.ino (some { inode with content := newContent }) }
+              s.os.fs.setTree
+                (s.os.fs.tree.setInode desc.ino (some { inode with content := newContent }))
             | none =>
-              { s.os.fs with
-                tree := s.os.fs.tree.setInode desc.ino
-                  (some (AsmCore.FsInode.ofFsEntry (.file (AsmCore.writeFileBytes [] pos data)))) }
+              s.os.fs.setTree
+                (s.os.fs.tree.setInode desc.ino
+                  (some (AsmCore.FsInode.ofFsEntry (.file (AsmCore.writeFileBytes [] pos data)))))
           let fs' : AsmCore.FsState := fs1.setFd (rawFd.zeroExtend 64) (some newDesc)
           let events := AsmCore.TraceEvent.ofBytes (AsmCore.OutputStream.fd (rawFd.zeroExtend 64)) data
           have hfs_ag := FastFs.setFd_agrees
@@ -7765,13 +8321,14 @@ private theorem fastWritevSegStep_sound {ρ : Nat → BitVec 64}
           have hcwF : (!desc.accMode.canWrite) = false := by rw [hcw]; rfl
           have hnsafeD : decide (pos + seg.len.toNat > AsmCore.FS_SAFE_MAX_FILESIZE) = false :=
             decide_eq_false hnsafe
-          have hnew_fd : fs'.fds (rawFd.zeroExtend 64) = some newDesc := by
-            dsimp only [fs', AsmCore.FsState.setFd]; simp
+          have hnew_fd : fs'.fds (rawFd.zeroExtend 64) = some newDesc :=
+            (FastFs.getFd_agrees hfs_ag (rawFd.zeroExtend 64)).symm.trans
+              (by simp [FastFs.getFd, FastFs.setFd])
           refine ⟨(s.os.setFs fs').appendTrace events, ?_, hag1,
             ⟨newDesc, hnew_fd, Or.inr ⟨hkind, hcw, by dsimp only [newDesc, pos]; omega⟩⟩,
             rfl, (psAppendTrace_fs_mem _ _).trans (psWithFs_fs_mem ps _)⟩
           unfold AsmCore.execWrite AsmCore.execWriteCommon Arm64.arm64Abi
-          simp only [ha0, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
+          simp only [ha0, hlkSlot, hdesc_eq, hkind,
             Bool.false_and, Bool.false_eq_true, ↓reduceIte,
             hkind_op, hkind_ns, hdirF, hurF, hnf2F, hcwF, hva_eq, hngt, hlfs1NP, decide_false, hlen0F]
           cases hin : ps.fs.fs.getInode desc.ino with
@@ -7873,7 +8430,7 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
   | none => rw [hpr] at hstep; cases hstep
   | some probeErr? =>
     rw [hpr] at hstep; dsimp only at hstep
-    have hpr_s := fastWritevProbe_sound h (args := Arm64.arm64Args s) hx0_eq hpr
+    obtain ⟨hnot_efd, hpr_s⟩ := fastWritevProbe_sound h (args := Arm64.arm64Args s) hx0_eq hpr
     cases probeErr? with
     | some err =>
       dsimp only at hstep hpr_s
@@ -7881,21 +8438,35 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
       obtain ⟨hprobe_eq, herr_slt⟩ := hpr_s
       have hexec : Arm64.execWritev s = (s.writeReg64 .x0 err).advancePC := by
         unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
-        dsimp only; rw [hprobe_eq]
-        simp only [AsmCore.SyscallResult.retVal, herr_slt, Bool.false_and, Bool.not_false,
-          Bool.and_self, ↓reduceIte]; rfl
+        dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args]; rw [hx0_eq]
+        rcases hnot_efd with hlk | ⟨d_e, hlk, hd_e | hd_e | hd_e⟩
+        · simp only [hlk, AsmCore.SyscallResult.retVal, herr_slt, Bool.false_and, Bool.not_false,
+            Bool.and_self, Bool.false_eq_true, ↓reduceIte]; rfl
+        all_goals
+          simp only [hlk, hd_e, AsmCore.SyscallResult.retVal, herr_slt, Bool.false_and, Bool.not_false,
+            Bool.and_self, Bool.false_eq_true, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨retSyscallConc_agrees h err, keepsFrozen_refl s.mem, rfl,
         sys_guarded_same_retConc ps err⟩
     | none =>
       dsimp only at hstep hpr_s
       obtain ⟨hprobe_eq, hsltF, hfd_ok⟩ := hpr_s
+      obtain ⟨d_ok, hd_s, hd_kind⟩ := hfd_ok
+      have hlk_ok : s.os.fs.lookupFd (ps.fs.readReg32 .x0) =
+          .ok ((ps.fs.readReg32 .x0).zeroExtend 64, d_ok) :=
+        lookupFd_some s.os.fs hsltF hd_s
+      have hkind_ok : d_ok.kind = .stdio ∨ d_ok.kind = .localFile := by
+        rcases hd_kind with ⟨hstd_d, _⟩ | ⟨hlf_d, _, _⟩
+        · obtain ⟨_, hk_std⟩ := Bool.and_eq_true_iff.mp hstd_d
+          left; cases hk : d_ok.kind <;> rw [hk] at hk_std <;> first | exact rfl | cases hk_std
+        · exact Or.inr hlf_d
       have h0_nslt : (0#64).slt 0#64 = false := by decide
       by_cases hmax : (ps.fs.readReg32 .x2).toNat > AsmCore.UIO_MAXIOV
       · simp only [hmax, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execWritev s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
           unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
-          dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args]; rw [hx2_eq]
-          simp only [Bool.false_and, ↓reduceIte, hmax]; rfl
+          dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args]; rw [hx0_eq, hx2_eq]
+          rcases hkind_ok with hk | hk <;>
+            (simp only [hlk_ok, hk, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax]; rfl)
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
       · simp only [hmax, ↓reduceIte] at hstep
@@ -7904,8 +8475,9 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
           have hnr0P : (ps.fs.readReg32 .x2).toNat = 0 := beq_iff_eq.mp hnr0
           have hexec : Arm64.execWritev s = (s.writeReg64 .x0 0#64).advancePC := by
             unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
-            dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args]; rw [hx2_eq]
-            simp only [Bool.false_and, ↓reduceIte, hnr0P]; rfl
+            dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args]; rw [hx0_eq, hx2_eq]
+            rcases hkind_ok with hk | hk <;>
+              (simp only [hlk_ok, hk, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnr0P]; rfl)
           rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
             sys_guarded_same_retConc ps 0#64⟩
         · have hnr0F := Bool.eq_false_iff.mpr hnr0
@@ -7923,9 +8495,11 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
               have hgt := hokF rfl
               have hexec : Arm64.execWritev s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
                 unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
-                dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args, Arm64.arm64Abi]; rw [hx2_eq]
-                simp only [Bool.false_and, ↓reduceIte, hmax, hnr_ne,
-                  hva_eq, hgt]; rfl
+                dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
+                rw [hx0_eq, hx2_eq]
+                rcases hkind_ok with hk | hk <;>
+                  (simp only [hlk_ok, hk, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne,
+                    hva_eq, hgt]; rfl)
               rw [hexec]; exact ⟨retSyscallConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
                 sys_guarded_same_retConc ps AsmCore.EFAULT_RET⟩
             | true =>
@@ -7956,9 +8530,10 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
                   have hexec : Arm64.execWritev s = (s.writeReg64 .x0 0#64).advancePC := by
                     unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
                     dsimp only; rw [hprobe_eq]; dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
-                    rw [hx2_eq, hread_s]; dsimp only
-                    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne,
-                      hva_eq, hngt, ← htot_eq, hanyF, htot0P]; rfl
+                    rw [hx0_eq, hx2_eq, hread_s]; dsimp only
+                    rcases hkind_ok with hk | hk <;>
+                      (simp only [hlk_ok, hk, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne,
+                        hva_eq, hngt, ← htot_eq, hanyF, htot0P]; rfl)
                   rw [hexec]; exact ⟨retSyscallConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
                     sys_guarded_same_retConc ps 0#64⟩
                 · have htot0F := Bool.eq_false_iff.mpr htot0
@@ -7967,14 +8542,8 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
                   have hfd_eq : s.os.fs.fds ((ps.fs.readReg32 .x0).zeroExtend 64) =
                       ps.fs.fs.getFd ((ps.fs.readReg32 .x0).zeroExtend 64) :=
                     (FastFs.getFd_agrees h.fs _).symm
-                  obtain ⟨d_ok, hd_s, hd_kind⟩ := hfd_ok
                   have hfd_p : ps.fs.fs.getFd ((ps.fs.readReg32 .x0).zeroExtend 64) = some d_ok :=
                     hfd_eq.symm.trans hd_s
-                  have hnot_memfd : (d_ok.kind == .memfd) = false := by
-                    rcases hd_kind with ⟨hstd_d, _⟩ | ⟨hlf_d, _, _⟩
-                    · obtain ⟨_, hk_std⟩ := Bool.and_eq_true_iff.mp hstd_d
-                      cases hk : d_ok.kind <;> rw [hk] at hk_std <;> first | exact rfl | cases hk_std
-                    · rw [hlf_d]; rfl
                   by_cases hpo : fastWritevPosOverflow (taggedIovecsTotal segs)
                       (ps.fs.fs.getFd ((ps.fs.readReg32 .x0).zeroExtend 64)) = true
                   · simp only [hpo, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
@@ -7983,9 +8552,15 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
                       unfold Arm64.execWritev AsmCore.execWritev AsmCore.execRwvCommon
                       dsimp only [Arm64.arm64Args, Arm64.arm64Abi]; rw [hprobe_eq]
                       dsimp only [Arm64.arm64Args, Arm64.arm64Abi, AsmCore.SyscallResult.retVal]
-                      rw [hx0_eq, hx2_eq, hread_s, lookupFd_some s.os.fs hsltF hd_s]
-                      simp only [h0_nslt, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne,
-                        hva_eq, hngt, ← htot_eq, htot_gt, hanyF, htot_ne, hnot_memfd, Bool.or_false, hpo]; rfl
+                      rw [hx0_eq, hx2_eq, hread_s]
+                      rcases hkind_ok with hk | hk
+                      · rw [hk] at hpo; cases hpo
+                      · have hll : (AsmCore.FdKind.localFile == .localFile) = true := rfl
+                        rw [hk] at hpo
+                        simp only [hll, Bool.true_and] at hpo
+                        simp only [hlk_ok, hk, hll, h0_nslt, Bool.false_and, Bool.false_eq_true,
+                          Bool.or_false, Bool.true_or, Bool.true_and, ↓reduceIte,
+                          hmax, hnr_ne, hva_eq, hngt, ← htot_eq, htot_gt, hanyF, htot_ne, hpo]; rfl
                     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
                       sys_guarded_same_retConc ps (-AsmCore.EINVAL)⟩
                   · have hpoF := Bool.eq_false_iff.mpr hpo
@@ -8007,11 +8582,20 @@ private theorem fastExecWritevPartial_sound {ρ : Nat → BitVec 64}
                         dsimp only [Arm64.arm64Abi, AsmCore.SyscallResult.retVal]
                         have ha2_eq : (Arm64.arm64Args s).a2.truncate 32 = ps.fs.readReg32 .x2 := hx2_eq
                         have ha0_eq : (Arm64.arm64Args s).a0.truncate 32 = ps.fs.readReg32 .x0 := hx0_eq
-                        rw [ha2_eq, hread_s, ha0_eq, lookupFd_some s.os.fs hsltF hd_s]
-                        simp only [h0_nslt, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne,
-                          hva_eq, hngt, ← htot_eq, htot_gt, hanyF, htot_ne, hnot_memfd, Bool.or_false,
-                          hpoF, agrees_rlimFsize_none h, hloop_eq]
-                        cases (d_ok.kind == .localFile) <;> rfl
+                        rw [ha0_eq, ha2_eq, hread_s]
+                        rcases hkind_ok with hk | hk
+                        · have hsf : (AsmCore.FdKind.stdio == .localFile) = false := rfl
+                          have hsm : (AsmCore.FdKind.stdio == .memfd) = false := rfl
+                          simp only [hlk_ok, hk, hsf, hsm, h0_nslt, Bool.false_and,
+                            Bool.or_false, Bool.false_eq_true, ↓reduceIte, hmax, hnr_ne, hva_eq,
+                            hngt, ← htot_eq, htot_gt, hanyF, htot_ne, hloop_eq]; rfl
+                        · have hll : (AsmCore.FdKind.localFile == .localFile) = true := rfl
+                          rw [hk] at hpoF
+                          simp only [hll, Bool.true_and] at hpoF
+                          simp only [hlk_ok, hk, hll, h0_nslt, Bool.false_and, Bool.false_eq_true,
+                            Bool.or_false, Bool.true_or, Bool.true_and, Bool.not_false,
+                            ↓reduceIte, hmax, hnr_ne, hva_eq, hngt, ← htot_eq,
+                            htot_gt, hanyF, htot_ne, hpoF, agrees_rlimFsize_none h, hloop_eq]; rfl
                       rw [hexec]
                       exact ⟨retSyscallConc_agrees hagEnd _, keepsFrozen_refl s.mem, rfl,
                         sys_guarded_same
@@ -8193,9 +8777,10 @@ private theorem allocFdFrom_zero_eq_allocFd {ff : FastFs} {fs : AsmCore.FsState}
     (h : ff.Agrees fs) :
     fs.allocFdFrom 0 = ff.allocFd := by
   rw [FastFs.allocFd_agrees h]
-  unfold AsmCore.FsState.allocFd AsmCore.FsState.allocFdFrom
-  have hge0 : ¬ (0 ≥ AsmCore.FsState.maxOpenFds) := by decide
-  have hge3 : ¬ (3 ≥ AsmCore.FsState.maxOpenFds) := by decide
+  unfold AsmCore.FsState.allocFd AsmCore.FsState.allocFdFrom AsmCore.ProcFsState.allocFdFrom
+  have hsc : ∀ fd, fs.proc.isStdioClosed fd = false := FastFs.isStdioClosed_eq_false h
+  have hge0 : ¬ (0 ≥ AsmCore.ProcFsState.maxOpenFds) := by decide
+  have hge3 : ¬ (3 ≥ AsmCore.ProcFsState.maxOpenFds) := by decide
   simp only [hge0, hge3, ↓reduceIte, Nat.sub_zero, Nat.add_zero]
   have hrange : ∀ n, List.range (n + 3) = 0 :: 1 :: 2 :: (List.range n).map (· + 3) := fun n => by
     rw [List.range_eq_range', show n + 3 = (n + 2) + 1 by omega, List.range'_succ,
@@ -8203,8 +8788,8 @@ private theorem allocFdFrom_zero_eq_allocFd {ff : FastFs} {fs : AsmCore.FsState}
       List.range'_eq_map_range]
     simp only [Nat.zero_add]
     exact congrArg (0 :: 1 :: 2 :: ·) (List.map_congr_left fun x _ => by omega)
-  rw [show AsmCore.FsState.maxOpenFds = (AsmCore.FsState.maxOpenFds - 3) + 3 by decide, hrange]
-  simp only [List.find?_cons, FastFs.isStdioClosed_eq_false h, Bool.or_false,
+  rw [show AsmCore.ProcFsState.maxOpenFds = (AsmCore.ProcFsState.maxOpenFds - 3) + 3 by decide, hrange]
+  simp only [List.find?_cons, hsc, Bool.or_false,
     show decide (0 ≥ 3) = false by decide,
     show decide (1 ≥ 3) = false by decide,
     show decide (2 ≥ 3) = false by decide,
@@ -8249,22 +8834,24 @@ private theorem fastResolveDirFd_agrees {ff : FastFs} {fs : AsmCore.FsState} (hf
         exact hres
   · have hcwdF := Bool.eq_false_iff.mpr hcwd
     simp only [hcwdF, Bool.false_eq_true, ↓reduceIte] at hres ⊢
-    unfold AsmCore.FsState.lookupFd
     by_cases hslt : rawDfd.slt 0#32 = true
-    · simp only [hslt, ↓reduceIte, Option.some.injEq] at hres ⊢
+    · rw [lookupFd_slt fs hslt]
+      simp only [hslt, ↓reduceIte, Option.some.injEq] at hres ⊢
       exact hres
     · have hsltF := Bool.eq_false_iff.mpr hslt
       simp only [hsltF, Bool.false_eq_true, ↓reduceIte] at hres ⊢
-      rw [← FastFs.getFd_agrees hfs]
+      have hfd_eq : fs.fds (rawDfd.zeroExtend 64) = ff.getFd (rawDfd.zeroExtend 64) :=
+        (FastFs.getFd_agrees hfs _).symm
       cases hfd : ff.getFd (rawDfd.zeroExtend 64) with
       | none =>
         rw [hfd] at hres
         by_cases hlt3 : rawDfd.zeroExtend 64 < 3#64
         · simp only [hlt3, ↓reduceIte] at hres; cases hres
-        · simp only [hlt3, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-            Option.some.injEq] at hres ⊢
+        · rw [lookupFd_none_ge3 hfs hsltF (hfd_eq.trans hfd) hlt3]
+          simp only [hlt3, ↓reduceIte, Option.some.injEq] at hres ⊢
           exact hres
       | some desc =>
+        rw [lookupFd_some fs hsltF (hfd_eq.trans hfd)]
         simp only [hfd] at hres ⊢
         cases hk : desc.kind with
         | localDir =>
@@ -8279,7 +8866,7 @@ private theorem fastResolveDirFd_agrees {ff : FastFs} {fs : AsmCore.FsState} (hf
             cases hdir : (inode.content == .dir) <;>
               simp only [hdir, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hres ⊢ <;>
               exact hres
-        | localFile | memfd | stdio | socket _ | devUrandom =>
+        | localFile | memfd | stdio | socket _ | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
           simp only [hk] at hres ⊢; exact Option.some.inj hres
         | custom _ =>
           simp only [hk] at hres; cases hres
@@ -8687,7 +9274,7 @@ private theorem fastExecClosePartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execClose s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execClose AsmCore.execClose AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execClose AsmCore.execClose Arm64.arm64Args; dsimp only; rw [hx0_eq, lookupFd_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -8701,27 +9288,38 @@ private theorem fastExecClosePartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execClose s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execClose AsmCore.execClose AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-          rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execClose AsmCore.execClose Arm64.arm64Args; dsimp only
+          rw [hx0_eq, lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
       rw [hfd] at hstep; dsimp only [fastExecCloseFdOpt] at hstep
-      by_cases hnk : (desc.kind != .localFile && desc.kind != .localDir) = true
+      by_cases hnk : (decide (((ps.fs.readReg32 .x0).zeroExtend 64) < 3#64) ||
+          (desc.kind != .localFile && desc.kind != .localDir)) = true
       · simp only [hnk, ↓reduceIte] at hstep; cases hstep
       have hnkF := Bool.eq_false_iff.mpr hnk
+      obtain ⟨hlt3F, hkindF⟩ := Bool.or_eq_false_iff.mp hnkF
+      have hnotLt3 : ¬ ((ps.fs.readReg32 .x0).zeroExtend 64).toNat < 3 := by
+        intro hlt
+        have hlt_bv : ((ps.fs.readReg32 .x0).zeroExtend 64) < 3#64 :=
+          BitVec.lt_def.mpr hlt
+        exact absurd (decide_eq_true hlt_bv) (by rw [hlt3F]; decide)
       have hkind_ok : desc.kind = .localFile ∨ desc.kind = .localDir := by
         cases hk : desc.kind with
         | localFile => exact Or.inl rfl
         | localDir => exact Or.inr rfl
-        | _ => rw [hk] at hnkF; cases hnkF
+        | _ => rw [hk] at hkindF; cases hkindF
       simp only [hnkF, Bool.false_eq_true, ↓reduceIte] at hstep
       injection hstep with hps'; subst hps'
+      have hcl : (s.os.fs.setFd ((ps.fs.readReg32 .x0).zeroExtend 64) none).closeStdio
+          ((ps.fs.readReg32 .x0).zeroExtend 64) =
+          s.os.fs.setFd ((ps.fs.readReg32 .x0).zeroExtend 64) none := by
+        simp only [AsmCore.FsState.closeStdio, AsmCore.ProcFsState.closeStdio, hnotLt3, ↓reduceIte]
       have hexec : Arm64.execClose s =
           ((s.setFs (s.os.fs.setFd ((ps.fs.readReg32 .x0).zeroExtend 64) none)).writeReg64 .x0 0#64).advancePC := by
-        unfold Arm64.execClose AsmCore.execClose AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-        rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte]
-        rcases hkind_ok with hk | hk <;> rw [hk] <;> rfl
+        unfold Arm64.execClose AsmCore.execClose Arm64.arm64Args; dsimp only
+        rw [hx0_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]; dsimp only
+        rcases hkind_ok with hk | hk <;> rw [hk] <;> simp only [hcl] <;> rfl
       rw [hexec]
       exact ⟨retSyscallConc_agrees (psWithFs_agrees h (FastFs.setFd_agrees h.fs _ none)) 0#64,
         keepsFrozen_refl s.mem, rfl, sys_guarded_same (by simp) (by simp)⟩
@@ -8752,7 +9350,7 @@ private theorem fastExecLseekPartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execLseek s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execLseek AsmCore.execLseek AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execLseek AsmCore.execLseek Arm64.arm64Args; dsimp only; rw [hx0_eq, lookupFd_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -8766,8 +9364,8 @@ private theorem fastExecLseekPartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execLseek s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execLseek AsmCore.execLseek AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-          rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execLseek AsmCore.execLseek Arm64.arm64Args; dsimp only
+          rw [hx0_eq, lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
@@ -8924,7 +9522,7 @@ private theorem fastExecFstatPartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execFstat s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execFstat AsmCore.execFstat AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execFstat AsmCore.execFstat Arm64.arm64Args; dsimp only; rw [hx0_eq, lookupFd_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -8938,8 +9536,8 @@ private theorem fastExecFstatPartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execFstat s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execFstat AsmCore.execFstat AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-          rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execFstat AsmCore.execFstat Arm64.arm64Args; dsimp only
+          rw [hx0_eq, lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
@@ -8975,20 +9573,26 @@ private theorem fastExecFstatPartial_sound {ρ : Nat → BitVec 64}
         injection hstep with hps'; subst hps'
         obtain ⟨hcw, hkf1, hag1⟩ := ps.writeBytesConcrete?_sound h (h.readReg64_agrees .x1) hw
         obtain ⟨hgs1, hperm1, hgp1⟩ := ps.writeBytesConcrete?_guarded h (h.readReg64_agrees .x1) hw
+        have hlim := writeBytesConcrete?_addr_le_userVaLimit h (h.readReg64_agrees .x1) hw
+        have hva_eq : (BitVec.ofNat 64 Arm64.USER_VA_LIMIT).toNat = Arm64.USER_VA_LIMIT := by decide
+        have hle_va : decide ((s.readReg64 .x1).toNat + statBytes.length ≤ Arm64.USER_VA_LIMIT) = true :=
+          decide_eq_true hlim
         have hexec : Arm64.execFstat s =
             ((s.setMem (s.mem.writeBytes (s.readReg64 .x1) statBytes)).writeReg64
               .x0 0#64).advancePC := by
-          unfold Arm64.execFstat AsmCore.execFstat AsmCore.FsState.lookupFd Arm64.arm64Args Arm64.arm64Abi
-          dsimp only; rw [hx0_eq, hsltF, hfd_eq, hfd]; dsimp only
+          unfold Arm64.execFstat AsmCore.execFstat Arm64.arm64Args Arm64.arm64Abi
+          dsimp only; rw [hx0_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]; dsimp only
           simp only [Bool.false_eq_true, ↓reduceIte, hstdF, hurF, hallowF, hlink_eq]
           rw [hin_eq]
           cases hin : ps.fs.fs.getInode desc.ino with
           | none =>
             rw [hin] at hinode_def; dsimp only [fstatInodeOrDefault] at hinode_def
-            simp only [hinode_def, hstat_def, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
+            simp only [hinode_def, hstat_def, hva_eq, hle_va, hcw, Bool.not_true,
+              Bool.false_eq_true, ↓reduceIte]; rfl
           | some i =>
             rw [hin] at hinode_def; dsimp only [fstatInodeOrDefault] at hinode_def
-            simp only [hinode_def, hstat_def, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
+            simp only [hinode_def, hstat_def, hva_eq, hle_va, hcw, Bool.not_true,
+              Bool.false_eq_true, ↓reduceIte]; rfl
         rw [hexec]
         exact ⟨retSyscallConc_agrees hag1 0#64, hkf1, rfl,
           sys_guarded_write_post hgs1 hperm1 hgp1
@@ -9017,7 +9621,7 @@ private theorem fastExecIoctlPartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execIoctl s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execIoctl AsmCore.execIoctl AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execIoctl AsmCore.execIoctl Arm64.arm64Args; dsimp only; rw [hx0_eq, lookupFd_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -9031,8 +9635,8 @@ private theorem fastExecIoctlPartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execIoctl s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execIoctl AsmCore.execIoctl AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-          rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execIoctl AsmCore.execIoctl Arm64.arm64Args; dsimp only
+          rw [hx0_eq, lookupFd_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
@@ -9053,7 +9657,8 @@ private theorem fastExecIoctlPartial_sound {ρ : Nat → BitVec 64}
           unfold Arm64.execIoctl AsmCore.execIoctl Arm64.arm64Args
           simp only [hx0_eq, hx1_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
           rcases hkind_ok with hk | hk <;>
-            (simp only [hk, hcmd_clx, Bool.false_eq_true, ↓reduceIte]; rfl)
+            (simp only [hk, hcmd_clx, Bool.false_eq_true, ↓reduceIte,
+              setFdCloexec_eq_setFd (hfd_eq.trans hfd)]; rfl)
         rw [hexec]
         exact ⟨retSyscallConc_agrees (psWithFs_agrees h (FastFs.setFd_agrees h.fs _ _)) 0#64,
           keepsFrozen_refl s.mem, rfl, sys_guarded_same (by simp) (by simp)⟩
@@ -9090,15 +9695,18 @@ private theorem fastExecIoctlPartial_sound {ρ : Nat → BitVec 64}
             obtain ⟨hgs1, hperm1, hgp1⟩ := ps.writeBytesConcrete?_guarded h (h.readReg64_agrees .x2) hw
             have hlim := writeBytesConcrete?_addr_le_userVaLimit h (h.readReg64_agrees .x2) hw
             rw [hlen4] at hcw hlim
-            have hwrap : decide ((s.readReg64 .x2).toNat + 4 ≤ 2 ^ 64) = true := by
-              apply decide_eq_true; unfold Arm64.USER_VA_LIMIT at hlim; omega
+            have hva_eq : (BitVec.ofNat 64 Arm64.USER_VA_LIMIT).toNat = Arm64.USER_VA_LIMIT := by decide
+            have hle_va : decide ((s.readReg64 .x2).toNat + 4 ≤ Arm64.USER_VA_LIMIT) = true :=
+              decide_eq_true hlim
+            have hlen4_all : ∀ v : BitVec 32, (AsmCore.leBytes32 v).length = 4 := fun _ => rfl
             have hexec : Arm64.execIoctl s =
                 ((s.setMem (s.mem.writeBytes (s.readReg64 .x2) (AsmCore.leBytes32 avail))).writeReg64
                   .x0 0#64).advancePC := by
-              unfold Arm64.execIoctl AsmCore.execIoctl Arm64.arm64Args
+              unfold Arm64.execIoctl AsmCore.execIoctl Arm64.arm64Args Arm64.arm64Abi
+              dsimp only
               simp only [hx0_eq, hx1_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd), hkind,
-                hin_eq, Bool.false_eq_true, ↓reduceIte, hcmd_nclx, hfr, hwrap, hcw,
-                Bool.not_true, Bool.or_self]; rfl
+                hin_eq, Bool.false_eq_true, ↓reduceIte, hcmd_nclx, hfr, hlen4_all, hva_eq, hle_va,
+                hcw, Bool.not_true]; rfl
             rw [hexec]
             exact ⟨retSyscallConc_agrees hag1 0#64, hkf1, rfl,
               sys_guarded_write_post hgs1 hperm1 hgp1
@@ -9138,7 +9746,7 @@ private theorem fastExecFcntlPartial_sound {ρ : Nat → BitVec 64}
   by_cases hslt : (ps.fs.readReg32 .x0).slt 0#32 = true
   · simp only [hslt, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
     have hexec : Arm64.execFcntl s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-      unfold Arm64.execFcntl AsmCore.execFcntl AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only; rw [hx0_eq, hslt]; rfl
+      unfold Arm64.execFcntl AsmCore.execFcntl Arm64.arm64Args; dsimp only; rw [hx0_eq, lookupFdSlot_slt s.os.fs hslt]; rfl
     rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
       sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
   · have hsltF := Bool.eq_false_iff.mpr hslt
@@ -9152,12 +9760,14 @@ private theorem fastExecFcntlPartial_sound {ρ : Nat → BitVec 64}
       · simp only [hlt3, ↓reduceIte] at hstep; cases hstep
       · simp only [hlt3, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execFcntl s = (s.writeReg64 .x0 (-AsmCore.EBADF)).advancePC := by
-          unfold Arm64.execFcntl AsmCore.execFcntl AsmCore.FsState.lookupFd Arm64.arm64Args; dsimp only
-          rw [hx0_eq, hsltF, hfd_eq, hfd]; simp only [Bool.false_eq_true, ↓reduceIte, hlt3]; rfl
+          unfold Arm64.execFcntl AsmCore.execFcntl Arm64.arm64Args; dsimp only
+          rw [hx0_eq, lookupFdSlot_none_ge3 h.fs hsltF (hfd_eq.trans hfd) hlt3]; rfl
         rw [hexec]; exact ⟨retSyscallConc_agrees h (-AsmCore.EBADF), keepsFrozen_refl s.mem, rfl,
           sys_guarded_same_retConc ps (-AsmCore.EBADF)⟩
     | some desc =>
       rw [hfd] at hstep; dsimp only [fastExecFcntlFdOpt] at hstep
+      obtain ⟨slot, ofd, hslot, _, hdesc_eq, hlkSlot⟩ := lookupFdSlot_some s.os.fs hsltF (hfd_eq.trans hfd)
+      have hclo_eq : slot.cloexec = desc.cloexec := by rw [← hdesc_eq]; rfl
       by_cases hnk : (!(desc.kind == .localFile || desc.kind == .localDir)) = true
       · simp only [hnk, ↓reduceIte] at hstep; cases hstep
       have hnkF := Bool.eq_false_iff.mpr hnk
@@ -9172,7 +9782,7 @@ private theorem fastExecFcntlPartial_sound {ρ : Nat → BitVec 64}
         have hexec : Arm64.execFcntl s =
             (s.writeReg64 .x0 (if desc.cloexec then 1#64 else 0#64)).advancePC := by
           unfold Arm64.execFcntl AsmCore.execFcntl Arm64.arm64Args
-          simp only [hx0_eq, hx1_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+          simp only [hx0_eq, hx1_eq, hlkSlot, hdesc_eq, hclo_eq]
           rcases hkind_ok with hk | hk <;>
             (simp only [hk, hget, Bool.false_eq_true, ↓reduceIte]; rfl)
         rw [hexec]; exact ⟨retSyscallConc_agrees h _, keepsFrozen_refl s.mem, rfl,
@@ -9195,9 +9805,10 @@ private theorem fastExecFcntlPartial_sound {ρ : Nat → BitVec 64}
                 (some { desc with cloexec := (ps.fs.readReg64 .x2 &&& 1#64) != 0#64 }))).writeReg64
                 .x0 0#64).advancePC := by
             unfold Arm64.execFcntl AsmCore.execFcntl Arm64.arm64Args
-            simp only [hx0_eq, hx1_eq, hx2_eq, lookupFd_some s.os.fs hsltF (hfd_eq.trans hfd)]
+            simp only [hx0_eq, hx1_eq, hx2_eq, hlkSlot, hdesc_eq]
             rcases hkind_ok with hk | hk <;>
-              (simp only [hk, Bool.false_eq_true, ↓reduceIte, hgetF, hset]; rfl)
+              (simp only [hk, Bool.false_eq_true, ↓reduceIte, hgetF, hset,
+                setFdCloexec_eq_setFd (hfd_eq.trans hfd)]; rfl)
           rw [hexec]
           exact ⟨retSyscallConc_agrees (psWithFs_agrees h (FastFs.setFd_agrees h.fs _ _)) 0#64,
             keepsFrozen_refl s.mem, rfl, sys_guarded_same (by simp) (by simp)⟩
@@ -9221,10 +9832,12 @@ theorem fastExecSyscallPartial_guarded_step_sound {ρ : Nat → BitVec 64}
         (GuardedStaticMapped ps →
           GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
   unfold fastExecSyscallPartial at hstep
+  obtain ⟨psRaw, hraw, rfl⟩ := Option.map_eq_some_iff.mp hstep
+  unfold fastExecSyscallPartialCore at hraw
   by_cases hpre : (!isRunningStatus ps.fs.status || !(ps.getGprTag .x8).isConc) = true
-  · simp only [hpre, ↓reduceIte] at hstep; cases hstep
+  · simp only [hpre, ↓reduceIte] at hraw; cases hraw
   have hpreF := Bool.eq_false_iff.mpr hpre
-  simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hraw
   simp only [Bool.or_eq_false_iff, Bool.not_eq_false'] at hpreF
   obtain ⟨hrun_b, ht8_f⟩ := hpreF
   have ht8 : ps.getGprTag .x8 = .conc := by
@@ -9239,119 +9852,121 @@ theorem fastExecSyscallPartial_guarded_step_sound {ρ : Nat → BitVec 64}
   have hx8_eq : s.readReg64 .x8 = ps.fs.readReg64 .x8 := by
     have := hag.readReg64_agrees .x8; rwa [ht8] at this
   by_cases h1 : (ps.fs.readReg64 .x8 == Arm64.SYS_READ) = true
-  · simp only [h1, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecReadPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h1, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecReadPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_read (hx8_eq.trans (beq_iff_eq.mp h1))
-        (fastExecReadPartial_not_devUrandom hag hstep)) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h1, Bool.false_eq_true, ↓reduceIte] at hstep
+        (fastExecReadPartial_not_devUrandom hag hraw)) hag' hkf htp hgs hgm
+  simp only [Bool.eq_false_iff.mpr h1, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h2 : (ps.fs.readReg64 .x8 == Arm64.SYS_WRITE) = true
-  · simp only [h2, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecWritePartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h2, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecWritePartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_write (hx8_eq.trans (beq_iff_eq.mp h2))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h2, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h2, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h3 : (ps.fs.readReg64 .x8 == Arm64.SYS_WRITEV) = true
-  · simp only [h3, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecWritevPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h3, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecWritevPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_writev (hx8_eq.trans (beq_iff_eq.mp h3))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h3, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h3, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h4 : (ps.fs.readReg64 .x8 == Arm64.SYS_MMAP) = true
-  · simp only [h4, ↓reduceIte] at hstep
-    exact fastExecMmapPartial_sound hag hrun hfetch (hx8_eq.trans (beq_iff_eq.mp h4)) hstep
-  simp only [Bool.eq_false_iff.mpr h4, Bool.false_eq_true, ↓reduceIte] at hstep
+  · simp only [h4, ↓reduceIte] at hraw
+    exact fastExecMmapPartial_sound hag hrun hfetch (hx8_eq.trans (beq_iff_eq.mp h4)) hraw
+  simp only [Bool.eq_false_iff.mpr h4, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h5 : (ps.fs.readReg64 .x8 == Arm64.SYS_MUNMAP) = true
-  · simp only [h5, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMunmapPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h5, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMunmapPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_munmap (hx8_eq.trans (beq_iff_eq.mp h5))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h5, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h5, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h6 : (ps.fs.readReg64 .x8 == Arm64.SYS_BRK) = true
-  · simp only [h6, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecBrkPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h6, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecBrkPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_brk (hx8_eq.trans (beq_iff_eq.mp h6))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h6, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h6, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h7 : (ps.fs.readReg64 .x8 == Arm64.SYS_MPROTECT) = true
-  · simp only [h7, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMprotectPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h7, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMprotectPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_mprotect (hx8_eq.trans (beq_iff_eq.mp h7))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h7, Bool.false_eq_true, ↓reduceIte] at hstep
+      (by unfold Arm64.execMprotect; dsimp only; split <;> rfl)
+  simp only [Bool.eq_false_iff.mpr h7, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h8 : (ps.fs.readReg64 .x8 == Arm64.SYS_MADVISE) = true
-  · simp only [h8, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMadvisePartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
-      (fun _ => standard_dispatch_madvise (hx8_eq.trans (beq_iff_eq.mp h8))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h8, Bool.false_eq_true, ↓reduceIte] at hstep
+  · simp only [h8, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecMadvisePartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
+      (fun _ => standard_dispatch_madvise (hx8_eq.trans (beq_iff_eq.mp h8))
+        (fastExecMadvisePartial_not_rel hag hraw)) hag' hkf htp hgs hgm
+  simp only [Bool.eq_false_iff.mpr h8, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h9 : (ps.fs.readReg64 .x8 == Arm64.SYS_OPENAT) = true
-  · simp only [h9, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecOpenatPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h9, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecOpenatPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_openat (hx8_eq.trans (beq_iff_eq.mp h9))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h9, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h9, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h10 : (ps.fs.readReg64 .x8 == Arm64.SYS_CLOSE) = true
-  · simp only [h10, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecClosePartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h10, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecClosePartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_close (hx8_eq.trans (beq_iff_eq.mp h10))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h10, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h10, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h11 : (ps.fs.readReg64 .x8 == Arm64.SYS_LSEEK) = true
-  · simp only [h11, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecLseekPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h11, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecLseekPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_lseek (hx8_eq.trans (beq_iff_eq.mp h11))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h11, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h11, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h12 : (ps.fs.readReg64 .x8 == Arm64.SYS_FSTAT) = true
-  · simp only [h12, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFstatPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h12, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFstatPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_fstat (hx8_eq.trans (beq_iff_eq.mp h12))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h12, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h12, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h13 : (ps.fs.readReg64 .x8 == Arm64.SYS_IOCTL) = true
-  · simp only [h13, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecIoctlPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h13, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecIoctlPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_ioctl (hx8_eq.trans (beq_iff_eq.mp h13))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h13, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h13, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h14 : (ps.fs.readReg64 .x8 == Arm64.SYS_FCNTL) = true
-  · simp only [h14, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFcntlPartial_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h14, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFcntlPartial_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_fcntl (hx8_eq.trans (beq_iff_eq.mp h14))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h14, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h14, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h15 : (ps.fs.readReg64 .x8 == Arm64.SYS_SET_TID_ADDRESS) = true
-  · simp only [h15, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
+  · simp only [h15, ↓reduceIte] at hraw; injection hraw with hps'; subst hps'
     have hexec : Arm64.execSetTidAddress s = (s.writeReg64 .x0 AsmCore.SIM_TID).advancePC := rfl
     have ⟨hgs, hgm⟩ := sys_guarded_same_retConc ps AsmCore.SIM_TID (m := s.mem)
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_set_tid_address (hx8_eq.trans (beq_iff_eq.mp h15)))
       (by rw [hexec]; exact retSyscallConc_agrees hag AsmCore.SIM_TID)
       (by rw [hexec]; exact keepsFrozen_refl s.mem)
       (by rw [hexec]; rfl) hgs (by rw [hexec]; exact hgm)
-  simp only [Bool.eq_false_iff.mpr h15, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h15, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h16 : (ps.fs.readReg64 .x8 == Arm64.SYS_GETPID || ps.fs.readReg64 .x8 == Arm64.SYS_GETTID) = true
-  · simp only [h16, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
+  · simp only [h16, ↓reduceIte] at hraw; injection hraw with hps'; subst hps'
     have hexec : Arm64.execGetpid s = (s.writeReg64 .x0 AsmCore.SIM_TID).advancePC := rfl
     have ⟨hgs, hgm⟩ := sys_guarded_same_retConc ps AsmCore.SIM_TID (m := s.mem)
     simp only [Bool.or_eq_true, beq_iff_eq] at h16
     rcases h16 with hpid | htid
-    · exact step_of_evalSvcRel_det_guarded hrun hfetchS
+    · exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
         (fun _ => standard_dispatch_getpid (hx8_eq.trans hpid))
         (by rw [hexec]; exact retSyscallConc_agrees hag AsmCore.SIM_TID)
         (by rw [hexec]; exact keepsFrozen_refl s.mem)
         (by rw [hexec]; rfl) hgs (by rw [hexec]; exact hgm)
-    · exact step_of_evalSvcRel_det_guarded hrun hfetchS
+    · exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
         (fun _ => standard_dispatch_gettid (hx8_eq.trans htid))
         (by rw [hexec]; exact retSyscallConc_agrees hag AsmCore.SIM_TID)
         (by rw [hexec]; exact keepsFrozen_refl s.mem)
         (by rw [hexec]; rfl) hgs (by rw [hexec]; exact hgm)
-  simp only [Bool.eq_false_iff.mpr h16, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h16, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h17 : (ps.fs.readReg64 .x8 == Arm64.SYS_EXIT || ps.fs.readReg64 .x8 == Arm64.SYS_EXIT_GROUP) = true
-  · simp only [h17, ↓reduceIte] at hstep
+  · simp only [h17, ↓reduceIte] at hraw
     by_cases ht0 : (ps.getGprTag .x0).isConc = true
-    · simp only [ht0, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
+    · simp only [ht0, ↓reduceIte] at hraw; injection hraw with hps'; subst hps'
       have hx0_eq : s.readReg64 .x0 = ps.fs.readReg64 .x0 := by
         have ht0' : ps.getGprTag .x0 = .conc := by
           cases htg : ps.getGprTag .x0 with
@@ -9363,19 +9978,23 @@ theorem fastExecSyscallPartial_guarded_step_sound {ρ : Nat → BitVec 64}
       have ⟨hgs, hgm⟩ := sys_guarded_same_setStatus ps (.Exited (ps.fs.readReg64 .x0 &&& 0xff#64)) (m := s.mem)
       simp only [Bool.or_eq_true, beq_iff_eq] at h17
       rcases h17 with hex | hexg
-      · exact step_of_evalSvcRel_det_guarded hrun hfetchS
+      · exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
           (fun _ => standard_dispatch_exit (hx8_eq.trans hex))
           (by rw [hexec]; exact Arm64PartialFastState.setStatus_agrees hag _)
           (by rw [hexec]; exact keepsFrozen_refl s.mem)
           (by rw [hexec]; rfl) hgs (by rw [hexec]; exact hgm)
-      · exact step_of_evalSvcRel_det_guarded hrun hfetchS
+          (by rw [hexec]; rfl)
+      · exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
           (fun _ => standard_dispatch_exit_group (hx8_eq.trans hexg))
           (by rw [hexec]; exact Arm64PartialFastState.setStatus_agrees hag _)
           (by rw [hexec]; exact keepsFrozen_refl s.mem)
           (by rw [hexec]; rfl) hgs (by rw [hexec]; exact hgm)
-    · simp only [Bool.eq_false_iff.mpr ht0, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
-  simp only [Bool.eq_false_iff.mpr h17, Bool.false_eq_true, ↓reduceIte] at hstep
-  have ⟨hstep1, hstep2⟩ := fastExecSignalSyscallPartial_guarded_step_sound hag hrun hfetch ht8 hstep
+          (by rw [hexec]; rfl)
+    · simp only [Bool.eq_false_iff.mpr ht0, Bool.false_eq_true, ↓reduceIte] at hraw; cases hraw
+  simp only [Bool.eq_false_iff.mpr h17, Bool.false_eq_true, ↓reduceIte] at hraw
+  have hsig_step : fastExecSignalSyscallPartial (ps.fs.readReg64 .x8) ps = some psRaw.clearExclMonState := by
+    unfold fastExecSignalSyscallPartial; rw [hraw]; rfl
+  have ⟨hstep1, hstep2⟩ := fastExecSignalSyscallPartial_guarded_step_sound hag hrun hfetch ht8 hsig_step
   exact ⟨hrun, hstep1, hstep2⟩
 
 /-- Single-step soundness theorem for `fastExecSyscallPartial`: whenever `ps.Agrees ρ s`, the
@@ -9481,7 +10100,7 @@ theorem ctTrace?_linuxSvcEffects_of_svcIsNoVarTime (s s' : Arm64.State)
   rintro e he rfl
   unfold Arm64.linuxSvcEffects at he
   rw [hrun] at he
-  rcases hnr with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  rcases hnr with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   all_goals
     rw [h] at he
     simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at he

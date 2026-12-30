@@ -26,6 +26,8 @@ __pycache__/
 !Arm64/Testing/SyscallDiff/bin/*.elf
 !ProofLib/Arm64/Testing/V4/KcfiDemo/*.elf
 !ProofLib/Arm64/Testing/V4/KcfiDemo/*.bin
+!ProofLib/Arm64/Testing/Concurrency/CompiledMtDemo/*.elf
+!ProofLib/Arm64/Testing/Concurrency/CompiledMtDemo/*.bin
 
 # Compiler output regenerated from `<Pkg>/Implementation/` before every Lean build
 # (see `ensureRustExports` in `scripts/LakeExports.lean`).
@@ -44,6 +46,7 @@ target/
 third_party/**/.fetched-*
 third_party/**/.unpack-tmp/
 CaseStudies/Hashbrown/Implementation/vendor/
+third_party/base64-0.6.0/
 third_party/hashbrown-0.17.1/
 third_party/musl-1.2.5/upstream/
 third_party/musl-1.2.6/upstream/

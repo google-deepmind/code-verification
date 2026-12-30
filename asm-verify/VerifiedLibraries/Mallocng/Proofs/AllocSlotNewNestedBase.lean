@@ -12,10 +12,7 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotNewMmapBase
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeSlotSep
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -36,7 +33,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5 VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariants, `AllocSlotMetaMono`, & `CarvedMetaOk` Preservation -/
 
@@ -404,10 +401,10 @@ private def evalPureNLocal (sym ab : Nat → BitVec 64) (tls : BitVec 64) :
     evalPureNLocal sym ab tls n rest (evalCorePureOp sym ab tls pop (envGetList env argVars) :: env)
   | _, ops, env => (env, ops)
 
-private theorem wpOps_evalPureNLocal {envCtx cfg ab onExit ops env k} {P : SepProp} (n : Nat)
+private theorem wpOps_evalPureNLocal {Φ : CallHandler SepProp} {envCtx cfg ab onExit ops env k} {P : SepProp} (n : Nat)
     (h : let r := evalPureNLocal envCtx.symAddr ab cfg.tlsBase n ops env
-      P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit r.2 r.1 k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
+      P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit r.2 r.1 k) :
+    P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit ops env k := by
   induction n generalizing ops env with
   | zero => exact h
   | succ n ih =>
@@ -430,10 +427,10 @@ private theorem bv64_add_ofInt0_nb (a : BitVec 64) :
 private theorem bv64_shl_1_nb (a : BitVec 64) :
     a <<< ((1#64 : BitVec 64).toNat % 64) = a <<< 1 := rfl
 
-private theorem wpOps_evalN_step {envCtx cfg ab onExit ops env k n env' ops'} {P : SepProp}
+private theorem wpOps_evalN_step {Φ : CallHandler SepProp} {envCtx cfg ab onExit ops env k n env' ops'} {P : SepProp}
     (heq : evalPureNLocal envCtx.symAddr ab cfg.tlsBase n ops env = (env', ops'))
-    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops' env' k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
+    (h : P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit ops' env' k) :
+    P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit ops env k := by
   refine wpOps_evalPureNLocal n ?_
   rw [heq]; exact h
 
@@ -741,7 +738,7 @@ private theorem blk90_psc_bv {cur : Nat} (hcur : cur < 48) (b : Bool) :
 
 /-- Steps `alloc_slot+0x664 .. 0x6e4` (`blk 89..90 -> blk 91`) in ProofLib V4, computing
     `preq = prod + 12` and `pSc = Pure.sizeToClass preq`. -/
-theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+theorem step_nested_sizeToClass_v4 {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {rPost ePost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -754,11 +751,11 @@ theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hcont :
       let preq := cnt * Pure.sizeClassStride sc + 12
       let pSc := Pure.sizeToClass preq
-      (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 91
+      (ctx ∗ F) ⊢ wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 91
         [.int .w64 (BitVec.ofNat 64 preq), .int .w64 x19, .int .w64 x20, .int .w64 x21,
           .int .w64 x22, .int .w64 x23, .int .w64 x24, .int .w64 (BitVec.ofNat 64 pSc),
           .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId)), .int .w64 x28]) :
-    (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 89
+    (ctx ∗ F) ⊢ wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 89
       [.int .w64 (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc)), .int .w64 x19, .int .w64 x20,
         .int .w64 x21, .int .w64 x22, .int .w64 x23, .int .w64 x24,
         .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId)), .int .w64 x28] := by
@@ -779,9 +776,7 @@ theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     simp [preq, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : prod < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : prod + 12 < 2 ^ 64)]
   -- `blk 89`: check `prod ≤ 0x90` (`q ≤ 9`)
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_term
+  prog_steps_block
   rw [hadd_preq, hlsr_q]
   have hle9_iff :
       (!(BitVec.ule 0x90#64 (BitVec.ofNat 64 prod) && !(BitVec.ofNat 64 prod - 0x90#64 == 0#64))) =
@@ -845,8 +840,10 @@ theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         BitVec.ofNat 64 (Pure.sizeToClass preq) := by
       rw [blk90_psc_bv hcur_lt48, hsc_eq]
       by_cases hc : uCur.toNat < q + 1 <;> simp [hc]
-    wp_erased_enter with blk90_find_eq
-    rw [blk90_ops_decomp, blk90_term_eq]
+    refine Entails.trans ?_ (Entails.of_eq (wpBlockTerm_eq_step (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 90 _).symm)
+    simp only [wpBlockStep, blk90_find_eq, blk90_ops_decomp, blk90_term_eq]
+    change _ ⊢ emp ∗ _
+    rw [emp_sepConj]
     let e0 : List Val :=
       [Val.int W.w64 (BitVec.ofNat 64 preq), Val.int W.w64 x19, Val.int W.w64 x20,
         Val.int W.w64 x21, Val.int W.w64 x22, Val.int W.w64 x23, Val.int W.w64 x24,
@@ -889,7 +886,7 @@ theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     obtain ⟨env75, h75, h75_a0, h75_sh⟩ :=
       blk90_seg53_74 (s16 := s16) envCtx.symAddr ab cfg.tlsBase tail53 _ h53_deb h53_k
     refine wpOps_evalN_step h75 ?_
-    refine ShallowHelpers.wpOps_load_u8_ro_erased hro0 (by rw [h75_a0, blk90_debruijn_idx_bv hq_hi, hidx_eq]) ?_
+    refine as_load_u8_ro hro0 (by rw [h75_a0, blk90_debruijn_idx_bv hq_hi, hidx_eq]) ?_
     have h75_sc : envGet env75 46 = .int .w64 (pl.atomAddr malloc_size_classesAtomId) := by
       rw [show (46 : Nat) = 24 + 22 from rfl, h75_sh, envGet_cons_succ,
         show (23 : Nat) = 18 + 5 from rfl, h53_sh, envGet_cons_succ,
@@ -903,13 +900,13 @@ theorem step_nested_sizeToClass_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     obtain ⟨env100, h100, h100_a1, h100_b2, h100_b0, h100_sc, h100_sh⟩ :=
       blk90_seg76_99 envCtx.symAddr ab cfg.tlsBase env75 _ h75_sc hk_base hk_b1 hk_b2
     refine wpOps_evalN_step h100 ?_
-    refine ShallowHelpers.wpOps_load_u16_ro_erased hro1 (by rw [h100_a1, sxtw32_lsl1_ofNat32_nb (by omega : base + 1 < 48)]) ?_
+    refine as_load_u16_ro hro1 (by rw [h100_a1, sxtw32_lsl1_ofNat32_nb (by omega : base + 1 < 48)]) ?_
     have h100_q1 : envGet env100 98 = .int .w64 (BitVec.ofNat 64 (q + 1)) := by
       rw [show (98 : Nat) = 73 + 25 from rfl, h100_sh]; exact h75_q1
     obtain ⟨env119, h119, h119_a2, h119_cur, h119_sh⟩ :=
       blk90_seg101_118 envCtx.symAddr ab cfg.tlsBase env100 _ h100_q1 h100_b2 h100_b0 h100_sc hcmp1_iff hcur_bv
     refine wpOps_evalN_step h119 ?_
-    refine ShallowHelpers.wpOps_load_u16_ro_erased hro2 (by rw [h119_a2, sxtw32_lsl1_ofNat32_nb hcur_lt48]) ?_
+    refine as_load_u16_ro hro2 (by rw [h119_a2, sxtw32_lsl1_ofNat32_nb hcur_lt48]) ?_
     have h119_q1 : envGet env119 117 = .int .w64 (BitVec.ofNat 64 (q + 1)) := by
       rw [show (117 : Nat) = 98 + 19 from rfl, h119_sh]; exact h100_q1
     obtain ⟨env136, h136, h136_psc, h136_sh⟩ :=

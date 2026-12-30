@@ -12,8 +12,6 @@ module
 public import CaseStudies.Ryu.Proofs.X86.Format32.Common
 
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
-import CaseStudies.Ryu.Proofs.X86.Format32.PrettyCase12
-import CaseStudies.Ryu.Proofs.X86.Format32.PrettySci
 import CaseStudies.Ryu.Proofs.Math.Render32Length
 
 /-!
@@ -21,7 +19,7 @@ import CaseStudies.Ryu.Proofs.Math.Render32Length
 
 Proves Case 3 (`-5 ≤ kk ≤ 0`, blocks `B77`–`B91`, `B103`, where the 8-byte fast zero loop
 `B79`–`B82` is provably unreachable) and the top pretty-printer dispatcher `fmt32_pretty_b58`
-(`B58`, `B59`, `B68`, `B76`), composing with `PrettyCase12` and `PrettySci`.
+(`B58`, `B59`, `B68`, `B76`), parameterized by continuation hypotheses for Cases 1, 2, and 4.
 -/
 
 set_option autoImplicit false
@@ -144,7 +142,6 @@ private theorem fmt32_c3_b90 {v : Nat} {buf suf : List (BitVec 8)} (hC3 : C3Spec
           exact writeSlice_drop_take_prepend (by simp [hLen, hRyu, pr]; omega) (by simpa [pr, hDlV] using hSuf)),
       hRend, layout_case3 sign d k hkkLo hkkHi]; simp [c3Pre, List.append_assoc]
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c3_b88 {v : Nat} {buf suf : List (BitVec 8)} (hC3 : C3Spec x ab sign d k)
     (hLen : buf.length = ryuBufferBytes) (hv : v < 10000) (hSplit : asc d = asc v ++ suf)
     (hPre : buf.take (c3Base sign d k) = c3Pre sign d k)
@@ -171,7 +168,6 @@ private theorem fmt32_c3_b88 {v : Nat} {buf suf : List (BitVec 8)} (hC3 : C3Spec
       (by rw [hLen, hRyu]) (by omega) hPre (by simpa [hDlStep, Nat.add_assoc] using hSuf) hvGe100 hSplit
     exact fmt32_c3_b90 hC3 (by simpa [hRyu] using hL') (by omega) hSp' hP' hSf'
 
-set_option maxRecDepth 16384 in
 private theorem fmt32_c3_b87 (hC3 : C3Spec x ab sign d k) :
     ∀ (fuel v : Nat) (buf suf : List (BitVec 8)), v < 10 ^ 9 → 10000 ≤ v → v < 10000 ^ (fuel + 1) → buf.length = ryuBufferBytes → asc d = asc v ++ suf →
       buf.take (c3Base sign d k) = c3Pre sign d k → (buf.drop (c3Base sign d k + decimalLength v)).take suf.length = suf →
@@ -259,7 +255,6 @@ private theorem fmt32_c3_b84 (hC3 : C3Spec x ab sign d k) (hkkNeg : (decimalLeng
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : nz < 2 ^ 64), Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64)] at hN; exact hN
       rw [← hiEq] at hPre1; exact fmt32_c3_b85 hC3 hLen1 hPre1
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c3_b77 {buf : List (BitVec 8)} (hOut : Fmt32OutSpec x ab sign buf d k)
     (hkkLo : -5 ≤ (decimalLength d : Int) + k) (hkkHi : (decimalLength d : Int) + k ≤ 0) :
     let kk : Int := (decimalLength d : Int) + k
@@ -315,7 +310,21 @@ end Case3
 /-- Full pretty-printer correctness starting at `B58` (`[olength, d, k, p, u4, u5, signIdx]`). -/
 theorem fmt32_pretty_b58 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement}
     {ctx : X86.SepProp} [X86.SepPersistent ctx] {x : BitVec 32} {p : BitVec 64} {ab : AllocaId → BitVec 64}
-    {s1 s2 u4 u5 : BitVec 64} {sign : Bool} {d : Nat} {k : Int} {buf : List (BitVec 8)} (hOut : Fmt32OutSpec x ab sign buf d k) :
+    {s1 s2 u4 u5 : BitVec 64} {sign : Bool} {d : Nat} {k : Int} {buf : List (BitVec 8)} (hOut : Fmt32OutSpec x ab sign buf d k)
+    (hC1 : 0 ≤ k → (decimalLength d : Int) + k ≤ 13 →
+      (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+        fmt32Wp runCfg pl ctx tls x p ab 60 [.int .w64 (BitVec.ofNat 64 d), .int .w64 (BitVec.ofInt 64 k),
+          .int .w64 (BitVec.ofNat 64 (decimalLength d + k.toNat)), .int .w64 (BitVec.ofNat 64 (decimalLength d)),
+          .int .w64 p, .int .w64 (BitVec.ofNat 64 sign.toNat)])
+    (hC2 : k < 0 → 0 < (decimalLength d : Int) + k → (decimalLength d : Int) + k ≤ 13 →
+      (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+        fmt32Wp runCfg pl ctx tls x p ab 69 [.int .w64 (BitVec.ofNat 64 d), .int .w64 (BitVec.ofNat 64 ((decimalLength d : Int) + k).toNat),
+          .int .w64 (BitVec.ofNat 64 (decimalLength d)), .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 (BitVec.ofNat 64 sign.toNat)])
+    (hSci : (decimalLength d : Int) + k < -5 ∨ 13 < (decimalLength d : Int) + k →
+      (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+        fmt32Wp runCfg pl ctx tls x p ab 99 [.int .w64 (BitVec.ofNat 64 d), .int .w64 (BitVec.ofInt 64 ((decimalLength d : Int) + k - 1)),
+          .int .w64 (BitVec.ofInt 64 ((decimalLength d : Int) + k)), .int .w64 (BitVec.ofNat 64 (decimalLength d)),
+          .int .w64 p, .int .w64 (BitVec.ofNat 64 sign.toNat)]) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32Wp runCfg pl ctx tls x p ab 58 [.int .w64 (BitVec.ofNat 64 (decimalLength d)), .int .w64 (BitVec.ofNat 64 d),
         .int .w64 (BitVec.zeroExtend 64 (BitVec.ofInt 32 k)), .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 (BitVec.ofNat 64 sign.toNat)] := by
@@ -331,11 +340,11 @@ theorem fmt32_pretty_b58 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : 
   · rename_i hKLt0; rw [← hTrK] at hKLt0; have hkNeg := (bv32_trunc_ofInt_slt0 hkLo hkHi).mp hKLt0
     rw [bv64_zext32_ofNat (by omega), hSeK, hKkVal]; wp_erased_enter_l2; prog_steps; split
     · rename_i hOut13; rw [bv64_ofInt_sub1] at hOut13 ⊢; have hNotC2 := hSub13.mp hOut13; wp_erased_enter_l2; prog_steps; split
-      · rename_i hSci; exact fmt32_wp_from_l2 (fmt32_pretty_sci_b99 hOut (by have := hAdd5.mp hSci; omega))
+      · rename_i hIsSci; exact fmt32_wp_from_l2 (hSci (by have := hAdd5.mp hIsSci; omega))
       · rename_i hC3; have : -5 ≤ kk ∧ kk ≤ 0 := by have := mt hAdd5.mpr hC3; omega
         exact fmt32_wp_from_l2 (fmt32_c3_b77 hOut this.1 this.2)
-    · rename_i hIn13; rw [bv64_ofInt_sub1] at hIn13; have hC2 : 0 < kk ∧ kk ≤ 13 := by have := mt hSub13.mpr hIn13; omega
-      rw [bv64_ofInt_eq_ofNat (by omega)]; exact fmt32_wp_from_l2 (fmt32_c2_b69 hOut hkNeg hC2.1 hC2.2)
+    · rename_i hIn13; rw [bv64_ofInt_sub1] at hIn13; have hInC2 : 0 < kk ∧ kk ≤ 13 := by have := mt hSub13.mpr hIn13; omega
+      rw [bv64_ofInt_eq_ofNat (by omega)]; exact fmt32_wp_from_l2 (hC2 hkNeg hInC2.1 hInC2.2)
   · rename_i hKGe0; rw [← hTrK] at hKGe0; have hk0 : 0 ≤ k := by have := mt (bv32_trunc_ofInt_slt0 hkLo hkHi).mpr hKGe0; omega
     have hKZeEq : BitVec.zeroExtend 64 (BitVec.ofInt 32 k) = BitVec.ofInt 64 k := by
       apply BitVec.eq_of_toNat_eq; simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofInt]
@@ -343,12 +352,12 @@ theorem fmt32_pretty_b58 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : 
     rw [bv64_zext32_ofNat (by omega), hSeK, hKkVal]; wp_erased_enter_l2; prog_steps; split
     · rename_i hGe14; have hKkGe14 := (bv64_ofInt_sge14 (by omega) (by omega)).mp hGe14; wp_erased_enter_l2; prog_steps; split
       · rw [bv64_ofInt_sub1]; wp_erased_enter_l2; prog_steps; split
-        · exact fmt32_wp_from_l2 (fmt32_pretty_sci_b99 hOut (by omega))
+        · exact fmt32_wp_from_l2 (hSci (by omega))
         · rename_i hNo; exfalso; exact hNo (hAdd5.mpr (Or.inr (by omega)))
       · rename_i hNo; exfalso; rw [bv64_ofInt_sub1] at hNo; exact hNo (hSub13.mpr (Or.inr hKkGe14))
     · rename_i hLe13; have hKkLe13 : kk ≤ 13 := by have := mt (bv64_ofInt_sge14 (by omega) (by omega)).mpr hLe13; omega
       rw [show BitVec.ofInt 64 kk = BitVec.ofNat 64 (decimalLength d + k.toNat) by rw [bv64_ofInt_eq_ofNat (by omega)]; congr 1; omega, hKZeEq]
-      exact fmt32_wp_from_l2 (fmt32_c1_b60 hOut hk0 hKkLe13)
+      exact fmt32_wp_from_l2 (hC1 hk0 hKkLe13)
 
 end
 

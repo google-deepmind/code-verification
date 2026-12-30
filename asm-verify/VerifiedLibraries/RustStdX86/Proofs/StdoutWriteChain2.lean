@@ -13,7 +13,6 @@ public import ProofLib.X86.ABI.Contract
 public import ProofLib.X86.Object.ObjUnit
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
-public import VerifiedLibraries.RustStdX86.Proofs.FmtLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutWriteChain
 
@@ -302,7 +301,6 @@ public section
          | _ => False⌝ ∗
         X86.ptsTo dataPtr dq bs }
 
-set_option maxRecDepth 8000 in
 /-- Placement-generic ProofLib V5 proof of `core::slice::memchr::memrchr` (`stackNeed = 128`). -/
 theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -441,7 +439,9 @@ theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     -- Helper: `BitVec.ofNat 64 (cur + 1) + 0xffffffffffffffff#64 = BitVec.ofNat 64 cur`
     have hDec64 : ∀ cur : Nat,
         BitVec.ofNat 64 (cur + 1) + 0xffffffffffffffff#64 = BitVec.ofNat 64 cur := by
-      intro cur; rw [BitVec.ofNat_add]; bv_omega
+      intro cur
+      rw [BitVec.ofNat_add, BitVec.add_assoc, show BitVec.ofNat 64 1 + 0xffffffffffffffff#64 = 0#64 from rfl,
+        BitVec.add_zero]
     -- Block 12: head scalar loop (`cur` down to `0`)
     have hBlk12 : ∀ (cur : Nat) (r8v : Val), cur ≤ bs.length →
         findLastByte bs (needle.truncate 8) = findLastByteUpTo bs (needle.truncate 8) cur →
@@ -524,11 +524,17 @@ theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
               Nat.mod_eq_of_lt (show cur < 2 ^ 64 by omega),
               Nat.mod_eq_of_lt (show rcxN < 2 ^ 64 by omega), decide_eq_false_iff_not]; omega
           refine sep_ite_false_swc2 hCondF ?_
-          memrchr_enter; prog_steps 3
+          prog_steps 1; prog_steps 3
           have hSub16 : BitVec.ofNat 64 cur + 0xfffffffffffffff0#64 = BitVec.ofNat 64 (cur - 16) := by
-            rw [show cur = (cur - 16) + 16 by omega, BitVec.ofNat_add]; bv_omega
+            have hk : BitVec.ofNat 64 cur = BitVec.ofNat 64 (cur - 16) + BitVec.ofNat 64 16 := by
+              rw [← BitVec.ofNat_add, show cur - 16 + 16 = cur by omega]
+            rw [hk, BitVec.add_assoc,
+              show BitVec.ofNat 64 16 + 0xfffffffffffffff0#64 = 0#64 from rfl, BitVec.add_zero]
           have hSub8 : BitVec.ofNat 64 cur + 0xfffffffffffffff8#64 = BitVec.ofNat 64 (cur - 8) := by
-            rw [show cur = (cur - 8) + 8 by omega, BitVec.ofNat_add]; bv_omega
+            have hk : BitVec.ofNat 64 cur = BitVec.ofNat 64 (cur - 8) + BitVec.ofNat 64 8 := by
+              rw [← BitVec.ofNat_add, show cur - 8 + 8 = cur by omega]
+            rw [hk, BitVec.add_assoc,
+              show BitVec.ofNat 64 8 + 0xfffffffffffffff8#64 = 0#64 from rfl, BitVec.add_zero]
           have hA16 : dataPtr + BitVec.ofNat 64 cur + 0xfffffffffffffff0#64 =
               dataPtr + BitVec.ofNat 64 (cur - 16) := by rw [BitVec.add_assoc, hSub16]
           have hA8 : dataPtr + BitVec.ofNat 64 cur + 0xfffffffffffffff8#64 =
@@ -592,7 +598,10 @@ theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           have hCurEq : cur = midEnd := by omega
           subst hCurEq
           memrchr_enter; prog_steps; norm_l2
-          refine sep_ite_true_swc2 (by simp [show (-BitVec.ofNat 64 cur) + BitVec.ofNat 64 cur = 0#64 by bv_omega]) ?_
+          refine sep_ite_true_swc2 (by
+            have h0 : -BitVec.ofNat 64 cur + BitVec.ofNat 64 cur = 0#64 := by
+              rw [BitVec.add_comm, ← BitVec.sub_eq_add_neg, BitVec.sub_self]
+            simp [h0]) ?_
           memrchr_enter; repeat prog_pure; prog_term
           exact hBlk8 (cur - rcxN) cur rcxN (by omega) hMidLe hMod16 hInv
         | succ k ih =>
@@ -600,7 +609,12 @@ theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           memrchr_enter; prog_steps; norm_l2
           have hNz : ((-BitVec.ofNat 64 midEnd) + BitVec.ofNat 64 cur == 0#64) = false := by
             apply beq_false_of_ne; intro hZ
-            have hEqBv : BitVec.ofNat 64 cur = BitVec.ofNat 64 midEnd := by bv_omega
+            have hEqBv : BitVec.ofNat 64 cur = BitVec.ofNat 64 midEnd := by
+              have h1 := congrArg (· + BitVec.ofNat 64 midEnd) hZ
+              rw [BitVec.add_comm (-BitVec.ofNat 64 midEnd), BitVec.add_assoc,
+                BitVec.add_comm (-BitVec.ofNat 64 midEnd), ← BitVec.sub_eq_add_neg, BitVec.sub_self,
+                BitVec.add_zero, BitVec.zero_add] at h1
+              exact h1
             have hTo := congrArg BitVec.toNat hEqBv
             simp only [BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt (show cur < 2 ^ 64 by omega),
@@ -688,7 +702,6 @@ theorem memrchr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
 -- 2. `BufWriter<StdoutRaw>::flush_buf`
 -- ═════════════════════════════════════════════════════════════════════════════
 
-set_option maxRecDepth 8000 in
 /-- Placement-generic ProofLib V5 proof of `BufWriter<StdoutRaw>::flush_buf`.
     Handles arbitrary POSIX partial writes (`1 ≤ n ≤ rem`), trailing zero-length `memmove`,
     and resets `[selfPtr + 0x10] := 0`. -/
@@ -899,9 +912,9 @@ theorem bufWriterFlushBuf_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 6
         have h3 := X86.ptsToUninit_add (addr := ab 0 + 32#64) (n := 8) (m := 16) (by omega)
         have h4 := X86.ptsToUninit_add (addr := ab 0 + 40#64) (n := 8) (m := 8) (by omega)
         rw [show ab 0 + BitVec.ofNat 64 24 = ab 0 + 24#64 by rfl] at h1
-        rw [show ab 0 + 24#64 + BitVec.ofNat 64 8 = ab 0 + 32#64 by bv_omega] at h2
-        rw [show ab 0 + 32#64 + BitVec.ofNat 64 8 = ab 0 + 40#64 by bv_omega] at h3
-        rw [show ab 0 + 40#64 + BitVec.ofNat 64 8 = ab 0 + 48#64 by bv_omega] at h4
+        rw [BitVec.add_assoc, show (24#64 : BitVec 64) + BitVec.ofNat 64 8 = 32#64 from rfl] at h2
+        rw [BitVec.add_assoc, show (32#64 : BitVec 64) + BitVec.ofNat 64 8 = 40#64 from rfl] at h3
+        rw [BitVec.add_assoc, show (40#64 : BitVec 64) + BitVec.ofNat 64 8 = 48#64 from rfl] at h4
         rw [h1, h2, h3, h4]
       refine X86.Entails.trans (by rw [hSplit56]; sep_perm :
         _ ⊢ (X86.ptsTo (selfPtr + 8#64) .full (AsmCore.leBytes64 bufPtr) ∗

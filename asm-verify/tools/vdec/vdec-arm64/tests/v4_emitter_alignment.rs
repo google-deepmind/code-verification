@@ -252,6 +252,16 @@ fn lift_all_fixtures() -> (String, Vec<(&'static str, String)>) {
         ),
     );
     let llsc_sharded = llsc_certs.cert1_sharded.as_ref().unwrap();
+    assert!(llsc_lifted.l1_fn.blocks[1]
+        .stmts
+        .iter()
+        .any(|s| matches!(s.op, Op::LoadExcl { .. })));
+    assert!(!llsc_lifted.l1_fn.blocks[1]
+        .stmts
+        .iter()
+        .any(|s| matches!(s.op, Op::LoadAtm { .. })));
+    assert!(llsc_sharded.meta.contains("Op.loadExcl .w64 .relaxed"));
+    assert!(!llsc_sharded.meta.contains("Op.loadAtm"));
     sections.push((
         "multiSpLlsc_meta",
         extract_namespace_decls(&llsc_sharded.meta, "MultiSpLlsc"),
@@ -639,9 +649,10 @@ fn lift_all_fixtures() -> (String, Vec<(&'static str, String)>) {
         extract_namespace_decls(&simd_ls_certs.cert2, "SimdLoadStore"),
     ));
 
-    // 12. AtomBridge `checkArm64Atom` alignment fixture covering `LDAR`/`STLR`/`LDXR`/`STXR`
-    //     across 64-bit, 32-bit, and 8-bit widths plus `CASAL` and `LDADDAL` (natural alignment
-    //     assertions, single-step load extension, and 64-bit `STXR` status select).
+    // 12. AtomBridge `checkArm64Atom` alignment fixture covering baseline `LDAR`/`STLR`
+    //     (non-LL/SC entry block) and paired `LDXR`/`STXR` (monitor-tracked LL/SC block)
+    //     across 64-bit, 32-bit, and 8-bit widths (natural alignment assertions, single-step load
+    //     extension, and 64-bit `STXR` status select).
     let atomic_align_bytes = words_to_bytes(&[
         0xc8df_fc02, // 0x00: ldar x2, [x0]
         0x88df_fc03, // 0x04: ldar w3, [x0]
@@ -649,18 +660,16 @@ fn lift_all_fixtures() -> (String, Vec<(&'static str, String)>) {
         0xc89f_fc22, // 0x0c: stlr x2, [x1]
         0x889f_fc23, // 0x10: stlr w3, [x1]
         0x089f_fc24, // 0x14: stlrb w4, [x1]
-        0xc85f_7c05, // 0x18: ldxr x5, [x0]
-        0x885f_7c06, // 0x1c: ldxr w6, [x0]
-        0x085f_7c07, // 0x20: ldxrb w7, [x0]
+        0xb500_0040, // 0x18: cbnz x0, +0x08 (-> 0x20)
+        0xd65f_03c0, // 0x1c: ret
+        0xc85f_7c05, // 0x20: ldxr x5, [x0]
         0xc808_7c25, // 0x24: stxr w8, x5, [x1]
-        0x8809_7c26, // 0x28: stxr w9, w6, [x1]
-        0x080a_7c27, // 0x2c: stxrb w10, w7, [x1]
-        0xc8e5_fc22, // 0x30: casal x5, x2, [x1]
-        0x08e4_fc27, // 0x34: casalb w4, w7, [x1]
-        0xf8e2_002b, // 0x38: ldaddal x2, x11, [x1]
-        0x38e4_002c, // 0x3c: ldaddalb w4, w12, [x1]
-        0xaa08_03e0, // 0x40: mov x0, x8
-        0xd65f_03c0, // 0x44: ret
+        0x885f_7c06, // 0x28: ldxr w6, [x0]
+        0x8809_7c26, // 0x2c: stxr w9, w6, [x1]
+        0x085f_7c07, // 0x30: ldxrb w7, [x0]
+        0x080a_7c27, // 0x34: stxrb w10, w7, [x1]
+        0xaa08_03e0, // 0x38: mov x0, x8
+        0xd65f_03c0, // 0x3c: ret
     ]);
     let atomic_align_lifted = lift_arm64_v4_atom_bridge(
         "atomic_align",
@@ -946,7 +955,7 @@ private theorem emitted_noreturnBl_live_unreachable_fallthrough :
     noreturnBl_hints.blocks[1]?.map (·.dead) = some false ∧
     noreturnBl_l1.blocks[1]?.map (·.term) = some Term.unreachable ∧
     checkArm64Atom noreturnBlAtom noreturnBl_ccTable noreturnBl_hints noreturnBl_l1 = true ∧
-    checkArm64Atom atomicAlignAtom atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true :=
+    checkArm64AtomLlsc atomicAlignAtom atomicAlign_ccTable atomicAlign_hints atomicAlign_l1 = true :=
   ⟨rfl, rfl, noreturnBl_atom_ok, atomicAlign_atom_ok⟩
 
 end ProofLib.Arm64.Testing.V4.EmitterAlignment

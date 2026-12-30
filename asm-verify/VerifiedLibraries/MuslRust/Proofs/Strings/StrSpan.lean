@@ -23,7 +23,6 @@ plus `256`-bit stack bitset initialized from `strspn_rodata_s4Atom`) in `MuslRus
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
 
@@ -78,6 +77,365 @@ private theorem reaches_unfocus_write' {onExit : ProcessOutcome → Prop} {pc : 
   Reaches.mono_pre (Entails.trans hPerm (sepConj_mono (ptsTo_unfocus_write haddr hlen hout) (Entails.refl _))) hNext
 
 /-! ## 2. Machine-Code Proof: `strspn` -/
+
+private theorem strspn_fast_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (dqS dqA : Dfrac) (s sPad aPad : List (BitVec 8)) (a0 : BitVec 8)
+    (rb0 : MachineRegs) (_hsp : rb0.sp.toNat % 16 = 0) (hsp_bound : 32 ≤ rb0.sp.toNat)
+    (_hsLt : s.length < 2 ^ 64) (hsNo0 : 0#8 ∉ s) (hsBound : rb0.x0.toNat + s.length + 1 + sPad.length ≤ 2 ^ 64)
+    (haNo0 : 0#8 ∉ [a0]) (haBound : rb0.x1.toNat + [a0].length + 1 + aPad.length ≤ 2 ^ 64)
+    (ha0Ne : a0 ≠ 0#8) :
+    ∀ (m j : Nat) (_hm : j + m = s.length) (rbL : MachineRegs),
+      CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
+      Reaches onExit (pl.atomAddr strspnAtom.id + 0x54#64)
+        (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
+          regsOwn { rbL with
+            x0 := rb0.x0,
+            x2 := BitVec.zeroExtend 64 a0,
+            x3 := rb0.x0 + BitVec.ofNat 64 j,
+            x30 := rb0.x30,
+            sp := rb0.sp - 32#64 } ∗
+          ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad) ∗
+          ptsTo (rb0.sp - 32#64) .full (List.replicate 32 0#8) ∗
+          StackBelow (rb0.sp - 32#64) 0 ∗
+          ptsTo rb0.x1 dqA ([a0] ++ [0#8] ++ aPad))
+        fun pc' =>
+          ⌜pc' = rb0.x30⌝ ∗
+          sepExists fun rb' =>
+            ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
+            ⌜rb'.x0 = BitVec.ofNat 64 (j + bytesSpn (s.drop j) [a0])⌝ ∗
+            cstrPtsTo rb0.x0 dqS s sPad ∗
+            cstrPtsTo rb0.x1 dqA [a0] aPad := by
+  have hlenS : (s ++ [0#8] ++ sPad).length = s.length + 1 + sPad.length := by simp; omega
+  intro m
+  induction m with
+  | zero =>
+    intro j hm rbL hcs
+    have hjEq : j = s.length := by omega
+    subst hjEq
+    rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
+      rfl (by rw [hlenS]; omega) readSlice_cstr_zero']
+    sym_steps
+    refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
+      rfl readSlice_cstr_zero'.symm (by sep_perm) ?_
+    sym_branch hNe
+    · sym_steps
+      stack_frame join (rb0.sp - 32#64)
+      sym_stack_free
+      dsimp only [cstrPtsTo]
+      sym_ret
+      · simp only [bytesSpn, Nat.add_zero]; bv_omega
+    · exfalso
+      have hEq : BitVec.truncate 32 0#64 = BitVec.zeroExtend 32 a0 :=
+        Classical.byContradiction fun hne => by
+          have h := bne_iff_ne.mpr hne; rw [hNe] at h; exact absurd h (by decide)
+      have h0 : BitVec.truncate 32 0#64 = BitVec.zeroExtend 32 (0#8 : BitVec 8) := by decide
+      rw [h0] at hEq
+      exact ha0Ne (bv8_eq_of_zext32_eq hEq).symm
+  | succ m ih =>
+    intro j hm rbL hcs
+    have hjLt : j < s.length := by omega
+    rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
+      rfl (by rw [hlenS]; omega) (readSlice_cstr_at' hjLt)]
+    sym_steps
+    refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
+      rfl (readSlice_cstr_at' hjLt).symm (by sep_perm) ?_
+    sym_branch hNe
+    · have hsjNe : s[j] ≠ a0 := by
+        intro heq; rw [heq, bne_self_eq_false] at hNe; exact absurd hNe (by decide)
+      sym_steps
+      stack_frame join (rb0.sp - 32#64)
+      sym_stack_free
+      dsimp only [cstrPtsTo]
+      sym_ret
+      · rw [bytesSpn_drop_step hjLt, ite_eq_right (by simpa using hsjNe), Nat.add_zero]; bv_omega
+    · have hsjEq : s[j] = a0 := by
+        have hEq : BitVec.zeroExtend 32 s[j] = BitVec.zeroExtend 32 a0 :=
+          Classical.byContradiction fun hne => by
+            have h := bne_iff_ne.mpr hne; rw [hNe] at h; exact absurd h (by decide)
+        exact bv8_eq_of_zext32_eq hEq
+      sym_steps 2
+      sym_bind_regs rbN
+      have hnext := ih (j + 1) (by omega) rbN { hcs with sp_eq := rfl }
+      refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post ?_ hnext)
+      intro pc'
+      refine sepConj_mono (Entails.refl _) (sepExists_mono fun rb' =>
+        sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
+          (sepConj_mono (pure_elim fun hr => pure_intro ?_) (Entails.refl _)))))
+      rw [hr, bytesSpn_drop_step hjLt, ite_eq_left (by simp [hsjEq])]
+      congr 1; omega
+
+private theorem strspn_loop2_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (dqS dqA : Dfrac) (s sPad aPad : List (BitVec 8)) (a0 : BitVec 8) (aRest : List (BitVec 8))
+    (rb0 : MachineRegs) (_hsp : rb0.sp.toNat % 16 = 0) (hsp_bound : 32 ≤ rb0.sp.toNat)
+    (_hsLt : s.length < 2 ^ 64) (hsNo0 : 0#8 ∉ s) (hsBound : rb0.x0.toNat + s.length + 1 + sPad.length ≤ 2 ^ 64)
+    (haNo0 : 0#8 ∉ a0 :: aRest) (haBound : rb0.x1.toNat + (a0 :: aRest).length + 1 + aPad.length ≤ 2 ^ 64) :
+    ∀ (bs : List (BitVec 8)) (_hbsLen : bs.length = 32)
+      (_hInv : ∀ c : BitVec 8, bitsetHas bs c = decide (c ∈ (a0 :: aRest)))
+      (m j : Nat) (_hm : j + m = s.length) (rbL : MachineRegs),
+      CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
+      Reaches onExit (pl.atomAddr strspnAtom.id + 0x6c#64)
+        (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
+          regsOwn { rbL with
+            x0 := rb0.x0,
+            x3 := rb0.x0 + BitVec.ofNat 64 j,
+            x4 := rb0.sp - 32#64,
+            x30 := rb0.x30,
+            sp := rb0.sp - 32#64 } ∗
+          ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad) ∗
+          ptsTo (rb0.sp - 32#64) .full bs ∗
+          StackBelow (rb0.sp - 32#64) 0 ∗
+          ptsTo rb0.x1 dqA ((a0 :: aRest) ++ [0#8] ++ aPad))
+        fun pc' =>
+          ⌜pc' = rb0.x30⌝ ∗
+          sepExists fun rb' =>
+            ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
+            ⌜rb'.x0 = BitVec.ofNat 64 (j + bytesSpn (s.drop j) (a0 :: aRest))⌝ ∗
+            cstrPtsTo rb0.x0 dqS s sPad ∗
+            cstrPtsTo rb0.x1 dqA (a0 :: aRest) aPad := by
+  have hlenS : (s ++ [0#8] ++ sPad).length = s.length + 1 + sPad.length := by simp; omega
+  intro bs hbsLen hInv m
+  induction m with
+  | zero =>
+    intro j hm rbL hcs
+    have hjEq : j = s.length := by omega
+    subst hjEq
+    rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
+      rfl (by rw [hlenS]; omega) readSlice_cstr_zero']
+    sym_steps
+    refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
+      rfl readSlice_cstr_zero'.symm (by sep_perm) ?_
+    stack_frame join (rb0.sp - 32#64)
+    sym_stack_free
+    dsimp only [cstrPtsTo]
+    sym_ret
+    · simp only [bytesSpn, Nat.add_zero]; bv_omega
+  | succ m ih =>
+    intro j hm rbL hcs
+    have hjLt : j < s.length := by omega
+    have hsjNe : s[j] ≠ 0#8 := fun h0 => hsNo0 (h0 ▸ List.getElem_mem hjLt)
+    rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
+      rfl (by rw [hlenS]; omega) (readSlice_cstr_at' hjLt)]
+    sym_steps
+    refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
+      (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
+      rfl (readSlice_cstr_at' hjLt).symm (by sep_perm) ?_
+    simp only [ubfx_6_2_and_byte']
+    sym_branch hZero
+    · exfalso
+      exact hsjNe (bv8_eq_zero_of_zext64 (beq_iff_eq.mp hZero))
+    · have hwLt : s[j].toNat / 64 < 4 := by have := s[j].isLt; omega
+      let w := s[j].toNat / 64
+      let wVal := word64OfBytesLE bs (8 * w)
+      have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
+        (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
+      rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
+        (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
+        (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
+        (by rw [lsl_shift_addr]) (by omega) hSliceW]
+      sym_steps
+      refine reaches_unfocus_ro' (base := rb0.sp - 32#64)
+        (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
+        (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
+        (by rw [lsl_shift_addr]) hSliceW.symm (by sep_perm) ?_
+      sym_branch hBitOne
+      · -- `tbnz w1, #0, 0x68`: bit is 1 (`s[j] ∈ a0 :: aRest`), advance `j + 1`
+        have hMem : s[j] ∈ (a0 :: aRest) := by
+          have hbt := hInv s[j]
+          have hbit : bitsetHas bs s[j] = true := by
+            unfold bitsetHas
+            rw [← getLsbD_zero_trunc32_shr]
+            simpa [wVal, w] using hBitOne
+          rw [hbit] at hbt
+          exact of_decide_eq_true hbt.symm
+        sym_steps 1
+        sym_bind_regs rbN
+        have hnext := ih (j + 1) (by omega) rbN { hcs with sp_eq := rfl }
+        refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post ?_ hnext)
+        intro pc'
+        refine sepConj_mono (Entails.refl _) (sepExists_mono fun rb' =>
+          sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
+            (sepConj_mono (pure_elim fun hr => pure_intro ?_) (Entails.refl _)))))
+        rw [hr, bytesSpn_drop_step hjLt, ite_eq_left hMem]
+        congr 1; omega
+      · -- bit is 0 (`s[j] ∉ a0 :: aRest`), exit at `+0x84`
+        have hNotMem : s[j] ∉ (a0 :: aRest) := by
+          intro hmem
+          have hbt := hInv s[j]
+          rw [decide_eq_true hmem] at hbt
+          have hbit : bitsetHas bs s[j] = false := by
+            unfold bitsetHas
+            rw [← getLsbD_zero_trunc32_shr]
+            simpa [wVal, w] using hBitOne
+          rw [hbit] at hbt; exact absurd hbt (by decide)
+        sym_steps
+        stack_frame join (rb0.sp - 32#64)
+        sym_stack_free
+        dsimp only [cstrPtsTo]
+        sym_ret
+        · rw [bytesSpn_drop_step hjLt, ite_eq_right hNotMem, Nat.add_zero]; bv_omega
+
+private theorem strspn_loop1_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (dqS dqA : Dfrac) (s sPad aPad : List (BitVec 8)) (a0 : BitVec 8) (aRest : List (BitVec 8))
+    (rb0 : MachineRegs) (hsp : rb0.sp.toNat % 16 = 0) (hsp_bound : 32 ≤ rb0.sp.toNat)
+    (hsLt : s.length < 2 ^ 64) (hsNo0 : 0#8 ∉ s) (hsBound : rb0.x0.toNat + s.length + 1 + sPad.length ≤ 2 ^ 64)
+    (haNo0 : 0#8 ∉ a0 :: aRest) (haBound : rb0.x1.toNat + (a0 :: aRest).length + 1 + aPad.length ≤ 2 ^ 64) :
+    ∀ (k i : Nat) (hk : i + (k + 1) = (a0 :: aRest).length)
+      (bs : List (BitVec 8)) (_hbsLen : bs.length = 32)
+      (_hInv : ∀ c : BitVec 8, bitsetHas bs c = decide (c ∈ (a0 :: aRest).take i))
+      (rbL : MachineRegs),
+      CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
+      Reaches onExit (pl.atomAddr strspnAtom.id + 0x2c#64)
+        (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
+          regsOwn { rbL with
+            x0 := rb0.x0,
+            x1 := rb0.x1 + BitVec.ofNat 64 i,
+            x2 := BitVec.zeroExtend 64 ((a0 :: aRest)[i]'(by omega)),
+            x4 := rb0.sp - 32#64,
+            x7 := 1#64,
+            x30 := rb0.x30,
+            sp := rb0.sp - 32#64 } ∗
+          ptsTo rb0.x1 dqA ((a0 :: aRest) ++ [0#8] ++ aPad) ∗
+          ptsTo (rb0.sp - 32#64) .full bs ∗
+          StackBelow (rb0.sp - 32#64) 0 ∗
+          ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad))
+        fun pc' =>
+          ⌜pc' = rb0.x30⌝ ∗
+          sepExists fun rb' =>
+            ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
+            ⌜rb'.x0 = BitVec.ofNat 64 (bytesSpn s (a0 :: aRest))⌝ ∗
+            cstrPtsTo rb0.x0 dqS s sPad ∗
+            cstrPtsTo rb0.x1 dqA (a0 :: aRest) aPad := by
+  have hlenA : ((a0 :: aRest) ++ [0#8] ++ aPad).length = (a0 :: aRest).length + 1 + aPad.length := by simp; omega
+  have hLoop2 := strspn_loop2_ok onExit pl dqS dqA s sPad aPad a0 aRest rb0 hsp hsp_bound hsLt hsNo0 hsBound haNo0 haBound
+  intro k
+  induction k with
+  | zero =>
+    intro i hk bs hbsLen hInv rbL hcs
+    have hiLt : i < (a0 :: aRest).length := by omega
+    have hiNext : i + 1 = (a0 :: aRest).length := by omega
+    have hwLt : (a0 :: aRest)[i].toNat / 64 < 4 := by have := (a0 :: aRest)[i].isLt; omega
+    let w := (a0 :: aRest)[i].toNat / 64
+    let wVal := word64OfBytesLE bs (8 * w)
+    have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
+      (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
+    have hSliceEnd : AtomSep.Pure.readSlice ((a0 :: aRest) ++ [0#8] ++ aPad) (i + 1) 1 = [0#8] := by
+      rw [hiNext]; exact readSlice_cstr_zero'
+    sym_steps 2
+    simp only [ubfx_6_2_and_byte']
+    rw [ptsTo_focus_eq_simplified (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
+      (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
+      (sliceBs := [0#8]) rfl (by rw [hlenA]; omega) hSliceEnd]
+    rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
+      (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
+      (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
+      (by rw [lsl_shift_addr]) (by omega) hSliceW]
+    sym_steps 7
+    simp only [toNat_zext64_mod64]
+    rw [BitVec.or_comm (1#64 <<< ((a0 :: aRest)[i].toNat % 64))]
+    have ⟨hbsLen', hInv'⟩ := bitsetHas_update bs hbsLen (a0 :: aRest)[i]
+    have hInvFull : ∀ c : BitVec 8,
+        bitsetHas (AtomSep.Pure.writeSlice bs (8 * w)
+          (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))) c =
+          decide (c ∈ (a0 :: aRest)) := by
+      intro c
+      rw [hInv' c, hInv c]
+      have htake : (a0 :: aRest).take (i + 1) = a0 :: aRest := by
+        rw [hiNext, List.take_length]
+      have hmem := mem_take_succ hiLt c
+      rw [htake] at hmem
+      by_cases hceq : c = (a0 :: aRest)[i]
+      · subst hceq
+        have h1 : (a0 :: aRest)[i] ∈ (a0 :: aRest) := hmem.mpr (Or.inl rfl)
+        rw [decide_eq_true h1]; simp
+      · have hne : (c == (a0 :: aRest)[i]) = false := beq_eq_false_iff_ne.mpr hceq
+        rw [hne, Bool.false_or]
+        by_cases hm : c ∈ (a0 :: aRest).take i
+        · have h1 : c ∈ (a0 :: aRest) := hmem.mpr (Or.inr hm)
+          rw [decide_eq_true hm, decide_eq_true h1]
+        · have h1 : c ∉ (a0 :: aRest) := fun h => (hmem.mp h).elim hceq hm
+          rw [decide_eq_false hm, decide_eq_false h1]
+    refine reaches_unfocus_ro' (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
+      (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
+      (sliceBs := [0#8]) rfl hSliceEnd.symm (by sep_perm) ?_
+    refine reaches_unfocus_write' (base := rb0.sp - 32#64)
+      (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3)) (dq := .full)
+      (fullBs := bs) (patch := leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))
+      (outBs := AtomSep.Pure.writeSlice bs (8 * w)
+        (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64)))))
+      (off := 8 * w) (len := 8) (by rw [lsl_shift_addr]) (leBytes64_len _) rfl (by sep_perm) ?_
+    sym_bind_regs rb2
+    have h2 := hLoop2 _ hbsLen' hInvFull s.length 0 (by omega) rb2 { hcs with sp_eq := rfl }
+    simp only [BitVec.add_zero, Nat.zero_add, List.drop_zero] at h2
+    exact Reaches.mono_pre (by sep_perm) h2
+  | succ k ih =>
+    intro i hk bs hbsLen hInv rbL hcs
+    have hiLt : i < (a0 :: aRest).length := by omega
+    have hi1Lt : i + 1 < (a0 :: aRest).length := by omega
+    have hnextNe : (a0 :: aRest)[i + 1] ≠ 0#8 := fun h0 => haNo0 (h0 ▸ List.getElem_mem hi1Lt)
+    have hwLt : (a0 :: aRest)[i].toNat / 64 < 4 := by have := (a0 :: aRest)[i].isLt; omega
+    let w := (a0 :: aRest)[i].toNat / 64
+    let wVal := word64OfBytesLE bs (8 * w)
+    have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
+      (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
+    sym_steps 2
+    simp only [ubfx_6_2_and_byte']
+    rw [ptsTo_focus_eq_simplified (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
+      (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
+      (sliceBs := [(a0 :: aRest)[i + 1]]) rfl (by rw [hlenA]; omega) (readSlice_cstr_at' hi1Lt)]
+    rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
+      (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
+      (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
+      (by rw [lsl_shift_addr]) (by omega) hSliceW]
+    sym_steps 4
+    sym_branch hMore
+    · simp only [toNat_zext64_mod64]
+      rw [BitVec.or_comm (1#64 <<< ((a0 :: aRest)[i].toNat % 64))]
+      have ⟨hbsLen', hInv'⟩ := bitsetHas_update bs hbsLen (a0 :: aRest)[i]
+      have hInvNext : ∀ c : BitVec 8,
+          bitsetHas (AtomSep.Pure.writeSlice bs (8 * w)
+            (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))) c =
+            decide (c ∈ (a0 :: aRest).take (i + 1)) := by
+        intro c
+        rw [hInv' c, hInv c]
+        have hmem := mem_take_succ hiLt c
+        by_cases hceq : c = (a0 :: aRest)[i]
+        · subst hceq
+          have h1 : (a0 :: aRest)[i] ∈ (a0 :: aRest).take (i + 1) := hmem.mpr (Or.inl rfl)
+          rw [decide_eq_true h1]; simp
+        · have hne : (c == (a0 :: aRest)[i]) = false := beq_eq_false_iff_ne.mpr hceq
+          rw [hne, Bool.false_or]
+          by_cases hm : c ∈ (a0 :: aRest).take i
+          · have h1 : c ∈ (a0 :: aRest).take (i + 1) := hmem.mpr (Or.inr hm)
+            rw [decide_eq_true hm, decide_eq_true h1]
+          · have h1 : c ∉ (a0 :: aRest).take (i + 1) := fun h => (hmem.mp h).elim hceq hm
+            rw [decide_eq_false hm, decide_eq_false h1]
+      refine reaches_unfocus_ro' (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
+        (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
+        (sliceBs := [(a0 :: aRest)[i + 1]]) rfl (readSlice_cstr_at' hi1Lt).symm (by sep_perm) ?_
+      refine reaches_unfocus_write' (base := rb0.sp - 32#64)
+        (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3)) (dq := .full)
+        (fullBs := bs) (patch := leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))
+        (outBs := AtomSep.Pure.writeSlice bs (8 * w)
+          (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64)))))
+        (off := 8 * w) (len := 8) (by rw [lsl_shift_addr]) (leBytes64_len _) rfl (by sep_perm) ?_
+      sym_bind_regs rbN
+      have hnext := ih (i + 1) (by omega) _ hbsLen' hInvNext rbN { hcs with sp_eq := rfl }
+      exact Reaches.mono_pre (by sep_perm) hnext
+    · exfalso
+      have h0 := bv8_eq_zero_of_zext64
+        (Classical.byContradiction fun hne => by
+          have h1 := bne_iff_ne.mpr hne; rw [hMore] at h1; exact absurd h1 (by decide))
+      exact hnextNe h0
 
 private theorem strspn_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (sPtr aPtr : BitVec 64) (dqS dqA : Dfrac) (s sPad a aPad : List (BitVec 8)) :
@@ -138,350 +496,14 @@ private theorem strspn_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
             exact absurd (List.mem_cons_of_mem a0 (ha10 ▸ List.mem_cons_self)) haNo0
         subst haRestNil
         sym_steps 1
-        have hFast : ∀ (m j : Nat) (hm : j + m = s.length) (rbL : MachineRegs),
-            CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
-            Reaches onExit (pl.atomAddr strspnAtom.id + 0x54#64)
-              (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
-                regsOwn { rbL with
-                  x0 := rb0.x0,
-                  x2 := BitVec.zeroExtend 64 a0,
-                  x3 := rb0.x0 + BitVec.ofNat 64 j,
-                  x30 := rb0.x30,
-                  sp := rb0.sp - 32#64 } ∗
-                ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad) ∗
-                ptsTo (rb0.sp - 32#64) .full (List.replicate 32 0#8) ∗
-                StackBelow (rb0.sp - 32#64) 0 ∗
-                ptsTo rb0.x1 dqA ([a0] ++ [0#8] ++ aPad))
-              fun pc' =>
-                ⌜pc' = rb0.x30⌝ ∗
-                sepExists fun rb' =>
-                  ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-                  regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
-                  ⌜rb'.x0 = BitVec.ofNat 64 (j + bytesSpn (s.drop j) [a0])⌝ ∗
-                  cstrPtsTo rb0.x0 dqS s sPad ∗
-                  cstrPtsTo rb0.x1 dqA [a0] aPad := by
-          intro m
-          induction m with
-          | zero =>
-            intro j hm rbL hcs
-            have hjEq : j = s.length := by omega
-            subst hjEq
-            rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
-              rfl (by rw [hlenS]; omega) readSlice_cstr_zero']
-            sym_steps
-            refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
-              rfl readSlice_cstr_zero'.symm (by sep_perm) ?_
-            sym_branch hNe
-            · sym_steps
-              stack_frame join (rb0.sp - 32#64)
-              sym_stack_free
-              dsimp only [cstrPtsTo]
-              sym_ret
-              · simp only [bytesSpn, Nat.add_zero]; bv_omega
-            · exfalso
-              have hEq : BitVec.truncate 32 0#64 = BitVec.zeroExtend 32 a0 :=
-                Classical.byContradiction fun hne => by
-                  have h := bne_iff_ne.mpr hne; rw [hNe] at h; exact absurd h (by decide)
-              have h0 : BitVec.truncate 32 0#64 = BitVec.zeroExtend 32 (0#8 : BitVec 8) := by decide
-              rw [h0] at hEq
-              exact ha0Ne (bv8_eq_of_zext32_eq hEq).symm
-          | succ m ih =>
-            intro j hm rbL hcs
-            have hjLt : j < s.length := by omega
-            rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
-              rfl (by rw [hlenS]; omega) (readSlice_cstr_at' hjLt)]
-            sym_steps
-            refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
-              rfl (readSlice_cstr_at' hjLt).symm (by sep_perm) ?_
-            sym_branch hNe
-            · have hsjNe : s[j] ≠ a0 := by
-                intro heq; rw [heq, bne_self_eq_false] at hNe; exact absurd hNe (by decide)
-              sym_steps
-              stack_frame join (rb0.sp - 32#64)
-              sym_stack_free
-              dsimp only [cstrPtsTo]
-              sym_ret
-              · rw [bytesSpn_drop_step hjLt, ite_eq_right (by simpa using hsjNe), Nat.add_zero]; bv_omega
-            · have hsjEq : s[j] = a0 := by
-                have hEq : BitVec.zeroExtend 32 s[j] = BitVec.zeroExtend 32 a0 :=
-                  Classical.byContradiction fun hne => by
-                    have h := bne_iff_ne.mpr hne; rw [hNe] at h; exact absurd h (by decide)
-                exact bv8_eq_of_zext32_eq hEq
-              sym_steps 2
-              sym_bind_regs rbN
-              have hnext := ih (j + 1) (by omega) rbN { hcs with sp_eq := rfl }
-              refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post ?_ hnext)
-              intro pc'
-              refine sepConj_mono (Entails.refl _) (sepExists_mono fun rb' =>
-                sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
-                  (sepConj_mono (pure_elim fun hr => pure_intro ?_) (Entails.refl _)))))
-              rw [hr, bytesSpn_drop_step hjLt, ite_eq_left (by simp [hsjEq])]
-              congr 1; omega
+        have hFast := strspn_fast_loop_ok onExit pl dqS dqA s sPad aPad a0 rb0 hsp (by omega) hsLt hsNo0 hsBound haNo0 haBound ha0Ne
         rw [ha0Slice]
         sym_bind_regs rbFast0
         have hF := hFast s.length 0 (by omega) rbFast0 {}
         simp only [BitVec.add_zero, Nat.zero_add, List.drop_zero] at hF
         exact Reaches.mono_pre (by sep_perm) hF
       · -- `aRest ≠ []`: general 256-bit bitset path (`+0x2c`)
-        -- Loop 2 at `+0x6c`: scan `s` from index `j`
-        have hLoop2 : ∀ (bs : List (BitVec 8)) (hbsLen : bs.length = 32)
-            (hInv : ∀ c : BitVec 8, bitsetHas bs c = decide (c ∈ (a0 :: aRest)))
-            (m j : Nat) (hm : j + m = s.length) (rbL : MachineRegs),
-            CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
-            Reaches onExit (pl.atomAddr strspnAtom.id + 0x6c#64)
-              (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
-                regsOwn { rbL with
-                  x0 := rb0.x0,
-                  x3 := rb0.x0 + BitVec.ofNat 64 j,
-                  x4 := rb0.sp - 32#64,
-                  x30 := rb0.x30,
-                  sp := rb0.sp - 32#64 } ∗
-                ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad) ∗
-                ptsTo (rb0.sp - 32#64) .full bs ∗
-                StackBelow (rb0.sp - 32#64) 0 ∗
-                ptsTo rb0.x1 dqA ((a0 :: aRest) ++ [0#8] ++ aPad))
-              fun pc' =>
-                ⌜pc' = rb0.x30⌝ ∗
-                sepExists fun rb' =>
-                  ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-                  regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
-                  ⌜rb'.x0 = BitVec.ofNat 64 (j + bytesSpn (s.drop j) (a0 :: aRest))⌝ ∗
-                  cstrPtsTo rb0.x0 dqS s sPad ∗
-                  cstrPtsTo rb0.x1 dqA (a0 :: aRest) aPad := by
-          intro bs hbsLen hInv m
-          induction m with
-          | zero =>
-            intro j hm rbL hcs
-            have hjEq : j = s.length := by omega
-            subst hjEq
-            rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
-              rfl (by rw [hlenS]; omega) readSlice_cstr_zero']
-            sym_steps
-            refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 s.length)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := s.length) (len := 1) (sliceBs := [0#8])
-              rfl readSlice_cstr_zero'.symm (by sep_perm) ?_
-            stack_frame join (rb0.sp - 32#64)
-            sym_stack_free
-            dsimp only [cstrPtsTo]
-            sym_ret
-            · simp only [bytesSpn, Nat.add_zero]; bv_omega
-          | succ m ih =>
-            intro j hm rbL hcs
-            have hjLt : j < s.length := by omega
-            have hsjNe : s[j] ≠ 0#8 := fun h0 => hsNo0 (h0 ▸ List.getElem_mem hjLt)
-            rw [ptsTo_focus_eq_simplified (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
-              rfl (by rw [hlenS]; omega) (readSlice_cstr_at' hjLt)]
-            sym_steps
-            refine reaches_unfocus_ro' (base := rb0.x0) (addr := rb0.x0 + BitVec.ofNat 64 j)
-              (dq := dqS) (fullBs := s ++ [0#8] ++ sPad) (off := j) (len := 1) (sliceBs := [s[j]])
-              rfl (readSlice_cstr_at' hjLt).symm (by sep_perm) ?_
-            simp only [ubfx_6_2_and_byte']
-            sym_branch hZero
-            · exfalso
-              exact hsjNe (bv8_eq_zero_of_zext64 (beq_iff_eq.mp hZero))
-            · have hwLt : s[j].toNat / 64 < 4 := by have := s[j].isLt; omega
-              let w := s[j].toNat / 64
-              let wVal := word64OfBytesLE bs (8 * w)
-              have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
-                (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
-              rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
-                (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
-                (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
-                (by rw [lsl_shift_addr]) (by omega) hSliceW]
-              sym_steps
-              refine reaches_unfocus_ro' (base := rb0.sp - 32#64)
-                (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
-                (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
-                (by rw [lsl_shift_addr]) hSliceW.symm (by sep_perm) ?_
-              sym_branch hBitOne
-              · -- `tbnz w1, #0, 0x68`: bit is 1 (`s[j] ∈ a0 :: aRest`), advance `j + 1`
-                have hMem : s[j] ∈ (a0 :: aRest) := by
-                  have hbt := hInv s[j]
-                  have hbit : bitsetHas bs s[j] = true := by
-                    unfold bitsetHas
-                    rw [← getLsbD_zero_trunc32_shr]
-                    simpa [wVal, w] using hBitOne
-                  rw [hbit] at hbt
-                  exact of_decide_eq_true hbt.symm
-                sym_steps 1
-                sym_bind_regs rbN
-                have hnext := ih (j + 1) (by omega) rbN { hcs with sp_eq := rfl }
-                refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post ?_ hnext)
-                intro pc'
-                refine sepConj_mono (Entails.refl _) (sepExists_mono fun rb' =>
-                  sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
-                    (sepConj_mono (pure_elim fun hr => pure_intro ?_) (Entails.refl _)))))
-                rw [hr, bytesSpn_drop_step hjLt, ite_eq_left hMem]
-                congr 1; omega
-              · -- bit is 0 (`s[j] ∉ a0 :: aRest`), exit at `+0x84`
-                have hNotMem : s[j] ∉ (a0 :: aRest) := by
-                  intro hmem
-                  have hbt := hInv s[j]
-                  rw [decide_eq_true hmem] at hbt
-                  have hbit : bitsetHas bs s[j] = false := by
-                    unfold bitsetHas
-                    rw [← getLsbD_zero_trunc32_shr]
-                    simpa [wVal, w] using hBitOne
-                  rw [hbit] at hbt; exact absurd hbt (by decide)
-                sym_steps
-                stack_frame join (rb0.sp - 32#64)
-                sym_stack_free
-                dsimp only [cstrPtsTo]
-                sym_ret
-                · rw [bytesSpn_drop_step hjLt, ite_eq_right hNotMem, Nat.add_zero]; bv_omega
-        -- Loop 1 at `+0x2c`: `w2 = (a0 :: aRest)[i] ≠ 0`, `x1 = aPtr + i`, `x7 = 1`, `x4 = sp`
-        have hLoop1 : ∀ (k i : Nat) (hk : i + (k + 1) = (a0 :: aRest).length)
-            (bs : List (BitVec 8)) (hbsLen : bs.length = 32)
-            (hInv : ∀ c : BitVec 8, bitsetHas bs c = decide (c ∈ (a0 :: aRest).take i))
-            (rbL : MachineRegs),
-            CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
-            Reaches onExit (pl.atomAddr strspnAtom.id + 0x2c#64)
-              (CodeAtomLoaded strspnAtom pl ∗ RODataAtomLoaded strspn_rodata_s4Atom pl ∗
-                regsOwn { rbL with
-                  x0 := rb0.x0,
-                  x1 := rb0.x1 + BitVec.ofNat 64 i,
-                  x2 := BitVec.zeroExtend 64 ((a0 :: aRest)[i]'(by omega)),
-                  x4 := rb0.sp - 32#64,
-                  x7 := 1#64,
-                  x30 := rb0.x30,
-                  sp := rb0.sp - 32#64 } ∗
-                ptsTo rb0.x1 dqA ((a0 :: aRest) ++ [0#8] ++ aPad) ∗
-                ptsTo (rb0.sp - 32#64) .full bs ∗
-                StackBelow (rb0.sp - 32#64) 0 ∗
-                ptsTo rb0.x0 dqS (s ++ [0#8] ++ sPad))
-              fun pc' =>
-                ⌜pc' = rb0.x30⌝ ∗
-                sepExists fun rb' =>
-                  ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-                  regsOwn rb' ∗ StackBelow rb0.sp 32 ∗
-                  ⌜rb'.x0 = BitVec.ofNat 64 (bytesSpn s (a0 :: aRest))⌝ ∗
-                  cstrPtsTo rb0.x0 dqS s sPad ∗
-                  cstrPtsTo rb0.x1 dqA (a0 :: aRest) aPad := by
-          intro k
-          induction k with
-          | zero =>
-            intro i hk bs hbsLen hInv rbL hcs
-            have hiLt : i < (a0 :: aRest).length := by omega
-            have hiNext : i + 1 = (a0 :: aRest).length := by omega
-            have hwLt : (a0 :: aRest)[i].toNat / 64 < 4 := by have := (a0 :: aRest)[i].isLt; omega
-            let w := (a0 :: aRest)[i].toNat / 64
-            let wVal := word64OfBytesLE bs (8 * w)
-            have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
-              (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
-            have hSliceEnd : AtomSep.Pure.readSlice ((a0 :: aRest) ++ [0#8] ++ aPad) (i + 1) 1 = [0#8] := by
-              rw [hiNext]; exact readSlice_cstr_zero'
-            sym_steps 2
-            simp only [ubfx_6_2_and_byte']
-            rw [ptsTo_focus_eq_simplified (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
-              (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
-              (sliceBs := [0#8]) rfl (by rw [hlenA]; omega) hSliceEnd]
-            rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
-              (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
-              (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
-              (by rw [lsl_shift_addr]) (by omega) hSliceW]
-            sym_steps 7
-            simp only [toNat_zext64_mod64]
-            rw [BitVec.or_comm (1#64 <<< ((a0 :: aRest)[i].toNat % 64))]
-            have ⟨hbsLen', hInv'⟩ := bitsetHas_update bs hbsLen (a0 :: aRest)[i]
-            have hInvFull : ∀ c : BitVec 8,
-                bitsetHas (AtomSep.Pure.writeSlice bs (8 * w)
-                  (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))) c =
-                  decide (c ∈ (a0 :: aRest)) := by
-              intro c
-              rw [hInv' c, hInv c]
-              have htake : (a0 :: aRest).take (i + 1) = a0 :: aRest := by
-                rw [hiNext, List.take_length]
-              have hmem := mem_take_succ hiLt c
-              rw [htake] at hmem
-              by_cases hceq : c = (a0 :: aRest)[i]
-              · subst hceq
-                have h1 : (a0 :: aRest)[i] ∈ (a0 :: aRest) := hmem.mpr (Or.inl rfl)
-                rw [decide_eq_true h1]; simp
-              · have hne : (c == (a0 :: aRest)[i]) = false := beq_eq_false_iff_ne.mpr hceq
-                rw [hne, Bool.false_or]
-                by_cases hm : c ∈ (a0 :: aRest).take i
-                · have h1 : c ∈ (a0 :: aRest) := hmem.mpr (Or.inr hm)
-                  rw [decide_eq_true hm, decide_eq_true h1]
-                · have h1 : c ∉ (a0 :: aRest) := fun h => (hmem.mp h).elim hceq hm
-                  rw [decide_eq_false hm, decide_eq_false h1]
-            refine reaches_unfocus_ro' (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
-              (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
-              (sliceBs := [0#8]) rfl hSliceEnd.symm (by sep_perm) ?_
-            refine reaches_unfocus_write' (base := rb0.sp - 32#64)
-              (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3)) (dq := .full)
-              (fullBs := bs) (patch := leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))
-              (outBs := AtomSep.Pure.writeSlice bs (8 * w)
-                (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64)))))
-              (off := 8 * w) (len := 8) (by rw [lsl_shift_addr]) (leBytes64_len _) rfl (by sep_perm) ?_
-            sym_bind_regs rb2
-            have h2 := hLoop2 _ hbsLen' hInvFull s.length 0 (by omega) rb2 { hcs with sp_eq := rfl }
-            simp only [BitVec.add_zero, Nat.zero_add, List.drop_zero] at h2
-            exact Reaches.mono_pre (by sep_perm) h2
-          | succ k ih =>
-            intro i hk bs hbsLen hInv rbL hcs
-            have hiLt : i < (a0 :: aRest).length := by omega
-            have hi1Lt : i + 1 < (a0 :: aRest).length := by omega
-            have hnextNe : (a0 :: aRest)[i + 1] ≠ 0#8 := fun h0 => haNo0 (h0 ▸ List.getElem_mem hi1Lt)
-            have hwLt : (a0 :: aRest)[i].toNat / 64 < 4 := by have := (a0 :: aRest)[i].isLt; omega
-            let w := (a0 :: aRest)[i].toNat / 64
-            let wVal := word64OfBytesLE bs (8 * w)
-            have hSliceW : AtomSep.Pure.readSlice bs (8 * w) 8 = leBytes64 wVal :=
-              (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice (by omega)).symm
-            sym_steps 2
-            simp only [ubfx_6_2_and_byte']
-            rw [ptsTo_focus_eq_simplified (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
-              (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
-              (sliceBs := [(a0 :: aRest)[i + 1]]) rfl (by rw [hlenA]; omega) (readSlice_cstr_at' hi1Lt)]
-            rw [ptsTo_focus_eq_simplified (base := rb0.sp - 32#64)
-              (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3))
-              (dq := .full) (fullBs := bs) (off := 8 * w) (len := 8) (sliceBs := leBytes64 wVal)
-              (by rw [lsl_shift_addr]) (by omega) hSliceW]
-            sym_steps 4
-            sym_branch hMore
-            · simp only [toNat_zext64_mod64]
-              rw [BitVec.or_comm (1#64 <<< ((a0 :: aRest)[i].toNat % 64))]
-              have ⟨hbsLen', hInv'⟩ := bitsetHas_update bs hbsLen (a0 :: aRest)[i]
-              have hInvNext : ∀ c : BitVec 8,
-                  bitsetHas (AtomSep.Pure.writeSlice bs (8 * w)
-                    (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))) c =
-                    decide (c ∈ (a0 :: aRest).take (i + 1)) := by
-                intro c
-                rw [hInv' c, hInv c]
-                have hmem := mem_take_succ hiLt c
-                by_cases hceq : c = (a0 :: aRest)[i]
-                · subst hceq
-                  have h1 : (a0 :: aRest)[i] ∈ (a0 :: aRest).take (i + 1) := hmem.mpr (Or.inl rfl)
-                  rw [decide_eq_true h1]; simp
-                · have hne : (c == (a0 :: aRest)[i]) = false := beq_eq_false_iff_ne.mpr hceq
-                  rw [hne, Bool.false_or]
-                  by_cases hm : c ∈ (a0 :: aRest).take i
-                  · have h1 : c ∈ (a0 :: aRest).take (i + 1) := hmem.mpr (Or.inr hm)
-                    rw [decide_eq_true hm, decide_eq_true h1]
-                  · have h1 : c ∉ (a0 :: aRest).take (i + 1) := fun h => (hmem.mp h).elim hceq hm
-                    rw [decide_eq_false hm, decide_eq_false h1]
-              refine reaches_unfocus_ro' (base := rb0.x1) (addr := rb0.x1 + BitVec.ofNat 64 (i + 1))
-                (dq := dqA) (fullBs := (a0 :: aRest) ++ [0#8] ++ aPad) (off := i + 1) (len := 1)
-                (sliceBs := [(a0 :: aRest)[i + 1]]) rfl (readSlice_cstr_at' hi1Lt).symm (by sep_perm) ?_
-              refine reaches_unfocus_write' (base := rb0.sp - 32#64)
-                (addr := rb0.sp - 32#64 + (BitVec.ofNat 64 w <<< 3)) (dq := .full)
-                (fullBs := bs) (patch := leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64))))
-                (outBs := AtomSep.Pure.writeSlice bs (8 * w)
-                  (leBytes64 (wVal ||| (1#64 <<< ((a0 :: aRest)[i].toNat % 64)))))
-                (off := 8 * w) (len := 8) (by rw [lsl_shift_addr]) (leBytes64_len _) rfl (by sep_perm) ?_
-              sym_bind_regs rbN
-              have hnext := ih (i + 1) (by omega) _ hbsLen' hInvNext rbN { hcs with sp_eq := rfl }
-              exact Reaches.mono_pre (by sep_perm) hnext
-            · exfalso
-              have h0 := bv8_eq_zero_of_zext64
-                (Classical.byContradiction fun hne => by
-                  have h1 := bne_iff_ne.mpr hne; rw [hMore] at h1; exact absurd h1 (by decide))
-              exact hnextNe h0
+        have hLoop1 := strspn_loop1_ok onExit pl dqS dqA s sPad aPad a0 aRest rb0 hsp (by omega) hsLt hsNo0 hsBound haNo0 haBound
         have hInv0 : ∀ c : BitVec 8, bitsetHas (List.replicate 32 0#8) c = decide (c ∈ (a0 :: aRest).take 0) := by
           intro c; rw [bitsetHas_zero]; rfl
         rw [ha0Slice]

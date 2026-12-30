@@ -56,8 +56,9 @@ open ProofLib.Arm64.FastExec (
   Arm64PartialFastState FrozenRange GuardedPreserved GuardedStaticMapped
   MaskedPostRel NoSvcInMem PartialReachableGuarded
   agrees_withGuardedStatic fastRunChunkPartial fastRunExactPartial
-  guardedStaticMapped_withGuardedStatic_cons inFrozenRanges maskMem overlapsGuarded
-  overlapsGuarded_false_not_inAddrRange stepReaches_bind stepReaches_mono
+  guardedStaticMapped_withGuardedStatic_cons inFrozenRanges maskMem
+  monStepReachesTrace_bind monStepReachesTrace_mono overlapsGuarded
+  overlapsGuarded_false_not_inAddrRange
 )
 open ProofLib.Arm64.FastExec.Arm64PartialFastState (
   HookMemWrite HookRegWrite ShadowMapsTo
@@ -72,7 +73,8 @@ open LibsignalBinary.Proofs.Protocol.PlacementExtra (
 open LibsignalBinary.Proofs.Protocol.CoreVerify2a (publicKeyVerifySigPure publicKeyVerifySigSym)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
   ElfFullSpecPlaced ElfFullValidElf MkPartialCkpt initPartialStateForElf
-  initPartialStateForElf_sound runPartialChunkLHS runPartialChunkRHS runPartialExactLHS
+  initPartialStateForElf_exclMon initPartialStateForElf_sound loadState_mem_eq_any_cpu
+  runPartialChunkLHS runPartialChunkRHS runPartialExactLHS
 )
 open Symbolic.BugInjection.Proofs.CliExec.StageHookBase (StageHookPost)
 open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
@@ -248,6 +250,7 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
   ps.fs.exclFails.isEmpty &&
   !ps.fpcrPoison &&
   (ps.fs.fpcr == 0#32) &&
+  ps.fs.cpu.sha512Enabled &&
   (ps.fs.pc == entryPc) &&
   (ps.getGprTag Reg.x30 == .conc) &&
   (ps.getGprTag Reg.x2 == .conc) &&
@@ -852,6 +855,17 @@ theorem applySretHook_guardedStatic {ps1 ps2 : Arm64PartialFastState}
     rw [hsret] at happly; injection happly with h; subst h
     exact Arm64PartialFastState.applyHookReturn_guardedStatic ..
 
+theorem applySretHook_exclMon {ps1 ps2 : Arm64PartialFastState}
+    {stackNeed outLen : Nat} {expectedOut : List (BitVec 8)}
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2) :
+    ps2.exclMon = false := by
+  unfold applySretHook at happly
+  cases hsret : resolveRegPtr ps1 Reg.x8 outLen with
+  | none => rw [hsret] at happly; nomatch happly
+  | some _ =>
+    rw [hsret] at happly; injection happly with h; subst h
+    exact Arm64PartialFastState.applyHookReturn_exclMon ..
+
 private theorem checkSretRoIn_sound {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s : State}
     {frozenRanges : List FrozenRange} {stackNeed outLen inLen : Nat}
     {sretRa inRa : ResolvedAddr} {inBs : List (BitVec 8)}
@@ -879,6 +893,7 @@ private theorem checkSretRoIn_sound {ρ : Nat → BitVec 64} {ps1 : Arm64Partial
 
 private theorem partial_sret_hook_base
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {entryPc : BitVec 64} {stackNeed outLen : Nat}
     {sretRa : ResolvedAddr} {expectedOut : List (BitVec 8)}
     (hstack_pos : 0 < stackNeed)
@@ -900,13 +915,13 @@ private theorem partial_sret_hook_base
       ps1.ResolvedAddrValid stackNeed (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) →
       ps1.ResolvedAddrValid outLen sretRa →
       s.fpcr = 0#32 →
-      StepReaches Program.pureMem (fun sf =>
+      MonStepReachesTrace Program.pureMem (fun _ sf _ =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange (sretRa.realEa ρ) outLen a)
           (s.readReg64 Reg.x30) s sf ∧
-        sf.mem.readBytes (sretRa.realEa ρ) outLen = expectedOut) s) :
-    StepReaches Program.pureMem (fun sf =>
+        sf.mem.readBytes (sretRa.realEa ρ) outLen = expectedOut) mon s tr) :
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkSretHookPreCommon at hcomm
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hcomm
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hout_len⟩ := hcomm
@@ -931,8 +946,8 @@ private theorem partial_sret_hook_base
       rw [hag.sp] at ha
       exact resolvedDisjoint_sound hag hstack_v hsret_v hstack_map hsret_map hd_st_sr a ha)
     hstack_map hsret_map hstack_v hsret_v ((hag.fpcr hfpcr_c).trans hfpcr_val)
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨hpost, hrb⟩
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨hpost, hrb⟩
   exact applyHookReturn_singleSret_agrees hag hgm hpost.toMaskedPostRel
     hpost.status_eq hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq hpost.fpcr_eq
     hrunEq hexcl hlr hout_len hstack_v hsret_v hstack_rw_b hsret_rw_b hng_st hng_sr hrb
@@ -940,6 +955,7 @@ private theorem partial_sret_hook_base
 /-- Generic turnkey bridge for 1-input (`x0` → `x8`) single-`sret` hooks. -/
 theorem partial_sret_hook_1
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {entryPc : BitVec 64} {stackNeed in0Len outLen : Nat}
     {frozenRanges : List FrozenRange} {in0Bs expectedOut : List (BitVec 8)}
     (hstack_pos : 0 < stackNeed)
@@ -959,13 +975,13 @@ theorem partial_sret_hook_1
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in0Ptr in0Len a = false) →
       s.fpcr = 0#32 →
-      StepReaches Program.pureMem (fun sf =>
+      MonStepReachesTrace Program.pureMem (fun _ sf _ =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
-        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
-    StepReaches Program.pureMem (fun sf =>
+        sf.mem.readBytes sretPtr outLen = expectedOut) mon s tr) :
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkSretHookPre1 at hpre
   simp only [Bool.and_eq_true, beq_iff_eq] at hpre
   obtain ⟨⟨hcomm, hin0_len⟩, hrest⟩ := hpre
@@ -988,6 +1004,7 @@ theorem partial_sret_hook_1
 /-- Generic turnkey bridge for 2-input (`x0`, `x1` → `x8`) single-`sret` hooks. -/
 theorem partial_sret_hook_2
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {entryPc : BitVec 64} {stackNeed in0Len in1Len outLen : Nat}
     {frozenRanges : List FrozenRange} {in0Bs in1Bs expectedOut : List (BitVec 8)}
     (hstack_pos : 0 < stackNeed)
@@ -1011,13 +1028,13 @@ theorem partial_sret_hook_2
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in1Ptr in1Len a = false) →
       s.fpcr = 0#32 →
-      StepReaches Program.pureMem (fun sf =>
+      MonStepReachesTrace Program.pureMem (fun _ sf _ =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
-        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
-    StepReaches Program.pureMem (fun sf =>
+        sf.mem.readBytes sretPtr outLen = expectedOut) mon s tr) :
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkSretHookPre2 at hpre
   simp only [Bool.and_eq_true, beq_iff_eq] at hpre
   obtain ⟨⟨⟨hcomm, hin0_len⟩, hin1_len⟩, hrest⟩ := hpre
@@ -1048,6 +1065,7 @@ theorem partial_sret_hook_2
 /-- Generic turnkey bridge for 3-input (`x0`, `x1`, `x2` → `x8`) single-`sret` hooks. -/
 theorem partial_sret_hook_3
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {entryPc : BitVec 64} {stackNeed in0Len in1Len in2Len outLen : Nat}
     {frozenRanges : List FrozenRange} {in0Bs in1Bs in2Bs expectedOut : List (BitVec 8)}
     (hstack_pos : 0 < stackNeed)
@@ -1076,13 +1094,13 @@ theorem partial_sret_hook_3
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in2Ptr in2Len a = false) →
       s.fpcr = 0#32 →
-      StepReaches Program.pureMem (fun sf =>
+      MonStepReachesTrace Program.pureMem (fun _ sf _ =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
-        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
-    StepReaches Program.pureMem (fun sf =>
+        sf.mem.readBytes sretPtr outLen = expectedOut) mon s tr) :
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkSretHookPre3 at hpre
   simp only [Bool.and_eq_true, beq_iff_eq] at hpre
   obtain ⟨⟨⟨⟨hcomm, hin0_len⟩, hin1_len⟩, hin2_len⟩, hrest⟩ := hpre
@@ -1122,6 +1140,7 @@ theorem partial_sret_hook_3
 
 theorem partial_hook_x25519_dh
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs pkBs expectedOut : List (BitVec 8)}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -1137,9 +1156,9 @@ theorem partial_hook_x25519_dh
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Curve25519LoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       skPtr pkPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hsk_len hpk_len
       hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd hd_st_sr hd_w_sk hd_w_pk hfpcr => by
@@ -1150,6 +1169,7 @@ theorem partial_hook_x25519_dh
 
 theorem partial_hook_derive_pk
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs expectedOut : List (BitVec 8)}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -1165,9 +1185,9 @@ theorem partial_hook_derive_pk
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl)) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       skPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hsk_len hsk_nw hsret_nw
       hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk hfpcr => by
@@ -1297,6 +1317,7 @@ private theorem verifySig_post_agrees {ρ : Nat → BitVec 64} {ps1 : Arm64Parti
 
 theorem partial_hook_verify_sig
     {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc storageAddr libcAddr auxvPtr : BitVec 64}
     {pkBs msgBs sigBs : List (BitVec 8)}
@@ -1321,15 +1342,15 @@ theorem partial_hook_verify_sig
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> VerifySigLoadedCtx pl) :
     let ps2 := applyVerifySigHook ps1 storageAddr retBool
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧ s.mem.KeepsFrozen sf.mem ∧
-      (sf.mem.read8 storageAddr = 0xff#8 ∨ sf.mem.read8 storageAddr = 1#8)) s := by
+      (sf.mem.read8 storageAddr = 0xff#8 ∨ sf.mem.read8 storageAddr = 1#8)) mon s tr := by
   unfold checkHookPre_verifySig at hpre
   simp only [Bool.and_eq_true] at hpre
   obtain ⟨hscal, hrest⟩ := hpre
   unfold checkVerifySigScalar at hscal; dsimp only at hscal
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hscal
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hsha512_ps⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
     hsp16⟩, hsp_ge⟩, hsp_lim⟩, _⟩, hmsg_lt⟩, hsig_lt⟩, hst_lim⟩, herr_lim⟩, hlibc_lim⟩, hauxv_lim⟩,
     hauxv_nz_b⟩, hhw_b⟩, hst_chk⟩ := hscal
   cases hpk : resolveRegPtr ps1 Reg.x0 32 with
@@ -1403,7 +1424,7 @@ theorem partial_hook_verify_sig
           rw [hag.tpidrEl0, hstorage_eq]
           exact resolvedDisjoint_sound hag hst_v herr_v hst_map herr_map hd_sto_err
             storageAddr ((inRange_one_iff storageAddr storageAddr).mpr rfl)
-        have hreach := hook_verify_sig_stepReaches
+        have hreach := hook_verify_sig_stepReaches (mon := mon) (tr := tr)
           (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
           (pkPtr := pkRa.realEa ρ) (msgPtr := msgRa.realEa ρ)
           (sigPtr := sigRa.realEa ρ) (auxvPtr := auxvPtr)
@@ -1427,9 +1448,10 @@ theorem partial_hook_verify_sig
           (by rw [hlibc_eq]; simpa only [hlibc_len, ResolvedAddr.realEa] using hlibc_disj)
           (by simpa only [hauxv_len, ResolvedAddr.realEa] using hauxv_disj)
           hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+          (hag.cpuFeat.sha512Enabled.trans hsha512_ps)
           (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
-        refine stepReaches_mono ?_ hreach
-        intro sf ⟨hpost, hx0_out, hst_out⟩
+        refine monStepReachesTrace_mono ?_ hreach
+        intro _ sf _ ⟨hpost, hx0_out, hst_out⟩
         rw [hspec] at hx0_out; rw [hstorage_eq] at hst_out
         obtain ⟨hag_f, hgm_f⟩ := verifySig_post_agrees hag hgm hstorage_eq hrunEq hexcl hlr
           hst_lim hstack_v hst_v herr_v hstack_rw_b hst_rw_b herr_rw_b hpost hx0_out
@@ -1446,15 +1468,17 @@ theorem partial_hook_verify_sig
       s.mem.read8 sa = 0xff#8 ∨ s.mem.read8 sa = 1#8
 
 @[expose] def PartialExecInv (s0 : State) (storageAddr? : Option (BitVec 64))
-    (ps : Arm64PartialFastState) (s : State) : Prop :=
+    (ps : Arm64PartialFastState) (mon : Bool) (s : State) : Prop :=
   (∃ ρ : Nat → BitVec 64, ps.Agrees ρ s) ∧
   GuardedStaticMapped ps ∧
   s0.mem.KeepsFrozen s.mem ∧
-  StorageGuardInv storageAddr? ps s
+  StorageGuardInv storageAddr? ps s ∧
+  (ps.exclMon = true → mon = true)
 
 theorem partialExecInv_storage_of_guardedPreserved
     {s0 s1 s2 : State} {ps1 ps2 : Arm64PartialFastState} {storageAddr? : Option (BitVec 64)}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    {mon1 : Bool}
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon1 s1)
     (hgs_eq : ps2.guardedStatic = ps1.guardedStatic)
     (hgp : GuardedPreserved ps1.guardedStatic s1.mem s2.mem) :
     StorageGuardInv storageAddr? ps2 s2 := by
@@ -1464,59 +1488,74 @@ theorem partialExecInv_storage_of_guardedPreserved
     intro hmem; rw [hgs_eq] at hmem
     have hcell := hgp (sa, 1) hmem sa (by simp [inAddrRange])
     have hread : s2.mem.read8 sa = s1.mem.read8 sa := by simp only [Mem.read8, hcell]
-    rw [hread]; exact hinv.2.2.2 hmem
+    rw [hread]; exact hinv.2.2.2.1 hmem
 
-/-- Generic `PartialExecInv` step lifter for any hook preserving `guardedStatic`. -/
+/-- Generic `PartialExecInv` step lifter for any hook preserving `guardedStatic` and clearing
+`exclMon`. -/
 theorem partialExecInv_step_of_guardedPreserved
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    {mon : Bool} {tr : List Effect}
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hgs_eq : ps2.guardedStatic = ps1.guardedStatic)
+    (hexcl : ps2.exclMon = false)
     (hstep : ∀ {ρ : Nat → BitVec 64}, ps1.Agrees ρ s1 → GuardedStaticMapped ps1 →
       s0.mem.KeepsFrozen s1.mem →
-      StepReaches Program.pureMem (fun sf =>
+      MonStepReachesTrace Program.pureMem (fun _ sf _ =>
         ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-        s1.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s1.mem sf.mem) s1) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
-  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ := hinv
-  refine stepReaches_mono ?_ (hstep hag hgm hkf)
-  intro sf ⟨hag', hgm', hkf', hgp⟩
+        s1.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s1.mem sf.mem) mon s1 tr) :
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr := by
+  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst, hle⟩ := hinv
+  refine monStepReachesTrace_mono ?_ (hstep hag hgm hkf)
+  intro _ sf _ ⟨hag', hgm', hkf', hgp⟩
   exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf',
-    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs_eq hgp⟩
+    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst, hle⟩ hgs_eq hgp,
+    fun h => by rw [hexcl] at h; cases h⟩
 
 theorem partialExecInv_init
     {addrs : CliElfAddrs} {elf : ElfImage} {fs : ElfFullSpecPlaced}
-    {pinputs : ProcessInputs} {storageAddr? : Option (BitVec 64)}
+    {pinputs : ProcessInputs} {cpu : Arm64.CpuProfile} {storageAddr? : Option (BitVec 64)}
     {ps0 : Arm64PartialFastState}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinit : initPartialStateForElf fs pinputs = some ps0) :
-    ∃ s0 : State, elf.loadState pinputs = .ok s0 ∧ PartialExecInv s0 storageAddr? ps0 s0 := by
-  obtain ⟨s0, hload, hag, hgs_nil, hgm⟩ := initPartialStateForElf_sound hv hinit
+    (hinit : initPartialStateForElf fs pinputs = some ps0)
+    (hauxv : cpu.AuxvConsistent pinputs.init.auxv := by first | assumption | decide) :
+    ∃ s0 : State, elf.loadState pinputs cpu = .ok s0 ∧ PartialExecInv s0 storageAddr? ps0 false s0 := by
+  obtain ⟨s0, hload, hag, hgs_nil, hgm⟩ := initPartialStateForElf_sound hv hinit hauxv
+  have hmon0 := initPartialStateForElf_exclMon hinit
   have hst : StorageGuardInv storageAddr? ps0 s0 := by
     cases storageAddr? with
     | none => trivial
     | some sa => intro hmem; rw [hgs_nil] at hmem; cases hmem
-  exact ⟨s0, hload, ⟨⟨fun _ => 0#64, hag⟩, hgm, keepsFrozen_refl s0.mem, hst⟩⟩
+  exact ⟨s0, hload, ⟨⟨fun _ => 0#64, hag⟩, hgm, keepsFrozen_refl s0.mem, hst,
+    fun h => by rw [hmon0] at h; cases h⟩⟩
 
 theorem partialExecInv_step_reachableGuarded
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hreach : PartialReachableGuarded ps1 ps2) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
-  obtain ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1⟩ := hinv
-  refine stepReaches_mono ?_ (hreach.run_mapped hag1 hgm1)
-  intro s2 ⟨ρ2, hag2, hkf12, hgs_eq, hgm2, hgp⟩
+    {mon : Bool} {tr : List Effect}
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1) (hreach : PartialReachableGuarded ps1 ps2) :
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr := by
+  obtain ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1, hle1⟩ := hinv
+  refine monStepReachesTrace_mono ?_ (hreach.run_mapped hag1 hle1 hgm1)
+  intro _ s2 _ ⟨hle2, ρ2, hag2, hkf12, hgs_eq, hgm2, hgp⟩
   exact ⟨⟨ρ2, hag2⟩, hgm2, keepsFrozen_trans hkf01 hkf12,
-    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1⟩ hgs_eq hgp⟩
+    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1, hle1⟩ hgs_eq hgp,
+    hle2⟩
 
 theorem partialExecInv_step_fastChunk
-    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState} {k : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hrun : fastRunChunkPartial k ps1 = some ps2) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
+    {mon : Bool} {tr : List Effect} {k : Nat}
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1) (hrun : fastRunChunkPartial k ps1 = some ps2) :
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
   partialExecInv_step_reachableGuarded hinv (PartialReachableGuarded.of_fastRunChunkPartial hrun)
 
 theorem partialExecInv_step_fastExact
-    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState} {n : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hrun : fastRunExactPartial n ps1 = some ps2) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
+    {mon : Bool} {tr : List Effect} {n : Nat}
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1) (hrun : fastRunExactPartial n ps1 = some ps2) :
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
   partialExecInv_step_reachableGuarded hinv (PartialReachableGuarded.of_fastRunExactPartial hrun)
 
 theorem partialExecInv_step_chunk
@@ -1524,28 +1563,33 @@ theorem partialExecInv_step_chunk
     {s0 : State} {storageAddr? : Option (BitVec 64)} {ps0 : Arm64PartialFastState}
     {k : Nat} {src dst : MkPartialCkpt}
     (hinit : initPartialStateForElf fs pinputs = some ps0)
-    (hprev : StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (src ps0)) s0)
+    (hprev : MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+      PartialExecInv s0 storageAddr? (src ps0) mon sf) false s0 [])
     (hchunk : runPartialChunkLHS fs pinputs k src = runPartialChunkRHS fs pinputs dst) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s0 := by
+    MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+      PartialExecInv s0 storageAddr? (dst ps0) mon sf) false s0 [] := by
   unfold runPartialChunkLHS runPartialChunkRHS at hchunk; rw [hinit] at hchunk
-  exact stepReaches_bind hprev fun _ hinv => partialExecInv_step_fastChunk hinv hchunk
+  exact monStepReachesTrace_bind hprev fun _ _ _ hinv => partialExecInv_step_fastChunk hinv hchunk
 
 theorem partialExecInv_step_exact
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {s0 : State} {storageAddr? : Option (BitVec 64)} {ps0 : Arm64PartialFastState}
     {n : Nat} {src dst : MkPartialCkpt}
     (hinit : initPartialStateForElf fs pinputs = some ps0)
-    (hprev : StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (src ps0)) s0)
+    (hprev : MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+      PartialExecInv s0 storageAddr? (src ps0) mon sf) false s0 [])
     (hchunk : runPartialExactLHS fs pinputs n src = runPartialChunkRHS fs pinputs dst) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s0 := by
+    MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+      PartialExecInv s0 storageAddr? (dst ps0) mon sf) false s0 [] := by
   unfold runPartialExactLHS runPartialChunkRHS at hchunk; rw [hinit] at hchunk
-  exact stepReaches_bind hprev fun _ hinv => partialExecInv_step_fastExact hinv hchunk
+  exact monStepReachesTrace_bind hprev fun _ _ _ hinv => partialExecInv_step_fastExact hinv hchunk
 
 theorem partialExecInv_step_dh
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs pkBs expectedOut : List (BitVec 8)}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_dh ps1 entryPc frozenRanges skBs pkBs expectedOut = true)
     (happly : applyDhHook ps1 expectedOut = some ps2)
     (hspec : CryptoGames.RFC7748.x25519 skBs pkBs = expectedOut)
@@ -1559,16 +1603,19 @@ theorem partialExecInv_step_dh
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Curve25519LoadedCtx pl))
     (hpl : Curve25519Placement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_x25519_dh hag hgm hpre happly hspec hentry hfrozen hns hpl hctx
 
 theorem partialExecInv_step_derivePk
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs expectedOut : List (BitVec 8)}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_derivePk ps1 entryPc frozenRanges skBs expectedOut = true)
     (happly : applyDerivePkHook ps1 expectedOut = some ps2)
     (hspec : CryptoGames.RFC7748.x25519Pubkey skBs = expectedOut)
@@ -1582,19 +1629,22 @@ theorem partialExecInv_step_derivePk
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl)))
     (hpl : Curve25519Placement pl) (hplExtra : ProtocolPlacementExtra pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_derive_pk hag hgm hpre happly hspec hentry hfrozen hns hpl hplExtra hctx
 
 theorem partialExecInv_step_verifySig
     {s0 s1 : State} {ps1 ps2 : Arm64PartialFastState}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc storageAddr libcAddr auxvPtr : BitVec 64}
     {pkBs msgBs sigBs : List (BitVec 8)}
     {pairs : List (BitVec 64 × BitVec 64)}
     {retBool needStorageConc : Bool}
-    (hinv : PartialExecInv s0 (some storageAddr) ps1 s1)
+    (hinv : PartialExecInv s0 (some storageAddr) ps1 mon s1)
     (hpre : checkHookPre_verifySig ps1 entryPc storageAddr libcAddr auxvPtr
       frozenRanges pkBs msgBs sigBs pairs needStorageConc = true)
     (happly : applyVerifySigHook ps1 storageAddr retBool = ps2)
@@ -1612,15 +1662,19 @@ theorem partialExecInv_step_verifySig
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> VerifySigLoadedCtx pl))
     (hpl : VerifySigPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 (some storageAddr) ps2) s1 := by
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 (some storageAddr) ps2 mon' sf) mon s1 tr := by
   subst happly
-  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst_in⟩ := hinv
+  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst_in, _⟩ := hinv
   obtain ⟨hfrozen, hns, hctx⟩ := hcarve hkf
-  refine stepReaches_mono ?_
-    (partial_hook_verify_sig hag hgm hpre hpk_len hspec hentry hstorage_eq hlibc_eq
+  refine monStepReachesTrace_mono ?_
+    (partial_hook_verify_sig (mon := mon) (tr := tr) hag hgm hpre hpk_len hspec hentry hstorage_eq hlibc_eq
       (fun _ hmem => hst_in hmem) hfrozen hns hpl hctx)
-  intro sf ⟨hag', hgm', hkf', hst_out⟩
-  exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf', fun _ => hst_out⟩
+  intro _ sf _ ⟨hag', hgm', hkf', hst_out⟩
+  have hexcl : (applyVerifySigHook ps1 storageAddr retBool).exclMon = false := by
+    unfold applyVerifySigHook; exact Arm64PartialFastState.applyHookReturn_exclMon ..
+  exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf', fun _ => hst_out,
+    fun h => by rw [hexcl] at h; cases h⟩
 
 theorem elf_eq_of_elfFullValidElf
     {addrs1 addrs2 : CliElfAddrs} {elf1 elf2 : ElfImage} {fs : ElfFullSpecPlaced}
@@ -1630,11 +1684,12 @@ theorem elf_eq_of_elfFullValidElf
 
 theorem loadMem_eq_of_elfFullValidElf
     {addrs1 addrs2 : CliElfAddrs} {elf1 elf2 : ElfImage} {fs : ElfFullSpecPlaced}
-    {pinputs : ProcessInputs} {s1 : State}
+    {pinputs : ProcessInputs} {cpu1 cpu2 : Arm64.CpuProfile} {s1 : State}
     (hv1 : ElfFullValidElf addrs1 elf1 fs) (hv2 : ElfFullValidElf addrs2 elf2 fs)
-    (hload1 : elf1.loadState pinputs = .ok s1) :
-    ∃ s2 : State, elf2.loadState pinputs = .ok s2 ∧ s2.mem = s1.mem := by
-  have heq := elf_eq_of_elfFullValidElf hv1 hv2; subst heq; exact ⟨s1, hload1, rfl⟩
+    (hload1 : elf1.loadState pinputs cpu1 = .ok s1) :
+    ∃ s2 : State, elf2.loadState pinputs cpu2 = .ok s2 ∧ s2.mem = s1.mem := by
+  have heq := elf_eq_of_elfFullValidElf hv1 hv2; subst heq
+  exact loadState_mem_eq_any_cpu hload1
 
 end Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge
 

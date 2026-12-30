@@ -229,14 +229,14 @@ theorem alu_dit0_vs_dit1_ctTraceEquiv :
   rintro ⟨t, h1, h2⟩
   exact absurd (h1.trans h2.symm) (by decide)
 
-/-- `MSR DIT, #1` executed at `PSTATE.DIT = false` sets `s'.dit = true` and emits no `.nonDit`
-    leakage (`instEffects = []`). -/
-theorem msrDitImm_sets_dit_and_emits_no_nonDit (s : State) :
+/-- `MSR DIT, #1` executed at `PSTATE.DIT = false` on a `FEAT_DIT`-capable CPU (`s.cpu.dit = true`)
+    sets `s'.dit = true` and emits no `.nonDit` leakage (`instEffects = []`). -/
+theorem msrDitImm_sets_dit_and_emits_no_nonDit (s : State) (hdit : s.cpu.dit = true) :
     let inst := Instr.msrDitImm 1#4
     let s' := execInstPure inst (s.setDit false)
     s'.dit = true ∧ instEffects (s.setDit false) s' inst = [] := by
-  refine ⟨by simp [execInstPure, CpuState.advancePC, CpuState.setDit],
-    by simp [instEffects, instEffectsBase, nonDitDataVals, CpuState.setDit]⟩
+  refine ⟨by simp [execInstPure, CpuState.advancePC, CpuState.setDit, hdit],
+    by simp [instEffects, instEffectsBase, nonDitDataVals, CpuState.setDit, hdit]⟩
 
 /-- Conditional branch to the fallthrough address (`CBZ X0, .+4`) still distinguishes taken vs
     not-taken via `Effect.branch` even under `PSTATE.DIT = 1`, while remaining invisible to
@@ -406,7 +406,7 @@ theorem syscallTrace_umask_and_fchdir_events :
     let dirEnt : AsmCore.FdEntry :=
       { ino := AsmCore.rootInodeId, accMode := .rdonly, kind := .localDir }
     let osDir : LinuxOsState :=
-      { fs := { fds := fun k => if k == 3#64 then some dirEnt else none } }
+      { fs := ({} : AsmCore.FsState).setFd 3#64 (some dirEnt) }
     let sFchdir : State := ({ os := osDir } : State).writeReg64 .x8 50#64 |>.writeReg64 .x0 3#64
     let sFchdirBad : State := ({ os := {} } : State).writeReg64 .x8 50#64 |>.writeReg64 .x0 9#64
     let ok (s : State) := s.writeReg64 .x0 0#64
@@ -435,7 +435,7 @@ theorem syscallTrace_socket_events :
     let mkConnState (st : AsmCore.InetSocketState) : State :=
       let fdEnt : AsmCore.FdEntry :=
         { ino := 0, accMode := .rdwr, kind := .socket (.inet .stream st) }
-      let os : LinuxOsState := { fs := { fds := fun k => if k == 3#64 then some fdEnt else none } }
+      let os : LinuxOsState := { fs := ({} : AsmCore.FsState).setFd 3#64 (some fdEnt) }
       ({ mem := memAddr, os := os } : State).writeReg64 .x8 203#64
         |>.writeReg64 .x0 3#64 |>.writeReg64 .x1 addrPtr |>.writeReg64 .x2 16#64
     let sConn := mkConnState .unconnected

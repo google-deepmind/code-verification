@@ -80,11 +80,12 @@ theorem reaches_step_pure {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (Bit
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         ∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) :=
-  Reaches.step_pure hext hpos hle15 hdec heval hdet
+  Reaches.step_pure hext hpos hle15 hdec heval hdet hnoHi32
 
 theorem reaches_step_pure_det {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs}
@@ -98,10 +99,48 @@ theorem reaches_step_pure_det {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List 
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') :=
-  Reaches.step_pure_det hext hpos hle15 hdec heval hdet
+  Reaches.step_pure_det hext hpos hle15 hdec heval hdet hnoHi32
+
+theorem reaches_step_pure_cpu {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)}
+    {inst : Instr} {rb rb' : X86Regs} {c : CpuProfile} {ug : BitVec 16} {uf : RFlagsMask}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
+        cpuOwn c) :=
+  Reaches.step_pure_cpu hext hpos hle15 hdec heval hdet hnoHi32
+
+theorem reaches_step_nondet_hw {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)}
+    {inst : Instr} {rb : X86Regs} {c : CpuProfile} {Ppost : X86Regs → Prop}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (hnondet : inst.isNondetHw = true := by rfl)
+    (hstep : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      (∃ s', X86.NondetHwStep inst bs.length s s') ∧
+      ∀ s', X86.NondetHwStep inst bs.length s s' →
+        s'.rip = nextPc ∧ Ppost (X86Regs.ofState s')) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜Ppost rbFinal⌝ ∗ regsOwn rbFinal) ∗
+        cpuOwn c) :=
+  Reaches.step_nondet_hw hext hpos hle15 hdec hnondet hstep
 
 theorem reaches_step_fault {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb : X86Regs} {msg : String} {post : BitVec 64 → SepProp}
@@ -139,12 +178,14 @@ theorem reaches_step_mem_read_write_uninit {cfg : RunCfg}
       (∀ a, ¬ (a - writeAddr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsToUninit writeAddr bsNew.length)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) :=
-  Reaches.step_mem_read_write_uninit hext hpos hle15 hdec heval hdet
+  Reaches.step_mem_read_write_uninit hext hpos hle15 hdec heval hdet hnoHi32 hnoLdmxcsr
 
 theorem reaches_step_mem_read_write_ptsTo {cfg : RunCfg}
     {pc nextPc readAddr writeAddr : BitVec 64} {bs : List (BitVec 8)}
@@ -172,12 +213,14 @@ theorem reaches_step_mem_read_write_ptsTo {cfg : RunCfg}
       (∀ a, ¬ (a - writeAddr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) :=
-  Reaches.step_mem_read_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet
+  Reaches.step_mem_read_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet hnoHi32 hnoLdmxcsr
 
 /-! ## 2. Sequencing, Disjunction, & Context Combinators -/
 
@@ -276,9 +319,10 @@ theorem step_pure_in_ctx {cfg : RunCfg} {pc nextPc : BitVec 64}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ R) post :=
-  step_code_in_ctx hcode (step_pure hext hpos hle15 hdec heval hdet)
+  step_code_in_ctx hcode (step_pure hext hpos hle15 hdec heval hdet hnoHi32)
     (exists_in_ctx fun rbFinal => pure_in_ctx fun hagree => hcont rbFinal hagree)
 
 /-- Deterministic persistent-code-context rule (`undefGpr = 0`, `undefFlags = .none`). -/
@@ -298,9 +342,84 @@ theorem step_pure_det_in_ctx {cfg : RunCfg} {pc nextPc : BitVec 64}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
     (hcont : Reaches cfg nextPc (ctx ∗ regsOwn rb' ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ R) post :=
-  step_code_in_ctx hcode (step_pure_det hext hpos hle15 hdec heval hdet) hcont
+  step_code_in_ctx hcode (step_pure_det hext hpos hle15 hdec heval hdet hnoHi32) hcont
+
+/-- Persistent-code-context continuation rule for register-only / branching instructions whose
+    evaluation depends on `cpuOwn c` (extracted from persistent `ctx`). -/
+theorem step_pure_cpu_in_ctx {cfg : RunCfg} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {bs : List (BitVec 8)} {inst : Instr} {rb rb' : X86Regs} {c : CpuProfile}
+    {ug : BitVec 16} {uf : RFlagsMask} {post : BitVec 64 → SepProp}
+    (hext : cfg.prog.externAt? pc = none)
+    (hcode : ctx ⊢ codeAt pc bs)
+    (hcpu : ctx ⊢ cpuOwn c)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
+    (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
+      Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ R) post)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
+    Reaches cfg pc (ctx ∗ regsOwn rb ∗ R) post := by
+  have hpre : (ctx ∗ regsOwn rb ∗ R) = ((codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c) ∗ (ctx ∗ R)) := by
+    conv => lhs; rw [extract_pers_eq hcode]
+    conv => lhs; rw [show (codeAt pc bs ∗ ctx) ∗ regsOwn rb ∗ R = ctx ∗ codeAt pc bs ∗ regsOwn rb ∗ R by sep_perm]
+    conv => lhs; rw [extract_pers_eq hcpu]
+    sep_perm
+  rw [hpre]
+  refine trans (frame (ctx ∗ R) (step_pure_cpu hext hpos hle15 hdec heval hdet hnoHi32)) fun pc' => ?_
+  refine mono_pre (by sep_perm : _ ⊢ (⌜pc' = nextPc⌝ ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗ (cpuOwn c ∗ ctx ∗ R)))) ?_
+  refine pure_left fun heq => heq ▸ ?_
+  rw [sepExists_sepConj_left]
+  refine exists_left fun rbFinal => ?_
+  refine mono_pre (by sep_perm : _ ⊢ (⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ (ctx ∗ regsOwn rbFinal ∗ R ∗ cpuOwn c))) ?_
+  refine pure_left fun hag => ?_
+  exact mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _))) (hcont rbFinal hag)
+
+/-- Persistent-code-context continuation rule for enabled hardware-nondeterministic instructions
+    (`CPUID`, `XGETBV`, `RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`) extracting `codeAt` and `cpuOwn c`
+    from persistent `ctx`. -/
+theorem step_nondet_hw_in_ctx {cfg : RunCfg} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {bs : List (BitVec 8)} {inst : Instr} {rb : X86Regs} {c : CpuProfile}
+    {Ppost : X86Regs → Prop} {post : BitVec 64 → SepProp}
+    (hext : cfg.prog.externAt? pc = none)
+    (hcode : ctx ⊢ codeAt pc bs)
+    (hcpu : ctx ⊢ cpuOwn c)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (hnondet : inst.isNondetHw = true := by rfl)
+    (hstep : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      (∃ s', X86.NondetHwStep inst bs.length s s') ∧
+      ∀ s', X86.NondetHwStep inst bs.length s s' →
+        s'.rip = nextPc ∧ Ppost (X86Regs.ofState s'))
+    (hcont : ∀ rbFinal : X86Regs, Ppost rbFinal →
+      Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ R) post) :
+    Reaches cfg pc (ctx ∗ regsOwn rb ∗ R) post := by
+  have hpre : (ctx ∗ regsOwn rb ∗ R) = ((codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c) ∗ (ctx ∗ R)) := by
+    conv => lhs; rw [extract_pers_eq hcode]
+    conv => lhs; rw [show (codeAt pc bs ∗ ctx) ∗ regsOwn rb ∗ R = ctx ∗ codeAt pc bs ∗ regsOwn rb ∗ R by sep_perm]
+    conv => lhs; rw [extract_pers_eq hcpu]
+    sep_perm
+  rw [hpre]
+  refine trans (frame (ctx ∗ R) (step_nondet_hw hext hpos hle15 hdec hnondet hstep)) fun pc' => ?_
+  refine mono_pre (by sep_perm : _ ⊢ (⌜pc' = nextPc⌝ ∗ ((∃ₛ rbFinal : X86Regs, ⌜Ppost rbFinal⌝ ∗ regsOwn rbFinal) ∗ (cpuOwn c ∗ ctx ∗ R)))) ?_
+  refine pure_left fun heq => heq ▸ ?_
+  rw [sepExists_sepConj_left]
+  refine exists_left fun rbFinal => ?_
+  refine mono_pre (by sep_perm : _ ⊢ (⌜Ppost rbFinal⌝ ∗ (ctx ∗ regsOwn rbFinal ∗ R ∗ cpuOwn c))) ?_
+  refine pure_left fun hp => ?_
+  exact mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _))) (hcont rbFinal hp)
 
 /-- Persistent-code-context rule for architecturally faulting instructions (`#DE`, `#GP`). -/
 theorem step_fault_in_ctx {cfg : RunCfg} {pc : BitVec 64}
@@ -345,12 +464,14 @@ theorem step_mem_read_in_ctx {cfg : RunCfg} {pc nextPc addr : BitVec 64}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ ptsTo addr q memBs ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ R) post := by
   have hpre : (ctx ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo addr q memBs) ∗ R) := by sep_perm
   rw [hpre]
-  refine step_code_in_ctx hcode (step_mem_read hext hpos hle15 hdec heval hdet) ?_
+  refine step_code_in_ctx hcode (step_mem_read hext hpos hle15 hdec heval hdet hnoHi32 hnoLdmxcsr) ?_
   have hmid : (ctx ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
       ptsTo addr q memBs) ∗ R) =
       (ctx ∗ (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
@@ -388,12 +509,14 @@ theorem step_mem_write_ptsTo_in_ctx {cfg : RunCfg} {pc nextPc addr : BitVec 64}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ ptsTo addr .full bsNew ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ R) post := by
   have hpre : (ctx ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo addr .full bsOld) ∗ R) := by sep_perm
   rw [hpre]
-  refine step_code_in_ctx hcode (step_mem_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet) ?_
+  refine step_code_in_ctx hcode (step_mem_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet hnoHi32 hnoLdmxcsr) ?_
   have hmid : (ctx ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
       ptsTo addr .full bsNew) ∗ R) =
       (ctx ∗ (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
@@ -428,12 +551,14 @@ theorem step_mem_write_uninit_in_ctx {cfg : RunCfg} {pc nextPc addr : BitVec 64}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ ptsTo addr .full bsNew ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ R) post := by
   have hpre : (ctx ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsToUninit addr bsNew.length) ∗ R) := by sep_perm
   rw [hpre]
-  refine step_code_in_ctx hcode (step_mem_write_uninit hext hpos hle15 hdec heval hdet) ?_
+  refine step_code_in_ctx hcode (step_mem_write_uninit hext hpos hle15 hdec heval hdet hnoHi32 hnoLdmxcsr) ?_
   have hmid : (ctx ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
       ptsTo addr .full bsNew) ∗ R) =
       (ctx ∗ (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
@@ -471,12 +596,14 @@ theorem step_mem_read_write_uninit_in_ctx {cfg : RunCfg}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsToUninit writeAddr bsNew.length ∗ R) post := by
   have hpre : (ctx ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsToUninit writeAddr bsNew.length ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsToUninit writeAddr bsNew.length) ∗ R) := by sep_perm
   rw [hpre]
-  refine step_code_in_ctx hcode (step_mem_read_write_uninit hext hpos hle15 hdec heval hdet) ?_
+  refine step_code_in_ctx hcode (step_mem_read_write_uninit hext hpos hle15 hdec heval hdet hnoHi32 hnoLdmxcsr) ?_
   have hmid : (ctx ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
       ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) ∗ R) =
       (ctx ∗ (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
@@ -517,12 +644,14 @@ theorem step_mem_read_write_ptsTo_in_ctx {cfg : RunCfg}
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
     (hcont : ∀ rbFinal : X86Regs, X86Regs.agreeExcept ug uf rb' rbFinal →
       Reaches cfg nextPc (ctx ∗ regsOwn rbFinal ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew ∗ R) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (ctx ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsOld ∗ R) post := by
   have hpre : (ctx ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsOld ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsOld) ∗ R) := by sep_perm
   rw [hpre]
-  refine step_code_in_ctx hcode (step_mem_read_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet) ?_
+  refine step_code_in_ctx hcode (step_mem_read_write_ptsTo hext hpos hle15 hdec hlenEq heval hdet hnoHi32 hnoLdmxcsr) ?_
   have hmid : (ctx ∗ ((∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
       ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) ∗ R) =
       (ctx ∗ (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗

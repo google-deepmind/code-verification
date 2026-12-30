@@ -14,11 +14,9 @@ public import ProofLib.Arm64.V4.Arm64AtomCps
 public import ProofLib.Arm64.V4.Arm64WpSteps
 public import ProofLib.Arm64.V4.Arm64ErasedSteps
 import ProofLib.Arm64.V4.Arm64AtomSynth
-import ProofLib.Arm64.V4.Arm64AtomCpsSynth
 meta import ProofLib.Arm64.V4.Arm64AtomBridge
 meta import ProofLib.Arm64.V4.Arm64AtomSynth
 meta import ProofLib.Arm64.V4.Arm64AtomCps
-meta import ProofLib.Arm64.V4.Arm64AtomCpsSynth
 
 /-!
 # ProofLib V4 Extended Atom-Bridge & CPS/WP Regression Tests (`Arm64AtomBridgeExtTests`)
@@ -34,8 +32,8 @@ Positive and negative (`#guard_msgs`) regression tests for extended AArch64 V4 i
 5. Indirect call `BLR` (`indCalleesExt`), indirect tail-call `BR` (`Term.tailCallInd`), and fused
    6-instruction `ADRP+ADD+LDRH+ADR+ADD(SXTH #2)+BR` jump table (`jumpTablesExt` → `Term.switch`).
 6. Composable sharded Cert 1 (`checkArm64AtomHeaderFor`, `checkArm64AtomBlocksAux_append_true`,
-   `checkArm64Atom_of_headerFor_and_blocksAux`) and `Arm64AtomCpsSynth` (`synthCpsAtomL2`,
-   `checkCpsAtom_of_header_and_blocks`) with a dual-exit invoke, landing pad, and noreturn call.
+   `checkArm64Atom_of_headerFor_and_blocksAux`) and `Arm64AtomCps`
+   (`checkCpsAtom_of_header_and_blocks`) with a dual-exit invoke, landing pad, and noreturn call.
 7. SP-relative `STP Wt1, Wt2, [sp, #imm]` and `STR Dt, [sp, #imm]` (`checkSpAllocaMemInsn` +
    `synthArm64AtomL2`).
 8. `Arm64WpSteps` `wp_pure_steps` O(1) pure-op reduction with zero residual `getElem?`/`Option.getD`,
@@ -449,7 +447,7 @@ theorem blr_tailBr_jt_check_ok :
     checkArm64Atom jtAtom extCcTable { jtHints with jumpTablesExt := [] } jtL1Fn = false := by
   decide +kernel
 
-/-! ## 6. Composable Sharded Cert 1 & `Arm64AtomCpsSynth` (Invoke + Landing Pad + Noreturn) -/
+/-! ## 6. Composable Sharded Cert 1 & `Arm64AtomCps` (Invoke + Landing Pad + Noreturn) -/
 
 def savedX29Spilled (cc : CallConv Arm64Loc) : PreservedMap Arm64Loc :=
   (allSaved cc).map fun p => if arm64LocEq p.1 Arm64Loc.x29 then (p.1, .spilled (-16) .w64) else p
@@ -463,11 +461,6 @@ def cpsAtom : CodeAtom :=
     relocs :=
       [ { offset := 4,  kind := .call26, target := .sym "widget_may_throw" false, addend := 0 },
         { offset := 16, kind := .call26, target := .sym "widget_resume_unwind" false, addend := 0 } ] }
-
-private def cpsCfg : CpsAtomSynthConfig :=
-  { fnCc := 0, frameSize := 16, maxCalleeStack := 16, chunks := [.saved, .saved]
-    invokes := [{ off := 4, lpOff := 16, sym := 0, target := .sym "widget_may_throw" false, ccId := 0, argLocs := [.x0] }]
-    cpsCalls := [{ off := 16, sym := 1, target := .sym "widget_resume_unwind" false, ccId := 0, argLocs := [.x0] }] }
 
 def cpsHints : CpsAtomHints :=
   { entryOff := 0, entryArgLocs := [.x0], entrySpOff := 0, entrySaved := allSaved cc1In1Out
@@ -493,10 +486,6 @@ def cpsL1Fn : V4Fn :=
       [ { params := [.int .w64], ops := [.call 0 0 [0]], term := .condBr 2 2 [1] 1 [1] },
         { params := [.int .w64], ops := [], term := .ret [0] },
         { params := [.int .w64], ops := [], term := .tailCall 1 0 [0] } ] }
-
-#guard match synthCpsAtomL2 cpsAtom extCcTable cpsCfg with
-  | .ok (h, l1, l2) => h == cpsHints && l1 == cpsL1Fn && l2 == raiseFn .erased cpsL1Fn L2Hints.default
-  | .error _ => false
 
 /-- Composable sharded Cert 1 on `jtAtom`: prove header and two block shards separately, then
     assemble `checkArm64Atom` without monolithic `decide +kernel`. -/

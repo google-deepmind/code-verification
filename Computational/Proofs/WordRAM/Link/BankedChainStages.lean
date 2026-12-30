@@ -55,63 +55,6 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Link.BankedChainStages
 
-local macro "fast_chain_ne" : tactic =>
-  `(tactic| (
-    first
-    | (intro _hEq
-       have _hv := congrArg Fin.val _hEq
-       ram_simp_fin [BankedChainExec.rChain, BankedChainExec.regAdvSaveOut,
-         BankedChainExec.regAdvSaveRet, BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
-         BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
-         BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
-         BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
-         TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
-         TransducerCompose.regHubSaveOut] at _hv
-       first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega)
-    | (exact absurd (by assumption : (_ : Fin _) = (_ : Fin _)) (by
-         intro _hEq
-         have _hv := congrArg Fin.val _hEq
-         ram_simp_fin [BankedChainExec.rChain, BankedChainExec.regAdvSaveOut,
-           BankedChainExec.regAdvSaveRet, BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
-           BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
-           BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
-           BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
-           TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
-           TransducerCompose.regHubSaveOut] at _hv
-         first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega))))
-
-local macro "fast_chain_not_mem" : tactic =>
-  `(tactic| (
-    ram_simp_fin [List.mem_cons, List.not_mem_nil, or_false, Fin.ext_iff,
-      BankedChainExec.rChain, BankedChainExec.regAdvSaveOut, BankedChainExec.regAdvSaveRet,
-      BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
-      BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
-      BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
-      BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
-      TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
-      TransducerCompose.regHubSaveOut]
-    first | decide | (intro _hMem; first | (clear * - _hMem; pm_omega) | pm_omega)))
-
-local macro "fast_chain_upd" : tactic =>
-  `(tactic| (
-    dsimp only [AutoLinkNativeRamExec.straightData, MainSecurity.RAMData.set,
-      MainSecurity.RAMBinOp.eval]
-    repeat (first
-      | rw [AutoLinkNativeTactics.regUpdate_self]
-      | focus (
-          rw [AutoLinkNativeTactics.regUpdate_of_ne]
-          try swap
-          intro _hEq
-          have _hv := congrArg Fin.val _hEq
-          ram_simp_fin [BankedChainExec.rChain, BankedChainExec.regAdvSaveOut,
-            BankedChainExec.regAdvSaveRet, BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
-            BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
-            BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
-            BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
-            TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
-            TransducerCompose.regHubSaveOut] at _hv
-          first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega))))
-
 open Computational.Proofs.WordRAM.Link.AutoLinkNativeTactics (regUpdate_self)
 open Computational.Proofs.WordRAM.Link.AutoLinkNativeRamExec (ramExec_straight
   ramExec_straight_branch_true ramExec_straight_jump ramExec_straight_jump_noMem
@@ -258,6 +201,234 @@ local macro_rules
             OCompAns $sO $aO $β))
 
 /-! ## §1. `< immCapC` (`2 ^ 192`) `relocCallUnit` Instruction-Bit Bound & Phase Support Helpers -/
+
+private theorem fin_ne_of_beq {n : ℕ} {a b : Fin n} (h : (a.val == b.val) = false) : a ≠ b :=
+  fun heq => by subst heq; simp at h
+
+private theorem capReg_ne_sys_fast {r_R r_A : ℕ} (c : Fin 4) {k : ℕ} {hk : k < 22}
+    (h : decide (k < 6 ∨ 10 ≤ k) = true) :
+    capReg (r_R := r_R) (r_A := r_A) c ≠ sysReg k hk := by
+  have hk' : k < 6 ∨ 10 ≤ k := of_decide_eq_true h
+  exact capReg_ne_sys c (by omega) (by omega) (by omega) (by omega)
+
+private theorem fR_stage_ne_stage {r_A : ℕ} {j : Fin 8} {c₁ c₂ : ℕ}
+    {h₁ : 16 + 12 * j.val + c₁ < rChain} {h₂ : 16 + 12 * j.val + c₂ < rChain}
+    (h : (c₁ == c₂) = false) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c₁, h₁⟩) ≠
+      fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c₂, h₂⟩ := by
+  intro heq
+  have hv : 16 + 12 * j.val + c₁ = 16 + 12 * j.val + c₂ := congrArg Fin.val (fR_injective heq)
+  have hc : c₁ = c₂ := Nat.add_left_cancel hv
+  subst hc; simp at h
+
+private theorem fR_low_ne_stage {r_A : ℕ} {k : ℕ} {hk : k < rChain}
+    {j : Fin 8} {c : ℕ} {h₂ : 16 + 12 * j.val + c < rChain}
+    (hlt : decide (k < 16) = true) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨k, hk⟩) ≠
+      fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c, h₂⟩ := by
+  intro heq
+  have hv : k = 16 + 12 * j.val + c := congrArg Fin.val (fR_injective heq)
+  have hk' : k < 16 := of_decide_eq_true hlt
+  omega
+
+private theorem fR_stage_ne_emb {r_A r₀ : ℕ} {hr₀ : r₀ ≤ 256} {j j' : Fin 8} {c : ℕ}
+    {h₁ : 16 + 12 * j.val + c < rChain} {i : Fin r₀}
+    (hc : decide (c < 12) = true) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c, h₁⟩) ≠
+      fR (r_R := rChain) (r_A := r_A) (embStage j' hr₀ i) := by
+  intro heq
+  have hv : 16 + 12 * j.val + c = 128 + 256 * j'.val + i.val := congrArg Fin.val (fR_injective heq)
+  have hc' : c < 12 := of_decide_eq_true hc
+  have hj := j.isLt
+  omega
+
+private theorem fR_low_ne_emb {r_A r₀ : ℕ} {hr₀ : r₀ ≤ 256} {k : ℕ} {hk : k < rChain}
+    {j : Fin 8} {i : Fin r₀}
+    (hlt : decide (k < 128) = true) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨k, hk⟩) ≠
+      fR (r_R := rChain) (r_A := r_A) (embStage j hr₀ i) := by
+  intro heq
+  have hv : k = 128 + 256 * j.val + i.val := congrArg Fin.val (fR_injective heq)
+  have hk' : k < 128 := of_decide_eq_true hlt
+  omega
+
+private theorem not_mem_cons' {α : Type} {x y : α} {ys : List α}
+    (hne : x ≠ y) (h : x ∉ ys) : x ∉ y :: ys := fun hm => by
+  cases hm with | head => exact hne rfl | tail _ hm' => exact h hm'
+
+private theorem forall_mem_nil' {α : Type} {P : α → Prop} : ∀ x ∈ ([] : List α), P x :=
+  fun _ h => nomatch h
+
+private theorem forall_mem_cons' {α : Type} {P : α → Prop} {y : α} {ys : List α}
+    (hy : P y) (hys : ∀ x ∈ ys, P x) : ∀ x ∈ y :: ys, P x := fun _ hx => by
+  cases hx with | head => exact hy | tail _ h => exact hys _ h
+
+private theorem progAt_split_known {r : ℕ} {p a b : RAMProgram r} {base n : ℕ}
+    (h : ProgAt p base (a ++ b)) (hlen : a.length = n) :
+    ProgAt p base a ∧ ProgAt p (base + n) b := by
+  obtain ⟨h1, h2⟩ := ProgAt.split_append h
+  exact ⟨h1, hlen ▸ h2⟩
+
+private theorem len_append_step {α : Type} {a b : List α} {la lb : ℕ}
+    (ha : a.length = la) (hb : b.length = lb) :
+    (a ++ b).length = la + lb := by
+  rw [List.length_append, ha, hb]
+
+private theorem sum_map_append_le' {α : Type} {f : α → ℕ} {a b : List α} {ba bb : ℕ}
+    (ha : (a.map f).sum ≤ ba) (hb : (b.map f).sum ≤ bb) :
+    ((a ++ b).map f).sum ≤ ba + bb := by
+  rw [List.map_append, List.sum_append]; exact Nat.add_le_add ha hb
+
+private theorem add_lt_of_add_add_lt {a b c d : ℕ} (h : a + (b + c) < d) : a + b < d :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right b c) a) h
+
+private theorem add_add_lt_of_add_lt {a b c d : ℕ} (h : a + (b + c) < d) : a + b + c < d := by
+  rwa [Nat.add_assoc]
+
+private theorem add_add_lt_of_le {a b c d : ℕ} (h : a + b + c < d) : a + b < d :=
+  Nat.lt_of_le_of_lt (Nat.le_add_right (a + b) c) h
+
+private theorem le_trans_add {a b c : ℕ} (h : a ≤ b) : a ≤ b + c :=
+  Nat.le_trans h (Nat.le_add_right b c)
+
+private theorem sysReg_ne_sys_fast {r_R r_A : ℕ} {k₁ k₂ : ℕ} {h₁ : k₁ < 22} {h₂ : k₂ < 22}
+    (h : (k₁ == k₂) = false) :
+    sysReg (r_R := r_R) (r_A := r_A) k₁ h₁ ≠ sysReg (r_R := r_R) (r_A := r_A) k₂ h₂ :=
+  sysReg_ne (fun heq => by subst heq; simp at h)
+
+private theorem capReg_ne_cap_fast {r_R r_A : ℕ} {c₁ c₂ : Fin 4}
+    (h : (c₁.val == c₂.val) = false) :
+    capReg (r_R := r_R) (r_A := r_A) c₁ ≠ capReg (r_R := r_R) (r_A := r_A) c₂ := fun heq => by
+  have hv : (capReg (r_R := r_R) (r_A := r_A) c₁).val = (capReg (r_R := r_R) (r_A := r_A) c₂).val :=
+    congrArg Fin.val heq
+  rw [AutoLinkNativeTactics.capReg_val, AutoLinkNativeTactics.capReg_val] at hv
+  have hc : c₁.val = c₂.val := Nat.add_left_cancel hv
+  rw [hc] at h; simp at h
+
+private theorem fR_low_ne_low {r_A : ℕ} {k₁ k₂ : ℕ} {h₁ : k₁ < rChain} {h₂ : k₂ < rChain}
+    (h : (k₁ == k₂) = false) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨k₁, h₁⟩) ≠ fR (r_R := rChain) (r_A := r_A) ⟨k₂, h₂⟩ := by
+  intro heq
+  have hv : k₁ = k₂ := congrArg Fin.val (fR_injective heq)
+  subst hv; simp at h
+
+private theorem lt_of_off_add_le {base a b c d cap : ℕ}
+    (h1 : a ≤ b) (h2 : c ≤ d) (h : base + b + d < cap) : base + a + c < cap :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left h1 base) h2) h
+
+private theorem fR_ne_sysReg {r_R r_A : ℕ} (i : Fin r_R) (k : ℕ) (hk : k < 22) :
+    fR (r_R := r_R) (r_A := r_A) i ≠ sysReg k hk := (sysReg_ne_fR k hk i).symm
+private theorem fR_ne_capReg {r_R r_A : ℕ} (i : Fin r_R) (c : Fin 4) :
+    fR (r_R := r_R) (r_A := r_A) i ≠ capReg c := (capReg_ne_fR c i).symm
+private theorem sys_ne_capReg_fast {r_R r_A : ℕ} {k : ℕ} {hk : k < 22} (c : Fin 4)
+    (h : decide (k < 6 ∨ 10 ≤ k) = true) :
+    sysReg (r_R := r_R) (r_A := r_A) k hk ≠ capReg c := (capReg_ne_sys_fast c h).symm
+private theorem fR_stage_ne_low {r_A : ℕ} {j : Fin 8} {c : ℕ}
+    {h₂ : 16 + 12 * j.val + c < rChain} {k : ℕ} {hk : k < rChain}
+    (hlt : decide (k < 16) = true) :
+    (fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c, h₂⟩) ≠ fR ⟨k, hk⟩ :=
+  (fR_low_ne_stage hlt).symm
+private theorem fR_emb_ne_stage {r_A r₀ : ℕ} {hr₀ : r₀ ≤ 256} {j' j : Fin 8} {i : Fin r₀} {c : ℕ}
+    {h₁ : 16 + 12 * j.val + c < rChain} (hc : decide (c < 12) = true) :
+    (fR (r_R := rChain) (r_A := r_A) (embStage j' hr₀ i)) ≠ fR ⟨16 + 12 * j.val + c, h₁⟩ :=
+  (fR_stage_ne_emb hc).symm
+private theorem fR_emb_ne_low {r_A r₀ : ℕ} {hr₀ : r₀ ≤ 256} {j : Fin 8} {i : Fin r₀}
+    {k : ℕ} {hk : k < rChain} (hlt : decide (k < 128) = true) :
+    (fR (r_R := rChain) (r_A := r_A) (embStage j hr₀ i)) ≠ fR ⟨k, hk⟩ :=
+  (fR_low_ne_emb hlt).symm
+private theorem fA_ne_sysReg {r_R r_A : ℕ} (i : Fin r_A) (k : ℕ) (hk : k < 22) :
+    fA (r_R := r_R) (r_A := r_A) i ≠ sysReg k hk := (sysReg_ne_fA k hk i).symm
+private theorem fA_ne_fR {r_R r_A : ℕ} (j : Fin r_A) (i : Fin r_R) :
+    fA (r_R := r_R) (r_A := r_A) j ≠ fR i := (fR_ne_fA i j).symm
+
+local macro "fast_chain_ne_atom" : tactic =>
+  `(tactic| (
+    first
+    | (with_reducible apply sysReg_ne_fR)
+    | (with_reducible apply fR_ne_sysReg)
+    | ((with_reducible apply sysReg_ne_sys_fast); rfl)
+    | (with_reducible apply capReg_ne_fR)
+    | (with_reducible apply fR_ne_capReg)
+    | ((with_reducible apply capReg_ne_sys_fast); rfl)
+    | ((with_reducible apply sys_ne_capReg_fast); rfl)
+    | ((with_reducible apply fR_stage_ne_stage); rfl)
+    | ((with_reducible apply fR_low_ne_low); rfl)
+    | ((with_reducible apply fR_low_ne_stage); rfl)
+    | ((with_reducible apply fR_stage_ne_low); rfl)
+    | ((with_reducible apply fR_stage_ne_emb); rfl)
+    | ((with_reducible apply fR_emb_ne_stage); rfl)
+    | ((with_reducible apply fR_low_ne_emb); rfl)
+    | ((with_reducible apply fR_emb_ne_low); rfl)
+    | (with_reducible apply sysReg_ne_fA)
+    | (with_reducible apply fA_ne_sysReg)
+    | (with_reducible apply fR_ne_fA)
+    | (with_reducible apply fA_ne_fR)
+    | ((with_reducible apply capReg_ne_cap_fast); rfl)
+    | (intro _hEq
+       have _hv := congrArg Fin.val _hEq
+       dsimp only [Fin.val_mk, sysReg, fR, fA, linkRegs,
+         regZero, regOne, regW, regBank, regBankSz, regAPtr, regALen, regAOut,
+         regOutPtr, regOutLen, regStage, regSrcB, regCur, regPaused, regRetIdx,
+         regTmp1, regTmp2, regTmp3, regCap0, regCap1, regCap2, regCap3,
+         BankedChainExec.rChain, BankedChainExec.regAdvSaveOut,
+         BankedChainExec.regAdvSaveRet, BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
+         BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
+         BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
+         BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
+         TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
+         TransducerCompose.regHubSaveOut] at _hv
+       try rw [AutoLinkNativeTactics.capReg_val] at _hv
+       first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega)))
+
+local macro "fast_chain_ne_core" : tactic =>
+  `(tactic| (
+    try dsimp only [BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
+      BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
+      BankedChainExec.sSaveQLen, BankedChainExec.sBit,
+      BankedChainExec.regAdvSaveOut, BankedChainExec.regAdvSaveRet,
+      BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
+      TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
+      TransducerCompose.regHubSaveOut]
+    fast_chain_ne_atom))
+
+local macro "fast_chain_ne" : tactic =>
+  `(tactic| (
+    first
+    | fast_chain_ne_core
+    | (exact absurd (by assumption : (_ : Fin _) = (_ : Fin _)) (by fast_chain_ne_core))))
+
+local macro "fast_chain_not_mem" : tactic =>
+  `(tactic| (
+    first
+    | (try dsimp only [BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
+         BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
+         BankedChainExec.sSaveQLen, BankedChainExec.sBit,
+         BankedChainExec.regAdvSaveOut, BankedChainExec.regAdvSaveRet,
+         BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
+         TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
+         TransducerCompose.regHubSaveOut]
+       repeat (apply not_mem_cons'; · fast_chain_ne_atom)
+       exact List.not_mem_nil)
+    | (ram_simp_fin [List.mem_cons, List.not_mem_nil, or_false, Fin.ext_iff,
+        BankedChainExec.rChain, BankedChainExec.regAdvSaveOut, BankedChainExec.regAdvSaveRet,
+        BankedChainExec.regAdvSaveQLen, BankedChainExec.regChainInLen,
+        BankedChainExec.sFuel1, BankedChainExec.sFuel2, BankedChainExec.sMode,
+        BankedChainExec.sSaveOut, BankedChainExec.sSaveRet, BankedChainExec.sSavePh,
+        BankedChainExec.sSaveQLen, BankedChainExec.sBit, BankedChainExec.embStage,
+        TransducerCompose.regHubCaller, TransducerCompose.regHubWrap,
+        TransducerCompose.regHubSaveOut]
+       first | decide | (intro _hMem; first | (clear * - _hMem; pm_omega) | pm_omega))))
+
+local macro "fast_chain_upd" : tactic =>
+  `(tactic| (
+    dsimp only [AutoLinkNativeRamExec.straightData, MainSecurity.RAMData.set,
+      MainSecurity.RAMBinOp.eval]
+    repeat (first
+      | rw [AutoLinkNativeTactics.regUpdate_self]
+      | focus (
+          rw [AutoLinkNativeTactics.regUpdate_of_ne]
+          try swap
+          fast_chain_ne_core))))
 
 section RelocBitsAndPhaseSupport
 
@@ -779,18 +950,24 @@ private theorem frame_list_subset {α : Type} {rg : α} {xs ys : List α}
 private theorem mul_div_le_of_le {a w n : ℕ} (ha : a ≤ w) : a * (n / w) ≤ n :=
   le_trans (by bound_solve) (Nat.mul_div_le n w)
 
+private theorem disj_sys1 {r_A : ℕ} {a x : CReg r_A}
+    (ha : a.val ∈ ([4, 5, 10, 11, 12, 13, 14, 15] : List ℕ))
+    (hx : x ∈ ([regZero, regOne, regW, regCur, regSrcB, regTmp1, regTmp2, regTmp3] : List (CReg r_A))) :
+    a ≠ x := by
+  intro h; subst h
+  have hMap : a.val ∈ ([regZero, regOne, regW, regCur, regSrcB, regTmp1, regTmp2, regTmp3] :
+      List (CReg r_A)).map Fin.val := List.mem_map_of_mem hx
+  have hDisj : ∀ n ∈ ([4, 5, 10, 11, 12, 13, 14, 15] : List ℕ),
+      n ∉ ([0, 1, 2, 19, 20, 16, 17, 18] : List ℕ) := by decide
+  exact hDisj a.val ha hMap
+
 private theorem disj_sys3 {r_A : ℕ} {a b c : CReg r_A}
     (ha : a.val ∈ ([4, 5, 10, 11, 12, 13, 14, 15] : List ℕ))
     (hb : b.val ∈ ([4, 5, 10, 11, 12, 13, 14, 15] : List ℕ))
     (hc : c.val ∈ ([4, 5, 10, 11, 12, 13, 14, 15] : List ℕ)) :
     ∀ x ∈ ([regZero, regOne, regW, regCur, regSrcB, regTmp1, regTmp2, regTmp3] : List (CReg r_A)),
-      a ≠ x ∧ b ≠ x ∧ c ≠ x := by
-  intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at ha hb hc hx
-  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    refine ⟨?_, ?_, ?_⟩ <;>
-      (intro h; have := congrArg Fin.val h
-       dsimp [regZero, regOne, regW, regCur, regSrcB, regTmp1, regTmp2, regTmp3, sysReg] at this
-       pm_omega)
+      a ≠ x ∧ b ≠ x ∧ c ≠ x :=
+  fun _ hx => ⟨disj_sys1 ha hx, disj_sys1 hb hx, disj_sys1 hc hx⟩
 
 private theorem streamAppendRegs_of_disj {r_A : ℕ} (rSrc rLen rDst : CReg r_A)
     (hDisjSys : ∀ x ∈ ([regZero, regOne, regW, regCur, regSrcB, regTmp1, regTmp2, regTmp3] :
@@ -1801,32 +1978,60 @@ private theorem isSavedBelow_not_mem_work {r_A depth : ℕ}
   · exact isSavedBelow_ne_sys hB (k := rg.val) hLt (Fin.ext rfl)
   · exact isSavedBelow_ne_high_fR hB i h1 (by pm_omega) rfl
 
+private theorem savedA_work_sys {r_A k : ℕ} {hk : k < 22}
+    (h : decide (3 ≤ k ∧ k < 22 ∧ (k < 6 ∨ 10 ≤ k)) = true) :
+    (3 ≤ (sysReg (r_R := rChain) (r_A := r_A) k hk).val ∧
+     (sysReg (r_R := rChain) (r_A := r_A) k hk).val < 22 ∧
+     ((sysReg (r_R := rChain) (r_A := r_A) k hk).val < 6 ∨
+      10 ≤ (sysReg (r_R := rChain) (r_A := r_A) k hk).val)) :=
+  of_decide_eq_true h
+
+private theorem savedA_work_stage {r_A : ℕ} {j : Fin 8} {c : ℕ} {h₁ : 16 + 12 * j.val + c < rChain}
+    (hc : decide (c < 12) = true) :
+    ∃ i : Fin rChain, (fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c, h₁⟩) = fR i ∧
+      i.val < 16 + 12 * (j.val + 1) := by
+  have hc' : c < 12 := of_decide_eq_true hc
+  exact ⟨⟨16 + 12 * j.val + c, h₁⟩, rfl, by dsimp only; omega⟩
+
+private theorem savedA_work_low {r_A depth : ℕ} {k : ℕ} {hk : k < rChain}
+    (hlt : decide (k < 16) = true) :
+    ∃ i : Fin rChain, (fR (r_R := rChain) (r_A := r_A) ⟨k, hk⟩) = fR i ∧ i.val < 16 + 12 * depth := by
+  have hk' : k < 16 := of_decide_eq_true hlt
+  exact ⟨⟨k, hk⟩, rfl, by dsimp only; omega⟩
+
+private theorem savedB_work_sys {r_A k : ℕ} {hk : k < 22} :
+    (sysReg (r_R := rChain) (r_A := r_A) k hk).val < 22 := hk
+
+private theorem savedB_work_stage {r_A : ℕ} {j : Fin 8} {c : ℕ} {h₁ : 16 + 12 * j.val + c < rChain}
+    (hc : decide (c < 12) = true) :
+    ∃ i : Fin rChain, (fR (r_R := rChain) (r_A := r_A) ⟨16 + 12 * j.val + c, h₁⟩) = fR i ∧
+      16 + 12 * j.val ≤ i.val ∧ i.val < 16 + 12 * 8 := by
+  have hc' : c < 12 := of_decide_eq_true hc
+  have hj := j.isLt
+  exact ⟨⟨16 + 12 * j.val + c, h₁⟩, rfl, by dsimp only; omega, by dsimp only; omega⟩
+
 local macro "savedA_not_mem" hS:term : tactic =>
   `(tactic| (
     refine isSavedAbove_not_mem_work $hS ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    repeat' refine And.intro ?_ ?_
-    all_goals first
-      | (left; simp only [sysReg, regBank, regBankSz, regAPtr, regALen, regAOut, regOutPtr,
-          regOutLen, regStage, regSrcB, regCur, regPaused, regRetIdx, regTmp1, regTmp2, regTmp3,
-          Fin.val_mk]; decide)
-      | (right
-         (try dsimp only [sSaveOut, sSaveRet, sSaveQLen, sSavePh, sFuel1, sFuel2, sMode, sBit, sBank,
-           regHubCaller])
-         refine ⟨_, rfl, ?_⟩; dsimp only [Fin.val_mk]; first | decide | pm_omega)))
+    try dsimp only [sSaveOut, sSaveRet, sSaveQLen, sSavePh, sFuel1, sFuel2, sMode, sBit, sBank,
+      regHubCaller, regHubWrap, regHubSaveOut, regAdvSaveOut, regAdvSaveRet, regAdvSaveQLen, regChainInLen]
+    repeat (apply forall_mem_cons'; · first
+      | ((with_reducible apply Or.inl; with_reducible apply savedA_work_sys); rfl)
+      | ((with_reducible apply Or.inr; with_reducible apply savedA_work_stage); rfl)
+      | ((with_reducible apply Or.inr; with_reducible apply savedA_work_low); rfl)
+      | (right; refine ⟨_, rfl, ?_⟩; dsimp only [Fin.val_mk]; first | decide | pm_omega))
+    exact forall_mem_nil'))
 
 local macro "savedB_not_mem" hB:term : tactic =>
   `(tactic| (
     refine isSavedBelow_not_mem_work $hB ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    repeat' refine And.intro ?_ ?_
-    all_goals first
-      | (left; simp only [sysReg, regBank, regBankSz, regAPtr, regALen, regAOut, regOutPtr,
-          regOutLen, regStage, regSrcB, regCur, regPaused, regRetIdx, regTmp1, regTmp2, regTmp3,
-          Fin.val_mk]; decide)
-      | (right
-         (try dsimp only [sSaveOut, sSaveRet, sSaveQLen, sSavePh, sFuel1, sFuel2, sMode, sBit, sBank])
-         refine ⟨_, rfl, ?_, ?_⟩ <;> (dsimp only [Fin.val_mk]; first | decide | pm_omega))))
+    try dsimp only [sSaveOut, sSaveRet, sSaveQLen, sSavePh, sFuel1, sFuel2, sMode, sBit, sBank,
+      regHubCaller, regHubWrap, regHubSaveOut, regAdvSaveOut, regAdvSaveRet, regAdvSaveQLen, regChainInLen]
+    repeat (apply forall_mem_cons'; · first
+      | (with_reducible exact Or.inl savedB_work_sys)
+      | ((with_reducible apply Or.inr; with_reducible apply savedB_work_stage); rfl)
+      | (right; refine ⟨_, rfl, ?_, ?_⟩ <;> (dsimp only [Fin.val_mk]; first | decide | pm_omega)))
+    exact forall_mem_nil'))
 
 private theorem isSavedMemBelow_not_slot {w slotWords depth s a : ℕ}
     (hDepth : depth ≤ 8) (hs : 3 + 3 * depth ≤ s) (h : IsSavedMemBelow w slotWords depth a) :
@@ -4315,7 +4520,7 @@ theorem step1MkCode_instrBits {r_A w slotWords : ℕ} (j : Fin 8) (G_geom : Bank
         11500 * (R.initP.length + R.handleP.length + R.finishP.length) +
         500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000 := by
   have hj8 := j.isLt; have hBankEnd := stageBank_end_lt_immCap G_geom j
-  have hBank : stageBank w j < immCapC := by pm_omega
+  have hBank : stageBank w j < immCapC := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hBankEnd
   have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsBk : RegSmall (sBank (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
@@ -4329,47 +4534,98 @@ theorem step1MkCode_instrBits {r_A w slotWords : ℕ} (j : Fin 8) (G_geom : Bank
   let uFin := stageUnitLen2 r_A j hr₀ R.finishP; let initRouterOff := finUnitOff + uFin
   let handleRouterOff := initRouterOff + 6; let finRouterOff := handleRouterOff + 6
   let rawBridgeOff := finRouterOff + 6
-  dsimp only [step1CodeLen, step1RawBridgeOff] at hEnd
-  have hSub := hSubBits basePC (basePC + handleEntryOff) (basePC + childHaltOff) midPrimPC faultPC (by pm_omega) (by pm_omega) (by pm_omega) hMid hFlt
+  have lt_top : basePC + rawBridgeOff + 168 < immCapC := by
+    have hEq : basePC + step1CodeLen r_A j R hr₀ subCodeLen w inMode paMode + 10 =
+        basePC + rawBridgeOff + 168 := by
+      dsimp only [step1CodeLen, step1RawBridgeOff, rawBridgeOff, finRouterOff, handleRouterOff,
+        initRouterOff, uFin, finUnitOff, loadFinOff, fuelZeroOff, childHaltOff, uHandle,
+        handleUnitOff, handleEntryOff, passAOff, uInit, initUnitOff, entryOff]
+      rw [← Nat.add_assoc, Nat.add_assoc]
+    rwa [hEq] at hEnd
+  have lt_rawBr : basePC + rawBridgeOff < immCapC := add_add_lt_of_le lt_top
+  have lt_finRt : basePC + finRouterOff < immCapC := add_lt_of_add_add_lt lt_rawBr
+  have lt_hRt : basePC + handleRouterOff < immCapC := add_lt_of_add_add_lt lt_finRt
+  have lt_iRt : basePC + initRouterOff < immCapC := add_lt_of_add_add_lt lt_hRt
+  have lt_finU : basePC + finUnitOff + uFin < immCapC := add_add_lt_of_add_lt lt_iRt
+  have lt_loadFin : basePC + loadFinOff < immCapC := add_lt_of_add_add_lt (add_add_lt_of_le lt_finU)
+  have lt_fz : basePC + fuelZeroOff < immCapC := add_lt_of_add_add_lt lt_loadFin
+  have lt_chEnd : basePC + childHaltOff + 6 < immCapC := add_add_lt_of_add_lt lt_fz
+  have lt_ch : basePC + childHaltOff < immCapC := add_add_lt_of_le lt_chEnd
+  have lt_hU : basePC + handleUnitOff + uHandle < immCapC := add_add_lt_of_add_lt lt_ch
+  have lt_hE41 : basePC + handleEntryOff + 41 < immCapC := add_add_lt_of_add_lt (add_add_lt_of_le lt_hU)
+  have lt_hE : basePC + handleEntryOff < immCapC := add_add_lt_of_le lt_hE41
+  have lt_paEnd : basePC + passAOff + passAInCodeLen paMode < immCapC :=
+    add_add_lt_of_add_lt (add_lt_of_add_add_lt lt_hE)
+  have lt_pa : basePC + passAOff < immCapC := add_add_lt_of_le lt_paEnd
+  have lt_iU : basePC + initUnitOff + uInit < immCapC := add_add_lt_of_add_lt lt_pa
+  have hHE_le : handleEntryOff ≤ rawBridgeOff :=
+    le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add
+      (le_trans_add (le_trans_add (Nat.le_add_right handleEntryOff 41))))))))
+  have hPA_le : passAOff ≤ rawBridgeOff := le_trans (le_trans_add (Nat.le_add_right passAOff _)) hHE_le
+  have hInit_le : initUnitOff ≤ rawBridgeOff := le_trans (Nat.le_add_right initUnitOff uInit) hPA_le
+  have hSub_le : subCodeLen ≤ rawBridgeOff :=
+    le_trans (le_trans_add (Nat.le_add_right subCodeLen 2)) hInit_le
+  have lt_subEnd10 : basePC + subCodeLen + 10 < immCapC :=
+    lt_of_off_add_le hSub_le (by decide) lt_top
+  have lt_subEntry : basePC + subEntryOff < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hSubEntry basePC) (add_add_lt_of_le lt_subEnd10)
+  have lt_subQRet : basePC + subQRetOff < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hSubQRet basePC) (add_add_lt_of_le lt_subEnd10)
+  have hSub := hSubBits basePC (basePC + handleEntryOff) (basePC + childHaltOff) midPrimPC faultPC
+    lt_subEnd10 lt_hE lt_ch hMid hFlt
   have hG1 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel, .const (sBank j) (stageBank w j) ])
     (by simp [ProgSmallC, InstrSmallC, rsF1, rsBk, hQFSmall, hBank])
     (stageInCode_progSmallC (r_A := r_A) (depth := j.val) (bankBase := stageBank w j)
-      (basePC := basePC + entryOff + 2) G_geom (by pm_omega) inMode hBankEnd (by rw [stageInCode_length]; pm_omega) (by cases inMode <;> exact hInSmall)))
-  have hUInit := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.initP (unitPC := basePC + initUnitOff) (callPC := basePC + initRouterOff) (exitPC := basePC + passAOff) (faultPC := faultPC) (by pm_omega) (by pm_omega) (by pm_omega) hFlt
+      (basePC := basePC + entryOff + 2) G_geom (Nat.le_of_lt hj8) inMode hBankEnd
+      (by
+        rw [stageInCode_length, Nat.add_assoc basePC entryOff 2, Nat.add_assoc basePC (entryOff + 2) _]
+        exact lt_of_off_add_le hInit_le (by decide) lt_top)
+      (by cases inMode <;> exact hInSmall)))
+  have hUInit := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.initP
+    (unitPC := basePC + initUnitOff) (callPC := basePC + initRouterOff) (exitPC := basePC + passAOff)
+    (faultPC := faultPC) lt_iU lt_iRt lt_pa hFlt
   have hG2 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (by pm_omega) paMode (basePC := basePC + passAOff) (by pm_omega))
-    (p₂ := [.jump (basePC + subEntryOff)]) (by simp [ProgSmallC, InstrSmallC, show basePC + subEntryOff < immCapC by pm_omega]))
+    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (Nat.le_of_lt hj8) paMode
+      (basePC := basePC + passAOff) (lt_of_off_add_le hPA_le (by decide) lt_top))
+    (p₂ := [.jump (basePC + subEntryOff)]) (by simp [ProgSmallC, InstrSmallC, lt_subEntry]))
   have hG3 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [ .branch (.eq (sFuel1 (r_A := r_A) j) regZero) (basePC + fuelZeroOff), .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (by simp [ProgSmallC, InstrSmallC, rsF1, regSmall_sys, show basePC + fuelZeroOff < immCapC by pm_omega])
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 2) G_geom (by pm_omega)))
-  have hUHandle := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.handleP (unitPC := basePC + handleUnitOff) (callPC := basePC + handleRouterOff) (exitPC := basePC + subQRetOff) (faultPC := faultPC) (by pm_omega) (by pm_omega) (by pm_omega) hFlt
+    (by simp [ProgSmallC, InstrSmallC, rsF1, regSmall_sys, lt_fz])
+    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 2) G_geom
+      (by rw [Nat.add_assoc]; exact lt_of_off_add_le hHE_le (by decide) lt_top)))
+  have hUHandle := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.handleP
+    (unitPC := basePC + handleUnitOff) (callPC := basePC + handleRouterOff) (exitPC := basePC + subQRetOff)
+    (faultPC := faultPC) lt_hU lt_hRt lt_subQRet hFlt
   have hG4 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (progSmallC_append
-    (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit (by pm_omega))
+    (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit lt_chEnd)
     (p₂ := [ .jump (basePC + loadFinOff), .const (sBit j) 0 ])
-    (by simp [ProgSmallC, InstrSmallC, rsBit, cLt_immCapC 0 (by decide), show basePC + loadFinOff < immCapC by pm_omega]))
+    (by simp [ProgSmallC, InstrSmallC, rsBit, cLt_immCapC 0 (by decide), lt_loadFin]))
     (loadBoolForStageCode_progSmallC j G_geom))
-  have hUFin := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.finishP (unitPC := basePC + finUnitOff) (callPC := basePC + finRouterOff) (exitPC := hDonePC) (faultPC := faultPC) (by pm_omega) (by pm_omega) hHD hFlt
+  have hUFin := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.finishP
+    (unitPC := basePC + finUnitOff) (callPC := basePC + finRouterOff) (exitPC := hDonePC)
+    (faultPC := faultPC) lt_finU lt_finRt hHD hFlt
   have hG5 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A) (progSmallC_append (progSmallC_append
-    (stagePhaseRouterCode_progSmallC j 0 (subNumCallers + 0) midPrimPC (basePC + rawBridgeOff) (cLt_immCapC 0 (by decide)) (by pm_omega) hMid (by pm_omega))
-    (stagePhaseRouterCode_progSmallC j 1 (subNumCallers + 1) midPrimPC (basePC + rawBridgeOff) (cLt_immCapC 1 (by decide)) (by pm_omega) hMid (by pm_omega)))
-    (stagePhaseRouterCode_progSmallC j 2 (subNumCallers + 2) midPrimPC (basePC + rawBridgeOff) (cLt_immCapC 2 (by decide)) (by pm_omega) hMid (by pm_omega)))
+    (stagePhaseRouterCode_progSmallC j 0 (subNumCallers + 0) midPrimPC (basePC + rawBridgeOff)
+      (cLt_immCapC 0 (by decide)) (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hSubCallers) hMid lt_rawBr)
+    (stagePhaseRouterCode_progSmallC j 1 (subNumCallers + 1) midPrimPC (basePC + rawBridgeOff)
+      (cLt_immCapC 1 (by decide)) (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hSubCallers) hMid lt_rawBr))
+    (stagePhaseRouterCode_progSmallC j 2 (subNumCallers + 2) midPrimPC (basePC + rawBridgeOff)
+      (cLt_immCapC 2 (by decide)) (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hSubCallers) hMid lt_rawBr))
   have hG6 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (stageRawQBridgeAndRetCode_progSmallC j (basePC + rawBridgeOff) qUpPC
       (step1PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC) faultPC G_geom
-      (by simp only [step1PhaseDispPCs_length]; pm_omega) hQUp hFlt (by rw [step1PhaseDispPCs_length]; exact cLt_immCapC 3 (by decide))
-      fun t ht => by
-        have hb := (step1PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
-        dsimp [step1CodeLen, step1RawBridgeOff] at hb; pm_omega)
+      (by rw [step1PhaseDispPCs_length, Nat.add_assoc]; exact lt_of_off_add_le le_rfl (by decide) lt_top) hQUp hFlt
+      (by rw [step1PhaseDispPCs_length]; exact cLt_immCapC 3 (by decide))
+      fun t ht => Nat.lt_of_le_of_lt (step1PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
+        (Nat.lt_trans (Nat.lt_add_of_pos_right (by decide)) hEnd))
   simp only [List.length_append, stageInCode_length, passAInCode_length, loadGQWordsAtStageBankCode_length,
     extractBoolBitCode_length, loadBoolForStageCode_length, stagePhaseRouterCode_length,
     stageRawQBridgeAndRetCode_length, step1PhaseDispPCs_length, List.length_cons, List.length_nil] at hG1 hG2 hG3 hG4 hG5 hG6
-  dsimp only [entryOff, initUnitOff, uInit, passAOff, handleEntryOff, handleUnitOff, uHandle,
-    childHaltOff, fuelZeroOff, loadFinOff, finUnitOff, uFin, initRouterOff, handleRouterOff,
-    finRouterOff, rawBridgeOff] at hSub hG1 hUInit hG2 hG3 hUHandle hG4 hUFin hG5 hG6
-  unfold step1MkCode; dsimp only
-  simp only [List.map_append, List.sum_append] at hG1 hG2 hG3 hG4 hG5 hG6 ⊢; pm_omega
+  have hSum := sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+    (sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+      (sum_map_append_le' hSub hG1) hUInit) hG2) hG3) hUHandle) hG4) hUFin) hG5) hG6
+  exact le_trans hSum (by clear * -; pm_omega)
 
 section Step1AdvSubDef
 
@@ -4444,30 +4700,52 @@ private theorem step1AdvSub_exec (j : Fin 8) (G_geom : BankGeom w slotWords)
   let rawBridgeOff := finRouterOff + 6
   let phaseDispPCs := step1PhaseDispPCs (r_A := r_A) j R hr₀ sub.codeLen w inMode paMode basePC
   dsimp only [step1MkCode] at hProg
-  obtain ⟨h08, pRawBr0⟩ := ProgAt.split_append hProg
-  obtain ⟨h07, pRts⟩ := ProgAt.split_append h08
-  obtain ⟨h06, pFinU0⟩ := ProgAt.split_append h07
-  obtain ⟨h05, pChildH0⟩ := ProgAt.split_append h06
-  obtain ⟨h04, pHandleU0⟩ := ProgAt.split_append h05
-  obtain ⟨h03, pHandleE0⟩ := ProgAt.split_append h04
-  obtain ⟨h02, pPassA0⟩ := ProgAt.split_append h03
-  obtain ⟨h01, pInitU0⟩ := ProgAt.split_append h02
-  obtain ⟨pSub, pEntry⟩ := ProgAt.split_append h01
-  obtain ⟨pR01, pR20⟩ := ProgAt.split_append pRts; obtain ⟨pR00, pR10⟩ := ProgAt.split_append pR01
-  simp only [List.length_append, sub.hCodeLen, stageInCode_length, relocCallUnit2_stage_length,
-    passAInCode_length, loadGQWordsAtStageBankCode_length, extractBoolBitCode_length,
-    loadBoolForStageCode_length, stagePhaseRouterCode_length, List.length_cons, List.length_nil]
-    at pEntry pInitU0 pPassA0 pHandleE0 pHandleU0 pChildH0 pFinU0 pR00 pR10 pR20 pRawBr0
-  have pInitU := progAt_of_eq pInitU0 (basePC + initUnitOff) (by pm_omega)
-  have pPassA := progAt_of_eq pPassA0 (basePC + passAOff) (by pm_omega)
-  have pHandleE := progAt_of_eq pHandleE0 (basePC + handleEntryOff) (by pm_omega)
-  have pHandleU := progAt_of_eq pHandleU0 (basePC + handleUnitOff) (by pm_omega)
-  have pChildH := progAt_of_eq pChildH0 (basePC + childHaltOff) (by pm_omega)
-  have pFinU := progAt_of_eq pFinU0 (basePC + finUnitOff) (by pm_omega)
-  have pR0 := progAt_of_eq pR00 (basePC + initRouterOff) (by pm_omega)
-  have pR1 := progAt_of_eq pR10 (basePC + handleRouterOff) (by pm_omega)
-  have pR2 := progAt_of_eq pR20 (basePC + finRouterOff) (by pm_omega)
-  have pRawBr := progAt_of_eq pRawBr0 (basePC + rawBridgeOff) (by pm_omega)
+  have hL0 : (sub.mkCode basePC (basePC + handleEntryOff) (basePC + childHaltOff)
+      (AE.PE.midPrimHubPC (dPC + queryDispatchLen mode)) faultPC).length = entryOff := sub.hCodeLen ..
+  have hL1 := len_append_step hL0 (by rw [List.length_append, stageInCode_length]; rfl :
+    (([ .const (sFuel1 j) qFuel, .const (sBank j) (stageBank w j) ] : CProg r_A) ++
+      stageInCode (r_A := r_A) w slotWords j.val (stageBank w j) (basePC + entryOff + 2) inMode).length =
+      2 + stageInCodeLen w inMode)
+  have hL1' := hL1.trans (Nat.add_assoc entryOff 2 _).symm
+  have hL2 := len_append_step hL1' (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + initUnitOff) (basePC + initRouterOff) (basePC + passAOff) faultPC R.initP)
+  have hL3 := len_append_step hL2 (by rw [List.length_append, passAInCode_length]; rfl :
+    (passAInCode (r_A := r_A) w slotWords j.val (basePC + passAOff) paMode ++
+      ([.jump (basePC + sub.entryOff)] : CProg r_A)).length = passAInCodeLen paMode + 1)
+  have hL3' := hL3.trans (Nat.add_assoc passAOff _ 1).symm
+  have hL4 := len_append_step hL3' (by rw [List.length_append, loadGQWordsAtStageBankCode_length]; rfl :
+    (([ .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroOff), .bin .sub (sFuel1 j) (sFuel1 j) regOne ] : CProg r_A) ++
+      loadGQWordsAtStageBankCode w j (basePC + handleEntryOff + 2)).length = 41)
+  have hL5 := len_append_step hL4 (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + handleUnitOff) (basePC + handleRouterOff) (basePC + sub.qRetOff) faultPC R.handleP)
+  have hL6 := len_append_step hL5 (by rw [List.length_append, List.length_append, extractBoolBitCode_length, loadBoolForStageCode_length]; rfl :
+    ((extractBoolBitCode (sBit j) (basePC + childHaltOff) ++
+        ([ .jump (basePC + loadFinOff), .const (sBit j) 0 ] : CProg r_A)) ++
+      loadBoolForStageCode w j).length = 11)
+  have hL6' := hL6.trans (rfl : childHaltOff + 11 = finUnitOff)
+  have hL7 := len_append_step hL6' (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + finUnitOff) (basePC + finRouterOff) hDonePC faultPC R.finishP)
+  let midPrimPC := AE.PE.midPrimHubPC (dPC + queryDispatchLen mode)
+  have hLR01 := len_append_step
+    (stagePhaseRouterCode_length (r_A := r_A) j 0 (sub.numCallers + 0) midPrimPC (basePC + rawBridgeOff))
+    (stagePhaseRouterCode_length (r_A := r_A) j 1 (sub.numCallers + 1) midPrimPC (basePC + rawBridgeOff))
+  have hLR := len_append_step hLR01
+    (stagePhaseRouterCode_length (r_A := r_A) j 2 (sub.numCallers + 2) midPrimPC (basePC + rawBridgeOff))
+  have hL8 := (len_append_step hL7 hLR).trans (rfl : initRouterOff + (6 + 6 + 6) = rawBridgeOff)
+  obtain ⟨h08, pRawBr⟩ := progAt_split_known hProg hL8
+  obtain ⟨h07, pRts⟩ := progAt_split_known h08 hL7
+  obtain ⟨h06, pFinU⟩ := progAt_split_known h07 hL6'
+  obtain ⟨h05, pChildH⟩ := progAt_split_known h06 hL5
+  obtain ⟨h04, pHandleU⟩ := progAt_split_known h05 hL4
+  obtain ⟨h03, pHandleE⟩ := progAt_split_known h04 hL3'
+  obtain ⟨h02, pPassA⟩ := progAt_split_known h03 hL2
+  obtain ⟨h01, pInitU⟩ := progAt_split_known h02 hL1'
+  obtain ⟨pSub, pEntry⟩ := progAt_split_known h01 hL0
+  obtain ⟨pR01, pR20⟩ := progAt_split_known pRts hLR01
+  obtain ⟨pR0, pR10⟩ := progAt_split_known pR01
+    (stagePhaseRouterCode_length (r_A := r_A) j 0 (sub.numCallers + 0) midPrimPC (basePC + rawBridgeOff))
+  have pR1 : ProgAt p (basePC + handleRouterOff) _ := (Nat.add_assoc basePC initRouterOff 6) ▸ pR10
+  have pR2 : ProgAt p (basePC + finRouterOff) _ := (Nat.add_assoc basePC initRouterOff 12) ▸ pR20
   let E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame :=
     { abortPC, dPC, faultPC, rawBridgePC := basePC + rawBridgeOff, qUpPC, phaseDispPCs,
@@ -5965,7 +6243,7 @@ theorem step2MkCodeG_instrBits (sharedFuel : Bool) {r_A w slotWords : ℕ} (j : 
           R.handlePostP.length + R.chDoneP.length + R.finishP.length) +
         500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 200000 := by
   have hj8 := j.isLt; have hBankEnd := stageBank_end_lt_immCap G_geom j
-  have hBank : stageBank w j < immCapC := by pm_omega
+  have hBank : stageBank w j < immCapC := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hBankEnd
   have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsF2 : RegSmall (sFuel2 (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsMd : RegSmall (sMode (r_A := r_A) j) = true := regSmall_fR_chain _
@@ -5989,87 +6267,139 @@ theorem step2MkCodeG_instrBits (sharedFuel : Bool) {r_A w slotWords : ℕ} (j : 
   let preRouterOff := initRouterOff + 6; let resRouterOff := preRouterOff + 6
   let postRouterOff := resRouterOff + 6; let cdRouterOff := postRouterOff + 6
   let finRouterOff := cdRouterOff + 6; let rawBridgeOff := finRouterOff + 6
-  have hEnd' : basePC + rawBridgeOff + 164 + 10 < immCapC := by
-    dsimp only [step2CodeLen, step2RawBridgeOff, rawBridgeOff, finRouterOff, cdRouterOff,
-      postRouterOff, resRouterOff, preRouterOff, initRouterOff, uFin, finUnitOff, loadFinOff,
-      uCD, cdUnitOff, loadCDOff, fuelZeroPostOff, fuelZeroPreOff, childHaltOff, uPost,
-      postUnitOff, postEntryOff, uRes, resUnitOff, resEntryOff, preExitOff, uPre, preUnitOff,
-      handleEntryOff, passAOff, uInit, initUnitOff, entryOff] at hEnd ⊢
-    pm_omega
-  have bLt : ∀ x, x ≤ basePC + rawBridgeOff + 164 + 10 → x < immCapC :=
-    fun x hx => lt_of_le_of_lt hx hEnd'
+  have lt_top : basePC + rawBridgeOff + 174 < immCapC := by
+    have hEq : basePC + step2CodeLen r_A j R hr₀ subCodeLen w inMode paMode + 10 =
+        basePC + rawBridgeOff + 174 := by
+      dsimp only [step2CodeLen, step2RawBridgeOff, rawBridgeOff, finRouterOff, cdRouterOff,
+        postRouterOff, resRouterOff, preRouterOff, initRouterOff, uFin, finUnitOff, loadFinOff,
+        uCD, cdUnitOff, loadCDOff, fuelZeroPostOff, fuelZeroPreOff, childHaltOff, uPost,
+        postUnitOff, postEntryOff, uRes, resUnitOff, resEntryOff, preExitOff, uPre, preUnitOff,
+        handleEntryOff, passAOff, uInit, initUnitOff, entryOff]
+      rw [← Nat.add_assoc, Nat.add_assoc]
+    rwa [hEq] at hEnd
+  have lt_rawBr : basePC + rawBridgeOff < immCapC := add_add_lt_of_le lt_top
+  have lt_finRt : basePC + finRouterOff < immCapC := add_lt_of_add_add_lt lt_rawBr
+  have lt_cdRt : basePC + cdRouterOff < immCapC := add_lt_of_add_add_lt lt_finRt
+  have lt_postRt : basePC + postRouterOff < immCapC := add_lt_of_add_add_lt lt_cdRt
+  have lt_resRt : basePC + resRouterOff < immCapC := add_lt_of_add_add_lt lt_postRt
+  have lt_preRt : basePC + preRouterOff < immCapC := add_lt_of_add_add_lt lt_resRt
+  have lt_iRt : basePC + initRouterOff < immCapC := add_lt_of_add_add_lt lt_preRt
+  have lt_finU : basePC + finUnitOff + uFin < immCapC := add_add_lt_of_add_lt lt_iRt
+  have lt_loadFin : basePC + loadFinOff < immCapC := add_lt_of_add_add_lt (add_add_lt_of_le lt_finU)
+  have lt_cdU : basePC + cdUnitOff + uCD < immCapC := add_add_lt_of_add_lt lt_loadFin
+  have lt_loadCD : basePC + loadCDOff < immCapC := add_lt_of_add_add_lt (add_add_lt_of_le lt_cdU)
+  have lt_ch11 : basePC + childHaltOff + 11 < immCapC := add_add_lt_of_add_lt lt_loadCD
+  have lt_fzPost : basePC + fuelZeroPostOff < immCapC :=
+    Nat.lt_of_le_of_lt (by rw [← Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _) lt_ch11
+  have lt_fzPre : basePC + fuelZeroPreOff < immCapC :=
+    Nat.lt_of_le_of_lt (by rw [← Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _) lt_ch11
+  have lt_ch6 : basePC + childHaltOff + 6 < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) lt_ch11
+  have lt_ch : basePC + childHaltOff < immCapC := add_add_lt_of_le lt_ch6
+  have lt_postU : basePC + postUnitOff + uPost < immCapC := add_add_lt_of_add_lt lt_ch
+  have lt_postE41 : basePC + postEntryOff + 41 < immCapC := add_add_lt_of_add_lt (add_add_lt_of_le lt_postU)
+  have lt_postE : basePC + postEntryOff < immCapC := add_add_lt_of_le lt_postE41
+  have lt_resU : basePC + resUnitOff + uRes < immCapC := add_add_lt_of_add_lt lt_postE
+  have lt_resE : basePC + resEntryOff < immCapC := add_lt_of_add_add_lt (add_add_lt_of_le lt_resU)
+  have lt_preEx34 : basePC + preExitOff + 34 < immCapC := add_add_lt_of_add_lt lt_resE
+  have lt_preEx : basePC + preExitOff < immCapC := add_add_lt_of_le lt_preEx34
+  have lt_preU : basePC + preUnitOff + uPre < immCapC := add_add_lt_of_add_lt lt_preEx
+  have lt_hE42 : basePC + handleEntryOff + 42 < immCapC := add_add_lt_of_add_lt (add_add_lt_of_le lt_preU)
+  have lt_hE : basePC + handleEntryOff < immCapC := add_add_lt_of_le lt_hE42
+  have lt_paEnd : basePC + passAOff + passAInCodeLen paMode < immCapC :=
+    add_add_lt_of_add_lt (add_lt_of_add_add_lt lt_hE)
+  have lt_pa : basePC + passAOff < immCapC := add_add_lt_of_le lt_paEnd
+  have lt_iU : basePC + initUnitOff + uInit < immCapC := add_add_lt_of_add_lt lt_pa
+  have hPostE_le : postEntryOff ≤ rawBridgeOff :=
+    le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add
+      (le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add (le_trans_add
+        (Nat.le_add_right postEntryOff 41))))))))))))
+  have hPreEx_le : preExitOff ≤ rawBridgeOff :=
+    le_trans (le_trans_add (le_trans_add (Nat.le_add_right preExitOff 34))) hPostE_le
+  have hHE_le : handleEntryOff ≤ rawBridgeOff :=
+    le_trans (le_trans_add (Nat.le_add_right handleEntryOff 42)) hPreEx_le
+  have hPA_le : passAOff ≤ rawBridgeOff :=
+    le_trans (le_trans_add (Nat.le_add_right passAOff _)) hHE_le
+  have hInit_le : initUnitOff ≤ rawBridgeOff :=
+    le_trans (Nat.le_add_right initUnitOff uInit) hPA_le
+  have hSub_le : subCodeLen ≤ rawBridgeOff :=
+    le_trans (le_trans_add (Nat.le_add_right subCodeLen 4)) hInit_le
+  have lt_subEnd10 : basePC + subCodeLen + 10 < immCapC :=
+    lt_of_off_add_le hSub_le (by decide) lt_top
+  have lt_subEntry : basePC + subEntryOff < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hSubEntry basePC) (add_add_lt_of_le lt_subEnd10)
+  have lt_subQRet : basePC + subQRetOff < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hSubQRet basePC) (add_add_lt_of_le lt_subEnd10)
   have hSub := hSubBits basePC (basePC + handleEntryOff) (basePC + childHaltOff) midPrimPC faultPC
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hMid hFlt
+    lt_subEnd10 lt_hE lt_ch hMid hFlt
   have hG1 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel₁, .const (sFuel2 j) qFuel₂,
              .const (sMode j) 0, .const (sBank j) (stageBank w j) ])
     (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, rsBk,
           hQF1Small, hQF2Small, cLt_immCapC 0 (by decide), hBank])
     (stageInCode_progSmallC (r_A := r_A) (depth := j.val) (bankBase := stageBank w j)
-      (basePC := basePC + entryOff + 4) G_geom (by pm_omega) inMode hBankEnd
-      (by rw [stageInCode_length]; exact bLt _ (by pm_omega)) (by cases inMode <;> exact hInSmall)))
+      (basePC := basePC + entryOff + 4) G_geom (Nat.le_of_lt hj8) inMode hBankEnd
+      (by
+        rw [stageInCode_length, Nat.add_assoc basePC entryOff 4, Nat.add_assoc basePC (entryOff + 4) _]
+        exact lt_of_off_add_le hInit_le (by decide) lt_top)
+      (by cases inMode <;> exact hInSmall)))
   have hUInit := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.initP
     (unitPC := basePC + initUnitOff) (callPC := basePC + initRouterOff)
-    (exitPC := basePC + passAOff) (faultPC := faultPC)
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hFlt
+    (exitPC := basePC + passAOff) (faultPC := faultPC) lt_iU lt_iRt lt_pa hFlt
   have hG2 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (by pm_omega) paMode
-      (basePC := basePC + passAOff) (bLt _ (by pm_omega)))
-    (p₂ := [.jump (basePC + subEntryOff)]) (by simp [ProgSmallC, InstrSmallC]; exact bLt _ (by pm_omega)))
+    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (Nat.le_of_lt hj8) paMode
+      (basePC := basePC + passAOff) (lt_of_off_add_le hPA_le (by decide) lt_top))
+    (p₂ := [.jump (basePC + subEntryOff)]) (by simp [ProgSmallC, InstrSmallC, lt_subEntry]))
   have hG3 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [ .branch (.eq (sMode (r_A := r_A) j) regOne) (basePC + postEntryOff),
              .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroPreOff),
              .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (by simp [ProgSmallC, InstrSmallC, rsMd, rsF1, regSmall_sys]
-        exact ⟨bLt _ (by pm_omega), bLt _ (by pm_omega)⟩)
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 3) G_geom (bLt _ (by pm_omega))))
+    (by simp [ProgSmallC, InstrSmallC, rsMd, rsF1, regSmall_sys, lt_postE, lt_fzPre])
+    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 3) G_geom
+      (by rw [Nat.add_assoc]; exact lt_of_off_add_le hHE_le (by decide) lt_top)))
   have hUPre := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.handlePreP
     (unitPC := basePC + preUnitOff) (callPC := basePC + preRouterOff)
-    (exitPC := basePC + preExitOff) (faultPC := faultPC)
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hFlt
+    (exitPC := basePC + preExitOff) (faultPC := faultPC) lt_preU lt_preRt lt_preEx hFlt
   have hG4 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (preExitCode_progSmallC j (basePC + preExitOff) (basePC + subQRetOff) (basePC + resEntryOff)
-      G_geom (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)))
+      G_geom (lt_of_off_add_le hPreEx_le (by decide) lt_top) lt_subQRet lt_resE)
   have hG5 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [.const (sMode (r_A := r_A) j) 1])
     (by simp [ProgSmallC, InstrSmallC, rsMd, cLt_immCapC 1 (by decide)])
     (loadEmptyAtStageBankCode_progSmallC j G_geom))
   have hURes := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.resumeP
     (unitPC := basePC + resUnitOff) (callPC := basePC + resRouterOff)
-    (exitPC := basePC + subQRetOff) (faultPC := faultPC)
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hFlt
+    (exitPC := basePC + subQRetOff) (faultPC := faultPC) lt_resU lt_resRt lt_subQRet hFlt
   have hG6 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
     (p₁ := [ .branch (.eq (if sharedFuel then sFuel1 (r_A := r_A) j else sFuel2 j) regZero)
                (basePC + fuelZeroPostOff),
              .bin .sub (if sharedFuel then sFuel1 j else sFuel2 j)
                (if sharedFuel then sFuel1 j else sFuel2 j) regOne ])
-    (by simp [ProgSmallC, InstrSmallC, rsPF, regSmall_sys]; exact bLt _ (by pm_omega))
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + postEntryOff + 2) G_geom (bLt _ (by pm_omega))))
+    (by simp [ProgSmallC, InstrSmallC, rsPF, regSmall_sys, lt_fzPost])
+    (loadGQWordsAtStageBankCode_progSmallC j (basePC + postEntryOff + 2) G_geom
+      (by rw [Nat.add_assoc]; exact lt_of_off_add_le hPostE_le (by decide) lt_top)))
   have hUPost := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.handlePostP
     (unitPC := basePC + postUnitOff) (callPC := basePC + postRouterOff)
-    (exitPC := basePC + subQRetOff) (faultPC := faultPC)
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hFlt
+    (exitPC := basePC + subQRetOff) (faultPC := faultPC) lt_postU lt_postRt lt_subQRet hFlt
   have hG7 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (progSmallC_append
-    (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit
-      (bLt _ (by pm_omega)))
+    (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit lt_ch6)
     (p₂ := [ .branch (.eq (sMode j) regOne) (basePC + loadFinOff), .jump (basePC + loadCDOff),
              .const (sBit j) 0, .jump (basePC + loadCDOff),
              .const (sBit j) 0, .jump (basePC + loadFinOff) ])
-    (by simp [ProgSmallC, InstrSmallC, rsMd, rsBit, regSmall_sys, cLt_immCapC 0 (by decide)]
-        repeat' (first | apply And.intro | exact bLt _ (by pm_omega))))
+    (by simp [ProgSmallC, InstrSmallC, rsMd, rsBit, regSmall_sys, cLt_immCapC 0 (by decide), lt_loadFin, lt_loadCD]))
     (loadBoolForStageCode_progSmallC j G_geom))
   have hUCD := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.chDoneP
     (unitPC := basePC + cdUnitOff) (callPC := basePC + cdRouterOff)
-    (exitPC := basePC + loadFinOff) (faultPC := faultPC)
-    (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hFlt
+    (exitPC := basePC + loadFinOff) (faultPC := faultPC) lt_cdU lt_cdRt lt_loadFin hFlt
   have hG8 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (loadBoolForStageCode_progSmallC j G_geom)
   have hUFin := relocCallUnit2_stage_bits_le r_A j hr₀ G_geom R.finishP
     (unitPC := basePC + finUnitOff) (callPC := basePC + finRouterOff)
-    (exitPC := hDonePC) (faultPC := faultPC) (bLt _ (by pm_omega)) (bLt _ (by pm_omega)) hHD hFlt
+    (exitPC := hDonePC) (faultPC := faultPC) lt_finU lt_finRt hHD hFlt
   have mkR := fun (k : ℕ) (hk : k < 6) => stagePhaseRouterCode_progSmallC (r_A := r_A) j k
-    (subNumCallers + k) midPrimPC (basePC + rawBridgeOff) (cLt_immCapC k (by pm_omega))
-    (by pm_omega) hMid (bLt _ (by pm_omega))
+    (subNumCallers + k) midPrimPC (basePC + rawBridgeOff)
+    (cLt_immCapC k (Nat.le_of_lt hk))
+    (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_of_lt hk) _) hSubCallers) hMid lt_rawBr
   have hG9 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (progSmallC_append (progSmallC_append (progSmallC_append (progSmallC_append (progSmallC_append
       (mkR 0 (by decide)) (mkR 1 (by decide))) (mkR 2 (by decide))) (mkR 3 (by decide)))
@@ -6077,7 +6407,7 @@ theorem step2MkCodeG_instrBits (sharedFuel : Bool) {r_A w slotWords : ℕ} (j : 
   have hG10 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (stageRawQBridgeAndRetCode_progSmallC j (basePC + rawBridgeOff) qUpPC
       (step2PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC) faultPC G_geom
-      (by rw [step2PhaseDispPCs_length]; exact bLt _ (by pm_omega)) hQUp hFlt
+      (by rw [step2PhaseDispPCs_length, Nat.add_assoc]; exact lt_of_off_add_le le_rfl (by decide) lt_top) hQUp hFlt
       (by rw [step2PhaseDispPCs_length]; exact cLt_immCapC 6 (by decide))
       fun t ht => lt_of_le_of_lt (step2PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
         (lt_trans (Nat.lt_add_of_pos_right (by decide)) hEnd))
@@ -6086,12 +6416,12 @@ theorem step2MkCodeG_instrBits (sharedFuel : Bool) {r_A w slotWords : ℕ} (j : 
     extractBoolBitCode_length, loadBoolForStageCode_length, stagePhaseRouterCode_length,
     stageRawQBridgeAndRetCode_length, step2PhaseDispPCs_length,
     List.length_cons, List.length_nil] at hG1 hG2 hG3 hG4 hG5 hG6 hG7 hG8 hG9 hG10
-  dsimp only [entryOff, initUnitOff, uInit, passAOff, handleEntryOff, preUnitOff, uPre, preExitOff,
-    resEntryOff, resUnitOff, uRes, postEntryOff, postUnitOff, uPost, childHaltOff, fuelZeroPreOff,
-    fuelZeroPostOff, loadCDOff, cdUnitOff, uCD, loadFinOff, finUnitOff, uFin, initRouterOff,
-    preRouterOff, resRouterOff, postRouterOff, cdRouterOff, finRouterOff, rawBridgeOff] at hSub hG1 hUInit hG2 hG3 hUPre hG4 hG5 hURes hG6 hUPost hG7 hUCD hG8 hUFin hG9 hG10
-  unfold step2MkCodeG; dsimp only
-  simp only [List.map_append, List.sum_append] at hG1 hG2 hG3 hG4 hG5 hG6 hG7 hG8 hG9 hG10 ⊢; pm_omega
+  have hSum := sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+    (sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+      (sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+        (sum_map_append_le' (sum_map_append_le' (sum_map_append_le' (sum_map_append_le'
+          hSub hG1) hUInit) hG2) hG3) hUPre) hG4) hG5) hURes) hG6) hUPost) hG7) hUCD) hG8) hUFin) hG9) hG10
+  exact le_trans hSum (by clear * -; pm_omega)
 
 section Step2StepHelpers
 
@@ -6117,17 +6447,8 @@ variable {ιP ιA ιG ιW ιOut ιT : Type}
   {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
   {InvFin : RAMSnapshot R.r → Prop}
 
-private structure Step2ExecEnv (sharedFuel : Bool)
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    {σ_ext β : Type} {maxTime : ℕ} {p : CProg r_A}
-    {Rel_final : Option (List Bool × CCfg r_A) → β → Prop}
-    {parentReserve : σ_ext → ℕ} {parentInv : σ_ext → CCfg r_A → Prop}
-    {stepGame : StepGFn(G_out, ansG_out, spec_out, ansOut, σ_ext, β)}
-    (E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
-      σ_ext β Rel_final parentReserve parentInv stepGame)
-    (K_halt : Bool → σ_ext → OCompAns spec_out ansOut β)
-    (perPreQ pauseReserve : ℕ) where
+set_option genInjectivity false in
+private structure Step2PCs where
   hDonePC : ℕ
   handleEntryPC : ℕ
   preUnitPC : ℕ
@@ -6149,68 +6470,80 @@ private structure Step2ExecEnv (sharedFuel : Bool)
   cdRouterPC : ℕ
   finRouterPC : ℕ
   subQRetPC : ℕ
+
+private structure Step2ExecOK (sharedFuel : Bool)
+    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
+      outInLen toIn inMode paMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
+    {σ_ext β : Type} {maxTime : ℕ} {p : CProg r_A}
+    {Rel_final : Option (List Bool × CCfg r_A) → β → Prop}
+    {parentReserve : σ_ext → ℕ} {parentInv : σ_ext → CCfg r_A → Prop}
+    {stepGame : StepGFn(G_out, ansG_out, spec_out, ansOut, σ_ext, β)}
+    (E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
+      σ_ext β Rel_final parentReserve parentInv stepGame)
+    (K_halt : Bool → σ_ext → OCompAns spec_out ansOut β)
+    (perPreQ pauseReserve : ℕ) (P : Step2PCs) : Prop where
   hPhLen : E.phaseDispPCs.length = 6
-  hPhDisp1 : E.phaseDispPCs[1]'(by pm_omega) = relocCallDispPC2 preUnitPC R.handlePreP
-  hPhDisp2 : E.phaseDispPCs[2]'(by pm_omega) = relocCallDispPC2 resUnitPC R.resumeP
-  hPhDisp3 : E.phaseDispPCs[3]'(by pm_omega) = relocCallDispPC2 postUnitPC R.handlePostP
-  hPhDisp4 : E.phaseDispPCs[4]'(by pm_omega) = relocCallDispPC2 cdUnitPC R.chDoneP
-  hPhDisp5 : E.phaseDispPCs[5]'(by pm_omega) = relocCallDispPC2 finUnitPC R.finishP
-  hPreEq : preUnitPC = handleEntryPC + 42
-  hResEq : resUnitPC = resEntryPC + 3
-  hPostEq : postUnitPC = postEntryPC + 41
-  hCDEq : cdUnitPC = loadCDPC + 4
-  hFinEq : finUnitPC = loadFinPC + 4
-  hpBrMd : p[handleEntryPC]? = some (.branch (.eq (sMode j) regOne) postEntryPC)
-  hpBrF1 : p[handleEntryPC + 1]? = some (.branch (.eq (sFuel1 j) regZero) fuelZeroPrePC)
-  hpSubF1 : p[handleEntryPC + 2]? = some (.bin .sub (sFuel1 j) (sFuel1 j) regOne)
-  pHELoad : ProgAt p (handleEntryPC + 3) (loadGQWordsAtStageBankCode w j (handleEntryPC + 3))
-  hpFZPre0 : p[fuelZeroPrePC]? = some (.const (sBit j) 0)
-  hpFZPre1 : p[fuelZeroPrePC + 1]? = some (.jump loadCDPC)
-  pPreU : ProgAt p preUnitPC
+  hPhDisp1 : E.phaseDispPCs[1]'(by pm_omega) = relocCallDispPC2 P.preUnitPC R.handlePreP
+  hPhDisp2 : E.phaseDispPCs[2]'(by pm_omega) = relocCallDispPC2 P.resUnitPC R.resumeP
+  hPhDisp3 : E.phaseDispPCs[3]'(by pm_omega) = relocCallDispPC2 P.postUnitPC R.handlePostP
+  hPhDisp4 : E.phaseDispPCs[4]'(by pm_omega) = relocCallDispPC2 P.cdUnitPC R.chDoneP
+  hPhDisp5 : E.phaseDispPCs[5]'(by pm_omega) = relocCallDispPC2 P.finUnitPC R.finishP
+  hPreEq : P.preUnitPC = P.handleEntryPC + 42
+  hResEq : P.resUnitPC = P.resEntryPC + 3
+  hPostEq : P.postUnitPC = P.postEntryPC + 41
+  hCDEq : P.cdUnitPC = P.loadCDPC + 4
+  hFinEq : P.finUnitPC = P.loadFinPC + 4
+  hpBrMd : p[P.handleEntryPC]? = some (.branch (.eq (sMode j) regOne) P.postEntryPC)
+  hpBrF1 : p[P.handleEntryPC + 1]? = some (.branch (.eq (sFuel1 j) regZero) P.fuelZeroPrePC)
+  hpSubF1 : p[P.handleEntryPC + 2]? = some (.bin .sub (sFuel1 j) (sFuel1 j) regOne)
+  pHELoad : ProgAt p (P.handleEntryPC + 3) (loadGQWordsAtStageBankCode w j (P.handleEntryPC + 3))
+  hpFZPre0 : p[P.fuelZeroPrePC]? = some (.const (sBit j) 0)
+  hpFZPre1 : p[P.fuelZeroPrePC + 1]? = some (.jump P.loadCDPC)
+  pPreU : ProgAt p P.preUnitPC
     (relocCallUnit2 (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
-      preUnitPC preRouterPC preExitPC E.faultPC R.handlePreP)
-  pPreEx : ProgAt p preExitPC (preExitCode w slotWords j preExitPC subQRetPC resEntryPC)
-  pResE : ProgAt p resEntryPC ([.const (sMode j) 1] ++ loadEmptyAtStageBankCode w j)
-  pResU : ProgAt p resUnitPC
+      P.preUnitPC P.preRouterPC P.preExitPC E.faultPC R.handlePreP)
+  pPreEx : ProgAt p P.preExitPC (preExitCode w slotWords j P.preExitPC P.subQRetPC P.resEntryPC)
+  pResE : ProgAt p P.resEntryPC ([.const (sMode j) 1] ++ loadEmptyAtStageBankCode w j)
+  pResU : ProgAt p P.resUnitPC
     (relocCallUnit2 (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
-      resUnitPC resRouterPC subQRetPC E.faultPC R.resumeP)
-  hpBrF2 : p[postEntryPC]? = some (.branch
-    (.eq (if sharedFuel then sFuel1 j else sFuel2 j) regZero) fuelZeroPostPC)
-  hpSubF2 : p[postEntryPC + 1]? = some (.bin .sub
+      P.resUnitPC P.resRouterPC P.subQRetPC E.faultPC R.resumeP)
+  hpBrF2 : p[P.postEntryPC]? = some (.branch
+    (.eq (if sharedFuel then sFuel1 j else sFuel2 j) regZero) P.fuelZeroPostPC)
+  hpSubF2 : p[P.postEntryPC + 1]? = some (.bin .sub
     (if sharedFuel then sFuel1 j else sFuel2 j) (if sharedFuel then sFuel1 j else sFuel2 j) regOne)
-  pPELoad : ProgAt p (postEntryPC + 2) (loadGQWordsAtStageBankCode w j (postEntryPC + 2))
-  hpFZPost0 : p[fuelZeroPostPC]? = some (.const (sBit j) 0)
-  hpFZPost1 : p[fuelZeroPostPC + 1]? = some (.jump loadFinPC)
-  pPostU : ProgAt p postUnitPC
+  pPELoad : ProgAt p (P.postEntryPC + 2) (loadGQWordsAtStageBankCode w j (P.postEntryPC + 2))
+  hpFZPost0 : p[P.fuelZeroPostPC]? = some (.const (sBit j) 0)
+  hpFZPost1 : p[P.fuelZeroPostPC + 1]? = some (.jump P.loadFinPC)
+  pPostU : ProgAt p P.postUnitPC
     (relocCallUnit2 (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
-      postUnitPC postRouterPC subQRetPC E.faultPC R.handlePostP)
-  pCHExtr : ProgAt p childHaltPC (extractBoolBitCode (sBit j) childHaltPC)
-  hpCHBr : p[childHaltPC + 5]? = some (.branch (.eq (sMode j) regOne) loadFinPC)
-  hpCHJmpCD : p[childHaltPC + 6]? = some (.jump loadCDPC)
-  pLoadCD : ProgAt p loadCDPC (loadBoolForStageCode w j)
-  pCDU : ProgAt p cdUnitPC
+      P.postUnitPC P.postRouterPC P.subQRetPC E.faultPC R.handlePostP)
+  pCHExtr : ProgAt p P.childHaltPC (extractBoolBitCode (sBit j) P.childHaltPC)
+  hpCHBr : p[P.childHaltPC + 5]? = some (.branch (.eq (sMode j) regOne) P.loadFinPC)
+  hpCHJmpCD : p[P.childHaltPC + 6]? = some (.jump P.loadCDPC)
+  pLoadCD : ProgAt p P.loadCDPC (loadBoolForStageCode w j)
+  pCDU : ProgAt p P.cdUnitPC
     (relocCallUnit2 (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
-      cdUnitPC cdRouterPC loadFinPC E.faultPC R.chDoneP)
-  pLoadFin : ProgAt p loadFinPC (loadBoolForStageCode w j)
-  pFinU : ProgAt p finUnitPC
+      P.cdUnitPC P.cdRouterPC P.loadFinPC E.faultPC R.chDoneP)
+  pLoadFin : ProgAt p P.loadFinPC (loadBoolForStageCode w j)
+  pFinU : ProgAt p P.finUnitPC
     (relocCallUnit2 (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
-      finUnitPC finRouterPC hDonePC E.faultPC R.finishP)
-  pR1 : ProgAt p preRouterPC
+      P.finUnitPC P.finRouterPC P.hDonePC E.faultPC R.finishP)
+  pR1 : ProgAt p P.preRouterPC
     (stagePhaseRouterCode j 1 (sub.numCallers + 1)
       (AE.PE.midPrimHubPC (E.dPC + queryDispatchLen mode)) E.rawBridgePC)
-  pR2 : ProgAt p resRouterPC
+  pR2 : ProgAt p P.resRouterPC
     (stagePhaseRouterCode j 2 (sub.numCallers + 2)
       (AE.PE.midPrimHubPC (E.dPC + queryDispatchLen mode)) E.rawBridgePC)
-  pR3 : ProgAt p postRouterPC
+  pR3 : ProgAt p P.postRouterPC
     (stagePhaseRouterCode j 3 (sub.numCallers + 3)
       (AE.PE.midPrimHubPC (E.dPC + queryDispatchLen mode)) E.rawBridgePC)
-  pR4 : ProgAt p cdRouterPC
+  pR4 : ProgAt p P.cdRouterPC
     (stagePhaseRouterCode j 4 (sub.numCallers + 4)
       (AE.PE.midPrimHubPC (E.dPC + queryDispatchLen mode)) E.rawBridgePC)
-  pR5 : ProgAt p finRouterPC
+  pR5 : ProgAt p P.finRouterPC
     (stagePhaseRouterCode j 5 (sub.numCallers + 5)
       (AE.PE.midPrimHubPC (E.dPC + queryDispatchLen mode)) E.rawBridgePC)
-  hExit : StageExitOK ansOut clsP w maxTime hDonePC p j Rel_final parentReserve parentInv K_halt
+  hExit : StageExitOK ansOut clsP w maxTime P.hDonePC p j Rel_final parentReserve parentInv K_halt
   hPerPreGe : n_in + 21 * w + stagePhaseCost w sub.numCallers n_out nAns_out R.tPre Q_pre +
     nAns_in + 45 ≤ perPreQ
   hPauseGe : stagePhaseCost w sub.numCallers n_out nAns_out R.tCD Q_cd + 20 ≤ pauseReserve
@@ -6298,12 +6631,13 @@ variable {sharedFuel : Bool}
 private theorem step2_cd_and_fin
     {E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame}
-    (W : Step2ExecEnv sharedFuel S E K_halt perPreQ pauseReserve)
+    {P : Step2PCs}
+    (W : Step2ExecOK sharedFuel S E K_halt perPreQ pauseReserve P)
     (fuel₁ : ℕ) (snap : RAMSnapshot R.r) (b : Bool) (st : σ_ext)
     (cap0 cap1 : ℕ) (c_cd : CCfg r_A) (hFits : RAMDataFits w snap.data) (hInvPre : InvPre fuel₁ snap)
     (hGCD : GlobalStateInv w c_cd) (hPCD : parentInv st c_cd)
     (hC0CD : c_cd.data.regs (capReg 0) = cap0) (hC1CD : c_cd.data.regs (capReg 1) = cap1)
-    (hBankCD : c_cd.data.regs (sBank j) = stageBank w j) (hpcCD : c_cd.pc = W.loadCDPC)
+    (hBankCD : c_cd.data.regs (sBank j) = stageBank w j) (hpcCD : c_cd.pc = P.loadCDPC)
     (hBitCD : c_cd.data.regs (sBit j) = (if b then 1 else 0))
     (hRegsCD : ∀ idx : Fin R.r, c_cd.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
     (hMemCD : ∀ u < bankSz w, c_cd.data.mem (stageBank w j + u) = snap.data.mem u)
@@ -6346,7 +6680,8 @@ and `true::tl` pause-to-resume transition. -/
 private theorem step2_sub_preQuery
     {E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame}
-    (W : Step2ExecEnv sharedFuel S E K_halt perPreQ pauseReserve)
+    {P : Step2PCs}
+    (W : Step2ExecOK sharedFuel S E K_halt perPreQ pauseReserve P)
     (gq : G_in.Domain) (fuel₁ : ℕ) (snap : RAMSnapshot R.r)
     (st_e : σ_ext) (c0 c1 bRem : ℕ) (c_up : CCfg r_A)
     (K_sub : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
@@ -6356,7 +6691,7 @@ private theorem step2_sub_preQuery
     (hPSubUp : step2ParentInvG sharedFuel w j hr₀ qFuel₁ qFuel₂ InvPre InvPost parentInv
       (.pre fuel₁ snap, st_e) c_up)
     (hC0Up : c_up.data.regs (capReg 0) = c0) (hC1Up : c_up.data.regs (capReg 1) = c1)
-    (hpcUp : c_up.pc = W.handleEntryPC)
+    (hpcUp : c_up.pc = P.handleEntryPC)
     (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
     (hOLUp : c_up.data.regs regOutLen = (BitCodec.encode gq).length)
     (hUnpUp : unpackWords w c_up.data.mem (upGQSlot w slotWords j.val) (BitCodec.encode gq).length =
@@ -6371,7 +6706,7 @@ private theorem step2_sub_preQuery
       ansBits.length ≤ ansG_in gq → GlobalStateInv w cRet →
       step2ParentInvG sharedFuel w j hr₀ qFuel₁ qFuel₂ InvPre InvPost parentInv st' cRet →
       cRet.data.regs (capReg 0) = c0' → cRet.data.regs (capReg 1) = c1' →
-      cRet.pc = W.subQRetPC → cRet.data.regs regALen = ansBits.length →
+      cRet.pc = P.subQRetPC → cRet.data.regs regALen = ansBits.length →
       unpackWords w cRet.data.mem (cRet.data.regs regAPtr) ansBits.length = ansBits →
       (4 + j.val) * bankSz w ≤ cRet.data.regs regAPtr →
       (cRet.data.regs regAPtr + wordsFor w ansBits.length ≤ 12 * bankSz w ∨
@@ -6399,7 +6734,7 @@ private theorem step2_sub_preQuery
   let perPostQ := n_in + 21 * w + cPost + 25
   obtain ⟨hPUp, hBkUp, hFLeUp, hFitsSnap, hInvSnap, hMdUp, hQF1Up, hQF2Up, hRegsUp, hMemUp⟩ := hPSubUp
   dsimp only [step2ParentReserve] at hTimeUp
-  let c_he1 := RAMCfg.mk (W.handleEntryPC + 1) c_up.data (c_up.time + 1) c_up.queries c_up.touched
+  let c_he1 := RAMCfg.mk (P.handleEntryPC + 1) c_up.data (c_up.time + 1) c_up.queries c_up.touched
   have hsBrMd : ramExec (spec := spec_out) w p maxTime c_up =
       ramExec (spec := spec_out) w p maxTime c_he1 := by
     simpa [c_he1, hpcUp] using exec_branch_eq_false (spec := spec_out) c_up
@@ -6410,7 +6745,7 @@ private theorem step2_sub_preQuery
       have hsFZ := stage_fuelZero_jump_exec (spec := spec_out) (w := w) (maxTime := maxTime) j (sFuel1 j)
         (c := c_he1) rfl hQF1Up hGUp.hZero W.hpBrF1 W.hpFZPre0 W.hpFZPre1 (by dsimp [c_he1]; pm_omega)
       obtain ⟨hGCD, hPCD, hC0CD, hC1CD, hBkCD, hBitCD, hRegsCD, hMemCD⟩ :=
-        stage_after_setBit0 (parentInv := parentInv) E.hParentPres (pc' := W.loadCDPC) (t' := c_he1.time + 3)
+        stage_after_setBit0 (parentInv := parentInv) E.hParentPres (pc' := P.loadCDPC) (t' := c_he1.time + 3)
           hGUp hPUp hC0Up hC1Up hBkUp hRegsUp hMemUp
       rw [hsBrMd, hsFZ, S.hAOutDef]
       exact step2_cd_and_fin W 0 snap false st_e c0 c1 _ hFitsSnap hInvSnap hGCD hPCD hC0CD hC1CD hBkCD
@@ -6421,7 +6756,7 @@ private theorem step2_sub_preQuery
       rw [hPerQ] at hTimeUp; have hPerPreGe := W.hPerPreGe
       have hsDec : ramExec (spec := spec_out) w p maxTime c_he1 =
           ramExec (spec := spec_out) w p maxTime
-            ⟨W.handleEntryPC + 3, c_up.data.set (sFuel1 j) fuel₁',
+            ⟨P.handleEntryPC + 3, c_up.data.set (sFuel1 j) fuel₁',
               c_up.time + 3, c_up.queries, c_up.touched⟩ := by
         simpa [c_he1, Nat.add_assoc] using stage_fuelSucc_dec_exec (spec := spec_out) (w := w)
           (maxTime := maxTime) (sFuel1 j) (c := c_he1) rfl hQF1Up hGUp.hZero hGUp.hOne
@@ -6456,7 +6791,7 @@ private theorem step2_sub_preQuery
           have hSh := shortAnsAt_of_pair_encode_append hL hEnc'; simp only [hSh, ↓reduceDIte]
           rw [preExitCode_exec_nil (spec := spec_out) (maxTime := maxTime) j W.pPreEx c_ex hpcEx hGEx
             (by simp at hALEx; exact hALEx) (by pm_omega)]
-          let cRet := RAMCfg.mk W.subQRetPC c_ex.data (c_ex.time + 1) c_ex.queries c_ex.touched
+          let cRet := RAMCfg.mk P.subQRetPC c_ex.data (c_ex.time + 1) c_ex.queries c_ex.touched
           exact hSubCont ⟨ws.game.decR gq [], hSh⟩ [] (.pre fuel₁' snap', st₁)
             c0' c1' (cRet.queries - c_up.queries) cRet hEnc' hL
             ⟨hGEx.hZero, hGEx.hOne, hGEx.hW, hGEx.hMemFits, hGEx.hTouched, hGEx.hCapsFit⟩
@@ -6503,7 +6838,7 @@ private theorem step2_sub_preQuery
                 hGEx (by simp at hALEx; exact hALEx) (by simp at hAPHiEx; exact hAPHiEx)
                 (by simp at hUnpEx; exact hUnpEx) (by pm_omega)
             obtain ⟨pSetMd1, pLoadEmp⟩ := ProgAt.split_append W.pResE
-            let c_re1 := RAMCfg.mk (W.resEntryPC + 1) (c_re.data.set (sMode j) 1)
+            let c_re1 := RAMCfg.mk (P.resEntryPC + 1) (c_re.data.set (sMode j) 1)
               (c_re.time + 1) c_re.queries c_re.touched
             have hsMd1 : ramExec (spec := spec_out) w p maxTime c_re =
                 ramExec (spec := spec_out) w p maxTime c_re1 := by
@@ -6578,7 +6913,8 @@ private theorem step2_sub_preQuery
 private theorem step2_sub_postQuery
     {E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame}
-    (W : Step2ExecEnv sharedFuel S E K_halt perPreQ pauseReserve)
+    {P : Step2PCs}
+    (W : Step2ExecOK sharedFuel S E K_halt perPreQ pauseReserve P)
     (gq : G_in.Domain) (fuel₂ : ℕ) (snap : RAMSnapshot R.r)
     (st_e : σ_ext) (c0 c1 bRem : ℕ) (c_up : CCfg r_A)
     (K_sub : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
@@ -6588,7 +6924,7 @@ private theorem step2_sub_postQuery
     (hPSubUp : step2ParentInvG sharedFuel w j hr₀ qFuel₁ qFuel₂ InvPre InvPost parentInv
       (.post fuel₂ snap, st_e) c_up)
     (hC0Up : c_up.data.regs (capReg 0) = c0) (hC1Up : c_up.data.regs (capReg 1) = c1)
-    (hpcUp : c_up.pc = W.handleEntryPC)
+    (hpcUp : c_up.pc = P.handleEntryPC)
     (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
     (hOLUp : c_up.data.regs regOutLen = (BitCodec.encode gq).length)
     (hUnpUp : unpackWords w c_up.data.mem (upGQSlot w slotWords j.val) (BitCodec.encode gq).length =
@@ -6603,7 +6939,7 @@ private theorem step2_sub_postQuery
       ansBits.length ≤ ansG_in gq → GlobalStateInv w cRet →
       step2ParentInvG sharedFuel w j hr₀ qFuel₁ qFuel₂ InvPre InvPost parentInv st' cRet →
       cRet.data.regs (capReg 0) = c0' → cRet.data.regs (capReg 1) = c1' →
-      cRet.pc = W.subQRetPC → cRet.data.regs regALen = ansBits.length →
+      cRet.pc = P.subQRetPC → cRet.data.regs regALen = ansBits.length →
       unpackWords w cRet.data.mem (cRet.data.regs regAPtr) ansBits.length = ansBits →
       (4 + j.val) * bankSz w ≤ cRet.data.regs regAPtr →
       (cRet.data.regs regAPtr + wordsFor w ansBits.length ≤ 12 * bankSz w ∨
@@ -6628,7 +6964,7 @@ private theorem step2_sub_postQuery
   let perPostQ := n_in + 21 * w + cPost + 25
   obtain ⟨hPUp, hBkUp, hFLeUp, hFitsSnap, hInvSnap, hMdUp, hQF2Up, hRegsUp, hMemUp⟩ := hPSubUp
   dsimp only [step2ParentReserve] at hTimeUp
-  let c_pe0 := RAMCfg.mk W.postEntryPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
+  let c_pe0 := RAMCfg.mk P.postEntryPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
   have hsBrMd : ramExec (spec := spec_out) w p maxTime c_up =
       ramExec (spec := spec_out) w p maxTime c_pe0 := by
     simpa [c_pe0, hpcUp] using exec_branch_eq_true (spec := spec_out) c_up
@@ -6639,7 +6975,7 @@ private theorem step2_sub_postQuery
       have hsFZ := stage_fuelZero_jump_exec (spec := spec_out) (w := w) (maxTime := maxTime) j pfReg
         (c := c_pe0) rfl hQF2Up hGUp.hZero W.hpBrF2 W.hpFZPost0 W.hpFZPost1 (by dsimp [c_pe0]; pm_omega)
       obtain ⟨hGLf, hPLf, hC0Lf, hC1Lf, hBkLf, hBitLf, hRegsLf, hMemLf⟩ :=
-        stage_after_setBit0 (parentInv := parentInv) E.hParentPres (pc' := W.loadFinPC) (t' := c_pe0.time + 3)
+        stage_after_setBit0 (parentInv := parentInv) E.hParentPres (pc' := P.loadFinPC) (t' := c_pe0.time + 3)
           hGUp hPUp hC0Up hC1Up hBkUp hRegsUp hMemUp
       have hCertF := S.hFin snap (S.hPostFin 0 snap hInvSnap) false
       have hInEnc : ws.cAOut.encode false ++ ws.cIn₂.encode () = [false] := by
@@ -6697,12 +7033,13 @@ private theorem step2_sub_postQuery
 private theorem step2_sub_halt
     {E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame}
-    (W : Step2ExecEnv sharedFuel S E K_halt perPreQ pauseReserve)
+    {P : Step2PCs}
+    (W : Step2ExecOK sharedFuel S E K_halt perPreQ pauseReserve P)
     (perPostQ : ℕ) (b : Bool) (ms : Mode2State R.r) (st_e : σ_ext)
     (c0 c1 : ℕ) (c_done : CCfg r_A) (hGDone : GlobalStateInv w c_done)
     (hPDoneSub : step2ParentInvG sharedFuel w j hr₀ qFuel₁ qFuel₂ InvPre InvPost parentInv (ms, st_e) c_done)
     (hC0Done : c_done.data.regs (capReg 0) = c0) (hC1Done : c_done.data.regs (capReg 1) = c1)
-    (hpcDone : c_done.pc = W.childHaltPC)
+    (hpcDone : c_done.pc = P.childHaltPC)
     (hIcoDone : ∀ x ∈ Finset.Ico (c_done.data.regs regAPtr)
         (c_done.data.regs regAPtr + wordsFor w (c_done.data.regs regALen)),
       x < (4 + j.val) * bankSz w ∨
@@ -6732,12 +7069,12 @@ private theorem step2_sub_halt
   | pre fuel₁ snap₁ =>
       obtain ⟨_, hFits₁, hInv₁, hMd₁, _, _, hRegs₁, hMem₁⟩ := hRestDone
       dsimp only [step2ParentReserve] at hTimeDone
-      let c_eb1 := RAMCfg.mk (W.childHaltPC + 6) c_eb.data (c_eb.time + 1) c_eb.queries c_eb.touched
+      let c_eb1 := RAMCfg.mk (P.childHaltPC + 6) c_eb.data (c_eb.time + 1) c_eb.queries c_eb.touched
       have hsBrF : ramExec (spec := spec_out) w p maxTime c_eb =
           ramExec (spec := spec_out) w p maxTime c_eb1 := by
         simpa [c_eb1, hpcEB] using exec_branch_eq_false (spec := spec_out) c_eb
           (by rw [hpcEB]; exact W.hpCHBr) (by rw [hFrEB _ (by stage_ne), hMd₁, hGEB.hOne]; decide) (by pm_omega)
-      let c_cd := RAMCfg.mk W.loadCDPC c_eb1.data (c_eb1.time + 1) c_eb1.queries c_eb1.touched
+      let c_cd := RAMCfg.mk P.loadCDPC c_eb1.data (c_eb1.time + 1) c_eb1.queries c_eb1.touched
       have hsJmpCD := exec_jump (spec := spec_out) (w := w) (maxTime := maxTime) c_eb1 W.hpCHJmpCD
         (by dsimp [c_eb1]; pm_omega)
       rw [hsEB, hsBrF, hsJmpCD]
@@ -6751,7 +7088,7 @@ private theorem step2_sub_halt
   | post fuel₂ snap₁ =>
       obtain ⟨_, hFits₁, hInv₁, hMd₁, _, hRegs₁, hMem₁⟩ := hRestDone
       dsimp only [step2ParentReserve] at hTimeDone; dsimp only [step2SubKHalt]
-      let c_lf := RAMCfg.mk W.loadFinPC c_eb.data (c_eb.time + 1) c_eb.queries c_eb.touched
+      let c_lf := RAMCfg.mk P.loadFinPC c_eb.data (c_eb.time + 1) c_eb.queries c_eb.touched
       have hsBrT : ramExec (spec := spec_out) w p maxTime c_eb =
           ramExec (spec := spec_out) w p maxTime c_lf := by
         simpa [c_lf, hpcEB] using exec_branch_eq_true (spec := spec_out) c_eb
@@ -6887,51 +7224,92 @@ private theorem step2AdvSubCore_exec (sharedFuel : Bool) (j : Fin 8) (G_geom : B
   let finRouterOff := cdRouterOff + 6; let rawBridgeOff := finRouterOff + 6
   let phaseDispPCs := step2PhaseDispPCs (r_A := r_A) j R hr₀ sub.codeLen w inMode paMode basePC
   dsimp only [step2MkCodeG] at hProg
-  obtain ⟨h0_15, pRawBr0⟩ := ProgAt.split_append hProg
-  obtain ⟨h0_14, pRts⟩ := ProgAt.split_append h0_15
-  obtain ⟨h0_13, pFinU0⟩ := ProgAt.split_append h0_14
-  obtain ⟨h0_12, pLoadFin0⟩ := ProgAt.split_append h0_13
-  obtain ⟨h0_11, pCDU0⟩ := ProgAt.split_append h0_12
-  obtain ⟨h0_10, pChildH0⟩ := ProgAt.split_append h0_11
-  obtain ⟨h0_9, pPostU0⟩ := ProgAt.split_append h0_10
-  obtain ⟨h0_8, pPostE0⟩ := ProgAt.split_append h0_9
-  obtain ⟨h0_7, pResU0⟩ := ProgAt.split_append h0_8
-  obtain ⟨h0_6, pResE0⟩ := ProgAt.split_append h0_7
-  obtain ⟨h0_5, pPreEx0⟩ := ProgAt.split_append h0_6
-  obtain ⟨h0_4, pPreU0⟩ := ProgAt.split_append h0_5
-  obtain ⟨h0_3, pHandleE0⟩ := ProgAt.split_append h0_4
-  obtain ⟨h0_2, pPassA0⟩ := ProgAt.split_append h0_3
-  obtain ⟨h0_1, pInitU0⟩ := ProgAt.split_append h0_2
-  obtain ⟨pSub, pEntry⟩ := ProgAt.split_append h0_1
-  obtain ⟨r0_4, pR50⟩ := ProgAt.split_append pRts; obtain ⟨r0_3, pR40⟩ := ProgAt.split_append r0_4
-  obtain ⟨r0_2, pR30⟩ := ProgAt.split_append r0_3; obtain ⟨r0_1, pR20⟩ := ProgAt.split_append r0_2
-  obtain ⟨pR00, pR10⟩ := ProgAt.split_append r0_1
-  simp only [List.length_append, sub.hCodeLen, stageInCode_length, relocCallUnit2_stage_length,
-    passAInCode_length, loadGQWordsAtStageBankCode_length, preExitCode_length,
-    loadEmptyAtStageBankCode_length, extractBoolBitCode_length, loadBoolForStageCode_length,
-    stagePhaseRouterCode_length, List.length_cons, List.length_nil]
-    at pEntry pInitU0 pPassA0 pHandleE0 pPreU0 pPreEx0 pResE0 pResU0 pPostE0 pPostU0 pChildH0 pCDU0
-      pLoadFin0 pFinU0 pR00 pR10 pR20 pR30 pR40 pR50 pRawBr0
-  have pInitU := progAt_of_eq pInitU0 (basePC + initUnitOff) (by pm_omega)
-  have pPassA := progAt_of_eq pPassA0 (basePC + passAOff) (by pm_omega)
-  have pHandleE := progAt_of_eq pHandleE0 (basePC + handleEntryOff) (by pm_omega)
-  have pPreU := progAt_of_eq pPreU0 (basePC + preUnitOff) (by pm_omega)
-  have pPreEx := progAt_of_eq pPreEx0 (basePC + preExitOff) (by pm_omega)
-  have pResE := progAt_of_eq pResE0 (basePC + resEntryOff) (by pm_omega)
-  have pResU := progAt_of_eq pResU0 (basePC + resUnitOff) (by pm_omega)
-  have pPostE := progAt_of_eq pPostE0 (basePC + postEntryOff) (by pm_omega)
-  have pPostU := progAt_of_eq pPostU0 (basePC + postUnitOff) (by pm_omega)
-  have pChildH := progAt_of_eq pChildH0 (basePC + childHaltOff) (by pm_omega)
-  have pCDU := progAt_of_eq pCDU0 (basePC + cdUnitOff) (by pm_omega)
-  have pLoadFin := progAt_of_eq pLoadFin0 (basePC + loadFinOff) (by pm_omega)
-  have pFinU := progAt_of_eq pFinU0 (basePC + finUnitOff) (by pm_omega)
-  have pR0 := progAt_of_eq pR00 (basePC + initRouterOff) (by pm_omega)
-  have pR1 := progAt_of_eq pR10 (basePC + preRouterOff) (by pm_omega)
-  have pR2 := progAt_of_eq pR20 (basePC + resRouterOff) (by pm_omega)
-  have pR3 := progAt_of_eq pR30 (basePC + postRouterOff) (by pm_omega)
-  have pR4 := progAt_of_eq pR40 (basePC + cdRouterOff) (by pm_omega)
-  have pR5 := progAt_of_eq pR50 (basePC + finRouterOff) (by pm_omega)
-  have pRawBr := progAt_of_eq pRawBr0 (basePC + rawBridgeOff) (by pm_omega)
+  have hL0 : (sub.mkCode basePC (basePC + handleEntryOff) (basePC + childHaltOff)
+      (AE.PE.midPrimHubPC (dPC + queryDispatchLen mode)) faultPC).length = entryOff := sub.hCodeLen ..
+  have hL1 := len_append_step hL0 (by rw [List.length_append, stageInCode_length]; rfl :
+    (([ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0,
+        .const (sBank j) (stageBank w j) ] : CProg r_A) ++
+      stageInCode (r_A := r_A) w slotWords j.val (stageBank w j) (basePC + entryOff + 4) inMode).length =
+      4 + stageInCodeLen w inMode)
+  have hL1' := hL1.trans (Nat.add_assoc entryOff 4 _).symm
+  have hL2 := len_append_step hL1' (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + initUnitOff) (basePC + initRouterOff) (basePC + passAOff) faultPC R.initP)
+  have hL3 := len_append_step hL2 (by rw [List.length_append, passAInCode_length]; rfl :
+    (passAInCode (r_A := r_A) w slotWords j.val (basePC + passAOff) paMode ++
+      ([.jump (basePC + sub.entryOff)] : CProg r_A)).length = passAInCodeLen paMode + 1)
+  have hL3' := hL3.trans (Nat.add_assoc passAOff _ 1).symm
+  have hL4 := len_append_step hL3' (by rw [List.length_append, loadGQWordsAtStageBankCode_length]; rfl :
+    (([ .branch (.eq (sMode j) regOne) (basePC + postEntryOff),
+        .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroPreOff),
+        .bin .sub (sFuel1 j) (sFuel1 j) regOne ] : CProg r_A) ++
+      loadGQWordsAtStageBankCode w j (basePC + handleEntryOff + 3)).length = 42)
+  have hL5 := len_append_step hL4 (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + preUnitOff) (basePC + preRouterOff) (basePC + preExitOff) faultPC R.handlePreP)
+  have hL6 := len_append_step hL5 (preExitCode_length (r_A := r_A) w slotWords j
+    (basePC + preExitOff) (basePC + sub.qRetOff) (basePC + resEntryOff))
+  have hL7 := len_append_step hL6 (by rw [List.length_append, loadEmptyAtStageBankCode_length]; rfl :
+    (([ .const (sMode j) 1 ] : CProg r_A) ++ loadEmptyAtStageBankCode w j).length = 3)
+  have hL8 := len_append_step hL7 (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + resUnitOff) (basePC + resRouterOff) (basePC + sub.qRetOff) faultPC R.resumeP)
+  have hL9 := len_append_step hL8 (by rw [List.length_append, loadGQWordsAtStageBankCode_length]; rfl :
+    (([ .branch (.eq (if sharedFuel then sFuel1 j else sFuel2 j) regZero) (basePC + fuelZeroPostOff),
+        .bin .sub (if sharedFuel then sFuel1 j else sFuel2 j)
+          (if sharedFuel then sFuel1 j else sFuel2 j) regOne ] : CProg r_A) ++
+      loadGQWordsAtStageBankCode w j (basePC + postEntryOff + 2)).length = 41)
+  have hL10 := len_append_step hL9 (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + postUnitOff) (basePC + postRouterOff) (basePC + sub.qRetOff) faultPC R.handlePostP)
+  have hL11 := len_append_step hL10 (by rw [List.length_append, List.length_append, extractBoolBitCode_length, loadBoolForStageCode_length]; rfl :
+    ((extractBoolBitCode (sBit j) (basePC + childHaltOff) ++
+        ([ .branch (.eq (sMode j) regOne) (basePC + loadFinOff), .jump (basePC + loadCDOff),
+           .const (sBit j) 0, .jump (basePC + loadCDOff),
+           .const (sBit j) 0, .jump (basePC + loadFinOff) ] : CProg r_A)) ++
+      loadBoolForStageCode w j).length = 15)
+  have hL11' := hL11.trans (rfl : childHaltOff + 15 = cdUnitOff)
+  have hL12 := len_append_step hL11' (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + cdUnitOff) (basePC + cdRouterOff) (basePC + loadFinOff) faultPC R.chDoneP)
+  have hL13 := len_append_step hL12 (loadBoolForStageCode_length (r_A := r_A) w j)
+  have hL14 := len_append_step hL13 (relocCallUnit2_stage_length (r_A := r_A) j hr₀
+    (stageBank w j) (bankSz w) (basePC + finUnitOff) (basePC + finRouterOff) hDonePC faultPC R.finishP)
+  let midPrimPC := AE.PE.midPrimHubPC (dPC + queryDispatchLen mode)
+  have hLR01 := len_append_step
+    (stagePhaseRouterCode_length (r_A := r_A) j 0 (sub.numCallers + 0) midPrimPC (basePC + rawBridgeOff))
+    (stagePhaseRouterCode_length (r_A := r_A) j 1 (sub.numCallers + 1) midPrimPC (basePC + rawBridgeOff))
+  have hLR02 := len_append_step hLR01
+    (stagePhaseRouterCode_length (r_A := r_A) j 2 (sub.numCallers + 2) midPrimPC (basePC + rawBridgeOff))
+  have hLR03 := len_append_step hLR02
+    (stagePhaseRouterCode_length (r_A := r_A) j 3 (sub.numCallers + 3) midPrimPC (basePC + rawBridgeOff))
+  have hLR04 := len_append_step hLR03
+    (stagePhaseRouterCode_length (r_A := r_A) j 4 (sub.numCallers + 4) midPrimPC (basePC + rawBridgeOff))
+  have hLR05 := len_append_step hLR04
+    (stagePhaseRouterCode_length (r_A := r_A) j 5 (sub.numCallers + 5) midPrimPC (basePC + rawBridgeOff))
+  have hL15 := (len_append_step hL14 hLR05).trans (rfl : initRouterOff + (6 + 6 + 6 + 6 + 6 + 6) = rawBridgeOff)
+  obtain ⟨h0_15, pRawBr⟩ := progAt_split_known hProg hL15
+  obtain ⟨h0_14, pRts⟩ := progAt_split_known h0_15 hL14
+  obtain ⟨h0_13, pFinU⟩ := progAt_split_known h0_14 hL13
+  obtain ⟨h0_12, pLoadFin⟩ := progAt_split_known h0_13 hL12
+  obtain ⟨h0_11, pCDU⟩ := progAt_split_known h0_12 hL11'
+  obtain ⟨h0_10, pChildH⟩ := progAt_split_known h0_11 hL10
+  obtain ⟨h0_9, pPostU⟩ := progAt_split_known h0_10 hL9
+  obtain ⟨h0_8, pPostE⟩ := progAt_split_known h0_9 hL8
+  obtain ⟨h0_7, pResU⟩ := progAt_split_known h0_8 hL7
+  obtain ⟨h0_6, pResE⟩ := progAt_split_known h0_7 hL6
+  obtain ⟨h0_5, pPreEx⟩ := progAt_split_known h0_6 hL5
+  obtain ⟨h0_4, pPreU⟩ := progAt_split_known h0_5 hL4
+  obtain ⟨h0_3, pHandleE⟩ := progAt_split_known h0_4 hL3'
+  obtain ⟨h0_2, pPassA⟩ := progAt_split_known h0_3 hL2
+  obtain ⟨h0_1, pInitU⟩ := progAt_split_known h0_2 hL1'
+  obtain ⟨pSub, pEntry⟩ := progAt_split_known h0_1 hL0
+  obtain ⟨r0_4, pR50⟩ := progAt_split_known pRts hLR04
+  obtain ⟨r0_3, pR40⟩ := progAt_split_known r0_4 hLR03
+  obtain ⟨r0_2, pR30⟩ := progAt_split_known r0_3 hLR02
+  obtain ⟨r0_1, pR20⟩ := progAt_split_known r0_2 hLR01
+  obtain ⟨pR0, pR10⟩ := progAt_split_known r0_1
+    (stagePhaseRouterCode_length (r_A := r_A) j 0 (sub.numCallers + 0) midPrimPC (basePC + rawBridgeOff))
+  have pR1 : ProgAt p (basePC + preRouterOff) _ := (Nat.add_assoc basePC initRouterOff 6) ▸ pR10
+  have pR2 : ProgAt p (basePC + resRouterOff) _ := (Nat.add_assoc basePC initRouterOff 12) ▸ pR20
+  have pR3 : ProgAt p (basePC + postRouterOff) _ := (Nat.add_assoc basePC initRouterOff 18) ▸ pR30
+  have pR4 : ProgAt p (basePC + cdRouterOff) _ := (Nat.add_assoc basePC initRouterOff 24) ▸ pR40
+  have pR5 : ProgAt p (basePC + finRouterOff) _ := (Nat.add_assoc basePC initRouterOff 30) ▸ pR50
   let E : StageRunEnv AE.PE r_A w slotWords maxTime sub.numCallers n_out nAns_out qPredOut p j
       σ_ext β Rel_final parentReserve parentInv stepGame :=
     { abortPC, dPC, faultPC, rawBridgePC := basePC + rawBridgeOff, qUpPC, phaseDispPCs,
@@ -7003,7 +7381,7 @@ private theorem step2AdvSubCore_exec (sharedFuel : Bool) (j : Fin 8) (G_geom : B
         .jump (basePC + loadFinOff) ] : CProg r_A)[k]? := fun k hk pc hpc => by
     have h0 := pCHMid k (by simpa using hk); rw [extractBoolBitCode_length] at h0
     rw [hpc, h0, List.getElem?_eq_getElem (by simpa using hk)]
-  let W : Step2ExecEnv sharedFuel S E K_halt perQ1 pauseReserve :=
+  let P2 : Step2PCs :=
     { hDonePC, handleEntryPC := basePC + handleEntryOff, preUnitPC := basePC + preUnitOff,
       preExitPC := basePC + preExitOff, resEntryPC := basePC + resEntryOff,
       resUnitPC := basePC + resUnitOff, postEntryPC := basePC + postEntryOff,
@@ -7013,20 +7391,21 @@ private theorem step2AdvSubCore_exec (sharedFuel : Bool) (j : Fin 8) (G_geom : B
       loadFinPC := basePC + loadFinOff, finUnitPC := basePC + finUnitOff,
       preRouterPC := basePC + preRouterOff, resRouterPC := basePC + resRouterOff,
       postRouterPC := basePC + postRouterOff, cdRouterPC := basePC + cdRouterOff,
-      finRouterPC := basePC + finRouterOff, subQRetPC := basePC + sub.qRetOff,
-      hPhLen := step2PhaseDispPCs_length .., hPhDisp1 := rfl, hPhDisp2 := rfl,
+      finRouterPC := basePC + finRouterOff, subQRetPC := basePC + sub.qRetOff }
+  have W : Step2ExecOK sharedFuel S E K_halt perQ1 pauseReserve P2 :=
+    { hPhLen := step2PhaseDispPCs_length .., hPhDisp1 := rfl, hPhDisp2 := rfl,
       hPhDisp3 := rfl, hPhDisp4 := rfl, hPhDisp5 := rfl,
-      hPreEq := by dsimp [preUnitOff]; pm_omega, hResEq := by dsimp [resUnitOff]; pm_omega,
-      hPostEq := by dsimp [postUnitOff]; pm_omega, hCDEq := by dsimp [cdUnitOff]; pm_omega,
-      hFinEq := by dsimp [finUnitOff]; pm_omega,
+      hPreEq := by dsimp [P2, preUnitOff]; pm_omega, hResEq := by dsimp [P2, resUnitOff]; pm_omega,
+      hPostEq := by dsimp [P2, postUnitOff]; pm_omega, hCDEq := by dsimp [P2, cdUnitOff]; pm_omega,
+      hFinEq := by dsimp [P2, finUnitOff]; pm_omega,
       hpBrMd := pHEBr 0 (by simp), hpBrF1 := pHEBr 1 (by simp), hpSubF1 := pHEBr 2 (by simp),
       pHELoad := by simpa using pHELoad,
-      hpFZPre0 := hMidAt 2 (by decide) _ (by dsimp [fuelZeroPreOff]; pm_omega),
-      hpFZPre1 := hMidAt 3 (by decide) _ (by dsimp [fuelZeroPreOff]; pm_omega),
+      hpFZPre0 := hMidAt 2 (by decide) _ (by dsimp [P2, fuelZeroPreOff]; pm_omega),
+      hpFZPre1 := hMidAt 3 (by decide) _ (by dsimp [P2, fuelZeroPreOff]; pm_omega),
       pPreU, pPreEx, pResE, pResU, hpBrF2 := pPEBr 0 (by simp), hpSubF2 := pPEBr 1 (by simp),
       pPELoad := by simpa using pPELoad,
-      hpFZPost0 := hMidAt 4 (by decide) _ (by dsimp [fuelZeroPostOff]; pm_omega),
-      hpFZPost1 := hMidAt 5 (by decide) _ (by dsimp [fuelZeroPostOff]; pm_omega),
+      hpFZPost0 := hMidAt 4 (by decide) _ (by dsimp [P2, fuelZeroPostOff]; pm_omega),
+      hpFZPost1 := hMidAt 5 (by decide) _ (by dsimp [P2, fuelZeroPostOff]; pm_omega),
       pPostU, pCHExtr, hpCHBr := hMidAt 0 (by decide) _ (by clear * -; pm_omega),
       hpCHJmpCD := hMidAt 1 (by decide) _ (by clear * -; pm_omega),
       pLoadCD, pCDU, pLoadFin, pFinU, pR1, pR2, pR3, pR4, pR5,

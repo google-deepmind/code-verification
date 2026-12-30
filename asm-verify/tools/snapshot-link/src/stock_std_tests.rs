@@ -65,7 +65,7 @@ fn native_object_must_be_relocatable_aarch64_elf() {
     assert!(check_native_object(b"not an object").is_err());
     // A linked executable (`ET_EXEC`) is not a relocatable native object (`ET_REL`).
     let mut exec_elf = obj_with_globals(Architecture::Aarch64, &["shim"]);
-    exec_elf[16..18].copy_from_slice(&object::elf::ET_EXEC.to_le_bytes());
+    exec_elf[16..18].copy_from_slice(&object::elf::ET_EXEC.0.to_le_bytes());
     let e = check_native_object(&exec_elf).unwrap_err();
     assert!(format!("{e:#}").contains("ET_REL"), "{e:#}");
 }
@@ -297,8 +297,11 @@ fn stock_std_bin_with_native_object_is_reproducible_pinned_and_runs_in_qemu() {
         let json = std::fs::read_to_string(out.join("stock-link.json")).unwrap();
         (d, out, elf, json)
     };
-    let (_da, out_a, elf_a, json_a) = build("snap_stock_std_a_");
-    let (_db, _out_b, elf_b, json_b) = build("snap_stock_std_bravo_longer_path_");
+    let ((_da, out_a, elf_a, json_a), (_db, _out_b, elf_b, json_b)) = std::thread::scope(|s| {
+        let a = s.spawn(|| build("snap_stock_std_a_"));
+        let b = s.spawn(|| build("snap_stock_std_bravo_longer_path_"));
+        (a.join().unwrap(), b.join().unwrap())
+    });
     assert_eq!(elf_a, elf_b, "stock std ELF must be reproducible");
     assert_eq!(json_a, json_b, "stock-link.json must be reproducible");
     verify::check_std_elf(&elf_a).unwrap();
@@ -522,21 +525,22 @@ fn stock_std_bin_two_configs_with_a_sibling_defined_hooked_extern() {
         return;
     }
     let zig = untrusted_driver::resolve_zig("0.17.1").unwrap();
-    let d = tempdir("snap_stock_std_sib_");
-    let root = d.path();
-    write_std_repo(root, &zig);
-    let t = root.join("trim");
-    std::fs::create_dir_all(t.join("src")).unwrap();
-    std::fs::write(t.join("translation.toml"), TRIM_TOML).unwrap();
-    std::fs::write(t.join("Cargo.toml"), TRIM_CARGO_TOML).unwrap();
-    std::fs::write(t.join("Cargo.lock"), TRIM_LOCK).unwrap();
-    std::fs::write(t.join("src/lib.rs"), TRIM_LIB_RS).unwrap();
-    let io = root.join("io");
-    std::fs::create_dir_all(&io).unwrap();
-    std::fs::write(io.join("io.c"), "void native_marker(void) {}\n").unwrap();
-    let cli = |toml: &str, out: &Path| {
-        std::fs::write(io.join("translation.toml"), toml).unwrap();
-        Cli::parse_from([
+    let setup_sib_repo = |prefix: &str, io_toml: &str| {
+        let d = tempdir(prefix);
+        let root = d.path();
+        write_std_repo(root, &zig);
+        let t = root.join("trim");
+        std::fs::create_dir_all(t.join("src")).unwrap();
+        std::fs::write(t.join("translation.toml"), TRIM_TOML).unwrap();
+        std::fs::write(t.join("Cargo.toml"), TRIM_CARGO_TOML).unwrap();
+        std::fs::write(t.join("Cargo.lock"), TRIM_LOCK).unwrap();
+        std::fs::write(t.join("src/lib.rs"), TRIM_LIB_RS).unwrap();
+        let io = root.join("io");
+        std::fs::create_dir_all(&io).unwrap();
+        std::fs::write(io.join("io.c"), "void native_marker(void) {}\n").unwrap();
+        std::fs::write(io.join("translation.toml"), io_toml).unwrap();
+        let out = root.join("out");
+        let cli = Cli::parse_from([
             "snapshot-link",
             "--stock",
             "--stock-keep-library",
@@ -552,10 +556,24 @@ fn stock_std_bin_two_configs_with_a_sibling_defined_hooked_extern() {
             out.to_str().unwrap(),
             "--name",
             "app.elf",
-        ])
+        ]);
+        (d, out, cli)
     };
-    let out = root.join("out");
-    stock::run(&cli(SIBLING_TOML, &out)).expect("two-config --stock std binary link");
+    let no_export = SIBLING_TOML.replace("exports = [\"native_marker\"]", "exports = []");
+    let ((_d_ok, out, ok_res), (_d_err, _out_err, err_res)) = std::thread::scope(|s| {
+        let a = s.spawn(|| {
+            let (d, out, cli) = setup_sib_repo("snap_stock_std_sib_", SIBLING_TOML);
+            let res = stock::run(&cli);
+            (d, out, res)
+        });
+        let b = s.spawn(|| {
+            let (d, out, cli) = setup_sib_repo("snap_stock_std_sib_noexp_", &no_export);
+            let res = stock::run(&cli);
+            (d, out, res)
+        });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    ok_res.expect("two-config --stock std binary link");
     let v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(out.join("stock-link.json")).unwrap())
             .unwrap();
@@ -588,8 +606,7 @@ fn stock_std_bin_two_configs_with_a_sibling_defined_hooked_extern() {
     );
 
     // The same sibling without the export declared: rejected before the link.
-    let no_export = SIBLING_TOML.replace("exports = [\"native_marker\"]", "exports = []");
-    let e = stock::run(&cli(&no_export, &root.join("out2"))).unwrap_err();
+    let e = err_res.unwrap_err();
     assert!(
         format!("{e:#}").contains("does not declare it as an export"),
         "{e:#}"

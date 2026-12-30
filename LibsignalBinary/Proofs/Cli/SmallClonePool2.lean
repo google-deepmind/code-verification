@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.Cli.SmallClonePool1 -- proof-setup: allow-p
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5RatchetChainCloneDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Amortized `Chain::clone` Proof (`SmallClonePool2`)
@@ -31,6 +32,7 @@ using `GeneratedLean.VDec.CliV5RatchetChainCloneDecomp`.
 
 namespace LibsignalBinary.Proofs.Cli.SmallClonePool2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent

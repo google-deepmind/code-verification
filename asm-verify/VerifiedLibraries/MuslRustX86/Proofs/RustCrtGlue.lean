@@ -319,6 +319,7 @@ theorem mmap_anon_rw_altstack_fnSpecAt {onExit : ProcessOutcome → Prop}
                 (⌜AsmCore.MMAP_MIN_ADDR ≤ mmapPtr.toNat ∧ mmapPtr.toNat % AsmCore.PAGE_SIZE = 0 ∧
                   mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
                  X86.ptsToUninit mmapPtr allocSz ∗ X86.anonRange mmapPtr allocSz ∗
+                 X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
                  X86.vmaTokenAt .gib64 mmapPtr allocSz ∗ Frame) } } := by
   intro allocSz
   rw [hMmapSym]
@@ -361,7 +362,8 @@ theorem mprotect_guard_page_fnSpecAt {onExit : ProcessOutcome → Prop}
     (hPlVm : MuslRustX86VmPlacement pl) (hVmCtx : ctx ⊢ vmCodeBundle pl)
     (tp mmapPtr : BitVec 64) (allocSz : Nat)
     (hAllocLo : 4096 ≤ allocSz) (hAllocLt : allocSz < 2 ^ 64)
-    (Frame : X86.SepProp) (stackNeed : Nat) (hSt : 16 ≤ stackNeed) :
+    (Frame : X86.SepProp) (stackNeed : Nat) (hSt : 16 ≤ stackNeed)
+    (hAnon : Frame ⊢ X86.anonRange mmapPtr allocSz := by sep_cancel) :
     FnSpecAt (pureMemCfg onExit oom onFault) (pl.symAddr "mprotect") ctx
       { cc := sysv6Cc
         stackNeed := stackNeed
@@ -385,6 +387,14 @@ theorem mprotect_guard_page_fnSpecAt {onExit : ProcessOutcome → Prop}
   have hBase := fnSpecAt_withTls rfl (some tp)
     ((mprotect_uninit_to_protNone_fnSpecAt (onExit := onExit) (oom := oom) (onFault := onFault)
       hPlVm mmapPtr 4096).mono_ctx hVmCtx)
+  have hAnon4096 : Frame ⊢ X86.anonRange mmapPtr 4096 := by
+    have hSplitA : X86.anonRange mmapPtr allocSz =
+        (X86.anonRange mmapPtr 4096 ∗ X86.anonRange (mmapPtr + 4096#64) (allocSz - 4096)) := by
+      have := X86.anonRange_add (addr := mmapPtr) (m := 4096) (n := allocSz - 4096) (by omega)
+      rwa [show 4096 + (allocSz - 4096) = allocSz by omega] at this
+    exact X86.Entails.trans hAnon (by rw [hSplitA]; exact X86.sepConj_elim_left _ _)
+  have hDupFrame : Frame ⊢ (X86.anonRange mmapPtr 4096 ∗ Frame) :=
+    X86.extract_pers hAnon4096
   refine fnSpecAt_conseq_frame hBase (fun _ => True)
     (fun _ =>
       ⌜AsmCore.MMAP_MIN_ADDR ≤ mmapPtr.toNat ∧ mmapPtr.toNat % AsmCore.PAGE_SIZE = 0 ∧
@@ -399,10 +409,12 @@ theorem mprotect_guard_page_fnSpecAt {onExit : ProcessOutcome → Prop}
       have := X86.ptsToUninit_add (addr := mmapPtr) (n := 4096) (m := allocSz - 4096) (by omega)
       rwa [show 4096 + (allocSz - 4096) = allocSz by omega] at this
     rw [hSplit]
+    refine X86.Entails.trans (X86.sepConj_mono_right _ hDupFrame) ?_
     refine X86.Entails.trans ?_ (X86.bupd_intro _)
     refine X86.pure_sepConj_intro_left trivial ?_
     refine X86.Entails.trans (by sep_perm : _ ⊢
-      X86.ptsToUninit mmapPtr 4096 ∗ (X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗ Frame)) ?_
+      (X86.ptsToUninit mmapPtr 4096 ∗ X86.anonRange mmapPtr 4096) ∗
+      (X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗ Frame)) ?_
     have hPa : AsmCore.pageAlignUp 4096 = 4096 := by decide
     refine X86.sepConj_mono
       (X86.pure_sepConj_intro_left ⟨h0, by rw [h1]; decide, by decide, hMod, by rw [hPa]; omega,
@@ -411,7 +423,8 @@ theorem mprotect_guard_page_fnSpecAt {onExit : ProcessOutcome → Prop}
   · dsimp only [mprotectUninitToProtNoneFnSpec]
     have hPa : AsmCore.pageAlignUp 4096 = 4096 := by decide
     rw [hPa]
-    exact X86.Entails.trans (by sep_perm) (X86.bupd_intro _)
+    refine X86.Entails.trans ?_ (X86.bupd_intro _)
+    sep_cancel
 
 /-- `sigaltstack(uss, 0)` adapter installing `(ssSp, ssFlags = 0, ssSize)` (`2048 ≤ ssSize`)
     from split 4-field `stack_t` storage when the current altstack is default `{}`. -/
@@ -656,6 +669,7 @@ theorem munmap_guard_and_uninit_fnSpecAt {onExit : ProcessOutcome → Prop}
                   mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
                  X86.protNoneRange mmapPtr 4096 ∗
                  X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗
+                 X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
                  X86.vmaTokenAt .gib64 mmapPtr allocSz ∗ Frame)
               | _ => ⌜False⌝
             post := fun _ _ => Frame } } := by
@@ -680,6 +694,7 @@ theorem munmap_guard_and_uninit_fnSpecAt {onExit : ProcessOutcome → Prop}
     refine X86.pure_sepConj_intro_left trivial ?_
     refine X86.Entails.trans (by sep_perm : _ ⊢
       ((X86.protNoneRange mmapPtr 4096 ∗ X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096)) ∗
+       X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
        X86.vmaTokenAt .gib64 mmapPtr allocSz) ∗ Frame) ?_
     exact X86.sepConj_mono_left Frame (X86.pure_sepConj_intro_left
       ⟨h0, by rw [h1, hLenNat], hReqPos, hMod, hLim⟩ X86.Entails.rfl)

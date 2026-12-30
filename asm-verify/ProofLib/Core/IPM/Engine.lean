@@ -218,6 +218,55 @@ where
               cur
       | _ => cur
 
+/-! ## 1b. Self-Naming Proposition (`named`) AST Helpers -/
+
+/-- Match `AtomSep.IPM.named name P`, returning `(literalName?, body)`. -/
+def isNamed? (e : Expr) : Option (Option String × Expr) :=
+  match e.cleanupAnnotations.getAppFnArgs with
+  | (``AtomSep.IPM.named, #[_, nmExpr, body]) =>
+    let nm? := match nmExpr.cleanupAnnotations with
+      | .lit (.strVal s) => some s
+      | _ => none
+    some (nm?, body)
+  | _ => none
+
+/-- Peel any leading `AtomSep.IPM.named` wrappers from `e` in `O(1)` (definitionally equal by `rfl`). -/
+partial def stripHeadNamed (e : Expr) : Expr :=
+  match isNamed? e with
+  | some (_, body) => stripHeadNamed body
+  | none => e
+
+/-- Fast syntactic check whether `e` contains `AtomSep.IPM.named` anywhere. -/
+def containsNamed (e : Expr) : Bool :=
+  (e.find? fun sub => sub.isConstOf ``AtomSep.IPM.named).isSome
+
+/-- Parsed tag kind for a `"tag" ∷ P` wrapper. -/
+inductive NamedTag where
+  | drop
+  | pure (name : String)
+  | pers (name : String)
+  | spatial (name : String)
+  | auto (name : String)
+  deriving Inhabited, BEq
+
+/-- Parse an embedded hypothesis tag:
+    - `"_"` drops the conjunct;
+    - `"%h"` explicitly introduces `⌜φ⌝` into Lean `LCtx`;
+    - `"#h"` explicitly routes `□`/persistent into `Δp`;
+    - `"!h"` forces the leaf to stay in spatial `Δs`;
+    - `"h"` auto-routes `⌜φ⌝` → `LCtx`, `□`/persistent → `Δp`, else spatial `Δs`. -/
+def parseNamedTag (raw : String) (pfx? : Option String := none) : NamedTag :=
+  let withPfx (s : String) : String :=
+    if s.isEmpty || s == "_" then s
+    else match pfx? with
+      | some pf => pf ++ s
+      | none => s
+  if raw == "_" then .drop
+  else if raw.startsWith "%" then .pure (withPfx (raw.drop 1).toString)
+  else if raw.startsWith "#" then .pers (withPfx (raw.drop 1).toString)
+  else if raw.startsWith "!" then .spatial (withPfx (raw.drop 1).toString)
+  else .auto (withPfx raw)
+
 namespace IpmCtx
 
 def ofOps (ops : IpmOpsNames) : IpmCtx where
@@ -501,6 +550,45 @@ def isEntails? (c : IpmCtx) (e : Expr) : Option (Expr × Expr) :=
 
 end IpmCtx
 
+/-- True when `e` exposes at least one `named` wrapper through top-level `∗` / `∃ₛ` / `let` nodes. -/
+partial def hasTopNamed (ctx : IpmCtx) (e : Expr) : Bool :=
+  let e := stripHeadLets e
+  if (isNamed? e).isSome then true
+  else if let some (a, b) := ctx.isSepConj? e then
+    hasTopNamed ctx a || hasTopNamed ctx b
+  else if let some (_, _, Φ) := ctx.isSepExists? e then
+    match Φ.cleanupAnnotations with
+    | .lam _ _ body _ => hasTopNamed ctx body
+    | _ => false
+  else false
+
+/-- Strip `named` wrappers across the top-level separating-conjunction / connective tree of a goal
+    `Q` without descending into `-∗` premises (preserving definitional equality via `rfl`). -/
+partial def stripSepTreeNamed (ctx : IpmCtx) (e : Expr) : Expr :=
+  if !containsNamed e then e
+  else
+    let e0 := stripHeadNamed e
+    if let some (a, b) := ctx.isSepConj? e0 then
+      let a' := stripSepTreeNamed ctx a
+      let b' := stripSepTreeNamed ctx b
+      if a' == a && b' == b then e0 else ctx.mkSepConj a' b'
+    else if let some (a, b) := ctx.isSepAnd? e0 then
+      let a' := stripSepTreeNamed ctx a
+      let b' := stripSepTreeNamed ctx b
+      if a' == a && b' == b then e0 else ctx.mkSepAnd a' b'
+    else if let some (a, b) := ctx.isSepOr? e0 then
+      let a' := stripSepTreeNamed ctx a
+      let b' := stripSepTreeNamed ctx b
+      if a' == a && b' == b then e0 else ctx.mkSepOr a' b'
+    else if let some inner := ctx.isPers? e0 then
+      let inner' := stripSepTreeNamed ctx inner
+      if inner' == inner then e0 else ctx.mkPers inner'
+    else if let some inner := ctx.isBupd? e0 then
+      let inner' := stripSepTreeNamed ctx inner
+      if inner' == inner then e0 else ctx.mkBupd inner'
+    else
+      e0
+
 /-! ## 1. `Env` Reflection & `O(log n)` Proof Builders -/
 
 /-- Find an `IpmLogic propTy` instance via typeclass search, local hypotheses, or local
@@ -664,9 +752,92 @@ partial def interpEnvConcrete (ctx : IpmCtx) (env : Expr) : MetaM Expr := do
     return ctx.mkSepConj (← interpEnvConcrete ctx l) (← interpEnvConcrete ctx r)
   | _ => return unfoldIpmProj ctx (ctx.mkApp ``Env.interp #[env])
 
-/-- `O(log n)` pull of the first leaf matching `pred (name, P)` under `ctx`.
-    Returns `(name, P, env', proof : env.interp = P ∗ env'.interp)`. -/
-partial def pullEnvCtxBy? (ctx : IpmCtx) (env : Expr) (pred : String → Expr → MetaM Bool) :
+/-- True when `e` is syntactically a concrete `Env` constructor (`empty`, `leaf`, or `node`). -/
+def isConcreteEnvHead (e : Expr) : Bool :=
+  let c := e.cleanupAnnotations
+  c.isAppOfArity ``Env.empty 1 || c.isAppOfArity ``Env.leaf 3 || c.isAppOfArity ``Env.node 3
+
+/-- True when every node in `e` is syntactically a concrete `Env` constructor (`empty`/`leaf`/`node`). -/
+partial def isAllConcreteEnv (e : Expr) : Bool :=
+  let c := e.cleanupAnnotations
+  if c.isAppOfArity ``Env.empty 1 || c.isAppOfArity ``Env.leaf 3 then true
+  else if c.isAppOfArity ``Env.node 3 then
+    isAllConcreteEnv (c.getArg! 1) && isAllConcreteEnv (c.getArg! 2)
+  else false
+
+/-- Count syntactic `Env.leaf` nodes in a concrete `Env` expression. -/
+partial def countEnvLeaves (e : Expr) : Nat :=
+  let c := e.cleanupAnnotations
+  if c.isAppOfArity ``Env.leaf 3 then 1
+  else if c.isAppOfArity ``Env.node 3 then
+    countEnvLeaves (c.getArg! 1) + countEnvLeaves (c.getArg! 2)
+  else 0
+
+/-- Encode a root-to-leaf boolean path (`false` = `.l`, `true` = `.r`) as an `EnvPath` expression. -/
+def mkEnvPathExpr : List Bool → Expr
+  | [] => mkConst ``EnvPath.here
+  | false :: rest => mkApp (mkConst ``EnvPath.l) (mkEnvPathExpr rest)
+  | true :: rest => mkApp (mkConst ``EnvPath.r) (mkEnvPathExpr rest)
+
+/-- Mirror `EnvPath.replace` on a concrete `Env` expression along a root-to-leaf boolean path,
+    producing an `Env` expression definitionally equal to `EnvPath.replace path name R env`. -/
+def replaceEnvAtPathMeta (ctx : IpmCtx) (nameExpr rExpr : Expr) : Expr → List Bool → Expr
+  | _, [] => ctx.mkEnvLeaf nameExpr rExpr
+  | env, dir :: rest =>
+    let c := env.cleanupAnnotations
+    if c.isAppOfArity ``Env.node 3 then
+      let l := c.getArg! 1
+      let r := c.getArg! 2
+      if !dir then ctx.mkEnvNode (replaceEnvAtPathMeta ctx nameExpr rExpr l rest) r
+      else ctx.mkEnvNode l (replaceEnvAtPathMeta ctx nameExpr rExpr r rest)
+    else
+      ctx.mkEnvNode (ctx.mkEnvLeaf nameExpr rExpr) env
+
+private def addBinMeta (ctx : IpmCtx) : Expr → List (Option Expr) → List (Option Expr)
+  | x, [] => [some x]
+  | x, none :: tl => some x :: tl
+  | x, some y :: tl => none :: addBinMeta ctx (ctx.mkEnvNode y x) tl
+
+private partial def foldBinMeta (ctx : IpmCtx) (e : Expr) (bins : List (Option Expr)) :
+    List (Option Expr) :=
+  let c := e.cleanupAnnotations
+  if c.isAppOfArity ``Env.empty 1 then bins
+  else if c.isAppOfArity ``Env.leaf 3 then addBinMeta ctx c bins
+  else if c.isAppOfArity ``Env.node 3 then
+    foldBinMeta ctx (c.getArg! 2) (foldBinMeta ctx (c.getArg! 1) bins)
+  else addBinMeta ctx c bins
+
+private def mergeBinMeta (ctx : IpmCtx) : List (Option Expr) → Expr → Expr
+  | [], acc => acc
+  | none :: tl, acc => mergeBinMeta ctx tl acc
+  | some y :: tl, acc => mergeBinMeta ctx tl (mkEnvNodeCtx ctx y acc)
+
+/-- Mirror `Env.flattenBalanced` on concrete `Env` expressions (defeq to `Env.flattenBalanced acc e`). -/
+def flattenBalancedMeta (ctx : IpmCtx) (acc e : Expr) : Expr :=
+  mergeBinMeta ctx (foldBinMeta ctx e (foldBinMeta ctx acc [])) ctx.mkEnvEmpty
+
+/-- True when `e` is already a concrete left-associated spine (`empty`, `leaf`, or `node l (leaf _ _)`). -/
+partial def isLeftSpineEnv (e : Expr) : Bool :=
+  let c := e.cleanupAnnotations
+  if c.isAppOfArity ``Env.empty 1 || c.isAppOfArity ``Env.leaf 3 then true
+  else if c.isAppOfArity ``Env.node 3 then
+    (c.getArg! 2).cleanupAnnotations.isAppOfArity ``Env.leaf 3 && isLeftSpineEnv (c.getArg! 1)
+  else false
+
+/-- Mirror `Env.flattenLeft` on concrete `Env` expressions so the resulting subgoal has a
+    strictly left-associated concrete `Env` spine definitionally equal to `Env.flattenLeft acc env`. -/
+partial def flattenLeftMeta (ctx : IpmCtx) (acc env : Expr) : Expr :=
+  let c := env.cleanupAnnotations
+  if c.isAppOfArity ``Env.empty 1 then acc
+  else if c.isAppOfArity ``Env.leaf 3 then mkEnvNodeCtx ctx acc c
+  else if c.isAppOfArity ``Env.node 3 then
+    flattenLeftMeta ctx (flattenLeftMeta ctx acc (c.getArg! 1)) (c.getArg! 2)
+  else mkEnvNodeCtx ctx acc c
+
+/-- Legacy recursive `Env.pull_node_*` fallback used only when opaque `Env` subtrees prevent
+    definitional reduction of `EnvPath.remove`. -/
+private partial def pullEnvCtxByLegacy? (ctx : IpmCtx) (env : Expr)
+    (pred : String → Expr → MetaM Bool) :
     MetaM (Option (String × Expr × Expr × Expr)) := do
   let env ← whnfR env
   match env.getAppFnArgs with
@@ -682,7 +853,7 @@ partial def pullEnvCtxBy? (ctx : IpmCtx) (env : Expr) (pred : String → Expr �
     else
       return none
   | (``Env.node, #[_, l, r]) =>
-    if let some (name, p, l', hl) ← pullEnvCtxBy? ctx l pred then
+    if let some (name, p, l', hl) ← pullEnvCtxByLegacy? ctx l pred then
       if l'.isAppOfArity ``Env.empty 1 then
         let prf := ctx.mkApp ``Env.pull_node_left_empty #[l, r, p, hl]
         return some (name, p, r, prf)
@@ -690,7 +861,7 @@ partial def pullEnvCtxBy? (ctx : IpmCtx) (env : Expr) (pred : String → Expr �
         let env' := ctx.mkEnvNode l' r
         let prf := ctx.mkApp ``Env.pull_node_left #[l, l', r, p, hl]
         return some (name, p, env', prf)
-    else if let some (name, p, r', hr) ← pullEnvCtxBy? ctx r pred then
+    else if let some (name, p, r', hr) ← pullEnvCtxByLegacy? ctx r pred then
       if r'.isAppOfArity ``Env.empty 1 then
         let prf := ctx.mkApp ``Env.pull_node_right_empty #[l, r, p, hr]
         return some (name, p, l, prf)
@@ -701,6 +872,50 @@ partial def pullEnvCtxBy? (ctx : IpmCtx) (env : Expr) (pred : String → Expr �
     else
       return none
   | _ => return none
+
+/-- Path-tracking pull returning `(name, P, env', pathBits, remConcrete, pathOk)`. -/
+private partial def pullEnvPathAux? (ctx : IpmCtx) (env : Expr)
+    (pred : String → Expr → MetaM Bool) :
+    MetaM (Option (String × Expr × Expr × List Bool × Bool × Bool)) := do
+  let env ← whnfR env
+  match env.getAppFnArgs with
+  | (``Env.empty, #[_]) => return none
+  | (``Env.leaf, #[_, nameExpr, p]) =>
+    let name := match nameExpr with
+      | .lit (.strVal s) => s
+      | _ => "?"
+    if ← pred name p then
+      return some (name, p, ctx.mkEnvEmpty, [], true, true)
+    else
+      return none
+  | (``Env.node, #[_, l, r]) =>
+    if let some (name, p, l', path, lConc, lOk) ← pullEnvPathAux? ctx l pred then
+      if l'.isAppOfArity ``Env.empty 1 then
+        return some (name, p, r, false :: path, isConcreteEnvHead r, lOk && lConc)
+      else
+        return some (name, p, ctx.mkEnvNode l' r, false :: path, true, lOk && lConc)
+    else if let some (name, p, r', path, rConc, rOk) ← pullEnvPathAux? ctx r pred then
+      if r'.isAppOfArity ``Env.empty 1 then
+        return some (name, p, l, true :: path, isConcreteEnvHead l, rOk && rConc)
+      else
+        return some (name, p, ctx.mkEnvNode l r', true :: path, true, rOk && rConc)
+    else
+      return none
+  | _ => return none
+
+/-- `O(log n)` pull of the first leaf matching `pred (name, P)` under `ctx`.
+    Emits a single reflected `Env.pull_path` proof term (zero `pull_node_*` chains),
+    falling back to `pullEnvCtxByLegacy?` only if opaque `Env` subtrees prevent reduction. -/
+def pullEnvCtxBy? (ctx : IpmCtx) (env : Expr) (pred : String → Expr → MetaM Bool) :
+    MetaM (Option (String × Expr × Expr × Expr)) := do
+  match ← pullEnvPathAux? ctx env pred with
+  | none => return none
+  | some (name, p, rem, path, _, pathOk) =>
+    if pathOk then
+      let prf := ctx.mkApp ``Env.pull_path #[env, mkEnvPathExpr path]
+      return some (name, p, rem, prf)
+    else
+      pullEnvCtxByLegacy? ctx env pred
 
 /-- `O(log n)` pull of the first leaf matching `pred (name, P)`. -/
 def pullEnvBy? (env : Expr) (pred : String → Expr → MetaM Bool) :
@@ -732,11 +947,104 @@ private def joinEnvClean (ctx : IpmCtx) (l r : Expr) : Expr × Expr :=
   else
     (ctx.mkEnvNode l r, ctx.mkApp ``Env.join_node #[l, r])
 
-/-- Partition `env` into `(env1, env2, proof : env.interp = env1.interp ∗ env2.interp)`
-    according to predicate `inLeft name`. Emits concrete `Env.empty`/`Env.node` trees
-    (zero `Env.mkNode` terms) so downstream `apply`/`change` never triggers exponential
-    `Env.mkNode` reduction. -/
-partial def splitEnvCtxBy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool) :
+private structure SplitMaskPlan where
+  lEnv : Expr
+  rEnv : Expr
+  mask : Expr
+  allL : Bool
+  allR : Bool
+  ok : Bool
+  lConc : Bool
+  rConc : Bool
+
+private def combineSplitMaskPlan (ctx : IpmCtx) (env l r : Expr)
+    (pl pr : SplitMaskPlan) : SplitMaskPlan :=
+  if pl.allL && pr.allL then
+    { lEnv := env, rEnv := ctx.mkEnvEmpty, mask := mkConst ``EnvMask.allL,
+      allL := true, allR := false, ok := true, lConc := true, rConc := true }
+  else if pl.allR && pr.allR then
+    { lEnv := ctx.mkEnvEmpty, rEnv := env, mask := mkConst ``EnvMask.allR,
+      allL := false, allR := true, ok := true, lConc := true, rConc := true }
+  else if pl.allL && pr.allR then
+    { lEnv := l, rEnv := r, mask := mkApp (mkConst ``EnvMask.lL) (mkConst ``EnvMask.allR),
+      allL := false, allR := false, ok := true,
+      lConc := isConcreteEnvHead l, rConc := isConcreteEnvHead r }
+  else if pl.allR && pr.allL then
+    { lEnv := r, rEnv := l, mask := mkApp (mkConst ``EnvMask.lR) (mkConst ``EnvMask.allL),
+      allL := false, allR := false, ok := true,
+      lConc := isConcreteEnvHead r, rConc := isConcreteEnvHead l }
+  else if pl.allR then
+    let (rEnv, rConc) :=
+      if pr.rEnv.isAppOfArity ``Env.empty 1 then (l, isConcreteEnvHead l)
+      else (ctx.mkEnvNode l pr.rEnv, true)
+    { lEnv := pr.lEnv, rEnv, mask := mkApp (mkConst ``EnvMask.lR) pr.mask,
+      allL := false, allR := false, ok := pr.ok && pr.rConc,
+      lConc := pr.lConc, rConc }
+  else if pl.allL then
+    let (lEnv, lConc) :=
+      if pr.lEnv.isAppOfArity ``Env.empty 1 then (l, isConcreteEnvHead l)
+      else (ctx.mkEnvNode l pr.lEnv, true)
+    { lEnv, rEnv := pr.rEnv, mask := mkApp (mkConst ``EnvMask.lL) pr.mask,
+      allL := false, allR := false, ok := pr.ok && pr.lConc,
+      lConc, rConc := pr.rConc }
+  else if pr.allR then
+    let (rEnv, rConc) :=
+      if pl.rEnv.isAppOfArity ``Env.empty 1 then (r, isConcreteEnvHead r)
+      else (ctx.mkEnvNode pl.rEnv r, true)
+    { lEnv := pl.lEnv, rEnv, mask := mkApp (mkConst ``EnvMask.rR) pl.mask,
+      allL := false, allR := false, ok := pl.ok && pl.rConc,
+      lConc := pl.lConc, rConc }
+  else if pr.allL then
+    let (lEnv, lConc) :=
+      if pl.lEnv.isAppOfArity ``Env.empty 1 then (r, isConcreteEnvHead r)
+      else (ctx.mkEnvNode pl.lEnv r, true)
+    { lEnv, rEnv := pl.rEnv, mask := mkApp (mkConst ``EnvMask.rL) pl.mask,
+      allL := false, allR := false, ok := pl.ok && pl.lConc,
+      lConc, rConc := pl.rConc }
+  else
+    let l1Empty := pl.lEnv.isAppOfArity ``Env.empty 1
+    let r1Empty := pr.lEnv.isAppOfArity ``Env.empty 1
+    let (lEnv, lConc, okL) :=
+      if l1Empty then (pr.lEnv, pr.lConc, pl.lConc)
+      else if r1Empty then (pl.lEnv, pl.lConc, pl.lConc && pr.lConc)
+      else (ctx.mkEnvNode pl.lEnv pr.lEnv, true, pl.lConc && pr.lConc)
+    let l2Empty := pl.rEnv.isAppOfArity ``Env.empty 1
+    let r2Empty := pr.rEnv.isAppOfArity ``Env.empty 1
+    let (rEnv, rConc, okR) :=
+      if l2Empty then (pr.rEnv, pr.rConc, pl.rConc)
+      else if r2Empty then (pl.rEnv, pl.rConc, pl.rConc && pr.rConc)
+      else (ctx.mkEnvNode pl.rEnv pr.rEnv, true, pl.rConc && pr.rConc)
+    { lEnv, rEnv, mask := mkApp2 (mkConst ``EnvMask.node) pl.mask pr.mask,
+      allL := false, allR := false, ok := pl.ok && pr.ok && okL && okR,
+      lConc, rConc }
+
+private partial def splitEnvPlanBy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool) :
+    MetaM SplitMaskPlan := do
+  let env ← whnfR env
+  match env.getAppFnArgs with
+  | (``Env.empty, #[_]) =>
+    let e := ctx.mkEnvEmpty
+    return ⟨e, e, mkConst ``EnvMask.allL, true, true, true, true, true⟩
+  | (``Env.leaf, #[_, nameExpr, _]) =>
+    let name := match nameExpr with
+      | .lit (.strVal s) => s
+      | _ => "?"
+    let e := ctx.mkEnvEmpty
+    if inLeft name then
+      return ⟨env, e, mkConst ``EnvMask.allL, true, false, true, true, true⟩
+    else
+      return ⟨e, env, mkConst ``EnvMask.allR, false, true, true, true, true⟩
+  | (``Env.node, #[_, l, r]) =>
+    let pl ← splitEnvPlanBy ctx l inLeft
+    let pr ← splitEnvPlanBy ctx r inLeft
+    return combineSplitMaskPlan ctx env l r pl pr
+  | _ =>
+    let e := ctx.mkEnvEmpty
+    return ⟨env, e, mkConst ``EnvMask.allL, true, false, true, false, true⟩
+
+/-- Legacy `Env.split_node_clean` fallback used only when opaque `Env` subtrees prevent
+    definitional reduction of `EnvMask.filter{L,R}`. -/
+private partial def splitEnvCtxByLegacy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool) :
     MetaM (Expr × Expr × Expr) := do
   let env ← whnfR env
   match env.getAppFnArgs with
@@ -753,8 +1061,8 @@ partial def splitEnvCtxBy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool)
     else
       return (e, env, ctx.mkApp ``Env.split_leaf_right #[nameExpr, p])
   | (``Env.node, #[_, l, r]) =>
-    let (l1, l2, hl) ← splitEnvCtxBy ctx l inLeft
-    let (r1, r2, hr) ← splitEnvCtxBy ctx r inLeft
+    let (l1, l2, hl) ← splitEnvCtxByLegacy ctx l inLeft
+    let (r1, r2, hr) ← splitEnvCtxByLegacy ctx r inLeft
     let (leftEnv, h1) := joinEnvClean ctx l1 r1
     let (rightEnv, h2) := joinEnvClean ctx l2 r2
     let prf := ctx.mkApp ``Env.split_node_clean
@@ -763,6 +1071,21 @@ partial def splitEnvCtxBy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool)
   | _ =>
     let e := ctx.mkEnvEmpty
     return (env, e, ctx.mkApp ``Env.join_empty_right #[env])
+
+/-- Partition `env` into `(env1, env2, proof : env.interp = env1.interp ∗ env2.interp)`
+    according to predicate `inLeft name`. Emits a single reflected `Env.split_mask` proof term
+    with concrete `Env.empty`/`Env.node` outputs (zero `Env.mkNode` and zero `split_node_clean`
+    chains), falling back to `splitEnvCtxByLegacy` only if opaque `Env` subtrees prevent reduction. -/
+def splitEnvCtxBy (ctx : IpmCtx) (env : Expr) (inLeft : String → Bool) :
+    MetaM (Expr × Expr × Expr) := do
+  let plan ← splitEnvPlanBy ctx env inLeft
+  if plan.allL then
+    return (env, ctx.mkEnvEmpty, ctx.mkApp ``Env.join_empty_right #[env])
+  if plan.allR then
+    return (ctx.mkEnvEmpty, env, ctx.mkApp ``Env.join_empty_left #[env])
+  if plan.ok then
+    return (plan.lEnv, plan.rEnv, ctx.mkApp ``Env.split_mask #[env, plan.mask])
+  splitEnvCtxByLegacy ctx env inLeft
 
 /-- Partition `env` into `(env1, env2, proof)` according to `inLeft`. -/
 def splitEnvBy (env : Expr) (inLeft : String → Bool) :
@@ -1052,6 +1375,69 @@ def normIpmGoal (mvarId : MVarId) : MetaM MVarId := mvarId.withContext do
   let newTy := ctx.mkEnvsEntails Δp' Δs' Q'
   mvarId.change newTy
 
+private inductive AutoSplitRes where
+  | drop
+  | refl (env : Expr)
+  | entails (env dst prf : Expr)
+
+private structure AutoSplitState where
+  used : Std.HashSet String
+  persNames : Array String := #[]
+
+private def freshAutoNameFrom (used : Std.HashSet String) (base : String) : String := Id.run do
+  if !used.contains base then
+    return base
+  for i in [1:2048] do
+    let cand := s!"{base}{i}"
+    if !used.contains cand then return cand
+  return s!"{base}_fresh"
+
+/-- Mirror the exact recursive `freshName` allocation order of `autoSplitSpatial` while compiling
+    the entire `∗`-tree into a single `EnvsEntails.elim_spatial_env` step. -/
+private partial def compileAutoSplit (ctx : IpmCtx) (curName : String) (p : Expr)
+    (st : AutoSplitState) : MetaM (AutoSplitRes × AutoSplitState) := do
+  let p ← instantiateMVars p
+  if ctx.isEmp p then
+    return (.drop, st)
+  if let some (a, b) := ctx.isSepConj? p then
+    let n1 := freshAutoNameFrom st.used curName
+    let used1 := st.used.insert n1
+    let n2 := freshAutoNameFrom used1 curName
+    let used2 := used1.insert n2
+    let (resL, stL) ← compileAutoSplit ctx n1 a { st with used := used2.erase n1 }
+    let (resR, stR) ← compileAutoSplit ctx n2 b { stL with used := stL.used.erase n2 }
+    let combined : AutoSplitRes :=
+      match resL, resR with
+      | .drop, .drop => .drop
+      | .refl envL, .drop =>
+        .entails envL a (ctx.mkApp ``IpmLogic.sepConj_elim_left #[a, b])
+      | .entails envL dstL prfL, .drop =>
+        .entails envL dstL (ctx.mkApp ``IpmLogic.entails_trans #[p, a, dstL,
+          ctx.mkApp ``IpmLogic.sepConj_elim_left #[a, b], prfL])
+      | .drop, .refl envR =>
+        .entails envR b (ctx.mkApp ``IpmLogic.sepConj_elim_right #[a, b])
+      | .drop, .entails envR dstR prfR =>
+        .entails envR dstR (ctx.mkApp ``IpmLogic.entails_trans #[p, b, dstR,
+          ctx.mkApp ``IpmLogic.sepConj_elim_right #[a, b], prfR])
+      | .refl envL, .refl envR =>
+        .refl (ctx.mkEnvNode envL envR)
+      | .refl envL, .entails envR dstR prfR =>
+        .entails (ctx.mkEnvNode envL envR) (ctx.mkSepConj a dstR)
+          (ctx.mkApp ``IpmLogic.sepConj_mono_right #[a, b, dstR, prfR])
+      | .entails envL dstL prfL, .refl envR =>
+        .entails (ctx.mkEnvNode envL envR) (ctx.mkSepConj dstL b)
+          (ctx.mkApp ``IpmLogic.sepConj_mono_left #[a, dstL, b, prfL])
+      | .entails envL dstL prfL, .entails envR dstR prfR =>
+        .entails (ctx.mkEnvNode envL envR) (ctx.mkSepConj dstL dstR)
+          (ctx.mkApp ``IpmLogic.sepConj_mono #[a, dstL, b, dstR, prfL, prfR])
+    return (combined, stR)
+  let st := { st with used := st.used.insert curName }
+  let isPersLeaf ←
+    if (ctx.isPers? p).isSome then Pure.pure true
+    else Pure.pure (← trySynthPersistentCtx? ctx p).isSome
+  let st := if isPersLeaf then { st with persNames := st.persNames.push curName } else st
+  return (.refl (ctx.mkEnvLeaf (mkStrLit curName) p), st)
+
 /-- Auto-unpack a newly introduced `Env.leaf hName P` when `P` is a flat `∗`-conjunction or `emp`
     (used by `iStart` to split initial preconditions cleanly into named hypotheses). -/
 partial def autoSplitSpatial (mvarId : MVarId) (hName : String) : MetaM MVarId := do
@@ -1069,14 +1455,47 @@ partial def autoSplitSpatial (mvarId : MVarId) (hName : String) : MetaM MVarId :
         #[mkStrLit hName, Δp, Δs, Δs', inner, Q, hpull]
       let [g] ← mvarId.apply prf | return mvarId
       normIpmGoal g
-    else if let some (p1, p2) := ctx.isSepConj? p then
-      let n1 ← freshName Δp Δs' hName
-      let n2 ← freshName Δp (mkEnvNodeCtx ctx Δs' (ctx.mkEnvLeaf (mkStrLit n1) p1)) hName
-      let prf := ctx.mkApp ``EnvsEntails.elim_spatial_sepConj
-        #[mkStrLit n1, mkStrLit n2, Δp, Δs, Δs', p1, p2, Q, hpull]
-      let [g] ← mvarId.apply prf | return mvarId
-      let g ← autoSplitSpatial g n1
-      autoSplitSpatial g n2
+    else if (ctx.isSepConj? p).isSome then
+      let mut used : Std.HashSet String := {}
+      for (nm, _) in (← envLeaves Δp) do used := used.insert nm
+      for (nm, _) in (← envLeaves Δs') do used := used.insert nm
+      let (res, st) ← compileAutoSplit ctx hName p { used }
+      let tag ← mvarId.getTag
+      let gNew ← match res with
+        | .drop =>
+          let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp Δs' Q) tag
+          mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_clear
+            #[Δp, Δs, Δs', p, Q, hpull, mNew])
+          Pure.pure mNew.mvarId!
+        | .refl env =>
+          let useBal := isAllConcreteEnv Δs' && isAllConcreteEnv env &&
+            (countEnvLeaves Δs' + countEnvLeaves env ≥ 8)
+          let balExpr := mkConst (if useBal then ``Bool.true else ``Bool.false)
+          let ΔsNext :=
+            if useBal then flattenBalancedMeta ctx Δs' env
+            else if isConcreteEnvHead Δs' then flattenLeftMeta ctx Δs' env
+            else mkApp3 (mkConst ``Env.flattenLeft) ctx.propTy Δs' env
+          let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) tag
+          let he := ctx.mkEntailsRefl p
+          mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_env
+            #[Δp, Δs, Δs', env, p, Q, balExpr, hpull, he, mNew])
+          Pure.pure mNew.mvarId!
+        | .entails env _ prf =>
+          let useBal := isAllConcreteEnv Δs' && isAllConcreteEnv env &&
+            (countEnvLeaves Δs' + countEnvLeaves env ≥ 8)
+          let balExpr := mkConst (if useBal then ``Bool.true else ``Bool.false)
+          let ΔsNext :=
+            if useBal then flattenBalancedMeta ctx Δs' env
+            else if isConcreteEnvHead Δs' then flattenLeftMeta ctx Δs' env
+            else mkApp3 (mkConst ``Env.flattenLeft) ctx.propTy Δs' env
+          let mNew ← mkFreshExprSyntheticOpaqueMVar (ctx.mkEnvsEntails Δp ΔsNext Q) tag
+          mvarId.assign (ctx.mkApp ``EnvsEntails.elim_spatial_env
+            #[Δp, Δs, Δs', env, p, Q, balExpr, hpull, prf, mNew])
+          Pure.pure mNew.mvarId!
+      let mut cur := gNew
+      for nm in st.persNames do
+        cur ← autoSplitSpatial cur nm
+      return cur
     else
       if let some inst ← trySynthPersistentCtx? ctx p then
         let prf := ctx.mkApp ``EnvsEntails.elim_spatial_persistentG
@@ -1533,7 +1952,7 @@ def getCachedPureLenSimpTheorems : MetaM Lean.Meta.SimpTheorems := do
 
 /-- Quick syntactic key for `O(1)` bucket matching of `SepProp` atoms before `isDefEq`. -/
 def atomBucketKey (e : Expr) : Name :=
-  e.getAppFn.constName?.getD Name.anonymous
+  (stripHeadNamed e).getAppFn.constName?.getD Name.anonymous
 
 /-- True when the head of `e` is an `IpmLogic.*` class projection (which may reduce to concrete
     carrier ops under `isDefEq`). -/
@@ -1552,8 +1971,8 @@ private def isIpmLogicProj (e : Expr) : Bool :=
     and using `reducible` transparency so sealed `SepProp` and opaque struct packers are never
     unfolded). -/
 def atomsMatch (a b : Expr) : MetaM Bool := do
-  let a := stripHeadLets a
-  let b := stripHeadLets b
+  let a := stripHeadNamed (stripHeadLets a)
+  let b := stripHeadNamed (stripHeadLets b)
   if a == b then return true
   if atomBucketKey a != atomBucketKey b then
     let aR ← whnfR a
@@ -1833,10 +2252,32 @@ private def mkPropEqSymm (ctx : IpmCtx) (a b h : Expr) : Expr :=
 private def mkPropEqTrans (ctx : IpmCtx) (a b c h1 h2 : Expr) : Expr :=
   mkApp6 (mkConst ``Eq.trans [Level.one]) ctx.propTy a b c h1 h2
 
-/-- Bottom-up `O(N)` partition of `env` by a boolean leaf-index mask `used`, returning
-    `(leftEnv, rightEnv, proof : env.interp = leftEnv.interp ∗ rightEnv.interp)` with `O(1)`
-    short-circuiting on all-true / all-false subtrees. -/
-private partial def splitEnvMaskAux (ctx : IpmCtx) (env : Expr) (used : Array Bool) :
+/-- Bottom-up `O(N)` partition plan of `env` by a boolean leaf-index mask `used`. -/
+private partial def splitEnvPlanByMaskAux (ctx : IpmCtx) (env : Expr) (used : Array Bool) :
+    StateT Nat MetaM SplitMaskPlan := do
+  let env ← whnfR env
+  match env.getAppFnArgs with
+  | (``Env.empty, #[_]) =>
+    let e := ctx.mkEnvEmpty
+    return ⟨e, e, mkConst ``EnvMask.allL, true, true, true, true, true⟩
+  | (``Env.leaf, #[_, _, _]) =>
+    let i ← get
+    set (i + 1)
+    let e := ctx.mkEnvEmpty
+    if used.getD i false then
+      return ⟨env, e, mkConst ``EnvMask.allL, true, false, true, true, true⟩
+    else
+      return ⟨e, env, mkConst ``EnvMask.allR, false, true, true, true, true⟩
+  | (``Env.node, #[_, l, r]) =>
+    let pl ← splitEnvPlanByMaskAux ctx l used
+    let pr ← splitEnvPlanByMaskAux ctx r used
+    return combineSplitMaskPlan ctx env l r pl pr
+  | _ =>
+    let e := ctx.mkEnvEmpty
+    return ⟨env, e, mkConst ``EnvMask.allL, true, false, true, false, true⟩
+
+/-- Legacy `Env.split_node_clean` fallback for `splitEnvCtxByMask`. -/
+private partial def splitEnvMaskAuxLegacy (ctx : IpmCtx) (env : Expr) (used : Array Bool) :
     StateT Nat MetaM (Expr × Expr × Expr × Bool × Bool) := do
   let env ← whnfR env
   match env.getAppFnArgs with
@@ -1852,8 +2293,8 @@ private partial def splitEnvMaskAux (ctx : IpmCtx) (env : Expr) (used : Array Bo
     else
       return (e, env, ctx.mkApp ``Env.split_leaf_right #[nameExpr, p], false, true)
   | (``Env.node, #[_, l, r]) =>
-    let (l1, l2, hl, lAllL, lAllR) ← splitEnvMaskAux ctx l used
-    let (r1, r2, hr, rAllL, rAllR) ← splitEnvMaskAux ctx r used
+    let (l1, l2, hl, lAllL, lAllR) ← splitEnvMaskAuxLegacy ctx l used
+    let (r1, r2, hr, rAllL, rAllR) ← splitEnvMaskAuxLegacy ctx r used
     if lAllL && rAllL then
       let e := ctx.mkEnvEmpty
       return (env, e, ctx.mkApp ``Env.join_empty_right #[env], true, false)
@@ -1871,7 +2312,14 @@ private partial def splitEnvMaskAux (ctx : IpmCtx) (env : Expr) (used : Array Bo
 
 private def splitEnvCtxByMask (ctx : IpmCtx) (env : Expr) (used : Array Bool) :
     MetaM (Expr × Expr × Expr) := do
-  let ((l, r, prf, _, _), _) ← (splitEnvMaskAux ctx env used).run 0
+  let (plan, _) ← (splitEnvPlanByMaskAux ctx env used).run 0
+  if plan.allL then
+    return (env, ctx.mkEnvEmpty, ctx.mkApp ``Env.join_empty_right #[env])
+  if plan.allR then
+    return (ctx.mkEnvEmpty, env, ctx.mkApp ``Env.join_empty_left #[env])
+  if plan.ok then
+    return (plan.lEnv, plan.rEnv, ctx.mkApp ``Env.split_mask #[env, plan.mask])
+  let ((l, r, prf, _, _), _) ← (splitEnvMaskAuxLegacy ctx env used).run 0
   return (l, r, prf)
 
 private inductive SplitPlanRes where
@@ -2437,10 +2885,15 @@ partial def frameStep (mvarId : MVarId) (onlyNames? : Option (Array String))
     let some (ctx, Δp, Δs, Q0) ← parseEnvsEntailsCtx? (← mvarId.getType)
       | return mvarId
     let Q0 ← instantiateMVars Q0
-    if Q0.cleanupAnnotations.isLet then
-      let Q1 := stripHeadLets Q0
-      if Q1 != Q0 then
-        return ← mvarId.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs Q1)
+    let mut Qcur := Q0
+    if Qcur.cleanupAnnotations.isLet then
+      let Q1 := stripHeadLets Qcur
+      if Q1 != Qcur then Qcur := Q1
+    if containsNamed Qcur then
+      let Q2 := stripSepTreeNamed ctx Qcur
+      if Q2 != Qcur then Qcur := Q2
+    if Qcur != Q0 then
+      return ← mvarId.replaceTargetDefEq (ctx.mkEnvsEntails Δp Δs Qcur)
     return mvarId
   if rotBudget.isNone then
     if let some res ← frameBatch mvarId onlyNames? bang mayMatchSepConj then

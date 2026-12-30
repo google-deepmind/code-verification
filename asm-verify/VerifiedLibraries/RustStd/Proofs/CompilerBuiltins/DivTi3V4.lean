@@ -10,12 +10,11 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivContracts
 public import VerifiedLibraries.RustStd.Generated.CompilerBuiltins.DivTi3V4
-import ProofLib.Core.V4.L2
 
 /-!
 # ProofLib V4 Lowering Certificates for `__udivti3` and `__divti3`

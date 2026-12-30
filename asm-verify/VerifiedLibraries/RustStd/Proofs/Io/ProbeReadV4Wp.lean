@@ -9,19 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Io.ProbeReadV4
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 
 /-!
 # V4 WP Proofs for `small_probe_read::<Stdin>` (`Io.ProbeReadV4Wp`)
 
 Proves `wpFnTerm` directly against the kernel-checked L2 IR (`small_probe_read_eof_l2` and
 `small_probe_read_l2`) for both the EOF (`n0 = 0`) and non-empty (`1 ≤ n0 ≤ 32`) paths of
-`std::io::default_read_to_end::small_probe_read::<Stdin>` using `ProofLib.Core.V4.Tactics`
-(`wp_erased_*`, `wpOps_call_erased_rule`) and `ProofLib.Arm64.V4.Upper`.
+`std::io::default_read_to_end::small_probe_read::<Stdin>` using `ProofLib.Arm64.V5`.
 -/
 
 set_option autoImplicit false
@@ -31,7 +28,7 @@ public section
 namespace VerifiedLibraries.RustStd.Io.ProbeReadV4Wp
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5
 open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd
 open VerifiedLibraries.RustStd.Io.ProbeReadV4
@@ -88,8 +85,9 @@ private theorem wpOps_call_erased_frame
       (Frame ∗ spec.post args retVals) ⊢
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
     P0 ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
-  wpOps_call_erased_rule arm64V4Arch envCtx cfg ab onExit hCall
-    (hArgs ▸ hPre) (fun retVals => Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hArgs ▸ hRest retVals))
+  Entails.trans (hArgs ▸ hPre)
+    (wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall
+      (fun retVals => hArgs ▸ hRest retVals))
 
 private theorem frame_pure_elim {F R G : SepProp} {p : Prop}
     (h : p → (F ∗ R) ⊢ G) : (F ∗ ⌜p⌝ ∗ R) ⊢ G :=
@@ -134,17 +132,17 @@ private theorem probe_read_blk5_wp
         (fun rets => |==> (allocaRes fn.allocas ab ∗ ⌜rets = [.int .w64 0#64, .int .w64 n0bv]⌝ ∗ postRest))
         (fun out _ => onExit out) 5 [.int .w64 vecPtr, .int .w64 n0bv, .int .w64 0#64] := by
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk5 ?_
-  dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  simp only [small_probe_read_eof_l2, List.getElem_cons_succ, List.getElem_cons_zero,
+    List.reverse, List.reverseAux]
+  prog_pure_n 64
   dsimp only [ptsToU64]
   refine wpOps_store_full_frame (addr := vecPtr + 16#64) (oldBs := leBytes64 0#64) (newBs := leBytes64 n0bv)
     (by sep_perm) rfl (by simp [leBytes64]) (by simp [envGet, val_encodeLE_w64]) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_ret_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
   rw [hAlloc]
   dsimp only [allocaRes, allocaResAux]
   rw [sepConj_emp]
@@ -152,7 +150,8 @@ private theorem probe_read_blk5_wp
     (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo (vecPtr + 16#64) .full (leBytes64 n0bv) ∗ frame) hBuf
   refine Entails.trans (by sep_perm) (Entails.trans hBufStep ?_)
   refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
-  have hPure : (emp : SepProp) ⊢ ⌜True⌝ := pure_intro trivial
+  have hPure : (emp : SepProp) ⊢ ⌜[Val.int .w64 0#64, Val.int .w64 n0bv] = [Val.int .w64 0#64, Val.int .w64 n0bv]⌝ :=
+    pure_intro rfl
   have hFin' : (ptsTo (vecPtr + 16#64) .full (leBytes64 n0bv) ∗ frame) ⊢ postRest := by
     dsimp only [ptsToU64] at hFinish
     exact hFinish
@@ -204,10 +203,10 @@ theorem small_probe_read_eof_v4_wp
     rw [sepConj_emp]
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (sepConj_mono_right _ (by rw [hAllEq, split_uninit32_eq (ab 0)]; exact Entails.refl _))))) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_uninit_frame (addr := ab 0) (newBs := leBytes128 0#128)
     (by sep_perm) (by simp [envGet]) leBytes128_zero_eq ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_uninit_frame (addr := ab 0 + 16#64) (newBs := leBytes128 0#128)
     (by sep_perm) (by simp [envGet]) leBytes128_zero_eq ?_
   refine wpOps_call_erased_frame
@@ -221,7 +220,7 @@ theorem small_probe_read_eof_v4_wp
   refine frame_pure_elim fun hReadRet => ?_
   subst hReadRet
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -229,23 +228,22 @@ theorem small_probe_read_eof_v4_wp
   -- Block 1
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
   -- Block 2: load len (0), load cap (0), 0 >u 0 is false → Block 3
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   dsimp only [ptsToU64]
   refine wpOps_load_frame (addr := vecPtr + 16#64) (dq := .full) (bs := leBytes64 0#64)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   refine wpOps_load_frame (addr := vecPtr) (dq := .full) (bs := leBytes64 0#64)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   simp only [val_decodeLE_w64]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -253,7 +251,7 @@ theorem small_probe_read_eof_v4_wp
   -- Block 3: 0 == 0 is true → Block 5
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -353,10 +351,10 @@ theorem small_probe_read_nonempty_v4_wp
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (sepConj_mono_right _ (sepConj_mono_right _
       (by rw [hAllEq, split_uninit32_eq (ab 0)]; exact Entails.refl _)))))) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_uninit_frame (addr := ab 0) (newBs := leBytes128 0#128)
     (by sep_perm) (by simp [envGet]) leBytes128_zero_eq ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_uninit_frame (addr := ab 0 + 16#64) (newBs := leBytes128 0#128)
     (by sep_perm) (by simp [envGet]) leBytes128_zero_eq ?_
   refine wpOps_call_erased_frame
@@ -370,7 +368,7 @@ theorem small_probe_read_nonempty_v4_wp
   refine frame_pure_elim fun hReadRet => ?_
   subst hReadRet
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch)
     (by simp [envGet, Val.asBool, hAdd1Ne]) ?_
@@ -379,24 +377,23 @@ theorem small_probe_read_nonempty_v4_wp
   -- Block 1: n0bv >=u 33 is false → Block 2
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch)
     (by simp [envGet, Val.asBool, hUgeFalse]) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
   -- Block 2: load len (0), load cap (0), n0bv >u 0 is true → Block 8
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   dsimp only [ptsToU64]
   refine wpOps_load_frame (addr := vecPtr + 16#64) (dq := .full) (bs := leBytes64 0#64)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   refine wpOps_load_frame (addr := vecPtr) (dq := .full) (bs := leBytes64 0#64)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   simp only [val_decodeLE_w64]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch)
     (by simp [envGet, Val.asBool, hUgtTrue]) ?_
@@ -405,7 +402,7 @@ theorem small_probe_read_nonempty_v4_wp
   -- Block 8: call `do_reserve_and_handle` (`sym 2`, `ccId_gpr 5 0`), reload `vec.len` (0), br 4
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   have hResPre' :
       (ptsTo vecPtr .full (leBytes64 0#64) ∗ ptsTo (vecPtr + 8#64) .full (leBytes64 oldPtr) ∗ heapPre) ⊢
       resSpec.pre [.int .w64 vecPtr, .int .w64 0#64, .int .w64 n0bv, .int .w64 1#64, .int .w64 1#64] := by
@@ -416,7 +413,7 @@ theorem small_probe_read_nonempty_v4_wp
     (Frame := ptsTo (vecPtr + 16#64) .full (leBytes64 0#64) ∗ ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗
       ptsTo (ab 0) .full chunk ∗
       ptsToUninit (ab 0 + n0bv) (32 - chunk.length) ∗ readPostRest)
-    (by simp [envGetList, envGet, BitVec.zero_or, n0bv]) hCallRes
+    (by simp [envGetList, envGet, n0bv]) hCallRes
     (Entails.trans (by sep_perm) (sepConj_mono_left _ hResPre')) ?_
   intro resRets
   refine Entails.trans (sepConj_mono_right _ (hResPost resRets)) ?_
@@ -425,7 +422,7 @@ theorem small_probe_read_nonempty_v4_wp
   refine frame_pure_elim fun hResRet => ?_
   subst hResRet
   dsimp only [List.reverse, List.reverseAux, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_load_frame (addr := vecPtr + 16#64) (dq := .full) (bs := leBytes64 0#64)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
@@ -436,19 +433,19 @@ theorem small_probe_read_nonempty_v4_wp
   -- Block 4: load `newPtr` from `vecPtr + 8`, call `memcpy(newPtr, ab 0, n0bv)`, br 5
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   dsimp only [ptsToU64]
   refine wpOps_load_frame (addr := vecPtr + 8#64) (dq := .full) (bs := leBytes64 newPtr)
     (by sep_perm) rfl (by simp [leBytes64]) ?_
   simp only [val_decodeLE_w64]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_call_erased_frame
     (args := [.int .w64 newPtr, .int .w64 (ab 0), .int .w64 n0bv])
     (Frame := ptsTo (vecPtr + 16#64) .full (leBytes64 0#64) ∗
       ptsTo (vecPtr + 8#64) .full (leBytes64 newPtr) ∗
       ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗
       ptsToUninit (ab 0 + n0bv) (32 - chunk.length) ∗ resPost newPtr ∗ readPostRest)
-    (by simp [envGetList, envGet, BitVec.zero_or, n0bv]) hCallMemcpy
+    (by simp [envGetList, envGet, n0bv]) hCallMemcpy
     (Entails.trans (by sep_perm) (sepConj_mono_left _ (hMemcpyPre newPtr))) ?_
   intro mcRets
   refine Entails.trans (sepConj_mono_right _ (hMemcpyPost newPtr mcRets)) ?_

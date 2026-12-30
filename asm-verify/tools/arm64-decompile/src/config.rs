@@ -240,7 +240,8 @@ where
     }
 }
 
-/// Lifting mode selected in TOML configuration.
+/// Deprecated lifting mode selector in TOML configuration (only `"fn"` exists; kept for
+/// compatibility with downstream `decompile.toml` files).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConfigMode {
@@ -452,7 +453,6 @@ fn default_true() -> bool {
 #[serde(deny_unknown_fields)]
 pub struct V4JumpTableExtConfig {
     pub off: u64,
-    #[serde(alias = "tbl_sym")]
     pub table_sym_id: usize,
     #[serde(default)]
     pub tbl_addend: i64,
@@ -753,7 +753,8 @@ pub struct DecompileConfig {
     /// Default `*Atoms.lean` path relative to `base_dir`.
     #[serde(default)]
     pub atoms: Option<PathBuf>,
-    /// Default lifting mode (`"fn"`, default: `"fn"`).
+    /// Deprecated lifting mode (`"fn"`, default: `"fn"`; kept for downstream `decompile.toml`
+    /// compatibility).
     #[serde(default)]
     pub mode: Option<ConfigMode>,
     /// Default Lean import path for `*Atoms.lean` (auto-inferred when omitted).
@@ -827,6 +828,10 @@ pub struct DecompileConfig {
     /// Default byte offsets marked as unreachable dead cold blocks (`dead := true`) for `v4_atom_bridge`.
     #[serde(default)]
     pub v4_dead_offsets: Vec<u64>,
+    /// Optional explicit AArch64 CPU feature names (`["aes", "pmull", "sha256", ...]`) to require
+    /// in `Arm64AtomHints.reqCpu` under `v4_atom_bridge` (merged with auto-inferred features).
+    #[serde(default, alias = "req_cpu")]
+    pub v4_req_cpu: Vec<String>,
     /// Default V4 ABI flavor (`"sysv"`, `"fixed_x18"`, `"go"` / `"go_internal"`).
     #[serde(default)]
     pub v4_abi: Option<String>,
@@ -1174,6 +1179,10 @@ pub struct FnTargetConfig {
     /// Per-target byte offsets marked as unreachable dead cold blocks (`dead := true`) for `v4_atom_bridge`.
     #[serde(default)]
     pub v4_dead_offsets: Vec<u64>,
+    /// Per-target optional explicit AArch64 CPU feature names (`["aes", "sha256", ...]`) for
+    /// `Arm64AtomHints.reqCpu` under `v4_atom_bridge` (merged with auto-inferred features).
+    #[serde(default, alias = "req_cpu")]
+    pub v4_req_cpu: Vec<String>,
     /// Per-target V4 ABI flavor override (`"sysv"`, `"fixed_x18"`, `"go"` / `"go_internal"`).
     #[serde(default)]
     pub v4_abi: Option<String>,
@@ -1421,6 +1430,7 @@ pub struct ResolvedTarget {
     pub v4_max_callee_stack: Option<u64>,
     pub v4_callee_stacks: Vec<String>,
     pub v4_dead_offsets: Vec<u64>,
+    pub v4_req_cpu: Vec<String>,
     pub v4_abi: vdec_core::call_conv::AbiFlavor,
     pub v4_go_wb_cold: bool,
     pub v4_synth: ResolvedV4SynthConfig,
@@ -1881,6 +1891,20 @@ pub fn resolve_config(
                 );
             }
         }
+        let mut v4_req_cpu = cfg.v4_req_cpu.clone();
+        for feat in t.v4_req_cpu {
+            if !v4_req_cpu.iter().any(|existing| existing.eq_ignore_ascii_case(&feat)) {
+                v4_req_cpu.push(feat);
+            }
+        }
+        {
+            let mut probe = vdec_arm64::Arm64CpuProfileReq::default();
+            for feat in &v4_req_cpu {
+                probe.add_feature_name(feat).map_err(|msg| {
+                    anyhow::anyhow!("target #{idx} (`{}`) invalid `v4_req_cpu`: {msg}", t.atom)
+                })?;
+            }
+        }
         let v4_extra_block_starts = merge_dedup_u64(&cfg.v4_extra_block_starts, &t.v4_extra_block_starts);
         for &off in &v4_extra_block_starts {
             if off % 4 != 0 {
@@ -2164,6 +2188,7 @@ pub fn resolve_config(
             v4_max_callee_stack,
             v4_callee_stacks,
             v4_dead_offsets,
+            v4_req_cpu,
             v4_abi,
             v4_go_wb_cold,
             v4_synth,
@@ -3507,5 +3532,51 @@ v4_abi = "sysv"
         assert!(
             parse_reg_list_for_abi("v16", vdec_core::call_conv::AbiFlavor::GoInternal).is_err()
         );
+    }
+
+    #[test]
+    fn parse_v4_req_cpu_and_alias_validation() {
+        let toml_src = r#"
+atoms = "Pkg/Generated/Atoms.lean"
+out_dir = "Pkg/Generated"
+v4_atom_bridge = true
+v4_req_cpu = ["aes"]
+
+[[fn]]
+atom = "aes_encrypt"
+req_cpu = ["pmull"]
+
+[[fn]]
+atom = "sha256_block"
+v4_req_cpu = ["sha256"]
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_src).unwrap();
+        let batch = resolve_config(
+            cfg,
+            Path::new("Pkg/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(batch.targets.len(), 2);
+        assert_eq!(batch.targets[0].v4_req_cpu, vec!["aes", "pmull"]);
+        assert_eq!(batch.targets[1].v4_req_cpu, vec!["aes", "sha256"]);
+
+        let bad_toml = r#"
+atoms = "Pkg/Generated/Atoms.lean"
+out_dir = "Pkg/Generated"
+v4_atom_bridge = true
+
+[[fn]]
+atom = "bad_cpu"
+req_cpu = ["nonexistent_ext"]
+"#;
+        let bad_cfg: DecompileConfig = toml::from_str(bad_toml).unwrap();
+        let err = resolve_config(
+            bad_cfg,
+            Path::new("Pkg/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("v4_req_cpu"));
     }
 }

@@ -239,23 +239,29 @@ theorem stuckAt_kyber_keygen_atom {elf : ElfImage} {pl : LinkPlacement} {u : Sta
 
 /-- Reaching any running state `u` satisfying `MlKemSampleNttStuckAt elf u` from `elf.loadState`
     establishes `CliReachesSampleNttStuck elf i`. -/
-theorem cliReachesSampleNttStuck_of_steps {elf : ElfImage} {i : Inputs} {s0 u : State}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+theorem cliReachesSampleNttStuck_of_steps {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 u : State}
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
     (hsteps : Steps Program.pureMem s0 u)
     (hrun : u.status = .Running)
     (hstuck : MlKemSampleNttStuckAt elf u) :
     CliReachesSampleNttStuck elf i :=
-  ⟨s0, u, hload, hsteps, hrun, hstuck⟩
+  ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
 
 /-- Reaching any running state `u` satisfying `MlKemSampleNttStuckAtKeygen elf u` from
     `elf.loadState` establishes `CliReachesSampleNttStuckKeygen elf i`. -/
-theorem cliReachesSampleNttStuckKeygen_of_steps {elf : ElfImage} {i : Inputs} {s0 u : State}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+theorem cliReachesSampleNttStuckKeygen_of_steps {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 u : State}
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
     (hsteps : Steps Program.pureMem s0 u)
     (hrun : u.status = .Running)
     (hstuck : MlKemSampleNttStuckAtKeygen elf u) :
     CliReachesSampleNttStuckKeygen elf i :=
-  ⟨s0, u, hload, hsteps, hrun, hstuck⟩
+  ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
 
 /-- When no `Outcome` is reached by `CliRunsTo elf i`, `cliRun elf i = none`. -/
 theorem cliRun_eq_none_of_no_runsTo {elf : ElfImage} {i : Inputs}

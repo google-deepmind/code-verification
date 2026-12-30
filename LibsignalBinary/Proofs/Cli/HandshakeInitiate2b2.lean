@@ -13,6 +13,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b -- proof-setup: all
 import ProofLib.Arm64.IPM
 import ProofLib.Arm64.V5.Arm64Bridge
 import LibsignalBinary.Proofs.Cli.RatchetClone0
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_handshake::initiate` Stage 2b2 (`b69..b128`) (`Cli.HandshakeInitiate2b2`)
@@ -33,6 +34,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   Dfrac SepProp SepPersistent Entails emp sepConj sepImp sepExists sepForall pure
@@ -476,6 +478,7 @@ private theorem hs_blk166_dh_err {onExit : ProcessOutcome → Prop} {pl : LinkPl
   ipm have [hu2368_8, hu2376] consuming [hu2368] by u_split_ab (ab 0) 2368 8 4888 2376
   ipm have [hu2376_8, hu2384] consuming [hu2376] by u_split_ab (ab 0) 2376 8 4880 2384
   ipm have [hu2384_8, hu2392] consuming [hu2384] by u_split_ab (ab 0) 2384 8 4872 2392
+  ipm have [pers hctx] consuming [hctx] by Entails.rfl
   ipm goal apply by hs_blk167_b168_err E retPost tailPost sretPtr kpkClonePtr (speTagBaseWord + 10#64) w1 pa sa hkpkNz
   ipm goal split left []; · ipm frame
   ipm frame
@@ -674,7 +677,6 @@ private theorem hs_blk69_dh1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ipm goal apply by hs_blk166_dh_err E retPost tailPost sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
       kpkClonePtr secBuf 0#64 ourIk ourIdSk baseKp bundle selfS prev curr
       (pa2 - mallocPhysCost 192) (sa2 - mallocSlotsCost 192) hsret48 hkpkLen hsecP.1
-    ipm goal split left []; · ipm frame
     ipm frame
     ipm intro [hctx', hu7312, hres, hheap3]
     ipm have herr' consuming [herr] by sepForall2_elim (pa2 - mallocPhysCost 192) (sa2 - mallocSlotsCost 192)
@@ -731,7 +733,7 @@ private theorem hs_blk69_dh1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       sepForall2_elim (pa2 - mallocPhysCost 192 - mallocPhysCost 32) (sa2 - mallocSlotsCost 192 - mallocSlotsCost 32)
     ipm goal apply hyp hok'
     ipm goal split left []; · ipm goal pure; exact ⟨trivial, hsecP.1, hsecP.2.2, hpa'_ge, hsa'_ge⟩
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hctx]; · ipm frame
     ipm frame
 
 /-- `b81..b88`: copies `baseKp.privateKey` to `ab 0 + 2464..2496`, runs DH2
@@ -874,7 +876,6 @@ private theorem hs_blk81_dh2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ipm have hsecU_all consuming [hsecPrevU, hsecRem] by u_merge (p := secBuf) (m := 64) (n := 128) (k := 192) rfl rfl
     ipm goal apply by hs_blk166_dh_err E retPost tailPost sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
       kpkClonePtr secBuf 0#64 ourIk ourIdSk baseKp bundle selfS prev curr pa sa hsret48 hkpkLen hsecNz
-    ipm goal split left []; · ipm frame
     ipm frame
     ipm intro [hctx', hu7312, hres, hheap3]
     ipm have herr' consuming [herr] by sepForall2_elim pa sa
@@ -923,7 +924,7 @@ private theorem hs_blk81_dh2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ipm have hok' consuming [hok] by sepForall2_elim (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)
     ipm goal apply hyp hok'
     ipm goal split left []; · ipm goal pure; exact ⟨trivial, hpa'_ge, hsa'_ge⟩
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hctx]; · ipm frame
     ipm frame
 
 /-- `b96..b103`: runs DH3 (`baseKp.privateKey × bundle.signedPreKeyPublic`), and either returns
@@ -1042,7 +1043,6 @@ private theorem hs_blk96_dh3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ipm have hsecU_all consuming [hsecPrevU, hsecRem] by u_merge (p := secBuf) (m := 96) (n := 96) (k := 192) rfl rfl
     ipm goal apply by hs_blk166_dh_err E retPost tailPost sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
       kpkClonePtr secBuf 0#64 ourIk ourIdSk baseKp bundle selfS prev curr pa sa hsret48 hkpkLen hsecNz
-    ipm goal split left []; · ipm frame
     ipm frame
     ipm intro [hctx', hu7312, hres, hheap3]
     ipm have herr' consuming [herr] by sepForall2_elim pa sa
@@ -1109,7 +1109,7 @@ private theorem hs_blk96_dh3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ipm have hok' consuming [hok] by sepForall2_elim (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)
     ipm goal apply hyp hok'
     ipm goal split left []; · ipm goal pure; exact ⟨trivial, hpa'_ge, hsa'_ge⟩
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hctx]; · ipm frame
     ipm frame
 
 /-- `b112..b127 → b128`: branches on `bundle.preKeyPublic`; if `some opk`, runs DH4
@@ -1205,7 +1205,7 @@ private theorem hs_blk112_dh4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     have hlen_eq : (secPrev ++ []).length = 128 := by simp [hsecPrevLen]
     ipm goal apply hyp hok'
     ipm goal split left []; · ipm goal pure; exact ⟨by simp [dh4Res, hopkV], by omega, by omega⟩
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hctx]; · ipm frame
     rw [List.append_nil, hsecPrevLen]
     ipm frame
   | some opk =>
@@ -1281,7 +1281,6 @@ private theorem hs_blk112_dh4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ipm have hsecU_all consuming [hsecPrevU, hsecRem] by u_merge (p := secBuf) (m := 128) (n := 64) (k := 192) rfl rfl
       ipm goal apply by hs_blk166_dh_err E retPost tailPost sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
         kpkClonePtr secBuf 0#64 ourIk ourIdSk baseKp bundle selfS prev curr pa sa hsret48 hkpkLen hsecNz
-      ipm goal split left []; · ipm frame
       ipm frame
       ipm intro [hctx', hu7312, hres, hheap3]
       ipm have herr' consuming [herr] by sepForall2_elim pa sa
@@ -1349,7 +1348,7 @@ private theorem hs_blk112_dh4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       have hlen160_eq : (secPrev ++ dh4).length = 160 := by simp [hsecPrevLen, dh4]
       ipm goal apply hyp hok'
       ipm goal split left []; · ipm goal pure; exact ⟨by dsimp only [dh4Res]; rw [hopkV]; simp only [dh4, hdh4, Bool.false_eq_true, ↓reduceIte], hpa'_ge, hsa'_ge⟩
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm frame
       rw [hlen160_eq]
       ipm frame
 

@@ -11,9 +11,7 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 import VerifiedLibraries.Mallocng.Proofs.ReallocEntry
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Core.V4.Tactics
-import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Arm64.V5
 
 /-!
 # `__libc_realloc` V4 IB Slack, Canary Verification, & `size_to_class` (`ReallocInPlaceA`)
@@ -31,16 +29,15 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Mallocng
 
 open VerifiedLibraries.Mallocng.CcTable
-open VerifiedLibraries.Mallocng.ShallowHelpers
 
 open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open ProofLib.V4
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
-open ProofLib.Arm64.V4.ErasedSteps
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.Mallocng.ReallocV4
 open VerifiedLibraries.MuslRust
 
@@ -302,7 +299,7 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hslotEnd : slotEnd = slotAddr + BitVec.ofNat 64 (stride - 4))
     (hcont25 :
       (activeSlotSuffixSep pEnd slotEnd remSlack ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 25
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 25
         [.int .w64 gAddr,
          .int .w64 flags,
          .int .w64 (BitVec.ofNat 64 newReq),
@@ -316,7 +313,7 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
          .int .w64 ((flags.extractLsb' 0 16).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 (stride - 4))]) :
     (activeSlotSuffixSep pEnd slotEnd remSlack ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
       [.int .w64 gAddr,
        .int .w64 flags,
        .int .w64 (BitVec.ofNat 64 newReq),
@@ -344,8 +341,8 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     have hlt8 := (Pure.ibHdrByte idx remSlack).isLt
     simp [BitVec.truncate, BitVec.zeroExtend, htn_ib]
     omega
-  wp_erased_enter_l2
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  prog_enter
+  v4_pures; apply wpOps_nil_v5
   by_cases hle4 : remSlack ≤ 4
   · have htag_eq : Pure.ibHdrTag5 remSlack = remSlack := by
       unfold Pure.ibHdrTag5; by_cases h0 : remSlack == 0
@@ -373,8 +370,8 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (by v4_args_norm
           rw [hidx_and, hstr4, ibHdrByte_lsr5_32 hidx_lt32, htag5, ← hslotAddr, ← hslotEnd]) ?_
     -- `blk 22 -> blk 23` (`tag5 == 5`)
-    wp_erased_enter_l2
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    prog_enter
+    v4_pures; apply wpOps_nil_v5
     refine realloc_wpTerm_condBr_false
       (by v4_cond; rw [trunc32_ofNat64 5]; exact bne_self_eq_false 5#32)
       (by v4_args) ?_
@@ -382,12 +379,12 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     obtain ⟨Mid, hmid⟩ := activeSlotSuffix_ge5_split pEnd slotEnd hge5
     rw [hmid]
     -- `blk 23 -> blk 24` (`[slotEnd - 4] = remSlack > 4`)
-    wp_erased_enter_l2
+    prog_enter
     v4_pures
     refine wpOps_load_w32_keep (addr := slotEnd - 4#64) (dq := .full) (v := BitVec.ofNat 32 remSlack)
       (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg4_64 slotEnd)
       (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     have hule4 : BitVec.ule (BitVec.ofNat 64 remSlack) 4#64 = false := by
       rw [BitVec.ule, decide_eq_false_iff_not]
       change ¬((BitVec.ofNat 64 remSlack).toNat ≤ 4)
@@ -396,12 +393,12 @@ private theorem step_slack_21_to_25 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (by v4_cond; rw [zext32_ofNat64 hrem_lt32]; exact hule4)
       (by v4_args_norm; rw [zext32_ofNat64 hrem_lt32]) ?_
     -- `blk 24 -> blk 25` (`[slotEnd - 5] == 0`)
-    wp_erased_enter_l2
+    prog_enter
     v4_pures
     refine wpOps_load_w8_keep (addr := slotEnd - 5#64) (dq := .full) (v := 0#8)
       (by rw [envGet_zero_v4, val_as64_int64]; exact add_neg5_64 slotEnd)
       (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     refine realloc_wpTerm_condBr_false (by v4_cond; exact zext32_zero8_ne_false)
       (by v4_args) ?_
     rw [← hmid]; exact hcont25
@@ -419,7 +416,7 @@ private theorem step_slack_25_to_28 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hcont29 :
       newReq ≤ maxReq → newReq ≤ 131051 →
       (activeSlotSuffixSep pEnd slotEnd remSlack ∗ ptsTo slotEnd .full [0#8] ∗ CanRest ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
         [.int .w64 (BitVec.ofNat 64 newReq),
          .int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 maxReq),
@@ -430,7 +427,7 @@ private theorem step_slack_25_to_28 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hcont45 :
       (maxReq < newReq ∨ 131051 < newReq) →
       (activeSlotSuffixSep pEnd slotEnd remSlack ∗ ptsTo slotEnd .full [0#8] ∗ CanRest ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
         [.int .w64 gAddr,
          .int .w64 flags,
          .int .w64 (BitVec.ofNat 64 newReq),
@@ -443,7 +440,7 @@ private theorem step_slack_25_to_28 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
          .int .w64 pEnd,
          .int .w64 0#64]) :
     (activeSlotSuffixSep pEnd slotEnd remSlack ∗ ptsTo slotEnd .full [0#8] ∗ CanRest ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 25
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 25
       [.int .w64 gAddr,
        .int .w64 flags,
        .int .w64 (BitVec.ofNat 64 newReq),
@@ -462,13 +459,13 @@ private theorem step_slack_25_to_28 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have hsub_pEnd : slotEnd - BitVec.ofNat 64 remSlack = pEnd := by
     rw [← hpEnd_add, BitVec.add_sub_cancel]
   -- `blk 25 -> blk 26`
-  wp_erased_enter_l2
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  prog_enter
+  v4_pures; apply wpOps_nil_v5
   refine realloc_wpTerm_condBr_false
     (by v4_cond; rw [hsub_max]; exact hult_rem)
     (by v4_args_norm; rw [hsub_max]) ?_
   -- `blk 26 -> blk 27` (`[pEnd] == 0`)
-  wp_erased_enter_l2
+  prog_enter
   v4_pures
   have hhas_pEnd :
       (activeSlotSuffixSep pEnd slotEnd remSlack ∗ ptsTo slotEnd .full [0#8] ∗ CanRest ∗ F) ⊢
@@ -482,21 +479,21 @@ private theorem step_slack_25_to_28 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       rw [hmid]; sep_frame; exact sepImp_intro (by sep_frame)
   refine wpOps_load_w8_keep (addr := pEnd) (dq := .full) (v := 0#8)
     (by rw [envGet_zero_v4, val_as64_int64]; exact hsub_pEnd) hhas_pEnd ?_
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   refine realloc_wpTerm_condBr_false (by v4_cond; exact zext32_zero8_ne_false)
     (by v4_args_norm; rw [hsub_pEnd]) ?_
   -- `blk 27 -> blk 28` (`[slotEnd] == 0`)
-  wp_erased_enter_l2
+  prog_enter
   v4_pures
   refine wpOps_load_w8_keep (addr := slotEnd) (dq := .full) (v := 0#8)
     (by rw [envGet_zero_v4, val_as64_int64]; exact hslotEnd_eq.symm)
     (by dsimp only [ptsToU8]; sep_frame; exact sepImp_intro (by sep_frame)) ?_
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   refine realloc_wpTerm_condBr_false (by v4_cond; exact zext32_zero8_ne_false)
     (by v4_args_norm; rw [zext64_zero8_eq]) ?_
   -- `blk 28 -> (blk 45 | blk 29)`
-  wp_erased_enter_l2
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  prog_enter
+  v4_pures; apply wpOps_nil_v5
   have hsel_eq :
       (if BitVec.ule (BitVec.ofNat 64 maxReq) 131051#64 then
         BitVec.ofNat 64 maxReq else 131051#64) = BitVec.ofNat 64 (min maxReq 131051) := by
@@ -551,7 +548,7 @@ public theorem wp_realloc_slack_21_to_28_at_of_lt {vg : VaGranularity}
       (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
         sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
         [.int .w64 (BitVec.ofNat 64 newReq),
          .int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 maxReq),
@@ -568,7 +565,7 @@ public theorem wp_realloc_slack_21_to_28_at_of_lt {vg : VaGranularity}
       (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
         sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
         [.int .w64 g.groupAddr,
          .int .w64 flags,
          .int .w64 (BitVec.ofNat 64 newReq),
@@ -586,7 +583,7 @@ public theorem wp_realloc_slack_21_to_28_at_of_lt {vg : VaGranularity}
     (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
       [.int .w64 g.groupAddr,
        .int .w64 flags,
        .int .w64 (BitVec.ofNat 64 newReq),
@@ -673,7 +670,7 @@ public theorem wp_realloc_slack_21_to_28_at {vg : VaGranularity}
       (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
         sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
         [.int .w64 (BitVec.ofNat 64 newReq),
          .int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 maxReq),
@@ -690,7 +687,7 @@ public theorem wp_realloc_slack_21_to_28_at {vg : VaGranularity}
       (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
         sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 45
         [.int .w64 g.groupAddr,
          .int .w64 flags,
          .int .w64 (BitVec.ofNat 64 newReq),
@@ -708,7 +705,7 @@ public theorem wp_realloc_slack_21_to_28_at {vg : VaGranularity}
     (activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr idx) remSlack ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 21
       [.int .w64 g.groupAddr,
        .int .w64 flags,
        .int .w64 (BitVec.ofNat 64 newReq),
@@ -772,7 +769,7 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
       (ptsToU8 (pl.atomAddr debruijn32_5048Atom.id + BitVec.ofNat 64 debIdx) .discarded bDeb ∗
         ptsToU16 (pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
         ptsToU16 (pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 33
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 33
         [.int .w64 newReqVal,
          .int .w64 ptrVal,
          .int .w64 (BitVec.ofNat 64 ((if uCur.toNat < q + 1 then cur + 1 else cur) + 1)),
@@ -784,7 +781,7 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
     (ptsToU8 (pl.atomAddr debruijn32_5048Atom.id + BitVec.ofNat 64 debIdx) .discarded bDeb ∗
       ptsToU16 (pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
       ptsToU16 (pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 30
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 30
       [.int .w64 (BitVec.ofNat 64 q),
        .int .w64 newReqVal,
        .int .w64 ptrVal,
@@ -820,7 +817,7 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
       (ptsToU8 (debAddr + BitVec.ofNat 64 debIdx) .discarded bDeb ∗
         ptsToU16 (scAddr + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
         ptsToU16 (scAddr + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 32
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 32
         [.int .w64 (BitVec.ofNat 64 cur),
          .int .w64 (BitVec.ofNat 64 uNeed),
          .int .w64 newReqVal,
@@ -832,13 +829,13 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
          .int .w64 scVal,
          .int .w64 scPage,
          .int .w64 oldEndVal] := by
-    wp_erased_enter_l2
+    prog_enter
     v4_pures
     refine wpOps_load_w16_keep (addr := scAddr + BitVec.ofNat 64 (2 * cur)) (dq := .discarded) (v := uCur)
       (by rw [envGet_zero_v4, val_as64_int64, hsym11_0, adrp_add_cancel64 scAddr,
               sxtw32_lsl1_v4 hcur_lt])
       (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    v4_pures; apply wpOps_nil_v5
     have hout :
         BitVec.zeroExtend W.w64.bits
           (if BitVec.ule (BitVec.ofNat 64 uNeed) (BitVec.zeroExtend W.w64.bits uCur) then
@@ -864,7 +861,7 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
         rw [trunc32_ofNat64 (cur + 1)]; exact zext32_ofNat64 (by omega)
     refine realloc_wpTerm_br_eq (by v4_args_norm; rw [select_int_reduce, val_asInt_self_v4, hout]) hcont33
   -- `blk 30`: step ops 0..43 with named `let` milestones to keep O(1) term size
-  wp_erased_enter_l2
+  prog_enter
   -- op[0] (const 1#64), op[1] (uNeed), op[2] (0xe629#32), op[3] (0x76b#32), op[4] (0x076be629#32)
   v4_pure1
   refine wpOps_pure_eval (v := .int .w64 (BitVec.ofNat 64 uNeed))
@@ -952,7 +949,7 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
   refine wpOps_load_w16_keep (addr := scAddr + BitVec.ofNat 64 (2 * (base + 1))) (dq := .discarded) (v := u1)
     (by rw [envGet_zero_v4, val_as64_int64, hbase32, hbase1_32, hsh_b1])
     (by sep_frame; exact sepImp_intro (by sep_frame)) ?_
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  v4_pures; apply wpOps_nil_v5
   have hule_u1 : BitVec.ule (BitVec.ofNat 64 uNeed) (BitVec.zeroExtend W.w64.bits u1) =
       decide (uNeed ≤ u1.toNat) := by
     rw [BitVec.ule, zext16_toNat64 u1]
@@ -964,8 +961,8 @@ private theorem step_sizeToClass_large_30_to_33 {envCtx : Arm64EnvCtx} {cfg : Ar
     refine realloc_wpTerm_condBr_false
       (by v4_cond; rw [hule_u1]; simp [show ¬(uNeed ≤ u1.toNat) by omega])
       (by v4_args_norm; rw [hbase32, zext32_ofNat64 (by omega : base < 2 ^ 32)]) ?_
-    wp_erased_enter_l2
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    prog_enter
+    v4_pures; apply wpOps_nil_v5
     have hb2 : BitVec.zeroExtend W.w64.bits (BitVec.truncate W.w32.bits (BitVec.ofNat 64 base) + 2#32) =
         BitVec.ofNat 64 cur := by
       rw [trunc32_ofNat64 base, hcur_eq]
@@ -1005,7 +1002,7 @@ public theorem wp_realloc_sizeToClass_29_to_33 {envCtx : Arm64EnvCtx} {cfg : Arm
       sc < 48 →
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         RODataAtomLoaded debruijn32_5048Atom pl ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 40
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 40
         [.int .w64 (BitVec.ofNat 64 newReq),
          .int .w64 ptrVal,
          .int .w64 maxReqVal,
@@ -1014,11 +1011,11 @@ public theorem wp_realloc_sizeToClass_29_to_33 {envCtx : Arm64EnvCtx} {cfg : Arm
     (hcont34 :
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         RODataAtomLoaded debruijn32_5048Atom pl ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 34
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 34
         [.int .w64 (BitVec.ofNat 64 newReq), .int .w64 ptrVal, .int .w64 oldEndVal]) :
     (RODataAtomLoaded malloc_size_classesAtom pl ∗
       RODataAtomLoaded debruijn32_5048Atom pl ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 29
       [.int .w64 (BitVec.ofNat 64 newReq),
        .int .w64 ptrVal,
        .int .w64 maxReqVal,
@@ -1035,7 +1032,7 @@ public theorem wp_realloc_sizeToClass_29_to_33 {envCtx : Arm64EnvCtx} {cfg : Arm
   have hstep33 :
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         RODataAtomLoaded debruijn32_5048Atom pl ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 33
+      wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab post tailPost onExit 33
         [.int .w64 (BitVec.ofNat 64 newReq),
          .int .w64 ptrVal,
          .int .w64 (BitVec.ofNat 64 (newSc + 1)),
@@ -1048,8 +1045,8 @@ public theorem wp_realloc_sizeToClass_29_to_33 {envCtx : Arm64EnvCtx} {cfg : Arm
       rcases hsc_cases with h | h
       · omega
       · change sc = 63 at h; omega
-    wp_erased_enter_l2
-    v4_pures; apply ErasedSteps.wpOps_nil_erased
+    prog_enter
+    v4_pures; apply wpOps_nil_v5
     by_cases hle : sc ≤ newSc + 1
     · have hsc48 : sc < 48 := by
         rcases hsc_cases with h | h
@@ -1083,8 +1080,8 @@ public theorem wp_realloc_sizeToClass_29_to_33 {envCtx : Arm64EnvCtx} {cfg : Arm
     simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
       Nat.mod_eq_of_lt (by omega : newReq + 3 < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : q < 2 ^ 64)]; omega
-  wp_erased_enter_l2
-  v4_pures; apply ErasedSteps.wpOps_nil_erased
+  prog_enter
+  v4_pures; apply wpOps_nil_v5
   by_cases hq9 : q ≤ 9
   · have hsc_eq : newSc = q := by
       dsimp only [newSc]; unfold Pure.sizeToClass Pure.sizeToClassFromQ; simp [q, hq9]

@@ -66,24 +66,24 @@ fn r_type_number(arch: Arch, t: RelocType) -> Result<u32> {
 
 fn st_bind(b: SymBind) -> u8 {
     match b {
-        SymBind::Local => elf::STB_LOCAL,
-        SymBind::Global => elf::STB_GLOBAL,
-        SymBind::Weak => elf::STB_WEAK,
-        SymBind::GnuUnique => elf::STB_GNU_UNIQUE,
+        SymBind::Local => elf::STB_LOCAL.0,
+        SymBind::Global => elf::STB_GLOBAL.0,
+        SymBind::Weak => elf::STB_WEAK.0,
+        SymBind::GnuUnique => elf::STB_GNU_UNIQUE.0,
         SymBind::Other(n) => n,
     }
 }
 
 fn st_type(k: SymKind) -> u8 {
     match k {
-        SymKind::Notype => elf::STT_NOTYPE,
-        SymKind::Func => elf::STT_FUNC,
-        SymKind::Object => elf::STT_OBJECT,
-        SymKind::Tls => elf::STT_TLS,
-        SymKind::Section => elf::STT_SECTION,
-        SymKind::File => elf::STT_FILE,
-        SymKind::Common => elf::STT_COMMON,
-        SymKind::GnuIfunc => elf::STT_GNU_IFUNC,
+        SymKind::Notype => elf::STT_NOTYPE.0,
+        SymKind::Func => elf::STT_FUNC.0,
+        SymKind::Object => elf::STT_OBJECT.0,
+        SymKind::Tls => elf::STT_TLS.0,
+        SymKind::Section => elf::STT_SECTION.0,
+        SymKind::File => elf::STT_FILE.0,
+        SymKind::Common => elf::STT_COMMON.0,
+        SymKind::GnuIfunc => elf::STT_GNU_IFUNC.0,
         SymKind::Other(n) => n,
     }
 }
@@ -103,7 +103,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
     );
     for s in &o.sections {
         ensure!(
-            s.sh_flags & u64::from(elf::SHF_GROUP | elf::SHF_LINK_ORDER) == 0,
+            s.sh_flags & (elf::SHF_GROUP.0 | elf::SHF_LINK_ORDER.0) == 0,
             "trimmed `{name}`: section `{}` has SHF_GROUP or SHF_LINK_ORDER",
             s.name
         );
@@ -171,7 +171,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
             SymSection::Undef => (None, elf::SHN_UNDEF),
             SymSection::Abs => (None, elf::SHN_ABS),
             SymSection::Common => (None, elf::SHN_COMMON),
-            SymSection::Sec(k) => (Some(sec_idx[k]), 0),
+            SymSection::Sec(k) => (Some(sec_idx[k]), elf::SymbolSection(0)),
             SymSection::Other => bail!(
                 "trimmed `{name}`: symbol `{}` is in a section that is not extracted",
                 s.raw_name
@@ -182,30 +182,33 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
         } else {
             w.reserve_symbol_index(section);
         }
-        syms.push(Sym {
-            name: sym_names[i],
-            section,
-            st_info: (st_bind(s.bind) << 4) | st_type(s.kind),
-            st_other: s.vis,
-            st_shndx,
-            st_value: s.value,
-            st_size: s.size,
-        });
+        syms.push((
+            sym_names[i],
+            Sym {
+                section: section.map(|idx| idx.0),
+                st_name: 0,
+                st_info: elf::SymbolInfo((st_bind(s.bind) << 4) | st_type(s.kind)),
+                st_other: elf::SymbolOther(s.vis),
+                st_shndx,
+                st_value: s.value,
+                st_size: s.size,
+            },
+        ));
     }
 
     // File layout: section contents, relocations, symtab, strtab, shstrtab, section headers.
-    let offsets: Vec<usize> = o
+    let offsets: Vec<u64> = o
         .sections
         .iter()
         .map(|s| {
             if s.is_nobits() {
                 0
             } else {
-                w.reserve(s.bytes.len(), s.align as usize)
+                w.reserve(s.bytes.len() as u64, s.align)
             }
         })
         .collect();
-    let rel_offsets: Vec<usize> = o
+    let rel_offsets: Vec<u64> = o
         .sections
         .iter()
         .map(|s| {
@@ -217,21 +220,21 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
         })
         .collect();
     w.reserve_symtab();
-    w.reserve_strtab();
-    w.reserve_shstrtab();
+    w.reserve_strtab()?;
+    w.reserve_shstrtab()?;
     w.reserve_section_headers();
 
     w.write_file_header(&FileHeader {
         os_abi: elf::ELFOSABI_NONE,
         abi_version: 0,
         e_type: elf::ET_REL,
-        e_machine: o.arch.elf_machine(),
+        e_machine: elf::Machine(o.arch.elf_machine()),
         e_entry: 0,
-        e_flags: 0,
+        e_flags: elf::FileFlags(0),
     })?;
     for (s, &off) in o.sections.iter().zip(&offsets) {
         if !s.is_nobits() {
-            w.write_align(s.align as usize);
+            w.write_align(s.align);
             debug_assert_eq!(w.len(), off);
             w.write(&s.bytes);
         }
@@ -244,26 +247,27 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
                 &Rel {
                     r_offset: r.offset,
                     r_sym: r.sym as u32,
-                    r_type: r_type_number(o.arch, r.rtype)?,
+                    r_type: elf::RelocationType(r_type_number(o.arch, r.rtype)?),
                     r_addend: r.addend,
                 },
             );
         }
     }
     w.write_null_symbol();
-    for s in &syms[1..] {
-        w.write_symbol(s);
+    for (name_id, mut sym) in syms.into_iter().skip(1) {
+        sym.st_name = w.string_offset(name_id);
+        w.write_symbol(&sym);
     }
     w.write_strtab();
     w.write_shstrtab();
     w.write_null_section_header();
     for (k, s) in o.sections.iter().enumerate() {
         w.write_section_header(&SectionHeader {
-            name: Some(sec_names[k]),
-            sh_type: s.sh_type,
-            sh_flags: s.sh_flags,
+            sh_name: w.section_name_offset(Some(sec_names[k])),
+            sh_type: elf::SectionType(s.sh_type),
+            sh_flags: elf::SectionFlags(s.sh_flags),
             sh_addr: s.addr,
-            sh_offset: offsets[k] as u64,
+            sh_offset: offsets[k],
             sh_size: s.size,
             sh_link: 0,
             sh_info: 0,

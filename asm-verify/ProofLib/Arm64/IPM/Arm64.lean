@@ -141,6 +141,9 @@ instance (priority := low) instCombineSepAsDefaultAtomSep (P1 P2 : AtomSep.SepPr
     CombineSepAs P1 P2 (P1 ∗ P2) where
   combine_sep_as := Entails.rfl
 
+instance sepPersistent_named (name : String) (P : AtomSep.SepProp) [hp : SepPersistent P] :
+    SepPersistent (AtomSep.IPM.named name P) := hp
+
 /-- First-class `AtomSep.SepProp`-valued machine weakest precondition equivalent to `AtomSep.Reaches`. -/
 @[expose] def WpAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
     (post : BitVec 64 → AtomSep.SepProp) : AtomSep.SepProp :=

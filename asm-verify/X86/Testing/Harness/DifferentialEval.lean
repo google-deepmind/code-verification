@@ -150,7 +150,7 @@ def execElfState (s0 : X86.State) (maxSteps : Nat) (trace : Bool := false) :
 
 /-- Load and run a static x86-64 `ET_EXEC` ELF file from disk. -/
 def runElfFile (path : String) (stdinBytes : List (BitVec 8)) (maxSteps : Nat)
-    (trace : Bool) : IO UInt32 := do
+    (trace : Bool) (cpu : X86.CpuProfile := X86.CpuProfile.baseline) : IO UInt32 := do
   let raw ← IO.FS.readBinFile path
   let elfBytes := byteArrayToBitVecList raw
   let img ←
@@ -162,7 +162,7 @@ def runElfFile (path : String) (stdinBytes : List (BitVec 8)) (maxSteps : Nat)
   let inputs : AsmCore.Process.ProcessInputs :=
     AsmCore.Process.ProcessInputs.ofStrings (argv := [path]) (stdin := stdinBytes)
   let s0 ←
-    match X86.Process.loadState img inputs with
+    match X86.Process.loadState img inputs cpu with
     | .ok s => pure s
     | .error err =>
       IO.eprintln s!"ELF loadState error: {err}"
@@ -952,6 +952,7 @@ private def runAllSelfTests : List (String × Except String Unit) :=
       let (_, resp) := handleRequest default reqLoad
       let status ← resp.getObjValAs? String "status"
       let undefFlags ← resp.getObjValAs? Nat "undef_flags_mask"
+      let undefGprHi32 ← resp.getObjValAs? Nat "undef_gpr_hi32_mask"
       let stJ ← resp.getObjVal? "state"
       let gprJ ← stJ.getObjVal? "gpr"
       let rax ←
@@ -965,6 +966,24 @@ private def runAllSelfTests : List (String × Except String Unit) :=
       expect "serve-rax==28" (rax == 28) (toString rax)
       -- AF (bit 4 = 0x10) and OF (bit 11 = 0x800) are undefined on shift by 2
       expect "serve-undef-af-of" ((undefFlags &&& 0x810) == 0x810) (toString undefFlags)
+      expect "serve-undef-gpr-hi32-zero" (undefGprHi32 == 0) (toString undefGprHi32)
+      -- 32-bit `bsf eax, ebx` (0f bc c3) with ebx = 0 sets undef_gpr_hi32_mask bit 0 (RAX)
+      let reqBsf : Json := Json.mkObj [
+        ("cmd", Json.str "run"),
+        ("input", Json.mkObj [
+          ("code", Json.arr #[Json.arr #[Json.num 0x400000, Json.str "0fbcc3"]]),
+          ("mapped", Json.arr #[Json.arr #[Json.num 0x400000, Json.num 0x1000, Json.num 5]]),
+          ("initial", Json.mkObj [
+            ("gpr", Json.arr (#[Json.num 0x123456789ABCDEF0] ++ Array.replicate 15 (Json.num 0))),
+            ("rip", Json.num 0x400000)
+          ]),
+          ("max_steps", Json.num 1)
+        ])
+      ]
+      let (_, respBsf) := handleRequest default reqBsf
+      let bsfHi32 ← respBsf.getObjValAs? Nat "undef_gpr_hi32_mask"
+      let bsfGpr ← respBsf.getObjValAs? Nat "undef_gpr_mask"
+      expect "serve-bsf32-undef-hi32" (bsfHi32 == 1 && bsfGpr == 0) s!"hi32={bsfHi32} gpr={bsfGpr}"
       -- Default profile (x86_64_v3_crypto) executes POPCNT; explicit "baseline" faults with #UD
       let mkPopcntReq (prof? : Option String) : Json :=
         let baseFields : List (String × Json) := [
@@ -1569,12 +1588,26 @@ def runSelfTests : IO UInt32 := do
 /-! ## CLI Entry Point -/
 
 private structure RunElfOpts where
-  path      : String
-  stdinText : Option String := none
-  stdinFile : Option String := none
-  readStdin : Bool := false
-  maxSteps  : Nat := 500000
-  trace     : Bool := false
+  path       : String
+  stdinText  : Option String := none
+  stdinFile  : Option String := none
+  readStdin  : Bool := false
+  maxSteps   : Nat := 500000
+  trace      : Bool := false
+  cpuProfile : X86.CpuProfile := X86.CpuProfile.baseline
+
+private def parseX86CpuProfileArg (raw : String) : Except String X86.CpuProfile := do
+  let trimmed := raw.trimAscii.toString
+  let prof ←
+    if trimmed.startsWith "{" || trimmed.startsWith "\"" then
+      match Json.parse trimmed with
+      | .ok j => parseCpuProfileJson j
+      | .error err => .error s!"invalid JSON cpu_profile: {err}"
+    else
+      parseCpuProfile trimmed
+  if !decide prof.Valid then
+    throw "invalid X86.CpuProfile: violates SDM OS/XCR0 invariants (osxsave->xsave, osAvx->osxsave&&avx, osAvx512->osAvx&&avx512f)"
+  pure prof
 
 private def parseRunElfArgs (path : String) (rest : List String) : Except String RunElfOpts :=
   go { path := path } rest
@@ -1588,6 +1621,9 @@ where
       match nStr.toNat? with
       | some n => go { acc with maxSteps := n } tl
       | none   => .error s!"invalid --max-steps value: {nStr}"
+    | "--cpu-profile" :: spec :: tl => do
+      let prof ← parseX86CpuProfileArg spec
+      go { acc with cpuProfile := prof } tl
     | "--trace" :: tl => go { acc with trace := true } tl
     | flag :: _ => .error s!"unknown flag for --run-elf: {flag}"
 
@@ -1622,12 +1658,12 @@ def main (args : List String) : IO UInt32 := do
           readAllStdinBytes
         else
           pure []
-      runElfFile opts.path stdinBytes opts.maxSteps opts.trace
+      runElfFile opts.path stdinBytes opts.maxSteps opts.trace opts.cpuProfile
   | _ =>
     IO.eprintln "Usage:"
     IO.eprintln "  x86_diff_eval --serve"
     IO.eprintln "  x86_diff_eval --self-test"
-    IO.eprintln "  x86_diff_eval --run-elf <path> [--stdin <text> | --stdin-file <path> | --read-stdin] [--max-steps <N>] [--trace]"
+    IO.eprintln "  x86_diff_eval --run-elf <path> [--stdin <text> | --stdin-file <path> | --read-stdin] [--max-steps <N>] [--cpu-profile <preset-or-json>] [--trace]"
     return 2
 
 end X86.Testing.DifferentialEval

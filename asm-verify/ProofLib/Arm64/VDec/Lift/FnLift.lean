@@ -910,13 +910,23 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   | .ldst8Lo12,  .B8  => true
   | _, _ => false
 
-/-- Lifting helper for atomic/ordered/exclusive loads (`LDAR*`, `LDXR*`, `LDAPR*`). -/
+/-- Lifting helper for atomic/ordered loads (`LDAR*`, `LDAPR*`). -/
 @[expose] def liftFnLoadAtomic (lay : FrameLayout) (st : FnLiftState)
     (w : MemWidth) (rn rt : Reg) : Option FnLiftState := do
   let (addrId, st1) ← st.readReg64 lay rn
   let out64 := w == .X64
   let (valId, st2) := st1.pushOp (.loadAtomic w out64 (toDeBruijn st1.nextId addrId))
   st2.writeGpr rt (.ssa valId (if out64 then .i64 else .i32))
+
+/-- Lifting helper for load-exclusive (`LDXR*`, `LDAXR*`): emits `Op.loadAtomic` and activates
+    the exact thread-local exclusive monitor (`exclMon := some (addrId, w)`). -/
+@[expose] def liftFnLoadExcl (lay : FrameLayout) (st : FnLiftState)
+    (w : MemWidth) (rn rt : Reg) : Option FnLiftState := do
+  let (addrId, st1) ← st.readReg64 lay rn
+  let out64 := w == .X64
+  let (valId, st2) := st1.pushOp (.loadAtomic w out64 (toDeBruijn st1.nextId addrId))
+  let st3 ← st2.writeGpr rt (.ssa valId (if out64 then .i64 else .i32))
+  some { st3 with exclMon := some (addrId, w) }
 
 /-- Lifting helper for store-release (`STLR*`). -/
 @[expose] def liftFnStoreAtomic (lay : FrameLayout) (st : FnLiftState)
@@ -953,15 +963,21 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     (toDeBruijn st3.nextId cmpId) (toDeBruijn st3.nextId newId))
   st4.writeGpr rs (.ssa oldId (if out64 then .i64 else .i32))
 
-/-- Lifting helper for store-exclusive (`STXR*`, `STLXR*`). -/
+/-- Lifting helper for store-exclusive (`STXR*`, `STLXR*`): requires an active exact local
+    exclusive reservation matching `(addrId, w)` and clears it (`exclMon := none`) on both success
+    and failure. -/
 @[expose] def liftFnStxr (lay : FrameLayout) (st : FnLiftState)
     (w : MemWidth) (ws rn rt : Reg) : Option FnLiftState := do
+  let (monAddrId, monW) ← st.exclMon
+  if monW != w then none
   let (addrId, st1) ← st.readReg64 lay rn
+  if addrId != monAddrId then none
   let (valId, st2) ← match w with
     | .X64 => st1.readReg64 lay rt
     | _ => st1.readReg32 rt
   let (statusId, st3) := st2.pushOp (.stxr w (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
-  st3.writeGpr ws (.ssa statusId .i32)
+  let st4 ← st3.writeGpr ws (.ssa statusId .i32)
+  some { st4 with exclMon := none }
 
 /-- Lift one guard-page probe store `str xzr, [sp]` at `probeOff` inside a stack-probe loop:
     private slots and `.pad` regions require zero IR ops (forgetting any slot value to uninit),
@@ -1046,7 +1062,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     `str`/`ldr`/`stp`/`ldp`, read-only incoming stack-arg loads, standalone/paired `ADRP`/`:lo12:`
     addressing, and general ALU/memory). -/
 @[expose] def liftFnInst (lay : FrameLayout) (st : FnLiftState) (mi : FnMachInst)
-    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := []) : Option FnLiftState :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := [])
+    (allowLse : Bool := false) : Option FnLiftState :=
   match mi.reloc with
   | .call26 symId _ argCount retCount preserveDMask _ vargCount vretCount => do
       -- Require full 16-aligned frame allocated before calling a callee.
@@ -1066,32 +1083,39 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       bindCallRetRegs st3 retBase retCount vretCount
   | .jump26 _ _ _ _ _ | .jump26Sret _ _ _ _ _ | .selfTailCall _ _ _ _ => none
   | .adrpAdd symId _ addend rd =>
+      let st := { st with exclMon := none }
       let (valId, st1) := st.emit0 (.symAddr symId addend)
       st1.writeGpr rd (.ssa valId .i64)
   | .adrpPage symId target addend rd =>
+      let st := { st with exclMon := none }
       if rd != .sp && rd != .xzr then
         st.writeGpr rd (.symPage symId target addend)
       else none
   | .addLo12 symId target addend rd rn =>
+      let st := { st with exclMon := none }
       if rd != .sp && rd != .xzr && rn != .sp && rn != .xzr &&
           st.readGpr rn == some (.symPage symId target addend) then
         let (valId, st1) := st.emit0 (.symAddr symId addend)
         st1.writeGpr rd (.ssa valId .i64)
       else none
   | .gotPair symId _ rd =>
+      let st := { st with exclMon := none }
       let (valId, st1) := st.emit0 (.symAddr symId 0)
       st1.writeGpr rd (.ssa valId .i64)
   | .adrGotPage symId target rd =>
+      let st := { st with exclMon := none }
       if rd != .sp && rd != .xzr then
         st.writeGpr rd (.gotPage symId target)
       else none
   | .ld64GotLo12 symId target rt rn =>
+      let st := { st with exclMon := none }
       if rt != .sp && rt != .xzr && rn != .sp && rn != .xzr &&
           st.readGpr rn == some (.gotPage symId target) then
         let (valId, st1) := st.emit0 (.symAddr symId 0)
         st1.writeGpr rt (.ssa valId .i64)
       else none
   | .ldstLo12 symId target addend kind =>
+      let st := { st with exclMon := none }
       match mi.inst with
       | .ldr rw mw signed rt (.Offset rn 0#64) =>
           if mwMatchesLdstLo12 kind mw && rn != .sp && rn != .xzr &&
@@ -1158,6 +1182,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       | _ => none
   | .tailBr _ _ => none
   | .adrAnchor anchorOff =>
+      let st := { st with exclMon := none }
       match mi.inst with
       | .adr false rd _ =>
           if rd != .sp && rd != .xzr then
@@ -1173,6 +1198,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       let st3 := st2.clobberForCall flavor preserveDMask
       bindCallRetRegs st3 retBase retCount vretCount
   | .stackProbeLoop limReg stepPages _ =>
+      let st := { st with exclMon := none }
       if !(decide (limReg.toNat < 31) && decide (0 < stepPages.toNat)) then none
       else
         match st.gpr.get limReg.toNat with
@@ -1190,7 +1216,10 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | _ => none
   | .none =>
     match mi.inst with
-    | .nop | .prfm _ _ | .prfmLit _ _ | .barrier _ _ | .hint _ => some st
+    | .nop | .prfm _ _ | .prfmLit _ _ => some st
+    | .hint imm => if isPureNopHint imm then some st else none
+    | .barrier _ op2 =>
+        if op2 == 2#3 then some { st with exclMon := none } else some st
     | .moveWide w op rd imm16 hw =>
         let shifted : BitVec 64 := (imm16.zeroExtend 64) <<< hw
         match w, op with
@@ -1438,6 +1467,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | none => liftFnLdrGen lay st rw mw signed rt addr
         | _, _, _, _ => liftFnLdrGen lay st rw mw signed rt addr
     | .str mw rt addr =>
+        -- Ordinary stores clear the local exclusive monitor (`exclMon := none`).
+        let st := { st with exclMon := none }
         -- Private slot save (`str x28, [sp, #272]`, `str w0, [sp, #272]`, or pre-index `str x30, [sp, #-16]!`):
         match mw, addr with
         | .X64, .Offset rn imm | .X64, .UnscaledOffset rn imm =>
@@ -1481,6 +1512,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | none => liftFnStrGen lay st .W32 rt addr
         | _, _ => liftFnStrGen lay st mw rt addr
     | .stp w rt1 rt2 addr =>
+        -- Ordinary pair stores clear the local exclusive monitor (`exclMon := none`).
+        let st := { st with exclMon := none }
         -- Private 64-bit pair save (`stp x29, x30, [sp, #256]` or pre-index `stp x29, x30, [sp, #-64]!`),
         -- falling back to general `storePair64` for non-private-slot memory pairs.
         match w, addr with
@@ -1832,6 +1865,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | _ => none
         | _, _ => liftFnLdrSimdGen lay st sz vt addr
     | .strSimd sz vt addr =>
+        let st := { st with exclMon := none }
         match sz, addr with
         | .D64, .Offset rn imm | .D64, .UnscaledOffset rn imm =>
             match resolveDirectPrivateSlot lay rn st imm 8 with
@@ -1880,6 +1914,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
               | _, _ => none
         | _, _ => liftFnLdpSimdGen lay st sz vt1 vt2 addr
     | .stpSimd sz vt1 vt2 addr =>
+        let st := { st with exclMon := none }
         match sz, addr with
         | .D64, .Offset rn imm =>
             match resolveDirectPrivateSlotPair lay rn st imm with
@@ -2093,44 +2128,51 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         let vnId ← st.readVreg rn
         let (resId, st1) := st.emit1 (.simdShlScalar shift) vnId
         st1.writeVreg rd resId
-    | .simdPmull q is64 rm rn rd => do
+    | .simdPmull q false rm rn rd => do
         let vnId ← st.readVreg rn
         let vmId ← st.readVreg rm
-        let (resId, st1) := st.emit2 (.simdPmull q is64) vnId vmId
+        let (resId, st1) := st.emit2 (.simdPmull q false) vnId vmId
         st1.writeVreg rd resId
     | .st1SinglePost q rm opcode sBit size rn vt =>
-        liftFnSimdLdSt1Single lay st false q true rm opcode sBit size rn vt
+        liftFnSimdLdSt1Single lay { st with exclMon := none } false q true rm opcode sBit size rn vt
     | .simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
+        let st := if isLoad then st else { st with exclMon := none }
         liftFnSimdLdSt1Single lay st isLoad q postIdx rm opcode sBit size rn vt
     | .simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
+        let st := if isLoad then st else { st with exclMon := none }
         liftFnSimdLdStSingle lay st isLoad q postIdx selem rm scale sBit size rn vt
     | .simdLdSt1Multi isLoad q _size nregs rn postIdx rm vt =>
+        let st := if isLoad then st else { st with exclMon := none }
         liftFnSimdLdSt1Multi lay st isLoad q nregs rn postIdx rm vt
     | .simdLdStMulti isLoad q size selem rn postIdx rm vt =>
+        let st := if isLoad then st else { st with exclMon := none }
         liftFnSimdLdStMulti lay st isLoad q size selem rn postIdx rm vt
     | .simdLd1r q size rn postIdx rm vt =>
         liftFnSimdLd1r lay st q size rn postIdx rm vt
     | .simdLd4r q size rn postIdx rm vt =>
         liftFnSimdLd4r lay st q size rn postIdx rm vt
-    | .ldarStlr w true rn rt | .ldxr w _ rn rt | .ldapr w rn rt =>
+    | .ldarStlr w true rn rt =>
         liftFnLoadAtomic lay st w rn rt
+    | .ldxr w _ rn rt =>
+        liftFnLoadExcl lay st w rn rt
     | .ldarStlr w false rn rt =>
-        liftFnStoreAtomic lay st w rn rt
+        liftFnStoreAtomic lay { st with exclMon := none } w rn rt
     | .atomicRmw op w _ _ rs rn rt =>
-        liftFnAtomicRmw lay st op w rs rn rt
+        if allowLse then liftFnAtomicRmw lay { st with exclMon := none } op w rs rn rt else none
     | .cas w _ _ rs rn rt =>
-        liftFnCas lay st w rs rn rt
+        if allowLse then liftFnCas lay { st with exclMon := none } w rs rn rt else none
     | .stxr w _ ws rn rt =>
         liftFnStxr lay st w ws rn rt
     | _ => none
 
 @[expose] def liftFnInsts (lay : FrameLayout) (st : FnLiftState) (insts : List FnMachInst)
-    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := []) : Option FnLiftState :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := [])
+    (allowLse : Bool := false) : Option FnLiftState :=
   match insts with
   | [] => some st
   | mi :: rest => do
-      let st1 ← liftFnInst lay st mi flavor stackArgs
-      liftFnInsts lay st1 rest flavor stackArgs
+      let st1 ← liftFnInst lay st mi flavor stackArgs allowLse
+      liftFnInsts lay st1 rest flavor stackArgs allowLse
 
 /-! ## 5. Per-Block Edge Verification, Terminators, & Whole-Function `liftFn` -/
 
@@ -2206,6 +2248,14 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   if (st.dSaved &&& bin.dSaved) != bin.dSaved then none
   if !checkSymLocs st bin.symLocs then none
   let (ssaIds, st1) ← liftReadLocList hints.layout st bin.ssaLocs stackArgs
+  let exclOk : Bool :=
+    match bin.exclMon with
+    | none => true
+    | some (dstIdx, w) =>
+        match st.exclMon with
+        | some (srcAddrId, w') => (w == w') && (ssaIds[dstIdx]? == some srcAddrId)
+        | none => false
+  if !exclOk then none
   if bin.hasFlags then
     let fId ← st1.flags
     some ((ssaIds ++ [fId]).map (toDeBruijn st1.nextId), st1)
@@ -2466,6 +2516,11 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     Option (FnLiftState × List Ty) := do
   if !(decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) && (bin.spOff % 16 == 0)) then none
   let _ ← blockStackArgs lay bin
+  let exclOk : Bool :=
+    match bin.exclMon with
+    | none => true
+    | some (idx, _) => decide (idx < bin.ssaLocs.length)
+  if !exclOk then none
   let emptySt : FnLiftState := {
     spOff := bin.spOff
     gpr := RegTree.mk32 none
@@ -2474,7 +2529,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     flags := none
     nextId := 0
     revOps := []
-    dSaved := bin.dSaved }
+    dSaved := bin.dSaved
+    exclMon := bin.exclMon }
   let st1 ← initFnSymLocs bin.symLocs emptySt
   let st2 ← initFnSsaLocs 0 bin.ssaLocs st1
   let regTys := bin.ssaLocs.map Prod.snd
@@ -2486,26 +2542,27 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-- Lift a single `FnMachBlock` to a `LowIR` `BasicBlock` under `flavor` (defaults to `.sysv`). -/
 @[expose] def liftFnBlock (m : FnMachCFG) (hints : FnHints) (bid : Nat) (b : FnMachBlock)
-    (flavor : AtomSep.AbiFlavor := .sysv) : Option BasicBlock := do
+    (flavor : AtomSep.AbiFlavor := .sysv) (allowLse : Bool := false) : Option BasicBlock := do
   let bin ← hints.blockIns[bid]?
   let (st0, paramTys) ← initFnBlockState hints.layout bin
   let stackArgs ← blockStackArgs hints.layout bin
   if b.isUnreachable then
     some { params := paramTys, ops := [], term := .unreachable }
   else
-    let st1 ← liftFnInsts hints.layout st0 b.insts flavor stackArgs
+    let st1 ← liftFnInsts hints.layout st0 b.insts flavor stackArgs allowLse
     let termOff := b.startOff + fnMachInstsByteLen b.insts
     let (irTerm, st2) ← liftFnTerm m hints st1 termOff b.term flavor stackArgs
     some { params := paramTys, ops := st2.revOps.reverse, term := irTerm }
 
 @[expose] def liftFnBlocks (m : FnMachCFG) (hints : FnHints)
-    (idx : Nat) (bs : List FnMachBlock) (flavor : AtomSep.AbiFlavor := .sysv) :
+    (idx : Nat) (bs : List FnMachBlock) (flavor : AtomSep.AbiFlavor := .sysv)
+    (allowLse : Bool := false) :
     Option (List BasicBlock) :=
   match bs with
   | [] => some []
   | b :: rest => do
-      let irB ← liftFnBlock m hints idx b flavor
-      let irRest ← liftFnBlocks m hints (idx + 1) rest flavor
+      let irB ← liftFnBlock m hints idx b flavor allowLse
+      let irRest ← liftFnBlocks m hints (idx + 1) rest flavor allowLse
       some (irB :: irRest)
 
 /-- Check that entry `symLocs` contain only initial callee-saved register bindings `(.gpr c, .savedCallee c)`
@@ -2524,7 +2581,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     | (.vreg idx, .v128) => decide (idx.toNat ≤ 7)
     | (.stackArg idx, .i64) => decide (idx < numStackArgs)
     | _ => false) &&
-  (bin.dSaved == 0xff#8)
+  (bin.dSaved == 0xff#8) &&
+  bin.exclMon.isNone
 
 /-- Check that every block's SSA parameters are full-width (`.i64` for GPR/stackArg, `.i64`/`.i32` for private slot, `.v128` for VReg). -/
 @[expose] def FnHints.allBlockIn64 (hints : FnHints) : Bool :=
@@ -2540,14 +2598,14 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 /-- Whole-function computable lifter `FnMachCFG → FnHints → Option IRFn` under `flavor`
     (defaults to `.sysv`) at entry offset `0`. -/
 @[expose] def liftFn (m : FnMachCFG) (hints : FnHints)
-    (flavor : AtomSep.AbiFlavor := .sysv) : Option IRFn := do
+    (flavor : AtomSep.AbiFlavor := .sysv) (allowLse : Bool := false) : Option IRFn := do
   if !hints.layout.checkValid then none
   if hints.blockIns.length != m.blocks.length then none
   let entryBin ← hints.blockIns[m.entry]?
   let entryMb ← m.blocks[m.entry]?
   if entryMb.startOff != 0 then none
   if !checkEntryBin entryBin hints.layout.numStackArgs then none
-  let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor
+  let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor allowLse
   some {
     name := ""
     entry := m.entry
@@ -2559,14 +2617,14 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 /-- Whole-function computable lifter `FnMachCFG → FnHints → Option IRFn` under `flavor`
     (defaults to `.sysv`) at arbitrary `m.entryOff`. -/
 @[expose] def liftFnAt (m : FnMachCFG) (hints : FnHints)
-    (flavor : AtomSep.AbiFlavor := .sysv) : Option IRFn := do
+    (flavor : AtomSep.AbiFlavor := .sysv) (allowLse : Bool := false) : Option IRFn := do
   if !hints.layout.checkValid then none
   if hints.blockIns.length != m.blocks.length then none
   let entryBin ← hints.blockIns[m.entry]?
   let entryMb ← m.blocks[m.entry]?
   if entryMb.startOff != m.entryOff then none
   if !checkEntryBin entryBin hints.layout.numStackArgs then none
-  let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor
+  let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor allowLse
   some {
     name := ""
     entry := m.entry
@@ -2575,34 +2633,69 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     allocas := hints.layout.allocaSizes
     blocks := irBlocks }
 
+/-- Parameterized translation certificate checker at arbitrary `m.entryOff` allowing GOT-slot
+    relocations, gated on `allowLse` (`FEAT_LSE` `CAS*`/`LD<op>*`/`SWP*`). -/
+@[expose] def checkFnDecompiledGotAtWith (atom : CodeAtom)
+    (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (flavor : AtomSep.AbiFlavor := .sysv) (allowLse : Bool := false) : Bool :=
+  checkFnMachAtom atom m true && (liftFnAt m hints flavor allowLse == some fn)
+
 /-- Complete `decide +kernel` translation certificate checker at arbitrary `m.entryOff` under
     `flavor` (defaults to `.sysv`) allowing GOT-slot relocations (`.gotPair`, `.adrGotPage`,
     `.ld64GotLo12`); soundness requires an accompanying `GotSlotsOk m pl ctx` proof. -/
 @[expose] def checkFnDecompiledGotAt (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
-  checkFnMachAtom atom m true && (liftFnAt m hints flavor == some fn)
+  checkFnMachAtom atom m true && (liftFnAt m hints flavor false == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker at arbitrary `m.entryOff` under
     `flavor` (defaults to `.sysv`) for functions without GOT-slot relocations. -/
 @[expose] def checkFnDecompiledAt (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
-  checkFnMachAtom atom m && (liftFnAt m hints flavor == some fn)
+  checkFnMachAtom atom m && (liftFnAt m hints flavor false == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker under `flavor` (defaults to `.sysv`)
     at entry offset `0`, allowing GOT-slot relocations. -/
 @[expose] def checkFnDecompiledGot (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
-  checkFnMachAtom atom m true && (liftFn m hints flavor == some fn)
+  checkFnMachAtom atom m true && (liftFn m hints flavor false == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker under `flavor` (defaults to `.sysv`)
     at entry offset `0`, for functions without GOT-slot relocations. -/
 @[expose] def checkFnDecompiled (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
     (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
-  checkFnMachAtom atom m && (liftFn m hints flavor == some fn)
+  checkFnMachAtom atom m && (liftFn m hints flavor false == some fn)
+
+/-- LSE-enabled translation certificate checker (`FEAT_LSE` `CAS*`/`LD<op>*`/`SWP*`) at arbitrary
+    `m.entryOff`, allowing GOT-slot relocations; soundness requires `ctx ⊢ cpuLse`. -/
+@[expose] def checkFnDecompiledGotAtLse (atom : CodeAtom)
+    (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
+  checkFnMachAtom atom m true && (liftFnAt m hints flavor true == some fn)
+
+/-- LSE-enabled translation certificate checker (`FEAT_LSE` `CAS*`/`LD<op>*`/`SWP*`) at arbitrary
+    `m.entryOff`, without GOT-slot relocations; soundness requires `ctx ⊢ cpuLse`. -/
+@[expose] def checkFnDecompiledAtLse (atom : CodeAtom)
+    (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
+  checkFnMachAtom atom m && (liftFnAt m hints flavor true == some fn)
+
+/-- LSE-enabled translation certificate checker (`FEAT_LSE` `CAS*`/`LD<op>*`/`SWP*`) at entry
+    offset `0`, allowing GOT-slot relocations; soundness requires `ctx ⊢ cpuLse`. -/
+@[expose] def checkFnDecompiledGotLse (atom : CodeAtom)
+    (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
+  checkFnMachAtom atom m true && (liftFn m hints flavor true == some fn)
+
+/-- LSE-enabled translation certificate checker (`FEAT_LSE` `CAS*`/`LD<op>*`/`SWP*`) at entry
+    offset `0`, without GOT-slot relocations; soundness requires `ctx ⊢ cpuLse`. -/
+@[expose] def checkFnDecompiledLse (atom : CodeAtom)
+    (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
+  checkFnMachAtom atom m && (liftFn m hints flavor true == some fn)
 
 /-! ## Dead-Block Marking Preservation (`checkFnDecompiled*_markDeadBlocks`) -/
 

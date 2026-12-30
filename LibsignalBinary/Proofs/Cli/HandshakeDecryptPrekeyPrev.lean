@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Archived-Session Loop (`Cli.HandshakeDecryptPrekeyPrev`)
@@ -41,6 +42,7 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64 (leBytes32 leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)

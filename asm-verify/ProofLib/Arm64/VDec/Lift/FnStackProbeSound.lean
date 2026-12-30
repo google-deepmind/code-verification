@@ -265,7 +265,7 @@ private theorem fnStateRel_clearFlags {pl : LinkPlacement} {lay : FrameLayout} {
     FnStateRel pl lay rb0 { st with flags := none } env rb atomBase :=
   ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
-   hrel.gpr_ok, hrel.vreg_ok, hrel.slots_wf, fun _ h => by cases h⟩
+   hrel.gpr_ok, hrel.vreg_ok, hrel.slots_wf, (fun _ h => by cases h), hrel.excl_ok⟩
 
 private theorem fnStateRel_setPState_noFlags {pl : LinkPlacement} {lay : FrameLayout}
     {rb0 : MachineRegs} {st : FnLiftState} {env : List Val} {rb : MachineRegs}
@@ -274,7 +274,7 @@ private theorem fnStateRel_setPState_noFlags {pl : LinkPlacement} {lay : FrameLa
     FnStateRel pl lay rb0 st env (rb.setPState ps) atomBase := by
   refine ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
     hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
-    ?_, ?_, hrel.slots_wf, fun _ h => by rw [hfl] at h; cases h⟩
+    ?_, ?_, hrel.slots_wf, (fun _ h => by rw [hfl] at h; cases h), hrel.excl_ok⟩
   · intro idx sv hi hget
     exact hrel.gpr_ok idx sv hi hget
   · intro idx id hget
@@ -287,7 +287,7 @@ private theorem fnStateRel_setSlot_none {pl : LinkPlacement} {lay : FrameLayout}
     FnStateRel pl lay rb0 { st with slots := st.slots.set slotId none } env rb atomBase := by
   refine ⟨hrel.depth, hrel.vdepth, by rw [List.length_set, hrel.slots_len], hrel.len_eq,
     hrel.sp_bound, hrel.sp_align, hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
-    hrel.gpr_ok, hrel.vreg_ok, ?_, hrel.flags_ok⟩
+    hrel.gpr_ok, hrel.vreg_ok, ?_, hrel.flags_ok, hrel.excl_ok⟩
   intro id sv hget
   by_cases heq : id = slotId
   · subst heq
@@ -384,7 +384,7 @@ private theorem liftStackProbeStep_sound {onExit : ProcessOutcome → Prop} {pl 
         refine Entails.trans (bupd_frame_l _ _) ?_
         exact bupd_mono (Entails.of_eq (by sep_perm))
       refine Reaches.bupd_left hbupd1 ?_
-      refine step_fnAtom_str_uninit hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
+      refine step_fnAtom_str_uninit (mon := none) hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
       have hbupd2 : ctx ∗ regsOwn rb ∗ ptsTo rb.sp .full (leBytes64 0#64) ∗
           (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P) ⊢
           |==> (ctx ∗ regsOwn rb ∗
@@ -424,7 +424,7 @@ private theorem liftStackProbeStep_sound {onExit : ProcessOutcome → Prop} {pl 
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P) := by
           rw [hfo]; exact Entails.of_eq (by sep_perm)
         refine Reaches.conseq hpre (fun _ => Entails.rfl) ?_
-        refine step_fnAtom_str_uninit hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
+        refine step_fnAtom_str_uninit (mon := none) hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
         have hbupd2 : ctx ∗ regsOwn rb ∗ ptsTo rb.sp .full (leBytes64 0#64) ∗
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P) ⊢
             |==> (ctx ∗ regsOwn rb ∗
@@ -503,7 +503,7 @@ private theorem liftStackProbeStep_sound {onExit : ProcessOutcome → Prop} {pl 
                   with spOff := probeOff } env2 rb atomBase :=
             ⟨hrel2.depth, hrel2.vdepth, hrel2.slots_len, hrel2.len_eq, hrel2.sp_bound, hrel2.sp_align,
              hrel2.sp_eq, hrel2.sp_range, hrel2.sp_off_align, hrel2.d_saved,
-             hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok⟩
+             hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok, hrel2.excl_ok⟩
           have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
               framePrivateOwn pl lay rb0 env2
                 ({ (stA.emit0 (.const64 0#64)).2.pushEffect
@@ -528,7 +528,7 @@ private theorem liftStackProbeStep_sound {onExit : ProcessOutcome → Prop} {pl 
                 (sepConj_mono hpriv_mono huninit)))) ?_
               exact Entails.of_eq (by sep_perm)
             refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
-            refine step_fnAtom_str_uninit hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
+            refine step_fnAtom_str_uninit (mon := none) hctx hatom_align hchkStr hsp_ok heval (length_leBytes64 _) ?_
             refine Reaches.conseq (Entails.of_eq (show
               ctx ∗ regsOwn rb ∗ ptsTo rb.sp .full (leBytes64 0#64) ∗
                 (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
@@ -547,7 +547,7 @@ private theorem liftStackProbeStep_sound {onExit : ProcessOutcome → Prop} {pl 
                 (sepConj_mono hpriv_mono hinit)))) ?_
               exact Entails.of_eq (by sep_perm)
             refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
-            refine step_fnAtom_str_init hctx hatom_align hchkStr hsp_ok heval (by rw [length_leBytes64, hold_len]) ?_
+            refine step_fnAtom_str_init (mon := none) hctx hatom_align hchkStr hsp_ok heval (by rw [length_leBytes64, hold_len]) ?_
             refine Reaches.conseq (Entails.of_eq (show
               ctx ∗ regsOwn rb ∗ ptsTo rb.sp .full (leBytes64 0#64) ∗
                 (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
@@ -933,13 +933,17 @@ theorem liftFnInst_stackProbeLoop_sound {onExit : ProcessOutcome → Prop} {pl :
           have hlim_val : rb.readReg64 (.gpr limReg) = rb0.sp + BitVec.ofInt 64 limOff :=
             (hrel.gpr_ok limReg (.entrySp limOff) hlim_lt hget).2
           have hlift' : liftStackProbeLoopAux lay (stepPages.toNat * 4096) (m + 1)
-              { st with flags := none } = some st' := by
+              { st with exclMon := none, flags := none } = some st' := by
             rw [← hm']
             exact liftStackProbeLoopAux_flags_irrel hlift
-          exact liftStackProbeLoopAux_sound (st := { st with flags := none })
+          have hrelC : FnStateRel pl lay rb0 { st with exclMon := none, flags := none } env rb atomBase :=
+            ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
+             hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
+             hrel.gpr_ok, hrel.vreg_ok, hrel.slots_wf, (fun _ h => by cases h), (fun _ _ h => by cases h)⟩
+          exact liftStackProbeLoopAux_sound (st := { st with exclMon := none, flags := none })
             hvalid hctx hatom_align hstep_pos
             ⟨hlim_lo, hlim_hi⟩ hchkSub hchk12 hchkBne m rfl hlim_val hdiff_eq hlift' hrev
-            (fnStateRel_clearFlags hrel) hwp hcont
+            hrelC hwp hcont
         · simp only [Bool.eq_false_iff.mpr hk_le, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
       · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
 

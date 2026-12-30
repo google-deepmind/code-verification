@@ -910,4 +910,283 @@ theorem l0ToL1_sound_term {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
       exact IpmLogic.sepConj_mono_left _ (PreservedMap.of_preservedMatch M cc (fs.withSpOffset 0) s0 hPres)
   · exact A.logic.entails_refl _
 
+/-! ## 5. Monitor-Tracked Block Simulation (`BlockSimOkMon`, `l0ToL1_sound_{acyclic,term}_mon`) -/
+
+/-- Monitor-tracked per-block L0 → L1 simulation judgment for block `blkId`. -/
+@[expose] def BlockSimOkMon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState)
+    (blkId : BlockId) (mb : MachBlock Insn) (blk : V4Block) : Prop :=
+  ∀ (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fs : FrameState A.Loc)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (jump : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_) (cont : BitVec 64 → Prop_)
+    (mon : Option (BitVec 64 × Nat)) (args : List Val) (tr : List (AsmCore.Effect A.DivW)) (s : M.State),
+    (∀ (mon' : Option (BitVec 64 × Nat)) (tgt : BlockId) (tgtArgs : List Val) (tgtMb : MachBlock Insn)
+       (tr' : List (AsmCore.Effect A.DivW)) (s' : M.State),
+      tgt ∈ termTargets blk.term →
+      mcfg.blocks[tgt]? = some tgtMb →
+      A.logic.Entails
+        (A.logic.sepConj (l1Ctx M lm ctx)
+          (A.logic.sepConj
+            (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff tgt))
+              (entryLocs tgt) (blkSaved tgt) (blkRetState tgt) mon' tgtArgs.reverse tr' s')
+            (jump mon' tgt tgtArgs)))
+        (M.wpAtEff onExit tgtMb.addr cont)) →
+    (∀ pc', A.logic.Entails (L1ExitRel M lm cfg cc fs post tailPost pc') (cont pc')) →
+    A.logic.Entails
+      (A.logic.sepConj (l1Ctx M lm ctx)
+        (A.logic.sepConj
+          (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff blkId))
+            (entryLocs blkId) (blkSaved blkId) (blkRetState blkId) mon args.reverse tr s)
+          (A.stepLeak lm (.blockEntry blkId)
+            (wpOpsM A lm envCtx cfg fs.ab onExit mon blk.ops args.reverse fun mon' env' =>
+              wpTermM A lm envCtx blkId jump post tailPost mon' blk.term env'))))
+      (M.wpAtEff onExit mb.addr cont)
+
+/-- Blockwise monitor-tracked simulation invariant covering all blocks of `(mcfg, fn)`. -/
+@[expose] def AllBlocksSimOkMon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn) (fn : V4Fn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState) : Prop :=
+  mcfg.blocks.length = fn.blocks.length ∧
+  ∀ (blkId : BlockId) (mb : MachBlock Insn) (blk : V4Block),
+    mcfg.blocks[blkId]? = some mb →
+    fn.blocks[blkId]? = some blk →
+    BlockSimOkMon M lm ctx cc mcfg entryLocs blkSpOff blkSaved blkRetState blkId mb blk
+
+/-- Strong-induction monitor-tracked block simulation for forward-acyclic CFGs. -/
+theorem block_sim_acyclic_mon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn) (fn : V4Fn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState)
+    (hAcyc : fnIsForwardAcyclic fn = true)
+    (hAll : AllBlocksSimOkMon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fs : FrameState A.Loc)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop) :
+    ∀ (rem : Nat) (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (mb : MachBlock Insn)
+      (args : List Val) (tr : List (AsmCore.Effect A.DivW)) (s : M.State),
+      fn.blocks.length - blkId ≤ rem →
+      mcfg.blocks[blkId]? = some mb →
+      A.logic.Entails
+        (A.logic.sepConj (l1Ctx M lm ctx)
+          (A.logic.sepConj
+            (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff blkId))
+              (entryLocs blkId) (blkSaved blkId) (blkRetState blkId) mon args.reverse tr s)
+            (wpBlockFuelM A lm envCtx cfg fn fs.ab post tailPost onExit rem mon blkId args)))
+        (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost)) := by
+  intro rem
+  induction rem with
+  | zero =>
+      intro _ blkId mb _ _ _ hRem hmb
+      have hLt : blkId < fn.blocks.length := by
+        rw [← hAll.1]
+        exact (List.getElem?_eq_some_iff.mp hmb).1
+      have hPos : 0 < fn.blocks.length - blkId := Nat.sub_pos_of_lt hLt
+      exact False.elim (Nat.not_lt.mpr hRem hPos)
+  | succ rem ih =>
+      intro mon blkId mb args tr s hRem hmb
+      have hLt : blkId < fn.blocks.length := by
+        rw [← hAll.1]
+        exact (List.getElem?_eq_some_iff.mp hmb).1
+      let blk := fn.blocks[blkId]
+      have hblk : fn.blocks[blkId]? = some blk := List.getElem?_eq_getElem hLt
+      simp only [wpBlockFuelM, hblk]
+      have hBlkSim := hAll.2 blkId mb blk hmb hblk
+      refine hBlkSim envCtx cfg fs post tailPost onExit
+        (wpBlockFuelM A lm envCtx cfg fn fs.ab post tailPost onExit rem)
+        (L1ExitRel M lm cfg cc fs post tailPost)
+        mon args tr s ?_ (fun _ => A.logic.entails_refl _)
+      intro mon' tgt tgtArgs tgtMb tr' s' htgtIn htgtMb
+      have hGt : blkId < tgt := fnIsForwardAcyclic_spec hAcyc hblk htgtIn
+      have hTgtRem : fn.blocks.length - tgt ≤ rem :=
+        Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (Nat.sub_lt_sub_left hLt hGt) hRem)
+      exact ih mon' tgt tgtMb tgtArgs tr' s' hTgtRem htgtMb
+
+/-- Whole-function monitor-tracked L0 → L1 simulation for forward-acyclic CFGs (`wpFnM`). -/
+theorem l0ToL1_sound_acyclic_mon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn) (fn : V4Fn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState)
+    (hAcyc : fnIsForwardAcyclic fn = true)
+    (hEntry : mcfg.entry = fn.entry)
+    (hEntryLocs : entryLocs fn.entry = @LocMap.ofParams A.Loc M.locDecEq cc.argLocs)
+    (hEntrySpOff : blkSpOff fn.entry = 0)
+    (hEntrySaved : blkSaved fn.entry = @PreservedMap.allInReg A.Loc M.locDecEq M.spLoc cc)
+    (hEntryRet : blkRetState fn.entry = .inReg)
+    (hNodup : cc.argLocs.Nodup)
+    (hAll : AllBlocksSimOkMon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fs : FrameState A.Loc)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect A.DivW)) (s0 : M.State)
+    (entryMb : MachBlock Insn) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    A.logic.Entails
+      (A.logic.sepConj (l1Ctx M lm ctx)
+        (A.logic.sepConj (L1EntryRel M lm cfg cc fs entryArgs tr0 s0)
+          (wpFnM A lm envCtx cfg fn fs.ab post tailPost onExit entryArgs)))
+      (M.wpAtEff onExit entryMb.addr (L1ExitRel M lm cfg cc fs post tailPost)) := by
+  letI : IpmLogic Prop_ := A.logic
+  rw [hEntry] at hEntryMb
+  have hRem : fn.blocks.length - fn.entry ≤ fn.blocks.length := Nat.sub_le _ _
+  refine A.logic.entails_trans ?_
+    (block_sim_acyclic_mon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState hAcyc hAll
+      envCtx cfg fs post tailPost onExit fn.blocks.length none fn.entry entryMb entryArgs tr0 s0
+      hRem hEntryMb)
+  apply IpmLogic.sepConj_mono_right
+  apply A.logic.sepConj_mono
+  · rw [hEntryLocs, hEntrySpOff, hEntrySaved, hEntryRet]
+    unfold L1EntryRel L1StepRelMon
+    apply A.logic.pure_sepConj_elim_left
+    rintro ⟨hArgs, hPres, hSp, _, hTls, _⟩
+    apply A.logic.pure_sepConj_intro_left
+    · refine ⟨@LocMap.envMatches_ofParams M.State A.Loc M.locDecEq _ _ _ _ hNodup hArgs, ?_, hTls⟩
+      simp [FrameState.withSpOffset, FrameState.currentSp, intToBv64, hSp]
+    · apply IpmLogic.sepConj_mono_right
+      apply IpmLogic.sepConj_mono_right
+      refine A.logic.entails_trans
+        (IpmLogic.entails_of_eq (A.logic.emp_sepConj (retAddrRes M cc fs .inReg s0)).symm) ?_
+      exact IpmLogic.sepConj_mono_left _ (PreservedMap.of_preservedMatch M cc (fs.withSpOffset 0) s0 hPres)
+  · exact A.logic.sepForallT_elim _ fn.blocks.length
+
+/-- Total-correctness monitor-tracked block simulation for arbitrary (including cyclic) CFGs. -/
+theorem block_sim_term_mon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn) (fn : V4Fn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState)
+    (hAll : AllBlocksSimOkMon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fs : FrameState A.Loc)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop) :
+    ∀ (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (mb : MachBlock Insn)
+      (args : List Val) (tr : List (AsmCore.Effect A.DivW)) (s : M.State),
+      mcfg.blocks[blkId]? = some mb →
+      A.logic.Entails
+        (A.logic.sepConj (l1Ctx M lm ctx)
+          (A.logic.sepConj
+            (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff blkId))
+              (entryLocs blkId) (blkSaved blkId) (blkRetState blkId) mon args.reverse tr s)
+            (wpBlockTermM A lm envCtx cfg fn fs.ab post tailPost onExit mon blkId args)))
+        (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost)) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  let Φ : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_ := fun m b vs =>
+    L.sepForallT fun mb : MachBlock Insn =>
+      L.sepForallT fun tr : List (AsmCore.Effect A.DivW) =>
+        L.sepForallT fun s : M.State =>
+          L.sepImp (L.pure (mcfg.blocks[b]? = some mb))
+            (L.sepImp
+              (L.sepConj (l1Ctx M lm ctx)
+                (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff b))
+                  (entryLocs b) (blkSaved b) (blkRetState b) m vs.reverse tr s))
+              (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost)))
+  have hPhiElim : ∀ (m : Option (BitVec 64 × Nat)) (b : BlockId) (mb : MachBlock Insn)
+      (vs : List Val) (tr : List (AsmCore.Effect A.DivW)) (s : M.State),
+      mcfg.blocks[b]? = some mb →
+      L.Entails
+        (L.sepConj (l1Ctx M lm ctx)
+          (L.sepConj
+            (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff b))
+              (entryLocs b) (blkSaved b) (blkRetState b) m vs.reverse tr s)
+            (Φ m b vs)))
+        (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost)) := by
+    intro m b mb vs tr s hmb
+    rw [← L.sepConj_assoc]
+    refine L.entails_trans (IpmLogic.sepConj_mono_right _ (L.sepForallT_elim _ mb)) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_right _ (L.sepForallT_elim _ tr)) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_right _ (L.sepForallT_elim _ s)) ?_
+    have hPure : L.Entails
+        (L.sepImp (L.pure (mcfg.blocks[b]? = some mb))
+          (L.sepImp
+            (L.sepConj (l1Ctx M lm ctx)
+              (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff b))
+                (entryLocs b) (blkSaved b) (blkRetState b) m vs.reverse tr s))
+            (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost))))
+        (L.sepImp
+          (L.sepConj (l1Ctx M lm ctx)
+            (L1StepRelMon M lm cfg cc (fs.withSpOffset (blkSpOff b))
+              (entryLocs b) (blkSaved b) (blkRetState b) m vs.reverse tr s))
+          (M.wpAtEff onExit mb.addr (L1ExitRel M lm cfg cc fs post tailPost))) :=
+      L.entails_trans (L.pure_sepConj_intro_left hmb (L.entails_refl _)) (IpmLogic.sepImp_mp_symm _ _)
+    exact L.entails_trans (IpmLogic.sepConj_mono_right _ hPure) (IpmLogic.sepImp_mp_symm _ _)
+  have hInd : ∀ m b vs,
+      L.Entails (wpBlockTermM A lm envCtx cfg fn fs.ab post tailPost onExit m b vs) (Φ m b vs) := by
+    intro m b vs
+    refine wpBlockTermM_ind A lm envCtx cfg fn fs.ab post tailPost onExit Φ ?_ m b vs
+    intro mon blkId args
+    refine L.sepForallT_intro fun mb => L.sepForallT_intro fun tr => L.sepForallT_intro fun s => ?_
+    refine L.sepImp_intro (L.sepImp_intro ?_)
+    rw [L.sepConj_comm (wpBlockStepM A lm envCtx cfg fn fs.ab post tailPost onExit Φ mon blkId args)]
+    rw [L.sepConj_assoc]
+    refine L.pure_sepConj_elim_left fun hmb => ?_
+    rw [L.sepConj_comm, L.sepConj_assoc]
+    have hLt : blkId < fn.blocks.length := by
+      rw [← hAll.1]
+      exact (List.getElem?_eq_some_iff.mp hmb).1
+    let blk := fn.blocks[blkId]
+    have hblk : fn.blocks[blkId]? = some blk := List.getElem?_eq_getElem hLt
+    simp only [wpBlockStepM, hblk]
+    have hBlkSim := hAll.2 blkId mb blk hmb hblk
+    refine hBlkSim envCtx cfg fs post tailPost onExit Φ
+      (L1ExitRel M lm cfg cc fs post tailPost)
+      mon args tr s ?_ (fun _ => L.entails_refl _)
+    intro mon' tgt tgtArgs tgtMb tr' s' _ htgtMb
+    exact hPhiElim mon' tgt tgtMb tgtArgs tr' s' htgtMb
+  intro mon blkId mb args tr s hmb
+  refine L.entails_trans
+    (IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ (hInd mon blkId args))) ?_
+  exact hPhiElim mon blkId mb args tr s hmb
+
+/-- Whole-function monitor-tracked total-correctness L0 → L1 simulation for arbitrary (including
+    cyclic) CFGs directly from `wpFnTermM`. -/
+theorem l0ToL1_sound_term_mon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (ctx : Prop_)
+    (cc : CallConv A.Loc) (mcfg : MachCFG Insn) (fn : V4Fn)
+    (entryLocs : BlockId → LocMap A.Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap A.Loc) (blkRetState : BlockId → SavedLocState)
+    (hEntry : mcfg.entry = fn.entry)
+    (hEntryLocs : entryLocs fn.entry = @LocMap.ofParams A.Loc M.locDecEq cc.argLocs)
+    (hEntrySpOff : blkSpOff fn.entry = 0)
+    (hEntrySaved : blkSaved fn.entry = @PreservedMap.allInReg A.Loc M.locDecEq M.spLoc cc)
+    (hEntryRet : blkRetState fn.entry = .inReg)
+    (hNodup : cc.argLocs.Nodup)
+    (hAll : AllBlocksSimOkMon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fs : FrameState A.Loc)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect A.DivW)) (s0 : M.State)
+    (entryMb : MachBlock Insn) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    A.logic.Entails
+      (A.logic.sepConj (l1Ctx M lm ctx)
+        (A.logic.sepConj (L1EntryRel M lm cfg cc fs entryArgs tr0 s0)
+          (wpFnTermM A lm envCtx cfg fn fs.ab post tailPost onExit entryArgs)))
+      (M.wpAtEff onExit entryMb.addr (L1ExitRel M lm cfg cc fs post tailPost)) := by
+  letI : IpmLogic Prop_ := A.logic
+  rw [hEntry] at hEntryMb
+  refine A.logic.entails_trans ?_
+    (block_sim_term_mon M lm ctx cc mcfg fn entryLocs blkSpOff blkSaved blkRetState hAll
+      envCtx cfg fs post tailPost onExit none fn.entry entryMb entryArgs tr0 s0 hEntryMb)
+  apply IpmLogic.sepConj_mono_right
+  apply A.logic.sepConj_mono
+  · rw [hEntryLocs, hEntrySpOff, hEntrySaved, hEntryRet]
+    unfold L1EntryRel L1StepRelMon
+    apply A.logic.pure_sepConj_elim_left
+    rintro ⟨hArgs, hPres, hSp, _, hTls, _⟩
+    apply A.logic.pure_sepConj_intro_left
+    · refine ⟨@LocMap.envMatches_ofParams M.State A.Loc M.locDecEq _ _ _ _ hNodup hArgs, ?_, hTls⟩
+      simp [FrameState.withSpOffset, FrameState.currentSp, intToBv64, hSp]
+    · apply IpmLogic.sepConj_mono_right
+      apply IpmLogic.sepConj_mono_right
+      refine A.logic.entails_trans
+        (IpmLogic.entails_of_eq (A.logic.emp_sepConj (retAddrRes M cc fs .inReg s0)).symm) ?_
+      exact IpmLogic.sepConj_mono_left _ (PreservedMap.of_preservedMatch M cc (fs.withSpOffset 0) s0 hPres)
+  · exact A.logic.entails_refl _
+
 end ProofLib.V4.L1

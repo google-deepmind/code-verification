@@ -10,13 +10,13 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Cert
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.Deps
-public import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
 
+import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
 import VerifiedLibraries.MallocngX86.Generated.X86.CallocCert
 
 /-!
@@ -282,7 +282,252 @@ private theorem wpOps_load64_uninit_erased
     rw [hAddr]
     exact hCont bs hbs
 
-set_option maxRecDepth 4096 in
+private theorem calloc_bv64_add_sub_cancel (a b : BitVec 64) : (a + b) - b = a := by
+  bv_omega
+
+private theorem calloc_bv64_add_eq_left_zero {a b : BitVec 64} (h : a + b = a) : b = 0#64 := by
+  bv_omega
+
+private theorem calloc_bv64_or_eq_zero {a b : BitVec 64} (h : (a ||| b) = 0#64) :
+    a = 0#64 ∧ b = 0#64 := by
+  constructor
+  · ext i hi; have h' := congrArg (fun x : BitVec 64 => x[i]) h; simp at h'; simp [h'.1]
+  · ext i hi; have h' := congrArg (fun x : BitVec 64 => x[i]) h; simp at h'; simp [h'.2]
+
+private theorem calloc_mal0_scan_blk10_exit {runCfg : X86.RunCfg} {P : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {postCalloc : List Val → X86.SepProp} {R : X86.SepProp}
+    {ptr : BitVec 64} {total rem : Nat}
+    (hRem4096 : 4096 ≤ rem) (hRemLe : rem ≤ total)
+    (hStep6 : ∀ (v0 : Val) (rdx uninitK : Nat) (scannedBs : List (BitVec 8)),
+      (rem - 4096) + rdx ≤ total →
+      uninitK + scannedBs.length = rdx →
+      (X86.ptsToUninit ptr (rem - 4096) ∗
+        X86.ptsToUninit (ptr + BitVec.ofNat 64 (rem - 4096)) uninitK ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 ((rem - 4096) + uninitK)) .full scannedBs ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 ((rem - 4096) + rdx)) .full
+          (List.replicate (total - ((rem - 4096) + rdx)) 0#8) ∗ R) ⊢
+      wpBlockTerm
+        (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+        LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+        postCalloc postCalloc (fun o _ => runCfg.onExit o) 6
+        [v0, Val.int W.w64 (BitVec.ofNat 64 rdx), Val.int W.w64 4096#64,
+         Val.int W.w64 ptr, Val.int W.w64 (ptr + BitVec.ofNat 64 ((rem - 4096) + rdx))]) :
+    let base := rem - 4096
+    (X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * 0)) .full
+        (List.replicate (total - (base + 16 * 0)) 0#8) ∗
+      (X86.ptsToUninit ptr base ∗ X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * 0) ∗ R)) ⊢
+    wpBlockTerm
+      (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+      LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+      postCalloc postCalloc (fun o _ => runCfg.onExit o) 10
+      [Val.int W.w64 (4096#64 - (ptr + BitVec.ofNat 64 rem)),
+       Val.int W.w64 4096#64,
+       Val.int W.w64 ptr,
+       Val.int W.w64 (ptr + BitVec.ofNat 64 (base + 16 * 0))] := by
+  dsimp only
+  let base := rem - 4096
+  prog_steps_block
+  have h0Eq : ptr + BitVec.ofNat 64 (base + 16 * 0) = ptr + BitVec.ofNat 64 (base + 0) := by rfl
+  rw [h0Eq]
+  refine X86.Entails.trans ?_ (hStep6 _ 0 0 [] (by omega) (by simp))
+  have hSub0 : base + 16 * 0 = base + 0 := by omega
+  rw [hSub0, show (16 * 0 : Nat) = 0 from rfl, X86.ptsToUninit_zero, X86.ptsTo_nil]
+  sep_perm
+
+private theorem calloc_merge16 {ptr : BitVec 64} {total base k' : Nat} {bs0 bs1 : List (BitVec 8)}
+    (hPtrLt264 : ptr.toNat + total < 2 ^ 64)
+    (hBound : base + 16 * (k' + 1) ≤ total)
+    (hbs0z : bs0 = List.replicate 8 0#8)
+    (hbs1z : bs1 = List.replicate 8 0#8) :
+    let loAddr := ptr + BitVec.ofNat 64 (base + 16 * k')
+    let hiAddr := ptr + BitVec.ofNat 64 (base + 16 * k' + 8)
+    (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗
+      X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
+        (List.replicate (total - (base + 16 * (k' + 1))) 0#8)) ⊢
+    X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
+      (List.replicate (total - (base + 16 * k')) 0#8) := by
+  let loAddr := ptr + BitVec.ofNat 64 (base + 16 * k')
+  let hiAddr := ptr + BitVec.ofNat 64 (base + 16 * k' + 8)
+  change (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗
+      X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
+        (List.replicate (total - (base + 16 * (k' + 1))) 0#8)) ⊢
+    X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
+      (List.replicate (total - (base + 16 * k')) 0#8)
+  rw [hbs0z, hbs1z]
+  have hA1 : loAddr + BitVec.ofNat 64 8 = hiAddr := by
+    dsimp only [loAddr, hiAddr]; rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  have hA2 : loAddr + BitVec.ofNat 64 16 = ptr + BitVec.ofNat 64 (base + 16 * (k' + 1)) := by
+    dsimp only [loAddr]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+      show base + 16 * k' + 16 = base + 16 * (k' + 1) by omega]
+  rw [← hA1, ← X86.sepConj_assoc, ptsTo_replicate_append loAddr 8 8 0#8 (by omega),
+    ← hA2, ptsTo_replicate_append loAddr 16 _ 0#8 (by omega)]
+  have hSub : 16 + (total - (base + 16 * (k' + 1))) = total - (base + 16 * k') := by omega
+  rw [hSub]; exact X86.Entails.rfl
+
+private theorem calloc_ne_base {ptr : BitVec 64} {base k'' : Nat} (hk : k'' + 1 ≤ 256) :
+    (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * (k'' + 1))) = true := by
+  rw [bne_comm]
+  simp only [bne_iff_ne, ne_eq]
+  intro hEq
+  have h16 : BitVec.ofNat 64 (16 * (k'' + 1)) = 0#64 := by
+    rw [BitVec.ofNat_add, ← BitVec.add_assoc] at hEq
+    exact calloc_bv64_add_eq_left_zero hEq
+  have hN := congrArg BitVec.toNat h16
+  simp only [BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (show 16 * (k'' + 1) < 2 ^ 64 by omega)] at hN
+  omega
+
+private theorem calloc_entails_ite_true {P T F : X86.SepProp} {c : Bool}
+    (hc : c = true) (h : P ⊢ T) : P ⊢ (if c = true then T else F) := by
+  rw [hc]; exact h
+
+private theorem calloc_entails_ite_false {P T F : X86.SepProp} {c : Bool}
+    (hc : c = false) (h : P ⊢ F) : P ⊢ (if c = true then T else F) := by
+  rw [hc]; exact h
+
+private theorem calloc_blk9_dispatch {Ppre T F : X86.SepProp} {ptr : BitVec 64} {base k' : Nat}
+    (hkLe : k' + 1 ≤ 256)
+    (h0 : k' = 0 → Ppre ⊢ F)
+    (hS : ∀ k'', k' = k'' + 1 → Ppre ⊢ T) :
+    Ppre ⊢ (if (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * k')) = true then T else F) := by
+  cases k' with
+  | zero =>
+    have hDone : (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * 0)) = false := by
+      rw [Nat.mul_zero, Nat.add_zero, bne_self_eq_false]
+    rw [hDone]; simp only [Bool.false_eq_true, ↓reduceIte]; exact h0 rfl
+  | succ k'' =>
+    have hNe : (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * (k'' + 1))) = true :=
+      calloc_ne_base (by omega)
+    rw [hNe]; simp only [↓reduceIte]; exact hS k'' rfl
+
+private theorem calloc_blk9_step {runCfg : X86.RunCfg} {P : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {postCalloc : List Val → X86.SepProp} {Ppre : X86.SepProp}
+    {a0 a1 a2 a3 a4 a4' : BitVec 64}
+    (hStep : a4 - 16#64 = a4')
+    (hBranch : Ppre ⊢
+      if (a0 != a4') = true then
+        wpBlockTerm
+          (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+          LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+          postCalloc postCalloc (fun o _ => runCfg.onExit o) 8
+          [Val.int W.w64 a0, Val.int W.w64 a1, Val.int W.w64 a2,
+           Val.int W.w64 a3, Val.int W.w64 a4']
+      else
+        wpBlockTerm
+          (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+          LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+          postCalloc postCalloc (fun o _ => runCfg.onExit o) 10
+          [Val.int W.w64 a1, Val.int W.w64 a2, Val.int W.w64 a3,
+           Val.int W.w64 a4']) :
+    Ppre ⊢
+    wpBlockTerm
+      (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+      LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+      postCalloc postCalloc (fun o _ => runCfg.onExit o) 9
+      [Val.int W.w64 a0, Val.int W.w64 a1, Val.int W.w64 a2,
+       Val.int W.w64 a3, Val.int W.w64 a4] := by
+  prog_steps
+  simp only [evalCmpPred, L2.cmpPredInvert]
+  rw [hStep]
+  exact hBranch
+
+private theorem calloc_sep_pull3 {A B C D E F : X86.SepProp} :
+    (A ∗ B ∗ C ∗ D ∗ E ∗ F) ⊢ ((A ∗ B ∗ E) ∗ (C ∗ D ∗ F)) := by
+  sep_perm
+
+private theorem calloc_sep_rot4 {A B C D : X86.SepProp} :
+    (A ∗ (B ∗ C ∗ D)) ⊢ (B ∗ C ∗ A ∗ D) := by
+  sep_perm
+
+private theorem calloc_mal0_scan_loop8_zero_branch {runCfg : X86.RunCfg} {P : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {postCalloc : List Val → X86.SepProp} {R : X86.SepProp}
+    {ptr : BitVec 64} {total rem k' : Nat} {bs0 bs1 : List (BitVec 8)}
+    (hRem4096 : 4096 ≤ rem) (hRemLe : rem ≤ total) (hPtrLt264 : ptr.toNat + total < 2 ^ 64)
+    (hkLe : k' + 1 ≤ 256)
+    (hbs0 : bs0.length = 8) (hbs1 : bs1.length = 8)
+    (hOr0 : (AsmCore.word64OfBytesLE bs1 0 ||| AsmCore.word64OfBytesLE bs0 0) = 0#64)
+    (hStep6 : ∀ (v0 : Val) (rdx uninitK : Nat) (scannedBs : List (BitVec 8)),
+      (rem - 4096) + rdx ≤ total →
+      uninitK + scannedBs.length = rdx →
+      (X86.ptsToUninit ptr (rem - 4096) ∗
+        X86.ptsToUninit (ptr + BitVec.ofNat 64 (rem - 4096)) uninitK ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 ((rem - 4096) + uninitK)) .full scannedBs ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 ((rem - 4096) + rdx)) .full
+          (List.replicate (total - ((rem - 4096) + rdx)) 0#8) ∗ R) ⊢
+      wpBlockTerm
+        (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+        LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+        postCalloc postCalloc (fun o _ => runCfg.onExit o) 6
+        [v0, Val.int W.w64 (BitVec.ofNat 64 rdx), Val.int W.w64 4096#64,
+         Val.int W.w64 ptr, Val.int W.w64 (ptr + BitVec.ofNat 64 ((rem - 4096) + rdx))])
+    (ih : 1 ≤ k' → k' ≤ 256 →
+      let base := rem - 4096
+      (X86.ptsToUninit ptr base ∗
+        X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
+          (List.replicate (total - (base + 16 * k')) 0#8) ∗ R) ⊢
+      wpBlockTerm
+        (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+        LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+        postCalloc postCalloc (fun o _ => runCfg.onExit o) 8
+        [Val.int W.w64 (ptr + BitVec.ofNat 64 base),
+         Val.int W.w64 (4096#64 - (ptr + BitVec.ofNat 64 rem)),
+         Val.int W.w64 4096#64,
+         Val.int W.w64 ptr,
+         Val.int W.w64 (ptr + BitVec.ofNat 64 (base + 16 * k'))]) :
+    let base := rem - 4096
+    let scan := ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))
+    let loAddr := ptr + BitVec.ofNat 64 (base + 16 * k')
+    let hiAddr := ptr + BitVec.ofNat 64 (base + 16 * k' + 8)
+    (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗ X86.ptsToUninit ptr base ∗
+      X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗
+      X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
+        (List.replicate (total - (base + 16 * (k' + 1))) 0#8) ∗ R) ⊢
+    wpBlockTerm
+      (progArch x86V4Arch LeakModel.erased P env.toV4 env.callCfg fun o _ => runCfg.onExit o)
+      LeakModel.erased env.toV4 env.callCfg callocCert.l2Fn ab
+      postCalloc postCalloc (fun o _ => runCfg.onExit o) 9
+      [Val.int W.w64 (ptr + BitVec.ofNat 64 base),
+       Val.int W.w64 (4096#64 - (ptr + BitVec.ofNat 64 rem)),
+       Val.int W.w64 4096#64,
+       Val.int W.w64 ptr,
+       Val.int W.w64 scan] := by
+  dsimp only
+  let base := rem - 4096
+  let scan := ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))
+  let loAddr := ptr + BitVec.ofNat 64 (base + 16 * k')
+  let hiAddr := ptr + BitVec.ofNat 64 (base + 16 * k' + 8)
+  have hStep16 : scan - 16#64 = loAddr := by
+    dsimp only [scan, loAddr]
+    rw [show base + 16 * (k' + 1) = (base + 16 * k') + 16 by omega, BitVec.ofNat_add,
+      ← BitVec.add_assoc, show BitVec.ofNat 64 16 = 16#64 from rfl, calloc_bv64_add_sub_cancel]
+  have ⟨hw1, hw0⟩ := calloc_bv64_or_eq_zero hOr0
+  have hbs1z : bs1 = List.replicate 8 0#8 := leBytes8_zero_of_decode_zero hbs1 hw1
+  have hbs0z : bs0 = List.replicate 8 0#8 := leBytes8_zero_of_decode_zero hbs0 hw0
+  have hMerge16 := calloc_merge16 (ptr := ptr) (total := total) (base := base) (k' := k')
+    hPtrLt264 (by omega) hbs0z hbs1z
+  have hStepZero :
+      (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗ X86.ptsToUninit ptr base ∗
+        X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗
+        X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
+          (List.replicate (total - (base + 16 * (k' + 1))) 0#8) ∗ R) ⊢
+      (X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
+          (List.replicate (total - (base + 16 * k')) 0#8) ∗
+        (X86.ptsToUninit ptr base ∗ X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗ R)) := by
+    refine X86.Entails.trans calloc_sep_pull3 ?_
+    exact X86.sepConj_mono_left _ hMerge16
+  refine X86.Entails.trans hStepZero ?_
+  refine calloc_blk9_step hStep16 ?_
+  refine calloc_blk9_dispatch hkLe (fun hk0 => ?_) (fun k'' hks => ?_)
+  · subst hk0
+    exact calloc_mal0_scan_blk10_exit hRem4096 hRemLe hStep6
+  · subst hks
+    exact X86.Entails.trans calloc_sep_rot4 (ih (by omega) (by omega))
+
 private theorem calloc_mal0_scan_loop8 {runCfg : X86.RunCfg} {P : MidProg}
     {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
     {postCalloc : List Val → X86.SepProp} {R : X86.SepProp}
@@ -378,82 +623,11 @@ private theorem calloc_mal0_scan_loop8 {runCfg : X86.RunCfg} {P : MidProg}
     dsimp only [Val.decodeLE]
     prog_steps
     simp only [evalCmpPred, L2.cmpPredInvert]
-    let w1 := AsmCore.word64OfBytesLE bs1 0
-    let w0 := AsmCore.word64OfBytesLE bs0 0
     by_cases hOr0 : (AsmCore.word64OfBytesLE bs1 0 ||| AsmCore.word64OfBytesLE bs0 0) = 0#64
     · have hCond : (AsmCore.word64OfBytesLE bs1 0 ||| AsmCore.word64OfBytesLE bs0 0 != 0#64) = false := by
         simp [hOr0]
       simp only [hCond, Bool.false_eq_true, ↓reduceIte]
-      have hw1 : w1 = 0#64 := by
-        ext i hi; have h := congrArg (fun x : BitVec 64 => x[i]) hOr0; simp at h; dsimp only [w1]; simp [h.1]
-      have hw0 : w0 = 0#64 := by
-        ext i hi; have h := congrArg (fun x : BitVec 64 => x[i]) hOr0; simp at h; dsimp only [w0]; simp [h.2]
-      have hbs1z : bs1 = List.replicate 8 0#8 := leBytes8_zero_of_decode_zero hbs1 hw1
-      have hbs0z : bs0 = List.replicate 8 0#8 := leBytes8_zero_of_decode_zero hbs0 hw0
-      have hMerge16 :
-          (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗
-            X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
-              (List.replicate (total - (base + 16 * (k' + 1))) 0#8)) ⊢
-          X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
-            (List.replicate (total - (base + 16 * k')) 0#8) := by
-        rw [hbs0z, hbs1z]
-        have hA1 : loAddr + BitVec.ofNat 64 8 = hiAddr := by
-          dsimp only [loAddr, hiAddr]; rw [BitVec.ofNat_add]; bv_omega
-        have hA2 : loAddr + BitVec.ofNat 64 16 = ptr + BitVec.ofNat 64 (base + 16 * (k' + 1)) := by
-          dsimp only [loAddr]
-          rw [show base + 16 * (k' + 1) = (base + 16 * k') + 16 by omega, BitVec.ofNat_add]
-          bv_omega
-        rw [← hA1, ← X86.sepConj_assoc, ptsTo_replicate_append loAddr 8 8 0#8 (by decide),
-          ← hA2, ptsTo_replicate_append loAddr 16 _ 0#8 (by omega)]
-        have hSub : 16 + (total - (base + 16 * (k' + 1))) = total - (base + 16 * k') := by omega
-        rw [hSub]; exact X86.Entails.rfl
-      have hStepZero :
-          (X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗ X86.ptsToUninit ptr base ∗
-            X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗
-            X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
-              (List.replicate (total - (base + 16 * (k' + 1))) 0#8) ∗ R) ⊢
-          (X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * k')) .full
-              (List.replicate (total - (base + 16 * k')) 0#8) ∗
-            (X86.ptsToUninit ptr base ∗ X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗ R)) := by
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ ((X86.ptsTo loAddr .full bs0 ∗ X86.ptsTo hiAddr .full bs1 ∗
-            X86.ptsTo (ptr + BitVec.ofNat 64 (base + 16 * (k' + 1))) .full
-              (List.replicate (total - (base + 16 * (k' + 1))) 0#8)) ∗
-            (X86.ptsToUninit ptr base ∗ X86.ptsToUninit (ptr + BitVec.ofNat 64 base) (16 * k') ∗ R))) ?_
-        exact X86.sepConj_mono_left _ hMerge16
-      refine X86.Entails.trans hStepZero ?_
-      prog_steps
-      simp only [evalCmpPred, L2.cmpPredInvert]
-      change _ ⊢ if (ptr + BitVec.ofNat 64 base != scan - 16#64) = true then _ else _
-      rw [hStep16]
-      dsimp only [loAddr]
-      cases k' with
-      | zero =>
-        have hDone : (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * 0)) = false := by simp
-        rw [hDone]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        prog_steps_block
-        have h0Eq : ptr + BitVec.ofNat 64 (base + 16 * 0) = ptr + BitVec.ofNat 64 (base + 0) := by rfl
-        rw [h0Eq]
-        refine X86.Entails.trans ?_ (hStep6 _ 0 0 [] (by omega) (by simp))
-        have hSub0 : base + 16 * 0 = base + 0 := by omega
-        rw [hSub0, show (16 * 0 : Nat) = 0 from rfl, X86.ptsToUninit_zero, X86.ptsTo_nil]
-        sep_perm
-      | succ k'' =>
-        have hNeBase : (ptr + BitVec.ofNat 64 (base + 16 * (k'' + 1)) != ptr + BitVec.ofNat 64 base) = true := by
-          simp only [bne_iff_ne, ne_eq]
-          intro hEq
-          have h16 : BitVec.ofNat 64 (16 * (k'' + 1)) = 0#64 := by
-            rw [BitVec.ofNat_add, ← BitVec.add_assoc] at hEq
-            bv_omega
-          have hN := congrArg BitVec.toNat h16
-          simp only [BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (show 16 * (k'' + 1) < 2 ^ 64 by omega)] at hN
-          omega
-        have hNeBase' : (ptr + BitVec.ofNat 64 base != ptr + BitVec.ofNat 64 (base + 16 * (k'' + 1))) = true := by
-          rw [bne_comm]; exact hNeBase
-        simp only [hNeBase', ↓reduceIte]
-        refine X86.Entails.trans (by sep_perm) (ih (by omega) (by omega))
+      exact calloc_mal0_scan_loop8_zero_branch hRem4096 hRemLe hPtrLt264 hkLe hbs0 hbs1 hOr0 hStep6 ih
     · have hCond : (AsmCore.word64OfBytesLE bs1 0 ||| AsmCore.word64OfBytesLE bs0 0 != 0#64) = true := by
         simp [hOr0]
       simp only [hCond, ↓reduceIte]

@@ -21,7 +21,7 @@ import LibsignalBinary.Proofs.Common.V5Kit
 import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Runtime.MemcmpStrlen
-import LibsignalBinary.Proofs.Runtime.Utf8Step
+import LibsignalBinary.Proofs.Runtime.Utf8Time
 import LibsignalBinary.Proofs.Cli.Io
 import LibsignalBinary.Proofs.Cli.StoresDrop1
 import LibsignalBinary.Proofs.Cli.MainExecMain1
@@ -78,7 +78,7 @@ open LibsignalBinary.Proofs.Runtime.Defs (openatCap stdioOpenTok utf8Validate fr
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx)
-open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
+open LibsignalBinary.Proofs.Runtime.Utf8Time (from_utf8_sym_ok)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord speTagBaseWord)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsGlobalsOwn CoinsState)
 open LibsignalBinary.Proofs.Cli.IoDefs (
@@ -1861,7 +1861,7 @@ private theorem main_parse_b8_to_b39 {onExit : ProcessOutcome → Prop} {pl : Li
       fromUtf8Spec, regsOfGpr, List.getD]
     refine Entails.trans (by sep_perm)
       (sepConj_mono_left _ (pure_sepConj_intro_left
-        ⟨rfl, hCmdLen.symm, rfl, hp0_ne, by omega, hAb440_ne, hAb440_al, hAb440_bnd⟩ Entails.rfl))
+        ⟨rfl, hCmdLen.symm, rfl, hp0_ne, by omega, hAb440_ne, hAb440_al, hAb440_bnd, by decide⟩ Entails.rfl))
   intro rvU0
   cases rvU0 with
   | cons _ _ =>
@@ -2052,7 +2052,7 @@ private theorem main_parse_b8_to_b39 {onExit : ProcessOutcome → Prop} {pl : Li
                   fromUtf8Spec, regsOfGpr, List.getD]
                 refine Entails.trans (by rw [← hM24]; sep_perm)
                   (sepConj_mono_left _ (pure_sepConj_intro_left
-                    ⟨rfl, rfl, rfl, hp1_ne, by omega, hAb440_ne, hAb440_al, hAb440_bnd⟩
+                    ⟨rfl, rfl, rfl, hp1_ne, by omega, hAb440_ne, hAb440_al, hAb440_bnd, by dsimp [FILE_CAP] at hpeer_le; omega⟩
                     Entails.rfl))
               intro rvU1
               cases rvU1 with

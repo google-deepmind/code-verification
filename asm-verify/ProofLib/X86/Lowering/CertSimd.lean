@@ -12,6 +12,7 @@ module
 public import ProofLib.X86.V4.L1StateRel
 import ProofLib.Core.V4.Core.Eval
 import ProofLib.Core.V4.WP.Algebra
+import ProofLib.X86.Logic.Core
 import ProofLib.X86.Logic.Hoare
 import ProofLib.X86.Sep.Tactics
 
@@ -33,8 +34,76 @@ public section
 namespace ProofLib.X86.Lowering
 
 open ProofLib.V4 ProofLib.X86.V4 AtomSep
-open _root_.X86 (Reg64 XmmReg SseBitOp SsePackedIntOp SseShuffleOp SseShiftOp X86Regs)
+open _root_.X86 (Reg64 XmmReg SseBitOp SsePackedIntOp SsePackedIntExtOp SseShuffleOp SseShiftOp X86Regs)
 open scoped X86.SepNotation
+
+/-! ## 0. Required CPU Feature Level (`X86CpuReq`) -/
+
+/-- Required architectural CPU feature level for an emitted `X86AtomCert`.
+    When `.baseline`, the certificate uses only baseline x86-64 (SSE/SSE2) instructions and
+    requires no `X86.cpuOwn` assumption. Higher levels require the corresponding feature gate
+    from `X86.CpuProfile`. -/
+inductive X86CpuReq where
+  | baseline
+  | ssse3
+  | avx
+  | avx2
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Whether an optional architectural `X86.CpuProfile` satisfies `req`.
+    `.baseline` holds unconditionally (including for `none`). -/
+@[expose] def X86CpuReq.holds : X86CpuReq → Option X86.CpuProfile → Prop
+  | .baseline, _      => True
+  | .ssse3,    some c => c.ssse3 = true
+  | .ssse3,    none   => False
+  | .avx,      some c => c.avxEnabled = true
+  | .avx,      none   => False
+  | .avx2,     some c => c.avx2Enabled = true
+  | .avx2,     none   => False
+
+/-- Whether `req` enables legacy SSSE3 instructions (`pshufb`, `pmaddubsw`). -/
+@[expose] def X86CpuReq.allowsSsse3 : X86CpuReq → Bool
+  | .ssse3 => true
+  | _      => false
+
+/-- Whether `req` enables AVX (128-bit VEX, `vmovdq*`, `vptest`, `vzeroupper`) instructions. -/
+@[expose] def X86CpuReq.allowsAvx : X86CpuReq → Bool
+  | .avx | .avx2 => true
+  | _            => false
+
+/-- Whether `req` enables AVX2 (256-bit integer VEX, `vpblendd`, `vpbroadcast*`, `vperm*`) instructions. -/
+@[expose] def X86CpuReq.allowsAvx2 : X86CpuReq → Bool
+  | .avx2 => true
+  | _     => false
+
+theorem X86CpuReq.ssse3_of_allows {req : X86CpuReq} {cpu : Option X86.CpuProfile}
+    (ha : req.allowsSsse3 = true) (hh : req.holds cpu) :
+    ∃ c, cpu = some c ∧ c.ssse3 = true := by
+  cases req <;> simp only [allowsSsse3, Bool.false_eq_true] at ha
+  cases cpu with
+  | none => exact False.elim hh
+  | some c => exact ⟨c, rfl, hh⟩
+
+theorem X86CpuReq.avx_of_allows {req : X86CpuReq} {cpu : Option X86.CpuProfile}
+    (ha : req.allowsAvx = true) (hh : req.holds cpu) :
+    ∃ c, cpu = some c ∧ c.avxEnabled = true := by
+  cases req <;> simp only [allowsAvx, Bool.false_eq_true] at ha
+  · cases cpu with
+    | none => exact False.elim hh
+    | some c => exact ⟨c, rfl, hh⟩
+  · cases cpu with
+    | none => exact False.elim hh
+    | some c =>
+        simp only [X86CpuReq.holds, X86.CpuProfile.avx2Enabled, Bool.and_eq_true] at hh
+        exact ⟨c, rfl, hh.1⟩
+
+theorem X86CpuReq.avx2_of_allows {req : X86CpuReq} {cpu : Option X86.CpuProfile}
+    (ha : req.allowsAvx2 = true) (hh : req.holds cpu) :
+    ∃ c, cpu = some c ∧ c.avx2Enabled = true := by
+  cases req <;> simp only [allowsAvx2, Bool.false_eq_true] at ha
+  cases cpu with
+  | none => exact False.elim hh
+  | some c => exact ⟨c, rfl, hh⟩
 
 /-! ## 1. `RawId` Classification Helpers (`x86RawTable`) -/
 
@@ -79,6 +148,25 @@ open scoped X86.SepNotation
 @[expose] def ssePackedRawIdV4? : SsePackedIntOp → Option RawId
   | .pcmpeq .q64 | .pcmpgt .q64 => none
   | op => some (ssePackedRawIdV4 op)
+
+/-- Map supported extended packed integer ops (`SSE2`/`SSSE3`) to their `.ditSafe` `RawId`. -/
+@[expose] def ssePackedExtRawIdV4? : SsePackedIntExtOp → Option RawId
+  | .pshufb    => some rawSsePshufb
+  | .pmulhuw   => some rawSsePmulhuw
+  | .pmullw    => some rawSsePmullw
+  | .psubusb   => some rawSsePsubusb
+  | .pmaddubsw => some rawSsePmaddubsw
+  | .pmaddwd   => some rawSsePmaddwd
+  | _          => none
+
+/-- Whether a legacy non-VEX `SsePackedIntExtOp` requires the `SSSE3` CPU feature bit. -/
+@[expose] def ssePackedExtNeedsSsse3 : SsePackedIntExtOp → Bool
+  | .pshufb | .pmaddubsw => true
+  | _                    => false
+
+/-- Check whether `req` authorizes legacy non-VEX `op : SsePackedIntExtOp` when `ssePackedExtRawIdV4? op` succeeds. -/
+@[expose] def ssePackedExtAllowed (req : X86CpuReq) (op : SsePackedIntExtOp) : Bool :=
+  if ssePackedExtNeedsSsse3 op then req.allowsSsse3 else true
 
 /-- Map any SSE2 shuffle op to its `.ditSafe` `x86RawTable` `RawId`. -/
 @[expose] def sseShuffleRawIdV4 : SseShuffleOp → RawId
@@ -127,6 +215,13 @@ theorem x86Raw_ssePacked (cfg : X86CallCfg) (op : SsePackedIntOp) (rid : RawId)
       simp only [ssePackedRawIdV4?, ssePackedRawIdV4, Option.some.injEq] at h
       subst h; exact ⟨rfl, rfl⟩
 
+theorem x86Raw_ssePackedExt (cfg : X86CallCfg) (op : SsePackedIntExtOp) (rid : RawId)
+    (h : ssePackedExtRawIdV4? op = some rid) (a b : BitVec 128) :
+    x86RawTable rid = some (.pureDet, .ditSafe, [.v128]) ∧
+    x86RawRel cfg rid [.v128 a, .v128 b] [.v128 (X86.computePackedIntExt op a b)] := by
+  cases op <;> simp only [ssePackedExtRawIdV4?, Option.some.injEq, reduceCtorEq] at h <;>
+    subst h <;> exact ⟨rfl, rfl⟩
+
 theorem x86Raw_sseShuffle (cfg : X86CallCfg) (op : SseShuffleOp) (v : BitVec 128) (imm : BitVec 8) :
     x86RawTable (sseShuffleRawIdV4 op) = some (.pureDet, .ditSafe, [.v128]) ∧
     x86RawRel cfg (sseShuffleRawIdV4 op) [.v128 v, .int .w8 imm]
@@ -174,6 +269,99 @@ theorem wpOps_isaRaw_ditSafe_det (ctx : X86L1Ctx x86V4Arch)
       (X86.sepConj_mono_right _ (X86.pure_intro ⟨hRel, rfl⟩))
       (X86.sepImp_elim (X86.Entails.refl _))
   simpa only [X86.sepConj_emp] using h1
+
+theorem wpOps_isaRaw_ditSafe_det2 (ctx : X86L1Ctx x86V4Arch)
+    (rid : RawId) (retTy0 retTy1 : Ty) (args : List VarId) (out0 out1 : Val)
+    (rest : List Op) (env : List Val) (k : List Val → X86.SepProp)
+    (hTab : x86RawTable rid = some (.pureDet, .ditSafe, [retTy0, retTy1]))
+    (hRel : x86RawRel ctx.v4Cfg rid (envGetList env args) [out0, out1]) :
+    wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+      (.isaRaw rid args :: rest) env k ⊢
+    wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+      rest (out1 :: out0 :: env) k := by
+  have hL : wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+      (.isaRaw rid args :: rest) env k =
+      (X86.emp ∗ (∀ₛ outs : List Val,
+        ⌜x86RawRel ctx.v4Cfg rid (envGetList env args) outs ∧ outs.length = [retTy0, retTy1].length⌝ -∗
+          wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit rest (outs.reverse ++ env) k)) := by
+    simp only [wpOps, wpOp]
+    have hT : x86V4Arch.rawTable rid = some (.pureDet, .ditSafe, [retTy0, retTy1]) := hTab
+    simp only [hT]
+    rfl
+  rw [hL, X86.emp_sepConj]
+  refine X86.Entails.trans (X86.sepForall_elim _ [out0, out1]) ?_
+  have h1 : (⌜x86RawRel ctx.v4Cfg rid (envGetList env args) [out0, out1] ∧ ([out0, out1] : List Val).length = [retTy0, retTy1].length⌝ -∗
+      wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit rest ([out0, out1].reverse ++ env) k) ∗ X86.emp ⊢
+      wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit rest (out1 :: out0 :: env) k :=
+    X86.Entails.trans
+      (X86.sepConj_mono_right _ (X86.pure_intro ⟨hRel, rfl⟩))
+      (X86.sepImp_elim (X86.Entails.refl _))
+  simpa only [X86.sepConj_emp] using h1
+
+theorem ssePackedExt_isEnabled_of_allowed {req : X86CpuReq} {cpu : Option X86.CpuProfile}
+    {op : SsePackedIntExtOp} {rid : RawId}
+    (hrid : ssePackedExtRawIdV4? op = some rid)
+    (hal : ssePackedExtAllowed req op = true)
+    (hcpu : req.holds cpu) :
+    ∀ s : X86.State, (match cpu with | none => True | some c => s.cpu = c) →
+      op.isEnabled s.cpu = true := by
+  intro s hsc
+  cases op <;> simp only [ssePackedExtRawIdV4?, Option.some.injEq, reduceCtorEq] at hrid
+  · -- pmullw
+    rfl
+  · -- pmulhuw
+    rfl
+  · -- pmaddwd
+    rfl
+  · -- psubusb
+    rfl
+  · -- pshufb
+    simp only [ssePackedExtAllowed, ssePackedExtNeedsSsse3, ↓reduceIte] at hal
+    obtain ⟨c, rfl, hss⟩ := X86CpuReq.ssse3_of_allows hal hcpu
+    simp [X86.SsePackedIntExtOp.isEnabled, hsc, hss]
+  · -- pmaddubsw
+    simp only [ssePackedExtAllowed, ssePackedExtNeedsSsse3, ↓reduceIte] at hal
+    obtain ⟨c, rfl, hss⟩ := X86CpuReq.ssse3_of_allows hal hcpu
+    simp [X86.SsePackedIntExtOp.isEnabled, hsc, hss]
+
+theorem step_sse_packedIntExt_reg_v4 {cfg : X86.RunCfg} {cpu : Option X86.CpuProfile}
+    {pc : BitVec 64} {bs : List (BitVec 8)}
+    {op : SsePackedIntExtOp} {dst src : XmmReg} {rb : X86Regs}
+    (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.ssePackedIntExt op dst (.xmm src), bs.length))
+    (hEn : ∀ s : X86.State, (match cpu with | none => True | some c => s.cpu = c) →
+      op.isEnabled s.cpu = true) :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ cpuRes cpu ∗ X86.regsOwn rb)
+      (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+        X86.regsOwn (rb.writeXmm dst (X86.computePackedIntExt op (rb.readXmm dst) (rb.readXmm src)))) := by
+  cases cpu with
+  | none =>
+      refine X86.Reaches.mono_pre (P' := X86.codeAt pc bs ∗ X86.regsOwn rb)
+        (X86.sepConj_mono_right _ (by dsimp only [cpuRes]; rw [X86.emp_sepConj]; exact X86.Entails.refl _)) ?_
+      refine X86.reaches_step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
+      have hen := hEn s trivial
+      have hEv : X86.execInstPure (.ssePackedIntExt op dst (.xmm src)) bs.length s =
+          X86.EvalResult.pure ((s.writeXmm dst (X86.computePackedIntExt op (s.readXmm dst) (s.readXmm src))).setRip
+            (s.rip + BitVec.ofNat 64 bs.length)) := by
+        dsimp only [X86.execInstPure, X86.execInstWithSvc]
+        simp [X86.evalSsePackedIntExt, hen, X86.readXmmRm128]
+      simp only [hEv, X86.EvalResult.pure, X86.CpuState.setRip, X86.CpuState.writeXmm, hrun, hrip, true_and, and_true]
+      apply X86Regs.ext <;> simp [X86Regs.ofState, X86.CpuState.readXmm, X86Regs.writeXmm, X86Regs.readXmm, ← hrb]
+  | some c =>
+      refine X86.Reaches.of_reachesWith ?_
+      refine X86.ReachesWith.mono_pre (P' := X86.cpuOwn c ∗ (X86.codeAt pc bs ∗ X86.regsOwn rb))
+        (by dsimp only [cpuRes]; sep_perm) ?_
+      refine X86.ReachesWith.observe_cpu ?_
+      refine X86.ReachesWith.mono_pre (X86.sepConj_elim_right _ _) ?_
+      refine X86.ReachesWith.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb hsc => ?_
+      have hen := hEn s hsc.2
+      have hEv : X86.execInstPure (.ssePackedIntExt op dst (.xmm src)) bs.length s =
+          X86.EvalResult.pure ((s.writeXmm dst (X86.computePackedIntExt op (s.readXmm dst) (s.readXmm src))).setRip
+            (s.rip + BitVec.ofNat 64 bs.length)) := by
+        dsimp only [X86.execInstPure, X86.execInstWithSvc]
+        simp [X86.evalSsePackedIntExt, hen, X86.readXmmRm128]
+      simp only [hEv, X86.EvalResult.pure, X86.CpuState.setRip, X86.CpuState.writeXmm, hrun, hrip, true_and, and_true]
+      apply X86Regs.ext <;> simp [X86Regs.ofState, X86.CpuState.readXmm, X86Regs.writeXmm, X86Regs.readXmm, ← hrb]
 
 /-! ## 4. Direct Single-Step `X86.Reaches` Rules for SSE2 Register Instructions -/
 

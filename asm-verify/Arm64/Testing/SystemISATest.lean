@@ -1024,7 +1024,7 @@ theorem cpacr_zen_sve_trap_conformance :
     let inst : SystemInstr := .base (.sve (.intBinUnpred .S32 .add 1#5 2#5 0#5))
     let mk (el : ExceptionLevel) (cpacr : BitVec 64) : SystemCpuState :=
       { pc := 0x4000#64, el := el, spsel := el != .EL0, cpacrEl1 := cpacr,
-        vbarEl1 := 0x80000000#64 }
+        vbarEl1 := 0x80000000#64, cpu := CpuProfile.neoverseV2 }
     let rZen00 := execSystemInst SystemBus.flatMem inst (mk .EL0 0x00300000#64) Mem.empty
     let rZen01El0 := execSystemInst SystemBus.flatMem inst (mk .EL0 0x00310000#64) Mem.empty
     let rZen01El1 := execSystemInst SystemBus.flatMem inst (mk .EL1 0x00310000#64) Mem.empty
@@ -1477,9 +1477,9 @@ theorem dc_zva_sysMaint_traps_and_zeroing :
     ops and sign-bit / immediate / integer `.sve` ops continue to execute when `cpu.fpcr != 0#32`. -/
 theorem fpcr_nonzero_fails_closed_on_simdScalar_and_sve_fp :
     let cpuFp0 : SystemCpuState :=
-      { pc := 0x1000#64, el := .EL0, cpacrEl1 := 0x330000#64, fpcr := 0#32 }
+      { pc := 0x1000#64, el := .EL0, cpacrEl1 := 0x330000#64, fpcr := 0#32, cpu := CpuProfile.neoverseV2 }
     let cpuFpNz : SystemCpuState :=
-      { pc := 0x1000#64, el := .EL0, cpacrEl1 := 0x330000#64, fpcr := 0x00800000#32 }
+      { pc := 0x1000#64, el := .EL0, cpacrEl1 := 0x330000#64, fpcr := 0x00800000#32, cpu := CpuProfile.neoverseV2 }
     let fpInsts : List Arm64.Instr :=
       [ .simdScalar (.shiftImm false 0b0100#4 0#3 0b11100#5 1#5 0#5)
       , .simdScalar (.shiftImm false 0b0100#4 0#3 0b11111#5 1#5 0#5)
@@ -1531,12 +1531,12 @@ example :
 theorem toUserCpuState_ofUserCpuState (u : CpuState Unit Unit)
     (vbar : BitVec 64) (excl : Bool)
     (hic : u.icache = fun _ => .synced := by rfl)
-    (htbi : u.tbi0 = false := by rfl) :
+    (htbi : u.tbi0 = false := by rfl)
+    (hexcl : u.exclMon = none := by rfl) :
     (SystemCpuState.ofUserCpuState u vbar excl).toUserCpuState u.mem = u := by
   cases u
-  simp at hic htbi
-  subst hic
-  subst htbi
+  simp at hic htbi hexcl
+  subst hic htbi hexcl
   rfl
 
 /-- Applying pure register updates `applyPureCpuState` to an `EL0` state preserves `EL0t` and
@@ -1544,16 +1544,15 @@ theorem toUserCpuState_ofUserCpuState (u : CpuState Unit Unit)
 theorem applyPureCpuState_toUserCpuState_el0 (cpu : SystemCpuState)
     (s' : CpuState Unit Unit) (m : Mem Unit) (hel : cpu.el = .EL0)
     (hic : s'.icache = fun _ => .synced)
-    (htbi : s'.tbi0 = false := by rfl) :
+    (htbi : s'.tbi0 = false := by rfl)
+    (hexcl : s'.exclMon = none := by rfl) :
     (cpu.applyPureCpuState s').toUserCpuState m = { s' with mem := m } ∧
     (cpu.applyPureCpuState s').el = .EL0 ∧
     (cpu.applyPureCpuState s').spsel = cpu.spsel := by
   cases cpu
   cases s'
-  simp at hel hic htbi
-  subst hel
-  subst hic
-  subst htbi
+  simp at hel hic htbi hexcl
+  subst hel hic htbi hexcl
   exact ⟨rfl, rfl, rfl⟩
 
 /-- 4-byte alignment equivalence between `pc.toNat % 4 = 0` (`CpuProgram.fetchMem`) and
@@ -1625,8 +1624,10 @@ theorem execInstPure_gp_mem_irrel (inst : Arm64.Instr) (s : CpuState Unit Unit) 
     execInstPure inst { s with mem := m1 } = (execInstPure inst s).setMem m1 ∧
     (execInstPure inst s).mem = s.mem ∧
     (execInstPure inst s).icache = s.icache ∧
-    (execInstPure inst s).tbi0 = s.tbi0 := by
-  rcases s with ⟨regs, vregs, sp, pc, pstate, mem, tpidr, fpsr, fpcr, tbi0, dit, excl, sve, icache, st, os⟩
+    (execInstPure inst s).tbi0 = s.tbi0 ∧
+    (execInstPure inst s).exclMon = s.exclMon ∧
+    (execInstPure inst s).cpu = s.cpu := by
+  rcases s with ⟨regs, vregs, sp, pc, pstate, mem, tpidr, fpsr, fpcr, tbi0, dit, excl, exclMon, cpu, sve, icache, st, os⟩
   cases inst <;> try cases hpure
   all_goals
     dsimp only [execInstPure, execAddSubImm, execAddSubExt, execAddSubShift,
@@ -1639,12 +1640,14 @@ theorem execInstPure_gp_mem_irrel (inst : Arm64.Instr) (s : CpuState Unit Unit) 
   all_goals (try (split <;> try simp only [↓reduceIte, *]))
   all_goals
     first
-    | exact ⟨rfl, rfl, rfl, rfl⟩
+    | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     | (rw [apply_ite (fun x : CpuState Unit Unit => x.setMem m1),
            apply_ite (@CpuState.mem Unit Unit),
            apply_ite (@CpuState.icache Unit Unit),
-           apply_ite (@CpuState.tbi0 Unit Unit)]
-       exact ⟨rfl, ite_self _, ite_self _, ite_self _⟩)
+           apply_ite (@CpuState.tbi0 Unit Unit),
+           apply_ite (@CpuState.exclMon Unit Unit),
+           apply_ite (@CpuState.cpu Unit Unit)]
+       exact ⟨rfl, ite_self _, ite_self _, ite_self _, ite_self _, ite_self _⟩)
 
 /-- **`EL0t` Flat-Memory Embedding Theorem (GP ALU/Branch + `LDR`/`STR`):**
     Any `Arm64.Step` executing a pure GP ALU/branch instruction (`isPureGpBranchInstr`) or a
@@ -1663,7 +1666,8 @@ theorem el0t_flatMem_embedding_of_arm64_step
                    (∃ w sz signed rt addr, inst = .ldr w sz signed rt addr) ∨
                    (∃ sz rt addr, inst = .str sz rt addr))
     (h_ic : u.icache = fun _ => .synced := by rfl)
-    (h_tbi : u.tbi0 = false := by rfl) :
+    (h_tbi : u.tbi0 = false := by rfl)
+    (h_excl : u.exclMon = none := by rfl) :
     ∃ cpu' mem',
       SystemStep SystemBus.flatMem
         (SystemCpuState.ofUserCpuState u vbar, u.mem) (cpu', mem') ∧
@@ -1679,7 +1683,7 @@ theorem el0t_flatMem_embedding_of_arm64_step
   | halt_unmapped _ hf =>
     rw [h_fetch_state] at hf
     cases hf
-  | exec_svc _ hf _ =>
+  | exec_svc _ hf _ _ =>
     rw [h_fetch_state] at hf
     injection hf with hi
     subst hi
@@ -1687,10 +1691,47 @@ theorem el0t_flatMem_embedding_of_arm64_step
     · cases hp
     · cases h
     · cases h
-  | exec h_run hf _ =>
+  | exec_svc_movprfx _ hf _ =>
     rw [h_fetch_state] at hf
     injection hf with hi
     subst hi
+    rcases h_supported with hp | ⟨_, _, _, _, _, h⟩ | ⟨_, _, _, h⟩
+    · cases hp
+    · cases h
+    · cases h
+  | exec h_run hf _ h_exec =>
+    rw [h_fetch_state] at hf
+    injection hf with hi
+    subst hi
+    have h_not_sve_sys : (∀ op, inst ≠ .sve op) ∧ (∀ a b c, inst ≠ .sysReg a b c) := by
+      rcases h_supported with hp | ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
+      · cases inst <;> try cases hp
+        all_goals exact ⟨(fun _ h => by cases h), (fun _ _ _ h => by cases h)⟩
+      · exact ⟨(fun _ h => by cases h), (fun _ _ _ h => by cases h)⟩
+      · exact ⟨(fun _ h => by cases h), (fun _ _ _ h => by cases h)⟩
+    have h_u'_eq : u' = execInstPure inst u := by
+      unfold execInst at h_exec
+      cases hmp : u.sve.pendingMovprfx with
+      | some mp =>
+        rw [hmp] at h_exec
+        dsimp only at h_exec
+        have hinv : Sve.isValidMovprfxTarget mp inst = false := by
+          unfold Sve.isValidMovprfxTarget
+          cases inst with
+          | sve op => exact absurd rfl (h_not_sve_sys.1 op)
+          | _ => rfl
+        rw [hinv] at h_exec
+        dsimp only [Bool.false_eq_true, ↓reduceIte, ExecResult.Rel] at h_exec
+        rw [h_exec] at h_run_post
+        cases h_run_post
+      | none =>
+        rw [hmp] at h_exec
+        unfold execInstCore at h_exec
+        cases inst with
+        | sve op => exact absurd rfl (h_not_sve_sys.1 op)
+        | sysReg a b c => exact absurd rfl (h_not_sve_sys.2 a b c)
+        | _ => exact h_exec
+    subst h_u'_eq
     unfold CpuProgram.fetchMem at h_fetch
     split at h_fetch
     · cases h_fetch
@@ -1729,14 +1770,16 @@ theorem el0t_flatMem_embedding_of_arm64_step
       refine ⟨_, u.mem, h_exec_eq ▸ h_step_base, ?_⟩
       have h_pure_eq :
           (SystemCpuState.ofUserCpuState u vbar).toPureCpuState = { u with mem := Mem.empty } := by
-        cases u; simp at h_ic h_tbi; subst h_ic; subst h_tbi; rfl
-      have ⟨h_irrel, h_mem_eq, h_ic_eq, h_tbi_eq⟩ := execInstPure_gp_mem_irrel inst u Mem.empty hpure
+        cases u; simp at h_ic h_tbi h_excl; subst h_ic h_tbi h_excl; rfl
+      have ⟨h_irrel, h_mem_eq, h_ic_eq, h_tbi_eq, h_excl_eq, _h_cpu_eq⟩ :=
+        execInstPure_gp_mem_irrel inst u Mem.empty hpure
       rw [h_pure_eq, h_irrel]
       have ⟨hproj, hel, hspsel⟩ :=
         applyPureCpuState_toUserCpuState_el0 (SystemCpuState.ofUserCpuState u vbar)
           ((execInstPure inst u).setMem Mem.empty) u.mem rfl
           (by simpa [CpuState.setMem] using h_ic_eq.trans h_ic)
           (by simpa [CpuState.setMem] using h_tbi_eq.trans h_tbi)
+          (by simpa [CpuState.setMem] using h_excl_eq.trans h_excl)
       have h_restore : ({ (execInstPure inst u).setMem Mem.empty with mem := u.mem } : CpuState Unit Unit) =
           execInstPure inst u := by
         cases h_res : execInstPure inst u
@@ -1772,10 +1815,12 @@ theorem el0t_flatMem_embedding_of_arm64_step
       simp only [h_can_read, h_sp_ok, h_ext, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       cases (evalAddrMode u addr).2 with
       | none =>
-        cases u; simp at h_ic h_tbi; subst h_ic; subst h_tbi; cases w <;> cases rt <;> exact ⟨rfl, rfl, rfl⟩
+        cases u; simp at h_ic h_tbi h_excl; subst h_ic h_tbi h_excl
+        cases w <;> cases rt <;> exact ⟨rfl, rfl, rfl⟩
       | some bw =>
         rcases bw with ⟨base, newBase⟩
-        cases u; simp at h_ic h_tbi; subst h_ic; subst h_tbi; cases base <;> cases w <;> cases rt <;> exact ⟨rfl, rfl, rfl⟩
+        cases u; simp at h_ic h_tbi h_excl; subst h_ic h_tbi h_excl
+        cases base <;> cases w <;> cases rt <;> exact ⟨rfl, rfl, rfl⟩
     · -- `STR`
       have h_untag : ∀ a, u.untagDataAddr a = a := fun a => by
         simp [CpuState.untagDataAddr, h_tbi]
@@ -1803,10 +1848,12 @@ theorem el0t_flatMem_embedding_of_arm64_step
       simp only [h_can_write, h_sp_ok, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       cases (evalAddrMode u addr).2 with
       | none =>
-        cases u; simp at h_ic h_tbi; subst h_ic; subst h_tbi; exact ⟨rfl, rfl, rfl⟩
+        cases u; simp at h_ic h_tbi h_excl; subst h_ic h_tbi h_excl
+        exact ⟨rfl, rfl, rfl⟩
       | some bw =>
         rcases bw with ⟨base, newBase⟩
-        cases u; simp at h_ic h_tbi; subst h_ic; subst h_tbi; cases base <;> exact ⟨rfl, rfl, rfl⟩
+        cases u; simp at h_ic h_tbi h_excl; subst h_ic h_tbi h_excl
+        cases base <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- **`EL0t` Supervisor-Call Bridge Theorem:** whenever `CpuProgram.fetchMem` fetches `SVC #0`
     (`Step.exec_svc` guard) from a running user-space state `u`, `SystemStep SystemBus.flatMem`
@@ -1852,5 +1899,47 @@ info: 'Arm64.Testing.SystemISATest.el0t_flatMem_embedding_of_arm64_step' depends
 -/
 #guard_msgs in
 #print axioms el0t_flatMem_embedding_of_arm64_step
+
+/-! ## Fail-Closed `CRn=7, CRm=4` Cache Maintenance Decode & Eval (`DC GVA`/`DC GZVA`/Unallocated) -/
+
+/-- Only `DC ZVA` (`op1=3, CRn=7, CRm=4, op2=1`, e.g. `0xd50b7421`) classifies as `.dc`;
+    `DC GVA` (`op2=3`), `DC GZVA` (`op2=4`), and unallocated `CRn=7, CRm=4` encodings classify as
+    `.other` and fail closed with `.undef` (`ESR_EL1.EC = 0x00`) under both default `SystemBus` and
+    `SystemBus.flatMem`. -/
+theorem sysMaint_crn7_crm4_only_dc_zva_is_dc :
+    SystemISA.decode 0xd50b7421#32 = some (.sys .dc 3#3 7#4 4#4 1#3 (.gpr 1#5)) ∧
+    SystemISA.decode 0xd50b7461#32 = some (.sys .other 3#3 7#4 4#4 3#3 (.gpr 1#5)) ∧
+    SystemISA.decode 0xd50b7481#32 = some (.sys .other 3#3 7#4 4#4 4#3 (.gpr 1#5)) ∧
+    SystemISA.decode 0xd50b7401#32 = some (.sys .other 3#3 7#4 4#4 0#3 (.gpr 1#5)) ∧
+    SystemISA.decode 0xd5087421#32 = some (.sys .other 0#3 7#4 4#4 1#3 (.gpr 1#5)) := by
+  decide +kernel
+
+theorem sysMaint_dc_gva_gzva_fail_closed_undef :
+    let m0 := (Mem.empty.mapZero 0x2000#64 0x1000).writeBytes 0x2000#64 (List.replicate 64 0xaa#8)
+    let cpu0 : SystemCpuState :=
+      { pc := 0x1000#64, el := .EL1, spsel := true,
+        regs := RegFile.empty.write 1#5 0x2000#64 }
+    let defBus : SystemBus Unit :=
+      { fetch := fun _ _ _ => .fault (0#25, 0#64),
+        load := fun _ _ _ _ => .fault (0#25, 0#64),
+        store := fun _ _ _ _ _ => .fault (0#25, 0#64) }
+    let rGvaDef := execSystemInst defBus
+      (.sys .other 3#3 7#4 4#4 3#3 (.gpr 1#5)) cpu0 ()
+    let rGzvaDef := execSystemInst defBus
+      (.sys .other 3#3 7#4 4#4 4#3 (.gpr 1#5)) cpu0 ()
+    let rGvaFlat := execSystemInst SystemBus.flatMem
+      (.sys .other 3#3 7#4 4#4 3#3 (.gpr 1#5)) cpu0 m0
+    let rGzvaFlat := execSystemInst SystemBus.flatMem
+      (.sys .other 3#3 7#4 4#4 4#3 (.gpr 1#5)) cpu0 m0
+    let rZvaFlat := execSystemInst SystemBus.flatMem
+      (.sys .dc 3#3 7#4 4#4 1#3 (.gpr 1#5)) cpu0 m0
+    (rGvaDef.1.esrEl1 == packESR ExceptionClass.uncategorized 0#25 &&
+     rGzvaDef.1.esrEl1 == packESR ExceptionClass.uncategorized 0#25 &&
+     rGvaFlat.1.esrEl1 == packESR ExceptionClass.uncategorized 0#25 &&
+     rGzvaFlat.1.esrEl1 == packESR ExceptionClass.uncategorized 0#25 &&
+     rGzvaFlat.2.readBytes 0x2000#64 64 == List.replicate 64 0xaa#8 &&
+     rZvaFlat.1.pc == 0x1004#64 &&
+     rZvaFlat.2.readBytes 0x2000#64 64 == List.replicate 64 0#8) = true := by
+  decide +kernel
 
 end Arm64.Testing.SystemISATest

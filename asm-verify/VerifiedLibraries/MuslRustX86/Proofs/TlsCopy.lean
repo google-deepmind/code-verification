@@ -850,7 +850,6 @@ private theorem copy_tls_body
     (by simp only [rb10, rb9, rb8, rb7, rflags_df_writeReg64, rflags_df_setRFlags, computeSub])
     hTgt28 hc26 hc2e hc31 hc34 hc37 hc61 hc68 hc6c hc6f hc74 hc78 hc79 hc7a hc7c hc7e
 
-set_option maxHeartbeats 1600000 in
 theorem copy_tls_fnSpecAt {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop} {pl : LinkPlacement}
     (hpl : MuslRustX86TlsPlacement pl) :

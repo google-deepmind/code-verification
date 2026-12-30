@@ -13,11 +13,10 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugListSet
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Core.V4.L2.Base
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.DebugMapCoreV4
 
 /-!
@@ -301,24 +300,23 @@ private theorem formatterBytes_len (dataPtr vtablePtr : BitVec 64)
     (formatterBytes dataPtr vtablePtr flags width prec).length = 24 := by
   simp [formatterBytes, leBytes64, leBytes32, leBytes16]
 
-private theorem formatterBytes_readSlice0 (dataPtr vtablePtr : BitVec 64)
+private theorem formatterBytes_slice0 (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
-    AtomSep.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 0 8 =
+    ((formatterBytes dataPtr vtablePtr flags width prec).drop 0).take ProofLib.V4.MemW.w64.bytes =
       leBytes64 dataPtr := by
-  unfold AtomSep.Pure.readSlice formatterBytes leBytes64 leBytes32 leBytes16; rfl
+  unfold formatterBytes leBytes64 leBytes32 leBytes16; rfl
 
-private theorem formatterBytes_readSlice8 (dataPtr vtablePtr : BitVec 64)
+private theorem formatterBytes_slice8 (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
-    AtomSep.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 8 8 =
+    ((formatterBytes dataPtr vtablePtr flags width prec).drop 8).take ProofLib.V4.MemW.w64.bytes =
       leBytes64 vtablePtr := by
-  unfold AtomSep.Pure.readSlice formatterBytes leBytes64 leBytes32 leBytes16; rfl
+  unfold formatterBytes leBytes64 leBytes32 leBytes16; rfl
 
-private theorem formatterBytes_readSlice18 (dataPtr vtablePtr : BitVec 64)
+private theorem formatterBytes_get18 (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
-    AtomSep.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 18 1 =
-      [(flags >>> 16).truncate 8] := by
-  simpa [AtomSep.Pure.readSlice] using
-    formatterBytes_slice18 dataPtr vtablePtr flags width prec
+    (formatterBytes dataPtr vtablePtr flags width prec)[18]'(by simp [formatterBytes, leBytes64, leBytes32, leBytes16]) =
+      (flags >>> 16).truncate 8 := by
+  unfold formatterBytes leBytes64 leBytes32 leBytes16; rfl
 
 private theorem ptsTo_discarded_extract_bound {addr : BitVec 64} {bs : List (BitVec 8)}
     (hne : bs ≠ []) :
@@ -358,7 +356,7 @@ private theorem bv64_and1_ne0_of_trunc32 {x : BitVec 64} {b : Bool}
 
 section V4MapCore
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2
 
 private def mapWriteStrV4Spec {σ : Type}
     (recv : BitVec 64 → σ → Bool → SepProp)
@@ -513,69 +511,50 @@ public theorem fmt_debug_map_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
     refine pure_sepConj_elim_left fun hop_bnd => ?_
     let fmtBs := formatterBytes dataPtr vt.vtablePtr flags width prec
     let vtBs := leBytes64 vt.writeStrFn
-    have hvt_nw : (⟨vt.vtablePtr + 0x18#64, 8⟩ : Extent).NoWrap := by
-      have h := vt.hvtable_bound
-      have hadd : (vt.vtablePtr + 0x18#64).toNat = vt.vtablePtr.toNat + 24 := by
-        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by change vt.vtablePtr.toNat + 24 < 2 ^ 64; omega)]; rfl
-      change (vt.vtablePtr + 0x18#64).toNat + 8 ≤ 2 ^ 64
-      omega
-    have hfmt_nw : (⟨fmtPtr, 24⟩ : Extent).NoWrap := hfmt_bnd
-    let w0 : WorldState SepProp :=
-      ⟨memState2 ⟨.immut fdq, ⟨fmtPtr, 24⟩⟩ fmtBs
-                 ⟨.immut .discarded, ⟨vt.vtablePtr + 0x18#64, 8⟩⟩ vtBs,
-       ptsTo openAddr .discarded [0x7b#8] ∗
-       ptsToUninit dmPtr 16 ∗ vt.recv dataPtr s false⟩
-    have hWs0 : w0.mem.WellSized := by
-      refine memStateOfEntries_wellSized _ fun i o b hi => ?_
-      match i with
-      | 0 => simp at hi; rcases hi with ⟨rfl, rfl⟩; exact formatterBytes_len _ _ _ _ _
-      | 1 => simp at hi; rcases hi with ⟨rfl, rfl⟩; simp [vtBs, leBytes64]
-      | _ + 2 => simp at hi
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)
-      (by
-        change _ ⊢ (((ptsTo fmtPtr fdq fmtBs ∗ (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗ emp)) ∗
-          (ptsTo openAddr .discarded [0x7b#8] ∗
-           ptsToUninit dmPtr 16 ∗ vt.recv dataPtr s false)) ∗ emp)
-        sep_perm) ?_
-    wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := 0) rfl hfmt_nw hWs0
+    refine Entails.trans (Q := ptsTo fmtPtr fdq fmtBs ∗
+        (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+         ptsTo openAddr .discarded [0x7b#8] ∗
+         ptsToUninit dmPtr 16 ∗ vt.recv dataPtr s false)) (by sep_perm) ?_
+    prog_enter; repeat prog_pure
+    refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+      (base := fmtPtr) (dq := fdq) (bs := fmtBs) (off := 0) rfl
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64, BitVec.add_zero])
-      (by simp [MemW.bytes]) ?_
-    have hL0 : w0.mem.readSlice ⟨0, 0, MemW.w64.bytes⟩ = leBytes64 dataPtr :=
-      formatterBytes_readSlice0 _ _ _ _ _
-    rw [loadVal_w64_eq hL0]
-    wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := 8) rfl hfmt_nw hWs0
+      (by rw [formatterBytes_len]; decide) ?_
+    rw [formatterBytes_slice0, decodeLE_w64_leBytes64]
+    repeat prog_pure
+    refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+      (base := fmtPtr) (dq := fdq) (bs := fmtBs) (off := 8) rfl
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-      (by simp [MemW.bytes]) ?_
-    have hL1 : w0.mem.readSlice ⟨0, 8, MemW.w64.bytes⟩ = leBytes64 vt.vtablePtr :=
-      formatterBytes_readSlice8 _ _ _ _ _
-    rw [loadVal_w64_eq hL1]
-    wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 1) (off := 0) rfl hvt_nw hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, BitVec.add_zero])
-      (by simp [MemW.bytes]) ?_
-    have hL2 : w0.mem.readSlice ⟨1, 0, MemW.w64.bytes⟩ = leBytes64 vt.writeStrFn := rfl
-    rw [loadVal_w64_eq hL2]
-    refine wpOps_cons_callInd_world_erased (tgt := vt.writeStrFn)
-      (F' := ptsTo fmtPtr fdq fmtBs ∗ ptsToUninit dmPtr 16)
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-      ⟨rfl, rfl, rfl⟩ ?_ fun retVals => ?_
-    · dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+      (by rw [formatterBytes_len]; decide) ?_
+    rw [formatterBytes_slice8, decodeLE_w64_leBytes64]
+    repeat prog_pure
+    refine Entails.trans (Q := ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+        (ptsTo fmtPtr fdq fmtBs ∗
+         ptsTo openAddr .discarded [0x7b#8] ∗
+         ptsToUninit dmPtr 16 ∗ vt.recv dataPtr s false)) (by sep_perm) ?_
+    refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+      (a := vt.vtablePtr + 0x18#64) (dq := .discarded) (bs := vtBs)
+      rfl (by simp [MemW.bytes, vtBs, leBytes64]) ?_
+    rw [decodeLE_w64_leBytes64]
+    refine wpOps_callInd_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+      (F := ptsTo fmtPtr fdq fmtBs ∗ ptsToUninit dmPtr 16)
+      (by
+        dsimp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
+        exact ⟨rfl, rfl, rfl⟩) ?_ fun retVals => ?_
+    · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo]
+      dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
       have hsym0 : arm64V4Arch.symAddr envCtx 0 = openAddr := rfl
       rw [hsym0]
       dsimp only [writeSpec, mapWriteStrV4Spec]
-      change (((ptsTo fmtPtr fdq fmtBs ∗ (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗ emp)) ∗
-          (ptsTo openAddr .discarded [0x7b#8] ∗
-           ptsToUninit dmPtr 16 ∗ vt.recv dataPtr s false)) ∗ emp) ⊢ _
       refine Entails.trans (Q := ((ptsTo openAddr .discarded [0x7b#8] ∗ vt.recv dataPtr s false) ∗
           (ptsTo fmtPtr fdq fmtBs ∗ ptsToUninit dmPtr 16)) ∗
           ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs) (by sep_perm) ?_
       refine Entails.trans (sepConj_mono_right _ (affine_elim _)) ?_
       rw [sepConj_emp]
       exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hop_bnd⟩ (Entails.refl _))
-    · dsimp only [writeSpec, mapWriteStrV4Spec]
+    · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
+      dsimp only [writeSpec, mapWriteStrV4Spec]
       match hrv : retVals with
       | [] | .int .w8 _ :: _ | .int .w16 _ :: _ | .int .w32 _ :: _ | .bool _ :: _ | .v128 _ :: _ | .int .w64 _ :: _ :: _ =>
         subst hrv; exact pure_sepConj_elim_left (fun hf => False.elim hf)
@@ -606,11 +585,11 @@ public theorem fmt_debug_map_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
         -- Store 1: [dmPtr] := fmtPtr
         refine wpOps_store_uninit_pulled_erased (A := arm64V4Arch) (a := dmPtr)
           (by simp only [arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsToUninit, MemW.bytes]; rfl) ?_ ?_
-        · simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64, BitVec.zero_or]
+        · simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64]
         · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
             envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
-            BitVec.zero_or, encodeLE_w64_leBytes64]
-          wp_erased_pure
+            encodeLE_w64_leBytes64]
+          repeat prog_pure
           -- Store 2: [dmPtr + 8] := failed
           refine Entails.trans (Q := ptsToUninit (dmPtr + 8#64) 1 ∗
               (ptsToU64 dmPtr .full fmtPtr ∗ ptsToUninit (dmPtr + 9#64) 2 ∗
@@ -622,7 +601,7 @@ public theorem fmt_debug_map_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
           · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
               envGet, List.getD, List.getElem?_cons_zero, Option.getD, encodeLE_w8_singleton]
             rw [bv_trunc8_of_trunc32_bool hr0]
-            wp_erased_pure
+            repeat prog_pure
             -- Store 3: [dmPtr + 9] := 0#16 (hasFields = false, hasKey = false)
             refine Entails.trans (Q := ptsToUninit (dmPtr + 9#64) 2 ∗
                 (ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full (if failed then 1#8 else 0#8) ∗
@@ -635,7 +614,7 @@ public theorem fmt_debug_map_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
                 envGet, List.getD, List.getElem?_cons_zero, Option.getD]
               have henc0 : Val.encodeLE .w16 (Val.int .w16 0#16) = [0#8, 0#8] := rfl
               rw [henc0]
-              wp_erased_pure
+              repeat prog_pure
               -- Store 4: [dmPtr + 11] := 1#8 (isFirst = true)
               refine Entails.trans (Q := ptsToUninit (dmPtr + 11#64) 1 ∗
                   (ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full (if failed then 1#8 else 0#8) ∗
@@ -762,7 +741,7 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     refine Entails.trans (by sep_perm) ?_
     refine pure_sepConj_elim_left fun hcl_bnd => ?_
     let fmtBs := formatterBytes dataPtr vt.vtablePtr flags width prec
-    wp_erased_enter; wp_erased_pure
+    prog_enter; repeat prog_pure
     refine Entails.trans (Q := ptsTo (dmPtr + 8#64) .full [if failed then 1#8 else 0#8] ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
          ptsTo closeAddr .discarded [0x7d#8] ∗
@@ -776,7 +755,7 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
       (a := dmPtr + 8#64) (dq := .full) (bs := [if failed then 1#8 else 0#8]) rfl rfl ?_
     rw [decodeLE_w8_singleton]
-    wp_erased_pure
+    repeat prog_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     cases failed
     · -- failed = false -> block 2: check hasKey = false -> block 3
@@ -789,8 +768,7 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
           decide) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      rw [BitVec.zero_or]
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine Entails.trans (Q := ptsTo (dmPtr + 10#64) .full [0#8] ∗
           (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
            ptsTo closeAddr .discarded [0x7d#8] ∗
@@ -803,16 +781,15 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
       refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
         (a := dmPtr + 10#64) (dq := .full) (bs := [0#8]) rfl rfl ?_
       rw [decodeLE_w8_singleton]
-      wp_erased_pure
+      repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       refine wpTerm_condBr_false_erased (A := arm64V4Arch)
         (by
-          simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-          decide) ?_
+          simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
       -- Block 3: write "}"
-      wp_erased_enter
+      prog_enter
       refine Entails.trans (Q := ptsTo dmPtr .full (leBytes64 fmtPtr) ∗
           (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
            ptsTo closeAddr .discarded [0x7d#8] ∗
@@ -826,80 +803,57 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
       refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
         (a := dmPtr) (dq := .full) (bs := leBytes64 fmtPtr) rfl (by simp [MemW.bytes, leBytes64]) ?_
       rw [decodeLE_w64_leBytes64]
-      wp_erased_pure
+      repeat prog_pure
       let vtBs := leBytes64 vt.writeStrFn
-      have hvt_nw : (⟨vt.vtablePtr + 0x18#64, 8⟩ : Extent).NoWrap := by
-        have h := vt.hvtable_bound
-        have hadd : (vt.vtablePtr + 0x18#64).toNat = vt.vtablePtr.toNat + 24 := by
-          rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by change vt.vtablePtr.toNat + 24 < 2 ^ 64; omega)]; rfl
-        change (vt.vtablePtr + 0x18#64).toNat + 8 ≤ 2 ^ 64
-        omega
-      have hfmt_nw : (⟨fmtPtr, 24⟩ : Extent).NoWrap := hfmt_bnd
-      let w2 : WorldState SepProp :=
-        ⟨memState2 ⟨.immut fdq, ⟨fmtPtr, 24⟩⟩ fmtBs
-                   ⟨.immut .discarded, ⟨vt.vtablePtr + 0x18#64, 8⟩⟩ vtBs,
-         ptsTo closeAddr .discarded [0x7d#8] ∗
-         ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-         ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-         ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
-         ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-         ptsToUninit (dmPtr + 12#64) 4 ∗ vt.recv dataPtr s false⟩
-      have hWs2 : w2.mem.WellSized := by
-        refine memStateOfEntries_wellSized _ fun i o b hi => ?_
-        match i with
-        | 0 => simp at hi; rcases hi with ⟨rfl, rfl⟩; exact formatterBytes_len _ _ _ _ _
-        | 1 => simp at hi; rcases hi with ⟨rfl, rfl⟩; simp [vtBs, leBytes64]
-        | _ + 2 => simp at hi
-      refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w2 ∗ emp)
-        (by
-          change _ ⊢ (((ptsTo fmtPtr fdq fmtBs ∗ (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗ emp)) ∗
-            (ptsTo closeAddr .discarded [0x7d#8] ∗
-             ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-             ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-             ptsToUninit (dmPtr + 12#64) 4 ∗ vt.recv dataPtr s false)) ∗ emp)
-          dsimp only [ptsToU64]; sep_perm) ?_
-      refine wpOps_cons_load_world_off_erased (oid := 0) (off := 0) rfl hfmt_nw hWs2
+      refine Entails.trans (Q := ptsTo fmtPtr fdq fmtBs ∗
+          (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+           ptsTo closeAddr .discarded [0x7d#8] ∗
+           ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
+           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
+           ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
+           ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
+           ptsToUninit (dmPtr + 12#64) 4 ∗ vt.recv dataPtr s false))
+        (by dsimp only [ptsToU64]; sep_perm) ?_
+      refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+        (base := fmtPtr) (dq := fdq) (bs := fmtBs) (off := 0) rfl
         (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64, BitVec.add_zero])
-        (by simp [MemW.bytes]) ?_
-      have hL0 : w2.mem.readSlice ⟨0, 0, MemW.w64.bytes⟩ = leBytes64 dataPtr :=
-        formatterBytes_readSlice0 _ _ _ _ _
-      rw [loadVal_w64_eq hL0]
-      wp_erased_pure
-      refine wpOps_cons_load_world_off_erased (oid := 0) (off := 8) rfl hfmt_nw hWs2
+        (by rw [formatterBytes_len]; decide) ?_
+      rw [formatterBytes_slice0, decodeLE_w64_leBytes64]
+      repeat prog_pure
+      refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+        (base := fmtPtr) (dq := fdq) (bs := fmtBs) (off := 8) rfl
         (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-        (by simp [MemW.bytes]) ?_
-      have hL1 : w2.mem.readSlice ⟨0, 8, MemW.w64.bytes⟩ = leBytes64 vt.vtablePtr :=
-        formatterBytes_readSlice8 _ _ _ _ _
-      rw [loadVal_w64_eq hL1]
-      wp_erased_pure
-      refine wpOps_cons_load_world_off_erased (oid := 1) (off := 0) rfl hvt_nw hWs2
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, BitVec.add_zero])
-        (by simp [MemW.bytes]) ?_
-      have hL2 : w2.mem.readSlice ⟨1, 0, MemW.w64.bytes⟩ = leBytes64 vt.writeStrFn := rfl
-      rw [loadVal_w64_eq hL2]
-      refine wpOps_cons_callInd_world_erased (tgt := vt.writeStrFn)
-        (F' := ptsTo fmtPtr fdq fmtBs ∗
+        (by rw [formatterBytes_len]; decide) ?_
+      rw [formatterBytes_slice8, decodeLE_w64_leBytes64]
+      repeat prog_pure
+      refine Entails.trans (Q := ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗
+          (ptsTo fmtPtr fdq fmtBs ∗
+           ptsTo closeAddr .discarded [0x7d#8] ∗
+           ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
+           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
+           ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
+           ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
+           ptsToUninit (dmPtr + 12#64) 4 ∗ vt.recv dataPtr s false)) (by sep_perm) ?_
+      refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+        (a := vt.vtablePtr + 0x18#64) (dq := .discarded) (bs := vtBs)
+        rfl (by simp [MemW.bytes, vtBs, leBytes64]) ?_
+      rw [decodeLE_w64_leBytes64]
+      refine wpOps_callInd_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+        (F := ptsTo fmtPtr fdq fmtBs ∗
           ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
           ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
           ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
           ptsToUninit (dmPtr + 12#64) 4)
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-        ⟨rfl, rfl, rfl⟩ ?_ fun retVals => ?_
-      · dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+        (by
+          dsimp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
+          exact ⟨rfl, rfl, rfl⟩) ?_ fun retVals => ?_
+      · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo]
+        dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
         have hsym0 : arm64V4Arch.symAddr envCtx 0 = closeAddr := rfl
         rw [hsym0]
         dsimp only [writeSpec, mapWriteStrV4Spec]
-        change (((ptsTo fmtPtr fdq fmtBs ∗ (ptsTo (vt.vtablePtr + 0x18#64) .discarded vtBs ∗ emp)) ∗
-            (ptsTo closeAddr .discarded [0x7d#8] ∗
-             ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-             ptsToU8 (dmPtr + 10#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-             ptsToUninit (dmPtr + 12#64) 4 ∗ vt.recv dataPtr s false)) ∗ emp) ⊢ _
         refine Entails.trans (Q := ((ptsTo closeAddr .discarded [0x7d#8] ∗ vt.recv dataPtr s false) ∗
             (ptsTo fmtPtr fdq fmtBs ∗
              ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
@@ -911,7 +865,8 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
         refine Entails.trans (sepConj_mono_right _ (affine_elim _)) ?_
         rw [sepConj_emp]
         exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hcl_bnd⟩ (Entails.refl _))
-      · dsimp only [writeSpec, mapWriteStrV4Spec]
+      · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
+        dsimp only [writeSpec, mapWriteStrV4Spec]
         match hrv : retVals with
         | [] | .int .w8 _ :: _ | .int .w16 _ :: _ | .int .w32 _ :: _ | .bool _ :: _ | .v128 _ :: _ | .int .w64 _ :: _ :: _ =>
           subst hrv; exact pure_sepConj_elim_left (fun hf => False.elim hf)
@@ -942,7 +897,7 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
           refine Entails.trans (by sep_perm) ?_
           refine pure_sepConj_elim_left fun ⟨honW, hr0⟩ => ?_
           simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-          wp_erased_pure
+          repeat prog_pure
           refine Entails.trans (Q := ptsTo (dmPtr + 8#64) .full [0#8] ∗
               (ptsTo fmtPtr fdq fmtBs ∗
                ptsToU64 dmPtr .full fmtPtr ∗
@@ -985,8 +940,7 @@ public theorem debug_map_finish_atom_ok (onExit : ProcessOutcome → Prop) (pl :
           decide) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      rw [BitVec.zero_or]
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine Entails.trans (Q := ptsTo (dmPtr + 8#64) .full [1#8] ∗
           (ptsToU64 dmPtr .full fmtPtr ∗
            ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
@@ -1083,7 +1037,7 @@ private theorem debug_map_value_block8 {onExit : ProcessOutcome → Prop} {ctx :
           | _ => ⌜False⌝))
       (fun out _ => onExit out) 8
       [Val.int .w64 failVal, Val.int .w64 dmPtr, Val.int .w64 1#64] := by
-  wp_erased_enter; wp_erased_pure
+  prog_enter; repeat prog_pure
   refine Entails.trans (Q := ptsTo (dmPtr + 8#64) .full [if failed then 1#8 else 0#8, if hasFields then 1#8 else 0#8] ∗
       (ptsToU64 dmPtr .full fmtPtr ∗
        ptsToU8 (dmPtr + 10#64) .full (if (if failed then hasKey else failed_out) then 1#8 else 0#8) ∗
@@ -1099,15 +1053,15 @@ private theorem debug_map_value_block8 {onExit : ProcessOutcome → Prop} {ctx :
   simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
     envGet, List.getD, List.getElem?_cons_zero, Option.getD]
   have hv0 : ProofLib.V4.Val.encodeLE .w16
-      (.int .w16 (ProofLib.V4.bvInsertBits 8 8 ((failVal.truncate 8).zeroExtend 16) ((1#8).zeroExtend 16))) =
+      (.int .w16 (ProofLib.V4.bvInsertBits 8 8 ((failVal.truncate 8).zeroExtend 16) 1#16)) =
       [if failed_out then 1#8 else 0#8, 1#8] := by
-    rw [encodeLE_w16_bvInsertBits8, hf8]
-  rw [show BitVec.truncate 8 (1#64 : BitVec 64) = 1#8 from rfl, hv0, ptsTo_pair2_iff]
+    rw [show (1#16 : BitVec 16) = (1#8 : BitVec 8).zeroExtend 16 from rfl,
+      encodeLE_w16_bvInsertBits8, hf8]
+  rw [hv0, ptsTo_pair2_iff]
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_ret_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD]
-  rw [BitVec.zero_or]
   refine Entails.trans ?_ (bupd_intro _)
   rw [emp_sepConj]
   have hown := DebugMapOwn_init dmPtr fmtPtr failed_out true (if failed then hasKey else failed_out) isFirst
@@ -1206,7 +1160,7 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     rw [ha0, ha1, ha2]
     refine Entails.trans (sepConj_mono_left _ vvt.hvtable_slot) ?_
     let fmtBs := formatterBytes dataPtr vt.vtablePtr flags width prec
-    wp_erased_enter; wp_erased_pure
+    prog_enter; repeat prog_pure
     refine Entails.trans (Q := ptsTo (dmPtr + 8#64) .full [if failed then 1#8 else 0#8] ∗
         (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
          ptsToU64 dmPtr .full fmtPtr ∗
@@ -1219,7 +1173,7 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
       (a := dmPtr + 8#64) (dq := .full) (bs := [if failed then 1#8 else 0#8]) rfl rfl ?_
     rw [decodeLE_w8_singleton]
-    wp_erased_pure
+    repeat prog_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     cases failed
     · -- failed = false -> block 1
@@ -1232,9 +1186,8 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
           decide) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      rw [BitVec.zero_or]
       -- Block 1: load hasKey (= 1#8) -> block 2
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine Entails.trans (Q := ptsTo (dmPtr + 10#64) .full [1#8] ∗
           (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
            ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
@@ -1246,16 +1199,15 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
         (a := dmPtr + 10#64) (dq := .full) (bs := [1#8]) rfl rfl ?_
       rw [decodeLE_w8_singleton]
-      wp_erased_pure
+      repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       refine wpTerm_condBr_false_erased (A := arm64V4Arch)
         (by
-          simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-          decide) ?_
+          simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
       -- Block 2: load fmtPtr, load flags byte, check !alternate -> block 3
-      wp_erased_enter
+      prog_enter
       refine Entails.trans (Q := ptsTo dmPtr .full (leBytes64 fmtPtr) ∗
           (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
            ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
@@ -1268,36 +1220,21 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
         (a := dmPtr) (dq := .full) (bs := leBytes64 fmtPtr) rfl (by simp [MemW.bytes, leBytes64]) ?_
       rw [decodeLE_w64_leBytes64]
-      wp_erased_pure
-      have hfmt_nw : (⟨fmtPtr, fmtBs.length⟩ : Extent).NoWrap := by
-        change fmtPtr.toNat + fmtBs.length ≤ 2 ^ 64
-        rw [formatterBytes_len]; exact hfmt_bnd
-      let w1 : WorldState SepProp :=
-        ⟨memStateSingleImmut fdq fmtPtr fmtBs,
-         ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
-         ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-         ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-         ptsToU8 (dmPtr + 10#64) .full 1#8 ∗
-         ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-         ptsToUninit (dmPtr + 12#64) 4 ∗ vvt.valRes ∗ vt.recv dataPtr s false⟩
-      refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w1 ∗ emp)
-        (by
-          change _ ⊢ ((ptsTo fmtPtr fdq fmtBs ∗ emp) ∗
-            (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
-             ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-             ptsToU8 (dmPtr + 10#64) .full 1#8 ∗
-             ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-             ptsToUninit (dmPtr + 12#64) 4 ∗ vvt.valRes ∗ vt.recv dataPtr s false)) ∗ emp
-          dsimp only [ptsToU64]; sep_perm) ?_
-      refine wpOps_cons_load_world_off_erased (oid := 0) (off := 18) rfl hfmt_nw
-        (memStateSingleImmut_wellSized _ _ _)
+      repeat prog_pure
+      refine Entails.trans (Q := ptsTo fmtPtr fdq fmtBs ∗
+          (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
+           ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
+           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
+           ptsToU8 (dmPtr + 10#64) .full 1#8 ∗
+           ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
+           ptsToUninit (dmPtr + 12#64) 4 ∗ vvt.valRes ∗ vt.recv dataPtr s false))
+        (by dsimp only [ptsToU64]; sep_perm) ?_
+      refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+        (base := fmtPtr) (dq := fdq) (bs := fmtBs) (off := 18) rfl
         (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-        (by change 18 + 1 ≤ fmtBs.length; rw [formatterBytes_len]; omega) ?_
-      have hL18 : w1.mem.readSlice ⟨0, 18, MemW.w8.bytes⟩ = [(flags >>> 16).truncate 8] :=
-        formatterBytes_readSlice18 _ _ _ _ _
-      rw [loadVal_w8_eq hL18]
-      wp_erased_pure
+        (by rw [formatterBytes_len]; decide) ?_
+      rw [formatterBytes_get18]
+      repeat prog_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       refine wpTerm_condBr_false_erased (A := arm64V4Arch)
         (by
@@ -1306,7 +1243,7 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
       -- Block 3: call vvt.fmtFn(valPtr, fmtPtr)
-      wp_erased_enter; wp_erased_pure
+      prog_enter; repeat prog_pure
       refine Entails.trans (Q := ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
           (ptsTo fmtPtr fdq fmtBs ∗
            ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
@@ -1314,20 +1251,12 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
            ptsToU8 (dmPtr + 10#64) .full 1#8 ∗
            ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
            ptsToUninit (dmPtr + 12#64) 4 ∗ vvt.valRes ∗ vt.recv dataPtr s false))
-        (by
-          change ((ptsTo fmtPtr fdq fmtBs ∗ emp) ∗
-            (ptsTo (vvt.vtablePtr + 0x18#64) .discarded (leBytes64 vvt.fmtFn) ∗
-             ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
-             ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
-             ptsToU8 (dmPtr + 10#64) .full 1#8 ∗
-             ptsToU8 (dmPtr + 11#64) .full (if isFirst then 1#8 else 0#8) ∗
-             ptsToUninit (dmPtr + 12#64) 4 ∗ vvt.valRes ∗ vt.recv dataPtr s false)) ∗ emp ⊢ _
-          sep_perm) ?_
+        (by sep_perm) ?_
       refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
         (a := vvt.vtablePtr + 0x18#64) (dq := .discarded) (bs := leBytes64 vvt.fmtFn)
         rfl (by simp [MemW.bytes, leBytes64]) ?_
       rw [decodeLE_w64_leBytes64]
-      wp_erased_pure
+      repeat prog_pure
       refine wpOps_callInd_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (F := ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
@@ -1340,7 +1269,6 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        rw [BitVec.zero_or, BitVec.zero_or]
         dsimp only [fmtSpec, mapDebugFmtV4Spec]
         refine Entails.trans (Q := ((vvt.valRes ∗
             ptsTo fmtPtr fdq fmtBs ∗
@@ -1376,7 +1304,7 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
         refine Entails.trans (by sep_perm) ?_
         refine pure_sepConj_elim_left fun ⟨honF, hr0⟩ => ?_
         simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-        wp_erased_pure
+        repeat prog_pure
         refine wpOps_nil_erased (A := arm64V4Arch) ?_
         cases failed_out
         · -- failed_out = false -> block 4 -> block 7 (store hasKey := 0) -> block 8
@@ -1386,12 +1314,12 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
               exact bv64_and1_ne0_of_trunc32 hr0) ?_
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          wp_erased_enter
+          prog_enter
           refine wpOps_nil_erased (A := arm64V4Arch) ?_
           refine wpTerm_br_erased (A := arm64V4Arch) ?_
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; repeat prog_pure
           refine Entails.trans (Q := ptsTo (dmPtr + 10#64) .full [1#8] ∗
               (ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 0#8 ∗
                ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
@@ -1418,7 +1346,7 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
               exact bv64_and1_ne0_of_trunc32 hr0) ?_
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; repeat prog_pure
           refine wpOps_nil_erased (A := arm64V4Arch) ?_
           refine wpTerm_br_erased (A := arm64V4Arch) ?_
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -1433,7 +1361,6 @@ public theorem debug_map_value_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
           decide) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      rw [BitVec.zero_or]
       refine Entails.trans (Q := (ptsToU64 dmPtr .full fmtPtr ∗ ptsToU8 (dmPtr + 8#64) .full 1#8 ∗
           ptsToU8 (dmPtr + 9#64) .full (if hasFields then 1#8 else 0#8) ∗
           ptsToU8 (dmPtr + 10#64) .full (if hasKey then 1#8 else 0#8) ∗

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64Abi
+public import ProofLib.Arm64.V5
 public import ProofLib.Arm64.ABI.V2
 
 /-!

@@ -452,6 +452,8 @@ struct LayoutJsonType {
     #[serde(default)]
     lean_name: Option<String>,
     size: usize,
+    /// Deprecated alias `fields_in_memory_order` is retained for existing `spec-oracle`
+    /// layout-probe JSON files.
     #[serde(default, alias = "fields_in_memory_order")]
     fields: Vec<LayoutJsonField>,
 }
@@ -1171,8 +1173,6 @@ pub fn load_from_dwarf_sources(
 /// CLI inputs for constructing merged [`DwarfHints`].
 #[derive(Debug, Default)]
 pub struct HintInputs<'a> {
-    /// Legacy single explicit DWARF path (combined with `dwarf_paths` when set).
-    pub dwarf_path: Option<&'a Path>,
     /// Explicit `--dwarf` paths (`.elf`/`.o`/`.a`/`*Index.json`); fail hard if missing/invalid.
     pub dwarf_paths: &'a [PathBuf],
     /// Auto-discovered DWARF paths; lower priority than explicit paths, skip gracefully on error.
@@ -1198,13 +1198,7 @@ pub fn resolve_hints_with_warnings(inputs: &HintInputs<'_>) -> Result<(DwarfHint
         parsed_param_structs.push((idx, sname));
     }
 
-    let mut explicit_paths: Vec<&Path> = Vec::new();
-    if let Some(p) = inputs.dwarf_path {
-        explicit_paths.push(p);
-    }
-    for p in inputs.dwarf_paths {
-        explicit_paths.push(p.as_path());
-    }
+    let explicit_paths: Vec<&Path> = inputs.dwarf_paths.iter().map(PathBuf::as_path).collect();
     let auto_paths: Vec<&Path> = inputs.auto_dwarf_paths.iter().map(PathBuf::as_path).collect();
 
     let (mut hints, warnings) = if !explicit_paths.is_empty() || !auto_paths.is_empty() {

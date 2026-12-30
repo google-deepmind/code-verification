@@ -18,7 +18,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Generated.StdInplaceMergeMov64Sp3Decomp
-import ProofLib.Arm64.IPM
 
 /-!
 # Shared ProofLib V5 Tier-0 Infrastructure for `std::__1::__inplace_merge<Movable64Sp3*>`

@@ -690,7 +690,7 @@ theorem fnSideFull_of_abiCallOk
   have hva : AtomSep.UserVaMappedMem s0'.mem := he.wellFormed.1
   have hsig : AtomSep.SigStateInvState s0' := ⟨he.wellFormed.2.1.1, he.wellFormed.2.1.2, rfl⟩
   obtain ⟨P_pre', hP'_bupd, hP'_at⟩ :=
-    GroundHoldsExactBupd.to_holdsAt_bupd hva hsig hm_pre hpre_bupd he.wellFormed.2.2
+    GroundHoldsExactBupd.to_holdsAt_bupd hva hsig hm_pre hpre_bupd he.wellFormed.2.2.1 he.wellFormed.2.2.2
   -- Assemble `Reaches` from `AbiCallOk`
   have hsp16 : (MachineRegs.ofState s0).sp.toNat % 16 = 0 := by
     have hsp := he.aapcs.2.2

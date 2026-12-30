@@ -793,18 +793,21 @@ structure RuntimeSatisfiesModule (pl : LinkPlacement) : Prop where
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
       (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64),
       (ctx ⊢ RuntimeLoadedCtx pl) →
+      (ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) →
       AbiCallOk onExit (pl.symAddr "__aarch64_cas8_acq_rel") ctx
         (aarch64Cas8AcqRelSpec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0)
   ldadd8_rel_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
       (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64),
       (ctx ⊢ RuntimeLoadedCtx pl) →
+      (ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) →
       AbiCallOk onExit (pl.symAddr "__aarch64_ldadd8_rel") ctx
         (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0)
   ldadd8_relax_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
       (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64),
       (ctx ⊢ RuntimeLoadedCtx pl) →
+      (ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) →
       AbiCallOk onExit (pl.symAddr "__aarch64_ldadd8_relax") ctx
         (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0)
   -- 5. UTF-8 validation & `SystemTime`:

@@ -65,6 +65,7 @@ open AtomSep AtomSep.IPM ProofLib.V4
   | .storeAtm w ord addr val => .storeAtm w ord (f addr) (f val)
   | .rmwAtm op w ord addr val => .rmwAtm op w ord (f addr) (f val)
   | .casAtm w os of addr exp des => .casAtm w os of (f addr) (f exp) (f des)
+  | .loadExcl w ord addr => .loadExcl w ord (f addr)
   | .storeExcl w ord addr val => .storeExcl w ord (f addr) (f val)
   | .call sym cc args => .call sym cc (args.map f)
   | .callInd tgt cc args => .callInd (f tgt) cc (args.map f)
@@ -100,6 +101,7 @@ open AtomSep AtomSep.IPM ProofLib.V4
       let a ← f addr; let v ← f val; pure (.rmwAtm op w ord a v)
   | .casAtm w os of addr exp des => do
       let a ← f addr; let e ← f exp; let d ← f des; pure (.casAtm w os of a e d)
+  | .loadExcl w ord addr => (f addr).map (.loadExcl w ord)
   | .storeExcl w ord addr val => do
       let a ← f addr; let v ← f val; pure (.storeExcl w ord a v)
   | .call sym cc args => (args.mapM f).map (.call sym cc)
@@ -141,6 +143,7 @@ open AtomSep AtomSep.IPM ProofLib.V4
   | .storeAtm _ _ addr val => [addr, val]
   | .rmwAtm _ _ _ addr val => [addr, val]
   | .casAtm _ _ _ addr exp des => [addr, exp, des]
+  | .loadExcl _ _ addr => [addr]
   | .storeExcl _ _ addr val => [addr, val]
   | .call _ _ args => args
   | .callInd tgt _ args => tgt :: args
@@ -351,6 +354,14 @@ theorem frame_wpOp {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
       · refine frame_sepConj_mid L P _ _ _ ?_
         refine frame_sepConj_mid L P _ _ _ ?_
         exact sepConj_sepImp_frame_left L P _ _
+  | loadExcl w ord addr =>
+      simp only [wpOp]
+      refine L.entails_trans (A.stepLeak_frame lm _ P _) (A.stepLeak_mono lm _ ?_)
+      refine sepConj_sepExistsT_mono L P fun dq => ?_
+      refine sepConj_sepExistsT_mono L P fun bs => ?_
+      refine frame_sepConj_mid L P _ _ _ ?_
+      refine frame_sepConj_mid L P _ _ _ ?_
+      exact sepConj_sepImp_frame_left L P _ _
   | storeExcl w ord addr val =>
       simp only [wpOp]
       refine sepConj_sepExistsT_mono L P fun fuel => ?_
@@ -859,11 +870,16 @@ theorem FactValid.resolveAlias_eq {symAddr ab tls} {st : List Fact} {env : List 
     envGet env (Fact.resolveAlias st v) = envGet env v :=
   hv.resolveAliasAux_eq st.length v
 
-/-- Look up the defining `(CorePureOp, absolute args)` of `v` in `st` (after resolving aliases). -/
+/-- Look up the defining `(CorePureOp, absolute args)` of `v` in `st` (after resolving aliases).
+    Single `st[v]?` lookup in the common non-alias case (zero `st.length`, zero double walk). -/
 @[expose] def Fact.resolvePureOp? (st : List Fact) (v : VarId) : Option (CorePureOp × List VarId) :=
-  let v' := Fact.resolveAlias st v
-  match st[v']? with
-  | some (.pureOp pop relArgs) => some (pop, relArgs.map (· + (v' + 1)))
+  match st[v]? with
+  | some (.pureOp pop relArgs) => some (pop, relArgs.map (· + (v + 1)))
+  | some (.aliasOf relVar) =>
+      let v' := Fact.resolveAliasAux st st.length (relVar + (v + 1))
+      match st[v']? with
+      | some (.pureOp pop relArgs) => some (pop, relArgs.map (· + (v' + 1)))
+      | _ => none
   | _ => none
 
 theorem FactValid.resolvePureOp_eq {symAddr ab tls} {st : List Fact} {env : List Val}
@@ -871,8 +887,7 @@ theorem FactValid.resolvePureOp_eq {symAddr ab tls} {st : List Fact} {env : List
     (h : Fact.resolvePureOp? st v = some (pop, args)) :
     envGet env v = evalCorePureOp symAddr ab tls pop (envGetList env args) := by
   unfold Fact.resolvePureOp? at h
-  dsimp only at h
-  cases hst : st[Fact.resolveAlias st v]? with
+  cases hst : st[v]? with
   | none => simp [hst] at h
   | some f =>
       rw [hst] at h
@@ -882,17 +897,44 @@ theorem FactValid.resolvePureOp_eq {symAddr ab tls} {st : List Fact} {env : List
           rcases h with ⟨rfl, rfl⟩
           have hHold := hv.lookup hst
           simp only [FactHolds] at hHold
-          rw [← hv.resolveAlias_eq v, hHold]
+          rw [hHold]
           congr 1
-          exact (envGetList_map (fun r => (envGet_drop env (Fact.resolveAlias st v + 1) r).symm)).symm
+          exact (envGetList_map (fun r => (envGet_drop env (v + 1) r).symm)).symm
+      | aliasOf relVar =>
+          dsimp only at h
+          have hHold0 := hv.lookup hst
+          simp only [FactHolds, envGet_drop] at hHold0
+          have hAlias : envGet env (Fact.resolveAliasAux st st.length (relVar + (v + 1))) = envGet env v := by
+            rw [hv.resolveAliasAux_eq st.length (relVar + (v + 1)), ← hHold0]
+          generalize hv' : Fact.resolveAliasAux st st.length (relVar + (v + 1)) = v' at h hAlias
+          cases hst' : st[v']? with
+          | none => simp [hst'] at h
+          | some f' =>
+              rw [hst'] at h
+              cases f' with
+              | pureOp pop' relArgs =>
+                  simp only [Option.some.injEq, Prod.mk.injEq] at h
+                  rcases h with ⟨rfl, rfl⟩
+                  have hHold := hv.lookup hst'
+                  simp only [FactHolds] at hHold
+                  rw [← hAlias, hHold]
+                  congr 1
+                  exact (envGetList_map (fun r => (envGet_drop env (v' + 1) r).symm)).symm
+              | _ => simp at h
       | _ => simp at h
 
-/-- Static runtime type guaranteed for `v` in `st` (after resolving aliases). -/
+/-- Static runtime type guaranteed for `v` in `st` (after resolving aliases).
+    Single `st[v]?` lookup in the common non-alias case (zero `st.length`, zero double walk). -/
 @[expose] def Fact.knownTy? (st : List Fact) (v : VarId) : Option Ty :=
-  let v' := Fact.resolveAlias st v
-  match st[v']? with
+  match st[v]? with
   | some (.hasTy ty) => some ty
   | some (.pureOp pop _) => some pop.sig.2
+  | some (.aliasOf relVar) =>
+      let v' := Fact.resolveAliasAux st st.length (relVar + (v + 1))
+      match st[v']? with
+      | some (.hasTy ty) => some ty
+      | some (.pureOp pop _) => some pop.sig.2
+      | _ => none
   | _ => none
 
 theorem FactValid.knownTy_eq {symAddr ab tls} {st : List Fact} {env : List Val}
@@ -900,24 +942,84 @@ theorem FactValid.knownTy_eq {symAddr ab tls} {st : List Fact} {env : List Val}
     (h : Fact.knownTy? st v = some ty) :
     (envGet env v).ty = ty := by
   unfold Fact.knownTy? at h
-  dsimp only at h
-  cases hst : st[Fact.resolveAlias st v]? with
+  cases hst : st[v]? with
   | none => simp [hst] at h
   | some f =>
       rw [hst] at h
-      have hHold := hv.lookup hst
-      rw [← hv.resolveAlias_eq v]
+      have hHold0 := hv.lookup hst
       cases f with
       | hasTy ty' =>
           simp only [Option.some.injEq] at h
-          subst h; exact hHold
+          subst h; exact hHold0
       | pureOp pop relArgs =>
           simp only [Option.some.injEq] at h
           subst h
-          simp only [FactHolds] at hHold
-          rw [hHold]
+          simp only [FactHolds] at hHold0
+          rw [hHold0]
           exact evalCorePureOp_ty symAddr ab tls pop _
+      | aliasOf relVar =>
+          dsimp only at h
+          simp only [FactHolds, envGet_drop] at hHold0
+          have hAlias : envGet env (Fact.resolveAliasAux st st.length (relVar + (v + 1))) = envGet env v := by
+            rw [hv.resolveAliasAux_eq st.length (relVar + (v + 1)), ← hHold0]
+          generalize hv' : Fact.resolveAliasAux st st.length (relVar + (v + 1)) = v' at h hAlias
+          cases hst' : st[v']? with
+          | none => simp [hst'] at h
+          | some f' =>
+              rw [hst'] at h
+              have hHold := hv.lookup hst'
+              rw [← hAlias]
+              cases f' with
+              | hasTy ty' =>
+                  simp only [Option.some.injEq] at h
+                  subst h; exact hHold
+              | pureOp pop relArgs =>
+                  simp only [Option.some.injEq] at h
+                  subst h
+                  simp only [FactHolds] at hHold
+                  rw [hHold]
+                  exact evalCorePureOp_ty symAddr ab tls pop _
+              | _ => simp at h
       | _ => simp at h
+
+/-- Predicate asserting a `Fact` table contains no `.aliasOf` entries. -/
+def Fact.NoAliases (st : List Fact) : Prop :=
+  ∀ f ∈ st, ∀ r, f ≠ .aliasOf r
+
+theorem Fact.noAliases_nil : Fact.NoAliases [] :=
+  fun _ h => False.elim (List.not_mem_nil h)
+
+theorem Fact.resolveAlias_of_noAliases {st : List Fact} (h : Fact.NoAliases st) :
+    Fact.resolveAlias st = id := by
+  funext v
+  unfold Fact.resolveAlias
+  cases hLen : st.length with
+  | zero => rfl
+  | succ n =>
+      simp only [Fact.resolveAliasAux]
+      cases hst : st[v]? with
+      | none => rfl
+      | some f =>
+          cases f with
+          | aliasOf r =>
+              exact absurd rfl (h (.aliasOf r) (List.mem_of_getElem? hst) r)
+          | _ => rfl
+
+theorem opMapVars_id (op : Op) : opMapVars id op = op := by
+  cases op <;> simp [opMapVars]
+
+theorem termMapVars_id (t : Term) : termMapVars id t = t := by
+  cases t with
+  | switch scrut arms defTgt =>
+      simp only [termMapVars, id_eq]
+      have hA : arms.map (fun x => (x.1, x.2.map id)) = arms := by
+        induction arms with
+        | nil => rfl
+        | cons hd tl ih => rw [List.map_cons, ih]; simp
+      have hD : defTgt.map (fun x => (x.1, x.2.map id)) = defTgt := by
+        cases defTgt <;> simp
+      rw [hA, hD]
+  | _ => simp [termMapVars]
 
 /-- Module-reducible check whether `v` has guaranteed runtime type `ty` in `st`. -/
 @[expose] def Fact.isKnownTy (st : List Fact) (v : VarId) (ty : Ty) : Bool :=
@@ -1051,6 +1153,7 @@ theorem castBv?_eq_some {w1 w2 : W} {v1 : BitVec w1.bits} {v2 : BitVec w2.bits}
   | .casAtm w1 s1 f1 a1 e1 d1 => match b with
       | .casAtm w2 s2 f2 a2 e2 d2 => w1 == w2 && beqAtomOrd s1 s2 && beqAtomOrd f1 f2 && a1 == a2 && e1 == e2 && d1 == d2
       | _ => false
+  | .loadExcl w1 o1 a1 => match b with | .loadExcl w2 o2 a2 => w1 == w2 && beqAtomOrd o1 o2 && a1 == a2 | _ => false
   | .storeExcl w1 o1 a1 v1 => match b with
       | .storeExcl w2 o2 a2 v2 => w1 == w2 && beqAtomOrd o1 o2 && a1 == a2 && v1 == v2
       | _ => false
@@ -1203,11 +1306,21 @@ theorem beqV4Fn_eq_true_iff (a b : V4Fn) : beqV4Fn a b = true ↔ a = b := by
   | .storeAtm _ _ _ _ => st
   | .rmwAtm _ w _ _ _ => .hasTy w.toTy :: st
   | .casAtm w _ _ _ _ _ => .hasTy w.toTy :: st
+  | .loadExcl w _ _ => .hasTy w.toTy :: st
   | .storeExcl _ _ _ _ => .hasTy .bool :: st
   | .call _ _ _ => []
   | .callInd _ _ _ => []
   | .syscall _ _ => .unknown :: st
   | .isaRaw _ _ => []
+
+theorem Fact.stepOp_noAliases {st : List Fact} (h : Fact.NoAliases st) (op : Op) :
+    Fact.NoAliases (Fact.stepOp st op) := by
+  cases op <;> intro f hf r <;> simp only [Fact.stepOp, List.mem_cons, List.not_mem_nil] at hf
+  all_goals
+    first
+    | exact False.elim hf
+    | exact h f hf r
+    | exact Or.elim hf (fun hEq => by subst hEq; intro hBad; cases hBad) (fun hf' => h f hf' r)
 
 /-- Generic `wpOp` monotonicity preserving `FactValid` across every `Op` constructor. -/
 theorem wpOp_stepFact_preserve {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
@@ -1303,6 +1416,14 @@ theorem wpOp_stepFact_preserve {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel
       · refine IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ ?_)
         refine L.sepImp_intro (L.entails_trans (IpmLogic.sepImp_mp _ _) ?_)
         exact hk _ (FactValid.cons (Val.decodeLE_ty w bs) hValid)
+  | loadExcl w ord addr =>
+      simp only [wpOp]
+      refine A.stepLeak_mono lm _ ?_
+      refine L.sepExistsT_elim fun dq => L.entails_trans ?_ (L.sepExistsT_intro _ dq)
+      refine L.sepExistsT_elim fun bs => L.entails_trans ?_ (L.sepExistsT_intro _ bs)
+      refine IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ ?_)
+      refine L.sepImp_intro (L.entails_trans (IpmLogic.sepImp_mp _ _) ?_)
+      exact hk _ (FactValid.cons (Val.decodeLE_ty w bs) hValid)
   | storeExcl w ord addr val =>
       simp only [wpOp]
       refine L.sepExistsT_elim fun fuel => L.entails_trans ?_ (L.sepExistsT_intro _ fuel)
@@ -1417,6 +1538,40 @@ theorem wpTerm_mapVars_eq {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
     (blk : V4Block) : V4Block :=
   let (ops', stEnd) := rewriteOpsWithFacts step [] blk.ops
   { blk with ops := ops', term := stepTerm stEnd blk.term }
+
+/-- Chunk-composition lemma for `rewriteOpsWithFacts`: splitting a large `ops` list into chunks
+    lets the kernel check each chunk independently without retaining intermediate WHNF caches
+    across the entire block. -/
+theorem rewriteOpsWithFacts_append_eq
+    (step : List Fact → Op → Op × List Fact)
+    {st st1 st2 : List Fact} {ops1 ops2 ops1' ops2' : List Op}
+    (h1 : rewriteOpsWithFacts step st ops1 = (ops1', st1))
+    (h2 : rewriteOpsWithFacts step st1 ops2 = (ops2', st2)) :
+    rewriteOpsWithFacts step st (ops1 ++ ops2) = (ops1' ++ ops2', st2) := by
+  induction ops1 generalizing st ops1' with
+  | nil =>
+      simp only [rewriteOpsWithFacts, Prod.mk.injEq] at h1
+      rcases h1 with ⟨rfl, rfl⟩
+      simpa using h2
+  | cons op rest ih =>
+      simp only [rewriteOpsWithFacts, List.cons_append] at h1 ⊢
+      rcases hStep : step st op with ⟨op', st'⟩
+      simp only [hStep] at h1 ⊢
+      rcases hRec : rewriteOpsWithFacts step st' rest with ⟨rest', stEnd⟩
+      simp only [hRec, Prod.mk.injEq] at h1
+      rcases h1 with ⟨rfl, rfl⟩
+      rw [ih hRec]
+      rfl
+
+/-- Assemble a `rewriteBlockWithFacts` equality proof from separate `ops` and `term` proofs. -/
+theorem rewriteBlockWithFacts_eq
+    (step : List Fact → Op → Op × List Fact)
+    (stepTerm : List Fact → Term → Term)
+    (params : List Ty) (ops ops' : List Op) (term term' : Term) (stEnd : List Fact)
+    (hOps : rewriteOpsWithFacts step [] ops = (ops', stEnd))
+    (hTerm : stepTerm stEnd term = term') :
+    rewriteBlockWithFacts step stepTerm ⟨params, ops, term⟩ = ⟨params, ops', term'⟩ := by
+  simp only [rewriteBlockWithFacts, hOps, hTerm]
 
 /-- Generic in-place function rewriter applying `rewriteBlockWithFacts` to every block. -/
 @[expose] def rewriteFnWithFacts
@@ -1588,6 +1743,45 @@ theorem rewriteFnWithFacts_refines_partial {Prop_ : Type} (A : V4Arch Prop_) (lm
   | true :: ms, k + 1 => (remapVar ms k).map (· + 1)
   | false :: _, 0 => none
   | false :: ms, k + 1 => remapVar ms k
+
+theorem remapVar_of_all_true {mask : List Bool} (h : mask.all id = true) (v : VarId) :
+    remapVar mask v = some v := by
+  induction mask generalizing v with
+  | nil => rfl
+  | cons b ms ih =>
+      simp only [List.all_cons, id_eq, Bool.and_eq_true] at h
+      rcases h with ⟨rfl, hms⟩
+      cases v with
+      | zero => rfl
+      | succ k => simp [remapVar, ih hms k]
+
+private theorem list_mapM_some_id {α : Type} (xs : List α) : xs.mapM some = some xs := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+      simp only [List.mapM_cons, bind, pure, Option.bind_some, ih]
+
+theorem opRemapVarsM_some_id (op : Op) : opRemapVarsM some op = some op := by
+  cases op <;> simp [opRemapVarsM, list_mapM_some_id]
+
+theorem termRemapVarsM_some_id (t : Term) : termRemapVarsM some t = some t := by
+  cases t with
+  | switch scrut arms defTgt =>
+      simp only [termRemapVarsM, bind, pure, Option.bind_some]
+      have hA : arms.mapM (fun (tgt, args) => (args.mapM some).map (tgt, ·)) = some arms := by
+        induction arms with
+        | nil => rfl
+        | cons hd tl ih =>
+            rcases hd with ⟨tgt, args⟩
+            rw [List.mapM_cons, ih]
+            simp only [list_mapM_some_id, Option.map_some, bind, pure, Option.bind_some]
+      rw [hA]
+      cases defTgt with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨tgt, args⟩
+          simp [list_mapM_some_id]
+  | _ => simp [termRemapVarsM, list_mapM_some_id]
 
 theorem envGet_filterEnv_of_remapVar {mask : List Bool} {env : List Val} {v v' : VarId}
     (h : remapVar mask v = some v') :

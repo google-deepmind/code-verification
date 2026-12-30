@@ -97,20 +97,23 @@ theorem machineRelProp_alloc_fdOwn {s : State} {fdNat : Nat} {desc : FdEntry} {b
   exact linuxMemRel_alloc_fd hrange hnone hlin
 
 private def cpuOnly (f : MachineFrag) : MachineFrag :=
-  { regs := f.regs, tpidr := f.tpidr, exclBound := f.exclBound, os := {}, rxStage := f.rxStage }
+  { regs := f.regs, tpidr := f.tpidr, exclBound := f.exclBound, os := {},
+    exclMon := f.exclMon, rxStage := f.rxStage, hwMon := f.hwMon }
 
 private theorem eq_ofLinux_op_cpuOnly (f : MachineFrag) :
     f = ofLinux (toLinux f) • cpuOnly f := by
   cases f with
-  | mk regs tpidr dataMem codeMem exclBound os rxStage =>
-    refine MachineFragFor.ext ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  | mk regs tpidr dataMem codeMem exclBound os exclMon rxStage hwMon =>
+    refine MachineFragFor.ext ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · exact Iris.UORA.unit_left_id.symm
     · exact Iris.UORA.unit_left_id.symm
     · exact Iris.UORA.unit_left_id.symm.trans Iris.ORA.comm
     · exact Iris.UORA.unit_left_id.symm.trans Iris.ORA.comm
     · exact Iris.UORA.unit_left_id.symm
     · exact Iris.UORA.unit_left_id.symm.trans Iris.ORA.comm
+    · exact Iris.UORA.unit_left_id.symm
     · funext a; rfl
+    · exact Iris.UORA.unit_left_id.symm
 
 private theorem linuxIovecReadable_of_raw {fBufs : MachineFrag} {segs : List (BitVec 64 × List (BitVec 8))}
     (h : RawIovecReadable fBufs segs) :
@@ -121,27 +124,34 @@ private theorem linuxIovecReadable_of_raw {fBufs : MachineFrag} {segs : List (Bi
 private theorem rawStepAt4_conseq {word : BitVec 32} {pc : BitVec 64}
     {P P' Q Q' : Iris.UPred WorldUR} (hP : P' ⊢ P) (hQ : Q ⊢ Q') (hstep : RawStepAt4 word pc P Q) :
     RawStepAt4 word pc P' Q' := by
-  obtain ⟨halign, inst, hdec, htr⟩ := hstep
-  refine ⟨halign, inst, hdec, fun s hrun hpc hfetch s' hmstep => ?_⟩
+  obtain ⟨halign, inst, hdec, hready, htr⟩ := hstep
+  refine ⟨halign, inst, hdec,
+    fun mon s hrun hpc hfetch =>
+      (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hP)).trans (hready mon s hrun hpc hfetch),
+    fun mon s hrun hpc hfetch s' hmstep => ?_⟩
   refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hP)).trans ?_
-  refine (htr s hrun hpc hfetch s' hmstep).trans (Iris.BIUpdate.mono ?_)
+  refine (htr mon s hrun hpc hfetch s' hmstep).trans (Iris.BIUpdate.mono ?_)
   refine Iris.BI.exists_elim fun nextPc => Iris.BI.exists_intro_trans nextPc ?_
   exact Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hQ))
 
 private theorem rawStepAt4_frame_right {word : BitVec 32} {pc : BitVec 64}
     {P Q R : Iris.UPred WorldUR} (hstep : RawStepAt4 word pc P Q) :
     RawStepAt4 word pc iprop(P ∗ R) iprop(Q ∗ R) := by
-  obtain ⟨halign, inst, hdec, htr⟩ := hstep
-  refine ⟨halign, inst, hdec, fun s hrun hpc hfetch s' hmstep => ?_⟩
-  have h1 : iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ (P ∗ R)) ⊢
-      iprop((StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ∗ R) :=
-    (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_assoc.mpr
-  have h2 := h1.trans (Iris.BI.sep_mono (htr s hrun hpc hfetch s' hmstep) .rfl)
-  refine h2.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono ?_))
-  refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun nextPc => ?_)
-  refine Iris.BI.exists_intro_trans nextPc ?_
-  exact Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl
-    (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mp)))
+  obtain ⟨halign, inst, hdec, hready, htr⟩ := hstep
+  refine ⟨halign, inst, hdec, fun mon s hrun hpc hfetch => ?_, fun mon s hrun hpc hfetch s' hmstep => ?_⟩
+  · have h1 : iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ (P ∗ R)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) :=
+      Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl Iris.BI.sep_elim_left)
+    exact h1.trans (hready mon s hrun hpc hfetch)
+  · have h1 : iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ (P ∗ R)) ⊢
+        iprop((StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ∗ R) :=
+      (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_assoc.mpr
+    have h2 := h1.trans (Iris.BI.sep_mono (htr mon s hrun hpc hfetch s' hmstep) .rfl)
+    refine h2.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono ?_))
+    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun nextPc => ?_)
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    exact Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mp)))
 
 private theorem rawStepAt4_of_linuxSyscallStep_frame
     {nr : BitVec 64} {h : AsmCore.SyscallHandlerRel}
@@ -176,7 +186,7 @@ theorem step_sys_openat_rdonly_raw {pc : BitVec 64} {rb : MachineRegs} {dqFs dqP
     (halign : pc.toNat % 4 = 0) (hnr : rb.x8 = SYS_OPENAT) (hdfd : rb.x0.truncate 32 = AT_FDCWD_W32)
     (hflags : rb.x2.truncate 32 &&& ~~~OPEN_AUX_MASK = 0#32) (hnul : 0#8 ∉ pathBytes) (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes)) (hfile : tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content))
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) := by rfl)
@@ -206,7 +216,7 @@ theorem step_sys_openat_enoent_raw {pc : BitVec 64} {rb : MachineRegs} {dqFs dqP
     (hflags_ok : checkOpenFlags (rb.x2.truncate 32) = none) (hnocreat : rb.x2.truncate 32 &&& O_CREAT_W32 = 0#32)
     (hnul : 0#8 ∉ pathBytes) (hplen : pathBytes.length < PATH_MAX) (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hmiss : tree.entries (normalizePath (cStringOfBytes pathBytes)) = none)
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some none := by rfl) :
@@ -230,7 +240,7 @@ theorem step_sys_openat_wronly_creat_trunc_raw {pc : BitVec 64} {rb : MachineReg
     (hflags : rb.x2.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE)
     (hnul : 0#8 ∉ pathBytes) (hplen : pathBytes.length < PATH_MAX) (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -278,7 +288,7 @@ theorem step_sys_openat_rdwr_creat_trunc_raw {pc : BitVec 64} {rb : MachineRegs}
     (hflags : rb.x2.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_RDWR_CREAT_TRUNC_BASE)
     (hnul : 0#8 ∉ pathBytes) (hplen : pathBytes.length < PATH_MAX) (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -339,10 +349,14 @@ theorem step_sys_read_file_uninit_raw {pc : BitVec 64} {rb : MachineRegs} {fd : 
     (by simp only [ofLinux_op, ofLinux_fragFdOwn, ofLinux_fragFsTree, ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
     hnr syscall_standard_read_dispatch
     (linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
-      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; intro h; cases h)
+        (linuxMemRel_mono_left hrel)
       unfold FsState.lookupFd
-      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true <;>
-        simp [arm64ArgsOfRegs, hneg, hfd, hsfd, hkind]; rfl)
+      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true
+      · simp [arm64ArgsOfRegs, FsState.lookupFdSlot, hneg]
+      · have hnotneg : (rb.x0.truncate 32).slt 0#32 = false := Bool.eq_false_iff.mpr hneg
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
+        simp [arm64ArgsOfRegs, hlook, hof, hkind]; rfl)
       (linuxStep_read_file_uninit hfd hfd_3 hfd_lt hkind hreadable hino hcontent hlfs hmax hzero))
     (by rintro ret fPost ⟨rfl, rfl⟩
         simp only [ofLinux_op, ofLinux_fragFdOwn, ofLinux_fragFsTree, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ownFrag_op]
@@ -369,10 +383,14 @@ theorem step_sys_read_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVec 
     (by simp only [ofLinux_op, ofLinux_fragFdOwn, ofLinux_fragFsTree, ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
     hnr syscall_standard_read_dispatch
     (linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
-      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; intro h; cases h)
+        (linuxMemRel_mono_left hrel)
       unfold FsState.lookupFd
-      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true <;>
-        simp [arm64ArgsOfRegs, hneg, hfd, hsfd, hkind]; rfl)
+      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true
+      · simp [arm64ArgsOfRegs, FsState.lookupFdSlot, hneg]
+      · have hnotneg : (rb.x0.truncate 32).slt 0#32 = false := Bool.eq_false_iff.mpr hneg
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
+        simp [arm64ArgsOfRegs, hlook, hof, hkind]; rfl)
       (linuxStep_read_file hfd hfd_3 hfd_lt hkind hreadable hino hcontent hlen hlfs hmax hzero))
     (by rintro ret fPost ⟨rfl, rfl⟩
         simp only [ofLinux_op, ofLinux_fragFdOwn, ofLinux_fragFsTree, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ownFrag_op]
@@ -646,15 +664,14 @@ theorem step_sys_read_stdin_interactive_clamped_raw {pc : BitVec 64} {rb : Machi
       obtain ⟨_, _, _, hcl, hfd0_imp, _, _, _, _, _⟩ :=
         linuxMemRel_stdinInteractive_full (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))
       have hopen0 : os.fs.isStdioClosed 0#64 = false := by
-        simp only [FsState.isStdioClosed, hcl]
+        change (decide ((0#64).toNat < 3) && (os.fs.stdioClosed.toNat >>> (0#64).toNat &&& 1 == 1)) = false
+        rw [hcl]
         have h : ∀ c : BitVec 3, c &&& 1#3 = 0#3 → (decide ((0#64).toNat < 3) && (c.toNat >>> (0#64).toNat &&& 1 == 1)) = false := by decide
         exact h closed hopen
       obtain ⟨off0, _, hfd0⟩ := hfd0_imp hopen0
+      obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds (rawFd := 0#32) (by rfl) hfd0
       unfold FsState.lookupFd
-      simp only [arm64ArgsOfRegs, hfd,
-        show (0#32 : BitVec 32).slt 0#32 = false from rfl,
-        show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl,
-        Bool.false_eq_true, ↓reduceIte, hfd0, stdioStdinFd]
+      simp only [arm64ArgsOfRegs, hfd, hlook, hof, stdioStdinFd]
       rfl)
       (linuxStep_read_stdin_interactive_clamped (pos := pos) (avail := avail) (queue := queue)
         (kIn := kIn) (kOut := kOut) (kErr := kErr) (closed := closed) (evs := evs)

@@ -772,18 +772,26 @@ private theorem planKeptRes_expandPlan (ab : ProofLib.V4.AllocaId → BitVec 64)
 theorem armv8_expand_key15_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr keyPtr : BitVec 64) (dqKey : Dfrac) (keyBytes : List (BitVec 8))
     (oldOut : Vector (BitVec 128) 15) :
-    AbiCallOk onExit (pl.atomAddr armv8ExpandKeyAtom.id) (Armv8ExpandKeyCtx pl)
+    AbiCallOk onExit (pl.atomAddr armv8ExpandKeyAtom.id) (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes)
       (armv8ExpandKey15Spec outPtr keyPtr dqKey keyBytes oldOut) := by
   let pl' := erasePanicVeneerPl pl
   have hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr armv8ExpandKeyAtom.id)
-      (Armv8ExpandKeyCtx pl) (expandEnvCtx pl) aesArmv8ExpandKey_cc 256 .sysv aesArmv8ExpandKey_l2 := by
-    have hCode : Armv8ExpandKeyCtx pl ⊢ CodeAtomLoaded armv8ExpandKeyAtom pl' := by
-      rw [Armv8ExpandKeyCtx, ← codeAtomLoaded_erasePanicVeneerPl pl]; exact sepConj_elim_left _ _
-    have hVen : Armv8ExpandKeyCtx pl ⊢ AtomVeneersLoaded armv8ExpandKeyAtom pl' :=
+      (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes) (expandEnvCtx pl) aesArmv8ExpandKey_cc 256 .sysv aesArmv8ExpandKey_l2 := by
+    have hCode : (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes) ⊢ CodeAtomLoaded armv8ExpandKeyAtom pl' := by
+      rw [Armv8ExpandKeyCtx, ← codeAtomLoaded_erasePanicVeneerPl pl]
+      exact Entails.trans (sepConj_elim_left _ _) (sepConj_elim_left _ _)
+    have hVen : (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes) ⊢ AtomVeneersLoaded armv8ExpandKeyAtom pl' :=
       Entails.trans (Entails.of_eq (sepConj_emp _).symm)
         (Entails.trans (sepConj_elim_right _ _)
           (atomVeneersLoaded_of_noVeneers fun _ => by simp [pl', erasePanicVeneerPl]))
-    exact aesArmv8ExpandKey_lowerSound onExit pl' (Armv8ExpandKeyCtx pl) (expandEnvCtx pl) hCode hVen
+    have hCpu : (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes) ⊢
+        AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports aesArmv8ExpandKey_hints.reqCpu c = true) :=
+      Entails.trans (sepConj_elim_right _ _) (by
+        rw [AtomSep.cpuAes_eq]
+        exact AtomSep.cpuProp_mono fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8ExpandKey_hints,
+            CpuProfile.pmullEnabled, CpuProfile.sha512Enabled, CpuProfile.lrcpc2Enabled, hc])
+    exact aesArmv8ExpandKey_lowerSound onExit pl' (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes) (expandEnvCtx pl) hCode hVen hCpu
       (fun _ _ _ _ _ _ _ h => False.elim h)
       (fun desc hmem => by
         simp only [aesArmv8ExpandKey_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -865,10 +873,10 @@ theorem armv8_expand_key15_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
   refine Reaches.conseq ?_ ?_ (hOk rb cap hsp hcap)
   · dsimp only [armv8ExpandKey15Spec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, v4Spec, Armv8ExpandKeyCtx,
       ProofLib.Arm64.V4.readCallConvArgs, aesArmv8ExpandKey_cc, ProofLib.Arm64.V4.Arm64Loc.readMachineRegs]
-    refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (Entails.of_eq (pers_dup (RODataAtomLoaded aesRconAtom pl))))) ?_
+    refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ (sepConj_mono_right _ (Entails.of_eq (pers_dup (RODataAtomLoaded aesRconAtom pl)))))) ?_
     refine Entails.trans (by sep_perm :
       _ ⊢ (⌜rb.x0 = outPtr ∧ rb.x1 = keyPtr ∧ keyBytes.length = 32⌝ ∗
-        ((CodeAtomLoaded armv8ExpandKeyAtom pl ∗ RODataAtomLoaded aesRconAtom pl) ∗
+        (((CodeAtomLoaded armv8ExpandKeyAtom pl ∗ RODataAtomLoaded aesRconAtom pl) ∗ AtomSep.cpuAes) ∗
          AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗
          (RODataAtomLoaded aesRconAtom pl ∗ roundKeys15At outPtr .full oldOut ∗ ptsTo keyPtr dqKey keyBytes)))) ?_
     refine pure_sepConj_elim_left fun ⟨hx0, hx1, hlen⟩ => ?_
@@ -888,7 +896,7 @@ theorem armv8_expand_key15_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
 /-- `armv8ExpandKeyAtom` satisfies `armv8ExpandKey15UninitSpec` (`0-sorry`). -/
 theorem armv8_expand_key15_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr keyPtr : BitVec 64) (dqKey : Dfrac) (keyBytes : List (BitVec 8)) :
-    AbiCallOk onExit (pl.atomAddr armv8ExpandKeyAtom.id) (Armv8ExpandKeyCtx pl)
+    AbiCallOk onExit (pl.atomAddr armv8ExpandKeyAtom.id) (Armv8ExpandKeyCtx pl ∗ AtomSep.cpuAes)
       (armv8ExpandKey15UninitSpec outPtr keyPtr dqKey keyBytes) :=
   uninit240_materialize_abi fun oldOut =>
     armv8_expand_key15_atom_ok onExit pl outPtr keyPtr dqKey keyBytes oldOut

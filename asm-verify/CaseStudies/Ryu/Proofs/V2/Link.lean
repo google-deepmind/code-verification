@@ -9,13 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64
 public import CaseStudies.Ryu.Spec.Top
-public import CaseStudies.Ryu.Generated.RyuAtoms
-public import CaseStudies.Ryu.Generated.RyuCliMainAtoms
-public import CaseStudies.Ryu.Generated.RyuCliBinPlacement
-public import VerifiedLibraries.Musl.Generated.MuslAtoms
-public import VerifiedLibraries.Musl
+import ProofLib.Arm64
+import CaseStudies.Ryu.Generated.RyuAtoms
+import CaseStudies.Ryu.Generated.RyuCliMainAtoms
+import CaseStudies.Ryu.Generated.RyuCliBinPlacement
+import VerifiedLibraries.Musl.Generated.MuslAtoms
+import VerifiedLibraries.Musl.Proofs.StartupStandalone
+import VerifiedLibraries.Musl.Proofs.Write
 import CaseStudies.Ryu.Proofs.Shared.Interfaces
 import CaseStudies.Ryu.Proofs.Shared.RoTables
 import CaseStudies.Ryu.Proofs.V2.Memmove
@@ -33,12 +34,10 @@ import CaseStudies.Ryu.Proofs.V2.CliMain
 - **Purpose:** Bridges `ryuCliBytes` (`CaseStudies/Ryu/Implementation/ryu_cli.elf`) to
   `ryuCliBinPl` (`CaseStudies.Ryu.Generated.RyuCliBinPlacement`) via `elab_static_carve`,
   verifies `@[fn_spec]` completeness across all 7 Ryu + CLI code atoms, instantiates every
-  existential subsystem interface (`VerifiedLibraries.Musl`, `Memmove`, `WriteMantissa`,
-  `Format64`, `Format32`, `RyuEntryIface`, `CliMain`), and discharges
-  `ryu_cli_correct_proof : RyuCliStmt` via `musl_execve_start_reaches`.
+  existential subsystem interface (`VerifiedLibraries.Musl.Proofs.{StartupStandalone,Write}`,
+  `Memmove`, `WriteMantissa`, `Format64`, `Format32`, `RyuEntryIface`, `CliMain`), and discharges
+  `ryu_cli_correct_proof : RyuCliStmt` via `musl_crt_execve_start_reaches`.
 -/
-
-public section
 
 set_option autoImplicit false
 
@@ -98,10 +97,31 @@ private theorem ryuCli_main_sym_ok (onExit : ProcessOutcome → Prop)
   AbiCallOk.mono_ctx (ryuCliLoadedCtx_extract _)
     (main_sym_ok (ryuCliStdioIface onExit) (ryuCliEntryIface onExit) rfl {} rem outBytes)
 
-/-- Whole-binary `ElfRunsTo` total-correctness proof for `ryu_cli.elf`. -/
-theorem ryu_cli_correct_proof : RyuCliStmt := by
-  obtain ⟨img, hparse, _, hentry, hphdr, hphent, hphnum, hbrk⟩ := ryuCli_parse_ok
-  refine elfRunsTo_of_loadState_reaches hparse hbrk (fun _ hv => hv) (fun inputs s0 hv hload => ?_)
+/-- Whole-binary `ElfRunsTo` total-correctness proof for `ryu_cli.elf` across every valid
+    `CpuProfile`. -/
+public theorem ryu_cli_correct_proof : RyuCliStmt := by
+  obtain ⟨img, hparse, _hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := ryuCli_parse_ok
+  suffices hrun :
+      ElfRunsTo ryuCliBytes
+        (fun inputs => inputs.Valid)
+        (fun inputs out =>
+          let (ok, expected) := evalRyuStream inputs.stdin
+          out.exitCode = (if ok then 0#64 else 1#64) ∧
+          out.signal = none ∧
+          out.stdout = expected ∧
+          out.stderr = [] ∧
+          out.fs.entries = (initFsState inputs).entries)
+        (fun _ _ => False)
+        Program.pureMem by
+    intro cpu hcpu
+    dsimp only [RyuCliStmt, RyuStmtFor, AsmCore.Process.ElfRunsTo, arm64MachineFor]
+    rcases hrun with ⟨img', hparse', hrun'⟩
+    refine ⟨img', hparse', fun inputs ⟨hv, haux⟩ => ?_⟩
+    rcases hrun' cpu hcpu inputs hv haux with ⟨s0, hload, hproc⟩
+    refine ⟨MtState.ofSingle s0, ?_, hproc⟩
+    show (img'.loadState inputs cpu).map MtState.ofSingle = .ok (MtState.ofSingle s0)
+    rw [hload]; rfl
+  refine elfRunsTo_of_loadState_reaches hparse hbrk (fun _ hv => hv) fun inputs s0 hv hload => ?_
   rw [hentry]
   refine Reaches.bupd_left
     (ryuCli_world_init hparse hentry hphdr hphent hphnum hbrk hv hload) ?_
@@ -124,20 +144,20 @@ theorem ryu_cli_correct_proof : RyuCliStmt := by
         (ryuCliBinPl.atomAddr startAtom.id) ∗
       StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
       ptsTo ryuCliPhdrVaddr .discarded ryuCliPhdrBytes ∗
-      MuslRuntimeGlobalsInit ryuCliBinPl ∗
+      MuslCrtGlobalsInit ryuCliBinPl ∗
       tpidrOwn .full 0#64 ∗
       R_io)
     (by
       sep_rw [ryuCliLoadedCtx_extract
         (ryuCliLoadedCtx ∗ ptsTo ryuCliPhdrVaddr .discarded ryuCliPhdrBytes)]
-      sep_rw [ryuCliWritableInit_extract (MuslRuntimeGlobalsInit ryuCliBinPl)]
+      sep_rw [ryuCliWritableInit_extract (MuslCrtGlobalsInit ryuCliBinPl)]
       dsimp only [R_io]
       sep_cancel)
     ?_
   generalize hev : evalRyuStream inputs.stdin = ev
   obtain ⟨ok, expected⟩ := ev
-  exact musl_execve_start_reaches
-    (hpl := ({} : MuslRuntimePlacement ryuCliBinPl))
+  exact musl_crt_execve_start_reaches
+    (hpl := ({} : MuslCrtPlacement ryuCliBinPl))
     (hctx := ryuCliLoadedCtx_extract _)
     (R := R_io)
     (R_main := stderrStream [] ∗ fsEntries .full (initFsState inputs).entries)
@@ -169,5 +189,3 @@ theorem ryu_cli_correct_proof : RyuCliStmt := by
         rw [hx0]; decide)
 
 end CaseStudies.Ryu.Proofs.V2
-
-end

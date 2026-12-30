@@ -68,7 +68,7 @@ fn minimal_static_elf64(
     buf[4] = 2; // ELFCLASS64
     buf[5] = 1; // ELFDATA2LSB
     buf[6] = 1; // EV_CURRENT
-    buf[16..18].copy_from_slice(&elf::ET_EXEC.to_le_bytes());
+    buf[16..18].copy_from_slice(&elf::ET_EXEC.0.to_le_bytes());
     buf[18..20].copy_from_slice(&e_machine.to_le_bytes());
     buf[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
     buf[24..32].copy_from_slice(&entry.to_le_bytes());
@@ -100,8 +100,8 @@ fn minimal_static_elf64(
     write_phdr(
         &mut buf,
         0,
-        elf::PT_LOAD,
-        elf::PF_R | elf::PF_X,
+        elf::PT_LOAD.0,
+        (elf::PF_R | elf::PF_X).0,
         0x1000,
         vaddr,
         0x1000,
@@ -199,7 +199,7 @@ fn cli_parses_arch_flag_and_rejects_unknown() {
 #[test]
 fn verify_std_elf_for_arch_enforces_x86_64_invariants() {
     // Valid x86-64 ELF with non-4-byte-aligned entry point (allowed on x86-64, forbidden on AArch64).
-    let x86_elf = minimal_static_elf64(elf::EM_X86_64, 0x20_1000, 0x20_1003, None);
+    let x86_elf = minimal_static_elf64(elf::EM_X86_64.0, 0x20_1000, 0x20_1003, None);
     verify::check_std_elf_for_arch(&x86_elf, Arch::X86_64)
         .expect("valid x86-64 static ET_EXEC with 1-byte-aligned entry must pass");
 
@@ -207,13 +207,13 @@ fn verify_std_elf_for_arch_enforces_x86_64_invariants() {
     let err_wrong_arm = verify::check_std_elf_for_arch(&x86_elf, Arch::AArch64).unwrap_err();
     assert!(format!("{err_wrong_arm:#}").contains("expected EM_AARCH64"));
 
-    let arm_elf = minimal_static_elf64(elf::EM_AARCH64, 0x20_1000, 0x20_1000, None);
+    let arm_elf = minimal_static_elf64(elf::EM_AARCH64.0, 0x20_1000, 0x20_1000, None);
     verify::check_std_elf_for_arch(&arm_elf, Arch::AArch64).unwrap();
     let err_wrong_x86 = verify::check_std_elf_for_arch(&arm_elf, Arch::X86_64).unwrap_err();
     assert!(format!("{err_wrong_x86:#}").contains("expected EM_X86_64"));
 
     // 47-bit user VA ceiling (`X86_USER_VA_LIMIT = 0x7fff_ffff_f000`) enforced on x86-64.
-    let high_va_elf = minimal_static_elf64(elf::EM_X86_64, 0x8000_0000_0000, 0x8000_0000_0000, None);
+    let high_va_elf = minimal_static_elf64(elf::EM_X86_64.0, 0x8000_0000_0000, 0x8000_0000_0000, None);
     let err_va = verify::check_std_elf_for_arch(&high_va_elf, Arch::X86_64).unwrap_err();
     assert!(
         format!("{err_va:#}").contains("47-bit user address space"),
@@ -222,7 +222,7 @@ fn verify_std_elf_for_arch_enforces_x86_64_invariants() {
 
     // PT_AARCH64_MEMTAG_MTE is accepted on AArch64 but rejected on x86-64.
     let x86_mte = minimal_static_elf64(
-        elf::EM_X86_64,
+        elf::EM_X86_64.0,
         0x20_1000,
         0x20_1000,
         Some((0x7000_0002, 0, 0, 0, 0, 0)),

@@ -29,9 +29,8 @@
 //! | `**/*.md` | `README.md` | `doc` | `-` | All Markdown documentation across the repository |
 //! | `AsmCore/{Pure,Linux,Syscalls,Process,Spec}/**.lean`, `AsmCore/{ExecStatus,Memory,Pure,Syscalls}.lean` | `AsmCore/Memory.lean` | `tcb` | `AsmCore:Spec` (`CoreInitOnly`) | ISA-agnostic `Init`-only semantic core |
 //! | `AsmCore/Surface/**.lean`, `AsmCore.lean` | `AsmCore/Surface/Ascii.lean` | `tcb` | `AsmCore:Spec` (`SurfaceMacro`) | ISA-agnostic surface literal/file-bytes macros and package barrel |
-//! | `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core (`SepLogic.lean` is the sole notation allowlist entry) |
+//! | `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core |
 //! | `Arm64/Trusted/Surface/**.lean`, `Arm64.lean`, `Arm64/Trusted.lean`, `Arm64/Trusted/Process.lean` | `Arm64/Trusted/Surface/Abi.lean` | `tcb` | `Arm64:Spec` (`SurfaceMacro`) | Surface DSL macros/elaborators and package barrels |
-//! | `Arm64/Legacy.lean`, `Arm64/Legacy/**.lean` | `Arm64/Legacy/Object/LinkedImage.lean` | `proof` | `Arm64:Proof` | Deprecated `[OUTSIDE TCB]` `LinkedImage` compatibility modules (shrinking importer allowlist) |
 //! | `Arm64/Testing/**.lean` (`.Fixtures` at depth >= 4) | `Arm64/Testing/Audit/AxiomAudit/Fixtures.lean` | `testing` | `Arm64Testing:Fixture` | Deliberately unsound audit fixtures (importable only by parent module) |
 //! | `Arm64/Testing/**` (other `.lean` and non-Lake assets) | `Arm64/Testing/AsciiTests.lean` | `testing` | `Arm64Testing:Test` | Engine-level tests decoupled from `VerifiedLibraries` and `CaseStudies` |
 //! | `X86/Trusted/{ISA,Linux,Object,Process,Syscalls,Spec}/**.lean`, `X86/Trusted/{ISA,Syscalls}.lean` | `X86/Trusted/ISA/Decode.lean` | `tcb` | `X86:Spec` (`CoreInitOnly`) | `Init`-only x86-64 semantic core |
@@ -56,8 +55,8 @@
 //! | `VerifiedLibraries/Theorems[.lean]`, `{VerifiedLibraries,CaseStudies}/<Pkg>/Theorems[.lean]` | `CaseStudies/Alpha/Theorems/Top.lean` | `case-studies-tcb` | `Theorems:Theorems` | Closed `theorem`-only end-to-end statements (`Theorems` sink) |
 //! | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (Rust unit/integration tests) | `CaseStudies/Alpha/Implementation/src/tests.rs` | `testing` | `-` | Only `*.rs` files matching `is_test_path` (including `tests/`; never linked into verified objects); `.c`/`.h` under `tests/` stay `case-studies-tcb` |
 //! | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (target sources & build configs) | `CaseStudies/Alpha/Implementation/src/lib.rs` | `case-studies-tcb` | `-` | Verified C/Rust target inputs, translation configs, and linked ELFs |
-//! | `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/iris-lean-077ececc/Iris/Algebra/Auth.lean` | `proof` | `ProofLib:Proof` | Vendored third-party Lean proof libraries (algebra/BI/list lemmas; kernel-checked, outside TCB) |
-//! | `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/iris-lean-077ececc/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
+//! | `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/batteries-<rev>/Batteries/Data/List.lean` | `proof` | `ProofLib:Proof` | Optional vendored third-party Lean proof libraries (kernel-checked, outside TCB); pinned external `Iris` (`leanprover-community/iris-lean`) is also `ProofLib:Proof` |
+//! | `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/batteries-<rev>/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
 //! | `third_party/<case-study-pkg>-*/**` (`VENDORED_CASE_STUDY_DIR_PREFIXES`) | `third_party/hashbrown-0.17.1/src/lib.rs` | `case-studies-tcb` | `-` | Allowlisted vendored C/Rust upstream sources compiled into case studies (unknown `third_party/<dir>` fails closed) |
 //! | `tools/elf2lean/src/{trusted_*,lib.rs}` | `tools/elf2lean/src/lib.rs` | `tcb` | `-` | Core ELF extraction TCB (`tcb-rust-import` enforced) |
 //! | `tools/elf2lean/src/untrusted_atoms/**` (non-test) | `tools/elf2lean/src/untrusted_atoms/mod.rs` | `proof` | `-` | Untrusted `AtomSep.ObjLink` atom, ELF64 placement, and `PT_LOAD` slice witness emitter |
@@ -66,10 +65,9 @@
 //! | `tools/{elf2lean,proc-snapshot}/**` (`tests`, `*_test.rs`, `test_infra`) | `tools/elf2lean/src/tests.rs` | `testing` | `-` | Separated unit/integration tests of `[tcb]`/`[case-studies-tcb]` crates |
 //! | `tools/{elf2lean,proc-snapshot}/**` (`untrusted_*`, `src/main.rs`, `Cargo.toml`) | `tools/elf2lean/src/main.rs` | `infra` | `-` | Untrusted CLI/driver orchestration and crate manifests |
 //! | `tools/{isa-oracle,run-trusted-tests,sail-aarch64,sail-x86,unicorn-aarch64,unicorn-x86,x86-native-oracle,tcb-map}/**` | `tools/tcb-map/src/lib.rs` | `testing` | `-` | Differential ISA/loader harnesses and self-contained TCB auditor |
-//! | `tools/snapshot-link/**`, `tools/Cargo.{toml,lock}`, `tools/dev/**` | `tools/dev/repo-lints/src/lib.rs` | `infra` | `-` | Snapshot linker, workspace manifests, and developer/CI/review tools |
-//! | `scripts/tcb-map`, `scripts/dev/check-trust-guards.sh` | `scripts/tcb-map` | `testing` | `-` | Trust-guard entrypoints |
-//! | `evals/**` | `evals/tools/lean_ide/EVAL.txtpb` | `testing` | `-` | Co-located agent-facing tool evaluation suites (`evalin`) |
-//! | `scripts/**` (other scripts), `.github/**`, `.githooks/**`, `.agents/**`, `docs/**`, Lake/CI/git configs | `scripts/dev/pre-push-check` | `infra` | `-` | Build, CI, developer automation, and package manifests (`lakefile.*`, `ci.toml`) |
+//! | `tools/snapshot-link/**`, `tools/Cargo.{toml,lock}` | `tools/snapshot-link/src/main.rs` | `infra` | `-` | Snapshot linker and workspace manifests |
+//! | `scripts/tcb-map` | `scripts/tcb-map` | `testing` | `-` | Trust-guard entrypoint |
+//! | `scripts/**` (other scripts), Lake/git configs | `scripts/fetch-upstream-sources.sh` | `infra` | `-` | Build/fetch scripts and package manifests (`lakefile.*`, `.gitignore`) |
 //! <!-- END CANONICAL CONVENTION TABLE -->
 //!
 //! # When to Read This File
@@ -83,7 +81,7 @@ use std::fmt;
 use std::sync::LazyLock;
 
 pub use crate::discovery::{
-    Lib, ModuleClass, Role, STDLIB_ROOTS, VENDORED_CASE_STUDY_DIR_PREFIXES,
+    EXTERNAL_PROOF_LIB_ROOTS, Lib, ModuleClass, Role, STDLIB_ROOTS, VENDORED_CASE_STUDY_DIR_PREFIXES,
     VENDORED_LEAN_PROOF_LIB_PREFIXES, classify, fixture_owner, is_generated,
     is_vendored_case_study_dir, is_vendored_lean_proof_lib_dir, module_name_of_path, package_depth,
     strip_vendored_lean_lib_src_dir,
@@ -109,12 +107,6 @@ pub const PRIVATE_ONLY_IMPORTS: &[&str] = &[
     "ProofLib.Arm64.Core.GroundBridge",
     "ProofLib.X86.Core.ModelSyscalls",
 ];
-
-/// Shrinking Stage 3a allowlist of non-`Arm64.Legacy` Lean modules permitted to directly
-/// `import Arm64.Legacy[.*]` while `ProofLib/` and `Arm64/Testing/` preserve temporary bump
-/// compatibility for downstream consumers. Audited bidirectionally by
-/// [`crate::Workspace::check_imports`] (new importers are rejected; stale entries fail closed).
-pub const LEGACY_LINKED_IMAGE_IMPORTERS: &[&str] = &[];
 
 /// Explicit two-tier classification for every non-`Testing` Lean module in `Arm64` (`[tcb]`):
 /// - [`TrustedTcbTier::CoreInitOnly`]: semantic core TCB modules whose entire transitive import
@@ -220,7 +212,17 @@ pub const WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE: &str = "whole-process-no-library-
 /// refinement between two ELFs). Their trusted closure must not
 /// contain any [`LIBRARY_SPEC_MODULES`] module (strictly sorted; self-audited against the live
 /// `CaseStudies/` tree in `tests.rs` so retired or unlisted whole-process packages fail closed).
-pub const WHOLE_PROCESS_PACKAGES: &[&str] = &["Hashbrown", "Ryu"];
+pub const WHOLE_PROCESS_PACKAGES: &[&str] = &["Hashbrown", "MiniThreadRT", "Ryu"];
+
+/// `CaseStudies/<Pkg>` packages that export a verified library API contract in `Spec/`
+/// (for example, concurrent Iris-ARM64 Hoare triples over pinned ELF bytes) and optionally pin
+/// their ELF→API link theorem in `Theorems/`, rather than stating a closed whole-process
+/// `ElfRunsTo` / `ElfPartialRunsTo` theorem. Like [`WHOLE_PROCESS_PACKAGES`], their trusted
+/// closure (`Spec`/`Theorems`) must not contain any [`LIBRARY_SPEC_MODULES`] module, and their
+/// `Proofs/` tree remains strictly untrusted (`Role::Proof`). Strictly sorted and disjoint from
+/// [`WHOLE_PROCESS_PACKAGES`]; self-audited against the live `CaseStudies/` tree in
+/// `src/tests/repo_self_audit.rs`.
+pub const LIBRARY_API_PACKAGES: &[&str] = &[];
 
 /// Opt-in library specification DSL modules (`Specs.Dsl[.*]` and `SpecsX86[.*]`) that define
 /// ground separation logic, subroutine Hoare/CT triples, and `c_spec`/`rust_spec` surface macros.
@@ -306,7 +308,7 @@ pub enum TrustCategory {
     /// `tcb_rust_import`).
     #[serde(rename = "case-studies-tcb")]
     CaseStudiesTcb,
-    /// Untrusted machine-checked proofs & proof automation (`[proof]`): `Arm64/Legacy/`, `ProofLib/`,
+    /// Untrusted machine-checked proofs & proof automation (`[proof]`): `ProofLib/`,
     /// `{VerifiedLibraries,CaseStudies}/<Pkg>.lean`,
     /// `{VerifiedLibraries,CaseStudies}/<Pkg>/Proofs/`, `Generated/` Lean modules other than
     /// `*PlacedObj` / `*PlacedObjShard<k>` / `*ExtractedObj` / `*ElfObj` (including legacy `*Obj`
@@ -529,8 +531,6 @@ pub fn classify_path(rel_path: &str) -> Option<TrustCategory> {
         "Arm64" => {
             if parts.get(1) == Some(&"Testing") {
                 Some(TrustCategory::Testing)
-            } else if parts.get(1) == Some(&"Legacy") {
-                Some(TrustCategory::Proof)
             } else {
                 Some(TrustCategory::Tcb)
             }
@@ -701,8 +701,6 @@ pub enum Scope {
     NonTesting,
     /// Everything outside `ProofLib/` and `Arm64/Testing/`.
     OutsideProofLibAndArm64Testing,
-    /// Everything outside `Arm64/Legacy*`, `ProofLib/`, and `Arm64/Testing/`.
-    OutsideLegacyLinkedImage,
     Spec,
     /// `Role::Spec` modules outside [`is_spec_macro_syntax_allowed`].
     SpecNonSurface,
@@ -731,16 +729,6 @@ impl Scope {
                     Lib::ProofLib | Lib::ProofLibX86 | Lib::Arm64Testing | Lib::X86Testing
                 ) && !path.starts_with("Arm64/Testing")
                     && !path.starts_with("X86/Testing")
-            }
-            Scope::OutsideLegacyLinkedImage => {
-                !matches!(
-                    class.lib,
-                    Lib::ProofLib | Lib::ProofLibX86 | Lib::Arm64Testing | Lib::X86Testing
-                ) && !(class.lib == Lib::Arm64 && class.role == Role::Proof)
-                    && !path.starts_with("Arm64/Legacy")
-                    && !path.starts_with("Arm64/Testing")
-                    && !path.starts_with("X86/Testing")
-                    && !path.starts_with("ProofLib/")
             }
             Scope::Spec => class.role == Role::Spec,
             Scope::SpecNonSurface => {
@@ -831,7 +819,7 @@ pub fn hash_cmd_regex() -> Regex {
 /// keywords glued to a preceding number literal (including `<digits>.<frac>` and `<digits>.e<exp>`)
 /// or non-`isIdFirst` token.
 pub fn word(word: &str) -> Regex {
-    let ident = format!(r"{LEAN_ID_REST}.\-");
+    let ident = format!(r"{LEAN_ID_REST}.");
     Regex::new(&format!(
         r"(?:^|[^{ident}])(?:[{LEAN_ID_NON_FIRST}][{LEAN_ID_REST}.]*)?({word})(?:$|[^{ident}])"
     ))
@@ -888,7 +876,7 @@ pub const SPEC_FORBIDDEN_ATTRIBUTES: &[(&str, &str)] = &[
 ];
 
 /// Reviewed non-`Arm64/Trusted/Surface/` `Role::Spec` files that define separation-logic notations
-/// or specification DSL syntax/macros (strictly sorted; self-audited in `tests.rs` alongside
+/// or specification DSL syntax/macros (strictly sorted; self-audited in `src/tests/` alongside
 /// `Arm64/Trusted/Surface/*.lean` so stale entries fail closed).
 pub const SPEC_MACRO_SYNTAX_ALLOWLIST: &[&str] = &[
     "Specs/Dsl/Abi.lean",
@@ -896,11 +884,38 @@ pub const SPEC_MACRO_SYNTAX_ALLOWLIST: &[&str] = &[
     "SpecsX86/SepLogic.lean",
 ];
 
+/// Reviewed library-API `Role::Spec` modules whose public contract is stated in the unified
+/// Iris-ARM64 concurrency logic (`wpStop` / `MtIPropFor`, bridged back to trusted `MtStep`
+/// semantics via `ProofLib.Arm64.Core.MtAdequacyUnified`).
+///
+/// Unlike whole-process `Spec/Top.lean` modules (which import only `Role::Spec` TCB modules),
+/// entries here may import ONLY the concurrency-logic vocabulary modules listed in
+/// [`CONCURRENT_API_SPEC_PROOFLIB_IMPORTS`] (and never `Proofs/`, `Testing/`, `Theorems/`, or
+/// arbitrary `ProofLib` internals). Strictly sorted and self-audited in
+/// `src/tests/repo_self_audit.rs` so stale or unused entries fail closed.
+pub const CONCURRENT_API_SPEC_ALLOWLIST: &[&str] = &[];
+
+/// The exact `ProofLib` concurrency-logic vocabulary modules that a reviewed
+/// [`CONCURRENT_API_SPEC_ALLOWLIST`] `Role::Spec` module may import (strictly sorted).
+pub const CONCURRENT_API_SPEC_PROOFLIB_IMPORTS: &[&str] = &[
+    "ProofLib.Arm64.Concurrent.Lib.ElfBridge",
+    "ProofLib.Arm64.Concurrent.Lib.Ghost",
+    "ProofLib.Arm64.Concurrent.Lib.SeqLift",
+    "ProofLib.Arm64.Core.MtWpUnified",
+];
+
+/// Whether a `Role::Spec` module at `path` (repo-relative) is allowed to import `imported`
+/// despite `imported` having `Role::Proof`.
+pub fn is_concurrent_api_spec_import_allowed(path: &str, imported: &str) -> bool {
+    CONCURRENT_API_SPEC_ALLOWLIST.contains(&path)
+        && CONCURRENT_API_SPEC_PROOFLIB_IMPORTS.contains(&imported)
+}
+
 /// Whether `path` (repo-relative) is allowed to define surface syntax, macros, elaborators, or
 /// notations: direct children `AsmCore/Surface/<Name>.lean` and
 /// `Arm64/Trusted/Surface/<Name>.lean` by directory convention (nested subdirectories are
 /// **not** exempt, so every exempt file is enumerated by the non-recursive self-audit in
-/// `tests.rs`), plus [`SPEC_MACRO_SYNTAX_ALLOWLIST`].
+/// `src/tests/`), plus [`SPEC_MACRO_SYNTAX_ALLOWLIST`].
 pub fn is_spec_macro_syntax_allowed(path: &str) -> bool {
     for prefix in [
         "AsmCore/Surface/",
@@ -952,8 +967,14 @@ pub static LINE_RULES: LazyLock<Vec<LineRule>> = LazyLock::new(|| {
         ),
         rule(
             NonFixture,
-            &["+native"],
-            Regex::new(r"\b(decide\s*\+native)\b").unwrap(),
+            &["decide"],
+            Regex::new(concat!(
+                r"\b(decide(?:\s*(?:[+\-][A-Za-z_][A-Za-z0-9_']*|\([^)]*\)))*",
+                r"(?:\s*\+native\b",
+                r"|\s*\(\s*native\s*:=\s*(?:true\b|[^f)\s][^)]*|f(?:[^a)\s][^)]*|\s*\))|fa(?:[^l)\s][^)]*|\s*\))|fal(?:[^s)\s][^)]*|\s*\))|fals(?:[^e)\s][^)]*|\s*\))|false[A-Za-z0-9_'!?][^)]*)\)",
+                r"|\s*\(\s*config\s*:=\s*\{[^}]*\bnative\s*:=\s*(?:true\b|[^f},\s][^},]*|f[^a},\s][^},]*|fa[^l},\s][^},]*|fal[^s},\s][^},]*|fals[^e},\s][^},]*|false[A-Za-z0-9_'!?][^},]*)[^}]*\}\s*\)))",
+            ))
+            .unwrap(),
             "$1 (trusts the compiler)",
         ),
         // Metaprograms that build `Lean.ofReduceBool` proofs directly bypass the `native_decide`
@@ -1040,7 +1061,7 @@ pub static LINE_RULES: LazyLock<Vec<LineRule>> = LazyLock::new(|| {
             Spec,
             &["partial"],
             Regex::new(&format!(
-                r"(?:^|[^{LEAN_ID_REST}.\-`])(?:[{LEAN_ID_NON_FIRST}][{LEAN_ID_REST}.]*)?partial\s+(?:(?:public|meta|noncomputable)\s+)*(?:def|abbrev)\b"
+                r"(?:^|[^{LEAN_ID_REST}.`])(?:[{LEAN_ID_NON_FIRST}][{LEAN_ID_REST}.]*)?partial\s+(?:(?:public|meta|noncomputable)\s+)*(?:def|abbrev)\b"
             ))
             .unwrap(),
             "partial def in Spec module (introduces an opaque constant)",

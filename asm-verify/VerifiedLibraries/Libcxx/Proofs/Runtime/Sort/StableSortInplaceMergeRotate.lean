@@ -16,7 +16,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortInplaceMergeCommon
-import ProofLib.Arm64.IPM
 
 /-!
 # Inlined `std::__rotate_forward` (`B22..B37 → B38`) for `std::__1::__inplace_merge<Movable64Sp3*>`

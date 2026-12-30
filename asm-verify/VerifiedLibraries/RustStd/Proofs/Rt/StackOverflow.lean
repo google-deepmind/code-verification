@@ -18,10 +18,9 @@ public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas8Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
 import VerifiedLibraries.RustStd.Proofs.Rt.StackOverflowV4
 import VerifiedLibraries.RustStd.Proofs.Rt.StackOverflowActiveV4
@@ -114,6 +113,7 @@ abbrev dropHandlerAtom : CodeAtom :=
     sigAltStackOwn sas ∗
     protNoneRange base 4096 ∗
     ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+    mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
   post := fun _ _ =>
     let pgLen := altStackTotalPgLen auxPairs
@@ -1234,7 +1234,8 @@ theorem drop_handler_active_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
             base.toNat % PAGE_SIZE = 0 ∧ 0 < (stackSz + 4096#64).toNat ∧
             base.toNat + pgLen ≤ USER_VA_LIMIT ∧ 4096 ≤ pgLen ∧ pgLen ≤ 2 ^ 36⌝ ∗
           protNoneRange base 4096 ∗
-          ptsToUninit (base + 4096#64) (pgLen - 4096)
+          ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
       | _ => ⌜False⌝,
     post := fun _ rets =>
       match rets with
@@ -1397,7 +1398,8 @@ theorem drop_handler_active_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
           have hreg := altStack_munmapRegion base h4096 hhi
           have hpg_eq : Arm64.pageAlignUp rb.x1.toNat = pgLen := by rw [hlen]
           refine pure_sepConj_intro_left ⟨by rw [haddr]; exact hpg, by rw [hlen]; exact hpos,
-            by rw [haddr, hpg_eq]; exact hlim, by rw [haddr, hpg_eq]; exact hreg⟩ Entails.rfl)
+            by rw [haddr, hpg_eq]; exact hlim, by rw [haddr, hpg_eq]; exact hreg⟩ ?_
+          rw [haddr, hpg_eq]; sep_perm)
         (fun _ rb' => by
           rw [show readCallConvRets cc2_1 rb' = [.int .w64 rb'.x0] from rfl]
           dsimp only [munmapV4, munmapSpec]; sep_cancel)
@@ -1522,6 +1524,7 @@ theorem drop_handler_active_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
       sigAltStackOwn sas ∗
       protNoneRange base 4096 ∗
       ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
       dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag,
     post := fun _ _ =>
       ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗
@@ -1567,6 +1570,7 @@ theorem drop_handler_active_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
       ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
       ErrnoOwn ∗ sigAltStackOwn sas ∗ protNoneRange base 4096 ∗
       ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
       dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag)) ?_
   apply pure_sepConj_elim_left
   rintro ⟨rfl, hne0, _hmin, hpg, hlim, halign, hbnd, haux_hi, haux_keys, haux_ptr⟩
@@ -1730,11 +1734,13 @@ theorem drop_handler_active_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
                       Option.getD]; rfl)
                   refine Entails.trans (by
                     sep_frame; exact Entails.rfl : _ ⊢
-                      (protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096)) ∗ _) ?_
+                      (protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+                        mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)) ∗ _) ?_
                   refine Entails.trans (sepConj_mono_left _ (by
                     dsimp only [munmapV4]
                     exact pure_sepConj_intro_left ⟨rfl, rfl, hpg, hsz_pos, hlim, hpg_lo, hpg_hi⟩ Entails.rfl :
-                      (protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096)) ⊢
+                      (protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+                        mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)) ⊢
                         munmapV4.pre [.int .w64 base, .int .w64 (stackSz + 4096#64)])) ?_
                   apply wpOps_call_eq munmapV4 [.int .w64 base, .int .w64 (stackSz + 4096#64)] rfl
                     (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)))

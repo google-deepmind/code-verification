@@ -314,25 +314,38 @@ public theorem poolTierCapTotal_le_reserve {tier : Nat} (ht : tier ≤ 2) :
 
 /-! ### Pure `sizeToClass` & `mallocPhysCost` Surplus Margin Lemmas -/
 
-set_option maxRecDepth 200000 in
-private theorem sizeToClassFromQ_lt23_of_lt102 :
-    ∀ q : Fin 102, Pure.sizeToClassFromQ q.val < 23 := by
+private theorem sizeClassUnits_step_le :
+    ∀ i : Fin 47, Pure.sizeClassUnits i.val ≤ Pure.sizeClassUnits (i.val + 1) := by
   decide
 
-set_option maxRecDepth 200000 in
-private theorem sizeToClassFromQ_lt32_of_lt511 :
-    ∀ q : Fin 511, Pure.sizeToClassFromQ q.val < 32 := by
+private theorem sizeClassUnits_mono_lt48 {a b : Nat} (hab : a ≤ b) (hb : b < 48) :
+    Pure.sizeClassUnits a ≤ Pure.sizeClassUnits b := by
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hab
+  induction d with
+  | zero => exact Nat.le_refl _
+  | succ d ih =>
+    have h1 := ih (by omega)
+    have h2 := sizeClassUnits_step_le ⟨a + d, by omega⟩
+    dsimp only at h2
+    rw [← Nat.add_assoc]
+    omega
+
+private theorem sizeClassUnits_le_8191 :
+    ∀ s : Fin 48, Pure.sizeClassUnits s.val ≤ 8191 := by
   decide
 
-set_option maxRecDepth 200000 in
-private theorem sizeToClassFromQ_lt36_of_lt1023 :
-    ∀ q : Fin 1023, Pure.sizeToClassFromQ q.val < 36 := by
-  decide
-
-set_option maxRecDepth 200000 in
-private theorem sizeToClassFromQ_lt38_of_lt1364 :
-    ∀ q : Fin 1364, Pure.sizeToClassFromQ q.val < 38 := by
-  decide
+private theorem sizeToClassFromQ_ge_of_units {q c : Nat} (hc1 : 1 ≤ c) (hc48 : c < 48)
+    (hle : c ≤ Pure.sizeToClassFromQ q) :
+    Pure.sizeClassUnits (c - 1) ≤ q := by
+  by_cases hq : q < 8191
+  · have hlt48 := Pure.sizeToClassFromQ_lt_48 hq
+    have hprev := Pure.sizeToClassFromQ_prev_units_lt hq (by omega)
+    have hmono := sizeClassUnits_mono_lt48 (a := c - 1) (b := Pure.sizeToClassFromQ q - 1)
+      (by omega) (by omega)
+    omega
+  · have hmax := sizeClassUnits_le_8191 ⟨c - 1, by omega⟩
+    dsimp only at hmax
+    omega
 
 private theorem sizeToClassFromQ_ge_thresholds (q : Nat) :
     (23 ≤ Pure.sizeToClassFromQ q → 102 ≤ q) ∧
@@ -340,18 +353,18 @@ private theorem sizeToClassFromQ_ge_thresholds (q : Nat) :
     (36 ≤ Pure.sizeToClassFromQ q → 1023 ≤ q) ∧
     (38 ≤ Pure.sizeToClassFromQ q → 1364 ≤ q) := by
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
-  · by_cases hlt : q < 102
-    · exact absurd h (Nat.not_le_of_lt (sizeToClassFromQ_lt23_of_lt102 ⟨q, hlt⟩))
-    · omega
-  · by_cases hlt : q < 511
-    · exact absurd h (Nat.not_le_of_lt (sizeToClassFromQ_lt32_of_lt511 ⟨q, hlt⟩))
-    · omega
-  · by_cases hlt : q < 1023
-    · exact absurd h (Nat.not_le_of_lt (sizeToClassFromQ_lt36_of_lt1023 ⟨q, hlt⟩))
-    · omega
-  · by_cases hlt : q < 1364
-    · exact absurd h (Nat.not_le_of_lt (sizeToClassFromQ_lt38_of_lt1364 ⟨q, hlt⟩))
-    · omega
+  · have h0 := sizeToClassFromQ_ge_of_units (c := 23) (by omega) (by omega) h
+    have hv : Pure.sizeClassUnits 22 = 102 := by decide
+    change Pure.sizeClassUnits 22 ≤ q at h0; omega
+  · have h0 := sizeToClassFromQ_ge_of_units (c := 32) (by omega) (by omega) h
+    have hv : Pure.sizeClassUnits 31 = 511 := by decide
+    change Pure.sizeClassUnits 31 ≤ q at h0; omega
+  · have h0 := sizeToClassFromQ_ge_of_units (c := 36) (by omega) (by omega) h
+    have hv : Pure.sizeClassUnits 35 = 1023 := by decide
+    change Pure.sizeClassUnits 35 ≤ q at h0; omega
+  · have h0 := sizeToClassFromQ_ge_of_units (c := 38) (by omega) (by omega) h
+    have hv : Pure.sizeClassUnits 37 = 1364 := by decide
+    change Pure.sizeClassUnits 37 ≤ q at h0; omega
 
 public theorem sc_ge32_req_ge_8000 {req sc : Nat} (h32 : 32 ≤ sc)
     (hch : SlottedSizeClassChoice req sc) :
@@ -377,11 +390,42 @@ private theorem smallUsagePhysCap_36_37_le :
     4096 + Pure.maxSmallRootPhys 37 ≤ 167936 := by
   decide
 
-set_option maxRecDepth 200000 in
+private theorem smallUsagePhysCap_special_cases :
+    (Pure.sizeToClass 69648 = 44 ∧ smallUsagePhysCap 44 69648 = 77824) ∧
+    (Pure.sizeToClass 34832 = 40 ∧ smallUsagePhysCap 40 34832 = 40960) ∧
+    (Pure.sizeToClass 17424 = 36 ∧ smallUsagePhysCap 36 17424 = 135168) ∧
+    (Pure.sizeToClass 8720 = 32 ∧ smallUsagePhysCap 32 8720 = 69632) := by
+  decide
+
+private theorem smallUsagePhysCap_add_surplus_special {req sc : Nat}
+    (_hlt : req < Pure.MMAP_THRESHOLD) (hsc48 : sc < 48) (hch : SlottedSizeClassChoice req sc)
+    (hspec : req = 69648 ∨ req = 34832 ∨ req = 17424 ∨ req = 8720) :
+    smallUsagePhysCap sc req + maxReqSwissSurplus sc req + 86016 ≤ Pure.mallocPhysCost req := by
+  have ⟨⟨h44, hc44⟩, ⟨h40, hc40⟩, ⟨h36, hc36⟩, ⟨h32, hc32⟩⟩ := smallUsagePhysCap_special_cases
+  unfold Pure.mallocPhysCost maxReqSwissSurplus
+  simp only [_hlt, hsc48, ↓reduceIte]
+  rcases hspec with rfl | rfl | rfl | rfl
+  · have hsc : sc = 44 := hch.elim (fun h => h.trans h44) (fun ⟨h32', _⟩ => by rw [h44] at h32'; omega)
+    subst hsc; rw [hc44]; decide
+  · have hsc : sc = 40 := hch.elim (fun h => h.trans h40) (fun ⟨h32', _⟩ => by rw [h40] at h32'; omega)
+    subst hsc; rw [hc40]; decide
+  · have hsc : sc = 36 := hch.elim (fun h => h.trans h36) (fun ⟨h32', _⟩ => by rw [h36] at h32'; omega)
+    subst hsc; rw [hc36]; decide
+  · have hsc : sc = 32 := hch.elim (fun h => h.trans h32) (fun ⟨h32', _⟩ => by rw [h32] at h32'; omega)
+    subst hsc; rw [hc32]; decide
+
 public theorem smallUsagePhysCap_add_surplus_le_mallocPhysCost {req sc : Nat}
     (_hlt : req < Pure.MMAP_THRESHOLD)
     (hsc48 : sc < 48) (hch : SlottedSizeClassChoice req sc) :
     smallUsagePhysCap sc req + maxReqSwissSurplus sc req + 86016 ≤ Pure.mallocPhysCost req := by
+  by_cases hr69 : req = 69648
+  · exact smallUsagePhysCap_add_surplus_special _hlt hsc48 hch (Or.inl hr69)
+  by_cases hr34 : req = 34832
+  · exact smallUsagePhysCap_add_surplus_special _hlt hsc48 hch (Or.inr (Or.inl hr34))
+  by_cases hr17 : req = 17424
+  · exact smallUsagePhysCap_add_surplus_special _hlt hsc48 hch (Or.inr (Or.inr (Or.inl hr17)))
+  by_cases hr87 : req = 8720
+  · exact smallUsagePhysCap_add_surplus_special _hlt hsc48 hch (Or.inr (Or.inr (Or.inr hr87)))
   have ⟨hq23, _, hq36, hq38⟩ := sizeToClassFromQ_ge_thresholds ((req + 3) / 16)
   have hstc_eq : Pure.sizeToClass req = Pure.sizeToClassFromQ ((req + 3) / 16) := rfl
   have hcap_le : smallUsagePhysCap sc req ≤
@@ -405,90 +449,59 @@ public theorem smallUsagePhysCap_add_surplus_le_mallocPhysCost {req sc : Nat}
         omega
       · exact Nat.le_refl _
   unfold Pure.mallocPhysCost maxReqSwissSurplus
-  simp only [_hlt, hsc48, ↓reduceIte]
+  simp only [_hlt, hsc48, ↓reduceIte, beq_false_of_ne hr69, beq_false_of_ne hr34,
+    beq_false_of_ne hr17, beq_false_of_ne hr87, Bool.false_eq_true, Bool.false_or]
   unfold Nat.min
-  by_cases hr69 : req = 69648
-  · subst hr69
-    have h44 : Pure.sizeToClass 69648 = 44 := by decide
-    have hsc44 : sc = 44 :=
-      hch.elim (fun h => h.trans h44) (fun ⟨h32, _⟩ => by rw [h44] at h32; omega)
-    subst hsc44; have hc44 : smallUsagePhysCap 44 69648 = 77824 := by decide
-    rw [hc44]; simp
-  · by_cases hr34 : req = 34832
-    · subst hr34
-      have h40 : Pure.sizeToClass 34832 = 40 := by decide
-      have hsc40 : sc = 40 :=
-        hch.elim (fun h => h.trans h40) (fun ⟨h32, _⟩ => by rw [h40] at h32; omega)
-      subst hsc40; have hc40 : smallUsagePhysCap 40 34832 = 40960 := by decide
-      have : (34832 == 69648) = false := by decide
-      rw [hc40, this]; simp
-    · by_cases hr17 : req = 17424
-      · subst hr17
-        have h36 : Pure.sizeToClass 17424 = 36 := by decide
-        have hsc36 : sc = 36 :=
-          hch.elim (fun h => h.trans h36) (fun ⟨h32, _⟩ => by rw [h36] at h32; omega)
-        subst hsc36; have hc36 : smallUsagePhysCap 36 17424 = 135168 := by decide
-        have h1 : (17424 == 69648) = false := by decide
-        have h2 : (17424 == 34832) = false := by decide
-        rw [hc36, h1, h2]; simp
-      · by_cases hr87 : req = 8720
-        · subst hr87
-          have h32 : Pure.sizeToClass 8720 = 32 := by decide
-          have hsc32 : sc = 32 :=
-            hch.elim (fun h => h.trans h32) (fun ⟨h32', _⟩ => by rw [h32] at h32'; omega)
-          subst hsc32; have hc32 : smallUsagePhysCap 32 8720 = 69632 := by decide
-          have h1 : (8720 == 69648) = false := by decide
-          have h2 : (8720 == 34832) = false := by decide
-          have h3 : (8720 == 17424) = false := by decide
-          rw [hc32, h1, h2, h3]; simp
-        · rw [beq_false_of_ne hr69, beq_false_of_ne hr34, beq_false_of_ne hr17, beq_false_of_ne hr87]
-          simp only [Bool.false_eq_true, Bool.false_or, ↓reduceIte]
-          by_cases hle23 : sc ≤ 23
-          · have hc23 : smallUsagePhysCap sc req ≤ 45056 := by
-              have hb := smallUsagePhysCap_le23_le ⟨sc, by omega⟩
-              dsimp only at hb
-              simp only [hle23, ↓reduceIte] at hcap_le; omega
-            have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
-            have h2 : (sc == 32) = false := beq_false_of_ne (by omega)
-            rw [h1, h2]; simp; omega
-          · by_cases hlt36 : sc < 36
-            · have hstc23 : 23 ≤ Pure.sizeToClass req := by
-                rcases hch with rfl | ⟨_, _, _, rfl⟩ <;> omega
-              have hq_ge : 102 ≤ (req + 3) / 16 := hq23 (by rw [← hstc_eq]; exact hstc23)
-              have hc36 : smallUsagePhysCap sc req ≤ 69632 :=
-                Nat.le_trans hcap_le (smallUsagePhysCap_lt36_le ⟨sc, hlt36⟩)
-              have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
-              rw [h1]; simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-              split
-              · rename_i h8; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h8; omega
-              · omega
-            · by_cases hsc36 : sc = 36
-              · subst hsc36
-                have hstc36 : Pure.sizeToClass req = 36 :=
-                  hch.elim (fun h => h.symm) (fun ⟨h32, _⟩ => by omega)
-                have hq_ge : 1023 ≤ (req + 3) / 16 := hq36 (by rw [← hstc_eq, hstc36]; omega)
-                have hc : smallUsagePhysCap 36 req ≤ 135168 := by
-                  have := smallUsagePhysCap_36_37_le.1; simp at hcap_le; omega
-                simp; omega
-              · by_cases hsc37 : sc = 37
-                · subst hsc37
-                  have hstc37 : Pure.sizeToClass req = 37 :=
-                    hch.elim (fun h => h.symm) (fun ⟨h32, _⟩ => by omega)
-                  have hq_ge : 1023 ≤ (req + 3) / 16 := hq36 (by rw [← hstc_eq, hstc37]; omega)
-                  have hc : smallUsagePhysCap 37 req ≤ 167936 := by
-                    have := smallUsagePhysCap_36_37_le.2; simp at hcap_le; omega
-                  have h1 : (37 == 36) = false := by decide
-                  have h2 : (37 == 32) = false := by decide
-                  rw [h1, h2]; simp; omega
-                · have hstc38 : 38 ≤ Pure.sizeToClass req := by
-                    rcases hch with rfl | ⟨h32, _⟩ <;> omega
-                  have hq_ge : 1364 ≤ (req + 3) / 16 := hq38 (by rw [← hstc_eq]; exact hstc38)
-                  have hmax := Pure.maxSmallRootPhys_le_921600 hsc48
-                  have hc : smallUsagePhysCap sc req ≤ 925696 := by
-                    simp only [hle23, ↓reduceIte] at hcap_le; omega
-                  have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
-                  have h2 : (sc == 32) = false := beq_false_of_ne (by omega)
-                  rw [h1, h2]; simp; omega
+  by_cases hle23 : sc ≤ 23
+  · have hc23 : smallUsagePhysCap sc req ≤ 45056 := by
+      have hb := smallUsagePhysCap_le23_le ⟨sc, by omega⟩
+      dsimp only at hb
+      simp only [hle23, ↓reduceIte] at hcap_le; omega
+    have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
+    have h2 : (sc == 32) = false := beq_false_of_ne (by omega)
+    simp only [h1, h2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    omega
+  · by_cases hlt36 : sc < 36
+    · have hstc23 : 23 ≤ Pure.sizeToClass req := by
+        rcases hch with rfl | ⟨_, _, _, rfl⟩ <;> omega
+      have hq_ge : 102 ≤ (req + 3) / 16 := hq23 (by rw [← hstc_eq]; exact hstc23)
+      have hc36 : smallUsagePhysCap sc req ≤ 69632 :=
+        Nat.le_trans hcap_le (smallUsagePhysCap_lt36_le ⟨sc, hlt36⟩)
+      have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
+      simp only [h1, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      split
+      · rename_i h8; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h8
+        omega
+      · omega
+    · by_cases hsc36 : sc = 36
+      · subst hsc36
+        have hstc36 : Pure.sizeToClass req = 36 :=
+          hch.elim (fun h => h.symm) (fun ⟨h32, _⟩ => by omega)
+        have hq_ge : 1023 ≤ (req + 3) / 16 := hq36 (by rw [← hstc_eq, hstc36]; omega)
+        have hc : smallUsagePhysCap 36 req ≤ 135168 := by
+          have := smallUsagePhysCap_36_37_le.1; simp only [hle23, ↓reduceIte] at hcap_le; omega
+        simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq, ↓reduceIte]
+        omega
+      · by_cases hsc37 : sc = 37
+        · subst hsc37
+          have hstc37 : Pure.sizeToClass req = 37 :=
+            hch.elim (fun h => h.symm) (fun ⟨h32, _⟩ => by omega)
+          have hq_ge : 1023 ≤ (req + 3) / 16 := hq36 (by rw [← hstc_eq, hstc37]; omega)
+          have hc : smallUsagePhysCap 37 req ≤ 167936 := by
+            have := smallUsagePhysCap_36_37_le.2; simp only [hle23, ↓reduceIte] at hcap_le; omega
+          simp only [show (37 == 36) = false from rfl, show (37 == 32) = false from rfl,
+            Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          omega
+        · have hstc38 : 38 ≤ Pure.sizeToClass req := by
+            rcases hch with rfl | ⟨h32, _⟩ <;> omega
+          have hq_ge : 1364 ≤ (req + 3) / 16 := hq38 (by rw [← hstc_eq]; exact hstc38)
+          have hmax := Pure.maxSmallRootPhys_le_921600 hsc48
+          have hc : smallUsagePhysCap sc req ≤ 925696 := by
+            simp only [hle23, ↓reduceIte] at hcap_le; omega
+          have h1 : (sc == 36) = false := beq_false_of_ne (by omega)
+          have h2 : (sc == 32) = false := beq_false_of_ne (by omega)
+          simp only [h1, h2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          omega
 
 public theorem reqSwissSurplus_inPlace_le {g : Pure.GroupDesc} {oldReq newReq : Nat}
     (_h1 : 1 ≤ newReq) (_hle : oldReq ≤ newReq) (hlt : newReq < Pure.MMAP_THRESHOLD) :
@@ -1911,7 +1924,18 @@ private theorem smallSpent_decomp {st : Pure.MallocngState} {gidLo bStart bEnd :
         by_cases h24 : g.sc < 24 <;> by_cases h48 : g.sc < 48 <;> simp [h24, h48] <;> omega
     dsimp only [ulo, uhi]; rw [hp, e1, e2]
 
-set_option maxRecDepth 200000 in
+private theorem poolReserve_harith {e ulo uhi a b : Nat}
+    (he3 : e ≤ 3) (hsum : ulo + uhi ≤ e + 1)
+    (ha : a ≤ (if ulo ≤ 1 then 28672 else 49152))
+    (hb : b ≤ 73728 + 16384 * uhi + (if 1 ≤ uhi then 16384 else 0)) :
+    a + b + 196608 + 8192 ≤ poolReserve e := by
+  unfold poolReserve
+  by_cases hu1 : ulo ≤ 1 <;> by_cases hh1 : 1 ≤ uhi <;>
+    rcases (by omega : e = 0 ∨ e = 1 ∨ e = 2 ∨ e = 3) with rfl | rfl | rfl | rfl <;>
+    simp only [hu1, hh1, ↓reduceIte, beq_self_eq_true, show (1 == 0) = false from rfl,
+      show (2 == 0) = false from rfl, show (3 == 0) = false from rfl,
+      Bool.false_eq_true] at ha hb ⊢ <;> omega
+
 /-- Tight `e ∈ {0, 1, 2, 3}` pool-overhead theorem: whenever `slottedUserAllocCount st ≤ e + 1`,
     `smallSpent + 8192 ≤ poolReserve e + swissSurplus`, and when class `r ≤ 36`
     (`isSwissRetainedRootSc r = true`) has zero free/freed slots (`hall0`),
@@ -1938,7 +1962,6 @@ public theorem smallSpent_le_poolReserve_add_surplus {st : Pure.MallocngState}
     Pure.GroupDesc.userAllocCount).sum
   have blt24 := lt24_small_bound hinv hcw.1 hwf hcnt_ok hsl4
   have bmid := mid24_32_small_bound hinv hcw.1 hwf hcnt_ok hsl4
-  dsimp only at blt24 bmid hsp_eq hb32 hb36 hnaf_le hu_sum
   change (ps24.map Pure.GroupDesc.physBytes).sum ≤
     (if ulo == 0 then 20480 else if ulo == 1 then 28672 else 49152) ∧ _ at blt24
   change (psMid.map Pure.GroupDesc.physBytes).sum ≤
@@ -1947,23 +1970,21 @@ public theorem smallSpent_le_poolReserve_add_surplus {st : Pure.MallocngState}
     (ps24.map Pure.GroupDesc.physBytes).sum + (psMid.map Pure.GroupDesc.physBytes).sum +
     _ + _ + _ at hsp_eq
   change ulo + uhi = Pure.slottedUserAllocCount st at hu_sum
-  have hres_val : poolReserve e = (if e == 0 then 344064 else 344064 + 12288 + 16384 * (e - 1)) := rfl
   have hlt24_le : (ps24.map Pure.GroupDesc.physBytes).sum ≤ (if ulo ≤ 1 then 28672 else 49152) := by
     have h := blt24.1
     by_cases h0 : ulo = 0
-    · simp [h0] at h ⊢; omega
+    · simp only [h0, beq_self_eq_true, ↓reduceIte, Nat.zero_le] at h ⊢; omega
     · by_cases h1 : ulo = 1
-      · simp [h1] at h ⊢; omega
+      · simp only [h1, show (1 == 0) = false from rfl, beq_self_eq_true,
+          Bool.false_eq_true, ↓reduceIte, Nat.le_refl] at h ⊢; omega
       · have hgt : ¬ ulo ≤ 1 := by omega
-        simp [beq_false_of_ne h0, beq_false_of_ne h1, hgt] at h ⊢; omega
+        simp only [beq_false_of_ne h0, beq_false_of_ne h1, hgt,
+          Bool.false_eq_true, ↓reduceIte] at h ⊢; omega
   have harith : ∀ a b : Nat,
       a ≤ (if ulo ≤ 1 then 28672 else 49152) →
       b ≤ 73728 + 16384 * uhi + (if 1 ≤ uhi then 16384 else 0) →
-      a + b + 196608 + 8192 ≤ poolReserve e := by
-    intro a b ha hb; rw [hres_val]
-    by_cases hu1 : ulo ≤ 1 <;> by_cases hh1 : 1 ≤ uhi <;>
-      rcases (by omega : e = 0 ∨ e = 1 ∨ e = 2 ∨ e = 3) with rfl | rfl | rfl | rfl <;>
-      simp [hu1, hh1] at ha hb ⊢ <;> omega
+      a + b + 196608 + 8192 ≤ poolReserve e :=
+    fun _ _ ha hb => poolReserve_harith he3 (by omega) ha hb
   refine ⟨?_, fun r hr36 hret hall0 => ?_⟩
   · have h0 := harith ((ps24.map Pure.GroupDesc.physBytes).sum)
       ((psMid.map Pure.GroupDesc.physBytes).sum) hlt24_le bmid.1
@@ -1978,18 +1999,21 @@ public theorem smallSpent_le_poolReserve_add_surplus {st : Pure.MallocngState}
           hlt24_le (bmid.2 r (Nat.le_of_not_lt hr24) hr32 hret hall0)
         have := hb32.1; have := hb36.1; omega
       · have hr_or : r = 32 ∨ r = 36 := by
-          have hf : ∀ s : Fin 37, 32 ≤ s.val → Pure.isSwissRetainedRootSc s.val = true →
-              s.val = 32 ∨ s.val = 36 := by decide
-          exact hf ⟨r, Nat.lt_succ_of_le hr36⟩ (Nat.le_of_not_lt hr32) hret
+          rcases (by omega : r = 32 ∨ r = 33 ∨ r = 34 ∨ r = 35 ∨ r = 36) with
+            rfl | rfl | rfl | rfl | rfl
+          · exact Or.inl rfl
+          · simp [Pure.isSwissRetainedRootSc] at hret
+          · simp [Pure.isSwissRetainedRootSc] at hret
+          · simp [Pure.isSwissRetainedRootSc] at hret
+          · exact Or.inr rfl
         have h0 := harith ((ps24.map Pure.GroupDesc.physBytes).sum)
           ((psMid.map Pure.GroupDesc.physBytes).sum) hlt24_le bmid.1
         rcases hr_or with rfl | rfl
-        · have hz32 := hb32.2 hall0; have hm32 : Pure.maxSmallRootPhys 32 = 65536 := by decide
+        · have hz32 := hb32.2 hall0; have hm32 := Pure.maxSmallRootPhys_swiss_med.1
           have := hb36.1; omega
-        · have hz36 := hb36.2 hall0; have hm36 : Pure.maxSmallRootPhys 36 = 131072 := by decide
+        · have hz36 := hb36.2 hall0; have hm36 := Pure.maxSmallRootPhys_swiss_med.2.1
           have := hb32.1; omega
 
-set_option maxRecDepth 200000 in
 /-- Tight `e ∈ {0, 1, 2}` pool-overhead bound at `lt = 2` (`slottedUserAllocCount st ≤ e + 2`):
     `smallSpent gidLo bStart bEnd st ≤ poolReserve e + swissSurplus st`, enabling
     `borrow_stdout_modeHeapCore` to carve `180,224` B (`mallocPhysCost 1024`) even when two

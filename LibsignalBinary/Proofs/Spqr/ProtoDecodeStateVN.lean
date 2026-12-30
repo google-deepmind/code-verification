@@ -29,6 +29,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeV1Vec
 import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
 import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3FlexInit
 import GeneratedLean.VDec.SpqrV5DecodeStateDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `spqr::decode_state` V5 Tag 3 (`V1State`) & Tag 1 (`VersionNegotiation`) (`ProtoDecodeStateVN`)
@@ -44,6 +46,8 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVN
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails emp
@@ -3267,7 +3271,7 @@ public theorem wp_ds_9 (fuel : Nat)
       ipm update intro
       ipm exit
       prog_steps_block
-      ipm enter as [h184, h178, h188, h170, h8, h0, _, [[[[[[[[[hpadpt, hcpT], hin], hch], hh], hsret], hu2c0], hvs], hdata], hcur], hu150]
+      ipm enter as [h184, h178, h188, h170, h8, h0, _, [[[[[[[[[[hu150, hcur0], hdata], hvs], hu2c0], hsret], hh], hch], hin], hcur], hpadpt]]
       have hvn_def : curM.versionNegotiation.getD default =
           { authKey := [], chainParams := none, direction := 0#32, minVersion := 0#32 } := by rw [hvn_eq]; rfl
       ipm goal apply by wp_ds_11 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail ab VecShell fuel

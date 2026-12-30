@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.Meta.Compat
 public import ProofLib.Core.Pure
 public import ProofLib.Arm64.Solvers
 public import ProofLib.Arm64.Logic

@@ -153,18 +153,65 @@ theorem Reaches.step_evalPureInstr {onExit : ProcessOutcome → Prop} {pc nextPc
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc
       (codeAt pc (leBytes32 word) ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
   refine Reaches.step_pure_instr_inv halign hdec (fun s hrun hpc hrb hfpcr => ?_) (by
-    intro h; subst h; cases heval)
+    intro h; subst h; cases heval) (by
+    split
+    · cases heval
+    · cases heval
+    · rfl) (by unfold isDetPureInst; split <;> first | rfl | cases heval)
+    (by unfold isMovprfxInst; split <;> first | rfl | cases heval)
   have heq := evalPureInstr?_sound hpc hfpcr (by simpa only [hrb] using heval)
+    (instrSupportedBy_of_baseline hcpu s.cpu)
   dsimp only
   rw [heq]
   simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
     CpuState.trace, CpuState.sigActions, CpuState.sigAltStack, CpuState.sigMask,
     CpuState.sigPending]
+
+/-- Single-step `Reaches` rule driven by `AtomSep.evalPureInstr?` for any pure or branching
+    register-only AArch64 instruction gated by an optional `CpuProfile` feature (`FEAT_AES`,
+    `FEAT_PMULL`, `FEAT_SHA1`, `FEAT_SHA256`, `FEAT_SHA512`, `FEAT_SHA3`, `FEAT_CRC32`,
+    `FEAT_RDM`, `FEAT_DotProd`, `FEAT_FP16`, etc.), requiring persistent
+    `cpuProp (fun c => instrSupportedBy c inst = true)`. -/
+theorem Reaches.step_evalPureInstr_cpu {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    Reaches onExit pc
+      (codeAt pc (leBytes32 word) ∗ cpuProp (fun c => instrSupportedBy c inst = true) ∗ regsOwn rb)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
+  have heff : EffStep (fun _ => True) (fun _ => True) id
+      (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded)
+      (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) := by
+    have h := EffStep.ofChannels (Pdelta := fun _ => True) .ignored .ignored .ignored .any .unbounded
+    simpa only [emp_sepConj] using h
+  rw [reaches_iff_reachesEff_erased]
+  refine ReachesEff.conseq
+    (Entails.trans (sepConj_mono_left _ effErased_to_channels) (Entails.of_eq (by ac_rfl)))
+    (ReachesEff.step_pure_instr_eff_inv_cpu
+      (Pcpu := fun c => instrSupportedBy c inst = true)
+      halign hdec heff
+      (fun s hrun hpc hrb _ _ hfpcr hcpu => by
+        have heq := evalPureInstr?_sound hpc hfpcr (by simpa only [hrb] using heval) hcpu
+        have hdit := evalPureInstr?_dit_eq heval s
+        dsimp only
+        rw [heq]
+        simp [hrun, hdit, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
+          CpuState.trace, CpuState.sigActions, CpuState.sigAltStack, CpuState.sigMask,
+          CpuState.sigPending]
+        rfl)
+      (by intro h; subst h; cases heval)
+      (by split <;> first | cases heval | rfl)
+      (by unfold isDetPureInst; split <;> first | rfl | cases heval)
+      (by unfold isMovprfxInst; split <;> first | rfl | cases heval)
+      (by unfold isExclLoadInst; split <;> first | rfl | cases heval))
+    (fun _ => sepConj_mono_right _ (sepConj_elim_right _ _))
 
 /-- Single-exit specialization of `Reaches`: starting at `pc` under `P`, execution safely reaches
     `nextPc` establishing `Q` (or terminates cleanly satisfying `onExit`). -/
@@ -251,9 +298,22 @@ theorem of_evalPureInstr {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesAt onExit pc nextPc (codeAt pc (leBytes32 word) ∗ regsOwn rb) (regsOwn rb') :=
-  Reaches.step_evalPureInstr halign hdec heval
+  Reaches.step_evalPureInstr halign hdec heval hcpu
+
+/-- Single-instruction `ReachesAt` rule driven by `evalPureInstr?` for `CpuProfile`-gated pure
+    instructions, requiring persistent `cpuProp (fun c => instrSupportedBy c inst = true)`. -/
+theorem of_evalPureInstr_cpu {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    ReachesAt onExit pc nextPc
+      (codeAt pc (leBytes32 word) ∗ cpuProp (fun c => instrSupportedBy c inst = true) ∗ regsOwn rb)
+      (regsOwn rb') :=
+  Reaches.step_evalPureInstr_cpu halign hdec heval
 
 end ReachesAt
 
@@ -271,11 +331,40 @@ theorem step_pure_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
   @ExecHoareArch.step_code_regs_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx R (leBytes32 word) rb rb' post hpers hcode
-    (step_evalPureInstr halign hdec heval) hcont
+    (step_evalPureInstr halign hdec heval hcpu) hcont
+
+/-- Execute a `CpuProfile`-gated pure/branching instruction from persistent context `ctx`
+    (`ctx ⊢ codeAt pc ...` and `ctx ⊢ cpuProp (fun c => instrSupportedBy c inst = true)`)
+    with arbitrary frame `R`, continuing from `(nextPc, rb')`. -/
+theorem step_pure_cpu_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (hcpu : ctx ⊢ cpuProp (fun c => instrSupportedBy c inst = true))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := by
+  have hdup : (ctx ∗ regsOwn rb ∗ R) ⊢
+      ((codeAt pc (leBytes32 word) ∗ cpuProp (fun c => instrSupportedBy c inst = true) ∗ regsOwn rb) ∗
+        (ctx ∗ R)) := by
+    have hctx3 : ctx ⊢ ((codeAt pc (leBytes32 word) ∗ cpuProp (fun c => instrSupportedBy c inst = true)) ∗ ctx) :=
+      Entails.trans (Entails.of_eq (pers_dup ctx))
+        (sepConj_mono_left ctx
+          (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hcode hcpu)))
+    exact Entails.trans (sepConj_mono_left (regsOwn rb ∗ R) hctx3) (Entails.of_eq (by ac_rfl))
+  refine Reaches.mono_pre hdup
+    (Reaches.bind (Reaches.frame (ctx ∗ R) (step_evalPureInstr_cpu halign hdec heval)) fun pc' => ?_)
+  refine Reaches.mono_pre (Entails.of_eq (by ac_rfl) :
+      ((⌜pc' = nextPc⌝ ∗ regsOwn rb') ∗ (ctx ∗ R)) ⊢ (⌜pc' = nextPc⌝ ∗ (ctx ∗ regsOwn rb' ∗ R))) ?_
+  exact Reaches.pure_left fun hpc => by subst hpc; exact hcont
 
 /-- Execute a memory-reading instruction (`LDR`, `LDP`, `LDRB`, `LDRH`, `LDRSW`, `LDR` literal,
     `LDR Qn`, etc.) from persistent code context `ctx` with frame `R`, providing `UserVaMappedMem s.mem`
@@ -314,11 +403,15 @@ theorem step_mem_read_va_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : 
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : isExclLoadInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
   @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx (ptsTo addr dq bs) (ptsTo addr dq bs) R (leBytes32 word) rb rb' post
-    hpers hcode (step_mem_read_va halign hdec heval h_not_svc) hcont
+    hpers hcode (step_mem_read_va halign hdec heval h_not_svc h_not_dit hdet hnm hnot_ldxr) hcont
 
 /-- Execute a memory-reading instruction (`LDR`, `LDP`, `LDRB`, `LDRH`, `LDRSW`, `LDR` literal,
     `LDR Qn`, etc.) from persistent code context `ctx` with frame `R`. -/
@@ -355,11 +448,15 @@ theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : Bit
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : isExclLoadInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
   @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx (ptsTo addr dq bs) (ptsTo addr dq bs) R (leBytes32 word) rb rb' post
-    hpers hcode (step_mem_read halign hdec heval h_not_svc h_not_msr_fpcr) hcont
+    hpers hcode (step_mem_read halign hdec heval h_not_svc h_not_msr_fpcr h_not_dit hdet hnm hnot_ldxr) hcont
 
 /-- Execute a memory-reading instruction across `ptsToUninit addr len` from persistent code
     context `ctx` with frame `R` by materializing the underlying byte slice `bs` (`bs.length = len`),
@@ -400,12 +497,16 @@ theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
           s'.exclFails = s.exclFails) ∧
         Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : isExclLoadInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post := by
   refine @ExecHoareArch.step_code_regs_uninit_read_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx R (leBytes32 word) rb addr len post hpers hcode (fun bs hbs => ?_)
   obtain ⟨rb', heval, hcont⟩ := hstep bs hbs
-  refine ⟨rb', step_mem_read halign hdec (fun s hst hpc hrb hcr hrd hr8 => ?_) h_not_svc h_not_msr_fpcr, hcont⟩
+  refine ⟨rb', step_mem_read halign hdec (fun s hst hpc hrb hcr hrd hr8 => ?_) h_not_svc h_not_msr_fpcr h_not_dit hdet hnm hnot_ldxr, hcont⟩
   rw [hbs] at hcr hrd
   exact heval s hst hpc hrb hcr hrd hr8
 
@@ -444,12 +545,15 @@ theorem step_mem_write_uninit_va_in_ctx {onExit : ProcessOutcome → Prop} {pc n
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
   @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx (ptsToUninit addr newBs.length) (ptsTo addr .full newBs) R
     (leBytes32 word) rb rb' post hpers hcode
-    (step_mem_write_uninit_va halign hdec heval h_not_svc) hcont
+    (step_mem_write_uninit_va halign hdec heval h_not_svc h_not_dit hdet hnm) hcont
 
 /-- Execute a memory-writing instruction (`STR`, `STP`, `STRB`, `STRH`, `STR Qn`, etc.) into
     `ptsToUninit addr newBs.length` from persistent code context `ctx` with frame `R`. -/
@@ -484,12 +588,15 @@ theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc next
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
   @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx (ptsToUninit addr newBs.length) (ptsTo addr .full newBs) R
     (leBytes32 word) rb rb' post hpers hcode
-    (step_mem_write_uninit halign hdec heval h_not_svc h_not_msr_fpcr) hcont
+    (step_mem_write_uninit halign hdec heval h_not_svc h_not_msr_fpcr h_not_dit hdet hnm) hcont
 
 /-- Execute a memory-writing instruction into `ptsTo addr .full oldBs` from persistent code
     context `ctx` with frame `R`, providing `UserVaMappedMem s.mem` and explicit `s'.fpcr = s.fpcr`
@@ -527,11 +634,14 @@ theorem step_mem_write_ptsTo_va_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
   @ExecHoareArch.step_code_regs_ptsTo_write_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx R (leBytes32 word) rb rb' addr oldBs newBs post hpers hcode hlen
-    (step_mem_write_uninit_va halign hdec heval h_not_svc) hcont
+    (step_mem_write_uninit_va halign hdec heval h_not_svc h_not_dit hdet hnm) hcont
 
 /-- Execute a memory-writing instruction into `ptsTo addr .full oldBs` from persistent code
     context `ctx` with frame `R`. -/
@@ -567,11 +677,14 @@ theorem step_mem_write_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
   @ExecHoareArch.step_code_regs_ptsTo_write_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
     onExit pc nextPc ctx R (leBytes32 word) rb rb' addr oldBs newBs post hpers hcode hlen
-    (step_mem_write_uninit halign hdec heval h_not_svc h_not_msr_fpcr) hcont
+    (step_mem_write_uninit halign hdec heval h_not_svc h_not_msr_fpcr h_not_dit hdet hnm) hcont
 
 /-- Execute `MRS Xt, TPIDR_EL0` from persistent code context `ctx` with frame `R`. -/
 theorem step_mrs_tpidr_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}

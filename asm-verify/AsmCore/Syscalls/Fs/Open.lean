@@ -205,7 +205,7 @@ def openatPure (abi : SyscallAbi) (fs : FsState) (dfd : BitVec 32)
                     let newMode := (mode.truncate 16 &&& S_IALLUGO) &&& ~~~fs.umask
                     let (t1, newIno) := fs.tree.allocInode { mode := newMode, content := .file [] }
                     let t2 := t1.setName newPath (some newIno)
-                    let fs1 := ({ fs with tree := t2 }).invalidateDirSnapshots parentIno
+                    let fs1 := (fs.setTree t2).invalidateDirSnapshots parentIno
                     let fs2 := fs1.setFd fd
                       (some { ino := newIno, accMode := acc, append := hasAppend,
                               cloexec := hasCloexec, nonblock := hasNonblock, offset := 0,
@@ -255,7 +255,7 @@ def openatPure (abi : SyscallAbi) (fs : FsState) (dfd : BitVec 32)
                     let path? := targetPath?.orElse fun _ => fs.tree.pathOf targetIno
                     let fs1 :=
                       if hasTrunc then
-                        { fs with tree := fs.tree.updateInode targetIno fun i => { i with content := .file [] } }
+                        fs.setTree (fs.tree.updateInode targetIno fun i => { i with content := .file [] })
                       else fs
                     let fs2 := fs1.setFd fd
                       (some { ino := targetIno, accMode := acc, append := hasAppend,
@@ -297,23 +297,25 @@ def execOpenat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linu
         (openatPure abi os.fs dfd rawPath flags mode 0#64)
 
 /-- `close(fd)` (`fs/open.c:1545` `SYSCALL_DEFINE1(close)` -> `file_close_fd`):
-    Closes open `.localFile`, `.localDir`, `.stdio`, `.memfd`, `.oPath`, and `.socket _`
-    descriptors (marking closed `fd < 3` `.stdio` slots in `FsState.stdioClosed` and preserving
-    shared `stdinPos`), returning `-EBADF` on negative or already-closed fds and failing closed
-    on `.custom _` descriptors. -/
+    Closes open `.localFile`, `.localDir`, `.stdio`, `.pipeEnd`, `.memfd`, `.oPath`, `.devUrandom`,
+    `.eventfd`, `.epoll`, and `.socket _` descriptors (marking any closed `fd < 3` slot in
+    `FsState.stdioClosed` regardless of descriptor kind and preserving shared `stdinPos`),
+    returning `-EBADF` on negative or already-closed fds and failing closed on `.custom _`
+    descriptors. -/
 def execClose (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   match os.fs.lookupFd (args.a0.truncate 32) with
   | .errno err => SyscallResult.retVal mem os (-err)
   | .trap msg  => SyscallResult.trap mem os msg
   | .ok (fd, desc) =>
     match desc.kind with
-    | .stdio =>
-      let fs1 := (os.fs.setFd fd none).closeStdio fd
-      SyscallResult.retVal mem (os.setFs fs1) 0#64
     | .custom _ =>
       SyscallResult.trap mem os "unmodeled non-file fd"
+    | .eventfd _ | .socket _ =>
+      let fs1 := ((os.fs.setFd fd none).closeStdio fd).removeEpollTarget fd
+      SyscallResult.retVal mem (os.setFs fs1) 0#64
     | _ =>
-      SyscallResult.retVal mem (os.setFs (os.fs.setFd fd none)) 0#64
+      let fs1 := (os.fs.setFd fd none).closeStdio fd
+      SyscallResult.retVal mem (os.setFs fs1) 0#64
 
 /-- `openat2(dfd, filename, how, size)` (`fs/open.c:1442` `SYSCALL_DEFINE4(openat2)` ->
     `copy_struct_from_user` -> `do_sys_openat2` -> `build_open_flags` -> `do_file_open`):
@@ -420,9 +422,23 @@ def execFchdir (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Lin
           match checkOwnerPerm inode S_IXUSR with
           | .errno err => SyscallResult.retVal mem os (-err)
           | .trap msg  => SyscallResult.trap mem os msg
-          | .ok ()     => SyscallResult.retVal mem (os.setFs { os.fs with cwd := desc.ino }) 0#64
+          | .ok ()     => SyscallResult.retVal mem (os.setFs (os.fs.setCwd desc.ino)) 0#64
       | none => SyscallResult.retVal mem os (-ENOTDIR)
-    | .localFile | .memfd | .stdio | .socket _ | .devUrandom => SyscallResult.retVal mem os (-ENOTDIR)
+    | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ =>
+      SyscallResult.retVal mem os (-ENOTDIR)
     | .custom _ => SyscallResult.trap mem os "unmodeled custom fd"
+
+/-- Legacy `open(pathname, flags, mode)` (`fs/open.c:1425` `SYSCALL_DEFINE3(open)`) forwarded to
+    `openat(AT_FDCWD, pathname, flags, mode)`. -/
+def execOpen (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  let openatArgs : SyscallArgs :=
+    { a0 := AT_FDCWD_W32.signExtend 64
+      a1 := args.a0
+      a2 := args.a1
+      a3 := args.a2
+      a4 := 0#64
+      a5 := 0#64
+      sp := args.sp }
+  execOpenat abi openatArgs mem os
 
 end AsmCore

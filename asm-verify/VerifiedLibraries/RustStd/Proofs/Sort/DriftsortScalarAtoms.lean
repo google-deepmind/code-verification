@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.RustStd.Proofs.Sort.DriftsortMainAtoms
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for Rust 1.98.1 Scalar `driftsort`

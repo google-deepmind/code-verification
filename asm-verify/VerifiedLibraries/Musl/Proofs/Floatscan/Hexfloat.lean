@@ -1010,7 +1010,7 @@ private theorem wp_B78
   rw [word128OfBytesLE_take_leBytes128] at hrCmp
   subst hrCmp
   prog_steps_block
-  prog_branch
+  split
   · rename_i hNe
     have hIsErr : (f128CmpLe (f128Sub (f128Add (f128Add bias (f128Mul (f128OfInt32 (sign64.truncate 32)) (f128OfUInt32 (mant64.truncate 32))))
         (f128Mul (f128OfInt32 (sign64.truncate 32)) fracR)) bias) f128Zero == 0#32) = false := by
@@ -1332,7 +1332,7 @@ private theorem wp_B73
       rw [word128OfBytesLE_take_leBytes128] at hrCmp
       subst hrCmp
       prog_steps_block
-      prog_branch
+      split
       · rename_i hMantOdd
         have hOdd32 : (mant64.truncate 32 &&& 1#32) ≠ 0#32 := by
           simp only [bne_iff_ne, ne_eq] at hMantOdd
@@ -1349,7 +1349,7 @@ private theorem wp_B73
           simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hMantEven
           exact (and_one_truncate32_iff mant64).mpr hMantEven
         prog_steps_block
-        prog_branch
+        split
         · rename_i hFracZero
           have hCmp0 : f128CmpLe fracN f128Zero = 0#32 := by
             by_cases hc : f128CmpLe fracN f128Zero = 0#32
@@ -1567,7 +1567,7 @@ private theorem wp_norm_loop
     simp only [BitVec.or_self] at hrCmp
     subst hrCmp
     prog_steps_block
-    prog_branch
+    split
     · rename_i hLtHalf
       have hMsbTrue : (f128CmpGe frac f128Half).msb = true := by
         have hSlt : (f128CmpGe frac f128Half).toInt < 0 := by
@@ -1590,7 +1590,7 @@ private theorem wp_norm_loop
           (mant64.truncate 32) <<< 1 := by bv_omega
       have ⟨hNz1, hLogLt31, hLog1⟩ := nat_log2_shl1_add (mant64.truncate 32) hMantNz hMantMsb 0 (by omega)
       simp only [BitVec.add_zero] at hNz1 hLog1
-      prog_branch
+      split
       · rename_i hMsb1
         have hMsb1True : ((mant64.truncate 32) <<< 1).msb = true := by
           simp only [bne_iff_ne, ne_eq] at hMsb1
@@ -1662,7 +1662,7 @@ private theorem wp_norm_loop
         simp [hexfloatNorm, hMantMsb, hMsbFalse, muslF128Ops]
       rw [hStep] at hPost
       have ⟨hNz1, hLogLt31, hLog1⟩ := nat_log2_shl1_add (mant64.truncate 32) hMantNz hMantMsb 1 (by omega)
-      prog_branch
+      split
       · rename_i hMsb1
         have hMsb1True : (((mant64.truncate 32) <<< 1) + 1#32).msb = true := by
           simp only [bne_iff_ne, ne_eq] at hMsb1
@@ -1758,14 +1758,14 @@ private theorem wp_B57
     rcases hCases.1 with ⟨_, hE⟩ | ⟨_, hE⟩ | ⟨_, hE⟩ <;> rw [hE] <;> decide
   prog_steps_block
   rw [hE2Eq]
-  prog_branch
+  split
   · rename_i hSle
     have hNotOv : ¬(-(emin64.truncate 32).toInt < (expVal + ((rp1 - 8#64) <<< 2)).toInt) := by
       have h : (expVal + ((rp1 - 8#64) <<< 2)).toInt ≤ ((0#32 - emin64.truncate 32).zeroExtend 64).toInt := by
         simpa [BitVec.sle] using hSle
       omega
     prog_steps_block
-    prog_branch
+    split
     · rename_i hSge
       have hNotUf : ¬((expVal + ((rp1 - 8#64) <<< 2)).toInt < (emin64.truncate 32).toInt - 226) := by
         have h : ((emin64.truncate 32 - 0xe2#32).signExtend 64).toInt ≤ (expVal + ((rp1 - 8#64) <<< 2)).toInt := by
@@ -1775,7 +1775,7 @@ private theorem wp_B57
       dsimp only at hPost'
       simp only [hNotOv, hNotUf, ↓reduceIte] at hPost'
       prog_steps_block
-      prog_branch
+      split
       · rename_i hMsbSet
         have hMsbTrue : (mant64.truncate 32).msb = true := by
           simp only [bne_iff_ne, ne_eq] at hMsbSet
@@ -1967,7 +1967,7 @@ private theorem wp_B50
   have hSign : sign64.truncate 32 = 1#32 ∨ sign64.truncate 32 = BitVec.ofInt 32 (-1) :=
     (hexfloatArgsValid_cases hArgs).2
   prog_steps_block
-  prog_branch
+  split
   · rename_i hNe
     have hMantNz : mant64.truncate 32 ≠ 0#32 := by simpa [bne_iff_ne] using hNe
     have hPost' := hPost
@@ -2140,7 +2140,7 @@ private theorem wp_B45
          .int .w64 pok64, .int .w64 (ab 0 + 80#64), .int .w64 rp1, .int .w64 mant64, .v128 frac] := by
   prog_steps_block
   rw [trunc32_zext64_bv8 c]
-  prog_branch
+  split
   · rename_i hNotP
     have hNeP : ¬((c ||| 0x20#8) = 0x70#8) := by
       intro hEq
@@ -2192,7 +2192,7 @@ private theorem wp_B45
       subst hrExp
       dsimp only [frameS]
       prog_steps_block
-      prog_branch
+      split
       · rename_i hExpOk
         have hExpNe : (scanexpPure (bs.drop curPos) (pok64.truncate 32)).1 ≠ 0x8000000000000000#64 := by
           simpa [bne_iff_ne] using hExpOk
@@ -2211,7 +2211,7 @@ private theorem wp_B45
         have hExpEq : (scanexpPure (bs.drop curPos) (pok64.truncate 32)).1 = 0x8000000000000000#64 := by
           simpa [bne_iff_ne, Decidable.not_not] using hExpMin
         prog_steps_block
-        prog_branch
+        split
         · rename_i hPokZ
           have hPokEq0 : pok64.truncate 32 = 0#32 := by simpa using hPokZ
           have hPokNotNe : ¬(pok64.truncate 32 ≠ 0#32) := by simp [hPokEq0]
@@ -2533,7 +2533,7 @@ private theorem wp_B41
     prog_steps_block
     prog_steps_block
     rw [ptsTo_encodeLE_w64_eq, bv64_add_ofNat_sub bufPtr (by omega : 1 ≤ curPos)]
-    prog_branch
+    split
     · rename_i hPokZ
       have hPokEq0 : pok64.truncate 32 = 0#32 := by simpa using hPokZ
       have hPost' := hPost
@@ -2614,7 +2614,7 @@ private theorem wp_B41
     have hPost' := hPost
     dsimp only at hPost'
     simp only [hGd, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPost'
-    prog_branch
+    split
     · rename_i hGt7
       have hNotLt8 : ¬(st.dc.toInt < 8) := by
         have : (7#64 : BitVec 64).toInt < st.dc.toInt := by simpa [BitVec.slt] using hGt7
@@ -3067,7 +3067,7 @@ private theorem wp_B38_of_dispatch
   unfold shFileMem
   prog_steps_block
   rw [ptsTo_encodeLE_w64_eq, bv64_add_ofNat_one]
-  prog_branch
+  split
   · rename_i hDig
     rw [zext64_zext32_bv8]
     exact Entails.trans (by unfold shFileMem; sep_perm) (hB27 hDig)
@@ -3246,7 +3246,7 @@ private theorem wp_hexLoop
         hValid.addr_ne_neg1 (by omega)
       prog_steps_block
       rw [hDTr]
-      prog_branch
+      split
       · rename_i hSgt7
         have hNotLt8 : ¬(st.dc.toInt < 8) := hDcProps.1.mp hSgt7
         have ⟨hDcGe8, hDcLt63, hUgt29Iff⟩ := hDcProps.2 hNotLt8
@@ -3256,7 +3256,7 @@ private theorem wp_hexLoop
         refine Entails.trans (by sep_perm : _ ⊢ slot128 (ab 0 + 64#64) vY ∗ _)
           (arm64_wpOps_store_slot128 (by dsimp only [envGet, List.getD]; simp only [List.getElem?_cons_zero, Option.getD_some, Val.as64]) rfl ?_)
         prog_steps_block
-        prog_branch
+        split
         · rename_i hUgt29
           have hNotLt30 : ¬(st.dc.toInt < 30) := hUgt29Iff.mp hUgt29
           have hDcGe30 : 30 ≤ dcNat := by
@@ -3280,7 +3280,7 @@ private theorem wp_hexLoop
               hInv.2.2.2.2.2.2.2.2.2
             rwa [hK22] at h
           prog_steps_block
-          prog_branch
+          split
           · rename_i hD0
             have hDEq0 : asciiHexVal st.c = 0#32 := by simpa using hD0
             simp only [hDEq0, ne_eq, not_true_eq_false, false_and, ↓reduceIte] at hRes'
@@ -3672,7 +3672,7 @@ private theorem wp_B21
   prog_steps_block
   dsimp only [Val.decodeLE]
   rw [word128OfBytesLE_take_leBytes128, trunc32_zext64_bv8, zext64_zext32_bv8]
-  prog_branch
+  split
   · rename_i hUge10
     have hNotDig : (c2.zeroExtend 32 - 0x30#32).ult 0xa#32 = false := by
       have h : (10#32 : BitVec 32).toNat ≤ (c2.zeroExtend 32 - 0x30#32).toNat := by
@@ -3854,7 +3854,7 @@ private theorem wp_B16
     prog_branch_false
     prog_steps_block
     rw [ptsTo_encodeLE_w64_eq, bv64_add_ofNat_one]
-    prog_branch
+    split
     · rename_i hEq0
       have hBZero : bs[curPos] = 0x30#8 := by
         have h32 : bs[curPos].zeroExtend 32 = 0x30#32 := by simpa using hEq0
@@ -3943,7 +3943,7 @@ private theorem wp_B13
   unfold shFileMem
   prog_steps_block
   rw [ptsTo_encodeLE_w64_eq, bv64_add_ofNat_one]
-  prog_branch
+  split
   · rename_i hNe0
     have hBNeZero : bs[curPos] ≠ 0x30#8 := by
       intro h; rw [h] at hNe0; exact absurd hNe0 (by decide)

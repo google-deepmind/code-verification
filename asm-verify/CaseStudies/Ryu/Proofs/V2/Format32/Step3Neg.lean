@@ -354,7 +354,7 @@ theorem f32_step3_neg {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   obtain ⟨hA, hB', hE, hI, hil, hj, hsh, hlt, hk1, hsh1⟩ := f32NegCert_spec hme2.1 hme2.2
   rw [f32neg_step3_eq] at hJ
   have hTlen := pow5SplitBytes_length
-  have hw : me2 * 732923 < 2 ^ 32 := by omega
+  have hw : 732923 * me2 < 2 ^ 32 := by omega
   sep_apply (@f32_ctx_pow5 onExit pl mm)
   norm_regs
   sym_steps to 0x190
@@ -363,7 +363,7 @@ theorem f32_step3_neg {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       BitVec.truncate 32 rb.x18 *
         BitVec.truncate 32
           (BitVec.zeroExtend 64 (BitVec.truncate 32 53509#64) &&& 18446744069414649855#64 |||
-            4294180864#64) = BitVec.ofNat 32 (me2 * 732923) := by
+            4294180864#64) = BitVec.ofNat 32 (732923 * me2) := by
     rw [h18, f32neg_c4294234373, show BitVec.truncate 32 0#64 = 0#32 from rfl]
     exact hA
   have hq_expr : BitVec.truncate 32
@@ -462,7 +462,7 @@ theorem f32_step3_neg {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     as [gsp, g0, g1, g2, g8, g9, g10, g11, g12, g13, g14, g15, g17,
       g22, g23, g24, g25, g26, g27, g28, gv8, gv9, gv10, gv11, gv12, gv13, gv14, gv15]
   refine Reaches.mono_pre (by sep_perm)
-    (f32_neg_mid rb0 rb1 buf bs sign m2 mmShift (log10Pow5 me2) (me2 * 732923)
+    (f32_neg_mid rb0 rb1 buf bs sign m2 mmShift (log10Pow5 me2) (732923 * me2)
       (me2 - log10Pow5 me2 + 1)
       (mulPow5DivPow2 (4 * m2) (me2 - log10Pow5 me2)
         (log10Pow5 me2 + 61 - pow5bits (me2 - log10Pow5 me2)))

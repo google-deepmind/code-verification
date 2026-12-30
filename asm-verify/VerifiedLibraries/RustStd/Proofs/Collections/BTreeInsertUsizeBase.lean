@@ -16,8 +16,6 @@ public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeDefs
 public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.Collections.BTreeInsertUsizeDecomp
 
-import ProofLib.Arm64.IPM
-
 /-!
 # Shared V5 `MidProg` Setup & Helpers for `BTreeMap<usize, SetValZST>::insert`
 -/

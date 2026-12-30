@@ -16,7 +16,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Deque.Defs
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Memmove
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.Sep.StackFrame
 import ProofLib.Arm64.SymExec.Stepper

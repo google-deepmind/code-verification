@@ -1967,7 +1967,7 @@ theorem mainValidSlots_default_le (pops : CliProtocolModelOps) (sops : CliStores
       if cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length then .exited 1 [] (fsView fs0)
       else match re fs0.entries (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins with
         | .panic => .aborted | .err => .exited 1 [] (fsView fs0)
-        | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })
+        | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st')))
     else .exited 2 [] (fsView fs0)
 
 theorem pqInputs_dirs_loadable (W : PEParams) (st : PqParty) (cmd : Cmd)
@@ -2055,7 +2055,7 @@ private theorem cliRun_recv_other_eq (hops : CliHrmModelOps) (tree : FsTree)
 /-! ## 5. Plan-3 `FsReadEquiv` Transfer Engine -/
 
 private def TreesReadEquiv (t₁ t₂ : FsTree) : Prop :=
-  StdFsTree t₁ ∧ StdFsTree t₂ ∧ FsReadEquiv { tree := t₁ } { tree := t₂ }
+  StdFsTree t₁ ∧ StdFsTree t₂ ∧ FsReadEquiv (FsState.ofTree t₁) (FsState.ofTree t₂)
 
 private theorem treesReadEquiv_symm {t₁ t₂ : FsTree} (h : TreesReadEquiv t₁ t₂) :
     TreesReadEquiv t₂ t₁ :=
@@ -2063,19 +2063,19 @@ private theorem treesReadEquiv_symm {t₁ t₂ : FsTree} (h : TreesReadEquiv t�
     fun i => (h.2.2.2 i).elim (fun he => Or.inl he.symm) (fun ⟨h1, h2⟩ => Or.inr ⟨h2, h1⟩)⟩
 
 private theorem fsState_files_of_ne_nil (t : FsTree) {p : String} (hne : normalizePath p ≠ []) :
-    ({ tree := t } : FsState).files p = t.entries (normalizePath p) := by
+    (FsState.ofTree t).files p = t.entries (normalizePath p) := by
   unfold FsState.files FsState.getEntry FsTree.getEntry
   cases hn : normalizePath p with | nil => exact absurd hn hne | cons _ _ => rfl
 
 private theorem treesReadEquiv_files_props {t₁ t₂ : FsTree}
     (heq : TreesReadEquiv t₁ t₂) {p : String} (hnp : isPublicPath p = false) :
-    (({ tree := t₁ } : FsState).files p ≠ some .dir ↔ ({ tree := t₂ } : FsState).files p ≠ some .dir) ∧
-    (({ tree := t₁ } : FsState).files p = some .dir → ({ tree := t₂ } : FsState).files p = some .dir) ∧
-    ((match ({ tree := t₁ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none) =
-     (match ({ tree := t₂ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none)) := by
+    ((FsState.ofTree t₁).files p ≠ some .dir ↔ (FsState.ofTree t₂).files p ≠ some .dir) ∧
+    ((FsState.ofTree t₁).files p = some .dir → (FsState.ofTree t₂).files p = some .dir) ∧
+    ((match (FsState.ofTree t₁).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none) =
+     (match (FsState.ofTree t₂).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none)) := by
   by_cases hbk : isBaseKeysPath p
   · rcases hbk with ⟨i, hi⟩
-    have hfiles (t : FsTree) : ({ tree := t } : FsState).files p = ({ tree := t } : FsState).files (baseKeysFile i) := by
+    have hfiles (t : FsTree) : (FsState.ofTree t).files p = (FsState.ofTree t).files (baseKeysFile i) := by
       unfold FsState.files; rw [hi]
     rw [hfiles t₁, hfiles t₂]; rcases heq.2.2.2 i with h | ⟨h1, h2⟩
     · rw [h]; exact ⟨Iff.rfl, id, rfl⟩
@@ -2159,8 +2159,8 @@ private theorem isPublicPath_false_iff_head_ne {p : String} :
   | cons a tl => by_cases h : a = "public" <;> simp [h]
 
 private theorem resolveDirFd_std_mb8 {t : FsTree} (ht : StdFsTree t) :
-    resolveDirFd ({ tree := t } : FsState) AT_FDCWD_W32 = .ok (rootInodeId, some []) := by
-  unfold resolveDirFd
+    resolveDirFd (FsState.ofTree t) AT_FDCWD_W32 = .ok (rootInodeId, some []) := by
+  unfold resolveDirFd FsState.ofTree FsState.tree FsState.cwd
   simp only [beq_self_eq_true, ↓reduceIte, ht.2.2.1, ht.pathOf_of_lookupName ht.2.1]
   rfl
 
@@ -2177,27 +2177,29 @@ private theorem walkStep_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEqu
       t₂.inodes ino₂ = some { mode := 0o755#16, content := .dir } →
       t₁.entries cur = some .dir → t₂.entries cur = some .dir →
       t₁.entries (cur ++ xs.filter (· != ".")) ≠ some .dir →
-      (∃ r, AsmCore.resolveAtPath.walkStep ({ tree := t₁ } : FsState) true false false false (some []) rootInodeId
+      (∃ r, AsmCore.resolveAtPath.walkStep (FsState.ofTree t₁) true false false false (some []) rootInodeId
         onSym1 (some cur) ino₁ false xs = .ok r) →
-      AsmCore.resolveAtPath.walkStep ({ tree := t₂ } : FsState) true false false false (some []) rootInodeId
+      AsmCore.resolveAtPath.walkStep (FsState.ofTree t₂) true false false false (some []) rootInodeId
         onSym2 (some cur) ino₂ false xs =
         .ok (some (AtomSep.parentDir (cur ++ xs.filter (· != "."))), some (cur ++ xs.filter (· != ".")),
           t₂.lookupName (cur ++ xs.filter (· != "."))) ∧
       t₂.entries (AtomSep.parentDir (cur ++ xs.filter (· != "."))) = some .dir := by
   have hperm : checkOwnerPerm { mode := 0o755#16, content := .dir } S_IXUSR = .ok () := by decide
   have hnbne : (FsEntry.dir != FsEntry.dir) = false := rfl
+  have ht1 : (FsState.ofTree t₁).tree = t₁ := rfl
+  have ht2 : (FsState.ofTree t₂).tree = t₂ := rfl
   induction xs with
   | nil => intro _ _ _ _ _ hne; exact absurd rfl hne
   | cons seg rest ih =>
     intro cur ino₁ ino₂ hcur hxs hne hpub hino₁ hino₂ hdir₁ hdir₂ hnd ⟨r, hwalk⟩
     obtain ⟨hseg_ne, hseg_ndd, hseg_ns⟩ := hxs seg (List.mem_cons_self ..)
     unfold AsmCore.resolveAtPath.walkStep at hwalk
-    simp only [hino₁, hnbne, Bool.false_eq_true, ↓reduceIte, hperm] at hwalk
+    simp only [ht1, hino₁, hnbne, Bool.false_eq_true, ↓reduceIte, hperm] at hwalk
     by_cases hlen : seg.length > NAME_MAX
     · simp [hlen] at hwalk
     · simp only [hlen, ↓reduceIte] at hwalk
       conv_lhs => unfold AsmCore.resolveAtPath.walkStep
-      simp only [hino₂, hnbne, Bool.false_eq_true, ↓reduceIte, hperm, hlen]
+      simp only [ht2, hino₂, hnbne, Bool.false_eq_true, ↓reduceIte, hperm, hlen]
       by_cases hd : seg = "."
       · subst hd
         simp only [beq_self_eq_true, ↓reduceIte] at hwalk ⊢
@@ -2260,8 +2262,8 @@ private theorem walkStep_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEqu
 private theorem resolveAtPath_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂)
     {rawPath : String} (hvalid : AtomSep.ValidRelFilePath rawPath) (hnp : isPublicPath rawPath = false)
     (hnd : t₁.entries (normalizePath rawPath) ≠ some .dir)
-    (hok : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 rawPath (followLast := true) = .ok r) :
-    resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 rawPath (followLast := true) =
+    (hok : ∃ r, resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 rawPath (followLast := true) = .ok r) :
+    resolveAtPath (FsState.ofTree t₂) AT_FDCWD_W32 rawPath (followLast := true) =
       .ok (some (AtomSep.parentDir (normalizePath rawPath)), some (normalizePath rawPath),
         t₂.lookupName (normalizePath rawPath)) ∧
     t₂.entries (AtomSep.parentDir (normalizePath rawPath)) = some .dir := by
@@ -2281,11 +2283,13 @@ private theorem resolveAtPath_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesRe
     rw [List.mem_filter] at hs
     exact ⟨fun h => by subst h; simp at hs, fun h => hndd_mem (h ▸ hs.1),
       splitSlash_go_mem_no_slash rawPath.toList [] (by simp) s hs.1⟩
+  have hroot1 : (FsState.ofTree t₁).tree.pathOf rootInodeId = some [] := heq.1.pathOf_of_lookupName heq.1.2.1
+  have hroot2 : (FsState.ofTree t₂).tree.pathOf rootInodeId = some [] := heq.2.1.pathOf_of_lookupName heq.2.1.2.1
   unfold resolveAtPath at hok ⊢
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
-    resolveDirFd_std_mb8 heq.1, heq.1.pathOf_of_lookupName heq.1.2.1] at hok
+    resolveDirFd_std_mb8 heq.1, hroot1] at hok
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
-    resolveDirFd_std_mb8 heq.2.1, heq.2.1.pathOf_of_lookupName heq.2.1.2.1]
+    resolveDirFd_std_mb8 heq.2.1, hroot2]
   unfold AsmCore.resolveAtPath.walk at hok ⊢; dsimp only [MAXSYMLINKS] at hok ⊢
   simpa [← hnorm_eq] using walkStep_treesReadEquiv heq segs [] rootInodeId rootInodeId
     (by simp) hsegs_mem (hnorm_eq ▸ hnorm_ne)
@@ -2314,30 +2318,30 @@ private theorem validRead_tail_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesR
     {pathStr : String} (hvalid : AtomSep.ValidRelFilePath pathStr) (hnp : isPublicPath pathStr = false)
     (hne : normalizePath pathStr ≠ []) :
     (match t₁.entries (normalizePath pathStr) with
-     | none => AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some none
+     | none => AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 pathStr (followLast := true)) = some none
      | some (.file _) =>
-       AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₁.lookupName (normalizePath pathStr)) ∧
+       AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₁.lookupName (normalizePath pathStr)) ∧
        AtomSep.fsTreePathHasMode t₁ (normalizePath pathStr) S_IRUSR = true
      | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False) →
     (match t₂.entries (normalizePath pathStr) with
-     | none => AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some none
+     | none => AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree t₂) AT_FDCWD_W32 pathStr (followLast := true)) = some none
      | some (.file _) =>
-       AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₂.lookupName (normalizePath pathStr)) ∧
+       AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree t₂) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₂.lookupName (normalizePath pathStr)) ∧
        AtomSep.fsTreePathHasMode t₂ (normalizePath pathStr) S_IRUSR = true
      | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False) := by
   intro h1
   have hnd1 : t₁.entries (normalizePath pathStr) ≠ some .dir := fun hd => by rw [hd] at h1; exact h1
-  have hok1 : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true) = .ok r := by
+  have hok1 : ∃ r, resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 pathStr (followLast := true) = .ok r := by
     cases he1 : t₁.entries (normalizePath pathStr) with
     | none =>
       rw [he1] at h1
-      cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr true <;>
+      cases hr : resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 pathStr true <;>
         [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveTargetIno?] at h1; simp [hr, AtomSep.fsResolveTargetIno?] at h1]
     | some e =>
       cases e with
       | file _ =>
         rw [he1] at h1
-        cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr true <;>
+        cases hr : resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 pathStr true <;>
           [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveTargetIno?] at h1; simp [hr, AtomSep.fsResolveTargetIno?] at h1]
       | _ => rw [he1] at h1; exact False.elim h1
   have hres2 := (resolveAtPath_treesReadEquiv heq hvalid hnp hnd1 hok1).1
@@ -2604,17 +2608,17 @@ private theorem treesReadEquiv_writeFile_nonPub {t₁ t₂ : FsTree}
     (hnd1 : t₁.entries q ≠ some .dir) (hnd2 : t₂.entries q ≠ some .dir) (v : List (BitVec 8)) :
     TreesReadEquiv (IoDefs.writeFileTree t₁ q v) (IoDefs.writeFileTree t₂ q v) ∧
     (∀ p, isPublicPath p = true →
-      ({ tree := IoDefs.writeFileTree t₁ q v } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
-      ({ tree := IoDefs.writeFileTree t₂ q v } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
+      (FsState.ofTree (IoDefs.writeFileTree t₁ q v)).files p = (FsState.ofTree t₁).files p ∧
+      (FsState.ofTree (IoDefs.writeFileTree t₂ q v)).files p = (FsState.ofTree t₂).files p) := by
   obtain ⟨hs1, he1⟩ := heq.1.writeFileTree hne hnd1 v
   obtain ⟨hs2, he2⟩ := heq.2.1.writeFileTree hne hnd2 v
   refine ⟨⟨hs1, hs2, ?_, ?_⟩, ?_⟩
-  · intro p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry
+  · intro p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry FsState.ofTree; dsimp only
     cases hn : normalizePath p with | nil => rfl | cons hd tl =>
       dsimp only [List.isEmpty]; rw [he1, he2]; by_cases hpq : hd :: tl = q
       · simp only [AtomSep.updateFsEntries, beq_iff_eq.mpr hpq, ↓reduceIte]
       · rw [AtomSep.updateFsEntries_ne _ _ hpq, AtomSep.updateFsEntries_ne _ _ hpq]
-        have h1 := heq.2.2.1 p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry at h1; simpa [hn] using h1
+        have h1 := heq.2.2.1 p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry FsState.ofTree at h1; simpa [hn] using h1
   · intro i
     have hbk_ne : normalizePath (baseKeysFile i) ≠ [] := by
       have hhd := normalizePath_head_slash "last-resort-kyber-pre-keys" (toString i.toNat ++ ".base-keys") (by decide) (by decide)
@@ -2629,7 +2633,7 @@ private theorem treesReadEquiv_writeFile_nonPub {t₁ t₂ : FsTree}
     have hp_hd : (normalizePath p).head? = some "public" := by
       by_contra hne'; exact Bool.false_ne_true ((isPublicPath_false_iff_head_ne.mpr hne').symm.trans hp)
     have hpq : normalizePath p ≠ q := fun h => hq (h ▸ hp_hd)
-    unfold FsState.files FsState.getEntry FsTree.getEntry
+    unfold FsState.files FsState.getEntry FsTree.getEntry FsState.ofTree; dsimp only
     cases hn : normalizePath p with
     | nil => exact ⟨rfl, rfl⟩
     | cons hd tl =>
@@ -2643,8 +2647,8 @@ private theorem commitDir_fsReadEquiv {dirBytes : List (BitVec 8)} {dirStr : Str
       CommitDirValid dirBytes t₂ ch ∧
       TreesReadEquiv (commitDirTree dirBytes t₁ ch) (commitDirTree dirBytes t₂ ch) ∧
       (∀ p, isPublicPath p = true →
-        ({ tree := commitDirTree dirBytes t₁ ch } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
-        ({ tree := commitDirTree dirBytes t₂ ch } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
+        (FsState.ofTree (commitDirTree dirBytes t₁ ch)).files p = (FsState.ofTree t₁).files p ∧
+        (FsState.ofTree (commitDirTree dirBytes t₂ ch)).files p = (FsState.ofTree t₂).files p) := by
   induction ch with
   | nil => intro _ _ heq _; exact ⟨trivial, heq, fun _ _ => ⟨rfl, rfl⟩⟩
   | cons kv rest ih =>
@@ -2655,9 +2659,9 @@ private theorem commitDir_fsReadEquiv {dirBytes : List (BitVec 8)} {dirStr : Str
       have := a8 .dir hd; cases this
     have hnd2 : t₂.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) ≠ some .dir :=
       (treesReadEquiv_props heq hnp.1 hnp.2).1.mp hnd1
-    have hok1 : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32
+    have hok1 : ∃ r, resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32
         (cStringOfBytes (dirEffectivePath dirBytes k)) (followLast := true) = .ok r := by
-      cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 (cStringOfBytes (dirEffectivePath dirBytes k)) true <;>
+      cases hr : resolveAtPath (FsState.ofTree t₁) AT_FDCWD_W32 (cStringOfBytes (dirEffectivePath dirBytes k)) true <;>
         [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveParentTarget?] at a9; simp [hr, AtomSep.fsResolveParentTarget?] at a9]
     obtain ⟨hres2, hpdir2⟩ := resolveAtPath_treesReadEquiv heq a7 hnp.1 hnd1 hok1
     have htail2 := heq.2.1.commitEntryTail_of_resolve hnp.2 hnd2 hpdir2 hres2
@@ -2672,8 +2676,8 @@ private theorem commitStores_fsReadEquiv {t₁ t₂ : FsTree} {st' : StoresState
     (hcv : CommitStoresValid t₁ st') :
     CommitStoresValid t₂ st' ∧ TreesReadEquiv (commitStoresTree t₁ st') (commitStoresTree t₂ st') ∧
     (∀ p, isPublicPath p = true →
-      ({ tree := commitStoresTree t₁ st' } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
-      ({ tree := commitStoresTree t₂ st' } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
+      (FsState.ofTree (commitStoresTree t₁ st')).files p = (FsState.ofTree t₁).files p ∧
+      (FsState.ofTree (commitStoresTree t₂ st')).files p = (FsState.ofTree t₂).files p) := by
   obtain ⟨hown, hsgn, hpub⟩ := hinv; obtain ⟨h1, h2, _, h4, h5, h6, _⟩ := validComp_storeDirs
   unfold CommitStoresValid at hcv ⊢; unfold commitStoresTree; rw [hown, hsgn, hpub] at hcv ⊢
   simp only [commitDirTree, CommitDirValid, true_and, and_true] at hcv ⊢
@@ -2890,7 +2894,8 @@ theorem pqInputsFor_files_loadable {aA aB : Address} (hpair : ValidAddressPair a
   · exact loadableFile_coins hc
 
 private theorem initFsState_entries (i : ProcessInputs) :
-    (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
+    (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries :=
+  congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i)
 
 theorem pqInputsFor_coins_entry (W : PEParams) {aA aB : Address} (hpair : ValidAddressPair aA aB)
     (st : PqParty) (cmd : Cmd) {extra : List (String × List (BitVec 8))} (hex : BundleFilesFlatRaw extra)
@@ -2930,7 +2935,7 @@ theorem cliExec_valid_of_run
     cliExecEval re cmd fs0 coins origStdin =
       match re fs0.entries (cmdToCallVal cmd (bytesOfString addr.name) (BitVec.ofNat 8 addr.device)) {} (cmdEffInput cmd origStdin) coins with
       | .panic => .aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+      | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st'))) := by
   have hadr := parseCliAddress_validCliAddress hv
   refine ⟨fun pn pd hp _ _ _ => ?_, ?_⟩
   · rw [haddr, hadr] at hp; injection hp with hp'; rcases Prod.mk.inj hp' with ⟨rfl, rfl⟩; exact ⟨hdom, hcom⟩
@@ -3032,8 +3037,8 @@ theorem cliExec_prekey_of_hrm_for {pops : CliProtocolModelOps} {sops : CliStores
       match evalRes with
       | .panic => .aborted | .err => .exited 1 [] (filesOf inp.files)
       | .ok (pt, c1, c2, c3, c4, c5, c6) =>
-        .exited 0 pt (fsView { fs0 with tree := (commitStoresTree fs0.tree
-          { identityOwn := c1, identityPeers := c2, kyberOneTime := c3, kyberLastResort := c4, oneTime := c5, sessions := c6 }) }) := by
+        .exited 0 pt (fsView (fs0.setTree ((commitStoresTree fs0.tree
+          { identityOwn := c1, identityPeers := c2, kyberOneTime := c3, kyberLastResort := c4, oneTime := c5, sessions := c6 })))) := by
   intro hops inp fs0 cmd evalRes hcom_ok
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) hpair nil_dirs_bundle bundleFlat_nil
   have hres_own := (storesEval_pqInputsFor hpair hdom (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) nil_dirs_bundle bundleFlat_nil).1

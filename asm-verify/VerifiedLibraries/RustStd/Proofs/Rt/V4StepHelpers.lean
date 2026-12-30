@@ -9,27 +9,25 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 
 import ProofLib.Core.Pure.Align
 import ProofLib.Core.Pure.Bytes
 
 /-!
-# Flat-Environment O(1) WP Stepping Helpers for `Rt/` V4 Proofs (`V4StepHelpers`)
+# Flat-Environment O(1) WP Stepping Helpers for `Rt/` V5 Proofs (`V4StepHelpers`)
 
-Thin wrappers around `ProofLib.Core.V4.Tactics` (`wpOps_*_erased`, `wpTerm_*_erased`) and
-`ProofLib.Arm64.V4.Upper` that bind each evaluated pure value, store payload, call argument list,
-and branch argument list to a flat term before recursing into `wpOps` / `wpBlockTerm`, preventing
-exponential `env` term growth on multi-block functions.
+Thin wrappers around `ProofLib.Arm64.V5` (`wpOps_*_erased`, `wpTerm_*_erased`, `wpOp_call_intro`)
+that bind each evaluated pure value, store payload, call argument list, and branch argument list
+to a flat term before recursing into `wpOps` / `wpBlockTerm`, preventing exponential `env` term
+growth on multi-block functions.
 -/
 
 set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd.RtV4
 
-open AsmCore Arm64.Process AtomSep ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open AsmCore Arm64.Process AtomSep ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 public section
 
@@ -162,12 +160,9 @@ theorem wpOps_call_eq {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId
       (P ∗ spec.post argVals retVals) ⊢
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
     (spec.pre argVals ∗ P) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym cc argVars :: rest) env k :=
-  wpOps_call_erased_rule (A := arm64V4Arch) (spec := spec) (F := P) (hCall := hCall)
-    (hPre := by rw [arm64V4Arch_logic_sepConj, hArgs]; exact Entails.rfl)
-    (hCont := fun retVals => by
-      rw [arm64V4Arch_logic_sepConj, hArgs]
-      exact Entails.trans (by rw [sepConj_comm]; exact Entails.rfl) (hRest retVals))
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym cc argVars :: rest) env k := by
+  subst hArgs
+  exact wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall hRest
 
 theorem wpTerm_condBr_true {envCtx : Arm64EnvCtx} {bid : BlockId}
     {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}

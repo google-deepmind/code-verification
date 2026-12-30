@@ -25,8 +25,8 @@ public import Arm64.Trusted.Process
   + stock musl 1.2.5 `crt1.o`/`libc.a` + `ld.lld --gc-sections`) from unmodified upstream `ryu`
   v1.0.23 (`third_party/ryu-1.0.23/`), the `#![no_std]` C-ABI wrapper (`Implementation/src/lib.rs`),
   and the constant-memory streaming CLI driver (`Implementation/ryu_cli.c`).
-- **Observable Contract (`RyuCliStmt`):** Instantiates `RyuStmtFor` with
-  `Arm64.Process.arm64Machine` and `ryuCliBytes`.
+- **Observable Contract (`RyuCliStmt`):** Instantiates `RyuStmtFor` universally over every valid
+  AArch64 `CpuProfile` (`Arm64.Process.arm64MachineFor cpu`) and `ryuCliBytes`.
 -/
 
 @[expose] public section
@@ -42,10 +42,11 @@ noncomputable def ryuCliBytes : List (BitVec 8) :=
   file_bytes% "../Implementation/ryu_cli.elf"
     sha256 "1fb11effc62773fd279c46c271f0b410ff0f73b75e586d71dd6076193bb9be2b"
 
-/-- **Headline (whole binary)**: instantiates `RyuStmtFor` with `Arm64.Process.arm64Machine` and
-    `ryuCliBytes`. -/
+/-- **Headline (whole binary)**: instantiates `RyuStmtFor` universally over every valid AArch64
+    `CpuProfile` (`Arm64.Process.arm64MachineFor cpu`) and `ryuCliBytes`. -/
 noncomputable def RyuCliStmt : Prop :=
-  RyuStmtFor Arm64.Process.arm64Machine ryuCliBytes
+  ∀ cpu : CpuProfile, cpu.Valid →
+    RyuStmtFor (Arm64.Process.arm64MachineFor cpu) ryuCliBytes
 
 example : ∃ inputs : ProcessInputs, inputs.Valid :=
   ⟨{}, by decide +kernel⟩

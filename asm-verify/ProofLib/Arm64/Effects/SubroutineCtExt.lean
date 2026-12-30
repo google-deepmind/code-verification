@@ -217,11 +217,18 @@ theorem computesCTRand_of_noGetrandom {Layout Pub : Type} {Sec Rand Out : Pub �
 
 /-! ## 2. Opt-in Register & Stack Scrubbing (`ScrubPolicy`, `ZeroScrubbed`, `ComputesCTNoResidue`) -/
 
-/-- Canonical all-zero `ResidueSnapshot` for policy `pol` and calling convention `abi`. -/
-@[expose] def _root_.Specs.Dsl.ScrubPolicy.zeroSnapshot (pol : ScrubPolicy) (abi : AbiPolicy) :
-    ResidueSnapshot where
+/-- Canonical all-zero `ResidueSnapshot` for policy `pol`, calling convention `abi`, and
+    public entry link register `lr` (`X30`, preserved across normal return). -/
+@[expose] def _root_.Specs.Dsl.ScrubPolicy.zeroSnapshot (pol : ScrubPolicy) (abi : AbiPolicy)
+    (lr : BitVec 64 := 0#64) : ResidueSnapshot where
   gprs       := (callerSavedGprs abi).map fun _ => 0#64
+  lr         := lr
   vregs      := (List.range 32).map fun _ => 0#128
+  fpcr       := 0#32
+  fpsr       := 0#32
+  zHigh      := (List.range 32).map fun _ => 0#1920
+  pregs      := (List.range 16).map fun _ => 0#256
+  ffr        := 0#256
   flags      := if pol.scrubFlags then some PState.zero else none
   stackBytes := if pol.stackBytes > 0 then List.replicate pol.stackBytes 0#8 else []
 
@@ -243,13 +250,13 @@ private theorem contains_of_mem_reg {r : Reg} {l : List Reg} (h : r ∈ l) :
     · simp [reg_beq_refl]
     · cases (r == a) <;> simp [ih hrest]
 
-/-- Concrete `ZeroScrubbed` implies `pol.snapshot abi s0 sf = pol.zeroSnapshot abi`, making
-    the post-return residue completely independent of `Sec p`. -/
+/-- Concrete `ZeroScrubbed` implies `pol.snapshot abi s0 sf = pol.zeroSnapshot abi (s0.readReg64 Reg.lr)`,
+    making the post-return residue completely independent of `Sec p`. -/
 theorem _root_.Specs.Dsl.ScrubPolicy.snapshot_eq_zeroSnapshot_of_zeroScrubbed
     {pol : ScrubPolicy} {abi : AbiPolicy} {s0 sf : State}
     (h : pol.ZeroScrubbed abi s0 sf) :
-    pol.snapshot abi s0 sf = pol.zeroSnapshot abi := by
-  obtain ⟨hgprs, hvregs, hflags, hstack⟩ := h
+    pol.snapshot abi s0 sf = pol.zeroSnapshot abi (s0.readReg64 Reg.lr) := by
+  obtain ⟨hgprs, hlr, hvregs, hfpcr, hfpsr, hzHigh, hpregs, hffr, hflags, hstack⟩ := h
   unfold ScrubPolicy.snapshot ScrubPolicy.zeroSnapshot
   congr 1
   · apply List.map_congr_left
@@ -267,6 +274,16 @@ theorem _root_.Specs.Dsl.ScrubPolicy.snapshot_eq_zeroSnapshot_of_zeroScrubbed
       by_cases hcs : 8 ≤ i ∧ i ≤ 15
       · simp [hcs] at hv; simp [hret, hcs, hv]
       · simp [hcs] at hv; simp [hret, hcs, hv]
+  · apply List.map_congr_left
+    intro i hi
+    have hlt : i < 32 := List.mem_range.mp hi
+    by_cases hret : BitVec.ofNat 5 i ∈ pol.retVRegs
+    · simp [hret]
+    · simp [hret, hzHigh i hlt hret]
+  · apply List.map_congr_left
+    intro i hi
+    have hlt : i < 16 := List.mem_range.mp hi
+    exact hpregs i hlt
   · cases hsf : pol.scrubFlags with
     | false => simp
     | true => simp [hflags hsf]
@@ -327,15 +344,16 @@ theorem computesCT_withZeroScrub_implies_noResidue {Layout Pub : Type} {Sec Out 
   refine ⟨htot, ?_⟩
   intro oracle horacle cenv envPub loc p hval
   obtain ⟨trace, exitEnv, exitStatus, hrun⟩ := hsub oracle horacle cenv envPub loc p hval
-  refine ⟨trace, exitEnv, exitStatus, pol.zeroSnapshot abi, ?_⟩
+  refine ⟨trace, exitEnv, exitStatus, pol.zeroSnapshot abi cenv.lr, ?_⟩
   intro s R s0 hentry hpub hpre
+  have hlr : s0.readReg64 Reg.lr = cenv.lr := congrArg CallEnv.lr hentry.2.1
   have hm := hrun s R s0 hentry hpub hpre
   exact modelStepReaches_mono (fun sf tr ⟨hout, hst, hexit, htr⟩ => by
     rcases hout with ⟨hret, hcc, hmem⟩ | hpan | hex | hoom
     · have ⟨hmem', hscrub⟩ := sepProp_elim_pure_right hmem
       have ⟨hmex, heenv⟩ := hexit hret
-      exact ⟨Or.inl ⟨hret, hcc, hmem'⟩, hst,
-        fun _ => ⟨hmex, heenv, pol.snapshot_eq_zeroSnapshot_of_zeroScrubbed hscrub⟩, htr⟩
+      refine ⟨Or.inl ⟨hret, hcc, hmem'⟩, hst, fun _ => ⟨hmex, heenv, ?_⟩, htr⟩
+      rw [pol.snapshot_eq_zeroSnapshot_of_zeroScrubbed hscrub, hlr]
     · refine ⟨Or.inr (Or.inl hpan), hst, ?_, htr⟩
       intro hret; have hrun' := hret.2.2; rw [hpan.1] at hrun'; cases hrun'
     · refine ⟨Or.inr (Or.inr (Or.inl hex)), hst, ?_, htr⟩

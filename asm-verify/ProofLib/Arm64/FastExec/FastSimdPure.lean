@@ -1897,10 +1897,13 @@ theorem fastExecSimdLd1r_eq (q : Bool) (size : BitVec 2) (rn : Arm64.Reg) (postI
   | .dataProc1 w op rd rn =>
     fastExecDataProc1 w op rd rn s
   | .crc32 c sz rd rn rm =>
-    (s.writeReg32 rd (fastEvalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC
+    if !s.cpu.crc32 then s.setStatus (.Exception "unimplemented ISA feature: FEAT_CRC32")
+    else (s.writeReg32 rd (fastEvalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC
   | .aes op vd vn =>
-    let res := fastEvalAesOp op (s.readVReg128 vd) (s.readVReg128 vn)
-    (s.writeVReg128 vd res).advancePC
+    if !s.cpu.aes then s.setStatus (.Exception "unimplemented ISA feature: FEAT_AES")
+    else
+      let res := fastEvalAesOp op (s.readVReg128 vd) (s.readVReg128 vn)
+      (s.writeVReg128 vd res).advancePC
   | .simdImmShift q op immh immb opc rn rd =>
     fastExecSimdImmShift q op immh immb opc rn rd s
   | .simdInsDup q op imm5 imm4 rn rd =>
@@ -1933,12 +1936,16 @@ theorem fastExecInstPure_eq (inst : Arm64.Instr) (s : Arm64.State) :
   | dataProc1 w op rd rn =>
     exact fastExecDataProc1_eq w op rd rn s
   | crc32 c sz rd rn rm =>
-    show (s.writeReg32 rd (fastEvalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC =
-      (s.writeReg32 rd (Arm64.evalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC
+    show (if !s.cpu.crc32 then s.setStatus (.Exception "unimplemented ISA feature: FEAT_CRC32")
+        else (s.writeReg32 rd (fastEvalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC) =
+      (if !s.cpu.crc32 then s.setStatus (.Exception "unimplemented ISA feature: FEAT_CRC32")
+        else (s.writeReg32 rd (Arm64.evalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC)
     rw [fastEvalCrc32_eq]
   | aes op vd vn =>
-    show (s.writeVReg128 vd (fastEvalAesOp op (s.readVReg128 vd) (s.readVReg128 vn))).advancePC =
-      (s.writeVReg128 vd (Arm64.evalAesOp op (s.readVReg128 vd) (s.readVReg128 vn))).advancePC
+    show (if !s.cpu.aes then s.setStatus (.Exception "unimplemented ISA feature: FEAT_AES")
+        else (s.writeVReg128 vd (fastEvalAesOp op (s.readVReg128 vd) (s.readVReg128 vn))).advancePC) =
+      (if !s.cpu.aes then s.setStatus (.Exception "unimplemented ISA feature: FEAT_AES")
+        else (s.writeVReg128 vd (Arm64.evalAesOp op (s.readVReg128 vd) (s.readVReg128 vn))).advancePC)
     rw [fastEvalAesOp_eq]
   | simdImmShift q op immh immb opc rn rd =>
     exact fastExecSimdImmShift_eq q op immh immb opc rn rd s

@@ -23,11 +23,8 @@ public import GeneratedLean.RuntimeAtoms -- proof-setup: allow-public-import
 import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Generated.Fmt.StrDisplayV4
 import VerifiedLibraries.RustStd.Proofs.Fmt.StrDisplayV4
-import GeneratedLean.VDec.PhV5StrDisplayDecomp
 import GeneratedLean.VDec.CliV5HsRefStrDisplayDecomp
-import GeneratedLean.VDec.CliV5RtRefStrDisplayDecomp
 import LibsignalBinary.Proofs.Common.RflKernel
-import LibsignalBinary.Proofs.Cli.AutoCliTransfer
 import LibsignalBinary.Proofs.Cli.LinkPanicHookPayload
 
 /-!
@@ -55,7 +52,7 @@ open AtomSep (
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_elim sepExists_intro sepExists_sepConj_left
 )
-open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom AtomId LinkPlacement CodeAtomLoaded pullPlacement0)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open VerifiedLibraries.RustStd (defaultFmtFlags formatterBytes)
@@ -73,9 +70,6 @@ open LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1 (
   stringWriteNewCap stringWritePhysNeed stringWriteSlotsNeed reaches_pure_4th
 )
 open scoped LibsignalBinary.Proofs.Common.RflKernel
-open LibsignalBinary.Proofs.Cli.AutoCliTransfer (
-  PlRemap ctx_codeAtomLoaded_of_checkTwin abiCallOk_of_twin_entry
-)
 open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_noVeneers)
 open ProofLib.V4 (SymId V4CallSpec Val BlockId VarId CallConvId envGet envGetList wpTerm)
 open ProofLib.Arm64.V4 (Arm64EnvCtx Arm64CallCfg aapcs64CallConv arm64V4Arch)
@@ -88,18 +82,13 @@ open ProofLib.Arm64.V5 (
   arm64ProgLinked_add arm64ProgLinked_empty fnSpecAt_of_abiCallOk_gpr
 )
 open VerifiedLibraries.RustStd (
-  cc3_1 ccId_gpr rustStdCallConvTable formatterPad_l2 formatterPad_lower_l2
-)
-open GeneratedLean.VDec.PhV5StrDisplayDecomp (
-  phStrDisplay_ccTable phStrDisplay_hints phStrDisplay_l2 phStrDisplay_lowerSoundWith
+  cc3_1 ccId_gpr rustStdCallConvTable
+  formatterPad_l2 formatterPad_lower_l2
+  strDisplay_l2 strDisplay_lower_l2
 )
 open GeneratedLean.VDec.CliV5HsRefStrDisplayDecomp (
   cliHsRefStrDisplay_ccTable cliHsRefStrDisplay_hints cliHsRefStrDisplay_l2
   cliHsRefStrDisplay_lowerSoundWith
-)
-open GeneratedLean.VDec.CliV5RtRefStrDisplayDecomp (
-  cliRtRefStrDisplay_ccTable cliRtRefStrDisplay_hints cliRtRefStrDisplay_l2
-  cliRtRefStrDisplay_lowerSoundWith
 )
 
 abbrev handshakeRefStrDisplayAtom : CodeAtom :=
@@ -318,6 +307,23 @@ theorem directFmtArg_to_oneCb {onExit : ProcessOutcome → Prop} {ctx : SepProp}
 private abbrev rustStdPadAtom : CodeAtom :=
   VerifiedLibraries.RustStd.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom
 
+private abbrev rustStdStrDisplayAtom : CodeAtom :=
+  VerifiedLibraries.RustStd.rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom
+
+private def singleIdMap (canonId realId : AtomId) (id : AtomId) : AtomId :=
+  if id == canonId then realId else id
+
+private abbrev singleTwinPl (canonId realId : AtomId) (pl : LinkPlacement) : LinkPlacement :=
+  pullPlacement0 pl (singleIdMap canonId realId) id
+
+private theorem singleTwinPl_addr (canonId realId : AtomId) (pl : LinkPlacement) :
+    (singleTwinPl canonId realId pl).atomAddr canonId = pl.atomAddr realId := by
+  simp [singleTwinPl, pullPlacement0, singleIdMap]
+
+private theorem singleTwinPl_ven (canonId realId : AtomId) (pl : LinkPlacement) (off : Nat) :
+    (singleTwinPl canonId realId pl).veneerAt canonId off = pl.veneerAt realId off := by
+  simp [singleTwinPl, pullPlacement0, singleIdMap]
+
 private theorem formatterBytes_split (fmtPtr dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
     ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr flags width prec) =
@@ -476,8 +482,11 @@ private theorem direct_formatter_pad_ruststd_ok {onExit : ProcessOutcome → Pro
     dsimp only [wsV4, mkV4GprSpec, envGetList, envGet]
     exact matchGprList1_frame fun _ => by sep_cancel
 
-private def padTwinRemap : PlRemap :=
-  { atoms := [(rustStdPadAtom.id, .atom runtimeFormatterPadAtom.id 0)] }
+private theorem pad_twin_retag (pl : LinkPlacement) :
+    CodeAtomLoaded runtimeFormatterPadAtom pl ⊢
+      CodeAtomLoaded rustStdPadAtom (singleTwinPl rustStdPadAtom.id runtimeFormatterPadAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := singleIdMap rustStdPadAtom.id runtimeFormatterPadAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
 
 theorem direct_formatter_pad_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (wsStackNeed : Nat) (preRecv postRecv : SepProp)
@@ -492,11 +501,11 @@ theorem direct_formatter_pad_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     AbiCallOk onExit (pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad") ctx
       (directFormatterPadSpec wsStackNeed preRecv postRecv fmtPtr dataPtr vtablePtr strPtr sdq bs) := by
   rw [hsym_pad]
-  exact abiCallOk_of_twin_entry (m := padTwinRemap) (aSrc := runtimeFormatterPadAtom)
-    (aDst := rustStdPadAtom) (by rfl_kernel)
-    (direct_formatter_pad_ruststd_ok (pl := padTwinRemap.apply pl) wsStackNeed preRecv postRecv
-      fmtPtr dataPtr vtablePtr writeStrFn strPtr sdq bs
-      (ctx_codeAtomLoaded_of_checkTwin hcode_pad (by rfl_kernel)) hvt_slot hws)
+  have h := direct_formatter_pad_ruststd_ok
+    (pl := singleTwinPl rustStdPadAtom.id runtimeFormatterPadAtom.id pl)
+    wsStackNeed preRecv postRecv fmtPtr dataPtr vtablePtr writeStrFn strPtr sdq bs
+    (Entails.trans hcode_pad (pad_twin_retag pl)) hvt_slot hws
+  rwa [singleTwinPl_addr] at h
 
 /-- Direct `<str as Display>::fmt` contract (`displayStrSym`) on `defaultFmtFlags`, `0#16`, `0#16`. -/
 @[expose] def directStrDisplaySpec (wsStackNeed : Nat) (preRecv postRecv : SepProp)
@@ -513,6 +522,13 @@ theorem direct_formatter_pad_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
 #derive_abi_frames directStrDisplaySpec
+
+private theorem str_display_twin_retag (pl : LinkPlacement) :
+    CodeAtomLoaded runtimeStrDisplayAtom pl ⊢
+      CodeAtomLoaded rustStdStrDisplayAtom
+        (singleTwinPl rustStdStrDisplayAtom.id runtimeStrDisplayAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := singleIdMap rustStdStrDisplayAtom.id runtimeStrDisplayAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
 
 theorem direct_str_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (wsStackNeed : Nat) (preRecv postRecv : SepProp)
@@ -532,11 +548,14 @@ theorem direct_str_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (directStrDisplaySpec wsStackNeed preRecv postRecv strPtr sdq bs fmtPtr dataPtr vtablePtr) := by
   have hpad := direct_formatter_pad_ok wsStackNeed preRecv postRecv fmtPtr dataPtr vtablePtr
     writeStrFn strPtr sdq bs hsym_pad hcode_pad hvt_align hvt_slot hws
-  have hVen : ctx ⊢ AtomVeneersLoaded runtimeStrDisplayAtom pl :=
-    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (hno_ven _))
+  let pl' := singleTwinPl rustStdStrDisplayAtom.id runtimeStrDisplayAtom.id pl
+  have hcode' : ctx ⊢ CodeAtomLoaded rustStdStrDisplayAtom pl' :=
+    Entails.trans hcode_str (str_display_twin_retag pl)
+  have hven' : pl'.veneerAt rustStdStrDisplayAtom.id 0x10 = none := by
+    rw [singleTwinPl_ven]; exact hno_ven _ _
   let symAddr : SymId → BitVec 64
-    | 0 => pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad"
-    | _ => pl.atomAddr runtimeStrDisplayAtom.id
+    | 0 => pl'.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad"
+    | _ => pl'.atomAddr rustStdStrDisplayAtom.id
   let stackOf : SymId → Nat := fun _ => Nat.max 80 wsStackNeed
   let padPre : List (BitVec 64) → SepProp := fun xs => match xs with
     | [a0, a1, a2] =>
@@ -550,30 +569,28 @@ theorem direct_str_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
       ptsTo strPtr sdq bs ∗ ⌜r0.truncate 32 = 0#32⌝ ∗ postRecv
     | _ => ⌜False⌝
-  let padV4 : V4CallSpec SepProp := mkV4GprSpec 1 3 1 padPre padPost
-  let ext : Arm64EnvCtx := (Arm64EnvCtx.empty symAddr phStrDisplay_ccTable).withCall 0 1 padV4
+  let padV4 : V4CallSpec SepProp := mkV4GprSpec (ccId_gpr 3 1) 3 1 padPre padPost
+  let ext : Arm64EnvCtx := (Arm64EnvCtx.empty symAddr rustStdCallConvTable).withCall 0 (ccId_gpr 3 1) padV4
   have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
     arm64ExtSound_withCall_abiCallOk_gpr
-      (hPrev := arm64ExtSound_empty symAddr phStrDisplay_ccTable stackOf)
+      (hPrev := arm64ExtSound_empty symAddr rustStdCallConvTable stackOf)
       (hCc := rfl) (hStack := Nat.le_refl _)
       (hPre := fun _ => by dsimp [directFormatterPadSpec, padPre]; exact Entails.refl _)
       (hPost := fun _ _ => by dsimp [directFormatterPadSpec, padPost]; exact Entails.refl _)
       (hOk := hpad)
-  let P := MidProg.add MidProg.empty 1 { fn := phStrDisplay_l2, cc := 0, abPred := fun _ => True }
+  let P := MidProg.add MidProg.empty 1 { fn := strDisplay_l2, cc := ccId_gpr 3 1, abPred := fun _ => True }
   have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
     refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx _ _ _ hCalls => ?_
-    have hL := phStrDisplay_lowerSoundWith onExit pl ctx envCtx (Nat.max 80 wsStackNeed)
-      (fun _ => Nat.max 80 wsStackNeed) hcode_str hVen (fun _ _ => Nat.le_refl _)
-      (fun desc calleeCc sig spec hmem hLk hSig hCall => by
-        simp only [phStrDisplay_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-        subst hmem
+    have hL := strDisplay_lower_l2 (onExit := onExit) pl' ctx envCtx (Nat.max 80 wsStackNeed)
+      hcode' hven'
+      (fun sig spec hSig hCall => by
         rw [resolveTarget_sym_zero]
-        exact ⟨rfl, hCalls 0 1 calleeCc sig spec hLk hSig hCall⟩)
+        exact ⟨rfl, hCalls 0 (ccId_gpr 3 1) cc3_1 sig spec rfl hSig hCall⟩)
     exact arm64NoTpidrWith_mono_stackNeed
       (by change 0 + Nat.max 80 wsStackNeed ≤ Nat.max 80 wsStackNeed; omega)
-      (arm64NoTpidr_to_with hL.forget)
-  rw [hsym_str]
-  refine abiCallOk_of_wpProgCall_gpr (sym := 1) (ccId := 0) (nArgs := 3) (nRets := 1) (tp := 0#64)
+      (arm64NoTpidr_to_with hL)
+  rw [hsym_str, ← singleTwinPl_addr rustStdStrDisplayAtom.id runtimeStrDisplayAtom.id pl]
+  refine abiCallOk_of_wpProgCall_gpr (sym := 1) (ccId := ccId_gpr 3 1) (nArgs := 3) (nRets := 1) (tp := 0#64)
     hLinked rfl (Nat.le_refl _)
     (fun xs => match xs with
       | [a0, a1, a2] =>
@@ -698,11 +715,31 @@ theorem direct_handshake_ref_str_display_ok {onExit : ProcessOutcome → Prop} {
   dsimp only [matchGprList]
   sep_cancel
 
+private theorem ratchet_ref_str_twin_retag (pl : LinkPlacement) :
+    CodeAtomLoaded ratchetRefStrDisplayAtom pl ⊢
+      CodeAtomLoaded handshakeRefStrDisplayAtom
+        (singleTwinPl handshakeRefStrDisplayAtom.id ratchetRefStrDisplayAtom.id pl) :=
+  CodeAtomLoaded.retag0
+    (idMap := singleIdMap handshakeRefStrDisplayAtom.id ratchetRefStrDisplayAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
+
+private theorem atom_unchanged_of_single_twin (atom : CodeAtom) (canonId realId : AtomId)
+    (pl : LinkPlacement)
+    (hne : (atom.id == canonId) = false)
+    (hno_atom_rel : atom.relocs.all
+      (fun r => match r.target with | .atom _ _ => false | .sym _ _ => true) = true) :
+    CodeAtomLoaded atom pl = CodeAtomLoaded atom (singleTwinPl canonId realId pl) :=
+  CodeAtomLoaded.pull0_unchanged
+    (by simp [singleIdMap, hne])
+    (fun r hr => ⟨fun _ _ h => by
+      have := List.all_eq_true.mp hno_atom_rel r hr
+      rw [h] at this; exact False.elim (Bool.false_ne_true this), fun _ _ _ => rfl⟩)
+
 theorem direct_ratchet_ref_str_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (wsStackNeed : Nat) (preRecv postRecv : SepProp)
     (refPtr strPtr fmtPtr dataPtr vtablePtr writeStrFn : BitVec 64)
     (rdq sdq : Dfrac) (bs : List (BitVec 8))
-    (_href_align : refPtr.toNat % 8 = 0) (_href_bnd : refPtr.toNat + 16 ≤ 2 ^ 64)
+    (href_align : refPtr.toNat % 8 = 0) (href_bnd : refPtr.toNat + 16 ≤ 2 ^ 64)
     (hfmt_align : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hstr_bnd : strPtr.toNat + bs.length ≤ 2 ^ 64)
     (hno_ven : ∀ id off, pl.veneerAt id off = none)
@@ -721,82 +758,18 @@ theorem direct_ratchet_ref_str_display_ok {onExit : ProcessOutcome → Prop} {pl
         (ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
           ptsTo strPtr sdq bs)
         preRecv postRecv refPtr fmtPtr dataPtr vtablePtr) := by
-  have hstr_disp := direct_str_display_ok wsStackNeed preRecv postRecv strPtr sdq bs
-    fmtPtr dataPtr vtablePtr writeStrFn hno_ven hsym_pad hsym_str hcode_pad hcode_str
+  have h := direct_handshake_ref_str_display_ok
+    (pl := singleTwinPl handshakeRefStrDisplayAtom.id ratchetRefStrDisplayAtom.id pl)
+    wsStackNeed preRecv postRecv
+    refPtr strPtr fmtPtr dataPtr vtablePtr writeStrFn rdq sdq bs
+    href_align href_bnd hfmt_align hfmt_bnd hstr_bnd
+    (fun _ off => hno_ven _ off) hsym_pad hsym_str
+    (Entails.trans hcode_ref (ratchet_ref_str_twin_retag pl))
+    ((atom_unchanged_of_single_twin runtimeFormatterPadAtom handshakeRefStrDisplayAtom.id
+      ratchetRefStrDisplayAtom.id pl (by rfl_kernel) (by rfl_kernel)) ▸ hcode_pad)
+    ((atom_unchanged_of_single_twin runtimeStrDisplayAtom handshakeRefStrDisplayAtom.id
+      ratchetRefStrDisplayAtom.id pl (by rfl_kernel) (by rfl_kernel)) ▸ hcode_str)
     hvt_align hvt_slot hws
-  have hVen : ctx ⊢ AtomVeneersLoaded ratchetRefStrDisplayAtom pl :=
-    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (hno_ven _))
-  let symAddr : SymId → BitVec 64
-    | 0 => pl.symAddr displayStrSym
-    | _ => pl.atomAddr ratchetRefStrDisplayAtom.id
-  let stackOf : SymId → Nat := fun _ => Nat.max 80 wsStackNeed
-  let sdPre : List (BitVec 64) → SepProp := fun xs => match xs with
-    | [a0, a1, a2] =>
-      ⌜a0 = strPtr ∧ a1 = BitVec.ofNat 64 bs.length ∧ a2 = fmtPtr ∧
-        fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧ strPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
-      ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
-      ptsTo strPtr sdq bs ∗ preRecv
-    | _ => ⌜False⌝
-  let sdPost : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs => match rs with
-    | [r0] =>
-      ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
-      ptsTo strPtr sdq bs ∗ ⌜r0.truncate 32 = 0#32⌝ ∗ postRecv
-    | _ => ⌜False⌝
-  let sdV4 : V4CallSpec SepProp := mkV4GprSpec 1 3 1 sdPre sdPost
-  let ext : Arm64EnvCtx := (Arm64EnvCtx.empty symAddr cliRtRefStrDisplay_ccTable).withCall 0 1 sdV4
-  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
-    arm64ExtSound_withCall_abiCallOk_gpr
-      (hPrev := arm64ExtSound_empty symAddr cliRtRefStrDisplay_ccTable stackOf)
-      (hCc := rfl) (hStack := Nat.le_refl _)
-      (hPre := fun _ => by dsimp [directStrDisplaySpec, sdPre]; exact Entails.refl _)
-      (hPost := fun _ _ => by dsimp [directStrDisplaySpec, sdPost]; exact Entails.refl _)
-      (hOk := hstr_disp)
-  let P := MidProg.add MidProg.empty 1 { fn := cliRtRefStrDisplay_l2, cc := 0, abPred := fun _ => True }
-  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
-    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx _ _ _ hCalls => ?_
-    have hL := cliRtRefStrDisplay_lowerSoundWith onExit pl ctx envCtx (Nat.max 80 wsStackNeed)
-      (fun _ => Nat.max 80 wsStackNeed) hcode_ref hVen (fun _ _ => Nat.le_refl _)
-      (fun desc calleeCc sig spec hmem hLk hSig hCall => by
-        simp only [cliRtRefStrDisplay_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-        subst hmem; rw [resolveTarget_sym_zero]
-        exact ⟨rfl, hCalls 0 1 calleeCc sig spec hLk hSig hCall⟩)
-    exact arm64NoTpidrWith_mono_stackNeed
-      (by change 0 + Nat.max 80 wsStackNeed ≤ Nat.max 80 wsStackNeed; omega)
-      (arm64NoTpidr_to_with hL.forget)
-  have hRefSplit : ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) =
-      (ptsTo refPtr rdq (leBytes64 strPtr) ∗
-        ptsTo (refPtr + 8#64) rdq (leBytes64 (BitVec.ofNat 64 bs.length))) := by
-    have hl : (leBytes64 strPtr).length = 8 := rfl
-    rw [ptsTo_append (by simp [hl]), hl]
-  refine abiCallOk_of_wpProgCall_gpr (sym := 1) (ccId := 0) (nArgs := 2) (nRets := 1) (tp := 0#64)
-    hLinked rfl (Nat.le_refl _)
-    (fun xs => match xs with
-      | [a0, a1] =>
-        ⌜a0 = refPtr ∧ a1 = fmtPtr⌝ ∗
-        (ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
-          ptsTo strPtr sdq bs) ∗
-        ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗ preRecv
-      | _ => ⌜False⌝)
-    (fun _ rs => match rs with
-      | [r0] =>
-        (ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
-          ptsTo strPtr sdq bs) ∗
-        ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
-        ⌜r0.truncate 32 = 0#32⌝ ∗ postRecv
-      | _ => ⌜False⌝)
-    (fun _ => by dsimp [directFmtArgSpec]; exact Entails.refl _)
-    (fun _ _ => by dsimp [directFmtArgSpec]; exact Entails.refl _) ?_
-  intro xs hlen
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hlen
-  dsimp only
-  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
-  refine pure_sepConj_elim_left fun ⟨hx0, hx1⟩ => ?_
-  subst x0 x1
-  rw [hRefSplit]
-  prog_inline; intro ab _; dsimp only [List.map]; prog_enter
-  prog_steps_block
-  prog_ext_call! => r0
-  dsimp only [matchGprList]
-  sep_cancel
+  exact (singleTwinPl_addr handshakeRefStrDisplayAtom.id ratchetRefStrDisplayAtom.id pl) ▸ h
 
 end LibsignalBinary.Proofs.Cli.LinkExtProtocol2b1

@@ -669,6 +669,26 @@ private theorem arm64_wpOps_append
         wpOps arm64V4Arch lm envCtx cfg ab onExit ops2 env' k) :=
   wpOps_append arm64V4Arch lm envCtx cfg ab onExit ops1 ops2 env k
 
+private theorem arm64_wpOpsM_append
+    (lm : LeakModel) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops1 ops2 : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp) :
+    wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon (ops1 ++ ops2) env k =
+      wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon ops1 env (fun mon' env' =>
+        wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon' ops2 env' k) :=
+  wpOpsM_append arm64V4Arch lm envCtx cfg ab onExit mon ops1 ops2 env k
+
+private theorem arm64_wpOpsM_eq_wpOps_of_preservesMon
+    (lm : LeakModel) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp)
+    (hPres : ∀ op ∈ ops, opPreservesMon op = true) :
+    wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon ops env k =
+      wpOps arm64V4Arch lm envCtx cfg ab onExit ops env (k mon) :=
+  wpOpsM_eq_wpOps_of_preservesMon arm64V4Arch lm envCtx cfg ab onExit mon ops env k hPres
+
 private theorem sep_exists_pushed {φ : List Val → Prop} {k : List Val → AtomSep.SepProp}
     {env : List Val} (pushed : List Val) (hφ : φ pushed) :
     k (pushed ++ env) ⊢ ∃ₛ vs : List Val, ⌜φ vs⌝ ∗ k (vs ++ env) :=
@@ -1287,8 +1307,8 @@ private theorem wpWritable_merge_bupd (ea : BitVec 64) (m n : Nat) (hBound : m +
 @[expose] public def ldxrRegWidth (sz : MemWidth) : RegWidth :=
   match sz with | .X64 => .W64 | _ => .W32
 
-private theorem execInstPure_ldxr_eq (sz : MemWidth) (acq : Bool) (rn rt : Reg) (u : _root_.Arm64.State) :
-    execInstPure (.ldxr sz acq rn rt) u =
+private theorem execInstPure_ldar_eq (sz : MemWidth) (rn rt : Reg) (u : _root_.Arm64.State) :
+    execInstPure (.ldarStlr sz true rn rt) u =
       if !checkRegSPAligned u rn then u.setStatus (.Exception "SP alignment fault")
       else
         let ea' := u.untagDataAddr (u.readReg64 rn)
@@ -1298,13 +1318,25 @@ private theorem execInstPure_ldxr_eq (sz : MemWidth) (acq : Bool) (rn rt : Reg) 
           (u.writeReg (ldxrRegWidth sz) rt (u.mem.readSized sz false ea')).advancePC := by
   cases sz <;> rfl
 
+private theorem execInstPure_ldxr_eq (sz : MemWidth) (acq : Bool) (rn rt : Reg) (u : _root_.Arm64.State) :
+    execInstPure (.ldxr sz acq rn rt) u =
+      if !checkRegSPAligned u rn then u.setStatus (.Exception "SP alignment fault")
+      else
+        let ea' := u.untagDataAddr (u.readReg64 rn)
+        if !sz.isAligned ea' then u.setStatus (.Exception "alignment fault")
+        else if !u.mem.canRead ea' sz.bytes then u.setStatus (.Exception "permission fault")
+        else
+          ((u.writeReg (ldxrRegWidth sz) rt (u.mem.readSized sz false ea')).setExclMon
+            (some ⟨ea', sz.bytes⟩)).advancePC := by
+  cases sz <;> rfl
+
 private theorem arm64_step_loadAtm_wp
-    (useTpidr : Bool) (lm : LeakModel)
+    (useTpidr : Bool) (lm : LeakModel) (mon : Option (BitVec 64 × Nat))
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {pc ea : BitVec 64} {insn : _root_.Arm64.Instr} {sz : MemWidth} {rn rt : Reg}
     {s : _root_.Arm64.State} {dq : AtomSep.Dfrac} {bs : List (BitVec 8)}
     {tr : List (AsmCore.Effect RegWidth)}
-    (hExecEq : ∀ u : _root_.Arm64.State, execInstPure insn u = execInstPure (.ldxr sz true rn rt) u)
+    (hExecEq : ∀ u : _root_.Arm64.State, execInstPure insn u = execInstPure (.ldarStlr sz true rn rt) u)
     (hNotSvc : insn ≠ .system false 0#16)
     (hDitCov : isDitCovered insn = true)
     (hEffEq : ∀ u u' : _root_.Arm64.State,
@@ -1314,52 +1346,20 @@ private theorem arm64_step_loadAtm_wp
     (hsp : AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true)
     (hea : (AtomSep.MachineRegs.ofState s).readReg64 rn = ea)
     (hal : sz.isAligned ea = true)
-    (hlen : bs.length = sz.bytes) :
+    (hlen : bs.length = sz.bytes)
+    (hPres : mon.isSome = true → arm64InsnPreservesExcl insn)
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hnotLdxr : AtomSep.isExclLoadInst insn = false := by rfl) :
     let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt
       (AtomSep.decodeMemSizedPure sz false bs 0)
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
       (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
-      arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
+      arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
       (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
-        (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+        (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
           (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
           AtomSep.ptsTo ea dq bs) := by
-  dsimp only [arm64DecodedAt, arm64StateOwnOpt]
-  have hPull :
-      (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
-        (∃ₛ word : BitVec 32,
-          ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
-            (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
-          AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
-        (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
-        (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-        (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
-      ∃ₛ word : BitVec 32,
-        ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn⌝ ∗
-        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-          (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
-          AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
-          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) := by
-    rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
-    refine AtomSep.sepExists_elim fun word => ?_
-    refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ word)
-    have hPerm :
-        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
-          (⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
-            (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
-            AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
-          (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
-          (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) =
-        (⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
-            (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
-          (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-            (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
-            AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
-            (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) := by sep_perm
-    rw [hPerm]
-    refine AtomSep.pure_sepConj_elim_left fun ⟨hAl, hDec, _⟩ => ?_
-    exact AtomSep.pure_sepConj_intro_left ⟨hAl, hDec⟩ (AtomSep.Entails.refl _)
   have hEval : ∀ (Pdit : Bool → Prop) (hDitImp : ∀ b, Pdit b → lm = .traced → b = true),
       ∀ u : _root_.Arm64.State, u.status = .Running → u.pc = pc →
         AtomSep.MachineRegs.ofState u = AtomSep.MachineRegs.ofState s →
@@ -1388,7 +1388,8 @@ private theorem arm64_step_loadAtm_wp
         u'.sigPending = u.sigPending ∧
         u'.exclFails = u.exclFails ∧
         u'.dit = u.dit ∧
-        u'.fpcr = u.fpcr := by
+        u'.fpcr = u.fpcr ∧
+        u'.exclMon = u.exclMon := by
     intro Pdit hDitImp u hRun hPc hRb hDit hVa hCan _ hRead8
     have hSpU : checkRegSPAligned u rn = true := by
       rw [← AtomSep.checkRegSPAlignedPure_ofState, hRb]; exact hsp
@@ -1401,11 +1402,11 @@ private theorem arm64_step_loadAtm_wp
       AtomSep.mem_readSized_zero u.mem ea bs hRead8 sz false (by omega)
     have hExec : execInstPure insn u =
         (u.writeReg (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)).advancePC := by
-      rw [hExecEq, execInstPure_ldxr_eq]
+      rw [hExecEq, execInstPure_ldar_eq]
       simp only [hSpU, hEaU, hUntag, hal, hCanSz, hReadVal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     dsimp only
     rw [hExec]
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · exact hRun
     · exact congrArg (· + 4#64) hPc
     · have hAdv : AtomSep.MachineRegs.ofState
@@ -1420,10 +1421,57 @@ private theorem arm64_step_loadAtm_wp
         hSpU hEaU hUntag hCanSz
       simp only [instEffects, hDitT, hDitCov, hBase0, Bool.and_self, ↓reduceIte]
     all_goals rfl
-  refine AtomSep.Entails.trans hPull ?_
+  let regsPred : AtomSep.MachineRegs → AtomSep.SepProp :=
+    match (generalizing := false) mon with
+    | none => AtomSep.regsOwn
+    | some p => fun rb => AtomSep.regsOwnExclAt rb p.1 p.2
+  let mc : AtomSep.SepProp :=
+    match (generalizing := false) lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes
+  have hPull :
+      (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+        mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
+      ∃ₛ word : BitVec 32,
+        ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn⌝ ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+          mc ∗ regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) := by
+    dsimp only [arm64DecodedAt]
+    have hSO : arm64StateOwnMonOpt useTpidr mon s =
+        (regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) := by
+      cases mon with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
+    rw [hSO]
+    rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
+    refine AtomSep.sepExists_elim fun word => ?_
+    refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ word)
+    have hPerm :
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
+          (⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
+            (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
+            AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
+          mc ∗ (regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) =
+        (⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
+            (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
+          (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+            mc ∗ regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+            (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) := by sep_perm
+    rw [hPerm]
+    refine AtomSep.pure_sepConj_elim_left fun ⟨hAl, hDec, _⟩ => ?_
+    exact AtomSep.pure_sepConj_intro_left ⟨hAl, hDec⟩ (AtomSep.Entails.refl _)
+  refine AtomSep.Entails.trans (by cases lm <;> exact AtomSep.Entails.refl _) (AtomSep.Entails.trans hPull ?_)
   refine AtomSep.sepExists_elim fun word => AtomSep.pure_sepConj_elim_left fun ⟨hAlign, hDec⟩ => ?_
+  let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt
+    (AtomSep.decodeMemSizedPure sz false bs 0)
+  have hSO' : arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) =
+      (regsPred rb' ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) := by
+    cases mon with
+    | none => simp [regsPred, arm64StateOwnMonOpt, arm64StateOwnOpt, arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
+    | some p =>
+      rcases p with ⟨_, _⟩
+      simp [regsPred, arm64StateOwnMonOpt, arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
   cases lm with
   | erased =>
+      dsimp only [mc]
       simp only [arm64ModeCtx, arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased,
         AtomSep.emp_sepConj]
       have hEff : AtomSep.EffStep (fun _ => True) (fun _ => True) id
@@ -1432,12 +1480,52 @@ private theorem arm64_step_loadAtm_wp
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
             AtomSep.emp ∗ AtomSep.memCreditsUnbounded) :=
         AtomSep.EffStep.ofChannels .ignored .ignored .ignored .any .unbounded
-      have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-        (AtomSep.ReachesEff.step_mem_read_eff_va (onExit := onExit) (dq := dq) (bs := bs)
-          hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
-            have := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5 h6 h7
-            exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩)
-          hNotSvc)
+      have hStep :
+          (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+              AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+            (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ⊢
+          AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+            ⌜pc' = pc + 4#64⌝ ∗
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+              AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+            (regsPred rb' ∗ AtomSep.ptsTo ea dq bs)) := by
+        cases mon with
+        | none =>
+            exact AtomSep.Effects.wpAtEff_of_reachesEff
+              (AtomSep.ReachesEff.step_mem_read_eff_va (onExit := onExit) (dq := dq) (bs := bs)
+                hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
+                  have h := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5 h6 h7
+                  exact ⟨h.1, h.2.1, h.2.2.1, trivial,
+                    h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩)
+                hNotSvc hdet hnm hnotLdxr)
+        | some p =>
+            rcases p with ⟨ea0, sz0⟩
+            exact AtomSep.Effects.wpAtEff_of_reachesEff
+              (AtomSep.ReachesEff.step_mem_read_exclAt_eff_va (onExit := onExit) (ea0 := ea0) (sz0 := sz0) (dq := dq) (bs := bs)
+                hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
+                  have h := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5 h6 h7
+                  exact ⟨h.1, h.2.1, h.2.2.1, trivial,
+                    h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩)
+                (hPres rfl) hdet hnm
+                (fun u _ _ _ _ _ _ _ _ => by
+                  rw [hExecEq, execInstPure_ldar_eq]
+                  dsimp only
+                  split
+                  · rfl
+                  · split
+                    · rfl
+                    · split <;> rfl))
       have hFrame := AtomSep.Entails.trans
         (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
         (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
@@ -1446,46 +1534,44 @@ private theorem arm64_step_loadAtm_wp
       · have hL :
             ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
               AtomSep.memCreditsUnbounded) ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-              AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+              regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
               AtomSep.ptsTo ea dq bs) =
             ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
               (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
                 AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
-              (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
               arm64TpidrOwnOpt useTpidr s.tpidrEl0) := by
           simp only [AtomSep.emp_sepConj]; sep_perm
         rw [hL]; exact AtomSep.Entails.refl _
       · have hLeak : (arm64L0MachineOpt useTpidr).leakRes .erased (tr ++ [.pc pc, .memRead ea sz.bytes]) = AtomSep.emp :=
           arm64L0MachineOpt_leakRes_erased useTpidr _
-        rw [hLeak, arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
+        change _ ⊢ (⌜pc' = pc + 4#64⌝ ∗ arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
+          (arm64L0MachineOpt useTpidr).leakRes .erased (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+          AtomSep.ptsTo ea dq bs)
+        rw [hLeak, hSO']
         simp only [AtomSep.emp_sepConj]
         have hR :
             ((⌜pc' = pc + 4#64⌝ ∗
               ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
-                AtomSep.memCreditsUnbounded) ∗
-                (AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-                  (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-                  AtomSep.ptsTo ea dq bs))) ∗
+                AtomSep.memCreditsUnbounded) ∗ (regsPred rb' ∗ AtomSep.ptsTo ea dq bs))) ∗
               arm64TpidrOwnOpt useTpidr s.tpidrEl0) =
-            ((⌜pc' = pc + 4#64⌝ ∗
-              ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-                  (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-                arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗ AtomSep.ptsTo ea dq bs)) ∗
+            ((⌜pc' = pc + 4#64⌝ ∗ ((regsPred rb' ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗ AtomSep.ptsTo ea dq bs)) ∗
               (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
                 AtomSep.memCreditsUnbounded)) := by sep_perm
         rw [hR]; exact AtomSep.sepConj_elim_left _ _
   | traced =>
+      dsimp only [mc]
       simp only [arm64ModeCtx, arm64L0MachineOpt_ditCtx_traced, arm64L0MachineOpt_leakRes_traced, arm64LeakInv]
       have hPullInv :
           (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-            AtomSep.memCredits sz.bytes ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+            AtomSep.memCredits sz.bytes ∗ regsPred (AtomSep.MachineRegs.ofState s) ∗
             arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
             (AtomSep.ctTraceOwn tr ∗ ⌜AsmCore.ctTrace? tr = some tr⌝) ∗ AtomSep.ptsTo ea dq bs) =
           (⌜AsmCore.ctTrace? tr = some tr⌝ ∗
             ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
               (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
                 AtomSep.memCredits sz.bytes) ∗
-              (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
               arm64TpidrOwnOpt useTpidr s.tpidrEl0)) := by sep_perm
       rw [hPullInv]
       refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
@@ -1499,12 +1585,52 @@ private theorem arm64_step_loadAtm_wp
           (fun d hd => by subst hd; rfl)
           (fun d hd => by subst hd; rfl)
           (fun d hd => by subst hd; simp [ctD, AsmCore.memAccessBytes])
-      have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-        (AtomSep.ReachesEff.step_mem_read_eff_va (onExit := onExit) (dq := dq) (bs := bs)
-          hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
-            have := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5 h6 h7
-            exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩)
-          hNotSvc)
+      have hStep :
+          (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+              AtomSep.memCredits sz.bytes) ∗
+            (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ⊢
+          AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+            ⌜pc' = pc + 4#64⌝ ∗
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+              AtomSep.memSpent sz.bytes) ∗
+            (regsPred rb' ∗ AtomSep.ptsTo ea dq bs)) := by
+        cases mon with
+        | none =>
+            exact AtomSep.Effects.wpAtEff_of_reachesEff
+              (AtomSep.ReachesEff.step_mem_read_eff_va (onExit := onExit) (dq := dq) (bs := bs)
+                hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
+                  have h := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5 h6 h7
+                  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1 rfl,
+                    h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩)
+                hNotSvc hdet hnm hnotLdxr)
+        | some p =>
+            rcases p with ⟨ea0, sz0⟩
+            exact AtomSep.Effects.wpAtEff_of_reachesEff
+              (AtomSep.ReachesEff.step_mem_read_exclAt_eff_va (onExit := onExit) (ea0 := ea0) (sz0 := sz0) (dq := dq) (bs := bs)
+                hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 h6 h7 => by
+                  have h := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5 h6 h7
+                  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1 rfl,
+                    h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩)
+                (hPres rfl) hdet hnm
+                (fun u _ _ _ _ _ _ _ _ => by
+                  rw [hExecEq, execInstPure_ldar_eq]
+                  dsimp only
+                  split
+                  · rfl
+                  · split
+                    · rfl
+                    · split <;> rfl))
       have hFrame := AtomSep.Entails.trans
         (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
         (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
@@ -1514,49 +1640,316 @@ private theorem arm64_step_loadAtm_wp
       have hLeak : (arm64L0MachineOpt useTpidr).leakRes .traced (tr ++ [.pc pc, .memRead ea sz.bytes]) =
           (AtomSep.ctTraceOwn (tr ++ ctD) ∗ ⌜AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD)⌝) :=
         arm64L0MachineOpt_leakRes_traced useTpidr _
-      rw [hLeak, arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
+      change _ ⊢ (⌜pc' = pc + 4#64⌝ ∗ arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
+        (arm64L0MachineOpt useTpidr).leakRes .traced (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+        AtomSep.ptsTo ea dq bs)
+      rw [hLeak, hSO']
       have hR :
           ((⌜pc' = pc + 4#64⌝ ∗
             ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
-              AtomSep.memSpent sz.bytes) ∗
-              (AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-                (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-                AtomSep.ptsTo ea dq bs))) ∗
+              AtomSep.memSpent sz.bytes) ∗ (regsPred rb' ∗ AtomSep.ptsTo ea dq bs))) ∗
             arm64TpidrOwnOpt useTpidr s.tpidrEl0) =
           ((⌜pc' = pc + 4#64⌝ ∗
-            ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-                (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-              arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+            ((regsPred rb' ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
               AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea dq bs)) ∗
             (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.memSpent sz.bytes)) := by sep_perm
       rw [hR]
       refine AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
       refine AtomSep.pure_sepConj_elim_left fun hPc' => ?_
       refine AtomSep.pure_sepConj_intro_left hPc' ?_
-      have hIns :
-          ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-              (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-            arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-            AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea dq bs) ⊢
-          (⌜AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD)⌝ ∗
-            ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-              (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-              arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-              AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea dq bs)) :=
-        AtomSep.pure_sepConj_intro_left hCtPost (AtomSep.Entails.refl _)
-      refine AtomSep.Entails.trans hIns ?_
-      have hFin :
-          (⌜AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD)⌝ ∗
-            ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-              (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-              arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-              AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea dq bs)) =
-          ((AtomSep.regsOwn ((AtomSep.MachineRegs.ofState s).writeReg
-              (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) ∗
-            arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
-            (AtomSep.ctTraceOwn (tr ++ ctD) ∗ ⌜AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD)⌝) ∗
-            AtomSep.ptsTo ea dq bs) := by sep_perm
-      rw [hFin]; exact AtomSep.Entails.refl _
+      refine AtomSep.Entails.trans (AtomSep.pure_sepConj_intro_left hCtPost (AtomSep.Entails.refl _)) ?_
+      sep_perm
+
+/-- Monitor-arming single-step WP for `LDXR` / `LDAXR` (`.ldxr sz acq rn rt`): transitions
+    `arm64StateOwnMonOpt useTpidr mon s` → `arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) s'`. -/
+private theorem arm64_step_ldxr_wp_mon_opt
+    (useTpidr : Bool) (lm : LeakModel) (mon : Option (BitVec 64 × Nat))
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pc ea : BitVec 64} {sz : MemWidth} {acq : Bool} {rn rt : Reg}
+    {s : _root_.Arm64.State} {dq : AtomSep.Dfrac} {bs : List (BitVec 8)}
+    {tr : List (AsmCore.Effect RegWidth)}
+    (hsp : AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true)
+    (hea : (AtomSep.MachineRegs.ofState s).readReg64 rn = ea)
+    (hal : sz.isAligned ea = true)
+    (hlen : bs.length = sz.bytes) :
+    let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt
+      (AtomSep.decodeMemSizedPure sz false bs 0)
+    (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+      (match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes) ∗
+      arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
+      (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
+        (arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) (arm64ApplyRegs rb' s) ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+          AtomSep.ptsTo ea dq bs) := by
+  have hEval : ∀ (hlt : ea.toNat < 2 ^ 48) (Pdit : Bool → Prop) (hDitImp : ∀ b, Pdit b → lm = .traced → b = true),
+      ∀ u : _root_.Arm64.State, u.status = .Running → u.pc = pc →
+        AtomSep.MachineRegs.ofState u = AtomSep.MachineRegs.ofState s →
+        Pdit u.dit →
+        u.mem.canRead ea bs.length = true →
+        u.mem.readBytes ea bs.length = bs →
+        (∀ (i : Nat) (hi : i < bs.length), u.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+        let u' := execInstPure (.ldxr sz acq rn rt) u
+        let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt
+          (AtomSep.decodeMemSizedPure sz false bs 0)
+        u'.status = .Running ∧
+        u'.pc = pc + 4#64 ∧
+        AtomSep.MachineRegs.ofState u' = rb' ∧
+        (lm = .traced → .pc pc :: instEffects u u' (.ldxr sz acq rn rt) = [.pc pc, .memRead ea sz.bytes]) ∧
+        u'.mem = u.mem ∧
+        u'.tpidrEl0 = u.tpidrEl0 ∧
+        u'.brkStart = u.brkStart ∧
+        u'.brk = u.brk ∧
+        u'.physMemAvail = u.physMemAvail ∧
+        u'.fs = u.fs ∧
+        u'.trace = u.trace ∧
+        u'.sigActions = u.sigActions ∧
+        u'.sigAltStack = u.sigAltStack ∧
+        u'.sigMask = u.sigMask ∧
+        u'.sigPending = u.sigPending ∧
+        u'.exclFails = u.exclFails ∧
+        u'.dit = u.dit ∧
+        u'.exclMon = some ⟨ea, sz.bytes⟩ := by
+    intro hlt Pdit hDitImp u hRun hPc hRb hDit hCan _ hRead8
+    have hSpU : checkRegSPAligned u rn = true := by
+      rw [← AtomSep.checkRegSPAlignedPure_ofState, hRb]; exact hsp
+    have hEaU : u.readReg64 rn = ea := by
+      rw [← AtomSep.MachineRegs.readReg64_ofState, hRb]; exact hea
+    have hUntag : u.untagDataAddr ea = ea := by
+      unfold _root_.Arm64.CpuState.untagDataAddr
+      split
+      · apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_and]
+        have hm : (0x00ffffffffffffff#64 : BitVec 64).toNat = 2 ^ 56 - 1 := by decide
+        rw [hm, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+      · rfl
+    have hCanSz : u.mem.canRead ea sz.bytes = true := by rwa [← hlen]
+    have hReadVal : u.mem.readSized sz false ea = AtomSep.decodeMemSizedPure sz false bs 0 :=
+      AtomSep.mem_readSized_zero u.mem ea bs hRead8 sz false (by omega)
+    have hExec : execInstPure (.ldxr sz acq rn rt) u =
+        ((u.writeReg (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)).setExclMon
+          (some ⟨ea, sz.bytes⟩)).advancePC := by
+      rw [show execInstPure (.ldxr sz acq rn rt) u = execInstPure (.ldxr sz true rn rt) u from by cases acq <;> rfl]
+      rw [execInstPure_ldxr_eq]
+      simp only [hSpU, hEaU, hUntag, hal, hCanSz, hReadVal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    dsimp only
+    rw [hExec]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · exact hRun
+    · exact congrArg (· + 4#64) hPc
+    · have hAdv : AtomSep.MachineRegs.ofState
+          (((u.writeReg (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)).setExclMon
+            (some ⟨ea, sz.bytes⟩)).advancePC) =
+          AtomSep.MachineRegs.ofState
+            (u.writeReg (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)) := rfl
+      rw [hAdv, AtomSep.MachineRegs.ofState_writeReg, hRb]
+    · intro hTr
+      have hDitT : u.dit = true := hDitImp u.dit hDit hTr
+      have hBase0 : instEffectsBase u
+          (((u.writeReg (ldxrRegWidth sz) rt (AtomSep.decodeMemSizedPure sz false bs 0)).setExclMon
+            (some ⟨ea, sz.bytes⟩)).advancePC)
+          (.ldxr sz acq rn rt) = [.memRead ea sz.bytes] := by
+        simp only [instEffectsBase, hSpU, hEaU, hUntag, hal, hCanSz,
+          Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      simp only [instEffects, hDitT, isDitCovered, hBase0, Bool.and_self, ↓reduceIte]
+    all_goals rfl
+  let mc : AtomSep.SepProp :=
+    match (generalizing := false) lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes
+  let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt
+    (AtomSep.decodeMemSizedPure sz false bs 0)
+  have hNone :
+      (arm64StateOwnOpt useTpidr s ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+          mc ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) ⊢
+      (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
+        (arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) (arm64ApplyRegs rb' s) ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+          AtomSep.ptsTo ea dq bs) := by
+    have hPull :
+        (arm64StateOwnOpt useTpidr s ∗
+          (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+            mc ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) ⊢
+        ∃ₛ word : BitVec 32,
+          ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some (.ldxr sz acq rn rt)⌝ ∗
+          (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+            mc ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+            (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) := by
+      dsimp only [arm64DecodedAt, arm64StateOwnOpt]
+      refine AtomSep.Entails.trans (show _ ⊢
+        ((∃ₛ word : BitVec 32,
+          ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some (.ldxr sz acq rn rt) ∧
+            (Instr.ldxr sz acq rn rt = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
+          AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ mc ∗
+          AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) by sep_perm) ?_
+      rw [AtomSep.sepExists_sepConj_left]
+      refine AtomSep.sepExists_elim fun word => ?_
+      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ word)
+      refine AtomSep.Entails.trans (show _ ⊢
+        (⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some (.ldxr sz acq rn rt) ∧
+          (Instr.ldxr sz acq rn rt = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+          mc ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs)) by sep_perm) ?_
+      refine AtomSep.pure_sepConj_elim_left fun ⟨hAl, hDec, _⟩ => ?_
+      exact AtomSep.pure_sepConj_intro_left ⟨hAl, hDec⟩ (AtomSep.Entails.refl _)
+    refine AtomSep.Entails.trans hPull ?_
+    refine AtomSep.sepExists_elim fun word => AtomSep.pure_sepConj_elim_left fun ⟨hAlign, hDec⟩ => ?_
+    have hBsNe : bs ≠ [] := by intro h; rw [h] at hlen; cases sz <;> simp [MemWidth.bytes] at hlen
+    have hVaPull :
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+          mc ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) ⊢
+        ⌜ea.toNat + bs.length ≤ _root_.Arm64.USER_VA_LIMIT⌝ ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+          mc ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+          (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea dq bs) := by
+      have hbound : AtomSep.ptsTo ea dq bs ⊢ ⌜ea.toNat + bs.length ≤ _root_.Arm64.USER_VA_LIMIT⌝ ∗ AtomSep.ptsTo ea dq bs :=
+        AtomSep.assert_pure_left (AtomSep.ptsTo_va_bound hBsNe)
+      exact AtomSep.Entails.trans
+        (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+          (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+            (AtomSep.sepConj_mono_right _ hbound)))))))
+        (AtomSep.Entails.of_eq (by sep_perm))
+    refine AtomSep.Entails.trans hVaPull (AtomSep.pure_sepConj_elim_left fun hle => ?_)
+    have hlt : ea.toNat < 2 ^ 48 := by
+      have hpos : 0 < bs.length := by rw [hlen]; cases sz <;> decide
+      have : _root_.Arm64.USER_VA_LIMIT = 2 ^ 48 := rfl
+      omega
+    have hSO' : arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) (arm64ApplyRegs rb' s) =
+        (AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) := by
+      simp [arm64StateOwnMonOpt, arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
+    cases lm with
+    | erased =>
+        dsimp only [mc]
+        simp only [arm64ModeCtx, arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased,
+          AtomSep.emp_sepConj]
+        have hEff : AtomSep.EffStep (fun _ => True) (fun _ => True) id
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+              AtomSep.emp ∗ AtomSep.memCreditsUnbounded)
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+              AtomSep.emp ∗ AtomSep.memCreditsUnbounded) :=
+          AtomSep.EffStep.ofChannels .ignored .ignored .ignored .any .unbounded
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ AtomSep.ptsTo ea dq bs)) :=
+          AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_ldxr_mem_read_at_eff (onExit := onExit) (dq := dq) (bs := bs)
+              hAlign hDec hEff (fun u h1 h2 h3 h4 _hva h5 h6 h7 => by
+                have := hEval hlt (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 h5 h6 h7
+                exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩))
+        have hFrame := AtomSep.Entails.trans
+          (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
+          (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
+        refine AtomSep.Entails.trans ?_
+          (AtomSep.Entails.trans hFrame (AtomSep.Effects.wpAtEff_mono fun pc' => ?_))
+        · have hL :
+              ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.memCreditsUnbounded) ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+                AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+                AtomSep.ptsTo ea dq bs) =
+              ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+                (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                  AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+                (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
+                arm64TpidrOwnOpt useTpidr s.tpidrEl0) := by
+            simp only [AtomSep.emp_sepConj]; sep_perm
+          rw [hL]; exact AtomSep.Entails.refl _
+        · have hLeak : (arm64L0MachineOpt useTpidr).leakRes .erased (tr ++ [.pc pc, .memRead ea sz.bytes]) = AtomSep.emp :=
+            arm64L0MachineOpt_leakRes_erased useTpidr _
+          change _ ⊢ (⌜pc' = pc + 4#64⌝ ∗ arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) (arm64ApplyRegs rb' s) ∗
+            (arm64L0MachineOpt useTpidr).leakRes .erased (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+            AtomSep.ptsTo ea dq bs)
+          rw [hLeak, hSO']
+          simp only [AtomSep.emp_sepConj]
+          have hR :
+              ((⌜pc' = pc + 4#64⌝ ∗
+                ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                  AtomSep.memCreditsUnbounded) ∗ (AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ AtomSep.ptsTo ea dq bs))) ∗
+                arm64TpidrOwnOpt useTpidr s.tpidrEl0) =
+              ((⌜pc' = pc + 4#64⌝ ∗ ((AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗ AtomSep.ptsTo ea dq bs)) ∗
+                (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                  AtomSep.memCreditsUnbounded)) := by sep_perm
+          rw [hR]; exact AtomSep.sepConj_elim_left _ _
+    | traced =>
+        dsimp only [mc]
+        simp only [arm64ModeCtx, arm64L0MachineOpt_ditCtx_traced, arm64L0MachineOpt_leakRes_traced, arm64LeakInv]
+        have hPullInv :
+            (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              AtomSep.memCredits sz.bytes ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+              arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+              (AtomSep.ctTraceOwn tr ∗ ⌜AsmCore.ctTrace? tr = some tr⌝) ∗ AtomSep.ptsTo ea dq bs) =
+            (⌜AsmCore.ctTrace? tr = some tr⌝ ∗
+              ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+                (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+                  AtomSep.memCredits sz.bytes) ∗
+                (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ∗
+                arm64TpidrOwnOpt useTpidr s.tpidrEl0)) := by sep_perm
+        rw [hPullInv]
+        refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
+        let ctD : List (AsmCore.Effect RegWidth) := [.pc pc, .memRead ea sz.bytes]
+        have hEff : AtomSep.EffStep (fun d => d = ctD) (fun d => d = true) id
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+              AtomSep.memCredits sz.bytes)
+            (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+              AtomSep.memSpent sz.bytes) :=
+          AtomSep.EffStep.ct_spend
+            (fun d hd => by subst hd; rfl)
+            (fun d hd => by subst hd; rfl)
+            (fun d hd => by subst hd; simp [ctD, AsmCore.memAccessBytes])
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memCredits sz.bytes) ∗
+              (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea dq bs)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memSpent sz.bytes) ∗
+              (AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ AtomSep.ptsTo ea dq bs)) :=
+          AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_ldxr_mem_read_at_eff (onExit := onExit) (dq := dq) (bs := bs)
+              hAlign hDec hEff (fun u h1 h2 h3 h4 _hva h5 h6 h7 => by
+                have := hEval hlt (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 h5 h6 h7
+                exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩))
+        have hFrame := AtomSep.Entails.trans
+          (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
+          (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
+        have hCtPost : AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD) :=
+          ctTrace?_append hCtTr rfl
+        refine AtomSep.Entails.trans hFrame (AtomSep.Effects.wpAtEff_mono fun pc' => ?_)
+        have hLeak : (arm64L0MachineOpt useTpidr).leakRes .traced (tr ++ [.pc pc, .memRead ea sz.bytes]) =
+            (AtomSep.ctTraceOwn (tr ++ ctD) ∗ ⌜AsmCore.ctTrace? (tr ++ ctD) = some (tr ++ ctD)⌝) :=
+          arm64L0MachineOpt_leakRes_traced useTpidr _
+        change _ ⊢ (⌜pc' = pc + 4#64⌝ ∗ arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) (arm64ApplyRegs rb' s) ∗
+          (arm64L0MachineOpt useTpidr).leakRes .traced (tr ++ [.pc pc, .memRead ea sz.bytes]) ∗
+          AtomSep.ptsTo ea dq bs)
+        rw [hLeak, hSO']
+        have hR :
+            ((⌜pc' = pc + 4#64⌝ ∗
+              ((AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memSpent sz.bytes) ∗ (AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ AtomSep.ptsTo ea dq bs))) ∗
+              arm64TpidrOwnOpt useTpidr s.tpidrEl0) =
+            ((⌜pc' = pc + 4#64⌝ ∗
+              ((AtomSep.regsOwnExclAt rb' ea sz.bytes ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+                AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea dq bs)) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.memSpent sz.bytes)) := by sep_perm
+        rw [hR]
+        refine AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
+        refine AtomSep.pure_sepConj_elim_left fun hPc' => ?_
+        refine AtomSep.pure_sepConj_intro_left hPc' ?_
+        refine AtomSep.Entails.trans (AtomSep.pure_sepConj_intro_left hCtPost (AtomSep.Entails.refl _)) ?_
+        sep_perm
+  have hForg := arm64StateOwnMonOpt_forget_wpAtEffAt useTpidr mon s (onExit := onExit)
+    (pc := pc) (nextPc := pc + 4#64) hNone
+  exact AtomSep.Entails.trans (by cases lm <;> dsimp only [mc] <;> sep_perm) hForg
 
 private theorem entails_of_eq {P Q : AtomSep.SepProp} (h : P = Q) : P ⊢ Q :=
   h ▸ AtomSep.Entails.refl P
@@ -1582,17 +1975,6 @@ private theorem entails_of_eq {P Q : AtomSep.SepProp} (h : P = Q) : P ⊢ Q :=
   | .UMIN => .umin
   | .SWP => .xchg
 
-private theorem execInstPure_ldar_eq (sz : MemWidth) (rn rt : Reg) (u : _root_.Arm64.State) :
-    execInstPure (.ldarStlr sz true rn rt) u =
-      if !checkRegSPAligned u rn then u.setStatus (.Exception "SP alignment fault")
-      else
-        let ea' := u.untagDataAddr (u.readReg64 rn)
-        if !sz.isAligned ea' then u.setStatus (.Exception "alignment fault")
-        else if !u.mem.canRead ea' sz.bytes then u.setStatus (.Exception "permission fault")
-        else
-          (u.writeReg (ldxrRegWidth sz) rt (u.mem.readSized sz false ea')).advancePC := by
-  cases sz <;> rfl
-
 private theorem execInstPure_stlr_eq (sz : MemWidth) (rn rt : Reg) (u : _root_.Arm64.State) :
     execInstPure (.ldarStlr sz false rn rt) u =
       if !checkRegSPAligned u rn then u.setStatus (.Exception "SP alignment fault")
@@ -1601,7 +1983,7 @@ private theorem execInstPure_stlr_eq (sz : MemWidth) (rn rt : Reg) (u : _root_.A
         if !sz.isAligned ea' then u.setStatus (.Exception "alignment fault")
         else if !u.mem.canWrite ea' sz.bytes then u.setStatus (.Exception "permission fault")
         else
-          (u.setMem (u.mem.writeSized sz ea' (u.readReg64 rt))).advancePC := by
+          (u.storeMem (u.mem.writeSized sz ea' (u.readReg64 rt))).advancePC := by
   cases sz <;> rfl
 
 private theorem arm64_step_stlr_wp
@@ -1624,9 +2006,13 @@ private theorem arm64_step_stlr_wp
           (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea sz.bytes]) ∗
           AtomSep.ptsTo ea .full newBs) := by
   let mc : AtomSep.SepProp := match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes
+  let regsPred : AtomSep.MachineRegs → AtomSep.SepProp := AtomSep.regsOwn
+  have hSO : arm64StateOwnOpt useTpidr s =
+      (regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) := rfl
   change (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldarStlr sz false rn rt) ∗
     mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ wpWritable arm64V4Arch.logic ea sz.bytes) ⊢ _
-  dsimp only [arm64DecodedAt, arm64StateOwnOpt, wpWritable]
+  rw [hSO]
+  dsimp only [arm64DecodedAt, wpWritable]
   change (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ _ ∗ mc ∗ _ ∗ _ ∗
     (AtomSep.ptsToUninit ea sz.bytes ∨ₛ
       ∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea .full oldBs)) ⊢ _
@@ -1666,7 +2052,7 @@ private theorem arm64_step_stlr_wp
     have hUntag : u.untagDataAddr ea = ea :=
       AtomSep.untagDataAddr_eq_of_canWriteMem u hVa (by cases sz <;> decide) hCanSz
     have hExec : execInstPure (.ldarStlr sz false rn rt) u =
-        (u.setMem (u.mem.writeBytes ea newBs)).advancePC := by
+        (u.storeMem (u.mem.writeBytes ea newBs)).advancePC := by
       rw [execInstPure_stlr_eq]
       simp only [hSpU, hEaU, hUntag, hal, hCanSz, hRtU, hwrite, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     dsimp only
@@ -1674,12 +2060,12 @@ private theorem arm64_step_stlr_wp
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · exact hRun
     · exact congrArg (· + 4#64) hPc
-    · simpa [AtomSep.MachineRegs.ofState_advancePC, AtomSep.MachineRegs.ofState_setMem] using hRb
+    · exact hRb
     · intro hTr
       have hDitT : u.dit = true := hDitImp u.dit hDit hTr
       have hCov : isDitCovered (.ldarStlr sz false rn rt) = true := rfl
       have hBase0 : instEffectsBase u
-          ((u.setMem (u.mem.writeBytes ea newBs)).advancePC) (.ldarStlr sz false rn rt) =
+          ((u.storeMem (u.mem.writeBytes ea newBs)).advancePC) (.ldarStlr sz false rn rt) =
           (if !checkRegSPAligned u rn then []
           else let ea' := u.untagDataAddr (u.readReg64 rn)
             if !sz.isAligned ea' then []
@@ -1693,7 +2079,7 @@ private theorem arm64_step_stlr_wp
         (Instr.ldarStlr sz false rn rt = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
       AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ mc ∗
-      AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+      regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
       (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       (AtomSep.ptsToUninit ea sz.bytes ∨ₛ
         ∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea .full oldBs))) (by sep_perm)) ?_
@@ -1705,7 +2091,7 @@ private theorem arm64_step_stlr_wp
     ((AtomSep.ptsToUninit ea sz.bytes ∨ₛ
       ∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea .full oldBs) ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗ mc ∗
-      AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+      regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
       (arm64L0MachineOpt useTpidr).leakRes lm tr))) (by sep_perm)) ?_
   refine AtomSep.pure_sepConj_elim_left fun ⟨hAlign, hDec, _⟩ => ?_
   rw [AtomSep.sepOr_sepConj_left]
@@ -1720,11 +2106,21 @@ private theorem arm64_step_stlr_wp
             (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
               AtomSep.emp ∗ AtomSep.memCreditsUnbounded) :=
           AtomSep.EffStep.ofChannels .ignored .ignored .ignored .any .unbounded
-        have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-          (AtomSep.ReachesEff.step_mem_write_uninit_eff_va (onExit := onExit) (newBs := newBs)
-            hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 => by
-              have := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5
-              exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩))
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea newBs.length)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full newBs)) := by
+          exact AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_mem_write_uninit_eff_va (onExit := onExit) (newBs := newBs)
+              hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 => by
+                have := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5
+                exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩))
         rw [hlen] at hStep
         have hFrame := AtomSep.Entails.trans
           (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
@@ -1738,7 +2134,7 @@ private theorem arm64_step_stlr_wp
         simp only [AtomSep.emp_sepConj]
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
           (⌜pc' = pc + 4#64⌝ ∗
-            ((AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+            ((regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
               AtomSep.ptsTo ea .full newBs)) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
             AtomSep.memCreditsUnbounded)) (by sep_perm)) (AtomSep.sepConj_elim_left _ _)
@@ -1749,7 +2145,7 @@ private theorem arm64_step_stlr_wp
           ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
             (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
               AtomSep.memCredits sz.bytes) ∗
-            (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea sz.bytes)) ∗
+            (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea sz.bytes)) ∗
             arm64TpidrOwnOpt useTpidr s.tpidrEl0)) (by sep_perm)) ?_
         refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
         let ctD : List (AsmCore.Effect RegWidth) := [.pc pc, .memWrite ea sz.bytes]
@@ -1762,11 +2158,21 @@ private theorem arm64_step_stlr_wp
             (fun d hd => by subst hd; rfl)
             (fun d hd => by subst hd; rfl)
             (fun d hd => by subst hd; simp [ctD, AsmCore.memAccessBytes])
-        have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-          (AtomSep.ReachesEff.step_mem_write_uninit_eff_va (onExit := onExit) (newBs := newBs)
-            hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 => by
-              have := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5
-              exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩))
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memCredits sz.bytes) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea newBs.length)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memSpent sz.bytes) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full newBs)) := by
+          exact AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_mem_write_uninit_eff_va (onExit := onExit) (newBs := newBs)
+              hAlign hDec hEff (fun u h1 h2 h3 h4 hva _ h5 => by
+                have := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5
+                exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩))
         rw [hlen] at hStep
         have hFrame := AtomSep.Entails.trans
           (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
@@ -1781,7 +2187,7 @@ private theorem arm64_step_stlr_wp
         rw [hLeak]
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
           (⌜pc' = pc + 4#64⌝ ∗
-            ((AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+            ((regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
               AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea .full newBs)) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.memSpent sz.bytes)) (by sep_perm)) ?_
         refine AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
@@ -1794,7 +2200,7 @@ private theorem arm64_step_stlr_wp
       ⌜oldBs.length = sz.bytes⌝ ∗
       (AtomSep.ptsTo ea .full oldBs ∗
         arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗ mc ∗
-        AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
+        regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
         (arm64L0MachineOpt useTpidr).leakRes lm tr)) (by sep_perm)) ?_
     refine AtomSep.pure_sepConj_elim_left fun hOldLen => ?_
     have hEqLen : oldBs.length = newBs.length := by omega
@@ -1808,11 +2214,21 @@ private theorem arm64_step_stlr_wp
             (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
               AtomSep.emp ∗ AtomSep.memCreditsUnbounded) :=
           AtomSep.EffStep.ofChannels .ignored .ignored .ignored .any .unbounded
-        have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-          (AtomSep.ReachesEff.step_mem_write_eff_va (onExit := onExit) (oldBs := oldBs) (newBs := newBs)
-            hAlign hDec hEqLen hEff (fun u h1 h2 h3 h4 hva _ h5 => by
-              have := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5
-              exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩))
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
+                AtomSep.emp ∗ AtomSep.memCreditsUnbounded) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full newBs)) := by
+          exact AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_mem_write_eff_va (onExit := onExit) (oldBs := oldBs) (newBs := newBs)
+              hAlign hDec hEqLen hEff (fun u h1 h2 h3 h4 hva _ h5 => by
+                have := hEval (fun _ => True) (fun _ _ h => by cases h) u h1 h2 h3 h4 hva h5
+                exact ⟨this.1, this.2.1, this.2.2.1, trivial, this.2.2.2.2⟩))
         have hFrame := AtomSep.Entails.trans
           (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
           (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
@@ -1825,7 +2241,7 @@ private theorem arm64_step_stlr_wp
         simp only [AtomSep.emp_sepConj]
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
           (⌜pc' = pc + 4#64⌝ ∗
-            ((AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+            ((regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
               AtomSep.ptsTo ea .full newBs)) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.syscallTraceIgnored ∗
             AtomSep.memCreditsUnbounded)) (by sep_perm)) (AtomSep.sepConj_elim_left _ _)
@@ -1836,7 +2252,7 @@ private theorem arm64_step_stlr_wp
           ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
             (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
               AtomSep.memCredits sz.bytes) ∗
-            (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs)) ∗
+            (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs)) ∗
             arm64TpidrOwnOpt useTpidr s.tpidrEl0)) (by sep_perm)) ?_
         refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
         let ctD : List (AsmCore.Effect RegWidth) := [.pc pc, .memWrite ea sz.bytes]
@@ -1849,11 +2265,21 @@ private theorem arm64_step_stlr_wp
             (fun d hd => by subst hd; rfl)
             (fun d hd => by subst hd; rfl)
             (fun d hd => by subst hd; simp [ctD, AsmCore.memAccessBytes])
-        have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-          (AtomSep.ReachesEff.step_mem_write_eff_va (onExit := onExit) (oldBs := oldBs) (newBs := newBs)
-            hAlign hDec hEqLen hEff (fun u h1 h2 h3 h4 hva _ h5 => by
-              have := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5
-              exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩))
+        have hStep :
+            (AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memCredits sz.bytes) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs)) ⊢
+            AtomSep.Effects.WpAtEff onExit pc (fun pc' =>
+              ⌜pc' = pc + 4#64⌝ ∗
+              (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ditOwn .discarded true ∗
+                AtomSep.memSpent sz.bytes) ∗
+              (regsPred (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full newBs)) := by
+          exact AtomSep.Effects.wpAtEff_of_reachesEff
+            (AtomSep.ReachesEff.step_mem_write_eff_va (onExit := onExit) (oldBs := oldBs) (newBs := newBs)
+              hAlign hDec hEqLen hEff (fun u h1 h2 h3 h4 hva _ h5 => by
+                have := hEval (fun d => d = true) (fun _ hb _ => hb) u h1 h2 h3 h4 hva h5
+                exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1 rfl, this.2.2.2.2⟩))
         have hFrame := AtomSep.Entails.trans
           (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
           (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
@@ -1867,7 +2293,7 @@ private theorem arm64_step_stlr_wp
         rw [hLeak]
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
           (⌜pc' = pc + 4#64⌝ ∗
-            ((AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
+            ((regsPred (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
               AtomSep.ctTraceOwn (tr ++ ctD) ∗ AtomSep.ptsTo ea .full newBs)) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ditOwn .discarded true ∗ AtomSep.memSpent sz.bytes)) (by sep_perm)) ?_
         refine AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
@@ -1889,6 +2315,7 @@ private theorem arm64_step_rmw_erased_wp
     (hdit : ∀ u : _root_.Arm64.State, (execInstPure insn u).dit = u.dit)
     (h_not_svc : insn ≠ .system false 0#16) :
     (arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗ arm64DecodedAt pc insn ∗
+      AtomSep.cpuLse ∗
       arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes .erased tr ∗ AtomSep.ptsTo ea .full oldBs) ⊢
       (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
         (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
@@ -1901,7 +2328,7 @@ private theorem arm64_step_rmw_erased_wp
       ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
         (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
       AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
-    (arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗
+    (arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗ AtomSep.cpuLse ∗
       AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
       (arm64L0MachineOpt useTpidr).leakRes .erased tr ∗ AtomSep.ptsTo ea .full oldBs)) (by sep_perm)) ?_
   rw [AtomSep.sepExists_sepConj_left]
@@ -1910,6 +2337,7 @@ private theorem arm64_step_rmw_erased_wp
     ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some insn ∧
       (insn = .system false 0#16 → word = AtomSep.svc0InstrWord)⌝ ∗
     (arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
+      AtomSep.cpuLse ∗
       AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗
       (arm64L0MachineOpt useTpidr).leakRes .erased tr ∗ AtomSep.ptsTo ea .full oldBs)) (by sep_perm)) ?_
   refine AtomSep.pure_sepConj_elim_left fun ⟨hAlign, hDec, _⟩ => ?_
@@ -1923,20 +2351,26 @@ private theorem arm64_step_rmw_erased_wp
     AtomSep.EffStep.ofChannels .ignored .ignored .ignored .any .unbounded
   have hEval := AtomSep.evalMemRmw_sound hal had hlen hfin
   have hStep := AtomSep.Effects.wpAtEff_of_reachesEff
-    (AtomSep.ReachesEff.step_mem_rmw_ptsTo_eff_va (onExit := onExit) (oldBs := oldBs) (newBs := newBs)
+    (AtomSep.ReachesEff.step_mem_rmw_ptsTo_eff_va_cpu (onExit := onExit)
+      (oldBs := oldBs) (newBs := newBs) (Pcpu := fun c => c.lse = true)
       hAlign hDec hLenEq hEff
-      (fun u h1 h2 h3 _ hva _ h4 h5 h6 => by
-        have h := hEval u h1 h2 h3 hva h4 h5 h6
+      (fun u h1 h2 h3 _ hva _ hlse h4 h5 h6 => by
+        have h := hEval u h1 h2 h3 hva hlse h4 h5 h6
         exact ⟨h.1, h.2.1, h.2.2.1, trivial, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
           h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1,
           h.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
           h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hdit u,
           h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩)
-      h_not_svc)
+      (h_not_svc := h_not_svc)
+      (h_not_dit := by cases insn with | msrDitImm _ | sysReg _ _ _ => cases had | _ => rfl)
+      (hdet := by cases insn with | sve _ | sysReg _ _ _ => cases had | _ => rfl)
+      (hnm := by cases insn with | sve _ => cases had | _ => rfl)
+      (hnot_ldxr := by cases insn with | ldxr _ _ _ _ | ldxp _ _ _ _ _ => cases had | _ => rfl))
   have hFrame := AtomSep.Entails.trans
     (AtomSep.sepConj_mono hStep (AtomSep.Entails.refl (arm64TpidrOwnOpt useTpidr s.tpidrEl0)))
     (AtomSep.Effects.wpAtEff_frame (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0))
-  refine AtomSep.Entails.trans (entails_of_eq (by simp only [AtomSep.emp_sepConj]; sep_perm))
+  refine AtomSep.Entails.trans
+    (entails_of_eq (by simp only [AtomSep.emp_sepConj, AtomSep.cpuLse_eq]; sep_perm))
     (AtomSep.Entails.trans hFrame (AtomSep.Effects.wpAtEff_mono fun pc' => ?_))
   change _ ⊢ (⌜pc' = pc + 4#64⌝ ∗ _)
   rw [arm64ApplyRegs_ofState, arm64ApplyRegs_tpidr]
@@ -2152,6 +2586,32 @@ public theorem arm64_stp64_pair_wp
   arm64_stp64_pair_wp_opt true lm hsp hea
 
 end
+
+private theorem arm64_l1StepRelMon_elim_opt
+    (useTpidr : Bool) (mon : Option (BitVec 64 × Nat))
+    (lm : LeakModel) (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc) (fs : FrameState Arm64Loc)
+    (locMap : LocMap Arm64Loc) (savedMap : PreservedMap Arm64Loc) (retState : SavedLocState)
+    (env : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State) :
+    L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc fs locMap savedMap retState mon env tr s ⊢
+      (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc locMap env s ∧
+          s.sp = fs.currentSp ∧ s.tpidrEl0 = cfg.tlsBase⌝ ∗
+        (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+          PreservedMap.interp (arm64L0MachineOpt useTpidr) fs savedMap s ∗
+          retAddrRes (arm64L0MachineOpt useTpidr) cc fs retState s)) :=
+  entails_of_eq (l1StepRelMon_eq_stateOwnMon (arm64L0MachineOpt useTpidr) lm cfg cc fs locMap savedMap retState mon env tr s)
+
+private theorem arm64_l1StepRelMon_intro_opt
+    (useTpidr : Bool) (mon : Option (BitVec 64 × Nat))
+    (lm : LeakModel) (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc) (fs : FrameState Arm64Loc)
+    (locMap : LocMap Arm64Loc) (savedMap : PreservedMap Arm64Loc) (retState : SavedLocState)
+    (env : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State) :
+    (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc locMap env s ∧
+        s.sp = fs.currentSp ∧ s.tpidrEl0 = cfg.tlsBase⌝ ∗
+      (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+        PreservedMap.interp (arm64L0MachineOpt useTpidr) fs savedMap s ∗
+        retAddrRes (arm64L0MachineOpt useTpidr) cc fs retState s)) ⊢
+      L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc fs locMap savedMap retState mon env tr s :=
+  entails_of_eq (l1StepRelMon_eq_stateOwnMon (arm64L0MachineOpt useTpidr) lm cfg cc fs locMap savedMap retState mon env tr s).symm
 
 private theorem arm64_l1StepRel_elim_opt
     (useTpidr : Bool)
@@ -4021,7 +4481,7 @@ public section
 @[expose] public def natAlignAssertPushed (sz : MemWidth) : Nat :=
   match sz with | .B8 => 0 | _ => 4
 
-/-- Decidable checker for Load-Exclusive (`LDXR` / `LDAXR`) → `Op.loadAtm`. -/
+/-- Decidable checker for Load-Exclusive (`LDXR` / `LDAXR`) → `Op.loadExcl`. -/
 @[expose] public def checkLdxrInsn (cc : CallConv Arm64Loc) (sz : MemWidth) (acq : Bool)
     (rn rt : Reg) (st : Arm64StepState) (ops : List Op) : Option Arm64StepState :=
   match lookupRegOps st.locMap rn with
@@ -4033,7 +4493,7 @@ public section
       let bVar2 := bVar1 + ka
       let ord : AtomOrd := if acq then .acquire else .relaxed
       let extOps := loadExtOps (ldxrRegWidth sz) sz false
-      let expected := bOps ++ spOps ++ alOps ++ [.loadAtm (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
+      let expected := bOps ++ spOps ++ alOps ++ [.loadExcl (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
       if arm64OpsEq ops expected then
         let totalShift := kb + ks + ka + 1 + extOps.length
         match checkGprWriteUpdate cc st rt (LocMap.shift st.locMap totalShift) 0 with
@@ -4228,7 +4688,6 @@ public section
   | .ldxr sz acq rn rt => checkLdxrInsn cc sz acq rn rt st ops
   | .ldarStlr sz true rn rt => checkLdarInsn cc sz rn rt st ops
   | .ldarStlr sz false rn rt => checkStlrInsn sz rn rt st ops
-  | .stxr sz rel rs rn rt => checkArm64StxrInsn lm cc (.stxr sz rel rs rn rt) st ops
   | .cas sz acq rel rs rn rt => checkCasInsn lm cc sz acq rel rs rn rt st ops
   | .atomicRmw op sz acq rel rs rn rt => checkAtomicRmwInsn lm cc op sz acq rel rs rn rt st ops
   | .adr page rd offset => checkAdrInsn cc pc page rd offset st ops
@@ -4237,7 +4696,7 @@ public section
 end
 
 private theorem arm64_insnSimOk_intro_opt
-    (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc nextPc : BitVec 64) (insn : _root_.Arm64.Instr)
     (st st' : Arm64StepState) (ops : List Op)
     (hBody : ∀ (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
@@ -4249,23 +4708,23 @@ private theorem arm64_insnSimOk_intro_opt
       s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp →
       s.tpidrEl0 = cfg.tlsBase →
       (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-        arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+        arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
         PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
         retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
         wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) ⊢
       (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc nextPc
         (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-          L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
-            st'.locMap st'.savedMap st'.retState env' tr' s' ∗
+          L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
+            st'.locMap st'.savedMap st'.retState mon env' tr' s' ∗
           k env')) :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc nextPc insn st st' ops := by
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc nextPc insn st st' ops := by
   intro envCtx cfg fs onExit env tr s k
   refine AtomSep.Entails.trans
     (AtomSep.sepConj_mono (arm64_l1Ctx_elim_opt useTpidr lm ctx)
       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
         (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
           (AtomSep.sepConj_mono
-            (arm64_l1StepRel_elim_opt useTpidr lm cfg cc { fs with spOffset := st.spOffset }
+            (arm64_l1StepRelMon_elim_opt useTpidr mon lm cfg cc { fs with spOffset := st.spOffset }
               st.locMap st.savedMap st.retState env tr s)
             (AtomSep.Entails.refl _))))) ?_
   have hReorg :
@@ -4274,7 +4733,7 @@ private theorem arm64_insnSimOk_intro_opt
         (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
             s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
             s.tpidrEl0 = cfg.tlsBase⌝ ∗
-          (arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+          (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) ∗
         wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) ⊢
@@ -4282,7 +4741,7 @@ private theorem arm64_insnSimOk_intro_opt
           s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
           s.tpidrEl0 = cfg.tlsBase⌝ ∗
         (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-          arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+          arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
           PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
           retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
           wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k)) := by
@@ -4292,7 +4751,7 @@ private theorem arm64_insnSimOk_intro_opt
           (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
               s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
               s.tpidrEl0 = cfg.tlsBase⌝ ∗
-            (arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
               PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) ∗
           wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) =
@@ -4300,7 +4759,7 @@ private theorem arm64_insnSimOk_intro_opt
             s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
             s.tpidrEl0 = cfg.tlsBase⌝ ∗
           (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-            arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
             wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k)) ∗ AtomSep.pers ctx) := by sep_perm
@@ -4308,6 +4767,139 @@ private theorem arm64_insnSimOk_intro_opt
   refine AtomSep.Entails.trans hReorg ?_
   refine AtomSep.pure_sepConj_elim_left fun ⟨hMatch, hSp, hTls⟩ => ?_
   exact hBody envCtx cfg onExit fs env tr s k hMatch hSp hTls
+
+private theorem arm64_insnSimOk_intro_cpu_opt
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc nextPc : BitVec 64) (insn : _root_.Arm64.Instr)
+    (st st' : Arm64StepState) (ops : List Op) (Pcpu : AtomSep.SepProp) (hCpu : ctx ⊢ Pcpu)
+    (hBody : ∀ (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+      (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+      (fs : FrameState Arm64Loc) (env : List Val)
+      (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State)
+      (k : List Val → AtomSep.SepProp),
+      @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s →
+      s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp →
+      s.tpidrEl0 = cfg.tlsBase →
+      (Pcpu ∗ arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+        arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+        PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+        retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+        wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) ⊢
+      (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc nextPc
+        (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+          L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
+            st'.locMap st'.savedMap st'.retState mon env' tr' s' ∗
+          k env')) :
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc nextPc insn st st' ops := by
+  intro envCtx cfg fs onExit env tr s k
+  refine AtomSep.Entails.trans
+    (AtomSep.sepConj_mono (arm64_l1Ctx_elim_opt useTpidr lm ctx)
+      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+          (AtomSep.sepConj_mono
+            (arm64_l1StepRelMon_elim_opt useTpidr mon lm cfg cc { fs with spOffset := st.spOffset }
+              st.locMap st.savedMap st.retState env tr s)
+            (AtomSep.Entails.refl _))))) ?_
+  have hReorg :
+      ((AtomSep.pers ctx ∗ (arm64L0MachineOpt useTpidr).ditCtx lm) ∗
+        arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+        (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+            s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+            s.tpidrEl0 = cfg.tlsBase⌝ ∗
+          (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+            retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) ∗
+        wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) ⊢
+      (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+          s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+          s.tpidrEl0 = cfg.tlsBase⌝ ∗
+        (Pcpu ∗ arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+          arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+          PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+          retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+          wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k)) := by
+    refine AtomSep.Entails.trans
+      (AtomSep.sepConj_mono
+        (AtomSep.sepConj_mono (AtomSep.Entails.trans (AtomSep.pers_elim ctx) hCpu) (AtomSep.Entails.refl _))
+        (AtomSep.Entails.refl _))
+      (by sep_perm)
+  refine AtomSep.Entails.trans hReorg ?_
+  refine AtomSep.pure_sepConj_elim_left fun ⟨hMatch, hSp, hTls⟩ => ?_
+  exact hBody envCtx cfg onExit fs env tr s k hMatch hSp hTls
+
+private theorem arm64_insnSimOkMon_intro_opt
+    (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc nextPc : BitVec 64) (insn : _root_.Arm64.Instr)
+    (st st' : Arm64StepState) (ops : List Op)
+    (hBody : ∀ (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+      (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+      (fs : FrameState Arm64Loc) (mon : Option (BitVec 64 × Nat)) (env : List Val)
+      (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State)
+      (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp),
+      @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s →
+      s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp →
+      s.tpidrEl0 = cfg.tlsBase →
+      (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+        arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+        PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+        retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+        wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k) ⊢
+      (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc nextPc
+        (∃ₛ s' : _root_.Arm64.State, ∃ₛ mon' : Option (BitVec 64 × Nat), ∃ₛ env' : List Val,
+          ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+          L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
+            st'.locMap st'.savedMap st'.retState mon' env' tr' s' ∗
+          k mon' env')) :
+    Arm64InsnSimOkMonOpt useTpidr lm ctx cc pc nextPc insn st st' ops := by
+  intro envCtx cfg fs onExit mon env tr s k
+  refine AtomSep.Entails.trans
+    (AtomSep.sepConj_mono (arm64_l1Ctx_elim_opt useTpidr lm ctx)
+      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+          (AtomSep.sepConj_mono
+            (arm64_l1StepRelMon_elim_opt useTpidr mon lm cfg cc { fs with spOffset := st.spOffset }
+              st.locMap st.savedMap st.retState env tr s)
+            (AtomSep.Entails.refl _))))) ?_
+  have hReorg :
+      ((AtomSep.pers ctx ∗ (arm64L0MachineOpt useTpidr).ditCtx lm) ∗
+        arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+        (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+            s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+            s.tpidrEl0 = cfg.tlsBase⌝ ∗
+          (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+            retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) ∗
+        wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k) ⊢
+      (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+          s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+          s.tpidrEl0 = cfg.tlsBase⌝ ∗
+        (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+          arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+          PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+          retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+          wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k)) := by
+    have hEq :
+        ((AtomSep.pers ctx ∗ (arm64L0MachineOpt useTpidr).ditCtx lm) ∗
+          arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+          (⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+              s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+              s.tpidrEl0 = cfg.tlsBase⌝ ∗
+            (arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+              PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+              retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) ∗
+          wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k) =
+        ((⌜@LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
+            s.sp = ({ fs with spOffset := st.spOffset } : FrameState Arm64Loc).currentSp ∧
+            s.tpidrEl0 = cfg.tlsBase⌝ ∗
+          (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
+            arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+            retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+            wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k)) ∗ AtomSep.pers ctx) := by sep_perm
+    rw [hEq]; exact AtomSep.sepConj_elim_left _ _
+  refine AtomSep.Entails.trans hReorg ?_
+  refine AtomSep.pure_sepConj_elim_left fun ⟨hMatch, hSp, hTls⟩ => ?_
+  exact hBody envCtx cfg onExit fs mon env tr s k hMatch hSp hTls
 
 private theorem arm64_insnSimOk_intro
     (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
@@ -4332,41 +4924,81 @@ private theorem arm64_insnSimOk_intro
             st'.locMap st'.savedMap st'.retState env' tr' s' ∗
           k env')) :
     Arm64InsnSimOk lm ctx cc pc nextPc insn st st' ops :=
-  arm64_insnSimOk_intro_opt true lm ctx cc pc nextPc insn st st' ops hBody
+  arm64_insnSimOk_intro_opt true (mon := none) lm ctx cc pc nextPc insn st st' ops hBody
 
 private theorem arm64_step_post_intro_opt
-    (useTpidr : Bool) (lm : LeakModel) (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc)
     (fs : FrameState Arm64Loc) (st' : Arm64StepState)
     (s' : _root_.Arm64.State) (env' : List Val) (tr' : List (AsmCore.Effect RegWidth))
     (k : List Val → AtomSep.SepProp)
     (hMatch' : @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st'.locMap env' s')
     (hSp' : s'.sp = ({ fs with spOffset := st'.spOffset } : FrameState Arm64Loc).currentSp)
     (hTls' : s'.tpidrEl0 = cfg.tlsBase) :
-    (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+    (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
       PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s' ∗
       k env') ⊢
     (∃ₛ s'' : _root_.Arm64.State, ∃ₛ env'' : List Val, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-      L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
-        st'.locMap st'.savedMap st'.retState env'' tr'' s'' ∗
+      L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
+        st'.locMap st'.savedMap st'.retState mon env'' tr'' s'' ∗
       k env'') := by
   refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s')
   refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env')
   refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ tr')
   refine AtomSep.Entails.trans ?_
     (AtomSep.sepConj_mono
-      (arm64_l1StepRel_intro_opt useTpidr lm cfg cc { fs with spOffset := st'.spOffset }
+      (arm64_l1StepRelMon_intro_opt useTpidr mon lm cfg cc { fs with spOffset := st'.spOffset }
         st'.locMap st'.savedMap st'.retState env' tr' s')
       (AtomSep.Entails.refl _))
   have hEq :
-      (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+      (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
         PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
         retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s' ∗
         k env') =
-      ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+      ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
         PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
         retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s') ∗
         k env') := by sep_perm
+  rw [hEq]
+  exact AtomSep.sepConj_mono
+    (AtomSep.pure_sepConj_intro_left ⟨hMatch', hSp', hTls'⟩ (AtomSep.Entails.refl _))
+    (AtomSep.Entails.refl _)
+
+private theorem arm64_step_post_intro_mon_opt
+    (useTpidr : Bool) (mon' : Option (BitVec 64 × Nat)) (lm : LeakModel) (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc)
+    (fs : FrameState Arm64Loc) (st' : Arm64StepState)
+    (s' : _root_.Arm64.State) (env' : List Val) (tr' : List (AsmCore.Effect RegWidth))
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp)
+    (hMatch' : @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc st'.locMap env' s')
+    (hSp' : s'.sp = ({ fs with spOffset := st'.spOffset } : FrameState Arm64Loc).currentSp)
+    (hTls' : s'.tpidrEl0 = cfg.tlsBase) :
+    (arm64StateOwnMonOpt useTpidr mon' s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+      PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
+      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s' ∗
+      k mon' env') ⊢
+    (∃ₛ s'' : _root_.Arm64.State, ∃ₛ m'' : Option (BitVec 64 × Nat), ∃ₛ env'' : List Val,
+      ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
+      L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st'.spOffset }
+        st'.locMap st'.savedMap st'.retState m'' env'' tr'' s'' ∗
+      k m'' env'') := by
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ mon')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ tr')
+  refine AtomSep.Entails.trans ?_
+    (AtomSep.sepConj_mono
+      (arm64_l1StepRelMon_intro_opt useTpidr mon' lm cfg cc { fs with spOffset := st'.spOffset }
+        st'.locMap st'.savedMap st'.retState env' tr' s')
+      (AtomSep.Entails.refl _))
+  have hEq :
+      (arm64StateOwnMonOpt useTpidr mon' s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+        PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
+        retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s' ∗
+        k mon' env') =
+      ((arm64StateOwnMonOpt useTpidr mon' s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+        PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st'.spOffset } st'.savedMap s' ∗
+        retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st'.spOffset } st'.retState s') ∗
+        k mon' env') := by sep_perm
   rw [hEq]
   exact AtomSep.sepConj_mono
     (AtomSep.pure_sepConj_intro_left ⟨hMatch', hSp', hTls'⟩ (AtomSep.Entails.refl _))
@@ -4429,11 +5061,11 @@ private theorem arm64_wpAtEffAt_load_branch
     exact hPts .full bs hLen
 
 private theorem checkLdrInsn_sound
-    (useTpidr : Bool) (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (w : RegWidth) (sz : MemWidth) (signed : Bool) (rt : Reg) (addr : AddrMode)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkLdrInsn cc w sz signed rt addr st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldr w sz signed rt addr) st st' ops := by
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) (.ldr w sz signed rt addr) st st' ops := by
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
   dsimp only [checkLdrInsn] at hChk
@@ -4500,7 +5132,7 @@ private theorem checkLdrInsn_sound
                         (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hLoadUnfold))))))) ?_
           refine AtomSep.Entails.trans (entails_of_eq (Q :=
             (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldr w sz signed rt addr) ∗
-              arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+              arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
               PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ mc) ∗
             uninitBupd arm64V4Arch.logic
@@ -4518,7 +5150,7 @@ private theorem checkLdrInsn_sound
           refine arm64_wpAtEffAt_load_branch fun dq bs hLenBs => ?_
           have hPullBs :
               ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldr w sz signed rt addr) ∗
-                arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ mc) ∗
                 AtomSep.ptsTo ea0 dq bs ∗
@@ -4526,7 +5158,7 @@ private theorem checkLdrInsn_sound
                   wpOps arm64V4Arch lm envCtx cfg fs.ab onExit (loadExtOps w sz signed)
                     (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pAddr ++ env)) k)) ⊢
               ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldr w sz signed rt addr) ∗
-                mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+                mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
                 (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   (AtomSep.ptsTo ea0 dq bs -∗
@@ -4538,7 +5170,7 @@ private theorem checkLdrInsn_sound
           let rb1 := AtomSep.applyAddrWritebackPure rb wb0
           let rawVal := AtomSep.decodeMemSizedPure sz signed bs 0
           let rb' := rb1.writeReg w rt rawVal
-          have hStep := arm64_step_mem_read_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+          have hStep := arm64_step_mem_read_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
             (ea := ea0) (insn := .ldr w sz signed rt addr) (s := s) (rb' := rb') (dq := dq)
             (width := sz.bytes) (bs := bs) (tr := tr) (effs := [.memRead ea0 sz.bytes])
             (by simpa [AtomSep.checkMemSPAligned] using hSpChk)
@@ -4551,7 +5183,7 @@ private theorem checkLdrInsn_sound
           refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
           -- Restore ptsTo into continuation wand, then run loadExtOps
           have hApplyWand :
-              ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+              ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 AtomSep.ptsTo ea0 dq bs) ∗
                 (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
@@ -4559,14 +5191,14 @@ private theorem checkLdrInsn_sound
                   (AtomSep.ptsTo ea0 dq bs -∗
                     wpOps arm64V4Arch lm envCtx cfg fs.ab onExit (loadExtOps w sz signed)
                       (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pAddr ++ env)) k))) ⊢
-              (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+              (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 wpOps arm64V4Arch lm envCtx cfg fs.ab onExit (loadExtOps w sz signed)
                   (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pAddr ++ env)) k) := by
             have hEqW :
-                ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                   AtomSep.ptsTo ea0 dq bs) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
@@ -4574,7 +5206,7 @@ private theorem checkLdrInsn_sound
                     (AtomSep.ptsTo ea0 dq bs -∗
                       wpOps arm64V4Arch lm envCtx cfg fs.ab onExit (loadExtOps w sz signed)
                         (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pAddr ++ env)) k))) =
-                (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -4648,12 +5280,12 @@ private theorem checkLdrInsn_sound
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := spOff1 } st.retState (arm64ApplyRegs rb' s) := by
             rw [hS'Eq]; exact (hGprRes.2.2.2.2.trans hWbRes.2.2.2.2).symm
           have hPmMono :
-              (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+              (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 k env') ⊢
-              (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+              (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := spOff1 } st.savedMap (arm64ApplyRegs rb' s) ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := spOff1 } st.retState (arm64ApplyRegs rb' s) ∗
@@ -4674,6 +5306,7 @@ private theorem checkStrInsn_sound
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkStrInsn cc sz rt addr st ops = some st') :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.str sz rt addr) st st' ops := by
+  let mon : Option (BitVec 64 × Nat) := none
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
   dsimp only [checkStrInsn] at hChk
@@ -4694,7 +5327,7 @@ private theorem checkStrInsn_sound
             (res.wbVar?.map (· + (kv + truncInfo.2.1))) with _ | ⟨lm1, spOff1⟩
         · rw [hWb] at hChk; cases hChk
         · rw [hWb] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
-          refine arm64_insnSimOk_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.str sz rt addr) st _ ops
+          refine arm64_insnSimOk_intro_opt useTpidr (mon := none) lm ctx cc pc (pc + 4#64) (.str sz rt addr) st _ ops
             fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
           let mc : AtomSep.SepProp := match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes
           have hAddrWp := wpOps_checkAddrOps lm envCtx cfg fs.ab onExit st addr (arm64MemWidthToMemW sz)
@@ -4797,7 +5430,7 @@ private theorem checkStrInsn_sound
           let newBs := AtomSep.encodeMemSizedPure sz rtVal
           have hPull :
               (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.str sz rt addr) ∗
-                arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 ⌜pTail.length = kv + truncInfo.2.1⌝ ∗ mc ∗
@@ -4805,14 +5438,14 @@ private theorem checkStrInsn_sound
                   (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env)))) ⊢
               (⌜pTail.length = kv + truncInfo.2.1⌝ ∗
                 |==> ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.str sz rt addr) ∗
-                  mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   wpWritable arm64V4Arch.logic ea0 sz.bytes) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env))))) := by
             have hEqP :
                 (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.str sz rt addr) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   ⌜pTail.length = kv + truncInfo.2.1⌝ ∗ mc ∗
@@ -4820,7 +5453,7 @@ private theorem checkStrInsn_sound
                     (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env)))) =
                 (⌜pTail.length = kv + truncInfo.2.1⌝ ∗
                   ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.str sz rt addr) ∗
-                    mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                    mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                     PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s) ∗
                   |==> (wpWritable arm64V4Arch.logic ea0 sz.bytes ∗
@@ -4836,7 +5469,7 @@ private theorem checkStrInsn_sound
           have hLenNew : newBs.length = sz.bytes := by
             cases sz <;> simp [newBs, AtomSep.encodeMemSizedPure, AsmCore.leBytes16,
               AsmCore.leBytes32, AsmCore.leBytes64, MemWidth.bytes]
-          have hStep := arm64_step_mem_write_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+          have hStep := arm64_step_mem_write_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
             (ea := ea0) (insn := .str sz rt addr) (s := s) (rb' := rb1) (newBs := newBs) (tr := tr)
             (effs := [.memWrite ea0 sz.bytes])
             (by simpa [AtomSep.checkMemSPAligned] using hSpChk)
@@ -4877,25 +5510,25 @@ private theorem checkStrInsn_sound
           rw [hEvalAddr] at hWbRes
           dsimp only at hWbRes
           have hFinish :
-              ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+              ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
                 AtomSep.ptsTo ea0 .full newBs) ∗
                 (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   (AtomSep.ptsTo ea0 .full newBs -∗ k env'))) ⊢
-              (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+              (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                 (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := spOff1 } st.savedMap (arm64ApplyRegs rb1 s) ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := spOff1 } st.retState (arm64ApplyRegs rb1 s) ∗
                 k env') := by
             have hEqW :
-                ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
                   AtomSep.ptsTo ea0 .full newBs) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     (AtomSep.ptsTo ea0 .full newBs -∗ k env'))) =
-                (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -5026,11 +5659,11 @@ private theorem wpOps_ldp32_tail
     exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl⟩ (AtomSep.Entails.refl _)
 
 private theorem checkLdp32Insn_sound
-    (useTpidr : Bool) (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (w : RegWidth) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkLdp32Insn cc w signed rt1 rt2 addr st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldp w signed rt1 rt2 addr) st st' ops := by
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) (.ldp w signed rt1 rt2 addr) st st' ops := by
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
   dsimp only [checkLdp32Insn] at hChk
@@ -5117,7 +5750,7 @@ private theorem checkLdp32Insn_sound
                             (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hLoadUnfold))))))) ?_
               refine AtomSep.Entails.trans (entails_of_eq (Q :=
                 (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldp w signed rt1 rt2 addr) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ mc) ∗
                 uninitBupd arm64V4Arch.logic
@@ -5135,7 +5768,7 @@ private theorem checkLdp32Insn_sound
               refine arm64_wpAtEffAt_load_branch fun dq bs hLenBs => ?_
               have hPullBs :
                   ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldp w signed rt1 rt2 addr) ∗
-                    arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                    arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                     PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ mc) ∗
                     AtomSep.ptsTo ea0 dq bs ∗
@@ -5143,7 +5776,7 @@ private theorem checkLdp32Insn_sound
                       wpOps arm64V4Arch lm envCtx cfg fs.ab onExit tailPure
                         (Val.decodeLE .w64 bs :: (pAddr ++ env)) k)) ⊢
                   ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldp w signed rt1 rt2 addr) ∗
-                    mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+                    mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
                     (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                       (AtomSep.ptsTo ea0 dq bs -∗
@@ -5156,7 +5789,7 @@ private theorem checkLdp32Insn_sound
               let v1Raw := AtomSep.decodeMemSizedPure .W32 signed bs 0
               let v2Raw := AtomSep.decodeMemSizedPure .W32 signed bs 4
               let rb' := (rb1.writeReg w rt1 v1Raw).writeReg w rt2 v2Raw
-              have hStep := arm64_step_mem_read_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+              have hStep := arm64_step_mem_read_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
                 (ea := ea0) (insn := .ldp w signed rt1 rt2 addr) (s := s) (rb' := rb') (dq := dq)
                 (width := 8) (bs := bs) (tr := tr) (effs := [.memRead ea0 4, .memRead (ea0 + 4#64) 4])
                 (by simpa [AtomSep.checkMemSPAligned] using hSpChk)
@@ -5171,7 +5804,7 @@ private theorem checkLdp32Insn_sound
               refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
               refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
               have hApplyWand :
-                  ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                  ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                     (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 4, .memRead (ea0 + 4#64) 4]) ∗
                     AtomSep.ptsTo ea0 dq bs) ∗
                     (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
@@ -5179,14 +5812,14 @@ private theorem checkLdp32Insn_sound
                       (AtomSep.ptsTo ea0 dq bs -∗
                         wpOps arm64V4Arch lm envCtx cfg fs.ab onExit tailPure
                           (Val.decodeLE .w64 bs :: (pAddr ++ env)) k))) ⊢
-                  (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                  (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                     (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 4, .memRead (ea0 + 4#64) 4]) ∗
                     PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     wpOps arm64V4Arch lm envCtx cfg fs.ab onExit (ldp32TailOps signed)
                       (Val.decodeLE .w64 bs :: (pAddr ++ env)) k) := by
                 have hEqW :
-                    ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                    ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                       (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 4, .memRead (ea0 + 4#64) 4]) ∗
                       AtomSep.ptsTo ea0 dq bs) ∗
                       (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
@@ -5194,7 +5827,7 @@ private theorem checkLdp32Insn_sound
                         (AtomSep.ptsTo ea0 dq bs -∗
                           wpOps arm64V4Arch lm envCtx cfg fs.ab onExit tailPure
                             (Val.decodeLE .w64 bs :: (pAddr ++ env)) k))) =
-                    (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗
+                    (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb' s) ∗
                       (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 4, .memRead (ea0 + 4#64) 4]) ∗
                       PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -5282,6 +5915,7 @@ private theorem checkStp32Insn_sound
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkStp32Insn cc rt1 rt2 addr st ops = some st') :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.stp .W32 rt1 rt2 addr) st st' ops := by
+  let mon : Option (BitVec 64 × Nat) := none
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
   dsimp only [checkStp32Insn] at hChk
@@ -5309,7 +5943,7 @@ private theorem checkStp32Insn_sound
               (res.wbVar?.map (· + (k1 + k2 + 5))) with _ | ⟨lm1, spOff1⟩
           · rw [hWb] at hChk; cases hChk
           · rw [hWb] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
-            refine arm64_insnSimOk_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.stp .W32 rt1 rt2 addr) st _ ops
+            refine arm64_insnSimOk_intro_opt useTpidr (mon := none) lm ctx cc pc (pc + 4#64) (.stp .W32 rt1 rt2 addr) st _ ops
               fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
             let mc : AtomSep.SepProp := match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits 8
             have hAddrWp := wpOps_checkAddrOps lm envCtx cfg fs.ab onExit st addr .w64 ops res env s hMatch hAddr k
@@ -5403,7 +6037,7 @@ private theorem checkStp32Insn_sound
             refine AtomSep.sepExists_elim fun pTail => ?_
             have hPull :
                 (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.stp .W32 rt1 rt2 addr) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   ⌜pTail.length = k1 + k2 + 5⌝ ∗ mc ∗
@@ -5411,14 +6045,14 @@ private theorem checkStp32Insn_sound
                     (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env)))) ⊢
                 (⌜pTail.length = k1 + k2 + 5⌝ ∗
                   |==> ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.stp .W32 rt1 rt2 addr) ∗
-                    mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                    mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                     wpWritable arm64V4Arch.logic ea0 8) ∗
                     (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                       (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env))))) := by
               have hEqP :
                   (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.stp .W32 rt1 rt2 addr) ∗
-                    arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                    arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                     PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     ⌜pTail.length = k1 + k2 + 5⌝ ∗ mc ∗
@@ -5426,7 +6060,7 @@ private theorem checkStp32Insn_sound
                       (AtomSep.ptsTo ea0 .full newBs -∗ k (pTail ++ pAddr ++ env)))) =
                   (⌜pTail.length = k1 + k2 + 5⌝ ∗
                     ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.stp .W32 rt1 rt2 addr) ∗
-                      mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                      mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                       PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s) ∗
                     |==> (wpWritable arm64V4Arch.logic ea0 8 ∗
@@ -5440,7 +6074,7 @@ private theorem checkStp32Insn_sound
             refine AtomSep.Entails.trans (AtomSep.bupd_mono ?_) (arm64L0MachineOpt useTpidr).wpAtEff_bupd
             let rb1 := AtomSep.applyAddrWritebackPure (AtomSep.MachineRegs.ofState s) wb0
             have hLenNew : newBs.length = 8 := by simp [newBs, AsmCore.leBytes32]
-            have hStep := arm64_step_mem_write_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+            have hStep := arm64_step_mem_write_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
               (ea := ea0) (insn := .stp .W32 rt1 rt2 addr) (s := s) (rb' := rb1) (newBs := newBs) (tr := tr)
               (effs := [.memWrite ea0 4, .memWrite (ea0 + 4#64) 4])
               (by simpa [AtomSep.checkMemSPAligned] using hSpChk)
@@ -5479,25 +6113,25 @@ private theorem checkStp32Insn_sound
               hWb hMatchShift hSp hWbEnv'
             dsimp only at hWbRes; rw [hEvalAddr] at hWbRes; dsimp only at hWbRes
             have hFinish :
-                ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 4, .memWrite (ea0 + 4#64) 4]) ∗
                   AtomSep.ptsTo ea0 .full newBs) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     (AtomSep.ptsTo ea0 .full newBs -∗ k env'))) ⊢
-                (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                   (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 4, .memWrite (ea0 + 4#64) 4]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := spOff1 } st.savedMap (arm64ApplyRegs rb1 s) ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := spOff1 } st.retState (arm64ApplyRegs rb1 s) ∗
                   k env') := by
               have hEqW :
-                  ((arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                  ((arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                     (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 4, .memWrite (ea0 + 4#64) 4]) ∗
                     AtomSep.ptsTo ea0 .full newBs) ∗
                     (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                       (AtomSep.ptsTo ea0 .full newBs -∗ k env'))) =
-                  (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb1 s) ∗
+                  (arm64StateOwnMonOpt useTpidr mon (arm64ApplyRegs rb1 s) ∗
                     (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 4, .memWrite (ea0 + 4#64) 4]) ∗
                     PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -5514,11 +6148,11 @@ private theorem checkStp32Insn_sound
               hWbRes.1 hWbRes.2.1 (by rw [hWbRes.2.2.1, hTls])
 
 private theorem checkSpAdjustInsn_sound
-    (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (op : AddSubOp) (imm12 : BitVec 12) (shift12 : Bool)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkSpAdjustInsn op imm12 shift12 st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.addSubImm .W64 op .sp .sp imm12 shift12) st st' ops := by
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) (.addSubImm .W64 op .sp .sp imm12 shift12) st st' ops := by
   dsimp only [checkSpAdjustInsn] at hChk
   cases ops with
   | cons _ _ => simp at hChk
@@ -5538,16 +6172,16 @@ private theorem checkSpAdjustInsn_sound
             let rb' := (AtomSep.MachineRegs.ofState s).writeReg64 .sp newSp
             have hEval : AtomSep.evalPureInstr? pc (.addSubImm .W64 .SUB .sp .sp imm12 shift12)
                 (AtomSep.MachineRegs.ofState s) = some (pc + 4#64, rb') := rfl
-            have hStep := arm64_step_pure_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+            have hStep := arm64_step_pure_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
               (insn := .addSubImm .W64 .SUB .sp .sp imm12 shift12) (s := s) (rb' := rb') (tr := tr)
-              hEval rfl (fun _ => by cases shift12 <;> rfl)
+              hEval rfl (fun _ => by cases shift12 <;> rfl) (by intro _ _ h; cases h)
             have hPre :
                 (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.addSubImm .W64 .SUB .sp .sp imm12 shift12) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env) =
                 ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.addSubImm .W64 .SUB .sp .sp imm12 shift12) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env)) := by sep_perm
             refine AtomSep.Entails.trans (entails_of_eq hPre) ?_
@@ -5583,10 +6217,10 @@ private theorem checkSpAdjustInsn_sound
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s'
               exact (retAddrRes_writeSp_eq useTpidr cc _ _ s newSp).symm
             have hReorg :
-                ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
+                ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env)) ⊢
-                (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
+                (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset - (imm64.toNat : Int) } st.savedMap s' ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset - (imm64.toNat : Int) } st.retState s' ∗ k env) := by
               refine AtomSep.Entails.trans (entails_of_eq (by sep_perm)) ?_
@@ -5609,16 +6243,16 @@ private theorem checkSpAdjustInsn_sound
             let rb' := (AtomSep.MachineRegs.ofState s).writeReg64 .sp newSp
             have hEval : AtomSep.evalPureInstr? pc (.addSubImm .W64 .ADD .sp .sp imm12 shift12)
                 (AtomSep.MachineRegs.ofState s) = some (pc + 4#64, rb') := rfl
-            have hStep := arm64_step_pure_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+            have hStep := arm64_step_pure_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
               (insn := .addSubImm .W64 .ADD .sp .sp imm12 shift12) (s := s) (rb' := rb') (tr := tr)
-              hEval rfl (fun _ => by cases shift12 <;> rfl)
+              hEval rfl (fun _ => by cases shift12 <;> rfl) (by intro _ _ h; cases h)
             have hPre :
                 (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.addSubImm .W64 .ADD .sp .sp imm12 shift12) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env) =
                 ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.addSubImm .W64 .ADD .sp .sp imm12 shift12) ∗
-                  arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
+                  arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env)) := by sep_perm
             refine AtomSep.Entails.trans (entails_of_eq hPre) ?_
@@ -5651,10 +6285,10 @@ private theorem checkSpAdjustInsn_sound
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s'
               exact (retAddrRes_writeSp_eq useTpidr cc _ _ s newSp).symm
             have hReorg :
-                ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
+                ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k env)) ⊢
-                (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
+                (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset + (imm64.toNat : Int) } st.savedMap s' ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset + (imm64.toNat : Int) } st.retState s' ∗ k env) := by
               refine AtomSep.Entails.trans (entails_of_eq (by sep_perm)) ?_
@@ -5670,22 +6304,66 @@ private theorem checkSpAdjustInsn_sound
               hMatch' hSp' (by rw [arm64ApplyRegs_tpidr]; exact hTls)
       · rw [hHas] at hChk; simp at hChk
 
+private theorem lookupRegOps_preservesMon {locMap : LocMap Arm64Loc} {r : Reg}
+    {bOps : List Op} {kb : Nat} {bVar : VarId}
+    (h : lookupRegOps locMap r = some (bOps, kb, bVar)) :
+    ∀ op ∈ bOps, opPreservesMon op = true := by
+  unfold lookupRegOps at h
+  cases r with
+  | xzr => cases h; intro op hop; simp at hop; subst hop; rfl
+  | sp =>
+      simp only [arm64RegOrSpLoc?] at h
+      cases hLu : @LocMap.lookup Arm64Loc arm64LocDecEq locMap .sp with
+      | none => simp [hLu] at h
+      | some v => simp only [hLu, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _, _⟩; intro _ hop; cases hop
+  | gpr n =>
+      cases hLoc : arm64RegOrSpLoc? (.gpr n) with
+      | none => simp [hLoc] at h
+      | some loc =>
+          simp only [hLoc] at h
+          cases hLu : @LocMap.lookup Arm64Loc arm64LocDecEq locMap loc with
+          | none => simp [hLu] at h
+          | some v => simp only [hLu, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _, _⟩; intro _ hop; cases hop
+
+private theorem baseSpOps_preservesMon (r : Reg) (bVar : VarId) :
+    ∀ op ∈ (baseSpOps r bVar).1, opPreservesMon op = true := by
+  cases r <;> intro op hop <;> simp [baseSpOps, spAlignAssertOps] at hop
+  rcases hop with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem natAlignAssertOps_preservesMon (bVar : VarId) (sz : MemWidth) :
+    ∀ op ∈ natAlignAssertOps bVar sz, opPreservesMon op = true := by
+  cases sz <;> intro op hop <;> simp [natAlignAssertOps] at hop
+  all_goals rcases hop with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem loadExtOps_preservesMon (w : RegWidth) (sz : MemWidth) (signed : Bool) :
+    ∀ op ∈ loadExtOps w sz signed, opPreservesMon op = true :=
+  List.all_eq_true.mp (by cases sz <;> cases w <;> cases signed <;> decide)
+
+private theorem strTruncInfo_preservesMon (sz : MemWidth) (eaVar vVar : VarId) (kv : Nat) :
+    ∀ op ∈ (strTruncInfo sz eaVar vVar kv).1, opPreservesMon op = true := by
+  cases sz <;> intro op hop <;> simp [strTruncInfo] at hop
+  all_goals subst hop; rfl
+
 private theorem checkLoadAtmInsn_sound
-    (useTpidr : Bool) (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
-    (pc : BitVec 64) (insn : _root_.Arm64.Instr) (sz : MemWidth) (acq : Bool) (rn rt : Reg)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : _root_.Arm64.Instr) (sz : MemWidth) (rn rt : Reg)
     (st st' : Arm64StepState) (ops : List Op)
-    (hExecEq : ∀ u : _root_.Arm64.State, execInstPure insn u = execInstPure (.ldxr sz true rn rt) u)
+    (hExecEq : ∀ u : _root_.Arm64.State, execInstPure insn u = execInstPure (.ldarStlr sz true rn rt) u)
     (hNotSvc : insn ≠ .system false 0#16)
     (hDitCov : isDitCovered insn = true)
     (hEffEq : ∀ (ea : BitVec 64) (u u' : _root_.Arm64.State),
       sz.isAligned ea = true → checkRegSPAligned u rn = true → u.readReg64 rn = ea →
       u.untagDataAddr ea = ea →
       u.mem.canRead ea sz.bytes = true → instEffectsBase u u' insn = [.memRead ea sz.bytes])
-    (hChk : checkLdxrInsn cc sz acq rn rt st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
+    (hPres : mon.isSome = true → arm64InsnPreservesExcl insn)
+    (hChk : checkLdarInsn cc sz rn rt st ops = some st')
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hnotLdxr : AtomSep.isExclLoadInst insn = false := by rfl) :
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) insn st st' ops := by
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
-  dsimp only [checkLdxrInsn] at hChk
+  dsimp only [checkLdarInsn] at hChk
   rcases hB : lookupRegOps st.locMap rn with _ | ⟨bOps, kb, bVar⟩
   · rw [hB] at hChk; cases hChk
   · rw [hB] at hChk; dsimp only at hChk
@@ -5693,9 +6371,8 @@ private theorem checkLoadAtmInsn_sound
     let alOps := natAlignAssertOps spInfo.2.2 sz
     let ka := natAlignAssertPushed sz
     let bVar2 := spInfo.2.2 + ka
-    let ord : AtomOrd := if acq then .acquire else .relaxed
     let extOps := loadExtOps (ldxrRegWidth sz) sz false
-    let expected := bOps ++ spInfo.1 ++ alOps ++ [.loadAtm (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
+    let expected := bOps ++ spInfo.1 ++ alOps ++ [.loadAtm (arm64MemWidthToMemW sz) .acquire bVar2] ++ extOps
     cases hEq : arm64OpsEq ops expected
     · rw [hEq] at hChk; simp at hChk
     · rw [hEq] at hChk; simp only [↓reduceIte] at hChk
@@ -5752,7 +6429,7 @@ private theorem checkLoadAtmInsn_sound
         refine AtomSep.sepExists_elim fun pPre => AtomSep.sepExists_elim fun dq => AtomSep.sepExists_elim fun bs => ?_
         have hPull :
             (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-              arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+              arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
               PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
               ⌜pPre.length = kb + spInfo.2.1 + ka ∧
@@ -5766,7 +6443,7 @@ private theorem checkLoadAtmInsn_sound
                 AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
                 sz.isAligned ea0 = true ∧ bs.length = sz.bytes⌝ ∗
               ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-                mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+                mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
                 (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   (AtomSep.ptsTo ea0 dq bs -∗
@@ -5774,7 +6451,7 @@ private theorem checkLoadAtmInsn_sound
                       (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) k)))) := by
           have hEq1 :
               (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-                arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 ⌜pPre.length = kb + spInfo.2.1 + ka ∧
@@ -5788,7 +6465,7 @@ private theorem checkLoadAtmInsn_sound
                   AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
                   sz.isAligned ea0 = true⌝ ∗ ⌜bs.length = sz.bytes⌝ ∗
                 ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
-                  mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+                  mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                     (AtomSep.ptsTo ea0 dq bs -∗
@@ -5800,37 +6477,37 @@ private theorem checkLoadAtmInsn_sound
               AtomSep.pure_sepConj_intro_left ⟨h1, h2, h3, h4⟩ (AtomSep.Entails.refl _)
         refine AtomSep.Entails.trans hPull ?_
         refine AtomSep.pure_sepConj_elim_left fun ⟨hLenPre, hSpAl, hAl, hLenBs⟩ => ?_
-        have hStep := arm64_step_loadAtm_wp useTpidr lm (onExit := onExit) (pc := pc) (ea := ea0)
+        have hStep := arm64_step_loadAtm_wp useTpidr lm mon (onExit := onExit) (pc := pc) (ea := ea0)
           (insn := insn) (sz := sz) (rn := rn) (rt := rt) (s := s) (dq := dq) (bs := bs) (tr := tr)
           hExecEq hNotSvc hDitCov (fun u u' hSpU hEaU hUntag hCanSz => hEffEq ea0 u u' hAl hSpU hEaU hUntag hCanSz)
-          hSpAl rfl hAl hLenBs
+          hSpAl rfl hAl hLenBs hPres hdet hnm hnotLdxr
         refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
         refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
         let rawVal := AtomSep.decodeMemSizedPure sz false bs 0
         let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt rawVal
         let s' := arm64ApplyRegs rb' s
         have hApply :
-            ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+            ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
               AtomSep.ptsTo ea0 dq bs) ∗
               (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 (AtomSep.ptsTo ea0 dq bs -∗
                   wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
                     (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) k))) ⊢
-            (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+            (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
               PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
               wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
                 (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) k) := by
           have hEqW :
-              ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+              ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 AtomSep.ptsTo ea0 dq bs) ∗
                 (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   (AtomSep.ptsTo ea0 dq bs -∗
                     wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
                       (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) k))) =
-              (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+              (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 ((AtomSep.ptsTo ea0 dq bs -∗
@@ -5853,7 +6530,7 @@ private theorem checkLoadAtmInsn_sound
         refine AtomSep.sepExists_elim fun pExt => ?_
         refine AtomSep.Entails.trans (by
           have hEqE :
-              (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+              (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                 PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                 (⌜pExt.length = extOps.length ∧
@@ -5863,7 +6540,7 @@ private theorem checkLoadAtmInsn_sound
               (⌜pExt.length = extOps.length ∧
                   envGet (pExt ++ Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) 0 =
                     .int .w64 (match ldxrRegWidth sz with | .W64 => rawVal | .W32 => (rawVal.truncate 32).zeroExtend 64)⌝ ∗
-                (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+                (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
                   PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                   retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
                   k (pExt ++ Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)))) := by sep_perm
@@ -5888,6 +6565,202 @@ private theorem checkLoadAtmInsn_sound
                 (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.2.symm)
                   (AtomSep.Entails.refl _))))) ?_
         exact arm64_step_post_intro_opt useTpidr lm cfg cc fs { st with locMap := lm1 }
+          s' env' (tr ++ [.pc pc, .memRead ea0 sz.bytes]) k
+          hGprRes.1 (by rw [hGprRes.2.1, hSp]) (by rw [hGprRes.2.2.1, hTls])
+
+/-- Monitor-tracking soundness of `checkLdxrInsn` (`LDXR` / `LDAXR` → `Op.loadExcl`):
+    transitions `mon → true` (`regsOwnExcl`) in `LeakModel.erased` (`[IsErasedLeakModel lm]`). -/
+public theorem checkLdxrInsn_soundMonOpt
+    (useTpidr : Bool) (lm : LeakModel) [hErased : IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (sz : MemWidth) (acq : Bool) (rn rt : Reg)
+    (st st' : Arm64StepState) (ops : List Op)
+    (hChk : checkLdxrInsn cc sz acq rn rt st ops = some st') :
+    Arm64InsnSimOkMonOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldxr sz acq rn rt) st st' ops := by
+  rcases hErased with ⟨rfl⟩
+  let lm : LeakModel := .erased
+  dsimp only [checkLdxrInsn] at hChk
+  rcases hB : lookupRegOps st.locMap rn with _ | ⟨bOps, kb, bVar⟩
+  · rw [hB] at hChk; cases hChk
+  · rw [hB] at hChk; dsimp only at hChk
+    let spInfo := baseSpOps rn bVar
+    let alOps := natAlignAssertOps spInfo.2.2 sz
+    let ka := natAlignAssertPushed sz
+    let bVar2 := spInfo.2.2 + ka
+    let ord : AtomOrd := if acq then .acquire else .relaxed
+    let extOps := loadExtOps (ldxrRegWidth sz) sz false
+    let expected := bOps ++ spInfo.1 ++ alOps ++ [.loadExcl (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
+    cases hEq : arm64OpsEq ops expected
+    · rw [hEq] at hChk; simp at hChk
+    · rw [hEq] at hChk; simp only [↓reduceIte] at hChk
+      have hOps : ops = expected := by simpa using hEq
+      let totalShift := kb + spInfo.2.1 + ka + 1 + extOps.length
+      rcases hGpr : checkGprWriteUpdate cc st rt (LocMap.shift st.locMap totalShift) 0 with _ | lm1
+      · rw [hGpr] at hChk; cases hChk
+      · rw [hGpr] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
+        refine arm64_insnSimOkMon_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.ldxr sz acq rn rt) st _ ops
+          fun envCtx cfg onExit fs mon env tr s k hMatch hSp hTls => ?_
+        let ea0 := (AtomSep.MachineRegs.ofState s).readReg64 rn
+        let mc : AtomSep.SepProp := match lm with | .erased => AtomSep.emp | .traced => AtomSep.memCredits sz.bytes
+        have hPrep :
+            wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k ⊢
+              ∃ₛ pPre : List Val,
+                ⌜pPre.length = kb + spInfo.2.1 + ka ∧
+                  AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
+                  sz.isAligned ea0 = true⌝ ∗ mc ∗
+                ∃ₛ dq : AtomSep.Dfrac, ∃ₛ bs : List (BitVec 8),
+                  ⌜bs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea0 dq bs ∗
+                  (AtomSep.ptsTo ea0 dq bs -∗
+                    wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                      (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes)))) := by
+          rw [hOps]
+          dsimp only [expected]
+          rw [arm64_wpOpsM_append, arm64_wpOpsM_append, arm64_wpOpsM_append, arm64_wpOpsM_append]
+          rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (lookupRegOps_preservesMon hB)]
+          refine AtomSep.Entails.trans (wpOps_lookupRegOps lm envCtx cfg fs.ab onExit st.locMap rn bOps kb bVar env s hMatch hB _) ?_
+          refine AtomSep.sepExists_elim fun p1 => AtomSep.pure_sepConj_elim_left fun ⟨hL1, hV1⟩ => ?_
+          rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (baseSpOps_preservesMon rn bVar)]
+          refine AtomSep.Entails.trans (wpOps_baseSpOps lm envCtx cfg fs.ab onExit rn bVar (p1 ++ env) s hV1 _) ?_
+          refine AtomSep.sepExists_elim fun p2 => AtomSep.pure_sepConj_elim_left fun ⟨hL2, hV2, hSpAl⟩ => ?_
+          rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (natAlignAssertOps_preservesMon spInfo.2.2 sz)]
+          refine AtomSep.Entails.trans (wpOps_natAlignAssertOps lm envCtx cfg fs.ab onExit spInfo.2.2 sz
+            (p2 ++ (p1 ++ env)) ea0 hV2 _) ?_
+          refine AtomSep.sepExists_elim fun p3 => AtomSep.pure_sepConj_elim_left fun ⟨hL3, hAl⟩ => ?_
+          have hL3' : p3.length = ka := by cases sz <;> exact hL3
+          have hV3 : envGet (p3 ++ (p2 ++ (p1 ++ env))) bVar2 = .int .w64 ea0 := by
+            dsimp only [bVar2]; rw [← hL3', envGet_append_shift]; exact hV2
+          simp only [wpOpsM, wpOpM, wpOp, hV3, Val.as64, arm64MemWidthToMemW_bytes]
+          have hAssoc : p3 ++ (p2 ++ (p1 ++ env)) = (p3 ++ p2 ++ p1) ++ env := by simp [List.append_assoc]
+          rw [hAssoc]
+          have hExtEq : ∀ bs,
+              wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit (some (ea0, sz.bytes)) extOps
+                (Val.decodeLE (arm64MemWidthToMemW sz) bs :: ((p3 ++ p2 ++ p1) ++ env)) k =
+              wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                (Val.decodeLE (arm64MemWidthToMemW sz) bs :: ((p3 ++ p2 ++ p1) ++ env)) (k (some (ea0, sz.bytes))) :=
+            fun bs => arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (loadExtOps_preservesMon (ldxrRegWidth sz) sz false)
+          simp only [hExtEq]
+          refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ (p3 ++ p2 ++ p1))
+          refine AtomSep.pure_sepConj_intro_left ⟨by simp only [List.length_append, hL1, hL2, hL3', spInfo]; omega, hSpAl, hAl⟩ ?_
+          have hCr := arm64EmitLeak_memRead_to_credits lm ea0 (arm64MemWidthToMemW sz)
+          rw [arm64MemWidthToMemW_bytes] at hCr
+          exact AtomSep.sepConj_mono hCr (AtomSep.Entails.refl _)
+        refine AtomSep.Entails.trans
+          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+              (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                  (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                    (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPrep))))))) ?_
+        simp only [AtomSep.sepExists_sepConj_right]
+        refine AtomSep.sepExists_elim fun pPre => AtomSep.sepExists_elim fun dq => AtomSep.sepExists_elim fun bs => ?_
+        have hPull :
+            (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+              arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+              PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+              retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+              ⌜pPre.length = kb + spInfo.2.1 + ka ∧
+                AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
+                sz.isAligned ea0 = true⌝ ∗ mc ∗
+              ⌜bs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea0 dq bs ∗
+              (AtomSep.ptsTo ea0 dq bs -∗
+                wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                  (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes))))) ⊢
+            (⌜pPre.length = kb + spInfo.2.1 + ka ∧
+                AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
+                sz.isAligned ea0 = true ∧ bs.length = sz.bytes⌝ ∗
+              ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+                mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+                (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                  retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                  (AtomSep.ptsTo ea0 dq bs -∗
+                    wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                      (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes))))))) := by
+          refine AtomSep.Entails.trans (entails_of_eq (Q :=
+            ⌜pPre.length = kb + spInfo.2.1 + ka ∧
+              AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
+              sz.isAligned ea0 = true⌝ ∗ ⌜bs.length = sz.bytes⌝ ∗
+            ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldxr sz acq rn rt) ∗
+              mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ AtomSep.ptsTo ea0 dq bs) ∗
+              (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                (AtomSep.ptsTo ea0 dq bs -∗
+                  wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                    (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes))))))) (by sep_perm)) ?_
+          refine AtomSep.pure_sepConj_elim_left fun ⟨h1, h2, h3⟩ =>
+            AtomSep.pure_sepConj_elim_left fun h4 =>
+              AtomSep.pure_sepConj_intro_left ⟨h1, h2, h3, h4⟩ (AtomSep.Entails.refl _)
+        refine AtomSep.Entails.trans hPull ?_
+        refine AtomSep.pure_sepConj_elim_left fun ⟨hLenPre, hSpAl, hAl, hLenBs⟩ => ?_
+        have hStep := arm64_step_ldxr_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (ea := ea0)
+          (sz := sz) (acq := acq) (rn := rn) (rt := rt) (s := s) (dq := dq) (bs := bs) (tr := tr)
+          hSpAl rfl hAl hLenBs
+        refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
+        refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
+        let rawVal := AtomSep.decodeMemSizedPure sz false bs 0
+        let rb' := (AtomSep.MachineRegs.ofState s).writeReg (ldxrRegWidth sz) rt rawVal
+        let s' := arm64ApplyRegs rb' s
+        have hApply :
+            ((arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+              AtomSep.ptsTo ea0 dq bs) ∗
+              (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                (AtomSep.ptsTo ea0 dq bs -∗
+                  wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                    (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes)))))) ⊢
+            (arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+              PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+              retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+              wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes)))) := by
+          refine AtomSep.Entails.trans (entails_of_eq (Q :=
+            arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+            PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+            retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+            ((AtomSep.ptsTo ea0 dq bs -∗
+              wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps
+                (Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) (k (some (ea0, sz.bytes)))) ∗
+              AtomSep.ptsTo ea0 dq bs)) (by sep_perm)) ?_
+          exact AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+              (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                (AtomSep.sepConj_mono (AtomSep.Entails.refl _) (AtomSep.sepImp_elim (AtomSep.Entails.refl _)))))
+        refine AtomSep.Entails.trans hApply ?_
+        have hExt := wpOps_loadExtOps lm envCtx cfg fs.ab onExit (ldxrRegWidth sz) sz false bs (pPre ++ env) (k (some (ea0, sz.bytes)))
+        refine AtomSep.Entails.trans
+          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+              (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hExt)))) ?_
+        simp only [AtomSep.sepExists_sepConj_right]
+        refine AtomSep.sepExists_elim fun pExt => ?_
+        refine AtomSep.Entails.trans (entails_of_eq (Q :=
+          ⌜pExt.length = extOps.length ∧
+            envGet (pExt ++ Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)) 0 =
+              .int .w64 (match ldxrRegWidth sz with | .W64 => rawVal | .W32 => (rawVal.truncate 32).zeroExtend 64)⌝ ∗
+          (arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea0 sz.bytes]) ∗
+            PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+            retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+            k (some (ea0, sz.bytes)) (pExt ++ Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)))) (by sep_perm)) ?_
+        refine AtomSep.pure_sepConj_elim_left fun ⟨hLenExt, hRes0⟩ => ?_
+        let env' := pExt ++ Val.decodeLE (arm64MemWidthToMemW sz) bs :: (pPre ++ env)
+        have hShiftLen : (pExt ++ [Val.decodeLE (arm64MemWidthToMemW sz) bs] ++ pPre).length = totalShift := by
+          simp only [List.length_append, List.length_singleton, hLenExt, hLenPre, totalShift]; omega
+        have hMatchShift : @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+            (LocMap.shift st.locMap totalShift) env' s := by
+          letI : DecidableEq Arm64Loc := arm64LocDecEq
+          rw [show env' = (pExt ++ [Val.decodeLE (arm64MemWidthToMemW sz) bs] ++ pPre) ++ env by
+            simp [env', List.append_assoc], ← hShiftLen]
+          exact LocMap.envMatches_shift hMatch
+        have hGprRes := checkGprWriteUpdate_sound useTpidr cc { fs with spOffset := st.spOffset } st
+          (ldxrRegWidth sz) rt (LocMap.shift st.locMap totalShift) lm1 0 env' s rawVal hGpr hMatchShift hRes0
+        dsimp only at hGprRes
+        refine AtomSep.Entails.trans
+          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+              (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.1.symm)
+                (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.2.symm)
+                  (AtomSep.Entails.refl _))))) ?_
+        exact arm64_step_post_intro_mon_opt useTpidr (some (ea0, sz.bytes)) lm cfg cc fs { st with locMap := lm1 }
           s' env' (tr ++ [.pc pc, .memRead ea0 sz.bytes]) k
           hGprRes.1 (by rw [hGprRes.2.1, hSp]) (by rw [hGprRes.2.2.1, hTls])
 
@@ -6307,6 +7180,7 @@ private theorem checkStlrInsn_sound
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkStlrInsn sz rn rt st ops = some st') :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldarStlr sz false rn rt) st st' ops := by
+  let mon : Option (BitVec 64 × Nat) := none
   rcases hErased with ⟨rfl⟩
   let lm : LeakModel := .erased
   dsimp only [checkStlrInsn] at hChk
@@ -6329,7 +7203,7 @@ private theorem checkStlrInsn_sound
       · rw [hEq] at hChk; simp only [↓reduceIte, Option.some.injEq] at hChk; subst hChk
         have hOps : ops = expected := by simpa using hEq
         let totalShift := kb + spInfo.2.1 + ka + kv + ti.2.1
-        refine arm64_insnSimOk_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.ldarStlr sz false rn rt) st _ ops
+        refine arm64_insnSimOk_intro_opt useTpidr (mon := none) lm ctx cc pc (pc + 4#64) (.ldarStlr sz false rn rt) st _ ops
           fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
         let ea0 := (AtomSep.MachineRegs.ofState s).readReg64 rn
         let rtVal := (AtomSep.MachineRegs.ofState s).readReg64 rt
@@ -6398,7 +7272,7 @@ private theorem checkStlrInsn_sound
             AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
             sz.isAligned ea0 = true⌝ ∗
           ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldarStlr sz false rn rt) ∗
-            mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s) ∗
           |==> (wpWritable arm64V4Arch.logic ea0 sz.bytes ∗
@@ -6414,7 +7288,7 @@ private theorem checkStlrInsn_sound
           hSpAl rfl hAl hLenNew (fun m => AtomSep.mem_writeSized_eq_writeBytes m ea0 sz _)
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
           (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.ldarStlr sz false rn rt) ∗
-            mc ∗ arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ wpWritable arm64V4Arch.logic ea0 sz.bytes) ∗
+            mc ∗ arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗ wpWritable arm64V4Arch.logic ea0 sz.bytes) ∗
           (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
             (AtomSep.ptsTo ea0 .full newBs -∗ k (pPre ++ env)))) (by sep_perm)) ?_
@@ -6422,10 +7296,10 @@ private theorem checkStlrInsn_sound
         refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
         change (_ ∗ _) ⊢ _
         refine AtomSep.Entails.trans (entails_of_eq (Q :=
-          arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
+          arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memWrite ea0 sz.bytes]) ∗
           PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
           retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-          ((AtomSep.ptsTo ea0 .full newBs -∗ k (pPre ++ env)) ∗ AtomSep.ptsTo ea0 .full newBs)) (by sep_perm)) ?_
+          ((AtomSep.ptsTo ea0 .full newBs -∗ k (pPre ++ env)) ∗ AtomSep.ptsTo ea0 .full newBs)) (by dsimp only [mon, arm64StateOwnMonOpt]; sep_perm)) ?_
         refine AtomSep.Entails.trans
           (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
             (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
@@ -6652,7 +7526,7 @@ private theorem stxr_post_finish_opt
       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
         (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.1.symm)
           (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.2.symm) (AtomSep.Entails.refl _))))) ?_
-  exact arm64_step_post_intro_opt useTpidr lm cfg cc fs { st with locMap := lm1 } s' env' tr' k
+  exact arm64_step_post_intro_opt useTpidr (mon := none) lm cfg cc fs { st with locMap := lm1 } s' env' tr' k
     hGprRes.1 (by rw [hGprRes.2.1, hSp]) (by rw [hGprRes.2.2.1, hTls])
 
 private theorem stxr_post_finish
@@ -6693,7 +7567,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
       m.writeSized sz ea ((AtomSep.MachineRegs.ofState s).readReg64 rt) = m.writeBytes ea newBs) :
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
       arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
-      arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+      arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsToUninit ea sz.bytes ∗ AtomSep.exclFuel fuel) ⊢
     (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
       (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
@@ -6702,7 +7576,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
         (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
         (if ok then AtomSep.ptsTo ea .full newBs
          else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsToUninit ea sz.bytes)) := by
-  dsimp only [arm64DecodedAt, arm64StateOwnOpt]
+  dsimp only [arm64DecodedAt, arm64StateOwnMonOpt, arm64StateOwnOpt]
   refine AtomSep.Entails.trans (entails_of_eq (Q :=
     (∃ₛ word : BitVec 32,
       ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some (.stxr sz rel rs rn rt) ∧
@@ -6710,7 +7584,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
           word = AtomSep.svc0InstrWord)⌝ ∗
       AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ stxrMemCredits lm sz ∗
-      AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+      AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗
       arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsToUninit ea sz.bytes ∗ AtomSep.exclFuel fuel)) (by sep_perm)) ?_
   rw [AtomSep.sepExists_sepConj_left]
@@ -6720,7 +7594,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
       (_root_.Arm64.Instr.stxr sz rel rs rn rt = _root_.Arm64.Instr.system false 0#16 →
         word = AtomSep.svc0InstrWord)⌝ ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-      stxrMemCredits lm sz ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+      stxrMemCredits lm sz ∗ AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗
       arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsToUninit ea sz.bytes ∗ AtomSep.exclFuel fuel)) (by sep_perm)) ?_
   refine AtomSep.pure_sepConj_elim_left fun ⟨hAlPc, hDec, _⟩ => ?_
@@ -6746,7 +7620,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
       refine AtomSep.Entails.trans (entails_of_eq (Q :=
         ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.memCreditsUnbounded) ∗
-          (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea sz.bytes ∗
+          (AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗ AtomSep.ptsToUninit ea sz.bytes ∗
             AtomSep.exclFuel fuel)) ∗
           arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
         (AtomSep.syscallTraceIgnored ∗ AtomSep.emp ∗ AtomSep.emp ∗ AtomSep.emp)) (by sep_perm)) ?_
@@ -6792,7 +7666,7 @@ private theorem arm64_step_stxr_uninit_eff_wp
         ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
             AtomSep.memCredits sz.bytes) ∗
-          (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsToUninit ea sz.bytes ∗
+          (AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗ AtomSep.ptsToUninit ea sz.bytes ∗
             AtomSep.exclFuel fuel)) ∗
           arm64TpidrOwnOpt useTpidr s.tpidrEl0)) (by sep_perm)) ?_
       refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
@@ -6889,7 +7763,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
       m.writeSized sz ea ((AtomSep.MachineRegs.ofState s).readReg64 rt) = m.writeBytes ea newBs) :
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
       arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
-      arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+      arm64StateOwnMonOpt useTpidr (some (ea, sz.bytes)) s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsTo ea .full oldBs ∗ AtomSep.exclFuel fuel) ⊢
     (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
       (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
@@ -6898,7 +7772,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
         (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
         (if ok then AtomSep.ptsTo ea .full newBs
          else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsTo ea .full oldBs)) := by
-  dsimp only [arm64DecodedAt, arm64StateOwnOpt]
+  dsimp only [arm64DecodedAt, arm64StateOwnMonOpt, arm64StateOwnOpt]
   refine AtomSep.Entails.trans (entails_of_eq (Q :=
     (∃ₛ word : BitVec 32,
       ⌜pc.toNat % 4 = 0 ∧ _root_.Arm64.decode word = some (.stxr sz rel rs rn rt) ∧
@@ -6906,7 +7780,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
           word = AtomSep.svc0InstrWord)⌝ ∗
       AtomSep.codeAt pc (AsmCore.leBytes32 word)) ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ stxrMemCredits lm sz ∗
-      AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+      AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗
       arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsTo ea .full oldBs ∗ AtomSep.exclFuel fuel)) (by sep_perm)) ?_
   rw [AtomSep.sepExists_sepConj_left]
@@ -6916,7 +7790,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
       (_root_.Arm64.Instr.stxr sz rel rs rn rt = _root_.Arm64.Instr.system false 0#16 →
         word = AtomSep.svc0InstrWord)⌝ ∗
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
-      stxrMemCredits lm sz ∗ AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗
+      stxrMemCredits lm sz ∗ AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗
       arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
       AtomSep.ptsTo ea .full oldBs ∗ AtomSep.exclFuel fuel)) (by sep_perm)) ?_
   refine AtomSep.pure_sepConj_elim_left fun ⟨hAlPc, hDec, _⟩ => ?_
@@ -6942,7 +7816,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
       refine AtomSep.Entails.trans (entails_of_eq (Q :=
         ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.memCreditsUnbounded) ∗
-          (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs ∗
+          (AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗ AtomSep.ptsTo ea .full oldBs ∗
             AtomSep.exclFuel fuel)) ∗
           arm64TpidrOwnOpt useTpidr s.tpidrEl0) ∗
         (AtomSep.syscallTraceIgnored ∗ AtomSep.emp ∗ AtomSep.emp ∗ AtomSep.emp)) (by sep_perm)) ?_
@@ -6988,7 +7862,7 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
         ((AtomSep.codeAt pc (AsmCore.leBytes32 word) ∗
           (AtomSep.effectsIgnored ∗ AtomSep.ctTraceOwn tr ∗ AtomSep.ditOwn .discarded true ∗
             AtomSep.memCredits sz.bytes) ∗
-          (AtomSep.regsOwn (AtomSep.MachineRegs.ofState s) ∗ AtomSep.ptsTo ea .full oldBs ∗
+          (AtomSep.regsOwnExclAt (AtomSep.MachineRegs.ofState s) ea sz.bytes ∗ AtomSep.ptsTo ea .full oldBs ∗
             AtomSep.exclFuel fuel)) ∗
           arm64TpidrOwnOpt useTpidr s.tpidrEl0)) (by sep_perm)) ?_
       refine AtomSep.pure_sepConj_elim_left fun hCtTr => ?_
@@ -7070,15 +7944,15 @@ private theorem arm64_step_stxr_ptsTo_eff_wp
         refine AtomSep.Entails.trans (AtomSep.pure_sepConj_intro_left hCtPostFail (AtomSep.Entails.refl _)) ?_
         exact entails_of_eq (by sep_perm)
 
-/-- Parameterized zero-assumption `Arm64InsnSimOkOpt` soundness of `checkArm64StxrInsn`
-    over `arm64L0MachineOpt useTpidr` in `LeakModel.erased` (`[IsErasedLeakModel lm]`),
-    proved from `AtomSep.ReachesEff.step_stxr_uninit_eff` and `AtomSep.ReachesEff.step_stxr_ptsTo_eff`
-    for both 32-bit and 64-bit `STXR`/`STLXR` (`0 sorry`, `0 bv_decide`). -/
+/-- Parameterized zero-assumption monitor-tracked `Arm64InsnSimOkMonOpt` soundness of
+    `checkArm64StxrInsn` over `arm64L0MachineOpt useTpidr` in `LeakModel.erased`
+    (`[IsErasedLeakModel lm]`), proved from `AtomSep.ReachesEff.step_stxr_uninit_eff` and
+    `AtomSep.ReachesEff.step_stxr_ptsTo_eff` (`mon : true → false`, `0 sorry`, `0 bv_decide`). -/
 public theorem checkArm64StxrInsn_eff_soundOpt
     (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkArm64StxrInsn lm cc insn st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
+    Arm64InsnSimOkMonOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
   cases insn with
   | stxr sz rel rs rn rt =>
       dsimp only [checkArm64StxrInsn] at hChk
@@ -7093,12 +7967,13 @@ public theorem checkArm64StxrInsn_eff_soundOpt
         · rw [hV] at hChk; dsimp only at hChk
           let ti := strTruncInfo sz (spInfo.2.2 + ka) vVar kv
           let ord : AtomOrd := if rel then .release else .relaxed
+          let statusTail : List Op :=
+            [ .pure (.const .w64 0#64) [],
+              .pure (.const .w64 1#64) [],
+              .pure (.select (.int .w64)) [2, 1, 0] ]
           let expected :=
             bOps ++ spInfo.1 ++ alOps ++ vOps ++ ti.1 ++
-              [ .storeExcl (arm64MemWidthToMemW sz) ord ti.2.2.2 ti.2.2.1,
-                .pure (.const .w64 0#64) [],
-                .pure (.const .w64 1#64) [],
-                .pure (.select (.int .w64)) [2, 1, 0] ]
+              (.storeExcl (arm64MemWidthToMemW sz) ord ti.2.2.2 ti.2.2.1 :: statusTail)
           cases hEq : arm64OpsEq ops expected
           · rw [hEq] at hChk; simp at hChk
           · rw [hEq] at hChk; simp only [↓reduceIte] at hChk
@@ -7107,262 +7982,367 @@ public theorem checkArm64StxrInsn_eff_soundOpt
             rcases hGpr : checkGprWriteUpdate cc st rs (LocMap.shift st.locMap totalShift) 0 with _ | lm1
             · rw [hGpr] at hChk; cases hChk
             · rw [hGpr] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
-              refine arm64_insnSimOk_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.stxr sz rel rs rn rt) st _ ops
-                fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
+              refine arm64_insnSimOkMon_intro_opt useTpidr lm ctx cc pc (pc + 4#64) (.stxr sz rel rs rn rt) st _ ops
+                fun envCtx cfg onExit fs mon env tr s k hMatch hSp hTls => ?_
               let ea0 := (AtomSep.MachineRegs.ofState s).readReg64 rn
               let newBs := AtomSep.encodeMemSizedPure sz ((AtomSep.MachineRegs.ofState s).readReg64 rt)
-              have hPref := wpOps_stxr_prefix lm envCtx cfg fs.ab onExit st sz rn rt rel
-                bOps vOps kb kv bVar vVar env s hMatch hB hV k
-              rw [hOps]
-              refine AtomSep.Entails.trans
-                (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+              have hStatusPres : ∀ op ∈ statusTail, opPreservesMon op = true := by
+                intro op hop; simp only [statusTail, List.mem_cons, List.not_mem_nil, or_false] at hop
+                rcases hop with rfl | rfl | rfl <;> rfl
+              have hPrefPres : ∀ op ∈ bOps ++ spInfo.1 ++ alOps ++ vOps ++ ti.1, opPreservesMon op = true := by
+                intro op hop
+                simp only [List.mem_append] at hop
+                rcases hop with ((((h1 | h2) | h3) | h4) | h5)
+                · exact lookupRegOps_preservesMon hB op h1
+                · exact baseSpOps_preservesMon rn bVar op h2
+                · exact natAlignAssertOps_preservesMon spInfo.2.2 sz op h3
+                · exact lookupRegOps_preservesMon hV op h4
+                · exact strTruncInfo_preservesMon sz (spInfo.2.2 + ka) vVar kv op h5
+              by_cases hMon : mon = some (ea0, sz.bytes)
+              · subst hMon
+                have hWpMEnt : wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit (some (ea0, sz.bytes)) ops env k ⊢
+                    wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env (k none) := by
+                  rw [hOps]
+                  dsimp only [expected]
+                  rw [arm64_wpOpsM_append, arm64_wpOps_append]
+                  rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ hPrefPres]
+                  refine wpOps_mono arm64V4Arch lm envCtx cfg fs.ab (fun _ _ h => h) _ env (fun e5 => ?_)
+                  dsimp only [wpOpsM, wpOpM, wpOps]
+                  have hTailFn : (fun env' => wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit none statusTail env' k) =
+                      (fun env' => wpOps arm64V4Arch lm envCtx cfg fs.ab onExit statusTail env' (k none)) :=
+                    funext fun env' => arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ hStatusPres
+                  rw [hTailFn]
+                  exact AtomSep.sepConj_elim_right _ _
+                have hPref0 := wpOps_stxr_prefix lm envCtx cfg fs.ab onExit st sz rn rt rel
+                  bOps vOps kb kv bVar vVar env s hMatch hB hV (k none)
+                have hPref : wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit (some (ea0, sz.bytes)) ops env k ⊢ _ :=
+                  AtomSep.Entails.trans hWpMEnt (by rw [hOps]; exact hPref0)
+                refine AtomSep.Entails.trans
                   (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                     (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                         (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                           (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPref))))))) ?_
-              simp only [AtomSep.sepExists_sepConj_right]
-              refine AtomSep.sepExists_elim fun pPre => ?_
-              refine AtomSep.sepExists_elim fun fuel => ?_
-              refine elim_pure_at_8 fun ⟨hLenPre, hSpAl, hAl⟩ => ?_
-              have hLenNew : newBs.length = sz.bytes := AtomSep.length_encodeMemSizedPure sz _
-              have hWrite : ∀ m : AsmCore.Memory,
-                  m.writeSized sz ea0 ((AtomSep.MachineRegs.ofState s).readReg64 rt) =
-                    m.writeBytes ea0 newBs :=
-                fun m => AtomSep.mem_writeSized_eq_writeBytes m ea0 sz _
-              refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                ((AtomSep.ptsToUninit ea0 sz.bytes ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∨ₛ
-                  (∃ₛ oldBs : List (BitVec 8),
-                    ⌜oldBs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea0 .full oldBs ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env)))) ∗
-                (AtomSep.exclFuel fuel ∗ arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
-                  arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗ arm64StateOwnOpt useTpidr s ∗
-                  (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
-                  PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                  retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) (by sep_perm)) ?_
-              rw [AtomSep.sepOr_sepConj_left]
-              refine AtomSep.sepOr_elim ?_ ?_
-              · have hStep := arm64_step_stxr_uninit_eff_wp useTpidr lm (onExit := onExit) (pc := pc)
-                  (ea := ea0) (sz := sz) (rel := rel) (rs := rs) (rn := rn) (rt := rt) (s := s)
-                  (newBs := newBs) (tr := tr) (fuel := fuel) rfl hSpAl hAl hLenNew hWrite
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPref))))))) ?_
+                simp only [AtomSep.sepExists_sepConj_right]
+                refine AtomSep.sepExists_elim fun pPre => ?_
+                refine AtomSep.sepExists_elim fun fuel => ?_
+                refine elim_pure_at_8 fun ⟨hLenPre, hSpAl, hAl⟩ => ?_
+                have hLenNew : newBs.length = sz.bytes := AtomSep.length_encodeMemSizedPure sz _
+                have hWrite : ∀ m : AsmCore.Memory,
+                    m.writeSized sz ea0 ((AtomSep.MachineRegs.ofState s).readReg64 rt) =
+                      m.writeBytes ea0 newBs :=
+                  fun m => AtomSep.mem_writeSized_eq_writeBytes m ea0 sz _
                 refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                  (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
-                    arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
-                    arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
-                    AtomSep.ptsToUninit ea0 sz.bytes ∗ AtomSep.exclFuel fuel) ∗
-                  (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env)))) (by sep_perm)) ?_
-                refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
-                refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
-                refine AtomSep.Entails.trans (AtomSep.Entails.refl (P :=
-                  (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-                    let statusVal : BitVec 64 := if ok then 0#64 else 1#64
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs statusVal) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    (if ok then AtomSep.ptsTo ea0 .full newBs
-                     else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsToUninit ea0 sz.bytes)) ∗
-                  (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) ?_
-                simp only [AtomSep.sepExists_sepConj_left]
-                refine AtomSep.sepExists_elim fun ok => AtomSep.sepExists_elim fun tr' => ?_
-                have hFinish := stxr_post_finish_opt useTpidr lm cfg cc fs st rs lm1 pPre env s tr' ok k totalShift
-                  (by dsimp only [totalShift, spInfo, ka, ti]; omega) hMatch hSp hTls hGpr
-                cases ok
-                · have hInst := AtomSep.sepForall_elim
-                    (fun succeeded : Bool =>
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) false
-                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 1#64) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ((∀ₛ succeeded : Bool,
+                  ((AtomSep.ptsToUninit ea0 sz.bytes ∗
+                      ∀ₛ succeeded : Bool,
                         if succeeded then
                           AtomSep.ptsTo ea0 .full newBs -∗
-                            k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
                         else
                           ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                            k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
-                      ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsToUninit ea0 sz.bytes)) (by simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm)) ?_
-                  exact AtomSep.Entails.trans
-                    (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
-                              sepImp_elim3))))) hFinish
-                · have hInst := AtomSep.sepForall_elim
-                    (fun succeeded : Bool =>
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) true
-                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 0#64) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ((∀ₛ succeeded : Bool,
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∨ₛ
+                    (∃ₛ oldBs : List (BitVec 8),
+                      ⌜oldBs.length = sz.bytes⌝ ∗ AtomSep.ptsTo ea0 .full oldBs ∗
+                      ∀ₛ succeeded : Bool,
                         if succeeded then
                           AtomSep.ptsTo ea0 .full newBs -∗
-                            k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env)))) ∗
+                  (AtomSep.exclFuel fuel ∗ arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
+                    arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗ arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s ∗
+                    (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                    PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s)) (by sep_perm)) ?_
+                rw [AtomSep.sepOr_sepConj_left]
+                refine AtomSep.sepOr_elim ?_ ?_
+                · have hStep := arm64_step_stxr_uninit_eff_wp useTpidr lm (onExit := onExit) (pc := pc)
+                    (ea := ea0) (sz := sz) (rel := rel) (rs := rs) (rn := rn) (rt := rt) (s := s)
+                    (newBs := newBs) (tr := tr) (fuel := fuel) rfl hSpAl hAl hLenNew hWrite
+                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                    (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
+                      arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
+                      arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                      AtomSep.ptsToUninit ea0 sz.bytes ∗ AtomSep.exclFuel fuel) ∗
+                    (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ∀ₛ succeeded : Bool,
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
                         else
                           ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
-                            k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
-                      AtomSep.ptsTo ea0 .full newBs)) (by simp only [↓reduceIte]; sep_perm)) ?_
-                  exact AtomSep.Entails.trans
-                    (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
-                              (AtomSep.sepImp_elim (AtomSep.Entails.refl _))))))) hFinish
-              · simp only [AtomSep.sepExists_sepConj_left]
-                refine AtomSep.sepExists_elim fun oldBs => ?_
-                refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                  ⌜oldBs.length = sz.bytes⌝ ∗
-                  ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
-                    arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
-                    arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
-                    AtomSep.ptsTo ea0 .full oldBs ∗ AtomSep.exclFuel fuel) ∗
-                  (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) (by sep_perm)) ?_
-                refine AtomSep.pure_sepConj_elim_left fun hLenOld => ?_
-                have hStep := arm64_step_stxr_ptsTo_eff_wp useTpidr lm (onExit := onExit) (pc := pc)
-                  (ea := ea0) (sz := sz) (rel := rel) (rs := rs) (rn := rn) (rt := rt) (s := s)
-                  (oldBs := oldBs) (newBs := newBs) (tr := tr) (fuel := fuel) rfl hSpAl hAl hLenOld hLenNew hWrite
-                refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
-                refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
-                refine AtomSep.Entails.trans (AtomSep.Entails.refl (P :=
-                  (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-                    let statusVal : BitVec 64 := if ok then 0#64 else 1#64
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs statusVal) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    (if ok then AtomSep.ptsTo ea0 .full newBs
-                     else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsTo ea0 .full oldBs)) ∗
-                  (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ∀ₛ succeeded : Bool,
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) ?_
-                simp only [AtomSep.sepExists_sepConj_left]
-                refine AtomSep.sepExists_elim fun ok => AtomSep.sepExists_elim fun tr' => ?_
-                have hFinish := stxr_post_finish_opt useTpidr lm cfg cc fs st rs lm1 pPre env s tr' ok k totalShift
-                  (by dsimp only [totalShift, spInfo, ka, ti]; omega) hMatch hSp hTls hGpr
-                cases ok
-                · have hInst := AtomSep.sepForall_elim
-                    (fun succeeded : Bool =>
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) false
-                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 1#64) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ((∀ₛ succeeded : Bool,
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env)))) (by sep_perm)) ?_
+                  refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
+                  refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
+                  refine AtomSep.Entails.trans (AtomSep.Entails.refl (P :=
+                    (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+                      let statusVal : BitVec 64 := if ok then 0#64 else 1#64
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs statusVal) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      (if ok then AtomSep.ptsTo ea0 .full newBs
+                       else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsToUninit ea0 sz.bytes)) ∗
+                    (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ∀ₛ succeeded : Bool,
                         if succeeded then
                           AtomSep.ptsTo ea0 .full newBs -∗
-                            k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
                         else
-                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                            k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
-                      ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsTo ea0 .full oldBs)) (by simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm)) ?_
-                  exact AtomSep.Entails.trans
-                    (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
-                              sepImp_elim3))))) hFinish
-                · have hInst := AtomSep.sepForall_elim
-                    (fun succeeded : Bool =>
-                      if succeeded then
-                        AtomSep.ptsTo ea0 .full newBs -∗
-                          k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
-                      else
-                        ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                          k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) true
-                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
-                    arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 0#64) s) ∗
-                    (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
-                    PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
-                    retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
-                    ((∀ₛ succeeded : Bool,
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) ?_
+                  simp only [AtomSep.sepExists_sepConj_left]
+                  refine AtomSep.sepExists_elim fun ok => AtomSep.sepExists_elim fun tr' => ?_
+                  have hFinish0 := stxr_post_finish_opt useTpidr lm cfg cc fs st rs lm1 pPre env s tr' ok (k none) totalShift
+                    (by dsimp only [totalShift, spInfo, ka, ti]; omega) hMatch hSp hTls hGpr
+                  have hLiftMon :
+                      (∃ₛ s'' : _root_.Arm64.State, ∃ₛ env'' : List Val, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
+                        L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+                          lm1 st.savedMap st.retState env'' tr'' s'' ∗ k none env'') ⊢
+                      (∃ₛ s'' : _root_.Arm64.State, ∃ₛ m'' : Option (BitVec 64 × Nat), ∃ₛ env'' : List Val,
+                        ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
+                        L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+                          lm1 st.savedMap st.retState m'' env'' tr'' s'' ∗ k m'' env'') :=
+                    AtomSep.sepExists_elim fun s'' => AtomSep.sepExists_elim fun env'' => AtomSep.sepExists_elim fun tr'' => by
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s'')
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ none)
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env'')
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ tr'')
+                      simp only [L1StepRelMon, L1StepRel, arm64L0MachineOpt]
+                      exact AtomSep.Entails.refl _
+                  have hFinish := AtomSep.Entails.trans hFinish0 hLiftMon
+                  cases ok
+                  · have hInst := AtomSep.sepForall_elim
+                      (fun succeeded : Bool =>
                         if succeeded then
                           AtomSep.ptsTo ea0 .full newBs -∗
-                            k (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) false
+                    refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 1#64) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ((∀ₛ succeeded : Bool,
+                          if succeeded then
+                            AtomSep.ptsTo ea0 .full newBs -∗
+                              k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                          else
+                            ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
+                              k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
+                        ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsToUninit ea0 sz.bytes)) (by simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm)) ?_
+                    exact AtomSep.Entails.trans
+                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
+                                sepImp_elim3))))) hFinish
+                  · have hInst := AtomSep.sepForall_elim
+                      (fun succeeded : Bool =>
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) true
+                    refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 0#64) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ((∀ₛ succeeded : Bool,
+                          if succeeded then
+                            AtomSep.ptsTo ea0 .full newBs -∗
+                              k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                          else
+                            ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsToUninit ea0 sz.bytes -∗
+                              k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
+                        AtomSep.ptsTo ea0 .full newBs)) (by simp only [↓reduceIte]; sep_perm)) ?_
+                    exact AtomSep.Entails.trans
+                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
+                                (AtomSep.sepImp_elim (AtomSep.Entails.refl _))))))) hFinish
+                · simp only [AtomSep.sepExists_sepConj_left]
+                  refine AtomSep.sepExists_elim fun oldBs => ?_
+                  refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                    ⌜oldBs.length = sz.bytes⌝ ∗
+                    ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗
+                      arm64DecodedAt pc (.stxr sz rel rs rn rt) ∗ stxrMemCredits lm sz ∗
+                      arm64StateOwnMonOpt useTpidr (some (ea0, sz.bytes)) s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+                      AtomSep.ptsTo ea0 .full oldBs ∗ AtomSep.exclFuel fuel) ∗
+                    (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ∀ₛ succeeded : Bool,
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
                         else
                           ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
-                            k (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
-                      AtomSep.ptsTo ea0 .full newBs)) (by simp only [↓reduceIte]; sep_perm)) ?_
-                  exact AtomSep.Entails.trans
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) (by sep_perm)) ?_
+                  refine AtomSep.pure_sepConj_elim_left fun hLenOld => ?_
+                  have hStep := arm64_step_stxr_ptsTo_eff_wp useTpidr lm (onExit := onExit) (pc := pc)
+                    (ea := ea0) (sz := sz) (rel := rel) (rs := rs) (rn := rn) (rt := rt) (s := s)
+                    (oldBs := oldBs) (newBs := newBs) (tr := tr) (fuel := fuel) rfl hSpAl hAl hLenOld hLenNew hWrite
+                  refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
+                  refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
+                  refine AtomSep.Entails.trans (AtomSep.Entails.refl (P :=
+                    (∃ₛ ok : Bool, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+                      let statusVal : BitVec 64 := if ok then 0#64 else 1#64
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs statusVal) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      (if ok then AtomSep.ptsTo ea0 .full newBs
+                       else ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsTo ea0 .full oldBs)) ∗
+                    (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ∀ₛ succeeded : Bool,
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))))) ?_
+                  simp only [AtomSep.sepExists_sepConj_left]
+                  refine AtomSep.sepExists_elim fun ok => AtomSep.sepExists_elim fun tr' => ?_
+                  have hFinish0 := stxr_post_finish_opt useTpidr lm cfg cc fs st rs lm1 pPre env s tr' ok (k none) totalShift
+                    (by dsimp only [totalShift, spInfo, ka, ti]; omega) hMatch hSp hTls hGpr
+                  have hLiftMon :
+                      (∃ₛ s'' : _root_.Arm64.State, ∃ₛ env'' : List Val, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
+                        L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+                          lm1 st.savedMap st.retState env'' tr'' s'' ∗ k none env'') ⊢
+                      (∃ₛ s'' : _root_.Arm64.State, ∃ₛ m'' : Option (BitVec 64 × Nat), ∃ₛ env'' : List Val,
+                        ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
+                        L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+                          lm1 st.savedMap st.retState m'' env'' tr'' s'' ∗ k m'' env'') :=
+                    AtomSep.sepExists_elim fun s'' => AtomSep.sepExists_elim fun env'' => AtomSep.sepExists_elim fun tr'' => by
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s'')
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ none)
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env'')
+                      refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ tr'')
+                      simp only [L1StepRelMon, L1StepRel, arm64L0MachineOpt]
+                      exact AtomSep.Entails.refl _
+                  have hFinish := AtomSep.Entails.trans hFinish0 hLiftMon
+                  cases ok
+                  · have hInst := AtomSep.sepForall_elim
+                      (fun succeeded : Bool =>
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) false
+                    refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 1#64) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ((∀ₛ succeeded : Bool,
+                          if succeeded then
+                            AtomSep.ptsTo ea0 .full newBs -∗
+                              k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                          else
+                            ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                              k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
+                        ⌜0 < fuel⌝ ∗ AtomSep.exclFuel (fuel - 1) ∗ AtomSep.ptsTo ea0 .full oldBs)) (by simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm)) ?_
+                    exact AtomSep.Entails.trans
+                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
+                                sepImp_elim3))))) hFinish
+                  · have hInst := AtomSep.sepForall_elim
+                      (fun succeeded : Bool =>
+                        if succeeded then
+                          AtomSep.ptsTo ea0 .full newBs -∗
+                            k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                        else
+                          ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                            k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) true
+                    refine AtomSep.Entails.trans (entails_of_eq (Q :=
+                      arm64StateOwnOpt useTpidr (arm64ApplyRegs ((AtomSep.MachineRegs.ofState s).writeReg .W32 rs 0#64) s) ∗
+                      (arm64L0MachineOpt useTpidr).leakRes lm tr' ∗
+                      PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
+                      retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
+                      ((∀ₛ succeeded : Bool,
+                          if succeeded then
+                            AtomSep.ptsTo ea0 .full newBs -∗
+                              k none (.int .w64 0#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool true :: (pPre ++ env))
+                          else
+                            ⌜0 < fuel⌝ -∗ AtomSep.exclFuel (fuel - 1) -∗ AtomSep.ptsTo ea0 .full oldBs -∗
+                              k none (.int .w64 1#64 :: .int .w64 1#64 :: .int .w64 0#64 :: .bool false :: (pPre ++ env))) ∗
+                        AtomSep.ptsTo ea0 .full newBs)) (by simp only [↓reduceIte]; sep_perm)) ?_
+                    exact AtomSep.Entails.trans
+                      (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                        (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                          (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
+                                (AtomSep.sepImp_elim (AtomSep.Entails.refl _))))))) hFinish
+              · have hFalse : wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops env k ⊢ ⌜False⌝ := by
+                  rw [hOps]
+                  dsimp only [expected]
+                  rw [arm64_wpOpsM_append]
+                  rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ hPrefPres]
+                  rw [arm64_wpOps_append, arm64_wpOps_append, arm64_wpOps_append, arm64_wpOps_append]
+                  refine AtomSep.Entails.trans (wpOps_lookupRegOps lm envCtx cfg fs.ab onExit st.locMap rn bOps kb bVar env s hMatch hB _) ?_
+                  refine AtomSep.sepExists_elim fun p1 => AtomSep.pure_sepConj_elim_left fun ⟨hL1, hV1⟩ => ?_
+                  refine AtomSep.Entails.trans (wpOps_baseSpOps lm envCtx cfg fs.ab onExit rn bVar (p1 ++ env) s hV1 _) ?_
+                  refine AtomSep.sepExists_elim fun p2 => AtomSep.pure_sepConj_elim_left fun ⟨hL2, hV2, _⟩ => ?_
+                  refine AtomSep.Entails.trans (wpOps_natAlignAssertOps lm envCtx cfg fs.ab onExit spInfo.2.2 sz
+                    (p2 ++ (p1 ++ env)) ea0 hV2 _) ?_
+                  refine AtomSep.sepExists_elim fun p3 => AtomSep.pure_sepConj_elim_left fun ⟨hL3, _⟩ => ?_
+                  have hL3' : p3.length = ka := by cases sz <;> exact hL3
+                  have hMatch3 : @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc
+                      (LocMap.shift st.locMap (kb + spInfo.2.1 + ka)) (p3 ++ (p2 ++ (p1 ++ env))) s := by
+                    letI : DecidableEq Arm64Loc := arm64LocDecEq
+                    have hAssoc : p3 ++ (p2 ++ (p1 ++ env)) = (p3 ++ p2 ++ p1) ++ env := by simp [List.append_assoc]
+                    have hLen3 : (p3 ++ p2 ++ p1).length = kb + spInfo.2.1 + ka := by
+                      simp only [List.length_append, hL1, hL2, hL3', spInfo]; omega
+                    rw [hAssoc, ← hLen3]; exact LocMap.envMatches_shift hMatch
+                  refine AtomSep.Entails.trans (wpOps_lookupRegOps lm envCtx cfg fs.ab onExit _ rt vOps kv vVar
+                    (p3 ++ (p2 ++ (p1 ++ env))) s hMatch3 hV _) ?_
+                  refine AtomSep.sepExists_elim fun p4 => AtomSep.pure_sepConj_elim_left fun ⟨hL4, hV4⟩ => ?_
+                  have hEa4 : envGet (p4 ++ (p3 ++ (p2 ++ (p1 ++ env)))) (spInfo.2.2 + ka + kv) = .int .w64 ea0 := by
+                    have hEa3 : envGet (p3 ++ (p2 ++ (p1 ++ env))) (spInfo.2.2 + ka) = .int .w64 ea0 := by
+                      rw [← hL3', envGet_append_shift]; exact hV2
+                    rw [← hL4, envGet_append_shift]; exact hEa3
+                  refine AtomSep.Entails.trans (wpOps_strTruncInfo lm envCtx cfg fs.ab onExit sz (spInfo.2.2 + ka) vVar kv
+                    (p4 ++ (p3 ++ (p2 ++ (p1 ++ env)))) ea0 ((AtomSep.MachineRegs.ofState s).readReg64 rt) hEa4 hV4 _) ?_
+                  refine AtomSep.sepExists_elim fun p5 => AtomSep.pure_sepConj_elim_left fun ⟨_, _, hEa5⟩ => ?_
+                  dsimp only [wpOpsM, wpOpM]
+                  exact AtomSep.pure_sepConj_elim_left (fun h => by
+                    rw [hEa5] at h
+                    exact False.elim (hMon (by cases sz <;> exact h)))
+                refine AtomSep.Entails.trans
+                  (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                     (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                         (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                           (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.Entails.trans (AtomSep.sepConj_mono hInst (AtomSep.Entails.refl _))
-                              (AtomSep.sepImp_elim (AtomSep.Entails.refl _))))))) hFinish
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hFalse))))))) ?_
+                refine AtomSep.Entails.trans (entails_of_eq (Q := ⌜False⌝ ∗ _) (by sep_perm)) ?_
+                exact AtomSep.pure_sepConj_elim_left False.elim
   | _ => simp [checkArm64StxrInsn] at hChk
 
-/-- Zero-assumption `Arm64InsnSimOk` soundness of `checkArm64StxrInsn` directly on
+/-- Zero-assumption monitor-tracked `Arm64InsnSimOkMon` soundness of `checkArm64StxrInsn` directly on
     `AtomSep.Effects.WpAtEff` in `LeakModel.erased` (`[IsErasedLeakModel lm]`), proved from
-    `AtomSep.ReachesEff.step_stxr_uninit_eff` and `AtomSep.ReachesEff.step_stxr_ptsTo_eff` for
-    both 32-bit and 64-bit `STXR`/`STLXR` (`0 sorry`, `0 bv_decide`). -/
+    `AtomSep.ReachesEff.step_stxr_uninit_eff` and `AtomSep.ReachesEff.step_stxr_ptsTo_eff`
+    (`mon : true → false`, `0 sorry`, `0 bv_decide`). -/
 public theorem checkArm64StxrInsn_eff_sound
     (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkArm64StxrInsn lm cc insn st ops = some st') :
-    Arm64InsnSimOk lm ctx cc pc (pc + 4#64) insn st st' ops :=
+    Arm64InsnSimOkMon lm ctx cc pc (pc + 4#64) insn st st' ops :=
   checkArm64StxrInsn_eff_soundOpt true lm ctx cc pc insn st st' ops hChk
 
 
@@ -7375,7 +8355,9 @@ private theorem execInstPure_cas_dit (sz : MemWidth) (acq rel : Bool) (rs rn rt 
     · rfl
     · split
       · rfl
-      · cases sz <;> dsimp only <;> split <;> cases rs <;> rfl
+      · split
+        · rfl
+        · cases sz <;> dsimp only <;> split <;> cases rs <;> rfl
 
 private theorem execInstPure_atomicRmw_dit (op : AtomicOp) (sz : MemWidth) (acq rel : Bool)
     (rs rn rt : Reg) (u : _root_.Arm64.State) :
@@ -7387,13 +8369,16 @@ private theorem execInstPure_atomicRmw_dit (op : AtomicOp) (sz : MemWidth) (acq 
     · rfl
     · split
       · rfl
-      · cases sz <;> cases rt <;> rfl
+      · split
+        · rfl
+        · cases sz <;> cases rt <;> rfl
 
 private theorem checkCasInsn_sound
     (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg)
     (st st' : Arm64StepState) (ops : List Op)
-    (hChk : checkCasInsn lm cc sz acq rel rs rn rt st ops = some st') :
+    (hChk : checkCasInsn lm cc sz acq rel rs rn rt st ops = some st')
+    (hlse : ctx ⊢ AtomSep.cpuLse) :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.cas sz acq rel rs rn rt) st st' ops := by
   cases lm with
   | traced => simp [checkCasInsn] at hChk
@@ -7429,8 +8414,9 @@ private theorem checkCasInsn_sound
               rcases hGpr : checkGprWriteUpdate cc st rs (LocMap.shift st.locMap totalShift) 0 with _ | lm1
               · rw [hGpr] at hChk; cases hChk
               · rw [hGpr] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
-                refine arm64_insnSimOk_intro_opt useTpidr .erased ctx cc pc (pc + 4#64) (.cas sz acq rel rs rn rt) st _ ops
+                refine arm64_insnSimOk_intro_cpu_opt useTpidr (mon := none) .erased ctx cc pc (pc + 4#64) (.cas sz acq rel rs rn rt) st _ ops AtomSep.cpuLse hlse
                   fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
+                dsimp only [arm64StateOwnMonOpt]
                 let ea0 := (AtomSep.MachineRegs.ofState s).readReg64 rn
                 let rsVal := (AtomSep.MachineRegs.ofState s).readReg64 rs
                 let rtVal := (AtomSep.MachineRegs.ofState s).readReg64 rt
@@ -7520,7 +8506,8 @@ private theorem checkCasInsn_sound
                         (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                           (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                             (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                              (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPrep))))))) ?_
+                              (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                                (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPrep)))))))) ?_
                 simp only [AtomSep.sepExists_sepConj_right]
                 refine AtomSep.sepExists_elim fun pPre => AtomSep.sepExists_elim fun bs => ?_
                 let rawVal := AtomSep.decodeMemSizedPure sz false bs 0
@@ -7533,7 +8520,7 @@ private theorem checkCasInsn_sound
                     AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
                     sz.isAligned ea0 = true⌝ ∗ ⌜bs.length = sz.bytes⌝ ∗
                   ((arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗
-                    arm64DecodedAt pc (.cas sz acq rel rs rn rt) ∗
+                    arm64DecodedAt pc (.cas sz acq rel rs rn rt) ∗ AtomSep.cpuLse ∗
                     arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes .erased tr ∗ AtomSep.ptsTo ea0 .full bs) ∗
                     (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                       retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -7603,7 +8590,7 @@ private theorem checkCasInsn_sound
                       (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.1.symm)
                         (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.2.symm)
                           (AtomSep.Entails.refl _))))) ?_
-                exact arm64_step_post_intro_opt useTpidr .erased cfg cc fs { st with locMap := lm1 }
+                exact arm64_step_post_intro_opt useTpidr (mon := none) .erased cfg cc fs { st with locMap := lm1 }
                   s' env' tr k hGprRes.1 (by rw [hGprRes.2.1, hSp]) (by rw [hGprRes.2.2.1, hTls])
 
 private theorem wpOps_clrNotOps
@@ -7644,7 +8631,8 @@ private theorem checkAtomicRmwInsn_sound
     (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (op : AtomicOp) (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg)
     (st st' : Arm64StepState) (ops : List Op)
-    (hChk : checkAtomicRmwInsn lm cc op sz acq rel rs rn rt st ops = some st') :
+    (hChk : checkAtomicRmwInsn lm cc op sz acq rel rs rn rt st ops = some st')
+    (hlse : ctx ⊢ AtomSep.cpuLse) :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.atomicRmw op sz acq rel rs rn rt) st st' ops := by
   cases lm with
   | traced => simp [checkAtomicRmwInsn] at hChk
@@ -7679,8 +8667,9 @@ private theorem checkAtomicRmwInsn_sound
             rcases hGpr : checkGprWriteUpdate cc st rt (LocMap.shift st.locMap totalShift) 0 with _ | lm1
             · rw [hGpr] at hChk; cases hChk
             · rw [hGpr] at hChk; simp only [Option.some.injEq] at hChk; subst hChk
-              refine arm64_insnSimOk_intro_opt useTpidr .erased ctx cc pc (pc + 4#64) (.atomicRmw op sz acq rel rs rn rt) st _ ops
+              refine arm64_insnSimOk_intro_cpu_opt useTpidr (mon := none) .erased ctx cc pc (pc + 4#64) (.atomicRmw op sz acq rel rs rn rt) st _ ops AtomSep.cpuLse hlse
                 fun envCtx cfg onExit fs env tr s k hMatch hSp hTls => ?_
+              dsimp only [arm64StateOwnMonOpt]
               let ea0 := (AtomSep.MachineRegs.ofState s).readReg64 rn
               let rsVal := (AtomSep.MachineRegs.ofState s).readReg64 rs
               have hPrep :
@@ -7748,7 +8737,8 @@ private theorem checkAtomicRmwInsn_sound
                       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                         (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
                           (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
-                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPrep))))))) ?_
+                            (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
+                              (AtomSep.sepConj_mono (AtomSep.Entails.refl _) hPrep)))))))) ?_
               simp only [AtomSep.sepExists_sepConj_right]
               refine AtomSep.sepExists_elim fun pPre => AtomSep.sepExists_elim fun bs => ?_
               let rawVal := AtomSep.decodeMemSizedPure sz false bs 0
@@ -7758,7 +8748,7 @@ private theorem checkAtomicRmwInsn_sound
                   AtomSep.checkRegSPAlignedPure (AtomSep.MachineRegs.ofState s) rn = true ∧
                   sz.isAligned ea0 = true⌝ ∗ ⌜bs.length = sz.bytes⌝ ∗
                 ((arm64ModeCtx .erased ∗ (arm64L0MachineOpt useTpidr).ditCtx .erased ∗
-                  arm64DecodedAt pc (.atomicRmw op sz acq rel rs rn rt) ∗
+                  arm64DecodedAt pc (.atomicRmw op sz acq rel rs rn rt) ∗ AtomSep.cpuLse ∗
                   arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes .erased tr ∗ AtomSep.ptsTo ea0 .full bs) ∗
                   (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                     retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
@@ -7828,32 +8818,62 @@ private theorem checkAtomicRmwInsn_sound
                     (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.1.symm)
                       (AtomSep.sepConj_mono (entails_of_eq hGprRes.2.2.2.2.symm)
                         (AtomSep.Entails.refl _))))) ?_
-              exact arm64_step_post_intro_opt useTpidr .erased cfg cc fs { st with locMap := lm1 }
+              exact arm64_step_post_intro_opt useTpidr (mon := none) .erased cfg cc fs { st with locMap := lm1 }
                 s' env' tr k hGprRes.1 (by rw [hGprRes.2.1, hSp]) (by rw [hGprRes.2.2.1, hTls])
 private theorem checkLdxrInsn_sound
     (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (sz : MemWidth) (acq : Bool) (rn rt : Reg)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkLdxrInsn cc sz acq rn rt st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldxr sz acq rn rt) st st' ops :=
-  checkLoadAtmInsn_sound useTpidr lm ctx cc pc (.ldxr sz acq rn rt) sz acq rn rt st st' ops
-    (fun _ => rfl) (by intro h; cases h) rfl
-    (fun ea u _ hAl hSpU hEaU hUntag hCanSz => by
-      change (if !checkRegSPAligned u rn then []
-        else let ea' := u.untagDataAddr (u.readReg64 rn)
-          if sz.isAligned ea' && u.mem.canRead ea' sz.bytes then [AsmCore.Effect.memRead ea' sz.bytes] else []) =
-        [AsmCore.Effect.memRead ea sz.bytes]
-      simp only [hSpU, hEaU, hUntag, hAl, hCanSz,
-        Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte])
-    hChk
+    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldxr sz acq rn rt) st st' ops := by
+  intro envCtx cfg fs onExit env tr s k
+  have hMon := checkLdxrInsn_soundMonOpt useTpidr lm ctx cc pc sz acq rn rt st st' ops hChk
+    envCtx cfg fs onExit none env tr s (fun _ env' => k env')
+  have hWpEq : wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k =
+      wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit none ops env (fun _ env' => k env') := by
+    dsimp only [checkLdxrInsn] at hChk
+    rcases hB : lookupRegOps st.locMap rn with _ | ⟨bOps, kb, bVar⟩
+    · rw [hB] at hChk; cases hChk
+    · rw [hB] at hChk; dsimp only at hChk
+      let spInfo := baseSpOps rn bVar
+      let alOps := natAlignAssertOps spInfo.2.2 sz
+      let ka := natAlignAssertPushed sz
+      let bVar2 := spInfo.2.2 + ka
+      let ord : AtomOrd := if acq then .acquire else .relaxed
+      let extOps := loadExtOps (ldxrRegWidth sz) sz false
+      let expected := bOps ++ spInfo.1 ++ alOps ++ [.loadExcl (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
+      cases hEq : arm64OpsEq ops expected
+      · rw [hEq] at hChk; simp at hChk
+      · have hOps : ops = expected := by simpa using hEq
+        rw [hOps]; dsimp only [expected]
+        rw [arm64_wpOpsM_append, arm64_wpOpsM_append, arm64_wpOpsM_append, arm64_wpOpsM_append]
+        rw [arm64_wpOps_append, arm64_wpOps_append, arm64_wpOps_append, arm64_wpOps_append]
+        rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (lookupRegOps_preservesMon hB)]
+        congr 1; funext e1
+        rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (baseSpOps_preservesMon rn bVar)]
+        congr 1; funext e2
+        rw [arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (natAlignAssertOps_preservesMon spInfo.2.2 sz)]
+        congr 1; funext e3
+        dsimp only [wpOpsM, wpOpM, wpOps, wpOp]
+        have hExtEq : ∀ bs,
+            wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit
+              (some ((envGet e3 bVar2).as64, (arm64MemWidthToMemW sz).bytes))
+              extOps (Val.decodeLE (arm64MemWidthToMemW sz) bs :: e3) (fun _ env' => k env') =
+            wpOps arm64V4Arch lm envCtx cfg fs.ab onExit extOps (Val.decodeLE (arm64MemWidthToMemW sz) bs :: e3) k :=
+          fun bs => arm64_wpOpsM_eq_wpOps_of_preservesMon _ _ _ _ _ _ _ _ _ (loadExtOps_preservesMon (ldxrRegWidth sz) sz false)
+        simp only [hExtEq]
+  rw [hWpEq]
+  exact AtomSep.Entails.trans hMon
+    (wpAtEffAt_post_forget_l1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc
+      { fs with spOffset := st'.spOffset } st'.locMap st'.savedMap st'.retState)
 
 private theorem checkLdarInsn_sound
-    (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (sz : MemWidth) (rn rt : Reg)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkLdarInsn cc sz rn rt st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.ldarStlr sz true rn rt) st st' ops :=
-  checkLoadAtmInsn_sound useTpidr lm ctx cc pc (.ldarStlr sz true rn rt) sz true rn rt st st' ops
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) (.ldarStlr sz true rn rt) st st' ops :=
+  checkLoadAtmInsn_sound useTpidr lm ctx cc pc (.ldarStlr sz true rn rt) sz rn rt st st' ops
     (fun u => by cases sz <;> rfl) (by intro h; cases h) rfl
     (fun ea u _ hAl hSpU hEaU hUntag hCanSz => by
       change (if !checkRegSPAligned u rn then []
@@ -7863,14 +8883,15 @@ private theorem checkLdarInsn_sound
         [AsmCore.Effect.memRead ea sz.bytes]
       simp only [hSpU, hEaU, hUntag, hAl, hCanSz,
         Bool.not_true, Bool.false_eq_true, ↓reduceIte])
+    (by intro _; simp [arm64InsnPreservesExcl])
     hChk
 
 private theorem checkAdrInsn_sound
-    (useTpidr : Bool) (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (useTpidr : Bool) {mon : Option (BitVec 64 × Nat)} (lm : LeakModel) (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (page : Bool) (rd : Reg) (offset : BitVec 64)
     (st st' : Arm64StepState) (ops : List Op)
     (hChk : checkAdrInsn cc pc page rd offset st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) (.adr page rd offset) st st' ops := by
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) (.adr page rd offset) st st' ops := by
   let target : BitVec 64 := (if page then pc &&& 0xfffffffffffff000#64 else pc) + offset
   have hEvalStep : ∀ (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
       (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
@@ -7885,14 +8906,14 @@ private theorem checkAdrInsn_sound
         ∃ₛ pushed : List Val, ⌜pushed.length = nShift ∧ envGet (pushed ++ env) valVar = .int .w64 target⌝ ∗
           k (pushed ++ env)) →
       (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.adr page rd offset) ∗
-        arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+        arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
         PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
         retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
         wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env k) ⊢
       (arm64L0MachineOpt useTpidr).wpAtEffAt onExit pc (pc + 4#64)
         (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
-          L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
-            lm1 st.savedMap st.retState env' tr' s' ∗ k env') := by
+          L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+            lm1 st.savedMap st.retState mon env' tr' s' ∗ k env') := by
     intro envCtx cfg onExit fs env tr s k lm1 nShift valVar hGpr hMatch hSp hTls hOpsWp
     refine AtomSep.Entails.trans
       (AtomSep.sepConj_mono (AtomSep.Entails.refl _)
@@ -7907,13 +8928,13 @@ private theorem checkAdrInsn_sound
     refine AtomSep.Entails.trans (by
       have hEq :
           (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.adr page rd offset) ∗
-            arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
+            arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗
             (⌜pushed.length = nShift ∧ envGet (pushed ++ env) valVar = .int .w64 target⌝ ∗ k (pushed ++ env))) =
           (⌜pushed.length = nShift ∧ envGet (pushed ++ env) valVar = .int .w64 target⌝ ∗
             ((arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc (.adr page rd offset) ∗
-              arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
+              arm64StateOwnMonOpt useTpidr mon s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ∗
               (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
                 retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k (pushed ++ env)))) := by sep_perm
       rw [hEq]; exact AtomSep.Entails.refl _) ?_
@@ -7921,8 +8942,9 @@ private theorem checkAdrInsn_sound
     let rb' := (AtomSep.MachineRegs.ofState s).writeReg .W64 rd target
     have hEval : AtomSep.evalPureInstr? pc (.adr page rd offset) (AtomSep.MachineRegs.ofState s) =
         some (pc + 4#64, rb') := rfl
-    have hStep := arm64_step_pure_wp_opt useTpidr lm (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
+    have hStep := arm64_step_pure_wp_mon_opt useTpidr lm mon (onExit := onExit) (pc := pc) (nextPc := pc + 4#64)
       (insn := .adr page rd offset) (s := s) (rb' := rb') (tr := tr) hEval rfl (fun _ => by cases page <;> rfl)
+      (by intro _ _ h; cases h)
     refine AtomSep.Entails.trans ((arm64L0MachineOpt useTpidr).wpAtEffAt_frame _ hStep) ?_
     refine (arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_
     have hMatchShift : @LocMap.EnvMatches _root_.Arm64.State Arm64Loc arm64LocDecEq Arm64Loc.readLoc
@@ -7934,17 +8956,17 @@ private theorem checkAdrInsn_sound
     dsimp only at hGprRes
     let s' := arm64ApplyRegs rb' s
     have hFinish :
-        ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
+        ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
           (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k (pushed ++ env))) ⊢
-        (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
+        (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
           PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s' ∗
           retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s' ∗ k (pushed ++ env)) := by
       have hEq :
-          ((arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
+          ((arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc])) ∗
             (PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
               retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k (pushed ++ env))) =
-          (arm64StateOwnOpt useTpidr s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
+          (arm64StateOwnMonOpt useTpidr mon s' ∗ (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc]) ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) { fs with spOffset := st.spOffset } st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc { fs with spOffset := st.spOffset } st.retState s ∗ k (pushed ++ env)) := by sep_perm
       rw [hEq]
@@ -8000,23 +9022,37 @@ private theorem checkAdrInsn_sound
 
 public section
 
-/-- Parameterized master soundness theorem for `checkArm64MemInsn` over
-    `arm64L0MachineOpt useTpidr` in `LeakModel.erased` (`[IsErasedLeakModel lm]`), covering memory,
-    stack-frame, atomic (`LDXR*`/`LDAXR*`, `LDAR*`/`STLR*`, `STXR*`/`STLXR*`, `CAS*`,
-    `SWP*`/`LD<op>*`), and PC-relative instructions (`0 sorry`, `0 bv_decide`). -/
-public theorem checkArm64MemInsn_soundOpt
-    (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+/-- Fixed-monitor soundness theorem for `checkArm64MemInsn` in `LeakModel.erased`
+    (`[IsErasedLeakModel lm]`), excluding `LDXR` (which arms the monitor via
+    `checkLdxrInsn_soundMonOpt`) and LSE `CAS`/`atomicRmw` when `mon = true`. -/
+public theorem checkArm64MemInsn_soundAtMonOpt
+    (useTpidr : Bool) (mon : Option (BitVec 64 × Nat)) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
-    (hChk : checkArm64MemInsn lm cc pc insn st ops = some st') :
-    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
+    (hChk : checkArm64MemInsn lm cc pc insn st ops = some st')
+    (hNoLdxr : ∀ sz acq rn rt, insn ≠ .ldxr sz acq rn rt)
+    (hNoLse : mon.isSome = true →
+      (∀ sz rt addr, insn ≠ .str sz rt addr) ∧
+      (∀ w rt1 rt2 addr, insn ≠ .stp w rt1 rt2 addr) ∧
+      (∀ sz rn rt, insn ≠ .ldarStlr sz false rn rt) ∧
+      (∀ sz acq rel rs rn rt, insn ≠ .cas sz acq rel rs rn rt) ∧
+      (∀ op sz acq rel rs rn rt, insn ≠ .atomicRmw op sz acq rel rs rn rt))
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by intro h; cases h) :
+    Arm64InsnSimOkAtMonOpt useTpidr lm mon ctx cc pc (pc + 4#64) insn st st' ops := by
   cases insn with
   | ldr w sz signed rt addr => exact checkLdrInsn_sound useTpidr lm ctx cc pc w sz signed rt addr st st' ops hChk
-  | str sz rt addr => exact checkStrInsn_sound useTpidr lm ctx cc pc sz rt addr st st' ops hChk
+  | str sz rt addr =>
+      cases mon with
+      | none => exact checkStrInsn_sound useTpidr lm ctx cc pc sz rt addr st st' ops hChk
+      | some _ => exact False.elim ((hNoLse rfl).1 sz rt addr rfl)
   | ldp w signed rt1 rt2 addr => exact checkLdp32Insn_sound useTpidr lm ctx cc pc w signed rt1 rt2 addr st st' ops hChk
   | stp w rt1 rt2 addr =>
-      cases w with
-      | W32 => exact checkStp32Insn_sound useTpidr lm ctx cc pc rt1 rt2 addr st st' ops hChk
-      | W64 => simp [checkArm64MemInsn] at hChk
+      cases mon with
+      | none =>
+          cases w with
+          | W32 => exact checkStp32Insn_sound useTpidr lm ctx cc pc rt1 rt2 addr st st' ops hChk
+          | W64 => simp [checkArm64MemInsn] at hChk
+      | some _ => exact False.elim ((hNoLse rfl).2.1 w rt1 rt2 addr rfl)
   | addSubImm w op rd rn imm12 shift12 =>
       cases w with
       | W32 => simp [checkArm64MemInsn] at hChk
@@ -8027,19 +9063,46 @@ public theorem checkArm64MemInsn_soundOpt
               cases rn with
               | gpr _ | xzr => simp [checkArm64MemInsn] at hChk
               | sp => exact checkSpAdjustInsn_sound useTpidr lm ctx cc pc op imm12 shift12 st st' ops hChk
-  | ldxr sz acq rn rt => exact checkLdxrInsn_sound useTpidr lm ctx cc pc sz acq rn rt st st' ops hChk
+  | ldxr sz acq rn rt => exact False.elim (hNoLdxr sz acq rn rt rfl)
   | ldarStlr sz isLoad rn rt =>
       cases isLoad with
       | true => exact checkLdarInsn_sound useTpidr lm ctx cc pc sz rn rt st st' ops hChk
-      | false => exact checkStlrInsn_sound useTpidr lm ctx cc pc sz rn rt st st' ops hChk
-  | stxr sz rel rs rn rt =>
-      exact checkArm64StxrInsn_eff_soundOpt useTpidr lm ctx cc pc (.stxr sz rel rs rn rt) st st' ops hChk
+      | false =>
+          cases mon with
+          | none => exact checkStlrInsn_sound useTpidr lm ctx cc pc sz rn rt st st' ops hChk
+          | some _ => exact False.elim ((hNoLse rfl).2.2.1 sz rn rt rfl)
   | cas sz acq rel rs rn rt =>
-      exact checkCasInsn_sound useTpidr lm ctx cc pc sz acq rel rs rn rt st st' ops hChk
+      cases mon with
+      | none =>
+          exact checkCasInsn_sound useTpidr lm ctx cc pc sz acq rel rs rn rt st st' ops hChk
+            (by rw [AtomSep.cpuLse_eq]; exact hcpu rfl)
+      | some _ => exact False.elim ((hNoLse rfl).2.2.2.1 sz acq rel rs rn rt rfl)
   | atomicRmw op sz acq rel rs rn rt =>
-      exact checkAtomicRmwInsn_sound useTpidr lm ctx cc pc op sz acq rel rs rn rt st st' ops hChk
+      cases mon with
+      | none =>
+          exact checkAtomicRmwInsn_sound useTpidr lm ctx cc pc op sz acq rel rs rn rt st st' ops hChk
+            (by rw [AtomSep.cpuLse_eq]; exact hcpu rfl)
+      | some _ => exact False.elim ((hNoLse rfl).2.2.2.2 op sz acq rel rs rn rt rfl)
   | adr page rd offset => exact checkAdrInsn_sound useTpidr lm ctx cc pc page rd offset st st' ops hChk
   | _ => simp [checkArm64MemInsn] at hChk
+
+/-- Parameterized master soundness theorem for `checkArm64MemInsn` over
+    `arm64L0MachineOpt useTpidr` in `LeakModel.erased` (`[IsErasedLeakModel lm]`), covering memory,
+    stack-frame, atomic (`LDXR*`/`LDAXR*`, `LDAR*`/`STLR*`, `CAS*`, `SWP*`/`LD<op>*`), and
+    PC-relative instructions (`STXR*`/`STLXR*` require monitor-tracked `checkArm64StxrInsn_eff_soundOpt`;
+    `0 sorry`, `0 bv_decide`). -/
+public theorem checkArm64MemInsn_soundOpt
+    (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
+    (hChk : checkArm64MemInsn lm cc pc insn st ops = some st')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by intro h; cases h) :
+    Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
+  cases insn with
+  | ldxr sz acq rn rt => exact checkLdxrInsn_sound useTpidr lm ctx cc pc sz acq rn rt st st' ops hChk
+  | _ =>
+      exact checkArm64MemInsn_soundAtMonOpt useTpidr none lm ctx cc pc _ st st' ops hChk
+        (by intro _ _ _ _ h; cases h) (fun h => by cases h) hcpu
 
 /-- Master soundness theorem for `checkArm64MemInsn`: every accepted memory, stack-frame,
     load-exclusive, or PC-relative AArch64 instruction simulates its L1 `ops` sequence in
@@ -8047,9 +9110,11 @@ public theorem checkArm64MemInsn_soundOpt
 public theorem checkArm64MemInsn_sound
     (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
-    (hChk : checkArm64MemInsn lm cc pc insn st ops = some st') :
+    (hChk : checkArm64MemInsn lm cc pc insn st ops = some st')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by intro h; cases h) :
     Arm64InsnSimOk lm ctx cc pc (pc + 4#64) insn st st' ops :=
-  checkArm64MemInsn_soundOpt true lm ctx cc pc insn st st' ops hChk
+  checkArm64MemInsn_soundOpt true lm ctx cc pc insn st st' ops hChk hcpu
 
 end
 
@@ -8376,7 +9441,7 @@ private theorem arm64_adrpAdd_pair_wp
         (AtomSep.sepConj_mono (entails_of_eq hPmEq)
           (AtomSep.sepConj_mono (entails_of_eq hRetEq) (AtomSep.Entails.refl _))))
   refine AtomSep.Entails.trans hFinish ?_
-  exact arm64_step_post_intro_opt useTpidr lm cfg cc fs { st with locMap := lm' } s2 (pushed ++ env)
+  exact arm64_step_post_intro_opt useTpidr (mon := none) lm cfg cc fs { st with locMap := lm' } s2 (pushed ++ env)
     ((tr ++ [.pc pc]) ++ [.pc (pc + 4#64)]) k
     (hS2Eq.symm ▸ hGpr2Res.1)
     (by rw [hS2Eq]; exact hGpr2Res.2.1.trans hSp1)
@@ -8989,7 +10054,8 @@ private theorem stxrOps_noOnExit
 public section
 
 /-- Direct concrete `AtomSep.Reaches` soundness of `checkArm64StxrInsn` (`.erased` mode, zero
-    hooks) across all 4 `MemWidth`s (`.B8`, `.H16`, `.W32`, `.X64`) (`0 sorry`, `0 bv_decide`). -/
+    hooks, monitor-tracked `mon : true → false`) across all 4 `MemWidth`s (`.B8`, `.H16`, `.W32`,
+    `.X64`) (`0 sorry`, `0 bv_decide`). -/
 public theorem checkArm64StxrInsn_reaches_sound
     (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
@@ -8998,32 +10064,55 @@ public theorem checkArm64StxrInsn_reaches_sound
       (fs : FrameState Arm64Loc)
       (onExit : AsmCore.Process.ProcessOutcome → Prop)
       (onExitEff : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
-      (env : List Val) (s : _root_.Arm64.State) (k : List Val → AtomSep.SepProp),
+      (mon : Option (BitVec 64 × Nat)) (env : List Val) (s : _root_.Arm64.State)
+      (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp),
       AtomSep.Reaches onExit pc
         (arm64DecodedAt pc insn ∗
-          L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
-            st.locMap st.savedMap st.retState env [] s ∗
-          wpOps arm64V4Arch .erased envCtx cfg fs.ab onExitEff ops env k)
+          L1StepRelMon arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
+            st.locMap st.savedMap st.retState mon env [] s ∗
+          wpOpsM arm64V4Arch .erased envCtx cfg fs.ab onExitEff mon ops env k)
         (fun pc' => ⌜pc' = pc + 4#64⌝ ∗
-          ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
-          L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st'.spOffset }
-            st'.locMap st'.savedMap st'.retState env' [] s' ∗ k env') := by
-  intro envCtx cfg fs onExit onExitEff env s k
+          ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ mon' : Option (BitVec 64 × Nat),
+          L1StepRelMon arm64L0Machine .erased cfg cc { fs with spOffset := st'.spOffset }
+            st'.locMap st'.savedMap st'.retState mon' env' [] s' ∗ k mon' env') := by
+  intro envCtx cfg fs onExit onExitEff mon env s k
   rw [AtomSep.reaches_iff_reachesEff_erased, AtomSep.Effects.reachesEff_iff_wpAtEff]
   have hNo := stxrOps_noOnExit cc insn st st' ops hChk
-  rw [wpOps_onExit_eq .erased envCtx cfg fs.ab onExitEff (fun out _ => onExit out) ops hNo]
+  have hOnExitAux : ∀ (os : List Op) (m : Option (BitVec 64 × Nat)) (e : List Val), os.all opNoOnExit = true →
+      wpOpsM arm64V4Arch .erased envCtx cfg fs.ab onExitEff m os e k =
+      wpOpsM arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) m os e k := by
+    intro os
+    induction os with
+    | nil => intro _ _ _; rfl
+    | cons op rest ih =>
+        intro m e hAll
+        simp only [List.all_cons, Bool.and_eq_true] at hAll
+        dsimp only [wpOpsM]
+        cases op with
+        | pure _ _ | undef _ | assert _ | load _ _ | loadAtm _ _ _ | loadExcl _ _ _
+        | store _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _
+        | storeExcl _ _ _ _ | isaRaw _ _ =>
+            dsimp only [wpOpM, wpOp]
+            have hIh : ∀ m' e',
+                wpOpsM arm64V4Arch .erased envCtx cfg fs.ab onExitEff m' rest e' k =
+                wpOpsM arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) m' rest e' k :=
+              fun m' e' => ih m' e' hAll.2
+            simp only [hIh]
+        | call _ _ _ | callInd _ _ _ | syscall _ _ =>
+            simp [opNoOnExit] at hAll
+  rw [hOnExitAux ops mon env hNo]
   have hEff := checkArm64StxrInsn_eff_sound .erased AtomSep.emp cc pc insn st st' ops hChk
-    envCtx cfg fs (fun out _ => onExit out) env [] s k
+    envCtx cfg fs (fun out _ => onExit out) mon env [] s k
   have hPre :
       (AtomSep.effErased ∗ arm64DecodedAt pc insn ∗
-        L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
-          st.locMap st.savedMap st.retState env [] s ∗
-        wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops env k) ⊢
+        L1StepRelMon arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
+          st.locMap st.savedMap st.retState mon env [] s ∗
+        wpOpsM arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) mon ops env k) ⊢
       (l1Ctx arm64L0Machine .erased AtomSep.emp ∗
         arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
-        L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
-          st.locMap st.savedMap st.retState env [] s ∗
-        wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops env k) := by
+        L1StepRelMon arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
+          st.locMap st.savedMap st.retState mon env [] s ∗
+        wpOpsM arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) mon ops env k) := by
     have hL1 : AtomSep.emp ⊢ l1Ctx arm64L0Machine .erased AtomSep.emp := by
       dsimp only [l1Ctx, arm64L0Machine_ditCtx_erased]
       change AtomSep.emp ⊢ (AtomSep.pers AtomSep.emp ∗ AtomSep.emp)
@@ -9036,21 +10125,23 @@ public theorem checkArm64StxrInsn_reaches_sound
     sep_perm
   refine AtomSep.Entails.trans hPre (AtomSep.Entails.trans hEff (AtomSep.Effects.wpAtEff_mono fun pc' => ?_))
   refine AtomSep.sepConj_mono (AtomSep.Entails.refl _) ?_
-  refine AtomSep.sepExists_elim fun s' => AtomSep.sepExists_elim fun env' => AtomSep.sepExists_elim fun tr' => ?_
+  refine AtomSep.sepExists_elim fun s' => AtomSep.sepExists_elim fun mon' =>
+    AtomSep.sepExists_elim fun env' => AtomSep.sepExists_elim fun tr' => ?_
   refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s')
   refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ mon')
   exact AtomSep.Entails.refl _
 
-/-- Full `Arm64InsnSimOk` soundness of `checkArm64StxrInsn` covering BOTH the `ptsToUninit` and
-    initialized `ptsTo .full oldBs` disjuncts of `Op.storeExcl` for both 32-bit and 64-bit
-    `STXR`/`STLXR` (hook-compatible wrapper delegating to `checkArm64StxrInsn_eff_sound`). -/
+/-- Full monitor-tracked `Arm64InsnSimOkMon` soundness of `checkArm64StxrInsn` covering BOTH the
+    `ptsToUninit` and initialized `ptsTo .full oldBs` disjuncts of `Op.storeExcl` for both 32-bit
+    and 64-bit `STXR`/`STLXR` (hook-compatible wrapper delegating to `checkArm64StxrInsn_eff_sound`). -/
 public theorem checkArm64StxrInsn_sound_withHook
     (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : _root_.Arm64.Instr) (st st' : Arm64StepState) (ops : List Op)
     (hook : Arm64StxrEffHook lm)
     (hookPtsTo : Arm64StxrPtsToEffHook lm)
     (hChk : checkArm64StxrInsn lm cc insn st ops = some st') :
-    Arm64InsnSimOk lm ctx cc pc (pc + 4#64) insn st st' ops := by
+    Arm64InsnSimOkMon lm ctx cc pc (pc + 4#64) insn st st' ops := by
   have _ := hook
   have _ := hookPtsTo
   exact checkArm64StxrInsn_eff_sound lm ctx cc pc insn st st' ops hChk

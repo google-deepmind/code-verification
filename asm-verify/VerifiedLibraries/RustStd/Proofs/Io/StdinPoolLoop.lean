@@ -11,9 +11,8 @@ module
 
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinPoolProbe
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndRead
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinDefaultReadToEndV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinDefaultReadToEndWpV4
 
@@ -34,7 +33,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 /-- Generic staged-heap postcondition properties for `default_read_to_end::<Stdin>` under
     arbitrary physical/slot slack floors `(physSlack, slotsSlack)`. -/

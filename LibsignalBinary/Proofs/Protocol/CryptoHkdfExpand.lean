@@ -20,6 +20,7 @@ import LibsignalBinary.Proofs.Protocol.CryptoHkdf1
 import ProofLib.Arm64.V5
 import GeneratedLean.ProtocolAtoms
 import GeneratedLean.VDec.ProtoV5HkdfExpandMultiDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `GenericHkdf<Hmac<Sha256>>::expand_multi_info` Proof (`Protocol.CryptoHkdfExpand`)
@@ -92,6 +93,7 @@ open GeneratedLean.VDec.ProtoV5HkdfExpandMultiDecomp (
   protoHkdfExpandMulti_cc protoHkdfExpandMulti_ccTable protoHkdfExpandMulti_hints
   protoHkdfExpandMulti_l1 protoHkdfExpandMulti_atom_ok protoHkdfExpandMulti_no_tpidr
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 attribute [local simp]
   shaStateBytes_length hmacWith_length hmacIpadBlock_length hmacOpadBlock_length
@@ -501,7 +503,7 @@ private theorem expand_blk25_ret {onExit : ProcessOutcome → Prop} {pl : LinkPl
   dsimp only [SpillSlots, ExpandCallerFrame, hkdfPostFn, matchGprList]
   refine Entails.trans (by sep_perm : _ ⊢ ptsTo hkdfPtr dqHkdf (hmacSha256Bytes F prk [] bufPad0) ∗ _)
     (Entails.trans (sepConj_mono_left _ hhkdf) ?_)
-  prog_enter; prog_steps_block; prog_reclaim
+  prog_enter; prog_steps_block; prog_reclaim; dsimp only [matchGprList, hkdfPostFn]; sep_perm
 
 /-! ## 3. Multi-Block Loop (`blk 13`, `k ≥ 1`) -/
 

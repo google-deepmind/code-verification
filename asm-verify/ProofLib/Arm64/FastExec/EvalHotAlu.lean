@@ -1322,18 +1322,30 @@ open AsmCore (PAGE_SIZE MMAP_MIN_ADDR)
         Option.casesOn (motive := fun _ => Option Arm64PartialFastState)
           (setRegByWidthChecked ps .W32 rt 0#64 .unknown) none fun ps1 => some ps1.advancePc
     else if (getRegTagByWidth ps .W32 rt).isConc then
-      some (ps.setFpcr ((ps.fs.readReg32 rt) &&& Arm64.fpcrMask)).advancePc
-    else
-      some ps.poisonFpcr.advancePc
+      let raw := ps.fs.readReg32 rt
+      if (raw &&& Arm64.fpcrUnsupportedExtMask) != 0#32 then
+        some (ps.setStatus (.Exception "unsupported FPCR extension bits"))
+      else if (raw &&& Arm64.fpcrTrapMask) == 0#32 then
+        some (ps.setFpcr (raw &&& (Arm64.fpcrArchMask ||| ps.fs.cpu.fpcrFz16EnableMask))).advancePc
+      else if ps.cpuExact then
+        some (ps.setFpcr (raw &&& ps.fs.cpu.fpcrWriteMask)).advancePc
+      else none
+    else none
   else if sysreg == 0x5807#15 then
-    -- `DCZID_EL0` (read-only 4)
-    if isRead then some (ps.setReg64Conc rt 4#64).advancePc else none
+    -- `DCZID_EL0` (read-only, parameterized by `zvaGranule`)
+    if isRead && ps.cpuExact then
+      some (ps.setReg64Conc rt (Arm64.dczidVal ps.fs.zvaGranule)).advancePc
+    else none
   else if sysreg == 0x5801#15 then
-    -- `CTR_EL0` (read-only `ctrEl0Val`)
-    if isRead then some (ps.setReg64Conc rt Arm64.ctrEl0Val).advancePc else none
+    -- `CTR_EL0` (read-only, parameterized by `cacheLine`)
+    if isRead && ps.cpuExact then
+      some (ps.setReg64Conc rt (Arm64.ctrEl0ValOf ps.fs.cacheLine)).advancePc
+    else none
   else if sysreg == 0x5a15#15 then
-    -- `DIT` (bit 24)
-    if isRead then
+    -- `DIT` (bit 24; requires `FEAT_DIT`)
+    if !ps.fs.cpu.dit then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT"))
+    else if isRead then
       if !ps.ditPoison then
         some (ps.setReg64Conc rt (if ps.fs.dit then 1#64 <<< 24 else 0#64)).advancePc
       else none
@@ -1570,10 +1582,17 @@ open AsmCore (PAGE_SIZE MMAP_MIN_ADDR)
   | .tbz _ isNonZero rt bitPos offset =>
     evalTbzPartial ps isNonZero rt bitPos offset
   | .nop => some ps.advancePc
-  | .hint _ => some ps.advancePc
-  | .barrier _ _ => some ps.advancePc
+  | .hint imm =>
+    some (if Arm64.isPureNopHint imm then ps.advancePc
+          else ps.setStatus (.Exception "unsupported HINT"))
+  | .barrier _ op2 =>
+    some (if op2 == 2#3 then (ps.clearExclMonState.advancePc).withExclMon false else ps.advancePc)
   | .sysReg isRead sysreg rt => evalSysRegPartial ps isRead sysreg rt
-  | .msrDitImm imm4 => some (ps.setDit (imm4.getLsbD 0)).advancePc
+  | .msrDitImm imm4 =>
+    if !ps.fs.cpu.dit then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT"))
+    else
+      some (ps.setDit (imm4.getLsbD 0)).advancePc
   | _ => none
 
 /-! ## 4. Soundness Proofs -/
@@ -6534,6 +6553,37 @@ private theorem evalTbzPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64Par
       exact Arm64PartialFastState.setPc_agrees hag (ps.fs.pc + offset)
   · simp [hok] at hstep
 
+private theorem bit32_and_not_trapMask (b : Bool) (n : Nat)
+    (h : (1#32 <<< n) &&& ~~~Arm64.fpcrTrapMask = 0#32) :
+    Arm64.CpuProfile.bit32 b n &&& ~~~Arm64.fpcrTrapMask = 0#32 := by
+  cases b <;> simp [Arm64.CpuProfile.bit32, h]
+
+private theorem fpcrTrapEnableMask_subset (cpu : Arm64.CpuProfile) :
+    cpu.fpcrTrapEnableMask &&& ~~~Arm64.fpcrTrapMask = 0#32 := by
+  unfold Arm64.CpuProfile.fpcrTrapEnableMask
+  simp only [BitVec.and_or_distrib_right,
+    bit32_and_not_trapMask _ 8 (by decide), bit32_and_not_trapMask _ 9 (by decide),
+    bit32_and_not_trapMask _ 10 (by decide), bit32_and_not_trapMask _ 11 (by decide),
+    bit32_and_not_trapMask _ 12 (by decide), bit32_and_not_trapMask _ 15 (by decide),
+    BitVec.or_zero]
+
+private theorem fpcr_and_trapEnableMask_of_trapMask_zero (raw : BitVec 32)
+    (cpu : Arm64.CpuProfile) (h : (raw &&& Arm64.fpcrTrapMask == 0#32) = true) :
+    raw &&& cpu.fpcrWriteMask = raw &&& (Arm64.fpcrArchMask ||| cpu.fpcrFz16EnableMask) := by
+  have hz : raw &&& Arm64.fpcrTrapMask = 0#32 := beq_iff_eq.mp h
+  have hsub := fpcrTrapEnableMask_subset cpu
+  unfold Arm64.CpuProfile.fpcrWriteMask
+  change raw &&& ((Arm64.fpcrArchMask ||| cpu.fpcrFz16EnableMask) ||| cpu.fpcrTrapEnableMask) =
+    raw &&& (Arm64.fpcrArchMask ||| cpu.fpcrFz16EnableMask)
+  apply BitVec.eq_of_getElem_eq
+  intro i hi
+  have h1 := congrArg (fun v : BitVec 32 => v[i]) hz
+  have h2 := congrArg (fun v : BitVec 32 => v[i]) hsub
+  simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at h1 h2
+  simp only [BitVec.getElem_and, BitVec.getElem_or]
+  cases hr : raw[i] <;> cases ht : Arm64.fpcrTrapMask[i] <;>
+    cases he : cpu.fpcrTrapEnableMask[i] <;> simp_all
+
 private theorem evalSysRegPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
     {s : Arm64.State} (hag : ps.Agrees ρ s) {isRead : Bool} {sysreg : BitVec 15}
     {rt : Arm64.Reg}
@@ -6554,18 +6604,24 @@ private theorem evalSysRegPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
         (s.setPState (Arm64.PState.ofBits4 ((s.readReg64 rt).extractLsb' 28 4))).advancePC
     else if sysreg == 0x5a20#15 then
       if isRead then (s.writeReg64 rt (s.fpcr.zeroExtend 64)).advancePC
-      else (s.setFpcr ((s.readReg64 rt).truncate 32 &&& Arm64.fpcrMask)).advancePC
+      else
+        let raw := (s.readReg64 rt).truncate 32
+        if (raw &&& Arm64.fpcrUnsupportedExtMask) != 0#32 then
+          s.setStatus (.Exception "unsupported FPCR extension bits")
+        else
+          (s.setFpcr (raw &&& s.cpu.fpcrWriteMask)).advancePC
     else if sysreg == 0x5a21#15 then
       if isRead then (s.writeReg64 rt (s.fpsr.zeroExtend 64)).advancePC
       else (s.setFpsr ((s.readReg64 rt).truncate 32 &&& Arm64.fpsrMask)).advancePC
     else if sysreg == 0x5807#15 then
-      if isRead then (s.writeReg64 rt 4#64).advancePC
+      if isRead then (s.writeReg64 rt (Arm64.dczidVal s.zvaGranule)).advancePC
       else { s with status := .Exception "unmodeled system register" }
     else if sysreg == 0x5801#15 then
-      if isRead then (s.writeReg64 rt Arm64.ctrEl0Val).advancePC
+      if isRead then (s.writeReg64 rt (Arm64.ctrEl0ValOf s.cacheLine)).advancePC
       else { s with status := .Exception "unmodeled system register" }
     else if sysreg == 0x5a15#15 then
-      if isRead then (s.writeReg64 rt (if s.dit then 1#64 <<< 24 else 0#64)).advancePC
+      if !s.cpu.dit then s.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT")
+      else if isRead then (s.writeReg64 rt (if s.dit then 1#64 <<< 24 else 0#64)).advancePC
       else (s.setDit ((s.readReg64 rt).getLsbD 24)).advancePC
     else { s with status := .Exception "unmodeled system register" }) from rfl]
   by_cases h1 : (sysreg == 0x5e82#15) = true
@@ -6660,16 +6716,33 @@ private theorem evalSysRegPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
           cases isRead
           · simp only [Bool.false_eq_true, ↓reduceIte] at hstep ⊢
             by_cases hc : (getRegTagByWidth ps .W32 rt).isConc = true
-            · simp only [hc, ↓reduceIte, Option.some.injEq] at hstep
-              subst hstep
+            · simp only [hc, ↓reduceIte] at hstep
               have h32 := regTag_lo32_eq_of_trunc32_conc (hag.readReg64_agrees rt) hc
               rw [h32]
-              exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.setFpcr_agrees hag _), rfl⟩
-            · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hstep
-              subst hstep
-              exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.poisonFpcr_agrees hag _), rfl⟩
+              dsimp only [Arm64FastState.readReg32] at hstep ⊢
+              by_cases hu : ((ps.fs.readReg64 rt).truncate 32 &&& Arm64.fpcrUnsupportedExtMask != 0#32) = true
+              · simp only [hu, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                subst hstep
+                exact ⟨Arm64PartialFastState.setStatus_agrees hag _, rfl⟩
+              · simp only [hu, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+                by_cases htr : ((ps.fs.readReg64 rt).truncate 32 &&& Arm64.fpcrTrapMask == 0#32) = true
+                · simp only [htr, ↓reduceIte, Option.some.injEq] at hstep
+                  subst hstep
+                  have hfz16 : s.cpu.fpcrFz16EnableMask = ps.fs.cpu.fpcrFz16EnableMask := by
+                    simp only [Arm64.CpuProfile.fpcrFz16EnableMask, hag.cpuFeat.fp16]
+                  rw [fpcr_and_trapEnableMask_of_trapMask_zero _ s.cpu htr, hfz16]
+                  exact ⟨Arm64PartialFastState.advancePc_agrees
+                    (Arm64PartialFastState.setFpcr_agrees hag _), rfl⟩
+                · simp only [htr, Bool.false_eq_true, ↓reduceIte] at hstep
+                  by_cases hex : ps.cpuExact = true
+                  · simp only [hex, ↓reduceIte, Option.some.injEq] at hstep
+                    subst hstep
+                    rw [hag.cpuExact hex]
+                    exact ⟨Arm64PartialFastState.advancePc_agrees
+                      (Arm64PartialFastState.setFpcr_agrees hag _), rfl⟩
+                  · simp [hex] at hstep
+            · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hstep
+              cases hstep
           · simp only [↓reduceIte] at hstep ⊢
             by_cases hp : ps.fpcrPoison = false
             · simp only [hp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep
@@ -6695,40 +6768,53 @@ private theorem evalSysRegPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
           · simp only [h5, ↓reduceIte] at hstep ⊢
             cases isRead
             · simp at hstep
-            · simp only [↓reduceIte, Option.some.injEq] at hstep ⊢
-              subst hstep
-              exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.setReg64Conc_agrees hag rt 4#64), rfl⟩
+            · by_cases hex : ps.cpuExact = true
+              · simp only [hex, Bool.true_and, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                subst hstep
+                rw [hag.zvaGranule hex]
+                exact ⟨Arm64PartialFastState.advancePc_agrees
+                  (Arm64PartialFastState.setReg64Conc_agrees hag rt _), rfl⟩
+              · simp [hex] at hstep
           · simp only [h5, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
             by_cases h5b : (sysreg == 0x5801#15) = true
             · simp only [h5b, ↓reduceIte] at hstep ⊢
               cases isRead
               · simp at hstep
-              · simp only [↓reduceIte, Option.some.injEq] at hstep ⊢
-                subst hstep
-                exact ⟨Arm64PartialFastState.advancePc_agrees
-                  (Arm64PartialFastState.setReg64Conc_agrees hag rt Arm64.ctrEl0Val), rfl⟩
+              · by_cases hex : ps.cpuExact = true
+                · simp only [hex, Bool.true_and, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                  subst hstep
+                  rw [hag.cacheLine hex]
+                  exact ⟨Arm64PartialFastState.advancePc_agrees
+                    (Arm64PartialFastState.setReg64Conc_agrees hag rt _), rfl⟩
+                · simp [hex] at hstep
             · simp only [h5b, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
               by_cases h6 : (sysreg == 0x5a15#15) = true
               · simp only [h6, ↓reduceIte] at hstep ⊢
-                cases isRead
-                · simp only [Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-                  by_cases hb : canResolveBit ps (ps.getGprTag rt) 24 = true
-                  · simp only [hb, ↓reduceIte, Option.some.injEq] at hstep
-                    subst hstep
-                    rw [canResolveBit_sound hag hb]
-                    exact ⟨Arm64PartialFastState.advancePc_agrees
-                      (Arm64PartialFastState.setDit_agrees hag _), rfl⟩
-                  · simp [hb] at hstep
-                · simp only [↓reduceIte] at hstep ⊢
-                  by_cases hdit : ps.ditPoison = false
-                  · simp only [hdit, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep
-                    subst hstep
-                    rw [hag.dit hdit]
-                    exact ⟨Arm64PartialFastState.advancePc_agrees
-                      (Arm64PartialFastState.setReg64Conc_agrees hag rt _), rfl⟩
-                  · have hdt : ps.ditPoison = true := by cases h : ps.ditPoison <;> simp_all
-                    simp [hdt] at hstep
+                rw [hag.cpuFeat.dit]
+                by_cases hfe : ps.fs.cpu.dit = false
+                · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                  subst hstep
+                  exact ⟨Arm64PartialFastState.setStatus_agrees hag _, rfl⟩
+                · have hfet : ps.fs.cpu.dit = true := by cases h : ps.fs.cpu.dit <;> simp_all
+                  simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+                  cases isRead
+                  · simp only [Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+                    by_cases hb : canResolveBit ps (ps.getGprTag rt) 24 = true
+                    · simp only [hb, ↓reduceIte, Option.some.injEq] at hstep
+                      subst hstep
+                      rw [canResolveBit_sound hag hb]
+                      exact ⟨Arm64PartialFastState.advancePc_agrees
+                        (Arm64PartialFastState.setDit_agrees hag _), rfl⟩
+                    · simp [hb] at hstep
+                  · simp only [↓reduceIte] at hstep ⊢
+                    by_cases hdit : ps.ditPoison = false
+                    · simp only [hdit, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep
+                      subst hstep
+                      rw [hag.dit hdit]
+                      exact ⟨Arm64PartialFastState.advancePc_agrees
+                        (Arm64PartialFastState.setReg64Conc_agrees hag rt _), rfl⟩
+                    · have hdt : ps.ditPoison = true := by cases h : ps.ditPoison <;> simp_all
+                      simp [hdt] at hstep
               · simp [h6] at hstep
 
 private theorem setPState_opt_mem (s : Arm64.State) (optPs : Option Arm64.PState) :
@@ -7714,41 +7800,62 @@ theorem evalHotAluPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialF
     change some ps.advancePc = some ps' at hstep
     injection hstep with hps'; subst hps'
     exact ⟨Arm64PartialFastState.advancePc_agrees hag, keepsFrozen_refl s.mem, by intro h; cases h⟩
-  | hint _ =>
-    change some ps.advancePc = some ps' at hstep
+  | hint imm =>
+    change some (if Arm64.isPureNopHint imm then ps.advancePc
+      else ps.setStatus (.Exception "unsupported HINT")) = some ps' at hstep
     injection hstep with hps'; subst hps'
-    exact ⟨Arm64PartialFastState.advancePc_agrees hag, keepsFrozen_refl s.mem, by intro h; cases h⟩
+    dsimp only [Arm64.execInstPure]
+    split
+    · exact ⟨Arm64PartialFastState.advancePc_agrees hag, keepsFrozen_refl s.mem, by intro h; cases h⟩
+    · exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl s.mem, by intro h; cases h⟩
   | barrier crm op2 =>
-    change some ps.advancePc = some ps' at hstep
+    change some (if op2 == 2#3 then (ps.clearExclMonState.advancePc).withExclMon false
+      else ps.advancePc) = some ps' at hstep
     injection hstep with hps'; subst hps'
     rw [show Arm64.execInstPure (.barrier crm op2) s =
-      (if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
+      (if op2 == 2#3 then s.clearExclMon.advancePC
+       else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
        else if op2 == 6#3 then s.isbIcache.advancePC else s.advancePC) from rfl]
     split
-    · exact ⟨Arm64PartialFastState.advancePc_agrees hag.dsbIcache, keepsFrozen_refl s.mem, by intro h; cases h⟩
+    · exact ⟨(Arm64PartialFastState.advancePc_agrees hag.clearExclMonState).withExclMon false,
+        keepsFrozen_refl s.mem, by intro h; cases h⟩
     · split
-      · exact ⟨Arm64PartialFastState.advancePc_agrees hag.isbIcache, keepsFrozen_refl s.mem, by intro h; cases h⟩
-      · exact ⟨Arm64PartialFastState.advancePc_agrees hag, keepsFrozen_refl s.mem, by intro h; cases h⟩
+      · exact ⟨Arm64PartialFastState.advancePc_agrees hag.dsbIcache, keepsFrozen_refl s.mem, by intro h; cases h⟩
+      · split
+        · exact ⟨Arm64PartialFastState.advancePc_agrees hag.isbIcache, keepsFrozen_refl s.mem, by intro h; cases h⟩
+        · exact ⟨Arm64PartialFastState.advancePc_agrees hag, keepsFrozen_refl s.mem, by intro h; cases h⟩
   | sysReg isRead sysreg rt =>
     obtain ⟨h1, hmem⟩ := evalSysRegPartial_sound hag hstep
     exact ⟨h1, by rw [hmem]; exact keepsFrozen_refl s.mem, by intro h; cases h⟩
   | msrDitImm imm4 =>
-    change some (ps.setDit (imm4.getLsbD 0)).advancePc = some ps' at hstep
-    injection hstep with hps'; subst hps'
-    exact ⟨Arm64PartialFastState.advancePc_agrees (Arm64PartialFastState.setDit_agrees hag _),
-      keepsFrozen_refl s.mem, by intro h; cases h⟩
+    change (if !ps.fs.cpu.dit then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT"))
+      else some (ps.setDit (imm4.getLsbD 0)).advancePc) = some ps' at hstep
+    dsimp only [Arm64.execInstPure]
+    rw [hag.cpuFeat.dit]
+    cases hdit : ps.fs.cpu.dit with
+    | false =>
+      simp only [hdit, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      subst hstep
+      exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl s.mem, by intro h; cases h⟩
+    | true =>
+      simp only [hdit, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      subst hstep
+      exact ⟨Arm64PartialFastState.advancePc_agrees (Arm64PartialFastState.setDit_agrees hag _),
+        keepsFrozen_refl s.mem, by intro h; cases h⟩
   | _ => cases hstep
 
 private theorem setRegByWidthConc_same (ps : Arm64PartialFastState) (w : Arm64.Width)
     (rd : Arm64.Reg) (val : BitVec 64) :
     (setRegByWidthConc ps w rd val).fs.mem = ps.fs.mem ∧
-    (setRegByWidthConc ps w rd val).guardedStatic = ps.guardedStatic := by
+    (setRegByWidthConc ps w rd val).guardedStatic = ps.guardedStatic ∧
+    (setRegByWidthConc ps w rd val).exclMon = ps.exclMon := by
   cases w <;> simp [setRegByWidthConc]
 
 private theorem setRegByWidthChecked_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {rd : Arm64.Reg} {val : BitVec 64} {tag : RegTag}
     (h : setRegByWidthChecked ps w rd val tag = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   cases w with
   | W32 =>
     simp only [setRegByWidthChecked] at h
@@ -7763,63 +7870,72 @@ private theorem setRegByWidthChecked_same {ps ps' : Arm64PartialFastState} {w : 
 
 private theorem applyOptPState_same (ps : Arm64PartialFastState) (opt : Option Arm64.PState) :
     (applyOptPState ps opt).fs.mem = ps.fs.mem ∧
-    (applyOptPState ps opt).guardedStatic = ps.guardedStatic := by
+    (applyOptPState ps opt).guardedStatic = ps.guardedStatic ∧
+    (applyOptPState ps opt).exclMon = ps.exclMon := by
   cases opt <;> simp [applyOptPState]
 
 private theorem setTpidrEl0_same (ps : Arm64PartialFastState) (val : BitVec 64) :
     (setTpidrEl0 ps val).fs.mem = ps.fs.mem ∧
-    (setTpidrEl0 ps val).guardedStatic = ps.guardedStatic := by
+    (setTpidrEl0 ps val).guardedStatic = ps.guardedStatic ∧
+    (setTpidrEl0 ps val).exclMon = ps.exclMon := by
   simp [setTpidrEl0, forceBv64_eq]
 
 private theorem ite_same {c : Prop} [Decidable c] {a b ps : Arm64PartialFastState}
-    (ha : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic)
-    (hb : b.fs.mem = ps.fs.mem ∧ b.guardedStatic = ps.guardedStatic) :
-    (if c then a else b).fs.mem = ps.fs.mem ∧ (if c then a else b).guardedStatic = ps.guardedStatic := by
+    (ha : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic ∧ a.exclMon = ps.exclMon)
+    (hb : b.fs.mem = ps.fs.mem ∧ b.guardedStatic = ps.guardedStatic ∧ b.exclMon = ps.exclMon) :
+    (if c then a else b).fs.mem = ps.fs.mem ∧ (if c then a else b).guardedStatic = ps.guardedStatic ∧
+    (if c then a else b).exclMon = ps.exclMon := by
   split <;> assumption
 
 private theorem advancePc_same_of {a ps : Arm64PartialFastState}
-    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic) :
-    a.advancePc.fs.mem = ps.fs.mem ∧ a.advancePc.guardedStatic = ps.guardedStatic :=
+    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic ∧ a.exclMon = ps.exclMon) :
+    a.advancePc.fs.mem = ps.fs.mem ∧ a.advancePc.guardedStatic = ps.guardedStatic ∧
+    a.advancePc.exclMon = ps.exclMon :=
   ⟨(Arm64PartialFastState.advancePc_fs_mem a).trans h.1,
-   (Arm64PartialFastState.advancePc_guardedStatic a).trans h.2⟩
+   (Arm64PartialFastState.advancePc_guardedStatic a).trans h.2.1,
+   (Arm64PartialFastState.advancePc_exclMon a).trans h.2.2⟩
 
 private theorem setPState_same_of {a ps : Arm64PartialFastState} {p : Arm64.PState}
-    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic) :
-    (a.setPState p).fs.mem = ps.fs.mem ∧ (a.setPState p).guardedStatic = ps.guardedStatic :=
+    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic ∧ a.exclMon = ps.exclMon) :
+    (a.setPState p).fs.mem = ps.fs.mem ∧ (a.setPState p).guardedStatic = ps.guardedStatic ∧
+    (a.setPState p).exclMon = ps.exclMon :=
   ⟨(Arm64PartialFastState.setPState_fs_mem a p).trans h.1,
-   (Arm64PartialFastState.setPState_guardedStatic a p).trans h.2⟩
+   (Arm64PartialFastState.setPState_guardedStatic a p).trans h.2.1,
+   (Arm64PartialFastState.setPState_exclMon a p).trans h.2.2⟩
 
 private theorem poisonPState_same_of {a ps : Arm64PartialFastState}
-    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic) :
-    a.poisonPState.fs.mem = ps.fs.mem ∧ a.poisonPState.guardedStatic = ps.guardedStatic :=
+    (h : a.fs.mem = ps.fs.mem ∧ a.guardedStatic = ps.guardedStatic ∧ a.exclMon = ps.exclMon) :
+    a.poisonPState.fs.mem = ps.fs.mem ∧ a.poisonPState.guardedStatic = ps.guardedStatic ∧
+    a.poisonPState.exclMon = ps.exclMon :=
   ⟨(Arm64PartialFastState.poisonPState_fs_mem a).trans h.1,
-   (Arm64PartialFastState.poisonPState_guardedStatic a).trans h.2⟩
+   (Arm64PartialFastState.poisonPState_guardedStatic a).trans h.2.1,
+   (Arm64PartialFastState.poisonPState_exclMon a).trans h.2.2⟩
 
 private theorem optCases_setChecked_same {ps ps' : Arm64PartialFastState}
     {w : Arm64.Width} {rd : Arm64.Reg} {val : BitVec 64} {tag : RegTag}
     {f : Arm64PartialFastState → Arm64PartialFastState}
-    (hf : ∀ x, (f x).fs.mem = x.fs.mem ∧ (f x).guardedStatic = x.guardedStatic)
+    (hf : ∀ x, (f x).fs.mem = x.fs.mem ∧ (f x).guardedStatic = x.guardedStatic ∧ (f x).exclMon = x.exclMon)
     (h : Option.casesOn (motive := fun _ => Option Arm64PartialFastState)
       (setRegByWidthChecked ps w rd val tag) none (fun ps1 => some (f ps1)) = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   cases hchk : setRegByWidthChecked ps w rd val tag with
   | none => rw [hchk] at h; cases h
   | some ps1 =>
     rw [hchk] at h; injection h with h'; subst h'
-    obtain ⟨h1, h2⟩ := setRegByWidthChecked_same hchk
-    obtain ⟨h3, h4⟩ := hf ps1
-    exact ⟨h3.trans h1, h4.trans h2⟩
+    obtain ⟨h1, h2, h3⟩ := setRegByWidthChecked_same hchk
+    obtain ⟨h4, h5, h6⟩ := hf ps1
+    exact ⟨h4.trans h1, h5.trans h2, h6.trans h3⟩
 
 private theorem evalAdrPartial_same {ps ps' : Arm64PartialFastState} {page : Bool}
     {rd : Arm64.Reg} {offset : BitVec 64}
     (h : evalAdrPartial ps page rd offset = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   simp only [evalAdrPartial, forceBv64_eq] at h; injection h with h'; subst h'; simp
 
 private theorem evalMoveWidePartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {rd : Arm64.Reg} {imm16 : BitVec 16} {hw : Nat} {op : Arm64.MoveWideOp}
     (h : evalMoveWidePartial ps w rd imm16 hw op = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   cases op with
   | MOVZ | MOVN =>
     simp only [evalMoveWidePartial, forceBv64_eq] at h; injection h with h'; subst h'
@@ -7831,14 +7947,14 @@ private theorem evalMoveWidePartial_same {ps ps' : Arm64PartialFastState} {w : A
       exact advancePc_same_of (setRegByWidthConc_same ps w rd _)
     · split at h
       · simp only [forceBv64_eq] at h
-        exact optCases_setChecked_same (fun x => advancePc_same_of ⟨rfl, rfl⟩) h
-      · exact optCases_setChecked_same (fun x => advancePc_same_of ⟨rfl, rfl⟩) h
+        exact optCases_setChecked_same (fun x => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
+      · exact optCases_setChecked_same (fun x => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
 
 private theorem evalAddSubRelPtr64Sub_same {ps ps' : Arm64PartialFastState}
     {op : Arm64.AddSubOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag}
     (h : evalAddSubRelPtr64Sub ps op rd x tx y ty = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalAddSubRelPtr64Sub at h
   cases tx with
   | conc =>
@@ -7850,12 +7966,12 @@ private theorem evalAddSubRelPtr64Sub_same {ps ps' : Arm64PartialFastState}
         simp only [forceBv64_eq] at h
         exact optCases_setChecked_same (fun s0 =>
           advancePc_same_of (ite_same
-            (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩))
-            ⟨rfl, rfl⟩)) h
+            (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩))
+            ⟨rfl, rfl, rfl⟩)) h
       | negRelPtr id off =>
         simp only [forceBv64_eq] at h
         exact optCases_setChecked_same (fun s0 =>
-          advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+          advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
     · cases h
   | unknown | bytes _ => cases h
   | relPtr id1 off1 =>
@@ -7866,8 +7982,8 @@ private theorem evalAddSubRelPtr64Sub_same {ps ps' : Arm64PartialFastState}
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
         advancePc_same_of (ite_same
-          (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩))
-          ⟨rfl, rfl⟩)) h
+          (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩))
+          ⟨rfl, rfl, rfl⟩)) h
     | relPtr id2 off2 =>
       dsimp only at h; split at h
       · simp only [forceBv64_eq] at h; injection h with h'; subst h'
@@ -7882,7 +7998,7 @@ private theorem evalAddSubRelPtr64Sub_same {ps ps' : Arm64PartialFastState}
     | conc =>
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
-        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
     | negRelPtr id2 off2 =>
       dsimp only at h; split at h
       · simp only [forceBv64_eq] at h; injection h with h'; subst h'
@@ -7894,7 +8010,7 @@ private theorem evalAddSubRelPtr64Add_same {ps ps' : Arm64PartialFastState}
     {op : Arm64.AddSubOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag}
     (h : evalAddSubRelPtr64Add ps op rd x tx y ty = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalAddSubRelPtr64Add at h
   cases tx with
   | conc =>
@@ -7905,12 +8021,12 @@ private theorem evalAddSubRelPtr64Add_same {ps ps' : Arm64PartialFastState}
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
         advancePc_same_of (ite_same
-          (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩))
-          ⟨rfl, rfl⟩)) h
+          (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩))
+          ⟨rfl, rfl, rfl⟩)) h
     | negRelPtr id off =>
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
-        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
   | unknown | bytes _ => cases h
   | relPtr id1 off1 =>
     dsimp only at h
@@ -7920,8 +8036,8 @@ private theorem evalAddSubRelPtr64Add_same {ps ps' : Arm64PartialFastState}
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
         advancePc_same_of (ite_same
-          (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩))
-          ⟨rfl, rfl⟩)) h
+          (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩))
+          ⟨rfl, rfl, rfl⟩)) h
     | negRelPtr id2 off2 =>
       dsimp only at h; split at h
       · simp only [forceBv64_eq] at h; injection h with h'; subst h'
@@ -7937,7 +8053,7 @@ private theorem evalAddSubRelPtr64Add_same {ps ps' : Arm64PartialFastState}
     | conc =>
       simp only [forceBv64_eq] at h
       exact optCases_setChecked_same (fun s0 =>
-        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+        advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
     | relPtr id2 off2 =>
       dsimp only at h; split at h
       · simp only [forceBv64_eq] at h; injection h with h'; subst h'
@@ -7951,36 +8067,36 @@ private theorem evalAddSubCore_same {ps ps' : Arm64PartialFastState} {w : Arm64.
     {op : Arm64.AddSubOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag} {sameSrc : Bool}
     (h : evalAddSubCore ps w op rd x tx y ty sameSrc = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalAddSubCore at h
   split at h
   · simp only [forceBv64_eq] at h; injection h with h'; subst h'
-    obtain ⟨h1, h2⟩ := setRegByWidthConc_same ps w rd (Arm64.evalAddSub w op x y none).1
-    obtain ⟨h3, h4⟩ := applyOptPState_same
+    obtain ⟨h1, h2, h3⟩ := setRegByWidthConc_same ps w rd (Arm64.evalAddSub w op x y none).1
+    obtain ⟨h4, h5, h6⟩ := applyOptPState_same
       (setRegByWidthConc ps w rd (Arm64.evalAddSub w op x y none).1)
       (Arm64.evalAddSub w op x y none).2
-    exact advancePc_same_of ⟨h3.trans h1, h4.trans h2⟩
+    exact advancePc_same_of ⟨h4.trans h1, h5.trans h2, h6.trans h3⟩
   · split at h
     · injection h with h'; subst h'
       have hc := setRegByWidthConc_same ps w rd 0#64
       exact advancePc_same_of (ite_same (setPState_same_of hc) hc)
     · split at h
-      · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+      · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       · split at h
-        · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
         · dsimp only at h
           cases w with
           | W32 =>
             dsimp only [widthCases] at h
             exact optCases_setChecked_same (fun _ =>
-              advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+              advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
           | W64 =>
             dsimp only [widthCases] at h
             cases hrel : evalAddSubRelPtr64 ps op rd x tx y ty with
             | none =>
               rw [hrel] at h
               exact optCases_setChecked_same (fun _ =>
-                advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl⟩) ⟨rfl, rfl⟩)) h
+                advancePc_same_of (ite_same (poisonPState_same_of ⟨rfl, rfl, rfl⟩) ⟨rfl, rfl, rfl⟩)) h
             | some ps1 =>
               rw [hrel] at h; injection h with h'; subst h'
               unfold evalAddSubRelPtr64 at hrel
@@ -7992,7 +8108,7 @@ private theorem evalLogicalRelPtrMask64_same {ps ps' : Arm64PartialFastState}
     {op : Arm64.LogicalOp} {rd : Arm64.Reg} {x : BitVec 64} {id : Nat}
     {off mask : BitVec 64}
     (h : evalLogicalRelPtrMask64 ps op rd x id off mask = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalLogicalRelPtrMask64 at h
   split at h
   · cases h
@@ -8002,24 +8118,24 @@ private theorem evalLogicalRelPtrMask64_same {ps ps' : Arm64PartialFastState}
       · simp only [forceBv64_eq] at h
         exact optCases_setChecked_same (fun _ =>
           advancePc_same_of (ite_same
-            (ite_same (setPState_same_of ⟨rfl, rfl⟩)
-              (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩)))
-            ⟨rfl, rfl⟩)) h
+            (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩)
+              (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩)))
+            ⟨rfl, rfl, rfl⟩)) h
     · split at h
       · dsimp only at h; split at h
         · cases h
         · simp only [forceBv64_eq] at h
-          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       · dsimp only at h; split at h
         · cases h
         · simp only [forceBv64_eq] at h
-          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
 
 private theorem evalLogicalRelPtr64_same {ps ps' : Arm64PartialFastState}
     {op : Arm64.LogicalOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag}
     (h : evalLogicalRelPtr64 ps op rd x tx y ty = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalLogicalRelPtr64 at h
   split at h
   · cases tx with
@@ -8034,30 +8150,30 @@ private theorem evalLogicalRelPtr64_same {ps ps' : Arm64PartialFastState}
         | conc | unknown | bytes _ => cases h
         | relPtr id off =>
           simp only [forceBv64_eq] at h
-          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
         | negRelPtr id off =>
           simp only [forceBv64_eq] at h
-          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+          exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       · cases h
 
 private theorem evalLogicalByteWise_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {op : Arm64.LogicalOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag}
     (h : evalLogicalByteWise ps w op rd x tx y ty = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalLogicalByteWise at h
   simp only [forceBv64_eq] at h
   exact optCases_setChecked_same (fun _ =>
     advancePc_same_of (ite_same
-      (ite_same (setPState_same_of ⟨rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl⟩))
-      ⟨rfl, rfl⟩)) h
+      (ite_same (setPState_same_of ⟨rfl, rfl, rfl⟩) (poisonPState_same_of ⟨rfl, rfl, rfl⟩))
+      ⟨rfl, rfl, rfl⟩)) h
 
 private theorem ite_opt_same {c : Prop} [Decidable c] {a b : Option Arm64PartialFastState}
     {ps ps' : Arm64PartialFastState}
-    (ha : a = some ps' → ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic)
-    (hb : b = some ps' → ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic)
+    (ha : a = some ps' → ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon)
+    (hb : b = some ps' → ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon)
     (h : (if c then a else b) = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   by_cases hc : c
   · simp only [hc, ↓reduceIte] at h; exact ha h
   · simp only [hc, ↓reduceIte] at h; exact hb h
@@ -8066,24 +8182,24 @@ private theorem evalLogicalCore_same {ps ps' : Arm64PartialFastState} {w : Arm64
     {op : Arm64.LogicalOp} {rd : Arm64.Reg} {x : BitVec 64} {tx : RegTag}
     {y : BitVec 64} {ty : RegTag} {sameSrc : Bool}
     (h : evalLogicalCore ps w op rd x tx y ty sameSrc = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalLogicalCore at h
   refine ite_opt_same (fun h => ?_) (fun h => ?_) h
   · simp only [forceBv64_eq] at h; injection h with h'; subst h'
-    obtain ⟨h1, h2⟩ := setRegByWidthConc_same ps w rd (Arm64.evalLogical w op x y ps.fs.pstate).1
-    obtain ⟨h3, h4⟩ := applyOptPState_same
+    obtain ⟨h1, h2, h3⟩ := setRegByWidthConc_same ps w rd (Arm64.evalLogical w op x y ps.fs.pstate).1
+    obtain ⟨h4, h5, h6⟩ := applyOptPState_same
       (setRegByWidthConc ps w rd (Arm64.evalLogical w op x y ps.fs.pstate).1)
       (Arm64.evalLogical w op x y ps.fs.pstate).2
-    exact advancePc_same_of ⟨h3.trans h1, h4.trans h2⟩
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
+    exact advancePc_same_of ⟨h4.trans h1, h5.trans h2, h6.trans h3⟩
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
   refine ite_opt_same (fun h => by
     injection h with h'; subst h'
     have hc := setRegByWidthConc_same ps w rd 0#64
     exact advancePc_same_of (ite_same (setPState_same_of hc) hc)) (fun h => ?_) h
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
   refine ite_opt_same (fun h => by
     injection h with h'; subst h'
     exact advancePc_same_of (setRegByWidthConc_same ps w rd (allOnesAtWidth w))) (fun h => ?_) h
@@ -8094,7 +8210,7 @@ private theorem evalLogicalCore_same {ps ps' : Arm64PartialFastState} {w : Arm64
   refine ite_opt_same (fun h => by
     injection h with h'; subst h'
     exact advancePc_same_of (setRegByWidthConc_same ps w rd (allOnesAtWidth w))) (fun h => ?_) h
-  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl⟩) (fun h => ?_) h
+  refine ite_opt_same (optCases_setChecked_same fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) (fun h => ?_) h
   dsimp only at h
   cases w with
   | W32 =>
@@ -8111,45 +8227,45 @@ private theorem evalLogicalCore_same {ps ps' : Arm64PartialFastState} {w : Arm64
 private theorem evalLogicalShiftPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {op : Arm64.LogicalOp} {rd rn rm : Arm64.Reg} {shift : Arm64.ShiftType} {amount : Nat}
     (h : evalLogicalShiftPartial ps w op rd rn rm shift amount = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalLogicalShiftPartial at h
   dsimp only at h
   split at h
   · simp only [forceBv64_eq] at h
-    exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+    exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
   · exact evalLogicalCore_same h
 
 private theorem evalBitfieldPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {op : Arm64.BitfieldOp} {rd rn : Arm64.Reg} {immr imms : Nat}
     (h : evalBitfieldPartial ps w op rd rn immr imms = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalBitfieldPartial at h
   dsimp only at h
   split at h
   · simp only [forceBv64_eq] at h; injection h with h'; subst h'
     exact advancePc_same_of (setRegByWidthConc_same ps w rd _)
   · cases hpt : partialBitfieldTag ps w op (getRegTagByWidth ps w rd) (getRegTagByWidth ps w rn) immr imms with
-    | none => rw [hpt] at h; exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+    | none => rw [hpt] at h; exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
     | some tag' =>
       rw [hpt] at h; simp only [forceBv64_eq] at h
-      exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+      exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
 
 private theorem evalCondSelectPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {op : Arm64.CondSelectOp} {rd rn rm : Arm64.Reg} {cond : Arm64.CondCode}
     (h : evalCondSelectPartial ps w op rd rn rm cond = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalCondSelectPartial at h
   split at h
   · cases h
   · dsimp only at h; split at h
-    · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+    · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
     · simp only [forceBv64_eq] at h
-      exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+      exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
 
 private theorem evalFmovGprVecPartial_same {ps ps' : Arm64PartialFastState} {sf : Bool}
     {ftype rmode : BitVec 2} {opcode : BitVec 3} {rn rd : BitVec 5}
     (h : evalFmovGprVecPartial ps sf ftype rmode opcode rn rd = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalFmovGprVecPartial at h
   split at h
   · split at h
@@ -8172,11 +8288,11 @@ private theorem evalFmovGprVecPartial_same {ps ps' : Arm64PartialFastState} {sf 
 private theorem evalCbzPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {isNonZero : Bool} {rt : Arm64.Reg} {offset : BitVec 64}
     (h : evalCbzPartial ps w isNonZero rt offset = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   have hbr : ∀ (b : Bool),
       (if b = true then forceBv64 (ps.fs.pc + offset) fun target => some (ps.setPc target)
        else some ps.advancePc) = some ps' →
-      ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := fun b hb =>
+      ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := fun b hb =>
     ite_opt_same
       (fun h => by rw [forceBv64_eq] at h; injection h with h'; subst h'; simp)
       (fun h => by injection h with h'; subst h'; simp) hb
@@ -8204,7 +8320,7 @@ private theorem evalCbzPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.
 private theorem evalTbzPartial_same {ps ps' : Arm64PartialFastState} {isNonZero : Bool}
     {rt : Arm64.Reg} {bitPos : Nat} {offset : BitVec 64}
     (h : evalTbzPartial ps isNonZero rt bitPos offset = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalTbzPartial at h; split at h
   · cases h
   · dsimp only at h; split at h
@@ -8214,55 +8330,80 @@ private theorem evalTbzPartial_same {ps ps' : Arm64PartialFastState} {isNonZero 
 private theorem evalSysRegPartial_same {ps ps' : Arm64PartialFastState} {isRead : Bool}
     {sysreg : BitVec 15} {rt : Arm64.Reg}
     (h : evalSysRegPartial ps isRead sysreg rt = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalSysRegPartial at h
-  split at h
-  · split at h
+  by_cases h1 : (sysreg == 0x5e82#15) = true
+  · simp only [h1, ↓reduceIte] at h
+    split at h
     · injection h with h'; subst h'; simp
     · split at h
       · injection h with h'; subst h'
         exact advancePc_same_of (setTpidrEl0_same ps (ps.fs.readReg64 rt))
       · cases h
-  · split at h
-    · split at h
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases h2 : (sysreg == 0x5a21#15) = true
+    · simp only [h2, ↓reduceIte] at h
+      split at h
       · split at h
         · injection h with h'; subst h'; simp
-        · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       · split at h <;> (injection h with h'; subst h'; simp)
-    · split at h
-      · split at h
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases h3 : (sysreg == 0x5a10#15) = true
+      · simp only [h3, ↓reduceIte] at h
+        split at h
         · split at h
           · simp only [forceBv64_eq] at h; injection h with h'; subst h'; simp
           · cases h
         · split at h <;> (injection h with h'; subst h'; simp)
-      · split at h
-        · split at h
+      · simp only [h3, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases h4 : (sysreg == 0x5a20#15) = true
+        · simp only [h4, ↓reduceIte] at h
+          split at h
           · split at h
             · injection h with h'; subst h'; simp
-            · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
-          · split at h <;> (injection h with h'; subst h'; simp)
-        · split at h
-          · split at h
-            · injection h with h'; subst h'; simp
-            · cases h
+            · exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
           · split at h
             · split at h
               · injection h with h'; subst h'; simp
-              · cases h
-            · split at h
               · split at h
+                · injection h with h'; subst h'
+                  simp [Arm64PartialFastState.setFpcr, Arm64FastState.withFpcr]
                 · split at h
-                  · injection h with h'; subst h'; simp
+                  · injection h with h'; subst h'
+                    simp [Arm64PartialFastState.setFpcr, Arm64FastState.withFpcr]
                   · cases h
-                · split at h
-                  · injection h with h'; subst h'; simp
-                  · cases h
+            · cases h
+        · simp only [h4, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h5 : (sysreg == 0x5807#15) = true
+          · simp only [h5, ↓reduceIte] at h
+            split at h
+            · injection h with h'; subst h'; simp
+            · cases h
+          · simp only [h5, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases h5b : (sysreg == 0x5801#15) = true
+            · simp only [h5b, ↓reduceIte] at h
+              split at h
+              · injection h with h'; subst h'; simp
               · cases h
+            · simp only [h5b, Bool.false_eq_true, ↓reduceIte] at h
+              by_cases h6 : (sysreg == 0x5a15#15) = true
+              · simp only [h6, ↓reduceIte] at h
+                split at h
+                · injection h with h'; subst h'; simp
+                · split at h
+                  · split at h
+                    · injection h with h'; subst h'; simp
+                    · cases h
+                  · split at h
+                    · injection h with h'; subst h'; simp
+                    · cases h
+              · simp [h6] at h
 
 private theorem evalCondCompareRegPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {isSub : Bool} {rn rm : Arm64.Reg} {nzcv : BitVec 4} {cond : Arm64.CondCode}
     (h : evalCondCompareRegPartial ps w isSub rn rm nzcv cond = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalCondCompareRegPartial at h
   split at h
   · cases h
@@ -8304,7 +8445,7 @@ private theorem evalCondCompareRegPartial_same {ps ps' : Arm64PartialFastState} 
 private theorem evalCondCompareImmPartial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {isSub : Bool} {rn : Arm64.Reg} {imm5 : BitVec 5} {nzcv : BitVec 4} {cond : Arm64.CondCode}
     (h : evalCondCompareImmPartial ps w isSub rn imm5 nzcv cond = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalCondCompareImmPartial at h
   split at h
   · cases h
@@ -8327,7 +8468,7 @@ private theorem evalCondCompareImmPartial_same {ps ps' : Arm64PartialFastState} 
 private theorem evalDataProc3Partial_same {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
     {op : Arm64.DataProc3Op} {rd rn rm ra : Arm64.Reg}
     (h : evalDataProc3Partial ps w op rd rn rm ra = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalDataProc3Partial at h
   cases w with
   | W32 => cases h
@@ -8343,10 +8484,10 @@ private theorem evalDataProc3Partial_same {ps ps' : Arm64PartialFastState} {w : 
       | unknown | bytes _ => rw [htag] at h; cases h
       | relPtr id off =>
         rw [htag] at h; simp only [forceBv64_eq] at h
-        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       | negRelPtr id off =>
         rw [htag] at h; simp only [forceBv64_eq] at h
-        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
     | MSUB =>
       dsimp only [evalDataProc3MaddSub64] at h
       refine ite_opt_same (fun h => ?_) (fun h => by cases h) h
@@ -8356,16 +8497,16 @@ private theorem evalDataProc3Partial_same {ps ps' : Arm64PartialFastState} {w : 
       | unknown | bytes _ => rw [htag] at h; cases h
       | relPtr id off =>
         rw [htag] at h; simp only [forceBv64_eq] at h
-        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
       | negRelPtr id off =>
         rw [htag] at h; simp only [forceBv64_eq] at h
-        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl⟩) h
+        exact optCases_setChecked_same (fun _ => advancePc_same_of ⟨rfl, rfl, rfl⟩) h
     | _ => cases h
 
 private theorem evalSimdInsDupPartial_same {ps ps' : Arm64PartialFastState} {q op : Bool}
     {imm5 : BitVec 5} {imm4 : BitVec 4} {rn rd : BitVec 5}
     (h : evalSimdInsDupPartial ps q op imm5 imm4 rn rd = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧ ps'.exclMon = ps.exclMon := by
   unfold evalSimdInsDupPartial at h
   refine ite_opt_same (fun h => by cases h) (fun h => ?_) h
   dsimp only at h
@@ -8379,22 +8520,28 @@ private theorem evalSimdInsDupPartial_same {ps ps' : Arm64PartialFastState} {q o
 
 private theorem evalHotAluPartial_same {ps ps' : Arm64PartialFastState} {inst : Arm64.Instr}
     (hstep : evalHotAluPartial ps inst = some ps') :
-    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic := by
+    ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧
+    ps'.exclMon = (match inst with
+      | .barrier _ op2 => if op2 == 2#3 then false else ps.exclMon
+      | _ => ps.exclMon) ∧
+    (match inst with
+     | .ldxr .. | .ldxp .. | .stxr .. | .stxp .. | .system .. => False
+     | _ => True) := by
   cases inst with
-  | adr => exact evalAdrPartial_same hstep
-  | moveWide => exact evalMoveWidePartial_same hstep
-  | addSubImm => exact evalAddSubCore_same hstep
-  | addSubShift => exact evalAddSubCore_same hstep
-  | addSubExt => exact evalAddSubCore_same hstep
-  | logicalImm => exact evalLogicalCore_same hstep
-  | logicalShift => exact evalLogicalShiftPartial_same hstep
-  | bitfield => exact evalBitfieldPartial_same hstep
-  | condCompareReg => exact evalCondCompareRegPartial_same hstep
-  | condCompareImm => exact evalCondCompareImmPartial_same hstep
-  | condSelect => exact evalCondSelectPartial_same hstep
-  | dataProc3 => exact evalDataProc3Partial_same hstep
-  | fmovGprVec => exact evalFmovGprVecPartial_same hstep
-  | simdInsDup => exact evalSimdInsDupPartial_same hstep
+  | adr => exact let ⟨h1, h2, h3⟩ := evalAdrPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | moveWide => exact let ⟨h1, h2, h3⟩ := evalMoveWidePartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | addSubImm => exact let ⟨h1, h2, h3⟩ := evalAddSubCore_same hstep; ⟨h1, h2, h3, trivial⟩
+  | addSubShift => exact let ⟨h1, h2, h3⟩ := evalAddSubCore_same hstep; ⟨h1, h2, h3, trivial⟩
+  | addSubExt => exact let ⟨h1, h2, h3⟩ := evalAddSubCore_same hstep; ⟨h1, h2, h3, trivial⟩
+  | logicalImm => exact let ⟨h1, h2, h3⟩ := evalLogicalCore_same hstep; ⟨h1, h2, h3, trivial⟩
+  | logicalShift => exact let ⟨h1, h2, h3⟩ := evalLogicalShiftPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | bitfield => exact let ⟨h1, h2, h3⟩ := evalBitfieldPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | condCompareReg => exact let ⟨h1, h2, h3⟩ := evalCondCompareRegPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | condCompareImm => exact let ⟨h1, h2, h3⟩ := evalCondCompareImmPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | condSelect => exact let ⟨h1, h2, h3⟩ := evalCondSelectPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | dataProc3 => exact let ⟨h1, h2, h3⟩ := evalDataProc3Partial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | fmovGprVec => exact let ⟨h1, h2, h3⟩ := evalFmovGprVecPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | simdInsDup => exact let ⟨h1, h2, h3⟩ := evalSimdInsDupPartial_same hstep; ⟨h1, h2, h3, trivial⟩
   | b offset =>
     change forceBv64 (ps.fs.pc + offset) (fun target => some (ps.setPc target)) = some ps' at hstep
     rw [forceBv64_eq] at hstep; injection hstep with h'; subst h'; simp
@@ -8432,22 +8579,42 @@ private theorem evalHotAluPartial_same {ps ps' : Arm64PartialFastState} {inst : 
     split at hstep
     · injection hstep with h'; subst h'; simp
     · cases hstep
-  | cbz => exact evalCbzPartial_same hstep
-  | tbz => exact evalTbzPartial_same hstep
+  | cbz => exact let ⟨h1, h2, h3⟩ := evalCbzPartial_same hstep; ⟨h1, h2, h3, trivial⟩
+  | tbz => exact let ⟨h1, h2, h3⟩ := evalTbzPartial_same hstep; ⟨h1, h2, h3, trivial⟩
   | nop =>
     change some ps.advancePc = some ps' at hstep
     injection hstep with h'; subst h'; simp
-  | hint _ =>
-    change some ps.advancePc = some ps' at hstep
-    injection hstep with h'; subst h'; simp
-  | barrier _ _ =>
-    change some ps.advancePc = some ps' at hstep
-    injection hstep with h'; subst h'; simp
-  | sysReg => exact evalSysRegPartial_same hstep
+  | hint imm =>
+    change some (if Arm64.isPureNopHint imm then ps.advancePc
+      else ps.setStatus (.Exception "unsupported HINT")) = some ps' at hstep
+    injection hstep with h'; subst h'
+    split <;> simp
+  | barrier _ op2 =>
+    change some (if op2 == 2#3 then (ps.clearExclMonState.advancePc).withExclMon false
+      else ps.advancePc) = some ps' at hstep
+    injection hstep with h'; subst h'
+    split <;> simp_all
+  | sysReg => exact let ⟨h1, h2, h3⟩ := evalSysRegPartial_same hstep; ⟨h1, h2, h3, trivial⟩
   | msrDitImm imm4 =>
-    change some (ps.setDit (imm4.getLsbD 0)).advancePc = some ps' at hstep
-    injection hstep with h'; subst h'; simp
+    change (if !ps.fs.cpu.dit then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT"))
+      else some (ps.setDit (imm4.getLsbD 0)).advancePc) = some ps' at hstep
+    split at hstep <;> (injection hstep with h'; subst h'; simp)
   | _ => cases hstep
+
+/-- Exclusive-monitor invariant for `evalHotAluPartial`: never matches LL/SC or `.system`
+    instructions, clears `exclMon` on `CLREX` (`.barrier _ 2#3`), and preserves `exclMon`
+    otherwise. -/
+theorem evalHotAluPartial_exclMon {ps ps' : Arm64PartialFastState} {inst : Arm64.Instr}
+    (hstep : evalHotAluPartial ps inst = some ps') :
+    ps'.exclMon = (match inst with
+      | .barrier _ op2 => if op2 == 2#3 then false else ps.exclMon
+      | _ => ps.exclMon) ∧
+    (match inst with
+     | .ldxr .. | .ldxp .. | .stxr .. | .stxp .. | .system .. => False
+     | _ => True) :=
+  let ⟨_, _, hex, hni⟩ := evalHotAluPartial_same hstep
+  ⟨hex, hni⟩
 
 private theorem evalHotAluPartial_exec_mem_eq {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
     {s : Arm64.State} {inst : Arm64.Instr}
@@ -8456,14 +8623,23 @@ private theorem evalHotAluPartial_exec_mem_eq {ρ : Nat → BitVec 64} {ps ps' :
     (Arm64.execInstPure inst s).mem = s.mem := by
   cases inst with
   | adr | moveWide | bitfield | condSelect | b | bl | br | blr | ret
-  | nop | hint _ | msrDitImm => rfl
+  | nop => rfl
+  | msrDitImm imm4 =>
+    dsimp only [Arm64.execInstPure]
+    split <;> rfl
+  | hint imm =>
+    dsimp only [Arm64.execInstPure]
+    split <;> rfl
   | barrier crm op2 =>
     rw [show Arm64.execInstPure (.barrier crm op2) s =
-      (if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
+      (if op2 == 2#3 then s.clearExclMon.advancePC
+       else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
        else if op2 == 6#3 then s.isbIcache.advancePC else s.advancePC) from rfl]
     split
     · rfl
-    · split <;> rfl
+    · split
+      · rfl
+      · split <;> rfl
   | addSubImm => exact (evalAddSubImmPartial_sound hag hstep).2
   | addSubShift => exact (evalAddSubShiftPartial_sound hag hstep).2
   | addSubExt => exact (evalAddSubExtPartial_sound hag hstep).2
@@ -8503,10 +8679,24 @@ theorem evalHotAluPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
       GuardedStaticMapped ps' ∧
       GuardedPreserved ps.guardedStatic s.mem (Arm64.execInstPure inst s).mem) := by
   obtain ⟨h1, h2, h3⟩ := evalHotAluPartial_sound hag hstep
-  obtain ⟨hfm, hgs⟩ := evalHotAluPartial_same hstep
+  obtain ⟨hfm, hgs, _, _⟩ := evalHotAluPartial_same hstep
   have hmem := evalHotAluPartial_exec_mem_eq hag hstep
   exact ⟨h1, h2, h3, hgs, fun hgm =>
     ⟨guardedStaticMapped_of_same_perm hgs (fun _ _ hm => by rw [hfm]; exact hm) hgm,
      GuardedPreserved.of_eq hmem⟩⟩
+
+/-- Every instruction accepted by `evalHotAluPartial` executes deterministically under
+    `Arm64.execInst`, matching `.det (Arm64.execInstPure inst s)`. -/
+theorem evalHotAluPartial_execInst_eq_det {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
+    {s : Arm64.State} {inst : Arm64.Instr}
+    (hag : ps.Agrees ρ s)
+    (hstep : evalHotAluPartial ps inst = some ps') :
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) := by
+  unfold Arm64.execInst
+  rw [hag.pendingMovprfx]
+  dsimp only
+  cases inst with
+  | sve _ => cases hstep
+  | _ => rfl
 
 end ProofLib.Arm64.FastExec

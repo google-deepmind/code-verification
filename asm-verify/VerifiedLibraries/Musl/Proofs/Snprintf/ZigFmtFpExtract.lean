@@ -14,7 +14,7 @@ public import VerifiedLibraries.Musl.Proofs.Pure.FmtFp.FmtFpModel
 public import VerifiedLibraries.Musl.Proofs.Pure.FmtFp.F128Exact
 
 import VerifiedLibraries.Musl.Proofs.Pure.FmtFp.FmtFpExtract
-import VerifiedLibraries.Musl.Proofs.F128.Mul
+import VerifiedLibraries.Musl.Proofs.F128.Specs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.Sep.StackFrame
 import ProofLib.Arm64.V5.Arm64RawStep

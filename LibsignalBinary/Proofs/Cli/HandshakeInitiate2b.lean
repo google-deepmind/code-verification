@@ -15,6 +15,7 @@ import ProofLib.Arm64.V5.Arm64Bridge
 import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_handshake::initiate` Stage 2b (`b39..b68`) (`Cli.HandshakeInitiate2b`)
@@ -34,6 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk
@@ -1355,7 +1357,7 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ipm have herr' consuming [herra] by sepForall2_elim pa2 sa2
       ipm goal apply hyp herr'
       ipm goal split left []; · ipm goal pure; exact ⟨trivial, hpa2_ge, hsa2_ge⟩
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctxa]; · ipm frame
       ipm frame
     ipm have hbupd_emp by (show emp ⊢ |==> emp from AtomSep.bupd_intro emp)
     by_cases hdrop0 : pl.atomAddr LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.cliDropGlueGetIdentityClosureAtom.id = 0#64
@@ -1364,13 +1366,13 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ipm goal apply by hs_blk57_dealloc16 E retPost tailPost sretPtr idPtr futPtr
         w0 (word64OfBytesLE (bs40.drop 32) 0) 1#64 (word64OfBytesLE (bs40.drop 24) 0)
         (word64OfBytesLE (bs40.drop 8) 0) (word64OfBytesLE bs40 0) (word64OfBytesLE (bs40.drop 16) 0) pa2 sa2 emp
-      ipm goal split left []; · ipm frame
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hvt8]; · ipm frame
+      ipm goal split left [hvt16]; · ipm frame
       ipm frame
       ipm intro [_hemp, hheap']
       ipm have hw consuming [hheap'] by hpost_b59
       ipm goal apply hyp hw
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm frame
       ipm frame
     · rw [show (pl.atomAddr LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.cliDropGlueGetIdentityClosureAtom.id == 0#64) = false by rw [beq_eq_false_iff_ne]; exact hdrop0]
       simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1380,13 +1382,13 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ipm goal apply by hs_blk57_dealloc16 E retPost tailPost sretPtr idPtr futPtr
         w0 (word64OfBytesLE (bs40.drop 32) 0) 1#64 (word64OfBytesLE (bs40.drop 24) 0)
         (word64OfBytesLE (bs40.drop 8) 0) (word64OfBytesLE bs40 0) (word64OfBytesLE (bs40.drop 16) 0) pa2 sa2 emp
-      ipm goal split left []; · ipm frame
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hvt8]; · ipm frame
+      ipm goal split left [hvt16]; · ipm frame
       ipm frame
       ipm intro [_hemp, hheap']
       ipm have hw consuming [hheap'] by hpost_b59
       ipm goal apply hyp hw
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm frame
       ipm frame
   | some p =>
     rcases p with ⟨ourIk, ourIdSk⟩
@@ -1580,7 +1582,7 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       ipm have hok' consuming [hok4] by sepForall1_elim sa2
       ipm goal apply hyp hok'
       ipm goal split left []; · ipm goal pure; exact ⟨rfl, hpa2_ge, hsa2_ge⟩
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctxa]; · ipm frame
       ipm frame
     by_cases hdrop0 : pl.atomAddr LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.cliDropGlueGetIdentityClosureAtom.id = 0#64
     · rw [show (pl.atomAddr LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.cliDropGlueGetIdentityClosureAtom.id == 0#64) = true by simp [hdrop0]]
@@ -1590,13 +1592,13 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         (word64OfBytesLE (bs48.drop 32) 0) (word64OfBytesLE (bs48.drop 16) 0)
         (word64OfBytesLE (bs48.drop 8) 0) (word64OfBytesLE (bs48.drop 24) 0) pa2 sa2
         (ptsToUninit (ab 0 + 776#64) 720 ∗ ptsToUninit (ab 0 + 1887#64) 5425)
-      ipm goal split left []; · ipm frame
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hvt8]; · ipm frame
+      ipm goal split left [hvt16]; · ipm frame
       ipm frame
       ipm intro [hextra', hheap']
       ipm have hw consuming [hextra', hheap'] by hpost_b59
       ipm goal apply hyp hw
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm frame
       ipm frame
     · rw [show (pl.atomAddr LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.cliDropGlueGetIdentityClosureAtom.id == 0#64) = false by rw [beq_eq_false_iff_ne]; exact hdrop0]
       simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1609,13 +1611,13 @@ private theorem hs_blk40_idkp {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         (word64OfBytesLE (bs48.drop 32) 0) (word64OfBytesLE (bs48.drop 16) 0)
         (word64OfBytesLE (bs48.drop 8) 0) (word64OfBytesLE (bs48.drop 24) 0) pa2 sa2
         (ptsToUninit (ab 0 + 776#64) 720 ∗ ptsToUninit (ab 0 + 1887#64) 5425)
-      ipm goal split left []; · ipm frame
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hvt8]; · ipm frame
+      ipm goal split left [hvt16]; · ipm frame
       ipm frame
       ipm intro [hextra', hheap']
       ipm have hw consuming [hextra', hheap'] by hpost_b59
       ipm goal apply hyp hw
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm frame
       ipm frame
 
 /-- Shared reclamation of `b61..b67` scratch (`1520..7312`, `728..768`, `776..840`). -/
@@ -1955,10 +1957,10 @@ private theorem hs_blk61_stage_params {onExit : ProcessOutcome → Prop} {pl : L
   ipm have h5680_u consuming [H111111] by Entails.of_eq (enc128_to_u128 _ _)
   ipm have h5664_u consuming [H1111111] by Entails.of_eq (enc128_to_u128 _ _)
   ipm have h5648_u consuming [H11111111] by Entails.of_eq (enc128_to_u128 _ _)
-  ipm have h5632_u consuming [H111111111] by Entails.of_eq (enc128_to_u128 _ _)
-  ipm have h4112_u consuming [H111111112] by Entails.of_eq (enc128_to_u128 _ _)
-  ipm have h4096_u consuming [H111111113] by Entails.of_eq (enc128_to_u128 _ _)
-  ipm have h4080_u consuming [H111111114] by Entails.of_eq (enc128_to_u128 _ _)
+  ipm have h5632_u consuming [H1111111148] by Entails.of_eq (enc128_to_u128 _ _)
+  ipm have h4112_u consuming [H1111111147] by Entails.of_eq (enc128_to_u128 _ _)
+  ipm have h4096_u consuming [H1111111146] by Entails.of_eq (enc128_to_u128 _ _)
+  ipm have h4080_u consuming [H1111111145] by Entails.of_eq (enc128_to_u128 _ _)
   -- Call no_alloc_shim (sym 11 cc 14)
   hs_exec 11, 14, 0, 0, E.noAllocShimOk, rustNoAllocShimSpec, [] by ipm frame
   ipm intro _hshim

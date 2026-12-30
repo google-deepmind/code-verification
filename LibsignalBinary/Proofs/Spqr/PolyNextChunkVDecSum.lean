@@ -23,6 +23,7 @@ import GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Spqr.CpuCheck
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkPure
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `PolyEncoder::next_chunk` V5 Lagrange Sum & Slot Writeback (`B98..B99`, `B104..B145`)
@@ -43,6 +44,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecSum
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -1017,8 +1019,8 @@ private theorem v5_pmult_tail_122 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
       hwcapStackNeed hwcapInv ab (ab 0 + 1264#64) (ab 0 + 1296#64)
       (pl.atomAddr storageAtom.id + 8#64 + 8#64) 1#64 (pl.atomAddr forceVtableAtom.id)
       (pnSymAddr pl 30) rfl ha16 rfl hstor_al hstor_bnd ?_)
-    unfold SpqrCpuStorageHwReady SpqrCpuStorageReadyAt
-    dsimp only
+    rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+      CpuCheck.spqrCpuStorageReadyAt_one_eq]
     simp only [sepConj_assoc, sepConj_pure_pull_r]
     refine pure_sepConj_elim_left fun ⟨hstor_al', hstor_bnd'⟩ => ?_
     prog_steps_block
@@ -1030,9 +1032,12 @@ private theorem v5_pmult_tail_122 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
         ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
         ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
         ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-        ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢
-        SpqrCpuStorageHwReady pl :=
-      pure_sepConj_intro_left ⟨hstor_al', hstor_bnd'⟩ Entails.rfl
+        ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+        AtomSep.cpuPmull) ⊢
+        SpqrCpuStorageHwReady pl := by
+      rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+        CpuCheck.spqrCpuStorageReadyAt_one_eq]
+      exact pure_sepConj_intro_left ⟨hstor_al', hstor_bnd'⟩ Entails.rfl
     have hy_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 y.value)) =
         BitVec.zeroExtend 64 y.value := by
       apply BitVec.eq_of_getLsbD_eq; intro b hb; simp [BitVec.truncate_eq_setWidth, hb]
@@ -1045,8 +1050,9 @@ private theorem v5_pmult_tail_122 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
     exact Entails.trans (by sep_perm)
       (Entails.trans (sepConj_mono_left _ hall) (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm))))
   | true =>
-    dsimp only [SpqrOnceStorageAt, SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt]
-    rw [hfc]
+    dsimp only [SpqrOnceStorageAt]
+    rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+      CpuCheck.spqrCpuStorageReadyAt_one_eq, hfc]
     simp only [sepConj_assoc, sepConj_pure_pull_r]
     refine pure_sepConj_elim_left fun ⟨hstor_al, hstor_bnd⟩ => ?_
     prog_enter
@@ -1062,9 +1068,12 @@ private theorem v5_pmult_tail_122 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
         ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
         ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
         ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-        ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢
-        SpqrCpuStorageHwReady pl :=
-      pure_sepConj_intro_left ⟨hstor_al, hstor_bnd⟩ Entails.rfl
+        ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+        AtomSep.cpuPmull) ⊢
+        SpqrCpuStorageHwReady pl := by
+      rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+        CpuCheck.spqrCpuStorageReadyAt_one_eq]
+      exact pure_sepConj_intro_left ⟨hstor_al, hstor_bnd⟩ Entails.rfl
     have hy_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 y.value)) =
         BitVec.zeroExtend 64 y.value := by
       apply BitVec.eq_of_getLsbD_eq; intro b hb; simp [BitVec.truncate_eq_setWidth, hb]
@@ -1347,8 +1356,8 @@ private theorem v5_pmult_loop2_115 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
         hwcapStackNeed hwcapInv ab (ab 0 + 1264#64) (ab 0 + 1296#64)
         (pl.atomAddr storageAtom.id + 8#64 + 8#64) 1#64 (pl.atomAddr forceVtableAtom.id)
         (pnSymAddr pl 30) rfl ha16 rfl hstor_al hstor_bnd ?_)
-      unfold SpqrCpuStorageHwReady SpqrCpuStorageReadyAt
-      dsimp only
+      rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+        CpuCheck.spqrCpuStorageReadyAt_one_eq]
       simp only [sepConj_assoc, sepConj_pure_pull_r]
       refine pure_sepConj_elim_left fun ⟨hstor_al', hstor_bnd'⟩ => ?_
       prog_steps_block
@@ -1363,9 +1372,12 @@ private theorem v5_pmult_loop2_115 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
           ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
           ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
           ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-          ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢
-          SpqrCpuStorageHwReady pl :=
-        pure_sepConj_intro_left ⟨hstor_al', hstor_bnd'⟩ Entails.rfl
+          ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+          AtomSep.cpuPmull) ⊢
+          SpqrCpuStorageHwReady pl := by
+        rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+          CpuCheck.spqrCpuStorageReadyAt_one_eq]
+        exact pure_sepConj_intro_left ⟨hstor_al', hstor_bnd'⟩ Entails.rfl
       have hc0_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (cs[i]'(by omega)).value)) =
           BitVec.zeroExtend 64 (cs[i]'(by omega)).value := by
         apply BitVec.eq_of_getLsbD_eq; intro b hb; simp [BitVec.truncate_eq_setWidth, hb]
@@ -1378,8 +1390,9 @@ private theorem v5_pmult_loop2_115 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
       exact Entails.trans (by sep_perm)
         (Entails.trans (sepConj_mono_left _ hall) (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm))))
     | true =>
-      dsimp only [SpqrOnceStorageAt, SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt]
-      rw [hfc]
+      dsimp only [SpqrOnceStorageAt]
+      rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+        CpuCheck.spqrCpuStorageReadyAt_one_eq, hfc]
       simp only [sepConj_assoc, sepConj_pure_pull_r]
       refine pure_sepConj_elim_left fun ⟨hstor_al, hstor_bnd⟩ => ?_
       prog_enter
@@ -1397,9 +1410,12 @@ private theorem v5_pmult_loop2_115 (fp : BitVec 64) (hfp : fp = ab 0 + 1360#64)
           ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
           ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
           ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-          ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢
-          SpqrCpuStorageHwReady pl :=
-        pure_sepConj_intro_left ⟨hstor_al, hstor_bnd⟩ Entails.rfl
+          ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+          AtomSep.cpuPmull) ⊢
+          SpqrCpuStorageHwReady pl := by
+        rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+          CpuCheck.spqrCpuStorageReadyAt_one_eq]
+        exact pure_sepConj_intro_left ⟨hstor_al, hstor_bnd⟩ Entails.rfl
       refine Entails.trans ?_ (h118 v8c v9c v10c hsc)
       exact Entails.trans (by sep_perm) (sepConj_mono_left _ hpack) |>.trans (by sep_perm)
 

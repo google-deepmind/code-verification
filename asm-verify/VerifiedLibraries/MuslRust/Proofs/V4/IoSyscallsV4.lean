@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.IoSyscallsV4
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
@@ -22,7 +22,7 @@ import ProofLib.Arm64.V4.Arm64RulesCtrl
 import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Object.ElfSlice
 
 /-!

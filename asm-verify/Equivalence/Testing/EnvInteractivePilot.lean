@@ -47,12 +47,13 @@ open Equivalence.Testing
 public def EnvStepMod {Env Ev Out : Type}
     (obs : StepObserver Ev Out) (strat : EnvStrategy Env Ev)
     (c0 c1 : EnvConfig Env Ev) : Prop :=
-  (∀ sve : SveState,
+  (∀ sve : SveState, sve.pendingMovprfx = none →
     EnvStep obs strat { c0 with state := { c0.state with sve := sve } }
       { c1 with state := { c1.state with sve := sve } }) ∧
-  (∀ (sve : SveState) (c' : EnvConfig Env Ev),
+  (∀ (sve : SveState) (c' : EnvConfig Env Ev), sve.pendingMovprfx = none →
     EnvStep obs strat { c0 with state := { c0.state with sve := sve } } c' →
-      ∃ sve' : SveState, c' = { c1 with state := { c1.state with sve := sve' } })
+      ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+        c' = { c1 with state := { c1.state with sve := sve' } })
 
 /-- Exact deterministic-modulo-SVE closed-loop execution chain of length `n` from `c0` to `cf` under
     `EnvStep obs strat`. -/
@@ -98,31 +99,37 @@ private theorem envDetChain_steps_from {Env Ev Out : Type}
     {cfg : Nat → EnvConfig Env Ev} {cf : EnvConfig Env Ev} {n : Nat}
     (hEnd : cfg n = cf)
     (hStep : ∀ i, i < n →
-      (∀ sve : SveState,
+      (∀ sve : SveState, sve.pendingMovprfx = none →
         EnvStep obs strat { cfg i with state := { (cfg i).state with sve := sve } }
           { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve } }) ∧
-      (∀ (sve : SveState) (c' : EnvConfig Env Ev),
+      (∀ (sve : SveState) (c' : EnvConfig Env Ev), sve.pendingMovprfx = none →
         EnvStep obs strat { cfg i with state := { (cfg i).state with sve := sve } } c' →
-          ∃ sve' : SveState, c' = { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve' } })) :
-    ∀ k, k ≤ n → ∀ sve : SveState,
+          ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+            c' = { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve' } })) :
+    ∀ k, k ≤ n → ∀ sve : SveState, sve.pendingMovprfx = none →
       EnvSteps obs strat { cfg k with state := { (cfg k).state with sve := sve } }
         { cf with state := { cf.state with sve := sve } } := by
-  intro k hk sve
+  intro k hk sve hmov
   induction hd : n - k generalizing k with
   | zero =>
     have heq : k = n := by omega
     subst heq; rw [hEnd]; exact .refl _
   | succ d ih =>
     have hlt : k < n := by omega
-    exact .step ((hStep k hlt).1 sve) (ih (k + 1) (by omega) (by omega))
+    exact .step ((hStep k hlt).1 sve hmov) (ih (k + 1) (by omega) (by omega))
 
 public theorem EnvDetChain.envSteps {Env Ev Out : Type}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
     {c0 cf : EnvConfig Env Ev} {n : Nat}
-    (c : EnvDetChain obs strat c0 cf n) :
+    (c : EnvDetChain obs strat c0 cf n)
+    (hmov : c0.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     EnvSteps obs strat c0 { cf with state := { cf.state with sve := c0.state.sve } } := by
   obtain ⟨cfg, h0, hEnd, hStep⟩ := c
-  have h := envDetChain_steps_from hEnd hStep 0 (Nat.zero_le n) c0.state.sve
+  have h := envDetChain_steps_from hEnd hStep 0 (Nat.zero_le n) c0.state.sve hmov
   rw [h0] at h
   exact h
 
@@ -147,32 +154,41 @@ public theorem EnvDetChain.reachable_mem {Env Ev Out : Type}
     {c0 cf : EnvConfig Env Ev} {n : Nat}
     (c : EnvDetChain obs strat c0 cf n)
     (hTerm : ∀ sve c', ¬ EnvStep obs strat { cf with state := { cf.state with sve := sve } } c')
-    {c' : EnvConfig Env Ev} (hSt : EnvSteps obs strat c0 c') :
+    {c' : EnvConfig Env Ev} (hSt : EnvSteps obs strat c0 c')
+    (hmov : c0.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∃ cfg : Nat → EnvConfig Env Ev,
       cfg 0 = c0 ∧ cfg n = cf ∧
       (∀ i, i < n →
-        (∀ sve : SveState,
+        (∀ sve : SveState, sve.pendingMovprfx = none →
           EnvStep obs strat { cfg i with state := { (cfg i).state with sve := sve } }
             { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve } }) ∧
-        (∀ (sve : SveState) (d' : EnvConfig Env Ev),
+        (∀ (sve : SveState) (d' : EnvConfig Env Ev), sve.pendingMovprfx = none →
           EnvStep obs strat { cfg i with state := { (cfg i).state with sve := sve } } d' →
-            ∃ sve' : SveState, d' = { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve' } })) ∧
-      ∃ k sve, k ≤ n ∧ c' = { cfg k with state := { (cfg k).state with sve := sve } } := by
+            ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+              d' = { cfg (i + 1) with state := { (cfg (i + 1)).state with sve := sve' } })) ∧
+      ∃ k sve, sve.pendingMovprfx = none ∧ k ≤ n ∧
+        c' = { cfg k with state := { (cfg k).state with sve := sve } } := by
   obtain ⟨cfg, h0, hEnd, hStep⟩ := c
   refine ⟨cfg, h0, hEnd, hStep, ?_⟩
   suffices hGen : ∀ a x, EnvSteps obs strat a x →
-      ∀ k sve, k ≤ n → a = { cfg k with state := { (cfg k).state with sve := sve } } →
-        ∃ j sve', j ≤ n ∧ x = { cfg j with state := { (cfg j).state with sve := sve' } } by
-    exact hGen c0 c' hSt 0 c0.state.sve (Nat.zero_le n) (by rw [h0])
+      ∀ k sve, sve.pendingMovprfx = none → k ≤ n →
+        a = { cfg k with state := { (cfg k).state with sve := sve } } →
+        ∃ j sve', sve'.pendingMovprfx = none ∧ j ≤ n ∧
+          x = { cfg j with state := { (cfg j).state with sve := sve' } } by
+    exact hGen c0 c' hSt 0 c0.state.sve hmov (Nat.zero_le n) (by rw [h0])
   intro a x hFrom
   induction hFrom with
-  | refl u => intro k sve hk ha; exact ⟨k, sve, hk, ha⟩
+  | refl u => intro k sve hmp hk ha; exact ⟨k, sve, hmp, hk, ha⟩
   | @step u b d hub _ ih =>
-    intro k sve hk hu
+    intro k sve hmp hk hu
     subst hu
     by_cases hlt : k < n
-    · obtain ⟨sve', hb⟩ := (hStep k hlt).2 sve b hub
-      exact ih (k + 1) sve' (by omega) hb
+    · obtain ⟨sve', hmp', hb⟩ := (hStep k hlt).2 sve b hmp hub
+      exact ih (k + 1) sve' hmp' (by omega) hb
     · have heq : k = n := by omega
       subst heq; rw [hEnd] at hub
       exact False.elim (hTerm sve b hub)
@@ -181,14 +197,19 @@ public theorem EnvDetChain.noWrong {Env Ev Out : Type}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
     {c0 cf : EnvConfig Env Ev} {n : Nat} {code : BitVec 64}
     (c : EnvDetChain obs strat c0 cf n)
-    (hExit : cf.state.status = .Exited code) :
+    (hExit : cf.state.status = .Exited code)
+    (hmov : c0.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∀ tr, ¬ HasEnvBehavior obs strat c0 (.wrong tr) := by
   rintro tr ⟨x, hSt, hW, _⟩
-  obtain ⟨cfg, _, hEnd, hStep, k, sve, hk, rfl⟩ :=
+  obtain ⟨cfg, _, hEnd, hStep, k, sve, hmp, hk, rfl⟩ :=
     c.reachable_mem (fun sve c' hs =>
-      envStep_exited_false (c := { cf with state := { cf.state with sve := sve } }) hExit hs) hSt
+      envStep_exited_false (c := { cf with state := { cf.state with sve := sve } }) hExit hs) hSt hmov
   by_cases hlt : k < n
-  · have hStK := (hStep k hlt).1 sve
+  · have hStK := (hStep k hlt).1 sve hmp
     have hRun : ({ cfg k with state := { (cfg k).state with sve := sve } } : EnvConfig Env Ev).state.status = .Running :=
       envStep_running hStK
     rcases hW with h | h | ⟨_, h⟩ | ⟨_, hNo⟩
@@ -204,15 +225,20 @@ public theorem EnvDetChain.noOom {Env Ev Out : Type}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
     {c0 cf : EnvConfig Env Ev} {n : Nat} {code : BitVec 64}
     (c : EnvDetChain obs strat c0 cf n)
-    (hExit : cf.state.status = .Exited code) :
+    (hExit : cf.state.status = .Exited code)
+    (hmov : c0.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∀ tr, ¬ HasEnvBehavior obs strat c0 (.oom tr) := by
   rintro tr ⟨x, hSt, hOom, _⟩
-  obtain ⟨cfg, _, hEnd, hStep, k, sve, hk, rfl⟩ :=
+  obtain ⟨cfg, _, hEnd, hStep, k, sve, hmp, hk, rfl⟩ :=
     c.reachable_mem (fun sve c' hs =>
-      envStep_exited_false (c := { cf with state := { cf.state with sve := sve } }) hExit hs) hSt
+      envStep_exited_false (c := { cf with state := { cf.state with sve := sve } }) hExit hs) hSt hmov
   by_cases hlt : k < n
   · have hRun : ({ cfg k with state := { (cfg k).state with sve := sve } } : EnvConfig Env Ev).state.status = .Running :=
-      envStep_running ((hStep k hlt).1 sve)
+      envStep_running ((hStep k hlt).1 sve hmp)
     rw [hRun] at hOom; cases hOom
   · have heq : k = n := by omega
     subst heq; rw [hEnd] at hOom
@@ -231,7 +257,17 @@ public theorem EnvDetChain.sim_terminating {Env Ev Out : Type}
     (hExitB : cfB.state.status = .Exited code)
     (hEv : cfA.events = cfB.events)
     (hOut : obs.outcome (ProcessOutcome.ofOsState code cfA.state.os) =
-      obs.outcome (ProcessOutcome.ofOsState code cfB.state.os)) :
+      obs.outcome (ProcessOutcome.ofOsState code cfB.state.os))
+    (hmovA : c0A.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl))
+    (hmovB : c0B.state.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∃ (I : Nat → Bool → EnvConfig Env Ev → EnvConfig Env Ev → Prop),
       IsEnvHybridSim (· < ·) Nat.lt_wfRel.wf obs strat I ∧
       I nB false c0A c0B := by
@@ -239,22 +275,23 @@ public theorem EnvDetChain.sim_terminating {Env Ev Out : Type}
   let I : Nat → Bool → EnvConfig Env Ev → EnvConfig Env Ev → Prop :=
     fun k sync sA sB =>
       sync = false ∧ sA = c0A ∧ k ≤ nB ∧
-      ∃ sve : SveState, sB = { cfgB (nB - k) with state := { (cfgB (nB - k)).state with sve := sve } }
-  refine ⟨I, ?_, rfl, rfl, Nat.le_refl nB, c0B.state.sve, by simp [h0B]⟩
+      ∃ sve : SveState, sve.pendingMovprfx = none ∧
+        sB = { cfgB (nB - k) with state := { (cfgB (nB - k)).state with sve := sve } }
+  refine ⟨I, ?_, rfl, rfl, Nat.le_refl nB, c0B.state.sve, hmovB, by simp [h0B]⟩
   refine
     { noWrongB := ?_
       syncEq := ?_
       termMatch := ?_
       stepMatch := ?_ }
-  · rintro k sync sA sB ⟨_, _, hk, sve, rfl⟩
+  · rintro k sync sA sB ⟨_, _, hk, sve, hmp, rfl⟩
     by_cases h0 : k = 0
     · subst h0; simp only [Nat.sub_zero, hEndB]
       exact Or.inr ⟨ProcessOutcome.ofOsState code cfB.state.os,
         terminated_of_exited (s := { cfB.state with sve := sve }) hExitB⟩
     · have hlt : nB - k < nB := by omega
-      exact Or.inl (envStep_running ((hStepB (nB - k) hlt).1 sve))
+      exact Or.inl (envStep_running ((hStepB (nB - k) hlt).1 sve hmp))
   · rintro k sA sB ⟨hF, _⟩; cases hF
-  · rintro k sync sA sB outB ⟨_, rfl, hk, sve, rfl⟩ hTermB
+  · rintro k sync sA sB outB ⟨_, rfl, hk, sve, hmp, rfl⟩ hTermB
     by_cases h0 : k = 0
     · subst h0; simp only [Nat.sub_zero, hEndB] at hTermB ⊢
       have houtB : outB = ProcessOutcome.ofOsState code cfB.state.os := by
@@ -265,28 +302,28 @@ public theorem EnvDetChain.sim_terminating {Env Ev Out : Type}
           rw [hExitB] at hSig; cases hSig
       subst houtB
       exact ⟨{ cfA with state := { cfA.state with sve := sA.state.sve } },
-        ProcessOutcome.ofOsState code cfA.state.os, cA.envSteps,
+        ProcessOutcome.ofOsState code cfA.state.os, cA.envSteps hmovA,
         terminated_of_exited (s := { cfA.state with sve := sA.state.sve }) hExitA, hEv, hOut⟩
     · have hlt : nB - k < nB := by omega
       have hRun : ({ cfgB (nB - k) with state := { (cfgB (nB - k)).state with sve := sve } } : EnvConfig Env Ev).state.status = .Running :=
-        envStep_running ((hStepB (nB - k) hlt).1 sve)
+        envStep_running ((hStepB (nB - k) hlt).1 sve hmp)
       rcases hTermB with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
       · change ({ cfgB (nB - k) with state := { (cfgB (nB - k)).state with sve := sve } } : EnvConfig Env Ev).state.status = _ at hEx
         rw [hRun] at hEx; cases hEx
       · change ({ cfgB (nB - k) with state := { (cfgB (nB - k)).state with sve := sve } } : EnvConfig Env Ev).state.status = _ at hSig
         rw [hRun] at hSig; cases hSig
-  · rintro k sync sA sB ⟨_, rfl, hk, sve, rfl⟩ hRun
+  · rintro k sync sA sB ⟨_, rfl, hk, sve, hmp, rfl⟩ hRun
     by_cases h0 : k = 0
     · subst h0; simp only [Nat.sub_zero, hEndB] at hRun
       change cfB.state.status = .Running at hRun
       rw [hExitB] at hRun; cases hRun
     · have hlt : nB - k < nB := by omega
       obtain ⟨hSt, hDet⟩ := hStepB (nB - k) hlt
-      refine ⟨⟨_, hSt sve⟩, fun sB' hSt' => ?_⟩
-      obtain ⟨sve', hEq⟩ := hDet sve sB' hSt'
+      refine ⟨⟨_, hSt sve hmp⟩, fun sB' hSt' => ?_⟩
+      obtain ⟨sve', hmp', hEq⟩ := hDet sve sB' hmp hSt'
       subst hEq
       have hSub : nB - (k - 1) = nB - k + 1 := by omega
-      exact Or.inr ⟨k - 1, by omega, rfl, rfl, by omega, sve', by rw [hSub]⟩
+      exact Or.inr ⟨k - 1, by omega, rfl, rfl, by omega, sve', hmp', by rw [hSub]⟩
 
 private theorem find_read :
     Syscall.standardTable.find? (·.1 == SYS_READ) = some (SYS_READ, Arm64.execReadRel) := rfl
@@ -295,20 +332,101 @@ private theorem step_pureMem_svc_iff {s s' : State}
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchMem s.mem s.pc = some (.system false 0#16))
     (hicache : ∀ a, s.icache a = .synced := by
-      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first | rfl | (with_reducible assumption) | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔ evalSvcRel Program.pureMem.svc s s' := by
   have hfS : Program.pureMem.fetchState s = some (.system false 0#16) :=
     fetchState_of_fetchMem_icache hfetch hicache
   constructor
   · intro hs
     cases hs with
-    | exec _ hf hns => rw [hfS] at hf; cases hf; exact absurd rfl hns
-    | exec_svc _ _ hsvc => exact hsvc
+    | exec _ hf hns _ => rw [hfS] at hf; cases hf; exact absurd rfl hns
+    | exec_svc _ _ _ hsvc => exact hsvc
+    | exec_svc_movprfx _ _ hmp => rw [hmov] at hmp; cases hmp
     | halt_unmapped _ hf => rw [hfS] at hf; cases hf
   · intro hsvc
-    exact .exec_svc hrun hfS hsvc
+    exact .exec_svc hrun hfS hmov hsvc
 
 /-- Exact `Step Program.pureMem` characterization for `SYS_READ` (`63`) on `fd = 0` (`stdin`). -/
+private theorem lookupFd_zero_of_fds {fs : FsState} {desc : FdEntry}
+    (h : fs.fds 0#64 = some desc) :
+    fs.lookupFd (BitVec.truncate 32 (0#64 : BitVec 64)) = .ok (0#64, desc) := by
+  unfold FsState.fds at h
+  cases hslot : fs.proc.fds 0#64 with
+  | none => simp [hslot] at h
+  | some slot =>
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => simp [hslot, hofd] at h
+    | some ofd =>
+      simp only [hslot, hofd, Option.bind_some, Option.map_some, Option.some.injEq] at h
+      subst h
+      simp [FsState.lookupFd, FsState.lookupFdSlot, hslot, hofd]
+
+private theorem fds_setFd_self (fs : FsState) (fd : BitVec 64) (d : FdEntry) :
+    (fs.setFd fd (some d)).fds fd = some d := by
+  have hrt : ∀ id, FdEntry.ofSlotOfd { ofd := id, cloexec := d.cloexec } d.toOfd = d := by
+    intro id; cases d; rfl
+  unfold FsState.setFd FsState.fds
+  cases hslot : fs.proc.fds fd with
+  | some slot =>
+    simp [ProcFsState.setSlot, KernelFsState.setOfd, hrt]
+  | none =>
+    simp [FsState.openNewFd, ProcFsState.setSlot, KernelFsState.allocOfd, hrt]
+
+private theorem setFd_stdinPos (fs : FsState) (fd : BitVec 64) (e : Option FdEntry) :
+    (fs.setFd fd e).stdinPos = fs.stdinPos := by
+  cases e with
+  | none => rfl
+  | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+
+private theorem setFd_stdin (fs : FsState) (fd : BitVec 64) (e : Option FdEntry) :
+    (fs.setFd fd e).stdin = fs.stdin := by
+  cases e with
+  | none => rfl
+  | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+
+private theorem setFd_stdinQueue (fs : FsState) (fd : BitVec 64) (e : Option FdEntry) :
+    (fs.setFd fd e).stdinQueue = fs.stdinQueue := by
+  cases e with
+  | none => rfl
+  | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+
+private theorem setFd_entries (fs : FsState) (fd : BitVec 64) (e : Option FdEntry) :
+    (fs.setFd fd e).entries = fs.entries := by
+  cases e with
+  | none => rfl
+  | some d => unfold FsState.setFd; cases fs.proc.fds fd <;> rfl
+
+private theorem stdoutOpen_setStdinPos_setFd0 {fs : FsState} {p : Nat} {d : FdEntry}
+    (hOpen : StdoutOpen fs)
+    (h0 : fs.proc.fds 0#64 = some { ofd := 0, cloexec := false })
+    (h1 : fs.proc.fds 1#64 = some { ofd := 1, cloexec := false }) :
+    StdoutOpen ((fs.setStdinPos p).setFd 0#64 (some d)) := by
+  obtain ⟨hclosed, slot, ofd, hslot, hofd, hkind, hwr, hstream⟩ := hOpen
+  rw [h1] at hslot
+  cases hslot
+  refine ⟨?_, { ofd := 1, cloexec := false }, ofd, ?_, ?_, hkind, hwr, ?_⟩
+  · unfold FsState.setFd FsState.setStdinPos; simp [h0, ProcFsState.setSlot]; exact hclosed
+  · unfold FsState.setFd FsState.setStdinPos
+    simp [h0, ProcFsState.setSlot, h1]
+  · unfold FsState.setFd FsState.setStdinPos
+    simp [h0, KernelFsState.setOfd, hofd]
+  · unfold FsState.stdioOutputStream?; rfl
+
+private theorem proc_fds0_setStdinPos_setFd0 {fs : FsState} {p : Nat} {d : FdEntry}
+    (h0 : fs.proc.fds 0#64 = some { ofd := 0, cloexec := false }) (hclo : d.cloexec = false) :
+    ((fs.setStdinPos p).setFd 0#64 (some d)).proc.fds 0#64 = some { ofd := 0, cloexec := false } := by
+  unfold FsState.setFd FsState.setStdinPos
+  simp [h0, ProcFsState.setSlot, hclo]
+
+private theorem proc_fds1_setStdinPos_setFd0 {fs : FsState} {p : Nat} {d : FdEntry}
+    (h0 : fs.proc.fds 0#64 = some { ofd := 0, cloexec := false })
+    (h1 : fs.proc.fds 1#64 = some { ofd := 1, cloexec := false }) :
+    ((fs.setStdinPos p).setFd 0#64 (some d)).proc.fds 1#64 = some { ofd := 1, cloexec := false } := by
+  unfold FsState.setFd FsState.setStdinPos
+  simp [h0, ProcFsState.setSlot, h1]
+
 public theorem step_read_stdin_iff {s s' : State} {buf : BitVec 64} {len : Nat} {desc : FdEntry}
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchMem s.mem s.pc = some (.system false 0#16))
@@ -325,21 +443,23 @@ public theorem step_read_stdin_iff {s s' : State} {buf : BitVec 64} {len : Nat} 
     (hne : (s.os.fs.stdin.drop desc.offset).isEmpty = false)
     (hwr : s.mem.canWrite buf ((s.os.fs.stdin.drop desc.offset).take len).length = true)
     (hicache : ∀ a, s.icache a = .synced := by
-      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first | rfl | (with_reducible assumption) | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
       let chunk := (s.os.fs.stdin.drop desc.offset).take len
       let newPos := desc.offset + chunk.length
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s
             (AsmCore.SyscallResult.retVal
               (s.mem.writeBytes buf chunk)
-              ((s.os.setFs ({ s.os.fs with stdinPos := newPos }.setFd 0#64 (some { desc with offset := newPos }))).appendTrace
+              ((s.os.setFs ((s.os.fs.setStdinPos newPos).setFd 0#64 (some { desc with offset := newPos }))).appendTrace
                 (TraceEvent.ofStdinBytes chunk))
               (BitVec.ofNat 64 chunk.length))) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff hrun hfetch hicache]
-  unfold evalSvcRel Program.pureMem Program.pureWithSvc CpuProgram.ofSvc Syscall.standard Arm64.Syscall.dispatch
+  rw [step_pureMem_svc_iff hrun hfetch hicache hmov]
+  unfold evalSvcRel Program.pureMem Program.pureWithSvc Syscall.standard Arm64.Syscall.dispatch
   dsimp only
   rw [hx8, find_read]
   have hlen64 : (BitVec.ofNat 64 len).toNat = len := by
@@ -348,15 +468,19 @@ public theorem step_read_stdin_iff {s s' : State} {buf : BitVec 64} {len : Nat} 
   have hLim : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := by
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by unfold USER_VA_LIMIT; omega)
   have hnotgt : ¬ (buf.toNat + len > USER_VA_LIMIT) := by omega
-  have hslt : (BitVec.truncate 32 (0#64 : BitVec 64)).slt 0#32 = false := by decide
-  have hfd0 : BitVec.zeroExtend 64 (BitVec.truncate 32 (0#64 : BitVec 64)) = 0#64 := by decide
-  simp only [Arm64.execReadRel, AsmCore.execReadRel, AsmCore.execRead, FsState.lookupFd,
-    hx0, hx1, hx2, hslt, hfd0, hfd, hkind, hacc, FdAccessMode.canRead,
+  have hlu := lookupFd_zero_of_fds hfd
+  simp only [Arm64.execReadRel, AsmCore.execReadRel, AsmCore.execRead,
+    hx0, hx1, hx2, hlu, hkind, hacc, FdAccessMode.canRead,
     show (FdKind.stdio == .devUrandom) = false from rfl,
+    show (FdKind.stdio == .oPath) = false from rfl,
+    show (FdKind.stdio == .localDir) = false from rfl,
+    show (FdKind.stdio == .localFile) = false from rfl,
+    show (FdKind.stdio == .memfd) = false from rfl,
+    show (FdKind.stdio == .stdio) = true from rfl,
     hlen64, hLim, hnotgt, decide_false, hmin, hpos, hne, hwr,
-    Bool.false_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨fun ⟨_, sve', h1, hvl, h2⟩ => ⟨sve', hvl, h1 ▸ h2⟩,
-    fun ⟨sve', hvl, h⟩ => ⟨_, sve', rfl, hvl, h⟩⟩
+    Bool.false_and, Bool.false_or, Bool.or_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨fun ⟨_, sve', h1, hvl, hmp', h2⟩ => ⟨sve', hvl, hmp', h1 ▸ h2⟩,
+    fun ⟨sve', hvl, hmp', h⟩ => ⟨_, sve', rfl, hvl, hmp', h⟩⟩
 
 public theorem step_read_stdin_eof_iff {s s' : State} {buf : BitVec 64} {len : Nat} {desc : FdEntry}
     (hrun : s.status = .Running)
@@ -376,14 +500,16 @@ public theorem step_read_stdin_eof_iff {s s' : State} {buf : BitVec 64} {len : N
     (hq : s.os.fs.stdinQueue = [])
     (hwr : s.mem.canWrite buf 0 = true)
     (hicache : ∀ a, s.icache a = .synced := by
-      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first | rfl | (with_reducible assumption) | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s (AsmCore.SyscallResult.retVal s.mem s.os 0#64)) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff hrun hfetch hicache]
-  unfold evalSvcRel Program.pureMem Program.pureWithSvc CpuProgram.ofSvc Syscall.standard Arm64.Syscall.dispatch
+  rw [step_pureMem_svc_iff hrun hfetch hicache hmov]
+  unfold evalSvcRel Program.pureMem Program.pureWithSvc Syscall.standard Arm64.Syscall.dispatch
   dsimp only
   rw [hx8, find_read]
   have hlen64 : (BitVec.ofNat 64 len).toNat = len := by
@@ -392,16 +518,20 @@ public theorem step_read_stdin_eof_iff {s s' : State} {buf : BitVec 64} {len : N
   have hLim : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := by
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by unfold USER_VA_LIMIT; omega)
   have hnotgt : ¬ (buf.toNat + len > USER_VA_LIMIT) := by omega
-  have hslt : (BitVec.truncate 32 (0#64 : BitVec 64)).slt 0#32 = false := by decide
-  have hfd0 : BitVec.zeroExtend 64 (BitVec.truncate 32 (0#64 : BitVec 64)) = 0#64 := by decide
+  have hlu := lookupFd_zero_of_fds hfd
   have hgt0 : decide (len > 0) = true := decide_eq_true hposLen
-  simp only [Arm64.execReadRel, AsmCore.execReadRel, AsmCore.execRead, FsState.lookupFd,
-    hx0, hx1, hx2, hslt, hfd0, hfd, hkind, hacc, FdAccessMode.canRead,
+  simp only [Arm64.execReadRel, AsmCore.execReadRel, AsmCore.execRead,
+    hx0, hx1, hx2, hlu, hkind, hacc, FdAccessMode.canRead,
     show (FdKind.stdio == .devUrandom) = false from rfl,
+    show (FdKind.stdio == .oPath) = false from rfl,
+    show (FdKind.stdio == .localDir) = false from rfl,
+    show (FdKind.stdio == .localFile) = false from rfl,
+    show (FdKind.stdio == .memfd) = false from rfl,
+    show (FdKind.stdio == .stdio) = true from rfl,
     hlen64, hLim, hnotgt, decide_false, hmin, hpos, hemp, hgt0, hq, hwr,
-    Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨fun ⟨_, sve', h1, hvl, h2⟩ => ⟨sve', hvl, h1 ▸ h2⟩,
-    fun ⟨sve', hvl, h⟩ => ⟨_, sve', rfl, hvl, h⟩⟩
+    Bool.true_and, Bool.false_or, Bool.or_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨fun ⟨_, sve', h1, hvl, hmp', h2⟩ => ⟨sve', hvl, hmp', h1 ▸ h2⟩,
+    fun ⟨sve', hvl, hmp', h⟩ => ⟨_, sve', rfl, hvl, hmp', h⟩⟩
 
 /-! ## 2. `EnvStep` Single-Step Helper Lemmas -/
 
@@ -422,19 +552,19 @@ private theorem envStep_plain_det {Env Ev Out : Type}
     (hNoFeed : wantsStdinChunk cfg.state = false ∨ strat.nextChunk cfg.env = Option.none)
     (hEvSve : ∀ sve sve', obs.stepEvents { cfg.state with sve := sve } { s' with sve := sve' } =
       obs.stepEvents cfg.state s')
-    (hStepMod : ∀ sve : SveState,
+    (hStepMod : ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { cfg.state with sve := sve } { s' with sve := sve } ∧
       ∀ t, Step Program.pureMem { cfg.state with sve := sve } t →
-        ∃ sve' : SveState, t = { s' with sve := sve' }) :
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ t = { s' with sve := sve' }) :
     EnvStepMod obs strat cfg
       { state  := s'
         env    := (obs.stepEvents cfg.state s').foldl strat.onEvent cfg.env
         events := cfg.events ++ obs.stepEvents cfg.state s' } := by
-  refine ⟨fun sve => ?_, fun sve c' hc' => ?_⟩
+  refine ⟨fun sve hmov => ?_, fun sve c' hmov hc' => ?_⟩
   · have hNF : wantsStdinChunk { cfg.state with sve := sve } = false ∨ strat.nextChunk cfg.env = Option.none :=
       hNoFeed.imp (fun h => (wantsStdinChunk_with_sve _ _).trans h) id
     have h := EnvStep.plain (obs := obs) (strat := strat)
-      (cfg := { cfg with state := { cfg.state with sve := sve } }) hNF (hStepMod sve).1
+      (cfg := { cfg with state := { cfg.state with sve := sve } }) hNF (hStepMod sve hmov).1
     simpa only [hEvSve sve sve] using h
   · cases hc' with
     | feed hW hC _ =>
@@ -443,9 +573,9 @@ private theorem envStep_plain_det {Env Ev Out : Type}
       · rw [hW] at hF; cases hF
       · rw [hC] at hN; cases hN
     | plain _ hs =>
-      obtain ⟨sve', hEq⟩ := (hStepMod sve).2 _ hs
+      obtain ⟨sve', hmov', hEq⟩ := (hStepMod sve hmov).2 _ hs
       subst hEq
-      exact ⟨sve', by simp only [hEvSve sve sve']⟩
+      exact ⟨sve', hmov', by simp only [hEvSve sve sve']⟩
 
 private theorem envStep_feed_det {Env Ev Out : Type}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
@@ -455,20 +585,20 @@ private theorem envStep_feed_det {Env Ev Out : Type}
     (hEvSve : ∀ sve sve',
       obs.stepEvents { feedStdin cfg.state chunk with sve := sve } { s' with sve := sve' } =
         obs.stepEvents (feedStdin cfg.state chunk) s')
-    (hStepMod : ∀ sve : SveState,
+    (hStepMod : ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { feedStdin cfg.state chunk with sve := sve } { s' with sve := sve } ∧
       ∀ t, Step Program.pureMem { feedStdin cfg.state chunk with sve := sve } t →
-        ∃ sve' : SveState, t = { s' with sve := sve' }) :
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ t = { s' with sve := sve' }) :
     EnvStepMod obs strat cfg
       { state  := s'
         env    := (obs.stepEvents (feedStdin cfg.state chunk) s').foldl strat.onEvent env1
         events := cfg.events ++ obs.stepEvents (feedStdin cfg.state chunk) s' } := by
-  refine ⟨fun sve => ?_, fun sve c' hc' => ?_⟩
+  refine ⟨fun sve hmov => ?_, fun sve c' hmov hc' => ?_⟩
   · have hW : wantsStdinChunk { cfg.state with sve := sve } = true :=
       (wantsStdinChunk_with_sve _ _).trans hWants
     have h := EnvStep.feed (obs := obs) (strat := strat)
       (cfg := { cfg with state := { cfg.state with sve := sve } }) hW hChunk
-      (by rw [feedStdin_with_sve]; exact (hStepMod sve).1)
+      (by rw [feedStdin_with_sve]; exact (hStepMod sve hmov).1)
     simpa only [feedStdin_with_sve, hEvSve sve sve] using h
   · cases hc' with
     | feed _ hC hs =>
@@ -477,9 +607,9 @@ private theorem envStep_feed_det {Env Ev Out : Type}
       injection hPair with hc he
       subst hc; subst he
       rw [feedStdin_with_sve] at hs
-      obtain ⟨sve', hEq⟩ := (hStepMod sve).2 _ hs
+      obtain ⟨sve', hmov', hEq⟩ := (hStepMod sve hmov).2 _ hs
       subst hEq
-      exact ⟨sve', by simp only [feedStdin_with_sve, hEvSve sve sve']⟩
+      exact ⟨sve', hmov', by simp only [feedStdin_with_sve, hEvSve sve sve']⟩
     | plain hNF _ =>
       rcases hNF with hF | hN
       · rw [wantsStdinChunk_with_sve, hWants] at hF; cases hF
@@ -615,8 +745,8 @@ private theorem pilotFetch {img : ElfImage} {m : Memory} {pc : BitVec 64} {inst 
     Program.pureMem.fetchMem m pc = some inst :=
   (fetchMem_of_pilotRxLoaded hRx hLo hHi).trans hSnap
 
-private theorem loadState_rx_buf {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hLoad : img.loadState inputs = .ok s0) (hval : inputs.Valid)
+private theorem loadState_rx_buf {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hLoad : img.loadState inputs cpu = .ok s0) (hval : inputs.Valid)
     (hbrk : img.brkStart = pilotBrkStart)
     (hSnap : PilotBufReady ⟨Snapshot.loadCellAt img.segments⟩) :
     PilotRxLoaded img s0.mem ∧ PilotBufReady s0.mem := by
@@ -766,8 +896,9 @@ private theorem envDetChain_exit3 {Env : Type} {strat : EnvStrategy Env ChannelE
   have hx8 : s2.readReg64 Reg.x8 = SYS_EXIT_GROUP := by
     simp [s2, s1, CpuState.advancePC, CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
   let sf := wrapSvcState s2 (applySyscallResult s2 (AsmCore.SyscallResult.halt s0.mem s0.os (.Exited 0#64)))
-  have hStep2_mod := step_svc_mod_sve (s := s2) (s1 := sf) (fun sve t => by
-    have hIff := step_exitGroup_iff (s := { s2 with sve := sve }) (s' := t) hrun (by rw [hpc2]; exact hf2) hx8 hicache
+  have hStep2_mod := step_svc_mod_sve (s := s2) (s1 := sf) (fun sve hmov t => by
+    have hIff := step_exitGroup_iff (s := { s2 with sve := sve }) (s' := t) hrun
+      (by rw [hpc2]; exact hf2) hx8 hicache hmov
     have hx0' : ({ s2 with sve := sve } : State).readReg64 Reg.x0 = 0#64 := hx0
     rw [hx0'] at hIff
     exact hIff)
@@ -796,9 +927,9 @@ private theorem step_strb_det_env {Env : Type} {strat : EnvStrategy Env ChannelE
       first | (intro _; rfl) | assumption | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
     (hut : addr.toNat < 2 ^ 48 := by decide) :
     EnvStepMod StepObserver.channels strat cfg
-      { cfg with state := (cfg.state.setMem (cfg.state.mem.write8 addr val)).advancePC } := by
+      { cfg with state := (cfg.state.storeMem (cfg.state.mem.write8 addr val)).advancePC } := by
   have hEq : execInstPure (.str .B8 rt (.Offset rn 0#64)) cfg.state =
-      (cfg.state.setMem (cfg.state.mem.write8 addr val)).advancePC := by
+      (cfg.state.storeMem (cfg.state.mem.write8 addr val)).advancePC := by
     have h := exec_strb_imm cfg.state rt rn 0#64 hrn (by rw [haddr, BitVec.add_zero]; exact hwr)
       (by rw [haddr, BitVec.add_zero]; exact pilot_untagDataAddr_eq_of_lt_2_48 cfg.state hut)
     simpa [haddr, hval] using h
@@ -851,8 +982,8 @@ private theorem except_ite_ok_env {α : Type} {b : Bool} {e : String} {m : Excep
     (h : (if b = true then Except.error e else m) = .ok v) : m = .ok v := by
   cases b <;> simp at h; exact h
 
-private theorem loadState_basic {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hLoad : img.loadState inputs = .ok s0) (hEntry : img.entry = pilotEntry) :
+private theorem loadState_basic {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hLoad : img.loadState inputs cpu = .ok s0) (hEntry : img.entry = pilotEntry) :
     s0.pc = pilotEntry ∧ s0.status = .Running ∧ s0.os.fs.entries = (initFsState inputs).entries := by
   simp only [ElfImage.loadState, bind, Except.bind, Pure.pure, Except.pure] at hLoad
   have hLoad := except_ite_ok_env (except_ite_ok_env (except_ite_ok_env hLoad))
@@ -865,8 +996,8 @@ private theorem loadState_basic {img : ElfImage} {inputs : ProcessInputs} {s0 : 
     subst hEq
     exact ⟨hEntry, rfl, rfl⟩
 
-private theorem loadState_fd0 {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (h : img.loadState inputs = .ok s0) :
+private theorem loadState_fd0 {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (h : img.loadState inputs cpu = .ok s0) :
     s0.os.fs.fds 0#64 = some { accMode := .rdonly, append := false, offset := 0, kind := .stdio } ∧
     s0.os.fs.stdin = inputs.stdin := by
   simp only [ElfImage.loadState, bind, Except.bind, Pure.pure, Except.pure] at h
@@ -878,11 +1009,13 @@ private theorem loadState_fd0 {img : ElfImage} {inputs : ProcessInputs} {s0 : St
     have h := except_ite_ok_env (except_ite_ok_env h)
     injection h with hEq
     subst hEq
-    exact ⟨by simp [initFsState, FsState.setFd], rfl⟩
+    exact ⟨rfl, rfl⟩
 
-private theorem loadState_stdio_meta {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (h : img.loadState inputs = .ok s0) :
-    s0.os.fs.stdinPos = 0 ∧ s0.os.fs.stdinQueue = [] ∧ StdoutOpen s0.os.fs := by
+private theorem loadState_stdio_meta {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (h : img.loadState inputs cpu = .ok s0) :
+    s0.os.fs.stdinPos = 0 ∧ s0.os.fs.stdinQueue = [] ∧ StdoutOpen s0.os.fs ∧
+    s0.os.fs.proc.fds 0#64 = some { ofd := 0, cloexec := false } ∧
+    s0.os.fs.proc.fds 1#64 = some { ofd := 1, cloexec := false } := by
   simp only [ElfImage.loadState, bind, Except.bind, Pure.pure, Except.pure] at h
   have h := except_ite_ok_env (except_ite_ok_env (except_ite_ok_env h))
   cases hStack : buildInitialStack img inputs with
@@ -892,7 +1025,7 @@ private theorem loadState_stdio_meta {img : ElfImage} {inputs : ProcessInputs} {
     have h := except_ite_ok_env (except_ite_ok_env h)
     injection h with hEq
     subst hEq
-    exact ⟨rfl, rfl, stdoutOpen_initFsState inputs⟩
+    exact ⟨rfl, rfl, stdoutOpen_initFsState inputs, rfl, rfl⟩
 
 /-! ## 3. Pilot 1: Chunked `stdin` (`[[b0], [b1]]`) & Byte-Level `StepObserver.channels` -/
 
@@ -986,7 +1119,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
       Program.pureMem.fetchMem m (pilotEntry + 84#64) = some (.moveWide .W64 .MOVZ (.gpr 8#5) 94#16 0) ∧
       Program.pureMem.fetchMem m (pilotEntry + 88#64) = some (.system false 0#16))
     {inputs : ProcessInputs} (hval : inputs.Valid) (b0 b1 : BitVec 8)
-    {s0 : State} (hLoad : img.loadState { inputs with stdin := [b0] } = .ok s0) :
+    {cpu : CpuProfile} {s0 : State} (hLoad : img.loadState { inputs with stdin := [b0] } cpu = .ok s0) :
     ∃ cf,
       EnvDetChain StepObserver.channels EnvStrategy.ofChunks
         { state := s0, env := [[b1]], events := [] } cf 23 ∧
@@ -1000,7 +1133,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
   have hval0 : ({ inputs with stdin := [b0] } : ProcessInputs).Valid := withStdin_valid hval [b0]
   have ⟨hRx0, hBuf0⟩ := loadState_rx_buf hLoad hval0 hprops.2.2.1 hprops.2.2.2
   have ⟨hFd0, hStdin0⟩ := loadState_fd0 hLoad
-  have ⟨hPos0, hQ0, hOpen1_0⟩ := loadState_stdio_meta hLoad
+  have ⟨hPos0, hQ0, hOpen1_0, hSlot0_0, hSlot1_0⟩ := loadState_stdio_meta hLoad
   have ⟨hPc0, hRun0, hEntries0⟩ := loadState_basic hLoad hprops.2.1
   have hIc0 : ∀ a, s0.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hLoad rfl
   have hRdLenVal : (BitVec.ofNat 16 rdLen).zeroExtend 64 <<< 0 = BitVec.ofNat 64 rdLen := by
@@ -1020,11 +1153,11 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
   -- Step 4: read(0, pilotBufAddr, rdLen) reads `[b0]` from chunk 0 (no feed)
   let d0 : FdEntry := { accMode := .rdonly, append := false, offset := 0, kind := .stdio }
   let d1 : FdEntry := { d0 with offset := 1 }
-  let os5 := (s0.os.setFs ({ s0.os.fs with stdinPos := 1 }.setFd 0#64 (some d1))).appendTrace
+  let os5 := (s0.os.setFs ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1))).appendTrace
     (TraceEvent.ofStdinBytes [b0])
   let s5 := wrapSvcState s4 (applySyscallResult s4
     (AsmCore.SyscallResult.retVal (s0.mem.writeBytes pilotBufAddr [b0]) os5 1#64))
-  have hStep4_mod := step_svc_mod_sve (s := s4) (s1 := s5) (fun sve t => by
+  have hStep4_mod := step_svc_mod_sve (s := s4) (s1 := s5) (fun sve hmov t => by
     have hIff := step_read_stdin_iff (s := { s4 with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := rdLen) (desc := d0)
       hs4_run (by rw [hs4_pc, hs4_mem]; exact (hfetch s0.mem hRx0).2.2.2.2.1)
       hs4_x8 hs4_x0 hs4_x1 hs4_x2 (by unfold MAX_RW_COUNT; omega) (pilotBuf_va_le hrdLe)
@@ -1032,6 +1165,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
       (by rw [hs4_os, hPos0])
       (by rw [hs4_os, hStdin0]; rfl)
       (by rw [hs4_mem, hs4_os, hStdin0]; simpa [d0, hTake1 b0] using pilotBufReady_canWrite1 hBuf0)
+      hs4_ic hmov
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
     simp only [hs4_mem, hs4_os, hStdin0, d0, d1, List.drop_zero, hTake1 b0, List.length_singleton,
@@ -1043,7 +1177,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
       (by change s0.os.trace ++ TraceEvent.ofStdinBytes [b0] = s4.os.trace ++ TraceEvent.ofStdinBytes [b0]; rw [hs4_os])]
     have ho0 : stdinOffset s4.os.fs = 0 := by rw [hs4_os]; exact stdinOffset_of_fd0 hFd0 rfl
     have ho1 : stdinOffset s5.os.fs = 1 :=
-      stdinOffset_of_fd0 (by change ({ s0.os.fs with stdinPos := 1 }.setFd 0#64 (some d1)).fds 0#64 = some d1; simp [FsState.setFd]) rfl
+      stdinOffset_of_fd0 (by change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).fds 0#64 = some d1; exact fds_setFd_self _ _ _) rfl
     have hst4 : s4.os.fs.stdin = [b0] := by rw [hs4_os, hStdin0]
     simp [stepStdinBytes, ho0, ho1, hst4]
   have h4 := envStep_plain_det (obs := StepObserver.channels) (strat := EnvStrategy.ofChunks)
@@ -1059,11 +1193,24 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
     exact this.trans (add4_eq pilotEntry 16#64 20#64 rfl)
   have hs5_run : s5.status = .Running := hs4_run
   have hs5_fd0 : s5.os.fs.fds 0#64 = some d1 := by
-    change ({ s0.os.fs with stdinPos := 1 }.setFd 0#64 (some d1)).fds 0#64 = some d1; simp [FsState.setFd]
-  have hs5_stdin : s5.os.fs.stdin = [b0] := hStdin0
-  have hs5_open1 : StdoutOpen s5.os.fs := hOpen1_0
-  have hs5_pos : s5.os.fs.stdinPos = 1 := rfl
-  have hs5_q : s5.os.fs.stdinQueue = [] := hQ0
+    change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).fds 0#64 = some d1; exact fds_setFd_self _ _ _
+  have hs5_stdin : s5.os.fs.stdin = [b0] := by
+    change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdin = [b0]
+    rw [setFd_stdin]; exact hStdin0
+  have hs5_open1 : StdoutOpen s5.os.fs := stdoutOpen_setStdinPos_setFd0 hOpen1_0 hSlot0_0 hSlot1_0
+  have hs5_slot0 : s5.os.fs.proc.fds 0#64 = some { ofd := 0, cloexec := false } :=
+    proc_fds0_setStdinPos_setFd0 hSlot0_0 rfl
+  have hs5_slot1 : s5.os.fs.proc.fds 1#64 = some { ofd := 1, cloexec := false } :=
+    proc_fds1_setStdinPos_setFd0 hSlot0_0 hSlot1_0
+  have hs5_pos : s5.os.fs.stdinPos = 1 := by
+    change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdinPos = 1
+    rw [setFd_stdinPos]; rfl
+  have hs5_q : s5.os.fs.stdinQueue = [] := by
+    change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdinQueue = []
+    rw [setFd_stdinQueue]; exact hQ0
+  have hs5_entries : s5.os.fs.entries = s0.os.fs.entries := by
+    change ((s0.os.fs.setStdinPos 1).setFd 0#64 (some d1)).entries = s0.os.fs.entries
+    rw [setFd_entries]; rfl
   have hIc5 : ∀ a, s5.icache a = .synced := icache_synced_wrapSvc hs4_ic hs4_ic
   -- Steps 5..8: setup write(1, pilotBufAddr, 1)
   obtain ⟨s9, c5_9, hs9_mem, hs9_ic, hs9_os, hs9_run, hs9_pc, hs9_x0, hs9_x1, hs9_x2, hs9_x8⟩ :=
@@ -1079,12 +1226,13 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
   -- Step 9: write(1, pilotBufAddr, 1) emits `.stdoutByte b0`
   let s10 := wrapSvcState s9 (applySyscallResult s9
     (AsmCore.SyscallResult.retVal s5.mem (s5.os.appendTrace (TraceEvent.ofBytes .stdout [b0])) 1#64))
-  have hStep9_mod := step_svc_mod_sve (s := s9) (s1 := s10) (fun sve t => by
+  have hStep9_mod := step_svc_mod_sve (s := s9) (s1 := s10) (fun sve hmov t => by
     have hIff := step_write_stdout_iff (s := { s9 with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := 1)
       hs9_run (by rw [hs9_pc', hs9_mem]; exact (hfetch s5.mem hRx5).2.2.2.2.2.2.2.2.2.1)
       hs9_x8 hs9_x0 hs9_x1 hs9_x2 (by decide) (by unfold MAX_RW_COUNT; omega)
       (pilotBuf_va_le (by omega)) (by rw [hs9_mem]; exact pilotBufReady_canRead1 hBuf5)
       (by change StdoutOpen s9.os.fs; rw [hs9_os]; exact hs5_open1)
+      hs9_ic hmov
     have hrb : s5.mem.readBytes pilotBufAddr 1 = [b0] := by simp [Mem.readBytes, hs5_read0]
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1127,17 +1275,17 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
       (by rw [hs14_os]; exact hs10_fd0) rfl rfl (by rw [hs14_os, hs10_stdin]; rfl)
   let s14f := feedStdin s14 [b1]
   let d2 : FdEntry := { d1 with offset := 2 }
-  let os15 := (s14f.os.setFs ({ s14f.os.fs with stdinPos := 2 }.setFd 0#64 (some d2))).appendTrace
+  let os15 := (s14f.os.setFs ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2))).appendTrace
     (TraceEvent.ofStdinBytes [b1])
   let s15 := wrapSvcState s14f (applySyscallResult s14f
     (AsmCore.SyscallResult.retVal (s5.mem.writeBytes pilotBufAddr [b1]) os15 1#64))
-  have hStep14_mod := step_svc_mod_sve (s := s14f) (s1 := s15) (fun sve t => by
+  have hStep14_mod := step_svc_mod_sve (s := s14f) (s1 := s15) (fun sve hmov t => by
     have hst : s14f.os.fs.stdin = [b0, b1] := by
       change s14.os.fs.stdin ++ [b1] = [b0, b1]; rw [hs14_os, hs10_stdin]; rfl
     have hfd14f : s14f.os.fs.fds 0#64 = some d1 := by
       change s14.os.fs.fds 0#64 = some d1; rw [hs14_os]; exact hs10_fd0
     have hpos14f : s14f.os.fs.stdinPos = d1.offset := by
-      change s14.os.fs.stdinPos = 1; rw [hs14_os]; rfl
+      change s14.os.fs.stdinPos = 1; rw [hs14_os]; exact hs5_pos
     have hIff := step_read_stdin_iff (s := { s14f with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := rdLen) (desc := d1)
       ((feedStdin_status s14 [b1]).trans hs14_run)
       (by change Program.pureMem.fetchMem s14.mem s14.pc = _; rw [hs14_pc', hs14_mem']; exact (hfetch s5.mem hRx5).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
@@ -1150,6 +1298,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
       (by
         change s14.mem.canWrite pilotBufAddr ((s14f.os.fs.stdin.drop d1.offset).take rdLen).length = true
         rw [hs14_mem', hst]; simpa [d1, d0, hTake1 b1] using pilotBufReady_canWrite1 hBuf5)
+      hs14_ic hmov
     have hm14f : s14f.mem = s5.mem := hs14_mem'
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1161,7 +1310,7 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
     have ho0 : stdinOffset s14f.os.fs = 1 :=
       stdinOffset_of_fd0 (by change s14.os.fs.fds 0#64 = some d1; rw [hs14_os]; exact hs10_fd0) rfl
     have ho1 : stdinOffset s15.os.fs = 2 :=
-      stdinOffset_of_fd0 (by change ({ s14f.os.fs with stdinPos := 2 }.setFd 0#64 (some d2)).fds 0#64 = some d2; simp [FsState.setFd]) rfl
+      stdinOffset_of_fd0 (by change ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2)).fds 0#64 = some d2; exact fds_setFd_self _ _ _) rfl
     have hst : s14f.os.fs.stdin = [b0, b1] := by
       change s14.os.fs.stdin ++ [b1] = [b0, b1]; rw [hs14_os, hs10_stdin]; rfl
     simp [stepStdinBytes, ho0, ho1, hst]
@@ -1180,8 +1329,11 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
     rw [hpc14f] at this
     exact this.trans (add4_eq pilotEntry 56#64 60#64 rfl)
   have hs15_run : s15.status = .Running := hs14_run
-  have hs15_open1 : StdoutOpen s15.os.fs := by
-    change StdoutOpen s14.os.fs; rw [hs14_os]; exact hs5_open1
+  have hs15_open1 : StdoutOpen s15.os.fs :=
+    stdoutOpen_setStdinPos_setFd0
+      (by change StdoutOpen s14.os.fs; rw [hs14_os]; exact hs5_open1)
+      (by change s14.os.fs.proc.fds 0#64 = _; rw [hs14_os]; exact hs5_slot0)
+      (by change s14.os.fs.proc.fds 1#64 = _; rw [hs14_os]; exact hs5_slot1)
   have hIc15 : ∀ a, s15.icache a = .synced := icache_synced_wrapSvc hs14_ic hs14_ic
   -- Steps 15..18: setup 2nd write(1, pilotBufAddr, 1)
   obtain ⟨s19, c15_19, hs19_mem, hs19_ic, hs19_os, hs19_run, hs19_pc, hs19_x0, hs19_x1, hs19_x2, hs19_x8⟩ :=
@@ -1198,12 +1350,13 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
   -- Step 19: write(1, pilotBufAddr, 1) emits `.stdoutByte b1`
   let s20 := wrapSvcState s19 (applySyscallResult s19
     (AsmCore.SyscallResult.retVal s15.mem (s15.os.appendTrace (TraceEvent.ofBytes .stdout [b1])) 1#64))
-  have hStep19_mod := step_svc_mod_sve (s := s19) (s1 := s20) (fun sve t => by
+  have hStep19_mod := step_svc_mod_sve (s := s19) (s1 := s20) (fun sve hmov t => by
     have hIff := step_write_stdout_iff (s := { s19 with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := 1)
       hs19_run (by rw [hs19_pc', hs19_mem]; exact (hfetch s15.mem hRx15).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
       hs19_x8 hs19_x0 hs19_x1 hs19_x2 (by decide) (by unfold MAX_RW_COUNT; omega)
       (pilotBuf_va_le (by omega)) (by rw [hs19_mem]; exact pilotBufReady_canRead1 hBuf15)
       (by change StdoutOpen s19.os.fs; rw [hs19_os]; exact hs15_open1)
+      hs19_ic hmov
     have hrb : s15.mem.readBytes pilotBufAddr 1 = [b1] := by simp [Mem.readBytes, hs15_read0]
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1240,16 +1393,29 @@ private theorem chunkRead_chain_common {img : ElfImage} {rdLen : Nat}
           (envDetChain_trans c15_19 (envDetChain_cons h19 c20_23)))))))
   have hFsEntries : s23.os.fs.entries = (initFsState { inputs with stdin := [b0] }).entries := by
     rw [hs23_os]
+    change ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2)).entries = _
+    rw [setFd_entries]
     change s14.os.fs.entries = _
     rw [hs14_os]
+    change s5.os.fs.entries = _
+    rw [hs5_entries]
     exact hEntries0
   have hUnread : unreadStdin s23.os.fs = [] := by
     rw [hs23_os]
     have hst : s20.os.fs.stdin = [b0, b1] := by
+      change ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2)).stdin = [b0, b1]
+      rw [setFd_stdin]
       change s14.os.fs.stdin ++ [b1] = [b0, b1]; rw [hs14_os, hs10_stdin]; rfl
-    have hpos : s20.os.fs.stdinPos = 2 := rfl
+    have hpos : s20.os.fs.stdinPos = 2 := by
+      change ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2)).stdinPos = 2
+      rw [setFd_stdinPos]; rfl
     have hq : s20.os.fs.stdinQueue = [] := by
+      change ((s14f.os.fs.setStdinPos 2).setFd 0#64 (some d2)).stdinQueue = []
+      rw [setFd_stdinQueue]
       change s14.os.fs.stdinQueue = []; rw [hs14_os]; exact hs5_q
+    simp only [FsState.stdin] at hst
+    simp only [FsState.stdinPos] at hpos
+    simp only [FsState.stdinQueue] at hq
     simp [unreadStdin, FsState.unreadStdin, FsState.allStdin, hst, hpos, hq]
   exact ⟨{ state := s23, env := [], events := [.stdinByte b0, .stdoutByte b0, .stdinByte b1, .stdoutByte b1] },
     cAll, hs23_exit, rfl, by simp [StepObserver.channels, Observer.stdio, ProcessOutcome.ofOsState, hFsEntries, hUnread]⟩
@@ -1362,14 +1528,14 @@ public theorem pilot_chunked_refines :
       StepObserver.channels := by
   refine elfChunkedRefines_of_envHybridSim chunkRead2Img chunkRead1Img
     parse_chunkRead2 parse_chunkRead1 ?_
-  rintro inputs chunks ⟨hval, b0, b1, rfl⟩
+  rintro cpu _ inputs chunks ⟨hval, b0, b1, rfl⟩ _
   have hval0 : ({ inputs with stdin := [b0] } : ProcessInputs).Valid := withStdin_valid hval [b0]
-  obtain ⟨s0A, hLA, _⟩ := pilot_load_ok chunkRead2Img_props.1 (pilot_brk_le chunkRead2Img_props.2.2.1) hval0
+  obtain ⟨s0A, hLA, _⟩ := pilot_load_ok chunkRead2Img_props.1 (pilot_brk_le chunkRead2Img_props.2.2.1) hval0 cpu
   refine ⟨s0A, [[b1]], by simp [loadStateInteractive, nextNonEmptyChunk, hLA, Except.map],
     0, trivial, fun mB _ => ?_⟩
   have hvalB : ({ withPhysMem mB inputs with stdin := [b0] } : ProcessInputs).Valid :=
     withStdin_valid (withPhysMem_valid hval _) [b0]
-  obtain ⟨s0B, hLB, _⟩ := pilot_load_ok chunkRead1Img_props.1 (pilot_brk_le chunkRead1Img_props.2.2.1) hvalB
+  obtain ⟨s0B, hLB, _⟩ := pilot_load_ok chunkRead1Img_props.1 (pilot_brk_le chunkRead1Img_props.2.2.1) hvalB cpu
   obtain ⟨cfA, cA, hExA, hEvA, hOutA⟩ :=
     chunkRead_chain_common (rdLen := 2) (by decide) (by decide) chunkRead2Img_props chunkRead2_fetch hval0 b0 b1 hLA
   obtain ⟨cfB, cB, hExB, hEvB, hOutB⟩ :=
@@ -1379,6 +1545,8 @@ public theorem pilot_chunked_refines :
       (initFsState { withPhysMem mB inputs with stdin := [b0] }).entries := rfl
   obtain ⟨I, hSim, hInit⟩ := cA.sim_terminating cB hExA hExB (hEvA.trans hEvB.symm)
     (by rw [hOutA, hOutB, hEntriesEq])
+    (_root_.AtomSep.loadState_pendingMovprfx_of_eq hLA rfl)
+    (_root_.AtomSep.loadState_pendingMovprfx_of_eq hLB rfl)
   exact ⟨Nat, (· < ·), Nat.lt_wfRel.wf, I, 23, hSim, hInit⟩
 
 /-! ## 4. Pilot 2: Adaptive `EnvStrategy` (`xorReplyStrategy`) & Negative Order Witness -/
@@ -1457,6 +1625,8 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
     (hPos0 : s0.os.fs.stdinPos = 0)
     (hQ0 : s0.os.fs.stdinQueue = [])
     (hOpen1 : StdoutOpen s0.os.fs)
+    (hSlot0 : s0.os.fs.proc.fds 0#64 = some { ofd := 0, cloexec := false })
+    (hSlot1 : s0.os.fs.proc.fds 1#64 = some { ofd := 1, cloexec := false })
     (hTr0 : s0.trace = [])
     (hIc0 : ∀ a, s0.icache a = .synced)
     (hfetch : ∀ m, PilotRxLoaded img m →
@@ -1492,7 +1662,7 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
   -- Steps 0..2: store `'Q'` (`0x51`) into `pilotBufAddr`
   let s1 := (s0.writeReg64 (.gpr 3#5) pilotBufAddr).advancePC
   let s2 := (s1.writeReg64 (.gpr 0#5) 0x51#64).advancePC
-  let s3 := (s2.setMem (s0.mem.write8 pilotBufAddr 0x51#8)).advancePC
+  let s3 := (s2.storeMem (s0.mem.write8 pilotBufAddr 0x51#8)).advancePC
   have hpc1 : s1.pc = pc0 + 4#64 := by change s0.pc + 4#64 = pc0 + 4#64; rw [hPc0]
   have hpc2 : s2.pc = pc0 + 8#64 := by change s1.pc + 4#64 = pc0 + 8#64; rw [hpc1]; exact add4_eq pc0 4#64 8#64 rfl
   have hs3_pc : s3.pc = pc0 + 12#64 := by change s2.pc + 4#64 = pc0 + 12#64; rw [hpc2]; exact add4_eq pc0 8#64 12#64 rfl
@@ -1527,12 +1697,13 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
   -- Step 7: write(1, pilotBufAddr, 1) emits `.stdoutByte 0x51#8` -> xorReplyStrategy arms `some 0x04#8`
   let s8 := wrapSvcState s7 (applySyscallResult s7
     (AsmCore.SyscallResult.retVal s3.mem (s0.os.appendTrace (TraceEvent.ofBytes .stdout [0x51#8])) 1#64))
-  have hStep7_mod := step_svc_mod_sve (s := s7) (s1 := s8) (fun sve t => by
+  have hStep7_mod := step_svc_mod_sve (s := s7) (s1 := s8) (fun sve hmov t => by
     have hIff := step_write_stdout_iff (s := { s7 with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := 1)
       hs7_run (by rw [hs7_pc', hs7_mem]; exact (hfetch s3.mem hRx3).2.2.2.2.2.2.2.1)
       hs7_x8 hs7_x0 hs7_x1 hs7_x2 (by decide) (by unfold MAX_RW_COUNT; omega)
       (pilotBuf_va_le (by omega)) (by rw [hs7_mem]; exact pilotBufReady_canRead1 hBuf3)
       (by change StdoutOpen s7.os.fs; rw [hs7_os]; exact hOpen1)
+      hs7_ic hmov
     have hrb : s3.mem.readBytes pilotBufAddr 1 = [0x51#8] := by simp [Mem.readBytes, hs3_read]
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1578,11 +1749,11 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
       (by rw [hs12_mem']; exact pilotBufReady_canWrite1 hBuf3)
       (by rw [hs12_os]; exact hs8_fd0) rfl rfl (by rw [hs12_os, hs8_stdin]; rfl)
   let s12f := feedStdin s12 [0x04#8]
-  let os13 := (s12f.os.setFs ({ s12f.os.fs with stdinPos := 1 }.setFd 0#64 (some d1))).appendTrace
+  let os13 := (s12f.os.setFs ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1))).appendTrace
     (TraceEvent.ofStdinBytes [0x04#8])
   let s13 := wrapSvcState s12f (applySyscallResult s12f
     (AsmCore.SyscallResult.retVal (s3.mem.writeBytes pilotBufAddr [0x04#8]) os13 1#64))
-  have hStep12_mod := step_svc_mod_sve (s := s12f) (s1 := s13) (fun sve t => by
+  have hStep12_mod := step_svc_mod_sve (s := s12f) (s1 := s13) (fun sve hmov t => by
     have hst : s12f.os.fs.stdin = [0x04#8] := by
       change s12.os.fs.stdin ++ [0x04#8] = [0x04#8]; rw [hs12_os, hs8_stdin]; rfl
     have hfd12f : s12f.os.fs.fds 0#64 = some d0 := by
@@ -1601,6 +1772,7 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
       (by
         change s12.mem.canWrite pilotBufAddr ((s12f.os.fs.stdin.drop d0.offset).take 1).length = true
         rw [hs12_mem', hst]; exact pilotBufReady_canWrite1 hBuf3)
+      hs12_ic hmov
     have hm12f : s12f.mem = s3.mem := hs12_mem'
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1612,7 +1784,7 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
     have ho0 : stdinOffset s12f.os.fs = 0 :=
       stdinOffset_of_fd0 (by change s12.os.fs.fds 0#64 = some d0; rw [hs12_os]; exact hs8_fd0) rfl
     have ho1 : stdinOffset s13.os.fs = 1 :=
-      stdinOffset_of_fd0 (by change ({ s12f.os.fs with stdinPos := 1 }.setFd 0#64 (some d1)).fds 0#64 = some d1; simp [FsState.setFd]) rfl
+      stdinOffset_of_fd0 (by change ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1)).fds 0#64 = some d1; exact fds_setFd_self _ _ _) rfl
     have hst : s12f.os.fs.stdin = [0x04#8] := by
       change s12.os.fs.stdin ++ [0x04#8] = [0x04#8]; rw [hs12_os, hs8_stdin]; rfl
     simp [stepStdinBytes, ho0, ho1, hst]
@@ -1631,8 +1803,11 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
     rw [hpc12f] at this
     exact this.trans (add4_eq pc0 48#64 52#64 rfl)
   have hs13_run : s13.status = .Running := hs12_run
-  have hs13_open1 : StdoutOpen s13.os.fs := by
-    change StdoutOpen s12.os.fs; rw [hs12_os]; exact hOpen1
+  have hs13_open1 : StdoutOpen s13.os.fs :=
+    stdoutOpen_setStdinPos_setFd0
+      (by change StdoutOpen s12.os.fs; rw [hs12_os]; exact hOpen1)
+      (by change s12.os.fs.proc.fds 0#64 = _; rw [hs12_os]; exact hSlot0)
+      (by change s12.os.fs.proc.fds 1#64 = _; rw [hs12_os]; exact hSlot1)
   have hIc13 : ∀ a, s13.icache a = .synced := icache_synced_wrapSvc hs12_ic hs12_ic
   -- Steps 13..16: setup echo write(1, pilotBufAddr, 1)
   obtain ⟨s17, c13_17, hs17_mem, hs17_ic, hs17_os, hs17_run, hs17_pc, hs17_x0, hs17_x1, hs17_x2, hs17_x8⟩ :=
@@ -1649,12 +1824,13 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
   -- Step 17: write(1, pilotBufAddr, 1) emits `.stdoutByte 0x04#8`
   let s18 := wrapSvcState s17 (applySyscallResult s17
     (AsmCore.SyscallResult.retVal s13.mem (s13.os.appendTrace (TraceEvent.ofBytes .stdout [0x04#8])) 1#64))
-  have hStep17_mod := step_svc_mod_sve (s := s17) (s1 := s18) (fun sve t => by
+  have hStep17_mod := step_svc_mod_sve (s := s17) (s1 := s18) (fun sve hmov t => by
     have hIff := step_write_stdout_iff (s := { s17 with sve := sve }) (s' := t) (buf := pilotBufAddr) (len := 1)
       hs17_run (by rw [hs17_pc', hs17_mem]; exact (hfetch s13.mem hRx13).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
       hs17_x8 hs17_x0 hs17_x1 hs17_x2 (by decide) (by unfold MAX_RW_COUNT; omega)
       (pilotBuf_va_le (by omega)) (by rw [hs17_mem]; exact pilotBufReady_canRead1 hBuf13)
       (by change StdoutOpen s17.os.fs; rw [hs17_os]; exact hs13_open1)
+      hs17_ic hmov
     have hrb : s13.mem.readBytes pilotBufAddr 1 = [0x04#8] := by simp [Mem.readBytes, hs13_read]
     refine hIff.trans ?_
     simp only [wrapSvcState_with_sve]
@@ -1692,15 +1868,26 @@ private theorem adaptive_body_chain {img : ElfImage} {pc0 : BitVec 64} {s0 : Sta
           (envDetChain_trans c13_17 (envDetChain_cons h17 c18_21))))))))
   have hFsEntries : s21.os.fs.entries = s0.os.fs.entries := by
     rw [hs21_os]
+    change ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1)).entries = s0.os.fs.entries
+    rw [setFd_entries]
     change s12.os.fs.entries = s0.os.fs.entries
     rw [hs12_os]; rfl
   have hUnread : unreadStdin s21.os.fs = [] := by
     rw [hs21_os]
     have hst : s18.os.fs.stdin = [0x04#8] := by
+      change ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdin = [0x04#8]
+      rw [setFd_stdin]
       change s12.os.fs.stdin ++ [0x04#8] = [0x04#8]; rw [hs12_os, hs8_stdin]; rfl
-    have hpos : s18.os.fs.stdinPos = 1 := rfl
+    have hpos : s18.os.fs.stdinPos = 1 := by
+      change ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdinPos = 1
+      rw [setFd_stdinPos]; rfl
     have hq : s18.os.fs.stdinQueue = [] := by
+      change ((s12f.os.fs.setStdinPos 1).setFd 0#64 (some d1)).stdinQueue = []
+      rw [setFd_stdinQueue]
       change s12.os.fs.stdinQueue = []; rw [hs12_os]; exact hQ0
+    simp only [FsState.stdin] at hst
+    simp only [FsState.stdinPos] at hpos
+    simp only [FsState.stdinQueue] at hq
     simp [unreadStdin, FsState.unreadStdin, FsState.allStdin, hst, hpos, hq]
   exact ⟨{ state := s21, env := some 0x51#8, events := [.stdoutByte 0x51#8, .stdinByte 0x04#8, .stdoutByte 0x04#8] },
     cAll, hs21_exit, rfl, by simp [StepObserver.channels, Observer.stdio, ProcessOutcome.ofOsState, hFsEntries, hUnread]⟩
@@ -1808,26 +1995,27 @@ public theorem pilot_adaptive_env_refines :
       StepObserver.channels xorReplyStrategy := by
   refine elfEnvRefines_of_envHybridSim adaptiveAImg adaptiveBImg
     parse_adaptiveA parse_adaptiveB ?_
-  rintro inputs env0 ⟨hval, hstdin, rfl⟩
-  obtain ⟨s0A, hLA, _⟩ := pilot_load_ok adaptiveAImg_props.1 (pilot_brk_le adaptiveAImg_props.2.2.1) hval
+  rintro cpu _ inputs env0 ⟨hval, hstdin, rfl⟩ _
+  obtain ⟨s0A, hLA, _⟩ := pilot_load_ok adaptiveAImg_props.1 (pilot_brk_le adaptiveAImg_props.2.2.1) hval cpu
   refine ⟨s0A, hLA, 0, trivial, fun mB _ => ?_⟩
   have hvalB := withPhysMem_valid hval mB
-  obtain ⟨s0B, hLB, _⟩ := pilot_load_ok adaptiveBImg_props.1 (pilot_brk_le adaptiveBImg_props.2.2.1) hvalB
+  obtain ⟨s0B, hLB, _⟩ := pilot_load_ok adaptiveBImg_props.1 (pilot_brk_le adaptiveBImg_props.2.2.1) hvalB cpu
   have ⟨hPcA, hRunA, hEntA⟩ := loadState_basic hLA adaptiveAImg_props.2.1
   have ⟨hFdA, hStA⟩ := loadState_fd0 hLA
-  have ⟨hPosA, hQA, hOpenA⟩ := loadState_stdio_meta hLA
+  have ⟨hPosA, hQA, hOpenA, hSlot0A, hSlot1A⟩ := loadState_stdio_meta hLA
   have ⟨hPcB, hRunB, hEntB⟩ := loadState_basic hLB adaptiveBImg_props.2.1
   have ⟨hFdB, hStB⟩ := loadState_fd0 hLB
-  have ⟨hPosB, hQB, hOpenB⟩ := loadState_stdio_meta hLB
+  have ⟨hPosB, hQB, hOpenB, hSlot0B, hSlot1B⟩ := loadState_stdio_meta hLB
   have ⟨hRxA, hBufA⟩ := loadState_rx_buf hLA hval adaptiveAImg_props.2.2.1 adaptiveAImg_props.2.2.2
   have hIcA : ∀ a, s0A.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hLA rfl
   obtain ⟨cfA, cA, hExA, hEvA, hOutA⟩ := adaptive_body_chain hRxA hBufA
-    hRunA hPcA hFdA (hStA.trans hstdin) hPosA hQA hOpenA (loadState_trace_nil hLA) hIcA adaptiveA_fetch
+    hRunA hPcA hFdA (hStA.trans hstdin) hPosA hQA hOpenA hSlot0A hSlot1A (loadState_trace_nil hLA) hIcA adaptiveA_fetch
   -- Step 0 on B: `movz x4, #0`
   let s1B := execInstPure (.moveWide .W64 .MOVZ (.gpr 4#5) 0#16 0) s0B
   have hs1B : s1B = (s0B.writeReg64 (.gpr 4#5) 0#64).advancePC := exec_movz_x_eq s0B _ _ _ 0#64 (by decide)
   have ⟨hRxB, hBufB⟩ := loadState_rx_buf hLB hvalB adaptiveBImg_props.2.2.1 adaptiveBImg_props.2.2.2
   have hIcB : ∀ a, s0B.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hLB rfl
+  have hMovB : s0B.sve.pendingMovprfx = none := _root_.AtomSep.loadState_pendingMovprfx_of_eq hLB rfl
   have hStep0B := step_pure_det_env (obs := StepObserver.channels) (strat := xorReplyStrategy)
     (cfg := { state := s0B, env := Option.none, events := [] })
     hRunB (by rw [hPcB]; exact adaptiveB_fetch0 s0B.mem hRxB) rfl (fun _ _ => rfl)
@@ -1837,6 +2025,7 @@ public theorem pilot_adaptive_env_refines :
     (by rw [hs1B]; exact hRunB) (by rw [hs1B]; simp [CpuState.advancePC, CpuState.writeReg64, hPcB])
     (by rw [hs1B]; exact hFdB) (by rw [hs1B]; exact hStB.trans hstdin)
     (by rw [hs1B]; exact hPosB) (by rw [hs1B]; exact hQB) (by rw [hs1B]; exact hOpenB)
+    (by rw [hs1B]; exact hSlot0B) (by rw [hs1B]; exact hSlot1B)
     (by
       have hTrB : s0B.trace = [] := loadState_trace_nil hLB
       rw [hs1B]; exact hTrB) (by rw [hs1B]; exact hIcB) adaptiveB_fetch_body
@@ -1848,6 +2037,8 @@ public theorem pilot_adaptive_env_refines :
     rw [hEntB]; rfl
   obtain ⟨I, hSim, hInit⟩ := cA.sim_terminating cB hExA hExB (hEvA.trans hEvB.symm)
     (by rw [hOutA, hOutB, hEntEq])
+    (_root_.AtomSep.loadState_pendingMovprfx_of_eq hLA rfl)
+    (_root_.AtomSep.loadState_pendingMovprfx_of_eq hLB rfl)
   exact ⟨Nat, (· < ·), Nat.lt_wfRel.wf, I, 22, hSim, hInit⟩
 
 /-- **Negative Witness**: calling `read(0)` before writing `'Q'` sees `xorReplyStrategy.nextChunk none = none`
@@ -1861,26 +2052,29 @@ public theorem pilot_adaptive_wrong_order_fails :
   have hEqA : imgA = adaptiveAImg := by rw [parse_adaptiveA] at hPA; exact (Except.ok.inj hPA).symm
   have hEqB : imgB = wrongOrderImg := by rw [parse_wrongOrder] at hPB; exact (Except.ok.inj hPB).symm
   rw [hEqA, hEqB] at hAll
-  rcases hAll pilotWitnessInputs Option.none ⟨pilotWitnessInputs_valid, rfl, rfl⟩ with
+  rcases hAll .baseline (by decide) pilotWitnessInputs Option.none
+    ⟨pilotWitnessInputs_valid, rfl, rfl⟩ (by decide) with
     ⟨s0A, hLA, mB, _, hForAll⟩
   rcases hForAll mB (Nat.le_refl mB) with ⟨s0B, hLB, _, hImpl⟩
   have ⟨hPcA, hRunA, _⟩ := loadState_basic hLA adaptiveAImg_props.2.1
   have ⟨hFdA, hStA⟩ := loadState_fd0 hLA
-  have ⟨hPosA, hQA, hOpenA⟩ := loadState_stdio_meta hLA
+  have ⟨hPosA, hQA, hOpenA, hSlot0A, hSlot1A⟩ := loadState_stdio_meta hLA
   have ⟨hRxA, hBufA⟩ := loadState_rx_buf hLA pilotWitnessInputs_valid adaptiveAImg_props.2.2.1 adaptiveAImg_props.2.2.2
   have hIcA : ∀ a, s0A.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hLA rfl
   obtain ⟨cfA, cA, hExA, hEvA, _⟩ := adaptive_body_chain hRxA hBufA
-    hRunA hPcA hFdA hStA hPosA hQA hOpenA (loadState_trace_nil hLA) hIcA adaptiveA_fetch
-  have hANoW := cA.noWrong hExA
-  have hANoO := cA.noOom hExA
+    hRunA hPcA hFdA hStA hPosA hQA hOpenA hSlot0A hSlot1A (loadState_trace_nil hLA) hIcA adaptiveA_fetch
+  have hMovA : s0A.sve.pendingMovprfx = none := _root_.AtomSep.loadState_pendingMovprfx_of_eq hLA rfl
+  have hANoW := cA.noWrong hExA hMovA
+  have hANoO := cA.noOom hExA hMovA
   have ⟨_, hRef⟩ := hImpl hANoW hANoO
   -- Step `wrongOrderElf` to termination with `events = []`
   have hvalB := withPhysMem_valid pilotWitnessInputs_valid mB
   have ⟨hPcB, hRunB, _⟩ := loadState_basic hLB wrongOrderImg_props.2.1
   have ⟨hFdB, hStB⟩ := loadState_fd0 hLB
-  have ⟨hPosB, hQB, _⟩ := loadState_stdio_meta hLB
+  have ⟨hPosB, hQB, _, _, _⟩ := loadState_stdio_meta hLB
   have ⟨hRxB, hBufB⟩ := loadState_rx_buf hLB hvalB wrongOrderImg_props.2.2.1 wrongOrderImg_props.2.2.2
   have hIcB : ∀ a, s0B.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hLB rfl
+  have hMovB : s0B.sve.pendingMovprfx = none := _root_.AtomSep.loadState_pendingMovprfx_of_eq hLB rfl
   have hMovzSilent : ∀ (s : State) (rd : Reg) (imm : BitVec 16) (sh : Nat),
       StepObserver.channels.stepEvents s (execInstPure (.moveWide .W64 .MOVZ rd imm sh) s) = [] := by
     intro s rd imm sh; rw [exec_movz_x]
@@ -1895,6 +2089,7 @@ public theorem pilot_adaptive_wrong_order_fails :
   have hs4 : s4 = (s3.writeReg64 (.gpr 8#5) SYS_READ).advancePC := exec_movz_x_eq s3 _ _ _ SYS_READ (by decide)
   have hs4_mem : s4.mem = s0B.mem := by rw [hs4, hs3, hs2, hs1]; rfl
   have hs4_ic : ∀ a, s4.icache a = .synced := by rw [hs4, hs3, hs2, hs1]; exact hIcB
+  have hs4_mov : s4.sve.pendingMovprfx = none := by rw [hs4, hs3, hs2, hs1]; exact hMovB
   have hs4_os : s4.os = s0B.os := by rw [hs4, hs3, hs2, hs1]; rfl
   have hs4_run : s4.status = .Running := by rw [hs4, hs3, hs2, hs1]; exact hRunB
   have hs4_pc : s4.pc = pilotEntry + 16#64 := by
@@ -1918,8 +2113,8 @@ public theorem pilot_adaptive_wrong_order_fails :
       (by rw [hs4_os]; exact hFdB) rfl rfl
       (by rw [hs4_os, hPosB])
       (by rw [hs4_os, hStB]; rfl)
-      (by rw [hs4_os]; exact hQB) rfl
-    exact hIff.mpr ⟨s4.sve, rfl, by
+      (by rw [hs4_os]; exact hQB) rfl hs4_ic hs4_mov
+    exact hIff.mpr ⟨s4.sve, rfl, hs4_mov, by
       dsimp only [s5]
       rw [hs4_mem, hs4_os]
       rfl⟩
@@ -1935,6 +2130,7 @@ public theorem pilot_adaptive_wrong_order_fails :
     rw [hs4_pc] at this; simpa [s5] using (by rw [this]; bv_omega : s5.pc = pilotEntry + 20#64)
   have hs5_mem : s5.mem = s0B.mem := wrapSvc_retVal_same_mem hs4_mem _ _
   have hs5_ic : ∀ a, s5.icache a = .synced := icache_synced_wrapSvc hs4_ic hs4_ic
+  have hs5_mov : s5.sve.pendingMovprfx = none := hs4_mov
   have hs5_run : s5.status = .Running := hs4_run
   let s6 := execInstPure (.moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0) s5
   let s7 := execInstPure (.moveWide .W64 .MOVZ (.gpr 8#5) 94#16 0) s6
@@ -1944,6 +2140,7 @@ public theorem pilot_adaptive_wrong_order_fails :
     rw [hs7, hs6]; simp only [CpuState.advancePC, CpuState.writeReg64, hs5_pc]; bv_omega
   have hs7_mem : s7.mem = s0B.mem := by rw [hs7, hs6]; exact hs5_mem
   have hs7_ic : ∀ a, s7.icache a = .synced := by rw [hs7, hs6]; exact hs5_ic
+  have hs7_mov : s7.sve.pendingMovprfx = none := by rw [hs7, hs6]; exact hs5_mov
   have hs7_os : s7.os = s5.os := by rw [hs7, hs6]; rfl
   have hs7_run : s7.status = .Running := by rw [hs7, hs6]; exact hs5_run
   have hs7_x0 : s7.readReg64 Reg.x0 = 0#64 := by
@@ -1954,8 +2151,8 @@ public theorem pilot_adaptive_wrong_order_fails :
   have hStep7 : Step Program.pureMem s7 s8 := by
     have hIff := step_exitGroup_iff (s := s7) (s' := s8) hs7_run
       (by rw [hs7_pc, hs7_mem]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel))
-      hs7_x8
-    exact hIff.mpr ⟨s7.sve, rfl, by
+      hs7_x8 hs7_ic hs7_mov
+    exact hIff.mpr ⟨s7.sve, rfl, hs7_mov, by
       dsimp only [s8]
       rw [hs7_mem, hs7_os, hs7_x0]
       rfl⟩
@@ -1970,48 +2167,50 @@ public theorem pilot_adaptive_wrong_order_fails :
         s.status = .Running →
         Program.pureMem.fetchMem s.mem s.pc = some (.moveWide .W64 .MOVZ rd imm sh) →
         (∀ a, s.icache a = .synced) →
+        s.sve.pendingMovprfx = none →
         EnvStep StepObserver.channels xorReplyStrategy
           { state := s, env := Option.none, events := [] }
           { state := execInstPure (.moveWide .W64 .MOVZ rd imm sh) s, env := Option.none, events := [] } := by
-      intro s rd imm sh hR hF hIc
+      intro s rd imm sh hR hF hIc hMov
       have hNF : wantsStdinChunk s = false :=
         wantsStdinChunk_false_of_non_svc (by rw [show Program.linux.fetchMem s.mem s.pc = _ from hF]; intro h; cases h)
       have hp := EnvStep.plain (obs := StepObserver.channels) (strat := xorReplyStrategy)
         (cfg := { state := s, env := Option.none, events := [] }) (Or.inl hNF)
-        (Step.exec hR (fetchState_of_fetchMem_icache hF hIc) (by intro h; cases h))
+        (Step.exec hR (fetchState_of_fetchMem_icache hF hIc) (by intro h; cases h)
+          (by unfold execInst; rw [hMov]; rfl))
       simpa [hMovzSilent s rd imm sh] using hp
     refine .step (mkPure s0B (.gpr 0#5) 0#16 0 hRunB
-      (by rw [hPcB]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel)) hIcB) ?_
+      (by rw [hPcB]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel)) hIcB hMovB) ?_
     refine .step (mkPure s1 (.gpr 1#5) 0x41#16 16 (by rw [hs1]; exact hRunB)
       (by
         have hpc1 : s1.pc = pilotEntry + 4#64 := by rw [hs1, pc_writeReg64_adv, hPcB]
         have hm1 : s1.mem = s0B.mem := by rw [hs1]; rfl
         rw [hpc1, hm1]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel))
-      (by rw [hs1]; exact hIcB)) ?_
+      (by rw [hs1]; exact hIcB) (by rw [hs1]; exact hMovB)) ?_
     refine .step (mkPure s2 (.gpr 2#5) 1#16 0 (by rw [hs2, hs1]; exact hRunB)
       (by
         have hpc2 : s2.pc = pilotEntry + 8#64 := by rw [hs2, hs1]; simp only [CpuState.advancePC, CpuState.writeReg64, hPcB]; bv_omega
         have hm2 : s2.mem = s0B.mem := by rw [hs2, hs1]; rfl
         rw [hpc2, hm2]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel))
-      (by rw [hs2, hs1]; exact hIcB)) ?_
+      (by rw [hs2, hs1]; exact hIcB) (by rw [hs2, hs1]; exact hMovB)) ?_
     refine .step (mkPure s3 (.gpr 8#5) 63#16 0 (by rw [hs3, hs2, hs1]; exact hRunB)
       (by
         have hpc3 : s3.pc = pilotEntry + 12#64 := by rw [hs3, hs2, hs1]; simp only [CpuState.advancePC, CpuState.writeReg64, hPcB]; bv_omega
         have hm3 : s3.mem = s0B.mem := by rw [hs3, hs2, hs1]; rfl
         rw [hpc3, hm3]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel))
-      (by rw [hs3, hs2, hs1]; exact hIcB)) ?_
+      (by rw [hs3, hs2, hs1]; exact hIcB) (by rw [hs3, hs2, hs1]; exact hMovB)) ?_
     refine .step (by
       have hp := EnvStep.plain (obs := StepObserver.channels) (strat := xorReplyStrategy)
         (cfg := { state := s4, env := Option.none, events := [] }) (Or.inr rfl) hStep4
       simpa [hEv4] using hp) ?_
     refine .step (mkPure s5 (.gpr 0#5) 0#16 0 hs5_run
-      (by rw [hs5_pc, hs5_mem]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel)) hs5_ic) ?_
+      (by rw [hs5_pc, hs5_mem]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel)) hs5_ic hs5_mov) ?_
     refine .step (mkPure s6 (.gpr 8#5) 94#16 0 (by rw [hs6]; exact hs5_run)
       (by
         have hpc6 : s6.pc = pilotEntry + 24#64 := by rw [hs6, pc_writeReg64_adv, hs5_pc]; decide
         have hm6 : s6.mem = s0B.mem := by rw [hs6]; exact hs5_mem
         rw [hpc6, hm6]; exact pilotFetch hRxB (by decide) (by decide) (by decide +kernel))
-      (by rw [hs6]; exact hs5_ic)) ?_
+      (by rw [hs6]; exact hs5_ic) (by rw [hs6]; exact hs5_mov)) ?_
     refine .step (by
       have hp := EnvStep.plain (obs := StepObserver.channels) (strat := xorReplyStrategy)
         (cfg := { state := s7, env := Option.none, events := [] })
@@ -2024,11 +2223,12 @@ public theorem pilot_adaptive_wrong_order_fails :
       hStepsB, terminated_of_exited rfl, rfl, rfl⟩
   have hBehA := hRef _ hBehB
   rcases hBehA with ⟨x, outA, hStA', hTermA, hEvX, _⟩
-  obtain ⟨cfgA, _, hEndA, hStepA, k, sve, hk, rfl⟩ := cA.reachable_mem
-    (fun sve c' hs => envStep_exited_false (c := { cfA with state := { cfA.state with sve := sve } }) hExA hs) hStA'
+  obtain ⟨cfgA, _, hEndA, hStepA, k, sve, hmp, hk, rfl⟩ := cA.reachable_mem
+    (fun sve c' hs => envStep_exited_false (c := { cfA with state := { cfA.state with sve := sve } }) hExA hs)
+    hStA' hMovA
   by_cases hlt : k < 21
   · have hRun : (cfgA k).state.status = .Running := by
-      simpa using envStep_running ((hStepA k hlt).1 sve)
+      simpa using envStep_running ((hStepA k hlt).1 sve hmp)
     rcases hTermA with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
     · change (cfgA k).state.status = _ at hEx; rw [hRun] at hEx; cases hEx
     · change (cfgA k).state.status = _ at hSig; rw [hRun] at hSig; cases hSig

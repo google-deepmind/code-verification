@@ -23,6 +23,10 @@ moreGlobalServerArgs = ["-M", "12288", "-j4"]
 warningAsError = true
 autoImplicit = false
 relaxedAutoImplicit = false
+weak.linter.unreachableTactic = false
+weak.linter.unnecessarySeqFocus = false
+weak.linter.iris.dupNamespace = false
+weak.linter.iris.style.nameCheck = false
 
 [[require]]
 name = "asm-core"

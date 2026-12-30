@@ -213,6 +213,8 @@ private def synth47Env : LinuxSyscallEnv where
   untag_of_le _ _ := rfl
   statLen := 144
   length_encodeStat _ _ _ := List.length_replicate
+  length_encodeDevStat_pos _ _ := by
+    simp [synth47Abi, AsmCore.leBytes32, AsmCore.leBytes64]
 
 /-- Synthetic 48-bit `LinuxSyscallEnv` with top-byte untagging and 128-byte `struct stat`. -/
 private def synth48Env : LinuxSyscallEnv where
@@ -229,6 +231,8 @@ private def synth48Env : LinuxSyscallEnv where
       Nat.mod_eq_of_lt hlt]
   statLen := 128
   length_encodeStat _ _ _ := List.length_replicate
+  length_encodeDevStat_pos _ _ := by
+    simp [synth48Abi, AsmCore.leBytes32, AsmCore.leBytes64]
 
 /-- 11. `vaSlotsRelCore_validMmapAddr_exists_at` instantiates cleanly on both 47-bit and 48-bit
     `VaSlotConfig`s. -/
@@ -319,7 +323,8 @@ theorem synth_mmap_anon_rw_47 {onExit : ProcessOutcome → Prop}
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ synth47Env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragPtsToUninit ret size • LinuxMemFrag.fragAnonRange ret size) :=
+        fPost = LinuxMemFrag.fragPtsToUninit ret size • (LinuxMemFrag.fragAnonRange ret size •
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE))) :=
   linuxStep_mmap_anon_rw_at synth47Env .gib64
     (by decide) (by decide) rfl (Or.inl rfl) rfl
 
@@ -333,7 +338,8 @@ theorem synth_mmap_anon_rw_48 {onExit : ProcessOutcome → Prop}
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ synth48Env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragPtsToUninit ret size • LinuxMemFrag.fragAnonRange ret size) :=
+        fPost = LinuxMemFrag.fragPtsToUninit ret size • (LinuxMemFrag.fragAnonRange ret size •
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE))) :=
   linuxStep_mmap_anon_rw_at synth48Env .gib64
     (by decide) (by decide) rfl (Or.inl rfl) rfl
 
@@ -350,10 +356,17 @@ theorem synth_munmap_47 {onExit : ProcessOutcome → Prop}
     {onOom : Memory → LinuxOsState → Prop} :
     let args : SyscallArgs := { a0 := 0x20000#64, a1 := 4096#64 }
     LinuxSyscallStep synth47Env (SyscallHandlerRel.ofFn execMunmap) args
-      (LinuxMemFrag.fragPtsToUninit 0x20000#64 4096) onExit onOom
+      (LinuxMemFrag.fragPtsToUninit 0x20000#64 4096 •
+        LinuxMemFrag.fragMappedPageRange ((0x20000#64 : BitVec 64).toNat / PAGE_SIZE) (4096 / PAGE_SIZE))
+      onExit onOom
       (fun ret fPost => ret = 0#64 ∧ fPost = LinuxMemFrag.fragPhysMem 4096) :=
   linuxStep_munmap (by decide) (by decide) (by decide)
     (RawMunmapRegionCore.uninit 0x20000#64 4096 (by decide))
+
+/-- 19b. `fragMappedPageTok` is exclusive (two copies for the same page are invalid). -/
+example (p : Nat) :
+    ¬ Iris.ORA.Valid (LinuxMemFrag.fragMappedPageTok p • LinuxMemFrag.fragMappedPageTok p) :=
+  LinuxMemFrag.fragMappedPageTok_op_self_not_valid p
 
 /-- 20. `linuxStep_madvise_invalid_advice` on a synthetic 47-bit environment. -/
 theorem synth_madvise_invalid_47 {onExit : ProcessOutcome → Prop}

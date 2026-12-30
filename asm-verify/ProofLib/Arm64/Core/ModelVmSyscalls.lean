@@ -162,6 +162,7 @@ theorem step_sys_mmap_anon_protNone_oom_raw {pc : BitVec 64} {rb : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_MMAP)
     (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : rb.x2 = MMAP_PROT_NONE)
     (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : rb.x5 = 0#64) :
@@ -175,16 +176,17 @@ theorem step_sys_mmap_anon_protNone_oom_raw {pc : BitVec 64} {rb : MachineRegs}
         ownFrag fragOomAllowed ∗
         ownFrag (fragVaSlotsAt .gib64 1) ∗
         ownFrag (fragProtNone base size) ∗
-        ownFrag (fragAnonRange base size)) := by
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mmap_dispatch
-    (fun _ => linuxStep_mmap_anon_protNone_oom arm64SyscallEnv hlen_pos hprot hflags hoff0)
+    (fun _ => linuxStep_mmap_anon_protNone_oom arm64SyscallEnv hlen_pos hlen_le hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragProtNone,
-        ofLinux_fragAnonRange, ownFrag_op]
+        ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Unlimited-size OOM-mode anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE`: requires
@@ -196,66 +198,7 @@ theorem step_sys_mmap_anon_rw_oom_raw {pc : BitVec 64} {rb : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_MMAP)
     (hlen_pos : 0 < rb.x1.toNat)
-    (hprot : rb.x2 = MMAP_PROT_RW)
-    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
-    (hoff0 : rb.x5 = 0#64) :
-    let size := pageAlignUp rb.x1.toNat
-    RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag fragOomAllowed ∗ ownFrag (fragVaSlotsAt .gib64 1))
-      iprop(∃ base : BitVec 64,
-        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-         base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
-        ownFrag (fragRegs { rb with x0 := base }) ∗
-        ownFrag fragOomAllowed ∗
-        ownFrag (fragVaSlotsAt .gib64 1) ∗
-        ownFrag (fragPtsToUninit base size) ∗
-        ownFrag (fragAnonRange base size)) := by
-  intro size
-  refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
-    (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
-    hnr syscall_standard_mmap_dispatch
-    (fun _ => linuxStep_mmap_anon_rw_oom arm64SyscallEnv hlen_pos hprot hflags hoff0)
-    (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
-      subst hf
-      simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsToUninit,
-        ofLinux_fragAnonRange, ownFrag_op]
-      exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
-
-/-- Unlimited-size OOM-mode zero-filled anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE`. -/
-theorem step_sys_mmap_anon_rw_zero_oom_raw {pc : BitVec 64} {rb : MachineRegs}
-    (halign : pc.toNat % 4 = 0)
-    (hnr : rb.x8 = SYS_MMAP)
-    (hlen_pos : 0 < rb.x1.toNat)
-    (hprot : rb.x2 = MMAP_PROT_RW)
-    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
-    (hoff0 : rb.x5 = 0#64) :
-    let size := pageAlignUp rb.x1.toNat
-    RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag fragOomAllowed ∗ ownFrag (fragVaSlotsAt .gib64 1))
-      iprop(∃ base : BitVec 64,
-        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-         base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
-        ownFrag (fragRegs { rb with x0 := base }) ∗
-        ownFrag fragOomAllowed ∗
-        ownFrag (fragVaSlotsAt .gib64 1) ∗
-        ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
-        ownFrag (fragAnonRange base size)) := by
-  intro size
-  refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
-    (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
-    hnr syscall_standard_mmap_dispatch
-    (fun _ => linuxStep_mmap_anon_rw_zero_oom arm64SyscallEnv hlen_pos hprot hflags hoff0)
-    (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
-      subst hf
-      simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-        ofLinux_fragAnonRange, ownFrag_op]
-      exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
-
-/-- Unlimited-size OOM-mode `vmaToken`-accounting anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE`. -/
-theorem step_sys_mmap_anon_rw_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs}
-    (halign : pc.toNat % 4 = 0)
-    (hnr : rb.x8 = SYS_MMAP)
-    (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : rb.x2 = MMAP_PROT_RW)
     (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : rb.x5 = 0#64) :
@@ -270,16 +213,81 @@ theorem step_sys_mmap_anon_rw_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs}
         ownFrag (fragVaSlotsAt .gib64 1) ∗
         ownFrag (fragPtsToUninit base size) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
+  intro size
+  refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
+    hnr syscall_standard_mmap_dispatch
+    (fun _ => linuxStep_mmap_anon_rw_oom arm64SyscallEnv hlen_pos hlen_le hprot hflags hoff0)
+    (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
+      subst hf
+      simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsToUninit,
+        ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]
+      exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
+
+/-- Unlimited-size OOM-mode zero-filled anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE`. -/
+theorem step_sys_mmap_anon_rw_zero_oom_raw {pc : BitVec 64} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MMAP)
+    (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
+    (hprot : rb.x2 = MMAP_PROT_RW)
+    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : rb.x5 = 0#64) :
+    let size := pageAlignUp rb.x1.toNat
+    RawStepAt4Oom 0xd4000001#32 pc
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag fragOomAllowed ∗ ownFrag (fragVaSlotsAt .gib64 1))
+      iprop(∃ base : BitVec 64,
+        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+         base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
+        ownFrag (fragRegs { rb with x0 := base }) ∗
+        ownFrag fragOomAllowed ∗
+        ownFrag (fragVaSlotsAt .gib64 1) ∗
+        ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
+  intro size
+  refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
+    hnr syscall_standard_mmap_dispatch
+    (fun _ => linuxStep_mmap_anon_rw_zero_oom arm64SyscallEnv hlen_pos hlen_le hprot hflags hoff0)
+    (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
+      subst hf
+      simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
+        ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]
+      exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
+
+/-- Unlimited-size OOM-mode `vmaToken`-accounting anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE`. -/
+theorem step_sys_mmap_anon_rw_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MMAP)
+    (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
+    (hprot : rb.x2 = MMAP_PROT_RW)
+    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : rb.x5 = 0#64) :
+    let size := pageAlignUp rb.x1.toNat
+    RawStepAt4Oom 0xd4000001#32 pc
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag fragOomAllowed ∗ ownFrag (fragVaSlotsAt .gib64 1))
+      iprop(∃ base : BitVec 64,
+        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+         base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
+        ownFrag (fragRegs { rb with x0 := base }) ∗
+        ownFrag fragOomAllowed ∗
+        ownFrag (fragVaSlotsAt .gib64 1) ∗
+        ownFrag (fragPtsToUninit base size) ∗
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt .gib64 base size)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mmap_dispatch
-    (fun _ => linuxStep_mmap_anon_rw_vma_oom arm64SyscallEnv hlen_pos hprot hflags hoff0)
+    (fun _ => linuxStep_mmap_anon_rw_vma_oom arm64SyscallEnv hlen_pos hlen_le hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsToUninit,
-        ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]
+        ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Unlimited-size OOM-mode zero-filled `vmaToken`-accounting anonymous `SYS_mmap` (`222`) with
@@ -288,6 +296,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_oom_raw {pc : BitVec 64} {rb : MachineReg
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_MMAP)
     (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : rb.x2 = MMAP_PROT_RW)
     (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : rb.x5 = 0#64) :
@@ -302,16 +311,17 @@ theorem step_sys_mmap_anon_rw_zero_vma_oom_raw {pc : BitVec 64} {rb : MachineReg
         ownFrag (fragVaSlotsAt .gib64 1) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt .gib64 base size)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mmap_dispatch
-    (fun _ => linuxStep_mmap_anon_rw_zero_vma_oom arm64SyscallEnv hlen_pos hprot hflags hoff0)
+    (fun _ => linuxStep_mmap_anon_rw_zero_vma_oom arm64SyscallEnv hlen_pos hlen_le hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-        ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]
+        ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Anonymous `SYS_mmap` (`222`) with `PROT_NONE` (`0` physical memory charged, `fragVaSlotsAt g 2`
@@ -333,7 +343,8 @@ theorem step_sys_mmap_anon_protNone_raw_at (g : VaGranularity) {pc : BitVec 64} 
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragProtNone base size) ∗
-        ownFrag (fragAnonRange base size)) := by
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
@@ -341,7 +352,8 @@ theorem step_sys_mmap_anon_protNone_raw_at (g : VaGranularity) {pc : BitVec 64} 
     (fun _ => linuxStep_mmap_anon_protNone_at_oom arm64SyscallEnv g hlen_pos hsize hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
-      simp only [ofLinux_op, ofLinux_fragProtNone, ofLinux_fragAnonRange, ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragProtNone, ofLinux_fragAnonRange,
+        ofLinux_fragMappedPageRange, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 theorem step_sys_mmap_anon_protNone_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -360,7 +372,8 @@ theorem step_sys_mmap_anon_protNone_raw {pc : BitVec 64} {rb : MachineRegs}
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragProtNone base size) ∗
-        ownFrag (fragAnonRange base size)) :=
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) :=
   step_sys_mmap_anon_protNone_raw_at .gib64 halign hnr hlen_pos hsize36 hprot hflags hoff0
 
 /-- Anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE` (`fragPhysMem size` charged,
@@ -382,7 +395,8 @@ theorem step_sys_mmap_anon_rw_raw_at (g : VaGranularity) {pc : BitVec 64} {rb : 
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
-        ownFrag (fragAnonRange base size)) := by
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_op, ofLinux_fragPhysMem, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
@@ -390,7 +404,8 @@ theorem step_sys_mmap_anon_rw_raw_at (g : VaGranularity) {pc : BitVec 64} {rb : 
     (fun _ => linuxStep_mmap_anon_rw_at_oom arm64SyscallEnv g hlen_pos hsize hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
-      simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
+        ofLinux_fragMappedPageRange, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 theorem step_sys_mmap_anon_rw_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -409,7 +424,8 @@ theorem step_sys_mmap_anon_rw_raw {pc : BitVec 64} {rb : MachineRegs}
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
-        ownFrag (fragAnonRange base size)) :=
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) :=
   step_sys_mmap_anon_rw_raw_at .gib64 halign hnr hlen_pos hsize36 hprot hflags hoff0
 
 /-- Anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE` (`fragPhysMem size` charged,
@@ -431,7 +447,8 @@ theorem step_sys_mmap_anon_rw_zero_raw_at (g : VaGranularity) {pc : BitVec 64} {
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
-        ownFrag (fragAnonRange base size)) := by
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by simp only [ofLinux_op, ofLinux_fragPhysMem, ofLinux_fragVaSlotsAt, ownFrag_op]; exact .rfl)
@@ -439,7 +456,8 @@ theorem step_sys_mmap_anon_rw_zero_raw_at (g : VaGranularity) {pc : BitVec 64} {
     (fun _ => linuxStep_mmap_anon_rw_zero_at_oom arm64SyscallEnv g hlen_pos hsize hprot hflags hoff0)
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
-      simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange, ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange,
+        ofLinux_fragMappedPageRange, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 theorem step_sys_mmap_anon_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -458,7 +476,8 @@ theorem step_sys_mmap_anon_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
          base.toNat + size ≤ USER_VA_LIMIT⌝ ∗
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
-        ownFrag (fragAnonRange base size)) :=
+        ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE))) :=
   step_sys_mmap_anon_rw_zero_raw_at .gib64 halign hnr hlen_pos hsize36 hprot hflags hoff0
 
 theorem step_sys_mmap_anon_rw_vma_raw_at (g : VaGranularity) {pc : BitVec 64} {rb : MachineRegs}
@@ -478,6 +497,7 @@ theorem step_sys_mmap_anon_rw_vma_raw_at (g : VaGranularity) {pc : BitVec 64} {r
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt g base size)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
@@ -487,7 +507,7 @@ theorem step_sys_mmap_anon_rw_vma_raw_at (g : VaGranularity) {pc : BitVec 64} {r
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 theorem step_sys_mmap_anon_rw_vma_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -507,6 +527,7 @@ theorem step_sys_mmap_anon_rw_vma_raw {pc : BitVec 64} {rb : MachineRegs}
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaToken base size)) :=
   step_sys_mmap_anon_rw_vma_raw_at .gib64 halign hnr hlen_pos hsize36 hprot hflags hoff0
 
@@ -528,6 +549,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_raw_at (g : VaGranularity) {pc : BitVec 6
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt g base size)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
@@ -537,7 +559,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_raw_at (g : VaGranularity) {pc : BitVec 6
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 theorem step_sys_mmap_anon_rw_zero_vma_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -557,6 +579,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_raw {pc : BitVec 64} {rb : MachineRegs}
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaToken base size)) :=
   step_sys_mmap_anon_rw_zero_vma_raw_at .gib64 halign hnr hlen_pos hsize36 hprot hflags hoff0
 
@@ -585,6 +608,7 @@ theorem step_sys_mmap_anon_rw_vma_large_raw_at (g : VaGranularity) {pc : BitVec 
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt g base size) ∗
         ownFrag (fragVaSlotsAt g k)) := by
   intro size
@@ -596,7 +620,7 @@ theorem step_sys_mmap_anon_rw_vma_large_raw_at (g : VaGranularity) {pc : BitVec 
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Zero-filled anonymous `SYS_mmap` (`222`, `PROT_READ | PROT_WRITE`) up to `g.maxLargeVmaBytes`
@@ -624,6 +648,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_large_raw_at (g : VaGranularity) {pc : Bi
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVmaTokenAt g base size) ∗
         ownFrag (fragVaSlotsAt g k)) := by
   intro size
@@ -635,7 +660,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_large_raw_at (g : VaGranularity) {pc : Bi
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE` up to `3 * VaGranularity.gib2.slotBytes`
@@ -660,6 +685,7 @@ theorem step_sys_mmap_anon_rw_gib2_triple_raw {pc : BitVec 64} {rb : MachineRegs
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsToUninit base size) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVaSlotsAt .gib2 k)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
@@ -670,7 +696,7 @@ theorem step_sys_mmap_anon_rw_gib2_triple_raw {pc : BitVec 64} {rb : MachineRegs
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVaSlotsAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-- Anonymous `SYS_mmap` (`222`) with `PROT_READ | PROT_WRITE` up to `3 * VaGranularity.gib2.slotBytes`
@@ -695,6 +721,7 @@ theorem step_sys_mmap_anon_rw_zero_gib2_triple_raw {pc : BitVec 64} {rb : Machin
         ownFrag (fragRegs { rb with x0 := base }) ∗
         ownFrag (fragPtsTo base (.own 1) (List.replicate size 0#8)) ∗
         ownFrag (fragAnonRange base size) ∗
+        ownFrag (fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
         ownFrag (fragVaSlotsAt .gib2 k)) := by
   intro size
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
@@ -705,7 +732,7 @@ theorem step_sys_mmap_anon_rw_zero_gib2_triple_raw {pc : BitVec 64} {rb : Machin
     (fun ret fPost ⟨hmin, hpg, hlim, hf⟩ => by
       subst hf
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange,
-        ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVaSlotsAt, ownFrag_op]
       exact Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl))
 
 /-! ## 4. Spatial Range Disjointness (`ownFrag_*`) -/
@@ -777,7 +804,8 @@ private theorem ownFrag_fragDataExcl_disjoint {tag1 tag2 : Bool} {a1 a2 : BitVec
                   simp only [fragDataExcl, dataExclTagOfBool, fragProtNone, fragPtsToUninit,
                     Bool.false_eq_true, hlen2, hidx2, ↓reduceIte]
               have hv : ✓ ((fragDataExcl tag1 a1 n1 • fragDataExcl tag2 a2 n2).dataMem a) :=
-                (machineRelProp_valid hrel).2.2.1 a
+                (machineRelProp_valid hrel (by cases tag1 <;> cases tag2 <;> trivial)
+                  (by cases tag1 <;> cases tag2 <;> exact ⟨trivial, trivial, trivial, trivial⟩)).2.2.1 a
               change ✓ ((fragDataExcl tag1 a1 n1).dataMem a • (fragDataExcl tag2 a2 n2).dataMem a) at hv
               rw [hf1, hf2] at hv
               exact hv

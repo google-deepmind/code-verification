@@ -12,10 +12,9 @@ module
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 import VerifiedLibraries.MuslRust.Proofs.V4.IoSyscallsV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.Pure.Bytes
 
@@ -23,7 +22,7 @@ import ProofLib.Core.Pure.Bytes
 # `sigaltstack` (`MuslRust` GCC Leaf Proof)
 
 Verifies `sigaltstackAtom` (`108` B, `16`-byte local stack frame + `32`-byte `__syscall_ret`
-frame = `stackNeed := 48`) via ProofLib V4 (`IoSyscallsV4`) against layout-generic `AbiSpec`
+frame = `stackNeed := 48`) via ProofLib V5 (`IoSyscallsV4`) against layout-generic `AbiSpec`
 contracts covering:
 1. `sigaltstackQueryNullSpec`: `sigaltstack(NULL, NULL)` query (`ss = 0`, `oss = 0`).
 2. `sigaltstackQueryUossSpec`: `sigaltstack(NULL, oss)` query (`ss = 0`, `oss ≠ 0`).
@@ -45,9 +44,9 @@ open AtomSep.Reaches
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
-open ProofLib.V4.Shallow
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 
 /-! ## 1. Public Contracts -/
@@ -279,6 +278,43 @@ private def sigaltstackSvcV4Spec (P Q : BitVec 64 → BitVec 64 → SepProp) : V
       | _, _ => ⌜False⌝
     | _ => ⌜False⌝
 
+private theorem wpOps_call_ret64_arm64
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {spec : V4CallSpec SepProp}
+    {postBody : BitVec 64 → SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : P ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hPost : ∀ rv : BitVec 64, spec.post (envGetList env argVars) [.int .w64 rv] ⊢ postBody rv)
+    (hPostOther : ∀ rets : List Val, (∀ rv : BitVec 64, rets ≠ [.int .w64 rv]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ rv : BitVec 64,
+      (postBody rv ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 rv :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine Entails.trans hPre ?_
+  change (spec.pre (envGetList env argVars) ∗ F) ⊢
+    wpOp arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars) env
+      (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  refine wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall fun rets => ?_
+  rcases rets with _ | ⟨r0, _ | _⟩
+  · exact Entails.trans (sepConj_mono_right _ (hPostOther [] fun _ h => nomatch h))
+      (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+  · cases r0 with
+    | int w rv =>
+      cases w with
+      | w64 =>
+        exact Entails.trans (sepConj_mono_right _ (hPost rv)) (Entails.trans (by sep_perm) (hCont rv))
+      | w8 | w16 | w32 =>
+        exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+          (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+    | bool _ | v128 _ =>
+      exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+        (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+  · exact Entails.trans (sepConj_mono_right _ (hPostOther _ fun _ h => nomatch h))
+      (Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim))
+
 private theorem wp_sigaltstack_block4 {onExit : ProcessOutcome → Prop}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {P Q : BitVec 64 → BitVec 64 → SepProp}
@@ -291,9 +327,9 @@ private theorem wp_sigaltstack_block4 {onExit : ProcessOutcome → Prop}
       wpBlockTerm arm64V4Arch .erased envCtx cfg sigaltstack_l2 ab
         (fun rets => |==> post rets) (fun rets => |==> tailPost rets)
         (fun out _ => onExit out) 4 [.int .w64 uss, .int .w64 uoss] := by
-  wp_erased_enter
-  wp_erased_steps
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := sigaltstackSvcV4Spec P Q) (F := emp)
+  prog_enter
+  prog_steps
+  refine wpOps_call_ret64_arm64 (spec := sigaltstackSvcV4Spec P Q) (F := emp)
     (postBody := fun r => ⌜r = 0#64⌝ ∗ Q uss uoss)
     hSvcCall
     (by
@@ -319,7 +355,7 @@ private theorem wp_sigaltstack_block4 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (Entails.of_eq (sepConj_emp _)) (pure_sepConj_elim_left fun hr => ?_)
   subst hr
   have h0lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := sigaltstackRetOkV4Spec) (F := Q uss uoss)
+  refine wpOps_call_ret64_arm64 (spec := sigaltstackRetOkV4Spec) (F := Q uss uoss)
     (postBody := fun r2 => ⌜r2 = 0#64⌝)
     hRetCall
     (by
@@ -343,28 +379,22 @@ private theorem wp_sigaltstack_block4 {onExit : ProcessOutcome → Prop}
     (fun r2 => ?_)
   refine pure_sepConj_elim_left fun hr2 => ?_
   subst hr2
-  wp_erased_steps
+  prog_steps
   exact Entails.trans hPostEnt (bupd_intro _)
 
-private theorem memStateSingleImmut_loadVal_u32 (dq : Dfrac) (base : BitVec 64)
-    (bs : List (BitVec 8)) (off : Nat) (hBnd : off + 4 ≤ bs.length) :
-    (memStateSingleImmut dq base bs).loadVal .w32 ⟨0, off, 4⟩ =
-      .int .w32 (word32OfBytesLE bs off) := by
-  have hRead : (memStateSingleImmut dq base bs).readSlice ⟨0, off, 4⟩ =
-      Arm64.leBytes32 (word32OfBytesLE bs off) := by
-    change (bs.drop off).take 4 = Arm64.leBytes32 (word32OfBytesLE bs off)
-    exact (AtomSep.Pure.leBytes32_word32OfBytesLE_eq_readSlice hBnd).symm
-  simp only [MemState.loadVal, hRead, Val.decodeLE, AtomSep.Pure.word32OfBytesLE_leBytes32]
+private theorem decodeLE_slice_u32 (bs : List (BitVec 8)) (off : Nat) (hBnd : off + 4 ≤ bs.length) :
+    Val.decodeLE .w32 ((bs.drop off).take 4) = .int .w32 (word32OfBytesLE bs off) := by
+  have hEq : (bs.drop off).take 4 = leBytes32 (word32OfBytesLE bs off) :=
+    (AtomSep.Pure.leBytes32_word32OfBytesLE_eq_readSlice hBnd).symm
+  rw [hEq]
+  exact Val.decodeLE_encodeLE .w32 (v := .int .w32 (word32OfBytesLE bs off)) rfl
 
-private theorem memStateSingleImmut_loadVal_u64 (dq : Dfrac) (base : BitVec 64)
-    (bs : List (BitVec 8)) (off : Nat) (hBnd : off + 8 ≤ bs.length) :
-    (memStateSingleImmut dq base bs).loadVal .w64 ⟨0, off, 8⟩ =
-      .int .w64 (word64OfBytesLE bs off) := by
-  have hRead : (memStateSingleImmut dq base bs).readSlice ⟨0, off, 8⟩ =
-      Arm64.leBytes64 (word64OfBytesLE bs off) := by
-    change (bs.drop off).take 8 = Arm64.leBytes64 (word64OfBytesLE bs off)
-    exact (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice hBnd).symm
-  simp only [MemState.loadVal, hRead, Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]
+private theorem decodeLE_slice_u64 (bs : List (BitVec 8)) (off : Nat) (hBnd : off + 8 ≤ bs.length) :
+    Val.decodeLE .w64 ((bs.drop off).take 8) = .int .w64 (word64OfBytesLE bs off) := by
+  have hEq : (bs.drop off).take 8 = leBytes64 (word64OfBytesLE bs off) :=
+    (AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice hBnd).symm
+  rw [hEq]
+  exact Val.decodeLE_encodeLE .w64 (v := .int .w64 (word64OfBytesLE bs off)) rfl
 
 /-- Step Blocks 1 → (2 →) 3 → 4 of `sigaltstack_l2` for `uss ≠ 0` under `ValidMuslSigAltStackSet`. -/
 private theorem wp_sigaltstack_validate_uss {onExit : ProcessOutcome → Prop}
@@ -384,52 +414,37 @@ private theorem wp_sigaltstack_validate_uss {onExit : ProcessOutcome → Prop}
   obtain ⟨hlen24, _hon, hmode⟩ := hValid
   let ssFlags := word32OfBytesLE ussBs 8
   let ssSize := word64OfBytesLE ussBs 16
-  refine Entails.trans (sepConj_mono_left R (ProofLib.Arm64.V4.Bridges.shallow_ptsTo_noWrap uss dq ussBs)) ?_
-  refine Entails.trans (Q := ⌜uss.toNat + ussBs.length ≤ 2 ^ 64⌝ ∗ (ptsTo uss dq ussBs ∗ R))
-    (by sep_perm) (pure_sepConj_elim_left fun hNw => ?_)
-  let st : MemState := memStateSingleImmut dq uss ussBs
-  have hStInterp : Shallow.interp (L := arm64V4Arch.logic) st = ptsTo uss dq ussBs :=
-    memStateSingleImmut_interp_eq dq uss ussBs
-  rw [← hStInterp]
   -- Shared Block 3 step (`(ssFlags.zeroExtend 64 &&& 1#64) != 0#64` = false → Block 4)
   have hStepBlk3 : ((ssFlags.zeroExtend 64 &&& 1#64) != 0#64) = false →
-      (Shallow.interp (L := arm64V4Arch.logic) st ∗ R) ⊢
+      (ptsTo uss dq ussBs ∗ R) ⊢
         wpBlockTerm arm64V4Arch .erased envCtx cfg sigaltstack_l2 ab
           (fun rets => |==> post rets) (fun rets => |==> tailPost rets)
           (fun out _ => onExit out) 3 [.int .w64 uss, .int .w64 uoss, .int .w64 (ssFlags.zeroExtend 64)] := by
     intro hbit0
-    wp_erased_enter
-    wp_erased_steps
-    rw [hStInterp]; exact hBlk4
+    prog_enter
+    prog_steps_block
+    rw [hbit0]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact hBlk4
   -- Block 1: load `ssFlags` at `uss + 8`, test bit 1
-  wp_erased_enter
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0)
-    (o := ⟨.immut dq, ⟨uss, ussBs.length⟩⟩) (off := 8)
-    rfl (by simpa [Extent.NoWrap] using hNw) (memStateSingleImmut_wellSized dq uss ussBs)
-    (by simp [envGet, Val.as64]) (by change 8 + 4 ≤ ussBs.length; omega) ?_
-  rw [memStateSingleImmut_loadVal_u32 dq uss ussBs 8 (by omega)]
-  wp_erased_steps
+  prog_steps_block
+  rw [decodeLE_slice_u32 ussBs 8 (by omega)]
+  simp only [↓reduceDIte]
   rcases hmode with hdis | ⟨hzero, hsz⟩
-  · wp_erased_split hcond
-    · exact hStepBlk3 (zext64_and_1_ne_0_of_disable hdis)
-    · exact False.elim (by rw [zext64_and_2_ne_0_of_disable hdis] at hcond; cases hcond)
-  · wp_erased_split hcond
-    · exact False.elim (by rw [zext64_and_2_ne_0_of_zero hzero] at hcond; cases hcond)
-    · -- Block 2: load `ssSize` at `uss + 16`, verify `¬ (ssSize ≤ 0x17ff)`, jump to Block 3
-      wp_erased_enter
-      wp_erased_steps
-      refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0)
-        (o := ⟨.immut dq, ⟨uss, ussBs.length⟩⟩) (off := 16)
-        rfl (by simpa [Extent.NoWrap] using hNw) (memStateSingleImmut_wellSized dq uss ussBs)
-        (by simp [envGet, Val.as64]) (by change 16 + 8 ≤ ussBs.length; omega) ?_
-      rw [memStateSingleImmut_loadVal_u64 dq uss ussBs 16 (by omega)]
-      wp_erased_steps
-      wp_erased_split hule
-      · have hFalse := ule_0x17ff_false_of_ge_0x1800 hsz
-        simp only [evalCmpPred] at hFalse
-        exact False.elim (by rw [hFalse] at hule; cases hule)
-      · exact hStepBlk3 (zext64_and_1_ne_0_of_zero hzero)
+  · rw [zext64_and_2_ne_0_of_disable hdis]
+    simp only [↓reduceIte]
+    exact hStepBlk3 (zext64_and_1_ne_0_of_disable hdis)
+  · rw [zext64_and_2_ne_0_of_zero hzero]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    -- Block 2: load `ssSize` at `uss + 16`, verify `¬ (ssSize ≤ 0x17ff)`, jump to Block 3
+    prog_steps_block
+    rw [decodeLE_slice_u64 ussBs 16 (by omega)]
+    simp only [↓reduceDIte]
+    have hFalse := ule_0x17ff_false_of_ge_0x1800 hsz
+    simp only [evalCmpPred] at hFalse
+    rw [hFalse]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact hStepBlk3 (zext64_and_1_ne_0_of_zero hzero)
 
 /-- Shared SP-aware V4 `AbiCallOk` wrapper for `sigaltstackAtom` using `sigaltstack_lower_l2_sp`. -/
 private theorem sigaltstack_v4_sp_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -472,7 +487,7 @@ private theorem sigaltstack_v4_sp_atom_ok {onExit : ProcessOutcome → Prop} {pl
   have hCallRet : ∀ (spSvc : BitVec 64) (spec : V4CallSpec SepProp),
       (envCtx spSvc).calls 0 3 spec →
       AbiCallOk onExit (pl.symAddr "__syscall_ret") ctx
-        (V4CallSpec.toAbiSpec cc1_1 32 spec) .sysv := by
+        (V4CallSpec.toAbiSpec (aapcs64CallConv 1 1 0 0 false) 32 spec) .sysv := by
     intro spSvc spec hCall
     rcases hCall with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
     · exact AbiCallOk.conseq (Nat.le_refl 32)
@@ -577,8 +592,8 @@ theorem sigaltstack_query_null_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
         (V4CallSpec.toCallSpec (CallSig.c 1 1 32 .sysv) spec) := by
     intro spec hCall
     rcases hCall with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
-    · exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_1) (stackNeed := 32)
-        (callConvToCallSig?_cc1_1 32) rfl (Nat.le_refl 32)
+    · exact fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 1 1 0 0 false) (stackNeed := 32)
+        rfl rfl (Nat.le_refl 32)
         (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
         (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (syscall_ret_sym_fast_ok hsym_ret))
     · cases h01
@@ -618,8 +633,8 @@ theorem sigaltstack_query_null_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
       exact sepConj_mono_right _ (pure_sepConj_intro_left rfl (Entails.refl _))
   have hLower := sigaltstack_lower_l2 (onExit := onExit) pl ctx envCtx
     (sepConj_elim_left _ _) hven_ret hCallRet hSvc
-  refine abiCallOk_of_v4_tpidr (cc := cc2_1) (v4Spec := v4Spec) (Nat.le_refl 48)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
+  have hOk := abiCallOk_of_abiLowerSoundTermTpidr (spec := v4Spec) hLower ?_
+  · exact AbiCallOk.conseq (Nat.le_refl 48) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hOk
   intro tp args ab
   dsimp only [v4Spec, P, allocaRes, allocaResAux]
   split
@@ -627,15 +642,13 @@ theorem sigaltstack_query_null_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     refine Entails.trans (Q := ⌜uss = 0#64 ∧ uoss = 0#64⌝ ∗ sigAltStackOwn sas)
       (by sep_perm) (pure_sepConj_elim_left fun ⟨huss, huoss⟩ => ?_)
     subst huss; subst huoss
-    wp_erased_enter
-    wp_erased_steps
-    wp_erased_split hcond
-    · refine Entails.trans (pure_sepConj_intro_left ⟨rfl, rfl⟩ (Entails.refl _))
-        (wp_sigaltstack_block4 (P := P) (Q := Q) (Or.inr ⟨rfl, rfl, rfl⟩) (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
-      dsimp only [Q]
-      exact Entails.trans (Q := emp ∗ sigAltStackOwn sas) (by sep_perm)
-        (sepConj_mono_right emp (pure_sepConj_intro_left rfl (Entails.refl _)))
-    · exact False.elim (by simp at hcond)
+    prog_enter
+    prog_steps_block
+    refine Entails.trans (pure_sepConj_intro_left ⟨rfl, rfl⟩ (Entails.refl _))
+      (wp_sigaltstack_block4 (P := P) (Q := Q) (Or.inr ⟨rfl, rfl, rfl⟩) (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
+    dsimp only [Q]
+    exact Entails.trans (Q := emp ∗ sigAltStackOwn sas) (by sep_perm)
+      (sepConj_mono_right emp (pure_sepConj_intro_left rfl (Entails.refl _)))
   · exact pure_sepConj_elim_left False.elim
 
 @[fn_spec "sigaltstack"]
@@ -681,14 +694,12 @@ theorem sigaltstack_query_uoss_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     dsimp only [P]
     refine pure_sepConj_elim_left fun ⟨huss, huoss_ne, huoss_nw⟩ => ?_
     subst huss
-    wp_erased_enter
-    wp_erased_steps
-    wp_erased_split hcond
-    · refine Entails.trans (pure_sepConj_intro_left ⟨rfl, huoss_ne, huoss_nw⟩ (Entails.refl _))
-        (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
-          (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
-      exact pure_sepConj_intro_left rfl (Entails.refl _)
-    · exact False.elim (by simp at hcond)
+    prog_enter
+    prog_steps_block
+    refine Entails.trans (pure_sepConj_intro_left ⟨rfl, huoss_ne, huoss_nw⟩ (Entails.refl _))
+      (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
+        (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
+    exact pure_sepConj_intro_left rfl (Entails.refl _)
 
 @[fn_spec "sigaltstack"]
 theorem sigaltstack_query_uoss_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -740,17 +751,17 @@ theorem sigaltstack_set_null_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
   · intro spSvc tp uss uoss
     dsimp only [P]
     refine pure_sepConj_elim_left fun ⟨huss_ne, huss_nw, huoss, hvalid⟩ => ?_
-    wp_erased_enter
-    wp_erased_steps
-    wp_erased_split hcond
-    · exact False.elim (huss_ne (by simpa using hcond))
-    · refine Entails.trans (Q := ptsTo uss dq ussBs ∗ sigAltStackOwn sas) (by sep_perm)
-        (wp_sigaltstack_validate_uss hvalid ?_)
-      refine Entails.trans (Q := P spSvc uss uoss)
-        (Entails.trans (by sep_perm) (pure_sepConj_intro_left ⟨huss_ne, huss_nw, huoss, hvalid⟩ (Entails.refl _)))
-        (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
-          (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
-      exact pure_sepConj_intro_left rfl (Entails.refl _)
+    prog_enter
+    prog_steps_block
+    have hNe : (uss == 0#64) = false := beq_eq_false_iff_ne.mpr huss_ne
+    simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+    refine Entails.trans (Q := ptsTo uss dq ussBs ∗ sigAltStackOwn sas) (by sep_perm)
+      (wp_sigaltstack_validate_uss hvalid ?_)
+    refine Entails.trans (Q := P spSvc uss uoss)
+      (Entails.trans (by sep_perm) (pure_sepConj_intro_left ⟨huss_ne, huss_nw, huoss, hvalid⟩ (Entails.refl _)))
+      (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
+        (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
+    exact pure_sepConj_intro_left rfl (Entails.refl _)
 
 @[fn_spec "sigaltstack"]
 theorem sigaltstack_set_null_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -807,18 +818,18 @@ theorem sigaltstack_set_uoss_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
   · intro spSvc tp uss uoss
     dsimp only [P]
     refine pure_sepConj_elim_left fun ⟨huss_ne, huss_nw, huoss_ne, huoss_nw, hvalid⟩ => ?_
-    wp_erased_enter
-    wp_erased_steps
-    wp_erased_split hcond
-    · exact False.elim (huss_ne (by simpa using hcond))
-    · refine Entails.trans (Q := ptsTo uss dq ussBs ∗ (sigAltStackOwn sas ∗ ptsToUninit uoss 24))
-        (by sep_perm) (wp_sigaltstack_validate_uss hvalid ?_)
-      refine Entails.trans (Q := P spSvc uss uoss)
-        (Entails.trans (by sep_perm)
-          (pure_sepConj_intro_left ⟨huss_ne, huss_nw, huoss_ne, huoss_nw, hvalid⟩ (Entails.refl _)))
-        (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
-          (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
-      exact pure_sepConj_intro_left rfl (Entails.refl _)
+    prog_enter
+    prog_steps_block
+    have hNe : (uss == 0#64) = false := beq_eq_false_iff_ne.mpr huss_ne
+    simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+    refine Entails.trans (Q := ptsTo uss dq ussBs ∗ (sigAltStackOwn sas ∗ ptsToUninit uoss 24))
+      (by sep_perm) (wp_sigaltstack_validate_uss hvalid ?_)
+    refine Entails.trans (Q := P spSvc uss uoss)
+      (Entails.trans (by sep_perm)
+        (pure_sepConj_intro_left ⟨huss_ne, huss_nw, huoss_ne, huoss_nw, hvalid⟩ (Entails.refl _)))
+      (wp_sigaltstack_block4 (P := P spSvc) (Q := Q spSvc) (Or.inr ⟨rfl, rfl, rfl⟩)
+        (Or.inl ⟨rfl, rfl, rfl⟩) ?_)
+    exact pure_sepConj_intro_left rfl (Entails.refl _)
 
 @[fn_spec "sigaltstack"]
 theorem sigaltstack_set_uoss_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

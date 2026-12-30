@@ -245,7 +245,8 @@ private def malExt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             | [slicePtr, lenW] =>
               ⌜slicePtr = p.1 ∧ lenW = BitVec.ofNat 64 p.2.2.length ∧ sretPtr = p.2.1 ∧
                 p.1 ≠ 0#64 ∧ p.1.toNat + p.2.2.length ≤ 2 ^ 64 ∧
-                p.2.1 ≠ 0#64 ∧ p.2.1.toNat % 8 = 0 ∧ p.2.1.toNat + 24 ≤ 2 ^ 64⌝ ∗
+                p.2.1 ≠ 0#64 ∧ p.2.1.toNat % 8 = 0 ∧ p.2.1.toNat + 24 ≤ 2 ^ 64 ∧
+                p.2.2.length < 2 ^ 63⌝ ∗
               ptsTo p.1 .discarded p.2.2 ∗ ptsToUninit p.2.1 24
             | _ => ⌜False⌝)
           (fun _ _ =>
@@ -359,7 +360,8 @@ private theorem malExtSound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       | [slicePtr, lenW] =>
         ⌜slicePtr = p.1 ∧ lenW = BitVec.ofNat 64 p.2.2.length ∧ sretPtr = p.2.1 ∧
           p.1 ≠ 0#64 ∧ p.1.toNat + p.2.2.length ≤ 2 ^ 64 ∧
-          p.2.1 ≠ 0#64 ∧ p.2.1.toNat % 8 = 0 ∧ p.2.1.toNat + 24 ≤ 2 ^ 64⌝ ∗
+          p.2.1 ≠ 0#64 ∧ p.2.1.toNat % 8 = 0 ∧ p.2.1.toNat + 24 ≤ 2 ^ 64 ∧
+          p.2.2.length < 2 ^ 63⌝ ∗
         ptsTo p.1 .discarded p.2.2 ∗ ptsToUninit p.2.1 24
       | _ => ⌜False⌝)
     (postFn := fun p _ _ =>
@@ -547,7 +549,8 @@ private theorem malCall_fromUtf8 {onExit : ProcessOutcome → Prop} {pl : LinkPl
         | [sp, lenW] =>
           ⌜sp = slicePtr ∧ lenW = BitVec.ofNat 64 bs.length ∧ sr = sretPtr ∧
             slicePtr ≠ 0#64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
-            sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+            sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+            bs.length < 2 ^ 63⌝ ∗
           ptsTo slicePtr .discarded bs ∗ ptsToUninit sretPtr 24
         | _ => ⌜False⌝)
       (fun _ _ =>
@@ -1507,6 +1510,7 @@ private theorem mal_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hpairs_bs : pairs.map Prod.snd = args.map bytesOfString)
     (hn_le : pairs.length ≤ 2048)
     (hlens_lt : ∀ p ∈ pairs, p.2.length < 2 ^ 64)
+    (hlens_63 : ∀ p ∈ pairs, p.2.length < 2 ^ 63)
     (hargv_bnd : argvPlus8.toNat + 8 * pairs.length ≤ 2 ^ 64)
     (hpushed_ge : 1 ≤ pushed) (hpushed_lt : pushed < pairs.length)
     (hcap_ge : 4 ≤ strCap) (hcap_pushed : pushed ≤ strCap) (hcap_le : strCap ≤ 4096)
@@ -1712,7 +1716,8 @@ private theorem mal_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               (sliceDescsBytes (pairs.drop (pushed + 1)))) ∗
           m.Block cstrBufPtr (16 * pairs.length)) ∗ m.Heap pa sa) rfl rfl ?_ ?_
     · refine Entails.trans ?_ (AtomSep.bupd_mono (sepConj_mono_left _
-        (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp_nz, by omega, hab440_nz, hab440_al, hab440_bnd⟩
+        (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp_nz, by omega, hab440_nz, hab440_al, hab440_bnd,
+          hlens_63 pairs[pushed] (List.getElem_mem hpk_lt)⟩
           Entails.rfl)))
       rw [hw3]
       sep_frame
@@ -1891,15 +1896,16 @@ theorem cli_exec_main_malformed_ok {onExit : ProcessOutcome → Prop} {pl : Link
     exact hpair_k k (by simpa using hk1) (by simpa using hk2)
   have hfit_props := argvFitsInitialStack_count_and_len hfit
   have hn_le : pairs.length ≤ 2048 := by omega
-  have hlens_lt : ∀ p ∈ pairs, p.2.length < 2 ^ 64 := by
+  have hlens_63 : ∀ p ∈ pairs, p.2.length < 2 ^ 63 := by
     intro p hp
     have hmem : p.2 ∈ pairs.map Prod.snd := List.mem_map.mpr ⟨p, hp, rfl⟩
     rw [hpairs_bs] at hmem
     rcases List.mem_map.mp hmem with ⟨s, hs, hbs⟩
     rw [← hbs]
-    have hslen := (printableAsciiArg_bytesOfString (hargs_ascii s hs)).2.1
     have hfit_s := hfit_props.2 s hs
     omega
+  have hlens_lt : ∀ p ∈ pairs, p.2.length < 2 ^ 64 := fun p hp => by
+    have := hlens_63 p hp; omega
   prog_inline
   intro ab hab_pred
   have hab_al : (ab 0).toNat % 16 = 0 := by
@@ -2182,7 +2188,8 @@ theorem cli_exec_main_malformed_ok {onExit : ProcessOutcome → Prop} {pl : Link
               (slotsAvail - mallocSlotsCost (16 * pairs.length))) rfl rfl ?_ ?_
         · dsimp only
           refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left
-            ⟨rfl, rfl, rfl, hp0_nz, by omega, hab440_nz, by omega, by omega⟩ Entails.rfl))
+            ⟨rfl, rfl, rfl, hp0_nz, by omega, hab440_nz, by omega, by omega,
+              hlens_63 pairs[0] (List.getElem_mem h0_lt)⟩ Entails.rfl))
           sep_frame
         · rw [hp0_utf8]
           unfold FromUtf8ResultOwn; dsimp only
@@ -2349,7 +2356,7 @@ theorem cli_exec_main_malformed_ok {onExit : ProcessOutcome → Prop} {pl : Link
               refine Entails.trans ?_ (mal_push_loop m ab 0#64 physAvail slotsAvail (argv0Ptr + 8#64)
                 cstrBufPtr (.int .w64 (ab 0 + 1152#64)) args pairs strPtr 4 1 pa2 sa2
                 0#64 pairs[0].1 (BitVec.ofNat 64 pairs[0].2.length)
-                hmal hargs_ascii hpairs_bs hn_le hlens_lt hargv8_bnd
+                hmal hargs_ascii hpairs_bs hn_le hlens_lt hlens_63 hargv8_bnd
                 (by omega) (by omega) (by omega) (by omega) (by omega)
                 hstr_nz hstr_al hstr_bnd' hcb_bnd hpa2_ok hsa2_ok hab_al hab_bnd)
               rw [← hstr_take1]

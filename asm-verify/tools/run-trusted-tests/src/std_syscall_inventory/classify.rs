@@ -212,11 +212,6 @@ pub fn classify_syscall(nr: u64) -> Option<SyscallClassification> {
             NeedsModel,
             "`std` startup `sanitize_standard_fds` (`nfds = 3`, fds `0..=2`, `events = 0`, timeout `{0, 0}`, `sigmask = NULL`).",
         ),
-        132 => (
-            "sigaltstack",
-            NeedsModel,
-            "Prebuilt `std` startup/teardown `stack_overflow::imp::{init,cleanup}` installs and tears down the alternate signal stack.",
-        ),
         134 => (
             "rt_sigaction",
             NeedsModel,

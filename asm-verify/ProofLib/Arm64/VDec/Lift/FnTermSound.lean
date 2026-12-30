@@ -111,6 +111,7 @@ private def SwitchArmsOk (pl : LinkPlacement) (m : FnMachCFG) (hints : FnHints)
             (∀ id, id < st0.nextId →
               envGet envEnd (toDeBruijn stEnd.nextId id) = envGet env0 (toDeBruijn st0.nextId id)) →
             (∀ (sid : Nat) (sv : SymVal), (st0.slots[sid]?).join = some sv → symValWf st0.nextId sv) →
+            (∀ (id : Nat) (w : MemWidth), st0.exclMon = some (id, w) → id < st0.nextId) →
             (framePrivateOwn pl hints.layout rb0 env0 st0.nextId st0.slots atomBase ⊢
               |==> framePrivateOwn pl hints.layout rb0
                 (envGetList envEnd (dArgs.map (fun d => d + (stEnd.nextId - armNextId)))).reverse
@@ -119,7 +120,14 @@ private def SwitchArmsOk (pl : LinkPlacement) (m : FnMachCFG) (hints : FnHints)
               StackArgsRel hints.layout stackVals stackArgs st0.nextId env0 →
               blockStackArgs hints.layout bin = some stTgtSA →
               StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId
-                (envGetList envEnd (dArgs.map (fun d => d + (stEnd.nextId - armNextId)))).reverse)) ∧
+                (envGetList envEnd (dArgs.map (fun d => d + (stEnd.nextId - armNextId)))).reverse) ∧
+            (evalExclMon
+              (envGetList envEnd (dArgs.map (fun d => d + (stEnd.nextId - armNextId)))).reverse
+              stTgt.nextId bin.exclMon = none ∨
+             evalExclMon env0 st0.nextId st0.exclMon =
+              evalExclMon
+                (envGetList envEnd (dArgs.map (fun d => d + (stEnd.nextId - armNextId)))).reverse
+                stTgt.nextId bin.exclMon)) ∧
       SwitchArmsOk pl m hints rb0 rb atomBase anchorOff shift st0 stEnd envEnd stackArgs rest
 
 private theorem switchArmsOk_prepend {pl : LinkPlacement} {m : FnMachCFG} {hints : FnHints}
@@ -127,6 +135,7 @@ private theorem switchArmsOk_prepend {pl : LinkPlacement} {m : FnMachCFG} {hints
     {st0 st1 stEnd : FnLiftState} {env1 envEnd : List Val} {stackArgs : List (Option Nat)}
     (hle : st0.nextId ≤ st1.nextId)
     (hslots : st1.slots = st0.slots)
+    (hmon : st1.exclMon = st0.exclMon)
     (hpres1End : ∀ id, id < st1.nextId →
       envGet envEnd (toDeBruijn stEnd.nextId id) = envGet env1 (toDeBruijn st1.nextId id)) :
     ∀ {arms : List (BitVec 64 × BlockId × Nat × List Nat)},
@@ -134,11 +143,11 @@ private theorem switchArmsOk_prepend {pl : LinkPlacement} {m : FnMachCFG} {hints
       SwitchArmsOk pl m hints rb0 rb atomBase anchorOff shift st0 stEnd envEnd stackArgs arms
   | [], _ => trivial
   | (k, tgt, armNextId, dArgs) :: rest, ⟨hhead, htail⟩ => by
-      refine ⟨?_, switchArmsOk_prepend hle hslots hpres1End htail⟩
+      refine ⟨?_, switchArmsOk_prepend hle hslots hmon hpres1End htail⟩
       rcases hhead with ⟨tgtOff, hanch, htgt, bin, hbin, htrans⟩
       refine ⟨tgtOff, hanch, htgt, bin, hbin, fun stTgt paramTys hinit => ?_⟩
       obtain ⟨hrelTgt, hbupd1⟩ := htrans stTgt paramTys hinit
-      refine ⟨hrelTgt, fun env0 hpres0End hswf0 => ?_⟩
+      refine ⟨hrelTgt, fun env0 hpres0End hswf0 hex0 => ?_⟩
       have hpres01 : ∀ id, id < st0.nextId →
           envGet env1 (toDeBruijn st1.nextId id) = envGet env0 (toDeBruijn st0.nextId id) := by
         intro id hid
@@ -150,9 +159,13 @@ private theorem switchArmsOk_prepend {pl : LinkPlacement} {m : FnMachCFG} {hints
         intro sid sv hget
         rw [hslots] at hget
         exact symValWf_mono hle (hswf0 sid sv hget)
-      obtain ⟨hb1, hsa1⟩ := hbupd1 env1 hpres1End hswf1
+      have hex1 : ∀ (id : Nat) (w : MemWidth), st1.exclMon = some (id, w) → id < st1.nextId :=
+        fun id w h => Nat.lt_of_lt_of_le (hex0 id w (hmon.symm.trans h)) hle
+      obtain ⟨hb1, hsa1, hmon1⟩ := hbupd1 env1 hpres1End hswf1 hex1
+      rw [hmon, evalExclMon_congr hex0 hpres01] at hmon1
       exact ⟨Entails.trans hpriv01 hb1,
-        fun stackVals stTgtSA hsa0 hba => hsa1 stackVals stTgtSA (hsa0.mono_env hle hpres01) hba⟩
+        fun stackVals stTgtSA hsa0 hba => hsa1 stackVals stTgtSA (hsa0.mono_env hle hpres01) hba,
+        hmon1⟩
 
 private noncomputable def liftFnSwitchArmsAux_run {pl : LinkPlacement} {m : FnMachCFG} {hints : FnHints}
     {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64} {anchorOff shift : Nat}
@@ -197,13 +210,13 @@ private noncomputable def liftFnSwitchArmsAux_run {pl : LinkPlacement} {m : FnMa
             refine (pr1.bind pr2).map fun envEnd ⟨⟨env1, ⟨bin, hbin, hdBnd, htrans⟩, hpres1End⟩, hrestOk⟩ hsa_lt => ?_
             have hsa_lt1 : ∀ (sidx id : Nat), (stackArgs[sidx]?).join = some id → id < st1.nextId :=
               fun sidx id hs => Nat.lt_of_lt_of_le (hsa_lt sidx id hs) pr1.nextId_le
-            refine ⟨?_, switchArmsOk_prepend pr1.nextId_le pr1.slots_eq hpres1End (hrestOk hsa_lt1)⟩
+            refine ⟨?_, switchArmsOk_prepend pr1.nextId_le pr1.slots_eq pr1.exclMon_eq hpres1End (hrestOk hsa_lt1)⟩
             have hshift : envGetList envEnd (dArgs.map (fun d => d + (stEnd'.nextId - st1.nextId))) =
                 envGetList env1 dArgs := envGetList_shift' pr2.nextId_le hpres1End (hdBnd hsa_lt)
             refine ⟨tgtOff, hanch_eq, htgt, bin, hbin, fun stTgt paramTys hinit => ?_⟩
             rw [hshift]
-            obtain ⟨hrelTgt, hbupd1, hsaTrans⟩ := htrans stTgt paramTys hinit
-            refine ⟨hrelTgt, fun env0 hpres0End hswf0 => ?_⟩
+            obtain ⟨hrelTgt, hbupd1, hsaTrans, hmon1⟩ := htrans stTgt paramTys hinit
+            refine ⟨hrelTgt, fun env0 hpres0End hswf0 hex0 => ?_⟩
             have hpres01 : ∀ id, id < st.nextId →
                 envGet env1 (toDeBruijn st1.nextId id) = envGet env0 (toDeBruijn st.nextId id) := by
               intro id hid
@@ -211,8 +224,10 @@ private noncomputable def liftFnSwitchArmsAux_run {pl : LinkPlacement} {m : FnMa
             have hpriv01 : framePrivateOwn pl hints.layout rb0 env0 st.nextId st.slots atomBase ⊢
                 framePrivateOwn pl hints.layout rb0 env1 st1.nextId st1.slots atomBase := by
               rw [pr1.slots_eq]; exact framePrivateOwn_mono_env hpres01 hswf0
+            rw [pr1.exclMon_eq, evalExclMon_congr hex0 hpres01] at hmon1
             exact ⟨Entails.trans hpriv01 hbupd1,
-              fun stackVals stTgtSA hsa0 hba => hsaTrans stackVals stTgtSA (hsa0.mono_env pr1.nextId_le hpres01) hba⟩
+              fun stackVals stTgtSA hsa0 hba => hsaTrans stackVals stTgtSA (hsa0.mono_env pr1.nextId_le hpres01) hba,
+              hmon1⟩
 
 theorem liftFnTerm_delta {m : FnMachCFG} {hints : FnHints} {st stEnd : FnLiftState}
     {termOff : Nat} {term? : Option FnMachInst} {irTerm : Term} {flavor : AbiFlavor}
@@ -840,7 +855,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
           StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId args.reverse) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hRetOk : ∀ retVals P',
@@ -860,7 +875,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
         |==> post rb0.x30)
     (hlive : ∀ t, term? = some t → t.reloc.isCallOrJump26 = true → liveOff termOff) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post := by
   let lay := hints.layout
@@ -885,12 +900,14 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
         obtain ⟨bTgt, hbTgt, hoffTgt⟩ := FnMachCFG.findBlockByOff_spec htgt
         obtain ⟨bin', stTgt, paramTys, hbin', hinitTgt⟩ := hInitOfMach tgt bTgt hbTgt
         rw [hbin] at hbin'; simp only [Option.some.injEq] at hbin'; subst hbin'
-        obtain ⟨hrelTgt, hbupd, hsaTrans⟩ := htrans stTgt paramTys hinitTgt
+        obtain ⟨hrelTgt, hbupd, hsaTrans, hmon_edge⟩ := htrans stTgt paramTys hinitTgt
+        rw [pr.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres01] at hmon_edge
         have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
             framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
           rw [pr.slots_eq]; exact framePrivateOwn_mono_env hpres01 hrel.slots_wf
         rw [← hoffTgt]
-        exact reaches_framePriv_bupd (Entails.trans hpriv_mono hbupd)
+        refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupd) ?_
+        exact reaches_weaken_regsOwnMon_edge hmon_edge
           (hJumpOk tgt bTgt bin stTgt paramTys _ P hbTgt hbin hinitTgt hrelTgt
             (fun hsa0 stTgtSA hba => hsaTrans stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres01) hba) hterm)
   | some mi =>
@@ -900,6 +917,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
     | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | adrAnchor _ | selfCall _ _ _ _ _ _ _ | stackProbeLoop _ _ _ => simp [liftFnTerm] at hlift
     | call26 symId target argCount retCount _ addend vargCount vretCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨_, _, harg_le, hret_le, hvarg_le, hvret_le, r, hreloc, hrkind, hradd, hva, hrtgt, hw0⟩ := checkFnMachInst_call26_spec hchk
       simp only [checkFnMachInstSym, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hchkSym
       obtain ⟨⟨hnotSret, hsym_sig⟩, hsym_simd⟩ := hchkSym
@@ -925,6 +943,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
           exact liftFnTerm_callNoRet_core hctx hatom_align hcallees (hlive _ rfl rfl) harg_le hret_le hreloc hrkind hradd hva
             hrtgt hw0 hsym_sig hsym_simd hsp_eq_off prA hrev hrel hwp
     | call26Sret symId target argCount retCount _ addend vargCount vretCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨_, _, harg_le, hret_le, hvarg_le, hvret_le, r, hreloc, hrkind, hradd, hva, hrtgt, hw0⟩ := checkFnMachInst_call26Sret_spec hchk
       simp only [checkFnMachInstSym, Bool.and_eq_true, beq_iff_eq] at hchkSym
       obtain ⟨⟨hSret, hsym_sig⟩, hsym_simd⟩ := hchkSym
@@ -995,7 +1014,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                     SwitchArmsOk pl m hints rb0 rb (pl.atomAddr atom.id) anchorOff shift st stEnd' envEnd stackArgs arms →
                     wpSwitch onJump envEnd w P (shiftSwitchArms stEnd'.nextId arms) →
                     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-                      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+                      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
                         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ SA ∗ P) post := by
                   intro arms
                   induction arms with
@@ -1011,17 +1030,19 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                       obtain ⟨bin', stTgt, paramTys, hbin', hinitTgt⟩ := hInitOfMach tgt bTgt hbTgt
                       rw [hbin] at hbin'; simp only [Option.some.injEq] at hbin'; subst hbin'
                       obtain ⟨hrelTgt, hbupdFn⟩ := htrans stTgt paramTys hinitTgt
-                      obtain ⟨hbupd, hsaTgt⟩ := hbupdFn env hpres0End hrel.slots_wf
+                      obtain ⟨hbupd, hsaTgt, hmon_edge⟩ := hbupdFn env hpres0End hrel.slots_wf hrel.excl_ok
                       refine reaches_framePriv_bupd hbupd ?_
-                      refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                      refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                         (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bTgt.startOff) (rb' := rb)
-                        ?_ (hJumpOk tgt bTgt bin stTgt paramTys _ P hbTgt hbin hinitTgt hrelTgt
-                          (fun hsa0 stTgtSA hba => hsaTgt stackVals stTgtSA hsa0 hba) hj)
+                        ?_ (reaches_weaken_regsOwnMon_edge hmon_edge
+                          (hJumpOk tgt bTgt bin stTgt paramTys _ P hbTgt hbin hinitTgt hrelTgt
+                            (fun hsa0 stTgtSA hba => hsaTgt stackVals stTgtSA hsa0 hba) hj))
                       dsimp only [evalPureInstr?]
                       rw [hrn_val, hwk, BitVec.add_assoc, hanch, hoffTgt]
                     · exact ih htail (hsw.2 hwk)
                 exact hwalk rawArms hArmsOk hterm
     | jump26 symId target argCount addend vargCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨_, _, harg_le, _, r, hreloc, hrkind, hradd, hva, hrtgt, hw0⟩ := checkFnMachInst_jump26_spec hchk
       simp only [checkFnMachInstSym, Bool.and_eq_true, Bool.not_eq_true'] at hchkSym
       have hnotSret : m.sretSyms.contains symId = false := hchkSym.1.1
@@ -1121,6 +1142,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                           hfin
       | _ => cases hlift
     | jump26Sret symId target argCount addend vargCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨_, _, harg_le, _, r, hreloc, hrkind, hradd, hva, hrtgt, hw0⟩ := checkFnMachInst_jump26Sret_spec hchk
       simp only [checkFnMachInstSym, Bool.and_eq_true] at hchkSym
       have hSret : m.sretSyms.contains symId = true := hchkSym.1.1
@@ -1220,6 +1242,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                           hfin
       | _ => cases hlift
     | selfTailCall symId argCount isSret vargCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨ha, hb, hnone, hdec, harg_le, _, imm, rfl, hzero⟩ := checkFnMachInst_selfTailCall_spec hchk
       simp only [checkFnMachInstSym, Bool.and_eq_true, beq_iff_eq] at hchkSym
       obtain ⟨⟨hsret_eq, _⟩, hsym_chk⟩ := hchkSym
@@ -1329,6 +1352,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                         (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right SA (sepConj_mono_left R hpb))))
                         hfin
     | tailBr argCount vargCount =>
+      refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
       obtain ⟨ha, hb, hnone, hdec, harg_le, _⟩ := checkFnMachInst_tailBr_spec hchk
       unfold liftFnTerm at hlift; dsimp only at hlift
       cases inst with
@@ -1442,6 +1466,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
       obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
       cases inst with
       | ret rn =>
+        refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
         cases rn with
         | sp | xzr => simp [liftFnTerm] at hlift
         | gpr idx =>
@@ -1521,15 +1546,17 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
             obtain ⟨bTgt, hbTgt, hoffTgt⟩ := FnMachCFG.findBlockByOff_spec htgt
             obtain ⟨bin', stTgt, paramTys, hbin', hinitTgt⟩ := hInitOfMach tgt bTgt hbTgt
             rw [hbin] at hbin'; simp only [Option.some.injEq] at hbin'; subst hbin'
-            obtain ⟨hrelTgt, hbupd, hsaTrans⟩ := htrans stTgt paramTys hinitTgt
+            obtain ⟨hrelTgt, hbupd, hsaTrans, hmon_edge⟩ := htrans stTgt paramTys hinitTgt
+            rw [pr.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres01] at hmon_edge
             have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                 framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
               rw [pr.slots_eq]; exact framePrivateOwn_mono_env hpres01 hrel.slots_wf
             refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupd) ?_
-            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+            refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
               (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bTgt.startOff) (rb' := rb)
-              ?_ (hJumpOk tgt bTgt bin stTgt paramTys _ P hbTgt hbin hinitTgt hrelTgt
-                (fun hsa0 stTgtSA hba => hsaTrans stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres01) hba) hterm)
+              ?_ (reaches_weaken_regsOwnMon_edge hmon_edge
+                (hJumpOk tgt bTgt bin stTgt paramTys _ P hbTgt hbin hinitTgt hrelTgt
+                  (fun hsa0 stTgtSA hba => hsaTrans stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres01) hba) hterm))
             dsimp only [evalPureInstr?]; rw [fnAtomOff_addImm, hoffTgt]
       | bCond cond imm =>
         unfold liftFnTerm at hlift
@@ -1577,33 +1604,37 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                     have hcond : evalCond env2 (.flags cond (toDeBruijn st2.nextId fId)) = true := by
                       simp [evalCond, hfl2, htrue]
                     have hj := hterm.1 hcond; rw [htShift] at hj
-                    obtain ⟨hrelT, hbupdT, hsaTransT⟩ := htTrans stT pT hinitT
+                    obtain ⟨hrelT, hbupdT, hsaTransT, hmonT⟩ := htTrans stT pT hinitT
                     have hpres01 : ∀ id, id < st.nextId →
                         envGet env1 (toDeBruijn st1.nextId id) = envGet env (toDeBruijn st.nextId id) := by
                       intro id hlt
                       rw [← hpres12 id (Nat.lt_of_lt_of_le hlt pr1.nextId_le), hpres02 id hlt]
+                    rw [pr1.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres01] at hmonT
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
                       rw [pr1.slots_eq]; exact framePrivateOwn_mono_env hpres01 hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdT) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bT.startOff) (rb' := rb)
-                      ?_ (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
-                        (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA (hsa0.mono_env pr1.nextId_le hpres01) hba) hj)
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonT
+                        (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
+                          (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA (hsa0.mono_env pr1.nextId_le hpres01) hba) hj))
                     dsimp only [evalPureInstr?]; simp only [htrue, ↓reduceIte]; rw [fnAtomOff_addImm, hoffT]
                   · intro hfalse
                     have hcond : evalCond env2 (.flags cond (toDeBruijn st2.nextId fId)) = false := by
                       simp [evalCond, hfl2, hfalse]
-                    obtain ⟨hrelF, hbupdF, hsaTransF⟩ := hfTrans stF pF hinitF
+                    obtain ⟨hrelF, hbupdF, hsaTransF, hmonF⟩ := hfTrans stF pF hinitF
+                    rw [pr12.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres02] at hmonF
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env2 st2.nextId st2.slots (pl.atomAddr atom.id) := by
                       rw [pr12.slots_eq]; exact framePrivateOwn_mono_env hpres02 hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdF) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bF.startOff) (rb' := rb)
-                      ?_ (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
-                        (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr12.nextId_le hpres02) hba)
-                        (hterm.2 hcond))
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonF
+                        (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
+                          (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr12.nextId_le hpres02) hba)
+                          (hterm.2 hcond)))
                     dsimp only [evalPureInstr?]; simp only [hfalse, Bool.false_eq_true, ↓reduceIte]; rw [fnAtomOff_add4, hoffF]
       | cbz w isNonZero rt imm =>
         unfold liftFnTerm at hlift
@@ -1685,34 +1716,38 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                   · intro htrue
                     have hj := hterm.1 ((hcond_eq w isNonZero rfl rfl).trans htrue)
                     rw [htShift] at hj
-                    obtain ⟨hrelT, hbupdT, hsaTransT⟩ := htTrans stT pT hinitT
+                    obtain ⟨hrelT, hbupdT, hsaTransT, hmonT⟩ := htTrans stT pT hinitT
                     have hpres_st_1 : ∀ id, id < st.nextId →
                         envGet env1 (toDeBruijn st1.nextId id) = envGet env (toDeBruijn st.nextId id) := by
                       intro id hlt
                       rw [← hpres12 id (Nat.lt_of_lt_of_le hlt (Nat.le_trans pr0.nextId_le pr1.nextId_le)),
                         hpres_all id hlt]
+                    rw [pr1.exclMon_eq, pr0.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres_st_1] at hmonT
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
                       rw [pr1.slots_eq, pr0.slots_eq]; exact framePrivateOwn_mono_env hpres_st_1 hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdT) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bT.startOff) (rb' := rb)
-                      ?_ (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
-                        (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA
-                          (hsa0.mono_env (Nat.le_trans pr0.nextId_le pr1.nextId_le) hpres_st_1) hba) hj)
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonT
+                        (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
+                          (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA
+                            (hsa0.mono_env (Nat.le_trans pr0.nextId_le pr1.nextId_le) hpres_st_1) hba) hj))
                     change some (if condVal then _ else _, rb) = _
                     simp only [htrue, ↓reduceIte]; rw [fnAtomOff_addImm, hoffT]
                   · intro hfalse
-                    obtain ⟨hrelF, hbupdF, hsaTransF⟩ := hfTrans stF pF hinitF
+                    obtain ⟨hrelF, hbupdF, hsaTransF, hmonF⟩ := hfTrans stF pF hinitF
+                    rw [pr.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres_all] at hmonF
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env2 st2.nextId st2.slots (pl.atomAddr atom.id) := by
                       rw [pr.slots_eq]; exact framePrivateOwn_mono_env hpres_all hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdF) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bF.startOff) (rb' := rb)
-                      ?_ (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
-                        (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres_all) hba)
-                        (hterm.2 ((hcond_eq w isNonZero rfl rfl).trans hfalse)))
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonF
+                        (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
+                          (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres_all) hba)
+                          (hterm.2 ((hcond_eq w isNonZero rfl rfl).trans hfalse))))
                     change some (if condVal then _ else _, rb) = _
                     simp only [hfalse, Bool.false_eq_true, ↓reduceIte]; rw [fnAtomOff_add4, hoffF]
       | tbz _ isNonZero rt bit imm =>
@@ -1771,34 +1806,38 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                   · intro htrue
                     have hj := hterm.1 ((hcond_eq isNonZero rfl).trans htrue)
                     rw [htShift] at hj
-                    obtain ⟨hrelT, hbupdT, hsaTransT⟩ := htTrans stT pT hinitT
+                    obtain ⟨hrelT, hbupdT, hsaTransT, hmonT⟩ := htTrans stT pT hinitT
                     have hpres_st_1 : ∀ id, id < st.nextId →
                         envGet env1 (toDeBruijn st1.nextId id) = envGet env (toDeBruijn st.nextId id) := by
                       intro id hlt
                       rw [← hpres12 id (Nat.lt_of_lt_of_le hlt (Nat.le_trans pr0.nextId_le pr1.nextId_le)),
                         hpres_all id hlt]
+                    rw [pr1.exclMon_eq, pr0.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres_st_1] at hmonT
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
                       rw [pr1.slots_eq, pr0.slots_eq]; exact framePrivateOwn_mono_env hpres_st_1 hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdT) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bT.startOff) (rb' := rb)
-                      ?_ (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
-                        (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA
-                          (hsa0.mono_env (Nat.le_trans pr0.nextId_le pr1.nextId_le) hpres_st_1) hba) hj)
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonT
+                        (hJumpOk tBid bT tBin stT pT _ P hbT htBin hinitT hrelT
+                          (fun hsa0 stTgtSA hba => hsaTransT stackVals stTgtSA
+                            (hsa0.mono_env (Nat.le_trans pr0.nextId_le pr1.nextId_le) hpres_st_1) hba) hj))
                     change some (if condVal then _ else _, rb) = _
                     simp only [htrue, ↓reduceIte]; rw [fnAtomOff_addImm, hoffT]
                   · intro hfalse
-                    obtain ⟨hrelF, hbupdF, hsaTransF⟩ := hfTrans stF pF hinitF
+                    obtain ⟨hrelF, hbupdF, hsaTransF, hmonF⟩ := hfTrans stF pF hinitF
+                    rw [pr.exclMon_eq, evalExclMon_congr hrel.excl_ok hpres_all] at hmonF
                     have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
                         framePrivateOwn pl lay rb0 env2 st2.nextId st2.slots (pl.atomAddr atom.id) := by
                       rw [pr.slots_eq]; exact framePrivateOwn_mono_env hpres_all hrel.slots_wf
                     refine reaches_framePriv_bupd (Entails.trans hpriv_mono hbupdF) ?_
-                    refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
+                    refine step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
                       (nextPc := pl.atomAddr atom.id + BitVec.ofNat 64 bF.startOff) (rb' := rb)
-                      ?_ (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
-                        (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres_all) hba)
-                        (hterm.2 ((hcond_eq isNonZero rfl).trans hfalse)))
+                      ?_ (reaches_weaken_regsOwnMon_edge hmonF
+                        (hJumpOk fBid bF fBin stF pF _ P hbF hfBin hinitF hrelF
+                          (fun hsa0 stTgtSA hba => hsaTransF stackVals stTgtSA (hsa0.mono_env pr.nextId_le hpres_all) hba)
+                          (hterm.2 ((hcond_eq isNonZero rfl).trans hfalse))))
                     change some (if condVal then _ else _, rb) = _
                     simp only [hfalse, Bool.false_eq_true, ↓reduceIte]; rw [fnAtomOff_add4, hoffF]
       | _ => simp [liftFnTerm] at hlift
@@ -1840,7 +1879,7 @@ theorem liftFnTerm_stack_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl : 
           StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId args.reverse) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hRetOk : ∀ retVals P',
@@ -1859,7 +1898,7 @@ theorem liftFnTerm_stack_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl : 
         stackArgsOwn rb0.sp dq stackVals ∗ Q) ⊢
         |==> post rb0.x30) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post :=
   liftFnTerm_stack_sound_tail_sp_on hvalid hall64 hctx hatom_align (hcallees.toOn (fun _ => True))
@@ -1899,7 +1938,7 @@ theorem liftFnTerm_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl : LinkPl
       FnStateRel pl hints.layout rb0 stTgt args.reverse rb (pl.atomAddr atom.id) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗ P') post)
     (hRetOk : ∀ retVals P',
       CalleeSavedPreservedFor flavor rb0 rb →
@@ -1915,7 +1954,7 @@ theorem liftFnTerm_sound_tail_sp {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗ Q) ⊢
         |==> post rb0.x30) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
   have heq : ∀ Q, stackArgsOwn rb0.sp .discarded [] ∗ Q = Q :=
     fun Q => by rw [stackArgsOwn_nil, emp_sepConj]
@@ -1963,7 +2002,7 @@ theorem liftFnTerm_sound_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       FnStateRel pl hints.layout rb0 stTgt args.reverse rb (pl.atomAddr atom.id) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗ P') post)
     (hRetOk : ∀ retVals P',
       CalleeSavedPreservedFor flavor rb0 rb →
@@ -1979,7 +2018,7 @@ theorem liftFnTerm_sound_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗ Q) ⊢
         |==> post rb0.x30) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnTerm_sound_tail_sp hvalid hall64 hctx hatom_align (hcallees.toSp _ _)
     hcallAddr hchk hchkSym hlift hrev hrel hwp hInitOfMach hJumpOk hRetOk hTailOk
@@ -2017,7 +2056,7 @@ theorem liftFnTerm_sound_bupd {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       FnStateRel pl hints.layout rb0 stTgt args.reverse rb (pl.atomAddr atom.id) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗ P') post)
     (hRetOk : ∀ retVals P',
       CalleeSavedPreservedFor flavor rb0 rb →
@@ -2033,7 +2072,7 @@ theorem liftFnTerm_sound_bupd {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗ Q) ⊢
         |==> post rb0.x30) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnTerm_sound_tail hvalid hall64 hctx hatom_align (hcallees.toTail (Nat.le_add_left _ _))
     hcallAddr hchk hchkSym hlift hrev hrel hwp hInitOfMach hJumpOk hRetOk hTailOk
@@ -2071,7 +2110,7 @@ theorem liftFnTerm_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       FnStateRel pl hints.layout rb0 stTgt args.reverse rb (pl.atomAddr atom.id) →
       onJump bid args P' →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 b.startOff)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon args.reverse stTgt.nextId bin.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
           framePrivateOwn pl hints.layout rb0 args.reverse stTgt.nextId stTgt.slots (pl.atomAddr atom.id) ∗ P') post)
     (hRetOk : ∀ retVals P',
       CalleeSavedPreservedFor flavor rb0 rb →
@@ -2087,7 +2126,7 @@ theorem liftFnTerm_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (regsOwn rb' ∗ StackBelow rb0.sp (hints.layout.frameSize + hints.layout.maxCalleeStack) ∗ Q) ⊢
         post rb0.x30) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 termOff)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 hints.layout.frameSize) hints.layout.maxCalleeStack ∗
         framePrivateOwn pl hints.layout rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
   liftFnTerm_sound_tail hvalid hall64 hctx hatom_align (hcallees.toTail (Nat.le_add_left _ _))
     hcallAddr hchk hchkSym hlift hrev hrel hwp hInitOfMach hJumpOk hRetOk

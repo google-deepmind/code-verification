@@ -18,8 +18,8 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLock
 public import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
-import ProofLib.Arm64.V4.Upper
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutInitV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutInitWpV4
 
@@ -535,6 +535,7 @@ theorem stdout_initialize_incomplete_atom_ok {onExit : ProcessOutcome → Prop} 
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom pl)
     (hcode_cas : ctx ⊢ CodeAtomLoaded aarch64_cas4_acqAtom pl)
     (hcode_swp : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hvtab : ctx ⊢ RODataAtomLoaded stdoutInitVtableDataAtom pl)
     (hsym_once :
       pl.symAddr "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call" =
@@ -610,7 +611,7 @@ theorem stdout_initialize_incomplete_atom_ok {onExit : ProcessOutcome → Prop} 
     (pl.atomAddr stdoutInitClosureAtom.id) dqLse .discarded lseFlag (32 + allocStackNeed)
     (stdoutInitClosurePre pl m (rb.sp - 48#64 + 16#64) (rb.sp - 48#64) physAvail slotsAvail)
     (stdoutInitClosurePost pl m (rb.sp - 48#64 + 16#64) (rb.sp - 48#64) physAvail slotsAvail)
-    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp
+    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp hlse
     hven_once_cas1 hven_once_cas2 hven_once_swp hclos_ok
   let callSpec31 := onceCallIncompleteSpec (pl.symAddr "__aarch64_have_lse_atomics")
     (stdoutGlobalAddr pl + 56#64) (rb.sp - 48#64 + 16#64)

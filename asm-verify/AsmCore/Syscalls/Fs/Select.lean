@@ -59,7 +59,10 @@ def evalPpollEntries (fs : FsState) (m : Memory) (ufds : BitVec 64) :
     else
       match fs.fds (fd.zeroExtend 64) with
       | none =>
-        evalPpollEntries fs (m.write16 (entry + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1)
+        if fs.isStdioClosed fd.toNat then
+          evalPpollEntries fs (m.write16 (entry + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1)
+        else
+          none
       | some desc =>
         if desc.kind == .stdio || desc.kind == .localFile then
           evalPpollEntries fs (m.write16 (entry + 6#64) 0#16) ufds rem (idx + 1) count
@@ -97,7 +100,8 @@ def ValidPollRevents (fs : FsState) (ufds : BitVec 64) (mem : Memory) : List (Bi
        rev = 0#16
      else
        match fs.fds (fd.zeroExtend 64) with
-       | none => rev = POLLNVAL
+       | none =>
+         (fd.toNat < 3 → fs.isStdioClosed fd.toNat = true) ∧ rev = POLLNVAL
        | some desc =>
          match desc.kind with
          | .oPath => rev = POLLNVAL
@@ -204,7 +208,7 @@ def execPpollRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Li
           if fd.slt 0#32 then true
           else
             match os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
             | some desc =>
               match desc.kind with
               | .oPath => true
@@ -281,5 +285,44 @@ def execPpollRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Li
         post (SyscallResult.retVal mem os (-EINVAL))
       else
         checkPostTsp tvSec tvNsec (tvSec == 0#64 && tvNsec == 0#64)
+
+/-- Legacy `poll(ufds, nfds, timeout_ms)` (`fs/select.c:1066`): non-blocking (`timeout == 0`)
+    standard-descriptor validity probe matching `execPpollRel`. -/
+def execPoll (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  let ufds    := args.a0
+  let nfds    := (args.a1.truncate 32).toNat
+  let timeout := args.a2.truncate 32
+  let vaLim   := abi.userVaLimit.toNat
+  if timeout != 0#32 then
+    SyscallResult.trap mem os "unmodeled poll (non-zero timeout)"
+  else if nfds > FsState.maxOpenFds then
+    SyscallResult.retVal mem os (-EINVAL)
+  else if nfds == 0 then
+    if ufds.toNat > vaLim then SyscallResult.retVal mem os EFAULT_RET
+    else SyscallResult.retVal mem os 0#64
+  else
+    let totalBytes := nfds * 8
+    if !decide (ufds.toNat + totalBytes ≤ 2 ^ 64) || !mem.allPerm (·.r) ufds totalBytes then
+      SyscallResult.retVal mem os EFAULT_RET
+    else if !mem.canRead ufds totalBytes then
+      SyscallResult.trap mem os "poll ufds in lazy-free memory"
+    else
+      match evalPpollEntries os.fs mem ufds nfds 0 0 with
+      | none => SyscallResult.trap mem os "unmodeled poll"
+      | some (mem', count) =>
+        if allPpollReventsWritable mem ufds nfds then
+          SyscallResult.retVal mem' os (BitVec.ofNat 64 count)
+        else if !anyPpollReventsWritable mem ufds nfds then
+          SyscallResult.retVal mem os EFAULT_RET
+        else
+          SyscallResult.trap mem os "poll partial revents write fault"
+
+namespace Syscall
+
+/-- ISA-neutral dispatch table for the `Poll` family (`ppoll`). -/
+def pollTable (nrs : PollNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  [(nrs.ppoll, execPpollRel)]
+
+end Syscall
 
 end AsmCore

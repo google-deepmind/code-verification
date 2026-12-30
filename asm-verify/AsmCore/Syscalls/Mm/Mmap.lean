@@ -57,26 +57,81 @@ def PAGE_SIZE : Nat := 4096
 /-- Round `n` up to a multiple of `PAGE_SIZE`. -/
 def pageAlignUp (n : Nat) : Nat := (n + (PAGE_SIZE - 1)) / PAGE_SIZE * PAGE_SIZE
 
-/-- `mmap` / `mprotect` `prot` argument `PROT_NONE` (`0x0`, `include/uapi/asm-generic/mman-common.h:13`). -/
+/-- `mmap` / `mprotect` `prot` argument `PROT_NONE` (`0x0`, `include/uapi/asm-generic/mman-common.h:16`). -/
 def MMAP_PROT_NONE : BitVec 64 := 0x0#64
+
+/-- `mmap` / `mprotect` `prot` argument `PROT_READ` (`0x1`, `include/uapi/asm-generic/mman-common.h:10`). -/
+def MMAP_PROT_READ : BitVec 64 := 0x1#64
 
 /-- `mmap` / `mprotect` `prot` argument `PROT_READ | PROT_WRITE` (`0x3`, `include/uapi/asm-generic/mman-common.h:10-11`). -/
 def MMAP_PROT_RW : BitVec 64 := 0x3#64
 
-/-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS` (`0x22`, `include/uapi/asm-generic/mman-common.h:20-23`). -/
-def MMAP_FLAGS_PRIVATE_ANON : BitVec 64 := 0x22#64
+/-- `mmap` `flags` bitmask `MAP_TYPE` (`0x0f`, `include/uapi/asm-generic/mman-common.h:21`). -/
+def MAP_TYPE : BitVec 64 := 0x0f#64
 
-/-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK`
-    (`0x20022`, `include/uapi/asm-generic/mman-common.h:20-28`; `MAP_STACK = 0x20000` maps only to
-    advisory `VM_NOHUGEPAGE` in `include/linux/mman.h:158-159`). -/
-def MMAP_FLAGS_PRIVATE_ANON_STACK : BitVec 64 := 0x20022#64
+/-- `mmap` `flags` sharing type `MAP_PRIVATE` (`0x02`, `include/uapi/linux/mman.h`). -/
+def MAP_PRIVATE : BitVec 64 := 0x02#64
 
 /-- `mmap` `flags` bit `MAP_FIXED` (`0x10`, `include/uapi/asm-generic/mman-common.h:22`). -/
 def MAP_FIXED : BitVec 64 := 0x10#64
 
+/-- `mmap` `flags` bit `MAP_ANONYMOUS` (`0x20`, `include/uapi/asm-generic/mman-common.h:23`). -/
+def MAP_ANONYMOUS : BitVec 64 := 0x20#64
+
+/-- Legacy ignored `mmap` `flags` bit `MAP_DENYWRITE` (`0x0800`, `include/uapi/asm-generic/mman.h:8`). -/
+def MAP_DENYWRITE : BitVec 64 := 0x0800#64
+
+/-- Legacy ignored `mmap` `flags` bit `MAP_EXECUTABLE` (`0x1000`, `include/uapi/asm-generic/mman.h:9`). -/
+def MAP_EXECUTABLE : BitVec 64 := 0x1000#64
+
+/-- Advisory `mmap` `flags` bit `MAP_NORESERVE` (`0x4000`, `include/uapi/asm-generic/mman.h:11`). -/
+def MAP_NORESERVE : BitVec 64 := 0x4000#64
+
+/-- Advisory prefault `mmap` `flags` bit `MAP_POPULATE` (`0x8000`, `include/uapi/asm-generic/mman-common.h:26`). -/
+def MAP_POPULATE : BitVec 64 := 0x8000#64
+
+/-- Advisory `mmap` `flags` bit `MAP_NONBLOCK` (`0x10000`, `include/uapi/asm-generic/mman-common.h:27`). -/
+def MAP_NONBLOCK : BitVec 64 := 0x10000#64
+
+/-- Advisory `mmap` `flags` bit `MAP_STACK` (`0x20000`, `include/uapi/asm-generic/mman-common.h:28`;
+    maps only to advisory `VM_NOHUGEPAGE` in `include/linux/mman.h:158-159`). -/
+def MAP_STACK : BitVec 64 := 0x20000#64
+
+/-- `mmap` `flags` bit `MAP_FIXED_NOREPLACE` (`0x100000`, `include/uapi/asm-generic/mman-common.h:31`):
+    like `MAP_FIXED`, except fails with `-EEXIST` instead of unmapping any existing mapping in
+    `[addr, addr + size)` (`mm/mmap.c:365,419-422`). -/
+def MAP_FIXED_NOREPLACE : BitVec 64 := 0x100000#64
+
+/-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS` (`0x22`, `include/uapi/asm-generic/mman-common.h:20-23`). -/
+def MMAP_FLAGS_PRIVATE_ANON : BitVec 64 := 0x22#64
+
+/-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK` (`0x20022`). -/
+def MMAP_FLAGS_PRIVATE_ANON_STACK : BitVec 64 := 0x20022#64
+
 /-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED`
     (`0x32 = MMAP_FLAGS_PRIVATE_ANON ||| MAP_FIXED`). -/
 def MMAP_FLAGS_PRIVATE_ANON_FIXED : BitVec 64 := 0x32#64
+
+/-- `mmap` `flags` argument `MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE`
+    (`0x100022 = MMAP_FLAGS_PRIVATE_ANON ||| MAP_FIXED_NOREPLACE`). -/
+def MMAP_FLAGS_PRIVATE_ANON_FIXED_NOREPLACE : BitVec 64 := 0x100022#64
+
+/-- Bitmask of `mmap` flags modeled for anonymous private mappings (`MAP_PRIVATE`, `MAP_ANONYMOUS`,
+    `MAP_FIXED`, `MAP_FIXED_NOREPLACE`, plus advisory/ignored `MAP_STACK`, `MAP_NORESERVE`,
+    `MAP_DENYWRITE`, `MAP_EXECUTABLE`, `MAP_POPULATE`, `MAP_NONBLOCK`). All other flag bits
+    (`MAP_SHARED`, `MAP_GROWSDOWN`, `MAP_LOCKED`, `MAP_HUGETLB`, `MAP_SYNC`, `MAP_UNINITIALIZED`,
+    `MAP_32BIT`, ...) fail closed. -/
+def MMAP_ALLOWED_FLAGS_MASK : BitVec 64 :=
+  MAP_PRIVATE ||| MAP_ANONYMOUS ||| MAP_FIXED ||| MAP_FIXED_NOREPLACE |||
+  MAP_STACK ||| MAP_NORESERVE ||| MAP_DENYWRITE ||| MAP_EXECUTABLE |||
+  MAP_POPULATE ||| MAP_NONBLOCK
+
+/-- Whether `flags` selects an anonymous private mapping whose set bits all lie inside
+    `MMAP_ALLOWED_FLAGS_MASK`. -/
+def mmapFlagsSupported (flags : BitVec 64) : Bool :=
+  (flags &&& MAP_TYPE) == MAP_PRIVATE &&
+  (flags &&& MAP_ANONYMOUS) != 0#64 &&
+  (flags &&& (~~~MMAP_ALLOWED_FLAGS_MASK)) == 0#64
 
 /-- Lowest address at which the model starts any `mmap` / `mremap` mapping (`65536`): the
     `MAP_FIXED` lower bound in `execMmapRel` and the floor of non-fixed placements accepted by
@@ -97,12 +152,12 @@ def ValidMmapAddr (vaLimit : Nat) (m : Memory) (base : BitVec 64) (size : Nat) :
   base.toNat + size ≤ vaLimit ∧ m.canMap base size = true
 
 /-- Post-state result of an anonymous `mmap` placed at `base` for `size` bytes with protection
-    `prot ∈ {PROT_NONE, PROT_READ | PROT_WRITE}` over `baseMem` (default `mem`) with `reclaimed`
-    previously-committed `Perm.rw` bytes (default `0`) and `oldMapped` previously-mapped bytes
-    (default `0`, non-zero only for `MAP_FIXED` overwrites). Enforces `RLIMIT_AS` (`PROT_NONE` and
-    `PROT_READ | PROT_WRITE`) and `RLIMIT_DATA` (`PROT_READ | PROT_WRITE`) via `may_expand_vm`
-    (`mm/vma.c:2575`, `mm/mmap.c:1351-1355`), returning `-ENOMEM` on limit exhaustion, and updates
-    `os.totalVm` / `os.dataVm`. -/
+    `prot ∈ {PROT_NONE, PROT_READ, PROT_READ | PROT_WRITE}` over `baseMem` (default `mem`) with
+    `reclaimed` previously-committed `Perm.rw` bytes (default `0`) and `oldMapped`
+    previously-mapped bytes (default `0`, non-zero only for `MAP_FIXED` overwrites). Enforces
+    `RLIMIT_AS` (`PROT_NONE`, `PROT_READ`, and `PROT_READ | PROT_WRITE`) and `RLIMIT_DATA`
+    (`PROT_READ | PROT_WRITE`) via `may_expand_vm` (`mm/vma.c:2575`, `mm/mmap.c:1351-1355`),
+    returning `-ENOMEM` on limit exhaustion, and updates `os.totalVm` / `os.dataVm`. -/
 def execMmapAt (mem : Memory) (os : LinuxOsState) (base : BitVec 64) (size : Nat)
     (prot : BitVec 64) (baseMem : Memory := mem) (reclaimed : Nat := 0) (oldMapped : Nat := 0)
     (oldData : Nat := 0) :
@@ -115,8 +170,16 @@ def execMmapAt (mem : Memory) (os : LinuxOsState) (base : BitVec 64) (size : Nat
       let os1 := if reclaimed == 0 then os else os.setPhysMemAvail (os.physMemAvail + reclaimed)
       let os' := (os1.setVmAccounting (os.totalVm + size - oldMapped) (os.dataVm - oldData)).clearStackRange base size
       SyscallResult.retVal mem' os' base
+  else if prot == MMAP_PROT_READ then
+    if decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped) then
+      SyscallResult.retVal mem os (-ENOMEM)
+    else
+      let mem' := (baseMem.mapZero base size).setPermNonFrozen base size Perm.ro
+      let os1 := if reclaimed == 0 then os else os.setPhysMemAvail (os.physMemAvail + reclaimed)
+      let os' := (os1.setVmAccounting (os.totalVm + size - oldMapped) (os.dataVm - oldData)).clearStackRange base size
+      SyscallResult.retVal mem' os' base
   else if (decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) ||
-      (decide (oldData < size) && os.rlimitDataExceeded (size - oldData)) then
+      os.rlimitDataExceeded (size - oldMapped) then
     SyscallResult.retVal mem os (-ENOMEM)
   else if !decide (size ≤ os.physMemAvail + reclaimed) then
     SyscallResult.oom mem os
@@ -126,34 +189,66 @@ def execMmapAt (mem : Memory) (os : LinuxOsState) (base : BitVec 64) (size : Nat
     SyscallResult.retVal (baseMem.mapZero base size) os' base
 
 /-- Relational anonymous private `mmap(addr, len, prot, flags, fd, 0)` (`mm/mmap.c:1661`
-    `ksys_mmap_pgoff` -> `do_mmap`) with `prot ∈ {PROT_NONE (0), PROT_READ | PROT_WRITE (3)}` and
-    `flags ∈ {MAP_PRIVATE | MAP_ANONYMOUS (0x22), MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK (0x20022),
-    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED (0x32)}`.
+    `ksys_mmap_pgoff` -> `do_mmap`) with `prot ∈ {PROT_NONE (0), PROT_READ (1),
+    PROT_READ | PROT_WRITE (3)}` and `mmapFlagsSupported flags` (`MAP_PRIVATE | MAP_ANONYMOUS` plus
+    any combination of `MAP_FIXED`, `MAP_FIXED_NOREPLACE`, `MAP_STACK`, `MAP_NORESERVE`,
+    `MAP_DENYWRITE`, `MAP_EXECUTABLE`, `MAP_POPULATE`, `MAP_NONBLOCK`).
     Linux ignores `fd` for anonymous mappings, and so does the model. With `size := pageAlignUp len`
     and `vaLim := abi.userVaLimit.toNat`:
     - `[INTENTIONAL_SCOPE]`: other `prot`/`flags`/offset combinations are unmodeled and raise
       `.Exception` rather than being silently approximated;
-    - `len = 0` returns `-EINVAL`;
-    - **without `MAP_FIXED`**, `[INTENTIONAL_OVERAPPROX]`: non-deterministically selects any `base`
-      satisfying `ValidMmapAddr vaLim mem base size`, or transitions to `ExecStatus.OutOfMemory`
-      when no free gap of `size` bytes exists in `[MMAP_MIN_ADDR, vaLim)`;
-    - **with `MAP_FIXED`**, `addr` must be page-aligned within `[MMAP_MIN_ADDR, vaLim - size]` and
-      touch no frozen bytes; replaces `[addr, addr + size)` with zero-filled `Perm.protNone` or
-      `Perm.rw` pages and adjusts `os.physMemAvail` accordingly. -/
+    - `len = 0` returns `-EINVAL`, and `len > 2^64 - PAGE_SIZE` (`PAGE_ALIGN(len) == 0`) returns
+      `-ENOMEM` (`mm/mmap.c:372-374`);
+    - **with `MAP_FIXED_NOREPLACE`** (taking precedence over `MAP_FIXED` per `mm/mmap.c:365,419`):
+      `addr + size > vaLim` returns `-ENOMEM` first, then unaligned `addr` returns `-EINVAL`
+      (matching `__get_unmapped_area` in `mm/mmap.c`),
+      `addr < MMAP_MIN_ADDR` rejects overlapping ranges (`!mem.canMap addr size`) with
+      `-EPERM ∨ -EACCES ∨ -EEXIST` (covering `cap_mmap_addr`, LSM hooks, and
+      `find_vma_intersection` across all `vm.mmap_min_addr` / capability configs) while keeping
+      unmapped ranges below `MMAP_MIN_ADDR` fail-closed (`[INTENTIONAL_SCOPE]`), any overlapping
+      mapping at `addr ≥ MMAP_MIN_ADDR` returns `-EEXIST` without modifying memory or OS state,
+      and an unmapped range at `addr ≥ MMAP_MIN_ADDR` maps via `execMmapAt mem os addr size prot`;
+    - **with `MAP_FIXED`** (without `MAP_FIXED_NOREPLACE`): `addr` must be page-aligned within
+      `[MMAP_MIN_ADDR, vaLim - size]` and touch no frozen bytes; replaces `[addr, addr + size)`
+      with zero-filled `Perm.protNone`, `Perm.ro`, or `Perm.rw` pages and adjusts
+      `os.physMemAvail` accordingly;
+    - **without `MAP_FIXED` / `MAP_FIXED_NOREPLACE`**, `[INTENTIONAL_OVERAPPROX]`:
+      non-deterministically selects any `base` satisfying `ValidMmapAddr vaLim mem base size`, or
+      transitions to `ExecStatus.OutOfMemory` when no free gap of `size` bytes exists in
+      `[MMAP_MIN_ADDR, vaLim)`. -/
 def execMmapRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState)
     (post : SyscallResult → Prop) : Prop :=
   let len   := args.a1.toNat
   let prot  := args.a2
   let flags := args.a3
   let vaLim := abi.userVaLimit.toNat
-  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
-      (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE && prot != MMAP_PROT_READ) ||
+      !mmapFlagsSupported flags ||
       args.a5 != 0#64 then
-    post (SyscallResult.trap mem os "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+    post (SyscallResult.trap mem os "unmodeled mmap (only anonymous private mappings, PROT_NONE, PROT_READ, or PROT_READ|PROT_WRITE)")
   else if len == 0 then
     post (SyscallResult.retVal mem os (-EINVAL))
-  else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+  else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then
+    post (SyscallResult.retVal mem os (-ENOMEM))
+  else if (flags &&& MAP_FIXED_NOREPLACE) != 0#64 then
+    let addr := args.a0
+    let size := pageAlignUp len
+    if !decide (addr.toNat + size ≤ vaLim) then
+      post (SyscallResult.retVal mem os (-ENOMEM))
+    else if addr.toNat % PAGE_SIZE != 0 then
+      post (SyscallResult.retVal mem os (-EINVAL))
+    else if addr.toNat < MMAP_MIN_ADDR then
+      if !mem.canMap addr size then
+        post (SyscallResult.retVal mem os (-EPERM)) ∨
+        post (SyscallResult.retVal mem os (-EACCES)) ∨
+        post (SyscallResult.retVal mem os (-EEXIST))
+      else
+        post (SyscallResult.trap mem os "unmodeled MAP_FIXED_NOREPLACE address below MMAP_MIN_ADDR")
+    else if !mem.canMap addr size then
+      post (SyscallResult.retVal mem os (-EEXIST))
+    else
+      post (execMmapAt mem os addr size prot)
+  else if (flags &&& MAP_FIXED) != 0#64 then
     let addr := args.a0
     let size := pageAlignUp len
     if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
@@ -242,8 +337,8 @@ def execBrk (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOs
         SyscallResult.oom mem os
       else
         let mem' := mem.mapZero (BitVec.ofNat 64 oldPage) growBytes
-        let os' := ((os.setBrk addr).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
-          (os.totalVm + growBytes) (os.dataVm + growBytes)
+        let os' := (((os.setBrk addr).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
+          (os.totalVm + growBytes) (os.dataVm + growBytes)).clearStackRange (BitVec.ofNat 64 oldPage) growBytes
         SyscallResult.retVal mem' os' addr
 
 end AsmCore

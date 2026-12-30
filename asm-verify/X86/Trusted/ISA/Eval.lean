@@ -448,27 +448,33 @@ def execInstWithSvc {OsExt VmExt : Type} [AsmCore.VmMeta VmExt]
   | .cvts2si w dstSz dst src   => evalCvtS2Si false w dstSz dst src insnLen s
 
   | .cvtss2sd dst src =>
-    let rm := FpRoundMode.ofMxcsr s.mxcsr
-    match readXmmRm32 s src insnLen with
-    | .error msg => EvalResult.fault s msg
-    | .ok v =>
-      let (res, flags) := cvtss2sd v rm
-      let old := s.readXmm dst
-      let s' := ((s.writeXmm dst (mergeLow64 old res)).setMxcsr (s.mxcsr ||| flags)).setRip nextRip
-      EvalResult.pure s'
+    if !mxcsrModeSupported s.mxcsr then
+      EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+    else
+      let rm := FpRoundMode.ofMxcsr s.mxcsr
+      match readXmmRm32 s src insnLen with
+      | .error msg => EvalResult.fault s msg
+      | .ok v =>
+        let (res, flags) := cvtss2sd v rm
+        let old := s.readXmm dst
+        let s' := ((s.writeXmm dst (mergeLow64 old res)).setMxcsr (s.mxcsr ||| flags)).setRip nextRip
+        EvalResult.pure s'
 
   | .cvtsd2ss dst src =>
-    let rm := FpRoundMode.ofMxcsr s.mxcsr
-    match readXmmRm64 s src insnLen with
-    | .error msg => EvalResult.fault s msg
-    | .ok v =>
-      let (res, flags) := cvtsd2ss v rm
-      let old := s.readXmm dst
-      let s' := ((s.writeXmm dst (mergeLow32 old res)).setMxcsr (s.mxcsr ||| flags)).setRip nextRip
-      EvalResult.pure s'
+    if !mxcsrModeSupported s.mxcsr then
+      EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+    else
+      let rm := FpRoundMode.ofMxcsr s.mxcsr
+      match readXmmRm64 s src insnLen with
+      | .error msg => EvalResult.fault s msg
+      | .ok v =>
+        let (res, flags) := cvtsd2ss v rm
+        let old := s.readXmm dst
+        let s' := ((s.writeXmm dst (mergeLow32 old res)).setMxcsr (s.mxcsr ||| flags)).setRip nextRip
+        EvalResult.pure s'
 
   | .stmxcsr dst =>
-    match writeOpSize s.mem .D32 (evalAddr s dst insnLen) (s.mxcsr.zeroExtend 64) with
+    match writeOpSize s.mem .D32 (evalAddr s dst insnLen) ((s.mxcsr &&& 0x0000FFFF#32).zeroExtend 64) with
     | none    => EvalResult.fault s "#PF: unwritable memory (stmxcsr)"
     | some m' => EvalResult.pure ((s.setMem m').setRip nextRip)
 
@@ -479,7 +485,7 @@ def execInstWithSvc {OsExt VmExt : Type} [AsmCore.VmMeta VmExt]
       let mx := v.truncate 32
       if (mx &&& BitVec.ofNat 32 0xffff0000) != BitVec.ofNat 32 0 then
         EvalResult.fault s "#GP: reserved bits set in ldmxcsr"
-      else if (mx &&& BitVec.ofNat 32 0x9fc0) != BitVec.ofNat 32 0x1f80 then
+      else if !mxcsrModeSupported mx then
         EvalResult.fault s "unmodeled ldmxcsr mode (FTZ/DAZ/unmasked FP)"
       else
         EvalResult.pure ((s.setMxcsr mx).setRip nextRip)

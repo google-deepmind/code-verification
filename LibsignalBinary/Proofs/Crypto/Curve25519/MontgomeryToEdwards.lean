@@ -15,6 +15,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `MontgomeryPoint::to_edwards` (`MontgomeryToEdwards`)
@@ -29,6 +30,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryToEdwards
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac AbiCallOk Entails emp ptsTo ptsToUninit ptsToU64 ptsToU128

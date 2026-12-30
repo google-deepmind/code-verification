@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg5a
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `PreKeySignalMessage::new` End-to-End Verification (`P033`, `Protocol.CodecsPksm5`)
@@ -46,6 +47,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.CodecsPksm5
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

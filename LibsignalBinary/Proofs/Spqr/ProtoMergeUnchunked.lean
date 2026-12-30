@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5MergeUnchunked1Decomp
 import GeneratedLean.VDec.SpqrV5MergeUnchunked2Decomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 Standalone `unchunked::*` `prost::encoding::message::merge` Proofs (`ProtoMergeUnchunked`)
@@ -109,6 +110,7 @@ open GeneratedLean.VDec.SpqrV5MergeUnchunked1Decomp (spqrMergeUnchunked1_cc
 open GeneratedLean.VDec.SpqrV5MergeUnchunked2Decomp (spqrMergeUnchunked2_cc
   spqrMergeUnchunked2_ccTable spqrMergeUnchunked2_hints spqrMergeUnchunked2_l2
   spqrMergeUnchunked2_lowerSoundWith)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Shared Pure & Separation-Logic Helpers -/
 

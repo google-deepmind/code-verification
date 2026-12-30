@@ -1,6 +1,6 @@
 # `ProofLib/BV`: Pure Instruction Evaluators, `NZCV` Flags, & `BitVec` Automation
 
-`ProofLib/BV/` (`namespace AtomSep`, `ProofLib.Core.BV.KernelSat`, `ProofLib.Core.BV.SliceSmt`, `ProofLib.Core.BV.LimbCert`, `ProofLib.Core.BV.LimbSmt`) contains the reflection-friendly pure evaluators, `BitVec` / `PState` lemmas, tiered zero-TCB `BitVec`, address-offset, byte-slice, and multi-limb arithmetic automation (`bv_solve`, `bv_smt`, `slice_smt`, `limb_smt`, `bv_kernel`, `bv_ac`, `bv_addr`, `bv_omega_goal`, `omega_only`, `bv_bits`, `bv_arith`, `bv_norm`), and development-only Z3 validation (`bv_smt_check`, `bv_oracle`) that power [`SymExec/`](../SymExec/README.md) without touching `Iris` or `State` heaps, alongside standard-library compatibility shims in [`../Meta/Compat.lean`](../../Core/Meta/Compat.lean).
+`ProofLib/BV/` (`namespace AtomSep`, `ProofLib.Core.BV.KernelSat`, `ProofLib.Core.BV.SliceSmt`, `ProofLib.Core.BV.LimbCert`, `ProofLib.Core.BV.LimbSmt`) contains the reflection-friendly pure evaluators, `BitVec` / `PState` lemmas, tiered zero-TCB `BitVec`, address-offset, byte-slice, and multi-limb arithmetic automation (`bv_solve`, `bv_smt`, `slice_smt`, `limb_smt`, `bv_kernel`, `bv_ac`, `bv_addr`, `bv_omega_goal`, `omega_only`, `bv_bits`, `bv_arith`, `bv_norm`), and development-only Z3 validation (`bv_smt_check`, `bv_oracle`) that power [`SymExec/`](../SymExec/README.md) without touching `Iris` or `State` heaps.
 
 ---
 
@@ -23,7 +23,7 @@
 | [`AC.lean`](../../Core/BV/AC.lean) | `bv_ac` | Fast direct-proof associative-commutative equality prover for `BitVec w` `+`, `^^^`, `&&&`, and `\|\|\|` (concrete or polymorphic widths, nested mixed ops, zero `Std.LawfulIdentity` typeclass search or `ac_rfl` overhead). |
 | [`Addr.lean`](../../Core/BV/Addr.lean) | `bv_addr`, `bv_addr [h1, ...]`, `bv_omega_goal`, `omega_only`, `omega_only [h1, ...]` | Fast (`< 5 ms`) context-pruned `BitVec` address-offset and linear arithmetic tactics combining a reflective affine `BitVec w` normalizer (unconditionally distributing `BitVec.ofNat w (a + b)` and `Nat.succ`) with progressive `Prop`-hypothesis pruning (`bv_addr` / `bv_omega_goal`) and explicit-list context pruning before `omega` (`omega_only`) to avoid solver blowups in crowded contexts. |
 | [`SmtOracle.lean`](../../Core/BV/SmtOracle.lean) | `bv_smt_check`, `bv_oracle`, `atomsep.bvOracle.timeout`, `atomsep.bvOracle.z3Path` | **Dev-only** off-critical-path Z3/SMT validator with concrete Lean hex/decimal counterexamples and JSON obligation extraction (`sorryAx`; **banned in CI** outside `SmtOracle.lean` and `Testing/` by `repo-lints`). |
-| [`Decode.lean`](Decode.lean) & [`RelocWords.lean`](RelocWords.lean) | Symbolic `Arm64.decode` & `evalPureInstr?` lemmas for `adrpWord`, `adrWord`, `lo12Word`, `ldrToAddWord`, `branchWord`, `imm19Word`, `tstbr14Word` | Enables symbolic stepping across relocated instruction words over abstract `pl : LinkPlacement`. |
+| [`Decode.lean`](Decode.lean) | Symbolic `Arm64.decode` & `evalPureInstr?` lemmas for `adrpWord`, `adrWord`, `lo12Word`, `ldrToAddWord`, `branchWord`, `imm19Word`, `tstbr14Word` | Enables symbolic stepping across relocated instruction words over abstract `pl : LinkPlacement`. |
 | [`EvalPure.lean`](EvalPure.lean) | `evalPureInstr?`, `evalPureInstr?_sound`, `evalCondComparePure` | Total pure evaluator for scalar ALU, symbolic-flag `CCMP`/`CCMN`, shifts, bitfields (`UBFM`/`SBFM`/`EXTR`), `CRC32`, `CLZ`/`CLS`/`RBIT`/`REV*`, scalar FP & Int↔FP (via `EvalPureFp.lean`), and core AdvSIMD instructions (`ADD`/`SUB`, `MUL`/`MLA`/`MLS`, `SQDMULH`/`SQRDMULH`, `XTN`/`XTN2`, `SHRN`/`SHRN2`, `USRA`/`SSRA`, `SSHR`/`USHR`, `BSL`/`BIT`/`BIF`, `EOR`/`AND`/`ORR`). |
 | [`EvalPureFp.lean`](EvalPureFp.lean) | `evalFpDataProc1Pure?`, `evalFpDataProc2Pure?`, `evalFpDataProc3Pure?`, `evalFpCondComparePure?`, `evalFpCondSelectPure?`, `evalFpFixedConvPure?`, `evalFmovGprVecConvPure?` | Pure single/double scalar FP and Int↔FP evaluators wired into `evalPureInstr?`: `.fpDataProc1` (`FMOV`/`FCVT`/`FABS`/`FNEG`/`FSQRT`/`FRINT*`), `.fpDataProc2` (`FMUL`/`FDIV`/`FADD`/`FSUB`/`FMAX*`/`FMIN*`/`FNMUL`), `.fpDataProc3` (`FMADD`/`FMSUB`/`FNMADD`/`FNMSUB`), `.fpCondCompare` (`FCCMP`/`FCCMPE`), `.fpCondSelect` (`FCSEL`), `.fpFixedConv` (fixed-point `FCVTZ{S,U}`/`{S,U}CVTF`), and `.fmovGprVec` integer↔FP conversions (`FCVT{N,P,M,Z,A}{S,U}`/`{S,U}CVTF`). |
 | [`SimdEval.lean`](SimdEval.lean) | `zipSimdLanes_*`, `mapSimdLanes_*`, `narrowSimdLanes_*`, `evalSimdThreeSamePure?_sqdmulh_*` | `@[simp]` bridges reducing trusted `Arm64.zipSimdLanes` / `mapSimdLanes` / `narrowSimdLanes` directly to lane-algebraic `AtomSep.Pure` combinators (`simdXtn*`, `simdShrn*`, `simdUsra*`, `simdSshr*`, `simdMul*`, `simdSqdmulh*`, `simdSqrdmulh*`) in [`../Pure/SimdLanes.lean`](../../Core/Pure/SimdLanes.lean). |
@@ -66,8 +66,8 @@ Every production solver in `ProofLib` is **zero-TCB** (`[propext, Classical.choi
 | `BitVec` address-offset equalities & linear arithmetic in crowded contexts | **`bv_addr`** / **`bv_omega_goal`** / **`omega_only`** | Fast (`< 5 ms`) reflective affine `BitVec w` normalizer + progressive `Prop`-hypothesis pruning (`bv_addr` / `bv_omega_goal`), or explicit-hypothesis pruning before `omega` (`omega_only [h1, ...]`) ([`Addr.lean`](../../Core/BV/Addr.lean)); avoids context blowups without invoking external SAT/SMT. |
 | Mixed `BitVec`/`UInt*` + `Int`/`Nat` + `ite`/`PState` + EUF congruence | **`bv_smt`** *(direct)* | Skip Tiers 1–5 heartbeats when the goal mixes `BitVec`/`UInt*` with `List.length`/`Fin.val`/`Min.min`/`Int.natAbs`, `AddWithCarry`/`PState`, `ite`/`cond`, or EUF congruence—or for a fast non-Z3 SAT counterexample. |
 | Spatial framing, non-syntactic offsets, pointer aliases, multi-chunk `ptsTo`/`ptsToUninit` coalescing | **Automatic spatial planner** *(zero new tactic)* | Fires transparently inside `sep_frame`, `sep_frame!`, `ptsTo_focus`, `sym_step`, and `sym_call` when syntactic linear-offset matching misses (see [`../Sep/README.md`](../Sep/README.md#automatic-spatial-carving--coalescing-planner-spatialplannerlean); `proofLib.sep.useSpatialPlanner`). |
-| Pure `List` / byte-slice algebra (`take`/`drop`/`++`, `readSlice`/`writeSlice`, `leBytes*`) | **`list_solve`** *(pure Lean)* vs. **`slice_smt`** *(SMT)* | Start with **`list_solve`** ([`../Solvers/README.md`](../Solvers/README.md)) for fast pure-Lean `List`/`take`/`drop`/`extract`/`++`/`replicate`/`map`/`set`/indexing goals. Reach for **`slice_smt`** on deep nested `writeSlice`/`readSlice` stitching/disjointness/commutation/overlap, `leBytes*`/`word*OfBytesLE` splits, and symbolic `[base, base+len)` bounds with mixed `BitVec 64` offsets (also auto-invoked by `sep_frame!`). |
-| Pure `Nat`/`Int` polynomial rings & div/mod vs. multi-limb crypto/bignum arithmetic | **`nat_ring` / `nat_divmod`** *(pure Lean)* vs. **`limb_smt`** *(cert-checked)* | Use **`nat_ring` / `nat_divmod`** ([`../Solvers/README.md`](../Solvers/README.md)) for fast pure `Nat`/`Int` polynomial identities, simple `lhs % m = rhs % m`, radix-`2^k` `div`/`mod`/shift/mask, and `e % d = 0` alignment. Reach for **`limb_smt` / `limb_smt [def1, ...]`** for `MUL`+`UMULH` widening products, `ADDS`+`ADC`/`CINC` carry chains, radix-`2^64`/`2^52`/`2^51`/`2^26` limb sums, and Montgomery/Barrett/Solinas reductions modulo constant primes `p`. |
+| Pure `List` / byte-slice algebra (`take`/`drop`/`++`, `readSlice`/`writeSlice`, `leBytes*`) | **`list_solve`** *(pure Lean)* vs. **`slice_smt`** *(SMT)* | Start with **`list_solve`** ([`../../Core/Solvers/README.md`](../../Core/Solvers/README.md)) for fast pure-Lean `List`/`take`/`drop`/`extract`/`++`/`replicate`/`map`/`set`/indexing goals. Reach for **`slice_smt`** on deep nested `writeSlice`/`readSlice` stitching/disjointness/commutation/overlap, `leBytes*`/`word*OfBytesLE` splits, and symbolic `[base, base+len)` bounds with mixed `BitVec 64` offsets (also auto-invoked by `sep_frame!`). |
+| Pure `Nat`/`Int` polynomial rings & div/mod vs. multi-limb crypto/bignum arithmetic | **`nat_ring` / `nat_divmod`** *(pure Lean)* vs. **`limb_smt`** *(cert-checked)* | Use **`nat_ring` / `nat_divmod`** ([`../../Core/Solvers/README.md`](../../Core/Solvers/README.md)) for fast pure `Nat`/`Int` polynomial identities, simple `lhs % m = rhs % m`, radix-`2^k` `div`/`mod`/shift/mask, and `e % d = 0` alignment. Reach for **`limb_smt` / `limb_smt [def1, ...]`** for `MUL`+`UMULH` widening products, `ADDS`+`ADC`/`CINC` carry chains, radix-`2^64`/`2^52`/`2^51`/`2^26` limb sums, and Montgomery/Barrett/Solinas reductions modulo constant primes `p`. |
 
 **Option Controls:**
 - **`bv_solve` / `bv_smt`**: `set_option proofLib.bv.useSmt false` (toggle Tier 6), `set_option proofLib.bv.smtTimeoutMs <ms>` (default `2000` ms inside `bv_solve`, `5000` ms for direct `bv_smt`), `set_option proofLib.bv.smtMaxConflicts <n>` (default `20000`), `set_option proofLib.bv.trace true`.
@@ -80,18 +80,18 @@ Every production solver in `ProofLib` is **zero-TCB** (`[propext, Classical.choi
 
 1. **Instant truth & counterexample check (`bv_smt_check`)**: Run `bv_smt_check` on a stubborn `BitVec`/`UInt*`/`Nat`/`Int`/`PState` goal to check validity with Z3 without closing the goal—if false, it immediately prints a concrete Lean hex/decimal counterexample (`set_option atomsep.bvOracle.timeout 10`, `set_option atomsep.bvOracle.z3Path "/path/to/z3"`).
 2. **Unblock the critical path (`bv_oracle`)**: Temporarily drop `bv_oracle` on a Z3-validated side condition; it logs a `[bv_oracle] VALIDATED (... ms) | JSON:{...}` marker with the generalized standalone Lean statement and closes the goal with `sorryAx`.
-3. **Extract, discharge in parallel, and patch back** using `bv-smt` (via `.agents/skills/lean-ide/bv-smt` or `cargo run --release --locked --manifest-path tools/Cargo.toml -p bv-smt --`):
+3. **Extract, discharge in parallel, and patch back** using `bv-smt` (via `bv-smt` or `cargo run --release --locked --manifest-path tools/Cargo.toml -p bv-smt --`):
    ```bash
-   # Extract standalone ProofLib.BV-only obligation files + obligations.json:
-   .agents/skills/lean-ide/bv-smt bv-extract <File.lean>
+   # Extract standalone ProofLib.Core.BV-only obligation files + obligations.json:
+   bv-smt bv-extract <File.lean>
 
    # Discharge in parallel across the zero-TCB tactic portfolio
    # (default: bv_solve,bv_smt,bv_kernel,grind,bv_omega,decide +kernel) and patch solved sites:
-   .agents/skills/lean-ide/bv-smt bv-discharge <File.lean> --workers 4 --apply
+   bv-smt bv-discharge <File.lean> --workers 4 --apply
 
    # Preview or splice solutions manually (e.g. after parallel workers solve hard_obligations.json):
-   .agents/skills/lean-ide/bv-smt bv-patch <File.lean> --solutions <out-dir>/solutions.json --dry-run
-   .agents/skills/lean-ide/bv-smt bv-patch <File.lean> --solutions <out-dir>/solutions.json
+   bv-smt bv-patch <File.lean> --solutions <out-dir>/solutions.json --dry-run
+   bv-smt bv-patch <File.lean> --solutions <out-dir>/solutions.json
    ```
    Any obligations not solved by the automated Tier 0 portfolio are written to `<out-dir>/hard_obligations.json` for parallel proof workers to solve against standalone minimal files and patch back via `bv-patch`.
 
@@ -127,9 +127,9 @@ Lean normalizes both `BitVec.zeroExtend v x` and `BitVec.truncate v x` to **`Bit
 | `BitVec.getLsbD_zeroExtend`, `BitVec.getLsbD_truncate` | `BitVec.getLsbD_setWidth` (`decide (i < v) && x.getLsbD i`) |
 | `BitVec.truncate_zeroExtend_of_le` | `BitVec.setWidth_setWidth_of_le` (plus `BitVec.setWidth_eq` for `x.setWidth w = x`) |
 | `(x.truncate 32).zeroExtend 64` raw pattern in `rw` | First normalize with `BitVec.truncate_eq_setWidth` / `BitVec.zeroExtend_eq_setWidth`, or match `(x.setWidth 32).setWidth 64` |
-| `if_pos h`, `if_neg h`, `ite_cond_eq_true`, `ite_cond_eq_false` | `ite_eq_left h` / `ite_eq_right h` ([`../Meta/Compat.lean`](../../Core/Meta/Compat.lean)), `ite_cond_eq_true` → `ite_eq_left_of_eq_true` (or `simp only [h, ↓reduceIte]`) |
-| `dif_pos h`, `dif_neg h` | `dite_eq_left h` / `dite_eq_right h` ([`../Meta/Compat.lean`](../../Core/Meta/Compat.lean)) |
-| `cond_true`, `cond_false` | `Bool.cond_true`, `Bool.cond_false` (plus `Bool.eq_false_of_ne_true`, `Bool.eq_true_of_ne_false` in `Compat.lean`) |
+| `if_pos h`, `if_neg h`, `ite_cond_eq_true`, `ite_cond_eq_false` | `ite_eq_left h` / `ite_eq_right h` (`Init`), `ite_cond_eq_true` → `ite_eq_left_of_eq_true` (or `simp only [h, ↓reduceIte]`) |
+| `dif_pos h`, `dif_neg h` | `dite_eq_left h` / `dite_eq_right h` (`Init`) |
+| `cond_true`, `cond_false` | `Bool.cond_true`, `Bool.cond_false` (plus `Bool.eq_false_of_ne_true`, `Bool.eq_true_of_ne_false` in `Init`) |
 | `(a == b) = true` / `(a != b) = true` | `beq_iff_eq` (`(a == b) = true ↔ a = b`), `bne_iff_ne` (`(a != b) = true ↔ a ≠ b`), `beq_eq_false_iff_ne` |
 
 ---

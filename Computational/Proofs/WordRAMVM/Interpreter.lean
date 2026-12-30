@@ -981,6 +981,22 @@ private def execStraight (w : Nat) : List (RAMInstr r) → RAMCfg r → Option (
   | [], c => some c
   | ins :: rest, c => (detStep w c ins).bind (execStraight w rest)
 
+private theorem execStraight_append {w : Nat} {b1 b2 : List (RAMInstr r)} {c0 c1 c2 : RAMCfg r}
+    (h1 : execStraight w b1 c0 = some c1) (h2 : execStraight w b2 c1 = some c2) :
+    execStraight w (b1 ++ b2) c0 = some c2 := by
+  induction b1 generalizing c0 with
+  | nil =>
+      simp only [List.nil_append, execStraight, Option.some.injEq] at h1 ⊢
+      subst h1; exact h2
+  | cons ins rest ih =>
+      simp only [List.cons_append, execStraight] at h1 ⊢
+      cases hd : detStep w c0 ins with
+      | none => simp [hd] at h1
+      | some cmid => simp only [hd, Option.bind_some] at h1 ⊢; exact ih h1
+
+private theorem add_ne_add_of_ne {a b c : Nat} (h : b ≠ c) : a + b ≠ a + c :=
+  fun heq => h (Nat.add_left_cancel heq)
+
 private theorem execStraight_spec {w : Nat} {M : RAMMacros} {p : RAMProgram r} {o : Nat}
     (blk : RAMProgram r) (hBlk : BlockAt p o blk)
     (c0 : RAMCfg r) (c1 : RAMCfg r) (hExec : execStraight w blk c0 = some c1) :
@@ -1200,20 +1216,20 @@ private theorem vmStateRel_update_data {vmBase : Nat} {layout : VMLayout} {prog 
   have hNe : ∀ k, k < 14 → k ≠ 1 → c'.data.mem (vmBase + k) = c.data.mem (vmBase + k) := by
     intro k hk hne; rw [hMem, Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
   refine
-    { curFn := by rw [hNe 0 (by omega) (by omega), hRel.curFn]
+    { curFn := by rw [hNe 0 (by decide) (by decide), hRel.curFn]
       pc := by rw [hMem, Function.update_self]
-      fp := by rw [hNe 2 (by omega) (by omega), hRel.fp]
-      hp := by rw [hNe 3 (by omega) (by omega), hRel.hp]
-      advSite := by rw [hNe 4 (by omega) (by omega), hRel.advSite]
-      qPtr := by rw [hNe 5 (by omega) (by omega), hRel.qPtr]
-      qLen := by rw [hNe 6 (by omega) (by omega), hRel.qLen]
-      outPtr := by rw [hNe 7 (by omega) (by omega), hRel.outPtr]
-      outLen := by rw [hNe 8 (by omega) (by omega), hRel.outLen]
-      csp := by rw [hNe 9 (by omega) (by omega), hRel.csp]
-      fnTableSlot := by rw [hNe 10 (by omega) (by omega), hRel.fnTableSlot]
-      codeSlot := by rw [hNe 11 (by omega) (by omega), hRel.codeSlot]
-      callStackSlot := by rw [hNe 12 (by omega) (by omega), hRel.callStackSlot]
-      frameSlot := by rw [hNe 13 (by omega) (by omega), hRel.frameSlot]
+      fp := by rw [hNe 2 (by decide) (by decide), hRel.fp]
+      hp := by rw [hNe 3 (by decide) (by decide), hRel.hp]
+      advSite := by rw [hNe 4 (by decide) (by decide), hRel.advSite]
+      qPtr := by rw [hNe 5 (by decide) (by decide), hRel.qPtr]
+      qLen := by rw [hNe 6 (by decide) (by decide), hRel.qLen]
+      outPtr := by rw [hNe 7 (by decide) (by decide), hRel.outPtr]
+      outLen := by rw [hNe 8 (by decide) (by decide), hRel.outLen]
+      csp := by rw [hNe 9 (by decide) (by decide), hRel.csp]
+      fnTableSlot := by rw [hNe 10 (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hNe 11 (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hNe 12 (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hNe 13 (by decide) (by decide), hRel.frameSlot]
       progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
         rw [hMem, Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
       stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
@@ -1240,20 +1256,20 @@ private theorem vmStateRel_update_pc {vmBase : Nat} {layout : VMLayout} {prog : 
   have hNe : ∀ k, k < 14 → k ≠ 1 → c'.data.mem (vmBase + k) = c.data.mem (vmBase + k) := by
     intro k hk hne; rw [hMem, Function.update_of_ne (by omega)]
   refine
-    { curFn := by rw [hNe 0 (by omega) (by omega), hRel.curFn]
+    { curFn := by rw [hNe 0 (by decide) (by decide), hRel.curFn]
       pc := by rw [hMem, Function.update_self]
-      fp := by rw [hNe 2 (by omega) (by omega), hRel.fp]
-      hp := by rw [hNe 3 (by omega) (by omega), hRel.hp]
-      advSite := by rw [hNe 4 (by omega) (by omega), hRel.advSite]
-      qPtr := by rw [hNe 5 (by omega) (by omega), hRel.qPtr]
-      qLen := by rw [hNe 6 (by omega) (by omega), hRel.qLen]
-      outPtr := by rw [hNe 7 (by omega) (by omega), hRel.outPtr]
-      outLen := by rw [hNe 8 (by omega) (by omega), hRel.outLen]
-      csp := by rw [hNe 9 (by omega) (by omega), hRel.csp]
-      fnTableSlot := by rw [hNe 10 (by omega) (by omega), hRel.fnTableSlot]
-      codeSlot := by rw [hNe 11 (by omega) (by omega), hRel.codeSlot]
-      callStackSlot := by rw [hNe 12 (by omega) (by omega), hRel.callStackSlot]
-      frameSlot := by rw [hNe 13 (by omega) (by omega), hRel.frameSlot]
+      fp := by rw [hNe 2 (by decide) (by decide), hRel.fp]
+      hp := by rw [hNe 3 (by decide) (by decide), hRel.hp]
+      advSite := by rw [hNe 4 (by decide) (by decide), hRel.advSite]
+      qPtr := by rw [hNe 5 (by decide) (by decide), hRel.qPtr]
+      qLen := by rw [hNe 6 (by decide) (by decide), hRel.qLen]
+      outPtr := by rw [hNe 7 (by decide) (by decide), hRel.outPtr]
+      outLen := by rw [hNe 8 (by decide) (by decide), hRel.outLen]
+      csp := by rw [hNe 9 (by decide) (by decide), hRel.csp]
+      fnTableSlot := by rw [hNe 10 (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hNe 11 (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hNe 12 (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hNe 13 (by decide) (by decide), hRel.frameSlot]
       progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
         rw [hMem, Function.update_of_ne (by omega)]
       stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
@@ -1267,21 +1283,21 @@ private theorem vmStateRel_update_pc {vmBase : Nat} {layout : VMLayout} {prog : 
 private structure FetchInv (hr : 16 ≤ r) (vmBase : Nat) (layout : VMLayout) (prog : VMProg)
     (st : VMState) (ins : VMInstr) (regs0 : Fin r → Nat) (c : RAMCfg r) : Prop where
   rel : VMStateRel vmBase layout prog st c
-  r0 : c.data.regs (vmReg hr 0 (by omega)) = (encodeVMInstr ins).1
-  r1 : c.data.regs (vmReg hr 1 (by omega)) = (encodeVMInstr ins).2.1
-  r2 : c.data.regs (vmReg hr 2 (by omega)) = (encodeVMInstr ins).2.2.1
-  r3 : c.data.regs (vmReg hr 3 (by omega)) = (encodeVMInstr ins).2.2.2
-  r4 : c.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp
-  r5 : c.data.regs (vmReg hr 5 (by omega)) = vmBase + layout.frameBase
-  r14 : c.data.regs (vmReg hr 14 (by omega)) = st.pc
-  r15 : c.data.regs (vmReg hr 15 (by omega)) = 1
+  r0 : c.data.regs (vmReg hr 0 (by decide)) = (encodeVMInstr ins).1
+  r1 : c.data.regs (vmReg hr 1 (by decide)) = (encodeVMInstr ins).2.1
+  r2 : c.data.regs (vmReg hr 2 (by decide)) = (encodeVMInstr ins).2.2.1
+  r3 : c.data.regs (vmReg hr 3 (by decide)) = (encodeVMInstr ins).2.2.2
+  r4 : c.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp
+  r5 : c.data.regs (vmReg hr 5 (by decide)) = vmBase + layout.frameBase
+  r14 : c.data.regs (vmReg hr 14 (by decide)) = st.pc
+  r15 : c.data.regs (vmReg hr 15 (by decide)) = 1
   advRegs : ∀ i : Fin r, 16 ≤ i.val → c.data.regs i = regs0 i
 
 private theorem fetchInv_after_dispatch (hr : 16 ≤ r) {vmBase : Nat} {layout : VMLayout}
     {prog : VMProg} {st : VMState} {ins : VMInstr} {regs0 : Fin r → Nat} {c : RAMCfg r}
     (h : FetchInv hr vmBase layout prog st ins regs0 c) (v pc' : Nat) :
     FetchInv hr vmBase layout prog st ins regs0
-      (goto (adv c (c.data.set (vmReg hr 6 (by omega)) v) c.touched) pc') where
+      (goto (adv c (c.data.set (vmReg hr 6 (by decide)) v) c.touched) pc') where
   rel := { h.rel with }
   r0 := by simpa [RAMData.set] using h.r0
   r1 := by simpa [RAMData.set] using h.r1
@@ -1292,7 +1308,7 @@ private theorem fetchInv_after_dispatch (hr : 16 ≤ r) {vmBase : Nat} {layout :
   r14 := by simpa [RAMData.set] using h.r14
   r15 := by simpa [RAMData.set] using h.r15
   advRegs := fun i hi => by
-    have hne : i ≠ vmReg hr 6 (by omega) := fun heq => by rw [heq] at hi; simp [vmReg] at hi
+    have hne : i ≠ vmReg hr 6 (by decide) := fun heq => by rw [heq] at hi; simp [vmReg] at hi
     simpa [RAMData.set, Function.update_of_ne hne] using h.advRegs i hi
 
 private theorem fetchBlock_exec (hr : 16 ≤ r) {w vmBase : Nat} {layout : VMLayout} {prog : VMProg}
@@ -1341,27 +1357,121 @@ private theorem fetchBlock_exec (hr : 16 ≤ r) {w vmBase : Nat} {layout : VMLay
       vmBase + layout.codeBase + fnStartOff prog st.curFn + 4 * st.pc + 2 := by omega
   have hCommC3 : vmBase + layout.codeBase + fnStartOff prog st.curFn + 4 * st.pc + 2 + 1 =
       vmBase + layout.codeBase + fnStartOff prog st.curFn + 4 * st.pc + 3 := by omega
-  have hCommFr : layout.frameBase + vmBase = vmBase + layout.frameBase := by omega
-  have hCommFP : st.fp + (layout.frameBase + vmBase) = vmBase + layout.frameBase + st.fp := by omega
-  simp only [fetchBlock, execStraight, detStep, Option.bind_some, RAMBinOp.eval,
-    adv_data, RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff,
-    ite_true, ite_false, hRel.curFn, hRel.pc, hRel.fp, hRel.fnTableSlot, hRel.codeSlot,
-    hRel.frameSlot, hCommFn, hFnTable, hCommC0, hCommC2, hCommC3,
-    hF1, hF4, hFv0, hFv1, hFv2, hFv10, hFv11, hFv13, hFvb, hFfn, hFfnI, hFcode,
-    hFfnStart, hF4pc, hFa0, hFa1, hFa2, hFa3, hFfr, hFfp]
-  refine ⟨_, rfl,
-    { rel := { hRel with }
-      r0 := by simp [adv_data, hCode.1]
-      r1 := by simp [adv_data, hCode.2.1]
-      r2 := by simp [adv_data, hCode.2.2.1]
-      r3 := by simp [adv_data, hCode.2.2.2]
-      r4 := by simp [adv_data, hCommFP]
-      r5 := by simp [adv_data, hCommFr]
-      r14 := by simp [adv_data]
-      r15 := by simp [adv_data]
-      advRegs := fun i hi => by
-        have hne : ∀ k (hk : k < 16), i ≠ vmReg hr k hk := fun k hk h => by rw [h] at hi; simp [vmReg] at hi; omega
-        simp [adv_data, Function.update_of_ne (hne _ _)] }⟩
+  have hCommFr : layout.frameBase + vmBase = vmBase + layout.frameBase := by clear * -; omega
+  have hCommFP : st.fp + (layout.frameBase + vmBase) = vmBase + layout.frameBase + st.fp := by clear * -; omega
+  let r0 := vmReg hr 0 (by decide);  let r1 := vmReg hr 1 (by decide)
+  let r2 := vmReg hr 2 (by decide);  let r3 := vmReg hr 3 (by decide)
+  let r4 := vmReg hr 4 (by decide);  let r5 := vmReg hr 5 (by decide)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide);  let r9 := vmReg hr 9 (by decide)
+  let r14 := vmReg hr 14 (by decide); let r15 := vmReg hr 15 (by decide)
+  have hneAdv : ∀ (i : Fin r), 16 ≤ i.val → ∀ k (hk : k < 16), i ≠ vmReg hr k hk :=
+    fun i hi k hk h => by rw [h] at hi; simp [vmReg] at hi; clear * - hi hk; omega
+  let chk1 : RAMProgram r :=
+    [ .const r15 1, .const r6 (vmBase + 0), .load r7 r6, .const r6 (vmBase + 10), .load r8 r6 ]
+  let chk2 : RAMProgram r :=
+    [ .const r9 vmBase, .bin .add r8 r8 r9, .bin .add r8 r8 r7, .load r7 r8,
+      .const r6 (vmBase + 11), .load r8 r6 ]
+  let chk3 : RAMProgram r :=
+    [ .bin .add r8 r8 r9, .bin .add r7 r8 r7, .const r6 (vmBase + 1), .load r14 r6,
+      .const r6 4, .bin .mul r8 r14 r6, .bin .add r7 r7 r8 ]
+  let chk4 : RAMProgram r :=
+    [ .load r0 r7, .bin .add r7 r7 r15, .load r1 r7, .bin .add r7 r7 r15,
+      .load r2 r7, .bin .add r7 r7 r15, .load r3 r7 ]
+  let chk5 : RAMProgram r :=
+    [ .const r6 (vmBase + 13), .load r5 r6, .bin .add r5 r5 r9,
+      .const r6 (vmBase + 2), .load r4 r6, .bin .add r4 r4 r5 ]
+  have hChk1 : ∃ c1, execStraight w chk1 c0 = some c1 ∧
+      c1.data.mem = c0.data.mem ∧ c1.queries = c0.queries ∧
+      c1.data.regs r15 = 1 ∧ c1.data.regs r7 = st.curFn ∧ c1.data.regs r8 = layout.fnTableBase ∧
+      (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = c0.data.regs i) := by
+    simp only [chk1, execStraight, detStep, Option.bind_some, adv_data, RAMData.set,
+      Function.update_apply, ite_true,
+      r6, r7, r8, r15, hF1, hFv0, hFv10, hRel.curFn, hRel.fnTableSlot]
+    exact ⟨_, rfl, rfl, rfl, by simp [adv_data], by simp [adv_data], by simp [adv_data], fun i hi => by
+      simp [adv_data, Function.update_of_ne (hneAdv i hi _ _)]⟩
+  obtain ⟨c1, hE1, hM1, hQ1, h1_15, h1_7, h1_8, hA1⟩ := hChk1
+  have hChk2 : ∃ c2, execStraight w chk2 c1 = some c2 ∧
+      c2.data.mem = c0.data.mem ∧ c2.queries = c0.queries ∧
+      c2.data.regs r15 = 1 ∧ c2.data.regs r9 = vmBase ∧
+      c2.data.regs r7 = fnStartOff prog st.curFn ∧ c2.data.regs r8 = layout.codeBase ∧
+      (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = c0.data.regs i) := by
+    simp only [r7, r8, r9, r15] at h1_7 h1_8 h1_15 ⊢
+    simp only [chk2, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data, RAMData.set,
+      Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
+      r6, r7, r8, r9, hM1, h1_7, h1_8, hFvb, hFfn, hCommFn, hFfnI, hFnTable, hFv11, hRel.codeSlot]
+    exact ⟨_, rfl, rfl, hQ1, by simp [adv_data, h1_15], by simp [adv_data], by simp [adv_data],
+      by simp [adv_data], fun i hi => by simp [adv_data, Function.update_of_ne (hneAdv i hi _ _), hA1 i hi]⟩
+  obtain ⟨c2, hE2, hM2, hQ2, h2_15, h2_9, h2_7, h2_8, hA2⟩ := hChk2
+  have hChk3 : ∃ c3, execStraight w chk3 c2 = some c3 ∧
+      c3.data.mem = c0.data.mem ∧ c3.queries = c0.queries ∧
+      c3.data.regs r15 = 1 ∧ c3.data.regs r9 = vmBase ∧ c3.data.regs r14 = st.pc ∧
+      c3.data.regs r7 = vmBase + layout.codeBase + fnStartOff prog st.curFn + 4 * st.pc ∧
+      (∀ i : Fin r, 16 ≤ i.val → c3.data.regs i = c0.data.regs i) := by
+    simp only [r7, r8, r9, r14, r15] at h2_7 h2_8 h2_9 h2_15 ⊢
+    simp only [chk3, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data, RAMData.set,
+      Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
+      r6, r7, r8, r9, r14, hM2, h2_7, h2_8, h2_9, hFcode, hFfnStart, hFv1, hRel.pc,
+      hF4, hF4pc, hCommC0, hFa0]
+    exact ⟨_, rfl, rfl, hQ2, by simp [adv_data, h2_15], by simp [adv_data, h2_9], by simp [adv_data],
+      by simp [adv_data], fun i hi => by simp [adv_data, Function.update_of_ne (hneAdv i hi _ _), hA2 i hi]⟩
+  obtain ⟨c3, hE3, hM3, hQ3, h3_15, h3_9, h3_14, h3_7, hA3⟩ := hChk3
+  have hChk4 : ∃ c4, execStraight w chk4 c3 = some c4 ∧
+      c4.data.mem = c0.data.mem ∧ c4.queries = c0.queries ∧
+      c4.data.regs r0 = (encodeVMInstr ins).1 ∧ c4.data.regs r1 = (encodeVMInstr ins).2.1 ∧
+      c4.data.regs r2 = (encodeVMInstr ins).2.2.1 ∧ c4.data.regs r3 = (encodeVMInstr ins).2.2.2 ∧
+      c4.data.regs r9 = vmBase ∧ c4.data.regs r14 = st.pc ∧ c4.data.regs r15 = 1 ∧
+      (∀ i : Fin r, 16 ≤ i.val → c4.data.regs i = c0.data.regs i) := by
+    simp only [r0, r1, r2, r3, r7, r9, r14, r15] at h3_7 h3_9 h3_14 h3_15 ⊢
+    simp only [chk4, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data, RAMData.set,
+      Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
+      r0, r1, r2, r3, r7, r15, hM3, h3_7, h3_15,
+      hFa1, hCommC2, hFa2, hCommC3, hFa3, hCode.1, hCode.2.1, hCode.2.2.1, hCode.2.2.2]
+    exact ⟨_, rfl, rfl, hQ3, by simp [adv_data], by simp [adv_data], by simp [adv_data],
+      by simp [adv_data], by simp [adv_data, h3_9], by simp [adv_data, h3_14], by simp [adv_data, h3_15],
+      fun i hi => by simp [adv_data, Function.update_of_ne (hneAdv i hi _ _), hA3 i hi]⟩
+  obtain ⟨c4, hE4, hM4, hQ4, h4_0, h4_1, h4_2, h4_3, h4_9, h4_14, h4_15, hA4⟩ := hChk4
+  have hChk5 : ∃ c5, execStraight w chk5 c4 = some c5 ∧
+      FetchInv hr vmBase layout prog st ins c0.data.regs c5 := by
+    simp only [r0, r1, r2, r3, r9, r14, r15] at h4_0 h4_1 h4_2 h4_3 h4_9 h4_14 h4_15
+    simp only [chk5, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data, RAMData.set,
+      Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
+      r4, r5, r6, r9, hM4, h4_9,
+      hFv13, hRel.frameSlot, hFfr, hFv2, hRel.fp, hFfp]
+    refine ⟨_, rfl,
+      { rel := {
+          curFn := hRel.curFn
+          pc := hRel.pc
+          fp := hRel.fp
+          hp := hRel.hp
+          advSite := hRel.advSite
+          qPtr := hRel.qPtr
+          qLen := hRel.qLen
+          outPtr := hRel.outPtr
+          outLen := hRel.outLen
+          csp := hRel.csp
+          fnTableSlot := hRel.fnTableSlot
+          codeSlot := hRel.codeSlot
+          callStackSlot := hRel.callStackSlot
+          frameSlot := hRel.frameSlot
+          progLoaded := hRel.progLoaded
+          stackLoaded := hRel.stackLoaded
+          dataMem := hRel.dataMem
+          bank0Mem := hRel.bank0Mem
+          queriesEq := by simp only [adv, hQ4]; exact hRel.queriesEq }
+        r0 := by simp [adv_data, h4_0]
+        r1 := by simp [adv_data, h4_1]
+        r2 := by simp [adv_data, h4_2]
+        r3 := by simp [adv_data, h4_3]
+        r4 := by simp [adv_data, hCommFP]
+        r5 := by simp [adv_data, hCommFr]
+        r14 := by simp [adv_data, h4_14]
+        r15 := by simp [adv_data, h4_15]
+        advRegs := fun i hi => by
+          simp [adv_data, Function.update_of_ne (hneAdv i hi _ _), hA4 i hi] }⟩
+  obtain ⟨c5, hE5, hInv5⟩ := hChk5
+  have hSplit : fetchBlock hr vmBase = chk1 ++ (chk2 ++ (chk3 ++ (chk4 ++ chk5))) := rfl
+  exact ⟨c5, hSplit ▸ execStraight_append hE1 (execStraight_append hE2 (execStraight_append hE3 (execStraight_append hE4 hE5))), hInv5⟩
 
 private theorem fetch_pc_add_one_fits {w vmBase : Nat} {layout : VMLayout} {prog : VMProg}
     {st : VMState} {ins : VMInstr} {maxAnsWords : Nat}
@@ -1398,12 +1508,12 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
     (hBlk : BlockAt p o (op2Dispatch hr vmBase (vmDonePC loopPC) o))
     (hSub : loopPC ≤ o ∧ o + 78 ≤ vmDonePC loopPC)
     (hRel : VMStateRel vmBase layout prog st c0)
-    (hr0 : c0.data.regs (vmReg hr 0 (by omega)) = ramBinOpToNat op)
-    (hr8 : c0.data.regs (vmReg hr 8 (by omega)) = st.reg a)
-    (hr9 : c0.data.regs (vmReg hr 9 (by omega)) = st.reg b)
-    (hr10 : c0.data.regs (vmReg hr 10 (by omega)) = vmBase + layout.frameBase + (st.fp + d))
-    (hr14 : c0.data.regs (vmReg hr 14 (by omega)) = st.pc)
-    (hr15 : c0.data.regs (vmReg hr 15 (by omega)) = 1)
+    (hr0 : c0.data.regs (vmReg hr 0 (by decide)) = ramBinOpToNat op)
+    (hr8 : c0.data.regs (vmReg hr 8 (by decide)) = st.reg a)
+    (hr9 : c0.data.regs (vmReg hr 9 (by decide)) = st.reg b)
+    (hr10 : c0.data.regs (vmReg hr 10 (by decide)) = vmBase + layout.frameBase + (st.fp + d))
+    (hr14 : c0.data.regs (vmReg hr 14 (by decide)) = st.pc)
+    (hr15 : c0.data.regs (vmReg hr 15 (by decide)) = 1)
     (hAdv : ∀ i : Fin r, 16 ≤ i.val → c0.data.regs i = regs0 i) :
     ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = o ∧ c = c0)
       (fun _ c' => c' = cEnd) 14 (fun _ => pure (some cEnd)) ∧
@@ -1412,17 +1522,17 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
         { st.setReg d (op.eval (st.reg a) (st.reg b)) with pc := st.pc + 1, steps := st.steps + 1 } cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
-  have hne06 : vmReg hr 0 (by omega) ≠ vmReg hr 6 (by omega) := by simp
+  have hne06 : vmReg hr 0 (by decide) ≠ vmReg hr 6 (by decide) := by simp
   have hFitMid : ∀ k, k < 16 → Fits w k := fun k hk => fits_small hw64 (by omega)
   have runLeaf : ∀ (oL : Nat) (cL : RAMCfg r),
       BlockAt p oL (op2Leaf hr vmBase (vmDonePC loopPC) op) →
       loopPC ≤ oL ∧ oL + 6 ≤ vmDonePC loopPC →
       VMStateRel vmBase layout prog st cL →
-      cL.data.regs (vmReg hr 8 (by omega)) = st.reg a →
-      cL.data.regs (vmReg hr 9 (by omega)) = st.reg b →
-      cL.data.regs (vmReg hr 10 (by omega)) = vmBase + layout.frameBase + (st.fp + d) →
-      cL.data.regs (vmReg hr 14 (by omega)) = st.pc →
-      cL.data.regs (vmReg hr 15 (by omega)) = 1 →
+      cL.data.regs (vmReg hr 8 (by decide)) = st.reg a →
+      cL.data.regs (vmReg hr 9 (by decide)) = st.reg b →
+      cL.data.regs (vmReg hr 10 (by decide)) = vmBase + layout.frameBase + (st.fp + d) →
+      cL.data.regs (vmReg hr 14 (by decide)) = st.pc →
+      cL.data.regs (vmReg hr 15 (by decide)) = 1 →
       (∀ i : Fin r, 16 ≤ i.val → cL.data.regs i = regs0 i) →
       ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oL ∧ c = cL)
         (fun _ c' => c' = cEnd) 6 (fun _ => pure (some cEnd)) ∧
@@ -1431,8 +1541,8 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
           { st.setReg d (op.eval (st.reg a) (st.reg b)) with pc := st.pc + 1, steps := st.steps + 1 } cEnd ∧
         (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
     intro oL cL hBL hSL hRelL h8 h9 h10 h14 h15 hAdvL
-    let blk := [.bin op (vmReg hr 11 (by omega)) (vmReg hr 8 (by omega)) (vmReg hr 9 (by omega)),
-                .store (vmReg hr 10 (by omega)) (vmReg hr 11 (by omega))] ++ incPCBlock hr vmBase
+    let blk := [.bin op (vmReg hr 11 (by decide)) (vmReg hr 8 (by decide)) (vmReg hr 9 (by decide)),
+                .store (vmReg hr 10 (by decide)) (vmReg hr 11 (by decide))] ++ incPCBlock hr vmBase
     have hExec : ∃ c1, execStraight w blk cL = some c1 ∧
         c1.data.mem = Function.update (Function.update cL.data.mem (vmBase + layout.frameBase + (st.fp + d))
           (op.eval (st.reg a) (st.reg b))) (vmBase + 1) (st.pc + 1) ∧ c1.queries = st.queries ∧
@@ -1443,9 +1553,9 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
         hFitRes, show RAMBinOp.eval .add st.pc 1 = st.pc + 1 from rfl, hPC1, hFv1]
       refine ⟨_, rfl, by simp [adv_data], hRelL.queriesEq, ?_⟩
       intro i hi
-      have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-      have hne11 : i ≠ vmReg hr 11 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-      have hne14 : i ≠ vmReg hr 14 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne11 : i ≠ vmReg hr 11 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne14 : i ≠ vmReg hr 14 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
       simpa [Function.update_of_ne hne6, Function.update_of_ne hne11,
         Function.update_of_ne hne14] using hAdvL i hi
     obtain ⟨c1, hE, hM, hQ, hR⟩ := hExec
@@ -1458,15 +1568,15 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
     exact { hRel' with }
   -- Helper preserving `r0, r8, r9, r10, r14, r15, advRegs, rel` across a dispatch step on `r6`
   let stepR6 (c : RAMCfg r) (v pc' : Nat) : RAMCfg r :=
-    goto (adv c (c.data.set (vmReg hr 6 (by omega)) v) c.touched) pc'
+    goto (adv c (c.data.set (vmReg hr 6 (by decide)) v) c.touched) pc'
   let Inv2 (c : RAMCfg r) : Prop :=
     VMStateRel vmBase layout prog st c ∧
-    c.data.regs (vmReg hr 0 (by omega)) = ramBinOpToNat op ∧
-    c.data.regs (vmReg hr 8 (by omega)) = st.reg a ∧
-    c.data.regs (vmReg hr 9 (by omega)) = st.reg b ∧
-    c.data.regs (vmReg hr 10 (by omega)) = vmBase + layout.frameBase + (st.fp + d) ∧
-    c.data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-    c.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+    c.data.regs (vmReg hr 0 (by decide)) = ramBinOpToNat op ∧
+    c.data.regs (vmReg hr 8 (by decide)) = st.reg a ∧
+    c.data.regs (vmReg hr 9 (by decide)) = st.reg b ∧
+    c.data.regs (vmReg hr 10 (by decide)) = vmBase + layout.frameBase + (st.fp + d) ∧
+    c.data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+    c.data.regs (vmReg hr 15 (by decide)) = 1 ∧
     (∀ i : Fin r, 16 ≤ i.val → c.data.regs i = regs0 i)
   have hInvStep : ∀ {c} (v pc' : Nat), Inv2 c → Inv2 (stepR6 c v pc') := by
     rintro c v pc' ⟨hR, h0, h8, h9, h10, h14, h15, hA⟩
@@ -1474,7 +1584,7 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
       by simpa [stepR6, RAMData.set] using h8, by simpa [stepR6, RAMData.set] using h9,
       by simpa [stepR6, RAMData.set] using h10, by simpa [stepR6, RAMData.set] using h14,
       by simpa [stepR6, RAMData.set] using h15, fun i hi => by
-        have hne : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [stepR6, RAMData.set, Function.update_of_ne hne] using hA i hi⟩
   let GoalAt (o' t' : Nat) (c : RAMCfg r) : Prop :=
     ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c' => c'.pc = o' ∧ c' = c)
@@ -1484,7 +1594,7 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
         { st.setReg d (op.eval (st.reg a) (st.reg b)) with pc := st.pc + 1, steps := st.steps + 1 } cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i)
   have goLt : ∀ {o' mid t'} {gB lB : Nat → RAMProgram r} {c},
-      BlockAt p o' (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) mid o' gB lB) →
+      BlockAt p o' (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) mid o' gB lB) →
       mid < 16 → loopPC ≤ o' ∧ o' + 2 ≤ vmDonePC loopPC → Inv2 c → ramBinOpToNat op < mid →
       (Inv2 (stepR6 c mid (o' + 2 + (gB (o' + 2)).length)) →
         GoalAt (o' + 2 + (gB (o' + 2)).length) t' (stepR6 c mid (o' + 2 + (gB (o' + 2)).length))) →
@@ -1493,7 +1603,7 @@ private theorem op2Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RA
     obtain ⟨cE, hS, hpc, hR, hA⟩ := hK (hInvStep mid _ hI)
     exact ⟨cE, dispatchNode_lt hB hne06 (hFitMid mid hm) hs c (by rw [hI.2.1]; exact hlt) hS, hpc, hR, hA⟩
   have goGe : ∀ {o' mid t'} {gB lB : Nat → RAMProgram r} {c},
-      BlockAt p o' (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) mid o' gB lB) →
+      BlockAt p o' (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) mid o' gB lB) →
       mid < 16 → loopPC ≤ o' ∧ o' + 2 ≤ vmDonePC loopPC → Inv2 c → mid ≤ ramBinOpToNat op →
       (Inv2 (stepR6 c mid (o' + 2)) → GoalAt (o' + 2) t' (stepR6 c mid (o' + 2))) →
       GoalAt o' (t' + 2) c := by
@@ -1610,9 +1720,9 @@ private theorem opBranch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMa
     {p : RAMProgram r} {o : Nat} {layout : VMLayout} {prog : VMProg}
     {st : VMState} {ins : VMInstr} {a b tgt : Nat} (regs0 : Fin r → Nat) (c0 : RAMCfg r)
     (cnd : Fin r → Fin r → RAMCond r) (condBool : Bool)
-    (hCndEq : ∀ c, c.data.regs (vmReg hr 7 (by omega)) = st.reg a →
-      c.data.regs (vmReg hr 8 (by omega)) = st.reg b →
-      condHolds c (cnd (vmReg hr 7 (by omega)) (vmReg hr 8 (by omega))) = condBool)
+    (hCndEq : ∀ c, c.data.regs (vmReg hr 7 (by decide)) = st.reg a →
+      c.data.regs (vmReg hr 8 (by decide)) = st.reg b →
+      condHolds c (cnd (vmReg hr 7 (by decide)) (vmReg hr 8 (by decide))) = condBool)
     (hWF : layout.WellFormed prog)
     (hFitA : Fits w (vmBase + layout.frameBase + st.fp + a))
     (hFitB : Fits w (vmBase + layout.frameBase + st.fp + b))
@@ -1629,9 +1739,9 @@ private theorem opBranch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMa
         { st with pc := if condBool then tgt else st.pc + 1, steps := st.steps + 1 } cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
-  let r1 := vmReg hr 1 (by omega); let r2 := vmReg hr 2 (by omega)
-  let r3 := vmReg hr 3 (by omega); let r4 := vmReg hr 4 (by omega)
-  let r6 := vmReg hr 6 (by omega); let r7 := vmReg hr 7 (by omega); let r8 := vmReg hr 8 (by omega)
+  let r1 := vmReg hr 1 (by decide); let r2 := vmReg hr 2 (by decide)
+  let r3 := vmReg hr 3 (by decide); let r4 := vmReg hr 4 (by decide)
+  let r6 := vmReg hr 6 (by decide); let r7 := vmReg hr 7 (by decide); let r8 := vmReg hr 8 (by decide)
   let pre : RAMProgram r := [.bin .add r6 r4 r1, .load r7 r6, .bin .add r6 r4 r2, .load r8 r6]
   have hBlkPre : BlockAt p o pre := by
     intro i hi; have := hBlk.get (i := i) (by simp [opBranchProg, incPCBlock, pre] at hi ⊢; omega)
@@ -1655,7 +1765,7 @@ private theorem opBranch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMa
   have hPreExec : ∃ c1, execStraight w pre c0 = some c1 ∧
       c1.data.mem = c0.data.mem ∧ c1.queries = st.queries ∧
       c1.data.regs r3 = tgt ∧ c1.data.regs r7 = st.reg a ∧ c1.data.regs r8 = st.reg b ∧
-      c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data, RAMData.set,
       Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -1729,6 +1839,121 @@ private theorem opBranch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMa
       have hRel' := vmStateRel_update_pc (pc' := st.pc + 1) hWF hInv.rel hMF hQF
       exact { hRel' with }
 
+private theorem op14_vmStateRel_copyData {r : Nat} {vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    {st : VMState} {d s l : Nat} {c0 cEnd : RAMCfg r} {srcPhys : Nat} {srcArr : Nat → Nat}
+    (hWF : layout.WellFormed prog)
+    (hStack : 3 * st.callStack.length ≤ layout.frameBase - layout.callStackBase)
+    (hRel : VMStateRel vmBase layout prog st c0)
+    (hSrc : ∀ k, k < st.reg l → c0.data.mem (srcPhys + k) = srcArr (st.reg s + k))
+    (hMem : cEnd.data.mem = Function.update
+      (memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + st.reg d) srcPhys (st.reg l))
+      (vmBase + 1) (st.pc + 1))
+    (hQ : cEnd.queries = st.queries) :
+    VMStateRel vmBase layout prog
+      { st with
+        pc := st.pc + 1
+        mem := memCopyRange st.mem srcArr (st.reg d) (st.reg s) (st.reg l)
+        steps := st.steps + 1
+        bulkWords := st.bulkWords + st.reg l } cEnd := by
+  have h1 := hWF.fnTable_ge; have h2w := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+  have hBelow : ∀ a, a < vmBase + layout.frameBase →
+      memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + st.reg d) srcPhys (st.reg l) a =
+      c0.data.mem a := by
+    intro a ha; unfold memCopyRange; split_ifs with h <;> [omega; rfl]
+  have hNe : ∀ k, k < 14 → k ≠ 1 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
+    intro k hk hne
+    rw [hMem, Function.update_of_ne (add_ne_add_of_ne hne), hBelow _ (by clear * - hk h1 h2w h3 h4; omega)]
+  refine
+    { curFn := by rw [hNe 0 (by decide) (by decide), hRel.curFn]
+      pc := by rw [hMem, Function.update_self]
+      fp := by rw [hNe 2 (by decide) (by decide), hRel.fp]
+      hp := by rw [hNe 3 (by decide) (by decide), hRel.hp]
+      advSite := by rw [hNe 4 (by decide) (by decide), hRel.advSite]
+      qPtr := by rw [hNe 5 (by decide) (by decide), hRel.qPtr]
+      qLen := by rw [hNe 6 (by decide) (by decide), hRel.qLen]
+      outPtr := by rw [hNe 7 (by decide) (by decide), hRel.outPtr]
+      outLen := by rw [hNe 8 (by decide) (by decide), hRel.outLen]
+      csp := by rw [hNe 9 (by decide) (by decide), hRel.csp]
+      fnTableSlot := by rw [hNe 10 (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hNe 11 (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hNe 12 (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hNe 13 (by decide) (by decide), hRel.frameSlot]
+      progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
+        rw [hMem, Function.update_of_ne (by clear * - ha1 h1; omega), hBelow _ (by clear * - ha2 h4; omega)]
+      stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
+        dsimp only at ha2
+        rw [hMem, Function.update_of_ne (by clear * - ha1 h1 h2w h3; omega),
+          hBelow _ (by clear * - ha2 hStack h4; omega)]
+      dataMem := fun a => by
+        rw [hMem, Function.update_of_ne (by clear * - h1 h2w h3 h4; omega)]
+        unfold memCopyRange
+        by_cases ha : st.reg d ≤ a ∧ a < st.reg d + st.reg l
+        · have ha' : vmBase + layout.frameBase + st.reg d ≤ vmBase + layout.frameBase + a ∧
+              vmBase + layout.frameBase + a < vmBase + layout.frameBase + st.reg d + st.reg l := by clear * - ha; omega
+          simp only [ha, ha']
+          have hsub : vmBase + layout.frameBase + a - (vmBase + layout.frameBase + st.reg d) =
+              a - st.reg d := by clear * - ha; omega
+          rw [hsub]
+          exact hSrc (a - st.reg d) (by clear * - ha; omega)
+        · have ha' : ¬ (vmBase + layout.frameBase + st.reg d ≤ vmBase + layout.frameBase + a ∧
+              vmBase + layout.frameBase + a < vmBase + layout.frameBase + st.reg d + st.reg l) := by clear * - ha; omega
+          simp only [ha, ha', ite_false, hRel.dataMem]
+      bank0Mem := fun a ha => by
+        rw [hMem, Function.update_of_ne (by clear * - ha; omega), hBelow _ (by clear * - ha; omega), hRel.bank0Mem a ha]
+      queriesEq := hQ }
+
+private theorem op14_vmStateRel_copyToB0 {r : Nat} {vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    {st : VMState} {d s l : Nat} {c0 cEnd : RAMCfg r}
+    (hWF : layout.WellFormed prog)
+    (hRel : VMStateRel vmBase layout prog st c0)
+    (hDstB0 : st.reg d + st.reg l ≤ vmBase)
+    (hMem : cEnd.data.mem = Function.update
+      (memCopyRange c0.data.mem c0.data.mem (st.reg d) (vmBase + layout.frameBase + st.reg s) (st.reg l))
+      (vmBase + 1) (st.pc + 1))
+    (hQ : cEnd.queries = st.queries) :
+    VMStateRel vmBase layout prog
+      { st with
+        pc := st.pc + 1
+        bank0 := memCopyRange st.bank0 st.mem (st.reg d) (st.reg s) (st.reg l)
+        steps := st.steps + 1
+        bulkWords := st.bulkWords + st.reg l } cEnd := by
+  have h1 := hWF.fnTable_ge; have h2w := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+  have hGe : ∀ a, vmBase ≤ a →
+      memCopyRange c0.data.mem c0.data.mem (st.reg d) (vmBase + layout.frameBase + st.reg s) (st.reg l) a =
+      c0.data.mem a := by
+    intro a ha; unfold memCopyRange; split_ifs with h <;> [(clear * - ha hDstB0 h; omega); rfl]
+  have hNe : ∀ k, k < 14 → k ≠ 1 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
+    intro k _ hne; rw [hMem, Function.update_of_ne (add_ne_add_of_ne hne), hGe _ (Nat.le_add_right _ _)]
+  refine
+    { curFn := by rw [hNe 0 (by decide) (by decide), hRel.curFn]
+      pc := by rw [hMem, Function.update_self]
+      fp := by rw [hNe 2 (by decide) (by decide), hRel.fp]
+      hp := by rw [hNe 3 (by decide) (by decide), hRel.hp]
+      advSite := by rw [hNe 4 (by decide) (by decide), hRel.advSite]
+      qPtr := by rw [hNe 5 (by decide) (by decide), hRel.qPtr]
+      qLen := by rw [hNe 6 (by decide) (by decide), hRel.qLen]
+      outPtr := by rw [hNe 7 (by decide) (by decide), hRel.outPtr]
+      outLen := by rw [hNe 8 (by decide) (by decide), hRel.outLen]
+      csp := by rw [hNe 9 (by decide) (by decide), hRel.csp]
+      fnTableSlot := by rw [hNe 10 (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hNe 11 (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hNe 12 (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hNe 13 (by decide) (by decide), hRel.frameSlot]
+      progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 _ => by
+        rw [hMem, Function.update_of_ne (by clear * - ha1 h1; omega), hGe _ (by clear * - ha1; omega)]
+      stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 _ => by
+        rw [hMem, Function.update_of_ne (by clear * - ha1 h1 h2w h3; omega), hGe _ (by clear * - ha1; omega)]
+      dataMem := fun a => by
+        rw [hMem, Function.update_of_ne (by clear * - h1 h2w h3 h4; omega), hGe _ (by clear * -; omega), hRel.dataMem]
+      bank0Mem := fun a ha => by
+        dsimp only
+        rw [hMem, Function.update_of_ne (by clear * - ha; omega)]
+        unfold memCopyRange
+        split_ifs with h
+        · rw [Nat.add_assoc, hRel.dataMem]
+        · exact hRel.bank0Mem a ha
+      queriesEq := hQ }
+
 private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
     {p : RAMProgram r} {o : Nat} {layout : VMLayout} {prog : VMProg}
     {st : VMState} (op : VMBulkOp) (d s l : Nat) (regs0 : Fin r → Nat) (c0 : RAMCfg r)
@@ -1740,15 +1965,15 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
     (hBlk : BlockAt p o (op14Dispatch hr vmBase (vmDonePC loopPC) o))
     (hSub : loopPC ≤ o ∧ o + 107 ≤ vmDonePC loopPC)
     (hRel : VMStateRel vmBase layout prog st c0)
-    (hr0 : c0.data.regs (vmReg hr 0 (by omega)) = op.toNat)
-    (hr1 : c0.data.regs (vmReg hr 1 (by omega)) = d)
-    (hr4 : c0.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp)
-    (hr5 : c0.data.regs (vmReg hr 5 (by omega)) = vmBase + layout.frameBase)
-    (hr6 : c0.data.regs (vmReg hr 6 (by omega)) = st.reg d)
-    (hr7 : c0.data.regs (vmReg hr 7 (by omega)) = st.reg s)
-    (hr8 : c0.data.regs (vmReg hr 8 (by omega)) = st.reg l)
-    (hr14 : c0.data.regs (vmReg hr 14 (by omega)) = st.pc)
-    (hr15 : c0.data.regs (vmReg hr 15 (by omega)) = 1)
+    (hr0 : c0.data.regs (vmReg hr 0 (by decide)) = op.toNat)
+    (hr1 : c0.data.regs (vmReg hr 1 (by decide)) = d)
+    (hr4 : c0.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp)
+    (hr5 : c0.data.regs (vmReg hr 5 (by decide)) = vmBase + layout.frameBase)
+    (hr6 : c0.data.regs (vmReg hr 6 (by decide)) = st.reg d)
+    (hr7 : c0.data.regs (vmReg hr 7 (by decide)) = st.reg s)
+    (hr8 : c0.data.regs (vmReg hr 8 (by decide)) = st.reg l)
+    (hr14 : c0.data.regs (vmReg hr 14 (by decide)) = st.pc)
+    (hr15 : c0.data.regs (vmReg hr 15 (by decide)) = 1)
     (hAdv : ∀ i : Fin r, 16 ≤ i.val → c0.data.regs i = regs0 i) :
     ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = o ∧ c = c0)
       (fun _ c' => c' = cEnd) (12 * st.reg l + 25) (fun _ => pure (some cEnd)) ∧
@@ -1756,34 +1981,34 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       VMStateRel vmBase layout prog (vmBulkState op d s l st) cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
-  have hne09 : vmReg hr 0 (by omega) ≠ vmReg hr 9 (by omega) := by simp
+  have hne09 : vmReg hr 0 (by decide) ≠ vmReg hr 9 (by decide) := by simp
   have hFitMid : ∀ k, k < 16 → Fits w k := fun k hk => fits_small hw64 (by omega)
   have h2 : 2 ≤ w := by omega
   rcases hBulkSafe with ⟨hFitD, _, _, hOpSafe⟩
   let stepR9 (c : RAMCfg r) (v pc' : Nat) : RAMCfg r :=
-    goto (adv c (c.data.set (vmReg hr 9 (by omega)) v) c.touched) pc'
+    goto (adv c (c.data.set (vmReg hr 9 (by decide)) v) c.touched) pc'
   have stepInv : ∀ c v pc',
       VMStateRel vmBase layout prog st c →
-      c.data.regs (vmReg hr 0 (by omega)) = op.toNat →
-      c.data.regs (vmReg hr 1 (by omega)) = d →
-      c.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp →
-      c.data.regs (vmReg hr 5 (by omega)) = vmBase + layout.frameBase →
-      c.data.regs (vmReg hr 6 (by omega)) = st.reg d →
-      c.data.regs (vmReg hr 7 (by omega)) = st.reg s →
-      c.data.regs (vmReg hr 8 (by omega)) = st.reg l →
-      c.data.regs (vmReg hr 14 (by omega)) = st.pc →
-      c.data.regs (vmReg hr 15 (by omega)) = 1 →
+      c.data.regs (vmReg hr 0 (by decide)) = op.toNat →
+      c.data.regs (vmReg hr 1 (by decide)) = d →
+      c.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp →
+      c.data.regs (vmReg hr 5 (by decide)) = vmBase + layout.frameBase →
+      c.data.regs (vmReg hr 6 (by decide)) = st.reg d →
+      c.data.regs (vmReg hr 7 (by decide)) = st.reg s →
+      c.data.regs (vmReg hr 8 (by decide)) = st.reg l →
+      c.data.regs (vmReg hr 14 (by decide)) = st.pc →
+      c.data.regs (vmReg hr 15 (by decide)) = 1 →
       (∀ i : Fin r, 16 ≤ i.val → c.data.regs i = regs0 i) →
       VMStateRel vmBase layout prog st (stepR9 c v pc') ∧
-      (stepR9 c v pc').data.regs (vmReg hr 0 (by omega)) = op.toNat ∧
-      (stepR9 c v pc').data.regs (vmReg hr 1 (by omega)) = d ∧
-      (stepR9 c v pc').data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp ∧
-      (stepR9 c v pc').data.regs (vmReg hr 5 (by omega)) = vmBase + layout.frameBase ∧
-      (stepR9 c v pc').data.regs (vmReg hr 6 (by omega)) = st.reg d ∧
-      (stepR9 c v pc').data.regs (vmReg hr 7 (by omega)) = st.reg s ∧
-      (stepR9 c v pc').data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-      (stepR9 c v pc').data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-      (stepR9 c v pc').data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      (stepR9 c v pc').data.regs (vmReg hr 0 (by decide)) = op.toNat ∧
+      (stepR9 c v pc').data.regs (vmReg hr 1 (by decide)) = d ∧
+      (stepR9 c v pc').data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp ∧
+      (stepR9 c v pc').data.regs (vmReg hr 5 (by decide)) = vmBase + layout.frameBase ∧
+      (stepR9 c v pc').data.regs (vmReg hr 6 (by decide)) = st.reg d ∧
+      (stepR9 c v pc').data.regs (vmReg hr 7 (by decide)) = st.reg s ∧
+      (stepR9 c v pc').data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+      (stepR9 c v pc').data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+      (stepR9 c v pc').data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → (stepR9 c v pc').data.regs i = regs0 i) := by
     intro c v pc' hR h0 h1 h4 h5 h6 h7 h8 h14 h15 hA
     refine ⟨{ hR with }, by simpa [stepR9, RAMData.set] using h0,
@@ -1792,14 +2017,14 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       by simpa [stepR9, RAMData.set] using h7, by simpa [stepR9, RAMData.set] using h8,
       by simpa [stepR9, RAMData.set] using h14, by simpa [stepR9, RAMData.set] using h15,
       fun i hi => by
-        have hne : i ≠ vmReg hr 9 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne : i ≠ vmReg hr 9 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [stepR9, RAMData.set, Function.update_of_ne hne] using hA i hi⟩
   -- Shared helper for post-loop `incPCBlock ++ [.jump donePC]`
   have runIncJump : ∀ (oJ : Nat) (cJ : RAMCfg r),
       BlockAt p oJ (incPCBlock hr vmBase ++ [.jump (vmDonePC loopPC)]) →
       loopPC ≤ oJ ∧ oJ + 4 ≤ vmDonePC loopPC →
-      cJ.data.regs (vmReg hr 14 (by omega)) = st.pc →
-      cJ.data.regs (vmReg hr 15 (by omega)) = 1 →
+      cJ.data.regs (vmReg hr 14 (by decide)) = st.pc →
+      cJ.data.regs (vmReg hr 15 (by decide)) = 1 →
       (∀ i : Fin r, 16 ≤ i.val → cJ.data.regs i = regs0 i) →
       ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oJ ∧ c = cJ)
         (fun _ c' => c' = cEnd) 4 (fun _ => pure (some cEnd)) ∧
@@ -1808,8 +2033,8 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
         cEnd.queries = cJ.queries ∧
         (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
     intro oJ cJ hBJ hSJ h14 h15 hAJ
-    let s1 := adv cJ (cJ.data.set (vmReg hr 14 (by omega)) (st.pc + 1)) cJ.touched
-    let s2 := adv s1 (s1.data.set (vmReg hr 6 (by omega)) (vmBase + 1)) s1.touched
+    let s1 := adv cJ (cJ.data.set (vmReg hr 14 (by decide)) (st.pc + 1)) cJ.touched
+    let s2 := adv s1 (s1.data.set (vmReg hr 6 (by decide)) (vmBase + 1)) s1.touched
     let c1 := adv s2 ⟨s2.data.regs, Function.update s2.data.mem (vmBase + 1) (st.pc + 1)⟩
       (insert (vmBase + 1) s2.touched)
     have hEx : execStraight w (incPCBlock hr vmBase) cJ = some c1 := by
@@ -1820,8 +2045,8 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
     have hQ : c1.queries = cJ.queries := rfl
     have hR : ∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i := by
       intro i hi
-      have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-      have hne14 : i ≠ vmReg hr 14 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne14 : i ≠ vmReg hr 14 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
       simpa [c1, s2, s1, RAMData.set, Function.update_of_ne hne6, Function.update_of_ne hne14] using hAJ i hi
     exact ⟨goto c1 (vmDonePC loopPC),
       execStraightJump_spec (W := W) (M := M) (incPCBlock hr vmBase) hBJ
@@ -1829,15 +2054,15 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
   have h1 := hWF.fnTable_ge; have h2w := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
   -- Shared helper for `memEq`/`memLt` suffix: `[.bin .add r6 r4 r1, .store r6 r9] ++ incPCBlock ++ [.jump donePC]`
   have runStoreIncJump : ∀ (oJ : Nat) (cJ : RAMCfg r) (v : Nat),
-      BlockAt p oJ (([.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-        .store (vmReg hr 6 (by omega)) (vmReg hr 9 (by omega))] ++ incPCBlock hr vmBase) ++
+      BlockAt p oJ (([.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+        .store (vmReg hr 6 (by decide)) (vmReg hr 9 (by decide))] ++ incPCBlock hr vmBase) ++
         [.jump (vmDonePC loopPC)]) →
       loopPC ≤ oJ ∧ oJ + 6 ≤ vmDonePC loopPC →
-      cJ.data.regs (vmReg hr 1 (by omega)) = d →
-      cJ.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp →
-      cJ.data.regs (vmReg hr 9 (by omega)) = v →
-      cJ.data.regs (vmReg hr 14 (by omega)) = st.pc →
-      cJ.data.regs (vmReg hr 15 (by omega)) = 1 →
+      cJ.data.regs (vmReg hr 1 (by decide)) = d →
+      cJ.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp →
+      cJ.data.regs (vmReg hr 9 (by decide)) = v →
+      cJ.data.regs (vmReg hr 14 (by decide)) = st.pc →
+      cJ.data.regs (vmReg hr 15 (by decide)) = 1 →
       (∀ i : Fin r, 16 ≤ i.val → cJ.data.regs i = regs0 i) →
       ∃ cEnd, CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oJ ∧ c = cJ)
         (fun _ c' => c' = cEnd) 6 (fun _ => pure (some cEnd)) ∧
@@ -1849,13 +2074,13 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
         (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
     intro oJ cJ v hBJ hSJ h1r h4r h9r h14r h15r hAJ
     let blk : RAMProgram r :=
-      [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-       .store (vmReg hr 6 (by omega)) (vmReg hr 9 (by omega))] ++ incPCBlock hr vmBase
-    let s0 := adv cJ (cJ.data.set (vmReg hr 6 (by omega)) (vmBase + layout.frameBase + st.fp + d)) cJ.touched
+      [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+       .store (vmReg hr 6 (by decide)) (vmReg hr 9 (by decide))] ++ incPCBlock hr vmBase
+    let s0 := adv cJ (cJ.data.set (vmReg hr 6 (by decide)) (vmBase + layout.frameBase + st.fp + d)) cJ.touched
     let s1 := adv s0 ⟨s0.data.regs, Function.update s0.data.mem (vmBase + layout.frameBase + st.fp + d) v⟩
       (insert (vmBase + layout.frameBase + st.fp + d) s0.touched)
-    let s2 := adv s1 (s1.data.set (vmReg hr 14 (by omega)) (st.pc + 1)) s1.touched
-    let s3 := adv s2 (s2.data.set (vmReg hr 6 (by omega)) (vmBase + 1)) s2.touched
+    let s2 := adv s1 (s1.data.set (vmReg hr 14 (by decide)) (st.pc + 1)) s1.touched
+    let s3 := adv s2 (s2.data.set (vmReg hr 6 (by decide)) (vmBase + 1)) s2.touched
     let c1 := adv s3 ⟨s3.data.regs, Function.update s3.data.mem (vmBase + 1) (st.pc + 1)⟩
       (insert (vmBase + 1) s3.touched)
     have hEx : execStraight w blk cJ = some c1 := by
@@ -1870,120 +2095,42 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
     have hQ : c1.queries = cJ.queries := rfl
     have hR : ∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i := by
       intro i hi
-      have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-      have hne14 : i ≠ vmReg hr 14 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+      have hne14 : i ≠ vmReg hr 14 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
       simpa [c1, s3, s2, s1, s0, RAMData.set, Function.update_of_ne hne6, Function.update_of_ne hne14] using hAJ i hi
     exact ⟨goto c1 (vmDonePC loopPC),
       execStraightJump_spec (W := W) (M := M) blk hBJ
         ⟨hSJ.1, by simp [blk, incPCBlock]; omega⟩ hDoneOut cJ c1 hEx, rfl, hM, hQ, hR⟩
   -- Shared `VMStateRel` proof for `memcpy` / `copyFromBank0` (writes inside VM data region)
   have hRelCopyData : ∀ {cM cEnd : RAMCfg r} {srcPhys : Nat} {srcArr : Nat → Nat}
-      (hSrc : ∀ k, k < st.reg l → c0.data.mem (srcPhys + k) = srcArr (st.reg s + k))
-      (hMem : cEnd.data.mem = Function.update
+      (_hSrc : ∀ k, k < st.reg l → c0.data.mem (srcPhys + k) = srcArr (st.reg s + k))
+      (_hMem : cEnd.data.mem = Function.update
         (memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + st.reg d) srcPhys (st.reg l))
         (vmBase + 1) (st.pc + 1))
-      (hQ : cEnd.queries = st.queries),
+      (_hQ : cEnd.queries = st.queries),
       VMStateRel vmBase layout prog
         { st with
           pc := st.pc + 1
           mem := memCopyRange st.mem srcArr (st.reg d) (st.reg s) (st.reg l)
           steps := st.steps + 1
-          bulkWords := st.bulkWords + st.reg l } cEnd := by
-    intro cM cEnd srcPhys srcArr hSrc hMem hQ
-    have hBelow : ∀ a, a < vmBase + layout.frameBase →
-        memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + st.reg d) srcPhys (st.reg l) a =
-        c0.data.mem a := by
-      intro a ha; unfold memCopyRange; split_ifs with h <;> [omega; rfl]
-    have hNe : ∀ k, k < 14 → k ≠ 1 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
-      intro k hk hne; rw [hMem, Function.update_of_ne (by omega), hBelow _ (by omega)]
-    refine
-      { curFn := by rw [hNe 0 (by omega) (by omega), hRel.curFn]
-        pc := by rw [hMem, Function.update_self]
-        fp := by rw [hNe 2 (by omega) (by omega), hRel.fp]
-        hp := by rw [hNe 3 (by omega) (by omega), hRel.hp]
-        advSite := by rw [hNe 4 (by omega) (by omega), hRel.advSite]
-        qPtr := by rw [hNe 5 (by omega) (by omega), hRel.qPtr]
-        qLen := by rw [hNe 6 (by omega) (by omega), hRel.qLen]
-        outPtr := by rw [hNe 7 (by omega) (by omega), hRel.outPtr]
-        outLen := by rw [hNe 8 (by omega) (by omega), hRel.outLen]
-        csp := by rw [hNe 9 (by omega) (by omega), hRel.csp]
-        fnTableSlot := by rw [hNe 10 (by omega) (by omega), hRel.fnTableSlot]
-        codeSlot := by rw [hNe 11 (by omega) (by omega), hRel.codeSlot]
-        callStackSlot := by rw [hNe 12 (by omega) (by omega), hRel.callStackSlot]
-        frameSlot := by rw [hNe 13 (by omega) (by omega), hRel.frameSlot]
-        progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
-          rw [hMem, Function.update_of_ne (by omega), hBelow _ (by omega)]
-        stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
-          dsimp only at ha2
-          rw [hMem, Function.update_of_ne (by omega), hBelow _ (by omega)]
-        dataMem := fun a => by
-          rw [hMem, Function.update_of_ne (by omega)]
-          unfold memCopyRange
-          by_cases ha : st.reg d ≤ a ∧ a < st.reg d + st.reg l
-          · have ha' : vmBase + layout.frameBase + st.reg d ≤ vmBase + layout.frameBase + a ∧
-                vmBase + layout.frameBase + a < vmBase + layout.frameBase + st.reg d + st.reg l := by omega
-            simp only [ha, ha']
-            have hsub : vmBase + layout.frameBase + a - (vmBase + layout.frameBase + st.reg d) =
-                a - st.reg d := by omega
-            rw [hsub]
-            exact hSrc (a - st.reg d) (by omega)
-          · have ha' : ¬ (vmBase + layout.frameBase + st.reg d ≤ vmBase + layout.frameBase + a ∧
-                vmBase + layout.frameBase + a < vmBase + layout.frameBase + st.reg d + st.reg l) := by omega
-            simp only [ha, ha', ite_false, hRel.dataMem]
-        bank0Mem := fun a ha => by
-          rw [hMem, Function.update_of_ne (by omega), hBelow _ (by omega), hRel.bank0Mem a ha]
-        queriesEq := hQ }
+          bulkWords := st.bulkWords + st.reg l } cEnd :=
+    fun {_ _ _ _} hSrc hMem hQ => op14_vmStateRel_copyData hWF hStack hRel hSrc hMem hQ
   -- Shared `VMStateRel` proof for `copyToBank0` (writes strictly inside `< vmBase`)
   have hRelCopyToB0 : ∀ {cEnd : RAMCfg r}
-      (hDstB0 : st.reg d + st.reg l ≤ vmBase)
-      (hMem : cEnd.data.mem = Function.update
+      (_hDstB0 : st.reg d + st.reg l ≤ vmBase)
+      (_hMem : cEnd.data.mem = Function.update
         (memCopyRange c0.data.mem c0.data.mem (st.reg d) (vmBase + layout.frameBase + st.reg s) (st.reg l))
         (vmBase + 1) (st.pc + 1))
-      (hQ : cEnd.queries = st.queries),
+      (_hQ : cEnd.queries = st.queries),
       VMStateRel vmBase layout prog
         { st with
           pc := st.pc + 1
           bank0 := memCopyRange st.bank0 st.mem (st.reg d) (st.reg s) (st.reg l)
           steps := st.steps + 1
-          bulkWords := st.bulkWords + st.reg l } cEnd := by
-    intro cEnd hDstB0 hMem hQ
-    have hGe : ∀ a, vmBase ≤ a →
-        memCopyRange c0.data.mem c0.data.mem (st.reg d) (vmBase + layout.frameBase + st.reg s) (st.reg l) a =
-        c0.data.mem a := by
-      intro a ha; unfold memCopyRange; split_ifs with h <;> [omega; rfl]
-    have hNe : ∀ k, k < 14 → k ≠ 1 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
-      intro k hk hne; rw [hMem, Function.update_of_ne (by omega), hGe _ (by omega)]
-    refine
-      { curFn := by rw [hNe 0 (by omega) (by omega), hRel.curFn]
-        pc := by rw [hMem, Function.update_self]
-        fp := by rw [hNe 2 (by omega) (by omega), hRel.fp]
-        hp := by rw [hNe 3 (by omega) (by omega), hRel.hp]
-        advSite := by rw [hNe 4 (by omega) (by omega), hRel.advSite]
-        qPtr := by rw [hNe 5 (by omega) (by omega), hRel.qPtr]
-        qLen := by rw [hNe 6 (by omega) (by omega), hRel.qLen]
-        outPtr := by rw [hNe 7 (by omega) (by omega), hRel.outPtr]
-        outLen := by rw [hNe 8 (by omega) (by omega), hRel.outLen]
-        csp := by rw [hNe 9 (by omega) (by omega), hRel.csp]
-        fnTableSlot := by rw [hNe 10 (by omega) (by omega), hRel.fnTableSlot]
-        codeSlot := by rw [hNe 11 (by omega) (by omega), hRel.codeSlot]
-        callStackSlot := by rw [hNe 12 (by omega) (by omega), hRel.callStackSlot]
-        frameSlot := by rw [hNe 13 (by omega) (by omega), hRel.frameSlot]
-        progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
-          rw [hMem, Function.update_of_ne (by omega), hGe _ (by omega)]
-        stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
-          rw [hMem, Function.update_of_ne (by omega), hGe _ (by omega)]
-        dataMem := fun a => by
-          rw [hMem, Function.update_of_ne (by omega), hGe _ (by omega), hRel.dataMem]
-        bank0Mem := fun a ha => by
-          dsimp only
-          rw [hMem, Function.update_of_ne (by omega)]
-          unfold memCopyRange
-          split_ifs with h
-          · rw [Nat.add_assoc, hRel.dataMem]
-          · exact hRel.bank0Mem a ha
-        queriesEq := hQ }
+          bulkWords := st.bulkWords + st.reg l } cEnd :=
+    fun {_} hDstB0 hMem hQ => op14_vmStateRel_copyToB0 hWF hRel hDstB0 hMem hQ
   unfold op14Dispatch at hBlk
-  let r0 := vmReg hr 0 (by omega); let r9 := vmReg hr 9 (by omega)
+  let r0 := vmReg hr 0 (by decide); let r9 := vmReg hr 9 (by decide)
   let oGe2 := o + 2
   let oGe3 := oGe2 + 2
   let oMemLt := oGe3 + 2
@@ -2020,6 +2167,17 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
   have hBlkGe3 : BlockAt p oGe3 (dispatchNode r0 r9 4 oGe3
       (op14LeafMemLt hr vmBase (vmDonePC loopPC)) (op14LeafMemEq hr vmBase (vmDonePC loopPC))) := by
     simpa [oGe3] using hBlkGe2.left.right
+  have hFit2 : Fits w 2 := hFitMid 2 (by decide)
+  have hFit1 : Fits w 1 := hFitMid 1 (by decide)
+  have hFit3 : Fits w 3 := hFitMid 3 (by decide)
+  have hFit4 : Fits w 4 := hFitMid 4 (by decide)
+  have hR_o : loopPC ≤ o ∧ o + 2 ≤ vmDonePC loopPC := by clear * - hSub; omega
+  have hR_oGe2 : loopPC ≤ oGe2 ∧ oGe2 + 2 ≤ vmDonePC loopPC := by
+    simp only [oGe2]; clear * - hSub; omega
+  have hR_oGe3 : loopPC ≤ oGe3 ∧ oGe3 + 2 ≤ vmDonePC loopPC := by
+    simp only [oGe3, oGe2]; clear * - hSub; omega
+  have hR_oLt2 : loopPC ≤ oLt2 ∧ oLt2 + 2 ≤ vmDonePC loopPC := by
+    simp only [oLt2, oGe2, hoGe2Len]; clear * - hSub; omega
   cases op with
   | memcpy => -- 0: lt 2, lt 1
       rcases hOpSafe with ⟨hFD, hFS⟩
@@ -2031,8 +2189,8 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           op14LeafToB0, op14LeafFromB0, incPCBlock, memLtProg_length, memEqProg_length,
           copyFwdProg_length, List.length_append, List.length_cons, List.length_nil]; omega
       let pre : RAMProgram r :=
-        [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 6 (by omega)),
-         .bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega))]
+        [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 6 (by decide)),
+         .bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide))]
       have hBL : BlockAt p oMemcpy ((pre ++ memcpyProg hr (oMemcpy + 2)) ++
           (incPCBlock hr vmBase ++ [.jump (vmDonePC loopPC)])) := by
         have h0 : BlockAt p oMemcpy (op14LeafMemcpy hr vmBase (vmDonePC loopPC) oMemcpy) := by
@@ -2045,10 +2203,10 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       let cL := stepR9 (stepR9 c0 2 oLt2) 1 oMemcpy
       have hPreE : ∃ c1, execStraight w pre cL = some c1 ∧ c1.pc = oMemcpy + 2 ∧ c1.data.mem = c0.data.mem ∧
           c1.queries = st.queries ∧
-          c1.data.regs (vmReg hr 6 (by omega)) = vmBase + layout.frameBase + st.reg d ∧
-          c1.data.regs (vmReg hr 7 (by omega)) = vmBase + layout.frameBase + st.reg s ∧
-          c1.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-          c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+          c1.data.regs (vmReg hr 6 (by decide)) = vmBase + layout.frameBase + st.reg d ∧
+          c1.data.regs (vmReg hr 7 (by decide)) = vmBase + layout.frameBase + st.reg s ∧
+          c1.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+          c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
           (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
         simp only [pre, cL, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
           RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -2070,30 +2228,29 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       have hPost2 := hSM.post c1 ⟨hPC1', rfl, rfl, h6', h7', h8'⟩ c2 (by simp [c2])
       obtain ⟨hPC2, _, hM2, hQ2, hRegs2⟩ := hPost2.1
       obtain ⟨cEnd, hSJ, hPCE, hME, hQE, hAE⟩ := runIncJump (oMemcpy + 22) c2
-        (by simpa [pre, memcpyProg_length, Nat.add_assoc] using hBL.right) ⟨by omega, by omega⟩
+        (by simpa [pre, memcpyProg_length, Nat.add_assoc] using hBL.right) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h14')
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h15')
-        (fun i hi => by rw [hRegs2 i (Or.inr (by omega))]; exact hA1 i hi)
+        (fun i hi => by rw [hRegs2 i (Or.inr (by clear * - hi; omega))]; exact hA1 i hi)
       have hSM1 : CodeSpec (spec := W) w M p (oMemcpy + 2) (oMemcpy + 2 + 20)
           (fun c => c.pc = oMemcpy + 2 ∧ c = c1) (fun _ c' => c' = c2)
           (7 * st.reg l + 5) (fun _ => pure (some c2)) :=
         ⟨fun c ⟨hpc, hc1⟩ T hT => by rw [hc1] at hpc hT ⊢; exact hSM.run c1 ⟨hpc, rfl, rfl, h6', h7', h8'⟩ T hT,
          fun c ⟨_, hc1⟩ c' hc' => by rw [hc1]; have h : c' = c2 := by simpa using hc'
                                      exact ⟨h, h ▸ hPost2.2⟩⟩
-      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by omega⟩
+      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         hSM1 hSJ (fun _ c' _ h => ⟨h ▸ hPC2, h⟩)
-      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by simp [pre]; omega⟩
+      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨hoL.1, by simp [pre]; clear * - hoL; omega⟩
         hS1 hSeq2 (fun _ c' _ h => ⟨by rw [h.2]; exact hPC1', h.2⟩)
       have hLeaf : CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oMemcpy ∧ c = cL)
           (fun _ c' => c' = cEnd) (7 * st.reg l + 11) (fun _ => pure (some cEnd)) :=
         (hSeq1.congr_f (fun _ _ => by simp only [obind_pure_some])).mono
-          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; omega)
+          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; clear * -; omega)
       refine ⟨cEnd,
-        (dispatchNode_lt hBlk hne09 (hFitMid 2 (by omega)) ⟨by omega, by omega⟩ c0 (by rw [hr0]; decide)
-          (dispatchNode_lt hBlkLt2 hne09 (hFitMid 1 (by omega))
-            ⟨by omega, by simp only [oLt2, oGe2, hoGe2Len]; omega⟩ _
+        (dispatchNode_lt hBlk hne09 hFit2 hR_o c0 (by rw [hr0]; decide)
+          (dispatchNode_lt hBlkLt2 hne09 hFit1 hR_oLt2 _
             (by rw [i1.2.1]; decide) hLeaf)).mono
-          (fun _ h => h) (fun _ _ _ h => h) (by omega),
+          (fun _ h => h) (fun _ _ _ h => h) (by clear * -; omega),
         hPCE, ?_, hAE⟩
       rw [hM2, hM1] at hME; rw [hQ2, hQ1] at hQE
       simpa [vmBulkState] using hRelCopyData (cM := c2) (srcPhys := vmBase + layout.frameBase + st.reg s)
@@ -2109,7 +2266,7 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           incPCBlock, memLtProg_length, memEqProg_length, copyFwdProg_length,
           List.length_append, List.length_cons, List.length_nil]; omega
       let pre : RAMProgram r :=
-        [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 6 (by omega))]
+        [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 6 (by decide))]
       have hBL : BlockAt p oFromB0 ((pre ++ copyFwdProg hr (oFromB0 + 1)) ++
           (incPCBlock hr vmBase ++ [.jump (vmDonePC loopPC)])) := by
         have h0 : BlockAt p oFromB0 (op14LeafFromB0 hr vmBase (vmDonePC loopPC) oFromB0) := by
@@ -2121,10 +2278,10 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       let cL := stepR9 (stepR9 c0 2 oLt2) 1 oFromB0
       have hPreE : ∃ c1, execStraight w pre cL = some c1 ∧ c1.pc = oFromB0 + 1 ∧ c1.data.mem = c0.data.mem ∧
           c1.queries = st.queries ∧
-          c1.data.regs (vmReg hr 6 (by omega)) = vmBase + layout.frameBase + st.reg d ∧
-          c1.data.regs (vmReg hr 7 (by omega)) = st.reg s ∧
-          c1.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-          c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+          c1.data.regs (vmReg hr 6 (by decide)) = vmBase + layout.frameBase + st.reg d ∧
+          c1.data.regs (vmReg hr 7 (by decide)) = st.reg s ∧
+          c1.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+          c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
           (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
         simp only [pre, cL, execStraight, detStep, Option.bind_some, RAMBinOp.eval, 
           RAMData.set, ite_true, 
@@ -2134,7 +2291,7 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           by simp [stepR9, adv_data, RAMData.set], i2.1.queriesEq,
           rfl, i2.2.2.2.2.2.2.1, i2.2.2.2.2.2.2.2.1, i2.2.2.2.2.2.2.2.2.1, i2.2.2.2.2.2.2.2.2.2.1, ?_⟩
         intro i hi
-        have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [RAMData.set, Function.update_of_ne hne6] using i2.2.2.2.2.2.2.2.2.2.2 i hi
       obtain ⟨c1, hE1, hPC1', hM1, hQ1, h6', h7', h8', h14', h15', hA1⟩ := hPreE
       have hS1 := execStraight_spec (W := W) (M := M) pre hBL.left.left cL c1 hE1
@@ -2145,30 +2302,29 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       have hPost2 := hSM.post c1 ⟨hPC1', rfl, rfl, h6', h7', h8'⟩ c2 (by simp [c2])
       obtain ⟨hPC2, _, hM2, hQ2, hRegs2⟩ := hPost2.1
       obtain ⟨cEnd, hSJ, hPCE, hME, hQE, hAE⟩ := runIncJump (oFromB0 + 10) c2
-        (by simpa [pre, copyFwdProg_length, Nat.add_assoc] using hBL.right) ⟨by omega, by omega⟩
+        (by simpa [pre, copyFwdProg_length, Nat.add_assoc] using hBL.right) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h14')
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h15')
-        (fun i hi => by rw [hRegs2 i (Or.inr (by omega))]; exact hA1 i hi)
+        (fun i hi => by rw [hRegs2 i (Or.inr (by clear * - hi; omega))]; exact hA1 i hi)
       have hSM1 : CodeSpec (spec := W) w M p (oFromB0 + 1) (oFromB0 + 1 + 9)
           (fun c => c.pc = oFromB0 + 1 ∧ c = c1) (fun _ c' => c' = c2)
           (7 * st.reg l + 3) (fun _ => pure (some c2)) :=
         ⟨fun c ⟨hpc, hc1⟩ T hT => by rw [hc1] at hpc hT ⊢; exact hSM.run c1 ⟨hpc, rfl, rfl, h6', h7', h8'⟩ T hT,
          fun c ⟨_, hc1⟩ c' hc' => by rw [hc1]; have h : c' = c2 := by simpa using hc'
                                      exact ⟨h, h ▸ hPost2.2⟩⟩
-      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by omega⟩
+      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         hSM1 hSJ (fun _ c' _ h => ⟨h ▸ hPC2, h⟩)
-      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by simp [pre]; omega⟩
+      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨hoL.1, by simp [pre]; clear * - hoL; omega⟩
         hS1 hSeq2 (fun _ c' _ h => ⟨by rw [h.2]; exact hPC1', h.2⟩)
       have hLeaf : CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oFromB0 ∧ c = cL)
           (fun _ c' => c' = cEnd) (7 * st.reg l + 8) (fun _ => pure (some cEnd)) :=
         (hSeq1.congr_f (fun _ _ => by simp only [obind_pure_some])).mono
-          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; omega)
+          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; clear * -; omega)
       refine ⟨cEnd,
-        (dispatchNode_lt hBlk hne09 (hFitMid 2 (by omega)) ⟨by omega, by omega⟩ c0 (by rw [hr0]; decide)
-          (dispatchNode_ge hBlkLt2 hne09 (hFitMid 1 (by omega))
-            ⟨by omega, by simp only [oLt2, oGe2, hoGe2Len]; omega⟩ _
+        (dispatchNode_lt hBlk hne09 hFit2 hR_o c0 (by rw [hr0]; decide)
+          (dispatchNode_ge hBlkLt2 hne09 hFit1 hR_oLt2 _
             (by rw [i1.2.1]; decide) hLeaf)).mono
-          (fun _ h => h) (fun _ _ _ h => h) (by omega),
+          (fun _ h => h) (fun _ _ _ h => h) (by clear * -; omega),
         hPCE, ?_, hAE⟩
       rw [hM2, hM1] at hME; rw [hQ2, hQ1] at hQE
       simpa [vmBulkState] using hRelCopyData (cM := c2) (srcPhys := st.reg s) (srcArr := st.bank0)
@@ -2183,7 +2339,7 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
         simp only [oToB0, oGe3, oGe2, dispatchNode_length, op14LeafMemLt, op14LeafMemEq, incPCBlock,
           memLtProg_length, memEqProg_length, List.length_append, List.length_cons, List.length_nil]; omega
       let pre : RAMProgram r :=
-        [.bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega))]
+        [.bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide))]
       have hBL : BlockAt p oToB0 ((pre ++ copyFwdProg hr (oToB0 + 1)) ++
           (incPCBlock hr vmBase ++ [.jump (vmDonePC loopPC)])) := by
         have h0 : BlockAt p oToB0 (op14LeafToB0 hr vmBase (vmDonePC loopPC) oToB0) := by
@@ -2195,10 +2351,10 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       let cL := stepR9 (stepR9 c0 2 oGe2) 3 oToB0
       have hPreE : ∃ c1, execStraight w pre cL = some c1 ∧ c1.pc = oToB0 + 1 ∧ c1.data.mem = c0.data.mem ∧
           c1.queries = st.queries ∧
-          c1.data.regs (vmReg hr 6 (by omega)) = st.reg d ∧
-          c1.data.regs (vmReg hr 7 (by omega)) = vmBase + layout.frameBase + st.reg s ∧
-          c1.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-          c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+          c1.data.regs (vmReg hr 6 (by decide)) = st.reg d ∧
+          c1.data.regs (vmReg hr 7 (by decide)) = vmBase + layout.frameBase + st.reg s ∧
+          c1.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+          c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
           (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
         simp only [pre, cL, execStraight, detStep, Option.bind_some, RAMBinOp.eval,
           RAMData.set, i2.2.2.2.2.1, i2.2.2.2.2.2.2.1, ite_true,
@@ -2207,7 +2363,7 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           by simp [stepR9, adv_data, RAMData.set], i2.1.queriesEq,
           i2.2.2.2.2.2.1, rfl, i2.2.2.2.2.2.2.2.1, i2.2.2.2.2.2.2.2.2.1, i2.2.2.2.2.2.2.2.2.2.1, ?_⟩
         intro i hi
-        have hne7 : i ≠ vmReg hr 7 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne7 : i ≠ vmReg hr 7 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [RAMData.set, Function.update_of_ne hne7] using i2.2.2.2.2.2.2.2.2.2.2 i hi
       obtain ⟨c1, hE1, hPC1', hM1, hQ1, h6', h7', h8', h14', h15', hA1⟩ := hPreE
       have hS1 := execStraight_spec (W := W) (M := M) pre hBL.left.left cL c1 hE1
@@ -2218,29 +2374,29 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       have hPost2 := hSM.post c1 ⟨hPC1', rfl, rfl, h6', h7', h8'⟩ c2 (by simp [c2])
       obtain ⟨hPC2, _, hM2, hQ2, hRegs2⟩ := hPost2.1
       obtain ⟨cEnd, hSJ, hPCE, hME, hQE, hAE⟩ := runIncJump (oToB0 + 10) c2
-        (by simpa [pre, copyFwdProg_length, Nat.add_assoc] using hBL.right) ⟨by omega, by omega⟩
+        (by simpa [pre, copyFwdProg_length, Nat.add_assoc] using hBL.right) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h14')
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h15')
-        (fun i hi => by rw [hRegs2 i (Or.inr (by omega))]; exact hA1 i hi)
+        (fun i hi => by rw [hRegs2 i (Or.inr (by clear * - hi; omega))]; exact hA1 i hi)
       have hSM1 : CodeSpec (spec := W) w M p (oToB0 + 1) (oToB0 + 1 + 9)
           (fun c => c.pc = oToB0 + 1 ∧ c = c1) (fun _ c' => c' = c2)
           (7 * st.reg l + 3) (fun _ => pure (some c2)) :=
         ⟨fun c ⟨hpc, hc1⟩ T hT => by rw [hc1] at hpc hT ⊢; exact hSM.run c1 ⟨hpc, rfl, rfl, h6', h7', h8'⟩ T hT,
          fun c ⟨_, hc1⟩ c' hc' => by rw [hc1]; have h : c' = c2 := by simpa using hc'
                                      exact ⟨h, h ▸ hPost2.2⟩⟩
-      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by omega⟩
+      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         hSM1 hSJ (fun _ c' _ h => ⟨h ▸ hPC2, h⟩)
-      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by simp [pre]; omega⟩
+      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨hoL.1, by simp [pre]; clear * - hoL; omega⟩
         hS1 hSeq2 (fun _ c' _ h => ⟨by rw [h.2]; exact hPC1', h.2⟩)
       have hLeaf : CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oToB0 ∧ c = cL)
           (fun _ c' => c' = cEnd) (7 * st.reg l + 8) (fun _ => pure (some cEnd)) :=
         (hSeq1.congr_f (fun _ _ => by simp only [obind_pure_some])).mono
-          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; omega)
+          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; clear * -; omega)
       refine ⟨cEnd,
-        (dispatchNode_ge hBlk hne09 (hFitMid 2 (by omega)) ⟨by omega, by omega⟩ c0 (by rw [hr0]; decide)
-          (dispatchNode_lt hBlkGe2 hne09 (hFitMid 3 (by omega)) ⟨by omega, by omega⟩ _
+        (dispatchNode_ge hBlk hne09 hFit2 hR_o c0 (by rw [hr0]; decide)
+          (dispatchNode_lt hBlkGe2 hne09 hFit3 hR_oGe2 _
             (by rw [i1.2.1]; decide) hLeaf)).mono
-          (fun _ h => h) (fun _ _ _ h => h) (by omega),
+          (fun _ h => h) (fun _ _ _ h => h) (by clear * -; omega),
         hPCE, ?_, hAE⟩
       rw [hM2, hM1] at hME; rw [hQ2, hQ1] at hQE
       simpa [vmBulkState] using hRelCopyToB0 hDstB0 hME hQE
@@ -2255,11 +2411,11 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
         simp only [oMemEq, oMemLt, oGe3, oGe2, op14LeafMemLt, incPCBlock, memLtProg_length,
           List.length_append, List.length_cons, List.length_nil]; omega
       let pre : RAMProgram r :=
-        [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 6 (by omega)),
-         .bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega))]
+        [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 6 (by decide)),
+         .bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide))]
       have hBL : BlockAt p oMemEq ((pre ++ memEqProg hr (oMemEq + 2)) ++
-          (([.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-             .store (vmReg hr 6 (by omega)) (vmReg hr 9 (by omega))] ++ incPCBlock hr vmBase) ++
+          (([.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+             .store (vmReg hr 6 (by decide)) (vmReg hr 9 (by decide))] ++ incPCBlock hr vmBase) ++
            [.jump (vmDonePC loopPC)])) := by
         have h0 : BlockAt p oMemEq (op14LeafMemEq hr vmBase (vmDonePC loopPC) oMemEq) := by
           convert hBlk.left.right.left.right.right using 1
@@ -2269,12 +2425,12 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       let cL := stepR9 (stepR9 (stepR9 c0 2 oGe2) 3 oGe3) 4 oMemEq
       have hPreE : ∃ c1, execStraight w pre cL = some c1 ∧ c1.pc = oMemEq + 2 ∧ c1.data.mem = c0.data.mem ∧
           c1.queries = st.queries ∧
-          c1.data.regs (vmReg hr 1 (by omega)) = d ∧
-          c1.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp ∧
-          c1.data.regs (vmReg hr 6 (by omega)) = vmBase + layout.frameBase + st.reg d ∧
-          c1.data.regs (vmReg hr 7 (by omega)) = vmBase + layout.frameBase + st.reg s ∧
-          c1.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-          c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+          c1.data.regs (vmReg hr 1 (by decide)) = d ∧
+          c1.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp ∧
+          c1.data.regs (vmReg hr 6 (by decide)) = vmBase + layout.frameBase + st.reg d ∧
+          c1.data.regs (vmReg hr 7 (by decide)) = vmBase + layout.frameBase + st.reg s ∧
+          c1.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+          c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
           (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
         simp only [pre, cL, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
           RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -2285,8 +2441,8 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           by simp [stepR9, adv_data, RAMData.set], i3.1.queriesEq,
           i3.2.2.1, i3.2.2.2.1, rfl, rfl, i3.2.2.2.2.2.2.2.1, i3.2.2.2.2.2.2.2.2.1, i3.2.2.2.2.2.2.2.2.2.1, ?_⟩
         intro i hi
-        have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-        have hne7 : i ≠ vmReg hr 7 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne7 : i ≠ vmReg hr 7 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [RAMData.set, Function.update_of_ne hne6, Function.update_of_ne hne7] using i3.2.2.2.2.2.2.2.2.2.2 i hi
       obtain ⟨c1, hE1, hPC1', hM1, hQ1, h1', h4', h6', h7', h8', h14', h15', hA1⟩ := hPreE
       have hS1 := execStraight_spec (W := W) (M := M) pre hBL.left.left cL c1 hE1
@@ -2303,34 +2459,34 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           (fun k => by rw [hM1, hRel.dataMem]) (st.reg l)
       rw [hEqShift] at hRes9
       obtain ⟨cEnd, hSJ, hPCE, hME, hQE, hAE⟩ := runStoreIncJump (oMemEq + 15) c2 _
-        (by simpa [pre, memEqProg_length, Nat.add_assoc] using hBL.right) ⟨by omega, by omega⟩
+        (by simpa [pre, memEqProg_length, Nat.add_assoc] using hBL.right) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         (by rw [hRegs2 _ (Or.inl (by simp [vmReg]))]; exact h1')
         (by rw [hRegs2 _ (Or.inl (by simp [vmReg]))]; exact h4')
         hRes9
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h14')
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h15')
-        (fun i hi => by rw [hRegs2 i (Or.inr (by omega))]; exact hA1 i hi)
+        (fun i hi => by rw [hRegs2 i (Or.inr (by clear * - hi; omega))]; exact hA1 i hi)
       have hSM1 : CodeSpec (spec := W) w M p (oMemEq + 2) (oMemEq + 2 + 13)
           (fun c => c.pc = oMemEq + 2 ∧ c = c1) (fun _ c' => c' = c2)
           (10 * st.reg l + 4) (fun _ => pure (some c2)) :=
         ⟨fun c ⟨hpc, hc1⟩ T hT => by rw [hc1] at hpc hT ⊢; exact hSM.run c1 ⟨hpc, rfl, rfl, h6', h7', h8'⟩ T hT,
          fun c ⟨_, hc1⟩ c' hc' => by rw [hc1]; have h : c' = c2 := by simpa using hc'
                                      exact ⟨h, h ▸ hPost2.2⟩⟩
-      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by omega⟩
+      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         hSM1 hSJ (fun _ c' _ h => ⟨h ▸ hPC2, h⟩)
-      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by simp [pre]; omega⟩
+      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨hoL.1, by simp [pre]; clear * - hoL; omega⟩
         hS1 hSeq2 (fun _ c' _ h => ⟨by rw [h.2]; exact hPC1', h.2⟩)
       have hLeaf : CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oMemEq ∧ c = cL)
           (fun _ c' => c' = cEnd) (10 * st.reg l + 12) (fun _ => pure (some cEnd)) :=
         (hSeq1.congr_f (fun _ _ => by simp only [obind_pure_some])).mono
-          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; omega)
+          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; clear * -; omega)
       refine ⟨cEnd,
-        (dispatchNode_ge hBlk hne09 (hFitMid 2 (by omega)) ⟨by omega, by omega⟩ c0 (by rw [hr0]; decide)
-          (dispatchNode_ge hBlkGe2 hne09 (hFitMid 3 (by omega)) ⟨by omega, by omega⟩ _
+        (dispatchNode_ge hBlk hne09 hFit2 hR_o c0 (by rw [hr0]; decide)
+          (dispatchNode_ge hBlkGe2 hne09 hFit3 hR_oGe2 _
             (by rw [i1.2.1]; decide)
-            (dispatchNode_lt hBlkGe3 hne09 (hFitMid 4 (by omega)) ⟨by omega, by omega⟩ _
+            (dispatchNode_lt hBlkGe3 hne09 hFit4 hR_oGe3 _
               (by rw [i2.2.1]; decide) hLeaf))).mono
-          (fun _ h => h) (fun _ _ _ h => h) (by omega),
+          (fun _ h => h) (fun _ _ _ h => h) (by clear * -; omega),
         hPCE, ?_, hAE⟩
       rw [hM2, hM1] at hME; rw [hQ2, hQ1] at hQE
       have hRel' := vmStateRel_update_data (addr := st.fp + d)
@@ -2347,22 +2503,22 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
       have hoL : loopPC ≤ oMemLt ∧ oMemLt + 24 ≤ vmDonePC loopPC := by
         simp only [oMemLt, oGe3, oGe2]; omega
       let pre : RAMProgram r :=
-        [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 6 (by omega)),
-         .bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega))]
+        [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 6 (by decide)),
+         .bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide))]
       have hBL : BlockAt p oMemLt ((pre ++ memLtProg hr (oMemLt + 2)) ++
-          (([.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-             .store (vmReg hr 6 (by omega)) (vmReg hr 9 (by omega))] ++ incPCBlock hr vmBase) ++
+          (([.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+             .store (vmReg hr 6 (by decide)) (vmReg hr 9 (by decide))] ++ incPCBlock hr vmBase) ++
            [.jump (vmDonePC loopPC)])) := by
         simpa [oMemLt, oGe3, oGe2, pre, op14LeafMemLt, List.append_assoc] using hBlk.left.right.left.right.left.right
       let cL := stepR9 (stepR9 (stepR9 c0 2 oGe2) 3 oGe3) 4 oMemLt
       have hPreE : ∃ c1, execStraight w pre cL = some c1 ∧ c1.pc = oMemLt + 2 ∧ c1.data.mem = c0.data.mem ∧
           c1.queries = st.queries ∧
-          c1.data.regs (vmReg hr 1 (by omega)) = d ∧
-          c1.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp ∧
-          c1.data.regs (vmReg hr 6 (by omega)) = vmBase + layout.frameBase + st.reg d ∧
-          c1.data.regs (vmReg hr 7 (by omega)) = vmBase + layout.frameBase + st.reg s ∧
-          c1.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-          c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+          c1.data.regs (vmReg hr 1 (by decide)) = d ∧
+          c1.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp ∧
+          c1.data.regs (vmReg hr 6 (by decide)) = vmBase + layout.frameBase + st.reg d ∧
+          c1.data.regs (vmReg hr 7 (by decide)) = vmBase + layout.frameBase + st.reg s ∧
+          c1.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+          c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧ c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
           (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
         simp only [pre, cL, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
           RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -2373,8 +2529,8 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           by simp [stepR9, adv_data, RAMData.set], i3.1.queriesEq,
           i3.2.2.1, i3.2.2.2.1, rfl, rfl, i3.2.2.2.2.2.2.2.1, i3.2.2.2.2.2.2.2.2.1, i3.2.2.2.2.2.2.2.2.2.1, ?_⟩
         intro i hi
-        have hne6 : i ≠ vmReg hr 6 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
-        have hne7 : i ≠ vmReg hr 7 (by omega) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne6 : i ≠ vmReg hr 6 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
+        have hne7 : i ≠ vmReg hr 7 (by decide) := fun h => by rw [h] at hi; simp [vmReg] at hi
         simpa [RAMData.set, Function.update_of_ne hne6, Function.update_of_ne hne7] using i3.2.2.2.2.2.2.2.2.2.2 i hi
       obtain ⟨c1, hE1, hPC1', hM1, hQ1, h1', h4', h6', h7', h8', h14', h15', hA1⟩ := hPreE
       have hS1 := execStraight_spec (W := W) (M := M) pre hBL.left.left cL c1 hE1
@@ -2391,40 +2547,157 @@ private theorem op14Dispatch_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : R
           (fun k => by rw [hM1, hRel.dataMem]) 0 (st.reg l)
       rw [hLtShift] at hRes9
       obtain ⟨cEnd, hSJ, hPCE, hME, hQE, hAE⟩ := runStoreIncJump (oMemLt + 18) c2 _
-        (by simpa [pre, memLtProg_length, Nat.add_assoc] using hBL.right) ⟨by omega, by omega⟩
+        (by simpa [pre, memLtProg_length, Nat.add_assoc] using hBL.right) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         (by rw [hRegs2 _ (Or.inl (by simp [vmReg]))]; exact h1')
         (by rw [hRegs2 _ (Or.inl (by simp [vmReg]))]; exact h4')
         hRes9
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h14')
         (by rw [hRegs2 _ (Or.inr (by simp [vmReg]))]; exact h15')
-        (fun i hi => by rw [hRegs2 i (Or.inr (by omega))]; exact hA1 i hi)
+        (fun i hi => by rw [hRegs2 i (Or.inr (by clear * - hi; omega))]; exact hA1 i hi)
       have hSM1 : CodeSpec (spec := W) w M p (oMemLt + 2) (oMemLt + 2 + 16)
           (fun c => c.pc = oMemLt + 2 ∧ c = c1) (fun _ c' => c' = c2)
           (12 * st.reg l + 4) (fun _ => pure (some c2)) :=
         ⟨fun c ⟨hpc, hc1⟩ T hT => by rw [hc1] at hpc hT ⊢; exact hSM.run c1 ⟨hpc, rfl, rfl, h6', h7', h8'⟩ T hT,
          fun c ⟨_, hc1⟩ c' hc' => by rw [hc1]; have h : c' = c2 := by simpa using hc'
                                      exact ⟨h, h ▸ hPost2.2⟩⟩
-      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by omega⟩
+      have hSeq2 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by clear * - hoL; omega, by clear * - hoL; omega⟩
         hSM1 hSJ (fun _ c' _ h => ⟨h ▸ hPC2, h⟩)
-      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨by omega, by simp [pre]; omega⟩
+      have hSeq1 := CodeSpec.seq' (lo := loopPC) (hi := vmDonePC loopPC) ⟨hoL.1, by simp [pre]; clear * - hoL; omega⟩
         hS1 hSeq2 (fun _ c' _ h => ⟨by rw [h.2]; exact hPC1', h.2⟩)
       have hLeaf : CodeSpec (spec := W) w M p loopPC (vmDonePC loopPC) (fun c => c.pc = oMemLt ∧ c = cL)
           (fun _ c' => c' = cEnd) (12 * st.reg l + 12) (fun _ => pure (some cEnd)) :=
         (hSeq1.congr_f (fun _ _ => by simp only [obind_pure_some])).mono
-          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; omega)
+          (fun _ h => h) (by rintro _ _ _ ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩; rfl) (by simp [pre]; clear * -; omega)
       refine ⟨cEnd,
-        (dispatchNode_ge hBlk hne09 (hFitMid 2 (by omega)) ⟨by omega, by omega⟩ c0 (by rw [hr0]; decide)
-          (dispatchNode_ge hBlkGe2 hne09 (hFitMid 3 (by omega)) ⟨by omega, by omega⟩ _
+        (dispatchNode_ge hBlk hne09 hFit2 hR_o c0 (by rw [hr0]; decide)
+          (dispatchNode_ge hBlkGe2 hne09 hFit3 hR_oGe2 _
             (by rw [i1.2.1]; decide)
-            (dispatchNode_ge hBlkGe3 hne09 (hFitMid 4 (by omega)) ⟨by omega, by omega⟩ _
+            (dispatchNode_ge hBlkGe3 hne09 hFit4 hR_oGe3 _
               (by rw [i2.2.1]; decide) hLeaf))).mono
-          (fun _ h => h) (fun _ _ _ h => h) (by omega),
+          (fun _ h => h) (fun _ _ _ h => h) (by clear * -; omega),
         hPCE, ?_, hAE⟩
       rw [hM2, hM1] at hME; rw [hQ2, hQ1] at hQE
       have hRel' := vmStateRel_update_data (addr := st.fp + d)
         (v := if memLtRange st.mem (st.reg d) (st.reg s) (st.reg l) then 1 else 0)
         (pc' := st.pc + 1) hWF hStack hRel hME hQE
       exact { hRel' with }
+
+private theorem op9_vmStateRel {vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    {st : VMState} {fnId frameOff : Nat} {c0 cEnd : RAMCfg r}
+    (hWF : layout.WellFormed prog)
+    (hPushCap : 3 * (st.callStack.length + 1) ≤ layout.frameBase - layout.callStackBase)
+    (hRel : VMStateRel vmBase layout prog st c0)
+    (hM : cEnd.data.mem =
+      Function.update
+        (Function.update
+          (Function.update
+            (Function.update
+              (Function.update
+                (Function.update
+                  (Function.update c0.data.mem (vmBase + layout.callStackBase + 3 * st.callStack.length) st.curFn)
+                  (vmBase + layout.callStackBase + 3 * st.callStack.length + 1) (st.pc + 1))
+                (vmBase + layout.callStackBase + 3 * st.callStack.length + 2) st.fp)
+              (vmBase + 9) (3 * st.callStack.length + 3))
+            (vmBase + 0) fnId)
+          (vmBase + 1) 0)
+        (vmBase + 2) (st.fp + frameOff))
+    (hQ : cEnd.queries = st.queries) :
+    VMStateRel vmBase layout prog (vmCallEnter fnId frameOff st) cEnd := by
+  have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+  let idx := vmBase + layout.callStackBase + 3 * st.callStack.length
+  let mFinal : Nat → Nat :=
+    Function.update (Function.update (Function.update (Function.update
+      (Function.update (Function.update (Function.update c0.data.mem idx st.curFn)
+        (idx + 1) (st.pc + 1)) (idx + 2) st.fp)
+      (vmBase + 9) (3 * st.callStack.length + 3)) (vmBase + 0) fnId) (vmBase + 1) 0) (vmBase + 2) (st.fp + frameOff)
+  have hM' : cEnd.data.mem = mFinal := hM
+  have hSlotOther : ∀ k, k < 14 → k ≠ 0 → k ≠ 1 → k ≠ 2 → k ≠ 9 →
+      mFinal (vmBase + k) = c0.data.mem (vmBase + k) := by
+    intro k hk h0 h1k h2k h9k
+    simp only [mFinal,
+      Function.update_of_ne (by clear * - h2k; omega : vmBase + k ≠ vmBase + 2),
+      Function.update_of_ne (by clear * - h1k; omega : vmBase + k ≠ vmBase + 1),
+      Function.update_of_ne (by clear * - h0; omega : vmBase + k ≠ vmBase + 0),
+      Function.update_of_ne (by clear * - h9k; omega : vmBase + k ≠ vmBase + 9),
+      Function.update_of_ne (by clear * - hk h1 h2 h3; omega : vmBase + k ≠ idx + 2),
+      Function.update_of_ne (by clear * - hk h1 h2 h3; omega : vmBase + k ≠ idx + 1),
+      Function.update_of_ne (by clear * - hk h1 h2 h3; omega : vmBase + k ≠ idx)]
+  have hAway : ∀ a, a ≠ vmBase + 2 → a ≠ vmBase + 1 → a ≠ vmBase + 0 → a ≠ vmBase + 9 →
+      a ≠ idx + 2 → a ≠ idx + 1 → a ≠ idx → mFinal a = c0.data.mem a := by
+    intro a h2a h1a h0a h9a hi2 hi1 hi0
+    simp only [mFinal, Function.update_of_ne h2a, Function.update_of_ne h1a,
+      Function.update_of_ne h0a, Function.update_of_ne h9a,
+      Function.update_of_ne hi2, Function.update_of_ne hi1, Function.update_of_ne hi0]
+  refine
+    { curFn := by
+        dsimp only [vmCallEnter]; rw [hM']
+        simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 0 ≠ vmBase + 2),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 0 ≠ vmBase + 1), Function.update_self]
+      pc := by
+        dsimp only [vmCallEnter]; rw [hM']
+        simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 1 ≠ vmBase + 2),
+          Function.update_self]
+      fp := by dsimp only [vmCallEnter]; rw [hM']; simp only [mFinal, Function.update_self]
+      hp := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 3 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.hp]
+      advSite := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 4 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.advSite]
+      qPtr := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 5 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.qPtr]
+      qLen := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 6 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.qLen]
+      outPtr := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 7 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.outPtr]
+      outLen := by dsimp only [vmCallEnter]; rw [hM', hSlotOther 8 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.outLen]
+      csp := by
+        rw [hM']; dsimp only [vmCallEnter]
+        simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 2),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 0), Function.update_self,
+          List.length_cons]; clear * -; omega
+      fnTableSlot := by rw [hM', hSlotOther 10 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hM', hSlotOther 11 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hM', hSlotOther 12 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hM', hSlotOther 13 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.frameSlot]
+      progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
+        rw [hM']; exact hAway a (by clear * - ha1 h1; omega) (by clear * - ha1 h1; omega)
+          (by clear * - ha1 h1; omega) (by clear * - ha1 h1; omega)
+          (by clear * - ha2; omega) (by clear * - ha2; omega) (by clear * - ha2; omega)
+      stackLoaded := by
+        rw [hM']; dsimp only [vmCallEnter, CallStackLoaded]
+        change mFinal idx = st.curFn ∧ mFinal (idx + 1) = st.pc + 1 ∧ mFinal (idx + 2) = st.fp ∧
+          CallStackLoaded mFinal (vmBase + layout.callStackBase) st.callStack
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · simp only [mFinal,
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx ≠ vmBase + 2),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx ≠ vmBase + 1),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx ≠ vmBase + 0),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx ≠ vmBase + 9),
+            Function.update_of_ne (by clear * -; omega : idx ≠ idx + 2),
+            Function.update_of_ne (by clear * -; omega : idx ≠ idx + 1), Function.update_self]
+        · simp only [mFinal,
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 1 ≠ vmBase + 2),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 1 ≠ vmBase + 1),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 1 ≠ vmBase + 0),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 1 ≠ vmBase + 9),
+            Function.update_of_ne (add_ne_add_of_ne (by decide) : idx + 1 ≠ idx + 2), Function.update_self]
+        · simp only [mFinal,
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 2 ≠ vmBase + 2),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 2 ≠ vmBase + 1),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 2 ≠ vmBase + 0),
+            Function.update_of_ne (by clear * - h1 h2 h3; omega : idx + 2 ≠ vmBase + 9), Function.update_self]
+        · exact callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 =>
+            hAway a (by clear * - ha1 h1 h2 h3; omega) (by clear * - ha1 h1 h2 h3; omega)
+              (by clear * - ha1 h1 h2 h3; omega) (by clear * - ha1 h1 h2 h3; omega)
+              (by clear * - ha2; omega) (by clear * - ha2; omega) (by clear * - ha2; omega)
+      dataMem := fun a => by
+        dsimp only [vmCallEnter]; rw [hM']
+        rw [hAway (vmBase + layout.frameBase + a)
+          (by clear * - h1 h2 h3 h4; omega) (by clear * - h1 h2 h3 h4; omega)
+          (by clear * - h1 h2 h3 h4; omega) (by clear * - h1 h2 h3 h4; omega)
+          (by clear * - hPushCap h4; omega) (by clear * - hPushCap h4; omega)
+          (by clear * - hPushCap h4; omega), hRel.dataMem]
+      bank0Mem := fun a ha => by
+        dsimp only [vmCallEnter]; rw [hM']
+        rw [hAway a (by clear * - ha; omega) (by clear * - ha; omega)
+          (by clear * - ha; omega) (by clear * - ha; omega)
+          (by clear * - ha; omega) (by clear * - ha; omega) (by clear * - ha; omega), hRel.bank0Mem a ha]
+      queriesEq := hQ }
 
 private theorem op9_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
     {p : RAMProgram r} {o : Nat} {layout : VMLayout} {prog : VMProg}
@@ -2444,12 +2717,12 @@ private theorem op9_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
-  let r1 := vmReg hr 1 (by omega);  let r2 := vmReg hr 2 (by omega)
-  let r6 := vmReg hr 6 (by omega);  let r7 := vmReg hr 7 (by omega)
-  let r8 := vmReg hr 8 (by omega);  let r9 := vmReg hr 9 (by omega)
-  let r10 := vmReg hr 10 (by omega); let r11 := vmReg hr 11 (by omega)
-  let r12 := vmReg hr 12 (by omega); let r14 := vmReg hr 14 (by omega)
-  let r15 := vmReg hr 15 (by omega)
+  let r1 := vmReg hr 1 (by decide);  let r2 := vmReg hr 2 (by decide)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide);  let r9 := vmReg hr 9 (by decide)
+  let r10 := vmReg hr 10 (by decide); let r11 := vmReg hr 11 (by decide)
+  let r12 := vmReg hr 12 (by decide); let r14 := vmReg hr 14 (by decide)
+  let r15 := vmReg hr 15 (by decide)
   let pre : RAMProgram r :=
     [ .const r6 (vmBase + 12), .load r7 r6, .const r8 vmBase, .bin .add r7 r7 r8
     , .const r8 (vmBase + 9),  .load r9 r8, .bin .add r10 r7 r9
@@ -2516,102 +2789,9 @@ private theorem op9_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
       have hne : ∀ k (hk : k < 16), i ≠ vmReg hr k hk := fun k hk h => by rw [h] at hi; simp [vmReg] at hi; omega
       simp [Function.update_of_ne (hne _ _), hInv.advRegs i hi]
   obtain ⟨c1, hE1, hM1, hQ1, hA1⟩ := hPreE
-  refine ⟨goto c1 (vmDonePC loopPC),
-    execStraightJump_spec (W := W) (M := M) pre hBlkPre ⟨hSub.1, by simp [pre]; omega⟩ hDoneOut c0 c1 hE1,
-    rfl, ?_, hA1⟩
-  have hM : (goto c1 (vmDonePC loopPC)).data.mem = mFinal := hM1
-  have hSlotOther : ∀ k, k < 14 → k ≠ 0 → k ≠ 1 → k ≠ 2 → k ≠ 9 →
-      mFinal (vmBase + k) = c0.data.mem (vmBase + k) := by
-    intro k hk h0 h1k h2k h9k
-    simp only [mFinal, Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 2),
-      Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 1),
-      Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 0),
-      Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 9),
-      Function.update_of_ne (by omega : vmBase + k ≠ idx + 2),
-      Function.update_of_ne (by omega : vmBase + k ≠ idx + 1),
-      Function.update_of_ne (by omega : vmBase + k ≠ idx)]
-  refine
-    { curFn := by
-        dsimp only [vmCallEnter]; rw [hM]
-        simp only [mFinal, Function.update_of_ne (by omega : vmBase + 0 ≠ vmBase + 2),
-          Function.update_of_ne (by omega : vmBase + 0 ≠ vmBase + 1), Function.update_self]
-      pc := by
-        dsimp only [vmCallEnter]; rw [hM]
-        simp only [mFinal, Function.update_of_ne (by omega : vmBase + 1 ≠ vmBase + 2),
-          Function.update_self]
-      fp := by dsimp only [vmCallEnter]; rw [hM]; simp only [mFinal, Function.update_self]
-      hp := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 3 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.hp]
-      advSite := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 4 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.advSite]
-      qPtr := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 5 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.qPtr]
-      qLen := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 6 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.qLen]
-      outPtr := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 7 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.outPtr]
-      outLen := by dsimp only [vmCallEnter]; rw [hM, hSlotOther 8 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.outLen]
-      csp := by
-        rw [hM]; dsimp only [vmCallEnter]
-        simp only [mFinal, Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 2),
-          Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 0), Function.update_self,
-          List.length_cons]; omega
-      fnTableSlot := by rw [hM, hSlotOther 10 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.fnTableSlot]
-      codeSlot := by rw [hM, hSlotOther 11 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.codeSlot]
-      callStackSlot := by rw [hM, hSlotOther 12 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.callStackSlot]
-      frameSlot := by rw [hM, hSlotOther 13 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.frameSlot]
-      progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
-        rw [hM]
-        simp only [mFinal, Function.update_of_ne (by omega : a ≠ vmBase + 2),
-          Function.update_of_ne (by omega : a ≠ vmBase + 1),
-          Function.update_of_ne (by omega : a ≠ vmBase + 0),
-          Function.update_of_ne (by omega : a ≠ vmBase + 9),
-          Function.update_of_ne (by omega : a ≠ idx + 2),
-          Function.update_of_ne (by omega : a ≠ idx + 1),
-          Function.update_of_ne (by omega : a ≠ idx)]
-      stackLoaded := by
-        rw [hM]; dsimp only [vmCallEnter, CallStackLoaded]
-        change mFinal idx = st.curFn ∧ mFinal (idx + 1) = st.pc + 1 ∧ mFinal (idx + 2) = st.fp ∧
-          CallStackLoaded mFinal (vmBase + layout.callStackBase) st.callStack
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · simp only [mFinal, Function.update_of_ne (by omega : idx ≠ vmBase + 2),
-            Function.update_of_ne (by omega : idx ≠ vmBase + 1),
-            Function.update_of_ne (by omega : idx ≠ vmBase + 0),
-            Function.update_of_ne (by omega : idx ≠ vmBase + 9),
-            Function.update_of_ne (by omega : idx ≠ idx + 2),
-            Function.update_of_ne (by omega : idx ≠ idx + 1), Function.update_self]
-        · simp only [mFinal, Function.update_of_ne (by omega : idx + 1 ≠ vmBase + 2),
-            Function.update_of_ne (by omega : idx + 1 ≠ vmBase + 1),
-            Function.update_of_ne (by omega : idx + 1 ≠ vmBase + 0),
-            Function.update_of_ne (by omega : idx + 1 ≠ vmBase + 9),
-            Function.update_of_ne (by omega : idx + 1 ≠ idx + 2), Function.update_self]
-        · simp only [mFinal, Function.update_of_ne (by omega : idx + 2 ≠ vmBase + 2),
-            Function.update_of_ne (by omega : idx + 2 ≠ vmBase + 1),
-            Function.update_of_ne (by omega : idx + 2 ≠ vmBase + 0),
-            Function.update_of_ne (by omega : idx + 2 ≠ vmBase + 9), Function.update_self]
-        · exact callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
-            simp only [mFinal, Function.update_of_ne (by omega : a ≠ vmBase + 2),
-              Function.update_of_ne (by omega : a ≠ vmBase + 1),
-              Function.update_of_ne (by omega : a ≠ vmBase + 0),
-              Function.update_of_ne (by omega : a ≠ vmBase + 9),
-              Function.update_of_ne (by omega : a ≠ idx + 2),
-              Function.update_of_ne (by omega : a ≠ idx + 1),
-              Function.update_of_ne (by omega : a ≠ idx)]
-      dataMem := fun a => by
-        dsimp only [vmCallEnter]; rw [hM]
-        simp only [mFinal, Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ vmBase + 2),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ vmBase + 0),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ vmBase + 9),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ idx + 2),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ idx + 1),
-          Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ idx), hRel.dataMem]
-      bank0Mem := fun a ha => by
-        dsimp only [vmCallEnter]; rw [hM]
-        simp only [mFinal, Function.update_of_ne (by omega : a ≠ vmBase + 2),
-          Function.update_of_ne (by omega : a ≠ vmBase + 1),
-          Function.update_of_ne (by omega : a ≠ vmBase + 0),
-          Function.update_of_ne (by omega : a ≠ vmBase + 9),
-          Function.update_of_ne (by omega : a ≠ idx + 2),
-          Function.update_of_ne (by omega : a ≠ idx + 1),
-          Function.update_of_ne (by omega : a ≠ idx), hRel.bank0Mem a ha]
-      queriesEq := hQ1 }
+  exact ⟨goto c1 (vmDonePC loopPC),
+    execStraightJump_spec (W := W) (M := M) pre hBlkPre ⟨hSub.1, by simp [pre]; clear * - hSub; omega⟩ hDoneOut c0 c1 hE1,
+    rfl, op9_vmStateRel hWF hPushCap hRel hM1 hQ1, hA1⟩
 
 private theorem op10_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
     {p : RAMProgram r} {o : Nat} {layout : VMLayout} {prog : VMProg}
@@ -2632,10 +2812,10 @@ private theorem op10_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
-  let r6 := vmReg hr 6 (by omega);  let r7 := vmReg hr 7 (by omega)
-  let r8 := vmReg hr 8 (by omega);  let r9 := vmReg hr 9 (by omega)
-  let r10 := vmReg hr 10 (by omega); let r11 := vmReg hr 11 (by omega)
-  let r15 := vmReg hr 15 (by omega)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide);  let r9 := vmReg hr 9 (by decide)
+  let r10 := vmReg hr 10 (by decide); let r11 := vmReg hr 11 (by decide)
+  let r15 := vmReg hr 15 (by decide)
   let pre : RAMProgram r :=
     [ .const r8 (vmBase + 9),  .load r9 r8, .const r11 3, .bin .sub r9 r9 r11, .store r8 r9
     , .const r6 (vmBase + 12), .load r7 r6, .const r6 vmBase, .bin .add r7 r7 r6
@@ -2689,7 +2869,7 @@ private theorem op10_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
       r6, r7, r8, r9, r10, r11, r15, hR15, hCSP, hRel.callStackSlot,
       hF3, hFvb, hFv0, hFv1, hFv2, hFv9, hFv12, hFsub, hFcs, hFcs0, hFcs1, hFcs2, 
-      eq_false (by omega : vmBase + 12 ≠ vmBase + 9),
+      eq_false (add_ne_add_of_ne (by decide) : vmBase + 12 ≠ vmBase + 9),
       eq_false (by omega : vmBase + layout.callStackBase + 3 * rest.length ≠ vmBase + 9),
       eq_false (by omega : vmBase + layout.callStackBase + 3 * rest.length + 1 ≠ vmBase + 0),
       eq_false (by omega : vmBase + layout.callStackBase + 3 * rest.length + 1 ≠ vmBase + 9),
@@ -2716,26 +2896,26 @@ private theorem op10_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 9)]
   refine
     { curFn := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 0 ≠ vmBase + 2),
-          Function.update_of_ne (by omega : vmBase + 0 ≠ vmBase + 1), Function.update_self]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 0 ≠ vmBase + 2),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 0 ≠ vmBase + 1), Function.update_self]
       pc := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 1 ≠ vmBase + 2),
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 1 ≠ vmBase + 2),
           Function.update_self]
       fp := by rw [hM]; simp only [mFinal, Function.update_self]
-      hp := by rw [hM, hSlotOther 3 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.hp]
-      advSite := by rw [hM, hSlotOther 4 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.advSite]
-      qPtr := by rw [hM, hSlotOther 5 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.qPtr]
-      qLen := by rw [hM, hSlotOther 6 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.qLen]
-      outPtr := by rw [hM, hSlotOther 7 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.outPtr]
-      outLen := by rw [hM, hSlotOther 8 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.outLen]
+      hp := by rw [hM, hSlotOther 3 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.hp]
+      advSite := by rw [hM, hSlotOther 4 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.advSite]
+      qPtr := by rw [hM, hSlotOther 5 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.qPtr]
+      qLen := by rw [hM, hSlotOther 6 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.qLen]
+      outPtr := by rw [hM, hSlotOther 7 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.outPtr]
+      outLen := by rw [hM, hSlotOther 8 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.outLen]
       csp := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 2),
-          Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 9 ≠ vmBase + 0), Function.update_self]
-      fnTableSlot := by rw [hM, hSlotOther 10 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.fnTableSlot]
-      codeSlot := by rw [hM, hSlotOther 11 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.codeSlot]
-      callStackSlot := by rw [hM, hSlotOther 12 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.callStackSlot]
-      frameSlot := by rw [hM, hSlotOther 13 (by omega) (by omega) (by omega) (by omega) (by omega), hRel.frameSlot]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 2),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 9 ≠ vmBase + 0), Function.update_self]
+      fnTableSlot := by rw [hM, hSlotOther 10 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hM, hSlotOther 11 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hM, hSlotOther 12 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hM, hSlotOther 13 (by decide) (by decide) (by decide) (by decide) (by decide), hRel.frameSlot]
       progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
         rw [hM]
         simp only [mFinal, Function.update_of_ne (by omega : a ≠ vmBase + 2),
@@ -2785,9 +2965,9 @@ private theorem op11_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
           { st.setReg d v with pc := st.pc + 1, steps := st.steps + 1 } (cEndOf v) ∧
         (∀ i : Fin r, 16 ≤ i.val → (cEndOf v).data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
-  let r1 := vmReg hr 1 (by omega); let r2 := vmReg hr 2 (by omega)
-  let r4 := vmReg hr 4 (by omega); let r6 := vmReg hr 6 (by omega)
-  let r7 := vmReg hr 7 (by omega); let r8 := vmReg hr 8 (by omega)
+  let r1 := vmReg hr 1 (by decide); let r2 := vmReg hr 2 (by decide)
+  let r4 := vmReg hr 4 (by decide); let r6 := vmReg hr 6 (by decide)
+  let r7 := vmReg hr 7 (by decide); let r8 := vmReg hr 8 (by decide)
   let pre : RAMProgram r := [.bin .add r6 r4 r2, .load r7 r6]
   let suf : RAMProgram r := [.bin .add r6 r4 r1, .store r6 r8] ++ incPCBlock hr vmBase
   have hBlkSplit : BlockAt p o ((pre ++ [.rand r8 r7]) ++ (suf ++ [.jump (vmDonePC loopPC)])) := by
@@ -2798,8 +2978,8 @@ private theorem op11_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       c1.queries = st.queries ∧ c1.data.regs r1 = d ∧
       c1.data.regs r4 = vmBase + layout.frameBase + st.fp ∧
       c1.data.regs r7 = st.reg boundReg ∧
-      c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-      c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+      c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
       RAMData.set, Function.update_apply, ite_true, 
@@ -2824,7 +3004,7 @@ private theorem op11_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
   let s1 (c : RAMCfg r) : RAMCfg r :=
     adv (s0 c) ⟨(s0 c).data.regs, Function.update (s0 c).data.mem (vmBase + layout.frameBase + st.fp + d) (c.data.regs r8)⟩
       (insert (vmBase + layout.frameBase + st.fp + d) (s0 c).touched)
-  let s2 (c : RAMCfg r) : RAMCfg r := adv (s1 c) ((s1 c).data.set (vmReg hr 14 (by omega)) (st.pc + 1)) (s1 c).touched
+  let s2 (c : RAMCfg r) : RAMCfg r := adv (s1 c) ((s1 c).data.set (vmReg hr 14 (by decide)) (st.pc + 1)) (s1 c).touched
   let s3 (c : RAMCfg r) : RAMCfg r := adv (s2 c) ((s2 c).data.set r6 (vmBase + 1)) (s2 c).touched
   let s4 (c : RAMCfg r) : RAMCfg r :=
     adv (s3 c) ⟨(s3 c).data.regs, Function.update (s3 c).data.mem (vmBase + 1) (st.pc + 1)⟩
@@ -2888,6 +3068,71 @@ private theorem op11_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       simpa [cEndOf, s4, s3, s2, s1, s0, cMid, r6, r8, RAMData.set,
         Function.update_of_ne (hne _ _)] using hA1 i hi
 
+private theorem op12_vmStateRel {vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    {st : VMState} {oReg olReg bitLen bulkDelta : Nat} {ws : List Nat} {c0 cEnd : RAMCfg r}
+    (hWF : layout.WellFormed prog)
+    (hStack : 3 * st.callStack.length ≤ layout.frameBase - layout.callStackBase)
+    (hRel0 : VMStateRel vmBase layout prog st c0)
+    (hMemE : cEnd.data.mem = Function.update
+      (Function.update (writeWords c0.data.mem (vmBase + layout.frameBase + st.reg oReg) ws)
+        (vmBase + layout.frameBase + (st.fp + olReg)) bitLen)
+      (vmBase + 1) (st.pc + 1))
+    (hQ : cEnd.queries = st.queries + 1) :
+    VMStateRel vmBase layout prog
+      { st with
+        pc := st.pc + 1
+        mem := Function.update (writeWords st.mem (st.reg oReg) ws) (st.fp + olReg) bitLen
+        steps := st.steps + 1
+        bulkWords := st.bulkWords + bulkDelta
+        queries := st.queries + 1 } cEnd := by
+  have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+  have hNe : ∀ k, k < 14 → k ≠ 1 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
+    intro k hk hne
+    rw [hMemE,
+      Function.update_of_ne (by clear * - hne; omega),
+      Function.update_of_ne (by clear * - hk h1 h2 h3 h4; omega),
+      writeWords_shift_below _ _ _ _ (by clear * - hk h1 h2 h3 h4; omega)]
+  exact {
+    curFn := by rw [hNe 0 (by decide) (by decide), hRel0.curFn]
+    pc := by rw [hMemE, Function.update_self]
+    fp := by rw [hNe 2 (by decide) (by decide), hRel0.fp]
+    hp := by rw [hNe 3 (by decide) (by decide), hRel0.hp]
+    advSite := by rw [hNe 4 (by decide) (by decide), hRel0.advSite]
+    qPtr := by rw [hNe 5 (by decide) (by decide), hRel0.qPtr]
+    qLen := by rw [hNe 6 (by decide) (by decide), hRel0.qLen]
+    outPtr := by rw [hNe 7 (by decide) (by decide), hRel0.outPtr]
+    outLen := by rw [hNe 8 (by decide) (by decide), hRel0.outLen]
+    csp := by rw [hNe 9 (by decide) (by decide), hRel0.csp]
+    fnTableSlot := by rw [hNe 10 (by decide) (by decide), hRel0.fnTableSlot]
+    codeSlot := by rw [hNe 11 (by decide) (by decide), hRel0.codeSlot]
+    callStackSlot := by rw [hNe 12 (by decide) (by decide), hRel0.callStackSlot]
+    frameSlot := by rw [hNe 13 (by decide) (by decide), hRel0.frameSlot]
+    progLoaded := programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => by
+      rw [hMemE,
+        Function.update_of_ne (by clear * - ha1 h1; omega),
+        Function.update_of_ne (by clear * - ha2 h4; omega),
+        writeWords_shift_below _ _ _ _ (by clear * - ha2 h4; omega)]
+    stackLoaded := callStackLoaded_congr hRel0.stackLoaded fun a ha1 ha2 => by
+      dsimp only at ha2
+      rw [hMemE,
+        Function.update_of_ne (by clear * - ha1 h1 h2 h3; omega),
+        Function.update_of_ne (by clear * - ha2 hStack h4; omega),
+        writeWords_shift_below _ _ _ _ (by clear * - ha2 hStack h4; omega)]
+    dataMem := fun a => by
+      dsimp only
+      rw [hMemE, Function.update_of_ne (by clear * - h1 h2 h3 h4; omega)]
+      by_cases ha : a = st.fp + olReg
+      · subst ha; simp
+      · simp only [Function.update_of_ne (by clear * - ha; omega : vmBase + layout.frameBase + a ≠ vmBase + layout.frameBase + (st.fp + olReg)),
+          Function.update_of_ne ha]
+        exact writeWords_shift_in c0.data.mem st.mem (vmBase + layout.frameBase) (st.reg oReg) ws a hRel0.dataMem
+    bank0Mem := fun a ha => by
+      rw [hMemE,
+        Function.update_of_ne (by clear * - ha; omega),
+        Function.update_of_ne (by clear * - ha; omega),
+        writeWords_shift_below _ _ _ _ (by clear * - ha; omega), hRel0.bank0Mem a ha]
+    queriesEq := hQ }
+
 private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
     {p : RAMProgram r} {o : Nat} {layout : VMLayout} {prog : VMProg}
     {st : VMState} {maxAnsWords : Nat} (pReg lReg oReg olReg : Nat)
@@ -2914,12 +3159,12 @@ private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
         (∀ i : Fin r, 16 ≤ i.val → c'.data.regs i = regs0 i) := by
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   rcases hSafeQ with ⟨hFP, hFL, hFO, hFOL, hFitIn, hFitOut, hAnsBnd⟩
-  let r1 := vmReg hr 1 (by omega);  let r2 := vmReg hr 2 (by omega)
-  let r3 := vmReg hr 3 (by omega);  let r4 := vmReg hr 4 (by omega)
-  let r5 := vmReg hr 5 (by omega);  let r6 := vmReg hr 6 (by omega)
-  let r7 := vmReg hr 7 (by omega);  let r8 := vmReg hr 8 (by omega)
-  let r9 := vmReg hr 9 (by omega);  let r10 := vmReg hr 10 (by omega)
-  let r11 := vmReg hr 11 (by omega); let r12 := vmReg hr 12 (by omega)
+  let r1 := vmReg hr 1 (by decide);  let r2 := vmReg hr 2 (by decide)
+  let r3 := vmReg hr 3 (by decide);  let r4 := vmReg hr 4 (by decide)
+  let r5 := vmReg hr 5 (by decide);  let r6 := vmReg hr 6 (by decide)
+  let r7 := vmReg hr 7 (by decide);  let r8 := vmReg hr 8 (by decide)
+  let r9 := vmReg hr 9 (by decide);  let r10 := vmReg hr 10 (by decide)
+  let r11 := vmReg hr 11 (by decide); let r12 := vmReg hr 12 (by decide)
   let pre : RAMProgram r :=
     [ .const r6 (2 ^ 32), .bin .mod r7 r3 r6, .bin .div r8 r3 r6
     , .bin .add r9 r4 r1,  .load r9 r9,  .bin .add r9 r5 r9
@@ -2951,8 +3196,8 @@ private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
       c1.data.regs r9 = vmBase + layout.frameBase + st.reg pReg ∧
       c1.data.regs r10 = st.reg lReg ∧
       c1.data.regs r11 = vmBase + layout.frameBase + st.reg oReg ∧
-      c1.data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-      c1.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      c1.data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+      c1.data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
       RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -2991,7 +3236,7 @@ private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
   let s1 (c : RAMCfg r) : RAMCfg r :=
     adv (s0 c) ⟨(s0 c).data.regs, Function.update (s0 c).data.mem (vmBase + layout.frameBase + st.fp + olReg) (c.data.regs r12)⟩
       (insert (vmBase + layout.frameBase + st.fp + olReg) (s0 c).touched)
-  let s2 (c : RAMCfg r) : RAMCfg r := adv (s1 c) ((s1 c).data.set (vmReg hr 14 (by omega)) (st.pc + 1)) (s1 c).touched
+  let s2 (c : RAMCfg r) : RAMCfg r := adv (s1 c) ((s1 c).data.set (vmReg hr 14 (by decide)) (st.pc + 1)) (s1 c).touched
   let s3 (c : RAMCfg r) : RAMCfg r := adv (s2 c) ((s2 c).data.set r6 (vmBase + 1)) (s2 c).touched
   let s4 (c : RAMCfg r) : RAMCfg r :=
     adv (s3 c) ⟨(s3 c).data.regs, Function.update (s3 c).data.mem (vmBase + 1) (st.pc + 1)⟩
@@ -3068,7 +3313,6 @@ private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
           (∀ i : Fin r, 16 ≤ i.val →
             (cEndQ (queryCfg w c1 r9 r10 r11 r12 q ans)).data.regs i = regs0 i) := by
         intro ans
-        have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
         let bits := BitCodec.encode (⟨q, ans⟩ : Σ q' : W.Domain, W.Range q')
         let ws := packBits w bits
         let cQ := queryCfg w c1 r9 r10 r11 r12 q ans
@@ -3077,47 +3321,10 @@ private theorem op12_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
               (vmBase + layout.frameBase + (st.fp + olReg)) bits.length)
             (vmBase + 1) (st.pc + 1) := by
           simp [cEndQ, s4, s3, s2, s1, s0, cQ, queryCfg, RAMData.set, hM1, h11', bits, ws, Nat.add_assoc]
-        have hRel0 := hInv.rel
-        have hNe : ∀ k, k < 14 → k ≠ 1 → (cEndQ cQ).data.mem (vmBase + k) = c0.data.mem (vmBase + k) := by
-          intro k hk hne
-          rw [hMemE, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-            writeWords_shift_below _ _ _ _ (by omega)]
-        refine ⟨{
-          curFn := by rw [hNe 0 (by omega) (by omega), hRel0.curFn]
-          pc := by rw [hMemE, Function.update_self]
-          fp := by rw [hNe 2 (by omega) (by omega), hRel0.fp]
-          hp := by rw [hNe 3 (by omega) (by omega), hRel0.hp]
-          advSite := by rw [hNe 4 (by omega) (by omega), hRel0.advSite]
-          qPtr := by rw [hNe 5 (by omega) (by omega), hRel0.qPtr]
-          qLen := by rw [hNe 6 (by omega) (by omega), hRel0.qLen]
-          outPtr := by rw [hNe 7 (by omega) (by omega), hRel0.outPtr]
-          outLen := by rw [hNe 8 (by omega) (by omega), hRel0.outLen]
-          csp := by rw [hNe 9 (by omega) (by omega), hRel0.csp]
-          fnTableSlot := by rw [hNe 10 (by omega) (by omega), hRel0.fnTableSlot]
-          codeSlot := by rw [hNe 11 (by omega) (by omega), hRel0.codeSlot]
-          callStackSlot := by rw [hNe 12 (by omega) (by omega), hRel0.callStackSlot]
-          frameSlot := by rw [hNe 13 (by omega) (by omega), hRel0.frameSlot]
-          progLoaded := programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => by
-            rw [hMemE, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              writeWords_shift_below _ _ _ _ (by omega)]
-          stackLoaded := callStackLoaded_congr hRel0.stackLoaded fun a ha1 ha2 => by
-            dsimp only [stAns] at ha2
-            rw [hMemE, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              writeWords_shift_below _ _ _ _ (by omega)]
-          dataMem := fun a => by
-            dsimp only [stAns]
-            rw [hMemE, Function.update_of_ne (by omega)]
-            by_cases ha : a = st.fp + olReg
-            · subst ha; simp [bits]
-            · simp only [Function.update_of_ne (by omega : vmBase + layout.frameBase + a ≠ vmBase + layout.frameBase + (st.fp + olReg)),
-                Function.update_of_ne ha]
-              exact writeWords_shift_in c0.data.mem st.mem (vmBase + layout.frameBase) (st.reg oReg) ws a hRel0.dataMem
-          bank0Mem := fun a ha => by
-            rw [hMemE, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              writeWords_shift_below _ _ _ _ (by omega), hRel0.bank0Mem a ha]
-          queriesEq := by simp [cEndQ, s4, s3, s2, s1, s0, queryCfg, hQ1, stAns] }, ?_⟩
+        refine ⟨op12_vmStateRel hWF hStack hInv.rel hMemE
+          (by simp [cEndQ, s4, s3, s2, s1, s0, queryCfg, hQ1]), ?_⟩
         intro i hi
-        have hne : ∀ k (hk : k < 16), i ≠ vmReg hr k hk := fun k hk h => by rw [h] at hi; simp [vmReg] at hi; omega
+        have hne : ∀ k (hk : k < 16), i ≠ vmReg hr k hk := fun k hk h => by rw [h] at hi; simp [vmReg] at hi; clear * - hi hk; omega
         simpa [cEndQ, s4, s3, s2, s1, s0, cQ, queryCfg, r6, r12, RAMData.set,
           Function.update_of_ne (hne _ _)] using hA1 i hi
       refine ⟨m, ?_, ?_, ?_⟩
@@ -3175,9 +3382,9 @@ private theorem op13_spec (hr : 16 ≤ r) {w vmBase advResumePC loopPC : Nat} {M
           steps := st.steps + 1 } cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
-  let r4 := vmReg hr 4 (by omega);  let r6 := vmReg hr 6 (by omega)
-  let r7 := vmReg hr 7 (by omega);  let r8 := vmReg hr 8 (by omega)
-  let r15 := vmReg hr 15 (by omega)
+  let r4 := vmReg hr 4 (by decide);  let r6 := vmReg hr 6 (by decide)
+  let r7 := vmReg hr 7 (by decide);  let r8 := vmReg hr 8 (by decide)
+  let r15 := vmReg hr 15 (by decide)
   let pre : RAMProgram r :=
     [ .load r7 r4, .const r6 (vmBase + 4), .store r6 r7
     , .bin .add r8 r4 r15, .load r7 r8, .const r6 (vmBase + 5), .store r6 r7
@@ -3247,37 +3454,40 @@ private theorem op13_spec (hr : 16 ≤ r) {w vmBase advResumePC loopPC : Nat} {M
     simp only [mFinal, Function.update_of_ne h1a, Function.update_of_ne h8a,
       Function.update_of_ne h7a, Function.update_of_ne h6a, Function.update_of_ne h5a,
       Function.update_of_ne h4a]
+  have hSlot : ∀ k, k ≠ 1 → k ≠ 4 → k ≠ 5 → k ≠ 6 → k ≠ 7 → k ≠ 8 → mFinal (vmBase + k) = c0.data.mem (vmBase + k) :=
+    fun k h1k h4k h5k h6k h7k h8k => hOther (vmBase + k) (add_ne_add_of_ne h1k) (add_ne_add_of_ne h4k)
+      (add_ne_add_of_ne h5k) (add_ne_add_of_ne h6k) (add_ne_add_of_ne h7k) (add_ne_add_of_ne h8k)
   refine
-    { curFn := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.curFn]
+    { curFn := by rw [hM, hSlot 0 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.curFn]
       pc := by rw [hM]; simp only [mFinal, Function.update_self]
-      fp := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.fp]
-      hp := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.hp]
+      fp := by rw [hM, hSlot 2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.fp]
+      hp := by rw [hM, hSlot 3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.hp]
       advSite := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 4 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 4 ≠ vmBase + 8),
-          Function.update_of_ne (by omega : vmBase + 4 ≠ vmBase + 7),
-          Function.update_of_ne (by omega : vmBase + 4 ≠ vmBase + 6),
-          Function.update_of_ne (by omega : vmBase + 4 ≠ vmBase + 5), Function.update_self]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 4 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 4 ≠ vmBase + 8),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 4 ≠ vmBase + 7),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 4 ≠ vmBase + 6),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 4 ≠ vmBase + 5), Function.update_self]
       qPtr := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 5 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 5 ≠ vmBase + 8),
-          Function.update_of_ne (by omega : vmBase + 5 ≠ vmBase + 7),
-          Function.update_of_ne (by omega : vmBase + 5 ≠ vmBase + 6), Function.update_self]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 5 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 5 ≠ vmBase + 8),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 5 ≠ vmBase + 7),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 5 ≠ vmBase + 6), Function.update_self]
       qLen := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 6 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 6 ≠ vmBase + 8),
-          Function.update_of_ne (by omega : vmBase + 6 ≠ vmBase + 7), Function.update_self]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 6 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 6 ≠ vmBase + 8),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 6 ≠ vmBase + 7), Function.update_self]
       outPtr := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 7 ≠ vmBase + 1),
-          Function.update_of_ne (by omega : vmBase + 7 ≠ vmBase + 8), Function.update_self]
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 7 ≠ vmBase + 1),
+          Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 7 ≠ vmBase + 8), Function.update_self]
       outLen := by
-        rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 8 ≠ vmBase + 1),
+        rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 8 ≠ vmBase + 1),
           Function.update_self]
-      csp := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.csp]
-      fnTableSlot := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.fnTableSlot]
-      codeSlot := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.codeSlot]
-      callStackSlot := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.callStackSlot]
-      frameSlot := by rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRel.frameSlot]
+      csp := by rw [hM, hSlot 9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.csp]
+      fnTableSlot := by rw [hM, hSlot 10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.fnTableSlot]
+      codeSlot := by rw [hM, hSlot 11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.codeSlot]
+      callStackSlot := by rw [hM, hSlot 12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.callStackSlot]
+      frameSlot := by rw [hM, hSlot 13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRel.frameSlot]
       progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
         rw [hM, hOther _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)]
       stackLoaded := callStackLoaded_congr hRel.stackLoaded fun a ha1 ha2 => by
@@ -3308,8 +3518,8 @@ private theorem op0_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   have hRel := hInv.rel
   let blk : RAMProgram r :=
-    [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-     .store (vmReg hr 6 (by omega)) (vmReg hr 2 (by omega))] ++ incPCBlock hr vmBase
+    [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+     .store (vmReg hr 6 (by decide)) (vmReg hr 2 (by decide))] ++ incPCBlock hr vmBase
   have hPreE : ∃ c2, execStraight w blk c0 = some c2 ∧
       c2.data.mem = Function.update (Function.update c0.data.mem (vmBase + layout.frameBase + (st.fp + d)) imm) (vmBase + 1) (st.pc + 1) ∧
       c2.queries = st.queries ∧ (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
@@ -3350,10 +3560,10 @@ private theorem op1_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   have hRel := hInv.rel
   let blk : RAMProgram r :=
-    [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega)),
-     .load (vmReg hr 7 (by omega)) (vmReg hr 6 (by omega)),
-     .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-     .store (vmReg hr 6 (by omega)) (vmReg hr 7 (by omega))] ++ incPCBlock hr vmBase
+    [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide)),
+     .load (vmReg hr 7 (by decide)) (vmReg hr 6 (by decide)),
+     .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+     .store (vmReg hr 6 (by decide)) (vmReg hr 7 (by decide))] ++ incPCBlock hr vmBase
   have hPreE : ∃ c2, execStraight w blk c0 = some c2 ∧
       c2.data.mem = Function.update (Function.update c0.data.mem (vmBase + layout.frameBase + (st.fp + d)) (st.reg s)) (vmBase + 1) (st.pc + 1) ∧
       c2.queries = st.queries ∧ (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
@@ -3400,14 +3610,14 @@ private theorem op2_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = regs0 i) := by
   have hRel := hInv.rel
   let pre : RAMProgram r :=
-    [ .const (vmReg hr 6 (by omega)) (2 ^ 32)
-    , .bin .mod (vmReg hr 7 (by omega)) (vmReg hr 3 (by omega)) (vmReg hr 6 (by omega))
-    , .bin .div (vmReg hr 0 (by omega)) (vmReg hr 3 (by omega)) (vmReg hr 6 (by omega))
-    , .bin .add (vmReg hr 8 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega))
-    , .load (vmReg hr 8 (by omega)) (vmReg hr 8 (by omega))
-    , .bin .add (vmReg hr 9 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 7 (by omega))
-    , .load (vmReg hr 9 (by omega)) (vmReg hr 9 (by omega))
-    , .bin .add (vmReg hr 10 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)) ]
+    [ .const (vmReg hr 6 (by decide)) (2 ^ 32)
+    , .bin .mod (vmReg hr 7 (by decide)) (vmReg hr 3 (by decide)) (vmReg hr 6 (by decide))
+    , .bin .div (vmReg hr 0 (by decide)) (vmReg hr 3 (by decide)) (vmReg hr 6 (by decide))
+    , .bin .add (vmReg hr 8 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide))
+    , .load (vmReg hr 8 (by decide)) (vmReg hr 8 (by decide))
+    , .bin .add (vmReg hr 9 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 7 (by decide))
+    , .load (vmReg hr 9 (by decide)) (vmReg hr 9 (by decide))
+    , .bin .add (vmReg hr 10 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)) ]
   have hMod : (b + 2 ^ 32 * ramBinOpToNat op) % 2 ^ 32 = b := by
     rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hBLt]
   have hDiv : (b + 2 ^ 32 * ramBinOpToNat op) / 2 ^ 32 = ramBinOpToNat op := by
@@ -3418,12 +3628,12 @@ private theorem op2_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hR1 := hInv.r1; have hR2 := hInv.r2; have hR3 := hInv.r3; simp only [encodeVMInstr] at hR1 hR2 hR3
   have hPreE : ∃ c2, execStraight w pre c0 = some c2 ∧
       VMStateRel vmBase layout prog st c2 ∧
-      c2.data.regs (vmReg hr 0 (by omega)) = ramBinOpToNat op ∧
-      c2.data.regs (vmReg hr 8 (by omega)) = st.reg a ∧
-      c2.data.regs (vmReg hr 9 (by omega)) = st.reg b ∧
-      c2.data.regs (vmReg hr 10 (by omega)) = vmBase + layout.frameBase + (st.fp + d) ∧
-      c2.data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-      c2.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      c2.data.regs (vmReg hr 0 (by decide)) = ramBinOpToNat op ∧
+      c2.data.regs (vmReg hr 8 (by decide)) = st.reg a ∧
+      c2.data.regs (vmReg hr 9 (by decide)) = st.reg b ∧
+      c2.data.regs (vmReg hr 10 (by decide)) = vmBase + layout.frameBase + (st.fp + d) ∧
+      c2.data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+      c2.data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
       RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -3472,13 +3682,13 @@ private theorem op3_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hRel := hInv.rel
   have hFitSum : Fits w (st.reg base + off) := fits_of_le (by omega) hFitAddr
   let blk : RAMProgram r :=
-    [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega)),
-     .load (vmReg hr 7 (by omega)) (vmReg hr 6 (by omega)),
-     .bin .add (vmReg hr 7 (by omega)) (vmReg hr 7 (by omega)) (vmReg hr 3 (by omega)),
-     .bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega)),
-     .load (vmReg hr 8 (by omega)) (vmReg hr 7 (by omega)),
-     .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-     .store (vmReg hr 6 (by omega)) (vmReg hr 8 (by omega))] ++ incPCBlock hr vmBase
+    [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide)),
+     .load (vmReg hr 7 (by decide)) (vmReg hr 6 (by decide)),
+     .bin .add (vmReg hr 7 (by decide)) (vmReg hr 7 (by decide)) (vmReg hr 3 (by decide)),
+     .bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide)),
+     .load (vmReg hr 8 (by decide)) (vmReg hr 7 (by decide)),
+     .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+     .store (vmReg hr 6 (by decide)) (vmReg hr 8 (by decide))] ++ incPCBlock hr vmBase
   have hPreE : ∃ c2, execStraight w blk c0 = some c2 ∧
       c2.data.mem = Function.update (Function.update c0.data.mem (vmBase + layout.frameBase + (st.fp + d))
         (st.mem (st.reg base + off))) (vmBase + 1) (st.pc + 1) ∧
@@ -3527,13 +3737,13 @@ private theorem op4_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hRel := hInv.rel
   have hFitSum : Fits w (st.reg base + off) := fits_of_le (by omega) hFitAddr
   let blk : RAMProgram r :=
-    [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-     .load (vmReg hr 7 (by omega)) (vmReg hr 6 (by omega)),
-     .bin .add (vmReg hr 7 (by omega)) (vmReg hr 7 (by omega)) (vmReg hr 2 (by omega)),
-     .bin .add (vmReg hr 7 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 7 (by omega)),
-     .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 3 (by omega)),
-     .load (vmReg hr 8 (by omega)) (vmReg hr 6 (by omega)),
-     .store (vmReg hr 7 (by omega)) (vmReg hr 8 (by omega))] ++ incPCBlock hr vmBase
+    [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+     .load (vmReg hr 7 (by decide)) (vmReg hr 6 (by decide)),
+     .bin .add (vmReg hr 7 (by decide)) (vmReg hr 7 (by decide)) (vmReg hr 2 (by decide)),
+     .bin .add (vmReg hr 7 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 7 (by decide)),
+     .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 3 (by decide)),
+     .load (vmReg hr 8 (by decide)) (vmReg hr 6 (by decide)),
+     .store (vmReg hr 7 (by decide)) (vmReg hr 8 (by decide))] ++ incPCBlock hr vmBase
   have hPreE : ∃ c2, execStraight w blk c0 = some c2 ∧
       c2.data.mem = Function.update (Function.update c0.data.mem (vmBase + layout.frameBase + (st.reg base + off))
         (st.reg val)) (vmBase + 1) (st.pc + 1) ∧
@@ -3584,14 +3794,14 @@ private theorem op5_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
   have hRel := hInv.rel
   let blk : RAMProgram r :=
-    [.bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega)),
-     .load (vmReg hr 7 (by omega)) (vmReg hr 6 (by omega)),
-     .const (vmReg hr 8 (by omega)) (vmBase + 3),
-     .load (vmReg hr 9 (by omega)) (vmReg hr 8 (by omega)),
-     .bin .add (vmReg hr 10 (by omega)) (vmReg hr 9 (by omega)) (vmReg hr 7 (by omega)),
-     .store (vmReg hr 8 (by omega)) (vmReg hr 10 (by omega)),
-     .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega)),
-     .store (vmReg hr 6 (by omega)) (vmReg hr 9 (by omega))] ++ incPCBlock hr vmBase
+    [.bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide)),
+     .load (vmReg hr 7 (by decide)) (vmReg hr 6 (by decide)),
+     .const (vmReg hr 8 (by decide)) (vmBase + 3),
+     .load (vmReg hr 9 (by decide)) (vmReg hr 8 (by decide)),
+     .bin .add (vmReg hr 10 (by decide)) (vmReg hr 9 (by decide)) (vmReg hr 7 (by decide)),
+     .store (vmReg hr 8 (by decide)) (vmReg hr 10 (by decide)),
+     .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide)),
+     .store (vmReg hr 6 (by decide)) (vmReg hr 9 (by decide))] ++ incPCBlock hr vmBase
   let mFinal : Nat → Nat :=
     Function.update
       (Function.update
@@ -3624,23 +3834,23 @@ private theorem op5_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
         Function.update_of_ne (by omega : vmBase + k ≠ vmBase + layout.frameBase + (st.fp + d)),
         Function.update_of_ne (by omega : vmBase + k ≠ vmBase + 3)]
     refine
-      { curFn := by dsimp only [VMState.setReg]; rw [hM, hNe 0 (by omega) (by omega) (by omega), hRel.curFn]
+      { curFn := by dsimp only [VMState.setReg]; rw [hM, hNe 0 (by decide) (by decide) (by decide), hRel.curFn]
         pc := by rw [hM]; simp only [mFinal, Function.update_self]
-        fp := by dsimp only [VMState.setReg]; rw [hM, hNe 2 (by omega) (by omega) (by omega), hRel.fp]
+        fp := by dsimp only [VMState.setReg]; rw [hM, hNe 2 (by decide) (by decide) (by decide), hRel.fp]
         hp := by
-          rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : vmBase + 3 ≠ vmBase + 1),
+          rw [hM]; simp only [mFinal, Function.update_of_ne (add_ne_add_of_ne (by decide) : vmBase + 3 ≠ vmBase + 1),
             Function.update_of_ne (by omega : vmBase + 3 ≠ vmBase + layout.frameBase + (st.fp + d)),
             Function.update_self]
-        advSite := by dsimp only [VMState.setReg]; rw [hM, hNe 4 (by omega) (by omega) (by omega), hRel.advSite]
-        qPtr := by dsimp only [VMState.setReg]; rw [hM, hNe 5 (by omega) (by omega) (by omega), hRel.qPtr]
-        qLen := by dsimp only [VMState.setReg]; rw [hM, hNe 6 (by omega) (by omega) (by omega), hRel.qLen]
-        outPtr := by dsimp only [VMState.setReg]; rw [hM, hNe 7 (by omega) (by omega) (by omega), hRel.outPtr]
-        outLen := by dsimp only [VMState.setReg]; rw [hM, hNe 8 (by omega) (by omega) (by omega), hRel.outLen]
-        csp := by dsimp only [VMState.setReg]; rw [hM, hNe 9 (by omega) (by omega) (by omega), hRel.csp]
-        fnTableSlot := by rw [hM, hNe 10 (by omega) (by omega) (by omega), hRel.fnTableSlot]
-        codeSlot := by rw [hM, hNe 11 (by omega) (by omega) (by omega), hRel.codeSlot]
-        callStackSlot := by rw [hM, hNe 12 (by omega) (by omega) (by omega), hRel.callStackSlot]
-        frameSlot := by rw [hM, hNe 13 (by omega) (by omega) (by omega), hRel.frameSlot]
+        advSite := by dsimp only [VMState.setReg]; rw [hM, hNe 4 (by decide) (by decide) (by decide), hRel.advSite]
+        qPtr := by dsimp only [VMState.setReg]; rw [hM, hNe 5 (by decide) (by decide) (by decide), hRel.qPtr]
+        qLen := by dsimp only [VMState.setReg]; rw [hM, hNe 6 (by decide) (by decide) (by decide), hRel.qLen]
+        outPtr := by dsimp only [VMState.setReg]; rw [hM, hNe 7 (by decide) (by decide) (by decide), hRel.outPtr]
+        outLen := by dsimp only [VMState.setReg]; rw [hM, hNe 8 (by decide) (by decide) (by decide), hRel.outLen]
+        csp := by dsimp only [VMState.setReg]; rw [hM, hNe 9 (by decide) (by decide) (by decide), hRel.csp]
+        fnTableSlot := by rw [hM, hNe 10 (by decide) (by decide) (by decide), hRel.fnTableSlot]
+        codeSlot := by rw [hM, hNe 11 (by decide) (by decide) (by decide), hRel.codeSlot]
+        callStackSlot := by rw [hM, hNe 12 (by decide) (by decide) (by decide), hRel.callStackSlot]
+        frameSlot := by rw [hM, hNe 13 (by decide) (by decide) (by decide), hRel.frameSlot]
         progLoaded := programLoaded_congr hWF hRel.progLoaded fun a ha1 ha2 => by
           rw [hM]; simp only [mFinal, Function.update_of_ne (by omega : a ≠ vmBase + 1),
             Function.update_of_ne (by omega : a ≠ vmBase + layout.frameBase + (st.fp + d)),
@@ -3687,8 +3897,8 @@ private theorem op6_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros}
   have hDoneOut : ¬ InR loopPC (vmDonePC loopPC) (vmDonePC loopPC) := by simp [InR]
   have hRel := hInv.rel
   let blk : RAMProgram r :=
-    [.const (vmReg hr 6 (by omega)) (vmBase + 1),
-     .store (vmReg hr 6 (by omega)) (vmReg hr 1 (by omega))]
+    [.const (vmReg hr 6 (by decide)) (vmBase + 1),
+     .store (vmReg hr 6 (by decide)) (vmReg hr 1 (by decide))]
   have hPreE : ∃ c2, execStraight w blk c0 = some c2 ∧
       c2.data.mem = Function.update c0.data.mem (vmBase + 1) tgt ∧
       c2.queries = st.queries ∧ (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
@@ -3727,15 +3937,15 @@ private theorem op14_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
   have hRel := hInv.rel
   have hFitD := hInsSafe.1; have hFitS := hInsSafe.2.1; have hFitL := hInsSafe.2.2.1
   let pre : RAMProgram r :=
-    [ .const (vmReg hr 6 (by omega)) (2 ^ 32)
-    , .bin .mod (vmReg hr 7 (by omega)) (vmReg hr 3 (by omega)) (vmReg hr 6 (by omega))
-    , .bin .div (vmReg hr 0 (by omega)) (vmReg hr 3 (by omega)) (vmReg hr 6 (by omega))
-    , .bin .add (vmReg hr 8 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 7 (by omega))
-    , .load (vmReg hr 8 (by omega)) (vmReg hr 8 (by omega))
-    , .bin .add (vmReg hr 7 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega))
-    , .load (vmReg hr 7 (by omega)) (vmReg hr 7 (by omega))
-    , .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 1 (by omega))
-    , .load (vmReg hr 6 (by omega)) (vmReg hr 6 (by omega)) ]
+    [ .const (vmReg hr 6 (by decide)) (2 ^ 32)
+    , .bin .mod (vmReg hr 7 (by decide)) (vmReg hr 3 (by decide)) (vmReg hr 6 (by decide))
+    , .bin .div (vmReg hr 0 (by decide)) (vmReg hr 3 (by decide)) (vmReg hr 6 (by decide))
+    , .bin .add (vmReg hr 8 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 7 (by decide))
+    , .load (vmReg hr 8 (by decide)) (vmReg hr 8 (by decide))
+    , .bin .add (vmReg hr 7 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide))
+    , .load (vmReg hr 7 (by decide)) (vmReg hr 7 (by decide))
+    , .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 1 (by decide))
+    , .load (vmReg hr 6 (by decide)) (vmReg hr 6 (by decide)) ]
   have hMod : (l + 2 ^ 32 * op.toNat) % 2 ^ 32 = l := by
     rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hLLt]
   have hDiv : (l + 2 ^ 32 * op.toNat) / 2 ^ 32 = op.toNat := by
@@ -3746,15 +3956,15 @@ private theorem op14_spec (hr : 16 ≤ r) {w vmBase loopPC : Nat} {M : RAMMacros
   have hR1 := hInv.r1; have hR2 := hInv.r2; have hR3 := hInv.r3; simp only [encodeVMInstr] at hR1 hR2 hR3
   have hPreE : ∃ c2, execStraight w pre c0 = some c2 ∧
       VMStateRel vmBase layout prog st c2 ∧
-      c2.data.regs (vmReg hr 0 (by omega)) = op.toNat ∧
-      c2.data.regs (vmReg hr 1 (by omega)) = d ∧
-      c2.data.regs (vmReg hr 4 (by omega)) = vmBase + layout.frameBase + st.fp ∧
-      c2.data.regs (vmReg hr 5 (by omega)) = vmBase + layout.frameBase ∧
-      c2.data.regs (vmReg hr 6 (by omega)) = st.reg d ∧
-      c2.data.regs (vmReg hr 7 (by omega)) = st.reg s ∧
-      c2.data.regs (vmReg hr 8 (by omega)) = st.reg l ∧
-      c2.data.regs (vmReg hr 14 (by omega)) = st.pc ∧
-      c2.data.regs (vmReg hr 15 (by omega)) = 1 ∧
+      c2.data.regs (vmReg hr 0 (by decide)) = op.toNat ∧
+      c2.data.regs (vmReg hr 1 (by decide)) = d ∧
+      c2.data.regs (vmReg hr 4 (by decide)) = vmBase + layout.frameBase + st.fp ∧
+      c2.data.regs (vmReg hr 5 (by decide)) = vmBase + layout.frameBase ∧
+      c2.data.regs (vmReg hr 6 (by decide)) = st.reg d ∧
+      c2.data.regs (vmReg hr 7 (by decide)) = st.reg s ∧
+      c2.data.regs (vmReg hr 8 (by decide)) = st.reg l ∧
+      c2.data.regs (vmReg hr 14 (by decide)) = st.pc ∧
+      c2.data.regs (vmReg hr 15 (by decide)) = 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
       RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -3803,21 +4013,21 @@ private theorem op15_spec (hr : 16 ≤ r) {w vmBase advResumePC loopPC haltPC : 
   intro st' res
   have hRel := hInv.rel
   let pre : RAMProgram r :=
-    [ .copy (vmReg hr 0 (by omega)) (vmReg hr 1 (by omega))
-    , .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 2 (by omega))
-    , .load (vmReg hr 1 (by omega)) (vmReg hr 6 (by omega))
-    , .bin .add (vmReg hr 1 (by omega)) (vmReg hr 5 (by omega)) (vmReg hr 1 (by omega))
-    , .bin .add (vmReg hr 6 (by omega)) (vmReg hr 4 (by omega)) (vmReg hr 3 (by omega))
-    , .load (vmReg hr 2 (by omega)) (vmReg hr 6 (by omega)) ]
+    [ .copy (vmReg hr 0 (by decide)) (vmReg hr 1 (by decide))
+    , .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 2 (by decide))
+    , .load (vmReg hr 1 (by decide)) (vmReg hr 6 (by decide))
+    , .bin .add (vmReg hr 1 (by decide)) (vmReg hr 5 (by decide)) (vmReg hr 1 (by decide))
+    , .bin .add (vmReg hr 6 (by decide)) (vmReg hr 4 (by decide)) (vmReg hr 3 (by decide))
+    , .load (vmReg hr 2 (by decide)) (vmReg hr 6 (by decide)) ]
   have hR1 := hInv.r1; have hR2 := hInv.r2; have hR3 := hInv.r3; simp only [encodeVMInstr] at hR1 hR2 hR3
   have hFitP' : Fits w (vmBase + layout.frameBase + (st.fp + pReg)) := by simpa [Nat.add_assoc] using hFitP
   have hFitL' : Fits w (vmBase + layout.frameBase + (st.fp + lReg)) := by simpa [Nat.add_assoc] using hFitL
   have hFitPtr' : Fits w (vmBase + layout.frameBase + st.mem (st.fp + pReg)) := hFitPtr
   have hPreE : ∃ c2, execStraight w pre c0 = some c2 ∧
       VMStateRel vmBase layout prog st' c2 ∧
-      c2.data.regs (vmReg hr 0 (by omega)) = kind.toNat ∧
-      c2.data.regs (vmReg hr 1 (by omega)) = vmBase + layout.frameBase + st.reg pReg ∧
-      c2.data.regs (vmReg hr 2 (by omega)) = st.reg lReg ∧
+      c2.data.regs (vmReg hr 0 (by decide)) = kind.toNat ∧
+      c2.data.regs (vmReg hr 1 (by decide)) = vmBase + layout.frameBase + st.reg pReg ∧
+      c2.data.regs (vmReg hr 2 (by decide)) = st.reg lReg ∧
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = regs0 i) := by
     simp only [pre, execStraight, detStep, Option.bind_some, RAMBinOp.eval, adv_data,
       RAMData.set, Function.update_apply, vmReg_eq_iff, Nat.reduceEqDiff, ite_true, ite_false,
@@ -3883,7 +4093,7 @@ theorem vmStepProg_sim {ι : Type} {W : OracleSpec ι}
   have hFv1 : Fits w (vmBase + 1) := fits_of_le (by omega) hFF
   have hFv3 : Fits w (vmBase + 3) := fits_of_le (by omega) hFF
   have hFitMid : ∀ k, k < 16 → Fits w k := fun k hk => fits_small hw64 (by omega)
-  have hne06 : vmReg hr 0 (by omega) ≠ vmReg hr 6 (by omega) := by simp
+  have hne06 : vmReg hr 0 (by decide) ≠ vmReg hr 6 (by decide) := by simp
   have hBlkF : BlockAt p loopPC (fetchBlock hr vmBase) := hBlk.left
   have hBlkD : BlockAt p (loopPC + 31)
       (opcodeDispatch hr vmBase advResumePC (vmDonePC loopPC) haltPC (loopPC + 31)) := by
@@ -3893,7 +4103,7 @@ theorem vmStepProg_sim {ι : Type} {W : OracleSpec ι}
   have hSF := execStraight_spec (W := W) (M := M) (fetchBlock hr vmBase) hBlkF c0 c1 hEF
   -- Generic dispatch combinators for `opcodeDispatch` (preserves `FetchInv` across `r6` tests)
   let stepR6 (c : RAMCfg r) (v pc' : Nat) : RAMCfg r :=
-    goto (adv c (c.data.set (vmReg hr 6 (by omega)) v) c.touched) pc'
+    goto (adv c (c.data.set (vmReg hr 6 (by decide)) v) c.touched) pc'
   have hBlkLt : ∀ {o' reg tmp mid} (oNext : Nat) {gB lB : Nat → RAMProgram r},
       BlockAt p o' (dispatchNode reg tmp mid o' gB lB) →
       o' + 2 + (gB (o' + 2)).length = oNext →
@@ -3912,60 +4122,60 @@ theorem vmStepProg_sim {ι : Type} {W : OracleSpec ι}
     have h0 := h.left.right
     convert h0 using 1
   -- Pre-extract every tree node and leaf of `opcodeDispatch` at its exact concrete offset
-  have hL_ge14 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 15 o
+  have hL_ge14 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 15 o
       (fun _ => op15Prog hr haltPC) (fun o' => op14Prog hr vmBase (vmDonePC loopPC) o')).length = 125 := fun _ => by
     simp only [dispatchNode_length, op15Prog_length, op14Prog_length]
-  have hL_lt14 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 13 o
+  have hL_lt14 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 13 o
       (fun _ => op13Prog hr vmBase advResumePC) (fun _ => op12Prog hr vmBase (vmDonePC loopPC))).length = 43 := fun _ => by
     simp only [dispatchNode_length, op13Prog_length, op12Prog_length]
-  have hL_ge12 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 14 o
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 15 o'
+  have hL_ge12 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 14 o
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 15 o'
         (fun _ => op15Prog hr haltPC) (fun o'' => op14Prog hr vmBase (vmDonePC loopPC) o''))
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 13 o'
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 13 o'
         (fun _ => op13Prog hr vmBase advResumePC) (fun _ => op12Prog hr vmBase (vmDonePC loopPC)))).length = 170 := fun _ => by
     simp only [dispatchNode_length, hL_ge14, hL_lt14]
-  have hL_ge10 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 11 o
+  have hL_ge10 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 11 o
       (fun _ => op11Prog hr vmBase (vmDonePC loopPC)) (fun _ => op10Prog hr vmBase (vmDonePC loopPC))).length = 33 := fun _ => by
     simp only [dispatchNode_length, op11Prog_length, op10Prog_length]
-  have hL_lt10 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 9 o
+  have hL_lt10 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 9 o
       (fun _ => op9Prog hr vmBase (vmDonePC loopPC))
       (fun o' => opBranchProg hr vmBase (vmDonePC loopPC) o' RAMCond.lt)).length = 41 := fun _ => by
     simp only [dispatchNode_length, op9Prog_length, opBranchProg_length]
-  have hL_lt12 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 10 o
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 11 o'
+  have hL_lt12 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 10 o
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 11 o'
         (fun _ => op11Prog hr vmBase (vmDonePC loopPC)) (fun _ => op10Prog hr vmBase (vmDonePC loopPC)))
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 9 o'
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 9 o'
         (fun _ => op9Prog hr vmBase (vmDonePC loopPC))
         (fun o'' => opBranchProg hr vmBase (vmDonePC loopPC) o'' RAMCond.lt))).length = 76 := fun _ => by
     simp only [dispatchNode_length, hL_ge10, hL_lt10]
-  have hL_ge8 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 12 o
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 14 o'
-        (fun o'' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 15 o''
+  have hL_ge8 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 12 o
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 14 o'
+        (fun o'' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 15 o''
           (fun _ => op15Prog hr haltPC) (fun o3 => op14Prog hr vmBase (vmDonePC loopPC) o3))
-        (fun o'' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 13 o''
+        (fun o'' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 13 o''
           (fun _ => op13Prog hr vmBase advResumePC) (fun _ => op12Prog hr vmBase (vmDonePC loopPC))))
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 10 o'
-        (fun o'' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 11 o''
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 10 o'
+        (fun o'' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 11 o''
           (fun _ => op11Prog hr vmBase (vmDonePC loopPC)) (fun _ => op10Prog hr vmBase (vmDonePC loopPC)))
-        (fun o'' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 9 o''
+        (fun o'' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 9 o''
           (fun _ => op9Prog hr vmBase (vmDonePC loopPC))
           (fun o3 => opBranchProg hr vmBase (vmDonePC loopPC) o3 RAMCond.lt)))).length = 248 := fun _ => by
     simp only [dispatchNode_length, hL_ge12, hL_lt12]
-  have hL_ge6 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 7 o
+  have hL_ge6 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 7 o
       (fun o' => opBranchProg hr vmBase (vmDonePC loopPC) o' RAMCond.eq)
       (fun _ => op6Prog hr vmBase (vmDonePC loopPC))).length = 17 := fun _ => by
     simp only [dispatchNode_length, opBranchProg_length, op6Prog_length]
-  have hL_lt6 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 5 o
+  have hL_lt6 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 5 o
       (fun _ => op5Prog hr vmBase (vmDonePC loopPC)) (fun _ => op4Prog hr vmBase (vmDonePC loopPC))).length = 25 := fun _ => by
     simp only [dispatchNode_length, op5Prog_length, op4Prog_length]
-  have hL_ge4 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 6 o
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 7 o'
+  have hL_ge4 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 6 o
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 7 o'
         (fun o'' => opBranchProg hr vmBase (vmDonePC loopPC) o'' RAMCond.eq)
         (fun _ => op6Prog hr vmBase (vmDonePC loopPC)))
-      (fun o' => dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 5 o'
+      (fun o' => dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 5 o'
         (fun _ => op5Prog hr vmBase (vmDonePC loopPC)) (fun _ => op4Prog hr vmBase (vmDonePC loopPC)))).length = 44 := fun _ => by
     simp only [dispatchNode_length, hL_ge6, hL_lt6]
-  have hL_ge2 : ∀ o, (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) 3 o
+  have hL_ge2 : ∀ o, (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) 3 o
       (fun _ => op3Prog hr vmBase (vmDonePC loopPC)) (fun o' => op2Prog hr vmBase (vmDonePC loopPC) o')).length = 99 := fun _ => by
     simp only [dispatchNode_length, op3Prog_length, op2Prog_length]
   have hGe8 := hBlkGe (loopPC + 33) hBlkD rfl
@@ -4046,7 +4256,7 @@ theorem vmStepProg_sim {ι : Type} {W : OracleSpec ι}
       VMResultRel hr vmBase layout prog (vmDonePC loopPC) advResumePC haltPC res cEnd ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = c0.data.regs i)
   have dLt : ∀ {res o' mid t'} (oNext : Nat) {gB lB : Nat → RAMProgram r} {c},
-      BlockAt p o' (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) mid o' gB lB) →
+      BlockAt p o' (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) mid o' gB lB) →
       o' + 2 + (gB (o' + 2)).length = oNext →
       mid < 16 → loopPC ≤ o' ∧ o' + 2 ≤ vmDonePC loopPC →
       FetchInv hr vmBase layout prog st ins c0.data.regs c → (encodeVMInstr ins).1 < mid →
@@ -4058,7 +4268,7 @@ theorem vmStepProg_sim {ι : Type} {W : OracleSpec ι}
     obtain ⟨cE, hS, hR, hA⟩ := hK (fetchInv_after_dispatch hr hI mid _)
     exact ⟨cE, dispatchNode_lt hB hne06 (hFitMid mid hm) hs c (by rw [hI.r0]; exact hlt) hS, hR, hA⟩
   have dGe : ∀ {res o' mid t'} (oNext : Nat) {gB lB : Nat → RAMProgram r} {c},
-      BlockAt p o' (dispatchNode (vmReg hr 0 (by omega)) (vmReg hr 6 (by omega)) mid o' gB lB) →
+      BlockAt p o' (dispatchNode (vmReg hr 0 (by decide)) (vmReg hr 6 (by decide)) mid o' gB lB) →
       o' + 2 = oNext →
       mid < 16 → loopPC ≤ o' ∧ o' + 2 ≤ vmDonePC loopPC →
       FetchInv hr vmBase layout prog st ins c0.data.regs c → mid ≤ (encodeVMInstr ins).1 →
@@ -4484,10 +4694,10 @@ theorem vmHalt_step {ι : Type} {W : OracleSpec ι}
           time := c.time + 1 + wordsFor w len
           touched := c.touched ∪ Finset.Ico (vmBase + layout.frameBase + ptr)
             (vmBase + layout.frameBase + ptr + wordsFor w len) }) := by
-  have hAt : p[haltPC]? = some (.halt (vmReg hr 1 (by omega)) (vmReg hr 2 (by omega))) := hBlk.singleton
+  have hAt : p[haltPC]? = some (.halt (vmReg hr 1 (by decide)) (vmReg hr 2 (by decide))) := hBlk.singleton
   have hParts : c.pc = haltPC ∧ VMStateRel vmBase layout prog st' c ∧
-      c.data.regs (vmReg hr 1 (by omega)) = vmBase + layout.frameBase + ptr ∧
-      c.data.regs (vmReg hr 2 (by omega)) = len := by
+      c.data.regs (vmReg hr 1 (by decide)) = vmBase + layout.frameBase + ptr ∧
+      c.data.regs (vmReg hr 2 (by decide)) = len := by
     rcases hRes with ⟨hpc, hrel, _, hr1, hr2⟩ | ⟨hpc, hrel, _, hr1, hr2⟩ <;> exact ⟨hpc, hrel, hr1, hr2⟩
   rcases hParts with ⟨hpc, hrel, hr1, hr2⟩
   simp only [ramStep, hpc, hAt, hr1, hr2, hFit, ite_true]

@@ -62,9 +62,9 @@ fn render_raw_sec(arch: Arch, sec: &ObjSection, bin_lit: &str, bin_bytes: &mut V
         bin_bytes.extend_from_slice(&sec.bytes);
         format!("include_bytes% {bin_lit} {off} {}", sec.bytes.len())
     };
-    let is_exec = (sec.sh_flags & (elf::SHF_EXECINSTR as u64)) != 0;
-    let read_only = (sec.sh_flags & (elf::SHF_WRITE as u64)) == 0;
-    let is_tls = (sec.sh_flags & (elf::SHF_TLS as u64)) != 0;
+    let is_exec = (sec.sh_flags & elf::SHF_EXECINSTR.0) != 0;
+    let read_only = (sec.sh_flags & elf::SHF_WRITE.0) == 0;
+    let is_tls = (sec.sh_flags & elf::SHF_TLS.0) != 0;
     let rels: Vec<String> = sec
         .relocs
         .iter()

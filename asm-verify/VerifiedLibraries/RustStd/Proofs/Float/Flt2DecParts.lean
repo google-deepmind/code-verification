@@ -15,9 +15,8 @@ public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisu
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecDisplay
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecFormatParts
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecFloatToDecShortestV4
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecPartsV4Wp
@@ -37,7 +36,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 ProofLib
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.FloatV4
 

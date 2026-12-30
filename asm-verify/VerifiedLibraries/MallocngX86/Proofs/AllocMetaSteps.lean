@@ -205,7 +205,7 @@ theorem agreeExcept_af_preserves {rb rb' : X86Regs}
     rb'.rflags.df = rb.rflags.df ∧ rb'.rflags.zf = rb.rflags.zf ∧
     rb'.rflags.sf = rb.rflags.sf ∧ rb'.rflags.cf = rb.rflags.cf ∧
     rb'.rflags.of = rb.rflags.of := by
-  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, hsf, hof, hdf⟩, hmx⟩
+  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, hsf, hof, hdf⟩, hmx, _⟩
   refine ⟨?_, hxmms, hmx, hdf.symm, (hzf rfl).symm, (hsf rfl).symm, (hcf rfl).symm, (hof rfl).symm⟩
   apply RegFile.ext
   all_goals first

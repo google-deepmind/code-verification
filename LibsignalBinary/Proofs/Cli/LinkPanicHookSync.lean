@@ -173,7 +173,8 @@ theorem try_set_output_capture_zero_sym_ok {onExit : ProcessOutcome → Prop} {p
 theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (tp : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
     (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) :
+    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit
       (pl.symAddr "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count8increase")
       ctx (panicCountIncreaseSpec pl tp dqLse lseFlag) := by
@@ -190,7 +191,7 @@ theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       (.sym "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" false) :=
     Entails.trans hsub_tp hgot_gpc
   have hldadd8 := AbiCallOk.mono_ctx hsub_tp
-    (ldadd8_relax_in_runtime_ctx (onExit := onExit) hplRt hctxRt dqLse lseFlag 0#64)
+    (ldadd8_relax_in_runtime_ctx (onExit := onExit) hplRt hctxRt dqLse lseFlag 0#64 hlse_cpu)
   have hven := hplPh.no_veneers rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count8increaseAtom.id 0x1c
   have hgpc_align :
       (pl.symAddr "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT").toNat % 8 = 0 := by
@@ -309,6 +310,7 @@ theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (dqLse dqGpc dqLpc : Dfrac) (lseFlag poisonByte : BitVec 8)
     (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp dqLpc 1#64)) :
     AbiCallOk onExit
       (pl.symAddr "_RNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock")
@@ -320,7 +322,8 @@ theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk6; sep_cancel)
   have hcas4_code : ctx ⊢ CodeAtomLoaded aarch64_cas4_acqAtom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk4; sep_cancel)
-  have hcas4 := AbiCallOk.mono_ctx hcas4_code
+  have hcas4 := AbiCallOk.mono_ctx
+    (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hcas4_code hlse_cpu)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#32 hplEx.sym_cas4_acq)
   have hlock_align := hplPh.bt_lock_align
   let lockAddr := pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id
@@ -502,7 +505,8 @@ private def dropMutexGuardPanickingSpec (pl : LinkPlacement) (dqLse : Dfrac) (ls
 private theorem drop_mutex_guard_panicking_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)
     (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit
       (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutex10MutexGuardINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEEBJAtom.id)
       ctx (dropMutexGuardPanickingSpec pl dqLse lseFlag) := by
@@ -511,7 +515,8 @@ private theorem drop_mutex_guard_panicking_ok {onExit : ProcessOutcome → Prop}
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk0; sep_cancel)
   have hswp4_code : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk4; sep_cancel)
-  have hswp4 := AbiCallOk.mono_ctx hswp4_code
+  have hswp4 := AbiCallOk.mono_ctx
+    (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hswp4_code hlse_cpu)
     (aarch64_swp4_rel_sym_ok (onExit := onExit) dqLse lseFlag 1#32 hplEx.sym_swp4_rel)
   have hven2 := hplPh.no_veneers
     rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutex10MutexGuardINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEEBJAtom.id 0x30
@@ -541,12 +546,13 @@ private theorem drop_mutex_guard_panicking_ok {onExit : ProcessOutcome → Prop}
 theorem outlined_20_mutex_unlock_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)
     (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.atomAddr oUTLINED_FUNCTION_20Atom.id) ctx
       (outlined20UnlockSpec pl dqLse lseFlag) := by
   have hcode_out : ctx ⊢ CodeAtomLoaded oUTLINED_FUNCTION_20Atom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk1; sep_cancel)
-  have hdrop := drop_mutex_guard_panicking_ok (onExit := onExit) dqLse lseFlag hplPh hplEx hctx
+  have hdrop := drop_mutex_guard_panicking_ok (onExit := onExit) dqLse lseFlag hplPh hplEx hctx hlse_cpu
   let lockAddr := pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id
   let lseAddr := pl.symAddr "__aarch64_have_lse_atomics"
   let dropV4 : V4CallSpec SepProp :=
@@ -670,7 +676,8 @@ private def dropRwLockReadGuardSpec (pl : LinkPlacement) (dqLse : Dfrac) (lseFla
 
 private theorem drop_rwlock_read_guard_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hplPh : PanicHookPlacement pl) (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hplPh : PanicHookPlacement pl) (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit
       (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std4sync9nonpoison6rwlock15RwLockReadGuardNtNtBJ_9panicking4HookEEBJAtom.id)
       ctx (dropRwLockReadGuardSpec pl dqLse lseFlag) := by
@@ -679,7 +686,8 @@ private theorem drop_rwlock_read_guard_ok {onExit : ProcessOutcome → Prop} {pl
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk0; sep_cancel)
   have hldadd4_code : ctx ⊢ CodeAtomLoaded aarch64_ldadd4_relAtom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk2; sep_cancel)
-  have hldadd4 := AbiCallOk.mono_ctx hldadd4_code
+  have hldadd4 := AbiCallOk.mono_ctx
+    (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hldadd4_code hlse_cpu)
     (aarch64_ldadd4_rel_sym_ok (onExit := onExit) dqLse lseFlag 1#32 hplPh.sym_ph_4)
   have hven2 := hplPh.no_veneers
     rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std4sync9nonpoison6rwlock15RwLockReadGuardNtNtBJ_9panicking4HookEEBJAtom.id 0x18
@@ -711,14 +719,15 @@ private def o59SymAddr (pl : LinkPlacement) : SymId → BitVec 64
 
 theorem outlined_59_rwlock_unlock_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hplPh : PanicHookPlacement pl) (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hplPh : PanicHookPlacement pl) (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.atomAddr oUTLINED_FUNCTION_59Atom.id) ctx
       (outlined59UnlockSpec pl dqLse lseFlag) := by
   have hcode_out : ctx ⊢ CodeAtomLoaded oUTLINED_FUNCTION_59Atom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk1; sep_cancel)
   have hgot_hook : ctx ⊢ GotSlotFrozen pl (.sym "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" false) :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk6; sep_cancel)
-  have hdrop := drop_rwlock_read_guard_ok (onExit := onExit) dqLse lseFlag hplPh hctx
+  have hdrop := drop_rwlock_read_guard_ok (onExit := onExit) dqLse lseFlag hplPh hctx hlse_cpu
   let hookAddr := pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK"
   let hookGot := pl.gotSlot (.sym "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" false)
   let lseAddr := pl.symAddr "__aarch64_have_lse_atomics"

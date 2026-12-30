@@ -319,8 +319,12 @@ pub struct X86StepOutput {
     /// on multi-bit shifts).
     pub undef_flags_mask: u64,
     /// Bitmask of GPR indices (`bit i` = register `i`) whose destination value is architecturally
-    /// undefined (for example `bsf`/`bsr` when the source operand is zero).
+    /// undefined (for example 16-bit register `shld`/`shrd` when `count > 16`).
     pub undef_gpr_mask: u16,
+    /// Bitmask of GPR indices (`bit i` = register `i`) whose upper 32 bits `[63:32]` are
+    /// architecturally undefined while bits `[31:0]` remain defined (for example 32-bit `bsf`/`bsr`
+    /// on `src == 0` per Intel SDM Footnote 1, or 32-bit `cmpxchg r32, r32` mismatch).
+    pub undef_gpr_hi32_mask: u16,
 }
 
 impl X86StepOutput {
@@ -330,6 +334,7 @@ impl X86StepOutput {
             state,
             undef_flags_mask: 0,
             undef_gpr_mask: 0,
+            undef_gpr_hi32_mask: 0,
         }
     }
 }
@@ -448,14 +453,17 @@ pub trait X86Oracle {
         let mut steps = 0usize;
         let mut accum_undef_flags = 0u64;
         let mut accum_undef_gpr = 0u16;
+        let mut accum_undef_gpr_hi32 = 0u16;
         loop {
             match self.step() {
                 X86Outcome::Ok(mut out) => {
                     steps += 1;
                     accum_undef_flags |= out.undef_flags_mask;
                     accum_undef_gpr |= out.undef_gpr_mask;
+                    accum_undef_gpr_hi32 |= out.undef_gpr_hi32_mask;
                     out.undef_flags_mask = accum_undef_flags;
                     out.undef_gpr_mask = accum_undef_gpr;
+                    out.undef_gpr_hi32_mask = accum_undef_gpr_hi32;
                     if out.state.rip == input.exit_rip
                         || (input.exit_rip == X86_NO_EXIT_RIP && steps >= input.max_steps)
                     {
@@ -504,6 +512,9 @@ pub struct X86Policy {
     pub extra_undef_flags: u64,
     /// Extra GPR bitmask to ignore during comparison (OR'd with per-step `undef_gpr_mask`).
     pub extra_undef_gpr: u16,
+    /// Extra GPR bitmask whose upper 32 bits `[63:32]` are ignored during comparison while low
+    /// 32 bits `[31:0]` are still checked (OR'd with per-step `undef_gpr_hi32_mask`).
+    pub extra_undef_gpr_hi32: u16,
 }
 
 impl Default for X86Policy {
@@ -519,6 +530,7 @@ impl Default for X86Policy {
             allow_gp_as_unmapped: false,
             extra_undef_flags: 0,
             extra_undef_gpr: 0,
+            extra_undef_gpr_hi32: 0,
         }
     }
 }
@@ -548,15 +560,44 @@ pub fn diff_x86_state_with_policy(
     undef_gpr_mask: u16,
     policy: &X86Policy,
 ) -> Vec<FieldMismatch> {
+    diff_x86_state_with_masks(
+        expected,
+        actual,
+        undef_flags_mask,
+        undef_gpr_mask,
+        0,
+        policy,
+    )
+}
+
+/// Compare two [`X86State`] snapshots under `policy`, masking architecturally undefined flags,
+/// full 64-bit GPRs (`undef_gpr_mask`), and upper 32-bit GPR halves (`undef_gpr_hi32_mask`).
+pub fn diff_x86_state_with_masks(
+    expected: &X86State,
+    actual: &X86State,
+    undef_flags_mask: u64,
+    undef_gpr_mask: u16,
+    undef_gpr_hi32_mask: u16,
+    policy: &X86Policy,
+) -> Vec<FieldMismatch> {
     let mut errs = Vec::new();
     let eff_gpr_mask = undef_gpr_mask | policy.extra_undef_gpr;
+    let eff_gpr_hi32_mask = undef_gpr_hi32_mask | policy.extra_undef_gpr_hi32;
     let eff_flags_mask = undef_flags_mask | policy.extra_undef_flags;
 
     for (idx, &name) in X86_GPR_NAMES.iter().enumerate() {
         if (eff_gpr_mask & (1u16 << idx)) != 0 {
             continue;
         }
-        if expected.gpr[idx] != actual.gpr[idx] {
+        if (eff_gpr_hi32_mask & (1u16 << idx)) != 0 {
+            if (expected.gpr[idx] as u32) != (actual.gpr[idx] as u32) {
+                errs.push(FieldMismatch {
+                    field: format!("{name}[31:0]"),
+                    lhs: format!("0x{:08x}", expected.gpr[idx] as u32),
+                    rhs: format!("0x{:08x}", actual.gpr[idx] as u32),
+                });
+            }
+        } else if expected.gpr[idx] != actual.gpr[idx] {
             errs.push(FieldMismatch {
                 field: name.to_string(),
                 lhs: format!("0x{:016x}", expected.gpr[idx]),
@@ -702,7 +743,15 @@ pub fn diff_x86_with_policy(
         (X86Outcome::Ok(ea), X86Outcome::Ok(eb)) => {
             let eff_flags = ea.undef_flags_mask | eb.undef_flags_mask;
             let eff_gpr = ea.undef_gpr_mask | eb.undef_gpr_mask;
-            diff_x86_state_with_policy(&ea.state, &eb.state, eff_flags, eff_gpr, policy)
+            let eff_gpr_hi32 = ea.undef_gpr_hi32_mask | eb.undef_gpr_hi32_mask;
+            diff_x86_state_with_masks(
+                &ea.state,
+                &eb.state,
+                eff_flags,
+                eff_gpr,
+                eff_gpr_hi32,
+                policy,
+            )
         }
         (X86Outcome::Unmodeled(_), X86Outcome::Unmodeled(_)) => Vec::new(),
         (X86Outcome::Fault(ka), X86Outcome::Fault(kb)) => {
@@ -934,6 +983,32 @@ mod tests {
         // Masking AF|OF and RAX eliminates both mismatches.
         let errs_masked = diff_x86(&o1, &o2, RFLAGS_AF | RFLAGS_OF, 1u16 << reg::RAX);
         assert!(errs_masked.is_empty());
+    }
+
+    #[test]
+    fn test_diff_x86_undef_gpr_hi32_mask() {
+        let mut s1 = X86State::new(0x400004, 0x500000);
+        s1.set_gpr(reg::RBX, 0xdead_beef_1234_5678);
+        let mut s2 = s1.clone();
+        s2.set_gpr(reg::RBX, 0x0000_0000_1234_5678);
+
+        let o1 = X86Outcome::Ok(X86StepOutput {
+            state: s1.clone(),
+            undef_flags_mask: 0,
+            undef_gpr_mask: 0,
+            undef_gpr_hi32_mask: 1u16 << reg::RBX,
+        });
+        let o2 = X86Outcome::Ok(X86StepOutput::concrete(s2));
+        // Upper 32 bits ignored when low 32 bits match.
+        assert!(diff_x86_with_policy(&o1, &o2, &X86Policy::default()).is_empty());
+
+        // Low 32-bit mismatch is still caught even when undef_gpr_hi32_mask is set!
+        let mut s3 = s1;
+        s3.set_gpr(reg::RBX, 0x0000_0000_1234_5679);
+        let o3 = X86Outcome::Ok(X86StepOutput::concrete(s3));
+        let errs = diff_x86_with_policy(&o1, &o3, &X86Policy::default());
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].field, "RBX[31:0]");
     }
 
     #[test]

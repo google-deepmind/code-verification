@@ -844,7 +844,7 @@ private theorem test_island_bridge_env_and_determinism (cfg : Arm64CallCfg)
     arm64RawClassify_machineRegs_eq hCls hRun₁ hRun₂ hFpcr₁ hFpcr₂ hRegs,
     arm64RawClassify_instEffects_eq hCls hRun₁ hRun₂ hDitEq hLoc,
     arm64RawClassify_execInstPure_setFpsr s₁ fpsr hCls hFpcr₁,
-    (arm64RawStep_iff cfg insn s₁ _ _).mpr ⟨hRun₁, hFpcr₁, hDit₁, hCfg, rfl, rfl⟩⟩
+    (arm64RawStep_iff cfg insn s₁ _ _).mpr ⟨hRun₁, hFpcr₁, hDit₁, hCfg, rfl, rfl, rfl⟩⟩
 
 private theorem test_island_fdiv_fsqrt_varTime {cfg : Arm64CallCfg}
     {rm rn rd : VReg} {s1 s1' s2 s2' : _root_.Arm64.State}

@@ -33,15 +33,17 @@ open Arm64
 open AtomSep (
   AbiCallOk AbiSpec CalleeSavedPreserved Entails GroundCell GroundHeap GroundHoldsAt
   GroundHoldsExact MachineRegs Reaches SepNoStop SepProp SigStateInvState StackBelow
-  UserVaMappedMem bupd_frame_r bupd_mono bupd_sepConj emp memPool ptsTo ptsToUninit
+  UserVaMappedMem bupd_frame_r bupd_mono bupd_sepConj cpuProfileOwn emp memPool ptsTo ptsToUninit
   ptsTo_uninit_of_full pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_elim_left
   sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right tpidrOwn
 )
 open ProofLib.Arm64.FastExec (
-  MaskedPostRel NoSvcInMem abiCallOk_stepReaches_nosvc_exact carveTree_masked_carve
+  MaskedPostRel NoSvcInMem abiCallOk_monStepReachesTrace_nosvc_exact
+  abiCallOk_monStepReachesTrace_nosvc_exact_cpu carveTree_masked_carve
   ghPtsToRo ghPtsToRo_matches ghPtsToRo_phys_dom ghPtsToRw ghPtsToRw_matches ghPtsToRw_phys_dom
   groundHeap_matches_maskMem_of_dom groundHoldsAt_ptsTo_discarded_read8
-  groundHoldsAt_ptsTo_full_readBytes maskMem reaches_stepReaches_nosvc_exact stepReaches_mono
+  groundHoldsAt_ptsTo_full_readBytes maskMem monStepReachesTrace_mono
+  reaches_monStepReachesTrace_nosvc_exact
 )
 
 /-! ## 1. Address Ranges, Memory Predicates, & Unified `StageHookPost` -/
@@ -90,6 +92,8 @@ structure StageHookPost (writableDom : BitVec 64 → Bool) (nextPc : BitVec 64)
   keepsFrozen : s0.mem.KeepsFrozen sf.mem
   icache_synced : (∀ a, s0.icache a = .synced) → ∀ a, sf.icache a = .synced
   fpcr_eq : sf.fpcr = 0#32
+  cpu_eq : sf.cpu = s0.cpu
+  mp_eq : s0.sve.pendingMovprfx = none → sf.sve.pendingMovprfx = none
 
 namespace StageHookPost
 
@@ -199,6 +203,8 @@ theorem mono_writable {w1 w2 npc s0 sf} (hw : ∀ a, w1 a = true → w2 a = true
   keepsFrozen := h.keepsFrozen
   icache_synced := h.icache_synced
   fpcr_eq := h.fpcr_eq
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 /-- Package `StageHookPost` as a `ProofLib.Arm64.FastExec.MaskedPostRel` for direct consumption
     by `ProofLib.Arm64.FastExec.State.applyHookReturn_agrees_of_maskedPostRel`. -/
@@ -214,6 +220,8 @@ theorem toMaskedPostRel {w npc s0 sf} (h : StageHookPost w npc s0 sf)
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 end StageHookPost
 
@@ -694,6 +702,8 @@ private theorem mkStageHookPost
   keepsFrozen := hrel.keeps_frozen
   icache_synced := hrel.icache_synced
   fpcr_eq := hfpcr_sf
+  cpu_eq := hrel.cpu_eq
+  mp_eq := hrel.mp_eq
 
 private theorem rw_ro_pre_setup
     {s0 : State} {frozenDom wDom : BitVec 64 → Bool}
@@ -755,7 +765,7 @@ private theorem rw_ro_pre_setup
 /-- Generic `StepReaches` bridge for arbitrary `Reaches` transitions over a list of pairwise-disjoint
     writable slices and an arbitrary (possibly overlapping) list of read-only slices. -/
 theorem reaches_slices_stepReaches
-    {s0 : State} {entryPc nextPc : BitVec 64}
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
     {frozenDom wDom : BitVec 64 → Bool}
     {rwSlices : List (BitVec 64 × Nat)} {roSlices : List (BitVec 64 × List (BitVec 8))}
     {ctx P_pre : SepProp} {R_post : MachineRegs → SepProp}
@@ -794,29 +804,34 @@ theorem reaches_slices_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       StageHookPost wDom nextPc s0 sf ∧
       ∃ keepDom wBridge h_post,
         MaskedPostRel keepDom wBridge s0 sf { sf with mem := maskMem sf.mem keepDom } ∧
         GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
-          (R_post (MachineRegs.ofState sf))) s0 := by
+          (R_post (MachineRegs.ofState sf))) mon s0 tr := by
   obtain ⟨hmPre, hpre_exact, hpre_nx, hw_rw⟩ :=
     rw_ro_pre_setup hwDom hrw hrw_disj hro hdisj_wr
   let rawPreDom : BitVec 64 → Bool := fun a => wDom a || roListDom roSlices a
   let preDom : BitVec 64 → Bool := fun a => rawPreDom a && !frozenDom a
   have hreach :=
-    reaches_stepReaches_nosvc_exact
-      (s0 := s0) (entryPc := entryPc) (nextPc := nextPc)
+    reaches_monStepReachesTrace_nosvc_exact
+      (s0 := s0) (entryPc := entryPc) (nextPc := nextPc) (mon := mon) (tr := tr)
       (frozenDom := frozenDom) (preDom := preDom) (writableDom := preDom)
       (ctx := ctx) (P_exact := rwListSep s0.mem rwSlices ∗ roListSep roSlices)
       (P_pre := P_pre) (P_reg := CalleeSavedPreserved (MachineRegs.ofState s0))
       (R_post := R_post) (h_pre := (rwListHeap s0.mem rwSlices).union (roListHeap roSlices))
       hrun hpc hva hsig hfrozen hpre_nx (fun _ hp _ => hp)
       hns_svc (carveTree_masked_carve hctx (fun _ hf => by simp [hf]))
-      hmPre hpre_exact hbupd hreaches hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
+      hmPre hpre_exact hbupd hreaches hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
   have hsf_fpcr : sf.fpcr = 0#32 := hpost_at.fpcr_eq
   have hmem_out : ∀ a, wDom a = false → sf.mem.cells a = s0.mem.cells a := by
     intro a hnw
@@ -834,7 +849,7 @@ theorem reaches_slices_stepReaches
 
 /-- Generic `StepReaches` bridge for `AbiCallOk .sysv` transitions over arbitrary RW/RO slice lists. -/
 theorem abiCallOk_slices_stepReaches
-    {s0 : State} {entryPc : BitVec 64} {cap : Nat}
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
     {frozenDom wDom : BitVec 64 → Bool}
     {rwSlices : List (BitVec 64 × Nat)} {roSlices : List (BitVec 64 × List (BitVec 8))}
     {ctx : SepProp} {spec : AbiSpec}
@@ -871,28 +886,119 @@ theorem abiCallOk_slices_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       StageHookPost wDom (s0.readReg64 Reg.x30) s0 sf ∧
       ∃ keepDom wBridge h_post,
         MaskedPostRel keepDom wBridge s0 sf { sf with mem := maskMem sf.mem keepDom } ∧
         GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
-          (spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf))) s0 := by
+          (spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf))) mon s0 tr := by
   obtain ⟨hmPre, hpre_exact, hpre_nx, hw_rw⟩ :=
     rw_ro_pre_setup hwDom hrw hrw_disj hro hdisj_wr
   let rawPreDom : BitVec 64 → Bool := fun a => wDom a || roListDom roSlices a
   let preDom : BitVec 64 → Bool := fun a => rawPreDom a && !frozenDom a
   have hreach :=
-    abiCallOk_stepReaches_nosvc_exact
-      (s0 := s0) (entryPc := entryPc) (cap := cap)
+    abiCallOk_monStepReachesTrace_nosvc_exact
+      (s0 := s0) (entryPc := entryPc) (cap := cap) (mon := mon) (tr := tr)
       (frozenDom := frozenDom) (preDom := preDom) (writableDom := preDom)
       (ctx := ctx) (P_exact := rwListSep s0.mem rwSlices ∗ roListSep roSlices)
       (spec := spec) (h_pre := (rwListHeap s0.mem rwSlices).union (roListHeap roSlices))
       hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx (fun _ hp _ => hp)
       hns_svc (carveTree_masked_carve hctx (fun _ hf => by simp [hf]))
-      hmPre hpre_exact hbupd hcall hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
+      hmPre hpre_exact hbupd hcall hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
+  have hsf_fpcr : sf.fpcr = 0#32 := hpost_at.fpcr_eq
+  have hpost_spec := hpost_at.entails (sepConj_elim_right _ _)
+  have hmem_out : ∀ a, wDom a = false → sf.mem.cells a = s0.mem.cells a := by
+    intro a hnw
+    cases hp : preDom a with
+    | false => exact hrel.mem_outside a hp
+    | true =>
+      simp only [preDom, rawPreDom, Bool.and_eq_true, Bool.or_eq_true] at hp
+      rcases hp.1 with hw | hro_a
+      · rw [hnw] at hw; cases hw
+      · obtain ⟨r, hr, hrin⟩ := List.any_eq_true.mp hro_a
+        exact cells_eq_of_ptsTo_discarded hrel (hro r hr).1
+          (hpost_spec.entails (hpost_ro _ r hr)) hrin
+  exact ⟨mkStageHookPost hrel hsf_run hsf_pc hsf_tp hcs hva_sf hsig_sf hmem_out hw_rw hsf_fpcr,
+    _, _, h_post, hrel, hpost_spec⟩
+
+/-- CPU-profile-aware `StepReaches` bridge for `AbiCallOk .sysv` transitions over arbitrary
+    RW/RO slice lists, threading persistent `cpuProfileOwn s0.cpu` into `hbupd`. -/
+theorem abiCallOk_slices_stepReaches_cpu
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom wDom : BitVec 64 → Bool}
+    {rwSlices : List (BitVec 64 × Nat)} {roSlices : List (BitVec 64 × List (BitVec 8))}
+    {ctx : SepProp} {spec : AbiSpec}
+    [∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hwDom : ∀ a, wDom a = rwListDom rwSlices a)
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hrw : ∀ r ∈ rwSlices, WritableRange s0.mem r.1 r.2 ∧ r.2 ≤ 2 ^ 64)
+    (hrw_disj : rwSlices.Pairwise (fun r1 r2 => ∀ a, inRange r1.1 r1.2 a = true → inRange r2.1 r2.2 a = false))
+    (hro : ∀ r ∈ roSlices, ReadableBytes s0.mem frozenDom r.1 r.2 ∧ r.2.length ≤ 2 ^ 64)
+    (hdisj_wr : ∀ r ∈ roSlices, ∀ a, wDom a = true → inRange r.1 r.2.length a = false)
+    (hctx : ∀ m : Memory, (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
+      memPool m frozenDom ⊢ |==> ctx)
+    (hbupd : ((rwListSep s0.mem rwSlices ∗ roListSep roSlices) ∗
+        tpidrOwn .discarded s0.tpidrEl0 ∗ cpuProfileOwn s0.cpu) ⊢
+      |==> (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hpost_ro : ∀ rb', ∀ r ∈ roSlices,
+      spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo r.1 .discarded r.2)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      StageHookPost wDom (s0.readReg64 Reg.x30) s0 sf ∧
+      ∃ keepDom wBridge h_post,
+        MaskedPostRel keepDom wBridge s0 sf { sf with mem := maskMem sf.mem keepDom } ∧
+        GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
+          (spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf))) mon s0 tr := by
+  obtain ⟨hmPre, hpre_exact, hpre_nx, hw_rw⟩ :=
+    rw_ro_pre_setup hwDom hrw hrw_disj hro hdisj_wr
+  let rawPreDom : BitVec 64 → Bool := fun a => wDom a || roListDom roSlices a
+  let preDom : BitVec 64 → Bool := fun a => rawPreDom a && !frozenDom a
+  have hreach :=
+    abiCallOk_monStepReachesTrace_nosvc_exact_cpu
+      (s0 := s0) (entryPc := entryPc) (cap := cap) (mon := mon) (tr := tr)
+      (frozenDom := frozenDom) (preDom := preDom) (writableDom := preDom)
+      (ctx := ctx) (P_exact := rwListSep s0.mem rwSlices ∗ roListSep roSlices)
+      (spec := spec) (h_pre := (rwListHeap s0.mem rwSlices).union (roListHeap roSlices))
+      hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx (fun _ hp _ => hp)
+      hns_svc
+      (Entails.trans (sepConj_elim_left _ _)
+        (carveTree_masked_carve hctx (fun _ hf => by simp [hf])))
+      hmPre hpre_exact hbupd hcall hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
   have hsf_fpcr : sf.fpcr = 0#32 := hpost_at.fpcr_eq
   have hpost_spec := hpost_at.entails (sepConj_elim_right _ _)
   have hmem_out : ∀ a, wDom a = false → sf.mem.cells a = s0.mem.cells a := by
@@ -912,7 +1018,7 @@ theorem abiCallOk_slices_stepReaches
 /-- Turnkey `StepReaches` bridge for single-`sret` AAPCS64 hooks whose writable footprint is
     `stack [sp - cap, sp) ∪ [sretPtr, sretPtr + outLen)`. -/
 theorem abiCallOk_sret_stepReaches
-    {s0 : State} {entryPc sretPtr : BitVec 64} {cap outLen : Nat}
+    {s0 : State} {entryPc sretPtr : BitVec 64} {cap outLen : Nat} {mon : Bool} {tr : List Effect}
     {frozenDom wDom : BitVec 64 → Bool}
     {roSlices : List (BitVec 64 × List (BitVec 8))} {outBs : List (BitVec 8)}
     {ctx : SepProp} {spec : AbiSpec}
@@ -955,10 +1061,15 @@ theorem abiCallOk_sret_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       StageHookPost wDom (s0.readReg64 Reg.x30) s0 sf ∧
-      sf.mem.readBytes sretPtr outLen = outBs) s0 := by
+      sf.mem.readBytes sretPtr outLen = outBs) mon s0 tr := by
   let rwSlices : List (BitVec 64 × Nat) := [(s0.sp - BitVec.ofNat 64 cap, cap), (sretPtr, outLen)]
   have hwDom' : ∀ a, wDom a = rwListDom rwSlices a := fun a => by
     simp [hwDom, rwSlices, rwListDom, stackRange]
@@ -990,10 +1101,10 @@ theorem abiCallOk_sret_stepReaches
     refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
     rw [sepConj_assoc]
     exact sepConj_mono_right _ hbupd_spec
-  have hreach := abiCallOk_slices_stepReaches hwDom' hrun hpc hsp16 hcap hva hsig hfrozen hns_svc
-    hrw hrw_disj hro hdisj_wr hctx hbupd hcall hpost_ro hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨hpost, _, _, _, hrel, hspec_post⟩
+  have hreach := abiCallOk_slices_stepReaches (mon := mon) (tr := tr) hwDom' hrun hpc hsp16 hcap hva hsig hfrozen hns_svc
+    hrw hrw_disj hro hdisj_wr hctx hbupd hcall hpost_ro hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨hpost, _, _, _, hrel, hspec_post⟩
   exact ⟨hpost, by simpa only [hout_len] using
     groundHoldsAt_ptsTo_full_readBytes hrel (hspec_post.entails (hpost_out _))⟩
 

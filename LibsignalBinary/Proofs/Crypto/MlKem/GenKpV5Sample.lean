@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.V4.Tactics.Call
 import ProofLib.Arm64.V4.Arm64WpSteps
+import LibsignalBinary.Proofs.Common.FastSep
 meta import Lean
 
 /-!
@@ -48,6 +49,8 @@ Verifies:
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.GenKpV5Sample
+
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 
@@ -652,6 +655,80 @@ local elab "reduce_ext_rhs" hId:ident : tactic => do
     let goal'' ← goal'.clear decl.fvarId
     Lean.Elab.Tactic.replaceMainGoal [goal'']
 
+local elab "reduce_ext_rhs_let" hId:ident ebName:ident : tactic => do
+  Lean.Elab.Tactic.withMainContext do
+    let lctx ← Lean.getLCtx
+    let some decl := lctx.findFromUserName? hId.getId
+      | Lean.throwError "reduce_ext_rhs_let: unknown hypothesis {hId}"
+    let ty ← Lean.instantiateMVars decl.type
+    let some (_, lhs, rhs) := ty.eq?
+      | Lean.throwError "reduce_ext_rhs_let: hypothesis {hId} is not an equality"
+    let rhs' ← withTheReader Lean.Core.Context (fun c => { c with maxRecDepth := 8192 })
+      (reduceExtSpine rhs)
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    let (rhsFinal, goal1) ← do
+      if rhs'.isAppOfArity ``Option.some 2 then
+        let inner := rhs'.getArg! 1
+        if inner.isAppOfArity ``Prod.mk 4 then
+          let p2 := inner.getArg! 3
+          if p2.isAppOfArity ``Prod.mk 4 then
+            let bufs := p2.getArg! 3
+            if bufs.isAppOfArity ``List.cons 3 then
+              let eb0 := bufs.getArg! 1
+              let (ebFv, g1) ← goal.let ebName.getId eb0 (some (Lean.mkConst ``ExtBuf))
+              let bufs' := Lean.mkApp3 (bufs.getAppFn) (bufs.getArg! 0) (Lean.mkFVar ebFv) (bufs.getArg! 2)
+              let p2' := Lean.mkApp4 (p2.getAppFn) (p2.getArg! 0) (p2.getArg! 1) (p2.getArg! 2) bufs'
+              let inner' := Lean.mkApp4 (inner.getAppFn) (inner.getArg! 0) (inner.getArg! 1) (inner.getArg! 2) p2'
+              let r' := Lean.mkApp2 (rhs'.getAppFn) (rhs'.getArg! 0) inner'
+              pure (r', g1)
+            else pure (rhs', goal)
+          else pure (rhs', goal)
+        else pure (rhs', goal)
+      else pure (rhs', goal)
+    let newTy ← goal1.withContext <| Lean.Meta.mkEq lhs rhsFinal
+    let (_, goal') ← goal1.assertHypotheses #[{
+      userName := hId.getId
+      type := newTy
+      value := Lean.mkFVar decl.fvarId
+    }]
+    let goal'' ← goal'.clear decl.fvarId
+    Lean.Elab.Tactic.replaceMainGoal [goal'']
+
+local elab "solve_eq_or_self" : tactic => do
+  Lean.Elab.Tactic.withMainContext do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    let ty ← Lean.instantiateMVars (← goal.getType)
+    let some (_, lhs, rhs) := ty.eq?
+      | Lean.throwError "solve_eq_or_self: goal is not an equality"
+    let lhs' ← withTheReader Lean.Core.Context (fun c => { c with maxRecDepth := 8192 })
+      (reduceExtSpine lhs)
+    let rhs' ← withTheReader Lean.Core.Context (fun c => { c with maxRecDepth := 8192 })
+      (reduceExtSpine rhs)
+    let goal' ← goal.change (← Lean.Meta.mkEq lhs' rhs')
+    Lean.Elab.Tactic.replaceMainGoal [goal']
+    let isOr := fun e : Lean.Expr => e.isConstOf ``HOr.hOr || e.isConstOf ``BitVec.or
+    if (lhs'.find? isOr).isSome || (rhs'.find? isOr).isSome then
+      Lean.Elab.Tactic.evalTactic (← `(tactic| simp only [BitVec.or_self] <;> rfl))
+    else
+      Lean.Elab.Tactic.evalTactic (← `(tactic| rfl))
+
+private meta partial def collectListSpine (e : Lean.Expr) : Lean.MetaM (Array Lean.Expr) := do
+  let mut cur := e
+  let mut out : Array Lean.Expr := #[]
+  while true do
+    let cur' ← Lean.Meta.whnf cur
+    let fn := cur'.getAppFn
+    let args := cur'.getAppArgs
+    if fn.constName? == some ``List.cons && args.size == 3 then
+      out := out.push args[1]!
+      cur := args[2]!
+    else
+      break
+  return out
+
+private meta def mkNatListExpr (ns : Array Nat) : Lean.Expr :=
+  ns.foldr (fun n tl => Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.Level.zero]) (Lean.mkConst ``Nat) (Lean.mkNatLit n) tl)
+    (Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) (Lean.mkConst ``Nat))
 local elab "solve_ext_step" : tactic => do
   Lean.Elab.Tactic.withMainContext do
     let goal ← Lean.Elab.Tactic.getMainGoal
@@ -663,6 +740,13 @@ local elab "solve_ext_step" : tactic => do
     if !(← Lean.Meta.isDefEq lhs' rhs) then
       Lean.throwError "solve_ext_step: reduced LHS does not unify with RHS"
     goal.assign (← Lean.Meta.mkEqRefl lhs')
+private theorem bases_pair {bases : Nat → BitVec 64} {eb0 eb1 : ExtBuf}
+    (h0 : eb0.base = bases 0) (h1 : eb1.base = bases 1) :
+    ∀ i eb, ([eb0, eb1] : List ExtBuf)[i]? = some eb → eb.base = bases i := by
+  intro i eb hi; rcases i with _ | _ | _
+  · cases hi; exact h0
+  · cases hi; exact h1
+  · cases hi
 private theorem wpOps_ext_two {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {ops rest : List Op} {k : List Val → SepProp}
     {bases : Nat → BitVec 64} {stack : List (BitVec 8)} {R : SepProp} {senv senv' : List ExtVal} {eb0 eb0' : ExtBuf}
@@ -682,7 +766,7 @@ private theorem wpOps_ext_two {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : 
     intro st; rw [interpBufMem_pair_init]; sep_perm
   rw [hPair stack]
   refine wpOps_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (fun _ => by rw [hB0]; exact hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [rcExtBuf] at hi <;> subst hi <;> [exact hEb0Base.trans hB0.symm; exact hB1.symm])
+    (bases_pair (hEb0Base.trans hB0.symm) hB1.symm)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound hB0) hEx0 hEx1 hStep
     (extBufsMatch_cons hEb0Match (extBufsMatch_cons (rcExtBuf_matches bases (envCtx.symAddr 3)) (extBufsMatch_nil bases)))
     fun m' hM' => ?_
@@ -701,7 +785,7 @@ private theorem bufReaches_br_ext_two {symAddr : SymId → BitVec 64} {ab : Allo
       GenKpReach symAddr ab tls Stop rs nextBlk (nextSArgs.map (ExtVal.eval bases)) st') :
     GenKpReach symAddr ab tls Stop rs blk (sargs.map (ExtVal.eval bases)) stack := by
   refine bufReaches_br_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) hBlk (fun _ => by rw [hB0]; exact hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [rcExtBuf] at hi <;> subst hi <;> [exact hEb0Base.trans hB0.symm; exact hB1.symm])
+    (bases_pair (hEb0Base.trans hB0.symm) hB1.symm)
     (symMapKeccakExt_sound hB1) (allocaMapGenKpExt_sound hB0) hEx0 hEx1 hStep
     (extBufsMatch_cons hEb0Match (extBufsMatch_cons (rcExtBuf_matches bases (symAddr 3)) (extBufsMatch_nil bases)))
     fun m' hM' => ?_
@@ -723,7 +807,7 @@ private theorem bufReaches_condBr_ext_two {symAddr : SymId → BitVec 64} {ab : 
       else GenKpReach symAddr ab tls Stop rs eb (eSArgs.map (ExtVal.eval bases)) st') :
     GenKpReach symAddr ab tls Stop rs blk (sargs.map (ExtVal.eval bases)) stack := by
   refine bufReaches_condBr_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) hBlk (fun _ => by rw [hB0]; exact hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [rcExtBuf] at hi <;> subst hi <;> [exact hEb0Base.trans hB0.symm; exact hB1.symm])
+    (bases_pair (hEb0Base.trans hB0.symm) hB1.symm)
     (symMapKeccakExt_sound hB1) (allocaMapGenKpExt_sound hB0) hEx0 hExT hExE hStep hCondEx hCond
     (extBufsMatch_cons hEb0Match (extBufsMatch_cons (rcExtBuf_matches bases (symAddr 3)) (extBufsMatch_nil bases)))
     fun m' hM' => ?_
@@ -743,7 +827,7 @@ private theorem bufReaches_chain_ext_two {symAddr : SymId → BitVec 64} {ab : A
     GenKpReach symAddr ab tls Stop rs blk (sargs.map (ExtVal.eval bases)) stack := by
   refine bufReaches_runExtBrChain_rel (ecfg := ecfgGenKp) (bases := bases)
     (fun _ => by rw [hB0]; exact hAlign) (symMapKeccakExt_sound hB1) (allocaMapGenKpExt_sound hB0) n
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [rcExtBuf] at hi <;> subst hi <;> [exact hEb0Base.trans hB0.symm; exact hB1.symm])
+    (bases_pair (hEb0Base.trans hB0.symm) hB1.symm)
     hChain (MlKemV5SymEngine.extEnvMatches_map_eval hEx0)
     (extBufsMatch_cons hEb0Match (extBufsMatch_cons (rcExtBuf_matches bases (symAddr 3)) (extBufsMatch_nil bases)))
     fun args' m' hArgs' hM' => ?_
@@ -2423,6 +2507,122 @@ private theorem stackSlots16_of_check {bases : Nat → BitVec 64} {eb : ExtBuf}
       rcases List.mem_cons.mp hm with hEq | ht
       · cases hEq; exact (hM.get_slot128 h1).2
       · exact stackSlots16_of_check hM h2 _ _ ht
+private theorem stackSlots16_of_list {bases : Nat → BitVec 64} {eb : ExtBuf}
+    {base : BitVec 64} {dq : Dfrac} {st : List (BitVec 8)} (hM : eb.Matches bases (.init base dq st))
+    {slots : List (Nat × BitVec 128)}
+    (hCheck : slots.map (fun p => some (.val (.v128 p.2))) =
+              slots.map (fun p => lookupSlot p.1 .w128 eb.slots)) :
+    StackSlots16 st slots := by
+  intro off v hMem
+  rcases List.mem_iff_getElem.mp hMem with ⟨i, hi, hEq⟩
+  have hAt := congrArg (fun l => l[i]?) hCheck.symm
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some, hEq, Option.some.injEq] at hAt
+  exact (hM.get_slot128 hAt).2
+private theorem stackSlots16_of_idx {stack : List (BitVec 8)} {src dst : List (Nat × BitVec 128)}
+    (hS : StackSlots16 stack src) (idxs : List Nat)
+    (hEq : dst = idxs.map (fun i => src.getD i (0, 0#128)))
+    (hBnd : idxs.all (fun i => decide (i < src.length)) = true) :
+    StackSlots16 stack dst := by
+  intro off v hMem
+  rw [hEq] at hMem
+  rcases List.mem_map.mp hMem with ⟨i, hiMem, hGet⟩
+  have hiLt : i < src.length := of_decide_eq_true (List.all_eq_true.mp hBnd i hiMem)
+  have hPair : src[i]'hiLt = (off, v) := by
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hiLt] using hGet
+  exact hS off v (hPair ▸ List.getElem_mem hiLt)
+private theorem list_mem_of_subset_all {xs ys : List Nat}
+    (h : xs.all (fun x => ys.contains x) = true) {s : Nat} (hs : s ∈ xs) : s ∈ ys :=
+  List.contains_iff_mem.mp (List.all_eq_true.mp h s hs)
+private theorem keepOutside_mono {a b a' b' qOff qLen : Nat}
+    (h : keepOutside a' b' qOff qLen = true) (hSub : decide (a' ≤ a && b ≤ b') = true) :
+    keepOutside a b qOff qLen = true := by
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hSub
+  simp only [keepOutside, Bool.or_eq_true, Nat.ble_eq] at h ⊢; omega
+private theorem keepOutside_of_bounds {lo hi qOff qLen : Nat}
+    (h : qOff + qLen ≤ lo ∨ hi ≤ qOff) : keepOutside lo hi qOff qLen = true := by
+  simp only [keepOutside, Bool.or_eq_true, Nat.ble_eq]; exact h
+private theorem keepDisjointSlots16_of_subset {xs ys : List Nat} {qOff qLen : Nat}
+    (hSub : xs.all (fun x => ys.contains x) = true) (hY : keepDisjointSlots16 ys qOff qLen = true) :
+    keepDisjointSlots16 xs qOff qLen = true := by
+  simp only [keepDisjointSlots16, List.all_eq_true] at hY ⊢
+  exact fun s hs => hY s (list_mem_of_subset_all hSub hs)
+private theorem wlogDisjoint_of_keep_slots_range {wlog : List WriteEntry} {slots : List Nat}
+    {lo hi qOff qLen : Nat}
+    (hIn : wlog.all (fun w =>
+      slots.any (fun s => decide (s ≤ w.off ∧ w.off + w.w.bytes ≤ s + 16)) ||
+      decide (lo ≤ w.off ∧ w.off + w.w.bytes ≤ hi)) = true)
+    (hSlots : keepDisjointSlots16 slots qOff qLen = true)
+    (hRange : keepOutside lo hi qOff qLen = true) :
+    wlogDisjoint qOff qLen wlog = true := by
+  simp only [wlogDisjoint, List.all_eq_true, disjointRange_iff]
+  intro w hw
+  have hW := List.all_eq_true.mp hIn w hw
+  simp only [Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at hW
+  rcases hW with ⟨s, hs, h1, h2⟩ | ⟨h1, h2⟩
+  · have hD := List.all_eq_true.mp hSlots s hs
+    simp only [decide_eq_true_eq] at hD; omega
+  · simp only [keepOutside, Bool.or_eq_true, Nat.ble_eq] at hRange; omega
+private theorem wlog_slots16_of_list {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {wlog : List WriteEntry} {slots : List (Nat × BitVec 128)}
+    (hLen : stack.length = 29968) (hVal : wlogValid 29968 wlog = true)
+    (hFind : slots.map (fun p => some { off := p.1, w := .w128, sval := .val (.v128 p.2) }) =
+             slots.map (fun p => wlog.find? (fun e => Nat.beq e.off p.1 && (e.w == .w128))))
+    (hDisj : slots.all (fun p => wlogDisjoint p.1 16 (wlog.takeWhile (fun e => !(Nat.beq e.off p.1 && (e.w == .w128))))) = true) :
+    StackSlots16 (applyWritesRev bases stack wlog) slots := by
+  intro off v hMem
+  rcases List.mem_iff_getElem.mp hMem with ⟨i, hi, hEq⟩
+  have hAt := congrArg (fun l => l[i]?) hFind.symm
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some, hEq, Option.some.injEq] at hAt
+  have hD := List.all_eq_true.mp hDisj (off, v) hMem
+  exact (wlog_extract_at (bases := bases) (off := off) (w := .w128) (ev := .val (.v128 v)) hLen hVal hAt hD).trans rfl
+private theorem stackSlots16_zip1_range10 {st : List (BitVec 8)} {base : Nat} {s0 s1 : KeccakState}
+    {slots : List (Nat × BitVec 128)} (hS : StackSlots16 st slots)
+    (hEq : slots = (List.range 10).map (fun i =>
+      (base + 16 * i, Ntt768SimdBase.simdZip1_2d (dualLane s0 s1 (2 * i)) (dualLane s0 s1 (2 * i + 1))))) :
+    ∀ i < 10, (st.drop (base + 16 * i)).take 16 =
+      Val.encodeLE .w128 (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane s0 s1 (2 * i)) (dualLane s0 s1 (2 * i + 1)))) := by
+  intro i hi
+  refine hS _ _ ?_
+  rw [hEq]
+  exact List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩
+local elab "slots16_subset " hSrcT:term : tactic => do
+  Lean.Elab.Tactic.withMainContext do
+    let hSrcE ← Lean.Elab.Tactic.elabTerm hSrcT none
+    let hSrcTy := (← Lean.instantiateMVars (← Lean.Meta.inferType hSrcE)).consumeMData
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    let goalTy := (← Lean.instantiateMVars (← goal.getType)).consumeMData
+    unless hSrcTy.isAppOfArity ``StackSlots16 2 && goalTy.isAppOfArity ``StackSlots16 2 do
+      Lean.throwError "slots16_subset: expected StackSlots16 types, got {hSrcTy} and {goalTy}"
+    let srcElems ← collectListSpine (hSrcTy.getArg! 1)
+    let dstElems ← collectListSpine (goalTy.getArg! 1)
+    let getOff (p : Lean.Expr) : Lean.MetaM (Option Nat) := do
+      let pw ← Lean.Meta.whnf p
+      if pw.isAppOfArity ``Prod.mk 4 then
+        let o ← Lean.Meta.whnf (pw.getArg! 2)
+        return o.rawNatLit?
+      return none
+    let mut srcOffs : Array (Option Nat) := #[]
+    for s in srcElems do srcOffs := srcOffs.push (← getOff s)
+    let mut idxs : Array Nat := #[]
+    for d in dstElems do
+      let dOff ← getOff d
+      let mut found? : Option Nat := none
+      for i in [0:srcElems.size] do
+        if dOff == srcOffs[i]! then
+          if ← Lean.Meta.isDefEq d srcElems[i]! then
+            found? := some i; break
+      match found? with
+      | some i => idxs := idxs.push i
+      | none => Lean.throwError "slots16_subset: could not match element {d}"
+    let idxsE := mkNatListExpr idxs
+    let dstE := goalTy.getArg! 1
+    let srcE := hSrcTy.getArg! 1
+    let stackE := goalTy.getArg! 0
+    let hEqPf ← Lean.Meta.mkEqRefl dstE
+    let hBndPf ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+    let pf := Lean.mkAppN (Lean.mkConst ``stackSlots16_of_idx)
+      #[stackE, srcE, dstE, hSrcE, idxsE, hEqPf, hBndPf]
+    goal.assign pf
 private theorem extBuf_untouched_slots16 {bases : Nat → BitVec 64} {eb : ExtBuf}
     {base : BitVec 64} {dq : Dfrac} {st0 st1 : List (BitVec 8)} {slots : List Nat}
     (hM : eb.Matches bases (.init base dq st1)) (hCb : eb.constBytes = some st0) (hIn : eb.clobbered.all (fun p =>
@@ -2494,6 +2694,31 @@ private theorem extract168_of_ext {bases : Nat → BitVec 64} {eb : ExtBuf}
     (h20 : (st.drop (base + 160)).take 8 = Val.encodeLE .w64 (.int .w64 ((if zip2 then s1 else s0).getD 20 0#64))) :
     (st.drop base).take 168 = keccakExtractRate 21 (if zip2 then s1 else s0) :=
   extract168_of_zip zip2 hB (fun i hi => (hM.get_slot128 (h10 ⟨i, hi⟩)).2) h20
+private theorem extract160_of_ext_list {bases : Nat → BitVec 64} {eb : ExtBuf}
+    {baseAddr : BitVec 64} {dq : Dfrac} {st : List (BitVec 8)} {base : Nat} {s0 s1 : KeccakState} (zip2 : Bool)
+    (hM : eb.Matches bases (.init baseAddr dq st))
+    (h10 : (List.range 10).map (fun i => some (.val (.v128
+             ((if zip2 then Ntt768SimdBase.simdZip2_2d else Ntt768SimdBase.simdZip1_2d)
+               (dualLane s0 s1 (2 * i)) (dualLane s0 s1 (2 * i + 1)))))) =
+           (List.range 10).map (fun i => lookupSlot (base + 16 * i) .w128 eb.slots)) :
+    ∀ k < 20, (st.drop (base + 8 * k)).take 8 = Val.encodeLE .w64 (.int .w64 ((if zip2 then s1 else s0).getD k 0#64)) := by
+  refine extract160_of_zip zip2 fun i hi => ?_
+  have hAt := congrArg (fun l => l[i]?) h10.symm
+  simp only [List.getElem?_map, List.getElem?_range hi, Option.map_some, Option.some.injEq] at hAt
+  exact (hM.get_slot128 hAt).2
+private theorem extract168_of_ext_list {bases : Nat → BitVec 64} {eb : ExtBuf}
+    {baseAddr : BitVec 64} {dq : Dfrac} {st : List (BitVec 8)} {base : Nat}
+    {s0 s1 : KeccakState} (zip2 : Bool) (hB : base + 168 ≤ st.length) (hM : eb.Matches bases (.init baseAddr dq st))
+    (h10 : (List.range 10).map (fun i => some (.val (.v128
+             ((if zip2 then Ntt768SimdBase.simdZip2_2d else Ntt768SimdBase.simdZip1_2d)
+               (dualLane s0 s1 (2 * i)) (dualLane s0 s1 (2 * i + 1)))))) =
+           (List.range 10).map (fun i => lookupSlot (base + 16 * i) .w128 eb.slots))
+    (h20 : (st.drop (base + 160)).take 8 = Val.encodeLE .w64 (.int .w64 ((if zip2 then s1 else s0).getD 20 0#64))) :
+    (st.drop base).take 168 = keccakExtractRate 21 (if zip2 then s1 else s0) := by
+  refine extract168_of_zip zip2 hB (fun i hi => ?_) h20
+  have hAt := congrArg (fun l => l[i]?) h10.symm
+  simp only [List.getElem?_map, List.getElem?_range hi, Option.map_some, Option.some.injEq] at hAt
+  exact (hM.get_slot128 hAt).2
 private def keccakLanesExt (lanes : List Nat) (s0 s1 : KeccakState) : List ExtVal :=
   lanes.map fun k => .val (.v128 (dualLane s0 s1 k))
 private def refillInS01Slots (s0 s1 : KeccakState) : List (Nat × BitVec 128) :=
@@ -2596,13 +2821,13 @@ private theorem b84_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   let sargs84 := b84ExtArgs col s0 s1 s2
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (refillInS01Slots s0 s1) ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 84 sargs84 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 84 sargs84 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs84.map (ExtVal.eval bases) = b84Args (ab 0) (symAddr 3) col s0 s1 s2 := rfl; rw [← hArgs]
+  reduce_ext_rhs_let hChain eb1; have hArgs : sargs84.map (ExtVal.eval bases) = b84Args (ab 0) (symAddr 3) col s0 s1 s2 := rfl; rw [← hArgs]
   refine bufReaches_chain_ext_two (bases := bases) rfl rfl hAlign rfl
     (stackExtBuf_matches_slots16 hLen (offs16_le_of_all (offs := refillInS01Offs) rfl (by decide)) hS01 (fun _ _ _ h => by cases h))
     rfl hChain rfl rfl rfl rfl fun st1 hLen1 hM1 => ?_
   have hKeep1 := extBuf_untouched_slots16 hM1 rfl (slots := b84StoreSlots) rfl
   have hB84S22 : StackSlots16 st1 (b84ExtraS22Slots s2) :=
-    stackSlots16_of_check hM1 (by dsimp only [b84ExtraS22Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+    stackSlots16_of_list hM1 rfl
   convert hNext st1 hLen1 hKeep1 hB84S22
     (hM1.get_slot128 (off := 2032) rfl).2 (hM1.get_slot128 (off := 2176) rfl).2 (hM1.get_slot128 (off := 2240) rfl).2 using 2
   simp [keccakLanesVal, kLoop7Lanes, ExtVal.eval, bases, basesKeccak]
@@ -2639,7 +2864,7 @@ private theorem b89_b90_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     keccakLanesExt kLoop7Lanes s0' s1'
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt c16 ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 89 sargs89 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 89 sargs89 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs89.map (ExtVal.eval bases) = .int .w64 (BitVec.ofNat 64 col + 1#64) ::
+  reduce_ext_rhs_let hChain eb3; have hArgs : sargs89.map (ExtVal.eval bases) = .int .w64 (BitVec.ofNat 64 col + 1#64) ::
         [ab 0 + 27899#64, ab 0 + 28152#64, 544#64, 256#64, ab 0 + 27888#64, ab 0 + 30032#64,
          ab 0 + 29072#64, BitVec.ofNat 64 col, ab 0 + 17424#64, ab 0 + 8464#64, symAddr 3].map (.int .w64) ++
         keccakLanesVal kLoop7Lanes s0' s1' := by
@@ -2650,12 +2875,9 @@ private theorem b89_b90_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
       hC16 (fun _ _ _ h => by cases h))
     rfl hChain rfl rfl rfl rfl fun st3 hLen3 hM3 => ?_
   have hKeep3 := extBuf_untouched_slots16 hM3 rfl (slots := b89b90StoreSlots) rfl
-  have hS01_3 : StackSlots16 st3 (refillInS01Slots s0' s1') :=
-    stackSlots16_of_check hM3 (by dsimp only [refillInS01Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
-  have hB136_3 : StackSlots16 st3 (b136S01Slots s0' s1') :=
-    stackSlots16_of_check hM3 (by dsimp only [b136S01Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
-  have hB95_3 : StackSlots16 st3 (b95S01ZipSlots s0' s1') :=
-    stackSlots16_of_check hM3 (by dsimp only [b95S01ZipSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hS01_3 : StackSlots16 st3 (refillInS01Slots s0' s1') := stackSlots16_of_list hM3 rfl
+  have hB136_3 : StackSlots16 st3 (b136S01Slots s0' s1') := stackSlots16_of_list hM3 rfl
+  have hB95_3 : StackSlots16 st3 (b95S01ZipSlots s0' s1') := stackSlots16_of_list hM3 rfl
   convert hNext st3 hLen3 hKeep3 hS01_3 hB136_3 hB95_3 (hM3.get_slot128 (off := 2224) rfl).2 (hM3.get_slot128 (off := 2144) rfl).2 using 2
   simp [keccakLanesVal, kLoop8LanesA, kLoop8LanesB, ExtVal.eval, bases, basesKeccak, setWidth_64_dualLane]
 private theorem keepDisjointSlots16_of_keepOutside {slots : List Nat} {lo hi qOff qLen : Nat}
@@ -2691,7 +2913,7 @@ private theorem b95_b96_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     keccakLanesExt kLoop8LanesB s2' s2'
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt c16 ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 95 sargs95 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 95 sargs95 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs95.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb5; have hArgs : sargs95.map (ExtVal.eval bases) =
       [BitVec.ofNat 64 col + 1#64, s1'.getD 20 0#64, ab 0 + 27899#64, ab 0 + 28152#64,
        544#64, 256#64, ab 0 + 27888#64, ab 0 + 30032#64, ab 0 + 29072#64,
        BitVec.ofNat 64 col, ab 0 + 17424#64, ab 0 + 8464#64, symAddr 3].map (.int .w64) ++
@@ -2706,18 +2928,20 @@ private theorem b95_b96_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   have hKeep5 : ∀ qOff qLen, b95b96Keep qOff qLen = true → (st5.drop qOff).take qLen = (stack.drop qOff).take qLen :=
     fun qOff qLen hQ => extBuf_untouched_slots_ranges hM5 rfl (slots := [1584, 1712, 1792]) (ranges := [(27888, 28392)])
       rfl qOff qLen (by simpa only [b95b96Keep, List.all_cons, List.all_nil, Bool.and_true] using hQ)
-  simp only [BitVec.or_self] at hM5
   have hB98S22 : StackSlots16 st5 (b98S22Slots s2') :=
-    stackSlots16_of_check hM5 (by dsimp only [b98S22Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+    stackSlots16_of_list hM5 (by solve_eq_or_self)
   have hSq0 : (st5.drop 27888).take 168 = keccakExtractRate 21 s0' :=
-    extract168_of_ext false (s1 := s1') (by omega) hM5 (fun i => by fin_cases i <;> rfl) (hM5.get_slot64 (off := 28048) rfl).2
+    extract168_of_ext_list false (s1 := s1') (by omega) hM5 (by solve_eq_or_self)
+      (hM5.get_slot64 (off := 28048) (by solve_eq_or_self)).2
   have hSq1 : (st5.drop 28056).take 168 = keccakExtractRate 21 s1' :=
-    extract168_of_ext true (s0 := s0') (by omega) hM5 (fun i => by fin_cases i <;> rfl) (hM5.get_slot64 (off := 28216) rfl).2
-  have hSq2 : (st5.drop 28224).take 168 = keccakExtractRate 21 s2' := extract168_of_ext false (s1 := s2') (by omega) hM5
-      (fun i => by fin_cases i <;> rfl)
-      (by simpa [setWidth_64_dualLane] using (hM5.get_slot64 (off := 28384) rfl).2)
+    extract168_of_ext_list true (s0 := s0') (by omega) hM5 (by solve_eq_or_self)
+      (hM5.get_slot64 (off := 28216) (by solve_eq_or_self)).2
+  have hSq2 : (st5.drop 28224).take 168 = keccakExtractRate 21 s2' := extract168_of_ext_list false (s1 := s2') (by omega) hM5
+      (by solve_eq_or_self)
+      (by simpa [setWidth_64_dualLane] using (hM5.get_slot64 (off := 28384) (v := BitVec.truncate 64 (dualLane s2' s2' 20)) (by solve_eq_or_self)).2)
   convert hNext st5 hLen5 hKeep5 hSq0 hSq1 hSq2 hB98S22 using 2
-  simp [b98Args, b98ExtArgs, ExtVal.eval, bases, basesKeccak, BitVec.or_self]
+  dsimp only [b98Args, b98ExtArgs, List.map, List.append, ExtVal.eval, bases, basesKeccak]
+  simp only [BitVec.or_self]
 private theorem phase1B_refillSqueeze_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
     {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv} {col : Nat} {s0 s1 s2 : KeccakState} {stack : List (BitVec 8)}
     (hAlign : (ab 0).toNat % 16 = 0) (hLen : stack.length = 29968) (hS01 : StackSlots16 stack (refillInS01Slots s0 s1))
@@ -2845,12 +3069,11 @@ private theorem b4_tail_ok {α : Type} {symAddr : SymId → BitVec 64} {ab : All
        .int .w64 (symAddr 3), .int .w64 (ab 0 + 8464#64), .int .w64 (ab 0 + 17424#64),
        .int .w64 (ab 0 + 29072#64), .int .w64 (ab 0 + 30032#64), .int .w64 (ab 0 + 27888#64),
        .int .w64 256#64, .int .w64 544#64, .int .w64 (ab 0 + 28152#64),
-       .int .w64 (ab 0 + 27899#64), u26] := by
-    simp [senv0, ExtVal.eval, bases, basesKeccak]
+       .int .w64 (ab 0 + 27899#64), u26] := rfl
   have hAppNil : ((genKpBlk 4).ops.drop 18).map PromotedOp.orig = ((genKpBlk 4).ops.drop 18).map PromotedOp.orig ++ [] := (List.append_nil _).symm
   rw [← hEnv0, hAppNil]
   refine bufFuncMReaches_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [eb0, stackExtBuf, rcExtBuf] at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (symMapKeccakExt_sound rfl) (allocaMapGenKpExt_sound rfl) rfl rfl hStep
     (extBufsMatch_cons
       (stackExtBuf_matches_slots16 hLen (offs16_le_of_all (offs := b4TailInitOffs) rfl (by decide)) hInit (fun _ _ _ h => by cases h))
@@ -2875,9 +3098,9 @@ private theorem b4_tail_ok {α : Type} {symAddr : SymId → BitVec 64} {ab : All
   have hf20 := FromSeedSampleNttBase.hw_fneg_zero_dual rho (BitVec.ofNat 8 col) 0#8 (BitVec.ofNat 8 col) 1#8
   have hz := fun (k : Nat) (h1 : ¬ k < 4) (h2 : k ≠ 4) (h3 : k ≠ 20) (h4 : k < 25) =>
     FromSeedSampleNttBase.hw_zero_dual rho (BitVec.ofNat 8 col) 0#8 (BitVec.ofNat 8 col) 1#8 h1 h2 h3 h4
-  simp only [envGetList, List.map, envGet, ExtVal.eval, bases, basesKeccak, scValsCol, scExtCol, keccakLanesVal, kLoop1Lanes, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.or_self,
-    List.cons_append, List.nil_append, List.cons.injEq, and_true, true_and, Val.v128.injEq]
+  dsimp only [envGetList, List.map, envGet, ExtVal.eval, bases, basesKeccak, scValsCol, scExtCol, keccakLanesVal, kLoop1Lanes, List.getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, List.cons_append, List.nil_append]
+  simp only [List.cons.injEq, and_true, true_and, Val.v128.injEq]
   exact ⟨hz 18 (by decide) (by decide) (by decide) (by decide), hz 19 (by decide) (by decide) (by decide) (by decide), hr2,
     hz 7 (by decide) (by decide) (by decide) (by decide),
     hz 8 (by decide) (by decide) (by decide) (by decide),
@@ -2931,7 +3154,7 @@ private theorem b9_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 
   let sargs9 := scExtCol col ++ keccakLanesExt kLoop1ExitLanes f1_0 f1_1
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (b9InitSlots rho col) ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 9 sargs9 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 9 sargs9 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs9.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb9; have hArgs : sargs9.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop1ExitLanes f1_0 f1_1 := by
     simp [sargs9, scValsCol, keccakLanesExt, keccakLanesVal, kLoop1ExitLanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -2940,8 +3163,7 @@ private theorem b9_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 
     rfl hChain rfl rfl rfl rfl fun st' hLen' hM' => ?_
   have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b9StoreSlots) rfl
   let s2 := SampleNttLoopDefs.shake128InitState rho (BitVec.ofNat 8 col) 2#8
-  have hF1 : StackSlots16 st' (f1_01_b9Slots f1_0 f1_1) :=
-    stackSlots16_of_check hM' (by dsimp only [f1_01_b9Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hF1 : StackSlots16 st' (f1_01_b9Slots f1_0 f1_1) := stackSlots16_of_list hM' rfl
   have hSp4 : (st'.drop 2224).take 16 = Val.encodeLE .w128 (.v128 (dualLane s2 s2 4)) := by
     rw [(hM'.get_slot128 (off := 2224) rfl).2]; apply congrArg (fun v => Val.encodeLE .w128 (.v128 v))
     rw [bsl_xor_eq_and_or]; exact FromSeedSampleNttBase.hw_lane4_pair22 rho hCol
@@ -2960,8 +3182,8 @@ private theorem b9_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 
   have hf20 := FromSeedSampleNttBase.hw_fneg_zero_dual rho (BitVec.ofNat 8 col) 2#8 (BitVec.ofNat 8 col) 2#8
   have hz := fun (k : Nat) (h1 : ¬ k < 4) (h2 : k ≠ 4) (h3 : k ≠ 20) (h4 : k < 25) =>
     FromSeedSampleNttBase.hw_zero_dual rho (BitVec.ofNat 8 col) 2#8 (BitVec.ofNat 8 col) 2#8 h1 h2 h3 h4
-  simp only [List.map, ExtVal.eval, bases, basesKeccak, scValsCol, scExtCol, keccakLanesVal, kLoop2Lanes,
-    List.cons_append, List.nil_append, List.cons.injEq, and_true, true_and, Val.v128.injEq]
+  dsimp only [List.map, ExtVal.eval, bases, basesKeccak, scValsCol, scExtCol, keccakLanesVal, kLoop2Lanes, HAppend.hAppend, Append.append, List.append]
+  simp only [List.cons.injEq, and_true, true_and, Val.v128.injEq]
   exact ⟨hl5, hz 8 (by decide) (by decide) (by decide) (by decide), hz 22 (by decide) (by decide) (by decide) (by decide),
     hz 10 (by decide) (by decide) (by decide) (by decide), hz 16 (by decide) (by decide) (by decide) (by decide),
     hz 11 (by decide) (by decide) (by decide) (by decide), hz 9 (by decide) (by decide) (by decide) (by decide),
@@ -3001,7 +3223,7 @@ private theorem b14_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   let sargs14 := scExtCol col ++ keccakLanesExt kLoop2ExitLanes f1_2 f1_2
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (f1_01_allSlots f1_0 f1_1) ++ [(152, .w64, .ptr 0 11336)])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 14 sargs14 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 14 sargs14 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs14.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb14; have hArgs : sargs14.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop2ExitLanes f1_2 f1_2 := by
     simp [sargs14, scValsCol, keccakLanesExt, keccakLanesVal, kLoop2ExitLanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -3013,10 +3235,9 @@ private theorem b14_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   have hKeep' : ∀ qOff qLen, b14Keep qOff qLen = true → (st'.drop qOff).take qLen = (stack.drop qOff).take qLen :=
     fun qOff qLen hQ => extBuf_untouched_slots_ranges hM' rfl (slots := b14LowStoreSlots) (ranges := [(11336, 11544)])
       rfl qOff qLen (by simpa only [b14Keep, List.all_cons, List.all_nil, Bool.and_true] using hQ)
-  have hF1_22 : StackSlots16 st' (f1_22_b14Slots f1_2) :=
-    stackSlots16_of_check hM' (by dsimp only [f1_22_b14Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hF1_22 : StackSlots16 st' (f1_22_b14Slots f1_2) := stackSlots16_of_list hM' rfl
   convert hNext st' hLen' hKeep' hF1_22 (hM'.get_slot128 (off := 1856) rfl).2 (hM'.get_slot128 (off := 1920) rfl).2 using 2
-  simp [scValsCol, scExtCol, keccakLanesVal, kLoop3Lanes, ExtVal.eval, bases, basesKeccak]
+  dsimp only [scValsCol, scExtCol, keccakLanesVal, kLoop3Lanes, List.map, List.append, ExtVal.eval, bases, basesKeccak]; rfl
 private def b19StoreSlots : List Nat := [368, 464, 480, 496, 512, 528, 544, 560, 576, 592, 608, 624, 640, 1456, 1472, 1488, 1504, 1824, 1888, 2032]
 private def f2_01_b19Slots (s0 s1 : KeccakState) : List (Nat × BitVec 128) :=
   [(368, dualLane s0 s1 20), (464, dualLane s0 s1 0),  (480, dualLane s0 s1 10),
@@ -3041,7 +3262,7 @@ private theorem b19_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   let sargs19 := scExtCol col ++ keccakLanesExt kLoop3Lanes f2_0 f2_1
   let eb0 := stackExtBuf (ab 0) stack [(1856, .w128, .val (.v128 (dualLane f2_0 f2_1 8))), (1920, .w128, .val (.v128 (dualLane f2_0 f2_1 4)))]
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 19 sargs19 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 19 sargs19 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs19.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb19; have hArgs : sargs19.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop3Lanes f2_0 f2_1 := by
     simp [sargs19, scValsCol, keccakLanesExt, keccakLanesVal, kLoop3Lanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -3050,12 +3271,12 @@ private theorem b19_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
       · exact extBuf_slot128_of_slice (by decide) hSp8
       · exact extBuf_slot128_of_slice (by decide) hSp4) (fun _ _ h => by cases h))
     rfl hChain rfl rfl rfl rfl fun st' hLen' hM' => ?_
-  have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b19StoreSlots) rfl; simp only [BitVec.or_self] at hM'
-  have hF2 : StackSlots16 st' (f2_01_b19Slots f2_0 f2_1) :=
-    stackSlots16_of_check hM' (by dsimp only [f2_01_b19Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b19StoreSlots) rfl
+  have hF2 : StackSlots16 st' (f2_01_b19Slots f2_0 f2_1) := stackSlots16_of_list hM' (by solve_eq_or_self)
   convert hNext st' hLen' hKeep' hF2
-    (hM'.get_slot128 (off := 1824) rfl).2 (hM'.get_slot128 (off := 1888) rfl).2 (hM'.get_slot128 (off := 2032) rfl).2 using 2
-  simp [scValsCol, scExtCol, keccakLanesVal, kLoop4Lanes, ExtVal.eval, bases, basesKeccak, BitVec.or_self]
+    (hM'.get_slot128 (off := 1824) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 1888) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 2032) (by solve_eq_or_self)).2 using 2
+  dsimp only [scValsCol, scExtCol, keccakLanesVal, kLoop4Lanes, List.map, HAppend.hAppend, Append.append, List.append, ExtVal.eval, bases, basesKeccak]
+  simp only [BitVec.or_self]
 private def b24StoreSlots : List Nat :=
   [1072, 1088, 1104, 1120, 1136, 1152, 1168, 1184, 1200, 1216, 1248, 1440, 1872, 1952, 1968, 1984, 2000, 2080, 2096, 2128, 2192, 2240]
 private def f3_01_b24Slots (s0 s1 : KeccakState) : List (Nat × BitVec 128) :=
@@ -3080,7 +3301,7 @@ private theorem b24_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   let sargs24 := scExtCol col ++ keccakLanesExt kLoop4ExitLanes f3_0 f3_1
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (f1_22_allSlots f1_2) ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 24 sargs24 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 24 sargs24 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs24.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb24; have hArgs : sargs24.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop4ExitLanes f3_0 f3_1 := by
     simp [sargs24, scValsCol, keccakLanesExt, keccakLanesVal, kLoop4ExitLanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -3088,10 +3309,9 @@ private theorem b24_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
     (stackExtBuf_matches_slots16 hLen (offs16_le_of_all (offs := f1_22_allOffs) rfl (by decide)) hF1_22 (fun _ _ _ h => by cases h))
     rfl hChain rfl rfl rfl rfl fun st' hLen' hM' => ?_
   have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b24StoreSlots) rfl
-  have hF3 : StackSlots16 st' (f3_01_b24Slots f3_0 f3_1) :=
-    stackSlots16_of_check hM' (by dsimp only [f3_01_b24Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hF3 : StackSlots16 st' (f3_01_b24Slots f3_0 f3_1) := stackSlots16_of_list hM' rfl
   convert hNext st' hLen' hKeep' hF3 (hM'.get_slot128 (off := 1440) rfl).2 (hM'.get_slot128 (off := 1952) rfl).2 using 2
-  simp [scValsCol, scExtCol, keccakLanesVal, kLoop5Lanes, ExtVal.eval, bases, basesKeccak]
+  dsimp only [scValsCol, scExtCol, keccakLanesVal, kLoop5Lanes, List.map, List.append, ExtVal.eval, bases, basesKeccak]; rfl
 private def b29StoreSlots : List Nat :=
   [176, 192, 208, 224, 240, 256, 272, 288, 304, 320, 336, 352, 1280, 1296, 1312, 1328, 1344, 1360, 1712, 1728, 1760, 1776, 1792, 1808, 1904, 2144]
 private def f2_22_b29Slots (s2 : KeccakState) : List (Nat × BitVec 128) :=
@@ -3123,7 +3343,7 @@ private theorem b29_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
   let sargs29 := scExtCol col ++ keccakLanesExt kLoop5Lanes f2_2 f2_2
   let eb0 := stackExtBuf (ab 0) stack [(1440, .w128, .val (.v128 (dualLane f2_2 f2_2 3))), (1952, .w128, .val (.v128 (dualLane f2_2 f2_2 7)))]
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 29 sargs29 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 1 29 sargs29 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs29.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb29; have hArgs : sargs29.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop5Lanes f2_2 f2_2 := by
     simp [sargs29, scValsCol, keccakLanesExt, keccakLanesVal, kLoop5Lanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -3132,14 +3352,14 @@ private theorem b29_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec
       · exact extBuf_slot128_of_slice (by decide) hSp3
       · exact extBuf_slot128_of_slice (by decide) hSp7) (fun _ _ h => by cases h))
     rfl hChain rfl rfl rfl rfl fun st' hLen' hM' => ?_
-  have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b29StoreSlots) rfl; simp only [BitVec.or_self] at hM'
-  have hF2 : StackSlots16 st' (f2_22_b29Slots f2_2) :=
-    stackSlots16_of_check hM' (by dsimp only [f2_22_b29Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
-  convert hNext st' hLen' hKeep' hF2 (hM'.get_slot128 (off := 1712) rfl).2 (hM'.get_slot128 (off := 1728) rfl).2
-    (hM'.get_slot128 (off := 1760) rfl).2 (hM'.get_slot128 (off := 1776) rfl).2
-    (hM'.get_slot128 (off := 1792) rfl).2 (hM'.get_slot128 (off := 1808) rfl).2
-    (hM'.get_slot128 (off := 1904) rfl).2 (hM'.get_slot128 (off := 2144) rfl).2 using 2
-  simp [scValsCol, scExtCol, keccakLanesVal, kLoop6Lanes, ExtVal.eval, bases, basesKeccak, BitVec.or_self]
+  have hKeep' := extBuf_untouched_slots16 hM' rfl (slots := b29StoreSlots) rfl
+  have hF2 : StackSlots16 st' (f2_22_b29Slots f2_2) := stackSlots16_of_list hM' (by solve_eq_or_self)
+  convert hNext st' hLen' hKeep' hF2 (hM'.get_slot128 (off := 1712) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 1728) (by solve_eq_or_self)).2
+    (hM'.get_slot128 (off := 1760) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 1776) (by solve_eq_or_self)).2
+    (hM'.get_slot128 (off := 1792) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 1808) (by solve_eq_or_self)).2
+    (hM'.get_slot128 (off := 1904) (by solve_eq_or_self)).2 (hM'.get_slot128 (off := 2144) (by solve_eq_or_self)).2 using 2
+  dsimp only [scValsCol, scExtCol, keccakLanesVal, kLoop6Lanes, List.map, HAppend.hAppend, Append.append, List.append, ExtVal.eval, bases, basesKeccak]
+  simp only [BitVec.or_self]
 
 /-! ### Section 6B-2: Initial Squeeze Extraction (`b34..b39 → b41`) and Full Initial Squeeze -/
 private def b34_39LowStoreSlots : List Nat :=
@@ -3296,7 +3516,7 @@ private theorem b34_b35_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   let sargs34 := scExtCol col ++ keccakLanesExt kLoop6Lanes f3_2 f3_2
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (b34_35InSlots f1_0 f1_1 f1_2 f2_2 f3_0 f3_1) ++ [])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 34 sargs34 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 34 sargs34 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain; have hArgs : sargs34.map (ExtVal.eval bases) =
+  reduce_ext_rhs_let hChain eb34; have hArgs : sargs34.map (ExtVal.eval bases) =
       scValsCol (ab 0) (symAddr 3) col ++ keccakLanesVal kLoop6Lanes f3_2 f3_2 := by
     simp [sargs34, scValsCol, keccakLanesExt, keccakLanesVal, kLoop6Lanes, ExtVal.eval, bases]
   rw [← hArgs]
@@ -3307,14 +3527,12 @@ private theorem b34_b35_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     fun qOff qLen hQ => extBuf_untouched_slots_ranges hM1 rfl (slots := b34_35LowStoreSlots)
       (ranges := [(11040, 11136), (11200, 11208), (11368, 11376)]) rfl qOff qLen
       (by simpa only [b34_35Keep, List.all_cons, List.all_nil, Bool.and_true, Bool.and_assoc] using hQ)
-  have hZip : StackSlots16 st1 (b35ZipSlots f1_2 f2_2) :=
-    stackSlots16_of_check hM1 (by dsimp only [b35ZipSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
-  have hF322 : StackSlots16 st1 (b35F3_22Slots f3_2) :=
-    stackSlots16_of_check hM1 (by dsimp only [b35F3_22Slots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
-  have hHi : StackSlots16 st1 (b34HiSlots f1_2) :=
-    stackSlots16_of_check hM1 (by dsimp only [b34HiSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hZip : StackSlots16 st1 (b35ZipSlots f1_2 f2_2) := stackSlots16_of_list hM1 rfl
+  have hF322 : StackSlots16 st1 (b35F3_22Slots f3_2) := stackSlots16_of_list hM1 rfl
+  have hHi : StackSlots16 st1 (b34HiSlots f1_2) := stackSlots16_of_list hM1 rfl
   convert hNext st1 hLen1 hKeep1 hZip hF322 hHi (hM1.get_slot64 (off := 11200) rfl).2 (hM1.get_slot64 (off := 11368) rfl).2 using 2
-  simp [b36Args, b36ExtArgs, ExtVal.eval, evalCorePureOp, evalBinOp, Val.asInt, argAt, bases, basesKeccak]
+  dsimp only [b36Args, b36ExtArgs, List.map, List.append, ExtVal.eval, bases, basesKeccak]
+  simp only [evalCorePureOp, evalBinOp, Val.asInt, argAt, List.getD_cons_zero, List.getD_cons_succ, ↓reduceDIte]
 private def b36_37Keep (qOff qLen : Nat) : Bool :=
   keepDisjointSlots16 [1920] qOff qLen && keepOutside 10032 10192 qOff qLen &&
   keepOutside 10200 10696 qOff qLen && keepOutside 11536 11544 qOff qLen
@@ -3349,7 +3567,7 @@ private theorem b36_b37_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   let sargs36 := b36ExtArgs col f1_0 f1_1 f3_0 f3_1 f3_2
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (b36_37InSlots f1_0 f1_1 f2_0 f2_1 f3_0 f3_1 f3_2) ++ [(160, .w64, .ptr 0 10296)])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 36 sargs36 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 36 sargs36 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain
+  reduce_ext_rhs_let hChain eb36
   refine bufReaches_chain_ext_two (bases := bases) rfl rfl hAlign rfl
     (stackExtBuf_matches_slots16 hLen (offs16_le_of_all (offs := b36_37InOffs) rfl (by decide)) hIn fun _ _ _ hm => by
       simp only [List.mem_singleton, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl, rfl⟩
@@ -3359,18 +3577,18 @@ private theorem b36_b37_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     fun qOff qLen hQ => extBuf_untouched_slots_ranges hM2 rfl (slots := [1920])
       (ranges := [(10032, 10192), (10200, 10696), (11536, 11544)]) rfl qOff qLen
       (by simpa only [b36_37Keep, List.all_cons, List.all_nil, Bool.and_true, Bool.and_assoc] using hQ)
-  have hF10Hi : StackSlots16 st2 (f1_0_hiSlots f1_0 f1_1) :=
-    stackSlots16_of_check hM2 (by dsimp only [f1_0_hiSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hF10Hi : StackSlots16 st2 (f1_0_hiSlots f1_0 f1_1) := stackSlots16_of_list hM2 rfl
   have hSq20 : (st2.drop 10200).take 168 = keccakExtractRate 21 f2_0 :=
-    extract168_of_ext false (s1 := f2_1) (by omega) hM2 (fun i => by fin_cases i <;> rfl)
+    extract168_of_ext_list false (s1 := f2_1) (by omega) hM2 rfl
       (by simpa [setWidth_64_dualLane] using (hM2.get_slot64 (off := 10360) rfl).2)
   have hSq30 : (st2.drop 10368).take 168 = keccakExtractRate 21 f3_0 :=
-    extract168_of_ext false (s1 := f3_1) (by omega) hM2 (fun i => by fin_cases i <;> rfl)
+    extract168_of_ext_list false (s1 := f3_1) (by omega) hM2 rfl
       (by simpa [setWidth_64_dualLane] using (hM2.get_slot64 (off := 10528) rfl).2)
   have hF11Pre : ∀ k < 20, (st2.drop (10536 + 8 * k)).take 8 = Val.encodeLE .w64 (.int .w64 (f1_1.getD k 0#64)) :=
-    extract160_of_ext true (s0 := f1_0) hM2 (fun i => by fin_cases i <;> rfl)
+    extract160_of_ext_list true (s0 := f1_0) hM2 rfl
   convert hNext st2 hLen2 hKeep2 (hM2.get_slot128 (off := 1920) rfl).2 hF10Hi hSq20 hSq30 hF11Pre (hM2.get_slot64 (off := 11536) rfl).2 using 2
-  simp [b38Args, b38ExtArgs, ExtVal.eval, bases, basesKeccak, BitVec.or_self]
+  dsimp only [b38Args, b38ExtArgs, List.map, List.append, ExtVal.eval, bases, basesKeccak]
+  simp only [BitVec.or_self]
 private def b38_39Keep (qOff qLen : Nat) : Bool :=
   keepOutside 10192 10200 qOff qLen && keepOutside 10696 11040 qOff qLen &&
   keepOutside 11136 11200 qOff qLen && keepOutside 11208 11368 qOff qLen &&
@@ -3419,7 +3637,7 @@ private theorem b38_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   let sargs38 := b38ExtArgs col f1_0 f1_1 f2_0 f2_1 f3_0 f3_1 f3_2
   let eb0 := stackExtBuf (ab 0) stack (slots16ToExt (b38_39InSlots f1_2 f2_0 f2_1 f2_2 f3_0 f3_1 f3_2) ++ [(144, .w64, .ptr 0 10043)])
   have hChain : runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 38 sargs38 [eb0, rcExtBuf (symAddr 3)] = runExtBrChain ecfgGenKp mlkemV5GenKp_l1 symMapKeccakExt allocaMapGenKpExt 2 38 sargs38 [eb0, rcExtBuf (symAddr 3)] := rfl
-  reduce_ext_rhs hChain
+  reduce_ext_rhs_let hChain eb38
   refine bufReaches_chain_ext_two (bases := bases) rfl rfl hAlign rfl
     (stackExtBuf_matches_slots16 hLen (offs16_le_of_all (offs := b38_39InOffs) rfl (by decide)) hIn fun _ _ _ hm => by
       simp only [List.mem_singleton, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl, rfl⟩
@@ -3430,20 +3648,19 @@ private theorem b38_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
       (ranges := [(10192, 10200), (10696, 11040), (11136, 11200), (11208, 11368), (11376, 11536)]) rfl qOff qLen
       (by simp only [b38_39Keep, keepDisjointSlots16, List.all_nil, Bool.true_and, List.all_cons, Bool.and_true, Bool.and_assoc] at hQ ⊢; exact hQ)
   have hSq21 : (st3.drop 10704).take 168 = keccakExtractRate 21 f2_1 :=
-    extract168_of_ext true (s0 := f2_0) (by omega) hM3 (fun i => by fin_cases i <;> rfl)
+    extract168_of_ext_list true (s0 := f2_0) (by omega) hM3 rfl
       (by simpa [setWidth_64_zeroExtend_lane64_1] using (hM3.get_slot64 (off := 10864) rfl).2)
   have hSq31 : (st3.drop 10872).take 168 = keccakExtractRate 21 f3_1 :=
-    extract168_of_ext true (s0 := f3_0) (by omega) hM3 (fun i => by fin_cases i <;> rfl)
+    extract168_of_ext_list true (s0 := f3_0) (by omega) hM3 rfl
       (by simpa [setWidth_64_zeroExtend_lane64_1] using (hM3.get_slot64 (off := 11032) rfl).2)
-  have hF12Tail : StackSlots16 st3 (f1_2_tailHiSlots f1_2) :=
-    stackSlots16_of_check hM3 (by dsimp only [f1_2_tailHiSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+  have hF12Tail : StackSlots16 st3 (f1_2_tailHiSlots f1_2) := stackSlots16_of_list hM3 rfl
   have hF22Pre : ∀ k < 20, (st3.drop (11208 + 8 * k)).take 8 = Val.encodeLE .w64 (.int .w64 (f2_2.getD k 0#64)) :=
-    extract160_of_ext false (s1 := f2_2) hM3 (fun i => by fin_cases i <;> rfl)
-  have hF32Hi : StackSlots16 st3 (f3_2_hiSlots f3_2) :=
-    stackSlots16_of_check hM3 (by dsimp only [f3_2_hiSlots, checkSlots16InExt]; repeat' first | exact trivial | refine ⟨rfl, ?_⟩)
+    extract160_of_ext_list false (s1 := f2_2) hM3 rfl
+  have hF32Hi : StackSlots16 st3 (f3_2_hiSlots f3_2) := stackSlots16_of_list hM3 rfl
   convert hNext st3 hLen3 hKeep3 (hM3.get_slot64 (off := 10192) rfl).2 (hM3.get_slot64 (off := 10696) rfl).2
     hSq21 hSq31 hF12Tail hF22Pre hF32Hi using 2
-  simp [b41Args, b41ExtArgs, ExtVal.eval, bases, basesKeccak, BitVec.or_self]
+  dsimp only [b41Args, b41ExtArgs, List.map, HAppend.hAppend, Append.append, List.append, List.set, ExtVal.eval, bases, basesKeccak]
+  simp only [BitVec.or_self]
 private abbrev InitSqueezePost (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
     (tls : BitVec 64) (Stop : StepOutcome → BufMem → Prop) (rs : RegEnv)
     (col : Nat) (keepPred : Nat → Nat → Bool) (stack : List (BitVec 8))
@@ -3481,9 +3698,7 @@ private theorem b34_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   have hF322_b34_1 := stackSlots16_preserve f3_22_b34Offs hKeep1 rfl (by decide) hF322
   have hIn2 : StackSlots16 st1 (b36_37InSlots f1_0 f1_1 f2_0 f2_1 f3_0 f3_1 f3_2) := by
     refine stackSlots16_append (stackSlots16_append (stackSlots16_append ?_ hF101_1) hF201_1) hF301_1
-    intro off v hMem; simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    exact hF322_1 _ _ (by simp [b35F3_22Slots])
+    slots16_subset hF322_1
   refine b36_b37_ok hAlign hLen1 hPtr160_1 hIn2 ?_
   intro st2 hLen2 hKeep2 h1920_2 hF10Hi_2 hSq20_2 hSq30_2 hF11Pre_2 h11536_2
   have hPtr144_2 : (st2.drop 144).take 8 = Val.encodeLE .w64 (.int .w64 (ab 0 + 10043#64)) := by
@@ -3492,33 +3707,34 @@ private theorem b34_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   have hF322_2 := stackSlots16_preserve b35F3_22Offs hKeep2 rfl (by decide) hF322_1
   have hF322_b34_2 := stackSlots16_preserve f3_22_b34Offs hKeep2 rfl (by decide) hF322_b34_1
   have hF301_2 := stackSlots16_preserve f3_01_b34Offs hKeep2 rfl (by decide) hF301_1
+  have hF201_sub1 : StackSlots16 st1 ((1856, dualLane f2_0 f2_1 8) :: f2_01_b19Slots f2_0 f2_1) := by
+    slots16_subset hF201_1
+  have hF201_2 := stackSlots16_preserve (1856 :: f2_01_b19Offs) hKeep2 rfl (by decide) hF201_sub1
   have hIn3 : StackSlots16 st2 (b38_39InSlots f1_2 f2_0 f2_1 f2_2 f3_0 f3_1 f3_2) := by
     refine stackSlots16_append (stackSlots16_append (stackSlots16_append ?_ hZip2) hF322_2) hF322_b34_2
-    intro off v hMem; simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      solve | (rw [hKeep2 _ _ (by decide)]; refine hF201_1 _ _ ?_; simp [f2_01_b34Slots, f2_01_b19Slots])
-            | (refine hF301_2 _ _ ?_; simp [f3_01_b34Slots, f3_01_b24Slots])
+    slots16_subset (stackSlots16_append hF201_2 hF301_2)
   refine b38_b39_ok hAlign hLen2 hPtr144_2 hIn3 ?_
   intro st3 hLen3 hKeep3 h10192_3 h10696_3 hSq21_3 hSq31_3 hF12Tail_3 hF22Pre_3 hF32Hi_3; have hKeepAll : ∀ qOff qLen, b34_39Keep qOff qLen = true →
       (st3.drop qOff).take qLen = (stack.drop qOff).take qLen := by
     intro qOff qLen hQ
+    have hQ' : keepDisjointSlots16 b34_39LowStoreSlots qOff qLen = true ∧ keepOutside 10032 11544 qOff qLen = true :=
+      Bool.and_eq_true _ _ |>.mp hQ
     have hK1 : b34_35Keep qOff qLen = true := by
-      simp only [b34_39Keep, b34_35Keep, keepDisjointSlots16, keepOutside, Bool.and_eq_true,
-        List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, Nat.ble_eq] at hQ ⊢
-      refine ⟨⟨⟨fun s hs => hQ.1 s (by simp only [b34_35LowStoreSlots, b34_39LowStoreSlots, List.mem_cons, List.not_mem_nil, or_false] at hs ⊢; omega), ?_⟩, ?_⟩, ?_⟩ <;> omega
+      simp only [b34_35Keep, Bool.and_eq_true]
+      exact ⟨⟨⟨keepDisjointSlots16_of_subset (by decide) hQ'.1,
+        keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩
     have hK2 : b36_37Keep qOff qLen = true := by
-      simp only [b34_39Keep, b36_37Keep, keepDisjointSlots16, keepOutside, Bool.and_eq_true,
-        List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, Nat.ble_eq] at hQ ⊢
-      refine ⟨⟨⟨fun s hs => hQ.1 s (by simp only [b34_39LowStoreSlots, List.mem_cons, List.not_mem_nil, or_false] at hs ⊢; omega), ?_⟩, ?_⟩, ?_⟩ <;> omega
+      simp only [b36_37Keep, Bool.and_eq_true]
+      exact ⟨⟨⟨keepDisjointSlots16_of_subset (by decide) hQ'.1,
+        keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩
     have hK3 : b38_39Keep qOff qLen = true := by
-      simp only [b34_39Keep, b38_39Keep, keepOutside, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq] at hQ ⊢
-      refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩ <;> omega
+      simp only [b38_39Keep, Bool.and_eq_true]
+      exact ⟨⟨⟨⟨keepOutside_mono hQ'.2 (by decide), keepOutside_mono hQ'.2 (by decide)⟩,
+        keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩, keepOutside_mono hQ'.2 (by decide)⟩
     rw [hKeep3 _ _ hK3, hKeep2 _ _ hK2, hKeep1 _ _ hK1]
-  have hSq10 : (st3.drop 10032).take 168 = keccakExtractRate 21 f1_0 := extract168_of_zip false (s1 := f1_1) (by omega) (fun i hi => by
-      have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 := by omega
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        (rw [hKeep3 _ 16 (by decide)]; exact hF10Hi_2 _ _ (by simp [f1_0_hiSlots])))
+  have hF10Hi_3 := stackSlots16_preserve [10032, 10048, 10064, 10080, 10096, 10112, 10128, 10144, 10160, 10176] hKeep3 rfl (by decide) hF10Hi_2
+  have hSq10 : (st3.drop 10032).take 168 = keccakExtractRate 21 f1_0 := extract168_of_zip false (s1 := f1_1) (by omega)
+      (stackSlots16_zip1_range10 hF10Hi_3 rfl)
       (by simpa [setWidth_64_dualLane] using h10192_3)
   have hSq20 : (st3.drop 10200).take 168 = keccakExtractRate 21 f2_0 := by rw [hKeep3 10200 168 (by decide)]; exact hSq20_2
   have hSq30 : (st3.drop 10368).take 168 = keccakExtractRate 21 f3_0 := by rw [hKeep3 10368 168 (by decide)]; exact hSq30_2
@@ -3530,11 +3746,10 @@ private theorem b34_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     · have hk20 : k < 20 := by omega
       have hK : b38_39Keep (10536 + 8 * k) 8 = true := by simp only [b38_39Keep, keepOutside, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq]; omega
       rw [hKeep3 _ _ hK]; exact hF11Pre_2 k hk20
-  have hSq12 : (st3.drop 11040).take 168 = keccakExtractRate 21 f1_2 := extract168_of_zip false (s1 := f1_2) (by omega) (fun i hi => by
-      have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 := by omega
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        solve | (rw [hKeep3 _ 16 (by decide), hKeep2 _ 16 (by decide)]; refine hHi1 _ _ ?_; simp [b34HiSlots])
-              | (refine hF12Tail_3 _ _ ?_; simp [f1_2_tailHiSlots]))
+  have hHi1_2 := stackSlots16_preserve [11040, 11056, 11072, 11088, 11104, 11120] hKeep2 rfl (by decide) hHi1
+  have hHi1_3 := stackSlots16_preserve [11040, 11056, 11072, 11088, 11104, 11120] hKeep3 rfl (by decide) hHi1_2
+  have hSq12 : (st3.drop 11040).take 168 = keccakExtractRate 21 f1_2 := extract168_of_zip false (s1 := f1_2) (by omega)
+      (stackSlots16_zip1_range10 (stackSlots16_append hHi1_3 hF12Tail_3) rfl)
       (by rw [hKeep3 11200 8 (by decide), hKeep2 11200 8 (by decide)]; simpa [setWidth_64_dualLane] using h11200_1)
   have hSq22 : (st3.drop 11208).take 168 = keccakExtractRate 21 f2_2 := by
     refine slice_eq_keccakExtractRate_of_words8 (by omega) ?_
@@ -3542,24 +3757,20 @@ private theorem b34_b39_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     by_cases h20 : k = 20
     · subst h20; rw [hKeep3 11368 8 (by decide), hKeep2 11368 8 (by decide), h11368_1, setWidth_64_dualLane]
     · exact hF22Pre_3 k (by omega)
-  have hSq32 : (st3.drop 11376).take 168 = keccakExtractRate 21 f3_2 := extract168_of_zip false (s1 := f3_2) (by omega) (fun i hi => by
-      have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 := by omega
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact hF32Hi_3 _ _ (by simp [f3_2_hiSlots]))
+  have hSq32 : (st3.drop 11376).take 168 = keccakExtractRate 21 f3_2 := extract168_of_zip false (s1 := f3_2) (by omega)
+      (stackSlots16_zip1_range10 hF32Hi_3 rfl)
       (by rw [hKeep3 11536 8 (by decide)]; simpa [setWidth_64_dualLane] using h11536_2)
-  have hRefS01 : StackSlots16 st3 (refillInS01Slots f3_0 f3_1) := by
-    intro off v hMem; simp only [refillInS01Slots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-    (rw [hKeep3 _ _ (by decide)]; exact hF301_2 _ _ (by simp [f3_01_b34Slots, f3_01_b24Slots]))
+  have hF301_3 := stackSlots16_preserve f3_01_b34Offs hKeep3 rfl (by decide) hF301_2
+  have hF322_3 := stackSlots16_preserve b35F3_22Offs hKeep3 rfl (by decide) hF322_2
+  have hF322_b34_3 := stackSlots16_preserve f3_22_b34Offs hKeep3 rfl (by decide) hF322_b34_2
+  have h1920_3 : StackSlots16 st3 [(1920, dualLane f3_2 f3_2 8)] := by
+    intro o v hm; simp only [List.mem_singleton, Prod.mk.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩; rw [hKeep3 1920 16 (by decide)]; exact h1920_2
+  have hRefS01 : StackSlots16 st3 (refillInS01Slots f3_0 f3_1) := by slots16_subset hF301_3
   have hRefS22 : StackSlots16 st3 (refillInS22Slots f3_2) := by
-    intro off v hMem; simp only [refillInS22Slots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      (rw [hKeep3 _ _ (by decide)]; solve | (refine hF322_2 _ _ ?_; simp [b35F3_22Slots]) | (refine hF322_b34_2 _ _ ?_; simp [f3_22_b34Slots]) | exact h1920_2)
+    slots16_subset (stackSlots16_append h1920_3 (stackSlots16_append hF322_3 hF322_b34_3))
   have hB79 : StackSlots16 st3 (b79ExtraSlots f3_0 f3_1 f3_2) := by
-    intro off v hMem; simp only [b79ExtraSlots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      (rw [hKeep3 _ _ (by decide)]; solve | (refine hF301_2 _ _ ?_; simp [f3_01_b34Slots, f3_01_b24Slots]) | (refine hF322_2 _ _ ?_; simp [b35F3_22Slots]))
+    slots16_subset (stackSlots16_append hF301_3 hF322_3)
   exact hNext st3 hLen3 hKeepAll hSq10 hSq20 hSq30 hSq11 hSq21_3 hSq31_3 hSq12 hSq22 hSq32 hRefS01 hRefS22 hB79
 private def keepInitSqueeze (qOff qLen : Nat) : Bool :=
   keepOutside 176 384 qOff qLen && keepOutside 464 2256 qOff qLen && keepOutside 10032 11544 qOff qLen
@@ -4444,9 +4655,10 @@ private theorem b83_step_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → B
     rfl hS83 rfl rfl rfl (by simp [ExtVal.eval, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt, gt_255_eq_decide hCnt0]) rfl rfl rfl fun st' hLen' hM' => ?_
   have hEq : st' = stack := extBuf_untouched_all hM' rfl rfl hLen hLen'; subst hEq
   by_cases hGe : 256 ≤ cnt0
-  · simp only [hGe, decide_true, ↓reduceIte] at hNext ⊢; convert hNext using 2; simp [b139Args, ExtVal.eval, basesKeccak]
+  · simp only [hGe, decide_true, ↓reduceIte] at hNext ⊢
+    convert hNext using 2; dsimp only [b139Args, List.map, ExtVal.eval, basesKeccak]; rfl
   · simp only [hGe, decide_false, Bool.false_eq_true, ↓reduceIte] at hNext ⊢
-    convert hNext using 2; simp [b84Args, b84ExtArgs, ExtVal.eval, basesKeccak]
+    convert hNext using 2; dsimp only [b84Args, b84ExtArgs, List.map, ExtVal.eval, basesKeccak]
 private theorem b79_b83_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
     {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
     {col s0 s1 s2 : Nat} {f3_0 f3_1 f3_2 : KeccakState} {stack : List (BitVec 8)} (hAlign : (ab 0).toNat % 16 = 0)
@@ -4483,9 +4695,9 @@ private theorem b79_b83_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
   reduce_ext_rhs hEval79
   refine bufReaches_condBr_log_two (cond := decide (s2 < 256)) rfl rfl rfl hAlign hLen hRd0
     (fun bi w off ev h => by cases bi <;> simp [rd79] at h) rfl hEval79
-    (by simp [extEnvGet, ExtVal.eval, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asBool, Val.asInt,
-      List.getD_eq_getElem?_getD, Option.getD_some,
-      ↓reduceDIte, not_uge_256_eq_decide hS2]) ?_
+    (by dsimp only [extEnvGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ExtVal.eval]
+        simp only [evalCorePureOp, evalCmpPred, argAt, Val.asBool, Val.asInt,
+          List.getD_cons_zero, List.getD_cons_succ, ↓reduceDIte, not_uge_256_eq_decide hS2]) ?_
   intro hVal'
   set st1 := applyWritesRev bases stack _
   have hLen1 : st1.length = 29968 := by rw [applyWritesRev_length bases stack _ (by rw [hLen]; exact hVal'), hLen]
@@ -4517,7 +4729,7 @@ private theorem b79_b83_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
     all_goals try rfl
     intro st2 hL2 hM2; have hEq2 : st2 = st1 := extBuf_untouched_all hM2 rfl rfl hLen1 hL2
     subst hEq2; simp only [show ¬ (256 ≤ s0 ∧ 256 ≤ s1 ∧ 256 ≤ s2) by omega, ↓reduceIte] at hNext1
-    convert hNext1 using 2; simp [b84Args, b84ExtArgs, ExtVal.eval, basesKeccak]
+    convert hNext1 using 2; dsimp only [b84Args, b84ExtArgs, List.map, ExtVal.eval, basesKeccak]
   · simp only [hLt2, decide_false, Bool.false_eq_true, ↓reduceIte]
     refine' bufReaches_condBr_ext_two (eb0 := eb1) (cond := decide (256 ≤ s1)) rfl rfl rfl hAlign rfl hEb1 rfl ?hS81 ?hExT81 ?hExE81 ?hCEx81
       ?hC81 ?hB81 ?hD81 ?hL81 ?hN81
@@ -4531,7 +4743,7 @@ private theorem b79_b83_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
         by_cases hGe0 : 256 ≤ s0
         · simp only [hGe0, hGe1, show 256 ≤ s2 by omega, and_self, ↓reduceIte] at hNext1 ⊢; exact hNext1
         · simp only [hGe0, false_and, ↓reduceIte] at hNext1 ⊢; exact hNext1)
-      convert hB83 using 2; simp [b83ExtArgs, b84ExtArgs]
+      convert hB83 using 2; dsimp only [b83ExtArgs, b84ExtArgs, List.map, ExtVal.eval, basesKeccak]; rfl
     · simp only [hGe1, decide_false, Bool.false_eq_true, ↓reduceIte]
       refine' bufReaches_br_ext_two (eb0 := stackExtBuf (ab 0) st2 []) rfl rfl rfl hAlign rfl
         (stackExtBuf_matches hL2 (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)) rfl ?hS82 ?hEx82 ?hB82 ?hD82 ?hL82 ?hN82
@@ -4539,7 +4751,7 @@ private theorem b79_b83_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → Bi
       all_goals try rfl
       intro st3 hL3 hM3; have hEq3 : st3 = st2 := extBuf_untouched_all hM3 rfl rfl hL2 hL3
       subst hEq3; simp only [show ¬ (256 ≤ s0 ∧ 256 ≤ s1 ∧ 256 ≤ s2) by omega, ↓reduceIte] at hNext1
-      convert hNext1 using 2; simp [b84Args, b84ExtArgs, ExtVal.eval, basesKeccak]
+      convert hNext1 using 2; dsimp only [b84Args, b84ExtArgs, List.map, ExtVal.eval, basesKeccak]
 private def b136StoreSlots : List Nat := [1232, 1552, 1744, 1776, 1904, 1920, 1936, 2016, 2048, 2064, 2160]
 private def b136Keep (qOff qLen : Nat) : Bool := keepDisjointSlots16 b136StoreSlots qOff qLen && keepOutside 29072 29096 qOff qLen
 private theorem b136_b138_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -4577,39 +4789,42 @@ private theorem b136_b138_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
   reduce_ext_rhs hEval136
   refine bufReaches_condBr_log_two (cond := decide (s2 < 256)) rfl rfl rfl hAlign hLen hRd0
     (fun bi w off ev h => by cases bi <;> simp [rd136] at h) rfl hEval136
-    (by simp [extEnvGet, ExtVal.eval, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asBool, Val.asInt,
-      List.getD_eq_getElem?_getD, Option.getD_some,
-      ↓reduceDIte, not_uge_256_eq_decide hS2]) ?_
+    (by dsimp only [extEnvGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ExtVal.eval]
+        simp only [evalCorePureOp, evalCmpPred, argAt, Val.asBool, Val.asInt,
+          List.getD_cons_zero, List.getD_cons_succ, ↓reduceDIte, not_uge_256_eq_decide hS2]) ?_
   intro hVal'
   set st1 := applyWritesRev bases stack _
   have hLen1 : st1.length = 29968 := by rw [applyWritesRev_length bases stack _ (by rw [hLen]; exact hVal'), hLen]
   have hKeep1 : ∀ qOff qLen, b136Keep qOff qLen = true → (st1.drop qOff).take qLen = (stack.drop qOff).take qLen := by
     intro qOff qLen hK
-    refine applyWritesRev_disjoint bases stack _ (by rw [hLen]; exact hVal') ?_
-    simp only [b136Keep, keepDisjointSlots16, b136StoreSlots, keepOutside,
-      List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, Bool.or_eq_true,
-      decide_eq_true_eq, Nat.ble_eq] at hK
-    simp only [wlogDisjoint, MemW.bytes, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, disjointRange_iff]; omega
+    have hK' : keepDisjointSlots16 b136StoreSlots qOff qLen = true ∧ keepOutside 29072 29096 qOff qLen = true :=
+      Bool.and_eq_true _ _ |>.mp hK
+    exact applyWritesRev_disjoint bases stack _ (by rw [hLen]; exact hVal')
+      (wlogDisjoint_of_keep_slots_range (slots := b136StoreSlots) (lo := 29072) (hi := 29096) rfl hK'.1 hK'.2)
   have hCl0 : (st1.drop 29072).take 8 = Val.encodeLE .w64 (.int .w64 (BitVec.ofNat 64 (clampSampled s0))) :=
     (wlog_extract_at (bases := bases) (off := 29072) (w := .w64) hLen hVal' rfl rfl).trans (clampVal_encodeLE_eq hS0)
   have hCl1 : (st1.drop 29080).take 8 = Val.encodeLE .w64 (.int .w64 (BitVec.ofNat 64 (clampSampled s1))) :=
     (wlog_extract_at (bases := bases) (off := 29080) (w := .w64) hLen hVal' rfl rfl).trans (clampVal_encodeLE_eq hS1)
   have hCl2 : (st1.drop 29088).take 8 = Val.encodeLE .w64 (.int .w64 (BitVec.ofNat 64 (clampSampled s2))) :=
     (wlog_extract_at (bases := bases) (off := 29088) (w := .w64) hLen hVal' rfl rfl).trans (clampVal_encodeLE_eq hS2)
+  have hB98_1 := stackSlots16_preserve [1584, 1712, 1792, 2144, 2224] hKeep1 rfl (by decide) hB98S22
+  have hWlog1 : StackSlots16 st1
+      [(1232, dualLane s2_k s2_k 21), (1552, dualLane s2_k s2_k 17), (1744, dualLane s2_k s2_k 16),
+       (1776, dualLane s2_k s2_k 6), (1904, dualLane s2_k s2_k 13), (1920, dualLane s2_k s2_k 8),
+       (1936, dualLane s2_k s2_k 11), (2016, dualLane s2_k s2_k 22), (2048, dualLane s2_k s2_k 14),
+       (2064, dualLane s2_k s2_k 9), (2160, dualLane s2_k s2_k 24)] :=
+    wlog_slots16_of_list hLen hVal' rfl rfl
   have hS22_1 : StackSlots16 st1 (refillInS22Slots s2_k) := by
-    intro off v hMem; simp only [refillInS22Slots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-      ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      solve | (refine (wlog_extract_at (bases := bases) (w := .w128) hLen hVal' rfl rfl).trans ?_; simp only [ExtVal.eval])
-            | (rw [hKeep1 _ 16 (by decide)]; refine hB98S22 _ _ ?_; simp [b98S22Slots])
+    slots16_subset (stackSlots16_append hB98_1 hWlog1)
   have hNext1 := hNext st1 hLen1 hKeep1 hS22_1 hCl0 hCl1 hCl2
-  clear hVal' hEval136 hCl0 hCl1 hCl2 hKeep1 hS22_1; generalize st1 = st1g at hLen1 hNext1 ⊢; clear st1; revert hLen1 hNext1; revert st1g; intro st1 hLen1 hNext1
+  clear hVal' hEval136 hCl0 hCl1 hCl2 hKeep1 hS22_1 hB98_1 hWlog1; generalize st1 = st1g at hLen1 hNext1 ⊢; clear st1; revert hLen1 hNext1; revert st1g; intro st1 hLen1 hNext1
   by_cases hLt2 : s2 < 256
   · simp only [hLt2, decide_true, ↓reduceIte]
     simp only [show ¬ (256 ≤ s0 ∧ 256 ≤ s1 ∧ 256 ≤ s2) by omega, ↓reduceIte] at hNext1
     convert hNext1 using 2
-    simp only [extEnvGet, List.map_cons, List.map_nil, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, b84Args, b84ExtArgs, ExtVal.eval, basesKeccak, BitVec.or_self]
+    dsimp only [extEnvGet, List.map, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, b84Args, b84ExtArgs, ExtVal.eval, basesKeccak]
+    simp only [BitVec.or_self]
   · simp only [hLt2, decide_false, Bool.false_eq_true, ↓reduceIte]
     refine' bufReaches_condBr_ext_two (eb0 := stackExtBuf (ab 0) st1 []) (cond := decide (256 ≤ s1)) rfl rfl rfl hAlign rfl
       (stackExtBuf_matches hLen1 (fun _ _ _ h => by cases h) (fun _ _ h => by cases h))
@@ -4625,7 +4840,8 @@ private theorem b136_b138_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
         · simp only [hGe0, hGe1, show 256 ≤ s2 by omega, and_self, ↓reduceIte] at hNext1 ⊢; exact hNext1
         · simp only [hGe0, false_and, ↓reduceIte] at hNext1 ⊢; exact hNext1)
       convert hB83 using 2
-      simp [b83ExtArgs, b84ExtArgs, BitVec.or_self]
+      dsimp only [b83ExtArgs, b84ExtArgs, List.map, HAppend.hAppend, Append.append, List.append, List.tail, ExtVal.eval, basesKeccak]
+      simp only [BitVec.or_self]
     · simp only [hGe1, decide_false, Bool.false_eq_true, ↓reduceIte]
       refine' bufReaches_br_ext_two (eb0 := stackExtBuf (ab 0) st2 []) rfl rfl rfl hAlign rfl
         (stackExtBuf_matches hL2 (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)) rfl ?hS138 ?hEx138 ?hB138 ?hD138 ?hL138 ?hN138
@@ -4634,7 +4850,8 @@ private theorem b136_b138_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
       intro st3 hL3 hM3; have hEq3 : st3 = st2 := extBuf_untouched_all hM3 rfl rfl hL2 hL3
       subst hEq3; simp only [show ¬ (256 ≤ s0 ∧ 256 ≤ s1 ∧ 256 ≤ s2) by omega, ↓reduceIte] at hNext1
       convert hNext1 using 2
-      simp [b84Args, b84ExtArgs, ExtVal.eval, basesKeccak, BitVec.or_self]
+      dsimp only [b84Args, b84ExtArgs, List.map, ExtVal.eval, basesKeccak]
+      simp only [BitVec.or_self]
 private def keepSampleLoop (qOff qLen : Nat) : Bool :=
   keepOutside 176 384 qOff qLen &&
   keepOutside 464 2256 qOff qLen &&
@@ -4883,6 +5100,17 @@ private theorem slice512_eq_of_w128_chunks {st0 st1 : List (BitVec 8)} {off0 off
       intro hm
       rw [show 16 * (m + 1) = 16 * m + 16 by omega, List.take_add, List.take_add, ih (by omega), List.drop_drop, List.drop_drop,
           hSlots ⟨m, by omega⟩, leBytes128_word128OfBytesLE_slice (by omega)]
+private theorem slice512_of_ext_list {bases : Nat → BitVec 64} {eb : ExtBuf}
+    {baseAddr : BitVec 64} {dq : Dfrac} {st stack : List (BitVec 8)}
+    (dstOff srcOff : Nat) (hLen : stack.length = 29968) (hB : srcOff + 512 ≤ 29968)
+    (hM : eb.Matches bases (.init baseAddr dq st))
+    (h32 : (List.range 32).map (fun k => some (.val (.v128 (word128OfBytesLE stack (srcOff + 16 * k))))) =
+           (List.range 32).map (fun k => lookupSlot (dstOff + 16 * k) .w128 eb.slots)) :
+    (st.drop dstOff).take 512 = (stack.drop srcOff).take 512 := by
+  refine slice512_eq_of_w128_chunks hLen hB fun ⟨k, hk⟩ => ?_
+  have hAt := congrArg (fun l => l[k]?) h32.symm
+  simp only [List.getElem?_map, List.getElem?_range hk, Option.map_some, Option.some.injEq] at hAt
+  exact (hM.get_slot128 hAt).2
 
 set_option maxRecDepth 4096 in
 private theorem b139_b142_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -4905,7 +5133,7 @@ private theorem b139_b142_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
   have hBlk139 : mlkemV5GenKp_l1.blocks[139]? = some (genKpBlk 139) := rfl
   refine' bufReaches_br_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (symMap := fun _ _ => none) (allocaMap := allocaMapGenKpExt)
     hBlk139 (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp [eb0, stackExtBuf, rcExtBuf] at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound rfl) rfl ?hEx139 ?hS139 hM0 ?hN139
   case hS139 => solve_ext_step
   all_goals try rfl
@@ -4917,7 +5145,7 @@ private theorem b139_b142_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
   rw [← List.map_reverse]
   refine' bufFuncMReaches_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (symMap := fun _ _ => none) (allocaMap := allocaMapGenKpExt)
     (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound rfl) rfl ?hEx140a ?hS140a hM1 ?hN140a
   case hS140a => solve_ext_step
   all_goals try rfl
@@ -4929,22 +5157,17 @@ private theorem b139_b142_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
   rw [← List.append_nil (List.map PromotedOp.orig ((genKpBlk 140).ops.drop 124))]
   refine' bufFuncMReaches_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (symMap := fun _ _ => none) (allocaMap := allocaMapGenKpExt)
     (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound rfl) rfl ?hEx140b ?hS140b hM2' ?hN140b
   case hS140b => solve_ext_step
   all_goals try rfl
   intro m3 hM3; have hTerm140 : (genKpBlk 140).term = .br 141 [108, 1, 107, 106, 105, 3, 103, 102, 101, 100, 99, 9, 96] := rfl
   simp only [evalPromotedOps, evalPromotedTerm, hTerm140]
   refine BufFuncMReaches.ret ?_
-  have hEnvGetList : ∀ (se : List ExtVal) (vs : List VarId),
-      envGetList (se.map (ExtVal.eval bases)) vs = (vs.map (extEnvGet se)).map (ExtVal.eval bases) := by
-    intro se vs; induction vs with
-    | nil => rfl
-    | cons v r ih => simp only [envGetList, List.map_cons, envGet, extEnvGet, List.getD, List.getElem?_map, ih]; cases se[v]? <;> rfl
-  dsimp only; rw [hEnvGetList]; have hBlk141 : mlkemV5GenKp_l1.blocks[141]? = some (genKpBlk 141) := rfl
+  dsimp only; rw [envGetList_extVal_eval]; have hBlk141 : mlkemV5GenKp_l1.blocks[141]? = some (genKpBlk 141) := rfl
   refine' bufReaches_br_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases) (symMap := fun _ _ => none) (allocaMap := allocaMapGenKpExt)
     hBlk141 (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound rfl) rfl ?hEx141 ?hS141 hM3 ?hN141
   case hS141 => solve_ext_step
   all_goals try rfl
@@ -4952,20 +5175,15 @@ private theorem b139_b142_ok {symAddr : SymId → BitVec 64} {ab : AllocaId → 
   refine' bufReaches_condBr_of_stepExtOpsFast (ecfg := ecfgGenKp) (bases := bases)
     (symMap := fun _ _ => none) (allocaMap := allocaMapGenKpExt) (cond := false)
     hBlk142 (fun _ => hAlign)
-    (fun i eb hi => by rcases i with _ | _ | _ <;> simp at hi <;> subst hi <;> rfl)
+    (bases_pair rfl rfl)
     (fun _ _ _ h => by cases h) (allocaMapGenKpExt_sound rfl) rfl ?hExT142 ?hExE142 ?hS142 ?hCEx142 ?hC142 hM4 ?hN142
   case hS142 => solve_ext_step
   all_goals try rfl
   intro m5 hM5; simp only [Bool.false_eq_true, ↓reduceIte]; rcases extBufsMatch_two_extract rfl rfl rfl hM5 with ⟨st5, rfl, hLen5, hM05⟩
-  have hKeep5 := extBuf_untouched_range (lo := 17424) (hi := 18976) hM05 rfl rfl; have hR : ∀ dstOff srcOff, srcOff + 512 ≤ 29968 →
-      (∀ k : Fin 32, (st5.drop (dstOff + 16 * k.1)).take 16 = Val.encodeLE .w128 (.v128 (word128OfBytesLE stack (srcOff + 16 * k.1)))) →
-      (st5.drop dstOff).take 512 = (stack.drop srcOff).take 512 := fun _ _ hB hC => slice512_eq_of_w128_chunks hLen hB hC
-  have hR0 := hR 17440 17424 (by decide) fun ⟨k, hk⟩ => by
-    match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => exact (hM05.get_slot128 rfl).2 | _ + 32 => omega
-  have hR1 := hR 17952 17968 (by decide) fun ⟨k, hk⟩ => by
-    match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => exact (hM05.get_slot128 rfl).2 | _ + 32 => omega
-  have hR2 := hR 18464 18512 (by decide) fun ⟨k, hk⟩ => by
-    match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => exact (hM05.get_slot128 rfl).2 | _ + 32 => omega
+  have hKeep5 := extBuf_untouched_range (lo := 17424) (hi := 18976) hM05 rfl rfl
+  have hR0 := slice512_of_ext_list 17440 17424 hLen (by decide) hM05 rfl
+  have hR1 := slice512_of_ext_list 17952 17968 hLen (by decide) hM05 rfl
+  have hR2 := slice512_of_ext_list 18464 18512 hLen (by decide) hM05 rfl
   exact hNext st5 hLen5 hKeep5 hR0 hR1 hR2
 private theorem stepInitStackMemset {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {dstVar valVar lenVar : VarId} {rest : List Op}
@@ -5393,9 +5611,10 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
     have hC : col = 0 ∨ col = 1 ∨ col = 2 := by omega
     rcases hC with hC | hC | hC <;> (rw [hC]; decide)
   refine wpOps_cons_pure_val_arm64 (.int .w64 (bases 0 + BitVec.ofNat 64 (3792 + 512 * col))) ?_ ?_
-  · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, ExtVal.eval, bases, basesKeccak, evalCorePureOp, evalBinOp,
-      Val.asInt, argAt, ↓reduceDIte, hColShlBV, bv64_add_ofNat_add]
+  · dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, ExtVal.eval, bases, basesKeccak]
+    simp only [evalCorePureOp, evalBinOp, Val.asInt, argAt, List.getD_cons_zero, List.getD_cons_succ,
+      ↓reduceDIte, hColShlBV, bv64_add_ofNat_add]
   rw [← extVal_eval_ptr bases 0 (3792 + 512 * col)]
   change _ ⊢ wpOps arm64V4Arch .erased envCtx cfg ab (fun o _ => onExit o) _ ((ExtVal.ptr 0 (3792 + 512 * col) :: _).map (ExtVal.eval bases)) _
   refine' wpOps_ext_two rfl rfl hAlign rfl rfl rfl (hEmptyBuf stack hLen) rfl ?hS143b ?hExS143b ?hBS143b ?hDS143b ?hLS143b ?hN143b
@@ -5410,16 +5629,18 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
   case hS143c => solve_ext_step
   case hS143d => solve_ext_step
   case hS143e => solve_ext_step
-  case h3d43 => simp [envGet, extVal_eval_ptr, basesKeccak]
+  case h3d43 =>
+    dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    rw [extVal_eval_ptr]; rfl
   all_goals try rfl
   have hTerm143 : (genKpBlk 143).term = .condBr 2 3 [7, 58, 57, 56, 55, 53, 52, 51] 144 [59, 44, 58, 40, 57, 56, 55, 33, 53, 52, 51] := rfl
   rw [hTerm143]; refine wpTerm_condBr_false_erased ?_ ?_
-  · simp only [envGet, List.getD, List.map_cons, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, ExtVal.eval, evalCorePureOp, evalCmpPred, evalBinOp, Val.asInt, Val.asBool, argAt, ↓reduceDIte]; decide
+  · dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, ExtVal.eval]
+    simp only [evalCorePureOp, evalCmpPred, evalBinOp, Val.asInt, Val.asBool, argAt,
+      List.getD_cons_zero, List.getD_cons_succ, ↓reduceDIte]; decide
   refine wpBlockTerm_args_eq (vs' := (b144ExtArgs col).map (ExtVal.eval bases)) ?_ ?_
-  · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, b144ExtArgs, ExtVal.eval, bases, basesKeccak, evalCorePureOp, evalBinOp,
-      Val.asInt, argAt, ↓reduceDIte]; rfl
+  · rw [envGetList_extVal_eval]; rfl
   -- Block 144
   have hB144 : mlkemV5GenKp_l1.blocks[144]? = some (genKpBlk 144) := rfl
   refine wpBlockTerm_step_erased hB144 ?_
@@ -5446,17 +5667,18 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
   case hS144c => solve_ext_step
   case hS144d => solve_ext_step
   case h3d44 =>
-    rcases (by omega : col = 0 ∨ col = 1 ∨ col = 2) with hC | hC | hC <;>
-      (rw [hC]; simp only [envGet, List.getD, List.map_cons, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, extVal_eval_ptr, basesKeccak])
+    dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    rw [extVal_eval_ptr]; dsimp only [basesKeccak]
+    apply congrArg (fun n => Val.int .w64 (ab 0 + BitVec.ofNat 64 n)); simp only [Nat.add_eq, Nat.succ_eq_add_one]; omega
   all_goals try rfl
   have hTerm144 : (genKpBlk 144).term = .condBr 0 3 [2, 47, 45, 44, 43, 41, 40, 39] 145 [48, 47, 45, 44, 43, 42, 41, 40, 39] := rfl
   rw [hTerm144]; refine wpTerm_condBr_false_erased ?_ ?_
-  · simp only [envGet, List.getD, List.map_cons, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, ExtVal.eval, evalCorePureOp, evalCmpPred, Val.asInt, Val.asBool, argAt, ↓reduceDIte]; decide
+  · dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, ExtVal.eval]
+    simp only [evalCorePureOp, evalCmpPred, Val.asInt, Val.asBool, argAt,
+      List.getD_cons_zero, List.getD_cons_succ, ↓reduceDIte]; decide
   refine wpBlockTerm_args_eq (vs' := (b145ExtArgs col).map (ExtVal.eval bases)) ?_ ?_
-  · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, b145ExtArgs, ExtVal.eval, bases, basesKeccak, evalCorePureOp, evalBinOp,
-      Val.asInt, argAt, ↓reduceDIte]; rfl
+  · rw [envGetList_extVal_eval]; rfl
   -- Block 145
   have hB145 : mlkemV5GenKp_l1.blocks[145]? = some (genKpBlk 145) := rfl
   refine wpBlockTerm_step_erased hB145 ?_
@@ -5484,8 +5706,9 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
   case hS145c => solve_ext_step
   case hS145d => solve_ext_step
   case h3d45 =>
-    rcases (by omega : col = 0 ∨ col = 1 ∨ col = 2) with hC | hC | hC <;>
-      (rw [hC]; simp only [envGet, List.getD, List.map_cons, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, extVal_eval_ptr, basesKeccak])
+    dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    rw [extVal_eval_ptr]; dsimp only [basesKeccak]
+    apply congrArg (fun n => Val.int .w64 (ab 0 + BitVec.ofNat 64 n)); simp only [Nat.add_eq, Nat.succ_eq_add_one]; omega
   all_goals try rfl
   have hKeepAll : ∀ qOff qLen, keepCopyOut col qOff qLen = true → (st145_3.drop qOff).take qLen = (stack.drop qOff).take qLen := by
     intro qOff qLen hQ; simp only [keepCopyOut, Bool.and_eq_true] at hQ; rcases hQ with ⟨⟨⟨⟨⟨hQ1, hQ2⟩, hQ3⟩, hQ4⟩, hQ5⟩, hQ6⟩
@@ -5515,9 +5738,7 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
         hSt143Eq, tripleMemcpy_disjoint hLen (by decide) (by omega) (by decide) (by decide) (by simp [keepOutside]; omega)]
   have hTerm145 : (genKpBlk 145).term = .br 3 [0, 44, 43, 42, 41, 39, 38, 37] := rfl; rw [hTerm145]; refine wpTerm_br_erased ?_
   refine wpBlockTerm_args_eq (vs' := (b3ExtArgs col).map (ExtVal.eval bases)) ?_ ?_
-  · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, b3ExtArgs, ExtVal.eval, bases, basesKeccak, evalCorePureOp,
-      Val.asInt, argAt, ↓reduceDIte]
+  · rw [envGetList_extVal_eval]; rfl
   -- Block 3: latch
   have hB3 : mlkemV5GenKp_l1.blocks[3]? = some (genKpBlk 3) := rfl
   refine wpBlockTerm_step_erased hB3 ?_
@@ -5542,8 +5763,10 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
   have hTerm3 : (genKpBlk 3).term = .condBr 4 146 [17, 14] 4 [20, 11, 9, 19, 0, 18, 17, 16, 15, 14, 13] := rfl
   rw [hTerm3]; simp only [wpOps]; refine wpTerm_condBr_erased ?_
   refine sepEntails_ite_bool (c' := decide (col = 2)) ?_ ?_
-  · simp only [envGet, List.getD, List.map_cons, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, ExtVal.eval, evalCmpPred, evalBinOp, Val.asInt, Val.asBool, argAt, ↓reduceDIte]
+  · dsimp only [envGet, List.getD, List.map, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, ExtVal.eval]
+    simp only [evalCmpPred, Val.asInt, Val.asBool, argAt,
+      List.getD_cons_zero, List.getD_cons_succ]
     exact col_done_eq_decide hCol
   have hCont' := hCont st145_3 hLen145_3 hKeepAll hOut0 hOut1 hOut2
   by_cases hC2 : col = 2
@@ -5551,8 +5774,9 @@ private theorem phase1B_b143_b145_b3_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallC
     exact wpBlockTerm_args_eq (vs' := b146Args (ab 0)) rfl (arm64WpPromotedBlock_kept29968_elim hBase hCont')
   · simp only [hC2, decide_false, Bool.false_eq_true, ↓reduceIte] at hCont' ⊢
     refine wpBlockTerm_args_eq (vs' := b4Args (ab 0) (envCtx.symAddr 3) (col + 1)) ?_ (arm64WpPromotedBlock_kept29968_elim hBase hCont')
-    simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, b4Args, ExtVal.eval, bases, basesKeccak, BitVec.ofNat_add]; rfl
+    dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, b4Args, ExtVal.eval, bases, basesKeccak]
+    simp only [BitVec.ofNat_add]; rfl
 private theorem phase1AStack_preserve {ab0 seedPtr outPtr : BitVec 64}
     {seed : List.Vector (BitVec 8) 64} {stack stack' : List (BitVec 8)} (h1A : Phase1AStack ab0 seedPtr outPtr seed stack)
     (hLen' : stack'.length = 29968) (hPres : ∀ qOff qLen, (qOff + qLen ≤ 176 ∨ (384 ≤ qOff ∧ qOff + qLen ≤ 464) ∨ 29456 ≤ qOff) →

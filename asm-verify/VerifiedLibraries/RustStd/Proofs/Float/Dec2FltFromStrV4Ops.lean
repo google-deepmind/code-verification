@@ -9,18 +9,15 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import ProofLib.Arm64.V4.Arm64Raw
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltDecimal
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParse
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltLemire
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStrV4
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 
 /-!
 # Shared V4 FP Combinators, Callee Specs, & Epilogue WP for `f64::from_str`
@@ -40,7 +37,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
@@ -123,9 +120,8 @@ theorem wpOps_cons_call_erased
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
     (spec.pre (envGetList env argVars) ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym cc argVars :: rest) env k :=
-  ProofLib.V4.Tactics.wpOps_call_erased_rule arm64V4Arch envCtx cfg ab onExit hCall
-    (Entails.refl _) fun retVals =>
-      Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hRest retVals)
+  wpOps_call_v5 hCall (Entails.refl _) fun retVals =>
+    Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hRest retVals)
 
 theorem wpOps_ucvtfF64U64_erased
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
@@ -136,12 +132,8 @@ theorem wpOps_ucvtfF64U64_erased
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
       (.v128 ((PureFp.evalIntToFp64_64 true x).zeroExtend 128) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 0x11f [xVar] :: rest) env k := by
-  refine wpOps_cons_isaRaw_erased (eff := .pureDet) (timing := .varTime) (retTys := [.v128]) rfl ?_
-  intro outs hRel _
-  rw [hArg, arm64RawRel_ucvtfF64U64] at hRel
-  rcases hRel with ⟨xn, hEq, hOuts⟩
-  injection hEq with hx _; injection hx with _ hx'
-  subst hx'; rw [hOuts, ffs_evalIntToFp64_64_eq_pure]
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_ucvtfF64U64 (A := arm64V4Arch) hArg ?_
+  rw [ffs_evalIntToFp64_64_eq_pure]
   exact hRest
 
 theorem wpOps_fmulF64_erased
@@ -153,14 +145,8 @@ theorem wpOps_fmulF64_erased
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
       (.v128 ((PureFp.fpMul64 a b).zeroExtend 128) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 0x121 [aVar, bVar] :: rest) env k := by
-  refine wpOps_cons_isaRaw_erased (eff := .pureDet) (timing := .varTime) (retTys := [.v128]) rfl ?_
-  intro outs hRel _
-  rw [hArgs, arm64RawRel_fmulF64] at hRel
-  rcases hRel with ⟨vn, vm, hEq, hOuts⟩
-  injection hEq with ha htl; injection htl with hb _
-  injection ha with ha'; injection hb with hb'
-  subst ha'; subst hb'
-  rw [hOuts, ffs_trunc64_zext128, ffs_trunc64_zext128]
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_fmulF64 (A := arm64V4Arch) hArgs ?_
+  rw [ffs_trunc64_zext128, ffs_trunc64_zext128]
   change P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
     (.v128 ((Arm64.fpMul64 a b).zeroExtend 128) :: env) k
   rw [ffs_fpMul64_eq_pure]
@@ -175,14 +161,8 @@ theorem wpOps_fdivF64_erased
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
       (.v128 ((PureFp.fpDiv64 a b).zeroExtend 128) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 7 [aVar, bVar] :: rest) env k := by
-  refine wpOps_cons_isaRaw_erased (eff := .pureDet) (timing := .varTime) (retTys := [.v128]) rfl ?_
-  intro outs hRel _
-  rw [hArgs, arm64RawRel_fdivF64] at hRel
-  rcases hRel with ⟨vn, vm, hEq, hOuts⟩
-  injection hEq with ha htl; injection htl with hb _
-  injection ha with ha'; injection hb with hb'
-  subst ha'; subst hb'
-  rw [hOuts, ffs_trunc64_zext128, ffs_trunc64_zext128]
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_fdivF64 (A := arm64V4Arch) hArgs ?_
+  rw [ffs_trunc64_zext128, ffs_trunc64_zext128]
   change P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
     (.v128 ((Arm64.fpDiv64 a b).zeroExtend 128) :: env) k
   rw [ffs_fpDiv64_eq_pure]
@@ -197,13 +177,8 @@ theorem wpOps_fnegF64_erased
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
       (.v128 ((PureFp.fpNeg64 a).zeroExtend 128) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 0x119 [aVar] :: rest) env k := by
-  refine wpOps_cons_isaRaw_erased (eff := .pureDet) (timing := .varTime) (retTys := [.v128]) rfl ?_
-  intro outs hRel _
-  rw [hArg, arm64RawRel_fnegF64] at hRel
-  rcases hRel with ⟨vn, hEq, hOuts⟩
-  injection hEq with ha _; injection ha with ha'
-  subst ha'
-  rw [hOuts, ffs_trunc64_zext128]
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_fnegF64 (A := arm64V4Arch) hArg ?_
+  rw [ffs_trunc64_zext128]
   change P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
     (.v128 ((Arm64.fpNeg64 a).zeroExtend 128) :: env) k
   rw [ffs_fpNeg64_eq_pure]
@@ -217,7 +192,7 @@ theorem wpOps_v128ToScalar64_erased
     (hArg : envGetList env [v] = [.v128 (x.zeroExtend 128)])
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 x :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 0x107 [v] :: rest) env k := by
-  refine wpOps_cons_v128ToScalar_erased (w := .w64) hArg ?_
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_v128ToScalar_w64 (A := arm64V4Arch) hArg ?_
   rw [ffs_trunc64_zext128]
   exact hRest
 
@@ -534,7 +509,7 @@ theorem ffs_blk40_wp
   refine Entails.trans (by sep_perm :
       _ ⊢ ptsToUninit outPtr 1 ∗
         (ptsToUninit (outPtr + 1#64) 7 ∗ ptsToUninit (outPtr + 8#64) 8 ∗ R)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w8) (a := outPtr) rfl ?_
+  refine wpOps_store_uninit_v5 (w := .w8) (a := outPtr) rfl ?_
   change (ptsTo outPtr .full _ ∗ _) ⊢ _
   v4_eval
   rw [val_encodeLE_w8]
@@ -564,7 +539,7 @@ theorem ffs_blk40_wp
     exact congrArg (· :: []) hSelV) ?_
   refine Entails.trans (by sep_perm :
       _ ⊢ ptsToUninit (outPtr + 8#64) 8 ∗ (ptsTo outPtr .full [0#8] ∗ ptsToUninit (outPtr + 1#64) 7 ∗ R)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := outPtr + 8#64) rfl ?_
+  refine wpOps_store_uninit_v5 (w := .w64) (a := outPtr + 8#64) rfl ?_
   change (ptsTo (outPtr + 8#64) .full _ ∗ _) ⊢ _
   v4_eval
   rw [val_encodeLE_w64]
@@ -588,7 +563,7 @@ theorem ffs_blk39_wp
       wpBlockTerm arm64V4Arch .erased envCtx cfg f64FromStr_l2 ab post tailPost onExit 39
         [.int .w64 rawBits, .int .w64 outPtr, .int .w64 (BitVec.zeroExtend 64 b0)] := by
   refine wpBlockTerm_enter envCtx cfg f64FromStr_l2 ab post tailPost onExit 39 _ _ _ _ rfl _ ?_
-  refine wpOps_cons_fmovDFromX_erased (by v4_eval) ?_
+  refine ProofLib.Arm64.V5.wpOps_isaRaw_fmovDFromX (A := arm64V4Arch) (by v4_eval) ?_
   apply wpOps_nil_erased; apply wpTerm_br_erased; v4_eval
   exact ffs_blk40_wp envCtx cfg ab post tailPost onExit outPtr b0 rawBits isNeg R hisNeg hPost
 

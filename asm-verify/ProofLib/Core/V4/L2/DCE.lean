@@ -46,7 +46,7 @@ open AtomSep AtomSep.IPM ProofLib.V4
 @[expose] def opPushCount
     (rawTable : RawId → Option (RawEffect × RawTiming × List Ty)) : Op → Option Nat
   | .pure _ _ | .undef _ | .load _ _ | .loadAtm _ _ _ | .rmwAtm _ _ _ _ _
-  | .casAtm _ _ _ _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => some 1
+  | .casAtm _ _ _ _ _ _ | .loadExcl _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => some 1
   | .assert _ | .store _ _ _ | .storeAtm _ _ _ _ => some 0
   | .isaRaw id _ => (rawTable id).map fun (_, _, retTys) => retTys.length
   | .call _ _ _ | .callInd _ _ _ => none
@@ -106,6 +106,80 @@ open AtomSep AtomSep.IPM ProofLib.V4
   let term' ← termRemapVarsM (remapVar maskEnd) blk.term
   pure { blk with ops := ops', term := term' }
 
+/-- Force `n` to a ground `Nat` literal in WHNF (including through `let`-bound local variables)
+    before passing it to `k`, preventing lazy thunk piling across backward-liveness steps. -/
+@[expose] def withNatLive {α : Type} (n : Nat) (k : Nat → α) : α :=
+  match n with
+  | 0 => k 0
+  | m + 1 => k (m + 1)
+
+/-- Compute `acc * 2^rem` in 128-bit chunks so `Nat.pow` never exceeds Lean's default
+    `exponentiation.threshold` (256) on large basic blocks with >256 stack slots. -/
+@[expose] def pow2ChunkedAux : Nat → Nat → Nat → Nat
+  | 0, _, acc => acc
+  | fuel + 1, rem, acc =>
+      match Nat.blt rem 128 with
+      | true => Nat.mul acc (Nat.pow 2 rem)
+      | false =>
+          withNatLive (Nat.mul acc 340282366920938463463374607431768211456) fun acc' =>
+            pow2ChunkedAux fuel (Nat.sub rem 128) acc'
+
+/-- Compute `2^v` using kernel GMP primitives while staying strictly below `exponentiation.threshold`. -/
+@[expose] def pow2Nat (v : Nat) : Nat :=
+  withNatLive v fun v =>
+    match Nat.blt v 128 with
+    | true => Nat.pow 2 v
+    | false => pow2ChunkedAux (Nat.add (Nat.div v 128) 1) v 1
+
+/-- Set bit `v` in bitmask `live` using only kernel GMP primitives (`pow2Nat`, `Nat.div`,
+    `Nat.mod`, `Nat.beq`, `Nat.add`). -/
+@[expose] def insertLiveBit (v : VarId) (live : Nat) : Nat :=
+  withNatLive (pow2Nat v) fun p =>
+    match Nat.beq (Nat.mod (Nat.div live p) 2) 0 with
+    | false => live
+    | true => Nat.add live p
+
+/-- Set every bit in `vs` into bitmask `live`, strictly forcing `live` at each step. -/
+@[expose] def insertLiveBits : List VarId → Nat → Nat
+  | [], live => live
+  | v :: vs, live => withNatLive (insertLiveBit v live) fun live' => insertLiveBits vs live'
+
+/-- Check whether bitmask `live` has any bit `< k` set (`live % 2^k ≠ 0`). -/
+@[expose] def hasLiveBitLt (k live : Nat) : Bool :=
+  match k with
+  | 0 => false
+  | 1 => !Nat.beq (Nat.mod live 2) 0
+  | _ => !Nat.beq (Nat.mod live (pow2Nat k)) 0
+
+/-- Drop all bits `< k` from bitmask `live` and shift remaining bits down by `k` (`live / 2^k`). -/
+@[expose] def shiftLiveBits (k live : Nat) : Nat :=
+  match k with
+  | 0 => live
+  | 1 => Nat.div live 2
+  | _ => Nat.div live (pow2Nat k)
+
+/-- Tail-recursive backward liveness pass over reversed ops using a strictly-forced GMP `Nat`
+    bitmask `live`, keeping WHNF recursion depth `O(1)` and kernel reduction `O(|ops|)`. -/
+@[expose] def computeDcePlanRev (lm : LeakModel)
+    (rawTable : RawId → Option (RawEffect × RawTiming × List Ty)) :
+    List Op → List Bool → Nat → Bool → List Bool
+  | [], plan, _, _ => plan
+  | op :: revRest, plan, liveAfter, hasBarrier =>
+      if hasBarrier then
+        computeDcePlanRev lm rawTable revRest (true :: plan) 0 true
+      else
+        match opPushCount rawTable op with
+        | none => computeDcePlanRev lm rawTable revRest (true :: plan) 0 true
+        | some k =>
+            match opIsDceEligible lm rawTable op && !hasLiveBitLt k liveAfter with
+            | false =>
+                withNatLive (shiftLiveBits k liveAfter) fun shifted =>
+                  withNatLive (insertLiveBits (opUsedVars op) shifted) fun liveBefore =>
+                    computeDcePlanRev lm rawTable revRest (true :: plan) liveBefore false
+            | true =>
+                withNatLive (shiftLiveBits k liveAfter) fun liveBefore =>
+                  computeDcePlanRev lm rawTable revRest (false :: plan) liveBefore false
+
 /-- Backward liveness pass over `ops`, returning `(plan, liveBefore, hasBarrier)`. -/
 @[expose] def computeDcePlanGo (lm : LeakModel)
     (rawTable : RawId → Option (RawEffect × RawTiming × List Ty))
@@ -122,11 +196,48 @@ open AtomSep AtomSep.IPM ProofLib.V4
           let liveBefore := if drop then shifted else opUsedVars op ++ shifted
           ((!drop) :: planRest, liveBefore, hasBarrier)
 
-/-- Compute a backward-liveness keep/drop plan (`true` = keep, `false` = drop) for `blk`. -/
+/-- Check whether `ops` has at least `n` elements in `O(min(|ops|, n))` steps (1-step
+    `List.casesOn` so symbolic `ops` blocks immediately without matcher blowup). -/
+@[expose] def hasAtLeastOps : Nat → List Op → Bool
+  | 0, _ => true
+  | _ + 1, [] => false
+  | n + 1, _ :: rest => hasAtLeastOps n rest
+
+/-- Tail-recursive backward liveness pass over reversed ops for small blocks (`< 64` ops),
+    keeping both elaborator `decide` heartbeats minimal and WHNF recursion depth shallow. -/
+@[expose] def computeDcePlanSmallRev (lm : LeakModel)
+    (rawTable : RawId → Option (RawEffect × RawTiming × List Ty)) :
+    List Op → List Bool → List VarId → Bool → List Bool
+  | [], plan, _, _ => plan
+  | op :: revRest, plan, liveAfter, hasBarrier =>
+      if hasBarrier then
+        computeDcePlanSmallRev lm rawTable revRest (true :: plan) [] true
+      else
+        match opPushCount rawTable op with
+        | none => computeDcePlanSmallRev lm rawTable revRest (true :: plan) [] true
+        | some k =>
+            match opIsDceEligible lm rawTable op && !(liveAfter.any (· < k)) with
+            | false =>
+                let shifted := liveAfter.filterMap fun v =>
+                  if v < k then none else some (v - k)
+                computeDcePlanSmallRev lm rawTable revRest (true :: plan) (opUsedVars op ++ shifted) false
+            | true =>
+                let shifted := liveAfter.filterMap fun v =>
+                  if v < k then none else some (v - k)
+                computeDcePlanSmallRev lm rawTable revRest (false :: plan) shifted false
+
+/-- Compute a backward-liveness keep/drop plan (`true` = keep, `false` = drop) for `blk`.
+    Uses `computeDcePlanSmallRev` on small blocks (`< 64` ops) to keep elaborator `decide`
+    heartbeats and WHNF recursion depth minimal, and `computeDcePlanRev` (strict GMP bitmask)
+    on large blocks (`>= 64` ops) to prevent quadratic duplicate-var blowup in kernel checking. -/
 @[expose] def computeDcePlan (lm : LeakModel)
     (rawTable : RawId → Option (RawEffect × RawTiming × List Ty))
     (blk : V4Block) : List Bool :=
-  (computeDcePlanGo lm rawTable (termUsedVars blk.term) blk.ops).1
+  match hasAtLeastOps 64 blk.ops with
+  | false => computeDcePlanSmallRev lm rawTable blk.ops.reverse [] (termUsedVars blk.term) false
+  | true =>
+      withNatLive (insertLiveBits (termUsedVars blk.term) 0) fun initLive =>
+        computeDcePlanRev lm rawTable blk.ops.reverse [] initLive false
 
 /-- Run leakage-safe DCE on one `V4Block`, falling back to `blk` if validation fails. -/
 @[expose] def dceBlock (lm : LeakModel)
@@ -614,5 +725,52 @@ theorem dceBlock_eq_of_apply {lm : LeakModel}
     dceBlock lm rawTable blk = out?.getD blk := by
   unfold dceBlock
   rw [hPlan, hApply]
+
+private theorem applyDceOps_all_true (lm : LeakModel)
+    (rawTable : RawId → Option (RawEffect × RawTiming × List Ty))
+    (mask : List Bool) (hMask : mask.all id = true)
+    (plan : List Bool) (ops : List Op)
+    (hAll : plan.all id = true) (hLen : plan.length = ops.length) :
+    ∃ maskEnd, maskEnd.all id = true ∧
+      applyDceOps lm rawTable mask plan ops = some (ops, maskEnd) := by
+  induction plan generalizing mask ops with
+  | nil =>
+      cases ops with
+      | nil => exact ⟨mask, hMask, rfl⟩
+      | cons _ _ => simp at hLen
+  | cons p ps ih =>
+      cases ops with
+      | nil => simp at hLen
+      | cons op rest =>
+          simp only [List.all_cons, id_eq, Bool.and_eq_true] at hAll
+          rcases hAll with ⟨rfl, hPs⟩
+          simp only [List.length_cons, Nat.succ.injEq] at hLen
+          have hRemap : remapVar mask = some := funext (remapVar_of_all_true hMask)
+          simp only [applyDceOps, hRemap, opRemapVarsM_some_id, bind, pure, Option.bind_some]
+          cases hPush : opPushCount rawTable op with
+          | some k =>
+              have hMask' : (List.replicate k true ++ mask).all id = true := by
+                simp [List.all_append, hMask]
+              rcases ih (List.replicate k true ++ mask) hMask' rest hPs hLen with ⟨mEnd, hmEnd, hRec⟩
+              exact ⟨mEnd, hmEnd, by simp [hRec]⟩
+          | none =>
+              have hNil : ([] : List Bool).all id = true := rfl
+              rcases ih [] hNil rest hPs hLen with ⟨mEnd, hmEnd, hRec⟩
+              exact ⟨mEnd, hmEnd, by simp [hMask, hRec]⟩
+
+/-- Fast no-op shortcut for `dceBlock`: when every op is kept (`plan.all id = true`),
+    `applyDceOps` and `termRemapVarsM` are exact identities and need not be reduced. -/
+theorem dceBlock_of_plan_all_true {lm : LeakModel}
+    {rawTable : RawId → Option (RawEffect × RawTiming × List Ty)}
+    {blk : V4Block} {plan : List Bool}
+    (hPlan : computeDcePlan lm rawTable blk = plan)
+    (hAll : plan.all id = true)
+    (hLen : plan.length = blk.ops.length) :
+    dceBlock lm rawTable blk = blk := by
+  unfold dceBlock applyDcePlan
+  rw [hPlan]
+  rcases applyDceOps_all_true lm rawTable [] rfl plan blk.ops hAll hLen with ⟨mEnd, hmEnd, hOps⟩
+  have hRemap : remapVar mEnd = some := funext (remapVar_of_all_true hmEnd)
+  simp [hOps, hRemap, termRemapVarsM_some_id]
 
 end ProofLib.V4.L2

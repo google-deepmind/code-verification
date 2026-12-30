@@ -105,25 +105,28 @@ private theorem syscallTrace_instEffects_eq_base (s s' : State) (inst : Instr) :
 
 private theorem syscallTrace_sve_nil (s s' : State) (si : SveInstr) :
     syscallTrace (instEffectsBase s s' (.sve si)) = [] := by
-  cases si with
-  | ld1Imm kind _ _ _ _ _ _ _ | ld1Reg kind _ _ _ _ _ _ _ =>
-    cases kind with
-    | firstFault | nonFault => rfl
-    | normal | nonTemporal =>
+  dsimp only [instEffectsBase]
+  apply syscallTrace_ite
+  · rfl
+  · cases si with
+    | ld1Imm kind _ _ _ _ _ _ _ | ld1Reg kind _ _ _ _ _ _ _ =>
+      cases kind with
+      | firstFault | nonFault => rfl
+      | normal | nonTemporal =>
+        exact syscallTrace_map_append_varTime (fun _ _ _ h => by cases h)
+    | st1Imm _ _ _ _ _ _ _ | st1Reg _ _ _ _ _ _ _
+    | ld1rqImm _ _ _ _ _ | ld1rqReg _ _ _ _ _
+    | ldNImm _ _ _ _ _ _ | ldNReg _ _ _ _ _ _
+    | stNImm _ _ _ _ _ _ | stNReg _ _ _ _ _ _ =>
       exact syscallTrace_map_append_varTime (fun _ _ _ h => by cases h)
-  | st1Imm _ _ _ _ _ _ _ | st1Reg _ _ _ _ _ _ _
-  | ld1rqImm _ _ _ _ _ | ld1rqReg _ _ _ _ _
-  | ldNImm _ _ _ _ _ _ | ldNReg _ _ _ _ _ _
-  | stNImm _ _ _ _ _ _ | stNReg _ _ _ _ _ _ =>
-    exact syscallTrace_map_append_varTime (fun _ _ _ h => by cases h)
-  | ld1GatherScalarVec _ _ _ firstFault _ _ _ _ _ _ _ | ld1GatherVecImm _ _ _ firstFault _ _ _ _ =>
-    cases firstFault with
-    | true => rfl
-    | false =>
+    | ld1GatherScalarVec _ _ _ firstFault _ _ _ _ _ _ _ | ld1GatherVecImm _ _ _ firstFault _ _ _ _ =>
+      cases firstFault with
+      | true => rfl
+      | false =>
+        exact syscallTrace_varTime_cons_filterMap fun _ _ _ h => by split at h <;> simp at h
+    | st1ScatterScalarVec _ _ _ _ _ _ _ _ _ | st1ScatterVecImm _ _ _ _ _ _ =>
       exact syscallTrace_varTime_cons_filterMap fun _ _ _ h => by split at h <;> simp at h
-  | st1ScatterScalarVec _ _ _ _ _ _ _ _ _ | st1ScatterVecImm _ _ _ _ _ _ =>
-    exact syscallTrace_varTime_cons_filterMap fun _ _ _ h => by split at h <;> simp at h
-  | _ => rfl
+    | _ => rfl
 
 private theorem syscallTrace_simdElemEffects (isLoad : Bool) (s : State) (elemBytes : Nat) :
     ∀ (k : Nat) (rawEa : BitVec 64),
@@ -227,22 +230,37 @@ theorem syscallTrace_linuxSvcEffects_read {s s' : State}
   split <;> simp [syscallTrace]
 
 /-- `linuxSvcEffects` for a running `SYS_write` (`64`) transition logs
-    `[.write w0 (readLogicalWriteBuf s.mem buf count) ret]` in `syscallTrace`. -/
+    `[.write w0 (if !ret.slt 0#64 then readLogicalWriteBuf s.mem buf ret else none) ret]` in `syscallTrace`. -/
 theorem syscallTrace_linuxSvcEffects_write {s s' : State}
     (hrun : s'.status = .Running) (hnr : s.readReg64 Reg.x8 = SYS_WRITE) :
     syscallTrace (linuxSvcEffects s s') =
+      let ret := s'.readReg64 Reg.x0
       [.write (s.readReg32 Reg.x0)
-        (readLogicalWriteBuf s.mem (s.readReg64 Reg.x1) (s.readReg64 Reg.x2))
-        (s'.readReg64 Reg.x0)] := by
+        (if !ret.slt 0#64 then readLogicalWriteBuf s.mem (s.readReg64 Reg.x1) ret else none)
+        ret] := by
   have hl : linuxSvcEffects s s' =
       let ret := s'.readReg64 Reg.x0
-      let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memRead (s.readReg64 Reg.x1) ret.toNat] else []
-      .svcObs SYS_WRITE [s.readReg64 Reg.x0, s.readReg64 Reg.x1, s.readReg64 Reg.x2] ::
-        memEv ++ [.syscall (.write (s.readReg32 Reg.x0)
-          (readLogicalWriteBuf s.mem (s.readReg64 Reg.x1) (s.readReg64 Reg.x2)) ret)] := by
+      let data := if !ret.slt 0#64 then readLogicalWriteBuf s.mem (s.readReg64 Reg.x1) ret else none
+      if isEventfdTarget s.os (s.readReg32 Reg.x0) then
+        let memEv :=
+          if !ret.slt 0#64 && ret.toNat > 0 then [.memRead (s.readReg64 Reg.x1) ret.toNat]
+          else if s.readReg64 Reg.x2 == 8#64 &&
+              decide ((s.readReg64 Reg.x1).toNat + 8 ≤ USER_VA_LIMIT) &&
+              s.mem.canRead (s.readReg64 Reg.x1) 8 then
+            [.memRead (s.readReg64 Reg.x1) 8]
+          else []
+        .varTime :: memEv ++ [.syscall (.write (s.readReg32 Reg.x0) data ret)]
+      else
+        let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memRead (s.readReg64 Reg.x1) ret.toNat] else []
+        .svcObs SYS_WRITE [s.readReg64 Reg.x0, s.readReg64 Reg.x1, s.readReg64 Reg.x2] ::
+          memEv ++ [.syscall (.write (s.readReg32 Reg.x0) data ret)] := by
     rw [← withX8_eq_self hnr, ← withStatus_eq_self hrun]; rfl
   rw [hl]; dsimp only
-  split <;> simp [syscallTrace]
+  split
+  · split
+    · simp [syscallTrace]
+    · split <;> simp [syscallTrace]
+  · split <;> simp [syscallTrace]
 
 /-- `linuxSvcEffects` for any `SVC #0` transition ending in `.Exited code` logs `[.exit code]`. -/
 theorem syscallTrace_linuxSvcEffects_exit {s s' : State} {code : BitVec 64}
@@ -254,89 +272,125 @@ theorem syscallTrace_linuxSvcEffects_exit {s s' : State} {code : BitVec 64}
 
 /-! ## 2. Process-Level AArch64 Effect-Traced Server Bridges -/
 
-/-- Every `(s, tr)` reachable via `Arm64.StepsTrace prog s0 s tr` satisfies an inductive traced
-    invariant `Inv` holding at `(s0, [])` and preserved by `Step prog`. -/
-theorem inv_of_stepsTrace_eff {prog : Program} {Inv : State → List Effect → Prop}
-    (hstep : ∀ s tr s', Inv s tr → Step prog s s' → Inv s' (tr ++ stepEffects prog s s'))
-    {s0 s : State} {tr : List Effect}
-    (hs : StepsTrace prog s0 s tr) (h0 : Inv s0 []) :
-    Inv s tr :=
-  AtomSep.inv_of_stepsTrace_eff arm64MachineOpLaws hstep hs h0
+private theorem inv_of_stepsTrace_eff_from {prog : Program} {Inv : MtState → List Effect → Prop}
+    (hstep : ∀ s tr tid s', Inv s tr → MtStep prog s tid s' →
+      Inv s' (tr ++ mtStepEffects prog s tid s'))
+    {s0 s : MtState} {tr : List Effect}
+    (hs : MtStepsTrace prog s0 s tr) :
+    ∀ pfx, Inv s0 pfx → Inv s (pfx ++ tr) := by
+  induction hs with
+  | refl _ => intro pfx h0; simpa using h0
+  | @step ms1 ms2 ms3 tid tr' h1 _ ih =>
+    intro pfx h0
+    rw [← List.append_assoc]
+    exact ih (pfx ++ mtStepEffects prog ms1 tid ms2) (hstep ms1 pfx tid ms2 h0 h1)
+
+/-- Every `(s, tr)` reachable via `Arm64.Process.MtStepsTrace prog s0 s tr` satisfies an inductive
+    traced invariant `Inv` holding at `(s0, [])` and preserved by `MtStep prog`. -/
+theorem inv_of_stepsTrace_eff {prog : Program} {Inv : MtState → List Effect → Prop}
+    (hstep : ∀ s tr tid s', Inv s tr → MtStep prog s tid s' →
+      Inv s' (tr ++ mtStepEffects prog s tid s'))
+    {s0 s : MtState} {tr : List Effect}
+    (hs : MtStepsTrace prog s0 s tr) (h0 : Inv s0 []) :
+    Inv s tr := by
+  simpa using inv_of_stepsTrace_eff_from hstep hs [] h0
 
 /-- Conjoin an additional every-step property `always₂` onto an existing AArch64
     `ProcessPartialRunsTo` proof. -/
-theorem processPartialRunsTo_always_and {prog : Program} {s0 : State}
-    {post : ProcessOutcome → Prop} {oom : State → Prop}
+theorem processPartialRunsTo_always_and {prog : Program} {s0 : MtState}
+    {post : ProcessOutcome → Prop} {oom : MtState → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {always₁ always₂ : State → List Effect → Prop}
+    {always₁ always₂ : MtState → List Effect → Prop}
     (h : ProcessPartialRunsTo prog s0 post oom tracePost always₁)
-    (halw : ∀ s tr, StepsTrace prog s0 s tr → always₂ s tr) :
+    (halw : ∀ s tr, MtStepsTrace prog s0 s tr → always₂ s tr) :
     ProcessPartialRunsTo prog s0 post oom tracePost (fun s tr => always₁ s tr ∧ always₂ s tr) :=
   AtomSep.processPartialRunsTo_always_and (M := arm64Machine) h halw
 
 /-- Prove `ProcessPartialRunsTo prog s0 post oom tracePost always` directly from a traced
-    inductive invariant `Inv : State → List Effect → Prop`. -/
-theorem processPartialRunsTo_of_inv_eff {prog : Program} {s0 : State}
-    {post : ProcessOutcome → Prop} {oom : State → Prop}
+    inductive invariant `Inv : MtState → List Effect → Prop`. -/
+theorem processPartialRunsTo_of_inv_eff {prog : Program} {s0 : MtState}
+    {post : ProcessOutcome → Prop} {oom : MtState → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {Inv always : State → List Effect → Prop}
+    {Inv always : MtState → List Effect → Prop}
     (h0 : Inv s0 [])
-    (hstep : ∀ s tr s', Inv s tr → Step prog s s' → Inv s' (tr ++ stepEffects prog s s'))
+    (hstep : ∀ s tr tid s', Inv s tr → MtStep prog s tid s' →
+      Inv s' (tr ++ mtStepEffects prog s tid s'))
     (halw : ∀ s tr, Inv s tr → always s tr)
     (hsafe : ∀ s tr, Inv s tr →
       (∃ out, ProcessTerminatedOutcome s out ∧ post out ∧ tracePost out tr) ∨
-      (s.status = .OutOfMemory ∧ oom s) ∨
-      (s.status = .Running ∧ ∃ s', Step prog s s')) :
-    ProcessPartialRunsTo prog s0 post oom tracePost always :=
-  AtomSep.processPartialRunsTo_of_inv_eff arm64MachineOpLaws h0 hstep halw hsafe
+      (s.procStatus = .OutOfMemory ∧ oom s) ∨
+      (s.procStatus = .Running ∧ ∃ tid s', MtStep prog s tid s')) :
+    ProcessPartialRunsTo prog s0 post oom tracePost always := by
+  intro s tr hs
+  have hinv := inv_of_stepsTrace_eff hstep hs h0
+  refine ⟨halw s tr hinv, ?_⟩
+  rcases hsafe s tr hinv with h1 | h2 | ⟨hrun, tid, s', hst⟩
+  · exact Or.inl h1
+  · exact Or.inr (Or.inl h2)
+  · exact Or.inr (Or.inr ⟨hrun, s', tid, hst⟩)
 
 /-- Add a trace-dependent `always` predicate to an AArch64 `ProcessPartialRunsTo` proof from a
     traced inductive invariant `Inv`. -/
-theorem processPartialRunsTo_and_inv_eff {prog : Program} {s0 : State}
-    {post : ProcessOutcome → Prop} {oom : State → Prop}
+theorem processPartialRunsTo_and_inv_eff {prog : Program} {s0 : MtState}
+    {post : ProcessOutcome → Prop} {oom : MtState → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {always₀ Inv always : State → List Effect → Prop}
+    {always₀ Inv always : MtState → List Effect → Prop}
     (h : ProcessPartialRunsTo prog s0 post oom tracePost always₀)
     (h0 : Inv s0 [])
-    (hstep : ∀ s tr s', Inv s tr → Step prog s s' → Inv s' (tr ++ stepEffects prog s s'))
+    (hstep : ∀ s tr tid s', Inv s tr → MtStep prog s tid s' →
+      Inv s' (tr ++ mtStepEffects prog s tid s'))
     (himp : ∀ s tr, Inv s tr → always s tr) :
-    ProcessPartialRunsTo prog s0 post oom tracePost always :=
-  AtomSep.processPartialRunsTo_and_inv_eff arm64MachineOpLaws h h0 hstep himp
+    ProcessPartialRunsTo prog s0 post oom tracePost always := by
+  intro s tr hs
+  exact ⟨himp s tr (inv_of_stepsTrace_eff hstep hs h0), (h s tr hs).2⟩
 
-/-- Prepend a fixed trace prefix `pfx` to an AArch64 `StepReachesTrace` derivation. -/
-theorem stepReachesTrace_prepend {prog : Program} {done : State → List Effect → Prop}
-    {s : State} {pfx tr : List Effect}
-    (h : StepReachesTrace prog (fun s' tr' => done s' (pfx ++ tr')) s tr) :
-    StepReachesTrace prog done s (pfx ++ tr) :=
-  AtomSep.stepReachesTrace_prepend arm64MachineOpLaws h
+/-- Prepend a fixed trace prefix `pfx` to an AArch64 `MtStepReachesTrace` derivation. -/
+theorem stepReachesTrace_prepend {prog : Program} {done : MtState → List Effect → Prop}
+    {s : MtState} {pfx tr : List Effect}
+    (h : MtStepReachesTrace prog (fun s' tr' => done s' (pfx ++ tr')) s tr) :
+    MtStepReachesTrace prog done s (pfx ++ tr) := by
+  induction h with
+  | here hd => exact .here hd
+  | step hrun hprog _ ih =>
+    refine .step hrun hprog fun tid s' hst => ?_
+    rw [List.append_assoc]
+    exact ih tid s' hst
 
-/-- Lift a relative-delta AArch64 `StepReachesTrace` proof starting from `[]` to any accumulated
+/-- Lift a relative-delta AArch64 `MtStepReachesTrace` proof starting from `[]` to any accumulated
     trace prefix `pfx`. -/
-theorem stepReachesTrace_of_delta {prog : Program} {done : State → List Effect → Prop}
-    {s : State} {pfx : List Effect}
-    (h : StepReachesTrace prog (fun s' delta => done s' (pfx ++ delta)) s []) :
-    StepReachesTrace prog done s pfx :=
-  AtomSep.stepReachesTrace_of_delta arm64MachineOpLaws h
+theorem stepReachesTrace_of_delta {prog : Program} {done : MtState → List Effect → Prop}
+    {s : MtState} {pfx : List Effect}
+    (h : MtStepReachesTrace prog (fun s' delta => done s' (pfx ++ delta)) s []) :
+    MtStepReachesTrace prog done s pfx := by
+  simpa using stepReachesTrace_prepend h
 
-/-- Effect-traced AArch64 `Responsive` from relative-delta `StepReachesTrace` starting at `[]`. -/
+/-- Effect-traced AArch64 `Responsive` from relative-delta `MtStepReachesTrace` starting at `[]`. -/
 theorem responsive_of_reaches_eff {prog : Program} {Request : Type}
-    {requestReady : State → List Effect → Request → Prop}
-    {requestHandled : State → List Effect → Request → State → List Effect → Prop}
-    {s : State} {tr : List Effect}
+    {requestReady : MtState → List Effect → Request → Prop}
+    {requestHandled : MtState → List Effect → Request → MtState → List Effect → Prop}
+    {s : MtState} {tr : List Effect}
     (hresp : ∀ req, requestReady s tr req →
-      StepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
+      MtStepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
     Responsive prog requestReady requestHandled s tr :=
-  AtomSep.responsive_of_reaches_eff arm64MachineOpLaws hresp
+  fun req hr => stepReachesTrace_of_delta (hresp req hr)
+
+private theorem mtStepReachesTrace_mono {prog : Program} {d1 d2 : MtState → List Effect → Prop}
+    {s : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog d1 s tr) (himp : ∀ s' tr', d1 s' tr' → d2 s' tr') :
+    MtStepReachesTrace prog d2 s tr := by
+  induction h with
+  | here hd => exact .here (himp _ _ hd)
+  | step hrun hprog _ ih => exact .step hrun hprog fun tid s' hst => ih tid s' hst
 
 /-- Discharge AArch64 `Responsive` at `(s, tr)` via `ProcessRunsTo` (for example from
     `elf_adequacy_sysc` / `SafeRunEff.to_processRunsTo`), lifting any traced termination proof
     into a hangup-exit or terminating-request obligation. -/
 theorem responsive_of_processRunsTo {prog : Program} {Request : Type}
-    {requestReady : State → List Effect → Request → Prop}
-    {requestHandled : State → List Effect → Request → State → List Effect → Prop}
+    {requestReady : MtState → List Effect → Request → Prop}
+    {requestHandled : MtState → List Effect → Request → MtState → List Effect → Prop}
     {post : Request → ProcessOutcome → Prop}
     {tracePost : Request → ProcessOutcome → List Effect → Prop}
-    {s : State} {tr : List Effect}
+    {s : MtState} {tr : List Effect}
     (hrun : ∀ req, requestReady s tr req →
       ProcessRunsTo prog s (post req) (fun _ => False) (tracePost req))
     (himp : ∀ req sf out delta, requestReady s tr req →
@@ -344,27 +398,29 @@ theorem responsive_of_processRunsTo {prog : Program} {Request : Type}
       requestHandled s tr req sf (tr ++ delta)) :
     Responsive prog requestReady requestHandled s tr :=
   responsive_of_reaches_eff fun req hr =>
-    stepReachesTrace_mono (hrun req hr) fun sf delta hd => by
+    mtStepReachesTrace_mono (hrun req hr) fun sf delta hd => by
       rcases hd with ⟨out, hterm, hp, htp⟩ | ⟨_, hf⟩
       · exact himp req sf out delta hr hterm hp htp
       · exact False.elim hf
 
 /-- Add effect-traced `Responsive` at every reachable `(s, tr)` to an AArch64
     `ProcessPartialRunsTo` proof. -/
-theorem processPartialRunsTo_and_responsive_eff {prog : Program} {s0 : State}
-    {post : ProcessOutcome → Prop} {oom : State → Prop}
+theorem processPartialRunsTo_and_responsive_eff {prog : Program} {s0 : MtState}
+    {post : ProcessOutcome → Prop} {oom : MtState → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {always₀ Inv : State → List Effect → Prop} {Request : Type}
-    {requestReady : State → List Effect → Request → Prop}
-    {requestHandled : State → List Effect → Request → State → List Effect → Prop}
+    {always₀ Inv : MtState → List Effect → Prop} {Request : Type}
+    {requestReady : MtState → List Effect → Request → Prop}
+    {requestHandled : MtState → List Effect → Request → MtState → List Effect → Prop}
     (h : ProcessPartialRunsTo prog s0 post oom tracePost always₀)
     (h0 : Inv s0 [])
-    (hstep : ∀ s tr s', Inv s tr → Step prog s s' → Inv s' (tr ++ stepEffects prog s s'))
+    (hstep : ∀ s tr tid s', Inv s tr → MtStep prog s tid s' →
+      Inv s' (tr ++ mtStepEffects prog s tid s'))
     (hresp : ∀ s tr, Inv s tr → ∀ req, requestReady s tr req →
-      StepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
+      MtStepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
     ProcessPartialRunsTo prog s0 post oom tracePost
       (Responsive prog requestReady requestHandled) :=
-  AtomSep.processPartialRunsTo_and_responsive_eff arm64MachineOpLaws h h0 hstep hresp
+  processPartialRunsTo_and_inv_eff h h0 hstep fun _ _ hinv =>
+    responsive_of_reaches_eff (hresp _ _ hinv)
 
 /-! ## 3. Whole-Binary AArch64 Effect-Traced `ElfPartialRunsTo` Bridges -/
 
@@ -372,55 +428,66 @@ theorem processPartialRunsTo_and_responsive_eff {prog : Program} {s0 : State}
     inductive invariant `Inv inputs s tr`. -/
 theorem elfPartialRunsTo_of_inv_eff {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {Inv always : ProcessInputs → State → List Effect → Prop}
+    {Inv always : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0 ∧ Inv inputs s0 [])
-    (hstep : ∀ inputs s tr s', pre inputs → Inv inputs s tr → Step prog s s' →
-      Inv inputs s' (tr ++ stepEffects prog s s'))
+    (hload : ∀ cpu inputs, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0, img.loadState inputs cpu = .ok s0 ∧ Inv inputs (MtState.ofSingle s0) [])
+    (hstep : ∀ inputs s tr tid s', pre inputs → Inv inputs s tr → MtStep prog s tid s' →
+      Inv inputs s' (tr ++ mtStepEffects prog s tid s'))
     (halw : ∀ inputs s tr, pre inputs → Inv inputs s tr → always inputs s tr)
     (hsafe : ∀ inputs s tr, pre inputs → Inv inputs s tr →
       (∃ out, ProcessTerminatedOutcome s out ∧ post inputs out ∧ tracePost inputs out tr) ∨
-      (s.status = .OutOfMemory ∧ oom inputs s) ∨
-      (s.status = .Running ∧ ∃ s', Step prog s s')) :
-    ElfPartialRunsTo elfBytes pre post oom prog tracePost always :=
-  AtomSep.elfPartialRunsTo_of_inv_eff arm64MachineOpLaws hparse hload hstep halw hsafe
+      (s.procStatus = .OutOfMemory ∧ oom inputs s) ∨
+      (s.procStatus = .Running ∧ ∃ tid s', MtStep prog s tid s')) :
+    ElfPartialRunsTo elfBytes pre post oom prog tracePost always cpuPre := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hld, h0⟩ := hload cpu inputs hcpu hpre hauxv
+  exact ⟨s0, hld, processPartialRunsTo_of_inv_eff h0 (hstep inputs · · · · hpre)
+    (halw inputs · · hpre) (hsafe inputs · · hpre)⟩
 
 /-- AArch64 effect-traced mirror of `Process.elfPartialRunsTo_always_of_inv`: add a trace-dependent
     `always` to a whole-binary `ElfPartialRunsTo` proof from a traced inductive invariant. -/
 theorem elfPartialRunsTo_always_of_inv_eff {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {always₀ Inv always : ProcessInputs → State → List Effect → Prop}
-    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0 [])
-    (hstep : ∀ inputs s tr s', Inv inputs s tr → Step prog s s' →
-      Inv inputs s' (tr ++ stepEffects prog s s'))
+    {always₀ Inv always : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀ cpuPre)
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0) [])
+    (hstep : ∀ inputs s tr tid s', Inv inputs s tr → MtStep prog s tid s' →
+      Inv inputs s' (tr ++ mtStepEffects prog s tid s'))
     (himp : ∀ inputs s tr, Inv inputs s tr → always inputs s tr) :
-    ElfPartialRunsTo elfBytes pre post oom prog tracePost always :=
-  AtomSep.elfPartialRunsTo_and_inv_eff arm64MachineOpLaws h h0 hstep himp
+    ElfPartialRunsTo elfBytes pre post oom prog tracePost always cpuPre := by
+  obtain ⟨img, hparse, hrun⟩ := h
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart⟩ := hrun cpu hcpu inputs hpre hauxv
+  exact ⟨s0, hload, processPartialRunsTo_and_inv_eff hpart
+    (h0 img inputs s0 hparse hpre hload) (hstep inputs) (himp inputs)⟩
 
 /-- Conjoin an additional trace-dependent `always` onto an existing whole-binary
     `ElfPartialRunsTo` proof from a traced inductive invariant without discarding `always₀`. -/
 theorem elfPartialRunsTo_always_and_inv_eff {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {always₀ Inv always : ProcessInputs → State → List Effect → Prop}
-    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0 [])
-    (hstep : ∀ inputs s tr s', Inv inputs s tr → Step prog s s' →
-      Inv inputs s' (tr ++ stepEffects prog s s'))
+    {always₀ Inv always : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀ cpuPre)
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0) [])
+    (hstep : ∀ inputs s tr tid s', Inv inputs s tr → MtStep prog s tid s' →
+      Inv inputs s' (tr ++ mtStepEffects prog s tid s'))
     (himp : ∀ inputs s tr, Inv inputs s tr → always inputs s tr) :
     ElfPartialRunsTo elfBytes pre post oom prog tracePost
-      (fun inputs s tr => always₀ inputs s tr ∧ always inputs s tr) := by
+      (fun inputs s tr => always₀ inputs s tr ∧ always inputs s tr) cpuPre := by
   obtain ⟨img, hparse, hrun⟩ := h
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hload, hpart⟩ := hrun inputs hpre
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart⟩ := hrun cpu hcpu inputs hpre hauxv
   exact ⟨s0, hload, processPartialRunsTo_always_and hpart fun _ _ hs =>
     himp inputs _ _ (inv_of_stepsTrace_eff (hstep inputs) hs (h0 img inputs s0 hparse hpre hload))⟩
 
@@ -429,20 +496,25 @@ theorem elfPartialRunsTo_always_and_inv_eff {elfBytes : List (BitVec 8)}
     proof. -/
 theorem elfPartialRunsTo_responsive_of_reaches_eff {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {always₀ Inv : ProcessInputs → State → List Effect → Prop} {Request : Type}
-    {requestReady : State → List Effect → Request → Prop}
-    {requestHandled : State → List Effect → Request → State → List Effect → Prop}
-    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0 [])
-    (hstep : ∀ inputs s tr s', Inv inputs s tr → Step prog s s' →
-      Inv inputs s' (tr ++ stepEffects prog s s'))
+    {always₀ Inv : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop} {Request : Type}
+    {requestReady : MtState → List Effect → Request → Prop}
+    {requestHandled : MtState → List Effect → Request → MtState → List Effect → Prop}
+    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀ cpuPre)
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0) [])
+    (hstep : ∀ inputs s tr tid s', Inv inputs s tr → MtStep prog s tid s' →
+      Inv inputs s' (tr ++ mtStepEffects prog s tid s'))
     (hresp : ∀ inputs s tr, Inv inputs s tr → ∀ req, requestReady s tr req →
-      StepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
+      MtStepReachesTrace prog (fun s' delta => requestHandled s tr req s' (tr ++ delta)) s []) :
     ElfPartialRunsTo elfBytes pre post oom prog tracePost
-      (fun _ => Responsive prog requestReady requestHandled) :=
-  AtomSep.elfPartialRunsTo_and_responsive_eff arm64MachineOpLaws h h0 hstep hresp
+      (fun _ => Responsive prog requestReady requestHandled) cpuPre := by
+  obtain ⟨img, hparse, hrun⟩ := h
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart⟩ := hrun cpu hcpu inputs hpre hauxv
+  exact ⟨s0, hload, processPartialRunsTo_and_responsive_eff hpart
+    (h0 img inputs s0 hparse hpre hload) (hstep inputs) (hresp inputs)⟩
 
 end AtomSep.Effects

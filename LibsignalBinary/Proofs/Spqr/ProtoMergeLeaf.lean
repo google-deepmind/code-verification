@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
 import LibsignalBinary.Proofs.Wire.Prost
 import LibsignalBinary.Proofs.Spqr.Defs
 import GeneratedLean.VDec.SpqrV5MergeChainParamsDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `ChainParams` `prost::encoding::message::merge` ProofLib V5 Proof (`ProtoMergeLeaf`)
@@ -37,6 +38,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeLeaf
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails emp sepConj sepExists
   bupd ptsTo ptsToU32 ptsToU64 ptsToUninit)

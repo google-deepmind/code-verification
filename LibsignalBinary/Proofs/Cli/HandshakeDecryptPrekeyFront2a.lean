@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 import ProofLib.Core.V5
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage A Part 2a (`Cli.HandshakeDecryptPrekeyFront2a`)
@@ -46,6 +47,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (leBytes16 leBytes32 leBytes64 word16OfBytesLE word32OfBytesLE word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -480,7 +482,7 @@ private theorem mdp_err_str_b197 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   ipm have hsd0' consuming [H] by Entails.of_eq hsd0_eq
   dsimp only [mdpWpBlock] at h235
   ipm goal apply by h235
-  ipm goal split left []; · ipm have [hc, _] from hyp H1; ipm frame
+  ipm goal split left [hctx]; · ipm goal exact hctx
   ipm goal split left [hsret]; · ipm goal exact hsret
   ipm goal split left [hfut]; · ipm goal exact hfut
   ipm goal split left [hs0, hs90, hs98, hsb0', hsb8, hsd0', ud8_ba8]
@@ -615,7 +617,7 @@ private theorem mdp_err_str_b125 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   ipm have hsd0' consuming [H] by Entails.of_eq hsd0_eq
   dsimp only [mdpWpBlock] at h235
   ipm goal apply by h235
-  ipm goal split left []; · ipm have [hc, _] from hyp H1; ipm frame
+  ipm goal split left [hctx]; · ipm goal exact hctx
   ipm goal split left [hsret]; · ipm goal exact hsret
   ipm goal split left [hfut]; · ipm goal exact hfut
   ipm goal split left [hs0, hs90, hs98, hsb0', hsb8, hsd0', ud8_ba8]
@@ -1026,10 +1028,10 @@ private theorem mdp_promote_matched_b110 {onExit : ProcessOutcome → Prop} {pl 
               { tlsBase := 0#64 } cliHsMsgDecryptPrekey_l1 ab retPost tailPost (fun o _ => onExit o) 197 args) :=
           fun _ => ⟨ProofLib.Core.V5.wpBlockTerm_bupd_of_absorbs_false (fuel := 16) (by decide +kernel)⟩
         ipm update u3f0_32 consuming [hpk_bs'] by forget_ptsTo_len (ab 0 + 0x3f0#64) _ 32 hrik_len
-        ipm update u930 consuming [H11111112] by u_reclaim4 _ _
-        ipm update u934 consuming [H11111113] by u_reclaim2 _ _
+        ipm update u930 consuming [H1111112] by u_reclaim4 _ _
+        ipm update u934 consuming [H1111113] by u_reclaim2 _ _
         ipm update uaa0 consuming [hs_aa0] by u_reclaim8 _ _
-        ipm update uaa8 consuming [H11111115] by u_reclaim2 _ _
+        ipm update uaa8 consuming [H1111115] by u_reclaim2 _ _
         ipm have u3f0_56 consuming [u3f0_32, u410_24] by Entails.of_eq (uninit_merge_off (ab 0) 0x3f0 32 24 0x410 56)
         ipm have um1 consuming [hud8_318, u3f0_56] by Entails.of_eq (uninit_merge_off (ab 0) 0xd8 0x318 56 0x3f0 0x350)
         ipm have um2 consuming [um1, hu428_508] by Entails.of_eq (uninit_merge_off (ab 0) 0xd8 0x350 0x508 0x428 0x858)
@@ -1078,10 +1080,10 @@ private theorem mdp_promote_matched_b110 {onExit : ProcessOutcome → Prop} {pl 
               { tlsBase := 0#64 } cliHsMsgDecryptPrekey_l1 ab retPost tailPost (fun o _ => onExit o) 235 args) :=
           fun _ => ⟨ProofLib.Core.V5.wpBlockTerm_bupd_of_absorbs_false (fuel := 16) (by decide +kernel)⟩
         ipm update u3f0_32 consuming [hpk_bs'] by forget_ptsTo_len (ab 0 + 0x3f0#64) _ 32 hrik_len
-        ipm update u930 consuming [H11111112] by u_reclaim4 _ _
-        ipm update u934 consuming [H11111113] by u_reclaim2 _ _
+        ipm update u930 consuming [H1111112] by u_reclaim4 _ _
+        ipm update u934 consuming [H1111113] by u_reclaim2 _ _
         ipm update uaa0 consuming [hs_aa0] by u_reclaim8 _ _
-        ipm update uaa8 consuming [H11111115] by u_reclaim2 _ _
+        ipm update uaa8 consuming [H1111115] by u_reclaim2 _ _
         ipm have u3f0_56 consuming [u3f0_32, u410_24] by Entails.of_eq (uninit_merge_off (ab 0) 0x3f0 32 24 0x410 56)
         ipm have um1 consuming [hud8_318, u3f0_56] by Entails.of_eq (uninit_merge_off (ab 0) 0xd8 0x318 56 0x3f0 0x350)
         ipm have um2 consuming [um1, hu428_508] by Entails.of_eq (uninit_merge_off (ab 0) 0xd8 0x350 0x508 0x428 0x858)
@@ -1441,7 +1443,7 @@ theorem mdp_front_promote_matching_b103 {onExit : ProcessOutcome → Prop} {pl :
       (by rw [htws.2.2.2.2.1]) (by rw [htws.2.2.2.2.1]; decide)
     dsimp only [mdpWpBlock] at h235
     ipm goal apply by h235
-    ipm goal split left []; · ipm have [hc, _] from hyp H; ipm frame
+    ipm goal split left [hctx]; · ipm goal exact hctx
     ipm goal split left [hsret]; · ipm goal exact hsret
     ipm goal split left [hf0, hargs, hrec', h250, h2c0, h2c1, u2c8, h330, u338, h388, h390, u391_07,
                          h3f8, h400, h408, h410, h418, h420, u428_40, h468, h470, h478, h480,
@@ -1527,7 +1529,7 @@ theorem mdp_front_promote_matching_b103 {onExit : ProcessOutcome → Prop} {pl :
         ha hpaP_70 hsaP_70
       dsimp only [mdpWpBlock] at h110
       ipm goal apply by h110
-      ipm goal split left []; · ipm frame
+      ipm goal split left [hctx]; · ipm goal exact hctx
       ipm goal split left [hsret]; · ipm goal exact hsret
       ipm goal split left [hf0, hargs, hrec', h250, h2c0, h2c1, u2c8, h330, u338, h388, h390, u391_07,
                            h3f8, h400, h408, h410, h418, h420, u428_40, h468, h470, h478, h480,
@@ -1631,7 +1633,7 @@ theorem mdp_front_promote_matching_b103 {onExit : ProcessOutcome → Prop} {pl :
           (wB0 := wB0) (wD0 := wD0) (prev := []) (curr := curr') ha hpaP_24 hsaP_24
         dsimp only [mdpWpBlock] at h125
         ipm goal apply by h125
-        ipm goal split left []; · ipm frame
+        ipm goal split left [hctx]; · ipm goal exact hctx
         ipm goal split left [hsret]; · ipm goal exact hsret
         ipm goal split left [hf0, hargs, hrec', h250, h2c0, h2c1, u2c8, h330, u338, h388, h390, u391_07,
                              h3f8, h400, h408, h410, h418, h420, u428_40, h468, h470, h478, h480,

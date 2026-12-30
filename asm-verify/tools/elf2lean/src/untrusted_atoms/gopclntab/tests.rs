@@ -136,7 +136,7 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
         buf.extend_from_slice(&s.data);
         placed.push(Placed {
             name_off: add_str(&mut shstrtab, &s.name),
-            sh_type: elf::SHT_PROGBITS,
+            sh_type: elf::SHT_PROGBITS.0,
             flags: s.flags,
             vaddr: s.vaddr,
             file_off,
@@ -154,8 +154,8 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
             let noff = add_str(&mut strtab, name);
             let mut ent = [0u8; 24];
             ent[0..4].copy_from_slice(&noff.to_le_bytes());
-            ent[4] = (elf::STB_GLOBAL << 4) | elf::STT_OBJECT;
-            ent[6..8].copy_from_slice(&elf::SHN_ABS.to_le_bytes());
+            ent[4] = (elf::STB_GLOBAL.0 << 4) | elf::STT_OBJECT.0;
+            ent[6..8].copy_from_slice(&elf::SHN_ABS.0.to_le_bytes());
             ent[8..16].copy_from_slice(&val.to_le_bytes());
             symtab.extend_from_slice(&ent);
         }
@@ -168,7 +168,7 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
         let str_shndx = (1 + placed.len() + 1) as u32;
         placed.push(Placed {
             name_off: add_str(&mut shstrtab, ".symtab"),
-            sh_type: elf::SHT_SYMTAB,
+            sh_type: elf::SHT_SYMTAB.0,
             flags: 0,
             vaddr: 0,
             file_off: sym_off,
@@ -179,7 +179,7 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
         });
         placed.push(Placed {
             name_off: add_str(&mut shstrtab, ".strtab"),
-            sh_type: elf::SHT_STRTAB,
+            sh_type: elf::SHT_STRTAB.0,
             flags: 0,
             vaddr: 0,
             file_off: str_off,
@@ -197,7 +197,7 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
     let shstrndx = (1 + placed.len()) as u16;
     placed.push(Placed {
         name_off: shstr_name,
-        sh_type: elf::SHT_STRTAB,
+        sh_type: elf::SHT_STRTAB.0,
         flags: 0,
         vaddr: 0,
         file_off: shstr_off,
@@ -211,14 +211,14 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
         for (i, p) in placed[..sections.len()].iter().enumerate() {
             let b = ehdr_size + i * phent_size;
             let mut pf = elf::PF_R;
-            if p.flags & u64::from(elf::SHF_WRITE) != 0 {
+            if p.flags & elf::SHF_WRITE.0 != 0 {
                 pf |= elf::PF_W;
             }
-            if p.flags & u64::from(elf::SHF_EXECINSTR) != 0 {
+            if p.flags & elf::SHF_EXECINSTR.0 != 0 {
                 pf |= elf::PF_X;
             }
-            put_u32(&mut buf, b, elf::PT_LOAD);
-            put_u32(&mut buf, b + 4, pf);
+            put_u32(&mut buf, b, elf::PT_LOAD.0);
+            put_u32(&mut buf, b + 4, pf.0);
             put_u64(&mut buf, b + 8, p.file_off);
             put_u64(&mut buf, b + 16, p.vaddr);
             put_u64(&mut buf, b + 24, p.vaddr);
@@ -248,11 +248,11 @@ fn build_elf64(sections: &[SynthSection], symbols: &[(&str, u64)], with_phdrs: b
     }
 
     buf[0..4].copy_from_slice(b"\x7fELF");
-    buf[4] = elf::ELFCLASS64;
-    buf[5] = elf::ELFDATA2LSB;
-    buf[6] = elf::EV_CURRENT;
-    buf[16..18].copy_from_slice(&elf::ET_EXEC.to_le_bytes());
-    buf[18..20].copy_from_slice(&elf::EM_AARCH64.to_le_bytes());
+    buf[4] = elf::ELFCLASS64.0;
+    buf[5] = elf::ELFDATA2LSB.0;
+    buf[6] = elf::EV_CURRENT.0;
+    buf[16..18].copy_from_slice(&elf::ET_EXEC.0.to_le_bytes());
+    buf[18..20].copy_from_slice(&elf::EM_AARCH64.0.to_le_bytes());
     put_u32(&mut buf, 20, 1);
     put_u64(&mut buf, 32, if with_phdrs { ehdr_size as u64 } else { 0 });
     put_u64(&mut buf, 40, shoff);
@@ -479,12 +479,12 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
         md
     };
 
-    let alloc = u64::from(elf::SHF_ALLOC);
+    let alloc = elf::SHF_ALLOC.0;
     let mut secs = vec![
         SynthSection {
             name: ".text".into(),
             vaddr: text_vaddr,
-            flags: alloc | u64::from(elf::SHF_EXECINSTR),
+            flags: alloc | elf::SHF_EXECINSTR.0,
             data: text,
         },
         SynthSection {
@@ -507,7 +507,7 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
             secs.push(SynthSection {
                 name: ".go.module".into(),
                 vaddr: md_sec_vaddr,
-                flags: alloc | u64::from(elf::SHF_WRITE),
+                flags: alloc | elf::SHF_WRITE.0,
                 data: make_md(false),
             });
             syms.extend([
@@ -523,7 +523,7 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
             secs.push(SynthSection {
                 name: ".go.module".into(),
                 vaddr: md_sec_vaddr,
-                flags: alloc | u64::from(elf::SHF_WRITE),
+                flags: alloc | elf::SHF_WRITE.0,
                 data: make_md(false),
             });
         }
@@ -533,7 +533,7 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
             secs.push(SynthSection {
                 name: ".noptrdata".into(),
                 vaddr: md_sec_vaddr,
-                flags: alloc | u64::from(elf::SHF_WRITE),
+                flags: alloc | elf::SHF_WRITE.0,
                 data,
             });
         }
@@ -549,7 +549,7 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
             secs.push(SynthSection {
                 name: ".noptrdata".into(),
                 vaddr: md_sec_vaddr,
-                flags: alloc | u64::from(elf::SHF_WRITE),
+                flags: alloc | elf::SHF_WRITE.0,
                 data: make_md(true),
             });
         }
@@ -557,7 +557,7 @@ fn build_synthetic_go_elf(mode: MdMode, neg_ptr_bytes: bool) -> Vec<u8> {
             secs.push(SynthSection {
                 name: ".go.module".into(),
                 vaddr: md_sec_vaddr,
-                flags: alloc | u64::from(elf::SHF_WRITE),
+                flags: alloc | elf::SHF_WRITE.0,
                 data: make_md(false),
             });
             syms.extend([
@@ -1306,7 +1306,7 @@ fn pie_rela_dyn_relative_overlay_resolves_moduledata() {
         pie_elf[md_file_off + field_off..md_file_off + field_off + 8].fill(0);
         // Elf64_Rela: r_offset (8), r_info (8 = R_AARCH64_RELATIVE), r_addend (8)
         rela_bytes.extend_from_slice(&(md_vaddr + field_off as u64).to_le_bytes());
-        rela_bytes.extend_from_slice(&u64::from(elf::R_AARCH64_RELATIVE).to_le_bytes());
+        rela_bytes.extend_from_slice(&u64::from(elf::R_AARCH64_RELATIVE.0).to_le_bytes());
         rela_bytes.extend_from_slice(&(val as i64).to_le_bytes());
     }
     // Without `.rela.dyn`, parsing must fail because `moduledata` pointers are zeroed.
@@ -1324,7 +1324,7 @@ fn pie_rela_dyn_relative_overlay_resolves_moduledata() {
     let new_shoff = pie_elf.len() as u64;
     pie_elf.extend_from_slice(&old_sh_bytes);
     let mut sh_rela = vec![0u8; 64];
-    put_u32(&mut sh_rela, 4, elf::SHT_RELA);
+    put_u32(&mut sh_rela, 4, elf::SHT_RELA.0);
     put_u64(&mut sh_rela, 24, rela_off);
     put_u64(&mut sh_rela, 32, rela_bytes.len() as u64);
     put_u64(&mut sh_rela, 48, 8);
@@ -1413,25 +1413,25 @@ fn go118_magic_uses_go118_func_and_moduledata_offsets() {
             SynthSection {
                 name: ".text".into(),
                 vaddr: text_vaddr,
-                flags: u64::from(elf::SHF_ALLOC | elf::SHF_EXECINSTR),
+                flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
                 data: text,
             },
             SynthSection {
                 name: ".rodata".into(),
                 vaddr: rodata_vaddr,
-                flags: u64::from(elf::SHF_ALLOC),
+                flags: elf::SHF_ALLOC.0,
                 data: rodata,
             },
             SynthSection {
                 name: ".gopclntab".into(),
                 vaddr: pcln_vaddr,
-                flags: u64::from(elf::SHF_ALLOC),
+                flags: elf::SHF_ALLOC.0,
                 data: pcln,
             },
             SynthSection {
                 name: ".noptrdata".into(),
                 vaddr: md_vaddr,
-                flags: u64::from(elf::SHF_ALLOC | elf::SHF_WRITE),
+                flags: elf::SHF_ALLOC.0 | elf::SHF_WRITE.0,
                 data: md,
             },
         ],

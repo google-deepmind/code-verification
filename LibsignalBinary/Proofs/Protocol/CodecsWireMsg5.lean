@@ -37,6 +37,7 @@ import LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg3
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Specifications.LibsignalSignalMessage
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SignalMessage::new` Top-Level Contract (`P032`, `Protocol.CodecsWireMsg5`)
@@ -56,6 +57,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg5
 export LibsignalBinary.Proofs.Protocol.CodecsWireMsg5c (smNewStackNeed)
 export LibsignalBinary.Proofs.Protocol.CodecsWireMsg5d (smNewSlotsNeed)
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -1252,14 +1254,14 @@ private theorem sm_new_stage1_b2_b8 {onExit : ProcessOutcome → Prop}
       refine sm_step_shim hExt rfl ?_
       prog_steps_block
       refine sm_step_alloc hExt pqMsg.length paC saC rfl (by omega) hpqMax
-        (by rw [hpaC]; exact hppq) (by rw [hsaC]; exact hspq) (by sep_cancel; exact Entails.rfl) ?_
+        (by rw [hpaC]; exact hppq) (by rw [hsaC]; exact hspq) (by sep_cancel) ?_
       intro pqTmpPtr hpq_ne hpq_tbnd
       prog_steps_block
       have hneZ : (pqTmpPtr == 0#64) = false := beq_false_of_ne hpq_ne
       simp only [hneZ, Bool.false_eq_true, ↓reduceIte]
       prog_enter; prog_steps_block
       refine sm_step_memcpy hExt pqTmpPtr pqMsgPtr dqPq pqMsg rfl (by omega) hpq_tbnd hpq_bnd
-        (by sep_cancel; exact Entails.rfl) ?_
+        (by sep_cancel) ?_
       prog_steps_block
       have hC := hCont rkPtr ctTmpPtr pqTmpPtr (paC - mallocPhysCost pqMsg.length)
         (saC - mallocSlotsCost pqMsg.length) hrk_ne hrk_bnd hct0 hctN
@@ -1295,14 +1297,14 @@ private theorem sm_new_stage1_b2_b8 {onExit : ProcessOutcome → Prop}
     refine sm_step_shim hExt rfl ?_
     prog_steps_block
     refine sm_step_alloc hExt ct.length (paA - mallocPhysCost 33) (saA - mallocSlotsCost 33) rfl
-      (by omega) hctMax hpct hsct (by sep_cancel; exact Entails.rfl) ?_
+      (by omega) hctMax hpct hsct (by sep_cancel) ?_
     intro ctTmpPtr hct_ne hct_tbnd
     prog_steps_block
     have hneZ : (ctTmpPtr == 0#64) = false := beq_false_of_ne hct_ne
     simp only [hneZ, Bool.false_eq_true, ↓reduceIte]
     prog_enter; prog_steps_block
     refine sm_step_memcpy hExt ctTmpPtr ctPtr dqCt ct rfl (by omega) hct_tbnd hct_bnd
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     prog_steps_block
     have hEq := hPqStage ctTmpPtr (paA - mallocPhysCost 33 - mallocPhysCost ct.length)
       (saA - mallocSlotsCost 33 - mallocSlotsCost ct.length)
@@ -1569,7 +1571,7 @@ private theorem sm_new_stage2_b9 {onExit : ProcessOutcome → Prop}
   have hPaCap : mallocPhysCost (encLen + 9) ≤ paD := hpaEnc (encLen + 9) hCapLe
   have hSaCap : mallocSlotsCost (encLen + 9) ≤ saD := hsaEnc (encLen + 9) hCapLe
   refine sm_step_alloc hExt (encLen + 9) paD saD rfl (by omega) (by omega)
-    hPaCap hSaCap (by sep_cancel; exact Entails.rfl) ?_
+    hPaCap hSaCap (by sep_cancel) ?_
   intro serPtr hSerNe hSerBnd
   prog_steps_block
   have hSerZ : (serPtr == 0#64) = false := beq_false_of_ne hSerNe
@@ -1581,7 +1583,7 @@ private theorem sm_new_stage2_b9 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 240#64) 24 ∗ ptsToUninit serPtr (encLen + 9) ∗ _) ?_
   refine Entails.trans (sepConj_mono hSplit24 (sepConj_mono_left _ hSerSplit)) ?_
   prog_enter; prog_steps_block
-  refine sm_step_encLen hExt (ab 0 + 128#64) .full hdr rfl hEncLt64 (by sep_cancel; exact Entails.rfl) ?_
+  refine sm_step_encLen hExt (ab 0 + 128#64) .full hdr rfl hEncLt64 (by sep_cancel) ?_
   rw [← hEncDef]
   prog_steps_block
   have hUleMax : ((0x7ffffffffffffffe#64 : BitVec 64).ule (BitVec.ofNat 64 encLen)) = false := by
@@ -1727,7 +1729,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (sepConj_mono_left _ hClose1) ?_
   refine sm_step_encVarint hExt 33#64 (ab 0 + 240#64) serPtr cap bs1
     (by simp only [envGetList]; rfl)
-    (by rw [hLen1, hv33]; omega) (by sep_cancel; exact Entails.rfl) ?_
+    (by rw [hLen1, hv33]; omega) (by sep_cancel) ?_
   intro _
   set bs2 : List (BitVec 8) := bs1 ++ encodeVarint 33#64
   have hLen2 : bs2.length = 3 := by simp [bs2, bs1, bs0, hv33]; decide +kernel
@@ -1746,7 +1748,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
     (by simp only [envGetList, hsrk_len]; rfl) (by omega)
     (by rw [hsrk_len]; exact bv64_buf_slice_bnd serPtr cap 3 33 hcap63 hSerBnd (by omega))
     (by rw [hsrk_len]; exact hrk_bnd)
-    (by rw [hsrk_len]; sep_cancel; exact Entails.rfl) ?_
+    (by rw [hsrk_len]; sep_cancel) ?_
   prog_steps_block
   set bs3 : List (BitVec 8) := bs2 ++ srk.serialize
   have hLen3 : bs3.length = 1 + optBytesFieldLen (some 33) := by simp [bs3, hLen2, hsrk_len, hlen1, hv33_1]
@@ -1784,7 +1786,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (sepConj_mono_left _ hClose4) ?_
   refine sm_step_encVarint hExt (counter.zeroExtend 64) (ab 0 + 240#64) serPtr cap bs4
     (by simp only [envGetList]; rfl)
-    (by rw [hLen4, hvCtr]; omega) (by sep_cancel; exact Entails.rfl) ?_
+    (by rw [hLen4, hvCtr]; omega) (by sep_cancel) ?_
   intro _
   set bs5 : List (BitVec 8) := bs4 ++ encodeVarint (counter.zeroExtend 64)
   have hLen5 : bs5.length = 1 + optBytesFieldLen (some 33) + optU32FieldLen (some counter) := by
@@ -1813,7 +1815,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (sepConj_mono_left _ hClose6) ?_
   refine sm_step_encVarint hExt (prevCounter.zeroExtend 64) (ab 0 + 240#64) serPtr cap bs6
     (by simp only [envGetList]; rfl)
-    (by rw [hLen6, hLen5, hvPctr]; omega) (by sep_cancel; exact Entails.rfl) ?_
+    (by rw [hLen6, hLen5, hvPctr]; omega) (by sep_cancel) ?_
   intro _
   set bs7 : List (BitVec 8) := bs6 ++ encodeVarint (prevCounter.zeroExtend 64)
   have hLen7 : bs7.length = 1 + optBytesFieldLen (some 33) + optU32FieldLen (some counter) +
@@ -1843,7 +1845,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
   refine Entails.trans (sepConj_mono_left _ hClose8) ?_
   refine sm_step_encVarint hExt (BitVec.ofNat 64 ct.length) (ab 0 + 240#64) serPtr cap bs8
     (by simp only [envGetList]; rfl)
-    (by rw [hLen8, hLen7, hvCt]; omega) (by sep_cancel; exact Entails.rfl) ?_
+    (by rw [hLen8, hLen7, hvCt]; omega) (by sep_cancel) ?_
   intro _
   set bs9 : List (BitVec 8) := bs8 ++ encodeVarint (BitVec.ofNat 64 ct.length)
   have hLen9 : bs9.length = 1 + optBytesFieldLen (some 33) + optU32FieldLen (some counter) +
@@ -1903,7 +1905,7 @@ private theorem sm_new_stage3a_b16 {onExit : ProcessOutcome → Prop}
     prog_enter; prog_steps_block
     refine sm_step_memcpy hExt (serPtr + BitVec.ofNat 64 bs9.length) ctTmpPtr .full ct rfl (by omega)
       (bv64_buf_slice_bnd serPtr cap bs9.length ct.length hcap63 hSerBnd (by omega)) (hct_bnd hct0)
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     prog_steps_block
     rw [bv64_add_ofNat bs9.length ct.length (by omega)]
     have hClose10 := vecU8CapOwn_close_copy (ab 0 + 240#64) serPtr cap bs9 ct hv240
@@ -2090,7 +2092,7 @@ private theorem sm_new_stage3b_b27 {onExit : ProcessOutcome → Prop}
     refine Entails.trans (sepConj_mono_left _ hCloseA1) ?_
     refine sm_step_encVarint hExt 36#64 (ab 0 + 240#64) serPtr cap bsA1
       (by simp only [envGetList]; rfl) (by rw [hLenA1, hv36]; omega)
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     intro _
     set bsA2 : List (BitVec 8) := bsA1 ++ encodeVarint 36#64
     have hLenA2 : bsA2.length = bsPq.length + 2 := by simp [bsA2, hLenA1, hv36]
@@ -2108,7 +2110,7 @@ private theorem sm_new_stage3b_b27 {onExit : ProcessOutcome → Prop}
       (by simp only [envGetList, hab36]; rfl) (by omega)
       (by rw [hab36]; exact bv64_buf_slice_bnd serPtr cap bsA2.length 36 hcap63 hSerBnd (by omega))
       (by rw [hab36]; exact haw1_bnd)
-      (by rw [hab36]; sep_cancel; exact Entails.rfl) ?_
+      (by rw [hab36]; sep_cancel) ?_
     prog_steps_block
     rw [bv64_add_ofNat bsA2.length 36 (by omega)]
     have hCloseA3 := vecU8CapOwn_close_copy (ab 0 + 240#64) serPtr cap bsA2 ab_ hv240
@@ -2222,7 +2224,7 @@ private theorem sm_new_stage3b_b27 {onExit : ProcessOutcome → Prop}
     refine Entails.trans (sepConj_mono_left _ hCloseP1) ?_
     refine sm_step_encVarint hExt (BitVec.ofNat 64 pqMsg.length) (ab 0 + 240#64) serPtr cap bsP1
       (by simp only [envGetList]; rfl) (by rw [hLenP1, hvPq]; omega)
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     intro _
     set bsP2 : List (BitVec 8) := bsP1 ++ encodeVarint (BitVec.ofNat 64 pqMsg.length)
     have hLenP2 : bsP2.length = bs10.length + 1 + varintLen (BitVec.ofNat 64 pqMsg.length) := by
@@ -2243,7 +2245,7 @@ private theorem sm_new_stage3b_b27 {onExit : ProcessOutcome → Prop}
     prog_enter; prog_steps_block
     refine sm_step_memcpy hExt (serPtr + BitVec.ofNat 64 bsP2.length) pqTmpPtr .full pqMsg rfl (by omega)
       (bv64_buf_slice_bnd serPtr cap bsP2.length pqMsg.length hcap63 hSerBnd (by omega)) (hpq_bnd hp0)
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     prog_steps_block
     rw [bv64_add_ofNat bsP2.length pqMsg.length (by omega)]
     have hCloseP3 := vecU8CapOwn_close_copy (ab 0 + 240#64) serPtr cap bsP2 pqMsg hv240
@@ -2408,7 +2410,7 @@ private theorem sm_new_stage4_b39 {onExit : ProcessOutcome → Prop}
   refine sm_step_computeMac hExt (ab 0 + 264#64) localIkPtr remoteIkPtr macKeyPtr serPtr
     dqLik dqRik dqMac .full localIk remoteIk macKey contentBs paEnc saEnc
     (by simp only [envGetList]; rfl) h264_bnd hmac_bnd (by omega) hcnt_58 (by omega) (by omega)
-    (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
   intro _
   set macBs := computeMac F localIk remoteIk macKey contentBs
   have hMacPts : ptsTo (ab 0 + 264#64 + 8#64) .full macBs =
@@ -2608,7 +2610,7 @@ private theorem sm_new_stage4_b39 {onExit : ProcessOutcome → Prop}
       refine sm_step_shim hExt rfl ?_
       prog_steps_block
       refine sm_step_alloc hExt pqMsg.length paMid saMid rfl (by omega) hpq_max hPaPq hSaPq
-        (by sep_cancel; exact Entails.rfl) ?_
+        (by sep_cancel) ?_
       intro pqOutPtr hpq_ne hpq_out_bnd
       prog_steps_block
       have hpqNeZ : (pqOutPtr == 0#64) = false := by rw [beq_eq_false_iff_ne]; exact hpq_ne
@@ -2616,7 +2618,7 @@ private theorem sm_new_stage4_b39 {onExit : ProcessOutcome → Prop}
       -- B47: memcpy pqMsg
       prog_enter; prog_steps_block
       refine sm_step_memcpy hExt pqOutPtr pqMsgPtr dqPq pqMsg rfl (by omega) hpq_out_bnd hpq_bnd
-        (by sep_cancel; exact Entails.rfl) ?_
+        (by sep_cancel) ?_
       prog_steps_block
       cases ha : serializedAddrs with
       | none =>
@@ -2673,7 +2675,7 @@ private theorem sm_new_stage4_b39 {onExit : ProcessOutcome → Prop}
     refine sm_step_shim hExt rfl ?_
     prog_steps_block
     refine sm_step_alloc hExt ct.length (computeMacPhysAfter paEnc) (computeMacSlotsAfter saEnc)
-      rfl (by omega) hct_max (by omega) (by omega) (by sep_cancel; exact Entails.rfl) ?_
+      rfl (by omega) hct_max (by omega) (by omega) (by sep_cancel) ?_
     intro ctOutPtr hct_ne hct_out_bnd
     prog_steps_block
     have hctNeZ : (ctOutPtr == 0#64) = false := by rw [beq_eq_false_iff_ne]; exact hct_ne
@@ -2681,7 +2683,7 @@ private theorem sm_new_stage4_b39 {onExit : ProcessOutcome → Prop}
     -- B45: memcpy ct
     prog_enter; prog_steps_block
     refine sm_step_memcpy hExt ctOutPtr ctPtr dqCt ct rfl (by omega) hct_out_bnd hct_bnd
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     prog_steps_block
     have hA := hAfterCt ctOutPtr
       (computeMacPhysAfter paEnc - mallocPhysCost ct.length)
@@ -3108,7 +3110,7 @@ private theorem sm_new_stage5_b66 {onExit : ProcessOutcome → Prop}
   -- B67: dealloc rkPtr (33B)
   prog_enter; prog_steps_block
   refine sm_step_dealloc hExt rkPtr 33#64 1#64 33 paFin saFin rfl hrkNe
-    (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
   prog_steps_block
   -- Shared suffix after B70's load (before B70's condBr 73 / 71)
   have hAtB70 :
@@ -3197,7 +3199,7 @@ private theorem sm_new_stage5_b66 {onExit : ProcessOutcome → Prop}
     simp only [hc0, hctNZ, Bool.false_eq_true, ↓reduceIte]
     prog_enter; prog_steps_block
     refine sm_step_dealloc hExt ctTmpPtr (BitVec.ofNat 64 ct.length) 1#64 ct.length paFin saFin rfl (hctTmpNe hc0)
-      (by sep_cancel; exact Entails.rfl) ?_
+      (by sep_cancel) ?_
     prog_steps_block
     refine Entails.trans ?_ hAtB70
     dsimp only [ptsToU64, ptsToU32, Val.encodeLE]; sep_perm
@@ -3612,7 +3614,7 @@ private theorem signal_message_new_core_atom_ok {onExit : ProcessOutcome → Pro
         refine Entails.trans (sepConj_mono_left _ h104split) ?_
         prog_enter; prog_steps_block
         refine sm_step_pkSer hExt x5 dqSrk srk paA saA rfl hBudgets.2.2.1 hBudgets.2.2.2.1
-          (by rw [hpaA_eq, hsaA_eq]; sep_cancel; exact Entails.rfl) ?_
+          (by rw [hpaA_eq, hsaA_eq]; sep_cancel) ?_
         intro rkPtr rkLen
         dsimp only [BoxSliceRegsOwn]; rw [hsrk_len]
         simp only [show (33 : Nat) ≠ 0 by decide, ↓reduceIte]
@@ -3674,7 +3676,7 @@ private theorem signal_message_new_core_atom_ok {onExit : ProcessOutcome → Pro
         intro dqL dqR lName rName lDev rDev Raddr hSer hPackAddr
         prog_enter; prog_steps_block
         refine sm_step_serAddr hExt (ab 0 + 104#64) x3 x4 dqL dqR lName rName lDev rDev physAvail slotsAvail
-          rfl h104_bnd hBudgets.1 hBudgets.2.1 (by sep_cancel; exact Entails.rfl) ?_
+          rfl h104_bnd hBudgets.1 hBudgets.2.1 (by sep_cancel) ?_
         rw [← hSer]
         prog_steps_block
         cases hSerEq : serializedAddrs with
@@ -3693,7 +3695,7 @@ private theorem signal_message_new_core_atom_ok {onExit : ProcessOutcome → Pro
           rw [sepConj_assoc]
           refine pure_sepConj_elim_left fun hT => ?_
           refine sm_step_pkSer hExt x5 dqSrk srk paA saA rfl hBudgets.2.2.1 hBudgets.2.2.2.1
-            (by rw [hpaA_eq, hsaA_eq]; sep_cancel; exact Entails.rfl) ?_
+            (by rw [hpaA_eq, hsaA_eq]; sep_cancel) ?_
           intro rkPtr rkLen
           dsimp only [BoxSliceRegsOwn]; rw [hsrk_len]
           simp only [show (33 : Nat) ≠ 0 by decide, ↓reduceIte]
@@ -3738,7 +3740,7 @@ private theorem signal_message_new_core_atom_ok {onExit : ProcessOutcome → Pro
           rw [sepConj_assoc]
           refine pure_sepConj_elim_left fun ⟨_, hABsLen, hAPtrNe, hAPtrBnd⟩ => ?_
           refine sm_step_pkSer hExt x5 dqSrk srk paA saA rfl hBudgets.2.2.1 hBudgets.2.2.2.1
-            (by rw [hpaA_eq, hsaA_eq]; sep_cancel; exact Entails.rfl) ?_
+            (by rw [hpaA_eq, hsaA_eq]; sep_cancel) ?_
           intro rkPtr rkLen
           dsimp only [BoxSliceRegsOwn]; rw [hsrk_len]
           simp only [show (33 : Nat) ≠ 0 by decide, ↓reduceIte]

@@ -168,9 +168,12 @@ private theorem applyToState_congr_state {OsExt VmExt : Type} (rb : MachineRegs)
     (hsve : s1.sve = s2.sve) (hst : s1.status = s2.status) (hos : s1.os = s2.os)
     (hic : s1.icache = s2.icache := by rfl)
     (hfpcr : s1.fpcr = s2.fpcr := by rfl)
-    (htbi0 : s1.tbi0 = s2.tbi0 := by rfl) :
+    (htbi0 : s1.tbi0 = s2.tbi0 := by rfl)
+    (hexclMon : s1.exclMon = s2.exclMon := by rfl)
+    (hcpu : s1.cpu = s2.cpu := by rfl) :
     rb.applyToState s1 = rb.applyToState s2 := by
-  simp only [applyToState, hr31, hpc, hmem, htp, hdit, hexcl, hsve, hst, hos, hic, hfpcr, htbi0]
+  simp only [applyToState, hr31, hpc, hmem, htp, hdit, hexcl, hsve, hst, hos, hic, hfpcr, htbi0,
+    hexclMon, hcpu]
 
 @[simp]
 theorem applyToState_writeReg64 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (r : Reg) (val : BitVec 64) :
@@ -1055,10 +1058,10 @@ def evalPureInstr? (pc : BitVec 64) (inst : Instr) (rb : MachineRegs) :
     some (if val.getLsbD bitPos == isNonZero then pc + offset else pc + 4#64, rb)
   | .nop =>
     some (pc + 4#64, rb)
-  | .hint _ =>
-    some (pc + 4#64, rb)
+  | .hint imm =>
+    if isPureNopHint imm then some (pc + 4#64, rb) else none
   | .barrier crm op2 =>
-    if (op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) || op2 == 6#3 then
+    if op2 == 2#3 || (op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) || op2 == 6#3 then
       none
     else
       some (pc + 4#64, rb)
@@ -1066,17 +1069,10 @@ def evalPureInstr? (pc : BitVec 64) (inst : Instr) (rb : MachineRegs) :
     some (pc + 4#64, rb)
   | .prfmLit _ _ =>
     some (pc + 4#64, rb)
-  | .sysReg isRead sysreg rt =>
-    if isRead && sysreg == 0x5807#15 then
-      some (pc + 4#64, rb.writeReg64 rt 4#64)
-    else if isRead && sysreg == 0x5801#15 then
-      some (pc + 4#64, rb.writeReg64 rt ctrEl0Val)
-    else if !isRead && sysreg == 0x5a15#15 then
-      some (pc + 4#64, rb)
-    else
-      none
+  | .sysReg _ _ _ =>
+    none
   | .msrDitImm _ =>
-    some (pc + 4#64, rb)
+    none
 
   -- Pure AdvSIMD / Scalar FP-GPR Moves & Vector Ops
   | .fmovGprVec sf ftype rmode opcode rn rd =>
@@ -1395,12 +1391,179 @@ private theorem evalDataProc3Pure_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc 
   simp only [MachineRegs.readReg32_ofState, MachineRegs.readReg64_ofState]
   exact gprWrite_advancePC_sound hpc w rd _
 
+/-- True iff `inst` is supported by hardware profile `cpu` (always `true` for baseline ARMv8.0-A
+    instructions; checks the corresponding `CpuProfile` feature bit for optional extensions). -/
+def instrSupportedBy (cpu : CpuProfile) : Instr → Bool
+  | .crc32 .. => cpu.crc32
+  | .simdPmull _ is64 .. => !is64 || cpu.pmullEnabled
+  | .aes .. => cpu.aes
+  | .cryptoSha2Reg opcode .. =>
+    if opcode == 0#5 || opcode == 1#5 then cpu.sha1
+    else if opcode == 2#5 then cpu.sha256
+    else true
+  | .cryptoSha3Reg opcode .. =>
+    if opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3 then cpu.sha1
+    else if opcode == 4#3 || opcode == 5#3 || opcode == 6#3 then cpu.sha256
+    else true
+  | .cryptoSha512Reg2 .. => cpu.sha512Enabled
+  | .cryptoSha512Reg3 opcode .. => if opcode == 3#2 then cpu.sha3 else cpu.sha512Enabled
+  | .cryptoSha3FourReg .. | .cryptoXar .. => cpu.sha3
+  | .simdElem op =>
+    match op with
+    | .int _ _ .sqrdmlah .. | .int _ _ .sqrdmlsh .. => cpu.rdm
+    | .dot .. => cpu.dotprod
+    | .fp _ _ _ .h .. => cpu.fp16
+    | _ => true
+  | .cas .. | .casp .. | .atomicRmw .. => cpu.lse
+  | .ldapr .. => cpu.lrcpc
+  | .ldapurStlur .. => cpu.lrcpc2Enabled
+  | .msrDitImm .. => cpu.dit
+  | .sysReg _ sysreg _ => if sysreg == 0x5a15#15 then cpu.dit else true
+  | .sve op => cpu.sve && (!op.isSve2 || cpu.sve2)
+  | _ => true
+
+/-- Any instruction supported on `CpuProfile.baseline` is supported on every `CpuProfile`. -/
+theorem instrSupportedBy_of_baseline {inst : Instr}
+    (h : instrSupportedBy .baseline inst = true) (cpu : CpuProfile) :
+    instrSupportedBy cpu inst = true := by
+  cases inst with
+  | crc32 _ _ _ _ _ | aes _ _ _ | cryptoSha512Reg2 _ _ | cryptoSha3FourReg _ _ _ _ _ | cryptoXar _ _ _ _
+  | cas _ _ _ _ _ _ | casp _ _ _ _ _ _ _ _ | atomicRmw _ _ _ _ _ _ _ | ldapr _ _ _
+  | ldapurStlur _ _ _ _ _ | msrDitImm _ | sve _ =>
+    simp [instrSupportedBy, CpuProfile.baseline, CpuProfile.lrcpc2Enabled,
+      CpuProfile.sha512Enabled] at h
+  | simdPmull _ is64 _ _ _ =>
+    cases is64 <;> simp [instrSupportedBy, CpuProfile.baseline, CpuProfile.pmullEnabled] at h ⊢
+  | cryptoSha2Reg opcode _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    by_cases h1 : (opcode == 0#5 || opcode == 1#5) = true
+    · simp [h1, CpuProfile.baseline] at h
+    · by_cases h2 : (opcode == 2#5) = true
+      · simp [h1, h2, CpuProfile.baseline] at h
+      · simp [h1, h2]
+  | cryptoSha3Reg opcode _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    by_cases h1 : (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) = true
+    · simp [h1, CpuProfile.baseline] at h
+    · by_cases h2 : (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) = true
+      · simp [h1, h2, CpuProfile.baseline] at h
+      · simp [h1, h2]
+  | cryptoSha512Reg3 opcode _ _ _ =>
+    dsimp only [instrSupportedBy] at h
+    split at h <;> simp [CpuProfile.baseline, CpuProfile.sha512Enabled] at h
+  | simdElem op =>
+    cases op with
+    | int _ _ op' _ _ _ _ _ => cases op' <;> simp [instrSupportedBy, CpuProfile.baseline] at h ⊢
+    | dot _ _ _ _ _ _ => simp [instrSupportedBy, CpuProfile.baseline] at h
+    | fp _ _ _ prec _ _ _ _ => cases prec <;> simp [instrSupportedBy, CpuProfile.baseline] at h ⊢
+  | sysReg _ sysreg _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    split at h <;> simp_all [CpuProfile.baseline]
+  | _ => rfl
+
+/-- True iff every optional ISA extension enabled in `req` is also enabled in `actual`.
+    Used to lift `instrSupportedBy req inst = true` to `instrSupportedBy actual inst = true`. -/
+def cpuProfileSupports (req actual : CpuProfile) : Bool :=
+  (!req.lse || actual.lse) &&
+  (!req.crc32 || actual.crc32) &&
+  (!req.rdm || actual.rdm) &&
+  (!req.aes || actual.aes) &&
+  (!req.pmullEnabled || actual.pmullEnabled) &&
+  (!req.sha1 || actual.sha1) &&
+  (!req.sha256 || actual.sha256) &&
+  (!req.sha512Enabled || actual.sha512Enabled) &&
+  (!req.sha3 || actual.sha3) &&
+  (!req.fp16 || actual.fp16) &&
+  (!req.dotprod || actual.dotprod) &&
+  (!req.lrcpc || actual.lrcpc) &&
+  (!req.lrcpc2Enabled || actual.lrcpc2Enabled) &&
+  (!req.dit || actual.dit) &&
+  (!req.sve || actual.sve) &&
+  (!req.sve2 || actual.sve2)
+
+theorem cpuProfileSupports_baseline (actual : CpuProfile) :
+    cpuProfileSupports .baseline actual = true := by
+  simp [cpuProfileSupports, CpuProfile.baseline, CpuProfile.pmullEnabled,
+    CpuProfile.sha512Enabled, CpuProfile.lrcpc2Enabled]
+
+theorem cpuProfileSupports_refl (cpu : CpuProfile) :
+    cpuProfileSupports cpu cpu = true := by
+  simp [cpuProfileSupports]
+
+/-- Any instruction supported on `req` is supported on every `actual` satisfying
+    `cpuProfileSupports req actual = true`. -/
+theorem instrSupportedBy_of_cpuProfileSupports {req actual : CpuProfile} {inst : Instr}
+    (hsup : cpuProfileSupports req actual = true)
+    (h : instrSupportedBy req inst = true) :
+    instrSupportedBy actual inst = true := by
+  simp only [cpuProfileSupports, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsup
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hLse, hCrc⟩, hRdm⟩, hAes⟩, hPmull⟩, hSha1⟩, hSha256⟩, hSha512⟩,
+    hSha3⟩, hFp16⟩, hDot⟩, hLrcpc⟩, hLrcpc2⟩, hDit⟩, hSve⟩, hSve2⟩ := hsup
+  cases inst with
+  | crc32 _ _ _ _ _ => dsimp only [instrSupportedBy] at h ⊢; rcases hCrc with hC | hC <;> simp_all
+  | simdPmull _ is64 _ _ _ =>
+    cases is64
+    · rfl
+    · dsimp only [instrSupportedBy] at h ⊢; simp only [Bool.not_true, Bool.false_or] at h ⊢
+      rcases hPmull with hP | hP <;> simp_all
+  | aes _ _ _ => dsimp only [instrSupportedBy] at h ⊢; rcases hAes with hA | hA <;> simp_all
+  | cryptoSha2Reg opcode _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    by_cases h1 : (opcode == 0#5 || opcode == 1#5) = true
+    · simp only [h1, ↓reduceIte] at h ⊢; rcases hSha1 with hS | hS <;> simp_all
+    · by_cases h2 : (opcode == 2#5) = true
+      · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        rcases hSha256 with hS | hS <;> simp_all
+      · simp [h1, h2]
+  | cryptoSha3Reg opcode _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    by_cases h1 : (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) = true
+    · simp only [h1, ↓reduceIte] at h ⊢; rcases hSha1 with hS | hS <;> simp_all
+    · by_cases h2 : (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) = true
+      · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        rcases hSha256 with hS | hS <;> simp_all
+      · simp [h1, h2]
+  | cryptoSha512Reg2 _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢; rcases hSha512 with hS | hS <;> simp_all
+  | cryptoSha512Reg3 opcode _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    split at h <;> simp_all
+  | cryptoSha3FourReg _ _ _ _ _ | cryptoXar _ _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢; rcases hSha3 with hS | hS <;> simp_all
+  | simdElem op =>
+    cases op with
+    | int _ _ op' _ _ _ _ _ =>
+      cases op' <;> dsimp only [instrSupportedBy] at h ⊢ <;>
+        first | rfl | (rcases hRdm with hR | hR <;> simp_all)
+    | dot _ _ _ _ _ _ => dsimp only [instrSupportedBy] at h ⊢; rcases hDot with hD | hD <;> simp_all
+    | fp _ _ _ prec _ _ _ _ =>
+      cases prec <;> dsimp only [instrSupportedBy] at h ⊢ <;>
+        first | rfl | (rcases hFp16 with hF | hF <;> simp_all)
+  | cas _ _ _ _ _ _ | casp _ _ _ _ _ _ _ _ | atomicRmw _ _ _ _ _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢; rcases hLse with hL | hL <;> simp_all
+  | ldapr _ _ _ => dsimp only [instrSupportedBy] at h ⊢; rcases hLrcpc with hL | hL <;> simp_all
+  | ldapurStlur _ _ _ _ _ =>
+    dsimp only [instrSupportedBy] at h ⊢; rcases hLrcpc2 with hL | hL <;> simp_all
+  | msrDitImm _ => dsimp only [instrSupportedBy] at h ⊢; rcases hDit with hD | hD <;> simp_all
+  | sysReg _ sysreg _ =>
+    dsimp only [instrSupportedBy] at h ⊢
+    split at h <;> simp_all
+  | sve op =>
+    dsimp only [instrSupportedBy] at h ⊢
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h ⊢
+    refine ⟨by rcases hSve with hS | hS <;> simp_all, ?_⟩
+    rcases h.2 with hN | hS2
+    · exact Or.inl hN
+    · exact Or.inr (by rcases hSve2 with hS | hS <;> simp_all)
+  | _ => rfl
+
 private theorem evalCrc32Pure_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
-    (c : Bool) (sz : MemWidth) (rd rn rm : Reg) (hpc : s.pc = pc) :
+    (c : Bool) (sz : MemWidth) (rd rn rm : Reg) (hpc : s.pc = pc) (hcpu : s.cpu.crc32 = true) :
     execInstPure (.crc32 c sz rd rn rm) s =
       ((evalCrc32Pure pc c sz rd rn rm (MachineRegs.ofState s)).2.applyToState s).setPC
         (evalCrc32Pure pc c sz rd rn rm (MachineRegs.ofState s)).1 := by
-  change (s.writeReg32 rd (evalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC = _
+  dsimp only [execInstPure]
+  simp only [hcpu, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   simp [evalCrc32Pure, hpc]
 
 private theorem ite_true {α : Sort _} {c : Prop} [inst : Decidable c] (hc : c) (t e : α) :
@@ -1965,42 +2128,15 @@ private theorem advancePC_ofState_sound {OsExt VmExt : Type} {pc : BitVec 64}
 theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {inst : Instr}
     {s : CpuState OsExt VmExt} {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc) (hfpcr : s.fpcr = 0#32)
-    (heval : evalPureInstr? pc inst (MachineRegs.ofState s) = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst (MachineRegs.ofState s) = some (nextPc, rb'))
+    (hcpu : instrSupportedBy s.cpu inst = true := by rfl) :
     execInstPure inst s =
       (((rb'.applyToState s).setDit (execInstPure inst s).dit).setSve (execInstPure inst s).sve).setPC nextPc := by
   cases inst with
-  | sysReg isRead sysreg rt =>
-    dsimp only [evalPureInstr?] at heval
-    split at heval
-    · next hcond =>
-      apply setDit_self_setPC
-      injection heval with hp; injection hp with h1 h2; subst h1 h2
-      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      rcases hcond with ⟨rfl, rfl⟩
-      change (s.writeReg64 rt 4#64).advancePC = _
-      rw [MachineRegs.applyToState_writeReg64, MachineRegs.applyToState_ofState,
-        advancePC_eq_setPC, pc_writeReg64, hpc]
-    · split at heval
-      · next _ hcond =>
-        apply setDit_self_setPC
-        injection heval with hp; injection hp with h1 h2; subst h1 h2
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-        rcases hcond with ⟨rfl, rfl⟩
-        change (s.writeReg64 rt ctrEl0Val).advancePC = _
-        rw [MachineRegs.applyToState_writeReg64, MachineRegs.applyToState_ofState,
-          advancePC_eq_setPC, pc_writeReg64, hpc]
-      · split at heval
-        · next _ _ hcond =>
-          injection heval with hp; injection hp with h1 h2; subst h1 h2
-          simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hcond
-          rcases hcond with ⟨rfl, rfl⟩
-          change (s.setDit ((s.readReg64 rt).getLsbD 24)).advancePC = _
-          exact setDit_advancePC_ofState_sound _ hpc
-        · cases heval
-  | msrDitImm imm4 =>
-    injection heval with hp; injection hp with h1 h2; subst h1 h2
-    change (s.setDit (imm4.getLsbD 0)).advancePC = _
-    exact setDit_advancePC_ofState_sound _ hpc
+  | sysReg _ _ _ =>
+    cases heval
+  | msrDitImm _ =>
+    cases heval
   | simdShlScalar shift rn rd =>
     apply setDit_self_setSve_setPC
     injection heval with hp; injection hp with h1 h2; subst h1 h2
@@ -2076,7 +2212,7 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
   | crc32 c sz rd rn rm =>
     apply setDit_self_setPC
     injection heval with hp; injection hp with h1 h2; subst h1 h2
-    exact evalCrc32Pure_sound c sz rd rn rm hpc
+    exact evalCrc32Pure_sound c sz rd rn rm hpc hcpu
   | b offset =>
     apply setDit_self_setPC
     injection heval with hp; injection hp with h1 h2; subst h1 h2
@@ -2135,9 +2271,14 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
     injection heval with hp; injection hp with h1 h2; subst h1 h2
     exact advancePC_ofState_sound hpc
   | hint imm =>
-    apply setDit_self_setPC
-    injection heval with hp; injection hp with h1 h2; subst h1 h2
-    exact advancePC_ofState_sound hpc
+    dsimp only [evalPureInstr?] at heval
+    split at heval
+    · next hok =>
+      apply setDit_self_setPC
+      injection heval with hp; injection hp with h1 h2; subst h1 h2
+      change (if isPureNopHint imm then s.advancePC else s.setStatus (.Exception "unsupported HINT")) = _
+      rw [hok]; exact advancePC_ofState_sound hpc
+    · cases heval
   | barrier crm op2 =>
     dsimp only [evalPureInstr?] at heval
     split at heval
@@ -2146,16 +2287,18 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
       apply setDit_self_setPC
       injection heval with hp; injection hp with h1 h2; subst h1 h2
       simp only [Bool.or_eq_true, not_or] at hnot
+      have hclrex : (op2 == 2#3) = false := Bool.eq_false_iff.mpr hnot.1.1
       have hdsb : (op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = false :=
-        Bool.eq_false_iff.mpr hnot.1
+        Bool.eq_false_iff.mpr hnot.1.2
       have hisb : (op2 == 6#3) = false := Bool.eq_false_iff.mpr hnot.2
-      change (if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
+      change (if op2 == 2#3 then s.clearExclMon.advancePC
+        else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
           s.dsbIcache.advancePC
         else if op2 == 6#3 then
           s.isbIcache.advancePC
         else
           s.advancePC) = _
-      rw [hdsb, hisb]
+      rw [hclrex, hdsb, hisb]
       exact advancePC_ofState_sound hpc
   | prfm prfop addr =>
     apply setDit_self_setPC
@@ -2192,7 +2335,9 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
   | simdPermute q size rm opcode rn rd => exact setDit_self_setSve_setPC (evalSimdPermutePure?_sound hpc heval)
   | simdThreeDiff q u size rm opcode rn rd => exact setDit_self_setSve_setPC (evalSimdThreeDiffPure?_sound hpc heval)
   | simdTbl q rm len isTbx rn rd => exact setDit_self_setSve_setPC (evalSimdTblPure?_sound hpc heval)
-  | simdPmull q is64 rm rn rd => exact setDit_self_setSve_setPC (evalSimdPmullPure?_sound hpc heval)
+  | simdPmull q is64 rm rn rd =>
+    exact setDit_self_setSve_setPC (evalSimdPmullPure?_sound hpc
+      (by cases is64 with | false => exact Or.inl rfl | true => exact Or.inr hcpu) heval)
   | fpCompare ftype rm op rn opcode2 => exact setDit_self_setPC (evalFpComparePure?_sound hpc hfpcr heval)
   | fpDataProc1 ftype opcode rn rd => exact setDit_self_setSve_setPC (evalFpDataProc1Pure?_sound hpc hfpcr heval)
   | fpDataProc2 ftype rm opcode rn rd => exact setDit_self_setSve_setPC (evalFpDataProc2Pure?_sound hpc hfpcr heval)
@@ -2200,18 +2345,81 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
   | fpCondSelect ftype rm cond rn rd => exact setDit_self_setSve_setPC (evalFpCondSelectPure?_sound hpc heval)
   | fpDataProc3 ftype o1 rm o0 ra rn rd => exact setDit_self_setSve_setPC (evalFpDataProc3Pure?_sound hpc hfpcr heval)
   | fpFixedConv sf ftype rmode opcode scale rn rd => exact setDit_self_setSve_setPC (evalFpFixedConvPure?_sound hpc hfpcr heval)
-  | aes op rd rn => exact setDit_self_setSve_setPC (evalAesPure?_sound hpc heval)
-  | cryptoSha2Reg opcode rn rd => exact setDit_self_setSve_setPC (evalCryptoSha2RegPure?_sound hpc heval)
-  | cryptoSha3Reg opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3RegPure?_sound hpc heval)
-  | cryptoSha512Reg2 rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg2Pure?_sound hpc heval)
-  | cryptoSha512Reg3 opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg3Pure?_sound hpc heval)
-  | cryptoSha3FourReg isBcax rm ra rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3FourRegPure?_sound hpc heval)
-  | cryptoXar rm imm6 rn rd => exact setDit_self_setSve_setPC (evalCryptoXarPure?_sound hpc heval)
+  | aes op rd rn => exact setDit_self_setSve_setPC (evalAesPure?_sound hpc hcpu heval)
+  | cryptoSha2Reg opcode rn rd => exact setDit_self_setSve_setPC (evalCryptoSha2RegPure?_sound hpc hcpu heval)
+  | cryptoSha3Reg opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3RegPure?_sound hpc hcpu heval)
+  | cryptoSha512Reg2 rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg2Pure?_sound hpc hcpu heval)
+  | cryptoSha512Reg3 opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg3Pure?_sound hpc hcpu heval)
+  | cryptoSha3FourReg isBcax rm ra rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3FourRegPure?_sound hpc hcpu heval)
+  | cryptoXar rm imm6 rn rd => exact setDit_self_setSve_setPC (evalCryptoXarPure?_sound hpc hcpu heval)
   | simdFabdScalar is64 rm rn rd => exact setDit_self_setSve_setPC (evalSimdFabdScalarPure?_sound hpc hfpcr heval)
   | simdIntToFpScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdIntToFpScalarPure?_sound hpc hfpcr heval)
   | simdFpToIntScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFpToIntScalarPure?_sound hpc hfpcr heval)
   | simdFmulElem2s idx rm rn rd => exact setDit_self_setSve_setPC (evalSimdFmulElem2sPure?_sound hpc hfpcr heval)
   | simdFaddpScalar is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFaddpScalarPure?_sound hpc hfpcr heval)
   | _ => cases heval
+
+private theorem dit_ite_eval {OsExt VmExt : Type} [VmMeta VmExt] {c : Prop} [Decidable c]
+    {s1 s2 : CpuState OsExt VmExt} {d : Bool}
+    (h1 : s1.dit = d) (h2 : s2.dit = d) : (if c then s1 else s2).dit = d := by
+  split <;> assumption
+
+private theorem dit_ite_bool_eval {OsExt VmExt : Type} [VmMeta VmExt] {c : Bool}
+    {s1 s2 : CpuState OsExt VmExt} {d : Bool}
+    (h1 : s1.dit = d) (h2 : s2.dit = d) : (if c = true then s1 else s2).dit = d := by
+  cases c <;> assumption
+
+private theorem dit_option_eval {OsExt VmExt : Type} [VmMeta VmExt] {α : Type} {o : Option α}
+    {f : α → CpuState OsExt VmExt} {s2 : CpuState OsExt VmExt} {d : Bool}
+    (h1 : ∀ a, (f a).dit = d) (h2 : s2.dit = d) :
+    (match o with | some a => f a | none => s2).dit = d := by
+  cases o with
+  | none => exact h2
+  | some a => exact h1 a
+
+private theorem dit_except_eval {OsExt VmExt : Type} [VmMeta VmExt] {ε α : Type} {e : Except ε α}
+    {f : α → CpuState OsExt VmExt} {s2 : CpuState OsExt VmExt} {d : Bool}
+    (h1 : ∀ a, (f a).dit = d) (h2 : s2.dit = d) :
+    (match e with | .ok a => f a | .error _ => s2).dit = d := by
+  cases e with
+  | error _ => exact h2
+  | ok a => exact h1 a
+
+private theorem applySimdResult_dit_eval {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (rd : VReg) (r : Except String (BitVec 128)) :
+    (applySimdResult s rd r).dit = s.dit := by
+  cases r <;> rfl
+
+private theorem applySimdSatResult_dit_eval {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (rd : VReg) (r : Except String (BitVec 128))
+    (sat : Option (BitVec 32)) :
+    (applySimdSatResult s rd r sat).dit = s.dit := by
+  cases r with
+  | error _ => rfl
+  | ok _ => cases sat <;> rfl
+
+/-- Any instruction accepted by `evalPureInstr?` preserves `PSTATE.DIT` (`(execInstPure inst s).dit = s.dit`),
+    regardless of `s.cpu`. -/
+theorem evalPureInstr?_dit_eq {OsExt VmExt : Type} [VmMeta VmExt]
+    {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (s : CpuState OsExt VmExt) : (execInstPure inst s).dit = s.dit := by
+  cases inst with
+  | _ =>
+    first
+    | (cases heval; done)
+    | (dsimp only [execInstPure, execAddSubImm, execLogicalImm, execMoveWide, execBitfield,
+        execLogicalShift, execAddSubShift, execAddSubExt, execAddSubCarry,
+        execCondCompare, execCondSelect, execDataProc1, execDataProc2, execDataProc3]
+       repeat (first
+        | rfl
+        | exact applySimdResult_dit_eval _ _ _
+        | exact applySimdSatResult_dit_eval _ _ _ _
+        | (with_reducible apply dit_ite_eval)
+        | (with_reducible apply dit_ite_bool_eval)
+        | (with_reducible apply dit_option_eval)
+        | (with_reducible apply dit_except_eval)
+        | (intro _; try rfl)
+        | split))
 
 end AtomSep

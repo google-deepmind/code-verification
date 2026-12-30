@@ -12,6 +12,7 @@ module
 public import ProofLib.Core.V4.Core.IR
 public import ProofLib.Core.V4.Core.CallConv
 public import ProofLib.Core.V4.WP.Refinement
+import ProofLib.Core.V4.WP.Algebra
 
 /-!
 # ProofLib V4 IR, CallConv, & WP Refinement Regression Suite (`ProofLib.Core.Testing.V4.RefinementTests`)
@@ -648,5 +649,100 @@ theorem wpOp_storeExcl_uninit_branch {Prop_ : Type} (A : V4Arch Prop_) (lm : Lea
     rw [L.sepConj_comm, L.emp_sepConj]
     exact L.entails_refl _
   exact L.entails_trans hAddEmp (L.sepConj_mono (L.entails_refl _) hBranches)
+
+/-! ## 5. Monitor-Tracked LL/SC (`Op.loadExcl` / `Op.storeExcl` / `wpOpsM`) Regression Tests -/
+
+/-- Positive LL/SC test: `[.loadExcl w ord addr, .storeExcl w ord (addr + 1) (val + 1)]` starting
+    at `mon = none` arms the monitor (`none → some (ea, w.bytes)`), satisfies `storeExcl`, and
+    clears it (`some (ea, w.bytes) → none`) before entering `k none`. -/
+theorem wpOpsM_loadExcl_storeExcl_succeeds {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w : MemW) (ord : AtomOrd) (addr val : VarId) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (fuel : Nat) (oldBs : List (BitVec 8)) (hLen : oldBs.length = w.bytes) {P : Prop_}
+    (hSucc : A.logic.Entails
+      (A.logic.sepConj P
+        (A.logic.ptsTo (envGet env addr).as64 .full (Val.encodeLE w (envGet env val))))
+      (k none (.bool true :: Val.decodeLE w oldBs :: env)))
+    (hFail : 0 < fuel → A.logic.Entails
+      (A.logic.sepConj P
+        (A.logic.sepConj (A.exclFuel (fuel - 1))
+          (A.logic.ptsTo (envGet env addr).as64 .full oldBs)))
+      (k none (.bool false :: Val.decodeLE w oldBs :: env))) :
+    A.logic.Entails
+      (A.stepLeak lm (.memRead (envGet env addr).as64 w)
+        (A.logic.sepConj (A.logic.ptsTo (envGet env addr).as64 .full oldBs)
+          (A.logic.sepConj (A.exclFuel fuel)
+            (A.stepLeak lm (.memWrite (envGet env addr).as64 w) P))))
+      (wpOpsM A lm envCtx cfg ab onExit none
+        [.loadExcl w ord addr, .storeExcl w ord (addr + 1) (val + 1)] env k) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  simp only [wpOpsM]
+  refine wpOpM_loadExcl_intro A lm envCtx cfg ab onExit none w ord addr env _ .full oldBs hLen ?_
+  have hEnvAddr : envGet (Val.decodeLE w oldBs :: env) (addr + 1) = envGet env addr := rfl
+  have hEnvVal : envGet (Val.decodeLE w oldBs :: env) (val + 1) = envGet env val := rfl
+  have hRearr : L.Entails
+      (L.sepConj
+        (L.sepConj (A.exclFuel fuel)
+          (A.stepLeak lm (.memWrite (envGet env addr).as64 w) P))
+        (L.ptsTo (envGet env addr).as64 .full oldBs))
+      (L.sepConj (A.exclFuel fuel)
+        (A.stepLeak lm (.memWrite (envGet env addr).as64 w)
+          (L.sepConj (L.ptsTo (envGet env addr).as64 .full oldBs) P))) := by
+    rw [L.sepConj_assoc]
+    refine IpmLogic.sepConj_mono_right _ ?_
+    rw [L.sepConj_comm]
+    exact A.stepLeak_frame lm _ _ _
+  refine L.entails_trans hRearr ?_
+  have hStore := wpOpM_storeExcl_intro_init A lm envCtx cfg ab onExit w ord (addr + 1) (val + 1)
+    (Val.decodeLE w oldBs :: env) k fuel oldBs hLen (P := P)
+  rw [hEnvAddr, hEnvVal] at hStore
+  exact hStore hSucc hFail
+
+/-- Negative LL/SC test 1: an unpaired `Op.storeExcl` at `mon = none` (without a preceding
+    `Op.loadExcl`) requires `False`. -/
+theorem wpOpsM_unpaired_storeExcl_false {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w : MemW) (ord : AtomOrd) (addr val : VarId) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_) :
+    A.logic.Entails
+      (wpOpsM A lm envCtx cfg ab onExit none [.storeExcl w ord addr val] env k)
+      (A.logic.pure False) := by
+  simp only [wpOpsM, wpOpM]
+  exact A.logic.pure_sepConj_elim_left fun h => by cases h
+
+/-- Negative LL/SC test 2: an intervening `Op.call` clears the monitor armed by `Op.loadExcl`,
+    so `[.loadExcl ..., .call ..., .storeExcl ...]` requires `False` for any returning callee. -/
+theorem wpOpsM_loadExcl_call_storeExcl_false {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w w' : MemW) (ord ord' : AtomOrd) (addr addr' val' : VarId)
+    (sym : SymId) (cc : CallConvId) (args : List VarId)
+    (env : List Val) (k : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (hReturning : ∀ (spec : V4CallSpec Prop_) (argVals : List Val),
+      A.hasCall envCtx sym cc spec →
+      ∃ retVals : List Val, A.logic.Entails (spec.pre argVals) (spec.post argVals retVals)) :
+    A.logic.Entails
+      (wpOpsM A lm envCtx cfg ab onExit none
+        [.loadExcl w ord addr, .call sym cc args, .storeExcl w' ord' addr' val'] env k)
+      (A.stepLeak lm (.memRead (envGet env addr).as64 w) (A.logic.pure False)) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  simp only [wpOpsM, wpOpM, wpOp]
+  refine A.stepLeak_mono lm _ ?_
+  refine L.sepExistsT_elim fun dq => L.sepExistsT_elim fun bs => ?_
+  refine L.entails_trans (IpmLogic.sepConj_elim_right _ _) ?_
+  refine L.entails_trans (IpmLogic.sepImp_mp_symm _ _) ?_
+  refine L.sepExistsT_elim fun spec => ?_
+  refine L.pure_sepConj_elim_left fun hCall => ?_
+  obtain ⟨retVals, hRet⟩ :=
+    hReturning spec (envGetList (Val.decodeLE w bs :: env) args) hCall
+  refine L.entails_trans
+    (L.sepConj_mono hRet (L.sepForallT_elim _ retVals)) ?_
+  refine L.entails_trans (IpmLogic.sepImp_mp_symm _ _) ?_
+  exact L.pure_sepConj_elim_left fun h => by cases h
 
 end ProofLib.Core.Testing.V4.RefinementTests

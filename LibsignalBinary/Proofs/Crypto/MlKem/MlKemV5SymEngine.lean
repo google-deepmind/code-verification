@@ -52,7 +52,8 @@ public section
 open Arm64 (VReg)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp Entails MachineRegs emp ptsTo ptsToUninit)
-open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
+open ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
+open ProofLib.V4 hiding IdxTree
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane8 pack16x8)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (simdSshl8h simdSshr8h)
 open LibsignalBinary.Proofs.Crypto.MlKem.SimdEval (
@@ -75,6 +76,365 @@ open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim (
 
 theorem nat_beq_false {a b : Nat} (h : a ≠ b) : Nat.beq a b = false :=
   match hb : Nat.beq a b with | false => rfl | true => absurd (Nat.beq_eq.mp hb) h
+
+/-! ### 1a0. Kernel-Fast `IdxTree`, `NatTrie`, and Shift-Free `FastEnv` -/
+
+/-- Chunk `xs` 8 elements at a time into balanced depth-3 `IdxTree` leaves (depth `⌈N/8⌉`, Meta-`decide` friendly). -/
+@[expose] def chunk8Idx {α : Type} : List α → List (Nat × IdxTree α)
+  | a :: b :: c :: d :: e :: f :: g :: h :: rest =>
+      (8, .node 4 (.node 2 (.node 1 (.leaf a) (.leaf b)) (.node 1 (.leaf c) (.leaf d)))
+                  (.node 2 (.node 1 (.leaf e) (.leaf f)) (.node 1 (.leaf g) (.leaf h)))) :: chunk8Idx rest
+  | a :: b :: c :: d :: rest =>
+      (4, .node 2 (.node 1 (.leaf a) (.leaf b)) (.node 1 (.leaf c) (.leaf d))) :: chunk8Idx rest
+  | a :: b :: rest => (2, .node 1 (.leaf a) (.leaf b)) :: chunk8Idx rest
+  | [a] => [(1, .leaf a)]
+  | [] => []
+
+/-- Merge adjacent `(size, IdxTree)` chunks pairwise. -/
+@[expose] def mergePairsIdx {α : Type} : List (Nat × IdxTree α) → List (Nat × IdxTree α)
+  | (s1, t1) :: (s2, t2) :: rest => (Nat.add s1 s2, .node s1 t1 t2) :: mergePairsIdx rest
+  | xs => xs
+
+/-- Repeatedly pair-merge chunks into a single balanced `IdxTree`. -/
+@[expose] def mergeAllIdx {α : Type} : Nat → List (Nat × IdxTree α) → IdxTree α
+  | _, [] => .empty
+  | _, [(_, t)] => t
+  | 0, (_, t) :: _ => t
+  | fuel + 1, xs => mergeAllIdx fuel (mergePairsIdx xs)
+
+/-- Build a balanced `IdxTree` over `xs` via 8-strided bottom-up merging (O(B) build, O(log B) lookup, low Meta WHNF depth). -/
+@[expose] def idxTreeOfList {α : Type} (xs : List α) : IdxTree α :=
+  let cs := chunk8Idx xs
+  mergeAllIdx cs.length cs
+
+private theorem nat_sub_eq' (a b : Nat) : Nat.sub a b = a - b := rfl
+private theorem nat_add_eq' (a b : Nat) : Nat.add a b = a + b := rfl
+private theorem nat_shr1_eq (a : Nat) : Nat.shiftRight a 1 = a / 2 := Nat.shiftRight_one a
+private theorem nat_shl1_eq (a : Nat) : Nat.shiftLeft a 1 = 2 * a := by
+  change a <<< 1 = 2 * a; rw [Nat.shiftLeft_eq]; omega
+private theorem nat_land1_eq (a : Nat) : Nat.land a 1 = a % 2 := by
+  change a &&& 1 = a % 2; exact Nat.and_one_is_mod a
+
+private def IdxChunksOk {α : Type} : List (Nat × IdxTree α) → List α → Prop
+  | [], xs => xs = []
+  | (sz, t) :: rest, xs =>
+      sz ≤ xs.length ∧ (∀ i, t.get? i = (xs.take sz)[i]?) ∧ IdxChunksOk rest (xs.drop sz)
+
+private theorem idxNode_get?_take {α : Type} {s1 s2 : Nat} {t1 t2 : IdxTree α} {xs : List α}
+    (_hs1 : s1 ≤ xs.length) (_hs2 : s2 ≤ (xs.drop s1).length)
+    (h1 : ∀ i, t1.get? i = (xs.take s1)[i]?)
+    (h2 : ∀ i, t2.get? i = ((xs.drop s1).take s2)[i]?) (i : Nat) :
+    (IdxTree.node s1 t1 t2).get? i = (xs.take (Nat.add s1 s2))[i]? := by
+  dsimp only [ProofLib.Arm64.V4.IdxTree.get?] at h1 h2 ⊢
+  simp only [ProofLib.V4.IdxTree.get?, nat_add_eq']
+  cases hlt : Nat.blt i s1 with
+  | true =>
+      have hi : i < s1 := Nat.lt_of_succ_le (Nat.le_of_ble_eq_true hlt)
+      rw [h1 i, List.getElem?_take_of_lt hi, List.getElem?_take_of_lt (by omega : i < s1 + s2)]
+  | false =>
+      have hge : s1 ≤ i := by
+        have hnot : ¬ (i < s1) := fun h => by
+          have hb : Nat.blt i s1 = true := Nat.ble_eq.mpr h; rw [hb] at hlt; cases hlt
+        omega
+      rw [h2 (Nat.sub i s1), nat_sub_eq']
+      by_cases hi2 : i < s1 + s2
+      · dsimp only; rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop, List.getElem?_take_of_lt hi2]
+        congr 1; omega
+      · dsimp only; rw [List.getElem?_eq_none (by simp [List.length_take]; omega),
+          List.getElem?_eq_none (by simp [List.length_take]; omega)]
+
+private theorem chunk8Idx_ok {α : Type} : ∀ xs : List α, IdxChunksOk (chunk8Idx xs) xs
+  | [] => rfl
+  | [a] => ⟨by simp, fun i => by cases i <;> rfl, rfl⟩
+  | [a, b] => ⟨by simp, fun i => by rcases i with _ | _ | i <;> rfl, rfl⟩
+  | [a, b, c] => ⟨by simp, fun i => by rcases i with _ | _ | i <;> rfl,
+      ⟨by simp, fun i => by cases i <;> rfl, rfl⟩⟩
+  | a :: b :: c :: d :: [] => ⟨by simp, fun i => by rcases i with _ | _ | _ | _ | i <;> rfl, rfl⟩
+  | a :: b :: c :: d :: [e] => ⟨by simp, fun i => by rcases i with _ | _ | _ | _ | i <;> rfl,
+      ⟨by simp, fun i => by cases i <;> rfl, rfl⟩⟩
+  | a :: b :: c :: d :: [e, f] => ⟨by simp, fun i => by rcases i with _ | _ | _ | _ | i <;> rfl,
+      ⟨by simp, fun i => by rcases i with _ | _ | i <;> rfl, rfl⟩⟩
+  | a :: b :: c :: d :: [e, f, g] => ⟨by simp, fun i => by rcases i with _ | _ | _ | _ | i <;> rfl,
+      ⟨by simp, fun i => by rcases i with _ | _ | i <;> rfl,
+       ⟨by simp, fun i => by cases i <;> rfl, rfl⟩⟩⟩
+  | a :: b :: c :: d :: e :: f :: g :: h :: rest =>
+      ⟨by simp, fun i => by rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i <;> rfl, chunk8Idx_ok rest⟩
+
+private theorem mergePairsIdx_ok {α : Type} :
+    ∀ (cs : List (Nat × IdxTree α)) (xs : List α),
+      IdxChunksOk cs xs → IdxChunksOk (mergePairsIdx cs) xs
+  | [], _, h => h
+  | [_], _, h => h
+  | (s1, t1) :: (s2, t2) :: rest, xs, ⟨hs1, ht1, hs2, ht2, hrest⟩ => by
+      refine ⟨by rw [nat_add_eq']; simp [List.length_drop] at hs2; omega,
+        idxNode_get?_take hs1 hs2 ht1 ht2, ?_⟩
+      rw [nat_add_eq', ← List.drop_drop]
+      exact mergePairsIdx_ok rest (xs.drop s1 |>.drop s2) hrest
+
+private theorem mergePairsIdx_length_lt {α : Type} :
+    ∀ cs : List (Nat × IdxTree α), 2 ≤ cs.length → (mergePairsIdx cs).length < cs.length
+  | _ :: _ :: [], _ => by simp [mergePairsIdx]
+  | _ :: _ :: [_], _ => by simp [mergePairsIdx]
+  | _ :: _ :: c :: d :: rest, _ => by
+      have ih := mergePairsIdx_length_lt (c :: d :: rest) (by simp)
+      simp only [mergePairsIdx, List.length_cons] at ih ⊢; omega
+
+private theorem mergeAllIdx_ok {α : Type} :
+    ∀ (fuel : Nat) (cs : List (Nat × IdxTree α)) (xs : List α),
+      cs.length ≤ fuel → IdxChunksOk cs xs → ∀ i, (mergeAllIdx fuel cs).get? i = xs[i]?
+  | fuel, [], xs, _, hOk, i => by subst hOk; cases fuel <;> rfl
+  | fuel, [(sz, t)], xs, _, ⟨hsz, ht, hnil⟩, i => by
+      have hlen : xs.length = sz := by
+        have := congrArg List.length hnil; simp [List.length_drop] at this; omega
+      have hti := ht i; rw [← hlen, List.take_length] at hti
+      cases fuel <;> exact hti
+  | 0, _ :: _ :: _, _, hf, _, _ => by simp at hf
+  | fuel + 1, a :: b :: rest, xs, hf, hOk, i => by
+      have hlt := mergePairsIdx_length_lt (a :: b :: rest) (by simp)
+      exact mergeAllIdx_ok fuel (mergePairsIdx (a :: b :: rest)) xs (by omega)
+        (mergePairsIdx_ok (a :: b :: rest) xs hOk) i
+
+theorem get?_idxTreeOfList {α : Type} (xs : List α) (i : Nat) :
+    (idxTreeOfList xs).get? i = xs[i]? :=
+  mergeAllIdx_ok (chunk8Idx xs).length (chunk8Idx xs) xs (Nat.le_refl _) (chunk8Idx_ok xs) i
+
+/-- Kernel-fast bijective-base-2 trie keyed by `Nat` (native `Nat.beq`/`Nat.sub`/`Nat.land`/`Nat.shiftRight` only). -/
+inductive NatTrie (α : Type) where
+  | empty
+  | node (val : Option α) (lo hi : NatTrie α)
+
+namespace NatTrie
+
+@[expose] def get? {α : Type} : NatTrie α → Nat → Option α
+  | .empty, _ => none
+  | .node v lo hi, k =>
+      match Nat.beq k 0 with
+      | true => v
+      | false =>
+          let k' := Nat.sub k 1
+          match Nat.beq (Nat.land k' 1) 0 with
+          | true => lo.get? (Nat.shiftRight k' 1)
+          | false => hi.get? (Nat.shiftRight k' 1)
+
+@[expose] def setAux {α : Type} : Nat → NatTrie α → Nat → Option α → NatTrie α
+  | 0, t, _, _ => t
+  | fuel + 1, t, k, v =>
+      match Nat.beq k 0 with
+      | true =>
+          match t with
+          | .empty => match v with | none => .empty | some x => .node (some x) .empty .empty
+          | .node _ lo hi => .node v lo hi
+      | false =>
+          let k' := Nat.sub k 1
+          let next := Nat.shiftRight k' 1
+          match t with
+          | .empty =>
+              match v with
+              | none => .empty
+              | some _ =>
+                  match Nat.beq (Nat.land k' 1) 0 with
+                  | true => .node none (setAux fuel .empty next v) .empty
+                  | false => .node none .empty (setAux fuel .empty next v)
+          | .node cur lo hi =>
+              match Nat.beq (Nat.land k' 1) 0 with
+              | true => .node cur (setAux fuel lo next v) hi
+              | false => .node cur lo (setAux fuel hi next v)
+
+/-- Unconditional O(log k) trie update (terminates at `k == 0`, so runs `⌊log2(k+1)⌋ + 1` steps). -/
+@[expose] def set {α : Type} (t : NatTrie α) (k : Nat) (v : Option α) : NatTrie α :=
+  setAux (Nat.add k 1) t k v
+
+@[expose] def filterKeyAux {α : Type} (pred : Nat → Bool) (step base : Nat) : NatTrie α → NatTrie α
+  | .empty => .empty
+  | .node v lo hi =>
+      let v' := match v with | some x => if pred base then some x else none | none => none
+      let step2 := Nat.shiftLeft step 1
+      let lo' := filterKeyAux pred step2 (Nat.add base step) lo
+      let hi' := filterKeyAux pred step2 (Nat.add base step2) hi
+      match v', lo', hi' with
+      | none, .empty, .empty => .empty
+      | _, _, _ => .node v' lo' hi'
+
+@[expose] def filterKey {α : Type} (pred : Nat → Bool) (t : NatTrie α) : NatTrie α :=
+  filterKeyAux pred 1 0 t
+
+private theorem get?_node_eq {α : Type} (cur : Option α) (lo hi : NatTrie α) (p : Nat) :
+    (NatTrie.node cur lo hi).get? p =
+      if p = 0 then cur
+      else if (p - 1) % 2 = 0 then lo.get? ((p - 1) / 2)
+      else hi.get? ((p - 1) / 2) := by
+  simp only [get?, nat_sub_eq', nat_land1_eq, nat_shr1_eq]
+  by_cases hp0 : p = 0
+  · subst hp0; simp
+  · simp only [nat_beq_false hp0, hp0, ↓reduceIte]
+    by_cases hm : (p - 1) % 2 = 0
+    · simp [hm]
+    · simp [nat_beq_false hm, hm]
+
+private theorem get?_setAux {α : Type} :
+    ∀ (fuel : Nat) (t : NatTrie α) (k p : Nat) (v : Option α), k < fuel →
+      (setAux fuel t k v).get? p = if p = k then v else t.get? p
+  | 0, _, _, _, _, hk => by omega
+  | fuel + 1, t, k, p, v, hk => by
+      simp only [setAux]
+      by_cases hk0 : k = 0
+      · subst hk0; dsimp only [Nat.beq]
+        cases t with
+        | empty =>
+            cases v with
+            | none => by_cases hp0 : p = 0 <;> simp [get?, hp0]
+            | some x => rw [get?_node_eq]; split_ifs <;> rfl
+        | node cur lo hi => rw [get?_node_eq, get?_node_eq]; by_cases hp0 : p = 0 <;> simp [hp0]
+      · simp only [nat_beq_false hk0, nat_sub_eq', nat_land1_eq, nat_shr1_eq]
+        have hNextLt : (k - 1) / 2 < fuel := by omega
+        have hstep : ∀ (cur : Option α) (lo hi : NatTrie α),
+            (match Nat.beq ((k - 1) % 2) 0 with
+             | true => NatTrie.node cur (setAux fuel lo ((k - 1) / 2) v) hi
+             | false => NatTrie.node cur lo (setAux fuel hi ((k - 1) / 2) v)).get? p =
+            if p = k then v else (NatTrie.node cur lo hi).get? p := fun cur lo hi => by
+          by_cases hmk : (k - 1) % 2 = 0
+          · simp only [hmk, Nat.beq_refl, get?_node_eq, get?_setAux fuel lo _ _ _ hNextLt]
+            split_ifs <;> first | rfl | omega
+          · simp only [nat_beq_false hmk, get?_node_eq, get?_setAux fuel hi _ _ _ hNextLt]
+            split_ifs <;> first | rfl | omega
+        cases t with
+        | empty =>
+            cases v with
+            | none => by_cases hpk : p = k <;> simp [get?, hpk]
+            | some x =>
+                have h := hstep none .empty .empty
+                rw [show (NatTrie.node none (.empty : NatTrie α) .empty).get? p = none by
+                  rw [get?_node_eq]; split_ifs <;> rfl] at h
+                exact h
+        | node cur lo hi => exact hstep cur lo hi
+
+theorem get?_set {α : Type} (t : NatTrie α) (k p : Nat) (v : Option α) :
+    (t.set k v).get? p = if p = k then v else t.get? p :=
+  get?_setAux (Nat.add k 1) t k p v (Nat.lt_succ_self k)
+
+private theorem get?_filterKeyAux {α : Type} (pred : Nat → Bool) :
+    ∀ (step base : Nat) (t : NatTrie α) (k : Nat),
+      (filterKeyAux pred step base t).get? k = if pred (base + step * k) then t.get? k else none
+  | _, _, .empty, _ => by simp [filterKeyAux, get?]
+  | step, base, .node v lo hi, k => by
+      simp only [filterKeyAux]
+      set v' := match v with | some x => if pred base then some x else none | none => none
+      set lo' := filterKeyAux pred (Nat.shiftLeft step 1) (Nat.add base step) lo
+      set hi' := filterKeyAux pred (Nat.shiftLeft step 1) (Nat.add base (Nat.shiftLeft step 1)) hi
+      have hCollapse : (match v', lo', hi' with | none, .empty, .empty => (.empty : NatTrie α) | _, _, _ => NatTrie.node v' lo' hi').get? k =
+          (NatTrie.node v' lo' hi').get? k := by
+        cases v' <;> cases lo' <;> cases hi' <;> first | rfl | (rw [get?_node_eq]; split_ifs <;> rfl)
+      refine hCollapse.trans ?_
+      rw [get?_node_eq, get?_node_eq]
+      by_cases hk0 : k = 0
+      · subst hk0; simp only [↓reduceIte, Nat.mul_zero, Nat.add_zero, v']
+        cases v <;> cases pred base <;> rfl
+      · simp only [hk0, ↓reduceIte]
+        by_cases hm : (k - 1) % 2 = 0
+        · simp only [hm, ↓reduceIte, lo', get?_filterKeyAux, nat_add_eq', nat_shl1_eq]
+          have hKey : base + step + 2 * step * ((k - 1) / 2) = base + step * k := by
+            have hkEq : k = 2 * ((k - 1) / 2) + 1 := by omega
+            calc base + step + 2 * step * ((k - 1) / 2)
+                = base + step * (2 * ((k - 1) / 2) + 1) := by rw [Nat.mul_add, Nat.mul_one, Nat.mul_assoc 2, Nat.mul_left_comm]; omega
+              _ = base + step * k := by rw [← hkEq]
+          rw [hKey]
+        · simp only [hm, ↓reduceIte, hi', get?_filterKeyAux, nat_add_eq', nat_shl1_eq]
+          have hKey : base + 2 * step + 2 * step * ((k - 1) / 2) = base + step * k := by
+            have hkEq : k = 2 * ((k - 1) / 2) + 2 := by omega
+            calc base + 2 * step + 2 * step * ((k - 1) / 2)
+                = base + step * (2 * ((k - 1) / 2) + 2) := by rw [Nat.mul_add, Nat.mul_assoc 2, Nat.mul_left_comm, Nat.mul_comm step 2]; omega
+              _ = base + step * k := by rw [← hkEq]
+          rw [hKey]
+
+theorem get?_filterKey {α : Type} (pred : Nat → Bool) (t : NatTrie α) (k : Nat) :
+    (t.filterKey pred).get? k = if pred k then t.get? k else none := by
+  simpa [filterKey] using get?_filterKeyAux pred 1 0 t k
+
+end NatTrie
+
+/-- Shift-free O(log E) block variable environment backed by `NatTrie`. -/
+structure FastEnv (α : Type) where
+  depth : Nat
+  trie : NatTrie α
+
+namespace FastEnv
+
+@[expose] def empty {α : Type} : FastEnv α := ⟨0, .empty⟩
+
+@[expose] def push {α : Type} (e : FastEnv α) (v : α) : FastEnv α :=
+  ⟨Nat.add e.depth 1, e.trie.set e.depth (some v)⟩
+
+@[expose] def pushList {α : Type} (e : FastEnv α) : List α → FastEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+@[expose] def ofArgs {α : Type} (args : List α) : FastEnv α :=
+  pushList empty args
+
+@[expose] def get? {α : Type} (e : FastEnv α) (i : Nat) : Option α :=
+  match Nat.blt i e.depth with
+  | true => e.trie.get? (Nat.sub (Nat.sub e.depth 1) i)
+  | false => none
+
+@[expose] def getD {α : Type} (e : FastEnv α) (i : Nat) (dflt : α) : α :=
+  match e.get? i with | some v => v | none => dflt
+
+def Equiv {α : Type} (e : FastEnv α) (senv : List α) : Prop :=
+  e.depth = senv.length ∧ ∀ i, e.get? i = senv[i]?
+
+theorem equiv_empty {α : Type} : Equiv (empty : FastEnv α) [] :=
+  ⟨rfl, fun i => by simp [empty, get?, Nat.blt, Nat.ble]⟩
+
+theorem equiv_push {α : Type} {e : FastEnv α} {senv : List α} (h : Equiv e senv) (v : α) :
+    Equiv (e.push v) (v :: senv) := by
+  rcases h with ⟨hd, hg⟩
+  refine ⟨by simp [push, hd], fun i => ?_⟩
+  cases i with
+  | zero =>
+      simp only [get?, push]
+      have hlt : Nat.blt 0 (Nat.add e.depth 1) = true := Nat.ble_eq.mpr (Nat.succ_le_succ (Nat.zero_le _))
+      rw [hlt]
+      have hsub : Nat.sub (Nat.sub (Nat.add e.depth 1) 1) 0 = e.depth := by rw [nat_sub_eq', nat_sub_eq', nat_add_eq']; omega
+      rw [hsub, NatTrie.get?_set]; simp
+  | succ j =>
+      simp only [get?, push]
+      by_cases hlt : j < e.depth
+      · have hlt1 : Nat.blt (j + 1) (Nat.add e.depth 1) = true := Nat.ble_eq.mpr (Nat.succ_le_succ hlt)
+        rw [hlt1]
+        have hsub : Nat.sub (Nat.sub (Nat.add e.depth 1) 1) (j + 1) = Nat.sub (Nat.sub e.depth 1) j := by
+          rw [nat_sub_eq', nat_sub_eq', nat_sub_eq', nat_sub_eq', nat_add_eq']; omega
+        rw [hsub, NatTrie.get?_set]
+        have hne : Nat.sub (Nat.sub e.depth 1) j ≠ e.depth := by rw [nat_sub_eq', nat_sub_eq']; omega
+        simp only [hne, ↓reduceIte]
+        have hj := hg j; simp only [get?, show Nat.blt j e.depth = true from Nat.ble_eq.mpr hlt] at hj
+        exact hj
+      · have hge1 : Nat.blt (j + 1) (Nat.add e.depth 1) = false := by
+          cases hb : Nat.blt (j + 1) (Nat.add e.depth 1) with
+          | false => rfl
+          | true => have := Nat.lt_of_succ_le (Nat.le_of_ble_eq_true hb); rw [nat_add_eq'] at this; omega
+        rw [hge1]; exact (List.getElem?_eq_none (by simp [← hd]; omega)).symm
+
+theorem equiv_pushList {α : Type} :
+    ∀ {e : FastEnv α} {senv : List α} (vs : List α), Equiv e senv → Equiv (e.pushList vs) (vs.reverse ++ senv)
+  | _, _, [], h => by simpa [pushList] using h
+  | e, senv, v :: vs, h => by
+      simpa [pushList, List.reverse_cons, List.append_assoc] using equiv_pushList vs (equiv_push h v)
+
+theorem equiv_ofArgs {α : Type} (args : List α) : Equiv (ofArgs args) args.reverse := by
+  simpa [ofArgs] using equiv_pushList args equiv_empty
+
+theorem equiv_getD {α : Type} {e : FastEnv α} {senv : List α} (h : Equiv e senv) (i : Nat) (dflt : α) :
+    e.getD i dflt = senv.getD i dflt := by
+  simp only [getD, h.2 i, List.getD_eq_getElem?_getD]; cases senv[i]? <;> rfl
+
+end FastEnv
+
+@[expose] def memWBeq : MemW → MemW → Bool
+  | .w8, .w8 | .w16, .w16 | .w32, .w32 | .w64, .w64 | .w128, .w128 => true
+  | _, _ => false
+
+theorem memWBeq_eq_beq (a b : MemW) : memWBeq a b = (a == b) := by
+  cases a <;> cases b <;> rfl
 
 theorem disjointRange_iff (a la b lb : Nat) :
     disjointRange a la b lb = true ↔ a + la ≤ b ∨ b + lb ≤ a := by
@@ -1701,8 +2061,8 @@ theorem allocaSliceLookup_matches {rawIdx : Nat} {regions : List (Nat × Nat × 
   | .bin .and .w64 =>
       match sargs with
       | [.ptr i off, .val (.int .w64 k)] | [.val (.int .w64 k), .ptr i off] =>
-          if k == 0xfffffffffffff000#64 then some (.ptrPage i off)
-          else if k == 0x0000000000000fff#64 then some (.ptrPageOff i off)
+          if Nat.beq k.toNat 0xfffffffffffff000 then some (.ptrPage i off)
+          else if Nat.beq k.toNat 0x0000000000000fff then some (.ptrPageOff i off)
           else stepExtPureFallback ecfg.allowAny p sargs
       | _ => stepExtPureFallback ecfg.allowAny p sargs
   | .bin .or .w64 =>
@@ -2087,18 +2447,18 @@ private theorem stepExtPure_sound
       · -- and w64
         dsimp only [stepExtPure] at hStep; split at hStep
         · split at hStep
-          · rename_i _ _ _ hk; simp only [beq_iff_eq] at hk; subst hk; cases hStep
+          · rename_i _ _ _ hk; have hk' : _ = 0xfffffffffffff000#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hk); subst hk'; cases hStep
             rcases hArgs with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩; subst h1 h2; rfl
           · split at hStep
-            · rename_i _ _ _ _ hk; simp only [beq_iff_eq] at hk; subst hk; cases hStep
+            · rename_i _ _ _ _ hk; have hk' : _ = 0x0000000000000fff#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hk); subst hk'; cases hStep
               rcases hArgs with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩; subst h1 h2; rfl
             · exact stepExtPureFallback_sound hArgs hStep
         · split at hStep
-          · rename_i _ _ _ hk; simp only [beq_iff_eq] at hk; subst hk; cases hStep
+          · rename_i _ _ _ hk; have hk' : _ = 0xfffffffffffff000#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hk); subst hk'; cases hStep
             rcases hArgs with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩; subst h1 h2
             simp [evalCorePureOp, evalBinOp, argAt, Val.asInt, ExtVal.Matches, BitVec.and_comm]
           · split at hStep
-            · rename_i _ _ _ _ hk; simp only [beq_iff_eq] at hk; subst hk; cases hStep
+            · rename_i _ _ _ _ hk; have hk' : _ = 0x0000000000000fff#64 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hk); subst hk'; cases hStep
               rcases hArgs with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩; subst h1 h2
               simp [evalCorePureOp, evalBinOp, argAt, Val.asInt, ExtVal.Matches, BitVec.and_comm]
             · exact stepExtPureFallback_sound hArgs hStep

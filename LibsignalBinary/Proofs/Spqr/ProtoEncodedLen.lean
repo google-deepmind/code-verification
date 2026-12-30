@@ -19,8 +19,10 @@ public import LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base -- proof-setup: 
 import GeneratedLean.SpqrAtoms
 import GeneratedLean.VDec.SpqrV5V1StateEncLenDecomp
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoEncodedLen
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 export LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf (

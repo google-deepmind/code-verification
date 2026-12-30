@@ -18,9 +18,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.InitDummy
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitLibcTail
 import VerifiedLibraries.MuslRust.Proofs.V4.InitLibcV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 set_option autoImplicit false
 
@@ -37,7 +36,7 @@ public section
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process InitLibcInternal
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5
 open VerifiedLibraries.MuslRust.V4
 
 private abbrev initLibcCalleeCtx (pl : LinkPlacement) : SepProp :=
@@ -68,10 +67,6 @@ private theorem bv_page_lo12_add (x : BitVec 64) :
   have h := AtomSep.Pure.pageOf_add_lo12Of x
   simpa [Arm64.Obj.pageOf, Arm64.Obj.lo12Of] using h
 
-private theorem bv_add_one_add_neg_one (p : BitVec 64) :
-    (p + 1#64) + 0xffffffffffffffff#64 = p := by
-  bv_omega
-
 private theorem bv_ab0_eq_sp_add_0x60 (sp : BitVec 64) :
     sp + ProofLib.V4.L1.intToBv64 (-304) = (sp - 0x190#64) + 0x60#64 := by
   dsimp only [ProofLib.V4.L1.intToBv64]; bv_omega
@@ -97,18 +92,6 @@ private theorem initLibcSavedSlots_eq_sub (rb0 : MachineRegs) :
     dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
   rw [hs4, hs3, hs2, hs1, hs0]
 
-private theorem zext8_32_beq_zero_ne_true {b : BitVec 8} (hb : b ≠ 0#8) :
-    (b.zeroExtend 32 == 0#32) = false := by
-  cases h : (b.zeroExtend 32 == 0#32) with
-  | false => rfl
-  | true =>
-      exfalso; apply hb
-      have h32 : b.zeroExtend 32 = 0#32 := beq_iff_eq.mp h
-      apply BitVec.eq_of_toNat_eq
-      have hnat := congrArg BitVec.toNat h32
-      simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hnat ⊢
-      have hlt : b.toNat < 256 := b.isLt; omega
-
 private theorem not_lt_auxCnt_of_ult_0x25 {tag : BitVec 64}
     (h : (0x25#64).ult tag = true) : ¬ tag.toNat < Pure.auxCnt := by
   simp only [BitVec.ult] at h
@@ -132,35 +115,74 @@ private theorem auxv_next_addr (base : BitVec 64) (k : Nat) :
   change BitVec.ofNat 64 (16 * k) + BitVec.ofNat 64 16 = BitVec.ofNat 64 (16 * (k + 1))
   rw [← BitVec.ofNat_add, Nat.mul_succ]
 
-private theorem auxv_val_addr (base : BitVec 64) (k : Nat) :
-    (base + BitVec.ofNat 64 (16 * k)) + 8#64 = base + BitVec.ofNat 64 (16 * k + 8) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
-private theorem wpOps_load_u64_cell {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+private theorem wpOps_load_aux_slot {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {addr : BitVec 64} {dq : Dfrac} {v : BitVec 64} {R : SepProp}
-    (hAddr : (envGet env addrVar).as64 = addr)
-    (hCont : (ptsToU64 addr dq v ∗ R) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
-    (ptsToU64 addr dq v ∗ R) ⊢
+    {base : BitVec 64} {tbl : List (BitVec 64)} {idx : Nat} {F : SepProp}
+    (hIdx : idx < tbl.length)
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 (8 * idx))
+    (hCont : (ptsTo base .full (tbl.flatMap leBytes64) ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 (tbl[idx]'hIdx) :: env) k) :
+    (ptsTo base .full (tbl.flatMap leBytes64) ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
-  refine wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr (AtomSep.Pure.leBytes64_length v) ?_
-  rw [val_decodeLE_w64]
+  refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) (off := 8 * idx)
+    hAddr (by rw [flatMap_leBytes64_length]; dsimp only [MemW.bytes]; omega) ?_
+  change _ ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+    (Val.decodeLE .w64 (AtomSep.Pure.readSlice (tbl.flatMap leBytes64) (8 * idx) 8) :: env) k
+  rw [readSlice_flatMap_leBytes64 tbl idx hIdx]
+  have hDec : Val.decodeLE .w64 (leBytes64 (tbl[idx]'hIdx)) = .int .w64 (tbl[idx]'hIdx) :=
+    Val.decodeLE_encodeLE .w64 (v := .int .w64 (tbl[idx]'hIdx)) rfl
+  rw [hDec]
   exact hCont
 
-private theorem wpOps_load_u8_cell {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+private theorem wpOps_store_slice_u64 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
-    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {addr : BitVec 64} {dq : Dfrac} {b : BitVec 8} {R : SepProp}
-    (hAddr : (envGet env addrVar).as64 = addr)
-    (hCont : (ptsTo addr dq [b] ∗ R) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w8 b :: env) k) :
-    (ptsTo addr dq [b] ∗ R) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
-  refine wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr rfl ?_
-  rw [val_decodeLE_w8]
-  exact hCont
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {bs : List (BitVec 8)} {off : Nat} {v : BitVec 64} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hVal : envGet env valVar = .int .w64 v)
+    (hBound : off + 8 ≤ bs.length)
+    (hCont : (ptsTo base .full (AtomSep.Pure.writeSlice bs off (leBytes64 v)) ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    (ptsTo base .full bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w64 addrVar valVar :: rest) env k := by
+  have hFocus := AtomSep.ptsTo_focus_rw (base := base) (addr := base + BitVec.ofNat 64 off)
+    (fullBs := bs) (off := off) (len := 8) rfl hBound
+  refine Entails.trans (sepConj_mono_left F hFocus) ?_
+  rw [sepConj_assoc]
+  have hLen : (AtomSep.Pure.readSlice bs off 8).length = MemW.w64.bytes := by
+    unfold AtomSep.Pure.readSlice
+    simp only [List.length_take, List.length_drop, MemW.bytes]; omega
+  refine ProofLib.V4.Tactics.wpOps_store_full_erased (A := arm64V4Arch) hAddr hLen ?_
+  rw [hVal]
+  change (ptsTo (base + BitVec.ofNat 64 off) .full (leBytes64 v) ∗ _) ⊢ _
+  rw [← sepConj_assoc]
+  refine Entails.trans (sepConj_mono_left F ?_) hCont
+  refine Entails.trans (sepConj_mono_right _ (sepForall_elim _ (leBytes64 v))) ?_
+  refine Entails.trans (sepConj_mono_right _
+    (Entails.trans (pure_sepConj_intro_left (AtomSep.Pure.leBytes64_length v) (Entails.refl _))
+      (Entails.trans (Entails.of_eq (sepConj_comm _ _)) (sepImp_elim (Entails.refl _))))) ?_
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (sepImp_elim (Entails.refl _))
+
+private theorem wpOps_call_arm64 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {spec : V4CallSpec SepProp} {Pre F : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : Pre ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hCont : ∀ rets : List Val,
+      (spec.post (envGetList env argVars) rets ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k) :
+    Pre ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  change Pre ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  dsimp only [wpOp]
+  refine Entails.trans hPre ?_
+  refine Entails.trans ?_ (sepExists_intro _ spec)
+  refine pure_sepConj_intro_left hCall ?_
+  refine sepConj_mono_right _ (sepForall_intro fun rets => sepImp_intro ?_)
+  rw [sepConj_comm]
+  exact hCont rets
 
 private theorem aux_table_slots_of_valid {inputs : ProcessInputs}
     (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64) (hv : inputs.Valid) :
@@ -255,24 +277,11 @@ private theorem init_libc_basename_loop_v4 {onExit : ProcessOutcome → Prop}
   induction rest generalizing curPtr progBs with
   | nil =>
       simp only [List.nil_append]
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_load_u8_cell (addr := curPtr) (dq := .discarded) (b := 0#8)
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]; exact bv_add_one_add_neg_one curPtr) ?_
-      wp_erased_pure
-      wp_erased_split hZero
-      rotate_left
-      · exfalso; exact absurd hZero (by decide)
+      prog_steps
+      simp only [List.getElem_cons_zero]
+      prog_branch
       -- Block 16 → Block 17 (`.ret [0]`)
-      wp_erased_enter
-      wp_erased_pure
-      dsimp only [wpOps]
-      refine wpTerm_br_erased (A := arm64V4Arch) ?_
-      wp_erased_enter
-      dsimp only [wpOps]
-      refine wpTerm_ret_erased (A := arm64V4Arch) ?_
-      simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-        List.getElem?_cons_zero, Option.getD_some, BitVec.zero_or]
+      prog_steps
       exact Entails.trans (sepConj_elim_right _ _) (hCont progBs hp_len)
   | cons b rest' ih =>
       have hb_ne : b ≠ 0#8 := fun h => hnn (h ▸ List.mem_cons_self ..)
@@ -285,39 +294,21 @@ private theorem init_libc_basename_loop_v4 {onExit : ProcessOutcome → Prop}
         (ptsTo (curPtr + 1#64) .discarded (rest' ++ [0#8]) ∗
           ptsTo (pl.symAddr "__progname") .full progBs ∗ R)) ?_
       -- Block 13: load `b`, test `b == 0` (false → Block 14)
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_load_u8_cell (addr := curPtr) (dq := .discarded) (b := b)
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]; exact bv_add_one_add_neg_one curPtr) ?_
-      wp_erased_pure
-      wp_erased_split hZero
-      · exfalso; exact absurd hZero (by rw [zext8_32_beq_zero_ne_true hb_ne]; decide)
+      prog_steps
+      prog_branch
       -- Drop the read byte `ptsTo curPtr .discarded [b]`
       refine Entails.trans (sepConj_elim_right _ _) ?_
       -- Block 14: test `b != '/'` (true → Block 12; false → Block 15 → Block 12)
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_split hNeSlash
+      prog_steps
+      prog_branch
       · -- `b != '/'`: Block 12 (`cur += 1`) → Block 13 (`ih`)
-        wp_erased_enter
-        wp_erased_pure
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
+        prog_steps_block
+        rw [show curPtr + 2#64 = (curPtr + 1#64) + 1#64 by bv_omega]
         exact ih (curPtr + 1#64) progBs hnn' hp_len
       · -- `b == '/'`: Block 15 (`*__progname := curPtr + 1`) → Block 12 → Block 13 (`ih`)
-        wp_erased_enter
-        refine Entails.trans (by sep_perm : _ ⊢
-          ptsTo (pl.symAddr "__progname") .full progBs ∗
-          (ptsTo (curPtr + 1#64) .discarded (rest' ++ [0#8]) ∗ R)) ?_
-        refine wpOps_store_full_erased (A := arm64V4Arch) rfl hp8 ?_
-        simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-          Option.getD_some, val_encodeLE_w64]
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
-        wp_erased_enter
-        wp_erased_pure
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
+        prog_steps_block
+        prog_steps_block
+        rw [show curPtr + 2#64 = (curPtr + 1#64) + 1#64 by bv_omega]
         refine Entails.trans (by sep_perm : _ ⊢
           ptsTo (curPtr + 1#64) .discarded (rest' ++ [0#8]) ∗
           ptsTo (pl.symAddr "__progname") .full (leBytes64 (curPtr + 1#64)) ∗ R) ?_
@@ -367,8 +358,6 @@ private theorem init_libc_post_auxv_v4 {onExit : ProcessOutcome → Prop}
       [.int .w64 (ab 0), .int .w64 (execveArgvStrBase inputs),
        .int .w64 (pl.symAddr "__libc" &&& 0xfffffffffffff000#64)] := by
   let auxBs := tblFinal.flatMap leBytes64
-  have haux_len : auxBs.length = 304 := by
-    dsimp only [auxBs]; rw [flatMap_leBytes64_length, htbl_len]; rfl
   have hhw8 : hwcapBs.length = 8 := hhw_len
   have hsys8 : sysinfoBs.length = 8 := hsys_len
   have hpf8 : progFullBs.length = 8 := hpf_len
@@ -379,50 +368,16 @@ private theorem init_libc_post_auxv_v4 {onExit : ProcessOutcome → Prop}
   have hA12 : arm64V4Arch.symAddr envCtx 12 = pl.symAddr "__sysinfo" := hSym12
   have hA22 : arm64V4Arch.symAddr envCtx 22 = pl.symAddr "__progname_full" := hGot22
   have hA24 : arm64V4Arch.symAddr envCtx 24 = pl.symAddr "__progname" := hGot24
-  -- Extract `NoWrap` for `aux[38]` and `__libc` up front for `Shallow` loads/stores.
-  refine Entails.trans
-    (Q := (⌜(ab 0).toNat + auxBs.length ≤ 2 ^ 64⌝ ∗ ptsTo (ab 0) .full auxBs) ∗
-      (⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64⌝ ∗ ptsTo (pl.symAddr "__libc") .full libcBs) ∗
-      (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-        ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
-        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
-        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-        ptsTo (pl.symAddr "__progname") .full progBs ∗ R))
-    (Entails.trans (by sep_perm)
-      (sepConj_mono (shallow_ptsTo_noWrap (ab 0) .full auxBs)
-        (sepConj_mono (shallow_ptsTo_noWrap (pl.symAddr "__libc") .full libcBs) (Entails.refl _)))) ?_
-  refine Entails.trans
-    (Q := ⌜(ab 0).toNat + auxBs.length ≤ 2 ^ 64⌝ ∗ ⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64⌝ ∗
-      ((ptsTo (ab 0) .full auxBs ∗ ptsTo (pl.symAddr "__libc") .full libcBs ∗ emp) ∗
-        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-        ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
-        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
-        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-        ptsTo (pl.symAddr "__progname") .full progBs ∗ R))
-    (by sep_perm) ?_
-  refine pure_sepConj_elim_left fun hAuxNw => pure_sepConj_elim_left fun hLibcNw => ?_
-  let oAux : Origin := ⟨.mut, ⟨ab 0, auxBs.length⟩⟩
-  let oLibc : Origin := ⟨.mut, ⟨pl.symAddr "__libc", libcBs.length⟩⟩
-  let st0 : MemState := memState2 oAux auxBs oLibc libcBs
-  have hWs0 : st0.WellSized := by
-    intro i o h
-    match i with
-    | 0 => simp [st0, memState2, memStateOfEntries] at h; subst h; rfl
-    | 1 => simp [st0, memState2, memStateOfEntries] at h; subst h; rfl
-    | _ + 2 => simp [st0, memState2, memStateOfEntries] at h
-  have hLoadSlot : ∀ (k : Nat) (hk : k < tblFinal.length),
-      st0.loadVal .w64 ⟨0, 8 * k, 8⟩ = .int .w64 (tblFinal[k]'hk) := fun k hk => by
-    change Val.decodeLE .w64 (AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) (8 * k) 8) = _
-    rw [readSlice_flatMap_leBytes64 tblFinal k hk, val_decodeLE_w64]
   -- Continuation from Block 9 (shared by both branches of Block 7 / Block 8)
   have hBlk9 : ∀ (hwOut sysOut : List (BitVec 8)),
       hwOut.length = hwcapAtom.size → sysOut.length = sysinfoAtom.size →
-      (Shallow.interp (L := arm64V4Arch.logic) st0 ∗
+      (ptsTo (ab 0) .full auxBs ∗
         ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
         ptsTo (pl.symAddr "__hwcap") .full hwOut ∗
         ptsTo (pl.symAddr "__sysinfo") .full sysOut ∗
         ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-        ptsTo (pl.symAddr "__progname") .full progBs ∗ R) ⊢
+        ptsTo (pl.symAddr "__progname") .full progBs ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs ∗ R) ⊢
       wpBlockTerm arm64V4Arch .erased envCtx cfg V4.init_libc_setup_l2 ab
         post (fun _ => ⌜False⌝) (fun out _ => onExit out) 9
         [.int .w64 (ab 0), .int .w64 (execveArgvStrBase inputs),
@@ -431,7 +386,8 @@ private theorem init_libc_post_auxv_v4 {onExit : ProcessOutcome → Prop}
     -- Consume `ExecveStackLayout` to obtain `argv0` string + `execveArgvStrBase inputs ≠ 0`
     refine Entails.trans (by sep_perm : _ ⊢
       ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-      (Shallow.interp (L := arm64V4Arch.logic) st0 ∗
+      (ptsTo (ab 0) .full auxBs ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs ∗
         ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
         ptsTo (pl.symAddr "__progname") .full progBs ∗
         ptsTo (pl.symAddr "__hwcap") .full hwOut ∗
@@ -442,80 +398,36 @@ private theorem init_libc_post_auxv_v4 {onExit : ProcessOutcome → Prop}
     rw [sepConj_assoc]
     refine pure_sepConj_elim_left fun ⟨_, hnn, hbase_nz⟩ => ?_
     refine Entails.trans (by sep_perm : _ ⊢
-      Shallow.interp (L := arm64V4Arch.logic) st0 ∗
-      (ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+      ptsTo (ab 0) .full auxBs ∗
+      (ptsTo (pl.symAddr "__libc") .full libcBs ∗
+        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
         ptsTo (pl.symAddr "__progname") .full progBs ∗
         ptsTo (execveArgvStrBase inputs) .discarded (s0 ++ [0#8]) ∗
         ptsTo (pl.symAddr "__hwcap") .full hwOut ∗
         ptsTo (pl.symAddr "__sysinfo") .full sysOut ∗ R)) ?_
     -- Block 9: load `aux[6] = 4096`, store at `__libc + 0x30`, test `pn == 0` (false → Block 10)
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 48)
-      rfl hAuxNw hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-      (by dsimp only [oAux, MemW.bytes]; omega) ?_
-    rw [show (48 : Nat) = 8 * 6 from rfl, hLoadSlot 6 (by rw [htbl_len]; decide), htbl6]
-    wp_erased_pure
-    refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oLibc) (off := 48)
-      rfl rfl hLibcNw hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oLibc,
-        hA10, bv_page_lo12_add])
-      (by dsimp only [oLibc, MemW.bytes]; omega) ?_
-    wp_erased_pure
-    wp_erased_split hPnZ
-    · exfalso; exact absurd (beq_iff_eq.mp hPnZ) hbase_nz
-    -- Unpack `st0.storeVal .w64 ⟨1, 48, 8⟩ (.int .w64 4096#64)` back to `ptsTo`
-    have hSt1Interp :
-        Shallow.interp (L := arm64V4Arch.logic)
-          (st0.storeVal .w64 ⟨1, 48, 8⟩ (.int .w64 4096#64)) =
-          (ptsTo (ab 0) .full auxBs ∗
-           ptsTo (pl.symAddr "__libc") .full (AtomSep.Pure.writeSlice libcBs 48 (leBytes64 4096#64)) ∗ emp) := rfl
-    change (Shallow.interp (L := arm64V4Arch.logic)
-      (st0.storeVal .w64 ⟨1, 48, 8⟩ (.int .w64 4096#64)) ∗ _) ⊢ _
-    rw [hSt1Interp]
-    -- Block 10: GOT checks (`sym 23`, `sym 25`), store `pn` into `__progname_full` and `__progname` → Block 13
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet]) ?_
-    wp_erased_pure
-    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet]) ?_
-    wp_erased_pure
+    prog_steps
+    refine wpOps_load_aux_slot (idx := 6) (by rw [htbl_len]; decide) rfl ?_
+    rw [htbl6]
+    prog_steps
     refine Entails.trans (by sep_perm : _ ⊢
-      ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-      (ptsTo (pl.symAddr "__progname") .full progBs ∗
+      ptsTo (pl.symAddr "__libc") .full libcBs ∗
+      (ptsTo (ab 0) .full auxBs ∗
+        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+        ptsTo (pl.symAddr "__progname") .full progBs ∗
         ptsTo (execveArgvStrBase inputs) .discarded (s0 ++ [0#8]) ∗
-        ptsTo (ab 0) .full auxBs ∗
         ptsTo (pl.symAddr "__hwcap") .full hwOut ∗
-        ptsTo (pl.symAddr "__sysinfo") .full sysOut ∗
-        ptsTo (pl.symAddr "__libc") .full (AtomSep.Pure.writeSlice libcBs 48 (leBytes64 4096#64)) ∗ R)) ?_
-    refine wpOps_store_full_erased (A := arm64V4Arch)
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-        Option.getD_some, Val.as64, hA22])
-      hpf8 ?_
-    simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-      Option.getD_some, val_encodeLE_w64]
-    change (ptsTo (pl.symAddr "__progname_full") .full (leBytes64 (execveArgvStrBase inputs)) ∗ _) ⊢ _
-    refine Entails.trans (by sep_perm : _ ⊢
-      ptsTo (pl.symAddr "__progname") .full progBs ∗
-      (ptsTo (execveArgvStrBase inputs) .discarded (s0 ++ [0#8]) ∗
-        ptsTo (ab 0) .full auxBs ∗
-        ptsTo (pl.symAddr "__hwcap") .full hwOut ∗
-        ptsTo (pl.symAddr "__sysinfo") .full sysOut ∗
-        ptsTo (pl.symAddr "__progname_full") .full (leBytes64 (execveArgvStrBase inputs)) ∗
-        ptsTo (pl.symAddr "__libc") .full (AtomSep.Pure.writeSlice libcBs 48 (leBytes64 4096#64)) ∗ R)) ?_
-    refine wpOps_store_full_erased (A := arm64V4Arch)
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero,
-        Option.getD_some, Val.as64, hA24])
-      hp8 ?_
-    simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-      Option.getD_some, val_encodeLE_w64]
-    dsimp only [wpOps]
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hA24]
-    change (ptsTo (pl.symAddr "__progname") .full (leBytes64 (execveArgvStrBase inputs)) ∗ _) ⊢ _
-    refine Entails.trans (by sep_perm : _ ⊢
+        ptsTo (pl.symAddr "__sysinfo") .full sysOut ∗ R)) ?_
+    refine wpOps_store_slice_u64 (off := 48) (v := 4096#64)
+      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
+        hA10, bv_page_lo12_add])
+      rfl (by omega) ?_
+    prog_steps
+    prog_branch
+    -- Block 10: GOT checks (`sym 23`, `sym 25`), store `pn` into `__progname_full` and `__progname` → Block 13
+    prog_steps_block
+    rw [hA24]
+    refine Entails.trans (by dsimp only [auxBs]; sep_perm : _ ⊢
       ptsTo (execveArgvStrBase inputs) .discarded (s0 ++ [0#8]) ∗
       ptsTo (pl.symAddr "__progname") .full (leBytes64 (execveArgvStrBase inputs)) ∗
       (ptsTo (ab 0) .full auxBs ∗
@@ -532,74 +444,34 @@ private theorem init_libc_post_auxv_v4 {onExit : ProcessOutcome → Prop}
       post s0 (execveArgvStrBase inputs) (leBytes64 (execveArgvStrBase inputs))
       hnn (AtomSep.Pure.leBytes64_length _)
       (fun progOut hpOut => Entails.trans (by sep_perm) (hCont hwOut sysOut progOut hhwOut hsysOut hpOut))
-  change (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ _) ⊢ _
   -- Block 7: load `aux[32]` and `aux[16]`, store `aux[16]` to `__hwcap`, branch on `aux[32] == 0`
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 256)
-    rfl hAuxNw hWs0
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-    (by dsimp only [oAux, MemW.bytes]; omega) ?_
-  rw [show (256 : Nat) = 8 * 32 from rfl, hLoadSlot 32 (by rw [htbl_len]; decide)]
-  wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 128)
-    rfl hAuxNw hWs0
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-    (by dsimp only [oAux, MemW.bytes]; omega) ?_
-  rw [show (128 : Nat) = 8 * 16 from rfl, hLoadSlot 16 (by rw [htbl_len]; decide)]
-  wp_erased_pure
-  refine Entails.trans (by sep_perm : _ ⊢
-    ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
-    (Shallow.interp (L := arm64V4Arch.logic) st0 ∗
-      ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-      ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
-      ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-      ptsTo (pl.symAddr "__progname") .full progBs ∗ R)) ?_
-  refine wpOps_store_full_erased (A := arm64V4Arch)
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-      hA11, bv_page_lo12_add])
-    hhw8 ?_
-  simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-    Option.getD_some, val_encodeLE_w64]
-  change (ptsTo (pl.symAddr "__hwcap") .full (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide))) ∗ _) ⊢ _
-  wp_erased_pure
-  wp_erased_split hSysZ
+  prog_steps
+  refine wpOps_load_aux_slot (idx := 32) (by rw [htbl_len]; decide) rfl ?_
+  prog_steps
+  refine wpOps_load_aux_slot (idx := 16) (by rw [htbl_len]; decide) rfl ?_
+  prog_steps
+  prog_branch
   · -- `aux[32] == 0` → Block 9 directly
-    refine Entails.trans (by sep_perm : _ ⊢
-      Shallow.interp (L := arm64V4Arch.logic) st0 ∗
+    refine Entails.trans (by dsimp only [auxBs]; sep_perm : _ ⊢
+      ptsTo (ab 0) .full auxBs ∗
       ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
       ptsTo (pl.symAddr "__hwcap") .full (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide))) ∗
       ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
       ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-      ptsTo (pl.symAddr "__progname") .full progBs ∗ R) ?_
+      ptsTo (pl.symAddr "__progname") .full progBs ∗
+      ptsTo (pl.symAddr "__libc") .full libcBs ∗ R) ?_
     exact hBlk9 (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide))) sysinfoBs
       (AtomSep.Pure.leBytes64_length _) hsys_len
   · -- `aux[32] ≠ 0` → Block 8 (`*__sysinfo := aux[32]`) → Block 9
-    wp_erased_enter
-    wp_erased_pure
-    refine Entails.trans (by sep_perm : _ ⊢
-      ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
-      (Shallow.interp (L := arm64V4Arch.logic) st0 ∗
-        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-        ptsTo (pl.symAddr "__hwcap") .full (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide))) ∗
-        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-        ptsTo (pl.symAddr "__progname") .full progBs ∗ R)) ?_
-    refine wpOps_store_full_erased (A := arm64V4Arch)
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-        hA12, bv_page_lo12_add])
-      hsys8 ?_
-    simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-      Option.getD_some, val_encodeLE_w64]
-    dsimp only [wpOps]
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    change (ptsTo (pl.symAddr "__sysinfo") .full (leBytes64 (tblFinal[32]'(by rw [htbl_len]; decide))) ∗ _) ⊢ _
-    refine Entails.trans (by sep_perm : _ ⊢
-      Shallow.interp (L := arm64V4Arch.logic) st0 ∗
+    prog_steps_block
+    refine Entails.trans (by dsimp only [auxBs]; sep_perm : _ ⊢
+      ptsTo (ab 0) .full auxBs ∗
       ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
       ptsTo (pl.symAddr "__hwcap") .full (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide))) ∗
       ptsTo (pl.symAddr "__sysinfo") .full (leBytes64 (tblFinal[32]'(by rw [htbl_len]; decide))) ∗
       ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-      ptsTo (pl.symAddr "__progname") .full progBs ∗ R) ?_
+      ptsTo (pl.symAddr "__progname") .full progBs ∗
+      ptsTo (pl.symAddr "__libc") .full libcBs ∗ R) ?_
     exact hBlk9 (leBytes64 (tblFinal[16]'(by rw [htbl_len]; decide)))
       (leBytes64 (tblFinal[32]'(by rw [htbl_len]; decide)))
       (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
@@ -612,7 +484,6 @@ private theorem init_libc_auxv_loop_v4 {onExit : ProcessOutcome → Prop}
     (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64)
     (R : SepProp) (post : List Val → SepProp)
     (hv : inputs.Valid)
-    (hab_bnd : (ab 0).toNat + 304 ≤ 2 ^ 64)
     (rem k : Nat) (tbl : List (BitVec 64))
     (hk_rem : k + rem = (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).length)
     (htbl_len : tbl.length = Pure.auxCnt)
@@ -651,12 +522,7 @@ private theorem init_libc_auxv_loop_v4 {onExit : ProcessOutcome → Prop}
         ptsToU64 (execveAuxvPtr sp0 inputs + BitVec.ofNat 64 (16 * k)) .discarded 0#64 ∗
         (ptsTo (ab 0) .full (tbl.flatMap leBytes64) ∗
           ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗ R)) ?_
-      wp_erased_enter
-      refine wpOps_load_u64_cell rfl ?_
-      wp_erased_pure
-      wp_erased_split hZero
-      rotate_left
-      · exfalso; exact absurd hZero (by decide)
+      prog_steps_block
       dsimp only at hCont; rw [hdrop] at hCont
       exact Entails.trans (sepConj_elim_right _ _) hCont
   | succ rem' ih =>
@@ -680,17 +546,14 @@ private theorem init_libc_auxv_loop_v4 {onExit : ProcessOutcome → Prop}
           ptsTo (ab 0) .full (tbl.flatMap leBytes64) ∗
           ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗ R)) ?_
       -- Block 4: load `tag = e.1`, test `tag == 0` (false → Block 5)
-      wp_erased_enter
-      refine wpOps_load_u64_cell rfl ?_
-      wp_erased_pure
-      wp_erased_split hZero
-      · exfalso; exact absurd (beq_iff_eq.mp hZero) htag_nz
+      prog_steps_block
+      prog_branch
       refine Entails.trans (sepConj_elim_right _ _) ?_
       -- Block 5: test `tag > 37` (true → Block 3; false → Block 6 → Block 3)
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_split hHi
+      prog_steps
+      prog_branch
       · -- `tag > 37`: drop `val` cell, advance `cur += 16` in Block 3, recurse via `ih`
+        rename_i hHi
         have hnot_lt : ¬ e.1.toNat < Pure.auxCnt := not_lt_auxCnt_of_ult_0x25 hHi
         have hupd : Pure.updateAuxSlot tbl e.1 e.2 = tbl := by simp [Pure.updateAuxSlot, hnot_lt]
         have hdrop :
@@ -698,16 +561,14 @@ private theorem init_libc_auxv_loop_v4 {onExit : ProcessOutcome → Prop}
               Pure.scanAuxvPairs ((execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).drop (k + 1)) tbl := by
           rw [List.drop_eq_getElem_cons hk, Pure.scanAuxvPairs_cons, hupd]
         refine Entails.trans (sepConj_elim_right _ _) ?_
-        wp_erased_enter
-        wp_erased_pure
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
-        simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, auxv_next_addr]
+        prog_steps_block
+        rw [auxv_next_addr]
         refine ih (k + 1) tbl (by omega) htbl_len ?_
         dsimp only at hCont ⊢; rwa [hdrop] at hCont
-      · -- `tag ≤ 37`: Block 6 loads `val = e.2`, stores at `ab 0 + (tag <<< 3)` via `Shallow` → Block 3 → `ih`
-        have hlt : e.1.toNat < Pure.auxCnt := lt_auxCnt_of_not_ult_0x25 hHi
+      · -- `tag ≤ 37`: Block 6 loads `val = e.2`, stores at `ab 0 + (tag <<< 3)` → Block 3 → `ih`
+        rename_i hHi
+        have hHiFalse : (0x25#64).ult e.1 = false := Bool.eq_false_iff.mpr hHi
+        have hlt : e.1.toNat < Pure.auxCnt := lt_auxCnt_of_not_ult_0x25 hHiFalse
         let tbl' := Pure.updateAuxSlot tbl e.1 e.2
         have htbl'_len : tbl'.length = Pure.auxCnt := by simp [tbl', htbl_len]
         have hupd : tbl' = tbl.set e.1.toNat e.2 := by simp [tbl', Pure.updateAuxSlot, hlt]
@@ -719,37 +580,16 @@ private theorem init_libc_auxv_loop_v4 {onExit : ProcessOutcome → Prop}
           rw [flatMap_leBytes64_length, htbl_len]; rfl
         have hbnd_off : 8 * e.1.toNat + 8 ≤ (tbl.flatMap leBytes64).length := by
           rw [haux_len]; have : Pure.auxCnt = 38 := rfl; omega
-        wp_erased_enter
-        wp_erased_pure
-        refine wpOps_load_u64_cell
-          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]; exact auxv_val_addr _ k) ?_
+        prog_steps
         refine Entails.trans (sepConj_elim_right _ _) ?_
-        wp_erased_pure
-        let oAux : Origin := ⟨.mut, ⟨ab 0, (tbl.flatMap leBytes64).length⟩⟩
-        let stAux : MemState := memStateSingleMut (ab 0) (tbl.flatMap leBytes64)
-        have hWsAux : stAux.WellSized := memStateSingleMut_wellSized (ab 0) (tbl.flatMap leBytes64)
-        have hAuxNw : oAux.ext.NoWrap := by dsimp only [oAux, Extent.NoWrap]; rw [haux_len]; exact hab_bnd
-        rw [← memStateSingleMut_interp_eq (ab 0) (tbl.flatMap leBytes64)]
-        refine wpOps_cons_store_shallow_off_erased (oid := 0) (o := oAux) (off := 8 * e.1.toNat)
-          rfl rfl hAuxNw hWsAux
-          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux,
+        refine wpOps_store_slice_u64 (off := 8 * e.1.toNat) (v := e.2)
+          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
             bv_shiftLeft3_eq_ofNat_mul8 hlt])
-          (by dsimp only [oAux, MemW.bytes]; omega) ?_
-        have hStAuxInterp :
-            Shallow.interp (L := arm64V4Arch.logic)
-              (stAux.storeVal .w64 ⟨0, 8 * e.1.toNat, 8⟩ (.int .w64 e.2)) =
-            (ptsTo (ab 0) .full (AtomSep.Pure.writeSlice (tbl.flatMap leBytes64) (8 * e.1.toNat) (leBytes64 e.2)) ∗ emp) := rfl
-        change (Shallow.interp (L := arm64V4Arch.logic)
-          (stAux.storeVal .w64 ⟨0, 8 * e.1.toNat, 8⟩ (.int .w64 e.2)) ∗ _) ⊢ _
-        rw [hStAuxInterp, sepConj_emp, writeSlice_flatMap_leBytes64 tbl e.1.toNat e.2 (htbl_len ▸ hlt), ← hupd]
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
-        wp_erased_enter
-        wp_erased_pure
-        dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
-        simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, auxv_next_addr]
+          rfl hbnd_off ?_
+        rw [writeSlice_flatMap_leBytes64 tbl e.1.toNat e.2 (htbl_len ▸ hlt), ← hupd]
+        prog_term
+        prog_steps_block
+        rw [auxv_next_addr]
         refine ih (k + 1) tbl' (by omega) htbl'_len ?_
         dsimp only at hCont ⊢; rwa [hdrop] at hCont
 
@@ -787,14 +627,7 @@ private theorem init_libc_envp_loop_v4 {onExit : ProcessOutcome → Prop}
       refine Entails.trans (by sep_perm : _ ⊢
         ptsToU64 (execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * j)) .discarded 0#64 ∗
         (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗ R)) ?_
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_load_u64_cell
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-          ofNat64_shiftLeft3]) ?_
-      wp_erased_pure
-      wp_erased_split hNz
-      · exfalso; exact absurd hNz (by decide)
+      prog_steps_block
       rw [hj, show BitVec.ofNat 64 inputs.envp.length + 1#64 = BitVec.ofNat 64 (inputs.envp.length + 1) from
         (BitVec.ofNat_add inputs.envp.length 1).symm]
       exact Entails.trans (sepConj_elim_right _ _) hCont
@@ -811,17 +644,11 @@ private theorem init_libc_envp_loop_v4 {onExit : ProcessOutcome → Prop}
         ptsToU64 (execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * j)) .discarded
           ((execveEnvpAddrs inputs)[j]'(by simp [hj])) ∗
         (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗ R)) ?_
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_load_u64_cell
-        (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-          ofNat64_shiftLeft3]) ?_
-      wp_erased_pure
-      wp_erased_split hNz
-      rotate_left
-      · exfalso; exact absurd (bne_eq_false_iff_eq.mp hNz) (execveEnvpAddr_ne_zero hv hj)
-      rw [show BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) from (BitVec.ofNat_add j 1).symm]
-      exact Entails.trans (sepConj_elim_right _ _) (ih (j + 1) (by omega))
+      prog_steps_block
+      prog_branch
+      · rw [show BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) from (BitVec.ofNat_add j 1).symm]
+        exact Entails.trans (sepConj_elim_right _ _) (ih (j + 1) (by omega))
+      · exfalso; have hne := execveEnvpAddr_ne_zero hv hj; simp_all
 
 /-! ## 6. Full V4 Setup WP (`Blocks 0–17`, `+0x00 .. +0x108`) & `@[fn_spec "__init_libc"]` -/
 
@@ -872,10 +699,8 @@ private theorem init_libc_setup_wp_v4 {onExit : ProcessOutcome → Prop}
   have hA10 : arm64V4Arch.symAddr envCtx 10 = pl.symAddr "__libc" := hSym10
   have hA20 : arm64V4Arch.symAddr envCtx 20 = pl.symAddr "__environ" := hGot20
   -- Block 0: call `memset(ab 0, 0, 304)`, GOT check `sym 21`, store `envp` at `__environ` → Block 1
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := memsetV4Spec)
-    (postBody := fun rv => ⌜rv = ab 0⌝ ∗ ptsTo (ab 0) .full (Pure.initAuxTable.flatMap leBytes64))
+  prog_steps
+  refine wpOps_call_arm64 hCallMemset
     (F := ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
       ptsTo (pl.symAddr "__environ") .full (List.replicate environAtom.size 0#8) ∗
       ptsTo (pl.symAddr "__hwcap") .full (List.replicate hwcapAtom.size 0#8) ∗
@@ -883,51 +708,22 @@ private theorem init_libc_setup_wp_v4 {onExit : ProcessOutcome → Prop}
       ptsTo (pl.symAddr "__progname_full") .full (List.replicate progname_fullAtom.size 0#8) ∗
       ptsTo (pl.symAddr "__progname") .full (List.replicate prognameAtom.size 0#8) ∗
       ptsTo (pl.symAddr "__libc") .full (List.replicate libcAtom.size 0#8))
-    hCallMemset
     (by
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some, memsetV4Spec]
       rw [show (0x130#64 : BitVec 64).toNat = 304 from rfl]
-      change _ ⊢ ((⌜(ab 0).toNat + 304 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 304) ∗ _)
       exact Entails.trans (by sep_perm) (sepConj_mono_left _ (pure_sepConj_intro_left hab_bnd (Entails.refl _))))
-    (fun rv => by
-      dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.getD_some, memsetV4Spec]
-      rw [show (0x130#64 : BitVec 64).toNat = 304 from rfl,
-        show (0#64 : BitVec 64).truncate 8 = 0#8 from rfl, ← initAuxTable_flatMap_leBytes64]
-      refine pure_sepConj_elim_left fun hEq => ?_
-      have hRv : rv = ab 0 := by injection hEq with h1; injection h1
-      exact pure_sepConj_intro_left hRv (Entails.refl _))
-    (fun rets hNe => by
-      dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.getD_some, memsetV4Spec]
-      refine pure_sepConj_elim_left fun hEq => False.elim (hNe (ab 0) hEq))
-    (fun rv => ?_)
-  change ((⌜rv = ab 0⌝ ∗ ptsTo (ab 0) .full (Pure.initAuxTable.flatMap leBytes64)) ∗ _) ⊢ _
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜rv = ab 0⌝ ∗ _) (pure_sepConj_elim_left fun hRv => ?_)
-  subst hRv
-  wp_erased_pure
-  refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet]) ?_
-  wp_erased_pure
-  refine Entails.trans (by sep_perm : _ ⊢
-    ptsTo (pl.symAddr "__environ") .full (List.replicate environAtom.size 0#8) ∗
-    (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
-      ptsTo (ab 0) .full (Pure.initAuxTable.flatMap leBytes64) ∗
-      ptsTo (pl.symAddr "__hwcap") .full (List.replicate hwcapAtom.size 0#8) ∗
-      ptsTo (pl.symAddr "__sysinfo") .full (List.replicate sysinfoAtom.size 0#8) ∗
-      ptsTo (pl.symAddr "__progname_full") .full (List.replicate progname_fullAtom.size 0#8) ∗
-      ptsTo (pl.symAddr "__progname") .full (List.replicate prognameAtom.size 0#8) ∗
-      ptsTo (pl.symAddr "__libc") .full (List.replicate libcAtom.size 0#8))) ?_
-  refine wpOps_store_full_erased (A := arm64V4Arch)
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, hA20])
-    (by rfl) ?_
-  simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-    Option.getD_some, val_encodeLE_w64]
-  dsimp only [wpOps]
-  refine wpTerm_br_erased (A := arm64V4Arch) ?_
-  simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.zero_or]
-  change (ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗ _) ⊢ _
+    fun rets => ?_
+  dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD_some, memsetV4Spec]
+  rw [show (0x130#64 : BitVec 64).toNat = 304 from rfl,
+    show (0#64 : BitVec 64).truncate 8 = 0#8 from rfl, ← initAuxTable_flatMap_leBytes64]
+  rw [sepConj_assoc]
+  refine pure_sepConj_elim_left fun hRets => ?_
+  subst hRets
+  rw [List.reverse_singleton, List.singleton_append]
+  have henv_len : (List.replicate environAtom.size 0#8).length = 8 := rfl
+  prog_steps_block
   -- Block 1: `envp` scan loop → Block 2
   refine Entails.trans (by sep_perm : _ ⊢
     ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
@@ -941,8 +737,7 @@ private theorem init_libc_setup_wp_v4 {onExit : ProcessOutcome → Prop}
   refine init_libc_envp_loop_v4 envCtx cfg ab sp0 inputs phdrAddr phnum entryAddr _ _ hv
     inputs.envp.length 0 (Nat.zero_add _) ?_
   -- Block 2: compute `auxvPtr`, store at `__libc + 8` → Block 4 (`auxv` scan loop)
-  wp_erased_enter
-  wp_erased_pure
+  prog_steps
   have hauxv_ptr :
       execveEnvpPtr sp0 inputs + (BitVec.ofNat 64 (inputs.envp.length + 1)) <<< 3 =
         execveAuxvPtr sp0 inputs := by
@@ -956,27 +751,15 @@ private theorem init_libc_setup_wp_v4 {onExit : ProcessOutcome → Prop}
       ptsTo (pl.symAddr "__sysinfo") .full (List.replicate sysinfoAtom.size 0#8) ∗
       ptsTo (pl.symAddr "__progname_full") .full (List.replicate progname_fullAtom.size 0#8) ∗
       ptsTo (pl.symAddr "__progname") .full (List.replicate prognameAtom.size 0#8))) ?_
-  refine wpOps_store_slice_erased (A := arm64V4Arch) (idx := 8)
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-      hA10, bv_page_lo12_add])
+  refine wpOps_store_slice_u64 (off := 8) (v := execveAuxvPtr sp0 inputs)
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, hA10])
+    (by simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+      Option.getD_some, hauxv_ptr])
     (by rw [List.length_replicate]; decide) ?_
-  simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-    hauxv_ptr, val_encodeLE_w64]
-  dsimp only [wpOps]
-  refine wpTerm_br_erased (A := arm64V4Arch) ?_
-  simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hA10]
+  prog_term
+  rw [hA10, hauxv_ptr]
   have hAuxvZero : execveAuxvPtr sp0 inputs = execveAuxvPtr sp0 inputs + BitVec.ofNat 64 (16 * 0) := by
     rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero]
-  have hLibcBs0Eq :
-      (List.replicate libcAtom.size 0#8).take 8 ++ AsmCore.leBytes64 (execveAuxvPtr sp0 inputs) ++
-        (List.replicate libcAtom.size 0#8).drop (8 + MemW.w64.bytes) = libcBs0 := by
-    unfold libcBs0 AtomSep.Pure.writeSlice
-    rw [AtomSep.Pure.leBytes64_length]
-  change (ptsTo (pl.symAddr "__libc") .full
-    ((List.replicate libcAtom.size 0#8).take 8 ++ AsmCore.leBytes64 (execveAuxvPtr sp0 inputs) ++
-      (List.replicate libcAtom.size 0#8).drop (8 + MemW.w64.bytes)) ∗ _) ⊢ _
-  rw [hLibcBs0Eq]
   -- Block 4: `auxv` scan loop → Block 7
   refine Entails.trans (by sep_perm : _ ⊢
     ptsTo (ab 0) .full (Pure.initAuxTable.flatMap leBytes64) ∗
@@ -988,7 +771,7 @@ private theorem init_libc_setup_wp_v4 {onExit : ProcessOutcome → Prop}
       ptsTo (pl.symAddr "__libc") .full libcBs0 ∗
       ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)))) ?_
   rw [hAuxvZero]
-  refine init_libc_auxv_loop_v4 pl envCtx cfg ab sp0 inputs phdrAddr phnum entryAddr _ _ hv hab_bnd
+  refine init_libc_auxv_loop_v4 pl envCtx cfg ab sp0 inputs phdrAddr phnum entryAddr _ _ hv
     (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).length 0 Pure.initAuxTable
     (Nat.zero_add _) (by decide) ?_
   dsimp only [List.drop_zero]

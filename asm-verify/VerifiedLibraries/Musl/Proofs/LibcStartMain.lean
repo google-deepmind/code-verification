@@ -12,12 +12,10 @@ module
 public import VerifiedLibraries.Musl.Proofs.Interfaces
 public import VerifiedLibraries.Musl.Proofs.LibcStartInit
 public import VerifiedLibraries.Musl.Proofs.Exit
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import ProofLib.Core.V4.Shallow.Origins
-import ProofLib.Core.V4.Shallow.ShallowState
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Musl.Generated.LibcStartMainV4
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
+import VerifiedLibraries.Musl.Proofs.V5Helpers
 
 /-!
 # Musl `__libc_start_main` & `libc_start_main_stage2` Proofs (`VerifiedLibraries.Musl.Proofs.LibcStartMain`)
@@ -27,8 +25,8 @@ Verifies musl's two-stage C runtime handoff:
    proof over its 14 instructions (48-byte prologue, `bl __libc_start_init`, `envp` arithmetic,
    polymorphic `blr x21` into `main(argc, argv, envp)`, and non-returning `bl exit`).
 2. `libc_start_mainAtom` (`__libc_start_main(main, argc, argv, _init, _fini, ldso_fini)`):
-   single whole-atom `NoTpidr` ProofLib V4 `Shallow` proof (`Origins` + `WorldState` +
-   `RegionLiftTerm`) against out-of-source `VerifiedLibraries.Musl.Generated.LibcStartMainV4`.
+   single whole-atom `NoTpidr` ProofLib V5 Tier-0 (`MidProg`) proof against out-of-source
+   `VerifiedLibraries.Musl.Generated.LibcStartMainV4`.
 -/
 
 set_option autoImplicit false
@@ -41,12 +39,11 @@ open AtomSep
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
-open ProofLib.V4.L1
-open ProofLib.V4.Tactics
-open ProofLib.V4.Shallow
 open ProofLib.Arm64.V4
 open ProofLib.Arm64.V4.Bridges
-open VerifiedLibraries.Musl.Proofs
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
+open VerifiedLibraries.Musl.V5Helpers
 open VerifiedLibraries.Musl.Generated.LibcStartMainV4
 
 private theorem sp_sub_aligned {sp : BitVec 64} {n : Nat}
@@ -114,15 +111,6 @@ private theorem step_atom_blr_frameX30_conseq {onExit : ProcessOutcome → Prop}
     (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb' hcs))))
     (hcont rb' hcs)
 
-private inductive LsmPhase where
-  | beforeInit
-  | afterInit
-
-private def lsmState (preInit postInit R : SepProp) : ShallowState LsmPhase SepProp where
-  interpState
-    | .beforeInit => preInit ∗ R
-    | .afterInit  => postInit ∗ R
-
 private def initLibcV4Spec (envp argv0Ptr : BitVec 64) (preInit postInit : SepProp) :
     V4CallSpec SepProp where
   cc := 1
@@ -143,10 +131,6 @@ private def lsmV4Spec (mainAddr argcReg argvPtr : BitVec 64)
     ⌜∃ a3 a4 a5, args = [.int .w64 mainAddr, .int .w64 argcReg, .int .w64 argvPtr, a3, a4, a5]⌝ ∗
     ptsToU64 argvPtr argv0Dq argv0Ptr ∗ preInit ∗ R
   post := fun _ _ => ⌜False⌝
-
-private theorem decodeLE_w64_leBytes64 (v : BitVec 64) :
-    Val.decodeLE .w64 (leBytes64 v) = .int .w64 v :=
-  Val.decodeLE_encodeLE .w64 (v := .int .w64 v) rfl
 
 private theorem abiCallOk_specialize2 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx preS postS : SepProp} {spec : AbiSpec} {v0 v1 : BitVec 64}
@@ -430,12 +414,17 @@ theorem libc_start_main_atom_ok {onExit : ProcessOutcome → Prop}
   let initSpecV4 := initLibcV4Spec envp argv0Ptr preInit postInit
   let stage2SpecV4 := stage2V4Spec mainAddr argcZext argvPtr (postInit ∗ R)
   let lsmSpecV4 := lsmV4Spec mainAddr argcReg argvPtr argv0Dq argv0Ptr preInit R
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun s => if s = 1 then pl.atomAddr libc_start_main_stage2Atom.id else 0#64
-      calls := fun sym cc spec => sym = 0 ∧ cc = 1 ∧ spec = initSpecV4
-      callsInd := fun tgt cc spec =>
-        tgt = pl.atomAddr libc_start_main_stage2Atom.id ∧ cc = 2 ∧ spec = stage2SpecV4
-      callConvs := libcStartMain_ccTable }
+  let symAddr : SymId → BitVec 64 := fun
+    | 0 => pl.symAddr "__init_libc"
+    | 1 => pl.atomAddr libc_start_main_stage2Atom.id
+    | 2 => pl.atomAddr libc_start_mainAtom.id
+    | _ => 0#64
+  let stackOf : SymId → Nat := fun
+    | 0 => initLibcSpec.stackNeed
+    | _ => 48 + maxCalleeStack
+  let ext : Arm64EnvCtx :=
+    ((Arm64EnvCtx.empty symAddr libcStartMain_ccTable).withCall 0 1 initSpecV4).withCallInd
+      (pl.atomAddr libc_start_main_stage2Atom.id) 2 stage2SpecV4
   have hVen : ctx ⊢ AtomVeneersLoaded libc_start_mainAtom pl :=
     Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs (by
       intro r hr
@@ -449,8 +438,8 @@ theorem libc_start_main_atom_ok {onExit : ProcessOutcome → Prop}
     abiCallOk_specialize2 hinit_pre hinit_post hinit_libc
   have hInitFn : ctx ⊢ FnSpecAt onExit (pl.symAddr "__init_libc")
       (V4CallSpec.toCallSpec (CallSig.c 2 0 initLibcSpec.stackNeed .sysv) initSpecV4) := by
-    refine fnSpecAt_of_abiCallOk_v4 (cc := lsmCc1) (abiSpec := initAbiSpec)
-      (callConvToCallSig?_aapcs64C 2 0 initLibcSpec.stackNeed) (Nat.le_refl _)
+    refine fnSpecAt_of_abiCallOk_v5 (cc := lsmCc1) (abiSpec := initAbiSpec)
+      (callConvToCallSig?_aapcs64C 2 0 initLibcSpec.stackNeed) rfl (Nat.le_refl _)
       (fun rb => ?_) (fun _ _ => pure_sepConj_intro_left rfl (Entails.refl _)) hInitOk
     refine pure_sepConj_elim_left fun hEq => ?_
     change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] =
@@ -491,156 +480,72 @@ theorem libc_start_main_atom_ok {onExit : ProcessOutcome → Prop}
       hunder_exit hven_under_exit
   have hStage2Fn : ctx ⊢ FnSpecAt onExit (pl.atomAddr libc_start_main_stage2Atom.id)
       (V4CallSpec.toCallSpec (CallSig.c 3 0 stage2Stack .sysv) stage2SpecV4) := by
-    refine fnSpecAt_of_abiCallOk_v4 (cc := lsmCc2)
-      (callConvToCallSig?_aapcs64C 3 0 stage2Stack) (Nat.le_refl _)
+    refine fnSpecAt_of_abiCallOk_v5 (cc := lsmCc2)
+      (callConvToCallSig?_aapcs64C 3 0 stage2Stack) rfl (Nat.le_refl _)
       (fun rb => ?_) (fun _ _ => Entails.refl _) hStage2Ok
     refine pure_sepConj_elim_left fun hEq => ?_
     change [Val.int .w64 rb.x0, Val.int .w64 rb.x1, Val.int .w64 rb.x2] =
       [Val.int .w64 mainAddr, Val.int .w64 argcZext, Val.int .w64 argvPtr] at hEq
     simp only [List.cons.injEq, Val.int.injEq, heq_eq_eq, true_and, and_true] at hEq
     exact pure_sepConj_intro_left hEq (Entails.refl _)
-  have hLower : Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr libc_start_mainAtom.id) ctx
-      envCtx libcStartMain_cc (48 + maxCalleeStack) .sysv libcStartMain_l1 :=
-    (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit libc_start_mainAtom pl ctx
-      libcStartMain_ccTable libcStartMain_cc libcStartMain_hints libcStartMain_l1 envCtx
-      maxCalleeStack (fun _ => initLibcSpec.stackNeed)
-      rfl (fun _ hl => hl) hcode_lsm hVen libcStartMain_atom_ok libcStartMain_no_tpidr
-      (fun d _ => Nat.le_max_left _ _)
-      (fun desc calleeCc sig spec hMem hCc hSig hCall => by
-        simp only [libcStartMain_hints, List.mem_singleton] at hMem
-        subst hMem
-        rcases hCall with ⟨_, _, rfl⟩
-        have hCcEq : calleeCc = lsmCc1 := by
-          have hLu : libcStartMain_ccTable.lookup 1 = some lsmCc1 := rfl
-          rw [hLu] at hCc; exact Option.some.inj hCc.symm
-        subst hCcEq
-        have hSigEq : sig = CallSig.c 2 0 initLibcSpec.stackNeed .sysv := by
-          dsimp only [lsmCc1] at hSig
-          rw [callConvToCallSig?_aapcs64C 2 0 initLibcSpec.stackNeed] at hSig
-          exact Option.some.inj hSig.symm
-        subst hSigEq
-        refine ⟨rfl, ?_⟩
-        simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using hInitFn)
-      (hIndCalls := fun desc calleeCc targetPc spec hMem hCc hCall => by
-        simp only [libcStartMain_hints, List.mem_singleton] at hMem
-        subst hMem
-        rcases hCall with ⟨rfl, _, rfl⟩
-        have hCcEq : calleeCc = lsmCc2 := by
-          have hLu : libcStartMain_ccTable.lookup 2 = some lsmCc2 := rfl
-          rw [hLu] at hCc; exact Option.some.inj hCc.symm
-        subst hCcEq
-        refine ⟨stage2Stack, CallSig.c 3 0 stage2Stack .sysv, ?_,
-          callConvToCallSig?_aapcs64C 3 0 stage2Stack, hStage2Fn⟩
-        simp only [↓reduceIte]
-        dsimp only [libcStartMain_hints, stage2Stack, maxCalleeStack]
-        omega)
-      (hSyms := fun desc hMem => by
-        simp only [libcStartMain_hints, List.mem_singleton] at hMem
-        subst hMem
-        simp only [envCtx, ↓reduceIte, LinkPlacement.resolveTarget, LinkPlacement.targetBase]
-        change pl.atomAddr libc_start_main_stage2Atom.id =
-          pl.atomAddr libc_start_main_stage2Atom.id + 0#64 + BitVec.ofInt 64 0
-        bv_omega)).forget
-  let stSpec := lsmState preInit postInit R
-  let w0 : WorldState LsmPhase :=
-    { mem := MemState.ofSingleImmut argvPtr argv0Dq (leBytes64 argv0Ptr)
-      user := .beforeInit }
-  let rv : RegionView := { entry := 0, exits := [], bodyBlocks := [0] }
-  let prePred : List Val → WorldState LsmPhase → Prop := fun args w =>
-    (∃ a3 a4 a5, args = [.int .w64 mainAddr, .int .w64 argcReg, .int .w64 argvPtr, a3, a4, a5]) ∧
-    argvPtr.toNat + 8 ≤ 2 ^ 64 ∧
-    w = w0
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    have h0 : Arm64ExtSound onExit ctx
+        ((Arm64EnvCtx.empty symAddr libcStartMain_ccTable).withCall 0 1 initSpecV4) stackOf .sysv :=
+      arm64ExtSound_withCall (arm64ExtSound_empty symAddr libcStartMain_ccTable stackOf)
+        (cc := lsmCc1) rfl (callConvToCallSig?_aapcs64C 2 0 initLibcSpec.stackNeed) hInitFn
+    exact fun s cId c sig sp hCall hLk hSig => h0 s cId c sig sp hCall hLk hSig
   have hAbiV4 : AbiCallOk onExit (pl.atomAddr libc_start_mainAtom.id) ctx
       (V4CallSpec.toAbiSpec libcStartMain_cc (48 + maxCalleeStack) lsmSpecV4) .sysv :=
-    abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-      (stSpec := stSpec) (rv := rv) (pre := prePred) (exitPost := fun _ _ _ => False)
-      (by rfl) rfl rfl hLower
+    abiCallOk_of_singleMidFn_noTpidr
+      (ext := ext) (stackOf := stackOf) (sym := 2) (ccId := 0)
+      (cc := libcStartMain_cc) (sig := CallSig.c 6 0 (48 + maxCalleeStack) .sysv)
+      (fn := libcStartMain_l2) (spec := lsmSpecV4)
+      hExt rfl (callConvToCallSig?_aapcs64C 6 0 (48 + maxCalleeStack))
+      (fun envCtx hSym hInd hConv hEnvCalls =>
+        (libcStartMain_lowerSoundWith onExit pl ctx envCtx maxCalleeStack
+          (fun _ => initLibcSpec.stackNeed) hcode_lsm hVen
+          (fun d _ => Nat.le_max_left _ _)
+          (fun desc calleeCc sig spec hMem hCc hSig hCall => by
+            simp only [libcStartMain_hints, List.mem_singleton] at hMem
+            subst hMem
+            refine ⟨rfl, ?_⟩
+            have hFn : ctx ⊢ FnSpecAt onExit (pl.symAddr "__init_libc") (V4CallSpec.toCallSpec sig spec) :=
+              hEnvCalls 0 1 calleeCc sig spec hCc hSig hCall
+            simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using hFn)
+          (hIndCalls := fun desc calleeCc targetPc spec hMem hCc hCall => by
+            simp only [libcStartMain_hints, List.mem_singleton] at hMem
+            subst hMem
+            rw [hInd] at hCall
+            rcases hCall with ⟨rfl, _, rfl⟩ | hFalse
+            · have hCcEq : calleeCc = lsmCc2 := by
+                have hLu : libcStartMain_ccTable.lookup 2 = some lsmCc2 := rfl
+                rw [hLu] at hCc; exact Option.some.inj hCc.symm
+              subst hCcEq
+              refine ⟨stage2Stack, CallSig.c 3 0 stage2Stack .sysv, ?_,
+                callConvToCallSig?_aapcs64C 3 0 stage2Stack, hStage2Fn⟩
+              simp only [↓reduceIte]
+              dsimp only [libcStartMain_hints, stage2Stack, maxCalleeStack]
+              omega
+            · exact False.elim hFalse)
+          (hSyms := fun desc hMem => by
+            simp only [libcStartMain_hints, List.mem_singleton] at hMem
+            subst hMem
+            rw [hSym]
+            simp only [ext, symAddr, Arm64EnvCtx.withCallInd_symAddr,
+              LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+            change pl.atomAddr libc_start_main_stage2Atom.id =
+              pl.atomAddr libc_start_main_stage2Atom.id + 0#64 + BitVec.ofInt 64 0
+            bv_omega)).forget)
       (fun args => by
         dsimp only [lsmSpecV4, lsmV4Spec]
         refine pure_sepConj_elim_left fun ⟨a3, a4, a5, hArgs⟩ => ?_
-        refine Entails.trans (sepConj_mono_left _ ptsTo_noWrap) ?_
-        refine Entails.trans (by sep_perm :
-          (⌜argvPtr.toNat + (leBytes64 argv0Ptr).length ≤ 2 ^ 64⌝ ∗
-            ptsToU64 argvPtr argv0Dq argv0Ptr) ∗ (preInit ∗ R) ⊢
-          ⌜argvPtr.toNat + (leBytes64 argv0Ptr).length ≤ 2 ^ 64⌝ ∗
-            (ptsToU64 argvPtr argv0Dq argv0Ptr ∗ (preInit ∗ R))) ?_
-        refine pure_sepConj_elim_left fun hNw => ?_
-        refine Entails.trans ?_ (sepExists_intro _ w0)
-        refine pure_sepConj_intro_left ⟨⟨a3, a4, a5, hArgs⟩, by simpa [leBytes64] using hNw, rfl⟩ ?_
-        change (ptsTo argvPtr argv0Dq (leBytes64 argv0Ptr) ∗ (preInit ∗ R)) ⊢
-          interp (MemState.ofSingleImmut argvPtr argv0Dq (leBytes64 argv0Ptr)) ∗ (preInit ∗ R)
-        rw [interp_ofSingleImmut]
-        exact Entails.refl _)
-      (fun _ ab => by
-        refine regionLiftTerm_single_erased (blk := libcStartMain_l1.blocks[0]!) rfl
-          fun args w F ⟨⟨a3, a4, a5, hArgs⟩, hNw, hW⟩ _ => ?_
-        subst hArgs; subst hW
-        dsimp only [libcStartMain_l1, V4Block.ops, V4Block.term]
-        simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-        wp_erased_pure
-        refine wpOps_load_world_erased
-          (s := { origin := 0, off := 0, len := 8 })
-          (o := { kind := .immut argv0Dq, ext := { base := argvPtr, len := 8 } })
-          (by rfl)
-          (by
-            refine ⟨rfl, { kind := .immut argv0Dq, ext := { base := argvPtr, len := 8 } },
-              rfl, by simpa [Extent.NoWrap] using hNw, Nat.le_refl 8, ?_⟩
-            simp [envGet, Val.as64, BitVec.add_zero])
-          (MemState.wellSized_ofSingleImmut argvPtr argv0Dq (leBytes64 argv0Ptr)) ?_
-        wp_erased_pure
-        refine wpOps_call_rule (A := arm64V4Arch) (lm := .erased)
-          (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
-          (onExit := fun out _ => onExit out)
-          (spec := initSpecV4) (F := interp w0.mem ∗ R ∗ F)
-          (hCall := ⟨rfl, rfl, rfl⟩)
-          (hPre := by
-            have hRead : w0.mem.readSlice { origin := 0, off := 0, len := 8 } = leBytes64 argv0Ptr := by
-              simp only [w0, MemState.readSlice, MemState.ofSingleImmut, List.drop_zero]
-              exact List.take_of_length_le (by simp [leBytes64])
-            rw [hRead, decodeLE_w64_leBytes64]
-            dsimp only [initSpecV4, initLibcV4Spec, interpWorld, stSpec, lsmState]
-            change ((interp w0.mem ∗ (preInit ∗ R)) ∗ F) ⊢
-              ((⌜_⌝ ∗ preInit) ∗ (interp w0.mem ∗ R ∗ F))
-            simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD_cons_zero,
-              List.getD_cons_succ, envp, libcStartEnvpPtr]
-            refine Entails.trans (by sep_perm :
-              ((interp w0.mem ∗ (preInit ∗ R)) ∗ F) ⊢ (preInit ∗ (interp w0.mem ∗ R ∗ F))) ?_
-            exact sepConj_mono_left _ (pure_sepConj_intro_left trivial (Entails.refl _)))
-          (hCont := fun rets => by
-            dsimp only [initSpecV4, initLibcV4Spec]
-            change ((⌜rets = []⌝ ∗ postInit) ∗ (interp w0.mem ∗ R ∗ F)) ⊢ _
-            refine Entails.trans (Q := ⌜rets = []⌝ ∗ (interpWorld stSpec (w0.withUser .afterInit) ∗ F))
-              (by
-                dsimp only [interpWorld, stSpec, lsmState, WorldState.withUser]
-                change ((⌜rets = []⌝ ∗ postInit) ∗ (interp w0.mem ∗ R ∗ F)) ⊢
-                  ⌜rets = []⌝ ∗ ((interp w0.mem ∗ (postInit ∗ R)) ∗ F)
-                sep_perm) ?_
-            refine pure_sepConj_elim_left fun hRets => ?_
-            subst hRets
-            simp only [List.reverse_nil, List.nil_append]
-            wp_erased_pure
-            refine wpOps_nil_erased (A := arm64V4Arch) ?_
-            change _ ⊢ wpTerm arm64V4Arch .erased envCtx 0 _ _ _ (.tailCallInd 8 2 [6, 2, 0]) _
-            refine wpTerm_tailCallInd_erased (A := arm64V4Arch)
-              (tgt := pl.atomAddr libc_start_main_stage2Atom.id)
-              (spec := stage2SpecV4)
-              (F := interp w0.mem ∗ F)
-              (by simp [envGet, envCtx, Val.as64, arm64V4Arch])
-              ⟨rfl, rfl, rfl⟩
-              (by
-                dsimp only [stage2SpecV4, stage2V4Spec, interpWorld, stSpec, lsmState,
-                  WorldState.withUser]
-                change ((interp w0.mem ∗ (postInit ∗ R)) ∗ F) ⊢
-                  ((⌜_⌝ ∗ (postInit ∗ R)) ∗ (interp w0.mem ∗ F))
-                simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD_cons_zero,
-                  List.getD_cons_succ, argcZext, BitVec.zero_or, truncate32_zeroExtend64]
-                refine Entails.trans (by sep_perm :
-                  ((interp w0.mem ∗ (postInit ∗ R)) ∗ F) ⊢ ((postInit ∗ R) ∗ (interp w0.mem ∗ F))) ?_
-                exact sepConj_mono_left _ (pure_sepConj_intro_left trivial (Entails.refl _)))
-              fun _ => by
-                dsimp only [stage2SpecV4, stage2V4Spec]
-                change (⌜False⌝ ∗ (interp w0.mem ∗ F)) ⊢ _
-                exact pure_sepConj_elim_left False.elim))
+        subst hArgs
+        prog_inline; intro ab _
+        prog_steps
+        prog_ext_call! => _
+        prog_steps
+        prog_ind_call! => _
+        exact pure_sepConj_elim_left False.elim)
   refine AbiCallOk.conseq (spec := V4CallSpec.toAbiSpec libcStartMain_cc (48 + maxCalleeStack) lsmSpecV4)
     (by dsimp only [libcStartMainSpec, V4CallSpec.toAbiSpec, maxCalleeStack]; omega)
     (fun rb => by

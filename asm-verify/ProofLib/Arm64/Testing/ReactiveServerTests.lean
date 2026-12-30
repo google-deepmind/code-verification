@@ -32,42 +32,42 @@ namespace AtomSep.Testing.ReactiveServer
 open Arm64 Arm64.Process AtomSep
 
 /-- The default `always` is `True`: omitting it gives the same statement. -/
-example (prog : Program) (s0 : State) (post : ProcessOutcome → Prop) (oom : State → Prop) :
+example (prog : Program) (s0 : MtState) (post : ProcessOutcome → Prop) (oom : MtState → Prop) :
     ProcessPartialRunsTo prog s0 post oom =
       ProcessPartialRunsTo prog s0 post oom (fun _ _ => True) (fun _ _ => True) := rfl
 
 /-- `always` is checked at the initial state with the empty trace. -/
-theorem always_at_start {prog : Program} {s0 : State} {post : ProcessOutcome → Prop}
-    {oom : State → Prop} {tracePost : ProcessOutcome → List Effect → Prop}
-    {always : State → List Effect → Prop}
+theorem always_at_start {prog : Program} {s0 : MtState} {post : ProcessOutcome → Prop}
+    {oom : MtState → Prop} {tracePost : ProcessOutcome → List Effect → Prop}
+    {always : MtState → List Effect → Prop}
     (h : ProcessPartialRunsTo prog s0 post oom tracePost always) : always s0 [] :=
-  (h s0 [] (StepsTrace.refl s0)).1
+  (h s0 [] (MtStepsTrace.refl s0)).1
 
 /-- Non-vacuity of `always`: `always := fun _ _ => False` is never satisfiable. -/
-theorem not_processPartialRunsTo_always_false (prog : Program) (s0 : State)
-    (post : ProcessOutcome → Prop) (oom : State → Prop)
+theorem not_processPartialRunsTo_always_false (prog : Program) (s0 : MtState)
+    (post : ProcessOutcome → Prop) (oom : MtState → Prop)
     (tracePost : ProcessOutcome → List Effect → Prop) :
     ¬ ProcessPartialRunsTo prog s0 post oom tracePost (fun _ _ => False) :=
   fun h => always_at_start h
 
 /-- Positive: requests already handled at the current state make it responsive (zero steps). -/
-example {prog : Program} {s : State} {tr : List Effect}
-    {requestReady : State → Nat → Prop} {requestHandled : State → Nat → State → Prop}
+example {prog : Program} {s : MtState} {tr : List Effect}
+    {requestReady : MtState → Nat → Prop} {requestHandled : MtState → Nat → MtState → Prop}
     (hdone : ∀ req, requestReady s req → requestHandled s req s) :
     Responsive prog (fun s _ req => requestReady s req)
       (fun s _ req s' _ => requestHandled s req s') s tr :=
-  fun req hr => StepReachesTrace.here (hdone req hr)
+  fun req hr => MtStepReachesTrace.here (hdone req hr)
 
 /-- Positive: whole-binary bridges compose. -/
 example {elfBytes : List (BitVec 8)} {pre : ProcessInputs → Prop}
-    {post : ProcessInputs → ProcessOutcome → Prop} {Inv : ProcessInputs → State → Prop}
-    {requestReady : State → Nat → Prop} {requestHandled : State → Nat → State → Prop}
+    {post : ProcessInputs → ProcessOutcome → Prop} {Inv : ProcessInputs → MtState → Prop}
+    {requestReady : MtState → Nat → Prop} {requestHandled : MtState → Nat → MtState → Prop}
     (h : ElfPartialRunsTo elfBytes pre post)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0)
-    (hstep : ∀ inputs s s', Inv inputs s → Step Program.pureMem s s' → Inv inputs s')
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0))
+    (hstep : ∀ inputs s s', Inv inputs s → MtStepU Program.pureMem s s' → Inv inputs s')
     (hresp : ∀ inputs s, Inv inputs s → ∀ req, requestReady s req →
-      StepReachesTrace Program.pureMem (fun s' _ => requestHandled s req s') s []) :
+      MtStepReachesTrace Program.pureMem (fun s' _ => requestHandled s req s') s []) :
     ElfPartialRunsTo elfBytes pre post
       (always := fun _ => Responsive Program.pureMem (fun s _ req => requestReady s req)
         (fun s _ req s' _ => requestHandled s req s')) ∧
@@ -79,11 +79,11 @@ example {elfBytes : List (BitVec 8)} {pre : ProcessInputs → Prop}
 -- `always` conjunct must be supplied.
 /-- error: Type mismatch -/
 #guard_msgs (error, substring := true) in
-example {prog : Program} {s0 : State} {post : ProcessOutcome → Prop}
-    (h : ∀ s' tr, StepsTrace prog s0 s' tr →
+example {prog : Program} {s0 : MtState} {post : ProcessOutcome → Prop}
+    (h : ∀ s' tr, MtStepsTrace prog s0 s' tr →
       (∃ out, ProcessTerminatedOutcome s' out ∧ post out ∧ True) ∨
-      (s'.status = .OutOfMemory ∧ False) ∨
-      (s'.status = .Running ∧ ∃ s'', Step prog s' s'')) :
+      (s'.procStatus = .OutOfMemory ∧ False) ∨
+      (s'.procStatus = .Running ∧ ∃ s'', MtStepU prog s' s'')) :
     ProcessPartialRunsTo prog s0 post := h
 
 /-! ## Interactive-Mode OOM Adequacy Regression Tests -/
@@ -125,17 +125,17 @@ example (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : Stat
     (hrlim : inputs.init.rlimits = {})
     (hload : img.loadState inputs = .ok s0)
     (hexec :
-      let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
+      let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
       (oomAllowed ∗ fullStateWorldInteractiveAt g s0' ∗ oomStopAllowed onStop) ⊢
         ExecAt (fun _ => False) img.entry)
     (hstop_step : ∀ u, u.status = .Running → onStop u →
       (∃ s', Step Program.pureMem u s') ∧
-      (∀ s', Step Program.pureMem u s' → ∃ out, ProcessTerminatedOutcome s' out ∧ P s' out)) :
-    let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
+      (∀ s', Step Program.pureMem u s' → ∃ out, SingleProcessTerminatedOutcome s' out ∧ P s' out)) :
+    let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
     ((∀ s, Steps Program.pureMem s0' s → s.status ≠ .OutOfMemory) →
-      ProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
-      ∀ sf out, Steps Program.pureMem s0' sf → ProcessTerminatedOutcome sf out → P sf out) :=
+      SingleProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
+      ∀ sf out, Steps Program.pureMem s0' sf → SingleProcessTerminatedOutcome sf out → P sf out) :=
   elf_loadState_setStdinQueue_adequacy_interactive_oom_stop_at g htop hrlim hload hexec hstop_step
 
 /-- Positive: `elf_loadState_setStdinQueue_adequacy_interactive_oom_diverge_demonic_at` requires
@@ -151,7 +151,7 @@ example (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : Stat
     (hload : img.loadState inputs = .ok s0)
     (hne : ∀ r, pc_mid r ≠ pc_hdr)
     (hEntry :
-      let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
+      let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
       Reaches (fun _ => False) img.entry (oomAllowed ∗ fullStateWorldInteractiveAt g s0')
         (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv 0))
     (hMid : ∀ r, Reaches (fun _ => False) pc_hdr (Inv r)
@@ -160,8 +160,8 @@ example (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : Stat
       (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv (r + 1)))
     (hInvTrace : ∀ r, Inv r ⊢ channelTrace (evsAt r))
     (hGrow : ∀ L, ∃ N, L < (evsAt N).length) :
-    let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
+    let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
     ((∀ s, Steps Program.pureMem s0' s → s.status ≠ .OutOfMemory) →
       (∀ sf, Steps Program.pureMem s0' sf → sf.status = .Running) ∧
       (∀ sf, Steps Program.pureMem s0' sf →
@@ -180,17 +180,17 @@ example (g : VaGranularity) {img : ElfImage} {inputs : ProcessInputs} {s0 : Stat
     (hrlim : inputs.init.rlimits = {})
     (hload : img.loadState inputs = .ok s0)
     (hexec :
-      let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
+      let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
       (oomAllowed ∗ fullStateWorldInteractiveAt g s0' ∗ stopAllowed onStop) ⊢
         ExecAt (fun _ => False) img.entry)
     (hstop_step : ∀ u, u.status = .Running → onStop u →
       (∃ s', Step Program.pureMem u s') ∧
-      (∀ s', Step Program.pureMem u s' → ∃ out, ProcessTerminatedOutcome s' out ∧ P s' out)) :
-    let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
+      (∀ s', Step Program.pureMem u s' → ∃ out, SingleProcessTerminatedOutcome s' out ∧ P s' out)) :
+    let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
     ((∀ s, Steps Program.pureMem s0' s → s.status ≠ .OutOfMemory) →
-      ProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
-      ∀ sf out, Steps Program.pureMem s0' sf → ProcessTerminatedOutcome sf out → P sf out) :=
+      SingleProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
+      ∀ sf out, Steps Program.pureMem s0' sf → SingleProcessTerminatedOutcome sf out → P sf out) :=
   elf_loadState_setStdinQueue_adequacy_interactive_oom_stop_at g htop hrlim hload hexec hstop_step
 
 end AtomSep.Testing.ReactiveServer

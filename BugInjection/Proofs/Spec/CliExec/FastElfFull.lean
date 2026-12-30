@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64.Process.FastElf
+public import ProofLib.Core.FastExec.FastSegRegion
 public import BugInjection.Proofs.Spec.CliExec.FastElfSymtab
 public meta import Lean
 public meta import Arm64.Trusted.Process.Loader
@@ -33,10 +34,12 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.FastElfFull
 
 open Arm64 Arm64.Process AtomSep.Process
+open ProofLib.Core.FastExec (ByteTree Chunk8 FastRegion takeBytesTree takeBytesTree_matches)
 open CryptoVerification.SignalSession (CliElfAddrs resolveCliElfAddrs)
 open Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab
   (parse_symbols_eq_of_parse fastCheckCliElfAddrsSymtab fastCheckCliElfAddrsSymtabAt
-   resolveCliElfAddrs_of_fastCheck resolveCliElfAddrs_of_fastCheckAt)
+   fastCheckCliElfAddrsSymtabWith resolveCliElfAddrs_of_fastCheck
+   resolveCliElfAddrs_of_fastCheckAt resolveCliElfAddrs_of_fastCheckWith)
 
 /-! ## 1. Symbolic `.symtab` Projection (`parseSymbolsOrEmpty`) -/
 
@@ -499,6 +502,305 @@ theorem parse_of_desc_and_segs {bytes : List (BitVec 8)} {desc : FastElfDesc} {i
   rw [hsyms, hsyms_eq]
   exact hparse
 
+/-- Transparent `ElfImage` constructed from a `FastElfDesc` and raw ELF bytes without
+elaborating a 1.5 MB `List (BitVec 8)` via `elf_image%`. -/
+def mkElfImageFromDesc (desc : FastElfDesc) (bytes : List (BitVec 8)) : ElfImage :=
+  { desc.toElfImage bytes with symbols := parseSymbolsOrEmpty bytes }
+
+/-- Direct `ElfImage.parse` assembly when `img` is defined via `mkElfImageFromDesc desc bytes`
+(avoids per-segment byte comparison). -/
+theorem parse_of_desc_eq {bytes : List (BitVec 8)} {desc : FastElfDesc}
+    (hdesc : fastCheckElfDesc bytes desc = true) :
+    ElfImage.parse bytes = .ok (mkElfImageFromDesc desc bytes) := by
+  obtain ⟨syms, hparse⟩ := ElfImage.exists_parse_of_fastCheckDesc hdesc
+  have hps := parse_symbols_eq_of_parse hparse
+  have hsyms_eq : parseSymbolsOrEmpty bytes = syms := parseSymbolsOrEmpty_eq_of_ok hps
+  unfold mkElfImageFromDesc
+  rw [hsyms_eq]
+  exact hparse
+
+/-! ## 3b. Lazy 4 KiB `natToByteTree4096` Builders & Zero-Unpack `FastRegion` Verification -/
+
+/-- Unpack 8 little-endian bytes from `v : Nat` into a `ByteTree.oct` leaf using kernel primitive
+`Nat.shiftRight` (no `List.cons` allocation; lazy per-byte under WHNF). -/
+def natToByteTree8 (v : Nat) : ProofLib.Core.FastExec.ByteTree :=
+  .oct
+    ⟨BitVec.ofNat 8 v,
+     BitVec.ofNat 8 (Nat.shiftRight v 8),
+     BitVec.ofNat 8 (Nat.shiftRight v 16),
+     BitVec.ofNat 8 (Nat.shiftRight v 24),
+     BitVec.ofNat 8 (Nat.shiftRight v 32),
+     BitVec.ofNat 8 (Nat.shiftRight v 40),
+     BitVec.ofNat 8 (Nat.shiftRight v 48),
+     BitVec.ofNat 8 (Nat.shiftRight v 56)⟩
+
+/-- Lazily split a `2 * halfLen`-byte little-endian `Nat` (`bits = halfLen * 8`) into low and high
+`ByteTree` children using kernel-primitive `Nat.shiftRight`/`Nat.shiftLeft`/`Nat.sub`. Only the
+traversed root-to-leaf path is evaluated on access, avoiding unpacking untouched bytes. -/
+def natToByteTreePair (halfLen bits : Nat) (f : Nat → ProofLib.Core.FastExec.ByteTree) (v : Nat) :
+    ProofLib.Core.FastExec.ByteTree :=
+  let hi := Nat.shiftRight v bits
+  .node halfLen (f (Nat.sub v (Nat.shiftLeft hi bits))) (f hi)
+
+def natToByteTree16   : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 8    64    natToByteTree8
+def natToByteTree32   : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 16   128   natToByteTree16
+def natToByteTree64   : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 32   256   natToByteTree32
+def natToByteTree128  : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 64   512   natToByteTree64
+def natToByteTree256  : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 128  1024  natToByteTree128
+def natToByteTree512  : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 256  2048  natToByteTree256
+def natToByteTree1024 : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 512  4096  natToByteTree512
+def natToByteTree2048 : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 1024 8192  natToByteTree1024
+def natToByteTree4096 : Nat → ProofLib.Core.FastExec.ByteTree := natToByteTreePair 2048 16384 natToByteTree2048
+
+private theorem base_mul_pow2 {a b m n : Nat} (ha : a = 2 ^ m) (hb : b = 2 ^ m) (hmn : m + m = n) :
+    Nat.mul a b = 2 ^ n := by
+  change a * b = 2 ^ n
+  rw [ha, hb, ← Nat.pow_add, hmn]
+
+private theorem fb_base8_pow2    : AsmCore.Process.FileBytes.base8    = 2 ^ 64    := rfl
+private theorem fb_base16_pow2   : AsmCore.Process.FileBytes.base16   = 2 ^ 128   := base_mul_pow2 fb_base8_pow2    fb_base8_pow2    rfl
+private theorem fb_base32_pow2   : AsmCore.Process.FileBytes.base32   = 2 ^ 256   := base_mul_pow2 fb_base16_pow2   fb_base16_pow2   rfl
+private theorem fb_base64_pow2   : AsmCore.Process.FileBytes.base64   = 2 ^ 512   := base_mul_pow2 fb_base32_pow2   fb_base32_pow2   rfl
+private theorem fb_base128_pow2  : AsmCore.Process.FileBytes.base128  = 2 ^ 1024  := base_mul_pow2 fb_base64_pow2   fb_base64_pow2   rfl
+private theorem fb_base256_pow2  : AsmCore.Process.FileBytes.base256  = 2 ^ 2048  := base_mul_pow2 fb_base128_pow2  fb_base128_pow2  rfl
+private theorem fb_base512_pow2  : AsmCore.Process.FileBytes.base512  = 2 ^ 4096  := base_mul_pow2 fb_base256_pow2  fb_base256_pow2  rfl
+private theorem fb_base1024_pow2 : AsmCore.Process.FileBytes.base1024 = 2 ^ 8192  := base_mul_pow2 fb_base512_pow2  fb_base512_pow2  rfl
+private theorem fb_base2048_pow2 : AsmCore.Process.FileBytes.base2048 = 2 ^ 16384 := base_mul_pow2 fb_base1024_pow2 fb_base1024_pow2 rfl
+
+private theorem natToByteTree8_matches (v : Nat) :
+    (natToByteTree8 v).Matches (AsmCore.Process.FileBytes.unpack8 v []) := by
+  have h1 : Nat.shiftRight v 8 = Nat.div v 0x1_00 := by
+    change v >>> 8 = v / 0x1_00; rw [Nat.shiftRight_eq_div_pow]
+  have h2 : Nat.shiftRight v 16 = Nat.div v 0x1_00_00 := by
+    change v >>> 16 = v / 0x1_00_00; rw [Nat.shiftRight_eq_div_pow]
+  have h3 : Nat.shiftRight v 24 = Nat.div v 0x1_00_00_00 := by
+    change v >>> 24 = v / 0x1_00_00_00; rw [Nat.shiftRight_eq_div_pow]
+  have h4 : Nat.shiftRight v 32 = Nat.div v 0x1_00_00_00_00 := by
+    change v >>> 32 = v / 0x1_00_00_00_00; rw [Nat.shiftRight_eq_div_pow]
+  have h5 : Nat.shiftRight v 40 = Nat.div v 0x1_00_00_00_00_00 := by
+    change v >>> 40 = v / 0x1_00_00_00_00_00; rw [Nat.shiftRight_eq_div_pow]
+  have h6 : Nat.shiftRight v 48 = Nat.div v 0x1_00_00_00_00_00_00 := by
+    change v >>> 48 = v / 0x1_00_00_00_00_00_00; rw [Nat.shiftRight_eq_div_pow]
+  have h7 : Nat.shiftRight v 56 = Nat.div v 0x1_00_00_00_00_00_00_00 := by
+    change v >>> 56 = v / 0x1_00_00_00_00_00_00_00; rw [Nat.shiftRight_eq_div_pow]
+  unfold natToByteTree8 AsmCore.Process.FileBytes.unpack8
+  rw [h1, h2, h3, h4, h5, h6, h7]
+  exact ProofLib.Core.FastExec.ByteTree.matches_oct _
+
+private def LocalChunk (n : Nat) (f : List (BitVec 8) → List (BitVec 8)) : Prop :=
+  (f []).length = n ∧ ∀ tail, f tail = f [] ++ tail
+
+private theorem localChunk_unpack8 (v : Nat) :
+    LocalChunk 8 (AsmCore.Process.FileBytes.unpack8 v) :=
+  ⟨rfl, fun _ => rfl⟩
+
+private theorem localChunk_unpackPair {n : Nat} {f : Nat → List (BitVec 8) → List (BitVec 8)}
+    {base : Nat} (hf : ∀ w, LocalChunk n (f w)) (v : Nat) :
+    LocalChunk (n + n) (AsmCore.Process.FileBytes.unpackPair f base v) := by
+  obtain ⟨h1l, h1a⟩ := hf (Nat.mod v base)
+  obtain ⟨h2l, h2a⟩ := hf (Nat.div v base)
+  refine ⟨?_, ?_⟩
+  · change (f (Nat.mod v base) (f (Nat.div v base) [])).length = n + n
+    rw [h1a, List.length_append, h1l, h2l]
+  · intro tail
+    change f (Nat.mod v base) (f (Nat.div v base) tail) =
+      f (Nat.mod v base) (f (Nat.div v base) []) ++ tail
+    rw [h1a (f (Nat.div v base) tail), h2a tail, h1a (f (Nat.div v base) []), List.append_assoc]
+
+private theorem localChunk_unpack16   (v : Nat) : LocalChunk 16   (AsmCore.Process.FileBytes.unpack16 v)   := localChunk_unpackPair localChunk_unpack8 v
+private theorem localChunk_unpack32   (v : Nat) : LocalChunk 32   (AsmCore.Process.FileBytes.unpack32 v)   := localChunk_unpackPair localChunk_unpack16 v
+private theorem localChunk_unpack64   (v : Nat) : LocalChunk 64   (AsmCore.Process.FileBytes.unpack64 v)   := localChunk_unpackPair localChunk_unpack32 v
+private theorem localChunk_unpack128  (v : Nat) : LocalChunk 128  (AsmCore.Process.FileBytes.unpack128 v)  := localChunk_unpackPair localChunk_unpack64 v
+private theorem localChunk_unpack256  (v : Nat) : LocalChunk 256  (AsmCore.Process.FileBytes.unpack256 v)  := localChunk_unpackPair localChunk_unpack128 v
+private theorem localChunk_unpack512  (v : Nat) : LocalChunk 512  (AsmCore.Process.FileBytes.unpack512 v)  := localChunk_unpackPair localChunk_unpack256 v
+private theorem localChunk_unpack1024 (v : Nat) : LocalChunk 1024 (AsmCore.Process.FileBytes.unpack1024 v) := localChunk_unpackPair localChunk_unpack512 v
+private theorem localChunk_unpack2048 (v : Nat) : LocalChunk 2048 (AsmCore.Process.FileBytes.unpack2048 v) := localChunk_unpackPair localChunk_unpack1024 v
+private theorem localChunk_unpack4096 (v : Nat) : LocalChunk 4096 (AsmCore.Process.FileBytes.unpack4096 v) := localChunk_unpackPair localChunk_unpack2048 v
+
+private theorem natToByteTreePair_matches {n bits : Nat}
+    {f : Nat → List (BitVec 8) → List (BitVec 8)} {g : Nat → ProofLib.Core.FastExec.ByteTree}
+    {base : Nat} (hbase : base = 2 ^ bits)
+    (hchunk : ∀ w, LocalChunk n (f w))
+    (hg : ∀ w, (g w).Matches (f w []))
+    (v : Nat) :
+    (natToByteTreePair n bits g v).Matches (AsmCore.Process.FileBytes.unpackPair f base v []) := by
+  unfold natToByteTreePair AsmCore.Process.FileBytes.unpackPair
+  have hhi : Nat.shiftRight v bits = Nat.div v base := by
+    change v >>> bits = v / base
+    rw [hbase, Nat.shiftRight_eq_div_pow]
+  have hlo : Nat.sub v (Nat.shiftLeft (Nat.shiftRight v bits) bits) = Nat.mod v base := by
+    change v - ((v >>> bits) <<< bits) = v % base
+    rw [hbase, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+    have hdm := Nat.div_add_mod v (2 ^ bits)
+    rw [Nat.mul_comm] at hdm
+    omega
+  obtain ⟨hc1, hc2⟩ := hchunk (Nat.mod v base)
+  dsimp only
+  rw [hlo, hhi, hc2]
+  have hnode := ProofLib.Core.FastExec.ByteTree.matches_node (hg (Nat.mod v base)) (hg (Nat.div v base))
+  rwa [hc1] at hnode
+
+private theorem natToByteTree16_matches   (v : Nat) : (natToByteTree16 v).Matches   (AsmCore.Process.FileBytes.unpack16 v [])   := natToByteTreePair_matches fb_base8_pow2    localChunk_unpack8    natToByteTree8_matches    v
+private theorem natToByteTree32_matches   (v : Nat) : (natToByteTree32 v).Matches   (AsmCore.Process.FileBytes.unpack32 v [])   := natToByteTreePair_matches fb_base16_pow2   localChunk_unpack16   natToByteTree16_matches   v
+private theorem natToByteTree64_matches   (v : Nat) : (natToByteTree64 v).Matches   (AsmCore.Process.FileBytes.unpack64 v [])   := natToByteTreePair_matches fb_base32_pow2   localChunk_unpack32   natToByteTree32_matches   v
+private theorem natToByteTree128_matches  (v : Nat) : (natToByteTree128 v).Matches  (AsmCore.Process.FileBytes.unpack128 v [])  := natToByteTreePair_matches fb_base64_pow2   localChunk_unpack64   natToByteTree64_matches   v
+private theorem natToByteTree256_matches  (v : Nat) : (natToByteTree256 v).Matches  (AsmCore.Process.FileBytes.unpack256 v [])  := natToByteTreePair_matches fb_base128_pow2  localChunk_unpack128  natToByteTree128_matches  v
+private theorem natToByteTree512_matches  (v : Nat) : (natToByteTree512 v).Matches  (AsmCore.Process.FileBytes.unpack512 v [])  := natToByteTreePair_matches fb_base256_pow2  localChunk_unpack256  natToByteTree256_matches  v
+private theorem natToByteTree1024_matches (v : Nat) : (natToByteTree1024 v).Matches (AsmCore.Process.FileBytes.unpack1024 v []) := natToByteTreePair_matches fb_base512_pow2  localChunk_unpack512  natToByteTree512_matches  v
+private theorem natToByteTree2048_matches (v : Nat) : (natToByteTree2048 v).Matches (AsmCore.Process.FileBytes.unpack2048 v []) := natToByteTreePair_matches fb_base1024_pow2 localChunk_unpack1024 natToByteTree1024_matches v
+theorem natToByteTree4096_matches         (v : Nat) : (natToByteTree4096 v).Matches (AsmCore.Process.FileBytes.unpack4096 v []) := natToByteTreePair_matches fb_base2048_pow2 localChunk_unpack2048 natToByteTree2048_matches v
+
+private theorem unpack8_zero : AsmCore.Process.FileBytes.unpack8 0 [] = List.replicate 8 0#8 := rfl
+
+private theorem unpackPair_zero {n m : Nat} (hm : n + n = m)
+    {f : Nat → List (BitVec 8) → List (BitVec 8)} {base : Nat}
+    (hchunk : ∀ w, LocalChunk n (f w))
+    (hf0 : f 0 [] = List.replicate n 0#8) :
+    AsmCore.Process.FileBytes.unpackPair f base 0 [] = List.replicate m 0#8 := by
+  subst hm
+  unfold AsmCore.Process.FileBytes.unpackPair
+  have hmod : Nat.mod 0 base = 0 := Nat.zero_mod base
+  have hdiv : Nat.div 0 base = 0 := Nat.zero_div base
+  obtain ⟨_, hc2⟩ := hchunk 0
+  rw [hmod, hdiv, hc2, hf0, List.replicate_add]
+
+private theorem unpack16_zero   : AsmCore.Process.FileBytes.unpack16 0 []   = List.replicate 16 0#8   := unpackPair_zero rfl localChunk_unpack8    unpack8_zero
+private theorem unpack32_zero   : AsmCore.Process.FileBytes.unpack32 0 []   = List.replicate 32 0#8   := unpackPair_zero rfl localChunk_unpack16   unpack16_zero
+private theorem unpack64_zero   : AsmCore.Process.FileBytes.unpack64 0 []   = List.replicate 64 0#8   := unpackPair_zero rfl localChunk_unpack32   unpack32_zero
+private theorem unpack128_zero  : AsmCore.Process.FileBytes.unpack128 0 []  = List.replicate 128 0#8  := unpackPair_zero rfl localChunk_unpack64   unpack64_zero
+private theorem unpack256_zero  : AsmCore.Process.FileBytes.unpack256 0 []  = List.replicate 256 0#8  := unpackPair_zero rfl localChunk_unpack128  unpack128_zero
+private theorem unpack512_zero  : AsmCore.Process.FileBytes.unpack512 0 []  = List.replicate 512 0#8  := unpackPair_zero rfl localChunk_unpack256  unpack256_zero
+private theorem unpack1024_zero : AsmCore.Process.FileBytes.unpack1024 0 [] = List.replicate 1024 0#8 := unpackPair_zero rfl localChunk_unpack512  unpack512_zero
+private theorem unpack2048_zero : AsmCore.Process.FileBytes.unpack2048 0 [] = List.replicate 2048 0#8 := unpackPair_zero rfl localChunk_unpack1024 unpack1024_zero
+private theorem unpack4096_zero : AsmCore.Process.FileBytes.unpack4096 0 [] = List.replicate 4096 0#8 := unpackPair_zero rfl localChunk_unpack2048 unpack2048_zero
+
+private theorem take4096_unpack4096 (v : Nat) (rest : List (BitVec 8)) :
+    (AsmCore.Process.FileBytes.unpack4096 v rest).take 4096 =
+      AsmCore.Process.FileBytes.unpack4096 v [] := by
+  obtain ⟨hc1, hc2⟩ := localChunk_unpack4096 v
+  rw [hc2, List.take_append_of_le_length (by rw [hc1]), List.take_of_length_le (by rw [hc1])]
+
+theorem natToByteTree4096_matches_drop {bytes rest : List (BitVec 8)} {off v : Nat}
+    (hdrop : bytes.drop off = AsmCore.Process.FileBytes.unpack4096 v rest) :
+    (natToByteTree4096 v).Matches ((bytes.drop off).take 4096) := by
+  rw [hdrop, take4096_unpack4096]
+  exact natToByteTree4096_matches v
+
+theorem zeroTree4096_matches_drop {bytes rest : List (BitVec 8)} {off : Nat}
+    (hdrop : bytes.drop off = AsmCore.Process.FileBytes.unpack4096 0 rest) :
+    (ProofLib.Core.FastExec.ByteTree.zeroTree 4096).Matches ((bytes.drop off).take 4096) := by
+  rw [hdrop, take4096_unpack4096, unpack4096_zero]
+  exact ProofLib.Core.FastExec.ByteTree.zeroTree_matches 4096
+
+theorem takeBytesTree_matches_drop {bytes rest : List (BitVec 8)} {off len fileSize : Nat}
+    (hLen : bytes.length = fileSize)
+    (hbound : Nat.ble (off + len) fileSize = true)
+    (hdrop : bytes.drop off = rest) :
+    (ProofLib.Core.FastExec.takeBytesTree len rest).Matches ((bytes.drop off).take len) := by
+  have hle : len ≤ rest.length := by
+    rw [← hdrop, List.length_drop, hLen]
+    have hb := Nat.le_of_ble_eq_true hbound
+    omega
+  rw [hdrop]
+  exact ProofLib.Core.FastExec.takeBytesTree_matches hle
+
+theorem matches_node_take_at {l r : ProofLib.Core.FastExec.ByteTree} {bytes : List (BitVec 8)}
+    {off a b fileSize : Nat}
+    (hLen : bytes.length = fileSize)
+    (ha : Nat.ble (off + a) fileSize = true)
+    (hl : l.Matches ((bytes.drop off).take a))
+    (hr : r.Matches ((bytes.drop (off + a)).take b)) :
+    (ProofLib.Core.FastExec.ByteTree.node a l r).Matches ((bytes.drop off).take (a + b)) := by
+  have hale : a ≤ (bytes.drop off).length := by
+    rw [List.length_drop, hLen]
+    have hb := Nat.le_of_ble_eq_true ha
+    omega
+  have hlen : ((bytes.drop off).take a).length = a := by rw [List.length_take]; omega
+  have hr' : r.Matches (((bytes.drop off).drop a).take b) := by
+    rw [List.drop_drop]
+    exact hr
+  have hn := ProofLib.Core.FastExec.ByteTree.matches_node hl hr'
+  rw [hlen] at hn
+  rwa [← List.take_append_drop a ((bytes.drop off).take (a + b)),
+    List.take_take, Nat.min_eq_left (Nat.le_add_right a b),
+    List.drop_take, Nat.add_sub_cancel_left]
+
+theorem matches_seg_bss {bytes : List (BitVec 8)} {d : FastSegDesc}
+    (hfl0 : d.fileLen = 0) :
+    (ProofLib.Core.FastExec.ByteTree.zeroTree d.padLen).Matches (d.toBytes bytes) := by
+  rw [FastSegDesc.toBytes_eq_append, hfl0, List.take_zero, List.nil_append]
+  exact ProofLib.Core.FastExec.ByteTree.zeroTree_matches d.padLen
+
+theorem matches_seg_no_pad {t : ProofLib.Core.FastExec.ByteTree} {bytes : List (BitVec 8)}
+    {d : FastSegDesc}
+    (hpad0 : d.padLen = 0)
+    (ht : t.Matches ((bytes.drop d.fileStart).take d.fileLen)) :
+    t.Matches (d.toBytes bytes) := by
+  rw [FastSegDesc.toBytes_eq_append, hpad0, List.replicate_zero, List.append_nil]
+  exact ht
+
+theorem matches_seg_with_pad {t : ProofLib.Core.FastExec.ByteTree} {bytes : List (BitVec 8)}
+    {d : FastSegDesc} {fileSize : Nat}
+    (hLen : bytes.length = fileSize)
+    (hbound : Nat.ble (d.fileStart + d.fileLen) fileSize = true)
+    (ht : t.Matches ((bytes.drop d.fileStart).take d.fileLen)) :
+    (ProofLib.Core.FastExec.ByteTree.node d.fileLen t (ProofLib.Core.FastExec.ByteTree.zeroTree d.padLen)).Matches (d.toBytes bytes) := by
+  have hle : d.fileLen ≤ (bytes.drop d.fileStart).length := by
+    rw [List.length_drop, hLen]
+    have hb := Nat.le_of_ble_eq_true hbound
+    omega
+  have hlen : ((bytes.drop d.fileStart).take d.fileLen).length = d.fileLen := by
+    rw [List.length_take]; omega
+  have hn := ProofLib.Core.FastExec.ByteTree.matches_node ht (ProofLib.Core.FastExec.ByteTree.zeroTree_matches d.padLen)
+  rw [hlen, ← FastSegDesc.toBytes_eq_append] at hn
+  exact hn
+
+theorem fastRegion_lookup_nil (bytes : List (BitVec 8)) :
+    ∀ a : BitVec 64,
+      FastRegion.lookup [] a = AsmCore.Snapshot.loadCellAt (([] : List FastSegDesc).map (FastSegDesc.toRegion bytes)) a :=
+  fun _ => rfl
+
+theorem fastRegion_lookup_cons_desc {d : FastSegDesc} {ds : List FastSegDesc}
+    {bytes : List (BitVec 8)} {t : ProofLib.Core.FastExec.ByteTree} {rs : List FastRegion}
+    (hbound : FastElfCore.FastSegDesc.BoundsOk bytes.length d)
+    (hmatch : t.Matches (d.toBytes bytes))
+    (htail : ∀ a : BitVec 64,
+      FastRegion.lookup rs a = AsmCore.Snapshot.loadCellAt (ds.map (FastSegDesc.toRegion bytes)) a) :
+    ∀ a : BitVec 64,
+      FastRegion.lookup ({ start := d.start, len := d.regionSize, perm := d.perm, nonAnonLen := d.nonAnonLen, tree := t } :: rs) a =
+        AsmCore.Snapshot.loadCellAt ((d :: ds).map (FastSegDesc.toRegion bytes)) a := by
+  intro a
+  have hblen : (d.toBytes bytes).length = d.regionSize :=
+    FastElfCore.FastSegDesc.toBytes_length_of_boundsOk hbound
+  simp only [List.map_cons, FastRegion.lookup, FastRegion.vmetaAt, FastSegDesc.toRegion,
+    AsmCore.Snapshot.loadCellAt, List.findSome?_cons, hblen]
+  by_cases hi : (a - d.start).toNat < d.regionSize
+  · have hi' : (a - d.start).toNat < (d.toBytes bytes).length := by omega
+    have hg : t.get? (a - d.start).toNat = some ((d.toBytes bytes)[(a - d.start).toNat]'hi') := by
+      rw [hmatch.2, List.getElem?_eq_getElem hi']
+    simp only [hi, ↓reduceIte, ↓reduceDIte, hg, ProofLib.Core.FastExec.optByteZero]
+    congr 2; split <;> simp_all
+  · simp only [hi, ↓reduceIte, ↓reduceDIte]
+    exact htail a
+
+theorem fastRegion_lookup_of_parse {bytes : List (BitVec 8)} {desc : FastElfDesc}
+    {img : ElfImage} {rs : List FastRegion}
+    (hdesc : FastElfCore.fastCheckElfDescFor Arm64.Process.arm64ElfCfg bytes desc = true)
+    (hparse : ElfImage.parse bytes = .ok img)
+    (h : ∀ a : BitVec 64,
+      FastRegion.lookup rs a = AsmCore.Snapshot.loadCellAt (desc.segments.map (FastSegDesc.toRegion bytes)) a) :
+    ∀ a : BitVec 64, FastRegion.lookup rs a = AsmCore.Snapshot.loadCellAt img.segments a := by
+  have hsegs := (desc.fields_eq_of_parseFor hdesc hparse).2.2.2.2.2
+  intro a
+  rw [hsegs]
+  exact h a
+
+theorem boundsOk_at_idx {bytes : List (BitVec 8)} {desc : FastElfDesc} {d : FastSegDesc} {i : Nat}
+    (hdesc : FastElfCore.fastCheckElfDescFor Arm64.Process.arm64ElfCfg bytes desc = true)
+    (hget : desc.segments[i]? = some d) :
+    FastElfCore.FastSegDesc.BoundsOk bytes.length d :=
+  FastElfCore.FastElfDesc.boundsOk_of_fastCheckElfDescFor hdesc d (List.mem_of_getElem? hget)
+
 end Symbolic.BugInjection.Proofs.CliExec.FastElfFull
 
 public meta section
@@ -507,8 +809,9 @@ namespace Symbolic.BugInjection.Proofs.CliExec.FastElfFull
 
 open Lean Elab Term Command
 open Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab
-  (fastCheckCliElfAddrsSymtab fastCheckCliElfAddrsSymtabAt
-   resolveCliElfAddrs_of_fastCheck resolveCliElfAddrs_of_fastCheckAt)
+  (fastCheckCliElfAddrsSymtab fastCheckCliElfAddrsSymtabAt fastCheckCliElfAddrsSymtabWith
+   resolveCliElfAddrs_of_fastCheck resolveCliElfAddrs_of_fastCheckAt
+   resolveCliElfAddrs_of_fastCheckWith)
 
 def permToExpr (p : Arm64.Perm) : Expr :=
   mkAppN (Lean.mkConst ``AsmCore.Perm.mk)
@@ -744,6 +1047,7 @@ structure MetaElfSummary where
   brkStart  : Nat
   eShoff    : Nat
   symStart? : Option Nat
+  strLast?  : Option Nat
 
 def baGetByte (ba : ByteArray) (off : Nat) : Nat :=
   if h : off < ba.size then (ba.get off h).toNat else 0
@@ -828,13 +1132,21 @@ def parseMetaElfSummary (ba : ByteArray) : Except String MetaElfSummary := do
           (if fileMapStart == pOffset then lead else 0)
       maxEnd := Nat.max maxEnd pageEnd
   let mut symStart? : Option Nat := none
+  let mut strLast? : Option Nat := none
   if eShnum > 0 && eShentsize == 64 && eShoff + eShnum * 64 ≤ fileSize then
     for i in [0:eShnum] do
       if symStart?.isNone then
         let shOff := eShoff + i * 64
         if baReadU32LE ba (shOff + 4) == 2 then
           let shOffset := baReadU64LE ba (shOff + 24)
+          let shLink   := baReadU32LE ba (shOff + 40)
           symStart? := some shOffset
+          if shLink < eShnum then
+            let strShOff := eShoff + shLink * 64
+            let strOffset := baReadU64LE ba (strShOff + 24)
+            let strSize   := baReadU64LE ba (strShOff + 32)
+            if strSize > 0 && strOffset + strSize ≤ fileSize then
+              strLast? := some (strOffset + (strSize - 1))
   return {
     fileSize  := fileSize
     entry     := eEntry
@@ -845,6 +1157,7 @@ def parseMetaElfSummary (ba : ByteArray) : Except String MetaElfSummary := do
     brkStart  := maxEnd
     eShoff    := eShoff
     symStart? := symStart?
+    strLast?  := strLast?
   }
 
 def metaSegToExpr (s : MetaSegDesc) : Expr :=
@@ -879,11 +1192,200 @@ def mkEqReflTrue : Expr :=
 def mkNatEqRefl (n : Nat) : Expr :=
   mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) (Lean.mkConst ``Nat) (mkNatLit n)
 
+/-- Parsed `AsmCore.Process.FileBytes` balanced builder tree with pre-built `FileBytesChunk` proofs. -/
+inductive FbNode where
+  | leaf (size : Nat) (fnExpr : Expr) (val : Nat) (is4096 : Bool) (chunkPrf : Expr)
+  | concat (size : Nat) (left right : FbNode) (fnExpr : Expr) (chunkPrf : Expr)
+
+def FbNode.size : FbNode → Nat
+  | .leaf sz _ _ _ _ => sz
+  | .concat sz _ _ _ _ => sz
+
+def FbNode.fnExpr : FbNode → Expr
+  | .leaf _ e _ _ _ => e
+  | .concat _ _ _ e _ => e
+
+def FbNode.chunkPrf : FbNode → Expr
+  | .leaf _ _ _ _ p => p
+  | .concat _ _ _ _ p => p
+
+def parseNatLitMeta (arg : Expr) : Except String Nat :=
+  match arg with
+  | .lit (.natVal n) => .ok n
+  | _ =>
+    if arg.isAppOfArity ``OfNat.ofNat 3 then
+      match arg.appFn!.appArg! with
+      | .lit (.natVal n) => .ok n
+      | _ => .error s!"parseFbNode: non-literal OfNat nat"
+    else
+      .error s!"parseFbNode: non-literal nat"
+
+def unpackChunkMeta? (nm : Name) : Option (Nat × Name × Bool) :=
+  match nm with
+  | `AsmCore.Process.FileBytes.unpack8    => some (8,    ``FastElfCore.fileBytesChunk_unpack8,    false)
+  | `AsmCore.Process.FileBytes.unpack16   => some (16,   ``FastElfCore.fileBytesChunk_unpack16,   false)
+  | `AsmCore.Process.FileBytes.unpack32   => some (32,   ``FastElfCore.fileBytesChunk_unpack32,   false)
+  | `AsmCore.Process.FileBytes.unpack64   => some (64,   ``FastElfCore.fileBytesChunk_unpack64,   false)
+  | `AsmCore.Process.FileBytes.unpack128  => some (128,  ``FastElfCore.fileBytesChunk_unpack128,  false)
+  | `AsmCore.Process.FileBytes.unpack256  => some (256,  ``FastElfCore.fileBytesChunk_unpack256,  false)
+  | `AsmCore.Process.FileBytes.unpack512  => some (512,  ``FastElfCore.fileBytesChunk_unpack512,  false)
+  | `AsmCore.Process.FileBytes.unpack1024 => some (1024, ``FastElfCore.fileBytesChunk_unpack1024, false)
+  | `AsmCore.Process.FileBytes.unpack2048 => some (2048, ``FastElfCore.fileBytesChunk_unpack2048, false)
+  | `AsmCore.Process.FileBytes.unpack4096 => some (4096, ``FastElfCore.fileBytesChunk_unpack4096, true)
+  | _ => none
+
+partial def parseFbNode (env : Environment) (e : Expr) : Except String FbNode := do
+  match e with
+  | .const nm _ =>
+    match env.find? nm with
+    | some (.defnInfo val) => parseFbNode env val.value
+    | _ => throw s!"parseFbNode: cannot unfold {nm}"
+  | _ =>
+    if e.isAppOfArity `AsmCore.Process.FileBytes.concat 2 then
+      let args := e.getAppArgs
+      let l ← parseFbNode env args[0]!
+      let r ← parseFbNode env args[1]!
+      let prf := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_concat)
+        #[mkNatLit l.size, mkNatLit r.size, l.fnExpr, r.fnExpr, l.chunkPrf, r.chunkPrf]
+      return .concat (l.size + r.size) l r e prf
+    else
+      match e.getAppFn with
+      | .const nm _ =>
+        match unpackChunkMeta? nm with
+        | some (sz, thmName, is4096) =>
+          let args := e.getAppArgs
+          if args.size == 1 then
+            let v ← parseNatLitMeta args[0]!
+            let prf := mkApp (Lean.mkConst thmName) args[0]!
+            return .leaf sz e v is4096 prf
+          else
+            throw s!"parseFbNode: unexpected arity {args.size} for {nm}"
+        | none => throw s!"parseFbNode: unexpected builder {nm}"
+      | _ => throw "parseFbNode: unexpected builder expr"
+
+partial def countConsTail (e : Expr) : Option Nat :=
+  if e.isAppOfArity ``List.nil 1 then some 0
+  else if e.isAppOfArity ``List.cons 3 then
+    (countConsTail e.appArg!).map (· + 1)
+  else none
+
+/-- Parse a `FileBytes` root expression `f tail` into `(node, tailExpr, tailLen, full4096Bytes)`. -/
+def parseFileBytesRoot (env : Environment) (e : Expr) :
+    Option (FbNode × Expr × Nat × Nat) := do
+  let (fnE, tailE) ←
+    if e.isAppOfArity `AsmCore.Process.FileBytes.concat 3 then
+      let args := e.getAppArgs
+      some (mkApp2 (Lean.mkConst `AsmCore.Process.FileBytes.concat) args[0]! args[1]!, args[2]!)
+    else
+      match e.getAppFn with
+      | .const nm _ =>
+        match unpackChunkMeta? nm with
+        | some _ =>
+          let args := e.getAppArgs
+          if args.size == 2 then some (mkApp e.getAppFn args[0]!, args[1]!) else none
+        | none => none
+      | _ => none
+  let tailLen ← countConsTail tailE
+  let node ← (parseFbNode env fnE).toOption
+  -- Count the leading contiguous 4096-byte leaf prefix.
+  let rec leading4096 : FbNode → Nat × Bool
+    | .leaf sz _ _ is4096 _ => if is4096 && sz == 4096 then (4096, true) else (0, false)
+    | .concat _ l r _ _ =>
+      let (nl, allL) := leading4096 l
+      if allL then
+        let (nr, allR) := leading4096 r
+        (nl + nr, allR)
+      else
+        (nl, false)
+  let (full4096Bytes, _) := leading4096 node
+  some (node, tailE, tailLen, full4096Bytes)
+
+/-- Build `(chunkExpr, hDrop : (node.fnExpr tailE).drop k = chunkExpr)` in `O(log N)` proof nodes
+for any `k ≤ node.size` aligned to internal `FileBytes` chunk boundaries (every multiple of `4096`
+within `full4096Bytes`, plus `k = node.size`). When `k < full4096Bytes` and `k % 4096 = 0`, also
+returns `some (v, restE)` with `chunkExpr = FileBytes.unpack4096 v restE`. -/
+partial def mkFbDropProof (node : FbNode) (tailE : Expr) (k : Nat) :
+    Except String (Expr × Expr × Option (Nat × Expr)) := do
+  let bv8ListTy := mkApp (Lean.mkConst ``List [Level.zero]) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8))
+  if k == 0 then
+    match node with
+    | .leaf sz fnE v is4096 _ =>
+      let cur := mkApp fnE tailE
+      let hRefl := mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) bv8ListTy cur
+      return (cur, hRefl, if is4096 && sz == 4096 then some (v, tailE) else none)
+    | .concat _ l r _ _ =>
+      let (res, hSub, page?) ← mkFbDropProof l (mkApp r.fnExpr tailE) 0
+      let hWrap := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_concat_drop_lt)
+        #[l.fnExpr, r.fnExpr, tailE, mkNatLit 0, res, hSub]
+      return (res, hWrap, page?)
+  else if k == node.size then
+    let hExact := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_drop_exact)
+      #[mkNatLit node.size, node.fnExpr, node.chunkPrf, tailE]
+    return (tailE, hExact, none)
+  else
+    match node with
+    | .leaf sz _ _ _ _ =>
+      throw s!"mkFbDropProof: unaligned offset {k} inside {sz}-byte leaf"
+    | .concat _ l r _ _ =>
+      if k ≥ l.size then
+        let rem := k - l.size
+        let (res, hSub, page?) ← mkFbDropProof r tailE rem
+        let hGe := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_concat_drop_ge)
+          #[mkNatLit l.size, l.fnExpr, r.fnExpr, l.chunkPrf, tailE, mkNatLit k, mkNatLit rem,
+            mkNatEqRefl k]
+        let cur := mkApp (mkApp2 (Lean.mkConst `AsmCore.Process.FileBytes.concat) l.fnExpr r.fnExpr) tailE
+        let lhs := mkApp3 (Lean.mkConst ``List.drop [Level.zero])
+          (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8)) (mkNatLit k) cur
+        let mid := mkApp3 (Lean.mkConst ``List.drop [Level.zero])
+          (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8)) (mkNatLit rem) (mkApp r.fnExpr tailE)
+        let hTrans := mkAppN (Lean.mkConst ``Eq.trans [Level.one]) #[bv8ListTy, lhs, mid, res, hGe, hSub]
+        return (res, hTrans, page?)
+      else
+        let (res, hSub, page?) ← mkFbDropProof l (mkApp r.fnExpr tailE) k
+        let hWrap := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_concat_drop_lt)
+          #[l.fnExpr, r.fnExpr, tailE, mkNatLit k, res, hSub]
+        return (res, hWrap, page?)
+
+/-- Build a balanced lazy 4 KiB `ByteTree` over `nPages` pages starting at byte offset `off`
+(`off % 4096 == 0`, `off + nPages * 4096 ≤ full4096Bytes`), returning `(treeExpr, matchesPrf)`
+where `matchesPrf : treeExpr.Matches ((bytesE.drop off).take (nPages * 4096))`. -/
+partial def mkBalancedPagesTreeAndProof (bytesE : Expr) (node : FbNode) (tailE : Expr)
+    (fileSize : Nat) (hLen : Expr) (off nPages : Nat) : Except String (Expr × Expr) := do
+  if nPages == 0 then
+    throw "mkBalancedPagesTreeAndProof: nPages = 0"
+  else if nPages == 1 then
+    let (_, hDrop, page?) ← mkFbDropProof node tailE off
+    let some (v, restE) := page?
+      | throw s!"mkBalancedPagesTreeAndProof: expected 4096-byte leaf at offset {off}"
+    if v == 0 then
+      let treeE := mkApp (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.zeroTree) (mkNatLit 4096)
+      let prf := mkAppN (Lean.mkConst ``zeroTree4096_matches_drop)
+        #[bytesE, restE, mkNatLit off, hDrop]
+      return (treeE, prf)
+    else
+      let treeE := mkApp (Lean.mkConst ``natToByteTree4096) (mkNatLit v)
+      let prf := mkAppN (Lean.mkConst ``natToByteTree4096_matches_drop)
+        #[bytesE, restE, mkNatLit off, mkNatLit v, hDrop]
+      return (treeE, prf)
+  else
+    let leftPages := nPages / 2
+    let rightPages := nPages - leftPages
+    let leftBytes := leftPages * 4096
+    let rightBytes := rightPages * 4096
+    let (lTree, lPrf) ← mkBalancedPagesTreeAndProof bytesE node tailE fileSize hLen off leftPages
+    let (rTree, rPrf) ← mkBalancedPagesTreeAndProof bytesE node tailE fileSize hLen (off + leftBytes) rightPages
+    let treeE := mkAppN (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.node)
+      #[mkNatLit leftBytes, lTree, rTree]
+    let prf := mkAppN (Lean.mkConst ``matches_node_take_at)
+      #[lTree, rTree, bytesE, mkNatLit off, mkNatLit leftBytes, mkNatLit rightBytes,
+        mkNatLit fileSize, hLen, mkEqReflTrue, lPrf, rPrf]
+    return (treeE, prf)
+
 /-- `elab_mutant_parse_certs <stem> from <bytesId> <imgId> <addrsId>`:
-Synthesizes the public compiled ELF descriptor `<stem>_desc : FastElfCore.FastElfDesc` together
-with independent kernel-checked certificate theorems (`<stem>_desc_ok`, per-256-KiB segment-chunk
-theorems, `<stem>_parse`, and `<stem>_resolveAddrs`) so Lean's kernel destroys its `m_whnf` cache
-between certificates and peak RSS stays near the single-pass floor. -/
+Synthesizes the public compiled ELF descriptor `<stem>_desc : FastElfCore.FastElfDesc`,
+pre-built lazy 4 KiB `<stem>_baseSegs : List FastRegion`, and zero-full-scan kernel-checked
+certificate theorems (`<stem>_desc_ok`, `<stem>_parse`, `<stem>_baseSegs_lookup`, and
+`<stem>_resolveAddrs`). -/
 syntax (name := elabMutantParseCertsCmd)
   "elab_mutant_parse_certs " ident " from " ident ident ident : command
 
@@ -921,9 +1423,11 @@ def elabMutantParseCerts : CommandElab := fun stx => do
       mkApp (Lean.mkConst ``List [Level.zero])
         (mkApp2 (Lean.mkConst ``Prod [Level.zero, Level.zero])
           (Lean.mkConst ``String) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 64)))
+    let fbRoot? := parseFileBytesRoot env bytesVal
 
     -- 1. Public descriptor (`<stem>_desc : FastElfCore.FastElfDesc`) and parse certificate
-    --    (`fastCheckElfDesc bytes <stem>_desc = true`)
+    --    (`fastCheckElfDesc bytes <stem>_desc = true`). Uses zero-full-scan `fastCheckElfDescFor_of_with`
+    --    whenever `bytes` has the standard `file_bytes%` `FileBytes.unpack4096` tree shape.
     let descName := mkDeclName "desc"
     let descTy := Lean.mkConst ``AtomSep.Process.FastElfDesc
     liftTermElabM <| Lean.withExporting (isExporting := true) do
@@ -932,93 +1436,79 @@ def elabMutantParseCerts : CommandElab := fun stx => do
     let descRef := Lean.mkConst descName
     let descOkName := mkDeclName "desc_ok"
     let descOkTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``AtomSep.Process.fastCheckElfDesc) bytesE descRef)
-    liftTermElabM <| addDecl (.thmDecl {
-      name := descOkName
-      levelParams := []
-      type := descOkTy
-      value := eqTrue
-    })
 
-    -- 2. Independent 256 KiB chunk certificates per segment
-    let chunkSize : Nat := 262144
-    let segsArr := summary.segments.toArray
-    let mut segBytesPrfs : Array (Expr × Expr) := #[]
-    for segIdx in [0:segsArr.size] do
-      let seg := segsArr[segIdx]!
-      let segDescE := metaSegToExpr seg
-      let rBytesE := mkApp2 (Lean.mkConst ``segBytesAt) (mkNatLit segIdx) imgSegsE
-      let segBytesOkName := mkDeclName s!"seg{segIdx}_bytes_eq"
-      let segBytesEqTy :=
-        mkApp3 (Lean.mkConst ``Eq [Level.one]) bv8ListTy rBytesE
-          (mkApp2 (Lean.mkConst ``AtomSep.Process.FastSegDesc.toBytes) bytesE segDescE)
-      let segBytesPrf : Expr ← do
-        if seg.fileLen == 0 then
-          let zName := mkDeclName s!"seg{segIdx}_zeros_ok"
-          let zTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``fastMatchZerosExact) (mkNatLit seg.padLen) rBytesE)
+    let mut lenThm? : Option Expr := none
+    if let some (fbNode, fbTailE, fbTailLen, full4096Bytes) := fbRoot? then
+      if fbNode.size + fbTailLen == summary.fileSize then
+        let lenName := mkDeclName "bytes_len"
+        let lenTy := mkApp3 (Lean.mkConst ``Eq [Level.one]) (Lean.mkConst ``Nat)
+          (mkApp2 (Lean.mkConst ``List.length [Level.zero]) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8)) bytesE)
+          (mkNatLit summary.fileSize)
+        let lenPrf := mkAppN (Lean.mkConst ``FastElfCore.fileBytesChunk_length)
+          #[mkNatLit fbNode.size, mkNatLit fbTailLen, mkNatLit summary.fileSize,
+            fbNode.fnExpr, fbNode.chunkPrf, fbTailE, mkNatEqRefl fbTailLen, mkNatEqRefl summary.fileSize]
+        liftTermElabM <| addDecl (.thmDecl {
+          name := lenName
+          levelParams := []
+          type := lenTy
+          value := lenPrf
+        })
+        lenThm? := some (Lean.mkConst lenName)
+
+        let align4096 (off : Nat) : Nat := Nat.min ((off / 4096) * 4096) full4096Bytes
+        let shBase := align4096 summary.eShoff
+        let symBase := align4096 (summary.symStart?.getD summary.eShoff)
+        let strLastBase := align4096 (summary.strLast?.getD summary.eShoff)
+        match (mkFbDropProof fbNode fbTailE shBase,
+               mkFbDropProof fbNode fbTailE symBase,
+               mkFbDropProof fbNode fbTailE strLastBase) with
+        | (.ok (shChunk, hSh, _), .ok (symChunk, hSym, _), .ok (strChunk, hStr, _)) =>
+          let descWithName := mkDeclName "desc_with_ok"
+          let descWithTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``FastElfCore.fastCheckElfDescForWith)
+            #[Lean.mkConst ``Arm64.Process.arm64ElfCfg, bytesE, mkNatLit summary.fileSize,
+              mkNatLit shBase, shChunk, mkNatLit symBase, symChunk,
+              mkNatLit strLastBase, strChunk, descRef]
           liftTermElabM <| addDecl (.thmDecl {
-            name := zName
+            name := descWithName
             levelParams := []
-            type := zTy
+            type := descWithTy
             value := eqTrue
           })
-          pure <| mkAppN (Lean.mkConst ``segBytes_eq_of_zeros)
-            #[bytesE, rBytesE, segDescE, mkNatEqRefl 0, Lean.mkConst zName]
-        else
-          let mut off : Nat := 0
-          let mut chunkIdx : Nat := 0
-          let mut prevTakePrf : Expr :=
-            mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) bv8ListTy
-              (mkApp (Lean.mkConst ``List.nil [Level.zero]) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8)))
-          while off + chunkSize < seg.fileLen do
-            let cName := mkDeclName s!"seg{segIdx}_c{chunkIdx}_ok"
-            let cTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastMatchSliceAt)
-              #[bytesE, rBytesE, mkNatLit (seg.fileStart + off), mkNatLit off, mkNatLit chunkSize]
-            liftTermElabM <| addDecl (.thmDecl {
-              name := cName
-              levelParams := []
-              type := cTy
-              value := eqTrue
-            })
-            prevTakePrf := mkAppN (Lean.mkConst ``take_append_slice_of_match)
-              #[bytesE, rBytesE, mkNatLit seg.fileStart, mkNatLit off, mkNatLit chunkSize,
-                prevTakePrf, Lean.mkConst cName]
-            off := off + chunkSize
-            chunkIdx := chunkIdx + 1
-          let remLen := seg.fileLen - off
-          let tailName := mkDeclName s!"seg{segIdx}_c{chunkIdx}_ok"
-          let tailTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastMatchSliceAndPadAt)
-            #[bytesE, rBytesE, mkNatLit (seg.fileStart + off), mkNatLit off,
-              mkNatLit remLen, mkNatLit seg.padLen]
+          let descOkPrf := mkAppN (Lean.mkConst ``FastElfCore.fastCheckElfDescFor_of_with)
+            #[Lean.mkConst ``Arm64.Process.arm64ElfCfg, bytesE, shChunk, symChunk, strChunk,
+              mkNatLit summary.fileSize, mkNatLit shBase, mkNatLit symBase, mkNatLit strLastBase,
+              descRef, Lean.mkConst lenName, hSh, hSym, hStr, Lean.mkConst descWithName]
           liftTermElabM <| addDecl (.thmDecl {
-            name := tailName
+            name := descOkName
             levelParams := []
-            type := tailTy
+            type := descOkTy
+            value := descOkPrf
+          })
+        | _ =>
+          liftTermElabM <| addDecl (.thmDecl {
+            name := descOkName
+            levelParams := []
+            type := descOkTy
             value := eqTrue
           })
-          pure <| mkAppN (Lean.mkConst ``segBytes_eq_of_take_and_tail)
-            #[bytesE, rBytesE, segDescE, mkNatLit off, mkNatLit remLen,
-              mkNatEqRefl seg.fileLen, prevTakePrf, Lean.mkConst tailName]
+      else
+        liftTermElabM <| addDecl (.thmDecl {
+          name := descOkName
+          levelParams := []
+          type := descOkTy
+          value := eqTrue
+        })
+    else
       liftTermElabM <| addDecl (.thmDecl {
-        name := segBytesOkName
+        name := descOkName
         levelParams := []
-        type := segBytesEqTy
-        value := segBytesPrf
+        type := descOkTy
+        value := eqTrue
       })
-      segBytesPrfs := segBytesPrfs.push (segDescE, Lean.mkConst segBytesOkName)
 
-    -- 3. Assemble `desc.segments.map (FastSegDesc.toRegion bytes) = img.segments`
-    let segTy := Lean.mkConst ``AtomSep.Process.FastSegDesc
-    let mut dsTailE := mkApp (Lean.mkConst ``List.nil [Level.zero]) segTy
-    let mut segsEqPrf : Expr :=
-      mkAppN (Lean.mkConst ``segs_eq_nil_at) #[bytesE, imgSegsE, mkNatLit segsArr.size, eqTrue]
-    for revIdx in [0:segsArr.size] do
-      let segIdx := segsArr.size - 1 - revIdx
-      let (segDescE, hBytesE) := segBytesPrfs[segIdx]!
-      segsEqPrf := mkAppN (Lean.mkConst ``segs_eq_cons_at)
-        #[bytesE, segDescE, dsTailE, imgSegsE, mkNatLit segIdx, eqTrue, hBytesE, segsEqPrf]
-      dsTailE := mkApp3 (Lean.mkConst ``List.cons [Level.zero]) segTy segDescE dsTailE
-
-    -- 4. Assemble `<stem>_parse : ElfImage.parse bytes = .ok img`
+    -- 2. Assemble `<stem>_parse : ElfImage.parse bytes = .ok img`.
+    --    Fast O(1) path when `img` is defined via `desc.toElfImage bytes` and `parseSymbolsOrEmpty`;
+    --    falls back to per-256-KiB chunk certificates for legacy `elf_image%` witnesses.
     let parseName := mkDeclName "parse"
     let parseTy :=
       mkApp3 (Lean.mkConst ``Eq [Level.one])
@@ -1027,19 +1517,281 @@ def elabMutantParseCerts : CommandElab := fun stx => do
         (mkApp (Lean.mkConst ``Arm64.Process.ElfImage.parse) bytesE)
         (mkApp3 (Lean.mkConst ``Except.ok [Level.zero, Level.zero])
           (Lean.mkConst ``String) (Lean.mkConst ``Arm64.Process.ElfImage) imgE)
-    let hSymsRefl :=
-      mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) symListTy
-        (mkApp (Lean.mkConst ``parseSymbolsOrEmpty) bytesE)
-    let parsePrf := mkAppN (Lean.mkConst ``parse_of_desc_and_segs)
-      #[bytesE, descRef, imgE, Lean.mkConst descOkName, eqTrue, hSymsRefl, segsEqPrf]
-    liftTermElabM <| addDecl (.thmDecl {
-      name := parseName
-      levelParams := []
-      type := parseTy
-      value := parsePrf
-    })
 
-    -- 5. Single-pass `.symtab` + `.strtab` certificate & `<stem>_resolveAddrs`
+    let fastImgMatch : Bool ← liftTermElabM do
+      let expectedImg := mkApp2 (Lean.mkConst ``mkElfImageFromDesc) descRef bytesE
+      -- Fast structural check on `val.value`: avoid expensive WHNF on `elf_image%` literals.
+      match (← getEnv).find? imgName with
+      | some (.defnInfo val) =>
+        if val.value.isAppOf ``mkElfImageFromDesc then
+          Lean.Meta.isDefEq imgE expectedImg
+        else
+          pure false
+      | _ => pure false
+
+    let segsArr := summary.segments.toArray
+    if fastImgMatch then
+      let parsePrf := mkAppN (Lean.mkConst ``parse_of_desc_eq)
+        #[bytesE, descRef, Lean.mkConst descOkName]
+      liftTermElabM <| addDecl (.thmDecl {
+        name := parseName
+        levelParams := []
+        type := parseTy
+        value := parsePrf
+      })
+    else
+      -- Legacy 256 KiB chunk certificates per segment
+      let chunkSize : Nat := 262144
+      let mut segBytesPrfs : Array (Expr × Expr) := #[]
+      for segIdx in [0:segsArr.size] do
+        let seg := segsArr[segIdx]!
+        let segDescE := metaSegToExpr seg
+        let rBytesE := mkApp2 (Lean.mkConst ``segBytesAt) (mkNatLit segIdx) imgSegsE
+        let segBytesOkName := mkDeclName s!"seg{segIdx}_bytes_eq"
+        let segBytesEqTy :=
+          mkApp3 (Lean.mkConst ``Eq [Level.one]) bv8ListTy rBytesE
+            (mkApp2 (Lean.mkConst ``AtomSep.Process.FastSegDesc.toBytes) bytesE segDescE)
+        let segBytesPrf : Expr ← do
+          if seg.fileLen == 0 then
+            let zName := mkDeclName s!"seg{segIdx}_zeros_ok"
+            let zTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``fastMatchZerosExact) (mkNatLit seg.padLen) rBytesE)
+            liftTermElabM <| addDecl (.thmDecl {
+              name := zName
+              levelParams := []
+              type := zTy
+              value := eqTrue
+            })
+            pure <| mkAppN (Lean.mkConst ``segBytes_eq_of_zeros)
+              #[bytesE, rBytesE, segDescE, mkNatEqRefl 0, Lean.mkConst zName]
+          else
+            let mut off : Nat := 0
+            let mut chunkIdx : Nat := 0
+            let mut prevTakePrf : Expr :=
+              mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) bv8ListTy
+                (mkApp (Lean.mkConst ``List.nil [Level.zero]) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8)))
+            while off + chunkSize < seg.fileLen do
+              let cName := mkDeclName s!"seg{segIdx}_c{chunkIdx}_ok"
+              let cTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastMatchSliceAt)
+                #[bytesE, rBytesE, mkNatLit (seg.fileStart + off), mkNatLit off, mkNatLit chunkSize]
+              liftTermElabM <| addDecl (.thmDecl {
+                name := cName
+                levelParams := []
+                type := cTy
+                value := eqTrue
+              })
+              prevTakePrf := mkAppN (Lean.mkConst ``take_append_slice_of_match)
+                #[bytesE, rBytesE, mkNatLit seg.fileStart, mkNatLit off, mkNatLit chunkSize,
+                  prevTakePrf, Lean.mkConst cName]
+              off := off + chunkSize
+              chunkIdx := chunkIdx + 1
+            let remLen := seg.fileLen - off
+            let tailName := mkDeclName s!"seg{segIdx}_c{chunkIdx}_ok"
+            let tailTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastMatchSliceAndPadAt)
+              #[bytesE, rBytesE, mkNatLit (seg.fileStart + off), mkNatLit off,
+                mkNatLit remLen, mkNatLit seg.padLen]
+            liftTermElabM <| addDecl (.thmDecl {
+              name := tailName
+              levelParams := []
+              type := tailTy
+              value := eqTrue
+            })
+            pure <| mkAppN (Lean.mkConst ``segBytes_eq_of_take_and_tail)
+              #[bytesE, rBytesE, segDescE, mkNatLit off, mkNatLit remLen,
+                mkNatEqRefl seg.fileLen, prevTakePrf, Lean.mkConst tailName]
+        liftTermElabM <| addDecl (.thmDecl {
+          name := segBytesOkName
+          levelParams := []
+          type := segBytesEqTy
+          value := segBytesPrf
+        })
+        segBytesPrfs := segBytesPrfs.push (segDescE, Lean.mkConst segBytesOkName)
+
+      let segTy := Lean.mkConst ``AtomSep.Process.FastSegDesc
+      let mut dsTailE := mkApp (Lean.mkConst ``List.nil [Level.zero]) segTy
+      let mut segsEqPrf : Expr :=
+        mkAppN (Lean.mkConst ``segs_eq_nil_at) #[bytesE, imgSegsE, mkNatLit segsArr.size, eqTrue]
+      for revIdx in [0:segsArr.size] do
+        let segIdx := segsArr.size - 1 - revIdx
+        let (segDescE, hBytesE) := segBytesPrfs[segIdx]!
+        segsEqPrf := mkAppN (Lean.mkConst ``segs_eq_cons_at)
+          #[bytesE, segDescE, dsTailE, imgSegsE, mkNatLit segIdx, eqTrue, hBytesE, segsEqPrf]
+        dsTailE := mkApp3 (Lean.mkConst ``List.cons [Level.zero]) segTy segDescE dsTailE
+
+      let hSymsRefl :=
+        mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) symListTy
+          (mkApp (Lean.mkConst ``parseSymbolsOrEmpty) bytesE)
+      let parsePrf := mkAppN (Lean.mkConst ``parse_of_desc_and_segs)
+        #[bytesE, descRef, imgE, Lean.mkConst descOkName, eqTrue, hSymsRefl, segsEqPrf]
+      liftTermElabM <| addDecl (.thmDecl {
+        name := parseName
+        levelParams := []
+        type := parseTy
+        value := parsePrf
+      })
+
+    -- 3. Pre-built lazy 4 KiB `<stem>_baseSegs : List FastRegion` and exact cell-level lookup
+    --    certificate `<stem>_baseSegs_lookup : ∀ a, FastRegion.lookup <stem>_baseSegs a = Snapshot.loadCellAt img.segments a`.
+    let baseSegsName := mkDeclName "baseSegs"
+    let baseSegsLookupName := mkDeclName "baseSegs_lookup"
+    let fastRegTy := Lean.mkConst ``ProofLib.Core.FastExec.FastRegion
+    let fastRegListTy := mkApp (Lean.mkConst ``List [Level.zero]) fastRegTy
+    let segTy := Lean.mkConst ``AtomSep.Process.FastSegDesc
+    let mut builtFastBaseSegs := false
+
+    if let (some (fbNode, fbTailE, _, full4096Bytes), some hLenE) := (fbRoot?, lenThm?) then
+      let allAligned := segsArr.all fun seg =>
+        seg.fileLen == 0 || (seg.fileStart % 4096 == 0 && seg.fileStart ≤ full4096Bytes)
+      if allAligned then
+        let mut segTreeItems : Array (MetaSegDesc × Expr × Expr × Expr) := #[]
+        let mut okAll := true
+        for segIdx in [0:segsArr.size] do
+          let seg := segsArr[segIdx]!
+          let segDescE := metaSegToExpr seg
+          let buildSeg : Except String (Expr × Expr) := do
+            if seg.fileLen == 0 then
+              let tE := mkApp (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.zeroTree) (mkNatLit seg.padLen)
+              let pE := mkAppN (Lean.mkConst ``matches_seg_bss) #[bytesE, segDescE, mkNatEqRefl 0]
+              return (tE, pE)
+            else
+              let avail4096 := (full4096Bytes - seg.fileStart) / 4096
+              let nFull := Nat.min (seg.fileLen / 4096) avail4096
+              let fullBytes := nFull * 4096
+              let remLen := seg.fileLen - fullBytes
+              let (fileTreeE, filePrfE) ← do
+                if nFull == 0 then
+                  let (remChunk, hRemDrop, _) ← mkFbDropProof fbNode fbTailE seg.fileStart
+                  let tE := mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.takeBytesTree) (mkNatLit remLen) remChunk
+                  let pE := mkAppN (Lean.mkConst ``takeBytesTree_matches_drop)
+                    #[bytesE, remChunk, mkNatLit seg.fileStart, mkNatLit remLen,
+                      mkNatLit summary.fileSize, hLenE, eqTrue, hRemDrop]
+                  pure (tE, pE)
+                else if remLen == 0 then
+                  mkBalancedPagesTreeAndProof bytesE fbNode fbTailE summary.fileSize hLenE seg.fileStart nFull
+                else
+                  let (fullTree, fullPrf) ←
+                    mkBalancedPagesTreeAndProof bytesE fbNode fbTailE summary.fileSize hLenE seg.fileStart nFull
+                  let remOff := seg.fileStart + fullBytes
+                  let (remChunk, hRemDrop, _) ← mkFbDropProof fbNode fbTailE remOff
+                  let remTree := mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.takeBytesTree) (mkNatLit remLen) remChunk
+                  let remPrf := mkAppN (Lean.mkConst ``takeBytesTree_matches_drop)
+                    #[bytesE, remChunk, mkNatLit remOff, mkNatLit remLen,
+                      mkNatLit summary.fileSize, hLenE, eqTrue, hRemDrop]
+                  let combTree := mkAppN (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.node)
+                    #[mkNatLit fullBytes, fullTree, remTree]
+                  let combPrf := mkAppN (Lean.mkConst ``matches_node_take_at)
+                    #[fullTree, remTree, bytesE, mkNatLit seg.fileStart, mkNatLit fullBytes,
+                      mkNatLit remLen, mkNatLit summary.fileSize, hLenE, eqTrue, fullPrf, remPrf]
+                  pure (combTree, combPrf)
+              if seg.padLen == 0 then
+                let pE := mkAppN (Lean.mkConst ``matches_seg_no_pad)
+                  #[fileTreeE, bytesE, segDescE, mkNatEqRefl 0, filePrfE]
+                return (fileTreeE, pE)
+              else
+                let padTree := mkApp (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.zeroTree) (mkNatLit seg.padLen)
+                let totTree := mkAppN (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.node)
+                  #[mkNatLit seg.fileLen, fileTreeE, padTree]
+                let pE := mkAppN (Lean.mkConst ``matches_seg_with_pad)
+                  #[fileTreeE, bytesE, segDescE, mkNatLit summary.fileSize, hLenE, eqTrue, filePrfE]
+                return (totTree, pE)
+          match buildSeg with
+          | .ok (tE, pE) => segTreeItems := segTreeItems.push (seg, segDescE, tE, pE)
+          | .error _ => okAll := false
+        if okAll then
+          -- Define each segment's `ByteTree` as an independent `@[expose]` def so Lean's kernel
+          -- and external checkers share subtrees cleanly and keep each decl small.
+          let mut fastRegExprs : Array (Expr × Expr × Expr × Expr) := #[]
+          for segIdx in [0:segTreeItems.size] do
+            let (seg, segDescE, treeE, matchPrfE) := segTreeItems[segIdx]!
+            let treeDefName := mkDeclName s!"seg{segIdx}_tree"
+            liftTermElabM <| Lean.withExporting (isExporting := true) do
+              Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx treeDefName []
+                (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree) treeE
+                (.regular 0) .safe [treeDefName]))
+            let treeRef := Lean.mkConst treeDefName
+            let matchThmName := mkDeclName s!"seg{segIdx}_tree_matches"
+            let matchThmTy := mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.ByteTree.Matches)
+              treeRef (mkApp2 (Lean.mkConst ``AtomSep.Process.FastSegDesc.toBytes) bytesE segDescE)
+            liftTermElabM <| addDecl (.thmDecl {
+              name := matchThmName
+              levelParams := []
+              type := matchThmTy
+              value := matchPrfE
+            })
+            let permE := mkAppN (Lean.mkConst ``AsmCore.Perm.mk)
+              #[toExpr seg.permR, toExpr seg.permW, toExpr seg.permX]
+            let frE := mkAppN (Lean.mkConst ``ProofLib.Core.FastExec.FastRegion.mk)
+              #[Arm64.IncludeBytes.bv64Expr seg.start,
+                mkNatLit seg.regionSize,
+                permE,
+                mkNatLit seg.nonAnonLen,
+                treeRef]
+            fastRegExprs := fastRegExprs.push (segDescE, treeRef, frE, Lean.mkConst matchThmName)
+
+          let baseSegsE := Arm64.IncludeBytes.listExpr fastRegTy (fastRegExprs.toList.map (·.2.2.1))
+          liftTermElabM <| Lean.withExporting (isExporting := true) do
+            Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx baseSegsName [] fastRegListTy baseSegsE
+              (.regular 0) .safe [baseSegsName]))
+
+          let mut dsTailE := mkApp (Lean.mkConst ``List.nil [Level.zero]) segTy
+          let mut rsTailE := mkApp (Lean.mkConst ``List.nil [Level.zero]) fastRegTy
+          let mut lookupPrf : Expr := mkApp (Lean.mkConst ``fastRegion_lookup_nil) bytesE
+          for revIdx in [0:fastRegExprs.size] do
+            let segIdx := fastRegExprs.size - 1 - revIdx
+            let (segDescE, treeRef, frE, hMatchE) := fastRegExprs[segIdx]!
+            let optSegTy := mkApp (Lean.mkConst ``Option [Level.zero]) segTy
+            let someSegE := mkApp2 (Lean.mkConst ``Option.some [Level.zero]) segTy segDescE
+            let hGetRefl := mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) optSegTy someSegE
+            let hBound := mkAppN (Lean.mkConst ``boundsOk_at_idx)
+              #[bytesE, descRef, segDescE, mkNatLit segIdx, Lean.mkConst descOkName, hGetRefl]
+            lookupPrf := mkAppN (Lean.mkConst ``fastRegion_lookup_cons_desc)
+              #[segDescE, dsTailE, bytesE, treeRef, rsTailE, hBound, hMatchE, lookupPrf]
+            dsTailE := mkApp3 (Lean.mkConst ``List.cons [Level.zero]) segTy segDescE dsTailE
+            rsTailE := mkApp3 (Lean.mkConst ``List.cons [Level.zero]) fastRegTy frE rsTailE
+
+          let fullLookupPrf := mkAppN (Lean.mkConst ``fastRegion_lookup_of_parse)
+            #[bytesE, descRef, imgE, Lean.mkConst baseSegsName,
+              Lean.mkConst descOkName, Lean.mkConst parseName, lookupPrf]
+          let bv64Ty := mkApp (Lean.mkConst ``BitVec) (mkNatLit 64)
+          let cellTy := Lean.mkConst ``ProofLib.Core.FastExec.Cell
+          let lookupTy := Expr.forallE `a bv64Ty
+            (mkApp3 (Lean.mkConst ``Eq [Level.one]) cellTy
+              (mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.FastRegion.lookup)
+                (Lean.mkConst baseSegsName) (Expr.bvar 0))
+              (mkApp2 (Lean.mkConst ``AsmCore.Snapshot.loadCellAt) imgSegsE (Expr.bvar 0)))
+            .default
+          liftTermElabM <| addDecl (.thmDecl {
+            name := baseSegsLookupName
+            levelParams := []
+            type := lookupTy
+            value := fullLookupPrf
+          })
+          builtFastBaseSegs := true
+
+    if !builtFastBaseSegs then
+      let fallbackSegsE := mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.FastElfDesc.toFastRegions) descRef bytesE
+      liftTermElabM <| Lean.withExporting (isExporting := true) do
+        Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx baseSegsName [] fastRegListTy fallbackSegsE
+          (.regular 0) .safe [baseSegsName]))
+      let bv64Ty := mkApp (Lean.mkConst ``BitVec) (mkNatLit 64)
+      let cellTy := Lean.mkConst ``ProofLib.Core.FastExec.Cell
+      let lookupTy := Expr.forallE `a bv64Ty
+        (mkApp3 (Lean.mkConst ``Eq [Level.one]) cellTy
+          (mkApp2 (Lean.mkConst ``ProofLib.Core.FastExec.FastRegion.lookup)
+            (Lean.mkConst baseSegsName) (Expr.bvar 0))
+          (mkApp2 (Lean.mkConst ``AsmCore.Snapshot.loadCellAt) imgSegsE (Expr.bvar 0)))
+        .default
+      let fallbackPrf := mkAppN (Lean.mkConst ``ProofLib.Core.FastExec.FastElfDesc.lookup_toFastRegions_eq_parseFor)
+        #[Lean.mkConst ``Arm64.Process.arm64ElfCfg, descRef, bytesE, imgE,
+          Lean.mkConst descOkName, Lean.mkConst parseName]
+      liftTermElabM <| addDecl (.thmDecl {
+        name := baseSegsLookupName
+        levelParams := []
+        type := lookupTy
+        value := fallbackPrf
+      })
+
+    -- 4. Single-pass `.symtab` + `.strtab` certificate & `<stem>_resolveAddrs`
+    --    (uses zero-prefix-scan `fastCheckCliElfAddrsSymtabWith` when `FileBytes` drop proof is available)
     let symtabOkName := mkDeclName "symtab_ok"
     let resolveName := mkDeclName "resolveAddrs"
     let resolveTy :=
@@ -1052,17 +1804,40 @@ def elabMutantParseCerts : CommandElab := fun stx => do
     let resolvePrf ← match summary.symStart? with
       | some symStart =>
         if symStart ≤ summary.eShoff then
-          let symTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastCheckCliElfAddrsSymtabAt)
-            #[bytesE, mkNatLit summary.fileSize, mkNatLit symStart, addrsE]
-          liftTermElabM <| addDecl (.thmDecl {
-            name := symtabOkName
-            levelParams := []
-            type := symTy
-            value := eqTrue
-          })
-          pure <| mkAppN (Lean.mkConst ``resolveCliElfAddrs_of_fastCheckAt)
-            #[bytesE, imgE, mkNatLit summary.fileSize, mkNatLit symStart, addrsE,
-              Lean.mkConst parseName, Lean.mkConst symtabOkName]
+          let mut usedFastSym := false
+          let mut resExpr := eqTrue
+          if let (some (fbNode, fbTailE, _, full4096Bytes), some hLenE) := (fbRoot?, lenThm?) then
+            let symBase := Nat.min ((symStart / 4096) * 4096) full4096Bytes
+            if let .ok (symChunk, hSymDrop, _) := mkFbDropProof fbNode fbTailE symBase then
+              let symTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastCheckCliElfAddrsSymtabWith)
+                #[bytesE, symChunk, mkNatLit summary.fileSize, mkNatLit symBase, mkNatLit symStart, addrsE]
+              liftTermElabM <| addDecl (.thmDecl {
+                name := symtabOkName
+                levelParams := []
+                type := symTy
+                value := eqTrue
+              })
+              let hBaseLe := mkAppN (Lean.mkConst ``Nat.le_of_ble_eq_true)
+                #[mkNatLit symBase, mkNatLit symStart, eqTrue]
+              resExpr := mkAppN (Lean.mkConst ``resolveCliElfAddrs_of_fastCheckWith)
+                #[bytesE, symChunk, imgE, mkNatLit summary.fileSize, mkNatLit symBase,
+                  mkNatLit symStart, addrsE, Lean.mkConst parseName, hLenE, hBaseLe, hSymDrop,
+                  Lean.mkConst symtabOkName]
+              usedFastSym := true
+          if usedFastSym then
+            pure resExpr
+          else
+            let symTy := mkBoolEqTrue <| mkAppN (Lean.mkConst ``fastCheckCliElfAddrsSymtabAt)
+              #[bytesE, mkNatLit summary.fileSize, mkNatLit symStart, addrsE]
+            liftTermElabM <| addDecl (.thmDecl {
+              name := symtabOkName
+              levelParams := []
+              type := symTy
+              value := eqTrue
+            })
+            pure <| mkAppN (Lean.mkConst ``resolveCliElfAddrs_of_fastCheckAt)
+              #[bytesE, imgE, mkNatLit summary.fileSize, mkNatLit symStart, addrsE,
+                Lean.mkConst parseName, Lean.mkConst symtabOkName]
         else
           let symTy := mkBoolEqTrue <| mkApp2 (Lean.mkConst ``fastCheckCliElfAddrsSymtab) bytesE addrsE
           liftTermElabM <| addDecl (.thmDecl {

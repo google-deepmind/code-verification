@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import ProofLib.Core.V4.Core.IdxTree
 public import ProofLib.Arm64.V4.Arm64L0Machine
 public import ProofLib.Arm64.V4.Arm64AtomTypes
 
@@ -1057,104 +1058,19 @@ theorem toStepState_locEq {fst : FastStepState} {st : Arm64StepState} (h : Rel f
 
 end FastStepState
 
-/-! ## 5. Balanced Index Tree (`IdxTree`) for `O(log B)` Block Lookups -/
+/-! ## 5. Balanced Index Tree (`IdxTree`) — Re-exported from `ProofLib.V4` -/
 
-inductive IdxTree (α : Type) where
-  | empty
-  | leaf (x : α)
-  | node (leftSz : Nat) (l r : IdxTree α)
-  deriving Repr, Inhabited
+abbrev IdxTree := ProofLib.V4.IdxTree
 
 namespace IdxTree
 
-@[expose] def get? {α : Type} : IdxTree α → Nat → Option α
-  | .empty, _ => none
-  | .leaf x, i => match Nat.beq i 0 with | true => some x | false => none
-  | .node lsz l r, i =>
-      match Nat.blt i lsz with
-      | true => l.get? i
-      | false => r.get? (Nat.sub i lsz)
-
-/-- Build a balanced `IdxTree` from the first `n` elements of `xs`, returning `(tree, rest)`. -/
-@[expose] def buildAux {α : Type} (n : Nat) (xs : List α) : IdxTree α × List α :=
-  match n with
-  | 0 => (.empty, xs)
-  | 1 =>
-      match xs with
-      | x :: rest => (.leaf x, rest)
-      | [] => (.empty, [])
-  | k + 2 =>
-      let half := Nat.div (k + 2) 2
-      let (l, xs1) := buildAux half xs
-      let (r, xs2) := buildAux (Nat.sub (k + 2) half) xs1
-      (.node half l r, xs2)
-termination_by n
-decreasing_by
-  · change (k + 2) / 2 < k + 2; omega
-  · change (k + 2) - (k + 2) / 2 < k + 2; omega
-
-@[expose] def ofList {α : Type} (xs : List α) : IdxTree α :=
-  (buildAux xs.length xs).1
-
-private theorem buildAux_spec {α : Type} (n : Nat) (xs : List α) (hlen : n ≤ xs.length) :
-    (buildAux n xs).2 = xs.drop n ∧
-    (∀ i, (buildAux n xs).1.get? i = (xs.take n)[i]?) := by
-  induction n using Nat.strongRecOn generalizing xs with
-  | _ n ih =>
-      cases n with
-      | zero =>
-          unfold buildAux
-          refine ⟨by simp, fun i => by simp [get?]⟩
-      | succ n1 =>
-          cases n1 with
-          | zero =>
-              cases xs with
-              | nil => simp at hlen
-              | cons x rest =>
-                  unfold buildAux
-                  refine ⟨by simp, fun i => ?_⟩
-                  cases i with
-                  | zero => rfl
-                  | succ k => rfl
-          | succ k =>
-              unfold buildAux
-              dsimp only
-              generalize hHalfDef : Nat.div (k + 2) 2 = half
-              have hHalfEq : half = (k + 2) / 2 := hHalfDef.symm
-              have hHalfLt : half < k + 2 := by rw [hHalfEq]; omega
-              have hRestLt : Nat.sub (k + 2) half < k + 2 := by rw [nat_sub_eq, hHalfEq]; omega
-              have hHalfLe : half ≤ xs.length := by omega
-              have hL := ih half hHalfLt xs hHalfLe
-              have hXs1Len : (buildAux half xs).2.length = xs.length - half := by
-                rw [hL.1, List.length_drop]
-              have hRestLe : Nat.sub (k + 2) half ≤ (buildAux half xs).2.length := by rw [nat_sub_eq]; omega
-              have hR := ih (Nat.sub (k + 2) half) hRestLt (buildAux half xs).2 hRestLe
-              refine ⟨?_, ?_⟩
-              · rw [hR.1, hL.1, List.drop_drop, nat_sub_eq]
-                congr 1; omega
-              · intro i
-                simp only [get?]
-                cases hlt : Nat.blt i half with
-                | true =>
-                    have hi : i < half := nat_lt_of_blt_eq_true hlt
-                    rw [hL.2 i, List.getElem?_take_of_lt hi,
-                        List.getElem?_take_of_lt (by omega : i < k + 2)]
-                | false =>
-                    have hge : half ≤ i := nat_le_of_blt_eq_false hlt
-                    rw [hR.2 (Nat.sub i half), hL.1]
-                    simp only [nat_sub_eq]
-                    by_cases hi2 : i < k + 2
-                    · have hsub : i - half < (k + 2) - half := by omega
-                      rw [List.getElem?_take_of_lt hsub, List.getElem?_drop,
-                          List.getElem?_take_of_lt hi2]
-                      congr 1; omega
-                    · rw [List.getElem?_eq_none (by simp [List.length_take]; omega),
-                          List.getElem?_eq_none (by simp [List.length_take]; omega)]
+abbrev get? {α : Type} : IdxTree α → Nat → Option α := ProofLib.V4.IdxTree.get?
+abbrev buildAux {α : Type} : Nat → List α → IdxTree α × List α := ProofLib.V4.IdxTree.buildAux
+abbrev ofList {α : Type} : List α → IdxTree α := ProofLib.V4.IdxTree.ofList
 
 theorem get?_ofList {α : Type} (xs : List α) (i : Nat) :
-    (ofList xs).get? i = xs[i]? := by
-  have h := (buildAux_spec xs.length xs (Nat.le_refl _)).2 i
-  simpa [ofList] using h
+    (ofList xs).get? i = xs[i]? :=
+  ProofLib.V4.IdxTree.get?_ofList xs i
 
 end IdxTree
 

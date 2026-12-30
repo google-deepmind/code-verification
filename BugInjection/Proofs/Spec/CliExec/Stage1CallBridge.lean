@@ -67,8 +67,7 @@ open ProofLib.Core.FastExec (keepsFrozen_trans)
 open ProofLib.Arm64.FastExec (
   Arm64PartialFastState FastOutcomeAgrees FrozenRange NoSvcInMem PartialReachableGuarded
   fastRunChunkPartial fastRunExactPartial inFrozenRanges isTerminatedStatus maskMem
-  stepReaches_bind stepReaches_mono tryForkCbzPartial tryForkCbzPartial_guardedStatic
-  tryForkCbzPartial_guarded_sound
+  monStepReachesTrace_bind monStepReachesTrace_mono tryForkCbzPartial tryForkCbzPartial_guardedStatic
 )
 open CryptoVerification.SignalSession (
   CliElfAddrs Inputs Outcome OutcomeMatchesProcess cliProcessInputs cliRunElf filesOf
@@ -105,7 +104,7 @@ open LibsignalBinary.Proofs.Protocol.PlacementExtra (
 open LibsignalBinary.Proofs.Protocol.CoreVerify2a (publicKeyVerifySigPure publicKeyVerifySigSym)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
   CliTerminatesWith checkCliPartialAborted_sound checkCliPartialExited_sound
-  cliRunElf_of_stepReaches_cliTerminatesWith cliRunElf_of_stepReaches_terminated
+  cliRunElf_of_monStepReachesTrace_cliTerminatesWith cliRunElf_of_monStepReachesTrace_terminated
   exists_terminatedOutcome_of_agrees
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
@@ -113,7 +112,7 @@ open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
   checkPartialFinalAborted checkPartialFinalExactAborted checkPartialFinalExactExited
   checkPartialFinalExactExited0 checkPartialFinalExited checkPartialFinalExited0
   initPartialStateForElf partialCkptInit runPartialChunkLHS runPartialChunkRHS runPartialExactLHS
-  runPartialForkLHS runPartialForkRHS
+  runPartialForkLHS runPartialForkRHS tryForkCbzPartial_guarded_mon_sound
 )
 open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
   VerifySigLoadedCtx VerifySigPlacement sha512HwStorageAddr
@@ -150,33 +149,37 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage2bPartialBridge (
 @[expose] def ElfPartialExecReachable
     (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
     (storageAddr? : Option (BitVec 64)) (dst : MkPartialCkpt) : Prop :=
-  ∀ (addrs : CliElfAddrs) (elf : ElfImage) (ps0 : Arm64PartialFastState) (s0 : State),
+  ∀ (addrs : CliElfAddrs) (elf : ElfImage) (cpu : Arm64.CpuProfile)
+    (ps0 : Arm64PartialFastState) (s0 : State),
     ElfFullValidElf addrs elf fs →
     initPartialStateForElf fs pinputs = some ps0 →
-    elf.loadState pinputs = .ok s0 →
-    PartialExecInv s0 storageAddr? ps0 s0 →
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s0
+    elf.loadState pinputs cpu = .ok s0 →
+    PartialExecInv s0 storageAddr? ps0 false s0 →
+    MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+      PartialExecInv s0 storageAddr? (dst ps0) mon sf) false s0 []
 
 theorem ElfPartialExecReachable.init
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     (storageAddr? : Option (BitVec 64) := none) :
     ElfPartialExecReachable fs pinputs storageAddr? partialCkptInit :=
-  fun _ _ _ _ _ _ _ hinv0 => .here hinv0
+  fun _ _ _ _ _ _ _ _ hinv0 => .here hinv0
 
 theorem ElfPartialExecReachable.step_of_partialExecInv
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {src dst : MkPartialCkpt}
     (hprev : ElfPartialExecReachable fs pinputs storageAddr? src)
-    (hstep : ∀ (addrs : CliElfAddrs) (elf : ElfImage) (ps0 : Arm64PartialFastState) (s0 s1 : State),
+    (hstep : ∀ (addrs : CliElfAddrs) (elf : ElfImage) (cpu : Arm64.CpuProfile)
+      (ps0 : Arm64PartialFastState) (s0 s1 : State) (mon : Bool) (tr : List Effect),
       ElfFullValidElf addrs elf fs →
       initPartialStateForElf fs pinputs = some ps0 →
-      elf.loadState pinputs = .ok s0 →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1) :
+      elf.loadState pinputs cpu = .ok s0 →
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  fun addrs elf ps0 s0 hv hinit hload hinv0 =>
-    stepReaches_bind (hprev addrs elf ps0 s0 hv hinit hload hinv0) fun s1 hinv1 =>
-      hstep addrs elf ps0 s0 s1 hv hinit hload hinv1
+  fun addrs elf cpu ps0 s0 hv hinit hload hinv0 =>
+    monStepReachesTrace_bind (hprev addrs elf cpu ps0 s0 hv hinit hload hinv0) fun mon s1 tr hinv1 =>
+      hstep addrs elf cpu ps0 s0 s1 mon tr hv hinit hload hinv1
 
 theorem ElfPartialExecReachable.step_of_elfMut_partialExecInv
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -184,17 +187,18 @@ theorem ElfPartialExecReachable.step_of_elfMut_partialExecInv
     {addrsMut : CliElfAddrs} {elfMut : ElfImage}
     (hprev : ElfPartialExecReachable fs pinputs storageAddr? src)
     (hvMut : ElfFullValidElf addrsMut elfMut fs)
-    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State),
+    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State) (mon : Bool) (tr : List Effect),
       initPartialStateForElf fs pinputs = some ps0 →
       elfMut.loadState pinputs = .ok s0Mut →
       s0Mut.mem = s0.mem →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1) :
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr) :
     ElfPartialExecReachable fs pinputs storageAddr? dst := by
-  intro addrs elf ps0 s0 hv hinit hload hinv0
-  obtain ⟨s0Mut, hloadMut, hmem_eq⟩ := loadMem_eq_of_elfFullValidElf hv hvMut hload
-  exact stepReaches_bind (hprev addrs elf ps0 s0 hv hinit hload hinv0) fun s1 hinv1 =>
-    hstep ps0 s0 s0Mut s1 hinit hloadMut hmem_eq hinv1
+  intro addrs elf cpu ps0 s0 hv hinit hload hinv0
+  obtain ⟨s0Mut, hloadMut, hmem_eq⟩ := loadMem_eq_of_elfFullValidElf (cpu2 := .baseline) hv hvMut hload
+  exact monStepReachesTrace_bind (hprev addrs elf cpu ps0 s0 hv hinit hload hinv0) fun mon s1 tr hinv1 =>
+    hstep ps0 s0 s0Mut s1 mon tr hinit hloadMut hmem_eq hinv1
 
 theorem ElfPartialExecReachable.step_reachableGuarded
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -203,8 +207,8 @@ theorem ElfPartialExecReachable.step_reachableGuarded
     (hstep : ∀ ps0, initPartialStateForElf fs pinputs = some ps0 →
       PartialReachableGuarded (src ps0) (dst ps0)) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  fun addrs elf ps0 s0 hv hinit hload hinv0 =>
-    stepReaches_bind (hprev addrs elf ps0 s0 hv hinit hload hinv0) fun _ hinv1 =>
+  fun addrs elf cpu ps0 s0 hv hinit hload hinv0 =>
+    monStepReachesTrace_bind (hprev addrs elf cpu ps0 s0 hv hinit hload hinv0) fun _ _ _ hinv1 =>
       partialExecInv_step_reachableGuarded hinv1 (hstep ps0 hinit)
 
 theorem ElfPartialExecReachable.step_chunk
@@ -213,8 +217,8 @@ theorem ElfPartialExecReachable.step_chunk
     (hprev : ElfPartialExecReachable fs pinputs storageAddr? src)
     (hchunk : runPartialChunkLHS fs pinputs k src = runPartialChunkRHS fs pinputs dst) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  fun addrs elf ps0 s0 hv hinit hload hinv0 =>
-    partialExecInv_step_chunk hinit (hprev addrs elf ps0 s0 hv hinit hload hinv0) hchunk
+  fun addrs elf cpu ps0 s0 hv hinit hload hinv0 =>
+    partialExecInv_step_chunk hinit (hprev addrs elf cpu ps0 s0 hv hinit hload hinv0) hchunk
 
 theorem ElfPartialExecReachable.step_exact
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -222,8 +226,8 @@ theorem ElfPartialExecReachable.step_exact
     (hprev : ElfPartialExecReachable fs pinputs storageAddr? src)
     (hchunk : runPartialExactLHS fs pinputs n src = runPartialChunkRHS fs pinputs dst) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  fun addrs elf ps0 s0 hv hinit hload hinv0 =>
-    partialExecInv_step_exact hinit (hprev addrs elf ps0 s0 hv hinit hload hinv0) hchunk
+  fun addrs elf cpu ps0 s0 hv hinit hload hinv0 =>
+    partialExecInv_step_exact hinit (hprev addrs elf cpu ps0 s0 hv hinit hload hinv0) hchunk
 
 private theorem ElfPartialExecReachable.step_of_hookLHS
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -234,22 +238,23 @@ private theorem ElfPartialExecReachable.step_of_hookLHS
     (hprev : ElfPartialExecReachable fs pinputs storageAddr? src)
     (hvMut : ElfFullValidElf addrsMut elfMut fs)
     (hstate : runElfHookLHS fs pinputs src chk app = runPartialChunkRHS fs pinputs dst)
-    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State),
+    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State) (mon : Bool) (tr : List Effect),
       elfMut.loadState pinputs = .ok s0Mut →
       s0Mut.mem = s0.mem →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
       chk (src ps0) = true →
       app (src ps0) = some (dst ps0) →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1) :
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr) :
     ElfPartialExecReachable fs pinputs storageAddr? dst := by
-  refine hprev.step_of_elfMut_partialExecInv hvMut fun ps0 s0 s0Mut s1 hinit hloadMut hmem_eq hinv1 => ?_
+  refine hprev.step_of_elfMut_partialExecInv hvMut fun ps0 s0 s0Mut s1 mon tr hinit hloadMut hmem_eq hinv1 => ?_
   unfold runElfHookLHS runPartialChunkRHS at hstate
   rw [hinit] at hstate; dsimp only at hstate
   cases hpre : chk (src ps0) with
   | false => rw [hpre] at hstate; nomatch hstate
   | true =>
     rw [hpre] at hstate; simp only [↓reduceIte] at hstate
-    exact hstep ps0 s0 s0Mut s1 hloadMut hmem_eq hinv1 hpre hstate
+    exact hstep ps0 s0 s0Mut s1 mon tr hloadMut hmem_eq hinv1 hpre hstate
 
 /-! ## 2. Verified Stage-1, Stage-2a, & Stage-2b Hoare-Hook Step Combinators -/
 
@@ -278,7 +283,7 @@ theorem ElfPartialExecReachable.step_dh
       runPartialChunkRHS fs pinputs dst)
     (hspec : CryptoGames.RFC7748.x25519 skBs pkBs = outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_dh hinv1 hpre happly hspec hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -307,7 +312,7 @@ theorem ElfPartialExecReachable.step_derivePk
       runPartialChunkRHS fs pinputs dst)
     (hspec : CryptoGames.RFC7748.x25519Pubkey skBs = outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_derivePk hinv1 hpre happly hspec hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hplExtra
 
@@ -342,7 +347,7 @@ theorem ElfPartialExecReachable.step_verifySig
       runPartialChunkRHS fs pinputs dst)
     (hspec : publicKeyVerifySigPure ⟨⟨pkBs, hpk_len⟩⟩ msgBs sigBs = retBool) :
     ElfPartialExecReachable fs pinputs (some storageAddr) dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_verifySig hinv1 hpre (Option.some.inj happly) hpk_len hspec hentry
       hstorage_eq hlibc_eq (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -375,7 +380,7 @@ theorem ElfPartialExecReachable.step_edwards_mul_compress
       frozenRanges scalarBs outBs = runPartialChunkRHS fs pinputs dst)
     (hspec : encodeEd (edSmul (leBytesToNat scalarBs) edBasepoint) = outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_edwardsMulCompress hinv1 hpre (Option.some.inj happly) hspec htable hseq
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -404,7 +409,7 @@ theorem ElfPartialExecReachable.step_kyber1024_keygen
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastKyber1024KeyPair seedBs maxBlocks = some (pkBs, skBs)) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Keygen hinv1 hpre happly hfast rfl hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -433,7 +438,7 @@ theorem ElfPartialExecReachable.step_kyber1024_encaps
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastKyber1024Encaps pkBs coinsBs maxBlocks = some (ctBs, ssBs)) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Encaps hinv1 hpre happly hfast rfl hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hkeccak
 
@@ -462,7 +467,7 @@ theorem ElfPartialExecReachable.step_kyber1024_decaps
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastKyber1024Decaps dkBs ctBs maxBlocks = some outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Decaps hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hkeccak
 
@@ -491,7 +496,7 @@ theorem ElfPartialExecReachable.step_mlkem768_from_seed
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastMlkem768FromSeed seedBs maxBlocks = some outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768FromSeed hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -522,7 +527,7 @@ theorem ElfPartialExecReachable.step_mlkem768_encaps1
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastMlkem768Encaps1 hdrBs randBs maxBlocks = some expectedRes) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768Encaps1 hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
@@ -551,21 +556,28 @@ theorem ElfPartialExecReachable.step_mlkem768_decaps
       runPartialChunkRHS fs pinputs dst)
     (hfast : fastMlkem768Decaps dkBs ct1Bs ct2Bs maxBlocks = some outBs) :
     ElfPartialExecReachable fs pinputs storageAddr? dst :=
-  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  hprev.step_of_hookLHS hvMut hstate fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768Decaps hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl
 
 /-! ## 3. Turnkey `cliRunElf` Adequacy Bridges (Chunk & Exact × Exited0 / Exited / Aborted) -/
 
 theorem cliRunElf_of_partialExecInv_terminated
-    {elf : ElfImage} {addrs : CliElfAddrs} {realInp : Inputs} {s0 : State}
+    {elf : ElfImage} {addrs : CliElfAddrs} {realInp : Inputs}
     {storageAddr? : Option (BitVec 64)} {psFinal : Arm64PartialFastState} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs realInp) = .ok s0)
-    (hreach : StepReaches Program.pureMem (PartialExecInv s0 storageAddr? psFinal) s0)
+    (hruns : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs realInp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs realInp) cpu = .ok s0 ∧
+        MonStepReachesTrace Program.pureMem (fun mon sf _ =>
+          PartialExecInv s0 storageAddr? psFinal mon sf) false s0 [])
     (hterm : isTerminatedStatus psFinal.fs.status = true)
     (hpost : ∀ out, FastOutcomeAgrees psFinal out → OutcomeMatchesProcess o out) :
     cliRunElf elf addrs realInp = some o :=
-  cliRunElf_of_stepReaches_terminated hload (stepReaches_mono (fun _ hinv => hinv.1) hreach) hterm hpost
+  cliRunElf_of_monStepReachesTrace_terminated
+    (fun cpu hvalid hauxv =>
+      let ⟨s0, hload, hreach⟩ := hruns cpu hvalid hauxv
+      ⟨s0, hload, monStepReachesTrace_mono (fun _ _ _ hinv => hinv.1) hreach⟩)
+    hterm hpost
 
 private theorem cliRunElf_of_partialFinal_aux
     {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
@@ -574,8 +586,10 @@ private theorem cliRunElf_of_partialFinal_aux
     {chkFn : Arm64PartialFastState → Bool}
     (hv : ElfFullValidElf addrs elf fs)
     (hreach : ElfPartialExecReachable fs (cliProcessInputs realInp) storageAddr? src)
-    (hstep_sound : ∀ {s0 s1 ps1 psf}, PartialExecInv s0 storageAddr? ps1 s1 → stepFn ps1 = some psf →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? psf) s1)
+    (hstep_sound : ∀ {s0 s1 ps1 psf mon tr}, PartialExecInv s0 storageAddr? ps1 mon s1 →
+      stepFn ps1 = some psf →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? psf mon' sf) mon s1 tr)
     (hchk_sound : ∀ {psf}, chkFn psf = true →
       isTerminatedStatus psf.fs.status = true ∧
       (∀ out, FastOutcomeAgrees psf out → OutcomeMatchesProcess o out))
@@ -591,11 +605,13 @@ private theorem cliRunElf_of_partialFinal_aux
     | none => rw [hrun] at hok; cases hok
     | some psf =>
       rw [hrun] at hok; dsimp only at hok
-      obtain ⟨s0, hload, hinv0⟩ := partialExecInv_init (storageAddr? := storageAddr?) hv hinit
-      have hfinal := stepReaches_bind (hreach addrs elf ps0 s0 hv hinit hload hinv0) fun _ hinv =>
-        hstep_sound hinv hrun
       obtain ⟨hterm, hpost⟩ := hchk_sound hok
-      exact cliRunElf_of_partialExecInv_terminated hload hfinal hterm hpost
+      refine cliRunElf_of_partialExecInv_terminated (storageAddr? := storageAddr?) ?_ hterm hpost
+      intro cpu _ hauxv
+      obtain ⟨s0, hload, hinv0⟩ := partialExecInv_init (storageAddr? := storageAddr?) hv hinit hauxv
+      have hfinal := monStepReachesTrace_bind (hreach addrs elf cpu ps0 s0 hv hinit hload hinv0) fun _ _ _ hinv =>
+        hstep_sound hinv hrun
+      exact ⟨s0, hload, hfinal⟩
 
 theorem cliRunElf_of_partialFinalChunk_exited
     {elf : ElfImage} {addrs : CliElfAddrs}
@@ -689,19 +705,22 @@ explicit binary `cbz`/`cbnz` branch forks. -/
     (storageAddr? : Option (BitVec 64)) (o : Outcome) (src : MkPartialCkpt) : Prop :=
   ∃ ps0 : Arm64PartialFastState,
     initPartialStateForElf fs pinputs = some ps0 ∧
-    ∀ (addrs : CliElfAddrs) (elf : ElfImage) (s0 s1 : State),
+    ∀ (addrs : CliElfAddrs) (elf : ElfImage) (cpu : Arm64.CpuProfile)
+      (s0 s1 : State) (mon : Bool) (tr : List Effect),
       ElfFullValidElf addrs elf fs →
-      elf.loadState pinputs = .ok s0 →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
-      StepReaches Program.pureMem (CliTerminatesWith o) s1
+      elf.loadState pinputs cpu = .ok s0 →
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
+      MonStepReachesTrace Program.pureMem (fun _ sf _ => CliTerminatesWith o sf) mon s1 tr
 
 private theorem elfPartialExecEndsWith_of_final
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {src : MkPartialCkpt} {o : Outcome}
     {stepFn : Arm64PartialFastState → Option Arm64PartialFastState}
     {chkFn : Arm64PartialFastState → Bool}
-    (hstep_sound : ∀ {s0 s1 ps1 psf}, PartialExecInv s0 storageAddr? ps1 s1 → stepFn ps1 = some psf →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? psf) s1)
+    (hstep_sound : ∀ {s0 s1 ps1 psf mon tr}, PartialExecInv s0 storageAddr? ps1 mon s1 →
+      stepFn ps1 = some psf →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? psf mon' sf) mon s1 tr)
     (hchk_sound : ∀ {psf}, chkFn psf = true →
       isTerminatedStatus psf.fs.status = true ∧
       (∀ out, FastOutcomeAgrees psf out → OutcomeMatchesProcess o out))
@@ -718,8 +737,8 @@ private theorem elfPartialExecEndsWith_of_final
     | some psf =>
       rw [hrun] at hok; dsimp only at hok
       obtain ⟨hterm, hpost⟩ := hchk_sound hok
-      refine ⟨ps0, hinit, fun _ _ _ s1 _ _ hinv1 => ?_⟩
-      refine stepReaches_bind (hstep_sound hinv1 hrun) fun sf hinvf => ?_
+      refine ⟨ps0, hinit, fun _ _ _ _ s1 _ _ _ _ hinv1 => ?_⟩
+      refine monStepReachesTrace_bind (hstep_sound hinv1 hrun) fun _ sf _ hinvf => ?_
       obtain ⟨ρ', hag'⟩ := hinvf.1
       obtain ⟨out, hto, hoag⟩ := exists_terminatedOutcome_of_agrees hag' hterm
       exact .here ⟨out, hto, hpost out hoag⟩
@@ -783,36 +802,39 @@ theorem ElfPartialExecEndsWith.finalExact_aborted
 theorem ElfPartialExecEndsWith.step_of_partialExecInv
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {o : Outcome} {src dst : MkPartialCkpt}
-    (hstep : ∀ (addrs : CliElfAddrs) (elf : ElfImage) (ps0 : Arm64PartialFastState) (s0 s1 : State),
+    (hstep : ∀ (addrs : CliElfAddrs) (elf : ElfImage) (cpu : Arm64.CpuProfile)
+      (ps0 : Arm64PartialFastState) (s0 s1 : State) (mon : Bool) (tr : List Effect),
       ElfFullValidElf addrs elf fs →
       initPartialStateForElf fs pinputs = some ps0 →
-      elf.loadState pinputs = .ok s0 →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1)
+      elf.loadState pinputs cpu = .ok s0 →
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src := by
   obtain ⟨ps0, hinit, hcont⟩ := hrest
-  refine ⟨ps0, hinit, fun addrs elf s0 s1 hv hload hinv1 => ?_⟩
-  exact stepReaches_bind (hstep addrs elf ps0 s0 s1 hv hinit hload hinv1)
-    fun s2 hinv2 => hcont addrs elf s0 s2 hv hload hinv2
+  refine ⟨ps0, hinit, fun addrs elf cpu s0 s1 mon tr hv hload hinv1 => ?_⟩
+  exact monStepReachesTrace_bind (hstep addrs elf cpu ps0 s0 s1 mon tr hv hinit hload hinv1)
+    fun mon2 s2 tr2 hinv2 => hcont addrs elf cpu s0 s2 mon2 tr2 hv hload hinv2
 
 theorem ElfPartialExecEndsWith.step_of_elfMut_partialExecInv
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {o : Outcome} {src dst : MkPartialCkpt}
     {addrsMut : CliElfAddrs} {elfMut : ElfImage}
     (hvMut : ElfFullValidElf addrsMut elfMut fs)
-    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State),
+    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State) (mon : Bool) (tr : List Effect),
       initPartialStateForElf fs pinputs = some ps0 →
       elfMut.loadState pinputs = .ok s0Mut →
       s0Mut.mem = s0.mem →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1)
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
   step_of_partialExecInv
-    (fun _ _ ps0 s0 s1 hv hinit hload hinv1 =>
-      let ⟨s0Mut, hloadMut, hmem_eq⟩ := loadMem_eq_of_elfFullValidElf hv hvMut hload
-      hstep ps0 s0 s0Mut s1 hinit hloadMut hmem_eq hinv1)
+    (fun _ _ _ ps0 s0 s1 mon tr hv hinit hload hinv1 =>
+      let ⟨s0Mut, hloadMut, hmem_eq⟩ := loadMem_eq_of_elfFullValidElf (cpu2 := .baseline) hv hvMut hload
+      hstep ps0 s0 s0Mut s1 mon tr hinit hloadMut hmem_eq hinv1)
     hrest
 
 theorem ElfPartialExecEndsWith.step_chunk
@@ -822,7 +844,7 @@ theorem ElfPartialExecEndsWith.step_chunk
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
   step_of_partialExecInv
-    (fun _ _ _ _ _ _ hinit _ hinv1 => by
+    (fun _ _ _ _ _ _ _ _ _ hinit _ hinv1 => by
       unfold runPartialChunkLHS runPartialChunkRHS at hchunk
       rw [hinit] at hchunk
       exact partialExecInv_step_fastChunk hinv1 hchunk)
@@ -835,7 +857,7 @@ theorem ElfPartialExecEndsWith.step_exact
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
   step_of_partialExecInv
-    (fun _ _ _ _ _ _ hinit _ hinv1 => by
+    (fun _ _ _ _ _ _ _ _ _ hinit _ hinv1 => by
       unfold runPartialExactLHS runPartialChunkRHS at hchunk
       rw [hinit] at hchunk
       exact partialExecInv_step_fastExact hinv1 hchunk)
@@ -856,19 +878,19 @@ theorem ElfPartialExecEndsWith.fork
   unfold runPartialForkLHS runPartialForkRHS at hfork
   rw [hinit0] at hfork
   obtain ⟨hgs0, hgs1⟩ := tryForkCbzPartial_guardedStatic hfork
-  refine ⟨ps0, hinit0, fun addrs elf s0 s1 hv hload hinv1 => ?_⟩
-  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ := hinv1
-  refine tryForkCbzPartial_guarded_sound hag hfork ?_ ?_
-  · intro s' hag0 _ hkf' hg0
+  refine ⟨ps0, hinit0, fun addrs elf cpu s0 s1 mon tr hv hload hinv1 => ?_⟩
+  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst, hle⟩ := hinv1
+  refine tryForkCbzPartial_guarded_mon_sound hag hle hfork ?_ ?_
+  · intro s' tr' hag0 hle0 _ hkf' hg0
     obtain ⟨hgm0, hgp0⟩ := hg0 hgm
-    exact hcont0 addrs elf s0 s' hv hload
+    exact hcont0 addrs elf cpu s0 s' mon tr' hv hload
       ⟨⟨ρ, hag0⟩, hgm0, keepsFrozen_trans hkf hkf',
-        partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs0 hgp0⟩
-  · intro s' hag1 _ hkf' hg1
+        partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst, hle⟩ hgs0 hgp0, hle0⟩
+  · intro s' tr' hag1 hle1 _ hkf' hg1
     obtain ⟨hgm1, hgp1⟩ := hg1 hgm
-    exact hcont1 addrs elf s0 s' hv hload
+    exact hcont1 addrs elf cpu s0 s' mon tr' hv hload
       ⟨⟨ρ, hag1⟩, hgm1, keepsFrozen_trans hkf hkf',
-        partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs1 hgp1⟩
+        partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst, hle⟩ hgs1 hgp1, hle1⟩
 
 private theorem ElfPartialExecEndsWith.step_of_hookLHS
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -878,23 +900,24 @@ private theorem ElfPartialExecEndsWith.step_of_hookLHS
     {app : Arm64PartialFastState → Option Arm64PartialFastState}
     (hvMut : ElfFullValidElf addrsMut elfMut fs)
     (hstate : runElfHookLHS fs pinputs src chk app = runPartialChunkRHS fs pinputs dst)
-    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State),
+    (hstep : ∀ (ps0 : Arm64PartialFastState) (s0 s0Mut s1 : State) (mon : Bool) (tr : List Effect),
       elfMut.loadState pinputs = .ok s0Mut →
       s0Mut.mem = s0.mem →
-      PartialExecInv s0 storageAddr? (src ps0) s1 →
+      PartialExecInv s0 storageAddr? (src ps0) mon s1 →
       chk (src ps0) = true →
       app (src ps0) = some (dst ps0) →
-      StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s1)
+      MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+        PartialExecInv s0 storageAddr? (dst ps0) mon' sf) mon s1 tr)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src := by
-  refine step_of_elfMut_partialExecInv hvMut (fun ps0 s0 s0Mut s1 hinit hloadMut hmem_eq hinv1 => ?_) hrest
+  refine step_of_elfMut_partialExecInv hvMut (fun ps0 s0 s0Mut s1 mon tr hinit hloadMut hmem_eq hinv1 => ?_) hrest
   unfold runElfHookLHS runPartialChunkRHS at hstate
   rw [hinit] at hstate; dsimp only at hstate
   cases hpre : chk (src ps0) with
   | false => rw [hpre] at hstate; nomatch hstate
   | true =>
     rw [hpre] at hstate; simp only [↓reduceIte] at hstate
-    exact hstep ps0 s0 s0Mut s1 hloadMut hmem_eq hinv1 hpre hstate
+    exact hstep ps0 s0 s0Mut s1 mon tr hloadMut hmem_eq hinv1 hpre hstate
 
 theorem ElfPartialExecEndsWith.step_dh
     {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
@@ -921,7 +944,7 @@ theorem ElfPartialExecEndsWith.step_dh
     (hspec : CryptoGames.RFC7748.x25519 skBs pkBs = outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_dh hinv1 hpre happly hspec hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -950,7 +973,7 @@ theorem ElfPartialExecEndsWith.step_derivePk
     (hspec : CryptoGames.RFC7748.x25519Pubkey skBs = outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_derivePk hinv1 hpre happly hspec hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hplExtra) hrest
 
@@ -985,7 +1008,7 @@ theorem ElfPartialExecEndsWith.step_verifySig
     (hspec : publicKeyVerifySigPure ⟨⟨pkBs, hpk_len⟩⟩ msgBs sigBs = retBool)
     (hrest : ElfPartialExecEndsWith fs pinputs (some storageAddr) o dst) :
     ElfPartialExecEndsWith fs pinputs (some storageAddr) o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_verifySig hinv1 hpre (Option.some.inj happly) hpk_len hspec hentry
       hstorage_eq hlibc_eq (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1018,7 +1041,7 @@ theorem ElfPartialExecEndsWith.step_edwards_mul_compress
     (hspec : encodeEd (edSmul (leBytesToNat scalarBs) edBasepoint) = outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_edwardsMulCompress hinv1 hpre (Option.some.inj happly) hspec htable hseq
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1047,7 +1070,7 @@ theorem ElfPartialExecEndsWith.step_kyber1024_keygen
     (hfast : fastKyber1024KeyPair seedBs maxBlocks = some (pkBs, skBs))
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Keygen hinv1 hpre happly hfast rfl hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1076,7 +1099,7 @@ theorem ElfPartialExecEndsWith.step_kyber1024_encaps
     (hfast : fastKyber1024Encaps pkBs coinsBs maxBlocks = some (ctBs, ssBs))
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Encaps hinv1 hpre happly hfast rfl hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hkeccak) hrest
 
@@ -1105,7 +1128,7 @@ theorem ElfPartialExecEndsWith.step_kyber1024_decaps
     (hfast : fastKyber1024Decaps dkBs ctBs maxBlocks = some outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_kyber1024Decaps hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl hkeccak) hrest
 
@@ -1134,7 +1157,7 @@ theorem ElfPartialExecEndsWith.step_mlkem768_from_seed
     (hfast : fastMlkem768FromSeed seedBs maxBlocks = some outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768FromSeed hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1165,7 +1188,7 @@ theorem ElfPartialExecEndsWith.step_mlkem768_encaps1
     (hfast : fastMlkem768Encaps1 hdrBs randBs maxBlocks = some expectedRes)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768Encaps1 hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1194,7 +1217,7 @@ theorem ElfPartialExecEndsWith.step_mlkem768_decaps
     (hfast : fastMlkem768Decaps dkBs ct1Bs ct2Bs maxBlocks = some outBs)
     (hrest : ElfPartialExecEndsWith fs pinputs storageAddr? o dst) :
     ElfPartialExecEndsWith fs pinputs storageAddr? o src :=
-  step_of_hookLHS hvMut hstate (fun _ _ _ s1 hloadMut hmem_eq hinv1 hpre happly =>
+  step_of_hookLHS hvMut hstate (fun _ _ _ s1 _ _ hloadMut hmem_eq hinv1 hpre happly =>
     partialExecInv_step_mlkem768Decaps hinv1 hpre happly hfast hentry
       (fun hkf => hcarve (s := s1) hparse hloadMut (by rw [hmem_eq]; exact hkf)) hpl) hrest
 
@@ -1209,10 +1232,12 @@ theorem cliRunElf_of_partialExecReachable_endsWith
     cliRunElf elf addrs realInp = some o := by
   subst hinp
   obtain ⟨ps0, hinit, hcont⟩ := hends
-  obtain ⟨s0, hload, hinv0⟩ := partialExecInv_init (storageAddr? := storageAddr?) hv hinit
-  have hmid := hreach addrs elf ps0 s0 hv hinit hload hinv0
-  have hterm := stepReaches_bind hmid fun s1 hinv1 => hcont addrs elf s0 s1 hv hload hinv1
-  exact cliRunElf_of_stepReaches_cliTerminatesWith hload hterm
+  refine cliRunElf_of_monStepReachesTrace_cliTerminatesWith fun cpu _ hauxv => ?_
+  obtain ⟨s0, hload, hinv0⟩ := partialExecInv_init (storageAddr? := storageAddr?) hv hinit hauxv
+  have hmid := hreach addrs elf cpu ps0 s0 hv hinit hload hinv0
+  have hterm := monStepReachesTrace_bind hmid fun mon1 s1 tr1 hinv1 =>
+    hcont addrs elf cpu s0 s1 mon1 tr1 hv hload hinv1
+  exact ⟨s0, hload, hterm⟩
 
 theorem cliRunElf_of_partialExecEndsWith_exited
     {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}

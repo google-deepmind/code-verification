@@ -971,7 +971,6 @@ private theorem checkArm64MemInsn_equiv {s1 s2 : Arm64StepState} (h : StepStateE
           simp only [lookupRegOps_equiv (hLoc.shift _) rt]
           split_same
           exact ite_st fun _ => .some ⟨hLoc.shift _, h.spEq, h.savedEq, h.retEq, h.spillsEq⟩
-  | stxr sz rel rs rn rt => exact checkArm64StxrInsn_equiv h lm cc (.stxr sz rel rs rn rt) ops
   | cas sz acq rel rs rn rt =>
       cases lm with
       | traced => exact .none
@@ -2545,9 +2544,10 @@ private theorem checkArm64AtomSwitchFast_equiv {s1 s2 : Arm64StepState}
 
 private theorem checkArm64AtomNoRelocStepFast_equiv {s1 s2 : Arm64StepState}
     (h : StepStateEquiv s1 s2) (cc : CallConv Arm64Loc) (localBaseOff? : Option Int)
-    (insn : Instr) (freeSlots : List Int) (remOps : List Op) :
-    OptStateEquiv (checkArm64AtomNoRelocStepFast cc localBaseOff? insn s1 freeSlots remOps)
-                  (checkArm64AtomNoRelocStepFast cc localBaseOff? insn s2 freeSlots remOps) := by
+    (insn : Instr) (freeSlots : List Int) (remOps : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile := .baseline) :
+    OptStateEquiv (checkArm64AtomNoRelocStepFast cc localBaseOff? insn s1 freeSlots remOps reqCpu)
+                  (checkArm64AtomNoRelocStepFast cc localBaseOff? insn s2 freeSlots remOps reqCpu) := by
   have hSplit : ∀ {st1 st2 : Arm64StepState} (hs : StepStateEquiv st1 st2) (ops : List Op),
       OptStateEquiv
         (match findArm64InsnSplitFast .erased cc 0#64 insn st1 ops with
@@ -2679,12 +2679,6 @@ private theorem checkArm64AtomNoRelocStepFast_equiv {s1 s2 : Arm64StepState}
           | sp => exact hSplitExt
           | _ => exact hSplit h remOps
       | _ => exact hSplit h remOps
-  | stxr _ _ _ _ _ =>
-      unfold checkArm64AtomNoRelocStepFast; simp only
-      step_opt findArm64InsnSplitFast_equiv h .erased cc 0#64 _ remOps as h1
-      · exact .some h1
-      step_opt findArm64StxrInsnSplit_equiv h cc _ remOps as h2
-      exact .some h2
   | moveWide _ op rd _ _ =>
       cases op with
       | MOVK =>
@@ -2695,7 +2689,11 @@ private theorem checkArm64AtomNoRelocStepFast_equiv {s1 s2 : Arm64StepState}
           step_opt checkArm64AtomUndefLocs_equiv cc _ h remOps as h2
           exact hSplit h2 _
       | _ => exact hSplit h remOps
-  | _ => exact hSplit h remOps
+  | _ =>
+      dsimp only [checkArm64AtomNoRelocStepFast]
+      split
+      · exact .none
+      · exact hSplit h remOps
 
 theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
     (hEq : StepStateEquiv st1 st2) (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
@@ -2716,11 +2714,11 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
     step_opt findArm64InsnSplitFast_equiv hEq .erased cc 0#64 insn remOps as h'
     exact .step1 h'
   have hNoReloc : NonRelocStepResEquiv
-      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st1 freeSlots remOps with
+      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st1 freeSlots remOps hints.reqCpu with
        | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest | none => .fail)
-      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st2 freeSlots remOps with
+      (match checkArm64AtomNoRelocStepFast cc localBaseOff insn st2 freeSlots remOps hints.reqCpu with
        | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest | none => .fail) := by
-    step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff insn freeSlots remOps as h'
+    step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff insn freeSlots remOps hints.reqCpu as h'
     exact .step1 h'
   cases insn with
   | system isBrk imm16 =>
@@ -2762,7 +2760,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 freeSlots else none) with
                    | some (extra, st', fs', remAfter) => .goMulti extra remAfter st' fs'
                    | none => match checkArm64AtomNoRelocStepFast cc localBaseOff
-                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 freeSlots remOps with
+                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 freeSlots remOps hints.reqCpu with
                      | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                      | none => match checkArm64AtomGoFramePtrSetup cc
                          (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 with
@@ -2771,25 +2769,25 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 freeSlots else none) with
                    | some (extra, st', fs', remAfter) => .goMulti extra remAfter st' fs'
                    | none => match checkArm64AtomNoRelocStepFast cc localBaseOff
-                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 freeSlots remOps with
+                       (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 freeSlots remOps hints.reqCpu with
                      | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                      | none => match checkArm64AtomGoFramePtrSetup cc
                          (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 with
                        | some st' => .step1 st' freeSlots d64Spills remOps | none => .fail) := by
                 have hNoRelGo : NonRelocStepResEquiv
                     (match checkArm64AtomNoRelocStepFast cc localBaseOff
-                        (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 freeSlots remOps with
+                        (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 freeSlots remOps hints.reqCpu with
                      | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                      | none => match checkArm64AtomGoFramePtrSetup cc
                          (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st1 with
                        | some st' => .step1 st' freeSlots d64Spills remOps | none => .fail)
                     (match checkArm64AtomNoRelocStepFast cc localBaseOff
-                        (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 freeSlots remOps with
+                        (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 freeSlots remOps hints.reqCpu with
                      | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                      | none => match checkArm64AtomGoFramePtrSetup cc
                          (.addSubImm .W64 .SUB (.gpr r) .sp imm12 shift12) st2 with
                        | some st' => .step1 st' freeSlots d64Spills remOps | none => .fail) := by
-                  step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps as h1
+                  step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps hints.reqCpu as h1
                   · exact .step1 h1
                   step_opt checkArm64AtomGoFramePtrSetup_equiv hEq cc _ as h2
                   exact .step1 h2
@@ -2812,7 +2810,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
           cases rd with
           | gpr _ =>
               unfold checkArm64AtomNonRelocStepFast; simp only
-              step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps as h1
+              step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps hints.reqCpu as h1
               · exact .step1 h1
               step_opt checkArm64FramePtrSetup_equiv hEq cc _ [] as h2
               exact .step1 h2
@@ -2843,7 +2841,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
       | _ =>
           cases addr with
           | Offset base _ | UnscaledOffset base _ =>
-              cases base <;> first | exact hNoReloc | exact hFast
+              cases base with | sp => exact hNoReloc | _ => exact hFast
           | _ => exact hFast
   | ldpSimd sz vt1 vt2 addr =>
       cases sz with
@@ -2867,7 +2865,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
       | _ =>
           cases addr with
           | Offset base _ | UnscaledOffset base _ =>
-              cases base <;> first | exact hNoReloc | exact hFast
+              cases base with | sp => exact hNoReloc | _ => exact hFast
           | _ => exact hFast
   | strSimd sz _ addr =>
       cases sz with
@@ -2879,7 +2877,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
       | _ =>
           cases addr with
           | Offset base _ | UnscaledOffset base _ =>
-              cases base <;> first | exact hNoReloc | exact hFast
+              cases base with | sp => exact hNoReloc | _ => exact hFast
           | _ => exact hFast
   | ldrSimd sz _ addr =>
       cases sz with
@@ -2891,11 +2889,11 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
       | _ =>
           cases addr with
           | Offset base _ | UnscaledOffset base _ =>
-              cases base <;> first | exact hNoReloc | exact hFast
+              cases base with | sp => exact hNoReloc | _ => exact hFast
           | _ => exact hFast
   | stp rw _ _ _ =>
       unfold checkArm64AtomNonRelocStepFast; simp only
-      step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps as h1
+      step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps hints.reqCpu as h1
       · exact .step1 h1
       cases rw with
       | W32 => exact .fail
@@ -2904,7 +2902,7 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
           exact .step1 h2
   | ldp rw signed _ _ _ =>
       unfold checkArm64AtomNonRelocStepFast; simp only
-      step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps as h1
+      step_opt checkArm64AtomNoRelocStepFast_equiv hEq cc localBaseOff _ freeSlots remOps hints.reqCpu as h1
       · exact .step1 h1
       cases rw <;> cases signed <;> try exact .fail
       step_opt checkArm64AtomMixedStep_equiv hEq cc localBaseOff _ freeSlots remOps as h2
@@ -2912,12 +2910,12 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
   | str _ _ addr =>
       cases addr with
       | Offset base _ | UnscaledOffset base _ | PreIndex base _ | PostIndex base _ =>
-          cases base <;> first | exact hNoReloc | exact hFast
+          cases base with | sp => exact hNoReloc | _ => exact hFast
       | _ => exact hFast
   | ldr _ _ _ _ addr =>
       cases addr with
       | Offset base _ | UnscaledOffset base _ | PostIndex base _ =>
-          cases base <;> first | exact hNoReloc | exact hFast
+          cases base with | sp => exact hNoReloc | _ => exact hFast
       | _ => exact hFast
   | stxr _ _ _ _ _ => exact hNoReloc
   | moveWide rw op rd _ _ =>
@@ -2942,7 +2940,9 @@ theorem checkArm64AtomNonRelocStepFast_equiv {st1 st2 : Arm64StepState}
                       · exact .goMulti h1
                       · exact hFast
               | _ => exact hFast
-  | _ => exact hFast
+  | _ =>
+      dsimp only [checkArm64AtomNonRelocStepFast]
+      exact ite_rel (fun _ => .fail) (fun _ => hFast)
 
 private theorem OptLocEquiv.map_payload_st {α : Type} {o1 o2 : Option (LocMap Arm64Loc)}
     (ho : OptLocEquiv o1 o2) {s1 s2 : Arm64StepState} (hs : StepStateEquiv s1 s2) (a : α) :

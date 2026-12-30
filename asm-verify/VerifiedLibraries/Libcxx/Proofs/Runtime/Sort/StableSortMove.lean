@@ -13,7 +13,6 @@ public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.Libcxx.Generated.StdStableSortMoveMov64Sp3Decomp
 import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortMoveCommon
 import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortMoveSmall

@@ -23,6 +23,9 @@ public meta import ProofLib.Core.BV.SmtOracle
 /-!
 # Standalone Precompiled Bit-Vector & Pure ISA Evaluation Umbrella (`ProofLib.BVCore`)
 
+- **Status**: **Deprecated compatibility umbrella** — prefer importing focused
+  `ProofLib.Arm64.BV.*` and `ProofLib.Core.BV.*` modules directly to keep `.olean` import cones
+  small.
 - **Layer / Role**: Untrusted bit-vector decision procedures and pure AArch64 register/SIMD
   evaluators (`ProofLibBV`, zero `Iris`, `SepProp`, or `Arm64.Trusted.Process` imports).
 - **Purpose**: Single plugin root for the `ProofLibBV` precompiled library

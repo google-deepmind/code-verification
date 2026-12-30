@@ -186,6 +186,8 @@ structure X86AtomCert where
   /-- Set `true` when this atom both allocates a local alloca (`certAllocaSize > 0`) and
       performs a tail call (`Term.tailCall`) after full frame teardown. -/
   tailAlloca   : Bool := false
+  /-- Required architectural CPU feature level (`baseline` = SSE2, `ssse3`, `avx`, `avx2`). -/
+  reqCpu       : X86CpuReq := .baseline
 
 /-- Local stack alloca byte size (`0` when `cert.l1Fn.allocas = []`, `d.size` for singleton `[d]`). -/
 @[expose] def certAllocaSize (cert : X86AtomCert) : Nat :=
@@ -625,6 +627,74 @@ structure Disp32MemInfo where
   certSliceHasNoReloc atom off bs.length &&
   ((atom.bytes.drop off).take bs.length == bs)
 
+/-- Precomputed `(spanStart, spanEnd)` relocation windows for an atom so `checkInsnStream`
+    never re-scans `atom.bytes` via `getD` on every instruction. -/
+@[expose] def certRelocSpans (atom : CodeAtom) : List (Nat × Nat) :=
+  atom.relocs.map fun r => (certRelocSpanStart atom.bytes r, relocSpanEnd r)
+
+/-- Check that `[off, off + len)` is disjoint from precomputed relocation spans. -/
+@[expose] def relocSpansNoOverlap (spans : List (Nat × Nat)) (off len : Nat) : Bool :=
+  spans.all fun p => decide (off + len ≤ p.1 ∨ p.2 ≤ off)
+
+/-- Match instruction byte prefix `bs` against remaining atom bytes `rem`, returning the tail
+    in `O(bs.length)` steps without recomputing `atom.bytes.length` or `atom.bytes.drop off`. -/
+@[expose] def stripBytesPrefix : List (BitVec 8) → List (BitVec 8) → Option (List (BitVec 8))
+  | [], rest => some rest
+  | b :: bs, b' :: rest => if b == b' then stripBytesPrefix bs rest else none
+  | _ :: _, [] => none
+
+/-- Fast `O(|bs| + |relocs|)` instruction-slice check threading the remaining `atom.bytes` suffix. -/
+@[expose] def checkInsnSliceFast (spans : List (Nat × Nat)) (off : Nat) (bs : List (BitVec 8))
+    (rem : List (BitVec 8)) : Option (List (BitVec 8)) :=
+  if decide (1 ≤ bs.length) && decide (bs.length ≤ 15) &&
+     relocSpansNoOverlap spans off bs.length then
+    stripBytesPrefix bs rem
+  else none
+
+theorem stripBytesPrefix_eq_some {bs rem rest : List (BitVec 8)}
+    (h : stripBytesPrefix bs rem = some rest) :
+    bs.length ≤ rem.length ∧ rem.take bs.length = bs ∧ rem.drop bs.length = rest := by
+  induction bs generalizing rem with
+  | nil =>
+      simp only [stripBytesPrefix, Option.some.injEq] at h
+      subst h
+      exact ⟨Nat.zero_le _, rfl, rfl⟩
+  | cons b bs ih =>
+      cases rem with
+      | nil => cases h
+      | cons b' rem' =>
+          simp only [stripBytesPrefix] at h
+          split at h
+          · rename_i hEq
+            simp only [beq_iff_eq] at hEq
+            subst hEq
+            rcases ih h with ⟨hLen, hTake, hDrop⟩
+            exact ⟨Nat.succ_le_succ hLen, by simp [hTake], hDrop⟩
+          · cases h
+
+theorem relocSpansNoOverlap_eq (atom : CodeAtom) (off len : Nat) :
+    relocSpansNoOverlap (certRelocSpans atom) off len = certSliceHasNoReloc atom off len := by
+  simp [relocSpansNoOverlap, certRelocSpans, certSliceHasNoReloc, List.all_map, Function.comp_def]
+
+theorem checkInsnSlice_of_fast {atom : CodeAtom} {off : Nat} {bs rem rest : List (BitVec 8)}
+    (hRem : rem = atom.bytes.drop off ∨ rem = [])
+    (hFast : checkInsnSliceFast (certRelocSpans atom) off bs rem = some rest) :
+    checkInsnSlice atom off bs = true ∧ rest = rem.drop bs.length := by
+  unfold checkInsnSliceFast at hFast
+  split at hFast
+  · rename_i hCond
+    simp only [Bool.and_eq_true, decide_eq_true_eq, relocSpansNoOverlap_eq] at hCond
+    rcases hCond with ⟨⟨hPos, hLe15⟩, hNoRel⟩
+    rcases hRem with rfl | rfl
+    · rcases stripBytesPrefix_eq_some hFast with ⟨hLen, hTake, hDrop⟩
+      rw [List.length_drop] at hLen
+      have hBound : off + bs.length ≤ atom.bytes.length := by omega
+      exact ⟨by simp [checkInsnSlice, hPos, hLe15, hBound, hNoRel, hTake], hDrop.symm⟩
+    · cases bs with
+      | nil => simp at hPos
+      | cons _ _ => cases hFast
+  · cases hFast
+
 /-- Computable symbolic location map backed by `x86LocIdx` (kernel-reducible across modules). -/
 abbrev SymLocs := List (X86Loc × VarId)
 
@@ -739,6 +809,7 @@ end SymLocs
   | .storeAtm _ _ _ _ => 0
   | .rmwAtm _ _ _ _ _ => 1
   | .casAtm _ _ _ _ _ _ => 1
+  | .loadExcl _ _ _ => 1
   | .storeExcl _ _ _ _ => 1
   | .isaRaw id _ =>
       match x86RawTable id with
@@ -757,6 +828,7 @@ end SymLocs
   | .storeAtm _ _ addr val => decide (addr < depth) && decide (val < depth)
   | .rmwAtm _ _ _ addr val => decide (addr < depth) && decide (val < depth)
   | .casAtm _ _ _ addr exp des => decide (addr < depth) && decide (exp < depth) && decide (des < depth)
+  | .loadExcl _ _ addr => decide (addr < depth)
   | .storeExcl _ _ addr val => decide (addr < depth) && decide (val < depth)
   | .isaRaw _ args => varsInBounds depth args
   | .call _ _ _ | .callInd _ _ _ | .syscall _ _ => false
@@ -808,7 +880,7 @@ end SymLocs
 /-- V4 IR value type corresponding to one architectural `X86Loc`. -/
 @[expose] def x86LocTy : X86Loc → Ty
   | .gpr _ => .int .w64
-  | .xmm _ => .v128
+  | .xmm _ | .ymmHi _ => .v128
   | .flag _ => .bool
 
 /-- Materialize any unbound (or ghost-tail) locations in `locs` by consuming matching `.undef ty`
@@ -3042,12 +3114,443 @@ end SymLocs
               some (ops, nTot, mNext)
           | _, _ => none
 
+/-! ## AVX / AVX2 / SSSE3 Computable Lowering Helpers -/
+
+/-- All 16 upper 128-bit YMM register half locations (`ymmHi0`..`ymmHi15`). -/
+@[expose] def allYmmHiLocs : List X86Loc :=
+  [ .ymmHi .xmm0,  .ymmHi .xmm1,  .ymmHi .xmm2,  .ymmHi .xmm3,
+    .ymmHi .xmm4,  .ymmHi .xmm5,  .ymmHi .xmm6,  .ymmHi .xmm7,
+    .ymmHi .xmm8,  .ymmHi .xmm9,  .ymmHi .xmm10, .ymmHi .xmm11,
+    .ymmHi .xmm12, .ymmHi .xmm13, .ymmHi .xmm14, .ymmHi .xmm15 ]
+
+/-- Map supported immediate integer VEX blend ops (`vpblendw`, `vpblendd`) to their `RawId`. -/
+@[expose] def vexBlendRawIdV4? : X86.VexBlendImmOp → Option RawId
+  | .vpblendw => some rawSsePblendw
+  | .vpblendd => some rawSsePblendd
+  | _         => none
+
+/-- Map supported integer VEX broadcast ops to `(RawId, loadMemW, zextW)`. -/
+@[expose] def vexBroadcastInfoV4? : X86.VexBroadcastOp → Option (RawId × MemW × W)
+  | .vpbroadcastb => some (rawBroadcastB, .w8, .w8)
+  | .vpbroadcastw => some (rawBroadcastW, .w16, .w16)
+  | .vpbroadcastd => some (rawBroadcastD, .w32, .w32)
+  | _             => none
+
+/-- Computable 128/256-bit VEX vector load lowering given address-prefix ops `(aOps, nA)`. -/
+@[expose] def stepVexMoveLoadMemOps (w : X86.VexWidth) (aligned : Bool)
+    (aOps : List Op) (nA : Nat) (dst : XmmReg) (m : SymLocs) : List Op × Nat × SymLocs :=
+  let (tail, nExtra, loIdx, hiIdx) : List Op × Nat × VarId × VarId :=
+    match w, aligned with
+    | .w128, false => ([.load .w128 0, .pure (.const128 0#128) []], 2, 1, 0)
+    | .w128, true =>
+        ([ .pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0],
+           .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+           .assert 0, .load .w128 4, .pure (.const128 0#128) [] ], 6, 1, 0)
+    | .w256, false =>
+        ([ .load .w128 0, .pure (.const .w64 0x10#64) [],
+           .pure (.bin .add .w64) [2, 0], .load .w128 0 ], 4, 3, 0)
+    | .w256, true =>
+        ([ .pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0],
+           .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+           .assert 0, .load .w128 4, .pure (.const .w64 0x10#64) [],
+           .pure (.bin .add .w64) [6, 0], .load .w128 0 ], 8, 3, 0)
+  let n := nA + nExtra
+  (aOps ++ tail, n, ((m.shift n).set (.xmm dst) loIdx).set (.ymmHi dst) hiIdx)
+
+/-- Computable 128/256-bit VEX vector store lowering given address-prefix ops `(aOps, nA)`. -/
+@[expose] def stepVexMoveStoreMemOps? (w : X86.VexWidth) (aligned : Bool)
+    (aOps : List Op) (nA : Nat) (src : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  match m.lookup (.xmm src) with
+  | none => none
+  | some vLo =>
+      match w, aligned with
+      | .w128, false => some (aOps ++ [.store .w128 0 (vLo + nA)], nA, m.shift nA)
+      | .w128, true =>
+          let tail : List Op :=
+            [ .pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0],
+              .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+              .assert 0, .store .w128 4 (vLo + nA + 4) ]
+          some (aOps ++ tail, nA + 4, m.shift (nA + 4))
+      | .w256, false =>
+          match m.lookup (.ymmHi src) with
+          | none => none
+          | some vHi =>
+              let tail : List Op :=
+                [ .store .w128 0 (vLo + nA), .pure (.const .w64 0x10#64) [],
+                  .pure (.bin .add .w64) [1, 0], .store .w128 0 (vHi + nA + 2) ]
+              some (aOps ++ tail, nA + 2, m.shift (nA + 2))
+      | .w256, true =>
+          match m.lookup (.ymmHi src) with
+          | none => none
+          | some vHi =>
+              let tail : List Op :=
+                [ .pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0],
+                  .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+                  .assert 0, .store .w128 4 (vLo + nA + 4),
+                  .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [5, 0],
+                  .store .w128 0 (vHi + nA + 6) ]
+              some (aOps ++ tail, nA + 6, m.shift (nA + 6))
+
+/-- Computable 128/256-bit lane-wise binary VEX memory op lowering given `(aOps, nA)`. -/
+@[expose] def stepVexBinaryMemOps? (w : X86.VexWidth) (rid : RawId)
+    (aOps : List Op) (nA : Nat) (dst src1 : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  match m.lookup (.xmm src1) with
+  | none => none
+  | some v1Lo =>
+      match w with
+      | .w128 =>
+          let tail : List Op :=
+            [ .load .w128 0, .isaRaw rid [v1Lo + nA + 1, 0], .pure (.const128 0#128) [] ]
+          let n := nA + 3
+          some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+      | .w256 =>
+          match m.lookup (.ymmHi src1) with
+          | none => none
+          | some v1Hi =>
+              let tail : List Op :=
+                [ .load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0],
+                  .load .w128 0, .isaRaw rid [v1Lo + nA + 4, 3], .isaRaw rid [v1Hi + nA + 5, 1] ]
+              let n := nA + 6
+              some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+
+/-- Computable 128/256-bit `vpblendw`/`vpblendd` memory op lowering given `(aOps, nA)`. -/
+@[expose] def stepVexBlendImmMemOps? (w : X86.VexWidth) (op : X86.VexBlendImmOp) (imm : BitVec 8)
+    (aOps : List Op) (nA : Nat) (dst src1 : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  match vexBlendRawIdV4? op, m.lookup (.xmm src1) with
+  | some rid, some v1Lo =>
+      let (immLo, immHi) : BitVec 64 × BitVec 64 :=
+        match op with
+        | .vpblendw => (imm.zeroExtend 64, imm.zeroExtend 64)
+        | _ => ((imm &&& 0x0F#8).zeroExtend 64, ((imm >>> 4) &&& 0x0F#8).zeroExtend 64)
+      match w with
+      | .w128 =>
+          let tail : List Op :=
+            [ .load .w128 0, .pure (.const .w64 immLo) [],
+              .isaRaw rid [v1Lo + nA + 2, 1, 0], .pure (.const128 0#128) [] ]
+          let n := nA + 4
+          some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+      | .w256 =>
+          match m.lookup (.ymmHi src1) with
+          | none => none
+          | some v1Hi =>
+              let tail : List Op :=
+                [ .load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0],
+                  .load .w128 0, .pure (.const .w64 immLo) [], .isaRaw rid [v1Lo + nA + 5, 4, 0],
+                  .pure (.const .w64 immHi) [], .isaRaw rid [v1Hi + nA + 7, 3, 0] ]
+              let n := nA + 8
+              some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 2).set (.ymmHi dst) 0)
+  | _, _ => none
+
+/-- Computable 128/256-bit `vpbroadcast{b,w,d}` memory op lowering given `(aOps, nA)`. -/
+@[expose] def stepVexBroadcastMemOps? (w : X86.VexWidth) (op : X86.VexBroadcastOp)
+    (aOps : List Op) (nA : Nat) (dst : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  match vexBroadcastInfoV4? op with
+  | none => none
+  | some (rid, mw, zw) =>
+      match w with
+      | .w128 =>
+          let tail : List Op :=
+            [ .load mw 0, .pure (.zext zw .w64) [0], .isaRaw rid [0], .pure (.const128 0#128) [] ]
+          let n := nA + 4
+          some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+      | .w256 =>
+          let tail : List Op :=
+            [ .load mw 0, .pure (.zext zw .w64) [0], .isaRaw rid [0] ]
+          let n := nA + 3
+          some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 0).set (.ymmHi dst) 0)
+
+/-- Computable 256-bit `vpermd`/`vpermq` memory op lowering given `(aOps, nA)`. -/
+@[expose] def stepVexPermMemOps? (op : X86.VexPermOp) (imm : BitVec 8)
+    (aOps : List Op) (nA : Nat) (dst src1 : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  match op with
+  | .vpermd =>
+      match m.lookup (.xmm src1), m.lookup (.ymmHi src1) with
+      | some v1Lo, some v1Hi =>
+          let tail : List Op :=
+            [ .load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0],
+              .load .w128 0, .isaRaw rawAvxVpermd [v1Lo + nA + 4, v1Hi + nA + 4, 3, 0] ]
+          let n := nA + 6
+          some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+      | _, _ => none
+  | .vpermq =>
+      let tail : List Op :=
+        [ .load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0],
+          .load .w128 0, .pure (.const .w64 (imm.zeroExtend 64)) [],
+          .isaRaw rawAvxVpermq [4, 1, 0] ]
+      let n := nA + 7
+      some (aOps ++ tail, n, ((m.shift n).set (.xmm dst) 1).set (.ymmHi dst) 0)
+  | _ => none
+
+/-- Computable 128/256-bit `vptest` memory op lowering given `(aOps, nA)`. -/
+@[expose] def stepVexTestMemOps? (w : X86.VexWidth)
+    (aOps : List Op) (nA : Nat) (dst : XmmReg) (m : SymLocs) : Option (List Op × Nat × SymLocs) :=
+  let flagUpd : List (X86Loc × VarId) :=
+    [ (.flag .zf, 2), (.flag .cf, 1), (.flag .pf, 0),
+      (.flag .af, 0), (.flag .sf, 0), (.flag .of, 0) ]
+  match m.lookup (.xmm dst) with
+  | none => none
+  | some vaLo =>
+      match w with
+      | .w128 =>
+          let tail : List Op :=
+            [ .load .w128 0, .pure (.const128 0#128) [],
+              .isaRaw rawAvxVptest256 [vaLo + nA + 2, 0, 1, 0], .pure (.constBool false) [] ]
+          let n := nA + 5
+          some (aOps ++ tail, n, (m.shift n).setMany flagUpd)
+      | .w256 =>
+          match m.lookup (.ymmHi dst) with
+          | none => none
+          | some vaHi =>
+              let tail : List Op :=
+                [ .load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0],
+                  .load .w128 0, .isaRaw rawAvxVptest256 [vaLo + nA + 4, vaHi + nA + 4, 3, 0],
+                  .pure (.constBool false) [] ]
+              let n := nA + 7
+              some (aOps ++ tail, n, (m.shift n).setMany flagUpd)
+
+/-- Computable L0 → L1 stepper for legacy `SsePackedIntExt`, `vzeroupper`, and VEX/AVX2 ops,
+    checking `reqCpu` feature gates. -/
+@[expose] def stepAvxInsn? (reqCpu : X86CpuReq) (m : SymLocs) (rspAllocaOff? : Option Int)
+    (inst : X86.Instr) : Option (List Op × Nat × SymLocs) :=
+  match inst with
+  | .ssePackedIntExt op dst (.xmm src) =>
+      if !ssePackedExtAllowed reqCpu op then none
+      else match ssePackedExtRawIdV4? op, m.lookup (.xmm dst), m.lookup (.xmm src) with
+      | some rid, some vD, some vS => some ([.isaRaw rid [vD, vS]], 1, (m.shift 1).set (.xmm dst) 0)
+      | _, _, _ => none
+  | .ssePackedIntExt op dst (.mem addr) =>
+      if !ssePackedExtAllowed reqCpu op then none
+      else match ssePackedExtRawIdV4? op, m.lookup (.xmm dst), memAddrOps m rspAllocaOff? addr with
+      | some rid, some vD, some (aOps, nA) =>
+          let alignTail : List Op :=
+            [ .pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0],
+              .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+              .assert 0, .load .w128 4, .isaRaw rid [vD + nA + 5, 0] ]
+          some (aOps ++ alignTail, nA + 6, (m.shift (nA + 6)).set (.xmm dst) 0)
+      | _, _, _ => none
+  | .vzeroupper =>
+      if !reqCpu.allowsAvx then none
+      else some ([.pure (.const128 0#128) []], 1, (m.shift 1).setMany (allYmmHiLocs.map (·, 0)))
+  | .vexMoveLoad w kind dst (.xmm src) =>
+      if !reqCpu.allowsAvx || kind == .vlddqu || kind == .vmovntdqa then none
+      else match w with
+      | .w128 =>
+          match m.lookup (.xmm src) with
+          | some vS =>
+              some ([.pure (.const128 0#128) []], 1,
+                ((m.shift 1).set (.xmm dst) (vS + 1)).set (.ymmHi dst) 0)
+          | none => none
+      | .w256 =>
+          match m.lookup (.xmm src), m.lookup (.ymmHi src) with
+          | some vLo, some vHi => some ([], 0, (m.set (.xmm dst) vLo).set (.ymmHi dst) vHi)
+          | _, _ => none
+  | .vexMoveLoad w kind dst (.mem addr) =>
+      let okCpu := if kind == .vmovntdqa && w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => some (stepVexMoveLoadMemOps w kind.requiresAligned aOps nA dst m)
+      | none => none
+  | .vexMoveStore w kind addr src =>
+      if !reqCpu.allowsAvx then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexMoveStoreMemOps? w kind.requiresAligned aOps nA src m
+      | none => none
+  | .vexBitwise w op isInt dst src1 (.xmm src2) =>
+      let okCpu := if isInt && w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else if (op == .pxor || op == .xorps || op == .xorpd) && src1 == src2 then
+        some ([.pure (.const128 0#128) []], 1, ((m.shift 1).set (.xmm dst) 0).set (.ymmHi dst) 0)
+      else
+        let rid := sseBitRawIdV4 op
+        match m.lookup (.xmm src1), m.lookup (.xmm src2) with
+        | some v1Lo, some v2Lo =>
+            match w with
+            | .w128 =>
+                some ([.isaRaw rid [v1Lo, v2Lo], .pure (.const128 0#128) []], 2,
+                  ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+            | .w256 =>
+                match m.lookup (.ymmHi src1), m.lookup (.ymmHi src2) with
+                | some v1Hi, some v2Hi =>
+                    some ([.isaRaw rid [v1Lo, v2Lo], .isaRaw rid [v1Hi + 1, v2Hi + 1]], 2,
+                      ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+                | _, _ => none
+        | _, _ => none
+  | .vexBitwise w op isInt dst src1 (.mem addr) =>
+      let okCpu := if isInt && w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexBinaryMemOps? w (sseBitRawIdV4 op) aOps nA dst src1 m
+      | none => none
+  | .vexPackedInt w op dst src1 (.xmm src2) =>
+      let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match ssePackedRawIdV4? op, m.lookup (.xmm src1), m.lookup (.xmm src2) with
+      | some rid, some v1Lo, some v2Lo =>
+          match w with
+          | .w128 =>
+              some ([.isaRaw rid [v1Lo, v2Lo], .pure (.const128 0#128) []], 2,
+                ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | .w256 =>
+              match m.lookup (.ymmHi src1), m.lookup (.ymmHi src2) with
+              | some v1Hi, some v2Hi =>
+                  some ([.isaRaw rid [v1Lo, v2Lo], .isaRaw rid [v1Hi + 1, v2Hi + 1]], 2,
+                    ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+              | _, _ => none
+      | _, _, _ => none
+  | .vexPackedInt w op dst src1 (.mem addr) =>
+      let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match ssePackedRawIdV4? op, memAddrOps m rspAllocaOff? addr with
+      | some rid, some (aOps, nA) => stepVexBinaryMemOps? w rid aOps nA dst src1 m
+      | _, _ => none
+  | .vexPackedIntExt w op dst src1 (.xmm src2) =>
+      let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match ssePackedExtRawIdV4? op, m.lookup (.xmm src1), m.lookup (.xmm src2) with
+      | some rid, some v1Lo, some v2Lo =>
+          match w with
+          | .w128 =>
+              some ([.isaRaw rid [v1Lo, v2Lo], .pure (.const128 0#128) []], 2,
+                ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | .w256 =>
+              match m.lookup (.ymmHi src1), m.lookup (.ymmHi src2) with
+              | some v1Hi, some v2Hi =>
+                  some ([.isaRaw rid [v1Lo, v2Lo], .isaRaw rid [v1Hi + 1, v2Hi + 1]], 2,
+                    ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+              | _, _ => none
+      | _, _, _ => none
+  | .vexPackedIntExt w op dst src1 (.mem addr) =>
+      let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match ssePackedExtRawIdV4? op, memAddrOps m rspAllocaOff? addr with
+      | some rid, some (aOps, nA) => stepVexBinaryMemOps? w rid aOps nA dst src1 m
+      | _, _ => none
+  | .vexShiftImm w op dst src imm =>
+      let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+      if !okCpu then none
+      else match sseShiftRawIdV4? op, m.lookup (.xmm src) with
+      | some rid, some vLo =>
+          match w with
+          | .w128 =>
+              some ([.pure (.const .w64 (imm.zeroExtend 64)) [],
+                     .isaRaw rid [vLo + 1, 0], .pure (.const128 0#128) []], 3,
+                ((m.shift 3).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | .w256 =>
+              match m.lookup (.ymmHi src) with
+              | some vHi =>
+                  some ([.pure (.const .w64 (imm.zeroExtend 64)) [],
+                         .isaRaw rid [vLo + 1, 0], .isaRaw rid [vHi + 2, 1]], 3,
+                    ((m.shift 3).set (.xmm dst) 1).set (.ymmHi dst) 0)
+              | none => none
+      | _, _ => none
+  | .vexBlendImm w op dst src1 (.xmm src2) imm =>
+      let okCpu := match op with
+        | .vpblendd => reqCpu.allowsAvx2
+        | .vpblendw => if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+        | _ => false
+      if !okCpu then none
+      else match vexBlendRawIdV4? op, m.lookup (.xmm src1), m.lookup (.xmm src2) with
+      | some rid, some v1Lo, some v2Lo =>
+          let (immLo, immHi) : BitVec 64 × BitVec 64 :=
+            match op with
+            | .vpblendw => (imm.zeroExtend 64, imm.zeroExtend 64)
+            | _ => ((imm &&& 0x0F#8).zeroExtend 64, ((imm >>> 4) &&& 0x0F#8).zeroExtend 64)
+          match w with
+          | .w128 =>
+              some ([.pure (.const .w64 immLo) [], .isaRaw rid [v1Lo + 1, v2Lo + 1, 0],
+                     .pure (.const128 0#128) []], 3,
+                ((m.shift 3).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | .w256 =>
+              match m.lookup (.ymmHi src1), m.lookup (.ymmHi src2) with
+              | some v1Hi, some v2Hi =>
+                  some ([.pure (.const .w64 immLo) [], .isaRaw rid [v1Lo + 1, v2Lo + 1, 0],
+                         .pure (.const .w64 immHi) [], .isaRaw rid [v1Hi + 3, v2Hi + 3, 0]], 4,
+                    ((m.shift 4).set (.xmm dst) 2).set (.ymmHi dst) 0)
+              | _, _ => none
+      | _, _, _ => none
+  | .vexBlendImm w op dst src1 (.mem addr) imm =>
+      let okCpu := match op with
+        | .vpblendd => reqCpu.allowsAvx2
+        | .vpblendw => if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+        | _ => false
+      if !okCpu then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexBlendImmMemOps? w op imm aOps nA dst src1 m
+      | none => none
+  | .vexBroadcast w op dst (.xmm src) =>
+      if !reqCpu.allowsAvx2 then none
+      else match vexBroadcastInfoV4? op, m.lookup (.xmm src) with
+      | some (rid, _, _), some vS =>
+          match w with
+          | .w128 =>
+              some ([.isaRaw rawTruncV128To64 [vS], .isaRaw rid [0],
+                     .pure (.const128 0#128) []], 3,
+                ((m.shift 3).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | .w256 =>
+              some ([.isaRaw rawTruncV128To64 [vS], .isaRaw rid [0]], 2,
+                ((m.shift 2).set (.xmm dst) 0).set (.ymmHi dst) 0)
+      | _, _ => none
+  | .vexBroadcast w op dst (.mem addr) =>
+      if !reqCpu.allowsAvx2 then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexBroadcastMemOps? w op aOps nA dst m
+      | none => none
+  | .vexPerm .w256 op dst src1 (.xmm src2) imm =>
+      if !reqCpu.allowsAvx2 then none
+      else match m.lookup (.xmm src2), m.lookup (.ymmHi src2) with
+      | some v2Lo, some v2Hi =>
+          match op with
+          | .vpermd =>
+              match m.lookup (.xmm src1), m.lookup (.ymmHi src1) with
+              | some v1Lo, some v1Hi =>
+                  some ([.isaRaw rawAvxVpermd [v1Lo, v1Hi, v2Lo, v2Hi]], 2,
+                    ((m.shift 2).set (.xmm dst) 1).set (.ymmHi dst) 0)
+              | _, _ => none
+          | .vpermq =>
+              some ([.pure (.const .w64 (imm.zeroExtend 64)) [],
+                     .isaRaw rawAvxVpermq [v2Lo + 1, v2Hi + 1, 0]], 3,
+                ((m.shift 3).set (.xmm dst) 1).set (.ymmHi dst) 0)
+          | _ => none
+      | _, _ => none
+  | .vexPerm .w256 op dst src1 (.mem addr) imm =>
+      if !reqCpu.allowsAvx2 then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexPermMemOps? op imm aOps nA dst src1 m
+      | none => none
+  | .vexTest w .vptest dst (.xmm src) =>
+      if !reqCpu.allowsAvx then none
+      else
+        let flagUpd : List (X86Loc × VarId) :=
+          [ (.flag .zf, 2), (.flag .cf, 1), (.flag .pf, 0),
+            (.flag .af, 0), (.flag .sf, 0), (.flag .of, 0) ]
+        match m.lookup (.xmm dst), m.lookup (.xmm src) with
+        | some vaLo, some vbLo =>
+            match w with
+            | .w128 =>
+                some ([.pure (.const128 0#128) [],
+                       .isaRaw rawAvxVptest256 [vaLo + 1, 0, vbLo + 1, 0],
+                       .pure (.constBool false) []], 4, (m.shift 4).setMany flagUpd)
+            | .w256 =>
+                match m.lookup (.ymmHi dst), m.lookup (.ymmHi src) with
+                | some vaHi, some vbHi =>
+                    some ([.isaRaw rawAvxVptest256 [vaLo, vaHi, vbLo, vbHi],
+                           .pure (.constBool false) []], 3, (m.shift 3).setMany flagUpd)
+                | _, _ => none
+        | _, _ => none
+  | .vexTest w .vptest dst (.mem addr) =>
+      if !reqCpu.allowsAvx then none
+      else match memAddrOps m rspAllocaOff? addr with
+      | some (aOps, nA) => stepVexTestMemOps? w aOps nA dst m
+      | none => none
+  | _ => none
+
 /-- Stepper for extended relocated `disp32` (+ optional trailing immediate) memory instructions
     (`.abs32sDispExt` and `.pc32DispExt`).
     `LOCK`-prefixed ALU and `[lock] cmpxchg` emit `.nonDit` in `X86.stepEffects` and are gated
     on `lm == .erased`. -/
 @[expose] def stepRelocDisp32ExtInsn? (lm : LeakModel) (m : SymLocs) (rspAllocaOff? : Option Int)
-    (symId : SymId) (info : Disp32ExtInfo) : Option (List Op × Nat × SymLocs) :=
+    (symId : SymId) (info : Disp32ExtInfo) (reqCpu : X86CpuReq := .baseline) :
+    Option (List Op × Nat × SymLocs) :=
   let addrRes? : Option (List Op × Nat) :=
     if info.ripRel then some ([.pure (.symAddr symId 0) []], 1)
     else memAddrSymOps m rspAllocaOff? symId info.base? info.index?
@@ -3111,6 +3614,9 @@ end SymLocs
                   .assert 0, .store .w128 4 (vS + nA + 4) ]
               some (aOps ++ alignTail, nA + 4, m.shift (nA + 4))
           | none => none
+      | .sseMovqLoad =>
+          some (aOps ++ [.load .w64 0, .isaRaw rawZext64ToV128 [0]], nA + 2,
+                (m.shift (nA + 2)).set (.xmm info.regXmm) 0)
       | .sseBitwiseMem sop =>
           match m.lookup (.xmm info.regXmm) with
           | some vD =>
@@ -3121,6 +3627,64 @@ end SymLocs
                   .isaRaw (sseBitRawIdV4 sop) [vD + nA + 5, 0] ]
               some (aOps ++ alignTail, nA + 6, (m.shift (nA + 6)).set (.xmm info.regXmm) 0)
           | none => none
+      | .ssePackedIntMem pop =>
+          match ssePackedRawIdV4? pop, m.lookup (.xmm info.regXmm) with
+          | some rid, some vD =>
+              let alignTail : List Op :=
+                [ .pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0],
+                  .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+                  .assert 0, .load .w128 4, .isaRaw rid [vD + nA + 5, 0] ]
+              some (aOps ++ alignTail, nA + 6, (m.shift (nA + 6)).set (.xmm info.regXmm) 0)
+          | _, _ => none
+      | .ssePackedIntExtMem pop =>
+          if !ssePackedExtAllowed reqCpu pop then none
+          else match ssePackedExtRawIdV4? pop, m.lookup (.xmm info.regXmm) with
+          | some rid, some vD =>
+              let alignTail : List Op :=
+                [ .pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0],
+                  .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0],
+                  .assert 0, .load .w128 4, .isaRaw rid [vD + nA + 5, 0] ]
+              some (aOps ++ alignTail, nA + 6, (m.shift (nA + 6)).set (.xmm info.regXmm) 0)
+          | _, _ => none
+      | .vexMoveLoad w kind =>
+          let okCpu := if kind == .vmovntdqa && w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+          if !okCpu then none
+          else some (stepVexMoveLoadMemOps w kind.requiresAligned aOps nA info.regXmm m)
+      | .vexMoveStore w kind =>
+          if !reqCpu.allowsAvx then none
+          else stepVexMoveStoreMemOps? w kind.requiresAligned aOps nA info.regXmm m
+      | .vexBitwiseMem w sop =>
+          let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+          if !okCpu then none
+          else stepVexBinaryMemOps? w (sseBitRawIdV4 sop) aOps nA info.regXmm info.src1Xmm m
+      | .vexPackedIntMem w pop =>
+          let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+          if !okCpu then none
+          else match ssePackedRawIdV4? pop with
+          | some rid => stepVexBinaryMemOps? w rid aOps nA info.regXmm info.src1Xmm m
+          | none => none
+      | .vexPackedIntExtMem w pop =>
+          let okCpu := if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+          if !okCpu then none
+          else match ssePackedExtRawIdV4? pop with
+          | some rid => stepVexBinaryMemOps? w rid aOps nA info.regXmm info.src1Xmm m
+          | none => none
+      | .vexBlendImmMem w bop imm =>
+          let okCpu := match bop with
+            | .vpblendd => reqCpu.allowsAvx2
+            | .vpblendw => if w == .w256 then reqCpu.allowsAvx2 else reqCpu.allowsAvx
+            | _ => false
+          if !okCpu then none
+          else stepVexBlendImmMemOps? w bop imm aOps nA info.regXmm info.src1Xmm m
+      | .vexBroadcastMem w bop =>
+          if !reqCpu.allowsAvx2 then none
+          else stepVexBroadcastMemOps? w bop aOps nA info.regXmm m
+      | .vexPermMem pop imm =>
+          if !reqCpu.allowsAvx2 then none
+          else stepVexPermMemOps? pop imm aOps nA info.regXmm info.src1Xmm m
+      | .vexTestMem w =>
+          if !reqCpu.allowsAvx then none
+          else stepVexTestMemOps? w aOps nA info.regXmm m
       | .aluRegMem op sz =>
           match m.lookup (.gpr info.regGpr) with
           | none => none
@@ -3223,7 +3787,8 @@ end SymLocs
     returning `(expectedOps, pushedCount, nextSymLocs)` matching `RulesAlu`, `RulesFlagsCtrl`,
     `RulesMem`, `L1Rules`, `RulesExt`, and the extended 64/32/16/8-bit + SIB rules 1-to-1. -/
 @[expose] def stepNormalInsn? (lm : LeakModel) (m : SymLocs) (depth : Nat)
-    (inst : X86.Instr) (rspAllocaOff? : Option Int := none) :
+    (inst : X86.Instr) (rspAllocaOff? : Option Int := none)
+    (reqCpu : X86CpuReq := .baseline) :
     Option (List Op × Nat × SymLocs) :=
   let _ := depth
   match inst with
@@ -3255,6 +3820,12 @@ end SymLocs
   | .shld sz dst src cnt => stepShldShrdInsn? lm m true sz dst src cnt
   | .shrd sz dst src cnt => stepShldShrdInsn? lm m false sz dst src cnt
   | .imul2 _ _ _ | .imul3 _ _ _ _ | .mulDiv _ _ _ | .signExt _ => stepMulDivInsn? lm m rspAllocaOff? inst
+  | .ssePackedIntExt _ _ _ | .vzeroupper
+  | .vexMoveLoad _ _ _ _ | .vexMoveStore _ _ _ _
+  | .vexBitwise _ _ _ _ _ _ | .vexPackedInt _ _ _ _ _ | .vexPackedIntExt _ _ _ _ _
+  | .vexShiftImm _ _ _ _ _ | .vexBlendImm _ _ _ _ _ _
+  | .vexBroadcast _ _ _ _ | .vexPerm _ _ _ _ _ _ | .vexTest _ _ _ _ =>
+      stepAvxInsn? reqCpu m rspAllocaOff? inst
   | _ => stepMiscInsn? lm m rspAllocaOff? inst
 
 /-- Verify that every `RawTableEntry` in `entries` matches `x86RawTable` (`x86V4Arch.rawTable`). -/

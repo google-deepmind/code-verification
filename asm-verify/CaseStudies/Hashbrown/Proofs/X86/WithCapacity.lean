@@ -435,10 +435,10 @@ private theorem withCap_large_bsr_pow2 {c : BitVec 64} {k : Nat}
 
 /-! ## 2. Shared Environment & Separated Block Lemmas (Blocks 7–13 and Blocks 4–6) -/
 
-private def hbWithCapEnv (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersistent ctx]
-    (M : HbAllocModel) (netBudget liveUsed : Nat) (sc : Bool)
-    (allocStackNeed memsetStackNeed : Nat)
-    (tls : Option (BitVec 64)) : ProofLib.X86.Program.X86EnvCtx where
+private abbrev hbWithCapFn : V4Fn := hashbrown_with_capacityCert.toMidFn.fn
+
+private def hbWithCapEnvCtx (pl : LinkPlacement)
+    (M : HbAllocModel) (netBudget liveUsed : Nat) (sc : Bool) : ProofLib.X86.V4.X86EnvCtx where
   symAddr := fun s =>
     if s = 0 then pl.atomAddr hbWithCapacityAtom.id
     else if s = 1 then pl.atomAddr hbEmptyCtrlDataAtom.id
@@ -452,19 +452,6 @@ private def hbWithCapEnv (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersis
     (s = 4 ∧ cId = ccSysv6 ∧ ∃ sz : BitVec 64, sp = rustAllocV4Spec M sz 16#64 netBudget liveUsed 0 sc) ∨
     (s = 5 ∧ cId = ccSysv6 ∧ ∃ (dst : BitVec 64) (n : Nat), sp = memsetUninitV4Spec dst Pure.TAG_EMPTY n)
   callsInd := fun _ _ _ => False
-  callConvs := x86CertCallConvTable
-  ctx := ctx
-  ctxPers := inferInstance
-  stackOf := fun s =>
-    if s = 0 then 2112
-    else if s = 3 then 2048
-    else if s = 4 then allocStackNeed
-    else if s = 5 then memsetStackNeed
-    else 0
-  tls := tls
-
-private def hbWithCapProg : MidProg :=
-  MidProg.empty.add 0 hashbrown_with_capacityCert.toMidFn
 
 private def hbWithCapPost (M : HbAllocModel) (p c : BitVec 64)
     (netBudget liveUsed : Nat) (sc : Bool) : List Val → X86.SepProp :=
@@ -474,34 +461,48 @@ private def hbWithCapPost (M : HbAllocModel) (p c : BitVec 64)
     ⌜rets = [.int .w64 p]⌝ ∗ U64MapOwn M.Block p entries' [] ∗
       M.Pool netBudget (liveUsed + M.liveCost entries') (liveTableCount entries') sc
 
-set_option maxRecDepth 8000 in
+private def hbWithCapPostB (M : HbAllocModel) (p c : BitVec 64)
+    (netBudget liveUsed : Nat) (sc : Bool) : List Val → X86.SepProp :=
+  fun rets => |==> (X86.emp ∗ hbWithCapPost M p c netBudget liveUsed sc rets)
+
+private theorem hbWithCapPostB_intro {M : HbAllocModel} {p c : BitVec 64}
+    {netBudget liveUsed : Nat} {sc : Bool} {P : X86.SepProp} {rets : List Val}
+    (h : P ⊢ hbWithCapPost M p c netBudget liveUsed sc rets) :
+    P ⊢ hbWithCapPostB M p c netBudget liveUsed sc rets :=
+  X86.Entails.trans (X86.Entails.trans h (X86.Entails.of_eq (X86.emp_sepConj _).symm))
+    (X86.bupd_intro _)
+
 /-- Shared allocation path from merged block 7 (`215fa1`, `rbp = 2^k`) through blocks 9, 10, 13. -/
 private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
-    {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
+    {pl : LinkPlacement}
     (M : HbAllocModel) (p c : BitVec 64) (netBudget liveUsed : Nat) (sc : Bool)
-    (allocStackNeed memsetStackNeed k : Nat)
-    (ab : AllocaId → BitVec 64)
+    (k : Nat) (ab : AllocaId → BitVec 64)
     (hNe : p ≠ 0#64) (hAl : p.toNat % 8 = 0) (hBd : p.toNat + 32 ≤ 2 ^ 64)
     (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
     (hBucketsEq : capacityToBuckets c.toNat = 2 ^ k)
     (hCostLe : liveUsed + M.cost (tableAllocBytes16 (2 ^ k)) ≤ netBudget)
     (vRax vRdx vRsi vRdi vR8 vR9 : Val) :
-    let env := hbWithCapEnv pl ctx M netBudget liveUsed sc allocStackNeed memsetStackNeed tls
-    let A := progArch x86V4Arch .erased hbWithCapProg env.toV4 env.callCfg (fun o _ => runCfg.onExit o)
-    let Post := hbWithCapPost M p c netBudget liveUsed sc
+    let envCtx := hbWithCapEnvCtx pl M netBudget liveUsed sc
+    let PostB := hbWithCapPostB M p c netBudget liveUsed sc
     (X86.ptsTo (pl.atomAddr hbEmptyCtrlDataAtom.id) .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
      X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
      X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8 ∗
      M.Pool netBudget liveUsed 0 sc) ⊢
-    wpBlockTerm A .erased env.toV4 env.callCfg hashbrown_with_capacityCert.toMidFn.fn ab
-      Post Post (fun o _ => runCfg.onExit o) 7
+    wpBlockTerm x86V4Arch .erased envCtx (mkCallCfg tls) hbWithCapFn ab
+      PostB PostB (fun o _ => runCfg.onExit o) 7
       [vRax, vRdx, .int .w64 p, .int .w64 (BitVec.ofNat 64 (2 ^ k)), vRsi, vRdi, vR8, vR9] := by
-  intro env A Post
+  intro envCtx PostB
   let ctrlAddr := pl.atomAddr hbEmptyCtrlDataAtom.id
+  let HdrFrame :=
+    X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
+    X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
+    X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8
+  refine X86.Entails.trans (by dsimp only [HdrFrame]; sep_perm :
+    _ ⊢ HdrFrame ∗ M.Pool netBudget liveUsed 0 sc) ?_
   have hge4 : 4 ≤ 2 ^ k := Nat.le_trans (by decide : 4 ≤ 2 ^ 2) (Nat.pow_le_pow_right (by omega) hk2)
   have hle30 : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
   have hpow30 : 2 ^ 30 = 1073741824 := by decide
-  prog_steps
+  prog_steps_block
   let req := tableAllocBytes16 (2 ^ k)
   have hReqLt : req < 2 ^ 64 := by dsimp [req, tableAllocBytes16]; omega
   have hShl : (BitVec.ofNat 64 (2 ^ k) <<< 4) = BitVec.ofNat 64 (16 * 2 ^ k) := by
@@ -532,39 +533,29 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
   rw [hShl, hAdd16, hReqBv, ← L2.evalCmpPred_invert]
   simp only [evalCmpPred, hUle, hNoCarry, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   simp only [show (BitVec.truncate W.w8.bits 0#64 ||| BitVec.truncate W.w8.bits 0#64 == 0#8) = true by rfl, ↓reduceIte]
-  prog_steps
+  prog_steps_block
   -- Call `__rust_no_alloc_shim_is_unstable_v2` (sym 3)
-  refine wpProgOps_call_ext (A := x86V4Arch) (P := hbWithCapProg) (ext := env.toV4) (sym := 3) (cc := ccSysv6)
-    (spec := rustNoAllocShimV4Spec)
-    (F := X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-          X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-          X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8 ∗
-          M.Pool netBudget liveUsed 0 sc)
-    (by simp [hbWithCapProg, MidProg.lookup_add_ne, MidProg.lookup_empty])
+  refine ProofLib.V4.Tactics.wpOps_call_erased_rule x86V4Arch envCtx (mkCallCfg tls) ab
+    (fun o _ => runCfg.onExit o)
+    (spec := rustNoAllocShimV4Spec) (F := HdrFrame ∗ M.Pool netBudget liveUsed 0 sc)
     (Or.inl ⟨rfl, rfl, rfl⟩)
     (by change _ ⊢ (X86.emp ∗ _); sep_perm) ?_
   intro rets3
   change (⌜∃ v, rets3 = [v]⌝ ∗ _) ⊢ _
   refine X86.pure_sepConj_elim_left fun ⟨v3, hv3⟩ => ?_
   subst hv3
-  prog_steps
+  prog_steps_block
   -- Call `__rust_alloc(req, 16)` (sym 4)
   have hSwissReq : IsSwissTableReq16 req := ⟨k, hk2, hk30, rfl⟩
-  refine wpProgOps_call_ext (A := x86V4Arch) (P := hbWithCapProg) (ext := env.toV4) (sym := 4) (cc := ccSysv6)
+  refine ProofLib.V4.Tactics.wpOps_call_erased_rule x86V4Arch envCtx (mkCallCfg tls) ab
+    (fun o _ => runCfg.onExit o)
     (spec := rustAllocV4Spec M (BitVec.ofNat 64 req) 16#64 netBudget liveUsed 0 sc)
-    (F := X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-          X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-          X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8)
-    (by simp [hbWithCapProg, MidProg.lookup_add_ne, MidProg.lookup_empty])
+    (F := HdrFrame)
     (Or.inr (Or.inl ⟨rfl, rfl, BitVec.ofNat 64 req, rfl⟩)) ?_ ?_
   · change _ ⊢ (_ ∗ _)
     dsimp only [rustAllocV4Spec, envGetList, envGet]
     simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hReqNat]
-    refine X86.Entails.trans (by sep_perm : _ ⊢
-      (M.Pool netBudget liveUsed 0 sc ∗
-       (X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-        X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-        X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8))) ?_
+    refine X86.Entails.trans (by sep_perm : _ ⊢ (M.Pool netBudget liveUsed 0 sc ∗ HdrFrame)) ?_
     refine X86.sepConj_mono_left _ ?_
     refine X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial, hSwissReq, by omega, hCostLe⟩ X86.Entails.rfl
   · intro rets4
@@ -577,10 +568,7 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
       (⌜rets4 = [.int .w64 allocBase] ∧ allocBase ≠ 0#64 ∧ allocBase.toNat % 16 = 0 ∧
         allocBase.toNat + req ≤ X86.X86_USER_VA_LIMIT.toNat ∧ allocBase.toNat + req ≤ 2 ^ 64⌝ ∗
        (M.Block allocBase req ∗ X86.ptsToUninit allocBase req ∗
-        M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗
-        X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-        X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-        X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8))) ?_
+        M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗ HdrFrame))) ?_
     refine X86.pure_sepConj_elim_left fun ⟨hRets4, hBaseNe, hBaseAl, hVa, hBd64⟩ => ?_
     subst hRets4
     prog_steps_block
@@ -597,14 +585,11 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     prog_steps_block
     -- Call `memset(newCtrl, 0xff, 2^k + 16)` (sym 5)
-    refine wpProgOps_call_ext (A := x86V4Arch) (P := hbWithCapProg) (ext := env.toV4) (sym := 5) (cc := ccSysv6)
+    refine ProofLib.V4.Tactics.wpOps_call_erased_rule x86V4Arch envCtx (mkCallCfg tls) ab
+      (fun o _ => runCfg.onExit o)
       (spec := memsetUninitV4Spec newCtrl Pure.TAG_EMPTY (2 ^ k + 16))
       (F := M.Block allocBase req ∗ X86.ptsToUninit allocBase (16 * 2 ^ k) ∗
-            M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗
-            X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-            X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-            X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8)
-      (by simp [hbWithCapProg, MidProg.lookup_add_ne, MidProg.lookup_empty])
+            M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗ HdrFrame)
       (Or.inr (Or.inr ⟨rfl, rfl, newCtrl, 2 ^ k + 16, rfl⟩)) ?_ ?_
     · change _ ⊢ (_ ∗ _)
       dsimp only [memsetUninitV4Spec, envGetList, envGet]
@@ -612,16 +597,13 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
       refine X86.Entails.trans (by sep_perm : _ ⊢
         (X86.ptsToUninit newCtrl (2 ^ k + 16) ∗
          (M.Block allocBase req ∗ X86.ptsToUninit allocBase (16 * 2 ^ k) ∗
-          M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗
-          X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
-          X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
-          X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8))) ?_
+          M.Pool netBudget (liveUsed + M.cost req) 1 sc ∗ HdrFrame))) ?_
       refine X86.sepConj_mono_left _ ?_
       refine X86.pure_sepConj_intro_left (by simp [TAG_EMPTY, newCtrl, hCtrlLenNat]) X86.Entails.rfl
     · intro rets5
       change (_ ∗ _) ⊢ _
       dsimp only [memsetUninitV4Spec]
-      refine X86.Entails.trans (by sep_perm : _ ⊢
+      refine X86.Entails.trans (by dsimp only [HdrFrame]; sep_perm : _ ⊢
         (⌜rets5 = [.int .w64 newCtrl]⌝ ∗
          (X86.ptsTo newCtrl .full (List.replicate (2 ^ k + 16) Pure.TAG_EMPTY) ∗
           M.Block allocBase req ∗ X86.ptsToUninit allocBase (16 * 2 ^ k) ∗
@@ -681,7 +663,8 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
         dsimp only [entries']
         have hpos : 0 < 2 ^ k := by omega
         cases hn : 2 ^ k with | zero => omega | succ _ => rfl
-      dsimp only [Post, hbWithCapPost]
+      refine hbWithCapPostB_intro ?_
+      dsimp only [hbWithCapPost]
       rw [hBucketsEq]
       have hLiveCost : M.liveCost entries' = M.cost req := by
         simp only [HbAllocModel.liveCost, hE'Empty, Bool.false_eq_true, ↓reduceIte, entries', List.length_replicate, req]
@@ -721,28 +704,25 @@ private theorem hbWithCapacity_allocBlock {runCfg : X86.RunCfg} {tls : Option (B
       refine X86.pure_sepConj_intro_left ⟨rfl, hBaseNe, hBaseAl, hCtrlNat, hVa, hBd64⟩ ?_
       refine X86.sepConj_mono_right _ (X86.sepConj_mono_left _ hBucketsFromUninit)
 
-set_option maxRecDepth 8000 in
 /-- Large-capacity branch (`15 ≤ cap ≤ 7 * 2^27`, blocks 4 → 5 → 6 → 7). -/
 private theorem hbWithCapacity_largeCap {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
-    {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
+    {pl : LinkPlacement}
     (M : HbAllocModel) (p c : BitVec 64) (netBudget liveUsed : Nat) (sc : Bool)
-    (allocStackNeed memsetStackNeed k : Nat)
-    (ab : AllocaId → BitVec 64) (a2 a3 a4 a5 : Val)
+    (k : Nat) (ab : AllocaId → BitVec 64) (a2 a3 a4 a5 : Val)
     (hNe : p ≠ 0#64) (hAl : p.toNat % 8 = 0) (hBd : p.toNat + 32 ≤ 2 ^ 64)
     (hGe15 : 15 ≤ c.toNat) (hCapLe : c.toNat ≤ 7 * 2 ^ 27)
     (hk2 : 2 ≤ k) (hk30 : k ≤ 30)
     (hBucketsEq : capacityToBuckets c.toNat = 2 ^ k)
     (hCostLe : liveUsed + M.cost (tableAllocBytes16 (2 ^ k)) ≤ netBudget) :
-    let env := hbWithCapEnv pl ctx M netBudget liveUsed sc allocStackNeed memsetStackNeed tls
-    let A := progArch x86V4Arch .erased hbWithCapProg env.toV4 env.callCfg (fun o _ => runCfg.onExit o)
-    let Post := hbWithCapPost M p c netBudget liveUsed sc
+    let envCtx := hbWithCapEnvCtx pl M netBudget liveUsed sc
+    let PostB := hbWithCapPostB M p c netBudget liveUsed sc
     (X86.ptsTo (pl.atomAddr hbEmptyCtrlDataAtom.id) .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
      X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
      X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8 ∗
      M.Pool netBudget liveUsed 0 sc) ⊢
-    wpBlockTerm A .erased env.toV4 env.callCfg hashbrown_with_capacityCert.toMidFn.fn ab
-      Post Post (fun o _ => runCfg.onExit o) 4 [a3, a2, .int .w64 p, .int .w64 c, .int .w64 p, a4, a5] := by
-  intro env A Post
+    wpBlockTerm x86V4Arch .erased envCtx (mkCallCfg tls) hbWithCapFn ab
+      PostB PostB (fun o _ => runCfg.onExit o) 4 [a3, a2, .int .w64 p, .int .w64 c, .int .w64 p, a4, a5] := by
+  intro envCtx PostB
   prog_steps_block
   have hShr61 : c >>> 61 = 0#64 := by
     apply BitVec.eq_of_toNat_eq
@@ -760,8 +740,8 @@ private theorem hbWithCapacity_largeCap {runCfg : X86.RunCfg} {tls : Option (Bit
   rw [← L2.evalCmpPred_invert]
   simp only [evalCmpPred, W.bits, Bool.false_eq_true, ↓reduceIte, hSub1, hNe1, hUle, Bool.not_true]
   prog_steps_block
-  have hGoal := hbWithCapacity_allocBlock (runCfg := runCfg) (tls := tls) (pl := pl) (ctx := ctx)
-    M p c netBudget liveUsed sc allocStackNeed memsetStackNeed k ab hNe hAl hBd hk2 hk30 hBucketsEq hCostLe
+  have hGoal := hbWithCapacity_allocBlock (runCfg := runCfg) (tls := tls) (pl := pl)
+    M p c netBudget liveUsed sc k ab hNe hAl hBd hk2 hk30 hBucketsEq hCostLe
     (.int .w64 0xffffffffffffffe#64)
     (.int .w64 (evalBinOp .mulhU .w64 (c <<< 3) 0x2492492492492493#64))
     (.int .w64 (BitVec.ofNat 64 ((8 * c.toNat) / 7 - 1)))
@@ -771,7 +751,6 @@ private theorem hbWithCapacity_largeCap {runCfg : X86.RunCfg} {tls : Option (Bit
 
 public section
 
-set_option maxRecDepth 8000 in
 /-- Whole-atom ProofLib V5 proof of `hashbrown_with_capacity`. -/
 theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -806,72 +785,84 @@ theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     FnSpecAt runCfg (pl.atomAddr hbWithCapacityAtom.id) ctx
       (hbWithCapacityFnSpec M mapPtr cap netBudget liveUsed sc 2048 2048 tls) := by
   let ctrlAddr := pl.atomAddr hbEmptyCtrlDataAtom.id
-  let env := hbWithCapEnv pl ctx M netBudget liveUsed sc allocStackNeed memsetStackNeed tls
-  have hLinked : X86ProgLinked runCfg .erased hbWithCapProg env := by
-    refine x86ProgLinked_single (fun s cId c sp hCall hLk => ?_) lookup_cert_sysv6Cc
-      (fun envCtx hSym _ hCal => ?_)
-    · rcases hCall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, sz, rfl⟩ | ⟨rfl, rfl, dst, n, rfl⟩
-      · rw [show env.callConvs = x86CertCallConvTable from rfl, lookup_cert_sysv6Cc] at hLk; cases hLk; exact hNoAlloc
-      · rw [show env.callConvs = x86CertCallConvTable from rfl, lookup_cert_sysv6Cc] at hLk; cases hLk; exact hAlloc sz
-      · rw [show env.callConvs = x86CertCallConvTable from rfl, lookup_cert_sysv6Cc] at hLk; cases hLk; exact hMemset dst n
-    · exact hashbrown_with_capacityLowerCert (calleeStack := env.stackOf)
-        { codeLoaded := hCode, noExtern := hNoExt
-          calleeAddrs := fun c hc => by
-            simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
-            rcases hc with rfl | rfl | rfl | rfl | rfl
-            · exact ⟨hOvfDef, by rw [hSym]; simp [env, hbWithCapEnv]; rfl⟩
-            · exact ⟨hNoAllocDef, by rw [hSym]; simp [env, hbWithCapEnv]; rfl⟩
-            · exact ⟨hAllocDef, by rw [hSym]; simp [env, hbWithCapEnv]; rfl⟩
-            · exact ⟨hMemsetDef, by rw [hSym]; simp [env, hbWithCapEnv]; rfl⟩
-            · exact ⟨hAllocErrDef, by rw [hSym]; simp [env, hbWithCapEnv]; rfl⟩
-          calleeSound := fun c _ cc' sp hLk hCall => by rw [hSym]; exact hCal c.symId c.ccId cc' sp hLk hCall
-          calleeGotSlots := fun c hc hGot => by
-            simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
-            rcases hc with rfl | rfl | rfl | rfl | rfl
-            · cases hGot
-            · cases hGot
-            · cases hGot
-            · have hBytes : AsmCore.Obj.bytesLE 8 (pl.targetBase (.sym "memset" false)) =
-                  AsmCore.leBytes64 (envCtx.symAddr 5) := by
-                rw [hSym]; simp [env, hbWithCapEnv, X86.ObjLink.LinkPlacement.targetBase]; rfl
-              have hG : ctx ⊢ X86.ptsTo (pl.gotSlot (.sym "memset" false)) .discarded
-                  (AsmCore.Obj.bytesLE 8 (pl.targetBase (.sym "memset" false))) := hMemsetGot
-              rw [hBytes] at hG; exact hG
-            · cases hGot
-          calleeStacks := fun c hc => by
-            simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
-            rcases hc with rfl | rfl | rfl | rfl | rfl
-            · simp [env, hbWithCapEnv, hashbrown_with_capacityCert]
-            · simp [env, hbWithCapEnv, hashbrown_with_capacityCert]
-            · simpa [env, hbWithCapEnv, hashbrown_with_capacityCert] using hAllocStack
-            · simpa [env, hbWithCapEnv, hashbrown_with_capacityCert] using hMemsetStack
-            · simp [env, hbWithCapEnv, hashbrown_with_capacityCert]
-          dataRefAddrs := fun d hd => by
-            simp only [hashbrown_with_capacityCert, List.mem_singleton] at hd
-            subst hd
-            exact ⟨hEmptyCtrlDef, by
-              rw [hSym]
-              simp only [env, hbWithCapEnv, X86DataRefSite.effAddend, X86.ObjLink.LinkPlacement.targetBase,
-                hbEmptyCtrlDataAtom, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
-              rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, BitVec.add_zero]; rfl⟩
-          dataRefGotSlots := fun d hd hGot => by
-            simp only [hashbrown_with_capacityCert, List.mem_singleton] at hd
-            subst hd; simp at hGot
-          callIndSound := fun h => by simp [hashbrown_with_capacityCert] at h
-          switchTables := fun _ hsw => by simp [hashbrown_with_capacityCert] at hsw }
-  refine x86_fnSpec_of_midProg_ctx (sym := 0) hLinked lookup_cert_sysv6Cc fun args => ?_
-  dsimp only [hbWithCapacityV4Spec]; split
+  let envCtx := hbWithCapEnvCtx pl M netBudget liveUsed sc
+  let stackOf : SymId → Nat := fun s =>
+    if s = 0 then 2112
+    else if s = 3 then 2048
+    else if s = 4 then allocStackNeed
+    else if s = 5 then memsetStackNeed
+    else 0
+  have hLower := hashbrown_with_capacityLowerCert (calleeStack := stackOf) (tls := tls)
+    (envCtx := envCtx)
+    { codeLoaded := hCode, noExtern := hNoExt
+      calleeAddrs := fun c hc => by
+        simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl | rfl | rfl | rfl
+        · exact ⟨hOvfDef, by simp [envCtx, hbWithCapEnvCtx]; rfl⟩
+        · exact ⟨hNoAllocDef, by simp [envCtx, hbWithCapEnvCtx]; rfl⟩
+        · exact ⟨hAllocDef, by simp [envCtx, hbWithCapEnvCtx]; rfl⟩
+        · exact ⟨hMemsetDef, by simp [envCtx, hbWithCapEnvCtx]; rfl⟩
+        · exact ⟨hAllocErrDef, by simp [envCtx, hbWithCapEnvCtx]; rfl⟩
+      calleeSound := fun c _ cc' sp hLk hCall => by
+        rcases hCall with ⟨hS, hC, rfl⟩ | ⟨hS, hC, sz, rfl⟩ | ⟨hS, hC, dst, n, rfl⟩
+        · rw [hC, lookup_cert_sysv6Cc] at hLk; cases hLk
+          simpa [hS, envCtx, hbWithCapEnvCtx, stackOf] using hNoAlloc
+        · rw [hC, lookup_cert_sysv6Cc] at hLk; cases hLk
+          simpa [hS, envCtx, hbWithCapEnvCtx, stackOf, rustAllocFnSpec] using hAlloc sz
+        · rw [hC, lookup_cert_sysv6Cc] at hLk; cases hLk
+          simpa [hS, envCtx, hbWithCapEnvCtx, stackOf, memsetUninitFnSpec] using hMemset dst n
+      calleeGotSlots := fun c hc hGot => by
+        simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl | rfl | rfl | rfl
+        · cases hGot
+        · cases hGot
+        · cases hGot
+        · have hBytes : AsmCore.Obj.bytesLE 8 (pl.targetBase (.sym "memset" false)) =
+              AsmCore.leBytes64 (envCtx.symAddr 5) := by
+            simp [envCtx, hbWithCapEnvCtx, X86.ObjLink.LinkPlacement.targetBase]; rfl
+          have hG : ctx ⊢ X86.ptsTo (pl.gotSlot (.sym "memset" false)) .discarded
+              (AsmCore.Obj.bytesLE 8 (pl.targetBase (.sym "memset" false))) := hMemsetGot
+          rw [hBytes] at hG; exact hG
+        · cases hGot
+      calleeStacks := fun c hc => by
+        simp only [hashbrown_with_capacityCert, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl | rfl | rfl | rfl
+        · simp [stackOf, hashbrown_with_capacityCert]
+        · simp [stackOf, hashbrown_with_capacityCert]
+        · simpa [stackOf, hashbrown_with_capacityCert] using hAllocStack
+        · simpa [stackOf, hashbrown_with_capacityCert] using hMemsetStack
+        · simp [stackOf, hashbrown_with_capacityCert]
+      dataRefAddrs := fun d hd => by
+        simp only [hashbrown_with_capacityCert, List.mem_singleton] at hd
+        subst hd
+        exact ⟨hEmptyCtrlDef, by
+          simp only [envCtx, hbWithCapEnvCtx, X86DataRefSite.effAddend, X86.ObjLink.LinkPlacement.targetBase,
+            hbEmptyCtrlDataAtom, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
+          rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, BitVec.add_zero]; rfl⟩
+      dataRefGotSlots := fun d hd hGot => by
+        simp only [hashbrown_with_capacityCert, List.mem_singleton] at hd
+        subst hd; simp at hGot
+      callIndSound := fun h => by simp [hashbrown_with_capacityCert] at h
+      switchTables := fun _ hsw => by simp [hashbrown_with_capacityCert] at hsw }
+  refine FnSpec.of_wpFnTerm_ctx hLower fun ab args _ => ?_
+  dsimp only [hbWithCapacityFnSpec, hbWithCapacityV4Spec]; split
   · rename_i p c a2 a3 a4 a5
     refine X86.Entails.trans (X86.sepConj_mono_left _ hEmptyCtrl) ?_
     refine X86.Entails.trans (by sep_perm : _ ⊢
       (⌜p = mapPtr ∧ c = cap ∧ mapPtr ≠ 0#64 ∧ mapPtr.toNat % 8 = 0 ∧ mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
         cap.toNat ≤ 7 * 2 ^ 27 ∧
         liveUsed + M.liveCost (List.replicate (capacityToBuckets c.toNat) Pure.BucketEntry.empty) ≤ netBudget⌝ ∗
-       (X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
+       (midAllocaRes x86V4Arch.logic hbWithCapFn.allocas ab ∗
+        X86.ptsTo ctrlAddr .discarded (List.replicate 16 Pure.TAG_EMPTY) ∗
         X86.ptsToUninit mapPtr 32 ∗ M.Pool netBudget liveUsed 0 sc))) ?_
     refine X86.pure_sepConj_elim_left fun ⟨hp, hc, hNe, hAl, hBd, hCapLe, hBudOk⟩ => ?_
     subst hp; subst hc
-    refine wpProgCall_enter_noAllocas (A := x86V4Arch) (MidProg.lookup_add_eq _ _ _) rfl rfl fun ab _ => ?_
+    have hNoAl : midAllocaRes x86V4Arch.logic hbWithCapFn.allocas ab = X86.emp := rfl
+    rw [hNoAl, X86.emp_sepConj]
+    dsimp only [wpFnTerm]
+    change _ ⊢ wpBlockTerm x86V4Arch .erased envCtx (mkCallCfg tls) hbWithCapFn ab
+      (hbWithCapPostB M p c netBudget liveUsed sc) (hbWithCapPostB M p c netBudget liveUsed sc)
+      (fun o _ => runCfg.onExit o) 0 _
     have hSplit32 : X86.ptsToUninit p 32 =
         (X86.ptsToUninit p 8 ∗ X86.ptsToUninit (p + 8#64) 8 ∗
          X86.ptsToUninit (p + 16#64) 8 ∗ X86.ptsToUninit (p + 24#64) 8) := by
@@ -881,18 +872,21 @@ theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       simp only [BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 from rfl,
         show (16#64 : BitVec 64) + 8#64 = 24#64 from rfl]
     rw [hSplit32]
-    prog_steps
+    prog_steps_block
     norm_l2_alias
     simp only [BitVec.and_self]
     by_cases hCap0 : c = 0#64
     · -- Case `cap = 0`: no allocation, stores `[ctrlAddr, 0, 0, 0]` at `p`
       subst hCap0
       simp only [beq_self_eq_true, ↓reduceIte]
-      prog_steps
-      rw [show (progArch x86V4Arch .erased hbWithCapProg env.toV4 env.callCfg (fun o _ => runCfg.onExit o)).symAddr env.toV4 1 = ctrlAddr from rfl]
+      prog_steps_block
+      prog_steps_block
+      rw [show x86V4Arch.symAddr envCtx 1 = ctrlAddr from rfl]
       dsimp only [Val.encodeLE, Val.asInt]
       let hdr : RawMapHdr := { ctrl := ctrlAddr, bucketMask := 0#64, growthLeft := 0#64, items := 0#64 }
       have hB0 : capacityToBuckets (0#64 : BitVec 64).toNat = 0 := rfl
+      refine hbWithCapPostB_intro ?_
+      dsimp only [hbWithCapPost]
       simp only [hB0, List.replicate_zero, HbAllocModel.liveCost, liveTableCount_nil, List.isEmpty_nil, ↓reduceIte, Nat.add_zero]
       refine X86.pure_sepConj_intro_left trivial ?_
       unfold U64MapOwn rawMapHdrOwn TableBackingOwn X86.ptsToU64
@@ -930,7 +924,7 @@ theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         simpa [HbAllocModel.liveCost, hNotEmp, List.length_replicate] using hBudOk
       have hCapNe : (c == 0#64) = false := beq_eq_false_iff_ne.mpr hCap0
       rw [hCapNe]; simp only [Bool.false_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       by_cases hLt15 : c.toNat < 15
       · have hUlt15 : c.ult 15#64 = true := by
           simp only [BitVec.ult_iff_lt, BitVec.lt_def, BitVec.toNat_ofNat]
@@ -948,8 +942,8 @@ theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
             BitVec.ofNat 64 (2 ^ k) := by
           cases hu : c.ult 4#64 <;> simpa [hu] using hSmall
         refine X86.Entails.trans (by sep_perm) ?_
-        have hGoal := hbWithCapacity_allocBlock (runCfg := runCfg) (tls := tls) (pl := pl) (ctx := ctx)
-          M p c netBudget liveUsed sc allocStackNeed memsetStackNeed k ab hNe hAl hBd hk2 hk30 hBucketsEq hCostLe
+        have hGoal := hbWithCapacity_allocBlock (runCfg := runCfg) (tls := tls) (pl := pl)
+          M p c netBudget liveUsed sc k ab hNe hAl hBd hk2 hk30 hBucketsEq hCostLe
           (.int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 c &&& 8#32) + 8#64))
           a2 (.int .w64 c) (.int .w64 p) a4 a5
         rw [← hBranchSmall] at hGoal
@@ -965,9 +959,10 @@ theorem hbWithCapacity_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         rw [← L2.evalCmpPred_invert]
         simp only [evalCmpPred, hUlt15F, Bool.not_false, ↓reduceIte]
         refine X86.Entails.trans (by sep_perm) ?_
-        exact hbWithCapacity_largeCap (runCfg := runCfg) (tls := tls) (pl := pl) (ctx := ctx)
-          M p c netBudget liveUsed sc allocStackNeed memsetStackNeed k ab a2 a3 a4 a5 hNe hAl hBd hGe15 hCapLe hk2 hk30 hBucketsEq hCostLe
-  · exact X86.Entails.trans (X86.sepConj_elim_right _ _) (X86.pure_elim False.elim)
+        exact hbWithCapacity_largeCap (runCfg := runCfg) (tls := tls) (pl := pl)
+          M p c netBudget liveUsed sc k ab a2 a3 a4 a5 hNe hAl hBd hGe15 hCapLe hk2 hk30 hBucketsEq hCostLe
+  · exact X86.Entails.trans (X86.sepConj_elim_right _ _)
+      (X86.Entails.trans (X86.sepConj_elim_left _ _) (X86.pure_elim False.elim))
 
 end
 

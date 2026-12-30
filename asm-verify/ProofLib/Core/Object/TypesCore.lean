@@ -59,6 +59,84 @@ theorem list_append_flat_last {α : Type} {a b mid out : List α}
     (hb : b = mid) (ha : a ++ mid = out) : a ++ b = out := by
   rw [hb, ha]
 
+/-- Balanced-tree right-segment combine step keeping proof depth `O(log k)` on multi-chunk byte lists. -/
+theorem list_append_split {α : Type} {a b c d e : List α}
+    (h1 : a = b ++ c) (h2 : c = d ++ e) : a = (b ++ d) ++ e := by
+  rw [h1, h2, List.append_assoc]
+
+/-- Balanced-tree length combine step keeping kernel `List.length` evaluation depth `O(log k)`. -/
+theorem list_length_append_step {α : Type} {a b : List α} {na nb nab : Nat}
+    (ha : a.length = na) (hb : b.length = nb) (hsum : na + nb = nab) :
+    (a ++ b).length = nab := by
+  rw [List.length_append, ha, hb, hsum]
+
+/-- Transport `List.length` along a byte-list equality `a = b`. -/
+theorem list_length_of_eq {α : Type} {a b : List α} {n : Nat}
+    (heq : a = b) (hlen : b.length = n) : a.length = n := by
+  rw [heq, hlen]
+
+/-- Balanced-tree length-difference transitivity keeping kernel proof depth `O(log k)`. -/
+theorem list_length_diff_trans {α : Type} {a b c : List α} {d1 d2 d : Nat}
+    (h1 : a.length = b.length + d1)
+    (h2 : b.length = c.length + d2)
+    (hsum : d2 + d1 = d) :
+    a.length = c.length + d := by
+  rw [h1, h2, Nat.add_assoc, hsum]
+
+/-- Close `a.length = m` from `a.length = b.length + d` and `b.length = n`. -/
+theorem list_length_of_diff {α : Type} {a b : List α} {d n m : Nat}
+    (hdiff : a.length = b.length + d) (hb : b.length = n) (hsum : n + d = m) :
+    a.length = m := by
+  rw [hdiff, hb, hsum]
+
+/-- Single `cons16` length step with zero unfolding of `cons16` or byte arguments in the kernel. -/
+theorem list_length_cons16_diff
+    {c : BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      List (BitVec 8) → List (BitVec 8)}
+    (hc : c = cons16)
+    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8)
+    (rest : List (BitVec 8)) :
+    (c b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 rest).length =
+      rest.length + 16 := by
+  subst hc; rfl
+
+/-- Single `List.cons` length step with zero byte inspection in the kernel. -/
+theorem list_length_cons_diff {α : Type} (b : α) (rest : List α) :
+    (b :: rest).length = rest.length + 1 := rfl
+
+/-- Single `cons16` append-peeling step with zero unfolding of `cons16` or `List.append` in the kernel. -/
+theorem list_cons16_append_step
+    {c1 c2 : BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      List (BitVec 8) → List (BitVec 8)}
+    (hc1 : c1 = cons16) (hc2 : c2 = cons16)
+    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8)
+    {cur tail rest : List (BitVec 8)}
+    (h : cur = tail ++ rest) :
+    c1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 cur =
+    c2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 tail ++ rest := by
+  subst hc1; subst hc2; subst h; rfl
+
+/-- Single `cons16` congruence step with zero unfolding of `cons16` or `List.append` in the kernel. -/
+theorem list_cons16_eq_step
+    {c1 c2 : BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      BitVec 8 → BitVec 8 → BitVec 8 → BitVec 8 →
+      List (BitVec 8) → List (BitVec 8)}
+    (hc1 : c1 = cons16) (hc2 : c2 = cons16)
+    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8)
+    {cur tail : List (BitVec 8)}
+    (h : cur = tail) :
+    c1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 cur =
+    c2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 tail := by
+  subst hc1; subst hc2; subst h; rfl
+
 /-- Cast the right-hand side of a binary relation (`Entails ctx a → Entails ctx b`) along `a = b`. -/
 theorem eq_cast_entails {Prop_ : Type} (E : Prop_ → Prop_ → Prop) {ctx a b : Prop_}
     (hab : a = b) (h : E ctx a) : E ctx b :=

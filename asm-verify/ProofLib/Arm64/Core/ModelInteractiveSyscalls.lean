@@ -514,11 +514,15 @@ theorem step_sys_read_stdio_dup_interactive_clamped_raw {pc : BitVec 64} {rb : M
           ofLinux_fragStdinInteractive, ofLinux_fragChannelTrace, ownFrag_op]; exact .rfl)
     hnr syscall_standard_read_dispatch
     (linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
-      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq
+      obtain ⟨_, _, hrelE⟩ := linuxMemRel_fd_eq
         (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))
+      obtain ⟨off', hsfd⟩ := fdsEntryRel_exists_offset hrelE
       unfold FsState.lookupFd
-      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true <;>
-        simp [arm64ArgsOfRegs, hneg, hfd, hsfd, hkind]; rfl)
+      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true
+      · simp [arm64ArgsOfRegs, FsState.lookupFdSlot, hneg]
+      · have hnotneg : (rb.x0.truncate 32).slt 0#32 = false := Bool.eq_false_iff.mpr hneg
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
+        simp [arm64ArgsOfRegs, hlook, hof, hkind]; rfl)
       (linuxStep_read_stdio_dup_interactive_clamped (bufLen := rb.x2.toNat)
         hfd hfd_lt hkind hread rfl hzero))
     (by rintro ret fPost ⟨rfl, rfl⟩

@@ -34,9 +34,12 @@ export AsmCore (
   InodeId rootInodeId FsEntry FsEntryKind S_IRUSR S_IWUSR S_IXUSR S_IRWXUGO S_IALLUGO
   FsInode FsResolve LinuxDirent64 DirSnapshot FsTree
   SocketType SockaddrIn InetSocketState SocketDesc
-  FdAccessMode FdKind MAX_LFS_FILESIZE FsPath
+  EpollEvent EventfdDesc EpollDesc
+  FdAccessMode OfdId PipeId PipeEnd DEFAULT_PIPE_CAPACITY PipeBuf
+  FdKind MAX_LFS_FILESIZE FsPath
   splitSlash hasLeadingSlash hasTrailingSlash hasDotDot normalizePath joinSlashChars
-  FdEntry FsState SigAction SigAltStack ResourceLimits LinuxOsState
+  OpenFileDesc FdSlot FdEntry ProcFsState KernelFsState FsState
+  SigAction SigAltStack ResourceLimits LinuxOsState
 )
 
 namespace Mem
@@ -90,12 +93,16 @@ namespace SocketDesc
 export AsmCore.SocketDesc (unix inet isPollable)
 end SocketDesc
 
+namespace EpollDesc
+export AsmCore.EpollDesc (find? add remove modify)
+end EpollDesc
+
 namespace FdAccessMode
 export AsmCore.FdAccessMode (rdonly wronly rdwr canRead canWrite)
 end FdAccessMode
 
 namespace FdKind
-export AsmCore.FdKind (localFile localDir stdio memfd oPath socket devUrandom custom)
+export AsmCore.FdKind (localFile localDir stdio memfd oPath socket devUrandom eventfd epoll pipeEnd custom)
 end FdKind
 
 namespace FsPath
@@ -104,9 +111,17 @@ end FsPath
 
 namespace FsState
 export AsmCore.FsState (
-  maxOpenFds entries
-  getEntry setEntry files setFile invalidateDirSnapshots
-  fdBytes writePos setFd allocFdFrom allocFd lookupFd
+  maxOpenFds ofTree tree setTree ofds nextOfd pipes nextPipe
+  umask setUmask cwd setCwd stdioClosed setStdioClosed
+  stdin stdinQueue stdinPos stdinKind stdoutKind stderrKind
+  ttyWinsize ttyTermios stdinFlags stdoutFlags stderrFlags
+  setStdinState setStdinPos setStdinQueue setStdin
+  setStdinKind setStdoutKind setStderrKind
+  setStdinFlags setStdoutFlags setStderrFlags setTtyWinsize setTtyTermios
+  fds entries getEntry setEntry files setFile invalidateDirSnapshots
+  fdBytes writePos openNewFd dupSlot closeFd setFdCloexec updateOfd setFd
+  removeEpollTarget allocFdFrom allocFd lookupFdSlot lookupFd
+  stdioOutputStream? stdioKindOfSlot
   isStdioClosed closeStdio hasClosedFreeStdioSlot allStdin stdioKindOf unreadStdin
 )
 end FsState

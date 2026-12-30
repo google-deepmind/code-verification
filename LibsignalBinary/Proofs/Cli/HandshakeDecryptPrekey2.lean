@@ -23,6 +23,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2d
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Part 1: Full `SessionStructure::clone` (`Cli.HandshakeDecryptPrekey2`)
@@ -40,6 +41,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp SepPersistent Entails ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit emp_sepConj sepConj_mono sepConj_mono_left sepConj_mono_right

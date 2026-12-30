@@ -38,7 +38,7 @@ theorem mlKemSampleNttStuckAt_imp_keygen {elf : ElfImage} {u : State}
 /-- Any 5-target `CliReachesSampleNttStuck` witness lifts to the 6-target `CliReachesSampleNttStuckKeygen`. -/
 theorem cliReachesSampleNttStuck_imp_keygen {elf : ElfImage} {i : Inputs}
     (h : CliReachesSampleNttStuck elf i) : CliReachesSampleNttStuckKeygen elf i := by
-  rcases h with ⟨s0, u, hload, hsteps, hrun, hstuck⟩
-  exact ⟨s0, u, hload, hsteps, hrun, Or.inl hstuck⟩
+  rcases h with ⟨cpu, hval, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
+  exact ⟨cpu, hval, hauxv, s0, u, hload, hsteps, hrun, Or.inl hstuck⟩
 
 end Computational.Proofs.SpecLemmas.SignalSession.CliElfRunLemmas

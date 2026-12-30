@@ -80,6 +80,7 @@ class MachineSemantics (W : WorldModel) (Event Outcome : Type)
     (W.cpuOf s).mem.canExec (W.cpuOf s).pc 4 = true →
     (W.cpuOf s).mem.read32 (W.cpuOf s).pc = word →
     Arm64.decode word = some inst →
+    instrSupportedBy .baseline inst = true →
     evalPureInstr? (W.cpuOf s).pc inst (W.cpuOf s).regs = some (nextPc, rb') →
     (∃ s', step s none s') ∧
     ∀ ev s', step s ev s' →

@@ -159,6 +159,28 @@ theorem u16Lt_eq_false_iff_le (a b : BitVec 16) : u16Lt b a = false ↔ a ≤ b 
 theorem u16Lt_eq_true_iff_lt (a b : BitVec 16) : u16Lt a b = true ↔ a < b := by
   simp [u16Lt]
 
+/-- Canonical unsigned strict `<` comparator on `BitVec 64` (`uint64_t`). -/
+@[expose] def u64Lt (a b : BitVec 64) : Bool := decide (a < b)
+
+theorem strictWeakOrder_u64 : StrictWeakOrder u64Lt where
+  irrefl a := by simp [u64Lt]
+  asymm a b hab := by
+    simp only [u64Lt, decide_eq_true_eq, decide_eq_false_iff_not] at hab ⊢
+    bv_omega
+  trans a b c hab hbc := by
+    simp only [u64Lt, decide_eq_true_eq] at hab hbc ⊢
+    bv_omega
+  trans_incomp a b c h1 h2 h3 h4 := by
+    simp only [u64Lt, decide_eq_false_iff_not] at h1 h2 h3 h4 ⊢
+    constructor <;> bv_omega
+
+theorem u64Lt_eq_false_iff_le (a b : BitVec 64) : u64Lt b a = false ↔ a ≤ b := by
+  simp only [u64Lt, decide_eq_false_iff_not]
+  constructor <;> intro h <;> bv_omega
+
+theorem u64Lt_eq_true_iff_lt (a b : BitVec 64) : u64Lt a b = true ↔ a < b := by
+  simp [u64Lt]
+
 /-- Non-decreasing sortedness under the total preorder induced by `lt`:
     for all `i < j`, `lt xs[j] xs[i] = false` (equivalently `xs[i] ≤ xs[j]`). -/
 @[expose] def SortedBy {α : Type} (lt : α → α → Bool) (xs : List α) : Prop :=
@@ -169,6 +191,13 @@ theorem sortedBy_u16_iff_pairwise_le (xs : List (BitVec 16)) :
   unfold SortedBy
   have hfn : (fun a b : BitVec 16 => u16Lt b a = false) = (· ≤ ·) := by
     funext a b; exact propext (u16Lt_eq_false_iff_le a b)
+  rw [hfn]
+
+theorem sortedBy_u64_iff_pairwise_le (xs : List (BitVec 64)) :
+    SortedBy u64Lt xs ↔ xs.Pairwise (· ≤ ·) := by
+  unfold SortedBy
+  have hfn : (fun a b : BitVec 64 => u64Lt b a = false) = (· ≤ ·) := by
+    funext a b; exact propext (u64Lt_eq_false_iff_le a b)
   rw [hfn]
 
 theorem sortedBy_nil {α : Type} (lt : α → α → Bool) : SortedBy lt [] :=

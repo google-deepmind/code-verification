@@ -12,9 +12,8 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.DriftPure
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Sort.SqrtApproxV4
 
 /-!
@@ -33,8 +32,8 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Core.V5
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
 
 /-- AAPCS64 contract for `core::slice::sort::stable::drift::sqrt_approx(n: usize) -> usize`:
     zero stack need, zero memory accesses, returns `Pure.sqrtApprox rb.x0` in `x0`. -/
@@ -114,7 +113,7 @@ theorem sqrtApprox_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
       cases w with
       | w64 =>
         simp only [sqrtApproxV4Spec, allocaRes, allocaResAux, sqrtApprox_l2, emp_sepConj]
-        wp_erased_steps
+        prog_steps
         refine Entails.trans ?_ (bupd_intro _)
         rw [bvClz64_eq_clz_toNat]
         have hfin := sqrt_shift_bv_fin64 ⟨(x ||| 1#64).clz.toNat, Pure.bv64_or_one_clz_lt x⟩

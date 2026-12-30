@@ -4565,7 +4565,7 @@ impl IsaFrontend for Arm64Frontend {
                         };
                         let v = ctx.emit_op(
                             vec![mw.val_ty()],
-                            Op::LoadAtm {
+                            Op::LoadExcl {
                                 w: mw,
                                 order,
                                 addr,
@@ -5274,6 +5274,7 @@ impl IsaFrontend for Arm64Frontend {
                     | Op::CallInd { .. }
                     | Op::LoadAtm { .. }
                     | Op::StoreAtm { .. }
+                    | Op::LoadExcl { .. }
                     | Op::StoreExcl { .. }
                     | Op::RmwAtm { .. }
                     | Op::CasAtm { .. }

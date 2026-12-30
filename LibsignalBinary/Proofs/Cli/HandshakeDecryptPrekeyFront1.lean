@@ -26,6 +26,8 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate1
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `message_decrypt_prekey` Stage A Part 1 (`Cli.HandshakeDecryptPrekeyFront1`)
@@ -45,6 +47,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
@@ -994,7 +998,7 @@ theorem mdp_ppi_drop_kpk_err_b229 {onExit : ProcessOutcome → Prop} {pl : LinkP
   v5_ipm_do (dsimp only [wpOps]; prog_term)
   v5_ipm_do prog_steps_block
   -- Reclaim ab 0 + 0xa8 and futPtr + 0x3d8..0x3f8
-  ipm update hsa8_u consuming [H126] by u_reclaim8 _ _
+  ipm update hsa8_u consuming [H2] by u_reclaim8 _ _
   ipm have hs98' consuming [hs98_10, hsa8_u] by Entails.of_eq (uninit_merge_off (ab 0) 0x98 16 8 0xa8 0x18)
   ipm update u3d8 consuming [hpub_p] by u_reclaim8 _ _
   ipm update u3e0_raw consuming [hpub_l] by u_reclaim8 _ _
@@ -1624,7 +1628,6 @@ private theorem mdp_trust_from_b82 {onExit : ProcessOutcome → Prop} {pl : Link
   subst htr_vt_eq
   -- Unpack b83's 8 stores at futPtr + 0x328..0x388 right here while their H-names are unique
   dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128] at *
-  ipm ctx rename H12 to hheld
   ipm ctx rename H11111 to h328
   ipm ctx rename H1111 to h380
   ipm ctx rename H1 to h388

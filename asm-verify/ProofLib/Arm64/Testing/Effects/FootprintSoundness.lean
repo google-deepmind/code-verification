@@ -299,18 +299,21 @@ theorem sysRegReadVal?_sound (s : State) (sysreg : BitVec 15) (rt : Reg)
   by_cases h4 : sysreg = 0x5a21#15
   · subst h4; exact ⟨s.fpsr.zeroExtend 64, rfl, by simp⟩
   by_cases h5 : sysreg = 0x5807#15
-  · subst h5; exact ⟨4#64, rfl, by simp⟩
+  · subst h5; exact ⟨dczidVal s.zvaGranule, rfl, by simp⟩
   by_cases h5b : sysreg = 0x5801#15
-  · subst h5b; exact ⟨ctrEl0Val, rfl, by simp⟩
+  · subst h5b; exact ⟨ctrEl0ValOf s.cacheLine, rfl, by simp⟩
   by_cases h6 : sysreg = 0x5a15#15
-  · subst h6; exact ⟨if s.dit then 1#64 <<< 24 else 0#64, rfl, by simp⟩
+  · subst h6
+    cases hdit : s.cpu.dit
+    · simp [hdit, CpuState.setStatus] at hrun
+    · exact ⟨if s.dit then 1#64 <<< 24 else 0#64, by simp [sysRegReadVal?, hdit], by simp⟩
   · simp [h1, h2, h3, h4, h5, h5b, h6] at hrun
 
 /-- Every non-faulting `MSR` (`sysReg false sysreg rt`) in `execInstPure` satisfies
-    `sysRegWriteKnown sysreg = true`. -/
+    `sysRegWriteKnown s.cpu sysreg = true`. -/
 theorem sysRegWriteKnown_sound (s : State) (sysreg : BitVec 15) (rt : Reg)
     (hrun : (execInstPure (.sysReg false sysreg rt) s).status = .Running) :
-    sysRegWriteKnown sysreg = true := by
+    sysRegWriteKnown s.cpu sysreg = true := by
   simp only [execInstPure, Bool.false_eq_true, ↓reduceIte] at hrun
   by_cases h1 : sysreg = 0x5e82#15; · subst h1; rfl
   by_cases h2 : sysreg = 0x5a10#15; · subst h2; rfl
@@ -318,7 +321,11 @@ theorem sysRegWriteKnown_sound (s : State) (sysreg : BitVec 15) (rt : Reg)
   by_cases h4 : sysreg = 0x5a21#15; · subst h4; rfl
   by_cases h5 : sysreg = 0x5807#15; · subst h5; simp at hrun
   by_cases h5b : sysreg = 0x5801#15; · subst h5b; simp at hrun
-  by_cases h6 : sysreg = 0x5a15#15; · subst h6; rfl
+  by_cases h6 : sysreg = 0x5a15#15
+  · subst h6
+    cases hdit : s.cpu.dit
+    · simp [hdit, CpuState.setStatus] at hrun
+    · simp [sysRegWriteKnown, hdit]
   simp [h1, h2, h3, h4, h5, h5b, h6] at hrun
 
 /-- `B.<cond>` emits the exact `Effect.branch taken` bit driving `execInstPure`. -/
@@ -391,10 +398,10 @@ private theorem execStp_write_outside (w : RegWidth) (rt1 rt2 : Reg) (addr : Add
         have h2 := not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _))
         cases (evalAddrMode s addr).2 with
         | none =>
-          simp only [CpuState.advancePC, CpuState.setMem]
+          simp only [CpuState.advancePC, CpuState.storeMem]
           rw [writeSized_cells_outside _ _ _ _ _ h2, writeSized_cells_outside _ _ _ _ _ h1]
         | some p =>
-          simp only [CpuState.advancePC, CpuState.writeReg64, CpuState.setMem]
+          simp only [CpuState.advancePC, CpuState.writeReg64, CpuState.storeMem]
           rw [writeSized_cells_outside _ _ _ _ _ h2, writeSized_cells_outside _ _ _ _ _ h1] )
 
 private theorem st1SinglePost_write_outside (q : Bool) (rm : BitVec 5) (opcode : BitVec 3)
@@ -455,7 +462,7 @@ private theorem simdLdStSingle_write_outside (isLoad q postIdx : Bool) (selem : 
           · simp only [hv, hsel, hsp, hcw, Bool.not_true, Bool.or_false, Bool.false_eq_true,
               ↓reduceIte] at hnot
             simp only [Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
-              CpuState.advancePC, CpuState.writeReg64, CpuState.setMem]
+              CpuState.advancePC, CpuState.writeReg64, CpuState.storeMem]
             have hsel' : selem = 2 ∨ selem = 3 ∨ selem = 4 := by
               simp only [Bool.or_eq_true, beq_iff_eq] at hsel
               rcases hsel with (h | h) | h <;> simp [h]
@@ -765,6 +772,12 @@ private theorem sve_write_footprint (op : SveInstr) (s s' : State) (a : BitVec 6
     (hnot : ¬ InWriteFootprint (instEffectsBase s s' (.sve op)) a) :
     (execSveInst op s).mem.cells a = s.mem.cells a := by
   unfold execSveInst
+  cases hsve : s.cpu.sve; · rfl
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases hsve2 : (op.isSve2 && !s.cpu.sve2); rotate_left; · rfl
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [instEffectsBase] at hnot
+  simp only [hsve, hsve2, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at hnot
   cases hmc : Sve.execMemOrCtrl? op s with
   | none =>
     cases ha : Sve.execArith? op s with
@@ -969,12 +982,14 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
   | dcZva rt =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
-    cases hcw : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64) 64
+    cases hcw : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask) s.zvaGranule.bytes
     · rfl
     · simp only [hcw, ↓reduceIte] at hnot
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, CpuState.setMem]
-      exact simdStoreRegs_cells_outside .Q128 (fun _ => 0#128) 4 0#5
-        (s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64) a s.mem (not_inSpan_of_mem hnot (List.Mem.head _))
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, CpuState.storeMem]
+      have hq : s.zvaGranule.quads * 16 = s.zvaGranule.bytes := by cases s.zvaGranule <;> decide
+      exact simdStoreRegs_cells_outside .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5
+        (s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask) a s.mem
+        (by simpa [SimdMemSize.bytes, hq] using not_inSpan_of_mem hnot (List.Mem.head _))
   | ldarStlr sz isLoad rn rt =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
@@ -1000,11 +1015,23 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
       · rfl
       · cases hcw : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) sz.bytes
         · rfl
-        · cases hfail : s.exclWillFail
-          · simp only [hsp, hal, hcw, hfail, Bool.not_true, Bool.true_and, Bool.false_eq_true,
-              ↓reduceIte] at hnot
-            exact writeSized_cells_outside _ _ _ _ _ (not_inSpan_of_mem hnot (List.Mem.head _))
-          · rfl
+        · cases hmon : s.exclMon with
+          | none => rfl
+          | some mon =>
+            cases hmatch : (mon.addr == s.untagDataAddr (s.readReg64 rn) && mon.size == sz.bytes)
+            · have hmis : (mon.addr != s.untagDataAddr (s.readReg64 rn) || mon.size != sz.bytes) = true := by
+                cases h1 : (mon.addr == s.untagDataAddr (s.readReg64 rn)) <;> cases h2 : (mon.size == sz.bytes) <;> simp [bne, h1, h2] at hmatch ⊢
+              simp only [hmis, ↓reduceIte]; rfl
+            · have hmis : (mon.addr != s.untagDataAddr (s.readReg64 rn) || mon.size != sz.bytes) = false := by
+                cases h1 : (mon.addr == s.untagDataAddr (s.readReg64 rn)) <;> cases h2 : (mon.size == sz.bytes) <;> simp [bne, h1, h2] at hmatch ⊢
+              simp only [hmis, Bool.false_eq_true, ↓reduceIte]
+              cases hfail : s.exclWillFail
+              · simp only [hsp, hal, hcw, hmon, hfail, Bool.not_true, Bool.not_false,
+                  Bool.and_true, Bool.false_eq_true, ↓reduceIte] at hnot
+                rw [hmatch] at hnot
+                simp only [↓reduceIte] at hnot
+                exact writeSized_cells_outside _ _ _ _ _ (not_inSpan_of_mem hnot (List.Mem.head _))
+              · rfl
   | stxp sz rel rs rn rt rt2 =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
@@ -1019,18 +1046,32 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
         simp only [hne, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         cases hcw : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) (2 * sz.bytes)
         · rfl
-        · cases hfail : s.exclWillFail
-          · simp only [hsp, hal, hcw, hfail, Bool.not_true, Bool.true_and, Bool.false_eq_true,
-              ↓reduceIte] at hnot
-            have h1 := not_inSpan_of_mem hnot (List.Mem.head _)
-            have h2 := not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _))
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC,
-              writeReg_mem, CpuState.setMem]
-            rw [writeSized_cells_outside _ _ _ _ _ h2, writeSized_cells_outside _ _ _ _ _ h1]
-          · rfl
+        · cases hmon : s.exclMon with
+          | none => rfl
+          | some mon =>
+            cases hmatch : (mon.addr == s.untagDataAddr (s.readReg64 rn) && mon.size == 2 * sz.bytes)
+            · have hmis : (mon.addr != s.untagDataAddr (s.readReg64 rn) || mon.size != 2 * sz.bytes) = true := by
+                cases h1 : (mon.addr == s.untagDataAddr (s.readReg64 rn)) <;> cases h2 : (mon.size == 2 * sz.bytes) <;> simp [bne, h1, h2] at hmatch ⊢
+              simp only [hmis, ↓reduceIte]; rfl
+            · have hmis : (mon.addr != s.untagDataAddr (s.readReg64 rn) || mon.size != 2 * sz.bytes) = false := by
+                cases h1 : (mon.addr == s.untagDataAddr (s.readReg64 rn)) <;> cases h2 : (mon.size == 2 * sz.bytes) <;> simp [bne, h1, h2] at hmatch ⊢
+              simp only [hmis, Bool.false_eq_true, ↓reduceIte]
+              cases hfail : s.exclWillFail
+              · simp only [hsp, hal, hcw, hmon, hfail, Bool.not_true, Bool.not_false,
+                  Bool.and_true, Bool.false_eq_true, ↓reduceIte] at hnot
+                rw [hmatch] at hnot
+                simp only [↓reduceIte] at hnot
+                have h1 := not_inSpan_of_mem hnot (List.Mem.head _)
+                have h2 := not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _))
+                simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC,
+                  writeReg_mem, CpuState.storeMem]
+                rw [writeSized_cells_outside _ _ _ _ _ h2, writeSized_cells_outside _ _ _ _ _ h1]
+              · rfl
   | cas sz acq rel rs rn rt =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
+    cases hlse : s.cpu.lse; · rfl
+    simp only [hlse, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hnot ⊢
     cases hsp : checkRegSPAligned s rn
     · rfl
     · cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn))
@@ -1041,13 +1082,15 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
           cases sz <;> (
             dsimp only [MemWidth.bytes] at hnot ⊢
             split at hnot <;> rename_i heq
-            · simp only [heq, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.setMem]
+            · simp only [heq, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.storeMem]
               exact writeSized_cells_outside _ _ _ _ _
                 (not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _)))
-            · simp only [heq, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, writeReg_mem])
+            · simp only [heq, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.clearExclMon])
   | casp sz acq rel rs rs2 rn rt rt2 =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
+    cases hlse : s.cpu.lse; · rfl
+    simp only [hlse, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hnot ⊢
     cases hsp : checkRegSPAligned s rn
     · rfl
     · cases hal : (s.untagDataAddr (s.readReg64 rn) &&& (BitVec.ofNat 64 sz.bytes + BitVec.ofNat 64 sz.bytes - 1#64)) == 0#64
@@ -1064,15 +1107,17 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
           cases sz <;> (
             dsimp only [MemWidth.bytes] at hnot ⊢
             split at hnot <;> rename_i heq
-            · simp only [heq, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.setMem]
+            · simp only [heq, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.storeMem]
               have h1 := not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
               have h2 := not_inSpan_of_mem hnot
                 (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
               rw [writeSized_cells_outside _ _ _ _ _ h2, writeSized_cells_outside _ _ _ _ _ h1]
-            · simp only [heq, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, writeReg_mem])
+            · simp only [heq, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC, writeReg_mem, CpuState.clearExclMon])
   | atomicRmw op sz acq rel rs rn rt =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
+    cases hlse : s.cpu.lse; · rfl
+    simp only [hlse, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hnot ⊢
     cases hsp : checkRegSPAligned s rn
     · rfl
     · cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn))
@@ -1080,12 +1125,14 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
       · cases hcrw : (s.mem.canRead (s.untagDataAddr (s.readReg64 rn)) sz.bytes && s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) sz.bytes)
         · rfl
         · simp only [hsp, hal, hcrw, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
-            CpuState.advancePC, writeReg_mem, CpuState.setMem] at hnot ⊢
+            CpuState.advancePC, writeReg_mem, CpuState.storeMem] at hnot ⊢
           exact writeSized_cells_outside _ _ _ _ _
             (not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _)))
   | ldapurStlur sz opc rn rt offset =>
     dsimp only [instEffectsBase] at hnot
     dsimp only [execInstPure]
+    cases hlrcpc : s.cpu.lrcpc2Enabled; · rfl
+    simp only [hlrcpc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hnot ⊢
     cases hsp : checkRegSPAligned s rn
     · rfl
     · cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn + offset))
@@ -1123,7 +1170,7 @@ theorem execInstPure_write_footprint (inst : Instr) (s s' : State) (a : BitVec 6
           have h2 := not_inSpan_of_mem hnot (List.Mem.tail _ (List.Mem.head _))
           cases (evalAddrMode s addr).2 <;>
             (simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.advancePC,
-               CpuState.writeReg64, CpuState.setMem]
+               CpuState.writeReg64, CpuState.storeMem]
              rw [writeSimdSized_cells_outside _ _ _ _ _ h2, writeSimdSized_cells_outside _ _ _ _ _ h1])
         · simp only [hcw, Bool.not_false, ↓reduceIte, CpuState.setStatus])
   | stnpSimd sz vt1 vt2 rn offset =>
@@ -1389,6 +1436,12 @@ private theorem evalAddrMode_setMem (s : State) (m : Memory) (addr : AddrMode) :
     evalAddrMode (s.setMem m) addr = evalAddrMode s addr := by cases addr <;> rfl
 private theorem exclWillFail_setMem (s : State) (m : Memory) :
     (s.setMem m).exclWillFail = s.exclWillFail := rfl
+private theorem exclMon_setMem (s : State) (m : Memory) :
+    (s.setMem m).exclMon = s.exclMon := rfl
+private theorem zvaGranule_setMem (s : State) (m : Memory) :
+    (s.setMem m).zvaGranule = s.zvaGranule := rfl
+private theorem cacheLine_setMem (s : State) (m : Memory) :
+    (s.setMem m).cacheLine = s.cacheLine := rfl
 
 private theorem snm_ite {c₁ c₂ : Prop} {d₁ : Decidable c₁} {d₂ : Decidable c₂}
     {t₁ e₁ t₂ e₂ : State} (hc : c₁ = c₂) (ht : SameNonMem t₁ t₂) (he : SameNonMem e₁ e₂) :
@@ -1429,6 +1482,14 @@ private theorem snm_setMem_l {t₁ t₂ : State} {m : Memory} (h : SameNonMem t�
 
 private theorem snm_setMem_r {t₁ t₂ : State} {m : Memory} (h : SameNonMem t₁ t₂) :
     SameNonMem t₁ (t₂.setMem m) := h
+
+private theorem snm_storeMem {t₁ t₂ : State} {m₁ m₂ : Memory} (h : SameNonMem t₁ t₂) :
+    SameNonMem (t₁.storeMem m₁) (t₂.storeMem m₂) :=
+  congrArg CpuState.clearExclMon h
+
+private theorem snm_clearExclMon {t₁ t₂ : State} (h : SameNonMem t₁ t₂) :
+    SameNonMem t₁.clearExclMon t₂.clearExclMon :=
+  congrArg CpuState.clearExclMon h
 
 private theorem snm_refl {t : State} : SameNonMem t t := rfl
 
@@ -1771,6 +1832,14 @@ private theorem execInstPure_otherPure_snm (inst : Instr) (s : State) (m₂ : Me
   cases inst with
   | fmovGprVec sf ftype rmode opcode rn rd =>
     exact fmovGprVec_snm sf ftype rmode opcode rn rd s m₂
+  | simdElem op =>
+    dsimp only [execInstPure]
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu]
+    split
+    · exact snm_setStatus (snm_setMem_r snm_refl) rfl
+    · exact snm_ite rfl (snm_setStatus (snm_setMem_r snm_refl) rfl)
+        (snm_applySimdSatResult (snm_setMem_r snm_refl) rfl rfl)
   | _ =>
     first
     | (dsimp only [isMemInstr] at hpure; exact Bool.noConfusion hpure)
@@ -1840,20 +1909,21 @@ private theorem execInstPure_store_snm (inst : Instr) (s : State) (m₂ : Memory
     refine snm_ite rfl rfl (snm_ite rfl (snm_setStatus (snm_setMem_r snm_refl) rfl)
       (snm_ite rfl (snm_setStatus (snm_setMem_r snm_refl) rfl)
         (snm_advancePC (snm_writeReg64
-          (snm_setMem_l (snm_setMem_r (snm_setMem_r snm_refl))) rfl))))
+          (snm_storeMem (snm_setMem_r snm_refl)) rfl))))
   | dcCvau rt =>
     dsimp only [execInstPure, SameNonMem]
-    simp only [readReg64_setMem, untagDataAddr_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
+    simp only [readReg64_setMem, untagDataAddr_setMem, cacheLine_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
     split <;> rfl
   | icIvau rt =>
     dsimp only [execInstPure, SameNonMem]
-    simp only [readReg64_setMem, untagDataAddr_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
+    simp only [readReg64_setMem, untagDataAddr_setMem, cacheLine_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
     split <;> rfl
   | str _ _ _ | stp _ _ _ _ | stnp _ _ _ _ _ | dcZva _ | stxr _ _ _ _ _ | stxp _ _ _ _ _ _
   | strSimd _ _ _ | stpSimd _ _ _ _ | stnpSimd _ _ _ _ _ =>
     dsimp only [execInstPure, execStr, execStp]
     simp only [checkAddrSPAligned_setMem, checkRegSPAligned_setMem, evalAddrMode_setMem,
-      readReg64_setMem, readVReg128_setMem, exclWillFail_setMem, untagDataAddr_setMem, setMem_mem,
+      readReg64_setMem, readVReg128_setMem, exclWillFail_setMem, exclMon_setMem,
+      zvaGranule_setMem, untagDataAddr_setMem, setMem_mem,
       canWrite_eq_of_samePerms hperm]
     repeat (first
       | with_reducible exact snm_refl
@@ -1862,6 +1932,8 @@ private theorem execInstPure_store_snm (inst : Instr) (s : State) (m₂ : Memory
       | with_reducible refine snm_advancePC ?_
       | with_reducible refine snm_setStatus ?_ ?_
       | with_reducible refine snm_stepExclOracle ?_
+      | with_reducible refine snm_clearExclMon ?_
+      | with_reducible refine snm_storeMem ?_
       | with_reducible refine snm_writeReg ?_ ?_
       | with_reducible refine snm_writeReg64 ?_ ?_
       | with_reducible refine snm_setMem_l ?_
@@ -2275,6 +2347,17 @@ private theorem sve_read_footprint (op : SveInstr) (s s' : State) (m₂ : Memory
   have hsve_eq : (s.setMem m₂).sve = s.sve := rfl
   have hfpcr_eq : (s.setMem m₂).fpcr = s.fpcr := rfl
   have huntag_eq : ∀ a, (s.setMem m₂).untagDataAddr a = s.untagDataAddr a := fun _ => rfl
+  have hcpu_eq : (s.setMem m₂).cpu = s.cpu := rfl
+  unfold execSveInst
+  simp only [hcpu_eq]
+  cases hsve : s.cpu.sve
+  · exact snm_setStatus (snm_setMem_r snm_refl) rfl
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases hsve2 : (op.isSve2 && !s.cpu.sve2); rotate_left
+  · simp only [↓reduceIte]; exact snm_setStatus (snm_setMem_r snm_refl) rfl
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [instEffectsBase] at hag
+  simp only [hsve, hsve2, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at hag
   have hmc : match Sve.execMemOrCtrl? op s, Sve.execMemOrCtrl? op (s.setMem m₂) with
       | none, none => True
       | some a, some b => SameNonMem a b
@@ -2301,7 +2384,7 @@ private theorem sve_read_footprint (op : SveInstr) (s s' : State) (m₂ : Memory
         by_cases hcw : (!s.mem.canWrite (s.untagDataAddr (s.readReg64 (Reg.fromSPBits rn) +
             imm9.signExtend 64 * BitVec.ofNat 64 s.sve.vlBytes)) s.sve.vlBytes) = true
         · simp only [hcw, ↓reduceIte]; rfl
-        · simp only [hcw]; exact snm_advancePC (snm_setMem_l (snm_setMem_r snm_refl))
+        · simp only [hcw]; exact snm_advancePC (snm_storeMem (snm_setMem_r snm_refl))
     | ldrP pt rn imm9 =>
       dsimp only [instEffectsBase] at hag
       have ha := agreeOn_of_mem hag (List.Mem.head _)
@@ -2323,7 +2406,7 @@ private theorem sve_read_footprint (op : SveInstr) (s s' : State) (m₂ : Memory
         by_cases hcw : (!s.mem.canWrite (s.untagDataAddr (s.readReg64 (Reg.fromSPBits rn) +
             imm9.signExtend 64 * BitVec.ofNat 64 s.sve.plBytes)) s.sve.plBytes) = true
         · simp only [hcw, ↓reduceIte]; rfl
-        · simp only [hcw]; exact snm_advancePC (snm_setMem_l (snm_setMem_r snm_refl))
+        · simp only [hcw]; exact snm_advancePC (snm_storeMem (snm_setMem_r snm_refl))
     | ld1Imm kind es msz signed pg rn zt imm4 =>
       dsimp only [instEffectsBase] at hag
       dsimp only [Sve.execMemOrCtrl?]
@@ -2616,7 +2699,6 @@ private theorem sve_read_footprint (op : SveInstr) (s s' : State) (m₂ : Memory
     cases op <;> dsimp only [Sve.execFp?] <;>
       (try simp only [hfpcr_eq]) <;>
       repeat (first | rfl | split)
-  unfold execSveInst
   cases h1 : Sve.execMemOrCtrl? op s with
   | some a₁ =>
     cases h2 : Sve.execMemOrCtrl? op (s.setMem m₂) with
@@ -2682,18 +2764,32 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
     cases isLoad
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       exact snm_ite rfl (snm_setStatus (snm_setMem_r snm_refl) rfl)
-        (snm_advancePC (snm_setMem_l (snm_setMem_r (snm_setMem_r snm_refl))))
+        (snm_advancePC (snm_storeMem (snm_setMem_r snm_refl)))
     · cases hcr : s.mem.canRead (s.untagDataAddr (s.readReg64 rn)) sz.bytes
       · simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
         exact snm_setStatus (snm_setMem_r snm_refl) rfl
       simp only [hsp, hal, hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
       rw [readSized_eq sz false (agreeOn_of_mem hag (List.Mem.head _))]
       exact snm_advancePC (snm_writeReg (snm_setMem_r snm_refl) rfl)
-  | ldxr sz acq rn rt | ldapr sz rn rt =>
+  | ldxr sz acq rn rt =>
     dsimp only [instEffectsBase] at hag
     dsimp only [execInstPure]
     simp only [checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
       canRead_eq_of_samePerms hperm]
+    cases hsp : checkRegSPAligned s rn; · snm_close
+    cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn)); · snm_close
+    cases hcr : s.mem.canRead (s.untagDataAddr (s.readReg64 rn)) sz.bytes; · snm_close
+    simp only [hsp, hal, hcr, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hag ⊢
+    rw [readSized_eq sz false (agreeOn_of_mem hag (List.Mem.head _))]
+    snm_close
+  | ldapr sz rn rt =>
+    dsimp only [instEffectsBase] at hag
+    dsimp only [execInstPure]
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu, checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
+      canRead_eq_of_samePerms hperm]
+    cases hl : s.cpu.lrcpc; · snm_close
+    simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
     cases hsp : checkRegSPAligned s rn; · snm_close
     cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn)); · snm_close
     cases hcr : s.mem.canRead (s.untagDataAddr (s.readReg64 rn)) sz.bytes; · snm_close
@@ -2721,8 +2817,11 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
   | cas sz acq rel rs rn rt =>
     dsimp only [instEffectsBase] at hag
     dsimp only [execInstPure]
-    simp only [checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu, checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
       canRead_eq_of_samePerms hperm, canWrite_eq_of_samePerms hperm]
+    cases hl : s.cpu.lse; · snm_close
+    simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
     cases hsp : checkRegSPAligned s rn; · snm_close
     cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn)); · snm_close
     cases hcrw : (s.mem.canRead (s.untagDataAddr (s.readReg64 rn)) sz.bytes && s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) sz.bytes)
@@ -2733,13 +2832,16 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
         cases sz <;> (dsimp only [MemWidth.bytes]; split <;> exact List.Mem.head _)
       rw [readSized_eq sz false ha]
       exact snm_advancePC (snm_writeReg (snm_ite rfl
-        (snm_setMem_l (snm_setMem_r (snm_setMem_r snm_refl)))
-        (snm_setMem_r snm_refl)) rfl)
+        (snm_storeMem (snm_setMem_r snm_refl))
+        (snm_clearExclMon (snm_setMem_r snm_refl))) rfl)
   | casp sz acq rel rs rs2 rn rt rt2 =>
     dsimp only [instEffectsBase] at hag
     dsimp only [execInstPure]
-    simp only [checkRegSPAligned_setMem, readReg64_setMem, readReg_setMem, untagDataAddr_setMem,
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu, checkRegSPAligned_setMem, readReg64_setMem, readReg_setMem, untagDataAddr_setMem,
       setMem_mem, canRead_eq_of_samePerms hperm, canWrite_eq_of_samePerms hperm]
+    cases hl : s.cpu.lse; · snm_close
+    simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
     cases hsp : checkRegSPAligned s rn; · snm_close
     cases hal : (s.untagDataAddr (s.readReg64 rn) &&& (BitVec.ofNat 64 sz.bytes + BitVec.ofNat 64 sz.bytes - 1#64)) == 0#64
     · have hne : ((s.untagDataAddr (s.readReg64 rn) &&& (BitVec.ofNat 64 sz.bytes + BitVec.ofNat 64 sz.bytes - 1#64)) != 0#64) = true := by
@@ -2760,13 +2862,16 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
           cases sz <;> (dsimp only [MemWidth.bytes]; split <;> exact List.Mem.tail _ (List.Mem.head _))
         rw [readSized_eq sz false h1, readSized_eq sz false h2]
         exact snm_advancePC (snm_writeReg (snm_writeReg (snm_ite rfl
-          (snm_setMem_l (snm_setMem_r (snm_setMem_r snm_refl)))
-          (snm_setMem_r snm_refl)) rfl) rfl)
+          (snm_storeMem (snm_setMem_r snm_refl))
+          (snm_clearExclMon (snm_setMem_r snm_refl))) rfl) rfl)
   | atomicRmw op sz acq rel rs rn rt =>
     dsimp only [instEffectsBase] at hag
     dsimp only [execInstPure]
-    simp only [checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu, checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
       canRead_eq_of_samePerms hperm, canWrite_eq_of_samePerms hperm]
+    cases hl : s.cpu.lse; · snm_close
+    simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
     cases hsp : checkRegSPAligned s rn
     · simp only [Bool.not_false, ↓reduceIte]; exact snm_setStatus (snm_setMem_r snm_refl) rfl
     cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn))
@@ -2777,12 +2882,15 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
       exact snm_setStatus (snm_setMem_r snm_refl) rfl
     · simp only [hsp, hal, hcrw, Bool.not_true, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hag ⊢
       rw [readSized_eq sz false (agreeOn_of_mem hag (List.Mem.head _))]
-      exact snm_advancePC (snm_writeReg (snm_setMem_l (snm_setMem_r (snm_setMem_r snm_refl))) rfl)
+      exact snm_advancePC (snm_writeReg (snm_storeMem (snm_setMem_r snm_refl)) rfl)
   | ldapurStlur sz opc rn rt offset =>
     dsimp only [instEffectsBase] at hag
     dsimp only [execInstPure]
-    simp only [checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
+    have hcpu : (s.setMem m₂).cpu = s.cpu := rfl
+    simp only [hcpu, checkRegSPAligned_setMem, readReg64_setMem, untagDataAddr_setMem, setMem_mem,
       canRead_eq_of_samePerms hperm, canWrite_eq_of_samePerms hperm]
+    cases hl : s.cpu.lrcpc2Enabled; · snm_close
+    simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hag ⊢
     cases hsp : checkRegSPAligned s rn; · snm_close
     cases hal : sz.isAligned (s.untagDataAddr (s.readReg64 rn + offset)); · snm_close
     cases hopc : opc == 0#2
@@ -2932,11 +3040,11 @@ theorem execInstPure_read_footprint (inst : Instr) (s s' : State) (m₂ : Memory
     snm_close
   | dcCvau rt =>
     dsimp only [execInstPure, SameNonMem]
-    simp only [readReg64_setMem, untagDataAddr_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
+    simp only [readReg64_setMem, untagDataAddr_setMem, cacheLine_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
     split <;> rfl
   | icIvau rt =>
     dsimp only [execInstPure, SameNonMem]
-    simp only [readReg64_setMem, untagDataAddr_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
+    simp only [readReg64_setMem, untagDataAddr_setMem, cacheLine_setMem, setMem_mem, canRead_eq_of_samePerms hperm]
     split <;> rfl
   | str _ _ _ | stp _ _ _ _ | stnp _ _ _ _ _ | dcZva _ | stxr _ _ _ _ _ | stxp _ _ _ _ _ _
   | strSimd _ _ _ | stpSimd _ _ _ _ | stnpSimd _ _ _ _ _ | st1SinglePost _ _ _ _ _ _ _ =>

@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Cli.ParseProstBytes1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Archived-Session `receiverChains` Steps (`Cli.HandshakeDecryptPrekeyPrev2d`)
@@ -47,6 +48,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2d
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open ProofLib.V4 (AllocaId Val wpOps)
 open ProofLib.Arm64.V5 (aapcs64GprVals)
@@ -556,7 +558,7 @@ theorem ss_step_one_rchain_b323 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ipm goal apply by ss_copy_rchain_b322 hab retPost tailPost a cap prevBuf bufPtr ch chs
       c0 c1 c2 c3 c4 c5 c6 H pa1 sa1 v8_2 v9_2 hlt_cap hc63 h104c63 hbp_ne hbp_al hbp_bd
       hc0 hc1 hc2 hc3 hc4 hc5 hc6 hreconst
-    ipm goal split left []; · ipm goal exact hctx1
+    ipm goal split left [hctx1]; · ipm goal exact hctx1
     ipm goal split left [hvcap]; · ipm goal exact hvcap
     ipm goal split left [hvbuf]; · ipm goal exact hvbuf
     ipm goal split left [hvlen]; · ipm goal exact hvlen
@@ -616,7 +618,7 @@ theorem ss_step_one_rchain_b323 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ipm goal apply by ss_copy_rchain_b322 hab retPost tailPost a newCap prevBuf newBuf ch chs
         c0 c1 c2 c3 c4 c5 c6 H pa2 sa2 v8_3 v9_3 (by omega) hnc63 h104nc63 hnb_ne hnb_al hnb_bd
         hc0 hc1 hc2 hc3 hc4 hc5 hc6 hreconst
-      ipm goal split left []; · ipm goal exact hctx1
+      ipm goal split left [hctx1]; · ipm goal exact hctx1
       ipm goal split left [hcapG]; · ipm goal exact hcapG
       ipm goal split left [hbufG]; · ipm goal exact hbufG
       ipm goal split left [hvlen]; · ipm goal exact hvlen
@@ -686,7 +688,7 @@ theorem ss_step_one_rchain_b323 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ipm goal apply by ss_copy_rchain_b322 hab retPost tailPost a newCap prevBuf newBuf ch chs
         c0 c1 c2 c3 c4 c5 c6 H pa2 sa2 v8_3 v9_3 (by omega) hnc63 h104nc63 hnb_ne hnb_al hnb_bd
         hc0 hc1 hc2 hc3 hc4 hc5 hc6 hreconst
-      ipm goal split left []; · ipm goal exact hctx1
+      ipm goal split left [hctx1]; · ipm goal exact hctx1
       ipm goal split left [hcapG]; · ipm goal exact hcapG
       ipm goal split left [hbufG]; · ipm goal exact hbufG
       ipm goal split left [hvlen]; · ipm goal exact hvlen

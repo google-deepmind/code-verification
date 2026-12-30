@@ -62,17 +62,27 @@ theorem nd_not4 (X k : Nat) (hk : 2 ≤ k) (h : 2 ^ k ∣ X) : 4 ∣ X :=
 
 /-- `q = log10Pow5 me2` satisfies `q < me2` and `10^q ≤ 5^me2 < 10^(q+1)`. -/
 @[expose] def negQOk (me2 : Nat) : Bool :=
-  decide (me2 = 0) ||
-    (decide (log10Pow5 me2 < me2) && decide (10 ^ log10Pow5 me2 ≤ 5 ^ me2) &&
-      decide (5 ^ me2 < 10 ^ (log10Pow5 me2 + 1)))
+  Nat.beq me2 0 ||
+    (withNat (log10Pow5 me2) fun q =>
+     withNat (5 ^ me2) fun p5 =>
+     Nat.blt q me2 && Nat.ble (10 ^ q) p5 && Nat.blt p5 (10 ^ (q + 1)))
 
-set_option maxRecDepth 100000 in
-theorem negQOk_all : allBelow negQOk 152 = true := by decide +kernel
+private theorem negQOk_c1 : checkRange negQOk 0 38 = true := by decide +kernel
+private theorem negQOk_c2 : checkRange negQOk 38 38 = true := by decide +kernel
+private theorem negQOk_c3 : checkRange negQOk 76 38 = true := by decide +kernel
+private theorem negQOk_c4 : checkRange negQOk 114 38 = true := by decide +kernel
+
+theorem negQOk_all : allBelow negQOk 152 = true :=
+  allBelow_of_checkRange <|
+    checkRange_add negQOk 0 76 76
+      (checkRange_add negQOk 0 38 38 negQOk_c1 negQOk_c2)
+      (checkRange_add negQOk 76 38 38 negQOk_c3 negQOk_c4)
 
 theorem neg_q (me2 : Nat) (h1 : 1 ≤ me2) (h2 : me2 < 152) :
     log10Pow5 me2 < me2 ∧ 10 ^ log10Pow5 me2 ≤ 5 ^ me2 ∧ 5 ^ me2 < 10 ^ (log10Pow5 me2 + 1) := by
   have h := allBelow_spec negQOk_all h2
-  simp only [negQOk, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [negQOk, withNat_eq, Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq,
+    Nat.ble_eq] at h
   rcases h with h | ⟨⟨a, b⟩, c⟩
   · omega
   · exact ⟨a, b, c⟩

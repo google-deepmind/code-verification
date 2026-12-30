@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeClone0
 import LibsignalBinary.Proofs.Cli.StoresDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `message_decrypt_prekey` Stage B Part 2a1: SPE Helpers & `b560..b564` Tail (`Cli.HandshakeDecryptPrekey3a1`)
@@ -40,6 +41,7 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

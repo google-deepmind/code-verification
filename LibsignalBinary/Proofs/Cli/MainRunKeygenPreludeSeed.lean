@@ -19,6 +19,8 @@ import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Cli.AutoCliEngine
 import LibsignalBinary.Proofs.Cli.ExtDepsPlacement
 import LibsignalBinary.Proofs.Cli.MainRun1b
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` `Call::Keygen` Prelude Stage 5 — Last-Resort Kyber Seed Assembly (`Cli.MainRunKeygenPreludeSeed`)
@@ -38,6 +40,8 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunKeygenPreludeSeed
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

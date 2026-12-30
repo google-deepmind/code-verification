@@ -159,7 +159,6 @@ abbrev formatterPadIntegralSym : String :=
       post := fun _ rets =>
         ⌜rets = [.int .w64 retVal]⌝ ∗ X86.ptsToU64 valPtr .full v ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `<u64 as core::fmt::Display>::fmt`. -/
 theorem displayU64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -387,7 +386,6 @@ theorem displayU64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       post := fun _ rets =>
         ⌜rets = [.int .w64 0#64]⌝ ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `Adapter<StdoutLock>::write_str` (`Ok` path). -/
 theorem adapterStdoutLockWriteStr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -506,7 +504,6 @@ theorem adapterStdoutLockWriteStr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (
       exact X86.pure_sepConj_intro_left (by decide) X86.Entails.rfl
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `Adapter<Stderr>::write_str` (`Ok` path). -/
 theorem adapterStderrWriteStr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -663,7 +660,6 @@ theorem adapterStderrWriteStr_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitV
         X86.ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
         X86.ptsToU64 (vecPtr + 0x10#64) .full (len + strLen) ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `Adapter<Vec<u8>>::write_str` on the fast path
     (sufficient spare capacity, covering both `strLen = 0` and `strLen ≠ 0`). -/
 theorem adapterVecWriteStrFast_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
@@ -866,7 +862,6 @@ theorem adapterVecWriteStrFast_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (Bit
         X86.ptsToU64 (selfPtr + 0x10#64) .full lenOut ∗
         X86.ptsTo (selfPtr + 0x18#64) .full [if dataLen.toNat < cap.toNat then panicked else 0#8] ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `BufWriter<StdoutRaw>::write_all_cold` (`Ok` path,
     covering both flush/no-flush and buffer-append/direct-bypass branches). -/
 theorem bufWriterStdoutWriteAllCold_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}

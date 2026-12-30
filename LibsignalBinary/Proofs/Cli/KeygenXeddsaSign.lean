@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5KeygenXeddsaSignDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # XEdDSA Multipart Signing Proof & `keygen_crypto_holds` (`LibsignalBinary.Proofs.Cli.KeygenXeddsaSign`)
@@ -41,6 +42,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Cli.KeygenXeddsaSign
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes64 leBytes128 USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -1817,7 +1819,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     rw [hadd, show 127 - rem.length + 1 = k1 by omega] at hm
     rw [hm]; exact Entails.rfl
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_tail ?_
+    (by sep_cancel) hdem_tail ?_
   -- Split Z into take k1 and drop k1
   rw [ptsTo_split_n (ab 0 + 96#64) .full z k1 (by omega) (by omega)]
   have hsub1 : (128#64 : BitVec 64) - BitVec.ofNat 64 rem.length = BitVec.ofNat 64 k1 := by
@@ -1835,7 +1837,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       rw [hk1_tn]
       exact entails_pure_frame ⟨by simp [hz_len]; omega, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   intro _
   dsimp only [memcpyPost]
@@ -1851,7 +1853,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         (BitVec.ofNat 64 blockLen) 1#64 = false :=
     evalOvfPred_addU_false _ _ (by simp; omega)
   -- Call compress512(ab 0 + 512, ab 0 + 384, 1)
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 384#64) .full rem ∗
      ptsTo (ab 0 + 384#64 + BitVec.ofNat 64 rem.length) .full (z.take k1)) ∗ _) ?_
   rw [hblk_merge]
@@ -1865,7 +1867,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       dsimp only [compress512Pre, sha512StateAt]
       exact entails_pure_frame
         ⟨rfl, by simp [hz_len]; omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [compress512Post, sha512StateAt]
   have hfold1 : (CryptoVerification.E2E.chunks128 (rem ++ z.take k1)).foldl sha512CompressState st =
@@ -1891,7 +1893,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     exact Entails.rfl
   prog_steps_block
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_blk ?_
+    (by sep_cancel) hdem_blk ?_
   prog_steps_block
   have hsub2 : BitVec.ofNat 64 rem.length - 64#64 = BitVec.ofNat 64 k2 := by
     apply BitVec.eq_of_toNat_eq; simp [k2]; omega
@@ -1916,7 +1918,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       rw [hk2_tn]
       exact entails_pure_frame ⟨by simp [hz_len]; omega, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   intro _
   dsimp only [memcpyPost]
@@ -1945,7 +1947,7 @@ private theorem xeddsa_block6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   refine Entails.trans ?_ (hB7 (sha512CompressState st (rem ++ z.take k1)) (z.drop k1) (blockLen + 1) rfl rfl rfl)
   unfold Sha512HasherAt ptsToU8 ptsToU64
   rw [hrem'_len, hbl_hi, ← hbl_add]
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 96#64) .full (z.take k1) ∗
      ptsTo (ab 0 + 96#64 + BitVec.ofNat 64 k1) .full (z.drop k1)) ∗ _) ?_
   rw [hz_merge]
@@ -2073,7 +2075,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   refine entails_materialize_uninit
     (hE := ProofLib.Arm64.V5.instElimUninitArm64ProgWpOpsLoad _ _ _ _ _ _ _ _ _ _)
     (ab 0 + 0x180#64 + BitVec.ofNat 64 rem1.length) (127 - rem1.length)
-    (by sep_cancel; exact Entails.rfl) fun pad1 hpad1 => ?_
+    (by sep_cancel) fun pad1 hpad1 => ?_
   set buf1 := rem1 ++ pad1 ++ [BitVec.ofNat 8 rem1.length]
   have hbuf1_len : buf1.length = 128 := by simp [buf1, hpad1]; omega
   set bl1Bs := leBytes64 (BitVec.ofNat 64 bl1) ++ leBytes64 (BitVec.ofNat 64 (bl1 / 2 ^ 64))
@@ -2088,7 +2090,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     have h2 := (@ptsTo_append (ab 0 + 0x180#64) .full (rem1 ++ pad1) [BitVec.ofNat 8 rem1.length] (by simp [h127])).symm
     rw [h127] at h2
     rw [← sepConj_assoc, h1, h2]
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 0x180#64) .full rem1 ∗
      ptsTo (ab 0 + 0x180#64 + BitVec.ofNat 64 rem1.length) .full pad1 ∗
      ptsTo (ab 0 + 0x180#64 + 127#64) .full [BitVec.ofNat 8 rem1.length]) ∗
@@ -2162,7 +2164,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       uninit_of_13x16 (ab 0 + 0x180#64) _ _ _ _ _ _ _ _ _ _ _ _ _
         hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7 hs0 hs1 hs2 hs3 hbl1Bs_len
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_src1 ?_
+    (by sep_cancel) hdem_src1 ?_
   have hdst1_buf :
       (ptsTo (ab 0 + 896#64) .full (buf1.take 16) ∗
        ptsTo (ab 0 + 912#64) .full ((buf1.drop 16).take 16) ∗
@@ -2183,7 +2185,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       ptsTo (ab 0 + 0x380#64 + 128#64) .full (sha512StateBytes st1) := by
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       (ptsTo_split_16x4 (ab 0 + 0x380#64 + 128#64) .full hst1_len).symm
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 896#64) .full (buf1.take 16) ∗
      ptsTo (ab 0 + 912#64) .full ((buf1.drop 16).take 16) ∗
      ptsTo (ab 0 + 928#64) .full ((buf1.drop 32).take 16) ∗
@@ -2206,7 +2208,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (by bv_omega) hrem1_lt hbl1_lt hpad1
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, buf1, bl1Bs] using hp
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hpack1 ?_
+    (by sep_cancel) hpack1 ?_
   -- Call Scalar::from_hash(ab 0 + 0x250, ab 0 + 0x380)
   refine wpProgOps_call_ext_gpr0 (nArgs := 2)
     (preFn := fromHashPre pl (ab 0 + 0x250#64) (ab 0 + 0x380#64) rem1 st1 bl1)
@@ -2216,7 +2218,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     rfl rfl
     (by
       dsimp only [fromHashPre]
-      exact entails_pure_frame ⟨rfl, by bv_omega⟩ (by sep_cancel; exact Entails.rfl))
+      exact entails_pure_frame ⟨rfl, by bv_omega⟩ (by sep_cancel))
     ?_
   dsimp only [fromHashPost]
   rw [hr_eq]
@@ -2244,7 +2246,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       exact entails_pure_frame
         ⟨rfl, rfl, hr_len, lt_trans (leBytesToNat_xeddsaNonceR_lt sk msg tape) edOrderL_lt_two_pow_255,
          by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [mulBasePost]
   rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
@@ -2265,7 +2267,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (by
       dsimp only [compressPre]
       exact entails_pure_frame ⟨rfl, rfl, hptR, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [compressPost]
   change ((ptsTo (ab 0 + 0x270#64) .full capR ∗ ptsTo (ab 0 + 0x380#64) .full (ed51Bytes ptR)) ∗ _) ⊢ _
@@ -2415,7 +2417,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     -- Step B9 stores (overwriting 0x350/0x358 in-place) up to compress512; demote savedIV/capA/ptR
     prog_steps_block
     refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-      (by sep_cancel; exact Entails.rfl) hdem_b7_done ?_
+      (by sep_cancel) hdem_b7_done ?_
     -- Simplify msg[0..64] copies, merge 128B block at ab 0 + 0x290
     dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE, Val.as64, Val.as128]
     simp only [List.drop_zero,
@@ -2441,13 +2443,13 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         (by simp [hcapR_len, hcapA_len, hm64_len])).symm
       rw [show (capR ++ xeddsaCapA sk).length = 64 by simp [hcapR_len, hcapA_len]] at h
       simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using h
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+    refine Entails.trans (by sep_cancel : _ ⊢
       (ptsTo (ab 0 + 720#64) .full ((msg.take 64).take 16) ∗
        ptsTo (ab 0 + 736#64) .full (((msg.take 64).drop 16).take 16) ∗
        ptsTo (ab 0 + 752#64) .full (((msg.take 64).drop 32).take 16) ∗
        ptsTo (ab 0 + 768#64) .full ((msg.take 64).drop 48)) ∗ _) ?_
     rw [hm64_copy_merge]
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+    refine Entails.trans (by sep_cancel : _ ⊢
       (ptsTo (ab 0 + 0x290#64) .full (capR ++ xeddsaCapA sk) ∗
        ptsTo (ab 0 + 0x2d0#64) .full (msg.take 64)) ∗ _) ?_
     rw [hblk2_merge]
@@ -2464,7 +2466,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (by
         dsimp only [compress512Pre, sha512StateAt]
         exact entails_pure_frame ⟨rfl, by simp [hcapR_len, hcapA_len, hm64_len]⟩
-          (by sep_cancel; exact Entails.rfl))
+          (by sep_cancel))
       ?_
     dsimp only [compress512Post, sha512StateAt]
     set st2_1 := sha512CompressState sha512IV (capR ++ xeddsaCapA sk ++ msg.take 64)
@@ -2492,7 +2494,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       rw [u1]; exact Entails.rfl
     prog_steps_block
     refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-      (by sep_cancel; exact Entails.rfl) hdem_blk2 ?_
+      (by sep_cancel) hdem_blk2 ?_
     prog_steps_block
     -- Now at cbz nblk: B11 (nblk = 0) vs B10 (nblk > 0) -> B11 -> B12
     set nb := (msg.length - 64) / 128
@@ -2573,7 +2575,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
           rw [htl_tn]
           exact entails_pure_frame ⟨by simp [tailLen, nb]; omega, by bv_omega, by bv_omega⟩
-            (by sep_cancel; exact Entails.rfl))
+            (by sep_cancel))
         ?_
       intro _
       dsimp only [memcpyPost]
@@ -2612,7 +2614,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         (by rw [hrem2_eq, hbl2_cur, ← hbl2_eq]))
       unfold Sha512HasherAt ptsToU8 ptsToU64
       rw [hrem2_len, hbl2_hi]
-      refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+      refine Entails.trans (by sep_cancel : _ ⊢
         (ptsTo x2 dqMsg ((msg.take 64).take 16) ∗
          ptsTo (x2 + 16#64) dqMsg (((msg.take 64).drop 16).take 16) ∗
          ptsTo (x2 + 32#64) dqMsg (((msg.take 64).drop 32).take 16) ∗
@@ -2648,7 +2650,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         rfl rfl
         (by
           dsimp only [compress512Pre, sha512StateAt]
-          exact entails_pure_frame ⟨rfl, by simp [nb]; omega⟩ (by sep_cancel; exact Entails.rfl))
+          exact entails_pure_frame ⟨rfl, by simp [nb]; omega⟩ (by sep_cancel))
         ?_
       dsimp only [compress512Post, sha512StateAt]
       dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpTerm, ProofLib.V4.envGetList]
@@ -2674,7 +2676,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     prog_enter
     prog_steps_block
     refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-      (by sep_cancel; exact Entails.rfl) hdem_b7_done ?_
+      (by sep_cancel) hdem_b7_done ?_
     have hu64_b8 : ptsToUninit (ab 0 + 0x2d0#64) 64 =
         (ptsToUninit (ab 0 + 0x2d0#64) msg.length ∗
          ptsToUninit (ab 0 + 0x2d0#64 + BitVec.ofNat 64 msg.length) (63 - msg.length) ∗
@@ -2696,7 +2698,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         have hlen_m : (BitVec.ofNat 64 msg.length).toNat = msg.length := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         rw [hlen_m]
-        exact entails_pure_frame ⟨rfl, by bv_omega, hmsg_bnd⟩ (by sep_cancel; exact Entails.rfl))
+        exact entails_pure_frame ⟨rfl, by bv_omega, hmsg_bnd⟩ (by sep_cancel))
       ?_
     intro _
     dsimp only [memcpyPost]
@@ -2722,7 +2724,7 @@ private theorem xeddsa_block7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       hdiv0.symm (by simp [chunks128_zero]) (by simp))
     unfold Sha512HasherAt ptsToU8 ptsToU64
     rw [hrem2_len]
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+    refine Entails.trans (by sep_cancel : _ ⊢
       (ptsTo (ab 0 + 0x290#64) .full (capR ++ xeddsaCapA sk) ∗
        ptsTo (ab 0 + 0x2d0#64) .full msg) ∗ _) ?_
     rw [hrem2_merge]
@@ -2981,14 +2983,14 @@ private theorem xeddsa_block13_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rw [show (15 + 1 : Nat) = 16 from rfl] at h4
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at h2 h3 h4
     rw [h1, h2, h3, h4]
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 1200#64) .full (s.take 15) ∗
      ptsTo (ab 0 + 1215#64) .full ((s.drop 15).take 16)) ∗ _) ?_
   rw [hs31_merge, hs31_split16, hx0_split, hbuf_split]
   prog_enter
   prog_steps_block
   -- Re-split ab 0 + 1200..1231 at 15 for ldur q0, [x22, #0x6f] (ab 0 + 1215)
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 1200#64) .full (s.take 16) ∗
      ptsTo (ab 0 + 1216#64) .full ((s.take 31).drop 16)) ∗ _) ?_
   rw [← hs31_split16, ← hs31_merge]
@@ -3007,7 +3009,7 @@ private theorem xeddsa_block13_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rw [hs0_len, List.take_take, show min 15 16 = 15 from rfl] at h1
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceSub] using h1
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_buf47 ?_
+    (by sep_cancel) hdem_buf47 ?_
   prog_steps_block
   dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE, Val.asInt, Val.as64, Val.as128]
   simp only [List.take_of_length_le (by omega : ((s.drop 15).take 16).length ≤ 16)]
@@ -3021,7 +3023,7 @@ private theorem xeddsa_block13_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rfl rfl
     (by
       dsimp only [drop32Pre]
-      exact entails_pure_frame ⟨rfl, hcl_len, by bv_omega⟩ (by sep_cancel; exact Entails.rfl))
+      exact entails_pure_frame ⟨rfl, hcl_len, by bv_omega⟩ (by sep_cancel))
     ?_
   intro _
   dsimp only [drop32Post]
@@ -3160,7 +3162,7 @@ private theorem xeddsa_block13_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (ptsToUninit (ab 0 + 0x380#64) 32 ∗ ptsToUninit (ab 0 + 0x3a0#64) 176) ∗ _) ?_
     rw [hu380, ← ptsToUninit_1232_b13_merge (ab 0)]
     sep_perm
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 0x60#64) .full (coinsDraw tape 64).1 ∗
      (ptsTo (ab 0 + 160#64) .full (a.take 16) ∗ ptsTo (ab 0 + 176#64) .full (a.drop 16)) ∗
      ptsTo (ab 0 + 0xc0#64) .full (ed51Bytes ptA) ∗
@@ -3200,7 +3202,7 @@ private theorem xeddsa_block13_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rw [hsig_len, show (x0 + 8#64) + 8#64 = x0 + 16#64 by bv_omega]
     simp only [OfNat.ofNat_ne_zero, ↓reduceIte]
     exact pure_sepConj_intro_left ⟨by bv_omega, by decide, hbuf_ne, hbuf_bnd⟩ Entails.rfl
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (x0 + 8#64) .full (leBytes64 bufPtr) ∗
      ptsTo (x0 + 16#64) .full (leBytes64 64#64) ∗
      ptsTo bufPtr .full (realXeddsaSignVec sk.bytes msg ⟨(coinsDraw tape 64).1, coinsDraw_fst_length tape 64⟩).toList ∗
@@ -3336,7 +3338,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine entails_materialize_uninit
     (hE := ProofLib.Arm64.V5.instElimUninitArm64ProgWpOpsLoad _ _ _ _ _ _ _ _ _ _)
     (ab 0 + 0x290#64 + BitVec.ofNat 64 rem2.length) (127 - rem2.length)
-    (by sep_cancel; exact Entails.rfl) fun pad2 hpad2 => ?_
+    (by sep_cancel) fun pad2 hpad2 => ?_
   set buf2 := rem2 ++ pad2 ++ [BitVec.ofNat 8 rem2.length]
   have hbuf2_len : buf2.length = 128 := by simp [buf2, hpad2]; omega
   set bl2Bs := leBytes64 (BitVec.ofNat 64 bl2) ++ leBytes64 (BitVec.ofNat 64 (bl2 / 2 ^ 64))
@@ -3356,7 +3358,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ptsTo (ab 0 + 0x350#64) .full bl2Bs := by
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       ptsTo_u64_pair_to_16 (ab 0 + 0x350#64) (BitVec.ofNat 64 bl2) (BitVec.ofNat 64 (bl2 / 2 ^ 64))
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 0x290#64) .full rem2 ∗
      ptsTo (ab 0 + 0x290#64 + BitVec.ofNat 64 rem2.length) .full pad2 ∗
      ptsTo (ab 0 + 0x290#64 + 127#64) .full [BitVec.ofNat 8 rem2.length]) ∗
@@ -3421,7 +3423,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       uninit_of_13x16 (ab 0 + 0x290#64) _ _ _ _ _ _ _ _ _ _ _ _ _
         hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7 hs0 hs1 hs2 hs3 hbl2Bs_len
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_src2 ?_
+    (by sep_cancel) hdem_src2 ?_
   have hdst2_buf :
       (ptsTo (ab 0 + 896#64) .full (buf2.take 16) ∗
        ptsTo (ab 0 + 912#64) .full ((buf2.drop 16).take 16) ∗
@@ -3442,7 +3444,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ptsTo (ab 0 + 0x380#64 + 128#64) .full (sha512StateBytes st2) := by
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       (ptsTo_split_16x4 (ab 0 + 0x380#64 + 128#64) .full hst2_len).symm
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 896#64) .full (buf2.take 16) ∗
      ptsTo (ab 0 + 912#64) .full ((buf2.drop 16).take 16) ∗
      ptsTo (ab 0 + 928#64) .full ((buf2.drop 32).take 16) ∗
@@ -3465,7 +3467,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (by bv_omega) hrem2_lt hbl2_lt hpad2
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, buf2, bl2Bs] using hp
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsProgCall _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hpack2 ?_
+    (by sep_cancel) hpack2 ?_
   -- Call Scalar::from_hash(ab 0 + 0x360, ab 0 + 0x380) -> h
   refine wpProgOps_call_ext_gpr0 (nArgs := 2)
     (preFn := fromHashPre pl (ab 0 + 0x360#64) (ab 0 + 0x380#64) rem2 st2 bl2)
@@ -3475,7 +3477,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rfl rfl
     (by
       dsimp only [fromHashPre]
-      exact entails_pure_frame ⟨rfl, by bv_omega⟩ (by sep_cancel; exact Entails.rfl))
+      exact entails_pure_frame ⟨rfl, by bv_omega⟩ (by sep_cancel))
     ?_
   dsimp only [fromHashPost]
   rw [hh_eq]
@@ -3539,7 +3541,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ptsTo (ab 0 + 0x380#64) .full a := by
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       (ptsTo_split_16x2 (ab 0 + 0x380#64) .full ha_len).symm
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 896#64) .full (a.take 16) ∗ ptsTo (ab 0 + 912#64) .full (a.drop 16)) ∗ _) ?_
   rw [ha_copy_merge]
   refine wpProgOps_call_ext_sret (nArgs := 2)
@@ -3553,7 +3555,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       exact entails_pure_frame
         ⟨rfl, rfl, hh_len, ha_len, natToLeBytes_mod_edOrderL_lt _, leBytesToNat_xeddsaScalarA_lt sk,
          by bv_omega, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [scalarMulPost]
   change ((ptsTo (ab 0 + 0x360#64) .full h ∗ ptsTo (ab 0 + 0x380#64) .full a ∗
@@ -3575,7 +3577,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ptsTo (ab 0 + 0x380#64) .full r := by
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       (ptsTo_split_16x2 (ab 0 + 0x380#64) .full hr_len).symm
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 896#64) .full (r.take 16) ∗ ptsTo (ab 0 + 912#64) .full (r.drop 16)) ∗ _) ?_
   rw [hr_copy_merge]
   refine wpProgOps_call_ext_sret (nArgs := 2)
@@ -3589,7 +3591,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       exact entails_pure_frame
         ⟨rfl, rfl, hha_len, hr_len, natToLeBytes_mod_edOrderL_lt _, leBytesToNat_xeddsaNonceR_lt sk msg tape,
          by bv_omega, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [scalarAddPost]
   change ((ptsTo (ab 0 + 0x470#64) .full ha ∗ ptsTo (ab 0 + 0x380#64) .full r ∗
@@ -3627,7 +3629,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsTo_split_n (ab 0 + 0x450#64 + 15#64) .full (s.drop 15) 16 (by simp [hs_len]) (by simp [hs_len]),
         List.drop_drop, show (15 + 16 : Nat) = 31 from rfl, list_drop31_eq_singleton hs_len]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 1104#64) .full (s.take 16) ∗
      ptsTo (ab 0 + 1120#64) .full ((s.drop 16).take 15) ∗
      ptsTo (ab 0 + 1135#64) .full [s.getD 31 0#8]) ∗ _) ?_
@@ -3641,7 +3643,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     rw [hs0_len, List.take_take, show min 15 16 = 15 from rfl] at h1
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceSub] using h1
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_1215 ?_
+    (by sep_cancel) hdem_1215 ?_
   prog_steps_block
   dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE, Val.as128]
   simp only [List.drop_zero,
@@ -3667,7 +3669,7 @@ private theorem xeddsa_block12_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       dsimp only [rustAllocPre]
       exact entails_pure_frame
         ⟨rfl, by decide, by decide, by decide, by decide, Nat.le_add_left _ _, Nat.le_add_left _ _⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   intro bufPtr
   dsimp only [rustAllocPost]
@@ -3792,13 +3794,13 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     rw [show (xeddsaPrefixBytes ++ clampScalarBytes sk.bytes.toList).length = 64 by
       simp [xeddsaPrefixBytes_length, hcl_len]] at h
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using h
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 448#64) .full ((msg.take 64).take 16) ∗
      ptsTo (ab 0 + 464#64) .full (((msg.take 64).drop 16).take 16) ∗
      ptsTo (ab 0 + 480#64) .full (((msg.take 64).drop 32).take 16) ∗
      ptsTo (ab 0 + 496#64) .full ((msg.take 64).drop 48)) ∗ _) ?_
   rw [hm64_copy_merge]
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     (ptsTo (ab 0 + 384#64) .full (xeddsaPrefixBytes ++ clampScalarBytes sk.bytes.toList) ∗
      ptsTo (ab 0 + 448#64) .full (msg.take 64)) ∗ _) ?_
   rw [hblk1_merge]
@@ -3815,7 +3817,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (by
       dsimp only [compress512Pre, sha512StateAt]
       exact entails_pure_frame ⟨rfl, by simp [xeddsaPrefixBytes_length, hcl_len, hm64_len]⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [compress512Post, sha512StateAt]
   set st1_1 := sha512CompressState sha512IV
@@ -3845,7 +3847,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     rw [u1]; exact Entails.rfl
   prog_steps_block
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem_blk1 ?_
+    (by sep_cancel) hdem_blk1 ?_
   prog_steps_block
   set nb := (msg.length - 64) / 128
   set tailLen := (msg.length - 64) % 128
@@ -3919,7 +3921,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         rw [htl_tn]
         exact entails_pure_frame ⟨by simp [tailLen, nb]; omega, by bv_omega, by bv_omega⟩
-          (by sep_cancel; exact Entails.rfl))
+          (by sep_cancel))
       ?_
     intro _
     dsimp only [memcpyPost]
@@ -3945,7 +3947,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
           simp only [sepConj_assoc]
         _ = ptsTo x2 dqMsg (msg.take 64) ∗ ptsTo (x2 + 64#64) dqMsg (msg.drop 64) := by rw [h1, h2]
         _ = ptsTo x2 dqMsg msg := h3
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+    refine Entails.trans (by sep_cancel : _ ⊢
       (ptsTo x2 dqMsg ((msg.take 64).take 16) ∗
        ptsTo (x2 + 16#64) dqMsg (((msg.take 64).drop 16).take 16) ∗
        ptsTo (x2 + 32#64) dqMsg (((msg.take 64).drop 32).take 16) ∗
@@ -4075,7 +4077,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       have haddr_tail : ab 0 + 384#64 + BitVec.ofNat 64 (64 + tailLen) =
           ab 0 + 384#64 + BitVec.ofNat 64 tailLen + 64#64 := by bv_omega
       rw [haddr_tail, show 127 - (64 + tailLen) = 63 - tailLen by omega]
-      refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+      refine Entails.trans (by sep_cancel : _ ⊢
         (ptsTo (ab 0 + 96#64) .full (z.take 16) ∗
          ptsTo (ab 0 + 112#64) .full ((z.drop 16).take 16) ∗
          ptsTo (ab 0 + 128#64) .full ((z.drop 32).take 16) ∗
@@ -4085,7 +4087,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
          ptsTo (ab 0 + 384#64 + BitVec.ofNat 64 tailLen + 32#64) .full ((z.drop 32).take 16) ∗
          ptsTo (ab 0 + 384#64 + BitVec.ofNat 64 tailLen + 48#64) .full (z.drop 48)) ∗ _) ?_
       rw [← hz_split, hz_copy_merge]
-      refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+      refine Entails.trans (by sep_cancel : _ ⊢
         (ptsTo (ab 0 + 384#64) .full rem_t ∗
          ptsTo (ab 0 + 384#64 + BitVec.ofNat 64 tailLen) .full z) ∗ _) ?_
       rw [hrem_z_merge]
@@ -4116,7 +4118,7 @@ private theorem xeddsa_block2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       rfl rfl
       (by
         dsimp only [compress512Pre, sha512StateAt]
-        exact entails_pure_frame ⟨rfl, by simp [nb]; omega⟩ (by sep_cancel; exact Entails.rfl))
+        exact entails_pure_frame ⟨rfl, by simp [nb]; omega⟩ (by sep_cancel))
       ?_
     dsimp only [compress512Post, sha512StateAt]
     dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpTerm, ProofLib.V4.envGetList]
@@ -4216,7 +4218,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       refine pure_sepConj_elim_left fun hva => ?_
       have hlim : USER_VA_LIMIT ≤ 2 ^ 48 := by decide
       exact pure_sepConj_intro_left (by omega) Entails.rfl
-  refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ ptsTo x2 dqMsg msg ∗ _) ?_
+  refine Entails.trans (by sep_cancel : _ ⊢ ptsTo x2 dqMsg msg ∗ _) ?_
   refine Entails.trans (sepConj_mono_left _ hmsg_bit_ent) ?_
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun hmsg_bit => ?_
@@ -4267,7 +4269,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     have hlen16 : ((sk.bytes.toList.drop 1).take 16).length = 16 := by simp [hsk_len]
     rw [hlen16] at h1
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceSub] using h1
-  refine entails_bupd_here (by sep_cancel; exact Entails.rfl) hdem4f ?_
+  refine entails_bupd_here (by sep_cancel) hdem4f ?_
   prog_steps_block
   dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE]
   -- Call 1: Coins::fill_bytes(x4, ab 0 + 96, 64)
@@ -4280,7 +4282,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] using
       uninit_of_16x4 (ab 0 + 96#64) (leBytes128 0#128) (leBytes128 0#128)
         (leBytes128 0#128) (leBytes128 0#128) (by simp) (by simp) (by simp) (by simp)
-  refine entails_bupd_here (by sep_cancel; exact Entails.rfl) hz64 ?_
+  refine entails_bupd_here (by sep_cancel) hz64 ?_
   refine wpProgOps_call_ext_gpr1 (nArgs := 3)
     (preFn := coinsFillPre pl dqTape (ab 0 + 96#64) nextPtr 64 tape)
     (postFn := coinsFillPost pl dqTape (ab 0 + 96#64) nextPtr 64 tape)
@@ -4288,7 +4290,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     rfl (xeddsaExt_calls_coinsFill dqTape (ab 0 + 96#64) nextPtr 64 tape) rfl rfl
     (by
       dsimp only [coinsFillPre]
-      exact entails_pure_frame ⟨rfl, rfl, by bv_omega⟩ (by sep_cancel; exact Entails.rfl))
+      exact entails_pure_frame ⟨rfl, rfl, by bv_omega⟩ (by sep_cancel))
     ?_
   intro _
   dsimp only [coinsFillPost]
@@ -4358,7 +4360,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       dsimp only [fromBytesPre]
       exact entails_pure_frame
         ⟨rfl, rfl, (clampScalarBytes_props hsk_len).1, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [fromBytesPost]
   change ((ptsTo (ab 0 + 64#64) .full (clampScalarBytes sk.bytes.toList) ∗
@@ -4377,7 +4379,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       exact entails_pure_frame
         ⟨rfl, rfl, xeddsaScalarA_length sk,
          lt_trans (leBytesToNat_xeddsaScalarA_lt sk) edOrderL_lt_two_pow_255, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [mulBasePost]
   rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
@@ -4398,7 +4400,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     (by
       dsimp only [compressPre]
       exact entails_pure_frame ⟨rfl, rfl, hptA, by bv_omega, by bv_omega⟩
-        (by sep_cancel; exact Entails.rfl))
+        (by sep_cancel))
     ?_
   dsimp only [compressPost]
   change ((ptsTo (ab 0 + 352#64) .full (xeddsaCapA sk) ∗
@@ -4454,7 +4456,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   rw [sha512IV_split_4 (pl.atomAddr cliSha512IvAtom.id) .discarded]
   prog_steps_block
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) (demote_ab0_64_to_4x16 (ab 0)) ?_
+    (by sep_cancel) (demote_ab0_64_to_4x16 (ab 0)) ?_
   prog_steps_block
   -- Demote overlap at ab 0 + 0x198 (0x191..0x199 ∩ 0x198..0x1a0)
   dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE, Val.as64]
@@ -4469,7 +4471,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     rw [hl] at h1
     simpa only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceSub] using h1
   refine entails_bupd_here (hE := instElimBupdArm64WpOpsStore _ _ _ _ _ _ _ _ _ _ _)
-    (by sep_cancel; exact Entails.rfl) hdem198 ?_
+    (by sep_cancel) hdem198 ?_
   prog_steps_block
   -- Normalize B0 exit memory: merge prefix + clSk, IV, savedIv, capA, clSk; drop discarded IV RO copy
   dsimp only [ProofLib.V4.MemW.bytes, ProofLib.V4.Val.encodeLE, Val.asInt, Val.as64, Val.as128]
@@ -4647,7 +4649,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         have hlen_m : (BitVec.ofNat 64 msg.length).toNat = msg.length := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         rw [hlen_m]
-        exact entails_pure_frame ⟨rfl, by bv_omega, hmsg_bnd⟩ (by sep_cancel; exact Entails.rfl))
+        exact entails_pure_frame ⟨rfl, by bv_omega, hmsg_bnd⟩ (by sep_cancel))
       ?_
     intro _
     dsimp only [memcpyPost]
@@ -4685,7 +4687,7 @@ theorem xeddsa_sign_multipart_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
        ptsToUninit x0 24 ∗
        DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
          (remPhys + poolAllocPhys 64) (remSlots6400 + poolAllocSlots6400 64))
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+    refine Entails.trans (by sep_cancel : _ ⊢
       (ptsTo (ab 0 + 384#64) .full (xeddsaPrefixBytes ++ clampScalarBytes sk.bytes.toList) ∗
        ptsTo (ab 0 + 448#64) .full msg) ∗ _) ?_
     rw [hrem0_merge]

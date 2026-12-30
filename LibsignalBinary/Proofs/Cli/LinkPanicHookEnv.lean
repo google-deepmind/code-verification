@@ -679,7 +679,8 @@ theorem unix_getenv_empty_atom_ok {onExit : ProcessOutcome → Prop}
     (bufPtr outPtr : BitVec 64) (dqBuf dqLse dqPtr dqNull : Dfrac)
     (padByte lseFlag : BitVec 8) (outBs : List (BitVec 8)) (envpPtr : BitVec 64)
     (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit
       (pl.atomAddr rNCNvNtNtNtCsiKaSbYLw9fL_3std3sys3env4unix6getenv0B9Atom.id)
       ctx (unixGetenvEmptySpec pl bufPtr outPtr dqBuf dqLse dqPtr dqNull padByte lseFlag outBs envpPtr) := by
@@ -715,10 +716,12 @@ theorem unix_getenv_empty_atom_ok {onExit : ProcessOutcome → Prop}
           2 1 (cas4Acq0To1V4Spec lseAddr lockAddr dqLse lseFlag))
         3 2 (getenvEmptyV4Spec pl bufPtr dqBuf padByte dqPtr dqNull envpPtr))
       9 4 (ldadd4Rel1To0V4Spec lseAddr lockAddr dqLse lseFlag)
-  have hCas4 := AbiCallOk.mono_ctx (ph_code_cas4_acq hctx)
+  have hCas4 := AbiCallOk.mono_ctx
+    (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard (ph_code_cas4_acq hctx) hlse_cpu)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) (pl := pl) dqLse lseFlag 0#32 hplEx.sym_cas4_acq)
   have hGet := getenv_empty_sym_ok (onExit := onExit) bufPtr dqBuf padByte dqPtr dqNull envpPtr hplPh hctx
-  have hLd4 := AbiCallOk.mono_ctx (ph_code_ldadd4 hctx)
+  have hLd4 := AbiCallOk.mono_ctx
+    (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard (ph_code_ldadd4 hctx) hlse_cpu)
     (aarch64_ldadd4_rel_sym_ok (onExit := onExit) (pl := pl) dqLse lseFlag 1#32 hplPh.sym_ph_4)
   have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
     arm64ExtSound_withCall
@@ -866,7 +869,8 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dqLse dqPtr dqNull : Dfrac) (lseFlag : BitVec 8) (envpPtr : BitVec 64)
     (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctx : ctx ⊢ PanicHookLoadedCtx pl) :
+    (hctx : ctx ⊢ PanicHookLoadedCtx pl)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std5panic19get_backtrace_style") ctx
       (getBacktraceStyleSpec pl dqLse dqPtr dqNull lseFlag envpPtr) := by
   rw [hplPh.sym_ph_11]
@@ -877,8 +881,9 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop}
     (fun bufPtr outPtr => cstr_from_bytes_with_nul_15_sym_ok bufPtr outPtr .full hplPh hctx)
     (fun bufPtr outPtr padByte outBs =>
       unix_getenv_empty_atom_ok bufPtr outPtr .full dqLse dqPtr dqNull padByte lseFlag outBs envpPtr
-        hplPh hplEx hctx)
-    (AbiCallOk.mono_ctx (ph_code_cas1 hctx)
+        hplPh hplEx hctx hlse_cpu)
+    (AbiCallOk.mono_ctx
+      (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard (ph_code_cas1 hctx) hlse_cpu)
       (aarch64_cas1_relax_sym_ok dqLse lseFlag 0#8 hplPh.sym_ph_6))
 
 end LibsignalBinary.Proofs.Cli.LinkPanicHookEnv

@@ -64,6 +64,9 @@ instance sepPersistent_exitCodeBundle (pl : LinkPlacement) :
     X86.SepPersistent (exitCodeBundle pl) := by
   unfold exitCodeBundle; infer_instance
 
+private theorem bv64_sub_add (x a b : BitVec 64) : (x - a) + b = x - (a - b) := by
+  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.neg_sub, ← BitVec.sub_eq_add_neg]
+
 /-- `_Exit(code)` executes `exit_group((int32_t)code)` and terminates the process. -/
 theorem exit_exit_terminates {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop} {pl : LinkPlacement} :
@@ -77,16 +80,16 @@ theorem exit_exit_terminates {onExit : AsmCore.Process.ProcessOutcome → Prop}
     codeAtomLoaded_bytes_noReloc rfl
   have hc0 : X86.codeAt base exitAtom.bytes ⊢ X86.codeAt base [0x48#8, 0x63#8, 0xff#8] := by
     have h := codeAt_subslice_eq (base := base) (bs := exitAtom.bytes)
-      (off := 0) (len := 3) (sub := [0x48#8, 0x63#8, 0xff#8]) (by decide) (by decide) (by decide)
+      (off := 0) (len := 3) (sub := [0x48#8, 0x63#8, 0xff#8]) (by decide) (by decide) rfl
     rw [BitVec.add_zero] at h; exact h
   have hc3 : X86.codeAt base exitAtom.bytes ⊢
       X86.codeAt (base + 3#64) [0xb8#8, 0xe7#8, 0x00#8, 0x00#8, 0x00#8] :=
     codeAt_subslice_eq (base := base) (bs := exitAtom.bytes)
-      (off := 3) (len := 5) (by decide) (by decide) (by decide)
+      (off := 3) (len := 5) (by decide) (by decide) rfl
   have hc8 : X86.codeAt base exitAtom.bytes ⊢
       X86.codeAt (base + 8#64) X86.Reaches.syscallBytes :=
     codeAt_subslice_eq (base := base) (bs := exitAtom.bytes)
-      (off := 8) (len := 2) (by decide) (by decide) (by decide)
+      (off := 8) (len := 2) (by decide) (by decide) rfl
   refine X86.Reaches.mono_pre (X86.sepConj_mono_left _ hcodeAll) ?_
   -- 0: movslq %edi, %rdi
   let code64 := ((rb.readReg64 .rdi).truncate 32).signExtend 64
@@ -124,7 +127,6 @@ theorem exit_exit_terminates {onExit : AsmCore.Process.ProcessOutcome → Prop}
   refine X86.Reaches.mono_pre (X86.sepConj_elim_left _ _) ?_
   exact X86.Reaches.mono_pre (X86.sepConj_mono_left _ hc8) hsys
 
-set_option maxHeartbeats 600000 in
 /-- Generalized `exit(code)` termination contract parameterized over arbitrary `__libc_exit_fini`
     (`finiSpec`, e.g., empty or 1-entry `.fini_array`) and `__stdio_exit` (`stdioSpec`, e.g.,
     1-byte weak stub or 65-byte `stdio_exitAtom` via `SysconfStdio.stdio_exit_empty_fnSpecAt`). -/
@@ -204,9 +206,9 @@ theorem exit_terminates_with {onExit : AsmCore.Process.ProcessOutcome → Prop}
   obtain ⟨c0, c1, c2, c3, hCBs, hCW⟩ := slice_word32_take4 (slice := slice) (off := 16) (by omega)
   obtain ⟨d0, d1, d2, d3, hDBs, hDW⟩ := slice_word32_take4 (slice := slice) (off := 23) (by omega)
   have hc0 : X86.codeAt base slice ⊢ X86.codeAt base [0x55#8] := by
-    have h := codeAt_atom_noReloc_eq hreal (off := 0) (len := 1) (sub := [0x55#8]) (by decide) (by decide) (by decide)
+    have h := codeAt_atom_noReloc_eq hreal (off := 0) (len := 1) (sub := [0x55#8]) rfl (by decide) rfl
     rw [BitVec.add_zero] at h; exact h
-  have hc1 := codeAt_atom_noReloc_eq hreal (off := 1) (len := 2) (sub := [0x89#8, 0xfd#8]) (by decide) (by decide) (by decide)
+  have hc1 := codeAt_atom_noReloc_eq hreal (off := 1) (len := 2) (sub := [0x89#8, 0xfd#8]) rfl (by decide) rfl
   have hc3 : X86.codeAt base slice ⊢ X86.codeAt (base + 3#64) [0xe8#8, a0, a1, a2, a3] := by
     have h := codeAt_atom_subslice hreal (off := 3) (len := 5) (by decide)
     have hsplit : (slice.drop 3).take 5 = (slice.drop 3).take 1 ++ (slice.drop 4).take 4 := list_take_split slice 3 1 4
@@ -219,14 +221,14 @@ theorem exit_terminates_with {onExit : AsmCore.Process.ProcessOutcome → Prop}
     have hop : (slice.drop 8).take 1 = [0xe8#8] := by
       simpa [exit_exitAtom] using codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 8) (len := 1) (by decide)
     rw [hsplit, hop, hBBs] at h; exact h
-  have hc13 := codeAt_atom_noReloc_eq hreal (off := 13) (len := 2) (sub := [0x31#8, 0xc0#8]) (by decide) (by decide) (by decide)
+  have hc13 := codeAt_atom_noReloc_eq hreal (off := 13) (len := 2) (sub := [0x31#8, 0xc0#8]) rfl (by decide) rfl
   have hc15 : X86.codeAt base slice ⊢ X86.codeAt (base + 15#64) [0xe8#8, c0, c1, c2, c3] := by
     have h := codeAt_atom_subslice hreal (off := 15) (len := 5) (by decide)
     have hsplit : (slice.drop 15).take 5 = (slice.drop 15).take 1 ++ (slice.drop 16).take 4 := list_take_split slice 15 1 4
     have hop : (slice.drop 15).take 1 = [0xe8#8] := by
       simpa [exit_exitAtom] using codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 15) (len := 1) (by decide)
     rw [hsplit, hop, hCBs] at h; exact h
-  have hc20 := codeAt_atom_noReloc_eq hreal (off := 20) (len := 2) (sub := [0x89#8, 0xef#8]) (by decide) (by decide) (by decide)
+  have hc20 := codeAt_atom_noReloc_eq hreal (off := 20) (len := 2) (sub := [0x89#8, 0xef#8]) rfl (by decide) rfl
   have hc22 : X86.codeAt base slice ⊢ X86.codeAt (base + 22#64) [0xe8#8, d0, d1, d2, d3] := by
     have h := codeAt_atom_subslice hreal (off := 22) (len := 5) (by decide)
     have hsplit : (slice.drop 22).take 5 = (slice.drop 22).take 1 ++ (slice.drop 23).take 4 := list_take_split slice 22 1 4
@@ -294,8 +296,7 @@ theorem exit_terminates_with {onExit : AsmCore.Process.ProcessOutcome → Prop}
   refine X86.reaches_pure_elim fun hpres4 => ?_
   have hrsp4 : rb4.readReg64 .rsp = rsp1 := by
     have h := hpres4.1; change rb4.readReg64 .rsp = rsp2 + 8#64 at h
-    rw [h]; apply BitVec.eq_of_toNat_eq
-    simp only [rsp2, rsp1, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    exact h.trans (bv64_sub_add rsp 16#64 8#64)
   have hrbp4 : rb4.readReg64 .rbp = code32z := by
     have h := hpres4.2.2 (.gpr .rbp) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]); injection h
   have hdf4 : rb4.rflags.df = false := hpres4.2.1.trans hdf
@@ -346,8 +347,7 @@ theorem exit_terminates_with {onExit : AsmCore.Process.ProcessOutcome → Prop}
   refine X86.reaches_pure_elim fun hpres6 => ?_
   have hrsp6 : rb6.readReg64 .rsp = rsp1 := by
     have h := hpres6.1; change rb6.readReg64 .rsp = rsp2 + 8#64 at h
-    rw [h]; apply BitVec.eq_of_toNat_eq
-    simp only [rsp2, rsp1, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    exact h.trans (bv64_sub_add rsp 16#64 8#64)
   have hrbp6 : rb6.readReg64 .rbp = code32z := by
     have h := hpres6.2.2 (.gpr .rbp) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs])
     have h' : rb6.readReg64 .rbp = rb4.readReg64 .rbp := by injection h
@@ -410,8 +410,7 @@ theorem exit_terminates_with {onExit : AsmCore.Process.ProcessOutcome → Prop}
   refine X86.reaches_pure_elim fun hpres9 => ?_
   have hrsp9 : rb9.readReg64 .rsp = rsp1 := by
     have h := hpres9.1; change rb9.readReg64 .rsp = rsp2 + 8#64 at h
-    rw [h]; apply BitVec.eq_of_toNat_eq
-    simp only [rsp2, rsp1, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    exact h.trans (bv64_sub_add rsp 16#64 8#64)
   have hrbp9 : rb9.readReg64 .rbp = code32z := by
     have h := hpres9.2.2 (.gpr .rbp) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs])
     have h' : rb9.readReg64 .rbp = rb7.readReg64 .rbp := by injection h

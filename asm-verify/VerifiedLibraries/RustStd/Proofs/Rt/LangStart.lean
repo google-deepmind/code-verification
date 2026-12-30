@@ -283,6 +283,7 @@ theorem lang_start_internal_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
     (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDeps onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -303,13 +304,15 @@ theorem lang_start_internal_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
   refine reaches_pull_pure_ls fun ⟨hx0, hx1, hw4, _hvtab_al, htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩ => ?_
   let ctx := langStartCodeCtx pl ∗ calleeCtx
   have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hlseCtx : ctx ⊢ lseFlagGuard lseFlag := Entails.trans hsub hlse
   have hclCode : ctx ⊢ langStartCleanupCodeCtx pl := by
     dsimp only [ctx, langStartCodeCtx]; sep_cancel
   have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctx)
-    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel)
+    (ctx_with_lseFlagGuard (by dsimp only [ctx, langStartCodeCtx]; sep_cancel) hlseCtx)
     (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
   have hcas8_acq := AbiCallOk.mono_ctx (ctx' := ctx)
-    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    (ctx_with_lseFlagGuard
+      (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel) hlseCtx)
     (aarch64_cas8_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_acq)
   have hmake_raw := make_handler_main_at_ok_of_deps .gib64 onExit pl calleeCtx (pl.symAddr "__libc") auxvPtr
     .full .full dqLibc dqAuxv auxPairs
@@ -385,7 +388,7 @@ theorem lang_start_internal_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
       lang_start_once_init_ok onExit pl ctx ab0 tp auxvPtr base
         dqTidOut dqLse dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dqLibc dqAuxv
         lseFlag auxPairs dropGlueStack lineWriterPre lineWriterPost
-        hlk.toLangStartCleanupLinked hclCode hab0 htls_al hmin hpg hlim haux_51 haux_nz haux_bnd
+        hlk.toLangStartCleanupLinked hclCode hlseCtx hab0 htls_al hmin hpg hlim haux_51 haux_nz haux_bnd
         (AbiCallOk.mono_ctx hsub hdrop_glue) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
         (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
         (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok))
@@ -445,6 +448,7 @@ theorem lang_start_internal_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (mainStack dropGlueStack : Nat)
     (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDeps onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -465,7 +469,7 @@ theorem lang_start_internal_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   exact lang_start_internal_ok_of_deps onExit pl calleeCtx tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot
     dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
-    P_main lineWriterPre lineWriterPost postMainRest hlk hdeps hmain hdrop_glue
+    P_main lineWriterPre lineWriterPost postMainRest hlk hlse hdeps hmain hdrop_glue
 
 /-- Atom-level proof of `std::rt::lang_start_internal` when `main` never initializes `STDOUT`. -/
 theorem lang_start_internal_uninit_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -476,6 +480,7 @@ theorem lang_start_internal_uninit_ok_of_deps (onExit : ProcessOutcome → Prop)
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack initStack : Nat)
     (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDeps onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -495,13 +500,15 @@ theorem lang_start_internal_uninit_ok_of_deps (onExit : ProcessOutcome → Prop)
   refine reaches_pull_pure_ls fun ⟨hx0, hx1, hw4, _hvtab_al, _htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩ => ?_
   let ctx := langStartCodeCtx pl ∗ calleeCtx
   have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hlseCtx : ctx ⊢ lseFlagGuard lseFlag := Entails.trans hsub hlse
   have hclCode : ctx ⊢ langStartCleanupCodeCtx pl := by
     dsimp only [ctx, langStartCodeCtx]; sep_cancel
   have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctx)
-    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel)
+    (ctx_with_lseFlagGuard (by dsimp only [ctx, langStartCodeCtx]; sep_cancel) hlseCtx)
     (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
   have hcas8_acq := AbiCallOk.mono_ctx (ctx' := ctx)
-    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    (ctx_with_lseFlagGuard
+      (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel) hlseCtx)
     (aarch64_cas8_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_acq)
   have hmake_raw := make_handler_main_at_ok_of_deps .gib64 onExit pl calleeCtx (pl.symAddr "__libc") auxvPtr
     .full .full dqLibc dqAuxv auxPairs
@@ -575,7 +582,7 @@ theorem lang_start_internal_uninit_ok_of_deps (onExit : ProcessOutcome → Prop)
       lang_start_once_uninit_ok onExit pl ctx ab0 tp auxvPtr base
         dqLse dqCleanupVtab dqPanic dqRoot dqPoison dqLibc dqAuxv
         lseFlag auxPairs initStack stdoutInitPre stdoutInitPost
-        hlk.toLangStartCleanupLinked hclCode hab0 hmin hpg hlim haux_51 haux_nz haux_bnd
+        hlk.toLangStartCleanupLinked hclCode hlseCtx hab0 hmin hpg hlim haux_51 haux_nz haux_bnd
         (AbiCallOk.mono_ctx hsub hstdout_init) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
         (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
         (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok))
@@ -635,6 +642,7 @@ theorem lang_start_internal_uninit_sym_ok {onExit : ProcessOutcome → Prop} {pl
     (mainStack initStack : Nat)
     (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDeps onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -654,7 +662,7 @@ theorem lang_start_internal_uninit_sym_ok {onExit : ProcessOutcome → Prop} {pl
   exact lang_start_internal_uninit_ok_of_deps onExit pl calleeCtx tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot
     dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
-    P_main stdoutInitPre stdoutInitPost postMainRest hlk hdeps hmain hstdout_init
+    P_main stdoutInitPre stdoutInitPost postMainRest hlk hlse hdeps hmain hstdout_init
 
 end VerifiedLibraries.RustStd
 

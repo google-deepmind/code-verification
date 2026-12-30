@@ -449,6 +449,7 @@ structure AstState where
   exprZeroMemo : Std.HashMap Expr (Option Expr) := {}
   nonOpZeroMemo : Std.HashMap Expr (Option Expr) := {}
   nonOpLeMemo : Std.HashMap Expr (Option (MetaConstTbl × Expr × Expr)) := {}
+  constOpMemo : Std.HashMap Expr (Option (Nat × Expr)) := {}
   tinyAliasHeads : Std.HashMap Name (Option (Nat × Bool)) := {}
   opPredTrueMemo : Std.HashMap Expr Bool := {}
   qOpFalseBoolMemo : Std.HashMap Expr Bool := {}
@@ -933,6 +934,7 @@ private meta inductive RecOpMode where
   | boolTrue (pred : Expr)
   | boolFalse (qOp : Expr)
   | constZero
+  | constVal (c : Nat)
 
 private meta def checkOpPredTrue (pred o : Expr) : AstM Bool := do
   let app := mkApp pred o
@@ -952,6 +954,7 @@ private meta def evalOpInMode (mode : RecOpMode) (o : Expr) : AstM (Option Nat) 
   match mode with
   | .forbidOp => return none
   | .constZero => return some 0
+  | .constVal c => return some c
   | .boolTrue pred => return if ← checkOpPredTrue pred o then some 0 else none
   | .boolFalse qOp => return if ← checkQOpFalse qOp o then some 0 else none
 
@@ -1444,6 +1447,27 @@ private meta def getNonOpLe? (lvls : List Level) (hdr : Array Expr) (sp : Expr) 
   modify fun s => { s with nonOpLeMemo := s.nonOpLeMemo.insert sp built? }
   return built?
 
+private meta def getConstOp? (lvls : List Level) (hdr : Array Expr) (sp : Expr) :
+    AstM (Option (Nat × Expr)) := do
+  if let some cached := (← get).constOpMemo.get? sp then return cached
+  let built? ← do
+    if !(← canHoist sp) then pure none
+    else
+      let base := mkAppN (mkConst ``AstCostSpec.cOp lvls) (hdr[:5].toArray.push sp)
+      let opTy := mkApp2 (mkConst ``ReductionDsl.Ops.Op) hdr[0]! hdr[1]!
+      withLocalDeclD `_o opTy fun o => do
+        let appO := mkApp base o
+        match ← synthNatEq? appO with
+        | some (c, hEq) =>
+            let l := mkRawNatLit c
+            let hLe := if hEq.isAppOf ``Eq.refl then mkLeRefl l else mkApp3 (mkConst ``AstMetric.nat_nle_of_eq) appO l hEq
+            let lamH ← mkLambdaFVars #[o] hLe
+            let prop ← mkForallFVars #[o] (mkNleProp appO l)
+            pure (some (c, ← hoistProof prop lamH))
+        | none => pure none
+  modify fun s => { s with constOpMemo := s.constOpMemo.insert sp built? }
+  return built?
+
 private meta def tryOpFreeMetric? (lvls : List Level) (k : MetricKind) (ast : Expr) :
     AstM (Option (Expr × Expr)) := do
   match k with
@@ -1484,6 +1508,15 @@ private meta def tryOpFreeMetric? (lvls : List Level) (k : MetricKind) (ast : Ex
               let lem := if isWork then ``AstMetric.astExprW_of_nonOpLe else ``AstMetric.astExprM_of_nonOpLe
               return some (nExpr, mkAppN (mkConst lem lvls)
                 (hdr[:5].toArray ++ #[sp, tblExpr, ht, astTy.getArg! 2, astTy.getArg! 3, ast, nExpr, rflBoolTrue]))
+        if let some (cOpVal, hOp) ← getConstOp? lvls hdr sp then
+          if let some (cost, nodes, hasWrap, hasOp) ← evalExprRec? (some tbl) (.constVal cOpVal) isWork ast then
+            if hasOp && (nodes ≥ 2 || hasWrap) then
+              let astTy ← withTransparency .reducible (whnf (← inferType ast))
+              if astTy.isAppOfArity ``ReductionDsl.Expr 4 then
+                let nExpr := mkRawNatLit cost
+                let lem := if isWork then ``AstMetric.astExprW_of_nonOpLe_constOp else ``AstMetric.astExprM_of_nonOpLe_constOp
+                return some (nExpr, mkAppN (mkConst lem lvls)
+                  (hdr[:5].toArray ++ #[sp, tblExpr, ht, mkRawNatLit cOpVal, hOp, astTy.getArg! 2, astTy.getArg! 3, ast, nExpr, rflBoolTrue]))
       return none
   | .exprQF hdr qOp spT spM _ =>
       if let some (tbl, tblExpr, ht) ← getNonOpLe? lvls hdr spT then
@@ -1750,7 +1783,31 @@ meta partial def synthMetric (k : MetricKind) (ast : Expr) : AstM (Expr × Expr)
   | some nm =>
       if let some (projNm, qfLem, extraArg?, children) := exprCtorMeta? nm args then
         let lem := exprMWCtorLem nm isW; let ek := k.toExprKind; let eTail := args[2:].toArray
-        let (nc, hc) ← evalSpecFieldHdr lvls hdr sp projNm extraArg?
+        let (nc, hc) ← do
+          if projNm == ``AstCostSpec.cOp then
+            let base := mkAppN (mkConst projNm lvls) (hdr[:5].toArray.push sp)
+            let cExpr := match extraArg? with | some a => mkApp base a | none => base
+            if let some hit := (← get).costMemo.get? cExpr then pure hit
+            else if let some hit := (← get).localBounds.get? cExpr then
+              modify fun s => { s with costMemo := s.costMemo.insert cExpr hit }; pure hit
+            else
+              let mut cur := cExpr
+              let mut sub? : Option (MetricKind × Expr) := none
+              for _ in [:8] do
+                if let some m ← parseMetricApp cur none then
+                  sub? := some m; break
+                let some nxt ← unfoldNonArithStep? cur | break
+                cur := nxt
+              match sub? with
+              | some (mkSub, astSub) =>
+                  let (bSub, prfSub) ← synthMetric mkSub astSub
+                  let res ← if ← canHoist cExpr then
+                    pure (bSub, ← hoistProof (mkNleProp cExpr bSub) prfSub)
+                  else pure (bSub, prfSub)
+                  modify fun s => { s with costMemo := s.costMemo.insert cExpr res }
+                  pure res
+              | none => evalCost cExpr
+          else evalSpecFieldHdr lvls hdr sp projNm extraArg?
         if isW then
           if nm == ``ReductionDsl.Expr.findB || nm == ``ReductionDsl.Expr.anyB || nm == ``ReductionDsl.Expr.mapB then
             let (nl, hl) ← synthMetric ek children[0]!; let (np, hp) ← synthMetric ek children[1]!
@@ -1801,8 +1858,19 @@ meta partial def synthMetric (k : MetricKind) (ast : Expr) : AstM (Expr × Expr)
               match ← synthQFree hdr[0]! hdr[1]! qOp e with | some h => qps := qps.push h | none => all := false; break
             return if all then (some qps, spT, .exprM hdr spT) else (none, spM, k.toExprKind)
         | _ => return (none, sp, k.toExprKind)
+      let sqArgs? : Option (Array Expr) :=
+        if isW && sp.isAppOfArity ``AstMetric.sqWeightSpec 7 then
+          let sa := sp.getAppArgs; some #[sa[5]!, sa[6]!]
+        else none
       match nm with
       | ``ReductionDsl.Comp.ret | ``ReductionDsl.Comp.sample | ``ReductionDsl.Comp.query =>
+          if let some sqA := sqArgs? then
+            if nm == ``ReductionDsl.Comp.ret then
+              return (mkRawNatLit 0, mkDirect lvls ``AstMetric.astCompW_ret_sqWeightSpec hdr sqA cTail #[] #[])
+            let wFn := if nm == ``ReductionDsl.Comp.sample then sqA[0]! else sqA[1]!
+            let (nc, hc) ← evalCost (mkApp wFn (a 2))
+            let sqLem := if nm == ``ReductionDsl.Comp.sample then ``AstMetric.astCompW_sample_sqWeightSpec else ``AstMetric.astCompW_query_sqWeightSpec
+            return (nc, mkDirect lvls sqLem hdr sqA cTail #[nc] #[hc])
           let (nc, hc) ← evalSpecFieldHdr lvls hdr sp (Name.mkStr ``AstCostSpec ("c" ++ s.capitalize)) (if nm == ``ReductionDsl.Comp.ret then none else some (a 2))
           let (ne, he) ← synthMetric k.toExprKind (a 1)
           return ← withLatestCtx do
@@ -1811,8 +1879,34 @@ meta partial def synthMetric (k : MetricKind) (ast : Expr) : AstM (Expr × Expr)
               | .compQF _ qOp spT spM _ => mkDirect lvls (Name.mkStr astMetricNs s!"astCompQF_{s}_nle") hdr #[qOp, spT, spM] cTail #[nc, ne, ntot] #[hc, he, hs]
               | _ => mkDirect lvls cMWLem hdr #[sp] cTail #[nc, ne, ntot] #[hc, he, hs])
       | ``ReductionDsl.Comp.bind =>
+          let cArg := (a 2).consumeMData; let kArg := a 1
+          if cArg.isAppOfArity ``ReductionDsl.Comp.ret 8 then
+            let eArg := cArg.getAppArgs.back!
+            let brTail := #[cTail[0]!, cTail[1]!, cTail[2]!, eArg, kArg]
+            if let some sqA := sqArgs? then
+              let (nk, hk) ← synthMetric k kArg
+              return (nk, mkDirect lvls ``AstMetric.astCompW_bind_ret_sqWeightSpec hdr sqA brTail #[nk] #[hk])
+            let cBindExpr := mkAppN (mkConst ``AstCostSpec.cBind lvls) (hdr[:5].toArray.push sp)
+            let cRetExpr := mkAppN (mkConst ``AstCostSpec.cRet lvls) (hdr[:5].toArray.push sp)
+            let (nbr, hbr) ← evalCost (mkNAdd cBindExpr cRetExpr)
+            let (ne, he) ← synthMetric k.toExprKind eArg
+            let (nk, hk) ← synthMetric k kArg
+            return ← withLatestCtx do
+              let (ntot, hs) ← combineAdd3 nbr ne nk
+              return (ntot, match k with
+                | .compQF _ qOp spT spM _ => mkDirect lvls ``AstMetric.astCompQF_bind_ret_nle hdr #[qOp, spT, spM] brTail #[nbr, ne, nk, ntot] #[hbr, he, hk, hs]
+                | _ => mkDirect lvls (if isW then ``AstMetric.astCompW_bind_ret_nle else ``AstMetric.astCompM_bind_ret_nle) hdr #[sp] brTail #[nbr, ne, nk, ntot] #[hbr, he, hk, hs])
+          if let some sqA := sqArgs? then
+            let (n1, h1) ← synthMetric k cArg; let (n2, h2) ← synthMetric k kArg
+            return ← withLatestCtx do
+              if natLit? n1 == some 0 then
+                return (n2, mkDirect lvls ``AstMetric.astCompW_bind_zl_sqWeightSpec hdr sqA cTail #[n2] #[h1, h2])
+              if natLit? n2 == some 0 then
+                return (n1, mkDirect lvls ``AstMetric.astCompW_bind_zr_sqWeightSpec hdr sqA cTail #[n1] #[h1, h2])
+              let (ntot, hs) ← combineAdd2 n1 n2
+              return (ntot, mkDirect lvls ``AstMetric.astCompW_bind_sqWeightSpec hdr sqA cTail #[n1, n2, ntot] #[h1, h2, hs])
           let (nc, hc) ← evalSpecFieldHdr lvls hdr sp ``AstCostSpec.cBind
-          let (n1, h1) ← synthMetric k (a 2); let (n2, h2) ← synthMetric k (a 1)
+          let (n1, h1) ← synthMetric k cArg; let (n2, h2) ← synthMetric k kArg
           return ← withLatestCtx do
             let (ntot, hs) ← combineAdd3 nc n1 n2
             return (ntot, match k with
@@ -1820,6 +1914,11 @@ meta partial def synthMetric (k : MetricKind) (ast : Expr) : AstM (Expr × Expr)
               | _ => mkDirect lvls cMWLem hdr #[sp] cTail #[nc, n1, n2, ntot] #[hc, h1, h2, hs])
       | ``ReductionDsl.Comp.ite | ``ReductionDsl.Comp.caseOpt | ``ReductionDsl.Comp.caseSum =>
           let (e, c1, c2) := (a 3, a 2, a 1); let (n1, h1) ← synthMetric k c1; let (n2, h2) ← synthMetric k c2
+          if let some sqA := sqArgs? then
+            return ← withLatestCtx do
+              let (nmB, hm1, hm2) ← combineMax2 n1 n2
+              let sqLem := Name.mkStr astMetricNs s!"astCompW_{s}_sqWeightSpec"
+              return (nmB, mkDirect lvls sqLem hdr sqA cTail #[n1, n2, nmB] #[h1, h2, hm1, hm2])
           let (qps?, spUse, ekUse) ← compSpecAndExpr #[e]
           let (nk, hk) ← evalSpecFieldHdr lvls hdr spUse (Name.mkStr ``AstCostSpec ("cC" ++ s.capitalize))
           let (ne, he) ← synthMetric ekUse e
@@ -1938,6 +2037,252 @@ meta partial def normForOmega (e : Expr) : MetaM Expr := do
       if e'.isAppOfArity ``Max.max 4 then return ← mkAppM ``Max.max #[← normForOmega (e'.getArg! 2), ← normForOmega (e'.getArg! 3)]
       return e'
 
+/-! ### Fast Reflective Linear + `max` Goal Closer (Avoids `omega` `max` Explosion) -/
+
+private meta inductive MLinTerm where
+  | const (n : Nat)
+  | var (i : Nat)
+  | add (a b : MLinTerm)
+  | scale (k : Nat) (a : MLinTerm)
+  | scaleR (a : MLinTerm) (k : Nat)
+  | max (a b : MLinTerm)
+
+private meta def mLinInsertAdd (v c : Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => if c == 0 then [] else [(v, c)]
+  | (v', c') :: rest =>
+      if v == v' then (v', c + c') :: rest
+      else if v < v' then if c == 0 then (v', c') :: rest else (v, c) :: (v', c') :: rest
+      else (v', c') :: mLinInsertAdd v c rest
+
+private meta def mLinMapAdd : List (Nat × Nat) → List (Nat × Nat) → List (Nat × Nat)
+  | [], q => q
+  | (v, c) :: ps, q => mLinInsertAdd v c (mLinMapAdd ps q)
+
+private meta def mLinMapScale (k : Nat) (p : List (Nat × Nat)) : List (Nat × Nat) :=
+  if k == 0 then [] else p.map fun (v, c) => (v, k * c)
+
+private meta def mLinMapExtract (v : Nat) : List (Nat × Nat) → Nat × List (Nat × Nat)
+  | [] => (0, [])
+  | (v', c') :: rest =>
+      if v == v' then (c', rest)
+      else let r := mLinMapExtract v rest; (r.1, (v', c') :: r.2)
+
+private meta def mLinMapMax : List (Nat × Nat) → List (Nat × Nat) → List (Nat × Nat)
+  | [], q => q
+  | (v, c) :: ps, q => let r := mLinMapExtract v q; mLinInsertAdd v (max c r.1) (mLinMapMax ps r.2)
+
+private meta def mLinMapMin : List (Nat × Nat) → List (Nat × Nat) → List (Nat × Nat)
+  | [], _ => []
+  | (v, c) :: ps, q => let r := mLinMapExtract v q; mLinInsertAdd v (min c r.1) (mLinMapMin ps r.2)
+
+private meta def mLinPairLe (a b : Nat × List (Nat × Nat)) : Bool :=
+  if a.1 > b.1 then false
+  else a.2.all fun (v, cL) =>
+    let (cR, _) := mLinMapExtract v b.2
+    cL ≤ cR
+
+private meta def MLinTerm.toUpper : MLinTerm → Nat × List (Nat × Nat)
+  | .const n => (n, [])
+  | .var i => (0, [(i, 1)])
+  | .add a b => let ua := a.toUpper; let ub := b.toUpper; (ua.1 + ub.1, mLinMapAdd ua.2 ub.2)
+  | .scale k a => let ua := a.toUpper; (k * ua.1, mLinMapScale k ua.2)
+  | .scaleR a k => let ua := a.toUpper; (k * ua.1, mLinMapScale k ua.2)
+  | .max a b => let ua := a.toUpper; let ub := b.toUpper; (Max.max ua.1 ub.1, mLinMapMax ua.2 ub.2)
+
+private meta def MLinTerm.toLower : MLinTerm → Nat × List (Nat × Nat)
+  | .const n => (n, [])
+  | .var i => (0, [(i, 1)])
+  | .add a b => let la := a.toLower; let lb := b.toLower; (la.1 + lb.1, mLinMapAdd la.2 lb.2)
+  | .scale k a => let la := a.toLower; (k * la.1, mLinMapScale k la.2)
+  | .scaleR a k => let la := a.toLower; (k * la.1, mLinMapScale k la.2)
+  | .max a b => let la := a.toLower; let lb := b.toLower; (min la.1 lb.1, mLinMapMin la.2 lb.2)
+
+private meta def MLinTerm.quote : MLinTerm → Expr
+  | .const n => mkApp (mkConst ``AstMetric.LinTerm.const) (mkRawNatLit n)
+  | .var i => mkApp (mkConst ``AstMetric.LinTerm.var) (mkRawNatLit i)
+  | .add a b => mkApp2 (mkConst ``AstMetric.LinTerm.add) a.quote b.quote
+  | .scale k a => mkApp2 (mkConst ``AstMetric.LinTerm.scale) (mkRawNatLit k) a.quote
+  | .scaleR a k => mkApp2 (mkConst ``AstMetric.LinTerm.scaleR) a.quote (mkRawNatLit k)
+  | .max a b => mkApp2 (mkConst ``AstMetric.LinTerm.max) a.quote b.quote
+
+private meta def MLinTerm.evalExpr (hAdd hMul hMax : Expr) (atoms : Array Expr) : MLinTerm → Expr
+  | .const n => mkRawNatLit n
+  | .var i => atoms[i]!
+  | .add a b => mkApp2 hAdd (a.evalExpr hAdd hMul hMax atoms) (b.evalExpr hAdd hMul hMax atoms)
+  | .scale k a => mkApp2 hMul (mkRawNatLit k) (a.evalExpr hAdd hMul hMax atoms)
+  | .scaleR a k => mkApp2 hMul (a.evalExpr hAdd hMul hMax atoms) (mkRawNatLit k)
+  | .max a b => mkApp2 hMax (a.evalExpr hAdd hMul hMax atoms) (b.evalExpr hAdd hMul hMax atoms)
+
+private meta def MLinTerm.hasVar (v : Nat) : MLinTerm → Bool
+  | .const _ => false
+  | .var i => i == v
+  | .add a b | .max a b => a.hasVar v || b.hasVar v
+  | .scale _ a | .scaleR a _ => a.hasVar v
+
+private meta def quoteLinAtoms (atoms : Array Expr) : Expr :=
+  let natTy := mkConst ``Nat
+  let nilE := mkApp (mkConst ``List.nil [Level.zero]) natTy
+  let consFn := mkApp (mkConst ``List.cons [Level.zero]) natTy
+  atoms.foldr (fun x acc => mkApp2 consFn x acc) nilE
+
+private meta def findOrAddLinAtom (e : Expr) (allowNew : Bool) : StateRefT (Array Expr) MetaM (Option Nat) := do
+  let arr ← get
+  for i in [:arr.size] do
+    if arr[i]! == e then return some i
+  for i in [:arr.size] do
+    if (← withTransparency .reducible (isDefEq arr[i]! e)) then return some i
+  if !allowNew then return none
+  modify (·.push e)
+  return some arr.size
+
+private meta partial def reifyLin (allowNew : Bool) (e : Expr) : StateRefT (Array Expr) MetaM (Option MLinTerm) := do
+  let e := e.consumeMData
+  if let some n := natLit? e then return some (.const n)
+  if e.isAppOfArity ``Nat.succ 1 then
+    let some a ← reifyLin allowNew (e.getArg! 0) | return none
+    return some (.add a (.const 1))
+  if let some (isAdd, a, b) := splitBinNat? e then
+    if isAdd then
+      let some ta ← reifyLin allowNew a | return none
+      let some tb ← reifyLin allowNew b | return none
+      return some (.add ta tb)
+    else
+      if let some nk := natLit? a then
+        let some tb ← reifyLin allowNew b | return none
+        return some (.scale nk tb)
+      if let some nk := natLit? b then
+        let some ta ← reifyLin allowNew a | return none
+        return some (.scaleR ta nk)
+  if e.isAppOfArity ``Max.max 4 then
+    let some ta ← reifyLin allowNew (e.getArg! 2) | return none
+    let some tb ← reifyLin allowNew (e.getArg! 3) | return none
+    return some (.max ta tb)
+  let some idx ← findOrAddLinAtom e allowNew | return none
+  return some (.var idx)
+
+private meta def tryLinSolveGoal (g : MVarId) : MetaM Bool := do
+  g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let (ub, rhs) ←
+      if ty.isAppOfArity ``LE.le 4 then pure (ty.getArg! 2, ty.getArg! 3)
+      else if ty.isAppOfArity ``Nat.le 2 then pure (ty.getArg! 0, ty.getArg! 1)
+      else return false
+    let ((lt?, rt?), atoms) ← (do
+      let lt? ← reifyLin true ub
+      let rt? ← reifyLin true rhs
+      return (lt?, rt?)).run #[]
+    let (some lt, some rt) := (lt?, rt?) | return false
+    if atoms.size > 64 then return false
+    let upL := lt.toUpper
+    let loR := rt.toLower
+    let envE := quoteLinAtoms atoms
+    if mLinPairLe upL loR then
+      let prf := mkApp4 (mkConst ``AstMetric.linTerm_le_of_check) envE lt.quote rt.quote rflBoolTrue
+      if ← isTypeCorrect prf then
+        g.assign prf; return true
+      return false
+    -- Greedy Farkas pass over local `Nat` `≤`, `<`, `=` hyps mentioning existing `atoms`
+    let mut hyps : Array (MLinTerm × MLinTerm × Expr) := #[]
+    for i in [:atoms.size] do
+      let a := atoms[i]!.consumeMData
+      let minArgs? : Option (Expr × Expr) :=
+        if a.isAppOfArity ``Min.min 4 then some (a.getArg! 2, a.getArg! 3)
+        else if a.isAppOfArity ``Nat.min 2 then some (a.getArg! 0, a.getArg! 1)
+        else none
+      if let some (mx, my) := minArgs? then
+        if let some tx := (← (reifyLin false mx).run atoms).1 then
+          hyps := hyps.push (.var i, tx, mkApp2 (mkConst ``Nat.min_le_left) mx my)
+        if let some ty := (← (reifyLin false my).run atoms).1 then
+          hyps := hyps.push (.var i, ty, mkApp2 (mkConst ``Nat.min_le_right) mx my)
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let hty := (← instantiateMVars d.type).consumeMData
+      if hty.isAppOfArity ``LE.le 4 then
+        if (← inferType (hty.getArg! 2)).isConstOf ``Nat then
+          if let (some ta, some tb) := ((← (reifyLin false (hty.getArg! 2)).run atoms).1, (← (reifyLin false (hty.getArg! 3)).run atoms).1) then
+            hyps := hyps.push (ta, tb, d.toExpr)
+      else if hty.isAppOfArity ``Nat.le 2 then
+        if let (some ta, some tb) := ((← (reifyLin false (hty.getArg! 0)).run atoms).1, (← (reifyLin false (hty.getArg! 1)).run atoms).1) then
+          hyps := hyps.push (ta, tb, d.toExpr)
+      else if hty.isAppOfArity ``Eq 3 then
+        if (← inferType (hty.getArg! 1)).isConstOf ``Nat then
+          if let (some ta, some tb) := ((← (reifyLin false (hty.getArg! 1)).run atoms).1, (← (reifyLin false (hty.getArg! 2)).run atoms).1) then
+            hyps := hyps.push (ta, tb, mkApp3 (mkConst ``Nat.le_of_eq) (hty.getArg! 1) (hty.getArg! 2) d.toExpr)
+            hyps := hyps.push (tb, ta, mkApp3 (mkConst ``Nat.le_of_eq) (hty.getArg! 2) (hty.getArg! 1)
+              (mkApp4 (mkConst ``Eq.symm [Level.one]) (mkConst ``Nat) (hty.getArg! 1) (hty.getArg! 2) d.toExpr))
+    if hyps.isEmpty then return false
+    let z := mkRawNatLit 0
+    let hAdd := (← mkAppM ``HAdd.hAdd #[z, z]).appFn!.appFn!
+    let hMul := (← mkAppM ``HMul.hMul #[z, z]).appFn!.appFn!
+    let hMax := (← mkAppM ``Max.max #[z, z]).appFn!.appFn!
+    let mut lAcc? : Option MLinTerm := none
+    let mut rAcc? : Option MLinTerm := none
+    let mut hAcc? : Option Expr := none
+    let mut curL := upL
+    let mut curR := loR
+    for _ in [:16] do
+      if mLinPairLe curL curR then break
+      let mut stepOpt : Option (MLinTerm × MLinTerm × Expr) := none
+      -- Check variable deficits
+      for (v, cL) in curL.2 do
+        if stepOpt.isSome then break
+        let (cR, _) := mLinMapExtract v curR.2
+        if cL > cR then
+          let d := cL - cR
+          for (hl, hr, hPrf) in hyps do
+            if stepOpt.isSome then break
+            match hl with
+            | .var i =>
+                if i == v && !hr.hasVar i then
+                  let hlE := hl.evalExpr hAdd hMul hMax atoms
+                  let hrE := hr.evalExpr hAdd hMul hMax atoms
+                  let (sl, sr, sh) :=
+                    if d == 1 then (hl, hr, hPrf)
+                    else (.scale d hl, .scale d hr, mkApp4 (mkConst ``Nat.mul_le_mul_left) hlE hrE (mkRawNatLit d) hPrf)
+                  stepOpt := some (sl, sr, sh)
+            | _ => pure ()
+      -- Check constant deficit using `const c ≤ var j` hyps
+      if stepOpt.isNone && curL.1 > curR.1 then
+        let d := curL.1 - curR.1
+        for (hl, hr, hPrf) in hyps do
+          if stepOpt.isSome then break
+          match hl, hr with
+          | .const c, .var j =>
+              if c > 0 then
+                let (cR, _) := mLinMapExtract j curR.2
+                let (cL, _) := mLinMapExtract j curL.2
+                if cR > cL then
+                  let k := min (cR - cL) ((d + c - 1) / c)
+                  let hlE := hl.evalExpr hAdd hMul hMax atoms
+                  let hrE := hr.evalExpr hAdd hMul hMax atoms
+                  let (sl, sr, sh) :=
+                    if k == 1 then (hl, hr, hPrf)
+                    else (.scale k hl, .scale k hr, mkApp4 (mkConst ``Nat.mul_le_mul_left) hlE hrE (mkRawNatLit k) hPrf)
+                  stepOpt := some (sl, sr, sh)
+          | _, _ => pure ()
+      let some (sl, sr, sh) := stepOpt | break
+      let uSr := sr.toUpper; let lSl := sl.toLower
+      curL := (curL.1 + uSr.1, mLinMapAdd curL.2 uSr.2)
+      curR := (curR.1 + lSl.1, mLinMapAdd curR.2 lSl.2)
+      match lAcc?, rAcc?, hAcc? with
+      | none, none, none => lAcc? := some sl; rAcc? := some sr; hAcc? := some sh
+      | some la, some ra, some ha =>
+          let laE := la.evalExpr hAdd hMul hMax atoms
+          let raE := ra.evalExpr hAdd hMul hMax atoms
+          let slE := sl.evalExpr hAdd hMul hMax atoms
+          let srE := sr.evalExpr hAdd hMul hMax atoms
+          lAcc? := some (.add la sl)
+          rAcc? := some (.add ra sr)
+          hAcc? := some (mkApp6 (mkConst ``Nat.add_le_add) laE raE slE srE ha sh)
+      | _, _, _ => break
+    if !mLinPairLe curL curR then return false
+    let (some lAcc, some rAcc, some hAcc) := (lAcc?, rAcc?, hAcc?) | return false
+    let prf := mkApp7 (mkConst ``AstMetric.linTerm_le_of_check_with_le)
+      envE lt.quote rt.quote lAcc.quote rAcc.quote hAcc rflBoolTrue
+    if ← isTypeCorrect prf then
+      g.assign prf; return true
+    return false
+
 meta partial def runAutoAst (hTMOpt : Option Expr) : TacticM Unit := do
   let g ← getMainGoal
   g.withContext do
@@ -1975,6 +2320,8 @@ meta partial def runAutoAst (hTMOpt : Option Expr) : TacticM Unit := do
     let bNorm ← normForOmega b
     let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[bNorm, rhs])
     g.assign (wrapHoisted st.hoisted (← withLCtx st.hoistLCtx (← getLocalInstances) (mkAppM ``Nat.le_trans #[prf, m])))
+    if (← tryLinSolveGoal m.mvarId!) then
+      setGoals []; return
     setGoals [m.mvarId!]
     try evalTactic (← `(tactic| omega))
     catch ex => throwError "auto_ast: synthesized bound `{bNorm}` did not close `{bNorm} ≤ {rhs}` via `omega`:\n{ex.toMessageData}"

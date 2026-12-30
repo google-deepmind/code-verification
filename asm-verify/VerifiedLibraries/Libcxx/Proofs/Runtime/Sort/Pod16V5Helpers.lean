@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 
 /-!

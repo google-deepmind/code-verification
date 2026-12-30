@@ -22,4 +22,35 @@ theorem DY.Comparse.serialize_eq_1 :
       DY.Comparse.serialize x = DY.Comparse.ParseableSerializeable.mf.serialize x :=
   @_root_.DY.Comparse.serialize.eq_1
 
+theorem DY.Comparse.bytesLike_length
+    [DY.BytesFunctor] [DY.BytesLength]
+    [DY.BytesFunctor.Has DY.Literal.SubF] [DY.BytesLength.Has DY.Literal.SubF.length]
+    [DY.BytesFunctor.Has DY.Concat.SubF] [DY.BytesLength.Has DY.Concat.SubF.length]
+    (b : DY.Bytes) :
+    Comparse.BytesLike.length b = b.length := by
+  rfl
+
+theorem DY.Comparse.bytesLike_empty
+    [DY.BytesFunctor] [DY.BytesLength]
+    [DY.BytesFunctor.Has DY.Literal.SubF] [DY.BytesLength.Has DY.Literal.SubF.length]
+    [DY.BytesFunctor.Has DY.Concat.SubF] [DY.BytesLength.Has DY.Concat.SubF.length] :
+    (Comparse.BytesLike.empty : DY.Bytes) = DY.Literal.literalToBytes ByteArray.empty := by
+  rfl
+
+theorem DY.Comparse.bytesLike_concat
+    [DY.BytesFunctor] [DY.BytesLength]
+    [DY.BytesFunctor.Has DY.Literal.SubF] [DY.BytesLength.Has DY.Literal.SubF.length]
+    [DY.BytesFunctor.Has DY.Concat.SubF] [DY.BytesLength.Has DY.Concat.SubF.length]
+    (a b : DY.Bytes) :
+    Comparse.BytesLike.concat a b = DY.Concat.concat a b := by
+  rfl
+
+theorem DY.Comparse.bytesLike_fromByteArray
+    [DY.BytesFunctor] [DY.BytesLength]
+    [DY.BytesFunctor.Has DY.Literal.SubF] [DY.BytesLength.Has DY.Literal.SubF.length]
+    [DY.BytesFunctor.Has DY.Concat.SubF] [DY.BytesLength.Has DY.Concat.SubF.length]
+    (ba : ByteArray) :
+    (Comparse.BytesLike.fromByteArray ba : DY.Bytes) = DY.Literal.literalToBytes ba := by
+  rfl
+
 end

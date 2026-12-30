@@ -33,6 +33,7 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateArms0
 import LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateArms1
 import LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateArms2
 import LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateArms3
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `V1State` Merge Main Loop & `V1MergeDepsU` Top Proof (`ProtoMergeV1StateLoop`)
@@ -43,6 +44,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateLoop
 
 open Arm64 (leBytes16 leBytes32 leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk AbiSpec MachineRegs SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   length_leBytes64 length_leBytes128
@@ -249,7 +251,6 @@ local macro "v1_jt_arm" off:num jtByte:term:max armThm:ident : tactic => do
     ipm have hw0 consuming hw0_r by
       (show ptsTo msgPtr .full (leBytes64 word0) ⊢ ptsToU64 msgPtr .full word0 from Entails.refl _)
     ipm have hm consuming [hw0, hR0] by hpk.2.2
-    ipm have pers hctx' borrowing H by v1_pers_elim_l
     v5_ipm_apply ($armThm deps rest0 len curM cur rest wt_f word0 curPhys curSlots hctxL hpk.2.1 hih)))
 
 private theorem v1_loop_jt (curM : V1State) (cur rest : List (BitVec 8)) (keyVal : BitVec 64)

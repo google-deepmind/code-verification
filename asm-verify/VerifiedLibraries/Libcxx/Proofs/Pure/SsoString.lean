@@ -467,6 +467,187 @@ theorem alignAllocSize_gt_24 {newSize : Nat} (h : SSO_MAX_LEN < newSize) :
   unfold alignAllocSize alignUp8 SSO_MAX_LEN at *
   split <;> omega
 
+theorem alignAllocSize_eq_div8 (n : Nat) :
+    alignAllocSize n = let c := (n / 8 + 1) * 8; if c = 24 then 26 else c := by
+  unfold alignAllocSize alignUp8
+  have hdiv : (n + 1 + 7) / 8 = n / 8 + 1 := by omega
+  simp [hdiv]
+
+theorem alignAllocSize_ge_26 {n : Nat} (hn : SSO_MAX_LEN < n) :
+    26 ≤ alignAllocSize n := by
+  unfold alignAllocSize alignUp8 SSO_MAX_LEN at *
+  split <;> omega
+
+theorem alignAllocSize_le_add8 {n : Nat} (hn : SSO_MAX_LEN < n) :
+    alignAllocSize n ≤ n + 8 := by
+  unfold alignAllocSize alignUp8 SSO_MAX_LEN at *
+  split <;> omega
+
+theorem alignAllocSize_props {n : Nat} (hgt : SSO_MAX_LEN < n) (hle : n ≤ 2 ^ 30) :
+    26 ≤ alignAllocSize n ∧
+    alignAllocSize n % 2 = 0 ∧
+    n < alignAllocSize n ∧
+    alignAllocSize n ≤ n + 8 ∧
+    alignAllocSize n < 2 ^ 63 := by
+  unfold alignAllocSize alignUp8 SSO_MAX_LEN at *
+  split <;> omega
+
+/-- Allocation capacity chosen by `libc++` when growing a string of capacity `oldCap` to hold `n`
+characters (passing `oldCap = 23` for SSO mode so `oldCap - 1 = 22`). -/
+@[expose] def stdStringGrowCap (oldCap n : Nat) : Nat :=
+  alignAllocSize (max n (2 * (oldCap - 1)))
+
+theorem stdStringGrowCap_props {oldCap n : Nat} (hold : 23 ≤ oldCap)
+    (holdLe : oldCap ≤ 2 ^ 30) (hnLe : n ≤ 2 ^ 30) :
+    26 ≤ stdStringGrowCap oldCap n ∧
+    stdStringGrowCap oldCap n % 2 = 0 ∧
+    n < stdStringGrowCap oldCap n ∧
+    stdStringGrowCap oldCap n ≤ max (2 * oldCap) (max n 44) + 8 ∧
+    stdStringGrowCap oldCap n < 2 ^ 63 ∧
+    48 ≤ stdStringGrowCap oldCap n := by
+  unfold stdStringGrowCap alignAllocSize alignUp8
+  split <;> omega
+
+/-! ## 6b. BitVec Alignment & SSO / Long Tag-Bit Bridges -/
+
+private theorem bv64_and_mask8 (x : BitVec 64) :
+    x &&& 0xfffffffffffffff8#64 = (x >>> 3) <<< 3 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+  by_cases hlt : i < 3
+  · have hbi : (0xfffffffffffffff8#64 : BitVec 64).getLsbD i = false := by
+      have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+      rcases this with rfl | rfl | rfl <;> decide
+    simp only [hbi, Bool.and_false, hlt, decide_true, Bool.not_true, Bool.false_and]
+  · have hbit : (0xfffffffffffffff8#64 : BitVec 64).getLsbD i = true := by
+      have hnot : (0xfffffffffffffff8#64 : BitVec 64) = ~~~(7#64) := by decide
+      have h7 : (7#64 : BitVec 64).getLsbD i = false := by
+        simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and]
+        have hp : 8 ≤ 2 ^ i := by
+          calc 8 = 2 ^ 3 := rfl
+            _ ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
+        exact Nat.testBit_lt_two_pow (by omega)
+      rw [hnot, BitVec.getLsbD_not, h7]
+      simp [hi]
+    simp [hbit, show ¬(i < 3) by omega, show 3 + (i - 3) = i by omega, hi]
+
+theorem bv64_align8_add8 {n : Nat} (hn : n + 8 < 2 ^ 64) :
+    (BitVec.ofNat 64 n &&& 0xfffffffffffffff8#64) + 8#64 =
+      BitVec.ofNat 64 (alignUp8 (n + 1)) := by
+  rw [bv64_and_mask8]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+    BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, alignUp8]
+  rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (by omega : n / 2 ^ 3 * 2 ^ 3 < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (by omega : n / 2 ^ 3 * 2 ^ 3 + 8 % 2 ^ 64 < 2 ^ 64)]
+  rw [Nat.mod_eq_of_lt (by omega : (n + 1 + 7) / 8 * 8 < 2 ^ 64)]
+  omega
+
+theorem alignAllocSize_bv64 {n : BitVec 64} (hn : n.toNat + 8 < 2 ^ 64) :
+    (if ((n &&& 0xfffffffffffffff8#64) + 8#64 == 24#64) = true then 26#64
+     else (n &&& 0xfffffffffffffff8#64) + 8#64) =
+      BitVec.ofNat 64 (alignAllocSize n.toNat) := by
+  have hadd : (n &&& 0xfffffffffffffff8#64) + 8#64 = BitVec.ofNat 64 (alignUp8 (n.toNat + 1)) := by
+    have h := bv64_align8_add8 (n := n.toNat) hn
+    simpa [BitVec.ofNat_toNat] using h
+  have hlt : alignUp8 (n.toNat + 1) < 2 ^ 64 := by
+    unfold alignUp8; omega
+  rw [hadd]
+  unfold alignAllocSize
+  by_cases h24 : alignUp8 (n.toNat + 1) = 24
+  · simp [h24]
+  · have hne : BitVec.ofNat 64 (alignUp8 (n.toNat + 1)) ≠ 24#64 := by
+      intro heq
+      have ht := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at ht
+      exact h24 ht
+    have hbeq : (BitVec.ofNat 64 (alignUp8 (n.toNat + 1)) == 24#64) = false :=
+      beq_false_of_ne hne
+    simp [h24, hbeq]
+
+theorem sso_lsl1_trunc8 {n : BitVec 64} (_hle : n.toNat ≤ 22) :
+    ((n.truncate 32) <<< 1).truncate 8 = ssoHeaderByte n.toNat := by
+  unfold ssoHeaderByte
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+  omega
+
+theorem sso_tag_zext32_and1 {len : Nat} (_hle : len ≤ 22) :
+    BitVec.zeroExtend 32 (BitVec.ofNat 8 (len * 2)) &&& 1#32 = 0#32 := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.and_one_is_mod]
+
+theorem sso_tag_zext32_and1_eq_zero {len : Nat} (hle : len ≤ 22) :
+    (BitVec.zeroExtend 32 (BitVec.ofNat 8 (len * 2)) &&& 1#32 == 0#32) = true := by
+  rw [sso_tag_zext32_and1 hle]
+  rfl
+
+theorem sso_tag_zext64_lsr1 {len : Nat} (hle : len ≤ 22) :
+    BitVec.zeroExtend 64 (BitVec.ofNat 8 (len * 2)) >>> 1 = BitVec.ofNat 64 len := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.zeroExtend, BitVec.toNat_ushiftRight, BitVec.toNat_setWidth,
+    BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem sso_tag_zext64_and1_ne_zero {len : Nat} (_hle : len ≤ 22) :
+    (BitVec.zeroExtend 64 (BitVec.ofNat 8 (len * 2)) &&& 1#64 != 0#64) = false := by
+  rw [bne_eq_false_iff_eq]
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.and_one_is_mod]
+
+theorem sso_tag_zext64_and1_eq_zero {len : Nat} (hle : len ≤ 22) :
+    (BitVec.zeroExtend 64 (BitVec.ofNat 8 (len * 2)) &&& 1#64 == 0#64) = true := by
+  rw [beq_iff_eq]
+  exact bne_eq_false_iff_eq.mp (sso_tag_zext64_and1_ne_zero hle)
+
+theorem long_tag_zext32_and1 (cap : Nat) :
+    BitVec.zeroExtend 32 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#32 = 1#32 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  cases i with
+  | zero => simp
+  | succ k =>
+    simp only [BitVec.getLsbD_and, getLsbD_one_succ, Bool.and_false]
+
+theorem long_tag_zext32_and1_ne_zero (cap : Nat) :
+    (BitVec.zeroExtend 32 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#32 == 0#32) =
+      false := by
+  rw [long_tag_zext32_and1 cap]
+  rfl
+
+theorem long_tag_zext64_and1_ne_zero (cap : Nat) :
+    (BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#64 != 0#64) =
+      true := by
+  rw [bne_iff_ne]
+  intro h
+  have h0 := congrArg (fun v => v.getLsbD 0) h
+  simp at h0
+
+theorem long_tag_zext64_and1_eq_zero (cap : Nat) :
+    (BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#64 == 0#64) =
+      false := by
+  rw [beq_eq_false_iff_ne]
+  exact bne_iff_ne.mp (long_tag_zext64_and1_ne_zero cap)
+
+theorem long_capWord_and_not1 {cap : Nat} (heven : cap % 2 = 0) (_hcap64 : cap < 2 ^ 64) :
+    (BitVec.ofNat 64 cap ||| 1#64) &&& 0xfffffffffffffffe#64 = BitVec.ofNat 64 cap := by
+  have hmask : (0xfffffffffffffffe#64 : BitVec 64) = ~~~1#64 := by decide
+  rw [hmask]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  cases i with
+  | zero =>
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_not,
+      BitVec.getLsbD_ofNat, show (0 : Nat) < 64 by decide, decide_true, Bool.true_and,
+      Nat.testBit_zero, heven]
+    decide
+  | succ k =>
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, getLsbD_one_succ, Bool.or_false,
+      getLsbD_not_one_succ hi, Bool.and_true]
+
 /-! ## 7. Pure Byte-List Algebra for String Mutators -/
 
 /-- Pure model of `std::string::push_back`. -/

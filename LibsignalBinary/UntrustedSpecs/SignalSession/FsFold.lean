@@ -71,6 +71,10 @@ theorem SameFiles.setEntry {a b : FsState} (ha : FsTreeWf a.tree) (hb : FsTreeWf
 theorem NoFiles.base : NoFiles ({} : FsState) :=
   CryptoVerification.SignalSession.NoFiles.base
 
+theorem initFsState_tree (i : Process.ProcessInputs) :
+    (Process.initFsState i).tree = (filesFold i.files (dirsFold i.dirs {})).tree :=
+  CryptoVerification.SignalSession.initFsState_tree i
+
 /-- The loaded file system is the files fold over the directories fold. -/
 theorem initFsState_entries (i : Process.ProcessInputs) (q : FsPath)
     (hq : q ∉ stdioPaths.map normalizePath) :

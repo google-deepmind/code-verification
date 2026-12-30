@@ -118,7 +118,7 @@ private theorem foldl_setDir_ne (prefs : List Arm64.FsPath) (fs : Arm64.FsState)
   induction prefs generalizing fs with
   | nil => rfl
   | cons hd tl ih =>
-    rw [List.foldl_cons, ih _ (hfs.setEntry hd (some .dir)) (fun h => hnot (List.mem_cons_of_mem hd h)),
+    rw [List.foldl_cons, ih (fs.setEntry hd (some .dir)) (hfs.setEntry hd (some .dir)) (fun h => hnot (List.mem_cons_of_mem hd h)),
       setEntry_entries_ne _ hfs _ _ _ (fun h => hnot (by simp [h]))]
 
 private theorem foldl_setDir_mem (prefs : List Arm64.FsPath) (fs : Arm64.FsState)
@@ -130,9 +130,9 @@ private theorem foldl_setDir_mem (prefs : List Arm64.FsPath) (fs : Arm64.FsState
   | cons hd tl ih =>
     rw [List.foldl_cons]
     by_cases htl : k ∈ tl
-    · exact ih _ (hfs.setEntry hd (some .dir)) htl
+    · exact ih (fs.setEntry hd (some .dir)) (hfs.setEntry hd (some .dir)) htl
     · obtain rfl : k = hd := (List.mem_cons.mp hmem).resolve_right htl
-      rw [foldl_setDir_ne _ _ (hfs.setEntry k (some .dir)) k htl, hfs.state_entries_setEntry]
+      rw [foldl_setDir_ne _ (fs.setEntry k (some .dir)) (hfs.setEntry k (some .dir)) k htl, hfs.state_entries_setEntry]
       simp
 
 /-- Last-write-wins lookup on a file list by normalized path. -/

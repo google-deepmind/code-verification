@@ -30,14 +30,16 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureS
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5RejKeccak
 import LibsignalBinary.Proofs.Common.V5Kit
+import LibsignalBinary.Proofs.Common.FastSep
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768V5Decaps
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (State Step Steps Program)
 open AsmCore (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open AsmCore.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent SepNoStop Entails emp Dfrac MachineRegs StackBelow
-  ExecAt Reaches stopAllowed partialStop ptsTo ptsToUninit regsOwn AbiCallOk AbiSpec
+  ExecAt Reaches stopAllowed partialStopMon stopAllowedMon ptsTo ptsToUninit regsOwn AbiCallOk AbiSpec
   sepConj_assoc sepConj_comm sepConj_left_comm sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_emp sepConj_elim_left sepConj_elim_right
   pure_sepConj_intro_left pure_sepConj_elim_left sepExists_intro sepExists_elim
@@ -53,10 +55,10 @@ open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64CallCfg Arm64AtomHints
   arm64V4Arch arm64RawTable arm64RawRel checkArm64Atom checkAtomNoTpidr
   checkArm64AtomPartialProgress FrameChunksAbLayout AtomLiveVeneersLoaded
   atomLiveVeneersLoaded_of_atomVeneersLoaded atomLiveVeneersLoaded_of_relocs
-  Arm64AbiLowerSoundPartialNoTpidrWith
-  arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
-  abiCallOk_of_abiLowerSoundPartialNoTpidrWith
-  fnSpecAt_of_abiLowerSoundPartialNoTpidrWith
+  Arm64AbiLowerSoundPartialMonNoTpidrWith
+  arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
+  abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith
+  fnSpecAt_of_abiLowerSoundPartialMonNoTpidrWith
   callConvToCallSig? readCallConvArgs readCallConvRets
   wpOps_cons_pure_erased wpOps_cons_load_erased wpOps_cons_store_full_erased
   wpOps_cons_isaRaw_erased wpOps_cons_call_erased
@@ -98,6 +100,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpe
 open ProofLib.Core.V5 (BufCell BufMem interpBufMem interpBufCell updateBytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim (disjointRange isDfracFull)
 open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine (
+  idxTreeOfList get?_idxTreeOfList NatTrie FastEnv memWBeq memWBeq_eq_beq
   disjointRange_iff lookupSlot lookupSlot_mem dropOverlapSlots allDisjoint
   updateBytes_length updateBytes_slice_eq updateBytes_slice_disjoint
   bv64_add_ofNat_add bv64_add_ofNat_sub bv64_add_neg_ofNat bv64_align16_or bv64_add_toNat_le
@@ -278,14 +281,15 @@ private theorem entails_pure_frame {p : Prop} {A B F : SepProp} (hp : p) (h : A 
   exact (AtomSep.Entails.of_eq (AtomSep.emp_sepConj _).symm).trans (AtomSep.sepConj_mono (AtomSep.pure_intro hp) (AtomSep.Entails.refl _))
 
 private def valEq : Val → Val → Bool
-  | .int .w8 v1, .int .w8 v2 => v1 == v2 | .int .w16 v1, .int .w16 v2 => v1 == v2
-  | .int .w32 v1, .int .w32 v2 => v1 == v2 | .int .w64 v1, .int .w64 v2 => v1 == v2
-  | .v128 v1, .v128 v2 => v1 == v2 | .bool b1, .bool b2 => b1 == b2 | _, _ => false
+  | .int .w8 v1, .int .w8 v2 => Nat.beq v1.toNat v2.toNat | .int .w16 v1, .int .w16 v2 => Nat.beq v1.toNat v2.toNat
+  | .int .w32 v1, .int .w32 v2 => Nat.beq v1.toNat v2.toNat | .int .w64 v1, .int .w64 v2 => Nat.beq v1.toNat v2.toNat
+  | .v128 v1, .v128 v2 => Nat.beq v1.toNat v2.toNat | .bool b1, .bool b2 => b1 == b2 | _, _ => false
 
 private theorem valEq_sound {a b : Val} (h : valEq a b = true) : a = b := by
-  cases a <;> cases b <;> simp [valEq] at h ⊢
-  · rename_i w1 _ w2 _; cases w1 <;> cases w2 <;> simp at h ⊢ <;> exact h
-  all_goals exact h
+  cases a <;> cases b <;> simp only [valEq] at h ⊢ <;> try cases h
+  · rename_i w1 _ w2 _; cases w1 <;> cases w2 <;> simp only [] at h ⊢ <;> first | cases h | exact congrArg (Val.int _) (BitVec.eq_of_toNat_eq (Nat.beq_eq.mp h))
+  · exact congrArg Val.v128 (BitVec.eq_of_toNat_eq (Nat.beq_eq.mp h))
+  · exact congrArg Val.bool (beq_iff_eq.mp h)
 
 private def listEqBy {α : Type} (eq : α → α → Bool) : List α → List α → Bool
   | [], [] => true | x :: xs, y :: ys => eq x y && listEqBy eq xs ys | _, _ => false
@@ -295,6 +299,70 @@ private theorem listEqBy_sound {α : Type} {eq : α → α → Bool}
   induction l1 generalizing l2 with
   | nil => cases l2 <;> simp [listEqBy] at h ⊢
   | cons x xs ih => cases l2 with | nil => simp [listEqBy] at h | cons y ys => simp only [listEqBy, Bool.and_eq_true] at h; rw [hs h.1, ih h.2]
+
+private def dec768BlocksTree : ProofLib.Arm64.V4.IdxTree V4Block := idxTreeOfList mlkemV5Decaps768_l1.blocks
+private theorem dec768BlocksTree_get? (i : Nat) : dec768BlocksTree.get? i = mlkemV5Decaps768_l1.blocks[i]? := get?_idxTreeOfList mlkemV5Decaps768_l1.blocks i
+
+private def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+  match n with | 0 => k 0 | m + 1 => k (m + 1)
+private theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
+  cases n <;> rfl
+
+private def forceIdxTree {α β : Type} : ProofLib.Arm64.V4.IdxTree α → (ProofLib.Arm64.V4.IdxTree α → β) → β
+  | .empty, k => k .empty
+  | .leaf a, k => k (.leaf a)
+  | .node s l r, k => forceNat s fun s' => forceIdxTree l fun l' => forceIdxTree r fun r' => k (.node s' l' r')
+private theorem forceIdxTree_eq {α β : Type} : ∀ (t : ProofLib.Arm64.V4.IdxTree α) (k : ProofLib.Arm64.V4.IdxTree α → β), forceIdxTree t k = k t
+  | .empty, _ => rfl
+  | .leaf _, _ => rfl
+  | .node s l r, k => by dsimp only [forceIdxTree]; rw [forceNat_eq, forceIdxTree_eq l, forceIdxTree_eq r]
+
+private theorem forceTrie_eq {α β : Type} (t : NatTrie α) (k : NatTrie α → β) :
+    MlKemV5RejKeccak.forceTrie t k = k t := by cases t <;> rfl
+
+private def forceList {α β : Type} : List α → (List α → β) → β
+  | [], k => k []
+  | x :: xs, k => forceList xs fun xs' => k (x :: xs')
+private theorem forceList_eq {α β : Type} : ∀ (l : List α) (k : List α → β), forceList l k = k l
+  | [], _ => rfl
+  | _ :: _, _ => by simp only [forceList, forceList_eq]
+
+private def fastEnvPushK {α β : Type} (e : FastEnv α) (v : α) (k : FastEnv α → β) : β :=
+  forceNat (Nat.add e.depth 1) fun d' =>
+    MlKemV5RejKeccak.forceTrie (e.trie.set e.depth (some v)) fun t' =>
+      k ⟨d', t'⟩
+private theorem fastEnvPushK_eq {α β : Type} (e : FastEnv α) (v : α) (k : FastEnv α → β) :
+    fastEnvPushK e v k = k (e.push v) := by
+  simp only [fastEnvPushK, FastEnv.push, forceNat_eq, forceTrie_eq]
+
+private def fastEnvPushListK {α β : Type} : FastEnv α → List α → (FastEnv α → β) → β
+  | e, [], k => k e
+  | e, v :: rest, k => fastEnvPushK e v fun e' => fastEnvPushListK e' rest k
+private theorem fastEnvPushListK_eq {α β : Type} :
+    ∀ (e : FastEnv α) (xs : List α) (k : FastEnv α → β), fastEnvPushListK e xs k = k (FastEnv.pushList e xs)
+  | _, [], _ => rfl
+  | _, _ :: _, _ => by simp only [fastEnvPushListK, fastEnvPushK_eq, FastEnv.pushList, fastEnvPushListK_eq]
+
+private def fastEnvOfArgsK {α β : Type} (args : List α) (k : FastEnv α → β) : β :=
+  fastEnvPushListK FastEnv.empty args k
+private theorem fastEnvOfArgsK_eq {α β : Type} (args : List α) (k : FastEnv α → β) :
+    fastEnvOfArgsK args k = k (FastEnv.ofArgs args) :=
+  fastEnvPushListK_eq FastEnv.empty args k
+
+private theorem nat_land1_eq (n : Nat) : Nat.land n 1 = n % 2 := by
+  change n &&& 1 = n % 2; simp [Nat.and_two_pow_sub_one_eq_mod n 1]
+private theorem nat_land7_eq (n : Nat) : Nat.land n 7 = n % 8 := by
+  change n &&& 7 = n % 8; simpa using Nat.and_two_pow_sub_one_eq_mod n 3
+private theorem nat_land15_eq (n : Nat) : Nat.land n 15 = n % 16 := by
+  change n &&& 15 = n % 16; simpa using Nat.and_two_pow_sub_one_eq_mod n 4
+private theorem nat_shr3_eq (n : Nat) : Nat.shiftRight n 3 = n / 8 := by
+  change n >>> 3 = n / 8; simpa using Nat.shiftRight_eq_div_pow n 3
+private theorem nat_shl3_eq (n : Nat) : Nat.shiftLeft n 3 = 8 * n := by
+  change n <<< 3 = 8 * n; rw [Nat.shiftLeft_eq, Nat.mul_comm]
+private theorem nat_shl1_eq (n : Nat) : Nat.shiftLeft n 1 = 2 * n := by
+  change n <<< 1 = 2 * n; rw [Nat.shiftLeft_eq, Nat.mul_comm]
+private theorem nat_shr1_eq (n : Nat) : Nat.shiftRight n 1 = n / 2 := by
+  change n >>> 1 = n / 2; simpa using Nat.shiftRight_eq_div_pow n 1
 
 /-! ## 2. Memory-Safety Prologue Engine (`b0..b85`, backed by `MlKemV5SymEngine`) -/
 
@@ -459,7 +527,7 @@ private theorem stepExtOp_withBases_of_some (bases : Nat → BitVec 64) (dqs : N
     | _ => intro h; cases h
   | _ => cases h
 
-private def pruneW64Slots (eb : ExtBuf) : ExtBuf := { eb with slots := eb.slots.filter fun s => s.2.1 == .w64 }
+private def pruneW64Slots (eb : ExtBuf) : ExtBuf := { eb with slots := eb.slots.filter fun s => memWBeq s.2.1 .w64 }
 
 private theorem extBuf_matches_pruneW64 {bases : Nat → BitVec 64} {eb : ExtBuf} {c : BufCell}
     (h : eb.Matches bases c) : (pruneW64Slots eb).Matches bases c := by
@@ -496,40 +564,30 @@ private def msStepKeccak (ebufs : List ExtBuf) (oDesc o0 o1 outLen msgLim : Nat)
         else none
     | _, _, _, _ => none
 
+private def msStepCall (sym : SymId) (cc : CallConvId) (sargs senv : List ExtVal) (ebufs : List ExtBuf) : Option (List ExtVal × List ExtBuf) :=
+  match sym, cc, sargs with
+  | 0, 1, [.ptr bd od, .ptr bs os, .val (.int .w64 nv)] => match ebufs[bd]?, ebufs[bs]? with
+    | some ebd, some ebs => let n := nv.toNat
+      if msIsWritable ebd && Nat.ble (od + n) ebd.len && Nat.ble (os + n) ebs.len && (bd != bs || disjointRange od n os n) then
+        some (.ptr bd od :: senv, ebufs.set bd { ebd with slots := dropOverlapSlots od n ebd.slots }) else none
+    | _, _ => none
+  | 1, 1, [.ptr bd od, .val (.int .w64 _), .val (.int .w64 nv)] => match ebufs[bd]? with
+    | some ebd => let n := nv.toNat
+      if msIsWritable ebd && Nat.ble (od + n) ebd.len then some (.ptr bd od :: senv, ebufs.set bd { ebd with slots := dropOverlapSlots od n ebd.slots }) else none
+    | none => none
+  | 10, 2, [.ptr bs os, .val (.int .w64 nv), .ptr bd od] => match ebufs[bs]?, ebufs[bd]? with
+    | some ebs, some ebd =>
+      if Nat.ble 8 nv.toNat && Nat.ble (os + 8) ebs.len && msIsWritable ebd && Nat.ble (od + 32) ebd.len && (bd != bs || disjointRange od 32 os 8) then
+        some (senv, ebufs.set bd { ebd with slots := dropOverlapSlots od 32 ebd.slots }) else none
+    | _, _ => none
+  | 18, 1, [.ptr 0 oDesc, .ptr 0 o0, .ptr 0 o1] => (msStepKeccak ebufs oDesc o0 o1 64 72).map (.any :: senv, ·)
+  | 19, 3, [.ptr 0 oDesc, .ptr 0 o0, .val (.int .w64 ol0), .ptr 0 o1, .val (.int .w64 ol1)] =>
+    let outLen := ol0.toNat; if ol0 == ol1 && (outLen == 32 || outLen == 128) then (msStepKeccak ebufs oDesc o0 o1 outLen (2 ^ 32)).map (.any :: senv, ·) else none
+  | _, _, _ => none
+
 private def msStepOp (op : Op) (senv : List ExtVal) (ebufs : List ExtBuf) : Option (List ExtVal × List ExtBuf) :=
   match op with
-  | .call sym cc argVars =>
-    match sym, cc, argVars.map (extEnvGet senv) with
-    | 0, 1, [.ptr bd od, .ptr bs os, .val (.int .w64 nv)] =>
-      match ebufs[bd]?, ebufs[bs]? with
-      | some ebd, some ebs =>
-        let n := nv.toNat
-        if msIsWritable ebd && Nat.ble (od + n) ebd.len && Nat.ble (os + n) ebs.len && (bd != bs || disjointRange od n os n) then
-          some (.ptr bd od :: senv, ebufs.set bd { ebd with slots := dropOverlapSlots od n ebd.slots })
-        else none
-      | _, _ => none
-    | 1, 1, [.ptr bd od, .val (.int .w64 _), .val (.int .w64 nv)] =>
-      match ebufs[bd]? with
-      | some ebd =>
-        let n := nv.toNat
-        if msIsWritable ebd && Nat.ble (od + n) ebd.len then
-          some (.ptr bd od :: senv, ebufs.set bd { ebd with slots := dropOverlapSlots od n ebd.slots })
-        else none
-      | none => none
-    | 10, 2, [.ptr bs os, .val (.int .w64 nv), .ptr bd od] =>
-      match ebufs[bs]?, ebufs[bd]? with
-      | some ebs, some ebd =>
-        if Nat.ble 8 nv.toNat && Nat.ble (os + 8) ebs.len && msIsWritable ebd && Nat.ble (od + 32) ebd.len && (bd != bs || disjointRange od 32 os 8) then
-          some (senv, ebufs.set bd { ebd with slots := dropOverlapSlots od 32 ebd.slots })
-        else none
-      | _, _ => none
-    | 18, 1, [.ptr 0 oDesc, .ptr 0 o0, .ptr 0 o1] => (msStepKeccak ebufs oDesc o0 o1 64 72).map (.any :: senv, ·)
-    | 19, 3, [.ptr 0 oDesc, .ptr 0 o0, .val (.int .w64 ol0), .ptr 0 o1, .val (.int .w64 ol1)] =>
-      let outLen := ol0.toNat
-      if ol0 == ol1 && (outLen == 32 || outLen == 128) then
-        (msStepKeccak ebufs oDesc o0 o1 outLen (2 ^ 32)).map (.any :: senv, ·)
-      else none
-    | _, _, _ => none
+  | .call sym cc argVars => msStepCall sym cc (argVars.map (extEnvGet senv)) senv ebufs
   | .store w a v =>
     match stepExtOp msExtCfg msSymMap msAllocaMap (.store w a v) senv ebufs with
     | none => none
@@ -537,8 +595,14 @@ private def msStepOp (op : Op) (senv : List ExtVal) (ebufs : List ExtBuf) : Opti
       match extEnvGet senv a with
       | .ptr i _ => match ebufs'[i]? with | some eb' => some (senv', ebufs'.set i (pruneW64Slots eb')) | none => some (senv', ebufs')
       | _ => some (senv', ebufs')
-  | .isaRaw id _ =>
-    match arm64RawTable id with | some (_, _, retTys) => some (List.replicate retTys.length .any ++ senv, ebufs) | none => none
+  | .pure p args => match args with
+    | [a] => match extEnvGet senv a with | .any => some (.any :: senv, ebufs) | _ => stepExtOp msExtCfg msSymMap msAllocaMap (.pure p [a]) senv ebufs
+    | [a, b] => match extEnvGet senv a with
+      | .any => some (.any :: senv, ebufs)
+      | _ => match extEnvGet senv b with | .any => some (.any :: senv, ebufs) | _ => stepExtOp msExtCfg msSymMap msAllocaMap (.pure p [a, b]) senv ebufs
+    | _ => stepExtOp msExtCfg msSymMap msAllocaMap (.pure p args) senv ebufs
+  | .load .w128 a => match stepExtOp msExtCfg msSymMap msAllocaMap (.load .w128 a) senv ebufs with | some (_ :: senv', ebufs') => some (.any :: senv', ebufs') | _ => none
+  | .isaRaw id _ => match arm64RawTable id with | some (_, _, retTys) => some (List.replicate retTys.length .any ++ senv, ebufs) | none => none
   | _ => stepExtOp msExtCfg msSymMap msAllocaMap op senv ebufs
 
 private def msStepOps : List Op → List ExtVal → List ExtBuf → Option (List ExtVal × List ExtBuf)
@@ -569,6 +633,58 @@ private def msStepBlock (fn : V4Fn) (bid : BlockId) (sargs : List ExtVal) (ebufs
 private def msRunN (fn : V4Fn) : Nat → BlockId → List ExtVal → List ExtBuf → Option (BlockId × List ExtVal × List ExtBuf)
   | 0, bid, sargs, ebufs => some (bid, sargs, ebufs)
   | n + 1, bid, sargs, ebufs => match msStepBlock fn bid sargs ebufs with | some (b', a', e') => msRunN fn n b' a' e' | none => none
+
+private abbrev msEb0 (sl : List (Nat × MemW × ExtVal)) : ExtBuf := { base := 0#64, len := 25792, dq := .full, slots := sl }
+private def MsSlOk (sl : List (Nat × MemW × ExtVal)) : Prop := ∀ s ∈ sl, s.2.1 = .w64
+private def MsRoOk (roTail : List ExtBuf) : Prop := ∀ eb ∈ roTail, eb.dq = .discarded ∧ eb.chunk16 = none ∧ eb.clobbered = [] ∧ eb.slots = []
+
+private theorem dropOverlapSlots_mem {off len : Nat} {sl : List (Nat × MemW × ExtVal)} {s : Nat × MemW × ExtVal} (h : s ∈ dropOverlapSlots off len sl) : s ∈ sl := by
+  induction sl with | nil => cases h | cons x xs ih =>
+    simp only [dropOverlapSlots] at h; split at h
+    · rcases List.mem_cons.mp h with rfl | h'; exact List.mem_cons_self; exact List.mem_cons_of_mem _ (ih h')
+    · exact List.mem_cons_of_mem _ (ih h)
+
+private def msRawRetCount (id : Nat) : Option Nat :=
+  (arm64RawTable id).map fun (_, _, retTys) => retTys.length
+
+private def msRawRet1Ids : List Nat :=
+  [822, 816, 25568, 944, 819, 5153, 25248, 818, 259, 2184, 936, 2594, 48112, 680, 835, 258,
+   2090, 20756, 2392, 47885, 935, 2102, 2098, 2094, 515, 5862, 771, 16912, 1074, 30400, 280,
+   2111, 30592, 1322, 2332, 4129, 2107, 275, 5219, 5283, 5347, 2328, 2456, 1344, 2097, 899,
+   1851, 272, 5248, 5504, 263, 2460, 2136]
+
+private def natSetOfList : List Nat → NatTrie Unit
+  | [] => .empty
+  | k :: rest => (natSetOfList rest).set k (some ())
+
+private theorem natSetOfList_mem : ∀ {ks : List Nat} {k : Nat}, (natSetOfList ks).get? k = some () → k ∈ ks
+  | [], _, h => by cases h
+  | x :: rest, k, h => by
+    simp only [natSetOfList, NatTrie.get?_set] at h
+    by_cases hkx : k = x
+    · subst hkx; exact List.mem_cons_self
+    · simp only [hkx, ↓reduceIte] at h; exact List.mem_cons_of_mem x (natSetOfList_mem h)
+
+private def msRawRet1Trie : NatTrie Unit := natSetOfList msRawRet1Ids
+
+private theorem msRawRet1Ids_ok :
+    msRawRet1Ids.all (fun id => match msRawRetCount id with | some 1 => true | _ => false) = true := by decide
+
+private def msRawRetCountFast (id : Nat) : Option Nat :=
+  match msRawRet1Trie.get? id with
+  | some () => some 1
+  | none => msRawRetCount id
+
+private theorem msRawRetCountFast_eq (id : Nat) : msRawRetCountFast id = msRawRetCount id := by
+  unfold msRawRetCountFast
+  cases h : msRawRet1Trie.get? id with
+  | none => rfl
+  | some u =>
+    cases u
+    have h1 := List.all_eq_true.mp msRawRet1Ids_ok id (natSetOfList_mem h)
+    cases hr : msRawRetCount id with
+    | none => simp [hr] at h1
+    | some n => cases n with | zero => simp [hr] at h1 | succ n' => cases n' with | zero => rfl | succ _ => simp [hr] at h1
 
 private theorem interpBufMem_focus_one {m : BufMem} {i : Nat} {c : BufCell} (h : m[i]? = some c) :
     ∃ R : SepProp, interpBufMem arm64V4Arch.logic m = (interpBufCell arm64V4Arch.logic c ∗ R) ∧
@@ -701,7 +817,7 @@ private theorem msStepOp_preserves_lens {op : Op} {senv senv' : List ExtVal} {eb
     split at hk; swap; cases hk; cases hk; exact hSetSame ebufs 0 eb0 _ hb0 ⟨rfl, rfl⟩
   cases op with
   | call sym cc argVars =>
-    unfold msStepOp at h; dsimp only at h; split at h
+    unfold msStepOp msStepCall at h; dsimp only at h; split at h
     · rename_i bd _ bs _ _ _; cases hbd : ebufs[bd]? with | none => simp [hbd] at h | some ebd =>
       cases hbs : ebufs[bs]? with | none => simp [hbd, hbs] at h | some _ =>
       simp only [hbd, hbs] at h; split at h <;> cases h; exact hSetSame ebufs bd ebd _ hbd ⟨rfl, rfl⟩
@@ -725,6 +841,16 @@ private theorem msStepOp_preserves_lens {op : Op} {senv senv' : List ExtVal} {eb
         | none => rw [hb1] at h; cases h; exact hl1
         | some eb' => rw [hb1] at h; cases h; rw [hSetSame b1 i eb' (pruneW64Slots eb') hb1 ⟨rfl, rfl⟩, hl1]
       all_goals cases h; exact hl1
+  | pure p args =>
+    unfold msStepOp at h; rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, cs⟩⟩⟩ <;> dsimp only at h
+    · exact hExt h
+    · cases ha : extEnvGet senv a <;> (rw [ha] at h; first | (cases h; rfl) | exact hExt h)
+    · cases ha : extEnvGet senv a <;> (rw [ha] at h; first | (cases h; rfl) | (cases hb : extEnvGet senv b <;> (rw [hb] at h; first | (cases h; rfl) | exact hExt h)))
+    · exact hExt h
+  | load w a => cases w with
+    | w128 => unfold msStepOp at h; dsimp only at h; cases h1 : stepExtOp msExtCfg msSymMap msAllocaMap (.load .w128 a) senv ebufs with
+      | none => rw [h1] at h; cases h | some p => rcases p with ⟨e1, _⟩; rw [h1] at h; cases e1 with | nil => cases h | cons _ _ => cases h; exact hExt h1
+    | _ => unfold msStepOp at h; dsimp only at h; exact hExt h
   | isaRaw id _ => unfold msStepOp at h; dsimp only at h; cases ht : arm64RawTable id <;> (rw [ht] at h; cases h); rfl
   | _ => unfold msStepOp at h; dsimp only at h; exact hExt h
 
@@ -769,6 +895,27 @@ private theorem wpOps_of_msStepOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       cases op <;> simp [MlKemV5SymEngine.strictExtHead_eq, MlKemV5SymEngine.strictExtBufs_eq]
     exact wpOps_of_stepExtOpsFast_rel (ops := [op]) (rest := rest) (fun _ => hAlign) (withBases_bases bases dqs ebufs) hSym hAlloca hFast hEnv hBufs hc
   cases op with
+  | pure p args =>
+    have hPA : ∀ {xs}, (∀ v, interpBufMem arm64V4Arch.logic m ∗ F ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k) →
+        (interpBufMem arm64V4Arch.logic m ∗ F ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.pure p xs :: rest) env k) := fun h => by
+      simp only [wpOps, ProofLib.V4.wpOp]; cases p with
+      | bin bop _ => by_cases hd : bop.isDiv <;> simp only [hd, ↓reduceIte, Bool.false_eq_true]; · change _ ⊢ (emp ∗ _); rw [show ∀ P : SepProp, (emp ∗ P) = P from fun P => by rw [AtomSep.sepConj_comm, AtomSep.sepConj_emp]]; exact h _
+                     · exact h _
+      | _ => exact h _
+    unfold msStepOp at hStep; rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, cs⟩⟩⟩ <;> dsimp only at hStep
+    · exact hNonCall hStep hCont
+    · cases ha : extEnvGet senv a with | any => rw [ha] at hStep; cases hStep; exact hPA fun _ => hCont _ m (.cons trivial hEnv) hBufs | _ => rw [ha] at hStep; exact hNonCall hStep hCont
+    · cases ha : extEnvGet senv a with | any => rw [ha] at hStep; cases hStep; exact hPA fun _ => hCont _ m (.cons trivial hEnv) hBufs | _ =>
+      rw [ha] at hStep; cases hb : extEnvGet senv b with | any => rw [hb] at hStep; cases hStep; exact hPA fun _ => hCont _ m (.cons trivial hEnv) hBufs | _ => rw [hb] at hStep; exact hNonCall hStep hCont
+    · exact hNonCall hStep hCont
+  | load w a =>
+    cases w with
+    | w128 =>
+      unfold msStepOp at hStep; dsimp only at hStep
+      cases hLd : stepExtOp msExtCfg msSymMap msAllocaMap (.load .w128 a) senv ebufs with | none => rw [hLd] at hStep; cases hStep | some p =>
+      rcases p with ⟨e1, b1⟩; rw [hLd] at hStep; cases e1 with | nil => cases hStep | cons _ e1' =>
+      cases hStep; exact hNonCall hLd fun env' m' hE' hB' => by cases hE' with | cons _ hE'' => exact hCont _ m' (.cons trivial hE'') hB'
+    | _ => exact hNonCall hStep hCont
   | isaRaw id argVars =>
     unfold msStepOp at hStep; dsimp only at hStep
     cases ht : arm64RawTable id with | none => rw [ht] at hStep; cases hStep | some tup =>
@@ -803,7 +950,7 @@ private theorem wpOps_of_msStepOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
             · rw [List.getElem?_set_ne (Ne.symm hji)] at hj; exact hB'.2 j eb hj)
       | _ => simp only [ha, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩; exact hCont env' m' hE' hB'
   | call sym cc argVars =>
-    unfold msStepOp at hStep; dsimp only at hStep
+    unfold msStepOp msStepCall at hStep; dsimp only at hStep
     have hGetCell : ∀ idx eb, ebufs[idx]? = some eb →
         let dqIdx := if idx == 0 then eb.dq else dqs idx
         ∃ bs, m[idx]? = some (.init (bases idx) dqIdx bs) ∧ ({ eb with base := bases idx, dq := dqIdx }).Matches bases (.init (bases idx) dqIdx bs) ∧
@@ -1156,14 +1303,15 @@ private theorem wpBlockPartial_of_msRunN {envCtx : Arm64EnvCtx} {cfg : Arm64Call
 
 private def extValSub : ExtVal → ExtVal → Bool
   | _, .any => true | .val v1, .val v2 => valEq v1 v2
-  | .ptr b1 o1, .ptr b2 o2 => b1 == b2 && o1 == o2 | .ptrPage b1 o1, .ptrPage b2 o2 => b1 == b2 && o1 == o2
-  | .ptrPageOff b1 o1, .ptrPageOff b2 o2 => b1 == b2 && o1 == o2 | _, _ => false
+  | .ptr b1 o1, .ptr b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2 | .ptrPage b1 o1, .ptrPage b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2
+  | .ptrPageOff b1 o1, .ptrPageOff b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2 | _, _ => false
 
 private theorem extValSub_sound {bases : Nat → BitVec 64} {a b : ExtVal} {v : Val} (h : extValSub a b = true) (hm : a.Matches bases v) : b.Matches bases v := by
   cases b with
   | any => trivial
   | val _ => cases a <;> simp [extValSub] at h; rw [← valEq_sound h]; exact hm
-  | _ => cases a <;> simp [extValSub] at h; rcases h with ⟨rfl, rfl⟩; exact hm
+  | ptr _ _ | ptrPage _ _ | ptrPageOff _ _ =>
+    cases a <;> simp only [extValSub, Bool.and_eq_true, Nat.beq_eq] at h <;> first | (cases h; done) | (rcases h with ⟨rfl, rfl⟩; exact hm)
 
 private theorem extEnvSub_sound {bases : Nat → BitVec 64} {l1 l2 : List ExtVal} {vs : List Val}
     (h : listEqBy extValSub l1 l2 = true) (hm : ExtEnvMatches bases l1 vs) : ExtEnvMatches bases l2 vs := by
@@ -1186,12 +1334,12 @@ private theorem msDqEq_sound {a b : Dfrac} (h : msDqEq a b = true) : a = b := by
   · cases a <;> cases b <;> first | rfl | cases hd
 
 private def msBufSub (a b : ExtBuf) : Bool :=
-  a.len == b.len && msDqEq a.dq b.dq && optBytesEq a.constBytes b.constBytes && (a.readConst == b.readConst) &&
+  Nat.beq a.len b.len && msDqEq a.dq b.dq && optBytesEq a.constBytes b.constBytes && (a.readConst == b.readConst) &&
   a.chunk16.isNone && b.chunk16.isNone && a.clobbered.isEmpty && b.clobbered.isEmpty && slotsSub a.slots b.slots
 
 private theorem msBufSub_sound {bases : Nat → BitVec 64} {a b : ExtBuf} {c : BufCell} {base : BitVec 64} {dq : Dfrac}
     (h : msBufSub a b = true) (hm : ({ a with base := base, dq := dq }).Matches bases c) : ({ b with base := base, dq := dq }).Matches bases c := by
-  unfold msBufSub at h; simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, List.isEmpty_iff] at h
+  unfold msBufSub at h; simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq, Option.isNone_iff_eq_none, List.isEmpty_iff] at h
   rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨hLen, _⟩, hCb⟩, _⟩, _⟩, hChB⟩, hClA⟩, _⟩, hSl⟩
   have hCbEq : a.constBytes = b.constBytes := by cases ha : a.constBytes <;> cases hb : b.constBytes <;> simp [ha, hb, optBytesEq] at hCb ⊢; exact hCb
   rcases hm with ⟨bs, rfl, hBsLen, h64, hConst, _, hSlots⟩
@@ -1270,116 +1418,1939 @@ private def argsB9 (i oA oB : Nat) : List ExtVal :=
     .val (.int .w64 20159#64), .ptr 0 oB, .ptr 0 5808,
     .any, .any, .any, .any, .val (.v128 81050410270963436549994084041727#128), .any ]
 
-private def argsB36 (i oA oB : Nat) : List ExtVal :=
-  [ .val (.int .w64 (BitVec.ofNat 64 i)), .ptr 0 oA, .ptr 4 0,
-    .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .val (.v128 0#128), .any,
-    .ptr 4 134, .any, .any, .any, .any, .ptr 0 oB,
-    .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any,
-    .val (.int .w64 62209#64), .val (.int .w64 3329#64), .ptr 0 11984 ]
-
-private def argsB60 : List ExtVal :=
-  [ .ptr 0 11984, .ptr 0 20832, .val (.int .w64 512#64), .val (.int .w64 1493#64),
-    .ptr 0 11984, .ptr 4 0, .ptr 1 384, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856,
-    .any, .any, .any, .val (.v128 323002139300386343124531078118684750591#128),
-    .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any ]
-
 private def argsB32 : List ExtVal := [.ptr 4 0, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856]
-private def argsB76 : List ExtVal := [.ptr 4 0, .ptr 1 384, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856]
 
-private def argsB11Mid (r : Nat) : List ExtVal :=
-  [.val (.int .w64 (BitVec.ofNat 64 r)), .ptr 0 (3762 + 320 * r), .val (.int .w64 62209#64), .ptr 4 0,
-   .ptr 0 (12000 + 512 * r), .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .any, .any,
-   .val (.int .w64 464#64), .val (.int .w64 20159#64), .ptr 0 (3482 + 320 * r), .ptr 0 5808,
-   .any, .any, .any, .any, .val (.v128 81050410270963436549994084041727#128), .any,
-   .val (.int .w64 (BitVec.ofNat 64 (r + 1))), .ptr 0 6240, .any, .val (.bool false)]
+/-! ### Section 2b: Affine Loop-Collapsing Memory-Safety Engine (`b9..b85`, 76 distinct blocks) -/
 
-private def argsB26Mid (r : Nat) : List ExtVal :=
-  [.val (.int .w64 36#64), .ptr 0 (12288 + 512 * r), .val (.int .w64 62209#64), .ptr 4 0,
-   .ptr 0 (12000 + 512 * r), .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .val (.int .w64 20159#64),
-   .ptr 0 (3482 + 320 * r), .ptr 0 5808, .any, .any, .any, .any,
-   .val (.int .w64 (BitVec.ofNat 64 (r + 1))), .ptr 0 (11984 + 512 * r), .any, .any]
+private def checkPairsNe32768 : List (BitVec 8) → Bool
+  | b0 :: b1 :: rest => !Nat.beq (AsmCore.word16OfBytesLE [b0, b1] 0).toNat 32768 && checkPairsNe32768 rest
+  | [] => true
+  | [_] => false
 
-private def argsB39Mid (r : Nat) : List ExtVal :=
-  [.val (.int .w64 (BitVec.ofNat 64 (r + 1))), .ptr 0 (22528 + 512 * r), .ptr 4 0,
-   .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .val (.v128 0#128), .any, .ptr 4 134,
-   .any, .any, .any, .any, .ptr 0 (5808 + 512 * r),
-   .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any,
-   .val (.int .w64 62209#64), .val (.int .w64 3329#64), .ptr 0 11984, .val (.int .w64 160#64),
-   .ptr 4 174, .val (.int .w64 64759#64), .val (.int .w64 64934#64)]
+private theorem zetasAtom_pairs_ne_32768 : checkPairsNe32768 zetasAtom.bytes = true := by decide +kernel
 
-private def argsB37Mid (r : Nat) : List ExtVal :=
-  [.val (.int .w64 (BitVec.ofNat 64 (r + 1))), .ptr 0 (22528 + 512 * r), .ptr 4 0,
-   .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .val (.v128 0#128), .any, .ptr 4 134,
-   .any, .any, .any, .any, .ptr 0 (5808 + 512 * r),
-   .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any,
-   .val (.int .w64 62209#64), .val (.int .w64 3329#64), .ptr 0 11984, .val (.int .w64 352#64), .ptr 4 222]
+private theorem decodeW16_pair_ne_32768 : ∀ {bs : List (BitVec 8)} {off : Nat},
+    checkPairsNe32768 bs = true → off % 2 = 0 → off + 2 ≤ bs.length →
+      ∃ v : BitVec 16, Val.decodeLE .w16 ((bs.drop off).take 2) = .int .w16 v ∧ v.toNat ≠ 32768
+  | [], _, _, _, hle => by simp at hle
+  | [_], _, h, _, _ => by cases h
+  | b0 :: b1 :: rest, 0, h, _, _ => by
+    simp only [checkPairsNe32768, Bool.and_eq_true, Bool.not_eq_true'] at h
+    exact ⟨AsmCore.word16OfBytesLE [b0, b1] 0, rfl, by intro hv; simp [hv] at h⟩
+  | _ :: _ :: _, 1, _, hev, _ => by omega
+  | _ :: _ :: rest, o + 2, h, hev, hle => by
+    simp only [checkPairsNe32768, Bool.and_eq_true] at h
+    simpa using decodeW16_pair_ne_32768 (bs := rest) h.2 (by omega) (by simp at hle; omega)
 
-private theorem ms_step_9_0_a :
-    msCheckStep mlkemV5Decaps768_l1 28 9 (argsB9 0 12000 3482) (msBufsWithSlots slotsB9)
-      11 (argsB11Mid 0) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_0_b :
-    msCheckStep mlkemV5Decaps768_l1 28 11 (argsB11Mid 0) (msBufsWithSlots slotsB9)
-      26 (argsB26Mid 0) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_0_c :
-    msCheckStep mlkemV5Decaps768_l1 27 26 (argsB26Mid 0) (msBufsWithSlots slotsB9)
-      9 (argsB9 1 12512 3802) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_1_a :
-    msCheckStep mlkemV5Decaps768_l1 28 9 (argsB9 1 12512 3802) (msBufsWithSlots slotsB9)
-      11 (argsB11Mid 1) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_1_b :
-    msCheckStep mlkemV5Decaps768_l1 28 11 (argsB11Mid 1) (msBufsWithSlots slotsB9)
-      26 (argsB26Mid 1) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_1_c :
-    msCheckStep mlkemV5Decaps768_l1 27 26 (argsB26Mid 1) (msBufsWithSlots slotsB9)
-      9 (argsB9 2 13024 4122) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_2_a :
-    msCheckStep mlkemV5Decaps768_l1 28 9 (argsB9 2 13024 4122) (msBufsWithSlots slotsB9)
-      11 (argsB11Mid 2) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_2_b :
-    msCheckStep mlkemV5Decaps768_l1 28 11 (argsB11Mid 2) (msBufsWithSlots slotsB9)
-      26 (argsB26Mid 2) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_9_2_c :
-    msCheckStep mlkemV5Decaps768_l1 27 26 (argsB26Mid 2) (msBufsWithSlots slotsB9)
-      32 argsB32 (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_32_to_36 :
-    msCheckStep mlkemV5Decaps768_l1 19 32 argsB32 (msBufsWithSlots slotsB9)
-      36 (argsB36 0 22528 5808) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_0_a :
-    msCheckStep mlkemV5Decaps768_l1 28 36 (argsB36 0 22528 5808) (msBufsWithSlots slotsB9)
-      39 (argsB39Mid 0) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_0_b :
-    msCheckStep mlkemV5Decaps768_l1 28 39 (argsB39Mid 0) (msBufsWithSlots slotsB9)
-      37 (argsB37Mid 0) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_0_c :
-    msCheckStep mlkemV5Decaps768_l1 27 37 (argsB37Mid 0) (msBufsWithSlots slotsB9)
-      36 (argsB36 1 23040 6320) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_1_a :
-    msCheckStep mlkemV5Decaps768_l1 28 36 (argsB36 1 23040 6320) (msBufsWithSlots slotsB9)
-      39 (argsB39Mid 1) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_1_b :
-    msCheckStep mlkemV5Decaps768_l1 28 39 (argsB39Mid 1) (msBufsWithSlots slotsB9)
-      37 (argsB37Mid 1) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_1_c :
-    msCheckStep mlkemV5Decaps768_l1 27 37 (argsB37Mid 1) (msBufsWithSlots slotsB9)
-      36 (argsB36 2 23552 6832) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_2_a :
-    msCheckStep mlkemV5Decaps768_l1 28 36 (argsB36 2 23552 6832) (msBufsWithSlots slotsB9)
-      39 (argsB39Mid 2) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_2_b :
-    msCheckStep mlkemV5Decaps768_l1 28 39 (argsB39Mid 2) (msBufsWithSlots slotsB9)
-      37 (argsB37Mid 2) (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_36_2_c :
-    msCheckStep mlkemV5Decaps768_l1 27 37 (argsB37Mid 2) (msBufsWithSlots slotsB9)
-      44 argsB32 (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_44_to_60 :
-    msCheckStep mlkemV5Decaps768_l1 46 44 argsB32 (msBufsWithSlots slotsB9)
-      60 argsB60 (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_60_to_76 :
-    msCheckStep mlkemV5Decaps768_l1 46 60 argsB60 (msBufsWithSlots slotsB9)
-      76 argsB76 (msBufsWithSlots slotsB9) = true := by decide +kernel
-private theorem ms_step_76_to_85 :
-    msCheckStep mlkemV5Decaps768_l1 54 76 argsB76 (msBufsWithSlots slotsB9)
-      85 argsB32 (msBufsWithSlots slotsB85) = true := by decide +kernel
+private theorem zetasAtom_decodeW16_ne_32768 {off : Nat} (hev : off % 2 = 0) (hbnd : off + 2 ≤ 256) :
+    ∃ v : BitVec 16, Val.decodeLE .w16 ((zetasAtom.bytes.drop off).take 2) = .int .w16 v ∧ v.toNat ≠ 32768 :=
+  decodeW16_pair_ne_32768 zetasAtom_pairs_ne_32768 hev (by rw [show zetasAtom.bytes.length = 256 by decide +kernel]; exact hbnd)
+
+private structure Aff where
+  c : Nat
+  dr : Nat
+  dk : Nat
+  dkNeg : Bool := false
+  deriving BEq, DecidableEq
+
+private def Aff.const (n : Nat) : Aff := { c := n, dr := 0, dk := 0, dkNeg := false }
+private def Aff.eval (r k : Nat) (a : Aff) : Nat :=
+  if a.dkNeg then a.c + a.dr * r - a.dk * k else a.c + a.dr * r + a.dk * k
+private def Aff.minVal (kMax : Nat) (a : Aff) : Nat :=
+  if a.dkNeg then Nat.sub a.c (Nat.mul a.dk kMax) else a.c
+private def Aff.maxVal (rMax kMax : Nat) (a : Aff) : Nat :=
+  if a.dkNeg then Nat.add a.c (Nat.mul a.dr rMax) else Nat.add (Nat.add a.c (Nat.mul a.dr rMax)) (Nat.mul a.dk kMax)
+private def Aff.wf (kMax : Nat) (a : Aff) : Bool := !a.dkNeg || Nat.ble (Nat.mul a.dk kMax) a.c
+private def Aff.isConst (a : Aff) : Bool := Nat.beq a.dr 0 && Nat.beq a.dk 0
+private def Aff.beq (a b : Aff) : Bool := Nat.beq a.c b.c && Nat.beq a.dr b.dr && Nat.beq a.dk b.dk && (a.dkNeg == b.dkNeg)
+private def Aff.shiftK (a : Aff) : Aff := if a.dkNeg then { a with c := Nat.sub a.c a.dk } else { a with c := Nat.add a.c a.dk }
+private def Aff.shiftR (a : Aff) : Aff := { a with c := Nat.add a.c a.dr }
+private def Aff.substK (kVal : Nat) (a : Aff) : Aff :=
+  if a.dkNeg then { c := Nat.sub a.c (Nat.mul a.dk kVal), dr := a.dr, dk := 0, dkNeg := false }
+  else { c := Nat.add a.c (Nat.mul a.dk kVal), dr := a.dr, dk := 0, dkNeg := false }
+private def Aff.substR (rVal : Nat) (a : Aff) : Aff := { a with c := Nat.add a.c (Nat.mul a.dr rVal), dr := 0 }
+private def Aff.addConst64 (kMax : Nat) (a : Aff) (k : Nat) : Option Aff :=
+  if Nat.blt k 0x8000000000000000 then some { a with c := Nat.add a.c k }
+  else let neg := Nat.sub 0x10000000000000000 k; if Nat.ble neg (a.minVal kMax) then some { a with c := Nat.sub a.c neg } else none
+
+private theorem Aff.beq_sound {a b : Aff} (h : a.beq b = true) : a = b := by
+  cases a; cases b; simp only [Aff.beq, Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩; rfl
+private theorem Aff.minVal_le_eval {r k kMax : Nat} {a : Aff} (hk : k ≤ kMax) : a.minVal kMax ≤ a.eval r k := by
+  unfold Aff.minVal Aff.eval; cases a.dkNeg <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.sub_eq, Nat.mul_eq]
+  · omega
+  · have := Nat.mul_le_mul_left a.dk hk; omega
+private theorem Aff.eval_le_maxVal {r k rMax kMax : Nat} {a : Aff} (hr : r ≤ rMax) (hk : k ≤ kMax) : a.eval r k ≤ a.maxVal rMax kMax := by
+  unfold Aff.eval Aff.maxVal; cases a.dkNeg <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_eq, Nat.mul_eq]
+  · have := Nat.mul_le_mul_left a.dr hr; have := Nat.mul_le_mul_left a.dk hk; omega
+  · have := Nat.mul_le_mul_left a.dr hr; omega
+private theorem Aff.eval_shiftK {r k kMax : Nat} {a : Aff} (hk : k < kMax) (hwf : a.wf kMax = true) : a.shiftK.eval r k = a.eval r (k + 1) := by
+  unfold Aff.shiftK Aff.eval; unfold Aff.wf at hwf; cases hneg : a.dkNeg <;> simp_all only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.sub_eq, Nat.mul_eq]
+  · rw [Nat.mul_add, Nat.mul_one]; omega
+  · have h1 : a.dk * (k + 1) ≤ a.c := Nat.le_trans (Nat.mul_le_mul_left a.dk (Nat.succ_le_of_lt hk)) hwf
+    rw [Nat.mul_add, Nat.mul_one] at h1 ⊢; omega
+private theorem Aff.eval_shiftR {r k : Nat} {a : Aff} : a.shiftR.eval r k = a.eval (r + 1) k := by
+  unfold Aff.shiftR Aff.eval; cases a.dkNeg <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_eq, Nat.mul_add, Nat.mul_one] <;> omega
+private theorem Aff.eval_substK_wf {r k kVal : Nat} {a : Aff} (hwf : a.wf kVal = true) : (a.substK kVal).eval r k = a.eval r kVal := by
+  unfold Aff.substK Aff.eval; unfold Aff.wf at hwf
+  cases hneg : a.dkNeg <;> simp_all only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.sub_eq, Nat.mul_eq, Nat.zero_mul, Nat.add_zero] <;> omega
+private theorem Aff.eval_substR {r k rVal : Nat} {a : Aff} : (a.substR rVal).eval r k = a.eval rVal k := by
+  unfold Aff.substR Aff.eval; cases a.dkNeg <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_eq, Nat.mul_eq, Nat.zero_mul, Nat.add_zero]
+
+private inductive AffVal where
+  | any
+  | val (v : Val)
+  | u64 (a : Aff)
+  | ptr (buf : Nat) (a : Aff)
+  | ptrPage (buf : Nat) (a : Aff)
+  | ptrPageOff (buf : Nat) (a : Aff)
+  | ne32768 (w : W)
+  | subNe032
+  | subKLast
+  | subRLast
+  | boolK (neg : Bool)
+  | boolR (neg : Bool)
+
+private def AffVal.Refines (r k rMax kMax : Nat) : AffVal → ExtVal → Prop
+  | .any, _ => True
+  | .val v, ev => ev = .val v
+  | .u64 a, ev => a.wf kMax = true ∧ a.maxVal rMax kMax < 2 ^ 64 ∧ ev = .val (.int .w64 (BitVec.ofNat 64 (a.eval r k)))
+  | .ptr b a, ev => a.wf kMax = true ∧ ev = .ptr b (a.eval r k)
+  | .ptrPage b a, ev => a.wf kMax = true ∧ ev = .ptrPage b (a.eval r k)
+  | .ptrPageOff b a, ev => a.wf kMax = true ∧ ev = .ptrPageOff b (a.eval r k)
+  | .ne32768 w, ev => ∃ v : BitVec w.bits, ev = .val (.int w v) ∧ v.toNat < 65536 ∧ v.toNat ≠ 32768
+  | .subNe032, ev => ∃ v : BitVec 32, ev = .val (.int .w32 v) ∧ v ≠ 0#32
+  | .subKLast, ev => ∃ v : BitVec 64, ev = .val (.int .w64 v) ∧ (v = 0#64 ↔ k = kMax)
+  | .subRLast, ev => ∃ v : BitVec 64, ev = .val (.int .w64 v) ∧ (v = 0#64 ↔ r = rMax)
+  | .boolK neg, ev => ev = .val (.bool (if neg then decide (k ≠ kMax) else decide (k = kMax)))
+  | .boolR neg, ev => ev = .val (.bool (if neg then decide (r ≠ rMax) else decide (r = rMax)))
+
+private def AffVal.wf (rMax kMax : Nat) : AffVal → Bool
+  | .any | .val _ => true
+  | .u64 a => a.wf kMax && Nat.blt (a.maxVal rMax kMax) 0x10000000000000000
+  | .ptr _ a | .ptrPage _ a | .ptrPageOff _ a => a.wf kMax
+  | _ => false
+
+private def AffVal.sub : AffVal → AffVal → Bool
+  | _, .any => true
+  | .val v1, .val v2 => valEq v1 v2
+  | .u64 a1, .u64 a2 => a1.beq a2
+  | .ptr b1 a1, .ptr b2 a2 => Nat.beq b1 b2 && a1.beq a2
+  | .ptrPage b1 a1, .ptrPage b2 a2 => Nat.beq b1 b2 && a1.beq a2
+  | .ptrPageOff b1 a1, .ptrPageOff b2 a2 => Nat.beq b1 b2 && a1.beq a2
+  | _, _ => false
+
+private def AffVal.shiftK : AffVal → AffVal
+  | .u64 a => .u64 a.shiftK | .ptr b a => .ptr b a.shiftK
+  | .ptrPage b a => .ptrPage b a.shiftK | .ptrPageOff b a => .ptrPageOff b a.shiftK | v => v
+private def AffVal.shiftR : AffVal → AffVal
+  | .u64 a => .u64 a.shiftR | .ptr b a => .ptr b a.shiftR
+  | .ptrPage b a => .ptrPage b a.shiftR | .ptrPageOff b a => .ptrPageOff b a.shiftR | v => v
+private def AffVal.substK (kVal : Nat) : AffVal → AffVal
+  | .u64 a => .u64 (a.substK kVal) | .ptr b a => .ptr b (a.substK kVal)
+  | .ptrPage b a => .ptrPage b (a.substK kVal) | .ptrPageOff b a => .ptrPageOff b (a.substK kVal)
+  | .val v => .val v | .ne32768 w => .ne32768 w | .subNe032 => .subNe032 | _ => .any
+private def AffVal.substR (rVal : Nat) : AffVal → AffVal
+  | .u64 a => .u64 (a.substR rVal) | .ptr b a => .ptr b (a.substR rVal)
+  | .ptrPage b a => .ptrPage b (a.substR rVal) | .ptrPageOff b a => .ptrPageOff b (a.substR rVal)
+  | .val v => .val v | .ne32768 w => .ne32768 w | .subNe032 => .subNe032 | _ => .any
+private def AffVal.noK : AffVal → Bool
+  | .any | .val _ => true
+  | .u64 a | .ptr _ a | .ptrPage _ a | .ptrPageOff _ a => Nat.beq a.dk 0 && !a.dkNeg
+  | _ => false
+private def AffVal.noRK : AffVal → Bool
+  | .any | .val _ => true
+  | .u64 a | .ptr _ a | .ptrPage _ a | .ptrPageOff _ a => Nat.beq a.dr 0 && Nat.beq a.dk 0 && !a.dkNeg
+  | _ => false
+private def AffVal.ofExt : ExtVal → AffVal
+  | .any => .any
+  | .val (.int .w64 v) => .u64 (Aff.const v.toNat)
+  | .val v => .val v
+  | .ptr b o => .ptr b (Aff.const o)
+  | .ptrPage b o => .ptrPage b (Aff.const o)
+  | .ptrPageOff b o => .ptrPageOff b (Aff.const o)
+
+private theorem AffVal.ofExt_refines (ev : ExtVal) : (AffVal.ofExt ev).Refines 0 0 0 0 ev := by
+  cases ev with
+  | any | ptr _ _ | ptrPage _ _ | ptrPageOff _ _ => simp [AffVal.ofExt, AffVal.Refines, Aff.const, Aff.wf, Aff.eval]
+  | val v => cases v with
+    | int w x => cases w with
+      | w64 => simp [AffVal.ofExt, AffVal.Refines, Aff.const, Aff.wf, Aff.maxVal, Aff.eval, Nat.add_eq, Nat.mul_eq]; exact x.isLt
+      | w8 | w16 | w32 => rfl
+    | v128 _ | bool _ => rfl
+
+private theorem AffVal.refines_extValSub {av : AffVal} {target ev : ExtVal}
+    (hSub : AffVal.sub av (AffVal.ofExt target) = true) (hRef : av.Refines 0 0 0 0 ev) : extValSub ev target = true := by
+  cases target with
+  | any => rfl
+  | ptr b o =>
+    cases av with
+    | ptr b1 a1 =>
+      simp only [AffVal.ofExt, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; rcases hRef with ⟨_, rfl⟩
+      simp [extValSub, Aff.const, Aff.eval]
+    | _ => cases hSub
+  | ptrPage b o =>
+    cases av with
+    | ptrPage b1 a1 =>
+      simp only [AffVal.ofExt, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; rcases hRef with ⟨_, rfl⟩
+      simp [extValSub, Aff.const, Aff.eval]
+    | _ => cases hSub
+  | ptrPageOff b o =>
+    cases av with
+    | ptrPageOff b1 a1 =>
+      simp only [AffVal.ofExt, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; rcases hRef with ⟨_, rfl⟩
+      simp [extValSub, Aff.const, Aff.eval]
+    | _ => cases hSub
+  | val v => cases v with
+    | int w x => cases w with
+      | w64 =>
+        cases av with
+        | u64 a1 =>
+          simp only [AffVal.ofExt, AffVal.sub] at hSub
+          rw [Aff.beq_sound hSub] at hRef; rcases hRef with ⟨_, _, rfl⟩
+          simp [extValSub, valEq, Aff.const, Aff.eval]
+        | _ => cases hSub
+      | w8 | w16 | w32 =>
+        cases av with
+        | val v1 =>
+          simp only [AffVal.ofExt, AffVal.sub] at hSub
+          simp only [AffVal.Refines] at hRef; rw [hRef]; simp [extValSub, hSub]
+        | _ => cases hSub
+    | v128 _ | bool _ =>
+      cases av with
+      | val v1 =>
+        simp only [AffVal.ofExt, AffVal.sub] at hSub
+        simp only [AffVal.Refines] at hRef; rw [hRef]; simp [extValSub, hSub]
+      | _ => cases hSub
+
+private theorem AffVal.sub_refines {r k rMax kMax : Nat} {a b : AffVal} {ev : ExtVal}
+    (hSub : a.sub b = true) (hRef : a.Refines r k rMax kMax ev) : b.Refines r k rMax kMax ev := by
+  cases b with
+  | any => trivial
+  | val v2 => cases a with | val v1 => rw [valEq_sound hSub] at hRef; exact hRef | _ => cases hSub
+  | u64 a2 => cases a with | u64 a1 => rw [Aff.beq_sound hSub] at hRef; exact hRef | _ => cases hSub
+  | ptr b2 a2 => cases a with | ptr b1 a1 => simp only [AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub; rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; exact hRef | _ => cases hSub
+  | ptrPage b2 a2 => cases a with | ptrPage b1 a1 => simp only [AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub; rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; exact hRef | _ => cases hSub
+  | ptrPageOff b2 a2 => cases a with | ptrPageOff b1 a1 => simp only [AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub; rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; exact hRef | _ => cases hSub
+  | _ => cases a <;> cases hSub
+
+private theorem AffVal.sub_shiftK_refines {r k rMax kMax : Nat} {a b : AffVal} {ev : ExtVal}
+    (hk : k < kMax) (hWf : b.wf rMax kMax = true) (hSub : a.sub b.shiftK = true) (hRef : a.Refines r k rMax kMax ev) :
+    b.Refines r (k + 1) rMax kMax ev := by
+  cases b with
+  | any => trivial
+  | val _ => simpa [AffVal.Refines, AffVal.shiftK] using AffVal.sub_refines hSub hRef
+  | u64 ab =>
+    cases a with
+    | u64 a1 =>
+      simp only [AffVal.shiftK, AffVal.sub] at hSub; rw [Aff.beq_sound hSub] at hRef
+      simp only [AffVal.wf, Bool.and_eq_true, Nat.blt_eq] at hWf
+      exact ⟨hWf.1, hWf.2, by rw [hRef.2.2, Aff.eval_shiftK hk hWf.1]⟩
+    | _ => cases hSub
+  | ptr bb ab =>
+    cases a with
+    | ptr b1 a1 =>
+      simp only [AffVal.shiftK, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftK hk hWf]⟩
+    | _ => cases hSub
+  | ptrPage bb ab =>
+    cases a with
+    | ptrPage b1 a1 =>
+      simp only [AffVal.shiftK, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftK hk hWf]⟩
+    | _ => cases hSub
+  | ptrPageOff bb ab =>
+    cases a with
+    | ptrPageOff b1 a1 =>
+      simp only [AffVal.shiftK, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftK hk hWf]⟩
+    | _ => cases hSub
+  | _ => cases hWf
+
+private theorem AffVal.sub_shiftR_refines {r k rMax kMax : Nat} {a b : AffVal} {ev : ExtVal}
+    (hWf : b.wf rMax kMax = true) (hSub : a.sub b.shiftR = true) (hRef : a.Refines r k rMax kMax ev) :
+    b.Refines (r + 1) k rMax kMax ev := by
+  cases b with
+  | any => trivial
+  | val _ => simpa [AffVal.Refines, AffVal.shiftR] using AffVal.sub_refines hSub hRef
+  | u64 ab =>
+    cases a with
+    | u64 a1 =>
+      simp only [AffVal.shiftR, AffVal.sub] at hSub; rw [Aff.beq_sound hSub] at hRef
+      simp only [AffVal.wf, Bool.and_eq_true, Nat.blt_eq] at hWf
+      exact ⟨hWf.1, hWf.2, by rw [hRef.2.2, Aff.eval_shiftR]⟩
+    | _ => cases hSub
+  | ptr bb ab =>
+    cases a with
+    | ptr b1 a1 =>
+      simp only [AffVal.shiftR, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftR]⟩
+    | _ => cases hSub
+  | ptrPage bb ab =>
+    cases a with
+    | ptrPage b1 a1 =>
+      simp only [AffVal.shiftR, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftR]⟩
+    | _ => cases hSub
+  | ptrPageOff bb ab =>
+    cases a with
+    | ptrPageOff b1 a1 =>
+      simp only [AffVal.shiftR, AffVal.sub, Bool.and_eq_true, Nat.beq_eq] at hSub
+      rcases hSub with ⟨rfl, ha⟩; rw [Aff.beq_sound ha] at hRef; simp only [AffVal.wf] at hWf
+      exact ⟨hWf, by rw [hRef.2, Aff.eval_shiftR]⟩
+    | _ => cases hSub
+  | _ => cases hWf
+
+private theorem AffVal.substK_refines {r rMax kMax : Nat} {a : AffVal} {ev : ExtVal}
+    (hRef : a.Refines r kMax rMax kMax ev) : (a.substK kMax).Refines r 0 rMax 0 ev := by
+  cases a with
+  | any | val _ | ne32768 _ | subNe032 => exact hRef
+  | subKLast | subRLast | boolK _ | boolR _ => trivial
+  | u64 aa =>
+    rcases aa with ⟨c, dr, dk, dkNeg⟩; rcases hRef with ⟨hwf, hmax, heq⟩
+    refine ⟨by cases dkNeg <;> simp [Aff.substK, Aff.wf], ?_, by rw [heq, Aff.eval_substK_wf hwf]⟩
+    cases dkNeg <;> simp only [Aff.substK, Aff.maxVal, Aff.wf, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.sub_eq, Nat.mul_eq, Nat.zero_mul, Nat.add_zero] at hwf hmax ⊢ <;> omega
+  | ptr _ aa | ptrPage _ aa | ptrPageOff _ aa =>
+    rcases aa with ⟨c, dr, dk, dkNeg⟩; rcases hRef with ⟨hwf, heq⟩
+    exact ⟨by cases dkNeg <;> simp [Aff.substK, Aff.wf], by rw [heq, Aff.eval_substK_wf hwf]⟩
+
+private theorem AffVal.substR_refines {rMax : Nat} {a : AffVal} {ev : ExtVal}
+    (hRef : a.Refines rMax 0 rMax 0 ev) : (a.substR rMax).Refines 0 0 0 0 ev := by
+  cases a with
+  | any | val _ | ne32768 _ | subNe032 => exact hRef
+  | subKLast | subRLast | boolK _ | boolR _ => trivial
+  | u64 aa =>
+    rcases aa with ⟨c, dr, dk, dkNeg⟩; rcases hRef with ⟨hwf, hmax, heq⟩
+    refine ⟨?_, ?_, by rw [heq, Aff.eval_substR]⟩
+    · cases dkNeg <;> simp [Aff.substR, Aff.wf] at hwf ⊢
+    · cases dkNeg <;> simp only [Aff.substR, Aff.maxVal, Bool.false_eq_true, ↓reduceIte, Nat.add_eq, Nat.mul_eq, Nat.mul_zero, Nat.add_zero] at hmax ⊢ <;> omega
+  | ptr _ aa | ptrPage _ aa | ptrPageOff _ aa =>
+    rcases aa with ⟨c, dr, dk, dkNeg⟩; rcases hRef with ⟨hwf, heq⟩
+    refine ⟨?_, by rw [heq, Aff.eval_substR]⟩
+    cases dkNeg <;> simp [Aff.substR, Aff.wf] at hwf ⊢
+
+private theorem AffVal.noK_refines_anyK {r k rMax kMax : Nat} {a : AffVal} {ev : ExtVal}
+    (hNoK : a.noK = true) (hRef : a.Refines r 0 rMax 0 ev) : a.Refines r k rMax kMax ev := by
+  cases a with
+  | any | val _ => exact hRef
+  | u64 aa =>
+    simp only [AffVal.noK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hNoK; rcases hNoK with ⟨hdk, hneg⟩
+    rcases hRef with ⟨_, hmax, heq⟩
+    refine ⟨by simp [Aff.wf, hneg], ?_, ?_⟩
+    · unfold Aff.maxVal at hmax ⊢; simp [hneg, hdk] at hmax ⊢; exact hmax
+    · unfold Aff.eval at heq ⊢; simp [hneg, hdk] at heq ⊢; exact heq
+  | ptr _ aa | ptrPage _ aa | ptrPageOff _ aa =>
+    simp only [AffVal.noK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hNoK; rcases hNoK with ⟨hdk, hneg⟩
+    rcases hRef with ⟨_, heq⟩
+    refine ⟨by simp [Aff.wf, hneg], ?_⟩; unfold Aff.eval at heq ⊢; simp [hneg, hdk] at heq ⊢; exact heq
+  | _ => cases hNoK
+
+private theorem AffVal.noRK_refines_any {r k rMax kMax r' k' rMax' kMax' : Nat} {a : AffVal} {ev : ExtVal}
+    (hNoRK : a.noRK = true) (hRef : a.Refines r k rMax kMax ev) : a.Refines r' k' rMax' kMax' ev := by
+  cases a with
+  | any | val _ => exact hRef
+  | u64 aa =>
+    simp only [AffVal.noRK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hNoRK; rcases hNoRK with ⟨⟨hdr, hdk⟩, hneg⟩
+    rcases hRef with ⟨_, hmax, heq⟩
+    refine ⟨by simp [Aff.wf, hneg], ?_, ?_⟩
+    · unfold Aff.maxVal at hmax ⊢; simp [hneg, hdr, hdk] at hmax ⊢; exact hmax
+    · unfold Aff.eval at heq ⊢; simp [hneg, hdr, hdk] at heq ⊢; exact heq
+  | ptr _ aa | ptrPage _ aa | ptrPageOff _ aa =>
+    simp only [AffVal.noRK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hNoRK; rcases hNoRK with ⟨⟨hdr, hdk⟩, hneg⟩
+    rcases hRef with ⟨_, heq⟩
+    refine ⟨by simp [Aff.wf, hneg], ?_⟩; unfold Aff.eval at heq ⊢; simp [hneg, hdr, hdk] at heq ⊢; exact heq
+  | _ => cases hNoRK
+
+private def msAffEnvGet (d : Nat) (et : NatTrie AffVal) (i : Nat) : AffVal :=
+  match Nat.blt i d with | true => (et.get? (Nat.sub (Nat.sub d 1) i)).getD .any | false => .u64 (Aff.const 0)
+private def MsAffEnvRefines (r k rMax kMax d : Nat) (et : NatTrie AffVal) (senv : List ExtVal) : Prop :=
+  d = senv.length ∧ (∀ j ≥ d, et.get? j = none) ∧ (∀ i, (msAffEnvGet d et i).Refines r k rMax kMax (extEnvGet senv i))
+private def msAffEnvOfArgsAux : List AffVal → Nat → NatTrie AffVal → Nat × NatTrie AffVal
+  | [], d, et => (d, et)
+  | .any :: vs, d, et => msAffEnvOfArgsAux vs (Nat.add d 1) et
+  | av :: vs, d, et => msAffEnvOfArgsAux vs (Nat.add d 1) (et.set d (some av))
+private def msAffEnvOfArgs (args : List AffVal) : Nat × NatTrie AffVal := msAffEnvOfArgsAux args 0 .empty
+
+private theorem msAffEnvRefines_cons {r k rMax kMax d : Nat} {et t' : NatTrie AffVal} {senv : List ExtVal} {ev : ExtVal}
+    (h : MsAffEnvRefines r k rMax kMax d et senv) (hGt : ∀ j ≥ d + 1, t'.get? j = none)
+    (hAt : ((t'.get? d).getD .any).Refines r k rMax kMax ev) (hLt : ∀ j < d, t'.get? j = et.get? j) :
+    MsAffEnvRefines r k rMax kMax (Nat.add d 1) t' (ev :: senv) := by
+  rcases h with ⟨hLen, _, hGet⟩; refine ⟨by change d + 1 = senv.length + 1; omega, hGt, fun i => ?_⟩
+  cases i with
+  | zero => simp only [msAffEnvGet, extEnvGet, show Nat.blt 0 (Nat.add d 1) = true from Nat.blt_eq.mpr (by change 0 < d + 1; omega), show Nat.sub (Nat.sub (Nat.add d 1) 1) 0 = d by change (d + 1) - 1 - 0 = d; omega]; exact hAt
+  | succ j =>
+    have hj := hGet j; simp only [msAffEnvGet, extEnvGet] at hj ⊢
+    rw [show Nat.blt (j + 1) (Nat.add d 1) = Nat.blt j d from Bool.eq_iff_iff.mpr (by simp only [Nat.blt_eq]; change j + 1 < d + 1 ↔ j < d; omega)]
+    cases hb : Nat.blt j d <;> rw [hb] at hj
+    · exact hj
+    · have := Nat.blt_eq.mp hb; rw [show Nat.sub (Nat.sub (Nat.add d 1) 1) (j + 1) = Nat.sub (Nat.sub d 1) j by change (d + 1) - 1 - (j + 1) = d - 1 - j; omega, hLt _ (by change d - 1 - j < d; omega)]; exact hj
+
+private theorem msAffEnvRefines_pushAny1 {r k rMax kMax d : Nat} {et : NatTrie AffVal} {senv : List ExtVal} (h : MsAffEnvRefines r k rMax kMax d et senv) (ev : ExtVal) :
+    MsAffEnvRefines r k rMax kMax (Nat.add d 1) et (ev :: senv) :=
+  msAffEnvRefines_cons h (fun j hj => h.2.1 j (by omega)) (by rw [h.2.1 d le_rfl]; trivial) (fun _ _ => rfl)
+private theorem msAffEnvRefines_pushAny {r k rMax kMax d : Nat} {et : NatTrie AffVal} {senv : List ExtVal} (h : MsAffEnvRefines r k rMax kMax d et senv) :
+    ∀ n, MsAffEnvRefines r k rMax kMax (Nat.add d n) et (List.replicate n .any ++ senv)
+  | 0 => by simpa using h | n + 1 => by simpa [Nat.add_assoc, List.replicate_succ] using msAffEnvRefines_pushAny1 (msAffEnvRefines_pushAny h n) .any
+private theorem msAffEnvRefines_set {r k rMax kMax d : Nat} {et : NatTrie AffVal} {senv : List ExtVal}
+    (h : MsAffEnvRefines r k rMax kMax d et senv) {av : AffVal} {ev : ExtVal} (hv : av.Refines r k rMax kMax ev) :
+    MsAffEnvRefines r k rMax kMax (Nat.add d 1) (et.set d (some av)) (ev :: senv) :=
+  msAffEnvRefines_cons h (fun j hj => by rw [NatTrie.get?_set]; simp [show j ≠ d by omega, h.2.1 j (by omega)]) (by rw [NatTrie.get?_set]; simpa using hv) (fun j hj => by rw [NatTrie.get?_set]; simp [show j ≠ d by omega])
+private theorem msAffEnvRefines_ofArgs {r k rMax kMax : Nat} {aArgs : List AffVal} {sArgs : List ExtVal}
+    (hArgs : List.Forall₂ (AffVal.Refines r k rMax kMax) aArgs sArgs) :
+    MsAffEnvRefines r k rMax kMax (msAffEnvOfArgs aArgs).1 (msAffEnvOfArgs aArgs).2 sArgs.reverse := by
+  have hgo : ∀ {avs : List AffVal} {ss senv : List ExtVal} {d : Nat} {et : NatTrie AffVal},
+      List.Forall₂ (AffVal.Refines r k rMax kMax) avs ss → MsAffEnvRefines r k rMax kMax d et senv →
+      MsAffEnvRefines r k rMax kMax (msAffEnvOfArgsAux avs d et).1 (msAffEnvOfArgsAux avs d et).2 (ss.reverse ++ senv) := by
+    intro avs; induction avs with
+    | nil => intro ss _ _ _ hfa he; cases hfa; exact he
+    | cons av avs' ih =>
+      intro ss senv d et hfa he; cases hfa with | cons hav htl =>
+      cases av with
+      | any => simpa [msAffEnvOfArgsAux, List.reverse_cons, List.append_assoc] using ih htl (msAffEnvRefines_pushAny1 he _)
+      | _ => simpa [msAffEnvOfArgsAux, List.reverse_cons, List.append_assoc] using ih htl (msAffEnvRefines_set he hav)
+  have hEmpty : MsAffEnvRefines r k rMax kMax 0 .empty [] :=
+    ⟨rfl, fun j _ => by cases j <;> rfl, fun i => by
+      have h0 : Nat.blt i 0 = false := Bool.eq_false_iff.mpr fun h => Nat.not_lt_zero i (Nat.blt_eq.mp h)
+      simp [msAffEnvGet, h0, extEnvGet, AffVal.Refines, Aff.const, Aff.wf, Aff.maxVal, Aff.eval, Nat.add_eq, Nat.mul_eq]⟩
+  simpa [msAffEnvOfArgs] using hgo hArgs hEmpty
+
+private abbrev AffSlots := List (Nat × AffVal)
+private def affSlotLookup (off : Nat) : AffSlots → Option AffVal
+  | [] => none | (o, av) :: rest => if Nat.beq o off then some av else affSlotLookup off rest
+private def affDropOverlap (lo hi : Nat) (asl : AffSlots) : AffSlots :=
+  asl.filter fun (o, _) => Nat.ble (Nat.add o 8) lo || Nat.ble hi o
+private def affSlotsSub (a b : AffSlots) : Bool :=
+  b.all fun (o, av) => match affSlotLookup o a with | some av' => AffVal.sub av' av | none => false
+private def MsAffSlotsRefines (r k rMax kMax : Nat) (asl : AffSlots) (sl : List (Nat × MemW × ExtVal)) : Prop :=
+  ∀ o av, affSlotLookup o asl = some av → ∃ ev, lookupSlot o .w64 sl = some ev ∧ av.Refines r k rMax kMax ev
+
+private theorem affSlotLookup_dropOverlap {off lo hi : Nat} {asl : AffSlots} {av : AffVal}
+    (h : affSlotLookup off (affDropOverlap lo hi asl) = some av) :
+    (off + 8 ≤ lo ∨ hi ≤ off) ∧ ∃ av0, affSlotLookup off asl = some av0 ∧ av0 = av := by
+  induction asl with
+  | nil => cases h
+  | cons hd tl ih =>
+    rcases hd with ⟨o, v⟩; simp only [affDropOverlap, List.filter_cons] at h
+    by_cases hkB : (Nat.ble (Nat.add o 8) lo || Nat.ble hi o) = true
+    · simp only [hkB, ↓reduceIte, affSlotLookup] at h ⊢
+      by_cases ho : o = off
+      · subst ho; simp only [Nat.beq_refl, ↓reduceIte, Option.some.injEq] at h ⊢; subst h
+        simp only [Bool.or_eq_true, Nat.ble_eq, Nat.add_eq] at hkB; exact ⟨hkB, v, rfl, rfl⟩
+      · have hne : Nat.beq o off = false := Bool.eq_false_iff.mpr fun h0 => ho (Nat.beq_eq.mp h0)
+        simp only [hne, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact ih h
+    · simp only [hkB, Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨hd', av0, hlk, rfl⟩ := ih h
+      have ho : o ≠ off := by
+        intro hEq; subst hEq; apply hkB; simp only [Bool.or_eq_true, Nat.ble_eq, Nat.add_eq]; exact hd'
+      exact ⟨hd', av0, by simp [affSlotLookup, Bool.eq_false_iff.mpr fun h0 => ho (Nat.beq_eq.mp h0), hlk], rfl⟩
+
+private theorem affSlotLookup_mem : ∀ {l : AffSlots} {o : Nat} {av : AffVal}, affSlotLookup o l = some av → (o, av) ∈ l
+  | [], _, _, h => by cases h
+  | (o', av') :: rest, o, av, h => by
+    simp only [affSlotLookup] at h; split at h
+    · rename_i heq; cases h; rw [Nat.beq_eq.mp heq]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (affSlotLookup_mem h)
+
+private theorem lookupSlot_dropOverlap_of_disj {off stOff stLen : Nat} {w : MemW} {sl : List (Nat × MemW × ExtVal)}
+    (hd : off + w.bytes ≤ stOff ∨ stOff + stLen ≤ off) :
+    lookupSlot off w (dropOverlapSlots stOff stLen sl) = lookupSlot off w sl := by
+  induction sl with
+  | nil => rfl
+  | cons s rest ih =>
+    rcases s with ⟨o, w', ev⟩; simp only [dropOverlapSlots]; split
+    · rename_i hdisj; simp only [lookupSlot]; by_cases hEq : Nat.beq o off && (w' == w)
+      · simp [hEq]
+      · simp [hEq, ih]
+    · rename_i hnd; simp only [lookupSlot]
+      have hne : (Nat.beq o off && (w' == w)) = false := by
+        by_contra h1; simp only [Bool.not_eq_false, Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h1
+        rcases h1 with ⟨rfl, rfl⟩
+        exact hnd ((disjointRange_iff ..).mpr hd)
+      simp [hne, ih]
+
+private theorem msAffSlotsRefines_dropOverlap {r k rMax kMax lo hi stOff stLen : Nat} {asl : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hLo : lo ≤ stOff) (hHi : stOff + stLen ≤ hi) (hRef : MsAffSlotsRefines r k rMax kMax asl sl) :
+    MsAffSlotsRefines r k rMax kMax (affDropOverlap lo hi asl) (dropOverlapSlots stOff stLen sl) := by
+  intro o av hlk
+  obtain ⟨hd, av0, hlk0, rfl⟩ := affSlotLookup_dropOverlap hlk
+  obtain ⟨ev, hSl, hR⟩ := hRef o av0 hlk0
+  exact ⟨ev, by rw [lookupSlot_dropOverlap_of_disj (by simp [MemW.bytes]; omega)]; exact hSl, hR⟩
+
+private theorem msAffSlotsRefines_sub {r k rMax kMax : Nat} {a b : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hSub : affSlotsSub a b = true) (hRef : MsAffSlotsRefines r k rMax kMax a sl) :
+    MsAffSlotsRefines r k rMax kMax b sl := by
+  intro o av hlk
+  have hall := List.all_eq_true.mp hSub (o, av) (affSlotLookup_mem hlk); dsimp only at hall
+  cases h1 : affSlotLookup o a with
+  | none => rw [h1] at hall; cases hall
+  | some av' => rw [h1] at hall; obtain ⟨ev, hEv, hR⟩ := hRef o av' h1; exact ⟨ev, hEv, AffVal.sub_refines hall hR⟩
+
+private theorem msStepOp_pure_isSome (p : CorePureOp) (args : List VarId) (senv : List ExtVal) (ebufs : List ExtBuf) :
+    ∃ ev, msStepOp (.pure p args) senv ebufs = some (ev :: senv, ebufs) := by
+  have hFb : ∀ p' sargs, ∃ ev, MlKemV5SymEngine.stepExtPureFallback true p' sargs = some ev := fun p' sargs => by
+    unfold MlKemV5SymEngine.stepExtPureFallback
+    cases MlKemV5SymEngine.extractExtVals sargs with | none => exact ⟨.any, rfl⟩ | some _ => cases p' <;> exact ⟨_, rfl⟩
+  have hPure : ∀ sargs, ∃ ev, stepExtPure msExtCfg msSymMap msAllocaMap p sargs = some ev := fun sargs => by
+    cases p with
+    | symAddr s a => simp only [stepExtPure]; cases msSymMap s a <;> simp
+    | allocaAddr s o => simp only [stepExtPure]; cases msAllocaMap s o <;> simp
+    | tlsBase => exact ⟨.any, rfl⟩
+    | bin bop w =>
+      cases w with
+      | w64 => simp only [stepExtPure]; cases bop <;> (dsimp only; repeat' (first | exact ⟨_, rfl⟩ | exact hFb _ _ | split))
+      | _ => simp only [stepExtPure]; exact hFb _ _
+    | cmp cp w =>
+      cases w with
+      | w64 => simp only [stepExtPure]; cases cp <;> (dsimp only; repeat' (first | exact ⟨_, rfl⟩ | exact hFb _ _ | split))
+      | _ => simp only [stepExtPure]; exact hFb _ _
+    | _ => simp only [stepExtPure]; exact hFb _ _
+  have hOp : ∃ ev, stepExtOp msExtCfg msSymMap msAllocaMap (.pure p args) senv ebufs = some (ev :: senv, ebufs) := by
+    obtain ⟨ev, hev⟩ := hPure (args.map (extEnvGet senv)); exact ⟨ev, by simp [stepExtOp, hev]⟩
+  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, cs⟩⟩⟩
+  · exact hOp
+  · simp only [msStepOp]; cases extEnvGet senv a with | any => exact ⟨.any, rfl⟩ | _ => exact hOp
+  · simp only [msStepOp]; cases extEnvGet senv a with | any => exact ⟨.any, rfl⟩ | _ => cases extEnvGet senv b with | any => exact ⟨.any, rfl⟩ | _ => exact hOp
+  · exact hOp
+
+private theorem Aff.isConst_eval {r k : Nat} {a : Aff} (h : a.isConst = true) : a.eval r k = a.c := by
+  simp only [Aff.isConst, Bool.and_eq_true, Nat.beq_eq] at h; unfold Aff.eval; cases a.dkNeg <;> simp [h.1, h.2]
+
+private def affAddPtrU64 (rMax kMax buf : Nat) (pa kb : Aff) : AffVal :=
+  if kb.isConst then match pa.addConst64 kMax kb.c with | some pa' => .ptr buf pa' | none => .any
+  else if !pa.dkNeg && !kb.dkNeg && Nat.blt (kb.maxVal rMax kMax) 0x8000000000000000 then
+    .ptr buf { c := Nat.add pa.c kb.c, dr := Nat.add pa.dr kb.dr, dk := Nat.add pa.dk kb.dk, dkNeg := false }
+  else .any
+
+private def affAddU64Neg (rMax kMax : Nat) (xa xb : Aff) : AffVal :=
+  match xa.addConst64 kMax xb.c with
+  | some xa' => if Nat.blt (xa'.maxVal rMax kMax) 0x10000000000000000 then .u64 xa' else .any
+  | none => .any
+
+private def affAndPtrU64 (buf : Nat) (pa kb : Aff) : AffVal :=
+  if kb.isConst then
+    if Nat.beq kb.c 0xfffffffffffff000 then .ptrPage buf pa
+    else if Nat.beq kb.c 0x0000000000000fff then .ptrPageOff buf pa else .any
+  else .any
+
+private def affOrU64 (kb : Aff) (x : AffVal) : AffVal :=
+  if kb.isConst && Nat.beq kb.c 0 then match x with | .ptr _ _ | .u64 _ | .ptrPage _ _ | .ptrPageOff _ _ => x | _ => .any
+  else match x with
+    | .ptr 0 pa => if kb.isConst && Nat.blt kb.c 16 && Nat.beq (Nat.land pa.c 15) 0 && Nat.beq (Nat.land pa.dr 15) 0 && Nat.beq (Nat.land pa.dk 15) 0 then .ptr 0 { pa with c := Nat.add pa.c kb.c } else .any
+    | _ => .any
+
+private def msAffStepPure (rMax kMax : Nat) (d : Nat) (et : NatTrie AffVal) (p : CorePureOp) (args : List VarId) : AffVal :=
+  match p, args with
+  | .const .w64 v, [] => .u64 (Aff.const v.toNat)
+  | .const w v, [] => .val (.int w v)
+  | .const128 v, [] => .val (.v128 v)
+  | .constBool b, [] => .val (.bool b)
+  | .allocaAddr 0 (.ofNat off), [] => .ptr 0 (Aff.const off)
+  | .symAddr s (.ofNat off), [] =>
+    match msSymMap s (.ofNat off) with | some (.ptr b o) => .ptr b (Aff.const o) | _ => .any
+  | .bin .add .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .ptr buf pa, .u64 kb | .u64 kb, .ptr buf pa => affAddPtrU64 rMax kMax buf pa kb
+    | .u64 xa, .u64 xb =>
+      if xb.isConst && Nat.ble 0x8000000000000000 xb.c then affAddU64Neg rMax kMax xa xb
+      else if xa.isConst && Nat.ble 0x8000000000000000 xa.c then affAddU64Neg rMax kMax xb xa
+      else if !xa.dkNeg && !xb.dkNeg then
+        let res : Aff := { c := Nat.add xa.c xb.c, dr := Nat.add xa.dr xb.dr, dk := Nat.add xa.dk xb.dk, dkNeg := false }
+        if Nat.blt (res.maxVal rMax kMax) 0x10000000000000000 then .u64 res else .any
+      else .any
+    | .ptrPage b1 a1, .ptrPageOff b2 a2 | .ptrPageOff b2 a2, .ptrPage b1 a1 =>
+      if Nat.beq b1 b2 && a1.beq a2 then .ptr b1 a1 else .any
+    | _, _ => .any
+  | .bin .sub .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .ptr buf pa, .u64 kb =>
+      if kb.isConst && Nat.ble kb.c (pa.minVal kMax) then .ptr buf { pa with c := Nat.sub pa.c kb.c } else .any
+    | .u64 xa, .u64 xb =>
+      if xb.isConst then
+        if xa.isConst then .u64 (Aff.const ((BitVec.ofNat 64 xa.c - BitVec.ofNat 64 xb.c).toNat))
+        else if Nat.beq xa.dr 0 && !xa.dkNeg && Nat.blt 0 xa.dk && Nat.beq (Nat.add xa.c (Nat.mul xa.dk kMax)) xb.c then .subKLast
+        else if Nat.beq xa.dk 0 && !xa.dkNeg && Nat.blt 0 xa.dr && Nat.beq (Nat.add xa.c (Nat.mul xa.dr rMax)) xb.c then .subRLast
+        else .any
+      else .any
+    | _, _ => .any
+  | .bin .sub .w32, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .ne32768 .w32, .val (.int .w32 v) => if Nat.beq v.toNat 32768 then .subNe032 else .any
+    | _, _ => .any
+  | .bin .and .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .ptr buf pa, .u64 kb | .u64 kb, .ptr buf pa => affAndPtrU64 buf pa kb
+    | _, _ => .any
+  | .bin .or .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .u64 kb, x => affOrU64 kb x
+    | x, .u64 kb => affOrU64 kb x
+    | _, _ => .any
+  | .bin .or .w32, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .val (.int .w32 va), .val (.int .w32 vb) => .val (.int .w32 (va ||| vb))
+    | _, _ => .any
+  | .bin .shl .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .u64 xa, .u64 kb =>
+      if !xa.dkNeg && kb.isConst && Nat.blt kb.c 64 then
+        let res : Aff := { c := Nat.shiftLeft xa.c kb.c, dr := Nat.shiftLeft xa.dr kb.c, dk := Nat.shiftLeft xa.dk kb.c, dkNeg := false }
+        if Nat.blt (res.maxVal rMax kMax) 0x10000000000000000 then .u64 res else .any
+      else .any
+    | _, _ => .any
+  | .zext .w16 .w64, [a] => match msAffEnvGet d et a with | .ne32768 .w16 => .ne32768 .w64 | _ => .any
+  | .zext .w32 .w64, [a] => match msAffEnvGet d et a with | .val (.int .w32 v) => .u64 (Aff.const v.toNat) | _ => .any
+  | .trunc .w64 .w32, [a] => match msAffEnvGet d et a with | .ne32768 .w64 => .ne32768 .w32 | _ => .any
+  | .cmp .eq .w32, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .subNe032, .val (.int .w32 v) => if Nat.beq v.toNat 0 then .val (.bool false) else .any
+    | _, _ => .any
+  | .cmp .eq .w64, [a, b] =>
+    match msAffEnvGet d et a, msAffEnvGet d et b with
+    | .subKLast, .u64 kb => if kb.isConst && Nat.beq kb.c 0 then .boolK false else .any
+    | .subRLast, .u64 kb => if kb.isConst && Nat.beq kb.c 0 then .boolR false else .any
+    | _, _ => .any
+  | .boolNot, [a] =>
+    match msAffEnvGet d et a with
+    | .val (.bool b) => .val (.bool (!b))
+    | .boolK neg => .boolK (!neg)
+    | .boolR neg => .boolR (!neg)
+    | _ => .any
+  | _, _ => .any
+
+private theorem Aff.addConst64_spec {r k kMax c : Nat} {pa pa' : Aff}
+    (hk : k ≤ kMax) (hwf : pa.wf kMax = true) (h : pa.addConst64 kMax c = some pa') :
+    pa'.wf kMax = true ∧
+    (c < 0x8000000000000000 → pa'.eval r k = pa.eval r k + c) ∧
+    (0x8000000000000000 ≤ c → 0x10000000000000000 - c ≤ pa.eval r k ∧ pa'.eval r k = pa.eval r k - (0x10000000000000000 - c)) := by
+  rcases pa with ⟨c0, dr0, dk0, dkNeg0⟩
+  unfold Aff.addConst64 at h; split at h
+  · rename_i hlt; cases h; have hlt' := Nat.blt_eq.mp hlt
+    refine ⟨?_, fun _ => ?_, fun hge => by omega⟩
+    · cases dkNeg0 <;> simp_all only [Aff.wf, Bool.not_false, Bool.not_true, Bool.true_or, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.mul_eq]; omega
+    · cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.mul_eq]
+      · omega
+      · have := Nat.mul_le_mul_left dk0 hk; omega
+  · rename_i hnlt; dsimp only at h; split at h; swap; cases h; rename_i hmin; cases h
+    have hge : 0x8000000000000000 ≤ c := by have : ¬ c < 0x8000000000000000 := fun h0 => hnlt (Nat.blt_eq.mpr h0); omega
+    have hmin' : 0x10000000000000000 - c ≤ (Aff.mk c0 dr0 dk0 dkNeg0).minVal kMax := by simpa only [Nat.sub_eq] using Nat.ble_eq.mp hmin
+    have hleEv : 0x10000000000000000 - c ≤ (Aff.mk c0 dr0 dk0 dkNeg0).eval r k := Nat.le_trans hmin' (Aff.minVal_le_eval hk)
+    refine ⟨?_, fun hlt => by omega, fun _ => ⟨hleEv, ?_⟩⟩
+    · cases dkNeg0 <;> simp_all only [Aff.wf, Aff.minVal, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, Bool.true_or, Bool.false_or, Nat.ble_eq, Nat.sub_eq, Nat.mul_eq]; omega
+    · cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Aff.minVal, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.sub_eq, Nat.mul_eq]
+      · omega
+      · have := Nat.mul_le_mul_left dk0 hk; omega
+
+private theorem affAddPtrU64_sound {r k rMax kMax buf : Nat} {pa kb : Aff}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hwa : pa.wf kMax = true) (hmb : kb.maxVal rMax kMax < 2 ^ 64) :
+    affAddPtrU64 rMax kMax buf pa kb = .any ∨
+    (affAddPtrU64 rMax kMax buf pa kb).Refines r k rMax kMax (MlKemV5SymEngine.addExtPtrU64 buf (pa.eval r k) (BitVec.ofNat 64 (kb.eval r k))) := by
+  unfold affAddPtrU64; split
+  · rename_i hkc; rw [Aff.isConst_eval hkc]
+    cases hadd : pa.addConst64 kMax kb.c with
+    | none => exact Or.inl rfl
+    | some pa' =>
+      right; have hclt : kb.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← Aff.isConst_eval (r := r) (k := k) hkc]; exact Aff.eval_le_maxVal hr hk) hmb
+      obtain ⟨hw', hPos, hNeg⟩ := Aff.addConst64_spec (r := r) hk hwa hadd
+      refine ⟨hw', ?_⟩; unfold MlKemV5SymEngine.addExtPtrU64; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]
+      by_cases hlt : kb.c < 0x8000000000000000
+      · have hnb : Nat.ble 0x8000000000000000 kb.c = false := Bool.eq_false_iff.mpr fun h0 => by have := Nat.ble_eq.mp h0; omega
+        simp only [hnb, Bool.false_eq_true, ↓reduceIte, hPos hlt]
+      · have hge : 0x8000000000000000 ≤ kb.c := by omega
+        obtain ⟨hle, heq⟩ := hNeg hge; simp only [Nat.ble_eq.mpr hge, ↓reduceIte, Nat.ble_eq.mpr hle, heq]
+  · split
+    · rename_i hcond; right; simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq] at hcond
+      have hlt63 : kb.eval r k < 0x8000000000000000 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hcond.2
+      have hnb : Nat.ble 0x8000000000000000 (BitVec.ofNat 64 (kb.eval r k)).toNat = false := Bool.eq_false_iff.mpr fun h0 => by
+        have := Nat.ble_eq.mp h0; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : kb.eval r k < 2 ^ 64)] at this; omega
+      refine ⟨by simp [Aff.wf], ?_⟩
+      unfold MlKemV5SymEngine.addExtPtrU64; rw [hnb]; simp only [Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
+      rw [Nat.mod_eq_of_lt (by omega : kb.eval r k < 2 ^ 64)]
+      unfold Aff.eval; simp only [hcond.1.1, hcond.1.2, Bool.false_eq_true, ↓reduceIte, Nat.add_eq]; congr 1; rw [Nat.add_mul, Nat.add_mul]; omega
+    · exact Or.inl rfl
+
+private theorem affAddU64Neg_sound {r k rMax kMax : Nat} {xa xb : Aff}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hwa : xa.wf kMax = true) (hma : xa.maxVal rMax kMax < 2 ^ 64)
+    (hmb : xb.maxVal rMax kMax < 2 ^ 64) (hbc : xb.isConst = true) (hge : 0x8000000000000000 ≤ xb.c) :
+    affAddU64Neg rMax kMax xa xb = .any ∨
+    (affAddU64Neg rMax kMax xa xb).Refines r k rMax kMax (.val (.int .w64 (BitVec.ofNat 64 (xa.eval r k) + BitVec.ofNat 64 (xb.eval r k)))) := by
+  unfold affAddU64Neg; cases hadd : xa.addConst64 kMax xb.c with
+  | none => exact Or.inl rfl
+  | some xa' =>
+    dsimp only; split; swap; exact Or.inl rfl; rename_i hlt'; right
+    have hbe := Aff.isConst_eval (r := r) (k := k) hbc
+    have hclt : xb.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← hbe]; exact Aff.eval_le_maxVal hr hk) hmb
+    obtain ⟨hw', _, hNeg⟩ := Aff.addConst64_spec (r := r) hk hwa hadd
+    obtain ⟨hle, heq⟩ := hNeg hge
+    refine ⟨hw', Nat.blt_eq.mp hlt', ?_⟩
+    congr 2; apply BitVec.eq_of_toNat_eq
+    have h1 : xa.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hma
+    have h2 : xa'.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) (Nat.blt_eq.mp hlt')
+    rw [hbe, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt hclt, Nat.mod_eq_of_lt h2, heq]; omega
+
+private theorem affAndPtrU64_sound {r k rMax kMax buf : Nat} {pa kb : Aff}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hwa : pa.wf kMax = true) (hmb : kb.maxVal rMax kMax < 2 ^ 64) :
+    affAndPtrU64 buf pa kb = .any ∨
+    ∃ ev', stepExtPure msExtCfg msSymMap msAllocaMap (.bin .and .w64) [.ptr buf (pa.eval r k), .val (.int .w64 (BitVec.ofNat 64 (kb.eval r k)))] = some ev' ∧
+      stepExtPure msExtCfg msSymMap msAllocaMap (.bin .and .w64) [.val (.int .w64 (BitVec.ofNat 64 (kb.eval r k))), .ptr buf (pa.eval r k)] = some ev' ∧
+      (affAndPtrU64 buf pa kb).Refines r k rMax kMax ev' := by
+  unfold affAndPtrU64; split; swap; exact Or.inl rfl; rename_i hkc
+  have hbe := Aff.isConst_eval (r := r) (k := k) hkc
+  have hclt : kb.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← hbe]; exact Aff.eval_le_maxVal hr hk) hmb
+  rw [hbe]; split
+  · rename_i hm; right; have htn : (BitVec.ofNat 64 kb.c).toNat = 0xfffffffffffff000 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]; exact Nat.beq_eq.mp hm
+    exact ⟨.ptrPage buf (pa.eval r k), by simp [stepExtPure, htn], by simp [stepExtPure, htn], hwa, rfl⟩
+  · split
+    · rename_i _ hm; right; have htn : (BitVec.ofNat 64 kb.c).toNat = 0xfff := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]; exact Nat.beq_eq.mp hm
+      exact ⟨.ptrPageOff buf (pa.eval r k), by simp [stepExtPure, htn], by simp [stepExtPure, htn], hwa, rfl⟩
+    · exact Or.inl rfl
+
+private theorem affOrU64_sound {r k rMax kMax : Nat} {kb : Aff} {x : AffVal} {evX : ExtVal}
+    (hk : k ≤ kMax) (hRefX : x.Refines r k rMax kMax evX) :
+    affOrU64 kb x = .any ∨
+    ∃ ev', evX ≠ .any ∧
+      stepExtPure msExtCfg msSymMap msAllocaMap (.bin .or .w64) [.val (.int .w64 (BitVec.ofNat 64 (kb.eval r k))), evX] = some ev' ∧
+      stepExtPure msExtCfg msSymMap msAllocaMap (.bin .or .w64) [evX, .val (.int .w64 (BitVec.ofNat 64 (kb.eval r k)))] = some ev' ∧
+      (affOrU64 kb x).Refines r k rMax kMax ev' := by
+  unfold affOrU64; split
+  · rename_i h0; simp only [Bool.and_eq_true, Nat.beq_eq] at h0; rw [Aff.isConst_eval h0.1, h0.2]
+    cases x with
+    | u64 a0 =>
+      rcases hRefX with ⟨hw, hm, rfl⟩
+      refine Or.inr ⟨_, by simp, by simp [stepExtPure, MlKemV5SymEngine.extValIsW64], ?_, hw, hm, rfl⟩
+      by_cases hz : BitVec.ofNat 64 (a0.eval r k) = 0#64 <;> simp [stepExtPure, MlKemV5SymEngine.extValIsW64, hz]
+    | ptr _ _ | ptrPage _ _ | ptrPageOff _ _ => rcases hRefX with ⟨hw, rfl⟩; exact Or.inr ⟨_, by simp, by simp [stepExtPure, MlKemV5SymEngine.extValIsW64], by simp [stepExtPure, MlKemV5SymEngine.extValIsW64], hw, rfl⟩
+    | _ => exact Or.inl rfl
+  · cases x with
+    | ptr buf pa => cases buf with
+      | succ _ => exact Or.inl rfl
+      | zero =>
+        simp only; split; swap; exact Or.inl rfl; rename_i hc; right
+        simp only [Bool.and_eq_true, Nat.blt_eq, Nat.beq_eq] at hc; rcases hRefX with ⟨hwb, rfl⟩
+        rw [Aff.isConst_eval hc.1.1.1.1]
+        have h16 : pa.eval r k % 16 = 0 := by
+          rcases pa with ⟨c0, dr0, dk0, dkNeg0⟩
+          have hc0 : c0 % 16 = 0 := by rw [← nat_land15_eq]; exact hc.1.1.2
+          have hdr0 : (dr0 * r) % 16 = 0 := by rw [Nat.mul_mod, show dr0 % 16 = 0 by rw [← nat_land15_eq]; exact hc.1.2]; simp
+          have hdk0 : (dk0 * k) % 16 = 0 := by rw [Nat.mul_mod, show dk0 % 16 = 0 by rw [← nat_land15_eq]; exact hc.2]; simp
+          cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.mul_eq]
+          · omega
+          · have hle : dk0 * k ≤ c0 := Nat.le_trans (Nat.mul_le_mul_left dk0 hk) hwb; omega
+        have hlt16 : (BitVec.ofNat 64 kb.c).toNat = kb.c := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : kb.c < 2 ^ 64)]
+        have hEv : ({ pa with c := Nat.add pa.c kb.c } : Aff).eval r k = pa.eval r k + kb.c ∧ ({ pa with c := Nat.add pa.c kb.c } : Aff).wf kMax = true := by
+          rcases pa with ⟨c0, dr0, dk0, dkNeg0⟩
+          cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, Bool.true_or, Bool.false_or, Nat.ble_eq, Nat.add_eq, Nat.mul_eq]
+          · exact ⟨by omega, trivial⟩
+          · have := Nat.mul_le_mul_left dk0 hk; exact ⟨by omega, by omega⟩
+        have hOrL : stepExtPure msExtCfg msSymMap msAllocaMap (.bin .or .w64) [.val (.int .w64 (BitVec.ofNat 64 kb.c)), .ptr 0 (pa.eval r k)] = some (.ptr 0 (pa.eval r k + kb.c)) := by
+          by_cases hz : BitVec.ofNat 64 kb.c = 0#64
+          · have hkb0 : kb.c = 0 := by rw [← hlt16, hz]; rfl
+            simp [stepExtPure, hkb0, MlKemV5SymEngine.extValIsW64]
+          · simp only [stepExtPure]; rw [h16, hlt16, Nat.blt_eq.mpr hc.1.1.1.2]; rfl
+        have hOrR : stepExtPure msExtCfg msSymMap msAllocaMap (.bin .or .w64) [.ptr 0 (pa.eval r k), .val (.int .w64 (BitVec.ofNat 64 kb.c))] = some (.ptr 0 (pa.eval r k + kb.c)) := by
+          by_cases hz : BitVec.ofNat 64 kb.c = 0#64
+          · have hkb0 : kb.c = 0 := by rw [← hlt16, hz]; rfl
+            simp [stepExtPure, hkb0, MlKemV5SymEngine.extValIsW64]
+          · simp only [stepExtPure]; rw [h16, hlt16, Nat.blt_eq.mpr hc.1.1.1.2]; rfl
+        exact ⟨.ptr 0 (pa.eval r k + kb.c), by simp, hOrL, hOrR, hEv.2, by rw [hEv.1]⟩
+    | _ => exact Or.inl rfl
+
+private theorem msAffStepPure_sound {r k rMax kMax d : Nat} {et : NatTrie AffVal} {senv : List ExtVal} {ebufs : List ExtBuf}
+    {p : CorePureOp} {args : List VarId} (hr : r ≤ rMax) (hk : k ≤ kMax) (hEnv : MsAffEnvRefines r k rMax kMax d et senv) :
+    ∃ ev, msStepOp (.pure p args) senv ebufs = some (ev :: senv, ebufs) ∧ (msAffStepPure rMax kMax d et p args).Refines r k rMax kMax ev := by
+  have hAny : ∀ {av : AffVal}, av = .any → ∃ ev, msStepOp (.pure p args) senv ebufs = some (ev :: senv, ebufs) ∧ av.Refines r k rMax kMax ev := fun h => by
+    subst h; obtain ⟨ev, hev⟩ := msStepOp_pure_isSome p args senv ebufs; exact ⟨ev, hev, trivial⟩
+  have hG := hEnv.2.2
+  have hStep2 : ∀ {a b : VarId} {va vb : ExtVal}, extEnvGet senv a = va → extEnvGet senv b = vb → va ≠ .any → vb ≠ .any →
+      ∀ {ev}, stepExtPure msExtCfg msSymMap msAllocaMap p [va, vb] = some ev →
+      msStepOp (.pure p [a, b]) senv ebufs = some (ev :: senv, ebufs) := fun {a b va vb} ha hb hna hnb {_} hp => by
+    cases va with | any => exact absurd rfl hna | _ => cases vb with | any => exact absurd rfl hnb | _ => simp [msStepOp, stepExtOp, ha, hb, hp]
+  have hStep1 : ∀ {a : VarId} {va : ExtVal}, extEnvGet senv a = va → va ≠ .any →
+      ∀ {ev}, stepExtPure msExtCfg msSymMap msAllocaMap p [va] = some ev →
+      msStepOp (.pure p [a]) senv ebufs = some (ev :: senv, ebufs) := fun {a va} ha hna {_} hp => by
+    cases va with | any => exact absurd rfl hna | _ => simp [msStepOp, stepExtOp, ha, hp]
+  unfold msAffStepPure; split
+  · rename_i v; exact ⟨.val (.int .w64 v), by simp [msStepOp, stepExtOp, stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp],
+      by simp [AffVal.Refines, Aff.const, Aff.wf, Aff.maxVal, Aff.eval, Nat.add_eq, Nat.mul_eq]; exact v.isLt⟩
+  · rename_i w v _; exact ⟨.val (.int w v), by simp [msStepOp, stepExtOp, stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp], rfl⟩
+  · rename_i v; exact ⟨.val (.v128 v), by simp [msStepOp, stepExtOp, stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp], rfl⟩
+  · rename_i b; exact ⟨.val (.bool b), by simp [msStepOp, stepExtOp, stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp], rfl⟩
+  · rename_i off; exact ⟨.ptr 0 off, by simp only [msStepOp, stepExtOp, stepExtPure, msAllocaMap, Option.map_some], by simp [AffVal.Refines, Aff.const, Aff.wf, Aff.eval]⟩
+  · rename_i s off; cases hm : msSymMap s (.ofNat off) with
+    | none => exact hAny rfl
+    | some ev => cases ev with
+      | ptr b o => exact ⟨.ptr b o, by simp only [msStepOp, stepExtOp, stepExtPure, hm, Option.map_some], by simp [AffVal.Refines, Aff.const, Aff.wf, Aff.eval]⟩
+      | _ => exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i buf pa kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨hwa, hea⟩; rcases hgb with ⟨_, hmbx, heb⟩
+      rcases affAddPtrU64_sound (buf := buf) hr hk hwa hmbx with h | hR
+      · exact hAny h
+      · exact ⟨_, hStep2 hea heb (by simp) (by simp) (by simp [stepExtPure]), hR⟩
+    · rename_i kb buf pa hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨_, hmbx, hea⟩; rcases hgb with ⟨hwa, heb⟩
+      rcases affAddPtrU64_sound (buf := buf) hr hk hwa hmbx with h | hR
+      · exact hAny h
+      · exact ⟨_, hStep2 hea heb (by simp) (by simp) (by simp [stepExtPure]), hR⟩
+    · rename_i xa xb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨hwa, hma64, hea⟩; rcases hgb with ⟨hwb, hmb64, heb⟩
+      have hAddVal : ∀ (x y : BitVec 64), stepExtPure msExtCfg msSymMap msAllocaMap (.bin .add .w64) [.val (.int .w64 x), .val (.int .w64 y)] = some (.val (.int .w64 (x + y))) := fun _ _ => by
+        simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalBinOp]
+      split
+      · rename_i hc1; simp only [Bool.and_eq_true, Nat.ble_eq] at hc1
+        rcases affAddU64Neg_sound hr hk hwa hma64 hmb64 hc1.1 hc1.2 with h | hR
+        · exact hAny h
+        · exact ⟨_, hStep2 hea heb (by simp) (by simp) (hAddVal _ _), hR⟩
+      · split
+        · rename_i hc1; simp only [Bool.and_eq_true, Nat.ble_eq] at hc1
+          rcases affAddU64Neg_sound hr hk hwb hmb64 hma64 hc1.1 hc1.2 with h | hR
+          · exact hAny h
+          · rw [BitVec.add_comm] at hR; exact ⟨_, hStep2 hea heb (by simp) (by simp) (hAddVal _ _), hR⟩
+        · split
+          · rename_i hnn; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hnn; dsimp only
+            split; swap; exact hAny rfl; rename_i hlt'
+            refine ⟨_, hStep2 hea heb (by simp) (by simp) (hAddVal _ _), by simp [Aff.wf], Nat.blt_eq.mp hlt', ?_⟩
+            congr 2; apply BitVec.eq_of_toNat_eq
+            have h1 : xa.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hma64
+            have h2 : xb.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hmb64
+            have h3 : (Aff.mk (Nat.add xa.c xb.c) (Nat.add xa.dr xb.dr) (Nat.add xa.dk xb.dk) false).eval r k = xa.eval r k + xb.eval r k := by
+              unfold Aff.eval; simp only [hnn.1, hnn.2, Bool.false_eq_true, ↓reduceIte, Nat.add_eq]; rw [Nat.add_mul, Nat.add_mul]; omega
+            have h4 : xa.eval r k + xb.eval r k < 2 ^ 64 := by rw [← h3]; exact Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) (Nat.blt_eq.mp hlt')
+            simp only [BitVec.toNat_add, BitVec.toNat_ofNat, h3, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt h4]
+          · exact hAny rfl
+    · rename_i b1 a1 b2 a2 hma hmb; rw [hma] at hga; rw [hmb] at hgb; split; swap; exact hAny rfl
+      rename_i hEq; simp only [Bool.and_eq_true, Nat.beq_eq] at hEq; rcases hEq with ⟨rfl, ha⟩; have hae := Aff.beq_sound ha; subst hae
+      exact ⟨_, hStep2 hga.2 hgb.2 (by simp) (by simp) (by simp [stepExtPure, Nat.beq_refl]), hga.1, rfl⟩
+    · rename_i b2 a2 b1 a1 hma hmb; rw [hma] at hga; rw [hmb] at hgb; split; swap; exact hAny rfl
+      rename_i hEq; simp only [Bool.and_eq_true, Nat.beq_eq] at hEq; rcases hEq with ⟨rfl, ha⟩; have hae := Aff.beq_sound ha; subst hae
+      exact ⟨_, hStep2 hga.2 hgb.2 (by simp) (by simp) (by simp [stepExtPure, Nat.beq_refl]), hgb.1, rfl⟩
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i buf pa kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨hwa, hea⟩; rcases hgb with ⟨_, hmb64, heb⟩
+      split; swap; exact hAny rfl; rename_i hc; simp only [Bool.and_eq_true, Nat.ble_eq] at hc
+      have hke := Aff.isConst_eval (r := r) (k := k) hc.1; rw [hke] at heb
+      have hclt : kb.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← hke]; exact Aff.eval_le_maxVal hr hk) hmb64
+      have hleEv : kb.c ≤ pa.eval r k := Nat.le_trans hc.2 (Aff.minVal_le_eval hk)
+      have hSubEq : stepExtPure msExtCfg msSymMap msAllocaMap (.bin .sub .w64) [.ptr buf (pa.eval r k), .val (.int .w64 (BitVec.ofNat 64 kb.c))] = some (.ptr buf (pa.eval r k - kb.c)) := by
+        simp [stepExtPure, Nat.mod_eq_of_lt hclt, Nat.ble_eq.mpr hleEv]
+      have hEvEq : ({ pa with c := Nat.sub pa.c kb.c } : Aff).eval r k = pa.eval r k - kb.c ∧ ({ pa with c := Nat.sub pa.c kb.c } : Aff).wf kMax = true := by
+        have hmin' := hc.2; rcases pa with ⟨c0, dr0, dk0, dkNeg0⟩
+        cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Aff.minVal, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, Bool.true_or, Bool.false_or, Nat.ble_eq, Nat.sub_eq, Nat.mul_eq]
+        · exact ⟨by omega, trivial⟩
+        · have := Nat.mul_le_mul_left dk0 hk; exact ⟨by omega, by omega⟩
+      exact ⟨_, hStep2 hea heb (by simp) (by simp) hSubEq, hEvEq.2, by rw [hEvEq.1]⟩
+    · rename_i xa xb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨_, hma64, hea⟩; rcases hgb with ⟨_, hmb64, heb⟩
+      have hSubVal : ∀ (x y : BitVec 64), stepExtPure msExtCfg msSymMap msAllocaMap (.bin .sub .w64) [.val (.int .w64 x), .val (.int .w64 y)] = some (.val (.int .w64 (x - y))) := fun _ _ => by
+        simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalBinOp]
+      split; swap; exact hAny rfl; rename_i hbc; have hbe := Aff.isConst_eval (r := r) (k := k) hbc; rw [hbe] at heb
+      have hclt : xb.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← hbe]; exact Aff.eval_le_maxVal hr hk) hmb64
+      split
+      · rename_i hac; rw [Aff.isConst_eval hac] at hea
+        refine ⟨_, hStep2 hea heb (by simp) (by simp) (hSubVal _ _), by simp [Aff.const, Aff.wf], ?_, by unfold Aff.const Aff.eval; dsimp only; simp only [Bool.false_eq_true, ↓reduceIte, Nat.zero_mul, Nat.add_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq]⟩
+        simp only [Aff.const, Aff.maxVal, Bool.false_eq_true, ↓reduceIte, Nat.add_eq, Nat.mul_eq, Nat.zero_mul, Nat.add_zero]
+        exact (BitVec.ofNat 64 xa.c - BitVec.ofNat 64 xb.c).isLt
+      · split
+        · rename_i hK; simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true', Nat.blt_eq, Nat.add_eq, Nat.mul_eq] at hK
+          rcases hK with ⟨⟨⟨hdr, hneg⟩, hdkPos⟩, hLim⟩
+          refine ⟨_, hStep2 hea heb (by simp) (by simp) (hSubVal _ _), _, rfl, ?_⟩
+          have haEv : xa.eval r k = xa.c + xa.dk * k := by unfold Aff.eval; simp [hneg, hdr]
+          have halt : xa.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hma64
+          constructor
+          · intro h0; have htn := congrArg BitVec.toNat h0
+            rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt halt, Nat.mod_eq_of_lt hclt] at htn
+            simp only [BitVec.toNat_ofNat, Nat.zero_mod] at htn
+            have : xa.eval r k = xb.c := by omega
+            rw [haEv, ← hLim] at this; exact Nat.eq_of_mul_eq_mul_left hdkPos (by omega)
+          · intro hkk; subst hkk; rw [haEv, hLim]; exact BitVec.sub_self _
+        · split
+          · rename_i hR; simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true', Nat.blt_eq, Nat.add_eq, Nat.mul_eq] at hR
+            rcases hR with ⟨⟨⟨hdk, hneg⟩, hdrPos⟩, hLim⟩
+            refine ⟨_, hStep2 hea heb (by simp) (by simp) (hSubVal _ _), _, rfl, ?_⟩
+            have haEv : xa.eval r k = xa.c + xa.dr * r := by unfold Aff.eval; simp [hneg, hdk]
+            have halt : xa.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hma64
+            constructor
+            · intro h0; have htn := congrArg BitVec.toNat h0
+              rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt halt, Nat.mod_eq_of_lt hclt] at htn
+              simp only [BitVec.toNat_ofNat, Nat.zero_mod] at htn
+              have : xa.eval r k = xb.c := by omega
+              rw [haEv, ← hLim] at this; exact Nat.eq_of_mul_eq_mul_left hdrPos (by omega)
+            · intro hrr; subst hrr; rw [haEv, hLim]; exact BitVec.sub_self _
+          · exact hAny rfl
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i v hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨va, hea, _, hne⟩
+      split; swap; exact hAny rfl; rename_i hv32; have hvEq : v = 32768#32 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hv32)
+      refine ⟨_, hStep2 hea hgb (by simp) (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalBinOp]), va - v, rfl, ?_⟩
+      intro h0; have htn := congrArg BitVec.toNat h0; rw [BitVec.toNat_sub, hvEq] at htn; have hlt : va.toNat < 2 ^ 32 := va.isLt; exact hne (by simp [W.bits] at htn; omega)
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i buf pa kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨hwa, hea⟩; rcases hgb with ⟨_, hmb64, heb⟩
+      rcases affAndPtrU64_sound (buf := buf) hr hk hwa hmb64 with h | ⟨ev', hs, _, hR⟩
+      · exact hAny h
+      · exact ⟨ev', hStep2 hea heb (by simp) (by simp) hs, hR⟩
+    · rename_i kb buf pa hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨_, hma64, hea⟩; rcases hgb with ⟨hwb, heb⟩
+      rcases affAndPtrU64_sound (buf := buf) hr hk hwb hma64 with h | ⟨ev', _, hs, hR⟩
+      · exact hAny h
+      · exact ⟨ev', hStep2 hea heb (by simp) (by simp) hs, hR⟩
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b
+    cases hma : msAffEnvGet d et a with
+    | u64 kb =>
+      rw [hma] at hga; rcases hga with ⟨_, _, hea⟩
+      rcases affOrU64_sound hk hgb with h | ⟨ev', hnx, hs, _, hR⟩
+      · exact hAny h
+      · exact ⟨ev', hStep2 hea rfl (by simp) hnx hs, hR⟩
+    | _ =>
+      cases hmb : msAffEnvGet d et b with
+      | u64 kb =>
+        rw [hma] at hga; rw [hmb] at hgb; rcases hgb with ⟨_, _, heb⟩
+        rcases affOrU64_sound hk hga with h | ⟨ev', hnx, _, hs, hR⟩
+        · exact hAny h
+        · exact ⟨ev', hStep2 rfl heb hnx (by simp) hs, hR⟩
+      | _ => exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i va vb hma hmb; rw [hma] at hga; rw [hmb] at hgb
+      exact ⟨_, hStep2 hga hgb (by simp) (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalBinOp]), rfl⟩
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i xa kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨_, hma64, hea⟩; rcases hgb with ⟨_, _, heb⟩
+      split; swap; exact hAny rfl; rename_i hc; simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq] at hc
+      dsimp only; split; swap; exact hAny rfl; rename_i hlt'
+      rw [Aff.isConst_eval hc.1.2] at heb
+      have hk64 : kb.c < 2 ^ 64 := by omega
+      have hShEq : stepExtPure msExtCfg msSymMap msAllocaMap (.bin .shl .w64) [.val (.int .w64 (BitVec.ofNat 64 (xa.eval r k))), .val (.int .w64 (BitVec.ofNat 64 kb.c))] =
+          some (.val (.int .w64 (BitVec.ofNat 64 (xa.eval r k) <<< (BitVec.ofNat 64 kb.c).toNat))) := by
+        simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalBinOp, W.bits, Nat.mod_eq_of_lt (by omega : kb.c < 64), Nat.mod_eq_of_lt (by omega : kb.c < 18446744073709551616)]
+      refine ⟨_, hStep2 hea heb (by simp) (by simp) hShEq, by simp [Aff.wf], Nat.blt_eq.mp hlt', ?_⟩
+      congr 2; apply BitVec.eq_of_toNat_eq
+      have h1 : xa.eval r k < 2 ^ 64 := Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) hma64
+      have hEv : (Aff.mk (Nat.shiftLeft xa.c kb.c) (Nat.shiftLeft xa.dr kb.c) (Nat.shiftLeft xa.dk kb.c) false).eval r k = xa.eval r k * 2 ^ kb.c := by
+        unfold Aff.eval; simp only [hc.1.1, Bool.false_eq_true, ↓reduceIte, show ∀ x y, Nat.shiftLeft x y = x * 2 ^ y from fun x y => Nat.shiftLeft_eq x y]
+        rw [Nat.add_mul, Nat.add_mul, Nat.mul_right_comm xa.dr, Nat.mul_right_comm xa.dk]
+      have h2 : xa.eval r k * 2 ^ kb.c < 2 ^ 64 := by rw [← hEv]; exact Nat.lt_of_le_of_lt (Aff.eval_le_maxVal hr hk) (Nat.blt_eq.mp hlt')
+      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt hk64, hEv, Nat.shiftLeft_eq, Nat.mod_eq_of_lt h2]
+    · exact hAny rfl
+  · rename_i a; have hga := hG a; split
+    · rename_i hma; rw [hma] at hga; rcases hga with ⟨v, hea, hv16, hne⟩
+      refine ⟨.val (.int .w64 (v.zeroExtend 64)), hStep1 hea (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt]), v.zeroExtend 64, rfl, ?_, ?_⟩
+      · simpa [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 64)] using hv16
+      · simpa [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 64)] using hne
+    · exact hAny rfl
+  · rename_i a; have hga := hG a; split
+    · rename_i v hma; rw [hma] at hga
+      have hvlt : v.toNat < 2 ^ 32 := v.isLt
+      refine ⟨.val (.int .w64 (v.zeroExtend 64)), hStep1 hga (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt]), by simp [Aff.const, Aff.wf], by simp [Aff.const, Aff.maxVal, Nat.add_eq, Nat.mul_eq]; omega, ?_⟩
+      congr 2; apply BitVec.eq_of_toNat_eq; simp [Aff.const, Aff.eval, BitVec.toNat_setWidth]
+    · exact hAny rfl
+  · rename_i a; have hga := hG a; split
+    · rename_i hma; rw [hma] at hga; rcases hga with ⟨v, hea, hv16, hne⟩
+      refine ⟨.val (.int .w32 (v.truncate 32)), hStep1 hea (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt]), v.truncate 32, rfl, ?_, ?_⟩
+      · simpa [BitVec.truncate, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 32)] using hv16
+      · simpa [BitVec.truncate, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 32)] using hne
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i v hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨va, hea, hne⟩
+      split; swap; exact hAny rfl; rename_i hv0; have hvEq : v = 0#32 := BitVec.eq_of_toNat_eq (Nat.beq_eq.mp hv0)
+      refine ⟨.val (.bool (va == v)), hStep2 hea hgb (by simp) (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalCmpPred]), ?_⟩
+      simp [AffVal.Refines, hvEq, beq_eq_false_iff_ne.mpr hne]
+    · exact hAny rfl
+  · rename_i a b; have hga := hG a; have hgb := hG b; split
+    · rename_i kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨va, hea, hiff⟩; rcases hgb with ⟨_, _, heb⟩
+      split; swap; exact hAny rfl; rename_i hc; simp only [Bool.and_eq_true, Nat.beq_eq] at hc
+      rw [Aff.isConst_eval hc.1, hc.2] at heb
+      refine ⟨.val (.bool (va == 0#64)), hStep2 hea heb (by simp) (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalCmpPred]), ?_⟩
+      simp only [AffVal.Refines, Bool.false_eq_true, ↓reduceIte]; congr 2; apply Bool.eq_iff_iff.mpr; simp [hiff]
+    · rename_i kb hma hmb; rw [hma] at hga; rw [hmb] at hgb; rcases hga with ⟨va, hea, hiff⟩; rcases hgb with ⟨_, _, heb⟩
+      split; swap; exact hAny rfl; rename_i hc; simp only [Bool.and_eq_true, Nat.beq_eq] at hc
+      rw [Aff.isConst_eval hc.1, hc.2] at heb
+      refine ⟨.val (.bool (va == 0#64)), hStep2 hea heb (by simp) (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asInt, ProofLib.V4.evalCmpPred]), ?_⟩
+      simp only [AffVal.Refines, Bool.false_eq_true, ↓reduceIte]; congr 2; apply Bool.eq_iff_iff.mpr; simp [hiff]
+    · exact hAny rfl
+  · rename_i a; have hga := hG a; split
+    · rename_i bv hma; rw [hma] at hga
+      exact ⟨.val (.bool (!bv)), hStep1 hga (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asBool]), rfl⟩
+    · rename_i neg hma; rw [hma] at hga
+      refine ⟨.val (.bool (!(if neg then decide (k ≠ kMax) else decide (k = kMax)))), hStep1 hga (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asBool]), ?_⟩
+      cases neg <;> simp [AffVal.Refines]
+    · rename_i neg hma; rw [hma] at hga
+      refine ⟨.val (.bool (!(if neg then decide (r ≠ rMax) else decide (r = rMax)))), hStep1 hga (by simp) (by simp [stepExtPure, MlKemV5SymEngine.stepExtPureFallback, MlKemV5SymEngine.extractExtVals, evalCorePureOp, ProofLib.V4.argAt, Val.asBool]), ?_⟩
+      cases neg <;> simp [AffVal.Refines]
+    · exact hAny rfl
+  · exact hAny rfl
+
+private def initMSRoLens : List Nat := initMSBufs.tail.map ExtBuf.len
+private def initMSRoLensTree : ProofLib.Arm64.V4.IdxTree Nat := idxTreeOfList initMSRoLens
+private def initMSBufLen (b : Nat) : Option Nat := match b with | 0 => some 25792 | j + 1 => initMSRoLensTree.get? j
+
+private theorem initMSBufLen_eq (b : Nat) (sl : List (Nat × MemW × ExtVal)) :
+    initMSBufLen b = ((msEb0 sl :: initMSBufs.tail)[b]?).map ExtBuf.len := by
+  cases b with
+  | zero => rfl
+  | succ j => simp [initMSBufLen, initMSRoLensTree, get?_idxTreeOfList, initMSRoLens, List.getElem?_map]
+
+private def msAffStepKeccak (asl : AffSlots) (oDesc o0 o1 outLen msgLim : Nat) : Option AffSlots :=
+  match affSlotLookup oDesc asl, affSlotLookup (Nat.add oDesc 8) asl,
+        affSlotLookup (Nat.add oDesc 16) asl, affSlotLookup (Nat.add oDesc 24) asl with
+  | some (.ptr bp ap), some (.u64 al0), some (.ptr bp' ap'), some (.u64 al1) =>
+    if Nat.beq bp bp' && ap.isConst && ap'.isConst && Nat.beq ap.c ap'.c && al0.isConst && al1.isConst && Nat.beq al0.c al1.c then
+      match initMSBufLen bp with
+      | none => none
+      | some bpLen =>
+        let msgLen := al0.c
+        if Nat.blt msgLen msgLim && Nat.ble (Nat.add oDesc 32) 25792 && Nat.ble (Nat.add ap.c msgLen) bpLen &&
+           Nat.ble (Nat.add o0 outLen) 25792 && Nat.ble (Nat.add o1 outLen) 25792 &&
+           disjointRange oDesc 32 o0 outLen && disjointRange oDesc 32 o1 outLen && disjointRange o0 outLen o1 outLen &&
+           (bp != 0 || (disjointRange oDesc 32 ap.c msgLen && disjointRange ap.c msgLen o0 outLen && disjointRange ap.c msgLen o1 outLen)) then
+          some (affDropOverlap o1 (Nat.add o1 outLen) (affDropOverlap o0 (Nat.add o0 outLen) asl))
+        else none
+    else none
+  | _, _, _, _ => none
+
+private def msAffStepCall (rMax kMax : Nat) (sym : SymId) (cc : CallConvId) (aargs : List AffVal) (asl : AffSlots) : Option (Option AffVal × AffSlots) :=
+  match sym, cc, aargs with
+  | 0, 1, [.ptr 0 ad, .ptr bs asrc, .u64 an] =>
+    if an.isConst then
+      match initMSBufLen bs with
+      | none => none
+      | some sLen =>
+        let n := an.c
+        let dlo := ad.minVal kMax; let dhi := Nat.add (ad.maxVal rMax kMax) n
+        let slo := asrc.minVal kMax; let shi := Nat.add (asrc.maxVal rMax kMax) n
+        if Nat.ble dhi 25792 && Nat.ble shi sLen && (bs != 0 || (Nat.ble dhi slo || Nat.ble shi dlo)) then
+          some (some (.ptr 0 ad), affDropOverlap dlo dhi asl) else none
+    else none
+  | 1, 1, [.ptr 0 ad, .u64 _, .u64 an] =>
+    if an.isConst then
+      let n := an.c; let dlo := ad.minVal kMax; let dhi := Nat.add (ad.maxVal rMax kMax) n
+      if Nat.ble dhi 25792 then some (some (.ptr 0 ad), affDropOverlap dlo dhi asl) else none
+    else none
+  | 10, 2, [.ptr bs asrc, .u64 an, .ptr 0 ad] =>
+    if an.isConst then
+      match initMSBufLen bs with
+      | none => none
+      | some sLen =>
+        let dlo := ad.minVal kMax; let dhi := Nat.add (ad.maxVal rMax kMax) 32
+        let slo := asrc.minVal kMax; let shi := Nat.add (asrc.maxVal rMax kMax) 8
+        if Nat.ble 8 an.c && Nat.ble shi sLen && Nat.ble dhi 25792 && (bs != 0 || (Nat.ble dhi slo || Nat.ble shi dlo)) then
+          some (none, affDropOverlap dlo dhi asl) else none
+    else none
+  | 18, 1, [.ptr 0 ad, .ptr 0 a0, .ptr 0 a1] =>
+    if ad.isConst && a0.isConst && a1.isConst then (msAffStepKeccak asl ad.c a0.c a1.c 64 72).map (some .any, ·) else none
+  | 19, 3, [.ptr 0 ad, .ptr 0 a0, .u64 al0, .ptr 0 a1, .u64 al1] =>
+    if ad.isConst && a0.isConst && a1.isConst && al0.isConst && al1.isConst && Nat.beq al0.c al1.c && (Nat.beq al0.c 32 || Nat.beq al0.c 128) then
+      (msAffStepKeccak asl ad.c a0.c a1.c al0.c (2 ^ 32)).map (some .any, ·) else none
+  | _, _, _ => none
+
+private theorem msAffStepKeccak_sound {r k rMax kMax oDesc o0 o1 outLen msgLim : Nat} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hSl : MsSlOk sl) (hRef : MsAffSlotsRefines r k rMax kMax asl sl)
+    (h : msAffStepKeccak asl oDesc o0 o1 outLen msgLim = some asl') :
+    ∃ sl', msStepKeccak (msEb0 sl :: initMSBufs.tail) oDesc o0 o1 outLen msgLim = some (msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ MsAffSlotsRefines r k rMax kMax asl' sl' := by
+  unfold msAffStepKeccak at h
+  split at h; swap; cases h
+  rename_i bp ap al0 bp' ap' al1 hl0 hl1 hl2 hl3
+  split at h; swap; cases h; rename_i hEq
+  simp only [Bool.and_eq_true, Nat.beq_eq] at hEq
+  rcases hEq with ⟨⟨⟨⟨⟨⟨rfl, hapC⟩, hap'C⟩, hapEq⟩, hal0C⟩, hal1C⟩, halEq⟩
+  rw [initMSBufLen_eq bp sl] at h
+  cases hbp : (msEb0 sl :: initMSBufs.tail)[bp]? with | none => rw [hbp] at h; cases h | some ebp =>
+  rw [hbp] at h; simp only [Option.map_some] at h
+  split at h; swap; cases h; rename_i hCond; cases h
+  obtain ⟨ev0, hsl0, hr0⟩ := hRef _ _ hl0; obtain ⟨ev1, hsl1, hr1⟩ := hRef _ _ hl1
+  obtain ⟨ev2, hsl2, hr2⟩ := hRef _ _ hl2; obtain ⟨ev3, hsl3, hr3⟩ := hRef _ _ hl3
+  rw [hr0.2, Aff.isConst_eval hapC] at hsl0
+  rw [hr1.2.2, Aff.isConst_eval hal0C] at hsl1
+  rw [hr2.2, Aff.isConst_eval hap'C, ← hapEq] at hsl2
+  rw [hr3.2.2, Aff.isConst_eval hal1C, ← halEq] at hsl3
+  simp only [Nat.add_eq] at hsl1 hsl2 hsl3 hCond
+  have hl0Lt : al0.c < 2 ^ 64 := Nat.lt_of_le_of_lt (by rw [← Aff.isConst_eval (r := r) (k := k) hal0C]; exact Aff.eval_le_maxVal hr hk) hr1.2.1
+  have hl0Tn : (BitVec.ofNat 64 al0.c).toNat = al0.c := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hl0Lt]
+  refine ⟨dropOverlapSlots o1 outLen (dropOverlapSlots o0 outLen sl), ?_, fun s hs => hSl s (dropOverlapSlots_mem (dropOverlapSlots_mem hs)),
+    msAffSlotsRefines_dropOverlap le_rfl (by simp only [Nat.add_eq]; exact le_rfl) (msAffSlotsRefines_dropOverlap le_rfl (by simp only [Nat.add_eq]; exact le_rfl) hRef)⟩
+  simp only [Bool.and_eq_true] at hCond
+  unfold msStepKeccak
+  simp only [List.getElem?_cons_zero, hsl0, hsl1, hsl2, hsl3, hbp, hl0Tn, beq_self_eq_true, show msIsWritable (msEb0 sl) = true from rfl,
+    hCond.1.1.1.1.1.1.1.1, hCond.1.1.1.1.1.1.1.2, hCond.1.1.1.1.1.1.2, hCond.1.1.1.1.1.2, hCond.1.1.1.1.2, hCond.1.1.1.2, hCond.1.1.2, hCond.1.2, hCond.2, Bool.and_self, ↓reduceIte]; rfl
+
+private theorem msAffStepCall_sound {r k rMax kMax : Nat} {sym : SymId} {cc : CallConvId}
+    {aargs : List AffVal} {sargs senv : List ExtVal} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)} {ret? : Option AffVal}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hSl : MsSlOk sl) (hArgs : List.Forall₂ (AffVal.Refines r k rMax kMax) aargs sargs)
+    (hRef : MsAffSlotsRefines r k rMax kMax asl sl) (h : msAffStepCall rMax kMax sym cc aargs asl = some (ret?, asl')) :
+    ∃ rets sl', msStepCall sym cc sargs senv (msEb0 sl :: initMSBufs.tail) = some (rets ++ senv, msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ MsAffSlotsRefines r k rMax kMax asl' sl' ∧
+      match ret? with | none => rets = [] | some av => ∃ ev, rets = [ev] ∧ av.Refines r k rMax kMax ev := by
+  unfold msAffStepCall at h; split at h
+  · rename_i ad bs asrc an; rcases hArgs with _ | ⟨hd, _ | ⟨hs, _ | ⟨hn, _ | _⟩⟩⟩
+    split at h; swap; cases h; rename_i hnc; rw [initMSBufLen_eq bs sl] at h
+    cases hbs : (msEb0 sl :: initMSBufs.tail)[bs]? with | none => rw [hbs] at h; cases h | some ebs =>
+    rw [hbs] at h; simp only [Option.map_some] at h; split at h; swap; cases h; rename_i hCond; cases h
+    simp only [Bool.and_eq_true, Nat.ble_eq, Bool.or_eq_true, bne_iff_ne, Nat.add_eq] at hCond
+    have hnTn : (BitVec.ofNat 64 (an.eval r k)).toNat = an.c := by
+      rw [Aff.isConst_eval hnc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [← Aff.isConst_eval (r := r) (k := k) hnc]; exact Aff.eval_le_maxVal hr hk) hn.2.1)]
+    have hdLo := Aff.minVal_le_eval (r := r) (a := ad) hk; have hdHi := Aff.eval_le_maxVal (a := ad) hr hk
+    have hsLo := Aff.minVal_le_eval (r := r) (a := asrc) hk; have hsHi := Aff.eval_le_maxVal (a := asrc) hr hk
+    have hDisj : (0 != bs || disjointRange (ad.eval r k) an.c (asrc.eval r k) an.c) = true := by
+      rcases hCond.2 with hne | hle
+      · simp [bne_iff_ne, Ne.symm hne]
+      · simp only [Bool.or_eq_true, disjointRange_iff]; right; rcases hle with h1 | h2 <;> [left; right] <;> omega
+    refine ⟨[.ptr 0 (ad.eval r k)], dropOverlapSlots (ad.eval r k) an.c sl, ?_, fun s hm => hSl s (dropOverlapSlots_mem hm),
+      msAffSlotsRefines_dropOverlap hdLo (by simp only [Nat.add_eq]; omega) hRef, .ptr 0 (ad.eval r k), rfl, hd.1, rfl⟩
+    rw [hd.2, hs.2, hn.2.2]; simp only [msStepCall, List.getElem?_cons_zero, hbs, hnTn, show msIsWritable (msEb0 sl) = true from rfl,
+      Nat.ble_eq.mpr (by omega : ad.eval r k + an.c ≤ 25792), Nat.ble_eq.mpr (by omega : asrc.eval r k + an.c ≤ ebs.len), hDisj, Bool.and_self, ↓reduceIte, List.singleton_append]; rfl
+  · rename_i ad ach an; rcases hArgs with _ | ⟨hd, _ | ⟨hch, _ | ⟨hn, _ | _⟩⟩⟩
+    split at h; swap; cases h; rename_i hnc; dsimp only at h; split at h; swap; cases h; rename_i hBnd; cases h
+    have hnTn : (BitVec.ofNat 64 (an.eval r k)).toNat = an.c := by
+      rw [Aff.isConst_eval hnc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [← Aff.isConst_eval (r := r) (k := k) hnc]; exact Aff.eval_le_maxVal hr hk) hn.2.1)]
+    have hdLo := Aff.minVal_le_eval (r := r) (a := ad) hk; have hdHi := Aff.eval_le_maxVal (a := ad) hr hk
+    have hBnd' : ad.maxVal rMax kMax + an.c ≤ 25792 := by simpa only [Nat.add_eq] using Nat.ble_eq.mp hBnd
+    refine ⟨[.ptr 0 (ad.eval r k)], dropOverlapSlots (ad.eval r k) an.c sl, ?_, fun s hm => hSl s (dropOverlapSlots_mem hm),
+      msAffSlotsRefines_dropOverlap hdLo (by simp only [Nat.add_eq]; omega) hRef, .ptr 0 (ad.eval r k), rfl, hd.1, rfl⟩
+    rw [hd.2, hch.2.2, hn.2.2]; simp only [msStepCall, List.getElem?_cons_zero, hnTn, show msIsWritable (msEb0 sl) = true from rfl,
+      Nat.ble_eq.mpr (by omega : ad.eval r k + an.c ≤ 25792), Bool.and_self, ↓reduceIte, List.singleton_append]; rfl
+  · rename_i bs asrc an ad; rcases hArgs with _ | ⟨hs, _ | ⟨hn, _ | ⟨hd, _ | _⟩⟩⟩
+    split at h; swap; cases h; rename_i hnc; rw [initMSBufLen_eq bs sl] at h
+    cases hbs : (msEb0 sl :: initMSBufs.tail)[bs]? with | none => rw [hbs] at h; cases h | some ebs =>
+    rw [hbs] at h; simp only [Option.map_some] at h; split at h; swap; cases h; rename_i hCond; cases h
+    simp only [Bool.and_eq_true, Nat.ble_eq, Bool.or_eq_true, bne_iff_ne, Nat.add_eq] at hCond
+    have hnTn : (BitVec.ofNat 64 (an.eval r k)).toNat = an.c := by
+      rw [Aff.isConst_eval hnc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [← Aff.isConst_eval (r := r) (k := k) hnc]; exact Aff.eval_le_maxVal hr hk) hn.2.1)]
+    have hdLo := Aff.minVal_le_eval (r := r) (a := ad) hk; have hdHi := Aff.eval_le_maxVal (a := ad) hr hk
+    have hsLo := Aff.minVal_le_eval (r := r) (a := asrc) hk; have hsHi := Aff.eval_le_maxVal (a := asrc) hr hk
+    have hDisj : (0 != bs || disjointRange (ad.eval r k) 32 (asrc.eval r k) 8) = true := by
+      rcases hCond.2 with hne | hle
+      · simp [bne_iff_ne, Ne.symm hne]
+      · simp only [Bool.or_eq_true, disjointRange_iff]; right; rcases hle with h1 | h2 <;> [left; right] <;> omega
+    refine ⟨[], dropOverlapSlots (ad.eval r k) 32 sl, ?_, fun s hm => hSl s (dropOverlapSlots_mem hm),
+      msAffSlotsRefines_dropOverlap hdLo (by simp only [Nat.add_eq]; omega) hRef, rfl⟩
+    rw [hs.2, hn.2.2, hd.2]; simp only [msStepCall, List.getElem?_cons_zero, hbs, hnTn, show msIsWritable (msEb0 sl) = true from rfl,
+      Nat.ble_eq.mpr hCond.1.1.1, Nat.ble_eq.mpr (by omega : asrc.eval r k + 8 ≤ ebs.len),
+      Nat.ble_eq.mpr (by omega : ad.eval r k + 32 ≤ 25792), hDisj, Bool.and_self, ↓reduceIte, List.nil_append]; rfl
+  · rename_i ad a0 a1; rcases hArgs with _ | ⟨hd, _ | ⟨h0, _ | ⟨h1, _ | _⟩⟩⟩
+    split at h; swap; cases h; rename_i hc; simp only [Bool.and_eq_true] at hc
+    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h; rcases h with ⟨asl1, hkStep, rfl, rfl⟩
+    obtain ⟨sl', hK, hSl', hRef'⟩ := msAffStepKeccak_sound hr hk hSl hRef hkStep
+    rw [hd.2, h0.2, h1.2, Aff.isConst_eval hc.1.1, Aff.isConst_eval hc.1.2, Aff.isConst_eval hc.2]
+    exact ⟨[.any], sl', by simp [msStepCall, hK], hSl', hRef', .any, rfl, trivial⟩
+  · rename_i ad a0 al0 a1 al1; rcases hArgs with _ | ⟨hd, _ | ⟨h0, _ | ⟨hl0, _ | ⟨h1, _ | ⟨hl1, _ | _⟩⟩⟩⟩⟩
+    split at h; swap; cases h; rename_i hc; simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hc
+    rcases hc with ⟨⟨⟨⟨⟨⟨hadC, ha0C⟩, ha1C⟩, hl0C⟩, hl1C⟩, hlEq⟩, hlOut⟩
+    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h; rcases h with ⟨asl1, hkStep, rfl, rfl⟩
+    obtain ⟨sl', hK, hSl', hRef'⟩ := msAffStepKeccak_sound hr hk hSl hRef hkStep
+    have hl0Lt : al0.c < 2 ^ 64 := by rcases hlOut with h1 | h1 <;> omega
+    have hl0Tn : (BitVec.ofNat 64 al0.c).toNat = al0.c := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hl0Lt]
+    have hOutB : (al0.c == 32 || al0.c == 128) = true := by rcases hlOut with h1 | h1 <;> simp [h1]
+    have hStepEq : msStepCall 19 3 [.ptr 0 ad.c, .ptr 0 a0.c, .val (.int .w64 (BitVec.ofNat 64 al0.c)), .ptr 0 a1.c, .val (.int .w64 (BitVec.ofNat 64 al0.c))] senv (msEb0 sl :: initMSBufs.tail) =
+        some ([.any] ++ senv, msEb0 sl' :: initMSBufs.tail) := by simp [msStepCall, hl0Tn, hOutB]; simpa using hK
+    have h1l := hl1.2.2; rw [Aff.isConst_eval hl1C, ← hlEq] at h1l
+    rw [hd.2, h0.2, hl0.2.2, h1.2, h1l, Aff.isConst_eval hadC, Aff.isConst_eval ha0C, Aff.isConst_eval ha1C, Aff.isConst_eval hl0C]
+    exact ⟨[.any], sl', hStepEq, hSl', hRef', .any, rfl, trivial⟩
+  · cases h
+
+private def msAffStepOps (rMax kMax : Nat) :
+    List Op → Nat → NatTrie AffVal → AffSlots → Option (Nat × NatTrie AffVal × AffSlots)
+  | [], d, et, asl => some (d, et, asl)
+  | op :: rest, d, et, asl =>
+    match op with
+    | .pure p args =>
+      match msAffStepPure rMax kMax d et p args with
+      | .any => forceNat (Nat.add d 1) fun d' => msAffStepOps rMax kMax rest d' et asl
+      | av => forceNat (Nat.add d 1) fun d' => MlKemV5RejKeccak.forceTrie (et.set d (some av)) fun et' => msAffStepOps rMax kMax rest d' et' asl
+    | .isaRaw id _ =>
+      match msRawRetCountFast id with | some n => forceNat (Nat.add d n) fun d' => msAffStepOps rMax kMax rest d' et asl | none => none
+    | .load w a =>
+      match msAffEnvGet d et a with
+      | .ptr 0 pa =>
+        if Nat.ble (Nat.add (pa.maxVal rMax kMax) w.bytes) 25792 then
+          match w with
+          | .w64 =>
+            if pa.isConst then
+              match affSlotLookup pa.c asl with
+              | some .any | none => forceNat (Nat.add d 1) fun d' => msAffStepOps rMax kMax rest d' et asl
+              | some av => forceNat (Nat.add d 1) fun d' => MlKemV5RejKeccak.forceTrie (et.set d (some av)) fun et' => msAffStepOps rMax kMax rest d' et' asl
+            else forceNat (Nat.add d 1) fun d' => msAffStepOps rMax kMax rest d' et asl
+          | _ => forceNat (Nat.add d 1) fun d' => msAffStepOps rMax kMax rest d' et asl
+        else none
+      | .ptr (j + 1) pa =>
+        match initMSRoLensTree.get? j with
+        | some len =>
+          if Nat.ble (Nat.add (pa.maxVal rMax kMax) w.bytes) len then
+            if Nat.beq j 3 && memWBeq w .w16 && Nat.beq (Nat.land pa.c 1) 0 && Nat.beq (Nat.land pa.dr 1) 0 && Nat.beq (Nat.land pa.dk 1) 0 then
+              forceNat (Nat.add d 1) fun d' => MlKemV5RejKeccak.forceTrie (et.set d (some (.ne32768 .w16))) fun et' => msAffStepOps rMax kMax rest d' et' asl
+            else forceNat (Nat.add d 1) fun d' => msAffStepOps rMax kMax rest d' et asl
+          else none
+        | none => none
+      | _ => none
+    | .store w a v =>
+      match msAffEnvGet d et a with
+      | .ptr 0 pa =>
+        let lo := pa.minVal kMax; let hi := Nat.add (pa.maxVal rMax kMax) w.bytes
+        if Nat.ble hi 25792 then
+          forceList (affDropOverlap lo hi asl) fun asl1 =>
+          match w with
+          | .w64 =>
+            if pa.isConst then
+              match msAffEnvGet d et v with
+              | .ptr b pv => msAffStepOps rMax kMax rest d et ((pa.c, .ptr b pv) :: asl1)
+              | .u64 uv => msAffStepOps rMax kMax rest d et ((pa.c, .u64 uv) :: asl1)
+              | _ => msAffStepOps rMax kMax rest d et asl1
+            else msAffStepOps rMax kMax rest d et asl1
+          | _ => msAffStepOps rMax kMax rest d et asl1
+        else none
+      | _ => none
+    | .call sym cc argVars =>
+      match msAffStepCall rMax kMax sym cc (argVars.map (msAffEnvGet d et)) asl with
+      | some (none, asl') => forceList asl' fun aslF => msAffStepOps rMax kMax rest d et aslF
+      | some (some .any, asl') => forceNat (Nat.add d 1) fun d' => forceList asl' fun aslF => msAffStepOps rMax kMax rest d' et aslF
+      | some (some av, asl') => forceNat (Nat.add d 1) fun d' => MlKemV5RejKeccak.forceTrie (et.set d (some av)) fun et' => forceList asl' fun aslF => msAffStepOps rMax kMax rest d' et' aslF
+      | none => none
+    | .assert c => match msAffEnvGet d et c with | .val (.bool true) => msAffStepOps rMax kMax rest d et asl | _ => none
+    | _ => none
+
+private theorem initMSBufs_tail_roOk : MsRoOk initMSBufs.tail := by
+  intro eb hmem; simp only [initMSBufs, List.tail_cons, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem msAffStepOps_sound {r k rMax kMax : Nat} (hr : r ≤ rMax) (hk : k ≤ kMax) :
+    ∀ {ops : List Op} {d d' : Nat} {et et' : NatTrie AffVal} {senv : List ExtVal} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)},
+    MsSlOk sl → MsAffEnvRefines r k rMax kMax d et senv → MsAffSlotsRefines r k rMax kMax asl sl →
+    msAffStepOps rMax kMax ops d et asl = some (d', et', asl') →
+    ∃ senv' sl', msStepOps ops senv (msEb0 sl :: initMSBufs.tail) = some (senv', msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ MsAffEnvRefines r k rMax kMax d' et' senv' ∧ MsAffSlotsRefines r k rMax kMax asl' sl'
+  | [], _, _, _, _, senv, _, _, sl, hSl, hEnv, hAsl, h => by cases h; exact ⟨senv, sl, rfl, hSl, hEnv, hAsl⟩
+  | op :: rest, d, d', et, et', senv, asl, asl', sl, hSl, hEnv, hAsl, h => by
+    have hPrune : ∀ l, MsSlOk l → pruneW64Slots (msEb0 l) = msEb0 l := fun l hl => by
+      have hF : l.filter (fun s => memWBeq s.2.1 .w64) = l := List.filter_eq_self.mpr fun s hs => by rw [hl s hs]; rfl
+      simp [pruneW64Slots, hF]
+    have hCont : ∀ {d1 et1 senv1 asl1 sl1}, msStepOp op senv (msEb0 sl :: initMSBufs.tail) = some (senv1, msEb0 sl1 :: initMSBufs.tail) →
+        MsSlOk sl1 → MsAffEnvRefines r k rMax kMax d1 et1 senv1 → MsAffSlotsRefines r k rMax kMax asl1 sl1 →
+        msAffStepOps rMax kMax rest d1 et1 asl1 = some (d', et', asl') →
+        ∃ senv' sl', msStepOps (op :: rest) senv (msEb0 sl :: initMSBufs.tail) = some (senv', msEb0 sl' :: initMSBufs.tail) ∧
+          MsSlOk sl' ∧ MsAffEnvRefines r k rMax kMax d' et' senv' ∧ MsAffSlotsRefines r k rMax kMax asl' sl' := fun hs1 hS1 hE1 hA1 hR => by
+      obtain ⟨se2, sl2, hs2, hS2, hE2, hA2⟩ := msAffStepOps_sound hr hk hS1 hE1 hA1 hR
+      exact ⟨se2, sl2, by simp only [msStepOps, hs1, MlKemV5SymEngine.strictExtHead_eq, hs2], hS2, hE2, hA2⟩
+    unfold msAffStepOps at h; cases op with
+    | pure p args =>
+      dsimp only at h
+      obtain ⟨ev, hs1, hRef⟩ := msAffStepPure_sound (p := p) (args := args) (ebufs := msEb0 sl :: initMSBufs.tail) hr hk hEnv
+      generalize hav : msAffStepPure rMax kMax d et p args = av at h hRef
+      cases av with | any => rw [forceNat_eq] at h; exact hCont hs1 hSl (msAffEnvRefines_pushAny1 hEnv ev) hAsl h | _ => simp only [forceNat_eq, forceTrie_eq] at h; exact hCont hs1 hSl (msAffEnvRefines_set hEnv hRef) hAsl h
+    | isaRaw id _ =>
+      dsimp only at h; rw [msRawRetCountFast_eq, msRawRetCount] at h
+      cases ht : arm64RawTable id with | none => rw [ht] at h; cases h | some p =>
+      rcases p with ⟨_, _, retTys⟩; rw [ht] at h; simp only [forceNat_eq] at h
+      exact hCont (by simp [msStepOp, ht]) hSl (msAffEnvRefines_pushAny hEnv retTys.length) hAsl h
+    | load w a =>
+      have hga := hEnv.2.2 a; dsimp only at h
+      cases hma : msAffEnvGet d et a with
+      | ptr buf pa =>
+        rw [hma] at h hga; rcases hga with ⟨hwa, hea⟩
+        cases buf with
+        | zero =>
+          dsimp only at h; split at h; swap; cases h; rename_i hbnd
+          have hbnd' : pa.eval r k + w.bytes ≤ 25792 := Nat.le_trans (Nat.add_le_add_right (Aff.eval_le_maxVal hr hk) _) (by simpa only [Nat.add_eq] using Nat.ble_eq.mp hbnd)
+          have hlkNone : ∀ w' : MemW, w' ≠ .w64 → lookupSlot (pa.eval r k) w' sl = none := fun w' hne => by
+            by_contra h0; cases h1 : lookupSlot (pa.eval r k) w' sl with | none => exact h0 h1 | some _ => exact hne (hSl _ (lookupSlot_mem h1))
+          cases w with
+          | w64 =>
+            dsimp only at h; split at h
+            · rename_i hpc; have hEv := Aff.isConst_eval (r := r) (k := k) hpc
+              cases hlkA : affSlotLookup pa.c asl with
+              | none => rw [hlkA] at h; rw [forceNat_eq] at h; cases hlkS : lookupSlot (pa.eval r k) .w64 sl with
+                | none => exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hbnd', hlkS]) hSl (msAffEnvRefines_pushAny1 hEnv .any) hAsl h
+                | some ev => exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hbnd', hlkS]) hSl (msAffEnvRefines_pushAny1 hEnv ev) hAsl h
+              | some av =>
+                obtain ⟨ev, hSlEv, hRefEv⟩ := hAsl pa.c av hlkA; rw [← hEv] at hSlEv
+                have hs1 : msStepOp (.load .w64 a) senv (msEb0 sl :: initMSBufs.tail) = some (ev :: senv, msEb0 sl :: initMSBufs.tail) := by
+                  simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hbnd', hSlEv]
+                rw [hlkA] at h; cases av with | any => rw [forceNat_eq] at h; exact hCont hs1 hSl (msAffEnvRefines_pushAny1 hEnv ev) hAsl h | _ => simp only [forceNat_eq, forceTrie_eq] at h; exact hCont hs1 hSl (msAffEnvRefines_set hEnv hRefEv) hAsl h
+            · rw [forceNat_eq] at h; cases hlkS : lookupSlot (pa.eval r k) .w64 sl with
+              | none => exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hbnd', hlkS]) hSl (msAffEnvRefines_pushAny1 hEnv .any) hAsl h
+              | some ev => exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hbnd', hlkS]) hSl (msAffEnvRefines_pushAny1 hEnv ev) hAsl h
+          | w8 | w16 | w32 =>
+            rw [forceNat_eq] at h
+            exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hlkNone]; simp [MemW.bytes] at hbnd' ⊢; omega) hSl (msAffEnvRefines_pushAny1 hEnv .any) hAsl h
+          | w128 => rw [forceNat_eq] at h; have hb16 : pa.eval r k + 16 ≤ 25792 := hbnd'; exact hCont (by simp [msStepOp, stepExtOp, hea, MlKemV5SymEngine.extBufLoad, hb16, hlkNone]) hSl (msAffEnvRefines_pushAny1 hEnv .any) hAsl h
+        | succ j =>
+          dsimp only at h; rw [show initMSRoLensTree.get? j = (initMSBufs.tail[j]?).map ExtBuf.len from by simp [initMSRoLensTree, get?_idxTreeOfList, initMSRoLens, List.getElem?_map]] at h
+          cases hj : initMSBufs.tail[j]? with | none => rw [hj] at h; cases h | some eb =>
+          rw [hj] at h; simp only [Option.map_some] at h; split at h; swap; cases h; rename_i hbnd
+          have hbnd' : pa.eval r k + w.bytes ≤ eb.len := Nat.le_trans (Nat.add_le_add_right (Aff.eval_le_maxVal hr hk) _) (by simpa only [Nat.add_eq] using Nat.ble_eq.mp hbnd)
+          have hRoEb := initMSBufs_tail_roOk eb (List.mem_of_getElem? hj)
+          have hAnyLoad : ∃ ev, msStepOp (.load w a) senv (msEb0 sl :: initMSBufs.tail) = some (ev :: senv, msEb0 sl :: initMSBufs.tail) := by
+            have hLd : ∃ ev, MlKemV5SymEngine.extBufLoad true eb w (pa.eval r k) = some ev := by
+              unfold MlKemV5SymEngine.extBufLoad; simp only [Nat.ble_eq.mpr hbnd', ↓reduceIte, hRoEb.2.2.2, lookupSlot, hRoEb.2.1]
+              cases eb.constBytes <;> cases eb.readConst <;> cases w <;> simp [allDisjoint, hRoEb.2.2.1]
+            rcases hLd with ⟨ev, hLd⟩; cases w <;> simp [msStepOp, stepExtOp, hea, hj, hLd]
+          split at h
+          · rename_i hev; simp only [Bool.and_eq_true, Nat.beq_eq] at hev
+            rcases hev with ⟨⟨⟨⟨rfl, hw16⟩, hc2⟩, hdr2⟩, hdk2⟩
+            have hweq : w = .w16 := by cases w <;> simp [memWBeq] at hw16 ⊢
+            subst hweq
+            have hEvEven : pa.eval r k % 2 = 0 := by
+              rcases pa with ⟨c0, dr0, dk0, dkNeg0⟩
+              have hc0 : c0 % 2 = 0 := by rw [← nat_land1_eq]; exact hc2
+              have hdr0 : (dr0 * r) % 2 = 0 := by rw [Nat.mul_mod, show dr0 % 2 = 0 by rw [← nat_land1_eq]; exact hdr2]; simp
+              have hdk0 : (dk0 * k) % 2 = 0 := by rw [Nat.mul_mod, show dk0 % 2 = 0 by rw [← nat_land1_eq]; exact hdk2]; simp
+              cases dkNeg0 <;> simp_all only [Aff.eval, Aff.wf, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, Nat.ble_eq, Nat.mul_eq]
+              · omega
+              · have hle : dk0 * k ≤ c0 := Nat.le_trans (Nat.mul_le_mul_left dk0 hk) hwa; omega
+            have heb3 : eb = { base := 0#64, len := 256, dq := .discarded, constBytes := some zetasAtom.bytes, readConst := true } := by
+              simp only [initMSBufs, List.tail_cons, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hj; exact hj.symm
+            subst heb3; have hb2 : pa.eval r k + 2 ≤ 256 := hbnd'
+            obtain ⟨v16, hvDec, hvNe⟩ := zetasAtom_decodeW16_ne_32768 hEvEven hb2
+            have hs1 : msStepOp (.load .w16 a) senv (msEb0 sl :: initMSBufs.tail) = some (.val (.int .w16 v16) :: senv, msEb0 sl :: initMSBufs.tail) := by
+              simp [msStepOp, stepExtOp, hea, hj, MlKemV5SymEngine.extBufLoad, hb2, lookupSlot, allDisjoint, hvDec]
+            simp only [forceNat_eq, forceTrie_eq] at h
+            exact hCont hs1 hSl (msAffEnvRefines_set (av := .ne32768 .w16) hEnv ⟨v16, rfl, v16.isLt, hvNe⟩) hAsl h
+          · rw [forceNat_eq] at h; obtain ⟨ev, hs1⟩ := hAnyLoad; exact hCont hs1 hSl (msAffEnvRefines_pushAny1 hEnv ev) hAsl h
+      | _ => rw [hma] at h; cases h
+    | store w a v =>
+      have hga := hEnv.2.2 a; dsimp only at h
+      cases hma : msAffEnvGet d et a with
+      | ptr buf pa =>
+        rw [hma] at h hga; cases buf with | succ _ => cases h | zero =>
+        rcases hga with ⟨hwa, hea⟩; simp only [] at h; split at h; swap; cases h; rename_i hbnd
+        have hbnd' : pa.eval r k + w.bytes ≤ 25792 := Nat.le_trans (Nat.add_le_add_right (Aff.eval_le_maxVal hr hk) _) (by simpa only [Nat.add_eq] using Nat.ble_eq.mp hbnd)
+        have hStEq : MlKemV5SymEngine.extBufStore (msEb0 sl) w (pa.eval r k) (extEnvGet senv v) =
+            some (msEb0 (if MlKemV5SymEngine.extValMatchesWidth w (extEnvGet senv v) then (pa.eval r k, w, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) w.bytes sl else dropOverlapSlots (pa.eval r k) w.bytes sl)) := by
+          simp [MlKemV5SymEngine.extBufStore, show isDfracFull (msEb0 sl).dq = true from rfl, hbnd']
+        have hDropOk : MsSlOk (dropOverlapSlots (pa.eval r k) w.bytes sl) := fun s hs => hSl s (dropOverlapSlots_mem hs)
+        have hAsl1 : MsAffSlotsRefines r k rMax kMax (affDropOverlap (pa.minVal kMax) (Nat.add (pa.maxVal rMax kMax) w.bytes) asl) (dropOverlapSlots (pa.eval r k) w.bytes sl) :=
+          msAffSlotsRefines_dropOverlap (Aff.minVal_le_eval (r := r) (a := pa) hk) (by simp only [Nat.add_eq]; exact Nat.add_le_add_right (Aff.eval_le_maxVal (a := pa) hr hk) w.bytes) hAsl
+        have hStoreNon64 : w ≠ .w64 → msStepOp (.store w a v) senv (msEb0 sl :: initMSBufs.tail) = some (senv, msEb0 (dropOverlapSlots (pa.eval r k) w.bytes sl) :: initMSBufs.tail) := fun hne => by
+          simp only [msStepOp, stepExtOp, hea, hStEq, List.getElem?_cons_zero, Option.bind_some, Option.map_some, List.set_cons_zero]
+          have hPrDrop : pruneW64Slots (msEb0 (dropOverlapSlots (pa.eval r k) w.bytes sl)) = msEb0 (dropOverlapSlots (pa.eval r k) w.bytes sl) := hPrune _ hDropOk
+          split
+          · have hmF : memWBeq w .w64 = false := by cases w <;> simp_all [memWBeq]
+            have hF : ((pa.eval r k, w, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) w.bytes sl).filter (fun s => memWBeq s.2.1 .w64) = dropOverlapSlots (pa.eval r k) w.bytes sl := by
+              simp only [List.filter_cons, hmF, Bool.false_eq_true, ↓reduceIte]
+              exact List.filter_eq_self.mpr fun s hs => by rw [hDropOk s hs]; rfl
+            simp [pruneW64Slots, hF]
+          · simp [hPrDrop]
+        cases w with
+        | w64 =>
+          have hSl1 : MsSlOk (if MlKemV5SymEngine.extValMatchesWidth .w64 (extEnvGet senv v) then (pa.eval r k, .w64, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) 8 sl else dropOverlapSlots (pa.eval r k) 8 sl) := by
+            split; · intro s hs; rcases List.mem_cons.mp hs with rfl | hs'; rfl; exact hDropOk s hs'
+            · exact hDropOk
+          have hs1 : msStepOp (.store .w64 a v) senv (msEb0 sl :: initMSBufs.tail) =
+              some (senv, msEb0 (if MlKemV5SymEngine.extValMatchesWidth .w64 (extEnvGet senv v) then (pa.eval r k, .w64, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) 8 sl else dropOverlapSlots (pa.eval r k) 8 sl) :: initMSBufs.tail) := by
+            simp [msStepOp, stepExtOp, hea, hStEq, hPrune _ hSl1]
+          have hDropRef : MsAffSlotsRefines r k rMax kMax (affDropOverlap (pa.minVal kMax) (Nat.add (pa.maxVal rMax kMax) 8) asl)
+              (if MlKemV5SymEngine.extValMatchesWidth .w64 (extEnvGet senv v) then (pa.eval r k, .w64, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) 8 sl else dropOverlapSlots (pa.eval r k) 8 sl) := by
+            split
+            · intro o av hlk; obtain ⟨hd, _, _, _⟩ := affSlotLookup_dropOverlap hlk
+              have hne : pa.eval r k ≠ o := by have := Aff.minVal_le_eval (r := r) (a := pa) hk; have := Aff.eval_le_maxVal (a := pa) hr hk; simp only [Nat.add_eq] at hd; omega
+              have ⟨ev, hEv, hR⟩ := hAsl1 o av hlk
+              exact ⟨ev, by simp [lookupSlot, Bool.eq_false_iff.mpr fun h0 => hne (Nat.beq_eq.mp h0), hEv], hR⟩
+            · exact hAsl1
+          simp only [forceList_eq] at h; split at h
+          · rename_i hpc; have hEv := Aff.isConst_eval (r := r) (k := k) hpc
+            have hgv := hEnv.2.2 v
+            have hConsRef : ∀ {av : AffVal}, av.Refines r k rMax kMax (extEnvGet senv v) → MlKemV5SymEngine.extValMatchesWidth .w64 (extEnvGet senv v) = true →
+                MsAffSlotsRefines r k rMax kMax ((pa.c, av) :: affDropOverlap (pa.minVal kMax) (Nat.add (pa.maxVal rMax kMax) 8) asl)
+                  (if MlKemV5SymEngine.extValMatchesWidth .w64 (extEnvGet senv v) then (pa.eval r k, .w64, extEnvGet senv v) :: dropOverlapSlots (pa.eval r k) 8 sl else dropOverlapSlots (pa.eval r k) 8 sl) := fun hRv hmw => by
+              simp only [hmw, ↓reduceIte, hEv]; intro o av' hlk; simp only [affSlotLookup] at hlk; split at hlk
+              · rename_i heq; cases hlk; rw [Nat.beq_eq.mp heq]; exact ⟨extEnvGet senv v, by simp [lookupSlot], hRv⟩
+              · rename_i hne; obtain ⟨ev, hEv', hR'⟩ := hAsl1 o av' hlk; rw [hEv] at hEv'
+                have hne' : pa.c ≠ o := fun h0 => hne (Nat.beq_eq.mpr h0)
+                exact ⟨ev, by simp [lookupSlot, Bool.eq_false_iff.mpr fun h0 => hne' (Nat.beq_eq.mp h0), hEv'], hR'⟩
+            cases hmv : msAffEnvGet d et v with
+            | ptr bv pv => rw [hmv] at h hgv; exact hCont hs1 hSl1 hEnv (hConsRef hgv (by rw [hgv.2]; rfl)) h
+            | u64 uv => rw [hmv] at h hgv; exact hCont hs1 hSl1 hEnv (hConsRef hgv (by rw [hgv.2.2]; rfl)) h
+            | _ => rw [hmv] at h; exact hCont hs1 hSl1 hEnv hDropRef h
+          · exact hCont hs1 hSl1 hEnv hDropRef h
+        | w8 | w16 | w32 | w128 =>
+          simp only [forceList_eq] at h
+          exact hCont (hStoreNon64 (by simp)) hDropOk hEnv hAsl1 h
+      | _ => rw [hma] at h; cases h
+    | call sym cc argVars =>
+      dsimp only at h
+      have hArgsRef : List.Forall₂ (AffVal.Refines r k rMax kMax) (argVars.map (msAffEnvGet d et)) (argVars.map (extEnvGet senv)) := by
+        clear hCont hPrune h; induction argVars with | nil => exact .nil | cons x xs ih => exact .cons (hEnv.2.2 x) ih
+      cases hc : msAffStepCall rMax kMax sym cc (argVars.map (msAffEnvGet d et)) asl with
+      | none => rw [hc] at h; cases h
+      | some p =>
+        rcases p with ⟨ret?, asl1⟩; rw [hc] at h
+        obtain ⟨rets, sl1, hsCall, hSl1, hAsl1, hRet⟩ := msAffStepCall_sound hr hk hSl hArgsRef hAsl hc
+        cases ret? with
+        | none => dsimp only at hRet; rw [hRet, List.nil_append] at hsCall; simp only [forceList_eq] at h; exact hCont (by simpa [msStepOp] using hsCall) hSl1 hEnv hAsl1 h
+        | some av =>
+          rcases hRet with ⟨ev, rfl, hRefEv⟩
+          cases av with
+          | any => simp only [forceNat_eq, forceList_eq] at h; exact hCont (by simpa [msStepOp] using hsCall) hSl1 (msAffEnvRefines_pushAny1 hEnv ev) hAsl1 h
+          | _ => simp only [forceNat_eq, forceTrie_eq, forceList_eq] at h; exact hCont (by simpa [msStepOp] using hsCall) hSl1 (msAffEnvRefines_set hEnv hRefEv) hAsl1 h
+    | assert c =>
+      have hgc := hEnv.2.2 c; dsimp only at h
+      cases hmc : msAffEnvGet d et c with
+      | val cv => cases cv with
+        | bool b => cases b with
+          | false => rw [hmc] at h; cases h
+          | true => rw [hmc] at h hgc; simp only [AffVal.Refines] at hgc; exact hCont (by simp [msStepOp, stepExtOp, hgc]) hSl hEnv hAsl h
+        | _ => rw [hmc] at h; cases h
+      | _ => rw [hmc] at h; cases h
+    | _ => cases h
+
+private inductive AffBlockOut where
+  | br (tgt : BlockId) (args : List AffVal) (asl : AffSlots)
+  | condK (tBlk : BlockId) (tArgs : List AffVal) (fBlk : BlockId) (fArgs : List AffVal) (asl : AffSlots)
+  | condR (tBlk : BlockId) (tArgs : List AffVal) (fBlk : BlockId) (fArgs : List AffVal) (asl : AffSlots)
+
+private def msAffStepBlockBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (rMax kMax : Nat) (bid : BlockId) (aArgs : List AffVal) (asl : AffSlots) : Option AffBlockOut :=
+  match bt.get? bid with
+  | none => none
+  | some blk =>
+    let (d0, et0) := msAffEnvOfArgs aArgs
+    MlKemV5RejKeccak.forceTrie et0 fun et0F =>
+    match msAffStepOps rMax kMax blk.ops d0 et0F asl with
+    | none => none
+    | some (d', et', asl') =>
+      match blk.term with
+      | .br tgt targs => some (.br tgt (targs.map (msAffEnvGet d' et')) asl')
+      | .condBr cVar tBlk targs fBlk fargs =>
+        match msAffEnvGet d' et' cVar with
+        | .val (.bool true) => some (.br tBlk (targs.map (msAffEnvGet d' et')) asl')
+        | .val (.bool false) => some (.br fBlk (fargs.map (msAffEnvGet d' et')) asl')
+        | .boolK true => some (.condK tBlk (targs.map (msAffEnvGet d' et')) fBlk (fargs.map (msAffEnvGet d' et')) asl')
+        | .boolR true => some (.condR tBlk (targs.map (msAffEnvGet d' et')) fBlk (fargs.map (msAffEnvGet d' et')) asl')
+        | _ => none
+      | _ => none
+
+private def msAffStepBlock (rMax kMax : Nat) (bid : BlockId) (aArgs : List AffVal) (asl : AffSlots) : Option AffBlockOut :=
+  msAffStepBlockBt dec768BlocksTree rMax kMax bid aArgs asl
+
+private theorem msAffStepBlock_sound {r k rMax kMax : Nat} {bid : BlockId} {aArgs : List AffVal} {sArgs : List ExtVal}
+    {asl : AffSlots} {sl : List (Nat × MemW × ExtVal)} {out : AffBlockOut}
+    (hr : r ≤ rMax) (hk : k ≤ kMax) (hSl : MsSlOk sl)
+    (hArgs : List.Forall₂ (AffVal.Refines r k rMax kMax) aArgs sArgs) (hAsl : MsAffSlotsRefines r k rMax kMax asl sl)
+    (h : msAffStepBlock rMax kMax bid aArgs asl = some out) :
+    match out with
+    | .br tgt a' asl' =>
+      ∃ s' sl', msStepBlock mlkemV5Decaps768_l1 bid sArgs (msEb0 sl :: initMSBufs.tail) = some (tgt, s', msEb0 sl' :: initMSBufs.tail) ∧
+        MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines r k rMax kMax) a' s' ∧ MsAffSlotsRefines r k rMax kMax asl' sl'
+    | .condK tB tA fB fA asl' =>
+      ∃ s' sl', msStepBlock mlkemV5Decaps768_l1 bid sArgs (msEb0 sl :: initMSBufs.tail) = some (if k ≠ kMax then tB else fB, s', msEb0 sl' :: initMSBufs.tail) ∧
+        MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines r k rMax kMax) (if k ≠ kMax then tA else fA) s' ∧ MsAffSlotsRefines r k rMax kMax asl' sl'
+    | .condR tB tA fB fA asl' =>
+      ∃ s' sl', msStepBlock mlkemV5Decaps768_l1 bid sArgs (msEb0 sl :: initMSBufs.tail) = some (if r ≠ rMax then tB else fB, s', msEb0 sl' :: initMSBufs.tail) ∧
+        MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines r k rMax kMax) (if r ≠ rMax then tA else fA) s' ∧ MsAffSlotsRefines r k rMax kMax asl' sl' := by
+  unfold msAffStepBlock msAffStepBlockBt at h; rw [dec768BlocksTree_get?] at h
+  cases hblk : mlkemV5Decaps768_l1.blocks[bid]? with | none => rw [hblk] at h; cases h | some blk =>
+  rw [hblk] at h; simp only [forceTrie_eq] at h
+  cases hops : msAffStepOps rMax kMax blk.ops (msAffEnvOfArgs aArgs).1 (msAffEnvOfArgs aArgs).2 asl with | none => rw [hops] at h; cases h | some p =>
+  rcases p with ⟨d', et', asl1⟩; rw [hops] at h
+  obtain ⟨senv', sl1, hsops, hSl1, hEnv', hAsl1⟩ := msAffStepOps_sound hr hk hSl (msAffEnvRefines_ofArgs hArgs) hAsl hops
+  have hMap : ∀ vs : List VarId, List.Forall₂ (AffVal.Refines r k rMax kMax) (vs.map (msAffEnvGet d' et')) (vs.map (extEnvGet senv')) := fun vs => by
+    induction vs with | nil => exact .nil | cons v vs' ih => exact .cons (hEnv'.2.2 v) ih
+  cases ht : blk.term with
+  | br tgt targs =>
+    rw [ht] at h; cases h
+    exact ⟨targs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, MlKemV5SymEngine.strictExtValList_eq], hSl1, hMap targs, hAsl1⟩
+  | condBr cVar tBlk targs fBlk fargs =>
+    rw [ht] at h; dsimp only at h; have hgc := hEnv'.2.2 cVar
+    cases hmc : msAffEnvGet d' et' cVar with
+    | val cv => cases cv with
+      | bool b => cases b with
+        | true => rw [hmc] at h hgc; simp only [AffVal.Refines] at hgc; cases h; exact ⟨targs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, MlKemV5SymEngine.strictExtValList_eq], hSl1, hMap targs, hAsl1⟩
+        | false => rw [hmc] at h hgc; simp only [AffVal.Refines] at hgc; cases h; exact ⟨fargs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, MlKemV5SymEngine.strictExtValList_eq], hSl1, hMap fargs, hAsl1⟩
+      | _ => rw [hmc] at h; cases h
+    | boolK neg => cases neg with
+      | false => rw [hmc] at h; cases h
+      | true =>
+        rw [hmc] at h hgc; cases h; simp only [AffVal.Refines, ↓reduceIte] at hgc
+        by_cases hkn : k ≠ kMax
+        · rw [decide_eq_true hkn] at hgc
+          exact ⟨targs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, hkn, MlKemV5SymEngine.strictExtValList_eq], hSl1, by simp only [eq_true hkn, ↓reduceIte]; exact hMap targs, hAsl1⟩
+        · rw [decide_eq_false hkn] at hgc
+          exact ⟨fargs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, hkn, MlKemV5SymEngine.strictExtValList_eq], hSl1, by simp only [eq_false hkn, ↓reduceIte]; exact hMap fargs, hAsl1⟩
+    | boolR neg => cases neg with
+      | false => rw [hmc] at h; cases h
+      | true =>
+        rw [hmc] at h hgc; cases h; simp only [AffVal.Refines, ↓reduceIte] at hgc
+        by_cases hrn : r ≠ rMax
+        · rw [decide_eq_true hrn] at hgc
+          exact ⟨targs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, hrn, MlKemV5SymEngine.strictExtValList_eq], hSl1, by simp only [eq_true hrn, ↓reduceIte]; exact hMap targs, hAsl1⟩
+        · rw [decide_eq_false hrn] at hgc
+          exact ⟨fargs.map (extEnvGet senv'), sl1, by simp [msStepBlock, hblk, hsops, ht, hgc, hrn, MlKemV5SymEngine.strictExtValList_eq], hSl1, by simp only [eq_false hrn, ↓reduceIte]; exact hMap fargs, hAsl1⟩
+    | _ => rw [hmc] at h; cases h
+  | _ => rw [ht] at h; cases h
+
+private theorem msRunN_trans {fn : V4Fn} {n1 n2 : Nat} {b0 b1 b2 : BlockId} {a0 a1 a2 : List ExtVal} {e0 e1 e2 : List ExtBuf}
+    (h1 : msRunN fn n1 b0 a0 e0 = some (b1, a1, e1)) (h2 : msRunN fn n2 b1 a1 e1 = some (b2, a2, e2)) :
+    msRunN fn (n1 + n2) b0 a0 e0 = some (b2, a2, e2) := by
+  induction n1 generalizing b0 a0 e0 with
+  | zero => simp only [msRunN, Option.some.injEq, Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, rfl, rfl⟩; simpa using h2
+  | succ m ih =>
+    simp only [msRunN] at h1; cases hs : msStepBlock fn b0 a0 e0 with | none => rw [hs] at h1; cases h1 | some p =>
+    rcases p with ⟨bm, am, em⟩; rw [hs] at h1; rw [Nat.succ_add]; simp only [msRunN, hs]; exact ih h1
+
+private def attachStride (kMax : Nat) (args : List AffVal) (idx dk : Nat) (dkNeg : Bool) : Option (List AffVal) :=
+  match args[idx]? with
+  | some (.u64 a) => let a' : Aff := { a with dk := dk, dkNeg := dkNeg }; if Nat.beq a.dk 0 && !a.dkNeg && a'.wf kMax then some (args.set idx (.u64 a')) else none
+  | some (.ptr b a) => let a' : Aff := { a with dk := dk, dkNeg := dkNeg }; if Nat.beq a.dk 0 && !a.dkNeg && a'.wf kMax then some (args.set idx (.ptr b a')) else none
+  | _ => none
+
+private def attachStrides (kMax : Nat) : List AffVal → List (Nat × Nat × Bool) → Option (List AffVal)
+  | args, [] => some args
+  | args, (idx, dk, neg) :: rest => (attachStride kMax args idx dk neg).bind (attachStrides kMax · rest)
+
+private theorem attachStrides_subst0 {r rMax kMax : Nat} {aArgs kArgs : List AffVal} {sArgs : List ExtVal}
+    {strides : List (Nat × Nat × Bool)} (hNoK : aArgs.all AffVal.noK = true) (hWf : kArgs.all (AffVal.wf rMax kMax) = true)
+    (hAt : attachStrides kMax aArgs strides = some kArgs) (hRef : List.Forall₂ (AffVal.Refines r 0 rMax 0) aArgs sArgs) :
+    List.Forall₂ (AffVal.Refines r 0 rMax kMax) kArgs sArgs := by
+  have hAll : ∀ {st : List (Nat × Nat × Bool)} {avs bvs : List AffVal}, attachStrides kMax avs st = some bvs →
+      bvs.length = avs.length ∧ ∀ (i : Nat) (a0 a1 : AffVal), avs[i]? = some a0 → bvs[i]? = some a1 →
+        (a0 = a1 ∨ ∃ b0 b1 : Aff, (a0 = .u64 b0 ∧ a1 = .u64 b1 ∨ ∃ buf, a0 = .ptr buf b0 ∧ a1 = .ptr buf b1) ∧ b0.c = b1.c ∧ b0.dr = b1.dr ∧ b0.dk = 0 ∧ b0.dkNeg = false) := by
+    intro st; induction st with
+    | nil => intro avs bvs h; cases h; exact ⟨rfl, fun _ _ _ h0 h1 => by rw [h0] at h1; cases h1; exact Or.inl rfl⟩
+    | cons hd tl ih =>
+      rcases hd with ⟨idx, dk, neg⟩; intro avs bvs h; simp only [attachStrides, Option.bind_eq_some_iff] at h; rcases h with ⟨mid, h1, h2⟩
+      obtain ⟨hl2, hall2⟩ := ih h2
+      have h1P : mid.length = avs.length ∧ ∀ (i : Nat) (a0 am : AffVal), avs[i]? = some a0 → mid[i]? = some am →
+          a0 = am ∨ ∃ b0 b1 : Aff, (a0 = .u64 b0 ∧ am = .u64 b1 ∨ ∃ buf, a0 = .ptr buf b0 ∧ am = .ptr buf b1) ∧ b0.c = b1.c ∧ b0.dr = b1.dr ∧ b0.dk = 0 ∧ b0.dkNeg = false := by
+        unfold attachStride at h1; cases hget : avs[idx]? with | none => rw [hget] at h1; cases h1 | some v =>
+        rw [hget] at h1; cases v with
+        | u64 a =>
+          dsimp only at h1; split at h1; swap; cases h1; rename_i hc; cases h1
+          simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hc
+          refine ⟨List.length_set, fun i a0 am hi0 him => ?_⟩
+          by_cases hi : i = idx
+          · subst hi; rw [hget] at hi0; cases hi0; have hlt : i < avs.length := by by_contra hge; rw [List.getElem?_eq_none (by omega)] at hget; cases hget
+            rw [List.getElem?_set_self hlt] at him; cases him; exact Or.inr ⟨a, _, Or.inl ⟨rfl, rfl⟩, rfl, rfl, hc.1.1, hc.1.2⟩
+          · rw [List.getElem?_set_ne (Ne.symm hi), hi0] at him; cases him; exact Or.inl rfl
+        | ptr buf a =>
+          dsimp only at h1; split at h1; swap; cases h1; rename_i hc; cases h1
+          simp only [Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hc
+          refine ⟨List.length_set, fun i a0 am hi0 him => ?_⟩
+          by_cases hi : i = idx
+          · subst hi; rw [hget] at hi0; cases hi0; have hlt : i < avs.length := by by_contra hge; rw [List.getElem?_eq_none (by omega)] at hget; cases hget
+            rw [List.getElem?_set_self hlt] at him; cases him; exact Or.inr ⟨a, _, Or.inr ⟨buf, rfl, rfl⟩, rfl, rfl, hc.1.1, hc.1.2⟩
+          · rw [List.getElem?_set_ne (Ne.symm hi), hi0] at him; cases him; exact Or.inl rfl
+        | _ => cases h1
+      refine ⟨hl2.trans h1P.1, fun i a0 a1 hi0 hi1 => ?_⟩
+      have hlt : i < mid.length := by rw [← hl2]; by_contra hge; rw [List.getElem?_eq_none (by omega)] at hi1; cases hi1
+      obtain ⟨am, ham⟩ : ∃ am, mid[i]? = some am := ⟨mid[i], List.getElem?_eq_getElem hlt⟩
+      rcases h1P.2 i a0 am hi0 ham with rfl | ⟨b0, bm, hsh1, hc1, hdr1, hdk1, hneg1⟩
+      · exact hall2 i a0 a1 ham hi1
+      · rcases hall2 i am a1 ham hi1 with rfl | ⟨bm', b1, hsh2, hc2, hdr2, hdk2, hneg2⟩
+        · exact Or.inr ⟨b0, bm, hsh1, hc1, hdr1, hdk1, hneg1⟩
+        · rcases hsh1 with ⟨rfl, rfl⟩ | ⟨buf, rfl, rfl⟩ <;> rcases hsh2 with ⟨hEq, rfl⟩ | ⟨buf', hEq, rfl⟩ <;> cases hEq
+          · exact Or.inr ⟨b0, b1, Or.inl ⟨rfl, rfl⟩, hc1.trans hc2, hdr1.trans hdr2, hdk1, hneg1⟩
+          · exact Or.inr ⟨b0, b1, Or.inr ⟨buf, rfl, rfl⟩, hc1.trans hc2, hdr1.trans hdr2, hdk1, hneg1⟩
+  obtain ⟨hLen, hRel⟩ := hAll hAt
+  have hMk : ∀ (l1 l2 : List AffVal) (l3 : List ExtVal),
+      l1.length = l2.length → l2.all AffVal.noK = true → l1.all (AffVal.wf rMax kMax) = true →
+      (∀ (i : Nat) (a0 a1 : AffVal), l2[i]? = some a0 → l1[i]? = some a1 →
+        a0 = a1 ∨ ∃ b0 b1 : Aff, (a0 = .u64 b0 ∧ a1 = .u64 b1 ∨ ∃ buf, a0 = .ptr buf b0 ∧ a1 = .ptr buf b1) ∧ b0.c = b1.c ∧ b0.dr = b1.dr ∧ b0.dk = 0 ∧ b0.dkNeg = false) →
+      List.Forall₂ (AffVal.Refines r 0 rMax 0) l2 l3 → List.Forall₂ (AffVal.Refines r 0 rMax kMax) l1 l3 := by
+    intro l1; induction l1 with
+    | nil => intro l2 l3 hl _ _ _ hr; cases l2 <;> simp at hl; cases hr; exact .nil
+    | cons x1 xs1 ih =>
+      intro l2 l3 hl hnk hwf hrel hr
+      cases l2 with | nil => simp at hl | cons x2 xs2 =>
+      cases hr with | cons hr0 hrt =>
+      simp only [List.all_cons, Bool.and_eq_true] at hnk hwf
+      refine .cons ?_ (ih xs2 _ (by simpa using hl) hnk.2 hwf.2 (fun i a0 a1 h0 h1 => hrel (i + 1) a0 a1 h0 h1) hrt)
+      rcases hrel 0 x2 x1 rfl rfl with rfl | ⟨b0, b1, hsh, hc, hdr, _, hneg⟩
+      · exact AffVal.noK_refines_anyK hnk.1 hr0
+      · rcases hsh with ⟨rfl, rfl⟩ | ⟨buf, rfl, rfl⟩
+        · simp only [AffVal.wf, Bool.and_eq_true, Nat.blt_eq] at hwf
+          exact ⟨hwf.1.1, hwf.1.2, by rw [hr0.2.2]; unfold Aff.eval; simp [hneg, hc, hdr]⟩
+        · simp only [AffVal.wf] at hwf
+          exact ⟨hwf.1, by rw [hr0.2]; unfold Aff.eval; simp [hneg, hc, hdr]⟩
+  exact hMk kArgs aArgs sArgs hLen hNoK hWf hRel hRef
+
+private def msAffRunBlocksBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (rMax kMax : Nat) : Nat → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots)
+  | 0, bid, aArgs, asl => some (bid, aArgs, asl)
+  | n + 1, bid, aArgs, asl =>
+    match msAffStepBlockBt bt rMax kMax bid aArgs asl with
+    | some (.br tgt a' asl') => msAffRunBlocksBt bt rMax kMax n tgt a' asl'
+    | _ => none
+
+private def msAffRunBlocks (rMax kMax : Nat) : Nat → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots) :=
+  msAffRunBlocksBt dec768BlocksTree rMax kMax
+
+private theorem msAffRunBlocks_sound {r k rMax kMax : Nat} (hr : r ≤ rMax) (hk : k ≤ kMax) :
+    ∀ {n : Nat} {bid tgt : BlockId} {aArgs a' : List AffVal} {sArgs : List ExtVal} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)},
+    MsSlOk sl → List.Forall₂ (AffVal.Refines r k rMax kMax) aArgs sArgs → MsAffSlotsRefines r k rMax kMax asl sl →
+    msAffRunBlocks rMax kMax n bid aArgs asl = some (tgt, a', asl') →
+    ∃ s' sl', msRunN mlkemV5Decaps768_l1 n bid sArgs (msEb0 sl :: initMSBufs.tail) = some (tgt, s', msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines r k rMax kMax) a' s' ∧ MsAffSlotsRefines r k rMax kMax asl' sl'
+  | 0, _, _, _, _, sArgs, _, _, sl, hSl, hArgs, hAsl, h => by cases h; exact ⟨sArgs, sl, rfl, hSl, hArgs, hAsl⟩
+  | n + 1, bid, tgt, aArgs, a', sArgs, asl, asl', sl, hSl, hArgs, hAsl, h => by
+    unfold msAffRunBlocks msAffRunBlocksBt at h; cases h1 : msAffStepBlock rMax kMax bid aArgs asl with | none => unfold msAffStepBlock at h1; rw [h1] at h; cases h | some out =>
+    unfold msAffStepBlock at h1; rw [h1] at h; cases out with
+    | br b1 a1 asl1 =>
+      obtain ⟨s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffStepBlock_sound hr hk hSl hArgs hAsl h1
+      obtain ⟨s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffRunBlocks_sound hr hk hSl1 hA1 hAsl1 h
+      exact ⟨s2, sl2, by simp [msRunN, hs1, hs2], hSl2, hA2, hAsl2⟩
+    | _ => cases h
+
+private inductive AffPlan where
+  | blocks (n : Nat)
+  | innerLoop (kMax : Nat) (strides : List (Nat × Nat × Bool)) (bodyLen : Nat)
+
+private def msAffRunPlanBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (rMax : Nat) : List AffPlan → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots)
+  | [], bid, aArgs, asl => some (bid, aArgs, asl)
+  | .blocks n :: rest, bid, aArgs, asl =>
+    match msAffRunBlocksBt bt rMax 0 n bid aArgs asl with
+    | some (b', a', asl') => msAffRunPlanBt bt rMax rest b' a' asl'
+    | none => none
+  | .innerLoop kMax strides bodyLen :: rest, bid, aArgs, asl =>
+    if aArgs.all AffVal.noK && asl.all (fun p => p.2.noK) then
+      match attachStrides kMax aArgs strides with
+      | none => none
+      | some kArgs =>
+        if kArgs.all (AffVal.wf rMax kMax) then
+          match msAffRunBlocksBt bt rMax kMax (Nat.sub bodyLen 1) bid kArgs asl with
+          | none => none
+          | some (bTail, aTail, aslTail) =>
+            match msAffStepBlockBt bt rMax kMax bTail aTail aslTail with
+            | some (.condK tB tA fB fA aslEnd) =>
+              if Nat.beq tB bid && listEqBy AffVal.sub tA (kArgs.map AffVal.shiftK) && affSlotsSub aslEnd asl then
+                msAffRunPlanBt bt rMax rest fB (fA.map (AffVal.substK kMax)) asl
+              else none
+            | _ => none
+        else none
+    else none
+
+private def msAffRunPlan (rMax : Nat) : List AffPlan → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots) :=
+  msAffRunPlanBt dec768BlocksTree rMax
+
+private theorem forall₂_sub_shiftK {r k rMax kMax : Nat} {tA kArgs : List AffVal} {sArgs : List ExtVal}
+    (hk : k < kMax) (hWf : kArgs.all (AffVal.wf rMax kMax) = true)
+    (hSub : listEqBy AffVal.sub tA (kArgs.map AffVal.shiftK) = true) (hRef : List.Forall₂ (AffVal.Refines r k rMax kMax) tA sArgs) :
+    List.Forall₂ (AffVal.Refines r (k + 1) rMax kMax) kArgs sArgs := by
+  induction hRef generalizing kArgs with
+  | nil => cases kArgs <;> simp [listEqBy] at hSub; exact .nil
+  | cons ha _ ih =>
+    cases kArgs with | nil => simp [listEqBy] at hSub | cons kb kbs =>
+    simp only [List.map_cons, listEqBy, Bool.and_eq_true, List.all_cons] at hSub hWf
+    exact .cons (AffVal.sub_shiftK_refines hk hWf.1 hSub.1 ha) (ih hWf.2 hSub.2)
+
+private theorem forall₂_substK {r rMax kMax : Nat} {fA : List AffVal} {sArgs : List ExtVal}
+    (hRef : List.Forall₂ (AffVal.Refines r kMax rMax kMax) fA sArgs) :
+    List.Forall₂ (AffVal.Refines r 0 rMax 0) (fA.map (AffVal.substK kMax)) sArgs := by
+  induction hRef with | nil => exact .nil | cons ha _ ih => exact .cons (AffVal.substK_refines ha) ih
+
+private theorem msAffSlotsRefines_noK_any {r k rMax kMax : Nat} {asl : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hNoK : asl.all (fun p => p.2.noK) = true) (hRef : MsAffSlotsRefines r 0 rMax 0 asl sl) :
+    MsAffSlotsRefines r k rMax kMax asl sl := fun o av hlk => by
+  obtain ⟨ev, hEv, hR⟩ := hRef o av hlk
+  exact ⟨ev, hEv, AffVal.noK_refines_anyK (List.all_eq_true.mp hNoK (o, av) (affSlotLookup_mem hlk)) hR⟩
+
+private theorem msAffSlotsRefines_noK_back {r k rMax kMax : Nat} {asl : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hNoK : asl.all (fun p => p.2.noK) = true) (hRef : MsAffSlotsRefines r k rMax kMax asl sl) :
+    MsAffSlotsRefines r 0 rMax 0 asl sl := fun o av hlk => by
+  obtain ⟨ev, hEv, hR⟩ := hRef o av hlk
+  have hnk := List.all_eq_true.mp hNoK (o, av) (affSlotLookup_mem hlk)
+  refine ⟨ev, hEv, ?_⟩
+  cases av with
+  | any | val _ => exact hR
+  | u64 aa =>
+    simp only [AffVal.noK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hnk; rcases hnk with ⟨hdk, hneg⟩
+    rcases hR with ⟨_, hmax, heq⟩; refine ⟨by simp [Aff.wf, hneg], ?_, ?_⟩
+    · unfold Aff.maxVal at hmax ⊢; simp [hneg, hdk] at hmax ⊢; exact hmax
+    · unfold Aff.eval at heq ⊢; simp [hneg, hdk] at heq ⊢; exact heq
+  | ptr _ aa | ptrPage _ aa | ptrPageOff _ aa =>
+    simp only [AffVal.noK, Bool.and_eq_true, Nat.beq_eq, Bool.not_eq_true'] at hnk; rcases hnk with ⟨hdk, hneg⟩
+    rcases hR with ⟨_, heq⟩; refine ⟨by simp [Aff.wf, hneg], ?_⟩; unfold Aff.eval at heq ⊢; simp [hneg, hdk] at heq ⊢; exact heq
+  | _ => cases hnk
+
+private theorem msAffRunPlan_sound {r rMax : Nat} (hr : r ≤ rMax) :
+    ∀ {plan : List AffPlan} {bid tgt : BlockId} {aArgs a' : List AffVal} {sArgs : List ExtVal} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)},
+    MsSlOk sl → List.Forall₂ (AffVal.Refines r 0 rMax 0) aArgs sArgs → MsAffSlotsRefines r 0 rMax 0 asl sl →
+    msAffRunPlan rMax plan bid aArgs asl = some (tgt, a', asl') →
+    ∃ n s' sl', msRunN mlkemV5Decaps768_l1 n bid sArgs (msEb0 sl :: initMSBufs.tail) = some (tgt, s', msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines r 0 rMax 0) a' s' ∧ MsAffSlotsRefines r 0 rMax 0 asl' sl'
+  | [], _, _, _, _, sArgs, _, _, sl, hSl, hArgs, hAsl, h => by cases h; exact ⟨0, sArgs, sl, rfl, hSl, hArgs, hAsl⟩
+  | .blocks n :: rest, bid, tgt, aArgs, a', sArgs, asl, asl', sl, hSl, hArgs, hAsl, h => by
+    unfold msAffRunPlan msAffRunPlanBt at h; cases h1 : msAffRunBlocksBt dec768BlocksTree rMax 0 n bid aArgs asl with | none => rw [h1] at h; cases h | some p =>
+    rcases p with ⟨b1, a1, asl1⟩; rw [h1] at h
+    obtain ⟨s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunBlocks_sound hr le_rfl hSl hArgs hAsl h1
+    obtain ⟨n2, s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffRunPlan_sound hr hSl1 hA1 hAsl1 h
+    exact ⟨n + n2, s2, sl2, msRunN_trans hs1 hs2, hSl2, hA2, hAsl2⟩
+  | .innerLoop kMax strides bodyLen :: rest, bid, tgt, aArgs, a', sArgs, asl, asl', sl, hSl, hArgs, hAsl, h => by
+    unfold msAffRunPlan msAffRunPlanBt at h; split at h; swap; cases h; rename_i hNoK; simp only [Bool.and_eq_true] at hNoK
+    cases hAt : attachStrides kMax aArgs strides with | none => rw [hAt] at h; cases h | some kArgs =>
+    rw [hAt] at h; dsimp only at h; split at h; swap; cases h; rename_i hWf
+    cases hBody : msAffRunBlocksBt dec768BlocksTree rMax kMax (Nat.sub bodyLen 1) bid kArgs asl with | none => rw [hBody] at h; cases h | some pB =>
+    rcases pB with ⟨bTail, aTail, aslTail⟩; rw [hBody] at h; dsimp only at h
+    cases hEnd : msAffStepBlockBt dec768BlocksTree rMax kMax bTail aTail aslTail with | none => rw [hEnd] at h; cases h | some out =>
+    rw [hEnd] at h; cases out with | br _ _ _ | condR _ _ _ _ _ => cases h | condK tB tA fB fA aslEnd =>
+    dsimp only at h; split at h; swap; cases h; rename_i hChk; simp only [Bool.and_eq_true, Nat.beq_eq] at hChk
+    rcases hChk with ⟨⟨rfl, hSubT⟩, hSubSl⟩
+    have hLoop : ∀ (rem : Nat) (k : Nat), k + rem = kMax →
+        ∀ {sK : List ExtVal} {slK : List (Nat × MemW × ExtVal)},
+        MsSlOk slK → List.Forall₂ (AffVal.Refines r k rMax kMax) kArgs sK → MsAffSlotsRefines r k rMax kMax asl slK →
+        ∃ n1 sE slE, msRunN mlkemV5Decaps768_l1 n1 tB sK (msEb0 slK :: initMSBufs.tail) = some (fB, sE, msEb0 slE :: initMSBufs.tail) ∧
+          MsSlOk slE ∧ List.Forall₂ (AffVal.Refines r 0 rMax 0) (fA.map (AffVal.substK kMax)) sE ∧ MsAffSlotsRefines r 0 rMax 0 asl slE := by
+      intro rem; induction rem with
+      | zero =>
+        intro k hk sK slK hSlK hAK hAslK; have hkeq : k = kMax := by omega
+        subst hkeq
+        obtain ⟨s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunBlocks_sound hr le_rfl hSlK hAK hAslK hBody
+        obtain ⟨s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffStepBlock_sound hr le_rfl hSl1 hA1 hAsl1 hEnd
+        simp only [ne_eq, not_true_eq_false, ↓reduceIte] at hs2 hA2
+        exact ⟨Nat.sub bodyLen 1 + 1, s2, sl2, msRunN_trans hs1 (by simp [msRunN, hs2]), hSl2, forall₂_substK hA2, msAffSlotsRefines_noK_back hNoK.2 (msAffSlotsRefines_sub hSubSl hAsl2)⟩
+      | succ rem' ih =>
+        intro k hk sK slK hSlK hAK hAslK
+        have hkLt : k < kMax := by omega
+        have hkne : k ≠ kMax := by omega
+        obtain ⟨s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunBlocks_sound hr (Nat.le_of_lt hkLt) hSlK hAK hAslK hBody
+        obtain ⟨s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffStepBlock_sound hr (Nat.le_of_lt hkLt) hSl1 hA1 hAsl1 hEnd
+        simp only [eq_true hkne, ↓reduceIte] at hs2 hA2
+        have hAslNext : MsAffSlotsRefines r (k + 1) rMax kMax asl sl2 :=
+          msAffSlotsRefines_noK_any hNoK.2 (msAffSlotsRefines_noK_back hNoK.2 (msAffSlotsRefines_sub hSubSl hAsl2))
+        obtain ⟨nR, sE, slE, hsR, hSlE, hAE, hAslE⟩ := ih (k + 1) (by omega) hSl2 (forall₂_sub_shiftK hkLt hWf hSubT hA2) hAslNext
+        exact ⟨Nat.sub bodyLen 1 + 1 + nR, sE, slE, msRunN_trans (msRunN_trans hs1 (by simp [msRunN, hs2])) hsR, hSlE, hAE, hAslE⟩
+    obtain ⟨n1, sE, slE, hs1, hSlE, hAE, hAslE⟩ := hLoop kMax 0 (Nat.zero_add kMax) hSl (attachStrides_subst0 hNoK.1 hWf hAt hArgs) (msAffSlotsRefines_noK_any hNoK.2 hAsl)
+    obtain ⟨n2, s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffRunPlan_sound hr hSlE hAE hAslE h
+    exact ⟨n1 + n2, s2, sl2, msRunN_trans hs1 hs2, hSl2, hA2, hAsl2⟩
+
+private inductive TopPlan where
+  | straight (p : AffPlan)
+  | outerLoop (rMax : Nat) (hdr : BlockId) (rArgs : List AffVal) (body : List AffPlan)
+
+private def msAffRunTopBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : List TopPlan → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots)
+  | [], bid, aArgs, asl => some (bid, aArgs, asl)
+  | .straight p :: rest, bid, aArgs, asl =>
+    match msAffRunPlanBt bt 0 [p] bid aArgs asl with
+    | some (b', a', asl') => msAffRunTopBt bt rest b' a' asl'
+    | none => none
+  | .outerLoop rMax hdr rArgs body :: rest, bid, aArgs, asl =>
+    if Nat.beq bid hdr && listEqBy AffVal.sub aArgs (rArgs.map (AffVal.substR 0)) && rArgs.all (AffVal.wf rMax 0) && asl.all (fun p => p.2.noRK) then
+      match msAffRunPlanBt bt rMax body hdr rArgs asl with
+      | none => none
+      | some (bTail, aTail, aslTail) =>
+        match msAffStepBlockBt bt rMax 0 bTail aTail aslTail with
+        | some (.condR tB tA fB fA aslEnd) =>
+          if Nat.beq tB hdr && listEqBy AffVal.sub tA (rArgs.map AffVal.shiftR) && affSlotsSub aslEnd asl then
+            msAffRunTopBt bt rest fB (fA.map (AffVal.substR rMax)) asl
+          else none
+        | _ => none
+    else none
+
+private def msAffRunTop : List TopPlan → BlockId → List AffVal → AffSlots → Option (BlockId × List AffVal × AffSlots) :=
+  msAffRunTopBt dec768BlocksTree
+
+private theorem forall₂_sub_substR0 {rMax : Nat} {aArgs rArgs : List AffVal} {sArgs : List ExtVal}
+    (hWf : rArgs.all (AffVal.wf rMax 0) = true) (hSub : listEqBy AffVal.sub aArgs (rArgs.map (AffVal.substR 0)) = true)
+    (hRef : List.Forall₂ (AffVal.Refines 0 0 0 0) aArgs sArgs) : List.Forall₂ (AffVal.Refines 0 0 rMax 0) rArgs sArgs := by
+  induction hRef generalizing rArgs with
+  | nil => cases rArgs <;> simp [listEqBy] at hSub; exact .nil
+  | cons ha _ ih =>
+    cases rArgs with | nil => simp [listEqBy] at hSub | cons rb rbs =>
+    simp only [List.map_cons, listEqBy, Bool.and_eq_true, List.all_cons] at hSub hWf
+    refine .cons ?_ (ih hWf.2 hSub.2)
+    have hr0 := AffVal.sub_refines hSub.1 ha
+    cases rb with
+    | any | val _ => exact hr0
+    | u64 ab => simp only [AffVal.wf, Bool.and_eq_true, Nat.blt_eq] at hWf; exact ⟨hWf.1.1, hWf.1.2, by rw [hr0.2.2, Aff.eval_substR]⟩
+    | ptr _ ab | ptrPage _ ab | ptrPageOff _ ab => simp only [AffVal.wf] at hWf; exact ⟨hWf.1, by rw [hr0.2, Aff.eval_substR]⟩
+    | _ => cases hWf.1
+
+private theorem forall₂_sub_shiftR {r rMax : Nat} {tA rArgs : List AffVal} {sArgs : List ExtVal}
+    (hWf : rArgs.all (AffVal.wf rMax 0) = true) (hSub : listEqBy AffVal.sub tA (rArgs.map AffVal.shiftR) = true)
+    (hRef : List.Forall₂ (AffVal.Refines r 0 rMax 0) tA sArgs) : List.Forall₂ (AffVal.Refines (r + 1) 0 rMax 0) rArgs sArgs := by
+  induction hRef generalizing rArgs with
+  | nil => cases rArgs <;> simp [listEqBy] at hSub; exact .nil
+  | cons ha _ ih =>
+    cases rArgs with | nil => simp [listEqBy] at hSub | cons rb rbs =>
+    simp only [List.map_cons, listEqBy, Bool.and_eq_true, List.all_cons] at hSub hWf
+    exact .cons (AffVal.sub_shiftR_refines hWf.1 hSub.1 ha) (ih hWf.2 hSub.2)
+
+private theorem forall₂_substR {rMax : Nat} {fA : List AffVal} {sArgs : List ExtVal}
+    (hRef : List.Forall₂ (AffVal.Refines rMax 0 rMax 0) fA sArgs) :
+    List.Forall₂ (AffVal.Refines 0 0 0 0) (fA.map (AffVal.substR rMax)) sArgs := by
+  induction hRef with | nil => exact .nil | cons ha _ ih => exact .cons (AffVal.substR_refines ha) ih
+
+private theorem msAffSlotsRefines_noRK_any {r k rMax kMax r' k' rMax' kMax' : Nat} {asl : AffSlots} {sl : List (Nat × MemW × ExtVal)}
+    (hNoRK : asl.all (fun p => p.2.noRK) = true) (hRef : MsAffSlotsRefines r k rMax kMax asl sl) :
+    MsAffSlotsRefines r' k' rMax' kMax' asl sl := fun o av hlk => by
+  obtain ⟨ev, hEv, hR⟩ := hRef o av hlk
+  exact ⟨ev, hEv, AffVal.noRK_refines_any (List.all_eq_true.mp hNoRK (o, av) (affSlotLookup_mem hlk)) hR⟩
+
+private theorem msAffRunTop_sound :
+    ∀ {plan : List TopPlan} {bid tgt : BlockId} {aArgs a' : List AffVal} {sArgs : List ExtVal} {asl asl' : AffSlots} {sl : List (Nat × MemW × ExtVal)},
+    MsSlOk sl → List.Forall₂ (AffVal.Refines 0 0 0 0) aArgs sArgs → MsAffSlotsRefines 0 0 0 0 asl sl →
+    msAffRunTop plan bid aArgs asl = some (tgt, a', asl') →
+    ∃ n s' sl', msRunN mlkemV5Decaps768_l1 n bid sArgs (msEb0 sl :: initMSBufs.tail) = some (tgt, s', msEb0 sl' :: initMSBufs.tail) ∧
+      MsSlOk sl' ∧ List.Forall₂ (AffVal.Refines 0 0 0 0) a' s' ∧ MsAffSlotsRefines 0 0 0 0 asl' sl'
+  | [], _, _, _, _, sArgs, _, _, sl, hSl, hArgs, hAsl, h => by cases h; exact ⟨0, sArgs, sl, rfl, hSl, hArgs, hAsl⟩
+  | .straight p :: rest, bid, tgt, aArgs, a', sArgs, asl, asl', sl, hSl, hArgs, hAsl, h => by
+    unfold msAffRunTop msAffRunTopBt at h; cases h1 : msAffRunPlanBt dec768BlocksTree 0 [p] bid aArgs asl with | none => rw [h1] at h; cases h | some q =>
+    rcases q with ⟨b1, a1, asl1⟩; rw [h1] at h
+    obtain ⟨n1, s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunPlan_sound le_rfl hSl hArgs hAsl h1
+    obtain ⟨n2, s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffRunTop_sound hSl1 hA1 hAsl1 h
+    exact ⟨n1 + n2, s2, sl2, msRunN_trans hs1 hs2, hSl2, hA2, hAsl2⟩
+  | .outerLoop rMax hdr rArgs body :: rest, bid, tgt, aArgs, a', sArgs, asl, asl', sl, hSl, hArgs, hAsl, h => by
+    unfold msAffRunTop msAffRunTopBt at h; split at h; swap; cases h; rename_i hPre
+    simp only [Bool.and_eq_true, Nat.beq_eq] at hPre; rcases hPre with ⟨⟨⟨rfl, hSub0⟩, hWf⟩, hNoRK⟩
+    cases hBody : msAffRunPlanBt dec768BlocksTree rMax body bid rArgs asl with | none => rw [hBody] at h; cases h | some pB =>
+    rcases pB with ⟨bTail, aTail, aslTail⟩; rw [hBody] at h; dsimp only at h
+    cases hEnd : msAffStepBlockBt dec768BlocksTree rMax 0 bTail aTail aslTail with | none => rw [hEnd] at h; cases h | some out =>
+    rw [hEnd] at h; cases out with | br _ _ _ | condK _ _ _ _ _ => cases h | condR tB tA fB fA aslEnd =>
+    dsimp only at h; split at h; swap; cases h; rename_i hChk; simp only [Bool.and_eq_true, Nat.beq_eq] at hChk
+    rcases hChk with ⟨⟨rfl, hSubT⟩, hSubSl⟩
+    have hLoop : ∀ (rem : Nat) (r : Nat), r + rem = rMax →
+        ∀ {sR : List ExtVal} {slR : List (Nat × MemW × ExtVal)},
+        MsSlOk slR → List.Forall₂ (AffVal.Refines r 0 rMax 0) rArgs sR → MsAffSlotsRefines r 0 rMax 0 asl slR →
+        ∃ n1 sE slE, msRunN mlkemV5Decaps768_l1 n1 tB sR (msEb0 slR :: initMSBufs.tail) = some (fB, sE, msEb0 slE :: initMSBufs.tail) ∧
+          MsSlOk slE ∧ List.Forall₂ (AffVal.Refines 0 0 0 0) (fA.map (AffVal.substR rMax)) sE ∧ MsAffSlotsRefines 0 0 0 0 asl slE := by
+      intro rem; induction rem with
+      | zero =>
+        intro r hr sR slR hSlR hAR hAslR
+        have hreq : r = rMax := by omega
+        subst hreq
+        obtain ⟨n1, s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunPlan_sound le_rfl hSlR hAR hAslR hBody
+        obtain ⟨s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffStepBlock_sound le_rfl le_rfl hSl1 hA1 hAsl1 hEnd
+        simp only [ne_eq, not_true_eq_false, ↓reduceIte] at hs2 hA2
+        exact ⟨n1 + 1, s2, sl2, msRunN_trans hs1 (by simp [msRunN, hs2]), hSl2, forall₂_substR hA2, msAffSlotsRefines_noRK_any hNoRK (msAffSlotsRefines_sub hSubSl hAsl2)⟩
+      | succ rem' ih =>
+        intro r hr sR slR hSlR hAR hAslR
+        have hrLe : r ≤ rMax := by omega
+        have hrne : r ≠ rMax := by omega
+        obtain ⟨n1, s1, sl1, hs1, hSl1, hA1, hAsl1⟩ := msAffRunPlan_sound hrLe hSlR hAR hAslR hBody
+        obtain ⟨s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffStepBlock_sound hrLe le_rfl hSl1 hA1 hAsl1 hEnd
+        simp only [eq_true hrne, ↓reduceIte] at hs2 hA2
+        obtain ⟨nR, sE, slE, hsR, hSlE, hAE, hAslE⟩ := ih (r + 1) (by omega) hSl2 (forall₂_sub_shiftR hWf hSubT hA2) (msAffSlotsRefines_noRK_any hNoRK (msAffSlotsRefines_sub hSubSl hAsl2))
+        exact ⟨n1 + 1 + nR, sE, slE, msRunN_trans (msRunN_trans hs1 (by simp [msRunN, hs2])) hsR, hSlE, hAE, hAslE⟩
+    obtain ⟨n1, sE, slE, hs1, hSlE, hAE, hAslE⟩ := hLoop rMax 0 (Nat.zero_add rMax) hSl (forall₂_sub_substR0 hWf hSub0 hArgs) (msAffSlotsRefines_noRK_any hNoRK hAsl)
+    obtain ⟨n2, s2, sl2, hs2, hSl2, hA2, hAsl2⟩ := msAffRunTop_sound hSlE hAE hAslE h
+    exact ⟨n1 + n2, s2, sl2, msRunN_trans hs1 hs2, hSl2, hA2, hAsl2⟩
+
+private def affSlotsOfExt : List (Nat × MemW × ExtVal) → AffSlots
+  | [] => [] | (o, _, ev) :: rest => (o, AffVal.ofExt ev) :: affSlotsOfExt rest
+
+private def msAffCheckTopBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (plan : List TopPlan) (b0 : BlockId) (a0 : List ExtVal) (sl0 : List (Nat × MemW × ExtVal))
+    (b1 : BlockId) (a1 : List ExtVal) (sl1 : List (Nat × MemW × ExtVal)) : Bool :=
+  match msAffRunTopBt bt plan b0 (a0.map AffVal.ofExt) (affSlotsOfExt sl0) with
+  | some (b', a', asl') =>
+    Nat.beq b' b1 && listEqBy AffVal.sub a' (a1.map AffVal.ofExt) &&
+    sl1.all fun (o, w, ev) => memWBeq w .w64 && match affSlotLookup o asl' with | some av => AffVal.sub av (AffVal.ofExt ev) | none => false
+  | none => false
+
+private def msAffCheckTop (plan : List TopPlan) (b0 : BlockId) (a0 : List ExtVal) (sl0 : List (Nat × MemW × ExtVal))
+    (b1 : BlockId) (a1 : List ExtVal) (sl1 : List (Nat × MemW × ExtVal)) : Bool :=
+  msAffCheckTopBt dec768BlocksTree plan b0 a0 sl0 b1 a1 sl1
+
+private theorem msAffCheckTop_sound {plan : List TopPlan} {b0 b1 : BlockId} {a0 a1 : List ExtVal} {sl0 sl1 : List (Nat × MemW × ExtVal)}
+    (hSl0 : sl0.all (fun s => memWBeq s.2.1 .w64) = true)
+    (hSl0Nodup : (sl0.map Prod.fst).Nodup)
+    (h : msAffCheckTop plan b0 a0 sl0 b1 a1 sl1 = true) :
+    ∃ n, msCheckStep mlkemV5Decaps768_l1 n b0 a0 (msBufsWithSlots sl0) b1 a1 (msBufsWithSlots sl1) = true := by
+  have hSlOk0 : MsSlOk sl0 := fun s hs => by have h1 := List.all_eq_true.mp hSl0 s hs; cases hw : s.2.1 <;> simp [hw, memWBeq] at h1 ⊢
+  have hArgs0 : List.Forall₂ (AffVal.Refines 0 0 0 0) (a0.map AffVal.ofExt) a0 := by
+    clear h; induction a0 with | nil => exact .nil | cons x xs ih => exact .cons (AffVal.ofExt_refines x) ih
+  have hSlots0 : MsAffSlotsRefines 0 0 0 0 (affSlotsOfExt sl0) sl0 := by
+    clear h; induction sl0 with
+    | nil => intro _ _ hlk; cases hlk
+    | cons hd tl ih =>
+      rcases hd with ⟨o0, w0, ev0⟩
+      have hw0 : w0 = .w64 := hSlOk0 (o0, w0, ev0) List.mem_cons_self
+      subst hw0; simp only [List.map_cons, List.nodup_cons] at hSl0Nodup
+      simp only [List.all_cons, Bool.and_eq_true] at hSl0
+      intro o av hlk; simp only [affSlotsOfExt, affSlotLookup] at hlk; split at hlk
+      · rename_i heq; cases hlk; rw [Nat.beq_eq.mp heq]; exact ⟨ev0, by simp [lookupSlot], AffVal.ofExt_refines ev0⟩
+      · rename_i hne
+        obtain ⟨ev, hEv, hR⟩ := ih hSl0.2 hSl0Nodup.2 (fun s hs => hSlOk0 s (List.mem_cons_of_mem _ hs)) o av hlk
+        exact ⟨ev, by simp [lookupSlot, hne, hEv], hR⟩
+  unfold msAffCheckTop msAffCheckTopBt at h
+  cases hrun : msAffRunTopBt dec768BlocksTree plan b0 (a0.map AffVal.ofExt) (affSlotsOfExt sl0) with | none => rw [hrun] at h; cases h | some p =>
+  rcases p with ⟨b', a', asl'⟩; rw [hrun] at h; simp only [Bool.and_eq_true, Nat.beq_eq] at h
+  rcases h with ⟨⟨rfl, hSubA⟩, hSubSl⟩
+  obtain ⟨n, s', sl', hsRun, _, hA', hAsl'⟩ := msAffRunTop_sound hSlOk0 hArgs0 hSlots0 hrun
+  have hExtA : listEqBy extValSub s' a1 = true := by
+    clear hrun hSl0 hSl0Nodup hSlOk0 hArgs0 hSlots0 hsRun hAsl' hSubSl
+    induction hA' generalizing a1 with
+    | nil => cases a1 <;> simp [listEqBy] at hSubA ⊢
+    | cons ha _ ih =>
+      cases a1 with | nil => simp [listEqBy] at hSubA | cons t ts =>
+      simp only [List.map_cons, listEqBy, Bool.and_eq_true] at hSubA ⊢
+      exact ⟨AffVal.refines_extValSub hSubA.1 ha, ih hSubA.2⟩
+  have hExtSl : slotsSub sl' sl1 = true := by
+    unfold slotsSub; rw [List.all_eq_true]; intro s hs; rcases s with ⟨o, w, ev⟩
+    have h1 := List.all_eq_true.mp hSubSl (o, w, ev) hs; simp only [Bool.and_eq_true] at h1
+    have hw : w = .w64 := by cases w <;> simp [memWBeq] at h1 ⊢
+    subst hw; cases hlk : affSlotLookup o asl' with
+    | none => rw [hlk] at h1; cases h1.2
+    | some av => rw [hlk] at h1; obtain ⟨ev', hEv', hR'⟩ := hAsl' o av hlk; dsimp only; rw [hEv']; exact AffVal.refines_extValSub h1.2 hR'
+  have hTailRefl : listEqBy msBufSub initMSBufs.tail initMSBufs.tail = true := by
+    have hgo : ∀ l : List ExtBuf, MsRoOk l → listEqBy msBufSub l l = true := fun l => by
+      induction l with | nil => intro _; rfl | cons x xs ih =>
+        intro hl; have hx := hl x List.mem_cons_self; have hob : optBytesEq x.constBytes x.constBytes = true := by cases x.constBytes <;> simp [optBytesEq]
+        simp [listEqBy, msBufSub, msDqEq, hx.1, hx.2.1, hx.2.2.1, hx.2.2.2, hob, slotsSub, ih fun y hy => hl y (List.mem_cons_of_mem _ hy)]
+    exact hgo initMSBufs.tail initMSBufs_tail_roOk
+  have hB0 : msBufSub (msEb0 sl') (msEb0 sl1) = true := by
+    unfold msBufSub msDqEq optBytesEq; simp only [Nat.beq_refl, show isDfracFull .full = true from rfl, hExtSl]; rfl
+  refine ⟨n, ?_⟩; unfold msCheckStep msBufsWithSlots; rw [hsRun]
+  simp only [beq_self_eq_true, hExtA, listEqBy, hB0, hTailRefl, Bool.and_self]
+
+private def argsB9Aff : List AffVal :=
+  [ .u64 { c := 0, dr := 1, dk := 0 }, .u64 (Aff.const 62209), .ptr 4 (Aff.const 0),
+    .ptr 0 { c := 12000, dr := 512, dk := 0 }, .ptr 0 (Aff.const 21096), .ptr 0 (Aff.const 20832), .ptr 0 (Aff.const 25856),
+    .u64 (Aff.const 20159), .ptr 0 { c := 3482, dr := 320, dk := 0 }, .ptr 0 (Aff.const 5808),
+    .any, .any, .any, .any, .val (.v128 81050410270963436549994084041727#128), .any ]
+
+private def argsB36Aff : List AffVal :=
+  [ .u64 { c := 0, dr := 1, dk := 0 }, .ptr 0 { c := 22528, dr := 512, dk := 0 }, .ptr 4 (Aff.const 0),
+    .ptr 0 (Aff.const 21096), .ptr 0 (Aff.const 20832), .ptr 0 (Aff.const 25856), .val (.v128 0#128), .any,
+    .ptr 4 (Aff.const 134), .any, .any, .any, .any, .ptr 0 { c := 5808, dr := 512, dk := 0 },
+    .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any, .any,
+    .u64 (Aff.const 62209), .u64 (Aff.const 3329), .ptr 0 (Aff.const 11984) ]
+
+private def planB9ToB32 : List TopPlan := [
+  .outerLoop 2 9 argsB9Aff [
+    .blocks 1,
+    .innerLoop 15 [(1, 20, false), (8, 32, false)] 2,
+    .blocks 14,
+    .innerLoop 15 [(0, 4, false), (1, 32, false)] 1,
+    .blocks 1,
+    .innerLoop 15 [(0, 8, false), (1, 32, false)] 1,
+    .blocks 2 ] ]
+
+private def planB32ToB44 : List TopPlan := [
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 32, false), (6, 8, false)] 1),
+  .straight (.blocks 2),
+  .outerLoop 2 36 argsB36Aff [
+    .blocks 1,
+    .innerLoop 15 [(31, 32, false), (32, 8, false)] 5,
+    .blocks 1 ] ]
+
+private def planB44ToB85 : List TopPlan := [
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 32, false), (1, 8, true)] 1),
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 32, false), (1, 4, true)] 1),
+  .straight (.blocks 25),
+  .straight (.innerLoop 15 [(0, 32, false)] 1),
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 1, false), (1, 32, false)] 1),
+  .straight (.blocks 4),
+  .straight (.innerLoop 15 [(0, 32, false), (1, 24, false)] 1),
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 32, false), (8, 24, false)] 1),
+  .straight (.blocks 1),
+  .straight (.innerLoop 15 [(0, 32, false), (1, 24, false)] 1) ]
+
+private theorem of_forceDec768 {P : ProofLib.Arm64.V4.IdxTree V4Block → Bool}
+    (h : forceIdxTree dec768BlocksTree P = true) : P dec768BlocksTree = true := by
+  rw [forceIdxTree_eq] at h; exact h
+
+private theorem ms_b9_to_b32 :
+    msAffCheckTop planB9ToB32 9 (argsB9 0 12000 3482) slotsB9 32 argsB32 slotsB9 = true :=
+  of_forceDec768 (P := fun bt => msAffCheckTopBt bt planB9ToB32 9 (argsB9 0 12000 3482) slotsB9 32 argsB32 slotsB9) (by decide +kernel)
+private theorem ms_b32_to_b44 :
+    msAffCheckTop planB32ToB44 32 argsB32 slotsB9 44 argsB32 slotsB9 = true :=
+  of_forceDec768 (P := fun bt => msAffCheckTopBt bt planB32ToB44 32 argsB32 slotsB9 44 argsB32 slotsB9) (by decide +kernel)
+private theorem ms_b44_to_b85 :
+    msAffCheckTop planB44ToB85 44 argsB32 slotsB9 85 argsB32 slotsB85 = true :=
+  of_forceDec768 (P := fun bt => msAffCheckTopBt bt planB44ToB85 44 argsB32 slotsB9 85 argsB32 slotsB85) (by decide +kernel)
 
 /-! ## Section 3: SampleNTT Symbolic Engine & Coinductive Refill Loop (`b85..b223`) -/
 
@@ -1396,6 +3367,7 @@ private def JumpClosed (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
 private inductive S64 where
   | const (v : BitVec 64)
   | lane (st ln : Nat)
+  | laneAdd1 (st ln : Nat)
   deriving BEq, DecidableEq, Repr
 
 private abbrev s64Lane (st ln : Nat) : S64 := .lane st ln
@@ -1403,6 +3375,7 @@ private abbrev s64Lane (st ln : Nat) : S64 := .lane st ln
 private def evalS64 (stFn : Nat → KeccakState) (_rcVal : BitVec 64) : S64 → BitVec 64
   | .const v => v
   | .lane st ln => (stFn st).getD ln 0#64
+  | .laneAdd1 st ln => (stFn st).getD ln 0#64 + 1#64
 
 private theorem evalS64_s64Lane {stFn : Nat → KeccakState} {rcVal : BitVec 64}
     {st k : Nat} (_hk : k < 25) :
@@ -1639,53 +3612,65 @@ private inductive SVal where
   | v128 (hi lo : S64Val)
   deriving BEq, DecidableEq, Repr
 
+private def s64Beq : S64 → S64 → Bool
+  | .const a, .const b => Nat.beq a.toNat b.toNat | .lane s1 k1, .lane s2 k2 => Nat.beq s1 s2 && Nat.beq k1 k2
+  | .laneAdd1 s1 k1, .laneAdd1 s2 k2 => Nat.beq s1 s2 && Nat.beq k1 k2 | _, _ => false
+private theorem s64Beq_sound {a b : S64} (h : s64Beq a b = true) : a = b := by
+  cases a <;> cases b <;> simp only [s64Beq, Bool.and_eq_true, Nat.beq_eq] at h ⊢ <;>
+    first | (cases h; done) | exact congrArg S64.const (BitVec.eq_of_toNat_eq h) | exact congrArg₂ S64.lane h.1 h.2 | exact congrArg₂ S64.laneAdd1 h.1 h.2
+private def s64ValBeq : S64Val → S64Val → Bool
+  | .any, .any => true | .ptr b1 o1, .ptr b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2 | .s64 a, .s64 b => s64Beq a b | _, _ => false
+private theorem s64ValBeq_sound {a b : S64Val} (h : s64ValBeq a b = true) : a = b := by
+  cases a <;> cases b <;> simp only [s64ValBeq, Bool.and_eq_true, Nat.beq_eq] at h ⊢ <;> first | (cases h; done) | exact congrArg₂ S64Val.ptr h.1 h.2 | exact congrArg S64Val.s64 (s64Beq_sound h)
+private def sValBeq : SVal → SVal → Bool
+  | .any, .any => true | .val a, .val b => valEq a b | .ptr b1 o1, .ptr b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2
+  | .ptrPage b1 o1, .ptrPage b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2 | .ptrPageOff b1 o1, .ptrPageOff b2 o2 => Nat.beq b1 b2 && Nat.beq o1 o2
+  | .w64 a, .w64 b => s64Beq a b | .v128 h1 l1, .v128 h2 l2 => s64ValBeq h1 h2 && s64ValBeq l1 l2 | _, _ => false
+private theorem sValBeq_sound {a b : SVal} (h : sValBeq a b = true) : a = b := by
+  cases a <;> cases b <;> simp only [sValBeq, Bool.and_eq_true, Nat.beq_eq] at h ⊢ <;>
+    first | (cases h; done) | exact congrArg SVal.val (valEq_sound h) | exact congrArg₂ SVal.ptr h.1 h.2 | exact congrArg₂ SVal.ptrPage h.1 h.2
+          | exact congrArg₂ SVal.ptrPageOff h.1 h.2 | exact congrArg SVal.w64 (s64Beq_sound h) | exact congrArg₂ SVal.v128 (s64ValBeq_sound h.1) (s64ValBeq_sound h.2)
+
 private abbrev SSlots := List (Nat × S64Val)
-
-private def sSlotsGet (slots : SSlots) (off : Nat) : S64Val :=
-  match slots with
-  | [] => .any
-  | (k, v) :: rest => if k = off then v else sSlotsGet rest off
-
-private def sSlotsDropRange (slots : SSlots) (lo hi : Nat) : SSlots :=
-  slots.filter fun (k, _) => decide (k + 8 ≤ lo ∨ hi ≤ k)
-
+private def sSlotsGet : SSlots → Nat → S64Val | [], _ => .any | (k, v) :: rest, off => if Nat.beq k off then v else sSlotsGet rest off
+private def sSlotsDropRange (slots : SSlots) (lo hi : Nat) : SSlots := slots.filter fun (k, _) => Nat.ble (Nat.add k 8) lo || Nat.ble hi k
 private def sSlotsSet64 (slots : SSlots) (off : Nat) (v : S64Val) : SSlots :=
-  let rest := sSlotsDropRange slots off (off + 8)
-  match v with
-  | .any => rest
-  | _ => (off, v) :: rest
+  let rest := sSlotsDropRange slots off (Nat.add off 8); match v with | .any => rest | _ => (off, v) :: rest
 
-private theorem sSlotsGet_dropRange {slots : SSlots} {lo hi p : Nat}
-    (h : sSlotsGet (sSlotsDropRange slots lo hi) p ≠ .any) :
-    (p + 8 ≤ lo ∨ hi ≤ p) ∧ sSlotsGet (sSlotsDropRange slots lo hi) p = sSlotsGet slots p := by
-  induction slots with
-  | nil => exact absurd rfl h
-  | cons hd tl ih =>
-    rcases hd with ⟨k, v⟩
-    simp only [sSlotsDropRange, List.filter_cons] at h ⊢
+private theorem sSlotsGet_dropRange_eq (slots : SSlots) (lo hi p : Nat) :
+    sSlotsGet (sSlotsDropRange slots lo hi) p = if p + 8 ≤ lo ∨ hi ≤ p then sSlotsGet slots p else .any := by
+  induction slots with | nil => simp [sSlotsDropRange, sSlotsGet] | cons hd tl ih =>
+    rcases hd with ⟨k, v⟩; simp only [sSlotsDropRange] at ih ⊢; rw [List.filter_cons]
     by_cases hkeep : k + 8 ≤ lo ∨ hi ≤ k
-    · simp only [decide_eq_true hkeep, ↓reduceIte] at h ⊢
-      by_cases hkp : k = p
-      · subst hkp; simp only [sSlotsGet, ↓reduceIte]; exact ⟨hkeep, trivial⟩
-      · simp only [sSlotsGet, hkp, ↓reduceIte] at h ⊢; exact ih h
-    · simp only [decide_eq_false hkeep, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      obtain ⟨hp, heq⟩ := ih h
-      have hne : k ≠ p := by intro hkp; subst hkp; exact hkeep hp
-      simp only [sSlotsGet, hne, ↓reduceIte]; exact ⟨hp, heq⟩
+    · have hkB : (Nat.ble (Nat.add k 8) lo || Nat.ble hi k) = true := by simp only [Bool.or_eq_true, Nat.ble_eq]; exact hkeep
+      simp only [hkB, ↓reduceIte, sSlotsGet]; by_cases hkp : k = p
+      · subst hkp; simp [hkeep]
+      · simpa [Bool.eq_false_iff.mpr fun h0 => hkp (Nat.beq_eq.mp h0)] using ih
+    · have hkB : (Nat.ble (Nat.add k 8) lo || Nat.ble hi k) = false := Bool.eq_false_iff.mpr fun h0 => hkeep (by simpa [Bool.or_eq_true, Nat.ble_eq] using h0)
+      simp only [hkB, Bool.false_eq_true, ↓reduceIte, ih]; by_cases hkp : k = p
+      · subst hkp; simp [hkeep]
+      · simp [sSlotsGet, Bool.eq_false_iff.mpr fun h0 => hkp (Nat.beq_eq.mp h0)]
+
+private theorem sSlotsGet_dropRange {slots : SSlots} {lo hi p : Nat} (h : sSlotsGet (sSlotsDropRange slots lo hi) p ≠ .any) :
+    (p + 8 ≤ lo ∨ hi ≤ p) ∧ sSlotsGet (sSlotsDropRange slots lo hi) p = sSlotsGet slots p := by
+  rw [sSlotsGet_dropRange_eq] at h ⊢; by_cases hp : p + 8 ≤ lo ∨ hi ≤ p
+  · exact ⟨hp, by simp only [hp, ↓reduceIte]⟩
+  · simp only [hp, ↓reduceIte] at h; exact absurd rfl h
 
 private theorem sSlotsGet_set64_ne {slots : SSlots} {off p : Nat} {v : S64Val}
     (hne : p ≠ off) (h : sSlotsGet (sSlotsSet64 slots off v) p ≠ .any) :
     (p + 8 ≤ off ∨ off + 8 ≤ p) ∧ sSlotsGet (sSlotsSet64 slots off v) p = sSlotsGet slots p := by
   unfold sSlotsSet64 at h ⊢
+  have hnb : Nat.beq off p = false := by rw [Bool.eq_false_iff]; intro h0; exact hne (Nat.beq_eq.mp h0).symm
   cases v with
   | any => exact sSlotsGet_dropRange h
-  | ptr _ _ | s64 _ => simp only [sSlotsGet, Ne.symm hne, ↓reduceIte] at h ⊢; exact sSlotsGet_dropRange h
+  | ptr _ _ | s64 _ => simp only [sSlotsGet, hnb, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact sSlotsGet_dropRange h
 
 private theorem sSlotsGet_set64_eq {slots : SSlots} {off : Nat} {v : S64Val} :
     sSlotsGet (sSlotsSet64 slots off v) off = v := by
   unfold sSlotsSet64
   cases v with
-  | any => by_contra hne; have ⟨hd, _⟩ := sSlotsGet_dropRange hne; omega
+  | any => by_contra hne; have ⟨hd, _⟩ := sSlotsGet_dropRange hne; simp only [Nat.add_eq] at hd; omega
   | ptr _ _ | s64 _ => simp [sSlotsGet]
 
 private def sValToS64Val : SVal → S64Val
@@ -1743,10 +3728,11 @@ private def sEvalPure (op : CorePureOp) (ins : List SVal) : SVal :=
     | _ => .any
   | .bin .add .w64 =>
     match ins with
-    | [.ptr b off, .w64 (.const k)] => if k.toNat < 2 ^ 63 then .ptr b (off + k.toNat) else .any
-    | [.w64 (.const k), .ptr b off] => if k.toNat < 2 ^ 63 then .ptr b (off + k.toNat) else .any
-    | [.ptrPage b off, .ptrPageOff b' off'] => if b == b' && off == off' then .ptr b off else .any
-    | [.ptrPageOff b' off', .ptrPage b off] => if b == b' && off == off' then .ptr b off else .any
+    | [.ptr b off, .w64 (.const k)] => if Nat.blt k.toNat 0x8000000000000000 then .ptr b (Nat.add off k.toNat) else .any
+    | [.w64 (.const k), .ptr b off] => if Nat.blt k.toNat 0x8000000000000000 then .ptr b (Nat.add off k.toNat) else .any
+    | [.ptrPage b off, .ptrPageOff b' off'] => if Nat.beq b b' && Nat.beq off off' then .ptr b off else .any
+    | [.ptrPageOff b' off', .ptrPage b off] => if Nat.beq b b' && Nat.beq off off' then .ptr b off else .any
+    | [.w64 (.lane st ln), .w64 (.const k)] => if Nat.beq k.toNat 1 then .w64 (.laneAdd1 st ln) else sEvalPureFallback op ins
     | _ => sEvalPureFallback op ins
   | .bin .and .w64 =>
     match ins with
@@ -1762,20 +3748,20 @@ private def sEvalPure (op : CorePureOp) (ins : List SVal) : SVal :=
     | [x, .w64 (.const 0#64)] =>
       match x with | .ptr _ _ | .w64 _ => x | _ => sEvalPureFallback op ins
     | [.ptr 0 o, .w64 (.const k)] =>
-      if o % 16 == 0 && k.toNat < 16 then .ptr 0 (o + k.toNat) else sEvalPureFallback op ins
+      if Nat.beq (Nat.mod o 16) 0 && Nat.blt k.toNat 16 then .ptr 0 (Nat.add o k.toNat) else sEvalPureFallback op ins
     | [.w64 (.const k), .ptr 0 o] =>
-      if o % 16 == 0 && k.toNat < 16 then .ptr 0 (o + k.toNat) else sEvalPureFallback op ins
+      if Nat.beq (Nat.mod o 16) 0 && Nat.blt k.toNat 16 then .ptr 0 (Nat.add o k.toNat) else sEvalPureFallback op ins
     | _ => sEvalPureFallback op ins
   | .insertLane128 loBit width =>
-    if loBit == 64 && width == 64 then match ins with | [.v128 _ lo, .v128 _ blo] => .v128 blo lo | _ => sEvalPureFallback op ins
-    else if loBit == 0 && width == 64 then match ins with | [.v128 hi _, .v128 _ blo] => .v128 hi blo | _ => sEvalPureFallback op ins
+    if Nat.beq loBit 64 && Nat.beq width 64 then match ins with | [.v128 _ lo, .v128 _ blo] => .v128 blo lo | _ => sEvalPureFallback op ins
+    else if Nat.beq loBit 0 && Nat.beq width 64 then match ins with | [.v128 hi _, .v128 _ blo] => .v128 hi blo | _ => sEvalPureFallback op ins
     else sEvalPureFallback op ins
   | _ => sEvalPureFallback op ins
 
 private def sEvalRawFallback (id : ProofLib.V4.RawId) (ins : List SVal) : Option SVal :=
   match sValToConcreteList? ins with
   | some cIns =>
-    if 0x100 ≤ id && id != 0x118 then
+    if Nat.ble 0x100 id && !Nat.beq id 0x118 then
       match ProofLib.Arm64.V4.arm64RawSimdEval id cIns with
       | some [v] => some (valToSVal v)
       | _ => none
@@ -1790,7 +3776,7 @@ private def sEvalRaw (id : ProofLib.V4.RawId) (ins : List SVal) : Option SVal :=
   | 0x137, [.ptr b o] => some (.v128 (.ptr b o) (.ptr b o))
   | 0x137, [.val (.int .w64 x)] => some (.v128 (.s64 (.const x)) (.s64 (.const x)))
   | 0x343, [.v128 aHi aLo, .v128 bHi bLo] =>
-    if aHi = bHi ∧ aLo = bLo then some (.v128 aHi aLo) else none
+    if s64ValBeq aHi bHi && s64ValBeq aLo bLo then some (.v128 aHi aLo) else none
   | 0x5ef, [.v128 (.s64 (.const hi)) (.s64 (.const lo))] =>
     some (.v128 (.s64 (.const (hi ^^^ 0x8000000000000000#64))) (.s64 (.const (lo ^^^ 0x8000000000000000#64))))
   | 0x83b, [.v128 _ aLo, .v128 _ bLo] => some (.v128 bLo aLo)
@@ -1803,8 +3789,8 @@ private def sEvalRaw (id : ProofLib.V4.RawId) (ins : List SVal) : Option SVal :=
 
 private def sLoadOp (w : MemW) (addr : SVal) (slots : SSlots) : Option SVal :=
   match w, addr with
-  | .w64, .ptr 0 off => if off + 8 ≤ 25792 then some (s64ValToSVal (sSlotsGet slots off)) else none
-  | .w128, .ptr 0 off => if off + 16 ≤ 25792 then some (.v128 (sSlotsGet slots (off + 8)) (sSlotsGet slots off)) else none
+  | .w64, .ptr 0 off => if Nat.ble (Nat.add off 8) 25792 then some (s64ValToSVal (sSlotsGet slots off)) else none
+  | .w128, .ptr 0 off => if Nat.ble (Nat.add off 16) 25792 then some (.v128 (sSlotsGet slots (Nat.add off 8)) (sSlotsGet slots off)) else none
   | .w128, .ptr 1 2304 => some (.v128 (.s64 (s64Lane 0 1)) (.s64 (s64Lane 0 0)))
   | .w128, .ptr 1 2320 => some (.v128 (.s64 (s64Lane 0 3)) (.s64 (s64Lane 0 2)))
   | .w128, .ptr 3 0 =>
@@ -1820,15 +3806,15 @@ private def sLoadOp (w : MemW) (addr : SVal) (slots : SSlots) : Option SVal :=
 
 private def sStoreOp (w : MemW) (addr val : SVal) (slots : SSlots) : Option SSlots :=
   match w, addr with
-  | .w64, .ptr 0 off => if off + 8 ≤ 25792 then some (sSlotsSet64 slots off (sValToS64Val val)) else none
+  | .w64, .ptr 0 off => if Nat.ble (Nat.add off 8) 25792 then some (sSlotsSet64 slots off (sValToS64Val val)) else none
   | .w128, .ptr 0 off =>
-    if off + 16 ≤ 25792 then
+    if Nat.ble (Nat.add off 16) 25792 then
       match val with
-      | .v128 hi lo => some (sSlotsSet64 (sSlotsSet64 slots off lo) (off + 8) hi)
+      | .v128 hi lo => some (sSlotsSet64 (sSlotsSet64 slots off lo) (Nat.add off 8) hi)
       | .val (.v128 v) =>
         some (sSlotsSet64 (sSlotsSet64 slots off (.s64 (.const (v.truncate 64))))
-                          (off + 8) (.s64 (.const (v.extractLsb' 64 64))))
-      | .any => some (sSlotsSet64 (sSlotsSet64 slots off .any) (off + 8) .any)
+                          (Nat.add off 8) (.s64 (.const (v.extractLsb' 64 64))))
+      | .any => some (sSlotsSet64 (sSlotsSet64 slots off .any) (Nat.add off 8) .any)
       | _ => none
     else none
   | _, _ => none
@@ -1853,15 +3839,16 @@ private def sStepOp (op : Op) (env : List SVal) (slots : SSlots) : Option (List 
     match env.getD dstV .any, env.getD srcV .any, env.getD lenV .any with
     | .ptr 0 dOff, .ptr 0 sOff, .w64 (.const l) =>
       let n := l.toNat
-      if dOff + n ≤ 25792 && sOff + n ≤ 25792 && (dOff + n ≤ sOff || sOff + n ≤ dOff) then
-        some (.ptr 0 dOff :: env, sSlotsDropRange slots dOff (dOff + n))
+      if Nat.ble (Nat.add dOff n) 25792 && Nat.ble (Nat.add sOff n) 25792 &&
+         (Nat.ble (Nat.add dOff n) sOff || Nat.ble (Nat.add sOff n) dOff) then
+        some (.ptr 0 dOff :: env, sSlotsDropRange slots dOff (Nat.add dOff n))
       else none
     | _, _, _ => none
   | .call 1 1 [dstV, byteV, lenV] =>
     match env.getD dstV .any, env.getD byteV .any, env.getD lenV .any with
     | .ptr 0 dOff, .w64 _, .w64 (.const l) =>
       let n := l.toNat
-      if dOff + n ≤ 25792 then some (.ptr 0 dOff :: env, sSlotsDropRange slots dOff (dOff + n)) else none
+      if Nat.ble (Nat.add dOff n) 25792 then some (.ptr 0 dOff :: env, sSlotsDropRange slots dOff (Nat.add dOff n)) else none
     | _, _, _ => none
   | _ => none
 
@@ -1902,6 +3889,203 @@ private def sRunN : Nat → BlockId → List SVal → SSlots → Option SBlockOu
     match sStepBlock blkId args slots with
     | some (.jump tgt args' slots') => sRunN n tgt args' slots'
     | none => none
+
+private def strictS64Val {β : Type} (v : S64Val) (k : S64Val → β) : β :=
+  match v with | .any => k .any | .ptr b o => k (.ptr b o) | .s64 (.const x) => k (.s64 (.const x)) | .s64 (.lane s l) => k (.s64 (.lane s l)) | .s64 (.laneAdd1 s l) => k (.s64 (.laneAdd1 s l))
+private theorem strictS64Val_eq {β : Type} (v : S64Val) (k : S64Val → β) : strictS64Val v k = k v := by cases v with | s64 e => cases e <;> rfl | _ => rfl
+private def strictSVal {β : Type} (v : SVal) (k : SVal → β) : β :=
+  match v with
+  | .any => k .any | .val x => k (.val x) | .ptr b o => k (.ptr b o) | .ptrPage b o => k (.ptrPage b o) | .ptrPageOff b o => k (.ptrPageOff b o)
+  | .w64 (.const x) => k (.w64 (.const x)) | .w64 (.lane s l) => k (.w64 (.lane s l)) | .w64 (.laneAdd1 s l) => k (.w64 (.laneAdd1 s l)) | .v128 hi lo => strictS64Val hi fun hi' => strictS64Val lo fun lo' => k (.v128 hi' lo')
+private theorem strictSVal_eq {β : Type} (v : SVal) (k : SVal → β) : strictSVal v k = k v := by cases v with | w64 e => cases e <;> rfl | v128 _ _ => simp only [strictSVal, strictS64Val_eq] | _ => rfl
+private def s64Opt : S64Val → Option S64Val | .any => none | v => some v
+private def sTrieGet (t : NatTrie S64Val) (off : Nat) : S64Val := if Nat.beq (Nat.land off 7) 0 then (t.get? (Nat.shiftRight off 3)).getD .any else .any
+private def sTrieDropRange (t : NatTrie S64Val) (lo hi : Nat) : NatTrie S64Val := t.filterKey fun q => Nat.ble (Nat.add (Nat.shiftLeft q 3) 8) lo || Nat.ble hi (Nat.shiftLeft q 3)
+private def sTrieSet64? (t : NatTrie S64Val) (off : Nat) (v : S64Val) : Option (NatTrie S64Val) :=
+  if Nat.beq (Nat.land off 7) 0 then strictS64Val v fun v' =>
+    MlKemV5RejKeccak.forceTrie (t.set (Nat.shiftRight off 3) (s64Opt v')) fun t' => some t'
+  else none
+private def sTrieOfSlotsAux? : SSlots → NatTrie S64Val → Option (NatTrie S64Val)
+  | [], acc => some acc
+  | (k, v) :: rest, acc =>
+    if Nat.beq (Nat.land k 7) 0 then
+      MlKemV5RejKeccak.forceTrie (acc.set (Nat.shiftRight k 3) (s64Opt v)) fun acc' =>
+        sTrieOfSlotsAux? rest acc'
+    else none
+private def sTrieOfSlots? (sl : SSlots) : Option (NatTrie S64Val) := sTrieOfSlotsAux? sl.reverse .empty
+private def STrieEquiv (t : NatTrie S64Val) (sl : SSlots) : Prop := ∀ off, sTrieGet t off = sSlotsGet sl off
+private theorem st_congr {α : Type} (f : (Nat → S64Val) → α) {t : NatTrie S64Val} {sl : SSlots} (h : STrieEquiv t sl) : f (sTrieGet t) = f (sSlotsGet sl) := congrArg f (funext h)
+
+private theorem sTrieGet_set (t : NatTrie S64Val) {off : Nat} (hm : off % 8 = 0) (v : S64Val) (p : Nat) :
+    sTrieGet (t.set (Nat.shiftRight off 3) (s64Opt v)) p = if p = off then v else sTrieGet t p := by
+  unfold sTrieGet; by_cases hp : p = off
+  · subst hp; have hb : Nat.beq (Nat.land p 7) 0 = true := Nat.beq_eq.mpr (by rw [nat_land7_eq]; exact hm); simp only [hb, ↓reduceIte, NatTrie.get?_set]; cases v <;> rfl
+  · by_cases hpm : p % 8 = 0
+    · have hdn : Nat.shiftRight p 3 ≠ Nat.shiftRight off 3 := fun hd => hp (by rw [nat_shr3_eq, nat_shr3_eq] at hd; omega)
+      have hb : Nat.beq (Nat.land p 7) 0 = true := Nat.beq_eq.mpr (by rw [nat_land7_eq]; exact hpm); simp only [hb, ↓reduceIte, NatTrie.get?_set, hdn, hp]
+    · have hb : Nat.beq (Nat.land p 7) 0 = false := Bool.eq_false_iff.mpr fun h0 => hpm (by rw [← nat_land7_eq]; exact Nat.beq_eq.mp h0); simp only [hb, Bool.false_eq_true, ↓reduceIte, hp]
+
+private theorem sTrieEquiv_dropRange {t : NatTrie S64Val} {sl : SSlots} (h : STrieEquiv t sl) (lo hi : Nat) :
+    STrieEquiv (sTrieDropRange t lo hi) (sSlotsDropRange sl lo hi) := by
+  intro off; rw [sSlotsGet_dropRange_eq]; unfold sTrieGet sTrieDropRange; have hoff := h off; unfold sTrieGet at hoff
+  by_cases hm : off % 8 = 0
+  · have hb : Nat.beq (Nat.land off 7) 0 = true := Nat.beq_eq.mpr (by rw [nat_land7_eq]; exact hm); simp only [hb, ↓reduceIte] at hoff; simp only [hb, ↓reduceIte, NatTrie.get?_filterKey]
+    by_cases hd : off + 8 ≤ lo ∨ hi ≤ off
+    · have hp : (Nat.ble (Nat.add (Nat.shiftLeft (Nat.shiftRight off 3) 3) 8) lo || Nat.ble hi (Nat.shiftLeft (Nat.shiftRight off 3) 3)) = true := by
+        simp only [Bool.or_eq_true, Nat.ble_eq, nat_shl3_eq, nat_shr3_eq]; change 8 * (off / 8) + 8 ≤ lo ∨ hi ≤ 8 * (off / 8); omega
+      simp only [hp, hd, ↓reduceIte, hoff]
+    · have hp : (Nat.ble (Nat.add (Nat.shiftLeft (Nat.shiftRight off 3) 3) 8) lo || Nat.ble hi (Nat.shiftLeft (Nat.shiftRight off 3) 3)) = false :=
+        Bool.eq_false_iff.mpr fun hp => by simp only [Bool.or_eq_true, Nat.ble_eq, nat_shl3_eq, nat_shr3_eq] at hp; change 8 * (off / 8) + 8 ≤ lo ∨ hi ≤ 8 * (off / 8) at hp; omega
+      simp only [hp, hd, Bool.false_eq_true, ↓reduceIte, Option.getD_none]
+  · have hb : Nat.beq (Nat.land off 7) 0 = false := Bool.eq_false_iff.mpr fun h0 => hm (by rw [← nat_land7_eq]; exact Nat.beq_eq.mp h0); simp only [hb, Bool.false_eq_true, ↓reduceIte] at hoff ⊢; split <;> [exact hoff; rfl]
+
+private theorem sTrieEquiv_set64 {t t' : NatTrie S64Val} {sl : SSlots} {off : Nat} {v : S64Val}
+    (h : STrieEquiv t sl) (hSet : sTrieSet64? t off v = some t') : STrieEquiv t' (sSlotsSet64 sl off v) := by
+  unfold sTrieSet64? at hSet; split at hSet; swap; cases hSet
+  rename_i hmod; have hm : off % 8 = 0 := by rw [← nat_land7_eq]; exact Nat.beq_eq.mp hmod
+  rw [strictS64Val_eq, forceTrie_eq] at hSet; cases hSet
+  intro p; rw [sTrieGet_set t hm]; by_cases hp : p = off
+  · subst hp; simp only [↓reduceIte, sSlotsGet_set64_eq]
+  · simp only [hp, ↓reduceIte, h p]
+    have hR : sSlotsGet (sSlotsSet64 sl off v) p = if p + 8 ≤ off ∨ off + 8 ≤ p then sSlotsGet sl p else .any := by
+      unfold sSlotsSet64; cases v with
+      | any => exact sSlotsGet_dropRange_eq sl off (off + 8) p
+      | _ => simp only [sSlotsGet, Bool.eq_false_iff.mpr fun h0 => hp (Nat.beq_eq.mp h0).symm, Bool.false_eq_true, ↓reduceIte]; exact sSlotsGet_dropRange_eq sl off (off + 8) p
+    rw [hR]; by_cases hpm : p % 8 = 0
+    · simp only [show p + 8 ≤ off ∨ off + 8 ≤ p by omega, ↓reduceIte]
+    · have h0 := h p; unfold sTrieGet at h0; have hb : Nat.beq (Nat.land p 7) 0 = false := Bool.eq_false_iff.mpr fun h1 => hpm (by rw [← nat_land7_eq]; exact Nat.beq_eq.mp h1); simp only [hb, Bool.false_eq_true, ↓reduceIte] at h0; rw [← h0]; split <;> rfl
+
+private theorem sTrieEquiv_ofSlotsAux? :
+    ∀ {xs sl0 : SSlots} {acc t : NatTrie S64Val}, STrieEquiv acc sl0 → sTrieOfSlotsAux? xs acc = some t → STrieEquiv t (xs.reverse ++ sl0)
+  | [], _, _, _, hAcc, h => by cases h; exact hAcc
+  | (k, v) :: rest, sl0, acc, t, hAcc, h => by
+    unfold sTrieOfSlotsAux? at h; split at h; swap; cases h
+    rename_i hmod; rw [forceTrie_eq] at h
+    have hm : k % 8 = 0 := by rw [← nat_land7_eq]; exact Nat.beq_eq.mp hmod
+    have hAcc1 : STrieEquiv (acc.set (Nat.shiftRight k 3) (s64Opt v)) ((k, v) :: sl0) := by
+      intro p; rw [sTrieGet_set acc hm v p, hAcc p]; by_cases hp : p = k
+      · subst hp; simp [sSlotsGet]
+      · simp only [sSlotsGet, hp, Bool.eq_false_iff.mpr fun h0 => hp (Nat.beq_eq.mp h0).symm, ↓reduceIte, Bool.false_eq_true]
+    simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using sTrieEquiv_ofSlotsAux? hAcc1 h
+
+private theorem sTrieEquiv_ofSlots? {sl : SSlots} {t : NatTrie S64Val} (h : sTrieOfSlots? sl = some t) : STrieEquiv t sl := by
+  have hEmpty : STrieEquiv (.empty : NatTrie S64Val) [] := fun _ => by unfold sTrieGet sSlotsGet; split <;> rfl
+  unfold sTrieOfSlots? at h
+  simpa only [List.reverse_reverse, List.append_nil] using sTrieEquiv_ofSlotsAux? hEmpty h
+private def sLoadOpFast (w : MemW) (addr : SVal) (t : NatTrie S64Val) : Option SVal := match w, addr with
+  | .w64, .ptr 0 off => if Nat.ble (Nat.add off 8) 25792 then some (s64ValToSVal (sTrieGet t off)) else none
+  | .w128, .ptr 0 off => if Nat.ble (Nat.add off 16) 25792 then some (.v128 (sTrieGet t (Nat.add off 8)) (sTrieGet t off)) else none | _, _ => sLoadOp w addr []
+private theorem sLoadOpFast_eq {t : NatTrie S64Val} {sl : SSlots} (h : STrieEquiv t sl) (w : MemW) (addr : SVal) : sLoadOpFast w addr t = sLoadOp w addr sl := by
+  cases w <;> cases addr <;> try rfl
+  all_goals rename_i b off; match b with
+    | 0 => simp only [sLoadOpFast, sLoadOp, funext h]
+    | 1 => by_cases h1 : off = 2304; { subst h1; rfl }; by_cases h2 : off = 2320; { subst h2; rfl }; simp [sLoadOpFast, sLoadOp, h1, h2]
+    | 3 | 4 | 5 => cases off <;> rfl | 2 | _ + 6 => rfl
+private def sStoreOpFast (w : MemW) (addr val : SVal) (t : NatTrie S64Val) : Option (NatTrie S64Val) := match w, addr with
+  | .w64, .ptr 0 off => if Nat.ble (Nat.add off 8) 25792 then sTrieSet64? t off (sValToS64Val val) else none
+  | .w128, .ptr 0 off => if Nat.ble (Nat.add off 16) 25792 then match val with
+      | .v128 hi lo => (sTrieSet64? t off lo).bind fun t1 => sTrieSet64? t1 (Nat.add off 8) hi
+      | .val (.v128 v) => (sTrieSet64? t off (.s64 (.const (v.truncate 64)))).bind fun t1 => sTrieSet64? t1 (Nat.add off 8) (.s64 (.const (v.extractLsb' 64 64)))
+      | .any => (sTrieSet64? t off .any).bind fun t1 => sTrieSet64? t1 (Nat.add off 8) .any | _ => none else none
+  | _, _ => none
+private theorem sStoreOpFast_sound {t t' : NatTrie S64Val} {sl : SSlots} {w : MemW} {addr val : SVal}
+    (h : STrieEquiv t sl) (hSt : sStoreOpFast w addr val t = some t') : ∃ sl', sStoreOp w addr val sl = some sl' ∧ STrieEquiv t' sl' := by
+  cases w <;> cases addr <;> simp only [sStoreOpFast, sStoreOp] at hSt ⊢ <;> try cases hSt
+  · rename_i b _; cases b with | succ _ => cases hSt | zero => simp only at hSt ⊢; split at hSt; swap; cases hSt; rename_i hb; simp only [hb, ↓reduceIte]; exact ⟨_, rfl, sTrieEquiv_set64 h hSt⟩
+  · rename_i b _; cases b with | succ _ => cases hSt | zero =>
+    simp only at hSt ⊢; split at hSt; swap; cases hSt; rename_i hb; simp only [hb, ↓reduceIte]
+    cases val with
+    | v128 _ _ | any => simp only [Option.bind_eq_some_iff] at hSt; rcases hSt with ⟨_, h1, h2⟩; exact ⟨_, rfl, sTrieEquiv_set64 (sTrieEquiv_set64 h h1) h2⟩
+    | val cv => cases cv with | v128 _ => simp only [Option.bind_eq_some_iff] at hSt; rcases hSt with ⟨_, h1, h2⟩; exact ⟨_, rfl, sTrieEquiv_set64 (sTrieEquiv_set64 h h1) h2⟩ | _ => cases hSt
+    | _ => cases hSt
+private def sStepOpsFast : List Op → FastEnv SVal → NatTrie S64Val → Option (FastEnv SVal × NatTrie S64Val)
+  | [], env, t => some (env, t)
+  | op :: rest, env, t => match op with
+    | .pure p args => strictSVal (sEvalPure p (args.map fun i => env.getD i .any)) fun v => fastEnvPushK env v fun env' => sStepOpsFast rest env' t
+    | .load w a => match sLoadOpFast w (env.getD a .any) t with | some v => strictSVal v fun v' => fastEnvPushK env v' fun env' => sStepOpsFast rest env' t | none => none
+    | .store w a v => match sStoreOpFast w (env.getD a .any) (env.getD v .any) t with | some t' => sStepOpsFast rest env t' | none => none
+    | .isaRaw id args => match sEvalRaw id (args.map fun i => env.getD i .any) with | some out => strictSVal out fun out' => fastEnvPushK env out' fun env' => sStepOpsFast rest env' t | none => none
+    | .call 0 1 [dstV, srcV, lenV] => match env.getD dstV .any, env.getD srcV .any, env.getD lenV .any with
+      | .ptr 0 dOff, .ptr 0 sOff, .w64 (.const l) => let n := l.toNat
+        if Nat.ble (Nat.add dOff n) 25792 && Nat.ble (Nat.add sOff n) 25792 && (Nat.ble (Nat.add dOff n) sOff || Nat.ble (Nat.add sOff n) dOff) then
+          fastEnvPushK env (.ptr 0 dOff) fun env' => MlKemV5RejKeccak.forceTrie (sTrieDropRange t dOff (Nat.add dOff n)) fun t' => sStepOpsFast rest env' t' else none | _, _, _ => none
+    | .call 1 1 [dstV, byteV, lenV] => match env.getD dstV .any, env.getD byteV .any, env.getD lenV .any with
+      | .ptr 0 dOff, .w64 _, .w64 (.const l) => let n := l.toNat
+        if Nat.ble (Nat.add dOff n) 25792 then fastEnvPushK env (.ptr 0 dOff) fun env' => MlKemV5RejKeccak.forceTrie (sTrieDropRange t dOff (Nat.add dOff n)) fun t' => sStepOpsFast rest env' t' else none | _, _, _ => none
+    | _ => none
+private theorem sStepOpsFast_sound : ∀ {ops : List Op} {fenv fenv' : FastEnv SVal} {senv : List SVal} {t t' : NatTrie S64Val} {sl : SSlots},
+    FastEnv.Equiv fenv senv → STrieEquiv t sl → sStepOpsFast ops fenv t = some (fenv', t') → ∃ senv' sl', sStepOps ops senv sl = some (senv', sl') ∧ FastEnv.Equiv fenv' senv' ∧ STrieEquiv t' sl'
+  | [], _, _, senv, _, _, sl, hEnv, hT, h => by cases h; exact ⟨senv, sl, rfl, hEnv, hT⟩
+  | op :: rest, fenv, fenv', senv, t, t', sl, hEnv, hT, h => by
+    have hget : ∀ i, fenv.getD i .any = senv.getD i .any := fun i => FastEnv.equiv_getD hEnv i .any
+    have hmap : ∀ vs : List VarId, (vs.map fun i => fenv.getD i .any) = (vs.map fun i => senv.getD i .any) := fun vs => List.map_congr_left fun i _ => hget i
+    have hC : ∀ {f1 t1 s1 sl1}, sStepOp op senv sl = some (s1, sl1) → FastEnv.Equiv f1 s1 → STrieEquiv t1 sl1 → sStepOpsFast rest f1 t1 = some (fenv', t') →
+        ∃ senv' sl', sStepOps (op :: rest) senv sl = some (senv', sl') ∧ FastEnv.Equiv fenv' senv' ∧ STrieEquiv t' sl' := fun hs1 hE1 hT1 hR => by
+      obtain ⟨s2, sl2, hs2, hE2, hT2⟩ := sStepOpsFast_sound hE1 hT1 hR; exact ⟨s2, sl2, by simp [sStepOps, hs1, hs2], hE2, hT2⟩
+    unfold sStepOpsFast at h; cases op with
+    | pure p args => simp only [strictSVal_eq, fastEnvPushK_eq, hmap] at h; exact hC rfl (FastEnv.equiv_push hEnv _) hT h
+    | load w a => simp only [hget, sLoadOpFast_eq hT] at h; cases hld : sLoadOp w (senv.getD a .any) sl with | none => rw [hld] at h; cases h | some v => rw [hld] at h; simp only [strictSVal_eq, fastEnvPushK_eq] at h; exact hC (by simp only [sStepOp, hld]) (FastEnv.equiv_push hEnv v) hT h
+    | store w a v => simp only [hget] at h; cases hst : sStoreOpFast w (senv.getD a .any) (senv.getD v .any) t with | none => rw [hst] at h; cases h | some t1 => rw [hst] at h; obtain ⟨sl1, hsl1, hT1⟩ := sStoreOpFast_sound hT hst; exact hC (by simp only [sStepOp, hsl1]) hEnv hT1 h
+    | isaRaw id args => simp only [hmap] at h; cases he : sEvalRaw id (args.map fun i => senv.getD i .any) with | none => rw [he] at h; cases h | some out => rw [he] at h; simp only [strictSVal_eq, fastEnvPushK_eq] at h; exact hC (by simp only [sStepOp, he]) (FastEnv.equiv_push hEnv out) hT h
+    | call sym cc args => match sym, cc, args with
+      | 0, 1, [dstV, srcV, lenV] =>
+        simp only [hget] at h; generalize hdv : senv.getD dstV .any = dv, hsv : senv.getD srcV .any = sv, hlv : senv.getD lenV .any = lv at h
+        split at h; swap; cases h; rename_i dOff sOff l; split at h; swap; cases h; rename_i hc
+        simp only [fastEnvPushK_eq, forceTrie_eq] at h
+        exact hC (by simp only [sStepOp, hdv, hsv, hlv, hc, ↓reduceIte]) (FastEnv.equiv_push hEnv _) (sTrieEquiv_dropRange hT dOff (Nat.add dOff l.toNat)) h
+      | 1, 1, [dstV, byteV, lenV] =>
+        simp only [hget] at h; generalize hdv : senv.getD dstV .any = dv, hbv : senv.getD byteV .any = bv, hlv : senv.getD lenV .any = lv at h
+        split at h; swap; cases h; rename_i dOff _ l; split at h; swap; cases h; rename_i hc
+        simp only [fastEnvPushK_eq, forceTrie_eq] at h
+        exact hC (by simp only [sStepOp, hdv, hbv, hlv, hc, ↓reduceIte]) (FastEnv.equiv_push hEnv _) (sTrieEquiv_dropRange hT dOff (Nat.add dOff l.toNat)) h
+      | 0, 0, _ | 0, _ + 2, _ | 0, 1, [] | 0, 1, [_] | 0, 1, [_, _] | 0, 1, _ :: _ :: _ :: _ :: _
+      | 1, 0, _ | 1, _ + 2, _ | 1, 1, [] | 1, 1, [_] | 1, 1, [_, _] | 1, 1, _ :: _ :: _ :: _ :: _ | _ + 2, _, _ => cases h
+    | _ => cases h
+private def sStepBlockFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (blkId : BlockId) (args : List SVal) (t : NatTrie S64Val) : Option (BlockId × List SVal × NatTrie S64Val) :=
+  match bt.get? blkId with
+  | none => none
+  | some blk => fastEnvOfArgsK args fun env0 => match sStepOpsFast blk.ops env0 t with
+    | none => none
+    | some (env', t') => match blk.term with
+      | .br tgt tArgs => some (tgt, tArgs.map fun i => env'.getD i .any, t')
+      | .condBr c tBlk tArgs fBlk fArgs => match env'.getD c .any with
+        | .val (.bool true) => some (tBlk, tArgs.map fun i => env'.getD i .any, t')
+        | .val (.bool false) => some (fBlk, fArgs.map fun i => env'.getD i .any, t') | _ => none
+      | _ => none
+private def sStepBlockFast (blkId : BlockId) (args : List SVal) (t : NatTrie S64Val) : Option (BlockId × List SVal × NatTrie S64Val) :=
+  sStepBlockFastBt dec768BlocksTree blkId args t
+private theorem sStepBlockFast_sound {blkId tgt : BlockId} {args a' : List SVal} {t t' : NatTrie S64Val} {sl : SSlots}
+    (hT : STrieEquiv t sl) (hStep : sStepBlockFast blkId args t = some (tgt, a', t')) : ∃ sl', sStepBlock blkId args sl = some (.jump tgt a' sl') ∧ STrieEquiv t' sl' := by
+  unfold sStepBlockFast sStepBlockFastBt at hStep; rw [dec768BlocksTree_get?] at hStep
+  cases hblk : mlkemV5Decaps768_l1.blocks[blkId]? with | none => rw [hblk] at hStep; cases hStep | some blk =>
+  rw [hblk] at hStep; simp only [fastEnvOfArgsK_eq] at hStep; cases hops : sStepOpsFast blk.ops (FastEnv.ofArgs args) t with | none => rw [hops] at hStep; cases hStep | some p =>
+  rcases p with ⟨fenv', t1⟩; rw [hops] at hStep; obtain ⟨senv', sl', hsops, hEnv', hT'⟩ := sStepOpsFast_sound (FastEnv.equiv_ofArgs args) hT hops
+  have hget : ∀ i, fenv'.getD i .any = senv'.getD i .any := fun i => FastEnv.equiv_getD hEnv' i .any
+  have hgat : ∀ vs, (vs.map fun i => fenv'.getD i .any) = sGather senv' vs := fun vs => List.map_congr_left fun i _ => hget i
+  simp only [sStepBlock, hblk, hsops]; cases hterm : blk.term with
+  | br _ _ => rw [hterm] at hStep; cases hStep; exact ⟨sl', by rw [hgat], hT'⟩
+  | condBr c _ _ _ _ =>
+    rw [hterm] at hStep; dsimp only at hStep ⊢; rw [hget c] at hStep; generalize senv'.getD c .any = cv at hStep ⊢
+    cases cv with | val v => (cases v with | bool b => (cases b <;> (cases hStep; exact ⟨sl', by rw [hgat], hT'⟩)) | _ => cases hStep) | _ => cases hStep
+  | _ => rw [hterm] at hStep; cases hStep
+private def sRunNFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Nat → BlockId → List SVal → NatTrie S64Val → Option (BlockId × List SVal × NatTrie S64Val)
+  | 0, blkId, args, t => some (blkId, args, t) | n + 1, blkId, args, t => match sStepBlockFastBt bt blkId args t with | some (tgt, a', t') => sRunNFastBt bt n tgt a' t' | none => none
+private def sRunNFast : Nat → BlockId → List SVal → NatTrie S64Val → Option (BlockId × List SVal × NatTrie S64Val) :=
+  sRunNFastBt dec768BlocksTree
+private theorem sRunNFast_sound : ∀ {n : Nat} {blkId tgt : BlockId} {args a' : List SVal} {t t' : NatTrie S64Val} {sl : SSlots},
+    STrieEquiv t sl → sRunNFast n blkId args t = some (tgt, a', t') → ∃ sl', sRunN n blkId args sl = some (.jump tgt a' sl') ∧ STrieEquiv t' sl'
+  | 0, _, _, _, _, _, _, sl, hT, h => by simp only [sRunNFast, sRunNFastBt, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨sl, rfl, hT⟩
+  | n + 1, blkId, _, args, _, t, _, _, hT, h => by
+    unfold sRunNFast sRunNFastBt at h; cases h1 : sStepBlockFastBt dec768BlocksTree blkId args t with | none => rw [h1] at h; cases h | some p =>
+    rcases p with ⟨b1, a1, t1⟩; rw [h1] at h; obtain ⟨sl1, hs1, hT1⟩ := sStepBlockFast_sound hT h1; obtain ⟨sl', hs', hT'⟩ := sRunNFast_sound hT1 h; exact ⟨sl', by simp [sRunN, hs1, hs'], hT'⟩
+private def sStepSlotsFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (blkId : BlockId) (args : List SVal) (sl : SSlots) : Option (BlockId × List SVal × NatTrie S64Val) := (sTrieOfSlots? sl).bind (sStepBlockFastBt bt blkId args)
+private def sStepSlotsFast (blkId : BlockId) (args : List SVal) (sl : SSlots) : Option (BlockId × List SVal × NatTrie S64Val) := sStepSlotsFastBt dec768BlocksTree blkId args sl
+private theorem sStepSlotsFast_sound {blkId tgt : BlockId} {args a' : List SVal} {sl : SSlots} {t' : NatTrie S64Val} (h : sStepSlotsFast blkId args sl = some (tgt, a', t')) :
+    ∃ sl', sStepBlock blkId args sl = some (.jump tgt a' sl') ∧ STrieEquiv t' sl' := by simp only [sStepSlotsFast, sStepSlotsFastBt, Option.bind_eq_some_iff] at h; rcases h with ⟨_, ht, hs⟩; exact sStepBlockFast_sound (sTrieEquiv_ofSlots? ht) hs
+private def sRunSlotsFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (n : Nat) (blkId : BlockId) (args : List SVal) (sl : SSlots) : Option (BlockId × List SVal × NatTrie S64Val) := (sTrieOfSlots? sl).bind (sRunNFastBt bt n blkId args)
+private def sRunSlotsFast (n : Nat) (blkId : BlockId) (args : List SVal) (sl : SSlots) : Option (BlockId × List SVal × NatTrie S64Val) := sRunSlotsFastBt dec768BlocksTree n blkId args sl
+private theorem sRunSlotsFast_sound {n : Nat} {blkId tgt : BlockId} {args a' : List SVal} {sl : SSlots} {t' : NatTrie S64Val} (h : sRunSlotsFast n blkId args sl = some (tgt, a', t')) :
+    ∃ sl', sRunN n blkId args sl = some (.jump tgt a' sl') ∧ STrieEquiv t' sl' := by simp only [sRunSlotsFast, sRunSlotsFastBt, Option.bind_eq_some_iff] at h; rcases h with ⟨_, ht, hs⟩; exact sRunNFast_sound (sTrieEquiv_ofSlots? ht) hs
 
 /-! #### Section 3.4b: Soundness of `sStepBlock` / `sRunN` -/
 
@@ -2010,7 +4194,7 @@ private theorem sValToConcrete?_sound {sBases : Nat → BitVec 64} {stFn : Nat �
   | w64 e =>
     cases e with
     | const x => simp only [sValToConcrete?, Option.some.injEq] at hc; subst hc; simpa [SValMatch, evalS64] using hm
-    | lane _ _ => simp [sValToConcrete?] at hc
+    | lane _ _ | laneAdd1 _ _ => simp [sValToConcrete?] at hc
   | v128 hi lo =>
     cases hi with
     | s64 eh =>
@@ -2023,9 +4207,9 @@ private theorem sValToConcrete?_sound {sBases : Nat → BitVec 64} {stFn : Nat �
             simp only [sValToConcrete?, Option.some.injEq] at hc; subst hc
             rcases hm with ⟨xh', xl', hv, hhi, hlo⟩
             simp only [S64ValMatch, evalS64] at hhi hlo; subst hhi; subst hlo; exact hv
-          | lane _ _ => simp [sValToConcrete?] at hc
+          | lane _ _ | laneAdd1 _ _ => simp [sValToConcrete?] at hc
         | _ => simp [sValToConcrete?] at hc
-      | lane _ _ => simp [sValToConcrete?] at hc
+      | lane _ _ | laneAdd1 _ _ => simp [sValToConcrete?] at hc
     | _ => simp [sValToConcrete?] at hc
   | _ => simp [sValToConcrete?] at hc
 
@@ -2136,18 +4320,22 @@ private theorem sEvalPure_sound {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec
         simp only [sEvalPure]; split
         · rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h1 h2'; subst h1 h2'
           split; swap; trivial
-          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch]; congr 1; rw [← bv64_add_ofNat_add]; congr 1; apply BitVec.eq_of_toNat_eq; simp
+          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, Nat.add_eq]; congr 1; rw [← bv64_add_ofNat_add]; congr 1; apply BitVec.eq_of_toNat_eq; simp
         · rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h1 h2'; subst h1 h2'
           split; swap; trivial
-          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch]; congr 1; rw [BitVec.add_comm, ← bv64_add_ofNat_add]; congr 1; apply BitVec.eq_of_toNat_eq; simp
+          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, Nat.add_eq]; congr 1; rw [BitVec.add_comm, ← bv64_add_ofNat_add]; congr 1; apply BitVec.eq_of_toNat_eq; simp
         · rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch] at h1 h2'; subst h1 h2'
           split; swap; trivial
-          rename_i heq; simp only [Bool.and_eq_true, beq_iff_eq] at heq; rcases heq with ⟨rfl, rfl⟩
+          rename_i heq; simp only [Bool.and_eq_true, Nat.beq_eq] at heq; rcases heq with ⟨rfl, rfl⟩
           rw [hBin]; exact congrArg (Val.int .w64) (bv64_page_reassemble_s _)
         · rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch] at h1 h2'; subst h1 h2'
           split; swap; trivial
-          rename_i heq; simp only [Bool.and_eq_true, beq_iff_eq] at heq; rcases heq with ⟨rfl, rfl⟩
+          rename_i heq; simp only [Bool.and_eq_true, Nat.beq_eq] at heq; rcases heq with ⟨rfl, rfl⟩
           rw [hBin]; exact congrArg (Val.int .w64) (by rw [ProofLib.V4.evalBinOp, BitVec.add_comm]; exact bv64_page_reassemble_s _)
+        · rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h1 h2'; subst h1 h2'
+          split; swap; exact hfb
+          rename_i hk1; rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, evalS64]
+          congr 2; exact BitVec.eq_of_toNat_eq (by simpa using Nat.beq_eq.mp hk1)
         · exact hfb
       | and =>
         simp only [sEvalPure]; split
@@ -2163,24 +4351,24 @@ private theorem sEvalPure_sound {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec
         · rename_i x _; rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h2'; subst h2'
           cases x with | ptr _ _ | w64 _ => simp only [SValMatch] at h1 ⊢; subst h1; rw [hBin]; simp [ProofLib.V4.evalBinOp] | _ => exact hfb
         · split; swap; exact hfb
-          rename_i hcond; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+          rename_i hcond; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hcond
           rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h1 h2'; subst h1 h2'
-          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, bv64_align16_or hCtx.ab0_align hcond.1 hcond.2]
+          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, Nat.add_eq, bv64_align16_or hCtx.ab0_align hcond.1 hcond.2]
         · split; swap; exact hfb
-          rename_i hcond; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+          rename_i hcond; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hcond
           rcases hm with _ | ⟨h1, _ | ⟨h2', _ | _⟩⟩; simp only [SValMatch, evalS64] at h1 h2'; subst h1 h2'
-          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, BitVec.or_comm, bv64_align16_or hCtx.ab0_align hcond.1 hcond.2]
+          rw [hBin]; simp only [ProofLib.V4.evalBinOp, SValMatch, Nat.add_eq, BitVec.or_comm, bv64_align16_or hCtx.ab0_align hcond.1 hcond.2]
         · exact hfb
       | _ => simp only [sEvalPure]; exact hfb
   | insertLane128 loBit width =>
     simp only [sEvalPure]
     split
-    · rename_i h1; simp only [Bool.and_eq_true, beq_iff_eq] at h1; rcases h1 with ⟨rfl, rfl⟩
+    · rename_i h1; simp only [Bool.and_eq_true, Nat.beq_eq] at h1; rcases h1 with ⟨rfl, rfl⟩
       split; swap; exact hfb
       rcases hm with _ | ⟨⟨ah, al, rfl, _, hal⟩, _ | ⟨⟨bh, bl, rfl, _, hbl⟩, _ | _⟩⟩
       exact ⟨bl, al, by simp [evalCorePureOp, ProofLib.V4.argAt, bv128_insertLane64_hi], hbl, hal⟩
     · split
-      · rename_i _ h2; simp only [Bool.and_eq_true, beq_iff_eq] at h2; rcases h2 with ⟨rfl, rfl⟩
+      · rename_i _ h2; simp only [Bool.and_eq_true, Nat.beq_eq] at h2; rcases h2 with ⟨rfl, rfl⟩
         split; swap; exact hfb
         rcases hm with _ | ⟨⟨ah, al, rfl, hah, _⟩, _ | ⟨⟨bh, bl, rfl, _, hbl⟩, _ | _⟩⟩
         exact ⟨ah, bl, by simp [evalCorePureOp, ProofLib.V4.argAt, bv128_insertLane64_lo], hah, hbl⟩
@@ -2197,10 +4385,11 @@ private theorem sEvalRawFallback_sound (cfg : Arm64CallCfg)
   cases hc : sValToConcreteList? sins with | none => rw [hc] at he; cases he | some cIns =>
   rw [hc] at he; dsimp only at he; have hins := sValToConcreteList?_sound hm hc; subst hins
   split at he; swap; cases he
-  rename_i hcond; simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hcond
+  rename_i hcond; simp only [Bool.and_eq_true, Nat.ble_eq, Bool.not_eq_true'] at hcond
+  have hne118 : id ≠ 0x118 := fun heq => by rw [heq] at hcond; cases hcond.2
   cases hsim : ProofLib.Arm64.V4.arm64RawSimdEval id ins with | none => rw [hsim] at he; cases he | some outs =>
   rw [hsim] at he; rcases outs with _ | ⟨v, _ | _⟩ <;> cases he
-  exact ⟨v, (ProofLib.Arm64.V4.arm64RawRel_simd_iff_eval cfg hcond.1 hcond.2 ins [v]).mpr hsim,
+  exact ⟨v, (ProofLib.Arm64.V4.arm64RawRel_simd_iff_eval cfg hcond.1 hne118 ins [v]).mpr hsim,
     fun outs ho => ProofLib.Arm64.V4.arm64RawRel_simd_eq_of_eval cfg hcond.1 ho hsim, valToSVal_sound v⟩
 
 private theorem sEvalRaw_sound (cfg : Arm64CallCfg)
@@ -2221,7 +4410,9 @@ private theorem sEvalRaw_sound (cfg : Arm64CallCfg)
   · simp only [Option.some.injEq] at he; subst he; rcases hm with _ | ⟨h1, _ | _⟩; simp only [SValMatch] at h1; subst h1; exact hDet _ (by decide) (by decide) (simd_eval_0x137 _) ⟨_, _, rfl, rfl, rfl⟩
   · simp only [Option.some.injEq] at he; subst he; rcases hm with _ | ⟨h1, _ | _⟩; simp only [SValMatch] at h1; subst h1; exact hDet _ (by decide) (by decide) (simd_eval_0x137 _) ⟨_, _, rfl, rfl, rfl⟩
   · rename_i aHi aLo _ _; split at he; swap; cases he
-    rename_i hcond; rcases hcond with ⟨rfl, rfl⟩; simp only [Option.some.injEq] at he; subst he
+    rename_i hcond; simp only [Bool.and_eq_true] at hcond
+    have hhiEq := s64ValBeq_sound hcond.1; have hloEq := s64ValBeq_sound hcond.2; subst hhiEq hloEq
+    simp only [Option.some.injEq] at he; subst he
     rcases hm with _ | ⟨⟨ah, al, rfl, hah, hal⟩, _ | ⟨⟨bh, bl, rfl, hbh, hbl⟩, _ | _⟩⟩
     have hOr : ∀ (sv : S64Val) (x y : BitVec 64), S64ValMatch sBases stFn 0#64 sv x → S64ValMatch sBases stFn 0#64 sv y → S64ValMatch sBases stFn 0#64 sv (x ||| y) := fun sv x y hx hy => by
       cases sv with | any => trivial | ptr _ _ | s64 _ => simp only [S64ValMatch] at hx hy ⊢; rw [hx, hy, BitVec.or_self]
@@ -2289,7 +4480,7 @@ private theorem wpOps_sLoadOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     cases sAddr <;> simp only [sLoadOp] at hStep; all_goals try cases hStep
     rename_i b off; cases b with | succ _ => cases hStep | zero =>
     simp only [] at hStep; split at hStep; swap; cases hStep
-    rename_i hbnd; simp only [Option.some.injEq] at hStep; subst hStep
+    rename_i hbnd; simp only [Nat.ble_eq, Nat.add_eq] at hbnd; simp only [Option.some.injEq] at hStep; subst hStep
     exact hStkLoad .w64 off hbnd hA (by rw [decodeLE_w64_slice]; exact s64ValToSVal_sound (hSlotM off))
   | w128 =>
     cases sAddr <;> simp only [sLoadOp] at hStep; all_goals try cases hStep
@@ -2297,7 +4488,7 @@ private theorem wpOps_sLoadOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     match b with
     | 0 =>
       simp only [] at hStep; split at hStep; swap; cases hStep
-      rename_i hbnd; simp only [Option.some.injEq] at hStep; subst hStep
+      rename_i hbnd; simp only [Nat.ble_eq, Nat.add_eq] at hbnd; simp only [Option.some.injEq] at hStep; subst hStep
       exact hStkLoad .w128 off hbnd hA (by rw [decodeLE_w128_slice stkBs off (by omega)]; exact ⟨_, _, rfl, hSlotM (off + 8), hSlotM off⟩)
     | 1 =>
       have hdkStep : ∀ (off0 k0 k1 : Nat), off = off0 → off0 + 16 ≤ 2400 →
@@ -2382,7 +4573,7 @@ private theorem wpOps_sStoreOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     cases sAddr <;> simp only [sStoreOp] at hStep; all_goals try cases hStep
     rename_i b off; cases b with | succ _ => cases hStep | zero =>
     simp only [] at hStep; split at hStep; swap; cases hStep
-    rename_i hbnd; simp only [Option.some.injEq] at hStep; subst hStep
+    rename_i hbnd; simp only [Nat.ble_eq, Nat.add_eq] at hbnd; simp only [Option.some.injEq] at hStep; subst hStep
     have hEncEq : Val.encodeLE .w64 (envGet env valVar) = Val.encodeLE .w64 (.int .w64 ((envGet env valVar).asInt .w64)) := by
       cases envGet env valVar with | int w' _ => cases w' <;> rfl | _ => rfl
     exact hStkStore .w64 off _ hbnd hA hEncEq (encodeLE_w64_length _)
@@ -2391,7 +4582,7 @@ private theorem wpOps_sStoreOp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     cases sAddr <;> simp only [sStoreOp] at hStep; all_goals try cases hStep
     rename_i b off; cases b with | succ _ => cases hStep | zero =>
     simp only [] at hStep; split at hStep; swap; cases hStep
-    rename_i hbnd
+    rename_i hbnd; simp only [Nat.ble_eq, Nat.add_eq] at hbnd
     have hStore128 : ∀ (hi lo : S64Val) (xh xl : BitVec 64),
         Val.encodeLE .w128 (envGet env valVar) = Val.encodeLE .w128 (.v128 (xh ++ xl)) →
         S64ValMatch sBases stFn 0#64 hi xh → S64ValMatch sBases stFn 0#64 lo xl →
@@ -2453,9 +4644,9 @@ private theorem wpOps_sStepOp_call {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     cases hs : senv.getD srcV .any <;> rw [hs] at hS <;> simp only [hs] at hStep <;> try cases hStep
     rename_i bs sOff; cases bs; swap; cases hStep
     cases hl : senv.getD lenV .any <;> rw [hl] at hL <;> simp only [hl] at hStep <;> try cases hStep
-    rename_i le; cases le; swap; cases hStep
-    rename_i l; simp only [] at hStep; split at hStep; swap; cases hStep
-    rename_i hcond; simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hcond; rcases hcond with ⟨⟨hdBnd, hsBnd⟩, hdisj⟩
+    rename_i le; cases le with | const l => _ | _ => cases hStep
+    simp only [] at hStep; split at hStep; swap; cases hStep
+    rename_i hcond; simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.add_eq] at hcond; rcases hcond with ⟨⟨hdBnd, hsBnd⟩, hdisj⟩
     simp only [Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩; simp only [SValMatch, evalS64] at hD hS hL
     let n := l.toNat; let dstOld := (stkBs.drop dOff).take n; let srcCur := (stkBs.drop sOff).take n
     obtain ⟨R, hSp, hReas⟩ := ptsTo_split_two_disjoint (base := sBases 0) (dq := .full) (bs := stkBs) (o1 := dOff) (l1 := n) (o2 := sOff) (l2 := n) (by omega) (by omega) hdisj (by have := hCtx.stk_nw; omega)
@@ -2486,9 +4677,9 @@ private theorem wpOps_sStepOp_call {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     cases hb : senv.getD byteV .any <;> rw [hb] at hB <;> simp only [hb] at hStep <;> try cases hStep
     rename_i be
     cases hl : senv.getD lenV .any <;> rw [hl] at hL <;> simp only [hl] at hStep <;> try cases hStep
-    rename_i le; cases le; swap; cases hStep
-    rename_i l; simp only [] at hStep; split at hStep; swap; cases hStep
-    rename_i hdBnd; simp only [Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩; simp only [SValMatch, evalS64] at hD hB hL
+    rename_i le; cases le with | const l => _ | _ => cases hStep
+    simp only [] at hStep; split at hStep; swap; cases hStep
+    rename_i hdBnd; simp only [Nat.ble_eq, Nat.add_eq] at hdBnd; simp only [Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩; simp only [SValMatch, evalS64] at hD hB hL
     let n := l.toNat; let bv := evalS64 stFn 0#64 be; let dstOld := (stkBs.drop dOff).take n; let fillBs := List.replicate n (bv.truncate 8)
     have hsp := ptsTo_split3 (base := sBases 0) (dq := .full) (bs := stkBs) (off := dOff) (len := n) (by omega) (by have := hCtx.stk_nw; omega)
     have hArgsEq : envGetList env [dstV, byteV, lenV] = [.int .w64 (sBases 0 + BitVec.ofNat 64 dOff), .int .w64 bv, .int .w64 l] := by
@@ -2629,12 +4820,12 @@ private theorem sSlotsMatch_of_sub {sBases : Nat → BitVec 64} {stFn : Nat → 
       intro hs hne; simp only [sSlotsSub, List.all_cons, Bool.and_eq_true] at hs
       simp only [sSlotsGet] at hne ⊢
       split at hne
-      · rename_i heq; subst heq; simp only [↓reduceIte]
+      · rename_i heq; simp only [heq, ↓reduceIte]; have hpo := Nat.beq_eq.mp heq; subst hpo
         have hp1 := hs.1
         cases hv : p.2 with
         | any => exact absurd hv hne
         | ptr _ _ | s64 _ => rw [hv] at hp1; exact of_decide_eq_true hp1
-      · rename_i hne'; simp only [hne', ↓reduceIte]; exact ih hs.2 hne
+      · rename_i hne'; simp only [hne']; exact ih hs.2 hne
   have heq := hmem slSmall hsub hoff
   rw [← heq]; exact hm.2 off (by rw [heq]; exact hoff)
 
@@ -2769,25 +4960,26 @@ private def s64ValCompat (stEq : Nat → Nat → Bool) (initRow? : Option (Nat �
     (actual target : S64Val) : Bool :=
   match target with
   | .any => true
-  | .ptr b o => decide (actual = .ptr b o)
-  | .s64 (.const c) => decide (actual = .s64 (.const c))
+  | .ptr b o => s64ValBeq actual (.ptr b o)
+  | .s64 (.const c) => s64ValBeq actual (.s64 (.const c))
+  | .s64 (.laneAdd1 _ _) => false
   | .s64 (.lane st ln) =>
     match actual with
     | .s64 (.lane st' ln') =>
-      if ln' == ln && stEq st' st then true
+      if Nat.beq ln' ln && stEq st' st then true
       else match initRow? with
       | some (_, only3) =>
-        (if only3 then st == 3 else (st == 1 || st == 2)) && st' == 0 && ln' == ln && decide (ln < 4)
+        (if only3 then Nat.beq st 3 else (Nat.beq st 1 || Nat.beq st 2)) && Nat.beq st' 0 && Nat.beq ln' ln && Nat.blt ln 4
       | none => false
     | .s64 (.const c) =>
       match initRow? with
       | some (r, only3) =>
-        if (if only3 then st == 3 else (st == 1 || st == 2)) then
-          let col := st - 1
-          if ln == 4 then c == (0x1f0000#64 ||| (BitVec.ofNat 64 col <<< 8) ||| BitVec.ofNat 64 r)
-          else if ln == 20 then c == 0x8000000000000000#64
-          else decide (5 ≤ ln ∧ ln < 25) && c == 0#64
-        else st == 14 && ln == 0 && c == BitVec.ofNat 64 r
+        if (if only3 then Nat.beq st 3 else (Nat.beq st 1 || Nat.beq st 2)) then
+          let col := Nat.sub st 1
+          if Nat.beq ln 4 then Nat.beq c.toNat (0x1f0000#64 ||| (BitVec.ofNat 64 col <<< 8) ||| BitVec.ofNat 64 r).toNat
+          else if Nat.beq ln 20 then Nat.beq c.toNat (0x8000000000000000#64).toNat
+          else Nat.ble 5 ln && Nat.blt ln 25 && Nat.beq c.toNat 0
+        else Nat.beq st 14 && Nat.beq ln 0 && Nat.beq c.toNat (BitVec.ofNat 64 r).toNat
       | none => false
     | _ => false
 
@@ -2796,14 +4988,17 @@ private def sValCompat (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × 
   | .any => true
   | .v128 th tl => match actual with | .v128 ah al => s64ValCompat stEq initRow? ah th && s64ValCompat stEq initRow? al tl | _ => false
   | .w64 te => match actual with | .w64 ae => s64ValCompat stEq initRow? (.s64 ae) (.s64 te) | _ => false
-  | .val cv => decide (actual = .val cv) | .ptr b o => decide (actual = .ptr b o)
-  | .ptrPage b o => decide (actual = .ptrPage b o) | .ptrPageOff b o => decide (actual = .ptrPageOff b o)
+  | .val cv => sValBeq actual (.val cv) | .ptr b o => sValBeq actual (.ptr b o)
+  | .ptrPage b o => sValBeq actual (.ptrPage b o) | .ptrPageOff b o => sValBeq actual (.ptrPageOff b o)
 
 private def sEnvCompat (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (actual target : List SVal) : Bool :=
-  actual.length == target.length && (actual.zip target).all fun p => sValCompat stEq initRow? p.1 p.2
+  Nat.beq actual.length target.length && (actual.zip target).all fun p => sValCompat stEq initRow? p.1 p.2
+
+private def sSlotsCompatWith (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (get : Nat → S64Val) (slTarget : SSlots) : Bool :=
+  slTarget.all fun p => s64ValCompat stEq initRow? (get p.1) p.2
 
 private def sSlotsCompat (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (slActual slTarget : SSlots) : Bool :=
-  slTarget.all fun p => s64ValCompat stEq initRow? (sSlotsGet slActual p.1) p.2
+  sSlotsCompatWith stEq initRow? (sSlotsGet slActual) slTarget
 
 private def InitRowOk (dkBs : List (BitVec 8)) (stFn1 stFn2 : Nat → KeccakState) (initRow? : Option (Nat × Bool)) : Prop :=
   ∀ r only3, initRow? = some (r, only3) → r < 256 ∧
@@ -2823,42 +5018,46 @@ private theorem s64ValMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 
     (hStEq : ∀ a b, stEq a b = true → stFn1 a = stFn2 b) (hInit : InitRowOk dkBs stFn1 stFn2 initRow?)
     {actual target : S64Val} {x : BitVec 64} (hc : s64ValCompat stEq initRow? actual target = true)
     (hm : S64ValMatch sBases stFn1 rcVal actual x) : S64ValMatch sBases stFn2 rcVal target x := by
-  have hColOf : ∀ {st : Nat} {only3 : Bool}, (if only3 then st == 3 else (st == 1 || st == 2)) = true →
+  have hColOf : ∀ {st : Nat} {only3 : Bool}, (if only3 then Nat.beq st 3 else (Nat.beq st 1 || Nat.beq st 2)) = true →
       st - 1 < 3 ∧ st - 1 + 1 = st ∧ (only3 = false ∧ st - 1 < 2 ∨ only3 = true ∧ st - 1 = 2) := fun {st only3} hst => by
-    cases only3 <;> simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at hst
+    cases only3 <;> simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, Nat.beq_eq] at hst
     · exact ⟨by omega, by omega, Or.inl ⟨rfl, by omega⟩⟩
     · exact ⟨by omega, by omega, Or.inr ⟨rfl, by omega⟩⟩
   cases target with
   | any => trivial
-  | ptr b o => simp only [s64ValCompat, decide_eq_true_eq] at hc; subst hc; exact hm
+  | ptr b o => simp only [s64ValCompat] at hc; rw [s64ValBeq_sound hc] at hm; exact hm
   | s64 te => cases te with
-    | const c => simp only [s64ValCompat, decide_eq_true_eq] at hc; subst hc; exact hm
+    | const c => simp only [s64ValCompat] at hc; rw [s64ValBeq_sound hc] at hm; exact hm
+    | laneAdd1 _ _ => cases hc
     | lane st ln =>
       simp only [s64ValCompat] at hc; cases actual with | any | ptr _ _ => simp at hc | s64 ae => cases ae with
+      | laneAdd1 _ _ => cases hc
       | lane st' ln' =>
         dsimp only at hc; split at hc
-        · rename_i h1; simp only [Bool.and_eq_true, beq_iff_eq] at h1; rcases h1 with ⟨rfl, hse⟩
+        · rename_i h1; simp only [Bool.and_eq_true, Nat.beq_eq] at h1; rcases h1 with ⟨rfl, hse⟩
           simp only [S64ValMatch, evalS64] at hm ⊢; rw [← hStEq st' st hse]; exact hm
         · cases hInitR : initRow? with | none => rw [hInitR] at hc; cases hc | some p =>
-          rcases p with ⟨r, only3⟩; rw [hInitR] at hc; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+          rcases p with ⟨r, only3⟩; rw [hInitR] at hc; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc
           rcases hc with ⟨⟨⟨hst, rfl⟩, rfl⟩, hln4⟩; obtain ⟨_, hRho, hInitSt, _⟩ := hInit r only3 hInitR
           have hcol := hColOf hst; simp only [S64ValMatch, evalS64] at hm ⊢
           rw [← hcol.2.1, hInitSt (st - 1) hcol.1 hcol.2.2, shake128InitSt_getD _ _ _ ln' (by omega)]; simp only [hln4, ↓reduceIte]; rw [← hRho ln' hln4]; exact hm
       | const c =>
         dsimp only at hc; cases hInitR : initRow? with | none => rw [hInitR] at hc; cases hc | some p =>
         rcases p with ⟨r, only3⟩; rw [hInitR] at hc; dsimp only at hc; obtain ⟨hr256, _, hInitSt, hR14⟩ := hInit r only3 hInitR
-        by_cases hst : (if only3 then st == 3 else (st == 1 || st == 2)) = true
+        by_cases hst : (if only3 then Nat.beq st 3 else (Nat.beq st 1 || Nat.beq st 2)) = true
         · simp only [hst, ↓reduceIte] at hc; have hcol := hColOf hst
           have hzeroExt : ∀ n < 256, (BitVec.ofNat 8 n).zeroExtend 64 = BitVec.ofNat 64 n := fun n hn => by apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hn]
           simp only [S64ValMatch, evalS64] at hm ⊢; rw [hm, ← hcol.2.1, hInitSt (st - 1) hcol.1 hcol.2.2]
           split at hc
-          · rename_i h4; simp only [beq_iff_eq] at hc h4; subst h4; rw [hc, shake128InitSt_getD _ _ _ 4 (by omega), hzeroExt (st - 1) (by omega), hzeroExt r hr256]; simp
+          · rename_i h4; simp only [Nat.beq_eq] at hc h4; subst h4; rw [BitVec.eq_of_toNat_eq hc, shake128InitSt_getD _ _ _ 4 (by omega), hzeroExt (st - 1) (by omega), hzeroExt r hr256]; simp
           · split at hc
-            · rename_i h20; simp only [beq_iff_eq] at hc h20; subst h20; rw [hc, shake128InitSt_getD _ _ _ 20 (by omega)]; simp
-            · rename_i hne4 hne20; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc hne4 hne20
-              rcases hc with ⟨⟨hge5, hlt25⟩, rfl⟩; rw [shake128InitSt_getD _ _ _ ln hlt25]; simp [show ¬ (ln < 4) by omega, hne4, hne20]
-        · simp only [Bool.not_eq_true] at hst; rw [hst] at hc; simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hc
-          rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩; simp only [S64ValMatch, evalS64] at hm ⊢; rw [hm, hR14]
+            · rename_i h20; simp only [Nat.beq_eq] at hc h20; subst h20; rw [BitVec.eq_of_toNat_eq hc, shake128InitSt_getD _ _ _ 20 (by omega)]; simp
+            · rename_i hne4 hne20; simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq, Nat.beq_eq] at hc
+              have hne4' : ln ≠ 4 := fun h => hne4 (Nat.beq_eq.mpr h)
+              have hne20' : ln ≠ 20 := fun h => hne20 (Nat.beq_eq.mpr h)
+              rcases hc with ⟨⟨hge5, hlt25⟩, hc0⟩; rw [BitVec.eq_of_toNat_eq (by simpa using hc0 : c.toNat = (0#64).toNat), shake128InitSt_getD _ _ _ ln hlt25]; simp [show ¬ (ln < 4) by omega, hne4', hne20']
+        · simp only [Bool.not_eq_true] at hst; rw [hst] at hc; simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Nat.beq_eq] at hc
+          rcases hc with ⟨⟨rfl, rfl⟩, hcEq⟩; simp only [S64ValMatch, evalS64] at hm ⊢; rw [hm, BitVec.eq_of_toNat_eq hcEq, hR14]
 
 private theorem sValMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 : Nat → KeccakState} {round : Nat}
     {stEq : Nat → Nat → Bool} {initRow? : Option (Nat × Bool)} {dkBs : List (BitVec 8)}
@@ -2867,7 +5066,7 @@ private theorem sValMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 : 
     (hm : SValMatch sBases stFn1 round actual v) : SValMatch sBases stFn2 round target v := by
   cases target with
   | any => trivial
-  | val _ | ptr _ _ | ptrPage _ _ | ptrPageOff _ _ => simp only [sValCompat, decide_eq_true_eq] at hc; subst hc; exact hm
+  | val _ | ptr _ _ | ptrPage _ _ | ptrPageOff _ _ => simp only [sValCompat] at hc; rw [sValBeq_sound hc] at hm; exact hm
   | w64 te => cases actual with
     | w64 ae => simp only [sValCompat] at hc; simp only [SValMatch] at hm ⊢; rw [hm]; exact congrArg (Val.int .w64) (s64ValMatch_of_compat hStEq hInit hc (show S64ValMatch sBases stFn1 0#64 (.s64 ae) _ from rfl))
     | _ => simp [sValCompat] at hc
@@ -2883,8 +5082,8 @@ private theorem sEnvMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 : 
   induction hm generalizing target with
   | nil => cases target with | nil => exact .nil | cons _ _ => simp [sEnvCompat] at hc
   | cons h1 _ ih => cases target with | nil => simp [sEnvCompat] at hc | cons th tt =>
-    simp only [sEnvCompat, List.length_cons, Nat.add_right_cancel_iff, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, beq_iff_eq] at hc
-    exact .cons (sValMatch_of_compat hStEq hInit hc.2.1 h1) (ih (by simp only [sEnvCompat, hc.1, beq_self_eq_true, hc.2.2, Bool.and_self]))
+    simp only [sEnvCompat, List.length_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, Nat.beq_eq, Nat.add_right_cancel_iff] at hc
+    exact .cons (sValMatch_of_compat hStEq hInit hc.2.1 h1) (ih (by simp only [sEnvCompat, hc.1, Nat.beq_refl, hc.2.2, Bool.and_self]))
 
 private theorem sSlotsMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 : Nat → KeccakState} {round : Nat}
     {stEq : Nat → Nat → Bool} {initRow? : Option (Nat × Bool)} {dkBs : List (BitVec 8)}
@@ -2895,13 +5094,13 @@ private theorem sSlotsMatch_of_compat {sBases : Nat → BitVec 64} {stFn1 stFn2 
   have hmem : ∀ l : SSlots, sSlotsCompat stEq initRow? slActual l = true → sSlotsGet l off ≠ .any →
       s64ValCompat stEq initRow? (sSlotsGet slActual off) (sSlotsGet l off) = true := by
     intro l; induction l with | nil => intro _ hne; exact absurd rfl hne | cons p rest ih =>
-      intro hs hne; simp only [sSlotsCompat, List.all_cons, Bool.and_eq_true] at hs; simp only [sSlotsGet] at hne ⊢
-      split at hne; · rename_i heq; subst heq; simp only [↓reduceIte]; exact hs.1
-      · rename_i hne'; simp only [hne', ↓reduceIte]; exact ih hs.2 hne
+      intro hs hne; simp only [sSlotsCompat, sSlotsCompatWith, List.all_cons, Bool.and_eq_true] at hs; simp only [sSlotsGet] at hne ⊢
+      split at hne; · rename_i heq; simp only [heq, ↓reduceIte]; have hpo := Nat.beq_eq.mp heq; subst hpo; exact hs.1
+      · rename_i hne'; simp only [hne']; exact ih hs.2 hne
   have hco := hmem slTarget hc hoff
   have hactNe : sSlotsGet slActual off ≠ .any := by
     intro heq; rw [heq] at hco; cases hget : sSlotsGet slTarget off with
-    | any => exact hoff hget | ptr _ _ => rw [hget] at hco; simp [s64ValCompat] at hco | s64 e => rw [hget] at hco; cases e <;> simp [s64ValCompat] at hco
+    | any => exact hoff hget | ptr _ _ => rw [hget] at hco; simp [s64ValCompat, s64ValBeq] at hco | s64 e => rw [hget] at hco; cases e <;> simp [s64ValCompat, s64ValBeq] at hco
   exact s64ValMatch_of_compat hStEq hInit hco (hm.2 off hactNe)
 
 private theorem sEnvMatch_replaceAt {sBases : Nat → BitVec 64} {stFn : Nat → KeccakState} {round : Nat}
@@ -2914,34 +5113,16 @@ private theorem sEnvMatch_replaceAt {sBases : Nat → BitVec 64} {stFn : Nat →
     | zero => simp only [List.getD_cons_zero] at hOld; subst hOld; exact .cons (hEq _ h1) ‹_›
     | succ idx' => simp only [List.getD_cons_succ] at hOld; exact .cons h1 (ih idx' hOld)
 
-private def s64Beq : S64 → S64 → Bool | .const a, .const b => a == b | .lane s1 k1, .lane s2 k2 => s1 == s2 && k1 == k2 | _, _ => false
-private theorem s64Beq_sound {a b : S64} (h : s64Beq a b = true) : a = b := by cases a <;> cases b <;> simp [s64Beq] at h ⊢ <;> exact h
-
-private def s64ValBeq : S64Val → S64Val → Bool | .any, .any => true | .ptr b1 o1, .ptr b2 o2 => b1 == b2 && o1 == o2 | .s64 a, .s64 b => s64Beq a b | _, _ => false
-private theorem s64ValBeq_sound {a b : S64Val} (h : s64ValBeq a b = true) : a = b := by cases a <;> cases b <;> simp [s64ValBeq] at h ⊢; exact h; exact s64Beq_sound h
-
-private def sValBeq : SVal → SVal → Bool
-  | .any, .any => true | .val a, .val b => valEq a b | .ptr b1 o1, .ptr b2 o2 => b1 == b2 && o1 == o2
-  | .ptrPage b1 o1, .ptrPage b2 o2 => b1 == b2 && o1 == o2 | .ptrPageOff b1 o1, .ptrPageOff b2 o2 => b1 == b2 && o1 == o2
-  | .w64 a, .w64 b => s64Beq a b | .v128 h1 l1, .v128 h2 l2 => s64ValBeq h1 h2 && s64ValBeq l1 l2 | _, _ => false
-private theorem sValBeq_sound {a b : SVal} (h : sValBeq a b = true) : a = b := by
-  cases a <;> cases b <;> simp [sValBeq] at h ⊢
-  · exact valEq_sound h
-  · exact h
-  · exact h
-  · exact h
-  · exact s64Beq_sound h
-  · exact ⟨s64ValBeq_sound h.1, s64ValBeq_sound h.2⟩
-
-private def sSlotsSubFast (slBig slSmall : SSlots) : Bool :=
-  slSmall.all fun p => match p.2 with | .any => true | v => s64ValBeq (sSlotsGet slBig p.1) v
+private def sSlotsSubWith (get : Nat → S64Val) (slSmall : SSlots) : Bool :=
+  slSmall.all fun p => match p.2 with | .any => true | v => s64ValBeq (get p.1) v
+private def sSlotsSubFast (slBig slSmall : SSlots) : Bool := sSlotsSubWith (sSlotsGet slBig) slSmall
 private theorem sSlotsSubFast_sound {slBig slSmall : SSlots} (h : sSlotsSubFast slBig slSmall = true) : sSlotsSub slBig slSmall = true := by
-  simp only [sSlotsSubFast, sSlotsSub, List.all_eq_true] at h ⊢; intro p hp; have hp' := h p hp
+  simp only [sSlotsSubFast, sSlotsSubWith, sSlotsSub, List.all_eq_true] at h ⊢; intro p hp; have hp' := h p hp
   cases hv : p.2 with | any => rfl | ptr _ _ | s64 _ => rw [hv] at hp'; exact decide_eq_true (s64ValBeq_sound hp')
 
 /-! #### Shared `MlKemV5RejKeccak.checkKeccak24Flat` Bridge for Loops `K1..K8` -/
 
-private def s64Inactive (s0 s1 : Nat) : S64 → Bool | .const _ => true | .lane st _ => st != s0 && st != s1
+private def s64Inactive (s0 s1 : Nat) : S64 → Bool | .const _ => true | .lane st _ | .laneAdd1 st _ => !Nat.beq st s0 && !Nat.beq st s1
 private def s64ValInactive (s0 s1 : Nat) : S64Val → Bool | .any | .ptr _ _ => true | .s64 e => s64Inactive s0 s1 e
 private def sValInactive (s0 s1 : Nat) : SVal → Bool | .w64 e => s64Inactive s0 s1 e | .v128 h l => s64ValInactive s0 s1 h && s64ValInactive s0 s1 l | _ => true
 
@@ -2950,27 +5131,30 @@ private def findSValIdx (aIn : List SVal) (sv : SVal) : Nat :=
   go 0 aIn
 
 private def sValToKParam (s0 s1 rcIdx idx : Nat) : SVal → KeccakNeonPermute.KParamDesc
-  | .v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo)) => if stLo == s0 && stHi == s1 && kLo == kHi && decide (kLo < 25) then .lane kLo else .pass idx
+  | .v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo)) => if Nat.beq stLo s0 && Nat.beq stHi s1 && Nat.beq kLo kHi && Nat.blt kLo 25 then .lane kLo else .pass idx
   | .ptr 2 0 => .rcBase | .ptr 0 off => .abOff (BitVec.ofNat 64 off)
-  | sv => if idx == rcIdx && sValBeq sv (.w64 (.const 0#64)) then .rcOff else .pass idx
+  | sv => if Nat.beq idx rcIdx && sValBeq sv (.w64 (.const 0#64)) then .rcOff else .pass idx
 
 private def mapKParams (s0 s1 rcIdx : Nat) : Nat → List SVal → List KeccakNeonPermute.KParamDesc
   | _, [] => [] | idx, sv :: rest => sValToKParam s0 s1 rcIdx idx sv :: mapKParams s0 s1 rcIdx (idx + 1) rest
 
 private def sValToKExit (s0 s1 : Nat) (aIn : List SVal) : SVal → KeccakNeonPermute.KExitDesc
   | .v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo)) =>
-    if stLo == s0 && stHi == s1 && kLo == kHi && decide (kLo < 25) then .lane kLo else .pass (findSValIdx aIn (.v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo))))
+    if Nat.beq stLo s0 && Nat.beq stHi s1 && Nat.beq kLo kHi && Nat.blt kLo 25 then .lane kLo else .pass (findSValIdx aIn (.v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo))))
   | .ptr 2 0 => .rcBase | .ptr 0 off => .abOff (BitVec.ofNat 64 off) | sv => .pass (findSValIdx aIn sv)
 
-private def collectActiveSpills (s0 s1 : Nat) (sl : SSlots) : List (Nat × Nat) :=
+private def collectActiveSpillsWith (s0 s1 : Nat) (get : Nat → S64Val) (sl : SSlots) : List (Nat × Nat) :=
   (sl.filterMap fun (off, sv) =>
-    if off % 16 == 0 then match sv with
-      | .s64 (.lane stLo k) => if stLo == s0 && decide (k < 25) then match sSlotsGet sl (off + 8) with
-          | .s64 (.lane stHi k') => if stHi == s1 && k' == k then some (off, k) else none | _ => none else none
+    if Nat.beq (Nat.land off 15) 0 then match sv with
+      | .s64 (.lane stLo k) => if Nat.beq stLo s0 && Nat.blt k 25 then match get (Nat.add off 8) with
+          | .s64 (.lane stHi k') => if Nat.beq stHi s1 && Nat.beq k' k then some (off, k) else none | _ => none else none
       | _ => none
     else none).eraseDups
 
-private def collectLoopStoreOffs (hdr : BlockId) (aIn : List SVal) : List Nat :=
+private def collectActiveSpills (s0 s1 : Nat) (sl : SSlots) : List (Nat × Nat) :=
+  collectActiveSpillsWith s0 s1 (sSlotsGet sl) sl
+
+private def collectLoopStoreOffsBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (hdr : BlockId) (aIn : List SVal) : List Nat :=
   let rec stepOps : List Op → List (Option Nat) → List Nat → List (Option Nat) × List Nat
     | [], env, acc => (env, acc)
     | .pure (.allocaAddr 0 off) [] :: rest, env, acc => stepOps rest ((if 0 ≤ off then some off.toNat else none) :: env) acc
@@ -2979,40 +5163,225 @@ private def collectLoopStoreOffs (hdr : BlockId) (aIn : List SVal) : List Nat :=
     | _ :: rest, env, acc => stepOps rest (none :: env) acc
   let rec go : Nat → BlockId → List (Option Nat) → List Nat → List Nat
     | 0, _, _, acc => acc.eraseDups
-    | fuel + 1, bid, env, acc => match mlkemV5Decaps768_l1.blocks[bid]? with
+    | fuel + 1, bid, env, acc => match bt.get? bid with
       | none => acc.eraseDups
       | some blk => let (env', acc') := stepOps blk.ops env acc; match blk.term with
         | .br tgt args => go fuel tgt (args.map fun i => env'.getD i none).reverse acc' | _ => acc'.eraseDups
   go 8 hdr (aIn.map fun | .ptr 0 off => some off | _ => none).reverse []
 
+private def collectLoopStoreOffs (hdr : BlockId) (aIn : List SVal) : List Nat :=
+  collectLoopStoreOffsBt dec768BlocksTree hdr aIn
+
+private def mkKeccakCfgWithBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (s0 s1 rcIdx : Nat) (hdr : BlockId) (aIn eOut : List SVal) (getIn getOut : Nat → S64Val) (slIn slOut : SSlots) : MlKemV5RejKeccak.KeccakLoopCfg :=
+  MlKemV5RejKeccak.KeccakLoopCfg.ofSpills (mapKParams s0 s1 rcIdx 0 aIn) (collectActiveSpillsWith s0 s1 getIn slIn)
+    (collectActiveSpillsWith s0 s1 getOut slOut) (collectLoopStoreOffsBt bt hdr aIn) (eOut.map (sValToKExit s0 s1 aIn))
+
+private def mkKeccakCfgWith (s0 s1 rcIdx : Nat) (hdr : BlockId) (aIn eOut : List SVal) (getIn getOut : Nat → S64Val) (slIn slOut : SSlots) : MlKemV5RejKeccak.KeccakLoopCfg :=
+  mkKeccakCfgWithBt dec768BlocksTree s0 s1 rcIdx hdr aIn eOut getIn getOut slIn slOut
+
 private def mkKeccakCfg (s0 s1 rcIdx : Nat) (hdr : BlockId) (aIn eOut : List SVal) (slIn slOut : SSlots) : MlKemV5RejKeccak.KeccakLoopCfg :=
-  MlKemV5RejKeccak.KeccakLoopCfg.ofSpills (mapKParams s0 s1 rcIdx 0 aIn) (collectActiveSpills s0 s1 slIn)
-    (collectActiveSpills s0 s1 slOut) (collectLoopStoreOffs hdr aIn) (eOut.map (sValToKExit s0 s1 aIn))
+  mkKeccakCfgWith s0 s1 rcIdx hdr aIn eOut (sSlotsGet slIn) (sSlotsGet slOut) slIn slOut
 
 private def sValExitOk (s0 s1 : Nat) (aIn : List SVal) (sv : SVal) : Bool :=
-  let passOk := fun () => let idx := findSValIdx aIn sv; decide (idx < aIn.length) && sValBeq (aIn.getD idx .any) sv && sValInactive s0 s1 sv
+  let passOk := fun () => let idx := findSValIdx aIn sv; Nat.blt idx aIn.length && sValBeq (aIn.getD idx .any) sv && sValInactive s0 s1 sv
   match sv with
-  | .v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo)) => if stLo == s0 && stHi == s1 && kLo == kHi && decide (kLo < 25) then true else passOk ()
+  | .v128 (.s64 (.lane stHi kHi)) (.s64 (.lane stLo kLo)) => if Nat.beq stLo s0 && Nat.beq stHi s1 && Nat.beq kLo kHi && Nat.blt kLo 25 then true else passOk ()
   | .ptr 2 0 | .ptr 0 _ => true | _ => passOk ()
 
-private def checkInSlotsMatch (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (slIn : SSlots) : Bool :=
+private def checkInSlotsMatchWith (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (getIn : Nat → S64Val) : Bool :=
   kcfg.inSlots.all fun p => match p.2 with
     | none => true
-    | some k => decide (p.1.toNat + 16 ≤ 25792) && s64ValBeq (sSlotsGet slIn p.1.toNat) (.s64 (.lane s0 k)) && s64ValBeq (sSlotsGet slIn (p.1.toNat + 8)) (.s64 (.lane s1 k))
+    | some k => Nat.ble (Nat.add p.1.toNat 16) 25792 && s64ValBeq (getIn p.1.toNat) (.s64 (.lane s0 k)) && s64ValBeq (getIn (Nat.add p.1.toNat 8)) (.s64 (.lane s1 k))
 
-private def checkOutSlotItem (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (slIn : SSlots) (off : Nat) (sv : S64Val) : Bool :=
+private def checkInSlotsMatch (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (slIn : SSlots) : Bool :=
+  checkInSlotsMatchWith s0 s1 kcfg (sSlotsGet slIn)
+
+private def checkOutSlotItemWith (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (getIn : Nat → S64Val) (off : Nat) (sv : S64Val) : Bool :=
   match sv with
   | .any => true
   | .ptr _ _ | .s64 _ =>
     (kcfg.outSlots.any fun p => match p.2 with
       | none => false
-      | some k => decide (p.1.toNat + 16 ≤ 25792) && ((p.1.toNat == off && s64ValBeq sv (.s64 (.lane s0 k))) || (p.1.toNat + 8 == off && s64ValBeq sv (.s64 (.lane s1 k))))) ||
-    (kcfg.slots.all (fun s => decide (off + 8 ≤ s.1 ∨ s.1 + 16 ≤ off)) && s64ValBeq (sSlotsGet slIn off) sv && s64ValInactive s0 s1 sv && decide (off + 8 ≤ 25792))
+      | some k => Nat.ble (Nat.add p.1.toNat 16) 25792 && ((Nat.beq p.1.toNat off && s64ValBeq sv (.s64 (.lane s0 k))) || (Nat.beq (Nat.add p.1.toNat 8) off && s64ValBeq sv (.s64 (.lane s1 k))))) ||
+    (kcfg.slots.all (fun s => Nat.ble (Nat.add off 8) s.1 || Nat.ble (Nat.add s.1 16) off) && s64ValBeq (getIn off) sv && s64ValInactive s0 s1 sv && Nat.ble (Nat.add off 8) 25792)
+
+private def checkOutSlotItem (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (slIn : SSlots) (off : Nat) (sv : S64Val) : Bool :=
+  checkOutSlotItemWith s0 s1 kcfg (sSlotsGet slIn) off sv
+
+private def checkKeccak24FlatBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (bid exitBid : BlockId) (stkLen : Nat)
+    (cfg : MlKemV5RejKeccak.KeccakLoopCfg) (fuel : Nat := 8) : Bool :=
+  cfg.flatValid stkLen &&
+  MlKemV5RejKeccak.simKeccak24ChainFast bt bid exitBid cfg fuel bid
+    (MlKemV5RejKeccak.ChunkEnv.ofArgs (cfg.params.map (fun p => .base p.initKVal)))
+    (KeccakNeonPermute.initSymSlots 0 cfg.inSlots)
+
+private def forceKCfg {β : Type} (c : MlKemV5RejKeccak.KeccakLoopCfg) (k : MlKemV5RejKeccak.KeccakLoopCfg → β) : β :=
+  forceList c.params fun ps => forceList c.slots fun sls => forceList c.exitArgs fun ex =>
+    k { params := ps, slots := sls, exitArgs := ex }
+private theorem forceKCfg_eq {β : Type} (c : MlKemV5RejKeccak.KeccakLoopCfg) (k : MlKemV5RejKeccak.KeccakLoopCfg → β) :
+    forceKCfg c k = k c := by
+  cases c; simp only [forceKCfg, forceList_eq]
+
+private def buildOutSlotMap (s0 s1 : Nat) : List (BitVec 64 × Option Nat) → NatTrie S64Val → NatTrie S64Val
+  | [], acc => acc
+  | (_, none) :: rest, acc => buildOutSlotMap s0 s1 rest acc
+  | (bv, some k) :: rest, acc =>
+    let off := bv.toNat
+    if Nat.ble (Nat.add off 16) 25792 && Nat.beq (Nat.land off 7) 0 then
+      let q := Nat.shiftRight off 3
+      MlKemV5RejKeccak.forceTrie ((acc.set q (some (.s64 (.lane s0 k)))).set (Nat.add q 1) (some (.s64 (.lane s1 k)))) fun acc' =>
+        buildOutSlotMap s0 s1 rest acc'
+    else buildOutSlotMap s0 s1 rest acc
+
+private theorem buildOutSlotMap_sound {s0 s1 : Nat} :
+    ∀ {outs : List (BitVec 64 × Option Nat)} {acc : NatTrie S64Val} {off : Nat} {sv : S64Val},
+    off % 8 = 0 → (buildOutSlotMap s0 s1 outs acc).get? (Nat.shiftRight off 3) = some sv →
+    acc.get? (Nat.shiftRight off 3) = some sv ∨
+    outs.any (fun p => match p.2 with
+      | none => false
+      | some k => Nat.ble (Nat.add p.1.toNat 16) 25792 && ((Nat.beq p.1.toNat off && s64ValBeq sv (.s64 (.lane s0 k))) || (Nat.beq (Nat.add p.1.toNat 8) off && s64ValBeq sv (.s64 (.lane s1 k))))) = true
+  | [], _, _, _, _, h => Or.inl h
+  | (_, none) :: rest, acc, off, sv, hm, h => by
+    rcases buildOutSlotMap_sound (outs := rest) hm h with h1 | h2
+    · exact Or.inl h1
+    · exact Or.inr (by simp [h2])
+  | (bv, some k) :: rest, acc, off, sv, hm, h => by
+    unfold buildOutSlotMap at h; dsimp only at h; split at h
+    · rename_i hcond; rw [forceTrie_eq] at h
+      simp only [Bool.and_eq_true, Nat.ble_eq, Nat.beq_eq, nat_land7_eq] at hcond
+      rcases buildOutSlotMap_sound (outs := rest) hm h with h1 | h2
+      · rw [NatTrie.get?_set] at h1
+        by_cases hq1 : Nat.shiftRight off 3 = Nat.add (Nat.shiftRight bv.toNat 3) 1
+        · simp only [hq1, ↓reduceIte, Option.some.injEq] at h1; subst h1
+          have hoff : Nat.add bv.toNat 8 = off := by rw [nat_shr3_eq, nat_shr3_eq] at hq1; change off / 8 = bv.toNat / 8 + 1 at hq1; change bv.toNat + 8 = off; omega
+          exact Or.inr (by simp [List.any_cons, Nat.ble_eq.mpr hcond.1, Nat.beq_eq.mpr hoff, s64ValBeq, s64Beq])
+        · simp only [hq1, ↓reduceIte, NatTrie.get?_set] at h1
+          by_cases hq0 : Nat.shiftRight off 3 = Nat.shiftRight bv.toNat 3
+          · simp only [hq0, ↓reduceIte, Option.some.injEq] at h1; subst h1
+            have hoff : bv.toNat = off := by rw [nat_shr3_eq, nat_shr3_eq] at hq0; omega
+            exact Or.inr (by simp [List.any_cons, Nat.ble_eq.mpr hcond.1, Nat.beq_eq.mpr hoff, s64ValBeq, s64Beq])
+          · simp only [hq0, ↓reduceIte] at h1; exact Or.inl h1
+      · exact Or.inr (by simp [h2])
+    · rcases buildOutSlotMap_sound (outs := rest) hm h with h1 | h2
+      · exact Or.inl h1
+      · exact Or.inr (by simp [h2])
+
+private def buildSlotHit : List (Nat × Option Nat × Option Nat) → NatTrie Unit → NatTrie Unit
+  | [], acc => acc
+  | (off, _, _) :: rest, acc =>
+    let q := Nat.shiftRight off 3
+    MlKemV5RejKeccak.forceTrie ((acc.set q (some ())).set (Nat.add q 1) (some ())) fun acc' =>
+      buildSlotHit rest acc'
+
+private theorem buildSlotHit_none_sound :
+    ∀ {sls : List (Nat × Option Nat × Option Nat)} {acc : NatTrie Unit} {off : Nat},
+    off % 8 = 0 → sls.all (fun s => Nat.beq (Nat.land s.1 7) 0) = true →
+    (buildSlotHit sls acc).get? (Nat.shiftRight off 3) = none →
+    acc.get? (Nat.shiftRight off 3) = none ∧
+    sls.all (fun s => Nat.ble (Nat.add off 8) s.1 || Nat.ble (Nat.add s.1 16) off) = true
+  | [], _, _, _, _, h => ⟨h, rfl⟩
+  | (sOff, a, b) :: rest, acc, off, hm, hall, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hall
+    have hSOff : sOff % 8 = 0 := by rw [← nat_land7_eq]; exact Nat.beq_eq.mp hall.1
+    unfold buildSlotHit at h; dsimp only at h; rw [forceTrie_eq] at h
+    obtain ⟨h1, hrest⟩ := buildSlotHit_none_sound (sls := rest) hm hall.2 h
+    rw [NatTrie.get?_set] at h1
+    have hnq1 : Nat.shiftRight off 3 ≠ Nat.add (Nat.shiftRight sOff 3) 1 := fun heq => by rw [heq] at h1; simp at h1
+    simp only [hnq1, ↓reduceIte, NatTrie.get?_set] at h1
+    have hnq0 : Nat.shiftRight off 3 ≠ Nat.shiftRight sOff 3 := fun heq => by rw [heq] at h1; simp at h1
+    simp only [hnq0, ↓reduceIte] at h1
+    rw [nat_shr3_eq, nat_shr3_eq] at hnq0 hnq1
+    have hdisj : off + 8 ≤ sOff ∨ sOff + 16 ≤ off := by change off / 8 ≠ sOff / 8 + 1 at hnq1; omega
+    refine ⟨h1, ?_⟩
+    simp only [List.all_cons, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq]
+    exact ⟨hdisj, hrest⟩
+
+private def checkOutSlotItemFast (s0 s1 : Nat) (outMap : NatTrie S64Val) (slotHit : NatTrie Unit) (getIn : Nat → S64Val) (off : Nat) (sv : S64Val) : Bool :=
+  match sv with
+  | .any => true
+  | .ptr _ _ | .s64 _ =>
+    if Nat.beq (Nat.land off 7) 0 then
+      let q := Nat.shiftRight off 3
+      (match outMap.get? q with | some expected => s64ValBeq sv expected | none => false) ||
+      ((match slotHit.get? q with | none => true | some _ => false) && s64ValBeq (getIn off) sv && s64ValInactive s0 s1 sv && Nat.ble (Nat.add off 8) 25792)
+    else false
+
+private def checkOutSlotsFast (s0 s1 : Nat) (kcfg : MlKemV5RejKeccak.KeccakLoopCfg) (getIn : Nat → S64Val) (slOut : SSlots) : Bool :=
+  kcfg.slots.all (fun s => Nat.beq (Nat.land s.1 7) 0) &&
+  MlKemV5RejKeccak.forceTrie (buildOutSlotMap s0 s1 kcfg.outSlots .empty) fun outMap =>
+  MlKemV5RejKeccak.forceTrie (buildSlotHit kcfg.slots .empty) fun slotHit =>
+    slOut.all (fun p => checkOutSlotItemFast s0 s1 outMap slotHit getIn p.1 p.2)
+
+private theorem checkOutSlotsFast_sound {s0 s1 : Nat} {kcfg : MlKemV5RejKeccak.KeccakLoopCfg} {getIn : Nat → S64Val} {slOut : SSlots}
+    (h : checkOutSlotsFast s0 s1 kcfg getIn slOut = true) :
+    slOut.all (fun p => checkOutSlotItemWith s0 s1 kcfg getIn p.1 p.2) = true := by
+  unfold checkOutSlotsFast at h; simp only [forceTrie_eq, Bool.and_eq_true] at h
+  rcases h with ⟨hAlign, hAll⟩
+  rw [List.all_eq_true] at hAll ⊢; intro p hp
+  have h1 := hAll p hp; rcases p with ⟨off, sv⟩; dsimp only [checkOutSlotItemFast, checkOutSlotItemWith] at h1 ⊢
+  cases sv with
+  | any => rfl
+  | ptr _ _ | s64 _ =>
+    by_cases hmod : Nat.beq (Nat.land off 7) 0 = true
+    · simp only [hmod, ↓reduceIte] at h1
+      have hm : off % 8 = 0 := by rw [← nat_land7_eq]; exact Nat.beq_eq.mp hmod
+      simp only [Bool.or_eq_true] at h1 ⊢
+      rcases h1 with hOut | hKeep
+      · left
+        cases hget : (buildOutSlotMap s0 s1 kcfg.outSlots .empty).get? (Nat.shiftRight off 3) with
+        | none => rw [hget] at hOut; cases hOut
+        | some expected =>
+          rw [hget] at hOut; have heq := s64ValBeq_sound hOut; subst heq
+          rcases buildOutSlotMap_sound hm hget with hEmpty | hAny
+          · cases hEmpty
+          · exact hAny
+      · right
+        simp only [Bool.and_eq_true] at hKeep ⊢
+        rcases hKeep with ⟨⟨⟨hHit, hEq⟩, hInact⟩, hBnd⟩
+        cases hget : (buildSlotHit kcfg.slots .empty).get? (Nat.shiftRight off 3) with
+        | some _ => rw [hget] at hHit; cases hHit
+        | none => exact ⟨⟨⟨(buildSlotHit_none_sound hm hAlign hget).2, hEq⟩, hInact⟩, hBnd⟩
+    · simp only [hmod] at h1; cases h1
+
+private def checkKeccakLoopWith (s0 s1 rcIdx : Nat) (hdr exitBlk : BlockId) (aIn eOut : List SVal) (getIn getOut : Nat → S64Val) (slIn slOut : SSlots) : Bool :=
+  let kcfg := mkKeccakCfgWith s0 s1 rcIdx hdr aIn eOut getIn getOut slIn slOut
+  MlKemV5RejKeccak.checkKeccak24Flat mlkemV5Decaps768_l1 hdr exitBlk 25792 kcfg &&
+  eOut.all (sValExitOk s0 s1 aIn) && checkInSlotsMatchWith s0 s1 kcfg getIn && slOut.all (fun p => checkOutSlotItemWith s0 s1 kcfg getIn p.1 p.2)
 
 private def checkKeccakLoop (s0 s1 rcIdx : Nat) (hdr exitBlk : BlockId) (aIn eOut : List SVal) (slIn slOut : SSlots) : Bool :=
-  let kcfg := mkKeccakCfg s0 s1 rcIdx hdr aIn eOut slIn slOut
-  MlKemV5RejKeccak.checkKeccak24Flat mlkemV5Decaps768_l1 hdr exitBlk 25792 kcfg &&
-  eOut.all (sValExitOk s0 s1 aIn) && checkInSlotsMatch s0 s1 kcfg slIn && slOut.all (fun p => checkOutSlotItem s0 s1 kcfg slIn p.1 p.2)
+  checkKeccakLoopWith s0 s1 rcIdx hdr exitBlk aIn eOut (sSlotsGet slIn) (sSlotsGet slOut) slIn slOut
+
+private def checkKeccakLoopFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (s0 s1 rcIdx : Nat) (hdr exitBlk : BlockId) (aIn eOut : List SVal) (slIn slOut : SSlots) : Bool :=
+  match sTrieOfSlots? slIn, sTrieOfSlots? slOut with
+  | some tIn, some tOut =>
+    forceKCfg (mkKeccakCfgWithBt bt s0 s1 rcIdx hdr aIn eOut (sTrieGet tIn) (sTrieGet tOut) slIn slOut) fun kcfg =>
+      checkKeccak24FlatBt bt hdr exitBlk 25792 kcfg &&
+      eOut.all (sValExitOk s0 s1 aIn) &&
+      checkInSlotsMatchWith s0 s1 kcfg (sTrieGet tIn) &&
+      checkOutSlotsFast s0 s1 kcfg (sTrieGet tIn) slOut
+  | _, _ => false
+
+private theorem checkKeccakLoopFastBt_sound {s0 s1 rcIdx : Nat} {hdr exitBlk : BlockId} {aIn eOut : List SVal} {slIn slOut : SSlots}
+    (h : checkKeccakLoopFastBt dec768BlocksTree s0 s1 rcIdx hdr exitBlk aIn eOut slIn slOut = true) :
+    checkKeccakLoop s0 s1 rcIdx hdr exitBlk aIn eOut slIn slOut = true := by
+  unfold checkKeccakLoopFastBt at h
+  cases h1 : sTrieOfSlots? slIn with | none => simp [h1] at h | some tIn =>
+  cases h2 : sTrieOfSlots? slOut with | none => simp [h1, h2] at h | some tOut =>
+  simp only [h1, h2, forceKCfg_eq, Bool.and_eq_true] at h
+  have hf1 : sTrieGet tIn = sSlotsGet slIn := funext (sTrieEquiv_ofSlots? h1)
+  have hf2 : sTrieGet tOut = sSlotsGet slOut := funext (sTrieEquiv_ofSlots? h2)
+  have hOut := checkOutSlotsFast_sound h.2
+  rw [checkKeccakLoop, checkKeccakLoopWith, ← hf1, ← hf2]
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨h.1.1.1, h.1.1.2⟩, h.1.2⟩, hOut⟩
+
+private def checkKeccakLoopFast (s0 s1 rcIdx : Nat) (hdr exitBlk : BlockId) (aIn eOut : List SVal) (slIn slOut : SSlots) : Bool :=
+  checkKeccakLoopFastBt dec768BlocksTree s0 s1 rcIdx hdr exitBlk aIn eOut slIn slOut
+
+private theorem checkKeccakLoopFast_sound {s0 s1 rcIdx : Nat} {hdr exitBlk : BlockId} {aIn eOut : List SVal} {slIn slOut : SSlots}
+    (h : checkKeccakLoopFast s0 s1 rcIdx hdr exitBlk aIn eOut slIn slOut = true) :
+    checkKeccakLoop s0 s1 rcIdx hdr exitBlk aIn eOut slIn slOut = true :=
+  checkKeccakLoopFastBt_sound h
 
 private theorem evalLoopParams_of_sEnvMatch {sBases : Nat → BitVec 64} {stFn : Nat → KeccakState} {s0 s1 rcIdx : Nat} {passVals : List Val} :
     ∀ {idx : Nat} {aIn : List SVal} {args : List Val}, SEnvMatch sBases stFn 0 aIn args →
@@ -3026,14 +5395,14 @@ private theorem evalLoopParams_of_sEnvMatch {sBases : Nat → BitVec 64} {stFn :
     have hHeadPass : passVals.getD idx (.int .w64 0#64) = v := by simpa using hPass 0 (by simp)
     simp only [mapKParams, sValToKParam]; split
     · rename_i stHi kHi stLo kLo
-      by_cases hc : (stLo == s0 && stHi == s1 && kLo == kHi && decide (kLo < 25)) = true
+      by_cases hc : (Nat.beq stLo s0 && Nat.beq stHi s1 && Nat.beq kLo kHi && Nat.blt kLo 25) = true
       · simp only [hc, ↓reduceIte, KeccakNeonPermute.evalLoopParams, hTail, List.cons.injEq, and_true]
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc; rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩
+        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc; rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩
         rcases h1 with ⟨xh, xl, rfl, hhi, hlo⟩; simp only [S64ValMatch, evalS64] at hhi hlo; subst hhi hlo; rw [dualLane_eq_append]
       · simp only [Bool.not_eq_true] at hc; simp only [hc, Bool.false_eq_true, ↓reduceIte, KeccakNeonPermute.evalLoopParams, hTail, hHeadPass]
     · simp only [KeccakNeonPermute.evalLoopParams, hTail, SValMatch, BitVec.add_zero] at h1 ⊢; rw [h1]
     · simp only [KeccakNeonPermute.evalLoopParams, hTail, SValMatch] at h1 ⊢; rw [h1]
-    · by_cases hrc : (idx == rcIdx && sValBeq sv (.w64 (.const 0#64))) = true
+    · by_cases hrc : (Nat.beq idx rcIdx && sValBeq sv (.w64 (.const 0#64))) = true
       · simp only [hrc, ↓reduceIte, KeccakNeonPermute.evalLoopParams, hTail]; simp only [Bool.and_eq_true] at hrc
         have heq := sValBeq_sound hrc.2; subst heq; simp only [SValMatch, evalS64] at h1; rw [h1]
       · simp only [Bool.not_eq_true] at hrc; simp only [hrc, Bool.false_eq_true, ↓reduceIte, KeccakNeonPermute.evalLoopParams, hTail, hHeadPass]
@@ -3041,9 +5410,16 @@ private theorem evalLoopParams_of_sEnvMatch {sBases : Nat → BitVec 64} {stFn :
 private theorem s64ValMatch_inactive {sBases : Nat → BitVec 64} {stFn0 : Nat → KeccakState} {s0 s1 : Nat} {sv : S64Val} {x : BitVec 64}
     (hin : s64ValInactive s0 s1 sv = true) (hm : S64ValMatch sBases stFn0 0#64 sv x) :
     S64ValMatch sBases (fun st => if st == s0 || st == s1 then keccakF1600 (stFn0 st) else stFn0 st) 0#64 sv x := by
-  cases sv with | any => trivial | ptr _ _ => exact hm | s64 e => cases e with | const _ => exact hm | lane st ln =>
-    simp only [s64ValInactive, s64Inactive, Bool.and_eq_true, bne_iff_ne] at hin
-    simp only [S64ValMatch, evalS64, beq_false_of_ne hin.1, beq_false_of_ne hin.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hm ⊢; exact hm
+  cases sv with
+  | any => trivial
+  | ptr _ _ => exact hm
+  | s64 e =>
+    cases e with
+    | const _ => exact hm
+    | lane st ln | laneAdd1 st ln =>
+      simp only [s64ValInactive, s64Inactive, Bool.and_eq_true, Bool.not_eq_true'] at hin
+      have h0 : (st == s0) = false := hin.1; have h1 : (st == s1) = false := hin.2
+      simp only [S64ValMatch, evalS64, h0, h1, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hm ⊢; exact hm
 
 private theorem sValMatch_inactive {sBases : Nat → BitVec 64} {stFn0 : Nat → KeccakState} {s0 s1 : Nat} {sv : SVal} {v : Val}
     (hin : sValInactive s0 s1 sv = true) (hm : SValMatch sBases stFn0 0 sv v) :
@@ -3061,9 +5437,9 @@ private theorem sEnvMatch_evalLoopExitArgs {sBases : Nat → BitVec 64} {stFn0 :
       (KeccakNeonPermute.evalLoopExitArgs (sBases 0) (keccakF1600 (stFn0 s0)) (keccakF1600 (stFn0 s1)) (sBases 2) args0 (eOut.map (sValToKExit s0 s1 aIn))) := by
   let stFn' : Nat → KeccakState := fun st => if st == s0 || st == s1 then keccakF1600 (stFn0 st) else stFn0 st
   have hPassMatch : ∀ sv, let idx := findSValIdx aIn sv
-      (decide (idx < aIn.length) && sValBeq (aIn.getD idx .any) sv && sValInactive s0 s1 sv) = true →
+      (Nat.blt idx aIn.length && sValBeq (aIn.getD idx .any) sv && sValInactive s0 s1 sv) = true →
       SValMatch sBases stFn' 0 sv (args0.getD idx (.int .w64 0#64)) := fun sv hcond => by
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; have hM := sEnvMatch_getD hArgs0 (findSValIdx aIn sv); rw [sValBeq_sound hcond.1.2] at hM; exact sValMatch_inactive hcond.2 hM
+    simp only [Bool.and_eq_true, Nat.blt_eq] at hcond; have hM := sEnvMatch_getD hArgs0 (findSValIdx aIn sv); rw [sValBeq_sound hcond.1.2] at hM; exact sValMatch_inactive hcond.2 hM
   have hCons : ∀ (d : KeccakNeonPermute.KExitDesc) (ds : List KeccakNeonPermute.KExitDesc),
       KeccakNeonPermute.evalLoopExitArgs (sBases 0) (keccakF1600 (stFn0 s0)) (keccakF1600 (stFn0 s1)) (sBases 2) args0 (d :: ds) =
       (match d with
@@ -3085,15 +5461,15 @@ private theorem sEnvMatch_evalLoopExitArgs {sBases : Nat → BitVec 64} {stFn0 :
       cases hi with
       | any | ptr _ _ => exact hPassMatch _ h1
       | s64 ehi => cases ehi with
-        | const _ => exact hPassMatch _ h1
+        | const _ | laneAdd1 _ _ => exact hPassMatch _ h1
         | lane stHi kHi => cases lo with
           | any | ptr _ _ => exact hPassMatch _ h1
           | s64 elo => cases elo with
-            | const _ => exact hPassMatch _ h1
+            | const _ | laneAdd1 _ _ => exact hPassMatch _ h1
             | lane stLo kLo =>
-              by_cases hc : (stLo == s0 && stHi == s1 && kLo == kHi && decide (kLo < 25)) = true
+              by_cases hc : (Nat.beq stLo s0 && Nat.beq stHi s1 && Nat.beq kLo kHi && Nat.blt kLo 25) = true
               · simp only [hc, ↓reduceIte]
-                simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc; rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩
+                simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc; rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩
                 exact ⟨_, _, congrArg Val.v128 (dualLane_eq_append _ _ _), by simp [S64ValMatch, evalS64], by simp [S64ValMatch, evalS64]⟩
               · simp only [Bool.not_eq_true] at hc; simp only [hc, Bool.false_eq_true, ↓reduceIte] at h1 ⊢; exact hPassMatch _ h1
     | ptr b off =>
@@ -3142,12 +5518,12 @@ private theorem keccakLoop24Flat_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (ptsTo (sBases 0) .full stkBs0 ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢ jump hdr args0 := by
   let kcfg := mkKeccakCfg s0 s1 rcIdx hdr aIn eOut slIn slOut
   let stFn' : Nat → KeccakState := fun st => if st == s0 || st == s1 then keccakF1600 (stFn0 st) else stFn0 st
-  unfold checkKeccakLoop at hChk; simp only [Bool.and_eq_true] at hChk; rcases hChk with ⟨⟨⟨hFlat, hExitOk⟩, hInOk⟩, hOutOk⟩
+  unfold checkKeccakLoop checkKeccakLoopWith at hChk; simp only [Bool.and_eq_true] at hChk; rcases hChk with ⟨⟨⟨hFlat, hExitOk⟩, hInOk⟩, hOutOk⟩
   have hArgsEq : KeccakNeonPermute.evalLoopParams (ab 0) (stFn0 s0) (stFn0 s1) (sBases 2) 0#64 args0 kcfg.params = args0 := by
     rw [hCtx.ab0]; exact evalLoopParams_of_sEnvMatch hArgs0 (fun j _ => by simp)
   have hInSlots : ∀ p ∈ kcfg.inSlots, ∀ k, p.2 = some k → (stkBs0.drop p.1.toNat).take 16 = AsmCore.leBytes128 (dualLane (stFn0 s0) (stFn0 s1) k) := by
     intro p hp k hpk; have hpOk := List.all_eq_true.mp hInOk p hp; rw [hpk] at hpOk
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hpOk; rcases hpOk with ⟨⟨hbnd, hlo⟩, hhi⟩
+    simp only [Bool.and_eq_true, Nat.ble_eq] at hpOk; rcases hpOk with ⟨⟨hbnd, hlo⟩, hhi⟩
     have hloEq := s64ValBeq_sound hlo; have hhiEq := s64ValBeq_sound hhi
     have hMlo := hSlots0.2 p.1.toNat (by rw [hloEq]; intro h; cases h); have hMhi := hSlots0.2 (p.1.toNat + 8) (by rw [hhiEq]; intro h; cases h)
     rw [hloEq] at hMlo; rw [hhiEq] at hMhi; exact leBytes128_eq_slice_of_reads stkBs0 p.1.toNat (by rw [hSlots0.1]; exact hbnd) (stFn0 s0) (stFn0 s1) k hMlo hMhi
@@ -3157,35 +5533,45 @@ private theorem keccakLoop24Flat_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   refine MlKemV5RejKeccak.jump_keccak24_flat_of_check hClosed kcfg hFlat (by decide) hSlots0.1 hInSlots (fun stkBsE hLenE hOutSlots hPres => ?_)
   rw [show (ptsTo (ab 0) .full stkBsE ∗ ptsTo (sBases 2) .discarded keccakRcAtom.bytes ∗ (Rro ∗ F)) = (ptsTo (sBases 0) .full stkBsE ∗ SampleRoSep sBases dqDk dkBs ∗ F) by rw [hCtx.ab0, hFoc]; sep_perm]
   refine hCont _ stkBsE (by rw [hCtx.ab0]; exact sEnvMatch_evalLoopExitArgs hArgs0 hExitOk) ⟨hLenE, fun off hoff => ?_⟩
-  have hMem : ∀ l : SSlots, l.all (fun p => checkOutSlotItem s0 s1 kcfg slIn p.1 p.2) = true → sSlotsGet l off ≠ .any → checkOutSlotItem s0 s1 kcfg slIn off (sSlotsGet l off) = true := by
+  have hMem : ∀ l : SSlots, l.all (fun p => checkOutSlotItemWith s0 s1 kcfg (sSlotsGet slIn) p.1 p.2) = true → sSlotsGet l off ≠ .any → checkOutSlotItemWith s0 s1 kcfg (sSlotsGet slIn) off (sSlotsGet l off) = true := by
     intro l; induction l with | nil => intro _ h; exact absurd rfl h | cons p rest ih =>
       intro hl hne; simp only [List.all_cons, Bool.and_eq_true] at hl; simp only [sSlotsGet] at hne ⊢
-      split at hne; · rename_i heq; subst heq; simp only [↓reduceIte]; exact hl.1
-      · rename_i hne'; simp only [hne', ↓reduceIte]; exact ih hl.2 hne
+      split at hne; · rename_i heq; simp only [heq, ↓reduceIte]; have hpo := Nat.beq_eq.mp heq; subst hpo; exact hl.1
+      · rename_i hne'; simp only [hne']; exact ih hl.2 hne
   have hItem := hMem slOut hOutOk hoff
   generalize hs : sSlotsGet slOut off = sv at hoff hItem ⊢
   cases sv with
   | any => exact absurd rfl hoff
   | ptr _ _ | s64 _ =>
-    dsimp only [checkOutSlotItem] at hItem; rw [Bool.or_eq_true] at hItem; rcases hItem with hCovered | hFrame
+    dsimp only [checkOutSlotItemWith] at hItem; rw [Bool.or_eq_true] at hItem; rcases hItem with hCovered | hFrame
     · obtain ⟨p, hpMem, hpOk⟩ := List.any_eq_true.mp hCovered
       cases hpk : p.2 with | none => rw [hpk] at hpOk; cases hpOk | some k =>
-      rw [hpk] at hpOk; simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hpOk
+      rw [hpk] at hpOk; simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.beq_eq, Nat.add_eq] at hpOk
       have hReads := reads_of_slice_eq_leBytes128 stkBsE p.1.toNat (by omega) _ _ k (hOutSlots p hpMem k hpk)
       rcases hpOk.2 with ⟨rfl, hsv⟩ | ⟨rfl, hsv⟩ <;> (rw [s64ValBeq_sound hsv]; simp [S64ValMatch, evalS64, hReads.1, hReads.2])
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hFrame; rcases hFrame with ⟨⟨⟨hDisj, hInEq⟩, hInact⟩, _⟩
+    · simp only [Bool.and_eq_true, Nat.ble_eq, Nat.add_eq] at hFrame; rcases hFrame with ⟨⟨⟨hDisj, hInEq⟩, hInact⟩, _⟩
       have hReadEq : readW64 stkBsE off = readW64 stkBs0 off := readW64_eq_of_getElem?_eq stkBsE stkBs0 off fun j hj =>
-        hPres (off + j) fun o ho => by obtain ⟨s, hsMem, rfl⟩ := List.mem_map.mp ho; have hd := of_decide_eq_true (List.all_eq_true.mp hDisj s hsMem); omega
+        hPres (off + j) fun o ho => by
+          obtain ⟨s, hsMem, rfl⟩ := List.mem_map.mp ho
+          have hd := List.all_eq_true.mp hDisj s hsMem; simp only [Bool.or_eq_true, Nat.ble_eq] at hd; omega
       rw [hReadEq]; have heq := s64ValBeq_sound hInEq; have hM0 := hSlots0.2 off (by rw [heq]; exact hoff); rw [heq] at hM0; exact s64ValMatch_inactive hInact hM0
 
+private def checkGlueRes (nextBlk : BlockId) (rIdx? : Option (Nat × Nat)) (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (outArgs : List SVal) (outSlots : SSlots) : Option (BlockId × List SVal × NatTrie S64Val) → Bool
+  | some (nb, aN, tN) =>
+    let a2 := match rIdx? with | some (i, _) => aN.set i (.w64 (s64Lane 14 0)) | none => aN
+    Nat.beq nb nextBlk && (match rIdx? with | some (i, r) => sValBeq (aN.getD i .any) (.w64 (.const (BitVec.ofNat 64 r))) | none => true) &&
+    sEnvCompat stEq initRow? a2 outArgs && sSlotsCompatWith stEq initRow? (sTrieGet tN) outSlots | none => false
+private def checkGlueFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (n : Nat) (blk nextBlk : BlockId) (inArgs : List SVal) (inSlots : SSlots) (rIdx? : Option (Nat × Nat))
+    (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (outArgs : List SVal) (outSlots : SSlots) : Bool :=
+  checkGlueRes nextBlk rIdx? stEq initRow? outArgs outSlots (sRunSlotsFastBt bt n blk inArgs inSlots)
 private def checkGlueFast (n : Nat) (blk nextBlk : BlockId) (inArgs : List SVal) (inSlots : SSlots) (rIdx? : Option (Nat × Nat))
     (stEq : Nat → Nat → Bool) (initRow? : Option (Nat × Bool)) (outArgs : List SVal) (outSlots : SSlots) : Bool :=
-  match sRunN n blk inArgs inSlots with
-  | some (.jump nb aN slN) =>
-    let a2 := match rIdx? with | some (i, _) => aN.set i (.w64 (s64Lane 14 0)) | none => aN
-    nb == nextBlk && (match rIdx? with | some (i, r) => sValBeq (aN.getD i .any) (.w64 (.const (BitVec.ofNat 64 r))) | none => true) &&
-    sEnvCompat stEq initRow? a2 outArgs && sSlotsCompat stEq initRow? slN outSlots
-  | _ => false
+  checkGlueFastBt dec768BlocksTree n blk nextBlk inArgs inSlots rIdx? stEq initRow? outArgs outSlots
+private theorem checkGlueRes_sound {nextBlk : BlockId} {rIdx? : Option (Nat × Nat)} {stEq : Nat → Nat → Bool} {initRow? : Option (Nat × Bool)} {outArgs : List SVal} {outSlots : SSlots}
+    {res : Option (BlockId × List SVal × NatTrie S64Val)} (h : checkGlueRes nextBlk rIdx? stEq initRow? outArgs outSlots res = true) :
+    ∃ aN tN, res = some (nextBlk, aN, tN) ∧ (rIdx?.elim true fun p => sValBeq (aN.getD p.1 .any) (.w64 (.const (BitVec.ofNat 64 p.2)))) = true ∧
+      sEnvCompat stEq initRow? (rIdx?.elim aN fun p => aN.set p.1 (.w64 (s64Lane 14 0))) outArgs = true ∧ sSlotsCompatWith stEq initRow? (sTrieGet tN) outSlots = true := by
+  cases res with | none => cases h | some p => rcases p with ⟨_, aN, tN⟩; cases rIdx? <;> (simp only [checkGlueRes, Option.elim, Bool.and_eq_true, Nat.beq_eq] at h ⊢; rcases h with ⟨⟨⟨rfl, hR⟩, hE⟩, hS⟩; exact ⟨aN, tN, rfl, hR, hE, hS⟩)
 
 private theorem glueFast_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
@@ -3202,15 +5588,14 @@ private theorem glueFast_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hCont : ∀ argsN stkBsN, SEnvMatch sBases stFn2 0 outArgs argsN → SSlotsMatch sBases stFn2 0 stkBsN outSlots →
       (ptsTo (sBases 0) .full stkBsN ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢ jump nextBlk argsN) :
     (ptsTo (sBases 0) .full stkBs0 ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢ jump blk args0 := by
-  unfold checkGlueFast at hChk; cases hRun : sRunN n blk inArgs inSlots with | none => rw [hRun] at hChk; cases hChk | some out =>
-  rw [hRun] at hChk; cases out with | jump nb aN slN =>
-  simp only [Bool.and_eq_true, beq_iff_eq] at hChk; rcases hChk with ⟨⟨⟨rfl, hR⟩, hEnvC⟩, hSlC⟩
+  obtain ⟨aN, tN, hRunF, hR, hEnvC, hSlCT⟩ := checkGlueRes_sound hChk
+  obtain ⟨slN, hRun, hEqT⟩ := sRunSlotsFast_sound hRunF
+  have hSlC : sSlotsCompat stEq initRow? slN outSlots = true := Eq.trans (st_congr (fun g => sSlotsCompatWith stEq initRow? g outSlots) hEqT).symm hSlCT
   refine jump_of_sRunN (round := 0) hCtx hRho1 hClosed n (fun argsN stkBsN hAN hSN => ?_) hRun hArgs0 hSlots0
-  let a2 := match rIdx? with | some (i, _) => aN.set i (.w64 (s64Lane 14 0)) | none => aN
-  have hA2 : SEnvMatch sBases stFn1 0 a2 argsN := by
-    cases hri : rIdx? with | none => simpa [a2, hri] using hAN | some p =>
+  have hA2 : SEnvMatch sBases stFn1 0 (rIdx?.elim aN fun p => aN.set p.1 (.w64 (s64Lane 14 0))) argsN := by
+    cases hri : rIdx? with | none => simpa [Option.elim] using hAN | some p =>
       rcases p with ⟨i, r⟩; rw [hri] at hR
-      simpa [a2, hri] using sEnvMatch_replaceAt i (.w64 (.const (BitVec.ofNat 64 r))) (.w64 (s64Lane 14 0)) (sValBeq_sound hR)
+      simpa [Option.elim] using sEnvMatch_replaceAt i (.w64 (.const (BitVec.ofNat 64 r))) (.w64 (s64Lane 14 0)) (sValBeq_sound hR)
         (fun v hv => by simp only [SValMatch, evalS64] at hv ⊢; rw [hv, hR14 i r hri]) hAN
   exact hCont argsN stkBsN (sEnvMatch_of_compat hStEq hInit hEnvC hA2) (sSlotsMatch_of_compat hStEq hInit hSlC hSN)
 
@@ -3441,13 +5826,13 @@ private def sl183Inv : SSlots := slP 3 3 [(2080,19), (1584,15), (1600,10)] ++ sl
 
 /-! #### Fast Per-Loop & Per-Glue `decide +kernel` Certificates -/
 
-private def eqId : Nat → Nat → Bool := fun a b => a == b
-private def eq12_45 : Nat → Nat → Bool := fun a b => a == b || (a == 1 && b == 4) || (a == 2 && b == 5)
-private def eq12_78 : Nat → Nat → Bool := fun a b => a == b || (a == 1 && b == 7) || (a == 2 && b == 8)
-private def eq3_6 : Nat → Nat → Bool := fun a b => a == b || (a == 3 && b == 6)
-private def eq3_9 : Nat → Nat → Bool := fun a b => a == b || (a == 3 && b == 9)
+private def eqId : Nat → Nat → Bool := Nat.beq
+private def eq12_45 : Nat → Nat → Bool := fun a b => Nat.beq a b || (Nat.beq a 1 && Nat.beq b 4) || (Nat.beq a 2 && Nat.beq b 5)
+private def eq12_78 : Nat → Nat → Bool := fun a b => Nat.beq a b || (Nat.beq a 1 && Nat.beq b 7) || (Nat.beq a 2 && Nat.beq b 8)
+private def eq3_6 : Nat → Nat → Bool := fun a b => Nat.beq a b || (Nat.beq a 3 && Nat.beq b 6)
+private def eq3_9 : Nat → Nat → Bool := fun a b => Nat.beq a b || (Nat.beq a 3 && Nat.beq b 9)
 
-private def initOutCheck (sl : SSlots) : Bool :=
+private def initOutCheckWith (get : Nat → S64Val) : Bool :=
   let stFor (col blk : Nat) : Nat :=
     match col, blk with
     | 0, 0 => 4 | 0, 1 => 7 | 0, 2 => 1
@@ -3457,230 +5842,115 @@ private def initOutCheck (sl : SSlots) : Bool :=
   ([0, 1, 2].all fun col =>
     [0, 1, 2].all fun blk =>
       (List.range 21).all fun ln =>
-        s64ValBeq (sSlotsGet sl (22528 + col * 504 + blk * 168 + 8 * ln))
+        s64ValBeq (get (22528 + col * 504 + blk * 168 + 8 * ln))
           (.s64 (s64Lane (stFor col blk) ln))) &&
-  s64ValBeq (sSlotsGet sl 19296) (.s64 (.const 0#64)) &&
-  s64ValBeq (sSlotsGet sl 19304) (.s64 (.const 0#64)) &&
-  s64ValBeq (sSlotsGet sl 19312) (.s64 (.const 0#64))
+  s64ValBeq (get 19296) (.s64 (.const 0#64)) &&
+  s64ValBeq (get 19304) (.s64 (.const 0#64)) &&
+  s64ValBeq (get 19312) (.s64 (.const 0#64))
 
-private def refillOutCheck (sl : SSlots) : Bool :=
+private def initOutCheck (sl : SSlots) : Bool := initOutCheckWith (sSlotsGet sl)
+
+private def refillOutCheckWith (get : Nat → S64Val) : Bool :=
   ([0, 1, 2].all fun col =>
     (List.range 21).all fun ln =>
-      s64ValBeq (sSlotsGet sl (20832 + col * 168 + 8 * ln)) (.s64 (s64Lane (col + 1) ln))) &&
-  s64ValBeq (sSlotsGet sl 19296) (.s64 (s64Lane 13 0)) &&
-  s64ValBeq (sSlotsGet sl 19304) (.s64 (s64Lane 13 1)) &&
-  s64ValBeq (sSlotsGet sl 19312) (.s64 (s64Lane 13 2))
+      s64ValBeq (get (20832 + col * 168 + 8 * ln)) (.s64 (s64Lane (col + 1) ln))) &&
+  s64ValBeq (get 19296) (.s64 (s64Lane 13 0)) &&
+  s64ValBeq (get 19304) (.s64 (s64Lane 13 1)) &&
+  s64ValBeq (get 19312) (.s64 (s64Lane 13 2))
 
-private def checkB119Fast (r : Nat) : Bool :=
-  match sRunN 6 119 (e119L.set 6 (.w64 (.const (BitVec.ofNat 64 r)))) sl115L with
-  | some (.jump 126 aN slN) =>
-    sValBeq (aN.getD 0 .any) (.w64 (.const (BitVec.ofNat 64 (r + 1)))) &&
-    sValBeq (aN.getD 11 .any) (.w64 (.const (BitVec.ofNat 64 r))) &&
-    listEqBy sValBeq ((aN.set 0 (.w64 (s64Lane 14 1))).set 11 (.w64 (s64Lane 14 0))) a126Sym &&
-    sSlotsSubFast slN sl126Inv &&
-    initOutCheck slN
-  | _ => false
+private def refillOutCheck (sl : SSlots) : Bool := refillOutCheckWith (sSlotsGet sl)
 
-private def checkB169Fast : Bool :=
-  match sStepBlock 169 a169Sym (slWithCtrs sl169Inv) with
-  | some (.jump 170 aN slN) =>
-    listEqBy sValBeq aN a170L && sSlotsSubFast slN sl170L
-  | _ => false
-
-private def checkB180Fast : Bool :=
-  match sRunN 2 180 e180L sl176L with
-  | some (.jump 183 aN slN) =>
-    listEqBy sValBeq aN a183Sym && sSlotsSubFast slN sl183Inv && refillOutCheck slN
-  | _ => false
-
-private def sSlotsExactBeq : SSlots → SSlots → Bool
-  | [], [] => true
-  | (o1, v1) :: xs, (o2, v2) :: ys => Nat.beq o1 o2 && s64ValBeq v1 v2 && sSlotsExactBeq xs ys
-  | _, _ => false
-
-private theorem sSlotsExactBeq_sound : ∀ {xs ys : SSlots}, sSlotsExactBeq xs ys = true → xs = ys
-  | [], [], _ => rfl
-  | [], _ :: _, h => by cases h
-  | _ :: _, [], h => by cases h
-  | (o1, v1) :: xs, (o2, v2) :: ys, h => by
-      simp only [sSlotsExactBeq, Bool.and_eq_true, Nat.beq_eq] at h
-      rcases h with ⟨⟨rfl, hV⟩, hRest⟩
-      rw [s64ValBeq_sound hV, sSlotsExactBeq_sound hRest]
-
-private theorem sRunN_add (n m : Nat) (b0 : BlockId) (a0 : List SVal) (sl0 : SSlots) :
-    sRunN (n + m) b0 a0 sl0 =
-      match sRunN n b0 a0 sl0 with
-      | some (.jump b1 a1 sl1) => sRunN m b1 a1 sl1
-      | none => none := by
-  induction n generalizing b0 a0 sl0 with
-  | zero => rw [Nat.zero_add]; rfl
-  | succ k ih =>
-      rw [Nat.succ_add]; dsimp only [sRunN]
-      cases sStepBlock b0 a0 sl0 with
-      | none => rfl
-      | some out => cases out with | jump b1 a1 sl1 => exact ih b1 a1 sl1
-
-private def sCheckRunChunk (n : Nat) (b0 : BlockId) (a0 : List SVal) (sl0 : SSlots)
-    (b1 : BlockId) (a1 : List SVal) (sl1 : SSlots) : Bool :=
-  match sRunN n b0 a0 sl0 with
-  | some (.jump b' a' sl') => Nat.beq b' b1 && listEqBy sValBeq a' a1 && sSlotsExactBeq sl' sl1
+private def checkB119Res : Option (BlockId × List SVal × NatTrie S64Val) → Bool
+  | some (tgt, aN, tN) => Nat.beq tgt 126 && sValBeq (aN.getD 0 .any) (.w64 (.laneAdd1 14 0)) &&
+      listEqBy sValBeq (aN.set 0 (.w64 (s64Lane 14 1))) a126Sym && sSlotsSubWith (sTrieGet tN) sl126Inv && initOutCheckWith (sTrieGet tN)
   | none => false
-
-private theorem sRunN_of_chunk {n : Nat} {b0 b1 : BlockId} {a0 a1 : List SVal} {sl0 sl1 : SSlots}
-    (h : sCheckRunChunk n b0 a0 sl0 b1 a1 sl1 = true) :
-    sRunN n b0 a0 sl0 = some (.jump b1 a1 sl1) := by
-  unfold sCheckRunChunk at h
-  cases hR : sRunN n b0 a0 sl0 with
-  | none => rw [hR] at h; cases h
-  | some out =>
-      cases out with | jump b' a' sl' =>
-      rw [hR] at h; simp only [Bool.and_eq_true, Nat.beq_eq] at h
-      rcases h with ⟨⟨rfl, hA⟩, hSl⟩
-      rw [listEqBy_sound sValBeq_sound hA, sSlotsExactBeq_sound hSl]
-
-private def b119A2 (r : Nat) : List SVal :=
-  [.ptr 0 22528, .w64 (.const 0#64), .w64 (.const 544#64), .any, .ptr 0 20843, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856,
-   .v128 (.s64 (.lane 9 19)) (.s64 (.lane 9 18)), .v128 (.s64 (.lane 4 3)) (.s64 (.lane 4 2)),
-   .v128 (.s64 (.lane 5 5)) (.s64 (.lane 4 5)), .ptr 0 22539, .w64 (.const (BitVec.ofNat 64 r)), .w64 (.const 256#64),
-   .ptr 0 19296, .v128 (.s64 (.lane 2 17)) (.s64 (.lane 1 17)), .v128 (.s64 (.lane 2 14)) (.s64 (.lane 1 14)),
-   .v128 (.s64 (.lane 2 8)) (.s64 (.lane 1 8)), .v128 (.s64 (.lane 2 3)) (.s64 (.lane 1 3)),
-   .v128 (.s64 (.lane 5 12)) (.s64 (.lane 4 12)), .v128 (.s64 (.lane 2 12)) (.s64 (.lane 1 12)), .ptr 0 5808,
-   .v128 (.s64 (.lane 5 4)) (.s64 (.lane 4 4)), .ptr 2 0, .v128 (.s64 (.lane 5 6)) (.s64 (.lane 4 6)),
-   .v128 (.s64 (.lane 5 18)) (.s64 (.lane 4 18)), .v128 (.s64 (.lane 5 16)) (.s64 (.lane 4 16)),
-   .v128 (.s64 (.lane 2 10)) (.s64 (.lane 1 10)), .v128 (.s64 (.lane 5 13)) (.s64 (.lane 4 13)),
-   .v128 (.s64 (.lane 2 11)) (.s64 (.lane 1 11)), .v128 (.s64 (.lane 5 10)) (.s64 (.lane 4 10)),
-   .v128 (.s64 (.lane 2 9)) (.s64 (.lane 1 9)), .v128 (.s64 (.lane 5 15)) (.s64 (.lane 4 15)),
-   .v128 (.s64 (.lane 5 1)) (.s64 (.lane 4 1)), .v128 (.s64 (.lane 2 16)) (.s64 (.lane 1 16)),
-   .v128 (.s64 (.lane 5 14)) (.s64 (.lane 4 14)), .v128 (.s64 (.lane 2 18)) (.s64 (.lane 1 18)),
-   .v128 (.s64 (.lane 2 4)) (.s64 (.lane 1 4)), .v128 (.s64 (.lane 5 17)) (.s64 (.lane 4 17)),
-   .v128 (.s64 (.lane 5 0)) (.s64 (.lane 4 0)), .v128 (.s64 (.lane 2 0)) (.s64 (.lane 1 0)),
-   .v128 (.s64 (.lane 5 9)) (.s64 (.lane 4 9)), .v128 (.s64 (.lane 2 13)) (.s64 (.lane 1 13)),
-   .v128 (.s64 (.lane 2 7)) (.s64 (.lane 1 7)), .v128 (.s64 (.lane 2 5)) (.s64 (.lane 1 5)),
-   .v128 (.s64 (.lane 2 1)) (.s64 (.lane 1 1))]
-
-private def b119A4 (r : Nat) : List SVal :=
-  [.ptr 0 22792, .w64 (.const 0#64), .w64 (.const 544#64), .any, .ptr 0 20843, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856,
-   .v128 (.s64 (.lane 5 17)) (.s64 (.lane 5 16)), .v128 (.s64 (.lane 5 19)) (.s64 (.lane 5 18)),
-   .v128 (.s64 (.lane 8 3)) (.s64 (.lane 7 3)), .ptr 0 22539, .w64 (.const (BitVec.ofNat 64 r)), .w64 (.const 256#64),
-   .ptr 0 19296, .v128 (.s64 (.lane 2 17)) (.s64 (.lane 1 17)), .v128 (.s64 (.lane 2 14)) (.s64 (.lane 1 14)),
-   .v128 (.s64 (.lane 2 8)) (.s64 (.lane 1 8)), .v128 (.s64 (.lane 2 3)) (.s64 (.lane 1 3)),
-   .v128 (.s64 (.lane 3 1)) (.s64 (.lane 3 1)), .v128 (.s64 (.lane 2 12)) (.s64 (.lane 1 12)), .ptr 0 5808,
-   .v128 (.s64 (.lane 8 1)) (.s64 (.lane 8 0)), .ptr 2 0, .v128 (.s64 (.lane 8 20)) (.s64 (.lane 7 20)),
-   .v128 (.s64 (.lane 2 19)) (.s64 (.lane 1 19)), .v128 (.s64 (.lane 8 7)) (.s64 (.lane 7 7)),
-   .v128 (.s64 (.lane 2 10)) (.s64 (.lane 1 10)), .v128 (.s64 (.lane 2 9)) (.s64 (.lane 1 9)),
-   .v128 (.s64 (.lane 2 11)) (.s64 (.lane 1 11)), .v128 (.s64 (.lane 3 0)) (.s64 (.lane 3 0)),
-   .v128 (.s64 (.lane 2 9)) (.s64 (.lane 1 9)), .v128 (.s64 (.lane 2 20)) (.s64 (.lane 1 20)),
-   .v128 (.s64 (.lane 2 4)) (.s64 (.lane 1 4)), .v128 (.s64 (.lane 2 16)) (.s64 (.lane 1 16)),
-   .v128 (.s64 (.lane 3 5)) (.s64 (.lane 3 5)), .v128 (.s64 (.lane 2 18)) (.s64 (.lane 1 18)),
-   .v128 (.s64 (.lane 2 4)) (.s64 (.lane 1 4)), .v128 (.s64 (.lane 3 20)) (.s64 (.lane 3 20)),
-   .v128 (.s64 (.lane 8 4)) (.s64 (.lane 7 4)), .v128 (.s64 (.lane 2 0)) (.s64 (.lane 1 0)),
-   .v128 (.s64 (.lane 3 18)) (.s64 (.lane 3 18)), .v128 (.s64 (.lane 2 13)) (.s64 (.lane 1 13)),
-   .v128 (.s64 (.lane 2 7)) (.s64 (.lane 1 7)), .v128 (.s64 (.lane 2 5)) (.s64 (.lane 1 5)),
-   .v128 (.s64 (.lane 2 1)) (.s64 (.lane 1 1))]
-
-private def b119Sl2 : SSlots :=
-  [(1528, .s64 (.lane 9 17)), (1520, .s64 (.lane 9 16)), (840, .s64 (.lane 9 15)), (832, .s64 (.lane 9 14)), (824, .s64 (.lane 9 11)), (816, .s64 (.lane 9 10)), (872, .s64 (.lane 9 7)), (864, .s64 (.lane 9 6)), (856, .s64 (.lane 9 13)), (848, .s64 (.lane 9 12)), (1480, .s64 (.lane 9 9)), (1472, .s64 (.lane 9 8)), (904, .s64 (.lane 9 5)), (896, .s64 (.lane 9 4)), (888, .s64 (.lane 6 19)), (880, .s64 (.lane 6 18)), (2088, .s64 (.lane 3 19)), (2080, .s64 (.lane 3 19)), (936, .s64 (.lane 6 17)), (928, .s64 (.lane 6 16)), (920, .s64 (.lane 9 3)), (912, .s64 (.lane 9 2)), (1608, .s64 (.lane 3 10)), (1600, .s64 (.lane 3 10)), (984, .s64 (.lane 9 1)), (976, .s64 (.lane 9 0)), (1688, .s64 (.lane 3 16)), (1680, .s64 (.lane 3 16)), (968, .s64 (.lane 6 13)), (960, .s64 (.lane 6 12)), (952, .s64 (.lane 6 15)), (944, .s64 (.lane 6 14)), (23624, .s64 (.lane 6 11)), (23616, .s64 (.lane 6 10)), (1752, .s64 (.lane 3 13)), (1744, .s64 (.lane 3 13)), (23608, .s64 (.lane 6 9)), (23600, .s64 (.lane 6 8)), (1720, .s64 (.lane 3 12)), (1712, .s64 (.lane 3 12)), (23592, .s64 (.lane 6 7)), (23584, .s64 (.lane 6 6)), (1704, .s64 (.lane 3 11)), (1696, .s64 (.lane 3 11)), (1576, .s64 (.lane 3 0)), (1568, .s64 (.lane 3 0)), (2360, .s64 (.lane 3 3)), (2352, .s64 (.lane 3 3)), (1560, .s64 (.lane 3 20)), (1552, .s64 (.lane 3 20)), (2264, .s64 (.lane 3 24)), (2256, .s64 (.lane 3 24)), (1864, .s64 (.lane 3 17)), (1856, .s64 (.lane 3 17)), (23576, .s64 (.lane 6 5)), (23568, .s64 (.lane 6 4)), (23560, .s64 (.lane 6 3)), (23552, .s64 (.lane 6 2)), (23864, .s64 (.lane 9 20)), (2200, .s64 (.lane 3 14)), (2192, .s64 (.lane 3 14)), (23544, .s64 (.lane 6 1)), (23536, .s64 (.lane 6 0)), (2296, .s64 (.lane 3 23)), (2288, .s64 (.lane 3 23)), (1592, .s64 (.lane 3 15)), (1584, .s64 (.lane 3 15)), (1432, .s64 (.lane 3 21)), (1424, .s64 (.lane 3 21)), (1736, .s64 (.lane 3 18)), (1728, .s64 (.lane 3 18)), (1448, .s64 (.lane 3 22)), (1440, .s64 (.lane 3 22)), (23696, .s64 (.lane 6 20)), (280, .s64 (.lane 9 0)), (272, .s64 (.lane 9 0)), (1880, .s64 (.lane 3 1)), (1872, .s64 (.lane 3 1)), (2136, .s64 (.lane 3 2)), (2128, .s64 (.lane 3 2)), (2072, .s64 (.lane 3 4)), (2064, .s64 (.lane 3 4)), (1896, .s64 (.lane 3 6)), (1888, .s64 (.lane 3 6)), (1928, .s64 (.lane 3 7)), (1920, .s64 (.lane 3 7)), (2280, .s64 (.lane 3 9)), (2272, .s64 (.lane 3 9)), (1512, .s64 (.lane 9 9)), (1504, .s64 (.lane 9 9)), (376, .s64 (.lane 9 6)), (368, .s64 (.lane 9 6)), (360, .s64 (.lane 9 16)), (352, .s64 (.lane 9 16)), (1464, .s64 (.lane 9 17)), (1456, .s64 (.lane 9 17)), (1496, .s64 (.lane 9 19)), (1488, .s64 (.lane 9 19)), (472, .s64 (.lane 9 13)), (464, .s64 (.lane 9 13)), (456, .s64 (.lane 9 18)), (448, .s64 (.lane 9 18)), (440, .s64 (.lane 9 7)), (432, .s64 (.lane 9 7)), (424, .s64 (.lane 9 2)), (416, .s64 (.lane 9 2)), (408, .s64 (.lane 9 12)), (400, .s64 (.lane 9 12)), (392, .s64 (.lane 9 11)), (384, .s64 (.lane 9 11)), (2184, .s64 (.lane 3 8)), (2176, .s64 (.lane 3 8)), (2168, .s64 (.lane 3 5)), (2160, .s64 (.lane 3 5)), (344, .s64 (.lane 9 1)), (336, .s64 (.lane 9 1)), (328, .s64 (.lane 9 5)), (320, .s64 (.lane 9 5)), (312, .s64 (.lane 9 15)), (304, .s64 (.lane 9 15)), (296, .s64 (.lane 9 10)), (288, .s64 (.lane 9 10)), (264, .s64 (.lane 9 20)), (256, .s64 (.lane 9 20)), (1416, .s64 (.lane 2 21)), (1408, .s64 (.lane 1 21)), (2232, .s64 (.lane 2 19)), (2224, .s64 (.lane 1 19)), (1352, .s64 (.lane 2 12)), (1344, .s64 (.lane 1 12)), (1288, .s64 (.lane 2 5)), (1280, .s64 (.lane 1 5)), (1256, .s64 (.lane 2 0)), (1248, .s64 (.lane 1 0)), (2328, .s64 (.lane 2 24)), (2320, .s64 (.lane 1 24)), (2376, .s64 (.lane 2 4)), (2368, .s64 (.lane 1 4)), (2120, .s64 (.lane 2 9)), (2112, .s64 (.lane 1 9)), (2248, .s64 (.lane 2 14)), (2240, .s64 (.lane 1 14)), (2104, .s64 (.lane 2 8)), (2096, .s64 (.lane 1 8)), (1368, .s64 (.lane 2 13)), (1360, .s64 (.lane 1 13)), (1400, .s64 (.lane 2 6)), (1392, .s64 (.lane 1 6)), (1336, .s64 (.lane 2 11)), (1328, .s64 (.lane 1 11)), (1320, .s64 (.lane 2 17)), (1312, .s64 (.lane 1 17)), (1384, .s64 (.lane 2 15)), (1376, .s64 (.lane 1 15)), (1240, .s64 (.lane 2 20)), (1232, .s64 (.lane 1 20)), (2312, .s64 (.lane 2 23)), (2304, .s64 (.lane 1 23)), (2024, .s64 (.lane 2 22)), (2016, .s64 (.lane 1 22)), (2216, .s64 (.lane 2 18)), (2208, .s64 (.lane 1 18)), (1304, .s64 (.lane 2 16)), (1296, .s64 (.lane 1 16)), (1272, .s64 (.lane 2 10)), (1264, .s64 (.lane 1 10)), (616, .s64 (.lane 8 0)), (608, .s64 (.lane 7 0)), (1960, .s64 (.lane 2 1)), (1952, .s64 (.lane 1 1)), (2152, .s64 (.lane 2 2)), (2144, .s64 (.lane 1 2)), (728, .s64 (.lane 8 2)), (720, .s64 (.lane 7 2)), (2040, .s64 (.lane 2 7)), (2032, .s64 (.lane 1 7)), (1656, .s64 (.lane 8 9)), (1648, .s64 (.lane 7 9)), (1672, .s64 (.lane 8 14)), (1664, .s64 (.lane 7 14)), (760, .s64 (.lane 8 18)), (752, .s64 (.lane 7 18)), (744, .s64 (.lane 8 12)), (736, .s64 (.lane 7 12)), (712, .s64 (.lane 8 11)), (704, .s64 (.lane 7 11)), (696, .s64 (.lane 8 16)), (688, .s64 (.lane 7 16)), (792, .s64 (.lane 8 13)), (784, .s64 (.lane 7 13)), (776, .s64 (.lane 8 8)), (768, .s64 (.lane 7 8)), (680, .s64 (.lane 8 6)), (672, .s64 (.lane 7 6)), (664, .s64 (.lane 8 15)), (656, .s64 (.lane 7 15)), (648, .s64 (.lane 8 5)), (640, .s64 (.lane 7 5)), (632, .s64 (.lane 8 10)), (624, .s64 (.lane 7 10)), (1640, .s64 (.lane 8 19)), (1632, .s64 (.lane 7 19)), (488, .s64 (.lane 8 20)), (480, .s64 (.lane 7 20)), (1624, .s64 (.lane 8 17)), (1616, .s64 (.lane 7 17)), (23840, .s64 (.const 0#64)), (23832, .s64 (.const 0#64)), (24032, .s64 (.const 0#64)), (24024, .s64 (.const 0#64)), (24016, .s64 (.const 0#64)), (24008, .s64 (.const 0#64)), (24000, .s64 (.const 0#64)), (23992, .s64 (.const 0#64)), (23984, .s64 (.const 0#64)), (23976, .s64 (.const 0#64)), (23968, .s64 (.const 0#64)), (23960, .s64 (.const 0#64)), (23952, .s64 (.const 0#64)), (23944, .s64 (.const 0#64)), (23936, .s64 (.const 0#64)), (23928, .s64 (.const 0#64)), (23920, .s64 (.const 0#64)), (23912, .s64 (.const 0#64)), (23904, .s64 (.const 0#64)), (23896, .s64 (.const 0#64)), (23888, .s64 (.const 0#64)), (23880, .s64 (.const 0#64)), (23872, .s64 (.const 0#64)), (23856, .s64 (.const 0#64)), (23848, .s64 (.const 0#64)), (1816, .s64 (.lane 8 3)), (1808, .s64 (.lane 7 3)), (1800, .s64 (.lane 8 7)), (1792, .s64 (.lane 7 7)), (2008, .s64 (.lane 8 4)), (2000, .s64 (.lane 7 4)), (808, .s64 (.lane 6 20)), (800, .s64 (.lane 6 20)), (1192, .s64 (.lane 5 2)), (1184, .s64 (.lane 4 2)), (1176, .s64 (.lane 5 6)), (1168, .s64 (.lane 4 6)), (1080, .s64 (.lane 5 17)), (1072, .s64 (.lane 4 17)), (1848, .s64 (.lane 5 19)), (1840, .s64 (.lane 4 19)), (1224, .s64 (.lane 5 3)), (1216, .s64 (.lane 4 3)), (1096, .s64 (.lane 5 12)), (1088, .s64 (.lane 4 12)), (1128, .s64 (.lane 5 1)), (1120, .s64 (.lane 4 1)), (1784, .s64 (.lane 5 14)), (1776, .s64 (.lane 4 14)), (1768, .s64 (.lane 5 8)), (1760, .s64 (.lane 4 8)), (1112, .s64 (.lane 5 13)), (1104, .s64 (.lane 4 13)), (1208, .s64 (.lane 5 18)), (1200, .s64 (.lane 4 18)), (1160, .s64 (.lane 5 11)), (1152, .s64 (.lane 4 11)), (1144, .s64 (.lane 5 5)), (1136, .s64 (.lane 4 5)), (1064, .s64 (.lane 5 16)), (1056, .s64 (.lane 4 16)), (1048, .s64 (.lane 5 10)), (1040, .s64 (.lane 4 10)), (1032, .s64 (.lane 5 20)), (1024, .s64 (.lane 4 20)), (1016, .s64 (.lane 5 15)), (1008, .s64 (.lane 4 15)), (1000, .s64 (.lane 5 0)), (992, .s64 (.lane 4 0)), (1992, .s64 (.lane 5 9)), (1984, .s64 (.lane 4 9)), (1832, .s64 (.lane 5 7)), (1824, .s64 (.lane 4 7)), (2344, .s64 (.lane 5 4)), (2336, .s64 (.lane 4 4)), (19304, .s64 (.const 0#64)), (19296, .s64 (.const 0#64)), (19312, .s64 (.const 0#64)), (200, .s64 (.const 0#64)), (192, .s64 (.const 2032128#64)), (216, .s64 (.const 0#64)), (208, .s64 (.const 2031872#64)), (504, .s64 (.const (~~~0#64))), (496, .s64 (.const (~~~16776960#64))), (536, .s64 (.lane 0 2)), (528, .s64 (.lane 0 2)), (520, .s64 (.lane 0 3)), (512, .s64 (.lane 0 3)), (568, .s64 (.lane 0 0)), (560, .s64 (.lane 0 0)), (552, .s64 (.lane 0 1)), (544, .s64 (.lane 0 1)), (184, .ptr 0 23832), (232, .ptr 0 22539), (240, .ptr 0 13520), (248, .ptr 0 22792), (1544, .s64 (.lane 8 1)), (1536, .s64 (.lane 7 1)), (2056, .s64 (.lane 2 3)), (2048, .s64 (.lane 1 3))]
-
-private def b119Sl4 : SSlots :=
-  [(23024, .s64 (.lane 1 20)), (23152, .s64 (.lane 5 15)), (23144, .s64 (.lane 5 14)), (23136, .s64 (.lane 5 13)), (23128, .s64 (.lane 5 12)), (23120, .s64 (.lane 5 11)), (23112, .s64 (.lane 5 10)), (23104, .s64 (.lane 5 9)), (23096, .s64 (.lane 5 8)), (23088, .s64 (.lane 5 7)), (23080, .s64 (.lane 5 6)), (23072, .s64 (.lane 5 5)), (23064, .s64 (.lane 5 4)), (23056, .s64 (.lane 5 3)), (23048, .s64 (.lane 5 2)), (23040, .s64 (.lane 5 1)), (23032, .s64 (.lane 5 0)), (22856, .s64 (.lane 7 20)), (22984, .s64 (.lane 1 15)), (22976, .s64 (.lane 1 14)), (23016, .s64 (.lane 1 19)), (23008, .s64 (.lane 1 18)), (23000, .s64 (.lane 1 17)), (22992, .s64 (.lane 1 16)), (22968, .s64 (.lane 1 13)), (22960, .s64 (.lane 1 12)), (22952, .s64 (.lane 1 11)), (22944, .s64 (.lane 1 10)), (22920, .s64 (.lane 1 7)), (22912, .s64 (.lane 1 6)), (22936, .s64 (.lane 1 9)), (22928, .s64 (.lane 1 8)), (22904, .s64 (.lane 1 5)), (22896, .s64 (.lane 1 4)), (22888, .s64 (.lane 1 3)), (22880, .s64 (.lane 1 2)), (22872, .s64 (.lane 1 1)), (22864, .s64 (.lane 1 0)), (22848, .s64 (.lane 7 19)), (22840, .s64 (.lane 7 18)), (22832, .s64 (.lane 7 17)), (22824, .s64 (.lane 7 16)), (22816, .s64 (.lane 7 15)), (22808, .s64 (.lane 7 14)), (22800, .s64 (.lane 7 13)), (22792, .s64 (.lane 7 12)), (22784, .s64 (.lane 7 11)), (22776, .s64 (.lane 7 10)), (22768, .s64 (.lane 7 9)), (22760, .s64 (.lane 7 8)), (22752, .s64 (.lane 7 7)), (22744, .s64 (.lane 7 6)), (22736, .s64 (.lane 7 5)), (22728, .s64 (.lane 7 4)), (22720, .s64 (.lane 7 3)), (22712, .s64 (.lane 7 2)), (22704, .s64 (.lane 7 1)), (22696, .s64 (.lane 7 0)), (22680, .s64 (.lane 4 19)), (22672, .s64 (.lane 4 18)), (22664, .s64 (.lane 4 17)), (22656, .s64 (.lane 4 16)), (22648, .s64 (.lane 4 15)), (22640, .s64 (.lane 4 14)), (22600, .s64 (.lane 4 9)), (22592, .s64 (.lane 4 8)), (22632, .s64 (.lane 4 13)), (22624, .s64 (.lane 4 12)), (22616, .s64 (.lane 4 11)), (22608, .s64 (.lane 4 10)), (22584, .s64 (.lane 4 7)), (22576, .s64 (.lane 4 6)), (22536, .s64 (.lane 4 1)), (22528, .s64 (.lane 4 0)), (22568, .s64 (.lane 4 5)), (22560, .s64 (.lane 4 4)), (22552, .s64 (.lane 4 3)), (22544, .s64 (.lane 4 2)), (1512, .s64 (.lane 9 19)), (1504, .s64 (.lane 9 18)), (1528, .s64 (.lane 9 17)), (1520, .s64 (.lane 9 16)), (840, .s64 (.lane 9 15)), (832, .s64 (.lane 9 14)), (824, .s64 (.lane 9 11)), (816, .s64 (.lane 9 10)), (872, .s64 (.lane 9 7)), (864, .s64 (.lane 9 6)), (856, .s64 (.lane 9 13)), (848, .s64 (.lane 9 12)), (1480, .s64 (.lane 9 9)), (1472, .s64 (.lane 9 8)), (904, .s64 (.lane 9 5)), (896, .s64 (.lane 9 4)), (888, .s64 (.lane 6 19)), (880, .s64 (.lane 6 18)), (2088, .s64 (.lane 3 19)), (2080, .s64 (.lane 3 19)), (936, .s64 (.lane 6 17)), (928, .s64 (.lane 6 16)), (920, .s64 (.lane 9 3)), (912, .s64 (.lane 9 2)), (1608, .s64 (.lane 3 10)), (1600, .s64 (.lane 3 10)), (984, .s64 (.lane 9 1)), (976, .s64 (.lane 9 0)), (1688, .s64 (.lane 3 16)), (1680, .s64 (.lane 3 16)), (968, .s64 (.lane 6 13)), (960, .s64 (.lane 6 12)), (952, .s64 (.lane 6 15)), (944, .s64 (.lane 6 14)), (23624, .s64 (.lane 6 11)), (23616, .s64 (.lane 6 10)), (1752, .s64 (.lane 3 13)), (1744, .s64 (.lane 3 13)), (23608, .s64 (.lane 6 9)), (23600, .s64 (.lane 6 8)), (1720, .s64 (.lane 3 12)), (1712, .s64 (.lane 3 12)), (23592, .s64 (.lane 6 7)), (23584, .s64 (.lane 6 6)), (1704, .s64 (.lane 3 11)), (1696, .s64 (.lane 3 11)), (1576, .s64 (.lane 3 0)), (1568, .s64 (.lane 3 0)), (2360, .s64 (.lane 3 3)), (2352, .s64 (.lane 3 3)), (1560, .s64 (.lane 3 20)), (1552, .s64 (.lane 3 20)), (2264, .s64 (.lane 3 24)), (2256, .s64 (.lane 3 24)), (1864, .s64 (.lane 3 17)), (1856, .s64 (.lane 3 17)), (23576, .s64 (.lane 6 5)), (23568, .s64 (.lane 6 4)), (23560, .s64 (.lane 6 3)), (23552, .s64 (.lane 6 2)), (23864, .s64 (.lane 9 20)), (2200, .s64 (.lane 3 14)), (2192, .s64 (.lane 3 14)), (23544, .s64 (.lane 6 1)), (23536, .s64 (.lane 6 0)), (2296, .s64 (.lane 3 23)), (2288, .s64 (.lane 3 23)), (1592, .s64 (.lane 3 15)), (1584, .s64 (.lane 3 15)), (1432, .s64 (.lane 3 21)), (1424, .s64 (.lane 3 21)), (1736, .s64 (.lane 3 18)), (1728, .s64 (.lane 3 18)), (1448, .s64 (.lane 3 22)), (1440, .s64 (.lane 3 22)), (23696, .s64 (.lane 6 20)), (280, .s64 (.lane 9 0)), (272, .s64 (.lane 9 0)), (1880, .s64 (.lane 3 1)), (1872, .s64 (.lane 3 1)), (2136, .s64 (.lane 3 2)), (2128, .s64 (.lane 3 2)), (2072, .s64 (.lane 3 4)), (2064, .s64 (.lane 3 4)), (1896, .s64 (.lane 3 6)), (1888, .s64 (.lane 3 6)), (1928, .s64 (.lane 3 7)), (1920, .s64 (.lane 3 7)), (2280, .s64 (.lane 3 9)), (2272, .s64 (.lane 3 9)), (376, .s64 (.lane 9 6)), (368, .s64 (.lane 9 6)), (360, .s64 (.lane 9 16)), (352, .s64 (.lane 9 16)), (1464, .s64 (.lane 9 17)), (1456, .s64 (.lane 9 17)), (1496, .s64 (.lane 9 19)), (1488, .s64 (.lane 9 19)), (472, .s64 (.lane 9 13)), (464, .s64 (.lane 9 13)), (456, .s64 (.lane 9 18)), (448, .s64 (.lane 9 18)), (440, .s64 (.lane 9 7)), (432, .s64 (.lane 9 7)), (424, .s64 (.lane 9 2)), (416, .s64 (.lane 9 2)), (408, .s64 (.lane 9 12)), (400, .s64 (.lane 9 12)), (392, .s64 (.lane 9 11)), (384, .s64 (.lane 9 11)), (2184, .s64 (.lane 3 8)), (2176, .s64 (.lane 3 8)), (2168, .s64 (.lane 3 5)), (2160, .s64 (.lane 3 5)), (344, .s64 (.lane 9 1)), (336, .s64 (.lane 9 1)), (328, .s64 (.lane 9 5)), (320, .s64 (.lane 9 5)), (312, .s64 (.lane 9 15)), (304, .s64 (.lane 9 15)), (296, .s64 (.lane 9 10)), (288, .s64 (.lane 9 10)), (264, .s64 (.lane 9 20)), (256, .s64 (.lane 9 20)), (1416, .s64 (.lane 2 21)), (1408, .s64 (.lane 1 21)), (2232, .s64 (.lane 2 19)), (2224, .s64 (.lane 1 19)), (1352, .s64 (.lane 2 12)), (1344, .s64 (.lane 1 12)), (1288, .s64 (.lane 2 5)), (1280, .s64 (.lane 1 5)), (1256, .s64 (.lane 2 0)), (1248, .s64 (.lane 1 0)), (2328, .s64 (.lane 2 24)), (2320, .s64 (.lane 1 24)), (2376, .s64 (.lane 2 4)), (2368, .s64 (.lane 1 4)), (2120, .s64 (.lane 2 9)), (2112, .s64 (.lane 1 9)), (2248, .s64 (.lane 2 14)), (2240, .s64 (.lane 1 14)), (2104, .s64 (.lane 2 8)), (2096, .s64 (.lane 1 8)), (1368, .s64 (.lane 2 13)), (1360, .s64 (.lane 1 13)), (1400, .s64 (.lane 2 6)), (1392, .s64 (.lane 1 6)), (1336, .s64 (.lane 2 11)), (1328, .s64 (.lane 1 11)), (1320, .s64 (.lane 2 17)), (1312, .s64 (.lane 1 17)), (1384, .s64 (.lane 2 15)), (1376, .s64 (.lane 1 15)), (1240, .s64 (.lane 2 20)), (1232, .s64 (.lane 1 20)), (2312, .s64 (.lane 2 23)), (2304, .s64 (.lane 1 23)), (2024, .s64 (.lane 2 22)), (2016, .s64 (.lane 1 22)), (2216, .s64 (.lane 2 18)), (2208, .s64 (.lane 1 18)), (1304, .s64 (.lane 2 16)), (1296, .s64 (.lane 1 16)), (1272, .s64 (.lane 2 10)), (1264, .s64 (.lane 1 10)), (616, .s64 (.lane 8 0)), (608, .s64 (.lane 7 0)), (1960, .s64 (.lane 2 1)), (1952, .s64 (.lane 1 1)), (2152, .s64 (.lane 2 2)), (2144, .s64 (.lane 1 2)), (728, .s64 (.lane 8 2)), (720, .s64 (.lane 7 2)), (2040, .s64 (.lane 2 7)), (2032, .s64 (.lane 1 7)), (1656, .s64 (.lane 8 9)), (1648, .s64 (.lane 7 9)), (1672, .s64 (.lane 8 14)), (1664, .s64 (.lane 7 14)), (760, .s64 (.lane 8 18)), (752, .s64 (.lane 7 18)), (744, .s64 (.lane 8 12)), (736, .s64 (.lane 7 12)), (712, .s64 (.lane 8 11)), (704, .s64 (.lane 7 11)), (696, .s64 (.lane 8 16)), (688, .s64 (.lane 7 16)), (792, .s64 (.lane 8 13)), (784, .s64 (.lane 7 13)), (776, .s64 (.lane 8 8)), (768, .s64 (.lane 7 8)), (680, .s64 (.lane 8 6)), (672, .s64 (.lane 7 6)), (664, .s64 (.lane 8 15)), (656, .s64 (.lane 7 15)), (648, .s64 (.lane 8 5)), (640, .s64 (.lane 7 5)), (632, .s64 (.lane 8 10)), (624, .s64 (.lane 7 10)), (1640, .s64 (.lane 8 19)), (1632, .s64 (.lane 7 19)), (488, .s64 (.lane 8 20)), (480, .s64 (.lane 7 20)), (1624, .s64 (.lane 8 17)), (1616, .s64 (.lane 7 17)), (23840, .s64 (.const 0#64)), (23832, .s64 (.const 0#64)), (24032, .s64 (.const 0#64)), (24024, .s64 (.const 0#64)), (24016, .s64 (.const 0#64)), (24008, .s64 (.const 0#64)), (24000, .s64 (.const 0#64)), (23992, .s64 (.const 0#64)), (23984, .s64 (.const 0#64)), (23976, .s64 (.const 0#64)), (23968, .s64 (.const 0#64)), (23960, .s64 (.const 0#64)), (23952, .s64 (.const 0#64)), (23944, .s64 (.const 0#64)), (23936, .s64 (.const 0#64)), (23928, .s64 (.const 0#64)), (23920, .s64 (.const 0#64)), (23912, .s64 (.const 0#64)), (23904, .s64 (.const 0#64)), (23896, .s64 (.const 0#64)), (23888, .s64 (.const 0#64)), (23880, .s64 (.const 0#64)), (23872, .s64 (.const 0#64)), (23856, .s64 (.const 0#64)), (23848, .s64 (.const 0#64)), (1816, .s64 (.lane 8 3)), (1808, .s64 (.lane 7 3)), (1800, .s64 (.lane 8 7)), (1792, .s64 (.lane 7 7)), (2008, .s64 (.lane 8 4)), (2000, .s64 (.lane 7 4)), (808, .s64 (.lane 6 20)), (800, .s64 (.lane 6 20)), (1192, .s64 (.lane 5 2)), (1184, .s64 (.lane 4 2)), (1176, .s64 (.lane 5 6)), (1168, .s64 (.lane 4 6)), (1080, .s64 (.lane 5 17)), (1072, .s64 (.lane 4 17)), (1848, .s64 (.lane 5 19)), (1840, .s64 (.lane 4 19)), (1224, .s64 (.lane 5 3)), (1216, .s64 (.lane 4 3)), (1096, .s64 (.lane 5 12)), (1088, .s64 (.lane 4 12)), (1128, .s64 (.lane 5 1)), (1120, .s64 (.lane 4 1)), (1784, .s64 (.lane 5 14)), (1776, .s64 (.lane 4 14)), (1768, .s64 (.lane 5 8)), (1760, .s64 (.lane 4 8)), (1112, .s64 (.lane 5 13)), (1104, .s64 (.lane 4 13)), (1208, .s64 (.lane 5 18)), (1200, .s64 (.lane 4 18)), (1160, .s64 (.lane 5 11)), (1152, .s64 (.lane 4 11)), (1144, .s64 (.lane 5 5)), (1136, .s64 (.lane 4 5)), (1064, .s64 (.lane 5 16)), (1056, .s64 (.lane 4 16)), (1048, .s64 (.lane 5 10)), (1040, .s64 (.lane 4 10)), (1032, .s64 (.lane 5 20)), (1024, .s64 (.lane 4 20)), (1016, .s64 (.lane 5 15)), (1008, .s64 (.lane 4 15)), (1000, .s64 (.lane 5 0)), (992, .s64 (.lane 4 0)), (1992, .s64 (.lane 5 9)), (1984, .s64 (.lane 4 9)), (1832, .s64 (.lane 5 7)), (1824, .s64 (.lane 4 7)), (2344, .s64 (.lane 5 4)), (2336, .s64 (.lane 4 4)), (19304, .s64 (.const 0#64)), (19296, .s64 (.const 0#64)), (19312, .s64 (.const 0#64)), (200, .s64 (.const 0#64)), (192, .s64 (.const 2032128#64)), (216, .s64 (.const 0#64)), (208, .s64 (.const 2031872#64)), (504, .s64 (.const (~~~0#64))), (496, .s64 (.const (~~~16776960#64))), (536, .s64 (.lane 0 2)), (528, .s64 (.lane 0 2)), (520, .s64 (.lane 0 3)), (512, .s64 (.lane 0 3)), (568, .s64 (.lane 0 0)), (560, .s64 (.lane 0 0)), (552, .s64 (.lane 0 1)), (544, .s64 (.lane 0 1)), (184, .ptr 0 23832), (232, .ptr 0 22539), (240, .ptr 0 13520), (248, .ptr 0 22792), (1544, .s64 (.lane 8 1)), (1536, .s64 (.lane 7 1)), (2056, .s64 (.lane 2 3)), (2048, .s64 (.lane 1 3))]
-
-
-private def b119A5 (r : Nat) : List SVal :=
-  [.ptr 0 22792, .w64 (.const 0#64), .w64 (.const 544#64), .any, .ptr 0 20843, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .v128 (.s64 (.lane 2 13)) (.s64 (.lane 2 12)), .ptr 0 22539, .w64 (.const (BitVec.ofNat 64 r)), .w64 (.const 256#64), .ptr 0 19296, .v128 (.s64 (.lane 3 12)) (.s64 (.lane 3 12)), .v128 (.s64 (.lane 2 14)) (.s64 (.lane 1 14)), .v128 (.s64 (.lane 2 8)) (.s64 (.lane 1 8)), .v128 (.s64 (.lane 2 3)) (.s64 (.lane 1 3)), .v128 (.s64 (.lane 3 1)) (.s64 (.lane 3 1)), .v128 (.s64 (.lane 2 12)) (.s64 (.lane 1 12)), .ptr 0 5808, .v128 (.s64 (.const 0#64)) (.s64 (.lane 2 20)), .ptr 2 0, .v128 (.s64 (.lane 3 12)) (.s64 (.lane 3 12)), .v128 (.s64 (.lane 3 7)) (.s64 (.lane 3 7)), .v128 (.s64 (.lane 3 0)) (.s64 (.lane 3 0)), .v128 (.s64 (.lane 2 10)) (.s64 (.lane 1 10)), .v128 (.s64 (.lane 2 9)) (.s64 (.lane 1 9)), .v128 (.s64 (.lane 2 11)) (.s64 (.lane 1 11)), .v128 (.s64 (.lane 3 0)) (.s64 (.lane 3 0)), .v128 (.s64 (.lane 2 4)) (.s64 (.lane 1 4)), .v128 (.s64 (.lane 3 5)) (.s64 (.lane 3 5)), .v128 (.s64 (.lane 2 18)) (.s64 (.lane 1 18)), .v128 (.s64 (.lane 2 19)) (.s64 (.lane 1 19)), .v128 (.s64 (.lane 3 20)) (.s64 (.lane 3 20)), .v128 (.s64 (.lane 2 15)) (.s64 (.lane 2 14)), .v128 (.s64 (.lane 2 0)) (.s64 (.lane 1 0)), .v128 (.s64 (.lane 3 18)) (.s64 (.lane 3 18)), .v128 (.s64 (.lane 2 13)) (.s64 (.lane 1 13)), .v128 (.s64 (.lane 2 7)) (.s64 (.lane 1 7)), .v128 (.s64 (.lane 2 5)) (.s64 (.lane 1 5)), .v128 (.s64 (.lane 2 1)) (.s64 (.lane 1 1))]
-
-private def b119A6 (r : Nat) : List SVal :=
-  [.w64 (.const (BitVec.ofNat 64 (r + 1))), .w64 (.const 0#64), .w64 (.const 544#64), .any, .ptr 0 20843, .ptr 0 21096, .ptr 0 20832, .ptr 0 25856, .v128 (.s64 (.lane 3 1)) (.s64 (.lane 3 1)), .v128 (.s64 (.lane 3 7)) (.s64 (.lane 3 7)), .ptr 0 22539, .w64 (.const (BitVec.ofNat 64 r)), .w64 (.const 256#64), .ptr 0 19296, .v128 (.s64 (.lane 3 12)) (.s64 (.lane 3 12)), .v128 (.s64 (.lane 2 14)) (.s64 (.lane 1 14)), .v128 (.s64 (.lane 2 8)) (.s64 (.lane 1 8)), .v128 (.s64 (.lane 2 3)) (.s64 (.lane 1 3)), .v128 (.s64 (.lane 2 12)) (.s64 (.lane 1 12)), .ptr 0 5808, .v128 (.s64 (.lane 3 5)) (.s64 (.lane 3 5)), .ptr 2 0, .v128 (.s64 (.lane 3 18)) (.s64 (.lane 3 18)), .v128 (.s64 (.lane 3 0)) (.s64 (.lane 3 0)), .v128 (.s64 (.lane 2 10)) (.s64 (.lane 1 10)), .v128 (.s64 (.lane 2 9)) (.s64 (.lane 1 9)), .v128 (.s64 (.lane 2 11)) (.s64 (.lane 1 11)), .v128 (.s64 (.lane 2 4)) (.s64 (.lane 1 4)), .v128 (.s64 (.lane 2 18)) (.s64 (.lane 1 18)), .v128 (.s64 (.lane 2 19)) (.s64 (.lane 1 19)), .v128 (.s64 (.lane 2 0)) (.s64 (.lane 1 0)), .v128 (.s64 (.lane 3 20)) (.s64 (.lane 3 20)), .v128 (.s64 (.lane 2 13)) (.s64 (.lane 1 13)), .v128 (.s64 (.lane 2 7)) (.s64 (.lane 1 7)), .v128 (.s64 (.lane 2 5)) (.s64 (.lane 1 5)), .v128 (.s64 (.lane 2 1)) (.s64 (.lane 1 1))]
-
-private def b119Sl5 : SSlots :=
-  [(23520, .s64 (.lane 2 19)), (23512, .s64 (.lane 2 18)), (23504, .s64 (.lane 2 17)), (23496, .s64 (.lane 2 16)), (23456, .s64 (.lane 2 11)), (23448, .s64 (.lane 2 10)), (23440, .s64 (.lane 2 9)), (23432, .s64 (.lane 2 8)), (23424, .s64 (.lane 2 7)), (23416, .s64 (.lane 2 6)), (23408, .s64 (.lane 2 5)), (23400, .s64 (.lane 2 4)), (23392, .s64 (.lane 2 3)), (23384, .s64 (.lane 2 2)), (23376, .s64 (.lane 2 1)), (23368, .s64 (.lane 2 0)), (23352, .s64 (.lane 8 19)), (23344, .s64 (.lane 8 18)), (23360, .s64 (.lane 8 20)), (23336, .s64 (.lane 8 17)), (23328, .s64 (.lane 8 16)), (23320, .s64 (.lane 8 15)), (23312, .s64 (.lane 8 14)), (23304, .s64 (.lane 8 13)), (23296, .s64 (.lane 8 12)), (23288, .s64 (.lane 8 11)), (23280, .s64 (.lane 8 10)), (23272, .s64 (.lane 8 9)), (23264, .s64 (.lane 8 8)), (23256, .s64 (.lane 8 7)), (23248, .s64 (.lane 8 6)), (23240, .s64 (.lane 8 5)), (23232, .s64 (.lane 8 4)), (23224, .s64 (.lane 8 3)), (23216, .s64 (.lane 8 2)), (23192, .s64 (.lane 5 20)), (23208, .s64 (.lane 8 1)), (23200, .s64 (.lane 8 0)), (22688, .s64 (.lane 4 20)), (23184, .s64 (.lane 5 19)), (23176, .s64 (.lane 5 18)), (23168, .s64 (.lane 5 17)), (23160, .s64 (.lane 5 16)), (24032, .s64 (.lane 3 20)), (23024, .s64 (.lane 1 20)), (23152, .s64 (.lane 5 15)), (23144, .s64 (.lane 5 14)), (23136, .s64 (.lane 5 13)), (23128, .s64 (.lane 5 12)), (23120, .s64 (.lane 5 11)), (23112, .s64 (.lane 5 10)), (23104, .s64 (.lane 5 9)), (23096, .s64 (.lane 5 8)), (23088, .s64 (.lane 5 7)), (23080, .s64 (.lane 5 6)), (23072, .s64 (.lane 5 5)), (23064, .s64 (.lane 5 4)), (23056, .s64 (.lane 5 3)), (23048, .s64 (.lane 5 2)), (23040, .s64 (.lane 5 1)), (23032, .s64 (.lane 5 0)), (22856, .s64 (.lane 7 20)), (22984, .s64 (.lane 1 15)), (22976, .s64 (.lane 1 14)), (23016, .s64 (.lane 1 19)), (23008, .s64 (.lane 1 18)), (23000, .s64 (.lane 1 17)), (22992, .s64 (.lane 1 16)), (22968, .s64 (.lane 1 13)), (22960, .s64 (.lane 1 12)), (22952, .s64 (.lane 1 11)), (22944, .s64 (.lane 1 10)), (22920, .s64 (.lane 1 7)), (22912, .s64 (.lane 1 6)), (22936, .s64 (.lane 1 9)), (22928, .s64 (.lane 1 8)), (22904, .s64 (.lane 1 5)), (22896, .s64 (.lane 1 4)), (22888, .s64 (.lane 1 3)), (22880, .s64 (.lane 1 2)), (22872, .s64 (.lane 1 1)), (22864, .s64 (.lane 1 0)), (22848, .s64 (.lane 7 19)), (22840, .s64 (.lane 7 18)), (22832, .s64 (.lane 7 17)), (22824, .s64 (.lane 7 16)), (22816, .s64 (.lane 7 15)), (22808, .s64 (.lane 7 14)), (22800, .s64 (.lane 7 13)), (22792, .s64 (.lane 7 12)), (22784, .s64 (.lane 7 11)), (22776, .s64 (.lane 7 10)), (22768, .s64 (.lane 7 9)), (22760, .s64 (.lane 7 8)), (22752, .s64 (.lane 7 7)), (22744, .s64 (.lane 7 6)), (22736, .s64 (.lane 7 5)), (22728, .s64 (.lane 7 4)), (22720, .s64 (.lane 7 3)), (22712, .s64 (.lane 7 2)), (22704, .s64 (.lane 7 1)), (22696, .s64 (.lane 7 0)), (22680, .s64 (.lane 4 19)), (22672, .s64 (.lane 4 18)), (22664, .s64 (.lane 4 17)), (22656, .s64 (.lane 4 16)), (22648, .s64 (.lane 4 15)), (22640, .s64 (.lane 4 14)), (22600, .s64 (.lane 4 9)), (22592, .s64 (.lane 4 8)), (22632, .s64 (.lane 4 13)), (22624, .s64 (.lane 4 12)), (22616, .s64 (.lane 4 11)), (22608, .s64 (.lane 4 10)), (22584, .s64 (.lane 4 7)), (22576, .s64 (.lane 4 6)), (22536, .s64 (.lane 4 1)), (22528, .s64 (.lane 4 0)), (22568, .s64 (.lane 4 5)), (22560, .s64 (.lane 4 4)), (22552, .s64 (.lane 4 3)), (22544, .s64 (.lane 4 2)), (1512, .s64 (.lane 9 19)), (1504, .s64 (.lane 9 18)), (1528, .s64 (.lane 9 17)), (1520, .s64 (.lane 9 16)), (840, .s64 (.lane 9 15)), (832, .s64 (.lane 9 14)), (824, .s64 (.lane 9 11)), (816, .s64 (.lane 9 10)), (872, .s64 (.lane 9 7)), (864, .s64 (.lane 9 6)), (856, .s64 (.lane 9 13)), (848, .s64 (.lane 9 12)), (1480, .s64 (.lane 9 9)), (1472, .s64 (.lane 9 8)), (904, .s64 (.lane 9 5)), (896, .s64 (.lane 9 4)), (888, .s64 (.lane 6 19)), (880, .s64 (.lane 6 18)), (2088, .s64 (.lane 3 19)), (2080, .s64 (.lane 3 19)), (936, .s64 (.lane 6 17)), (928, .s64 (.lane 6 16)), (920, .s64 (.lane 9 3)), (912, .s64 (.lane 9 2)), (1608, .s64 (.lane 3 10)), (1600, .s64 (.lane 3 10)), (984, .s64 (.lane 9 1)), (976, .s64 (.lane 9 0)), (1688, .s64 (.lane 3 16)), (1680, .s64 (.lane 3 16)), (968, .s64 (.lane 6 13)), (960, .s64 (.lane 6 12)), (952, .s64 (.lane 6 15)), (944, .s64 (.lane 6 14)), (23624, .s64 (.lane 6 11)), (23616, .s64 (.lane 6 10)), (1752, .s64 (.lane 3 13)), (1744, .s64 (.lane 3 13)), (23608, .s64 (.lane 6 9)), (23600, .s64 (.lane 6 8)), (1720, .s64 (.lane 3 12)), (1712, .s64 (.lane 3 12)), (23592, .s64 (.lane 6 7)), (23584, .s64 (.lane 6 6)), (1704, .s64 (.lane 3 11)), (1696, .s64 (.lane 3 11)), (1576, .s64 (.lane 3 0)), (1568, .s64 (.lane 3 0)), (2360, .s64 (.lane 3 3)), (2352, .s64 (.lane 3 3)), (1560, .s64 (.lane 3 20)), (1552, .s64 (.lane 3 20)), (2264, .s64 (.lane 3 24)), (2256, .s64 (.lane 3 24)), (1864, .s64 (.lane 3 17)), (1856, .s64 (.lane 3 17)), (23576, .s64 (.lane 6 5)), (23568, .s64 (.lane 6 4)), (23560, .s64 (.lane 6 3)), (23552, .s64 (.lane 6 2)), (23864, .s64 (.lane 9 20)), (2200, .s64 (.lane 3 14)), (2192, .s64 (.lane 3 14)), (23544, .s64 (.lane 6 1)), (23536, .s64 (.lane 6 0)), (2296, .s64 (.lane 3 23)), (2288, .s64 (.lane 3 23)), (1592, .s64 (.lane 3 15)), (1584, .s64 (.lane 3 15)), (1432, .s64 (.lane 3 21)), (1424, .s64 (.lane 3 21)), (1736, .s64 (.lane 3 18)), (1728, .s64 (.lane 3 18)), (1448, .s64 (.lane 3 22)), (1440, .s64 (.lane 3 22)), (23696, .s64 (.lane 6 20)), (280, .s64 (.lane 9 0)), (272, .s64 (.lane 9 0)), (1880, .s64 (.lane 3 1)), (1872, .s64 (.lane 3 1)), (2136, .s64 (.lane 3 2)), (2128, .s64 (.lane 3 2)), (2072, .s64 (.lane 3 4)), (2064, .s64 (.lane 3 4)), (1896, .s64 (.lane 3 6)), (1888, .s64 (.lane 3 6)), (1928, .s64 (.lane 3 7)), (1920, .s64 (.lane 3 7)), (2280, .s64 (.lane 3 9)), (2272, .s64 (.lane 3 9)), (376, .s64 (.lane 9 6)), (368, .s64 (.lane 9 6)), (360, .s64 (.lane 9 16)), (352, .s64 (.lane 9 16)), (1464, .s64 (.lane 9 17)), (1456, .s64 (.lane 9 17)), (1496, .s64 (.lane 9 19)), (1488, .s64 (.lane 9 19)), (472, .s64 (.lane 9 13)), (464, .s64 (.lane 9 13)), (456, .s64 (.lane 9 18)), (448, .s64 (.lane 9 18)), (440, .s64 (.lane 9 7)), (432, .s64 (.lane 9 7)), (424, .s64 (.lane 9 2)), (416, .s64 (.lane 9 2)), (408, .s64 (.lane 9 12)), (400, .s64 (.lane 9 12)), (392, .s64 (.lane 9 11)), (384, .s64 (.lane 9 11)), (2184, .s64 (.lane 3 8)), (2176, .s64 (.lane 3 8)), (2168, .s64 (.lane 3 5)), (2160, .s64 (.lane 3 5)), (344, .s64 (.lane 9 1)), (336, .s64 (.lane 9 1)), (328, .s64 (.lane 9 5)), (320, .s64 (.lane 9 5)), (312, .s64 (.lane 9 15)), (304, .s64 (.lane 9 15)), (296, .s64 (.lane 9 10)), (288, .s64 (.lane 9 10)), (264, .s64 (.lane 9 20)), (256, .s64 (.lane 9 20)), (1416, .s64 (.lane 2 21)), (1408, .s64 (.lane 1 21)), (2232, .s64 (.lane 2 19)), (2224, .s64 (.lane 1 19)), (1352, .s64 (.lane 2 12)), (1344, .s64 (.lane 1 12)), (1288, .s64 (.lane 2 5)), (1280, .s64 (.lane 1 5)), (1256, .s64 (.lane 2 0)), (1248, .s64 (.lane 1 0)), (2328, .s64 (.lane 2 24)), (2320, .s64 (.lane 1 24)), (2376, .s64 (.lane 2 4)), (2368, .s64 (.lane 1 4)), (2120, .s64 (.lane 2 9)), (2112, .s64 (.lane 1 9)), (2248, .s64 (.lane 2 14)), (2240, .s64 (.lane 1 14)), (2104, .s64 (.lane 2 8)), (2096, .s64 (.lane 1 8)), (1368, .s64 (.lane 2 13)), (1360, .s64 (.lane 1 13)), (1400, .s64 (.lane 2 6)), (1392, .s64 (.lane 1 6)), (1336, .s64 (.lane 2 11)), (1328, .s64 (.lane 1 11)), (1320, .s64 (.lane 2 17)), (1312, .s64 (.lane 1 17)), (1384, .s64 (.lane 2 15)), (1376, .s64 (.lane 1 15)), (1240, .s64 (.lane 2 20)), (1232, .s64 (.lane 1 20)), (2312, .s64 (.lane 2 23)), (2304, .s64 (.lane 1 23)), (2024, .s64 (.lane 2 22)), (2016, .s64 (.lane 1 22)), (2216, .s64 (.lane 2 18)), (2208, .s64 (.lane 1 18)), (1304, .s64 (.lane 2 16)), (1296, .s64 (.lane 1 16)), (1272, .s64 (.lane 2 10)), (1264, .s64 (.lane 1 10)), (616, .s64 (.lane 8 0)), (608, .s64 (.lane 7 0)), (1960, .s64 (.lane 2 1)), (1952, .s64 (.lane 1 1)), (2152, .s64 (.lane 2 2)), (2144, .s64 (.lane 1 2)), (728, .s64 (.lane 8 2)), (720, .s64 (.lane 7 2)), (2040, .s64 (.lane 2 7)), (2032, .s64 (.lane 1 7)), (1656, .s64 (.lane 8 9)), (1648, .s64 (.lane 7 9)), (1672, .s64 (.lane 8 14)), (1664, .s64 (.lane 7 14)), (760, .s64 (.lane 8 18)), (752, .s64 (.lane 7 18)), (744, .s64 (.lane 8 12)), (736, .s64 (.lane 7 12)), (712, .s64 (.lane 8 11)), (704, .s64 (.lane 7 11)), (696, .s64 (.lane 8 16)), (688, .s64 (.lane 7 16)), (792, .s64 (.lane 8 13)), (784, .s64 (.lane 7 13)), (776, .s64 (.lane 8 8)), (768, .s64 (.lane 7 8)), (680, .s64 (.lane 8 6)), (672, .s64 (.lane 7 6)), (664, .s64 (.lane 8 15)), (656, .s64 (.lane 7 15)), (648, .s64 (.lane 8 5)), (640, .s64 (.lane 7 5)), (632, .s64 (.lane 8 10)), (624, .s64 (.lane 7 10)), (1640, .s64 (.lane 8 19)), (1632, .s64 (.lane 7 19)), (488, .s64 (.lane 8 20)), (480, .s64 (.lane 7 20)), (1624, .s64 (.lane 8 17)), (1616, .s64 (.lane 7 17)), (23840, .s64 (.const 0#64)), (23832, .s64 (.const 0#64)), (24024, .s64 (.const 0#64)), (24016, .s64 (.const 0#64)), (24008, .s64 (.const 0#64)), (24000, .s64 (.const 0#64)), (23992, .s64 (.const 0#64)), (23984, .s64 (.const 0#64)), (23976, .s64 (.const 0#64)), (23968, .s64 (.const 0#64)), (23960, .s64 (.const 0#64)), (23952, .s64 (.const 0#64)), (23944, .s64 (.const 0#64)), (23936, .s64 (.const 0#64)), (23928, .s64 (.const 0#64)), (23920, .s64 (.const 0#64)), (23912, .s64 (.const 0#64)), (23904, .s64 (.const 0#64)), (23896, .s64 (.const 0#64)), (23888, .s64 (.const 0#64)), (23880, .s64 (.const 0#64)), (23872, .s64 (.const 0#64)), (23856, .s64 (.const 0#64)), (23848, .s64 (.const 0#64)), (1816, .s64 (.lane 8 3)), (1808, .s64 (.lane 7 3)), (1800, .s64 (.lane 8 7)), (1792, .s64 (.lane 7 7)), (2008, .s64 (.lane 8 4)), (2000, .s64 (.lane 7 4)), (808, .s64 (.lane 6 20)), (800, .s64 (.lane 6 20)), (1192, .s64 (.lane 5 2)), (1184, .s64 (.lane 4 2)), (1176, .s64 (.lane 5 6)), (1168, .s64 (.lane 4 6)), (1080, .s64 (.lane 5 17)), (1072, .s64 (.lane 4 17)), (1848, .s64 (.lane 5 19)), (1840, .s64 (.lane 4 19)), (1224, .s64 (.lane 5 3)), (1216, .s64 (.lane 4 3)), (1096, .s64 (.lane 5 12)), (1088, .s64 (.lane 4 12)), (1128, .s64 (.lane 5 1)), (1120, .s64 (.lane 4 1)), (1784, .s64 (.lane 5 14)), (1776, .s64 (.lane 4 14)), (1768, .s64 (.lane 5 8)), (1760, .s64 (.lane 4 8)), (1112, .s64 (.lane 5 13)), (1104, .s64 (.lane 4 13)), (1208, .s64 (.lane 5 18)), (1200, .s64 (.lane 4 18)), (1160, .s64 (.lane 5 11)), (1152, .s64 (.lane 4 11)), (1144, .s64 (.lane 5 5)), (1136, .s64 (.lane 4 5)), (1064, .s64 (.lane 5 16)), (1056, .s64 (.lane 4 16)), (1048, .s64 (.lane 5 10)), (1040, .s64 (.lane 4 10)), (1032, .s64 (.lane 5 20)), (1024, .s64 (.lane 4 20)), (1016, .s64 (.lane 5 15)), (1008, .s64 (.lane 4 15)), (1000, .s64 (.lane 5 0)), (992, .s64 (.lane 4 0)), (1992, .s64 (.lane 5 9)), (1984, .s64 (.lane 4 9)), (1832, .s64 (.lane 5 7)), (1824, .s64 (.lane 4 7)), (2344, .s64 (.lane 5 4)), (2336, .s64 (.lane 4 4)), (19304, .s64 (.const 0#64)), (19296, .s64 (.const 0#64)), (19312, .s64 (.const 0#64)), (200, .s64 (.const 0#64)), (192, .s64 (.const 2032128#64)), (216, .s64 (.const 0#64)), (208, .s64 (.const 2031872#64)), (504, .s64 (.const (~~~0#64))), (496, .s64 (.const (~~~16776960#64))), (536, .s64 (.lane 0 2)), (528, .s64 (.lane 0 2)), (520, .s64 (.lane 0 3)), (512, .s64 (.lane 0 3)), (568, .s64 (.lane 0 0)), (560, .s64 (.lane 0 0)), (552, .s64 (.lane 0 1)), (544, .s64 (.lane 0 1)), (184, .ptr 0 23832), (232, .ptr 0 22539), (240, .ptr 0 13520), (248, .ptr 0 22792), (1544, .s64 (.lane 8 1)), (1536, .s64 (.lane 7 1)), (2056, .s64 (.lane 2 3)), (2048, .s64 (.lane 1 3))]
-
-private def b119Sl6 : SSlots :=
-  [(24024, .s64 (.lane 3 19)), (24016, .s64 (.lane 3 18)), (24008, .s64 (.lane 3 17)), (24000, .s64 (.lane 3 16)), (23992, .s64 (.lane 3 15)), (23984, .s64 (.lane 3 14)), (23960, .s64 (.lane 3 11)), (23952, .s64 (.lane 3 10)), (23944, .s64 (.lane 3 9)), (23936, .s64 (.lane 3 8)), (23976, .s64 (.lane 3 13)), (23968, .s64 (.lane 3 12)), (23912, .s64 (.lane 3 5)), (23904, .s64 (.lane 3 4)), (23928, .s64 (.lane 3 7)), (23920, .s64 (.lane 3 6)), (23856, .s64 (.lane 9 19)), (23848, .s64 (.lane 9 18)), (23896, .s64 (.lane 3 3)), (23888, .s64 (.lane 3 2)), (23880, .s64 (.lane 3 1)), (23872, .s64 (.lane 3 0)), (23824, .s64 (.lane 9 15)), (23816, .s64 (.lane 9 14)), (23808, .s64 (.lane 9 13)), (23800, .s64 (.lane 9 12)), (23840, .s64 (.lane 9 17)), (23832, .s64 (.lane 9 16)), (23792, .s64 (.lane 9 11)), (23784, .s64 (.lane 9 10)), (23776, .s64 (.lane 9 9)), (23768, .s64 (.lane 9 8)), (23760, .s64 (.lane 9 7)), (23752, .s64 (.lane 9 6)), (23744, .s64 (.lane 9 5)), (23736, .s64 (.lane 9 4)), (23688, .s64 (.lane 6 19)), (23680, .s64 (.lane 6 18)), (23728, .s64 (.lane 9 3)), (23720, .s64 (.lane 9 2)), (23712, .s64 (.lane 9 1)), (23704, .s64 (.lane 9 0)), (23672, .s64 (.lane 6 17)), (23664, .s64 (.lane 6 16)), (23640, .s64 (.lane 6 13)), (23632, .s64 (.lane 6 12)), (23656, .s64 (.lane 6 15)), (23648, .s64 (.lane 6 14)), (23528, .s64 (.lane 2 20)), (23488, .s64 (.lane 2 15)), (23480, .s64 (.lane 2 14)), (23472, .s64 (.lane 2 13)), (23464, .s64 (.lane 2 12)), (23520, .s64 (.lane 2 19)), (23512, .s64 (.lane 2 18)), (23504, .s64 (.lane 2 17)), (23496, .s64 (.lane 2 16)), (23456, .s64 (.lane 2 11)), (23448, .s64 (.lane 2 10)), (23440, .s64 (.lane 2 9)), (23432, .s64 (.lane 2 8)), (23424, .s64 (.lane 2 7)), (23416, .s64 (.lane 2 6)), (23408, .s64 (.lane 2 5)), (23400, .s64 (.lane 2 4)), (23392, .s64 (.lane 2 3)), (23384, .s64 (.lane 2 2)), (23376, .s64 (.lane 2 1)), (23368, .s64 (.lane 2 0)), (23352, .s64 (.lane 8 19)), (23344, .s64 (.lane 8 18)), (23360, .s64 (.lane 8 20)), (23336, .s64 (.lane 8 17)), (23328, .s64 (.lane 8 16)), (23320, .s64 (.lane 8 15)), (23312, .s64 (.lane 8 14)), (23304, .s64 (.lane 8 13)), (23296, .s64 (.lane 8 12)), (23288, .s64 (.lane 8 11)), (23280, .s64 (.lane 8 10)), (23272, .s64 (.lane 8 9)), (23264, .s64 (.lane 8 8)), (23256, .s64 (.lane 8 7)), (23248, .s64 (.lane 8 6)), (23240, .s64 (.lane 8 5)), (23232, .s64 (.lane 8 4)), (23224, .s64 (.lane 8 3)), (23216, .s64 (.lane 8 2)), (23192, .s64 (.lane 5 20)), (23208, .s64 (.lane 8 1)), (23200, .s64 (.lane 8 0)), (22688, .s64 (.lane 4 20)), (23184, .s64 (.lane 5 19)), (23176, .s64 (.lane 5 18)), (23168, .s64 (.lane 5 17)), (23160, .s64 (.lane 5 16)), (24032, .s64 (.lane 3 20)), (23024, .s64 (.lane 1 20)), (23152, .s64 (.lane 5 15)), (23144, .s64 (.lane 5 14)), (23136, .s64 (.lane 5 13)), (23128, .s64 (.lane 5 12)), (23120, .s64 (.lane 5 11)), (23112, .s64 (.lane 5 10)), (23104, .s64 (.lane 5 9)), (23096, .s64 (.lane 5 8)), (23088, .s64 (.lane 5 7)), (23080, .s64 (.lane 5 6)), (23072, .s64 (.lane 5 5)), (23064, .s64 (.lane 5 4)), (23056, .s64 (.lane 5 3)), (23048, .s64 (.lane 5 2)), (23040, .s64 (.lane 5 1)), (23032, .s64 (.lane 5 0)), (22856, .s64 (.lane 7 20)), (22984, .s64 (.lane 1 15)), (22976, .s64 (.lane 1 14)), (23016, .s64 (.lane 1 19)), (23008, .s64 (.lane 1 18)), (23000, .s64 (.lane 1 17)), (22992, .s64 (.lane 1 16)), (22968, .s64 (.lane 1 13)), (22960, .s64 (.lane 1 12)), (22952, .s64 (.lane 1 11)), (22944, .s64 (.lane 1 10)), (22920, .s64 (.lane 1 7)), (22912, .s64 (.lane 1 6)), (22936, .s64 (.lane 1 9)), (22928, .s64 (.lane 1 8)), (22904, .s64 (.lane 1 5)), (22896, .s64 (.lane 1 4)), (22888, .s64 (.lane 1 3)), (22880, .s64 (.lane 1 2)), (22872, .s64 (.lane 1 1)), (22864, .s64 (.lane 1 0)), (22848, .s64 (.lane 7 19)), (22840, .s64 (.lane 7 18)), (22832, .s64 (.lane 7 17)), (22824, .s64 (.lane 7 16)), (22816, .s64 (.lane 7 15)), (22808, .s64 (.lane 7 14)), (22800, .s64 (.lane 7 13)), (22792, .s64 (.lane 7 12)), (22784, .s64 (.lane 7 11)), (22776, .s64 (.lane 7 10)), (22768, .s64 (.lane 7 9)), (22760, .s64 (.lane 7 8)), (22752, .s64 (.lane 7 7)), (22744, .s64 (.lane 7 6)), (22736, .s64 (.lane 7 5)), (22728, .s64 (.lane 7 4)), (22720, .s64 (.lane 7 3)), (22712, .s64 (.lane 7 2)), (22704, .s64 (.lane 7 1)), (22696, .s64 (.lane 7 0)), (22680, .s64 (.lane 4 19)), (22672, .s64 (.lane 4 18)), (22664, .s64 (.lane 4 17)), (22656, .s64 (.lane 4 16)), (22648, .s64 (.lane 4 15)), (22640, .s64 (.lane 4 14)), (22600, .s64 (.lane 4 9)), (22592, .s64 (.lane 4 8)), (22632, .s64 (.lane 4 13)), (22624, .s64 (.lane 4 12)), (22616, .s64 (.lane 4 11)), (22608, .s64 (.lane 4 10)), (22584, .s64 (.lane 4 7)), (22576, .s64 (.lane 4 6)), (22536, .s64 (.lane 4 1)), (22528, .s64 (.lane 4 0)), (22568, .s64 (.lane 4 5)), (22560, .s64 (.lane 4 4)), (22552, .s64 (.lane 4 3)), (22544, .s64 (.lane 4 2)), (1512, .s64 (.lane 9 19)), (1504, .s64 (.lane 9 18)), (1528, .s64 (.lane 9 17)), (1520, .s64 (.lane 9 16)), (840, .s64 (.lane 9 15)), (832, .s64 (.lane 9 14)), (824, .s64 (.lane 9 11)), (816, .s64 (.lane 9 10)), (872, .s64 (.lane 9 7)), (864, .s64 (.lane 9 6)), (856, .s64 (.lane 9 13)), (848, .s64 (.lane 9 12)), (1480, .s64 (.lane 9 9)), (1472, .s64 (.lane 9 8)), (904, .s64 (.lane 9 5)), (896, .s64 (.lane 9 4)), (888, .s64 (.lane 6 19)), (880, .s64 (.lane 6 18)), (2088, .s64 (.lane 3 19)), (2080, .s64 (.lane 3 19)), (936, .s64 (.lane 6 17)), (928, .s64 (.lane 6 16)), (920, .s64 (.lane 9 3)), (912, .s64 (.lane 9 2)), (1608, .s64 (.lane 3 10)), (1600, .s64 (.lane 3 10)), (984, .s64 (.lane 9 1)), (976, .s64 (.lane 9 0)), (1688, .s64 (.lane 3 16)), (1680, .s64 (.lane 3 16)), (968, .s64 (.lane 6 13)), (960, .s64 (.lane 6 12)), (952, .s64 (.lane 6 15)), (944, .s64 (.lane 6 14)), (23624, .s64 (.lane 6 11)), (23616, .s64 (.lane 6 10)), (1752, .s64 (.lane 3 13)), (1744, .s64 (.lane 3 13)), (23608, .s64 (.lane 6 9)), (23600, .s64 (.lane 6 8)), (1720, .s64 (.lane 3 12)), (1712, .s64 (.lane 3 12)), (23592, .s64 (.lane 6 7)), (23584, .s64 (.lane 6 6)), (1704, .s64 (.lane 3 11)), (1696, .s64 (.lane 3 11)), (1576, .s64 (.lane 3 0)), (1568, .s64 (.lane 3 0)), (2360, .s64 (.lane 3 3)), (2352, .s64 (.lane 3 3)), (1560, .s64 (.lane 3 20)), (1552, .s64 (.lane 3 20)), (2264, .s64 (.lane 3 24)), (2256, .s64 (.lane 3 24)), (1864, .s64 (.lane 3 17)), (1856, .s64 (.lane 3 17)), (23576, .s64 (.lane 6 5)), (23568, .s64 (.lane 6 4)), (23560, .s64 (.lane 6 3)), (23552, .s64 (.lane 6 2)), (23864, .s64 (.lane 9 20)), (2200, .s64 (.lane 3 14)), (2192, .s64 (.lane 3 14)), (23544, .s64 (.lane 6 1)), (23536, .s64 (.lane 6 0)), (2296, .s64 (.lane 3 23)), (2288, .s64 (.lane 3 23)), (1592, .s64 (.lane 3 15)), (1584, .s64 (.lane 3 15)), (1432, .s64 (.lane 3 21)), (1424, .s64 (.lane 3 21)), (1736, .s64 (.lane 3 18)), (1728, .s64 (.lane 3 18)), (1448, .s64 (.lane 3 22)), (1440, .s64 (.lane 3 22)), (23696, .s64 (.lane 6 20)), (280, .s64 (.lane 9 0)), (272, .s64 (.lane 9 0)), (1880, .s64 (.lane 3 1)), (1872, .s64 (.lane 3 1)), (2136, .s64 (.lane 3 2)), (2128, .s64 (.lane 3 2)), (2072, .s64 (.lane 3 4)), (2064, .s64 (.lane 3 4)), (1896, .s64 (.lane 3 6)), (1888, .s64 (.lane 3 6)), (1928, .s64 (.lane 3 7)), (1920, .s64 (.lane 3 7)), (2280, .s64 (.lane 3 9)), (2272, .s64 (.lane 3 9)), (376, .s64 (.lane 9 6)), (368, .s64 (.lane 9 6)), (360, .s64 (.lane 9 16)), (352, .s64 (.lane 9 16)), (1464, .s64 (.lane 9 17)), (1456, .s64 (.lane 9 17)), (1496, .s64 (.lane 9 19)), (1488, .s64 (.lane 9 19)), (472, .s64 (.lane 9 13)), (464, .s64 (.lane 9 13)), (456, .s64 (.lane 9 18)), (448, .s64 (.lane 9 18)), (440, .s64 (.lane 9 7)), (432, .s64 (.lane 9 7)), (424, .s64 (.lane 9 2)), (416, .s64 (.lane 9 2)), (408, .s64 (.lane 9 12)), (400, .s64 (.lane 9 12)), (392, .s64 (.lane 9 11)), (384, .s64 (.lane 9 11)), (2184, .s64 (.lane 3 8)), (2176, .s64 (.lane 3 8)), (2168, .s64 (.lane 3 5)), (2160, .s64 (.lane 3 5)), (344, .s64 (.lane 9 1)), (336, .s64 (.lane 9 1)), (328, .s64 (.lane 9 5)), (320, .s64 (.lane 9 5)), (312, .s64 (.lane 9 15)), (304, .s64 (.lane 9 15)), (296, .s64 (.lane 9 10)), (288, .s64 (.lane 9 10)), (264, .s64 (.lane 9 20)), (256, .s64 (.lane 9 20)), (1416, .s64 (.lane 2 21)), (1408, .s64 (.lane 1 21)), (2232, .s64 (.lane 2 19)), (2224, .s64 (.lane 1 19)), (1352, .s64 (.lane 2 12)), (1344, .s64 (.lane 1 12)), (1288, .s64 (.lane 2 5)), (1280, .s64 (.lane 1 5)), (1256, .s64 (.lane 2 0)), (1248, .s64 (.lane 1 0)), (2328, .s64 (.lane 2 24)), (2320, .s64 (.lane 1 24)), (2376, .s64 (.lane 2 4)), (2368, .s64 (.lane 1 4)), (2120, .s64 (.lane 2 9)), (2112, .s64 (.lane 1 9)), (2248, .s64 (.lane 2 14)), (2240, .s64 (.lane 1 14)), (2104, .s64 (.lane 2 8)), (2096, .s64 (.lane 1 8)), (1368, .s64 (.lane 2 13)), (1360, .s64 (.lane 1 13)), (1400, .s64 (.lane 2 6)), (1392, .s64 (.lane 1 6)), (1336, .s64 (.lane 2 11)), (1328, .s64 (.lane 1 11)), (1320, .s64 (.lane 2 17)), (1312, .s64 (.lane 1 17)), (1384, .s64 (.lane 2 15)), (1376, .s64 (.lane 1 15)), (1240, .s64 (.lane 2 20)), (1232, .s64 (.lane 1 20)), (2312, .s64 (.lane 2 23)), (2304, .s64 (.lane 1 23)), (2024, .s64 (.lane 2 22)), (2016, .s64 (.lane 1 22)), (2216, .s64 (.lane 2 18)), (2208, .s64 (.lane 1 18)), (1304, .s64 (.lane 2 16)), (1296, .s64 (.lane 1 16)), (1272, .s64 (.lane 2 10)), (1264, .s64 (.lane 1 10)), (616, .s64 (.lane 8 0)), (608, .s64 (.lane 7 0)), (1960, .s64 (.lane 2 1)), (1952, .s64 (.lane 1 1)), (2152, .s64 (.lane 2 2)), (2144, .s64 (.lane 1 2)), (728, .s64 (.lane 8 2)), (720, .s64 (.lane 7 2)), (2040, .s64 (.lane 2 7)), (2032, .s64 (.lane 1 7)), (1656, .s64 (.lane 8 9)), (1648, .s64 (.lane 7 9)), (1672, .s64 (.lane 8 14)), (1664, .s64 (.lane 7 14)), (760, .s64 (.lane 8 18)), (752, .s64 (.lane 7 18)), (744, .s64 (.lane 8 12)), (736, .s64 (.lane 7 12)), (712, .s64 (.lane 8 11)), (704, .s64 (.lane 7 11)), (696, .s64 (.lane 8 16)), (688, .s64 (.lane 7 16)), (792, .s64 (.lane 8 13)), (784, .s64 (.lane 7 13)), (776, .s64 (.lane 8 8)), (768, .s64 (.lane 7 8)), (680, .s64 (.lane 8 6)), (672, .s64 (.lane 7 6)), (664, .s64 (.lane 8 15)), (656, .s64 (.lane 7 15)), (648, .s64 (.lane 8 5)), (640, .s64 (.lane 7 5)), (632, .s64 (.lane 8 10)), (624, .s64 (.lane 7 10)), (1640, .s64 (.lane 8 19)), (1632, .s64 (.lane 7 19)), (488, .s64 (.lane 8 20)), (480, .s64 (.lane 7 20)), (1624, .s64 (.lane 8 17)), (1616, .s64 (.lane 7 17)), (1816, .s64 (.lane 8 3)), (1808, .s64 (.lane 7 3)), (1800, .s64 (.lane 8 7)), (1792, .s64 (.lane 7 7)), (2008, .s64 (.lane 8 4)), (2000, .s64 (.lane 7 4)), (808, .s64 (.lane 6 20)), (800, .s64 (.lane 6 20)), (1192, .s64 (.lane 5 2)), (1184, .s64 (.lane 4 2)), (1176, .s64 (.lane 5 6)), (1168, .s64 (.lane 4 6)), (1080, .s64 (.lane 5 17)), (1072, .s64 (.lane 4 17)), (1848, .s64 (.lane 5 19)), (1840, .s64 (.lane 4 19)), (1224, .s64 (.lane 5 3)), (1216, .s64 (.lane 4 3)), (1096, .s64 (.lane 5 12)), (1088, .s64 (.lane 4 12)), (1128, .s64 (.lane 5 1)), (1120, .s64 (.lane 4 1)), (1784, .s64 (.lane 5 14)), (1776, .s64 (.lane 4 14)), (1768, .s64 (.lane 5 8)), (1760, .s64 (.lane 4 8)), (1112, .s64 (.lane 5 13)), (1104, .s64 (.lane 4 13)), (1208, .s64 (.lane 5 18)), (1200, .s64 (.lane 4 18)), (1160, .s64 (.lane 5 11)), (1152, .s64 (.lane 4 11)), (1144, .s64 (.lane 5 5)), (1136, .s64 (.lane 4 5)), (1064, .s64 (.lane 5 16)), (1056, .s64 (.lane 4 16)), (1048, .s64 (.lane 5 10)), (1040, .s64 (.lane 4 10)), (1032, .s64 (.lane 5 20)), (1024, .s64 (.lane 4 20)), (1016, .s64 (.lane 5 15)), (1008, .s64 (.lane 4 15)), (1000, .s64 (.lane 5 0)), (992, .s64 (.lane 4 0)), (1992, .s64 (.lane 5 9)), (1984, .s64 (.lane 4 9)), (1832, .s64 (.lane 5 7)), (1824, .s64 (.lane 4 7)), (2344, .s64 (.lane 5 4)), (2336, .s64 (.lane 4 4)), (19304, .s64 (.const 0#64)), (19296, .s64 (.const 0#64)), (19312, .s64 (.const 0#64)), (200, .s64 (.const 0#64)), (192, .s64 (.const 2032128#64)), (216, .s64 (.const 0#64)), (208, .s64 (.const 2031872#64)), (504, .s64 (.const (~~~0#64))), (496, .s64 (.const (~~~16776960#64))), (536, .s64 (.lane 0 2)), (528, .s64 (.lane 0 2)), (520, .s64 (.lane 0 3)), (512, .s64 (.lane 0 3)), (568, .s64 (.lane 0 0)), (560, .s64 (.lane 0 0)), (552, .s64 (.lane 0 1)), (544, .s64 (.lane 0 1)), (184, .ptr 0 23832), (232, .ptr 0 22539), (240, .ptr 0 13520), (248, .ptr 0 22792), (1544, .s64 (.lane 8 1)), (1536, .s64 (.lane 7 1)), (2056, .s64 (.lane 2 3)), (2048, .s64 (.lane 1 3))]
-
-private def checkB119Args6 (r : Nat) : Bool :=
-  let aN := b119A6 r
-  sValBeq (aN.getD 0 .any) (.w64 (.const (BitVec.ofNat 64 (r + 1)))) &&
-  sValBeq (aN.getD 11 .any) (.w64 (.const (BitVec.ofNat 64 r))) &&
-  listEqBy sValBeq ((aN.set 0 (.w64 (s64Lane 14 1))).set 11 (.w64 (s64Lane 14 0))) a126Sym
-
-private theorem checkB119Fast_of_chunks (r : Nat)
-    (h1 : sCheckRunChunk 2 119 (e119L.set 6 (.w64 (.const (BitVec.ofNat 64 r)))) sl115L 121 (b119A2 r) b119Sl2 = true)
-    (h2 : sCheckRunChunk 2 121 (b119A2 r) b119Sl2 123 (b119A4 r) b119Sl4 = true)
-    (h3 : sCheckRunChunk 1 123 (b119A4 r) b119Sl4 124 (b119A5 r) b119Sl5 = true)
-    (h4 : sCheckRunChunk 1 124 (b119A5 r) b119Sl5 126 (b119A6 r) b119Sl6 = true)
-    (hA : checkB119Args6 r = true)
-    (hSub : sSlotsSubFast b119Sl6 sl126Inv = true)
-    (hOut : initOutCheck b119Sl6 = true) :
-    checkB119Fast r = true := by
-  have h6 : sRunN 6 119 (e119L.set 6 (.w64 (.const (BitVec.ofNat 64 r)))) sl115L =
-      some (.jump 126 (b119A6 r) b119Sl6) := by
-    rw [show (6 : Nat) = 2 + (2 + (1 + 1)) from rfl, sRunN_add, sRunN_of_chunk h1]
-    dsimp only; rw [sRunN_add, sRunN_of_chunk h2]
-    dsimp only; rw [sRunN_add, sRunN_of_chunk h3]
-    exact sRunN_of_chunk h4
-  unfold checkB119Args6 at hA; simp only [Bool.and_eq_true] at hA
-  rcases hA with ⟨⟨hA1, hA2⟩, hA3⟩
-  unfold checkB119Fast; rw [h6]
-  simp only [hA1, hA2, hA3, hSub, hOut, Bool.and_self]
+private def checkB119FastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Bool := checkB119Res (sRunSlotsFastBt bt 6 119 e119L sl115L)
+private def checkB119Fast : Bool := checkB119Res (sRunSlotsFast 6 119 e119L sl115L)
+private theorem checkB119Res_sound {res : Option (BlockId × List SVal × NatTrie S64Val)} (h : checkB119Res res = true) :
+    ∃ aN tN, res = some (126, aN, tN) ∧ sValBeq (aN.getD 0 .any) (.w64 (.laneAdd1 14 0)) = true ∧
+      listEqBy sValBeq (aN.set 0 (.w64 (s64Lane 14 1))) a126Sym = true ∧
+      sSlotsSubWith (sTrieGet tN) sl126Inv = true ∧ initOutCheckWith (sTrieGet tN) = true := by
+  cases res with | none => cases h | some p => rcases p with ⟨_, aN, tN⟩; simp only [checkB119Res, Bool.and_eq_true, Nat.beq_eq] at h; rcases h with ⟨⟨⟨⟨rfl, h0⟩, hAN⟩, hSl⟩, hOut⟩; exact ⟨aN, tN, rfl, h0, hAN, hSl, hOut⟩
+private def checkB169Res : Option (BlockId × List SVal × NatTrie S64Val) → Bool
+  | some (tgt, aN, tN) => Nat.beq tgt 170 && listEqBy sValBeq aN a170L && sSlotsSubWith (sTrieGet tN) sl170L | none => false
+private def checkB169FastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Bool := checkB169Res (sStepSlotsFastBt bt 169 a169Sym (slWithCtrs sl169Inv))
+private def checkB169Fast : Bool := checkB169Res (sStepSlotsFast 169 a169Sym (slWithCtrs sl169Inv))
+private theorem checkB169Res_sound {res : Option (BlockId × List SVal × NatTrie S64Val)} (h : checkB169Res res = true) :
+    ∃ aN tN, res = some (170, aN, tN) ∧ listEqBy sValBeq aN a170L = true ∧ sSlotsSubWith (sTrieGet tN) sl170L = true := by
+  cases res with | none => cases h | some p => rcases p with ⟨_, aN, tN⟩; simp only [checkB169Res, Bool.and_eq_true, Nat.beq_eq] at h; rcases h with ⟨⟨rfl, hA⟩, hS⟩; exact ⟨aN, tN, rfl, hA, hS⟩
+private def checkB180Res : Option (BlockId × List SVal × NatTrie S64Val) → Bool
+  | some (tgt, aN, tN) => Nat.beq tgt 183 && listEqBy sValBeq aN a183Sym && sSlotsSubWith (sTrieGet tN) sl183Inv && refillOutCheckWith (sTrieGet tN) | none => false
+private def checkB180FastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Bool := checkB180Res (sRunSlotsFastBt bt 2 180 e180L sl176L)
+private def checkB180Fast : Bool := checkB180Res (sRunSlotsFast 2 180 e180L sl176L)
+private theorem checkB180Res_sound {res : Option (BlockId × List SVal × NatTrie S64Val)} (h : checkB180Res res = true) :
+    ∃ aN tN, res = some (183, aN, tN) ∧ listEqBy sValBeq aN a183Sym = true ∧ sSlotsSubWith (sTrieGet tN) sl183Inv = true ∧ refillOutCheckWith (sTrieGet tN) = true := by
+  cases res with | none => cases h | some p => rcases p with ⟨_, aN, tN⟩; simp only [checkB180Res, Bool.and_eq_true, Nat.beq_eq] at h; rcases h with ⟨⟨⟨rfl, hA⟩, hS⟩, hR⟩; exact ⟨aN, tN, rfl, hA, hS, hR⟩
 
 private theorem cert_b85 :
-    checkGlueFast 1 85 89 a85Init sl85Init none eqId none (a89Of 0) sl89Lit = true := by decide +kernel
+    checkGlueFast 1 85 89 a85Init sl85Init none eqId none (a89Of 0) sl89Lit = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 85 89 a85Init sl85Init none eqId none (a89Of 0) sl89Lit) (by decide +kernel)
 private theorem cert_b89_0 :
-    checkGlueFast 1 89 90 (a89Of 0) sl89Lit (some (8, 0)) eqId (some (0, false)) a90L sl90L = true := by decide +kernel
+    checkGlueFast 1 89 90 (a89Of 0) sl89Lit (some (8, 0)) eqId (some (0, false)) a90L sl90L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 89 90 (a89Of 0) sl89Lit (some (8, 0)) eqId (some (0, false)) a90L sl90L) (by decide +kernel)
 private theorem cert_b89_1 :
-    checkGlueFast 1 89 90 (a89Of 1) sl89Lit (some (8, 1)) eqId (some (1, false)) a90L sl90L = true := by decide +kernel
+    checkGlueFast 1 89 90 (a89Of 1) sl89Lit (some (8, 1)) eqId (some (1, false)) a90L sl90L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 89 90 (a89Of 1) sl89Lit (some (8, 1)) eqId (some (1, false)) a90L sl90L) (by decide +kernel)
 private theorem cert_b89_2 :
-    checkGlueFast 1 89 90 (a89Of 2) sl89Lit (some (8, 2)) eqId (some (2, false)) a90L sl90L = true := by decide +kernel
-private theorem cert_k1 : checkKeccakLoop 1 2 0 90 94 a90L e94L sl90L sl90L = true := by decide +kernel
+    checkGlueFast 1 89 90 (a89Of 2) sl89Lit (some (8, 2)) eqId (some (2, false)) a90L sl90L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 89 90 (a89Of 2) sl89Lit (some (8, 2)) eqId (some (2, false)) a90L sl90L) (by decide +kernel)
+private theorem cert_k1 : checkKeccakLoop 1 2 0 90 94 a90L e94L sl90L sl90L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 1 2 0 90 94 a90L e94L sl90L sl90L) (by decide +kernel))
 private theorem cert_b94_0 :
-    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 0#64))) (sSlotsSet64 sl90L 2288 (sC 0#64)) (some (7, 0)) eqId (some (0, true)) a95L sl95L = true := by decide +kernel
+    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 0#64))) (sSlotsSet64 sl90L 2288 (sC 0#64)) (some (7, 0)) eqId (some (0, true)) a95L sl95L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 94 95 (e94L.set 7 (.w64 (.const 0#64))) (sSlotsSet64 sl90L 2288 (sC 0#64)) (some (7, 0)) eqId (some (0, true)) a95L sl95L) (by decide +kernel)
 private theorem cert_b94_1 :
-    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 1#64))) (sSlotsSet64 sl90L 2288 (sC 1#64)) (some (7, 1)) eqId (some (1, true)) a95L sl95L = true := by decide +kernel
+    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 1#64))) (sSlotsSet64 sl90L 2288 (sC 1#64)) (some (7, 1)) eqId (some (1, true)) a95L sl95L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 94 95 (e94L.set 7 (.w64 (.const 1#64))) (sSlotsSet64 sl90L 2288 (sC 1#64)) (some (7, 1)) eqId (some (1, true)) a95L sl95L) (by decide +kernel)
 private theorem cert_b94_2 :
-    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 2#64))) (sSlotsSet64 sl90L 2288 (sC 2#64)) (some (7, 2)) eqId (some (2, true)) a95L sl95L = true := by decide +kernel
-private theorem cert_k2 : checkKeccakLoop 3 3 0 95 99 a95L e99L sl95L sl99L = true := by decide +kernel
+    checkGlueFast 1 94 95 (e94L.set 7 (.w64 (.const 2#64))) (sSlotsSet64 sl90L 2288 (sC 2#64)) (some (7, 2)) eqId (some (2, true)) a95L sl95L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 94 95 (e94L.set 7 (.w64 (.const 2#64))) (sSlotsSet64 sl90L 2288 (sC 2#64)) (some (7, 2)) eqId (some (2, true)) a95L sl95L) (by decide +kernel)
+private theorem cert_k2 : checkKeccakLoop 3 3 0 95 99 a95L e99L sl95L sl99L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 3 3 0 95 99 a95L e99L sl95L sl99L) (by decide +kernel))
 private theorem cert_b99 :
-    checkGlueFast 1 99 100 e99L sl99L none eq12_45 none a100L sl100L = true := by decide +kernel
-private theorem cert_k3 : checkKeccakLoop 1 2 0 100 104 a100L e104L sl100L sl104L = true := by decide +kernel
+    checkGlueFast 1 99 100 e99L sl99L none eq12_45 none a100L sl100L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 99 100 e99L sl99L none eq12_45 none a100L sl100L) (by decide +kernel)
+private theorem cert_k3 : checkKeccakLoop 1 2 0 100 104 a100L e104L sl100L sl104L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 1 2 0 100 104 a100L e104L sl100L sl104L) (by decide +kernel))
 private theorem cert_b104 :
-    checkGlueFast 1 104 105 e104L sl104L none eq12_78 none a105L sl105L = true := by decide +kernel
-private theorem cert_k4 : checkKeccakLoop 1 2 0 105 109 a105L e109L sl105L sl109L = true := by decide +kernel
+    checkGlueFast 1 104 105 e104L sl104L none eq12_78 none a105L sl105L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 104 105 e104L sl104L none eq12_78 none a105L sl105L) (by decide +kernel)
+private theorem cert_k4 : checkKeccakLoop 1 2 0 105 109 a105L e109L sl105L sl109L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 1 2 0 105 109 a105L e109L sl105L sl109L) (by decide +kernel))
 private theorem cert_b109 :
-    checkGlueFast 1 109 110 e109L sl109L none eq3_6 none a110L sl110L = true := by decide +kernel
-private theorem cert_k5 : checkKeccakLoop 3 3 0 110 114 a110L e114L sl110L sl110L = true := by decide +kernel
+    checkGlueFast 1 109 110 e109L sl109L none eq3_6 none a110L sl110L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 109 110 e109L sl109L none eq3_6 none a110L sl110L) (by decide +kernel)
+private theorem cert_k5 : checkKeccakLoop 3 3 0 110 114 a110L e114L sl110L sl110L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 3 3 0 110 114 a110L e114L sl110L sl110L) (by decide +kernel))
 private theorem cert_b114 :
-    checkGlueFast 1 114 115 e114L sl110L none eq3_9 none a115L sl115L = true := by decide +kernel
-private theorem cert_k6 : checkKeccakLoop 3 3 0 115 119 a115L e119L sl115L sl115L = true := by decide +kernel
-private theorem cert_b119_sl6_sub : sSlotsSubFast b119Sl6 sl126Inv = true := by decide +kernel
-private theorem cert_b119_sl6_out : initOutCheck b119Sl6 = true := by decide +kernel
-private theorem cert_b119_0_p1 : sCheckRunChunk 2 119 (e119L.set 6 (.w64 (.const 0#64))) sl115L 121 (b119A2 0) b119Sl2 = true := by decide +kernel
-private theorem cert_b119_0_p2 : sCheckRunChunk 2 121 (b119A2 0) b119Sl2 123 (b119A4 0) b119Sl4 = true := by decide +kernel
-private theorem cert_b119_0_p3 : sCheckRunChunk 1 123 (b119A4 0) b119Sl4 124 (b119A5 0) b119Sl5 = true := by decide +kernel
-private theorem cert_b119_0_p4 : sCheckRunChunk 1 124 (b119A5 0) b119Sl5 126 (b119A6 0) b119Sl6 = true := by decide +kernel
-private theorem cert_b119_0_a6 : checkB119Args6 0 = true := by decide +kernel
-private theorem cert_b119_0 : checkB119Fast 0 = true := checkB119Fast_of_chunks 0 cert_b119_0_p1 cert_b119_0_p2 cert_b119_0_p3 cert_b119_0_p4 cert_b119_0_a6 cert_b119_sl6_sub cert_b119_sl6_out
-private theorem cert_b119_1_p1 : sCheckRunChunk 2 119 (e119L.set 6 (.w64 (.const 1#64))) sl115L 121 (b119A2 1) b119Sl2 = true := by decide +kernel
-private theorem cert_b119_1_p2 : sCheckRunChunk 2 121 (b119A2 1) b119Sl2 123 (b119A4 1) b119Sl4 = true := by decide +kernel
-private theorem cert_b119_1_p3 : sCheckRunChunk 1 123 (b119A4 1) b119Sl4 124 (b119A5 1) b119Sl5 = true := by decide +kernel
-private theorem cert_b119_1_p4 : sCheckRunChunk 1 124 (b119A5 1) b119Sl5 126 (b119A6 1) b119Sl6 = true := by decide +kernel
-private theorem cert_b119_1_a6 : checkB119Args6 1 = true := by decide +kernel
-private theorem cert_b119_1 : checkB119Fast 1 = true := checkB119Fast_of_chunks 1 cert_b119_1_p1 cert_b119_1_p2 cert_b119_1_p3 cert_b119_1_p4 cert_b119_1_a6 cert_b119_sl6_sub cert_b119_sl6_out
-private theorem cert_b119_2_p1 : sCheckRunChunk 2 119 (e119L.set 6 (.w64 (.const 2#64))) sl115L 121 (b119A2 2) b119Sl2 = true := by decide +kernel
-private theorem cert_b119_2_p2 : sCheckRunChunk 2 121 (b119A2 2) b119Sl2 123 (b119A4 2) b119Sl4 = true := by decide +kernel
-private theorem cert_b119_2_p3 : sCheckRunChunk 1 123 (b119A4 2) b119Sl4 124 (b119A5 2) b119Sl5 = true := by decide +kernel
-private theorem cert_b119_2_p4 : sCheckRunChunk 1 124 (b119A5 2) b119Sl5 126 (b119A6 2) b119Sl6 = true := by decide +kernel
-private theorem cert_b119_2_a6 : checkB119Args6 2 = true := by decide +kernel
-private theorem cert_b119_2 : checkB119Fast 2 = true := checkB119Fast_of_chunks 2 cert_b119_2_p1 cert_b119_2_p2 cert_b119_2_p3 cert_b119_2_p4 cert_b119_2_a6 cert_b119_sl6_sub cert_b119_sl6_out
-private theorem cert_b169 : checkB169Fast = true := by decide +kernel
-private theorem cert_k7 : checkKeccakLoop 1 2 1 170 174 a170L e174L sl170L sl170L = true := by decide +kernel
+    checkGlueFast 1 114 115 e114L sl110L none eq3_9 none a115L sl115L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 1 114 115 e114L sl110L none eq3_9 none a115L sl115L) (by decide +kernel)
+private theorem cert_k6 : checkKeccakLoop 3 3 0 115 119 a115L e119L sl115L sl115L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 3 3 0 115 119 a115L e119L sl115L sl115L) (by decide +kernel))
+private theorem cert_b119 : checkB119Fast = true :=
+  of_forceDec768 (P := fun bt => checkB119FastBt bt) (by decide +kernel)
+private theorem cert_b169 : checkB169Fast = true :=
+  of_forceDec768 (P := fun bt => checkB169FastBt bt) (by decide +kernel)
+private theorem cert_k7 : checkKeccakLoop 1 2 1 170 174 a170L e174L sl170L sl170L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 1 2 1 170 174 a170L e174L sl170L sl170L) (by decide +kernel))
 private theorem cert_b174 :
-    checkGlueFast 2 174 176 e174L sl170L none eqId none a176L sl176L = true := by decide +kernel
-private theorem cert_k8 : checkKeccakLoop 3 3 18 176 180 a176L e180L sl176L sl176L = true := by decide +kernel
-private theorem cert_b180 : checkB180Fast = true := by decide +kernel
+    checkGlueFast 2 174 176 e174L sl170L none eqId none a176L sl176L = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 2 174 176 e174L sl170L none eqId none a176L sl176L) (by decide +kernel)
+private theorem cert_k8 : checkKeccakLoop 3 3 18 176 180 a176L e180L sl176L sl176L = true :=
+  checkKeccakLoopFast_sound (of_forceDec768 (P := fun bt => checkKeccakLoopFastBt bt 3 3 18 176 180 a176L e180L sl176L sl176L) (by decide +kernel))
+private theorem cert_b180 : checkB180Fast = true :=
+  of_forceDec768 (P := fun bt => checkB180FastBt bt) (by decide +kernel)
 private theorem cert_b86_0 :
-    checkGlueFast 3 86 89 (a86Of 0) sl89Lit none eqId none (a89Of 1) sl89Lit = true := by decide +kernel
+    checkGlueFast 3 86 89 (a86Of 0) sl89Lit none eqId none (a89Of 1) sl89Lit = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 3 86 89 (a86Of 0) sl89Lit none eqId none (a89Of 1) sl89Lit) (by decide +kernel)
 private theorem cert_b86_1 :
-    checkGlueFast 3 86 89 (a86Of 1) sl89Lit none eqId none (a89Of 2) sl89Lit = true := by decide +kernel
+    checkGlueFast 3 86 89 (a86Of 1) sl89Lit none eqId none (a89Of 2) sl89Lit = true :=
+  of_forceDec768 (P := fun bt => checkGlueFastBt bt 3 86 89 (a86Of 1) sl89Lit none eqId none (a89Of 2) sl89Lit) (by decide +kernel)
+
 /-! ## Section 4: Composed Keccak + Rejection Sampling + Coinductive Divergence (`b85..b223`) -/
 
 private def rhoStOf (rho : List (BitVec 8)) : KeccakState := Array.ofFn fun i : Fin 25 => if i.1 < 4 then readW64 rho (8 * i.1) else 0#64
@@ -3726,6 +5996,9 @@ private def mkInitSt (rho : List (BitVec 8)) (r : Nat) (s1 s2 s3 : KeccakState) 
   | 7 => keccakPermuteN 1 (sAbsRow rho r 0) | 8 => keccakPermuteN 1 (sAbsRow rho r 1) | 9 => keccakPermuteN 1 (sAbsRow rho r 2)
   | 14 => rowMetaSt r | _ => keccakZeroState
 
+private theorem cert_sl89_compat :
+    sSlotsCompat (fun a b => a == 0 && b == 0) none sl89Lit sl89Lit = true := by decide +kernel
+
 private theorem b85_to_b89_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop} {jump : BlockId → List Val → SepProp}
@@ -3739,7 +6012,7 @@ private theorem b85_to_b89_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (ptsTo (sBases 0) .full stkBs89 ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢ jump 89 args89) :
     (ptsTo (sBases 0) .full stkBs85 ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢ jump 85 args85 :=
   gluePlain_ok hCtx hClosed 1 85 89 a85Init sl85Init eqId (a89Of 0) sl89Lit cert_b85
-    (rhoInSt0_of_rhoSt (st89Of ((dkBs.drop 2304).take 32) 0) hCtx.dk_len rfl) (fun _ _ h => by simp only [eqId, beq_iff_eq] at h; rw [h]) hArgs hSlots hCont
+    (rhoInSt0_of_rhoSt (st89Of ((dkBs.drop 2304).take 32) 0) hCtx.dk_len rfl) (fun _ _ h => by simp only [eqId, Nat.beq_eq] at h; rw [h]) hArgs hSlots hCont
 
 private theorem b86_to_b89_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
@@ -3758,7 +6031,7 @@ private theorem b86_to_b89_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     · exact cert_b86_0
     · exact cert_b86_1
   refine gluePlain_ok hCtx hClosed 3 86 89 (a86Of r) sl89Lit eqId (a89Of (r + 1)) sl89Lit hcert
-    (rhoInSt0_of_rhoSt (st89Of ((dkBs.drop 2304).take 32) r) hCtx.dk_len rfl) (fun _ _ h => by simp only [eqId, beq_iff_eq] at h; rw [h]) hArgs hSlots (fun a89 s89 ha89 hs89 => ?_)
+    (rhoInSt0_of_rhoSt (st89Of ((dkBs.drop 2304).take 32) r) hCtx.dk_len rfl) (fun _ _ h => by simp only [eqId, Nat.beq_eq] at h; rw [h]) hArgs hSlots (fun a89 s89 ha89 hs89 => ?_)
   have hCompatA : sEnvCompat (fun a b => a == 0 && b == 0) none (a89Of (r + 1)) (a89Of (r + 1)) = true := by
     obtain rfl | rfl : r = 0 ∨ r = 1 := by omega
     · decide
@@ -3766,7 +6039,7 @@ private theorem b86_to_b89_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have hEq0 : ∀ a b, (a == 0 && b == 0) = true → st89Of ((dkBs.drop 2304).take 32) r a = st89Of ((dkBs.drop 2304).take 32) (r + 1) b := fun _ _ h => by
     simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩; rfl
   exact hCont a89 s89 (sEnvMatch_of_compat (dkBs := dkBs) hEq0 (fun _ _ h => by cases h) hCompatA ha89)
-    (sSlotsMatch_of_compat (dkBs := dkBs) (initRow? := none) hEq0 (fun _ _ h => by cases h) (by decide +kernel) hs89)
+    (sSlotsMatch_of_compat (dkBs := dkBs) (initRow? := none) hEq0 (fun _ _ h => by cases h) cert_sl89_compat hs89)
 
 private theorem ite_true_eq {α : Type _} {b : Bool} {x y z : α} (hb : b = true) (h : x = z) : (if b = true then x else y) = z := by rw [hb]; simpa using h
 
@@ -3805,11 +6078,6 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     · exact cert_b94_0
     · exact cert_b94_1
     · exact cert_b94_2
-  have hcert119 : checkB119Fast r = true := by
-    obtain rfl | rfl | rfl : r = 0 ∨ r = 1 ∨ r = 2 := by omega
-    · exact cert_b119_0
-    · exact cert_b119_1
-    · exact cert_b119_2
   have hCompA89 : sEnvCompat (fun a b => a == 0 && b == 0) none (a89Of r) (a89Of r) = true := by
     obtain rfl | rfl | rfl : r = 0 ∨ r = 1 ∨ r = 2 := by omega
     · decide
@@ -3818,7 +6086,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have hEq0_90 : ∀ a b, (a == 0 && b == 0) = true → st89Of rho r a = st90 b := fun _ _ h => by simp only [Bool.and_eq_true, beq_iff_eq] at h; rcases h with ⟨rfl, rfl⟩; rfl
   refine glueFast_ok (stFn1 := st90) (stFn2 := st90) hCtx hClosed 1 89 90 (a89Of r) sl89Lit (some (8, r)) eqId (some (r, false)) a90L sl90L
     hcert89 (rhoInSt0_of_rhoSt st90 hCtx.dk_len rfl) (fun _ _ h => by simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩; exact hMeta0)
-    (fun _ _ h => by simp only [eqId, beq_iff_eq] at h; rw [h])
+    (fun _ _ h => by simp only [eqId, Nat.beq_eq] at h; rw [h])
     (fun _ _ h => by
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       refine ⟨by omega, hRhoK, fun col _ hc => ?_, hMeta0⟩
@@ -3826,7 +6094,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       · match col, hc2 with | 0, _ | 1, _ => rfl
       · cases hF)
     (sEnvMatch_of_compat (dkBs := dkBs) hEq0_90 (fun _ _ h => by cases h) hCompA89 hArgs)
-    (sSlotsMatch_of_compat (dkBs := dkBs) (initRow? := none) hEq0_90 (fun _ _ h => by cases h) (by decide +kernel) hSlots) (fun a90 s90 ha90 hs90 => ?_)
+    (sSlotsMatch_of_compat (dkBs := dkBs) (initRow? := none) hEq0_90 (fun _ _ h => by cases h) cert_sl89_compat hSlots) (fun a90 s90 ha90 hs90 => ?_)
   refine keccakLoop24Flat_ok hCtx hClosed 1 2 0 90 94 a90L e94L sl90L sl90L cert_k1 ha90 hs90 (fun a94 s94 ha94 hs94 => ?_)
   have h94_eq : (fun st => if st == 1 || st == 2 then keccakF1600 (st90 st) else st90 st) = st95 := by
     funext st; match st with | 1 | 2 => simp [st90, st95, mkInitSt, pS, hAbsEq, CryptoGames.SHA3.keccakPermuteN] | 0 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
@@ -3834,13 +6102,13 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have ha94' := sEnvMatch_replaceAt 7 (vL 14 0) (.w64 (.const (BitVec.ofNat 64 r))) (by decide) (fun v hv => by simp only [SValMatch, evalS64] at hv ⊢; rw [hv]; exact congrArg (Val.int .w64) hMeta0) ha94
   refine glueFast_ok (stFn1 := st95) (stFn2 := st95) hCtx hClosed 1 94 95 (e94L.set 7 (.w64 (.const (BitVec.ofNat 64 r)))) (sSlotsSet64 sl90L 2288 (sC (BitVec.ofNat 64 r))) (some (7, r)) eqId (some (r, true)) a95L sl95L
     hcert94 (rhoInSt0_of_rhoSt st95 hCtx.dk_len rfl) (fun _ _ h => by simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩; exact hMeta0)
-    (fun _ _ h => by simp only [eqId, beq_iff_eq] at h; rw [h])
+    (fun _ _ h => by simp only [eqId, Nat.beq_eq] at h; rw [h])
     (fun _ _ h => by simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; refine ⟨by omega, hRhoK, fun _ _ hc => ?_, hMeta0⟩; rcases hc with ⟨hF, _⟩ | ⟨_, rfl⟩; cases hF; rfl)
     ha94' (sSlotsMatch_replace2288_r hMeta0 hs94) (fun a95 s95 ha95 hs95 => ?_)
   refine keccakLoop24Flat_ok hCtx hClosed 3 3 0 95 99 a95L e99L sl95L sl99L cert_k2 ha95 hs95 (fun a99 s99 ha99 hs99 => ?_)
   refine gluePlain_ok (stFn1 := fun st => if st == 3 || st == 3 then keccakF1600 (st95 st) else st95 st) (stFn2 := st100) hCtx hClosed 1 99 100 e99L sl99L eq12_45 a100L sl100L cert_b99 (rhoInSt0_of_rhoSt _ hCtx.dk_len rfl)
     (fun a b h => by
-      simp only [eq12_45, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+      simp only [eq12_45, Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at h
       rcases h with (rfl | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩
       · match a with | 3 => exact ite_true_eq rfl (by simpa [st95, st100, mkInitSt, pS, CryptoGames.SHA3.keccakPermuteN] using hAbsEq 2) | 0 | 1 | 2 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
       · rfl
@@ -3849,7 +6117,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   refine keccakLoop24Flat_ok hCtx hClosed 1 2 0 100 104 a100L e104L sl100L sl104L cert_k3 ha100 hs100 (fun a104 s104 ha104 hs104 => ?_)
   refine gluePlain_ok (stFn1 := fun st => if st == 1 || st == 2 then keccakF1600 (st100 st) else st100 st) (stFn2 := st105) hCtx hClosed 1 104 105 e104L sl104L eq12_78 a105L sl105L cert_b104 (rhoInSt0_of_rhoSt _ hCtx.dk_len rfl)
     (fun a b h => by
-      simp only [eq12_78, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+      simp only [eq12_78, Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at h
       rcases h with (rfl | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩
       · match a with | 1 => exact ite_true_eq rfl (keccakPermuteN_succ_right 0 (sAbsRow rho r 0)).symm | 2 => exact ite_true_eq rfl (keccakPermuteN_succ_right 0 (sAbsRow rho r 1)).symm | 0 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
       · exact ite_true_eq rfl (keccakPermuteN_succ_right 0 (sAbsRow rho r 0)).symm
@@ -3858,7 +6126,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   refine keccakLoop24Flat_ok hCtx hClosed 1 2 0 105 109 a105L e109L sl105L sl109L cert_k4 ha105 hs105 (fun a109 s109 ha109 hs109 => ?_)
   refine gluePlain_ok (stFn1 := fun st => if st == 1 || st == 2 then keccakF1600 (st105 st) else st105 st) (stFn2 := st110) hCtx hClosed 1 109 110 e109L sl109L eq3_6 a110L sl110L cert_b109 (rhoInSt0_of_rhoSt _ hCtx.dk_len rfl)
     (fun a b h => by
-      simp only [eq3_6, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+      simp only [eq3_6, Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at h
       rcases h with rfl | ⟨rfl, rfl⟩
       · match a with | 1 => exact ite_true_eq rfl (keccakPermuteN_succ_right 1 (sAbsRow rho r 0)).symm | 2 => exact ite_true_eq rfl (keccakPermuteN_succ_right 1 (sAbsRow rho r 1)).symm | 0 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
       · rfl)
@@ -3866,7 +6134,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   refine keccakLoop24Flat_ok hCtx hClosed 3 3 0 110 114 a110L e114L sl110L sl110L cert_k5 ha110 hs110 (fun a114 s114 ha114 hs114 => ?_)
   refine gluePlain_ok (stFn1 := fun st => if st == 3 || st == 3 then keccakF1600 (st110 st) else st110 st) (stFn2 := st115) hCtx hClosed 1 114 115 e114L sl110L eq3_9 a115L sl115L cert_b114 (rhoInSt0_of_rhoSt _ hCtx.dk_len rfl)
     (fun a b h => by
-      simp only [eq3_9, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+      simp only [eq3_9, Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at h
       rcases h with rfl | ⟨rfl, rfl⟩
       · match a with | 3 => exact ite_true_eq rfl (keccakPermuteN_succ_right 0 (sAbsRow rho r 2)).symm | 0 | 1 | 2 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
       · exact ite_true_eq rfl (keccakPermuteN_succ_right 0 (sAbsRow rho r 2)).symm)
@@ -3878,21 +6146,15 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     | 13 => simp only [st115, mkInitSt, rowStFn, ctrStOf, keccakZeroState]; apply Array.ext_getElem?; intro i; by_cases hi : i < 25 <;> simp [hi]
     | 0 | 1 | 2 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 14 | _ + 15 => rfl
   rw [h119_eq] at ha119 hs119
-  have ha119' := sEnvMatch_replaceAt 6 (vL 14 0) (.w64 (.const (BitVec.ofNat 64 r))) (by decide) (fun v hv => by simp only [SValMatch, evalS64, rowStFn] at hv ⊢; rw [hv]; exact congrArg (Val.int .w64) hMeta0) ha119
-  unfold checkB119Fast at hcert119; cases hRun : sRunN 6 119 (e119L.set 6 (.w64 (.const (BitVec.ofNat 64 r)))) sl115L with | none => rw [hRun] at hcert119; cases hcert119 | some out =>
-  rw [hRun] at hcert119; cases out with | jump tgt aN slN =>
-  by_cases hTgt : tgt = 126
-  swap
-  · exfalso; split at hcert119
-    · rename_i heq; injection heq with h1; injection h1 with h2; exact hTgt h2
-    · exact Bool.false_ne_true hcert119
-  subst hTgt; simp only [Bool.and_eq_true] at hcert119; rcases hcert119 with ⟨⟨⟨⟨hA0, hA11⟩, hAN⟩, hSlSub⟩, hOut⟩
-  refine jump_of_sRunN (round := 0) hCtx (rhoInSt0_of_rhoSt (rowStFn rho r 0 0 0 0) hCtx.dk_len rfl) hClosed 6 (fun a126 s126 ha126 hs126 => ?_) hRun ha119' hs119
-  have ha126_0 := sEnvMatch_replaceAt 0 (.w64 (.const (BitVec.ofNat 64 (r + 1)))) (.w64 (s64Lane 14 1)) (sValBeq_sound hA0) (fun v hv => by simp only [SValMatch, evalS64, rowStFn] at hv ⊢; rw [hv, hMeta1]) ha126
-  have hget11 : (aN.set 0 (.w64 (s64Lane 14 1))).getD 11 .any = .w64 (.const (BitVec.ofNat 64 r)) := by
-    have h11 := sValBeq_sound hA11; simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega : 0 ≠ 11)] at h11 ⊢; exact h11
-  have ha126_11 := sEnvMatch_replaceAt 11 (.w64 (.const (BitVec.ofNat 64 r))) (.w64 (s64Lane 14 0)) hget11 (fun v hv => by simp only [SValMatch, evalS64, rowStFn] at hv ⊢; rw [hv, hMeta0]) ha126_0
-  rw [listEqBy_sound sValBeq_sound hAN] at ha126_11; unfold initOutCheck at hOut; simp only [Bool.and_eq_true] at hOut; rcases hOut with ⟨⟨⟨hBlocks, hc0⟩, hc1⟩, hc2⟩
+  obtain ⟨aN, tN, hRunF, hA0, hAN, hSlSubT, hOutT⟩ := checkB119Res_sound cert_b119
+  obtain ⟨slN, hRun, hEqT⟩ := sRunSlotsFast_sound hRunF
+  have hSlSub : sSlotsSubFast slN sl126Inv = true := Eq.trans (st_congr (fun g => sSlotsSubWith g sl126Inv) hEqT).symm hSlSubT
+  have hOut : initOutCheck slN = true := Eq.trans (st_congr initOutCheckWith hEqT).symm hOutT
+  refine jump_of_sRunN (round := 0) hCtx (rhoInSt0_of_rhoSt (rowStFn rho r 0 0 0 0) hCtx.dk_len rfl) hClosed 6 (fun a126 s126 ha126 hs126 => ?_) hRun ha119 hs119
+  have ha126_0 := sEnvMatch_replaceAt 0 (.w64 (.laneAdd1 14 0)) (.w64 (s64Lane 14 1)) (sValBeq_sound hA0) (fun v hv => by
+    simp only [SValMatch, evalS64, rowStFn] at hv ⊢; rw [hv, hMeta0, hMeta1]
+    exact congrArg (Val.int .w64) (BitVec.eq_of_toNat_eq (by simp))) ha126
+  rw [listEqBy_sound sValBeq_sound hAN] at ha126_0; unfold initOutCheck initOutCheckWith at hOut; simp only [Bool.and_eq_true] at hOut; rcases hOut with ⟨⟨⟨hBlocks, hc0⟩, hc1⟩, hc2⟩
   have hShake : ∀ col < 3, (s126.drop (22528 + 504 * col)).take 504 = shake128FirstBlocks (rho ++ [BitVec.ofNat 8 r, BitVec.ofNat 8 col]) 3 := fun col hcol => by
     have hBlk : ∀ blk < 3, (s126.drop (22528 + 504 * col + 168 * blk)).take 168 = CryptoGames.SHA3.shake128BlockAt (rho ++ [BitVec.ofNat 8 r, BitVec.ofNat 8 col]) blk := fun blk hblk =>
       slice168_eq_shake128BlockAt s126 (22528 + 504 * col + 168 * blk) _ blk (by have := hs126.1; omega) fun ln hln => by
@@ -3901,7 +6163,7 @@ private theorem b89_to_b126_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         have hm := readW64_of_sSlotsEq hs126 h3 (by intro hx; cases hx); simp only [S64ValMatch, evalS64_s64Lane (by omega : ln < 25)] at hm; rw [hm]
         match col, hcol, blk, hblk with | 0, _, 0, _ | 0, _, 1, _ | 0, _, 2, _ | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 2, _, 0, _ | 2, _, 1, _ | 2, _, 2, _ => rfl
     exact slice504_eq_shake128FirstBlocks3 s126 (22528 + 504 * col) _ (by simpa using hBlk 0 (by omega)) (by simpa using hBlk 1 (by omega)) (by simpa using hBlk 2 (by omega))
-  exact hCont a126 s126 ha126_11 (sSlotsMatch_of_sub (sSlotsSubFast_sound hSlSub) hs126) hShake
+  exact hCont a126 s126 ha126_0 (sSlotsMatch_of_sub (sSlotsSubFast_sound hSlSub) hs126) hShake
     (readW64_of_sSlotsEq hs126 hc0 (by intro h; cases h)) (readW64_of_sSlotsEq hs126 hc1 (by intro h; cases h)) (readW64_of_sSlotsEq hs126 hc2 (by intro h; cases h))
 
 private theorem b169_to_b183_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
@@ -3920,37 +6182,26 @@ private theorem b169_to_b183_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (ptsTo (sBases 0) .full stkBs169 ∗ SampleRoSep sBases dqDk dkBs ∗ F) ⊢
       wpBlockStep arm64V4Arch .erased envCtx cfg mlkemV5Decaps768_l1 ab post tailPost onExit jump 169 args169 := by
   let rho := (dkBs.drop 2304).take 32; let st0 := rowStFn rho r extra c0 c1 c2
-  have hcb169 := cert_b169; unfold checkB169Fast at hcb169
-  cases hStep169 : sStepBlock 169 a169Sym (slWithCtrs sl169Inv) with | none => rw [hStep169] at hcb169; cases hcb169 | some out169 =>
-  rw [hStep169] at hcb169; cases out169 with | jump tgt _ _ =>
-  by_cases hT : tgt = 170
-  swap
-  · exfalso; split at hcb169
-    · rename_i heq; injection heq with h1; injection h1 with h2; exact hT h2
-    · exact Bool.false_ne_true hcb169
-  subst hT; simp only [Bool.and_eq_true] at hcb169; rcases hcb169 with ⟨hAL, hSlL⟩
+  obtain ⟨a170S, t170S, hStep169F, hAL, hSlLT⟩ := checkB169Res_sound cert_b169
+  obtain ⟨sl170S, hStep169, hEq170⟩ := sStepSlotsFast_sound hStep169F
+  have hSlL : sSlotsSubFast sl170S sl170L = true := Eq.trans (st_congr (fun g => sSlotsSubWith g sl170L) hEq170).symm hSlLT
   refine wpBlockStep_of_sStepBlock (round := 0) hCtx (rhoInSt0_of_rhoSt st0 hCtx.dk_len rfl) hStep169 hArgs hSlots (fun a170 s170 ha170 hs170 => ?_)
   rw [listEqBy_sound sValBeq_sound hAL] at ha170
   refine keccakLoop24Flat_ok hCtx hClosed 1 2 1 170 174 a170L e174L sl170L sl170L cert_k7 ha170 (sSlotsMatch_of_sub (sSlotsSubFast_sound hSlL) hs170) (fun a174 s174 ha174 hs174 => ?_)
   let st174 := fun st => if st == 1 || st == 2 then keccakF1600 (st0 st) else st0 st
   refine gluePlain_ok (stFn1 := st174) (stFn2 := st174) hCtx hClosed 2 174 176 e174L sl170L eqId a176L sl176L cert_b174 (rhoInSt0_of_rhoSt st174 hCtx.dk_len rfl)
-    (fun _ _ h => by simp only [eqId, beq_iff_eq] at h; rw [h]) ha174 hs174 (fun a176 s176 ha176 hs176 => ?_)
+    (fun _ _ h => by simp only [eqId, Nat.beq_eq] at h; rw [h]) ha174 hs174 (fun a176 s176 ha176 hs176 => ?_)
   refine keccakLoop24Flat_ok hCtx hClosed 3 3 18 176 180 a176L e180L sl176L sl176L cert_k8 ha176 hs176 (fun a180 s180 ha180 hs180 => ?_)
   have hStNext : (fun st => if st == 3 || st == 3 then keccakF1600 (if st == 1 || st == 2 then keccakF1600 (st0 st) else st0 st)
       else if st == 1 || st == 2 then keccakF1600 (st0 st) else st0 st) = rowStFn rho r (extra + 1) c0 c1 c2 := by
     funext st; match st with | 1 | 2 | 3 => simp [st0, rowStFn, ← keccakPermuteN_succ_right, Nat.add_assoc] | 0 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | _ + 15 => rfl
   rw [hStNext] at ha180 hs180
-  have hcb180 := cert_b180; unfold checkB180Fast at hcb180
-  cases hRun180 : sRunN 2 180 e180L sl176L with | none => rw [hRun180] at hcb180; cases hcb180 | some out180 =>
-  rw [hRun180] at hcb180; cases out180 with | jump tgt2 _ slN2 =>
-  by_cases hT2 : tgt2 = 183
-  swap
-  · exfalso; split at hcb180
-    · rename_i heq; injection heq with h1; injection h1 with h2; exact hT2 h2
-    · exact Bool.false_ne_true hcb180
-  subst hT2; simp only [Bool.and_eq_true] at hcb180; rcases hcb180 with ⟨⟨hA183, hSl183⟩, hRefOut⟩
+  obtain ⟨a183S, t183S, hRun180F, hA183, hSl183T, hRefOutT⟩ := checkB180Res_sound cert_b180
+  obtain ⟨slN2, hRun180, hEq183⟩ := sRunSlotsFast_sound hRun180F
+  have hSl183 : sSlotsSubFast slN2 sl183Inv = true := Eq.trans (st_congr (fun g => sSlotsSubWith g sl183Inv) hEq183).symm hSl183T
+  have hRefOut : refillOutCheck slN2 = true := Eq.trans (st_congr refillOutCheckWith hEq183).symm hRefOutT
   refine jump_of_sRunN (round := 0) hCtx (rhoInSt0_of_rhoSt (rowStFn rho r (extra + 1) c0 c1 c2) hCtx.dk_len rfl) hClosed 2 (fun a183 s183 ha183 hs183 => ?_) hRun180 ha180 hs180
-  rw [listEqBy_sound sValBeq_sound hA183] at ha183; unfold refillOutCheck at hRefOut; simp only [Bool.and_eq_true] at hRefOut; rcases hRefOut with ⟨⟨⟨hBlocks, hc0⟩, hc1⟩, hc2⟩
+  rw [listEqBy_sound sValBeq_sound hA183] at ha183; unfold refillOutCheck refillOutCheckWith at hRefOut; simp only [Bool.and_eq_true] at hRefOut; rcases hRefOut with ⟨⟨⟨hBlocks, hc0⟩, hc1⟩, hc2⟩
   have hC0 := readW64_of_sSlotsEq hs183 hc0 (by intro h; cases h); have hC1 := readW64_of_sSlotsEq hs183 hc1 (by intro h; cases h); have hC2 := readW64_of_sSlotsEq hs183 hc2 (by intro h; cases h)
   simp only [S64ValMatch, evalS64_s64Lane (by omega : 0 < 25), evalS64_s64Lane (by omega : 1 < 25), evalS64_s64Lane (by omega : 2 < 25),
     rowStFn, ctrStOf, array_ofFn_getD _ _ (by omega : 0 < 25), array_ofFn_getD _ _ (by omega : 1 < 25), array_ofFn_getD _ _ (by omega : 2 < 25),
@@ -4135,8 +6386,35 @@ private theorem rej_chunk_dag_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   simp only [MlKemV5SymEngine.interpBufMem_singleton_init] at hMain
   rwa [hMapInit 0] at hMain
 
-private theorem cert_rej_dag_init : checkRejDag 127 37 = true := by decide +kernel
-private theorem cert_rej_dag_refill : checkRejDag 184 35 = true := by decide +kernel
+private def checkRejDagBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (baseBid P : Nat) : Bool :=
+  let base := baseBid + 3
+  let exitEnv := rejExitEnv P
+  let topoBids := rejTopoOffsDecaps.map (base + ·)
+  if !exitEnv.all RVal.isLive then false
+  else
+    match MlKemV5RejKeccak.buildRejRankTrie topoBids 0 .empty with
+    | none => false
+    | some rank =>
+      MlKemV5RejKeccak.forceTrie rank fun rank' =>
+        match rank'.get? base with
+        | none => false
+        | some _ =>
+          let init : MlKemV5RejKeccak.RejNode := { bid := base, envIn := rejInitEnv P, stage := 0, pend := none, accIsZero := true }
+          MlKemV5RejKeccak.checkRejTopoFast bt baseBid exitEnv rank' 0 (NatTrie.empty.set base (some init)) topoBids
+
+private theorem checkRejDagBt_eq (baseBid P : Nat) :
+    checkRejDagBt dec768BlocksTree baseBid P = checkRejDag baseBid P := by
+  unfold checkRejDagBt checkRejDag checkRejLadderWith; dsimp only
+  split
+  · rfl
+  · cases MlKemV5RejKeccak.buildRejRankTrie (rejTopoOffsDecaps.map (baseBid + 3 + ·)) 0 .empty with
+    | none => rfl
+    | some rank => simp only [forceTrie_eq]; rfl
+
+private theorem cert_rej_dag_init : checkRejDag 127 37 = true := by
+  rw [← checkRejDagBt_eq]; exact of_forceDec768 (P := fun bt => checkRejDagBt bt 127 37) (by decide +kernel)
+private theorem cert_rej_dag_refill : checkRejDag 184 35 = true := by
+  rw [← checkRejDagBt_eq]; exact of_forceDec768 (P := fun bt => checkRejDagBt bt 184 35) (by decide +kernel)
 
 end RejDag
 
@@ -4671,7 +6949,8 @@ private theorem sSlotsMatch_of_lowPres {sBases : Nat → BitVec 64} {stFn : Nat 
     | cons hd tl ih =>
       intro hM h; simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hM; simp only [sSlotsGet] at h
       by_cases hpe : hd.1 = p; · omega
-      · simp only [hpe, ↓reduceIte] at h; exact ih hM.2 h
+      · have hnb : Nat.beq hd.1 p = false := by rw [Bool.eq_false_iff]; intro h0; exact hpe (Nat.beq_eq.mp h0)
+        simp only [hnb, Bool.false_eq_true, ↓reduceIte] at h; exact ih hM.2 h
   rw [hLow p (hpLt sl hMax hp)]; exact hm.2 p hp
 
 private theorem rej_cols_init_ok {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
@@ -4986,7 +7265,7 @@ private theorem wpOps_eStepOps {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
 private def eFlagAt (f0 f1 f2 : Bool) (j : Nat) (neg : Bool) : Bool := (match j with | 0 => f0 | 1 => f1 | _ => f2) ^^ neg
 
 private def eStepBlock (f0 f1 f2 : Bool) (blkId : BlockId) (eargs : List EVal) (slots : SSlots) : Option (BlockId × List EVal × SSlots) :=
-  match mlkemV5Decaps768_l1.blocks[blkId]? with
+  match dec768BlocksTree.get? blkId with
   | none => none
   | some blk =>
     match eStepOps blk.ops eargs.reverse slots with
@@ -5027,7 +7306,7 @@ private theorem jump_of_eRunExit {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     unfold eRunExit at hRun; split at hRun
     · simp only [Option.some.injEq, Prod.mk.injEq] at hRun; rcases hRun with ⟨rfl, rfl, rfl⟩; exact hCont args stkBs (sEnvMatch_of_eEnvMatch hArgs) hSlots
     · simp only [Option.bind_eq_some_iff] at hRun; rcases hRun with ⟨⟨tgt1, eargs1, slots1⟩, hstep, hRun⟩
-      unfold eStepBlock at hstep; cases hblk : mlkemV5Decaps768_l1.blocks[blkId]? with | none => rw [hblk] at hstep; cases hstep | some blk =>
+      unfold eStepBlock at hstep; rw [dec768BlocksTree_get?] at hstep; cases hblk : mlkemV5Decaps768_l1.blocks[blkId]? with | none => rw [hblk] at hstep; cases hstep | some blk =>
       rw [hblk] at hstep; dsimp only at hstep; cases hops : eStepOps blk.ops eargs.reverse slots with | none => rw [hops] at hstep; cases hstep | some p =>
       rcases p with ⟨eenv', sl'⟩; rw [hops] at hstep; dsimp only at hstep
       refine AtomSep.Entails.trans ?_ (hClosed blkId args); unfold wpBlockStep; rw [hblk]; dsimp only
@@ -5071,13 +7350,282 @@ private def checkExitCase (startBlk : BlockId) (inArgs : List SVal) (inSlots : S
 private def checkExitAll (startBlk : BlockId) (inArgs : List SVal) (inSlots : SSlots) : Bool :=
   [false, true].all fun f0 => [false, true].all fun f1 => [false, true].all fun f2 => checkExitCase startBlk inArgs inSlots f0 f1 f2
 
-private theorem cert_exit_init : checkExitAll 164 a164Sym sl126Inv = true := by decide +kernel
-private theorem cert_exit_refill : checkExitAll 221 a221Sym sl183Inv = true := by decide +kernel
-private theorem cert_exit_compat_164 : sEnvCompat (fun a b => a == b && a != 12 && a != 13) none a164Sym a164Sym = true ∧ sSlotsCompat (fun a b => a == b && a != 12 && a != 13) none sl126Inv sl126Inv = true := by decide +kernel
-private theorem cert_exit_compat_221 : sEnvCompat (fun a b => a == b && a != 12 && a != 13) none a221Sym a221Sym = true ∧ sSlotsCompat (fun a b => a == b && a != 12 && a != 13) none sl183Inv sl183Inv = true := by decide +kernel
+private def eStepOpsFast : List Op → FastEnv EVal → NatTrie S64Val → Option (FastEnv EVal × NatTrie S64Val)
+  | [], env, t => some (env, t)
+  | op :: rest, env, t =>
+    match op with
+    | .pure p args => fastEnvPushK env (eEvalPure p (args.map fun i => env.getD i (.sv .any))) fun env' => eStepOpsFast rest env' t
+    | .load w addrVar =>
+      match sLoadOpFast w (env.getD addrVar (.sv .any)).toSVal t with
+      | some sv => fastEnvPushK env (.sv sv) fun env' => eStepOpsFast rest env' t | none => none
+    | .store w addrVar valVar =>
+      match sStoreOpFast w (env.getD addrVar (.sv .any)).toSVal (env.getD valVar (.sv .any)).toSVal t with
+      | some t' => eStepOpsFast rest env t' | none => none
+    | .isaRaw id args =>
+      match sEvalRaw id (args.map fun i => (env.getD i (.sv .any)).toSVal) with
+      | some sv => fastEnvPushK env (.sv sv) fun env' => eStepOpsFast rest env' t | none => none
+    | _ => none
+
+private theorem eStepOpsFast_sound :
+    ∀ {ops : List Op} {fe fe' : FastEnv EVal} {eenv : List EVal} {t t' : NatTrie S64Val} {sl : SSlots},
+    FastEnv.Equiv fe eenv → STrieEquiv t sl → eStepOpsFast ops fe t = some (fe', t') →
+    ∃ eenv' sl', eStepOps ops eenv sl = some (eenv', sl') ∧ FastEnv.Equiv fe' eenv' ∧ STrieEquiv t' sl'
+  | [], _, _, eenv, _, _, sl, hE, hT, h => by cases h; exact ⟨eenv, sl, rfl, hE, hT⟩
+  | op :: rest, fe, fe', eenv, t, t', sl, hE, hT, h => by
+    have hget : ∀ i, fe.getD i (.sv .any) = eenv.getD i (.sv .any) := fun i => FastEnv.equiv_getD hE i _
+    have hmap : ∀ xs : List VarId, xs.map (fun i => fe.getD i (.sv .any)) = xs.map (fun i => eenv.getD i (.sv .any)) :=
+      fun xs => List.map_congr_left fun i _ => hget i
+    have hmapS : ∀ xs : List VarId, xs.map (fun i => (fe.getD i (.sv .any)).toSVal) = xs.map (fun i => (eenv.getD i (.sv .any)).toSVal) :=
+      fun xs => List.map_congr_left fun i _ => congrArg EVal.toSVal (hget i)
+    unfold eStepOpsFast at h; cases op with
+    | pure p args =>
+      simp only [fastEnvPushK_eq, hmap] at h
+      obtain ⟨e', sl', hs, hE', hT'⟩ := eStepOpsFast_sound (FastEnv.equiv_push hE _) hT h
+      exact ⟨e', sl', by simp only [eStepOps, eStepOp, Option.bind_some, hs], hE', hT'⟩
+    | load w a =>
+      dsimp only at h; rw [hget, sLoadOpFast_eq hT] at h
+      cases hl : sLoadOp w (eenv.getD a (.sv .any)).toSVal sl with
+      | none => rw [hl] at h; cases h
+      | some sv =>
+        rw [hl] at h; dsimp only at h; rw [fastEnvPushK_eq] at h
+        obtain ⟨e', sl', hs, hE', hT'⟩ := eStepOpsFast_sound (FastEnv.equiv_push hE _) hT h
+        exact ⟨e', sl', by simp only [eStepOps, eStepOp, hl, Option.map_some, Option.bind_some, hs], hE', hT'⟩
+    | store w a v =>
+      dsimp only at h; rw [hget, hget] at h
+      cases hst : sStoreOpFast w (eenv.getD a (.sv .any)).toSVal (eenv.getD v (.sv .any)).toSVal t with
+      | none => rw [hst] at h; cases h
+      | some t1 =>
+        rw [hst] at h
+        obtain ⟨sl1, hsl1, hT1⟩ := sStoreOpFast_sound hT hst
+        obtain ⟨e', sl', hs, hE', hT'⟩ := eStepOpsFast_sound hE hT1 h
+        exact ⟨e', sl', by simp only [eStepOps, eStepOp, hsl1, Option.map_some, Option.bind_some, hs], hE', hT'⟩
+    | isaRaw id args =>
+      dsimp only at h; rw [hmapS] at h
+      cases hr : sEvalRaw id (args.map fun i => (eenv.getD i (.sv .any)).toSVal) with
+      | none => rw [hr] at h; cases h
+      | some sv =>
+        rw [hr] at h; dsimp only at h; rw [fastEnvPushK_eq] at h
+        obtain ⟨e', sl', hs, hE', hT'⟩ := eStepOpsFast_sound (FastEnv.equiv_push hE _) hT h
+        exact ⟨e', sl', by simp only [eStepOps, eStepOp, hr, Option.map_some, Option.bind_some, hs], hE', hT'⟩
+    | _ => cases h
+
+private def eFlagMatch (m : Option Bool) (b : Bool) : Bool :=
+  match m with | none => true | some v => Bool.beq v b
+
+private def eAllDone (m0 m1 m2 : Option Bool) : Bool :=
+  (match m0 with | some true => true | _ => false) &&
+  (match m1 with | some true => true | _ => false) &&
+  (match m2 with | some true => true | _ => false)
+
+private def eNotAllDone (m0 m1 m2 : Option Bool) : Bool :=
+  (match m0 with | some false => true | _ => false) ||
+  (match m1 with | some false => true | _ => false) ||
+  (match m2 with | some false => true | _ => false)
+
+private def eCheckExitTreeTBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (m0 m1 m2 : Option Bool) :
+    Nat → BlockId → List EVal → NatTrie S64Val → Bool
+  | fuel, blkId, eargs, t =>
+    if Nat.beq blkId 86 || Nat.beq blkId 169 then
+      let outArgs := eargs.map EVal.toSVal
+      (eAllDone m0 m1 m2 && Nat.beq blkId 86 && listEqBy sValBeq outArgs a86Sym && sSlotsSubWith (sTrieGet t) sl89Lit) ||
+      (eNotAllDone m0 m1 m2 && Nat.beq blkId 169 && listEqBy sValBeq outArgs a169Sym && sSlotsSubWith (sTrieGet t) (slWithCtrs sl169Inv))
+    else
+      match fuel with
+      | 0 => false
+      | n + 1 =>
+        match bt.get? blkId with
+        | none => false
+        | some blk =>
+          fastEnvOfArgsK eargs fun fe0 =>
+          match eStepOpsFast blk.ops fe0 t with
+          | none => false
+          | some (fe', t') =>
+            let gather := fun xs : List Nat => xs.map fun i => fe'.getD i (.sv .any)
+            match blk.term with
+            | .br tgt args => eCheckExitTreeTBt bt m0 m1 m2 n tgt (gather args) t'
+            | .condBr c tBlk tArgs fBlk fArgs =>
+              match fe'.getD c (.sv .any) with
+              | .sv (.val (.bool true)) => eCheckExitTreeTBt bt m0 m1 m2 n tBlk (gather tArgs) t'
+              | .sv (.val (.bool false)) => eCheckExitTreeTBt bt m0 m1 m2 n fBlk (gather fArgs) t'
+              | .flag j neg =>
+                let mj := match j with | 0 => m0 | 1 => m1 | _ => m2
+                let setJ (v : Bool) : Option Bool × Option Bool × Option Bool :=
+                  match j with | 0 => (some v, m1, m2) | 1 => (m0, some v, m2) | _ => (m0, m1, some v)
+                let checkVal (v : Bool) : Bool :=
+                  let (m0', m1', m2') := setJ v
+                  if v ^^ neg then eCheckExitTreeTBt bt m0' m1' m2' n tBlk (gather tArgs) t'
+                  else eCheckExitTreeTBt bt m0' m1' m2' n fBlk (gather fArgs) t'
+                match mj with
+                | some v => checkVal v
+                | none => checkVal false && checkVal true
+              | _ => false
+            | _ => false
+
+private def eCheckExitTreeT (m0 m1 m2 : Option Bool) :
+    Nat → BlockId → List EVal → NatTrie S64Val → Bool :=
+  eCheckExitTreeTBt dec768BlocksTree m0 m1 m2
+
+private theorem eCheckExitTreeT_sound :
+    ∀ {n : Nat} {m0 m1 m2 : Option Bool} {f0 f1 f2 : Bool} {blkId : BlockId} {eargs : List EVal} {t : NatTrie S64Val} {sl : SSlots},
+    eFlagMatch m0 f0 = true → eFlagMatch m1 f1 = true → eFlagMatch m2 f2 = true →
+    STrieEquiv t sl → eCheckExitTreeT m0 m1 m2 n blkId eargs t = true →
+    (match eRunExit f0 f1 f2 n blkId eargs sl with
+    | some (tgt, outEArgs, outSlots) =>
+      let outArgs := outEArgs.map EVal.toSVal
+      if f0 && f1 && f2 then tgt == 86 && listEqBy sValBeq outArgs a86Sym && sSlotsSubFast outSlots sl89Lit
+      else tgt == 169 && listEqBy sValBeq outArgs a169Sym && sSlotsSubFast outSlots (slWithCtrs sl169Inv)
+    | none => false) = true
+  | n, m0, m1, m2, f0, f1, f2, blkId, eargs, t, sl, hm0, hm1, hm2, hT, hChk => by
+    unfold eCheckExitTreeT eCheckExitTreeTBt at hChk; simp only [fastEnvOfArgsK_eq] at hChk
+    by_cases hStop : (Nat.beq blkId 86 || Nat.beq blkId 169) = true
+    · simp only [hStop, ↓reduceIte] at hChk
+      have hStop' : (blkId == 86 || blkId == 169) = true := by
+        simp only [Bool.or_eq_true, Nat.beq_eq, beq_iff_eq] at hStop ⊢; exact hStop
+      have hRun : eRunExit f0 f1 f2 n blkId eargs sl = some (blkId, eargs, sl) := by
+        cases n with | zero => rfl | succ _ => simp only [eRunExit, hStop', ↓reduceIte]
+      rw [hRun]; dsimp only
+      have hMF : ∀ {m : Option Bool} {f b : Bool}, eFlagMatch m f = true → m = some b → f = b := fun {m f b} hm hb => by
+        subst hb; cases b <;> cases f <;> simp [eFlagMatch, Bool.beq] at hm ⊢
+      have hAllF : eAllDone m0 m1 m2 = true → (f0 && f1 && f2) = true := fun h => by
+        unfold eAllDone at h
+        cases h0 : m0 with | none => simp [h0] at h | some b0 =>
+        cases b0 with | false => simp [h0] at h | true =>
+        cases h1 : m1 with | none => simp [h0, h1] at h | some b1 =>
+        cases b1 with | false => simp [h0, h1] at h | true =>
+        cases h2 : m2 with | none => simp [h0, h1, h2] at h | some b2 =>
+        cases b2 with | false => simp [h0, h1, h2] at h | true =>
+        rw [hMF hm0 h0, hMF hm1 h1, hMF hm2 h2]; rfl
+      have hNotF : eNotAllDone m0 m1 m2 = true → (f0 && f1 && f2) = false := fun h => by
+        unfold eNotAllDone at h; simp only [Bool.or_eq_true] at h
+        rcases h with (h0 | h1) | h2
+        · cases hm : m0 with | none => simp [hm] at h0 | some b0 =>
+          cases b0 with | true => simp [hm] at h0 | false => rw [hMF hm0 hm]; rfl
+        · cases hm : m1 with | none => simp [hm] at h1 | some b1 =>
+          cases b1 with | true => simp [hm] at h1 | false => rw [hMF hm1 hm]; simp
+        · cases hm : m2 with | none => simp [hm] at h2 | some b2 =>
+          cases b2 with | true => simp [hm] at h2 | false => rw [hMF hm2 hm]; simp
+      rw [Bool.or_eq_true] at hChk
+      rcases hChk with h1 | h2
+      · simp only [Bool.and_eq_true, Nat.beq_eq] at h1
+        simp only [hAllF h1.1.1.1, ↓reduceIte, h1.1.1.2, beq_self_eq_true, Bool.true_and, h1.1.2, sSlotsSubFast, ← st_congr (fun g => sSlotsSubWith g sl89Lit) hT]
+        exact h1.2
+      · simp only [Bool.and_eq_true, Nat.beq_eq] at h2
+        simp only [hNotF h2.1.1.1, Bool.false_eq_true, ↓reduceIte, h2.1.1.2, beq_self_eq_true, Bool.true_and, h2.1.2, sSlotsSubFast, ← st_congr (fun g => sSlotsSubWith g (slWithCtrs sl169Inv)) hT]
+        exact h2.2
+    · have hStopF : (Nat.beq blkId 86 || Nat.beq blkId 169) = false := Bool.eq_false_iff.mpr hStop
+      have hStopF' : (blkId == 86 || blkId == 169) = false := by
+        simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hStopF ⊢
+        exact ⟨fun h => by subst h; simp at hStopF, fun h => by subst h; simp at hStopF⟩
+      simp only [hStopF, Bool.false_eq_true, ↓reduceIte] at hChk
+      cases n with
+      | zero => cases hChk
+      | succ n' =>
+        simp only [eRunExit, hStopF', Bool.false_eq_true, ↓reduceIte]
+        cases hblk : dec768BlocksTree.get? blkId with
+        | none => simp only [hblk] at hChk; cases hChk
+        | some blk =>
+          simp only [hblk] at hChk
+          cases hops : eStepOpsFast blk.ops (FastEnv.ofArgs eargs) t with
+          | none => simp only [hops] at hChk; cases hChk
+          | some p =>
+            rcases p with ⟨fe', t'⟩; simp only [hops] at hChk
+            obtain ⟨eenv', sl', hOps, hE', hT'⟩ := eStepOpsFast_sound (FastEnv.equiv_ofArgs eargs) hT hops
+            have hget : ∀ i, fe'.getD i (.sv .any) = eenv'.getD i (.sv .any) := fun i => FastEnv.equiv_getD hE' i _
+            have hmap : ∀ xs : List Nat, xs.map (fun i => fe'.getD i (.sv .any)) = xs.map (fun i => eenv'.getD i (.sv .any)) :=
+              fun xs => List.map_congr_left fun i _ => hget i
+            simp only [eStepBlock, hblk, hOps]
+            cases ht : blk.term <;> rw [ht] at hChk <;> dsimp only at hChk ⊢
+            · rw [hmap] at hChk; simp only [Option.bind_some]; exact eCheckExitTreeT_sound hm0 hm1 hm2 hT' hChk
+            · rename_i c tBlk tArgs fBlk fArgs; rw [hget] at hChk; rw [hmap, hmap] at hChk
+              cases hc : eenv'.getD c (.sv .any) with
+              | sv sv =>
+                rw [hc] at hChk
+                cases sv with
+                | val cv => cases cv with
+                  | bool b => cases b <;> (simp only [Option.bind_some]; exact eCheckExitTreeT_sound hm0 hm1 hm2 hT' hChk)
+                  | _ => cases hChk
+                | _ => cases hChk
+              | flag j neg =>
+                rw [hc] at hChk; dsimp only at hChk ⊢
+                have hMF' : ∀ {f v : Bool}, eFlagMatch (some v) f = true → v = f := fun {f v} hm => by
+                  cases v <;> cases f <;> simp [eFlagMatch, Bool.beq] at hm ⊢
+                have hRefl : ∀ b : Bool, eFlagMatch (some b) b = true := fun b => by cases b <;> rfl
+                rcases j with _ | _ | _ <;> simp only [eFlagAt] at hChk ⊢
+                · cases m0 with
+                  | some v =>
+                    have hv := hMF' hm0; subst hv; dsimp only at hChk
+                    cases hvn : v ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                      exact eCheckExitTreeT_sound (hRefl v) hm1 hm2 hT' hChk
+                  | none =>
+                    simp only [Bool.and_eq_true] at hChk
+                    cases f0
+                    · cases hvn : false ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound (hRefl false) hm1 hm2 hT' hChk.1
+                    · cases hvn : true ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound (hRefl true) hm1 hm2 hT' hChk.2
+                · cases m1 with
+                  | some v =>
+                    have hv := hMF' hm1; subst hv; dsimp only at hChk
+                    cases hvn : v ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                      exact eCheckExitTreeT_sound hm0 (hRefl v) hm2 hT' hChk
+                  | none =>
+                    simp only [Bool.and_eq_true] at hChk
+                    cases f1
+                    · cases hvn : false ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound hm0 (hRefl false) hm2 hT' hChk.1
+                    · cases hvn : true ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound hm0 (hRefl true) hm2 hT' hChk.2
+                · cases m2 with
+                  | some v =>
+                    have hv := hMF' hm2; subst hv; dsimp only at hChk
+                    cases hvn : v ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                      exact eCheckExitTreeT_sound hm0 hm1 (hRefl v) hT' hChk
+                  | none =>
+                    simp only [Bool.and_eq_true] at hChk
+                    cases f2
+                    · cases hvn : false ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound hm0 hm1 (hRefl false) hT' hChk.1
+                    · cases hvn : true ^^ neg <;> simp only [hvn, Bool.false_eq_true, ↓reduceIte, Option.bind_some] at hChk ⊢ <;>
+                        exact eCheckExitTreeT_sound hm0 hm1 (hRefl true) hT' hChk.2
+              | _ => rw [hc] at hChk; cases hChk
+            all_goals cases hChk
+
+private def checkExitAllFastBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (startBlk : BlockId) (inArgs : List SVal) (inSlots : SSlots) : Bool :=
+  match sTrieOfSlots? (slWithRawCtrs inSlots) with
+  | some t => eCheckExitTreeTBt bt none none none 4 startBlk (inArgs.map .sv) t
+  | none => false
+
+private def checkExitAllFast (startBlk : BlockId) (inArgs : List SVal) (inSlots : SSlots) : Bool :=
+  checkExitAllFastBt dec768BlocksTree startBlk inArgs inSlots
+
+private theorem checkExitAllFast_sound {startBlk : BlockId} {inArgs : List SVal} {inSlots : SSlots}
+    (h : checkExitAllFast startBlk inArgs inSlots = true) : checkExitAll startBlk inArgs inSlots = true := by
+  unfold checkExitAllFast checkExitAllFastBt at h
+  cases ht : sTrieOfSlots? (slWithRawCtrs inSlots) with | none => simp [ht] at h | some t =>
+  simp only [ht] at h
+  have hCase : ∀ f0 f1 f2, checkExitCase startBlk inArgs inSlots f0 f1 f2 = true := fun f0 f1 f2 =>
+    eCheckExitTreeT_sound rfl rfl rfl (sTrieEquiv_ofSlots? ht) h
+  simp only [checkExitAll, List.all_cons, List.all_nil, hCase, Bool.and_self]
+
+private theorem sSlotsCompat_of_trie {stEq : Nat → Nat → Bool} {initRow? : Option (Nat × Bool)} {slA slT : SSlots}
+    (h : (sTrieOfSlots? slA).elim false (fun t => sSlotsCompatWith stEq initRow? (sTrieGet t) slT) = true) :
+    sSlotsCompat stEq initRow? slA slT = true := by
+  cases ht : sTrieOfSlots? slA with
+  | none => simp [ht] at h
+  | some t => simp only [ht, Option.elim_some] at h; rw [sSlotsCompat, ← st_congr (sSlotsCompatWith stEq initRow? · slT) (sTrieEquiv_ofSlots? ht)]; exact h
+
+private theorem cert_exit_init : checkExitAll 164 a164Sym sl126Inv = true :=
+  checkExitAllFast_sound (of_forceDec768 (P := fun bt => checkExitAllFastBt bt 164 a164Sym sl126Inv) (by decide +kernel))
+private theorem cert_exit_refill : checkExitAll 221 a221Sym sl183Inv = true :=
+  checkExitAllFast_sound (of_forceDec768 (P := fun bt => checkExitAllFastBt bt 221 a221Sym sl183Inv) (by decide +kernel))
+private theorem cert_exit_compat_164 : sEnvCompat (fun a b => a == b && a != 12 && a != 13) none a164Sym a164Sym = true ∧ sSlotsCompat (fun a b => a == b && a != 12 && a != 13) none sl126Inv sl126Inv = true :=
+  ⟨by decide +kernel, sSlotsCompat_of_trie (by decide +kernel)⟩
+private theorem cert_exit_compat_221 : sEnvCompat (fun a b => a == b && a != 12 && a != 13) none a221Sym a221Sym = true ∧ sSlotsCompat (fun a b => a == b && a != 12 && a != 13) none sl183Inv sl183Inv = true :=
+  ⟨by decide +kernel, sSlotsCompat_of_trie (by decide +kernel)⟩
 private theorem cert_exit_compat_out :
     sEnvCompat (fun a b => a == b && a != 12) none a169Sym a169Sym = true ∧ sSlotsCompat (fun a b => a == b && a != 12) none (slWithCtrs sl169Inv) (slWithCtrs sl169Inv) = true ∧
-    sEnvCompat (fun a b => (a == 0 && b == 0) || (a == 14 && b == 14)) none a86Sym a86Sym = true ∧ sSlotsCompat (fun a b => a == 0 && b == 0) none sl89Lit sl89Lit = true := by decide +kernel
+    sEnvCompat (fun a b => (a == 0 && b == 0) || (a == 14 && b == 14)) none a86Sym a86Sym = true ∧ sSlotsCompat (fun a b => a == 0 && b == 0) none sl89Lit sl89Lit = true :=
+  ⟨by decide +kernel, sSlotsCompat_of_trie (by decide +kernel), by decide +kernel, sSlotsCompat_of_trie (by decide +kernel)⟩
 
 private theorem sSlotsMatch_withRawCtrs {sBases : Nat → BitVec 64} {rho : List (BitVec 8)} {r extra c0 c1 c2 : Nat} {stkBs : List (BitVec 8)} {sl : SSlots}
     (hSlots : SSlotsMatch sBases (stExitFn rho r extra c0 c1 c2) 0 stkBs sl)
@@ -5659,12 +8207,12 @@ private theorem decapsNeon_callees_check :
 
 private theorem decapsNeon_lowerSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Decaps768Placement pl) :
-    Arm64AbiLowerSoundPartialNoTpidrWith onExit (pl.atomAddr decapsulateNeonAtom.id)
+    Arm64AbiLowerSoundPartialMonNoTpidrWith onExit (pl.atomAddr decapsulateNeonAtom.id)
       (Decaps768LoadedCtx pl) (decapsNeonEnvCtx pl) mlkemV5Decaps768_cc
       (mlkemV5Decaps768_hints.frameSize + 1136) .sysv
       (FrameChunksAbLayout mlkemV5Decaps768_hints.frameSize mlkemV5Decaps768_hints.chunks)
       mlkemV5Decaps768_l1 := by
-  refine arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers onExit decapsulateNeonAtom pl
+  refine arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers onExit decapsulateNeonAtom pl
     (Decaps768LoadedCtx pl) mlkemV5Decaps768_ccTable mlkemV5Decaps768_cc mlkemV5Decaps768_hints
     mlkemV5Decaps768_l1 (decapsNeonEnvCtx pl) 1136 decapsNeonCalleeStack
     (by decide) (fun _ h => h)
@@ -5991,7 +8539,84 @@ private def checkB0Prefix49AndDrop50To9 : Bool :=
          | none => false
        | _, _, _ => false)
 
-private theorem cert_b0_to_b9 : checkB0Prefix49AndDrop50To9 = true := by decide +kernel
+private def msStepBlockBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (bid : BlockId) (sargs : List ExtVal) (ebufs : List ExtBuf) : Option (BlockId × List ExtVal × List ExtBuf) :=
+  match bt.get? bid with
+  | none => none
+  | some blk =>
+    match msStepOps blk.ops sargs.reverse ebufs with
+    | none => none
+    | some (senv', ebufs') =>
+      match blk.term with
+      | .br tgt targs => MlKemV5SymEngine.strictExtValList (targs.map (extEnvGet senv')) fun a' => some (tgt, a', ebufs')
+      | .condBr cVar tBlk targs fBlk fargs =>
+        match extEnvGet senv' cVar with
+        | .val (.bool true) => MlKemV5SymEngine.strictExtValList (targs.map (extEnvGet senv')) fun a' => some (tBlk, a', ebufs')
+        | .val (.bool false) => MlKemV5SymEngine.strictExtValList (fargs.map (extEnvGet senv')) fun a' => some (fBlk, a', ebufs')
+        | _ => none
+      | _ => none
+
+private theorem msStepBlockBt_eq (bid : BlockId) (sargs : List ExtVal) (ebufs : List ExtBuf) :
+    msStepBlockBt dec768BlocksTree bid sargs ebufs = msStepBlock mlkemV5Decaps768_l1 bid sargs ebufs := by
+  simp only [msStepBlockBt, msStepBlock, dec768BlocksTree_get?]
+
+private def msRunNBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Nat → BlockId → List ExtVal → List ExtBuf → Option (BlockId × List ExtVal × List ExtBuf)
+  | 0, bid, sargs, ebufs => some (bid, sargs, ebufs)
+  | n + 1, bid, sargs, ebufs => match msStepBlockBt bt bid sargs ebufs with | some (b', a', e') => msRunNBt bt n b' a' e' | none => none
+
+private theorem msRunNBt_eq : ∀ n bid sargs ebufs,
+    msRunNBt dec768BlocksTree n bid sargs ebufs = msRunN mlkemV5Decaps768_l1 n bid sargs ebufs
+  | 0, _, _, _ => rfl
+  | n + 1, bid, sargs, ebufs => by
+    simp only [msRunNBt, msRunN, msStepBlockBt_eq]
+    cases msStepBlock mlkemV5Decaps768_l1 bid sargs ebufs with | none => rfl | some p => exact msRunNBt_eq n p.1 p.2.1 p.2.2
+
+private def msCheckStepBt (bt : ProofLib.Arm64.V4.IdxTree V4Block) (n : Nat) (b0 : BlockId) (a0 : List ExtVal) (e0 : List ExtBuf) (b1 : BlockId) (a1 : List ExtVal) (e1 : List ExtBuf) : Bool :=
+  match msRunNBt bt n b0 a0 e0 with | some (b', a', e') => b' == b1 && listEqBy extValSub a' a1 && listEqBy msBufSub e' e1 | none => false
+
+private theorem msCheckStepBt_eq (n : Nat) (b0 : BlockId) (a0 : List ExtVal) (e0 : List ExtBuf) (b1 : BlockId) (a1 : List ExtVal) (e1 : List ExtBuf) :
+    msCheckStepBt dec768BlocksTree n b0 a0 e0 b1 a1 e1 = msCheckStep mlkemV5Decaps768_l1 n b0 a0 e0 b1 a1 e1 := by
+  simp only [msCheckStepBt, msCheckStep, msRunNBt_eq]
+
+private def checkB0Prefix49AndDrop50To9Fast : Bool :=
+  forceIdxTree dec768BlocksTree fun bt =>
+  match bt.get? 0 with
+  | none => false
+  | some blk0 =>
+    match stepSegSpecOps (blk0.ops.take 49) ([ExtVal.ptr 20 0, .ptr 1 0, .ptr 2 0, .ptr 3 0].reverse) [(0, 25792, none)] with
+    | none => false
+    | some (senv49, specs49) =>
+      segSpecsContig 0 specs49 25792 &&
+      (blk0.ops[49]? == some (.call 0 1 [9, 7, 5])) &&
+      (match extEnvGet senv49 9, extEnvGet senv49 7, extEnvGet senv49 5 with
+       | .ptr 0 od, .ptr bs os, .val (.int .w64 nlen) =>
+         let n := nlen.toNat
+         (bs != 0) &&
+         (match initMSBufs[bs]? with
+          | some ebs => Nat.ble (od + n) 25792 && Nat.ble (os + n) ebs.len
+          | none => false) &&
+         let rawSlots := (segSpecsSlots specs49).filter fun (_, w, ev) =>
+           (w == .w64) && extValIsExact ev && MlKemV5SymEngine.extValMatchesWidth w ev
+         let slots50 := dropOverlapSlots od n rawSlots
+         let ebufs50 := msBufsWithSlots slots50
+         let senv50 := ExtVal.ptr 0 od :: senv49
+         match msStepOps (blk0.ops.drop 50) senv50 ebufs50 with
+         | some (senvEnd, ebufsEnd) =>
+           match blk0.term with
+           | .br tgt targs =>
+             msCheckStepBt bt 53 tgt (targs.map (extEnvGet senvEnd)) ebufsEnd
+               9 (argsB9 0 12000 3482) (msBufsWithSlots slotsB9)
+           | _ => false
+         | none => false
+       | _, _, _ => false)
+
+private theorem cert_b0_to_b9_fast : checkB0Prefix49AndDrop50To9Fast = true := by decide +kernel
+
+private theorem cert_b0_to_b9 : checkB0Prefix49AndDrop50To9 = true := by
+  have h := cert_b0_to_b9_fast
+  unfold checkB0Prefix49AndDrop50To9Fast at h
+  rw [forceIdxTree_eq, dec768BlocksTree_get?] at h
+  simp only [msCheckStepBt_eq] at h
+  exact h
 
 
 private theorem decapsNeonSymAddr_of_find (pl : LinkPlacement) (s : SymId) (id : AtomSep.ObjLink.AtomId)
@@ -6206,29 +8831,13 @@ private theorem b0_uninit_to_b85_ok {pl : LinkPlacement} {cfg : Arm64CallCfg}
             refine wpOps_of_msStepOps hCalls hAlign hSym hAlloca (blk0.ops.drop 50) (hNWSlots slots50) (hDq0Slots slots50) hOps50 (.cons (by simp [ExtVal.Matches, hrvEq]) hEnv49) hBufs50 fun envEnd mEnd hEnvEnd hBufsEnd => ?_
             have ⟨hNWEnd, hDq0End⟩ := msLens_carry (msStepOps_preserves_lens hOps50) (hNWSlots slots50) (hDq0Slots slots50)
             rw [hterm]; refine ProofLib.Arm64.V4.wpTerm_br_erased ?_
+            obtain ⟨n1, hChk1⟩ := msAffCheckTop_sound rfl (by decide) ms_b9_to_b32
+            obtain ⟨n2, hChk2⟩ := msAffCheckTop_sound rfl (by decide) ms_b32_to_b44
+            obtain ⟨n3, hChk3⟩ := msAffCheckTop_sound rfl (by decide) ms_b44_to_b85
             refine wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca hNWEnd hDq0End hDrop50 (extEnvGetList_matches hEnvEnd targs) hBufsEnd fun _ _ ha1 hm1 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_0_a ha1 hm1 fun _ _ ha1b hm1b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_0_b ha1b hm1b fun _ _ ha1c hm1c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_0_c ha1c hm1c fun _ _ ha2 hm2 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_1_a ha2 hm2 fun _ _ ha2b hm2b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_1_b ha2b hm2b fun _ _ ha2c hm2c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_1_c ha2c hm2c fun _ _ ha3 hm3 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_2_a ha3 hm3 fun _ _ ha3b hm3b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_2_b ha3b hm3b fun _ _ ha3c hm3c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_9_2_c ha3c hm3c fun _ _ ha4 hm4 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_32_to_36 ha4 hm4 fun _ _ ha5 hm5 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_0_a ha5 hm5 fun _ _ ha5b hm5b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_0_b ha5b hm5b fun _ _ ha5c hm5c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_0_c ha5c hm5c fun _ _ ha6 hm6 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_1_a ha6 hm6 fun _ _ ha6b hm6b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_1_b ha6b hm6b fun _ _ ha6c hm6c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_1_c ha6c hm6c fun _ _ ha7 hm7 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_2_a ha7 hm7 fun _ _ ha7b hm7b =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_2_b ha7b hm7b fun _ _ ha7c hm7c =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_36_2_c ha7c hm7c fun _ _ ha8 hm8 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_44_to_60 ha8 hm8 fun _ _ ha9 hm9 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_60_to_76 ha9 hm9 fun _ _ ha10 hm10 =>
-              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) ms_step_76_to_85 ha10 hm10 fun _ m11 ha11 hm11 => ?_
+              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) hChk1 ha1 hm1 fun _ _ ha2 hm2 =>
+              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) hChk2 ha2 hm2 fun _ _ ha3 hm3 =>
+              wpBlockPartial_of_msCheckStep hCalls hAlign hSym hAlloca (hNWSlots slotsB9) (hDq0Slots slotsB9) hChk3 ha3 hm3 fun _ m11 ha11 hm11 => ?_
             rcases ha11 with _ | ⟨h1, _ | ⟨h2, _ | ⟨h3, _ | ⟨h4, _ | _⟩⟩⟩⟩; simp only [ExtVal.Matches, BitVec.add_zero] at h1 h2 h3 h4; subst h1 h2 h3 h4; exact hCont m11 hm11
           | _ => rw [AtomSep.sepConj_comm]; exact AtomSep.pure_sepConj_elim_left False.elim
         · rw [AtomSep.sepConj_comm]; exact AtomSep.pure_sepConj_elim_left False.elim
@@ -6271,7 +8880,7 @@ private theorem decapsNeon_wpFnPartial {onExit : ProcessOutcome → Prop} {pl : 
     {dqDk dqCt1 dqCt2 : Dfrac} {dkVec : List.Vector (BitVec 8) 2400} {ct1Bs ct2Bs : List (BitVec 8)}
     (args : List Val) (ab : AllocaId → BitVec 64)
     (hLay : FrameChunksAbLayout mlkemV5Decaps768_hints.frameSize mlkemV5Decaps768_hints.chunks ab) :
-    (stopAllowed (partialStop onExit) ∗
+    (stopAllowedMon (partialStopMon onExit) ∗
       (decapsNeonDivV4Spec pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs).pre args ∗
       ProofLib.Arm64.V4.allocaRes mlkemV5Decaps768_l1.allocas ab) ⊢
       wpFnPartial arm64V4Arch .erased (decapsNeonEnvCtx pl) { tlsBase := 0#64 } mlkemV5Decaps768_l1 ab
@@ -6285,13 +8894,13 @@ private theorem decapsNeon_wpFnPartial {onExit : ProcessOutcome → Prop} {pl : 
   have hAllocEq : mlkemV5Decaps768_l1.allocas = [{ size := 25792, align := 16 }] := by decide
   have hEntryEq : mlkemV5Decaps768_l1.entry = 0 := by decide
   unfold wpFnPartial; rw [hAllocEq, ProofLib.Arm64.V4.allocaRes_singleton, hEntryEq]
-  rw [show (stopAllowed (partialStop onExit) ∗
+  rw [show (stopAllowedMon (partialStopMon onExit) ∗
       (⌜ct1Bs.length = 960 ∧ ct2Bs.length = 128 ∧ ¬ Mlkem768DecapsTerminates dkVec⌝ ∗
         Decaps768LoadedCtx pl ∗ ptsTo dkPtr dqDk dkVec.toList ∗ ptsTo ct1Ptr dqCt1 ct1Bs ∗ ptsTo ct2Ptr dqCt2 ct2Bs) ∗
       ⌜(ab 0).toNat + 25792 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 25792 ∗ emp) =
       (⌜(ct1Bs.length = 960 ∧ ct2Bs.length = 128 ∧ ¬ Mlkem768DecapsTerminates dkVec) ∧ (ab 0).toNat + 25792 ≤ 2 ^ 64⌝ ∗
         ptsToUninit (ab 0) 25792 ∗ (Decaps768LoadedCtx pl ∗ ptsTo dkPtr dqDk dkVec.toList ∗ ptsTo ct1Ptr dqCt1 ct1Bs ∗
-          ptsTo ct2Ptr dqCt2 ct2Bs ∗ stopAllowed (partialStop onExit))) by
+          ptsTo ct2Ptr dqCt2 ct2Bs ∗ stopAllowedMon (partialStopMon onExit))) by
     simp only [AtomSep.sepConj_emp, ← AtomSep.pure_sepConj_pure]; sep_perm]
   refine AtomSep.pure_sepConj_elim_left fun ⟨⟨hct1, hct2, hdiv⟩, habNw⟩ => ?_
   let bases : Nat → BitVec 64 := fun i => if i = 20 then sretPtr else decapsBasesOf pl (ab 0) dkPtr ct1Ptr ct2Ptr i
@@ -6380,8 +8989,8 @@ private theorem decapsNeon_wpFnPartial {onExit : ProcessOutcome → Prop} {pl : 
           rcases List.mem_cons.mp hx with h | h
           · cases h; exact hhd
           · exact htl _ _ _ h) (AtomSep.Entails.of_eq (by sep_perm)))
-  have hSetup : (ptsToUninit (ab 0) 25792 ∗ Decaps768LoadedCtx pl ∗ ptsTo dkPtr dqDk dkVec.toList ∗ ptsTo ct1Ptr dqCt1 ct1Bs ∗ ptsTo ct2Ptr dqCt2 ct2Bs ∗ stopAllowed (partialStop onExit)) ⊢
-      (interpBufMem arm64V4Arch.logic mTail ∗ ptsToUninit (bases 0) 25792 ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowed (partialStop onExit)) :=
+  have hSetup : (ptsToUninit (ab 0) 25792 ∗ Decaps768LoadedCtx pl ∗ ptsTo dkPtr dqDk dkVec.toList ∗ ptsTo ct1Ptr dqCt1 ct1Bs ∗ ptsTo ct2Ptr dqCt2 ct2Bs ∗ stopAllowedMon (partialStopMon onExit)) ⊢
+      (interpBufMem arm64V4Arch.logic mTail ∗ ptsToUninit (bases 0) 25792 ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowedMon (partialStopMon onExit)) :=
     (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono hRoExtract (AtomSep.sepConj_mono_left _ (ptsTo_dfracHalveLocal dkPtr dqDk dkVec.toList)))).trans
       (AtomSep.Entails.of_eq (by simp only [mTail, interpBufMem_cons_eq, interpBufMem_nil_eq, interpBufCell_init_eq, SampleRoSep, sBases, decapsSBasesOf, bases, decapsBasesOf, AtomSep.sepConj_emp]; sep_perm))
   refine hSetup.trans ((hExtractNW mTail _).trans (AtomSep.pure_sepConj_elim_left fun hNW => ?_))
@@ -6426,8 +9035,8 @@ private theorem decapsNeon_wpFnPartial {onExit : ProcessOutcome → Prop} {pl : 
         (extBufsMatch_cons hZMatch (extBufsMatch_cons (hPlain _ _ _ _ _ hRcLen (by decide)) ?_)))))
     repeat' refine extBufsMatch_cons (hPlain _ _ _ _ _ rfl (by first | exact h64_16 | exact h64_8)) ?_
     exact extBufsMatch_nil _
-  rw [show (interpBufMem arm64V4Arch.logic mTail ∗ ptsToUninit (bases 0) 25792 ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowed (partialStop onExit)) =
-      (ptsToUninit (bases 0) 25792 ∗ interpBufMem arm64V4Arch.logic mTail ∗ (SampleRoSep sBases dqH dkVec.toList ∗ stopAllowed (partialStop onExit))) by sep_perm]
+  rw [show (interpBufMem arm64V4Arch.logic mTail ∗ ptsToUninit (bases 0) 25792 ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowedMon (partialStopMon onExit)) =
+      (ptsToUninit (bases 0) 25792 ∗ interpBufMem arm64V4Arch.logic mTail ∗ (SampleRoSep sBases dqH dkVec.toList ∗ stopAllowedMon (partialStopMon onExit))) by sep_perm]
   refine b0_uninit_to_b85_ok hCallsOk (decapsNeon_ab0_align (ab := ab) hLay) hSymOk hAllocaOk hNWInit hBufsTail fun m85 hBufs85 => ?_
   rcases extBufsMatch_cons_elim hBufs85 with ⟨c0, rest85, rfl, ⟨stkBs85, rfl, hLen0, _, _, _, hSlotsM0⟩, _⟩
   have hSampleCtx : SampleCtx (decapsNeonEnvCtx pl) ab sBases dkVec.toList :=
@@ -6449,10 +9058,10 @@ private theorem decapsNeon_wpFnPartial {onExit : ProcessOutcome → Prop} {pl : 
       · subst h2080; simpa [sl85Init, sSlotsGet, S64ValMatch, sBases, decapsSBasesOf] using hSlotAt 2080 1 0 (by simp [slotsB85])
       · by_cases h248 : p = 248
         · subst h248; simpa [sl85Init, sSlotsGet, S64ValMatch, sBases, decapsSBasesOf] using hSlotAt 248 0 22792 (by simp [slotsB85])
-        · simp only [sl85Init, sSlotsGet, Ne.symm h240, Ne.symm h2080, Ne.symm h248, ↓reduceIte] at hp; exact absurd rfl hp
+        · simp [sl85Init, sSlotsGet, Nat.beq_eq, Ne.symm h240, Ne.symm h2080, Ne.symm h248] at hp
   simp only [interpBufMem_cons_eq, interpBufCell_init_eq, beq_self_eq_true, ↓reduceIte]
-  rw [show ((ptsTo (bases 0) .full stkBs85 ∗ interpBufMem arm64V4Arch.logic rest85) ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowed (partialStop onExit)) =
-      (ptsTo (sBases 0) .full stkBs85 ∗ SampleRoSep sBases dqH dkVec.toList ∗ (interpBufMem arm64V4Arch.logic rest85 ∗ stopAllowed (partialStop onExit))) by sep_perm]
+  rw [show ((ptsTo (bases 0) .full stkBs85 ∗ interpBufMem arm64V4Arch.logic rest85) ∗ SampleRoSep sBases dqH dkVec.toList ∗ stopAllowedMon (partialStopMon onExit)) =
+      (ptsTo (sBases 0) .full stkBs85 ∗ SampleRoSep sBases dqH dkVec.toList ∗ (interpBufMem arm64V4Arch.logic rest85 ∗ stopAllowedMon (partialStopMon onExit))) by sep_perm]
   exact b85_diverge_ok hSampleCtx hdiv (.cons trivial (.cons rfl (.cons rfl (.cons rfl .nil)))) hSlots85
 
 private def decapsWrapEnvCtx (pl : LinkPlacement) (dqDk dqCt1 dqCt2 : Dfrac)
@@ -6465,24 +9074,24 @@ private def decapsWrapEnvCtx (pl : LinkPlacement) (dqDk dqCt1 dqCt2 : Dfrac)
 private theorem decapsWrap_lowerSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Decaps768Placement pl) (dqDk dqCt1 dqCt2 : Dfrac)
     (dkVec : List.Vector (BitVec 8) 2400) (ct1Bs ct2Bs : List (BitVec 8)) :
-    Arm64AbiLowerSoundPartialNoTpidrWith onExit (pl.atomAddr decapsulateWrapperAtom.id)
+    Arm64AbiLowerSoundPartialMonNoTpidrWith onExit (pl.atomAddr decapsulateWrapperAtom.id)
       (Decaps768LoadedCtx pl) (decapsWrapEnvCtx pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs)
       mlkemV5Decaps768Wrap_cc (mlkemV5Decaps768Wrap_hints.frameSize + 27088) .sysv
       (FrameChunksAbLayout mlkemV5Decaps768Wrap_hints.frameSize mlkemV5Decaps768Wrap_hints.chunks)
       mlkemV5Decaps768Wrap_l1 := by
   have hNeonSig : callConvToCallSig? mlkemV5Decaps768_cc (mlkemV5Decaps768_hints.frameSize + 1136) .sysv =
       some { argLocs := [.x 0, .x 1, .x 2, .x 3], retLocs := [], stackNeed := 27088, flavor := .sysv } := rfl
-  have hNeonFn : (stopAllowed (partialStop onExit) ∗ Decaps768LoadedCtx pl) ⊢
+  have hNeonFn : (stopAllowedMon (partialStopMon onExit) ∗ Decaps768LoadedCtx pl) ⊢
       FnSpecAt onExit (pl.atomAddr decapsulateNeonAtom.id)
         (ProofLib.Arm64.V4.V4CallSpec.toCallSpec
           { argLocs := [.x 0, .x 1, .x 2, .x 3], retLocs := [], stackNeed := 27088, flavor := .sysv }
           (decapsNeonDivV4Spec pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs)) :=
-    fnSpecAt_of_abiLowerSoundPartialNoTpidrWith hNeonSig (decapsNeon_lowerSound hpl)
+    fnSpecAt_of_abiLowerSoundPartialMonNoTpidrWith hNeonSig (decapsNeon_lowerSound hpl)
       (fun args ab hLay => decapsNeon_wpFnPartial args ab hLay)
   have hWrapCallees : mlkemV5Decaps768Wrap_hints.callees.all (fun d =>
       d.sym == 0 && d.ccId == 1 && d.target == .atom decapsulateNeonAtom.id 0 &&
       d.addend == 0 && d.flavor == .sysv) = true := by decide
-  refine arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers onExit decapsulateWrapperAtom pl
+  refine arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers onExit decapsulateWrapperAtom pl
     (Decaps768LoadedCtx pl) mlkemV5Decaps768Wrap_ccTable mlkemV5Decaps768Wrap_cc
     mlkemV5Decaps768Wrap_hints mlkemV5Decaps768Wrap_l1
     (decapsWrapEnvCtx pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs) 27088 (fun _ => 27088)
@@ -6521,11 +9130,11 @@ private theorem decapsWrap_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Li
     (hpl : Decaps768Placement pl) (dqDk dqCt1 dqCt2 : Dfrac)
     (dkVec : List.Vector (BitVec 8) 2400) (ct1Bs ct2Bs : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr decapsulateWrapperAtom.id)
-      (stopAllowed (partialStop onExit) ∗ Decaps768LoadedCtx pl)
+      (stopAllowedMon (partialStopMon onExit) ∗ Decaps768LoadedCtx pl)
       (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec mlkemV5Decaps768Wrap_cc
         (mlkemV5Decaps768Wrap_hints.frameSize + 27088)
         (decapsNeonDivV4Spec pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs)) .sysv := by
-  refine abiCallOk_of_abiLowerSoundPartialNoTpidrWith (decapsWrap_lowerSound hpl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs) fun args ab _ => ?_
+  refine abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith (decapsWrap_lowerSound hpl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs) fun args ab _ => ?_
   refine decapsNeon_pre_elim_args4 fun sretPtr dkPtr ct1Ptr ct2Ptr hEq => ?_
   subst hEq
   have hAllocNil : mlkemV5Decaps768Wrap_l1.allocas = [] := by decide
@@ -6546,7 +9155,7 @@ private theorem decapsWrap_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Li
   repeat apply wpOps_cons_pure_erased
   apply ProofLib.Arm64.V4.wpOps_nil_erased
   refine AtomSep.Entails.trans ?_
-    (ProofLib.Arm64.V4.wpTerm_tailCall_erased (P := stopAllowed (partialStop onExit))
+    (ProofLib.Arm64.V4.wpTerm_tailCall_erased (P := stopAllowedMon (partialStopMon onExit))
       (⟨rfl, rfl, rfl⟩ : (decapsWrapEnvCtx pl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs).calls 0 1 _) fun retVals => ?_)
   · simp only [envGetList, envGet, evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, Val.asInt,
       List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.map_cons, List.map_nil,
@@ -6573,7 +9182,9 @@ public theorem step_decaps_diverge_execAt_of_onStop
       u.pc = pl.symAddr mlkemDecapsSym →
       MachineRegs.ofState u = rb →
       u.mem.readBytes rb.x0 2400 = dkVec.toList →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) →
+      (∀ (mu : Arm64.Process.MtState) (mon : Bool), Arm64.Process.IsSingleThreadMonOf mu u mon →
+        ∀ msf : Arm64.Process.MtState, Arm64.Process.MtSteps Program.pureMem mu msf →
+          msf.procStatus = .Running) →
       onStop u) :
     (stopAllowed onStop ∗
       (Decaps768LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
@@ -6589,7 +9200,7 @@ public theorem step_decaps_diverge_execAt_of_onStop
         ((regsOwn rb ∗ ptsTo rb.x0 dqDk dkVec.toList) ∗
          (Decaps768LoadedCtx pl ∗ StackBelow rb.sp stackNeed ∗ ptsTo rb.x1 dqCt1 ct1Bs ∗ ptsTo rb.x2 dqCt2 ct2Bs)) by sep_perm]
     exact AtomSep.sepConj_elim_left _ _
-  have hPart : (stopAllowed (partialStop (fun _ => False)) ∗ P_entry) ⊢
+  have hPart : (stopAllowedMon (partialStopMon (fun _ => False)) ∗ P_entry) ⊢
       ExecAt (fun _ => False) (pl.symAddr mlkemDecapsSym) := by
     have hOk := decapsWrap_abiCallOk (onExit := fun _ => False) hpl dqDk dqCt1 dqCt2 dkVec ct1Bs ct2Bs
     rw [AbiCallOk.def_iff] at hOk
@@ -6599,8 +9210,8 @@ public theorem step_decaps_diverge_execAt_of_onStop
     rw [← hpl.sym_decaps] at hReach
     have hReadArgs : readCallConvArgs mlkemV5Decaps768Wrap_cc rb =
         [.int .w64 rb.x8, .int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
-    have hPre : (stopAllowed (partialStop (fun _ => False)) ∗ P_entry) ⊢
-        ((stopAllowed (partialStop (fun _ => False)) ∗ Decaps768LoadedCtx pl) ∗
+    have hPre : (stopAllowedMon (partialStopMon (fun _ => False)) ∗ P_entry) ⊢
+        ((stopAllowedMon (partialStopMon (fun _ => False)) ∗ Decaps768LoadedCtx pl) ∗
          regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
          (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec mlkemV5Decaps768Wrap_cc
            (mlkemV5Decaps768Wrap_hints.frameSize + 27088)
@@ -6621,7 +9232,7 @@ public theorem step_decaps_diverge_execAt_of_onStop
     rw [show (⌜AtomSep.CalleeSavedPreservedFor .sysv rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp stackNeed ∗ ⌜False⌝) =
         (⌜False⌝ ∗ ⌜AtomSep.CalleeSavedPreservedFor .sysv rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp stackNeed) by sep_perm]
     exact AtomSep.pure_sepConj_elim_left False.elim
-  exact AtomSep.ExecAt.stop_of_partial_false hobs hPart (fun u hst hpc hregs hmem hsteps =>
+  exact AtomSep.ExecAt.stop_of_partial_false_mt hobs hPart (fun u hst hpc hregs hmem hsteps =>
     hstop u hst hpc hregs (by simpa [dkVec.2] using hmem) hsteps)
 
 end LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768V5Decaps

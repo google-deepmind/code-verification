@@ -14,9 +14,7 @@ public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtWrite
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.Fmt.FmtWriteV4
 
@@ -41,7 +39,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 public section
 
@@ -203,6 +201,28 @@ theorem FmtWriteStepRel_append {σ : Type}
           ((if op.getLsbD 3 then pos.toNat else argIdx) + 1) sm s_out failed hr
         exact ⟨hf, by rw [h2, h1, List.append_assoc]; rfl⟩
 
+/-- Guarded generalized AAPCS64 callback contract for a `core::fmt::Arguments` formatter function
+    `fmtFn(valPtr, fmtPtr)` with arbitrary `Formatter` fields `(flags, width, prec)` and
+    relational writer transition `argRel`. -/
+@[expose] def fmtArgRelGuardedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    (vt : FmtWriteGuardedVtable onExit ctx σ) (argStackNeed : Nat) (argRes : SepProp)
+    (argRel : σ → σ → Bool → Prop)
+    (valPtr fmtPtr dataPtr : BitVec 64)
+    (flags : BitVec 32) (width prec : BitVec 16) (s : σ) : AbiSpec where
+  stackNeed := argStackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = valPtr ∧ rb.x1 = fmtPtr⌝ ∗ argRes ∗
+    ptsTo fmtPtr .full (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
+    vt.recv dataPtr s false
+  post := fun _ rb' =>
+    argRes ∗
+    (∃ₛ fmtPost : List (BitVec 8), ⌜fmtPost.length = 24⌝ ∗ ptsTo fmtPtr .full fmtPost) ∗
+    ∃ₛ failed : Bool, ∃ₛ s' : σ,
+      ⌜argRel s s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+      vt.recv dataPtr s' failed
+
+#derive_abi_frames fmtArgRelGuardedSpec
+
 /-- Generalized AAPCS64 callback contract for a `core::fmt::Arguments` formatter function
     `fmtFn(valPtr, fmtPtr)` with arbitrary `Formatter` fields `(flags, width, prec)` and
     relational writer transition `argRel`. -/
@@ -235,8 +255,8 @@ theorem fmtArgRelSpec_of_fmtArgSpec {onExit : ProcessOutcome → Prop} {entry : 
       (fmtArgRelSpec vt argStackNeed argRes (fun a b f => vt.onWrite a argBytes b f)
         valPtr fmtPtr dataPtr defaultFmtFlags 0#16 0#16 s) := by
   refine AbiCallOk.conseq (spec := fmtArgSpec vt argStackNeed argRes argBytes valPtr fmtPtr dataPtr s)
-    (Nat.le_refl _) (fun _ => by dsimp only [fmtArgSpec, fmtArgRelSpec]; exact Entails.refl _) (fun _ _ => ?_) hok
-  dsimp only [fmtArgSpec, fmtArgRelSpec]
+    (Nat.le_refl _) (fun _ => by dsimp only [fmtArgSpec, fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded]; exact Entails.refl _) (fun _ _ => ?_) hok
+  dsimp only [fmtArgSpec, fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded]
   refine sepConj_mono (Entails.refl _) (sepConj_mono ?_ (Entails.refl _))
   refine Entails.trans ?_
     (sepExists_intro (fun bs : List (BitVec 8) => ⌜bs.length = 24⌝ ∗ ptsTo fmtPtr .full bs)
@@ -254,6 +274,31 @@ theorem fmtArgRelSpec_of_fmtArgSpec {onExit : ProcessOutcome → Prop} {entry : 
       let idx := if op.getLsbD 3 then pos.toNat else argIdx
       (op &&& 0x80#8 ≠ 0#8 ∧ op ≠ 0x80#8 ∧ op ≠ 0xc0#8 ∧ op &&& 0x30#8 = 0#8) ∧
       idx < args.length ∧ FmtPiecesArgsValid args rest (idx + 1)
+
+/-- Guarded general AAPCS64 specification for
+    `core::fmt::write(dataPtr, vt.vtablePtr, templatePtr, argsPtr)`. -/
+@[expose] def fmtWritePiecesGuardedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    (vt : FmtWriteGuardedVtable onExit ctx σ) (argStackNeed : Nat)
+    (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
+    (dataPtr templatePtr : BitVec 64) (tdq : Dfrac)
+    (argsPtr : BitVec 64) (adq : Dfrac) (s : σ) : AbiSpec where
+  stackNeed := 112 + Nat.max argStackNeed vt.stackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧ rb.x2 = templatePtr ∧ rb.x3 = argsPtr ∧
+      argsPtr &&& 1#64 = 0#64 ∧ FmtPiecesArgsValid args pieces 0 ∧ args.length < 2 ^ 60⌝ ∗
+    ptsTo templatePtr tdq (fmtTemplateBytes pieces) ∗
+    ptsTo argsPtr adq (fmtArgsTableBytes args) ∗
+    fmtArgsRes args ∗ vt.recv dataPtr s false
+  post := fun _ rb' =>
+    ptsTo templatePtr tdq (fmtTemplateBytes pieces) ∗
+    ptsTo argsPtr adq (fmtArgsTableBytes args) ∗
+    fmtArgsRes args ∗
+    ∃ₛ failed : Bool, ∃ₛ s' : σ,
+      ⌜FmtWriteStepRel vt.onWrite args pieces 0 s s' failed ∧
+        rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+      vt.recv dataPtr s' failed
+
+#derive_abi_frames fmtWritePiecesGuardedSpec
 
 /-- General AAPCS64 specification for `core::fmt::write(dataPtr, vt.vtablePtr, templatePtr, argsPtr)`
     on an arbitrary valid piece list `pieces` and argument table `args`. -/
@@ -280,9 +325,21 @@ theorem fmtArgRelSpec_of_fmtArgSpec {onExit : ProcessOutcome → Prop} {entry : 
 
 #derive_abi_frames fmtWritePiecesSpec
 
-/-- Placeholder callback obligation for a piece list `pieces` starting from initial state `s0`. -/
-@[expose] def FmtPiecesCallbacksOk {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat)
+/-- Literal-piece write-guard obligation for a piece list `pieces` starting from initial state `s0`. -/
+@[expose] def FmtPiecesCanWrite {σ : Type}
+    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
+    (canWrite : σ → List (BitVec 8) → Prop)
+    (pieces : List FmtPiece) (args : List (FmtArgEntry σ)) (s0 : σ) : Prop :=
+  ∀ (pref suf : List FmtPiece) (p : FmtPiece) (bs : List (BitVec 8)),
+    pieces = pref ++ p :: suf →
+    (p = .litShort bs ∨ p = .litLong bs) →
+    ∀ (sCur : σ),
+      FmtWriteStepRel onWrite args pref 0 s0 sCur false →
+      canWrite sCur bs
+
+/-- Guarded placeholder callback obligation for a piece list `pieces` starting from `s0`. -/
+@[expose] def FmtPiecesCallbacksGuardedOk {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {σ : Type} (vt : FmtWriteGuardedVtable onExit ctx σ) (argStackNeed : Nat)
     (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
     (dataPtr : BitVec 64) (s0 : σ) : Prop :=
   ∀ (pref suf : List FmtPiece) (p : FmtPiece),
@@ -295,8 +352,15 @@ theorem fmtArgRelSpec_of_fmtArgSpec {onExit : ProcessOutcome → Prop} {entry : 
         ∀ (fmtPtr : BitVec 64),
           fmtPtr.toNat % 8 = 0 → fmtPtr.toNat + 24 ≤ 2 ^ 64 →
           AbiCallOk onExit e.fmtFn ctx
-            (fmtArgRelSpec vt argStackNeed e.res e.rel e.valPtr fmtPtr dataPtr
+            (fmtArgRelGuardedSpec vt argStackNeed e.res e.rel e.valPtr fmtPtr dataPtr
               p.effFlags p.effWidth p.effPrec sCur)
+
+/-- Placeholder callback obligation for a piece list `pieces` starting from initial state `s0`. -/
+@[expose] def FmtPiecesCallbacksOk {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat)
+    (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
+    (dataPtr : BitVec 64) (s0 : σ) : Prop :=
+  FmtPiecesCallbacksGuardedOk vt.toGuarded argStackNeed pieces args dataPtr s0
 
 end
 
@@ -314,7 +378,7 @@ private theorem wp_nil_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {env : List Val} {k : List Val → SepProp} {P : SepProp} (h : P ⊢ k env) :
     P ⊢ wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit [] env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_nil_erased envCtx { tlsBase := 0#64 } ab onExit env k P h
+  ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) h
 
 private theorem wp_load_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -325,8 +389,8 @@ private theorem wp_load_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest (Val.decodeLE w bs :: env) k) :
     (ptsTo addr dq bs ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.load w addrVar :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_load_erased envCtx { tlsBase := 0#64 } ab onExit w addrVar rest env k
-    P addr dq bs hAddr hLen hRest
+  ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr hLen
+    (by change (ptsTo addr dq bs ∗ P) ⊢ _; rw [sepConj_comm]; exact hRest)
 
 private theorem wp_store_bupd_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -337,8 +401,8 @@ private theorem wp_store_bupd_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec
     (hRest : (F ∗ ptsTo addr .full (Val.encodeLE w val)) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest env k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.store w addrVar valVar :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_store_bupd_erased envCtx { tlsBase := 0#64 } ab onExit w addrVar valVar
-    rest env k P F addr hAddr hBupd (by rwa [hVal])
+  ProofLib.V4.Tactics.wpOps_store_bupd_erased (A := arm64V4Arch) hAddr hBupd
+    (by change (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ F) ⊢ _; rw [hVal, sepConj_comm]; exact hRest)
 
 private theorem wp_store_u_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -349,8 +413,8 @@ private theorem wp_store_u_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest env k) :
     (ptsToUninit addr w.bytes ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.store w addrVar valVar :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_store_uninit_erased envCtx { tlsBase := 0#64 } ab onExit w addrVar valVar
-    rest env k P addr hAddr (by rwa [hVal])
+  ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) hAddr
+    (by change (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ P) ⊢ _; rw [hVal, sepConj_comm]; exact hRest)
 
 private theorem wp_callInd_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -362,8 +426,8 @@ private theorem wp_callInd_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64
         wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest (retVals.reverse ++ env) k) :
     (spec.pre (envGetList env argVars) ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.callInd tgtVar cc argVars :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_callInd_erased envCtx { tlsBase := 0#64 } ab onExit tgtVar cc argVars
-    rest env k tgt spec P hTgt hCall hRest
+  ProofLib.Core.V5.wpOps_callInd_mid (A := arm64V4Arch) (by rwa [hTgt]) (Entails.refl _)
+    (fun rets => by change (spec.post (envGetList env argVars) rets ∗ P) ⊢ _; rw [sepConj_comm]; exact hRest rets)
 
 private theorem ptsTo_extract_va {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} (hne : bs ≠ []) :
     ptsTo addr dq bs ⊢ ⌜addr.toNat + bs.length ≤ USER_VA_LIMIT⌝ ∗ ptsTo addr dq bs :=
@@ -578,7 +642,7 @@ private theorem uninit24_split_five (ab0 : BitVec 64) :
   sep_perm
 
 private def writeStrV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (dataPtr strPtr : BitVec 64)
+    (vt : FmtWriteGuardedVtable onExit ctx σ) (dataPtr strPtr : BitVec 64)
     (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) : V4CallSpec SepProp where
   cc := ccId_gpr 3 1
   pre := fun args =>
@@ -593,7 +657,7 @@ private def writeStrV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {�
       vt.recv dataPtr s' failed
 
 private def fmtArgV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argRes : SepProp) (argRel : σ → σ → Bool → Prop)
+    (vt : FmtWriteGuardedVtable onExit ctx σ) (argRes : SepProp) (argRel : σ → σ → Bool → Prop)
     (valPtr fmtPtr dataPtr : BitVec 64) (flags : BitVec 32) (width prec : BitVec 16) (s : σ) :
     V4CallSpec SepProp where
   cc := ccId_gpr 2 1
@@ -611,7 +675,7 @@ private def fmtArgV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ 
 
 /-- Bundled invariant context for the `fmtWrite_l2` loop proof. -/
 private structure FmtLoopCtx (onExit : ProcessOutcome → Prop) (ctx : SepProp) (σ : Type) where
-  vt          : FmtWriteVtable onExit ctx σ
+  vt          : FmtWriteGuardedVtable onExit ctx σ
   envCtx      : Arm64EnvCtx
   ab          : AllocaId → BitVec 64
   hAbUb       : (ab 0).toNat + 24 ≤ 2 ^ 64
@@ -624,8 +688,12 @@ private structure FmtLoopCtx (onExit : ProcessOutcome → Prop) (ctx : SepProp) 
   adq         : Dfrac
   s0          : σ
   hArgsLen    : args.length < 2 ^ 60
-  hWriteCall  : ∀ (strPtr : BitVec 64) (bs : List (BitVec 8)) (s : σ),
-    envCtx.callsInd vt.writeStrFn (ccId_gpr 3 1) (writeStrV4Spec vt dataPtr strPtr tdq bs s)
+  hWriteCall  : ∀ (pref suf : List FmtPiece) (p : FmtPiece) (bs : List (BitVec 8))
+    (strPtr : BitVec 64) (sCur : σ),
+    pieces = pref ++ p :: suf →
+    (p = .litShort bs ∨ p = .litLong bs) →
+    FmtWriteStepRel vt.onWrite args pref 0 s0 sCur false →
+    envCtx.callsInd vt.writeStrFn (ccId_gpr 3 1) (writeStrV4Spec vt dataPtr strPtr tdq bs sCur)
   hArgCall    : ∀ (pref suf : List FmtPiece) (p : FmtPiece),
     pieces = pref ++ p :: suf →
     (p = .argDefault ∨ ∃ op fl w pr pos, p = .argStatic op fl w pr pos) →
@@ -684,7 +752,7 @@ private theorem exit_block_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp}
 
 /-- Unpack existential postcondition of `writeStrV4Spec`. -/
 private theorem writeStr_post_elim {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    {vt : FmtWriteVtable onExit ctx σ} {dataPtr strPtr : BitVec 64} {dq : Dfrac}
+    {vt : FmtWriteGuardedVtable onExit ctx σ} {dataPtr strPtr : BitVec 64} {dq : Dfrac}
     {bs : List (BitVec 8)} {sCur : σ} {argVals retVals : List Val} {R Q : SepProp}
     (h : ∀ (failed : Bool) (s' : σ) (r0 : BitVec 64),
       retVals = [.int .w64 r0] → vt.onWrite sCur bs s' failed →
@@ -706,7 +774,7 @@ private theorem writeStr_post_elim {onExit : ProcessOutcome → Prop} {ctx : Sep
 
 /-- Unpack existential postcondition of `fmtArgV4Spec`. -/
 private theorem fmtArg_post_elim {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    {vt : FmtWriteVtable onExit ctx σ} {argRes : SepProp} {argRel : σ → σ → Bool → Prop}
+    {vt : FmtWriteGuardedVtable onExit ctx σ} {argRes : SepProp} {argRel : σ → σ → Bool → Prop}
     {valPtr fmtPtr dataPtr : BitVec 64} {fl : BitVec 32} {w pr : BitVec 16} {sCur : σ}
     {argVals retVals : List Val} {R Q : SepProp}
     (h : ∀ (fmtPost : List (BitVec 8)) (failed : Bool) (s' : σ) (r0 : BitVec 64),
@@ -1134,7 +1202,8 @@ private theorem block6_step_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp
       ptsTo c.argsPtr c.adq (fmtArgsTableBytes c.args) ∗ fmtArgsRes c.args
     refine Entails.trans (by dsimp only [R_w]; sep_perm : _ ⊢ (ptsTo (curTplPtr + 1#64) c.tdq bs ∗ c.vt.recv c.dataPtr sCur false) ∗ R_w) ?_
     refine Entails.trans (sepConj_mono ?_ (Entails.refl _))
-      (wp_callInd_e (tgt := c.vt.writeStrFn) rfl (c.hWriteCall (curTplPtr + 1#64) bs sCur) fun retVals =>
+      (wp_callInd_e (tgt := c.vt.writeStrFn) rfl
+        (c.hWriteCall pref suf (.litShort bs) bs (curTplPtr + 1#64) sCur hSplit (Or.inl rfl) hPrefRel) fun retVals =>
         writeStr_post_elim fun failed s' r0 hRetEq hWRel hR0Tr => ?_)
     · dsimp only [writeStrV4Spec, envGetList, envGet]
       refine pure_sepConj_intro_left ⟨?_, hBsUb⟩ (Entails.refl _)
@@ -1213,7 +1282,8 @@ private theorem block6_step_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp
     rw [decodeLE_w16_eq]; wp_erased_pure
     refine Entails.trans (by dsimp only [R_w]; sep_perm : _ ⊢ (ptsTo (curTplPtr + 3#64) c.tdq bs ∗ c.vt.recv c.dataPtr sCur false) ∗ R_w) ?_
     refine Entails.trans (sepConj_mono ?_ (Entails.refl _))
-      (wp_callInd_e (tgt := c.vt.writeStrFn) rfl (c.hWriteCall (curTplPtr + 3#64) bs sCur) fun retVals =>
+      (wp_callInd_e (tgt := c.vt.writeStrFn) rfl
+        (c.hWriteCall pref suf (.litLong bs) bs (curTplPtr + 3#64) sCur hSplit (Or.inr rfl) hPrefRel) fun retVals =>
         writeStr_post_elim fun failed s' r0 hRetEq hWRel hR0Tr => ?_)
     · dsimp only [writeStrV4Spec, envGetList, envGet]
       refine pure_sepConj_intro_left ⟨by simp [BitVec.zero_or, hLenBv], hBsUb⟩ (Entails.refl _)
@@ -1403,21 +1473,23 @@ private theorem block5_loop_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp
 
 public section
 
-theorem fmt_write_pieces_atom_ok
+theorem fmt_write_pieces_guarded_atom_ok
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat)
+    {σ : Type} (vt : FmtWriteGuardedVtable onExit ctx σ) (argStackNeed : Nat)
     (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
     (dataPtr templatePtr : BitVec 64) (tdq : Dfrac) (argsPtr : BitVec 64) (adq : Dfrac) (s : σ)
     (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
-    (hfmt_fns : FmtPiecesCallbacksOk vt argStackNeed pieces args dataPtr s) :
+    (hcan : FmtPiecesCanWrite vt.onWrite vt.canWrite pieces args s)
+    (hfmt_fns : FmtPiecesCallbacksGuardedOk vt argStackNeed pieces args dataPtr s) :
     AbiCallOk onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id)
-      ctx (fmtWritePiecesSpec vt argStackNeed pieces args dataPtr templatePtr tdq argsPtr adq s) := by
+      ctx (fmtWritePiecesGuardedSpec vt argStackNeed pieces args dataPtr templatePtr tdq argsPtr adq s) := by
   let envCtx : Arm64EnvCtx := {
     symAddr := fun _ => 0#64
     calls := fun _ _ _ => False
     callsInd := fun fnPtr cc spec =>
       (cc = ccId_gpr 3 1 ∧ fnPtr = vt.writeStrFn ∧
-        ∃ (strPtr : BitVec 64) (bs : List (BitVec 8)) (s' : σ), spec = writeStrV4Spec vt dataPtr strPtr tdq bs s') ∨
+        ∃ (strPtr : BitVec 64) (bs : List (BitVec 8)) (s' : σ),
+          vt.canWrite s' bs ∧ spec = writeStrV4Spec vt dataPtr strPtr tdq bs s') ∨
       (cc = ccId_gpr 2 1 ∧ ∃ (pref suf : List FmtPiece) (p : FmtPiece),
         pieces = pref ++ p :: suf ∧ (p = .argDefault ∨ ∃ op fl w pr pos, p = .argStatic op fl w pr pos) ∧
         ∃ (e : FmtArgEntry σ), args[p.effArgIdx (fmtPiecesNextArgIdx pref 0)]? = some e ∧ fnPtr = e.fmtFn ∧
@@ -1429,9 +1501,9 @@ theorem fmt_write_pieces_atom_ok
       callConvToCallSig? cc3_1 vt.stackNeed .sysv = some sig → envCtx.callsInd fnPtr (ccId_gpr 3 1) spec →
       ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec) := by
     intro sig fnPtr spec hSig hInd
-    rcases hInd with ⟨_, rfl, strPtr, bs, s', rfl⟩ | ⟨hcc, _⟩
+    rcases hInd with ⟨_, rfl, strPtr, bs, s', hCanW, rfl⟩ | ⟨hcc, _⟩
     · refine Bridges.fnSpecAt_of_abiCallOk_v4 hSig (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_)
-        (vt.hwrite_str dataPtr strPtr tdq bs s')
+        (vt.hwrite_str dataPtr strPtr tdq bs s' hCanW)
       · dsimp only [writeStrV4Spec, fmtWriteStrSpec]
         refine pure_sepConj_elim_left fun ⟨hArgs, hUb⟩ => ?_
         change [Val.int .w64 rb.x0, Val.int .w64 rb.x1, Val.int .w64 rb.x2] = _ at hArgs
@@ -1451,12 +1523,12 @@ theorem fmt_write_pieces_atom_ok
     · exfalso; simp [ccId_gpr] at hcc
     · refine Bridges.fnSpecAt_of_abiCallOk_v4 hSig (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_)
         (hfmt_fns pref suf p hSp hPh e hAt sCur hRel fmtPtr hAl hUb)
-      · dsimp only [fmtArgV4Spec, fmtArgRelSpec]
+      · dsimp only [fmtArgV4Spec, fmtArgRelGuardedSpec]
         refine pure_sepConj_elim_left fun hArgs => ?_
         change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _ at hArgs
         injection hArgs with h0 h1; injection h0 with _ hx0; injection h1 with h1' _; injection h1' with _ hx1
         exact pure_sepConj_intro_left ⟨hx0, hx1⟩ (Entails.refl _)
-      · dsimp only [fmtArgV4Spec, fmtArgRelSpec]
+      · dsimp only [fmtArgV4Spec, fmtArgRelGuardedSpec]
         refine sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
           (sepExists_mono fun failed => sepExists_mono fun sOut => ?_))
         refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
@@ -1479,7 +1551,7 @@ theorem fmt_write_pieces_atom_ok
   refine abiCallOk_inject_ctx vt.hvtable_slot ?_
   refine Bridges.abiCallOk_of_abiLowerSoundTermNoTpidrMod16_conseq (v4Spec := v4Spec)
     (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) hLower (fun argsV ab hMod16 => ?_)
-  · dsimp only [fmtWritePiecesSpec, v4Spec]
+  · dsimp only [fmtWritePiecesGuardedSpec, v4Spec]
     refine Entails.trans (by sep_perm : _ ⊢
       ⌜rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧ rb.x2 = templatePtr ∧ rb.x3 = argsPtr ∧
         argsPtr &&& 1#64 = 0#64 ∧ FmtPiecesArgsValid args pieces 0 ∧ args.length < 2 ^ 60⌝ ∗
@@ -1492,7 +1564,7 @@ theorem fmt_write_pieces_atom_ok
       change [Val.int .w64 rb.x0, Val.int .w64 rb.x1, Val.int .w64 rb.x2, Val.int .w64 rb.x3] = _
       rw [hx0, hx1, hx2, hx3]
     exact pure_sepConj_intro_left ⟨hRead, hEven, hVal, hALen⟩ (Entails.refl _)
-  · dsimp only [fmtWritePiecesSpec, v4Spec]
+  · dsimp only [fmtWritePiecesGuardedSpec, v4Spec]
     refine sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
       (sepExists_mono fun failed => sepExists_mono fun s' => sepExists_elim fun r0 => ?_)))
     refine pure_sepConj_elim_left fun ⟨hRet, hRel, hTr⟩ => ?_
@@ -1520,7 +1592,8 @@ theorem fmt_write_pieces_atom_ok
     have hTplUb : templatePtr.toNat + (fmtTemplateBytes pieces).length ≤ 2 ^ 64 := by unfold USER_VA_LIMIT at hTplVa; omega
     let c : FmtLoopCtx onExit ctx σ := {
       vt, envCtx, ab, hAbUb, pieces, args, dataPtr, templatePtr, tdq, argsPtr, adq, s0 := s, hArgsLen := hALen,
-      hWriteCall := fun strPtr bs s' => Or.inl ⟨rfl, rfl, strPtr, bs, s', rfl⟩,
+      hWriteCall := fun pref suf p bs strPtr sCur hSp hLit hRel =>
+        Or.inl ⟨rfl, rfl, strPtr, bs, sCur, hcan pref suf p bs hSp hLit sCur hRel, rfl⟩,
       hArgCall := fun pref suf p hSp hPh e hAt sCur hRel =>
         Or.inr ⟨rfl, pref, suf, p, hSp, hPh, e, hAt, rfl, sCur, ab 0, hRel, hAbAl, hAbUb, rfl⟩
     }
@@ -1568,6 +1641,33 @@ theorem fmt_write_pieces_atom_ok
         fun sMid ao' F' hPref' hRec' hMerge' =>
           block5_loop_ok c rest [p0] (templatePtr + BitVec.ofNat 64 p0.bytes.length) sMid ao' F'
             rfl hSufValid hSufUb hPref' hRec' hMerge'
+
+/-- Guarded symbol-level proof of `fmtWritePiecesGuardedSpec` for `_RNvNtCs2kXltWtc1W_4core3fmt5write`. -/
+theorem fmt_write_pieces_guarded_sym_ok
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    {σ : Type} (vt : FmtWriteGuardedVtable onExit ctx σ) (argStackNeed : Nat)
+    (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
+    (dataPtr templatePtr : BitVec 64) (tdq : Dfrac) (argsPtr : BitVec 64) (adq : Dfrac) (s : σ)
+    (hsym : pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write" = pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hcan : FmtPiecesCanWrite vt.onWrite vt.canWrite pieces args s)
+    (hfmt_fns : FmtPiecesCallbacksGuardedOk vt argStackNeed pieces args dataPtr s) :
+    AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write")
+      ctx (fmtWritePiecesGuardedSpec vt argStackNeed pieces args dataPtr templatePtr tdq argsPtr adq s) := by
+  rw [hsym]
+  exact fmt_write_pieces_guarded_atom_ok onExit pl ctx vt argStackNeed pieces args dataPtr templatePtr tdq argsPtr adq s hcode hcan hfmt_fns
+
+theorem fmt_write_pieces_atom_ok
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    {σ : Type} (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat)
+    (pieces : List FmtPiece) (args : List (FmtArgEntry σ))
+    (dataPtr templatePtr : BitVec 64) (tdq : Dfrac) (argsPtr : BitVec 64) (adq : Dfrac) (s : σ)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hfmt_fns : FmtPiecesCallbacksOk vt argStackNeed pieces args dataPtr s) :
+    AbiCallOk onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id)
+      ctx (fmtWritePiecesSpec vt argStackNeed pieces args dataPtr templatePtr tdq argsPtr adq s) :=
+  fmt_write_pieces_guarded_atom_ok onExit pl ctx vt.toGuarded argStackNeed pieces args dataPtr templatePtr
+    tdq argsPtr adq s hcode (fun _ _ _ _ _ _ _ _ => trivial) hfmt_fns
 
 /-- Symbol-level proof of `fmtWritePiecesSpec` for `_RNvNtCs2kXltWtc1W_4core3fmt5write`. -/
 theorem fmt_write_pieces_sym_ok
@@ -1633,19 +1733,19 @@ theorem fmt_write_one_static_atom_ok
     | nil =>
       simp at hSp; rcases hSp with ⟨rfl, rfl⟩; rcases hPref with ⟨_, rfl⟩
       have he0 : e' = e := by cases h3 : op.getLsbD 3 <;> simp [p, FmtPiece.effArgIdx, fmtPiecesNextArgIdx, h3] at hAt <;> exact hAt.symm
-      subst he0; simpa [p, FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e] using hfmt_fn fmtPtr hAl hUb
+      subst he0; simpa [fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded, p, FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e] using hfmt_fn fmtPtr hAl hUb
     | cons _ pref' => cases pref' <;> simp at hSp
   have hBase := fmt_write_pieces_atom_ok onExit pl ctx vt argStackNeed [p] [e] dataPtr templatePtr tdq argsPtr adq s hcode hcb
   refine AbiCallOk.conseq (spec := fmtWritePiecesSpec vt argStackNeed [p] [e] dataPtr templatePtr tdq argsPtr adq s)
     (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) hBase
-  · dsimp only [fmtWriteOneStaticSpec, fmtWritePiecesSpec, fmtTemplateBytes, fmtArgsTableBytes, fmtArgsRes, e]
+  · dsimp only [fmtWriteOneStaticSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtTemplateBytes, fmtArgsTableBytes, fmtArgsRes, e]
     simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
     refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx2, hx3, hEv, h80, hN80, hNC0, h38⟩ => ?_
     have h30 : op &&& 0x30#8 = 0#8 := by bv_solve
     have hVal : FmtPiecesArgsValid [e] [p] 0 := by simp [FmtPiecesArgsValid, p, h80, hN80, hNC0, h30]
     refine pure_sepConj_intro_left ⟨hx0, hx1, hx2, hx3, hEv, hVal, by simp⟩ ?_
     exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (by sep_perm)
-  · dsimp only [fmtWriteOneStaticSpec, fmtWritePiecesSpec, fmtTemplateBytes, fmtArgsTableBytes, fmtArgsRes, e]
+  · dsimp only [fmtWriteOneStaticSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtTemplateBytes, fmtArgsTableBytes, fmtArgsRes, e]
     simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, sepConj_emp]
     refine sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
       (sepExists_mono fun failed => sepExists_mono fun s' => ?_)))
@@ -1924,13 +2024,13 @@ theorem fmt_write_lit_arg_lit_atom_ok
     dsimp only [pieces] at hSp; rw [List.append_assoc, List.singleton_append] at hSp
     rcases split_lit_arg hPh hSp with ⟨rfl, rfl, _⟩ | ⟨_, _, hEnd⟩
     · rw [fmtLitPieces_nextArgIdx] at hAt; simp only [FmtPiece.effArgIdx, List.getElem?_cons_zero, Option.some.injEq] at hAt; subst hAt
-      simpa [FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e] using
+      simpa [fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded, FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e] using
         hfmt_fn sCur ((fmtLitPieces_stepRel_iff _ _ _ _ _ _ _).mp hPref) fmtPtr hAl hUb
     · exact False.elim (split_lit_end hPh hEnd)
   have hBase := fmt_write_pieces_atom_ok onExit pl ctx vt argStackNeed pieces [e] dataPtr templatePtr tdq argsPtr adq s hcode hcb
   refine AbiCallOk.conseq (spec := fmtWritePiecesSpec vt argStackNeed pieces [e] dataPtr templatePtr tdq argsPtr adq s)
     (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) hBase
-  · dsimp only [fmtWriteLitArgLitSpec, fmtWritePiecesSpec, fmtArgsTableBytes, fmtArgsRes, e]
+  · dsimp only [fmtWriteLitArgLitSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtArgsTableBytes, fmtArgsRes, e]
     rw [hTplEq]; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
     refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx2, hx3, hEv, hl0, hl1⟩ => ?_
     have hVal : FmtPiecesArgsValid [e] pieces 0 := by
@@ -1938,7 +2038,7 @@ theorem fmt_write_lit_arg_lit_atom_ok
       exact fmtLitPieces_valid [e] lit0 hl0 _ 0 ⟨by simp, by simpa using fmtLitPieces_valid [e] lit1 hl1 [] 1 trivial⟩
     refine pure_sepConj_intro_left ⟨hx0, hx1, hx2, hx3, hEv, hVal, by simp⟩ ?_
     exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (by sep_perm)
-  · dsimp only [fmtWriteLitArgLitSpec, fmtWritePiecesSpec, fmtArgsTableBytes, fmtArgsRes, e]
+  · dsimp only [fmtWriteLitArgLitSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtArgsTableBytes, fmtArgsRes, e]
     rw [hTplEq]; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, sepConj_emp]
     refine sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _)
       (sepExists_mono fun failed => sepExists_mono fun s' => ?_)))
@@ -2060,7 +2160,7 @@ theorem fmt_write_two_arg_atom_ok
       simpa [pieces, List.append_assoc] using hSp
     rcases split_lit_arg hPh hSp' with ⟨rfl, rfl, _⟩ | ⟨pref1, rfl, hRest⟩
     · rw [fmtLitPieces_nextArgIdx] at hAt; simp only [FmtPiece.effArgIdx, List.getElem?_cons_zero, Option.some.injEq] at hAt; subst hAt
-      simpa [FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e0] using
+      simpa [fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded, FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e0] using
         hfmt0 sCur ((fmtLitPieces_stepRel_iff _ _ _ _ _ _ _).mp hPref) fmtPtr hAl hUb
     · rcases split_lit_arg hPh hRest with ⟨rfl, rfl, _⟩ | ⟨_, _, hEnd⟩
       · have hIdx1 : fmtPiecesNextArgIdx (fmtLitPieces lit0 ++ .argDefault :: fmtLitPieces lit1) 0 = 1 := by
@@ -2073,12 +2173,12 @@ theorem fmt_write_two_arg_atom_ok
           · cases hc
           · cases hc
           · exact ⟨s1, s2, hs1, by simpa [fmtArgRelAt, e0] using hs2, (fmtLitPieces_stepRel_iff _ _ _ _ _ _ _).mp hrest⟩
-        simpa [FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e1] using hfmt1 sCur hReach fmtPtr hAl hUb
+        simpa [fmtArgRelSpec, fmtArgRelGuardedSpec, FmtWriteVtable.toGuarded, FmtPiece.effFlags, FmtPiece.effWidth, FmtPiece.effPrec, e1] using hfmt1 sCur hReach fmtPtr hAl hUb
       · exact False.elim (split_lit_end hPh hEnd)
   have hBase := fmt_write_pieces_atom_ok onExit pl ctx vt argStackNeed pieces [e0, e1] dataPtr templatePtr tdq argsPtr adq s hcode hcb
   refine AbiCallOk.conseq (spec := fmtWritePiecesSpec vt argStackNeed pieces [e0, e1] dataPtr templatePtr tdq argsPtr adq s)
     (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) hBase
-  · dsimp only [fmtWriteTwoArgSpec, fmtWritePiecesSpec, fmtArgsTableBytes, fmtArgsRes, e0, e1]
+  · dsimp only [fmtWriteTwoArgSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtArgsTableBytes, fmtArgsRes, e0, e1]
     rw [hTplEq]; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
     refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx2, hx3, hEv, hl0, hl1, hl2⟩ => ?_
     have hVal : FmtPiecesArgsValid [e0, e1] pieces 0 := by
@@ -2087,7 +2187,7 @@ theorem fmt_write_two_arg_atom_ok
         ⟨by simp, fmtLitPieces_valid [e0, e1] lit1 hl1 _ 1 ⟨by simp, by simpa using fmtLitPieces_valid [e0, e1] lit2 hl2 [] 2 trivial⟩⟩
     refine pure_sepConj_intro_left ⟨hx0, hx1, hx2, hx3, hEv, hVal, by simp⟩ ?_
     exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (by sep_perm)
-  · dsimp only [fmtWriteTwoArgSpec, fmtWritePiecesSpec, fmtArgsTableBytes, fmtArgsRes, e0, e1]
+  · dsimp only [fmtWriteTwoArgSpec, fmtWritePiecesSpec, fmtWritePiecesGuardedSpec, FmtWriteVtable.toGuarded, fmtArgsTableBytes, fmtArgsRes, e0, e1]
     rw [hTplEq]; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, sepConj_emp]
     refine Entails.trans (by sep_perm : _ ⊢
       ptsTo templatePtr tdq (fmtLitBytes lit0 ++ [0xc0#8] ++ fmtLitBytes lit1 ++ [0xc0#8] ++ fmtLitBytes lit2 ++ [0x00#8]) ∗

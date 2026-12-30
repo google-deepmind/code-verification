@@ -128,7 +128,9 @@ private theorem arm64AtomBridge_goInternalOptCore
       (ctx ⊢ GotSlotFrozen pl desc.target))
     (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -153,7 +155,7 @@ private theorem arm64AtomBridge_goInternalOptCore
     simp only [Bool.and_eq_true] at hChk
     rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hCA⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
     exact hCA
-  have hAt := arm64AtomBridge_abiLowerSoundTermOptGenAt 0 tpidrMode false (svcNoTpidr := false)
+  have hAt := arm64AtomBridge_abiLowerSoundTermOptGenAt (hNoStxr := hNoStxr) 0 tpidrMode false (svcNoTpidr := false)
     (outerFlavor := .goInternal) onExit (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn
     (fun _ => envCtx) (fun ab tailPost rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack (fun d => d.stackNeed) (fun d => d.stackNeed)
@@ -181,7 +183,8 @@ private theorem arm64AtomBridge_goInternalOptCore
     (fun _ desc _ => hSyms desc)
     (fun _ desc calleeCc targetPc spec _ hd hCc hCall =>
       let ⟨s, sig, h1, h2, hf⟩ := hIndCalls desc calleeCc targetPc spec hd hCc hCall
-      ⟨s, sig, h1, h2, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+      ⟨s, sig, h1, h2, Entails.trans (Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+        UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
     (fun _ desc calleeCc sig fnPtr spec _ hd hCc hSig hCall =>
       Entails.trans (hCallsInd desc calleeCc sig fnPtr spec hd hCc hSig hCall)
         (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
@@ -259,10 +262,12 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidr_goInternal
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .goInternal fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore none onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) none onExit atom pl ctx ccTable cc hints fn envCtx
     hints.maxCalleeStack Arm64AtomCalleeDesc.stackNeed Arm64IndCallDesc.stackNeed hcc hPres
     hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun _ => Or.inl (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints hNoTp))
@@ -333,10 +338,12 @@ theorem arm64AtomBridge_abiLowerSoundTermTpidr_goInternal
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .goInternal fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
     hints.maxCalleeStack Arm64AtomCalleeDesc.stackNeed Arm64IndCallDesc.stackNeed hcc hPres
     hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun h => by cases h) (Or.inl rfl)
@@ -421,11 +428,13 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrWith_goInternal
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore none onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) none onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack indCalleeStack hcc hPres
     hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun _ => Or.inl (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints hNoTp))
@@ -511,11 +520,13 @@ theorem arm64AtomBridge_abiLowerSoundTermTpidrWith_goInternal
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack indCalleeStack hcc hPres
     hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun h => by cases h) (Or.inl rfl)
@@ -601,11 +612,13 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrWith_goInternal_liveVeneers
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore none onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) none onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack indCalleeStack hcc hPres hCode hVen hChk
     (fun _ => Or.inr hNoTls) (Or.inr (Or.inr (fnUsesSyscall_of_noTls hNoTls)))
     (fun d hd _ => hStackLe d hd) (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
@@ -689,11 +702,13 @@ theorem arm64AtomBridge_abiLowerSoundTermTpidrWith_goInternal_liveVeneers
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_goInternalOptCore (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
+  have hCore := arm64AtomBridge_goInternalOptCore (hNoStxr := hNoStxr) (some .discarded) onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack indCalleeStack hcc hPres hCode hVen hChk
     (fun h => by cases h) (Or.inl rfl)
     (fun d hd _ => hStackLe d hd) (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
@@ -806,11 +821,13 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrAtSp_goInternal_liveVeneers
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidrWithTailAllocaAtSp onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (fun sp0 ab => FrameChunksAbLayoutAt sp0 hints.frameSize hints.chunks ab) fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundTermOptGenAt 0 none false (svcNoTpidr := false)
+  have hCore := arm64AtomBridge_abiLowerSoundTermOptGenAt (hNoStxr := hNoStxr) 0 none false (svcNoTpidr := false)
     (outerFlavor := .goInternal) onExit (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn
     envCtx (fun _ tailPost rets => |==> tailPost rets)
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack (fun d => d.stackNeed) (fun d => d.stackNeed)
@@ -836,7 +853,8 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrAtSp_goInternal_liveVeneers
     (fun ab desc calleeCc targetPc spec hAb hd hCc hCall => by
       obtain ⟨sig, hSig, hSpec⟩ := hIndCalls ab desc calleeCc targetPc spec hAb hd hCc hCall
       exact ⟨indCalleeStack desc, sig, hIndStackLe desc hd, hSig,
-        Entails.trans hSpec (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+        Entails.trans (Entails.trans hSpec (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+          UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
     (fun ab desc calleeCc sig fnPtr spec hAb hd hCc hSig hCall =>
       Entails.trans (hCallsInd ab desc calleeCc sig fnPtr spec hAb hd hCc hSig hCall)
         (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
@@ -952,11 +970,13 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrAtSp_goInternal
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidrWithTailAllocaAtSp onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .goInternal
       (fun sp0 ab => FrameChunksAbLayoutAt sp0 hints.frameSize hints.chunks ab) fn :=
-  arm64AtomBridge_abiLowerSoundTermNoTpidrAtSp_goInternal_liveVeneers onExit atom pl ctx ccTable cc hints fn envCtx
+  arm64AtomBridge_abiLowerSoundTermNoTpidrAtSp_goInternal_liveVeneers (hNoStxr := hNoStxr) onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack hcc hPres hCode
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hStackLe hCalls hNoTls hTailCalls hDataRefs indCalleeStack hIndStackLe hIndCalls
@@ -1055,7 +1075,9 @@ private theorem arm64AtomBridge_goLowerSoundTermOptGen
       GoFrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16)) :
+        (d.entries.flatMap AsmCore.leBytes16))
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → 8 ≤ rb.sp.toNat → hints.frameSize + maxCalleeStack ≤ cap →
@@ -1073,10 +1095,11 @@ private theorem arm64AtomBridge_goLowerSoundTermOptGen
           regsOwn rb' ∗ StackBelow (rb.sp - 8#64) cap ∗
           (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∗
          tpidrOpt tpidrMode tp) := by
+  let _ := hNoStxr
   unfold checkArm64AtomGo checkArm64AtomGoHeaderFor at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hChk
-  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
+  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hReqBase, hGo⟩, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
     _hSpillsChk⟩, hNoSlot⟩, hStackAl16⟩, hNodup⟩, hLenEq⟩, hEntryChk⟩, hBlocksChk⟩
   have hRedBytesEq : hints.redZoneBytes = 8 := by simp [Arm64AtomHints.redZoneBytes, hGo]
   have hBaseOffEq : hints.frameBaseOff = -(hints.frameSize : Int) - 8 := by
@@ -1401,6 +1424,7 @@ private theorem arm64AtomBridge_goLowerSoundTermOptGen
                       (Entails.trans (sepConj_mono_left _ (l1RetRel_false_elim (useTpidr := false) (Q := ⌜False⌝)))
                         (pure_sepConj_elim_left False.elim)))
                   (fun h => by cases h) (fun h => by cases h) (fun h => by cases h) (fun _ _ => Entails.refl _)
+                  (fun hNe => absurd (cpuProfile_eq_of_beq hReqBase) hNe)
                   bh.insnsLen bh.off st1 bh.freeSlots bh.d64Spills ops1 fs
                 have hUndefSound := checkArm64AtomUndefLocs_sound (useTpidr := false) (svcNoTpidr := svcNoTpidr)
                   cc (effErased ∗ ctx) (envCtx ab)
@@ -1584,10 +1608,12 @@ theorem arm64AtomBridge_goLowerSoundTermNoTpidr
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen none (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) none (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) hints.maxCalleeStack Arm64AtomCalleeDesc.stackNeed
     hcc hPres hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun _ => Or.inl (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints hNoTp))
@@ -1660,10 +1686,12 @@ theorem arm64AtomBridge_goLowerSoundTermTpidr
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) hints.maxCalleeStack Arm64AtomCalleeDesc.stackNeed
     hcc hPres hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun h => by cases h) (Or.inr (Or.inl rfl))
@@ -1753,11 +1781,13 @@ theorem arm64AtomBridge_goLowerSoundTermNoTpidrWith
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (GoFrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen none (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) none (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) maxCalleeStack calleeStack
     hcc hPres hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun _ => Or.inl (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints hNoTp))
@@ -1839,11 +1869,13 @@ theorem arm64AtomBridge_goLowerSoundTermTpidrWith
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (GoFrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) maxCalleeStack calleeStack
     hcc hPres hCode (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded) hChk
     (fun h => by cases h) (Or.inr (Or.inl rfl))
@@ -1933,11 +1965,13 @@ theorem arm64AtomBridge_goLowerSoundTermNoTpidrWith_liveVeneers
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (GoFrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen none (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) none (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) maxCalleeStack calleeStack
     hcc hPres hCode hVen hChk
     (fun _ => Or.inr hNoTls) (Or.inr (Or.inr (Or.inr (fnUsesSyscall_of_noTls hNoTls))))
@@ -2018,11 +2052,13 @@ theorem arm64AtomBridge_goLowerSoundTermTpidrWith_liveVeneers
     (hNoTailInd : ∀ d ∈ hints.tailAllocIndCallees, False := by intro _ h; cases h)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (GoFrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) (some .discarded) (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn (fun _ => envCtx) maxCalleeStack calleeStack
     hcc hPres hCode hVen hChk
     (fun h => by cases h) (Or.inr (Or.inl rfl))
@@ -2144,11 +2180,13 @@ theorem arm64AtomBridge_goLowerSoundTermNoTpidrAtSp_liveVeneers
       GoFrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermNoTpidrWithAtSp onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (fun sp0 ab => GoFrameChunksAbLayoutAt sp0 hints.frameSize hints.chunks ab) fn := by
-  have hGen := arm64AtomBridge_goLowerSoundTermOptGen none (svcNoTpidr := false) onExit atom pl ctx
+  have hGen := arm64AtomBridge_goLowerSoundTermOptGen (hNoStxr := hNoStxr) none (svcNoTpidr := false) onExit atom pl ctx
     ccTable cc hints fn envCtx maxCalleeStack calleeStack
     hcc hPres hCode hVen hChk
     (fun _ => Or.inr hNoTls) (Or.inr (Or.inr (Or.inr (fnUsesSyscall_of_noTls hNoTls))))
@@ -2254,11 +2292,13 @@ theorem arm64AtomBridge_goLowerSoundTermNoTpidrAtSp
       GoFrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64GoAbiLowerSoundTermNoTpidrWithAtSp onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack)
       (fun sp0 ab => GoFrameChunksAbLayoutAt sp0 hints.frameSize hints.chunks ab) fn :=
-  arm64AtomBridge_goLowerSoundTermNoTpidrAtSp_liveVeneers onExit atom pl ctx ccTable cc hints fn envCtx
+  arm64AtomBridge_goLowerSoundTermNoTpidrAtSp_liveVeneers (hNoStxr := hNoStxr) onExit atom pl ctx ccTable cc hints fn envCtx
     maxCalleeStack calleeStack hcc hPres hCode
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hStackLe hCalls hNoTls hTailCalls hGoTailZero hDataRefs hIndCalls
@@ -2386,7 +2426,9 @@ theorem arm64AtomBridge_abiLowerSoundTermUnwindOptCore
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       desc ∈ hints.tlsDescRefs →
       (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -2413,7 +2455,7 @@ theorem arm64AtomBridge_abiLowerSoundTermUnwindOptCore
     simp only [Bool.and_eq_true] at hChk
     rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hCA⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
     exact hCA
-  have hAt := arm64AtomBridge_abiLowerSoundTermOptGenAt entryOff tpidrMode false (svcNoTpidr := false)
+  have hAt := arm64AtomBridge_abiLowerSoundTermOptGenAt (hNoStxr := hNoStxr) entryOff tpidrMode false (svcNoTpidr := false)
     (outerFlavor := .sysv) onExit onUnwind atom pl ctx ccTable cc hints fn envCtx
     (fun ab tailPost rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
@@ -2430,7 +2472,11 @@ theorem arm64AtomBridge_abiLowerSoundTermUnwindOptCore
     (fun _ _ _ _ hNe => absurd hNoTailInd hNe)
     hCalls
     (Or.inl ⟨hTailTopLe, hNoTailAlloc, hTailCalls, fun _ _ _ _ => Entails.rfl⟩)
-    hDataRefs hSyms hIndCalls hCallsInd hCallsIndExt
+    hDataRefs hSyms
+    (fun ab desc calleeCc targetPc spec hAb hd hCc hCall =>
+      let ⟨s, sig, h1, h2, hf⟩ := hIndCalls ab desc calleeCc targetPc spec hAb hd hCc hCall
+      ⟨s, sig, h1, h2, Entails.trans hf UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
+    hCallsInd hCallsIndExt
     (fun _ _ _ _ _ _ _ hd => by simp [hNoTailInd] at hd)
     hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
   intro tp rb cap post tailPost hSpAl hCap

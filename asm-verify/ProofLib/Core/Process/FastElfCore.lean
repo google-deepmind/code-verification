@@ -877,8 +877,7 @@ theorem fastWellFormedDescFor_eq (cfg : ElfArchConfig) {bytes : List (BitVec 8)}
           pType == 0x6474e553 || (cfg.acceptArmExidx && pType == 0x70000002) then
     some (accSegs, accPhdrVaddr, accMaxEnd)
   else if pType == 1 then
-    if pMemsz == 0 then
-      some (accSegs, accPhdrVaddr, accMaxEnd)
+    if pMemsz == 0 then none
     else if pOffset + pFilesz > fileSize then none
     else if pFilesz > pMemsz then none
     else if pVaddr < Obj.pageSize then none
@@ -988,10 +987,7 @@ private theorem fastParseProgramHeaderFor_sound (cfg : ElfArchConfig) {bytes ph 
               by_cases ht1 : (pType == 1) = true
               · simp only [ht1, ↓reduceIte] at h ⊢
                 by_cases hmz0 : (pMemsz == 0) = true
-                · simp only [hmz0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, rfl, rfl⟩
-                  simp only [hmz0, ↓reduceIte]
-                  exact ⟨hacc, rfl⟩
+                · simp only [hmz0, ↓reduceIte] at h; nomatch h
                 · simp only [hmz0, Bool.false_eq_true, ↓reduceIte] at h ⊢
                   by_cases hc1 : pOffset + pFilesz > fileSize
                   · simp only [hc1, ↓reduceIte] at h; nomatch h

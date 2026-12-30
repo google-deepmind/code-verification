@@ -29,6 +29,7 @@ pub use frontend::{
 pub use loc::Arm64Loc;
 pub use raw_islands::{Arm64RawId, arm64_raw_island_table, classify_arm64_raw_word};
 pub use vdec_core::call_conv::AbiFlavor;
+pub use vdec_core::emit_v4::Arm64CpuProfileReq;
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -333,10 +334,173 @@ pub fn arm64_v4_atom_bridge_emit_config(
     }
 }
 
+/// Infer optional AArch64 ISA feature requirements (`Arm64CpuProfileReq`) for a single 32-bit
+/// instruction word, matching `ProofLib.Arm64.BV.EvalPure.instrSupportedBy`.
+pub fn infer_arm64_word_req_cpu(w: u32) -> Arm64CpuProfileReq {
+    let mut req = Arm64CpuProfileReq::default();
+
+    // `FEAT_AES`: AESE / AESD / AESMC / AESIMC (`01001110:00101000:010010..011110:Rn:Rd`)
+    if (w & 0xffff_0c00) == 0x4e28_0800 {
+        let op = (w >> 12) & 0xf;
+        if (4..=7).contains(&op) {
+            req.aes = true;
+            return req;
+        }
+    }
+    // `FEAT_PMULL` (64-bit `PMULL` / `PMULL2`: `0:Q:001110:11:1:Rm:111000:Rn:Rd`, implies `aes`)
+    if (w & 0xbfe0_fc00) == 0x0ee0_e000 {
+        req.aes = true;
+        req.pmull = true;
+        return req;
+    }
+    // `cryptoSha2Reg`: `01011110:00101000:0:opcode:10:Rn:Rd`
+    if (w & 0xfffe_0c00) == 0x5e28_0800 {
+        let opcode = (w >> 12) & 0x1f;
+        if opcode == 0 || opcode == 1 {
+            req.sha1 = true;
+        } else if opcode == 2 {
+            req.sha256 = true;
+        }
+        return req;
+    }
+    // `cryptoSha3Reg`: `01011110:000:Rm:0:opcode:00:Rn:Rd`
+    if (w & 0xffe0_8c00) == 0x5e00_0000 {
+        let opcode = (w >> 12) & 0x7;
+        if opcode <= 3 {
+            req.sha1 = true;
+        } else if opcode <= 6 {
+            req.sha256 = true;
+        }
+        return req;
+    }
+    // `cryptoSha512Reg2`: `SHA512SU0` (`11001110:11000000:100000:Rn:Rd`, implies `sha256`)
+    if (w & 0xffff_fc00) == 0xcec0_8000 {
+        req.sha256 = true;
+        req.sha512 = true;
+        return req;
+    }
+    // `cryptoSha512Reg3`: `11001110:011:Rm:1:000:opcode:Rn:Rd` (`opcode=3` is `RAX1` -> `sha3`)
+    if (w & 0xffe0_f000) == 0xce60_8000 {
+        let opcode = (w >> 10) & 0x3;
+        if opcode == 3 {
+            req.sha3 = true;
+        } else {
+            req.sha256 = true;
+            req.sha512 = true;
+        }
+        return req;
+    }
+    // `cryptoSha3FourReg` (`EOR3`/`BCAX`: `11001110:00:op:Rm:0:Ra:Rn:Rd`) and `cryptoXar` (`XAR`)
+    if (w & 0xff40_8000) == 0xce00_0000 || (w & 0xffe0_0000) == 0xce80_0000 {
+        req.sha3 = true;
+        return req;
+    }
+    // `FEAT_CRC32`: `CRC32{B,H,W,X}` / `CRC32C{B,H,W,X}` (`sf:00:11010110:Rm:010:c:sz:Rn:Rd`)
+    if (w & 0x7fe0_e000) == 0x1ac0_4000 {
+        let sf = (w >> 31) & 1;
+        let sz = (w >> 10) & 3;
+        if (sf == 0 && sz <= 2) || (sf == 1 && sz == 3) {
+            req.crc32 = true;
+            return req;
+        }
+    }
+    // `FEAT_RDM`: `SQRDMLAH` / `SQRDMLSH` (three-same & indexed vector/scalar forms)
+    if ((w & 0xbf20_f400) == 0x2e00_8400 || (w & 0xbf00_d000) == 0x2f00_d000)
+        && (((w >> 22) & 3) == 1 || ((w >> 22) & 3) == 2)
+    {
+        req.rdm = true;
+        return req;
+    }
+    // `FEAT_DotProd`: `SDOT` / `UDOT` (vector three-same `0:Q:U:01110:10:0:Rm:100101:Rn:Rd`
+    // and indexed `0:Q:U:01111:10:L:M:Rm:1110:H:0:Rn:Rd`)
+    if (w & 0x9fe0_fc00) == 0x0e80_9400 || (w & 0x9fc0_f400) == 0x0f80_e000 {
+        req.dotprod = true;
+        return req;
+    }
+    // `FEAT_LSE` (`CAS`, `CASP`, `LD<op>`, `ST<op>`, `SWP`) and `FEAT_LRCPC` (`LDAPR`)
+    if (w & 0x3fa0_7c00) == 0x08a0_7c00 || (w & 0xbfa0_7c00) == 0x0820_7c00 {
+        req.lse = true;
+        return req;
+    }
+    if (w & 0x3f20_0c00) == 0x3820_0000 {
+        let opc = (w >> 12) & 7;
+        let a = (w >> 23) & 1;
+        let r = (w >> 22) & 1;
+        let rs = (w >> 16) & 0x1f;
+        if (w & 0x3f20_8c00) == 0x3820_0000 && opc == 4 && a == 1 && r == 0 && rs == 31 {
+            req.lrcpc = true;
+        } else {
+            req.lse = true;
+        }
+        return req;
+    }
+    // `FEAT_LRCPC2`: `LDAPUR*` / `STLUR*` (`sz:011001:0:opc:0:imm9:00:Rn:Rt`, implies `lrcpc`)
+    if (w & 0x3fc0_0c00) == 0x1900_0000 {
+        req.lrcpc = true;
+        req.lrcpc2 = true;
+        return req;
+    }
+    // `FEAT_DIT`: `MSR DIT, #imm` (`0xd503405f` mask `0xffff_f0ff`) or `MRS/MSR DIT` (`sysreg = 0x5a15`)
+    if (w & 0xffff_f0ff) == 0xd503_405f || (w & 0xffdf_ffe0) == 0xd51b_42a0 {
+        req.dit = true;
+        return req;
+    }
+
+    req
+}
+
+/// Infer the minimal optional AArch64 `CpuProfile` requirements across all live blocks of a
+/// lifted `Arm64AtomBridge` function.
+pub fn infer_arm64_req_cpu(out: &V4LiftOutput<Arm64V4Insn, Arm64Loc>) -> Arm64CpuProfileReq {
+    let mut req = Arm64CpuProfileReq::default();
+    for (blk, hint) in out.mach_cfg.blocks.iter().zip(out.block_cert1_hints.iter()) {
+        if hint.dead {
+            continue;
+        }
+        for insn in &blk.insns {
+            match insn {
+                Arm64V4Insn::RawIsland { raw_id, .. } => match *raw_id {
+                    0 | 1 | 2 | 3 => req.aes = true,
+                    4 => {
+                        req.aes = true;
+                        req.pmull = true;
+                    }
+                    5 => req.sha256 = true,
+                    _ => req.merge(infer_arm64_word_req_cpu(insn.word())),
+                },
+                Arm64V4Insn::Leaf { instr, word, .. } => {
+                    match instr {
+                        decode::Instr::SimdPmull { is64: true, .. } => {
+                            req.aes = true;
+                            req.pmull = true;
+                        }
+                        decode::Instr::Cas { .. } | decode::Instr::AtomicRmw { .. } => {
+                            req.lse = true;
+                        }
+                        decode::Instr::Ldapr { .. } => {
+                            req.lrcpc = true;
+                        }
+                        _ => req.merge(infer_arm64_word_req_cpu(*word)),
+                    }
+                }
+                _ => req.merge(infer_arm64_word_req_cpu(insn.word())),
+            }
+        }
+    }
+    req
+}
+
 /// Emit placement-generic `ProofLib.Arm64.V4.Arm64AtomBridge` Lean 4 module(s) for an AArch64 atom.
 pub fn emit_arm64_v4_atom_bridge(
     out: &V4LiftOutput<Arm64V4Insn, Arm64Loc>,
     emit_cfg: &AtomBridgeEmitConfig,
 ) -> AtomBridgeEmitted {
-    emit_arm64_atom_bridge(out, emit_cfg)
+    let inferred = infer_arm64_req_cpu(out);
+    if inferred.is_baseline() {
+        emit_arm64_atom_bridge(out, emit_cfg)
+    } else {
+        let mut effective = emit_cfg.clone();
+        effective.req_cpu.merge(inferred);
+        emit_arm64_atom_bridge(out, &effective)
+    }
 }

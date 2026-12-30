@@ -3541,7 +3541,7 @@ fn synth_mem_insn(
             let ext_ops = load_ext_ops(ldxr_reg_width(sz), sz, false);
             ops.extend(sp_ops);
             ops.extend(al_ops);
-            ops.push(Op::LoadAtm(sz.to_mem_w(), ord, b_var2));
+            ops.push(Op::LoadExcl(sz.to_mem_w(), ord, b_var2));
             let total_shift = kb + ks + ka + 1 + ext_ops.len();
             ops.extend(ext_ops);
             let lm1 = check_gpr_write_update(cc, fs, rt, fs.loc_map.shift(total_shift), 0)?;
@@ -7147,6 +7147,7 @@ pub(crate) fn op_pushes(cc_table: &[(u32, CallConvSpec)], op: &Op) -> usize {
         | Op::LoadAtm(..)
         | Op::RmwAtm(..)
         | Op::CasAtm(..)
+        | Op::LoadExcl(..)
         | Op::StoreExcl(..)
         | Op::Syscall(..) => 1,
         Op::Assert(_) | Op::Store(..) | Op::StoreAtm(..) => 0,

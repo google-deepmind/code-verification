@@ -118,17 +118,28 @@ private theorem upd_sys_fR {r_R r_A : ℕ} (f : Fin (linkRegs r_R r_A) → ℕ)
     Function.update f (sysReg k hk) v (fR i) = f (fR i) :=
   Function.update_of_ne (sysReg_ne_fR (r_A := r_A) k hk i).symm v f
 
+private theorem fin_ne_of_beq {n : ℕ} {a b : Fin n} (h : (a.val == b.val) = false) : a ≠ b :=
+  fun heq => by subst heq; simp at h
+
 /-- Local helper tactic discharging disequalities between `sysReg`, `fR`, and `fA` registers. -/
 local macro "npr_ne" : tactic =>
   `(tactic| (
-    intro _hEq
-    have _hv := congrArg Fin.val _hEq
-    simp only [Fin.val_mk, sysReg, fR, fA, linkRegs,
-      regZero, regOne, regW, regBank, regBankSz, regStage,
-      regCap0, regCap1, regCap2, regCap3, regAPtr, regALen, regAOut,
-      regRetIdx, regOutPtr, regOutLen, regTmp1, regTmp2, regTmp3,
-      regCur, regSrcB, regPaused] at _hv
-    first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega))
+    first
+    | exact fin_ne_of_beq rfl
+    | exact sysReg_ne_fR _ (by decide) _
+    | exact (sysReg_ne_fR _ (by decide) _).symm
+    | exact sysReg_ne_fA _ (by decide) _
+    | exact (sysReg_ne_fA _ (by decide) _).symm
+    | exact fR_ne_fA _ _
+    | exact (fR_ne_fA _ _).symm
+    | (intro _hEq
+       have _hv := congrArg Fin.val _hEq
+       dsimp only [Fin.val_mk, sysReg, fR, fA, linkRegs,
+         regZero, regOne, regW, regBank, regBankSz, regStage,
+         regCap0, regCap1, regCap2, regCap3, regAPtr, regALen, regAOut,
+         regRetIdx, regOutPtr, regOutLen, regTmp1, regTmp2, regTmp3,
+         regCur, regSrcB, regPaused] at _hv
+       first | (clear * - _hv; revert _hv; decide) | (clear * - _hv; pm_omega) | pm_omega)))
 
 section StepRules
 
@@ -1447,14 +1458,60 @@ theorem capReg_ne_sys {r_R r_A : ℕ} (j : Fin 4) {k : ℕ} {hk : k < 22}
   | .fourSum2, 3 => w0.testBit 0 = true ∧ w0.testBit 1 = true
   | _, _ => False
 
+private theorem not_succ_lt_one {n : ℕ} (h : n + 1 < 1) : False :=
+  Nat.not_lt_zero n (Nat.lt_of_succ_lt_succ h)
+private theorem not_succ2_lt_two {n : ℕ} (h : n + 1 + 1 < 2) : False :=
+  not_succ_lt_one (Nat.lt_of_succ_lt_succ h)
+private theorem not_succ3_lt_three {n : ℕ} (h : n + 1 + 1 + 1 < 3) : False :=
+  not_succ2_lt_two (Nat.lt_of_succ_lt_succ h)
+private theorem not_succ4_lt_four {n : ℕ} (h : n + 1 + 1 + 1 + 1 < 4) : False :=
+  not_succ3_lt_three (Nat.lt_of_succ_lt_succ h)
+
+private def leafBitOwner (mode : CapMode) (b0 b1 : Bool) : Option ℕ :=
+  match mode, b0, b1 with
+  | .one, _, _ => some 0
+  | .twoSum, false, _ => some 0
+  | .twoSum, true, _ => some 1
+  | .threeRightSum, false, _ => some 0
+  | .threeRightSum, true, false => some 1
+  | .threeRightSum, true, true => some 2
+  | .fourSum2, false, false => some 0
+  | .fourSum2, false, true => some 1
+  | .fourSum2, true, false => some 2
+  | .fourSum2, true, true => some 3
+  | .uncapped, _, _ => none
+
+private theorem leafBitTag_owner {mode : CapMode} {j : Fin 4} {w0 : ℕ}
+    (h : leafBitTag mode j w0) :
+    leafBitOwner mode (w0.testBit 0) (w0.testBit 1) = some j.val := by
+  cases mode with
+  | uncapped => exact False.elim h
+  | one =>
+      rcases j with ⟨_ | _, hj⟩
+      · rfl
+      · exact False.elim h
+  | twoSum =>
+      rcases j with ⟨_ | _ | _, hj⟩
+      · dsimp only [leafBitTag] at h; rw [h]; rfl
+      · dsimp only [leafBitTag] at h; rw [h]; rfl
+      · exact False.elim h
+  | threeRightSum =>
+      rcases j with ⟨_ | _ | _ | _, hj⟩
+      · dsimp only [leafBitTag] at h; rw [h]; rfl
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · exact False.elim h
+  | fourSum2 =>
+      rcases j with ⟨_ | _ | _ | _ | _, hj⟩
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · dsimp only [leafBitTag] at h; rw [h.1, h.2]; rfl
+      · exact False.elim (not_succ4_lt_four hj)
+
 theorem leafBitTag_disjoint {mode : CapMode} {j₁ j₂ : Fin 4} {w0 : ℕ}
-    (hne : j₁ ≠ j₂) (h1 : leafBitTag mode j₁ w0) (h2 : leafBitTag mode j₂ w0) : False := by
-  have hval : j₁.val ≠ j₂.val := fun h => hne (Fin.ext h)
-  cases hb0 : w0.testBit 0 <;> cases hb1 : w0.testBit 1 <;>
-    cases mode <;>
-    rcases j₁ with ⟨_ | _ | _ | _ | _, hj1⟩ <;>
-    rcases j₂ with ⟨_ | _ | _ | _ | _, hj2⟩ <;>
-    simp_all [leafBitTag]
+    (hne : j₁ ≠ j₂) (h1 : leafBitTag mode j₁ w0) (h2 : leafBitTag mode j₂ w0) : False :=
+  hne (Fin.ext (Option.some.inj ((leafBitTag_owner h1).symm.trans (leafBitTag_owner h2))))
 
 /-- Compatibility between `mode : CapMode`, `spec`, word width `w`, and per-class predicates
 `clsPred : Fin 4 → spec.Domain → Bool`. -/
@@ -2724,40 +2781,206 @@ private theorem capStep_outside
   · have hp_none : p[c.pc]? = none := List.getElem?_eq_none (by pm_omega)
     exact ⟨fun hst => by unfold ramStepWithin at hst; simp [hp_none] at hst, fun hq _ _ => by rw [hp_none] at hq; cases hq⟩
 
+private theorem imp_of_beq_false {P : Prop} {a b : ℕ} (h : (a == b) = false) : a = b → P :=
+  fun heq => by subst heq; simp at h
+
+private theorem imp3_of_beq_false {P : Prop} {k a b c : ℕ}
+    (h : ((k == a) || (k == b) || (k == c)) = false) : (k = a ∨ k = b ∨ k = c) → P := by
+  intro hOr; rcases hOr with rfl | rfl | rfl <;> simp at h
+
+private theorem leaf_tri_get {P : Prop} {k s : ℕ} {u : ℕ} (hk : k = s + u) (hu : u < 3)
+    (h : (k = s ∨ k = s + 1 ∨ k = s + 2) → P) : P := by
+  subst hk
+  rcases u with _ | _ | _ | _
+  · exact h (Or.inl rfl)
+  · exact h (Or.inr (Or.inl rfl))
+  · exact h (Or.inr (Or.inr rfl))
+  · exact False.elim (not_succ3_lt_three hu)
+
 private theorem dispatchTagInv_leaf_get {clsL : Fin 4} {u : ℕ}
     (hNotU : mode ≠ .uncapped) (hCls : clsL.val < modeNumClasses mode) (hu : u < 3)
     (hTag : DispatchTagInv mode (leafOff mode clsL + u) c) :
     leafBitTag mode clsL (c.data.mem (c.data.regs regTmp1)) ∧
     (u = 1 → 1 ≤ c.data.regs (capReg clsL)) := by
-  cases mode; · exact absurd rfl hNotU
-  all_goals
-    fin_cases clsL <;> try (simp [modeNumClasses] at hCls; done)
-    all_goals rcases u with _ | _ | _ | _ <;> first | pm_omega | simp_all [leafOff, DispatchTagInv, leafBitTag]
+  cases mode with
+  | uncapped => exact absurd rfl hNotU
+  | one =>
+      rcases clsL with ⟨_ | _, hj⟩
+      · exact ⟨trivial, fun hu1 => by subst hu1; exact hTag rfl⟩
+      · exact False.elim (not_succ_lt_one hCls)
+  | twoSum =>
+      rcases clsL with ⟨_ | _ | _, hj⟩
+      · have h := leaf_tri_get (s := 9) rfl hu hTag.2.2.2
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 5) rfl hu hTag.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · exact False.elim (not_succ2_lt_two hCls)
+  | threeRightSum =>
+      rcases clsL with ⟨_ | _ | _ | _, hj⟩
+      · have h := leaf_tri_get (s := 16) rfl hu hTag.2.2.2.2.2.2.2
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 12) rfl hu hTag.2.2.2.2.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 8) rfl hu hTag.2.2.2.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · exact False.elim (not_succ3_lt_three hCls)
+  | fourSum2 =>
+      rcases clsL with ⟨_ | _ | _ | _ | _, hj⟩
+      · have h := leaf_tri_get (s := 23) rfl hu hTag.2.2.2.2.2.2.2.2.2.2.2
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 19) rfl hu hTag.2.2.2.2.2.2.2.2.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 12) rfl hu hTag.2.2.2.2.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · have h := leaf_tri_get (s := 8) rfl hu hTag.2.2.2.2.2.1
+        exact ⟨h.1, fun hu1 => by subst hu1; exact h.2 rfl⟩
+      · exact False.elim (not_succ4_lt_four hj)
+
+private theorem dispatchTagInv_leaf_imp_eq {P : Prop} {s u : ℕ}
+    (h : u = 1 → P) : s + u = s + 1 → P :=
+  fun heq => h (Nat.add_left_cancel heq)
+
+private theorem imp_of_add_lt3 {P : Prop} {s u a : ℕ} (hu : u < 3)
+    (h : ((s == a) || (s + 1 == a) || (s + 2 == a)) = false) : s + u = a → P := by
+  intro heq
+  rcases u with _ | _ | _ | _
+  · subst heq; simp at h
+  · subst heq; simp at h
+  · subst heq; simp at h
+  · exact False.elim (not_succ3_lt_three hu)
+
+private theorem imp3_of_add_lt3 {P : Prop} {s u a b c : ℕ} (hu : u < 3)
+    (h : (a + 2 < s || s + 2 < a) = true) (hb : b = a + 1) (hc : c = a + 2) :
+    (s + u = a ∨ s + u = b ∨ s + u = c) → P := by
+  subst hb hc; intro hOr
+  simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+  pm_omega
 
 private theorem dispatchTagInv_leaf_mk {clsL : Fin 4} {u : ℕ}
     (hNotU : mode ≠ .uncapped) (hCls : clsL.val < modeNumClasses mode) (hu : u < 3)
     (htg : leafBitTag mode clsL (c.data.mem (c.data.regs regTmp1)))
     (hpos : u = 1 → 1 ≤ c.data.regs (capReg clsL)) :
     DispatchTagInv mode (leafOff mode clsL + u) c := by
-  cases mode; · exact absurd rfl hNotU
-  all_goals
-    fin_cases clsL <;> try (simp [modeNumClasses] at hCls; done)
-    all_goals rcases u with _ | _ | _ | _ <;> first | pm_omega | (simp only [leafOff, DispatchTagInv]; simp_all)
+  cases mode with
+  | uncapped => exact absurd rfl hNotU
+  | one =>
+      rcases clsL with ⟨_ | _, hj⟩
+      · exact dispatchTagInv_leaf_imp_eq (s := 2) hpos
+      · exact False.elim (not_succ_lt_one hCls)
+  | twoSum =>
+      rcases clsL with ⟨_ | _ | _, hj⟩
+      · exact ⟨imp_of_add_lt3 (s := 9) hu rfl, imp_of_add_lt3 (s := 9) hu rfl,
+          imp3_of_add_lt3 (s := 9) (a := 5) hu rfl rfl rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 9) hpos⟩⟩
+      · exact ⟨imp_of_add_lt3 (s := 5) hu rfl, imp_of_add_lt3 (s := 5) hu rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 5) hpos⟩,
+          imp3_of_add_lt3 (s := 5) (a := 9) hu rfl rfl rfl⟩
+      · exact False.elim (not_succ2_lt_two hCls)
+  | threeRightSum =>
+      rcases clsL with ⟨_ | _ | _ | _, hj⟩
+      · exact ⟨imp_of_add_lt3 (s := 16) hu rfl, imp_of_add_lt3 (s := 16) hu rfl,
+          imp_of_add_lt3 (s := 16) hu rfl, imp_of_add_lt3 (s := 16) hu rfl,
+          imp_of_add_lt3 (s := 16) hu rfl, imp3_of_add_lt3 (s := 16) (a := 8) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 16) (a := 12) hu rfl rfl rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 16) hpos⟩⟩
+      · exact ⟨imp_of_add_lt3 (s := 12) hu rfl, imp_of_add_lt3 (s := 12) hu rfl,
+          imp_of_add_lt3 (s := 12) hu rfl, imp_of_add_lt3 (s := 12) hu rfl,
+          imp_of_add_lt3 (s := 12) hu rfl, imp3_of_add_lt3 (s := 12) (a := 8) hu rfl rfl rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 12) hpos⟩,
+          imp3_of_add_lt3 (s := 12) (a := 16) hu rfl rfl rfl⟩
+      · exact ⟨imp_of_add_lt3 (s := 8) hu rfl, imp_of_add_lt3 (s := 8) hu rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, imp_of_add_lt3 (s := 8) hu rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 8) hpos⟩,
+          imp3_of_add_lt3 (s := 8) (a := 12) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 8) (a := 16) hu rfl rfl rfl⟩
+      · exact False.elim (not_succ3_lt_three hCls)
+  | fourSum2 =>
+      rcases clsL with ⟨_ | _ | _ | _ | _, hj⟩
+      · exact ⟨imp_of_add_lt3 (s := 23) hu rfl, imp_of_add_lt3 (s := 23) hu rfl,
+          imp_of_add_lt3 (s := 23) hu rfl, imp_of_add_lt3 (s := 23) hu rfl,
+          imp_of_add_lt3 (s := 23) hu rfl, imp3_of_add_lt3 (s := 23) (a := 8) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 23) (a := 12) hu rfl rfl rfl,
+          imp_of_add_lt3 (s := 23) hu rfl, imp_of_add_lt3 (s := 23) hu rfl,
+          imp_of_add_lt3 (s := 23) hu rfl, imp3_of_add_lt3 (s := 23) (a := 19) hu rfl rfl rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 23) hpos⟩⟩
+      · exact ⟨imp_of_add_lt3 (s := 19) hu rfl, imp_of_add_lt3 (s := 19) hu rfl,
+          imp_of_add_lt3 (s := 19) hu rfl, imp_of_add_lt3 (s := 19) hu rfl,
+          imp_of_add_lt3 (s := 19) hu rfl, imp3_of_add_lt3 (s := 19) (a := 8) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 19) (a := 12) hu rfl rfl rfl,
+          imp_of_add_lt3 (s := 19) hu rfl, imp_of_add_lt3 (s := 19) hu rfl,
+          imp_of_add_lt3 (s := 19) hu rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 19) hpos⟩,
+          imp3_of_add_lt3 (s := 19) (a := 23) hu rfl rfl rfl⟩
+      · exact ⟨imp_of_add_lt3 (s := 12) hu rfl, imp_of_add_lt3 (s := 12) hu rfl,
+          imp_of_add_lt3 (s := 12) hu rfl, imp_of_add_lt3 (s := 12) hu rfl,
+          imp_of_add_lt3 (s := 12) hu rfl, imp3_of_add_lt3 (s := 12) (a := 8) hu rfl rfl rfl,
+          fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 12) hpos⟩,
+          imp_of_add_lt3 (s := 12) hu rfl, imp_of_add_lt3 (s := 12) hu rfl,
+          imp_of_add_lt3 (s := 12) hu rfl, imp3_of_add_lt3 (s := 12) (a := 19) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 12) (a := 23) hu rfl rfl rfl⟩
+      · exact ⟨imp_of_add_lt3 (s := 8) hu rfl, imp_of_add_lt3 (s := 8) hu rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, imp_of_add_lt3 (s := 8) hu rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, fun _ => ⟨htg, dispatchTagInv_leaf_imp_eq (s := 8) hpos⟩,
+          imp3_of_add_lt3 (s := 8) (a := 12) hu rfl rfl rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, imp_of_add_lt3 (s := 8) hu rfl,
+          imp_of_add_lt3 (s := 8) hu rfl, imp3_of_add_lt3 (s := 8) (a := 19) hu rfl rfl rfl,
+          imp3_of_add_lt3 (s := 8) (a := 23) hu rfl rfl rfl⟩
+      · exact False.elim (not_succ4_lt_four hj)
 
 private theorem dispatchTagInv_leaf3 {clsL : Fin 4}
     (hNotU : mode ≠ .uncapped) (hCls : clsL.val < modeNumClasses mode) :
     DispatchTagInv mode (leafOff mode clsL + 3) c := by
-  cases mode; · exact absurd rfl hNotU
-  all_goals fin_cases clsL <;> simp_all [modeNumClasses, leafOff, DispatchTagInv]
+  cases mode with
+  | uncapped => exact absurd rfl hNotU
+  | one =>
+      rcases clsL with ⟨_ | _, hj⟩
+      · exact imp_of_beq_false rfl
+      · exact False.elim (not_succ_lt_one hCls)
+  | twoSum =>
+      rcases clsL with ⟨_ | _ | _, hj⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact False.elim (not_succ2_lt_two hCls)
+  | threeRightSum =>
+      rcases clsL with ⟨_ | _ | _ | _, hj⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact False.elim (not_succ3_lt_three hCls)
+  | fourSum2 =>
+      rcases clsL with ⟨_ | _ | _ | _ | _, hj⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact ⟨imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl, imp_of_beq_false rfl,
+          imp_of_beq_false rfl, imp_of_beq_false rfl, imp3_of_beq_false rfl, imp3_of_beq_false rfl⟩
+      · exact False.elim (not_succ4_lt_four hj)
+
+private theorem isPostDecOffset_leaf_fin (mode : CapMode) (cls clsL u : Fin 4)
+    (hNotU : mode ≠ .uncapped) (hCls : clsL.val < modeNumClasses mode) :
+    isPostDecOffset mode cls (leafOff mode clsL + u.val) = decide (cls.val = clsL.val ∧ u.val = 2) := by
+  cases mode with
+  | uncapped => exact absurd rfl hNotU
+  | one => revert cls clsL u hCls; decide
+  | twoSum => revert cls clsL u hCls; decide
+  | threeRightSum => revert cls clsL u hCls; decide
+  | fourSum2 => revert cls clsL u hCls; decide
 
 private theorem isPostDecOffset_leaf (mode : CapMode) (cls clsL : Fin 4)
     (hNotU : mode ≠ .uncapped) (hCls : clsL.val < modeNumClasses mode)
     (u : ℕ) (hu : u < 4) :
-    isPostDecOffset mode cls (leafOff mode clsL + u) = decide (cls.val = clsL.val ∧ u = 2) := by
-  cases mode; · exact absurd rfl hNotU
-  all_goals
-    fin_cases clsL <;> try (simp [modeNumClasses] at hCls; done)
-    all_goals rcases u with _ | _ | _ | _ | _ <;> first | pm_omega | simp [leafOff, isPostDecOffset]
+    isPostDecOffset mode cls (leafOff mode clsL + u) = decide (cls.val = clsL.val ∧ u = 2) :=
+  isPostDecOffset_leaf_fin mode cls clsL ⟨u, hu⟩ hNotU hCls
 
 private structure CapIntCtx (r_R r_A : ℕ) (mode : CapMode) (bootDonePC : ℕ)
     (dBlocks : List (DEntry r_R r_A)) (cls : Fin 4) (capVal dPC k : ℕ)
@@ -2958,8 +3181,29 @@ private theorem capStep_bit1 {dPC k s t1 : ℕ} {b0 : Bool}
       (fun hd' h0 => hMt (hd' ▸ htb0) (hd' ▸ (and_two_eq_zero_iff _).1 (hAnd2 ▸ h0)))
       (fun hd' hne => hMf (hd' ▸ htb0) (hd' ▸ by cases hb : (c.data.mem (c.data.regs regTmp1)).testBit 1 with | false => exact absurd ((and_two_eq_zero_iff _).2 hb) (hAnd2 ▸ hne) | true => rfl))
 
+private theorem isPostDecOffset_mem_false_all {mode : CapMode} {ks : List ℕ}
+    (h : (List.finRange 4).all (fun cls => ks.all (fun k => !isPostDecOffset mode cls k)) = true)
+    (cls : Fin 4) : ∀ k ∈ ks, isPostDecOffset mode cls k = false := fun k hk => by
+  have h1 := List.all_eq_true.mp h cls (List.mem_finRange cls)
+  have h2 := List.all_eq_true.mp h1 k hk
+  simpa using h2
+
 local macro "pd_false5" : tactic =>
-  `(tactic| (intro j hj; simp only [List.mem_cons, List.not_mem_nil, or_false] at hj; rcases hj with h | h | h | h | h <;> (subst h; simp [isPostDecOffset])))
+  `(tactic| exact isPostDecOffset_mem_false_all (by decide) _)
+
+local macro "mk_dtag" : tactic =>
+  `(tactic| (
+    dsimp only [DispatchTagInv]
+    repeat' refine And.intro ?_ ?_
+    all_goals first
+      | exact imp_of_beq_false rfl
+      | exact imp3_of_beq_false rfl
+      | (intro _; first
+          | assumption
+          | refine ⟨by assumption, imp_of_beq_false rfl⟩
+          | refine ⟨by assumption, by assumption⟩
+          | refine ⟨⟨by assumption, by assumption⟩, imp_of_beq_false rfl⟩
+          | refine ⟨by assumption, by assumption, by assumption⟩)))
 
 private theorem queryDispatchLen_ge3 (mode : CapMode) : 3 ≤ queryDispatchLen mode := by
   cases mode <;> decide
@@ -3033,9 +3277,9 @@ private theorem capStep_inside {blk : DEntry r_R r_A}
           by_cases hk5 : k < 5
           · exact capStep_bit0 ctx (t0 := 9) (by decide) (by decide) (by pm_omega) hk5 (by pd_false5)
               (hAtJ 2 (by decide)) (hAtJ 3 (by decide)) (by rw [show dPC + 9 = dPC + 2 + 7 by pm_omega]; exact hAtJ 4 (by decide))
-              hTag.1 hTag.2.1 (fun h => by simp [DispatchTagInv, h]) (fun _ h => by simp [DispatchTagInv, h])
-              (fun _ hd' h0 => by simp [DispatchTagInv, leafBitTag, hd', h0])
-              (fun _ hd' h1 => by simp [DispatchTagInv, leafBitTag, hd', h1])
+              hTag.1 hTag.2.1 (fun h => by mk_dtag) (fun _ h => by mk_dtag)
+              (fun _ hd' h0 => by rw [← hd'] at h0; mk_dtag)
+              (fun _ hd' h1 => by rw [← hd'] at h1; mk_dtag)
           · by_cases hk9 : k < 9
             · exact lc 1 5 rfl (by decide) (by pm_omega) hk9
             · exact lc 0 9 rfl (by decide) (by pm_omega) (by dsimp [queryDispatchLen] at hk_lt; pm_omega)
@@ -3043,15 +3287,15 @@ private theorem capStep_inside {blk : DEntry r_R r_A}
           by_cases hk5 : k < 5
           · exact capStep_bit0 ctx (t0 := 16) (by decide) (by decide) (by pm_omega) hk5 (by pd_false5)
               (hAtJ 2 (by decide)) (hAtJ 3 (by decide)) (by rw [show dPC + 16 = dPC + 2 + 14 by pm_omega]; exact hAtJ 4 (by decide))
-              hTag.1 (fun h4 => (hTag.2.1 h4).2) (fun h => by simp [DispatchTagInv, h]) (fun h1 h2 => by simp [DispatchTagInv, h1, h2])
-              (fun _ hd' h0 => by simp [DispatchTagInv, leafBitTag, hd', h0])
-              (fun h4 hd' h1 => by have hC := (hTag.2.1 h4).1; simp [DispatchTagInv, hd', h1, hC])
+              hTag.1 (fun h4 => (hTag.2.1 h4).2) (fun h => by mk_dtag) (fun h1 h2 => by mk_dtag)
+              (fun _ hd' h0 => by rw [← hd'] at h0; mk_dtag)
+              (fun h4 hd' h1 => by have hC := (hTag.2.1 h4).1; rw [← hd'] at h1 hC; mk_dtag)
           · by_cases hk8 : k < 8
             · exact capStep_bit1 ctx (s := 5) (t1 := 12) (b0 := true) (by decide) (by decide) (by pm_omega) hk8 (by pd_false5)
                 (hAtJ 5 (by decide)) (hAtJ 6 (by decide)) (by rw [show dPC + 12 = dPC + 2 + 10 by pm_omega]; exact hAtJ 7 (by decide))
                 hTag.2.2.1 hTag.2.2.2.1 hTag.2.2.2.2.1
-                (fun h1 h2 h3 => by simp [DispatchTagInv, h1, h2, h3]) (fun h1 h2 => by simp [DispatchTagInv, h1, h2])
-                (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2]) (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2])
+                (fun h1 h2 h3 => by mk_dtag) (fun h1 h2 => by mk_dtag)
+                (fun h1 h2 => by mk_dtag) (fun h1 h2 => by mk_dtag)
             · by_cases hk12 : k < 12
               · exact lc 2 8 rfl (by decide) (by pm_omega) hk12
               · by_cases hk16 : k < 16
@@ -3061,15 +3305,15 @@ private theorem capStep_inside {blk : DEntry r_R r_A}
           by_cases hk5 : k < 5
           · exact capStep_bit0 ctx (t0 := 16) (by decide) (by decide) (by pm_omega) hk5 (by pd_false5)
               (hAtJ 2 (by decide)) (hAtJ 3 (by decide)) (by rw [show dPC + 16 = dPC + 2 + 14 by pm_omega]; exact hAtJ 4 (by decide))
-              hTag.1 (fun h4 => (hTag.2.1 h4).2) (fun h => by simp [DispatchTagInv, h]) (fun h1 h2 => by simp [DispatchTagInv, h1, h2])
-              (fun h4 hd' h0 => by have hC := (hTag.2.1 h4).1; simp [DispatchTagInv, hd', h0, hC])
-              (fun h4 hd' h1 => by have hC := (hTag.2.1 h4).1; simp [DispatchTagInv, hd', h1, hC])
+              hTag.1 (fun h4 => (hTag.2.1 h4).2) (fun h => by mk_dtag) (fun h1 h2 => by mk_dtag)
+              (fun h4 hd' h0 => by have hC := (hTag.2.1 h4).1; rw [← hd'] at h0 hC; mk_dtag)
+              (fun h4 hd' h1 => by have hC := (hTag.2.1 h4).1; rw [← hd'] at h1 hC; mk_dtag)
           · by_cases hk8 : k < 8
             · exact capStep_bit1 ctx (s := 5) (t1 := 12) (b0 := true) (by decide) (by decide) (by pm_omega) hk8 (by pd_false5)
                 (hAtJ 5 (by decide)) (hAtJ 6 (by decide)) (by rw [show dPC + 12 = dPC + 2 + 10 by pm_omega]; exact hAtJ 7 (by decide))
                 hTag.2.2.1 hTag.2.2.2.1 hTag.2.2.2.2.1
-                (fun h1 h2 h3 => by simp [DispatchTagInv, h1, h2, h3]) (fun h1 h2 => by simp [DispatchTagInv, h1, h2])
-                (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2]) (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2])
+                (fun h1 h2 h3 => by mk_dtag) (fun h1 h2 => by mk_dtag)
+                (fun h1 h2 => by mk_dtag) (fun h1 h2 => by mk_dtag)
             · by_cases hk12 : k < 12
               · exact lc 3 8 rfl (by decide) (by pm_omega) hk12
               · by_cases hk16 : k < 16
@@ -3078,8 +3322,8 @@ private theorem capStep_inside {blk : DEntry r_R r_A}
                   · exact capStep_bit1 ctx (s := 16) (t1 := 23) (b0 := false) (by decide) (by decide) (by pm_omega) hk19 (by pd_false5)
                       (hAtJ 16 (by decide)) (hAtJ 17 (by decide)) (by rw [show dPC + 23 = dPC + 2 + 21 by pm_omega]; exact hAtJ 18 (by decide))
                       hTag.2.2.2.2.2.2.2.1 hTag.2.2.2.2.2.2.2.2.1 hTag.2.2.2.2.2.2.2.2.2.1
-                      (fun h1 h2 h3 => by simp [DispatchTagInv, h1, h2, h3]) (fun h1 h2 => by simp [DispatchTagInv, h1, h2])
-                      (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2]) (fun h1 h2 => by simp [DispatchTagInv, leafBitTag, h1, h2])
+                      (fun h1 h2 h3 => by mk_dtag) (fun h1 h2 => by mk_dtag)
+                      (fun h1 h2 => by mk_dtag) (fun h1 h2 => by mk_dtag)
                   · by_cases hk23 : k < 23
                     · exact lc 1 19 rfl (by decide) (by pm_omega) hk23
                     · exact lc 0 23 rfl (by decide) (by pm_omega) (by dsimp [queryDispatchLen] at hk_lt; pm_omega)
@@ -4145,6 +4389,170 @@ theorem ramInstrBits_ge_six {r : ℕ} (instr : RAMInstr r) : 6 ≤ ramInstrBits 
   | branch cnd _ => cases cnd <;> simp [ramInstrBits, natFieldBits] <;> pm_omega
   | _ => simp [ramInstrBits, natFieldBits]; pm_omega
 
+private theorem sum_map_append_le {α : Type} {f : α → ℕ} {a b : List α} {ba bb : ℕ}
+    (ha : (a.map f).sum ≤ ba) (hb : (b.map f).sum ≤ bb) :
+    ((a ++ b).map f).sum ≤ ba + bb := by
+  rw [List.map_append, List.sum_append]; exact Nat.add_le_add ha hb
+
+private theorem reloc_bits_finish {s w B_pc b : ℕ}
+    (h1 : s ≤ 1060 + 2 * w + 15 * B_pc + 10 * b)
+    (h2 : w ≤ 192 → B_pc ≤ 96 → s ≤ 250 * b) :
+    s ≤ 1060 + 2 * w + 15 * B_pc + 10 * b ∧ (w ≤ 192 → B_pc ≤ 96 → s ≤ 250 * b) :=
+  ⟨h1, h2⟩
+
+private theorem reloc_bits_small {s w B_pc b : ℕ} (hb : 4 ≤ b)
+    (h : s ≤ 200 + B_pc + 2 * b) :
+    s ≤ 1060 + 2 * w + 15 * B_pc + 10 * b ∧ (w ≤ 192 → B_pc ≤ 96 → s ≤ 250 * b) :=
+  ⟨by clear * - h; pm_omega, fun _ hB => by clear * - h hb hB; pm_omega⟩
+
+private theorem reloc_bits_query_pre {r_R r_A : ℕ} {B_pc curPC : ℕ}
+    (ptr len outR : Fin r_R)
+    (hCurB : ∀ u ≤ 34, natFieldBits (curPC + u) ≤ B_pc) :
+    ((queryAddrPre (r_A := r_A) (fR ptr) (fR len) (fR outR) curPC).map ramInstrBits).sum ≤
+      206 + natFieldBits ptr.val + natFieldBits len.val + 2 * natFieldBits outR.val + 3 * B_pc := by
+  have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRB : natFieldBits (regBank (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRBS : natFieldBits (regBankSz (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRT2 : natFieldBits (regTmp2 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hp := natFieldBits_fR_le (r_A := r_A) ptr
+  have hl := natFieldBits_fR_le (r_A := r_A) len
+  have ho := natFieldBits_fR_le (r_A := r_A) outR
+  have hc3 := hCurB 3 (by decide); have hc6 := hCurB 6 (by decide); have hc7 := hCurB 7 (by decide)
+  change ramInstrBits (.copy (r := linkRegs r_R r_A) regTmp1 regBank) +
+    (ramInstrBits (.branch (.eq (fR len) regZero) (curPC + 3)) +
+    (ramInstrBits (.bin .add regTmp1 (fR ptr) regBank) +
+    (ramInstrBits (.copy regTmp2 regBank) +
+    (ramInstrBits (.branch (.lt (fR outR) regBankSz) (curPC + 6)) +
+    (ramInstrBits (.jump (curPC + 7)) +
+    (ramInstrBits (.bin .add regTmp2 (fR outR) regBank) + 0)))))) ≤ _
+  dsimp only [ramInstrBits]
+  clear * - hRZ hRB hRBS hRT1 hRT2 hp hl ho hc3 hc6 hc7
+  pm_omega
+
+private theorem reloc_bits_leaf {r_R r_A : ℕ} {B_pc abortPC curPC : ℕ}
+    (len outLen : Fin r_R) (cls : Fin 4) (u : ℕ) (hu : u ≤ 34)
+    (hAbB : natFieldBits abortPC ≤ B_pc)
+    (hCurB : ∀ v ≤ 34, natFieldBits (curPC + v) ≤ B_pc) :
+    ((capLeafCode (r_A := r_A) (fR len) (fR outLen) cls abortPC (curPC + u)).map ramInstrBits).sum ≤
+      123 + natFieldBits len.val + natFieldBits outLen.val + 2 * B_pc := by
+  have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRO : natFieldBits (regOne (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRT2 : natFieldBits (regTmp2 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hCap10 : natFieldBits (capReg (r_R := r_R) (r_A := r_A) cls).val ≤ 10 := by
+    fin_cases cls <;> exact natFieldBits_le_of_lt_pow (k := 4) (by simp [capReg, sysReg])
+  have hl := natFieldBits_fR_le (r_A := r_A) len
+  have hol := natFieldBits_fR_le (r_A := r_A) outLen
+  have hcu := hCurB u hu
+  change ramInstrBits (.branch (.eq (capReg (r_R := r_R) (r_A := r_A) cls) regZero) abortPC) +
+    (ramInstrBits (.bin .sub (capReg cls) (capReg cls) regOne) +
+    (ramInstrBits (.query regTmp1 (fR len) regTmp2 (fR outLen)) +
+    (ramInstrBits (.jump (curPC + u)) + 0))) ≤ _
+  dsimp only [ramInstrBits]
+  clear * - hRZ hRO hRT1 hRT2 hCap10 hl hol hcu hAbB
+  pm_omega
+
+private theorem reloc_bits_hdr {r_R r_A : ℕ} {w n_q B_pc abortPC : ℕ} (len : Fin r_R)
+    (hAbB : natFieldBits abortPC ≤ B_pc) :
+    (([.const (r := linkRegs r_R r_A) regTmp3 (min n_q (2 ^ w - 1)),
+       .branch (.lt regTmp3 (fR len)) abortPC]).map ramInstrBits).sum ≤
+      52 + 2 * w + natFieldBits len.val + B_pc := by
+  have hRT3 : natFieldBits (regTmp3 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hl := natFieldBits_fR_le (r_A := r_A) len
+  have hMinB := natFieldBits_min_two_pow_sub_one_le w n_q
+  change ramInstrBits (.const (r := linkRegs r_R r_A) regTmp3 (min n_q (2 ^ w - 1))) +
+    (ramInstrBits (.branch (.lt regTmp3 (fR len)) abortPC) + 0) ≤ _
+  dsimp only [ramInstrBits]
+  pm_omega
+
+private theorem reloc_bits_bit0 {r_R r_A : ℕ} {B_pc t0 : ℕ} (ht0 : natFieldBits t0 ≤ B_pc) :
+    (([.load (r := linkRegs r_R r_A) regCur regTmp1,
+       .bin .and regTmp3 regCur regOne,
+       .branch (.eq regTmp3 regZero) t0]).map ramInstrBits).sum ≤ 86 + B_pc := by
+  have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 4 :=
+    natFieldBits_le_of_lt_pow (k := 1) (by simp [regZero, sysReg])
+  have hRO : natFieldBits (regOne (r_R := r_R) (r_A := r_A)).val ≤ 4 :=
+    natFieldBits_le_of_lt_pow (k := 1) (by simp [regOne, sysReg])
+  have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRT3 : natFieldBits (regTmp3 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRC : natFieldBits (regCur (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  change ramInstrBits (.load (r := linkRegs r_R r_A) regCur regTmp1) +
+    (ramInstrBits (.bin .and regTmp3 regCur regOne) +
+    (ramInstrBits (.branch (.eq regTmp3 regZero) t0) + 0)) ≤ _
+  dsimp only [ramInstrBits]
+  pm_omega
+
+private theorem reloc_bits_bit1 {r_R r_A : ℕ} {B_pc t1 : ℕ} (ht1 : natFieldBits t1 ≤ B_pc) :
+    (([.const (r := linkRegs r_R r_A) regTmp3 2,
+       .bin .and regTmp3 regCur regTmp3,
+       .branch (.eq regTmp3 regZero) t1]).map ramInstrBits).sum ≤ 90 + B_pc := by
+  have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 4 :=
+    natFieldBits_le_of_lt_pow (k := 1) (by simp [regZero, sysReg])
+  have hRT3 : natFieldBits (regTmp3 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hRC : natFieldBits (regCur (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+  have hN2 : natFieldBits 2 ≤ 6 := natFieldBits_le_of_lt_pow (k := 2) (by decide)
+  change ramInstrBits (.const (r := linkRegs r_R r_A) regTmp3 2) +
+    (ramInstrBits (.bin .and regTmp3 regCur regTmp3) +
+    (ramInstrBits (.branch (.eq regTmp3 regZero) t1) + 0)) ≤ _
+  dsimp only [ramInstrBits]
+  pm_omega
+
+private theorem reloc_bits_dispatch {r_R r_A : ℕ} (w n_q B_pc : ℕ) (mode : CapMode)
+    (len outLen : Fin r_R) (abortPC curPC : ℕ)
+    (hAbB : natFieldBits abortPC ≤ B_pc)
+    (hCurB : ∀ u ≤ 34, natFieldBits (curPC + u) ≤ B_pc) :
+    ((queryDispatchCode (r_A := r_A) w n_q mode (fR len) (fR outLen) abortPC (curPC + 7)).map ramInstrBits).sum ≤
+      830 + 2 * w + 5 * natFieldBits len.val + 4 * natFieldBits outLen.val + 12 * B_pc := by
+  have hHdr := reloc_bits_hdr (r_A := r_A) (w := w) (n_q := n_q) len hAbB
+  have hLeaf : ∀ (cls : Fin 4) (u : ℕ) (hu : u ≤ 34),
+      ((capLeafCode (r_A := r_A) (fR len) (fR outLen) cls abortPC (curPC + u)).map ramInstrBits).sum ≤
+        123 + natFieldBits len.val + natFieldBits outLen.val + 2 * B_pc :=
+    fun cls u hu => reloc_bits_leaf len outLen cls u hu hAbB hCurB
+  have hCurA2 : ∀ (a b c : ℕ), a + b + c ≤ 34 → natFieldBits (curPC + a + b + c) ≤ B_pc := fun a b c h => by
+    rw [Nat.add_assoc, Nat.add_assoc]; exact hCurB (a + (b + c)) (by rw [← Nat.add_assoc]; exact h)
+  cases mode with
+  | uncapped =>
+      have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hRT2 : natFieldBits (regTmp2 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hl := natFieldBits_fR_le (r_A := r_A) len
+      have hol := natFieldBits_fR_le (r_A := r_A) outLen
+      have hQ : (([.query (r := linkRegs r_R r_A) regTmp1 (fR len) regTmp2 (fR outLen)]).map ramInstrBits).sum ≤
+          52 + natFieldBits len.val + natFieldBits outLen.val := by
+        change ramInstrBits (.query (r := linkRegs r_R r_A) regTmp1 (fR len) regTmp2 (fR outLen)) + 0 ≤ _
+        dsimp only [ramInstrBits]; clear * - hRT1 hRT2 hl hol; pm_omega
+      exact le_trans (sum_map_append_le hHdr hQ) (by clear * -; pm_omega)
+  | one =>
+      have hL0 := hLeaf 0 13 (by decide)
+      rw [show curPC + 13 = curPC + 7 + 6 by rw [Nat.add_assoc]] at hL0
+      exact le_trans (sum_map_append_le hHdr hL0) (by clear * -; pm_omega)
+  | twoSum =>
+      have hB0 := reloc_bits_bit0 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 7 (by decide))
+      have hL1 := hLeaf 1 20 (by decide); rw [show curPC + 20 = curPC + 7 + 13 by rw [Nat.add_assoc]] at hL1
+      have hL0 := hLeaf 0 20 (by decide); rw [show curPC + 20 = curPC + 7 + 13 by rw [Nat.add_assoc]] at hL0
+      exact le_trans (sum_map_append_le hHdr (sum_map_append_le (sum_map_append_le hB0 hL1) hL0)) (by clear * -; pm_omega)
+  | threeRightSum =>
+      have hB0 := reloc_bits_bit0 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 14 (by decide))
+      have hB1 := reloc_bits_bit1 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 10 (by decide))
+      have hB01 := sum_map_append_le hB0 hB1
+      have hL2 := hLeaf 2 27 (by decide); rw [show curPC + 27 = curPC + 7 + 20 by rw [Nat.add_assoc]] at hL2
+      have hL1 := hLeaf 1 27 (by decide); rw [show curPC + 27 = curPC + 7 + 20 by rw [Nat.add_assoc]] at hL1
+      have hL0 := hLeaf 0 27 (by decide); rw [show curPC + 27 = curPC + 7 + 20 by rw [Nat.add_assoc]] at hL0
+      exact le_trans (sum_map_append_le hHdr (sum_map_append_le (sum_map_append_le (sum_map_append_le hB01 hL2) hL1) hL0))
+        (by clear * -; pm_omega)
+  | fourSum2 =>
+      have hB0 := reloc_bits_bit0 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 14 (by decide))
+      have hB1 := reloc_bits_bit1 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 10 (by decide))
+      have hB01 := sum_map_append_le hB0 hB1
+      have hB1' := reloc_bits_bit1 (r_R := r_R) (r_A := r_A) (hCurA2 7 2 21 (by decide))
+      have hL3 := hLeaf 3 34 (by decide); rw [show curPC + 34 = curPC + 7 + 27 by rw [Nat.add_assoc]] at hL3
+      have hL2 := hLeaf 2 34 (by decide); rw [show curPC + 34 = curPC + 7 + 27 by rw [Nat.add_assoc]] at hL2
+      have hL1 := hLeaf 1 34 (by decide); rw [show curPC + 34 = curPC + 7 + 27 by rw [Nat.add_assoc]] at hL1
+      have hL0 := hLeaf 0 34 (by decide); rw [show curPC + 34 = curPC + 7 + 27 by rw [Nat.add_assoc]] at hL0
+      exact le_trans (sum_map_append_le hHdr (sum_map_append_le (sum_map_append_le
+        (sum_map_append_le (sum_map_append_le (sum_map_append_le hB01 hL3) hL2) hB1') hL1) hL0))
+        (by clear * -; pm_omega)
+
 theorem relocInstr_ramInstrBits_le {r_R r_A : ℕ} (w n_q B_pc : ℕ) (mode : CapMode)
     (p_R : RAMProgram r_R) (basePC exitPC abortPC curPC : ℕ) (instr : RAMInstr r_R)
     (hExitB : natFieldBits exitPC ≤ B_pc)
@@ -4156,79 +4564,63 @@ theorem relocInstr_ramInstrBits_le {r_R r_A : ℕ} (w n_q B_pc : ℕ) (mode : Ca
     (w ≤ 192 → B_pc ≤ 96 →
       ((relocInstr (r_A := r_A) w n_q mode p_R basePC exitPC abortPC curPC instr).map ramInstrBits).sum ≤
         250 * ramInstrBits instr) := by
-  have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRO : natFieldBits (regOne (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRB : natFieldBits (regBank (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRBS : natFieldBits (regBankSz (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hROP : natFieldBits (regOutPtr (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hROL : natFieldBits (regOutLen (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRT2 : natFieldBits (regTmp2 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRT3 : natFieldBits (regTmp3 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hRC : natFieldBits (regCur (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
-  have hCap10 : ∀ j : Fin 4, natFieldBits (capReg (r_R := r_R) (r_A := r_A) j).val ≤ 10 := fun j => by
-    fin_cases j <;> exact natFieldBits_le_of_lt_pow (k := 4) (by simp [capReg, sysReg])
   have hTargB : ∀ t, natFieldBits (relocTarget mode p_R basePC abortPC t) ≤ B_pc := fun t => by
     unfold relocTarget; split_ifs with ht <;> [exact hOffB t ht; exact hAbB]
-  have hN2 : natFieldBits 2 ≤ 6 := natFieldBits_le_of_lt_pow (k := 2) (by decide)
-  have hMinB := natFieldBits_min_two_pow_sub_one_le w n_q
   cases instr with
-  | const d _ => have := natFieldBits_fR_le (r_A := r_A) d; simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
-  | copy d s | load d s | store d s | rand d s =>
-      have := natFieldBits_fR_le (r_A := r_A) d; have := natFieldBits_fR_le (r_A := r_A) s
-      simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+  | const d v =>
+      have hd := natFieldBits_fR_le (r_A := r_A) d
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - hd; pm_omega)
+  | copy d s | rand d s =>
+      have hd := natFieldBits_fR_le (r_A := r_A) d; have hs := natFieldBits_fR_le (r_A := r_A) s
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - hd hs; pm_omega)
+  | load d s | store d s =>
+      have hd := natFieldBits_fR_le (r_A := r_A) d; have hs := natFieldBits_fR_le (r_A := r_A) s
+      have hRB : natFieldBits (regBank (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hRT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - hd hs hRB hRT1; pm_omega)
   | bin _ d i1 i2 =>
-      have := natFieldBits_fR_le (r_A := r_A) d; have := natFieldBits_fR_le (r_A := r_A) i1; have := natFieldBits_fR_le (r_A := r_A) i2
-      simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+      have hd := natFieldBits_fR_le (r_A := r_A) d; have h1 := natFieldBits_fR_le (r_A := r_A) i1
+      have h2 := natFieldBits_fR_le (r_A := r_A) i2
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - hd h1 h2; pm_omega)
   | jump t =>
-      have := hTargB t; have := natFieldBits_pos_two t
-      simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+      have ht := hTargB t
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - ht; pm_omega)
   | branch cnd t =>
-      have := hTargB t
+      have ht := hTargB t
       cases cnd with
       | eq i1 i2 | lt i1 i2 =>
-          have := natFieldBits_fR_le (r_A := r_A) i1; have := natFieldBits_fR_le (r_A := r_A) i2
-          have := natFieldBits_pos_two i1.val; have := natFieldBits_pos_two i2.val
-          simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-          exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+          have h1 := natFieldBits_fR_le (r_A := r_A) i1; have h2 := natFieldBits_fR_le (r_A := r_A) i2
+          exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+            (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - ht h1 h2; pm_omega)
   | «macro» _ p1 p2 p3 p4 =>
-      have := natFieldBits_fR_le (r_A := r_A) p1; have := natFieldBits_fR_le (r_A := r_A) p2
-      have := natFieldBits_fR_le (r_A := r_A) p3; have := natFieldBits_fR_le (r_A := r_A) p4
-      simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+      have h1 := natFieldBits_fR_le (r_A := r_A) p1; have h2 := natFieldBits_fR_le (r_A := r_A) p2
+      have h3 := natFieldBits_fR_le (r_A := r_A) p3; have h4 := natFieldBits_fR_le (r_A := r_A) p4
+      exact reloc_bits_small (by dsimp only [ramInstrBits]; clear * -; pm_omega)
+        (by simp only [relocInstr, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; clear * - h1 h2 h3 h4; pm_omega)
   | halt ptr len =>
-      have := natFieldBits_fR_le (r_A := r_A) ptr; have := natFieldBits_fR_le (r_A := r_A) len
-      have := natFieldBits_pos_two ptr.val; have := natFieldBits_pos_two len.val; have := hCurB 3 (by decide)
+      have hp := natFieldBits_fR_le (r_A := r_A) ptr; have hl := natFieldBits_fR_le (r_A := r_A) len
+      have hRZ : natFieldBits (regZero (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hRB : natFieldBits (regBank (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hROP : natFieldBits (regOutPtr (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hROL : natFieldBits (regOutLen (r_R := r_R) (r_A := r_A)).val ≤ 12 := natFieldBits_sysReg_le (by decide)
+      have hc3 := hCurB 3 (by decide)
+      have hp2 := natFieldBits_pos_two ptr.val; have hl2 := natFieldBits_pos_two len.val
       simp only [relocInstr, relocHaltCode, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+      exact ⟨by clear * - hp hl hRZ hRB hROP hROL hc3 hExitB; pm_omega,
+        fun _ hB => by clear * - hp hl hRZ hRB hROP hROL hc3 hExitB hp2 hl2 hB; pm_omega⟩
   | query ptr len outR outLen =>
-      have := natFieldBits_fR_le (r_A := r_A) ptr; have := natFieldBits_fR_le (r_A := r_A) len
-      have := natFieldBits_fR_le (r_A := r_A) outR; have := natFieldBits_fR_le (r_A := r_A) outLen
-      have := natFieldBits_pos_two ptr.val; have := natFieldBits_pos_two len.val
-      have := natFieldBits_pos_two outR.val; have := natFieldBits_pos_two outLen.val
-      have hPreSum : ((queryAddrPre (r_A := r_A) (fR ptr) (fR len) (fR outR) curPC).map ramInstrBits).sum ≤
-          206 + natFieldBits ptr.val + natFieldBits len.val + 2 * natFieldBits outR.val + 3 * B_pc := by
-        have := hCurB 3 (by decide); have := hCurB 6 (by decide); have := hCurB 7 (by decide)
-        simp only [queryAddrPre, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; pm_omega
-      have hLeafSum : ∀ (cls : Fin 4) (u : ℕ), u ≤ 34 →
-          ((capLeafCode (r_A := r_A) (fR len) (fR outLen) cls abortPC (curPC + u)).map ramInstrBits).sum ≤
-            123 + natFieldBits len.val + natFieldBits outLen.val + 2 * B_pc := fun cls u hu => by
-        have := hCurB u hu; have := hCap10 cls
-        simp only [capLeafCode, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; pm_omega
-      have hDispSum : ((queryDispatchCode (r_A := r_A) w n_q mode (fR len) (fR outLen) abortPC (curPC + 7)).map ramInstrBits).sum ≤
-          830 + 2 * w + 5 * natFieldBits len.val + 4 * natFieldBits outLen.val + 12 * B_pc := by
-        cases mode with
-        | uncapped => simp only [queryDispatchCode, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; pm_omega
-        | one => have := hLeafSum 0 13 (by decide); simp only [queryDispatchCode, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; rw [show curPC + 7 + 6 = curPC + 13 by pm_omega]; pm_omega
-        | twoSum => have := hLeafSum 1 20 (by decide); have := hLeafSum 0 20 (by decide); have := hCurB 16 (by decide); simp only [queryDispatchCode, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; rw [show curPC + 7 + 2 + 7 = curPC + 16 by pm_omega, show curPC + 7 + 13 = curPC + 20 by pm_omega]; pm_omega
-        | threeRightSum => have := hLeafSum 2 27 (by decide); have := hLeafSum 1 27 (by decide); have := hLeafSum 0 27 (by decide); have := hCurB 23 (by decide); have := hCurB 19 (by decide); simp only [queryDispatchCode, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; rw [show curPC + 7 + 2 + 14 = curPC + 23 by pm_omega, show curPC + 7 + 2 + 10 = curPC + 19 by pm_omega, show curPC + 7 + 20 = curPC + 27 by pm_omega]; pm_omega
-        | fourSum2 => have := hLeafSum 3 34 (by decide); have := hLeafSum 2 34 (by decide); have := hLeafSum 1 34 (by decide); have := hLeafSum 0 34 (by decide); have := hCurB 23 (by decide); have := hCurB 19 (by decide); have := hCurB 30 (by decide); simp only [queryDispatchCode, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits]; rw [show curPC + 7 + 2 + 14 = curPC + 23 by pm_omega, show curPC + 7 + 2 + 10 = curPC + 19 by pm_omega, show curPC + 7 + 2 + 21 = curPC + 30 by pm_omega, show curPC + 7 + 27 = curPC + 34 by pm_omega]; pm_omega
-      simp only [relocInstr, relocQueryCode, List.map_append, List.sum_append]
-      rw [show ramInstrBits (.query ptr len outR outLen) = 4 + natFieldBits ptr.val + natFieldBits len.val + natFieldBits outR.val + natFieldBits outLen.val from rfl]
-      exact ⟨by pm_omega, fun _ _ => by pm_omega⟩
+      have hp2 := natFieldBits_pos_two ptr.val; have hl2 := natFieldBits_pos_two len.val
+      have ho2 := natFieldBits_pos_two outR.val; have hol2 := natFieldBits_pos_two outLen.val
+      have hPreSum := reloc_bits_query_pre (r_A := r_A) ptr len outR hCurB
+      have hDispSum := reloc_bits_dispatch (r_A := r_A) w n_q B_pc mode len outLen abortPC curPC hAbB hCurB
+      have hTot := sum_map_append_le hPreSum hDispSum
+      dsimp only [relocInstr, relocQueryCode, ramInstrBits]
+      exact ⟨by clear * - hTot; pm_omega, fun hw hB => by clear * - hTot hp2 hl2 ho2 hol2 hw hB; pm_omega⟩
 
 theorem relocProg_ramInstrBits_le {r_R r_A : ℕ} (w n_q B_pc : ℕ) (mode : CapMode)
     (p_R : RAMProgram r_R) (basePC exitPC abortPC : ℕ)

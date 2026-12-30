@@ -11,13 +11,12 @@ module
 
 public import ProofLib.Arm64
 public import ProofLib.Arm64.ABI.V2
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Generated.Unicode.CfLookupSlowV4
 public import VerifiedLibraries.RustStd.Proofs.Pure.UnicodePure
 public import VerifiedLibraries.RustStd.Proofs.CcTable
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # Shared Unicode `skip_search` Specifications, Table Certificates, & V4 Loop Proofs
@@ -42,7 +41,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure
 
 /-! ## 1. Pure Models Instantiated on Compiled `.rodata` Tables -/
@@ -366,47 +365,24 @@ private theorem skipScan_v4_blk9_ok
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb9 ?_
   simp only [v4Blk9, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
     List.getElem?_cons_zero, Option.getD_some]
-  wp_erased_steps
+  prog_steps
   simp only [lookupRetPost, emp_sepConj]
   refine Entails.trans (affine_elim P) (Entails.trans ?_ (bupd_intro _))
   rw [bv64_parity_bit idx hidx, htgt]
   exact pure_intro rfl
 
-private theorem skipScan_loadVal_w8_single (offsPtr : BitVec 64) (offsBytes : List (BitVec 8))
-    (idx : Nat) :
-    (memStateSingleImmut .discarded offsPtr offsBytes).loadVal .w8 ⟨0, idx, 1⟩ =
+private theorem skipScan_decodeLE_w8_slice (offsBytes : List (BitVec 8)) (idx : Nat) :
+    Val.decodeLE .w8 ((offsBytes.drop idx).take MemW.w8.bytes) =
       .int .w8 (offsBytes.getD idx 0#8) := by
-  simp only [MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-    List.getElem?_cons_zero, Val.decodeLE, List.getD_eq_getElem?_getD,
+  simp only [Val.decodeLE, MemW.bytes, List.getD_eq_getElem?_getD,
     List.getElem?_take, List.getElem?_drop, Nat.zero_lt_one, ↓reduceIte, Nat.add_zero]
 
-private theorem skipScan_loadVal_w32_runs (runsPtr offsPtr : BitVec 64)
-    (runsBytes offsBytes : List (BitVec 8)) (i : Nat) (h : 4 * i + 4 ≤ runsBytes.length) :
-    (memState2 ⟨.immut .discarded, ⟨runsPtr, runsBytes.length⟩⟩ runsBytes
-      ⟨.immut .discarded, ⟨offsPtr, offsBytes.length⟩⟩ offsBytes).loadVal .w32 ⟨0, 4 * i, 4⟩ =
+private theorem skipScan_decodeLE_w32_runs (runsBytes : List (BitVec 8)) (i : Nat)
+    (h : 4 * i + 4 ≤ runsBytes.length) :
+    Val.decodeLE .w32 ((runsBytes.drop (4 * i)).take MemW.w32.bytes) =
       .int .w32 (runWord runsBytes i) := by
-  simp only [MemState.loadVal, MemState.readSlice, memState2, memStateOfEntries,
-    List.getElem?_cons_zero, Val.decodeLE]
+  simp only [Val.decodeLE, MemW.bytes]
   exact congrArg (Val.int .w32) (word32OfBytesLE_readSlice_runWord runsBytes i h)
-
-private theorem skipScan_memState2_interp (runsPtr offsPtr : BitVec 64)
-    (runsBytes offsBytes : List (BitVec 8)) :
-    Shallow.interp (L := arm64V4Arch.logic)
-      (memState2 ⟨.immut .discarded, ⟨runsPtr, runsBytes.length⟩⟩ runsBytes
-        ⟨.immut .discarded, ⟨offsPtr, offsBytes.length⟩⟩ offsBytes) =
-      (ptsTo runsPtr .discarded runsBytes ∗ ptsTo offsPtr .discarded offsBytes) := by
-  change (ptsTo runsPtr .discarded runsBytes ∗ (ptsTo offsPtr .discarded offsBytes ∗ emp)) = _
-  rw [sepConj_emp]
-
-private theorem skipScan_memState2_wellSized (runsPtr offsPtr : BitVec 64)
-    (runsBytes offsBytes : List (BitVec 8)) :
-    (memState2 ⟨.immut .discarded, ⟨runsPtr, runsBytes.length⟩⟩ runsBytes
-      ⟨.immut .discarded, ⟨offsPtr, offsBytes.length⟩⟩ offsBytes).WellSized := by
-  refine memStateOfEntries_wellSized _ fun i o bs h => ?_
-  match i with
-  | 0 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | 1 => simp at h; rcases h with ⟨rfl, rfl⟩; rfl
-  | _ + 2 => simp at h
 
 private theorem skipScan_v4_blk7_loop
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
@@ -438,21 +414,16 @@ private theorem skipScan_v4_blk7_loop
   | zero => omega
   | succ rem' ih =>
     intro idx acc hrem_eq hidx_lt hacc_le hscan_eq
-    refine Entails.trans (shallow_ptsTo_noWrap offsPtr .discarded offsBytes)
-      (pure_sepConj_elim_left fun hNwOffs => ?_)
-    let st := memStateSingleImmut .discarded offsPtr offsBytes
-    have hStEq : ptsTo offsPtr .discarded offsBytes = Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-      rw [memStateSingleImmut_interp_eq, sepConj_emp]
-    rw [hStEq]
+    refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
     refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb7 ?_
     simp only [v4Blk7, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
       List.getElem?_cons_zero, Option.getD_some]
-    wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := idx)
-      rfl hNwOffs (memStateSingleImmut_wellSized .discarded offsPtr offsBytes)
+    prog_pure_n 128
+    refine wpOps_load_slice_erased (A := arm64V4Arch) (base := offsPtr) (dq := .discarded)
+      (bs := offsBytes) (idx := idx) (F := emp)
       rfl (by simp only [MemW.bytes]; omega) ?_
-    rw [skipScan_loadVal_w8_single]
-    wp_erased_steps
+    rw [skipScan_decodeLE_w8_slice]
+    prog_steps
     have hb_lt := (offsBytes.getD idx 0#8).isLt
     have hacc'_bv : (BitVec.ofNat 64 acc).truncate 32 + (offsBytes.getD idx 0#8).zeroExtend 32 =
         BitVec.ofNat 32 (acc + (offsBytes.getD idx 0#8).toNat) := by
@@ -468,18 +439,18 @@ private theorem skipScan_v4_blk7_loop
     split
     · rename_i hhi
       have hlt_acc' : delta < acc + (offsBytes.getD idx 0#8).toNat := by
-        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat, W.bits] at hhi
+        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hhi
         omega
       have hres := skipScan_step_hit (offsBytes := offsBytes) (by omega) hlt_acc'
       exact skipScan_v4_blk9_ok hb9 (by omega) (by rw [← hscan_eq, hres])
     · rename_i hhi
       have hle_acc' : acc + (offsBytes.getD idx 0#8).toNat ≤ delta := by
-        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat, W.bits] at hhi
+        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hhi
         omega
       refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb8 ?_
       simp only [v4Blk8, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
         List.getElem?_cons_zero, Option.getD_some]
-      wp_erased_steps
+      prog_steps
       have hidx1_bv : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 (idx + 1) :=
         bv64_ofNat_add idx 1
       rw [hidx1_bv]
@@ -499,7 +470,7 @@ private theorem skipScan_v4_blk7_loop
         have hstep := skipScan_step_cont (offsBytes := offsBytes)
           (rem := rem' + 1) (by omega) (by omega : ¬(delta < acc + (offsBytes.getD idx 0#8).toNat))
         simp only [Nat.add_sub_cancel] at hstep
-        rw [← hStEq]
+        refine Entails.trans (Entails.of_eq (sepConj_emp _)) ?_
         exact ih (by omega) (idx + 1) (acc + (offsBytes.getD idx 0#8).toNat)
           (by omega) (by omega) hle_acc' (by rw [← hstep, hscan_eq])
 
@@ -531,7 +502,7 @@ private theorem skipScan_v4_blk6_ok
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb6 ?_
   simp only [v4Blk6, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
     List.getElem?_cons_zero, Option.getD_some]
-  wp_erased_steps
+  prog_steps
   dsimp only [W.bits, arm64V4Arch]
   rw [hsym1]
   have hsub_bv : (a0.truncate 32 - (BitVec.ofNat 64 baseCp).truncate 32).zeroExtend 64 =
@@ -580,18 +551,10 @@ theorem skipScan_v4_blk5_ok
          .int .w64 (BitVec.ofNat 64 (runOff runsBytes k)),
          .int .w64 (BitVec.ofNat 64 endIdx),
          .int .w64 (runsPtr + BitVec.ofNat 64 (4 * k))] := by
-  refine Entails.trans (sepConj_mono_left _ (shallow_ptsTo_noWrap runsPtr .discarded runsBytes)) ?_
-  refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hNwRuns => ?_)
-  let st := memState2 ⟨.immut .discarded, ⟨runsPtr, runsBytes.length⟩⟩ runsBytes
-    ⟨.immut .discarded, ⟨offsPtr, offsBytes.length⟩⟩ offsBytes
-  have hStEq : (ptsTo runsPtr .discarded runsBytes ∗ ptsTo offsPtr .discarded offsBytes) =
-      Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-    rw [skipScan_memState2_interp, sepConj_emp]
-  rw [hStEq]
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb5 ?_
   simp only [v4Blk5, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
     List.getElem?_cons_zero, Option.getD_some]
-  wp_erased_pure
+  prog_pure_n 128
   have haddr_prev :
       runsPtr + BitVec.ofNat 64 (4 * k) + 0xfffffffffffffffc#64 =
         runsPtr + BitVec.ofNat 64 (4 * (k - 1)) := by
@@ -602,11 +565,11 @@ theorem skipScan_v4_blk5_ok
     rw [hk', BitVec.ofNat_add, BitVec.add_assoc]
     have h0 : BitVec.ofNat 64 4 + (-4#64) = 0#64 := by decide
     rw [h0, BitVec.add_zero]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * (k - 1))
-    rfl hNwRuns (skipScan_memState2_wellSized _ _ _ _)
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := runsPtr) (dq := .discarded)
+    (bs := runsBytes) (idx := 4 * (k - 1)) (F := ptsTo offsPtr .discarded offsBytes)
     (by exact haddr_prev) (by simp only [MemW.bytes]; omega) ?_
-  rw [skipScan_loadVal_w32_runs _ _ _ _ (k - 1) (by omega)]
-  wp_erased_steps
+  rw [skipScan_decodeLE_w32_runs _ (k - 1) (by omega)]
+  prog_steps
   cases hzero : (BitVec.ofNat 64 endIdx + ~~~BitVec.ofNat 64 (runOff runsBytes k) == 0#64)
   · simp only [Bool.false_eq_true, ↓reduceIte]
     have hne0 : endIdx - 1 - runOff runsBytes k ≠ 0 := by
@@ -620,7 +583,7 @@ theorem skipScan_v4_blk5_ok
       dsimp only [runCp]
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-    rw [hbase_bv, ← hStEq]
+    rw [hbase_bv]
     refine Entails.trans (sepConj_mono (affine_elim _) (Entails.refl _)) ?_
     rw [emp_sepConj]
     exact skipScan_v4_blk6_ok hsym1 hb6 hb7 hb8 hb9 hx0 hc (by omega) hend_le hend_lt hbase_le htarget
@@ -666,27 +629,19 @@ theorem skipScan_v4_blk1_ok
          .int .w64 (BitVec.ofNat 64 (runOff runsBytes k)),
          .int .w64 (runsPtr + BitVec.ofNat 64 (4 * k)),
          .int .w64 (BitVec.ofNat 64 k)] := by
-  refine Entails.trans (sepConj_mono_left _ (shallow_ptsTo_noWrap runsPtr .discarded runsBytes)) ?_
-  refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hNwRuns => ?_)
-  let st := memState2 ⟨.immut .discarded, ⟨runsPtr, runsBytes.length⟩⟩ runsBytes
-    ⟨.immut .discarded, ⟨offsPtr, offsBytes.length⟩⟩ offsBytes
-  have hStEq : (ptsTo runsPtr .discarded runsBytes ∗ ptsTo offsPtr .discarded offsBytes) =
-      Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-    rw [skipScan_memState2_interp, sepConj_emp]
-  rw [hStEq]
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb1 ?_
   simp only [v4Blk1, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
     List.getElem?_cons_zero, Option.getD_some]
-  wp_erased_pure
+  prog_pure_n 128
   have haddr_next :
       runsPtr + BitVec.ofNat 64 (4 * k) + 4#64 = runsPtr + BitVec.ofNat 64 (4 * (k + 1)) := by
     rw [BitVec.add_assoc, bv64_ofNat_add]
     refine congrArg (runsPtr + ·) (congrArg (BitVec.ofNat 64) (by omega))
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * (k + 1))
-    rfl hNwRuns (skipScan_memState2_wellSized _ _ _ _)
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := runsPtr) (dq := .discarded)
+    (bs := runsBytes) (idx := 4 * (k + 1)) (F := ptsTo offsPtr .discarded offsBytes)
     (by exact haddr_next) (by simp only [MemW.bytes]; omega) ?_
-  rw [skipScan_loadVal_w32_runs _ _ _ _ (k + 1) (by omega)]
-  wp_erased_steps
+  rw [skipScan_decodeLE_w32_runs _ (k + 1) (by omega)]
+  prog_steps
   rw [zext_lsr21_eq_runOff]
   cases hk_nz : (BitVec.ofNat 64 k != 0#64)
   · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -699,7 +654,7 @@ theorem skipScan_v4_blk1_ok
     refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb2 ?_
     simp only [v4Blk2, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
       List.getElem?_cons_zero, Option.getD_some]
-    wp_erased_steps
+    prog_steps
     cases hne : (BitVec.ofNat 64 (runOff runsBytes 1) + ~~~BitVec.ofNat 64 (runOff runsBytes 0) != 0#64)
     · simp only [Bool.false_eq_true, ↓reduceIte]
       have h0 : runOff runsBytes 1 - 1 - runOff runsBytes 0 = 0 :=
@@ -709,14 +664,13 @@ theorem skipScan_v4_blk1_ok
       refine wpBlockTerm_enter_erased (A := arm64V4Arch) hb3 ?_
       simp only [v4Blk3, cfLookupSlow_l2, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
         List.getElem?_cons_zero, Option.getD_some]
-      wp_erased_steps
+      prog_steps
       exact skipScan_v4_blk9_ok hb9 (by omega) htarget
     · simp only [↓reduceIte]
       have hne0 : runOff runsBytes 1 - 1 - runOff runsBytes 0 ≠ 0 := by
         intro h0
         exact (bne_iff_ne.mp hne) ((bv64_add_not_eq_zero_iff (runOff runsBytes 0) (runOff runsBytes 1)
           (by omega) (by omega) hoff_step).mpr h0)
-      rw [← hStEq]
       refine Entails.trans (sepConj_mono (affine_elim _) (Entails.refl _)) ?_
       rw [emp_sepConj]
       exact skipScan_v4_blk6_ok hsym1 hb6 hb7 hb8 hb9 hx0 hc (by omega) hoff_next_le hoff_next_lt
@@ -728,7 +682,6 @@ theorem skipScan_v4_blk1_ok
       omega
     have hne0 : k ≠ 0 := by omega
     simp only [hne0, ↓reduceIte] at htarget
-    rw [← hStEq]
     exact skipScan_v4_blk5_ok hsym1 hb5 hb6 hb7 hb8 hb9 hx0 hc hk_pos hk_lt_1024 (by omega)
       hoff_step hoff_next_le hoff_next_lt (hprev hk_pos) htarget
 

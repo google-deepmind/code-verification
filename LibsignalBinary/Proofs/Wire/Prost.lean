@@ -215,7 +215,8 @@ private theorem addLinkedAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hAb : mf.abPred = FrameChunksAbLayout hints.frameSize hints.chunks := by rfl) (hccL1 : ccTable.lookup l1.cc = some cc := by rfl)
     (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs := by exact fun _ h => h) (hNoTls : fnUsesTlsBase l1 = false := by rfl)
     (hSimple : hints.dataRefs = [] ∧ hints.indCallees = [] ∧ hints.gotPairs = [] ∧ hints.tlsDescRefs = [] ∧ hints.indCalls = [] ∧
-      hints.gotRefs = [] ∧ hints.syms = [] ∧ hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧ hints.tailAllocIndCallees = [] ∧ hints.jumpTablesExt = [] := by exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) :
+      hints.gotRefs = [] ∧ hints.syms = [] ∧ hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧ hints.tailAllocIndCallees = [] ∧ hints.jumpTablesExt = [] := by exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true := by decide +kernel) :
     Arm64ProgLinked onExit ctx (P.add sym mf) ext stackOf .sysv := by
   have hVen : ctx ⊢ AtomLiveVeneersLoaded atom hints pl := Entails.trans (by sep_cancel : ctx ⊢ AtomSep.emp) <|
     atomLiveVeneersLoaded_of_relocs fun r hMem hKind ⟨b, hbMem, hbDead, hLo, hHi⟩ => by
@@ -243,7 +244,7 @@ private theorem addLinkedAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         (hTlsDescRefs := fun _ h => by rw [h4] at h; cases h) (hTailTop := hNoJump.elim Or.inl (fun h => Or.inr (Or.inl h)))
         (hIndCalls := fun _ _ _ _ h => by rw [h5] at h; cases h) (hGotRefs := fun _ h => by rw [h6] at h; cases h)
         (hSyms := fun _ h => by rw [h7] at h; cases h) (hNoTailAlloc := fun _ h => by rw [h8] at h; cases h)
-        (hNoIndExt := fun _ h => by rw [h9] at h; cases h) (hNoTailInd := h10) (hJumpTablesExt := fun _ h => by rw [h11] at h; cases h))
+        (hNoIndExt := fun _ h => by rw [h9] at h; cases h) (hNoTailInd := h10) (hJumpTablesExt := fun _ h => by rw [h11] at h; cases h) (hNoStxr := hNoStxr))
 
 private theorem pure_intro_right {P : SepProp} {φ : Prop} (h : φ) : P ⊢ P ∗ ⌜φ⌝ :=
   Entails.trans (Entails.of_eq (AtomSep.sepConj_emp P).symm) (AtomSep.sepConj_mono_right P (AtomSep.pure_intro h))

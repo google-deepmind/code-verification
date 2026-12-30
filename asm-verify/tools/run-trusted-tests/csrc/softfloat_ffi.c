@@ -20,6 +20,11 @@
 
 #include "softfloat.h"
 
+static inline bool sf_is_nan16(uint16_t x) { return (x & 0x7fffU) > 0x7c00U; }
+static inline bool sf_is_snan16(uint16_t x) { return sf_is_nan16(x) && ((x & 0x0200U) == 0); }
+static inline bool sf_is_inf16(uint16_t x) { return (x & 0x7fffU) == 0x7c00U; }
+static inline bool sf_is_zero16(uint16_t x) { return (x & 0x7fffU) == 0; }
+
 static inline bool sf_is_nan32(uint32_t x) { return (x & 0x7fffffffU) > 0x7f800000U; }
 static inline bool sf_is_snan32(uint32_t x) { return sf_is_nan32(x) && ((x & 0x00400000U) == 0); }
 static inline bool sf_is_inf32(uint32_t x) { return (x & 0x7fffffffU) == 0x7f800000U; }
@@ -35,6 +40,43 @@ static inline bool sf_is_inf64(uint64_t x) {
   return (x & 0x7fffffffffffffffULL) == 0x7ff0000000000000ULL;
 }
 static inline bool sf_is_zero64(uint64_t x) { return (x & 0x7fffffffffffffffULL) == 0; }
+
+static uint16_t arm_fma16(uint16_t addend, uint16_t x, uint16_t y) {
+  bool inf_zero = (sf_is_inf16(x) && sf_is_zero16(y)) || (sf_is_zero16(x) && sf_is_inf16(y));
+  if (sf_is_snan16(addend) || sf_is_snan16(x) || sf_is_snan16(y) || inf_zero) {
+    softfloat_raiseFlags(softfloat_flag_invalid);
+  }
+  if (sf_is_snan16(addend)) return addend | 0x0200U;
+  if (sf_is_snan16(x)) return x | 0x0200U;
+  if (sf_is_snan16(y)) return y | 0x0200U;
+  if (sf_is_nan16(addend)) return inf_zero ? 0x7e00U : addend;
+  if (sf_is_nan16(x)) return x;
+  if (sf_is_nan16(y)) return y;
+  float16_t fa = {x}, fb = {y}, fc = {addend};
+  return f16_mulAdd(fa, fb, fc).v;
+}
+
+static uint16_t arm_minmax16(bool is_max, bool is_num, uint16_t a, uint16_t b) {
+  if (sf_is_snan16(a) || sf_is_snan16(b)) {
+    softfloat_raiseFlags(softfloat_flag_invalid);
+  }
+  if (is_num && !sf_is_snan16(a) && !sf_is_snan16(b)) {
+    if (sf_is_nan16(a) && !sf_is_nan16(b)) a = b;
+    else if (sf_is_nan16(b) && !sf_is_nan16(a)) b = a;
+  }
+  if (sf_is_snan16(a)) return a | 0x0200U;
+  if (sf_is_snan16(b)) return b | 0x0200U;
+  if (sf_is_nan16(a)) return a;
+  if (sf_is_nan16(b)) return b;
+  if (sf_is_zero16(a) && sf_is_zero16(b)) {
+    bool sa = (a >> 15) != 0, sb = (b >> 15) != 0;
+    bool sout = is_max ? (sa && sb) : (sa || sb);
+    return sout ? 0x8000U : 0U;
+  }
+  float16_t fa = {a}, fb = {b};
+  if (is_max) return f16_lt_quiet(fb, fa) ? a : b;
+  return f16_lt_quiet(fa, fb) ? a : b;
+}
 
 static uint32_t arm_fma32(uint32_t addend, uint32_t x, uint32_t y) {
   bool inf_zero = (sf_is_inf32(x) && sf_is_zero32(y)) || (sf_is_zero32(x) && sf_is_inf32(y));
@@ -140,6 +182,7 @@ void softfloat_eval_batch(const uint64_t *in_words, size_t count, uint64_t *out_
     softfloat_roundingMode = sf_rm;
     softfloat_exceptionFlags = 0;
 
+    float16_t a16 = {(uint16_t)a}, b16 = {(uint16_t)b};
     float32_t a32 = {(uint32_t)a}, b32 = {(uint32_t)b};
     float64_t a64 = {a}, b64 = {b};
     uint64_t res = 0;
@@ -195,6 +238,7 @@ void softfloat_eval_batch(const uint64_t *in_words, size_t count, uint64_t *out_
         else if (f32_lt_quiet(a32, b32)) res = 8;
         else res = 2;
         break;
+      case 23: res = f32_mul(a32, b32).v ^ 0x80000000U; break;
       case 32: res = f64_add(a64, b64).v; break;
       case 33: res = f64_sub(a64, b64).v; break;
       case 34: res = f64_mul(a64, b64).v; break;
@@ -245,6 +289,65 @@ void softfloat_eval_batch(const uint64_t *in_words, size_t count, uint64_t *out_
         } else if (f64_eq(a64, b64)) res = 6;
         else if (f64_lt_quiet(a64, b64)) res = 8;
         else res = 2;
+        break;
+      case 55: res = f64_mul(a64, b64).v ^ 0x8000000000000000ULL; break;
+      case 64: res = f16_add(a16, b16).v; break;
+      case 65: res = f16_sub(a16, b16).v; break;
+      case 66: res = f16_mul(a16, b16).v; break;
+      case 67: res = f16_div(a16, b16).v; break;
+      case 68: res = f16_sqrt(a16).v; break;
+      case 69: res = arm_fma16((uint16_t)c, (uint16_t)a, (uint16_t)b); break;
+      case 70: res = f16_roundToInt(a16, sf_rm, false).v; break;
+      case 71: res = f16_to_f32(a16).v; break;
+      case 72:
+        res = (uint32_t)f16_to_i32(a16, sf_rm, true);
+        if (softfloat_exceptionFlags & softfloat_flag_invalid) softfloat_exceptionFlags &= ~softfloat_flag_inexact;
+        break;
+      case 73:
+        res = (uint32_t)f16_to_ui32(a16, sf_rm, true);
+        if (softfloat_exceptionFlags & softfloat_flag_invalid) softfloat_exceptionFlags &= ~softfloat_flag_inexact;
+        break;
+      case 74:
+        res = (uint64_t)f16_to_i64(a16, sf_rm, true);
+        if (softfloat_exceptionFlags & softfloat_flag_invalid) softfloat_exceptionFlags &= ~softfloat_flag_inexact;
+        break;
+      case 75:
+        res = (uint64_t)f16_to_ui64(a16, sf_rm, true);
+        if (softfloat_exceptionFlags & softfloat_flag_invalid) softfloat_exceptionFlags &= ~softfloat_flag_inexact;
+        break;
+      case 76: res = i32_to_f16((int32_t)(uint32_t)a).v; break;
+      case 77: res = ui32_to_f16((uint32_t)a).v; break;
+      case 78: res = i64_to_f16((int64_t)a).v; break;
+      case 79: res = ui64_to_f16(a).v; break;
+      case 80: res = arm_minmax16(false, false, (uint16_t)a, (uint16_t)b); break;
+      case 81: res = arm_minmax16(true, false, (uint16_t)a, (uint16_t)b); break;
+      case 82: res = arm_minmax16(false, true, (uint16_t)a, (uint16_t)b); break;
+      case 83: res = arm_minmax16(true, true, (uint16_t)a, (uint16_t)b); break;
+      case 84:
+        if (sf_is_nan16((uint16_t)a) || sf_is_nan16((uint16_t)b)) {
+          if (sf_is_snan16((uint16_t)a) || sf_is_snan16((uint16_t)b)) {
+            softfloat_raiseFlags(softfloat_flag_invalid);
+          }
+          res = 3;
+        } else if (f16_eq(a16, b16)) res = 6;
+        else if (f16_lt_quiet(a16, b16)) res = 8;
+        else res = 2;
+        break;
+      case 85: res = f16_roundToInt(a16, sf_rm, true).v; break;
+      case 86:
+        if (sf_is_nan16((uint16_t)a) || sf_is_nan16((uint16_t)b)) {
+          softfloat_raiseFlags(softfloat_flag_invalid);
+          res = 3;
+        } else if (f16_eq(a16, b16)) res = 6;
+        else if (f16_lt_quiet(a16, b16)) res = 8;
+        else res = 2;
+        break;
+      case 87: res = f16_to_f64(a16).v; break;
+      case 88: res = f32_to_f16(a32).v; break;
+      case 89: res = f64_to_f16(a64).v; break;
+      case 90:
+        softfloat_roundingMode = softfloat_round_odd;
+        res = f64_to_f32(a64).v;
         break;
       default: res = 0; break;
     }

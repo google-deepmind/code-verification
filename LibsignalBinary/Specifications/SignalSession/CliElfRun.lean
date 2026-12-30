@@ -40,10 +40,12 @@ open Arm64.Process (ElfImage ProcessRunsTo)
 /-! ## `Program.pureMem` ELF runner -/
 
 /-- Whole-process execution of `elf` on `i` under hook-free, unpatched `Program.pureMem` semantics
-producing CLI outcome `o`. -/
+producing CLI outcome `o` across every valid AArch64 CPU profile consistent with the pinned
+auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`). -/
 @[expose] def CliRunsTo (elf : ElfImage) (i : Inputs) (o : Outcome) : Prop :=
-  ∃ s0, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    _root_.Arm64.Process.ProcessRunsTo Program.pureMem s0 (OutcomeMatchesProcess o)
+  ∀ cpu : Arm64.CpuProfile, cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+    ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+      _root_.Arm64.Process.ProcessRunsTo Program.pureMem (_root_.Arm64.Process.MtState.ofSingle s0) (OutcomeMatchesProcess o)
 
 open Classical in
 /-- Whole-process `CliRun` induced by `CliRunsTo elf`. -/
@@ -102,12 +104,14 @@ abbrev mlkem768DecapsSym : String :=
           generalize 2400 = n; generalize u.readReg64 .x0 = b
           induction n generalizing b with | zero => rfl | succ _ ih => exact congrArg Nat.succ (ih _)⟩)
 
-/-- Run on `i` under `Program.pureMem` reaches a running state at one of the 5 `init`/`send`/`recv`
-`SampleNTT` entry points whose seed never terminates (DEV-CLI22). -/
+/-- Run on `i` under `Program.pureMem` (for some valid AArch64 CPU profile consistent with the
+pinned auxiliary vector) reaches a running state at one of the 5 `init`/`send`/`recv` `SampleNTT`
+entry points whose seed never terminates (DEV-CLI22). -/
 @[expose] def CliReachesSampleNttStuck (elf : ElfImage) (i : Inputs) : Prop :=
-  ∃ s0 u, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    Steps Program.pureMem s0 u ∧
-    u.status = .Running ∧ MlKemSampleNttStuckAt elf u
+  ∃ cpu : Arm64.CpuProfile, cpu.Valid ∧ cpu.AuxvConsistent (cliProcessInputs i).init.auxv ∧
+    ∃ s0 u, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+      Steps Program.pureMem s0 u ∧
+      u.status = .Running ∧ MlKemSampleNttStuckAt elf u
 
 /-- The 6 `libcrux_ml_kem` entry points across `keygen`/`init`/`send`/`recv`: the 5 session targets
 (`MlKemSampleNttStuckAt`) plus Kyber-1024 `generate_key_pair` (`kyber1024KeyGenSym`,
@@ -120,12 +124,14 @@ abbrev mlkem768DecapsSym : String :=
           generalize 64 = n; generalize u.readReg64 .x0 = b
           induction n generalizing b with | zero => rfl | succ _ ih => exact congrArg Nat.succ (ih _)⟩)
 
-/-- Run on `i` under `Program.pureMem` reaches a running state at one of the 6
-`keygen`/`init`/`send`/`recv` `SampleNTT` entry points whose seed never terminates (DEV-CLI22). -/
+/-- Run on `i` under `Program.pureMem` (for some valid AArch64 CPU profile consistent with the
+pinned auxiliary vector) reaches a running state at one of the 6 `keygen`/`init`/`send`/`recv`
+`SampleNTT` entry points whose seed never terminates (DEV-CLI22). -/
 @[expose] def CliReachesSampleNttStuckKeygen (elf : ElfImage) (i : Inputs) : Prop :=
-  ∃ s0 u, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    Steps Program.pureMem s0 u ∧
-    u.status = .Running ∧ MlKemSampleNttStuckAtKeygen elf u
+  ∃ cpu : Arm64.CpuProfile, cpu.Valid ∧ cpu.AuxvConsistent (cliProcessInputs i).init.auxv ∧
+    ∃ s0 u, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+      Steps Program.pureMem s0 u ∧
+      u.status = .Running ∧ MlKemSampleNttStuckAtKeygen elf u
 
 /-- **The outcome of `run` on `i` meets `P`, or `run` has no outcome on an excused input**
 (DEV-CLI22): either `run i = some o` with `P o`, or `run i = none` and `exc i`. -/

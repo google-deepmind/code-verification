@@ -10,11 +10,11 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeBase
-public import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeHelpers
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeEnqueuePure
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeErasePure
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedErasePure
 
+import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeHelpers
 import ProofLib.X86.Sep.Tactics
 
 /-!
@@ -382,7 +382,8 @@ public theorem metaSlot_focus_masks (g : Pure.GroupDesc) :
             miBase.toNat % AsmCore.PAGE_SIZE = 0 ∧
             miLen.toNat % AsmCore.PAGE_SIZE = 0 ∧
             miBase.toNat + miLen.toNat ≤ X86.X86_USER_VA_LIMIT.toNat⌝ ∗
-           Preg ∗ X86.vmaTokenAt vg miBase miLen.toNat)
+           Preg ∗ X86.mappedPageRange (miBase.toNat / AsmCore.PAGE_SIZE) (miLen.toNat / AsmCore.PAGE_SIZE) ∗
+           X86.vmaTokenAt vg miBase miLen.toNat)
   | _ => ⌜False⌝
 
 public theorem nfPostStrong_to_nfPost (vg : VaGranularity) (pl : LinkPlacement)
@@ -448,7 +449,8 @@ public theorem nfPostStrong_to_nfPost (vg : VaGranularity) (pl : LinkPlacement)
             miBase.toNat % AsmCore.PAGE_SIZE = 0 ∧
             miLen.toNat % AsmCore.PAGE_SIZE = 0 ∧
             miBase.toNat + miLen.toNat ≤ X86.X86_USER_VA_LIMIT.toNat⌝ ∗
-           Preg ∗ X86.vmaTokenAt vg miBase miLen.toNat)
+           Preg ∗ X86.mappedPageRange (miBase.toNat / AsmCore.PAGE_SIZE) (miLen.toNat / AsmCore.PAGE_SIZE) ∗
+           X86.vmaTokenAt vg miBase miLen.toNat)
   | _ => ⌜False⌝
 
 public theorem nfPostStepStrong_to_nfPostStep (vg : VaGranularity) (pl : LinkPlacement)
@@ -1551,6 +1553,80 @@ public theorem sepList_metaSlot_enqueue_nonempty {st : Pure.MallocngState} {gPos
         (by rw [hEnqEq]; simp [hvac.1])
       rw [hExEnq, hEqGroups.2, hEqGroups.1, ← hClHT, ← hMgC, ← hMhdC, ← hMtlC, hHdAddr]; sep_perm
 
+private theorem unlink_prevJ_lt {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    (if rIdx = 0 then n - 2 else rIdx - 1) < n - 1 := by
+  split <;> omega
+
+private theorem unlink_nextJ_lt {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    (if rIdx + 1 = n then 0 else rIdx) < n - 1 := by
+  split <;> omega
+
+private theorem unlink_orig_lt {j rIdx n : Nat} (hj : j < n - 1) :
+    (if j < rIdx then j else j + 1) < n := by
+  split <;> omega
+
+private theorem unlink_orig_ne {j rIdx : Nat} :
+    (if j < rIdx then j else j + 1) ≠ rIdx := by
+  split <;> omega
+
+private theorem unlink_prev_mod {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    let prevJ := if rIdx = 0 then n - 2 else rIdx - 1
+    (rIdx + n - 1) % n = (if prevJ < rIdx then prevJ else prevJ + 1) := by
+  dsimp only
+  by_cases hr0 : rIdx = 0
+  · subst hr0
+    rw [show 0 + n - 1 = n - 1 by omega, Nat.mod_eq_of_lt (by omega)]
+    simp only [↓reduceIte, show ¬(n - 2 < 0) by omega]
+    omega
+  · rw [show rIdx + n - 1 = n + (rIdx - 1) by omega, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+    simp only [hr0, ↓reduceIte, show rIdx - 1 < rIdx by omega]
+
+private theorem unlink_next_mod {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    let nextJ := if rIdx + 1 = n then 0 else rIdx
+    (rIdx + 1) % n = (if nextJ < rIdx then nextJ else nextJ + 1) := by
+  dsimp only
+  by_cases hrl : rIdx + 1 = n
+  · rw [hrl, Nat.mod_self]
+    simp only [↓reduceIte, show 0 < rIdx by omega]
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    simp only [hrl, ↓reduceIte, show ¬(rIdx < rIdx) by omega]
+
+private theorem unlink_prevOrig_succ_mod {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    let prevJ := if rIdx = 0 then n - 2 else rIdx - 1
+    let prevOrig := if prevJ < rIdx then prevJ else prevJ + 1
+    (prevOrig + 1) % n = rIdx := by
+  dsimp only
+  by_cases hr0 : rIdx = 0
+  · subst hr0
+    simp only [↓reduceIte, show ¬(n - 2 < 0) by omega]
+    rw [show n - 2 + 1 + 1 = n by omega, Nat.mod_self]
+  · simp only [hr0, ↓reduceIte, show rIdx - 1 < rIdx by omega]
+    rw [show rIdx - 1 + 1 = rIdx by omega, Nat.mod_eq_of_lt hr]
+
+private theorem unlink_nextOrig_pred_mod {n rIdx : Nat} (h2 : 2 ≤ n) (hr : rIdx < n) :
+    let nextJ := if rIdx + 1 = n then 0 else rIdx
+    let nextOrig := if nextJ < rIdx then nextJ else nextJ + 1
+    (nextOrig + n - 1) % n = rIdx := by
+  dsimp only
+  by_cases hrl : rIdx + 1 = n
+  · simp only [hrl, ↓reduceIte, show 0 < rIdx by omega]
+    rw [show 0 + n - 1 = rIdx by omega, Nat.mod_eq_of_lt hr]
+  · simp only [hrl, ↓reduceIte, show ¬(rIdx < rIdx) by omega]
+    rw [show rIdx + 1 + n - 1 = n + rIdx by omega, Nat.add_mod_left, Nat.mod_eq_of_lt hr]
+
+private theorem unlink_erase_pos_lt {x gPos len : Nat} (hx : x < len) (hgPos : gPos < len) (hne : x ≠ gPos) :
+    (if x < gPos then x else x - 1) < len - 1 := by
+  split <;> omega
+
+private theorem unlink_orig_eq_pos {k x gPos : Nat}
+    (heq : (if k < gPos then k else k + 1) = x) :
+    k = (if x < gPos then x else x - 1) := by
+  split at heq <;> split <;> omega
+
+private theorem unlink_pos_eq_inj {a b gPos : Nat} (ha : a ≠ gPos) (hb : b ≠ gPos)
+    (h : (if a < gPos then a else a - 1) = (if b < gPos then b else b - 1)) : a = b := by
+  split at h <;> split at h <;> omega
+
 /-- Unified spatial `MetaSlot` update for unlinking `g` from a multi-element (`≥ 2`) `activeRings[g.sc]`
     (`B80`), working uniformly for both 2-element and ≥3-element rings. -/
 public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx rIdx : Nat}
@@ -1585,6 +1661,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
   have hRestNd : rest.Nodup := Pure.eraseAt_nodup rn1 rIdx
   have hRestLen : rest.length = ring.length - 1 := Pure.eraseAt_length hrIdx'
   have hRALen : ringAddrs.length = ring.length := by simp [ringAddrs]
+  have hRALen2 : 2 ≤ ringAddrs.length := hRALen.symm ▸ hLen2'
+  have hrIdxRA : rIdx < ringAddrs.length := hRALen.symm ▸ hrIdx'
   have hRAne : ringAddrs.isEmpty = false := by
     rw [List.isEmpty_eq_false_iff]; intro h
     have h0 : ringAddrs.length = 0 := by rw [h]; rfl
@@ -1592,38 +1670,42 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
   have hGLinks := rn4 rIdx hrIdx gPos hvac.1 hrEq.symm
   let prevJ := if rIdx = 0 then ring.length - 2 else rIdx - 1
   let nextJ := if rIdx + 1 = ring.length then 0 else rIdx
-  have hPrevJLt : prevJ < rest.length := by rw [hRestLen]; dsimp only [prevJ]; split <;> omega
-  have hNextJLt : nextJ < rest.length := by rw [hRestLen]; dsimp only [nextJ]; split <;> omega
+  have hPrevJLt' : prevJ < ring.length - 1 := unlink_prevJ_lt hLen2' hrIdx'
+  have hNextJLt' : nextJ < ring.length - 1 := unlink_nextJ_lt hLen2' hrIdx'
+  have hPrevJLt : prevJ < rest.length := hRestLen.symm ▸ hPrevJLt'
+  have hNextJLt : nextJ < rest.length := hRestLen.symm ▸ hNextJLt'
+  have hPrevJRA : prevJ < ringAddrs.length - 1 := hRALen.symm ▸ hPrevJLt'
+  have hNextJRA : nextJ < ringAddrs.length - 1 := hRALen.symm ▸ hNextJLt'
   let prevOrig := if prevJ < rIdx then prevJ else prevJ + 1
   let nextOrig := if nextJ < rIdx then nextJ else nextJ + 1
-  have hPrevOrigLt : prevOrig < ring.length := by dsimp only [prevOrig, prevJ]; split <;> split <;> omega
-  have hNextOrigLt : nextOrig < ring.length := by dsimp only [nextOrig, nextJ]; split <;> split <;> omega
+  have hPrevOrigLt : prevOrig < ring.length := unlink_orig_lt hPrevJLt'
+  have hNextOrigLt : nextOrig < ring.length := unlink_orig_lt hNextJLt'
   have hRestPrev : rest[prevJ]'hPrevJLt = ring[prevOrig]'hPrevOrigLt := by
     by_cases hlt : prevJ < rIdx
     · simp only [prevOrig, hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_lt ring (by dsimp only [prevJ] at *; omega) hrIdx hlt hPrevJLt
+      exact Pure.getElem_eraseAt_lt ring (Nat.lt_trans hlt hrIdx') hrIdx hlt hPrevJLt
     · simp only [prevOrig, hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_gt ring (p := prevJ + 1) (by dsimp only [prevJ] at *; omega) hrIdx (by omega) (by simpa using hPrevJLt)
+      have hgt : rIdx < prevJ + 1 := Nat.lt_succ_of_le (Nat.le_of_not_lt hlt)
+      exact Pure.getElem_eraseAt_gt ring (p := prevJ + 1) (by simpa [prevOrig, hlt] using hPrevOrigLt) hrIdx hgt (by simpa using hPrevJLt)
   have hRestNext : rest[nextJ]'hNextJLt = ring[nextOrig]'hNextOrigLt := by
     by_cases hlt : nextJ < rIdx
     · simp only [nextOrig, hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_lt ring (by dsimp only [nextJ] at *; omega) hrIdx hlt hNextJLt
+      exact Pure.getElem_eraseAt_lt ring (Nat.lt_trans hlt hrIdx') hrIdx hlt hNextJLt
     · simp only [nextOrig, hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_gt ring (p := nextJ + 1) (by dsimp only [nextJ] at *; omega) hrIdx (by omega) (by simpa using hNextJLt)
+      have hgt : rIdx < nextJ + 1 := Nat.lt_succ_of_le (Nat.le_of_not_lt hlt)
+      exact Pure.getElem_eraseAt_gt ring (p := nextJ + 1) (by simpa [nextOrig, hlt] using hNextOrigLt) hrIdx hgt (by simpa using hNextJLt)
   obtain ⟨pG, hpG, hpId, _⟩ := rn2 (ring[prevOrig]'hPrevOrigLt) (List.getElem_mem hPrevOrigLt)
   obtain ⟨nG, hnG, hnId, _⟩ := rn2 (ring[nextOrig]'hNextOrigLt) (List.getElem_mem hNextOrigLt)
   have hpNeG : pG ≠ gPos := fun h => by
     subst h
     have hpw := List.pairwise_iff_getElem.mp rn1
-    have hneO : prevOrig ≠ rIdx := by dsimp only [prevOrig, prevJ]; split <;> split <;> omega
-    rcases Nat.lt_or_gt_of_ne hneO with hlt | hgt
+    rcases Nat.lt_or_gt_of_ne (unlink_orig_ne (j := prevJ) (rIdx := rIdx)) with hlt | hgt
     · exact hpw prevOrig rIdx hPrevOrigLt hrIdx hlt (by rw [← hpId, hrEq])
     · exact hpw rIdx prevOrig hrIdx hPrevOrigLt hgt (by rw [hrEq, hpId])
   have hnNeG : nG ≠ gPos := fun h => by
     subst h
     have hpw := List.pairwise_iff_getElem.mp rn1
-    have hneO : nextOrig ≠ rIdx := by dsimp only [nextOrig, nextJ]; split <;> split <;> omega
-    rcases Nat.lt_or_gt_of_ne hneO with hlt | hgt
+    rcases Nat.lt_or_gt_of_ne (unlink_orig_ne (j := nextJ) (rIdx := rIdx)) with hlt | hgt
     · exact hpw nextOrig rIdx hNextOrigLt hrIdx hlt (by rw [← hnId, hrEq])
     · exact hpw rIdx nextOrig hrIdx hNextOrigLt hgt (by rw [hrEq, hnId])
   have hGPrevAddr : g.prevMeta = (st.groups[pG]'hpG).metaAddr := by
@@ -1631,25 +1713,16 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
     rw [h1]; unfold Pure.ringPrev
     simp only [hRAne, Bool.false_eq_true, ↓reduceIte, List.getD_eq_getElem?_getD]
     have hmod : (rIdx + ringAddrs.length - 1) % ringAddrs.length = prevOrig := by
-      dsimp only [prevOrig, prevJ]
-      by_cases hr0 : rIdx = 0
-      · subst hr0; rw [Nat.mod_eq_of_lt (by omega)]; split <;> split <;> omega
-      · rw [show rIdx + ringAddrs.length - 1 = ringAddrs.length + (rIdx - 1) by omega,
-            Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]; split <;> split <;> omega
-    rw [hmod, List.getElem?_eq_getElem (by omega : prevOrig < ringAddrs.length)]
+      rw [hRALen]; exact unlink_prev_mod hLen2' hrIdx'
+    rw [hmod, List.getElem?_eq_getElem (hRALen.symm ▸ hPrevOrigLt)]
     simp [ringAddrs, ← hpId, find_group_eq_of_nodup vrf.hgid_nd hpG]
   have hGNextAddr : g.nextMeta = (st.groups[nG]'hnG).metaAddr := by
     have h2 : g.nextMeta = Pure.ringNext ringAddrs rIdx := hGLinks.2
     rw [h2]; unfold Pure.ringNext
     simp only [hRAne, Bool.false_eq_true, ↓reduceIte, List.getD_eq_getElem?_getD]
     have hmod : (rIdx + 1) % ringAddrs.length = nextOrig := by
-      dsimp only [nextOrig, nextJ]
-      by_cases hrl : rIdx + 1 = ring.length
-      · have h0 : (rIdx + 1) % ringAddrs.length = 0 := by
-          rw [show rIdx + 1 = ringAddrs.length by omega, Nat.mod_self]
-        rw [h0]; simp only [hrl, ↓reduceIte]; split <;> omega
-      · rw [Nat.mod_eq_of_lt (by omega)]; simp only [hrl, ↓reduceIte]; split <;> omega
-    rw [hmod, List.getElem?_eq_getElem (by omega : nextOrig < ringAddrs.length)]
+      rw [hRALen]; exact unlink_next_mod hLen2' hrIdx'
+    rw [hmod, List.getElem?_eq_getElem (hRALen.symm ▸ hNextOrigLt)]
     simp [ringAddrs, ← hnId, find_group_eq_of_nodup vrf.hgid_nd hnG]
   have hPLinks := rn4 prevOrig hPrevOrigLt pG hpG hpId
   have hNLinks := rn4 nextOrig hNextOrigLt nG hnG hnId
@@ -1658,13 +1731,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
     rw [h2]; unfold Pure.ringNext
     simp only [hRAne, Bool.false_eq_true, ↓reduceIte, List.getD_eq_getElem?_getD]
     have hmod : (prevOrig + 1) % ringAddrs.length = rIdx := by
-      dsimp only [prevOrig, prevJ]
-      by_cases hr0 : rIdx = 0
-      · subst hr0; simp only [↓reduceIte, show ¬(ring.length - 2 < 0) by omega]
-        rw [show ring.length - 2 + 1 + 1 = ringAddrs.length by omega, Nat.mod_self]
-      · simp only [hr0, ↓reduceIte, show rIdx - 1 < rIdx by omega]
-        rw [show rIdx - 1 + 1 = rIdx by omega, Nat.mod_eq_of_lt (by omega)]
-    rw [hmod, List.getElem?_eq_getElem (by omega : rIdx < ringAddrs.length)]
+      rw [hRALen]; exact unlink_prevOrig_succ_mod hLen2' hrIdx'
+    rw [hmod, List.getElem?_eq_getElem hrIdxRA]
     have hfindG : st.groups.find? (fun x => x.groupId == ring[rIdx]'hrIdx') = some g := by
       rw [hrEq]; exact find_group_eq_of_nodup vrf.hgid_nd hvac.1
     simp [ringAddrs, hfindG]
@@ -1673,50 +1741,48 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
     rw [h1]; unfold Pure.ringPrev
     simp only [hRAne, Bool.false_eq_true, ↓reduceIte, List.getD_eq_getElem?_getD]
     have hmod : (nextOrig + ringAddrs.length - 1) % ringAddrs.length = rIdx := by
-      dsimp only [nextOrig, nextJ]
-      by_cases hrl : rIdx + 1 = ring.length
-      · simp only [hrl, ↓reduceIte, show 0 < rIdx by omega]
-        rw [Nat.mod_eq_of_lt (by omega)]; omega
-      · simp only [hrl, ↓reduceIte, show ¬(rIdx < rIdx) by omega]
-        rw [show rIdx + 1 + ringAddrs.length - 1 = ringAddrs.length + rIdx by omega,
-            Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hmod, List.getElem?_eq_getElem (by omega : rIdx < ringAddrs.length)]
+      rw [hRALen]; exact unlink_nextOrig_pred_mod hLen2' hrIdx'
+    rw [hmod, List.getElem?_eq_getElem hrIdxRA]
     have hfindG : st.groups.find? (fun x => x.groupId == ring[rIdx]'hrIdx') = some g := by
       rw [hrEq]; exact find_group_eq_of_nodup vrf.hgid_nd hvac.1
     simp [ringAddrs, hfindG]
+  have hGsLen : gs'.length = st.groups.length - 1 := Pure.eraseAt_length hvac.1
   let pPos' := if pG < gPos then pG else pG - 1
   let nPos' := if nG < gPos then nG else nG - 1
-  have hpPos' : pPos' < gs'.length := by rw [Pure.eraseAt_length hvac.1]; dsimp only [pPos']; split <;> omega
-  have hnPos' : nPos' < gs'.length := by rw [Pure.eraseAt_length hvac.1]; dsimp only [nPos']; split <;> omega
+  have hpPos' : pPos' < gs'.length := hGsLen.symm ▸ unlink_erase_pos_lt hpG hvac.1 hpNeG
+  have hnPos' : nPos' < gs'.length := hGsLen.symm ▸ unlink_erase_pos_lt hnG hvac.1 hnNeG
   have hpEq' : gs'[pPos']'hpPos' = st.groups[pG]'hpG := by
     by_cases hlt : pG < gPos
     · simp only [pPos', hlt, ↓reduceIte]
       exact Pure.getElem_eraseAt_lt st.groups hpG hvac.1 hlt (by simpa [pPos', hlt] using hpPos')
     · simp only [pPos', hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_gt st.groups hpG hvac.1 (by omega) (by simpa [pPos', hlt] using hpPos')
+      have hgt : gPos < pG := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) hpNeG.symm
+      exact Pure.getElem_eraseAt_gt st.groups hpG hvac.1 hgt (by simpa [pPos', hlt] using hpPos')
   have hnEq' : gs'[nPos']'hnPos' = st.groups[nG]'hnG := by
     by_cases hlt : nG < gPos
     · simp only [nPos', hlt, ↓reduceIte]
       exact Pure.getElem_eraseAt_lt st.groups hnG hvac.1 hlt (by simpa [nPos', hlt] using hnPos')
     · simp only [nPos', hlt, ↓reduceIte]
-      exact Pure.getElem_eraseAt_gt st.groups hnG hvac.1 (by omega) (by simpa [nPos', hlt] using hnPos')
+      have hgt : gPos < nG := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) hnNeG.symm
+      exact Pure.getElem_eraseAt_gt st.groups hnG hvac.1 hgt (by simpa [nPos', hlt] using hnPos')
   have hDeqAt : ∀ (k : Nat) (hk : k < gs'.length),
       k ≠ pPos' → k ≠ nPos' →
       Pure.dequeueGroupMap g.groupId restAddrs rest (gs'[k]'hk) = gs'[k]'hk := by
     intro k hk hkp hkn
-    have hlen' : gs'.length = st.groups.length - 1 := Pure.eraseAt_length hvac.1
+    have hk' : k < st.groups.length - 1 := hGsLen ▸ hk
     let origG := if k < gPos then k else k + 1
-    have horigG : origG < st.groups.length := by dsimp only [origG]; split <;> omega
+    have horigG : origG < st.groups.length := unlink_orig_lt hk'
     have hgkEq : gs'[k]'hk = st.groups[origG]'horigG := by
       by_cases hklt : k < gPos
       · simp only [origG, hklt, ↓reduceIte]
-        exact Pure.getElem_eraseAt_lt st.groups (by omega) hvac.1 hklt hk
+        exact Pure.getElem_eraseAt_lt st.groups (Nat.lt_trans hklt hvac.1) hvac.1 hklt hk
       · simp only [origG, hklt, ↓reduceIte]
-        exact Pure.getElem_eraseAt_gt st.groups (p := k + 1) (by omega) hvac.1 (by omega) (by simpa using hk)
+        have hgt : gPos < k + 1 := Nat.lt_succ_of_le (Nat.le_of_not_lt hklt)
+        exact Pure.getElem_eraseAt_gt st.groups (p := k + 1) (by simpa [origG, hklt] using horigG) hvac.1 hgt (by simpa using hk)
     rw [hgkEq]
     have hneGid : (st.groups[origG]'horigG).groupId ≠ g.groupId := fun h => by
       have hpw := List.pairwise_iff_getElem.mp vrf.hgid_nd
-      rcases Nat.lt_or_gt_of_ne (by dsimp only [origG]; split <;> omega : origG ≠ gPos) with hlt | hgt
+      rcases Nat.lt_or_gt_of_ne (unlink_orig_ne (j := k) (rIdx := gPos)) with hlt | hgt
       · exact hpw origG gPos (by simp [horigG]) (by simp [hvac.1]) hlt (by simpa [g] using h)
       · exact hpw gPos origG (by simp [hvac.1]) (by simp [horigG]) hgt (by simpa [g] using h.symm)
     unfold Pure.dequeueGroupMap
@@ -1725,6 +1791,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
     | none => rfl
     | some j =>
       have hjLt : j < rest.length := (List.idxOf?_eq_some_iff.mp hIdx).1
+      have hjLt' : j < ring.length - 1 := hRestLen ▸ hjLt
+      have hjRA : j < ringAddrs.length - 1 := hRALen.symm ▸ hjLt'
       have hjEq : rest[j]'hjLt = (st.groups[origG]'horigG).groupId := (List.idxOf?_eq_some_iff.mp hIdx).2.1
       have hjNeP : j ≠ prevJ := fun h => by
         subst h; apply hkp
@@ -1735,7 +1803,7 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
           rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
           · exact hpw origG pG (by simp [horigG]) (by simp [hpG]) hlt (by simp [hid])
           · exact hpw pG origG (by simp [hpG]) (by simp [horigG]) hgt (by simp [hid])
-        dsimp only [origG, pPos'] at heqO hkp ⊢; split at heqO <;> split at hkp <;> omega
+        exact unlink_orig_eq_pos heqO
       have hjNeN : j ≠ nextJ := fun h => by
         subst h; apply hkn
         have hid : (st.groups[origG]'horigG).groupId = (st.groups[nG]'hnG).groupId := by
@@ -1745,20 +1813,21 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
           rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
           · exact hpw origG nG (by simp [horigG]) (by simp [hnG]) hlt (by simp [hid])
           · exact hpw nG origG (by simp [hnG]) (by simp [horigG]) hgt (by simp [hid])
-        dsimp only [origG, nPos'] at heqO hkn ⊢; split at heqO <;> split at hkn <;> omega
+        exact unlink_orig_eq_pos heqO
       let oR := if j < rIdx then j else j + 1
-      have hoRLt : oR < ring.length := by dsimp only [oR]; split <;> omega
+      have hoRLt : oR < ring.length := unlink_orig_lt hjLt'
       have hRingJ : ring[oR]'hoRLt = (st.groups[origG]'horigG).groupId := by
         rw [← hjEq]
         by_cases hjlt : j < rIdx
         · simp only [oR, hjlt, ↓reduceIte]
-          exact (Pure.getElem_eraseAt_lt ring (by omega) hrIdx hjlt hjLt).symm
+          exact (Pure.getElem_eraseAt_lt ring (Nat.lt_trans hjlt hrIdx') hrIdx hjlt hjLt).symm
         · simp only [oR, hjlt, ↓reduceIte]
-          exact (Pure.getElem_eraseAt_gt ring (p := j + 1) (by omega) hrIdx (by omega) (by simpa using hjLt)).symm
+          have hgt : rIdx < j + 1 := Nat.lt_succ_of_le (Nat.le_of_not_lt hjlt)
+          exact (Pure.getElem_eraseAt_gt ring (p := j + 1) (by simpa [oR, hjlt] using hoRLt) hrIdx hgt (by simpa using hjLt)).symm
       have hLinks := rn4 oR hoRLt origG horigG hRingJ.symm
       simp only [hRestAddrsEq]
-      rw [ringPrev_eraseAt_eq ringAddrs rIdx j (by omega) (by omega) (by omega),
-          ringNext_eraseAt_eq ringAddrs rIdx j (by omega) (by omega) (by omega)]
+      rw [ringPrev_eraseAt_eq ringAddrs rIdx j hRALen2 hrIdxRA hjRA,
+          ringNext_eraseAt_eq ringAddrs rIdx j hRALen2 hrIdxRA hjRA]
       simp only [hRALen]
       have hneN' : j ≠ (if rIdx + 1 = ring.length then 0 else rIdx) := hjNeN
       have hneP' : j ≠ (if rIdx = 0 then ring.length - 2 else rIdx - 1) := hjNeP
@@ -1769,7 +1838,7 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
       rw [hoEq, ← h1, ← h2]
   by_cases hSame : pPos' = nPos'
   · -- 2-element ring (`pG = nG`, `prevJ = nextJ = 0`)
-    have hPGeqNG : pG = nG := by dsimp only [pPos', nPos'] at hSame; split at hSame <;> split at hSame <;> omega
+    have hPGeqNG : pG = nG := unlink_pos_eq_inj hpNeG hnNeG hSame
     have hPeqN : prevJ = nextJ := by
       have hid : rest[prevJ]'hPrevJLt = rest[nextJ]'hNextJLt := by
         rw [hRestPrev, hRestNext, ← hpId, ← hnId]
@@ -1791,8 +1860,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
         have heq : rest[prevJ]'hPrevJLt = (st.groups[pG]'hpG).groupId := by rw [hRestPrev, hpId]
         rw [← heq]; exact idxOf?_of_nodup hRestNd hPrevJLt
       simp only [hIdxP, hRestAddrsEq]
-      rw [ringPrev_eraseAt_eq ringAddrs rIdx prevJ (by omega) (by omega) (by omega),
-          ringNext_eraseAt_eq ringAddrs rIdx prevJ (by omega) (by omega) (by omega)]
+      rw [ringPrev_eraseAt_eq ringAddrs rIdx prevJ hRALen2 hrIdxRA hPrevJRA,
+          ringNext_eraseAt_eq ringAddrs rIdx prevJ hRALen2 hrIdxRA hPrevJRA]
       simp only [hRALen]
       have h1 : g.prevMeta = Pure.ringPrev ringAddrs rIdx := hGLinks.1
       have h2 : g.nextMeta = Pure.ringNext ringAddrs rIdx := hGLinks.2
@@ -1809,7 +1878,7 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
       rw [List.getElem_map]
       by_cases hkp : k = pPos'
       · subst k; rw [List.getElem_set_self, hpEq', hDeqP]
-      · rw [List.getElem_set_ne (Ne.symm hkp), hDeqAt k (by simpa using hk1) hkp (by omega)]
+      · rw [List.getElem_set_ne (Ne.symm hkp), hDeqAt k (by simpa using hk1) hkp (hSame ▸ hkp)]
     have hSetSep : sepList MetaSlot (gs'.set pPos' { (st.groups[pG]'hpG) with prevMeta := g.prevMeta, nextMeta := g.nextMeta }) =
         (MetaSlot { (st.groups[pG]'hpG) with prevMeta := g.prevMeta, nextMeta := g.nextMeta } ∗
          sepList MetaSlot (gs'.take pPos' ++ gs'.drop (pPos' + 1))) := by
@@ -1832,7 +1901,7 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
         rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
         · exact hpw pG nG (by simp [hpG]) (by simp [hnG]) hlt (by simp [hid])
         · exact hpw nG pG (by simp [hnG]) (by simp [hpG]) hgt (by simp [hid])
-      dsimp only [pPos', nPos'] at hSame ⊢; split at hSame <;> split at hSame <;> omega)
+      dsimp only [pPos', nPos']; rw [heqG])
     have hDeqP : Pure.dequeueGroupMap g.groupId restAddrs rest (st.groups[pG]'hpG) =
         { (st.groups[pG]'hpG) with nextMeta := g.nextMeta } := by
       have hneId : (st.groups[pG]'hpG).groupId ≠ g.groupId := fun h => hpNeG (by
@@ -1846,8 +1915,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
         have heq : rest[prevJ]'hPrevJLt = (st.groups[pG]'hpG).groupId := by rw [hRestPrev, hpId]
         rw [← heq]; exact idxOf?_of_nodup hRestNd hPrevJLt
       simp only [hIdxP, hRestAddrsEq]
-      rw [ringPrev_eraseAt_eq ringAddrs rIdx prevJ (by omega) (by omega) (by omega),
-          ringNext_eraseAt_eq ringAddrs rIdx prevJ (by omega) (by omega) (by omega)]
+      rw [ringPrev_eraseAt_eq ringAddrs rIdx prevJ hRALen2 hrIdxRA hPrevJRA,
+          ringNext_eraseAt_eq ringAddrs rIdx prevJ hRALen2 hrIdxRA hPrevJRA]
       simp only [hRALen]
       have hneN' : (if rIdx = 0 then ring.length - 2 else rIdx - 1) ≠ (if rIdx + 1 = ring.length then 0 else rIdx) := hPneN
       dsimp only [prevJ]
@@ -1871,8 +1940,8 @@ public theorem sepList_metaSlot_unlink_multi {st : Pure.MallocngState} {gPos idx
         have heq : rest[nextJ]'hNextJLt = (st.groups[nG]'hnG).groupId := by rw [hRestNext, hnId]
         rw [← heq]; exact idxOf?_of_nodup hRestNd hNextJLt
       simp only [hIdxN, hRestAddrsEq]
-      rw [ringPrev_eraseAt_eq ringAddrs rIdx nextJ (by omega) (by omega) (by omega),
-          ringNext_eraseAt_eq ringAddrs rIdx nextJ (by omega) (by omega) (by omega)]
+      rw [ringPrev_eraseAt_eq ringAddrs rIdx nextJ hRALen2 hrIdxRA hNextJRA,
+          ringNext_eraseAt_eq ringAddrs rIdx nextJ hRALen2 hrIdxRA hNextJRA]
       simp only [hRALen]
       have hneP' : (if rIdx + 1 = ring.length then 0 else rIdx) ≠ (if rIdx = 0 then ring.length - 2 else rIdx - 1) := Ne.symm hPneN
       dsimp only [nextJ]

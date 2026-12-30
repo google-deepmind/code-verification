@@ -26,4 +26,18 @@ theorem DY.Signature.sign.attackerKnowledge_pred
     DY.Signature.sign.attackerKnowledge.pred p out =
       (∃ sk nonce msg, out = DY.Signature.sign sk nonce msg ∧ p sk ∧ p nonce ∧ p msg) := by rfl
 
+theorem DY.Signature.Vk.SubF.length_eq_1 :
+    ∀ [DY.BytesFunctor] (x : DY.Signature.Vk.SubF DY.Bytes)
+      (x_1 :
+      (y : DY.Bytes) → autoParam (sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x) DY.Bytes.PartialFunction._auto_1 → Nat),
+      x.length @x_1 = 32 :=
+  @_root_.DY.Signature.Vk.SubF.length.eq_1
+
+theorem DY.Signature.Sign.SubF.length_eq_1 :
+    ∀ [DY.BytesFunctor] (x : DY.Signature.Sign.SubF DY.Bytes)
+      (x_1 :
+      (y : DY.Bytes) → autoParam (sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x) DY.Bytes.PartialFunction._auto_1 → Nat),
+      x.length @x_1 = 64 :=
+  @_root_.DY.Signature.Sign.SubF.length.eq_1
+
 end

@@ -38,24 +38,22 @@ private theorem Cursor.readU8_app {c c' : Cursor} {rest : List (BitVec 8)} {b : 
     (c.app rest).readU8 = some (b, c'.app rest) := by
   unfold Cursor.readU8 at h ⊢
   unfold Cursor.app
-  split at h
-  · rename_i hpos
-    simp only [hpos, ↓reduceIte]
+  by_cases hpos : c.pos + 1 ≤ maxInstrLen
+  · rw [ite_eq_left hpos] at h ⊢
     cases hrem : c.rem with
     | nil => rw [hrem] at h; cases h
     | cons b0 tl =>
       rw [hrem] at h; simp only [List.cons_append]
       injection h with hp; injection hp with hb hc; subst hb; subst hc; rfl
-  · cases h
+  · rw [ite_eq_right hpos] at h; cases h
 
 private theorem Cursor.readU16_app {c c' : Cursor} {rest : List (BitVec 8)} {w : BitVec 16}
     (h : c.readU16 = some (w, c')) :
     (c.app rest).readU16 = some (w, c'.app rest) := by
   unfold Cursor.readU16 at h ⊢
   unfold Cursor.app
-  split at h
-  · rename_i hpos
-    simp only [hpos, ↓reduceIte]
+  by_cases hpos : c.pos + 2 ≤ maxInstrLen
+  · rw [ite_eq_left hpos] at h ⊢
     cases hrem : c.rem with
     | nil => rw [hrem] at h; cases h
     | cons b0 r1 =>
@@ -64,31 +62,29 @@ private theorem Cursor.readU16_app {c c' : Cursor} {rest : List (BitVec 8)} {w :
       | cons b1 tl =>
         rw [hrem] at h; simp only [List.cons_append]
         injection h with hp; injection hp with hw hc; subst hw; subst hc; rfl
-  · cases h
+  · rw [ite_eq_right hpos] at h; cases h
 
 private theorem Cursor.readU32_app {c c' : Cursor} {rest : List (BitVec 8)} {d : BitVec 32}
     (h : c.readU32 = some (d, c')) :
     (c.app rest).readU32 = some (d, c'.app rest) := by
   unfold Cursor.readU32 at h ⊢
   unfold Cursor.app
-  split at h
-  · rename_i hpos
-    simp only [hpos, ↓reduceIte]
+  by_cases hpos : c.pos + 4 ≤ maxInstrLen
+  · rw [ite_eq_left hpos] at h ⊢
     match hrem : c.rem with
     | b0 :: b1 :: b2 :: b3 :: tl =>
       rw [hrem] at h; simp only [List.cons_append]
       injection h with hp; injection hp with hd hc; subst hd; subst hc; rfl
     | [] | [_] | [_, _] | [_, _, _] => rw [hrem] at h; cases h
-  · cases h
+  · rw [ite_eq_right hpos] at h; cases h
 
 private theorem Cursor.readU64_app {c c' : Cursor} {rest : List (BitVec 8)} {q : BitVec 64}
     (h : c.readU64 = some (q, c')) :
     (c.app rest).readU64 = some (q, c'.app rest) := by
   unfold Cursor.readU64 at h ⊢
   unfold Cursor.app
-  split at h
-  · rename_i hpos
-    simp only [hpos, ↓reduceIte]
+  by_cases hpos : c.pos + 8 ≤ maxInstrLen
+  · rw [ite_eq_left hpos] at h ⊢
     match hrem : c.rem with
     | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: tl =>
       rw [hrem] at h; simp only [List.cons_append]
@@ -96,7 +92,7 @@ private theorem Cursor.readU64_app {c c' : Cursor} {rest : List (BitVec 8)} {q :
     | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _]
     | [_, _, _, _, _] | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] =>
       rw [hrem] at h; cases h
-  · cases h
+  · rw [ite_eq_right hpos] at h; cases h
 
 private theorem Cursor.readS8As64_app {c c' : Cursor} {rest : List (BitVec 8)} {v : BitVec 64}
     (h : c.readS8As64 = some (v, c')) :
@@ -147,20 +143,31 @@ private theorem Cursor.readGpImm_app {sz : OpSize} {c c' : Cursor} {rest : List 
       injection h with hp; injection hp with hv hc; subst hv; subst hc; rfl
   | D32 | Q64 => exact Cursor.readS32As64_app h
 
+private theorem ite_eq_rel {α β : Type} {P : Prop} [Decidable P] {t e : α} {t' e' : β}
+    {v : α} {v' : β}
+    (h : (if P then t else e) = v)
+    (ht : P → t = v → t' = v')
+    (he : ¬ P → e = v → e' = v') :
+    (if P then t' else e') = v' := by
+  by_cases hp : P
+  · rw [ite_eq_left hp] at h ⊢; exact ht hp h
+  · rw [ite_eq_right hp] at h ⊢; exact he hp h
+
 private theorem parsePrefixesAux_app (fuel : Nat) (pfx : Prefixes) (c : Cursor)
     (rest : List (BitVec 8)) (pfx' : Prefixes) (c' : Cursor)
     (h : parsePrefixesAux fuel pfx c = (pfx', c')) (hne : c'.rem ≠ []) :
     parsePrefixesAux fuel pfx (c.app rest) = (pfx', c'.app rest) := by
   induction fuel generalizing pfx c with
   | zero =>
-    simp only [parsePrefixesAux] at h ⊢
+    unfold parsePrefixesAux at h ⊢
     injection h with hp hc; subst hp; subst hc; rfl
   | succ fuel ih =>
     unfold parsePrefixesAux at h ⊢
     by_cases hpos : c.pos ≥ maxInstrLen
-    · simp only [hpos, ↓reduceIte] at h ⊢
+    · rw [ite_eq_left hpos] at h ⊢
       injection h with hp hc; subst hp; subst hc; rfl
-    · simp only [hpos, ↓reduceIte] at h ⊢
+    · rw [ite_eq_right hpos] at h ⊢
+      dsimp only [Cursor.app]
       cases hrem : c.rem with
       | nil =>
         rw [hrem] at h
@@ -170,29 +177,11 @@ private theorem parsePrefixesAux_app (fuel : Nat) (pfx : Prefixes) (c : Cursor)
       | cons b tl =>
         rw [hrem] at h
         simp only [List.cons_append]
-        have hcStep : ({ rem := tl ++ rest, pos := (c.app rest).pos + 1 } : Cursor) =
+        have hcStep : ({ rem := tl ++ rest, pos := c.pos + 1 } : Cursor) =
             Cursor.app { rem := tl, pos := c.pos + 1 } rest := rfl
         dsimp only at h ⊢
-        split at h
-        · rename_i hc1; simp only [hc1, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-        · rename_i hc1; simp only [hc1]; split at h
-          · rename_i hc2; simp only [hc2, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-          · rename_i hc2; simp only [hc2]; split at h
-            · rename_i hc3; simp only [hc3, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-            · rename_i hc3; simp only [hc3]; split at h
-              · rename_i hc4; simp only [hc4, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-              · rename_i hc4; simp only [hc4]; split at h
-                · rename_i hc5; simp only [hc5, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-                · rename_i hc5; simp only [hc5]; split at h
-                  · rename_i hc6; simp only [hc6, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-                  · rename_i hc6; simp only [hc6]; split at h
-                    · rename_i hc7; simp only [hc7, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-                    · rename_i hc7; simp only [hc7]; split at h
-                      · rename_i hc8; simp only [hc8, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-                      · rename_i hc8; simp only [hc8]; split at h
-                        · rename_i hc9; simp only [hc9, ↓reduceIte]; rw [hcStep]; exact ih _ _ h
-                        · rename_i hc9; simp only [hc9]
-                          injection h with hp hc; subst hp; subst hc; rfl
+        repeat ((with_reducible apply ite_eq_rel h); (focus (clear h; intro _ h; rw [hcStep]; exact ih _ _ h)); clear h; intro _ h)
+        injection h with hp hc; subst hp; subst hc; rw [hrem]; rfl
 
 private theorem decodeModRM_app {pfx : Prefixes} {c c' : Cursor} {rest : List (BitVec 8)}
     {m : DecodedModRM} (h : decodeModRM pfx c = some (m, c')) :
@@ -204,74 +193,71 @@ private theorem decodeModRM_app {pfx : Prefixes} {c c' : Cursor} {rest : List (B
   | some p1 =>
     rcases p1 with ⟨modrm, c1⟩
     rw [h1] at h; rw [Cursor.readU8_app h1]; dsimp only at h ⊢
-    split at h
-    · rename_i hm3; simp only [hm3, ↓reduceIte]
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readU8 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨sib, c2⟩
+        rw [h2] at h; rw [Cursor.readU8_app h2]; dsimp only at h ⊢
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h
+          cases h3 : c2.readS32As64 with
+          | none => rw [h3] at h; cases h
+          | some p3 =>
+            rcases p3 with ⟨disp, c3⟩
+            rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
+            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h
+          cases h3 : c2.readS8As64 with
+          | none => rw [h3] at h; cases h
+          | some p3 =>
+            rcases p3 with ⟨disp, c3⟩
+            rw [h3] at h; rw [Cursor.readS8As64_app h3]; dsimp only at h ⊢
+            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        cases h3 : c2.readS32As64 with
+        | none => rw [h3] at h; cases h
+        | some p3 =>
+          rcases p3 with ⟨disp, c3⟩
+          rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
+          injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readS32As64 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨disp, c2⟩
+        rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
+        injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readS8As64 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨disp, c2⟩
+        rw [h2] at h; rw [Cursor.readS8As64_app h2]; dsimp only at h ⊢
+        injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    cases h2 : c1.readS32As64 with
+    | none => rw [h2] at h; cases h
+    | some p2 =>
+      rcases p2 with ⟨disp, c2⟩
+      rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
       injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-    · rename_i hm3; simp only [hm3]
-      split at h
-      · rename_i hrm4; simp only [hrm4, ↓reduceIte]
-        cases h2 : c1.readU8 with
-        | none => rw [h2] at h; cases h
-        | some p2 =>
-          rcases p2 with ⟨sib, c2⟩
-          rw [h2] at h; rw [Cursor.readU8_app h2]; dsimp only at h ⊢
-          split at h
-          · rename_i h05; simp only [h05, ↓reduceIte]
-            cases h3 : c2.readS32As64 with
-            | none => rw [h3] at h; cases h
-            | some p3 =>
-              rcases p3 with ⟨disp, c3⟩
-              rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
-              injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-          · rename_i h05; simp only [h05]
-            split at h
-            · rename_i hm0; simp only [hm0, ↓reduceIte]
-              injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-            · rename_i hm0; simp only [hm0]
-              split at h
-              · rename_i hm1; simp only [hm1, ↓reduceIte]
-                cases h3 : c2.readS8As64 with
-                | none => rw [h3] at h; cases h
-                | some p3 =>
-                  rcases p3 with ⟨disp, c3⟩
-                  rw [h3] at h; rw [Cursor.readS8As64_app h3]; dsimp only at h ⊢
-                  injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-              · rename_i hm1; simp only [hm1]
-                cases h3 : c2.readS32As64 with
-                | none => rw [h3] at h; cases h
-                | some p3 =>
-                  rcases p3 with ⟨disp, c3⟩
-                  rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
-                  injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-      · rename_i hrm4; simp only [hrm4]
-        split at h
-        · rename_i hrip; simp only [hrip, ↓reduceIte]
-          cases h2 : c1.readS32As64 with
-          | none => rw [h2] at h; cases h
-          | some p2 =>
-            rcases p2 with ⟨disp, c2⟩
-            rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
-            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-        · rename_i hrip; simp only [hrip]
-          split at h
-          · rename_i hm0; simp only [hm0, ↓reduceIte]
-            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-          · rename_i hm0; simp only [hm0]
-            split at h
-            · rename_i hm1; simp only [hm1, ↓reduceIte]
-              cases h2 : c1.readS8As64 with
-              | none => rw [h2] at h; cases h
-              | some p2 =>
-                rcases p2 with ⟨disp, c2⟩
-                rw [h2] at h; rw [Cursor.readS8As64_app h2]; dsimp only at h ⊢
-                injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-            · rename_i hm1; simp only [hm1]
-              cases h2 : c1.readS32As64 with
-              | none => rw [h2] at h; cases h
-              | some p2 =>
-                rcases p2 with ⟨disp, c2⟩
-                rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
-                injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
 
 private theorem decodeXmmRegRm_app {pfx : Prefixes} {c : Cursor} {rest : List (BitVec 8)}
     {mk : XmmReg → XmmRm → Instr} {res : Instr × Nat}
@@ -290,16 +276,17 @@ private theorem decodePacked66_app {pfx : Prefixes} {c : Cursor} {rest : List (B
     (h : decodePacked66 pfx c op = some res) :
     decodePacked66 pfx (c.app rest) op = some res := by
   unfold decodePacked66 at h ⊢
-  split at h
-  · rename_i hc; simp only [hc, ↓reduceIte]; exact decodeXmmRegRm_app h
-  · cases h
+  with_reducible apply ite_eq_rel h
+  · intro _ h'; exact decodeXmmRegRm_app h'
+  · intro _ h'; cases h'
 
 private theorem decodeScalarFpBin_app {pfx : Prefixes} {c : Cursor} {rest : List (BitVec 8)}
     {op : SseFpBinOp} {res : Instr × Nat}
     (h : decodeScalarFpBin pfx c op = some res) :
     decodeScalarFpBin pfx (c.app rest) op = some res := by
   unfold decodeScalarFpBin at h ⊢
-  split at h <;> first | exact decodeXmmRegRm_app h | cases h
+  generalize pfx.ssePfx = sp at h ⊢
+  cases sp <;> first | exact decodeXmmRegRm_app h | cases h
 
 private theorem decodeXmmRegRmExt_app {pfx : Prefixes} {c : Cursor} {rest : List (BitVec 8)}
     {mk : XmmReg → XmmRm → Instr} {res : Instr × Nat}
@@ -335,31 +322,32 @@ private theorem decodePackedExt66_app {pfx : Prefixes} {c : Cursor} {rest : List
     (h : decodePackedExt66 pfx c op = some res) :
     decodePackedExt66 pfx (c.app rest) op = some res := by
   unfold decodePackedExt66 at h ⊢
-  split at h
-  · rename_i hc; simp only [hc, ↓reduceIte]; exact decodeXmmRegRmExt_app h
-  · cases h
+  with_reducible apply ite_eq_rel h
+  · intro _ h'; exact decodeXmmRegRmExt_app h'
+  · intro _ h'; cases h'
 
 private theorem decodePackedFp0F_app {pfx : Prefixes} {c : Cursor} {rest : List (BitVec 8)}
     {op : SsePackedFpOp} {res : Instr × Nat}
     (h : decodePackedFp0F pfx c op = some res) :
     decodePackedFp0F pfx (c.app rest) op = some res := by
   unfold decodePackedFp0F at h ⊢
-  split at h <;> first | exact decodeXmmRegRmExt_app h | cases h
+  generalize pfx.ssePfx = sp at h ⊢
+  cases sp <;> first | exact decodeXmmRegRmExt_app h | cases h
 
 private theorem decodeVexUnary_app {vpfx : Prefixes} {vex : VexPrefix} {c : Cursor}
     {rest : List (BitVec 8)} {mk : XmmReg → XmmRm → Instr} {res : Instr × Nat}
     (h : decodeVexUnary vpfx vex c mk = some res) :
     decodeVexUnary vpfx vex (c.app rest) mk = some res := by
   unfold decodeVexUnary at h ⊢
-  split at h
-  · cases h
-  · rename_i hc; simp only [hc]
-    simp only [bind, Option.bind, pure] at h ⊢
-    cases hm : decodeModRM vpfx c with
-    | none => rw [hm] at h; cases h
-    | some p =>
-      rcases p with ⟨m, c1⟩
-      rw [hm] at h; rw [decodeModRM_app hm]; exact h
+  with_reducible apply ite_eq_rel h
+  · intro _ h'; cases h'
+  clear h; intro _ h
+  simp only [bind, Option.bind, pure] at h ⊢
+  cases hm : decodeModRM vpfx c with
+  | none => rw [hm] at h; cases h
+  | some p =>
+    rcases p with ⟨m, c1⟩
+    rw [hm] at h; rw [decodeModRM_app hm]; exact h
 
 private theorem decodeVexRvm_app {vpfx : Prefixes} {vex : VexPrefix} {c : Cursor}
     {rest : List (BitVec 8)} {mk : XmmReg → XmmReg → XmmRm → Instr} {res : Instr × Nat}
@@ -395,34 +383,44 @@ private theorem decodeVexRmi_app {vpfx : Prefixes} {vex : VexPrefix} {c : Cursor
     (h : decodeVexRmi vpfx vex c mk = some res) :
     decodeVexRmi vpfx vex (c.app rest) mk = some res := by
   unfold decodeVexRmi at h ⊢
-  split at h
-  · cases h
-  · rename_i hc; simp only [hc]
-    simp only [bind, Option.bind, pure] at h ⊢
-    cases hm : decodeModRM vpfx c with
-    | none => rw [hm] at h; cases h
-    | some p =>
-      rcases p with ⟨m, c1⟩
-      rw [hm] at h; rw [decodeModRM_app hm]; dsimp only at h ⊢
-      cases hu : c1.readU8 with
-      | none => rw [hu] at h; cases h
-      | some p2 =>
-        rcases p2 with ⟨imm, c2⟩
-        rw [hu] at h; rw [Cursor.readU8_app hu]; exact h
+  with_reducible apply ite_eq_rel h
+  · intro _ h'; cases h'
+  clear h; intro _ h
+  simp only [bind, Option.bind, pure] at h ⊢
+  cases hm : decodeModRM vpfx c with
+  | none => rw [hm] at h; cases h
+  | some p =>
+    rcases p with ⟨m, c1⟩
+    rw [hm] at h; rw [decodeModRM_app hm]; dsimp only at h ⊢
+    cases hu : c1.readU8 with
+    | none => rw [hu] at h; cases h
+    | some p2 =>
+      rcases p2 with ⟨imm, c2⟩
+      rw [hu] at h; rw [Cursor.readU8_app hu]; exact h
 
 private theorem decodeVexFpArith0F_app {vpfx : Prefixes} {vex : VexPrefix} {op : SsePackedFpOp}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexFpArith0F vpfx vex op c = some res) :
     decodeVexFpArith0F vpfx vex op (c.app rest) = some res := by
-  unfold decodeVexFpArith0F at h ⊢
-  split at h <;> exact decodeVexRvm_app h
+  unfold decodeVexFpArith0F decodeVexFpArith0F.match_1 at h ⊢
+  dsimp only at h ⊢
+  generalize vex.pp.toNat = pp at h ⊢
+  by_cases h0 : pp = 0
+  · rw [dite_eq_left h0] at h ⊢; cases h0; exact decodeVexRvm_app h
+  · rw [dite_eq_right h0] at h ⊢
+    by_cases h1 : pp = 1
+    · rw [dite_eq_left h1] at h ⊢; cases h1; exact decodeVexRvm_app h
+    · rw [dite_eq_right h1] at h ⊢
+      by_cases h2 : pp = 2
+      · rw [dite_eq_left h2] at h ⊢; cases h2; exact decodeVexRvm_app h
+      · rw [dite_eq_right h2] at h ⊢; exact decodeVexRvm_app h
 
 private theorem bind_cursor_step {α β : Type} {f : Cursor → Option (α × Cursor)}
     {g : α × Cursor → Option β} {c : Cursor} {rest : List (BitVec 8)} {y : β}
     (hf : ∀ {c a c'}, f c = some (a, c') → f (c.app rest) = some (a, c'.app rest))
-    (h : (f c >>= g) = some y)
     (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
-    (f (c.app rest) >>= g) = some y := by
+    (f c >>= g) = some y → (f (c.app rest) >>= g) = some y := by
+  intro h
   simp only [bind, Option.bind] at h ⊢
   cases hfc : f c with
   | none => rw [hfc] at h; cases h
@@ -432,121 +430,335 @@ private theorem bind_cursor_step {α β : Type} {f : Cursor → Option (α × Cu
     rw [hf hfc]
     exact hg a c' h
 
-private theorem opt_bind_some {α β : Type} (a : α) (f : α → Option β) :
-    (some a >>= f) = f a := rfl
-
 private theorem bind_const_step {α β : Type} {o : Option α} {g g' : α → Option β} {y : β}
-    (h : (o >>= g) = some y) (hg : ∀ a, g a = some y → g' a = some y) :
-    (o >>= g') = some y := by
+    (hg : ∀ a, g a = some y → g' a = some y) :
+    (o >>= g) = some y → (o >>= g') = some y := by
+  intro h
   cases o with
   | none => cases h
   | some a => exact hg a h
 
-private theorem bind_none_elim {α β : Type} {g : α → Option β} {y : β}
-    (h : ((none : Option α) >>= g) = some y) : False := nomatch h
+private theorem bind_none_elim {α β : Type} {g : α → Option β} {y : β} {P : Prop} :
+    ((none : Option α) >>= g) = some y → P := fun h => nomatch h
 
-private theorem ite_app {α : Type} {P : Prop} [Decidable P] {t e t' e' : Option α} {y : α}
-    (h : (if P then t else e) = some y)
-    (ht : P → t = some y → t' = some y)
-    (he : ¬ P → e = some y → e' = some y) :
-    (if P then t' else e') = some y := by
-  by_cases hp : P
-  · simp only [hp, ↓reduceIte] at h ⊢; exact ht hp h
-  · simp only [hp, ↓reduceIte] at h ⊢; exact he hp h
+private theorem option_none_elim {α : Type} {y : α} {P : Prop} :
+    (none : Option α) = some y → P := fun h => nomatch h
 
-local macro "close_decode_step" h:ident : tactic =>
+private theorem ite_app {α : Type} {P : Prop} {inst : Decidable P} {t e t' e' : Option α} {y : α}
+    (ht : t = some y → t' = some y)
+    (he : e = some y → e' = some y) :
+    @ite (Option α) P inst t e = some y → @ite (Option α) P inst t' e' = some y := by
+  intro h; by_cases hp : P
+  · rw [ite_eq_left hp] at h ⊢; exact ht h
+  · rw [ite_eq_right hp] at h ⊢; exact he h
+
+private theorem dite_eq_ndrec_app {α β : Type} {x c : α} {inst : Decidable (x = c)}
+    {t t' e e' : Option β} {y : β}
+    (ht : t = some y → t' = some y)
+    (he : e = some y → e' = some y) :
+    @dite (Option β) (x = c) inst (Eq.ndrec_symm (motive := fun _ => Option β) t) (fun _ => e) = some y →
+    @dite (Option β) (x = c) inst (Eq.ndrec_symm (motive := fun _ => Option β) t') (fun _ => e') = some y := by
+  intro h; by_cases hxc : x = c
+  · rw [dite_eq_left hxc] at h ⊢; cases hxc; exact ht h
+  · rw [dite_eq_right hxc] at h ⊢; exact he h
+
+private theorem dite_eq_ndrec_elim_eq {α β γ : Type} {x c : α} {inst : Decidable (x = c)}
+    {t e : Option β} {y : β} {z w : γ}
+    (ht : x = c → t = some y → z = w)
+    (he : e = some y → z = w) :
+    @dite (Option β) (x = c) inst (Eq.ndrec_symm (motive := fun _ => Option β) t) (fun _ => e) = some y →
+    z = w := by
+  intro h; by_cases hxc : x = c
+  · rw [dite_eq_left hxc] at h; cases hxc; exact ht rfl h
+  · rw [dite_eq_right hxc] at h; exact he h
+
+private theorem option_casesOn_app {α β : Type} {o : Option α}
+    {n n' : Option β} {s s' : α → Option β} {y : β}
+    (hn : Unit → n = some y → n' = some y)
+    (hs : ∀ a, s a = some y → s' a = some y) :
+    Option.rec (motive := fun _ => Option β) n s o = some y →
+    Option.rec (motive := fun _ => Option β) n' s' o = some y := by
+  intro h; cases o with
+  | none => exact hn () h
+  | some a => exact hs a h
+
+private theorem option_casesOn_cursor_app {α β : Type} {f : Cursor → Option (α × Cursor)}
+    {c : Cursor} {rest : List (BitVec 8)}
+    {n n' : Option β} {s s' : α × Cursor → Option β} {y : β}
+    (hf : ∀ {c a c'}, f c = some (a, c') → f (c.app rest) = some (a, c'.app rest))
+    (hn : n = some y → False)
+    (hs : ∀ a c', s (a, c') = some y → s' (a, c'.app rest) = some y) :
+    Option.rec (motive := fun _ => Option β) n s (f c) = some y →
+    Option.rec (motive := fun _ => Option β) n' s' (f (c.app rest)) = some y := by
+  intro h; cases hfc : f c with
+  | none => rw [hfc] at h; exact False.elim (hn h)
+  | some p =>
+    rcases p with ⟨a, c'⟩
+    rw [hfc] at h; rw [hf hfc]; exact hs a c' h
+
+private theorem ssePfx_casesOn_app {β : Type} {sp : SsePfx}
+    {a0 a1 a2 a3 a0' a1' a2' a3' : Option β} {y : β}
+    (h0 : a0 = some y → a0' = some y)
+    (h1 : a1 = some y → a1' = some y)
+    (h2 : a2 = some y → a2' = some y)
+    (h3 : a3 = some y → a3' = some y) :
+    SsePfx.casesOn (motive := fun _ => Option β) sp a0 a1 a2 a3 = some y →
+    SsePfx.casesOn (motive := fun _ => Option β) sp a0' a1' a2' a3' = some y := by
+  intro h; cases sp
+  · exact h0 h
+  · exact h1 h
+  · exact h2 h
+  · exact h3 h
+
+private theorem ssePfx_sparse_app {β : Type} {mask : Nat} {sp : SsePfx}
+    {a0 a0' : (Nat.hasNotBit mask SsePfx.none.ctorIdx → Option β) → Option β}
+    {a1 a1' : (Nat.hasNotBit mask SsePfx.p66.ctorIdx → Option β) → Option β}
+    {a2 a2' : (Nat.hasNotBit mask SsePfx.pF3.ctorIdx → Option β) → Option β}
+    {a3 a3' : (Nat.hasNotBit mask SsePfx.pF2.ctorIdx → Option β) → Option β}
+    {e e' : Option β} {y : β}
+    (h0 : a0 (fun _ => e) = some y → a0' (fun _ => e') = some y)
+    (h1 : a1 (fun _ => e) = some y → a1' (fun _ => e') = some y)
+    (h2 : a2 (fun _ => e) = some y → a2' (fun _ => e') = some y)
+    (h3 : a3 (fun _ => e) = some y → a3' (fun _ => e') = some y) :
+    SsePfx.rec (motive := fun t => (Nat.hasNotBit mask t.ctorIdx → Option β) → Option β)
+      a0 a1 a2 a3 sp (fun _ => e) = some y →
+    SsePfx.rec (motive := fun t => (Nat.hasNotBit mask t.ctorIdx → Option β) → Option β)
+      a0' a1' a2' a3' sp (fun _ => e') = some y := by
+  intro h; cases sp
+  · exact h0 h
+  · exact h1 h
+  · exact h2 h
+  · exact h3 h
+
+private theorem option_sparse_app {α β : Type} {mask : Nat} {o : Option α}
+    {n n' : (Nat.hasNotBit mask (@Option.none α).ctorIdx → Option β) → Option β}
+    {s s' : ∀ a, (Nat.hasNotBit mask (Option.some a).ctorIdx → Option β) → Option β}
+    {e e' : Option β} {y : β}
+    (hn : Unit → n (fun _ => e) = some y → n' (fun _ => e') = some y)
+    (hs : ∀ a, s a (fun _ => e) = some y → s' a (fun _ => e') = some y) :
+    Option.rec (motive := fun t => (Nat.hasNotBit mask t.ctorIdx → Option β) → Option β)
+      n s o (fun _ => e) = some y →
+    Option.rec (motive := fun t => (Nat.hasNotBit mask t.ctorIdx → Option β) → Option β)
+      n' s' o (fun _ => e') = some y := by
+  intro h; cases o with
+  | none => exact hn () h
+  | some a => exact hs a h
+
+private theorem bind_some_app {α β : Type} {a a' : α} {g g' : α → Option β} {y : β}
+    (hg : g a = some y → g' a' = some y) :
+    (some a >>= g) = some y → (some a' >>= g') = some y := hg
+
+private theorem bind_modrm_step {pfx : Prefixes} {g : DecodedModRM × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (decodeModRM pfx c >>= g) = some y → (decodeModRM pfx (c.app rest) >>= g) = some y :=
+  bind_cursor_step decodeModRM_app hg
+
+private theorem bind_readU8_step {g : BitVec 8 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readU8 >>= g) = some y → ((c.app rest).readU8 >>= g) = some y :=
+  bind_cursor_step Cursor.readU8_app hg
+
+private theorem bind_readGpImm_step {sz : OpSize} {g : BitVec 64 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readGpImm sz >>= g) = some y → ((c.app rest).readGpImm sz >>= g) = some y :=
+  bind_cursor_step Cursor.readGpImm_app hg
+
+private theorem bind_readS32_step {g : BitVec 64 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readS32As64 >>= g) = some y → ((c.app rest).readS32As64 >>= g) = some y :=
+  bind_cursor_step Cursor.readS32As64_app hg
+
+private theorem bind_readS8_step {g : BitVec 64 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readS8As64 >>= g) = some y → ((c.app rest).readS8As64 >>= g) = some y :=
+  bind_cursor_step Cursor.readS8As64_app hg
+
+private theorem bind_readU16_step {g : BitVec 16 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readU16 >>= g) = some y → ((c.app rest).readU16 >>= g) = some y :=
+  bind_cursor_step Cursor.readU16_app hg
+
+private theorem bind_readU32_step {g : BitVec 32 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readU32 >>= g) = some y → ((c.app rest).readU32 >>= g) = some y :=
+  bind_cursor_step Cursor.readU32_app hg
+
+private theorem bind_readU64_step {g : BitVec 64 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readU64 >>= g) = some y → ((c.app rest).readU64 >>= g) = some y :=
+  bind_cursor_step Cursor.readU64_app hg
+
+private theorem bind_readS16_step {g : BitVec 64 × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (c.readS16As64 >>= g) = some y → ((c.app rest).readS16As64 >>= g) = some y :=
+  bind_cursor_step Cursor.readS16As64_app hg
+
+private theorem opt_readU32_step {c : Cursor} {rest : List (BitVec 8)}
+    {n n' : Option (Instr × Nat)} {s s' : BitVec 32 × Cursor → Option (Instr × Nat)} {y : Instr × Nat}
+    (hn : n = some y → False)
+    (hs : ∀ a c', s (a, c') = some y → s' (a, c'.app rest) = some y) :
+    Option.rec (motive := fun _ => Option (Instr × Nat)) n s c.readU32 = some y →
+    Option.rec (motive := fun _ => Option (Instr × Nat)) n' s' (c.app rest).readU32 = some y :=
+  option_casesOn_cursor_app Cursor.readU32_app hn hs
+
+private theorem opt_readU64_step {c : Cursor} {rest : List (BitVec 8)}
+    {n n' : Option (Instr × Nat)} {s s' : BitVec 64 × Cursor → Option (Instr × Nat)} {y : Instr × Nat}
+    (hn : n = some y → False)
+    (hs : ∀ a c', s (a, c') = some y → s' (a, c'.app rest) = some y) :
+    Option.rec (motive := fun _ => Option (Instr × Nat)) n s c.readU64 = some y →
+    Option.rec (motive := fun _ => Option (Instr × Nat)) n' s' (c.app rest).readU64 = some y :=
+  option_casesOn_cursor_app Cursor.readU64_app hn hs
+
+local macro "close_sse_step" : tactic =>
   `(tactic| first
-    | (with_reducible apply ite_app $h; all_goals (clear $h; intro _ $h))
-    | (with_reducible exact $h)
-    | rfl
-    | (exact Option.noConfusion $h)
-    | (exact False.elim (bind_none_elim $h))
-    | (with_reducible exact decodeXmmRegRm_app $h)
-    | (with_reducible exact decodePacked66_app $h)
-    | (with_reducible exact decodeScalarFpBin_app $h)
-    | (with_reducible exact decodeXmmRegRmExt_app $h)
-    | (with_reducible exact decodeXmmRegRmImm_app $h)
-    | (with_reducible exact decodePackedExt66_app $h)
-    | (with_reducible exact decodePackedFp0F_app $h)
-    | (with_reducible exact decodeVexUnary_app $h)
-    | (with_reducible exact decodeVexRvm_app $h)
-    | (with_reducible exact decodeVexRvmi_app $h)
-    | (with_reducible exact decodeVexRmi_app $h)
-    | (with_reducible exact decodeVexFpArith0F_app $h)
-    | (with_reducible apply bind_cursor_step (f := decodeModRM _) (fun h' => decodeModRM_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readGpImm _) (fun h' => Cursor.readGpImm_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readS32As64) (fun h' => Cursor.readS32As64_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readS8As64) (fun h' => Cursor.readS8As64_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readU16) (fun h' => Cursor.readU16_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readU32) (fun h' => Cursor.readU32_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readU64) (fun h' => Cursor.readU64_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readS16As64) (fun h' => Cursor.readS16As64_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_const_step (o := ShiftOp.ofBits3? _) $h; clear $h; intro _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_const_step $h; clear $h; intro _ $h; dsimp only at $h ⊢))
+    | with_reducible apply dite_eq_ndrec_app
+    | with_reducible apply ite_app
+    | with_reducible exact option_none_elim
+    | with_reducible exact id
+    | with_reducible exact decodeXmmRegRm_app
+    | with_reducible exact decodePacked66_app
+    | with_reducible exact decodeScalarFpBin_app
+    | with_reducible exact decodeXmmRegRmExt_app
+    | with_reducible exact decodeXmmRegRmImm_app
+    | with_reducible exact decodePackedExt66_app
+    | with_reducible exact decodePackedFp0F_app
+    | (with_reducible apply bind_modrm_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU8_step; intro _ _; try dsimp only)
+    | ((with_reducible apply ssePfx_casesOn_app) <;> try dsimp only)
+    | ((with_reducible apply ssePfx_sparse_app) <;> try dsimp only)
+    | ((with_reducible apply option_casesOn_app) <;> (intro _; try dsimp only))
+    | ((with_reducible apply option_sparse_app) <;> (intro _; try dsimp only))
+    | with_reducible exact bind_none_elim
+    | (with_reducible apply bind_some_app; try dsimp only))
 
-local macro "close_decode_app" h:ident : tactic =>
-  `(tactic| repeat (any_goals close_decode_step $h))
+local macro "close_sse_app" : tactic =>
+  `(tactic| repeat close_sse_step)
+
+local macro "close_sse_app_with" "(" extra:tacticSeq ")" : tactic =>
+  `(tactic| repeat (first | close_sse_step | ($extra)))
+
+local macro "close_vex_step" : tactic =>
+  `(tactic| first
+    | with_reducible apply dite_eq_ndrec_app
+    | with_reducible apply ite_app
+    | with_reducible exact option_none_elim
+    | with_reducible exact id
+    | with_reducible exact decodeVexRvm_app
+    | with_reducible exact decodeVexUnary_app
+    | with_reducible exact decodeVexRvmi_app
+    | with_reducible exact decodeVexRmi_app
+    | with_reducible exact decodeVexFpArith0F_app
+    | (with_reducible apply bind_modrm_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU8_step; intro _ _; try dsimp only)
+    | ((with_reducible apply option_casesOn_app) <;> (intro _; try dsimp only))
+    | with_reducible exact bind_none_elim
+    | (with_reducible apply bind_some_app; try dsimp only)
+    | (with_reducible apply bind_const_step; intro _; try dsimp only))
+
+local macro "close_vex_app" : tactic =>
+  `(tactic| repeat close_vex_step)
+
+local macro "close_vex_app_with" "(" extra:tacticSeq ")" : tactic =>
+  `(tactic| repeat (first | close_vex_step | ($extra)))
+
+local macro "close_gp_step" : tactic =>
+  `(tactic| first
+    | with_reducible apply ite_app
+    | with_reducible apply dite_eq_ndrec_app
+    | with_reducible exact option_none_elim
+    | with_reducible exact id
+    | (with_reducible apply bind_modrm_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU8_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readGpImm_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readS32_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readS8_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU16_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU32_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU64_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readS16_step; intro _ _; try dsimp only)
+    | (with_reducible apply opt_readU32_step; (focus exact bind_none_elim); intro _ _; try dsimp only)
+    | (with_reducible apply opt_readU64_step; (focus exact bind_none_elim); intro _ _; try dsimp only)
+    | ((with_reducible apply option_casesOn_app) <;> (intro _; try dsimp only))
+    | ((with_reducible apply ssePfx_sparse_app) <;> try dsimp only)
+    | ((with_reducible apply option_sparse_app) <;> (intro _; try dsimp only))
+    | with_reducible exact bind_none_elim
+    | (with_reducible apply bind_some_app; try dsimp only)
+    | (with_reducible apply bind_const_step; intro _; try dsimp only))
+
+local macro "close_gp_app_with" "(" extra:tacticSeq ")" : tactic =>
+  `(tactic| repeat (first | close_gp_step | ($extra)))
 
 private theorem decodeSse0F_app {pfx : Prefixes} {op2 : BitVec 8} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeSse0F pfx op2 c = some res) :
     decodeSse0F pfx op2 (c.app rest) = some res := by
-  unfold decodeSse0F at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  generalize op2.toNat = opNat at h ⊢
-  generalize pfx.ssePfx = sp at h ⊢
-  split at h <;> first
-    | cases h
-    | (close_decode_app h; all_goals (cases sp <;> (try dsimp only at *; first | cases h | close_decode_app h)))
-  all_goals
-    (split at h <;> first
-      | exact Option.noConfusion h
-      | exact False.elim (bind_none_elim h)
-      | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)
-      | (split <;> first | contradiction | omega | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)))
+  revert h
+  delta decodeSse0F decodeSse0F.match_19 decodeSse0F.match_1 decodeSse0F.match_3
+    decodeSse0F._sparseCasesOn_3 decodeSse0F.match_6 decodeSse0F._sparseCasesOn_6
+    decodeSse0F.match_9 decodeSse0F.match_13 decodeSse0F.match_15 decodeSse0F.match_17
+    decodeScalarFpBin.match_1 decodeScalarFpBin._sparseCasesOn_1
+  dsimp only
+  close_sse_app
 
 private theorem decodeSse0FExt_app {pfx : Prefixes} {op2 : BitVec 8} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeSse0FExt pfx op2 c = some res) :
     decodeSse0FExt pfx op2 (c.app rest) = some res := by
-  unfold decodeSse0FExt at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  generalize op2.toNat = opNat at h ⊢
-  generalize pfx.ssePfx = sp at h ⊢
-  split at h <;> first
-    | cases h
-    | (close_decode_app h; all_goals (cases sp <;> (try dsimp only at *; first | cases h | close_decode_app h)))
-  all_goals
-    (split at h <;> first
-      | exact Option.noConfusion h
-      | exact False.elim (bind_none_elim h)
-      | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)
-      | (split <;> first | contradiction | omega | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)))
+  revert h
+  delta decodeSse0FExt decodeSse0FExt.match_12 decodeSse0FExt.match_1 decodeSse0FExt.match_3
+    decodeSse0FExt.match_5 decodeSse0FExt._sparseCasesOn_5 decodeSse0FExt.match_8
+    decodeSse0FExt.match_10 decodePackedFp0F.match_1 decodePackedFp0F._sparseCasesOn_1
+  dsimp only
+  close_sse_app
+
+private theorem decodePackedFp0F_ssePfx {pfx : Prefixes} {c : Cursor} {op : SsePackedFpOp}
+    {res : Instr × Nat} (h : decodePackedFp0F pfx c op = some res) :
+    pfx.ssePfx = .none ∨ pfx.ssePfx = .p66 := by
+  unfold decodePackedFp0F at h
+  cases hsp : pfx.ssePfx <;> rw [hsp] at h
+  · exact Or.inl rfl
+  · exact Or.inr rfl
+  · cases h
+  · cases h
+
+private theorem decodeScalarFpBin_none_of_decodePackedFp0F_some
+    {pfx : Prefixes} {c c2 : Cursor} {op : SseFpBinOp} {op2 : SsePackedFpOp} {res : Instr × Nat}
+    (h : decodePackedFp0F pfx c op2 = some res) :
+    decodeScalarFpBin pfx c2 op = none := by
+  unfold decodeScalarFpBin
+  rcases decodePackedFp0F_ssePfx h with hsp | hsp <;> rw [hsp] <;> rfl
 
 private theorem decodeSse0F_none_of_decodeSse0FExt_some {pfx : Prefixes} {op2 : BitVec 8}
     {c c2 : Cursor} {res : Instr × Nat}
     (h : decodeSse0FExt pfx op2 c = some res) :
     decodeSse0F pfx op2 c2 = none := by
-  unfold decodeSse0FExt at h
-  unfold decodeSse0F
-  dsimp only at h ⊢
+  revert h
+  delta decodeSse0FExt decodeSse0FExt.match_12 decodeSse0F
+  dsimp only
+  intro h
   by_cases hlock : pfx.hasLock = true
-  · simp [hlock] at h
-  · simp only [hlock, Bool.false_eq_true, ↓reduceIte] at h ⊢
+  · rw [ite_eq_left hlock] at h; cases h
+  · rw [ite_eq_right hlock] at h ⊢
     generalize op2.toNat = opNat at h ⊢
-    split at h
-    all_goals first
-      | exact Option.noConfusion h
-      | rfl
-      | (unfold decodePackedFp0F at h; cases hsp : pfx.ssePfx <;> simp [hsp, decodeScalarFpBin] at h ⊢)
-      | (cases hsp : pfx.ssePfx <;> simp [hsp] at h ⊢)
+    generalize hsp_eq : pfx.ssePfx = sp at h ⊢
+    revert h
+    repeat (
+      (with_reducible apply dite_eq_ndrec_elim_eq)
+      (focus (intro hop; subst hop; first
+        | (intro _; rfl)
+        | exact decodeScalarFpBin_none_of_decodePackedFp0F_some
+        | (intro h; cases sp <;> first | rfl | exact option_none_elim h)
+        | (intro h; rcases decodePackedFp0F_ssePfx h with h2 | h2 <;> (rw [hsp_eq] at h2; cases h2; rfl)))))
+    exact option_none_elim
 
 private theorem decodeSse0FAll_app {pfx : Prefixes} {op2 : BitVec 8} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
@@ -565,63 +777,30 @@ private theorem decodeSse0F38_app {pfx : Prefixes} {op3 : BitVec 8} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeSse0F38 pfx op3 c = some res) :
     decodeSse0F38 pfx op3 (c.app rest) = some res := by
-  unfold decodeSse0F38 at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  generalize op3.toNat = opNat at h ⊢
-  split at h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · close_decode_app h
-  · with_reducible apply ite_app h
-    · intro _ h'; cases h'
-    clear h; intro _ h
-    split at h <;> first
-      | exact Option.noConfusion h
-      | (close_decode_app h; all_goals (try (split at h <;> first | exact Option.noConfusion h | (close_decode_app h; done))))
+  revert h
+  delta decodeSse0F38 decodeSse0F38.match_5 decodeSse0F38.match_3 decodeSse0F38.match_1
+    decodeSse0FExt.match_1
+  dsimp only
+  close_sse_app
 
 private theorem decodeSse0F3A_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeSse0F3A pfx c = some res) :
     decodeSse0F3A pfx (c.app rest) = some res := by
-  unfold decodeSse0F3A at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op3 c1 h
-  dsimp only at h ⊢
-  generalize op3.toNat = opNat at h ⊢
-  split at h <;> first
-    | exact h
-    | exact Option.noConfusion h
-    | (split at h <;> first
-        | exact Option.noConfusion h
-        | (close_decode_app h; done))
+  revert h
+  delta decodeSse0F3A decodeSse0F3A.match_1 decodeSse0F3A.match_3
+    decodePackedFp0F.match_1 decodePackedFp0F._sparseCasesOn_1
+  dsimp only
+  close_sse_app
 
 private theorem decode0F38_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decode0F38 pfx c = some res) :
     decode0F38 pfx (c.app rest) = some res := by
-  unfold decode0F38 at h ⊢
-  dsimp only at h ⊢
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op3 c1 h
-  dsimp only at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | exact decodeSse0F38_app h
-    | (close_decode_app h; all_goals first
-        | exact decodeSse0F38_app h
-        | (split at h <;> first | exact Option.noConfusion h | (close_decode_app h; done)))
+  revert h
+  delta decode0F38 decode0F38.match_5 decode0F38.match_1
+  dsimp only
+  close_sse_app_with (with_reducible exact decodeSse0F38_app)
 
 private theorem decodeVex3_app {c c' : Cursor} {rest : List (BitVec 8)} {vex : VexPrefix}
     (h : decodeVex3 c = some (vex, c')) :
@@ -656,125 +835,129 @@ private theorem decodeVexMap0F_app {vpfx : Prefixes} {vex : VexPrefix} {op : Bit
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexMap0F vpfx vex op c = some res) :
     decodeVexMap0F vpfx vex op (c.app rest) = some res := by
-  unfold decodeVexMap0F at h ⊢
-  dsimp only at h ⊢
-  generalize op.toNat = opNat at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | (close_decode_app h;
-       all_goals (try (split at h <;> first
-         | exact Option.noConfusion h
-         | exact False.elim (bind_none_elim h)
-         | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h;
-            all_goals (try (split at h <;> first
-              | exact Option.noConfusion h
-              | exact False.elim (bind_none_elim h)
-              | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)))))))
+  revert h
+  delta decodeVexMap0F decodeVexMap0F.match_22 decodeVexMap0F.match_3 decodeVexMap0F.match_8
+    decodeVexMap0F.match_10 decodeVexMap0F.match_14 decodeVexMap0F.match_16 decodeVexMap0F.match_18
+    decodeVexMap0F.match_20 decodeVexFpArith0F.match_1
+  dsimp only
+  close_vex_app
 
 private theorem decodeVexMap0F38_app {vpfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexMap0F38 vpfx vex op c = some res) :
     decodeVexMap0F38 vpfx vex op (c.app rest) = some res := by
-  unfold decodeVexMap0F38 at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  generalize op.toNat = opNat at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | (close_decode_app h;
-       all_goals (try (split at h <;> first
-         | exact Option.noConfusion h
-         | (close_decode_app h; done))))
+  revert h
+  delta decodeVexMap0F38 decodeVexMap0F38.match_3 decodeVexMap0F38.match_1
+  dsimp only
+  close_vex_app
 
 private theorem decodeVexMap0F3A_app {vpfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexMap0F3A vpfx vex op c = some res) :
     decodeVexMap0F3A vpfx vex op (c.app rest) = some res := by
-  unfold decodeVexMap0F3A at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  generalize op.toNat = opNat at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | (close_decode_app h; done)
+  revert h
+  delta decodeVexMap0F3A decodeVexMap0F3A.match_1
+  dsimp only
+  close_vex_app
 
 private theorem decodeVexVectorInstr_app {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexVectorInstr pfx vex op c = some res) :
     decodeVexVectorInstr pfx vex op (c.app rest) = some res := by
-  unfold decodeVexVectorInstr at h ⊢
-  dsimp only at h ⊢
-  split at h
-  · exact decodeVexMap0F_app h
-  · exact decodeVexMap0F38_app h
-  · exact decodeVexMap0F3A_app h
-  · cases h
+  revert h
+  delta decodeVexVectorInstr decodeVexMap0F.match_20
+  dsimp only
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeVexMap0F_app
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeVexMap0F38_app
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeVexMap0F3A_app
+  exact option_none_elim
 
 private theorem decodeVexOpmaskInstr_app {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVexOpmaskInstr pfx vex op c = some res) :
     decodeVexOpmaskInstr pfx vex op (c.app rest) = some res := by
-  unfold decodeVexOpmaskInstr at h ⊢
-  dsimp only at h ⊢
-  split at h
-  all_goals first
-    | exact Option.noConfusion h
-    | (close_decode_app h;
-       all_goals (
-         simp only [bind, Option.bind, pure] at h ⊢;
-         first
-         | (cases hsz : decodeOpmaskSize vex.pp vex.w <;> rw [hsz] at h <;> first
-             | cases h
-             | (dsimp only at h ⊢;
-                cases hm : decodeModRM (vex.toModRmPrefixes pfx) c with
-                | none => rw [hm] at h; cases h
-                | some p => rcases p with ⟨m, c1⟩; rw [hm] at h; rw [decodeModRM_app hm]; exact h))
-         | (cases hsz : decodeOpmaskGprSize vex.pp vex.w <;> rw [hsz] at h <;> first
-             | cases h
-             | (dsimp only at h ⊢;
-                cases hm : decodeModRM (vex.toModRmPrefixes pfx) c with
-                | none => rw [hm] at h; cases h
-                | some p => rcases p with ⟨m, c1⟩; rw [hm] at h; rw [decodeModRM_app hm]; exact h))))
+  revert h
+  delta decodeVexOpmaskInstr decodeVexOpmaskInstr.match_9 decodeVexOpmaskInstr.match_1
+    decodeVexOpmaskInstr.match_5
+  dsimp only
+  close_vex_app
+
+private theorem decodeVexOpmaskInstr_none_map1 {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
+    {c2 : Cursor} (hm : vex.mmmmm.toNat = 1)
+    (hop : (op.toNat != 0x90 && op.toNat != 0x91 && op.toNat != 0x92 && op.toNat != 0x93 &&
+            op.toNat != 0x41 && op.toNat != 0x42 && op.toNat != 0x45 && op.toNat != 0x46 &&
+            op.toNat != 0x47 && op.toNat != 0x4A && op.toNat != 0x44 && op.toNat != 0x98 &&
+            op.toNat != 0x99) = true) :
+    decodeVexOpmaskInstr pfx vex op c2 = none := by
+  delta decodeVexOpmaskInstr decodeVexOpmaskInstr.match_9
+  dsimp only
+  rw [hm, dite_eq_left rfl]
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hop
+  rcases hop with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩
+  rw [dite_eq_right h1, dite_eq_right h2, dite_eq_right h3, dite_eq_right h4,
+      dite_eq_right h5, dite_eq_right h6, dite_eq_right h7, dite_eq_right h8,
+      dite_eq_right h9, dite_eq_right h10, dite_eq_right h11, dite_eq_right h12,
+      dite_eq_right h13]
+
+private theorem decodeVexOpmaskInstr_none_map3 {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
+    {c2 : Cursor} (hm : vex.mmmmm.toNat = 3)
+    (hop : (op.toNat != 0x30 && op.toNat != 0x31 && op.toNat != 0x32 && op.toNat != 0x33) = true) :
+    decodeVexOpmaskInstr pfx vex op c2 = none := by
+  delta decodeVexOpmaskInstr decodeVexOpmaskInstr.match_9
+  dsimp only
+  rw [hm, dite_eq_right (by decide : (3 : Nat) ≠ 1), dite_eq_left rfl]
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hop
+  rcases hop with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
+  rw [dite_eq_right h1, dite_eq_right h2, dite_eq_right h3, dite_eq_right h4]
 
 private theorem decodeVexOpmaskInstr_none_of_decodeVexVectorInstr_some
     {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8} {c c2 : Cursor} {res : Instr × Nat}
     (h : decodeVexVectorInstr pfx vex op c = some res) :
     decodeVexOpmaskInstr pfx vex op c2 = none := by
-  unfold decodeVexVectorInstr at h
-  unfold decodeVexOpmaskInstr
-  dsimp only at h ⊢
-  split at h
-  · rename_i hm
-    unfold decodeVexMap0F at h
-    dsimp only at h
-    rw [hm]
+  revert h
+  delta decodeVexVectorInstr decodeVexMap0F.match_20
+  dsimp only
+  with_reducible apply dite_eq_ndrec_elim_eq
+  · intro hm h
+    apply decodeVexOpmaskInstr_none_map1 hm
+    revert h
+    delta decodeVexMap0F decodeVexMap0F.match_22
+    dsimp only
+    intro h
     generalize op.toNat = opNat at h ⊢
-    split at h <;> first | cases h | rfl
-  · rename_i hm
-    rw [hm]; rfl
-  · rename_i hm
-    unfold decodeVexMap0F3A at h
-    dsimp only at h
-    rw [hm]
+    revert h
+    repeat ((with_reducible apply dite_eq_ndrec_elim_eq); (focus (intro hop _; subst hop; rfl)))
+    exact option_none_elim
+  with_reducible apply dite_eq_ndrec_elim_eq
+  · intro hm _
+    delta decodeVexOpmaskInstr decodeVexOpmaskInstr.match_9; dsimp only; rw [hm]; rfl
+  with_reducible apply dite_eq_ndrec_elim_eq
+  · intro hm h
+    apply decodeVexOpmaskInstr_none_map3 hm
+    revert h
+    delta decodeVexMap0F3A decodeVexMap0F3A.match_1
+    dsimp only
+    intro h
     by_cases hpp : (vex.pp.toNat != 1) = true
-    · simp [hpp] at h
-    · simp only [hpp, Bool.false_eq_true, ↓reduceIte] at h
+    · rw [ite_eq_left hpp] at h; cases h
+    · rw [ite_eq_right hpp] at h
       generalize op.toNat = opNat at h ⊢
-      split at h <;> first | cases h | rfl
-  · cases h
+      revert h
+      repeat ((with_reducible apply dite_eq_ndrec_elim_eq); (focus (intro hop _; subst hop; rfl)))
+      exact option_none_elim
+  exact option_none_elim
 
 private theorem decodeVexOpmaskOrVector_app {pfx : Prefixes} {vex : VexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
-    (h : (match decodeVexOpmaskInstr pfx vex op c with
-          | some r => some r
-          | none   => decodeVexVectorInstr pfx vex op c) = some res) :
-    (match decodeVexOpmaskInstr pfx vex op (c.app rest) with
-     | some r => some r
-     | none   => decodeVexVectorInstr pfx vex op (c.app rest)) = some res := by
+    (h : Option.rec (motive := fun _ => Option (Instr × Nat))
+          (decodeVexVectorInstr pfx vex op c) (fun r => some r)
+          (decodeVexOpmaskInstr pfx vex op c) = some res) :
+    Option.rec (motive := fun _ => Option (Instr × Nat))
+      (decodeVexVectorInstr pfx vex op (c.app rest)) (fun r => some r)
+      (decodeVexOpmaskInstr pfx vex op (c.app rest)) = some res := by
   cases ho : decodeVexOpmaskInstr pfx vex op c with
   | some r =>
     rw [ho] at h
@@ -789,38 +972,43 @@ private theorem decodeVex3Instr_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVex3Instr pfx c = some res) :
     decodeVex3Instr pfx (c.app rest) = some res := by
-  unfold decodeVex3Instr at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeVex3) (fun h' => decodeVex3_app h') h
-  clear h; intro vex c1 h
-  dsimp only at h ⊢
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op c2 h
-  dsimp only at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | exact decodeVexOpmaskOrVector_app h
-    | (close_decode_app h; all_goals (try (split at h <;> first | exact Option.noConfusion h | (close_decode_app h; done))))
+  revert h
+  delta decodeVex3Instr decodeVex3Instr.match_5 decodeVex3Instr.match_3 decodeVex3Instr.match_1
+  dsimp only
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_cursor_step decodeVex3_app
+  intro vex c1
+  dsimp only
+  apply bind_readU8_step
+  intro op c2
+  dsimp only
+  close_vex_app_with (with_reducible exact decodeVexOpmaskOrVector_app)
 
 private theorem decodeVex2Instr_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeVex2Instr pfx c = some res) :
     decodeVex2Instr pfx (c.app rest) = some res := by
-  unfold decodeVex2Instr at h ⊢
+  revert h
+  delta decodeVex2Instr
+  dsimp only
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_cursor_step decodeVex2_app
+  intro vex c1
+  dsimp only
+  apply bind_readU8_step
+  intro op c2 h
   dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeVex2) (fun h' => decodeVex2_app h') h
-  clear h; intro vex c1 h
-  dsimp only at h ⊢
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op c2 h
-  dsimp only at h ⊢
-  exact decodeVexOpmaskOrVector_app h
+  cases ho : decodeVexOpmaskInstr pfx vex op c2 with
+  | some r =>
+    rw [ho] at h
+    rw [decodeVexOpmaskInstr_app ho]
+    exact h
+  | none =>
+    rw [ho] at h
+    rw [decodeVexOpmaskInstr_none_of_decodeVexVectorInstr_some h]
+    exact decodeVexVectorInstr_app h
 
 private theorem decodeEvexPrefix_app {c c' : Cursor} {rest : List (BitVec 8)} {e : EvexPrefix}
     (h : decodeEvexPrefix c = some (e, c')) :
@@ -842,10 +1030,10 @@ private theorem decodeEvexPrefix_app {c c' : Cursor} {rest : List (BitVec 8)} {e
       | some p3 =>
         rcases p3 with ⟨b2, c3⟩
         rw [h3] at h; rw [Cursor.readU8_app h3]; dsimp only at h ⊢
-        split at h
-        · cases h
-        · rename_i hc; simp only [hc]
-          injection h with hp; injection hp with he hc3; subst he; subst hc3; rfl
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h; cases h
+        clear h; intro _ h
+        injection h with hp; injection hp with he hc3; subst he; subst hc3; rfl
 
 private theorem decodeEvexModRM_app {pfx : Prefixes} {disp8Scale : Nat}
     {c c' : Cursor} {rest : List (BitVec 8)} {m : DecodedModRM}
@@ -858,74 +1046,71 @@ private theorem decodeEvexModRM_app {pfx : Prefixes} {disp8Scale : Nat}
   | some p1 =>
     rcases p1 with ⟨modrm, c1⟩
     rw [h1] at h; rw [Cursor.readU8_app h1]; dsimp only at h ⊢
-    split at h
-    · rename_i hm3; simp only [hm3, ↓reduceIte]
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readU8 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨sib, c2⟩
+        rw [h2] at h; rw [Cursor.readU8_app h2]; dsimp only at h ⊢
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h
+          cases h3 : c2.readS32As64 with
+          | none => rw [h3] at h; cases h
+          | some p3 =>
+            rcases p3 with ⟨disp, c3⟩
+            rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
+            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        with_reducible apply ite_eq_rel h
+        · clear h; intro _ h
+          cases h3 : c2.readS8As64 with
+          | none => rw [h3] at h; cases h
+          | some p3 =>
+            rcases p3 with ⟨disp, c3⟩
+            rw [h3] at h; rw [Cursor.readS8As64_app h3]; dsimp only at h ⊢
+            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+        clear h; intro _ h
+        cases h3 : c2.readS32As64 with
+        | none => rw [h3] at h; cases h
+        | some p3 =>
+          rcases p3 with ⟨disp, c3⟩
+          rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
+          injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readS32As64 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨disp, c2⟩
+        rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
+        injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h; injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h
+      cases h2 : c1.readS8As64 with
+      | none => rw [h2] at h; cases h
+      | some p2 =>
+        rcases p2 with ⟨disp, c2⟩
+        rw [h2] at h; rw [Cursor.readS8As64_app h2]; dsimp only at h ⊢
+        injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
+    clear h; intro _ h
+    cases h2 : c1.readS32As64 with
+    | none => rw [h2] at h; cases h
+    | some p2 =>
+      rcases p2 with ⟨disp, c2⟩
+      rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
       injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-    · rename_i hm3; simp only [hm3]
-      split at h
-      · rename_i hrm4; simp only [hrm4, ↓reduceIte]
-        cases h2 : c1.readU8 with
-        | none => rw [h2] at h; cases h
-        | some p2 =>
-          rcases p2 with ⟨sib, c2⟩
-          rw [h2] at h; rw [Cursor.readU8_app h2]; dsimp only at h ⊢
-          split at h
-          · rename_i h05; simp only [h05, ↓reduceIte]
-            cases h3 : c2.readS32As64 with
-            | none => rw [h3] at h; cases h
-            | some p3 =>
-              rcases p3 with ⟨disp, c3⟩
-              rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
-              injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-          · rename_i h05; simp only [h05]
-            split at h
-            · rename_i hm0; simp only [hm0, ↓reduceIte]
-              injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-            · rename_i hm0; simp only [hm0]
-              split at h
-              · rename_i hm1; simp only [hm1, ↓reduceIte]
-                cases h3 : c2.readS8As64 with
-                | none => rw [h3] at h; cases h
-                | some p3 =>
-                  rcases p3 with ⟨disp, c3⟩
-                  rw [h3] at h; rw [Cursor.readS8As64_app h3]; dsimp only at h ⊢
-                  injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-              · rename_i hm1; simp only [hm1]
-                cases h3 : c2.readS32As64 with
-                | none => rw [h3] at h; cases h
-                | some p3 =>
-                  rcases p3 with ⟨disp, c3⟩
-                  rw [h3] at h; rw [Cursor.readS32As64_app h3]; dsimp only at h ⊢
-                  injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-      · rename_i hrm4; simp only [hrm4]
-        split at h
-        · rename_i hrip; simp only [hrip, ↓reduceIte]
-          cases h2 : c1.readS32As64 with
-          | none => rw [h2] at h; cases h
-          | some p2 =>
-            rcases p2 with ⟨disp, c2⟩
-            rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
-            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-        · rename_i hrip; simp only [hrip]
-          split at h
-          · rename_i hm0; simp only [hm0, ↓reduceIte]
-            injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-          · rename_i hm0; simp only [hm0]
-            split at h
-            · rename_i hm1; simp only [hm1, ↓reduceIte]
-              cases h2 : c1.readS8As64 with
-              | none => rw [h2] at h; cases h
-              | some p2 =>
-                rcases p2 with ⟨disp, c2⟩
-                rw [h2] at h; rw [Cursor.readS8As64_app h2]; dsimp only at h ⊢
-                injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
-            · rename_i hm1; simp only [hm1]
-              cases h2 : c1.readS32As64 with
-              | none => rw [h2] at h; cases h
-              | some p2 =>
-                rcases p2 with ⟨disp, c2⟩
-                rw [h2] at h; rw [Cursor.readS32As64_app h2]; dsimp only at h ⊢
-                injection h with hp; injection hp with hm hc; subst hm; subst hc; rfl
 
 private theorem decodeEvexRm_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {c c' : Cursor} {rest : List (BitVec 8)} {m : DecodedModRM}
@@ -933,139 +1118,144 @@ private theorem decodeEvexRm_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTupl
     decodeEvexRm pfx e t (c.app rest) = some (m, c'.app rest) := by
   unfold decodeEvexRm at h ⊢
   simp only [bind, Option.bind, pure] at h ⊢
-  split at h
-  · cases h
-  · rename_i hc1; simp only [hc1]
-    cases hm : decodeEvexModRM (e.toModRmPrefixes pfx) (t.disp8Scale e.width e.bcst) c with
-    | none => rw [hm] at h; cases h
-    | some p =>
-      rcases p with ⟨m0, c1⟩
-      rw [hm] at h; rw [decodeEvexModRM_app hm]; dsimp only at h ⊢
-      split at h
-      · cases h
-      · rename_i hc2; simp only [hc2]
-        injection h with hp; injection hp with hm0 hc1; subst hm0; subst hc1; rfl
+  with_reducible apply ite_eq_rel h
+  · clear h; intro _ h; cases h
+  clear h; intro _ h
+  cases hm : decodeEvexModRM (e.toModRmPrefixes pfx) (t.disp8Scale e.width e.bcst) c with
+  | none => rw [hm] at h; cases h
+  | some p =>
+    rcases p with ⟨m0, c1⟩
+    rw [hm] at h; rw [decodeEvexModRM_app hm]; dsimp only at h ⊢
+    with_reducible apply ite_eq_rel h
+    · clear h; intro _ h; cases h
+    clear h; intro _ h
+    injection h with hp; injection hp with hm0 hc1; subst hm0; subst hc1; rfl
+
+private theorem bind_evexRm_step {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
+    {g : DecodedModRM × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (decodeEvexRm pfx e t c >>= g) = some y → (decodeEvexRm pfx e t (c.app rest) >>= g) = some y :=
+  bind_cursor_step decodeEvexRm_app hg
+
+private theorem bind_evexModRM_step {pfx : Prefixes} {disp8Scale : Nat}
+    {g : DecodedModRM × Cursor → Option (Instr × Nat)}
+    {c : Cursor} {rest : List (BitVec 8)} {y : Instr × Nat}
+    (hg : ∀ a c', g (a, c') = some y → g (a, c'.app rest) = some y) :
+    (decodeEvexModRM pfx disp8Scale c >>= g) = some y →
+    (decodeEvexModRM pfx disp8Scale (c.app rest) >>= g) = some y :=
+  bind_cursor_step decodeEvexModRM_app hg
 
 private theorem decodeEvexBin_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {op : EvexBinOp} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexBin pfx e t op c = some res) :
     decodeEvexBin pfx e t op (c.app rest) = some res := by
-  unfold decodeEvexBin at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  intro _ _ h'; exact h'
+  revert h
+  delta decodeEvexBin
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _; exact id
 
 private theorem decodeEvexBinNoMask_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {op : EvexBinOp} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexBinNoMask pfx e t op c = some res) :
     decodeEvexBinNoMask pfx e t op (c.app rest) = some res := by
-  unfold decodeEvexBinNoMask at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  intro _ _ h'; exact h'
+  revert h
+  delta decodeEvexBinNoMask
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _; exact id
 
 private theorem decodeEvexBinImm_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {op : EvexBinImmOp} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexBinImm pfx e t op c = some res) :
     decodeEvexBinImm pfx e t op (c.app rest) = some res := by
-  unfold decodeEvexBinImm at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  clear h; intro _ c1 h
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  intro _ _ h'; exact h'
+  revert h
+  delta decodeEvexBinImm
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _
+  apply bind_readU8_step; intro _ _; exact id
 
 private theorem decodeEvexTernary_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {op : EvexTernaryOp} {hasImm : Bool} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexTernary pfx e t op hasImm c = some res) :
     decodeEvexTernary pfx e t op hasImm (c.app rest) = some res := by
-  unfold decodeEvexTernary at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  clear h; intro _ c1 h
+  revert h
+  delta decodeEvexTernary
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _
   cases hasImm
-  · exact h
-  · dsimp only at h ⊢
-    apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-    intro _ _ h'; exact h'
+  · exact id
+  · dsimp only; apply bind_readU8_step; intro _ _; exact id
 
 private theorem decodeEvexUnary_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {op : EvexUnaryOp} {hasImm : Bool} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexUnary pfx e t op hasImm c = some res) :
     decodeEvexUnary pfx e t op hasImm (c.app rest) = some res := by
-  unfold decodeEvexUnary at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  clear h; intro _ c1 h
+  revert h
+  delta decodeEvexUnary
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _
   cases hasImm
-  · exact h
-  · dsimp only at h ⊢
-    apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-    intro _ _ h'; exact h'
+  · exact id
+  · dsimp only; apply bind_readU8_step; intro _ _; exact id
 
 private theorem decodeEvexCmp_app {pfx : Prefixes} {e : EvexPrefix} {t : EvexTuple}
     {mkKind : BitVec 8 → EvexCmpKind} {hasImm : Bool} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexCmp pfx e t mkKind hasImm c = some res) :
     decodeEvexCmp pfx e t mkKind hasImm (c.app rest) = some res := by
-  unfold decodeEvexCmp at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e t) (fun h' => decodeEvexRm_app h') h
-  clear h; intro _ c1 h
+  revert h
+  delta decodeEvexCmp
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _
   cases hasImm
-  · exact h
-  · dsimp only at h ⊢
-    apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-    intro _ _ h'; exact h'
+  · exact id
+  · dsimp only; apply bind_readU8_step; intro _ _; exact id
 
 private theorem decodeEvexMove_app {pfx : Prefixes} {e : EvexPrefix} {kind : EvexMoveKind}
     {isStoreOp : Bool} {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexMove pfx e kind isStoreOp c = some res) :
     decodeEvexMove pfx e kind isStoreOp (c.app rest) = some res := by
-  unfold decodeEvexMove at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexRm pfx e .fullMem) (fun h' => decodeEvexRm_app h') h
-  intro _ _ h'; exact h'
+  revert h
+  delta decodeEvexMove
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_evexRm_step; intro _ _; exact id
 
-local macro "close_evex_step" h:ident : tactic =>
+local macro "close_evex_step" : tactic =>
   `(tactic| first
-    | (with_reducible apply ite_app $h; all_goals (clear $h; intro _ $h))
-    | (with_reducible exact $h)
-    | rfl
-    | (exact Option.noConfusion $h)
-    | (with_reducible exact decodeEvexBin_app $h)
-    | (with_reducible exact decodeEvexBinNoMask_app $h)
-    | (with_reducible exact decodeEvexBinImm_app $h)
-    | (with_reducible exact decodeEvexTernary_app $h)
-    | (with_reducible exact decodeEvexUnary_app $h)
-    | (with_reducible exact decodeEvexCmp_app $h)
-    | (with_reducible exact decodeEvexMove_app $h)
-    | (with_reducible apply bind_cursor_step (f := decodeEvexRm _ _ _) (fun h' => decodeEvexRm_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := decodeEvexModRM _ _) (fun h' => decodeEvexModRM_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢)
-    | (with_reducible apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') $h; clear $h; intro _ _ $h; dsimp only at $h ⊢))
+    | with_reducible apply dite_eq_ndrec_app
+    | with_reducible apply ite_app
+    | with_reducible exact option_none_elim
+    | with_reducible exact id
+    | ((with_reducible apply option_casesOn_app) <;> (intro _; try dsimp only))
+    | with_reducible exact decodeEvexBin_app
+    | with_reducible exact decodeEvexBinNoMask_app
+    | with_reducible exact decodeEvexBinImm_app
+    | with_reducible exact decodeEvexTernary_app
+    | with_reducible exact decodeEvexUnary_app
+    | with_reducible exact decodeEvexCmp_app
+    | with_reducible exact decodeEvexMove_app
+    | (with_reducible apply bind_evexRm_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_evexModRM_step; intro _ _; try dsimp only)
+    | (with_reducible apply bind_readU8_step; intro _ _; try dsimp only))
 
-local macro "close_evex_app" h:ident : tactic =>
-  `(tactic| repeat (any_goals close_evex_step $h))
+local macro "close_evex_app" : tactic =>
+  `(tactic| repeat close_evex_step)
+
+local macro "close_evex_app_with" "(" extra:tacticSeq ")" : tactic =>
+  `(tactic| repeat (first | close_evex_step | ($extra)))
 
 private theorem bind_peek_u8_step {β : Type}
     {g g' : BitVec 8 × Cursor → Option β} {c : Cursor} {rest : List (BitVec 8)} {y : β}
-    (h : (c.readU8 >>= g) = some y)
     (hg : ∀ b c0, g (b, c0) = some y → g' (b, c0.app rest) = some y) :
-    ((c.app rest).readU8 >>= g') = some y := by
+    (c.readU8 >>= g) = some y → ((c.app rest).readU8 >>= g') = some y := by
+  intro h
   simp only [bind, Option.bind] at h ⊢
   cases hr : c.readU8 with
   | none => rw [hr] at h; cases h
@@ -1077,112 +1267,97 @@ private theorem decodeEvexShiftImm_app {pfx : Prefixes} {e : EvexPrefix} {opByte
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexShiftImm pfx e opByte c = some res) :
     decodeEvexShiftImm pfx e opByte (c.app rest) = some res := by
-  unfold decodeEvexShiftImm at h ⊢
-  dsimp only at h ⊢
-  apply bind_peek_u8_step h
-  clear h; intro modrm _ h
-  dsimp only at h ⊢
-  split at h <;> first | exact Option.noConfusion h | (close_evex_app h; done)
+  revert h
+  delta decodeEvexShiftImm decodeEvexShiftImm.match_3
+  dsimp only
+  apply bind_peek_u8_step
+  intro modrm _
+  dsimp only
+  close_evex_app
 
 private theorem decodeEvex0F_app {pfx : Prefixes} {e : EvexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvex0F pfx e op c = some res) :
     decodeEvex0F pfx e op (c.app rest) = some res := by
-  unfold decodeEvex0F at h ⊢
-  dsimp only at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | exact decodeEvexShiftImm_app h
-    | (close_evex_app h; done)
+  revert h
+  delta decodeEvex0F decodeEvex0F.match_1
+  dsimp only
+  close_evex_app_with (with_reducible exact decodeEvexShiftImm_app)
 
 private theorem decodeEvex0F38_app {pfx : Prefixes} {e : EvexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvex0F38 pfx e op c = some res) :
     decodeEvex0F38 pfx e op (c.app rest) = some res := by
-  unfold decodeEvex0F38 at h ⊢
-  dsimp only at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | (close_evex_app h; all_goals (try (split at h <;> first | exact Option.noConfusion h | (close_evex_app h; done))))
+  revert h
+  delta decodeEvex0F38 decodeEvex0F38.match_7 decodeEvex0F38.match_5 decodeEvex0F38.match_3
+    decodeEvex0F38.match_1
+  dsimp only
+  close_evex_app
 
 private theorem decodeEvex0F3A_app {pfx : Prefixes} {e : EvexPrefix} {op : BitVec 8}
     {c : Cursor} {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvex0F3A pfx e op c = some res) :
     decodeEvex0F3A pfx e op (c.app rest) = some res := by
-  unfold decodeEvex0F3A at h ⊢
-  dsimp only at h ⊢
-  split at h <;> first
-    | exact Option.noConfusion h
-    | (close_evex_app h; done)
+  revert h
+  delta decodeEvex0F3A decodeEvex0F3A.match_3 decodeEvex0F3A.match_1 decodeEvex0F38.match_1
+  dsimp only
+  close_evex_app
 
 private theorem decodeEvexInstr_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decodeEvexInstr pfx c = some res) :
     decodeEvexInstr pfx (c.app rest) = some res := by
-  unfold decodeEvexInstr at h ⊢
-  dsimp only at h ⊢
-  with_reducible apply ite_app h
-  · intro _ h'; cases h'
-  clear h; intro _ h
-  apply bind_cursor_step (f := decodeEvexPrefix) (fun h' => decodeEvexPrefix_app h') h
-  clear h; intro e c1 h
-  dsimp only at h ⊢
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op c2 h
-  dsimp only at h ⊢
-  split at h
-  · exact decodeEvex0F_app h
-  · exact decodeEvex0F38_app h
-  · exact decodeEvex0F3A_app h
-  · cases h
+  revert h
+  delta decodeEvexInstr decodeEvexInstr.match_1
+  dsimp only
+  with_reducible apply ite_app
+  · exact option_none_elim
+  apply bind_cursor_step decodeEvexPrefix_app
+  intro e c1
+  dsimp only
+  apply bind_readU8_step
+  intro op c2
+  dsimp only
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeEvex0F_app
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeEvex0F38_app
+  with_reducible apply dite_eq_ndrec_app
+  · exact decodeEvex0F3A_app
+  exact option_none_elim
 
 private theorem decode0F_app {pfx : Prefixes} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decode0F pfx c = some res) :
     decode0F pfx (c.app rest) = some res := by
-  unfold decode0F at h ⊢
-  dsimp only at h ⊢
-  apply bind_cursor_step (f := Cursor.readU8) (fun h' => Cursor.readU8_app h') h
-  clear h; intro op2 c1 h
-  dsimp only at h ⊢
-  close_decode_app h
-  all_goals
-    (first
-      | exact decode0F38_app h
-      | exact decodeSse0F3A_app h
-      | exact decodeSse0FAll_app h
-      | (split at h <;> first
-          | exact Option.noConfusion h
-          | exact False.elim (bind_none_elim h)
-          | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)
-          | (split <;> first | contradiction | omega | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done))))
+  revert h
+  delta decode0F decode0F.match_1 decode0F.match_3 decode0F.match_5 decode0F.match_8
+    decode0F.match_10 decode0F.match_12 decode0F.match_14 decode0F._sparseCasesOn_14
+    decode0F38.match_1
+  dsimp only
+  apply bind_readU8_step
+  intro op2 c1
+  dsimp only
+  close_gp_app_with (first
+    | with_reducible exact decode0F38_app
+    | with_reducible exact decodeSse0F3A_app
+    | with_reducible exact decodeSse0FAll_app)
 
 private theorem decode1Byte_app {pfx : Prefixes} {op : BitVec 8} {c : Cursor}
     {rest : List (BitVec 8)} {res : Instr × Nat}
     (h : decode1Byte pfx op c = some res) :
     decode1Byte pfx op (c.app rest) = some res := by
-  unfold decode1Byte at h ⊢
-  dsimp only at h ⊢
-  repeat (with_reducible apply ite_app h; rotate_left 1; clear h; intro _ h)
-  all_goals (try (clear h; intro _ h))
-  all_goals (close_decode_app h)
-  all_goals
-    (first
-      | exact decode0F_app h
-      | exact decodeVex3Instr_app h
-      | exact decodeVex2Instr_app h
-      | exact decodeEvexInstr_app h
-      | (split at h <;> first
-          | exact Option.noConfusion h
-          | exact False.elim (bind_none_elim h)
-          | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)
-          | (split <;> first
-              | contradiction | omega
-              | ((try simp only [opt_bind_some] at h ⊢); close_decode_app h; done)
-              | (cases hso : ShiftOp.ofBits3? _ <;> simp only [hso, opt_bind_some] at h ⊢ <;> first | exact False.elim (bind_none_elim h) | (close_decode_app h; done))
-              | (rename_i h2; first
-                  | (have h1' := Cursor.readU32_app (rest := rest) ‹c.readU32 = some _›; rw [h1'] at h2; cases h2; try exact h)
-                  | (have h1' := Cursor.readU64_app (rest := rest) ‹c.readU64 = some _›; rw [h1'] at h2; cases h2; try exact h)))))
+  revert h
+  delta decode1Byte decode1Byte.match_1 decode1Byte.match_3 decode1Byte.match_5
+    decode1Byte.match_7 decode1Byte.match_9 decode1Byte.match_12 decode1Byte.match_14
+    decode1Byte.match_16 decode1Byte.match_18 decode1Byte.match_20 decode1Byte.match_22
+    decode0F.match_8 decode0F38.match_1
+  dsimp only
+  close_gp_app_with (first
+    | with_reducible exact decode0F_app
+    | with_reducible exact decodeVex3Instr_app
+    | with_reducible exact decodeVex2Instr_app
+    | with_reducible exact decodeEvexInstr_app)
 
 /-- `X86.decode` is invariant under appending arbitrary trailing bytes. -/
 theorem decode_append {bs rest : List (BitVec 8)} {inst : Instr} {len : Nat}
@@ -1201,9 +1376,9 @@ theorem decode_append {bs rest : List (BitVec 8)} {inst : Instr} {len : Nat}
     have hne : c1.rem ≠ [] := by
       intro hnil
       unfold Cursor.readU8 at hu
-      split at hu
-      · rw [hnil] at hu; cases hu
-      · cases hu
+      by_cases hpos : c1.pos + 1 ≤ maxInstrLen
+      · rw [ite_eq_left hpos, hnil] at hu; cases hu
+      · rw [ite_eq_right hpos] at hu; cases hu
     have hpApp : parsePrefixes (Cursor.init (bs ++ rest)) = (pfx, c1.app rest) :=
       parsePrefixesAux_app maxInstrLen {} (Cursor.init bs) rest pfx c1 hp hne
     rw [hpApp]

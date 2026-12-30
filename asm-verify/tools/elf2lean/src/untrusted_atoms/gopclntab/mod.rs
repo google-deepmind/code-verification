@@ -30,6 +30,7 @@
 //!   call/reachability discovery. Lean formatting lives in [`emit`]; CLI dispatch and filesystem
 //!   I/O live in [`cli`].
 
+pub mod abi;
 pub mod cli;
 pub mod emit;
 
@@ -1194,8 +1195,8 @@ impl<'a> ElfView<'a> {
             if sh.sh_type(endian) != elf::SHT_PROGBITS {
                 continue;
             }
-            let flags = sh.sh_flags(endian);
-            if flags & u64::from(elf::SHF_ALLOC) == 0 {
+            let flags = sh.sh_flags(endian).0;
+            if flags & elf::SHF_ALLOC.0 == 0 {
                 continue;
             }
             let name_bytes = sh_table
@@ -1252,7 +1253,7 @@ impl<'a> ElfView<'a> {
         }
 
         Ok(Self {
-            machine,
+            machine: machine.0,
             segments,
             sections,
             symbols,
@@ -1470,7 +1471,7 @@ fn scan_for_moduledata(view: &ElfView<'_>, pcln_vaddr: u64, hdr: &PcHeader) -> O
         }
     }
     for sec in &view.sections {
-        if !preferred.contains(&sec.name.as_str()) && (sec.flags & u64::from(elf::SHF_WRITE)) != 0 {
+        if !preferred.contains(&sec.name.as_str()) && (sec.flags & elf::SHF_WRITE.0) != 0 {
             candidates.push(sec);
         }
     }
@@ -2001,7 +2002,7 @@ pub fn parse_gopclntab(elf_bytes: &[u8], opts: &ParseOptions<'_>) -> Result<GoPc
         });
     }
 
-    let is_aarch64 = view.machine == elf::EM_AARCH64;
+    let is_aarch64 = view.machine == elf::EM_AARCH64.0;
     if !is_aarch64 {
         warnings.push(format!(
             "ELF e_machine is {:#x} (not EM_AARCH64); skipping AArch64 BL/CFG analysis",

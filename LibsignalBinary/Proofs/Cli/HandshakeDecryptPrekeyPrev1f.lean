@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1d
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1e
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `Chain::merge` V5 Machine Proof (`Cli.HandshakeDecryptPrekeyPrev1f`)
@@ -46,6 +47,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1f
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

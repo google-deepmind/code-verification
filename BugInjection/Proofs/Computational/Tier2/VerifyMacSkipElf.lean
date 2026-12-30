@@ -212,7 +212,8 @@ open LibsignalBinary.Proofs.Cli.MainExecDefs (
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   CliStartupPlacement brk_bounds_of_wellFormed cliInputs0 cliInputs0_valid
   cliMuslAllocDepsGib2 cliMuslAllocDepsGib2_ctx cli_loadState_ok cli_loadState_sp_and_cap
-  fsViewOfEntries fsView_eq_fsViewOfEntries sampleNttStuckAdequacyDet_holds
+  fsViewOfEntries fsView_eq_fsViewOfEntries loadState_carve_of_baseline
+  loadState_ok_of_baseline sampleNttStuckAdequacyDet_holds
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
@@ -350,8 +351,8 @@ private theorem mutantCliBin_runtimeFmt_loaded_ok :
 
 private theorem cliReachesSampleNttStuck_to_keygen {elf : ElfImage} {i : Inputs}
     (h : CliReachesSampleNttStuck elf i) : CliReachesSampleNttStuckKeygen elf i := by
-  rcases h with ⟨s0, u, hload, hsteps, hrun, hst⟩
-  exact ⟨s0, u, hload, hsteps, hrun, Or.inl hst⟩
+  rcases h with ⟨cpu, hval, hauxv, s0, u, hload, hsteps, hrun, hst⟩
+  exact ⟨cpu, hval, hauxv, s0, u, hload, hsteps, hrun, Or.inl hst⟩
 
 private theorem outcomeOrExcusedAbort_mono_exc {exc1 exc2 : Inputs → Prop} {run : CliRun}
     {i : Inputs} {P Q : Outcome → Prop}
@@ -381,9 +382,9 @@ private theorem mutantCliElf_keygen_for_ok
           (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen mutantCliElfImage)
       (cliRun mutantCliElfImage) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) := by
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) := by
   intro inp fs0 tree'
-  let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with tree := tree' }))
+  let P : Outcome → Prop := (· = .exited 0 [] (fsView (fs0.setTree tree')))
   obtain ⟨hascii, hfit⟩ :=
     LibsignalBinary.Proofs.Cli.AddressParamDefs.argv_valid_of_validCliAddress haddr (.keygen addr n)
       (Or.inr (Or.inr (Or.inr ⟨n, hn, rfl⟩)))
@@ -401,19 +402,21 @@ private theorem mutantCliElf_keygen_for_ok
     have hlen : t.toList.length = 452 + 352 * n := t.2
     exact LibsignalBinary.Proofs.Cli.MainBridge2.loadableFile_coins (by omega)
   obtain ⟨_, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := mutantCliElfImage_spec_all
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
+  obtain ⟨sBase, hloadBase⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
+  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hloadBase).1
   obtain ⟨hb_min, hb_lim⟩ :=
     brk_bounds_of_wellFormed hwf' hentry mutantCliBinStartupPlacement.entry_ge_mmap_min hbrk
   let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
   let muslDeps := cliMuslAllocDepsGib2 onExit mutantCliBinStartupPlacement.cliAll
     mutantCliBinStartupPlacement.sym_errno
   refine LibsignalBinary.Proofs.Cli.MainExecKeygenTop.sampleNttStuckAdequacyKeygen_holds
-    mutantCliElfImage mutantPl inp s0 P (fun _ _ h1 h2 => h1.trans h2.symm) hload mutantCliElf_symtab ?_
+    mutantCliElfImage mutantPl inp P (fun _ _ h1 h2 => h1.trans h2.symm)
+    (fun cpu _ _ => loadState_ok_of_baseline hloadBase cpu) mutantCliElf_symtab ?_
+  intro cpu s0 hvalid hauxv hload
   refine cli_mutant_start_execAt_of_mallocng .gib2
     (finalOut := []) (finalTree := tree') mutantCliBinStartupPlacement
-    mutantCliBinTlsLayout hentry hphdr hphent hphnum hbrk hascii hfit hload
-    (mutantCliBin_carve_static mutantCliElfImage_parse hload)
+    mutantCliBinTlsLayout hentry hphdr hphent hphnum hbrk hascii hfit hvalid hauxv hload
+    (loadState_carve_of_baseline (fun sB hB => mutantCliBin_carve_static mutantCliElfImage_parse hB) hload)
     mutantCliBin_core_loaded_ok mutantCliBin_startupCli_loaded_ok mutantCliBin_writable_ok
     (cliMkMallocngGib2 mutantHplStart s0.sp inp P 0x200040#64 9)
     (fun γ => by
@@ -961,15 +964,15 @@ private theorem mut_cliMainPost_align {onExit : ProcessOutcome → Prop} {pl : L
     rbOut.x0 = code
   have hmk : ∀ {Rest : SepProp} (code : Nat) (out : List (BitVec 8)) (tr : FsTree),
       code < 256 → rbOut.x0 = BitVec.ofNat 64 code →
-      Q (.exited code out (fsView { fs0 with tree := tr })) →
+      Q (.exited code out (fsView (fs0.setTree tr))) →
       (Rest ⊢ stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) →
       Rest ⊢ ∃ₛ c : Nat,
         ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
           Q (.exited c out (fsViewOfEntries tr.entries))⌝ ∗
         stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr :=
     fun code out tr hc hr hq hsp =>
-      have hfv : fsView { fs0 with tree := tr } = fsViewOfEntries tr.entries :=
-        fsView_eq_fsViewOfEntries { fs0 with tree := tr }
+      have hfv : fsView (fs0.setTree tr) = fsViewOfEntries tr.entries :=
+        fsView_eq_fsViewOfEntries (fs0.setTree tr)
       Entails.trans hsp (Entails.trans
         (pure_sepConj_intro_left (And.intro hc (And.intro hr (hfv ▸ hq))) Entails.rfl)
         (sepExists_intro (fun c =>
@@ -1074,19 +1077,21 @@ private theorem mut_cli_run_adequacy
   let Q0 : Outcome → Prop := (· = cliExecEval (cliRunEval mutHops) cmd fs0 coins i.stdin)
   have hQ0 : Q0 (cliExecEval (cliRunEval mutHops) cmd fs0 coins i.stdin) := rfl
   obtain ⟨_, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := mutantCliElfImage_spec_all
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
+  obtain ⟨sBase, hloadBase⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
+  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hloadBase).1
   obtain ⟨hb_min, hb_lim⟩ :=
     brk_bounds_of_wellFormed hwf' hentry mutantCliBinStartupPlacement.entry_ge_mmap_min hbrk
   let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
   let muslDeps := cliMuslAllocDepsGib2 onExit mutantCliBinStartupPlacement.cliAll
     mutantCliBinStartupPlacement.sym_errno
-  refine sampleNttStuckAdequacyDet_holds mutantCliElfImage mutantPl i s0 Q0
-    (fun _ _ h1 h2 => h1.trans h2.symm) hload mutantCliElf_symtab ?_
+  refine sampleNttStuckAdequacyDet_holds mutantCliElfImage mutantPl i Q0
+    (fun _ _ h1 h2 => h1.trans h2.symm)
+    (fun cpu _ _ => loadState_ok_of_baseline hloadBase cpu) mutantCliElf_symtab ?_
+  intro cpu s0 hvalid hauxv hload
   refine cli_mutant_start_execAt_of_mallocng .gib2
     (finalOut := t.1) (finalTree := t.2.1) mutantCliBinStartupPlacement
-    mutantCliBinTlsLayout hentry hphdr hphent hphnum hbrk hascii hfit hload
-    (mutantCliBin_carve_static mutantCliElfImage_parse hload)
+    mutantCliBinTlsLayout hentry hphdr hphent hphnum hbrk hascii hfit hvalid hauxv hload
+    (loadState_carve_of_baseline (fun sB hB => mutantCliBin_carve_static mutantCliElfImage_parse hB) hload)
     mutantCliBin_core_loaded_ok mutantCliBin_startupCli_loaded_ok mutantCliBin_writable_ok
     (cliMkMallocngGib2 mutantHplStart s0.sp i Q0 0x200040#64 9)
     (fun γ => by
@@ -2172,7 +2177,7 @@ private theorem mutantCliElf_clause3
             injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩
             exact commitStoresValid_replace_session_bytes hcom_base hsd_len)
       have hev_mut1 : ∃ tr', cliExecEval (cliRunEval mutHops) cmd fs1 (keyToBytes32 rc) (wireWhisper :: body) =
-          .exited 0 pt (fsView { fs1 with tree := tr' }) := by
+          .exited 0 pt (fsView (fs1.setTree tr')) := by
         rw [hev1]
         dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
         rw [hev2]

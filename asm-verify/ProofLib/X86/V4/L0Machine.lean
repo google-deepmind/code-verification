@@ -52,6 +52,7 @@ theorem x86ReadLoc_ty (s : X86.State) (l : X86Loc) :
   | gpr _ => rfl
   | xmm _ => rfl
   | flag f => cases f <;> rfl
+  | ymmHi _ => rfl
 
 private theorem regFile_get_set_eq (rf : X86.RegFile) (r : X86.Reg64) (v : BitVec 64) :
     (rf.set r v).get r = v := by
@@ -69,6 +70,15 @@ private theorem xmmRegFile_get_set_eq (xf : X86.XmmRegFile) (x : X86.XmmReg) (v 
 private theorem xmmRegFile_get_set_ne (xf : X86.XmmRegFile) {x1 x2 : X86.XmmReg} (hne : x1 ≠ x2)
     (v : BitVec 128) :
     (xf.set x2 v).get x1 = xf.get x1 := by
+  cases x1 <;> cases x2 <;> first | exact absurd rfl hne | rfl
+
+private theorem vecHiFile_getHi16_setHi16_eq (vf : X86.VecHiFile) (x : X86.XmmReg) (v : BitVec 384) :
+    (vf.setHi16 x v).getHi16 x = v := by
+  cases x <;> rfl
+
+private theorem vecHiFile_getHi16_setHi16_ne (vf : X86.VecHiFile) {x1 x2 : X86.XmmReg} (hne : x1 ≠ x2)
+    (v : BitVec 384) :
+    (vf.setHi16 x2 v).getHi16 x1 = vf.getHi16 x1 := by
   cases x1 <;> cases x2 <;> first | exact absurd rfl hne | rfl
 
 theorem x86ReadLoc_writeOneLoc_eq (s : X86.State) (l : X86Loc) (v : Val)
@@ -91,6 +101,15 @@ theorem x86ReadLoc_writeOneLoc_eq (s : X86.State) (l : X86Loc) (v : Val)
       cases v with
       | bool b => cases f <;> rfl
       | _ => simp [x86LocValTy, Val.ty] at hty
+  | ymmHi x =>
+      cases v with
+      | v128 bv =>
+          simp only [x86WriteOneLoc, x86ReadLoc, Val.as128, vecHiFile_getHi16_setHi16_eq]
+          congr 1
+          ext i hi
+          simp [hi]
+          omega
+      | _ => simp [x86LocValTy, Val.ty] at hty
 
 theorem x86ReadLoc_writeOneLoc_ne (s : X86.State) (l l' : X86Loc) (v : Val) (hne : l' ≠ l) :
     x86ReadLoc (x86WriteOneLoc s l v) l' = x86ReadLoc s l' := by
@@ -103,6 +122,7 @@ theorem x86ReadLoc_writeOneLoc_ne (s : X86.State) (l l' : X86Loc) (v : Val) (hne
             regFile_get_set_ne _ hrr']
       | xmm _ => rfl
       | flag f' => cases f' <;> rfl
+      | ymmHi _ => rfl
   | xmm x =>
       cases l' with
       | gpr _ => rfl
@@ -111,6 +131,7 @@ theorem x86ReadLoc_writeOneLoc_ne (s : X86.State) (l l' : X86Loc) (v : Val) (hne
           simp only [x86WriteOneLoc, x86ReadLoc, X86.CpuState.writeXmm, X86.CpuState.readXmm,
             xmmRegFile_get_set_ne _ hxx']
       | flag f' => cases f' <;> rfl
+      | ymmHi _ => rfl
   | flag f =>
       cases l' with
       | gpr _ => cases f <;> rfl
@@ -118,6 +139,15 @@ theorem x86ReadLoc_writeOneLoc_ne (s : X86.State) (l l' : X86Loc) (v : Val) (hne
       | flag f' =>
           have hff' : f' ≠ f := fun h => hne (congrArg X86Loc.flag h)
           cases f <;> cases f' <;> first | exact absurd rfl hff' | rfl
+      | ymmHi _ => cases f <;> rfl
+  | ymmHi x =>
+      cases l' with
+      | gpr _ => rfl
+      | xmm _ => rfl
+      | flag f' => cases f' <;> rfl
+      | ymmHi x' =>
+          have hxx' : x' ≠ x := fun h => hne (congrArg X86Loc.ymmHi h)
+          simp only [x86WriteOneLoc, x86ReadLoc, vecHiFile_getHi16_setHi16_ne _ hxx']
 
 theorem x86WriteOneLoc_eligible_preserves_sp (s : X86.State) (l : X86Loc) (v : Val)
     (hElig : x86EligibleLoc l = true) :
@@ -130,6 +160,7 @@ theorem x86WriteOneLoc_eligible_preserves_sp (s : X86.State) (l : X86Loc) (v : V
         regFile_get_set_ne _ hne]
   | xmm _ => rfl
   | flag f => cases f <;> rfl
+  | ymmHi _ => rfl
 
 theorem x86WriteOneLoc_preserves_tls (s : X86.State) (l : X86Loc) (v : Val) :
     (x86WriteOneLoc s l v).fsBase = s.fsBase := by
@@ -137,6 +168,7 @@ theorem x86WriteOneLoc_preserves_tls (s : X86.State) (l : X86Loc) (v : Val) :
   | gpr _ => rfl
   | xmm _ => rfl
   | flag f => cases f <;> rfl
+  | ymmHi _ => rfl
 
 theorem x86WriteLocs_eligible_preserves_sp (s : X86.State)
     (outLocs : List X86Loc) (outs : List Val)

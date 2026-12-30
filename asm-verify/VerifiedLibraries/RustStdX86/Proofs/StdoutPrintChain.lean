@@ -18,20 +18,19 @@ public import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.OnceCallTail
 public import VerifiedLibraries.RustStdX86.Proofs.TlsGd
 public import VerifiedLibraries.RustStdX86.Proofs.FmtWrite
-public import VerifiedLibraries.RustStdX86.Proofs.RawVecGrow
+public import VerifiedLibraries.RustStdX86.Proofs.RawVecGrowDefs
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutWriteChain
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutLockWriteAll
 public import VerifiedLibraries.RustStdX86.Proofs.U64FmtInner
-public import VerifiedLibraries.RustStdX86.Proofs.DisplayU64
 
 import ProofLib.Core.ABI.RodataRelocCore
-import VerifiedLibraries.RustStdX86.Proofs.DropHandler
-import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupBase
+import VerifiedLibraries.RustStdX86.Proofs.DisplayU64
 import VerifiedLibraries.RustStdX86.Proofs.OnceLockInit
 import VerifiedLibraries.RustStdX86.Proofs.StdoutWriteChain2
 import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
 import VerifiedLibraries.RustStdX86.Proofs.StepExtras
 import VerifiedLibraries.RustStdX86.Proofs.StepExtrasW5
+import VerifiedLibraries.RustStdX86.Proofs.StepCommon
 
 /-!
 # Verified `std::io::stdio` Print Chain (`VerifiedLibraries.RustStdX86.Proofs.StdoutPrintChain`)
@@ -95,7 +94,8 @@ private theorem reaches_done_spc {cfg : RunCfg} {pc : BitVec 64} {P : X86.SepPro
   X86.Reaches.mono_post (fun _ => X86.pure_sepConj_elim_left fun heq => heq ▸ h)
     (X86.Reaches.refl cfg pc P)
 
-private theorem bv64_sub_sub_spc (x a b : BitVec 64) : x - a - b = x - (a + b) := by bv_omega
+private theorem bv64_sub_sub_spc (x a b : BitVec 64) : x - a - b = x - (a + b) :=
+  bv64_sub_sub_const_eq x a b (a + b) rfl
 
 private theorem bupd_bind_spc {P Q R : X86.SepProp}
     (h1 : P ⊢ |==> Q) (h2 : Q ⊢ |==> R) : P ⊢ |==> R :=
@@ -449,25 +449,25 @@ private theorem cap_code15d {pl : LinkPlacement} {slice : List (BitVec 8)}
   have hCode := codeAt_atom_subslice hReal (off := 0x15d) (len := 1) (by decide +kernel)
   rw [hSub'] at hCode; exact hCode
 
-private theorem dec_push_rbp : X86.decode [0x55#8] = some (.push .Q64 (.reg .rbp), 1) := by decide
-private theorem dec_mov_rbp_rsp : X86.decode [0x48#8, 0x89#8, 0xe5#8] = some (.mov .Q64 (.reg .rbp) (.reg .rsp), 3) := by decide
-private theorem dec_push_r15 : X86.decode [0x41#8, 0x57#8] = some (.push .Q64 (.reg .r15), 2) := by decide
-private theorem dec_push_r14 : X86.decode [0x41#8, 0x56#8] = some (.push .Q64 (.reg .r14), 2) := by decide
-private theorem dec_push_r13 : X86.decode [0x41#8, 0x55#8] = some (.push .Q64 (.reg .r13), 2) := by decide
-private theorem dec_push_r12 : X86.decode [0x41#8, 0x54#8] = some (.push .Q64 (.reg .r12), 2) := by decide
-private theorem dec_push_rbx : X86.decode [0x53#8] = some (.push .Q64 (.reg .rbx), 1) := by decide
-private theorem dec_sub_rsp_18 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x18#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x18#64), 4) := by decide
-private theorem dec_test_al_al : X86.decode [0x84#8, 0xc0#8] = some (.test .B8 (.reg8 .al) (.reg8 .al), 2) := by decide
-private theorem dec_je_12d : X86.decode [0x0f#8, 0x84#8, 0x2d#8, 0x01#8, 0x00#8, 0x00#8] = some (.jccRel .e 0x12d#64, 6) := by decide
-private theorem dec_xor_eax_eax : X86.decode [0x31#8, 0xc0#8] = some (.alu .xor .D32 (.reg .rax) (.reg .rax), 2) := by decide
-private theorem dec_add_rsp_18 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x18#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x18#64), 4) := by decide
-private theorem dec_pop_rbx : X86.decode [0x5b#8] = some (.pop .Q64 (.reg .rbx), 1) := by decide
-private theorem dec_pop_r12 : X86.decode [0x41#8, 0x5c#8] = some (.pop .Q64 (.reg .r12), 2) := by decide
-private theorem dec_pop_r13 : X86.decode [0x41#8, 0x5d#8] = some (.pop .Q64 (.reg .r13), 2) := by decide
-private theorem dec_pop_r14 : X86.decode [0x41#8, 0x5e#8] = some (.pop .Q64 (.reg .r14), 2) := by decide
-private theorem dec_pop_r15 : X86.decode [0x41#8, 0x5f#8] = some (.pop .Q64 (.reg .r15), 2) := by decide
-private theorem dec_pop_rbp : X86.decode [0x5d#8] = some (.pop .Q64 (.reg .rbp), 1) := by decide
-private theorem dec_ret : X86.decode [0xc3#8] = some (.ret 0#16, 1) := by decide
+private theorem dec_push_rbp : X86.decode [0x55#8] = some (.push .Q64 (.reg .rbp), 1) := rfl
+private theorem dec_mov_rbp_rsp : X86.decode [0x48#8, 0x89#8, 0xe5#8] = some (.mov .Q64 (.reg .rbp) (.reg .rsp), 3) := rfl
+private theorem dec_push_r15 : X86.decode [0x41#8, 0x57#8] = some (.push .Q64 (.reg .r15), 2) := rfl
+private theorem dec_push_r14 : X86.decode [0x41#8, 0x56#8] = some (.push .Q64 (.reg .r14), 2) := rfl
+private theorem dec_push_r13 : X86.decode [0x41#8, 0x55#8] = some (.push .Q64 (.reg .r13), 2) := rfl
+private theorem dec_push_r12 : X86.decode [0x41#8, 0x54#8] = some (.push .Q64 (.reg .r12), 2) := rfl
+private theorem dec_push_rbx : X86.decode [0x53#8] = some (.push .Q64 (.reg .rbx), 1) := rfl
+private theorem dec_sub_rsp_18 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x18#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x18#64), 4) := rfl
+private theorem dec_test_al_al : X86.decode [0x84#8, 0xc0#8] = some (.test .B8 (.reg8 .al) (.reg8 .al), 2) := rfl
+private theorem dec_je_12d : X86.decode [0x0f#8, 0x84#8, 0x2d#8, 0x01#8, 0x00#8, 0x00#8] = some (.jccRel .e 0x12d#64, 6) := rfl
+private theorem dec_xor_eax_eax : X86.decode [0x31#8, 0xc0#8] = some (.alu .xor .D32 (.reg .rax) (.reg .rax), 2) := rfl
+private theorem dec_add_rsp_18 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x18#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x18#64), 4) := rfl
+private theorem dec_pop_rbx : X86.decode [0x5b#8] = some (.pop .Q64 (.reg .rbx), 1) := rfl
+private theorem dec_pop_r12 : X86.decode [0x41#8, 0x5c#8] = some (.pop .Q64 (.reg .r12), 2) := rfl
+private theorem dec_pop_r13 : X86.decode [0x41#8, 0x5d#8] = some (.pop .Q64 (.reg .r13), 2) := rfl
+private theorem dec_pop_r14 : X86.decode [0x41#8, 0x5e#8] = some (.pop .Q64 (.reg .r14), 2) := rfl
+private theorem dec_pop_r15 : X86.decode [0x41#8, 0x5f#8] = some (.pop .Q64 (.reg .r15), 2) := rfl
+private theorem dec_pop_rbp : X86.decode [0x5d#8] = some (.pop .Q64 (.reg .rbp), 1) := rfl
+private theorem dec_ret : X86.decode [0xc3#8] = some (.ret 0#16, 1) := rfl
 
 private theorem decode_movzx_eax_rip8_spc (b0 b1 b2 b3 : BitVec 8) :
     X86.decode [0x0f#8, 0xb6#8, 0x05#8, b0, b1, b2, b3] =
@@ -518,12 +518,12 @@ private theorem stack_split_72_spc (rsp0 : BitVec 64) (cap : Nat)
   have h4 := X86.ptsToUninit_add (addr := rsp0 - 32#64) (n := 8) (m := 24) (by decide)
   have h5 := X86.ptsToUninit_add (addr := rsp0 - 24#64) (n := 8) (m := 16) (by decide)
   have h6 := X86.ptsToUninit_add (addr := rsp0 - 16#64) (n := 8) (m := 8) (by decide)
-  rw [show rsp0 - 72#64 + 24#64 = rsp0 - 48#64 by bv_omega] at h1
-  rw [show rsp0 - 48#64 + 8#64 = rsp0 - 40#64 by bv_omega] at h2
-  rw [show rsp0 - 40#64 + 8#64 = rsp0 - 32#64 by bv_omega] at h3
-  rw [show rsp0 - 32#64 + 8#64 = rsp0 - 24#64 by bv_omega] at h4
-  rw [show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at h5
-  rw [show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at h6
+  rw [bv64_sub_add_const rsp0 72#64 24#64 48#64] at h1
+  rw [bv64_sub_add_const rsp0 48#64 8#64 40#64] at h2
+  rw [bv64_sub_add_const rsp0 40#64 8#64 32#64] at h3
+  rw [bv64_sub_add_const rsp0 32#64 8#64 24#64] at h4
+  rw [bv64_sub_add_const rsp0 24#64 8#64 16#64] at h5
+  rw [bv64_sub_add_const rsp0 16#64 8#64 8#64] at h6
   rw [h1, h2, h3, h4, h5, h6]
   exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
 
@@ -673,7 +673,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
   have s14f := step_add_reg64_imm (cfg := runCfg) (pc := base + 0x14f#64) (imm := 0x18#64)
     (bs := [0x48#8, 0x83#8, 0xc4#8, 0x18#8]) (r := .rsp) (rb := rb14f) (hNoExt _) (by decide) (by decide) dec_add_rsp_18
   rw [hReg .rsp, show (rb1.writeReg64 .rax 0#64).readReg64 .rsp = rsp0 - 72#64 by simp [r64_write_eq_spc, hRsp1],
-      hDf14f, show rsp0 - 72#64 + 0x18#64 = rsp0 - 48#64 by bv_omega] at s14f
+      hDf14f, bv64_sub_add_const rsp0 72#64 0x18#64 48#64] at s14f
   generalize hrf : (computeAdd .Q64 (rsp0 - 72#64) 0x18#64 false false).2 = rf at s14f
   have hrfDf : rf.df = false := by rw [← hrf]; exact computeAdd_df_spc _ _ _ _ _
   refine step_bind_c_spc (hSliceAt 2 4 [0x48#8, 0x83#8, 0xc4#8, 0x18#8] (by decide) rfl) s14f (by sep_perm) ?_
@@ -683,7 +683,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_rbx
   dsimp only at s53
   rw [show rb53.readReg64 .rsp = rsp0 - 48#64 by simp [rb53, readReg64_setRFlags, r64_write_eq_spc],
-      show rsp0 - 48#64 + 8#64 = rsp0 - 40#64 by bv_omega] at s53
+      bv64_sub_add_const rsp0 48#64 8#64 40#64] at s53
   refine step_bind_c_spc (hSliceAt 6 1 [0x5b#8] (by decide) rfl) s53 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x153#64 : BitVec 64) + BitVec.ofNat 64 [0x5b#8].length = 0x154#64 from rfl]
   let rb54 := (rb53.writeReg64 .rsp (rsp0 - 40#64)).writeReg64 .rbx sRbx
@@ -691,7 +691,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_r12
   dsimp only at s54
   rw [show rb54.readReg64 .rsp = rsp0 - 40#64 by simp [rb54, r64_write_eq_spc],
-      show rsp0 - 40#64 + 8#64 = rsp0 - 32#64 by bv_omega] at s54
+      bv64_sub_add_const rsp0 40#64 8#64 32#64] at s54
   refine step_bind_c_spc (hSliceAt 7 2 [0x41#8, 0x5c#8] (by decide) rfl) s54 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x154#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5c#8].length = 0x156#64 from rfl]
   let rb56 := (rb54.writeReg64 .rsp (rsp0 - 32#64)).writeReg64 .r12 sR12
@@ -699,7 +699,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_r13
   dsimp only at s56
   rw [show rb56.readReg64 .rsp = rsp0 - 32#64 by simp [rb56, r64_write_eq_spc],
-      show rsp0 - 32#64 + 8#64 = rsp0 - 24#64 by bv_omega] at s56
+      bv64_sub_add_const rsp0 32#64 8#64 24#64] at s56
   refine step_bind_c_spc (hSliceAt 9 2 [0x41#8, 0x5d#8] (by decide) rfl) s56 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x156#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5d#8].length = 0x158#64 from rfl]
   let rb58 := (rb56.writeReg64 .rsp (rsp0 - 24#64)).writeReg64 .r13 sR13
@@ -707,7 +707,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_r14
   dsimp only at s58
   rw [show rb58.readReg64 .rsp = rsp0 - 24#64 by simp [rb58, r64_write_eq_spc],
-      show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at s58
+      bv64_sub_add_const rsp0 24#64 8#64 16#64] at s58
   refine step_bind_c_spc (hSliceAt 11 2 [0x41#8, 0x5e#8] (by decide) rfl) s58 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x158#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5e#8].length = 0x15a#64 from rfl]
   let rb5a := (rb58.writeReg64 .rsp (rsp0 - 16#64)).writeReg64 .r14 sR14
@@ -715,7 +715,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_r15
   dsimp only at s5a
   rw [show rb5a.readReg64 .rsp = rsp0 - 16#64 by simp [rb5a, r64_write_eq_spc],
-      show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at s5a
+      bv64_sub_add_const rsp0 16#64 8#64 8#64] at s5a
   refine step_bind_c_spc (hSliceAt 13 2 [0x41#8, 0x5f#8] (by decide) rfl) s5a (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x15a#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5f#8].length = 0x15c#64 from rfl]
   let rb5c := (rb5a.writeReg64 .rsp (rsp0 - 8#64)).writeReg64 .r15 sR15
@@ -723,7 +723,7 @@ private theorem cap_epilogue_14d_ret {runCfg : RunCfg} {pl : LinkPlacement}
     (hNoExt _) (by decide) (by decide) dec_pop_rbp
   dsimp only at s5c
   rw [show rb5c.readReg64 .rsp = rsp0 - 8#64 by simp [rb5c, r64_write_eq_spc],
-      show rsp0 - 8#64 + 8#64 = rsp0 by bv_omega] at s5c
+      bv64_sub_add_cancel rsp0 8#64] at s5c
   refine step_bind_c_spc (hSliceAt 15 1 [0x5d#8] (by decide) rfl) s5c (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x15c#64 : BitVec 64) + BitVec.ofNat 64 [0x5d#8].length = 0x15d#64 from rfl]
   let rb5d := (rb5c.writeReg64 .rsp rsp0).writeReg64 .rbp sRbp
@@ -1019,44 +1019,44 @@ private theorem wf_code_c4 {pl : LinkPlacement} {slice : List (BitVec 8)}
   refine X86.Entails.trans (X86.Entails.of_eq (X86.pers_dup _)) ?_
   exact X86.sepConj_mono h1 h2
 
-private theorem dec_sub_rsp_30 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x30#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x30#64), 4) := by decide
-private theorem dec_mov_rbx_rdx : X86.decode [0x48#8, 0x89#8, 0xd3#8] = some (.mov .Q64 (.reg .rbx) (.reg .rdx), 3) := by decide
-private theorem dec_mov_r14_rsi : X86.decode [0x49#8, 0x89#8, 0xf6#8] = some (.mov .Q64 (.reg .r14) (.reg .rsi), 3) := by decide
-private theorem dec_mov_rax_rdi0 : X86.decode [0x48#8, 0x8b#8, 0x07#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .rdi 0#64)), 3) := by decide
-private theorem dec_mov_r15_rax0 : X86.decode [0x4c#8, 0x8b#8, 0x38#8] = some (.mov .Q64 (.reg .r15) (.mem (baseDispAddr .rax 0#64)), 3) := by decide
-private theorem dec_mov_r12_rax0 : X86.decode [0x4c#8, 0x8b#8, 0x20#8] = some (.mov .Q64 (.reg .r12) (.mem (baseDispAddr .rax 0#64)), 3) := by decide
-private theorem dec_test_r12_r12 : X86.decode [0x4d#8, 0x85#8, 0xe4#8] = some (.test .Q64 (.reg .r12) (.reg .r12), 3) := by decide
-private theorem dec_je_1d : X86.decode [0x74#8, 0x1d#8] = some (.jccRel .e 0x1d#64, 2) := by decide
-private theorem dec_mov_rax_r150 : X86.decode [0x49#8, 0x8b#8, 0x07#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .r15 0#64)), 3) := by decide
-private theorem dec_cmp_r12_rax : X86.decode [0x49#8, 0x39#8, 0xc4#8] = some (.alu .cmp .Q64 (.reg .r12) (.reg .rax), 3) := by decide
-private theorem dec_jne_49 : X86.decode [0x75#8, 0x49#8] = some (.jccRel .ne 0x49#64, 2) := by decide
-private theorem dec_mov_ecx_1 : X86.decode [0xb9#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.reg .rcx) (.imm 1#64), 5) := by decide
-private theorem dec_cmpxchg_r15_8 : X86.decode [0xf0#8, 0x41#8, 0x0f#8, 0xb1#8, 0x4f#8, 0x08#8] = some (.lockCmpxchg .D32 (baseDispAddr .r15 8#64) (.reg .rcx), 6) := by decide
-private theorem dec_jne_c7 : X86.decode [0x0f#8, 0x85#8, 0xc7#8, 0x00#8, 0x00#8, 0x00#8] = some (.jccRel .ne 0xc7#64, 6) := by decide
-private theorem dec_mov_r150_r12 : X86.decode [0x4d#8, 0x89#8, 0x27#8] = some (.mov .Q64 (.mem (baseDispAddr .r15 0#64)) (.reg .r12), 3) := by decide
-private theorem dec_mov_r15c_1 : X86.decode [0x41#8, 0xc7#8, 0x47#8, 0x0c#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.mem (baseDispAddr .r15 0xc#64)) (.imm 1#64), 8) := by decide
-private theorem dec_mov_rbp28_r15 : X86.decode [0x4c#8, 0x89#8, 0x7d#8, 0xd8#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffd8#64)) (.reg .r15), 4) := by decide
-private theorem dec_lea_rax_rbp28 : X86.decode [0x48#8, 0x8d#8, 0x45#8, 0xd8#8] = some (.lea .Q64 .rax (baseDispAddr .rbp 0xffffffffffffffd8#64), 4) := by decide
-private theorem dec_mov_rbp38_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xc8#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffc8#64)) (.reg .rax), 4) := by decide
-private theorem dec_mov_rbp30_0 : X86.decode [0x48#8, 0xc7#8, 0x45#8, 0xd0#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddrDh .rbp 0xffffffffffffffd0#64)) (.imm 0#64), 8) := by decide
-private theorem dec_lea_rdi_rbp38 : X86.decode [0x48#8, 0x8d#8, 0x7d#8, 0xc8#8] = some (.lea .Q64 .rdi (baseDispAddr .rbp 0xffffffffffffffc8#64), 4) := by decide
-private theorem dec_mov_rdx_r14 : X86.decode [0x4c#8, 0x89#8, 0xf2#8] = some (.mov .Q64 (.reg .rdx) (.reg .r14), 3) := by decide
-private theorem dec_mov_rcx_rbx : X86.decode [0x48#8, 0x89#8, 0xd9#8] = some (.mov .Q64 (.reg .rcx) (.reg .rbx), 3) := by decide
-private theorem dec_mov_ecx_eax : X86.decode [0x89#8, 0xc1#8] = some (.mov .D32 (.reg .rcx) (.reg .rax), 2) := by decide
-private theorem dec_mov_rax_rbp30 : X86.decode [0x48#8, 0x8b#8, 0x45#8, 0xd0#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .rbp 0xffffffffffffffd0#64)), 4) := by decide
-private theorem dec_test_cl_cl : X86.decode [0x84#8, 0xc9#8] = some (.test .B8 (.reg8 .cl) (.reg8 .cl), 2) := by decide
-private theorem dec_je_14 : X86.decode [0x74#8, 0x14#8] = some (.jccRel .e 0x14#64, 2) := by decide
-private theorem dec_test_rax_rax : X86.decode [0x48#8, 0x85#8, 0xc0#8] = some (.test .Q64 (.reg .rax) (.reg .rax), 3) := by decide
-private theorem dec_je_27 : X86.decode [0x74#8, 0x27#8] = some (.jccRel .e 0x27#64, 2) := by decide
-private theorem dec_mov_rsi_rbp28 : X86.decode [0x48#8, 0x8b#8, 0x75#8, 0xd8#8] = some (.mov .Q64 (.reg .rsi) (.mem (baseDispAddr .rbp 0xffffffffffffffd8#64)), 4) := by decide
-private theorem dec_dec_rsic : X86.decode [0xff#8, 0x4e#8, 0x0c#8] = some (.unary .dec .D32 (.mem (baseDispAddr .rsi 0xc#64)), 3) := by decide
-private theorem dec_jne_11 : X86.decode [0x75#8, 0x11#8] = some (.jccRel .ne 0x11#64, 2) := by decide
-private theorem dec_mov_rsi0_0 : X86.decode [0x48#8, 0xc7#8, 0x06#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddr .rsi 0#64)) (.imm 0#64), 7) := by decide
-private theorem dec_xor_ecx_ecx : X86.decode [0x31#8, 0xc9#8] = some (.alu .xor .D32 (.reg .rcx) (.reg .rcx), 2) := by decide
-private theorem dec_xchg_rsi8_ecx : X86.decode [0x87#8, 0x4e#8, 0x08#8] = some (.xchgMem .D32 (baseDispAddr .rsi 8#64) (.reg .rcx), 3) := by decide
-private theorem dec_cmp_ecx_2 : X86.decode [0x83#8, 0xf9#8, 0x02#8] = some (.alu .cmp .D32 (.reg .rcx) (.imm 2#64), 3) := by decide
-private theorem dec_je_55 : X86.decode [0x74#8, 0x55#8] = some (.jccRel .e 0x55#64, 2) := by decide
-private theorem dec_add_rsp_30 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x30#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x30#64), 4) := by decide
+private theorem dec_sub_rsp_30 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x30#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x30#64), 4) := rfl
+private theorem dec_mov_rbx_rdx : X86.decode [0x48#8, 0x89#8, 0xd3#8] = some (.mov .Q64 (.reg .rbx) (.reg .rdx), 3) := rfl
+private theorem dec_mov_r14_rsi : X86.decode [0x49#8, 0x89#8, 0xf6#8] = some (.mov .Q64 (.reg .r14) (.reg .rsi), 3) := rfl
+private theorem dec_mov_rax_rdi0 : X86.decode [0x48#8, 0x8b#8, 0x07#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .rdi 0#64)), 3) := rfl
+private theorem dec_mov_r15_rax0 : X86.decode [0x4c#8, 0x8b#8, 0x38#8] = some (.mov .Q64 (.reg .r15) (.mem (baseDispAddr .rax 0#64)), 3) := rfl
+private theorem dec_mov_r12_rax0 : X86.decode [0x4c#8, 0x8b#8, 0x20#8] = some (.mov .Q64 (.reg .r12) (.mem (baseDispAddr .rax 0#64)), 3) := rfl
+private theorem dec_test_r12_r12 : X86.decode [0x4d#8, 0x85#8, 0xe4#8] = some (.test .Q64 (.reg .r12) (.reg .r12), 3) := rfl
+private theorem dec_je_1d : X86.decode [0x74#8, 0x1d#8] = some (.jccRel .e 0x1d#64, 2) := rfl
+private theorem dec_mov_rax_r150 : X86.decode [0x49#8, 0x8b#8, 0x07#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .r15 0#64)), 3) := rfl
+private theorem dec_cmp_r12_rax : X86.decode [0x49#8, 0x39#8, 0xc4#8] = some (.alu .cmp .Q64 (.reg .r12) (.reg .rax), 3) := rfl
+private theorem dec_jne_49 : X86.decode [0x75#8, 0x49#8] = some (.jccRel .ne 0x49#64, 2) := rfl
+private theorem dec_mov_ecx_1 : X86.decode [0xb9#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.reg .rcx) (.imm 1#64), 5) := rfl
+private theorem dec_cmpxchg_r15_8 : X86.decode [0xf0#8, 0x41#8, 0x0f#8, 0xb1#8, 0x4f#8, 0x08#8] = some (.lockCmpxchg .D32 (baseDispAddr .r15 8#64) (.reg .rcx), 6) := rfl
+private theorem dec_jne_c7 : X86.decode [0x0f#8, 0x85#8, 0xc7#8, 0x00#8, 0x00#8, 0x00#8] = some (.jccRel .ne 0xc7#64, 6) := rfl
+private theorem dec_mov_r150_r12 : X86.decode [0x4d#8, 0x89#8, 0x27#8] = some (.mov .Q64 (.mem (baseDispAddr .r15 0#64)) (.reg .r12), 3) := rfl
+private theorem dec_mov_r15c_1 : X86.decode [0x41#8, 0xc7#8, 0x47#8, 0x0c#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.mem (baseDispAddr .r15 0xc#64)) (.imm 1#64), 8) := rfl
+private theorem dec_mov_rbp28_r15 : X86.decode [0x4c#8, 0x89#8, 0x7d#8, 0xd8#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffd8#64)) (.reg .r15), 4) := rfl
+private theorem dec_lea_rax_rbp28 : X86.decode [0x48#8, 0x8d#8, 0x45#8, 0xd8#8] = some (.lea .Q64 .rax (baseDispAddr .rbp 0xffffffffffffffd8#64), 4) := rfl
+private theorem dec_mov_rbp38_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xc8#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffc8#64)) (.reg .rax), 4) := rfl
+private theorem dec_mov_rbp30_0 : X86.decode [0x48#8, 0xc7#8, 0x45#8, 0xd0#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddrDh .rbp 0xffffffffffffffd0#64)) (.imm 0#64), 8) := rfl
+private theorem dec_lea_rdi_rbp38 : X86.decode [0x48#8, 0x8d#8, 0x7d#8, 0xc8#8] = some (.lea .Q64 .rdi (baseDispAddr .rbp 0xffffffffffffffc8#64), 4) := rfl
+private theorem dec_mov_rdx_r14 : X86.decode [0x4c#8, 0x89#8, 0xf2#8] = some (.mov .Q64 (.reg .rdx) (.reg .r14), 3) := rfl
+private theorem dec_mov_rcx_rbx : X86.decode [0x48#8, 0x89#8, 0xd9#8] = some (.mov .Q64 (.reg .rcx) (.reg .rbx), 3) := rfl
+private theorem dec_mov_ecx_eax : X86.decode [0x89#8, 0xc1#8] = some (.mov .D32 (.reg .rcx) (.reg .rax), 2) := rfl
+private theorem dec_mov_rax_rbp30 : X86.decode [0x48#8, 0x8b#8, 0x45#8, 0xd0#8] = some (.mov .Q64 (.reg .rax) (.mem (baseDispAddr .rbp 0xffffffffffffffd0#64)), 4) := rfl
+private theorem dec_test_cl_cl : X86.decode [0x84#8, 0xc9#8] = some (.test .B8 (.reg8 .cl) (.reg8 .cl), 2) := rfl
+private theorem dec_je_14 : X86.decode [0x74#8, 0x14#8] = some (.jccRel .e 0x14#64, 2) := rfl
+private theorem dec_test_rax_rax : X86.decode [0x48#8, 0x85#8, 0xc0#8] = some (.test .Q64 (.reg .rax) (.reg .rax), 3) := rfl
+private theorem dec_je_27 : X86.decode [0x74#8, 0x27#8] = some (.jccRel .e 0x27#64, 2) := rfl
+private theorem dec_mov_rsi_rbp28 : X86.decode [0x48#8, 0x8b#8, 0x75#8, 0xd8#8] = some (.mov .Q64 (.reg .rsi) (.mem (baseDispAddr .rbp 0xffffffffffffffd8#64)), 4) := rfl
+private theorem dec_dec_rsic : X86.decode [0xff#8, 0x4e#8, 0x0c#8] = some (.unary .dec .D32 (.mem (baseDispAddr .rsi 0xc#64)), 3) := rfl
+private theorem dec_jne_11 : X86.decode [0x75#8, 0x11#8] = some (.jccRel .ne 0x11#64, 2) := rfl
+private theorem dec_mov_rsi0_0 : X86.decode [0x48#8, 0xc7#8, 0x06#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddr .rsi 0#64)) (.imm 0#64), 7) := rfl
+private theorem dec_xor_ecx_ecx : X86.decode [0x31#8, 0xc9#8] = some (.alu .xor .D32 (.reg .rcx) (.reg .rcx), 2) := rfl
+private theorem dec_xchg_rsi8_ecx : X86.decode [0x87#8, 0x4e#8, 0x08#8] = some (.xchgMem .D32 (baseDispAddr .rsi 8#64) (.reg .rcx), 3) := rfl
+private theorem dec_cmp_ecx_2 : X86.decode [0x83#8, 0xf9#8, 0x02#8] = some (.alu .cmp .D32 (.reg .rcx) (.imm 2#64), 3) := rfl
+private theorem dec_je_55 : X86.decode [0x74#8, 0x55#8] = some (.jccRel .e 0x55#64, 2) := rfl
+private theorem dec_add_rsp_30 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x30#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x30#64), 4) := rfl
 
 private theorem decode_lea_rsi_rip_spc (b0 b1 b2 b3 : BitVec 8) :
     X86.decode [0x48#8, 0x8d#8, 0x35#8, b0, b1, b2, b3] =
@@ -1080,22 +1080,24 @@ private theorem stack_split_88_wf_spc (rsp0 : BitVec 64) (cap : Nat)
   have h6 := X86.ptsToUninit_add (addr := rsp0 - 32#64) (n := 8) (m := 24) (by decide)
   have h7 := X86.ptsToUninit_add (addr := rsp0 - 24#64) (n := 8) (m := 16) (by decide)
   have h8 := X86.ptsToUninit_add (addr := rsp0 - 16#64) (n := 8) (m := 8) (by decide)
-  rw [show rsp0 - 88#64 + 24#64 = rsp0 - 64#64 by bv_omega] at h1
-  rw [show rsp0 - 64#64 + 8#64 = rsp0 - 56#64 by bv_omega] at h2
-  rw [show rsp0 - 56#64 + 8#64 = rsp0 - 48#64 by bv_omega] at h3
-  rw [show rsp0 - 48#64 + 8#64 = rsp0 - 40#64 by bv_omega] at h4
-  rw [show rsp0 - 40#64 + 8#64 = rsp0 - 32#64 by bv_omega] at h5
-  rw [show rsp0 - 32#64 + 8#64 = rsp0 - 24#64 by bv_omega] at h6
-  rw [show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at h7
-  rw [show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at h8
+  rw [bv64_sub_add_const rsp0 88#64 24#64 64#64] at h1
+  rw [bv64_sub_add_const rsp0 64#64 8#64 56#64] at h2
+  rw [bv64_sub_add_const rsp0 56#64 8#64 48#64] at h3
+  rw [bv64_sub_add_const rsp0 48#64 8#64 40#64] at h4
+  rw [bv64_sub_add_const rsp0 40#64 8#64 32#64] at h5
+  rw [bv64_sub_add_const rsp0 32#64 8#64 24#64] at h6
+  rw [bv64_sub_add_const rsp0 24#64 8#64 16#64] at h7
+  rw [bv64_sub_add_const rsp0 16#64 8#64 8#64] at h8
   rw [h1, h2, h3, h4, h5, h6, h7, h8]
   exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
 
 private theorem bv64_rbp_disp_spc (rsp0 : BitVec 64) :
     (rsp0 - 8#64) + 0xffffffffffffffd8#64 = rsp0 - 48#64 ∧
     (rsp0 - 8#64) + 0xffffffffffffffd0#64 = rsp0 - 56#64 ∧
-    (rsp0 - 8#64) + 0xffffffffffffffc8#64 = rsp0 - 64#64 := by
-  exact ⟨by bv_omega, by bv_omega, by bv_omega⟩
+    (rsp0 - 8#64) + 0xffffffffffffffc8#64 = rsp0 - 64#64 :=
+  ⟨bv64_sub_add_neg_const rsp0 8#64 40#64 48#64,
+   bv64_sub_add_neg_const rsp0 8#64 48#64 56#64,
+   bv64_sub_add_neg_const rsp0 8#64 56#64 64#64⟩
 
 private theorem wf_part1_00_1b {runCfg : RunCfg} {pl : LinkPlacement}
     {slice : List (BitVec 8)} {rb0 : X86Regs}
@@ -1621,34 +1623,34 @@ private theorem wf_part4_cd_140 {runCfg : RunCfg} {pl : LinkPlacement}
   have s133 := step_add_reg64_imm (cfg := runCfg) (pc := base + 0x133#64) (imm := 0x30#64) (bs := [0x48#8, 0x83#8, 0xc4#8, 0x30#8]) (r := .rsp) (rb := rb131) (hNoExt _) (by decide) (by decide) dec_add_rsp_30
   rw [show rb131.readReg64 .rsp = rsp0 - 88#64 by simp [rb131, rb12e, readReg64_setRFlags, r64_write_eq_spc, hReg12b .rsp, rb120, rb11d, hReg119 .rsp, hRegee .rsp, rbd3, rbcf, hRsp],
       show rb131.rflags.df = false by simp [rb131, rflags_df_setRFlags_spc, hrf131_df],
-      show rsp0 - 88#64 + 0x30#64 = rsp0 - 40#64 by bv_omega] at s133
+      bv64_sub_add_const rsp0 88#64 0x30#64 40#64] at s133
   generalize hrf137 : (computeAdd .Q64 (rsp0 - 88#64) 0x30#64 false false).2 = rf137 at s133
   have hrf137_df : rf137.df = false := by rw [← hrf137]; exact computeAdd_df_spc _ _ _ _ _
   refine step_bind_c_spc (hAt117 28 4 [0x48#8, 0x83#8, 0xc4#8, 0x30#8] (by decide) rfl) s133 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x133#64 : BitVec 64) + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xc4#8, 0x30#8].length = 0x137#64 from rfl]
   let rb37 := (rb131.writeReg64 .rsp (rsp0 - 40#64)).setRFlags rf137
   have s37 := step_pop_reg64 (cfg := runCfg) (pc := base + 0x137#64) (bs := [0x5b#8]) (dst := .rbx) (rb := rb37) (q := .full) (v := sRbx) (hNoExt _) (by decide) (by decide) dec_pop_rbx
-  dsimp only at s37; rw [show rb37.readReg64 .rsp = rsp0 - 40#64 by simp [rb37, readReg64_setRFlags, r64_write_eq_spc], show rsp0 - 40#64 + 8#64 = rsp0 - 32#64 by bv_omega] at s37
+  dsimp only at s37; rw [show rb37.readReg64 .rsp = rsp0 - 40#64 by simp [rb37, readReg64_setRFlags, r64_write_eq_spc], bv64_sub_add_const rsp0 40#64 8#64 32#64] at s37
   refine step_bind_c_spc (hAt117 32 1 [0x5b#8] (by decide) rfl) s37 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x137#64 : BitVec 64) + BitVec.ofNat 64 [0x5b#8].length = 0x138#64 from rfl]
   let rb38 := (rb37.writeReg64 .rsp (rsp0 - 32#64)).writeReg64 .rbx sRbx
   have s38 := step_pop_reg64 (cfg := runCfg) (pc := base + 0x138#64) (bs := [0x41#8, 0x5c#8]) (dst := .r12) (rb := rb38) (q := .full) (v := sR12) (hNoExt _) (by decide) (by decide) dec_pop_r12
-  dsimp only at s38; rw [show rb38.readReg64 .rsp = rsp0 - 32#64 by simp [rb38, r64_write_eq_spc], show rsp0 - 32#64 + 8#64 = rsp0 - 24#64 by bv_omega] at s38
+  dsimp only at s38; rw [show rb38.readReg64 .rsp = rsp0 - 32#64 by simp [rb38, r64_write_eq_spc], bv64_sub_add_const rsp0 32#64 8#64 24#64] at s38
   refine step_bind_c_spc (hAt117 33 2 [0x41#8, 0x5c#8] (by decide) rfl) s38 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x138#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5c#8].length = 0x13a#64 from rfl]
   let rb3a := (rb38.writeReg64 .rsp (rsp0 - 24#64)).writeReg64 .r12 sR12
   have s3a := step_pop_reg64 (cfg := runCfg) (pc := base + 0x13a#64) (bs := [0x41#8, 0x5e#8]) (dst := .r14) (rb := rb3a) (q := .full) (v := sR14) (hNoExt _) (by decide) (by decide) dec_pop_r14
-  dsimp only at s3a; rw [show rb3a.readReg64 .rsp = rsp0 - 24#64 by simp [rb3a, r64_write_eq_spc], show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at s3a
+  dsimp only at s3a; rw [show rb3a.readReg64 .rsp = rsp0 - 24#64 by simp [rb3a, r64_write_eq_spc], bv64_sub_add_const rsp0 24#64 8#64 16#64] at s3a
   refine step_bind_c_spc (hAt117 35 2 [0x41#8, 0x5e#8] (by decide) rfl) s3a (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x13a#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5e#8].length = 0x13c#64 from rfl]
   let rb3c := (rb3a.writeReg64 .rsp (rsp0 - 16#64)).writeReg64 .r14 sR14
   have s3c := step_pop_reg64 (cfg := runCfg) (pc := base + 0x13c#64) (bs := [0x41#8, 0x5f#8]) (dst := .r15) (rb := rb3c) (q := .full) (v := sR15) (hNoExt _) (by decide) (by decide) dec_pop_r15
-  dsimp only at s3c; rw [show rb3c.readReg64 .rsp = rsp0 - 16#64 by simp [rb3c, r64_write_eq_spc], show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at s3c
+  dsimp only at s3c; rw [show rb3c.readReg64 .rsp = rsp0 - 16#64 by simp [rb3c, r64_write_eq_spc], bv64_sub_add_const rsp0 16#64 8#64 8#64] at s3c
   refine step_bind_c_spc (hAt117 37 2 [0x41#8, 0x5f#8] (by decide) rfl) s3c (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x13c#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5f#8].length = 0x13e#64 from rfl]
   let rb3e := (rb3c.writeReg64 .rsp (rsp0 - 8#64)).writeReg64 .r15 sR15
   have s3e := step_pop_reg64 (cfg := runCfg) (pc := base + 0x13e#64) (bs := [0x5d#8]) (dst := .rbp) (rb := rb3e) (q := .full) (v := sRbp) (hNoExt _) (by decide) (by decide) dec_pop_rbp
-  dsimp only at s3e; rw [show rb3e.readReg64 .rsp = rsp0 - 8#64 by simp [rb3e, r64_write_eq_spc], show rsp0 - 8#64 + 8#64 = rsp0 by bv_omega] at s3e
+  dsimp only at s3e; rw [show rb3e.readReg64 .rsp = rsp0 - 8#64 by simp [rb3e, r64_write_eq_spc], bv64_sub_add_cancel rsp0 8#64] at s3e
   refine step_bind_c_spc (hAt117 39 1 [0x5d#8] (by decide) rfl) s3e (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x13e#64 : BitVec 64) + BitVec.ofNat 64 [0x5d#8].length = 0x13f#64 from rfl]
   let rb3f := (rb3e.writeReg64 .rsp rsp0).writeReg64 .rbp sRbp
@@ -1714,7 +1716,6 @@ public section
         X86.ptsToU64 (adapterPtr + 8#64) .full 0#64 ∗
         X86.ptsToU64 holderPtr .full stdoutGlobal ∗ Q }
 
-set_option maxHeartbeats 400000 in
 /-- Placement-generic proof of `(&Stdout as io::Write)::write_fmt` on the uncontended fast path
     (initialized non-zero thread ID, unlocked `ReentrantLock`, `core::fmt::write` returns `Ok`). -/
 theorem stdoutRefWriteFmt_fast_fnSpecAt {runCfg : RunCfg}
@@ -1772,7 +1773,7 @@ theorem stdoutRefWriteFmt_fast_fnSpecAt {runCfg : RunCfg}
   have hCapGe88 : 88 ≤ cap := by omega
   have hRspGe96 : 96 ≤ rsp0.toNat := by dsimp only [rsp0]; omega
   have hAlign16_88 : X86.rspAligned16 (rsp0 - 88#64) := by
-    rw [show rsp0 - 88#64 = (rsp0 - 8#64) - 80#64 by bv_omega]
+    rw [← bv64_sub_sub_const_eq rsp0 8#64 80#64 88#64]
     have h8 := rspAlignedEntry_sub8_aligned16 hAlign0 (by omega)
     exact rspAligned16_sub_aligned16 h8 (by decide) (by rw [bv64_toNat_sub_of_le (by omega)]; omega)
   have hRspGe8_88 : 8 ≤ (rsp0 - 88#64).toNat := by rw [bv64_toNat_sub_of_le (by omega)]; omega
@@ -1953,7 +1954,7 @@ theorem stdoutRefWriteFmt_fast_fnSpecAt {runCfg : RunCfg}
          by simp [rbc7, rbc4, rbc1, rbbd, r64_write_eq_spc],
          by simp [rbc7, rbc4, r64_write_eq_spc],
          by simp [rbc7, r64_write_eq_spc]⟩ X86.Entails.rfl) ?_
-      rw [show (rsp0 - 64#64) + 8#64 = rsp0 - 56#64 by bv_omega]
+      rw [bv64_sub_add_const rsp0 64#64 8#64 56#64]
       dsimp only [tlsRes, rsp0]; sep_perm)
     hCallC7 fun rb4 => ?_
   refine X86.Reaches.mono_pre (by sep_perm :
@@ -1992,7 +1993,7 @@ theorem stdoutRefWriteFmt_fast_fnSpecAt {runCfg : RunCfg}
       X86.ptsToU64 stdoutRefPtr .full stdoutHandlePtr ∗ X86.ptsToU64 stdoutHandlePtr .full stdoutGlobal ∗
       X86.ptsToU64 tp qSelf tp ∗ X86.ptsToU64 (tp + pl.symAddr threadCurrentIdSym) qTid tid ∗ Q ∗
       X86.ptsToUninit (rsp0 - 88#64) 24 ∗ X86.stackBytes (rsp0 - 88#64) (cap - 88))
-    (by rw [show (rsp0 - 64#64) + 8#64 = rsp0 - 56#64 by bv_omega]; sep_perm) hp4 fun rbOut => ?_
+    (by rw [bv64_sub_add_const rsp0 64#64 8#64 56#64]; sep_perm) hp4 fun rbOut => ?_
   refine X86.Reaches.mono_pre (by sep_perm) ?_
   refine X86.reaches_pure_elim fun ⟨hRspOut, hRaxOut, hRbxOut, hRbpOut, hR12Out, hR13Out, hR14Out, hR15Out, hDfOut⟩ => ?_
   have hPres : SysvPreserved sysv6Cc rb0 rbOut :=
@@ -2189,30 +2190,33 @@ private theorem print_code_51 {pl : LinkPlacement} {slice : List (BitVec 8)}
   refine X86.Entails.trans (X86.Entails.of_eq (X86.pers_dup _)) ?_
   exact X86.sepConj_mono h1 h2
 
-private theorem dec_sub_rsp_40 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x40#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x40#64), 4) := by decide
-private theorem dec_mov_rbx_rsi : X86.decode [0x48#8, 0x89#8, 0xf3#8] = some (.mov .Q64 (.reg .rbx) (.reg .rsi), 3) := by decide
-private theorem dec_mov_r14_rdi : X86.decode [0x49#8, 0x89#8, 0xfe#8] = some (.mov .Q64 (.reg .r14) (.reg .rdi), 3) := by decide
-private theorem dec_mov_rbp50_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xb0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffb0#64)) (.reg .rax), 4) := by decide
-private theorem dec_mov_rbp48_6 : X86.decode [0x48#8, 0xc7#8, 0x45#8, 0xb8#8, 0x06#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffb8#64)) (.imm 6#64), 8) := by decide
-private theorem dec_jne_32 : X86.decode [0x75#8, 0x32#8] = some (.jccRel .ne 0x32#64, 2) := by decide
-private theorem dec_test_eax_eax : X86.decode [0x85#8, 0xc0#8] = some (.test .D32 (.reg .rax) (.reg .rax), 2) := by decide
-private theorem dec_jne_31 : X86.decode [0x75#8, 0x31#8] = some (.jccRel .ne 0x31#64, 2) := by decide
-private theorem dec_mov_rbp20_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xe0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffe0#64)) (.reg .rax), 4) := by decide
-private theorem dec_lea_rax_rbp20 : X86.decode [0x48#8, 0x8d#8, 0x45#8, 0xe0#8] = some (.lea .Q64 .rax (baseDispAddr .rbp 0xffffffffffffffe0#64), 4) := by decide
-private theorem dec_mov_rbp40_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xc0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffc0#64)) (.reg .rax), 4) := by decide
-private theorem dec_lea_rdi_rbp40 : X86.decode [0x48#8, 0x8d#8, 0x7d#8, 0xc0#8] = some (.lea .Q64 .rdi (baseDispAddr .rbp 0xffffffffffffffc0#64), 4) := by decide
-private theorem dec_mov_rsi_r14 : X86.decode [0x4c#8, 0x89#8, 0xf6#8] = some (.mov .Q64 (.reg .rsi) (.reg .r14), 3) := by decide
-private theorem dec_mov_rdx_rbx : X86.decode [0x48#8, 0x89#8, 0xda#8] = some (.mov .Q64 (.reg .rdx) (.reg .rbx), 3) := by decide
-private theorem dec_jne_10 : X86.decode [0x75#8, 0x10#8] = some (.jccRel .ne 0x10#64, 2) := by decide
-private theorem dec_add_rsp_40 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x40#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x40#64), 4) := by decide
-private theorem dec_jmp_c8 : X86.decode [0xeb#8, 0xc8#8] = some (.jmpRel 0xffffffffffffffc8#64, 2) := by decide
+private theorem dec_sub_rsp_40 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x40#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x40#64), 4) := rfl
+private theorem dec_mov_rbx_rsi : X86.decode [0x48#8, 0x89#8, 0xf3#8] = some (.mov .Q64 (.reg .rbx) (.reg .rsi), 3) := rfl
+private theorem dec_mov_r14_rdi : X86.decode [0x49#8, 0x89#8, 0xfe#8] = some (.mov .Q64 (.reg .r14) (.reg .rdi), 3) := rfl
+private theorem dec_mov_rbp50_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xb0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffb0#64)) (.reg .rax), 4) := rfl
+private theorem dec_mov_rbp48_6 : X86.decode [0x48#8, 0xc7#8, 0x45#8, 0xb8#8, 0x06#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffb8#64)) (.imm 6#64), 8) := rfl
+private theorem dec_jne_32 : X86.decode [0x75#8, 0x32#8] = some (.jccRel .ne 0x32#64, 2) := rfl
+private theorem dec_test_eax_eax : X86.decode [0x85#8, 0xc0#8] = some (.test .D32 (.reg .rax) (.reg .rax), 2) := rfl
+private theorem dec_jne_31 : X86.decode [0x75#8, 0x31#8] = some (.jccRel .ne 0x31#64, 2) := rfl
+private theorem dec_mov_rbp20_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xe0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffe0#64)) (.reg .rax), 4) := rfl
+private theorem dec_lea_rax_rbp20 : X86.decode [0x48#8, 0x8d#8, 0x45#8, 0xe0#8] = some (.lea .Q64 .rax (baseDispAddr .rbp 0xffffffffffffffe0#64), 4) := rfl
+private theorem dec_mov_rbp40_rax : X86.decode [0x48#8, 0x89#8, 0x45#8, 0xc0#8] = some (.mov .Q64 (.mem (baseDispAddr .rbp 0xffffffffffffffc0#64)) (.reg .rax), 4) := rfl
+private theorem dec_lea_rdi_rbp40 : X86.decode [0x48#8, 0x8d#8, 0x7d#8, 0xc0#8] = some (.lea .Q64 .rdi (baseDispAddr .rbp 0xffffffffffffffc0#64), 4) := rfl
+private theorem dec_mov_rsi_r14 : X86.decode [0x4c#8, 0x89#8, 0xf6#8] = some (.mov .Q64 (.reg .rsi) (.reg .r14), 3) := rfl
+private theorem dec_mov_rdx_rbx : X86.decode [0x48#8, 0x89#8, 0xda#8] = some (.mov .Q64 (.reg .rdx) (.reg .rbx), 3) := rfl
+private theorem dec_jne_10 : X86.decode [0x75#8, 0x10#8] = some (.jccRel .ne 0x10#64, 2) := rfl
+private theorem dec_add_rsp_40 : X86.decode [0x48#8, 0x83#8, 0xc4#8, 0x40#8] = some (.alu .add .Q64 (.reg .rsp) (.imm 0x40#64), 4) := rfl
+private theorem dec_jmp_c8 : X86.decode [0xeb#8, 0xc8#8] = some (.jmpRel 0xffffffffffffffc8#64, 2) := rfl
 
 private theorem bv64_print_disp_spc (rsp0 : BitVec 64) :
     (rsp0 - 8#64) + 0xffffffffffffffb0#64 = rsp0 - 88#64 ∧
     (rsp0 - 8#64) + 0xffffffffffffffb8#64 = rsp0 - 80#64 ∧
     (rsp0 - 8#64) + 0xffffffffffffffe0#64 = rsp0 - 40#64 ∧
-    (rsp0 - 8#64) + 0xffffffffffffffc0#64 = rsp0 - 72#64 := by
-  refine ⟨by bv_omega, by bv_omega, by bv_omega, by bv_omega⟩
+    (rsp0 - 8#64) + 0xffffffffffffffc0#64 = rsp0 - 72#64 :=
+  ⟨bv64_sub_add_neg_const rsp0 8#64 80#64 88#64,
+   bv64_sub_add_neg_const rsp0 8#64 72#64 80#64,
+   bv64_sub_add_neg_const rsp0 8#64 32#64 40#64,
+   bv64_sub_add_neg_const rsp0 8#64 64#64 72#64⟩
 
 private theorem stack_split_88_print_spc (rsp0 : BitVec 64) (cap : Nat)
     (hGe : 88 ≤ cap) (hCapLe64 : cap ≤ 2 ^ 64) :
@@ -2231,17 +2235,17 @@ private theorem stack_split_88_print_spc (rsp0 : BitVec 64) (cap : Nat)
   have hMid : (X86.ptsToUninit (rsp0 - 48#64) 8 ∗ X86.ptsToUninit (rsp0 - 56#64) 8 ∗ X86.ptsToUninit (rsp0 - 64#64) 8) =
       X86.ptsToUninit (rsp0 - 64#64) 24 := by
     have h1 := X86.ptsToUninit_add (addr := rsp0 - 64#64) (n := 8) (m := 16) (by decide)
-    rw [show (rsp0 - 64#64) + 8#64 = rsp0 - 56#64 by bv_omega] at h1
+    rw [bv64_sub_add_const rsp0 64#64 8#64 56#64] at h1
     have h2 := X86.ptsToUninit_add (addr := rsp0 - 56#64) (n := 8) (m := 8) (by decide)
-    rw [show (rsp0 - 56#64) + 8#64 = rsp0 - 48#64 by bv_omega] at h2
+    rw [bv64_sub_add_const rsp0 56#64 8#64 48#64] at h2
     rw [show (24 : Nat) = 8 + 16 from rfl, h1, show (16 : Nat) = 8 + 8 from rfl, h2]
     exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
   have hLow : X86.ptsToUninit (rsp0 - 88#64) 24 =
       (X86.ptsToUninit (rsp0 - 72#64) 8 ∗ X86.ptsToUninit (rsp0 - 80#64) 8 ∗ X86.ptsToUninit (rsp0 - 88#64) 8) := by
     have h1 := X86.ptsToUninit_add (addr := rsp0 - 88#64) (n := 8) (m := 16) (by decide)
-    rw [show (rsp0 - 88#64) + 8#64 = rsp0 - 80#64 by bv_omega] at h1
+    rw [bv64_sub_add_const rsp0 88#64 8#64 80#64] at h1
     have h2 := X86.ptsToUninit_add (addr := rsp0 - 80#64) (n := 8) (m := 8) (by decide)
-    rw [show (rsp0 - 80#64) + 8#64 = rsp0 - 72#64 by bv_omega] at h2
+    rw [bv64_sub_add_const rsp0 80#64 8#64 72#64] at h2
     rw [show (24 : Nat) = 8 + 16 from rfl, h1, show (16 : Nat) = 8 + 8 from rfl, h2]
     exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
   rw [hS, hLow]
@@ -2299,19 +2303,19 @@ private theorem print_part1_00_24 {runCfg : RunCfg} {pl : LinkPlacement}
   rw [BitVec.add_assoc, show (1#64 : BitVec 64) + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xe5#8].length = 4#64 from rfl]
   let rb04 := rb01.writeReg64 .rbp (rsp0 - 8#64)
   have s04 := step_push_reg64 (cfg := runCfg) (pc := base + 4#64) (bs := [0x41#8, 0x56#8]) (src := .r14) (rb := rb04) (hNoExt _) (by decide) (by decide) dec_push_r14
-  dsimp only at s04; rw [show rb04.readReg64 .rsp = rsp0 - 8#64 by simp [rb04, rb01, r64_write_eq_spc], show rsp0 - 8#64 - 8#64 = rsp0 - 16#64 by bv_omega, show rb04.readReg64 .r14 = rb0.readReg64 .r14 by simp [rb04, rb01, r64_write_eq_spc]] at s04
+  dsimp only at s04; rw [show rb04.readReg64 .rsp = rsp0 - 8#64 by simp [rb04, rb01, r64_write_eq_spc], bv64_sub_sub_const_eq rsp0 8#64 8#64 16#64, show rb04.readReg64 .r14 = rb0.readReg64 .r14 by simp [rb04, rb01, r64_write_eq_spc]] at s04
   refine step_bind_c_spc (hAt0 4 2 [0x41#8, 0x56#8] (by decide) rfl) s04 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (4#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x56#8].length = 6#64 from rfl]
   let rb06 := rb04.writeReg64 .rsp (rsp0 - 16#64)
   have s06 := step_push_reg64 (cfg := runCfg) (pc := base + 6#64) (bs := [0x53#8]) (src := .rbx) (rb := rb06) (hNoExt _) (by decide) (by decide) dec_push_rbx
-  dsimp only at s06; rw [show rb06.readReg64 .rsp = rsp0 - 16#64 by simp [rb06, r64_write_eq_spc], show rsp0 - 16#64 - 8#64 = rsp0 - 24#64 by bv_omega, show rb06.readReg64 .rbx = rb0.readReg64 .rbx by simp [rb06, rb04, rb01, r64_write_eq_spc]] at s06
+  dsimp only at s06; rw [show rb06.readReg64 .rsp = rsp0 - 16#64 by simp [rb06, r64_write_eq_spc], bv64_sub_sub_const_eq rsp0 16#64 8#64 24#64, show rb06.readReg64 .rbx = rb0.readReg64 .rbx by simp [rb06, rb04, rb01, r64_write_eq_spc]] at s06
   refine step_bind_c_spc (hAt0 6 1 [0x53#8] (by decide) rfl) s06 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (6#64 : BitVec 64) + BitVec.ofNat 64 [0x53#8].length = 7#64 from rfl]
   let rb07 := rb06.writeReg64 .rsp (rsp0 - 24#64)
   have s07 := step_sub_reg64_imm (cfg := runCfg) (pc := base + 7#64) (imm := 0x40#64) (bs := [0x48#8, 0x83#8, 0xec#8, 0x40#8]) (r := .rsp) (rb := rb07) (hNoExt _) (by decide) (by decide) dec_sub_rsp_40
   rw [show rb07.readReg64 .rsp = rsp0 - 24#64 by simp [rb07, r64_write_eq_spc],
       show rb07.rflags.df = false by simpa [rb07, rb06, rb04, rb01, rflags_df_writeReg64_spc] using hDf0,
-      show rsp0 - 24#64 - 0x40#64 = rsp0 - 88#64 by bv_omega] at s07
+      bv64_sub_sub_const_eq rsp0 24#64 0x40#64 88#64] at s07
   generalize hrf : (computeSub .Q64 (rsp0 - 24#64) 0x40#64 false false).2 = rf0b at s07
   have hrfDf : rf0b.df = false := by rw [← hrf]; exact computeSub_df_spc _ _ _ _ _
   refine step_bind_c_spc (hAt0 7 4 [0x48#8, 0x83#8, 0xec#8, 0x40#8] (by decide) rfl) s07 (by sep_perm) ?_
@@ -2537,24 +2541,24 @@ private theorem print_part3_5a_68 {runCfg : RunCfg} {pl : LinkPlacement}
       BitVec.add_assoc, show (0x5d#64 : BitVec 64) + BitVec.ofNat 64 [0x75#8, 0x10#8].length = 0x5f#64 from rfl] at s5d
   refine step_bind_c_spc (hAt 3 2 [0x75#8, 0x10#8] (by decide) rfl) s5d (by sep_perm) ?_
   have s5f := step_add_reg64_imm (cfg := runCfg) (pc := base + 0x5f#64) (imm := 0x40#64) (bs := [0x48#8, 0x83#8, 0xc4#8, 0x40#8]) (r := .rsp) (rb := rb5d) (hNoExt _) (by decide) (by decide) dec_add_rsp_40
-  rw [hReg5d .rsp, hRsp, hDf5d, show rsp0 - 88#64 + 0x40#64 = rsp0 - 24#64 by bv_omega] at s5f
+  rw [hReg5d .rsp, hRsp, hDf5d, bv64_sub_add_const rsp0 88#64 0x40#64 24#64] at s5f
   generalize hrf : (computeAdd .Q64 (rsp0 - 88#64) 0x40#64 false false).2 = rf63 at s5f
   have hrfDf : rf63.df = false := by rw [← hrf]; exact computeAdd_df_spc _ _ _ _ _
   refine step_bind_c_spc (hAt 5 4 [0x48#8, 0x83#8, 0xc4#8, 0x40#8] (by decide) rfl) s5f (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x5f#64 : BitVec 64) + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xc4#8, 0x40#8].length = 0x63#64 from rfl]
   let rb63 := (rb5d.writeReg64 .rsp (rsp0 - 24#64)).setRFlags rf63
   have s63 := step_pop_reg64 (cfg := runCfg) (pc := base + 0x63#64) (bs := [0x5b#8]) (dst := .rbx) (rb := rb63) (q := .full) (v := sRbx) (hNoExt _) (by decide) (by decide) dec_pop_rbx
-  dsimp only at s63; rw [show rb63.readReg64 .rsp = rsp0 - 24#64 by simp [rb63, readReg64_setRFlags, r64_write_eq_spc], show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at s63
+  dsimp only at s63; rw [show rb63.readReg64 .rsp = rsp0 - 24#64 by simp [rb63, readReg64_setRFlags, r64_write_eq_spc], bv64_sub_add_const rsp0 24#64 8#64 16#64] at s63
   refine step_bind_c_spc (hAt 9 1 [0x5b#8] (by decide) rfl) s63 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x63#64 : BitVec 64) + BitVec.ofNat 64 [0x5b#8].length = 0x64#64 from rfl]
   let rb64 := (rb63.writeReg64 .rsp (rsp0 - 16#64)).writeReg64 .rbx sRbx
   have s64 := step_pop_reg64 (cfg := runCfg) (pc := base + 0x64#64) (bs := [0x41#8, 0x5e#8]) (dst := .r14) (rb := rb64) (q := .full) (v := sR14) (hNoExt _) (by decide) (by decide) dec_pop_r14
-  dsimp only at s64; rw [show rb64.readReg64 .rsp = rsp0 - 16#64 by simp [rb64, r64_write_eq_spc], show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at s64
+  dsimp only at s64; rw [show rb64.readReg64 .rsp = rsp0 - 16#64 by simp [rb64, r64_write_eq_spc], bv64_sub_add_const rsp0 16#64 8#64 8#64] at s64
   refine step_bind_c_spc (hAt 10 2 [0x41#8, 0x5e#8] (by decide) rfl) s64 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x64#64 : BitVec 64) + BitVec.ofNat 64 [0x41#8, 0x5e#8].length = 0x66#64 from rfl]
   let rb66 := (rb64.writeReg64 .rsp (rsp0 - 8#64)).writeReg64 .r14 sR14
   have s66 := step_pop_reg64 (cfg := runCfg) (pc := base + 0x66#64) (bs := [0x5d#8]) (dst := .rbp) (rb := rb66) (q := .full) (v := sRbp) (hNoExt _) (by decide) (by decide) dec_pop_rbp
-  dsimp only at s66; rw [show rb66.readReg64 .rsp = rsp0 - 8#64 by simp [rb66, r64_write_eq_spc], show rsp0 - 8#64 + 8#64 = rsp0 by bv_omega] at s66
+  dsimp only at s66; rw [show rb66.readReg64 .rsp = rsp0 - 8#64 by simp [rb66, r64_write_eq_spc], bv64_sub_add_cancel rsp0 8#64] at s66
   refine step_bind_c_spc (hAt 12 1 [0x5d#8] (by decide) rfl) s66 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x66#64 : BitVec 64) + BitVec.ofNat 64 [0x5d#8].length = 0x67#64 from rfl]
   let rb67 := (rb66.writeReg64 .rsp rsp0).writeReg64 .rbp sRbp
@@ -2768,7 +2772,6 @@ public section
       post := fun _ _ =>
         X86.ptsToU32 (stdoutGlobalAddr pl + 0x38#64) qInit 0#32 ∗ Q }
 
-set_option maxHeartbeats 400000 in
 /-- Placement-generic tight-stack proof of `std::io::stdio::_print` handling both the warm
     (`initVal = 0#32`) and cold (`initVal ≠ 0#32`, calling `OnceLock::initialize`) paths. -/
 theorem stdioPrint_tight_fnSpecAt {runCfg : RunCfg} {tls : Option (BitVec 64)}
@@ -2821,7 +2824,7 @@ theorem stdioPrint_tight_fnSpecAt {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hCapGe88 : 88 ≤ cap := by omega
   have hRspGe96 : 96 ≤ rsp0.toNat := by dsimp only [rsp0]; omega
   have hAlign16_88 : X86.rspAligned16 (rsp0 - 88#64) := by
-    rw [show rsp0 - 88#64 = (rsp0 - 8#64) - 80#64 by bv_omega]
+    rw [← bv64_sub_sub_const_eq rsp0 8#64 80#64 88#64]
     have h8 := rspAlignedEntry_sub8_aligned16 hAlign0 (by omega)
     exact rspAligned16_sub_aligned16 h8 (by decide) (by rw [bv64_toNat_sub_of_le (by omega)]; omega)
   have hRspGe8_88 : 8 ≤ (rsp0 - 88#64).toNat := by rw [bv64_toNat_sub_of_le (by omega)]; omega

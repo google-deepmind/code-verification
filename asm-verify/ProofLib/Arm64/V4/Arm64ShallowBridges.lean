@@ -582,9 +582,8 @@ theorem fnSpecAt_of_regionLiftTerm_mem_abiNoTpidrWith_noAllocas
     (fun args ab w0 hAb hP => hLift args ab w0.mem hAb hP) hAlloc hEntry hExits
 
 /-- Whole-function flat CFG invariant-table entry bridge for `FnSpecAt` over arbitrary
-    `ShallowState U SepProp` and `Arm64AbiLowerSoundTermNoTpidr` (design adopted from Kraken's
-    `MachineWP.cfg` + `cfg_cases`). Drops directly into a `∀ b ∈ blocks, ...` goal ready for
-    `v4_cfg_cases` + `v4_vcgen`. -/
+    `ShallowState U SepProp` and `Arm64AbiLowerSoundTermNoTpidr`. Drops directly into a
+    `∀ b ∈ blocks, ...` per-cutpoint VC goal. -/
 theorem fnSpecAt_of_cfgTable_abiNoTpidr_noAllocas {U : Type}
     {onExit : ProcessOutcome → Prop} {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx]
     {envCtx : Arm64EnvCtx} {cc : CallConv Arm64Loc} {stackNeed : Nat} {flavor : AbiFlavor}

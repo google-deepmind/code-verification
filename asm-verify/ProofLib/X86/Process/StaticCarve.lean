@@ -457,7 +457,7 @@ theorem world_init_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfImage}
 /-- End-to-end static ELF linking adequacy: combine a static parse/carve proof with an `X86.Reaches` proof on the carved atoms and initial x86-64 state to prove `X86.Process.ElfRunsTo`. -/
 theorem elfRunsTo_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     {LoadedCtx WritableInit : X86.SepProp}
     {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
@@ -471,7 +471,7 @@ theorem elfRunsTo_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfImage}
         |==> (LoadedCtx ∗ WritableInit))
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ entry
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ entry
         (LoadedCtx ∗
          X86.regsOwn (initX86Regs (s0.regs.get .rsp)) ∗
          ExecveStackLayout (s0.regs.get .rsp) inputs phdrVaddr 56 ePhnum entry ∗
@@ -480,14 +480,19 @@ theorem elfRunsTo_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfImage}
          X86.fsBaseOwn 0#64 ∗ X86.gsBaseOwn 0#64 ∗
          X86.stdinOwn inputs.stdin ∗ X86.stdoutOwn [] ∗ X86.stderrOwn [] ∗
          X86.fsOwn .full (initFsState inputs).entries)
-        (fun _ => ⌜False⌝)) :
+        (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_reaches hparse hbrk hvalid fun inputs s0 hpre hs0 => by
+  elfRunsTo_of_loadState_reaches hparse hbrk hvalid (fun inputs s0 hpre hs0 => by
     rw [hentry]
     exact X86.Reaches.bupd_left
       (world_init_of_carve_static (hcarve inputs s0) hparse hentry hphdr hphent hphnum hbrk
         (hvalid inputs hpre) hs0)
-      (hreach inputs s0 hpre hs0)
+      (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- Combine `loadState_world_init_at g` with a static lower-memory carving proof `hcarve`, threading `brkOwn`, `physMemOwn`, `fdCredit`, `vaSlotsAt g`, and `sigStateOwn`. -/
 theorem world_init_of_carve_static_at (g : AtomSep.VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
@@ -522,7 +527,7 @@ theorem world_init_of_carve_static_at (g : AtomSep.VaGranularity)
 theorem elfRunsTo_of_carve_static_with_vm (g : AtomSep.VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     {LoadedCtx WritableInit : X86.SepProp}
     {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
@@ -536,7 +541,7 @@ theorem elfRunsTo_of_carve_static_with_vm (g : AtomSep.VaGranularity)
         |==> (LoadedCtx ∗ WritableInit))
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ entry
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ entry
         (LoadedCtx ∗
          X86.regsOwn (initX86Regs (s0.regs.get .rsp)) ∗
          ExecveStackLayout (s0.regs.get .rsp) inputs phdrVaddr 56 ePhnum entry ∗
@@ -550,14 +555,19 @@ theorem elfRunsTo_of_carve_static_with_vm (g : AtomSep.VaGranularity)
          X86.fdCredit (FsState.maxOpenFds - 3) ∗
          X86.vaSlotsAt g (X86.x86VaInitSupply g) ∗
          X86.sigStateOwn (fun _ => {}) {} 0#64 0#64)
-        (fun _ => ⌜False⌝)) :
+        (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_reaches_at g hparse hbrk hvalid fun inputs s0 hpre hs0 => by
+  elfRunsTo_of_loadState_reaches_at g hparse hbrk hvalid (fun inputs s0 hpre hs0 => by
     rw [hentry]
     exact X86.Reaches.bupd_left
       (world_init_of_carve_static_at g (hcarve inputs s0) hparse hentry hphdr hphent hphnum hbrk
         (hvalid inputs hpre) hs0)
-      (hreach inputs s0 hpre hs0)
+      (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- Combine `loadState_world_init_brk` with a static lower-memory carving proof `hcarve`, threading `brkOwn`, `brkUnmapped (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN`, and `physMemOwn`. -/
 theorem world_init_of_carve_static_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : X86.State}
@@ -589,7 +599,7 @@ theorem world_init_of_carve_static_brk {elfBytes : List (BitVec 8)} {img : ElfIm
 /-- End-to-end static ELF linking adequacy threading `brkOwn`, `brkUnmapped (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN`, and `physMemOwn`. -/
 theorem elfRunsTo_of_carve_static_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     {LoadedCtx WritableInit : X86.SepProp}
     {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
@@ -603,7 +613,7 @@ theorem elfRunsTo_of_carve_static_brk {elfBytes : List (BitVec 8)} {img : ElfIma
         |==> (LoadedCtx ∗ WritableInit))
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ entry
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ entry
         (LoadedCtx ∗
          X86.regsOwn (initX86Regs (s0.regs.get .rsp)) ∗
          ExecveStackLayout (s0.regs.get .rsp) inputs phdrVaddr 56 ePhnum entry ∗
@@ -615,14 +625,19 @@ theorem elfRunsTo_of_carve_static_brk {elfBytes : List (BitVec 8)} {img : ElfIma
          X86.brkOwn img.brkStart img.brkStart ∗
          X86.brkUnmapped (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN ∗
          X86.physMemOwn inputs.init.physMemAvail)
-        (fun _ => ⌜False⌝)) :
+        (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_reaches_brk hparse hbrk hvalid fun inputs s0 hpre hs0 => by
+  elfRunsTo_of_loadState_reaches_brk hparse hbrk hvalid (fun inputs s0 hpre hs0 => by
     rw [hentry]
     exact X86.Reaches.bupd_left
       (world_init_of_carve_static_brk (hcarve inputs s0) hparse hentry hphdr hphent hphnum hbrk
         (hvalid inputs hpre) hs0)
-      (hreach inputs s0 hpre hs0)
+      (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 
 /-! ## 3. Persistent & Linear Spatial Extraction Combinators -/
 

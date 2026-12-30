@@ -24,7 +24,6 @@ on `double` arguments). Handles all AArch64 `va_list` register-save and stack-ov
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
 
@@ -586,6 +585,12 @@ private theorem pop_arg_ldbl_arm_ok
 
 /-! ## 4. Top-Level `pop_arg` Jump-Table Proof -/
 
+private theorem pop_arg_ty_of_idx {x1 : BitVec 64} {ty : BitVec 32} (k : Nat)
+    (hty1 : BitVec.truncate 32 x1 = ty)
+    (hidx_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 x1 - BitVec.truncate 32 9#64) = BitVec.ofNat 64 k)
+    (_ : k < 18) : ty = BitVec.ofNat 32 (k + 9) := by
+  rw [← hty1]; bv_omega
+
 private theorem pop_arg_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxExt : SepProp} [SepPersistent ctxExt]
     (hVenExt : pl.veneerAt pop_argAtom.id 0x20c = none)
@@ -657,119 +662,119 @@ private theorem pop_arg_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
       rw [Nat.mod_eq_of_lt hlt]; exact hIn
     sym_br_table (BitVec.zeroExtend 64 (rb0.x1.truncate 32 - BitVec.truncate 32 9#64)) hIdx64
     -- 18 cases: ty = 9..26
-    · have htyVal : ty = 9#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 9#32 := pop_arg_ty_of_idx 0 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 9#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 9#32 = 8 from rfl, show popArgReadSize 9#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 9#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 10#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 10#32 := pop_arg_ty_of_idx 1 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 10#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 10#32 = 8 from rfl, show popArgReadSize 10#32 = 4 from rfl,
         ite_ne_zero_4, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x24#64 10#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 11#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 11#32 := pop_arg_ty_of_idx 2 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 11#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 11#32 = 8 from rfl, show popArgReadSize 11#32 = 4 from rfl,
         ite_ne_zero_4, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x64#64 11#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 12#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 12#32 := pop_arg_ty_of_idx 3 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 12#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 12#32 = 8 from rfl, show popArgReadSize 12#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 12#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 13#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 13#32 := pop_arg_ty_of_idx 4 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 13#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 13#32 = 8 from rfl, show popArgReadSize 13#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 13#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 14#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 14#32 := pop_arg_ty_of_idx 5 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 14#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 14#32 = 8 from rfl, show popArgReadSize 14#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 14#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 15#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 15#32 := pop_arg_ty_of_idx 6 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 15#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 15#32 = 8 from rfl, show popArgReadSize 15#32 = 2 from rfl,
         ite_ne_zero_2, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0xa4#64 15#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 16#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 16#32 := pop_arg_ty_of_idx 7 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 16#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 16#32 = 8 from rfl, show popArgReadSize 16#32 = 2 from rfl,
         ite_ne_zero_2, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0xe4#64 16#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 17#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 17#32 := pop_arg_ty_of_idx 8 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 17#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 17#32 = 8 from rfl, show popArgReadSize 17#32 = 1 from rfl,
         ite_ne_zero_1, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x124#64 17#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 18#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 18#32 := pop_arg_ty_of_idx 9 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 18#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 18#32 = 8 from rfl, show popArgReadSize 18#32 = 1 from rfl,
         ite_ne_zero_1, ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x164#64 18#32 (by simp) (by simp)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 19#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 19#32 := pop_arg_ty_of_idx 10 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 19#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 19#32 = 8 from rfl, show popArgReadSize 19#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 19#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 20#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 20#32 := pop_arg_ty_of_idx 11 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 20#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 20#32 = 8 from rfl, show popArgReadSize 20#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 20#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 21#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 21#32 := pop_arg_ty_of_idx 12 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 21#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 21#32 = 8 from rfl, show popArgReadSize 21#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 21#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 22#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 22#32 := pop_arg_ty_of_idx 13 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 22#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 22#32 = 8 from rfl, show popArgReadSize 22#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 22#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 23#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 23#32 := pop_arg_ty_of_idx 14 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 23#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 23#32 = 8 from rfl, show popArgReadSize 23#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 23#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 24#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 24#32 := pop_arg_ty_of_idx 15 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 24#32 = 8 from rfl] at hOldLen
       simp only [show popArgWriteSize 24#32 = 8 from rfl, show popArgReadSize 24#32 = 8 from rfl,
         ite_ne_zero_8]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_gp_arm_ok onExit pl (ctxExt := ctxExt) 0x1a4#64 24#32 (by decide) (by decide)
         rb0 rbArm {} argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 rfl hOldLen hRawLen)
-    · have htyVal : ty = 25#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 25#32 := pop_arg_ty_of_idx 16 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 25#32 = 16 from rfl] at hOldLen
       rw [show popArgReadSize 25#32 = 8 from rfl] at hRawLen
@@ -777,7 +782,7 @@ private theorem pop_arg_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
         ite_ne_zero_8, ite_ne_zero_16]; sym_bind_regs rbArm
       exact Reaches.mono_pre (by sep_perm) (pop_arg_dbl_arm_ok onExit pl hVenExt hExt
         rb0 rbArm hsp {} rfl rfl argPtr ap stackPtr grTop vrTop grOffs vrOffs dqSrc oldArg rawBs hx0 hx2 hOldLen hRawLen)
-    · have htyVal : ty = 26#32 := by rw [← hty1]; bv_omega
+    · have htyVal : ty = 26#32 := pop_arg_ty_of_idx 17 hty1 hidx_eq (by decide)
       subst htyVal
       rw [show popArgWriteSize 26#32 = 16 from rfl] at hOldLen
       rw [show popArgReadSize 26#32 = 16 from rfl] at hRawLen

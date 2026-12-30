@@ -281,6 +281,7 @@ structure SpqrFullContracts (pl : LinkPlacement) : Prop where
     AbiCallOk onExit (pl.symAddr "__aarch64_cas4_acq") ctx (aarch64Cas4AcqSpec lseAddr dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE) →
     AbiCallOk onExit (pl.symAddr "__aarch64_swp4_rel") ctx (aarch64Swp4RelSpec lseAddr dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_RUNNING) →
     AbiCallOk onExit (pl.symAddr getauxvalHwcapSym) ctx (hwcapCallSpec hwVal hwSN hwPre hwPost) →
+    (LibsignalBinary.Proofs.Spqr.CpuCheck.accelFlagByte hwVal = 1#8 → ctx ⊢ AtomSep.cpuPmull) →
     SpqrCpuInitDeps onExit pl ctx lseAddr dqLse lseFlag hwVal hwSN hwPre hwPost
   use_accelerated_once_call_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (clP optP lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwVal : BitVec 64) (hwSN : Nat) (hwPre hwPost : SepProp),

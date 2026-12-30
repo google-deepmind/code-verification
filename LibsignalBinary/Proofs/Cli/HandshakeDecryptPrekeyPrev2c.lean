@@ -25,6 +25,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeBase
 import LibsignalBinary.Proofs.Cli.ParseProstBytes1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Archived-Session `senderChain` Step (`Cli.HandshakeDecryptPrekeyPrev2c`)
@@ -42,6 +43,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2c
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open ProofLib.V4 (AllocaId Val wpOps)

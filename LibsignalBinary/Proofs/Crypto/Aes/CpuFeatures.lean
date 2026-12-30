@@ -186,36 +186,39 @@ theorem getauxval_hwcap_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
 
 @[simp] theorem aesHwcapDetectByte_0x1b : aesHwcapDetectByte 0x2319fb#64 = 1#8 := rfl
 
-/-- Reusable hardware-AES `features_aes::STORAGE` invariant (`0xff#8` or `1#8`). -/
+/-- Reusable hardware-AES `features_aes::STORAGE` invariant (`0xff#8` or `1#8`)
+bundled with persistent `AtomSep.cpuAes`. -/
 @[expose] def AesHwStorageInv (pl : LinkPlacement) : SepProp :=
-  ∃ₛ b : BitVec 8,
+  (∃ₛ b : BitVec 8,
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗
-    ⌜b = 0xff#8 ∨ b = 1#8⌝
+    ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗ AtomSep.cpuAes
 
 private theorem AesHwStorageInv_of_val (pl : LinkPlacement) {b : BitVec 8}
     (hb : b = 0xff#8 ∨ b = 1#8) :
-    ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ⊢ AesHwStorageInv pl :=
-  Entails.trans (AtomSep.pure_sepConj_intro_right hb Entails.rfl)
-    (AtomSep.sepExists_intro
-      (fun b => ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) b)
+    (ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ AtomSep.cpuAes) ⊢ AesHwStorageInv pl :=
+  AtomSep.sepConj_mono_left _
+    (Entails.trans (AtomSep.pure_sepConj_intro_right hb Entails.rfl)
+      (AtomSep.sepExists_intro
+        (fun b => ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) b))
 
 theorem AesHwStorageInv_of_ff (pl : LinkPlacement) :
-    ptsToU8 (pl.symAddr featuresAesStorageSym) .full 0xff#8 ⊢ AesHwStorageInv pl :=
+    (ptsToU8 (pl.symAddr featuresAesStorageSym) .full 0xff#8 ∗ AtomSep.cpuAes) ⊢ AesHwStorageInv pl :=
   AesHwStorageInv_of_val pl (Or.inl rfl)
 
 theorem AesHwStorageInv_of_one (pl : LinkPlacement) :
-    ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8 ⊢ AesHwStorageInv pl :=
+    (ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8 ∗ AtomSep.cpuAes) ⊢ AesHwStorageInv pl :=
   AesHwStorageInv_of_val pl (Or.inr rfl)
 
-/-- Initial `RWDataAtomInit` ownership of `features_aes::STORAGE` establishes `AesHwStorageInv pl`. -/
+/-- Initial `RWDataAtomInit` ownership of `features_aes::STORAGE` together with `AtomSep.cpuAes`
+establishes `AesHwStorageInv pl`. -/
 theorem AesHwStorageInv_init {pl : LinkPlacement}
     (hsym :
       pl.symAddr featuresAesStorageSym =
         pl.atomAddr rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom.id) :
-    RWDataAtomInit rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom pl ⊢
-      AesHwStorageInv pl := by
-  refine Entails.trans (rwDataAtomInit_realizes_bytes storageAtom pl) ?_
-  change ptsTo (pl.atomAddr storageAtom.id) .full [0xff#8] ⊢ _
+    (RWDataAtomInit rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom pl ∗
+      AtomSep.cpuAes) ⊢ AesHwStorageInv pl := by
+  refine Entails.trans (AtomSep.sepConj_mono_left _ (rwDataAtomInit_realizes_bytes storageAtom pl)) ?_
+  change (ptsTo (pl.atomAddr storageAtom.id) .full [0xff#8] ∗ AtomSep.cpuAes) ⊢ _
   rw [← hsym]; exact AesHwStorageInv_of_ff pl
 
 /-- `lookupAuxvFirst` on `execveAuxvEntries` resolves `AT_HWCAP` (`16#64`) to `inputs.init.auxv.hwcap`. -/

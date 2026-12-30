@@ -25,6 +25,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNttPure
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Cbd
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Phase 3 (`b176..b204 -> b205`) for `generate_keypair_compressed`
@@ -44,6 +45,7 @@ set_option autoImplicit false
 set_option maxRecDepth 16384
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.GenKpV5NoiseE
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 

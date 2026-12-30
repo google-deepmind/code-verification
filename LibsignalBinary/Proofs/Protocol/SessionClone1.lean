@@ -23,6 +23,7 @@ import GeneratedLean.VDec.ProtoV5ChainCloneDecomp
 import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `<session_structure::Chain as Clone>::clone` (`Protocol.SessionClone1`) — ProofLib V5 `0-sorry` `AbiCallOk` contracts and `.FrameX16` / `.FrameX30` -/
 
@@ -71,6 +72,7 @@ open GeneratedLean.VDec.ProtoV5ChainCloneDecomp (
   protoChainClone_cc protoChainClone_ccTable protoChainClone_hints protoChainClone_l2 protoChainClone_lowerSoundWith
 )
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 attribute [local simp] unifiedRdlAllocSpec_frameX16 unifiedRdlAllocSpec_frameX30
 

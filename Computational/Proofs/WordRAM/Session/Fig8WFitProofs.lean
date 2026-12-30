@@ -1183,6 +1183,59 @@ theorem vrSkippedSum_bind_function_update_succ {α : Type} (vr : ℕ → Option 
   erw [hL]; refine Nat.add_eq_left.mpr ?_
   dsimp only [Option.bind]; rcases h : locRS rsv0 with _ | rs; rfl; exact hrsv0 rs h
 
+private theorem allWFPathsB_bind_ret_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop} {k : Option ℕ}
+    {Γ' : List (Ty S')} {a b : Ty S'} {Q : b.denote → Prop}
+    {e : Expr O' Γ' a} {c : Comp O' I' (a :: Γ') b} {ρ : Env Γ'}
+    (h : AllWFPathsB WF_W k Q (c.eval (.cons (e.eval ρ) ρ))) :
+    AllWFPathsB WF_W k Q ((Comp.bind (.ret e) c).eval ρ) :=
+  (eval_bind_ret e c ρ).symm ▸ h
+
+private theorem allWFPathsB_bind_ret_eq_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop} {k : Option ℕ}
+    {Γ' : List (Ty S')} {a b : Ty S'} {Q : b.denote → Prop}
+    {e : Expr O' Γ' a} {c : Comp O' I' (a :: Γ') b} {ρ : Env Γ'} {v : a.denote}
+    (he : e.eval ρ = v) (h : AllWFPathsB WF_W k Q (c.eval (.cons v ρ))) :
+    AllWFPathsB WF_W k Q ((Comp.bind (.ret e) c).eval ρ) :=
+  (eval_bind_ret e c ρ).symm ▸ he.symm ▸ h
+
+private theorem allWFPathsB_bind_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {k₁ k₂ : Option ℕ} {Γ' : List (Ty S')} {a b : Ty S'}
+    {P : a.denote → Prop} {Q : b.denote → Prop}
+    {c₁ : Comp O' I' Γ' a} {c₂ : Comp O' I' (a :: Γ') b} {ρ : Env Γ'}
+    (h₁ : AllWFPathsB WF_W k₁ P (c₁.eval ρ))
+    (h₂ : ∀ x, P x → AllWFPathsB WF_W k₂ Q (c₂.eval (.cons x ρ))) :
+    AllWFPathsB WF_W (Fig8WFitBase.capAdd k₁ k₂) Q ((Comp.bind c₁ c₂).eval ρ) :=
+  (eval_bind c₁ c₂ ρ).symm ▸ h₁.bind h₂
+
+private theorem allWFPathsB_bind_true_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {Γ' : List (Ty S')} {a b : Ty S'} {Q : b.denote → Prop}
+    {c : Comp O' I' Γ' a} {k : Comp O' I' (a :: Γ') b} {ρ : Env Γ'}
+    (h : ∀ x, AllWFPathsB (fun _ _ => True) none Q (k.eval (.cons x ρ))) :
+    AllWFPathsB (fun _ _ => True) none Q ((Comp.bind c k).eval ρ) :=
+  (eval_bind c k ρ).symm ▸ (AllWFPathsB.true_trivial _).bind (k₂ := none) (fun x _ => h x)
+
+private theorem allWFPathsG_bind_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {useQ : Bool} {c₁ c₂ : ℕ} {Γ' : List (Ty S')} {a b : Ty S'}
+    {P : a.denote → Prop} {Q : b.denote → Prop}
+    {m₁ : Comp O' I' Γ' a} {m₂ : Comp O' I' (a :: Γ') b} {ρ : Env Γ'}
+    (h₁ : AllWFPathsG WF_W useQ c₁ P (m₁.eval ρ))
+    (h₂ : ∀ x, P x → AllWFPathsG WF_W useQ c₂ Q (m₂.eval (.cons x ρ))) :
+    AllWFPathsG WF_W useQ (c₁ + c₂) Q ((Comp.bind m₁ m₂).eval ρ) :=
+  (eval_bind m₁ m₂ ρ).symm ▸ allWFPathsG_bind (c₁ := c₁) (c₂ := c₂) h₁ h₂
+
+private theorem allWFPathsQ_bind_comp {S' : Sig} {O' : Ops S'} {ιW : Type} {W : OracleSpec ιW}
+    {I' : Iface S' (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {k₁ k₂ : ℕ} {Γ' : List (Ty S')} {a b : Ty S'}
+    {P : a.denote → Prop} {Q : b.denote → Prop}
+    {m₁ : Comp O' I' Γ' a} {m₂ : Comp O' I' (a :: Γ') b} {ρ : Env Γ'}
+    (h₁ : AllWFPathsQ WF_W k₁ P (m₁.eval ρ))
+    (h₂ : ∀ x, P x → AllWFPathsQ WF_W k₂ Q (m₂.eval (.cons x ρ))) :
+    AllWFPathsQ WF_W (k₁ + k₂) Q ((Comp.bind m₁ m₂).eval ρ) :=
+  (eval_bind m₁ m₂ ρ).symm ▸ h₁.bind (k₂ := some k₂) h₂
+
 section EngineBody
 variable [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
   {ιW : Type} {W : OracleSpec ιW} {I' : Iface (CkaSig ℓ Pt) (unifSpec + W)}
@@ -1212,10 +1265,9 @@ theorem gen_vSendStep1C_wfit
       ((vSendStep1C hk hE ctxE pE sE rE).eval ρ) := by
   have ⟨htc, hvs, hnone, hvr, hsk, hex⟩ := hs
   dsimp only [GenVpT, vpTblTy, vpTy, Ty.denote] at htc hvs hnone hvr hsk
-  unfold vSendStep1C; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => ?_) (fun _ => ?_)
-  · rw [eval_bind]
-    refine allWFPathsG_bind (c₁ := 0) (c₂ := 0) (hHk.startSend_wf (m := m) _ _ _ _ _ _ _ _ (by ewf hh))
+  unfold vSendStep1C
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => ?_) (fun _ => ?_)
+  · refine allWFPathsG_bind_comp (c₁ := 0) (c₂ := 0) (hHk.startSend_wf (m := m) _ _ _ _ _ _ _ _ (by ewf hh))
       fun ⟨ssOpt, h1⟩ ⟨hh1, hss⟩ => allWFPathsB_caseOpt
         (fun _ => allWFPathsB_ret ⟨by ewf hh1, fun _ h => (opt_none_ne_some h).elim⟩)
         (fun ⟨γ', tMsg, σ', ssv0⟩ hss_eq => ?_)
@@ -1255,8 +1307,8 @@ theorem gen_vSendC_wfit (hPtFixed : PtFixed Pt)
         (BitCodec.encode (some (hdr, ct))).length ≤ fig8AnsCap ℓ q n .tr ∧
         (BitCodec.encode (some (hdr, ct))).length ≤ fig8AnsCap ℓ q n .ch)
       ((vSendC hk hE ctxE pE sE mE pairE rE).eval ρ) := by
-  unfold vSendC; rw [eval_bind_ret, eval_bind]
-  refine allWFPathsG_bind (c₁ := 0) (c₂ := 2)
+  unfold vSendC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsG_bind_comp (c₁ := 0) (c₂ := 2)
     (gen_vSendStep1C_wfit (m := m) hHk _ _ _ _ _ _ (by ewf hh) (by ewf hs))
     fun ⟨stepOpt, h1⟩ ⟨hh1, hstep⟩ => allWFPathsB_caseOpt
       (fun _ => allWFPathsB_ret ⟨hHk.hs_mono (Nat.le_succ m) hh1, fun _ _ _ h => (opt_none_ne_some h).elim⟩)
@@ -1277,8 +1329,8 @@ theorem gen_vSendC_wfit (hPtFixed : PtFixed Pt)
       (idx := 0) (ct := default) hPtFixed htc60 (by decide) (by rw [hdflt2]; omega)
     exact ⟨hs1, htc_le, by decide,
       hshort.trans short_ct_le_fig8AnsCap_tr, hshort.trans short_ct_le_fig8AnsCap_ch⟩
-  · dsimp only [vpVS] at hv; dsimp_ev at hv; rw [eval_bind]
-    refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  · dsimp only [vpVS] at hv; dsimp_ev at hv
+    refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (hHk.fsSend_wf hm _ _ _ _ _ _ _ _ _ (by ewf hh1) (by ewf hvs1 ssv hv)
         (by dsimp only [vpTcurNat, vpTcur, Ty.denote]; dsimp_ev; exact htc60))
       fun ⟨sendOpt, h2⟩ ⟨hh2, hsend⟩ => allWFPathsB_caseOpt
@@ -1314,15 +1366,14 @@ theorem gen_vRecvStep1C_wfit
   obtain ⟨htc, hvs, hnone, hvr, hsk, hex⟩ := hs
   set tc : ℕ := (sE.eval ρ).2.2.2.2.2.2; set t0 : ℕ := (cE.eval ρ).1.1
   change tc ≤ m at htc; change t0 ≤ tc + 1 at ht0_le
-  unfold vRecvStep1C; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun hteq_b => ?_) (fun htne_b => ?_)
+  unfold vRecvStep1C
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun hteq_b => ?_) (fun htne_b => ?_)
   · dsimp only [vpTcurNat, vpTcur, Ty.denote] at hteq_b; dsimp_ev at hteq_b
     have hteq : t0 = tc + 1 := of_decide_eq_true hteq_b
     refine allWFPathsB_caseOpt
       (fun _ => allWFPathsB_ret ⟨by ewf hh, fun _ h => (opt_some_none_ne_some_some h).elim⟩)
       (fun Tn _ => ?_)
-    rw [eval_bind]
-    refine allWFPathsG_bind (c₁ := 0) (c₂ := 0)
+    refine allWFPathsG_bind_comp (c₁ := 0) (c₂ := 0)
       (hHk.startRecv_wf (m := m) _ _ _ _ _ _ _ _ (sE.eval ρ) (by ewf hh) hex (by ewf hteq))
       fun ⟨srOpt, h1⟩ ⟨hh1, hsr⟩ => allWFPathsB_caseOpt
         (fun _ => allWFPathsB_ret ⟨by ewf hh1, fun _ h => (opt_none_ne_some h).elim⟩)
@@ -1371,8 +1422,8 @@ theorem gen_vRecvC_wfit
         GenVpWFit locSS locRS VpExtra (m + 1) st' ∧ t' ≤ m + 1 ∧ i' < 2 ^ 60 ∧
         (BitCodec.encode m').length ≤ 2 * n + 48 * ℓ + 2 ^ 25)
       ((vRecvC hk hE ctxE pE sE cE recE).eval ρ) := by
-  unfold vRecvC; rw [eval_bind_ret]
-  refine allWFPathsB_ite
+  unfold vRecvC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite
     (fun _ => allWFPathsB_ret ⟨hHk.hs_mono (Nat.le_succ m) (by ewf hh),
       fun _ _ _ _ h => (opt_some_none_ne_some_some h).elim⟩)
     (fun hcond => ?_)
@@ -1384,8 +1435,7 @@ theorem gen_vRecvC_wfit
     have hlt := (orE_eval_eq_false hcond).2
     dsimp only [vpTcurNat, vpTcur, Expr.eval, Expr.v0, Env.get_cons_zero, Ty.denote] at hlt ⊢
     have := of_decide_eq_false hlt; omega
-  rw [eval_bind]
-  refine allWFPathsG_bind (c₁ := 0) (c₂ := 2)
+  refine allWFPathsG_bind_comp (c₁ := 0) (c₂ := 2)
     (gen_vRecvStep1C_wfit (m := m) hHk _ _ _ _ _ _ (by ewf hh) (by ewf hs) ht0_le)
     fun ⟨stepOpt, h1⟩ ⟨hh1, hstep⟩ => allWFPathsB_caseOpt
       (fun _ => allWFPathsB_ret ⟨hHk.hs_mono (Nat.le_succ m) hh1, fun _ _ _ _ h => (opt_none_ne_some h).elim⟩)
@@ -1399,8 +1449,8 @@ theorem gen_vRecvC_wfit
   refine allWFPathsB_caseOpt
     (fun _ => allWFPathsB_ret ⟨hHk.hs_mono (Nat.le_succ m) hh1, fun _ _ _ _ h => (opt_some_none_ne_some_some h).elim⟩)
     (fun rsv hv => ?_)
-  dsimp only [vpVR] at hv; dsimp_ev at hv; rw [eval_bind]
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  dsimp only [vpVR] at hv; dsimp_ev at hv
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
     (hHk.fsRecv_wf hm _ _ _ _ _ _ _ _ _ (by ewf hh1) (by ewf hs1_vr (cE.eval ρ).1.1 rsv hv)
       (by ewf hc1_60) (by ewf hc2_60) (by ewf hser_in) (by ewf hrec_len))
     fun ⟨recvOpt, h2⟩ ⟨hh2, hrecv⟩ => allWFPathsB_caseOpt
@@ -1445,8 +1495,8 @@ theorem gen_commitEC_wfit
       (fun res => HsInv (q - k) res.2.2.1 ∧ GenGsWFit locSS locRS VpExtra n q k res.2.1 ∧
         ∀ s_acc, res.1 = some s_acc → GenGsWFit locSS locRS VpExtra n q k s_acc)
       ((commitEC hk L esE sE pE oldE newE posE).eval ρ) := by
-  unfold commitEC; rw [eval_bind_ret, eval_bind]
-  refine allWFPathsG_bind (c₁ := 0) (c₂ := 0) (hHk.commit_wf _ _ _ _ _ _ hh hnew)
+  unfold commitEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsG_bind_comp (c₁ := 0) (c₂ := 0) (hHk.commit_wf _ _ _ _ _ _ hh hnew)
     fun ⟨cmOpt, h'⟩ ⟨hh', hcm⟩ => allWFPathsB_caseOpt
       (fun _ => allWFPathsB_ret ⟨by ewf hh', by ewf hes, fun _ h => (opt_none_ne_some h).elim⟩)
       (fun new' hnew_eq => ?_)
@@ -1501,8 +1551,8 @@ theorem gen_deliverEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
   have hInv0 := hInv.mono (Nat.le_succ k)
   have hh0 := hHk.hs_mono (by omega : q - (k + 1) ≤ q - k) hh
   obtain ⟨hc1_60, hc2_60, hser_in⟩ := fig8QIn_dl_bounds hqIn
-  unfold deliverEC; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
+  unfold deliverEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
     (fun _ => allWFPathsB_caseOpt (fun _ => by retDflt hh0, hInv0) (fun r1 hfind => ?_))
   have hr1_mem : r1 ∈ (esE.eval ρ).1.2.2.2.2.2.2.1 := by
     dsimp only [cInTransitE, cGsTrans, esG] at hfind; dsimp_ev at hfind
@@ -1510,13 +1560,12 @@ theorem gen_deliverEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
   have hr1_ep : r1.1.2.1 ≤ q - k := by
     have h1 := (hInv.2.2.2.2.2.2 r1 hr1_mem).1; dsimp only [Ty.denote] at h1 ⊢; omega
   have hr1_len := (hInv.2.2.2.2.2.2 r1 hr1_mem).2.2
-  rw [eval_bind]
   have hvp_p : GenVpWFit locSS locRS VpExtra (q - (k + 1))
       ((pGet (O' := OO_gc) (cGsSt (esG (.fst (.var (.succ .zero))))) (.fst (.snd (.var (.succ .zero))))).eval
         (.cons r1 (.cons ((Expr.pair esE argE).eval ρ) ρ))) := by
     rw [pGet_eval_ite]; simp only [cGsSt, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, harg]
     exact genGsWFit_pGet_st hInv (partyEnc P)
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
     (gen_vRecvC_wfit (m := q - (k + 1)) hHk (by omega) _ _ _ _ _ _ _ (by ewf hh) hvp_p
       (by dsimp_ev; rw [harg]; exact hc1_60) (by dsimp_ev; rw [harg]; exact hc2_60)
       (by dsimp_ev; rw [harg]; exact hser_in)
@@ -1531,8 +1580,8 @@ theorem gen_deliverEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
       (fun ⟨st', t', i', m'⟩ hSome => ?_))
   dsimp_ev at hInner hSome
   obtain ⟨hst', ht', hi60, hm'⟩ := hvr st' t' i' m' (hInner.trans (congrArg some hSome))
-  rw [hm1] at hst' ht'; rw [eval_bind]
-  refine allWFPathsG_bind (c₁ := 0) (c₂ := 0)
+  rw [hm1] at hst' ht'
+  refine allWFPathsG_bind_comp (c₁ := 0) (c₂ := 0)
     (gen_commitEC_wfit (k := k) hHk _ _ _ _ _ _ _ (by ewf hh') (by ewf hInv0) (by ewf hInv0)
       (by ewf hst') (by ewf hr1_ep))
     fun ⟨accOpt, es_acc⟩ ⟨hh_acc, hes_acc, hacc⟩ => allWFPathsB_caseOpt
@@ -1560,15 +1609,14 @@ theorem gen_injectEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
   have hInv0 := hInv.mono (Nat.le_succ k)
   have hh0 := hHk.hs_mono (by omega : q - (k + 1) ≤ q - k) hh
   obtain ⟨hc1_60, hc2_60, hser_in⟩ := fig8QIn_ij_bounds hqIn
-  unfold injectEC; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0) (fun _ => ?_)
-  rw [eval_bind]
+  unfold injectEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => by retDflt hh0, hInv0) (fun _ => ?_)
   have hvp_p : GenVpWFit locSS locRS VpExtra (q - (k + 1))
       ((pGet (O' := OO_gc) (cGsSt (esG (.fst (.var .zero)))) (.fst (.snd (.var .zero)))).eval
         (.cons ((Expr.pair esE argE).eval ρ) ρ)) := by
     rw [pGet_eval_ite]; simp only [cGsSt, esG, Expr.eval, Env.get_cons_zero, harg]
     exact genGsWFit_pGet_st hInv (partyEnc P)
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
     (gen_vRecvC_wfit (m := q - (k + 1)) hHk (by omega) _ _ _ _ _ _ _ (by ewf hh) hvp_p
       (by dsimp_ev; rw [harg]; exact hc1_60) (by dsimp_ev; rw [harg]; exact hc2_60)
       (by dsimp_ev; rw [harg]; exact hser_in)
@@ -1588,8 +1636,7 @@ theorem gen_injectEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
     (fun _ => allWFPathsB_ite (fun _ => ?_)
       (fun _ => allWFPathsB_ret ⟨hRej, by rw [pair_eval]; ewf hh',
         by rw [pair_eval]; exact gen_cGs_ite_setWin_wfit _ _ _ (by ewf hInv0)⟩))
-  rw [eval_bind]
-  refine allWFPathsG_bind (c₁ := 0) (c₂ := 0)
+  refine allWFPathsG_bind_comp (c₁ := 0) (c₂ := 0)
     (gen_commitEC_wfit (k := k) hHk _ _ _ _ _ _ _ (by ewf hh') (by ewf hInv0) (by ewf hInv0)
       (by ewf hst') (by ewf ht'))
     fun ⟨accOpt, es_acc⟩ ⟨hh_acc, hes_acc, hacc⟩ => allWFPathsB_caseOpt
@@ -1619,21 +1666,20 @@ theorem gen_transmitEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
   have hh0 := hHk.hs_mono (by omega : q - (k + 1) ≤ q - k) hh
   have hp_arg : (argE.eval ρ).1 = partyEnc P := congrArg Prod.fst harg
   have hm_arg : (argE.eval ρ).2.1 = pm := congrArg (fun x => x.2.1) harg
-  unfold transmitEC; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
+  unfold transmitEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
     (fun _ => allWFPathsB_caseOpt (fun _ => by retDflt hh0, hInv0) (fun s1 hep => ?_))
   obtain ⟨hs1_st, hs1_epA, hs1_epB, hs1_idxP, hs1_idxO, hs1_tr⟩ :=
     gen_cEpMgmtE_step Δ qep_c n q k hk_lt (esG (O' := OO_gc) (.fst (.var .zero)))
       (.fst (.snd (.var .zero))) (isSomeE (.snd (.snd (.snd (.var .zero)))))
       (.cons ((Expr.pair esE argE).eval ρ) ρ) (by ewf hInv) hep
   refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0) (fun _ => ?_)
-  rw [eval_bind]
   have hvp_s1 : GenVpWFit locSS locRS VpExtra (q - (k + 1))
       ((pGet (O' := OO_gc) (cGsSt (.var .zero)) (.fst (.snd (.var (.succ .zero))))).eval
         (.cons s1 (.cons ((Expr.pair esE argE).eval ρ) ρ))) := by
     rw [pGet_eval_ite]; dsimp only [cGsSt, esG] at hs1_st ⊢; dsimp_ev at hs1_st ⊢
     simp only [hs1_st, hp_arg]; exact genGsWFit_pGet_st hInv (partyEnc P)
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
     (gen_vSendC_wfit hb.ptFixed hHk hb.hq32 (by omega) _ _ _ _ _ _ _ _ (by ewf hh) hvp_s1)
     fun ⟨vsOpt, h'⟩ ⟨hh', hvs⟩ => ?_
   have hm1 : q - (k + 1) + 1 = q - k := by omega
@@ -1674,8 +1720,8 @@ theorem gen_challEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
   have hp_arg : (argE.eval ρ).1 = partyEnc P := congrArg Prod.fst harg
   have hm0_arg : (argE.eval ρ).2.1 = m₀ := congrArg (fun x => x.2.1) harg
   have hm1_arg : (argE.eval ρ).2.2.1 = m₁ := congrArg (fun x => x.2.2.1) harg
-  unfold challEC; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
+  unfold challEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
     (fun _ => allWFPathsB_caseOpt (fun _ => by retDflt hh0, hInv0) (fun s1 hep => ?_))
   obtain ⟨hs1_st, hs1_epA, hs1_epB, hs1_idxP, hs1_idxO, hs1_tr⟩ :=
     gen_cEpMgmtE_step Δ qep_c n q k hk_lt (esG (O' := OO_gc) (.fst (.var .zero)))
@@ -1683,13 +1729,12 @@ theorem gen_challEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
       (.cons ((Expr.pair esE argE).eval ρ) ρ) (by ewf hInv) hep
   refine allWFPathsB_ite (fun _ => by retDflt hh0, hInv0)
     (fun _ => allWFPathsB_ite (fun _ => by retDflt hh0, hInv0) (fun _ => ?_))
-  rw [eval_bind]
   have hvp_s1 : GenVpWFit locSS locRS VpExtra (q - (k + 1))
       ((pGet (O' := OO_gc) (cGsSt (.var .zero)) (.fst (.snd (.var (.succ .zero))))).eval
         (.cons s1 (.cons ((Expr.pair esE argE).eval ρ) ρ))) := by
     rw [pGet_eval_ite]; dsimp only [cGsSt, esG] at hs1_st ⊢; dsimp_ev at hs1_st ⊢
     simp only [hs1_st, hp_arg]; exact genGsWFit_pGet_st hInv (partyEnc P)
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
     (gen_vSendC_wfit hb.ptFixed hHk hb.hq32 (by omega) _ _ _ _ _ _ _ _ (by ewf hh) hvp_s1)
     fun ⟨vsOpt, h'⟩ ⟨hh', hvs⟩ => ?_
   have hm1 : q - (k + 1) + 1 = q - k := by omega
@@ -1722,19 +1767,18 @@ theorem gen_corrEC_wfit
       ((corrEC hk L π esE pE).eval ρ) := by
   have hInv0 := hInv.mono (Nat.le_succ k)
   have hh0 := hHk.hs_mono (by omega : q - (k + 1) ≤ q - k) hh
-  unfold corrEC; rw [eval_bind_ret]
-  refine allWFPathsB_ite
+  unfold corrEC
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite
     (fun _ => allWFPathsB_ret ⟨sharedWF_f8_dflt ℓ w n q _, by ewf hh0, by ewf hInv0⟩)
     (fun _ => allWFPathsB_ite
       (fun _ => allWFPathsB_ret ⟨sharedWF_f8_dflt ℓ w n q _, by ewf hh0, by ewf hInv0⟩)
       (fun _ => ?_))
-  rw [eval_bind]
   have hvp_p : GenVpWFit locSS locRS VpExtra (q - (k + 1))
       ((pGet (O' := OO_gc) (cGsSt (esG (.fst (.var .zero)))) (.snd (.var .zero))).eval
         (.cons ((Expr.pair esE pE).eval ρ) ρ)) := by
     rw [pGet_eval_ite]; simp only [cGsSt, esG, Expr.eval, Env.get_cons_zero, hp]
     exact genGsWFit_pGet_st hInv (partyEnc P)
-  refine allWFPathsG_bind (c₁ := 2) (c₂ := 0) (hHk.reveal_wf (by omega) _ _ _ _ _ P (by ewf hh) hvp_p)
+  refine allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0) (hHk.reveal_wf (by omega) _ _ _ _ _ P (by ewf hh) hvp_p)
     fun ⟨revOpt, h'⟩ ⟨hh', hrev⟩ => ?_
   have hm1 : q - (k + 1) + 1 = q - k := by omega
   rw [hm1] at hh'
@@ -1760,25 +1804,23 @@ theorem gen_implEC_wfit [Zero Pt] {qep : ℕ} (hb : F8Bnd Pt ℓ w n qep q)
         HsInv (q - k) res.2.2.1 ∧ GenGsWFit locSS locRS VpExtra n q k res.2.1)
       ((implEC hk L Δ qep_c maxForwardJumps cfg π (.var .zero) (.var (.succ .zero))).eval
         (.cons es (.cons ((CkaSmCd ℓ Pt).qenc t) .nil))) := by
-  let Cd := CkaSmCd ℓ Pt; unfold implEC; rw [eval_bind_ret]
-  have h0 : (Expr.pair (O := OO_gc) (.var .zero) (.var (.succ .zero))).eval
-      (.cons es (.cons (Cd.qenc t) .nil)) = (es, Cd.qenc t) := rfl
-  rw [h0]; clear h0
+  unfold implEC
+  refine allWFPathsB_bind_ret_eq_comp (v := (es, (CkaSmCd ℓ Pt).qenc t)) rfl ?_
   rcases t with (((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P <;>
-    dsimp only [Cd, ckaSMCodec, eval_caseSum_gb, eval_bind]
-  · exact allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+    dsimp only [CkaSmCd, ckaSMCodec, eval_caseSum_gb]
+  · exact allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (gen_transmitEC_wfit hb hHk L Δ qep_c π hk_lt hqIn _ _ _ rfl (by ewf hh) (by ewf hInv))
       fun ⟨_, _⟩ h => allWFPathsB_ret h
-  · exact allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  · exact allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (gen_challEC_wfit hb hHk L Δ qep_c cfg hcfg_msg π hk_lt hqIn _ _ _ rfl (by ewf hh) (by ewf hInv))
       fun ⟨_, _⟩ h => allWFPathsB_ret h
-  · exact allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  · exact allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (gen_deliverEC_wfit hb hHk L cfg hk_lt hqIn _ _ _ rfl (by ewf hh) (by ewf hInv))
       fun ⟨_, _⟩ h => allWFPathsB_ret h
-  · exact allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  · exact allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (gen_injectEC_wfit hb hHk L Δ qep_c cfg hk_lt hqIn _ _ _ rfl (by ewf hh) (by ewf hInv))
       fun ⟨_, _⟩ h => allWFPathsB_ret h
-  · exact allWFPathsG_bind (c₁ := 2) (c₂ := 0)
+  · exact allWFPathsG_bind_comp (c₁ := 2) (c₂ := 0)
       (gen_corrEC_wfit (P := P) hHk L π hk_lt _ _ _ rfl (by ewf hh) (by ewf hInv))
       fun ⟨_, _⟩ h => allWFPathsB_ret h
 
@@ -2214,8 +2256,8 @@ local macro_rules
   | `(tactic| wf_walk) => `(tactic| (
     try dsimp only
     (first
-     | rw [eval_bind_ret]
-     | (rw [eval_bind]; refine (AllWFPathsB.true_trivial _).bind (k₂ := none) fun _ _ => ?_)
+     | with_reducible refine allWFPathsB_bind_ret_comp ?_
+     | with_reducible refine allWFPathsB_bind_true_comp fun _ => ?_
      | with_reducible refine allWFPathsB_ite (fun _ => ?_) (fun _ => ?_)
      | with_reducible refine allWFPathsB_caseOpt (fun _ => ?_) (fun _ _ => ?_)
      | (with_reducible refine allWFPathsB_ret ?_; wf_local_leaf)) <;> wf_walk))
@@ -2296,23 +2338,49 @@ theorem initPRNGBucketAuthEStateC_wfit [BitCodec Pt] [Inhabited Pt] [SampleableT
     (fun _ => allWFPathsB_ret (by rw [esMk, pair_eval]; exact genGsWFit_init_abortedParties n q _ _ _ _))
     (fun _ _ => allWFPathsB_ret (by rw [esMk, pair_eval]; exact genGsWFit_init_mkParties n q _ _ _ _ _ _))
 
+private theorem ckaStartSendC_wf [SampleableType Pt] (Δcka : ℕ) (mo : Mode) {Γ'}
+    (hE : Expr OO_gb Γ' (CkaHsT ℓ Pt)) (ctxE : Expr OO_gb Γ' (cGsTy (CkaVpT ℓ Pt)))
+    (pE : Expr OO_gb Γ' .bool) (tE : Expr OO_gb Γ' .nat) (γE : Expr OO_gb Γ' (.opt (.base .γ)))
+    (σE : Expr OO_gb Γ' (.base .sig)) (rE : Expr OO_gb Γ' (.opt (.base .ccoins))) (ρ : Env Γ') :
+    AllWFPaths (fun _ _ => True) (fun res => ∀ x, res.1 = some x → x.2.2.2.lastIndex = 0)
+      ((ckaStartSendC Δcka mo hE ctxE pE tE γE σE rE : Comp OO_gb (CkaIf ℓ Pt) Γ' _).eval ρ) := by
+  dsimp only [ckaStartSendC]; wf_walk
+
+private theorem ckaCommitC_wf [SampleableType Pt] (Δcka : ℕ) (mo : Mode) {Γ'}
+    (hE : Expr OO_gb Γ' (CkaHsT ℓ Pt)) (sE : Expr OO_gb Γ' (cGsTy (CkaVpT ℓ Pt)))
+    (pE : Expr OO_gb Γ' .bool) (oldE newE : Expr OO_gb Γ' (CkaVpT ℓ Pt)) (ρ : Env Γ') :
+    AllWFPaths (fun _ _ => True) (fun res => ∀ vp', res.1 = some vp' →
+        vp'.2.2.1 = (newE.eval ρ).2.2.1 ∧
+        vp'.2.2.2.1 = (newE.eval ρ).2.2.2.1 ∧ vp'.2.2.2.2.2.2 = (newE.eval ρ).2.2.2.2.2.2)
+      ((ckaCommitC Δcka mo hE sE pE oldE newE : Comp OO_gb (CkaIf ℓ Pt) Γ' _).eval ρ) := by
+  dsimp only [ckaCommitC]; wf_walk
+
+private theorem ckaRevealC_wf [SampleableType Pt] {Γ'}
+    (hE : Expr OO_gb Γ' (CkaHsT ℓ Pt)) (sE : Expr OO_gb Γ' (cGsTy (CkaVpT ℓ Pt)))
+    (pE : Expr OO_gb Γ' .bool) (vpE : Expr OO_gb Γ' (CkaVpT ℓ Pt)) (ρ : Env Γ') :
+    AllWFPaths (fun _ _ => True) (fun res => ∀ ps, res.1 = some ps →
+        (ckaPsDec ps).vS = (vpE.eval ρ).2.2.1 ∧
+        (ckaPsDec ps).vR = (vpE.eval ρ).2.2.2.1 ∧ (ckaPsDec ps).tcur = (vpE.eval ρ).2.2.2.2.2.2)
+      ((ckaRevealC hE sE pE vpE : Comp OO_gb (CkaIf ℓ Pt) Γ' _).eval ρ) := by
+  dsimp only [ckaRevealC]; wf_walk
+
 theorem hooksCKAC_localWFit [SampleableType Pt] (Δcka : ℕ) (mo : Mode) :
     LocalHooksCWFit (hooksCKAC B0 Δcka mo : HooksC OO_gb (CkaIf ℓ Pt) _ _ _ _ (CkaHsT ℓ Pt)) where
-  startSend_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksCKAC, ckaStartSendC]; wf_walk
+  startSend_wf := ckaStartSendC_wf Δcka mo
   startRecv_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksCKAC, ckaStartRecvC]; cka_startRecv_split
   fsSend_eq _ _ _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ _ _ := rfl
-  commit_wf _ _ _ _ _ _ := by dsimp only [hooksCKAC, ckaCommitC]; wf_walk
-  reveal_wf _ _ _ _ _ := by dsimp only [hooksCKAC, ckaRevealC]; wf_walk
+  commit_wf := ckaCommitC_wf Δcka mo
+  reveal_wf := ckaRevealC_wf
 
 theorem hooksCKABucketC_localWFit [SampleableType Pt] (Δcka : ℕ) (tL : Option ℕ) :
     LocalHooksCWFit (hooksCKABucketC B0 Δcka tL : HooksC OO_gb (CkaIf ℓ Pt) _ _ _ _ (CkaHsT ℓ Pt)) where
-  startSend_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksCKABucketC, ckaStartSendC]; wf_walk
+  startSend_wf := ckaStartSendC_wf Δcka ⟨true, tL, 0⟩
   startRecv_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksCKABucketC]; cka_startRecv_split
   fsSend_eq _ _ _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ _ _ := rfl
-  commit_wf _ _ _ _ _ _ := by dsimp only [hooksCKABucketC, ckaCommitC]; wf_walk
-  reveal_wf _ _ _ _ _ := by dsimp only [hooksCKABucketC, ckaRevealC]; wf_walk
+  commit_wf := ckaCommitC_wf Δcka ⟨true, tL, 0⟩
+  reveal_wf := ckaRevealC_wf
 
 theorem hooksCKAUC_localWFit [SampleableType Pt] (Δcka : ℕ) (mo : Mode) :
     LocalHooksCWFit (hooksCKAUC B0 Δcka mo : HooksC OO_gb (CkaIf ℓ Pt) _ _ _ _ _) where
@@ -2340,13 +2408,22 @@ theorem prngBucketAuthStartSendC_wf [SampleableType Pt] (L : ℕ) (tL : Option �
       ((prngBucketAuthStartSendC L tL t hE ctxE pE tE γE σvE rE : Comp OO_gb (PrngIf ℓ Pt) Γ' _).eval ρ) := by
   unfold prngBucketAuthStartSendC; wf_walk
 
+private theorem prngBucketAuthCommitC_wf [SampleableType Pt] {Γ'}
+    (hE : Expr OO_gb Γ' (PbaHsT ℓ Pt)) (sE : Expr OO_gb Γ' (cGsTy (PrngVpT ℓ Pt)))
+    (pE : Expr OO_gb Γ' .bool) (oldE newE : Expr OO_gb Γ' (PrngVpT ℓ Pt)) (ρ : Env Γ') :
+    AllWFPaths (fun _ _ => True) (fun res => ∀ vp', res.1 = some vp' →
+        vp'.2.2.1 = (newE.eval ρ).2.2.1 ∧
+        vp'.2.2.2.1 = (newE.eval ρ).2.2.2.1 ∧ vp'.2.2.2.2.2.2 = (newE.eval ρ).2.2.2.2.2.2)
+      ((prngBucketAuthCommitC hE sE pE oldE newE : Comp OO_gb (PrngIf ℓ Pt) Γ' _).eval ρ) := by
+  dsimp only [prngBucketAuthCommitC]; wf_walk
+
 theorem hooksPRNGBucketAuthForgedHdrC_localWFit [SampleableType Pt] (L Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) :
     LocalHooksCWFit (hooksPRNGBucketAuthForgedHdrC L B0 Δcka qep tL t : HooksC OO_gb (PrngIf ℓ Pt) _ _ _ _ (PbaHsT ℓ Pt)) where
   startSend_wf := prngBucketAuthStartSendC_wf L tL t
   startRecv_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthForgedHdrC, hooksPRNGBucketAuthC, prngBucketAuthStartRecvC]; wf_walk
   fsSend_eq _ _ _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ _ _ := rfl
-  commit_wf _ _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthForgedHdrC, hooksPRNGBucketAuthC, prngBucketAuthCommitC]; wf_walk
+  commit_wf := prngBucketAuthCommitC_wf
   reveal_wf _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthForgedHdrC, prngBucketAuthForgedHdrRevealC]; wf_walk
 
 theorem hooksPRNGBucketAuthMainC_localWFit [SampleableType Pt] (L Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) :
@@ -2355,7 +2432,7 @@ theorem hooksPRNGBucketAuthMainC_localWFit [SampleableType Pt] (L Δcka qep : �
   startRecv_wf _ _ _ _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthMainC, prngBucketAuthMainStartRecvC]; wf_walk
   fsSend_eq _ _ _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ _ _ := rfl
-  commit_wf _ _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthMainC, hooksPRNGBucketAuthC, prngBucketAuthCommitC]; wf_walk
+  commit_wf := prngBucketAuthCommitC_wf
   reveal_wf _ _ _ _ _ := by dsimp only [hooksPRNGBucketAuthMainC, hooksPRNGBucketAuthC, prngBucketAuthRevealC]; wf_walk
 
 end GroupB
@@ -2462,13 +2539,13 @@ theorem fsStartSendC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
       (fun res => FsHsWFit q i m res.2 ∧ ∀ x, res.1 = some x → ∀ ss, id x.2.2.2 = some ss → ss.lastIndex = 0)
       (((hooksFSC (q + 1) B0 1 ⟨false, none, i⟩ 0 : HooksC OO_fs (FsHdrIf ℓ Pt) _ _ _ _ (FsHsT ℓ Pt)).startSend
         hE ctxE pE tE γE σE rE).eval ρ) := by
-  dsimp only [hooksFSC, fsStartSendC]; rw [eval_bind_ret, eval_bind]
-  refine (allWFPathsB_caseOpt
-      (fun _ => allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _)
-      (fun _ _ => allWFPathsB_ret trivial)).bind (k₂ := some 0) fun coins _ => ?_
-  rw [eval_bind]
-  refine (rootFSC_priv_wf (sharedWF_fs Pt ℓ w n q) (q + 1) i _ _ _ _ _).bind (k₂ := some 0)
-    fun ⟨⟨σ', kVal, sid⟩, h1⟩ ⟨hca1, hext1, hsid_i⟩ => ?_
+  dsimp only [hooksFSC, fsStartSendC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0)
+      (allWFPathsB_caseOpt
+        (fun _ => allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _)
+        (fun _ _ => allWFPathsB_ret trivial)) fun coins _ =>
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (rootFSC_priv_wf (sharedWF_fs Pt ℓ w n q) (q + 1) i _ _ _ _ _)
+      fun ⟨⟨σ', kVal, sid⟩, h1⟩ ⟨hca1, hext1, hsid_i⟩ => ?_
   dsimp_ev at hca1 hext1 hsid_i
   have hextP := extOfE_preserves_cache_ext (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
     (idOf := idOf) (lam := lam) (B0 := B0) (q + 1) 0 (.snd .v0) (.snd (.snd (.fst .v0)))
@@ -2543,21 +2620,18 @@ theorem fsFsSendC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
         (BitCodec.encode (some (hdrE.eval ρ, ct))).length ≤ fig8AnsCap ℓ q n .ch)
       (((hooksFSC (q + 1) B0 1 ⟨false, none, i⟩ 0 : HooksC OO_fs (FsHdrIf ℓ Pt) _ _ _ _ (FsHsT ℓ Pt)).fsSend
         hE ctxE pE tE ssvE hdrE mE pairE).eval ρ) := by
-  dsimp only [hooksFSC, fsFsSendC]; rw [eval_bind_ret]
-  refine allWFPathsB_caseOpt (fun _ => allWFPathsB_caseOpt (fun _ => ?_) (fun ⟨ss_e, rs_e⟩ hext_some => ?_))
+  dsimp only [hooksFSC, fsFsSendC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_caseOpt (fun _ => allWFPathsB_caseOpt (fun _ => ?_) (fun ⟨ss_e, rs_e⟩ hext_some => ?_))
     (fun ss hssv_some => ?_)
-  · rw [eval_bind]
-    refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 1) (P := fun p : Bool × (FsHsT ℓ Pt).denote => FsHsWFit q i m p.2)
-      (allWFPathsB_ite (fun _ => by
-          rw [eval_bind]
-          exact (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cs _ _).bind (k₂ := some 0) fun _ _ =>
+  · refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 1) (P := fun p : Bool × (FsHsT ℓ Pt).denote => FsHsWFit q i m p.2)
+      (allWFPathsB_ite (fun _ =>
+          allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cs _ _) fun _ _ =>
             allWFPathsB_caseOpt (fun _ => allWFPathsB_ret (by ewf hh)) (fun _ _ => allWFPathsB_ret (by ewf hh)))
         (fun _ => allWFPathsB_ret (by ewf hh)))
       fun ⟨ok, h1⟩ hh1 => allWFPathsB_ite
         (fun _ => allWFPathsB_ret ⟨by ewf hh1.mono (Nat.le_succ m), fun _ _ h => (opt_none_ne_some h).elim⟩)
         (fun _ => by
-          rw [eval_bind]
-          refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 0)
+          refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0)
             (P := fun ctOpt : Option (CtT) => ∀ ct, ctOpt = some ct →
               ct.1 < 2 ^ 60 ∧ (BitCodec.encode (some (hdrE.eval ρ, ct))).length ≤ fig8AnsCap ℓ q n .tr ∧
               (BitCodec.encode (some (hdrE.eval ρ, ct))).length ≤ fig8AnsCap ℓ q n .ch)
@@ -2626,12 +2700,11 @@ theorem fsFsRecvC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
         msgIdx < 2 ^ 60 ∧ (BitCodec.encode pm).length ≤ 2 * n + 48 * ℓ + 2 ^ 25)
       (((hooksFSC (q + 1) B0 1 ⟨false, none, i⟩ 0 : HooksC OO_fs (FsHdrIf ℓ Pt) _ _ _ _ (FsHsT ℓ Pt)).fsRecv
         hE ctxE pE tE rsvE hdrE eE recE).eval ρ) := by
-  dsimp only [hooksFSC, fsFsRecvC]; rw [eval_bind_ret]
-  refine allWFPathsB_caseOpt (fun hrsv_none => ?_) (fun rs hrsv_some => ?_)
+  dsimp only [hooksFSC, fsFsRecvC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_caseOpt (fun hrsv_none => ?_) (fun rs hrsv_some => ?_)
   · dsimp_ev at hrsv_none
     refine allWFPathsB_caseOpt (fun _ => ?_) (fun ⟨ss_e, rs_e⟩ hext_some => ?_)
-    · rw [eval_bind]
-      have hQBr : ∀ (isIj : Bool) {Γ₁} (argE : Expr OO_fs Γ₁ ((FsHdrIf ℓ Pt).dom (if isIj then .ij else .dl))) (ρ₁ : Env Γ₁),
+    · have hQBr : ∀ (isIj : Bool) {Γ₁} (argE : Expr OO_fs Γ₁ ((FsHdrIf ℓ Pt).dom (if isIj then .ij else .dl))) (ρ₁ : Env Γ₁),
           AllWFPathsQ (sharedWF_fs Pt ℓ w n q) 1
             (fun resOpt => ∀ msgIdx mo',
               (match isIj, resOpt with | false, y => y | true, y => y : Option (Unit ⊕ ℕ × Option (MsgT ℓ))) =
@@ -2649,7 +2722,7 @@ theorem fsFsRecvC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
              first
              | (obtain ⟨h58, hpm⟩ := sharedWF_fs_ij_accepted hy; exact ⟨by omega, hpm⟩)
              | (obtain ⟨h58, hpm⟩ := sharedWF_fs_dl_accepted hy; exact ⟨by omega, hpm⟩))
-      refine AllWFPathsB.bind (k₁ := some 2) (k₂ := some 0)
+      refine allWFPathsQ_bind_comp (k₁ := 2) (k₂ := 0)
         ((allWFPathsB_caseOpt (fun _ => hQBr true _ _) (fun _ _ => hQBr false _ _)).mono
           (k₁ := some 1) (k₂ := some 2) (fun _ hx => hx) (Nat.le_succ 1))
         fun resOpt hresOpt => allWFPathsB_caseOpt
@@ -2709,8 +2782,8 @@ theorem fsRevealC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
         hE ctxE pE vpE).eval ρ) := by
   obtain ⟨htc_vp, hvs_vp, hnone_vp, hvr_vp, hsk_vp, hex_vp⟩ := hvp
   have hq32 := hb.hq32
-  dsimp only [hooksFSC, fsRevealC]; rw [eval_bind_ret, eval_bind]
-  refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 1)
+  dsimp only [hooksFSC, fsRevealC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 1)
     (P := fun p : Option (Option SsT) × (FsHsT ℓ Pt).denote =>
       FsHsWFit q i m p.2 ∧ ∀ ssReal, p.1 = some ssReal → ∀ ss, ssReal = some ss → ss.lastIndex < 2 ^ 60) ?_
     fun ⟨ssOptOpt, h1⟩ ⟨hh1, hssReal⟩ => ?_
@@ -2723,8 +2796,7 @@ theorem fsRevealC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
       fun ss h _ hR ss' hs' => by injection hR with hR; rw [← hR] at hs'; injection hs' with hs'; subst hs'; exact h
     refine allWFPathsB_caseOpt (fun _ => allWFPathsB_caseOpt (fun _ => ?_) (fun ⟨ss_e, rs_e⟩ hext_some => ?_))
       (fun ss hssv_some => ?_)
-    · rw [eval_bind]
-      refine (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cs _ _).bind (k₂ := some 0)
+    · refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cs _ _)
         fun csOpt ⟨y, hy, hy_eq⟩ => ?_; subst hy_eq
       refine allWFPathsB_caseOpt (fun _ => allWFPathsB_ret ⟨by ewf hh, fun _ h => (opt_none_ne_some h).elim⟩)
         (fun ss hcs_some => ?_)
@@ -2739,8 +2811,8 @@ theorem fsRevealC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
   refine allWFPathsB_caseOpt
     (fun _ => allWFPathsB_ret ⟨by ewf hh1.mono (Nat.le_succ m), fun _ h => (opt_none_ne_some h).elim⟩)
     (fun ssReal hssReal_eq => ?_)
-  dsimp_ev at hssReal_eq; have hss_bound := hssReal ssReal hssReal_eq; rw [eval_bind]
-  refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 0)
+  dsimp_ev at hssReal_eq; have hss_bound := hssReal ssReal hssReal_eq
+  refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0)
     (P := fun p : Option (Option RsT) × (FsHsT ℓ Pt).denote =>
       FsHsWFit q i (m + 1) p.2 ∧ ∀ rsExt, p.1 = some rsExt → ∀ rs, rsExt = some rs →
         rs.lastIndex < 2 ^ 60 ∧ (∀ kv ∈ rs.skippedKeys, kv.1 < 2 ^ 60) ∧
@@ -2751,8 +2823,7 @@ theorem fsRevealC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
       (fun rsv _ => allWFPathsB_caseOpt (fun _ => allWFPathsB_caseOpt (fun _ => ?_) (fun ⟨ss_e, rs_e⟩ hext_some => ?_))
         (fun _ _ => allWFPathsB_ret ⟨by ewf hh1.mono (Nat.le_succ m), fun _ h _ hrs => by injection h with h; subst h; exact (opt_none_ne_some hrs).elim⟩))
     · refine allWFPathsB_ite (fun hc => by simp [Expr.eval] at hc) (fun _ => ?_)
-      rw [eval_bind]
-      refine (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cr _ _).bind (k₂ := some 0)
+      refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (fsQuery_eval_inr (sharedWF_fs Pt ℓ w n q) .cr _ _)
         fun crOpt ⟨y, hy, hy_eq⟩ => ?_; subst hy_eq
       refine allWFPathsB_caseOpt
         (fun _ => allWFPathsB_ret ⟨by ewf hh1.mono (Nat.le_succ m), fun _ h => (opt_none_ne_some h).elim⟩)
@@ -2784,9 +2855,8 @@ theorem fsRevealC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
     (fun rsExt hrsExt_eq => ?_)
   dsimp_ev at hrsExt_eq; have hrs_bound := hrsExt rsExt hrsExt_eq
   dsimp only [GenVpT, vpTblTy, vpTy, Ty.denote] at htc_vp hvs_vp hnone_vp hvr_vp hsk_vp hex_vp rsExt hrs_bound
-  rw [eval_bind]
-  refine (allWFPathsQ_noQuery_true (I' := FsHdrIf ℓ Pt) (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _
-      (by simp [rangeListC, Comp.queries]) _).bind (k₂ := some 0) fun rng _ =>
+  refine allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_noQuery_true (I' := FsHdrIf ℓ Pt) (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _
+      (by simp [rangeListC, Comp.queries]) _) fun rng _ =>
     allWFPathsB_ret ⟨by ewf hh2, fun ps hps => ?_⟩
   dsimp only [realPartyE, vpMk, vpId, vpRoot, vpΓ, vpTcur, vpTcurNat, vpVR, unliftVRE, unliftEntryE,
     letE_eval, pair_eval] at hps; dsimp_ev at hps; injection hps with hps
@@ -2832,13 +2902,12 @@ theorem initFSEStateC_wfit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
         GenGsWFit (id : Option (SsT) → _)
           (id : Option (RsT) → _) (VpExtraFS i) n q q es.1)
       ((initFSEStateC (q + 1) ⟨false, none, i⟩ 0 bE : Comp OO_fs (FsHdrIf ℓ Pt) Γ' _).eval ρ) := by
-  unfold initFSEStateC; rw [eval_bind_ret, eval_bind]
-  refine (allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _).bind (k₂ := some 0) fun kr _ => ?_
-  rw [eval_bind]
-  refine (allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _).bind (k₂ := some 0) fun kc _ => ?_
-  rw [eval_bind]
-  refine (rootFSC_priv_wf (sharedWF_fs Pt ℓ w n q) (q + 1) i _ _ _ _ _).bind (k₂ := some 0)
-    fun ⟨⟨σ, kVal, sid⟩, h1⟩ ⟨hca1, hext1, hsid_i⟩ => ?_
+  unfold initFSEStateC
+  refine allWFPathsB_bind_ret_comp <|
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _) fun kr _ =>
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_sample_true (fun _ => rfl) (sharedWF_fs Pt ℓ w n q) _ _ _) fun kc _ =>
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (rootFSC_priv_wf (sharedWF_fs Pt ℓ w n q) (q + 1) i _ _ _ _ _)
+      fun ⟨⟨σ, kVal, sid⟩, h1⟩ ⟨hca1, hext1, hsid_i⟩ => ?_
   dsimp only [fsHsEmptyE, fsHsMk] at hca1 hext1 hsid_i; dsimp_ev at hca1 hext1 hsid_i
   have hextP := extOfE_preserves_cache_ext (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
     (idOf := idOf) (lam := lam) (B0 := B0) (q + 1) 0 (.snd .v0) (.snd (.snd (.fst .v0)))
@@ -3519,8 +3588,8 @@ theorem mbFsSendC_genWFit [BitCodec Pt] [Inhabited Pt]
       (((hooksFSMultiBucketAuthC (q + 1) B0 1 qep_c gMain tL par la :
         HooksC OO_mb IIM_mb _ _ (MbSsvT ℓ Pt) (MbRsvT ℓ Pt) (MbHsT ℓ Pt)).fsSend
         hE ctxE pE tE ssvE hdrE mE pairE).eval ρ) := by
-  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthFsSendC]; rw [eval_bind_ret]
-  refine allWFPathsB_caseSum (fun ss hss_inl => ?_) (fun sIdx _ => ?_)
+  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthFsSendC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_caseSum (fun ss hss_inl => ?_) (fun sIdx _ => ?_)
   · refine allWFPathsB_ret ⟨trivial, fun ssv' ct hEq => ?_⟩
     dsimp_ev at hss_inl hEq; injection hEq with hEq; obtain ⟨hss', hct⟩ := Prod.mk.inj hEq
     have hss_le : ss.lastIndex ≤ m := hss ss (by rw [hss_inl])
@@ -3530,18 +3599,15 @@ theorem mbFsSendC_genWFit [BitCodec Pt] [Inhabited Pt]
     rw [← hct]
     exact ⟨fun ss'' hss'' => by rw [← hss'] at hss''; injection hss'' with hss''; rw [← hss'', hlast]; omega,
       hct60, htr, hch⟩
-  · rw [eval_bind]
-    refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 1) (P := fun _ => True)
-      (allWFPathsB_ite (fun _ => by
-          rw [eval_bind]
-          exact (multiFsQuery_cs _ _).bind (k₂ := some 0) fun _ _ =>
+  · refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 1) (P := fun _ => True)
+      (allWFPathsB_ite (fun _ =>
+          allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (multiFsQuery_cs _ _) fun _ _ =>
             allWFPathsB_caseOpt (fun _ => allWFPathsB_ret trivial) (fun _ _ => allWFPathsB_ret trivial))
         (fun _ => allWFPathsB_ret trivial))
       fun ⟨ok, h1⟩ _ => allWFPathsB_ite
         (fun _ => allWFPathsB_ret ⟨trivial, fun _ _ h => (opt_none_ne_some h).elim⟩)
         (fun _ => by
-          rw [eval_bind]
-          refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 0) (P := wfMultiFsSend ℓ)
+          refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (P := wfMultiFsSend ℓ)
             (allWFPathsB_caseOpt (fun _ => multiFsQuery_send false _ _)
               (fun _ _ => multiFsQuery_send true _ _))
             fun ctOpt hctOpt => allWFPathsB_caseOpt
@@ -3574,8 +3640,8 @@ theorem mbFsRecvC_genWFit [BitCodec Pt] [Inhabited Pt]
       (((hooksFSMultiBucketAuthC (q + 1) B0 1 qep_c gMain tL par la :
         HooksC OO_mb IIM_mb _ _ (MbSsvT ℓ Pt) (MbRsvT ℓ Pt) (MbHsT ℓ Pt)).fsRecv
         hE ctxE pE tE rsvE hdrE eE recE).eval ρ) := by
-  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthFsRecvC]; rw [eval_bind_ret]
-  refine allWFPathsB_caseSum (fun rs hrs_inl => ?_) (fun sIdx hsIdx_inr => ?_)
+  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthFsRecvC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_caseSum (fun rs hrs_inl => ?_) (fun sIdx hsIdx_inr => ?_)
   · dsimp_ev at hrs_inl
     refine allWFPathsB_caseOpt
       (fun _ => allWFPathsB_ret ⟨trivial, fun _ _ _ h => (opt_some_none_ne_some_some h).elim⟩)
@@ -3588,18 +3654,15 @@ theorem mbFsRecvC_genWFit [BitCodec Pt] [Inhabited Pt]
       rfl (hrs rs (by rw [hrs_inl])) hser_in hrec_some
   · dsimp_ev at hsIdx_inr
     have hrsv_none : locRS_mb (rsvE.eval ρ) = none := by rw [hsIdx_inr]
-    rw [eval_bind]
-    refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 1) (P := fun _ => True)
-      (allWFPathsB_caseOpt (fun _ => allWFPathsB_ite (fun _ => by
-          rw [eval_bind]
-          exact (multiFsQuery_cs _ _).bind (k₂ := some 0) fun _ _ =>
+    refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 1) (P := fun _ => True)
+      (allWFPathsB_caseOpt (fun _ => allWFPathsB_ite (fun _ =>
+          allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (multiFsQuery_cs _ _) fun _ _ =>
             allWFPathsB_caseOpt (fun _ => allWFPathsB_ret trivial) (fun _ _ => allWFPathsB_ret trivial))
         (fun _ => allWFPathsB_ret trivial)) (fun _ _ => allWFPathsB_ret trivial))
       fun ⟨ok, h1⟩ _ => allWFPathsB_ite
         (fun _ => allWFPathsB_ret ⟨trivial, fun _ _ _ h => (opt_none_ne_some h).elim⟩)
         (fun _ => by
-          rw [eval_bind]
-          refine AllWFPathsB.bind (k₁ := some 1) (k₂ := some 0)
+          refine allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0)
             (P := fun resOpt : Option (Unit ⊕ ℕ × Option (MsgT ℓ)) =>
               ∀ msgIdx mo', resOpt = some (.inr (msgIdx, mo')) →
                 msgIdx < 2 ^ 60 ∧ ∀ pm, mo' = some pm → (BitCodec.encode pm).length ≤ 2 * n + 48 * ℓ + 2 ^ 25)
@@ -3635,10 +3698,9 @@ theorem mbRevealC_genWFit [BitCodec Pt] [Inhabited Pt]
         hE ctxE pE vpE).eval ρ) := by
   obtain ⟨htc_vp, hvs_vp, hnone_vp, hvr_vp, hsk_vp, _⟩ := hvp
   have hq32 := hb.hq32
-  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthRevealC]; rw [eval_bind_ret]
-  refine allWFPathsB_ite (fun _ => allWFPathsB_ret ⟨trivial, fun _ h => (opt_none_ne_some h).elim⟩) (fun _ => ?_)
-  rw [eval_bind]
-  refine AllWFPathsB.bind (k₁ := some 2) (k₂ := some 0)
+  dsimp only [hooksFSMultiBucketAuthC, fsMultiBucketAuthRevealC]
+  refine allWFPathsB_bind_ret_comp <| allWFPathsB_ite (fun _ => allWFPathsB_ret ⟨trivial, fun _ h => (opt_none_ne_some h).elim⟩) (fun _ => ?_)
+  refine allWFPathsQ_bind_comp (k₁ := 2) (k₂ := 0)
     (P := fun p : Option (Option SsT) × _ =>
       ∀ ssReal, p.1 = some ssReal → ∀ ss, ssReal = some ss → ss.lastIndex < 2 ^ 60) ?_
     fun ⟨ssOptOpt, h1⟩ hssReal => ?_
@@ -3650,9 +3712,8 @@ theorem mbRevealC_genWFit [BitCodec Pt] [Inhabited Pt]
       (fun ss hss_inl => allWFPathsB_ret fun _ h ss' hss' => by
         dsimp_ev at hss_inl h; injection h with h; rw [← h] at hss'; injection hss' with hss'; subst hss'
         have := hvs_vp ssv hssv ss (by rw [hss_inl]); have : (2 ^ 32 : ℕ) < 2 ^ 60 := (by decide); omega)
-      (fun sIdx _ => by
-        rw [eval_bind]
-        exact ((multiFsQuery_cs _ _).bind (k₂ := some 0) fun csOpt hy => allWFPathsB_caseOpt
+      (fun sIdx _ =>
+        (allWFPathsQ_bind_comp (k₁ := 1) (k₂ := 0) (multiFsQuery_cs _ _) fun csOpt hy => allWFPathsB_caseOpt
           (fun _ => allWFPathsB_ret fun _ h => (opt_none_ne_some h).elim)
           (fun ss hss_eq => allWFPathsB_ret fun _ h ss' hss' => by
             dsimp_ev at hss_eq h; injection h with h; rw [← h] at hss'; injection hss' with hss'; subst hss'
@@ -3661,9 +3722,8 @@ theorem mbRevealC_genWFit [BitCodec Pt] [Inhabited Pt]
     (fun ssReal hssReal_eq => ?_)
   dsimp_ev at hssReal_eq; have hss_bound := hssReal ssReal hssReal_eq
   dsimp only [GenVpT, vpTblTy, vpTy, MbSsvT, MbRsvT, Ty.denote] at htc_vp hvs_vp hnone_vp hvr_vp hsk_vp ssReal hss_bound
-  rw [eval_bind]
-  refine (allWFPathsQ_noQuery_true iim_fwdU (wfMultiFs Pt ℓ n) _ (by simp [rangeListBucketC, Comp.queries]) _).bind
-    (k₂ := some 0) fun rng _ => allWFPathsB_ite
+  refine allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_noQuery_true iim_fwdU (wfMultiFs Pt ℓ n) _ (by simp [rangeListBucketC, Comp.queries]) _)
+    fun rng _ => allWFPathsB_ite
       (fun _ => allWFPathsB_ret ⟨trivial, fun _ h => (opt_none_ne_some h).elim⟩)
       (fun _ => allWFPathsB_ret ⟨trivial, fun ps hps => ?_⟩)
   dsimp only [realPartyE, vpMk, vpId, vpRoot, vpΓ, vpTcur, vpTcurNat, vpVR, unliftMultiBucketVRE,
@@ -3704,13 +3764,12 @@ theorem initFSMultiBucketAuthEStateC_wfit [BitCodec Pt] [Inhabited Pt]
     AllWFPathsQ (wfMultiFs Pt ℓ n) 0 (fun es => GenGsWFit locSS_mb locRS_mb (fun _ => True) n q q es.1)
       ((initFSMultiBucketAuthEStateC (q + 1) 1 qep_c gMain tL par bE :
         Comp OO_mb IIM_mb Γ' (esTy (MbVpT ℓ Pt) (MbHsT ℓ Pt))).eval ρ) := by
-  unfold initFSMultiBucketAuthEStateC; rw [eval_bind_ret, eval_bind]
-  refine (allWFPathsQ_sample_true iim_fwdU (wfMultiFs Pt ℓ n) _ _ _).bind (k₂ := some 0) fun _ _ => ?_
-  rw [eval_bind]
-  refine (allWFPathsQ_sample_true iim_fwdU (wfMultiFs Pt ℓ n) _ _ _).bind (k₂ := some 0) fun _ _ => ?_
-  rw [eval_bind]
-  refine (rootFSMultiBucketAuthC_noQuery (q + 1) 1 qep_c n tL par _ _ _ _ _ _).bind (k₂ := some 0)
-    fun ⟨⟨σ, kVal, sid⟩, h1⟩ _ => allWFPathsB_ret ?_
+  unfold initFSMultiBucketAuthEStateC
+  refine allWFPathsB_bind_ret_comp <|
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_sample_true iim_fwdU (wfMultiFs Pt ℓ n) _ _ _) fun _ _ =>
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (allWFPathsQ_sample_true iim_fwdU (wfMultiFs Pt ℓ n) _ _ _) fun _ _ =>
+    allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (rootFSMultiBucketAuthC_noQuery (q + 1) 1 qep_c n tL par _ _ _ _ _ _)
+      fun ⟨⟨σ, kVal, sid⟩, h1⟩ _ => allWFPathsB_ret ?_
   dsimp only [esMk, cGsInitE, cGsMk, mkPartiesE, vpMk, ite_eval, fig8CkaOpsShallow, ckaSchemeOps, ckaOps, Ty.denote]; dsimp_ev
   refine genGsWFit_init_mkParties_gen _ _ _ _ _ _
     (fun ss hss => by
@@ -3770,44 +3829,176 @@ private theorem eval_caseSum_inr {S' : Sig} {O' : Ops S'} {ι : Type} {spec : Or
   change (match e.eval ρ with | .inl v => l.eval (.cons v ρ) | .inr v => r.eval (.cons v ρ)) = _
   rw [he]
 
-/-- Shared bucket-auth 5-case handle step macro used by `redCKAAuth`, `redPRNGAuth` (main & forged),
-and `redFSAuth`. -/
-local macro "bucketAuth_dispatch " useQ:term ", " q:term ", " hb:term ", " hHk:term ", " qep_c:term ", "
+/-- Polymorphic 5-case bucket-auth handle step lemma replacing the 4×-expanded
+`bucketAuth_dispatch` macro across `redCKAAuth`, `redPRNGAuth` (main & forged), and `redFSAuth`. -/
+private theorem gen_bucketAuth_dispatch_wfit {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {ℓ w n qep q B0 : ℕ}
+    {Dh : DHFun BV Pt} {encPt : Pt → Bytes} {C : Crypto}
+    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
+    {ιW : Type} {W : OracleSpec ιW} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {I' : Iface (CkaSig ℓ Pt) (unifSpec + W)} {useQ : Bool}
+    {γvT svT ssvT rsvT hsT stT : Ty (CkaSig ℓ Pt)}
+    {locSS : ssvT.denote → Option SsT} {locRS : rsvT.denote → Option RsT}
+    {VpExtra : (GenVpT ℓ Pt γvT svT ssvT rsvT).denote → Prop}
+    {hk : HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' γvT svT ssvT rsvT hsT}
+    (hb : F8Bnd Pt ℓ w n qep q)
+    (hHk : GenHooksCWFit useQ WF_W w n q locSS locRS VpExtra (fun _ _ => True) hk)
+    (qep_c : ℕ) (tL : Option ℕ) {k : ℕ} (hk_lt : k < q)
+    {t : (Fig8G Pt ℓ).Domain} (hqIn : fig8QIn Pt ℓ w n t)
+    {Γ' : List (Ty (CkaSig ℓ Pt))} {ρ : Env Γ'}
+    (proj : stT.denote → (esTy (GenVpT ℓ Pt γvT svT ssvT rsvT) hsT).denote)
+    {qE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ' (CkaSmCd ℓ Pt).Q}
+    {trC : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I'
+      (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))) ::
+       .prod .bool (.prod (.base .msg) (.opt (.base .ccoins))) ::
+       .sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+            (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))) ::
+       .sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                  (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (.prod (CkaSmRT ℓ Pt) stT)}
+    {chRetE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins)))) ::
+       .sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+            (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))) ::
+       .sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                  (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (.prod (CkaSmRT ℓ Pt) stT)}
+    {es0Dl : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (.prod .bool (CkaHdrCtT ℓ Pt) ::
+       .sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                  (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (esTy (GenVpT ℓ Pt γvT svT ssvT rsvT) hsT)}
+    {dlRetE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (.prod (.opt (CryptoGames.CKA.ckaRrTy BV (CkaDDH Pt) BV Pt Pt BV BV BV SsT RsT (MsgT ℓ) CtT)) (esTy (GenVpT ℓ Pt γvT svT ssvT rsvT) hsT) ::
+       .prod .bool (CkaHdrCtT ℓ Pt) ::
+       .sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                  (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (.prod (CkaSmRT ℓ Pt) stT)}
+    {es0Ij : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (.prod .bool (CkaHdrCtT ℓ Pt) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (esTy (GenVpT ℓ Pt γvT svT ssvT rsvT) hsT)}
+    {ijRetE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (.prod (.opt (CryptoGames.CKA.ckaRrTy BV (CkaDDH Pt) BV Pt Pt BV BV BV SsT RsT (MsgT ℓ) CtT)) (esTy (GenVpT ℓ Pt γvT svT ssvT rsvT) hsT) ::
+       .prod .bool (CkaHdrCtT ℓ Pt) ::
+       .sum (.sum (.sum (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+                        (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))))
+                  (.prod .bool (CkaHdrCtT ℓ Pt)))
+            (.prod .bool (CkaHdrCtT ℓ Pt)) :: Γ') (.prod (CkaSmRT ℓ Pt) stT)}
+    {crC : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' (.bool :: Γ') (.prod (CkaSmRT ℓ Pt) stT)}
+    (hqE : qE.eval ρ = (CkaSmCd ℓ Pt).qenc t)
+    (hTr : ∀ (P : Party) (pm : MsgT ℓ) (r : Option BV),
+      t = .inl (.inl (.inl (.inl (P, pm, r)))) →
+      fig8QIn Pt ℓ w n (.inl (.inl (.inl (.inl (P, pm, r))))) →
+      let x := (partyEnc P, pm, r)
+      let ρTr := Env.cons x (.cons x (.cons (Sum.inl x) (.cons (Sum.inl (Sum.inl x)) (.cons (Sum.inl (Sum.inl (Sum.inl x))) ρ))))
+      AllWFPathsG WF_W useQ 2
+        (fun res => sharedWF_f8 Pt ℓ w n q (.inl (.inl (.inl (.inl (P, pm, r)))))
+            ((CkaSmCd ℓ Pt).rdec (.inl (.inl (.inl (.inl (P, pm, r))))) res.1) ∧
+          GenGsWFit locSS locRS VpExtra n q k (proj res.2).1)
+        (trC.eval ρTr))
+    (hCh : ∀ (P : Party) (pm0 pm1 : MsgT ℓ) (r : Option BV),
+      let x := (partyEnc P, pm0, pm1, r)
+      let ρCh := Env.cons x (.cons (Sum.inr x) (.cons (Sum.inl (Sum.inr x)) (.cons (Sum.inl (Sum.inl (Sum.inr x))) ρ)))
+      (chRetE.eval ρCh).1 = .inl (.inl (.inl (.inr none))) ∧
+      GenGsWFit locSS locRS VpExtra n q k (proj (chRetE.eval ρCh).2).1)
+    (hDl : ∀ (P : Party) (c : Fig8C Pt),
+      let x := (partyEnc P, c)
+      let ρDl := Env.cons x (.cons (Sum.inr x) (.cons (Sum.inl (Sum.inr x)) ρ))
+      GenGsWFit locSS locRS VpExtra n q (k + 1) (es0Dl.eval ρDl).1 ∧
+      ∀ out es', (dlRetE.eval (.cons (out, es') ρDl)).1 = .inl (.inl (.inr out)) ∧
+        (proj (dlRetE.eval (.cons (out, es') ρDl)).2).1 = es'.1)
+    (hIj : ∀ (P : Party) (c : Fig8C Pt),
+      let x := (partyEnc P, c)
+      let ρIj := Env.cons x (.cons (Sum.inr x) ρ)
+      GenGsWFit locSS locRS VpExtra n q (k + 1) (es0Ij.eval ρIj).1 ∧
+      ∀ out es', (ijRetE.eval (.cons (out, es') ρIj)).1 = .inl (.inr out) ∧
+        (proj (ijRetE.eval (.cons (out, es') ρIj)).2).1 = es'.1)
+    (hCr : ∀ (P : Party),
+      AllWFPathsG WF_W useQ 2
+        (fun res => sharedWF_f8 Pt ℓ w n q (.inr P) ((CkaSmCd ℓ Pt).rdec (.inr P) res.1) ∧
+          GenGsWFit locSS locRS VpExtra n q k (proj res.2).1)
+        (crC.eval (.cons (partyEnc P) ρ))) :
+    AllWFPathsG WF_W useQ 2
+      (fun res => sharedWF_f8 Pt ℓ w n q t ((CkaSmCd ℓ Pt).rdec t res.1) ∧
+        GenGsWFit locSS locRS VpExtra n q k (proj res.2).1)
+      ((Comp.caseSum qE
+        (Comp.caseSum (.var .zero)
+          (Comp.caseSum (.var .zero)
+            (Comp.caseSum (.var .zero)
+              (Comp.bind (.ret (.var .zero)) trC)
+              (Comp.ret chRetE))
+            (Comp.bind (deliverEC hk (q + 1) maxForwardJumps (bucketAuthCfgEC 1 tL) es0Dl (.var .zero)) (Comp.ret dlRetE)))
+          (Comp.bind (injectEC hk (q + 1) 3 qep_c (bucketAuthCfgEC 1 tL) es0Ij (.var .zero)) (Comp.ret ijRetE)))
+        crC).eval ρ) := by
+  have cInl : ∀ {Γ₁ a b u} {e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ₁ (.sum a b)}
+      {cl : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' (a :: Γ₁) u}
+      {cr : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' (b :: Γ₁) u}
+      {ρ₁ : Env Γ₁} {v : a.denote} {P : u.denote → Prop},
+      e.eval ρ₁ = Sum.inl v → AllWFPathsG WF_W useQ 2 P (cl.eval (.cons v ρ₁)) →
+      AllWFPathsG WF_W useQ 2 P ((Comp.caseSum e cl cr).eval ρ₁) := fun he hl =>
+    allWFPathsB_caseSum (fun _ h => by rw [he] at h; injection h with h; exact h ▸ hl)
+      (fun _ h => by rw [he] at h; cases h)
+  have cInr : ∀ {Γ₁ a b u} {e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ₁ (.sum a b)}
+      {cl : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' (a :: Γ₁) u}
+      {cr : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I' (b :: Γ₁) u}
+      {ρ₁ : Env Γ₁} {v : b.denote} {P : u.denote → Prop},
+      e.eval ρ₁ = Sum.inr v → AllWFPathsG WF_W useQ 2 P (cr.eval (.cons v ρ₁)) →
+      AllWFPathsG WF_W useQ 2 P ((Comp.caseSum e cl cr).eval ρ₁) := fun he hr =>
+    allWFPathsB_caseSum (fun _ h => by rw [he] at h; cases h)
+      (fun _ h => by rw [he] at h; injection h with h; exact h ▸ hr)
+  rcases t with (((⟨P, pm, r⟩ | ⟨P, pm0, pm1, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
+  · exact cInl hqE <| cInl rfl <| cInl rfl <| cInl rfl <| allWFPathsB_bind_ret_comp (hTr P pm r rfl hqIn)
+  · obtain ⟨h1, h2⟩ := hCh P pm0 pm1 r
+    exact cInl hqE <| cInl rfl <| cInl rfl <| cInr rfl <| allWFPathsB_ret ⟨by rw [h1]; exact sharedWF_f8_dflt _ _ _ _ _, h2⟩
+  · obtain ⟨hes, hret⟩ := hDl P c
+    exact cInl hqE <| cInl rfl <| cInr rfl <|
+      allWFPathsG_bind (useQ := useQ) (c₁ := 2) (c₂ := 0)
+        (gen_deliverEC_wfit hb hHk (q + 1) (bucketAuthCfgEC 1 tL) hk_lt hqIn _ _ _ rfl trivial hes)
+        fun ⟨out, es'⟩ ⟨hout, _, hes'⟩ => allWFPathsB_ret (by
+          obtain ⟨hr1, hr2⟩ := hret out es'
+          exact ⟨by rw [hr1]; exact hout, by rw [hr2]; exact hes'⟩)
+  · obtain ⟨hes, hret⟩ := hIj P c
+    exact cInl hqE <| cInr rfl <|
+      allWFPathsG_bind (useQ := useQ) (c₁ := 2) (c₂ := 0)
+        (gen_injectEC_wfit hb hHk (q + 1) 3 qep_c (bucketAuthCfgEC 1 tL) hk_lt hqIn _ _ _ rfl trivial hes)
+        fun ⟨out, es'⟩ ⟨hout, _, hes'⟩ => allWFPathsB_ret (by
+          obtain ⟨hr1, hr2⟩ := hret out es'
+          exact ⟨by rw [hr1]; exact hout, by rw [hr2]; exact hes'⟩)
+  · exact cInr hqE (hCr P)
+
+/-- Thin 1-line call wrapper around polymorphic `gen_bucketAuth_dispatch_wfit`. -/
+local macro "bucketAuth_dispatch " useQ:term ", " _q:term ", " hb:term ", " hHk:term ", " qep_c:term ", "
     hk:term ", " hqIn:term ", " hInv:term ", " hInv0:term ", " tL:term ", " stT:term ", " proj:term : tactic =>
   `(tactic| (
-    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl, eval_bind_ret]
-      refine gen_bucketAuth_tr_wfit $hb $hHk $qep_c $hk (stT := $stT) $proj ?_ ?_ ?_ ?_ ?_ ?_
-      · exact $hInv
-      · exact ⟨rfl, rfl⟩
-      · exact ⟨rfl, rfl⟩
-      · exact fun _ => ⟨_, _, _, _, rfl⟩
-      · exact fun _ _ => ⟨rfl, rfl⟩
-      · refine fun _ _ _ _ => ⟨rfl, fun h1 h2 h3 h4 h5 h6 => ?_⟩
-        refine gen_epMgmt_record_wfit (fig8QIn_tr_msg_len $hqIn) $hInv h1 h2 h3 h4 h5 h6 ?_ ?_ ?_ ?_ <;> rfl
-    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ rfl]
-      exact allWFPathsB_ret ⟨sharedWF_f8_dflt _ _ _ _ _, $hInv0⟩
-    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
-          eval_caseSum_inr _ _ _ _ rfl, eval_bind]
-      apply allWFPathsG_bind (useQ := $useQ) (c₁ := 2) (c₂ := 0)
-      · refine gen_deliverEC_wfit $hb $hHk ($q + 1) (bucketAuthCfgEC 1 $tL) $hk $hqIn _ _ _ ?_ trivial ?_
-        · rfl
-        · exact $hInv
-      · rintro ⟨_, _⟩ ⟨hout, _, hes'⟩; exact allWFPathsB_ret ⟨hout, hes'⟩
-    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ rfl, eval_bind]
-      apply allWFPathsG_bind (useQ := $useQ) (c₁ := 2) (c₂ := 0)
-      · refine gen_injectEC_wfit $hb $hHk ($q + 1) 3 $qep_c (bucketAuthCfgEC 1 $tL) $hk $hqIn _ _ _ ?_ trivial ?_
-        · rfl
-        · exact $hInv
-      · rintro ⟨_, _⟩ ⟨hout, _, hes'⟩; exact allWFPathsB_ret ⟨hout, hes'⟩
-    · rw [eval_caseSum_inr _ _ _ _ rfl]
-      refine gen_bucketAuth_cr_wfit $hHk $hk _ (stT := $stT) $proj ?_ ?_ ?_ ?_ ?_
-      · exact $hInv
-      · exact ⟨rfl, rfl⟩
-      · rfl
-      · exact fun _ => ⟨rfl, rfl⟩
-      · exact fun _ _ => ⟨rfl, _, _, rfl, rfl⟩))
+    exact gen_bucketAuth_dispatch_wfit (useQ := $useQ) (stT := $stT) $hb $hHk $qep_c $tL $hk $hqIn $proj rfl
+      (fun _ _ _ _ hqTr => gen_bucketAuth_tr_wfit $hb $hHk $qep_c $hk (stT := $stT) $proj
+        $hInv ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (fun _ => ⟨_, _, _, _, rfl⟩) (fun _ _ => ⟨rfl, rfl⟩)
+        (fun _ _ _ _ => ⟨rfl, fun h1 h2 h3 h4 h5 h6 =>
+          gen_epMgmt_record_wfit (fig8QIn_tr_msg_len hqTr) $hInv h1 h2 h3 h4 h5 h6 rfl rfl rfl rfl⟩))
+      (fun _ _ _ _ => ⟨rfl, $hInv0⟩)
+      (fun _ _ => ⟨$hInv, fun _ _ => ⟨rfl, rfl⟩⟩)
+      (fun _ _ => ⟨$hInv, fun _ _ => ⟨rfl, rfl⟩⟩)
+      (fun P => gen_bucketAuth_cr_wfit $hHk $hk P (stT := $stT) $proj
+        $hInv ⟨rfl, rfl⟩ rfl (fun _ => ⟨rfl, rfl⟩) (fun _ _ => ⟨rfl, _, _, rfl, rfl⟩))))
 
 section PerRedWFit
 variable {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -3828,9 +4019,10 @@ theorem redFSPriv_dslRedWFit_gen (i : ℕ) (isCoin : Bool) :
     refine dslRedWFit_compileFsAtomic hb.hℓ C Dh encPt encT idOf lam _
       (fun k es => FsHsWFit (ℓ := ℓ) (Pt := Pt) q i (q - k) es.2.1 ∧
         GenGsWFit (id : Option SsT → _) (id : Option RsT → _) (VpExtraFS i) n q k es.1) ?_ ?_
-    · dsimp only [redFSPrivUniProg, redFSPrivUniCoinProg]; rw [eval_bind]
-      exact ((initFSEStateC_wfit (w := w) (B0 := B0q) n q i _ _).to_allWFPaths).bind
-        (k₂ := none) fun _ ⟨hh, hes⟩ => allWFPathsB_ret (by dsimp_ev; rw [Nat.sub_self]; exact ⟨hh, hes⟩)
+    · dsimp only [redFSPrivUniProg, redFSPrivUniCoinProg]
+      exact allWFPathsB_bind_comp (k₁ := none) (k₂ := none)
+        ((initFSEStateC_wfit (w := w) (B0 := B0q) n q i _ _).to_allWFPaths)
+        fun _ ⟨hh, hes⟩ => allWFPathsB_ret (by dsimp_ev; rw [Nat.sub_self]; exact ⟨hh, hes⟩)
     · intro k hk t hqIn es ⟨hh, hInv⟩
       dsimp only [CostedReduction.impl, redFSPrivUniProg, redFSPrivUniCoinProg, implUniEC]
       exact (allWFPathsB_handlerImpl_inr _ _ (gen_implEC_wfit hb (hooksFSC_genWFit hb le_rfl i)
@@ -3856,10 +4048,10 @@ theorem fig8RedsInst_redCKAPriv_gen (tL : Option ℕ) (i : ℕ) (isU : Bool) :
     dsimp only [fig8RedsInst]
     refine dslRedWFit_compileCkaAtomic hb.hℓ C Dh encPt encT idOf lam _
       (fun k es => GenGsWFit some some (fun _ => True) n q k es.1) ?_ ?_
-    · dsimp only [redCKAPrivProg, redCKAPrivUProg]; rw [eval_bind]
-      refine (AllWFPathsB.true_trivial _).bind (k₂ := none) fun _ _ => ?_; rw [eval_bind]
-      exact (initCKAEStateC_wfit (B0 := B0q) n q ⟨false, tL, i⟩ _ _).bind
-        (k₂ := none) fun _ hes => allWFPathsB_ret (by ewf hes)
+    · dsimp only [redCKAPrivProg, redCKAPrivUProg]
+      exact allWFPathsB_bind_true_comp fun _ =>
+        allWFPathsB_bind_comp (k₁ := none) (k₂ := none) (initCKAEStateC_wfit (B0 := B0q) n q ⟨false, tL, i⟩ _ _)
+          fun _ hes => allWFPathsB_ret (by ewf hes)
     · intro k hk t hqIn es hInv; dsimp only [CostedReduction.impl, redCKAPrivProg, redCKAPrivUProg]
       refine allWFPathsB_handlerImpl_inr _ _ (localPrivProg_init_step hb Dh encPt C encT idOf lam qep_c ?_ _ _ hk hqIn hInv)
       first | exact hooksCKAC_localWFit 1 ⟨false, tL, i⟩ | exact hooksCKAUC_localWFit 1 ⟨false, tL, i⟩)
@@ -3870,10 +4062,10 @@ theorem fig8RedsInst_redPRNGPriv_dslRedWFit (tL : Option ℕ) (i : ℕ) :
   dsimp only [fig8RedsInst]
   refine dslRedWFit_compilePrngAtomic hb.hℓ C Dh encPt encT idOf lam _
     (fun k es => GenGsWFit some some (fun _ => True) n q k es.1) ?_ ?_
-  · dsimp only [redPRNGPrivProg]; rw [eval_bind]
-    refine (AllWFPathsB.true_trivial _).bind (k₂ := none) fun _ _ => ?_; rw [eval_bind]
-    exact (initPRNGEStateC_wfit (B0 := B0q) n q ⟨false, tL, i⟩ _ _).bind
-      (k₂ := none) fun _ hes => allWFPathsB_ret (by ewf hes)
+  · dsimp only [redPRNGPrivProg]
+    exact allWFPathsB_bind_true_comp fun _ =>
+      allWFPathsB_bind_comp (k₁ := none) (k₂ := none) (initPRNGEStateC_wfit (B0 := B0q) n q ⟨false, tL, i⟩ _ _)
+        fun _ hes => allWFPathsB_ret (by ewf hes)
   · intro k hk t hqIn es hInv; dsimp only [CostedReduction.impl, redPRNGPrivProg]
     exact allWFPathsB_handlerImpl_inr _ _ (localPrivProg_init_step hb Dh encPt C encT idOf lam qep_c
       (hooksPRNGC_localWFit ⟨false, tL, i⟩) _ _ hk hqIn hInv)
@@ -3884,17 +4076,16 @@ theorem fig8RedsInst_redCKAAuth_dslRedWFit (tL : Option ℕ) :
   dsimp only [fig8RedsInst]
   refine dslRedWFit_compileCkaAtomic hb.hℓ C Dh encPt encT idOf lam _
     (fun k st => GenGsWFit some some (fun _ => True) n q k st.1.1) ?_ ?_
-  · dsimp only [redCKAAuthBucketProg]; rw [eval_bind]
-    exact (initCKAEStateC_wfit (B0 := B0q) n q ⟨true, tL, 0⟩ _ _).bind
-      (k₂ := none) fun _ hes => allWFPathsB_ret (by ewf hes)
+  · dsimp only [redCKAAuthBucketProg]
+    exact allWFPathsB_bind_comp (k₁ := none) (k₂ := none) (initCKAEStateC_wfit (B0 := B0q) n q ⟨true, tL, 0⟩ _ _)
+      fun _ hes => allWFPathsB_ret (by ewf hes)
   · intro k hk t hqIn ⟨es0, winEp0⟩ hInv
     have hInv0 := GenGsWFit.mono (Nat.le_succ k) hInv
     have hHk := (hooksCKABucketC_localWFit (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
       (idOf := idOf) (lam := lam) (B0 := B0q) 1 tL).toGenHooksCWFit hb
     dsimp only [CostedReduction.impl]; refine allWFPathsB_handlerImpl_inr _ _ ?_
     dsimp only [redCKAAuthBucketProg]
-    rw [eval_bind_ret_eq (v := (es0, winEp0, (CkaSmCd ℓ Pt).qenc t)) _ _ _ rfl]
-    rcases t with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
+    refine allWFPathsB_bind_ret_eq_comp (v := (es0, winEp0, (CkaSmCd ℓ Pt).qenc t)) rfl ?_
     bucketAuth_dispatch false, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, ckaBucketEsTy, Prod.fst
 
 theorem fig8RedsInst_redPRNGAuth_dslRedWFit (tL : Option ℕ) (t_hyb : ℕ) :
@@ -3903,25 +4094,23 @@ theorem fig8RedsInst_redPRNGAuth_dslRedWFit (tL : Option ℕ) (t_hyb : ℕ) :
   dsimp only [fig8RedsInst]
   refine dslRedWFit_compilePrngAtomic hb.hℓ C Dh encPt encT idOf lam _
     (fun k st => GenGsWFit some some (fun _ => True) n q k st.1.1.1) ?_ ?_
-  · dsimp only [redPRNGAuthBucketHybridProg]; rw [eval_bind]
-    refine (AllWFPathsB.true_trivial _).bind (k₂ := none) fun _ _ => ?_; rw [eval_bind]
-    exact (initPRNGBucketAuthEStateC_wfit (B0 := B0q) n q (q + 1) tL t_hyb _ _).bind
-      (k₂ := none) fun _ hes => allWFPathsB_ret (by ewf hes)
+  · dsimp only [redPRNGAuthBucketHybridProg]
+    exact allWFPathsB_bind_true_comp fun _ =>
+      allWFPathsB_bind_comp (k₁ := none) (k₂ := none) (initPRNGBucketAuthEStateC_wfit (B0 := B0q) n q (q + 1) tL t_hyb _ _)
+        fun _ hes => allWFPathsB_ret (by ewf hes)
   · intro k hk t hqIn ⟨⟨es0, winEp0⟩, fm⟩ hInv
     have hInv0 := GenGsWFit.mono (Nat.le_succ k) hInv
     dsimp only [CostedReduction.impl]; refine allWFPathsB_handlerImpl_inr _ _ ?_
     dsimp only [redPRNGAuthBucketHybridProg]
-    rw [eval_bind_ret_eq (v := (es0, winEp0, fm, (PrngSmCd ℓ Pt).qenc t)) _ _ _ rfl]
+    refine allWFPathsB_bind_ret_eq_comp (v := (es0, winEp0, fm, (PrngSmCd ℓ Pt).qenc t)) rfl ?_
     cases fm
     · have hHk := (hooksPRNGBucketAuthMainC_localWFit (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
         (idOf := idOf) (lam := lam) (B0 := B0q) (q + 1) 1 qep_c tL t_hyb).toGenHooksCWFit hb
       refine allWFPathsB_ite (fun h => Bool.noConfusion h) (fun _ => ?_)
-      rcases t with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
       bucketAuth_dispatch false, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, prngBucketAuthStage2RedEsTy, (fun s => s.1.1)
     · have hHk := (hooksPRNGBucketAuthForgedHdrC_localWFit (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
         (idOf := idOf) (lam := lam) (B0 := B0q) (q + 1) 1 qep_c tL t_hyb).toGenHooksCWFit hb
       refine allWFPathsB_ite (fun _ => ?_) (fun h => Bool.noConfusion h)
-      rcases t with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
       bucketAuth_dispatch false, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, prngBucketAuthStage2RedEsTy, (fun s => s.1.1)
 
 theorem fig8RedsInst_redFSAuth_dslRedWFit (stage la : Bool) (j : ℕ) (tL : Option ℕ) (t : ℕ) :
@@ -3939,14 +4128,13 @@ theorem fig8RedsInst_redFSAuth_dslRedWFit (stage la : Bool) (j : ℕ) (tL : Opti
   refine dslRedWFit_compileFsMultiAtomic hb.hq32
     stage la j_idx qep_c (min (2 * q) (q + 2)) B0q R
     (fun k st => GenGsWFit locSS_mb locRS_mb (fun _ => True) n q k st.1.1) ?_ ?_
-  · dsimp only [R, redFSAuthMultiBucketProg]; rw [eval_bind]
-    exact (initFSMultiBucketAuthEStateC_wfit (B0 := B0q) n q qep_c gMain tL par _ _).bind
-      (k₂ := some 0) fun _ hes => allWFPathsB_ret (by dsimp_ev; exact hes)
+  · dsimp only [R, redFSAuthMultiBucketProg]
+    exact allWFPathsQ_bind_comp (k₁ := 0) (k₂ := 0) (initFSMultiBucketAuthEStateC_wfit (B0 := B0q) n q qep_c gMain tL par _ _)
+      fun _ hes => allWFPathsB_ret (by dsimp_ev; exact hes)
   · intro k hk tQ hqIn st hInv
     dsimp only [R, redFSAuthMultiBucketProg] at st hInv ⊢
     have hInv0 := GenGsWFit.mono (Nat.le_succ k) hInv
-    rw [eval_bind_ret_eq (v := (st.1, st.2, (PrngSmCd ℓ Pt).qenc tQ)) _ _ _ rfl]
-    rcases tQ with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
+    refine allWFPathsB_bind_ret_eq_comp (v := (st.1, st.2, (PrngSmCd ℓ Pt).qenc tQ)) rfl ?_
     bucketAuth_dispatch true, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, fsMultiBucketRedEsTy, Prod.fst
 
 end PerRedWFit

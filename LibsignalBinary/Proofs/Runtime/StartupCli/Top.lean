@@ -80,9 +80,10 @@ private theorem except_bind_ok {ε α β : Type} {m : Except ε α} {f : α → 
   | error e => simp [hm, bind, Except.bind] at h
   | ok x => simp [hm, bind, Except.bind] at h; exact ⟨x, rfl, h⟩
 
-theorem loadState_transparent_sp {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_transparent_sp {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
     (hvalid : inputs.Valid) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     let stackRegion : Snapshot.Region :=
       { start := transparentInitialSp inputs
         perm  := Perm.rw
@@ -105,9 +106,10 @@ theorem loadState_transparent_sp {img : ElfImage} {inputs : ProcessInputs} {s0 :
   simp only [Bool.not_eq_true', Bool.not_eq_false] at hnwf
   exact ⟨hnwf, rfl, rfl⟩
 
-theorem loadState_transparent_stack_extract {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_transparent_stack_extract {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
     (hvalid : inputs.Valid) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)) ⊢
       |==> (StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
             TransparentExecveStackLayout s0.sp inputs img.phdrVaddr img.phent img.phnum img.entry) :=

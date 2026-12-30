@@ -59,7 +59,7 @@ struct Cli {
 
     /// Write sorted unique generated output paths (one per line, relative to `--base-dir` or
     /// the config base directory) when running with `--config`.
-    #[arg(long = "manifest-out", alias = "out-manifest", value_name = "MANIFEST")]
+    #[arg(long = "manifest-out", value_name = "MANIFEST")]
     manifest_out: Option<PathBuf>,
 
     /// Base directory for relative paths written into `--manifest-out` (defaults to TOML
@@ -119,6 +119,11 @@ struct Cli {
     /// when `--shards > 1` (requires `--out`).
     #[arg(long = "shard-dir", default_value_t = false)]
     shard_dir: bool,
+
+    /// Place `--shard-dir` modules in the non-prefix sibling directory `<Stem>Shards/` so
+    /// single-module `leanchecker <TopModule>` does not prefix-match and concurrently replay shards.
+    #[arg(long = "shard-dir-sibling", default_value_t = false)]
+    shard_dir_sibling: bool,
 
     /// Entry calling convention in `x86CallConvTable` (`sysv6`, `sysv2`, `sysv-sret`, `sysv-vec1`, ...).
     #[arg(long = "cc", value_name = "CC", default_value = "sysv6")]
@@ -237,6 +242,7 @@ fn run_emit_certs(cli: Cli) -> Result<()> {
         leak_mode: cli.leak_model.into(),
         shards: cli.shards,
         shard_dir: cli.shard_dir,
+        shard_dir_sibling: cli.shard_dir_sibling,
         entry_cc,
         stack_need_override: cli.stack_need,
         callee_cc_overrides,
@@ -253,7 +259,8 @@ fn run_emit_certs(cli: Cli) -> Result<()> {
         } else {
             let lean_src = emit_x86_atom_certs_lean(&built, &cfg);
             write_if_changed(&out_path, &lean_src)?;
-            cleanup_stale_shard_dir(&out_path, None)?;
+            cleanup_stale_shard_dir(&shard_dir_path(&out_path, false), None)?;
+            cleanup_stale_shard_dir(&shard_dir_path(&out_path, true), None)?;
         }
     } else {
         let lean_src = emit_x86_atom_certs_lean(&built, &cfg);
@@ -277,6 +284,7 @@ struct X86DecompileConfigFile {
     leak_model: Option<String>,
     shards: Option<usize>,
     shard_dir: Option<bool>,
+    shard_dir_sibling: Option<bool>,
     cc: Option<String>,
     stack_need: Option<usize>,
     callee_cc: BTreeMap<String, String>,
@@ -296,6 +304,7 @@ struct X86TargetSpec {
     leak_model: Option<String>,
     shards: Option<usize>,
     shard_dir: Option<bool>,
+    shard_dir_sibling: Option<bool>,
     cc: Option<String>,
     stack_need: Option<usize>,
     callee_cc: BTreeMap<String, String>,
@@ -461,6 +470,10 @@ fn run_config(cli: &Cli, cfg_path: &Path) -> Result<()> {
         };
         let shards = target.shards.or(cfg.shards).unwrap_or(1);
         let shard_dir = target.shard_dir.or(cfg.shard_dir).unwrap_or(false);
+        let shard_dir_sibling = target
+            .shard_dir_sibling
+            .or(cfg.shard_dir_sibling)
+            .unwrap_or(false);
         let cc_str = target.cc.as_deref().or(cfg.cc.as_deref()).unwrap_or("sysv6");
         let entry_cc = X86CertCc::parse(cc_str).with_context(|| {
             format!("`[[target]]` #{idx} (`{target_label}`): invalid `cc`")
@@ -491,6 +504,7 @@ fn run_config(cli: &Cli, cfg_path: &Path) -> Result<()> {
             leak_mode,
             shards,
             shard_dir,
+            shard_dir_sibling,
             entry_cc,
             stack_need_override,
             callee_cc_overrides,
@@ -524,7 +538,8 @@ fn run_config(cli: &Cli, cfg_path: &Path) -> Result<()> {
             if write_if_changed(&out_path, &lean_src)? {
                 written_count += 1;
             }
-            cleanup_stale_shard_dir(&out_path, None)?;
+            cleanup_stale_shard_dir(&shard_dir_path(&out_path, false), None)?;
+            cleanup_stale_shard_dir(&shard_dir_path(&out_path, true), None)?;
             emitted_outputs.push(out_path);
         }
     }
@@ -655,7 +670,22 @@ fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// Write `<Stem>/Defs.lean`, `<Stem>/S0..S<k-1>.lean`, and `<Stem>.lean` atomically (preserving
+fn shard_dir_path(out_path: &Path, sibling: bool) -> PathBuf {
+    if sibling {
+        let stem = out_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Certs");
+        out_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(format!("{stem}Shards"))
+    } else {
+        out_path.with_extension("")
+    }
+}
+
+/// Write shard directory (`Defs.lean`, `S0..S<k-1>.lean`) and `<Stem>.lean` atomically (preserving
 /// mtimes on unchanged files), remove stale shard files when shard count shrinks, and return
 /// `(written_paths, updated_count)`.
 fn write_sharded_cert_bundle(
@@ -664,7 +694,7 @@ fn write_sharded_cert_bundle(
     cfg: &X86CertEmitConfig,
 ) -> Result<(Vec<PathBuf>, usize)> {
     let bundle = emit_x86_atom_certs_lean_sharded(built, cfg);
-    let shard_dir = out_path.with_extension("");
+    let shard_dir = shard_dir_path(out_path, cfg.shard_dir_sibling);
     let mut paths = Vec::with_capacity(bundle.shards.len() + 2);
     let mut updated = 0usize;
 
@@ -687,14 +717,14 @@ fn write_sharded_cert_bundle(
     }
     paths.push(out_path.to_path_buf());
 
-    cleanup_stale_shard_dir(out_path, Some(bundle.shards.len()))?;
+    cleanup_stale_shard_dir(&shard_dir, Some(bundle.shards.len()))?;
+    cleanup_stale_shard_dir(&shard_dir_path(out_path, !cfg.shard_dir_sibling), None)?;
     Ok((paths, updated))
 }
 
-/// Remove stale `S*.lean` / `Defs.lean` files under `<out_stem>/` when shard counts shrink
-/// (`Some(active_shards)`) or a target switches from sharded-dir to single-file (`None`).
-fn cleanup_stale_shard_dir(out_path: &Path, active_shards: Option<usize>) -> Result<()> {
-    let shard_dir = out_path.with_extension("");
+/// Remove stale `S*.lean` / `Defs.lean` files under `shard_dir` when shard counts shrink
+/// (`Some(active_shards)`) or a target switches away from that shard directory (`None`).
+fn cleanup_stale_shard_dir(shard_dir: &Path, active_shards: Option<usize>) -> Result<()> {
     if !shard_dir.is_dir() {
         return Ok(());
     }
@@ -1233,6 +1263,7 @@ fn parse_x86_decompile_toml(input: &str) -> Result<X86DecompileConfigFile> {
                 "leak_model" => cfg.leak_model = Some(val.expect_str(&key, line)?),
                 "shards" => cfg.shards = Some(val.expect_usize(&key, line)?),
                 "shard_dir" => cfg.shard_dir = Some(val.expect_bool(&key, line)?),
+                "shard_dir_sibling" => cfg.shard_dir_sibling = Some(val.expect_bool(&key, line)?),
                 "cc" => cfg.cc = Some(val.expect_str(&key, line)?),
                 "stack_need" => cfg.stack_need = Some(val.expect_usize(&key, line)?),
                 "callee_cc" => cfg.callee_cc.extend(val.expect_str_map(&key, line)?),
@@ -1257,6 +1288,9 @@ fn parse_x86_decompile_toml(input: &str) -> Result<X86DecompileConfigFile> {
                     "leak_model" => target.leak_model = Some(val.expect_str(&key, line)?),
                     "shards" => target.shards = Some(val.expect_usize(&key, line)?),
                     "shard_dir" => target.shard_dir = Some(val.expect_bool(&key, line)?),
+                    "shard_dir_sibling" => {
+                        target.shard_dir_sibling = Some(val.expect_bool(&key, line)?)
+                    }
                     "cc" => target.cc = Some(val.expect_str(&key, line)?),
                     "stack_need" => target.stack_need = Some(val.expect_usize(&key, line)?),
                     "callee_cc" => target.callee_cc.extend(val.expect_str_map(&key, line)?),

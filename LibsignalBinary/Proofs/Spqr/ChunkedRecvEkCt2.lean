@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Spqr.RawVecBase
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvNoHdrBase
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2Pure
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `EkSentCt1Received::recv_ct2_chunk` Contract (`ChunkedRecvEkCt2`)
@@ -47,6 +48,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.Pure
 public import CaseStudies.Hashbrown.Proofs.Pure.Defs
 
 /-!
@@ -30,14 +29,14 @@ Imports **only** `ProofLib.Pure` and `CaseStudies.Hashbrown.Proofs.Pure.Defs`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown.Pure
 
 /-! ## 1. Control-Tag Byte Properties (`h2Tag`, `TAG_EMPTY`, `TAG_DELETED`) -/
 
 /-- `0x8080808080808080` (`BITMASK_MASK` on AArch64 NEON in `hashbrown` v0.17.1). -/
-def BITMASK_MASK : BitVec 64 := 0x8080808080808080#64
+@[expose] def BITMASK_MASK : BitVec 64 := 0x8080808080808080#64
 
 theorem fxHash_ushiftRight_57_eq (k : BitVec 64) :
     fxHash k >>> 57 = fxState k >>> 57 := by
@@ -161,8 +160,8 @@ theorem special_signExtend_and_one {e : BucketEntry} (hs : e.isSpecial = true) :
     ((e.ctrlByte.signExtend 32).zeroExtend 64) &&& 1#64 =
       if e = .empty then 1#64 else 0#64 := by
   cases e with
-  | empty => decide
-  | deleted => decide
+  | empty => simp only [↓reduceIte]; rfl
+  | deleted => simp only [reduceCtorEq, ↓reduceIte]; rfl
   | full _ _ => simp [BucketEntry.isSpecial] at hs
 
 /-- `AND X12, X12, #1` on `LDRB W12` yields `1` on `.empty` (`0xff`) and `0` on `.deleted` (`0x80`). -/
@@ -170,14 +169,14 @@ theorem special_zeroExtend_and_one {e : BucketEntry} (hs : e.isSpecial = true) :
     (e.ctrlByte.zeroExtend 64) &&& 1#64 =
       if e = .empty then 1#64 else 0#64 := by
   cases e with
-  | empty => decide
-  | deleted => decide
+  | empty => simp only [↓reduceIte]; rfl
+  | deleted => simp only [reduceCtorEq, ↓reduceIte]; rfl
   | full _ _ => simp [BucketEntry.isSpecial] at hs
 
 /-! ## 2. 8-Byte Little-Endian Group Words & `mirrorCtrlBytes` Reads -/
 
 /-- Extract byte lane `lane` (`0 ≤ lane < 8`) from a 64-bit group word. -/
-def byteLane64 (w : BitVec 64) (lane : Nat) : BitVec 8 :=
+@[expose] def byteLane64 (w : BitVec 64) (lane : Nat) : BitVec 8 :=
   (w >>> (lane * 8)).truncate 8
 
 /-- Little-endian 64-bit group word read from `bs` at offset `pos` (`LDR Dt, [ctrl, pos]`). -/
@@ -415,7 +414,7 @@ theorem readSlice_mirrorCtrlBytes_eq {entries : List BucketEntry} {pos : Nat}
 /-! ## 3. Pure 8-Lane NEON & Bitmask Evaluators (`cmeq`, `cmlt`, `cmge`, `umaxv`, `rbit`, `clz`) -/
 
 /-- Pure 64-bit bit-reverse (`RBIT Xd, Xn`, identical loop structure to `Arm64.reverseBits`). -/
-def rbit64 (bv : BitVec 64) : BitVec 64 :=
+@[expose] def rbit64 (bv : BitVec 64) : BitVec 64 :=
   Id.run do
     let mut acc : BitVec 64 := 0
     for i in [0:64] do
@@ -424,7 +423,7 @@ def rbit64 (bv : BitVec 64) : BitVec 64 :=
     return acc
 
 /-- Pure 64-bit count-leading-zeros (`CLZ Xd, Xn`, identical recursion to `Arm64.countLeadingZeros`). -/
-def clz64 (bv : BitVec 64) : Nat :=
+@[expose] def clz64 (bv : BitVec 64) : Nat :=
   let rec loop (k : Nat) : Nat :=
     match k with
     | 0 => 64
@@ -434,7 +433,7 @@ def clz64 (bv : BitVec 64) : Nat :=
   loop 64
 
 /-- Pure 8-bit count-leading-zeros (`0..8`) for 8-lane summary masks. -/
-def clz8 (m8 : BitVec 8) : Nat :=
+@[expose] def clz8 (m8 : BitVec 8) : Nat :=
   if m8.getLsbD 7 then 0
   else if m8.getLsbD 6 then 1
   else if m8.getLsbD 5 then 2
@@ -446,7 +445,7 @@ def clz8 (m8 : BitVec 8) : Nat :=
   else 8
 
 /-- Lowest set bit (`0..7`) of an 8-bit lane mask, or `8` when `m8 = 0#8`. -/
-def lowestSetBit8 (m8 : BitVec 8) : Nat :=
+@[expose] def lowestSetBit8 (m8 : BitVec 8) : Nat :=
   if m8.getLsbD 0 then 0
   else if m8.getLsbD 1 then 1
   else if m8.getLsbD 2 then 2
@@ -458,18 +457,18 @@ def lowestSetBit8 (m8 : BitVec 8) : Nat :=
   else 8
 
 /-- Pack 8 booleans (`b7` MSB .. `b0` LSB) into an 8-bit mask. -/
-def mkByte8 (b7 b6 b5 b4 b3 b2 b1 b0 : Bool) : BitVec 8 :=
+@[expose] def mkByte8 (b7 b6 b5 b4 b3 b2 b1 b0 : Bool) : BitVec 8 :=
   BitVec.ofBool b7 ++ BitVec.ofBool b6 ++
   BitVec.ofBool b5 ++ BitVec.ofBool b4 ++
   BitVec.ofBool b3 ++ BitVec.ofBool b2 ++
   BitVec.ofBool b1 ++ BitVec.ofBool b0
 
 /-- Pack a lane predicate `0..7 → Bool` into an 8-bit mask (`bit i = pred i`). -/
-def packMask8 (pred : Nat → Bool) : BitVec 8 :=
+@[expose] def packMask8 (pred : Nat → Bool) : BitVec 8 :=
   mkByte8 (pred 7) (pred 6) (pred 5) (pred 4) (pred 3) (pred 2) (pred 1) (pred 0)
 
 /-- Expand an 8-bit lane mask to 8 bytes of `0xff` / `0x00` (`cmeq` / `cmlt` / `cmge` output). -/
-def expandByteMask (m8 : BitVec 8) : BitVec 64 :=
+@[expose] def expandByteMask (m8 : BitVec 8) : BitVec 64 :=
   (if m8.getLsbD 7 then 0xff#8 else 0x00#8) ++
   (if m8.getLsbD 6 then 0xff#8 else 0x00#8) ++
   (if m8.getLsbD 5 then 0xff#8 else 0x00#8) ++
@@ -480,7 +479,7 @@ def expandByteMask (m8 : BitVec 8) : BitVec 64 :=
   (if m8.getLsbD 0 then 0xff#8 else 0x00#8)
 
 /-- Expand an 8-bit lane mask to 8 bytes of `0x80` / `0x00` (`& 0x8080808080808080` `BitMask`). -/
-def expandHighBitMask (m8 : BitVec 8) : BitVec 64 :=
+@[expose] def expandHighBitMask (m8 : BitVec 8) : BitVec 64 :=
   (if m8.getLsbD 7 then 0x80#8 else 0x00#8) ++
   (if m8.getLsbD 6 then 0x80#8 else 0x00#8) ++
   (if m8.getLsbD 5 then 0x80#8 else 0x00#8) ++
@@ -491,7 +490,7 @@ def expandHighBitMask (m8 : BitVec 8) : BitVec 64 :=
   (if m8.getLsbD 0 then 0x80#8 else 0x00#8)
 
 /-- Pure unary SIMD lane mapper (identical body to `Arm64.mapSimdLanes`). -/
-def pureMapSimdLanes (q : Bool) (esize : Nat) (v : BitVec 128) (f : BitVec 128 → BitVec 128) :
+@[expose] def pureMapSimdLanes (q : Bool) (esize : Nat) (v : BitVec 128) (f : BitVec 128 → BitVec 128) :
     BitVec 128 :=
   let totalBits := if q then 128 else 64
   let numLanes := totalBits / esize
@@ -505,7 +504,7 @@ def pureMapSimdLanes (q : Bool) (esize : Nat) (v : BitVec 128) (f : BitVec 128 �
     return acc
 
 /-- Pure binary SIMD lane zipper (identical body to `Arm64.zipSimdLanes`). -/
-def pureZipSimdLanes (q : Bool) (esize : Nat) (vn vm : BitVec 128)
+@[expose] def pureZipSimdLanes (q : Bool) (esize : Nat) (vn vm : BitVec 128)
     (f : BitVec 128 → BitVec 128 → BitVec 128) : BitVec 128 :=
   let totalBits := if q then 128 else 64
   let numLanes := totalBits / esize
@@ -520,7 +519,7 @@ def pureZipSimdLanes (q : Bool) (esize : Nat) (vn vm : BitVec 128)
     return acc
 
 /-- Pure 128-bit `CMLT Vd.8B, Vn.8B, #0` (identical body to `SimdStep.evalCmltZero8b`). -/
-def pureCmltZero8b (vn : BitVec 128) : BitVec 128 :=
+@[expose] def pureCmltZero8b (vn : BitVec 128) : BitVec 128 :=
   pureMapSimdLanes false 8 vn (fun a => if a.getLsbD 7 then 0xff#128 else 0#128)
 
 /-- Pure 128-bit `CMGE Vd.8B, Vn.8B, #0` (identical body to `SimdStep.evalCmgeZero8b`). -/
@@ -528,7 +527,7 @@ def pureCmgeZero8b (vn : BitVec 128) : BitVec 128 :=
   pureMapSimdLanes false 8 vn (fun a => if !a.getLsbD 7 then 0xff#128 else 0#128)
 
 /-- Pure 128-bit `UMAXV Bd, Vn.8B` (identical body to `SimdStep.evalUmaxv8b`). -/
-def pureUmaxv8b (vn : BitVec 128) : BitVec 128 :=
+@[expose] def pureUmaxv8b (vn : BitVec 128) : BitVec 128 :=
   Id.run do
     let mut cur : BitVec 128 := 0#128
     for i in [0:8] do
@@ -1635,11 +1634,11 @@ theorem clz8_spec {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
 /-! ## 4. `set_ctrl(idx, b)` Mirror-Write & `rehash_in_place` Conversion Lemmas -/
 
 /-- `((idx - 8) & (buckets - 1))` offset used by `hashbrown_remove` (`group_before`) and `set_ctrl`. -/
-def groupBeforeOffset (buckets idx : Nat) : Nat :=
+@[expose] def groupBeforeOffset (buckets idx : Nat) : Nat :=
   ((BitVec.ofNat 64 idx - 8#64) &&& BitVec.ofNat 64 (buckets - 1)).toNat
 
 /-- Mirror control byte offset `((idx - 8) & (buckets - 1)) + 8` written by `set_ctrl(idx, b)`. -/
-def mirrorWriteOffset (buckets idx : Nat) : Nat :=
+@[expose] def mirrorWriteOffset (buckets idx : Nat) : Nat :=
   groupBeforeOffset buckets idx + 8
 
 private theorem and_two_pow_sub_one_toNat (x : BitVec 64) {k : Nat} (hk : k ≤ 30) :

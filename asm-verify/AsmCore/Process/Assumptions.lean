@@ -22,6 +22,21 @@ public import AsmCore.Syscalls.Include.Abi
   `AuxvValidFor` `X1`–`X5`, `StackValidFor` `S1`–`S5`, `ProcessInit.ValidFor`, `SegValid`,
   `InputPathValid`, `FsValid` `F1`–`F6`, `ProcessInputs.ValidFor`) with kernel `Decidable`
   instances.
+- **Linux Kernel Configuration & VM Assumptions (Implicit Host-Kernel Preconditions)**:
+  - **Page size & VA width**: 4 KiB `PAGE_SIZE` (`Obj.pageSize = 4096`) and 48-bit user VA space
+    (`TASK_SIZE_64 = 2 ^ 48` on AArch64, canonical 47-bit `TASK_SIZE_MAX = 2 ^ 47 - 4096` on
+    x86-64).
+  - **`CONFIG_TRANSPARENT_HUGEPAGE=y` and `CONFIG_SWAP=y`** (`AsmCore/Syscalls/Mm/Madvise.lean`):
+    `madvise` assumes a standard Linux kernel configured with `CONFIG_TRANSPARENT_HUGEPAGE=y`
+    (so `MADV_HUGEPAGE` / `MADV_NOHUGEPAGE` do not fail with `-EINVAL`) and `CONFIG_SWAP=y`
+    (so `MADV_WILLNEED` on private anonymous VMAs does not fail with `-EBADF` via
+    `madvise_vma_behavior`), and assumes VMA-flag hints (`MADV_NORMAL`, `MADV_DONTFORK`,
+    `MADV_WIPEONFORK`, etc.) do not hit transient VMA-split `-EAGAIN` (`mm/madvise.c:1441-1448`).
+  - **`brk` stack guard gap (`BRK_GUARD_GAP`)** (`AsmCore/Syscalls/Mm/Mmap.lean`): `execBrk`
+    enforces a uniform `BRK_GUARD_GAP = 256 * PAGE_SIZE` (`1 MiB`) clearance between the expanded
+    `brk` end and any mapped byte above it (matching Linux's default `stack_guard_gap = 256` pages
+    in `mm/mmap.c`, simplified uniformly across both `VM_GROWSDOWN` stack VMAs — where Linux's
+    `vm_start_gap` checks 256 pages below `vm_start` — and adjacent anonymous mappings).
 -/
 
 @[expose] public section
@@ -167,9 +182,17 @@ structure RlimitsValid (r : ResourceLimits) : Prop where
 
 /-- Shared trusted Linux-validity predicate on process-initialization choices `init : ProcessInit`
     under `arch : ArchAssumptions` (`AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧
-    RlimitsValid init.rlimits`; `init.exclFails` and `init.stackLayout` within `S6` are
-    intentionally quantified universally). -/
+    RlimitsValid init.rlimits ∧ init.initSigMask = 0#64`; `init.exclFails` and `init.stackLayout`
+    within `S6` are intentionally quantified universally). Specifications modeling a non-empty
+    inherited signal mask across `execve(2)` can use `ProcessInit.ValidWithSigMaskFor` instead. -/
 def ProcessInit.ValidFor (arch : ArchAssumptions) (init : ProcessInit) : Prop :=
+  AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧ RlimitsValid init.rlimits ∧
+  init.initSigMask = 0#64
+
+/-- Like `ProcessInit.ValidFor`, but leaves `init.initSigMask` unconstrained so specifications can
+    quantify over or pin an inherited `execve(2)` signal mask (e.g. blocking `SIGTERM`/`SIGINT`
+    until signal handlers are installed). -/
+def ProcessInit.ValidWithSigMaskFor (arch : ArchAssumptions) (init : ProcessInit) : Prop :=
   AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧ RlimitsValid init.rlimits
 
 /-- One canonical POSIX pathname segment: non-empty, neither `"."` nor `".."`, containing only
@@ -203,6 +226,11 @@ structure FsValid (i : ProcessInputs) : Prop where
     `arch : ArchAssumptions`. `stdin` and `init.exclFails` are intentionally unconstrained. -/
 def ProcessInputs.ValidFor (arch : ArchAssumptions) (i : ProcessInputs) : Prop :=
   ArgsValid i ∧ i.init.ValidFor arch ∧ FsValid i
+
+/-- Like `ProcessInputs.ValidFor`, but leaves `i.init.initSigMask` unconstrained so reactive
+    signal specifications can model inherited signal masks cleanly. -/
+def ProcessInputs.ValidWithSigMaskFor (arch : ArchAssumptions) (i : ProcessInputs) : Prop :=
+  ArgsValid i ∧ i.init.ValidWithSigMaskFor arch ∧ FsValid i
 
 /-! ## 3. Kernel `Decidable` Instances -/
 
@@ -258,10 +286,16 @@ instance (r : ResourceLimits) : Decidable (RlimitsValid r) :=
   | isFalse hnot => isFalse fun h => hnot ⟨h.1, h.2, h.3⟩
 
 instance (arch : ArchAssumptions) (init : ProcessInit) : Decidable (init.ValidFor arch) :=
-  inferInstanceAs (Decidable (AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧ RlimitsValid init.rlimits))
+  inferInstanceAs (Decidable (AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧ RlimitsValid init.rlimits ∧ init.initSigMask = 0#64))
 
 instance (arch : ArchAssumptions) : DecidablePred (ProcessInit.ValidFor arch) :=
   fun init => inferInstanceAs (Decidable (init.ValidFor arch))
+
+instance (arch : ArchAssumptions) (init : ProcessInit) : Decidable (init.ValidWithSigMaskFor arch) :=
+  inferInstanceAs (Decidable (AuxvValidFor arch init.auxv ∧ StackValidFor arch init ∧ RlimitsValid init.rlimits))
+
+instance (arch : ArchAssumptions) : DecidablePred (ProcessInit.ValidWithSigMaskFor arch) :=
+  fun init => inferInstanceAs (Decidable (init.ValidWithSigMaskFor arch))
 
 instance (i : ProcessInputs) : Decidable (FsValid i) :=
   match (inferInstance :
@@ -279,5 +313,11 @@ instance (arch : ArchAssumptions) (i : ProcessInputs) : Decidable (i.ValidFor ar
 
 instance (arch : ArchAssumptions) : DecidablePred (ProcessInputs.ValidFor arch) :=
   fun i => inferInstanceAs (Decidable (i.ValidFor arch))
+
+instance (arch : ArchAssumptions) (i : ProcessInputs) : Decidable (i.ValidWithSigMaskFor arch) :=
+  inferInstanceAs (Decidable (ArgsValid i ∧ i.init.ValidWithSigMaskFor arch ∧ FsValid i))
+
+instance (arch : ArchAssumptions) : DecidablePred (ProcessInputs.ValidWithSigMaskFor arch) :=
+  fun i => inferInstanceAs (Decidable (i.ValidWithSigMaskFor arch))
 
 end AsmCore.Process

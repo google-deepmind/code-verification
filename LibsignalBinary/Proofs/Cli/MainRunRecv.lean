@@ -26,6 +26,8 @@ import LibsignalBinary.Proofs.Cli.MainRunReloc
 import LibsignalBinary.Proofs.Cli.MainRunReloc3
 import LibsignalBinary.Proofs.Cli.StoresDropRec
 import LibsignalBinary.Proofs.Cli.StoresDrop1
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` `Call::Recv` Arm (`Cli.MainRunRecv`)
@@ -38,6 +40,8 @@ ProofLib V5 symbolic-execution proofs for the `Call::Recv` arm (`B62..B67`, `B77
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Cli.MainRunRecv
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

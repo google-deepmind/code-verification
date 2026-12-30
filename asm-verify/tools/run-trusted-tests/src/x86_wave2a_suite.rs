@@ -1108,8 +1108,17 @@ fn add_sse41_cases(cases: &mut Vec<X86TestCase>) {
             pack_u32([
                 0x7f80_0000, // +Inf
                 0xff80_0000, // -Inf
-                0x7fc0_0042, // QNaN
-                0x7f80_0013, // SNaN
+                0x7fc0_0042, // +QNaN
+                0x7f80_0013, // +SNaN
+            ]),
+        ),
+        (
+            "neg_nans",
+            pack_u32([
+                0xffc0_0042, // -QNaN
+                0xff80_0013, // -SNaN
+                0xffc0_1234, // -QNaN payload
+                0xff80_5678, // -SNaN payload
             ]),
         ),
         (
@@ -1128,7 +1137,8 @@ fn add_sse41_cases(cases: &mut Vec<X86TestCase>) {
         ("zeros", pack_u64([0x0000_0000_0000_0000, 0x8000_0000_0000_0000])),    // +0.0, -0.0
         ("fracs", pack_u64([0x3fd0_0000_0000_0000, 0xbfd0_0000_0000_0000])),    // +0.25, -0.25
         ("inf", pack_u64([0x7ff0_0000_0000_0000, 0xfff0_0000_0000_0000])),      // +Inf, -Inf
-        ("nans", pack_u64([0x7ff8_0000_0000_0042, 0x7ff0_0000_0000_0013])),     // QNaN, SNaN
+        ("nans", pack_u64([0x7ff8_0000_0000_0042, 0x7ff0_0000_0000_0013])),     // +QNaN, +SNaN
+        ("neg_nans", pack_u64([0xfff8_0000_0000_0042, 0xfff0_0000_0000_0013])), // -QNaN, -SNaN
         ("subs", pack_u64([0x0000_0000_0000_0001, 0x8000_0000_0000_0001])),     // +min_sub, -min_sub
     ];
     // imm8: 0..=3 (RNE/RD/RU/RTZ with PE), 0x08..=0x0b (PE suppressed), 0x04 (MXCSR.RC), 0x0c (MXCSR.RC + suppress PE)
@@ -1164,6 +1174,8 @@ fn add_sse41_cases(cases: &mut Vec<X86TestCase>) {
         ("nzero", 0x8000_0000),
         ("qnan", 0x7fc0_0042),
         ("snan", 0x7f80_0013),
+        ("nqnan", 0xffc0_0042),
+        ("nsnan", 0xff80_0013),
         ("min_sub", 0x0000_0001),
     ] {
         for &imm in &[0x00u8, 0x01, 0x02, 0x03, 0x09] {
@@ -1185,6 +1197,8 @@ fn add_sse41_cases(cases: &mut Vec<X86TestCase>) {
         ("nzero", 0x8000_0000_0000_0000),
         ("qnan", 0x7ff8_0000_0000_0042),
         ("snan", 0x7ff0_0000_0000_0013),
+        ("nqnan", 0xfff8_0000_0000_0042),
+        ("nsnan", 0xfff0_0000_0000_0013),
         ("min_sub", 0x0000_0000_0000_0001),
     ] {
         for &imm in &[0x00u8, 0x01, 0x02, 0x03, 0x0a] {
@@ -1668,6 +1682,11 @@ fn add_sse123_fp_shuf_nt_cases(cases: &mut Vec<X86TestCase>) {
             pack_u32([0x3f80_0000, 0x7fc0_0099, 0xff80_0000, 0x3f80_0000]), // +1, QNaN, -Inf, +1
         ),
         (
+            "neg_nans",
+            pack_u32([0xffc0_0042, 0x3f80_0000, 0xff80_0013, 0xffc0_0011]), // -QNaN, +1, -SNaN, -QNaN
+            pack_u32([0x3f80_0000, 0xffc0_0099, 0x3f80_0000, 0xff80_0022]), // +1, -QNaN, +1, -SNaN
+        ),
+        (
             "subs_overflow",
             pack_u32([0x0000_0001, 0x8000_0001, 0x7f7f_ffff, 0x3f80_0000]), // +min_sub, -min_sub, max_fin, +1
             pack_u32([0x0000_0001, 0x0000_0000, 0x7f7f_ffff, 0x0000_0000]), // +min_sub, +0, max_fin, +0
@@ -1693,6 +1712,11 @@ fn add_sse123_fp_shuf_nt_cases(cases: &mut Vec<X86TestCase>) {
             "snan_sub",
             pack_u64([0x7ff0_0000_0000_0013, 0x0000_0000_0000_0001]), // SNaN, +min_sub
             pack_u64([0x3ff0_0000_0000_0000, 0x8000_0000_0000_0001]), // +1.0, -min_sub
+        ),
+        (
+            "neg_nans",
+            pack_u64([0xfff8_0000_0000_0042, 0xfff0_0000_0000_0013]), // -QNaN, -SNaN
+            pack_u64([0x3ff0_0000_0000_0000, 0xfff8_0000_0000_0099]), // +1.0, -QNaN
         ),
     ];
 

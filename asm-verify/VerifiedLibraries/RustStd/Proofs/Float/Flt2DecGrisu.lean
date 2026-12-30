@@ -13,12 +13,11 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecGrisu
 import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 meta import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisuV4
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisuV4Pure
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisuV4Wp
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 
 /-!
 # Grisu3 Shortest-Decimal Formatter Proof (`VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisu`)
@@ -142,7 +141,7 @@ private theorem bytesLE8_eq_leBytes64 (v : BitVec 64) :
 public section
 
 open Arm64.Process AtomSep AtomSep.ObjLink ProofLib
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.FloatV4
 

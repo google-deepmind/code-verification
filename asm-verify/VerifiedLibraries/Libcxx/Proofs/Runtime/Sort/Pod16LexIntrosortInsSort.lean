@@ -9,10 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexIntrosortCommon
-import ProofLib.Core.V4.Tactics
-import ProofLib.Arm64.V5
 
 set_option autoImplicit false
 
@@ -31,7 +29,7 @@ namespace VerifiedLibraries.Libcxx.Sort
 
 open VerifiedLibraries.Libcxx.Sort.Pod16LexIntrosort
 open AtomSep AtomSep.ABI.V2 AtomSep.ObjLink AsmCore.Process
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Pure.Introsort
 
 private theorem valid_of_perm_is {reader : SliceBytesReader} {xs ys : List Pod16}

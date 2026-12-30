@@ -879,8 +879,8 @@ private theorem parseProgramHeader_rx_wordsOk (bytes : List (BitVec 8))
   by_cases h1 : (listReadU32LE ph 0 == 1) = true
   · rw [h1] at h; simp only [↓reduceIte] at h
     by_cases hmz : (listReadU64LE ph 40 == 0) = true
-    · rw [hmz] at h; simp only [↓reduceIte, Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ hacc
+    · rw [hmz] at h; simp only [↓reduceIte] at h
+      cases h
     simp only [Bool.not_eq_true] at hmz; rw [hmz] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
     have ⟨_, h⟩ := except_ite_err_ok_ns h; have ⟨hfle, h⟩ := except_ite_err_ok_ns h
     have ⟨_, h⟩ := except_ite_err_ok_ns h; have ⟨_, h⟩ := except_ite_err_ok_ns h
@@ -1195,8 +1195,12 @@ private theorem stateInv_setStatus {s s' : State} {st : ExecStatus} (h : StateIn
     StateInv s (s'.setStatus st) := h
 private theorem stateInv_stepExclOracle {s s' : State} (h : StateInv s s') :
     StateInv s s'.stepExclOracle := h
-private theorem stateInv_setMem {s : State} {m' : Memory} (hm : MemInv s.mem m') :
-    StateInv s (s.setMem m') := ⟨hm, rfl, rfl⟩
+private theorem stateInv_setExclMon {s s' : State} {mon : Option ExclMonitor} (h : StateInv s s') :
+    StateInv s (s'.setExclMon mon) := h
+private theorem stateInv_clearExclMon {s s' : State} (h : StateInv s s') :
+    StateInv s s'.clearExclMon := h
+private theorem stateInv_storeMem {s : State} {m' : Memory} (hm : MemInv s.mem m') :
+    StateInv s (s.storeMem m') := ⟨hm, rfl, rfl⟩
 private theorem stateInv_applySimdResult (s : State) (rd : BitVec 5) (r : Except String (BitVec 128)) :
     StateInv s (applySimdResult s rd r) := by cases r <;> exact stateInv_refl s
 private theorem stateInv_applySimdSatResult (s : State) (rd : BitVec 5)
@@ -1371,7 +1375,7 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · split at h
       · cases h; exact stateInv_refl s
       · rename_i hcw; cases h
-        exact stateInv_advancePC (stateInv_setMem (memInv_writeMemZ_go _ _ _ _ _ (by simpa using hcw)))
+        exact stateInv_advancePC (stateInv_storeMem (memInv_writeMemZ_go _ _ _ _ _ (by simpa using hcw)))
   | strP _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     split at h
@@ -1379,7 +1383,7 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · split at h
       · cases h; exact stateInv_refl s
       · rename_i hcw; cases h
-        exact stateInv_advancePC (stateInv_setMem (memInv_writeMemP_go _ _ _ _ _ (by simpa using hcw)))
+        exact stateInv_advancePC (stateInv_storeMem (memInv_writeMemP_go _ _ _ _ _ (by simpa using hcw)))
   | ld1Imm kind _ _ _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     cases kind with
@@ -1405,7 +1409,7 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · cases h; dsimp only [Sve.execSt1]
       cases hg : Sve.execSt1.go _ _ s _ _ _ _ _ _ s.mem with
       | none => exact stateInv_refl s
-      | some m' => exact stateInv_advancePC (stateInv_setMem (memInv_execSt1_go _ _ s _ _ _ _ _ _ _ _ hg))
+      | some m' => exact stateInv_advancePC (stateInv_storeMem (memInv_execSt1_go _ _ s _ _ _ _ _ _ _ _ hg))
   | st1Reg _ _ _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     split at h
@@ -1413,7 +1417,7 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · cases h; dsimp only [Sve.execSt1]
       cases hg : Sve.execSt1.go _ _ s _ _ _ _ _ _ s.mem with
       | none => exact stateInv_refl s
-      | some m' => exact stateInv_advancePC (stateInv_setMem (memInv_execSt1_go _ _ s _ _ _ _ _ _ _ _ hg))
+      | some m' => exact stateInv_advancePC (stateInv_storeMem (memInv_execSt1_go _ _ s _ _ _ _ _ _ _ _ hg))
   | ld1rqImm _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     split at h
@@ -1447,7 +1451,7 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · cases h; dsimp only [Sve.execStN]
       cases hg : Sve.execStN.goLane _ _ _ _ _ _ _ _ _ s.mem with
       | none => exact stateInv_refl s
-      | some m' => exact stateInv_advancePC (stateInv_setMem (memInv_execStN_goLane _ _ _ _ _ _ _ _ _ _ _ hg))
+      | some m' => exact stateInv_advancePC (stateInv_storeMem (memInv_execStN_goLane _ _ _ _ _ _ _ _ _ _ _ hg))
   | stNReg _ _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     split at h
@@ -1455,19 +1459,19 @@ private theorem stateInv_execMemOrCtrl? (op : SveInstr) (s s' : State)
     · cases h; dsimp only [Sve.execStN]
       cases hg : Sve.execStN.goLane _ _ _ _ _ _ _ _ _ s.mem with
       | none => exact stateInv_refl s
-      | some m' => exact stateInv_advancePC (stateInv_setMem (memInv_execStN_goLane _ _ _ _ _ _ _ _ _ _ _ hg))
+      | some m' => exact stateInv_advancePC (stateInv_storeMem (memInv_execStN_goLane _ _ _ _ _ _ _ _ _ _ _ hg))
   | st1ScatterScalarVec _ _ _ _ _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     split at h
     · cases h; exact stateInv_refl s
     · cases hg : Sve.execMemOrCtrl?.goScatterSV s _ _ _ _ _ _ _ _ _ _ _ s.mem with
       | error _ => rw [hg] at h; cases h; exact stateInv_refl s
-      | ok m' => rw [hg] at h; cases h; exact stateInv_advancePC (stateInv_setMem (memInv_goScatterSV s _ _ _ _ _ _ _ _ _ _ _ _ _ hg))
+      | ok m' => rw [hg] at h; cases h; exact stateInv_advancePC (stateInv_storeMem (memInv_goScatterSV s _ _ _ _ _ _ _ _ _ _ _ _ _ hg))
   | st1ScatterVecImm _ _ _ _ _ _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     cases hg : Sve.execMemOrCtrl?.goScatterVI s _ _ _ _ _ _ _ _ _ s.mem with
     | error _ => rw [hg] at h; cases h; exact stateInv_refl s
-    | ok m' => rw [hg] at h; cases h; exact stateInv_advancePC (stateInv_setMem (memInv_goScatterVI s _ _ _ _ _ _ _ _ _ _ _ hg))
+    | ok m' => rw [hg] at h; cases h; exact stateInv_advancePC (stateInv_storeMem (memInv_goScatterVI s _ _ _ _ _ _ _ _ _ _ _ hg))
   | _ =>
     dsimp only [Sve.execMemOrCtrl?] at h
     repeat (first
@@ -1482,12 +1486,14 @@ private theorem stateInv_execArith? (op : SveInstr) (s s' : State)
     (h : Sve.execArith? op s = some s') : StateInv s s' := by
   cases op <;> (
     dsimp only [Sve.execArith?] at h
-    repeat (first
-      | (cases h; first
-          | exact stateInv_refl s
-          | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
-          | done)
-      | split at h))
+    first
+    | (cases h; done)
+    | repeat (first
+        | (cases h; first
+            | exact stateInv_refl s
+            | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
+            | done)
+        | split at h))
 
 private theorem stateInv_execFp? (op : SveInstr) (s s' : State)
     (h : Sve.execFp? op s = some s') : StateInv s s' := by
@@ -1498,17 +1504,217 @@ private theorem stateInv_execFp? (op : SveInstr) (s s' : State)
 private theorem stateInv_execSveInst (op : SveInstr) (s : State) :
     StateInv s (execSveInst op s) := by
   unfold execSveInst
-  cases h1 : Sve.execMemOrCtrl? op s with
-  | some s' => exact stateInv_execMemOrCtrl? op s s' h1
-  | none =>
-    cases h2 : Sve.execArith? op s with
-    | some s' => exact stateInv_execArith? op s s' h2
-    | none =>
-      cases h3 : Sve.execFp? op s with
-      | some s' => exact stateInv_execFp? op s s' h3
-      | none => exact stateInv_refl s
+  split
+  · exact stateInv_refl s
+  · split
+    · exact stateInv_refl s
+    · cases h1 : Sve.execMemOrCtrl? op s with
+      | some s' => exact stateInv_execMemOrCtrl? op s s' h1
+      | none =>
+        cases h2 : Sve.execArith? op s with
+        | some s' => exact stateInv_execArith? op s s' h2
+        | none =>
+          cases h3 : Sve.execFp? op s with
+          | some s' => exact stateInv_execFp? op s s' h3
+          | none => exact stateInv_refl s
 
-set_option maxHeartbeats 1600000 in
+private theorem stateInv_st1SinglePost (q : Bool) (rm : VReg) (opcode : BitVec 3)
+    (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) (s : State) :
+    StateInv s (execInstPure (.st1SinglePost q rm opcode sBit size rn vt) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro hcw
+  have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn))
+      (if (opcode.extractLsb' 1 2 == 0#2) = true then 1
+       else if (opcode.extractLsb' 1 2 == 1#2) = true then 2
+       else if (size.extractLsb' 0 1 == 0#1) = true then 4 else 8) = true := by
+    simpa using hcw
+  by_cases h0 : (opcode.extractLsb' 1 2 == 0#2) = true
+  · simp only [h0, ↓reduceIte] at hcw' ⊢
+    exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_write8 hcw' _)))
+  · simp only [h0] at hcw' ⊢
+    by_cases h1 : (opcode.extractLsb' 1 2 == 1#2) = true
+    · simp only [h1, ↓reduceIte] at hcw' ⊢
+      exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_write16 hcw' _)))
+    · simp only [h1] at hcw' ⊢
+      by_cases h2 : (size.extractLsb' 0 1 == 0#1) = true
+      · simp only [h2, ↓reduceIte] at hcw' ⊢
+        exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_write32 hcw' _)))
+      · simp only [h2] at hcw' ⊢
+        exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_write64 hcw' _)))
+
+private theorem stateInv_simdLdSt1Single (isLoad q postIdx : Bool) (rm : VReg) (opcode : BitVec 3)
+    (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) (s : State) :
+    StateInv s (execInstPure (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _
+  cases isLoad with
+  | true =>
+    simp only [↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _
+    cases postIdx
+    · exact stateInv_advancePC (stateInv_refl s)
+    · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro hcw
+    have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn))
+        (if (opcode.extractLsb' 1 2 == 0#2) = true then MemWidth.B8
+         else if (opcode.extractLsb' 1 2 == 1#2) = true then MemWidth.H16
+         else if (size.extractLsb' 0 1 == 0#1) = true then MemWidth.W32
+         else MemWidth.X64).bytes = true := by
+      simpa [Bool.not_eq_true'] using hcw
+    cases postIdx
+    · exact stateInv_advancePC (stateInv_storeMem (memInv_writeSized hcw' _))
+    · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_writeSized hcw' _)))
+
+private theorem stateInv_simdLdStSingle (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg)
+    (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) (s : State) :
+    StateInv s (execInstPure (.simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro hbad
+  have hselem : selem = 2 ∨ selem = 3 ∨ selem = 4 := by
+    cases h2 : (selem == 2)
+    · cases h3 : (selem == 3)
+      · cases h4 : (selem == 4)
+        · exfalso; apply hbad; simp [h2, h3, h4]
+        · exact Or.inr (Or.inr (beq_iff_eq.mp h4))
+      · exact Or.inr (Or.inl (beq_iff_eq.mp h3))
+    · exact Or.inl (beq_iff_eq.mp h2)
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _
+  cases isLoad with
+  | true =>
+    simp only [↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _
+    by_cases h3 : selem >= 3 <;> simp only [h3, ↓reduceIte] <;>
+      by_cases h4 : selem >= 4 <;> simp only [h4, ↓reduceIte] <;>
+      cases postIdx <;>
+      first
+      | exact stateInv_advancePC (stateInv_refl s)
+      | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro hcw
+    have hcw' : simdCanWriteElems s (s.readReg64 rn) (simdLdStSingleWidth scale size).bytes selem = true := by
+      simpa [Bool.not_eq_true'] using hcw
+    let msz := simdLdStSingleWidth scale size
+    let idx := simdLdStSingleLaneIdx q scale sBit size
+    let l0 := (getSimdLane (s.readVReg128 vt) (msz.bytes * 8) idx).truncate 64
+    let l1 := (getSimdLane (s.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx).truncate 64
+    let l2 := (getSimdLane (s.readVReg128 (vt + 2#5)) (msz.bytes * 8) idx).truncate 64
+    let l3 := (getSimdLane (s.readVReg128 (vt + 3#5)) (msz.bytes * 8) idx).truncate 64
+    rcases hselem with rfl | rfl | rfl
+    · simp only [(by decide : ¬(2 ≥ 3)), (by decide : ¬(2 ≥ 4)), ↓reduceIte]
+      simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
+      obtain ⟨hcw0, hcw1⟩ := hcw'
+      have i0 := memInv_writeSized hcw0 l0
+      have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
+      have hm := stateInv_storeMem (memInv_trans i0 i1)
+      cases postIdx
+      · exact stateInv_advancePC hm
+      · exact stateInv_advancePC (stateInv_writeReg64 hm)
+    · simp only [(by decide : 3 ≥ 3), (by decide : ¬(3 ≥ 4)), ↓reduceIte]
+      simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
+      obtain ⟨hcw0, hcw1, hcw2⟩ := hcw'
+      have i0 := memInv_writeSized hcw0 l0
+      have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
+      have i01 := memInv_trans i0 i1
+      have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i01]; exact hcw2) l2
+      have hm := stateInv_storeMem (memInv_trans i01 i2)
+      cases postIdx
+      · exact stateInv_advancePC hm
+      · exact stateInv_advancePC (stateInv_writeReg64 hm)
+    · simp only [(by decide : 4 ≥ 3), (by decide : 4 ≥ 4), ↓reduceIte]
+      simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
+      obtain ⟨hcw0, hcw1, hcw2, hcw3⟩ := hcw'
+      have i0 := memInv_writeSized hcw0 l0
+      have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
+      have i01 := memInv_trans i0 i1
+      have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i01]; exact hcw2) l2
+      have i012 := memInv_trans i01 i2
+      have i3 := memInv_writeSized (by rw [memInv_canWrite_eq i012]; exact hcw3) l3
+      have hm := stateInv_storeMem (memInv_trans i012 i3)
+      cases postIdx
+      · exact stateInv_advancePC hm
+      · exact stateInv_advancePC (stateInv_writeReg64 hm)
+
+private theorem stateInv_simdLdSt1Multi (isLoad q : Bool) (size : BitVec 2) (nregs : Nat)
+    (rn : Reg) (postIdx : Bool) (rm vt : VReg) (s : State) :
+    StateInv s (execInstPure (.simdLdSt1Multi isLoad q size nregs rn postIdx rm vt) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _
+  cases isLoad with
+  | true =>
+    simp only [↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _
+    cases postIdx
+    · exact stateInv_advancePC (stateInv_simdLoadRegsUntag _ _ _ _ _ _ s)
+    · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_simdLoadRegsUntag _ _ _ _ _ _ s))
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro hcw
+    have hcw' : simdCanWriteElems s (s.readReg64 rn) (SimdMemSize.ofQ q).bytes nregs = true := by
+      simpa using hcw
+    have hm := stateInv_storeMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw')
+    cases postIdx
+    · exact stateInv_advancePC hm
+    · exact stateInv_advancePC (stateInv_writeReg64 hm)
+
+private theorem stateInv_simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat)
+    (rn : Reg) (postIdx : Bool) (rm vt : VReg) (s : State) :
+    StateInv s (execInstPure (.simdLdStMulti isLoad q size selem rn postIdx rm vt) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
+  intro _
+  cases isLoad with
+  | true =>
+    simp only [↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _
+    cases postIdx
+    · exact stateInv_advancePC (stateInv_ite (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))
+        (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s)))
+    · exact stateInv_advancePC (stateInv_writeReg64
+        (stateInv_ite (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))
+          (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))))
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro hcw
+    have hcw' : simdCanWriteElems s (s.readReg64 rn) (SimdMemSize.ofQ q).bytes selem = true := by
+      simpa using hcw
+    cases postIdx
+    · exact stateInv_advancePC (stateInv_storeMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw'))
+    · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_storeMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw')))
+
+private theorem stateInv_simdThreeSame (q u : Bool) (size : BitVec 2) (rm : VReg)
+    (opcode : BitVec 5) (rn rd : VReg) (s : State) :
+    StateInv s (execInstPure (.simdThreeSame q u size rm opcode rn rd) s) := by
+  dsimp only [execInstPure]
+  apply stateInv_ite
+  · intro _
+    rcases u with _ | _ <;> rcases size with ⟨⟨_ | _ | _ | _ | _, hlt⟩⟩ <;>
+      first | exact stateInv_refl s | exact stateInv_applySimdSatResult s rd _ _ | omega
+  · intro _
+    repeat' (apply stateInv_ite <;> intro _)
+    all_goals first | exact stateInv_refl s | exact stateInv_applySimdSatResult s rd _ _
+
 private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl0 inst = false)
     (s : State) : StateInv s (execInstPure inst s) := by
   cases inst with
@@ -1525,7 +1731,7 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
     have hcw' : s.mem.canWrite (s.untagDataAddr (evalAddrMode s addr).1) sz.bytes = true := by simpa using hcw
-    exact stateInv_advancePC (stateInv_wb (stateInv_setMem (memInv_writeSized hcw' _)))
+    exact stateInv_advancePC (stateInv_wb (stateInv_storeMem (memInv_writeSized hcw' _)))
   | ldp w signed rt1 rt2 addr =>
     dsimp only [execInstPure, execLdp]
     repeat' (apply stateInv_ite <;> intro _)
@@ -1538,7 +1744,7 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
     have i1 := memInv_writeSized hcw.1 (s.readReg64 rt1)
     have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i1]; exact hcw.2) (s.readReg64 rt2)
-    exact stateInv_advancePC (stateInv_wb (stateInv_setMem (memInv_trans i1 i2)))
+    exact stateInv_advancePC (stateInv_wb (stateInv_storeMem (memInv_trans i1 i2)))
   | ldnp sz rn rt rt2 offset =>
     dsimp only [execInstPure, execLdp]
     repeat' (apply stateInv_ite <;> intro _)
@@ -1551,7 +1757,7 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
     have i1 := memInv_writeSized hcw.1 (s.readReg64 rt)
     have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i1]; exact hcw.2) (s.readReg64 rt2)
-    exact stateInv_advancePC (stateInv_setMem (memInv_trans i1 i2))
+    exact stateInv_advancePC (stateInv_storeMem (memInv_trans i1 i2))
   | addSubImm w op rd rn imm12 shift12 =>
     dsimp only [execInstPure, execAddSubImm]
     cases (evalAddSub w op (s.readReg w rn) _ none).2 with
@@ -1605,16 +1811,21 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
       simp only [Bool.false_eq_true, ↓reduceIte]
       apply stateInv_ite; · intro _; exact stateInv_refl s
       intro hcw
-      exact stateInv_advancePC (stateInv_setMem (memInv_writeSized (by simpa using hcw) _))
+      exact stateInv_advancePC (stateInv_storeMem (memInv_writeSized (by simpa using hcw) _))
   | stxr sz _rel rs rn rt =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
-    apply stateInv_ite; · intro _; exact stateInv_advancePC (stateInv_writeReg (stateInv_refl s))
-    intro _
-    exact stateInv_advancePC (stateInv_writeReg (stateInv_setMem (memInv_writeSized (by simpa using hcw) _)))
+    cases s.exclMon with
+    | none => exact stateInv_advancePC (stateInv_writeReg (stateInv_clearExclMon (stateInv_refl s)))
+    | some mon =>
+      apply stateInv_ite; · intro _; exact stateInv_refl s
+      intro _
+      apply stateInv_ite; · intro _; exact stateInv_advancePC (stateInv_writeReg (stateInv_clearExclMon (stateInv_stepExclOracle (stateInv_refl s))))
+      intro _
+      exact stateInv_advancePC (stateInv_writeReg (stateInv_storeMem (memInv_writeSized (by simpa using hcw) _)))
   | sysReg isRead sr rt =>
     dsimp only [execInstPure]
     apply stateInv_ite
@@ -1648,7 +1859,7 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
     have i1 := memInv_writeSimdSized hcw.1 (s.readVReg128 vt1)
     have i2 := memInv_writeSimdSized (by rw [memInv_canWrite_eq i1]; exact hcw.2) (s.readVReg128 vt2)
-    exact stateInv_advancePC (stateInv_wb (stateInv_setMem (memInv_trans i1 i2)))
+    exact stateInv_advancePC (stateInv_wb (stateInv_storeMem (memInv_trans i1 i2)))
   | ldrSimd sz vt addr =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
@@ -1660,31 +1871,9 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
-    exact stateInv_advancePC (stateInv_wb (stateInv_setMem (memInv_writeSimdSized (by simpa using hcw) _)))
+    exact stateInv_advancePC (stateInv_wb (stateInv_storeMem (memInv_writeSimdSized (by simpa using hcw) _)))
   | st1SinglePost q rm opcode sBit size rn vt =>
-    dsimp only [execInstPure]
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro hcw
-    have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn))
-        (if (opcode.extractLsb' 1 2 == 0#2) = true then 1
-         else if (opcode.extractLsb' 1 2 == 1#2) = true then 2
-         else if (size.extractLsb' 0 1 == 0#1) = true then 4 else 8) = true := by
-      simpa using hcw
-    by_cases h0 : (opcode.extractLsb' 1 2 == 0#2) = true
-    · simp only [h0, ↓reduceIte] at hcw' ⊢
-      exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_write8 hcw' _)))
-    · simp only [h0] at hcw' ⊢
-      by_cases h1 : (opcode.extractLsb' 1 2 == 1#2) = true
-      · simp only [h1, ↓reduceIte] at hcw' ⊢
-        exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_write16 hcw' _)))
-      · simp only [h1] at hcw' ⊢
-        by_cases h2 : (size.extractLsb' 0 1 == 0#1) = true
-        · simp only [h2, ↓reduceIte] at hcw' ⊢
-          exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_write32 hcw' _)))
-        · simp only [h2] at hcw' ⊢
-          exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_write64 hcw' _)))
+    exact stateInv_st1SinglePost q rm opcode sBit size rn vt s
   | stxp sz _rel rs rn rt rt2 =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
@@ -1695,25 +1884,32 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
       have h1 : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn)) (2 * sz.bytes) = true := by simpa using hcw
       simpa [Nat.two_mul] using h1
     obtain ⟨hcw1, hcw2⟩ := canWrite_split hcw'
-    apply stateInv_ite; · intro _; exact stateInv_advancePC (stateInv_writeReg (stateInv_refl s))
-    intro _
-    have i1 := memInv_writeSized hcw1 (s.readReg64 rt)
-    have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i1]; exact hcw2) (s.readReg64 rt2)
-    exact stateInv_advancePC (stateInv_writeReg (stateInv_setMem (memInv_trans i1 i2)))
+    cases s.exclMon with
+    | none => exact stateInv_advancePC (stateInv_writeReg (stateInv_clearExclMon (stateInv_refl s)))
+    | some mon =>
+      apply stateInv_ite; · intro _; exact stateInv_refl s
+      intro _
+      apply stateInv_ite; · intro _; exact stateInv_advancePC (stateInv_writeReg (stateInv_clearExclMon (stateInv_stepExclOracle (stateInv_refl s))))
+      intro _
+      have i1 := memInv_writeSized hcw1 (s.readReg64 rt)
+      have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i1]; exact hcw2) (s.readReg64 rt2)
+      exact stateInv_advancePC (stateInv_writeReg (stateInv_storeMem (memInv_trans i1 i2)))
   | cas sz _ _ rs rn rt =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
     apply stateInv_advancePC; apply stateInv_writeReg
     apply stateInv_ite
-    · intro _; exact stateInv_setMem (memInv_writeSized hcw.2 _)
+    · intro _; exact stateInv_storeMem (memInv_writeSized hcw.2 _)
     · intro _; exact stateInv_refl s
   | casp sz _ _ rs rs2 rn rt rt2 =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
@@ -1726,25 +1922,27 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     · intro _
       have i1 := memInv_writeSized hcw1 (s.readReg64 rt)
       have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i1]; exact hcw2) (s.readReg64 rt2)
-      exact stateInv_setMem (memInv_trans i1 i2)
+      exact stateInv_storeMem (memInv_trans i1 i2)
     · intro _; exact stateInv_refl s
   | atomicRmw op sz _ _ rs rn rt =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
-    exact stateInv_advancePC (stateInv_writeReg (stateInv_setMem (memInv_writeSized hcw.2 _)))
+    exact stateInv_advancePC (stateInv_writeReg (stateInv_storeMem (memInv_writeSized hcw.2 _)))
   | ldapurStlur sz opc rn rt offset =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
+    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
     intro _; apply stateInv_ite
     · intro _
       apply stateInv_ite; · intro _; exact stateInv_refl s
       intro hcw
-      exact stateInv_advancePC (stateInv_setMem (memInv_writeSized (by simpa using hcw) _))
+      exact stateInv_advancePC (stateInv_storeMem (memInv_writeSized (by simpa using hcw) _))
     · intro _
       repeat' (apply stateInv_ite <;> intro _)
       all_goals first | exact stateInv_refl s | exact stateInv_advancePC (stateInv_writeReg (stateInv_refl s))
@@ -1756,184 +1954,52 @@ private theorem execInst_noSyscalls_stateInv {inst : Instr} (hmsr : isMsrTpidrEl
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false] at hcw
     have i1 := memInv_writeSimdSized hcw.1 (s.readVReg128 vt1)
     have i2 := memInv_writeSimdSized (by rw [memInv_canWrite_eq i1]; exact hcw.2) (s.readVReg128 vt2)
-    exact stateInv_advancePC (stateInv_setMem (memInv_trans i1 i2))
+    exact stateInv_advancePC (stateInv_storeMem (memInv_trans i1 i2))
   | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
-    dsimp only [execInstPure]
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _
-    cases isLoad with
-    | true =>
-      simp only [↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro _
-      cases postIdx
-      · exact stateInv_advancePC (stateInv_refl s)
-      · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro hcw
-      have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rn))
-          (if (opcode.extractLsb' 1 2 == 0#2) = true then MemWidth.B8
-           else if (opcode.extractLsb' 1 2 == 1#2) = true then MemWidth.H16
-           else if (size.extractLsb' 0 1 == 0#1) = true then MemWidth.W32
-           else MemWidth.X64).bytes = true := by
-        simpa [Bool.not_eq_true'] using hcw
-      cases postIdx
-      · exact stateInv_advancePC (stateInv_setMem (memInv_writeSized hcw' _))
-      · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_writeSized hcw' _)))
+    exact stateInv_simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt s
   | simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
-    dsimp only [execInstPure]
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro hbad
-    have hselem : selem = 2 ∨ selem = 3 ∨ selem = 4 := by
-      cases h2 : (selem == 2)
-      · cases h3 : (selem == 3)
-        · cases h4 : (selem == 4)
-          · exfalso; apply hbad; simp [h2, h3, h4]
-          · exact Or.inr (Or.inr (beq_iff_eq.mp h4))
-        · exact Or.inr (Or.inl (beq_iff_eq.mp h3))
-      · exact Or.inl (beq_iff_eq.mp h2)
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _
-    cases isLoad with
-    | true =>
-      simp only [↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro _
-      by_cases h3 : selem >= 3 <;> simp only [h3, ↓reduceIte] <;>
-        by_cases h4 : selem >= 4 <;> simp only [h4, ↓reduceIte] <;>
-        cases postIdx <;>
-        first
-        | exact stateInv_advancePC (stateInv_refl s)
-        | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro hcw
-      have hcw' : simdCanWriteElems s (s.readReg64 rn) (simdLdStSingleWidth scale size).bytes selem = true := by
-        simpa [Bool.not_eq_true'] using hcw
-      let msz := simdLdStSingleWidth scale size
-      let idx := simdLdStSingleLaneIdx q scale sBit size
-      let l0 := (getSimdLane (s.readVReg128 vt) (msz.bytes * 8) idx).truncate 64
-      let l1 := (getSimdLane (s.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx).truncate 64
-      let l2 := (getSimdLane (s.readVReg128 (vt + 2#5)) (msz.bytes * 8) idx).truncate 64
-      let l3 := (getSimdLane (s.readVReg128 (vt + 3#5)) (msz.bytes * 8) idx).truncate 64
-      rcases hselem with rfl | rfl | rfl
-      · simp only [(by decide : ¬(2 ≥ 3)), (by decide : ¬(2 ≥ 4)), ↓reduceIte]
-        simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
-        obtain ⟨hcw0, hcw1⟩ := hcw'
-        have i0 := memInv_writeSized hcw0 l0
-        have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
-        have hm := stateInv_setMem (memInv_trans i0 i1)
-        cases postIdx
-        · exact stateInv_advancePC hm
-        · exact stateInv_advancePC (stateInv_writeReg64 hm)
-      · simp only [(by decide : 3 ≥ 3), (by decide : ¬(3 ≥ 4)), ↓reduceIte]
-        simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
-        obtain ⟨hcw0, hcw1, hcw2⟩ := hcw'
-        have i0 := memInv_writeSized hcw0 l0
-        have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
-        have i01 := memInv_trans i0 i1
-        have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i01]; exact hcw2) l2
-        have hm := stateInv_setMem (memInv_trans i01 i2)
-        cases postIdx
-        · exact stateInv_advancePC hm
-        · exact stateInv_advancePC (stateInv_writeReg64 hm)
-      · simp only [(by decide : 4 ≥ 3), (by decide : 4 ≥ 4), ↓reduceIte]
-        simp only [simdCanWriteElems, Bool.and_eq_true, Bool.and_true] at hcw'
-        obtain ⟨hcw0, hcw1, hcw2, hcw3⟩ := hcw'
-        have i0 := memInv_writeSized hcw0 l0
-        have i1 := memInv_writeSized (by rw [memInv_canWrite_eq i0]; exact hcw1) l1
-        have i01 := memInv_trans i0 i1
-        have i2 := memInv_writeSized (by rw [memInv_canWrite_eq i01]; exact hcw2) l2
-        have i012 := memInv_trans i01 i2
-        have i3 := memInv_writeSized (by rw [memInv_canWrite_eq i012]; exact hcw3) l3
-        have hm := stateInv_setMem (memInv_trans i012 i3)
-        cases postIdx
-        · exact stateInv_advancePC hm
-        · exact stateInv_advancePC (stateInv_writeReg64 hm)
-  | simdLdSt1Multi isLoad q _ nregs rn postIdx rm vt =>
-    dsimp only [execInstPure]
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _
-    cases isLoad with
-    | true =>
-      simp only [↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro _
-      cases postIdx
-      · exact stateInv_advancePC (stateInv_simdLoadRegsUntag _ _ _ _ _ _ s)
-      · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_simdLoadRegsUntag _ _ _ _ _ _ s))
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro hcw
-      have hcw' : simdCanWriteElems s (s.readReg64 rn) (SimdMemSize.ofQ q).bytes nregs = true := by
-        simpa using hcw
-      have hm := stateInv_setMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw')
-      cases postIdx
-      · exact stateInv_advancePC hm
-      · exact stateInv_advancePC (stateInv_writeReg64 hm)
+    exact stateInv_simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt s
+  | simdLdSt1Multi isLoad q size nregs rn postIdx rm vt =>
+    exact stateInv_simdLdSt1Multi isLoad q size nregs rn postIdx rm vt s
   | simdLdStMulti isLoad q size selem rn postIdx rm vt =>
-    dsimp only [execInstPure]
-    apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _; apply stateInv_ite; · intro _; exact stateInv_refl s
-    intro _
-    cases isLoad with
-    | true =>
-      simp only [↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro _
-      cases postIdx
-      · exact stateInv_advancePC (stateInv_ite (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))
-          (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s)))
-      · exact stateInv_advancePC (stateInv_writeReg64
-          (stateInv_ite (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))
-            (fun _ => stateInv_ite (fun _ => stateInv_refl s) (fun _ => stateInv_refl s))))
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply stateInv_ite; · intro _; exact stateInv_refl s
-      intro hcw
-      have hcw' : simdCanWriteElems s (s.readReg64 rn) (SimdMemSize.ofQ q).bytes selem = true := by
-        simpa using hcw
-      cases postIdx
-      · exact stateInv_advancePC (stateInv_setMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw'))
-      · exact stateInv_advancePC (stateInv_writeReg64 (stateInv_setMem (memInv_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem (memInv_refl s.mem) hcw')))
+    exact stateInv_simdLdStMulti isLoad q size selem rn postIdx rm vt s
   | dcZva rt =>
     dsimp only [execInstPure]
     apply stateInv_ite; · intro _; exact stateInv_refl s
     intro hcw
-    have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64) (4 * SimdMemSize.Q128.bytes) = true := by
-      simpa using hcw
-    exact stateInv_advancePC (stateInv_setMem (memInv_simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 _ s.mem hcw'))
+    have hbytes : s.zvaGranule.quads * SimdMemSize.Q128.bytes = s.zvaGranule.bytes := by
+      cases s.zvaGranule <;> rfl
+    have hcw' : s.mem.canWrite (s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask)
+        (s.zvaGranule.quads * SimdMemSize.Q128.bytes) = true := by
+      rw [hbytes]; simpa using hcw
+    exact stateInv_advancePC (stateInv_storeMem (memInv_simdStoreRegs .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5 _ s.mem hcw'))
   | simdThreeSame q u size rm opcode rn rd =>
+    exact stateInv_simdThreeSame q u size rm opcode rn rd s
+  | simdElem op =>
     dsimp only [execInstPure]
-    apply stateInv_ite
-    · intro _
-      rcases u with _ | _ <;> rcases size with ⟨⟨_ | _ | _ | _ | _, hlt⟩⟩ <;>
-        first | exact stateInv_refl s | exact stateInv_applySimdSatResult s rd _ _ | omega
-    · intro _
-      repeat' (apply stateInv_ite <;> intro _)
-      all_goals first | exact stateInv_refl s | exact stateInv_applySimdSatResult s rd _ _
+    split
+    · exact stateInv_refl s
+    · apply stateInv_ite
+      · intro _; exact stateInv_refl s
+      · intro _; exact stateInv_applySimdSatResult s _ _ _
   | sve op =>
     dsimp only [execInstPure]
     exact stateInv_execSveInst op s
   | _ =>
     dsimp only [execInstPure]
-    try dsimp only [execMoveWide, execBitfield, execCondSelect,
-      execDataProc1, execDataProc2, execDataProc3]
-    repeat' (first
-      | apply stateInv_ite <;> intro _
-      | exact stateInv_refl s
-      | exact stateInv_advancePC (stateInv_refl s)
-      | exact stateInv_advancePC (stateInv_writeReg (stateInv_refl s))
-      | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
-      | exact stateInv_applySimdResult s _ _
-      | exact stateInv_applySimdSatResult s _ _ _)
+    first
+    | exact stateInv_refl s
+    | exact stateInv_advancePC (stateInv_refl s)
+    | (try dsimp only [execMoveWide, execBitfield, execCondSelect,
+         execDataProc1, execDataProc2, execDataProc3]
+       repeat' (first
+         | apply stateInv_ite <;> intro _
+         | exact stateInv_refl s
+         | exact stateInv_advancePC (stateInv_refl s)
+         | exact stateInv_advancePC (stateInv_writeReg (stateInv_refl s))
+         | exact stateInv_advancePC (stateInv_writeReg64 (stateInv_refl s))
+         | exact stateInv_applySimdResult s _ _
+         | exact stateInv_applySimdSatResult s _ _ _))
 
 private theorem elfCodeLoaded_of_memInv {img : ElfImage} {m m' : Memory}
     (hinv : MemInv m m') (hcode : ElfCodeLoaded img m) :
@@ -2034,6 +2100,30 @@ private theorem fetchMem_of_fetchState_some {s : State} {inst : Instr}
   · cases hfetch
   · exact hfetch
 
+private theorem execInstCore_noSyscalls_stateInv {inst : Instr}
+    (hmsr : isMsrTpidrEl0 inst = false) (s s' : State)
+    (hRel : (execInstCore inst s).Rel s') : StateInv s s' := by
+  unfold execInstCore at hRel
+  split at hRel
+  · dsimp only at hRel
+    split at hRel
+    · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; exact stateInv_refl s
+    · split at hRel
+      · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; exact stateInv_refl s
+      · dsimp only [ExecResult.Rel] at hRel; rcases hRel with ⟨_, rfl⟩; exact stateInv_refl s
+  · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; exact execInst_noSyscalls_stateInv hmsr s
+
+private theorem execInst_noSyscalls_stateInv_rel {inst : Instr}
+    (hmsr : isMsrTpidrEl0 inst = false) (s s' : State)
+    (hRel : (execInst inst s).Rel s') : StateInv s s' := by
+  unfold execInst at hRel
+  split at hRel
+  · split at hRel
+    · dsimp only at hRel
+      exact execInstCore_noSyscalls_stateInv hmsr { s with sve := { s.sve with pendingMovprfx := none } } s' hRel
+    · dsimp only [ExecResult.Rel] at hRel; rw [hRel]; exact stateInv_refl s
+  · exact execInstCore_noSyscalls_stateInv hmsr s s' hRel
+
 private theorem step_stateInv_of_noSvc {img : ElfImage} {s s' : State}
     (halign : ∀ reg ∈ img.segments, reg.perm = Perm.rx →
       reg.start.toNat % 4 = 0 ∧ reg.bytes.length % 4 = 0)
@@ -2044,11 +2134,15 @@ private theorem step_stateInv_of_noSvc {img : ElfImage} {s s' : State}
     (hstep : Step Program.pureMem s s') :
     StateInv s s' := by
   cases hstep with
-  | exec _ hfetch _ =>
+  | exec _ hfetch _ hrel =>
     obtain ⟨_, hnm⟩ := fetchMem_noSvc_noMsr halign hnoSvc hnoMsr hcode hexec
       (fetchMem_of_fetchState_some hfetch)
-    exact execInst_noSyscalls_stateInv hnm s
-  | exec_svc _ hfetch _ =>
+    exact execInst_noSyscalls_stateInv_rel hnm s s' hrel
+  | exec_svc _ hfetch _ _ =>
+    obtain ⟨hns, _⟩ := fetchMem_noSvc_noMsr halign hnoSvc hnoMsr hcode hexec
+      (fetchMem_of_fetchState_some hfetch)
+    cases hns
+  | exec_svc_movprfx _ hfetch _ =>
     obtain ⟨hns, _⟩ := fetchMem_noSvc_noMsr halign hnoSvc hnoMsr hcode hexec
       (fetchMem_of_fetchState_some hfetch)
     cases hns
@@ -2157,10 +2251,13 @@ private theorem step_eq_halted_of_fetch_none {s s1 : State}
     (hfetch : Program.pureMem.fetchMem s.mem s.pc = none) :
     s1 = { s with status := .Halted } := by
   cases h1 with
-  | exec _ hf1 _ =>
+  | exec _ hf1 _ _ =>
     have hf1' := fetchMem_of_fetchState_some hf1
     rw [hfetch] at hf1'; cases hf1'
-  | exec_svc _ hf1 _ =>
+  | exec_svc _ hf1 _ _ =>
+    have hf1' := fetchMem_of_fetchState_some hf1
+    rw [hfetch] at hf1'; cases hf1'
+  | exec_svc_movprfx _ hf1 _ =>
     have hf1' := fetchMem_of_fetchState_some hf1
     rw [hfetch] at hf1'; cases hf1'
   | halt_unmapped _ _ => rfl
@@ -2330,8 +2427,20 @@ private theorem setRlimits_orFpsr (s : State) (n : ResourceLimits) (f : BitVec 3
     ((stateSetRlimits s n)).orFpsr f = (stateSetRlimits (s.orFpsr f) n) := rfl
 private theorem setRlimits_setFpcr (s : State) (n : ResourceLimits) (f : BitVec 32) :
     ((stateSetRlimits s n)).setFpcr f = (stateSetRlimits (s.setFpcr f) n) := rfl
-private theorem setRlimits_setMem (s : State) (n : ResourceLimits) (m : Memory) :
-    ((stateSetRlimits s n)).setMem m = (stateSetRlimits (s.setMem m) n) := rfl
+private theorem setRlimits_storeMem (s : State) (n : ResourceLimits) (m : Memory) :
+    ((stateSetRlimits s n)).storeMem m = (stateSetRlimits (s.storeMem m) n) := rfl
+private theorem setRlimits_exclMon (s : State) (n : ResourceLimits) :
+    ((stateSetRlimits s n)).exclMon = s.exclMon := rfl
+private theorem setRlimits_setExclMon (s : State) (n : ResourceLimits) (mon : Option ExclMonitor) :
+    ((stateSetRlimits s n)).setExclMon mon = (stateSetRlimits (s.setExclMon mon) n) := rfl
+private theorem setRlimits_clearExclMon (s : State) (n : ResourceLimits) :
+    ((stateSetRlimits s n)).clearExclMon = (stateSetRlimits s.clearExclMon n) := rfl
+private theorem setRlimits_cpu (s : State) (n : ResourceLimits) :
+    ((stateSetRlimits s n)).cpu = s.cpu := rfl
+private theorem setRlimits_zvaGranule (s : State) (n : ResourceLimits) :
+    ((stateSetRlimits s n)).zvaGranule = s.zvaGranule := rfl
+private theorem setRlimits_cacheLine (s : State) (n : ResourceLimits) :
+    ((stateSetRlimits s n)).cacheLine = s.cacheLine := rfl
 private theorem setRlimits_setStatus (s : State) (n : ResourceLimits) (st : ExecStatus) :
     ((stateSetRlimits s n)).setStatus st = (stateSetRlimits (s.setStatus st) n) := rfl
 private theorem setRlimits_setBrk (s : State) (n : ResourceLimits) (b : BitVec 64) :
@@ -2394,12 +2503,13 @@ private theorem ite_setRlimits {c : Prop} [Decidable c] (a b : State) (n : Resou
   split <;> rfl
 private theorem setRlimits_mk (regs : RegFile) (vregs : VRegFile) (sp pc : BitVec 64)
     (pstate : PState) (mem : Memory) (tpidrEl0 : BitVec 64) (fpsr fpcr : BitVec 32)
-    (tbi0 dit : Bool) (exclFails : List Bool) (sve : SveState) (icache : BitVec 64 → ICacheState)
+    (tbi0 dit : Bool) (exclFails : List Bool) (exclMon : Option ExclMonitor)
+    (cpu : CpuProfile) (sve : SveState) (icache : BitVec 64 → ICacheState)
     (status : ExecStatus) (s : State) (n : ResourceLimits) :
-    (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status
-      ((stateSetRlimits s n)).os) =
-    (stateSetRlimits (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache
-      status s.os) n) := rfl
+    (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails exclMon
+      cpu sve icache status ((stateSetRlimits s n)).os) =
+    (stateSetRlimits (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails
+      exclMon cpu sve icache status s.os) n) := rfl
 
 private theorem setRlimits_simdCanReadElems (s : State) (n : ResourceLimits) (elemBytes : Nat) :
     ∀ (k : Nat) (rawEa : BitVec 64),
@@ -2800,18 +2910,25 @@ private theorem rlimitsInv_execFp? (op : SveInstr) (s : State) (n : ResourceLimi
 private theorem rlimitsInv_execSveInst (op : SveInstr) (s : State) (n : ResourceLimits) :
     execSveInst op (stateSetRlimits s n) = stateSetRlimits (execSveInst op s) n := by
   unfold execSveInst
-  rw [rlimitsInv_execMemOrCtrl?]
-  cases Sve.execMemOrCtrl? op s with
-  | some s' => rfl
-  | none =>
-    dsimp only
-    rw [rlimitsInv_execArith?]
-    cases Sve.execArith? op s with
-    | some s' => rfl
-    | none =>
-      dsimp only
-      rw [rlimitsInv_execFp?]
-      cases Sve.execFp? op s <;> rfl
+  simp only [setRlimits_cpu, ite_setRlimits, setRlimits_setStatus]
+  by_cases h1 : (!s.cpu.sve) = true
+  · simp only [h1, ↓reduceIte]
+  · simp only [h1]
+    by_cases h2 : (op.isSve2 && !s.cpu.sve2) = true
+    · simp only [h2, ↓reduceIte]
+    · simp only [h2]
+      rw [rlimitsInv_execMemOrCtrl?]
+      cases Sve.execMemOrCtrl? op s with
+      | some s' => rfl
+      | none =>
+        dsimp only
+        rw [rlimitsInv_execArith?]
+        cases Sve.execArith? op s with
+        | some s' => rfl
+        | none =>
+          dsimp only
+          rw [rlimitsInv_execFp?]
+          cases Sve.execFp? op s <;> rfl
 
 private theorem simdLoadRegsUntag_setRlimits (untag : BitVec 64 → BitVec 64)
     (sz : SimdMemSize) (m : Memory) :
@@ -2923,77 +3040,80 @@ private theorem rlimitsInv_execCondCompare (w : Width) (isSub isImm : Bool)
   · cases (evalAddSub w _ (s.readReg w rn) _ none).2 <;> rfl
   · rfl
 
+private theorem setRlimits_wb (s : State) (n : ResourceLimits) (wb : Option (Reg × BitVec 64)) :
+    (match wb with | some (b, nb) => (stateSetRlimits s n).writeReg64 b nb | none => stateSetRlimits s n) =
+    stateSetRlimits (match wb with | some (b, nb) => s.writeReg64 b nb | none => s) n := by
+  cases wb with
+  | none => rfl
+  | some p => rcases p with ⟨b, nb⟩; exact setRlimits_writeReg64 s n b nb
+
+private theorem setRlimits_ldr_finish {s1 s1' : State} {n : ResourceLimits}
+    (w : Width) (rt : Reg) (v : BitVec 64) (h : s1' = stateSetRlimits s1 n) :
+    (s1'.writeReg w rt v).advancePC = stateSetRlimits ((s1.writeReg w rt v).advancePC) n := by
+  subst h; rw [setRlimits_writeReg, setRlimits_advancePC]
+
+private theorem setRlimits_ldp_finish {s1 s1' : State} {n : ResourceLimits}
+    (w : Width) (rt1 rt2 : Reg) (v1 v2 : BitVec 64) (h : s1' = stateSetRlimits s1 n) :
+    ((s1'.writeReg w rt1 v1).writeReg w rt2 v2).advancePC =
+    stateSetRlimits (((s1.writeReg w rt1 v1).writeReg w rt2 v2).advancePC) n := by
+  subst h; rw [setRlimits_writeReg, setRlimits_writeReg, setRlimits_advancePC]
+
+private theorem setRlimits_store_wb_finish (s : State) (n : ResourceLimits) (m' : Memory)
+    (wb : Option (Reg × BitVec 64)) :
+    (match wb with | some (b, nb) => ((stateSetRlimits s n).storeMem m').writeReg64 b nb | none => (stateSetRlimits s n).storeMem m').advancePC =
+    stateSetRlimits ((match wb with | some (b, nb) => (s.storeMem m').writeReg64 b nb | none => s.storeMem m').advancePC) n := by
+  cases wb with
+  | none => dsimp only; rw [setRlimits_storeMem, setRlimits_advancePC]
+  | some p => rcases p with ⟨b, nb⟩; dsimp only; rw [setRlimits_storeMem, setRlimits_writeReg64, setRlimits_advancePC]
+
+private theorem setRlimits_ldrSimd_finish {s1 s1' : State} {n : ResourceLimits}
+    (vt : VReg) (v : BitVec 128) (h : s1' = stateSetRlimits s1 n) :
+    (s1'.writeVReg128 vt v).advancePC = stateSetRlimits ((s1.writeVReg128 vt v).advancePC) n := by
+  subst h; rw [setRlimits_writeVReg128, setRlimits_advancePC]
+
+private theorem setRlimits_ldpSimd_finish {s1 s1' : State} {n : ResourceLimits}
+    (vt1 vt2 : VReg) (v1 v2 : BitVec 128) (h : s1' = stateSetRlimits s1 n) :
+    ((s1'.writeVReg128 vt1 v1).writeVReg128 vt2 v2).advancePC =
+    stateSetRlimits (((s1.writeVReg128 vt1 v1).writeVReg128 vt2 v2).advancePC) n := by
+  subst h; rw [setRlimits_writeVReg128, setRlimits_writeVReg128, setRlimits_advancePC]
+
 private theorem rlimitsInv_execLdr (w : Width) (sz : MemWidth) (signed : Bool)
     (rt : Reg) (addr : AddrMode) : RlimitsInv (execLdr w sz signed rt addr) := by
   intro s n
-  dsimp only [execLdr]
-  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_setStatus, setRlimits_writeReg,
-      setRlimits_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_setStatus, setRlimits_writeReg,
-      setRlimits_writeReg64, setRlimits_advancePC]
+  dsimp (config := { zeta := false }) only [execLdr]
+  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem]
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  exact setRlimits_ldr_finish w rt _ (setRlimits_wb s n _)
 
 private theorem rlimitsInv_execStr (sz : MemWidth) (rt : Reg) (addr : AddrMode) :
     RlimitsInv (execStr sz rt addr) := by
   intro s n
-  dsimp only [execStr]
-  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_readReg64, setRlimits_setStatus,
-      setRlimits_setMem, setRlimits_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_readReg64, setRlimits_setStatus,
-      setRlimits_setMem, setRlimits_writeReg64, setRlimits_advancePC]
+  dsimp (config := { zeta := false }) only [execStr]
+  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem,
+    setRlimits_readReg64]
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  exact setRlimits_store_wb_finish s n _ _
 
 private theorem rlimitsInv_execLdp (w : Width) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode) :
     RlimitsInv (execLdp w signed rt1 rt2 addr) := by
   intro s n
-  dsimp only [execLdp]
-  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_setStatus, setRlimits_writeReg,
-      setRlimits_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_setStatus, setRlimits_writeReg,
-      setRlimits_writeReg64, setRlimits_advancePC]
+  dsimp (config := { zeta := false }) only [execLdp]
+  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem]
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  exact setRlimits_ldp_finish _ rt1 rt2 _ _ (setRlimits_wb s n _)
 
 private theorem rlimitsInv_execStp (w : Width) (rt1 rt2 : Reg) (addr : AddrMode) :
     RlimitsInv (execStp w rt1 rt2 addr) := by
   intro s n
-  dsimp only [execStp]
-  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_readReg64, setRlimits_setStatus,
-      setRlimits_setMem, setRlimits_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-      setRlimits_mem, setRlimits_readReg64, setRlimits_setStatus,
-      setRlimits_setMem, setRlimits_writeReg64, setRlimits_advancePC]
+  dsimp (config := { zeta := false }) only [execStp]
+  rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem,
+    setRlimits_readReg64, setRlimits_readReg64]
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  exact setRlimits_store_wb_finish s n _ _
 
 private theorem rlimitsInv_ldarStlr (sz : MemWidth) (isLoad : Bool) (rn rt : Reg) :
     RlimitsInv (execInstPure (.ldarStlr sz isLoad rn rt)) := by
@@ -3001,7 +3121,7 @@ private theorem rlimitsInv_ldarStlr (sz : MemWidth) (isLoad : Bool) (rn rt : Reg
   rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_writeReg,
-    setRlimits_setMem, setRlimits_advancePC]
+    setRlimits_storeMem, setRlimits_advancePC]
 
 private theorem rlimitsInv_ldxr (sz : MemWidth) (acq : Bool) (rn rt : Reg) :
     RlimitsInv (execInstPure (.ldxr sz acq rn rt)) := by
@@ -3009,16 +3129,18 @@ private theorem rlimitsInv_ldxr (sz : MemWidth) (acq : Bool) (rn rt : Reg) :
   rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_writeReg,
-    setRlimits_advancePC]
+    setRlimits_setExclMon, setRlimits_advancePC]
 
 private theorem rlimitsInv_stxr (sz : MemWidth) (rel : Bool) (rs rn rt : Reg) :
     RlimitsInv (execInstPure (.stxr sz rel rs rn rt)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setRlimits, setRlimits_exclWillFail, setRlimits_stepExclOracle,
-    setRlimits_setStatus, setRlimits_writeReg, setRlimits_setMem,
-    setRlimits_advancePC]
+  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn,
+    setRlimits_mem, setRlimits_exclMon]
+  cases s.exclMon <;> (
+    simp only [ite_eq_cond]
+    simp only [cond_setRlimits, setRlimits_exclWillFail, setRlimits_stepExclOracle,
+      setRlimits_clearExclMon, setRlimits_setStatus, setRlimits_writeReg, setRlimits_storeMem,
+      setRlimits_advancePC])
 
 private theorem rlimitsInv_ldxp (sz : MemWidth) (acq : Bool) (rn rt rt2 : Reg) :
     RlimitsInv (execInstPure (.ldxp sz acq rn rt rt2)) := by
@@ -3026,48 +3148,50 @@ private theorem rlimitsInv_ldxp (sz : MemWidth) (acq : Bool) (rn rt rt2 : Reg) :
   rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_writeReg,
-    setRlimits_advancePC]
+    setRlimits_setExclMon, setRlimits_advancePC]
 
 private theorem rlimitsInv_stxp (sz : MemWidth) (rel : Bool) (rs rn rt rt2 : Reg) :
     RlimitsInv (execInstPure (.stxp sz rel rs rn rt rt2)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setRlimits, setRlimits_exclWillFail, setRlimits_stepExclOracle,
-    setRlimits_setStatus, setRlimits_writeReg, setRlimits_setMem,
-    setRlimits_advancePC]
+  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn,
+    setRlimits_mem, setRlimits_exclMon]
+  cases s.exclMon <;> (
+    simp only [ite_eq_cond]
+    simp only [cond_setRlimits, setRlimits_exclWillFail, setRlimits_stepExclOracle,
+      setRlimits_clearExclMon, setRlimits_setStatus, setRlimits_writeReg, setRlimits_storeMem,
+      setRlimits_advancePC])
 
 private theorem rlimitsInv_cas (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg) :
     RlimitsInv (execInstPure (.cas sz acq rel rs rn rt)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
+  rw [setRlimits_cpu, setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, cond_writeReg, cond_advancePC,
-    setRlimits_setStatus, setRlimits_setMem, setRlimits_writeReg,
+    setRlimits_setStatus, setRlimits_storeMem, setRlimits_clearExclMon, setRlimits_writeReg,
     setRlimits_advancePC]
 
 private theorem rlimitsInv_casp (sz : MemWidth) (acq rel : Bool) (rs rs2 rn rt rt2 : Reg) :
     RlimitsInv (execInstPure (.casp sz acq rel rs rs2 rn rt rt2)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_readReg_fn,
+  rw [setRlimits_cpu, setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_readReg_fn,
     setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, cond_writeReg, cond_advancePC,
-    setRlimits_setStatus, setRlimits_setMem, setRlimits_writeReg,
+    setRlimits_setStatus, setRlimits_storeMem, setRlimits_clearExclMon, setRlimits_writeReg,
     setRlimits_advancePC]
 
 private theorem rlimitsInv_atomicRmw (op : AtomicOp) (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg) :
     RlimitsInv (execInstPure (.atomicRmw op sz acq rel rs rn rt)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
+  rw [setRlimits_cpu, setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
-  simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_setMem,
+  simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_storeMem,
     setRlimits_writeReg, setRlimits_advancePC]
 
 private theorem rlimitsInv_ldapr (sz : MemWidth) (rn rt : Reg) :
     RlimitsInv (execInstPure (.ldapr sz rn rt)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
+  rw [setRlimits_cpu, setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
   simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_writeReg,
     setRlimits_advancePC]
@@ -3075,9 +3199,9 @@ private theorem rlimitsInv_ldapr (sz : MemWidth) (rn rt : Reg) :
 private theorem rlimitsInv_ldapurStlur (sz : MemWidth) (opc : BitVec 2) (rn rt : Reg) (offset : BitVec 64) :
     RlimitsInv (execInstPure (.ldapurStlur sz opc rn rt offset)) := by
   intro s n; dsimp only [execInstPure]
-  rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
+  rw [setRlimits_cpu, setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn, setRlimits_untagDataAddr_fn, setRlimits_mem]
   simp only [ite_eq_cond]
-  simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_setMem,
+  simp only [cond_setRlimits, setRlimits_setStatus, setRlimits_storeMem,
     setRlimits_writeReg, setRlimits_advancePC]
 
 private theorem rlimitsInv_simdLdSt1Single (isLoad q postIdx : Bool) (rm : VReg)
@@ -3091,15 +3215,23 @@ private theorem rlimitsInv_simdLdSt1Single (isLoad q postIdx : Bool) (rm : VReg)
     setRlimits_regs, setRlimits_vregs, setRlimits_sp, setRlimits_pc,
     setRlimits_pstate, setRlimits_tpidrEl0, setRlimits_fpsr,
     setRlimits_fpcr, setRlimits_tbi0,
-    setRlimits_dit, setRlimits_exclFails, setRlimits_sve, setRlimits_icache,
+    setRlimits_dit, setRlimits_exclFails, setRlimits_exclMon,
+    setRlimits_cpu, setRlimits_sve, setRlimits_icache,
     setRlimits_setStatus, setRlimits_writeVReg128, setRlimits_writeReg64,
-    setRlimits_setMem, setRlimits_advancePC, setRlimits_mk]
+    setRlimits_storeMem, setRlimits_advancePC, setRlimits_mk]
 
 private theorem rlimitsInv_postIdx_finish (n : ResourceLimits) (postIdx : Bool)
     (rn : Reg) (eaInc : BitVec 64) {s1 s1' : State} (h1 : s1' = (stateSetRlimits s1 n)) :
     (if postIdx then (s1'.writeReg64 rn eaInc).advancePC else s1'.advancePC) =
     (stateSetRlimits (if postIdx then (s1.writeReg64 rn eaInc).advancePC else s1.advancePC) n) := by
   subst h1; cases postIdx <;> rfl
+
+private theorem eq_of_ite_writeVReg_rlimits {c : Prop} [inst : Decidable c]
+    {s1 s2 : State} {r : VReg} {v : BitVec 128} {n : ResourceLimits}
+    (h : s1 = stateSetRlimits s2 n) :
+    (if c then s1.writeVReg128 r v else s1) =
+    stateSetRlimits (if c then s2.writeVReg128 r v else s2) n := by
+  subst h; cases inst <;> rfl
 
 private theorem rlimitsInv_simdLdStSingle (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg)
     (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) :
@@ -3109,16 +3241,15 @@ private theorem rlimitsInv_simdLdStSingle (isLoad q postIdx : Bool) (selem : Nat
   rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn,
     setRlimits_readVReg128_fn, setRlimits_untagDataAddr_fn, setRlimits_mem,
     setRlimits_simdCanReadElems_fn, setRlimits_simdCanWriteElems_fn]
-  apply eq_of_ite_rlimits; · rfl
-  apply eq_of_ite_rlimits; · rfl
-  dsimp only
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
   apply eq_of_ite_rlimits
-  · apply eq_of_ite_rlimits; · rfl
+  · apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
     refine rlimitsInv_postIdx_finish n postIdx rn _ ?_
-    by_cases h3 : selem >= 3 <;> by_cases h4 : selem >= 4 <;>
-      simp only [h3, h4, ↓reduceIte, setRlimits_writeVReg128]
-  · apply eq_of_ite_rlimits; · rfl
-    exact rlimitsInv_postIdx_finish n postIdx rn _ (setRlimits_setMem _ _ _)
+    refine eq_of_ite_writeVReg_rlimits (eq_of_ite_writeVReg_rlimits ?_)
+    rw [setRlimits_writeVReg128, setRlimits_writeVReg128]
+  · apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact rlimitsInv_postIdx_finish n postIdx rn _ (setRlimits_storeMem _ _ _)
 
 private theorem rlimitsInv_simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat)
     (rn : Reg) (postIdx : Bool) (rm vt : VReg) :
@@ -3128,16 +3259,15 @@ private theorem rlimitsInv_simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (se
   rw [setRlimits_checkRegSPAligned_fn, setRlimits_readReg64_fn,
     setRlimits_readVReg128_fn, setRlimits_untagDataAddr_fn, setRlimits_mem,
     setRlimits_simdCanReadElems_fn, setRlimits_simdCanWriteElems_fn]
-  apply eq_of_ite_rlimits; · rfl
-  apply eq_of_ite_rlimits; · rfl
-  dsimp only
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+  apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
   apply eq_of_ite_rlimits
-  · apply eq_of_ite_rlimits; · rfl
+  · apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
     refine rlimitsInv_postIdx_finish n postIdx rn _ ?_
-    by_cases h3 : selem >= 3 <;> by_cases h4 : selem >= 4 <;>
-      simp only [h3, h4, ↓reduceIte, setRlimits_writeVReg128]
-  · apply eq_of_ite_rlimits; · rfl
-    exact rlimitsInv_postIdx_finish n postIdx rn _ (setRlimits_setMem _ _ _)
+    refine eq_of_ite_writeVReg_rlimits (eq_of_ite_writeVReg_rlimits ?_)
+    rw [setRlimits_writeVReg128, setRlimits_writeVReg128]
+  · apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact rlimitsInv_postIdx_finish n postIdx rn _ (setRlimits_storeMem _ _ _)
 
 private theorem rlimitsInv_simdLd1r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
     (rm vt : VReg) : RlimitsInv (execInstPure (.simdLd1r q size rn postIdx rm vt)) := by
@@ -3206,7 +3336,7 @@ private theorem rlimitsInv_simdThreeSame (q u : Bool) (size : BitVec 2) (rm : VR
   apply eq_of_ite_rlimits
   · rcases u with _ | _ <;> rcases size with ⟨⟨_ | _ | _ | _ | _, hlt⟩⟩ <;>
       first | rfl | exact applySimdSatResult_setRlimits s n rd _ _ | omega
-  · repeat (first | apply eq_of_ite_rlimits | rw [applySimdSatResult_setRlimits] | rfl)
+  · repeat (first | apply eq_of_ite_rlimits | rw [applySimdSatResult_setRlimits] | rw [setRlimits_setStatus] | rfl)
 
 private theorem rlimitsInv_execInst_noSyscalls (inst : Instr) :
     RlimitsInv (execInstPure inst) := by
@@ -3241,67 +3371,31 @@ private theorem rlimitsInv_execInst_noSyscalls (inst : Instr) :
   | stnp sz rn rt rt2 offset =>
     exact rlimitsInv_execStp (match sz with | .X64 => .W64 | _ => .W32) rt rt2 (.Offset rn offset) s n
   | ldpSimd sz vt1 vt2 addr =>
-    dsimp only [execInstPure]
-    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_setStatus, setRlimits_writeVReg128,
-        setRlimits_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_setStatus, setRlimits_writeVReg128,
-        setRlimits_writeReg64, setRlimits_advancePC]
+    dsimp (config := { zeta := false }) only [execInstPure]
+    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem]
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact setRlimits_ldpSimd_finish vt1 vt2 _ _ (setRlimits_wb s n _)
   | stpSimd sz vt1 vt2 addr =>
-    dsimp only [execInstPure]
-    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_readVReg128,
-        setRlimits_setStatus, setRlimits_setMem, setRlimits_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_readVReg128,
-        setRlimits_setStatus, setRlimits_setMem, setRlimits_writeReg64,
-        setRlimits_advancePC]
+    dsimp (config := { zeta := false }) only [execInstPure]
+    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem,
+      setRlimits_readVReg128, setRlimits_readVReg128]
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact setRlimits_store_wb_finish s n _ _
   | ldrSimd sz vt addr =>
-    dsimp only [execInstPure]
-    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_setStatus, setRlimits_writeVReg128,
-        setRlimits_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_setStatus, setRlimits_writeVReg128,
-        setRlimits_writeReg64, setRlimits_advancePC]
+    dsimp (config := { zeta := false }) only [execInstPure]
+    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem]
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact setRlimits_ldrSimd_finish vt _ (setRlimits_wb s n _)
   | strSimd sz vt addr =>
-    dsimp only [execInstPure]
-    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_readVReg128,
-        setRlimits_setStatus, setRlimits_setMem, setRlimits_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setRlimits, setRlimits_checkAddrSPAligned,
-        setRlimits_mem, setRlimits_readVReg128,
-        setRlimits_setStatus, setRlimits_setMem, setRlimits_writeReg64,
-        setRlimits_advancePC]
+    dsimp (config := { zeta := false }) only [execInstPure]
+    rw [setRlimits_evalAddrMode, setRlimits_untagDataAddr_fn, setRlimits_checkAddrSPAligned, setRlimits_mem,
+      setRlimits_readVReg128]
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    apply eq_of_ite_rlimits; · exact setRlimits_setStatus _ _ _
+    exact setRlimits_store_wb_finish s n _ _
   | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
     exact rlimitsInv_simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt s n
   | simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
@@ -3314,45 +3408,94 @@ private theorem rlimitsInv_execInst_noSyscalls (inst : Instr) :
   | simdLd4r q size rn postIdx rm vt => exact rlimitsInv_simdLd4r q size rn postIdx rm vt s n
   | simdThreeSame q u size rm opcode rn rd =>
     exact rlimitsInv_simdThreeSame q u size rm opcode rn rd s n
+  | simdElem op =>
+    dsimp only [execInstPure]
+    rw [setRlimits_cpu, setRlimits_fpcr, setRlimits_readVReg128_fn]
+    split
+    · rfl
+    · simp only [ite_setRlimits, setRlimits_setStatus, applySimdSatResult_setRlimits]
   | sve op => exact rlimitsInv_execSveInst op s n
   | _ =>
-    dsimp only [execInstPure]
-    try dsimp only [execLdrLit, execMoveWide, execBitfield,
-      execCondSelect, execDataProc1, execDataProc2, execDataProc3]
-    try rw [setRlimits_readVReg128_fn]
-    try rw [setRlimits_readVReg64_fn]
-    try rw [setRlimits_readVReg32_fn]
-    try rw [setRlimits_readVReg16_fn]
-    try rw [setRlimits_readReg64_fn]
-    try rw [setRlimits_readReg32_fn]
-    try rw [setRlimits_readReg_fn]
-    try rw [setRlimits_checkRegSPAligned_fn]
-    try rw [setRlimits_untagDataAddr_fn]
-    try rw [setRlimits_simdCanReadElems_fn]
-    try rw [setRlimits_simdCanWriteElems_fn]
-    try rw [setRlimits_mem]
-    try simp only [ite_eq_cond]
-    simp only [
-      cond_setRlimits, ite_setRlimits,
-      setRlimits_pc, setRlimits_sp,
-      setRlimits_regs, setRlimits_vregs, setRlimits_pstate,
-      setRlimits_fpsr, setRlimits_fpcr, setRlimits_tbi0,
-      setRlimits_tpidrEl0, setRlimits_status,
-      setRlimits_dit, setRlimits_exclFails, setRlimits_sve, setRlimits_icache,
-      setRlimits_writeReg64, setRlimits_writeReg32, setRlimits_writeReg,
-      setRlimits_writeVReg128, setRlimits_writeVReg64, setRlimits_writeVReg32,
-      setRlimits_writeVReg16,
-      setRlimits_advancePC, setRlimits_setPC, setRlimits_setPState,
-      setRlimits_setFpsr, setRlimits_orFpsr, setRlimits_setFpcr,
-      setRlimits_setMem,
-      setRlimits_setStatus, setRlimits_setDit,
-      setRlimits_dsbIcache, setRlimits_isbIcache,
-      setRlimits_dcCvauLine, setRlimits_icIvauLine,
-      applySimdResult_setRlimits, applySimdSatResult_setRlimits,
-      simdLoadRegsUntag_setRlimits, setRlimits_mk]
-    try with_reducible rfl
+    dsimp (config := { zeta := false }) only [execInstPure]
+    first
+    | with_reducible rfl
+    | (try dsimp only [execLdrLit, execMoveWide, execBitfield,
+         execCondSelect, execDataProc1, execDataProc2, execDataProc3]
+       try rw [setRlimits_readVReg128_fn]
+       try rw [setRlimits_readVReg64_fn]
+       try rw [setRlimits_readVReg32_fn]
+       try rw [setRlimits_readVReg16_fn]
+       try rw [setRlimits_readReg64_fn]
+       try rw [setRlimits_readReg32_fn]
+       try rw [setRlimits_readReg_fn]
+       try rw [setRlimits_checkRegSPAligned_fn]
+       try rw [setRlimits_untagDataAddr_fn]
+       try rw [setRlimits_simdCanReadElems_fn]
+       try rw [setRlimits_simdCanWriteElems_fn]
+       try rw [setRlimits_mem]
+       try simp only [ite_eq_cond]
+       simp only [
+         cond_setRlimits, ite_setRlimits,
+         setRlimits_pc, setRlimits_sp,
+         setRlimits_regs, setRlimits_vregs, setRlimits_pstate,
+         setRlimits_fpsr, setRlimits_fpcr, setRlimits_tbi0,
+         setRlimits_tpidrEl0, setRlimits_status,
+         setRlimits_dit, setRlimits_exclFails, setRlimits_exclMon,
+         setRlimits_cpu, setRlimits_zvaGranule, setRlimits_cacheLine, setRlimits_sve, setRlimits_icache,
+         setRlimits_writeReg64, setRlimits_writeReg32, setRlimits_writeReg,
+         setRlimits_writeVReg128, setRlimits_writeVReg64, setRlimits_writeVReg32,
+         setRlimits_writeVReg16,
+         setRlimits_advancePC, setRlimits_setPC, setRlimits_setPState,
+         setRlimits_setFpsr, setRlimits_orFpsr, setRlimits_setFpcr,
+         setRlimits_storeMem, setRlimits_clearExclMon,
+         setRlimits_setStatus, setRlimits_setDit,
+         setRlimits_dsbIcache, setRlimits_isbIcache,
+         setRlimits_dcCvauLine, setRlimits_icIvauLine,
+         applySimdResult_setRlimits, applySimdSatResult_setRlimits,
+         simdLoadRegsUntag_setRlimits, setRlimits_mk]
+       try with_reducible rfl)
 
+private theorem rlimitsInv_execInstCore_rel (inst : Instr) (s s' : State) (rl : ResourceLimits)
+    (hRel : (execInstCore inst s).Rel s') :
+    (execInstCore inst (stateSetRlimits s rl)).Rel (stateSetRlimits s' rl) := by
+  unfold execInstCore at hRel ⊢
+  split at hRel
+  · dsimp only at hRel ⊢
+    simp only [setRlimits_cpu]
+    split at hRel
+    · rename_i hnoSve
+      simp only [hnoSve, ↓reduceIte, ExecResult.Rel] at hRel ⊢
+      rw [hRel]; rfl
+    · rename_i hnoSve
+      simp only [hnoSve, Bool.false_eq_true, ↓reduceIte] at hRel ⊢
+      split at hRel
+      · rename_i hmono
+        simp only [setRlimits_readPReg, hmono, ↓reduceIte, ExecResult.Rel] at hRel ⊢
+        rw [hRel]; rfl
+      · rename_i hmono
+        simp only [setRlimits_readPReg, hmono, Bool.false_eq_true, ↓reduceIte, ExecResult.Rel] at hRel ⊢
+        rcases hRel with ⟨ffr', rfl⟩
+        exact ⟨ffr', rfl⟩
+  · dsimp only [ExecResult.Rel] at hRel ⊢
+    rw [hRel, rlimitsInv_execInst_noSyscalls]
 
+private theorem rlimitsInv_execInst_rel (inst : Instr) (s s' : State) (rl : ResourceLimits)
+    (hRel : (execInst inst s).Rel s') :
+    (execInst inst (stateSetRlimits s rl)).Rel (stateSetRlimits s' rl) := by
+  unfold execInst at hRel ⊢
+  cases hmp : s.sve.pendingMovprfx with
+  | none =>
+    simp only [setRlimits_sve, hmp] at hRel ⊢
+    exact rlimitsInv_execInstCore_rel inst s s' rl hRel
+  | some mp =>
+    simp only [setRlimits_sve, hmp] at hRel ⊢
+    split at hRel
+    · rename_i hv
+      simp only [hv, ↓reduceIte]
+      exact rlimitsInv_execInstCore_rel inst { s with sve := { s.sve with pendingMovprfx := none } } s' rl hRel
+    · rename_i hv
+      simp only [hv, ExecResult.Rel] at hRel ⊢
+      rw [hRel]; rfl
 
 private theorem step_setRlimits_of_noSvc {img : ElfImage} {s s' : State} (rl : ResourceLimits)
     (halign : ∀ reg ∈ img.segments, reg.perm = Perm.rx →
@@ -3364,10 +3507,13 @@ private theorem step_setRlimits_of_noSvc {img : ElfImage} {s s' : State} (rl : R
     (hstep : Step Program.pureMem s s') :
     Step Program.pureMem (stateSetRlimits s rl) (stateSetRlimits s' rl) := by
   cases hstep with
-  | exec hrun hfetch hne =>
-    rw [← rlimitsInv_execInst_noSyscalls _ s rl]
-    exact Step.exec hrun hfetch hne
-  | exec_svc _ hfetch _ =>
+  | exec hrun hfetch hne hrel =>
+    exact Step.exec hrun hfetch hne (rlimitsInv_execInst_rel _ s s' rl hrel)
+  | exec_svc _ hfetch _ _ =>
+    obtain ⟨hns, _⟩ := fetchMem_noSvc_noMsr halign hnoSvc hnoMsr hcode hexec
+      (fetchMem_of_fetchState_some hfetch)
+    cases hns
+  | exec_svc_movprfx _ hfetch _ =>
     obtain ⟨hns, _⟩ := fetchMem_noSvc_noMsr halign hnoSvc hnoMsr hcode hexec
       (fetchMem_of_fetchState_some hfetch)
     cases hns

@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.Pure
 public import CaseStudies.Hashbrown.Proofs.Pure.Defs
 
 /-!
@@ -31,7 +30,7 @@ Pure (`Init` + `ProofLib.Pure` + `Pure.Defs` only) model and budget invariants f
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown.Pure
 
@@ -40,13 +39,13 @@ open Arm64 Arm64.Process
 /-! ## 1. Pure CLI Constants, Command Syntax, Line Splitting, & Association-Map Operations -/
 
 /-- `10 GiB` maximum `stdin` length (`10 * 2 ^ 30 = 10,737,418,240` bytes). -/
-def PureMaxStdin : Nat := 10 * 2 ^ 30
+@[expose] def PureMaxStdin : Nat := 10 * 2 ^ 30
 
 /-- Maximum byte length of a single `\n`-stripped line (`4096` bytes). -/
 def PureMaxLineLen : Nat := 4096
 
 /-- Maximum requested element capacity accepted by `with_capacity <n>` (`4096`). -/
-def PureMaxWithCapacity : Nat := 4096
+@[expose] def PureMaxWithCapacity : Nat := 4096
 
 /-- Pure parsed CLI command (mirroring `CaseStudies.Hashbrown.CliCmd`). -/
 inductive PureCliCmd where
@@ -61,20 +60,20 @@ inductive PureCliCmd where
   deriving DecidableEq, Repr
 
 /-- Strip an exact byte prefix `pfx` from `bs`, returning the remaining suffix when it matches. -/
-def stripBytePrefix : List (BitVec 8) → List (BitVec 8) → Option (List (BitVec 8))
+@[expose] def stripBytePrefix : List (BitVec 8) → List (BitVec 8) → Option (List (BitVec 8))
   | [], bs => some bs
   | p :: ps, b :: bs => if p == b then stripBytePrefix ps bs else none
   | _ :: _, [] => none
 
 /-- Split `bs` at the first occurrence of byte `sep`, returning `(before, after)`. -/
-def splitFirstByte (sep : BitVec 8) : List (BitVec 8) → Option (List (BitVec 8) × List (BitVec 8))
+@[expose] def splitFirstByte (sep : BitVec 8) : List (BitVec 8) → Option (List (BitVec 8) × List (BitVec 8))
   | [] => none
   | b :: bs =>
     if b == sep then some ([], bs)
     else (splitFirstByte sep bs).map fun (lhs, rhs) => (b :: lhs, rhs)
 
 /-- Parse one `\n`-stripped line into a `PureCliCmd` (mirroring `CaseStudies.Hashbrown.parseCommand`). -/
-def parseCliCommand (line : List (BitVec 8)) : Option PureCliCmd := do
+@[expose] def parseCliCommand (line : List (BitVec 8)) : Option PureCliCmd := do
   if let some rest := stripBytePrefix (bytesOfString "insert ") line then
     let (ks, vs) ← splitFirstByte 0x20#8 rest
     return .insert (← parseDecimalU64 ks) (← parseDecimalU64 vs)
@@ -94,7 +93,7 @@ def parseCliCommand (line : List (BitVec 8)) : Option PureCliCmd := do
   none
 
 /-- Split a byte list on every occurrence of `sep` (`splitOnByte sep [] = [[]]`). -/
-def splitOnByte (sep : BitVec 8) : List (BitVec 8) → List (List (BitVec 8))
+@[expose] def splitOnByte (sep : BitVec 8) : List (BitVec 8) → List (List (BitVec 8))
   | [] => [[]]
   | b :: bs =>
     if b == sep then
@@ -105,7 +104,7 @@ def splitOnByte (sep : BitVec 8) : List (BitVec 8) → List (List (BitVec 8))
       | l :: ls => (b :: l) :: ls
 
 /-- Split `stdin` on `\n` (`0x0a`), ignoring one optional trailing `\n`; returns `[]` on `[]`. -/
-def splitCliLines (bs : List (BitVec 8)) : List (List (BitVec 8)) :=
+@[expose] def splitCliLines (bs : List (BitVec 8)) : List (List (BitVec 8)) :=
   if bs.isEmpty then []
   else
     let core := if bs.getLast? == some 0x0a#8 then bs.dropLast else bs
@@ -115,25 +114,25 @@ def splitCliLines (bs : List (BitVec 8)) : List (List (BitVec 8)) :=
 abbrev AssocMap := List (BitVec 64 × BitVec 64)
 
 /-- Erase all entries with key `k` from `AssocMap` (identical body to `cliMapErase`). -/
-def assocErase (k : BitVec 64) : AssocMap → AssocMap
+@[expose] def assocErase (k : BitVec 64) : AssocMap → AssocMap
   | [] => []
   | (k', v') :: rest => if k' == k then assocErase k rest else (k', v') :: assocErase k rest
 
 /-- Insert or overwrite `(k, v)` in `AssocMap` (identical body to `cliMapInsert`). -/
-def assocInsert (k v : BitVec 64) (m : AssocMap) : AssocMap :=
+@[expose] def assocInsert (k v : BitVec 64) (m : AssocMap) : AssocMap :=
   (k, v) :: assocErase k m
 
 /-- Format the output of `get <k>` as `"<v>\n"` or `"none\n"`. -/
-def formatGetOut : Option (BitVec 64) → List (BitVec 8)
+@[expose] def formatGetOut : Option (BitVec 64) → List (BitVec 8)
   | some v => formatDecimalNat v.toNat ++ bytesOfString "\n"
   | none   => bytesOfString "none\n"
 
 /-- Format the output of a boolean query as `"true\n"` or `"false\n"`. -/
-def formatBoolOut (b : Bool) : List (BitVec 8) :=
+@[expose] def formatBoolOut (b : Bool) : List (BitVec 8) :=
   bytesOfString (if b then "true\n" else "false\n")
 
 /-- Pure single-line CLI transition over `(m, stdout, stderr)`. -/
-def evalCliStep (st : AssocMap × List (BitVec 8) × List (BitVec 8))
+@[expose] def evalCliStep (st : AssocMap × List (BitVec 8) × List (BitVec 8))
     (line : List (BitVec 8)) : AssocMap × List (BitVec 8) × List (BitVec 8) :=
   let (m, o, e) := st
   match parseCliCommand line with
@@ -148,12 +147,12 @@ def evalCliStep (st : AssocMap × List (BitVec 8) × List (BitVec 8))
   | some .clear            => ([], o, e)
 
 /-- Pure left fold over `lines` starting from `([], [], [])`. -/
-def evalCliLines (lines : List (List (BitVec 8))) : List (BitVec 8) × List (BitVec 8) :=
+@[expose] def evalCliLines (lines : List (List (BitVec 8))) : List (BitVec 8) × List (BitVec 8) :=
   let (_, o, e) := lines.foldl evalCliStep ([], [], [])
   (o, e)
 
 /-- Pure live-table physical cost (identical body to `CaseStudies.Hashbrown.liveTableCost`). -/
-def pureLiveTableCost (entries : List BucketEntry) : Nat :=
+@[expose] def pureLiveTableCost (entries : List BucketEntry) : Nat :=
   if entries.isEmpty then 0 else tableAllocCost (tableAllocBytes entries.length)
 
 /-! ## 2. `AssocMap` & `RefinesAssocMap` Algebra -/
@@ -393,10 +392,10 @@ theorem RefinesAssocMap_isEmpty_iff {entries : List BucketEntry} {m : AssocMap}
 def cliLineConsumed (lines : List (List (BitVec 8))) : Nat :=
   (lines.map (fun l => l.length + 1)).sum
 
-@[simp] theorem cliLineConsumed_nil : cliLineConsumed [] = 0 := rfl
+@[simp] theorem cliLineConsumed_nil : cliLineConsumed [] = 0 := by rfl
 
 @[simp] theorem cliLineConsumed_cons (l : List (BitVec 8)) (ls : List (List (BitVec 8))) :
-    cliLineConsumed (l :: ls) = (l.length + 1) + cliLineConsumed ls := rfl
+    cliLineConsumed (l :: ls) = (l.length + 1) + cliLineConsumed ls := by rfl
 
 theorem cliLineConsumed_append (l₁ l₂ : List (List (BitVec 8))) :
     cliLineConsumed (l₁ ++ l₂) = cliLineConsumed l₁ + cliLineConsumed l₂ := by

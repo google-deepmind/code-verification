@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.X86.Format32.Common
-public import CaseStudies.Ryu.Proofs.Shared.Format32.PrettyLemmas
 
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
 import CaseStudies.Ryu.Proofs.Math.Render32Length
@@ -158,7 +157,6 @@ private theorem fmt32_c1_b94 {d : Nat} {k : Int} (hBound : (ab 0).toNat + 24 ≤
     · rename_i hGe; rw [hCur1] at hGe; have hCurEq : cur + 1 = decimalLength d + k.toNat := by have := mt (bv64_slt_ofNat (by omega) (by omega)).mpr hGe; omega
       exact fmt32_c1_b95 hBound hLen1 hk0 hkk (by rw [← hCurEq, hPre1, show cur + 1 - decimalLength d = k.toNat by omega]) hRend
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c1_b65 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hv : v < 100) (hSplit : asc d = asc v ++ suf)
     (hk0 : 0 ≤ k) (hkk : (decimalLength d : Int) + k ≤ 13) (hSuf : (buf.drop (sign.toNat + decimalLength v)).take suf.length = suf) :
@@ -201,7 +199,6 @@ private theorem fmt32_c1_b65 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     · rename_i hK0; have hkEq0 : k = 0 := by have := mt (bv32_trunc_ofInt_ne_zero hk0 (by omega)).mpr hK0; omega
       prog_steps 1; exact fmt32_c1_b95 hBound hLen' hk0 hkk (by rw [hkEq0]; simpa using hTakeD) hRend
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c1_b63 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hv : v < 10000) (hSplit : asc d = asc v ++ suf)
     (hk0 : 0 ≤ k) (hkk : (decimalLength d : Int) + k ≤ 13) (hSuf : (buf.drop (sign.toNat + decimalLength v)).take suf.length = suf) :
@@ -213,7 +210,6 @@ private theorem fmt32_c1_b63 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     fun hvLt => fmt32_c1_b65 hOut hvLt hSplit hk0 hkk hSuf,
     fun hL' hS' hv' hSp' hSf' => fmt32_c1_b65 (hOut.withBuf hL' hS') hv' hSp' hk0 hkk hSf')
 
-set_option maxRecDepth 16384 in
 private theorem fmt32_c1_b62 {d : Nat} {k : Int} (hBound : (ab 0).toNat + 24 ≤ 2 ^ 64)
     (hd1 : 1 ≤ d) (hd2 : d < 10 ^ 9) (hkLo : -45 ≤ k) (hk0 : 0 ≤ k) (hkk : (decimalLength d : Int) + k ≤ 13) (hRend : render32 x = ryuLayout32 sign d k) :
     ∀ (fuel v : Nat) (buf suf : List (BitVec 8)), v < 10 ^ 9 → 10000 ≤ v → v < 10000 ^ (fuel + 1) →
@@ -299,7 +295,6 @@ private theorem fmt32_c2_b97 {u4 u5 u6 : BitVec 64} {d : Nat} {k : Int} {buf : L
     rw [List.take_append, List.take_of_length_le (by omega), hPL, hBuf1Take]; simp only [List.length_singleton]
     rw [show sign.toNat + decimalLength d + 1 - (sign.toNat + kkN + 1) = decimalLength d - kkN by omega, hBuf1Drop, hRend, layout_case2 sign d k hkNeg hkkPos hkkHi]; simp [List.append_assoc]; rfl
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c2_b74 {u4 u5 : BitVec 64} {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hv : v < 100) (hSplit : asc d = asc v ++ suf)
     (hkNeg : k < 0) (hkkPos : 0 < (decimalLength d : Int) + k) (hkkHi : (decimalLength d : Int) + k ≤ 13)
@@ -330,7 +325,6 @@ private theorem fmt32_c2_b74 {u4 u5 : BitVec 64} {d v : Nat} {k : Int} {buf suf 
     rw [hSplit, asc_2 hvGe10 hv, hDlEq, hDlV, show 2 + suf.length = (pr v ++ suf).length by simp [pr]; omega]
     exact writeSlice_drop_take_prepend (by simp [hLen, hRyu, pr]; omega) (by simpa [pr, hDlV, Nat.add_assoc] using hSuf)
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_c2_b72 {u4 u5 : BitVec 64} {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hv : v < 10000) (hSplit : asc d = asc v ++ suf)
     (hkNeg : k < 0) (hkkPos : 0 < (decimalLength d : Int) + k) (hkkHi : (decimalLength d : Int) + k ≤ 13)
@@ -344,7 +338,6 @@ private theorem fmt32_c2_b72 {u4 u5 : BitVec 64} {d v : Nat} {k : Int} {buf suf 
     fun hvLt => fmt32_c2_b74 hOut hvLt hSplit hkNeg hkkPos hkkHi hSuf,
     fun hL' hS' hv' hSp' hSf' => fmt32_c2_b74 (hOut.withBuf hL' hS') hv' hSp' hkNeg hkkPos hkkHi hSf')
 
-set_option maxRecDepth 16384 in
 private theorem fmt32_c2_b71 {d : Nat} {k : Int} (hBound : (ab 0).toNat + 24 ≤ 2 ^ 64)
     (hd1 : 1 ≤ d) (hd2 : d < 10 ^ 9) (hkLo : -45 ≤ k) (hkNeg : k < 0)
     (hkkPos : 0 < (decimalLength d : Int) + k) (hkkHi : (decimalLength d : Int) + k ≤ 13) (hRend : render32 x = ryuLayout32 sign d k) :

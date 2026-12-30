@@ -145,12 +145,10 @@ attribute [local irreducible]
 /-! ## §1. Env Helpers & Transparent Hook Abbreviations -/
 
 @[simp] private theorem env_cons_get_zero {S : Sig} {a : Ty S} {Γ : List (Ty S)}
-    (x : a.denote) (ρ : Env Γ) : (Env.cons x ρ).get .zero = x :=
-  (env_get_zero _).trans (envHd_cons _ _)
+    (x : a.denote) (ρ : Env Γ) : (Env.cons x ρ).get .zero = x := rfl
 
 @[simp] private theorem env_cons_get_succ {S : Sig} {a b : Ty S} {Γ : List (Ty S)}
-    (x : a.denote) (ρ : Env Γ) (v : Var Γ b) : (Env.cons x ρ).get (.succ v) = ρ.get v :=
-  (env_get_succ _ _).trans (congrArg (Env.get · v) (envTl_cons _ _))
+    (x : a.denote) (ρ : Env Γ) (v : Var Γ b) : (Env.cons x ρ).get (.succ v) = ρ.get v := rfl
 
 local macro "unroll_env" : tactic =>
   `(tactic| repeat first | rw [evalEnvMap_liftEnv1] | rw [evalEnvMap_liftEnvFst])
@@ -159,11 +157,11 @@ local macro "unroll_env_at" h:ident : tactic =>
   `(tactic| repeat first | rw [evalEnvMap_liftEnv1] at $h:ident | rw [evalEnvMap_liftEnvFst] at $h:ident)
 
 local macro "cpa_eval" : tactic =>
-  `(tactic| simp only [compilePureAuxExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+  `(tactic| dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6, mapVarAux, env_cons_get_zero, env_cons_get_succ])
 
 local macro "cpa_eval_at" h:ident : tactic =>
-  `(tactic| simp only [compilePureAuxExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+  `(tactic| dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     Expr.v4, Expr.v5, Expr.v6, mapVarAux, env_cons_get_zero, env_cons_get_succ] at $h:ident)
 
 private abbrev sIdxCapOf (q qep' : ℕ) : ℕ := (q + 1) * (qep' + 2) + (q + 1) + 1
@@ -670,7 +668,7 @@ theorem regSessMultiBucketE_mkFs_ok (hw64 : 64 ≤ w) {Ans : FsAns} {Wd : FsSD}
         have hInv0 := hp'.2.1; refine ⟨hInv0.1, hInv0.2.1, fun e => ?_, hInv0.2.2.2⟩
         dsimp only [mbHsSetSessionsAt, mbHsMk, mbHsCache, mbHsTableTbl, mbHsSessionsTbl, mbHsBook,
           mbHsLfWin, sessionsAppendOneBucketE]
-        cpa_eval; split_ifs
+        cpa_eval; by_cases he : e = t0 <;> simp only [he, ↓reduceIte]
         · change (List.foldr (fun y acc => y :: acc) [ik0] ((h0.2.2.1 t0).take L)).length ≤ sessCap + 1
           rw [foldr_cons_singleton, List.length_append, List.length_singleton, List.length_take]
           exact Nat.succ_le_succ ((Nat.min_le_right _ _).trans (hInv0.2.2.1 t0))
@@ -2783,10 +2781,10 @@ private theorem fsMultiBucketAuthFsSendC_okStep (ctx : TCtx)
         let ρeval := Env.cons ss (.cons csOpt (.cons sIdx' (.cons t7 (evalEnvMap envMap ρ))))
         have hiEq : (compilePureAuxExpr Bnd
             (.v2 : Expr FsOps (.base .ss :: .opt (.base .ss) :: .nat :: tup7T :: Γ) .nat)).eval ρeval =
-            sIdx' := by dsimp only [ρeval]; cpa_eval
+            sIdx' := rfl
         have hhEq : (compilePureAuxExpr Bnd
             (.fst .v3 : Expr FsOps (.base .ss :: .opt (.base .ss) :: .nat :: tup7T :: Γ) _)).eval ρeval =
-            t7.1 := by dsimp only [ρeval]; cpa_eval
+            t7.1 := rfl
         rw [hiEq, hhEq]
         refine ⟨mbHsInv_setBook hInv0 sIdx' _ ?_, u + 1, by omega, hpCS.1.2.2⟩
         rw [eval_pair_aux _, eval_pair_aux _]
@@ -2923,11 +2921,9 @@ private theorem fsMultiBucketAuthFsSendC_afterOk (ctx : TCtx)
           .cons ct (Env.cons (t := MT(.opt (.base .ct))) (some ct)
             (.cons (ok, h1) (.cons sIdx' (.cons t7 (evalEnvMap envMap ρ)))))
         have hiEq : (compilePureAuxExpr Bnd
-            (.v3 : Expr FsOps (.base .ct :: .opt (.base .ct) :: ΓR1) .nat)).eval ρeval = sIdx' := by
-          dsimp only [ρeval]; cpa_eval
+            (.v3 : Expr FsOps (.base .ct :: .opt (.base .ct) :: ΓR1) .nat)).eval ρeval = sIdx' := rfl
         have hhEq : (compilePureAuxExpr Bnd
-            (.snd .v2 : Expr FsOps (.base .ct :: .opt (.base .ct) :: ΓR1) _)).eval ρeval = h1 := by
-          dsimp only [ρeval]; cpa_eval
+            (.snd .v2 : Expr FsOps (.base .ct :: .opt (.base .ct) :: ΓR1) _)).eval ρeval = h1 := rfl
         rw [hiEq, hhEq]
         refine ⟨(fun _ hv => by
           cpa_eval_at hv; cases hv
@@ -3440,7 +3436,8 @@ private theorem redFSAuth_tr_vSendPre_step (ctx : TCtx) {k : ℕ} (hk : k < q) (
   have hInv0 := hReach.toInv; obtain ⟨u, hu, hri0⟩ := hInv0.2.2
   have hmEq : x0.2.1 = (lpubV (ℓ := ℓ) (Pt := Pt) pub, m) := congrArg (Prod.fst ∘ Prod.snd) hxEq
   rw [hmEq]
-  exact ⟨hInv0.2.1, hs1Inv.tL_le, by cases x0.1; exact hs1Inv.vpA; exact hs1Inv.vpB,
+  exact ⟨hInv0.2.1, hs1Inv.tL_le,
+    by by_cases hx : x0.1 = true <;> simp only [hx, ↓reduceIte]; exact hs1Inv.vpB; exact hs1Inv.vpA,
     hUnp.2.1, hUnp.2.2.1, by rw [lpubOfV_lpubV]; exact hUnp.1, hUnp.2.2.2.1, hUnp.2.2.2.2,
     u, hu, ctx.hRInv_of u (hu.trans (by omega)) rT hri0⟩
 
@@ -3613,11 +3610,9 @@ private theorem fsMultiBucketAuthRevealC_ssStep_ok (ctx : TCtx) {used : ℕ} (hu
             .cons ss (Env.cons (t := MT(.opt (.base .ss))) (some ss)
               (.cons sIdx' (.cons ssv (.cons t3 (evalEnvMap envMap ρ)))))
           have hiEq : (compilePureAuxExpr Bnd
-              (.v2 : Expr FsOps (.base .ss :: .opt (.base .ss) :: ΓSR) .nat)).eval ρeval = sIdx' := by
-            dsimp only [ρeval]; cpa_eval
+              (.v2 : Expr FsOps (.base .ss :: .opt (.base .ss) :: ΓSR) .nat)).eval ρeval = sIdx' := rfl
           have hhEq : (compilePureAuxExpr Bnd
-              (.fst .v4 : Expr FsOps (.base .ss :: .opt (.base .ss) :: ΓSR) _)).eval ρeval = t3.1 := by
-            dsimp only [ρeval]; cpa_eval
+              (.fst .v4 : Expr FsOps (.base .ss :: .opt (.base .ss) :: ΓSR) _)).eval ρeval = t3.1 := rfl
           rw [hiEq, hhEq]
           have hBk := mbHsGetBookAt_entry_ok hMb0 (.fst .v4) .v2 ρeval hhEq
           refine ⟨(fun ssReal h => by cpa_eval_at h; cases h; exact hvSLen),

@@ -55,7 +55,8 @@ theorem mmap_anon_rw_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      ptsToUninit base pgLen ∗ anonRange base pgLen)
+      ptsToUninit base pgLen ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE))
     3#32
     hsym_ret hven_ret (Nat.le_refl 64)
     (fun _ => Entails.refl _)
@@ -107,7 +108,8 @@ theorem mmap_anon_rw_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen)
+      ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE))
     3#32
     hsym_ret hven_ret (Nat.le_refl 64)
     (fun _ => Entails.refl _)
@@ -159,7 +161,8 @@ theorem mmap_anon_protNone_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      protNoneRange base pgLen ∗ anonRange base pgLen)
+      protNoneRange base pgLen ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE))
     0#32
     hsym_ret hven_ret (Nat.le_refl 64)
     (fun _ => Entails.refl _)
@@ -216,7 +219,8 @@ theorem mmap_anon_protNone_flex_atom_ok (onExit : ProcessOutcome → Prop) (pl :
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
       vaSlots extraSlots ∗
       protNoneRange base pgLen ∗
-      anonRange base pgLen)
+      anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE))
     0#32
     hsym_ret hven_ret (Nat.le_refl 64)
     (fun _ => Entails.refl _)
@@ -224,7 +228,7 @@ theorem mmap_anon_protNone_flex_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     (fun _ _ => inferInstance)
     (fun _ _ _ => inferInstance)
     (fun _ _ _ => Entails.refl _)
-    (fun pc0 rb rbE hpc ⟨_, hpos, _, hcond, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
+    (fun pc0 rb rbE hpc ⟨_, hpos, hlen_max, hcond, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
       refine Reaches.mono_pre (by sep_perm) (Reaches.vaSlots_le_or_oom
         (k := extraSlots + 2)
         (P := codeAt pc0 (Arm64.leBytes32 AtomSep.svc0InstrWord) ∗ regsOwn rb)
@@ -246,7 +250,9 @@ theorem mmap_anon_protNone_flex_atom_ok (onExit : ProcessOutcome → Prop) (pl :
         refine pure_sepConj_intro_left ⟨hmin, hlim'⟩ ?_
         refine Entails.trans (by sep_perm) (sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _)))
       · have hstep := Reaches.step_sys_mmap_anon_protNone_oom (onExit := onExit) (pc := pc0)
-          (rb := rb) hpc hx8 (by rw [hx1]; exact hpos) hx2 hx3 hx5
+          (rb := rb) hpc hx8 (by rw [hx1]; exact hpos)
+          (by rw [hx1]; exact Nat.le_trans hlen_max (by dsimp only [USER_VA_LIMIT, PAGE_SIZE]; decide))
+          hx2 hx3 hx5
         have hfr := Reaches.frame (vaSlots extraSlots) hstep
         refine Reaches.mono_pre ?_ (Reaches.mono_post (fun pc' => ?_) hfr)
         · rw [vaSlots_add extraSlots 2, show (2 : Nat) = 1 + 1 from rfl, vaSlots_add 1 1]

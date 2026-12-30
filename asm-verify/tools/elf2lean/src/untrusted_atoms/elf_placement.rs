@@ -40,17 +40,23 @@ use crate::untrusted_atoms::emit::{
     default_apache_header_lines, include_bytes_heartbeats, render_inline_bytes, render_int_lit,
     render_list_flatten_expr, render_module_preamble_for_arch, render_target_ref,
 };
+use crate::untrusted_atoms::extract_elf::{
+    GO_ITAB_SYM_PREFIX, GO_TYPE_SYM_PREFIX, decode_go_abi_itab_key, decode_go_abi_type_key,
+    find_go_type_section, infer_reloc_site_target, is_synthetic_go_sym, parse_go_funcdesc_map,
+    parse_gopclntab_entries,
+};
+use crate::untrusted_atoms::go_data::parse_go_moduledata;
+use crate::untrusted_atoms::x86_64_reloc;
+use crate::untrusted_atoms::{
+    AtomBundle, AtomIdIr, CodeAtomIr, DataAtomIr, DataKindIr, RelocSiteIr, TargetRefIr,
+    cxx_demangle,
+};
 
 /// Maximum number of `StaticAtomEntry` items emitted directly inside a single `#[...]` literal.
 /// Larger placement tables are split into `<= STATIC_ENTRIES_CHUNK_SIZE` `@[expose] def` helper
 /// lists combined into `Array` via `Array.mk (List.flatten [...])` so Lean's kernel stays within
 /// default memory limits while remaining `O(N)` under `whnf` and `elab_static_carve`.
 pub const STATIC_ENTRIES_CHUNK_SIZE: usize = 256;
-use crate::untrusted_atoms::x86_64_reloc;
-use crate::untrusted_atoms::{
-    AtomBundle, AtomIdIr, CodeAtomIr, DataAtomIr, DataKindIr, RelocSiteIr, TargetRefIr,
-    cxx_demangle,
-};
 
 fn is_weak_bind(bind: SymBind) -> bool {
     matches!(bind, SymBind::Weak | SymBind::GnuUnique)
@@ -230,6 +236,8 @@ struct ParsedStaticElf<'a> {
     sec_ranges: BTreeMap<String, (u64, u64)>,
     syms_by_name: BTreeMap<String, Vec<ElfSymEntry>>,
     global_sym_addr: BTreeMap<String, u64>,
+    go_funcdesc_addr: BTreeMap<String, u64>,
+    has_native_symtab: bool,
 }
 
 /// Match surviving atoms in `bundle` against `elf_bytes` (with optional `.o` symbol tables `units`
@@ -252,7 +260,100 @@ pub fn match_elf_placement_with_opts(
     required_exports: &[String],
     carve_unwind_tables: bool,
 ) -> Result<ElfPlacementWitness> {
-    let parsed = parse_static_elf(elf_bytes)?;
+    match_elf_placement_with_sym_elf(
+        bundle,
+        units,
+        elf_bytes,
+        None,
+        required_exports,
+        carve_unwind_tables,
+    )
+}
+
+/// Like [`match_elf_placement_with_opts`], with an optional companion unstripped ELF
+/// (`sym_elf_bytes`) supplying `.symtab` symbols for stripped target binaries (and automatic
+/// `.gopclntab` + `firstmoduledata` + relocation-consistent symbol resolution when the target ELF
+/// lacks `.symtab`).
+pub fn match_elf_placement_with_sym_elf(
+    bundle: &AtomBundle,
+    units: &[(String, &ObjObject)],
+    elf_bytes: &[u8],
+    sym_elf_bytes: Option<&[u8]>,
+    required_exports: &[String],
+    carve_unwind_tables: bool,
+) -> Result<ElfPlacementWitness> {
+    let mut parsed = parse_static_elf_with_sym_elf(elf_bytes, sym_elf_bytes)?;
+    // If the bundle exports or references synthetic Go descriptor symbols (`go:funcdesc:*`,
+    // `go:type:*`, `go:itab:*`), resolve them directly from `.go.func` and `.go.type` so both
+    // code and data atoms anchor and realize cleanly even on stripped Go ELFs.
+    let mut wanted_go_types: BTreeSet<&str> = BTreeSet::new();
+    for e in &bundle.exports {
+        if (e.name.starts_with(GO_TYPE_SYM_PREFIX) || e.name.starts_with(GO_ITAB_SYM_PREFIX))
+            && !parsed.global_sym_addr.contains_key(&e.name)
+        {
+            wanted_go_types.insert(e.name.as_str());
+        }
+    }
+    for r in bundle
+        .code
+        .iter()
+        .flat_map(|c| c.relocs.iter())
+        .chain(bundle.data.iter().flat_map(|d| d.relocs.iter()))
+    {
+        if let TargetRefIr::Sym { ref name, .. } = r.target
+            && (name.starts_with(GO_TYPE_SYM_PREFIX) || name.starts_with(GO_ITAB_SYM_PREFIX))
+            && !parsed.global_sym_addr.contains_key(name)
+        {
+            wanted_go_types.insert(name.as_str());
+        }
+    }
+    for (k, &v) in &parsed.go_funcdesc_addr {
+        parsed.global_sym_addr.entry(k.clone()).or_insert(v);
+        let entry = parsed.syms_by_name.entry(k.clone()).or_default();
+        if !entry.iter().any(|e| e.addr == v && !e.is_tls) {
+            entry.push(ElfSymEntry {
+                addr: v,
+                is_tls: false,
+                vis: elf::STV_DEFAULT.0,
+            });
+        }
+    }
+    if !wanted_go_types.is_empty()
+        && let Some(gt) = find_go_type_section(elf_bytes)
+    {
+        let (tv, _tfo, tsz) = gt;
+        let mut rel = 0usize;
+        while rel + 24 <= tsz {
+            let va = tv.wrapping_add(rel as u64);
+            if let Some(key) = decode_go_abi_type_key(elf_bytes, gt, va)
+                && wanted_go_types.contains(key.as_str())
+            {
+                parsed.global_sym_addr.entry(key.clone()).or_insert(va);
+                let entry = parsed.syms_by_name.entry(key).or_default();
+                if !entry.iter().any(|e| e.addr == va && !e.is_tls) {
+                    entry.push(ElfSymEntry {
+                        addr: va,
+                        is_tls: false,
+                        vis: elf::STV_DEFAULT.0,
+                    });
+                }
+            }
+            if let Some(key) = decode_go_abi_itab_key(elf_bytes, gt, va)
+                && wanted_go_types.contains(key.as_str())
+            {
+                parsed.global_sym_addr.entry(key.clone()).or_insert(va);
+                let entry = parsed.syms_by_name.entry(key).or_default();
+                if !entry.iter().any(|e| e.addr == va && !e.is_tls) {
+                    entry.push(ElfSymEntry {
+                        addr: va,
+                        is_tls: false,
+                        vis: elf::STV_DEFAULT.0,
+                    });
+                }
+            }
+            rel += 8;
+        }
+    }
     if (!bundle.code.is_empty() || !bundle.data.is_empty()) && bundle.arch != parsed.arch {
         bail!(
             "architecture mismatch: atom bundle is {} but ELF is {}",
@@ -504,6 +605,7 @@ pub fn match_elf_placement_with_opts(
                 .flat_map(|d| d.relocs.iter()),
         )
         .collect();
+    let mut deferred_infer_syms: BTreeSet<String> = BTreeSet::new();
     for r in all_placed_relocs {
         match &r.target {
             TargetRefIr::Atom { id, .. } => {
@@ -528,6 +630,8 @@ pub fn match_elf_placement_with_opts(
                     sym_addr.insert(name.clone(), list[0].addr);
                 } else if let Some(&(sec_vaddr, _)) = parsed.sec_ranges.get(name) {
                     sym_addr.insert(name.clone(), sec_vaddr);
+                } else if let Some(&addr) = parsed.go_funcdesc_addr.get(name) {
+                    sym_addr.insert(name.clone(), addr);
                 } else if name == ".eh_frame" {
                     // When a linker script `/DISCARD/`s `.eh_frame`, `ld.lld` resolves
                     // `STT_SECTION` references to `.eh_frame` (e.g. from CRT startup/teardown
@@ -539,8 +643,121 @@ pub fn match_elf_placement_with_opts(
                     sym_addr.insert(name.clone(), 0);
                 } else if *weak {
                     undef_weak.insert(name.clone());
+                } else if is_synthetic_go_sym(name) || !parsed.has_native_symtab {
+                    deferred_infer_syms.insert(name.clone());
                 } else {
                     bail!("unresolved external symbol `{name}` in ELF `.symtab`");
+                }
+            }
+        }
+    }
+
+    // 4a. Resolve deferred synthetic Go targets (`go:type:*`, `go:itab:*`, `go:anon:*`) and
+    // stripped data symbols by requiring all referencing code and non-BSS data relocation sites in
+    // the ELF to agree on a single mapped address (and cross-checking `go:type:*` / `go:itab:*`
+    // against `.go.type`).
+    if !deferred_infer_syms.is_empty() && parsed.arch == Arch::AArch64 {
+        let go_type_sec = find_go_type_section(elf_bytes);
+        let mut inferred: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
+        let mut record_inferred = |name: &str, sym_base: u64| {
+            if name.starts_with(GO_TYPE_SYM_PREFIX) {
+                let valid = go_type_sec.is_some_and(|gt| {
+                    decode_go_abi_type_key(elf_bytes, gt, sym_base).as_deref() == Some(name)
+                });
+                if !valid {
+                    return;
+                }
+            } else if name.starts_with(GO_ITAB_SYM_PREFIX) {
+                let valid = go_type_sec.is_some_and(|gt| {
+                    decode_go_abi_itab_key(elf_bytes, gt, sym_base).as_deref() == Some(name)
+                });
+                if !valid {
+                    return;
+                }
+            } else {
+                let in_load = parsed.segs.iter().any(|seg| {
+                    sym_base >= seg.p_vaddr && sym_base < seg.p_vaddr.saturating_add(seg.p_memsz)
+                });
+                if !in_load {
+                    return;
+                }
+            }
+            inferred.entry(name.to_string()).or_default().insert(sym_base);
+        };
+        for c in &bundle.code {
+            let Some(&base) = atom_addr.get(&c.id) else {
+                continue;
+            };
+            let Some((_, slice)) = find_rx_file_slice(&parsed, base, c.bytes.len()) else {
+                continue;
+            };
+            for r in &c.relocs {
+                let TargetRefIr::Sym { ref name, .. } = r.target else {
+                    continue;
+                };
+                if !deferred_infer_syms.contains(name) {
+                    continue;
+                }
+                let Some(target_va) = infer_reloc_site_target(c, base, slice, r) else {
+                    continue;
+                };
+                let sym_base = target_va.wrapping_sub(r.addend as u64);
+                record_inferred(name, sym_base);
+            }
+        }
+        for d in &bundle.data {
+            if d.kind == DataKindIr::Bss {
+                continue;
+            }
+            let Some(&base) = atom_addr.get(&d.id) else {
+                continue;
+            };
+            let Some((_, slice)) = find_data_file_slice(&parsed, d.kind, base, d.size as usize)
+            else {
+                continue;
+            };
+            for r in &d.relocs {
+                let TargetRefIr::Sym { ref name, .. } = r.target else {
+                    continue;
+                };
+                if !deferred_infer_syms.contains(name) {
+                    continue;
+                }
+                let off = r.offset as usize;
+                let pc = base.wrapping_add(r.offset);
+                let target_va = match r.kind {
+                    RelocKind::Abs64 => slice
+                        .get(off..off + 8)
+                        .map(|b| u64::from_le_bytes(b.try_into().unwrap())),
+                    RelocKind::Abs32 => slice
+                        .get(off..off + 4)
+                        .map(|b| u64::from(u32::from_le_bytes(b.try_into().unwrap()))),
+                    RelocKind::Prel32 => slice.get(off..off + 4).map(|b| {
+                        let disp = i32::from_le_bytes(b.try_into().unwrap()) as i64;
+                        pc.wrapping_add(disp as u64)
+                    }),
+                    _ => None,
+                };
+                let Some(target_va) = target_va else {
+                    continue;
+                };
+                let sym_base = target_va.wrapping_sub(r.addend as u64);
+                record_inferred(name, sym_base);
+            }
+        }
+        for name in &deferred_infer_syms {
+            match inferred.get(name) {
+                Some(cands) if cands.len() == 1 => {
+                    sym_addr.insert(name.clone(), *cands.iter().next().unwrap());
+                }
+                Some(cands) => {
+                    bail!(
+                        "inferred symbol `{name}` has {} conflicting target addresses across code/data relocations",
+                        cands.len()
+                    );
+                }
+                None => {
+                    bail!("unresolved external symbol `{name}` in stripped/Go ELF");
                 }
             }
         }
@@ -864,7 +1081,7 @@ pub fn match_elf_placement_with_opts(
                 d.id.idx
             );
         }
-        let slice_kind = if d.kind.is_read_only() && (seg_flags & elf::PF_W) == 0 {
+        let slice_kind = if d.kind.is_read_only() && (seg_flags & elf::PF_W.0) == 0 {
             ElfAtomSliceKind::RoDataPhdrSlice { file_off }
         } else {
             ElfAtomSliceKind::RwDataPhdrAndRealizes { file_off }
@@ -1539,6 +1756,42 @@ impl FastPlCache {
         }
     }
 
+    fn target_base_resolved_proof(&self, p: &str, tgt: &TargetRefIr) -> String {
+        match tgt {
+            TargetRefIr::Sym { name, .. } => match self.sym_ids.get(name) {
+                Some(id) => format!("_{p}_sym_{id}"),
+                None => "rfl".to_string(),
+            },
+            TargetRefIr::Atom { id, sec_off } => match self.atom_ids.get(id) {
+                Some(aid) => {
+                    if *sec_off == 0 {
+                        format!("AtomSep.ObjLink.targetBase_atom0_eq _{p}_atom_{aid}")
+                    } else {
+                        format!("AtomSep.ObjLink.targetBase_atom_off_eq _{p}_atom_{aid} rfl")
+                    }
+                }
+                None => "rfl".to_string(),
+            },
+        }
+    }
+
+    fn undef_weak_resolved_proof(&self, p: &str, tgt: &TargetRefIr) -> String {
+        match tgt {
+            TargetRefIr::Sym { name, weak: true } => match self.weak_ids.get(name) {
+                Some(id) => format!("_{p}_weak_{id}"),
+                None => "rfl".to_string(),
+            },
+            _ => "rfl".to_string(),
+        }
+    }
+
+    fn veneer_resolved_proof(&self, p: &str, aid: &AtomIdIr, off: u64) -> String {
+        match self.veneer_ids.get(&(aid.clone(), off)) {
+            Some(id) => format!("_{p}_ven_{id}"),
+            None => "rfl".to_string(),
+        }
+    }
+
     fn target_neq_proof(&self, p: &str, t1: &TargetRefIr, t2: &TargetRefIr) -> String {
         match (t1, t2) {
             (TargetRefIr::Sym { name: n1, .. }, TargetRefIr::Sym { name: n2, .. })
@@ -1592,6 +1845,14 @@ fn render_shadow_nat_bv64(items: &[(u64, u64)], var_name: &str, indent: usize) -
     out
 }
 
+fn paren_arg(s: &str) -> String {
+    if s.contains(' ') {
+        format!("({s})")
+    } else {
+        s.to_string()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_fast_data_sim_body(
     out: &mut String,
@@ -1603,39 +1864,124 @@ fn render_fast_data_sim_body(
     relocs: &[RelocSiteIr],
     wrapper_call: &str,
 ) {
-    let mut tgt_to_idx: BTreeMap<&TargetRefIr, u64> = BTreeMap::new();
-    let mut atom_entries: Vec<(u64, u64)> = vec![(0, base_vaddr)];
-    for r in relocs {
-        if !tgt_to_idx.contains_key(&r.target) {
-            let k = atom_entries.len() as u64;
-            tgt_to_idx.insert(&r.target, k);
-            atom_entries.push((k, target_base_val(witness, &r.target)));
+    let resolved_call = wrapper_call.replacen("_of_sim", "_of_resolved", 1);
+    let bases_csv = relocs
+        .iter()
+        .map(|r| format!("0x{:x}#64", target_base_val(witness, &r.target)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let hbase = cache.atom_addr_proof(p, atom_id);
+    let mut hrel = ".nil".to_string();
+    for r in relocs.iter().rev() {
+        let hb = paren_arg(&cache.target_base_resolved_proof(p, &r.target));
+        hrel = if hrel == ".nil" {
+            format!(".cons {hb} .nil")
+        } else {
+            format!(".cons {hb} ({hrel})")
+        };
+    }
+    let _ = writeln!(
+        out,
+        "  exact {resolved_call} (base := 0x{base_vaddr:x}#64) (bases := [{bases_csv}]) ({hbase}) ({hrel}) (by exact_refl_true)"
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_fast_code_resolved_body(
+    out: &mut String,
+    p: &str,
+    witness: &ElfPlacementWitness,
+    cache: &FastPlCache,
+    atom_id: &AtomIdIr,
+    base_vaddr: u64,
+    relocs: &[RelocSiteIr],
+    wrapper_call: &str,
+) {
+    let resolved_call = wrapper_call.replacen("_of_sim", "_of_resolved_adj", 1);
+    let mut res_items: Vec<String> = Vec::with_capacity(relocs.len());
+    let mut ctors: Vec<String> = Vec::with_capacity(relocs.len());
+    for (idx, r) in relocs.iter().enumerate() {
+        let b = target_base_val(witness, &r.target);
+        let htgt = paren_arg(&cache.target_base_resolved_proof(p, &r.target));
+        match r.kind {
+            RelocKind::Call26 | RelocKind::Jump26 => {
+                let uw = is_undef_weak_target_val(witness, &r.target);
+                let ven_opt = witness.veneer_at.get(&(atom_id.clone(), r.offset)).copied();
+                let hwk = paren_arg(&cache.undef_weak_resolved_proof(p, &r.target));
+                let hven = paren_arg(&cache.veneer_resolved_proof(p, atom_id, r.offset));
+                if !uw && ven_opt.is_none() {
+                    res_items.push(format!(".plain 0x{b:x}#64"));
+                    ctors.push(format!(".callDef rfl {htgt} {hwk} {hven}"));
+                } else {
+                    let ven_expr = match ven_opt {
+                        Some(v) => format!("(some 0x{v:x}#64)"),
+                        None => "none".to_string(),
+                    };
+                    res_items.push(format!(".branch 0x{b:x}#64 {uw} {ven_expr}"));
+                    ctors.push(format!(".branch rfl {htgt} {hwk} {hven}"));
+                }
+            }
+            RelocKind::AdrpHi21 => {
+                let partner = relocs.get(idx + 1).filter(|r2| r2.offset == r.offset + 4);
+                match partner {
+                    Some(r2) if r.target == r2.target => {
+                        res_items.push(format!(".relaxSame 0x{b:x}#64"));
+                        ctors.push(format!(".adrpSame rfl {htgt} rfl"));
+                    }
+                    Some(r2) => {
+                        let hne = paren_arg(&cache.target_neq_proof(p, &r.target, &r2.target));
+                        res_items.push(format!(".plain 0x{b:x}#64"));
+                        ctors.push(format!(".adrpDiff rfl {htgt} {hne}"));
+                    }
+                    None => {
+                        res_items.push(format!(".plain 0x{b:x}#64"));
+                        ctors.push(format!(".adrpNoPair rfl {htgt} rfl"));
+                    }
+                }
+            }
+            RelocKind::AdrGotPage
+            | RelocKind::Ld64GotLo12Nc
+            | RelocKind::TlsieAdrGottprelPage21
+            | RelocKind::TlsieLd64GottprelLo12Nc => {
+                let g = witness.got_slot.get(&r.target).copied().unwrap_or(0);
+                let hgot = paren_arg(&cache.got_slot_proof(p, &r.target));
+                let (sn, hnext) = if is_relax_pair_head_kind(r.kind) {
+                    match relocs.get(idx + 1).filter(|r2| r2.offset == r.offset + 4) {
+                        Some(r2) if r.target == r2.target => {
+                            (true, "(AtomSep.ObjLink.targetRef_beq_of_eq rfl)".to_string())
+                        }
+                        Some(r2) => (
+                            false,
+                            paren_arg(&cache.target_neq_proof(p, &r.target, &r2.target)),
+                        ),
+                        None => (false, "trivial".to_string()),
+                    }
+                } else {
+                    (false, "trivial".to_string())
+                };
+                res_items.push(format!(".got 0x{b:x}#64 0x{g:x}#64 {sn}"));
+                ctors.push(format!(".got rfl {htgt} {hgot} {hnext}"));
+            }
+            _ => {
+                res_items.push(format!(".plain 0x{b:x}#64"));
+                ctors.push(format!(".plain rfl {htgt}"));
+            }
         }
     }
-    out.push_str("  let _pl : AtomSep.ObjLink.LinkPlacement := {\n");
-    out.push_str("    atomAddr := fun id =>\n");
-    out.push_str(&render_shadow_nat_bv64(&atom_entries, "id.idx", 6));
-    out.push_str("  }\n");
-    out.push_str("  let _rs : List AtomSep.ObjLink.RelocSite := [\n");
-    for (i, r) in relocs.iter().enumerate() {
-        let k = tgt_to_idx[&r.target];
-        let comma = if i + 1 < relocs.len() { "," } else { "" };
-        let _ = writeln!(
-            out,
-            "    {{ offset := 0x{:x}, kind := {}, target := .atom ⟨\"\", {k}⟩ 0, addend := {} }}{comma}",
-            r.offset,
-            r.kind.lean_name(),
-            render_int_lit(r.addend)
-        );
+    let res_csv = res_items.join(", ");
+    let mut hrel = ".nil".to_string();
+    for ctor in ctors.iter().rev() {
+        hrel = if hrel == ".nil" {
+            format!("{ctor} .nil")
+        } else {
+            format!("{ctor} ({hrel})")
+        };
     }
-    out.push_str("  ]\n");
-    let hbase = cache.atom_addr_sim_proof(p, atom_id);
-    let mut hsim = "trivial".to_string();
-    for r in relocs.iter().rev() {
-        let htgt = cache.target_base_sim_proof(p, &r.target);
-        hsim = format!("⟨rfl, rfl, rfl, {htgt}, {hsim}⟩");
-    }
-    let _ = writeln!(out, "  exact {wrapper_call} (id₂ := ⟨\"\", 0⟩) (rs₂ := _rs) (pl₂ := _pl) ({hbase}) ({hsim}) (by exact_refl_true)");
+    let hbase = cache.atom_addr_proof(p, atom_id);
+    let _ = writeln!(
+        out,
+        "  exact {resolved_call} (base := 0x{base_vaddr:x}#64) (res := [{res_csv}]) ({hbase}) ({hrel}) (by exact_refl_true)"
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1649,6 +1995,22 @@ fn render_fast_code_sim_body(
     relocs: &[RelocSiteIr],
     wrapper_call: &str,
 ) {
+    let is_strict_asc4 = relocs.windows(2).all(|w| w[0].offset + 4 <= w[1].offset);
+    if is_strict_asc4 {
+        render_fast_code_resolved_body(
+            out,
+            p,
+            witness,
+            cache,
+            atom_id,
+            base_vaddr,
+            relocs,
+            wrapper_call,
+        );
+        return;
+    }
+
+    // Fallback for rare non-strictly-ascending code relocation lists:
     // Map each distinct non-undef-weak target to `.atom ⟨"", k⟩ 0` (`k >= 1`) and each
     // distinct undef-weak target to `.sym "{u}" true` (`u >= 0`, 1-2 char string).
     let mut def_tgt_to_idx: BTreeMap<&TargetRefIr, u64> = BTreeMap::new();
@@ -2315,7 +2677,7 @@ fn emit_elf_placement_module_impl(
             Arch::X86_64 => "X86.Obj.leBytes64",
         };
         for (gi, gw) in witness.got_slots.iter().enumerate() {
-            let (want_flags, forbid_flags) = if (gw.seg_flags & elf::PF_W) != 0 {
+            let (want_flags, forbid_flags) = if (gw.seg_flags & elf::PF_W.0) != 0 {
                 (6u32, 1u32)
             } else {
                 (4u32, 2u32)
@@ -2427,7 +2789,7 @@ fn emit_elf_placement_module_impl(
         });
     }
     for (gi, gw) in witness.got_slots.iter().enumerate() {
-        let is_rw = (gw.seg_flags & elf::PF_W) != 0;
+        let is_rw = (gw.seg_flags & elf::PF_W.0) != 0;
         let tgt = render_target_ref(&gw.target, &id_expr_map);
         static_entries.push(RenderedStaticEntry {
             vaddr: gw.vaddr,
@@ -2754,7 +3116,10 @@ fn render_link_placement_def(
 // Internal ELF64 parser & candidate/realization verifiers
 // ---------------------------------------------------------------------------
 
-fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
+fn parse_static_elf_with_sym_elf<'a>(
+    bytes: &'a [u8],
+    sym_elf_bytes: Option<&[u8]>,
+) -> Result<ParsedStaticElf<'a>> {
     if bytes.len() < 64 {
         bail!("ELF file is shorter than 64-byte ELF64 header ({} bytes)", bytes.len());
     }
@@ -2766,7 +3131,7 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
     let e_phoff = u64::from_le_bytes(bytes[32..40].try_into().unwrap());
     let e_phentsz = u16::from_le_bytes([bytes[54], bytes[55]]) as usize;
     let e_phnum = u16::from_le_bytes([bytes[56], bytes[57]]) as usize;
-    if e_type != elf::ET_EXEC {
+    if e_type != elf::ET_EXEC.0 {
         bail!("expected static `ET_EXEC` ELF (e_type = 2), got e_type = {e_type}");
     }
     let Some(arch) = Arch::from_elf_machine(e_machine) else {
@@ -2820,7 +3185,7 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
         if p_type != elf::PT_LOAD {
             continue;
         }
-        let p_flags = ph.p_flags(endian);
+        let p_flags = ph.p_flags(endian).0;
         let p_offset = ph.p_offset(endian);
         let p_vaddr = ph.p_vaddr(endian);
         let p_filesz = ph.p_filesz(endian);
@@ -2856,8 +3221,8 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
     let mut sec_ranges: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let sections = elf_file.elf_section_table();
     for sh in sections.iter() {
-        let sh_flags = sh.sh_flags(endian) as u32;
-        if (sh_flags & elf::SHF_ALLOC) == 0 {
+        let sh_flags = sh.sh_flags(endian).0;
+        if (sh_flags & elf::SHF_ALLOC.0) == 0 {
             continue;
         }
         let Ok(raw_name) = sections.section_name(endian, sh) else {
@@ -2917,7 +3282,7 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
             syms_by_name
                 .entry(name.to_string())
                 .or_default()
-                .push(ElfSymEntry { addr, is_tls, vis });
+                .push(ElfSymEntry { addr, is_tls, vis: vis.0 });
             if bind == elf::STB_GLOBAL {
                 global_sym_addr.insert(name.to_string(), addr);
             } else if bind == elf::STB_WEAK || bind == elf::STB_GNU_UNIQUE {
@@ -2942,6 +3307,169 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
         }
     }
 
+    let has_native_symtab = !syms_by_name.is_empty();
+    let mut fn_by_addr: BTreeMap<u64, String> = BTreeMap::new();
+
+    if !has_native_symtab {
+        // 1. Companion unstripped ELF (`--sym-elf`): import exec symbols and non-exec symbols
+        //    whose section `(sh_addr, sh_size)` matches the stripped binary.
+        if let Some(sym_bytes) = sym_elf_bytes
+            && let Ok(sym_elf) = ElfFile64::<Endianness>::parse(sym_bytes)
+        {
+            let sym_endian = sym_elf.endian();
+            let s_secs = sym_elf.elf_section_table();
+            let mut sec_meta: BTreeMap<u16, (bool, Option<(String, u64, u64)>)> = BTreeMap::new();
+            for (idx, sh) in s_secs.iter().enumerate() {
+                if let Ok(idx16) = u16::try_from(idx) {
+                    let is_exec = (sh.sh_flags(sym_endian).0 & elf::SHF_EXECINSTR.0) != 0;
+                    let info = s_secs
+                        .section_name(sym_endian, sh)
+                        .ok()
+                        .and_then(|b| std::str::from_utf8(b).ok())
+                        .map(|n| (n.to_string(), sh.sh_addr(sym_endian), sh.sh_size(sym_endian)));
+                    sec_meta.insert(idx16, (is_exec, info));
+                }
+            }
+            let s_symtab = sym_elf.elf_symbol_table();
+            let s_strings = s_symtab.strings();
+            for sym in s_symtab.symbols() {
+                let shndx = sym.st_shndx(sym_endian);
+                if shndx == elf::SHN_UNDEF || shndx == elf::SHN_ABS || shndx == elf::SHN_COMMON {
+                    continue;
+                }
+                let Ok(raw) = sym.name(sym_endian, s_strings) else {
+                    continue;
+                };
+                let Ok(name) = std::str::from_utf8(raw) else {
+                    continue;
+                };
+                if name.is_empty() {
+                    continue;
+                }
+                let is_tls = sym.st_type() == elf::STT_TLS;
+                let addr = if is_tls {
+                    match arch {
+                        Arch::AArch64 => tls_tcb_size.wrapping_add(sym.st_value(sym_endian)),
+                        Arch::X86_64 => sym.st_value(sym_endian).wrapping_sub(x86_tp_offset),
+                    }
+                } else {
+                    sym.st_value(sym_endian)
+                };
+                let (is_exec, sec_matches) = match sec_meta.get(&shndx.0) {
+                    Some((exec, Some((sname, saddr, ssz)))) => {
+                        (*exec, sec_ranges.get(sname) == Some(&(*saddr, *ssz)))
+                    }
+                    Some((exec, None)) => (*exec, false),
+                    None => (false, false),
+                };
+                if !is_exec && !sec_matches {
+                    continue;
+                }
+                let bind = sym.st_bind();
+                let vis = sym.st_visibility().0;
+                syms_by_name
+                    .entry(name.to_string())
+                    .or_default()
+                    .push(ElfSymEntry { addr, is_tls, vis });
+                if bind == elf::STB_GLOBAL {
+                    global_sym_addr.insert(name.to_string(), addr);
+                } else if bind == elf::STB_WEAK || bind == elf::STB_GNU_UNIQUE {
+                    global_sym_addr.entry(name.to_string()).or_insert(addr);
+                }
+                if is_exec && addr != 0 {
+                    fn_by_addr
+                        .entry(addr)
+                        .and_modify(|cur| {
+                            if bind == elf::STB_GLOBAL {
+                                *cur = name.to_string();
+                            }
+                        })
+                        .or_insert_with(|| name.to_string());
+                }
+            }
+        }
+
+        // 2. Fallback: parse Go `.gopclntab` and `firstmoduledata` directly from the stripped ELF.
+        let pcln_entries = parse_gopclntab_entries(bytes);
+        if !pcln_entries.is_empty() {
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            let mut existing_names: BTreeSet<&str> = BTreeSet::new();
+            for (name, _) in &pcln_entries {
+                *counts.entry(name.as_str()).or_insert(0) += 1;
+                existing_names.insert(name.as_str());
+            }
+            for (name, addr) in &pcln_entries {
+                fn_by_addr.entry(*addr).or_insert_with(|| name.clone());
+                let entry = syms_by_name.entry(name.clone()).or_default();
+                if !entry.iter().any(|e| e.addr == *addr && !e.is_tls) {
+                    entry.push(ElfSymEntry {
+                        addr: *addr,
+                        is_tls: false,
+                        vis: elf::STV_DEFAULT.0,
+                    });
+                }
+                if !name.ends_with(".abi0") && counts.get(name.as_str()) == Some(&1) {
+                    let abi0 = format!("{name}.abi0");
+                    if !existing_names.contains(abi0.as_str()) {
+                        let abi0_entry = syms_by_name.entry(abi0).or_default();
+                        if !abi0_entry.iter().any(|e| e.addr == *addr && !e.is_tls) {
+                            abi0_entry.push(ElfSymEntry {
+                                addr: *addr,
+                                is_tls: false,
+                                vis: elf::STV_DEFAULT.0,
+                            });
+                        }
+                    }
+                }
+            }
+            for (name, list) in &syms_by_name {
+                if list.len() == 1 && !list[0].is_tls {
+                    global_sym_addr.entry(name.clone()).or_insert(list[0].addr);
+                }
+            }
+        }
+        if let Ok(md) = parse_go_moduledata(bytes, sym_elf_bytes) {
+            let mut seed = |name: &str, addr: u64| {
+                if addr != 0 {
+                    global_sym_addr.entry(name.to_string()).or_insert(addr);
+                    let entry = syms_by_name.entry(name.to_string()).or_default();
+                    if !entry.iter().any(|e| e.addr == addr && !e.is_tls) {
+                        entry.push(ElfSymEntry {
+                            addr,
+                            is_tls: false,
+                            vis: elf::STV_DEFAULT.0,
+                        });
+                    }
+                }
+            };
+            seed("runtime.firstmoduledata", md.vaddr);
+            seed("runtime.gcdata", md.gcdata_vaddr);
+            seed("runtime.gcbss", md.gcbss_vaddr);
+            seed("runtime.findfunctab", md.findfunctab_vaddr);
+            seed("go:main.inittasks", md.inittasks_slice_vaddr);
+            for task in &md.inittasks {
+                seed(&task.symbol_name, task.vaddr);
+            }
+        }
+    } else {
+        for (name, list) in &syms_by_name {
+            for e in list {
+                if !e.is_tls
+                    && e.addr != 0
+                    && segs.iter().any(|seg| {
+                        (seg.p_flags & elf::PF_X.0) != 0
+                            && e.addr >= seg.p_vaddr
+                            && e.addr < seg.p_vaddr.saturating_add(seg.p_filesz)
+                    })
+                {
+                    fn_by_addr.entry(e.addr).or_insert_with(|| name.clone());
+                }
+            }
+        }
+    }
+
+    let go_funcdesc_addr = parse_go_funcdesc_map(bytes, &fn_by_addr);
+
     Ok(ParsedStaticElf {
         arch,
         bytes,
@@ -2954,6 +3482,8 @@ fn parse_static_elf(bytes: &[u8]) -> Result<ParsedStaticElf<'_>> {
         sec_ranges,
         syms_by_name,
         global_sym_addr,
+        go_funcdesc_addr,
+        has_native_symtab,
     })
 }
 
@@ -3050,7 +3580,9 @@ struct AnchorInfo {
 }
 
 fn matching_anchor_entries<'a>(a: &AnchorInfo, elf_syms: &'a [ElfSymEntry]) -> Vec<&'a ElfSymEntry> {
-    if a.bind != SymBind::Local && matches!(a.vis, elf::STV_HIDDEN | elf::STV_INTERNAL) {
+    if a.bind != SymBind::Local
+        && matches!(elf::SymbolVisibility(a.vis), elf::STV_HIDDEN | elf::STV_INTERNAL)
+    {
         let vis_matched: Vec<&ElfSymEntry> = elf_syms
             .iter()
             .filter(|es| !es.is_tls && es.vis == a.vis)
@@ -3113,7 +3645,7 @@ fn collect_section_symbol_anchors(
                 } else {
                     SymBind::Global
                 },
-                vis: elf::STV_DEFAULT,
+                vis: elf::STV_DEFAULT.0,
             });
         }
     }
@@ -3746,7 +4278,7 @@ fn check_got_relaxed_to_adrp_add(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn code_atom_realizes_slice(
+pub(crate) fn code_atom_realizes_slice(
     c: &CodeAtomIr,
     base: u64,
     elf_slice: &[u8],
@@ -3927,7 +4459,7 @@ fn single_reloc_realizes_word(
     }
 }
 
-fn data_atom_realizes_slice(
+pub(crate) fn data_atom_realizes_slice(
     arch: Arch,
     d: &DataAtomIr,
     base: u64,
@@ -4442,7 +4974,7 @@ fn extract_pt_tls_init_witness(
         vaddr: tls.p_vaddr,
         file_off: tls.p_offset,
         size: tls.p_filesz,
-        is_rw: (seg.p_flags & elf::PF_W) != 0,
+        is_rw: (seg.p_flags & elf::PF_W.0) != 0,
         slice_bytes: parsed.bytes[start..end].to_vec(),
     })
 }
@@ -4599,7 +5131,7 @@ fn extract_unwind_slice_witnesses(
     Ok(out)
 }
 
-fn verify_disjoint_static_intervals(
+pub(crate) fn verify_disjoint_static_intervals(
     phdr_mapped_ro: bool,
     phdr_vaddr: u64,
     phdr_len: u64,

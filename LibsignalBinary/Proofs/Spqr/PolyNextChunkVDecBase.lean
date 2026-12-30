@@ -422,7 +422,7 @@ theorem pnLower_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       subst hsig_eq
       exact ⟨rfl, by
         rw [LinkPlacement.resolveTarget_atom_zero]
-        exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2) (Nat.zero_le _)⟩
+        exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2 (hcpu.pmull_ok rfl)) (Nat.zero_le _)⟩
     · -- sym 31, ccId 8: spqrOnceCallUnpackedSpec
       dsimp only [pnExt] at hcall; rcases hcall with ⟨cp, op, rfl⟩
       have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
@@ -561,7 +561,7 @@ theorem pnExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     have hsig_eq : sig = CallSig.c 3 2 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
       Option.some.inj (hsig.symm.trans rfl)
     subst hsig_eq
-    exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2) (Nat.zero_le _)
+    exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2 (hcpu.pmull_ok rfl)) (Nat.zero_le _)
   · rcases hcall with ⟨cp, op, rfl⟩
     have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
     subst hcc_eq

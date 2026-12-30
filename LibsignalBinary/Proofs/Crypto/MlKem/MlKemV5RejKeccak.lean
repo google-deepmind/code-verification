@@ -14,6 +14,7 @@ public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- pr
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine -- proof-setup: allow-public-import
 import ProofLib.Arm64.V4.Arm64WpSteps
 import ProofLib.Arm64.IPM
 import ProofLib.Core.Pure.BitOps.Rotate
@@ -53,6 +54,7 @@ public section
 open Arm64 (leBytes16 leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp Entails emp ptsTo sepConj_assoc sepConj_comm)
+open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine (idxTreeOfList get?_idxTreeOfList NatTrie)
 open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open ProofLib.V4 (
   BlockId AllocaId VarId RawId MemW CorePureOp Op Term V4Block V4Fn Val
@@ -476,32 +478,32 @@ inductive RVal where
   deriving Repr
 
 @[expose] def RVal.beq : RVal → RVal → Bool
-  | .pass i, .pass j => i == j
+  | .pass i, .pass j => Nat.beq i j
   | .sampled, .sampled => true
   | .slotPtr, .slotPtr => true
   | .wbPtr, .wbPtr => true
   | .sampledShl1, .sampledShl1 => true
-  | .acc k, .acc k' => k == k'
-  | .accShl1 k, .accShl1 k' => k == k'
-  | .stAddr k, .stAddr k' => k == k'
-  | .ldAddr i, .ldAddr j => i == j
-  | .b8 i, .b8 j => i == j
-  | .b64 i, .b64 j => i == j
-  | .b32 i, .b32 j => i == j
-  | .bShr4 i, .bShr4 j => i == j
-  | .bShr4_64 i, .bShr4_64 j => i == j
-  | .bShl4 i, .bShl4 j => i == j
-  | .c32 c, .c32 c' => c == c'
-  | .c64 c, .c64 c' => c == c'
-  | .c16 c, .c16 c' => c == c'
-  | .cSub c k, .cSub c' k' => c == c' && k == k'
-  | .cEq c k, .cEq c' k' => c == c' && k == k'
-  | .cNe c k, .cNe c' k' => c == c' && k == k'
-  | .cUge3328 c, .cUge3328 c' => c == c'
-  | .cLt c, .cLt c' => c == c'
-  | .cGe c, .cGe c' => c == c'
-  | .const64 v, .const64 v' => v == v'
-  | .const32 v, .const32 v' => v == v'
+  | .acc k, .acc k' => Nat.beq k k'
+  | .accShl1 k, .accShl1 k' => Nat.beq k k'
+  | .stAddr k, .stAddr k' => Nat.beq k k'
+  | .ldAddr i, .ldAddr j => Nat.beq i j
+  | .b8 i, .b8 j => Nat.beq i j
+  | .b64 i, .b64 j => Nat.beq i j
+  | .b32 i, .b32 j => Nat.beq i j
+  | .bShr4 i, .bShr4 j => Nat.beq i j
+  | .bShr4_64 i, .bShr4_64 j => Nat.beq i j
+  | .bShl4 i, .bShl4 j => Nat.beq i j
+  | .c32 c, .c32 c' => Nat.beq c c'
+  | .c64 c, .c64 c' => Nat.beq c c'
+  | .c16 c, .c16 c' => Nat.beq c c'
+  | .cSub c k, .cSub c' k' => Nat.beq c c' && Nat.beq k.toNat k'.toNat
+  | .cEq c k, .cEq c' k' => Nat.beq c c' && Nat.beq k.toNat k'.toNat
+  | .cNe c k, .cNe c' k' => Nat.beq c c' && Nat.beq k.toNat k'.toNat
+  | .cUge3328 c, .cUge3328 c' => Nat.beq c c'
+  | .cLt c, .cLt c' => Nat.beq c c'
+  | .cGe c, .cGe c' => Nat.beq c c'
+  | .const64 v, .const64 v' => Nat.beq v.toNat v'.toNat
+  | .const32 v, .const32 v' => Nat.beq v.toNat v'.toNat
   | .dead, .dead => true
   | _, _ => false
 
@@ -510,7 +512,11 @@ instance : BEq RVal := ⟨RVal.beq⟩
 instance : LawfulBEq RVal where
   eq_of_beq {a b} h := by
     change RVal.beq a b = true at h
-    cases a <;> cases b <;> simp [RVal.beq] at h ⊢ <;> exact h
+    cases a <;> cases b <;> simp only [RVal.beq, Bool.and_eq_true, Nat.beq_eq, Bool.false_eq_true] at h ⊢
+    all_goals first
+      | (subst h; rfl)
+      | exact congrArg _ (BitVec.eq_of_toNat_eq h)
+      | (rcases h with ⟨rfl, hk⟩; exact congrArg _ (BitVec.eq_of_toNat_eq hk))
   rfl {a} := by
     change RVal.beq a a = true
     cases a <;> simp [RVal.beq]
@@ -1070,9 +1076,1413 @@ instance : LawfulBEq RejNode where
           | _ => false
       | _ => false
 
-@[expose] def checkRejNodes (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal) : List RejNode → Bool
+@[expose] def checkRejNodesSpec (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal) : List RejNode → Bool
   | [] => true
-  | node :: rest => checkRejNode fn exitBid exitEnv node rest && checkRejNodes fn exitBid exitEnv rest
+  | node :: rest => checkRejNode fn exitBid exitEnv node rest && checkRejNodesSpec fn exitBid exitEnv rest
+
+@[expose] def optNatBeq : Option Nat → Option Nat → Bool
+  | none, none => true
+  | some a, some b => Nat.beq a b
+  | _, _ => false
+
+private theorem optNatBeq_eq_beq (a b : Option Nat) : optNatBeq a b = (a == b) := by
+  cases a <;> cases b <;> rfl
+
+structure Chunk8 (α : Type) where
+  v0 : α
+  v1 : α
+  v2 : α
+  v3 : α
+  v4 : α
+  v5 : α
+  v6 : α
+  v7 : α
+
+private theorem nat_blt_add_right_false (j k : Nat) : Nat.blt (j + k) k = false :=
+  Bool.eq_false_iff.mpr (by simp [Nat.blt_eq])
+
+private theorem nat_sub_add_right (j k : Nat) : Nat.sub (j + k) k = j :=
+  Nat.add_sub_cancel j k
+
+@[expose] def Chunk8.get {α : Type} (c : Chunk8 α) (r : Nat) : α :=
+  match r with
+  | 0 => c.v0
+  | r + 1 => match r with
+    | 0 => c.v1
+    | r + 1 => match r with
+      | 0 => c.v2
+      | r + 1 => match r with
+        | 0 => c.v3
+        | r + 1 => match r with
+          | 0 => c.v4
+          | r + 1 => match r with
+            | 0 => c.v5
+            | r + 1 => match r with
+              | 0 => c.v6
+              | _ => c.v7
+
+@[expose] def chunk8ListToList {α : Type} : List (Chunk8 α) → List α
+  | [] => []
+  | c :: rest => c.v0 :: c.v1 :: c.v2 :: c.v3 :: c.v4 :: c.v5 :: c.v6 :: c.v7 :: chunk8ListToList rest
+
+@[expose] def chunk8ListGet? {α : Type} : List (Chunk8 α) → Nat → Nat → Option α
+  | [], _, _ => none
+  | c :: _, 0, r => some (c.get r)
+  | _ :: rest, q + 1, r => chunk8ListGet? rest q r
+
+private theorem chunk8ListGet?_eq {α : Type} :
+    ∀ (cs : List (Chunk8 α)) (q r : Nat), r < 8 →
+      chunk8ListGet? cs q r = (chunk8ListToList cs)[8 * q + r]?
+  | [], _, _, _ => by simp [chunk8ListGet?, chunk8ListToList]
+  | c :: rest, 0, r, hr => by
+    simp only [chunk8ListGet?, chunk8ListToList, Nat.mul_zero, Nat.zero_add]
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r <;> first | rfl | omega
+  | c :: rest, q + 1, r, hr => by
+    change chunk8ListGet? rest q r = (c.v0 :: c.v1 :: c.v2 :: c.v3 :: c.v4 :: c.v5 :: c.v6 :: c.v7 :: chunk8ListToList rest)[8 * (q + 1) + r]?
+    have hEq : 8 * (q + 1) + r = (8 * q + r) + 8 := by omega
+    rw [hEq, chunk8ListGet?_eq rest q r hr]
+    rfl
+
+private theorem chunk8ListGet?_idx {α : Type} (cs : List (Chunk8 α)) (i : Nat) :
+    chunk8ListGet? cs (Nat.shiftRight i 3) (Nat.land i 7) = (chunk8ListToList cs)[i]? := by
+  have hS : Nat.shiftRight i 3 = i / 8 := by simp [Nat.shiftRight_eq_div_pow]
+  have hL : Nat.land i 7 = i % 8 := Nat.and_two_pow_sub_one_eq_mod i 3
+  rw [hS, hL, chunk8ListGet?_eq cs (i / 8) (i % 8) (Nat.mod_lt i (by decide)), Nat.div_add_mod]
+
+private theorem chunk8List_getElem?_toList {α : Type} (dflt : α) :
+    ∀ (cs : List (Chunk8 α)) (q r : Nat), r < 8 →
+      (match cs[q]? with | some c => c.get r | none => dflt) = (chunk8ListToList cs).getD (8 * q + r) dflt
+  | [], _, _, _ => by simp [chunk8ListToList]
+  | c :: rest, 0, r, hr => by
+    simp only [List.getElem?_cons_zero, chunk8ListToList, Nat.mul_zero, Nat.zero_add]
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r <;> first | rfl | omega
+  | c :: rest, q + 1, r, hr => by
+    simp only [List.getElem?_cons_succ, chunk8ListToList]
+    have hEq : 8 * (q + 1) + r = (8 * q + r) + 8 := by omega
+    rw [hEq, chunk8List_getElem?_toList dflt rest q r hr]
+    rfl
+
+inductive Front8 (α R : Type) where
+  | c0 (r : R)
+  | c1 (a0 : α) (r : R)
+  | c2 (a0 a1 : α) (r : R)
+  | c3 (a0 a1 a2 : α) (r : R)
+  | c4 (a0 a1 a2 a3 : α) (r : R)
+  | c5 (a0 a1 a2 a3 a4 : α) (r : R)
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : R)
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : R)
+
+@[expose] def chunkEnv1Push {α : Type} (e : Front8 α (List (Chunk8 α))) (v : α) : Front8 α (List (Chunk8 α)) :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+@[expose] def chunkEnv1Get? {α : Type} (e : Front8 α (List (Chunk8 α))) (i : Nat) : Option α :=
+  match e with
+  | .c0 r => chunk8ListGet? r (Nat.shiftRight i 3) (Nat.land i 7)
+  | .c1 a0 r => match i with
+    | 0 => some a0 | j + 1 => chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c2 a0 a1 r => match Nat.blt i 2 with
+    | true => match i with | 0 => some a0 | _ => some a1
+    | false => let j := Nat.sub i 2; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c3 a0 a1 a2 r => match Nat.blt i 3 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | _ => some a2
+    | false => let j := Nat.sub i 3; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c4 a0 a1 a2 a3 r => match Nat.blt i 4 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | _ => some a3
+    | false => let j := Nat.sub i 4; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c5 a0 a1 a2 a3 a4 r => match Nat.blt i 5 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | _ => some a4
+    | false => let j := Nat.sub i 5; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match Nat.blt i 6 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | k + 1 => match k with | 0 => some a4 | _ => some a5
+    | false => let j := Nat.sub i 6; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match Nat.blt i 7 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | k + 1 => match k with | 0 => some a4 | k + 1 => match k with | 0 => some a5 | _ => some a6
+    | false => let j := Nat.sub i 7; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+
+@[expose] def Front8.toListWith {α R : Type} (restToList : R → List α) : Front8 α R → List α
+  | .c0 r => restToList r
+  | .c1 a0 r => a0 :: restToList r
+  | .c2 a0 a1 r => a0 :: a1 :: restToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: restToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: restToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: restToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: restToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: restToList r
+
+private theorem chunkEnv1Push_toList {α : Type} (e : Front8 α (List (Chunk8 α))) (v : α) :
+    (chunkEnv1Push e v).toListWith chunk8ListToList = v :: e.toListWith chunk8ListToList := by
+  cases e <;> rfl
+
+private theorem chunkEnv1Get?_eq {α : Type} (e : Front8 α (List (Chunk8 α))) (i : Nat) :
+    chunkEnv1Get? e i = (e.toListWith chunk8ListToList)[i]? := by
+  cases e <;> dsimp only [chunkEnv1Get?, Front8.toListWith]
+  · exact chunk8ListGet?_idx _ i
+  · rcases i with _ | j <;> first | rfl | exact chunk8ListGet?_idx _ j
+  · rcases i with _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 2, nat_sub_add_right j 2]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 3, nat_sub_add_right j 3]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 4, nat_sub_add_right j 4]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 5, nat_sub_add_right j 5]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 6, nat_sub_add_right j 6]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 7, nat_sub_add_right j 7]; exact chunk8ListGet?_idx _ j)
+
+@[expose] def chunk8ListGet2D {α : Type} (dflt : α) : List (Chunk8 (Chunk8 α)) → Nat → Nat → Nat → α
+  | [], _, _, _ => dflt
+  | c :: _, 0, r1, r0 => (c.get r1).get r0
+  | _ :: rest, q + 1, r1, r0 => chunk8ListGet2D dflt rest q r1 r0
+
+private theorem chunk8ListGet2D_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (Chunk8 (Chunk8 α))) (q r1 r0 : Nat),
+      chunk8ListGet2D dflt cs q r1 r0 = match chunk8ListGet? cs q r1 with | some c => c.get r0 | none => dflt
+  | [], _, _, _ => rfl
+  | _ :: _, 0, _, _ => rfl
+  | _ :: rest, q + 1, r1, r0 => chunk8ListGet2D_eq dflt rest q r1 r0
+
+@[expose] def chunkEnv1Get2D {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (q r0 : Nat) : α :=
+  match r with
+  | .c0 cs => chunk8ListGet2D dflt cs (Nat.shiftRight q 3) (Nat.land q 7) r0
+  | .c1 a0 cs => match q with
+    | 0 => a0.get r0 | j + 1 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c2 a0 a1 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | j + 2 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c3 a0 a1 a2 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | 2 => a2.get r0 | j + 3 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c4 a0 a1 a2 a3 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | 2 => a2.get r0 | 3 => a3.get r0 | j + 4 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c5 a0 a1 a2 a3 a4 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | 2 => a2.get r0 | 3 => a3.get r0 | 4 => a4.get r0 | j + 5 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c6 a0 a1 a2 a3 a4 a5 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | 2 => a2.get r0 | 3 => a3.get r0 | 4 => a4.get r0 | 5 => a5.get r0 | j + 6 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+  | .c7 a0 a1 a2 a3 a4 a5 a6 cs => match q with
+    | 0 => a0.get r0 | 1 => a1.get r0 | 2 => a2.get r0 | 3 => a3.get r0 | 4 => a4.get r0 | 5 => a5.get r0 | 6 => a6.get r0 | j + 7 => chunk8ListGet2D dflt cs (Nat.shiftRight j 3) (Nat.land j 7) r0
+
+private theorem chunkEnv1Get2D_eq {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (q r0 : Nat) :
+    chunkEnv1Get2D dflt r q r0 = match chunkEnv1Get? r q with | some c => c.get r0 | none => dflt := by
+  cases r <;> dsimp only [chunkEnv1Get2D, chunkEnv1Get?]
+  · exact chunk8ListGet2D_eq dflt _ _ _ r0
+  · rcases q with _ | j <;> first | rfl | exact chunk8ListGet2D_eq dflt _ _ _ r0
+  · rcases q with _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 2, nat_sub_add_right j 2]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+  · rcases q with _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 3, nat_sub_add_right j 3]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+  · rcases q with _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 4, nat_sub_add_right j 4]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+  · rcases q with _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 5, nat_sub_add_right j 5]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+  · rcases q with _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 6, nat_sub_add_right j 6]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+  · rcases q with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 7, nat_sub_add_right j 7]; exact chunk8ListGet2D_eq dflt _ _ _ r0)
+
+@[expose] def chunkEnv1GetD {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (j : Nat) : α :=
+  match j with
+  | 0 => chunkEnv1Get2D dflt r 0 0
+  | m + 1 => chunkEnv1Get2D dflt r (Nat.shiftRight (Nat.succ m) 3) (Nat.land (Nat.succ m) 7)
+
+private theorem chunkEnv1GetD_eq {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (j : Nat) :
+    chunkEnv1GetD dflt r j = (chunk8ListToList (r.toListWith chunk8ListToList)).getD j dflt := by
+  have hMain : chunkEnv1GetD dflt r j = match chunkEnv1Get? r (Nat.shiftRight j 3) with | some c => c.get (Nat.land j 7) | none => dflt := by
+    cases j with
+    | zero => exact chunkEnv1Get2D_eq dflt r 0 0
+    | succ m => exact chunkEnv1Get2D_eq dflt r (Nat.shiftRight (Nat.succ m) 3) (Nat.land (Nat.succ m) 7)
+  rw [hMain]
+  have hS : Nat.shiftRight j 3 = j / 8 := by simp [Nat.shiftRight_eq_div_pow]
+  have hL : Nat.land j 7 = j % 8 := Nat.and_two_pow_sub_one_eq_mod j 3
+  rw [chunkEnv1Get?_eq, hS, hL]
+  have h := chunk8List_getElem?_toList dflt (r.toListWith chunk8ListToList) (j / 8) (j % 8) (Nat.mod_lt j (by decide))
+  rw [Nat.div_add_mod] at h; exact h
+
+@[expose] def ChunkEnv (α : Type) : Type := Front8 α (Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α))))
+
+@[expose] def ChunkEnv.empty {α : Type} : ChunkEnv α := Front8.c0 (Front8.c0 [])
+
+@[expose] def ChunkEnv.push {α : Type} (e : ChunkEnv α) (v : α) : ChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (chunkEnv1Push r ⟨v, a0, a1, a2, a3, a4, a5, a6⟩)
+
+@[expose] def ChunkEnv.pushList {α : Type} (e : ChunkEnv α) : List α → ChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+@[expose] def ChunkEnv.ofArgs {α : Type} (args : List α) : ChunkEnv α :=
+  ChunkEnv.empty.pushList args
+
+@[expose] def ChunkEnv.getD {α : Type} (e : ChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => chunkEnv1GetD dflt r i
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => chunkEnv1GetD dflt r j
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => chunkEnv1GetD dflt r j
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => chunkEnv1GetD dflt r j
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => chunkEnv1GetD dflt r j
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => chunkEnv1GetD dflt r j
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => chunkEnv1GetD dflt r j
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => chunkEnv1GetD dflt r j
+
+private def ChunkEnv.toList {α : Type} (e : ChunkEnv α) : List α :=
+  Front8.toListWith (fun r => chunk8ListToList (Front8.toListWith chunk8ListToList r)) e
+
+private def ChunkEnv.Equiv {α : Type} (e : ChunkEnv α) (senv : List α) : Prop :=
+  e.toList = senv
+
+private theorem ChunkEnv.equiv_empty {α : Type} : ChunkEnv.Equiv (ChunkEnv.empty : ChunkEnv α) [] := rfl
+
+private theorem ChunkEnv.equiv_push {α : Type} {e : ChunkEnv α} {senv : List α} (h : e.Equiv senv) (v : α) :
+    (e.push v).Equiv (v :: senv) := by
+  subst h
+  cases e with
+  | c7 _ _ _ _ _ _ _ r =>
+    change chunk8ListToList ((chunkEnv1Push r _).toListWith chunk8ListToList) = _
+    rw [chunkEnv1Push_toList]; rfl
+  | _ => rfl
+
+private theorem ChunkEnv.equiv_pushList {α : Type} : ∀ {e : ChunkEnv α} {senv : List α} (vs : List α),
+    e.Equiv senv → (e.pushList vs).Equiv (vs.reverse ++ senv)
+  | _, _, [], h => by simpa [pushList] using h
+  | e, senv, v :: vs, h => by simpa [pushList, List.reverse_cons, List.append_assoc] using equiv_pushList vs (equiv_push h v)
+
+private theorem ChunkEnv.equiv_ofArgs {α : Type} (args : List α) :
+    (ChunkEnv.ofArgs args).Equiv args.reverse := by
+  simpa [ofArgs] using equiv_pushList args (equiv_empty (α := α))
+
+private theorem ChunkEnv.equiv_getD {α : Type} {e : ChunkEnv α} {senv : List α} (h : e.Equiv senv) (i : Nat) (dflt : α) :
+    e.getD i dflt = senv.getD i dflt := by
+  subst h
+  cases e <;> dsimp only [ChunkEnv.getD, ChunkEnv.toList, Front8.toListWith]
+  · exact chunkEnv1GetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+
+@[expose] def forceTrie {α β : Type} (t : NatTrie α) (k : NatTrie α → β) : β :=
+  match t with
+  | .empty => k .empty
+  | .node a l r => k (.node a l r)
+
+private theorem forceTrie_eq {α β : Type} (t : NatTrie α) (k : NatTrie α → β) :
+    forceTrie t k = k t := by cases t <;> rfl
+
+@[expose] def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+  match n with | 0 => k 0 | m + 1 => k (Nat.succ m)
+
+private theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
+  cases n <;> rfl
+
+@[expose] def forceBv {w : Nat} {β : Type} (x : BitVec w) (k : BitVec w → β) : β :=
+  match x with
+  | ⟨⟨0, h⟩⟩ => k ⟨⟨0, h⟩⟩
+  | ⟨⟨m + 1, h⟩⟩ => k ⟨⟨Nat.succ m, h⟩⟩
+
+private theorem forceBv_eq {w : Nat} {β : Type} (x : BitVec w) (k : BitVec w → β) :
+    forceBv x k = k x := by
+  rcases x with ⟨⟨_ | _, _⟩⟩ <;> rfl
+
+@[expose] def mkTrieNodeR {α : Type} (v : Option α) (l' : NatTrie α) : NatTrie α → NatTrie α
+  | .empty => .node v l' .empty
+  | .node rv rl rr => .node v l' (.node rv rl rr)
+
+@[expose] def mkTrieNodeL {α : Type} (v : Option α) (r' : NatTrie α) : NatTrie α → NatTrie α
+  | .empty => mkTrieNodeR v .empty r'
+  | .node lv ll lr => mkTrieNodeR v (.node lv ll lr) r'
+
+@[expose] def forceNatTrieDeepD {α : Type} : NatTrie α → NatTrie α
+  | .empty => .empty
+  | .node v lo hi => mkTrieNodeL v (forceNatTrieDeepD hi) (forceNatTrieDeepD lo)
+
+private theorem mkTrieNodeR_eq {α : Type} (v : Option α) (l r : NatTrie α) :
+    mkTrieNodeR v l r = .node v l r := by cases r <;> rfl
+
+private theorem mkTrieNodeL_eq {α : Type} (v : Option α) (r l : NatTrie α) :
+    mkTrieNodeL v r l = .node v l r := by cases l <;> exact mkTrieNodeR_eq v _ r
+
+private theorem forceNatTrieDeepD_eq {α : Type} (t : NatTrie α) : forceNatTrieDeepD t = t := by
+  induction t with
+  | empty => rfl
+  | node v lo hi ihlo ihhi => dsimp only [forceNatTrieDeepD]; rw [mkTrieNodeL_eq, ihlo, ihhi]
+
+@[expose] def natTrieGetD {α : Type} : NatTrie α → Nat → Option α
+  | .empty, _ => none
+  | .node v lo hi, k =>
+    match k with
+    | 0 => v
+    | k' + 1 =>
+      match Nat.beq (Nat.land k' 1) 0 with
+      | true =>
+        match Nat.shiftRight k' 1 with
+        | 0 => match lo with | .empty => none | .node v' _ _ => v'
+        | m + 1 => natTrieGetD lo (Nat.succ m)
+      | false =>
+        match Nat.shiftRight k' 1 with
+        | 0 => match hi with | .empty => none | .node v' _ _ => v'
+        | m + 1 => natTrieGetD hi (Nat.succ m)
+
+private theorem natTrieGetD_eq {α : Type} : ∀ (t : NatTrie α) (k : Nat), natTrieGetD t k = t.get? k
+  | .empty, _ => rfl
+  | .node v lo hi, 0 => rfl
+  | .node v lo hi, k' + 1 => by
+    have hBeq : Nat.beq (k' + 1) 0 = false := rfl
+    have hSub : Nat.sub (k' + 1) 1 = k' := Nat.add_sub_cancel k' 1
+    dsimp only [natTrieGetD, NatTrie.get?]
+    rw [hBeq, hSub]; dsimp only
+    cases Nat.beq (Nat.land k' 1) 0 with
+    | true =>
+      cases hS : Nat.shiftRight k' 1 with
+      | zero => cases lo <;> rfl
+      | succ m => exact natTrieGetD_eq lo (Nat.succ m)
+    | false =>
+      cases hS : Nat.shiftRight k' 1 with
+      | zero => cases hi <;> rfl
+      | succ m => exact natTrieGetD_eq hi (Nat.succ m)
+
+@[expose] def natTrieSetAuxD {α : Type} : Nat → NatTrie α → Nat → Option α → NatTrie α
+  | 0, t, _, _ => t
+  | fuel + 1, t, k, v =>
+    match k with
+    | 0 =>
+      match t with
+      | .empty => match v with | none => .empty | some x => .node (some x) .empty .empty
+      | .node _ lo hi => .node v lo hi
+    | k' + 1 =>
+      match t with
+      | .empty =>
+        match v with
+        | none => .empty
+        | some _ =>
+          match Nat.beq (Nat.land k' 1) 0 with
+          | true =>
+            match Nat.shiftRight k' 1 with
+            | 0 => mkTrieNodeL none .empty (natTrieSetAuxD fuel .empty 0 v)
+            | m + 1 => mkTrieNodeL none .empty (natTrieSetAuxD fuel .empty (Nat.succ m) v)
+          | false =>
+            match Nat.shiftRight k' 1 with
+            | 0 => mkTrieNodeR none .empty (natTrieSetAuxD fuel .empty 0 v)
+            | m + 1 => mkTrieNodeR none .empty (natTrieSetAuxD fuel .empty (Nat.succ m) v)
+      | .node cur lo hi =>
+        match Nat.beq (Nat.land k' 1) 0 with
+        | true =>
+          match Nat.shiftRight k' 1 with
+          | 0 => mkTrieNodeL cur hi (natTrieSetAuxD fuel lo 0 v)
+          | m + 1 => mkTrieNodeL cur hi (natTrieSetAuxD fuel lo (Nat.succ m) v)
+        | false =>
+          match Nat.shiftRight k' 1 with
+          | 0 => mkTrieNodeR cur lo (natTrieSetAuxD fuel hi 0 v)
+          | m + 1 => mkTrieNodeR cur lo (natTrieSetAuxD fuel hi (Nat.succ m) v)
+
+private theorem natTrieSetAuxD_eq {α : Type} :
+    ∀ (fuel : Nat) (t : NatTrie α) (k : Nat) (v : Option α),
+      natTrieSetAuxD fuel t k v = NatTrie.setAux fuel t k v
+  | 0, _, _, _ => rfl
+  | fuel + 1, t, 0, v => by
+    dsimp only [natTrieSetAuxD, NatTrie.setAux]
+    cases t with
+    | empty => cases v <;> rfl
+    | node _ _ _ => rfl
+  | fuel + 1, t, k' + 1, v => by
+    have hBeq : Nat.beq (k' + 1) 0 = false := rfl
+    have hSub : Nat.sub (k' + 1) 1 = k' := Nat.add_sub_cancel k' 1
+    dsimp only [natTrieSetAuxD, NatTrie.setAux]
+    rw [hBeq, hSub]; dsimp only
+    cases t with
+    | empty =>
+      cases v with
+      | none => rfl
+      | some x =>
+        cases Nat.beq (Nat.land k' 1) 0 <;>
+          (cases hS : Nat.shiftRight k' 1 <;>
+            simp only [mkTrieNodeL_eq, mkTrieNodeR_eq, natTrieSetAuxD_eq fuel])
+    | node cur lo hi =>
+      cases Nat.beq (Nat.land k' 1) 0 <;>
+        (cases hS : Nat.shiftRight k' 1 <;>
+          simp only [mkTrieNodeL_eq, mkTrieNodeR_eq, natTrieSetAuxD_eq fuel])
+
+@[expose] def natTrieSetD {α : Type} (t : NatTrie α) (k : Nat) (v : Option α) : NatTrie α :=
+  natTrieSetAuxD (Nat.add k 1) t k v
+
+private theorem natTrieSetD_eq {α : Type} (t : NatTrie α) (k : Nat) (v : Option α) :
+    natTrieSetD t k v = t.set k v :=
+  natTrieSetAuxD_eq (Nat.add k 1) t k v
+
+@[expose] def mkChunkEnv0 {α : Type} : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α))) → ChunkEnv α
+  | .c0 r => .c0 (.c0 r)
+  | .c1 a0 r => .c0 (.c1 a0 r)
+  | .c2 a0 a1 r => .c0 (.c2 a0 a1 r)
+  | .c3 a0 a1 a2 r => .c0 (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => .c0 (.c4 a0 a1 a2 a3 r)
+  | .c5 a0 a1 a2 a3 a4 r => .c0 (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c0 (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem mkChunkEnv0_eq {α : Type} (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) :
+    mkChunkEnv0 r = .c0 r := by cases r <;> rfl
+
+@[expose] def chunkEnvPushD {α : Type} (e : ChunkEnv α) (v : α) : ChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => mkChunkEnv0 (chunkEnv1Push r ⟨v, a0, a1, a2, a3, a4, a5, a6⟩)
+
+private theorem chunkEnvPushD_eq {α : Type} (e : ChunkEnv α) (v : α) :
+    chunkEnvPushD e v = e.push v := by
+  cases e with
+  | c7 _ _ _ _ _ _ _ r => exact mkChunkEnv0_eq _
+  | _ => rfl
+
+@[expose] def chunkEnvPushListD {α : Type} : List α → ChunkEnv α → ChunkEnv α
+  | [], acc => acc
+  | v :: rest, acc =>
+    match chunkEnvPushD acc v with
+    | .c0 r => chunkEnvPushListD rest (.c0 r)
+    | .c1 a0 r => chunkEnvPushListD rest (.c1 a0 r)
+    | .c2 a0 a1 r => chunkEnvPushListD rest (.c2 a0 a1 r)
+    | .c3 a0 a1 a2 r => chunkEnvPushListD rest (.c3 a0 a1 a2 r)
+    | .c4 a0 a1 a2 a3 r => chunkEnvPushListD rest (.c4 a0 a1 a2 a3 r)
+    | .c5 a0 a1 a2 a3 a4 r => chunkEnvPushListD rest (.c5 a0 a1 a2 a3 a4 r)
+    | .c6 a0 a1 a2 a3 a4 a5 r => chunkEnvPushListD rest (.c6 a0 a1 a2 a3 a4 a5 r)
+    | .c7 a0 a1 a2 a3 a4 a5 a6 r => chunkEnvPushListD rest (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem chunkEnvPushListD_eq {α : Type} (vs : List α) (acc : ChunkEnv α) :
+    chunkEnvPushListD vs acc = acc.pushList vs := by
+  induction vs generalizing acc with
+  | nil => rfl
+  | cons v rest ih =>
+    dsimp only [chunkEnvPushListD, ChunkEnv.pushList]
+    rw [chunkEnvPushD_eq]
+    cases acc.push v <;> exact ih _
+
+@[expose] def chunkEnvOfArgsD {α : Type} (args : List α) : ChunkEnv α :=
+  chunkEnvPushListD args ChunkEnv.empty
+
+private theorem chunkEnvOfArgsD_eq {α : Type} (args : List α) :
+    chunkEnvOfArgsD args = ChunkEnv.ofArgs args :=
+  chunkEnvPushListD_eq args ChunkEnv.empty
+
+@[expose] def forceListSpineD {α : Type} : List α → List α
+  | [] => []
+  | x :: rest => match forceListSpineD rest with | [] => [x] | y :: ys => x :: y :: ys
+
+private theorem forceListSpineD_eq {α : Type} (xs : List α) : forceListSpineD xs = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => dsimp only [forceListSpineD]; rw [ih]; cases rest <;> rfl
+
+@[expose] def forceFront8ListD {α : Type} : Front8 α (List (Chunk8 α)) → Front8 α (List (Chunk8 α))
+  | .c0 r => match forceListSpineD r with | [] => .c0 [] | y :: ys => .c0 (y :: ys)
+  | .c1 a0 r => match forceListSpineD r with | [] => .c1 a0 [] | y :: ys => .c1 a0 (y :: ys)
+  | .c2 a0 a1 r => match forceListSpineD r with | [] => .c2 a0 a1 [] | y :: ys => .c2 a0 a1 (y :: ys)
+  | .c3 a0 a1 a2 r => match forceListSpineD r with | [] => .c3 a0 a1 a2 [] | y :: ys => .c3 a0 a1 a2 (y :: ys)
+  | .c4 a0 a1 a2 a3 r => match forceListSpineD r with | [] => .c4 a0 a1 a2 a3 [] | y :: ys => .c4 a0 a1 a2 a3 (y :: ys)
+  | .c5 a0 a1 a2 a3 a4 r => match forceListSpineD r with | [] => .c5 a0 a1 a2 a3 a4 [] | y :: ys => .c5 a0 a1 a2 a3 a4 (y :: ys)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match forceListSpineD r with | [] => .c6 a0 a1 a2 a3 a4 a5 [] | y :: ys => .c6 a0 a1 a2 a3 a4 a5 (y :: ys)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match forceListSpineD r with | [] => .c7 a0 a1 a2 a3 a4 a5 a6 [] | y :: ys => .c7 a0 a1 a2 a3 a4 a5 a6 (y :: ys)
+
+private theorem forceFront8ListD_eq {α : Type} (f : Front8 α (List (Chunk8 α))) :
+    forceFront8ListD f = f := by
+  cases f with
+  | c0 r | c1 _ r | c2 _ _ r | c3 _ _ _ r | c4 _ _ _ _ r | c5 _ _ _ _ _ r | c6 _ _ _ _ _ _ r | c7 _ _ _ _ _ _ _ r =>
+    dsimp only [forceFront8ListD]; rw [forceListSpineD_eq]; cases r <;> rfl
+
+@[expose] def mkChunkEnvWith {α : Type} (e : ChunkEnv α) :
+    Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α))) → ChunkEnv α
+  | .c0 r => match e with | .c0 _ => .c0 (.c0 r) | .c1 a0 _ => .c1 a0 (.c0 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c0 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c0 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c0 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c0 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c0 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c0 r)
+  | .c1 b0 r => match e with | .c0 _ => .c0 (.c1 b0 r) | .c1 a0 _ => .c1 a0 (.c1 b0 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c1 b0 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c1 b0 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c1 b0 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c1 b0 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c1 b0 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c1 b0 r)
+  | .c2 b0 b1 r => match e with | .c0 _ => .c0 (.c2 b0 b1 r) | .c1 a0 _ => .c1 a0 (.c2 b0 b1 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c2 b0 b1 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c2 b0 b1 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c2 b0 b1 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c2 b0 b1 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c2 b0 b1 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c2 b0 b1 r)
+  | .c3 b0 b1 b2 r => match e with | .c0 _ => .c0 (.c3 b0 b1 b2 r) | .c1 a0 _ => .c1 a0 (.c3 b0 b1 b2 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c3 b0 b1 b2 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c3 b0 b1 b2 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c3 b0 b1 b2 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c3 b0 b1 b2 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c3 b0 b1 b2 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c3 b0 b1 b2 r)
+  | .c4 b0 b1 b2 b3 r => match e with | .c0 _ => .c0 (.c4 b0 b1 b2 b3 r) | .c1 a0 _ => .c1 a0 (.c4 b0 b1 b2 b3 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c4 b0 b1 b2 b3 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c4 b0 b1 b2 b3 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c4 b0 b1 b2 b3 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c4 b0 b1 b2 b3 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c4 b0 b1 b2 b3 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c4 b0 b1 b2 b3 r)
+  | .c5 b0 b1 b2 b3 b4 r => match e with | .c0 _ => .c0 (.c5 b0 b1 b2 b3 b4 r) | .c1 a0 _ => .c1 a0 (.c5 b0 b1 b2 b3 b4 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c5 b0 b1 b2 b3 b4 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c5 b0 b1 b2 b3 b4 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c5 b0 b1 b2 b3 b4 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c5 b0 b1 b2 b3 b4 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c5 b0 b1 b2 b3 b4 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c5 b0 b1 b2 b3 b4 r)
+  | .c6 b0 b1 b2 b3 b4 b5 r => match e with | .c0 _ => .c0 (.c6 b0 b1 b2 b3 b4 b5 r) | .c1 a0 _ => .c1 a0 (.c6 b0 b1 b2 b3 b4 b5 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c6 b0 b1 b2 b3 b4 b5 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c6 b0 b1 b2 b3 b4 b5 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c6 b0 b1 b2 b3 b4 b5 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c6 b0 b1 b2 b3 b4 b5 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c6 b0 b1 b2 b3 b4 b5 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c6 b0 b1 b2 b3 b4 b5 r)
+  | .c7 b0 b1 b2 b3 b4 b5 b6 r => match e with | .c0 _ => .c0 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c1 a0 _ => .c1 a0 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c2 a0 a1 _ => .c2 a0 a1 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c3 a0 a1 a2 _ => .c3 a0 a1 a2 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c4 a0 a1 a2 a3 _ => .c4 a0 a1 a2 a3 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c5 a0 a1 a2 a3 a4 _ => .c5 a0 a1 a2 a3 a4 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c6 a0 a1 a2 a3 a4 a5 _ => .c6 a0 a1 a2 a3 a4 a5 (.c7 b0 b1 b2 b3 b4 b5 b6 r) | .c7 a0 a1 a2 a3 a4 a5 a6 _ => .c7 a0 a1 a2 a3 a4 a5 a6 (.c7 b0 b1 b2 b3 b4 b5 b6 r)
+
+@[expose] def forceChunkEnvD {α : Type} (e : ChunkEnv α) : ChunkEnv α :=
+  match e with
+  | .c0 r => mkChunkEnvWith (.c0 r) (forceFront8ListD r)
+  | .c1 a0 r => mkChunkEnvWith (.c1 a0 r) (forceFront8ListD r)
+  | .c2 a0 a1 r => mkChunkEnvWith (.c2 a0 a1 r) (forceFront8ListD r)
+  | .c3 a0 a1 a2 r => mkChunkEnvWith (.c3 a0 a1 a2 r) (forceFront8ListD r)
+  | .c4 a0 a1 a2 a3 r => mkChunkEnvWith (.c4 a0 a1 a2 a3 r) (forceFront8ListD r)
+  | .c5 a0 a1 a2 a3 a4 r => mkChunkEnvWith (.c5 a0 a1 a2 a3 a4 r) (forceFront8ListD r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => mkChunkEnvWith (.c6 a0 a1 a2 a3 a4 a5 r) (forceFront8ListD r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => mkChunkEnvWith (.c7 a0 a1 a2 a3 a4 a5 a6 r) (forceFront8ListD r)
+
+private theorem forceChunkEnvD_eq {α : Type} (e : ChunkEnv α) : forceChunkEnvD e = e := by
+  cases e with
+  | c0 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c1 a0 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c2 a0 a1 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c3 a0 a1 a2 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c4 a0 a1 a2 a3 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c5 a0 a1 a2 a3 a4 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c6 a0 a1 a2 a3 a4 a5 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+  | c7 a0 a1 a2 a3 a4 a5 a6 r => dsimp only [forceChunkEnvD]; rw [forceFront8ListD_eq]; cases r <;> rfl
+
+@[expose] def rValListAllLive : List RVal → Bool
+  | [] => true
+  | v :: rest => match v with | .dead => false | _ => rValListAllLive rest
+
+private theorem rValListAllLive_eq (xs : List RVal) : rValListAllLive xs = xs.all RVal.isLive := by
+  induction xs with
+  | nil => rfl
+  | cons v rest ih =>
+    dsimp only [rValListAllLive, List.all_cons]
+    cases v <;> simp only [RVal.isLive, Bool.false_and, Bool.true_and, ih]
+
+@[expose] def rValCompatPass (i : Nat) : RVal → Bool | .pass j => Nat.beq i j | _ => false
+@[expose] def rValCompatSlotPtr : RVal → Bool | .slotPtr => true | _ => false
+@[expose] def rValCompatSampled : RVal → Bool | .sampled => true | _ => false
+@[expose] def rValCompatSampledShl1 : RVal → Bool | .sampledShl1 => true | _ => false
+@[expose] def rValCompatWbPtr (accIsZero : Bool) (delta : Nat) : RVal → Bool
+  | .wbPtr => true
+  | .stAddr k => accIsZero && Nat.beq k 0 && Nat.beq delta 0
+  | _ => false
+@[expose] def rValCompatLdAddr (i : Nat) : RVal → Bool | .ldAddr j => Nat.beq i j | _ => false
+@[expose] def rValCompatAcc (delta k1 : Nat) : RVal → Bool | .acc k2 => Nat.beq k1 (Nat.add k2 delta) | _ => false
+@[expose] def rValCompatAccShl1 (delta k1 : Nat) : RVal → Bool | .accShl1 k2 => Nat.beq k1 (Nat.add k2 delta) | _ => false
+@[expose] def rValCompatStAddr (delta k1 : Nat) : RVal → Bool | .stAddr k2 => Nat.beq k1 (Nat.add k2 delta) | _ => false
+@[expose] def rValCompatConst64 (accIsZero : Bool) (delta : Nat) (v1 : BitVec 64) : RVal → Bool
+  | .const64 v2 => Nat.beq v1.toNat v2.toNat
+  | .acc k => accIsZero && Nat.beq v1.toNat (Nat.mod (Nat.add k delta) 18446744073709551616)
+  | .accShl1 k => accIsZero && Nat.beq v1.toNat (Nat.mod (Nat.mul 2 (Nat.add k delta)) 18446744073709551616)
+  | _ => false
+@[expose] def rValCompatConst32 (v1 : BitVec 32) : RVal → Bool | .const32 v2 => Nat.beq v1.toNat v2.toNat | _ => false
+@[expose] def rValCompatB8 (i : Nat) : RVal → Bool | .b8 j => Nat.beq i j | _ => false
+@[expose] def rValCompatB64 (i : Nat) : RVal → Bool | .b64 j => Nat.beq i j | _ => false
+@[expose] def rValCompatB32 (i : Nat) : RVal → Bool | .b32 j => Nat.beq i j | _ => false
+@[expose] def rValCompatBShr4 (i : Nat) : RVal → Bool | .bShr4 j => Nat.beq i j | _ => false
+@[expose] def rValCompatBShr4_64 (i : Nat) : RVal → Bool | .bShr4_64 j => Nat.beq i j | _ => false
+@[expose] def rValCompatBShl4 (i : Nat) : RVal → Bool | .bShl4 j => Nat.beq i j | _ => false
+@[expose] def rValCompatC32 (c1 : Nat) : RVal → Bool | .c32 c2 => Nat.beq c1 c2 | _ => false
+@[expose] def rValCompatC64 (c1 : Nat) : RVal → Bool | .c64 c2 => Nat.beq c1 c2 | _ => false
+@[expose] def rValCompatC16 (c1 : Nat) : RVal → Bool | .c16 c2 => Nat.beq c1 c2 | _ => false
+@[expose] def rValCompatCSub (c1 : Nat) (k1 : BitVec 32) : RVal → Bool | .cSub c2 k2 => Nat.beq c1 c2 && Nat.beq k1.toNat k2.toNat | _ => false
+@[expose] def rValCompatCEq (c1 : Nat) (k1 : BitVec 32) : RVal → Bool | .cEq c2 k2 => Nat.beq c1 c2 && Nat.beq k1.toNat k2.toNat | _ => false
+@[expose] def rValCompatCNe (c1 : Nat) (k1 : BitVec 32) : RVal → Bool | .cNe c2 k2 => Nat.beq c1 c2 && Nat.beq k1.toNat k2.toNat | _ => false
+@[expose] def rValCompatCUge3328 (c1 : Nat) : RVal → Bool | .cUge3328 c2 => Nat.beq c1 c2 | _ => false
+@[expose] def rValCompatCLt (c1 : Nat) : RVal → Bool | .cLt c2 => Nat.beq c1 c2 | _ => false
+@[expose] def rValCompatCGe (c1 : Nat) : RVal → Bool | .cGe c2 => Nat.beq c1 c2 | _ => false
+
+@[expose] def rValCompatFast (accIsZero : Bool) (delta : Nat) (a e : RVal) : Bool :=
+  match a with
+  | .pass i => rValCompatPass i e
+  | .slotPtr => rValCompatSlotPtr e
+  | .sampled => rValCompatSampled e
+  | .sampledShl1 => rValCompatSampledShl1 e
+  | .wbPtr => rValCompatWbPtr accIsZero delta e
+  | .ldAddr i => rValCompatLdAddr i e
+  | .acc k1 => rValCompatAcc delta k1 e
+  | .accShl1 k1 => rValCompatAccShl1 delta k1 e
+  | .stAddr k1 => rValCompatStAddr delta k1 e
+  | .const64 v1 => rValCompatConst64 accIsZero delta v1 e
+  | .const32 v1 => rValCompatConst32 v1 e
+  | .b8 i => rValCompatB8 i e
+  | .b64 i => rValCompatB64 i e
+  | .b32 i => rValCompatB32 i e
+  | .bShr4 i => rValCompatBShr4 i e
+  | .bShr4_64 i => rValCompatBShr4_64 i e
+  | .bShl4 i => rValCompatBShl4 i e
+  | .c32 c1 => rValCompatC32 c1 e
+  | .c64 c1 => rValCompatC64 c1 e
+  | .c16 c1 => rValCompatC16 c1 e
+  | .cSub c1 k1 => rValCompatCSub c1 k1 e
+  | .cEq c1 k1 => rValCompatCEq c1 k1 e
+  | .cNe c1 k1 => rValCompatCNe c1 k1 e
+  | .cUge3328 c1 => rValCompatCUge3328 c1 e
+  | .cLt c1 => rValCompatCLt c1 e
+  | .cGe c1 => rValCompatCGe c1 e
+  | .dead => false
+
+@[expose] def rArgsCompatEnv (accIsZero : Bool) (delta : Nat) (env : ChunkEnv RVal) :
+    List VarId → List RVal → Bool
+  | [], [] => true
+  | i :: is, e :: es => rValCompatFast accIsZero delta (env.getD i .dead) e && rArgsCompatEnv accIsZero delta env is es
+  | _, _ => false
+
+private theorem rValCompatFast_eq (accIsZero : Bool) (delta : Nat) (a e : RVal) :
+    rValCompatFast accIsZero delta a e = rValCompat accIsZero delta a e := by
+  have hNatBeqF : ∀ {x y : Nat}, x ≠ y → Nat.beq x y = false := fun {x y} hNe => by
+    cases h : Nat.beq x y with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true h) hNe
+  have hB64 : ∀ (v : BitVec 64) (n : Nat),
+      Nat.beq v.toNat (n % 18446744073709551616) = decide (v = BitVec.ofNat 64 n) := fun v n => by
+    by_cases h : v = BitVec.ofNat 64 n
+    · subst h; simp [BitVec.toNat_ofNat]
+    · have hNe : v.toNat ≠ n % 18446744073709551616 := fun heq => h (BitVec.eq_of_toNat_eq (by simpa [BitVec.toNat_ofNat] using heq))
+      simp [h, hNatBeqF hNe]
+  have hD0 : Nat.beq delta 0 = decide (delta = 0) := by
+    by_cases h : delta = 0
+    · subst h; rfl
+    · simp [h, hNatBeqF h]
+  have hNatAdd : ∀ x y : Nat, Nat.add x y = x + y := fun _ _ => rfl
+  cases a with
+  | const64 v =>
+    cases e with
+    | acc k =>
+      simp only [rValCompatFast, rValCompatConst64, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq,
+        Bool.true_and, Bool.false_or]
+      exact congrArg (accIsZero && ·) (hB64 v (k + delta))
+    | accShl1 k =>
+      simp only [rValCompatFast, rValCompatConst64, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq,
+        Bool.true_and, Bool.false_or]
+      exact congrArg (accIsZero && ·) (hB64 v (2 * (k + delta)))
+    | _ =>
+      simp only [rValCompatFast, rValCompatConst64, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq,
+        Bool.true_and, Bool.and_false, Bool.or_false]
+  | wbPtr =>
+    cases e with
+    | stAddr k =>
+      cases k <;> simp [rValCompatFast, rValCompatWbPtr, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq, hD0]
+    | _ =>
+      simp only [rValCompatFast, rValCompatWbPtr, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq,
+        Bool.true_and, Bool.and_false, Bool.or_false]
+  | _ =>
+    cases e <;> simp only [rValCompatFast, rValCompatPass, rValCompatSlotPtr, rValCompatSampled, rValCompatSampledShl1,
+      rValCompatLdAddr, rValCompatAcc, rValCompatAccShl1, rValCompatStAddr, rValCompatConst32,
+      rValCompatB8, rValCompatB64, rValCompatB32, rValCompatBShr4, rValCompatBShr4_64, rValCompatBShl4,
+      rValCompatC32, rValCompatC64, rValCompatC16, rValCompatCSub, rValCompatCEq, rValCompatCNe,
+      rValCompatCUge3328, rValCompatCLt, rValCompatCGe, rValCompat, RVal.isLive, RVal.shiftAcc, BEq.beq, RVal.beq,
+      hNatAdd, Bool.true_and, Bool.false_and, Bool.and_false, Bool.or_false]
+
+private theorem rArgsCompatEnv_eq (accIsZero : Bool) (delta : Nat) (env : ChunkEnv RVal) :
+    ∀ (argIdxs : List VarId) (expected : List RVal),
+      rArgsCompatEnv accIsZero delta env argIdxs expected =
+        rArgsCompat accIsZero delta (argIdxs.map fun i => env.getD i .dead) expected
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | i :: is, e :: es => by
+      change (rValCompatFast accIsZero delta (env.getD i .dead) e && rArgsCompatEnv accIsZero delta env is es) =
+        (rValCompat accIsZero delta (env.getD i .dead) e && rArgsCompat accIsZero delta (is.map fun i => env.getD i .dead) es)
+      rw [rValCompatFast_eq, rArgsCompatEnv_eq]
+
+@[expose] def simRejZext32_64 (accIsZero : Bool) : RVal → Option RVal
+  | .const32 c =>
+    match accIsZero with
+    | true => match Nat.beq c.toNat 1 with | true => some (.acc 1) | false => some (.const64 (c.zeroExtend 64))
+    | false => some (.const64 (c.zeroExtend 64))
+  | .c32 c => some (.c64 c)
+  | .bShr4 idx => some (.bShr4_64 idx)
+  | _ => none
+
+@[expose] def simRejTrunc64_32 : RVal → Option RVal
+  | .b64 idx => some (.b32 idx)
+  | .c64 c => some (.c32 c)
+  | .bShr4_64 idx => some (.bShr4 idx)
+  | _ => none
+
+@[expose] def simRejBoolNot : RVal → Option RVal
+  | .cGe c => some (.cLt c)
+  | .cLt c => some (.cGe c)
+  | .cEq c k => some (.cNe c k)
+  | _ => none
+
+@[expose] def simRejPure1 (accIsZero : Bool) (op : CorePureOp) (v : RVal) : Option RVal :=
+  match op with
+  | .zext .w8 .w64 => match v with | .b8 idx => some (.b64 idx) | _ => none
+  | .zext .w32 .w64 => simRejZext32_64 accIsZero v
+  | .trunc .w64 .w32 => simRejTrunc64_32 v
+  | .trunc .w64 .w16 => match v with | .c64 c => some (.c16 c) | _ => none
+  | .boolNot => simRejBoolNot v
+  | _ => none
+
+@[expose] def simRejInsertBits (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .b32 bi =>
+    match v2 with
+    | .b32 bj =>
+      match Nat.beq bj (Nat.add bi 1) with
+      | true =>
+        match Nat.beq (Nat.mod bi 3) 0 with
+        | true =>
+          match Nat.blt bi 24 with
+          | true =>
+            match Nat.mul 2 (Nat.div bi 3) with
+            | 0 => some (.c32 0)
+            | m + 1 => some (.c32 (Nat.succ m))
+          | false => none
+        | false => none
+      | false => none
+    | _ => none
+  | _ => none
+
+@[expose] def simRejAdd64Ld (off : Nat) : RVal → Option RVal
+  | .const64 c =>
+    match Nat.mod (Nat.add off c.toNat) 18446744073709551616 with
+    | 0 => some (.ldAddr 0)
+    | m + 1 => match Nat.blt (Nat.succ m) 24 with | true => some (.ldAddr (Nat.succ m)) | false => none
+  | _ => none
+
+@[expose] def simRejAdd64Const (c : BitVec 64) : RVal → Option RVal
+  | .ldAddr off =>
+    match Nat.mod (Nat.add off c.toNat) 18446744073709551616 with
+    | 0 => some (.ldAddr 0)
+    | m + 1 => match Nat.blt (Nat.succ m) 24 with | true => some (.ldAddr (Nat.succ m)) | false => none
+  | .acc k =>
+    match Nat.blt c.toNat 32 with
+    | true =>
+      match Nat.add k c.toNat with
+      | 0 => some (.acc 0)
+      | m + 1 => some (.acc (Nat.succ m))
+    | false => none
+  | _ => none
+
+@[expose] def simRejAdd64Acc (k : Nat) : RVal → Option RVal
+  | .const64 c =>
+    match Nat.blt c.toNat 32 with
+    | true =>
+      match Nat.add k c.toNat with
+      | 0 => some (.acc 0)
+      | m + 1 => some (.acc (Nat.succ m))
+    | false => none
+  | _ => none
+
+@[expose] def simRejAdd64 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .ldAddr off => simRejAdd64Ld off v2
+  | .const64 c => simRejAdd64Const c v2
+  | .slotPtr => match v2 with | .sampledShl1 => some .wbPtr | _ => none
+  | .sampledShl1 => match v2 with | .slotPtr => some .wbPtr | _ => none
+  | .wbPtr => match v2 with | .accShl1 k => some (.stAddr k) | _ => none
+  | .accShl1 k => match v2 with | .wbPtr => some (.stAddr k) | _ => none
+  | .acc k => simRejAdd64Acc k v2
+  | _ => none
+
+@[expose] def simRejShl64 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .sampled => match v2 with | .const64 c => (match Nat.beq c.toNat 1 with | true => some .sampledShl1 | false => none) | _ => none
+  | .acc k => match v2 with | .const64 c => (match Nat.beq c.toNat 1 with | true => some (.accShl1 k) | false => none) | _ => none
+  | _ => none
+
+@[expose] def simRejOr64Const (accIsZero : Bool) (a : BitVec 64) : RVal → Option RVal
+  | .const64 b =>
+    match accIsZero with
+    | true =>
+      match Nat.beq a.toNat 0 with
+      | true => match Nat.beq b.toNat 0 with | true => some (.acc 0) | false => some (.const64 (a ||| b))
+      | false => some (.const64 (a ||| b))
+    | false => some (.const64 (a ||| b))
+  | x =>
+    match Nat.beq a.toNat 0 with
+    | true => match x.isW64 with | true => some x | false => none
+    | false => none
+
+@[expose] def simRejOr64 (accIsZero : Bool) (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .const64 a => simRejOr64Const accIsZero a v2
+  | x =>
+    match v2 with
+    | .const64 b => match Nat.beq b.toNat 0 with | true => (match x.isW64 with | true => some x | false => none) | false => none
+    | _ => none
+
+@[expose] def simRejLshr32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .b32 idx => match v2 with | .const32 c => (match Nat.beq c.toNat 4 with | true => some (.bShr4 idx) | false => none) | _ => none
+  | _ => none
+
+@[expose] def simRejShl32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .b32 idx => match v2 with | .const32 c => (match Nat.beq c.toNat 4 with | true => some (.bShl4 idx) | false => none) | _ => none
+  | _ => none
+
+@[expose] def simRejOr32Pair (bi bj : Nat) : Option RVal :=
+  match Nat.beq bj (Nat.add bi 1) with
+  | true =>
+    match Nat.beq (Nat.mod bi 3) 1 with
+    | true =>
+      match Nat.blt bi 24 with
+      | true =>
+        match Nat.add (Nat.mul 2 (Nat.div bi 3)) 1 with
+        | 0 => some (.c32 0)
+        | m + 1 => some (.c32 (Nat.succ m))
+      | false => none
+    | false => none
+  | false => none
+
+@[expose] def simRejOr32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .bShr4 bi => match v2 with | .bShl4 bj => simRejOr32Pair bi bj | _ => none
+  | .bShl4 bj => match v2 with | .bShr4 bi => simRejOr32Pair bi bj | _ => none
+  | _ => none
+
+@[expose] def simRejSub32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .c32 c => match v2 with | .const32 k => some (.cSub c k) | _ => none
+  | _ => none
+
+@[expose] def simRejCmpEq32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .cSub c k => match v2 with | .const32 z => (match Nat.beq z.toNat 0 with | true => some (.cEq c k) | false => some .dead) | _ => some .dead
+  | .const32 z => match v2 with | .cSub c k => (match Nat.beq z.toNat 0 with | true => some (.cEq c k) | false => some .dead) | _ => some .dead
+  | _ => some .dead
+
+@[expose] def simRejCmpUge32 (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .c32 c =>
+    match v2 with
+    | .const32 k =>
+      match Nat.beq k.toNat 3329 with
+      | true => some (.cGe c)
+      | false => match Nat.beq k.toNat 3328 with | true => some (.cUge3328 c) | false => some .dead
+    | _ => none
+  | _ => none
+
+@[expose] def simRejBoolAnd (v1 v2 : RVal) : Option RVal :=
+  match v1 with
+  | .cUge3328 c1 =>
+    match v2 with
+    | .cNe c2 k => match Nat.beq c1 c2 with | true => (match Nat.beq k.toNat 3328 with | true => some (.cGe c1) | false => none) | false => none
+    | _ => none
+  | .cNe c2 k =>
+    match v2 with
+    | .cUge3328 c1 => match Nat.beq c1 c2 with | true => (match Nat.beq k.toNat 3328 with | true => some (.cGe c1) | false => none) | false => none
+    | _ => none
+  | _ => none
+
+@[expose] def simRejPure2 (accIsZero : Bool) (op : CorePureOp) (v1 v2 : RVal) : Option RVal :=
+  match op with
+  | .insertBits .w32 8 4 => simRejInsertBits v1 v2
+  | .bin .add .w64 => simRejAdd64 v1 v2
+  | .bin .shl .w64 => simRejShl64 v1 v2
+  | .bin .or .w64 => simRejOr64 accIsZero v1 v2
+  | .bin .lshr .w32 => simRejLshr32 v1 v2
+  | .bin .shl .w32 => simRejShl32 v1 v2
+  | .bin .or .w32 => simRejOr32 v1 v2
+  | .bin .sub .w32 => simRejSub32 v1 v2
+  | .cmp .eq .w32 => simRejCmpEq32 v1 v2
+  | .cmp .uge .w32 => simRejCmpUge32 v1 v2
+  | .boolAnd => simRejBoolAnd v1 v2
+  | _ => none
+
+@[expose] def simRejPureFast (accIsZero : Bool) (op : CorePureOp) (argIdxs : List VarId) (env : ChunkEnv RVal) :
+    Option RVal :=
+  match argIdxs with
+  | [] =>
+    match op with
+    | .const .w64 v => some (.const64 v)
+    | .const .w32 v => some (.const32 v)
+    | _ => none
+  | [i] => simRejPure1 accIsZero op (env.getD i .dead)
+  | [i, j] =>
+    match op with
+    | .cmp .slt .w32 | .ovf .subS .w32 => some .dead
+    | _ => simRejPure2 accIsZero op (env.getD i .dead) (env.getD j .dead)
+  | _ => none
+
+private theorem nat_blt_eq_decide (a b : Nat) : Nat.blt a b = decide (a < b) := by
+  by_cases h : a < b
+  · simp [h, show Nat.blt a b = true from Nat.ble_eq.mpr h]
+  · simp [h]; cases hb : Nat.blt a b with
+    | false => rfl
+    | true => have := Nat.lt_of_succ_le (Nat.le_of_ble_eq_true hb); omega
+
+private theorem simRejPure1_eq (accIsZero : Bool) (op : CorePureOp) (v : RVal) :
+    simRejPure1 accIsZero op v = simRejPure accIsZero op [v] := by
+  have hBv32 : ∀ (x : BitVec 32), Nat.beq x.toNat 1 = (x == 1#32) := fun x => rfl
+  cases op with
+  | zext w1 w2 =>
+    cases w1 with
+    | w8 => cases w2 with | w64 => cases v <;> rfl | _ => rfl
+    | w32 =>
+      cases w2 with
+      | w64 =>
+        cases v with
+        | const32 c => cases accIsZero <;> cases h : Nat.beq c.toNat 1 <;> simp [simRejPure1, simRejZext32_64, simRejPure, ← hBv32, h]
+        | c32 _ | bShr4 _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | _ => rfl
+  | trunc w1 w2 =>
+    cases w1 with
+    | w64 =>
+      cases w2 with
+      | w32 => cases v <;> rfl
+      | w16 => cases v <;> rfl
+      | _ => rfl
+    | _ => rfl
+  | boolNot => cases v <;> rfl
+  | const w _ => cases w <;> rfl
+  | insertBits _ _ _ | bin _ _ | cmp _ _ | ovf _ _ =>
+    unfold simRejPure1 simRejPure; split <;> first | rfl | simp_all
+  | _ => cases v <;> rfl
+
+private theorem nat_match_succ_c32 (n : Nat) :
+    (match n with | 0 => some (RVal.c32 0) | m + 1 => some (RVal.c32 (Nat.succ m))) = some (.c32 n) := by
+  cases n <;> rfl
+
+private theorem nat_match_succ_acc (n : Nat) :
+    (match n with | 0 => some (RVal.acc 0) | m + 1 => some (RVal.acc (Nat.succ m))) = some (.acc n) := by
+  cases n <;> rfl
+
+private theorem nat_match_succ_ldAddr (n : Nat) :
+    (match n with
+      | 0 => some (RVal.ldAddr 0)
+      | m + 1 => match Nat.blt (Nat.succ m) 24 with | true => some (.ldAddr (Nat.succ m)) | false => none) =
+      if decide (n < 24) = true then some (.ldAddr n) else none := by
+  cases n with
+  | zero => rfl
+  | succ m =>
+    dsimp only; rw [nat_blt_eq_decide]
+    cases decide (m + 1 < 24) <;> rfl
+
+private theorem simRejPure2_eq (accIsZero : Bool) (op : CorePureOp) (v1 v2 : RVal)
+    (hNotSlt : op ≠ .cmp .slt .w32) (hNotSubS : op ≠ .ovf .subS .w32) :
+    simRejPure2 accIsZero op v1 v2 = simRejPure accIsZero op [v1, v2] := by
+  have hBvAdd : ∀ (off : Nat) (c : BitVec 64),
+      Nat.mod (Nat.add off c.toNat) 18446744073709551616 = (BitVec.ofNat 64 off + c).toNat := fun off c => by
+    change (off + c.toNat) % 2 ^ 64 = (BitVec.ofNat 64 off + c).toNat
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; exact (Nat.mod_add_mod off (2 ^ 64) c.toNat).symm
+  have hBv32 : ∀ (v : BitVec 32) (n : Nat), n < 2 ^ 32 →
+      Nat.beq v.toNat n = (v == BitVec.ofNat 32 n) := fun v n hn => by
+    change Nat.beq v.toNat n = (v.toNat == (BitVec.ofNat 32 n).toNat)
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; rfl
+  have hBv64 : ∀ (v : BitVec 64) (n : Nat), n < 2 ^ 64 →
+      Nat.beq v.toNat n = (v == BitVec.ofNat 64 n) := fun v n hn => by
+    change Nat.beq v.toNat n = (v.toNat == (BitVec.ofNat 64 n).toNat)
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; rfl
+  have hMatchIte : ∀ {α : Type} (b : Bool) (t f : α),
+      (match b with | true => t | false => f) = (if b = true then t else f) := fun b _ _ => by cases b <;> rfl
+  cases op with
+  | insertBits w lo width =>
+    cases w with
+    | w32 =>
+      by_cases hlo : lo = 8
+      · subst hlo; by_cases hwd : width = 4
+        · subst hwd
+          cases v1 with
+          | b32 bi =>
+            cases v2 with
+            | b32 bj =>
+              unfold simRejPure2 simRejInsertBits simRejPure; dsimp only
+              by_cases ha : bj = bi + 1
+              · subst ha
+                have h1 : Nat.beq (bi + 1) (Nat.add bi 1) = true := Nat.beq_refl _
+                rw [h1]; dsimp only
+                by_cases hb : bi % 3 = 0
+                · have h2 : Nat.beq (Nat.mod bi 3) 0 = true := by change (bi % 3 == 0) = true; simp [hb]
+                  rw [h2, nat_blt_eq_decide]; dsimp only
+                  by_cases hc : bi < 24
+                  · simp only [beq_self_eq_true, hb, hc, decide_true, Bool.and_true, ↓reduceIte]
+                    exact nat_match_succ_c32 _
+                  · simp only [beq_self_eq_true, hb, hc, decide_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+                · have h2 : Nat.beq (Nat.mod bi 3) 0 = false := by change (bi % 3 == 0) = false; simp [hb]
+                  have h2' : (bi % 3 == 0) = false := beq_false_of_ne hb
+                  rw [h2]; simp only [beq_self_eq_true, h2', Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+              · have h1 : Nat.beq bj (Nat.add bi 1) = false := by change (bj == bi + 1) = false; simp [ha]
+                have h1' : (bj == bi + 1) = false := beq_false_of_ne ha
+                rw [h1]; simp only [h1', Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+            | _ => rfl
+          | _ => rfl
+        · simp [simRejPure2, simRejPure, hwd]
+      · simp [simRejPure2, simRejPure, hlo]
+    | _ => rfl
+  | bin bop w =>
+    cases bop with
+    | add =>
+      cases w with
+      | w64 =>
+        cases v1 with
+        | ldAddr off =>
+          cases v2 with
+          | const64 c =>
+            dsimp only [simRejPure2, simRejAdd64, simRejAdd64Ld, simRejPure]
+            rw [hBvAdd, nat_match_succ_ldAddr]; simp
+          | _ => rfl
+        | const64 c =>
+          cases v2 with
+          | ldAddr off =>
+            dsimp only [simRejPure2, simRejAdd64, simRejAdd64Const, simRejPure]
+            rw [hBvAdd, nat_match_succ_ldAddr]; simp
+          | acc k =>
+            dsimp only [simRejPure2, simRejAdd64, simRejAdd64Const, simRejPure]
+            rw [nat_blt_eq_decide, hMatchIte]; simp only [nat_match_succ_acc]; simp
+          | _ => rfl
+        | slotPtr => cases v2 <;> rfl
+        | sampledShl1 => cases v2 <;> rfl
+        | wbPtr => cases v2 <;> rfl
+        | accShl1 _ => cases v2 <;> rfl
+        | acc k =>
+          cases v2 with
+          | const64 c =>
+            dsimp only [simRejPure2, simRejAdd64, simRejAdd64Acc, simRejPure]
+            rw [nat_blt_eq_decide, hMatchIte]; simp only [nat_match_succ_acc]; simp
+          | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | sub =>
+      cases w with
+      | w32 => cases v1 with | c32 _ => cases v2 <;> rfl | _ => rfl
+      | _ => rfl
+    | or =>
+      cases w with
+      | w32 =>
+        have hOr32 : ∀ bi bj, simRejOr32Pair bi bj =
+            if (bj == bi + 1 && bi % 3 == 1 && decide (bi < 24)) = true then some (.c32 (2 * (bi / 3) + 1)) else none := fun bi bj => by
+          unfold simRejOr32Pair
+          have h1 : Nat.beq bj (Nat.add bi 1) = (bj == bi + 1) := rfl
+          have h2 : Nat.beq (Nat.mod bi 3) 1 = (bi % 3 == 1) := rfl
+          rw [h1, h2, nat_blt_eq_decide]
+          cases (bj == bi + 1) <;> cases (bi % 3 == 1) <;> cases decide (bi < 24) <;> rfl
+        cases v1 with
+        | bShr4 bi => cases v2 with | bShl4 bj => exact hOr32 bi bj | _ => rfl
+        | bShl4 bj => cases v2 with | bShr4 bi => exact hOr32 bi bj | _ => rfl
+        | _ => rfl
+      | w64 =>
+        cases v1 with
+        | const64 a =>
+          cases v2 with
+          | const64 b =>
+            dsimp only [simRejPure2, simRejOr64, simRejOr64Const, simRejPure]
+            rw [hBv64 a 0 (by decide), hBv64 b 0 (by decide)]
+            cases accIsZero <;> cases (a == 0#64) <;> cases (b == 0#64) <;> rfl
+          | _ =>
+            dsimp only [simRejPure2, simRejOr64, simRejOr64Const, simRejPure]
+            rw [hBv64 a 0 (by decide)]
+            cases (a == 0#64) <;> cases RVal.isW64 _ <;> rfl
+        | _ =>
+          cases v2 with
+          | const64 b =>
+            dsimp only [simRejPure2, simRejOr64, simRejPure]
+            rw [hBv64 b 0 (by decide)]
+            cases (b == 0#64) <;> cases RVal.isW64 _ <;> rfl
+          | _ => rfl
+      | _ => rfl
+    | shl =>
+      cases w with
+      | w32 =>
+        cases v1 with
+        | b32 _ => cases v2 with | const32 c => dsimp only [simRejPure2, simRejShl32, simRejPure]; rw [hBv32 c 4 (by decide), hMatchIte] | _ => rfl
+        | _ => rfl
+      | w64 =>
+        cases v1 with
+        | sampled => cases v2 with | const64 c => dsimp only [simRejPure2, simRejShl64, simRejPure]; rw [hBv64 c 1 (by decide), hMatchIte] | _ => rfl
+        | acc _ => cases v2 with | const64 c => dsimp only [simRejPure2, simRejShl64, simRejPure]; rw [hBv64 c 1 (by decide), hMatchIte] | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | lshr =>
+      cases w with
+      | w32 =>
+        cases v1 with
+        | b32 _ => cases v2 with | const32 c => dsimp only [simRejPure2, simRejLshr32, simRejPure]; rw [hBv32 c 4 (by decide), hMatchIte] | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | _ => cases w <;> rfl
+  | cmp pred w =>
+    cases pred with
+    | slt => cases w with | w32 => exact absurd rfl hNotSlt | _ => rfl
+    | eq =>
+      cases w with
+      | w32 =>
+        cases v1 with
+        | cSub _ _ => cases v2 with | const32 z => dsimp only [simRejPure2, simRejCmpEq32, simRejPure]; rw [hBv32 z 0 (by decide), hMatchIte] | _ => rfl
+        | const32 z => cases v2 with | cSub _ _ => dsimp only [simRejPure2, simRejCmpEq32, simRejPure]; rw [hBv32 z 0 (by decide), hMatchIte] | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | uge =>
+      cases w with
+      | w32 =>
+        cases v1 with
+        | c32 _ =>
+          cases v2 with
+          | const32 k =>
+            dsimp only [simRejPure2, simRejCmpUge32, simRejPure]
+            rw [hBv32 k 3329 (by decide), hBv32 k 3328 (by decide), hMatchIte, hMatchIte]
+          | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | _ => cases w <;> rfl
+  | ovf oop w =>
+    cases oop with
+    | subS => cases w with | w32 => exact absurd rfl hNotSubS | _ => rfl
+    | _ => cases w <;> rfl
+  | boolAnd =>
+    cases v1 with
+    | cUge3328 c1 =>
+      cases v2 with
+      | cNe c2 k =>
+        dsimp only [simRejPure2, simRejBoolAnd, simRejPure]
+        have h1 : Nat.beq c1 c2 = (c1 == c2) := rfl
+        rw [h1, hBv32 k 3328 (by decide)]
+        cases (c1 == c2) <;> cases (k == 3328#32) <;> rfl
+      | _ => rfl
+    | cNe c2 k =>
+      cases v2 with
+      | cUge3328 c1 =>
+        dsimp only [simRejPure2, simRejBoolAnd, simRejPure]
+        have h1 : Nat.beq c1 c2 = (c1 == c2) := rfl
+        rw [h1, hBv32 k 3328 (by decide)]
+        cases (c1 == c2) <;> cases (k == 3328#32) <;> rfl
+      | _ => rfl
+    | _ => rfl
+  | const w _ => cases w <;> rfl
+  | zext w1 w2 => cases w1 <;> cases w2 <;> cases v1 <;> rfl
+  | trunc w1 w2 => cases w1 <;> cases w2 <;> cases v1 <;> rfl
+  | boolNot => cases v1 <;> rfl
+  | _ => rfl
+
+private theorem simRejPureFast_eq (accIsZero : Bool) (op : CorePureOp) (argIdxs : List VarId) (env : ChunkEnv RVal) :
+    simRejPureFast accIsZero op argIdxs env = simRejPure accIsZero op (argIdxs.map fun i => env.getD i .dead) := by
+  rcases argIdxs with _ | ⟨i, _ | ⟨j, _ | ⟨k, ks⟩⟩⟩
+  · cases op with
+    | const w _ => cases w <;> rfl
+    | _ => unfold simRejPureFast simRejPure; split <;> first | rfl | simp_all
+  · exact simRejPure1_eq accIsZero op (env.getD i .dead)
+  · by_cases hSlt : op = .cmp .slt .w32
+    · subst hSlt; rfl
+    · by_cases hSubS : op = .ovf .subS .w32
+      · subst hSubS; rfl
+      · have hEq : simRejPureFast accIsZero op [i, j] env = simRejPure2 accIsZero op (env.getD i .dead) (env.getD j .dead) := by
+          unfold simRejPureFast
+          cases op with
+          | cmp p w => cases p <;> cases w <;> first | rfl | exact absurd rfl hSlt
+          | ovf o w => cases o <;> cases w <;> first | rfl | exact absurd rfl hSubS
+          | _ => rfl
+        rw [hEq]; exact simRejPure2_eq accIsZero op _ _ hSlt hSubS
+  · simp only [simRejPureFast, List.map_cons]
+    unfold simRejPure; split <;> first | rfl | simp_all
+
+@[expose] def simRejOpsFast (accIsZero : Bool) :
+    List Op → ChunkEnv RVal → Option (ChunkEnv RVal × List (RVal × RVal))
+  | [], env => some (env, [])
+  | op :: rest, env =>
+    match op with
+    | .pure pOp argIdxs =>
+      match simRejPureFast accIsZero pOp argIdxs env with
+      | some v =>
+        match chunkEnvPushD env v with
+        | .c0 r => simRejOpsFast accIsZero rest (.c0 r)
+        | .c1 a0 r => simRejOpsFast accIsZero rest (.c1 a0 r)
+        | .c2 a0 a1 r => simRejOpsFast accIsZero rest (.c2 a0 a1 r)
+        | .c3 a0 a1 a2 r => simRejOpsFast accIsZero rest (.c3 a0 a1 a2 r)
+        | .c4 a0 a1 a2 a3 r => simRejOpsFast accIsZero rest (.c4 a0 a1 a2 a3 r)
+        | .c5 a0 a1 a2 a3 a4 r => simRejOpsFast accIsZero rest (.c5 a0 a1 a2 a3 a4 r)
+        | .c6 a0 a1 a2 a3 a4 a5 r => simRejOpsFast accIsZero rest (.c6 a0 a1 a2 a3 a4 a5 r)
+        | .c7 a0 a1 a2 a3 a4 a5 a6 r => simRejOpsFast accIsZero rest (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+      | none => none
+    | .load .w8 addrIdx =>
+      match env.getD addrIdx .dead with
+      | .ldAddr i =>
+        match Nat.blt i 24 with
+        | true =>
+          match chunkEnvPushD env (.b8 i) with
+          | .c0 r => simRejOpsFast accIsZero rest (.c0 r)
+          | .c1 a0 r => simRejOpsFast accIsZero rest (.c1 a0 r)
+          | .c2 a0 a1 r => simRejOpsFast accIsZero rest (.c2 a0 a1 r)
+          | .c3 a0 a1 a2 r => simRejOpsFast accIsZero rest (.c3 a0 a1 a2 r)
+          | .c4 a0 a1 a2 a3 r => simRejOpsFast accIsZero rest (.c4 a0 a1 a2 a3 r)
+          | .c5 a0 a1 a2 a3 a4 r => simRejOpsFast accIsZero rest (.c5 a0 a1 a2 a3 a4 r)
+          | .c6 a0 a1 a2 a3 a4 a5 r => simRejOpsFast accIsZero rest (.c6 a0 a1 a2 a3 a4 a5 r)
+          | .c7 a0 a1 a2 a3 a4 a5 a6 r => simRejOpsFast accIsZero rest (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+        | false => none
+      | _ => none
+    | .store .w16 addrIdx valIdx =>
+      match simRejOpsFast accIsZero rest env with
+      | some (env', sts) => some (env', (env.getD addrIdx .dead, env.getD valIdx .dead) :: sts)
+      | none => none
+    | _ => none
+
+@[expose] def checkRejStoresFast (accIsZero : Bool) (pend : Option Nat) (sts : List (RVal × RVal)) : Bool :=
+  match pend, sts with
+  | none, [] => true
+  | some c, [(a, .c16 c')] =>
+    Nat.blt c 16 && Nat.beq c c' &&
+      (match a with | .stAddr 0 => true | .wbPtr => accIsZero | _ => false)
+  | _, _ => false
+
+@[expose] def checkRejNodeFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId) (exitEnv : List RVal)
+    (node : RejNode) (rest : List RejNode) : Bool :=
+  match blkTree.get? node.bid with
+  | none => false
+  | some blk =>
+    match simRejOpsFast node.accIsZero blk.ops (ChunkEnv.ofArgs node.envIn) with
+    | none => false
+    | some (envOut, sts) =>
+      match blk.term with
+      | .br tgt argIdxs =>
+        let delta := if node.pend.isSome then 1 else 0
+        if Nat.beq tgt exitBid then
+          Nat.beq node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts &&
+            rArgsCompatEnv node.accIsZero delta envOut argIdxs exitEnv
+        else
+          (checkRejStoresFast node.accIsZero node.pend sts &&
+            rest.any fun n' =>
+              Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && n'.pend.isNone &&
+              (!n'.accIsZero || (node.accIsZero && node.pend.isNone)) &&
+              rArgsCompatEnv node.accIsZero delta envOut argIdxs n'.envIn) ||
+          (sts.isEmpty &&
+            rest.any fun n' =>
+              Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && optNatBeq n'.pend node.pend &&
+              (!n'.accIsZero || node.accIsZero) &&
+              rArgsCompatEnv node.accIsZero 0 envOut argIdxs n'.envIn)
+      | .condBr cIdx tBid tArgs fBid fArgs =>
+        let delta := if node.pend.isSome then 1 else 0
+        if !(Nat.blt node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts) then false
+        else
+          let azAllow (n' : RejNode) : Bool := !n'.accIsZero || (node.accIsZero && node.pend.isNone)
+          let checkPair (accBid : BlockId) (accArgs : List VarId) (rejBid : BlockId) (rejArgs : List VarId) : Bool :=
+            let accOk := rest.any fun n' =>
+              Nat.beq n'.bid accBid && Nat.beq n'.stage (node.stage + 1) && optNatBeq n'.pend (some node.stage) &&
+              azAllow n' && rArgsCompatEnv node.accIsZero delta envOut accArgs n'.envIn
+            let rejOk :=
+              if Nat.beq rejBid exitBid then
+                Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv
+              else
+                rest.any fun n' =>
+                  Nat.beq n'.bid rejBid && Nat.beq n'.stage (node.stage + 1) && n'.pend.isNone &&
+                  azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn
+            accOk && rejOk
+          match envOut.getD cIdx .dead with
+          | .cLt c => Nat.beq c node.stage && checkPair tBid tArgs fBid fArgs
+          | .cGe c => Nat.beq c node.stage && checkPair fBid fArgs tBid tArgs
+          | _ => false
+      | _ => false
+
+@[expose] def checkRejNodesFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId) (exitEnv : List RVal) :
+    List RejNode → Bool
+  | [] => true
+  | node :: rest => checkRejNodeFast blkTree exitBid exitEnv node rest && checkRejNodesFast blkTree exitBid exitEnv rest
+
+@[expose] def checkRejNodes (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal) (nodes : List RejNode) : Bool :=
+  checkRejNodesFast (idxTreeOfList fn.blocks) exitBid exitEnv nodes
+
+private theorem rEnvGet_eq_getD (env : List RVal) (i : Nat) :
+    rEnvGet env i = env.getD i .dead := by
+  induction env generalizing i with
+  | nil => rfl
+  | cons v rest ih => cases i with | zero => rfl | succ j => exact ih j
+
+private theorem simRejOpsFast_eq (accIsZero : Bool) :
+    ∀ (ops : List Op) {fe : ChunkEnv RVal} {env : List RVal}, ChunkEnv.Equiv fe env →
+      match simRejOpsFast accIsZero ops fe, simRejOps accIsZero ops env with
+      | none, none => True
+      | some (fe', sts1), some (env', sts2) => ChunkEnv.Equiv fe' env' ∧ sts1 = sts2
+      | _, _ => False
+  | [], _, _, hE => ⟨hE, rfl⟩
+  | op :: rest, fe, env, hE => by
+      have hGet : ∀ i, fe.getD i .dead = rEnvGet env i := fun i =>
+        (ChunkEnv.equiv_getD hE i .dead).trans (rEnvGet_eq_getD env i).symm
+      have hMap : ∀ xs : List VarId, xs.map (fun i => fe.getD i .dead) = xs.map (rEnvGet env) := fun xs =>
+        List.map_congr_left fun i _ => hGet i
+      cases op with
+      | pure pOp argIdxs =>
+          simp only [simRejOpsFast, simRejOps, simRejPureFast_eq, hMap]
+          cases simRejPure accIsZero pOp (argIdxs.map (rEnvGet env)) with
+          | none => trivial
+          | some v =>
+            dsimp only; rw [chunkEnvPushD_eq]
+            cases hP : fe.push v <;>
+              exact simRejOpsFast_eq accIsZero rest (hP ▸ ChunkEnv.equiv_push hE v)
+      | load w addrIdx =>
+          cases w with
+          | w8 =>
+              simp only [simRejOpsFast, simRejOps, hGet]
+              cases rEnvGet env addrIdx with
+              | ldAddr i =>
+                  have hblt : Nat.blt i 24 = decide (i < 24) := nat_blt_eq_decide i 24
+                  by_cases h : i < 24
+                  · simp only [hblt, h, decide_true, ↓reduceIte]; rw [chunkEnvPushD_eq]
+                    cases hP : fe.push (.b8 i) <;>
+                      exact simRejOpsFast_eq accIsZero rest (hP ▸ ChunkEnv.equiv_push hE (.b8 i))
+                  · simp [hblt, h]
+              | _ => trivial
+          | _ => trivial
+      | store w addrIdx valIdx =>
+          cases w with
+          | w16 =>
+              simp only [simRejOpsFast, simRejOps, hGet]
+              have ih := simRejOpsFast_eq accIsZero rest hE
+              cases h1 : simRejOpsFast accIsZero rest fe with
+              | none =>
+                  cases h2 : simRejOps accIsZero rest env with
+                  | none => trivial
+                  | some _ => simp only [h1, h2] at ih
+              | some p1 =>
+                  cases h2 : simRejOps accIsZero rest env with
+                  | none => simp only [h1, h2] at ih
+                  | some p2 => simp only [h1, h2] at ih ⊢; exact ⟨ih.1, congrArg _ ih.2⟩
+          | _ => trivial
+      | _ => trivial
+
+private theorem checkRejStoresFast_eq (accIsZero : Bool) (pend : Option Nat) (sts : List (RVal × RVal)) :
+    checkRejStoresFast accIsZero pend sts = checkRejStores accIsZero pend sts := by
+  have hNatBeq : ∀ x y : Nat, Nat.beq x y = decide (x = y) := fun x y => by
+    by_cases h : x = y
+    · subst h; simp
+    · simp only [h, decide_false]; cases hb : Nat.beq x y with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hb) h
+  cases pend with
+  | none => cases sts <;> rfl
+  | some c =>
+      cases sts with
+      | nil => rfl
+      | cons p rest =>
+          cases rest with
+          | cons _ _ => rcases p with ⟨a, v⟩; cases v <;> rfl
+          | nil =>
+              rcases p with ⟨a, v⟩
+              cases v <;> try rfl
+              cases a with
+              | stAddr k => cases k <;> simp [checkRejStoresFast, checkRejStores, nat_blt_eq_decide, hNatBeq, BEq.beq, RVal.beq]
+              | wbPtr => simp [checkRejStoresFast, checkRejStores, nat_blt_eq_decide, hNatBeq, BEq.beq, RVal.beq]
+              | _ => simp [checkRejStoresFast, checkRejStores, nat_blt_eq_decide, hNatBeq, BEq.beq, RVal.beq]
+
+private theorem checkRejNodeFast_eq (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal)
+    (node : RejNode) (rest : List RejNode) :
+    checkRejNodeFast (idxTreeOfList fn.blocks) exitBid exitEnv node rest =
+      checkRejNode fn exitBid exitEnv node rest := by
+  unfold checkRejNodeFast checkRejNode
+  rw [get?_idxTreeOfList]
+  cases fn.blocks[node.bid]? with
+  | none => rfl
+  | some blk =>
+      dsimp only
+      have hSim := simRejOpsFast_eq node.accIsZero blk.ops (ChunkEnv.equiv_ofArgs node.envIn)
+      cases h1 : simRejOpsFast node.accIsZero blk.ops (ChunkEnv.ofArgs node.envIn) with
+      | none =>
+          cases h2 : simRejOps node.accIsZero blk.ops node.envIn.reverse with
+          | none => rfl
+          | some _ => simp only [h1, h2] at hSim
+      | some p1 =>
+          cases h2 : simRejOps node.accIsZero blk.ops node.envIn.reverse with
+          | none => simp only [h1, h2] at hSim
+          | some p2 =>
+              simp only [h1, h2] at hSim ⊢
+              rcases p1 with ⟨fe', sts1⟩; rcases p2 with ⟨env', sts2⟩
+              rcases hSim with ⟨hE', hst⟩; dsimp only at hE' hst; subst hst
+              have hGet : ∀ i, fe'.getD i .dead = rEnvGet env' i := fun i =>
+                (ChunkEnv.equiv_getD hE' i .dead).trans (rEnvGet_eq_getD env' i).symm
+              have hMap : ∀ xs : List VarId, xs.map (fun i => fe'.getD i .dead) = xs.map (rEnvGet env') := fun xs =>
+                List.map_congr_left fun i _ => hGet i
+              have hNone : ∀ o : Option Nat, o.isNone = (o == none) := fun o => by cases o <;> rfl
+              have hNatBeq : ∀ a b : Nat, Nat.beq a b = (a == b) := fun _ _ => rfl
+              have hBlt16 : Nat.blt node.stage 16 = decide (node.stage < 16) := by
+                by_cases h : node.stage < 16
+                · simp [h, show Nat.blt node.stage 16 = true from Nat.ble_eq.mpr h]
+                · simp [h]; cases hb : Nat.blt node.stage 16 with | false => rfl | true => have := Nat.lt_of_succ_le (Nat.le_of_ble_eq_true hb); omega
+              cases blk.term with
+              | br tgt argIdxs =>
+                  simp only [rArgsCompatEnv_eq, hMap, checkRejStoresFast_eq, optNatBeq_eq_beq, hNone, hNatBeq]
+              | condBr cIdx tBid tArgs fBid fArgs =>
+                  simp only [rArgsCompatEnv_eq, hGet, checkRejStoresFast_eq, optNatBeq_eq_beq, hNone, hNatBeq, hBlt16]
+              | _ => rfl
+
+private theorem checkRejNodesFast_eq (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal) :
+    ∀ nodes : List RejNode,
+      checkRejNodesFast (idxTreeOfList fn.blocks) exitBid exitEnv nodes =
+        checkRejNodesSpec fn exitBid exitEnv nodes
+  | [] => rfl
+  | node :: rest => by
+      simp only [checkRejNodesFast, checkRejNodesSpec, checkRejNodeFast_eq, checkRejNodesFast_eq]
 
 /-- Canonical 34-block topological offset order emitted by LLVM for `libcrux_ml_kem` rejection ladders. -/
 @[expose] def rejTopoOffs : List Nat :=
@@ -1152,25 +2562,432 @@ instance : LawfulBEq RejNode where
       go k (bestN :: acc) qNext
   go fuel [] [(rejAutoRank fn init, init)]
 
+@[expose] def expandRejNodeFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId) (node : RejNode) :
+    List RejNode :=
+  match blkTree.get? node.bid with
+  | none => []
+  | some blk =>
+    match simRejOpsFast node.accIsZero blk.ops (ChunkEnv.ofArgs node.envIn) with
+    | none => []
+    | some (envOut, sts) =>
+      let delta := if node.pend.isSome then 1 else 0
+      match blk.term with
+      | .br tgt argIdxs =>
+        if Nat.beq tgt exitBid then []
+        else
+          let out := argIdxs.map fun i => envOut.getD i .dead
+          if sts.isEmpty && node.pend.isSome then
+            [{ bid := tgt, envIn := out, stage := node.stage, pend := node.pend, accIsZero := node.accIsZero }]
+          else
+            [{ bid := tgt, envIn := out.map (RVal.unshiftAcc delta), stage := node.stage,
+               pend := none, accIsZero := false }]
+      | .condBr cIdx tBid tArgs fBid fArgs =>
+        let tOut := (tArgs.map fun i => envOut.getD i .dead).map (RVal.unshiftAcc delta)
+        let fOut := (fArgs.map fun i => envOut.getD i .dead).map (RVal.unshiftAcc delta)
+        let az' := node.accIsZero && node.pend.isNone
+        let (accBid, accOut, rejBid, rejOut) :=
+          match envOut.getD cIdx .dead with | .cLt _ => (tBid, tOut, fBid, fOut) | _ => (fBid, fOut, tBid, tOut)
+        let nAcc : RejNode := { bid := accBid, envIn := accOut, stage := node.stage + 1, pend := some node.stage, accIsZero := az' }
+        let nRej : RejNode := { bid := rejBid, envIn := rejOut, stage := node.stage + 1, pend := none, accIsZero := az' }
+        (if Nat.beq accBid exitBid then [] else [nAcc]) ++ (if Nat.beq rejBid exitBid then [] else [nRej])
+      | _ => []
+
+@[expose] def rejAutoRankFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (n : RejNode) : Nat :=
+  let sub : Nat :=
+    match n.pend with
+    | none => 2
+    | some _ =>
+      match blkTree.get? n.bid with
+      | some blk =>
+        match blk.term with
+        | .br _ _ => if blk.ops.any (fun | .store .w16 _ _ => true | _ => false) then 1 else 0
+        | _ => 1
+      | none => 1
+  3 * n.stage + sub
+
+@[expose] def buildRejNodesAutoFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (base exitBid : BlockId)
+    (initEnv : List RVal) (fuel : Nat := 64) : List RejNode :=
+  let init : RejNode := { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }
+  let rec go : Nat → List RejNode → List (Nat × RejNode) → List RejNode
+    | 0, acc, _ => acc.reverse
+    | _ + 1, acc, [] => acc.reverse
+    | k + 1, acc, hd :: tl =>
+      let best := tl.foldl (fun b x => if Nat.blt x.1 b.1 then x else b) hd
+      let bestN := best.2
+      let qRest := (hd :: tl).filter (fun x => !Nat.beq x.2.bid bestN.bid)
+      let seen (bid : BlockId) : Bool :=
+        Nat.beq bid bestN.bid || acc.any (fun x => Nat.beq x.bid bid) || qRest.any (fun x => Nat.beq x.2.bid bid)
+      let qNext := (expandRejNodeFast blkTree exitBid bestN).foldl
+        (fun wl n' => if seen n'.bid then wl else wl ++ [(rejAutoRankFast blkTree n', n')]) qRest
+      go k (bestN :: acc) qNext
+  go fuel [] [(rejAutoRankFast blkTree init, init)]
+
 @[expose] def checkRejLadder (fn : V4Fn) (base exitBid : BlockId)
     (initEnv exitEnv : List RVal) (fuel : Nat := 64) : Bool :=
-  let nodes := buildRejNodesAuto fn base exitBid initEnv fuel
+  let blkTree := idxTreeOfList fn.blocks
+  let nodes := buildRejNodesAutoFast blkTree base exitBid initEnv fuel
   match nodes with
   | n0 :: _ =>
     (n0 == { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }) &&
     nodes.all (fun n => Nat.ble n.stage 16 && n.envIn.all RVal.isLive) &&
-    exitEnv.all RVal.isLive && checkRejNodes fn exitBid exitEnv nodes
+    exitEnv.all RVal.isLive && checkRejNodesFast blkTree exitBid exitEnv nodes
   | [] => false
+
+@[expose] def buildUnshiftArgsD (delta : Nat) (envOut : ChunkEnv RVal) :
+    List VarId → Option (List RVal)
+  | [] => some []
+  | i :: rest =>
+    match envOut.getD i .dead with
+    | .dead => none
+    | .acc n =>
+      match delta with
+      | 0 => match buildUnshiftArgsD 0 envOut rest with | none => none | some rs => some (.acc n :: rs)
+      | d + 1 =>
+        match Nat.ble (d + 1) n with
+        | false => none
+        | true =>
+          match Nat.sub n (d + 1) with
+          | 0 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.acc 0 :: rs)
+          | m + 1 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.acc (Nat.succ m) :: rs)
+    | .accShl1 n =>
+      match delta with
+      | 0 => match buildUnshiftArgsD 0 envOut rest with | none => none | some rs => some (.accShl1 n :: rs)
+      | d + 1 =>
+        match Nat.ble (d + 1) n with
+        | false => none
+        | true =>
+          match Nat.sub n (d + 1) with
+          | 0 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.accShl1 0 :: rs)
+          | m + 1 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.accShl1 (Nat.succ m) :: rs)
+    | .stAddr n =>
+      match delta with
+      | 0 => match buildUnshiftArgsD 0 envOut rest with | none => none | some rs => some (.stAddr n :: rs)
+      | d + 1 =>
+        match Nat.ble (d + 1) n with
+        | false => none
+        | true =>
+          match Nat.sub n (d + 1) with
+          | 0 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.stAddr 0 :: rs)
+          | m + 1 => match buildUnshiftArgsD (d + 1) envOut rest with | none => none | some rs => some (.stAddr (Nat.succ m) :: rs)
+    | v => match buildUnshiftArgsD delta envOut rest with | none => none | some rs => some (v :: rs)
+
+private theorem nat_beq_sub_add_eq_ble (n d : Nat) : Nat.beq n (n - d + d) = Nat.ble d n := by
+  by_cases h : d ≤ n
+  · have hEq : n - d + d = n := Nat.sub_add_cancel h
+    rw [hEq, Nat.beq_refl]; exact (Nat.ble_eq.mpr h).symm
+  · have hNe : n ≠ n - d + d := by omega
+    have hBeq : Nat.beq n (n - d + d) = false := by
+      cases hb : Nat.beq n (n - d + d) with
+      | false => rfl
+      | true => exact absurd (Nat.eq_of_beq_eq_true hb) hNe
+    have hBle : Nat.ble d n = false := by
+      cases hb : Nat.ble d n with
+      | false => rfl
+      | true => exact absurd (Nat.le_of_ble_eq_true hb) h
+    rw [hBeq, hBle]
+
+private theorem unshiftAcc_zero (v : RVal) : v.unshiftAcc 0 = v := by
+  cases v <;> simp [RVal.unshiftAcc]
+
+private theorem buildUnshiftArgsD_eq (accIsZero : Bool) (delta : Nat) (envOut : ChunkEnv RVal) :
+    ∀ (argIdxs : List VarId),
+      buildUnshiftArgsD delta envOut argIdxs =
+        if rArgsCompatEnv accIsZero delta envOut argIdxs (argIdxs.map fun i => (envOut.getD i .dead).unshiftAcc delta) then
+          some (argIdxs.map fun i => (envOut.getD i .dead).unshiftAcc delta)
+        else none
+  | [] => rfl
+  | i :: rest => by
+    have hMatch : ∀ (b : Bool) (xs : List RVal) (w : RVal),
+        (match (if b = true then some xs else none) with | none => none | some rs => some (w :: rs)) =
+          if b = true then some (w :: xs) else none := fun b _ _ => by cases b <;> rfl
+    simp only [List.map_cons, rArgsCompatEnv]
+    dsimp only [buildUnshiftArgsD]
+    generalize hv : envOut.getD i .dead = v
+    cases v with
+    | dead => simp only [RVal.unshiftAcc, rValCompatFast, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    | acc n =>
+      cases delta with
+      | zero =>
+        have h0 : Nat.beq n (Nat.add n 0) = true := Nat.beq_refl n
+        simp only [RVal.unshiftAcc, Nat.sub_zero, rValCompatFast, rValCompatAcc, h0, Bool.true_and]
+        rw [buildUnshiftArgsD_eq accIsZero 0 envOut rest, hMatch]; rfl
+      | succ d =>
+        have hSub : Nat.beq n (Nat.add (n - (d + 1)) (d + 1)) = Nat.ble (d + 1) n := nat_beq_sub_add_eq_ble n (d + 1)
+        simp only [RVal.unshiftAcc, rValCompatFast, rValCompatAcc, hSub]
+        cases Nat.ble (d + 1) n with
+        | false => simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        | true =>
+          simp only [Bool.true_and]
+          rw [buildUnshiftArgsD_eq accIsZero (d + 1) envOut rest]
+          have hStep : ∀ (k : Nat) (o : Option (List RVal)),
+              (match k with
+              | 0 => match o with | none => none | some rs => some (RVal.acc 0 :: rs)
+              | m + 1 => match o with | none => none | some rs => some (.acc (Nat.succ m) :: rs)) =
+              match o with | none => none | some rs => some (.acc k :: rs) := fun k o => by cases k <;> rfl
+          rw [hStep, hMatch]; rfl
+    | accShl1 n =>
+      cases delta with
+      | zero =>
+        have h0 : Nat.beq n (Nat.add n 0) = true := Nat.beq_refl n
+        simp only [RVal.unshiftAcc, Nat.sub_zero, rValCompatFast, rValCompatAccShl1, h0, Bool.true_and]
+        rw [buildUnshiftArgsD_eq accIsZero 0 envOut rest, hMatch]; rfl
+      | succ d =>
+        have hSub : Nat.beq n (Nat.add (n - (d + 1)) (d + 1)) = Nat.ble (d + 1) n := nat_beq_sub_add_eq_ble n (d + 1)
+        simp only [RVal.unshiftAcc, rValCompatFast, rValCompatAccShl1, hSub]
+        cases Nat.ble (d + 1) n with
+        | false => simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        | true =>
+          simp only [Bool.true_and]
+          rw [buildUnshiftArgsD_eq accIsZero (d + 1) envOut rest]
+          have hStep : ∀ (k : Nat) (o : Option (List RVal)),
+              (match k with
+              | 0 => match o with | none => none | some rs => some (RVal.accShl1 0 :: rs)
+              | m + 1 => match o with | none => none | some rs => some (.accShl1 (Nat.succ m) :: rs)) =
+              match o with | none => none | some rs => some (.accShl1 k :: rs) := fun k o => by cases k <;> rfl
+          rw [hStep, hMatch]; rfl
+    | stAddr n =>
+      cases delta with
+      | zero =>
+        have h0 : Nat.beq n (Nat.add n 0) = true := Nat.beq_refl n
+        simp only [RVal.unshiftAcc, Nat.sub_zero, rValCompatFast, rValCompatStAddr, h0, Bool.true_and]
+        rw [buildUnshiftArgsD_eq accIsZero 0 envOut rest, hMatch]; rfl
+      | succ d =>
+        have hSub : Nat.beq n (Nat.add (n - (d + 1)) (d + 1)) = Nat.ble (d + 1) n := nat_beq_sub_add_eq_ble n (d + 1)
+        simp only [RVal.unshiftAcc, rValCompatFast, rValCompatStAddr, hSub]
+        cases Nat.ble (d + 1) n with
+        | false => simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        | true =>
+          simp only [Bool.true_and]
+          rw [buildUnshiftArgsD_eq accIsZero (d + 1) envOut rest]
+          have hStep : ∀ (k : Nat) (o : Option (List RVal)),
+              (match k with
+              | 0 => match o with | none => none | some rs => some (RVal.stAddr 0 :: rs)
+              | m + 1 => match o with | none => none | some rs => some (.stAddr (Nat.succ m) :: rs)) =
+              match o with | none => none | some rs => some (.stAddr k :: rs) := fun k o => by cases k <;> rfl
+          rw [hStep, hMatch]; rfl
+    | _ =>
+      simp only [RVal.unshiftAcc, rValCompatFast, rValCompatPass, rValCompatSlotPtr, rValCompatSampled,
+        rValCompatSampledShl1, rValCompatWbPtr, rValCompatLdAddr, rValCompatConst64, rValCompatConst32,
+        rValCompatB8, rValCompatB64, rValCompatB32, rValCompatBShr4, rValCompatBShr4_64, rValCompatBShl4,
+        rValCompatC32, rValCompatC64, rValCompatC16, rValCompatCSub, rValCompatCEq, rValCompatCNe,
+        rValCompatCUge3328, rValCompatCLt, rValCompatCGe, Nat.beq_refl, Bool.true_and]
+      rw [buildUnshiftArgsD_eq accIsZero delta envOut rest, hMatch]; rfl
+
+private theorem buildUnshiftArgsD_zero_eq (accIsZero : Bool) (envOut : ChunkEnv RVal) (argIdxs : List VarId) :
+    buildUnshiftArgsD 0 envOut argIdxs =
+      if rArgsCompatEnv accIsZero 0 envOut argIdxs (argIdxs.map fun i => envOut.getD i .dead) then
+        some (argIdxs.map fun i => envOut.getD i .dead)
+      else none := by
+  have hMap : (argIdxs.map fun i => (envOut.getD i .dead).unshiftAcc 0) = argIdxs.map (fun i => envOut.getD i .dead) :=
+    List.map_congr_left fun i _ => unshiftAcc_zero _
+  simpa only [hMap] using buildUnshiftArgsD_eq accIsZero 0 envOut argIdxs
+
+/-- Single-pass rank map over `topoBids` rejecting duplicate block IDs. -/
+@[expose] def buildRejRankTrie : List BlockId → Nat → NatTrie Nat → Option (NatTrie Nat)
+  | [], _, t => some t
+  | bid :: rest, i, t =>
+    match natTrieGetD t bid with
+    | some _ => none
+    | none =>
+      match natTrieSetD t bid (some i) with
+      | .empty => buildRejRankTrie rest (Nat.succ i) .empty
+      | .node v lo hi => buildRejRankTrie rest (Nat.succ i) (.node v lo hi)
+
+@[expose] def simRejOpsFromArgs (accIsZero : Bool) (ops : List Op) (args : List RVal) :
+    Option (ChunkEnv RVal × List (RVal × RVal)) :=
+  match chunkEnvOfArgsD args with
+  | .c0 r => simRejOpsFast accIsZero ops (.c0 r)
+  | .c1 a0 r => simRejOpsFast accIsZero ops (.c1 a0 r)
+  | .c2 a0 a1 r => simRejOpsFast accIsZero ops (.c2 a0 a1 r)
+  | .c3 a0 a1 a2 r => simRejOpsFast accIsZero ops (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => simRejOpsFast accIsZero ops (.c4 a0 a1 a2 a3 r)
+  | .c5 a0 a1 a2 a3 a4 r => simRejOpsFast accIsZero ops (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => simRejOpsFast accIsZero ops (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => simRejOpsFast accIsZero ops (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem simRejOpsFromArgs_eq (accIsZero : Bool) (ops : List Op) (args : List RVal) :
+    simRejOpsFromArgs accIsZero ops args = simRejOpsFast accIsZero ops (ChunkEnv.ofArgs args) := by
+  unfold simRejOpsFromArgs; rw [chunkEnvOfArgsD_eq]; cases ChunkEnv.ofArgs args <;> rfl
+
+/-- Single-block step for `checkRejTopoFast` (bounded WHNF recursion depth for `by decide`). -/
+@[expose] def checkRejTopoStep (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId)
+    (exitEnv : List RVal) (rank : NatTrie Nat) (idx : Nat) (known : NatTrie RejNode) (bid : BlockId) :
+    Option (NatTrie RejNode) :=
+  match natTrieGetD known bid with
+  | none => some known
+  | some node =>
+    match Nat.beq node.bid bid && Nat.ble node.stage 16 && rValListAllLive node.envIn with
+    | false => none
+    | true =>
+      match blkTree.get? bid with
+      | none => none
+      | some blk =>
+        match simRejOpsFromArgs node.accIsZero blk.ops node.envIn with
+        | none => none
+        | some (envOut, sts) =>
+          let delta := match node.pend with | some _ => 1 | none => 0
+          match blk.term with
+          | .br tgt argIdxs =>
+            match Nat.beq tgt exitBid with
+            | true =>
+              match Nat.beq node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts &&
+                    rArgsCompatEnv node.accIsZero delta envOut argIdxs exitEnv with
+              | true => some known
+              | false => none
+            | false =>
+              match natTrieGetD rank tgt with
+              | none => none
+              | some r =>
+                match Nat.blt idx r with
+                | false => none
+                | true =>
+                  match natTrieGetD known tgt with
+                  | some n' =>
+                    let ok :=
+                      (checkRejStoresFast node.accIsZero node.pend sts &&
+                        Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && n'.pend.isNone &&
+                        (!n'.accIsZero || (node.accIsZero && node.pend.isNone)) &&
+                        rArgsCompatEnv node.accIsZero delta envOut argIdxs n'.envIn) ||
+                      (sts.isEmpty &&
+                        Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && optNatBeq n'.pend node.pend &&
+                        (!n'.accIsZero || node.accIsZero) &&
+                        rArgsCompatEnv node.accIsZero 0 envOut argIdxs n'.envIn)
+                    match ok with | true => some known | false => none
+                  | none =>
+                    match sts.isEmpty && node.pend.isSome with
+                    | true =>
+                      match buildUnshiftArgsD 0 envOut argIdxs with
+                      | none => none
+                      | some out =>
+                        let n' : RejNode :=
+                          { bid := tgt, envIn := out, stage := node.stage, pend := node.pend, accIsZero := node.accIsZero }
+                        match natTrieSetD known tgt (some n') with
+                        | .empty => some .empty
+                        | .node v lo hi => some (.node v lo hi)
+                    | false =>
+                      match checkRejStoresFast node.accIsZero node.pend sts with
+                      | false => none
+                      | true =>
+                        match buildUnshiftArgsD delta envOut argIdxs with
+                        | none => none
+                        | some out =>
+                          let n' : RejNode :=
+                            { bid := tgt, envIn := out, stage := node.stage, pend := none, accIsZero := false }
+                          match natTrieSetD known tgt (some n') with
+                          | .empty => some .empty
+                          | .node v lo hi => some (.node v lo hi)
+          | .condBr cIdx tBid tArgs fBid fArgs =>
+            match Nat.blt node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts with
+            | false => none
+            | true =>
+              let az' := match node.accIsZero with | true => node.pend.isNone | false => false
+              let azAllow (n' : RejNode) : Bool := !n'.accIsZero || az'
+              let nextStage := Nat.succ node.stage
+              let stepPair (accBid : BlockId) (accArgs : List VarId) (rejBid : BlockId) (rejArgs : List VarId) : Option (NatTrie RejNode) :=
+                match natTrieGetD rank accBid with
+                | none => none
+                | some rA =>
+                  match Nat.blt idx rA with
+                  | false => none
+                  | true =>
+                    let stepAcc : Option (NatTrie RejNode) :=
+                      match natTrieGetD known accBid with
+                      | some n' =>
+                        match Nat.beq n'.bid accBid && Nat.beq n'.stage nextStage &&
+                              optNatBeq n'.pend (some node.stage) && azAllow n' &&
+                              rArgsCompatEnv node.accIsZero delta envOut accArgs n'.envIn with
+                        | true => some known
+                        | false => none
+                      | none =>
+                        match buildUnshiftArgsD delta envOut accArgs with
+                        | none => none
+                        | some accOut =>
+                          let nAcc : RejNode :=
+                            { bid := accBid, envIn := accOut, stage := nextStage, pend := some node.stage, accIsZero := az' }
+                          match natTrieSetD known accBid (some nAcc) with
+                          | .empty => some .empty
+                          | .node v lo hi => some (.node v lo hi)
+                    match stepAcc with
+                    | none => none
+                    | some known1 =>
+                      match Nat.beq rejBid exitBid with
+                      | true =>
+                        match Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv with
+                        | true => some known1
+                        | false => none
+                      | false =>
+                        match natTrieGetD rank rejBid with
+                        | none => none
+                        | some rR =>
+                          match Nat.blt idx rR with
+                          | false => none
+                          | true =>
+                            match natTrieGetD known1 rejBid with
+                            | some n' =>
+                              match Nat.beq n'.bid rejBid && Nat.beq n'.stage nextStage && n'.pend.isNone &&
+                                    azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn with
+                              | true => some known1
+                              | false => none
+                            | none =>
+                              match buildUnshiftArgsD delta envOut rejArgs with
+                              | none => none
+                              | some rejOut =>
+                                let nRej : RejNode :=
+                                  { bid := rejBid, envIn := rejOut, stage := nextStage, pend := none, accIsZero := az' }
+                                match natTrieSetD known1 rejBid (some nRej) with
+                                | .empty => some .empty
+                                | .node v lo hi => some (.node v lo hi)
+              match envOut.getD cIdx .dead with
+              | .cLt c => match Nat.beq c node.stage with | true => stepPair tBid tArgs fBid fArgs | false => none
+              | .cGe c => match Nat.beq c node.stage with | true => stepPair fBid fArgs tBid tArgs | false => none
+              | _ => none
+          | _ => none
+
+@[expose] def checkRejTopoLoop (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId)
+    (exitEnv : List RVal) (rank : NatTrie Nat) :
+    List BlockId → Nat → NatTrie RejNode → Bool
+  | [], _, _ => true
+  | bid :: rest, idx, known =>
+    match checkRejTopoStep blkTree exitBid exitEnv rank idx known bid with
+    | none => false
+    | some known' => checkRejTopoLoop blkTree exitBid exitEnv rank rest (Nat.succ idx) known'
+
+/-- Single-pass `NatTrie`-indexed checker for `checkRejLadderWith` (simulates each block once). -/
+@[expose] def checkRejTopoFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (exitBid : BlockId)
+    (exitEnv : List RVal) (rank : NatTrie Nat) (idx : Nat) (known : NatTrie RejNode) (bids : List BlockId) : Bool :=
+  match blkTree with
+  | .empty => checkRejTopoLoop .empty exitBid exitEnv rank bids idx known
+  | .leaf v => checkRejTopoLoop (.leaf v) exitBid exitEnv rank bids idx known
+  | .node s l r =>
+    match forceListSpineD exitEnv with
+    | [] =>
+      match rank with
+      | .empty => checkRejTopoLoop (.node s l r) exitBid [] .empty bids idx known
+      | .node rv rlo rhi =>
+        match forceNatTrieDeepD known with
+        | .empty => checkRejTopoLoop (.node s l r) exitBid [] (.node rv rlo rhi) bids idx .empty
+        | .node kv klo khi => checkRejTopoLoop (.node s l r) exitBid [] (.node rv rlo rhi) bids idx (.node kv klo khi)
+    | e :: es =>
+      match rank with
+      | .empty => checkRejTopoLoop (.node s l r) exitBid (e :: es) .empty bids idx known
+      | .node rv rlo rhi =>
+        match forceNatTrieDeepD known with
+        | .empty => checkRejTopoLoop (.node s l r) exitBid (e :: es) (.node rv rlo rhi) bids idx .empty
+        | .node kv klo khi => checkRejTopoLoop (.node s l r) exitBid (e :: es) (.node rv rlo rhi) bids idx (.node kv klo khi)
 
 @[expose] def checkRejLadderWith (fn : V4Fn) (base exitBid : BlockId)
     (initEnv exitEnv : List RVal) (topoBids : List BlockId) : Bool :=
-  let nodes := buildRejNodesFromOrder fn base exitBid initEnv topoBids
-  match nodes with
-  | n0 :: _ =>
-    (n0 == { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }) &&
-    nodes.all (fun n => Nat.ble n.stage 16 && n.envIn.all RVal.isLive) &&
-    exitEnv.all RVal.isLive && checkRejNodes fn exitBid exitEnv nodes
-  | [] => false
+  if !exitEnv.all RVal.isLive then false
+  else
+    match buildRejRankTrie topoBids 0 NatTrie.empty with
+    | none => false
+    | some rank =>
+      match rank.get? base with
+      | none => false
+      | some _ =>
+        let blkTree := idxTreeOfList fn.blocks
+        let init : RejNode := { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }
+        checkRejTopoFast blkTree exitBid exitEnv rank 0 (NatTrie.empty.set base (some init)) topoBids
 
 /-! ### 2.1 Soundness of `simRejOps` and `checkRejNodes` (Unified Split-Buffer & Flat-Stack) -/
 
@@ -1358,7 +3175,7 @@ private theorem bufReaches_rejNodes_core
     (hSameDisj : polyIdx = rateIdx → slotOff + 544 ≤ rateOff ∨ rateOff + 24 ≤ slotOff)
     {rs : RegEnv} :
     ∀ nodes : List RejNode,
-      checkRejNodes fn exitBid exitEnv nodes = true →
+      checkRejNodesSpec fn exitBid exitEnv nodes = true →
       (∀ n ∈ nodes, n.stage ≤ 16 ∧ ∀ v ∈ n.envIn, v.isLive = true) →
       ∀ n ∈ nodes, ∀ (acc : Nat) (hws : List (BitVec 16))
         (polyBs rateBs : List (BitVec 8)) (m : BufMem),
@@ -1395,7 +3212,7 @@ private theorem bufReaches_rejNodes_core
   | cons node rest ih =>
     intro hChk hLive n hn acc hws polyBs rateBs m hAz hAccLe hPendLe
       hHwsLen hPolyLen hRateLen64 hRateOff hSameEq hSlot hPolyAt hRateAt hCont
-    simp only [checkRejNodes, Bool.and_eq_true] at hChk
+    simp only [checkRejNodesSpec, Bool.and_eq_true] at hChk
     rcases hChk with ⟨hNodeChk, hRestChk⟩
     have hRestLive : ∀ n' ∈ rest, n'.stage ≤ 16 ∧ ∀ v ∈ n'.envIn, v.isLive = true :=
       fun n' hn' => hLive n' (List.Mem.tail _ hn')
@@ -1713,7 +3530,7 @@ theorem bufReaches_rejNodes_of_check
         (rateBase + BitVec.ofNat 64 rateOff) ((rateBs.drop rateOff).take 24) acc))
       rs m arm64BufRawSem :=
   bufReaches_rejNodes_core hSamp hSlotOff hPolyLen64 (fun h => absurd h hNeIdx)
-    nodes hChk hLive n hMem acc hws polyBs rateBs m hAz hAccLe hPendLe hHwsLen hPolyLen
+    nodes ((checkRejNodesFast_eq fn exitBid exitEnv nodes).symm.trans hChk) hLive n hMem acc hws polyBs rateBs m hAz hAccLe hPendLe hHwsLen hPolyLen
     hRateLen64 hRateOff (fun h => absurd h hNeIdx) hSlot hPolyAt hRateAt hCont
 
 /-- Flat-stack (`polyIdx = rateIdx`, disjoint `slotOff` & `rateOff`) `BufReaches` soundness. -/
@@ -1754,8 +3571,627 @@ theorem bufReaches_rejNodes_flat_of_check
         (stkBase + BitVec.ofNat 64 rateOff) ((stkBs.drop rateOff).take 24) acc))
       rs m arm64BufRawSem :=
   bufReaches_rejNodes_core hSamp hSlotOff hStkLen64 (fun _ => hDisj)
-    nodes hChk hLive n hMem acc hws stkBs stkBs m hAz hAccLe hPendLe hHwsLen hStkLen
+    nodes ((checkRejNodesFast_eq fn exitBid exitEnv nodes).symm.trans hChk) hLive n hMem acc hws stkBs stkBs m hAz hAccLe hPendLe hHwsLen hStkLen
     (by omega) (by omega) (fun _ => ⟨rfl, rfl⟩) hSlot hStkAt hStkAt hCont
+
+private theorem buildRejRankTrie_spec :
+    ∀ (bids : List BlockId) (idx : Nat) (t rank : NatTrie Nat),
+      buildRejRankTrie bids idx t = some rank →
+      (∀ b r, t.get? b = some r → r < idx) →
+      (∀ b r, rank.get? b = some r → (idx ≤ r → r < idx + bids.length)) ∧
+      (∀ (b : BlockId) (r : Nat), rank.get? b = some r → t.get? b = none → idx ≤ r) ∧
+      (∀ (j : Nat) (hj : j < bids.length), rank.get? bids[j] = some (idx + j)) ∧
+      (∀ b1 b2 r, rank.get? b1 = some r → rank.get? b2 = some r → idx ≤ r → b1 = b2)
+  | [], idx, t, rank, hBuild, hLt => by
+      simp only [buildRejRankTrie, Option.some.injEq] at hBuild; subst hBuild
+      refine ⟨fun b r hr hGe => absurd (hLt b r hr) (by omega),
+              fun b r hr hNone => (by rw [hr] at hNone; cases hNone),
+              fun _ hj => absurd hj (Nat.not_lt_zero _),
+              fun b1 b2 r hr1 _ hGe => absurd (hLt b1 r hr1) (by omega)⟩
+  | bid :: rest, idx, t, rank, hBuild, hLt => by
+      dsimp only [buildRejRankTrie] at hBuild
+      rw [natTrieGetD_eq] at hBuild
+      cases hGet : t.get? bid with
+      | some _ => rw [hGet] at hBuild; cases hBuild
+      | none =>
+        rw [hGet] at hBuild; dsimp only at hBuild
+        rw [natTrieSetD_eq] at hBuild
+        have hBuild' : buildRejRankTrie rest (idx + 1) (t.set bid (some idx)) = some rank := by
+          cases hS : t.set bid (some idx) <;> (rw [hS] at hBuild; exact hBuild)
+        have hLt' : ∀ b r, (t.set bid (some idx)).get? b = some r → r < idx + 1 := fun b r hr => by
+          rw [NatTrie.get?_set] at hr
+          split at hr
+          · simp only [Option.some.injEq] at hr; omega
+          · have := hLt b r hr; omega
+        have hPres : ∀ b r, (t.set bid (some idx)).get? b = some r → rank.get? b = some r := by
+          clear hLt hLt'
+          suffices ∀ (xs : List BlockId) (k : Nat) (u v : NatTrie Nat),
+              buildRejRankTrie xs k u = some v → ∀ b r, u.get? b = some r → v.get? b = some r from
+            this rest (idx + 1) (t.set bid (some idx)) rank hBuild'
+          intro xs; induction xs with
+          | nil => intro k u v h; dsimp only [buildRejRankTrie] at h; cases h; exact fun _ _ hr => hr
+          | cons x tl ih =>
+            intro k u v h b r hr
+            dsimp only [buildRejRankTrie] at h
+            rw [natTrieGetD_eq] at h
+            cases hU : u.get? x with
+            | some _ => rw [hU] at h; cases h
+            | none =>
+              rw [hU] at h; dsimp only at h; rw [natTrieSetD_eq] at h
+              have h' : buildRejRankTrie tl (k + 1) (u.set x (some k)) = some v := by
+                cases hS : u.set x (some k) <;> (rw [hS] at h; exact h)
+              refine ih (k + 1) (u.set x (some k)) v h' b r ?_
+              rw [NatTrie.get?_set]
+              split
+              · subst_vars; rw [hr] at hU; cases hU
+              · exact hr
+        obtain ⟨hBound, hNew, hAt, hInj⟩ := buildRejRankTrie_spec rest (idx + 1) (t.set bid (some idx)) rank hBuild' hLt'
+        have hBidRank : rank.get? bid = some idx := hPres bid idx (by rw [NatTrie.get?_set]; simp)
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · intro b r hr hGe
+          by_cases hEq : b = bid
+          · subst hEq; rw [hBidRank] at hr; simp only [Option.some.injEq] at hr; simp; omega
+          · have hGe1 : idx + 1 ≤ r := by
+              cases hT : (t.set bid (some idx)).get? b with
+              | none => exact hNew b r hr hT
+              | some r0 =>
+                simp only [NatTrie.get?_set, hEq, ↓reduceIte] at hT
+                have := hPres b r0 (by simp only [NatTrie.get?_set, hEq, ↓reduceIte]; exact hT)
+                rw [this] at hr; simp only [Option.some.injEq] at hr; subst hr
+                have := hLt b r0 hT; omega
+            have := hBound b r hr hGe1; simp; omega
+        · intro b r hr hNone
+          by_cases hEq : b = bid
+          · subst hEq; rw [hBidRank] at hr; simp only [Option.some.injEq] at hr; omega
+          · have hNone' : (t.set bid (some idx)).get? b = none := by simp only [NatTrie.get?_set, hEq, ↓reduceIte]; exact hNone
+            have := hNew b r hr hNone'; omega
+        · intro j hj
+          cases j with
+          | zero => simpa using hBidRank
+          | succ j' =>
+            have := hAt j' (by simpa using hj)
+            simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
+        · intro b1 b2 r hr1 hr2 hGe
+          by_cases hEqR : r = idx
+          · subst r
+            have hIsBid : ∀ b, rank.get? b = some idx → b = bid := fun b hrb => by
+              by_contra hNe
+              cases hT : (t.set bid (some idx)).get? b with
+              | none => have := hNew b idx hrb hT; omega
+              | some r0 =>
+                simp only [NatTrie.get?_set, hNe, ↓reduceIte] at hT
+                have := hPres b r0 (by simp only [NatTrie.get?_set, hNe, ↓reduceIte]; exact hT)
+                rw [this] at hrb; simp only [Option.some.injEq] at hrb; subst hrb
+                have := hLt b r0 hT; omega
+            rw [hIsBid b1 hr1, hIsBid b2 hr2]
+          · exact hInj b1 b2 r hr1 hr2 (by omega)
+
+private theorem checkRejTopoStep_sound (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal)
+    (rank : NatTrie Nat) (idx : Nat) (known known' : NatTrie RejNode) (bid : BlockId)
+    (hStep : checkRejTopoStep (idxTreeOfList fn.blocks) exitBid exitEnv rank idx known bid = some known') :
+    (∀ b n, known.get? b = some n → known'.get? b = some n) ∧
+    (∀ node, known.get? bid = some node →
+      node.stage ≤ 16 ∧ (∀ v ∈ node.envIn, v.isLive = true) ∧
+      ∀ restNodes : List RejNode,
+        (∀ b r n, rank.get? b = some r → idx + 1 ≤ r → known'.get? b = some n → n ∈ restNodes) →
+        checkRejNodeFast (idxTreeOfList fn.blocks) exitBid exitEnv node restNodes = true) := by
+  unfold checkRejTopoStep at hStep
+  simp only [natTrieGetD_eq] at hStep
+  cases hKB : known.get? bid with
+  | none =>
+    rw [hKB] at hStep; cases hStep
+    exact ⟨fun _ _ h => h, fun _ h => by cases h⟩
+  | some node =>
+    rw [hKB] at hStep; dsimp only at hStep
+    rw [rValListAllLive_eq] at hStep
+    cases hHdrB : (Nat.beq node.bid bid && Nat.ble node.stage 16 && node.envIn.all RVal.isLive) with
+    | false => rw [hHdrB] at hStep; cases hStep
+    | true =>
+      rw [hHdrB] at hStep; dsimp only at hStep
+      have hHdr : Nat.beq node.bid bid = true ∧ Nat.ble node.stage 16 = true ∧ node.envIn.all RVal.isLive = true := by
+        simp only [Bool.and_eq_true] at hHdrB; exact ⟨hHdrB.1.1, hHdrB.1.2, hHdrB.2⟩
+      rcases hHdr with ⟨hNodeBidEq, hStLe, hEnvLive⟩
+      have hNodeBid : node.bid = bid := Nat.eq_of_beq_eq_true hNodeBidEq
+      have hNodeLive : node.stage ≤ 16 ∧ ∀ v ∈ node.envIn, v.isLive = true :=
+        ⟨Nat.le_of_ble_eq_true hStLe, List.all_eq_true.mp hEnvLive⟩
+      cases hBlk : (idxTreeOfList fn.blocks).get? bid with
+      | none => rw [hBlk] at hStep; cases hStep
+      | some blk =>
+        rw [hBlk] at hStep; dsimp only at hStep
+        rw [simRejOpsFromArgs_eq] at hStep
+        cases hSim : simRejOpsFast node.accIsZero blk.ops (ChunkEnv.ofArgs node.envIn) with
+        | none => rw [hSim] at hStep; cases hStep
+        | some res =>
+          rw [hSim] at hStep; rcases res with ⟨envOut, sts⟩; dsimp only at hStep
+          have hBlkN : (idxTreeOfList fn.blocks).get? node.bid = some blk := hNodeBid ▸ hBlk
+          have hDelta : (match node.pend with | some _ => 1 | none => 0) = (if node.pend.isSome then 1 else 0) := by
+            cases node.pend <;> rfl
+          have hWrap : (∀ b n, known.get? b = some n → known'.get? b = some n) ∧
+              (∀ restNodes : List RejNode,
+                (∀ b r n, rank.get? b = some r → idx + 1 ≤ r → known'.get? b = some n → n ∈ restNodes) →
+                checkRejNodeFast (idxTreeOfList fn.blocks) exitBid exitEnv node restNodes = true) →
+              (∀ b n, known.get? b = some n → known'.get? b = some n) ∧
+              (∀ node', some node = some node' →
+                node'.stage ≤ 16 ∧ (∀ v ∈ node'.envIn, v.isLive = true) ∧
+                ∀ restNodes : List RejNode,
+                  (∀ b r n, rank.get? b = some r → idx + 1 ≤ r → known'.get? b = some n → n ∈ restNodes) →
+                  checkRejNodeFast (idxTreeOfList fn.blocks) exitBid exitEnv node' restNodes = true) := fun ⟨hP, hC⟩ =>
+            ⟨hP, fun node' hEq => by cases hEq; exact ⟨hNodeLive.1, hNodeLive.2, hC⟩⟩
+          apply hWrap
+          cases hTerm : blk.term with
+          | br tgt argIdxs =>
+            rw [hTerm] at hStep; dsimp only at hStep
+            cases hExit : Nat.beq tgt exitBid with
+            | true =>
+              rw [hExit] at hStep; dsimp only at hStep
+              rw [hDelta] at hStep
+              cases hOk : (Nat.beq node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts &&
+                  rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut argIdxs exitEnv) with
+              | false => rw [hOk] at hStep; cases hStep
+              | true =>
+                rw [hOk] at hStep; cases hStep
+                refine ⟨fun _ _ h => h, fun restNodes _ => ?_⟩
+                unfold checkRejNodeFast; simp only [hBlkN, hSim, hTerm, hExit, ↓reduceIte]; exact hOk
+            | false =>
+              rw [hExit] at hStep; dsimp only at hStep
+              cases hRankT : rank.get? tgt with
+              | none => rw [hRankT] at hStep; cases hStep
+              | some rT =>
+                rw [hRankT] at hStep; dsimp only at hStep
+                cases hBlt : Nat.blt idx rT with
+                | false => rw [hBlt] at hStep; cases hStep
+                | true =>
+                  rw [hBlt] at hStep; dsimp only at hStep
+                  have hIdxLtR : idx + 1 ≤ rT := Nat.le_of_ble_eq_true hBlt
+                  cases hKT : known.get? tgt with
+                  | some n' =>
+                    rw [hKT] at hStep; dsimp only at hStep
+                    rw [hDelta] at hStep
+                    cases hOk : ((checkRejStoresFast node.accIsZero node.pend sts &&
+                        Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && n'.pend.isNone &&
+                        (!n'.accIsZero || (node.accIsZero && node.pend.isNone)) &&
+                        rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut argIdxs n'.envIn) ||
+                      (sts.isEmpty &&
+                        Nat.beq n'.bid tgt && Nat.beq n'.stage node.stage && optNatBeq n'.pend node.pend &&
+                        (!n'.accIsZero || node.accIsZero) &&
+                        rArgsCompatEnv node.accIsZero 0 envOut argIdxs n'.envIn)) with
+                    | false => rw [hOk] at hStep; cases hStep
+                    | true =>
+                      rw [hOk] at hStep; cases hStep
+                      refine ⟨fun _ _ h => h, fun restNodes hMemR => ?_⟩
+                      have hn'Mem : n' ∈ restNodes := hMemR tgt rT n' hRankT hIdxLtR hKT
+                      unfold checkRejNodeFast
+                      simp only [hBlkN, hSim, hTerm, hExit, Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true]
+                      rcases Bool.or_eq_true _ _ |>.mp hOk with h1 | h2
+                      · left
+                        have h1' := (Bool.and_eq_true _ _).mp h1; have h2' := (Bool.and_eq_true _ _).mp h1'.1
+                        have h3' := (Bool.and_eq_true _ _).mp h2'.1; have h4' := (Bool.and_eq_true _ _).mp h3'.1
+                        have h5' := (Bool.and_eq_true _ _).mp h4'.1
+                        refine (Bool.and_eq_true _ _).mpr ⟨h5'.1, List.any_eq_true.mpr ⟨n', hn'Mem, ?_⟩⟩
+                        simp only [h5'.2, h4'.2, h3'.2, h2'.2, h1'.2, Bool.and_self]
+                      · right
+                        have h1' := (Bool.and_eq_true _ _).mp h2; have h2' := (Bool.and_eq_true _ _).mp h1'.1
+                        have h3' := (Bool.and_eq_true _ _).mp h2'.1; have h4' := (Bool.and_eq_true _ _).mp h3'.1
+                        have h5' := (Bool.and_eq_true _ _).mp h4'.1
+                        refine (Bool.and_eq_true _ _).mpr ⟨h5'.1, List.any_eq_true.mpr ⟨n', hn'Mem, ?_⟩⟩
+                        simp only [h5'.2, h4'.2, h3'.2, h2'.2, h1'.2, Bool.and_self]
+                  | none =>
+                    rw [hKT] at hStep; dsimp only at hStep
+                    cases hDefer : (sts.isEmpty && node.pend.isSome) with
+                    | true =>
+                      rw [hDefer] at hStep; dsimp only at hStep
+                      rw [buildUnshiftArgsD_zero_eq node.accIsZero] at hStep
+                      have hDefer' := (Bool.and_eq_true _ _).mp hDefer
+                      let out := argIdxs.map fun i => envOut.getD i .dead
+                      cases hCompat : rArgsCompatEnv node.accIsZero 0 envOut argIdxs out with
+                      | false => simp only [out, hCompat, Bool.false_eq_true, ↓reduceIte] at hStep; cases hStep
+                      | true =>
+                        simp only [out, hCompat, ↓reduceIte] at hStep
+                        rw [natTrieSetD_eq] at hStep
+                        let n' : RejNode :=
+                          { bid := tgt, envIn := out, stage := node.stage, pend := node.pend, accIsZero := node.accIsZero }
+                        have hEqK : known.set tgt (some n') = known' := by
+                          cases hS : known.set tgt (some n') <;> (rw [hS] at hStep; exact Option.some.inj hStep)
+                        subst hEqK
+                        refine ⟨fun b n hK => ?_, fun restNodes hMemR => ?_⟩
+                        · have hNeT : b ≠ tgt := fun h => by subst h; rw [hKT] at hK; cases hK
+                          simp only [NatTrie.get?_set, hNeT, ↓reduceIte]; exact hK
+                        · have hn'Mem : n' ∈ restNodes := hMemR tgt rT n' hRankT hIdxLtR (by rw [NatTrie.get?_set]; simp [n', out])
+                          unfold checkRejNodeFast
+                          simp only [hBlkN, hSim, hTerm, hExit, Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, Bool.and_eq_true]
+                          right; refine ⟨hDefer'.1, List.any_eq_true.mpr ⟨n', hn'Mem, ?_⟩⟩
+                          have hOptSelf : optNatBeq node.pend node.pend = true := by cases node.pend <;> simp [optNatBeq]
+                          have hAzSelf : (!node.accIsZero || node.accIsZero) = true := by cases node.accIsZero <;> rfl
+                          simpa [n', out, hOptSelf, hAzSelf] using hCompat
+                    | false =>
+                      rw [hDefer] at hStep; dsimp only at hStep
+                      cases hStOk : checkRejStoresFast node.accIsZero node.pend sts with
+                      | false => rw [hStOk] at hStep; cases hStep
+                      | true =>
+                        rw [hStOk] at hStep; dsimp only at hStep
+                        rw [buildUnshiftArgsD_eq node.accIsZero] at hStep
+                        simp only [hDelta] at hStep
+                        let delta := if node.pend.isSome then 1 else 0
+                        let out := argIdxs.map fun i => (envOut.getD i .dead).unshiftAcc delta
+                        cases hCompat : rArgsCompatEnv node.accIsZero delta envOut argIdxs out with
+                        | false => simp only [delta, out, hCompat, Bool.false_eq_true, ↓reduceIte] at hStep; cases hStep
+                        | true =>
+                          simp only [delta, out, hCompat, ↓reduceIte] at hStep
+                          rw [natTrieSetD_eq] at hStep
+                          let n' : RejNode :=
+                            { bid := tgt, envIn := out, stage := node.stage, pend := none, accIsZero := false }
+                          have hEqK : known.set tgt (some n') = known' := by
+                            cases hS : known.set tgt (some n') <;> (rw [hS] at hStep; exact Option.some.inj hStep)
+                          subst hEqK
+                          refine ⟨fun b n hK => ?_, fun restNodes hMemR => ?_⟩
+                          · have hNeT : b ≠ tgt := fun h => by subst h; rw [hKT] at hK; cases hK
+                            simp only [NatTrie.get?_set, hNeT, ↓reduceIte]; exact hK
+                          · have hn'Mem : n' ∈ restNodes := hMemR tgt rT n' hRankT hIdxLtR (by rw [NatTrie.get?_set]; simp [n', delta, out])
+                            unfold checkRejNodeFast
+                            simp only [hBlkN, hSim, hTerm, hExit, Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, Bool.and_eq_true]
+                            left; refine ⟨hStOk, List.any_eq_true.mpr ⟨n', hn'Mem, ?_⟩⟩
+                            simpa [n', delta, out] using hCompat
+          | condBr cIdx tBid tArgs fBid fArgs =>
+            rw [hTerm] at hStep; dsimp only at hStep
+            cases hStGuard : (Nat.blt node.stage 16 && checkRejStoresFast node.accIsZero node.pend sts) with
+            | false => rw [hStGuard] at hStep; cases hStep
+            | true =>
+              rw [hStGuard] at hStep; dsimp only at hStep
+              have hAzEq : (match node.accIsZero with | true => node.pend.isNone | false => false) = (node.accIsZero && node.pend.isNone) := by
+                cases node.accIsZero <;> rfl
+              rw [hAzEq] at hStep
+              have hPair : ∀ (accBid : BlockId) (accArgs : List VarId) (rejBid : BlockId) (rejArgs : List VarId),
+                  let delta := match node.pend with | some _ => 1 | none => 0
+                  let azAllow (n' : RejNode) : Bool := !n'.accIsZero || (node.accIsZero && node.pend.isNone)
+                  let az' := node.accIsZero && node.pend.isNone
+                  let nextStage := Nat.succ node.stage
+                  (match rank.get? accBid with
+                  | none => none
+                  | some rA =>
+                    match Nat.blt idx rA with
+                    | false => none
+                    | true =>
+                      let stepAcc : Option (NatTrie RejNode) :=
+                        match known.get? accBid with
+                        | some n' =>
+                          match Nat.beq n'.bid accBid && Nat.beq n'.stage nextStage &&
+                                optNatBeq n'.pend (some node.stage) && azAllow n' &&
+                                rArgsCompatEnv node.accIsZero delta envOut accArgs n'.envIn with
+                          | true => some known
+                          | false => none
+                        | none =>
+                          match buildUnshiftArgsD delta envOut accArgs with
+                          | none => none
+                          | some accOut =>
+                            let nAcc : RejNode :=
+                              { bid := accBid, envIn := accOut, stage := nextStage, pend := some node.stage, accIsZero := az' }
+                            match natTrieSetD known accBid (some nAcc) with
+                            | .empty => some .empty
+                            | .node v lo hi => some (.node v lo hi)
+                      match stepAcc with
+                      | none => none
+                      | some known1 =>
+                        match Nat.beq rejBid exitBid with
+                        | true =>
+                          match Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv with
+                          | true => some known1
+                          | false => none
+                        | false =>
+                          match rank.get? rejBid with
+                          | none => none
+                          | some rR =>
+                            match Nat.blt idx rR with
+                            | false => none
+                            | true =>
+                              match known1.get? rejBid with
+                              | some n' =>
+                                match Nat.beq n'.bid rejBid && Nat.beq n'.stage nextStage && n'.pend.isNone &&
+                                      azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn with
+                                | true => some known1
+                                | false => none
+                              | none =>
+                                match buildUnshiftArgsD delta envOut rejArgs with
+                                | none => none
+                                | some rejOut =>
+                                  let nRej : RejNode :=
+                                    { bid := rejBid, envIn := rejOut, stage := nextStage, pend := none, accIsZero := az' }
+                                  match natTrieSetD known1 rejBid (some nRej) with
+                                  | .empty => some .empty
+                                  | .node v lo hi => some (.node v lo hi)) = some known' →
+                  (∀ b n, known.get? b = some n → known'.get? b = some n) ∧
+                  ∀ restNodes : List RejNode,
+                    (∀ b r n, rank.get? b = some r → idx + 1 ≤ r → known'.get? b = some n → n ∈ restNodes) →
+                    (restNodes.any fun n' =>
+                      Nat.beq n'.bid accBid && Nat.beq n'.stage (node.stage + 1) && optNatBeq n'.pend (some node.stage) &&
+                      azAllow n' && rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut accArgs n'.envIn) = true ∧
+                    (if Nat.beq rejBid exitBid then
+                      Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut rejArgs exitEnv
+                    else
+                      restNodes.any fun n' =>
+                        Nat.beq n'.bid rejBid && Nat.beq n'.stage (node.stage + 1) && n'.pend.isNone &&
+                        azAllow n' && rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut rejArgs n'.envIn) = true := by
+                intro accBid accArgs rejBid rejArgs delta azAllow az' nextStage hP
+                have hDelta' : delta = (if node.pend.isSome then 1 else 0) := hDelta
+                cases hRA : rank.get? accBid with
+                | none => rw [hRA] at hP; cases hP
+                | some rA =>
+                  rw [hRA] at hP; dsimp only at hP
+                  cases hBltA : Nat.blt idx rA with
+                  | false => rw [hBltA] at hP; cases hP
+                  | true =>
+                    rw [hBltA] at hP; dsimp only at hP
+                    have hIdxLtA : idx + 1 ≤ rA := Nat.le_of_ble_eq_true hBltA
+                    have hStep1 : ∃ (known1 : NatTrie RejNode) (nAcc : RejNode),
+                        (∀ b n, known.get? b = some n → known1.get? b = some n) ∧
+                        known1.get? accBid = some nAcc ∧
+                        (Nat.beq nAcc.bid accBid && Nat.beq nAcc.stage (node.stage + 1) &&
+                          optNatBeq nAcc.pend (some node.stage) && azAllow nAcc &&
+                          rArgsCompatEnv node.accIsZero (if node.pend.isSome then 1 else 0) envOut accArgs nAcc.envIn) = true ∧
+                        (match Nat.beq rejBid exitBid with
+                        | true =>
+                          match Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv with
+                          | true => some known1
+                          | false => none
+                        | false =>
+                          match rank.get? rejBid with
+                          | none => none
+                          | some rR =>
+                            match Nat.blt idx rR with
+                            | false => none
+                            | true =>
+                              match known1.get? rejBid with
+                              | some n' =>
+                                match Nat.beq n'.bid rejBid && Nat.beq n'.stage nextStage && n'.pend.isNone &&
+                                      azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn with
+                                | true => some known1
+                                | false => none
+                              | none =>
+                                match buildUnshiftArgsD delta envOut rejArgs with
+                                | none => none
+                                | some rejOut =>
+                                  let nRej : RejNode :=
+                                    { bid := rejBid, envIn := rejOut, stage := nextStage, pend := none, accIsZero := az' }
+                                  match natTrieSetD known1 rejBid (some nRej) with
+                                  | .empty => some .empty
+                                  | .node v lo hi => some (.node v lo hi)) = some known' := by
+                      cases hKA : known.get? accBid with
+                      | some n' =>
+                        rw [hKA] at hP; dsimp only at hP
+                        cases hOkA : (Nat.beq n'.bid accBid && Nat.beq n'.stage nextStage &&
+                            optNatBeq n'.pend (some node.stage) && azAllow n' &&
+                            rArgsCompatEnv node.accIsZero delta envOut accArgs n'.envIn) with
+                        | false => rw [hOkA] at hP; cases hP
+                        | true =>
+                          rw [hOkA] at hP; dsimp only at hP
+                          exact ⟨known, n', fun _ _ h => h, hKA, by simpa only [hDelta'] using hOkA, hP⟩
+                      | none =>
+                        rw [hKA] at hP; dsimp only at hP
+                        rw [buildUnshiftArgsD_eq node.accIsZero] at hP
+                        let accOut := accArgs.map fun i => (envOut.getD i .dead).unshiftAcc delta
+                        cases hCompA : rArgsCompatEnv node.accIsZero delta envOut accArgs accOut with
+                        | false => simp only [accOut, hCompA, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                        | true =>
+                          simp only [accOut, hCompA, ↓reduceIte] at hP
+                          rw [natTrieSetD_eq] at hP
+                          let nAcc : RejNode :=
+                            { bid := accBid, envIn := accOut, stage := nextStage, pend := some node.stage, accIsZero := az' }
+                          have hP' : (match Nat.beq rejBid exitBid with
+                            | true =>
+                              match Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv with
+                              | true => some (known.set accBid (some nAcc))
+                              | false => none
+                            | false =>
+                              match rank.get? rejBid with
+                              | none => none
+                              | some rR =>
+                                match Nat.blt idx rR with
+                                | false => none
+                                | true =>
+                                  match (known.set accBid (some nAcc)).get? rejBid with
+                                  | some n' =>
+                                    match Nat.beq n'.bid rejBid && Nat.beq n'.stage nextStage && n'.pend.isNone &&
+                                          azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn with
+                                    | true => some (known.set accBid (some nAcc))
+                                    | false => none
+                                  | none =>
+                                    match buildUnshiftArgsD delta envOut rejArgs with
+                                    | none => none
+                                    | some rejOut =>
+                                      let nRej : RejNode :=
+                                        { bid := rejBid, envIn := rejOut, stage := nextStage, pend := none, accIsZero := az' }
+                                      match natTrieSetD (known.set accBid (some nAcc)) rejBid (some nRej) with
+                                      | .empty => some .empty
+                                      | .node v lo hi => some (.node v lo hi)) = some known' := by
+                            cases hS : known.set accBid (some nAcc) <;> (rw [hS] at hP; exact hP)
+                          refine ⟨known.set accBid (some nAcc), nAcc, ?_, by rw [NatTrie.get?_set]; simp, ?_, hP'⟩
+                          · intro b n hK
+                            have hNe : b ≠ accBid := fun h => by subst h; rw [hKA] at hK; cases hK
+                            simp only [NatTrie.get?_set, hNe, ↓reduceIte]; exact hK
+                          · have hAzOk : azAllow nAcc = true := by
+                              dsimp only [azAllow, nAcc, az']; cases node.accIsZero <;> cases node.pend <;> rfl
+                            simp only [nAcc, nextStage, Nat.beq_refl, optNatBeq, hAzOk, Bool.true_and, ← hDelta']
+                            exact hCompA
+                    rcases hStep1 with ⟨known1, nAcc, hPres1, hK1Acc, hOkAcc, hP2⟩
+                    cases hRejEx : Nat.beq rejBid exitBid with
+                    | true =>
+                      rw [hRejEx] at hP2; dsimp only at hP2
+                      cases hOkR : (Nat.beq node.stage 15 && rArgsCompatEnv node.accIsZero delta envOut rejArgs exitEnv) with
+                      | false => rw [hOkR] at hP2; cases hP2
+                      | true =>
+                        rw [hOkR] at hP2; cases hP2
+                        refine ⟨hPres1, fun restNodes hMemR =>
+                          ⟨List.any_eq_true.mpr ⟨nAcc, hMemR accBid rA nAcc hRA hIdxLtA hK1Acc, hOkAcc⟩, ?_⟩⟩
+                        simp only [↓reduceIte, ← hDelta']; exact hOkR
+                    | false =>
+                      rw [hRejEx] at hP2; dsimp only at hP2
+                      cases hRR : rank.get? rejBid with
+                      | none => rw [hRR] at hP2; cases hP2
+                      | some rR =>
+                        rw [hRR] at hP2; dsimp only at hP2
+                        cases hBltR : Nat.blt idx rR with
+                        | false => rw [hBltR] at hP2; cases hP2
+                        | true =>
+                          rw [hBltR] at hP2; dsimp only at hP2
+                          have hIdxLtR : idx + 1 ≤ rR := Nat.le_of_ble_eq_true hBltR
+                          cases hKR : known1.get? rejBid with
+                          | some n' =>
+                            rw [hKR] at hP2; dsimp only at hP2
+                            cases hOkR : (Nat.beq n'.bid rejBid && Nat.beq n'.stage nextStage && n'.pend.isNone &&
+                                azAllow n' && rArgsCompatEnv node.accIsZero delta envOut rejArgs n'.envIn) with
+                            | false => rw [hOkR] at hP2; cases hP2
+                            | true =>
+                              rw [hOkR] at hP2; cases hP2
+                              refine ⟨hPres1, fun restNodes hMemR =>
+                                ⟨List.any_eq_true.mpr ⟨nAcc, hMemR accBid rA nAcc hRA hIdxLtA hK1Acc, hOkAcc⟩, ?_⟩⟩
+                              simp only [Bool.false_eq_true, ↓reduceIte]
+                              exact List.any_eq_true.mpr ⟨n', hMemR rejBid rR n' hRR hIdxLtR hKR, by simpa only [hDelta'] using hOkR⟩
+                          | none =>
+                            rw [hKR] at hP2; dsimp only at hP2
+                            rw [buildUnshiftArgsD_eq node.accIsZero] at hP2
+                            let rejOut := rejArgs.map fun i => (envOut.getD i .dead).unshiftAcc delta
+                            cases hCompR : rArgsCompatEnv node.accIsZero delta envOut rejArgs rejOut with
+                            | false => simp only [rejOut, hCompR, Bool.false_eq_true, ↓reduceIte] at hP2; cases hP2
+                            | true =>
+                              simp only [rejOut, hCompR, ↓reduceIte] at hP2
+                              rw [natTrieSetD_eq] at hP2
+                              let nRej : RejNode :=
+                                { bid := rejBid, envIn := rejOut, stage := nextStage, pend := none, accIsZero := az' }
+                              have hEqK2 : known1.set rejBid (some nRej) = known' := by
+                                cases hS : known1.set rejBid (some nRej) <;> (rw [hS] at hP2; exact Option.some.inj hP2)
+                              subst hEqK2
+                              have hPres2 : ∀ b n, known1.get? b = some n → (known1.set rejBid (some nRej)).get? b = some n := fun b n hK => by
+                                have hNe : b ≠ rejBid := fun h => by subst h; rw [hKR] at hK; cases hK
+                                simp only [NatTrie.get?_set, hNe, ↓reduceIte]; exact hK
+                              have hAzOk : azAllow nRej = true := by
+                                dsimp only [azAllow, nRej, az']; cases node.accIsZero <;> cases node.pend <;> rfl
+                              refine ⟨fun b n hK => hPres2 b n (hPres1 b n hK), fun restNodes hMemR =>
+                                ⟨List.any_eq_true.mpr ⟨nAcc, hMemR accBid rA nAcc hRA hIdxLtA (hPres2 accBid nAcc hK1Acc), hOkAcc⟩, ?_⟩⟩
+                              simp only [Bool.false_eq_true, ↓reduceIte]
+                              exact List.any_eq_true.mpr ⟨nRej, hMemR rejBid rR nRej hRR hIdxLtR (by rw [NatTrie.get?_set]; simp [nRej, rejOut]),
+                                by simp only [nRej, nextStage, Nat.beq_refl, Option.isNone_none, hAzOk, Bool.true_and, ← hDelta']; exact hCompR⟩
+              cases hC : envOut.getD cIdx .dead with
+              | cLt c =>
+                rw [hC] at hStep; dsimp only at hStep
+                cases hCEq : Nat.beq c node.stage with
+                | false => rw [hCEq] at hStep; cases hStep
+                | true =>
+                  rw [hCEq] at hStep
+                  obtain ⟨hPres, hOk⟩ := hPair tBid tArgs fBid fArgs hStep
+                  refine ⟨hPres, fun restNodes hMemR => ?_⟩
+                  obtain ⟨hAccOk, hRejOk⟩ := hOk restNodes hMemR
+                  unfold checkRejNodeFast
+                  simp only [hBlkN, hSim, hTerm, hStGuard, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                    hC, hCEq, hAccOk, hRejOk, Bool.and_self]
+              | cGe c =>
+                rw [hC] at hStep; dsimp only at hStep
+                cases hCEq : Nat.beq c node.stage with
+                | false => rw [hCEq] at hStep; cases hStep
+                | true =>
+                  rw [hCEq] at hStep
+                  obtain ⟨hPres, hOk⟩ := hPair fBid fArgs tBid tArgs hStep
+                  refine ⟨hPres, fun restNodes hMemR => ?_⟩
+                  obtain ⟨hAccOk, hRejOk⟩ := hOk restNodes hMemR
+                  unfold checkRejNodeFast
+                  simp only [hBlkN, hSim, hTerm, hStGuard, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                    hC, hCEq, hAccOk, hRejOk, Bool.and_self]
+              | _ => rw [hC] at hStep; cases hStep
+          | _ => rw [hTerm] at hStep; cases hStep
+
+private theorem checkRejTopoLoop_sound (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal)
+    (rank : NatTrie Nat) :
+    ∀ (bids : List BlockId) (idx : Nat) (known : NatTrie RejNode),
+      (∀ b r, rank.get? b = some r → idx ≤ r → r < idx + bids.length) →
+      (∀ (j : Nat) (hj : j < bids.length), rank.get? bids[j] = some (idx + j)) →
+      (∀ b1 b2 r, rank.get? b1 = some r → rank.get? b2 = some r → idx ≤ r → b1 = b2) →
+      checkRejTopoLoop (idxTreeOfList fn.blocks) exitBid exitEnv rank bids idx known = true →
+      ∃ nodes : List RejNode,
+        (∀ n ∈ nodes, n.stage ≤ 16 ∧ ∀ v ∈ n.envIn, v.isLive = true) ∧
+        checkRejNodesFast (idxTreeOfList fn.blocks) exitBid exitEnv nodes = true ∧
+        (∀ b r n, rank.get? b = some r → idx ≤ r → known.get? b = some n → n ∈ nodes)
+  | [], idx, known, hBound, _, _, _ =>
+      ⟨[], (fun _ h => by cases h), rfl, fun b r _ hr hGe => by have := hBound b r hr hGe; simp at this; omega⟩
+  | bid :: rest, idx, known, hBound, hAt, hInj, hChk => by
+      have hBidRank : rank.get? bid = some idx := by simpa [Nat.add_zero] using hAt 0 (Nat.zero_lt_succ _)
+      have hBound' : ∀ b r, rank.get? b = some r → idx + 1 ≤ r → r < idx + 1 + rest.length := fun b r hr hGe => by
+        have := hBound b r hr (by omega); simp at this; omega
+      have hAt' : ∀ (j : Nat) (hj : j < rest.length), rank.get? rest[j] = some (idx + 1 + j) := fun j hj => by
+        have := hAt (j + 1) (by simp; omega); simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
+      have hInj' : ∀ b1 b2 r, rank.get? b1 = some r → rank.get? b2 = some r → idx + 1 ≤ r → b1 = b2 :=
+        fun b1 b2 r h1 h2 hGe => hInj b1 b2 r h1 h2 (by omega)
+      have hNeGe : ∀ b r, rank.get? b = some r → b ≠ bid → idx ≤ r → idx + 1 ≤ r := fun b r hr hNe hGe => by
+        by_contra hLt; have hEq : r = idx := by omega
+        subst r; exact hNe (hInj b bid idx hr hBidRank (Nat.le_refl _))
+      dsimp only [checkRejTopoLoop] at hChk
+      cases hStep : checkRejTopoStep (idxTreeOfList fn.blocks) exitBid exitEnv rank idx known bid with
+      | none => rw [hStep] at hChk; cases hChk
+      | some known' =>
+        rw [hStep] at hChk; dsimp only at hChk
+        obtain ⟨hPres, hNode⟩ := checkRejTopoStep_sound fn exitBid exitEnv rank idx known known' bid hStep
+        obtain ⟨restNodes, hLiveR, hNodesR, hMemR⟩ :=
+          checkRejTopoLoop_sound fn exitBid exitEnv rank rest (idx + 1) known' hBound' hAt' hInj' hChk
+        cases hKB : known.get? bid with
+        | none =>
+          refine ⟨restNodes, hLiveR, hNodesR, fun b r n hr hGe hK => ?_⟩
+          by_cases hEq : b = bid
+          · subst hEq; rw [hKB] at hK; cases hK
+          · exact hMemR b r n hr (hNeGe b r hr hEq hGe) (hPres b n hK)
+        | some node =>
+          obtain ⟨hStLe, hEnvLive, hChkN⟩ := hNode node hKB
+          refine ⟨node :: restNodes, ?_, ?_, ?_⟩
+          · intro n hn; cases hn with | head => exact ⟨hStLe, hEnvLive⟩ | tail _ ht => exact hLiveR n ht
+          · simp only [checkRejNodesFast, hChkN restNodes hMemR, hNodesR, Bool.and_self]
+          · intro b r n hr hGe hK
+            by_cases hEq : b = bid
+            · subst hEq; rw [hKB] at hK; cases hK; exact List.Mem.head _
+            · exact List.Mem.tail _ (hMemR b r n hr (hNeGe b r hr hEq hGe) (hPres b n hK))
+
+private theorem checkRejTopoFast_sound (fn : V4Fn) (exitBid : BlockId) (exitEnv : List RVal)
+    (rank : NatTrie Nat) (bids : List BlockId) (idx : Nat) (known : NatTrie RejNode)
+    (hBound : ∀ b r, rank.get? b = some r → idx ≤ r → r < idx + bids.length)
+    (hAt : ∀ (j : Nat) (hj : j < bids.length), rank.get? bids[j] = some (idx + j))
+    (hInj : ∀ b1 b2 r, rank.get? b1 = some r → rank.get? b2 = some r → idx ≤ r → b1 = b2)
+    (hChk : checkRejTopoFast (idxTreeOfList fn.blocks) exitBid exitEnv rank idx known bids = true) :
+    ∃ nodes : List RejNode,
+      (∀ n ∈ nodes, n.stage ≤ 16 ∧ ∀ v ∈ n.envIn, v.isLive = true) ∧
+      checkRejNodesFast (idxTreeOfList fn.blocks) exitBid exitEnv nodes = true ∧
+      (∀ b r n, rank.get? b = some r → idx ≤ r → known.get? b = some n → n ∈ nodes) := by
+  unfold checkRejTopoFast at hChk
+  rw [forceListSpineD_eq, forceNatTrieDeepD_eq] at hChk
+  have hChk' : checkRejTopoLoop (idxTreeOfList fn.blocks) exitBid exitEnv rank bids idx known = true := by
+    cases hBt : idxTreeOfList fn.blocks <;> (rw [hBt] at hChk; try exact hChk)
+    cases hEx : exitEnv <;> (rw [hEx] at hChk; dsimp only at hChk)
+    · cases hRk : rank <;> (rw [hRk] at hChk; try exact hChk)
+      cases hKn : known <;> (rw [hKn] at hChk; exact hChk)
+    · cases hRk : rank <;> (rw [hRk] at hChk; try exact hChk)
+      cases hKn : known <;> (rw [hKn] at hChk; exact hChk)
+  exact checkRejTopoLoop_sound fn exitBid exitEnv rank bids idx known hBound hAt hInj hChk'
+
+private theorem rejLadderWith_extract {fn : V4Fn} {base exitBid : BlockId}
+    {initEnv exitEnv : List RVal} {topoBids : List BlockId}
+    (h : checkRejLadderWith fn base exitBid initEnv exitEnv topoBids = true) :
+    let n0 : RejNode := { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }
+    ∃ nodes : List RejNode,
+      n0 ∈ nodes ∧
+      (∀ n' ∈ nodes, n'.stage ≤ 16 ∧ ∀ v ∈ n'.envIn, v.isLive = true) ∧
+      checkRejNodes fn exitBid exitEnv nodes = true := by
+  unfold checkRejLadderWith at h
+  split at h
+  · cases h
+  · cases hBuild : buildRejRankTrie topoBids 0 NatTrie.empty with
+    | none => rw [hBuild] at h; cases h
+    | some rank =>
+      rw [hBuild] at h; dsimp only at h
+      cases hBase : rank.get? base with
+      | none => rw [hBase] at h; cases h
+      | some r0 =>
+        rw [hBase] at h; dsimp only at h
+        obtain ⟨hBound, _, hAt, hInj⟩ :=
+          buildRejRankTrie_spec topoBids 0 NatTrie.empty rank hBuild (fun b _ hb => by simp [NatTrie.get?] at hb)
+        obtain ⟨nodes, hLive, hNodes, hMem⟩ :=
+          checkRejTopoFast_sound fn exitBid exitEnv rank topoBids 0
+            (NatTrie.empty.set base (some { bid := base, envIn := initEnv, stage := 0, pend := none, accIsZero := true }))
+            hBound hAt hInj h
+        exact ⟨nodes, hMem base r0 _ hBase (Nat.zero_le _) (by rw [NatTrie.get?_set]; simp), hLive, hNodes⟩
 
 private theorem rejLadder_extract {fn : V4Fn} {base exitBid : BlockId}
     {initEnv exitEnv : List RVal} {nodes : List RejNode}
@@ -1881,7 +4317,7 @@ theorem bufReaches_rejLadderWith_of_check
       (initEnv.map (RVal.denote passVals sampled (polyBase + BitVec.ofNat 64 slotOff)
         (rateBase + BitVec.ofNat 64 rateOff) ((rateBs.drop rateOff).take 24) 0))
       rs m arm64BufRawSem := by
-  obtain ⟨hMem, hLive, hChk⟩ := rejLadder_extract hLadder
+  obtain ⟨nodes, hMem, hLive, hChk⟩ := rejLadderWith_extract hLadder
   refine bufReaches_rejNodes_of_check hSamp hNeIdx hSlotOff hPolyLen hPolyLen64 hRateLen64 hRateOff
     hChk hLive hMem (fun _ => rfl) (Nat.le_refl 0) (fun h => by cases h) hHwsLen hSlot hPolyAt hRateAt ?_
   intro pF hpFL hpFS hpFO
@@ -1918,7 +4354,7 @@ theorem bufReaches_rejLadderWith_flat_of_check
       (initEnv.map (RVal.denote passVals sampled (stkBase + BitVec.ofNat 64 slotOff)
         (stkBase + BitVec.ofNat 64 rateOff) ((stkBs.drop rateOff).take 24) 0))
       rs m arm64BufRawSem := by
-  obtain ⟨hMem, hLive, hChk⟩ := rejLadder_extract hLadder
+  obtain ⟨nodes, hMem, hLive, hChk⟩ := rejLadderWith_extract hLadder
   refine bufReaches_rejNodes_flat_of_check hSamp hSlotOff hRateOff hDisj hStkLen hStkLen64
     hChk hLive hMem (fun _ => rfl) (Nat.le_refl 0) (fun h => by cases h) hHwsLen hSlot hStkAt ?_
   intro pF hpFL hpFS hpFO
@@ -2125,7 +4561,7 @@ inductive K24Val where
   | const32 (v : BitVec 32)
 
 @[expose] def K24Val.beq : K24Val → K24Val → Bool
-  | .base a, .base b => a.beq b | .const32 a, .const32 b => a == b | _, _ => false
+  | .base a, .base b => a.beq b | .const32 a, .const32 b => Nat.beq a.toNat b.toNat | _, _ => false
 
 instance : BEq K24Val := ⟨K24Val.beq⟩
 
@@ -2134,7 +4570,7 @@ instance : LawfulBEq K24Val where
     change K24Val.beq a b = true at h
     cases a <;> cases b <;> simp only [K24Val.beq, Bool.false_eq_true] at h
     · exact congrArg K24Val.base (eq_of_beq (show (_ == _) = true from h))
-    · exact congrArg K24Val.const32 (beq_iff_eq.mp h)
+    · exact congrArg K24Val.const32 (BitVec.eq_of_toNat_eq (Nat.beq_eq.mp h))
   rfl {a} := by
     change K24Val.beq a a = true
     cases a with
@@ -2226,12 +4662,20 @@ structure KeccakLoopCfg where
     (match inL with | none => true | some k => Nat.blt k 25 && (outL == some k)) &&
     (match outL with | none => true | some k => Nat.blt k 25))
 
+@[expose] def natDisjointAll (o : Nat) : List Nat → Bool
+  | [] => true
+  | o' :: rest => (Nat.ble (Nat.add o 16) o' || Nat.ble (Nat.add o' 16) o) && natDisjointAll o rest
+
+private theorem natDisjointAll_eq (o : Nat) (xs : List Nat) :
+    natDisjointAll o xs = xs.all (fun o' => Nat.ble (o + 16) o' || Nat.ble (o' + 16) o) := by
+  induction xs with
+  | nil => rfl
+  | cons o' rest ih =>
+    dsimp only [natDisjointAll, List.all_cons]; rw [ih]
+
 @[expose] def KeccakLoopCfg.slotsDisjointIn (stkLen : Nat) : List Nat → Bool
   | [] => true
-  | o :: rest =>
-    Nat.ble (o + 16) stkLen &&
-    rest.all (fun o' => Nat.ble (o + 16) o' || Nat.ble (o' + 16) o) &&
-    KeccakLoopCfg.slotsDisjointIn stkLen rest
+  | o :: rest => Nat.ble (o + 16) stkLen && natDisjointAll o rest && KeccakLoopCfg.slotsDisjointIn stkLen rest
 
 @[expose] def KeccakLoopCfg.flatValid (stkLen : Nat) (cfg : KeccakLoopCfg) : Bool :=
   cfg.valid && KeccakLoopCfg.slotsDisjointIn stkLen (cfg.slots.map Prod.fst)
@@ -2257,19 +4701,1560 @@ structure KeccakLoopCfg where
           checkFinalSlots cfg.outSlots slots'
         | _ => false
 
+@[expose] def slotPullFast {α : Type} (off : BitVec 64) :
+    List (BitVec 64 × α) → Option (α × List (BitVec 64 × α))
+  | [] => none
+  | p :: rest =>
+    match Nat.beq p.1.toNat off.toNat with
+    | true => some (p.2, rest)
+    | false =>
+      match slotPullFast off rest with
+      | some (v', rem) => some (v', p :: rem)
+      | none => none
+
+@[expose] def kSpecC0 : KExpr := (.xor (.var 0) (.xor (.var 5) (.xor (.var 10) (.xor (.var 15) (.var 20)))))
+@[expose] def kSpecC1 : KExpr := (.xor (.var 1) (.xor (.var 6) (.xor (.var 11) (.xor (.var 16) (.var 21)))))
+@[expose] def kSpecC2 : KExpr := (.xor (.var 2) (.xor (.var 7) (.xor (.var 12) (.xor (.var 17) (.var 22)))))
+@[expose] def kSpecC3 : KExpr := (.xor (.var 3) (.xor (.var 8) (.xor (.var 13) (.xor (.var 18) (.var 23)))))
+@[expose] def kSpecC4 : KExpr := (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.var 24)))))
+@[expose] def kSpecB0 : KExpr := (.xor (.var 0) (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.xor (.var 24) (.rot2d 1 kSpecC1)))))))
+@[expose] def kSpecB1 : KExpr := (.rot2d 44 (.xor (.var 0) (.xor (.var 5) (.xor (.var 6) (.xor (.var 10) (.xor (.var 15) (.xor (.var 20) (.rot2d 1 kSpecC2))))))))
+@[expose] def kSpecB2 : KExpr := (.rot2d 43 (.xor (.var 1) (.xor (.var 6) (.xor (.var 11) (.xor (.var 12) (.xor (.var 16) (.xor (.var 21) (.rot2d 1 kSpecC3))))))))
+@[expose] def kSpecB3 : KExpr := (.rot2d 21 (.xor (.var 2) (.xor (.var 7) (.xor (.var 12) (.xor (.var 17) (.xor (.var 18) (.xor (.var 22) (.rot2d 1 kSpecC4))))))))
+@[expose] def kSpecB4 : KExpr := (.rot2d 14 (.xor (.var 3) (.xor (.var 8) (.xor (.var 13) (.xor (.var 18) (.xor (.var 23) (.xor (.var 24) (.rot2d 1 kSpecC0))))))))
+@[expose] def kSpecB5 : KExpr := (.rot2d 28 (.xor (.var 2) (.xor (.var 3) (.xor (.var 7) (.xor (.var 12) (.xor (.var 17) (.xor (.var 22) (.rot2d 1 kSpecC4))))))))
+@[expose] def kSpecB6 : KExpr := (.rot2d 20 (.xor (.var 3) (.xor (.var 8) (.xor (.var 9) (.xor (.var 13) (.xor (.var 18) (.xor (.var 23) (.rot2d 1 kSpecC0))))))))
+@[expose] def kSpecB7 : KExpr := (.rot2d 3 (.xor (.var 4) (.xor (.var 9) (.xor (.var 10) (.xor (.var 14) (.xor (.var 19) (.xor (.var 24) (.rot2d 1 kSpecC1))))))))
+@[expose] def kSpecB8 : KExpr := (.rot2d 45 (.xor (.var 0) (.xor (.var 5) (.xor (.var 10) (.xor (.var 15) (.xor (.var 16) (.xor (.var 20) (.rot2d 1 kSpecC2))))))))
+@[expose] def kSpecB9 : KExpr := (.rot2d 61 (.xor (.var 1) (.xor (.var 6) (.xor (.var 11) (.xor (.var 16) (.xor (.var 21) (.xor (.var 22) (.rot2d 1 kSpecC3))))))))
+@[expose] def kSpecB10 : KExpr := (.rot2d 1 (.xor (.var 0) (.xor (.var 1) (.xor (.var 5) (.xor (.var 10) (.xor (.var 15) (.xor (.var 20) (.rot2d 1 kSpecC2))))))))
+@[expose] def kSpecB11 : KExpr := (.rot2d 6 (.xor (.var 1) (.xor (.var 6) (.xor (.var 7) (.xor (.var 11) (.xor (.var 16) (.xor (.var 21) (.rot2d 1 kSpecC3))))))))
+@[expose] def kSpecB12 : KExpr := (.rot2d 25 (.xor (.var 2) (.xor (.var 7) (.xor (.var 12) (.xor (.var 13) (.xor (.var 17) (.xor (.var 22) (.rot2d 1 kSpecC4))))))))
+@[expose] def kSpecB13 : KExpr := (.rot2d 8 (.xor (.var 3) (.xor (.var 8) (.xor (.var 13) (.xor (.var 18) (.xor (.var 19) (.xor (.var 23) (.rot2d 1 kSpecC0))))))))
+@[expose] def kSpecB14 : KExpr := (.rot2d 18 (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.xor (.var 20) (.xor (.var 24) (.rot2d 1 kSpecC1))))))))
+@[expose] def kSpecB15 : KExpr := (.rot2d 27 (.xor (.var 3) (.xor (.var 4) (.xor (.var 8) (.xor (.var 13) (.xor (.var 18) (.xor (.var 23) (.rot2d 1 kSpecC0))))))))
+@[expose] def kSpecB16 : KExpr := (.rot2d 36 (.xor (.var 4) (.xor (.var 5) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.xor (.var 24) (.rot2d 1 kSpecC1))))))))
+@[expose] def kSpecB17 : KExpr := (.rot2d 10 (.xor (.var 0) (.xor (.var 5) (.xor (.var 10) (.xor (.var 11) (.xor (.var 15) (.xor (.var 20) (.rot2d 1 kSpecC2))))))))
+@[expose] def kSpecB18 : KExpr := (.rot2d 15 (.xor (.var 1) (.xor (.var 6) (.xor (.var 11) (.xor (.var 16) (.xor (.var 17) (.xor (.var 21) (.rot2d 1 kSpecC3))))))))
+@[expose] def kSpecB19 : KExpr := (.rot2d 56 (.xor (.var 2) (.xor (.var 7) (.xor (.var 12) (.xor (.var 17) (.xor (.var 22) (.xor (.var 23) (.rot2d 1 kSpecC4))))))))
+@[expose] def kSpecB20 : KExpr := (.rot2d 62 (.xor (.var 1) (.xor (.var 2) (.xor (.var 6) (.xor (.var 11) (.xor (.var 16) (.xor (.var 21) (.rot2d 1 kSpecC3))))))))
+@[expose] def kSpecB21 : KExpr := (.rot2d 55 (.xor (.var 2) (.xor (.var 7) (.xor (.var 8) (.xor (.var 12) (.xor (.var 17) (.xor (.var 22) (.rot2d 1 kSpecC4))))))))
+@[expose] def kSpecB22 : KExpr := (.rot2d 39 (.xor (.var 3) (.xor (.var 8) (.xor (.var 13) (.xor (.var 14) (.xor (.var 18) (.xor (.var 23) (.rot2d 1 kSpecC0))))))))
+@[expose] def kSpecB23 : KExpr := (.rot2d 41 (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 15) (.xor (.var 19) (.xor (.var 24) (.rot2d 1 kSpecC1))))))))
+@[expose] def kSpecB24 : KExpr := (.rot2d 2 (.xor (.var 0) (.xor (.var 5) (.xor (.var 10) (.xor (.var 15) (.xor (.var 20) (.xor (.var 21) (.rot2d 1 kSpecC2))))))))
+
+@[expose] def kSpecRoundList : List KExpr :=
+  [ (.xor (.var 0) (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.xor (.var 24) (.xor .rc (.xor (.bic kSpecB2 kSpecB1) (.rot2d 1 kSpecC1)))))))))
+  , (.xor (.bic kSpecB3 kSpecB2) kSpecB1), (.xor (.bic kSpecB4 kSpecB3) kSpecB2), (.xor (.bic kSpecB0 kSpecB4) kSpecB3), (.xor (.bic kSpecB1 kSpecB0) kSpecB4)
+  , (.xor (.bic kSpecB7 kSpecB6) kSpecB5), (.xor (.bic kSpecB8 kSpecB7) kSpecB6), (.xor (.bic kSpecB9 kSpecB8) kSpecB7), (.xor (.bic kSpecB5 kSpecB9) kSpecB8), (.xor (.bic kSpecB6 kSpecB5) kSpecB9)
+  , (.xor (.bic kSpecB12 kSpecB11) kSpecB10), (.xor (.bic kSpecB13 kSpecB12) kSpecB11), (.xor (.bic kSpecB14 kSpecB13) kSpecB12), (.xor (.bic kSpecB10 kSpecB14) kSpecB13), (.xor (.bic kSpecB11 kSpecB10) kSpecB14)
+  , (.xor (.bic kSpecB17 kSpecB16) kSpecB15), (.xor (.bic kSpecB18 kSpecB17) kSpecB16), (.xor (.bic kSpecB19 kSpecB18) kSpecB17), (.xor (.bic kSpecB15 kSpecB19) kSpecB18), (.xor (.bic kSpecB16 kSpecB15) kSpecB19)
+  , (.xor (.bic kSpecB22 kSpecB21) kSpecB20), (.xor (.bic kSpecB23 kSpecB22) kSpecB21), (.xor (.bic kSpecB24 kSpecB23) kSpecB22), (.xor (.bic kSpecB20 kSpecB24) kSpecB23), (.xor (.bic kSpecB21 kSpecB20) kSpecB24) ]
+
+@[expose] def kSpecRoundTree : ProofLib.Arm64.V4.IdxTree KExpr := idxTreeOfList kSpecRoundList
+
+@[expose] def keccakSpecRoundFast (k : Nat) : KExpr :=
+  match k with
+  | 0 => (.xor (.var 0) (.xor (.var 4) (.xor (.var 9) (.xor (.var 14) (.xor (.var 19) (.xor (.var 24) (.xor .rc (.xor (.bic kSpecB2 kSpecB1) (.rot2d 1 kSpecC1)))))))))
+  | 1 => (.xor (.bic kSpecB3 kSpecB2) kSpecB1)
+  | 2 => (.xor (.bic kSpecB4 kSpecB3) kSpecB2)
+  | 3 => (.xor (.bic kSpecB0 kSpecB4) kSpecB3)
+  | 4 => (.xor (.bic kSpecB1 kSpecB0) kSpecB4)
+  | 5 => (.xor (.bic kSpecB7 kSpecB6) kSpecB5)
+  | 6 => (.xor (.bic kSpecB8 kSpecB7) kSpecB6)
+  | 7 => (.xor (.bic kSpecB9 kSpecB8) kSpecB7)
+  | 8 => (.xor (.bic kSpecB5 kSpecB9) kSpecB8)
+  | 9 => (.xor (.bic kSpecB6 kSpecB5) kSpecB9)
+  | 10 => (.xor (.bic kSpecB12 kSpecB11) kSpecB10)
+  | 11 => (.xor (.bic kSpecB13 kSpecB12) kSpecB11)
+  | 12 => (.xor (.bic kSpecB14 kSpecB13) kSpecB12)
+  | 13 => (.xor (.bic kSpecB10 kSpecB14) kSpecB13)
+  | 14 => (.xor (.bic kSpecB11 kSpecB10) kSpecB14)
+  | 15 => (.xor (.bic kSpecB17 kSpecB16) kSpecB15)
+  | 16 => (.xor (.bic kSpecB18 kSpecB17) kSpecB16)
+  | 17 => (.xor (.bic kSpecB19 kSpecB18) kSpecB17)
+  | 18 => (.xor (.bic kSpecB15 kSpecB19) kSpecB18)
+  | 19 => (.xor (.bic kSpecB16 kSpecB15) kSpecB19)
+  | 20 => (.xor (.bic kSpecB22 kSpecB21) kSpecB20)
+  | 21 => (.xor (.bic kSpecB23 kSpecB22) kSpecB21)
+  | 22 => (.xor (.bic kSpecB24 kSpecB23) kSpecB22)
+  | 23 => (.xor (.bic kSpecB20 kSpecB24) kSpecB23)
+  | 24 => (.xor (.bic kSpecB21 kSpecB20) kSpecB24)
+  | n => keccakSpecRound n
+
+private theorem keccakSpecRoundFast_eq (k : Nat) : keccakSpecRoundFast k = keccakSpecRound k := by
+  have hC0 : KeccakNeonPermute.keccakCExpr 0 = kSpecC0 := rfl
+  have hC1 : KeccakNeonPermute.keccakCExpr 1 = kSpecC1 := rfl
+  have hC2 : KeccakNeonPermute.keccakCExpr 2 = kSpecC2 := rfl
+  have hC3 : KeccakNeonPermute.keccakCExpr 3 = kSpecC3 := rfl
+  have hC4 : KeccakNeonPermute.keccakCExpr 4 = kSpecC4 := rfl
+  have hB0 : KeccakNeonPermute.keccakBRhoPiExpr 0 = kSpecB0 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC4, hC1]; rfl
+  have hB1 : KeccakNeonPermute.keccakBRhoPiExpr 1 = kSpecB1 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC0, hC2]; rfl
+  have hB2 : KeccakNeonPermute.keccakBRhoPiExpr 2 = kSpecB2 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC1, hC3]; rfl
+  have hB3 : KeccakNeonPermute.keccakBRhoPiExpr 3 = kSpecB3 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC2, hC4]; rfl
+  have hB4 : KeccakNeonPermute.keccakBRhoPiExpr 4 = kSpecB4 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC3, hC0]; rfl
+  have hB5 : KeccakNeonPermute.keccakBRhoPiExpr 5 = kSpecB5 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC2, hC4]; rfl
+  have hB6 : KeccakNeonPermute.keccakBRhoPiExpr 6 = kSpecB6 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC3, hC0]; rfl
+  have hB7 : KeccakNeonPermute.keccakBRhoPiExpr 7 = kSpecB7 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC4, hC1]; rfl
+  have hB8 : KeccakNeonPermute.keccakBRhoPiExpr 8 = kSpecB8 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC0, hC2]; rfl
+  have hB9 : KeccakNeonPermute.keccakBRhoPiExpr 9 = kSpecB9 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC1, hC3]; rfl
+  have hB10 : KeccakNeonPermute.keccakBRhoPiExpr 10 = kSpecB10 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC0, hC2]; rfl
+  have hB11 : KeccakNeonPermute.keccakBRhoPiExpr 11 = kSpecB11 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC1, hC3]; rfl
+  have hB12 : KeccakNeonPermute.keccakBRhoPiExpr 12 = kSpecB12 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC2, hC4]; rfl
+  have hB13 : KeccakNeonPermute.keccakBRhoPiExpr 13 = kSpecB13 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC3, hC0]; rfl
+  have hB14 : KeccakNeonPermute.keccakBRhoPiExpr 14 = kSpecB14 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC4, hC1]; rfl
+  have hB15 : KeccakNeonPermute.keccakBRhoPiExpr 15 = kSpecB15 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC3, hC0]; rfl
+  have hB16 : KeccakNeonPermute.keccakBRhoPiExpr 16 = kSpecB16 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC4, hC1]; rfl
+  have hB17 : KeccakNeonPermute.keccakBRhoPiExpr 17 = kSpecB17 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC0, hC2]; rfl
+  have hB18 : KeccakNeonPermute.keccakBRhoPiExpr 18 = kSpecB18 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC1, hC3]; rfl
+  have hB19 : KeccakNeonPermute.keccakBRhoPiExpr 19 = kSpecB19 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC2, hC4]; rfl
+  have hB20 : KeccakNeonPermute.keccakBRhoPiExpr 20 = kSpecB20 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC1, hC3]; rfl
+  have hB21 : KeccakNeonPermute.keccakBRhoPiExpr 21 = kSpecB21 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC2, hC4]; rfl
+  have hB22 : KeccakNeonPermute.keccakBRhoPiExpr 22 = kSpecB22 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC3, hC0]; rfl
+  have hB23 : KeccakNeonPermute.keccakBRhoPiExpr 23 = kSpecB23 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC4, hC1]; rfl
+  have hB24 : KeccakNeonPermute.keccakBRhoPiExpr 24 = kSpecB24 := by
+    dsimp only [KeccakNeonPermute.keccakBRhoPiExpr, KeccakNeonPermute.keccakAThetaExpr, KeccakNeonPermute.keccakDExpr]
+    rw [hC0, hC2]; rfl
+  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB0, hB2, hB1]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB1, hB3, hB2]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB2, hB4, hB3]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB3, hB0, hB4]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB4, hB1, hB0]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB5, hB7, hB6]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB6, hB8, hB7]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB7, hB9, hB8]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB8, hB5, hB9]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB9, hB6, hB5]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB10, hB12, hB11]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB11, hB13, hB12]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB12, hB14, hB13]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB13, hB10, hB14]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB14, hB11, hB10]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB15, hB17, hB16]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB16, hB18, hB17]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB17, hB19, hB18]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB18, hB15, hB19]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB19, hB16, hB15]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB20, hB22, hB21]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB21, hB23, hB22]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB22, hB24, hB23]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB23, hB20, hB24]; rfl
+  · dsimp only [keccakSpecRoundFast, keccakSpecRound]; rw [hB24, hB21, hB20]; rfl
+  · rfl
+
+@[expose] def natCmpFast (a b : Nat) : Ordering :=
+  match Nat.blt a b with
+  | true => .lt
+  | false => match Nat.beq a b with | true => .eq | false => .gt
+
+private theorem natCmpFast_eq (a b : Nat) : natCmpFast a b = KeccakNeonPermute.natCmp a b := by
+  dsimp only [natCmpFast, KeccakNeonPermute.natCmp]
+  cases Nat.blt a b <;> cases Nat.beq a b <;> rfl
+
+@[expose] def kExprBeqVar (k1 : Nat) : KExpr → Bool | .var k2 => Nat.beq k1 k2 | _ => false
+@[expose] def kExprBeqRc : KExpr → Bool | .rc => true | _ => false
+@[expose] def kExprBeqScratch (k1 : Nat) : KExpr → Bool | .scratch k2 => Nat.beq k1 k2 | _ => false
+
+@[expose] def kExprBeqFast : KExpr → KExpr → Bool
+  | .var k1, b => kExprBeqVar k1 b
+  | .rc, b => kExprBeqRc b
+  | .scratch k1, b => kExprBeqScratch k1 b
+  | .xor a1 b1, b => match b with | .xor a2 b2 => kExprBeqFast a1 a2 && kExprBeqFast b1 b2 | _ => false
+  | .bic a1 b1, b => match b with | .bic a2 b2 => kExprBeqFast a1 a2 && kExprBeqFast b1 b2 | _ => false
+  | .or a1 b1, b => match b with | .or a2 b2 => kExprBeqFast a1 a2 && kExprBeqFast b1 b2 | _ => false
+  | .add2d a1 b1, b => match b with | .add2d a2 b2 => kExprBeqFast a1 a2 && kExprBeqFast b1 b2 | _ => false
+  | .shl2d s1 a1, b => match b with | .shl2d s2 a2 => Nat.beq s1 s2 && kExprBeqFast a1 a2 | _ => false
+  | .usra2d s1 d1 n1, b => match b with | .usra2d s2 d2 n2 => Nat.beq s1 s2 && kExprBeqFast d1 d2 && kExprBeqFast n1 n2 | _ => false
+  | .rot2d s1 a1, b => match b with | .rot2d s2 a2 => Nat.beq s1 s2 && kExprBeqFast a1 a2 | _ => false
+
+private theorem kExprBeqFast_eq (a b : KExpr) : kExprBeqFast a b = a.beq b := by
+  induction a generalizing b with
+  | var k1 => cases b <;> rfl
+  | rc => cases b <;> rfl
+  | scratch k1 => cases b <;> rfl
+  | xor a1 b1 iha ihb => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha, ihb]
+  | bic a1 b1 iha ihb => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha, ihb]
+  | or a1 b1 iha ihb => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha, ihb]
+  | add2d a1 b1 iha ihb => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha, ihb]
+  | shl2d s1 a1 iha => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha]
+  | usra2d s1 d1 n1 ihd ihn => cases b <;> simp only [kExprBeqFast, KExpr.beq, ihd, ihn]
+  | rot2d s1 a1 iha => cases b <;> simp only [kExprBeqFast, KExpr.beq, iha]
+
+@[expose] def kExprCmpVar (k1 : Nat) : KExpr → Ordering | .var k2 => natCmpFast k1 k2 | _ => .lt
+@[expose] def kExprCmpRc : KExpr → Ordering | .var _ => .gt | .rc => .eq | _ => .lt
+@[expose] def kExprCmpScratch (k1 : Nat) : KExpr → Ordering | .var _ | .rc => .gt | .scratch k2 => natCmpFast k1 k2 | _ => .lt
+
+@[expose] def kExprCmpFast : KExpr → KExpr → Ordering
+  | .var k1, b => kExprCmpVar k1 b
+  | .rc, b => kExprCmpRc b
+  | .scratch k1, b => kExprCmpScratch k1 b
+  | .xor a1 b1, b =>
+    match b with
+    | .var _ | .rc | .scratch _ => .gt
+    | .xor a2 b2 => match kExprCmpFast a1 a2 with | .eq => kExprCmpFast b1 b2 | o => o
+    | _ => .lt
+  | .bic a1 b1, b =>
+    match b with
+    | .var _ | .rc | .scratch _ | .xor _ _ => .gt
+    | .bic a2 b2 => match kExprCmpFast a1 a2 with | .eq => kExprCmpFast b1 b2 | o => o
+    | _ => .lt
+  | .or a1 b1, b =>
+    match b with
+    | .var _ | .rc | .scratch _ | .xor _ _ | .bic _ _ => .gt
+    | .or a2 b2 => match kExprCmpFast a1 a2 with | .eq => kExprCmpFast b1 b2 | o => o
+    | _ => .lt
+  | .add2d a1 b1, b =>
+    match b with
+    | .var _ | .rc | .scratch _ | .xor _ _ | .bic _ _ | .or _ _ => .gt
+    | .add2d a2 b2 => match kExprCmpFast a1 a2 with | .eq => kExprCmpFast b1 b2 | o => o
+    | _ => .lt
+  | .shl2d s1 a1, b =>
+    match b with
+    | .var _ | .rc | .scratch _ | .xor _ _ | .bic _ _ | .or _ _ | .add2d _ _ => .gt
+    | .shl2d s2 a2 => match natCmpFast s1 s2 with | .eq => kExprCmpFast a1 a2 | o => o
+    | _ => .lt
+  | .usra2d s1 d1 n1, b =>
+    match b with
+    | .usra2d s2 d2 n2 => match natCmpFast s1 s2 with | .eq => (match kExprCmpFast d1 d2 with | .eq => kExprCmpFast n1 n2 | o => o) | o => o
+    | .rot2d _ _ => .lt
+    | _ => .gt
+  | .rot2d s1 a1, b =>
+    match b with
+    | .rot2d s2 a2 => match natCmpFast s1 s2 with | .eq => kExprCmpFast a1 a2 | o => o
+    | _ => .gt
+
+private theorem kExprCmpFast_eq (a b : KExpr) : kExprCmpFast a b = a.cmp b := by
+  induction a generalizing b with
+  | var k1 => cases b <;> first | exact natCmpFast_eq _ _ | rfl
+  | rc => cases b <;> rfl
+  | scratch k1 => cases b <;> first | exact natCmpFast_eq _ _ | rfl
+  | xor a1 b1 iha ihb => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [iha, ihb]; rfl)
+  | bic a1 b1 iha ihb => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [iha, ihb]; rfl)
+  | or a1 b1 iha ihb => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [iha, ihb]; rfl)
+  | add2d a1 b1 iha ihb => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [iha, ihb]; rfl)
+  | shl2d s1 a1 iha => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [natCmpFast_eq, iha]; rfl)
+  | usra2d s1 d1 n1 ihd ihn => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [natCmpFast_eq, ihd, ihn]; rfl)
+  | rot2d s1 a1 iha => cases b <;> first | rfl | (dsimp only [kExprCmpFast, KExpr.cmp]; rw [natCmpFast_eq, iha]; rfl)
+
+@[expose] def flattenXorAccFast : KExpr → List KExpr → List KExpr
+  | .xor a b, acc => flattenXorAccFast a (flattenXorAccFast b acc)
+  | e, acc => e :: acc
+
+private theorem flattenXorAccFast_eq (e : KExpr) (acc : List KExpr) :
+    flattenXorAccFast e acc = KeccakNeonPermute.flattenXorAcc e acc := by
+  induction e generalizing acc with
+  | xor a b iha ihb => dsimp only [flattenXorAccFast, KeccakNeonPermute.flattenXorAcc]; rw [ihb, iha]
+  | _ => rfl
+
+@[expose] def mergeSortedStepFast (x : KExpr) (xs : List KExpr) (recMerge : List KExpr → List KExpr) :
+    List KExpr → List KExpr
+  | [] => x :: xs
+  | y :: ys =>
+    match kExprCmpFast x y with
+    | .gt => y :: mergeSortedStepFast x xs recMerge ys
+    | _ => x :: recMerge (y :: ys)
+
+@[expose] def mergeSortedFast : List KExpr → List KExpr → List KExpr
+  | [], ys => ys
+  | x :: xs, ys => mergeSortedStepFast x xs (mergeSortedFast xs) ys
+
+private theorem mergeSortedStepFast_eq (x : KExpr) (xs : List KExpr)
+    (f g : List KExpr → List KExpr) (hfg : ∀ l, f l = g l) :
+    ∀ ys : List KExpr, mergeSortedStepFast x xs f ys = KeccakNeonPermute.mergeSortedStep x xs g ys
+  | [] => rfl
+  | y :: ys => by
+    dsimp only [mergeSortedStepFast, KeccakNeonPermute.mergeSortedStep]
+    rw [kExprCmpFast_eq]
+    cases x.cmp y with
+    | gt => exact congrArg (y :: ·) (mergeSortedStepFast_eq x xs f g hfg ys)
+    | lt | eq => exact congrArg (x :: ·) (hfg (y :: ys))
+
+private theorem mergeSortedFast_eq (xs ys : List KExpr) :
+    mergeSortedFast xs ys = KeccakNeonPermute.mergeSorted xs ys := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons x xs' ih =>
+    dsimp only [mergeSortedFast, KeccakNeonPermute.mergeSorted]
+    exact mergeSortedStepFast_eq x xs' _ _ ih ys
+
+@[expose] def mkXorNode (x : KExpr) : KExpr → KExpr
+  | .var k => .xor x (.var k)
+  | .rc => .xor x .rc
+  | .scratch k => .xor x (.scratch k)
+  | .xor a b => .xor x (.xor a b)
+  | .bic a b => .xor x (.bic a b)
+  | .or a b => .xor x (.or a b)
+  | .add2d a b => .xor x (.add2d a b)
+  | .shl2d s a => .xor x (.shl2d s a)
+  | .usra2d s d n => .xor x (.usra2d s d n)
+  | .rot2d s a => .xor x (.rot2d s a)
+
+private theorem mkXorNode_eq (x y : KExpr) : mkXorNode x y = .xor x y := by cases y <;> rfl
+
+@[expose] def rebuildXorD : List KExpr → KExpr
+  | [] => .var 0
+  | [x] => x
+  | x :: y :: rest => mkXorNode x (rebuildXorD (y :: rest))
+
+private theorem rebuildXorD_eq (xs : List KExpr) : rebuildXorD xs = rebuildXor xs := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    cases rest with
+    | nil => rfl
+    | cons y tl => dsimp only [rebuildXorD, rebuildXor]; rw [mkXorNode_eq, ih]
+
+@[expose] def wrapXorRes : KExpr → Option K24Val
+  | .var k => some (.base (.v128 (.var k)))
+  | .rc => some (.base (.v128 .rc))
+  | .scratch k => some (.base (.v128 (.scratch k)))
+  | .xor x y => some (.base (.v128 (.xor x y)))
+  | .bic x y => some (.base (.v128 (.bic x y)))
+  | .or x y => some (.base (.v128 (.or x y)))
+  | .add2d x y => some (.base (.v128 (.add2d x y)))
+  | .shl2d s x => some (.base (.v128 (.shl2d s x)))
+  | .usra2d s d n => some (.base (.v128 (.usra2d s d n)))
+  | .rot2d s x => some (.base (.v128 (.rot2d s x)))
+
+private theorem wrapXorRes_eq (e : KExpr) : wrapXorRes e = some (.base (.v128 e)) := by
+  cases e <;> rfl
+
+@[expose] def mkXorSome (a b : KExpr) : Option K24Val :=
+  match a with
+  | .xor a1 a2 =>
+    match b with
+    | .xor b1 b2 =>
+      wrapXorRes (rebuildXorD (mergeSortedFast (flattenXorAccFast a1 (flattenXorAccFast a2 [])) (flattenXorAccFast b1 (flattenXorAccFast b2 []))))
+    | _ =>
+      wrapXorRes (rebuildXorD (mergeSortedFast (flattenXorAccFast a1 (flattenXorAccFast a2 [])) [b]))
+  | _ =>
+    match b with
+    | .xor b1 b2 =>
+      wrapXorRes (rebuildXorD (mergeSortedFast [a] (flattenXorAccFast b1 (flattenXorAccFast b2 []))))
+    | _ =>
+      match kExprCmpFast a b with
+      | .gt => some (.base (.v128 (.xor b a)))
+      | _ => some (.base (.v128 (.xor a b)))
+
+private theorem mkXorSome_eq (a b : KExpr) : mkXorSome a b = some (.base (.v128 (mkXor a b))) := by
+  cases a with
+  | xor a1 a2 =>
+    cases b with
+    | xor b1 b2 =>
+      dsimp only [mkXorSome, mkXor]
+      rw [wrapXorRes_eq, rebuildXorD_eq, mergeSortedFast_eq, flattenXorAccFast_eq, flattenXorAccFast_eq,
+        flattenXorAccFast_eq, flattenXorAccFast_eq]; rfl
+    | _ =>
+      dsimp only [mkXorSome, mkXor]
+      rw [wrapXorRes_eq, rebuildXorD_eq, mergeSortedFast_eq, flattenXorAccFast_eq, flattenXorAccFast_eq]; rfl
+  | _ =>
+    cases b with
+    | xor b1 b2 =>
+      dsimp only [mkXorSome, mkXor]
+      rw [wrapXorRes_eq, rebuildXorD_eq, mergeSortedFast_eq, flattenXorAccFast_eq, flattenXorAccFast_eq]; rfl
+    | _ =>
+      dsimp only [mkXorSome, mkXor, KeccakNeonPermute.flattenXorAcc, KeccakNeonPermute.mergeSorted,
+        KeccakNeonPermute.mergeSortedStep]
+      rw [kExprCmpFast_eq]
+      cases KExpr.cmp _ _ <;> rfl
+
+@[expose] def mkOrSome (a b : KExpr) : Option K24Val :=
+  match kExprBeqFast a b with | true => some (.base (.v128 a)) | false => some (.base (.v128 (.or a b)))
+
+private theorem mkOrSome_eq (a b : KExpr) : mkOrSome a b = some (.base (.v128 (mkOr a b))) := by
+  dsimp only [mkOrSome, mkOr]; rw [kExprBeqFast_eq]; cases a.beq b <;> rfl
+
+@[expose] def mkUsraSome (sh : Nat) (vd vn : KExpr) : Option K24Val :=
+  match vd with
+  | .add2d x y =>
+    match Nat.beq sh 63 with
+    | true =>
+      match kExprBeqFast x vn with
+      | true => match kExprBeqFast y vn with | true => some (.base (.v128 (.rot2d 1 vn))) | false => some (.base (.v128 (.usra2d sh vd vn)))
+      | false => some (.base (.v128 (.usra2d sh vd vn)))
+    | false => some (.base (.v128 (.usra2d sh vd vn)))
+  | .shl2d k x =>
+    match Nat.beq (Nat.add k sh) 64 with
+    | true =>
+      match Nat.blt 0 k with
+      | true =>
+        match Nat.blt k 64 with
+        | true => match kExprBeqFast x vn with | true => some (.base (.v128 (.rot2d k vn))) | false => some (.base (.v128 (.usra2d sh vd vn)))
+        | false => some (.base (.v128 (.usra2d sh vd vn)))
+      | false => some (.base (.v128 (.usra2d sh vd vn)))
+    | false => some (.base (.v128 (.usra2d sh vd vn)))
+  | _ => some (.base (.v128 (.usra2d sh vd vn)))
+
+private theorem mkUsraSome_eq (sh : Nat) (vd vn : KExpr) :
+    mkUsraSome sh vd vn = some (.base (.v128 (mkUsra sh vd vn))) := by
+  cases vd with
+  | add2d x y =>
+    dsimp only [mkUsraSome, mkUsra]; rw [kExprBeqFast_eq, kExprBeqFast_eq]
+    cases Nat.beq sh 63 <;> cases x.beq vn <;> cases y.beq vn <;> rfl
+  | shl2d k x =>
+    dsimp only [mkUsraSome, mkUsra]; rw [kExprBeqFast_eq]
+    cases x.beq vn <;> cases Nat.blt 0 k <;> cases Nat.blt k 64 <;> cases Nat.beq (Nat.add k sh) 64 <;> rfl
+  | _ => rfl
+
+@[expose] def kValBeqV128 (a : KExpr) : KVal → Bool | .v128 b => kExprBeqFast a b | _ => false
+@[expose] def kValBeqPass (i : Nat) : KVal → Bool | .pass j => Nat.beq i j | _ => false
+
+@[expose] def kValBeqFast : KVal → KVal → Bool
+  | .v128 a, b => kValBeqV128 a b
+  | .pass i, b => kValBeqPass i b
+  | .ab a, .ab b => Nat.beq a.toNat b.toNat
+  | .const64 a, .const64 b => Nat.beq a.toNat b.toNat
+  | .rcBase, .rcBase => true
+  | .rcOff, .rcOff => true
+  | .rcPtr, .rcPtr => true
+  | .rcVal64, .rcVal64 => true
+  | .rcOffNext, .rcOffNext => true
+  | .subNext a, .subNext b => Nat.beq a.toNat b.toNat
+  | .cmpEqNext a, .cmpEqNext b => Nat.beq a.toNat b.toNat
+  | .cmpNeNext a, .cmpNeNext b => Nat.beq a.toNat b.toNat
+  | .cmpUgeNext a, .cmpUgeNext b => Nat.beq a.toNat b.toNat
+  | .cmpSltSub a, .cmpSltSub b => Nat.beq a.toNat b.toNat
+  | .ovfSubNext a, .ovfSubNext b => Nat.beq a.toNat b.toNat
+  | _, _ => false
+
+private theorem kValBeqFast_eq (a b : KVal) : kValBeqFast a b = a.beq b := by
+  cases a <;> cases b <;> first | rfl | exact kExprBeqFast_eq _ _
+
+@[expose] def k24ValBeqFast : K24Val → K24Val → Bool
+  | .base a, .base b => kValBeqFast a b
+  | .const32 a, .const32 b => Nat.beq a.toNat b.toNat
+  | _, _ => false
+
+private theorem k24ValBeqFast_eq (a b : K24Val) : k24ValBeqFast a b = a.beq b := by
+  cases a <;> cases b <;> first | rfl | exact kValBeqFast_eq _ _
+
+@[expose] def kParamNextFast : KParamDesc → K24Val
+  | .lane k => .base (.v128 (keccakSpecRoundFast k))
+  | p => .base p.nextKVal
+
+@[expose] def kExitNextFast : KExitDesc → K24Val
+  | .lane k => .base (.v128 (keccakSpecRoundFast k))
+  | e => .base e.nextKVal
+
+private theorem kParamNextFast_eq (p : KParamDesc) : kParamNextFast p = .base p.nextKVal := by
+  cases p <;> simp [kParamNextFast, KParamDesc.nextKVal, keccakSpecRoundFast_eq]
+
+private theorem kExitNextFast_eq (e : KExitDesc) : kExitNextFast e = .base e.nextKVal := by
+  cases e <;> simp [kExitNextFast, KExitDesc.nextKVal, keccakSpecRoundFast_eq]
+
+@[expose] def checkFinalSlotsFast :
+    List (BitVec 64 × Option Nat) → List (BitVec 64 × KExpr) → Bool
+  | [], cur => cur.isEmpty
+  | (off, optLane) :: rest, cur =>
+    match slotPullFast off cur with
+    | none => false
+    | some (e, rem) =>
+      (match optLane with | none => true | some k => kExprBeqFast e (keccakSpecRoundFast k)) &&
+      checkFinalSlotsFast rest rem
+
+@[expose] def k24ListBeq : List K24Val → List K24Val → Bool
+  | [], [] => true
+  | a :: xs, b :: ys => k24ValBeqFast a b && k24ListBeq xs ys
+  | _, _ => false
+
+private theorem k24ListBeq_eq : ∀ xs ys : List K24Val, k24ListBeq xs ys = (xs == ys)
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | a :: xs, b :: ys => by
+      change (k24ValBeqFast a b && k24ListBeq xs ys) = (a.beq b && (xs == ys))
+      rw [k24ValBeqFast_eq, k24ListBeq_eq xs ys]
+
+@[expose] def mkShlSome (n : Nat) (a : KExpr) : Option K24Val :=
+  match n with | 0 => some (.base (.v128 (.shl2d 0 a))) | m + 1 => some (.base (.v128 (.shl2d (Nat.succ m) a)))
+
+private theorem mkShlSome_eq (n : Nat) (a : KExpr) :
+    mkShlSome n a = some (.base (.v128 (.shl2d n a))) := by
+  cases n <;> rfl
+
+@[expose] def mkUsraNatSome (n : Nat) (a b : KExpr) : Option K24Val :=
+  match n with | 0 => mkUsraSome 0 a b | m + 1 => mkUsraSome (Nat.succ m) a b
+
+private theorem mkUsraNatSome_eq (n : Nat) (a b : KExpr) :
+    mkUsraNatSome n a b = some (.base (.v128 (mkUsra n a b))) := by
+  cases n with
+  | zero => exact mkUsraSome_eq 0 a b
+  | succ m => exact mkUsraSome_eq (m + 1) a b
+
+@[expose] def simKeccak24RawFast (r : RawId) (argIdxs : List VarId) (env : ChunkEnv K24Val) : Option K24Val :=
+  match argIdxs with
+  | [i, j] =>
+    match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+    | .base (.v128 a), .base (.v128 b) =>
+      match Nat.beq r 0x383 with
+      | true => mkXorSome a b
+      | false =>
+        match Nat.beq r 0x323 with
+        | true => some (.base (.v128 (.bic a b)))
+        | false =>
+          match Nat.beq r 0x343 with
+          | true => mkOrSome a b
+          | false =>
+            match Nat.beq r 0x370 with
+            | true => some (.base (.v128 (.add2d a b)))
+            | false =>
+              match Nat.ble 0x7800 r && Nat.blt r 0x8000 && Nat.beq (Nat.mod r 32) 2 with
+              | true => mkUsraNatSome (Nat.sub 64 (Nat.div (Nat.sub r 0x7800) 32)) a b
+              | false => none
+    | _, _ => none
+  | [i] =>
+    match env.getD i (.base (.const64 0#64)) with
+    | .base (.v128 a) =>
+      match Nat.ble 0x6800 r && Nat.blt r 0x7000 && Nat.beq (Nat.mod r 32) 10 with
+      | true => mkShlSome (Nat.div (Nat.sub r 0x6800) 32) a
+      | false => none
+    | .base .rcVal64 =>
+      match Nat.beq r 0x137 with | true => some (.base (.v128 .rc)) | false => none
+    | _ => none
+  | _ => none
+
+@[expose] def mkAbBvSome (x : BitVec 64) : Option K24Val :=
+  match x with
+  | ⟨⟨0, h⟩⟩ => some (.base (.ab ⟨⟨0, h⟩⟩))
+  | ⟨⟨n + 1, h⟩⟩ => some (.base (.ab ⟨⟨Nat.succ n, h⟩⟩))
+
+private theorem mkAbBvSome_eq (x : BitVec 64) : mkAbBvSome x = some (.base (.ab x)) := by
+  rcases x with ⟨⟨_ | _, _⟩⟩ <;> rfl
+
+@[expose] def mkConst64BvSome (x : BitVec 64) : Option K24Val :=
+  match x with
+  | ⟨⟨0, h⟩⟩ => some (.base (.const64 ⟨⟨0, h⟩⟩))
+  | ⟨⟨n + 1, h⟩⟩ => some (.base (.const64 ⟨⟨Nat.succ n, h⟩⟩))
+
+private theorem mkConst64BvSome_eq (x : BitVec 64) : mkConst64BvSome x = some (.base (.const64 x)) := by
+  rcases x with ⟨⟨_ | _, _⟩⟩ <;> rfl
+
+@[expose] def simKeccak24PureFast (op : CorePureOp) (argIdxs : List VarId) (env : ChunkEnv K24Val) : Option K24Val :=
+  match argIdxs with
+  | [] =>
+    match op with
+    | .const .w64 v => some (.base (.const64 v))
+    | .const .w32 v => some (.const32 v)
+    | .allocaAddr slot n => match Nat.beq slot 0 with | true => mkAbBvSome (BitVec.ofInt 64 n) | false => none
+    | _ => none
+  | [i] =>
+    match op with
+    | .zext .w32 .w64 =>
+      match env.getD i (.base (.const64 0#64)) with
+      | .const32 v => mkConst64BvSome (v.zeroExtend 64)
+      | _ => none
+    | .boolNot =>
+      match env.getD i (.base (.const64 0#64)) with
+      | .base (.cmpEqNext c) => some (.base (.cmpNeNext c))
+      | .base (.cmpNeNext c) => some (.base (.cmpEqNext c))
+      | _ => none
+    | _ => none
+  | [i, j] =>
+    match op with
+    | .bin .add .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base (.ab off), .base (.const64 c) | .base (.const64 c), .base (.ab off) =>
+        mkAbBvSome (off + c)
+      | .base .rcBase, .base .rcOff | .base .rcOff, .base .rcBase => some (.base .rcPtr)
+      | .base .rcOff, .base (.const64 c) | .base (.const64 c), .base .rcOff =>
+        match Nat.beq c.toNat 8 with | true => some (.base .rcOffNext) | false => none
+      | _, _ => none
+    | .bin .sub .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base .rcOffNext, .base (.const64 c) => some (.base (.subNext c))
+      | _, _ => none
+    | .cmp .eq .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base (.subNext c), .base (.const64 z) | .base (.const64 z), .base (.subNext c) =>
+        match Nat.beq z.toNat 0 with | true => some (.base (.cmpEqNext c)) | false => none
+      | .base .rcOffNext, .base (.const64 c) | .base (.const64 c), .base .rcOffNext => some (.base (.cmpEqNext c))
+      | _, _ => none
+    | .cmp .ne .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base (.subNext c), .base (.const64 z) | .base (.const64 z), .base (.subNext c) =>
+        match Nat.beq z.toNat 0 with | true => some (.base (.cmpNeNext c)) | false => none
+      | .base .rcOffNext, .base (.const64 c) | .base (.const64 c), .base .rcOffNext => some (.base (.cmpNeNext c))
+      | _, _ => none
+    | .cmp .slt .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base (.subNext c), .base (.const64 z) =>
+        match Nat.beq z.toNat 0 with | true => some (.base (.cmpSltSub c)) | false => none
+      | _, _ => none
+    | .cmp .uge .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base .rcOffNext, .base (.const64 c) => some (.base (.cmpUgeNext c))
+      | _, _ => none
+    | .ovf .subS .w64 =>
+      match env.getD i (.base (.const64 0#64)), env.getD j (.base (.const64 0#64)) with
+      | .base .rcOffNext, .base (.const64 c) => some (.base (.ovfSubNext c))
+      | _, _ => none
+    | _ => none
+  | _ => none
+
+@[expose] def simKeccak24OpsFast :
+    List Op → ChunkEnv K24Val → List (BitVec 64 × KExpr) →
+      Option (ChunkEnv K24Val × List (BitVec 64 × KExpr))
+  | [], env, slots => some (env, slots)
+  | op :: rest, env, slots =>
+    match op with
+    | .pure pOp argIdxs =>
+      match simKeccak24PureFast pOp argIdxs env with
+      | some v => simKeccak24OpsFast rest (chunkEnvPushD env v) slots
+      | none => none
+    | .isaRaw r argIdxs =>
+      match simKeccak24RawFast r argIdxs env with
+      | some v => simKeccak24OpsFast rest (chunkEnvPushD env v) slots
+      | none => none
+    | .load .w64 addrIdx =>
+      match env.getD addrIdx (.base (.const64 0#64)) with
+      | .base .rcPtr => simKeccak24OpsFast rest (chunkEnvPushD env (.base .rcVal64)) slots
+      | _ => none
+    | .load .w128 addrIdx =>
+      match env.getD addrIdx (.base (.const64 0#64)) with
+      | .base (.ab off) =>
+        match slotPullFast off slots with
+        | some (e, _) => simKeccak24OpsFast rest (chunkEnvPushD env (.base (.v128 e))) slots
+        | none => none
+      | _ => none
+    | .store .w128 addrIdx valIdx =>
+      match env.getD addrIdx (.base (.const64 0#64)), env.getD valIdx (.base (.const64 0#64)) with
+      | .base (.ab off), .base (.v128 eNew) =>
+        match slotPullFast off slots with
+        | some (_, rem) => simKeccak24OpsFast rest env ((off, eNew) :: rem)
+        | none => none
+      | _, _ => none
+    | _ => none
+
+@[expose] def slotsToNatD : List (BitVec 64 × KExpr) → List (Nat × KExpr)
+  | [] => []
+  | p :: rest =>
+    match p.1.toNat with
+    | 0 => match slotsToNatD rest with | [] => [(0, p.2)] | q :: qs => (0, p.2) :: q :: qs
+    | m + 1 => match slotsToNatD rest with | [] => [(Nat.succ m, p.2)] | q :: qs => (Nat.succ m, p.2) :: q :: qs
+
+private theorem slotsToNatD_eq (slots : List (BitVec 64 × KExpr)) :
+    slotsToNatD slots = slots.map fun p => (p.1.toNat, p.2) := by
+  induction slots with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.map_cons]
+    dsimp only [slotsToNatD]
+    rw [ih]
+    cases hN : p.1.toNat <;> (dsimp only; cases rest <;> rfl)
+
+@[expose] def slotLookupNat (off : Nat) : List (Nat × KExpr) → Option KExpr
+  | [] => none
+  | p :: rest => match Nat.beq p.1 off with | true => some p.2 | false => slotLookupNat off rest
+
+private theorem slotLookupNat_eq (off : BitVec 64) (slots : List (BitVec 64 × KExpr)) :
+    slotLookupNat off.toNat (slots.map fun p => (p.1.toNat, p.2)) = (slotPull off slots).map Prod.fst := by
+  induction slots with
+  | nil => rfl
+  | cons p rest ih =>
+    rcases p with ⟨k, v⟩
+    simp only [List.map_cons]
+    dsimp only [slotLookupNat, slotPull]
+    have hEq : Nat.beq k.toNat off.toNat = (k == off) := rfl
+    rw [hEq]
+    cases h : (k == off) with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      cases slotPull off rest <;> rfl
+
+@[expose] def slotRemoveNatD (off : Nat) : List (Nat × KExpr) → Option (List (Nat × KExpr))
+  | [] => none
+  | p :: rest =>
+    match Nat.beq p.1 off with
+    | true => some rest
+    | false => match slotRemoveNatD off rest with | none => none | some rem => some (p :: rem)
+
+private theorem slotRemoveNatD_eq (off : BitVec 64) (slots : List (BitVec 64 × KExpr)) :
+    slotRemoveNatD off.toNat (slots.map fun p => (p.1.toNat, p.2)) =
+      (slotPull off slots).map fun q => q.2.map fun p => (p.1.toNat, p.2) := by
+  induction slots with
+  | nil => rfl
+  | cons p rest ih =>
+    rcases p with ⟨o, v⟩
+    simp only [List.map_cons]
+    dsimp only [slotRemoveNatD, slotPull]
+    have hEq : Nat.beq o.toNat off.toNat = (o == off) := rfl
+    rw [hEq]
+    cases h : (o == off) with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      cases slotPull off rest <;> rfl
+
+@[expose] def slotPullNatD (off : Nat) : List (Nat × KExpr) → Option (KExpr × List (Nat × KExpr))
+  | [] => none
+  | p :: rest =>
+    match Nat.beq p.1 off with
+    | true => some (p.2, rest)
+    | false => match slotPullNatD off rest with | none => none | some (e, rem) => some (e, p :: rem)
+
+private theorem slotPullNatD_eq (off : BitVec 64) (slots : List (BitVec 64 × KExpr)) :
+    slotPullNatD off.toNat (slots.map fun p => (p.1.toNat, p.2)) =
+      (slotPull off slots).map fun q => (q.1, q.2.map fun p => (p.1.toNat, p.2)) := by
+  induction slots with
+  | nil => rfl
+  | cons p rest ih =>
+    rcases p with ⟨o, v⟩
+    simp only [List.map_cons]
+    dsimp only [slotPullNatD, slotPull]
+    have hEq : Nat.beq o.toNat off.toNat = (o == off) := rfl
+    rw [hEq]
+    cases h : (o == off) with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      cases slotPull off rest <;> rfl
+
+@[expose] def checkFinalSlotsNat : List (BitVec 64 × Option Nat) → List (Nat × KExpr) → Bool
+  | [], cur => cur.isEmpty
+  | (off, optLane) :: rest, cur =>
+    match slotPullNatD off.toNat cur with
+    | none => false
+    | some (e, rem) =>
+      (match optLane with | none => true | some k => kExprBeqFast e (keccakSpecRoundFast k)) && checkFinalSlotsNat rest rem
+
+private theorem checkFinalSlotsNat_eq (expected : List (BitVec 64 × Option Nat))
+    (slots : List (BitVec 64 × KExpr)) :
+    checkFinalSlotsNat expected (slots.map fun p => (p.1.toNat, p.2)) = checkFinalSlots expected slots := by
+  induction expected generalizing slots with
+  | nil => cases slots <;> rfl
+  | cons p rest ih =>
+    rcases p with ⟨off, optLane⟩
+    dsimp only [checkFinalSlotsNat, checkFinalSlots]
+    rw [slotPullNatD_eq]
+    cases slotPull off slots with
+    | none => rfl
+    | some q =>
+      rcases q with ⟨e, rem⟩
+      dsimp only [Option.map]
+      rw [ih rem]
+      cases optLane with
+      | none => rfl
+      | some k => simp only [kExprBeqFast_eq, keccakSpecRoundFast_eq]; rfl
+
+@[expose] def chunkEnvOfArgsGetD (src : ChunkEnv K24Val) :
+    List VarId → ChunkEnv K24Val → ChunkEnv K24Val
+  | [], acc => acc
+  | i :: rest, acc =>
+    match src.getD i (.base (.const64 0#64)) with
+    | .const32 v =>
+      match chunkEnvPushD acc (.const32 v) with
+      | .c0 r => chunkEnvOfArgsGetD src rest (.c0 r)
+      | .c1 a0 r => chunkEnvOfArgsGetD src rest (.c1 a0 r)
+      | .c2 a0 a1 r => chunkEnvOfArgsGetD src rest (.c2 a0 a1 r)
+      | .c3 a0 a1 a2 r => chunkEnvOfArgsGetD src rest (.c3 a0 a1 a2 r)
+      | .c4 a0 a1 a2 a3 r => chunkEnvOfArgsGetD src rest (.c4 a0 a1 a2 a3 r)
+      | .c5 a0 a1 a2 a3 a4 r => chunkEnvOfArgsGetD src rest (.c5 a0 a1 a2 a3 a4 r)
+      | .c6 a0 a1 a2 a3 a4 a5 r => chunkEnvOfArgsGetD src rest (.c6 a0 a1 a2 a3 a4 a5 r)
+      | .c7 a0 a1 a2 a3 a4 a5 a6 r => chunkEnvOfArgsGetD src rest (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+    | .base b =>
+      match chunkEnvPushD acc (.base b) with
+      | .c0 r => chunkEnvOfArgsGetD src rest (.c0 r)
+      | .c1 a0 r => chunkEnvOfArgsGetD src rest (.c1 a0 r)
+      | .c2 a0 a1 r => chunkEnvOfArgsGetD src rest (.c2 a0 a1 r)
+      | .c3 a0 a1 a2 r => chunkEnvOfArgsGetD src rest (.c3 a0 a1 a2 r)
+      | .c4 a0 a1 a2 a3 r => chunkEnvOfArgsGetD src rest (.c4 a0 a1 a2 a3 r)
+      | .c5 a0 a1 a2 a3 a4 r => chunkEnvOfArgsGetD src rest (.c5 a0 a1 a2 a3 a4 r)
+      | .c6 a0 a1 a2 a3 a4 a5 r => chunkEnvOfArgsGetD src rest (.c6 a0 a1 a2 a3 a4 a5 r)
+      | .c7 a0 a1 a2 a3 a4 a5 a6 r => chunkEnvOfArgsGetD src rest (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem chunkEnvOfArgsGetD_eq (src : ChunkEnv K24Val) (argIdxs : List VarId)
+    (acc : ChunkEnv K24Val) :
+    chunkEnvOfArgsGetD src argIdxs acc =
+      acc.pushList (argIdxs.map fun i => src.getD i (.base (.const64 0#64))) := by
+  induction argIdxs generalizing acc with
+  | nil => rfl
+  | cons i rest ih =>
+    simp only [List.map_cons, ChunkEnv.pushList]
+    dsimp only [chunkEnvOfArgsGetD]
+    cases hV : src.getD i (.base (.const64 0#64)) <;>
+      (dsimp only; rw [chunkEnvPushD_eq]; cases acc.push _ <;> exact ih _)
+
+@[expose] def k24ParamsMatchEnv (env : ChunkEnv K24Val) : List VarId → List KParamDesc → Bool
+  | [], [] => true
+  | i :: rest, p :: ps' => k24ValBeqFast (env.getD i (.base (.const64 0#64))) (kParamNextFast p) && k24ParamsMatchEnv env rest ps'
+  | _, _ => false
+
+private theorem k24ParamsMatchEnv_eq (env : ChunkEnv K24Val) (argIdxs : List VarId) (ps : List KParamDesc) :
+    k24ParamsMatchEnv env argIdxs ps =
+      ((argIdxs.map fun i => env.getD i (.base (.const64 0#64))) == ps.map (fun p => .base p.nextKVal)) := by
+  induction argIdxs generalizing ps with
+  | nil => cases ps <;> rfl
+  | cons i rest ih =>
+    cases ps with
+    | nil => rfl
+    | cons p ps' =>
+      change (k24ValBeqFast (env.getD i (.base (.const64 0#64))) (kParamNextFast p) && k24ParamsMatchEnv env rest ps') =
+        ((env.getD i (.base (.const64 0#64))).beq (.base p.nextKVal) &&
+          ((rest.map fun i => env.getD i (.base (.const64 0#64))) == ps'.map (fun p => .base p.nextKVal)))
+      rw [k24ValBeqFast_eq, kParamNextFast_eq, ih]
+
+@[expose] def k24ExitMatchEnv (env : ChunkEnv K24Val) : List VarId → List KExitDesc → Bool
+  | [], [] => true
+  | i :: rest, e :: es' => k24ValBeqFast (env.getD i (.base (.const64 0#64))) (kExitNextFast e) && k24ExitMatchEnv env rest es'
+  | _, _ => false
+
+private theorem k24ExitMatchEnv_eq (env : ChunkEnv K24Val) (argIdxs : List VarId) (es : List KExitDesc) :
+    k24ExitMatchEnv env argIdxs es =
+      ((argIdxs.map fun i => env.getD i (.base (.const64 0#64))) == es.map (fun e => .base e.nextKVal)) := by
+  induction argIdxs generalizing es with
+  | nil => cases es <;> rfl
+  | cons i rest ih =>
+    cases es with
+    | nil => rfl
+    | cons e es' =>
+      change (k24ValBeqFast (env.getD i (.base (.const64 0#64))) (kExitNextFast e) && k24ExitMatchEnv env rest es') =
+        ((env.getD i (.base (.const64 0#64))).beq (.base e.nextKVal) &&
+          ((rest.map fun i => env.getD i (.base (.const64 0#64))) == es'.map (fun e => .base e.nextKVal)))
+      rw [k24ValBeqFast_eq, kExitNextFast_eq, ih]
+
+@[expose] def simKeccak24PushVal (op : Op) (env : ChunkEnv K24Val) (slots : List (Nat × KExpr)) : Option K24Val :=
+  match op with
+  | .isaRaw r argIdxs => simKeccak24RawFast r argIdxs env
+  | .pure pOp argIdxs => simKeccak24PureFast pOp argIdxs env
+  | .load .w128 addrIdx =>
+    match env.getD addrIdx (.base (.const64 0#64)) with
+    | .base (.ab off) =>
+      match slotLookupNat off.toNat slots with
+      | some e => some (.base (.v128 e))
+      | none => none
+    | _ => none
+  | .load .w64 addrIdx =>
+    match env.getD addrIdx (.base (.const64 0#64)) with
+    | .base .rcPtr => some (.base .rcVal64)
+    | _ => none
+  | _ => none
+
+@[expose] def simKeccak24OpsChunk :
+    Nat → List Op → ChunkEnv K24Val → List (Nat × KExpr) →
+      Option (List Op × ChunkEnv K24Val × List (Nat × KExpr))
+  | 0, ops, env, slots => some (ops, env, slots)
+  | _, [], env, slots => some ([], env, slots)
+  | n + 1, op :: rest, env, slots =>
+    match op with
+    | .store .w128 addrIdx valIdx =>
+      match env.getD addrIdx (.base (.const64 0#64)), env.getD valIdx (.base (.const64 0#64)) with
+      | .base (.ab off), .base (.v128 eNew) =>
+        match slotRemoveNatD off.toNat slots with
+        | none => none
+        | some rem => simKeccak24OpsChunk n rest env ((off.toNat, eNew) :: rem)
+      | _, _ => none
+    | op =>
+      match simKeccak24PushVal op env slots with
+      | none => none
+      | some v =>
+        match chunkEnvPushD env v with
+        | .c0 r => simKeccak24OpsChunk n rest (.c0 r) slots
+        | .c1 a0 r => simKeccak24OpsChunk n rest (.c1 a0 r) slots
+        | .c2 a0 a1 r => simKeccak24OpsChunk n rest (.c2 a0 a1 r) slots
+        | .c3 a0 a1 a2 r => simKeccak24OpsChunk n rest (.c3 a0 a1 a2 r) slots
+        | .c4 a0 a1 a2 a3 r => simKeccak24OpsChunk n rest (.c4 a0 a1 a2 a3 r) slots
+        | .c5 a0 a1 a2 a3 a4 r => simKeccak24OpsChunk n rest (.c5 a0 a1 a2 a3 a4 r) slots
+        | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24OpsChunk n rest (.c6 a0 a1 a2 a3 a4 a5 r) slots
+        | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24OpsChunk n rest (.c7 a0 a1 a2 a3 a4 a5 a6 r) slots
+
+@[expose] def simKeccak24OpsDirect :
+    List Op → ChunkEnv K24Val → List (Nat × KExpr) → Option (ChunkEnv K24Val × List (Nat × KExpr))
+  | [], env, slots => some (env, slots)
+  | op :: rest, env, slots =>
+    match op with
+    | .store .w128 addrIdx valIdx =>
+      match env.getD addrIdx (.base (.const64 0#64)), env.getD valIdx (.base (.const64 0#64)) with
+      | .base (.ab off), .base (.v128 eNew) =>
+        match slotRemoveNatD off.toNat slots with
+        | none => none
+        | some rem => simKeccak24OpsDirect rest env ((off.toNat, eNew) :: rem)
+      | _, _ => none
+    | op =>
+      match simKeccak24PushVal op env slots with
+      | none => none
+      | some v =>
+        match chunkEnvPushD env v with
+        | .c0 r => simKeccak24OpsDirect rest (.c0 r) slots
+        | .c1 a0 r => simKeccak24OpsDirect rest (.c1 a0 r) slots
+        | .c2 a0 a1 r => simKeccak24OpsDirect rest (.c2 a0 a1 r) slots
+        | .c3 a0 a1 a2 r => simKeccak24OpsDirect rest (.c3 a0 a1 a2 r) slots
+        | .c4 a0 a1 a2 a3 r => simKeccak24OpsDirect rest (.c4 a0 a1 a2 a3 r) slots
+        | .c5 a0 a1 a2 a3 a4 r => simKeccak24OpsDirect rest (.c5 a0 a1 a2 a3 a4 r) slots
+        | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24OpsDirect rest (.c6 a0 a1 a2 a3 a4 a5 r) slots
+        | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24OpsDirect rest (.c7 a0 a1 a2 a3 a4 a5 a6 r) slots
+
+@[expose] def simKeccak24OpsNat :
+    Nat → List Op → ChunkEnv K24Val → List (Nat × KExpr) → Option (ChunkEnv K24Val × List (Nat × KExpr))
+  | 0, ops, env, slots => simKeccak24OpsDirect ops env slots
+  | _, [], env, slots => some (env, slots)
+  | fuel + 1, op :: rest, env, slots =>
+    match simKeccak24OpsChunk 64 (op :: rest) env slots with
+    | none => none
+    | some (rest', env', slots') => simKeccak24OpsNat fuel rest' env' slots'
+
+@[expose] def simKeccak24ChainLoop (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (hdrBid exitBid : BlockId)
+    (cfg : KeccakLoopCfg) : Nat → BlockId → ChunkEnv K24Val → List (Nat × KExpr) → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, bid, env, slots =>
+    match blkTree.get? bid with
+    | none => false
+    | some blk =>
+      match simKeccak24OpsNat 32 blk.ops env slots with
+      | none => false
+      | some (env', slots') =>
+        match blk.term with
+        | .br tgt argIdxs =>
+          match chunkEnvOfArgsGetD env' argIdxs ChunkEnv.empty with
+          | .c0 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c0 r) slots'
+          | .c1 a0 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c1 a0 r) slots'
+          | .c2 a0 a1 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c2 a0 a1 r) slots'
+          | .c3 a0 a1 a2 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c3 a0 a1 a2 r) slots'
+          | .c4 a0 a1 a2 a3 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c4 a0 a1 a2 a3 r) slots'
+          | .c5 a0 a1 a2 a3 a4 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c5 a0 a1 a2 a3 a4 r) slots'
+          | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c6 a0 a1 a2 a3 a4 a5 r) slots'
+          | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel tgt (.c7 a0 a1 a2 a3 a4 a5 a6 r) slots'
+        | .condBr cIdx tBid tArgs fBid fArgs =>
+          Nat.beq tBid hdrBid && Nat.beq fBid exitBid &&
+          k24ValBeqFast (env'.getD cIdx (.base (.const64 0#64))) (.base (.cmpNeNext 0xc0#64)) &&
+          k24ParamsMatchEnv env' tArgs cfg.params &&
+          k24ExitMatchEnv env' fArgs cfg.exitArgs &&
+          checkFinalSlotsNat cfg.outSlots slots'
+        | _ => false
+
+@[expose] def simKeccak24ChainFastEnv (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (hdrBid exitBid : BlockId) (cfg : KeccakLoopCfg)
+    (fuel : Nat) (bid : BlockId) (env : ChunkEnv K24Val) (slots : List (Nat × KExpr)) : Bool :=
+  match forceChunkEnvD env with
+  | .c0 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c0 r) slots
+  | .c1 a0 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c1 a0 r) slots
+  | .c2 a0 a1 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c2 a0 a1 r) slots
+  | .c3 a0 a1 a2 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c3 a0 a1 a2 r) slots
+  | .c4 a0 a1 a2 a3 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c4 a0 a1 a2 a3 r) slots
+  | .c5 a0 a1 a2 a3 a4 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c5 a0 a1 a2 a3 a4 r) slots
+  | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c6 a0 a1 a2 a3 a4 a5 r) slots
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24ChainLoop blkTree hdrBid exitBid cfg fuel bid (.c7 a0 a1 a2 a3 a4 a5 a6 r) slots
+
+@[expose] def simKeccak24ChainFast (blkTree : ProofLib.Arm64.V4.IdxTree V4Block) (hdrBid exitBid : BlockId) (cfg : KeccakLoopCfg)
+    (fuel : Nat) (bid : BlockId) (env : ChunkEnv K24Val) (slots : List (BitVec 64 × KExpr)) : Bool :=
+  match blkTree with
+  | .empty =>
+    match slotsToNatD slots with
+    | [] => simKeccak24ChainFastEnv .empty hdrBid exitBid cfg fuel bid env []
+    | p :: ps => simKeccak24ChainFastEnv .empty hdrBid exitBid cfg fuel bid env (p :: ps)
+  | .leaf v =>
+    match slotsToNatD slots with
+    | [] => simKeccak24ChainFastEnv (.leaf v) hdrBid exitBid cfg fuel bid env []
+    | p :: ps => simKeccak24ChainFastEnv (.leaf v) hdrBid exitBid cfg fuel bid env (p :: ps)
+  | .node s l r =>
+    match slotsToNatD slots with
+    | [] => simKeccak24ChainFastEnv (.node s l r) hdrBid exitBid cfg fuel bid env []
+    | p :: ps => simKeccak24ChainFastEnv (.node s l r) hdrBid exitBid cfg fuel bid env (p :: ps)
+
+private theorem slotPullFast_eq {α : Type} (off : BitVec 64) :
+    ∀ slots : List (BitVec 64 × α), slotPullFast off slots = slotPull off slots
+  | [] => rfl
+  | (k, v) :: rest => by
+      change (match Nat.beq k.toNat off.toNat with | true => some (v, rest) | false => match slotPullFast off rest with | some (v', rem) => some (v', (k, v) :: rem) | none => none) =
+        (if k == off then some (v, rest) else (slotPull off rest).map fun p => (p.1, (k, v) :: p.2))
+      have hEq : Nat.beq k.toNat off.toNat = (k == off) := rfl
+      rw [hEq]
+      cases h : (k == off) with
+      | true => rfl
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, slotPullFast_eq off rest]
+        cases slotPull off rest <;> rfl
+
+private theorem checkFinalSlotsFast_eq :
+    ∀ (spec : List (BitVec 64 × Option Nat)) (cur : List (BitVec 64 × KExpr)),
+      checkFinalSlotsFast spec cur = checkFinalSlots spec cur
+  | [], _ => rfl
+  | (off, optLane) :: rest, cur => by
+      change (match slotPullFast off cur with | none => false | some (e, rem) => (match optLane with | none => true | some k => kExprBeqFast e (keccakSpecRoundFast k)) && checkFinalSlotsFast rest rem) =
+        checkFinalSlots ((off, optLane) :: rest) cur
+      dsimp only [checkFinalSlots]
+      rw [slotPullFast_eq]
+      cases slotPull off cur with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨e, rem⟩; dsimp only
+          rw [checkFinalSlotsFast_eq rest rem]
+          cases optLane with
+          | none => rfl
+          | some k => simp only [kExprBeqFast_eq, keccakSpecRoundFast_eq]; rfl
+
+private theorem nat_beq_eq_beq (a b : Nat) : Nat.beq a b = (a == b) := rfl
+
+private theorem bv64_toNat_beq_eq (a b : BitVec 64) : Nat.beq a.toNat b.toNat = (a == b) := by
+  by_cases h : a = b
+  · subst h; simp
+  · have hne : a.toNat ≠ b.toNat := fun ht => h (BitVec.eq_of_toNat_eq ht)
+    simp [MlKemV5SymEngine.nat_beq_false hne, beq_false_of_ne h]
+
+private theorem simKeccakRaw_none_of_not_2 {r : RawId} {args : List KVal}
+    (h1 : args.length ≠ 1) (h2 : args.length ≠ 2) : simKeccakRaw r args = none := by
+  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, cs⟩⟩⟩
+  · unfold simKeccakRaw; simp only [ite_self]
+  · exact absurd rfl h1
+  · exact absurd rfl h2
+  · unfold simKeccakRaw; simp only [ite_self]
+
+private theorem simKeccak24RawFast_2_v128_eq (r : RawId) (a b : KExpr) :
+    (match Nat.beq r 0x383 with
+    | true => mkXorSome a b
+    | false =>
+      match Nat.beq r 0x323 with
+      | true => some (.base (.v128 (.bic a b)))
+      | false =>
+        match Nat.beq r 0x343 with
+        | true => mkOrSome a b
+        | false =>
+          match Nat.beq r 0x370 with
+          | true => some (.base (.v128 (.add2d a b)))
+          | false =>
+            match Nat.ble 0x7800 r && Nat.blt r 0x8000 && Nat.beq (Nat.mod r 32) 2 with
+            | true => mkUsraNatSome (Nat.sub 64 (Nat.div (Nat.sub r 0x7800) 32)) a b
+            | false => none) =
+      (simKeccakRaw r [.v128 a, .v128 b]).map K24Val.base := by
+  have hMod2 : Nat.beq (Nat.mod r 32) 2 = (r % 32 == 2) := rfl
+  unfold simKeccakRaw
+  by_cases h1 : r = 0x137; · subst h1; rfl
+  by_cases h2 : r = 0x383; · subst h2; dsimp only; rw [mkXorSome_eq]; rfl
+  by_cases h3 : r = 0x323; · subst h3; rfl
+  by_cases h4 : r = 0x343; · subst h4; dsimp only; rw [mkOrSome_eq]; rfl
+  by_cases h5 : r = 0x370; · subst h5; rfl
+  simp only [MlKemV5SymEngine.nat_beq_false h2, MlKemV5SymEngine.nat_beq_false h3,
+    MlKemV5SymEngine.nat_beq_false h4, MlKemV5SymEngine.nat_beq_false h5,
+    beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3, beq_false_of_ne h4, beq_false_of_ne h5,
+    Bool.false_eq_true, ↓reduceIte, hMod2]
+  by_cases hsh : (Nat.ble 0x6800 r && Nat.blt r 0x7000 && (r % 32 == 10)) = true
+  · have hno : (Nat.ble 0x7800 r && Nat.blt r 0x8000 && (r % 32 == 2)) = false := by
+      simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hsh
+      simp [Bool.eq_false_iff, Nat.ble_eq, Nat.blt_eq]; omega
+    simp only [hsh, hno, ↓reduceIte]; rfl
+  · have hshF := Bool.eq_false_iff.mpr hsh
+    simp only [hshF, Bool.false_eq_true, ↓reduceIte]
+    cases hu : (Nat.ble 0x7800 r && Nat.blt r 0x8000 && (r % 32 == 2)) with
+    | false => rfl
+    | true => dsimp only; rw [mkUsraNatSome_eq]; rfl
+
+private theorem simKeccak24RawFast_eq (r : RawId) (argIdxs : List VarId) (fe : ChunkEnv K24Val) :
+    simKeccak24RawFast r argIdxs fe =
+      simKeccak24Raw r (argIdxs.map fun i => fe.getD i (.base (.const64 0#64))) := by
+  have hMod10 : Nat.beq (Nat.mod r 32) 10 = (r % 32 == 10) := rfl
+  rcases argIdxs with _ | ⟨i, _ | ⟨j, _ | ⟨k, ks⟩⟩⟩
+  · unfold simKeccak24RawFast simKeccak24Raw
+    simp only [List.map_nil, List.mapM_nil, pure]
+    rw [simKeccakRaw_none_of_not_2 (by decide) (by decide)]; rfl
+  · unfold simKeccak24RawFast simKeccak24Raw
+    simp only [List.map_cons, List.map_nil]
+    cases fe.getD i (.base (.const64 0#64)) with
+    | const32 _ => rfl
+    | base kv =>
+      simp only [List.mapM_cons, List.mapM_nil, pure, bind, Option.bind_some]
+      cases kv with
+      | v128 a =>
+        unfold simKeccakRaw
+        by_cases h1 : r = 0x137; · subst h1; rfl
+        by_cases h2 : r = 0x383; · subst h2; rfl
+        by_cases h3 : r = 0x323; · subst h3; rfl
+        by_cases h4 : r = 0x343; · subst h4; rfl
+        by_cases h5 : r = 0x370; · subst h5; rfl
+        simp only [beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3, beq_false_of_ne h4, beq_false_of_ne h5,
+          Bool.false_eq_true, ↓reduceIte, hMod10]
+        cases hsh : (Nat.ble 0x6800 r && Nat.blt r 0x7000 && (r % 32 == 10)) with
+        | true => dsimp only; rw [mkShlSome_eq]; rfl
+        | false =>
+          dsimp only; simp only [Bool.false_eq_true, ↓reduceIte]
+          cases (Nat.ble 0x7800 r && Nat.blt r 0x8000 && (r % 32 == 2)) <;> rfl
+      | rcVal64 =>
+        unfold simKeccakRaw
+        by_cases h1 : r = 0x137
+        · subst h1; rfl
+        · simp only [MlKemV5SymEngine.nat_beq_false h1, beq_false_of_ne h1, Bool.false_eq_true, ↓reduceIte, ite_self]; rfl
+      | _ => unfold simKeccakRaw; simp only [ite_self]; rfl
+  · unfold simKeccak24RawFast simKeccak24Raw
+    simp only [List.map_cons, List.map_nil]
+    cases fe.getD i (.base (.const64 0#64)) with
+    | const32 _ => rfl
+    | base kv1 =>
+      cases fe.getD j (.base (.const64 0#64)) with
+      | const32 _ => cases kv1 <;> rfl
+      | base kv2 =>
+        simp only [List.mapM_cons, List.mapM_nil, pure, bind, Option.bind_some]
+        cases kv1 with
+        | v128 a =>
+          cases kv2 with
+          | v128 b => exact simKeccak24RawFast_2_v128_eq r a b
+          | _ => unfold simKeccakRaw; simp only [ite_self]; rfl
+        | _ => unfold simKeccakRaw; simp only [ite_self]; rfl
+  · unfold simKeccak24RawFast simKeccak24Raw
+    simp only [List.map_cons]
+    cases fe.getD i (.base (.const64 0#64)) with
+    | const32 _ => rfl
+    | base kv1 =>
+      cases fe.getD j (.base (.const64 0#64)) with
+      | const32 _ => rfl
+      | base kv2 =>
+        cases fe.getD k (.base (.const64 0#64)) with
+        | const32 _ => rfl
+        | base kv3 =>
+          cases hM : List.mapM (fun | .base v => some v | .const32 _ => none) (ks.map fun idx => fe.getD idx (.base (.const64 0#64))) with
+          | none => simp [List.mapM_cons, hM]
+          | some vs =>
+            simp only [List.mapM_cons, hM, pure, bind, Option.bind_some]
+            rw [simKeccakRaw_none_of_not_2 (by simp) (by simp)]; rfl
+
+private theorem simKeccak24PureFast_eq (op : CorePureOp) (argIdxs : List VarId) (fe : ChunkEnv K24Val) :
+    simKeccak24PureFast op argIdxs fe =
+      simKeccak24Pure op (argIdxs.map fun i => fe.getD i (.base (.const64 0#64))) := by
+  have hNoneOf : ∀ (xs : List K24Val),
+      (∀ w v, op = .const w v → xs ≠ []) →
+      (∀ w1 w2, op = .zext w1 w2 → ∀ v, xs ≠ [.const32 v]) →
+      xs.mapM (fun | .base v => some v | .const32 _ => none) = none →
+      simKeccak24Pure op xs = none := by
+    intro xs h1 h2 hM
+    unfold simKeccak24Pure
+    cases op with
+    | const w v =>
+      cases w with
+      | w32 => cases xs with | nil => exact absurd rfl (h1 .w32 v rfl) | cons _ _ => simp [hM]
+      | _ => simp [hM]
+    | zext w1 w2 =>
+      cases w1 with
+      | w32 =>
+        cases w2 with
+        | w64 =>
+          cases xs with
+          | nil => simp [hM]
+          | cons x tl =>
+            cases tl with
+            | cons _ _ => simp [hM]
+            | nil => cases x with | base _ => simp [hM] | const32 v => exact absurd rfl (h2 .w32 .w64 rfl v)
+        | _ => simp [hM]
+      | _ => simp [hM]
+    | _ => simp [hM]
+  have hMatchIte : ∀ {α : Type} (b : Bool) (t f : α),
+      (match b with | true => t | false => f) = (if b = true then t else f) := fun b _ _ => by cases b <;> rfl
+  rcases argIdxs with _ | ⟨i, _ | ⟨j, _ | ⟨k, ks⟩⟩⟩
+  · unfold simKeccak24PureFast simKeccak24Pure simKeccakPure
+    cases op with
+    | const w _ => cases w <;> rfl
+    | zext w1 w2 => cases w1 <;> cases w2 <;> rfl
+    | allocaAddr slot n =>
+      by_cases hs : slot = 0
+      · subst hs; dsimp only; rw [mkAbBvSome_eq]; rfl
+      · simp [MlKemV5SymEngine.nat_beq_false hs, hs]
+    | bin bop w => cases bop <;> cases w <;> rfl
+    | cmp p w => cases p <;> cases w <;> rfl
+    | ovf p w => cases p <;> cases w <;> rfl
+    | _ => rfl
+  · unfold simKeccak24PureFast simKeccak24Pure
+    simp only [List.map_cons, List.map_nil]
+    cases op with
+    | zext w1 w2 =>
+      cases w1 with
+      | w32 =>
+        cases w2 with
+        | w64 =>
+          cases fe.getD i (.base (.const64 0#64)) with
+          | const32 v => dsimp only; rw [mkConst64BvSome_eq]
+          | base _ => rfl
+        | _ => cases fe.getD i (.base (.const64 0#64)) <;> rfl
+      | _ => cases fe.getD i (.base (.const64 0#64)) <;> rfl
+    | boolNot =>
+      cases fe.getD i (.base (.const64 0#64)) with
+      | const32 _ => rfl
+      | base kv => cases kv <;> rfl
+    | const w _ => cases w <;> cases fe.getD i (.base (.const64 0#64)) <;> rfl
+    | allocaAddr _ _ => cases fe.getD i (.base (.const64 0#64)) <;> simp [simKeccakPure]
+    | bin bop w => cases fe.getD i (.base (.const64 0#64)) with | const32 _ => rfl | base _ => cases bop <;> cases w <;> simp [simKeccakPure]
+    | cmp p w => cases fe.getD i (.base (.const64 0#64)) with | const32 _ => rfl | base _ => cases p <;> cases w <;> simp [simKeccakPure]
+    | ovf p w => cases fe.getD i (.base (.const64 0#64)) with | const32 _ => rfl | base _ => cases p <;> cases w <;> simp [simKeccakPure]
+    | _ => cases fe.getD i (.base (.const64 0#64)) <;> rfl
+  · simp only [List.map_cons, List.map_nil]
+    have h8 : ∀ c : BitVec 64, Nat.beq c.toNat 8 = (c == 8#64) := fun c => bv64_toNat_beq_eq c 8#64
+    have h0 : ∀ c : BitVec 64, Nat.beq c.toNat 0 = (c == 0#64) := fun c => bv64_toNat_beq_eq c 0#64
+    cases hi : fe.getD i (.base (.const64 0#64)) with
+    | const32 _ =>
+      rw [hNoneOf _ (by simp) (by simp) (by simp)]
+      cases op with
+      | bin bop w => cases bop <;> cases w <;> simp [simKeccak24PureFast, hi]
+      | cmp p w => cases p <;> cases w <;> simp [simKeccak24PureFast, hi]
+      | ovf p w => cases p <;> cases w <;> simp [simKeccak24PureFast, hi]
+      | _ => rfl
+    | base a =>
+      cases hj : fe.getD j (.base (.const64 0#64)) with
+      | const32 _ =>
+        rw [hNoneOf _ (by simp) (by simp) (by simp)]
+        cases op with
+        | bin bop w => cases bop <;> cases w <;> simp [simKeccak24PureFast, hi, hj]
+        | cmp p w => cases p <;> cases w <;> simp [simKeccak24PureFast, hi, hj]
+        | ovf p w => cases p <;> cases w <;> simp [simKeccak24PureFast, hi, hj]
+        | _ => rfl
+      | base b =>
+        unfold simKeccak24PureFast simKeccak24Pure
+        rw [hi, hj]
+        have hM2 : List.mapM (fun | .base v => some v | .const32 _ => none) [K24Val.base a, K24Val.base b] = some [a, b] := rfl
+        cases op with
+        | bin bop w =>
+          cases w with
+          | w64 =>
+            cases bop with
+            | add =>
+              cases a <;> cases b <;> first
+                | rfl
+                | (dsimp only; rw [mkAbBvSome_eq]; rfl)
+                | (simp only [hM2, simKeccakPure, h8, hMatchIte]; split <;> rfl)
+            | sub => cases a with | rcOffNext => cases b <;> rfl | _ => rfl
+            | _ => rfl
+          | _ => cases bop <;> rfl
+        | cmp p w =>
+          cases w with
+          | w64 =>
+            cases p with
+            | eq =>
+              cases a with
+              | subNext c => cases b with | const64 z => simp only [hM2, simKeccakPure, h0, hMatchIte]; split <;> rfl | _ => rfl
+              | const64 z => cases b with | subNext c => simp only [hM2, simKeccakPure, h0, hMatchIte]; split <;> rfl | rcOffNext => rfl | _ => rfl
+              | rcOffNext => cases b <;> rfl
+              | _ => rfl
+            | ne =>
+              cases a with
+              | subNext c => cases b with | const64 z => simp only [hM2, simKeccakPure, h0, hMatchIte]; split <;> rfl | _ => rfl
+              | const64 z => cases b with | subNext c => simp only [hM2, simKeccakPure, h0, hMatchIte]; split <;> rfl | rcOffNext => rfl | _ => rfl
+              | rcOffNext => cases b <;> rfl
+              | _ => rfl
+            | slt =>
+              cases a with
+              | subNext c => cases b with | const64 z => simp only [hM2, simKeccakPure, h0, hMatchIte]; split <;> rfl | _ => rfl
+              | _ => rfl
+            | uge => cases a with | rcOffNext => cases b <;> rfl | _ => rfl
+            | _ => rfl
+          | _ => cases p <;> rfl
+        | ovf p w =>
+          cases w with
+          | w64 => cases p with | subS => (cases a with | rcOffNext => cases b <;> rfl | _ => rfl) | _ => rfl
+          | _ => cases p <;> rfl
+        | zext w1 w2 => cases w1 <;> cases w2 <;> simp [hM2, simKeccakPure]
+        | allocaAddr _ _ => simp [hM2, simKeccakPure]
+        | const w _ => cases w <;> simp [hM2, simKeccakPure]
+        | _ => simp [hM2, simKeccakPure]
+  · unfold simKeccak24PureFast
+    simp only [List.map_cons]
+    cases hi : fe.getD i (.base (.const64 0#64)) with
+    | const32 _ => exact (hNoneOf _ (by simp) (by simp) (by simp)).symm
+    | base v1 =>
+      cases hj : fe.getD j (.base (.const64 0#64)) with
+      | const32 _ => exact (hNoneOf _ (by simp) (by simp) (by simp)).symm
+      | base v2 =>
+        cases hk : fe.getD k (.base (.const64 0#64)) with
+        | const32 _ => exact (hNoneOf _ (by simp) (by simp) (by simp)).symm
+        | base v3 =>
+          cases hM : List.mapM (fun | .base v => some v | .const32 _ => none) (ks.map fun idx => fe.getD idx (.base (.const64 0#64))) with
+          | none => exact (hNoneOf _ (by simp) (by simp) (by simp [List.mapM_cons, hM])).symm
+          | some vs =>
+            have hM' : List.mapM (fun | .base v => some v | .const32 _ => none)
+                (.base v1 :: .base v2 :: .base v3 :: ks.map fun idx => fe.getD idx (.base (.const64 0#64))) = some (v1 :: v2 :: v3 :: vs) := by
+              simp [List.mapM_cons, hM]
+            unfold simKeccak24Pure
+            cases op with
+            | const w _ => cases w <;> simp [hM', simKeccakPure]
+            | zext w1 w2 => cases w1 <;> cases w2 <;> simp [hM', simKeccakPure]
+            | allocaAddr _ _ => simp [hM', simKeccakPure]
+            | bin bop w => cases bop <;> cases w <;> simp [hM', simKeccakPure]
+            | cmp p w => cases p <;> cases w <;> simp [hM', simKeccakPure]
+            | ovf p w => cases p <;> cases w <;> simp [hM', simKeccakPure]
+            | _ => simp [hM', simKeccakPure]
+
+private theorem k24EnvGet_eq_getD (env : List K24Val) (i : Nat) :
+    k24EnvGet env i = env.getD i (.base (.const64 0#64)) := by
+  induction env generalizing i with
+  | nil => rfl
+  | cons v rest ih => cases i with | zero => rfl | succ j => exact ih j
+
+private theorem simKeccak24OpsDirect_eq :
+    ∀ (ops : List Op) {fe : ChunkEnv K24Val} {env : List K24Val} (slots : List (BitVec 64 × KExpr)),
+      ChunkEnv.Equiv fe env →
+      match simKeccak24Ops ops env slots with
+      | none => simKeccak24OpsDirect ops fe (slots.map fun p => (p.1.toNat, p.2)) = none
+      | some (env', sl') =>
+        ∃ fe', ChunkEnv.Equiv fe' env' ∧
+          simKeccak24OpsDirect ops fe (slots.map fun p => (p.1.toNat, p.2)) =
+            some (fe', sl'.map fun p => (p.1.toNat, p.2))
+  | [], fe, _, _, hE => ⟨fe, hE, rfl⟩
+  | op :: rest, fe, env, slots, hE => by
+      have hGet : ∀ i, fe.getD i (.base (.const64 0#64)) = k24EnvGet env i := fun i =>
+        (ChunkEnv.equiv_getD hE i _).trans (k24EnvGet_eq_getD env i).symm
+      have hMap : ∀ xs : List VarId, xs.map (fun i => fe.getD i (.base (.const64 0#64))) = xs.map (k24EnvGet env) :=
+        fun xs => List.map_congr_left fun i _ => hGet i
+      have hPushRec : ∀ (v : K24Val),
+          match simKeccak24Ops rest (v :: env) slots with
+          | none =>
+            (match chunkEnvPushD fe v with
+            | .c0 r => simKeccak24OpsDirect rest (.c0 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c1 a0 r => simKeccak24OpsDirect rest (.c1 a0 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c2 a0 a1 r => simKeccak24OpsDirect rest (.c2 a0 a1 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c3 a0 a1 a2 r => simKeccak24OpsDirect rest (.c3 a0 a1 a2 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c4 a0 a1 a2 a3 r => simKeccak24OpsDirect rest (.c4 a0 a1 a2 a3 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c5 a0 a1 a2 a3 a4 r => simKeccak24OpsDirect rest (.c5 a0 a1 a2 a3 a4 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24OpsDirect rest (.c6 a0 a1 a2 a3 a4 a5 r) (slots.map fun p => (p.1.toNat, p.2))
+            | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24OpsDirect rest (.c7 a0 a1 a2 a3 a4 a5 a6 r) (slots.map fun p => (p.1.toNat, p.2))) = none
+          | some (env', sl') =>
+            ∃ fe', ChunkEnv.Equiv fe' env' ∧
+              (match chunkEnvPushD fe v with
+              | .c0 r => simKeccak24OpsDirect rest (.c0 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c1 a0 r => simKeccak24OpsDirect rest (.c1 a0 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c2 a0 a1 r => simKeccak24OpsDirect rest (.c2 a0 a1 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c3 a0 a1 a2 r => simKeccak24OpsDirect rest (.c3 a0 a1 a2 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c4 a0 a1 a2 a3 r => simKeccak24OpsDirect rest (.c4 a0 a1 a2 a3 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c5 a0 a1 a2 a3 a4 r => simKeccak24OpsDirect rest (.c5 a0 a1 a2 a3 a4 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24OpsDirect rest (.c6 a0 a1 a2 a3 a4 a5 r) (slots.map fun p => (p.1.toNat, p.2))
+              | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24OpsDirect rest (.c7 a0 a1 a2 a3 a4 a5 a6 r) (slots.map fun p => (p.1.toNat, p.2))) =
+                some (fe', sl'.map fun p => (p.1.toNat, p.2)) := fun v => by
+        have hM : (match chunkEnvPushD fe v with
+          | .c0 r => simKeccak24OpsDirect rest (.c0 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c1 a0 r => simKeccak24OpsDirect rest (.c1 a0 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c2 a0 a1 r => simKeccak24OpsDirect rest (.c2 a0 a1 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c3 a0 a1 a2 r => simKeccak24OpsDirect rest (.c3 a0 a1 a2 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c4 a0 a1 a2 a3 r => simKeccak24OpsDirect rest (.c4 a0 a1 a2 a3 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c5 a0 a1 a2 a3 a4 r => simKeccak24OpsDirect rest (.c5 a0 a1 a2 a3 a4 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c6 a0 a1 a2 a3 a4 a5 r => simKeccak24OpsDirect rest (.c6 a0 a1 a2 a3 a4 a5 r) (slots.map fun p => (p.1.toNat, p.2))
+          | .c7 a0 a1 a2 a3 a4 a5 a6 r => simKeccak24OpsDirect rest (.c7 a0 a1 a2 a3 a4 a5 a6 r) (slots.map fun p => (p.1.toNat, p.2))) =
+          simKeccak24OpsDirect rest (fe.push v) (slots.map fun p => (p.1.toNat, p.2)) := by
+          rw [chunkEnvPushD_eq]; cases fe.push v <;> rfl
+        have hRec := simKeccak24OpsDirect_eq rest slots (ChunkEnv.equiv_push hE v)
+        cases hS : simKeccak24Ops rest (v :: env) slots with
+        | none => rw [hS] at hRec; dsimp only at hRec ⊢; exact hM.trans hRec
+        | some p => rw [hS] at hRec; rcases p with ⟨env', sl'⟩; rcases hRec with ⟨fe', hE', hEq⟩; exact ⟨fe', hE', hM.trans hEq⟩
+      cases op with
+      | pure pOp argIdxs =>
+        dsimp only [simKeccak24OpsDirect, simKeccak24PushVal, simKeccak24Ops]
+        rw [simKeccak24PureFast_eq, hMap]
+        cases simKeccak24Pure pOp (argIdxs.map (k24EnvGet env)) with
+        | none => rfl
+        | some v => exact hPushRec v
+      | isaRaw r argIdxs =>
+        dsimp only [simKeccak24OpsDirect, simKeccak24PushVal, simKeccak24Ops]
+        rw [simKeccak24RawFast_eq, hMap]
+        cases simKeccak24Raw r (argIdxs.map (k24EnvGet env)) with
+        | none => rfl
+        | some v => exact hPushRec v
+      | load w addrIdx =>
+        cases w with
+        | w64 =>
+          dsimp only [simKeccak24OpsDirect, simKeccak24PushVal, simKeccak24Ops]; rw [hGet]
+          cases k24EnvGet env addrIdx with
+          | const32 _ => rfl
+          | base kv =>
+            cases kv with
+            | rcPtr => exact hPushRec (.base .rcVal64)
+            | _ => rfl
+        | w128 =>
+          dsimp only [simKeccak24OpsDirect, simKeccak24PushVal, simKeccak24Ops]; rw [hGet]
+          cases k24EnvGet env addrIdx with
+          | const32 _ => rfl
+          | base kv =>
+            cases kv with
+            | ab off =>
+              dsimp only; rw [slotLookupNat_eq]
+              cases slotPull off slots with
+              | none => rfl
+              | some p => exact hPushRec (.base (.v128 p.1))
+            | _ => rfl
+        | _ => rfl
+      | store w addrIdx valIdx =>
+        cases w with
+        | w128 =>
+          dsimp only [simKeccak24OpsDirect, simKeccak24Ops]; rw [hGet, hGet]
+          cases k24EnvGet env addrIdx with
+          | const32 _ => rfl
+          | base kv1 =>
+            cases kv1 with
+            | ab off =>
+              cases k24EnvGet env valIdx with
+              | const32 _ => rfl
+              | base kv2 =>
+                cases kv2 with
+                | v128 eNew =>
+                  dsimp only; rw [slotRemoveNatD_eq]
+                  cases slotPull off slots with
+                  | none => rfl
+                  | some p => exact simKeccak24OpsDirect_eq rest ((off, eNew) :: p.2) hE
+                | _ => rfl
+            | _ => rfl
+        | _ => rfl
+      | _ => rfl
+
+private theorem simKeccak24OpsChunk_compose :
+    ∀ (n : Nat) (ops : List Op) (env : ChunkEnv K24Val) (slots : List (Nat × KExpr)),
+      (match simKeccak24OpsChunk n ops env slots with
+      | none => none
+      | some (rest', env', slots') => simKeccak24OpsDirect rest' env' slots') =
+      simKeccak24OpsDirect ops env slots
+  | 0, _, _, _ => rfl
+  | _ + 1, [], _, _ => rfl
+  | n + 1, op :: rest, env, slots => by
+    cases op with
+    | store w addrIdx valIdx =>
+      cases w with
+      | w128 =>
+        dsimp only [simKeccak24OpsChunk, simKeccak24OpsDirect]
+        cases env.getD addrIdx (.base (.const64 0#64)) with
+        | const32 _ => rfl
+        | base kv1 =>
+          cases kv1 with
+          | ab off =>
+            cases env.getD valIdx (.base (.const64 0#64)) with
+            | const32 _ => rfl
+            | base kv2 =>
+              cases kv2 with
+              | v128 eNew =>
+                dsimp only
+                cases slotRemoveNatD off.toNat slots with
+                | none => rfl
+                | some rem => exact simKeccak24OpsChunk_compose n rest env ((off.toNat, eNew) :: rem)
+              | _ => rfl
+          | _ => rfl
+      | _ =>
+        dsimp only [simKeccak24OpsChunk, simKeccak24OpsDirect]
+        cases simKeccak24PushVal (.store _ addrIdx valIdx) env slots with
+        | none => rfl
+        | some v => dsimp only; cases chunkEnvPushD env v <;> exact simKeccak24OpsChunk_compose n rest _ slots
+    | _ =>
+      dsimp only [simKeccak24OpsChunk, simKeccak24OpsDirect]
+      cases simKeccak24PushVal _ env slots with
+      | none => rfl
+      | some v => dsimp only; cases chunkEnvPushD env v <;> exact simKeccak24OpsChunk_compose n rest _ slots
+
+private theorem simKeccak24OpsNat_eq_direct :
+    ∀ (fuel : Nat) (ops : List Op) (env : ChunkEnv K24Val) (slots : List (Nat × KExpr)),
+      simKeccak24OpsNat fuel ops env slots = simKeccak24OpsDirect ops env slots
+  | 0, _, _, _ => rfl
+  | _ + 1, [], _, _ => rfl
+  | fuel + 1, op :: rest, env, slots => by
+    dsimp only [simKeccak24OpsNat]
+    have hC := simKeccak24OpsChunk_compose 64 (op :: rest) env slots
+    cases h : simKeccak24OpsChunk 64 (op :: rest) env slots with
+    | none => rw [h] at hC; exact hC
+    | some q =>
+      rw [h] at hC; rcases q with ⟨rest', env', slots'⟩
+      dsimp only at hC ⊢
+      exact (simKeccak24OpsNat_eq_direct fuel rest' env' slots').trans hC
+
+private theorem simKeccak24ChainLoop_eq (fn : V4Fn) (hdrBid exitBid : BlockId) (cfg : KeccakLoopCfg) :
+    ∀ (fuel : Nat) (bid : BlockId) {fe : ChunkEnv K24Val} {env : List K24Val} (slots : List (BitVec 64 × KExpr)),
+      ChunkEnv.Equiv fe env →
+      simKeccak24ChainLoop (idxTreeOfList fn.blocks) hdrBid exitBid cfg fuel bid fe (slots.map fun p => (p.1.toNat, p.2)) =
+        simKeccak24Chain fn hdrBid exitBid cfg fuel bid env slots
+  | 0, _, _, _, _, _ => rfl
+  | fuel + 1, bid, fe, env, slots, hE => by
+      dsimp only [simKeccak24ChainLoop, simKeccak24Chain]
+      rw [get?_idxTreeOfList]
+      cases fn.blocks[bid]? with
+      | none => rfl
+      | some blk =>
+        dsimp only
+        rw [simKeccak24OpsNat_eq_direct]
+        have hSim := simKeccak24OpsDirect_eq blk.ops slots hE
+        cases h2 : simKeccak24Ops blk.ops env slots with
+        | none => rw [h2] at hSim; dsimp only at hSim; rw [hSim]
+        | some p2 =>
+          rw [h2] at hSim; rcases p2 with ⟨env', sl'⟩; rcases hSim with ⟨fe', hE', hEq⟩
+          rw [hEq]; dsimp only
+          have hGet : ∀ i, fe'.getD i (.base (.const64 0#64)) = k24EnvGet env' i := fun i =>
+            (ChunkEnv.equiv_getD hE' i _).trans (k24EnvGet_eq_getD env' i).symm
+          have hMap : ∀ xs : List VarId, xs.map (fun i => fe'.getD i (.base (.const64 0#64))) = xs.map (k24EnvGet env') :=
+            fun xs => List.map_congr_left fun i _ => hGet i
+          cases blk.term with
+          | br tgt argIdxs =>
+            dsimp only; rw [chunkEnvOfArgsGetD_eq, hMap]
+            cases hN : ChunkEnv.empty.pushList (argIdxs.map (k24EnvGet env')) <;>
+              exact simKeccak24ChainLoop_eq fn hdrBid exitBid cfg fuel tgt sl' (hN ▸ ChunkEnv.equiv_ofArgs _)
+          | condBr cIdx tBid tArgs fBid fArgs =>
+            dsimp only
+            rw [k24ValBeqFast_eq, k24ParamsMatchEnv_eq, k24ExitMatchEnv_eq, checkFinalSlotsNat_eq, hGet, hMap, hMap]
+            rfl
+          | _ => rfl
+
+private theorem simKeccak24ChainFast_eq (fn : V4Fn) (hdrBid exitBid : BlockId) (cfg : KeccakLoopCfg)
+    (fuel : Nat) (bid : BlockId) {fe : ChunkEnv K24Val} {env : List K24Val} (slots : List (BitVec 64 × KExpr))
+    (hE : ChunkEnv.Equiv fe env) :
+    simKeccak24ChainFast (idxTreeOfList fn.blocks) hdrBid exitBid cfg fuel bid fe slots =
+      simKeccak24Chain fn hdrBid exitBid cfg fuel bid env slots := by
+  have hEnv : ∀ bt sl, simKeccak24ChainFastEnv bt hdrBid exitBid cfg fuel bid fe sl =
+      simKeccak24ChainLoop bt hdrBid exitBid cfg fuel bid fe sl := fun bt sl => by
+    unfold simKeccak24ChainFastEnv; rw [forceChunkEnvD_eq]; cases fe <;> rfl
+  unfold simKeccak24ChainFast
+  rw [slotsToNatD_eq]
+  have hMain : simKeccak24ChainLoop (idxTreeOfList fn.blocks) hdrBid exitBid cfg fuel bid fe
+      (slots.map fun p => (p.1.toNat, p.2)) = simKeccak24Chain fn hdrBid exitBid cfg fuel bid env slots :=
+    simKeccak24ChainLoop_eq fn hdrBid exitBid cfg fuel bid slots hE
+  cases hBt : idxTreeOfList fn.blocks <;>
+    (cases hSl : slots.map (fun p => (p.1.toNat, p.2)) <;>
+      (dsimp only; rw [hEnv, ← hBt, ← hSl]; exact hMain))
+
 /-- Decidable checker for a 24-round NEON `Keccak-f[1600]` loop (`loopSlotsProp` mode). -/
 @[expose] def checkKeccak24 (fn : V4Fn) (bid exitBid : BlockId)
     (cfg : KeccakLoopCfg) (fuel : Nat := 8) : Bool :=
   cfg.valid &&
-  simKeccak24Chain fn bid exitBid cfg fuel bid
-    (cfg.params.map (fun p => .base p.initKVal)).reverse (initSymSlots 0 cfg.inSlots)
+  simKeccak24ChainFast (idxTreeOfList fn.blocks) bid exitBid cfg fuel bid
+    (ChunkEnv.ofArgs (cfg.params.map (fun p => .base p.initKVal))) (initSymSlots 0 cfg.inSlots)
 
 /-- Decidable checker for a 24-round NEON `Keccak-f[1600]` loop on a flat stack of size `stkLen`. -/
 @[expose] def checkKeccak24Flat (fn : V4Fn) (bid exitBid : BlockId) (stkLen : Nat)
     (cfg : KeccakLoopCfg) (fuel : Nat := 8) : Bool :=
   cfg.flatValid stkLen &&
-  simKeccak24Chain fn bid exitBid cfg fuel bid
-    (cfg.params.map (fun p => .base p.initKVal)).reverse (initSymSlots 0 cfg.inSlots)
+  simKeccak24ChainFast (idxTreeOfList fn.blocks) bid exitBid cfg fuel bid
+    (ChunkEnv.ofArgs (cfg.params.map (fun p => .base p.initKVal))) (initSymSlots 0 cfg.inSlots)
 
 /-! ### 3.1 Shared `KExpr` / `K24Val` / `simKeccak24*` Soundness Lemmas -/
 
@@ -3031,7 +7016,7 @@ private theorem initSymSlots_disjoint_and_sub {stkLen : Nat} (hStk64 : stkLen �
   | nil => intro _; exact ⟨⟨(fun _ h => by cases h), List.Pairwise.nil⟩, (fun _ h => by cases h)⟩
   | cons hd tl ih =>
     rcases hd with ⟨o, inL, outL⟩
-    simp only [List.map_cons, KeccakLoopCfg.slotsDisjointIn, Bool.and_eq_true, Nat.ble_eq,
+    simp only [List.map_cons, KeccakLoopCfg.slotsDisjointIn, natDisjointAll_eq, Bool.and_eq_true, Nat.ble_eq,
       List.all_eq_true, Bool.or_eq_true] at hD
     rcases hD with ⟨⟨hoBnd, hoDisj⟩, hTlD⟩
     have hoToNat : (BitVec.ofNat 64 o).toNat = o := by
@@ -3134,6 +7119,7 @@ theorem bufReaches_keccak24_of_check
       rs m arm64BufRawSem := by
   simp only [checkKeccak24Flat, KeccakLoopCfg.flatValid, KeccakLoopCfg.valid, Bool.and_eq_true] at hchk
   rcases hchk with ⟨⟨⟨⟨hbdP, hbdE⟩, hSlotsOk⟩, hFlatD⟩, hchain⟩
+  rw [simKeccak24ChainFast_eq fn bid exitBid kcfg fuel bid _ (ChunkEnv.equiv_ofArgs _)] at hchain
   have hbdOut : kcfg.outSlots.all (fun | (_, some k) => Nat.blt k 25 | _ => true) = true := by
     rw [KeccakLoopCfg.outSlots, List.all_map, List.all_eq_true]
     intro p hp; rcases p with ⟨o, inL, outL⟩
@@ -3602,6 +7588,7 @@ theorem jump_keccak24_slots_of_check
     jump bid (evalLoopParams (ab 0) s0 s1 (pl.atomAddr keccakRcAtom.id) 0#64 passVals kcfg.params) := by
   simp only [checkKeccak24, KeccakLoopCfg.valid, Bool.and_eq_true] at hchk
   rcases hchk with ⟨⟨⟨hbdP, hbdE⟩, hSlotsOk⟩, hchain⟩
+  rw [simKeccak24ChainFast_eq fn bid exitBid kcfg fuel bid _ (ChunkEnv.equiv_ofArgs _)] at hchain
   have hbdOut : kcfg.outSlots.all (fun | (_, some k) => Nat.blt k 25 | _ => true) = true := by
     rw [KeccakLoopCfg.outSlots, List.all_map, List.all_eq_true]
     intro p hp; rcases p with ⟨o, inL, outL⟩

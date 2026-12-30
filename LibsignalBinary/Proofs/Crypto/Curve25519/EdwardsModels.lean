@@ -18,6 +18,7 @@ import ProofLib.Arm64.V5
 import GeneratedLean.VDec.C25519V5ProjPointDoubleDecomp
 import GeneratedLean.VDec.C25519V5EdAddAffNielsDecomp
 import GeneratedLean.VDec.C25519V5EdSubAffNielsDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of Twisted Edwards `curve_models` (`EdwardsModels`)
@@ -33,6 +34,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

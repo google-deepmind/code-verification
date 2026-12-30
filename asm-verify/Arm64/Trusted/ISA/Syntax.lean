@@ -758,4 +758,51 @@ def validSimdScalar : SimdScalarInstr → Bool
   | .twoRegMisc u size opcode _ _ => validSimdScalarTwoRegMisc u size opcode
   | .pairwise size opcode _ _ => validSimdScalarPairwise size opcode
 
+/-- Whether `inst` may modify shared memory (used to trigger per-range cross-thread exclusive
+    monitor invalidation in `MtState.invalidateOtherMonitors`). Exhaustive over `Arm64.Instr`
+    (no wildcard) so new store instructions cannot silently skip invalidation; because
+    `invalidateOtherMonitors` only clears monitors whose reserved bytes actually changed,
+    returning `true` on read-only SVE instructions preserves disjoint monitors without
+    under-approximating `STXR`/`STXP` commits. -/
+def instrMayWriteMem : Instr → Bool
+  -- Data processing (immediate)
+  | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr .. => false
+  -- Branches, exception generation, and system instructions
+  | .b .. | .bl .. | .bCond .. | .cbz .. | .tbz .. | .br .. | .blr .. | .ret .. => false
+  | .nop | .hint .. | .barrier .. | .sysReg .. | .msrDitImm .. | .system .. | .udf .. => false
+  | .dcZva .. => true
+  | .dcCvau .. | .icIvau .. => false
+  -- Data processing (register)
+  | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry .. => false
+  | .condCompareReg .. | .condCompareImm .. | .condSelect .. => false
+  | .dataProc1 .. | .dataProc2 .. | .dataProc3 .. | .crc32 .. => false
+  -- General-purpose loads & stores
+  | .ldr .. | .ldrLit .. | .ldp .. | .ldnp .. => false
+  | .str .. | .stp .. | .stnp .. => true
+  -- Atomics, exclusives, ordered loads/stores, and prefetch
+  | .ldarStlr _ isLoad .. => !isLoad
+  | .ldxr .. | .ldxp .. | .ldapr .. | .prfm .. | .prfmLit .. => false
+  | .stxr .. | .stxp .. | .cas .. | .casp .. | .atomicRmw .. => true
+  | .ldapurStlur _ opc .. => opc == 0#2
+  -- SIMD/FP loads & stores
+  | .ldrSimd .. | .ldrSimdLit .. | .ldpSimd .. | .ldnpSimd .. => false
+  | .strSimd .. | .stpSimd .. | .stnpSimd .. | .st1SinglePost .. => true
+  | .simdLdSt1Single isLoad .. => !isLoad
+  | .simdLdStSingle isLoad .. => !isLoad
+  | .simdLdSt1Multi isLoad .. => !isLoad
+  | .simdLdStMulti isLoad .. => !isLoad
+  | .simdLd1r .. | .simdLd2r .. | .simdLd3r .. | .simdLd4r .. => false
+  -- Scalar floating-point, AdvSIMD, and crypto (register-only)
+  | .fmovGprVec .. | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm .. => false
+  | .fpCondCompare .. | .fpCondSelect .. | .fpDataProc3 .. | .fpFixedConv .. => false
+  | .simdImmShift .. | .simdInsDup .. | .simdThreeSame .. | .simdTwoRegMisc .. => false
+  | .simdAcrossLanes .. | .simdPermute .. | .simdExt .. | .simdTbl .. => false
+  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull .. => false
+  | .simdThreeDiff .. | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. => false
+  | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => false
+  | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar .. => false
+  | .simdFmulElem2s .. | .simdFaddpScalar .. | .simdElem .. | .simdScalar .. => false
+  -- SVE / SVE2 (conservative over-approximation covering SVE stores)
+  | .sve .. => true
+
 end Arm64

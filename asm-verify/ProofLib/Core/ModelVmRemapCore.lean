@@ -153,6 +153,33 @@ private theorem vaOnly_op {f1 f2 : LinuxMemFrag}
     · change f1.os.sigMask • f2.os.sigMask = none; rw [h1.2.2, h2.2.2]; rfl
     · change f1.os.sigPending • f2.os.sigPending = none; rw [h1.2.2, h2.2.2]; rfl
     · change f1.os.oomMode • f2.os.oomMode = none; rw [h1.2.2, h2.2.2]; rfl
+    · funext p; change f1.os.mappedPages p • f2.os.mappedPages p = none; rw [h1.2.2, h2.2.2]; rfl
+
+private theorem page_byte_in_range_iff {base : BitVec 64} {size p i : Nat}
+    (hpg : base.toNat % PAGE_SIZE = 0) (hsz : size % PAGE_SIZE = 0)
+    (hnowrap : base.toNat + size ≤ 2 ^ 64) (hi : i < 4096) (hp_bd : p * 4096 + 4096 ≤ 2 ^ 64) :
+    (BitVec.ofNat 64 (p * 4096 + i) - base).toNat < size ↔
+      base.toNat / PAGE_SIZE ≤ p ∧ p < base.toNat / PAGE_SIZE + size / PAGE_SIZE := by
+  have h1 : (BitVec.ofNat 64 (p * 4096 + i)).toNat = p * 4096 + i := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  rw [BitVec.toNat_sub, h1]
+  have hp_ps : PAGE_SIZE = 4096 := rfl
+  rw [hp_ps] at hpg hsz ⊢
+  constructor
+  · intro hlt
+    by_cases hge : base.toNat ≤ p * 4096 + i
+    · have : (2 ^ 64 - base.toNat + (p * 4096 + i)) % 2 ^ 64 = p * 4096 + i - base.toNat := by
+        rw [show 2 ^ 64 - base.toNat + (p * 4096 + i) = 2 ^ 64 + (p * 4096 + i - base.toNat) by omega,
+          Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+      omega
+    · have : (2 ^ 64 - base.toNat + (p * 4096 + i)) % 2 ^ 64 = 2 ^ 64 - base.toNat + (p * 4096 + i) :=
+        Nat.mod_eq_of_lt (by omega)
+      omega
+  · intro ⟨hlo, hhi⟩
+    have : (2 ^ 64 - base.toNat + (p * 4096 + i)) % 2 ^ 64 = p * 4096 + i - base.toNat := by
+      rw [show 2 ^ 64 - base.toNat + (p * 4096 + i) = 2 ^ 64 + (p * 4096 + i - base.toNat) by omega,
+        Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+    omega
 
 /-! ## 2. Frame-Preserving `LinuxMemRel` Transitions for `Mem.remapRw` -/
 
@@ -166,8 +193,12 @@ variable {cfg : VaSlotConfig} {m : Memory} {os : LinuxOsState}
     justified by `hvas_out`. -/
 theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize : Nat}
     {bs : List (BitVec 8)} {fVaOut frame : LinuxMemFrag}
-    (hnew64 : newSize ≤ 2 ^ 64)
-    (hold64 : oldSize ≤ 2 ^ 64)
+    (hold_pg : oldBase.toNat % PAGE_SIZE = 0)
+    (hold_sz_pg : oldSize % PAGE_SIZE = 0)
+    (hold_nowrap : oldBase.toNat + oldSize ≤ 2 ^ 64)
+    (hnew_pg : newBase.toNat % PAGE_SIZE = 0)
+    (hnew_sz_pg : newSize % PAGE_SIZE = 0)
+    (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
     (hbs_old : bs.length ≤ oldSize)
     (hbs_new : bs.length ≤ newSize)
     (hcells_bs : ∀ (k : Nat) (hk : k < bs.length),
@@ -180,21 +211,37 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
       fVaOut.os = { vaSlots := fVaOut.os.vaSlots })
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame))
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame))
     (hvas_out : VaSlotsRelCore cfg (m.remapRw oldBase oldSize newBase newSize)
       (fVaOut.os.vaSlots • frame.os.vaSlots)) :
-    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize) os
+    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize)
+      (os.remapStackRange oldBase oldSize newBase newSize false)
       (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange newBase newSize ⊙ fVaOut ⊙ frame) := by
+        LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
+        fVaOut ⊙ frame) := by
+  have hnew64 : newSize ≤ 2 ^ 64 := by omega
+  have hold64 : oldSize ≤ 2 ^ 64 := by omega
   have hbs64 : bs.length ≤ 2 ^ 64 := by omega
   have htail64 : newSize - bs.length ≤ 2 ^ 64 := by omega
   let mU := m.unmapNonFrozen oldBase oldSize
   let m' := m.remapRw oldBase oldSize newBase newSize
   obtain ⟨hva_d, hva_c, hva_os⟩ := hva_only
   have hrel_fr : LinuxMemRel cfg m os frame :=
-    linuxMemRel_mono_right (linuxMemRel_mono_right hrel)
-  rcases hrel with ⟨hd, hc, _, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom⟩
+    linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))
+  have hrel_old_an : LinuxMemRel cfg m os
+      (LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
+          LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame)) := by
+    rwa [show LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
+          LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame) =
+      LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame by ac_rfl]
+  rcases hrel with ⟨hd, hc, _, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom, hmp⟩
   have hfr_old : ∀ a, (a - oldBase).toNat < oldSize →
       frame.dataMem a = none ∧ m.perm a = some Perm.rw ∧ m.isLazyFree a = false := by
     intro a hidx
@@ -204,7 +251,9 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
     obtain ⟨hfr0, hp, hlf⟩ := dataCellRel_op_excl_frame_none (m := m) (a := a) (tag := .uninit)
       (fc := frame.dataMem a) fun c0 hc0 => hd a c0 (by
         change (LinuxMemFrag.fragPtsToUninit oldBase oldSize).dataMem a •
-          ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a • frame.dataMem a) = some c0
+          ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a •
+            ((LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).dataMem a •
+              frame.dataMem a)) = some c0
         rw [hfu]; exact hc0)
     exact ⟨hfr0, hp, hlf⟩
   have hnew_cell : ∀ a, (hidx : (a - newBase).toNat < newSize) →
@@ -238,7 +287,9 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
             simp only [LinuxMemFrag.fragPtsToUninit, hold64, hold_idx, ↓reduceIte]
           have hdc : DataCellRel m a c0 := hd a c0 (by
             change (LinuxMemFrag.fragPtsToUninit oldBase oldSize).dataMem a •
-              ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a • frame.dataMem a) = some c0
+              ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a •
+                ((LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).dataMem a •
+                  frame.dataMem a)) = some c0
             rw [hfu, hfv]; rfl)
           have hm0 := LinuxMem.dataCellRel_mapped hdc
           have hcU := LinuxMem.unmapNonFrozen_cells_out m oldBase oldSize hold_idx
@@ -282,66 +333,93 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
       dsimp only [b]; simp only [hlt_old, ↓reduceIte]; exact hr8_src
     simp [Mem.read8, hm'_c, hb_eq, off]
   have hcode_in : (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-      LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame).codeMem = frame.codeMem := rfl
+      LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+      LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame).codeMem =
+      frame.codeMem := rfl
   have hcode_out : (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-      LinuxMemFrag.fragAnonRange newBase newSize ⊙ fVaOut ⊙ frame).codeMem = frame.codeMem := by
+      LinuxMemFrag.fragAnonRange newBase newSize ⊙
+      LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
+      fVaOut ⊙ frame).codeMem = frame.codeMem := by
     funext a
     change (LinuxMemFrag.fragPtsTo newBase (.own 1) bs).codeMem a •
       ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).codeMem a •
-        ((LinuxMemFrag.fragAnonRange newBase newSize).codeMem a • (fVaOut.codeMem a • frame.codeMem a))) = _
+        ((LinuxMemFrag.fragAnonRange newBase newSize).codeMem a •
+          ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).codeMem a •
+            (fVaOut.codeMem a • frame.codeMem a)))) = _
     rw [hva_c]; rfl
   have hos_other : ∀ {α : Type} [Iris.UCMRA α] (proj : LinuxUR → α),
       (proj {} = Iris.UORA.unit) →
       (proj (LinuxMemFrag.fragAnonRange oldBase oldSize).os = Iris.UORA.unit) →
       (proj (LinuxMemFrag.fragAnonRange newBase newSize).os = Iris.UORA.unit) →
+      (proj (LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).os = Iris.UORA.unit) →
+      (proj (LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).os = Iris.UORA.unit) →
       (proj { vaSlots := fVaOut.os.vaSlots } = Iris.UORA.unit) →
       (∀ x y : LinuxUR, proj (x • y) = proj x • proj y) →
       proj (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange newBase newSize ⊙ fVaOut ⊙ frame).os =
+        LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
+        fVaOut ⊙ frame).os =
       proj (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame).os := by
-    intro α _ proj h0 han_old han_new hva_u hop
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame).os := by
+    intro α _ proj h0 han_old han_new hmp_old hmp_new hva_u hop
     change proj ((LinuxMemFrag.fragPtsTo newBase (.own 1) bs).os •
       ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).os •
-        ((LinuxMemFrag.fragAnonRange newBase newSize).os • (fVaOut.os • frame.os)))) =
+        ((LinuxMemFrag.fragAnonRange newBase newSize).os •
+          ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).os •
+            (fVaOut.os • frame.os))))) =
       proj ((LinuxMemFrag.fragPtsToUninit oldBase oldSize).os •
-        ((LinuxMemFrag.fragAnonRange oldBase oldSize).os • frame.os))
+        ((LinuxMemFrag.fragAnonRange oldBase oldSize).os •
+          ((LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).os • frame.os)))
     rw [hva_os]
-    simp only [hop, h0, han_old, han_new, hva_u, LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit,
+    simp only [hop, h0, han_old, han_new, hmp_old, hmp_new, hva_u, LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit,
       Iris.UORA.unit_left_id]
   have hvas_eq : (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-      LinuxMemFrag.fragAnonRange newBase newSize ⊙ fVaOut ⊙ frame).os.vaSlots =
+      LinuxMemFrag.fragAnonRange newBase newSize ⊙
+      LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
+      fVaOut ⊙ frame).os.vaSlots =
       fVaOut.os.vaSlots • frame.os.vaSlots := by
-    change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • (Iris.UORA.unit • (fVaOut.os.vaSlots • frame.os.vaSlots))) = _
-    rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
+    change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • (Iris.UORA.unit • (Iris.UORA.unit • (fVaOut.os.vaSlots • frame.os.vaSlots)))) = _
+    rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
   refine ⟨?_,
     by rw [hcode_out]; rw [hcode_in] at hc
        exact LinuxMem.codeMem_rel_of_keepsFrozen (LinuxMem.remapRw_keepsFrozen m oldBase oldSize newBase newSize) hc,
     ?_,
-    by rw [hos_other (fun u => u.brk) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hbrk,
-    by rw [hos_other (fun u => u.physBudget) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hphys,
-    by rw [hos_other (fun u => u.fds) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hfds,
-    by rw [hos_other (fun u => u.fdCredit) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hfdc,
-    by rw [hos_other (fun u => u.stdin) rfl rfl rfl rfl (fun _ _ => rfl),
-           hos_other (fun u => u.stdout) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsi,
-    by rw [hos_other (fun u => u.stdout) rfl rfl rfl rfl (fun _ _ => rfl),
-           hos_other (fun u => u.stderr) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hso,
-    by rw [hos_other (fun u => u.stderr) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hse,
-    by rw [hos_other (fun u => u.fsEntries) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hfs,
+    by rw [hos_other (fun u => u.brk) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hbrk,
+    by rw [hos_other (fun u => u.physBudget) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hphys,
+    by refine ⟨fun hres => hfds.1 ?_, fun fd x hx => hfds.2 fd x ?_⟩
+       · unfold LinuxUR.hasFsRes at hres ⊢
+         rwa [hos_other (fun u => u.fdCredit) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+              hos_other (fun u => u.stdin) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+              hos_other (fun u => u.stdout) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+              hos_other (fun u => u.stderr) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+              hos_other (fun u => u.fsEntries) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+              hos_other (fun u => u.fds) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)] at hres
+       · rwa [hos_other (fun u => u.fds) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)] at hx,
+    by rw [hos_other (fun u => u.fdCredit) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hfdc,
+    by rw [hos_other (fun u => u.stdin) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+           hos_other (fun u => u.stdout) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsi,
+    by rw [hos_other (fun u => u.stdout) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl),
+           hos_other (fun u => u.stderr) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hso,
+    by rw [hos_other (fun u => u.stderr) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hse,
+    by rw [hos_other (fun u => u.fsEntries) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hfs,
     by rw [hvas_eq]; exact hvas_out,
-    by rw [hos_other (fun u => u.sigActions) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsa,
-    by rw [hos_other (fun u => u.sigAltStack) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsas,
-    by rw [hos_other (fun u => u.sigMask) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsm,
-    by rw [hos_other (fun u => u.sigPending) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsp,
-    by rw [hos_other (fun u => u.oomMode) rfl rfl rfl rfl (fun _ _ => rfl)]; exact hoom⟩
+    by rw [hos_other (fun u => u.sigActions) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsa,
+    by rw [hos_other (fun u => u.sigAltStack) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsas,
+    by rw [hos_other (fun u => u.sigMask) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsm,
+    by rw [hos_other (fun u => u.sigPending) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hsp,
+    by rw [hos_other (fun u => u.oomMode) rfl rfl rfl rfl rfl rfl (fun _ _ => rfl)]; exact hoom,
+    ?_⟩
   · -- `dataMem`
     intro a c hca
     change (LinuxMemFrag.fragPtsTo newBase (.own 1) bs).dataMem a •
       ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).dataMem a •
-        ((LinuxMemFrag.fragAnonRange newBase newSize).dataMem a • (fVaOut.dataMem a • frame.dataMem a))) = some c at hca
+        ((LinuxMemFrag.fragAnonRange newBase newSize).dataMem a •
+          ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).dataMem a •
+            (fVaOut.dataMem a • frame.dataMem a)))) = some c at hca
     rw [hva_d] at hca
     change (LinuxMemFrag.fragPtsTo newBase (.own 1) bs).dataMem a •
       ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).dataMem a •
@@ -391,7 +469,9 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
         have hfu : (LinuxMemFrag.fragPtsToUninit oldBase oldSize).dataMem a = none := by
           simp only [LinuxMemFrag.fragPtsToUninit, hold64, hn_old, ↓reduceIte]
         change (LinuxMemFrag.fragPtsToUninit oldBase oldSize).dataMem a •
-          ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a • frame.dataMem a) = some c
+          ((LinuxMemFrag.fragAnonRange oldBase oldSize).dataMem a •
+            ((LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).dataMem a •
+              frame.dataMem a)) = some c
         rw [hfu]; exact hca)
       have hm'_eq : m'.cells a = m.cells a := by
         change (if (m.perm a).frozen then m.cells a
@@ -408,11 +488,28 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
     change (LinuxMemFrag.fragPtsTo newBase (.own 1) bs).os.anonMem a •
       ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).os.anonMem a •
         ((LinuxMemFrag.fragAnonRange newBase newSize).os.anonMem a •
-          (fVaOut.os.anonMem a • frame.os.anonMem a))) = some ag at hag
+          ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).os.anonMem a •
+            (fVaOut.os.anonMem a • frame.os.anonMem a)))) = some ag at hag
     rw [hva_os] at hag
     change (LinuxMemFrag.fragAnonRange newBase newSize).os.anonMem a • frame.os.anonMem a = some ag at hag
     by_cases hidx : (a - newBase).toNat < newSize
     · obtain ⟨_, _, _, _, hm'_anon, _⟩ := hnew_cell a hidx
+      have hns_new : (os.remapStackRange oldBase oldSize newBase newSize false).isStackByte a = false := by
+        unfold LinuxOsState.remapStackRange
+        dsimp only
+        have hin : newBase.toNat ≤ a.toNat ∧ a.toNat < newBase.toNat + newSize := by
+          have hsub : (a - newBase).toNat = (a.toNat + (2 ^ 64 - newBase.toNat)) % 2 ^ 64 := by
+            rw [BitVec.toNat_sub]; omega
+          have ha64 := a.isLt; have hb64 := newBase.isLt
+          by_cases hge : newBase.toNat ≤ a.toNat
+          · have : (a - newBase).toNat = a.toNat - newBase.toNat := by rw [hsub]; omega
+            omega
+          · have : (a - newBase).toNat = a.toNat + (2 ^ 64 - newBase.toNat) := by rw [hsub]; omega
+            omega
+        simp only [hin, and_self, decide_true, ↓reduceIte]
+        split
+        · next hoff => exact linuxMemRel_isStackByte_false_of_fragAnonRange hold64 hrel_old_an hoff
+        · rfl
       have hfan : (LinuxMemFrag.fragAnonRange newBase newSize).os.anonMem a =
           some (Iris.toAgree (DiscreteVal.mk true)) := by
         simp only [LinuxMemFrag.fragAnonRange, hnew64, hidx, ↓reduceIte]
@@ -420,7 +517,7 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
       cases hfa : frame.os.anonMem a with
       | none =>
         rw [hfa] at hag; injection hag with heq; subst heq
-        exact ⟨rfl, fun _ => hm'_anon⟩
+        exact ⟨rfl, fun _ => hm'_anon, hns_new⟩
       | some ag2 =>
         have hag2 := (hrel_fr.2.2.1 a ag2 hfa).1
         rw [hfa, hag2] at hag
@@ -428,12 +525,22 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
           Iris.toAgree (DiscreteVal.mk true)) = some ag at hag
         rw [Iris.Agree.idemp] at hag
         injection hag with heq; subst heq
-        exact ⟨rfl, fun _ => hm'_anon⟩
+        exact ⟨rfl, fun _ => hm'_anon, hns_new⟩
     · have hfan : (LinuxMemFrag.fragAnonRange newBase newSize).os.anonMem a = none := by
         simp only [LinuxMemFrag.fragAnonRange, hnew64, hidx, ↓reduceIte]
       rw [hfan] at hag
-      obtain ⟨heq, han⟩ := hrel_fr.2.2.1 a ag hag
-      refine ⟨heq, fun hmp => ?_⟩
+      obtain ⟨heq, han, hns⟩ := hrel_fr.2.2.1 a ag hag
+      have hns_out : (os.remapStackRange oldBase oldSize newBase newSize false).isStackByte a = false := by
+        unfold LinuxOsState.remapStackRange
+        dsimp only
+        have hnout : ¬ (newBase.toNat ≤ a.toNat ∧ a.toNat < newBase.toNat + newSize) := by
+          intro hin
+          have hsub : (a - newBase).toNat = a.toNat - newBase.toNat := by
+            rw [BitVec.toNat_sub]; have := a.isLt; omega
+          omega
+        simp only [hnout, decide_false, Bool.false_eq_true, ↓reduceIte]
+        split <;> first | rfl | exact hns
+      refine ⟨heq, fun hmp => ?_, hns_out⟩
       by_cases hfr : (m.perm a).frozen = true
       · have hm'_eq := LinuxMem.remapRw_keepsFrozen m oldBase oldSize newBase newSize a hfr
         have hmp0 : (m.perm a).mapped = true := by simpa [Mem.perm, hm'_eq] using hmp
@@ -457,13 +564,105 @@ theorem linuxMemRel_remapRw_core {oldBase newBase : BitVec 64} {oldSize newSize 
           dsimp only [m'] at hm'_eq
           have hmp0 : (m.perm a).mapped = true := by simpa [Mem.perm, hm'_eq] using hmp
           simpa [Mem.isAnon, hm'_eq] using han hmp0
+  · -- `mappedPages`
+    intro p
+    change MappedPageOptRel m' p
+      ((LinuxMemFrag.fragPtsTo newBase (.own 1) bs).os.mappedPages p •
+        ((LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length)).os.mappedPages p •
+          ((LinuxMemFrag.fragAnonRange newBase newSize).os.mappedPages p •
+            ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).os.mappedPages p •
+              (fVaOut.os.mappedPages p • frame.os.mappedPages p)))))
+    rw [hva_os]
+    change MappedPageOptRel m' p
+      ((LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE)).os.mappedPages p •
+        frame.os.mappedPages p)
+    have hps : PAGE_SIZE = 4096 := rfl
+    have hmp_in : MappedPageOptRel m p
+        ((LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE)).os.mappedPages p •
+          frame.os.mappedPages p) := hmp p
+    by_cases hp_new : newBase.toNat / PAGE_SIZE ≤ p ∧ p < newBase.toNat / PAGE_SIZE + newSize / PAGE_SIZE
+    · have hp_bd : p * 4096 + 4096 ≤ 2 ^ 64 := by
+        have hlo := hp_new.1; have hhi := hp_new.2; rw [hps] at hlo hhi; omega
+      have hnew_tok : (LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE)
+          (newSize / PAGE_SIZE)).os.mappedPages p = some (Iris.Excl.excl ()) := by
+        simp only [LinuxMemFrag.fragMappedPageRange, hp_new.1, hp_new.2, and_self, ↓reduceIte]
+      have hfr_none : frame.os.mappedPages p = none := by
+        by_cases hp_old : oldBase.toNat / PAGE_SIZE ≤ p ∧ p < oldBase.toNat / PAGE_SIZE + oldSize / PAGE_SIZE
+        · have hold_tok : (LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE)
+              (oldSize / PAGE_SIZE)).os.mappedPages p = some (Iris.Excl.excl ()) := by
+            simp only [LinuxMemFrag.fragMappedPageRange, hp_old.1, hp_old.2, and_self, ↓reduceIte]
+          rw [hold_tok] at hmp_in
+          exact (mappedPageOptRel_op_excl_frame_none hmp_in).1
+        · let a0 : BitVec 64 := BitVec.ofNat 64 (p * 4096 + 0)
+          have hidx_new : (a0 - newBase).toNat < newSize :=
+            (page_byte_in_range_iff (i := 0) hnew_pg hnew_sz_pg hnew_nowrap (by omega) hp_bd).mpr hp_new
+          have hn_old : ¬ (a0 - oldBase).toNat < oldSize := by
+            intro hlt
+            exact hp_old ((page_byte_in_range_iff (i := 0) hold_pg hold_sz_pg hold_nowrap (by omega) hp_bd).mp hlt)
+          have hmU_unmap : (mU.perm a0).mapped = false := by
+            have hp0 := LinuxMem.pointwise_of_allPerm hcanMap_u hidx_new
+            rw [LinuxMem.add_sub_toNat_cancel] at hp0
+            simpa using hp0
+          have hcU := LinuxMem.unmapNonFrozen_cells_out m oldBase oldSize hn_old
+          have hm_unmap : (m.perm a0).mapped = false := by
+            dsimp only [mU] at hmU_unmap
+            simpa [Mem.perm, hcU] using hmU_unmap
+          exact mappedPageOptRel_none_of_unmapped
+            (hrel_fr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 p) ⟨0, by omega, hm_unmap⟩
+      rw [hnew_tok, hfr_none]
+      refine ⟨hp_bd, fun i hi => ?_⟩
+      have hidx_new : (BitVec.ofNat 64 (p * 4096 + i) - newBase).toNat < newSize :=
+        (page_byte_in_range_iff hnew_pg hnew_sz_pg hnew_nowrap hi hp_bd).mpr hp_new
+      rw [(hnew_cell _ hidx_new).2.2.1]; rfl
+    · have hnew_none : (LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE)
+          (newSize / PAGE_SIZE)).os.mappedPages p = none := by
+        simp only [LinuxMemFrag.fragMappedPageRange, hp_new, ↓reduceIte]
+      rw [hnew_none]
+      change MappedPageOptRel m' p (frame.os.mappedPages p)
+      have hmp_fr := hrel_fr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 p
+      cases hfp : frame.os.mappedPages p with
+      | none => trivial
+      | some ex =>
+        rw [hfp] at hmp_fr
+        cases ex with
+        | invalid => exact hmp_fr
+        | excl u =>
+          have hnot_old : ¬ (oldBase.toNat / PAGE_SIZE ≤ p ∧ p < oldBase.toNat / PAGE_SIZE + oldSize / PAGE_SIZE) := by
+            intro hp_old
+            have hold_tok : (LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE)
+                (oldSize / PAGE_SIZE)).os.mappedPages p = some (Iris.Excl.excl ()) := by
+              simp only [LinuxMemFrag.fragMappedPageRange, hp_old.1, hp_old.2, and_self, ↓reduceIte]
+            rw [hold_tok] at hmp_in
+            rw [(mappedPageOptRel_op_excl_frame_none hmp_in).1] at hfp
+            cases hfp
+          obtain ⟨hp_bd, hall⟩ := hmp_fr
+          refine ⟨hp_bd, fun i hi => ?_⟩
+          let a := BitVec.ofNat 64 (p * 4096 + i)
+          have hn_new : ¬ (a - newBase).toNat < newSize := fun hlt =>
+            hp_new ((page_byte_in_range_iff hnew_pg hnew_sz_pg hnew_nowrap hi hp_bd).mp hlt)
+          have hn_old : ¬ (a - oldBase).toNat < oldSize := fun hlt =>
+            hnot_old ((page_byte_in_range_iff hold_pg hold_sz_pg hold_nowrap hi hp_bd).mp hlt)
+          have hm'_eq : m'.cells a = m.cells a := by
+            change (if (m.perm a).frozen then m.cells a
+              else if (a - newBase).toNat < newSize then _
+              else if (a - oldBase).toNat < oldSize then none
+              else m.cells a) = m.cells a
+            by_cases hfr : (m.perm a).frozen = true
+            · rw [hfr]; simp only [↓reduceIte]
+            · have hnf : (m.perm a).frozen = false := Bool.eq_false_iff.mpr hfr
+              rw [hnf]; simp only [Bool.false_eq_true, ↓reduceIte, hn_new, hn_old]
+          simpa [m', a, Mem.perm, hm'_eq] using hall i hi
 
 /-- Standard `vaSlotsAt g 2`-consuming `Mem.remapRw` transition (`newSize ≤ g.maxVmaBytes`,
     supporting both growing and shrinking as long as `bs.length ≤ oldSize` and `bs.length ≤ newSize`). -/
 theorem linuxMemRel_remapRw_at (g : VaGranularity) {oldBase newBase : BitVec 64}
     {oldSize newSize : Nat} {bs : List (BitVec 8)} {frame : LinuxMemFrag}
+    (hold_pg : oldBase.toNat % PAGE_SIZE = 0)
+    (hold_sz_pg : oldSize % PAGE_SIZE = 0)
+    (hold_nowrap : oldBase.toNat + oldSize ≤ 2 ^ 64)
+    (hnew_pg : newBase.toNat % PAGE_SIZE = 0)
+    (hnew_sz_pg : newSize % PAGE_SIZE = 0)
     (hnew : newSize ≤ g.maxVmaBytes)
-    (hold64 : oldSize ≤ 2 ^ 64)
     (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
     (hbs_old : bs.length ≤ oldSize)
     (hbs_new : bs.length ≤ newSize)
@@ -476,31 +675,37 @@ theorem linuxMemRel_remapRw_at (g : VaGranularity) {oldBase newBase : BitVec 64}
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
         LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize) os
+    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize)
+      (os.remapStackRange oldBase oldSize newBase newSize false)
       (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange newBase newSize ⊙ frame) := by
-  have hsb_le := g.maxVmaBytes_le_2_36
+        LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙ frame) := by
   have hrel_core : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame) :=
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame) :=
     linuxMemRel_mono_right (by
       rwa [show LinuxMemFrag.fragVaSlotsAt g 2 ⊙
           (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-            LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame) =
+            LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+            LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame) =
         LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
           LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+          LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame by ac_rfl])
   have hva_in : VaSlotsRelCore cfg m ((LinuxMemFrag.fragVaSlotsAt g 2).os.vaSlots • frame.os.vaSlots) := by
     have h0 := linuxMemRel_vaSlots hrel
     have heq : (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
         LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame).os.vaSlots =
       (LinuxMemFrag.fragVaSlotsAt g 2).os.vaSlots • frame.os.vaSlots := by
-      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit •
-        ((LinuxMemFrag.fragVaSlotsAt g 2).os.vaSlots • frame.os.vaSlots)) = _
-      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
+      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • (Iris.UORA.unit •
+        ((LinuxMemFrag.fragVaSlotsAt g 2).os.vaSlots • frame.os.vaSlots))) = _
+      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
     rwa [heq] at h0
   let m' := m.remapRw oldBase oldSize newBase newSize
   have hvas_out : VaSlotsRelCore cfg m' (({} : LinuxMemFrag).os.vaSlots • frame.os.vaSlots) := by
@@ -526,8 +731,8 @@ theorem linuxMemRel_remapRw_at (g : VaGranularity) {oldBase newBase : BitVec 64}
         rw [hnf]; simp only [Bool.false_eq_true, ↓reduceIte, hnidx, hold_idx]
       simpa [Mem.perm, hm'_eq] using hp0
   simpa only [LinuxMemFrag.empty_op] using
-    linuxMemRel_remapRw_core (fVaOut := {}) (by omega) hold64 hbs_old hbs_new
-      hcells_bs hall_anon hcanMap_u ⟨rfl, rfl, rfl⟩ hrel_core hvas_out
+    linuxMemRel_remapRw_core (fVaOut := {}) hold_pg hold_sz_pg hold_nowrap hnew_pg hnew_sz_pg hnew_nowrap
+      hbs_old hbs_new hcells_bs hall_anon hcanMap_u ⟨rfl, rfl, rfl⟩ hrel_core hvas_out
 
 /-- `vmaToken`-accounting `Mem.remapRw` transition up to `g.maxLargeVmaBytes`: moves
     `fragVmaTokenAt g oldBase oldSize` onto `fragVmaTokenAt g newBase newSize` while updating
@@ -535,10 +740,14 @@ theorem linuxMemRel_remapRw_at (g : VaGranularity) {oldBase newBase : BitVec 64}
     `kOut + vmaTokenSlotCost g newSize ≤ kIn + vmaTokenSlotCost g oldSize`. -/
 theorem linuxMemRel_remapRw_vma_large_at (g : VaGranularity) {oldBase newBase : BitVec 64}
     {oldSize newSize kIn kOut : Nat} {bs : List (BitVec 8)} {frame : LinuxMemFrag}
+    (hold_pg : oldBase.toNat % PAGE_SIZE = 0)
+    (hold_sz_pg : oldSize % PAGE_SIZE = 0)
+    (hold_nowrap : oldBase.toNat + oldSize ≤ 2 ^ 64)
+    (hnew_pg : newBase.toNat % PAGE_SIZE = 0)
+    (hnew_sz_pg : newSize % PAGE_SIZE = 0)
     (hold_pos : 0 < oldSize)
     (hnew_pos : 0 < newSize)
     (hnew : newSize ≤ g.maxLargeVmaBytes)
-    (hold64 : oldSize ≤ 2 ^ 64)
     (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
     (hbs_old : bs.length ≤ oldSize)
     (hbs_new : bs.length ≤ newSize)
@@ -552,26 +761,32 @@ theorem linuxMemRel_remapRw_vma_large_at (g : VaGranularity) {oldBase newBase : 
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
         LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g oldBase oldSize ⊙
         LinuxMemFrag.fragVaSlotsAt g kIn ⊙ frame)) :
-    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize) os
+    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize)
+      (os.remapStackRange oldBase oldSize newBase newSize false)
       (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
         LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g newBase newSize ⊙
         LinuxMemFrag.fragVaSlotsAt g kOut ⊙ frame) := by
-  have hsb_le := g.maxLargeVmaBytes_le_2_36
+  have hold64 : oldSize ≤ 2 ^ 64 := by omega
   have hro : LinuxMemRel cfg m os (LinuxMemFrag.fragPtsToUninit oldBase oldSize) :=
     linuxMemRel_mono_left hrel
   have hrel_core : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame) :=
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame) :=
     linuxMemRel_mono_right (by
       rwa [show (LinuxMemFrag.fragVmaTokenAt g oldBase oldSize ⊙ LinuxMemFrag.fragVaSlotsAt g kIn) ⊙
           (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-            LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame) =
+            LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+            LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame) =
         LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
           LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+          LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g oldBase oldSize ⊙
           LinuxMemFrag.fragVaSlotsAt g kIn ⊙ frame by ac_rfl])
   have hva_in : VaSlotsRelCore cfg m
@@ -580,14 +795,15 @@ theorem linuxMemRel_remapRw_vma_large_at (g : VaGranularity) {oldBase newBase : 
     have h0 := linuxMemRel_vaSlots hrel
     have heq : (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
         LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g oldBase oldSize ⊙
         LinuxMemFrag.fragVaSlotsAt g kIn ⊙ frame).os.vaSlots =
       (LinuxMemFrag.fragVmaTokenAt g oldBase oldSize).os.vaSlots •
         ((LinuxMemFrag.fragVaSlotsAt g kIn).os.vaSlots • frame.os.vaSlots) := by
-      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit •
+      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • (Iris.UORA.unit •
         ((LinuxMemFrag.fragVmaTokenAt g oldBase oldSize).os.vaSlots •
-          ((LinuxMemFrag.fragVaSlotsAt g kIn).os.vaSlots • frame.os.vaSlots))) = _
-      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
+          ((LinuxMemFrag.fragVaSlotsAt g kIn).os.vaSlots • frame.os.vaSlots)))) = _
+      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
     rwa [heq] at h0
   let m' := m.remapRw oldBase oldSize newBase newSize
   let fVaOut := LinuxMemFrag.fragVmaTokenAt g newBase newSize ⊙ LinuxMemFrag.fragVaSlotsAt g kOut
@@ -624,25 +840,32 @@ theorem linuxMemRel_remapRw_vma_large_at (g : VaGranularity) {oldBase newBase : 
           ((LinuxMemFrag.fragVaSlotsAt g kOut).os.vaSlots • frame.os.vaSlots) :=
       Iris.ORA.assoc.symm
     rw [heq]; exact hvas_tok
-  have hm := linuxMemRel_remapRw_core (fVaOut := fVaOut) (by omega) hold64 hbs_old hbs_new
-    hcells_bs hall_anon hcanMap_u (vaOnly_op ⟨rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl⟩) hrel_core hvas_out
+  have hm := linuxMemRel_remapRw_core (fVaOut := fVaOut) hold_pg hold_sz_pg hold_nowrap hnew_pg hnew_sz_pg hnew_nowrap
+    hbs_old hbs_new hcells_bs hall_anon hcanMap_u (vaOnly_op ⟨rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl⟩) hrel_core hvas_out
   rwa [show LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
         LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g newBase newSize ⊙
         LinuxMemFrag.fragVaSlotsAt g kOut ⊙ frame =
       LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange newBase newSize ⊙ fVaOut ⊙ frame by dsimp only [fVaOut]; ac_rfl]
+        LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
+        fVaOut ⊙ frame by dsimp only [fVaOut]; ac_rfl]
 
 /-- Standard `vmaToken`-accounting `Mem.remapRw` transition (`newSize ≤ g.maxVmaBytes`, preserving
     `fragVaSlotsAt g 2` with `0` net slots consumed). -/
 theorem linuxMemRel_remapRw_vma_at (g : VaGranularity) {oldBase newBase : BitVec 64}
     {oldSize newSize : Nat} {bs : List (BitVec 8)} {frame : LinuxMemFrag}
+    (hold_pg : oldBase.toNat % PAGE_SIZE = 0)
+    (hold_sz_pg : oldSize % PAGE_SIZE = 0)
+    (hold_nowrap : oldBase.toNat + oldSize ≤ 2 ^ 64)
+    (hnew_pg : newBase.toNat % PAGE_SIZE = 0)
+    (hnew_sz_pg : newSize % PAGE_SIZE = 0)
     (hold_pos : 0 < oldSize)
     (hnew_pos : 0 < newSize)
     (hnew : newSize ≤ g.maxVmaBytes)
-    (hold64 : oldSize ≤ 2 ^ 64)
     (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
     (hbs_old : bs.length ≤ oldSize)
     (hbs_new : bs.length ≤ newSize)
@@ -655,28 +878,34 @@ theorem linuxMemRel_remapRw_vma_at (g : VaGranularity) {oldBase newBase : BitVec
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
         LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g oldBase oldSize ⊙
         LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize) os
+    LinuxMemRel cfg (m.remapRw oldBase oldSize newBase newSize)
+      (os.remapStackRange oldBase oldSize newBase newSize false)
       (LinuxMemFrag.fragPtsTo newBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
         LinuxMemFrag.fragAnonRange newBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙
         LinuxMemFrag.fragVmaTokenAt g newBase newSize ⊙
         LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame) := by
   have hnew_cost : vmaTokenSlotCost g newSize = 2 := by
     rw [← vaObsSlotCost_eq_vmaTokenSlotCost g (Nat.le_trans hnew g.maxVmaBytes_le_maxLargeVmaBytes)]
     exact vaObsSlotCost_eq_two_of_le g hnew
   have hold_ge2 := vmaTokenSlotCost_ge_two g oldSize
-  exact linuxMemRel_remapRw_vma_large_at g hold_pos hnew_pos
-    (Nat.le_trans hnew g.maxVmaBytes_le_maxLargeVmaBytes) hold64 hnew_nowrap hbs_old hbs_new
+  exact linuxMemRel_remapRw_vma_large_at g hold_pg hold_sz_pg hold_nowrap hnew_pg hnew_sz_pg
+    hold_pos hnew_pos (Nat.le_trans hnew g.maxVmaBytes_le_maxLargeVmaBytes) hnew_nowrap hbs_old hbs_new
     (by omega) hcells_bs hall_anon hcanMap_u hrel
 
 /-- Frame-preserving in-place `Mem.remapRw` shrink (`newSize ≤ oldSize`, `bs.length ≤ newSize`)
     at `oldBase`, requiring **zero** `fragVaSlotsAt` or `fragVmaTokenAt`. -/
 theorem linuxMemRel_remapRw_inplace_shrink {oldBase : BitVec 64} {oldSize newSize : Nat}
     {bs : List (BitVec 8)} {frame : LinuxMemFrag}
+    (hold_pg : oldBase.toNat % PAGE_SIZE = 0)
+    (hold_sz_pg : oldSize % PAGE_SIZE = 0)
+    (hnew_sz_pg : newSize % PAGE_SIZE = 0)
+    (hold_nowrap : oldBase.toNat + oldSize ≤ 2 ^ 64)
     (hshrink : newSize ≤ oldSize)
-    (hold64 : oldSize ≤ 2 ^ 64)
     (hbs_new : bs.length ≤ newSize)
     (hcells_bs : ∀ (k : Nat) (hk : k < bs.length),
       m.perm (oldBase + BitVec.ofNat 64 k) = some Perm.rw ∧
@@ -685,11 +914,15 @@ theorem linuxMemRel_remapRw_inplace_shrink {oldBase : BitVec 64} {oldSize newSiz
     (hall_anon : ∀ i, i < oldSize → m.isAnon (oldBase + BitVec.ofNat 64 i) = true)
     (hrel : LinuxMemRel cfg m os
       (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame)) :
-    LinuxMemRel cfg (m.remapRw oldBase oldSize oldBase newSize) os
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame)) :
+    LinuxMemRel cfg (m.remapRw oldBase oldSize oldBase newSize)
+      (os.clearStackRange (oldBase + BitVec.ofNat 64 newSize) (oldSize - newSize))
       (LinuxMemFrag.fragPtsTo oldBase (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (oldBase + BitVec.ofNat 64 bs.length) (newSize - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange oldBase newSize ⊙ frame) := by
+        LinuxMemFrag.fragAnonRange oldBase newSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (newSize / PAGE_SIZE) ⊙ frame) := by
+  have hold64 : oldSize ≤ 2 ^ 64 := by omega
   have hro := (linuxMemRel_ptsToUninit_canWrite (linuxMemRel_mono_left hrel)).1
   have hcanMap_u : (m.unmapNonFrozen oldBase oldSize).canMap oldBase newSize = true := by
     refine LinuxMem.allPerm_of_pointwise fun i hi => ?_
@@ -702,9 +935,11 @@ theorem linuxMemRel_remapRw_inplace_shrink {oldBase : BitVec 64} {oldSize newSiz
   have hvas_in : VaSlotsRelCore cfg m frame.os.vaSlots := by
     have h0 := linuxMemRel_vaSlots hrel
     have heq : (LinuxMemFrag.fragPtsToUninit oldBase oldSize ⊙
-        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙ frame).os.vaSlots = frame.os.vaSlots := by
-      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • frame.os.vaSlots) = _
-      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
+        LinuxMemFrag.fragAnonRange oldBase oldSize ⊙
+        LinuxMemFrag.fragMappedPageRange (oldBase.toNat / PAGE_SIZE) (oldSize / PAGE_SIZE) ⊙ frame).os.vaSlots =
+        frame.os.vaSlots := by
+      change (Iris.UORA.unit : VaAccount) • (Iris.UORA.unit • (Iris.UORA.unit • frame.os.vaSlots)) = _
+      rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
     rwa [heq] at h0
   let m' := m.remapRw oldBase oldSize oldBase newSize
   have hvas_out : VaSlotsRelCore cfg m' (({} : LinuxMemFrag).os.vaSlots • frame.os.vaSlots) := by
@@ -722,9 +957,50 @@ theorem linuxMemRel_remapRw_inplace_shrink {oldBase : BitVec 64} {oldSize newSiz
         else m.cells a) = m.cells a
       rw [hnf]; simp only [Bool.false_eq_true, ↓reduceIte, hn_new, hn_old]
     simpa [Mem.perm, hm'_eq] using hp0
-  simpa only [LinuxMemFrag.empty_op] using
-    linuxMemRel_remapRw_core (fVaOut := {}) (by omega) hold64 (by omega) hbs_new
-      hcells_bs hall_anon hcanMap_u ⟨rfl, rfl, rfl⟩ hrel hvas_out
+  have hcore := linuxMemRel_remapRw_core (fVaOut := {}) hold_pg hold_sz_pg hold_nowrap hold_pg hnew_sz_pg (by omega)
+      (by omega) hbs_new hcells_bs hall_anon hcanMap_u ⟨rfl, rfl, rfl⟩ hrel hvas_out
+  simp only [LinuxMemFrag.empty_op] at hcore
+  refine linuxMemRel_of_os_same (os := os.remapStackRange oldBase oldSize oldBase newSize false)
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hcore ?_
+  funext a
+  unfold LinuxOsState.clearStackRange LinuxOsState.remapStackRange
+  dsimp only
+  by_cases hlt : newSize < oldSize
+  · have hadd_nat : (oldBase + BitVec.ofNat 64 newSize).toNat = oldBase.toNat + newSize := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [hadd_nat]
+    by_cases h1 : oldBase.toNat ≤ a.toNat ∧ a.toNat < oldBase.toNat + newSize
+    · have h2 : ¬ (oldBase.toNat + newSize ≤ a.toNat ∧ a.toNat < oldBase.toNat + newSize + (oldSize - newSize)) := by omega
+      have hoff : a.toNat - oldBase.toNat < oldSize := by omega
+      have haddr : oldBase + BitVec.ofNat 64 (a.toNat - oldBase.toNat) = a := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      rw [decide_eq_false h2, decide_eq_true h1]
+      simp [hoff, haddr]
+    · by_cases h2 : oldBase.toNat + newSize ≤ a.toNat ∧ a.toNat < oldBase.toNat + newSize + (oldSize - newSize)
+      · have h3 : oldBase.toNat ≤ a.toNat ∧ a.toNat < oldBase.toNat + oldSize := by omega
+        rw [decide_eq_true h2, decide_eq_false h1, decide_eq_true h3]
+        simp
+      · have h3 : ¬ (oldBase.toNat ≤ a.toNat ∧ a.toNat < oldBase.toNat + oldSize) := by omega
+        rw [decide_eq_false h2, decide_eq_false h1, decide_eq_false h3]
+        simp
+  · have heq_sz : oldSize = newSize := by omega
+    subst heq_sz
+    have hzero : oldSize - oldSize = 0 := Nat.sub_self _
+    have hnone : ¬ ((oldBase + BitVec.ofNat 64 oldSize).toNat ≤ a.toNat ∧
+        a.toNat < (oldBase + BitVec.ofNat 64 oldSize).toNat + 0) := by omega
+    rw [hzero, decide_eq_false hnone]
+    by_cases h1 : oldBase.toNat ≤ a.toNat ∧ a.toNat < oldBase.toNat + oldSize
+    · have hoff : a.toNat - oldBase.toNat < oldSize := by omega
+      have haddr : oldBase + BitVec.ofNat 64 (a.toNat - oldBase.toNat) = a := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      rw [decide_eq_true h1]
+      simp [hoff, haddr]
+    · rw [decide_eq_false h1]
+      simp
 
 end LinuxMemRelRemap
 
@@ -796,7 +1072,7 @@ private theorem mremap_extract_old {cfg : VaSlotConfig} {m : Memory} {os : Linux
     have han : (LinuxMemFrag.fragAnonRange oldAddr oldSize).os.anonMem
         (oldAddr + BitVec.ofNat 64 i) = some (Iris.toAgree (DiscreteVal.mk true)) := by
       simp only [LinuxMemFrag.fragAnonRange, hold64, hlt, ↓reduceIte]
-    exact (hran.2.2.1 _ _ han).2 (by rw [hpoint_rw i hi]; rfl)
+    exact (hran.2.2.1 _ _ han).2.1 (by rw [hpoint_rw i hi]; rfl)
   exact ⟨hcells_bs, hall_nf, hcanMap_f, hall_rw, hall_anon_pt, LinuxMem.allAnon_of_pointwise hall_anon_pt⟩
 
 private theorem mremap_combine_uninit {cfg : VaSlotConfig} {m : Memory} {os : LinuxOsState}
@@ -960,6 +1236,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g kIn ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -970,6 +1247,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -980,6 +1258,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
   have hold_al_pos : 0 < oldAligned := pageAlignUp_pos hold_pos
   have hnew_al_pos : 0 < newAligned := pageAlignUp_pos hnew_pos
   have hold64 : oldAligned ≤ 2 ^ 64 := by omega
+  have hold_nowrap : args.a0.toNat + oldAligned ≤ 2 ^ 64 := by omega
   have hnew_lim : args.a2.toNat ≤ env.cfg.vaLimit := by
     have := le_pageAlignUp args.a2.toNat; omega
   obtain ⟨hcells_bs, hall_nf, hcanMap_f, hall_rw, hall_anon_pt, hall_anon⟩ :=
@@ -990,6 +1269,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
           (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
             LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
             LinuxMemFrag.fragVaSlotsAt g kIn) = fPre by dsimp only [fPre]; ac_rfl]))
   have hphys_ok : newAligned ≤ os.physMemAvail + oldAligned := by
@@ -1002,6 +1282,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
             (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
               LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
               LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
               (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
               LinuxMemFrag.fragPhysMem physNeed) = fPre by dsimp only [fPre]; ac_rfl])
     exact vaSlotsRelCore_mono_mem (linuxMemRel_vaSlots hr_va)
@@ -1050,6 +1331,7 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
       let fPost := LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned) ⊙
         LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
         LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+        LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
         (if withVma then LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
         LinuxMemFrag.fragPhysMem physRefund
       refine ⟨SyscallResult.retVal m'
@@ -1063,73 +1345,102 @@ private theorem linuxStep_mremap_maymove_master (env : LinuxSyscallEnv) (g : VaG
         rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
             (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
               (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
               LinuxMemFrag.fragVaSlotsAt g kIn ⊙
               (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) = fPre ⊙ frame by
           dsimp only [fPre]; ac_rfl])
-      have hmem' : LinuxMemRel env.cfg m' os
+      have hnot_stk0 : os.isStackByte args.a0 = false := by
+        simpa using linuxMemRel_isStackByte_false_of_fragAnonRange hold64 (by
+          rwa [show LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+              (LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
+                LinuxMemFrag.fragVaSlotsAt g kIn ⊙ (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) =
+            LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+              (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
+                LinuxMemFrag.fragVaSlotsAt g kIn ⊙ (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) by ac_rfl])
+          hold_al_pos
+      have hmem' : LinuxMemRel env.cfg m'
+          (os.remapStackRange args.a0 oldAligned newBase newAligned false)
           (LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
             LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
             LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
             (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) := by
         cases withVma with
         | false =>
           obtain ⟨hnew_std, rfl, rfl⟩ := hno_vma_std rfl
           simp only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op] at hrel_u ⊢
-          exact linuxMemRel_remapRw_at g hnew_std hold64 hnew_nowrap hbs'_old hbs'_new
+          exact linuxMemRel_remapRw_at g hpg (pageAlignUp_mod args.a1.toNat) hold_nowrap
+            hpg_new (pageAlignUp_mod args.a2.toNat) hnew_std hnew_nowrap hbs'_old hbs'_new
             hcells_bs' hall_anon_pt hcanMap_u (by
               rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
                   LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
                   LinuxMemFrag.fragVaSlotsAt g 2 ⊙ (LinuxMemFrag.fragPhysMem physNeed ⊙ frame) =
                 LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
                   (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
                     LinuxMemFrag.fragVaSlotsAt g 2 ⊙
                     (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) by ac_rfl])
         | true =>
           have hbal := hvma_bal rfl
           simp only [↓reduceIte] at hrel_u ⊢
-          have hm := linuxMemRel_remapRw_vma_large_at g hold_al_pos hnew_al_pos hnew hold64
+          have hm := linuxMemRel_remapRw_vma_large_at g hpg (pageAlignUp_mod args.a1.toNat) hold_nowrap
+            hpg_new (pageAlignUp_mod args.a2.toNat) hold_al_pos hnew_al_pos hnew
             hnew_nowrap hbs'_old hbs'_new hbal hcells_bs' hall_anon_pt hcanMap_u (by
               rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
                   LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
                   LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
                   LinuxMemFrag.fragVaSlotsAt g kIn ⊙ (LinuxMemFrag.fragPhysMem physNeed ⊙ frame) =
                 LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
                   (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
                     LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
                     LinuxMemFrag.fragVaSlotsAt g kIn ⊙
                     (LinuxMemFrag.fragPhysMem physNeed ⊙ frame)) by ac_rfl])
           rwa [show LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
               LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
               LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
               (LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut) ⊙
               (LinuxMemFrag.fragPhysMem physNeed ⊙ frame) =
             LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
               LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
               LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
               LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙
               LinuxMemFrag.fragVaSlotsAt g kOut ⊙
               (LinuxMemFrag.fragPhysMem physNeed ⊙ frame) by ac_rfl]
-      have hphys_upd := linuxMemRel_upd_physBudget (cfg := env.cfg) (m := m') (os := os)
+      have hphys_upd := linuxMemRel_upd_physBudget (cfg := env.cfg) (m := m')
+        (os := os.remapStackRange args.a0 oldAligned newBase newAligned false)
         (n := physNeed) (n' := physRefund)
         (newAvail := os.physMemAvail + oldAligned - newAligned)
-        (by dsimp only [physNeed, physRefund]; omega) (by
+        (by dsimp only [LinuxOsState.remapStackRange, physNeed, physRefund]; omega) (by
           rwa [show LinuxMemFrag.fragPhysMem physNeed ⊙
               (LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                 LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
                 LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
                 (if withVma then LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
                 frame) =
             LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
               LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
               LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
               (if withVma then LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
               (LinuxMemFrag.fragPhysMem physNeed ⊙ frame) by ac_rfl])
+      rw [hnot_stk0]
       rwa [show fPost ⊙ frame = LinuxMemFrag.fragPhysMem physRefund ⊙
           (LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
             LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
             LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
             frame) by dsimp only [fPost, bs']; rw [hbs'_len]; ac_rfl]
     · exact absurd hex_u hno
@@ -1156,6 +1467,7 @@ theorem linuxStep_mremap_maymove_gen (env : LinuxSyscallEnv) (g : VaGranularity)
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -1166,6 +1478,7 @@ theorem linuxStep_mremap_maymove_gen (env : LinuxSyscallEnv) (g : VaGranularity)
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g 2 else {}) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -1203,6 +1516,7 @@ theorem linuxStep_mremap_maymove_at (env : LinuxSyscallEnv) (g : VaGranularity)
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
     LinuxSyscallStep env AsmCore.execMremapRel args fPre onExit onOom
@@ -1212,6 +1526,7 @@ theorem linuxStep_mremap_maymove_at (env : LinuxSyscallEnv) (g : VaGranularity)
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op] using
@@ -1239,6 +1554,7 @@ theorem linuxStep_mremap_maymove_vma_at (env : LinuxSyscallEnv) (g : VaGranulari
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -1249,6 +1565,7 @@ theorem linuxStep_mremap_maymove_vma_at (env : LinuxSyscallEnv) (g : VaGranulari
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragVaSlotsAt g 2 ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
@@ -1289,6 +1606,7 @@ theorem linuxStep_mremap_maymove_vma_large_at (env : LinuxSyscallEnv) (g : VaGra
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) ⊙
       LinuxMemFrag.fragVaSlotsAt g (k + delta)
@@ -1299,6 +1617,7 @@ theorem linuxStep_mremap_maymove_vma_large_at (env : LinuxSyscallEnv) (g : VaGra
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragVaSlotsAt g k) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -1315,6 +1634,7 @@ theorem linuxStep_mremap_maymove_vma_large_at (env : LinuxSyscallEnv) (g : VaGra
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if true then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g (k + delta) ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) = fPre := by
@@ -1354,6 +1674,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at (env : LinuxSyscallEnv) (g : VaGr
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2
     LinuxSyscallStep env AsmCore.execMremapRel args fPre onExit onOom
@@ -1364,6 +1685,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at (env : LinuxSyscallEnv) (g : VaGr
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 (bs.take newAligned).length)
               (newAligned - (bs.take newAligned).length) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragPhysMem (oldAligned - newAligned) ⊙
             LinuxMemFrag.fragVaSlotsAt g 2) ∨
@@ -1376,6 +1698,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at (env : LinuxSyscallEnv) (g : VaGr
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) = fPre := by
@@ -1410,7 +1733,8 @@ theorem linuxStep_mremap_shrink_zero (env : LinuxSyscallEnv)
     let fPre :=
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-      LinuxMemFrag.fragAnonRange args.a0 oldAligned
+      LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)
     LinuxSyscallStep env AsmCore.execMremapRel args fPre onExit onOom
       (fun ret fPost =>
         (ret = args.a0 ∧
@@ -1418,18 +1742,16 @@ theorem linuxStep_mremap_shrink_zero (env : LinuxSyscallEnv)
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 (bs.take newAligned).length)
               (newAligned - (bs.take newAligned).length) ⊙
             LinuxMemFrag.fragAnonRange args.a0 newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragPhysMem (oldAligned - newAligned)) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
   intro oldAligned newAligned fPre m os hva hsig hrel
   have hlim48 := env.cfg.vaLimit_le
   have hold_al_pos : 0 < oldAligned := pageAlignUp_pos hold_pos
   have hold64 : oldAligned ≤ 2 ^ 64 := by omega
+  have hold_nowrap : args.a0.toNat + oldAligned ≤ 2 ^ 64 := by omega
   obtain ⟨hcells_bs, hall_nf, hcanMap_f, hall_rw, hall_anon_pt, hall_anon⟩ :=
-    mremap_extract_old hold_al_pos hold64 hbs_le (by
-      rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
-          LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-          LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ {} = fPre by
-        dsimp only [fPre]; rw [LinuxMemFrag.op_empty]])
+    mremap_extract_old hold_al_pos hold64 hbs_le hrel
   have hiff := fun P => execMremapRel_shrink_zero_iff env (m := m) (os := os) (P := P)
     hflags hpg hold_pos hnew_pos hshrink hold_lim hall_nf hcanMap_f hall_rw hall_anon
   constructor
@@ -1456,6 +1778,7 @@ theorem linuxStep_mremap_shrink_zero (env : LinuxSyscallEnv)
       let fPost := LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs' ⊙
         LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
         LinuxMemFrag.fragAnonRange args.a0 newAligned ⊙
+        LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
         LinuxMemFrag.fragPhysMem (oldAligned - newAligned)
       refine ⟨SyscallResult.retVal m'
           (((os.setPhysMemAvail (os.physMemAvail + oldAligned - newAligned)).setVmAccounting
@@ -1469,13 +1792,17 @@ theorem linuxStep_mremap_shrink_zero (env : LinuxSyscallEnv)
       have hrel_u := mremap_combine_uninit hold64 hbs_le (by
         rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-            (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame) = fPre ⊙ frame by
+            (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame) = fPre ⊙ frame by
           dsimp only [fPre]; ac_rfl])
-      have hr1 := linuxMemRel_remapRw_inplace_shrink hshrink hold64 hbs'_new hcells_bs' hall_anon_pt (by
+      have hr1 := linuxMemRel_remapRw_inplace_shrink hpg (pageAlignUp_mod args.a1.toNat)
+        (pageAlignUp_mod args.a2.toNat) hold_nowrap hshrink hbs'_new hcells_bs' hall_anon_pt (by
         rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-            LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame =
+            LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame =
           LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-            (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame) by ac_rfl])
+            (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame) by ac_rfl])
       have hr2 := linuxMemRel_add_physBudget (n := oldAligned - newAligned) hr1
       have hphys_eq : os.physMemAvail + oldAligned - newAligned =
           os.physMemAvail + (oldAligned - newAligned) := by omega
@@ -1483,7 +1810,8 @@ theorem linuxStep_mremap_shrink_zero (env : LinuxSyscallEnv)
       rwa [show fPost ⊙ frame = LinuxMemFrag.fragPhysMem (oldAligned - newAligned) ⊙
           (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs' ⊙
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-            LinuxMemFrag.fragAnonRange args.a0 newAligned ⊙ frame) by dsimp only [fPost]; ac_rfl]
+            LinuxMemFrag.fragAnonRange args.a0 newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙ frame) by dsimp only [fPost]; ac_rfl]
 
 /-! ## 5. OOM-Mode-Parameterized `LinuxSyscallStepOom` Rules (`mremap`) -/
 
@@ -1638,6 +1966,7 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g kIn ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -1648,6 +1977,7 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g kOut else {}) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -1665,15 +1995,17 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
       have hsb_le := VaGranularity.gib64.maxLargeVmaBytes_le_2_36
       have hold_al_pos : 0 < oldAligned := pageAlignUp_pos hold_pos
       have hold64 : oldAligned ≤ 2 ^ 64 := by omega
+      have hold_nowrap : args.a0.toNat + oldAligned ≤ 2 ^ 64 := by omega
       have hnew_lim : args.a2.toNat ≤ env.cfg.vaLimit := by
         have := le_pageAlignUp args.a2.toNat; omega
       have hpre_strip : fPre.stripOom =
           LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
           LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-          LinuxMemFrag.fragAnonRange args.a0 oldAligned := by
+          LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+          LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) := by
         dsimp only [fPre]
         rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-          LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
+          LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
         have h1 : (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs).stripOom =
             LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs := rfl
         have h2 : (LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length)
@@ -1681,18 +2013,20 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) := rfl
         have h3 : (LinuxMemFrag.fragAnonRange args.a0 oldAligned).stripOom =
             LinuxMemFrag.fragAnonRange args.a0 oldAligned := rfl
+        have h3m : (LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)).stripOom =
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) := rfl
         have h4 : (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {}).stripOom = {} := by
           cases withVma <;> rfl
         have h5 : (LinuxMemFrag.fragVaSlotsAt .gib64 kIn).stripOom = {} := rfl
         have h6 : (LinuxMemFrag.fragPhysMem physNeed).stripOom = {} := rfl
-        rw [h1, h2, h3, h4, h5, h6, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
+        rw [h1, h2, h3, h3m, h4, h5, h6, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
       have hrel_strip : LinuxMemRel env.cfg m os
           (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-            LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ {}) := by
+            LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) := by
         have h := linuxMemRelOom_stripOom hrel
-        rw [hpre_strip] at h
-        rwa [LinuxMemFrag.op_empty]
+        rwa [hpre_strip] at h
       obtain ⟨hcells_bs, hall_nf, hcanMap_f, hall_rw, hall_anon_pt, hall_anon⟩ :=
         mremap_extract_old hold_al_pos hold64 hbs_le hrel_strip
       have hiff := fun P => execMremapRel_maymove_iff env (m := m) (os := os) (P := P)
@@ -1739,6 +2073,7 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
             let fPost := LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned) ⊙
               LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
               LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
               (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 kOut else {}) ⊙
               LinuxMemFrag.fragPhysMem physRefund
             refine ⟨SyscallResult.retVal m'
@@ -1755,11 +2090,11 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
             have hp1_ne : ¬ VaPool.Empty p1 := fun he => vaPool_not_empty_remap hkIn (VaPool.empty_of_add he).2
             have hpre_va : fPre.os.vaSlots = VaAccount.ofPool .gib64 p1 := by
               dsimp only [fPre, p1, pTokIn]
-              change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
+              change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
                 ((if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {}).os.vaSlots ⊙
-                  (VaAccount.ofPool .gib64 { val := kIn } ⊙ ({} : VaAccount))))) = _
+                  (VaAccount.ofPool .gib64 { val := kIn } ⊙ ({} : VaAccount)))))) = _
               rw [vaAccount_empty_op_remap, vaAccount_empty_op_remap, vaAccount_empty_op_remap,
-                vaAccount_op_empty_remap]
+                vaAccount_empty_op_remap, vaAccount_op_empty_remap]
               cases withVma <;> simp [LinuxMemFrag.fragVmaTokenAt] <;> rfl
             let p2 : VaPool := if withVma then
               VaPool.add
@@ -1768,11 +2103,11 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
             else {}
             have hpost_va : fPost.os.vaSlots = VaAccount.ofPool .gib64 p2 := by
               dsimp only [fPost, p2]
-              change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
+              change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
                 ((if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned ⊙
-                  LinuxMemFrag.fragVaSlotsAt .gib64 kOut else {}).os.vaSlots ⊙ ({} : VaAccount)))) = _
+                  LinuxMemFrag.fragVaSlotsAt .gib64 kOut else {}).os.vaSlots ⊙ ({} : VaAccount))))) = _
               rw [vaAccount_empty_op_remap, vaAccount_empty_op_remap, vaAccount_empty_op_remap,
-                vaAccount_op_empty_remap]
+                vaAccount_empty_op_remap, vaAccount_op_empty_remap]
               cases withVma <;> simp [LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt] <;> rfl
             have hpost_oom : fPost.os.oomMode = none := by
               dsimp only [fPost]; cases withVma <;> rfl
@@ -1782,26 +2117,42 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
             have hrel_u := mremap_combine_uninit hold64 hbs_le (by
               rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
                   LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-                  (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom) =
+                  (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
+                    frame.stripOom) =
                 (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
                   LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-                  LinuxMemFrag.fragAnonRange args.a0 oldAligned) ⊙ frame.stripOom by ac_rfl])
-            have hmem' := linuxMemRel_remapRw_core (cfg := env.cfg) (fVaOut := {})
-              hnew64 hold64 hbs'_old hbs'_new hcells_bs' hall_anon_pt hcanMap_u ⟨rfl, rfl, rfl⟩
-              (by rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-                    LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom =
+                  LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ⊙ frame.stripOom by ac_rfl])
+            have hnot_stk0 : os.isStackByte args.a0 = false := by
+              simpa using linuxMemRel_isStackByte_false_of_fragAnonRange hold64 (by
+                rwa [show LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    (LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) =
                   LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-                    (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom) by ac_rfl])
+                    (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) by ac_rfl])
+                hold_al_pos
+            have hmem' := linuxMemRel_remapRw_core (cfg := env.cfg) (fVaOut := {})
+              hpg (pageAlignUp_mod args.a1.toNat) hold_nowrap hpg_new (pageAlignUp_mod args.a2.toNat)
+              (by omega) hbs'_old hbs'_new hcells_bs' hall_anon_pt hcanMap_u ⟨rfl, rfl, rfl⟩
+              (by rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom =
+                  LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                    (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) by ac_rfl])
               (by change VaSlotsRelCore env.cfg m' (({} : VaAccount) ⊙ ({} : VaAccount))
                   rw [vaAccount_empty_op_remap]; exact vaSlotsRelCore_unit env.cfg m')
             have hpost_strip : fPost.stripOom =
                 LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                 LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                LinuxMemFrag.fragAnonRange newBase newAligned := by
+                LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) := by
               dsimp only [fPost, bs']
               rw [hbs'_len]
               rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-                LinuxMemFrag.stripOom_op]
+                LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
               have h1 : (LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned)).stripOom =
                   LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned) := rfl
               have h2 : (LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen)
@@ -1809,6 +2160,8 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
                   LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) := rfl
               have h3 : (LinuxMemFrag.fragAnonRange newBase newAligned).stripOom =
                   LinuxMemFrag.fragAnonRange newBase newAligned := rfl
+              have h3m : (LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)).stripOom =
+                  LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) := rfl
               have h4 : (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned ⊙
                   LinuxMemFrag.fragVaSlotsAt .gib64 kOut else {}).stripOom = {} := by
                 cases withVma with
@@ -1817,23 +2170,28 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
                   simp only [↓reduceIte]
                   rw [LinuxMemFrag.stripOom_op]; exact LinuxMemFrag.empty_op {}
               have h5 : (LinuxMemFrag.fragPhysMem physRefund).stripOom = {} := rfl
-              rw [h1, h2, h3, h4, h5, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
+              rw [h1, h2, h3, h3m, h4, h5, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
             rw [hpost_strip]
-            have hmem'' : LinuxMemRel env.cfg m' os
+            have hmem'' : LinuxMemRel env.cfg m'
+                (os.remapStackRange args.a0 oldAligned newBase newAligned false)
                 ((LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                   LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                  LinuxMemFrag.fragAnonRange newBase newAligned) ⊙ frame.stripOom) := by
+                  LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ⊙ frame.stripOom) := by
               rwa [show (LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                     LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                    LinuxMemFrag.fragAnonRange newBase newAligned) ⊙ frame.stripOom =
+                    LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ⊙ frame.stripOom =
                   LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                     LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                    LinuxMemFrag.fragAnonRange newBase newAligned ⊙ {} ⊙ frame.stripOom by
+                    LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙ {} ⊙ frame.stripOom by
                       rw [LinuxMemFrag.empty_op]; ac_rfl]
+            rw [hnot_stk0]
             rcases hmem'' with ⟨hd, hc, ha, hbrk', _, hfds, hfdc, hsi, hso, hse, hfs', hva',
-              hsa, hsas, hsm, hsp, hoom'⟩
+              hsa, hsas, hsm, hsp, hoom', hmp'⟩
             exact ⟨hd, hc, ha, hbrk', Nat.zero_le _, hfds, hfdc, hsi, hso, hse, hfs', hva',
-              hsa, hsas, hsm, hsp, hoom'⟩
+              hsa, hsas, hsm, hsp, hoom', hmp'⟩
           · simp only [decide_eq_false hphys_ok, Bool.not_false, ↓reduceIte] at hPb
             exact ⟨SyscallResult.oom m os, hPb, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
         · exact ⟨SyscallResult.retVal m os (-ENOMEM), hEnomem2,
@@ -1848,11 +2206,11 @@ private theorem linuxStep_mremap_maymove_master_oom (env : LinuxSyscallEnv) {all
           · rw [hf]; cases withVma <;> rfl)
       refine Or.inr ⟨g, hg, ?_⟩
       intro hemp
-      change VaPool.Empty (((({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
+      change VaPool.Empty (((({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
         ((if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}).os.vaSlots ⊙
-          (VaAccount.ofPool g { val := kIn } ⊙ ({} : VaAccount)))))).pool g)) at hemp
+          (VaAccount.ofPool g { val := kIn } ⊙ ({} : VaAccount))))))).pool g)) at hemp
       rw [vaAccount_empty_op_remap, vaAccount_empty_op_remap, vaAccount_empty_op_remap,
-        vaAccount_op_empty_remap, VaAccount.pool_op, VaAccount.pool_ofPool_self] at hemp
+        vaAccount_empty_op_remap, vaAccount_op_empty_remap, VaAccount.pool_op, VaAccount.pool_ofPool_self] at hemp
       exact vaPool_not_empty_remap hkIn (VaPool.empty_of_add hemp).2
 
 /-- OOM-mode unified `MREMAP_MAYMOVE` step parameterized by `withVma : Bool`. -/
@@ -1875,6 +2233,7 @@ theorem linuxStep_mremap_maymove_gen_oom (env : LinuxSyscallEnv) {allowOom : Boo
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -1885,6 +2244,7 @@ theorem linuxStep_mremap_maymove_gen_oom (env : LinuxSyscallEnv) {allowOom : Boo
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙ LinuxMemFrag.fragVaSlotsAt g 2 else {}) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -1921,6 +2281,7 @@ theorem linuxStep_mremap_maymove_at_oom (env : LinuxSyscallEnv) {allowOom : Bool
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
@@ -1930,6 +2291,7 @@ theorem linuxStep_mremap_maymove_at_oom (env : LinuxSyscallEnv) {allowOom : Bool
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op] using
@@ -1955,6 +2317,7 @@ theorem linuxStep_mremap_maymove_vma_at_oom (env : LinuxSyscallEnv) {allowOom : 
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem physNeed
@@ -1965,6 +2328,7 @@ theorem linuxStep_mremap_maymove_vma_at_oom (env : LinuxSyscallEnv) {allowOom : 
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragVaSlotsAt g 2 ⊙
             LinuxMemFrag.fragPhysMem physRefund) ∨
@@ -2001,6 +2365,7 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {})
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
       (fun ret fPost =>
@@ -2011,6 +2376,7 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
             LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 ret newAligned else {})) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET ∨ ret = -EINVAL) ∧ fPost = fPre)) := by
   intro oldAligned newAligned keepLen fPre m os hva hsig hrel
@@ -2020,14 +2386,16 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
   have hlim_ge := env.cfg.vaLimit_ge_base
   have hold_al_pos : 0 < oldAligned := pageAlignUp_pos hold_pos
   have hold64 : oldAligned ≤ 2 ^ 64 := by omega
+  have hold_nowrap : args.a0.toNat + oldAligned ≤ 2 ^ 64 := by omega
   by_cases hnew_lim : args.a2.toNat ≤ env.cfg.vaLimit
   · have hpre_strip : fPre.stripOom =
         LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
         LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-        LinuxMemFrag.fragAnonRange args.a0 oldAligned := by
+        LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+        LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) := by
       dsimp only [fPre]
       rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-        LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
+        LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
       have h1 : LinuxMemFrag.fragOomAllowed.stripOom = {} := rfl
       have h2 : (LinuxMemFrag.fragVaSlotsAt .gib64 1).stripOom = {} := rfl
       have h3 : (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs).stripOom =
@@ -2037,16 +2405,18 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
           LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) := rfl
       have h5 : (LinuxMemFrag.fragAnonRange args.a0 oldAligned).stripOom =
           LinuxMemFrag.fragAnonRange args.a0 oldAligned := rfl
+      have h5m : (LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)).stripOom =
+          LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) := rfl
       have h6 : (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {}).stripOom = {} := by
         cases withVma <;> rfl
-      rw [h1, h2, h3, h4, h5, h6, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op, LinuxMemFrag.op_empty]
+      rw [h1, h2, h3, h4, h5, h5m, h6, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op, LinuxMemFrag.op_empty]
     have hrel_strip : LinuxMemRel env.cfg m os
         (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
           LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-          LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ {}) := by
+          LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+          LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) := by
       have h := linuxMemRelOom_stripOom hrel
-      rw [hpre_strip] at h
-      rwa [LinuxMemFrag.op_empty]
+      rwa [hpre_strip] at h
     obtain ⟨hcells_bs, hall_nf, hcanMap_f, hall_rw, hall_anon_pt, hall_anon⟩ :=
       mremap_extract_old hold_al_pos hold64 hbs_le hrel_strip
     have hiff := fun P => execMremapRel_maymove_iff env (m := m) (os := os) (P := P)
@@ -2096,6 +2466,7 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
             LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned else {})
           refine ⟨SyscallResult.retVal m'
               (((os.setPhysMemAvail (os.physMemAvail + oldAligned - newAligned)).setVmAccounting
@@ -2112,10 +2483,10 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
           have hpre_va : fPre.os.vaSlots = VaAccount.ofPool .gib64 p1 := by
             dsimp only [fPre, p1, pTokIn]
             change ({} : VaAccount) ⊙ (VaAccount.ofPool .gib64 { val := 1 } ⊙
-              (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
-                (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {}).os.vaSlots)))) = _
+              (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned else {}).os.vaSlots))))) = _
             rw [vaAccount_empty_op_remap, vaAccount_empty_op_remap, vaAccount_empty_op_remap,
-              vaAccount_empty_op_remap]
+              vaAccount_empty_op_remap, vaAccount_empty_op_remap]
             cases withVma <;> simp [LinuxMemFrag.fragVmaTokenAt] <;> rfl
           let pTokOut : VaPool := if withVma then
             { tokens := fun a sz => if (newAligned != 0) && (a == newBase && sz == newAligned) then 1 else 0 }
@@ -2124,19 +2495,19 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
           have hpost_va : fPost.os.vaSlots = VaAccount.ofPool .gib64 p2 := by
             dsimp only [fPost, p2, pTokOut]
             change ({} : VaAccount) ⊙ (VaAccount.ofPool .gib64 { val := 1 } ⊙
-              (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
-                (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned else {}).os.vaSlots)))) = _
+              (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned else {}).os.vaSlots))))) = _
             rw [vaAccount_empty_op_remap, vaAccount_empty_op_remap, vaAccount_empty_op_remap,
-              vaAccount_empty_op_remap]
+              vaAccount_empty_op_remap, vaAccount_empty_op_remap]
             cases withVma <;> simp [LinuxMemFrag.fragVmaTokenAt] <;> rfl
           have hoom_eq : fPost.os.oomMode = fPre.os.oomMode := by
             dsimp only [fPost, fPre]
             cases withVma <;>
               (simp only [Bool.false_eq_true, ↓reduceIte]
                change LinuxMemFrag.fragOomAllowed.os.oomMode ⊙
-                 (none ⊙ (none ⊙ (none ⊙ (none ⊙ none)))) =
+                 (none ⊙ (none ⊙ (none ⊙ (none ⊙ (none ⊙ none))))) =
                  LinuxMemFrag.fragOomAllowed.os.oomMode ⊙
-                 (none ⊙ (none ⊙ (none ⊙ (none ⊙ none))))
+                 (none ⊙ (none ⊙ (none ⊙ (none ⊙ (none ⊙ none)))))
                rfl)
           refine linuxMemRelOom_true_of_gib64_strip_upd (p1 := p1) (p2 := p2)
             hpre_va hp1_ne hpost_va (Or.inr hoom_eq) (fun hin => ?_) hfr
@@ -2144,26 +2515,42 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
           have hrel_u := mremap_combine_uninit hold64 hbs_le (by
             rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
                 LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-                (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom) =
+                (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
+                  frame.stripOom) =
               (LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
                 LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-                LinuxMemFrag.fragAnonRange args.a0 oldAligned) ⊙ frame.stripOom by ac_rfl])
-          have hmem' := linuxMemRel_remapRw_core (cfg := env.cfg) (fVaOut := {})
-            hnew64 hold64 hbs'_old hbs'_new hcells_bs' hall_anon_pt hcanMap_u ⟨rfl, rfl, rfl⟩
-            (by rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-                  LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom =
+                LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ⊙ frame.stripOom by ac_rfl])
+          have hnot_stk0 : os.isStackByte args.a0 = false := by
+            simpa using linuxMemRel_isStackByte_false_of_fragAnonRange hold64 (by
+              rwa [show LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  (LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) =
                 LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
-                  (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ frame.stripOom) by ac_rfl])
+                  (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) by ac_rfl])
+              hold_al_pos
+          have hmem' := linuxMemRel_remapRw_core (cfg := env.cfg) (fVaOut := {})
+            hpg (pageAlignUp_mod args.a1.toNat) hold_nowrap hpg_new (pageAlignUp_mod args.a2.toNat)
+            (by omega) hbs'_old hbs'_new hcells_bs' hall_anon_pt hcanMap_u ⟨rfl, rfl, rfl⟩
+            (by rwa [show LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom =
+                LinuxMemFrag.fragPtsToUninit args.a0 oldAligned ⊙
+                  (LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+                    LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙ frame.stripOom) by ac_rfl])
             (by change VaSlotsRelCore env.cfg m' (({} : VaAccount) ⊙ ({} : VaAccount))
                 rw [vaAccount_empty_op_remap]; exact vaSlotsRelCore_unit env.cfg m')
           have hpost_strip : fPost.stripOom =
               LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
               LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-              LinuxMemFrag.fragAnonRange newBase newAligned := by
+              LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+              LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) := by
             dsimp only [fPost, bs']
             rw [hbs'_len]
             rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-              LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
+              LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
             have h1 : LinuxMemFrag.fragOomAllowed.stripOom = {} := rfl
             have h2 : (LinuxMemFrag.fragVaSlotsAt .gib64 1).stripOom = {} := rfl
             have h3 : (LinuxMemFrag.fragPtsTo newBase (.own 1) (bs.take newAligned)).stripOom =
@@ -2173,25 +2560,32 @@ theorem linuxStep_mremap_maymove_oom_gen (env : LinuxSyscallEnv) {allowOom : Boo
                 LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) := rfl
             have h5 : (LinuxMemFrag.fragAnonRange newBase newAligned).stripOom =
                 LinuxMemFrag.fragAnonRange newBase newAligned := rfl
+            have h5m : (LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)).stripOom =
+                LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) := rfl
             have h6 : (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 newBase newAligned else {}).stripOom = {} := by
               cases withVma <;> rfl
-            rw [h1, h2, h3, h4, h5, h6, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op, LinuxMemFrag.op_empty]
+            rw [h1, h2, h3, h4, h5, h5m, h6, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op, LinuxMemFrag.op_empty]
           rw [hpost_strip]
-          have hmem'' : LinuxMemRel env.cfg m' os
+          have hmem'' : LinuxMemRel env.cfg m'
+              (os.remapStackRange args.a0 oldAligned newBase newAligned false)
               ((LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                 LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                LinuxMemFrag.fragAnonRange newBase newAligned) ⊙ frame.stripOom) := by
+                LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ⊙ frame.stripOom) := by
             rwa [show (LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                   LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                  LinuxMemFrag.fragAnonRange newBase newAligned) ⊙ frame.stripOom =
+                  LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ⊙ frame.stripOom =
                 LinuxMemFrag.fragPtsTo newBase (.own 1) bs' ⊙
                   LinuxMemFrag.fragPtsToUninit (newBase + BitVec.ofNat 64 bs'.length) (newAligned - bs'.length) ⊙
-                  LinuxMemFrag.fragAnonRange newBase newAligned ⊙ {} ⊙ frame.stripOom by
+                  LinuxMemFrag.fragAnonRange newBase newAligned ⊙
+                  LinuxMemFrag.fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙ {} ⊙ frame.stripOom by
                     rw [LinuxMemFrag.empty_op]; ac_rfl]
+          rw [hnot_stk0]
           rcases hmem'' with ⟨hd, hc, ha, hbrk', _, hfds, hfdc, hsi, hso, hse, hfs', hva',
-            hsa, hsas, hsm, hsp, hoom'⟩
+            hsa, hsas, hsm, hsp, hoom', hmp'⟩
           exact ⟨hd, hc, ha, hbrk', Nat.zero_le _, hfds, hfdc, hsi, hso, hse, hfs', hva',
-            hsa, hsas, hsm, hsp, hoom'⟩
+            hsa, hsas, hsm, hsp, hoom', hmp'⟩
         · simp only [decide_eq_false hphys_ok, Bool.not_false, ↓reduceIte] at hPb
           exact ⟨SyscallResult.oom m os, hPb, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
       · exact ⟨SyscallResult.retVal m os (-ENOMEM), hEnomem2,
@@ -2230,7 +2624,8 @@ theorem linuxStep_mremap_maymove_oom (env : LinuxSyscallEnv) {allowOom : Bool}
       LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-      LinuxMemFrag.fragAnonRange args.a0 oldAligned
+      LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
       (fun ret fPost =>
         (MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
@@ -2239,7 +2634,8 @@ theorem linuxStep_mremap_maymove_oom (env : LinuxSyscallEnv) {allowOom : Bool}
             LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
             LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
-            LinuxMemFrag.fragAnonRange ret newAligned) ∨
+            LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET ∨ ret = -EINVAL) ∧ fPost = fPre)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mremap_maymove_oom_gen env (allowOom := allowOom) false
@@ -2263,6 +2659,7 @@ theorem linuxStep_mremap_maymove_vma_oom (env : LinuxSyscallEnv) {allowOom : Boo
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt .gib64 args.a0 oldAligned
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
       (fun ret fPost =>
@@ -2273,6 +2670,7 @@ theorem linuxStep_mremap_maymove_vma_oom (env : LinuxSyscallEnv) {allowOom : Boo
             LinuxMemFrag.fragPtsTo ret (.own 1) (bs.take newAligned) ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt .gib64 ret newAligned) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET ∨ ret = -EINVAL) ∧ fPost = fPre)) := by
   simpa only [↓reduceIte] using
@@ -2304,6 +2702,7 @@ theorem linuxStep_mremap_maymove_vma_large_at_oom (env : LinuxSyscallEnv) {allow
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) ⊙
       LinuxMemFrag.fragVaSlotsAt g (k + delta)
@@ -2314,6 +2713,7 @@ theorem linuxStep_mremap_maymove_vma_large_at_oom (env : LinuxSyscallEnv) {allow
           fPost = LinuxMemFrag.fragPtsTo ret (.own 1) bs ⊙
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragVaSlotsAt g k) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
@@ -2330,6 +2730,7 @@ theorem linuxStep_mremap_maymove_vma_large_at_oom (env : LinuxSyscallEnv) {allow
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       (if true then LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned else {}) ⊙
       LinuxMemFrag.fragVaSlotsAt g (k + delta) ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) = fPre := by
@@ -2365,6 +2766,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at_oom (env : LinuxSyscallEnv) {allo
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
@@ -2375,6 +2777,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at_oom (env : LinuxSyscallEnv) {allo
             LinuxMemFrag.fragPtsToUninit (ret + BitVec.ofNat 64 (bs.take newAligned).length)
               (newAligned - (bs.take newAligned).length) ⊙
             LinuxMemFrag.fragAnonRange ret newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragVmaTokenAt g ret newAligned ⊙
             LinuxMemFrag.fragPhysMem (oldAligned - newAligned) ⊙
             LinuxMemFrag.fragVaSlotsAt g 2) ∨
@@ -2387,6 +2790,7 @@ theorem linuxStep_mremap_maymove_shrink_vma_at_oom (env : LinuxSyscallEnv) {allo
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
       LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ⊙
       LinuxMemFrag.fragVmaTokenAt g args.a0 oldAligned ⊙
       LinuxMemFrag.fragVaSlotsAt g 2 ⊙
       LinuxMemFrag.fragPhysMem (newAligned - oldAligned) = fPre := by
@@ -2418,7 +2822,8 @@ theorem linuxStep_mremap_shrink_zero_oom (env : LinuxSyscallEnv) {allowOom : Boo
     let fPre :=
       LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
       LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-      LinuxMemFrag.fragAnonRange args.a0 oldAligned
+      LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙
+      LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)
     LinuxSyscallStepOom env allowOom AsmCore.execMremapRel args fPre onExit onOom
       (fun ret fPost =>
         (ret = args.a0 ∧
@@ -2426,6 +2831,7 @@ theorem linuxStep_mremap_shrink_zero_oom (env : LinuxSyscallEnv) {allowOom : Boo
             LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 (bs.take newAligned).length)
               (newAligned - (bs.take newAligned).length) ⊙
             LinuxMemFrag.fragAnonRange args.a0 newAligned ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ⊙
             LinuxMemFrag.fragPhysMem (oldAligned - newAligned)) ∨
         ((ret = -ENOMEM ∨ ret = EFAULT_RET) ∧ fPost = fPre)) := by
   intro oldAligned newAligned fPre
@@ -2438,11 +2844,7 @@ theorem linuxStep_mremap_shrink_zero_oom (env : LinuxSyscallEnv) {allowOom : Boo
   have hold_al_pos : 0 < oldAligned := pageAlignUp_pos hold_pos
   have hold64 : oldAligned ≤ 2 ^ 64 := by omega
   obtain ⟨_, hall_nf, hcanMap_f, hall_rw, _, hall_anon⟩ :=
-    mremap_extract_old hold_al_pos hold64 hbs_le (by
-      rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) bs ⊙
-          LinuxMemFrag.fragPtsToUninit (args.a0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ⊙
-          LinuxMemFrag.fragAnonRange args.a0 oldAligned ⊙ {} = fPre by
-        dsimp only [fPre]; rw [LinuxMemFrag.op_empty]])
+    mremap_extract_old hold_al_pos hold64 hbs_le hrel
   have hiff := fun Q => execMremapRel_shrink_zero_iff env (m := m) (os := os) (P := Q)
     hflags hpg hold_pos hnew_pos hshrink hold_lim hall_nf hcanMap_f hall_rw hall_anon
   refine (hiff _).mpr ?_

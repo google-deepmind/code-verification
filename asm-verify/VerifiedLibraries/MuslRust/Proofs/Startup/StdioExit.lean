@@ -13,9 +13,8 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 import VerifiedLibraries.MuslRust.Proofs.V4.StartupExitV4
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Generated.OflLockDecomp
 import VerifiedLibraries.MuslRust.Generated.CloseFileNullDecomp
 import VerifiedLibraries.MuslRust.Generated.CloseFileDecomp
@@ -40,17 +39,13 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.MuslRust.V4
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.Core.V5
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5 VerifiedLibraries.MuslRust.V4
 open VerifiedLibraries.MuslRust.Generated.OflLockDecomp
 open VerifiedLibraries.MuslRust.Generated.CloseFileNullDecomp
 open VerifiedLibraries.MuslRust.Generated.CloseFileDecomp
 
-/-! ## Private V4 Helpers -/
-
-private theorem bv64_page_add_lo12 (a : BitVec 64) :
-    (a &&& 0xfffffffffffff000#64) + (a &&& 0x0000000000000fff#64) = a :=
-  AtomSep.pageOf_add_lo12Mask a
+/-! ## Private V5 Helpers -/
 
 private theorem leBytes64_zero : Arm64.leBytes64 0#64 = List.replicate 8 0#8 := by decide
 
@@ -145,38 +140,62 @@ theorem ofl_lock_atom_ok {onExit : ProcessOutcome → Prop}
       { stackNeed := 0, pre := fun _ => emp, post := fun _ _ => emp } :=
     abiCallOk_absorb_ctx_pers hNeed hlock
   let lockCalleeV4 : V4CallSpec SepProp := { lockNoopV4Spec with cc := 1 }
-  let envCtx : Arm64EnvCtx :=
+  let ext : Arm64EnvCtx :=
     { symAddr := fun s =>
-        if s == 0 then pl.atomAddr ofl_ofl_lockAtomId
+        if s == 99 then pl.atomAddr ofl_lockAtom.id
+        else if s == 0 then pl.atomAddr ofl_ofl_lockAtomId
+        else if s == 1 then pl.symAddr "__lock"
         else if s == 2 then pl.atomAddr ofl_headAtomId
         else 0#64
       calls := fun sym cc spec => sym = 1 ∧ cc = 1 ∧ spec = lockCalleeV4
-      callsInd := fun _ _ _ => False }
+      callsInd := fun _ _ _ => False
+      callConvs := oflLock_ccTable }
+  let stackOf : SymId → Nat := fun s => if s == 99 then 16 else 0
   have hVen : ctx ⊢ AtomVeneersLoaded ofl_lockAtom pl := by
     refine Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr hk => ?_)
     have hall : ∀ r ∈ ofl_lockAtom.relocs,
         (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x10 := by decide
     rw [hall r hr hk]; exact hven_lock
-  have hLower := oflLock_lowerSound onExit pl ctx envCtx hCode hVen
-    (fun desc calleeCc sig spec hMem hCc hSig hCall => by
-      simp only [oflLock_hints, List.mem_singleton] at hMem
-      subst hMem
-      change some cc1_0 = some calleeCc at hCc; cases hCc
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := ctx) (flavor := .sysv)
+    (ext := ext) (stackOf := stackOf) (sym := 99) (ccId := 0) (cc := oflLock_cc)
+    (fn := oflLock_l2) (spec := { oflLockV4Spec pl with cc := 0 })
+    (fun s cId c sig' sp hCall hLk hSig => by
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      change some cc1_0 = some c at hLk; cases hLk
       rw [callConvToCallSig?_cc1_0] at hSig; cases hSig
-      rcases hCall with ⟨_, _, rfl⟩
-      refine ⟨rfl, ?_⟩
-      simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-        BitVec.add_zero] using
-        fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 0) (sig := CallSig.c 1 0 0 .sysv)
-          rfl rfl (Nat.le_refl _) (fun _ => Entails.refl _)
-          (fun _ _ => pure_intro rfl) hLockEmp)
-    (fun desc hMem => by
-      simp only [oflLock_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      rcases hMem with rfl | rfl <;>
-        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, envCtx])
-  have hAlloc : oflLock_l2.allocas = [] := by
-    rw [oflLock_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas hAlloc (v4Spec := { oflLockV4Spec pl with cc := 0 })
+      exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 0) (sig := CallSig.c 1 0 0 .sysv)
+        rfl rfl (Nat.le_refl _) (fun _ => Entails.refl _)
+        (fun _ _ => pure_intro rfl) hLockEmp)
+    rfl rfl
+    (fun envCtx hSym _ _ hEnvCalls =>
+      oflLock_lowerSound onExit pl ctx envCtx hCode hVen
+        (fun desc calleeCc sig spec hMem hCc hSig hCall => by
+          simp only [oflLock_hints, List.mem_singleton] at hMem
+          subst hMem
+          refine ⟨rfl, ?_⟩
+          simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase, ext] using
+            hEnvCalls 1 1 calleeCc sig spec hCc hSig hCall)
+        (fun desc hMem => by
+          simp only [oflLock_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+          rcases hMem with rfl | rfl <;>
+            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSym, ext]))
+    (fun args => by
+      prog_inline
+      intro ab _
+      dsimp only [oflLockV4Spec]
+      prog_steps
+      dsimp only [progArch]
+      refine wpOps_midCall (A := arm64V4Arch) ?_
+      refine wpProgCall_ext (spec := lockCalleeV4)
+        rfl (show ext.calls 1 1 lockCalleeV4 from ⟨rfl, rfl, rfl⟩)
+        (F := emp) (Entails.of_eq (sepConj_emp _).symm) fun rets => ?_
+      dsimp only [lockCalleeV4, lockNoopV4Spec]
+      refine pure_sepConj_elim_left fun hRets => ?_
+      subst hRets
+      prog_steps
+      exact pure_intro rfl)
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec oflLock_cc (stackOf 99) { oflLockV4Spec pl with cc := 0 })
     (Nat.le_refl 16)
     (fun _ => Entails.refl _)
     (fun _ rb' => by
@@ -184,18 +203,7 @@ theorem ofl_lock_atom_ok {onExit : ProcessOutcome → Prop}
         ⌜rb'.x0 = pl.atomAddr ofl_headAtom.id⌝
       refine pure_elim fun h => ?_
       have h' : rb'.x0 = pl.atomAddr ofl_headAtom.id := by injection h with h1; injection h1
-      exact pure_intro h')
-    hLower fun args ab => ?_
-  dsimp only [oflLockV4Spec]
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := lockCalleeV4)
-    ⟨rfl, rfl, rfl⟩ (F := emp) (Entails.of_eq (sepConj_emp _).symm) fun rets => ?_
-  dsimp only [lockCalleeV4, lockNoopV4Spec]
-  refine pure_sepConj_elim_left fun hRets => ?_
-  subst hRets
-  wp_erased_steps
-  exact pure_intro rfl
+      exact pure_intro h') hOk
 
 @[fn_spec "__ofl_lock"]
 theorem ofl_lock_sym_ok {onExit : ProcessOutcome → Prop}
@@ -221,7 +229,9 @@ theorem close_file_null_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
     (hcode : ctx ⊢ CodeAtomLoaded close_fileAtom pl) :
     AbiCallOk onExit (pl.atomAddr close_fileAtom.id) ctx closeFileNullSpec := by
-  let envCtx := Arm64EnvCtx.empty (fun _ => 0#64)
+  let ext : Arm64EnvCtx :=
+    { Arm64EnvCtx.empty (fun _ => pl.atomAddr close_fileAtom.id) with callConvs := closeFileNull_ccTable }
+  let stackOf : SymId → Nat := fun _ => 0
   have hVenLive : ctx ⊢ AtomLiveVeneersLoaded close_fileAtom closeFileNull_hints pl := by
     refine Entails.trans (affine_elim _) (atomLiveVeneersLoaded_of_relocs fun r hr hk hl => ?_)
     have hnone : ∀ r ∈ close_fileAtom.relocs,
@@ -229,36 +239,26 @@ theorem close_file_null_atom_ok {onExit : ProcessOutcome → Prop}
         isLiveAtomOffset closeFileNull_hints r.offset → False := by
       unfold isLiveAtomOffset; decide
     exact False.elim (hnone r hr hk hl)
-  have hLower := Arm64AbiLowerSoundTermNoTpidr.of_refines (fnHi := closeFileNull_l2)
-    (fnLo := closeFileNull_l1) (hPers := (inferInstance : SepPersistent ctx)) rfl (Entails.refl _)
-    (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx
-      (inferInstance : SepPersistent ctx) closeFileNull_l1 ProofLib.V4.L2.L2Hints.default
-      (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-    (arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers onExit close_fileAtom pl ctx
-      closeFileNull_ccTable closeFileNull_cc closeFileNull_hints closeFileNull_l1 envCtx
-      rfl (fun _ h => h) (by decide) hcode hVenLive closeFileNull_atom_ok
-      (fun d _ _ _ hd _ _ _ => by simp [closeFileNull_hints] at hd))
-  have hAlloc : closeFileNull_l2.allocas = [] := by
-    rw [closeFileNull_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas hAlloc (v4Spec := { closeFileNullV4Spec with cc := 0 })
-    (Nat.le_refl 0)
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := ctx) (flavor := .sysv)
+    (ext := ext) (stackOf := stackOf) (sym := 0) (ccId := 0) (cc := closeFileNull_cc)
+    (fn := closeFileNull_l2) (spec := { closeFileNullV4Spec with cc := 0 })
+    (fun _ _ _ _ _ h => False.elim h)
+    rfl rfl
+    (fun envCtx _ _ _ _ =>
+      (closeFileNull_lowerSoundWith_liveVeneers onExit pl ctx envCtx hcode hVenLive).forget)
+    (fun args => by
+      prog_inline
+      intro ab _
+      dsimp only [closeFileNullV4Spec]
+      refine pure_elim fun hArgs => ?_
+      subst hArgs
+      prog_steps
+      exact pure_intro rfl)
+  exact hOk.conseq (Nat.le_refl 0)
     (fun rb => by
       change ⌜rb.x0 = 0#64⌝ ⊢ ⌜[Val.int .w64 rb.x0] = [Val.int .w64 0#64]⌝
       exact pure_elim fun h => pure_intro (by rw [h]))
     (fun _ _ => pure_elim fun _ => Entails.refl emp)
-    hLower fun args ab => ?_
-  dsimp only [closeFileNullV4Spec]
-  refine pure_elim fun hArgs => ?_
-  subst hArgs
-  wp_erased_enter
-  wp_erased_steps
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  wp_erased_enter
-  wp_erased_steps
-  wp_erased_term
-  exact pure_intro rfl
 
 /-- Byte-slice invariant for an untouched musl `FILE` struct (such as initial `__stderr_FILE`). -/
 @[expose] def UntouchedFileBytes (fileBs : List (BitVec 8)) : Prop :=
@@ -298,7 +298,9 @@ theorem close_file_untouched_atom_ok {onExit : ProcessOutcome → Prop}
     rw [hr38, leBytes64_zero]
   have hr8c' : AtomSep.Pure.readSlice fileBs 0x8c 4 = Arm64.leBytes32 0xffffffff#32 := by
     rw [hr8c, leBytes32_neg1]
-  let envCtx := Arm64EnvCtx.empty (fun _ => 0#64)
+  let ext : Arm64EnvCtx :=
+    { Arm64EnvCtx.empty (fun _ => pl.atomAddr close_fileAtom.id) with callConvs := closeFile_ccTable }
+  let stackOf : SymId → Nat := fun _ => 32
   have hVenLive : ctx ⊢ AtomLiveVeneersLoaded close_fileAtom closeFile_hints pl := by
     refine Entails.trans (affine_elim _) (atomLiveVeneersLoaded_of_relocs fun r hr hk hl => ?_)
     have hnone : ∀ r ∈ close_fileAtom.relocs,
@@ -306,91 +308,52 @@ theorem close_file_untouched_atom_ok {onExit : ProcessOutcome → Prop}
         isLiveAtomOffset closeFile_hints r.offset → False := by
       unfold isLiveAtomOffset; decide
     exact False.elim (hnone r hr hk hl)
-  have hLower := Arm64AbiLowerSoundTermNoTpidr.of_refines (fnHi := closeFile_l2)
-    (fnLo := closeFile_l1) (hPers := (inferInstance : SepPersistent ctx)) rfl (Entails.refl _)
-    (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx
-      (inferInstance : SepPersistent ctx) closeFile_l1 ProofLib.V4.L2.L2Hints.default
-      (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-    (arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers onExit close_fileAtom pl ctx
-      closeFile_ccTable closeFile_cc closeFile_hints closeFile_l1 envCtx
-      rfl (fun _ h => h) (by decide) hcode hVenLive closeFile_atom_ok
-      (fun d _ _ _ hd _ _ _ => by simp [closeFile_hints] at hd))
-  have hAlloc : closeFile_l2.allocas = [] := by
-    rw [closeFile_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas hAlloc
-    (v4Spec := { closeFileUntouchedV4Spec fPtr dq fileBs with cc := 0 }) (Nat.le_refl 32)
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := ctx) (flavor := .sysv)
+    (ext := ext) (stackOf := stackOf) (sym := 0) (ccId := 0) (cc := closeFile_cc)
+    (fn := closeFile_l2) (spec := { closeFileUntouchedV4Spec fPtr dq fileBs with cc := 0 })
+    (fun _ _ _ _ _ h => False.elim h)
+    rfl rfl
+    (fun envCtx _ _ _ _ =>
+      (closeFile_lowerSoundWith_liveVeneers onExit pl ctx envCtx hcode hVenLive).forget)
+    (fun args => by
+      prog_inline
+      intro ab _
+      dsimp only [closeFileUntouchedV4Spec]
+      refine pure_sepConj_elim_left fun hArgs => ?_
+      subst hArgs
+      -- Block 0: `cbz x0, 0x80` (not taken since `fPtr ≠ 0#64`)
+      prog_steps
+      rw [beq_false_of_ne hf_ne]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      -- Block 1: load `lock` at `fPtr + 0x8c` (`0xffffffff#32`), `tbz w1, #31` not taken
+      prog_steps
+      rw [show (fileBs.drop 0x8c).take 4 = Arm64.leBytes32 0xffffffff#32 from hr8c',
+        val_decodeLE_leBytes32]
+      dsimp only [W.bits]
+      simp only [↓reduceDIte,
+        show (((0xffffffff#32).zeroExtend 64 &&& 0x80000000#64) == 0#64) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]
+      -- Block 2: load `wpos` (`+0x28`) and `wbase` (`+0x38`), both `0#64` → equal → block 4
+      prog_steps
+      rw [show (fileBs.drop 0x28).take 8 = Arm64.leBytes64 0#64 from hr28',
+        show (fileBs.drop 0x38).take 8 = Arm64.leBytes64 0#64 from hr38',
+        val_decodeLE_leBytes64]
+      simp only [↓reduceDIte, beq_self_eq_true, ↓reduceIte]
+      -- Block 4: load `rpos` (`+0x08`) and `rend` (`+0x10`), both `0#64` → equal → block 7
+      prog_steps
+      rw [show (fileBs.drop 0x08).take 8 = Arm64.leBytes64 0#64 from hr08a,
+        show (fileBs.drop 0x10).take 8 = Arm64.leBytes64 0#64 from hr10,
+        val_decodeLE_leBytes64]
+      simp only [↓reduceDIte, beq_self_eq_true, ↓reduceIte]
+      -- Block 7: `ret`
+      prog_steps
+      exact pure_sepConj_intro_left rfl (Entails.refl _))
+  exact hOk.conseq (Nat.le_refl 32)
     (fun rb => by
       change ⌜rb.x0 = fPtr⌝ ∗ ptsTo fPtr dq fileBs ⊢
         ⌜[Val.int .w64 rb.x0] = [Val.int .w64 fPtr]⌝ ∗ ptsTo fPtr dq fileBs
       exact sepConj_mono_left _ (pure_elim fun h => pure_intro (by rw [h])))
     (fun _ _ => sepConj_elim_right _ _)
-    hLower fun args ab => ?_
-  dsimp only [closeFileUntouchedV4Spec]
-  refine pure_sepConj_elim_left fun hArgs => ?_
-  subst hArgs
-  refine Entails.trans (shallow_ptsTo_noWrap fPtr dq fileBs) (pure_sepConj_elim_left fun hNw => ?_)
-  let st : MemState := memStateSingleImmut dq fPtr fileBs
-  have hWs : st.WellSized := memStateSingleImmut_wellSized dq fPtr fileBs
-  have hLoadVal : ∀ (w : MemW) (off : Nat),
-      st.loadVal w ⟨0, off, w.bytes⟩ = Val.decodeLE w (AtomSep.Pure.readSlice fileBs off w.bytes) :=
-    fun _ _ => rfl
-  refine Entails.trans
-    (Entails.of_eq (show ptsTo fPtr dq fileBs = Shallow.interp (L := arm64V4Arch.logic) st ∗ emp by
-      rw [sepConj_emp, memStateSingleImmut_interp_eq])) ?_
-  -- Block 0: `cbz x0, 0x80` (not taken since `fPtr ≠ 0#64`)
-  wp_erased_enter
-  wp_erased_steps
-  wp_erased_term
-  rw [beq_false_of_ne hf_ne]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  -- Block 1: load `lock` at `fPtr + 0x8c` (`0xffffffff#32`), `tbz w1, #31` not taken
-  wp_erased_enter
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0x8c)
-    rfl hNw hWs (by simp [envGet]) (by change 0x8c + 4 ≤ fileBs.length; omega) ?_
-  rw [hLoadVal, hr8c', val_decodeLE_w32]
-  wp_erased_steps
-  wp_erased_term
-  simp only [show (((0xffffffff#32).zeroExtend 64 &&& 0x80000000#64) == 0#64) = false by decide,
-    Bool.false_eq_true, ↓reduceIte]
-  -- Block 2: load `wpos` (`+0x28`) and `wbase` (`+0x38`), both `0#64` → equal → block 4
-  wp_erased_enter
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0x28)
-    rfl hNw hWs (by simp [envGet]) (by change 0x28 + 8 ≤ fileBs.length; omega) ?_
-  rw [hLoadVal, hr28', val_decodeLE_w64]
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0x38)
-    rfl hNw hWs (by simp [envGet]) (by change 0x38 + 8 ≤ fileBs.length; omega) ?_
-  rw [hLoadVal, hr38', val_decodeLE_w64]
-  wp_erased_steps
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- Block 4: load `rpos` (`+0x08`) and `rend` (`+0x10`), both `0#64` → equal → block 7
-  wp_erased_enter
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0x08)
-    rfl hNw hWs (by simp [envGet]) (by change 0x08 + 8 ≤ fileBs.length; omega) ?_
-  rw [hLoadVal, hr08a, val_decodeLE_w64]
-  wp_erased_steps
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0x10)
-    rfl hNw hWs
-    (by
-      simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-        BitVec.zero_or]
-      rw [BitVec.add_assoc]; rfl)
-    (by change 0x10 + 8 ≤ fileBs.length; omega) ?_
-  rw [hLoadVal, hr10, val_decodeLE_w64]
-  wp_erased_steps
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- Block 7: `ret`
-  wp_erased_enter
-  wp_erased_steps
-  wp_erased_term
-  rw [sepConj_emp, memStateSingleImmut_interp_eq]
-  exact pure_sepConj_intro_left rfl (Entails.refl _)
 
 @[fn_spec "close_file"]
 theorem close_file_untouched_sym_ok {onExit : ProcessOutcome → Prop}
@@ -497,9 +460,13 @@ theorem stdio_exit_atom_ok {onExit : ProcessOutcome → Prop}
   have hcf_untouched : AbiCallOk onExit (pl.atomAddr close_fileAtom.id) ctx
       (closeFileUntouchedSpec fPtr dqFile fileBs) :=
     close_file_untouched_atom_ok hcode_cf hf_ne huntouched
-  let envCtx : Arm64EnvCtx :=
+  let ext : Arm64EnvCtx :=
     { symAddr := fun s =>
-        if s == 10 then pl.symAddr "__stdin_used"
+        if s == 99 then pl.atomAddr stdio_exitAtom.id
+        else if s == 0 then pl.symAddr "__ofl_lock"
+        else if s == 1 then pl.atomAddr close_fileAtom.id
+        else if s == 2 then pl.atomAddr close_fileAtom.id
+        else if s == 10 then pl.symAddr "__stdin_used"
         else if s == 11 then pl.symAddr "__stdout_used"
         else if s == 12 then pl.symAddr "__stderr_used"
         else 0#64
@@ -507,39 +474,40 @@ theorem stdio_exit_atom_ok {onExit : ProcessOutcome → Prop}
         (sym = 0 ∧ cc = 1 ∧ spec = oflLockV4Spec pl) ∨
         (sym = 1 ∧ cc = 2 ∧ spec = closeFileNullV4Spec) ∨
         (sym = 2 ∧ cc = 2 ∧ spec = closeFileUntouchedV4Spec fPtr dqFile fileBs)
-      callsInd := fun _ _ _ => False }
-  have hLower := stdio_exit_noLoop_lower_l2 (onExit := onExit) pl ctx envCtx hcode_self
-    hven_ofl hven_c1 hven_c2 hven_c3 rfl rfl rfl
-    (by
-      intro spec hcall
-      rcases hcall with ⟨_, _, rfl⟩ | ⟨h0, _, _⟩ | ⟨h0, _, _⟩
-      · exact fnSpecAt_of_abiCallOk_v4 (cc := cc0_1) (stackNeed := 16) (sig := CallSig.c 0 1 16 .sysv)
+      callsInd := fun _ _ _ => False
+      callConvs := muslCcTable }
+  let stackOf : SymId → Nat := fun s =>
+    if s == 99 then 48
+    else if s == 0 then 16
+    else if s == 2 then 32
+    else 0
+  have hOk := abiCallOk_of_singleMidFn_tpidr (onExit := onExit) (ctx := ctx) (flavor := .sysv)
+    (ext := ext) (stackOf := stackOf) (sym := 99) (ccId := 0) (cc := cc0_0)
+    (fn := stdio_exit_noLoop_l2)
+    (spec := stdioExitV4Spec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs)
+    (fun s cId c sig' sp hCall hLk hSig => by
+      rcases hCall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · change some cc0_1 = some c at hLk; cases hLk
+        rw [callConvToCallSig?_cc0_1] at hSig; cases hSig
+        exact fnSpecAt_of_abiCallOk_v4 (cc := cc0_1) (stackNeed := 16) (sig := CallSig.c 0 1 16 .sysv)
           rfl rfl (Nat.le_refl _) (fun _ => Entails.refl _)
           (fun _ rb' => by
             change ⌜rb'.x0 = pl.atomAddr ofl_headAtom.id⌝ ⊢
               ⌜[Val.int .w64 rb'.x0] = [Val.int .w64 (pl.atomAddr ofl_headAtom.id)]⌝
             exact pure_elim fun h => pure_intro (by rw [h]))
           hofl_call
-      · cases h0
-      · cases h0)
-    (by
-      intro spec hcall
-      rcases hcall with ⟨h0, _, _⟩ | ⟨_, _, rfl⟩ | ⟨h0, _, _⟩
-      · cases h0
-      · exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 0) (sig := CallSig.c 1 0 0 .sysv)
+      · change some cc1_0 = some c at hLk; cases hLk
+        rw [callConvToCallSig?_cc1_0] at hSig; cases hSig
+        exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 0) (sig := CallSig.c 1 0 0 .sysv)
           rfl rfl (Nat.le_refl _)
           (fun rb => by
             change ⌜[Val.int .w64 rb.x0] = [Val.int .w64 0#64]⌝ ⊢ ⌜rb.x0 = 0#64⌝
             refine pure_elim fun h => pure_intro ?_
             injection h with h1; injection h1)
           (fun _ _ => pure_intro rfl) hcf_null
-      · cases h0)
-    (by
-      intro spec hcall
-      rcases hcall with ⟨h0, _, _⟩ | ⟨h0, _, _⟩ | ⟨_, _, rfl⟩
-      · cases h0
-      · cases h0
-      · exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 32) (sig := CallSig.c 1 0 32 .sysv)
+      · change some cc1_0 = some c at hLk; cases hLk
+        rw [callConvToCallSig?_cc1_0] at hSig; cases hSig
+        exact fnSpecAt_of_abiCallOk_v4 (cc := cc1_0) (stackNeed := 32) (sig := CallSig.c 1 0 32 .sysv)
           rfl rfl (Nat.le_refl _)
           (fun rb => by
             change ⌜[Val.int .w64 rb.x0] = [Val.int .w64 fPtr]⌝ ∗ ptsTo fPtr dqFile fileBs ⊢
@@ -547,175 +515,98 @@ theorem stdio_exit_atom_ok {onExit : ProcessOutcome → Prop}
             refine sepConj_mono_left _ (pure_elim fun h => pure_intro ?_)
             injection h with h1; injection h1)
           (fun _ _ => pure_sepConj_intro_left rfl (Entails.refl _)) hcf_untouched)
-  refine abiCallOk_of_v4_tpidr
-    (v4Spec := stdioExitV4Spec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs)
-    (Nat.le_refl 48) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    fun tp args ab => ?_
-  dsimp only [stdioExitV4Spec, StdioExitUntouchedGlobals, stdio_exit_noLoop_l2, allocaRes, allocaResAux]
-  -- Pack the 4 global pointer cells into a 4-origin `MemState` and `ptsTo fPtr` into `WorldState.user`.
-  have hNwPack :
-      (ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-       ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
-       ptsTo fPtr dqFile fileBs) ∗ emp ⊢
-      ⌜(pl.atomAddr ofl_headAtom.id).toNat + 8 ≤ 2 ^ 64 ∧
-       (pl.symAddr "__stdin_used").toNat + 8 ≤ 2 ^ 64 ∧
-       (pl.symAddr "__stdout_used").toNat + 8 ≤ 2 ^ 64 ∧
-       (pl.symAddr "__stderr_used").toNat + 8 ≤ 2 ^ 64⌝ ∗
-      (ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-       ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
-       ptsTo fPtr dqFile fileBs) := by
-    refine Entails.trans (sepConj_elim_left _ emp) ?_
-    refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-      (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-        (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-          (sepConj_mono_left _ (shallow_ptsTo_noWrap _ _ _))))) ?_
-    refine Entails.trans
-      (Q := ⌜(pl.atomAddr ofl_headAtom.id).toNat + (Arm64.leBytes64 0#64).length ≤ 2 ^ 64⌝ ∗
-            ⌜(pl.symAddr "__stdin_used").toNat + (Arm64.leBytes64 0#64).length ≤ 2 ^ 64⌝ ∗
-            ⌜(pl.symAddr "__stdout_used").toNat + (Arm64.leBytes64 0#64).length ≤ 2 ^ 64⌝ ∗
-            ⌜(pl.symAddr "__stderr_used").toNat + (Arm64.leBytes64 fPtr).length ≤ 2 ^ 64⌝ ∗
-            (ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-             ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-             ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-             ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
-             ptsTo fPtr dqFile fileBs)) (by sep_perm) ?_
-    refine pure_sepConj_elim_left fun h0 => pure_sepConj_elim_left fun h1 =>
-      pure_sepConj_elim_left fun h2 => pure_sepConj_elim_left fun h3 => ?_
-    rw [AtomSep.Pure.leBytes64_length] at h0 h1 h2 h3
-    exact pure_sepConj_intro_left ⟨h0, h1, h2, h3⟩ (Entails.refl _)
-  refine Entails.trans hNwPack (pure_sepConj_elim_left fun ⟨hNw0, hNw1, hNw2, hNw3⟩ => ?_)
-  let world : WorldState SepProp :=
-    { mem := memState4
-        ⟨.immut dqOfl, ⟨pl.atomAddr ofl_headAtom.id, 8⟩⟩ (Arm64.leBytes64 0#64)
-        ⟨.immut dqStdin, ⟨pl.symAddr "__stdin_used", 8⟩⟩ (Arm64.leBytes64 0#64)
-        ⟨.immut dqStdout, ⟨pl.symAddr "__stdout_used", 8⟩⟩ (Arm64.leBytes64 0#64)
-        ⟨.immut dqStderr, ⟨pl.symAddr "__stderr_used", 8⟩⟩ (Arm64.leBytes64 fPtr)
-      user := ptsTo fPtr dqFile fileBs }
-  have hWs : world.mem.WellSized := by
-    refine memStateOfEntries_wellSized _ fun i o bs hi => ?_
-    rcases i with _ | _ | _ | _ | i <;> simp at hi
-    · rcases hi with ⟨rfl, rfl⟩; exact AtomSep.Pure.leBytes64_length 0#64
-    · rcases hi with ⟨rfl, rfl⟩; exact AtomSep.Pure.leBytes64_length 0#64
-    · rcases hi with ⟨rfl, rfl⟩; exact AtomSep.Pure.leBytes64_length 0#64
-    · rcases hi with ⟨rfl, rfl⟩; exact AtomSep.Pure.leBytes64_length fPtr
-  have hWorldEq :
-      (ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-       ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-       ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
-       ptsTo fPtr dqFile fileBs) ⊢
-      (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world ∗ emp) := by
-    change _ ⊢ ((ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-      ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-      ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-      ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗ emp) ∗
-      ptsTo fPtr dqFile fileBs) ∗ emp
-    sep_perm
-  have hLoad64 : ∀ v : BitVec 64,
-      Val.decodeLE .w64 (((Arm64.leBytes64 v).drop 0).take 8) = .int .w64 v := fun v => by
-    rw [List.drop_zero, List.take_of_length_le (Nat.le_of_eq (AtomSep.Pure.leBytes64_length v))]
-    exact val_decodeLE_w64 v
-  refine Entails.trans hWorldEq ?_
-  -- Block 0: call `__ofl_lock`, load `ofl_head` (`0#64`), branch to block 2
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world)
-    (spec := oflLockV4Spec pl) (Or.inl ⟨rfl, rfl, rfl⟩)
-    (F' := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world ∗ emp)
-    (by dsimp only [oflLockV4Spec]; sep_perm) fun rets => ?_
-  dsimp only [oflLockV4Spec]
-  refine pure_sepConj_elim_left fun hRets => ?_
-  subst hRets
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world)
-    (oid := 0) (off := 0) rfl hNw0 hWs (by simp [envGet]) (Nat.le_refl 8) ?_
-  change _ ⊢ wpOps arm64V4Arch .erased envCtx _ ab _ _
-    (Val.decodeLE .w64 (((Arm64.leBytes64 0#64).drop 0).take 8) :: _) _
-  rw [hLoad64]
-  wp_erased_steps
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- Block 2: close `*__stdin_used` (`0#64`), `*__stdout_used` (`0#64`), tail-call `*__stderr_used` (`fPtr`)
-  wp_erased_enter
-  -- `__stdin_used`
-  wp_erased_pure
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world)
-    (oid := 1) (off := 0) rfl hNw1 hWs
-    (by
-      simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-        arm64V4Arch, envCtx, BitVec.add_zero]
-      exact bv64_page_add_lo12 _)
-    (Nat.le_refl 8) ?_
-  change _ ⊢ wpOps arm64V4Arch .erased envCtx _ ab _ _
-    (Val.decodeLE .w64 (((Arm64.leBytes64 0#64).drop 0).take 8) :: _) _
-  rw [hLoad64]
-  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world)
-    (spec := closeFileNullV4Spec) (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
-    (F' := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world ∗ emp)
-    (by
-      dsimp only [closeFileNullV4Spec, envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-        List.getElem?_cons_zero, Option.getD_some]
-      exact pure_sepConj_intro_left rfl (Entails.refl _)) fun rets => ?_
-  dsimp only [closeFileNullV4Spec]
-  refine pure_sepConj_elim_left fun hRets => ?_
-  subst hRets
-  -- `__stdout_used`
-  wp_erased_pure
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world)
-    (oid := 2) (off := 0) rfl hNw2 hWs
-    (by
-      simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-        arm64V4Arch, envCtx, BitVec.add_zero]
-      exact bv64_page_add_lo12 _)
-    (Nat.le_refl 8) ?_
-  change _ ⊢ wpOps arm64V4Arch .erased envCtx _ ab _ _
-    (Val.decodeLE .w64 (((Arm64.leBytes64 0#64).drop 0).take 8) :: _) _
-  rw [hLoad64]
-  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world)
-    (spec := closeFileNullV4Spec) (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
-    (F' := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world ∗ emp)
-    (by
-      dsimp only [closeFileNullV4Spec, envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-        List.getElem?_cons_zero, Option.getD_some]
-      exact pure_sepConj_intro_left rfl (Entails.refl _)) fun rets => ?_
-  dsimp only [closeFileNullV4Spec]
-  refine pure_sepConj_elim_left fun hRets => ?_
-  subst hRets
-  -- `__stderr_used` → tail-call `close_file(fPtr)`
-  wp_erased_pure
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world)
-    (oid := 3) (off := 0) rfl hNw3 hWs
-    (by
-      simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
-        arm64V4Arch, envCtx, BitVec.add_zero]
-      exact bv64_page_add_lo12 _)
-    (Nat.le_refl 8) ?_
-  change _ ⊢ wpOps arm64V4Arch .erased envCtx _ ab _ _
-    (Val.decodeLE .w64 (((Arm64.leBytes64 fPtr).drop 0).take 8) :: _) _
-  rw [hLoad64]
-  dsimp only [wpOps]
-  refine wpTerm_tailCall_world_erased (stSpec := shallowStateOfSep) (world := world)
-    (spec := closeFileUntouchedV4Spec fPtr dqFile fileBs) (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
-    (F' := Shallow.interp (L := arm64V4Arch.logic) world.mem)
-    (by
-      simp only [closeFileUntouchedV4Spec, shallow_interpWorld_sep, envGetList, envGet,
-        List.map_cons, List.map_nil, List.getD, List.getElem?_cons_zero, Option.getD_some, world]
-      refine Entails.trans
-        (Q := (emp ∗ ptsTo fPtr dqFile fileBs) ∗ Shallow.interp (L := arm64V4Arch.logic) world.mem)
-        (by sep_perm) ?_
-      exact sepConj_mono_left _ (sepConj_mono_left _ (pure_intro trivial)))
-    fun _rets => by
-      dsimp only [closeFileUntouchedV4Spec]
-      refine Entails.trans ?_ (bupd_intro _)
-      refine Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _)) ?_
-      change ptsTo fPtr dqFile fileBs ∗
-        (ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
-         ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
-         ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
-         ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗ emp) ⊢ _
-      sep_perm
+    rfl (by rw [callConvToCallSig?_cc0_0])
+    (fun ctx' _ envCtx hCtx hSym _ _ hEnvCalls =>
+      stdio_exit_noLoop_lower_l2 (onExit := onExit) pl ctx' envCtx
+        (Entails.trans hCtx hcode_self)
+        hven_ofl hven_c1 hven_c2 hven_c3
+        (by rw [hSym]; rfl) (by rw [hSym]; rfl) (by rw [hSym]; rfl)
+        (fun spec hcall => hEnvCalls 0 1 cc0_1 (CallSig.c 0 1 16 .sysv) spec rfl
+          (by rw [callConvToCallSig?_cc0_1]; rfl) hcall)
+        (fun spec hcall => hEnvCalls 1 2 cc1_0 (CallSig.c 1 0 0 .sysv) spec rfl
+          (by rw [callConvToCallSig?_cc1_0]; rfl) hcall)
+        (fun spec hcall => hEnvCalls 2 2 cc1_0 (CallSig.c 1 0 32 .sysv) spec rfl
+          (by rw [callConvToCallSig?_cc1_0]; rfl) hcall))
+    (fun tp args => by
+      prog_inline
+      intro ab _
+      dsimp only [stdioExitV4Spec, StdioExitUntouchedGlobals, stdio_exit_noLoop_l2]
+      -- Block 0: call `__ofl_lock`, load `ofl_head` (`0#64`), branch to block 2
+      prog_steps
+      dsimp only [progArch]
+      refine wpOps_midCall (A := arm64V4Arch) ?_
+      refine wpProgCall_ext (spec := oflLockV4Spec pl)
+        rfl (show ext.calls 0 1 (oflLockV4Spec pl) from Or.inl ⟨rfl, rfl, rfl⟩)
+        (F := ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
+              ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
+              ptsTo fPtr dqFile fileBs)
+        (by dsimp only [oflLockV4Spec]; change _ ⊢ emp ∗ _; sep_perm) fun rets => ?_
+      dsimp only [oflLockV4Spec]
+      refine pure_sepConj_elim_left fun hRets => ?_
+      subst hRets
+      prog_steps
+      -- Block 2: close `*__stdin_used` (`0#64`), `*__stdout_used` (`0#64`), tail-call `*__stderr_used` (`fPtr`)
+      -- `__stdin_used`
+      refine wpOps_midCall (A := arm64V4Arch) ?_
+      refine wpProgCall_ext (spec := closeFileNullV4Spec)
+        rfl (show ext.calls 1 2 closeFileNullV4Spec from Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
+        (F := ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
+              ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
+              ptsTo fPtr dqFile fileBs)
+        (by
+          dsimp only [closeFileNullV4Spec, envGetList, envGet, List.map_cons, List.map_nil,
+            List.getD, List.getElem?_cons_zero, Option.getD_some]
+          change _ ⊢ _ ∗ _
+          exact pure_sepConj_intro_left rfl (Entails.refl _)) fun rets => ?_
+      dsimp only [closeFileNullV4Spec]
+      refine pure_sepConj_elim_left fun hRets => ?_
+      subst hRets
+      -- `__stdout_used`
+      prog_steps
+      refine wpOps_midCall (A := arm64V4Arch) ?_
+      refine wpProgCall_ext (spec := closeFileNullV4Spec)
+        rfl (show ext.calls 1 2 closeFileNullV4Spec from Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
+        (F := ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
+              ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr ∗
+              ptsTo fPtr dqFile fileBs)
+        (by
+          dsimp only [closeFileNullV4Spec, envGetList, envGet, List.map_cons, List.map_nil,
+            List.getD, List.getElem?_cons_zero, Option.getD_some]
+          change _ ⊢ _ ∗ _
+          exact pure_sepConj_intro_left rfl (Entails.refl _)) fun rets => ?_
+      dsimp only [closeFileNullV4Spec]
+      refine pure_sepConj_elim_left fun hRets => ?_
+      subst hRets
+      -- `__stderr_used` → tail-call `close_file(fPtr)`
+      prog_steps
+      refine wpTerm_midTailCall (A := arm64V4Arch) ?_
+      refine wpProgCall_ext (spec := closeFileUntouchedV4Spec fPtr dqFile fileBs)
+        rfl (show ext.calls 2 2 (closeFileUntouchedV4Spec fPtr dqFile fileBs) from Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
+        (F := ptsToU64 (pl.atomAddr ofl_headAtom.id) dqOfl 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdin_used") dqStdin 0#64 ∗
+              ptsToU64 (pl.symAddr "__stdout_used") dqStdout 0#64 ∗
+              ptsToU64 (pl.symAddr "__stderr_used") dqStderr fPtr)
+        (by
+          dsimp only [closeFileUntouchedV4Spec, envGetList, envGet, List.map_cons, List.map_nil,
+            List.getD, List.getElem?_cons_zero, Option.getD_some]
+          change _ ⊢ (_ ∗ _) ∗ _
+          refine Entails.trans (by sep_perm : _ ⊢ (emp ∗ ptsTo fPtr dqFile fileBs) ∗ _) ?_
+          exact sepConj_mono_left _ (sepConj_mono_left _ (pure_intro rfl)))
+        fun _rets => by
+          dsimp only [closeFileUntouchedV4Spec]
+          change _ ⊢ _
+          refine Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _)) ?_
+          sep_perm)
+  exact AbiCallOk.conseq
+    (spec := V4CallSpec.toAbiSpec cc0_0 (stackOf 99)
+      (stdioExitV4Spec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs))
+    (Nat.le_refl 48) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hOk
 
 @[fn_spec "__stdio_exit"]
 theorem stdio_exit_sym_ok {onExit : ProcessOutcome → Prop}

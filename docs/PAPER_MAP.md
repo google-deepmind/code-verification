@@ -74,7 +74,7 @@ Names are stable; line numbers are omitted. Related guides:
 
 ### §2.2 Machine-Code Semantics
 
-These live in the [`asm-verify`](../asm-verify/) submodule (`v0.96.3` / `7c0b519cc0a5` on `main`). Everything under
+These live in the [`asm-verify`](../asm-verify/) submodule (`v0.101.0` / `492bd93990` on `main`). Everything under
 [`asm-verify/Arm64/Trusted/`](../asm-verify/Arm64/Trusted/) is trusted.
 
 | Paper | Code | Status / notes |

@@ -798,7 +798,7 @@ private theorem agreeExcept_zf {uf : RFlagsMask} {rb1 rb2 : X86Regs}
 private theorem agreeExcept_mxcsr {uf : RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 uf rb1 rb2) :
     rb2.mxcsr = rb1.mxcsr :=
-  h.2.2.2
+  h.2.2.2.1
 
 private theorem reg64_write_eq (rb : X86Regs) (r : Reg64) (v : BitVec 64) :
     (rb.writeReg64 r v).readReg64 r = v := by
@@ -1307,9 +1307,10 @@ private theorem ct_shl_public_count_reachesEff (rsp retAddr : BitVec 64) (p : Bi
           have h1 : (X86Regs.ofState st).regs = rb2.regs := congrArg X86Regs.regs hRb
           have h2 : (X86Regs.ofState st).xmms = rb2.xmms := congrArg X86Regs.xmms hRb
           have h3 : (X86Regs.ofState st).mxcsr = rb2.mxcsr := congrArg X86Regs.mxcsr hRb
+          have h4 : (X86Regs.ofState st).vecHi = rb2.vecHi := congrArg X86Regs.vecHi hRb
           simp only [rb3, hc0, Bool.false_eq_true, ↓reduceIte, rb2w, X86Regs.ofState,
-            X86Regs.writeReg64, CpuState.setRip, CpuState.setRFlags, CpuState.writeReg64] at h1 h2 h3 ⊢
-          rw [h1, h2, h3]
+            X86Regs.writeReg64, CpuState.setRip, CpuState.setRFlags, CpuState.writeReg64] at h1 h2 h3 h4 ⊢
+          rw [h1, h2, h3, h4]
         refine ⟨by rw [hexec]; exact hRun, by rw [hexec]; rfl,
           by rw [hexec]; exact hrbEq,
           by rw [hexec]; rfl, by rw [hexec]; rfl, by rw [hexec]; rfl, by rw [hexec]; rfl,

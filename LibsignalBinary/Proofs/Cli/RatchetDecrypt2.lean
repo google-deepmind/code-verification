@@ -24,6 +24,8 @@ import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli_ratchet::decrypt_signal` V5 Infrastructure & `SessionStructure` Clone (`Cli.RatchetDecrypt2`)
@@ -39,8 +41,10 @@ set_option synthInstance.maxSize 2048
 public section
 
 namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt2
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk
@@ -1453,10 +1457,12 @@ private theorem dec_clone_receiver_loop_v5 {PoolHeap : Nat → Nat → SepProp}
       ipm exit
       refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
       sep_rw [ptsTo104_pack_enc (dstBase + BitVec.ofNat 64 doneBytes) hraw104]
-      refine Entails.trans (by rw [← sepConj_assoc]; exact sepConj_mono_left _ (sepImp_mp_swap _ _)) ?_
       refine Entails.trans ?_ (hk _ _ _ _)
       dsimp only [ProtoChainSliceOwn, amortizedChainSliceClonePhys, amortizedChainSliceCloneSlots]
-      simp only [Nat.add_zero, sepConj_emp]; sep_perm
+      simp only [Nat.add_zero, sepConj_emp, emp_sepConj]
+      ipm enter; ipm frame
+      ipm goal apply by sepImp_mp_swap _ _
+      ipm frame!
     | cons ch' rest' =>
       have hrem_eq : BitVec.ofNat 64 ((ch' :: rest').length + 1) - 1#64 = BitVec.ofNat 64 (ch' :: rest').length :=
         RatchetDrop1.ofNat64_sub_one (by omega) (by simp only [List.length_cons] at htot ⊢; omega)
@@ -1474,8 +1480,7 @@ private theorem dec_clone_receiver_loop_v5 {PoolHeap : Nat → Nat → SepProp}
       ipm exit
       refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
       sep_rw [ptsTo104_pack_enc (dstBase + BitVec.ofNat 64 doneBytes) hraw104]
-      refine Entails.trans (by rw [← sepConj_assoc]; exact sepConj_mono_left _ (sepImp_mp_swap _ _)) ?_
-      refine Entails.trans (by sep_perm)
+      refine Entails.trans ?_
         (ih (doneBytes + 104) totBytes (pa - amortizedProtoChainClonePhys ch) (sa - amortizedProtoChainCloneSlots ch)
           (srcCur + 104#64) fp _ _ (ProtoChainOwn m.Block (dstBase + BitVec.ofNat 64 doneBytes) .full ch ∗
             ProtoChainOwn m.Block srcCur .full ch ∗ Frame)
@@ -1488,6 +1493,10 @@ private theorem dec_clone_receiver_loop_v5 {PoolHeap : Nat → Nat → SepProp}
             refine Entails.trans ?_ (hk w19 w20 w22 w23)
             dsimp only [ProtoChainSliceOwn, amortizedChainSliceClonePhys, amortizedChainSliceCloneSlots] at hp_sub hs_sub ⊢
             rw [hd_eq, hp_sub, hs_sub]; sep_perm))
+      simp only [List.length_cons]
+      ipm enter; ipm frame
+      ipm goal apply by sepImp_mp_swap _ _
+      ipm frame!
 
 private theorem ptsTo104_split_sc (base : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length = 104) :
     ptsTo (base + 1552#64) .full bs ⊢

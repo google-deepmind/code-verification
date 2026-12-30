@@ -10,20 +10,17 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Musl.Generated.MemsetV4
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
 
 /-!
 # Musl `memset` Proof (`VerifiedLibraries.Musl.Proofs.Memset`)
 
 Verifies `memsetAtom` (size-tiered 1/2/4/8/16-byte overlapping stores for `n ≤ 32` and aligned
-16-byte `stp` loop for `n > 32`) against `memsetSpec` and `memsetUninitSpec` using ProofLib V4's
-shallow layer (`Origins` / `MemState.ofSingleMut`, `wpOps_store_world_erased`,
-`Shallow.RegionLiftTerm` `regionLiftTerm_loop`, and `wp_erased_*`) over the out-of-source
-generated `NoTpidr` certificate (`Generated/MemsetV4`), and registers `@[fn_spec "memset"]`
-contracts.
+16-byte `stp` loop for `n > 32`) against `memsetSpec` and `memsetUninitSpec` using ProofLib V5
+Tier 1 (`BufReaches` + `Mem2RegPlan.empty`) over the out-of-source generated `NoTpidr` certificate
+(`Generated/MemsetV4`), and registers `@[fn_spec "memset"]` contracts.
 -/
 
 set_option autoImplicit false
@@ -31,11 +28,10 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Musl
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Musl.Generated.MemsetV4
-open VerifiedLibraries.Musl.Proofs
 
-/-! ## 1. Pure Byte, BitVec, & Shallow Helpers -/
+/-! ## 1. Pure Byte & BitVec Helpers -/
 
 private def rep8 (b : BitVec 8) : BitVec 64 :=
   b.zeroExtend 64 * 0x0101010101010101#64
@@ -46,18 +42,32 @@ private theorem replicate_append_eq {α : Type} (m k : Nat) (x : α) :
   | zero => simp
   | succ m ih => simp [List.replicate_succ, Nat.succ_add, ih]
 
-private theorem spliceBytes_take_replicate {bs : Bytes} {covered off k : Nat} {b : BitVec 8}
+private theorem updateBytes_length {bs patch : List (BitVec 8)} {off : Nat}
+    (hbnd : off + patch.length ≤ bs.length) :
+    (updateBytes bs off patch).length = bs.length := by
+  unfold updateBytes
+  rw [List.length_append, List.length_append, List.length_take_of_le (by omega), List.length_drop]
+  omega
+
+private theorem updateBytes_take_replicate {bs : List (BitVec 8)} {covered off k : Nat} {b : BitVec 8}
     (hpref : bs.take covered = List.replicate covered b)
     (hoff : off ≤ covered) (hbnd : off + k ≤ bs.length) :
-    (spliceBytes bs off k (List.replicate k b)).take (off + k) = List.replicate (off + k) b := by
+    (updateBytes bs off (List.replicate k b)).take (off + k) = List.replicate (off + k) b := by
   have htake : bs.take off = List.replicate off b := by
     have h := congrArg (List.take off) hpref
     simpa [List.take_take, Nat.min_eq_left hoff, List.take_replicate] using h
-  simp only [spliceBytes]
+  simp only [updateBytes]
   have hlen1 : (bs.take off).length = off := by simp [Nat.le_trans (Nat.le_add_right off k) hbnd]
   have hlen2 : (bs.take off ++ List.replicate k b).length = off + k := by simp [hlen1]
   rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
       htake, replicate_append_eq]
+
+private theorem updateBytes_take_replicate_eq {bs : List (BitVec 8)} {covered off k covered' : Nat} {b : BitVec 8}
+    (hpref : bs.take covered = List.replicate covered b)
+    (hoff : off ≤ covered) (hbnd : off + k ≤ bs.length) (heq : off + k = covered') :
+    (updateBytes bs off (List.replicate k b)).take covered' = List.replicate covered' b := by
+  subst heq
+  exact updateBytes_take_replicate hpref hoff hbnd
 
 private theorem bv64_add_ofNat_add (dst : BitVec 64) (a b : Nat) :
     dst + BitVec.ofNat 64 a + BitVec.ofNat 64 b = dst + BitVec.ofNat 64 (a + b) := by
@@ -67,15 +77,10 @@ private theorem bv64_ofNat_succ_sub_one (k : Nat) :
     BitVec.ofNat 64 (k + 1) - 1#64 = BitVec.ofNat 64 k := by
   rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
 
-private theorem bv64_ofNat_add2_ne_one {k : Nat} (hlt : k + 2 < 2 ^ 64) :
-    (BitVec.ofNat 64 (k + 2) != 1#64) = true := by
-  apply bne_iff_ne.mpr
-  intro heq
-  have htn := congrArg BitVec.toNat heq
-  simp [Nat.mod_eq_of_lt hlt] at htn
-
-private theorem bv64_add_neg_ofNat (dst n : BitVec 64) {k : Nat} (hk : k ≤ n.toNat) :
-    dst + n + (0#64 - BitVec.ofNat 64 k) = dst + BitVec.ofNat 64 (n.toNat - k) := by
+private theorem bv64_add_neg_ofNat (dst n neg : BitVec 64) {k : Nat}
+    (hk : k ≤ n.toNat) (hneg : neg = 0#64 - BitVec.ofNat 64 k := by decide) :
+    dst + n + neg = dst + BitVec.ofNat 64 (n.toNat - k) := by
+  subst hneg
   have hsub : n + (0#64 - BitVec.ofNat 64 k) = BitVec.ofNat 64 (n.toNat - k) := by
     apply BitVec.eq_of_toNat_eq
     have hn : n.toNat < 2 ^ 64 := n.isLt
@@ -118,8 +123,8 @@ private theorem val_encodeLE_w8_trunc (c : BitVec 64) :
 private theorem val_encodeLE_w16_bfi (c : BitVec 64) :
     Val.encodeLE .w16 (.int .w16 ((bvInsertBits 8 8 (c.truncate 32) (c.truncate 32)).truncate 16)) =
       List.replicate 2 (c.truncate 8) := by
-  rw [val_encodeLE_w16]
-  simp only [AsmCore.leBytes16, List.replicate_succ, List.replicate_zero, List.cons.injEq, and_true]
+  dsimp only [Val.encodeLE, Val.asInt]
+  simp only [↓reduceDIte, AsmCore.leBytes16, List.replicate_succ, List.replicate_zero, List.cons.injEq, and_true]
   constructor
   · apply BitVec.eq_of_getLsbD_eq; intro i hi
     rw [BitVec.getLsbD_extractLsb']
@@ -147,11 +152,12 @@ private theorem leBytes64_rep8 : ∀ b : BitVec 8,
 private theorem val_encodeLE_w32_rep4 (c : BitVec 64) :
     Val.encodeLE .w32 (.int .w32 ((c.truncate 32 &&& 0xff#32) * 0x01010101#32)) =
       List.replicate 4 (c.truncate 8) := by
-  rw [bv32_and_ff, val_encodeLE_w32, leBytes32_rep4]
+  rw [bv32_and_ff]
+  exact leBytes32_rep4 (c.truncate 8)
 
 private theorem val_encodeLE_w64_rep8 (b : BitVec 8) :
-    Val.encodeLE .w64 (.int .w64 (rep8 b)) = List.replicate 8 b := by
-  rw [val_encodeLE_w64, leBytes64_rep8]
+    Val.encodeLE .w64 (.int .w64 (rep8 b)) = List.replicate 8 b :=
+  leBytes64_rep8 b
 
 private theorem bv64_align16 (dst : BitVec 64) :
     dst &&& 0xfffffffffffffff0#64 = dst - BitVec.ofNat 64 (dst.toNat % 16) := by
@@ -194,71 +200,23 @@ private theorem bv64_loop_count (dst n : BitVec 64) (hgt : 32 < n.toNat) :
   simp only [BitVec.toNat_ushiftRight, BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat]
   omega
 
-private theorem interp_singleMut_eq {st : MemState} {dst : BitVec 64} {len : Nat}
-    (horig : st.origins = [some ⟨.mut, ⟨dst, len⟩⟩]) :
-    interp (L := AtomSep.IPM.instIpmLogicAtomSep) st = ptsTo dst .full (st.readOrigin 0) := by
-  simp only [interp, horig, interpFrom, Kind.dq, MemState.readOrigin,
-    ipm_atomsep_sepConj, ipm_atomsep_emp, ipm_atomsep_ptsTo, sepConj_emp]
+private theorem bufCell_write_rep (dst : BitVec 64) (bs : List (BitVec 8)) (off : Nat)
+    (w : MemW) (v : Val) (b : BitVec 8)
+    (hBound : bs.length ≤ 2 ^ 64) (hRange : off + w.bytes ≤ bs.length)
+    (hEnc : Val.encodeLE w v = List.replicate w.bytes b) :
+    (BufCell.init dst .full bs).write (dst + BitVec.ofNat 64 off) w v =
+      some [.init dst .full (updateBytes bs off (List.replicate w.bytes b))] := by
+  rw [BufCell.write_init_at dst bs off w v hBound hRange, hEnc]
 
-/-- Single-origin replicated-byte store stepper over `WorldState Unit`. -/
-private theorem wpOps_store_rep_world
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {mw : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val}
-    {k : List Val → SepProp} {w : WorldState Unit} {F : SepProp}
-    {dst n : BitVec 64} {b : BitVec 8} {covered off : Nat}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩])
-    (hws : w.mem.WellSized)
-    (hpref : (w.mem.readOrigin 0).take covered = List.replicate covered b)
-    (hoff : off ≤ covered)
-    (hbnd : off + mw.bytes ≤ n.toNat)
-    (hAddr : (envGet env addrVar).as64 = dst + BitVec.ofNat 64 off)
-    (hVal : Val.encodeLE mw (envGet env valVar) = List.replicate mw.bytes b)
-    (hCont : ∀ w' : WorldState Unit,
-      w'.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩] →
-      w'.mem.WellSized →
-      (w'.mem.readOrigin 0).take (off + mw.bytes) = List.replicate (off + mw.bytes) b →
-      (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w' ∗ F) ⊢
-        wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest env k) :
-    (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit
-        (.store mw addrVar valVar :: rest) env k := by
-  let s : Slice := ⟨0, off, mw.bytes⟩
-  have hWr : Writable w.mem.origins s :=
-    ⟨⟨.mut, ⟨dst, n.toNat⟩⟩, by simp [horig, s], rfl, hNoWrap, by dsimp [s]; omega⟩
-  have hRes : Resolves w.mem.origins (envGet env addrVar).as64 mw.bytes s :=
-    ⟨rfl, ⟨.mut, ⟨dst, n.toNat⟩⟩, by simp [horig, s], hNoWrap, by dsimp [s]; omega, hAddr⟩
-  refine wpOps_store_world_erased hWr hRes hws ?_
-  let w' := w.withMem (w.mem.writeSlice s (Val.encodeLE mw (envGet env valVar)))
-  have horig' : w'.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩] := horig
-  have hws' : w'.mem.WellSized :=
-    wellSized_writeSlice hws (by rw [hVal, List.length_replicate]) fun o ho => by
-      simp [horig, s] at ho; subst ho; dsimp [s]; omega
-  have hlen0 : (w.mem.bytes 0).length = n.toNat := hws 0 ⟨.mut, ⟨dst, n.toNat⟩⟩ (by simp [horig])
-  have hpref' : (w'.mem.readOrigin 0).take (off + mw.bytes) = List.replicate (off + mw.bytes) b := by
-    change (spliceBytes (w.mem.bytes 0) off mw.bytes (Val.encodeLE mw (envGet env valVar))).take
-      (off + mw.bytes) = _
-    rw [hVal]
-    exact spliceBytes_take_replicate hpref hoff (by omega)
-  exact hCont w' horig' hws' hpref'
+private theorem bufCell_write_rep_zero (dst : BitVec 64) (bs : List (BitVec 8))
+    (w : MemW) (v : Val) (b : BitVec 8)
+    (hBound : bs.length ≤ 2 ^ 64) (hRange : w.bytes ≤ bs.length)
+    (hEnc : Val.encodeLE w v = List.replicate w.bytes b) :
+    (BufCell.init dst .full bs).write dst w v =
+      some [.init dst .full (updateBytes bs 0 (List.replicate w.bytes b))] := by
+  rw [BufCell.write_init_zero dst bs w v hBound hRange, hEnc]
 
-/-- Reduce a projected `(L2.dceBlock ...).term` and step `wpTerm` (also stepping `wpOps []`). -/
-local macro "step_l2_term" : tactic =>
-  `(tactic| (
-    rw [← arm64_logic_entails]
-    try refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
-    first
-    | refine ProofLib.V4.Tactics.wpTerm_ret_erased (A := arm64V4Arch) ?_
-    | refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
-    | refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
-    simp only [envGetList, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, List.length_nil,
-      L2.cmpPredInvert, evalCorePureOp, evalCmpPred, argAt, Val.asInt_int, Val.asBool,
-      List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.map,
-      envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-      Val.encodeLE, W.bits, Nat.reduceAdd, arm64_logic_entails, arm64_logic_sepConj]))
-
-/-! ## 2. V4 Specification & Modular Block Proofs of `memset_l2` -/
+/-! ## 2. ProofLib V5 Tier 1 (`BufReaches`) Proof of `memset_l2` -/
 
 private def memsetV4Spec (oldBs : List (BitVec 8)) : V4CallSpec SepProp where
   cc := 0
@@ -273,423 +231,366 @@ private def memsetV4Spec (oldBs : List (BitVec 8)) : V4CallSpec SepProp where
         ptsTo dst .full (List.replicate n.toNat (c.truncate 8)) ∗ ⌜ret = dst⌝
     | _, _ => ⌜False⌝
 
-private abbrev memsetUnitSpec : ShallowState Unit SepProp :=
-  ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)
-
-private abbrev memsetPost (oldBs : List (BitVec 8)) (dst c n : BitVec 64) : List Val → SepProp :=
-  fun rets => (memsetV4Spec oldBs).post [.int .w64 dst, .int .w64 c, .int .w64 n] rets
-
-private theorem memset_finish_ret {oldBs : List (BitVec 8)} {dst c n : BitVec 64}
-    {w : WorldState Unit} {F : SepProp}
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩])
-    (hws : w.mem.WellSized)
-    (hfull : (w.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8)) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢ memsetPost oldBs dst c n [.int .w64 dst] := by
-  have hlen : (w.mem.readOrigin 0).length = n.toNat :=
-    hws 0 ⟨.mut, ⟨dst, n.toNat⟩⟩ (by simp [horig])
-  have hbytes : w.mem.readOrigin 0 = List.replicate n.toNat (c.truncate 8) := by
-    rw [← List.take_of_length_le (Nat.le_of_eq hlen), hfull]
-  simp only [memsetPost, memsetV4Spec, memsetUnitSpec, interpWorld, ShallowState.unit,
-    ipm_atomsep_sepConj, ipm_atomsep_emp, sepConj_emp]
-  change (interp (L := AtomSep.IPM.instIpmLogicAtomSep) w.mem ∗ F) ⊢ _
-  rw [interp_singleMut_eq horig, hbytes]
-  exact Entails.trans (sepConj_elim_left _ F) (pure_sepConj_intro_right trivial (Entails.refl _))
-
--- Block 13: `ret [dst]`
-private theorem memset_blk13
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩])
-    (hws : w.mem.WellSized)
-    (hfull : (w.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8)) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit 13 [.int .w64 dst] := by
-  wp_erased_steps; step_l2_term
-  exact memset_finish_ret horig hws hfull
-
--- Block 12: `1 ≤ n ≤ 2` (two 1-byte stores, then `br 13`)
-private theorem memset_blk12
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hlo : 1 ≤ n.toNat) (hhi : n.toNat ≤ 2)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        12 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (val_encodeLE_w8_trunc c) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 1) (off := n.toNat - 1) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega)
-    (by simpa [envGet, Val.as64, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux] using
-          bv64_add_neg_ofNat dst n (k := 1) (by omega))
-    (val_encodeLE_w8_trunc c) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  have hfull : (w2.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 1 + 1 = n.toNat by omega] using hpref2
-  exact memset_blk13 horig2 hws2 hfull
-
--- Block 10: `3 ≤ n ≤ 4` (two 2-byte stores via `bfi`, then `ret`)
-private theorem memset_blk10
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hlo : 3 ≤ n.toNat) (hhi : n.toNat ≤ 4)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        10 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (val_encodeLE_w16_bfi c) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 2) (off := n.toNat - 2) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega)
-    (by simpa [envGet, Val.as64] using bv64_add_neg_ofNat dst n (k := 2) (by omega))
-    (val_encodeLE_w16_bfi c) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  have hfull : (w2.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 2 + 2 = n.toNat by omega] using hpref2
-  exact memset_finish_ret horig2 hws2 hfull
-
--- Block 11: `5 ≤ n ≤ 8` (two 4-byte stores, then `ret`)
-private theorem memset_blk11
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hlo : 5 ≤ n.toNat) (hhi : n.toNat ≤ 8)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        11 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, W.bits,
-          MemW.bytes] using val_encodeLE_w32_rep4 c) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 4) (off := n.toNat - 4) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega)
-    (by simpa [envGet, Val.as64] using bv64_add_neg_ofNat dst n (k := 4) (by omega))
-    (by simpa [envGet, BitVec.zero_or, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, W.bits,
-          MemW.bytes] using val_encodeLE_w32_rep4 c) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  have hfull : (w2.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 4 + 4 = n.toNat by omega] using hpref2
-  exact memset_finish_ret horig2 hws2 hfull
-
--- Block 14: `9 ≤ n ≤ 16` (two 8-byte stores, then `ret`)
-private theorem memset_blk14
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hlo : 9 ≤ n.toNat) (hhi : n.toNat ≤ 16)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        14 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  have hVal14 : Val.encodeLE .w64 (.int .w64 (((c.truncate 32).zeroExtend 64 &&& 0xff#64) * 0x0101010101010101#64)) =
-      List.replicate 8 (c.truncate 8) := by
-    rw [bv64_zext32_trunc32_and_ff]; exact val_encodeLE_w64_rep8 (c.truncate 8)
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, W.bits,
-          MemW.bytes] using hVal14) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 8) (off := n.toNat - 8) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega)
-    (by simpa [envGet, Val.as64] using bv64_add_neg_ofNat dst n (k := 8) (by omega))
-    (by simpa [envGet, BitVec.zero_or, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, W.bits,
-          MemW.bytes] using hVal14) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  have hfull : (w2.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 8 + 8 = n.toNat by omega] using hpref2
-  exact memset_finish_ret horig2 hws2 hfull
-
--- Block 8: `17 ≤ n ≤ 32` (four 8-byte stores, then `ret`)
-private theorem memset_blk8
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hlo : 17 ≤ n.toNat) (hhi : n.toNat ≤ 32)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        8 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  have hVal8 : Val.encodeLE .w64 (.int .w64 ((c &&& 0xff#64) * 0x0101010101010101#64)) =
-      List.replicate 8 (c.truncate 8) := by
-    rw [bv64_and_ff]; exact val_encodeLE_w64_rep8 (c.truncate 8)
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal8) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 8) (off := 8) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal8) fun w2 horig2 hws2 hpref2 => ?_
-  wp_erased_steps
-  have hAddrTail1 : dst + n + 0xfffffffffffffff0#64 = dst + BitVec.ofNat 64 (n.toNat - 16) :=
-    bv64_add_neg_ofNat dst n (k := 16) (by omega)
-  refine wpOps_store_rep_world hNoWrap horig2 hws2 (covered := 16) (off := n.toNat - 16) (b := c.truncate 8)
-    hpref2 (by omega) (by dsimp [MemW.bytes]; omega) (by simpa [envGet, Val.as64] using hAddrTail1)
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal8) fun w3 horig3 hws3 hpref3 => ?_
-  wp_erased_steps
-  have hAddrTail2 : dst + n + 0xfffffffffffffff0#64 + 8#64 = dst + BitVec.ofNat 64 (n.toNat - 8) := by
-    rw [hAddrTail1, bv64_add_ofNat_add]; congr 2; omega
-  refine wpOps_store_rep_world hNoWrap horig3 hws3 (covered := n.toNat - 8) (off := n.toNat - 8) (b := c.truncate 8)
-    (by simpa [MemW.bytes, show n.toNat - 16 + 8 = n.toNat - 8 by omega] using hpref3)
-    (by omega) (by dsimp [MemW.bytes]; omega) (by simpa [envGet, Val.as64] using hAddrTail2)
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal8) fun w4 horig4 hws4 hpref4 => ?_
-  step_l2_term
-  have hfull : (w4.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 8 + 8 = n.toNat by omega] using hpref4
-  exact memset_finish_ret horig4 hws4 hfull
-
--- Block 3: `n > 32` tail epilogue (`covered ≥ n - 16` → two 8-byte stores at `n - 16`, `n - 8` → `ret`)
-private theorem memset_blk3
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    {covered : Nat}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hgt : 32 < n.toNat) (hcov : n.toNat - 16 ≤ covered)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized)
-    (hpref : (w.mem.readOrigin 0).take covered = List.replicate covered (c.truncate 8)) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        3 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  have hVal3 : Val.encodeLE .w64 (.int .w64 ((c &&& 0xff#64) * 0x0101010101010101#64)) =
-      List.replicate 8 (c.truncate 8) := by
-    rw [bv64_and_ff]; exact val_encodeLE_w64_rep8 (c.truncate 8)
-  have hAddrTail1 : dst + n + 0xfffffffffffffff0#64 = dst + BitVec.ofNat 64 (n.toNat - 16) :=
-    bv64_add_neg_ofNat dst n (k := 16) (by omega)
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := covered) (off := n.toNat - 16) (b := c.truncate 8)
-    hpref (by omega) (by dsimp [MemW.bytes]; omega) (by simpa [envGet, Val.as64] using hAddrTail1)
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal3) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  have hAddrTail2 : dst + n + 0xfffffffffffffff0#64 + 8#64 = dst + BitVec.ofNat 64 (n.toNat - 8) := by
-    rw [hAddrTail1, bv64_add_ofNat_add]; congr 2; omega
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := n.toNat - 8) (off := n.toNat - 8) (b := c.truncate 8)
-    (by simpa [MemW.bytes, show n.toNat - 16 + 8 = n.toNat - 8 by omega] using hpref1)
-    (by omega) (by dsimp [MemW.bytes]; omega) (by simpa [envGet, Val.as64] using hAddrTail2)
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal3) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  have hfull : (w2.mem.readOrigin 0).take n.toNat = List.replicate n.toNat (c.truncate 8) := by
-    simpa [MemW.bytes, show n.toNat - 8 + 8 = n.toNat by omega] using hpref2
-  exact memset_finish_ret horig2 hws2 hfull
-
--- Block 2: aligned 16-byte loop via `regionLiftTerm_loop`
-private theorem memset_blk2_loop
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    {off rem covered : Nat} {w : WorldState Unit} {F : SepProp}
-    (hgt : 32 < n.toNat)
-    (hhi : off + 16 * (rem + 1) ≤ n.toNat - 1)
-    (hlo : n.toNat - 16 ≤ off + 16 * (rem + 1))
-    (hcov : off ≤ covered)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized)
-    (hpref : (w.mem.readOrigin 0).take covered = List.replicate covered (c.truncate 8)) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        2 [.int .w64 dst, .int .w64 c, .int .w64 n,
-           .int .w64 (rep8 (c.truncate 8)),
-           .int .w64 (BitVec.ofNat 64 (rem + 1)),
-           .int .w64 (dst + BitVec.ofNat 64 off)] := by
+private theorem memset_bufReaches
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (dst c n : BitVec 64) (oldBs : List (BitVec 8))
+    (hlen : oldBs.length = n.toNat) (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64) :
+    BufReaches (promoteFn memset_l2 Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [.int .w64 dst] nrs) ∧
+        m' = [.init dst .full (List.replicate n.toNat (c.truncate 8))])
+      0 [.int .w64 dst, .int .w64 c, .int .w64 n] (initRegs Mem2RegPlan.empty)
+      [.init dst .full oldBs] := by
   let b := c.truncate 8
-  let post := memsetPost oldBs dst c n
-  let loopInv : List Val → WorldState Unit → Prop := fun args w' =>
-    32 < n.toNat ∧
-    ∃ off' rem' cov' : Nat,
-      args = [.int .w64 dst, .int .w64 c, .int .w64 n,
-              .int .w64 (rep8 b),
-              .int .w64 (BitVec.ofNat 64 (rem' + 1)),
-              .int .w64 (dst + BitVec.ofNat 64 off')] ∧
-      off' + 16 * (rem' + 1) ≤ n.toNat - 1 ∧
-      n.toNat - 16 ≤ off' + 16 * (rem' + 1) ∧
-      off' ≤ cov' ∧
-      w'.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩] ∧
-      w'.mem.WellSized ∧
-      (w'.mem.readOrigin 0).take cov' = List.replicate cov' b
-  let loopExit : RegionPost Unit := fun _ args w' =>
-    32 < n.toNat ∧
-    args = [.int .w64 dst, .int .w64 c, .int .w64 n] ∧
-    w'.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩] ∧
-    w'.mem.WellSized ∧
-    ∃ cov', n.toNat - 16 ≤ cov' ∧
-      (w'.mem.readOrigin 0).take cov' = List.replicate cov' b
-  let loopMeas : List Val → WorldState Unit → Nat := fun args _ =>
-    match args with | [_, _, _, _, remVal, _] => remVal.as64.toNat | _ => 0
-  have hLoop : RegionLiftTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-      post post onExit memsetUnitSpec { entry := 2, bodyBlocks := [2], exits := [3] } loopInv loopExit := by
-    refine regionLiftTerm_loop loopInv loopMeas loopExit fun m => ?_
-    intro args w' F' ⟨hInv, hMeas⟩ hExit
-    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
-    rcases hInv with ⟨hgt', off', rem', cov', rfl, hhi', hlo', hcov', horig', hws', hpref'⟩
-    have hnlt : n.toNat < 2 ^ 64 := n.isLt
-    have hremLt : rem' + 1 < 2 ^ 64 := by omega
-    have hm : m = rem' + 1 := by
-      have h1 : (BitVec.ofNat 64 (rem' + 1)).toNat = rem' + 1 := by
-        simp [Nat.mod_eq_of_lt hremLt]
-      dsimp only [loopMeas, Val.as64] at hMeas; omega
-    wp_erased_steps
-    refine wpOps_store_rep_world hNoWrap horig' hws' (covered := cov') (off := off') (b := b)
-      hpref' hcov' (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-      (val_encodeLE_w64_rep8 b) fun w1 horig1 hws1 hpref1 => ?_
-    wp_erased_steps
-    refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := off' + 8) (off := off' + 8) (b := b)
-      hpref1 (by omega) (by dsimp [MemW.bytes]; omega)
-      (by simp [envGet])
-      (val_encodeLE_w64_rep8 b) fun w2 horig2 hws2 hpref2 => ?_
-    wp_erased_steps; step_l2_term
-    have hpref2' : (w2.mem.readOrigin 0).take (off' + 16) = List.replicate (off' + 16) b := by
-      simpa [MemW.bytes, show off' + 8 + 8 = off' + 16 by omega] using hpref2
-    cases rem' with
+  let pfn := promoteFn memset_l2 Mem2RegPlan.empty
+  let Stop : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 dst] nrs) ∧ m' = [.init dst .full (List.replicate n.toNat b)]
+  have hFinish : ∀ curBs : List (BitVec 8),
+      curBs.length = n.toNat → curBs.take n.toNat = List.replicate n.toNat b →
+      curBs = List.replicate n.toNat b := fun curBs hl hf => by
+    rwa [← List.take_of_length_le (Nat.le_of_eq hl)]
+  have hVal8 : Val.encodeLE .w64 (.int .w64 ((c &&& 0xff#64) * 0x0101010101010101#64)) =
+      List.replicate 8 b := by
+    rw [bv64_and_ff]; exact val_encodeLE_w64_rep8 b
+  have hVal14 : Val.encodeLE .w64 (.int .w64 (((c.truncate 32).zeroExtend 64 &&& 0xff#64) * 0x0101010101010101#64)) =
+      List.replicate 8 b := by
+    rw [bv64_zext32_trunc32_and_ff]; exact val_encodeLE_w64_rep8 b
+  -- Block 13: `ret [dst]`
+  have hBlk13 : ∀ curBs : List (BitVec 8),
+      curBs.length = n.toNat → curBs.take n.toNat = List.replicate n.toNat b →
+      BufReaches pfn symAddr ab 0#64 Stop 13 [.int .w64 dst] [] [.init dst .full curBs] := by
+    intro curBs hl hf
+    buf_enter; buf_pure
+    exact ⟨⟨[], rfl⟩, by rw [hFinish curBs hl hf]⟩
+  -- Block 3: `n > 32` tail epilogue (`covered ≥ n - 16`)
+  have hBlk3 : ∀ (covered : Nat) (curBs : List (BitVec 8)),
+      32 < n.toNat → n.toNat - 16 ≤ covered → curBs.length = n.toNat →
+      curBs.take covered = List.replicate covered b →
+      BufReaches pfn symAddr ab 0#64 Stop 3
+        [.int .w64 dst, .int .w64 c, .int .w64 n] [] [.init dst .full curBs] := by
+    intro covered curBs hgt hcov hl hpref
+    have hAddr1 : dst + n + 0xfffffffffffffff0#64 = dst + BitVec.ofNat 64 (n.toNat - 16) :=
+      bv64_add_neg_ofNat dst n _ (k := 16) (by omega)
+    have hAddr2 : dst + n + 0xfffffffffffffff0#64 + 8#64 = dst + BitVec.ofNat 64 (n.toNat - 8) := by
+      rw [hAddr1, bv64_add_ofNat_add]; congr 2; omega
+    let bs1 := updateBytes curBs (n.toNat - 16) (List.replicate 8 b)
+    have hl1 : bs1.length = n.toNat :=
+      (updateBytes_length (by rw [List.length_replicate, hl]; omega)).trans hl
+    have hpref1 : bs1.take (n.toNat - 8) = List.replicate (n.toNat - 8) b :=
+      updateBytes_take_replicate_eq hpref (by omega) (by omega) (by omega)
+    let bs2 := updateBytes bs1 (n.toNat - 8) (List.replicate 8 b)
+    have hl2 : bs2.length = n.toNat :=
+      (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+    have hpref2 : bs2.take n.toNat = List.replicate n.toNat b :=
+      updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+    buf_enter; buf_pure
+    buf_store 0
+    · rw [hAddr1]
+      exact bufCell_write_rep dst curBs (n.toNat - 16) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+    buf_pure
+    buf_store 0
+    · rw [hAddr2]
+      exact bufCell_write_rep dst bs1 (n.toNat - 8) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+    buf_pure
+    exact ⟨⟨[], rfl⟩, congrArg (fun x => [BufCell.init dst .full x]) (hFinish bs2 hl2 hpref2)⟩
+  -- Block 2: aligned 16-byte loop
+  have hBlk2 : ∀ (rem off covered : Nat) (curBs : List (BitVec 8)),
+      32 < n.toNat →
+      off + 16 * (rem + 1) ≤ n.toNat - 1 →
+      n.toNat - 16 ≤ off + 16 * (rem + 1) →
+      off ≤ covered → curBs.length = n.toNat →
+      curBs.take covered = List.replicate covered b →
+      BufReaches pfn symAddr ab 0#64 Stop 2
+        [.int .w64 dst, .int .w64 c, .int .w64 n,
+         .int .w64 (rep8 b), .int .w64 (BitVec.ofNat 64 (rem + 1)),
+         .int .w64 (dst + BitVec.ofNat 64 off)]
+        [] [.init dst .full curBs] := by
+    intro rem
+    induction rem with
     | zero =>
-      simp only [Nat.zero_add, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-      exact hExit 3 [.int .w64 dst, .int .w64 c, .int .w64 n] w2 (by simp)
-        (Or.inr ⟨by simp, hgt', rfl, horig2, hws2, off' + 16, by omega, hpref2'⟩)
-    | succ rem'' =>
-      simp only [bv64_ofNat_add2_ne_one (k := rem'') (by omega), ↓reduceIte,
-        bv64_ofNat_succ_sub_one (rem'' + 1), bv64_add_ofNat_add dst off' 16]
-      refine hExit 2 _ w2 (by simp)
-        (Or.inl ⟨rfl, ⟨hgt', off' + 16, rem'', off' + 16, rfl, by omega, by omega, Nat.le_refl _,
-          horig2, hws2, hpref2'⟩, ?_⟩)
-      dsimp only [loopMeas, Val.as64]
-      simp [Nat.mod_eq_of_lt (by omega : rem'' + 1 < 2 ^ 64)]; omega
-  have hStep := hLoop _ w F
-    ⟨hgt, off, rem, covered, rfl, hhi, hlo, hcov, horig, hws, hpref⟩
-    (fun exitBlk exitArgs w' hb hPost => by
-      simp only [List.mem_singleton] at hb; subst hb
-      rcases hPost with ⟨hgt', rfl, horig', hws', cov', hcov', hpref'⟩
-      exact memset_blk3 hNoWrap hgt' hcov' horig' hws' hpref')
-  rw [← arm64_logic_entails, ← arm64_logic_sepConj]
-  exact hStep
-
--- Block 1: `n > 32` preheader → initial 16B store at `dst`, then `br 2`
-private theorem memset_blk1
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {oldBs : List (BitVec 8)} {dst c n : BitVec 64} {w : WorldState Unit} {F : SepProp}
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (hgt : 32 < n.toNat)
-    (horig : w.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩]) (hws : w.mem.WellSized) :
-    (interpWorld memsetUnitSpec w ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        1 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps
-  have hVal1 : Val.encodeLE .w64 (.int .w64 ((c &&& 0xff#64) * 0x0101010101010101#64)) =
-      List.replicate 8 (c.truncate 8) := by
-    rw [bv64_and_ff]; exact val_encodeLE_w64_rep8 (c.truncate 8)
-  refine wpOps_store_rep_world hNoWrap horig hws (covered := 0) (off := 0) (b := c.truncate 8)
-    (by simp) (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal1) fun w1 horig1 hws1 hpref1 => ?_
-  wp_erased_steps
-  refine wpOps_store_rep_world hNoWrap horig1 hws1 (covered := 8) (off := 8) (b := c.truncate 8)
-    hpref1 (by omega) (by dsimp [MemW.bytes]; omega) (by simp [envGet])
-    (by simpa [envGet, BitVec.zero_or, MemW.bytes] using hVal1) fun w2 horig2 hws2 hpref2 => ?_
-  step_l2_term
-  let off0 := 16 - dst.toNat % 16
-  let k0 := (n.toNat + dst.toNat % 16 - 17) / 16
-  have hk0Pos : 1 ≤ k0 := by dsimp [k0]; omega
-  have hRepEq : (c.truncate 32).zeroExtend 64 &&& 0xff#64 = (c.truncate 8).zeroExtend 64 :=
-    bv64_zext32_trunc32_and_ff c
-  have hPtrEq : (dst &&& 0xfffffffffffffff0#64) + 0x10#64 = dst + BitVec.ofNat 64 off0 :=
-    bv64_align16_add16 dst
-  have hCntEq : ((dst + n - (dst &&& 0xfffffffffffffff0#64)) - 0x11#64) >>> 4 =
-      BitVec.ofNat 64 ((k0 - 1) + 1) := by
-    rw [show (k0 - 1) + 1 = k0 by omega]
-    exact bv64_loop_count dst n hgt
-  rw [BitVec.zero_or, hRepEq, hPtrEq, hCntEq]
-  exact memset_blk2_loop hNoWrap hgt (off := off0) (rem := k0 - 1) (covered := 16)
-    (by dsimp [off0, k0]; omega) (by dsimp [off0, k0]; omega) (by dsimp [off0]; omega)
-    horig2 hws2 (by simpa [MemW.bytes] using hpref2)
-
--- Block 0: entry size-dispatch tree (`0`, `1..2`, `3..4`, `5..8`, `9..16`, `17..32`, `>32`)
-private theorem memset_wpBlock0
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    (oldBs : List (BitVec 8)) (dst c n : BitVec 64)
-    (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
-    (w0 : WorldState Unit) (F : SepProp)
-    (horig0 : w0.mem.origins = [some ⟨.mut, ⟨dst, n.toNat⟩⟩])
-    (hws0 : w0.mem.WellSized) :
-    (interpWorld memsetUnitSpec w0 ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memset_l2 ab
-        (memsetPost oldBs dst c n) (memsetPost oldBs dst c n) onExit
-        0 [.int .w64 dst, .int .w64 c, .int .w64 n] := by
-  wp_erased_steps; step_l2_term
-  wp_erased_split hLe32
-  · have hnLe32 : n.toNat ≤ 32 := by simpa [BitVec.ule] using hLe32
-    -- Block 4: `n == 0` → 13 else 5
-    wp_erased_steps; step_l2_term
-    wp_erased_split hZero
-    · have hn0 : n.toNat = 0 := by
-        have := LawfulBEq.eq_of_beq hZero; simp [this]
-      exact memset_blk13 horig0 hws0 (by simp [hn0])
-    · have hnPos : 1 ≤ n.toNat := by
-        have hne : n ≠ 0#64 := fun heq => by simp [heq] at hZero
+      intro off covered curBs hgt hhi hlo hcov hl hpref
+      let bs1 := updateBytes curBs off (List.replicate 8 b)
+      have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl]; omega)).trans hl
+      have hpref1 : bs1.take (off + 8) = List.replicate (off + 8) b :=
+        updateBytes_take_replicate hpref hcov (by omega)
+      let bs2 := updateBytes bs1 (off + 8) (List.replicate 8 b)
+      have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+      have hpref2 : bs2.take (off + 16) = List.replicate (off + 16) b :=
+        updateBytes_take_replicate_eq hpref1 (Nat.le_refl _) (by omega) (by omega)
+      buf_enter; buf_pure
+      buf_store 0
+      · exact bufCell_write_rep dst curBs off .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w64_rep8 b)
+      buf_pure
+      buf_store 0
+      · rw [bv64_add_ofNat_add]
+        exact bufCell_write_rep dst bs1 (off + 8) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w64_rep8 b)
+      buf_pure
+      buf_branch
+      · rename_i hT; simp at hT
+      · exact hBlk3 (off + 16) bs2 hgt (by omega) hl2 hpref2
+    | succ rem' ih =>
+      intro off covered curBs hgt hhi hlo hcov hl hpref
+      let bs1 := updateBytes curBs off (List.replicate 8 b)
+      have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl]; omega)).trans hl
+      have hpref1 : bs1.take (off + 8) = List.replicate (off + 8) b :=
+        updateBytes_take_replicate hpref hcov (by omega)
+      let bs2 := updateBytes bs1 (off + 8) (List.replicate 8 b)
+      have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+      have hpref2 : bs2.take (off + 16) = List.replicate (off + 16) b :=
+        updateBytes_take_replicate_eq hpref1 (Nat.le_refl _) (by omega) (by omega)
+      buf_enter; buf_pure
+      buf_store 0
+      · exact bufCell_write_rep dst curBs off .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w64_rep8 b)
+      buf_pure
+      buf_store 0
+      · rw [bv64_add_ofNat_add]
+        exact bufCell_write_rep dst bs1 (off + 8) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w64_rep8 b)
+      buf_pure
+      buf_branch
+      · rw [bv64_ofNat_succ_sub_one (rem' + 1), bv64_add_ofNat_add dst off 16]
+        exact ih (off + 16) (off + 16) bs2 hgt (by omega) (by omega) (Nat.le_refl _) hl2 hpref2
+      · rename_i hF
+        exfalso
+        have hnlt := n.isLt
+        have hEq : BitVec.ofNat 64 (rem' + 1 + 1) = 1#64 := by simpa using hF
+        have ht := congrArg BitVec.toNat hEq
+        simp [Nat.mod_eq_of_lt (by omega : rem' + 1 + 1 < 2 ^ 64)] at ht
+  -- Block 0: entry size-dispatch tree
+  buf_enter; buf_pure
+  buf_branch
+  · -- `n ≤ 32` → Block 4
+    rename_i hLe32
+    have hnLe32 : n.toNat ≤ 32 := by simpa [BitVec.ule] using hLe32
+    buf_enter; buf_pure
+    buf_branch
+    · -- `n = 0` → Block 13
+      rename_i hZero
+      have hn0 : n.toNat = 0 := by have := LawfulBEq.eq_of_beq hZero; simp [this]
+      exact hBlk13 oldBs hlen (by simp [hn0])
+    · -- `1 ≤ n ≤ 32` → Block 5
+      rename_i hNz
+      have hnPos : 1 ≤ n.toNat := by
+        have hne : n ≠ 0#64 := fun heq => by simp [heq] at hNz
         have : n.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq (by simpa using hz))
         omega
-      -- Block 5: `n < 5` → 9 else 6
-      wp_erased_steps; step_l2_term
-      wp_erased_split hLt5
-      · have hnLt5 : n.toNat < 5 := by simpa [BitVec.ult] using hLt5
-        -- Block 9: `n < 3` → 12 else 10
-        wp_erased_steps; step_l2_term
-        wp_erased_split hLt3
-        · have hnLt3 : n.toNat < 3 := by simpa [BitVec.ult] using hLt3
-          exact memset_blk12 hNoWrap hnPos (by omega) horig0 hws0
-        · have hnGe3 : 3 ≤ n.toNat := by
-            have : ¬ n.toNat < 3 := by simpa [BitVec.ult] using hLt3
+      buf_enter; buf_pure
+      buf_branch
+      · -- `1 ≤ n < 5` → Block 9
+        rename_i hLt5
+        have hnLt5 : n.toNat < 5 := by simpa [BitVec.ult] using hLt5
+        buf_enter; buf_pure
+        buf_branch
+        · -- `1 ≤ n ≤ 2` → Block 12
+          rename_i hLt3
+          have hnLt3 : n.toNat < 3 := by simpa [BitVec.ult] using hLt3
+          let bs1 := updateBytes oldBs 0 (List.replicate 1 b)
+          have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+          have hpref1 : bs1.take 1 = List.replicate 1 b :=
+            updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+          let bs2 := updateBytes bs1 (n.toNat - 1) (List.replicate 1 b)
+          have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+          have hpref2 : bs2.take n.toNat = List.replicate n.toNat b :=
+            updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+          buf_enter; buf_pure
+          buf_store 0
+          · exact bufCell_write_rep_zero dst oldBs .w8 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w8_trunc c)
+          buf_pure
+          buf_store 0
+          · rw [bv64_add_neg_ofNat dst n _ (k := 1) (by omega)]
+            exact bufCell_write_rep dst bs1 (n.toNat - 1) .w8 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w8_trunc c)
+          buf_pure
+          exact hBlk13 bs2 hl2 hpref2
+        · -- `3 ≤ n ≤ 4` → Block 10
+          rename_i hGe3
+          have hnGe3 : 3 ≤ n.toNat := by
+            have : ¬ n.toNat < 3 := by simpa [BitVec.ult] using hGe3
             omega
-          exact memset_blk10 hNoWrap hnGe3 (by omega) horig0 hws0
-      · have hnGe5 : 5 ≤ n.toNat := by
-          have : ¬ n.toNat < 5 := by simpa [BitVec.ult] using hLt5
+          let bs1 := updateBytes oldBs 0 (List.replicate 2 b)
+          have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+          have hpref1 : bs1.take 2 = List.replicate 2 b :=
+            updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+          let bs2 := updateBytes bs1 (n.toNat - 2) (List.replicate 2 b)
+          have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+          have hpref2 : bs2.take n.toNat = List.replicate n.toNat b :=
+            updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+          buf_enter; buf_pure
+          buf_store 0
+          · exact bufCell_write_rep_zero dst oldBs .w16 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w16_bfi c)
+          buf_pure
+          buf_store 0
+          · rw [bv64_add_neg_ofNat dst n _ (k := 2) (by omega)]
+            exact bufCell_write_rep dst bs1 (n.toNat - 2) .w16 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w16_bfi c)
+          buf_pure
+          exact ⟨⟨[], rfl⟩, congrArg (fun x => [BufCell.init dst .full x]) (hFinish bs2 hl2 hpref2)⟩
+      · -- `5 ≤ n ≤ 32` → Block 6
+        rename_i hGe5
+        have hnGe5 : 5 ≤ n.toNat := by
+          have : ¬ n.toNat < 5 := by simpa [BitVec.ult] using hGe5
           omega
-        -- Block 6: `n < 9` → 11 else 7
-        wp_erased_steps; step_l2_term
-        wp_erased_split hLt9
-        · have hnLt9 : n.toNat < 9 := by simpa [BitVec.ult] using hLt9
-          exact memset_blk11 hNoWrap hnGe5 (by omega) horig0 hws0
-        · have hnGe9 : 9 ≤ n.toNat := by
-            have : ¬ n.toNat < 9 := by simpa [BitVec.ult] using hLt9
+        buf_enter; buf_pure
+        buf_branch
+        · -- `5 ≤ n ≤ 8` → Block 11
+          rename_i hLt9
+          have hnLt9 : n.toNat < 9 := by simpa [BitVec.ult] using hLt9
+          let bs1 := updateBytes oldBs 0 (List.replicate 4 b)
+          have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+          have hpref1 : bs1.take 4 = List.replicate 4 b :=
+            updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+          let bs2 := updateBytes bs1 (n.toNat - 4) (List.replicate 4 b)
+          have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+          have hpref2 : bs2.take n.toNat = List.replicate n.toNat b :=
+            updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+          buf_enter; buf_pure
+          buf_store 0
+          · exact bufCell_write_rep_zero dst oldBs .w32 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w32_rep4 c)
+          buf_pure
+          buf_store 0
+          · rw [bv64_add_neg_ofNat dst n _ (k := 4) (by omega)]
+            exact bufCell_write_rep dst bs1 (n.toNat - 4) .w32 _ b (by omega) (by dsimp [MemW.bytes]; omega) (val_encodeLE_w32_rep4 c)
+          buf_pure
+          exact ⟨⟨[], rfl⟩, congrArg (fun x => [BufCell.init dst .full x]) (hFinish bs2 hl2 hpref2)⟩
+        · -- `9 ≤ n ≤ 32` → Block 7
+          rename_i hGe9
+          have hnGe9 : 9 ≤ n.toNat := by
+            have : ¬ n.toNat < 9 := by simpa [BitVec.ult] using hGe9
             omega
-          -- Block 7: `n < 17` → 14 else 8
-          wp_erased_steps; step_l2_term
-          wp_erased_split hLt17
-          · have hnLt17 : n.toNat < 17 := by simpa [BitVec.ult] using hLt17
-            exact memset_blk14 hNoWrap hnGe9 (by omega) horig0 hws0
-          · have hnGe17 : 17 ≤ n.toNat := by
-              have : ¬ n.toNat < 17 := by simpa [BitVec.ult] using hLt17
+          buf_enter; buf_pure
+          buf_branch
+          · -- `9 ≤ n ≤ 16` → Block 14
+            rename_i hLt17
+            have hnLt17 : n.toNat < 17 := by simpa [BitVec.ult] using hLt17
+            let bs1 := updateBytes oldBs 0 (List.replicate 8 b)
+            have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+            have hpref1 : bs1.take 8 = List.replicate 8 b :=
+              updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+            let bs2 := updateBytes bs1 (n.toNat - 8) (List.replicate 8 b)
+            have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+            have hpref2 : bs2.take n.toNat = List.replicate n.toNat b :=
+              updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+            buf_enter; buf_pure
+            buf_store 0
+            · exact bufCell_write_rep_zero dst oldBs .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal14
+            buf_pure
+            buf_store 0
+            · rw [bv64_add_neg_ofNat dst n _ (k := 8) (by omega)]
+              exact bufCell_write_rep dst bs1 (n.toNat - 8) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal14
+            buf_pure
+            exact ⟨⟨[], rfl⟩, congrArg (fun x => [BufCell.init dst .full x]) (hFinish bs2 hl2 hpref2)⟩
+          · -- `17 ≤ n ≤ 32` → Block 8
+            rename_i hGe17
+            have hnGe17 : 17 ≤ n.toNat := by
+              have : ¬ n.toNat < 17 := by simpa [BitVec.ult] using hGe17
               omega
-            exact memset_blk8 hNoWrap hnGe17 hnLe32 horig0 hws0
-  · have hnGt32 : 32 < n.toNat := by
-      have : ¬ n.toNat ≤ 32 := by simpa [BitVec.ule] using hLe32
+            have hAddr1 : dst + n + 0xfffffffffffffff0#64 = dst + BitVec.ofNat 64 (n.toNat - 16) :=
+              bv64_add_neg_ofNat dst n _ (k := 16) (by omega)
+            have hAddr2 : dst + n + 0xfffffffffffffff0#64 + 8#64 = dst + BitVec.ofNat 64 (n.toNat - 8) := by
+              rw [hAddr1, bv64_add_ofNat_add]; congr 2; omega
+            let bs1 := updateBytes oldBs 0 (List.replicate 8 b)
+            have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+            have hpref1 : bs1.take 8 = List.replicate 8 b :=
+              updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+            let bs2 := updateBytes bs1 8 (List.replicate 8 b)
+            have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+            have hpref2 : bs2.take 16 = List.replicate 16 b :=
+              updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+            let bs3 := updateBytes bs2 (n.toNat - 16) (List.replicate 8 b)
+            have hl3 : bs3.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl2]; omega)).trans hl2
+            have hpref3 : bs3.take (n.toNat - 8) = List.replicate (n.toNat - 8) b :=
+              updateBytes_take_replicate_eq hpref2 (by omega) (by omega) (by omega)
+            let bs4 := updateBytes bs3 (n.toNat - 8) (List.replicate 8 b)
+            have hl4 : bs4.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl3]; omega)).trans hl3
+            have hpref4 : bs4.take n.toNat = List.replicate n.toNat b :=
+              updateBytes_take_replicate_eq hpref3 (by omega) (by omega) (by omega)
+            buf_enter; buf_pure
+            buf_store 0
+            · exact bufCell_write_rep_zero dst oldBs .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+            buf_pure
+            buf_store 0
+            · exact bufCell_write_rep dst bs1 8 .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+            buf_pure
+            buf_store 0
+            · rw [hAddr1]
+              exact bufCell_write_rep dst bs2 (n.toNat - 16) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+            buf_pure
+            buf_store 0
+            · rw [hAddr2]
+              exact bufCell_write_rep dst bs3 (n.toNat - 8) .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+            buf_pure
+            exact ⟨⟨[], rfl⟩, congrArg (fun x => [BufCell.init dst .full x]) (hFinish bs4 hl4 hpref4)⟩
+  · -- `n > 32` → Block 1 → Block 2 → Block 3
+    rename_i hGt32
+    have hnGt32 : 32 < n.toNat := by
+      have : ¬ n.toNat ≤ 32 := by simpa [BitVec.ule] using hGt32
       omega
-    exact memset_blk1 hNoWrap hnGt32 horig0 hws0
+    let bs1 := updateBytes oldBs 0 (List.replicate 8 b)
+    have hl1 : bs1.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hlen]; omega)).trans hlen
+    have hpref1 : bs1.take 8 = List.replicate 8 b :=
+      updateBytes_take_replicate_eq (covered := 0) (by simp) (by omega) (by omega) (by omega)
+    let bs2 := updateBytes bs1 8 (List.replicate 8 b)
+    have hl2 : bs2.length = n.toNat := (updateBytes_length (by rw [List.length_replicate, hl1]; omega)).trans hl1
+    have hpref2 : bs2.take 16 = List.replicate 16 b :=
+      updateBytes_take_replicate_eq hpref1 (by omega) (by omega) (by omega)
+    buf_enter; buf_pure
+    buf_store 0
+    · exact bufCell_write_rep_zero dst oldBs .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+    buf_pure
+    buf_store 0
+    · exact bufCell_write_rep dst bs1 8 .w64 _ b (by omega) (by dsimp [MemW.bytes]; omega) hVal8
+    buf_pure
+    let off0 := 16 - dst.toNat % 16
+    let k0 := (n.toNat + dst.toNat % 16 - 17) / 16
+    have hk0Pos : 1 ≤ k0 := by dsimp [k0]; omega
+    have hRepEq : (c.truncate 32).zeroExtend 64 &&& 0xff#64 = b.zeroExtend 64 :=
+      bv64_zext32_trunc32_and_ff c
+    have hPtrEq : (dst &&& 0xfffffffffffffff0#64) + 0x10#64 = dst + BitVec.ofNat 64 off0 :=
+      bv64_align16_add16 dst
+    have hCntEq : ((dst + n - (dst &&& 0xfffffffffffffff0#64)) - 0x11#64) >>> 4 =
+        BitVec.ofNat 64 ((k0 - 1) + 1) := by
+      rw [show (k0 - 1) + 1 = k0 by omega]
+      exact bv64_loop_count dst n hnGt32
+    rw [hRepEq, hPtrEq, hCntEq]
+    exact hBlk2 (k0 - 1) off0 16 bs2 hnGt32
+      (by dsimp [off0, k0]; omega) (by dsimp [off0, k0]; omega) (by dsimp [off0]; omega) hl2 hpref2
+
+private theorem memset_l2_ct_ok :
+    checkV4FnCt memset_l2 [true, false, true] true = true := by
+  decide +kernel
+
+/-- Zero-reproof V5 CT lift of `memset_bufReaches`: upgrades the entire 66-instruction
+    `compiler_rt.fastMemset` body into `.traced` `wpTracedFn` pinned to `canonicalV4IrDelta`
+    depending only on `(dst, n)` (both fill byte `c` and prior buffer bytes `oldBs` stay secret). -/
+private theorem memset_wpTracedFn_ct
+    (envCtx : Arm64EnvCtx) (callRec : TracedCallHandler SepProp AsmCore.RegWidth)
+    (callInd : TracedCallIndEnv SepProp AsmCore.RegWidth)
+    (hCallMono : TracedCallHandlerMono arm64V4Arch.logic callRec)
+    (ab : AllocaId → BitVec 64)
+    (dst c n : BitVec 64) (oldBs : List (BitVec 8))
+    (hlen : oldBs.length = n.toNat) (hNoWrap : dst.toNat + n.toNat ≤ 2 ^ 64)
+    (F : SepProp) (post tailPost : List Val → SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List Arm64.Effect → Prop)
+    (hPost : (ptsTo dst .full (List.replicate n.toNat (c.truncate 8)) ∗ F) ⊢
+      post [.int .w64 dst]) :
+    (AtomSep.Effects.ctUnboundedCtx ∗ ditOwn .discarded true ∗ ptsTo dst .full oldBs ∗ F) ⊢
+      wpTracedFn arm64TracedArch envCtx ({} : Arm64CallCfg) callRec callInd memset_l2 ab
+        (fun rs delta =>
+          ⌜delta = canonicalV4IrDelta memset_l2 (arm64V4Arch.symAddr envCtx) ab 0#64
+            [some (.int .w64 dst), none, some (.int .w64 n)]⌝ ∗ post rs)
+        (fun rs delta =>
+          ⌜delta = canonicalV4IrDelta memset_l2 (arm64V4Arch.symAddr envCtx) ab 0#64
+            [some (.int .w64 dst), none, some (.int .w64 n)]⌝ ∗ tailPost rs)
+        onExit [.int .w64 dst, .int .w64 c, .int .w64 n] [] := by
+  have h := bufReaches_to_wpTracedFn_ct (envCtx := envCtx) (cfg := ({} : Arm64CallCfg))
+    (raw := BufRawSem.empty) (callRec := callRec) (callInd := callInd)
+    (fn := memset_l2) (ab := ab) (entryPub := [true, false, true])
+    (args := [.int .w64 dst, .int .w64 c, .int .w64 n])
+    (rets := [.int .w64 dst])
+    (m₀ := [.init dst .full oldBs])
+    (m₁ := [.init dst .full (List.replicate n.toNat (c.truncate 8))])
+    (F := F) (post := post) (tailPost := tailPost) (onExit := onExit)
+    hCallMono memset_l2_ct_ok rfl
+    (memset_bufReaches (arm64V4Arch.symAddr envCtx) ab dst c n oldBs hlen hNoWrap)
+    (by simpa only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp] using hPost)
+  exact Entails.trans (by simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp]; exact Entails.refl _) h
 
 /-! ## 3. Exported `AbiCallOk` & `@[fn_spec "memset"]` Contracts -/
 
@@ -702,25 +603,22 @@ theorem memset_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (CodeAtomLoaded memsetAtom pl) (memsetSpec oldBs) := by
   let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) memset_ccTable
   have hLower := memset_lowerSound onExit pl (CodeAtomLoaded memsetAtom pl) envCtx
-    (Entails.refl _) (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noRelocs rfl))
-  have hAbi : AbiCallOk onExit (pl.atomAddr memsetAtom.id) (CodeAtomLoaded memsetAtom pl)
-      (V4CallSpec.toAbiSpec memset_cc (memset_hints.frameSize + memset_hints.maxCalleeStack)
-        (memsetV4Spec oldBs)) := by
-    refine abiCallOk_of_abiLowerSoundTermNoTpidr_noAllocas rfl hLower fun args ab => ?_
-    dsimp only [memsetV4Spec]
-    split
-    · rename_i dst c n
-      refine pure_sepConj_elim_left fun ⟨hlen, hNoWrap⟩ => ?_
-      let w0 : WorldState Unit := ⟨MemState.ofSingleMut dst oldBs, ()⟩
-      have hWp := memset_wpBlock0 (envCtx := envCtx) (ab := ab) (onExit := fun out _ => onExit out)
-        oldBs dst c n hNoWrap w0 emp
-        (by simp [w0, MemState.ofSingleMut, hlen]) (MemState.wellSized_ofSingleMut dst oldBs)
-      change (interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep) ShallowState.unit w0 ∗ emp) ⊢ _ at hWp
-      rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), interp_ofSingleMut, sepConj_emp] at hWp
-      exact hWp
-    · exact pure_elim False.elim
-  exact AbiCallOk.conseq (by dsimp only [memsetSpec, memset_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hAbi
+    (Entails.refl _) (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noRelocs rfl))
+  refine abiCallOk_of_funcIR_buf_noTpidr_conseq (plan := Mem2RegPlan.empty)
+    (checkMem2Reg_empty _) rfl (by dsimp only [memsetSpec, memset_hints]; omega) hLower
+    (memsetV4Spec oldBs) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun args ab => ?_
+  dsimp only [memsetV4Spec]
+  split
+  · rename_i dst c n
+    refine pure_sepConj_elim_left fun ⟨hlen, hNoWrap⟩ => ?_
+    refine bufWitness_intro (m₀ := [.init dst .full oldBs])
+      (m₁ := [.init dst .full (List.replicate n.toNat (c.truncate 8))])
+      (F := emp) (rets := [.int .w64 dst])
+      (memset_bufReaches envCtx.symAddr ab dst c n oldBs hlen hNoWrap)
+      (by simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
+      (by simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp]
+          exact pure_sepConj_intro_right trivial (Entails.refl _))
+  · exact pure_elim False.elim
 
 /-- `memsetAtom` satisfies `memsetUninitSpec`. -/
 theorem memset_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :

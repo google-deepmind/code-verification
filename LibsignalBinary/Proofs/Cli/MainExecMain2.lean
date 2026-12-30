@@ -57,10 +57,10 @@ open LibsignalBinary.Proofs.Cli.MainExecDefs (coinsPathBytes)
   tree.entries norm = rawCoins?.map FsEntry.file ∧
   match rawCoins? with
   | none =>
-    fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes coinsPathBytes) (followLast := true)) = some none
   | some _ =>
-    fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes coinsPathBytes) (followLast := true)) = some (tree.lookupName norm) ∧
     fsTreePathHasMode tree norm S_IRUSR = true
 
@@ -139,7 +139,7 @@ theorem read_file_coins_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         0#8 ∉ coinsPathBytes ∧ pathPtr.toNat + coinsPathBytes.length ≤ 2 ^ 64 ∧
         ValidRelFilePath (cStringOfBytes coinsPathBytes) ∧
         tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = none ∧
-        fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
           (cStringOfBytes coinsPathBytes) (followLast := true)) = some none :=
       ⟨hx8, hx0, hx1, hsnz, hsal, hs24, by decide, by decide, hpb, hrel, hent, hres⟩
     rw [eq_true hpure] at hmiss; simp only [AtomSep.pure_true, AtomSep.emp_sepConj] at hmiss
@@ -170,7 +170,7 @@ theorem read_file_coins_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         coinsPathBytes.length < 4096 ∧ 0#8 ∉ coinsPathBytes ∧ pathPtr.toNat + coinsPathBytes.length ≤ 2 ^ 64 ∧
         ValidRelFilePath (cStringOfBytes coinsPathBytes) ∧
         tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file content) ∧
-        fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
           (cStringOfBytes coinsPathBytes) (followLast := true)) =
           some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))) ∧
         fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true ∧

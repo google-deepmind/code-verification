@@ -387,14 +387,15 @@ theorem ReachesFor.step_pure {M : MachineModel} {prefixOk : List M.Event → Pro
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hcont : ReachesFor M prefixOk onExit nextPc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
-        (sepConjFor (regsOwnFor M.world rb') P)) Q) :
+        (sepConjFor (regsOwnFor M.world rb') P)) Q)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesFor M prefixOk onExit pc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
         (sepConjFor (regsOwnFor M.world rb) P)) Q := by
   refine ReachesForCore.step_code32_pure (fun s hinv hrun hpc hcan hread hrb => ?_) hcont
   exact M.sem.step_pure s word inst nextPc rb' hinv hrun
     (by rw [hpc]; exact halign) (by rw [hpc]; exact hcan) (by rw [hpc]; exact hread)
-    hdec (by rw [hpc, hrb]; exact heval)
+    hdec hcpu (by rw [hpc, hrb]; exact heval)
 
 /-- Universal OS-independent step-productive (`k → k + 1`) pure AArch64 instruction step for
     `SafeForHorizon`. -/
@@ -407,14 +408,15 @@ theorem SafeForHorizon.step_pure_succ {M : MachineModel} {prefixOk : List M.Even
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hcont : SafeForHorizon M prefixOk onExit k nextPc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
-        (sepConjFor (regsOwnFor M.world rb') P))) :
+        (sepConjFor (regsOwnFor M.world rb') P)))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     SafeForHorizon M prefixOk onExit (k + 1) pc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
         (sepConjFor (regsOwnFor M.world rb) P)) := by
   refine SafeForHorizonForCore.step_code32_pure_succ (fun s hinv hrun hpc hcan hread hrb => ?_) hcont
   exact M.sem.step_pure s word inst nextPc rb' hinv hrun
     (by rw [hpc]; exact halign) (by rw [hpc]; exact hcan) (by rw [hpc]; exact hread)
-    hdec (by rw [hpc, hrb]; exact heval)
+    hdec hcpu (by rw [hpc, hrb]; exact heval)
 
 /-- Pluggable OS / MMIO / hypercall / interrupt 1-step transition rule for `SafeForHorizon`
     (`k → k + 1`), updating `(rb, os) ↦ (rb', os')` while framing all untouched `CpuFrag`
@@ -556,7 +558,6 @@ theorem AbiCallOkFor.step_bl_horizon {M : MachineModel} {prefixOk : List M.Event
   let rbCall : MachineRegs := { rb with x30 := pc + 4#64 }
   have heval : evalPureInstr? pc (.bl offset) rb = some (target, rbCall) := by
     unfold evalPureInstr?
-    dsimp only
     rw [htarget]
     rfl
   have hpre_swap :
@@ -729,7 +730,9 @@ noncomputable def linuxOsURSealed : DiscreteUCMRA := linuxOsUR
 /-- Sealed Linux `CpuView` projection. -/
 def linuxCpuOfSealed (s : State) : CpuView LinuxVmMeta := linuxCpuView s
 
-/-- Sealed Linux machine-state invariant (`UserVaMapped s.mem ∧ SigStateInv s`). -/
+/-- Sealed Linux machine-state invariant (`UserVaMapped s.mem ∧ SigStateInv s ∧
+    (∀ a, s.mem.perm a = some .rx → s.icache a = .synced) ∧ s.fpcr = 0#32 ∧
+    s.sve.pendingMovprfx = none`). -/
 def linuxStateInvSealed (s : State) : Prop := linuxWorld.stateInv s
 
 /-- Sealed Linux OS resource relation. -/
@@ -778,18 +781,18 @@ noncomputable def linuxMachineSemSealed : MachineSemantics linuxWorldModel Empty
   Outcome := ProcessOutcome
   sem := linuxMachineSemSealed
 
-/-- Bridge from `linuxMachineModel` finite safety to trusted Linux `ProcessRunsTo`. -/
+/-- Bridge from `linuxMachineModel` finite safety to trusted Linux `SingleProcessRunsTo`. -/
 theorem linuxMachineModel_safeRunUntil_to_processRunsTo
     {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeRunUntil linuxMachineModel (fun _ => True) onExit (fun _ _ => False) [] s0) :
-    ProcessRunsTo Program.pureMem s0 onExit :=
+    SingleProcessRunsTo Program.pureMem s0 onExit :=
   linuxMachine_safeRunUntil_to_processRunsTo h
 
-/-- Bridge from `linuxMachineModel` reactive safety to trusted Linux `ProcessPartialRunsTo`. -/
+/-- Bridge from `linuxMachineModel` reactive safety to trusted Linux `SingleProcessPartialRunsTo`. -/
 theorem linuxMachineModel_safeForever_to_processPartialRunsTo
     {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeForeverState linuxMachineModel (fun _ => True) onExit [] s0) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit :=
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit :=
   linuxMachine_safeForever_to_processPartialRunsTo h
 
 end AtomSep

@@ -29,7 +29,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase
 
 open Arm64
-open Arm64.Process (ElfImage ProcessOutcome)
+open Arm64.Process (ElfImage IsSingleThreadMonOf MtState MtSteps ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Entails ExecAt Reaches
   stopAllowed pers pers_mono pers_elim
@@ -101,12 +101,13 @@ theorem sampleNttStuckAtPlKeygen_to_elf {elf : ElfImage} {pl : LinkPlacement} {u
   · exact Or.inl (sampleNttStuckAtPl_to_elf hsym h5)
   · exact Or.inr ⟨hpc ▸ hsym.lookup_kyber_keygen, hn⟩
 
-/-- Machine state `u` is `.Running`, satisfies `SampleNttStuckAtPl pl u`, AND diverges in pure
-user-space execution (`∀ sf, Steps Program.pureMem u sf → sf.status = .Running`). -/
+/-- Machine state `u` is `.Running`, satisfies `SampleNttStuckAtPl pl u`, AND diverges in
+multi-threaded `Program.pureMem` execution from any single-threaded state `mu` corresponding to `u`. -/
 @[expose] def SampleNttDivergesAtPl (pl : LinkPlacement) (u : State) : Prop :=
   u.status = .Running ∧
   SampleNttStuckAtPl pl u ∧
-  ∀ sf : State, Steps Program.pureMem u sf → sf.status = .Running
+  ∀ (mu : MtState) (mon : Bool), IsSingleThreadMonOf mu u mon →
+    ∀ msf : MtState, MtSteps Program.pureMem mu msf → msf.procStatus = .Running
 
 /-- Postcondition assertion packaging live resources `P_entry` at `pc'` together with a continuation
 from `AtomSep.stopAllowed (SampleNttDivergesAtPl pl) ∗ P_entry` to `ExecAt onExit pc'`. -/
@@ -178,7 +179,8 @@ theorem reaches_of_sampleNttStuck {onExit : ProcessOutcome → Prop} {pl : LinkP
 @[expose] def SampleNttDivergesAtPlKeygen (pl : LinkPlacement) (u : State) : Prop :=
   u.status = .Running ∧
   SampleNttStuckAtPlKeygen pl u ∧
-  ∀ sf : State, Steps Program.pureMem u sf → sf.status = .Running
+  ∀ (mu : MtState) (mon : Bool), IsSingleThreadMonOf mu u mon →
+    ∀ msf : MtState, MtSteps Program.pureMem mu msf → msf.procStatus = .Running
 
 /-- 6-target counterpart of `SampleNttStuckPost`. -/
 @[expose] def SampleNttStuckPostKeygen (pl : LinkPlacement) (pc' : BitVec 64) : SepProp :=

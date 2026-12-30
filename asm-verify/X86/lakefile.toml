@@ -59,6 +59,8 @@ globs = [
   "X86.Trusted.Linux.Program",
   "X86.Trusted.Linux.Effects",
   "X86.Trusted.Process.Loader",
+  "X86.Trusted.Process.MtState",
+  "X86.Trusted.Process.MtSemantics",
   "X86.Trusted.Process.Semantics",
   "X86.Trusted.Process.Effects",
   "X86.Trusted.Process",

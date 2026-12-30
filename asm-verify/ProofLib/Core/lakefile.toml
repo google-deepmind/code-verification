@@ -1,11 +1,11 @@
 # Lake package for the ISA-agnostic shared proof foundation (`ProofLib/Core/`).
-# Depends ONLY on `asm-core` (`AsmCore/`) and vendored `Iris` — zero ISA-specific dependencies.
+# Depends ONLY on `asm-core` (`AsmCore/`) and upstream `iris` (`leanprover-community/iris-lean`) — zero ISA-specific dependencies.
 # Module paths are resolved from the repository root (`srcDir = "../.."`).
 name = "prooflib-core"
 version = "0.1.0"
 srcDir = "../.."
 packagesDir = "../../.lake/packages"
-defaultTargets = ["Iris", "ProofLibSolversCore", "ProofLibBVCore", "ProofLibCore"]
+defaultTargets = ["ProofLibSolversCore", "ProofLibBVCore", "ProofLibCore"]
 weakLeanArgs = ["-M", "12288", "-j4"]
 moreGlobalServerArgs = ["-M", "12288", "-j4"]
 
@@ -15,119 +15,23 @@ autoImplicit = false
 relaxedAutoImplicit = false
 weak.linter.unreachableTactic = false
 weak.linter.unnecessarySeqFocus = false
+weak.linter.iris.dupNamespace = false
+weak.linter.iris.style.nameCheck = false
 
 [[require]]
 name = "asm-core"
 path = "../../AsmCore"
 
-[[lean_lib]]
-name = "Iris"
-srcDir = "../third_party/iris-lean-077ececc"
-roots = ["Iris"]
-globs = [
-  "Iris.Std.RocqPorting",
-  "Iris.Std.StepIndex.Registry",
-  "Iris.Std.StepIndex.Elab",
-  "Iris.Std.StepIndex",
-  "Iris.Init",
-  "Iris.Algebra.Porting",
-  "Iris.BI.LocalBI",
-  "Iris.Std.BigOp",
-  "Iris.Std.Classes",
-  "Iris.Std.DelabRule",
-  "Iris.Std.Equivalence",
-  "Iris.Std.FromMathlib",
-  "Iris.Std.Nat",
-  "Iris.Std.Option",
-  "Iris.Std.TC",
-  "Iris.Algebra.StepIndex",
-  "Iris.BI.Notation",
-  "Iris.Std.List",
-  "Iris.Std.Notation",
-  "Iris.Algebra.OFE",
-  "Iris.Algebra.StepIndexTrivial",
-  "Iris.BI.BIBase",
-  "Iris.Std.Infinite",
-  "Iris.Std.Telescopes",
-  "Iris.Algebra.Enriched",
-  "Iris.Algebra.StepIndexFinite",
-  "Iris.Std.GenSets",
-  "Iris.Std.Positives",
-  "Iris.Algebra.COFESolver",
-  "Iris.Algebra.Chain",
-  "Iris.Algebra.Monoid",
-  "Iris.BI.BI",
-  "Iris.Std.CoPset",
-  "Iris.Std.GenMultiSets",
-  "Iris.Std.PartialMap",
-  "Iris.Algebra.CMRA",
-  "Iris.BI.Classes",
-  "Iris.BI.WeakestPre",
-  "Iris.Algebra.BigOp",
-  "Iris.Algebra.Excl",
-  "Iris.Algebra.IsOp",
-  "Iris.Algebra.LocalUpdates",
-  "Iris.Algebra.UPred",
-  "Iris.Algebra.Updates",
-  "Iris.BI.Extensions",
-  "Iris.Algebra.Agree",
-  "Iris.Algebra.CMRABigOp",
-  "Iris.Algebra.Csum",
-  "Iris.Algebra.Frac",
-  "Iris.Algebra.Functions",
-  "Iris.Algebra.GenMap",
-  "Iris.Algebra.LeibnizMultiSet",
-  "Iris.Algebra.LeibnizSet",
-  "Iris.Algebra.Mra",
-  "Iris.Algebra.Numbers",
-  "Iris.BI.DerivedLaws",
-  "Iris.Algebra.DFrac",
-  "Iris.Algebra.IProp",
-  "Iris.Algebra.UFrac",
-  "Iris.BI.BigOp.BigOp",
-  "Iris.BI.Instances",
-  "Iris.BI.SIProp",
-  "Iris.Algebra.Lib.DFracAgree",
-  "Iris.Algebra.View",
-  "Iris.BI.DerivedLawsLater",
-  "Iris.Algebra.Auth",
-  "Iris.Algebra.Lib.SetBij",
-  "Iris.Algebra.Lib.TimeReceipts",
-  "Iris.BI.BigOp.BigAndList",
-  "Iris.BI.BigOp.BigAndMap",
-  "Iris.BI.BigOp.BigOrList",
-  "Iris.BI.BigOp.BigSepList",
-  "Iris.BI.Sbi",
-  "Iris.BI.Telescopes",
-  "Iris.Algebra",
-  "Iris.Algebra.Lib.ExclAuth",
-  "Iris.Algebra.Lib.FracAuth",
-  "Iris.Algebra.Lib.MonoNat",
-  "Iris.Algebra.Lib.MonoZ",
-  "Iris.Algebra.Lib.UFracAuth",
-  "Iris.BI.BigOp.BigSepSet",
-  "Iris.BI.InternalEq",
-  "Iris.BI.BigOp.BigSepMap",
-  "Iris.BI.BigOp.BigSepMSet",
-  "Iris.BI.BigOp.BigSepMap2",
-  "Iris.BI.BigOp",
-  "Iris.BI.Plainly",
-  "Iris.BI.Cmra",
-  "Iris.BI.Updates",
-  "Iris.BI.LaterCredits",
-  "Iris.BI",
-  "Iris.Instances.UPred.Instance",
-  "Iris",
-  "Iris.+",
-]
-libName = "prooflib_x2dcore_Iris"
-precompileModules = true
-leanOptions = { autoImplicit = true, relaxedAutoImplicit = true }
+[[require]]
+name = "iris"
+git = "https://github.com/leanprover-community/iris-lean.git"
+subDir = "Iris"
+rev = "v4.37.0"
 
 
 [[lean_lib]]
 name = "ProofLibSolversCore"
-roots = ["ProofLib.Core.Solvers.Core"]
+roots = ["ProofLib.Core.Solvers"]
 globs = [
   "ProofLib.Core.Pure.Align",
   "ProofLib.Core.Pure.Ascii",
@@ -144,6 +48,9 @@ globs = [
   "ProofLib.Core.Solvers.ListSumLemmas",
   "ProofLib.Core.Solvers.NatAlgebraLemmas",
   "ProofLib.Core.Solvers.BoundSolveLemmas",
+  "ProofLib.Core.Solvers.EncCursorLemmas",
+  "ProofLib.Core.Solvers.BitSchemaLemmas",
+  "ProofLib.Core.Solvers.SupportSolveLemmas",
   "ProofLib.Core.Pure.BitOps",
   "ProofLib.Core.Pure.SimdLanes.Ops",
   "ProofLib.Core.Pure.Protobuf.Varint",
@@ -156,14 +63,17 @@ globs = [
   "ProofLib.Core.Pure.Protobuf.Fields",
   "ProofLib.Core.Solvers.ListSlice",
   "ProofLib.Core.Solvers.ListSum",
+  "ProofLib.Core.Solvers.EncCursor",
   "ProofLib.Core.Solvers.BoundSolve",
   "ProofLib.Core.Solvers.NatMaxLe",
+  "ProofLib.Core.Solvers.BitSchema",
+  "ProofLib.Core.Solvers.SupportSolve",
   "ProofLib.Core.Pure.SimdLanes",
   "ProofLib.Core.Pure.Protobuf",
   "ProofLib.Core.Pure",
-  "ProofLib.Core.Solvers.Core",
+  "ProofLib.Core.Solvers",
 ]
-libName = "prooflib_x2dcore_ProofLib_Core_Solvers_Core"
+libName = "prooflib_x2dcore_ProofLib_Core_Solvers"
 precompileModules = true
 
 [[lean_lib]]
@@ -204,7 +114,6 @@ globs = [
   "ProofLib.Core.SyscallDefsCore",
   "ProofLib.Core.SyscallFsDefsCore",
   "ProofLib.Core.Fulminate.IR",
-  "ProofLib.Core.Meta.Compat",
   "ProofLib.Core.Object.TypesCore",
   "ProofLib.Core.Process.FastElfCore",
   "ProofLib.Core.VDec.High.Control",
@@ -213,6 +122,7 @@ globs = [
   "ProofLib.Core.VDec.IR.SimdPure",
   "ProofLib.Core.IPM.Core",
   "ProofLib.Core.Sep.Tree",
+  "ProofLib.Core.Sep.IdxTree",
   "ProofLib.Core.VDec.IR.World",
   "ProofLib.Core.WorldBase",
   "ProofLib.Core.LinuxWorld",
@@ -320,11 +230,15 @@ precompileModules = true
 name = "ProofLibCoreV4"
 roots = ["ProofLib.Core.V4"]
 globs = [
+  "ProofLib.Core.V4.Core.IdxTree",
+  "ProofLib.Core.V4.Core.NatOffsetMap",
+  "ProofLib.Core.V4.Core.StrictEval",
   "ProofLib.Core.V4.Core.IR",
   "ProofLib.Core.V4.Core.Eval",
   "ProofLib.Core.V4.Core.WF",
   "ProofLib.Core.V4.Core.CallConv",
   "ProofLib.Core.V4.WP.Refinement",
+  "ProofLib.Core.V4.WP.Concurrent",
   "ProofLib.Core.V4.WP.Algebra",
   "ProofLib.Core.V4.Traits.Arch",
   "ProofLib.Core.V4.Shallow.Origins",
@@ -333,15 +247,11 @@ globs = [
   "ProofLib.Core.V4.Shallow.FlatFallback",
   "ProofLib.Core.V4.Shallow.CtCallSite",
   "ProofLib.Core.V4.Shallow.AllocModel",
-  "ProofLib.Core.V4.Shallow.OriginsBudget",
-  "ProofLib.Core.V4.Tactics.StateSimp",
   "ProofLib.Core.V4.Tactics.Frame",
   "ProofLib.Core.V4.Tactics.Call",
   "ProofLib.Core.V4.Tactics.Ct",
   "ProofLib.Core.V4.Tactics.Alloca",
   "ProofLib.Core.V4.Tactics.ErasedStep",
-  "ProofLib.Core.V4.Tactics.Budget",
-  "ProofLib.Core.V4.Tactics.CfgCases",
   "ProofLib.Core.V4.Tactics",
   "ProofLib.Core.V4.L1.Machine",
   "ProofLib.Core.V4.L1.StateRel",
@@ -370,6 +280,7 @@ globs = [
   "ProofLib.Core.V5.CorePureEval",
   "ProofLib.Core.V5.Helpers",
   "ProofLib.Core.V5.MidProg.Semantics",
+  "ProofLib.Core.V5.MidProg.Concurrent",
   "ProofLib.Core.V5.MidProg.Rules",
   "ProofLib.Core.V5.MidProg.Tactics",
   "ProofLib.Core.V5.MidProg.TracedRules",
@@ -400,6 +311,25 @@ globs = [
   "ProofLib.Core.FastExec.CkptMacro",
   "ProofLib.Core.FastExec",
 ]
+
+[[lean_lib]]
+name = "ProofLibCoreAuto"
+roots = ["ProofLib.Core.Auto"]
+globs = [
+  "ProofLib.Core.Auto.Solvers.PureCtx",
+  "ProofLib.Core.Auto.Solvers.BvNat",
+  "ProofLib.Core.Auto.Solvers.ByteSlice",
+  "ProofLib.Core.Auto.Solvers.AutoPure",
+  "ProofLib.Core.Auto.SL.Rules",
+  "ProofLib.Core.Auto.SL.Hints",
+  "ProofLib.Core.Auto.SL.MemAbduct",
+  "ProofLib.Core.Auto.SL.Engine",
+  "ProofLib.Core.Auto.V5.Rules",
+  "ProofLib.Core.Auto.V5.Step",
+  "ProofLib.Core.Auto",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_Auto"
+precompileModules = true
 
 [[lean_lib]]
 name = "ProofLibCoreTesting"

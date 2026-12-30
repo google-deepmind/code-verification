@@ -20,7 +20,6 @@ Pure specifications and bit-level rounding lemmas shared by `__trunctfdf2` and
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
 

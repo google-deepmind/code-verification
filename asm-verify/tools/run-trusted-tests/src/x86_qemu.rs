@@ -257,6 +257,7 @@ fn parse_qemu_dump(buf: &[u8], code_len: usize, input: &X86TestInput) -> X86Outc
         state,
         undef_flags_mask: 0,
         undef_gpr_mask: 0,
+        undef_gpr_hi32_mask: 0,
     })
 }
 

@@ -553,7 +553,7 @@ fn synth(sec: usize, offset: u64) -> u64 {
 
 fn is_alloc(sec: &object::Section<'_, '_>) -> bool {
     match sec.flags() {
-        object::SectionFlags::Elf { sh_flags } => sh_flags & u64::from(object::elf::SHF_ALLOC) != 0,
+        object::SectionFlags::Elf { sh_flags, .. } => (sh_flags.0 & object::elf::SHF_ALLOC.0) != 0,
         _ => false,
     }
 }
@@ -587,11 +587,10 @@ impl<'d, Rd: Reader<Offset = usize>> UnitReader<'d, Rd> {
         let mut dies: Vec<Die<Rd>> = Vec::new();
         let mut by_off = HashMap::new();
         let mut stack: Vec<usize> = Vec::new();
-        let mut depth: isize = 0;
         let mut cu_has_types = false;
         let mut cursor = unit.entries();
-        while let Some((delta, entry)) = cursor.next_dfs()? {
-            depth += delta;
+        while let Some(entry) = cursor.next_dfs()? {
+            let depth = entry.depth();
             stack.truncate(depth.max(0) as usize);
             let parent = stack.last().copied();
             let idx = dies.len();
@@ -608,11 +607,11 @@ impl<'d, Rd: Reader<Offset = usize>> UnitReader<'d, Rd> {
             ) {
                 cu_has_types = true;
             }
-            let mut attrs = Vec::new();
-            let mut it = entry.attrs();
-            while let Some(a) = it.next()? {
-                attrs.push((a.name(), a.value()));
-            }
+            let attrs = entry
+                .attrs()
+                .iter()
+                .map(|a| (a.name(), a.value()))
+                .collect();
             dies.push(Die {
                 tag,
                 children: Vec::new(),

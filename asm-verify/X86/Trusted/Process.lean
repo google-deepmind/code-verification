@@ -10,6 +10,8 @@ limitations under the License.
 module
 
 public import X86.Trusted.Process.Loader
+public import X86.Trusted.Process.MtState
+public import X86.Trusted.Process.MtSemantics
 public import X86.Trusted.Process.Semantics
 public import X86.Trusted.Process.Effects
 

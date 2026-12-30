@@ -271,7 +271,7 @@ private theorem regPairEnc_total {model : LeakageModel} {code : List (BitVec 8)}
         mkRxCodeMem_loaded testCodeBase code (by
           have hlim : USER_VA_LIMIT = 2 ^ 48 := rfl; omega)⟩)
     (hmkRegs_lr := fun _ _ _ _ => by simp [RegFile.read, RegFile.write])
-    (hbase_pre := fun _ _ p _ _ _ s _ _ _ => by
+    (hbase_pre := fun _ _ p _ _ _ _ s _ _ _ => by
       refine ⟨Specs.Dsl.emp, Specs.Dsl.Heap.empty,
         ⟨Specs.Dsl.Heap.empty, Specs.Dsl.Heap.empty, ?_, rfl, ?_, rfl⟩,
         dslHeap_empty_matches _⟩
@@ -356,7 +356,7 @@ theorem test_addRet_computesCt_dit_callerEnabled :
   intro s s0 h_pre hentry _ hpre_dsl _
   rcases hpre_dsl with ⟨rfl, hx0, hx1⟩
   have hcode := hentry.2.2.2.2.1
-  have hdit : s0.dit = true := hentry.2.2.1
+  have hdit : s0.dit = true := hentry.2.2.1.1
   have hrx0 : isRxWord s0.mem testCodeBase = true := by
     simpa using codeBytesLoaded_isRxWord (off := 0) hcode (by decide)
   have hrx4 : isRxWord s0.mem (testCodeBase + 4#64) = true := by
@@ -370,8 +370,8 @@ theorem test_addRet_computesCt_dit_callerEnabled :
   · intro pc0 hpc0
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc0
     rcases hpc0 with h | h <;> (injection h with h; subst h)
-    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl⟩
+    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
   · rw [hdit]
     have hstep := addRet_reachesEff (base := testCodeBase) (by decide) (MachineRegs.ofState s0) .discarded []
     have hfr := ReachesEff.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hstep
@@ -474,8 +474,8 @@ theorem test_addRet_subroutineCt_via_fnSpecEffAt :
   · intro pc0 hpc0
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc0
     rcases hpc0 with h | h <;> (injection h with h; subst h)
-    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl⟩
+    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
   · rw [toGroundHeap_empty]
     refine GroundHoldsExactBupd.emp.entails ?_
     rw [stackBelow_zero, emp_sepConj]
@@ -498,60 +498,175 @@ private def wordMsrDit1 : BitVec 32 := 0xd503415f#32
 private def selfDitAddBytes : List (BitVec 8) :=
   leBytes32 wordMsrDit1 ++ leBytes32 wordAddX0X0X1 ++ leBytes32 wordRet
 
+/-- Direct `ReachesEff` composition test for `step_msr_dit_ct` (requiring persistent `cpuDit`)
+    followed by `addRet_reachesEff`. -/
+theorem test_selfDitAdd_reachesEff_with_cpuDit (rb : MachineRegs) (oldDit : Bool) :
+    ReachesEff (fun _ _ => False) testCodeBase
+      (codeAt testCodeBase selfDitAddBytes ∗ regsOwn rb ∗ ctUnboundedCtx ∗
+        ctTraceOwn [] ∗ ditOwn .full oldDit ∗ cpuDit)
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗ regsOwn (rb.writeReg64 .x0 (rb.x0 + rb.x1)) ∗
+        ctUnboundedCtx ∗
+        ctTraceOwn [.pc testCodeBase, .pc (testCodeBase + 4#64), .pc (testCodeBase + 8#64)] ∗
+        ditOwn .full true) := by
+  have hdec_dit : Arm64.decode wordMsrDit1 = some (.msrDitImm 1#4) := by decide
+  have hs_dit := step_msr_dit_ct (onExit := fun _ _ => False) (pc := testCodeBase)
+    (oldDit := oldDit) (ct0 := []) (by decide) hdec_dit
+  have hbit1 : (1#4 : BitVec 4).getLsbD 0 = true := rfl
+  rw [hbit1, List.nil_append] at hs_dit
+  have hrest := addRet_reachesEff (base := testCodeBase + 4#64) (by decide)
+    rb .full [.pc testCodeBase]
+  have hstep1 := hs_dit.frame (codeAt (testCodeBase + 4#64) addRetBytes ∗
+    regsOwn rb ∗ syscallTraceIgnored ∗ memCreditsUnbounded)
+  have hstep2 := ReachesEff.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hrest
+  have hcomb := ReachesEff.bind_at hstep1 (ReachesEff.conseq (by sep_perm) hstep2 (fun _ => Entails.refl _))
+  refine ReachesEff.conseq ?_ hcomb (fun pc' => ?_)
+  · have hsplit : selfDitAddBytes = leBytes32 wordMsrDit1 ++ addRetBytes := by
+      simp [selfDitAddBytes, addRetBytes, List.append_assoc]
+    rw [hsplit, codeAt_append (by decide)]
+    unfold ctUnboundedCtx; sep_perm
+  · have htrace_eq : [Effect.pc testCodeBase] ++ [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 4#64 + 4#64)] =
+        [Effect.pc testCodeBase, Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 8#64)] := rfl
+    rw [htrace_eq]
+    unfold ctUnboundedCtx; sep_perm
+
+private theorem modelStepReaches_prepend_pc_selfEnabled {done1 done2 : State → List Effect → Prop}
+    {pc0 : BitVec 64} {s : State} {tr : List Effect}
+    (h : ModelStepReaches (.armFeatDit .callerEnabled) .noSyscalls () done1 s tr)
+    (himp : ∀ sf tr', done1 sf tr' → done2 sf (.pc pc0 :: tr')) :
+    ModelStepReaches (.armFeatDit .selfEnabled) .noSyscalls () done2 s (.pc pc0 :: tr) := by
+  induction h with
+  | here hd => exact .here (himp _ _ hd)
+  | @step s tr hrun hprog _ ih =>
+    refine .step hrun hprog fun s' hs' => ?_
+    have heff : (.pc pc0 :: tr) ++
+          LeakageModel.stepEffects (.armFeatDit .selfEnabled) EnvModel.noSyscalls.prog s s' =
+        .pc pc0 :: (tr ++
+          LeakageModel.stepEffects (.armFeatDit .callerEnabled) EnvModel.noSyscalls.prog s s') := by
+      rfl
+    rw [heff]
+    exact ih s' hs'
+
+/-- Lift a `callerEnabled` `subroutine_ct_with` proof at `entry + 4` across a leading
+    `MSR DIT, #1` at `entry` into `.armFeatDit .selfEnabled`. -/
+private theorem subroutine_ct_selfEnabled_of_msrDit1_prefix {Layout Pub : Type} {Sec : Pub → Type}
+    {codeLoaded : Memory → Prop} {entry : BitVec 64}
+    {validLayout : BitVec 64 → Layout → Pub → Prop} {spec : Spec (Layout × Sigma Sec)}
+    (hRxMsr : ∀ m, codeLoaded m → isRxWord m entry = true)
+    (hFetchMsr : ∀ m, codeLoaded m → fetchMemStatic m entry = some (.msrDitImm 1#4))
+    (hPreDit : ∀ x s0, spec.pre x (s0.setDit true).advancePC = spec.pre x s0)
+    (hPostDit : ∀ x s0 sf, spec.post x (s0.setDit true).advancePC sf = spec.post x s0 sf)
+    (hPanicDit : ∀ x s0 sf, spec.onPanic x (s0.setDit true).advancePC sf = spec.onPanic x s0 sf)
+    (hExitDit : ∀ x c s0 sf, spec.onExit x c (s0.setDit true).advancePC sf = spec.onExit x c s0 sf)
+    (hOomDit : ∀ x s0 sf, spec.onOom x (s0.setDit true).advancePC sf = spec.onOom x s0 sf)
+    (hTail : subroutine_ct_with (.armFeatDit .callerEnabled) .noSyscalls .sysvPreserveTpidr
+      codeLoaded (entry + 4#64) validLayout spec WellFormedEntry) :
+    subroutine_ct_with (.armFeatDit .selfEnabled) .noSyscalls .sysvPreserveTpidr
+      codeLoaded entry validLayout spec WellFormedEntry := by
+  intro () _ cenv () loc p hvl
+  obtain ⟨tailTrace, exitEnv, exitStatus, hBody⟩ :=
+    hTail () trivial { cenv with dit := true } () loc p hvl
+  refine ⟨.pc entry :: tailTrace, exitEnv, exitStatus, fun s R s0 hentry _ hpre => ?_⟩
+  rcases hentry with ⟨⟨hpc, hrun, hsp, hmov⟩, hcenv, ⟨_, hcpuVal, hcpuDit⟩, hwf, hcode, hic⟩
+  have hic0 := codeIcacheSynced_word_of_isRxWord hic hRxMsr
+  have hfetch : Program.noSyscalls.fetchState s0 = some (.msrDitImm 1#4) := by
+    have h1 := fetchState_eq_of_keepsFrozen_rx_word (prog := Program.noSyscalls) (m0 := s0.mem)
+      (fun _ _ => rfl) (by simpa [hpc] using hic0) (by simpa [hpc] using hRxMsr s0.mem hcode)
+    rw [h1, hpc]
+    exact hFetchMsr s0.mem hcode
+  let s1 : State := (s0.setDit true).advancePC
+  have hstep1 : Step Program.noSyscalls s0 s1 :=
+    Step.exec hrun hfetch (by decide)
+      (by simp [execInst, hmov, execInstCore, execInstPure, hcpuDit, ExecResult.Rel, s1])
+  have hOk1 : CtEntryOk (.armFeatDit .callerEnabled) codeLoaded (entry + 4#64)
+      WellFormedEntry { cenv with dit := true } s1 := by
+    refine ⟨⟨by simp [s1, CpuState.advancePC, CpuState.setDit, hpc], hrun, hsp, hmov⟩,
+      by cases hcenv; rfl, ⟨rfl, hcpuVal, hcpuDit⟩, hwf, hcode, hic⟩
+  have hpre1 : s1.mem ⊨ spec.pre (loc, ⟨p, s⟩) s1 ∗ R := by
+    change s0.mem ⊨ spec.pre (loc, ⟨p, s⟩) (s0.setDit true).advancePC ∗ R
+    rw [hPreDit]; exact hpre
+  have htailRun := hBody s R s1 hOk1 rfl hpre1
+  refine .step hrun ⟨s1, hstep1⟩ fun s' hs' => ?_
+  have hs'_eq : s' = s1 := by
+    cases hs' with
+    | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
+    | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+    | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; cases hf
+    | exec _ hf _ hrel =>
+      rw [hfetch] at hf; injection hf with hi; subst hi
+      simpa [execInst, hmov, execInstCore, execInstPure, hcpuDit, ExecResult.Rel, s1] using hrel
+  subst hs'_eq
+  have heff0 : [] ++ LeakageModel.stepEffects (.armFeatDit .selfEnabled) EnvModel.noSyscalls.prog s0 s1 =
+      [.pc entry] := by
+    rw [show EnvModel.noSyscalls.prog = Program.noSyscalls from rfl, List.nil_append,
+      LeakageModel.stepEffects, stepEffects, hfetch, hpc]
+    simp [instEffects, instEffectsBase, nonDitDataVals, hcpuDit]
+  rw [heff0]
+  refine modelStepReaches_prepend_pc_selfEnabled htailRun fun sf tr' ⟨hout, hst, hexit, htr⟩ => ?_
+  refine ⟨?_, hst, ?_, ?_⟩
+  · rcases hout with ⟨hret, hcc, hpost⟩ | ⟨hpan, hpp⟩ | ⟨c, hex, hpe⟩ | ⟨hoom, hpo⟩
+    · exact .inl ⟨hret, hcc, by simpa [s1, hPostDit] using hpost⟩
+    · exact .inr (.inl ⟨hpan, by simpa [s1, hPanicDit] using hpp⟩)
+    · exact .inr (.inr (.inl ⟨c, hex, by simpa [s1, hExitDit] using hpe⟩))
+    · exact .inr (.inr (.inr ⟨hoom, by simpa [s1, hOomDit] using hpo⟩))
+  · intro hret
+    have hx := hexit hret
+    exact ⟨fun _ => hx.1, hx.2⟩
+  · simp only [ctTrace?, List.mapM_cons, ctEffect?]
+    change (ctTrace? tr').bind (fun t => some (.pc entry :: t)) = _
+    rw [htr]; rfl
+
 /-- Positive test 2: `MSR DIT, #1; ADD X0, X0, X1; RET` satisfies
-    `ComputesCT (.armFeatDit .selfEnabled) .noSyscalls` via `step_msr_dit_ct` + `step_pure_ct` +
-    `step_ret_ct` + `computesCt_of_reachesEff_dit`. -/
+    `ComputesCT (.armFeatDit .selfEnabled) .noSyscalls` via `subroutine_ct_selfEnabled_of_msrDit1_prefix`
+    + `addRet_reachesEff` + `subroutine_ct_with_of_reachesEff_dit` (with `step_msr_dit_ct` +
+    `cpuDit` also tested directly in `test_selfDitAdd_reachesEff_with_cpuDit`). -/
 theorem test_selfDitAdd_computesCt_dit_selfEnabled :
     ComputesCT (.armFeatDit .selfEnabled) .noSyscalls
       (CodeBytesLoaded testCodeBase selfDitAddBytes) testCodeBase
       (fun p s => p + s) regPairEnc := by
-  refine computesCt_of_reachesEff_dit .selfEnabled .noSyscalls
+  refine ⟨regPairEnc_total (by decide), ?_⟩
+  refine subroutine_ct_selfEnabled_of_msrDit1_prefix
+    (fun _ hc => by simpa using codeBytesLoaded_isRxWord (off := 0) hc (by decide))
+    (fun _ hc => by
+      simpa using (codeBytesLoaded_fetchWord (off := 0) (w := wordMsrDit1) hc (by decide) (by decide) (by decide)).trans (by decide))
+    (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) ?_
+  refine subroutine_ct_with_of_reachesEff_dit .callerEnabled .noSyscalls
     (pureMemEnvRefines_ofProgram Program.noSyscalls) .sysvPreserveTpidr
-    (CodeBytesLoaded testCodeBase selfDitAddBytes) testCodeBase (fun p s => p + s) regPairEnc
+    (CodeBytesLoaded testCodeBase selfDitAddBytes) (testCodeBase + 4#64)
+    regPairEnc.validLayout (regPairEnc.toSpec (fun p s => p + s))
     (frozenDom := addrRangeDom testCodeBase selfDitAddBytes.length)
     (ctx := codeAt testCodeBase selfDitAddBytes)
-    (regPairEnc_total (by decide)) (fun _ h => h)
+    (fun _ h => h)
     (fun _ hc => codeBytesLoaded_frozen hc)
     (fun _ hc => codeBytesLoaded_to_codeAt (by decide) hc) ?_
   intro _ _ _ _ _ p _
-  refine ⟨[.pc testCodeBase, .pc (testCodeBase + 4#64), .pc (testCodeBase + 8#64)], true,
-    (fun h => by cases h), (fun _ _ => rfl),
-    (fun _ e he => by simp at he; rcases he with rfl | rfl | rfl <;> rfl), ?_⟩
+  refine ⟨[.pc (testCodeBase + 4#64), .pc (testCodeBase + 8#64)], true,
+    (fun _ => rfl), (fun h _ => by cases h),
+    (fun _ e he => by simp at he; rcases he with rfl | rfl <;> rfl), ?_⟩
   intro s s0 h_pre hentry _ hpre_dsl _
   rcases hpre_dsl with ⟨rfl, hx0, hx1⟩
   have hcode := hentry.2.2.2.2.1
-  have hrx0 : isRxWord s0.mem testCodeBase = true := by
-    simpa using codeBytesLoaded_isRxWord (off := 0) hcode (by decide)
+  have hdit : s0.dit = true := hentry.2.2.1.1
   have hrx4 : isRxWord s0.mem (testCodeBase + 4#64) = true := by
     simpa using codeBytesLoaded_isRxWord (off := 4) hcode (by decide)
   have hrx8 : isRxWord s0.mem (testCodeBase + 8#64) = true := by
     simpa using codeBytesLoaded_isRxWord (off := 8) hcode (by decide)
-  have hf0 : fetchMemStatic s0.mem testCodeBase = some (.msrDitImm 1#4) := by
-    simpa using (codeBytesLoaded_fetchWord (off := 0) (w := wordMsrDit1) hcode (by decide) (by decide) (by decide)).trans (by decide)
   have hf4 : fetchMemStatic s0.mem (testCodeBase + 4#64) = some (.addSubShift .W64 .ADD .x0 .x0 .x1 .LSL 0) := by
     simpa using (codeBytesLoaded_fetchWord (off := 4) (w := wordAddX0X0X1) hcode (by decide) (by decide) (by decide)).trans (by decide)
   have hf8 : fetchMemStatic s0.mem (testCodeBase + 8#64) = some (.ret .lr) := by
     simpa using (codeBytesLoaded_fetchWord (off := 8) (w := wordRet) hcode (by decide) (by decide) (by decide)).trans (by decide)
-  refine ⟨.full, Or.inl rfl, ?_, AtomSep.emp, fun _ rb' => ⌜rb'.x0 = p + s⌝,
+  refine ⟨.discarded, Or.inr rfl, ?_, AtomSep.emp, fun _ rb' => ⌜rb'.x0 = p + s⌝,
     fun _ _ => inferInstance, by simpa using GroundHoldsExactBupd.emp, ?_, ?_⟩
   · intro pc0 hpc0
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc0
-    rcases hpc0 with h | h | h <;> (injection h with h; subst h)
-    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; rfl⟩
-  · have hdec_dit : Arm64.decode wordMsrDit1 = some (.msrDitImm 1#4) := by decide
-    have hs_dit := step_msr_dit_ct (onExit := fun _ _ => False) (pc := testCodeBase)
-      (oldDit := s0.dit) (ct0 := []) (by decide) hdec_dit
-    have hbit1 : (1#4 : BitVec 4).getLsbD 0 = true := rfl
-    rw [hbit1, List.nil_append] at hs_dit
+    rcases hpc0 with h | h <;> (injection h with h; subst h)
+    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+  · rw [hdit]
     have hrest := addRet_reachesEff (base := testCodeBase + 4#64) (by decide)
-      (MachineRegs.ofState s0) .full [.pc testCodeBase]
-    have hstep1 := hs_dit.frame (codeAt (testCodeBase + 4#64) addRetBytes ∗
-      regsOwn (MachineRegs.ofState s0) ∗ syscallTraceIgnored ∗ memCreditsUnbounded)
-    have hstep2 := ReachesEff.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hrest
-    have hcomb := ReachesEff.bind_at hstep1 (ReachesEff.conseq (by sep_perm) hstep2 (fun _ => Entails.refl _))
-    refine ReachesEff.conseq ?_ hcomb (fun pc' => ?_)
+      (MachineRegs.ofState s0) .discarded []
+    have hstep := ReachesEff.frame (codeAt testCodeBase (leBytes32 wordMsrDit1) ∗
+      syscallTraceIgnored ∗ memCreditsUnbounded) hrest
+    refine ReachesEff.conseq ?_ hstep (fun pc' => ?_)
     · have hsplit : selfDitAddBytes = leBytes32 wordMsrDit1 ++ addRetBytes := by
         simp [selfDitAddBytes, addRetBytes, List.append_assoc]
       rw [hsplit, codeAt_append (by decide)]
@@ -562,13 +677,25 @@ theorem test_selfDitAdd_computesCt_dit_selfEnabled :
         change (MachineRegs.ofState s0).x0 + (MachineRegs.ofState s0).x1 = p + s
         rw [show (MachineRegs.ofState s0).x0 = s0.readReg64 .x0 from rfl,
           show (MachineRegs.ofState s0).x1 = s0.readReg64 .x1 from rfl, hx0, hx1]
-      have htrace_eq : [Effect.pc testCodeBase] ++ [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 4#64 + 4#64)] =
-          [Effect.pc testCodeBase, Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 8#64)] := rfl
-      rw [htrace_eq, sepConj_assoc]
+      have htrace_eq : [] ++ [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 4#64 + 4#64)] =
+          [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 8#64)] := rfl
+      rw [htrace_eq]
+      refine Entails.trans (by unfold ctUnboundedCtx; sep_perm :
+        ((⌜pc' = (MachineRegs.ofState s0).x30⌝ ∗
+          (effectsIgnored ∗ ctTraceOwn [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 8#64)] ∗
+            ditOwn .discarded true) ∗
+          regsOwn ((MachineRegs.ofState s0).writeReg64 .x0 ((MachineRegs.ofState s0).x0 + (MachineRegs.ofState s0).x1))) ∗
+         codeAt testCodeBase (leBytes32 wordMsrDit1) ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ⊢
+        (⌜pc' = (MachineRegs.ofState s0).x30⌝ ∗
+          (codeAt testCodeBase (leBytes32 wordMsrDit1) ∗
+            (regsOwn ((MachineRegs.ofState s0).writeReg64 .x0 ((MachineRegs.ofState s0).x0 + (MachineRegs.ofState s0).x1)) ∗
+              ctUnboundedCtx ∗
+              ctTraceOwn [Effect.pc (testCodeBase + 4#64), Effect.pc (testCodeBase + 8#64)] ∗
+              ditOwn .discarded true)))) ?_
       refine pure_sepConj_elim_left fun hpc' => ?_
       refine pure_sepConj_intro_left ⟨hpc', hcs, fun h => nomatch h⟩ ?_
-      refine Entails.trans ?_ (sepConj_mono (Entails.refl _) (pure_sepConj_intro_left hres (Entails.refl _)))
-      unfold ctUnboundedCtx; sep_perm
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      refine sepConj_mono (Entails.refl _) (pure_sepConj_intro_left hres (Entails.refl _))
   · intro sf h_post _ _ _ _ _ _ hpost_at
     have hres := GroundHoldsAt.pure_elim hpost_at
     exact ⟨Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
@@ -604,7 +731,7 @@ theorem test_fmovCopy_computesCt_plusFmov :
   intro s s0 h_pre hentry _ hpre_dsl _
   rcases hpre_dsl with ⟨rfl, _, hx1⟩
   have hcode := hentry.2.2.2.2.1
-  have hdit : s0.dit = true := hentry.2.2.1
+  have hdit : s0.dit = true := hentry.2.2.1.1
   let i0 := Instr.fmovGprVec true 0b01#2 0b00#2 0b111#3 1#5 0#5
   let i1 := Instr.fmovGprVec true 0b01#2 0b00#2 0b110#3 0#5 0#5
   have hrx0 : isRxWord s0.mem testCodeBase = true := by
@@ -630,11 +757,11 @@ theorem test_fmovCopy_computesCt_plusFmov :
   · intro pc0 hpc0
     simp only [ctRaw, List.mem_cons, List.not_mem_nil, or_false, false_or, reduceCtorEq] at hpc0
     rcases hpc0 with h | h | h <;> (injection h with h; subst h)
-    · refine ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl, ?_⟩
+    · refine ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩, ?_⟩
       simp [isBitwiseFmovStatic, hf0, i0, isBitwiseFmovInstr, fmovGprVecIsBitwise, fmovPcs]
-    · refine ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl, ?_⟩
+    · refine ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩, ?_⟩
       simp [isBitwiseFmovStatic, hf4, i1, isBitwiseFmovInstr, fmovGprVecIsBitwise, fmovPcs]
-    · refine ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; rfl, ?_⟩
+    · refine ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩, ?_⟩
       simp only [isBitwiseFmovStatic, hf8, Option.elim, isBitwiseFmovInstr, fmovPcs]
       decide
   · rw [hdit]
@@ -787,10 +914,10 @@ theorem test_nzcvAdd_computesCt_classicCt :
       dsimp only [ctRaw, dAdd, dRet] at hpc0
       cases hdit : s0.dit <;> simp [hdit] at hpc0 <;> exact hpc0
     rcases hcases with rfl | rfl | rfl | rfl
-    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx12, fun inst hf => by rw [hf12] at hf; injection hf with hi; subst hi; rfl⟩
+    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx8, fun inst hf => by rw [hf8] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx12, fun inst hf => by rw [hf12] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
   · have hdec0 : Arm64.decode wordMrsX2Nzcv = some (.sysReg true 0x5a10#15 .x2) := by decide
     have hdec1 : Arm64.decode wordMsrNzcvX2 = some (.sysReg false 0x5a10#15 .x2) := by decide
     have hdec2 : Arm64.decode wordAddX0X0X1 =
@@ -1037,7 +1164,7 @@ private theorem memXorEnc_total_linuxAlloc :
         by simp only [Mem.isLazyFree, hcell]; exact hc.2.1,
         by simp only [Mem.read8, hcell]; exact hc.2.2⟩)
     (hmkRegs_lr := fun _ _ _ _ => by simp [RegFile.read, RegFile.write])
-    (hbase_pre := fun _ ptr p _ _ _ s _ hvl _ => by
+    (hbase_pre := fun _ ptr p _ _ _ _ s _ hvl _ => by
       have hlim : USER_VA_LIMIT = 2 ^ 48 := rfl
       have hptr_va : ptr.toNat + 8 ≤ USER_VA_LIMIT := hvl.1
       have hbound : ptr.toNat + (leBytes64 s).length ≤ 2 ^ 64 := by simp [leBytes64]; omega
@@ -1224,7 +1351,7 @@ theorem test_memXor_computesCt_linuxAlloc :
   intro s s0 h_pre hentry _ hpre_dsl _
   rcases hpre_dsl with ⟨h_pure, h_buf, hd_p, rfl, ⟨rfl, hx0, hx1⟩, hbuf_holds⟩
   have hcode := hentry.2.2.2.2.1
-  have hdit : s0.dit = true := hentry.2.2.1
+  have hdit : s0.dit = true := hentry.2.2.1.1
   have hrx_at : ∀ off : Nat, off + 4 ≤ 40 → isRxWord s0.mem (testCodeBase + BitVec.ofNat 64 off) = true :=
     fun off hoff => codeBytesLoaded_isRxWord (off := off) hcode (by simpa [memXorBytes, svcMemXorWords, codeWords, leBytes32] using hoff)
   have hdec0 : Arm64.decode wordLdrX9X1 = some (.ldr .W64 .X64 false .x9 (.Offset .x1 0#64)) := by decide
@@ -1268,34 +1395,34 @@ theorem test_memXor_computesCt_linuxAlloc :
     rcases hmem_off with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · refine ⟨hrx_at 0 (by decide), fun inst hf => ?_⟩
       have h0 := (codeBytesLoaded_fetchWord (off := 0) (w := wordLdrX9X1) hcode (by decide) (by decide) (by decide)).trans hdec0
-      rw [h0] at hf; injection hf with hi; subst hi; rfl
+      rw [h0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 4 (by decide), fun inst hf => ?_⟩
       have h1 := (codeBytesLoaded_fetchWord (off := 4) (w := wordEorX9X0X9) hcode (by decide) (by decide) (by decide)).trans hdec1
-      rw [h1] at hf; injection hf with hi; subst hi; rfl
+      rw [h1] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 8 (by decide), fun inst hf => ?_⟩
       have h2 := (codeBytesLoaded_fetchWord (off := 8) (w := wordMovzX1_0) hcode (by decide) (by decide) (by decide)).trans hdec2
-      rw [h2] at hf; injection hf with hi; subst hi; rfl
+      rw [h2] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 12 (by decide), fun inst hf => ?_⟩
       have h3 := (codeBytesLoaded_fetchWord (off := 12) (w := wordMovzX2_3) hcode (by decide) (by decide) (by decide)).trans hdec3
-      rw [h3] at hf; injection hf with hi; subst hi; rfl
+      rw [h3] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 16 (by decide), fun inst hf => ?_⟩
       have h4 := (codeBytesLoaded_fetchWord (off := 16) (w := wordMovzX3_22) hcode (by decide) (by decide) (by decide)).trans hdec4
-      rw [h4] at hf; injection hf with hi; subst hi; rfl
+      rw [h4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 20 (by decide), fun inst hf => ?_⟩
       have h5 := (codeBytesLoaded_fetchWord (off := 20) (w := wordMovzX5_0) hcode (by decide) (by decide) (by decide)).trans hdec5
-      rw [h5] at hf; injection hf with hi; subst hi; rfl
+      rw [h5] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 24 (by decide), fun inst hf => ?_⟩
       have h6 := (codeBytesLoaded_fetchWord (off := 24) (w := wordMovzX8_222) hcode (by decide) (by decide) (by decide)).trans hdec6
-      rw [h6] at hf; injection hf with hi; subst hi; rfl
+      rw [h6] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 28 (by decide), fun inst hf => ?_⟩
       have h7 := (codeBytesLoaded_fetchWord (off := 28) (w := svc0InstrWord) hcode (by decide) (by decide) (by decide)).trans hdec7
-      rw [h7] at hf; injection hf with hi; subst hi; rfl
+      rw [h7] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 32 (by decide), fun inst hf => ?_⟩
       have h8 := (codeBytesLoaded_fetchWord (off := 32) (w := wordEorX0X0X9) hcode (by decide) (by decide) (by decide)).trans hdec8
-      rw [h8] at hf; injection hf with hi; subst hi; rfl
+      rw [h8] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
     · refine ⟨hrx_at 36 (by decide), fun inst hf => ?_⟩
       have h9 := (codeBytesLoaded_fetchWord (off := 36) (w := wordRet) hcode (by decide) (by decide) (by decide)).trans hdec9
-      rw [h9] at hf; injection hf with hi; subst hi; rfl
+      rw [h9] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
   · rw [hdit]
     let rb0 := MachineRegs.ofState s0
     let rb1 := rb0.writeReg64 .x9 s
@@ -1666,7 +1793,7 @@ private theorem elfCodeLoaded_addRet_computesCt {img : ElfImage} {entry : BitVec
       (mkPatches := fun _ _ _ => [])
       (hbase_wf := fun _ _ _ _ _ => ⟨hmem_va, rfl, rfl, rfl, rfl, rfl, hmem_elf⟩)
       (hmkRegs_lr := fun _ _ _ _ => by simp [RegFile.read, RegFile.write])
-      (hbase_pre := fun _ _ p _ _ _ s _ _ _ => by
+      (hbase_pre := fun _ _ p _ _ _ _ s _ _ _ => by
         refine ⟨Specs.Dsl.emp, Specs.Dsl.Heap.empty,
           ⟨Specs.Dsl.Heap.empty, Specs.Dsl.Heap.empty, ?_, rfl, ?_, rfl⟩,
           dslHeap_empty_matches _⟩
@@ -1696,7 +1823,7 @@ private theorem elfCodeLoaded_addRet_computesCt {img : ElfImage} {entry : BitVec
   intro s s0 h_pre hentry _ hpre_dsl _
   rcases hpre_dsl with ⟨rfl, hx0, hx1⟩
   have hcode := hslice_loaded s0.mem hentry.2.2.2.2.1
-  have hdit : s0.dit = true := hentry.2.2.1
+  have hdit : s0.dit = true := hentry.2.2.1.1
   have hrx0 : isRxWord s0.mem entry = true := by
     simpa using codeBytesLoaded_isRxWord (off := 0) hcode (by decide)
   have hrx4 : isRxWord s0.mem (entry + 4#64) = true := by
@@ -1712,8 +1839,8 @@ private theorem elfCodeLoaded_addRet_computesCt {img : ElfImage} {entry : BitVec
   · intro pc0 hpc0
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpc0
     rcases hpc0 with h | h <;> (injection h with h; subst h)
-    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; rfl⟩
-    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; rfl⟩
+    · exact ⟨hrx0, fun inst hf => by rw [hf0] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
+    · exact ⟨hrx4, fun inst hf => by rw [hf4] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩⟩
   · rw [hdit]
     have hstep := addRet_reachesEff (base := entry) halign (MachineRegs.ofState s0) .discarded []
     have hfr := ReachesEff.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hstep

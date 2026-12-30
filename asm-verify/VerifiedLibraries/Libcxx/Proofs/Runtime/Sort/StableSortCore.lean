@@ -17,7 +17,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Generated.StdStableSortMov64Sp3Decomp
-import ProofLib.Arm64.IPM
 
 /-!
 # ProofLib V5 Tier-0 Body Proof for `std::__1::__stable_sort<Movable64Sp3>`

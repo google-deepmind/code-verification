@@ -13,9 +13,7 @@ public import ProofLib.Arm64
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Unicode.SkipSearch
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.Unicode.DefIgnLookupSlowV4
 
 /-!
@@ -35,7 +33,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure VerifiedLibraries.RustStd.SkipSearch
 
 private abbrev defIgnRunsAtom : ObjDataAtom :=
@@ -165,73 +163,62 @@ theorem coreUnicodeDefIgnLookupSlow_atom_ok {onExit : ProcessOutcome → Prop} {
     simp only [BitVec.ule, decide_eq_true_eq, ← BitVec.le_def]
     rw [shl11_final_inc_v4 (c := c) (w := runWord defIgnRunsAtom.bytes lo3) hc, bv64_ofNat_add_ite1]
     exact congrArg (BitVec.ofNat 64) hfin
-  refine Entails.trans (sepConj_mono_left _ (shallow_ptsTo_noWrap (pl.atomAddr defIgnRunsAtom.id) .discarded defIgnRunsAtom.bytes)) ?_
-  refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hNwRuns => ?_)
-  let st := memState2 ⟨.immut .discarded, ⟨pl.atomAddr defIgnRunsAtom.id, defIgnRunsAtom.bytes.length⟩⟩ defIgnRunsAtom.bytes
-    ⟨.immut .discarded, ⟨pl.atomAddr defIgnOffsAtom.id, defIgnOffsAtom.bytes.length⟩⟩ defIgnOffsAtom.bytes
-  have hStEq : (ptsTo (pl.atomAddr defIgnRunsAtom.id) .discarded defIgnRunsAtom.bytes ∗
-      ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes) =
-      Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-    change _ = (ptsTo (pl.atomAddr defIgnRunsAtom.id) .discarded defIgnRunsAtom.bytes ∗
-      (ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes ∗ emp)) ∗ emp
-    rw [sepConj_emp, sepConj_emp]
-  have hWs : st.WellSized := memStateOfEntries_wellSized _ fun i o bs h => by
-    match i with
-    | 0 =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩; rfl
-    | 1 =>
-      simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩; rfl
-    | _ + 2 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at h
   have hLoadRuns : ∀ i, 4 * i + 4 ≤ defIgnRunsAtom.bytes.length →
-      st.loadVal .w32 ⟨0, 4 * i, MemW.w32.bytes⟩ = .int .w32 (runWord defIgnRunsAtom.bytes i) := fun i hi => by
-    simp only [st, MemState.loadVal, MemState.readSlice, memState2, memStateOfEntries,
-      List.getElem?_cons_zero, Val.decodeLE, MemW.bytes]
+      Val.decodeLE .w32 ((defIgnRunsAtom.bytes.drop (4 * i)).take MemW.w32.bytes) =
+        .int .w32 (runWord defIgnRunsAtom.bytes i) := fun i hi => by
+    simp only [Val.decodeLE, MemW.bytes]
     exact congrArg (Val.int .w32) (word32OfBytesLE_readSlice_runWord defIgnRunsAtom.bytes i hi)
-  rw [hStEq]
-  wp_erased_enter
+  prog_enter
   -- Load 1: runs[lo0 + 3]
-  wp_erased_pure
+  prog_pure_n 128
   rw [show arm64V4Arch.symAddr (defIgnEnvCtx pl) 0 = pl.atomAddr defIgnRunsAtom.id from rfl,
     hsel0, bv64_ofNat_add, addr_add_shl2]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * (lo0 + 3))
-    rfl hNwRuns hWs rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := pl.atomAddr defIgnRunsAtom.id)
+    (dq := .discarded) (bs := defIgnRunsAtom.bytes) (idx := 4 * (lo0 + 3))
+    (F := ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes)
+    rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
   rw [hLoadRuns (lo0 + 3) (by rw [defIgn_runs_len]; omega)]
   -- Load 2: runs[lo1 + 1]
-  wp_erased_pure
+  prog_pure_n 128
   rw [hx0, hsel1, bv64_ofNat_add, addr_add_shl2]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * (lo1 + 1))
-    rfl hNwRuns hWs rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := pl.atomAddr defIgnRunsAtom.id)
+    (dq := .discarded) (bs := defIgnRunsAtom.bytes) (idx := 4 * (lo1 + 1))
+    (F := ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes)
+    rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
   rw [hLoadRuns (lo1 + 1) (by rw [defIgn_runs_len]; omega)]
   -- Load 3: runs[lo2 + 1]
-  wp_erased_pure
+  prog_pure_n 128
   rw [hsel2, bv64_ofNat_add, addr_add_shl2]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * (lo2 + 1))
-    rfl hNwRuns hWs rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := pl.atomAddr defIgnRunsAtom.id)
+    (dq := .discarded) (bs := defIgnRunsAtom.bytes) (idx := 4 * (lo2 + 1))
+    (F := ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes)
+    rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
   rw [hLoadRuns (lo2 + 1) (by rw [defIgn_runs_len]; omega)]
   -- Load 4: runs[lo3]
-  wp_erased_pure
+  prog_pure_n 128
   rw [hsel3, addr_add_shl2]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * lo3)
-    rfl hNwRuns hWs rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := pl.atomAddr defIgnRunsAtom.id)
+    (dq := .discarded) (bs := defIgnRunsAtom.bytes) (idx := 4 * lo3)
+    (F := ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes)
+    rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
   rw [hLoadRuns lo3 (by rw [defIgn_runs_len]; omega)]
   -- Load 5: runs[k]
-  wp_erased_pure
+  prog_pure_n 128
   rw [hselk, addr_add_shl2]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 4 * k)
-    rfl hNwRuns hWs rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := pl.atomAddr defIgnRunsAtom.id)
+    (dq := .discarded) (bs := defIgnRunsAtom.bytes) (idx := 4 * k)
+    (F := ptsTo (pl.atomAddr defIgnOffsAtom.id) .discarded defIgnOffsAtom.bytes)
+    rfl (by simp only [MemW.bytes, defIgn_runs_len]; omega) ?_
   rw [hLoadRuns k (by rw [defIgn_runs_len]; omega)]
   -- Terminator of block 0
-  wp_erased_steps
+  prog_steps
   rw [zext_lsr21_eq_runOff]
   by_cases hlast : (0xa#64).ult (BitVec.ofNat 64 k) = true
   · simp only [hlast, ↓reduceIte]
     have hk11 : k = 11 := by
       simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat] at hlast
       omega
-    wp_erased_steps
-    rw [← hStEq]
+    prog_steps_block
     exact skipScan_v4_blk5_ok (offsBytes := defIgnOffsAtom.bytes) rfl rfl rfl rfl rfl rfl hx0 hc
       (by omega) (by omega)
       (by rw [defIgn_runs_len]; omega)
@@ -242,7 +229,6 @@ theorem coreUnicodeDefIgnLookupSlow_atom_ok {onExit : ProcessOutcome → Prop} {
     have hk_lt11 : k < 11 := by
       simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat] at hlast
       omega
-    rw [← hStEq]
     exact skipScan_v4_blk1_ok (offsBytes := defIgnOffsAtom.bytes) rfl rfl rfl rfl rfl rfl rfl rfl rfl hx0 hc
       (by omega)
       (by rw [defIgn_runs_len]; omega) (hstep_t k (by omega)).2

@@ -9,14 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltComputeFloatV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltCore
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltTableProps
 
@@ -27,7 +24,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt.PureFp
@@ -1358,7 +1355,7 @@ theorem computeFloat_wp_ok
         refine wpOps_skipPure_direct rfl ?_; v4_eval
         rw [hGotSym, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, cf_bv64_page_recombine]
         -- Load 1: GOT slot -> baseAddr
-        refine ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := arm64V4Arch)
+        refine wpOps_load_ptsTo_v5
           rfl (by simp [Arm64.leBytes64]) ?_
         change (ptsTo gotAddr .discarded (Arm64.leBytes64 baseAddr) ∗ ptsTo baseAddr .discarded p5Bytes) ⊢ _
         rw [val_decodeLE_w64_leBytes64]

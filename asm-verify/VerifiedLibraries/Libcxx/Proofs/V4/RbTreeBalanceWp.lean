@@ -9,17 +9,15 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
 public import VerifiedLibraries.Libcxx.Generated.TreeBalanceAfterInsertDecomp
 
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeWpHelpers
 
 /-!
-# ProofLib V4 `wpFnTerm` Proof for `std::__1::__tree_balance_after_insert`
+# ProofLib V5 `wpFnTerm` Proof for `std::__1::__tree_balance_after_insert`
 
 Verifies `treeBalanceAfterInsert_l2` (`TreeBalanceAfterInsertDecomp.lean`) parametrically over an arbitrary node
 payload predicate `pay : BitVec 64 → α → SepProp`, starting from an uninitialized color byte
@@ -37,43 +35,14 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.TreeBalanceAfterInsertDecomp
 
 /-! ## 1. Pure & Spatial Helpers -/
 
-private theorem opMapVars_store (f : VarId → VarId) (w : MemW) (a v : VarId) :
-    L2.opMapVars f (.store w a v) = .store w (f a) (f v) := rfl
-
-private theorem stepOp_store (st : List L2.Fact) (w : MemW) (a v : VarId) :
-    L2.Fact.stepOp st (.store w a v) = st := rfl
-
-private theorem resolveAlias_nil (v : VarId) :
-    L2.Fact.resolveAlias [] v = v := rfl
-
-local macro "wp_norm_l2" : tactic => `(tactic| (
-  try (
-    repeat first
-      | rw [opMapVars_store]
-      | rw [stepOp_store]
-      | rw [resolveAlias_nil]
-      | rw [List.getD_cons_zero]
-      | rw [List.getD_cons_succ]
-      | rw [List.getD_nil]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_as64_int64]
-      | rw [Val.asInt_int]
-      | rw [dite_true])))
-
 local macro "wp_blk_steps" : tactic => `(tactic| (
-  wp_erased_steps
-  wp_norm_l2
-  try wp_erased_steps
-  try ((conv => rhs; arg 8; whnf); wp_erased_term)
-  wp_norm_l2
+  prog_steps_block
+  try (repeat first | rw [rb_val_encodeLE_w64] | rw [rb_val_encodeLE_w8])
 ))
 
 section Helpers
@@ -110,8 +79,8 @@ private theorem block39_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     {endNode : BitVec 64} {refTree : Pure.RbPtrTree α} :
     (|==> RbBalPost pay endNode refTree) ⊢
       balWp envCtx cfg ab onExit pay endNode refTree 39 [] := by
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
-  exact wpOps_ret (Entails.refl _)
+  prog_steps_block
+  exact Entails.refl _
 
 private theorem entails_ne_tree_root {α : Type} (pay : BitVec 64 → α → SepProp)
     {p par w : BitVec 64} {t : Pure.RbPtrTree α} {P Q : SepProp}
@@ -161,7 +130,6 @@ private theorem eval_cmp_ne_true_of_ne {x y : BitVec 64} (h : x ≠ y) :
     (x != y) = true := by
   simp [h]
 
-private theorem bv64_zero_or (x : BitVec 64) : 0#64 ||| x = x := by simp
 private theorem nodePtr_left {α : Type} (p : BitVec 64) (b : Bool) (d : α) (r : Pure.RbPtrTree α) :
     (Pure.RbPtrStep.left p b d r).nodePtr = p := rfl
 private theorem nodePtr_right {α : Type} (p : BitVec 64) (b : Bool) (d : α) (l : Pure.RbPtrTree α) :
@@ -210,7 +178,6 @@ private theorem block27_wp {α : Type} {pay : BitVec 64 → α → SepProp}
         RbNodeFieldsOwn pay top topL.rootPtr topR.rootPtr (Pure.rbZipperPar endNode rest) true topData ∗
         RbPtrTreeOwn pay top topL) ⊢
         balWp envCtx cfg ab onExit pay endNode refTree 30 [.int .w64 g, .int .w64 top] := by
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ (rbBalPost_bupd_intro (newTree := Pure.rbPlugZipper rest
@@ -221,11 +188,9 @@ private theorem block27_wp {α : Type} {pay : BitVec 64 → α → SepProp}
   cases rest with
   | nil =>
     dsimp only [Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn] at hBlk30 ⊢
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ hBlk30
     dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -234,11 +199,9 @@ private theorem block27_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     | left gg ggB ggD ggR =>
       dsimp only [Pure.rbZipperRootPtr, Pure.rbZipperPar, Pure.RbPtrStep.nodePtr,
         RbPtrZipperOwn, RbPtrStepOwn] at hBlk30 ⊢
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_self, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ hBlk30
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -249,10 +212,8 @@ private theorem block27_wp {α : Type} {pay : BitVec 64 → α → SepProp}
       refine entails_rbNodePay_addrWf pay g gData (by sep_perm) fun ⟨hgNe0, _, _⟩ => ?_
       refine entails_ne_tree_root pay hgNe0 (par := gg) (t := ggL) (w := topR.rootPtr)
         (by sep_perm) fun hgNeGgL => ?_
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       simp only [eval_cmp_eq_false_of_ne hgNeGgL, Bool.false_eq_true, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ hBlk30
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -284,7 +245,6 @@ private theorem block25_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     (pay := pay) (endNode := endNode) (g := g) (top := top) (gData := gData) (topData := topData)
     (topL := topL) (topR := topR) (gR := gR) (rest := rest) (bh := bh) (refTree := refTree)
     htopL_cwf htopR_cwf hgR_cwf htopR_b hgR_b htopL_bh htopR_bh hgR_bh hrest_cwf hrest_bh hEnt hAllNe
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases topR with
@@ -297,7 +257,6 @@ private theorem block25_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn] at h27 ⊢
     refine entails_rbNodePay_addrWf pay rn rd (by sep_perm) fun ⟨hrn, _, _⟩ => ?_
     simp only [eval_cmp_eq_false_of_ne hrn, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h27
     simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm
@@ -345,7 +304,6 @@ private theorem block35_wp {α : Type} {pay : BitVec 64 → α → SepProp}
         RbNodeFieldsOwn pay top topL.rootPtr topR.rootPtr (Pure.rbZipperPar endNode rest) true topData ∗
         RbPtrTreeOwn pay top topR) ⊢
         balWp envCtx cfg ab onExit pay endNode refTree 38 [.int .w64 top, .int .w64 g] := by
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ block39_wp
@@ -357,11 +315,9 @@ private theorem block35_wp {α : Type} {pay : BitVec 64 → α → SepProp}
   cases rest with
   | nil =>
     dsimp only [Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn] at hBlk38 ⊢
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ hBlk38
     dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -370,11 +326,9 @@ private theorem block35_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     | left gg ggB ggD ggR =>
       dsimp only [Pure.rbZipperRootPtr, Pure.rbZipperPar, Pure.RbPtrStep.nodePtr,
         RbPtrZipperOwn, RbPtrStepOwn] at hBlk38 ⊢
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_self, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ hBlk38
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -385,10 +339,8 @@ private theorem block35_wp {α : Type} {pay : BitVec 64 → α → SepProp}
       refine entails_rbNodePay_addrWf pay g gData (by sep_perm) fun ⟨hgNe0, _, _⟩ => ?_
       refine entails_ne_tree_root pay hgNe0 (par := gg) (t := ggL) (w := gL.rootPtr)
         (by sep_perm) fun hgNeGgL => ?_
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       simp only [eval_cmp_eq_false_of_ne hgNeGgL, Bool.false_eq_true, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ hBlk38
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -419,7 +371,6 @@ private theorem block33_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     (pay := pay) (endNode := endNode) (g := g) (top := top) (gData := gData) (topData := topData)
     (gL := gL) (topL := topL) (topR := topR) (rest := rest) (bh := bh) (refTree := refTree)
     hgL_cwf htopL_cwf htopR_cwf hgL_b htopL_b hgL_bh htopL_bh htopR_bh hrest_cwf hrest_bh hEnt hAllNe
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases topL with
@@ -432,7 +383,6 @@ private theorem block33_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn] at h35 ⊢
     refine entails_rbNodePay_addrWf pay ln ld (by sep_perm) fun ⟨hln, _, _⟩ => ?_
     simp only [eval_cmp_eq_false_of_ne hln, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h35
     simp only [Bool.false_eq_true, ↓reduceIte]; sep_perm
@@ -489,20 +439,16 @@ private theorem block14_wp {α : Type} {pay : BitVec 64 → α → SepProp}
         RbPtrTreeOwn pay xPtr xr) ⊢
         balWp envCtx cfg ab onExit pay endNode refTree 23
           [.int .w64 xPtr, .int .w64 p, .int .w64 g] := by
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h25
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn]; sep_perm
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases xl with
   | empty =>
     simp only [Pure.RbPtrTree.rootPtr, eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ hBlk23
     dsimp only [Pure.RbPtrTree.rootPtr, RbNodeFieldsOwn, RbPtrTreeOwn]; sep_perm
@@ -510,7 +456,6 @@ private theorem block14_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn] at hBlk23 ⊢
     refine entails_rbNodePay_addrWf pay ln ld (by sep_perm) fun ⟨hln, _, _⟩ => ?_
     simp only [eval_cmp_eq_false_of_ne hln, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
     exact Entails.trans (by sep_perm) hBlk23
@@ -558,13 +503,10 @@ private theorem block13_wp {α : Type} {pay : BitVec 64 → α → SepProp}
       (topL := .node xPtr false xData xl xr) (topR := pR) (gR := gR) (rest := rest) (bh := bh)
       (refTree := refTree) hxCwf hs1_sib_cwf hgR_cwf hs1_sib_b hgR_b hxBh hs1_sib_bh hgR_bh
       hrest_cwf hrest_bh hRotEnt hAllNe
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbPtrStepOwn, RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
-    rw [bv64_zero_or]
     refine Entails.trans ?_ h25
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn]; sep_perm
   | right p pB pData pL =>
@@ -575,7 +517,6 @@ private theorem block13_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     refine entails_rbNodePay_addrWf pay xPtr xData (by sep_perm) fun ⟨hxNe0, _, _⟩ => ?_
     refine entails_ne_tree_root pay hxNe0 (par := p) (t := pL) (w := xl.rootPtr)
       (by sep_perm) fun hxNePL => ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_false_of_ne hxNePL, Bool.false_eq_true, ↓reduceIte]
     refine Entails.trans ?_ (block14_wp hs1_sib_b hxl_b hxr_b hgR_b hs1_sib_cwf hxl_cwf hxr_cwf
@@ -638,16 +579,12 @@ private theorem block17_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     refine entails_rbNodePay_addrWf pay p pData (by sep_perm) fun ⟨hpNe0, _, _⟩ => ?_
     refine entails_ne_tree_root pay hpNe0 (par := g) (t := gL) (w := xr.rootPtr)
       (by sep_perm) fun hpNeGL => ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_false_of_ne hpNeGL, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h33
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn]; sep_perm
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases xr with
@@ -659,7 +596,6 @@ private theorem block17_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn] at hBlk19 ⊢
     refine entails_rbNodePay_addrWf pay rn rd (by sep_perm) fun ⟨hrn, _, _⟩ => ?_
     simp only [eval_cmp_eq_false_of_ne hrn, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     exact Entails.trans (by sep_perm) hBlk19
 
@@ -693,7 +629,6 @@ private theorem block11_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [Pure.RbPtrStep.isBlack, Pure.RbPtrStep.sib, Pure.RbPtrStep.nodePtr]
       at hs1_r hs1_sib_b hs1_sib_cwf hs1_sib_bh ⊢
     subst hs1_r
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbPtrStepOwn, RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
@@ -721,12 +656,9 @@ private theorem block11_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     refine entails_rbNodePay_addrWf pay xPtr xData (by sep_perm) fun ⟨hxNe0, _, _⟩ => ?_
     refine entails_ne_tree_root pay hxNe0 (par := p) (t := pL) (w := xl.rootPtr)
       (by sep_perm) fun hxNePL => ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_false_of_ne hxNePL, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
-    rw [bv64_zero_or]
     refine Entails.trans ?_ h33
     dsimp only [Pure.RbPtrTree.rootPtr, RbPtrTreeOwn, RbNodeFieldsOwn]; sep_perm
 
@@ -759,7 +691,6 @@ private theorem block2_wp {α : Type} {pay : BitVec 64 → α → SepProp}
   cases rest with
   | nil =>
     dsimp only [List.isEmpty, Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn] at hEnt ⊢
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
     refine Entails.trans ?_ block39_wp
@@ -772,9 +703,8 @@ private theorem block2_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     dsimp only [List.isEmpty, Pure.rbZipperPar]
     refine rbZipperRootPtr_ne_self_of_cons pay endNode g s3 rest3 (w := gL.rootPtr)
       (by dsimp only [RbNodeFieldsOwn]; sep_perm) fun hgNeRoot => ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
-    simp only [eval_cmp_eq_false_of_ne hgNeRoot, Bool.false_eq_true, ↓reduceIte, bv64_zero_or]
+    simp only [eval_cmp_eq_false_of_ne hgNeRoot, Bool.false_eq_true, ↓reduceIte]
     exact hRec s3 rest3 rfl
 
 private def rbStepMakeBlack {α : Type} : Pure.RbPtrStep α → Pure.RbPtrStep α
@@ -847,7 +777,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
     hz_cwf hz_bh hEnt hAllNe
   dsimp only [RbPtrZipperOwn]
   rw [rbPtrStepOwn_eq_fields]
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   rw [eval_isBlack_test]
@@ -892,10 +821,8 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
         simp only [nodePtr_left]
         dsimp only [RbPtrStepOwn, RbNodeFieldsOwn]
         -- Block 4 → Block 8 (left-parent case).
-        refine wpBlockTerm_step_eq (hBlk := rfl) ?_
         wp_blk_steps
         simp only [eval_cmp_eq_self, ↓reduceIte]
-        refine wpBlockTerm_step_eq (hBlk := rfl) ?_
         wp_blk_steps
         cases gR with
         | empty =>
@@ -910,7 +837,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
           refine entails_rbNodePay_addrWf pay yPtr yData (by sep_perm) fun ⟨hyNe0, _, _⟩ => ?_
           simp only [eval_cmp_eq_false_of_ne hyNe0, Bool.false_eq_true, ↓reduceIte]
           -- Block 9: check uncle color.
-          refine wpBlockTerm_step_eq (hBlk := rfl) ?_
           wp_blk_steps
           rw [eval_isBlack_test]
           cases yB with
@@ -960,7 +886,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
             | nil =>
               dsimp only [List.isEmpty, Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn]
                 at hBlk2 ⊢
-              refine wpBlockTerm_step_eq (hBlk := rfl) ?_
               wp_blk_steps
               simp only [eval_cmp_ne_self]
               refine Entails.trans ?_ hBlk2
@@ -980,7 +905,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
               dsimp only [List.isEmpty, Pure.rbZipperPar] at hBlk2 ⊢
               refine rbZipperRootPtr_ne_self_of_cons pay endNode g s3 rest3 (w := s1.nodePtr)
                 (by sep_perm) fun hgNeRoot => ?_
-              refine wpBlockTerm_step_eq (hBlk := rfl) ?_
               wp_blk_steps
               simp only [eval_cmp_ne_true_of_ne hgNeRoot]
               refine Entails.trans ?_ hBlk2
@@ -1007,10 +931,8 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
         refine entails_ne_tree_root pay hpNe0 (par := g) (t := gL) (w := s1.lPtr xPtr)
           (by sep_perm) fun hpNeGL => ?_
         -- Block 4 → Block 5 (right-parent case).
-        refine wpBlockTerm_step_eq (hBlk := rfl) ?_
         wp_blk_steps
         simp only [eval_cmp_eq_false_of_ne hpNeGL, Bool.false_eq_true, ↓reduceIte]
-        refine wpBlockTerm_step_eq (hBlk := rfl) ?_
         wp_blk_steps
         cases gL with
         | empty =>
@@ -1025,7 +947,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
           refine entails_rbNodePay_addrWf pay yPtr yData (by sep_perm) fun ⟨hyNe0, _, _⟩ => ?_
           simp only [eval_cmp_eq_false_of_ne hyNe0, Bool.false_eq_true, ↓reduceIte]
           -- Block 6: check uncle color.
-          refine wpBlockTerm_step_eq (hBlk := rfl) ?_
           wp_blk_steps
           rw [eval_isBlack_test]
           cases yB with
@@ -1078,7 +999,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
             | nil =>
               dsimp only [List.isEmpty, Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn]
                 at hBlk2 ⊢
-              refine wpBlockTerm_step_eq (hBlk := rfl) ?_
               wp_blk_steps
               simp only [eval_cmp_ne_self]
               refine Entails.trans ?_ hBlk2
@@ -1098,7 +1018,6 @@ private theorem block3_wp {α : Type} {pay : BitVec 64 → α → SepProp}
               dsimp only [List.isEmpty, Pure.rbZipperPar] at hBlk2 ⊢
               refine rbZipperRootPtr_ne_self_of_cons pay endNode g s3 rest3 (w := yPtr)
                 (by sep_perm) fun hgNeRoot => ?_
-              refine wpBlockTerm_step_eq (hBlk := rfl) ?_
               wp_blk_steps
               simp only [eval_cmp_ne_true_of_ne hgNeRoot]
               refine Entails.trans ?_ hBlk2
@@ -1123,7 +1042,7 @@ end Helpers
 
 public section
 
-/-- ProofLib V4 `.erased` `wpFnTerm` verification of `treeBalanceAfterInsert_l2`
+/-- ProofLib V5 `.erased` `wpFnTerm` verification of `treeBalanceAfterInsert_l2`
     (`std::__1::__tree_balance_after_insert<__tree_node_base<void*>*>`), parametric over
     arbitrary payload predicate `pay : BitVec 64 → α → SepProp`, accepting an uninitialized
     color byte `[xPtr + 24]`. -/
@@ -1163,7 +1082,6 @@ theorem treeBalanceAfterInsert_wpFnTerm {α : Type}
   cases zctx with
   | nil =>
     dsimp only [Pure.rbZipperRootPtr, Pure.rbZipperPar, RbPtrZipperOwn]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_self, eval_cmp_ne_self, ↓reduceIte]
     refine Entails.trans ?_ block39_wp
@@ -1178,11 +1096,9 @@ theorem treeBalanceAfterInsert_wpFnTerm {α : Type}
     dsimp only [Pure.rbZipperPar]
     refine rbZipperRootPtr_ne_self_of_cons pay endNode xPtr s1 rest1 (w := xl.rootPtr)
       (by sep_perm) fun hxNeRoot => ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     simp only [eval_cmp_eq_false_of_ne hxNeRoot, eval_cmp_ne_true_of_ne hxNeRoot,
       Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ (block3_wp (s1 :: rest1).length s1 rest1 xPtr xData xl xr bh rfl
       hxl_b hxr_b hxl_cwf hxr_cwf hxl_bh hxr_bh hz_cwf hz_bh rfl hallNe)

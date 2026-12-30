@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.PolyBase
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `send_ek` Simple Chunked Receive Transitions (`ChunkedRecvEkSimple`)
@@ -46,6 +47,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvEkSimple
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 export LibsignalBinary.Proofs.Spqr.ChunkedRecvEkHdrSent (
   hdrSentPhysNeed hdrSentSlotsNeed hdrSentStackNeed header_sent_recv_ct1_chunk_ok

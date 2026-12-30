@@ -112,7 +112,8 @@ theorem default_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (tp infoPtr payDataPtr anyVtable locPtr filePtr msgPtr envpPtr : BitVec 64) (fieldOff : Nat) (infoDq dqLse dqPtr dqNull dqGpc dqLpc dqCur dqOc bpDq mdq : Dfrac)
     (lseFlag poisonByte : BitVec 8) (fileBytes msgBytes errInit : List (BitVec 8)) (line col : BitVec 32)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (htp : ctx ⊢ tpidrOwn .discarded tp)
+    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (htp : ctx ⊢ tpidrOwn .discarded tp) (hmain : ctx ⊢ AtomSep.isMainThread)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp dqLpc 1#64))
     (hpay_as_str : AbiCallOk onExit (pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking14payload_as_str") ctx (payloadAsStrSpec payDataPtr anyVtable msgPtr (BitVec.ofNat 64 msgBytes.length) .full fieldOff)) :
     AbiCallOk onExit (pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking12default_hook") ctx
@@ -141,7 +142,7 @@ theorem default_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   rw [show pl.symAddr tlsLocalPanicCountSym = 0x40#64 from hplEx.sym_tls_local_panic_count]
   refine reaches_with_pers htp ?_; sym_steps 3; refine reaches_drop_4th ?_
   sym_branch hbls_lpc <;> try (exfalso; simp at hbls_lpc; done)
-  have hgbs := get_backtrace_style_sym_ok (onExit := onExit) dqLse dqPtr dqNull lseFlag envpPtr hplPh hplEx hctxPh
+  have hgbs := get_backtrace_style_sym_ok (onExit := onExit) dqLse dqPtr dqNull lseFlag envpPtr hplPh hplEx hctxPh hlse_cpu
   dsimp only [getBacktraceStyleSpec, ptsToU8, ptsToU32] at hgbs; sym_call hgbs; have hup1 := UpperPreserved.after_call (UpperPreserved.refl rb) hcs
   apply Reaches.assert_pure (φ := rb_ret.x0.truncate 32 = 2#32) (by sep_frame); intro hw0_bs
   have hw0_b8 : rb_ret.x0.truncate 8 = 2#8 := by have htr : (rb_ret.x0.truncate 32).truncate 8 = rb_ret.x0.truncate 8 := by ext i hi; simp
@@ -157,7 +158,7 @@ theorem default_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   sym_step; sym_branch hcbz_oc <;> try (exfalso; simp [hx1_oc] at hcbz_oc; done)
   sym_steps 4; try rw [show BitVec.ofNat 64 (80 + 31) = 111#64 from rfl]; try rw [bv_add_add_c (rb.sp - 128#64) 80#64 31#64 111#64]
   have hc0 := default_hook_closure0_atom_ok (onExit := onExit) tp ((rb.sp - 128#64) + 24#64) ((rb.sp - 128#64) + 111#64) ((rb.sp - 128#64) + 108#64)
-    (rb.sp - 128#64) locPtr filePtr ((rb.sp - 128#64) + 8#64) msgPtr dqLse dqGpc dqLpc dqCur .full .full bpDq mdq lseFlag poisonByte fileBytes msgBytes errInit line col h381_ne0 hplPh hplEx hctxPh hctxEx htp his_zero
+    (rb.sp - 128#64) locPtr filePtr ((rb.sp - 128#64) + 8#64) msgPtr dqLse dqGpc dqLpc dqCur .full .full bpDq mdq lseFlag poisonByte fileBytes msgBytes errInit line col h381_ne0 hplPh hplEx hctxPh hctxEx htp hmain hlse_cpu his_zero
   dsimp only [defaultHookClosure0Spec, hookLockGlobals, ptsToU64, ptsToU32, ptsToU8] at hc0
   rw [bv_add_add_c (rb.sp - 128#64) 24#64 16#64 40#64] at hc0; sym_call hc0; have hup4 := UpperPreserved.after_call hup3 hcs; sym_steps 5
   refine reaches_bupd_sub (by sep_cancel; exact Entails.rfl) (reclaim_dh_128 (rb.sp - 128#64) _ _ _ _ _ _ _ _ (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)) ?_
@@ -222,7 +223,8 @@ theorem panic_with_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (fileBytes msgBytes outBytes : List (BitVec 8)) (line col : BitVec 32) (acts : BitVec 32 → SigAction) (mask : BitVec 64) (entries : FsPath → Option FsEntry) (payPre : SepProp)
     (hban : panicBannerBytes fileBytes line col msgBytes ∈ cliAbortStderrBanners)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
-    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (htp : ctx ⊢ tpidrOwn .discarded tp)
+    (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (htp : ctx ⊢ tpidrOwn .discarded tp) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64))
     (hvtable_40 : ctx ⊢ ⌜(payVtable + 40#64).toNat % 8 = 0⌝ ∗ ptsTo (payVtable + 40#64) .discarded (leBytes64 getFn))
     (hget : AbiCallOk onExit getFn ctx (payGetSpec getStack payPtr anyVtable fieldOff mdq msgBytes payPre))
@@ -258,14 +260,14 @@ theorem panic_with_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   (conv => arg 3; rw [split_pwh_144 (rb.sp - 144#64)]); sym_steps 13; rw [hx0, hx1, hx2, hw3, hw4]; refine reaches_with_pers htp ?_
   let ctx_tp := ctx ∗ tpidrOwn .discarded tp
   have hcode_tp : ctx_tp ⊢ CodeAtomLoaded rNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hookAtom pl := Entails.trans (sepConj_elim_left ctx _) hcode
-  have hinc := AbiCallOk.mono_ctx (ctx' := ctx_tp) (sepConj_elim_left ctx _) (panic_count_increase_sym_ok (onExit := onExit) tp dqLse lseFlag hplPh hplRt hplEx hctxPh hctxRt)
+  have hinc := AbiCallOk.mono_ctx (ctx' := ctx_tp) (sepConj_elim_left ctx _) (panic_count_increase_sym_ok (onExit := onExit) tp dqLse lseFlag hplPh hplRt hplEx hctxPh hctxRt hlse_cpu)
   sym_call hinc; refine reaches_drop_ctx_ro ?_; refine reaches_pure_4th fun hw0_inc => ?_
   sym_steps 2; rw [and32_ff_eq_two hw0_inc]; sym_branch hbne_inc <;> try (exfalso; simp at hbne_inc; done)
   dsimp only [ptsToU32, ptsToU64, ptsToU8]; sym_steps 3
   rw [show pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" = pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id from hplPh.sym_ph_15]
   sym_steps 2; sym_branch hbhs_hk <;> try (exfalso; simp at hbhs_hk; done)
   sym_steps 4; rw [show pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" = pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id from hplPh.sym_ph_15]
-  have hcas4 := AbiCallOk.mono_ctx hcas4_code (aarch64_cas4_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#32 hplEx.sym_cas4_acq)
+  have hcas4 := AbiCallOk.mono_ctx (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hcas4_code hlse_cpu) (aarch64_cas4_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#32 hplEx.sym_cas4_acq)
   dsimp only [aarch64Cas4AcqSpec, ptsToU8, ptsToU32] at hcas4; sym_call hcas4
   (conv => arg 3; rw [show (if (0#32 == BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = true then BitVec.truncate 32 0#64 + BitVec.truncate 32 1#64 else 0#32) = 1#32 from rfl])
   refine reaches_pure_4th fun ⟨hx0_cas, _⟩ => ?_
@@ -289,10 +291,10 @@ theorem panic_with_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (reorg_2_1_to_1_2 ((rb.sp - 144#64) + 48#64) payPtr anyVtable locPtr) ?_
     rw [bv_add_add_c (rb.sp - 144#64) 48#64 8#64 56#64]
     have hdh := default_hook_sym_ok (onExit := onExit) tp ((rb.sp - 144#64) + 48#64) payPtr anyVtable locPtr filePtr msgPtr envpPtr
-      fieldOff .full dqLse dqPtr dqNull .full .full .full .full .full mdq lseFlag poisonByte fileBytes msgBytes [] line col h381_ne0 hplPh hplEx hctxPh hctxEx htp his_zero (hpay_as_str msgPtr)
+      fieldOff .full dqLse dqPtr dqNull .full .full .full .full .full mdq lseFlag poisonByte fileBytes msgBytes [] line col h381_ne0 hplPh hplEx hctxPh hctxEx htp (Entails.trans hmain AtomSep.singleThreadMode_to_isMainThread) hlse_cpu his_zero (hpay_as_str msgPtr)
     dsimp only [defaultHookSpec, hookLockGlobals, ptsToU64, ptsToU32, ptsToU8] at hdh
     rw [bv_add_add_c (rb.sp - 144#64) 48#64 8#64 56#64, bv_add_add_c (rb.sp - 144#64) 48#64 25#64 73#64, List.nil_append] at hdh; sym_call hdh; sym_step
-    have hu59 := outlined_59_rwlock_unlock_ok (onExit := onExit) dqLse lseFlag hplPh hctxPh
+    have hu59 := outlined_59_rwlock_unlock_ok (onExit := onExit) dqLse lseFlag hplPh hctxPh hlse_cpu
     dsimp only [outlined59UnlockSpec, ptsToU8, ptsToU32] at hu59
     rw [show pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" = pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id from hplPh.sym_ph_15] at hu59
     sym_call hu59; sym_steps 4; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]
@@ -301,14 +303,17 @@ theorem panic_with_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     sym_steps 3; refine reaches_drop_4th ?_; sym_branch htbz_u <;> try (exfalso; simp at htbz_u; done)
     sym_steps 2
     have hctx_abort : ctx ⊢ RustStdPanicAbortCtx pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-    have hrp := AbiCallOk.mono_ctx (ctx' := ctx_tp) (sepConj_elim_left ctx _) (rust_panic_ok_of_ctx (onExit := onExit) hplRt.panicAbort hctx_abort tp dqTid dqFs acts mask outBytes (panicBannerBytes fileBytes line col msgBytes) entries)
-    dsimp only [rustPanicSpec, sigabrtAbortPre, ptsToU32] at hrp; refine reaches_with_pers htp ?_
+    let ctx_ab := ctx ∗ AtomSep.singleThreadMode ∗ tpidrOwn .discarded tp
+    have hcode_ab : ctx_ab ⊢ CodeAtomLoaded rNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hookAtom pl :=
+      Entails.trans (sepConj_elim_left ctx _) hcode
+    have hrp := AbiCallOk.mono_ctx (ctx' := ctx_ab) (sepConj_elim_left ctx _) (rust_panic_ok_of_ctx (onExit := onExit) hplRt.panicAbort hctx_abort tp dqTid dqFs acts mask outBytes (panicBannerBytes fileBytes line col msgBytes) entries)
+    dsimp only [rustPanicSpec, sigabrtAbortPre, ptsToU32] at hrp; refine reaches_with_pers htp ?_; refine reaches_with_pers hmain ?_
     refine reaches_ent_sub
       (A := ptsTo (tp - 0xa8#64) dqTid (leBytes32 1#32) ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream (panicBannerBytes fileBytes line col msgBytes) ∗ fsEntries dqFs entries)
       (B := ⌜(acts LINUX_SIGABRT).handler = SIG_DFL ∧ (mask &&& SIGABRT_BIT) = 0#64 ∧ (∀ fs : FsState, fs.entries = entries → onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := panicBannerBytes fileBytes line col msgBytes, fs := fs })⌝ ∗
         ptsTo (tp - 0xa8#64) dqTid (leBytes32 1#32) ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream (panicBannerBytes fileBytes line col msgBytes) ∗ fsEntries dqFs entries)
       (by sep_cancel; exact Entails.rfl) (pure_sepConj_intro_left ⟨hact, hmask, fun fs hfs => hexit (panicBannerBytes fileBytes line col msgBytes) fs hban hfs⟩ Entails.rfl) ?_
-    sym_call hrp; refine reaches_drop_ctx_ro ?_; apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+    sym_call hrp; refine reaches_drop_ctx_ro (reaches_drop_ctx_ro ?_); apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
 
 /-! ## 3. `PanicHookAbortPre` & Location-Aware `SIGABRT` Entry Wrappers -/
 
@@ -837,8 +842,9 @@ private theorem panic_const_closure0_ok {onExit : ProcessOutcome → Prop} {pl :
     (hmsg_lt : msgAtom.bytes.length < 2 ^ 63) (hmsg_sz : msgAtom.bytes.length = msgAtom.size) (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64)
     (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     ∀ closurePtr argsPtr infoPtr, AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx
       (panicHandlerClosure0Spec 1680 closurePtr argsPtr infoPtr (pl.atomAddr msgAtom.id) (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1)) locPtr (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)) := by
@@ -911,7 +917,7 @@ private theorem panic_const_closure0_ok {onExit : ProcessOutcome → Prop} {pl :
     (fun p => panic_with_hook_sym_ok 0 tp p.1 vtable124
       (pl.atomAddr rNvXs1_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3getAtom.id)
       (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_567Atom.id) locPtr filePtr envpPtr 0 .discarded .discarded .discarded .discarded dqFs .discarded lseFlag 0#8
-      fileBytes msgAtom.bytes outBytes line col acts mask entries (staticPayPre p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes) hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
+      fileBytes msgAtom.bytes outBytes line col acts mask entries (staticPayPre p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes) hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp hmain hlse_cpu his_zero hvt40
       (static_pay_get_ok p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes hmsg_bnd hctxEx) (fun mp => payload_as_str_static_sym_ok p.1 mp _ .full hplPh hctxPh hctxEx))
   let ext := ext0.withCallFam 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p))
   let Prg := MidProg.add MidProg.empty 5
@@ -1038,8 +1044,9 @@ theorem panic_const_add_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (locPtr : BitVec 64) (abortPre : SepProp)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr panicConstAddSym) ctx (panicConstLocSpec (bytesOfString "attempt to add with overflow") stackNeed locPtr abortPre) := by
   rw [hplRt.sym_panic_const_add]
@@ -1055,7 +1062,7 @@ theorem panic_const_add_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to add with overflow") locPtr ∗ StackBelow rb.sp cap ∗ abortPre)) (by sep_cancel) ?_
   refine reaches_unpack_const_loc fun fileBytes line col hban => ?_
   have hpfmt := panic_fmt_to_closure0 1680 (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id) 57#64 locPtr _ hplRt hctxRt
-    (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg221 ▸ hban) hro rfl (by change 28 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv his_zero)
+    (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg221 ▸ hban) hro rfl (by change 28 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hmain hlse hlse_cpu henv his_zero)
   let pfmtStack := 192 + 1680
   let stackOf : SymId → Nat := fun s => if s == 2 then 16 + pfmtStack else pfmtStack
   let symFn := panicConstSymAddr pl lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom
@@ -1139,8 +1146,9 @@ theorem panic_const_sub_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (locPtr : BitVec 64) (abortPre : SepProp)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr panicConstSubSym) ctx (panicConstLocSpec (bytesOfString "attempt to subtract with overflow") stackNeed locPtr abortPre) := by
   rw [hplRt.sym_panic_const_sub]
@@ -1156,7 +1164,7 @@ theorem panic_const_sub_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to subtract with overflow") locPtr ∗ StackBelow rb.sp cap ∗ abortPre)) (by sep_cancel) ?_
   refine reaches_unpack_const_loc fun fileBytes line col hban => ?_
   have hpfmt := panic_fmt_to_closure0 1680 (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id) 67#64 locPtr _ hplRt hctxRt
-    (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg228 ▸ hban) hro rfl (by change 33 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv his_zero)
+    (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg228 ▸ hban) hro rfl (by change 33 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hmain hlse hlse_cpu henv his_zero)
   let pfmtStack := 192 + 1680
   let stackOf : SymId → Nat := fun s => if s == 2 then 16 + pfmtStack else pfmtStack
   let symFn := panicConstSymAddr pl lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom
@@ -1244,8 +1252,9 @@ private theorem expect_closure0_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (hmsg_bnd : msgPtr.toNat + msgBytes.length ≤ 2 ^ 64) (hlen : msgBytes.length ≤ 1024) (hpa : PANIC_HOOK_HEAP_PHYS ≤ pa) (hsa : PANIC_HOOK_HEAP_SLOTS ≤ sa)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (hm : ctx ⊢ m.Ctx)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     ∀ closurePtr argsPtr infoPtr, AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx
       (panicHandlerClosure0Spec (144 + Nat.max (352 + m.mallocStackNeed) 1536) closurePtr argsPtr infoPtr (pl.atomAddr str1_1_off271Atom.id) faPtr locPtr
@@ -1328,7 +1337,7 @@ private theorem expect_closure0_ok {onExit : ProcessOutcome → Prop} {pl : Link
       (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_767Atom.id) locPtr filePtr envpPtr 8 .discarded .discarded .discarded .discarded dqFs .full lseFlag 0#8
       fileBytes msgBytes outBytes line col acts mask entries
       (fmtPayPre m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa)
-      hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
+      hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp hmain hlse_cpu his_zero hvt40
       (fmt_pay_get_ok m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa p.2.1 p.2.2 hcl_al (by omega) ha_al ha_bnd h271_bnd hfa_al hfa_bnd href_al href_bnd hmsg_bnd hlen hpa hsa hplRt hplPh hplEx hctxRt hctxPh hctxEx hm)
       (fun mp => payload_as_str_string_sym_ok p.1 mp _ .full hplPh hctxPh))
   let ext := ext0.withCallFam 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p))
@@ -1461,8 +1470,9 @@ theorem option_expect_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (m : MallocngIface onExit pl) (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (msgPtr : BitVec 64) (msgLen : Nat) (locPtr : BitVec 64) (pa sa : Nat) (abortPre : SepProp)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (hm : ctx ⊢ m.Ctx)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr optionExpectFailedSym) ctx (optionExpectLocSpec m.Heap stackNeed msgPtr msgLen locPtr pa sa abortPre) := by
   rw [hplRt.sym_option_expect_failed]
@@ -1507,7 +1517,7 @@ theorem option_expect_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (align8_add p.1 16 p.2.1 rfl (by omega))
         (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : p.1.toNat + 16 < 2 ^ 64)]; omega)
-        p.2.1 (by omega) hmb_bnd hlen hpa hsa h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hlse henv his_zero))
+        p.2.1 (by omega) hmb_bnd hlen hpa hsa h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hmain hlse hlse_cpu henv his_zero))
   let ext := ext0.withCallFam 2 1 (fun p => mkV4GprSpec 1 3 1 (pfPre p) (pfPost p))
   let Prg := MidProg.add MidProg.empty 3
     { fn := cliRtExpectFailed_l2, cc := 0,
@@ -1594,16 +1604,17 @@ theorem cliPanicLocContracts_of_ctx {onExit : ProcessOutcome → Prop} {pl : Lin
     (m : MallocngIface onExit pl) (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (abortPre : SepProp)
     (h381_ne0 : pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom.id ≠ 0#64) (hplPh : PanicHookPlacement pl) (hplRt : RuntimePlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (hm : ctx ⊢ m.Ctx)
-    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
-    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
+    (htp : ctx ⊢ tpidrOwn .discarded tp) (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32) (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) :
     CliPanicLocContracts onExit pl ctx m.Heap abortPre :=
   let his_zero := is_zero_slow_path_sym_ok tp .full 1#64 hplPh hplEx hctxPh
   { panic_const_add_loc_ok := fun stackNeed locPtr =>
-      panic_const_add_loc_ok tp envpPtr lseFlag stackNeed locPtr abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv habort his_zero
+      panic_const_add_loc_ok tp envpPtr lseFlag stackNeed locPtr abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hmain hlse hlse_cpu henv habort his_zero
     panic_const_sub_loc_ok := fun stackNeed locPtr =>
-      panic_const_sub_loc_ok tp envpPtr lseFlag stackNeed locPtr abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv habort his_zero
+      panic_const_sub_loc_ok tp envpPtr lseFlag stackNeed locPtr abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hmain hlse hlse_cpu henv habort his_zero
     option_expect_loc_ok := fun stackNeed msgPtr msgLen locPtr pa sa =>
-      option_expect_loc_ok m tp envpPtr lseFlag stackNeed msgPtr msgLen locPtr pa sa abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hlse henv habort his_zero }
+      option_expect_loc_ok m tp envpPtr lseFlag stackNeed msgPtr msgLen locPtr pa sa abortPre h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hmain hlse hlse_cpu henv habort his_zero }
 
 end LibsignalBinary.Proofs.Cli.LinkPanicHook

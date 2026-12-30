@@ -116,6 +116,7 @@ theorem x86LocEnv_writeReg64_ne (rb : X86Regs) {r : Reg64} {loc : X86Loc}
       simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ hrr]
   | xmm _ => rfl
   | flag f => cases f <;> rfl
+  | ymmHi _ => rfl
 
 /-- Updating `rsp` (as `call` does when pushing the return address) leaves `readCallConvArgs`
     unchanged whenever `rsp` is not an argument location. -/

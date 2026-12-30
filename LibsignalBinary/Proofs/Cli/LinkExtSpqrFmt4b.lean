@@ -14,14 +14,13 @@ public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ErrorFmt -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Cli.LinkPanicHookFmt3
-import LibsignalBinary.Proofs.Cli.LinkExtProtocol2c
 
 /-!
 # Bounded 2-Argument `core::fmt::write` Template (`Cli.LinkExtSpqrFmt4b`)
 
-Verifies `bfmt_write2_ok` on `fmtTemplate2Bytes` by delegating the `core::fmt::write` loop to
-`Cli.LinkExtProtocol2c` for [LibsignalBinary](../../../README.md).
+Verifies `bfmt_write2_ok` on `fmtTemplate2Bytes` via
+`VerifiedLibraries.RustStd.fmt_write_pieces_guarded_sym_ok` for
+[LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -35,21 +34,24 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails
-  RODataAtomLoaded Reaches SepPersistent SepProp StackBelow
-  ptsTo ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_mono_left
+  RODataAtomLoaded Reaches SepPersistent SepProp
+  emp pers_dup ptsTo pure_sepConj_elim_left pure_sepConj_intro_left
+  sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
+  sepExists_elim sepExists_intro sepExists_mono
 )
-open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
-open VerifiedLibraries.RustStd (rNvNtCs2kXltWtc1W_4core3fmt5writeAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_extract_slice)
+open VerifiedLibraries.RustStd (
+  FmtArgEntry FmtPiece FmtPiecesArgsValid FmtPiecesCallbacksGuardedOk FmtPiecesCanWrite
+  FmtWriteGuardedVtable FmtWriteStepRel defaultFmtFlags fmtArgRelGuardedSpec fmtArgsRes
+  fmtArgsTableBytes fmtTemplateBytes fmtWritePiecesGuardedSpec fmtWriteStrSpec
+  fmt_write_pieces_guarded_sym_ok formatterBytes formatterBytes_length
+  rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
+)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (
   PanicHookChunk4 PanicHookLoadedCtx PanicHookPlacement
 )
 open LibsignalBinary.Proofs.Spqr.ErrorFmt (fmtTemplate2Bytes fmtTemplateSuffix)
-open LibsignalBinary.Proofs.Cli.LinkPanicHookFmt3 (add_off_1 add_off_lit rodata_off_lit_bnd)
-open LibsignalBinary.Proofs.Cli.LinkExtProtocol2c (
-  DirectFmtPost direct_fmt_arg_at_74 direct_fmt_end_68 direct_fmt_entry
-  direct_fmt_lit_at_74 direct_fmt_step_68
-)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec bfmtWriteStrSpec)
 
 /-- Bounded `core::fmt::write` contract on `atom.bytes = fmtTemplate2Bytes lit0 lit1 lit2`. -/
 @[expose] def fmtWriteTpl2BoundedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp}
@@ -70,25 +72,57 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
 
 #derive_abi_frames fmtWriteTpl2BoundedSpec
 
-private theorem drop_app (l r : List (BitVec 8)) (n : Nat) :
-    (l ++ r).drop (l.length + n) = r.drop n := by
-  induction l with
-  | nil => simp
-  | cons _ tl ih =>
-    rw [List.cons_append, List.length_cons, show tl.length + 1 + n = (tl.length + n) + 1 by omega]
-    exact ih
+private def toRustStdGuarded {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : BoundedFmtVtable onExit ctx) : FmtWriteGuardedVtable onExit ctx Nat where
+  vtablePtr := vt.vtablePtr
+  writeStrFn := vt.writeStrFn
+  stackNeed := vt.stackNeed
+  recv := fun dataPtr rem failed => ⌜failed = false⌝ ∗ vt.recv dataPtr rem
+  onWrite := fun rem bs rem' failed => failed = false ∧ rem' = rem - bs.length
+  canWrite := fun rem bs => bs.length ≤ rem
+  hvtable_slot := vt.hvtable_slot
+  hwrite_str := fun dataPtr strPtr dq bs rem hcan =>
+    AbiCallOk.conseq (spec := bfmtWriteStrSpec vt.stackNeed vt.recv dataPtr strPtr dq bs rem)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [fmtWriteStrSpec, bfmtWriteStrSpec]
+        exact sepConj_mono_right _ (sepConj_mono_right _ (pure_sepConj_elim_left fun _ => Entails.rfl)))
+      (fun _ _ => by
+        dsimp only [fmtWriteStrSpec, bfmtWriteStrSpec]
+        refine sepConj_mono_right _ (pure_sepConj_elim_left fun hr0 => ?_)
+        refine Entails.trans ?_ (sepExists_intro _ false)
+        refine Entails.trans ?_ (sepExists_intro _ (rem - bs.length))
+        exact pure_sepConj_intro_left ⟨⟨rfl, rfl⟩, hr0⟩ (pure_sepConj_intro_left rfl Entails.rfl))
+      (vt.hwrite_str dataPtr strPtr dq bs rem hcan)
 
-private theorem ro_slice {pl : LinkPlacement} {ctx : SepProp} {atom : ObjDataAtom}
-    {off len : Nat} {bs : List (BitVec 8)}
-    (hro : ctx ⊢ RODataAtomLoaded atom pl) (hbnd : off + len ≤ atom.size)
-    (hrel : atom.relocs = []) (hsz : atom.bytes.length = atom.size)
-    (hslice : (atom.bytes.drop off).take len = bs) :
-    ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded bs :=
-  hslice ▸ Entails.trans hro (roDataAtomLoaded_extract_slice (atom := atom) (pl := pl) hbnd hrel hsz)
+private theorem bfmtArg_to_guarded {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {entry : BitVec 64} (vt : BoundedFmtVtable onExit ctx)
+    (argStackNeed argStackMax budget : Nat) (argRes : SepProp)
+    (valPtr fmtPtr dataPtr : BitVec 64) (rem : Nat) (hle : argStackNeed ≤ argStackMax)
+    (hok : AbiCallOk onExit entry ctx (bfmtArgSpec vt argStackNeed budget argRes valPtr fmtPtr dataPtr rem)) :
+    AbiCallOk onExit entry ctx
+      (fmtArgRelGuardedSpec (toRustStdGuarded vt) argStackMax argRes
+        (fun r r' f => f = false ∧ r' = r - budget) valPtr fmtPtr dataPtr defaultFmtFlags 0#16 0#16 rem) := by
+  refine AbiCallOk.conseq (spec := bfmtArgSpec vt argStackNeed budget argRes valPtr fmtPtr dataPtr rem)
+    hle (fun _ => ?_) (fun _ _ => ?_) hok
+  · dsimp only [fmtArgRelGuardedSpec, bfmtArgSpec, toRustStdGuarded]
+    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (pure_sepConj_elim_left fun _ => Entails.rfl)))
+  · dsimp only [fmtArgRelGuardedSpec, bfmtArgSpec, toRustStdGuarded]
+    refine sepConj_mono_right _ (sepConj_mono ?_ ?_)
+    · refine Entails.trans ?_ (sepExists_intro _ (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16))
+      exact pure_sepConj_intro_left (formatterBytes_length _ _ _ _ _) Entails.rfl
+    · refine pure_sepConj_elim_left fun hr0 => ?_
+      refine Entails.trans ?_ (sepExists_intro _ false)
+      refine Entails.trans ?_ (sepExists_intro _ (rem - budget))
+      exact pure_sepConj_intro_left ⟨⟨rfl, rfl⟩, hr0⟩ (pure_sepConj_intro_left rfl Entails.rfl)
 
-private theorem bv8_ne0_of_pos {n : Nat} (h1 : 1 ≤ n) (h2 : n < 128) : BitVec.ofNat 8 n ≠ 0#8 := by
-  intro hz; have ht := congrArg BitVec.toNat hz
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht; change n = 0 at ht; omega
+private theorem argsPtr_even_of_align8 {p : BitVec 64} (h : p.toNat % 8 = 0) :
+    p &&& 1#64 = 0#64 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat]
+  change p.toNat &&& 1 = 0
+  rw [Nat.and_one_is_mod]; omega
 
 /-- Symbol-level `AbiCallOk` for `core::fmt::write` on `atom.bytes = fmtTemplate2Bytes lit0 lit1 lit2`. -/
 theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -109,193 +143,144 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") ctx
       (fmtWriteTpl2BoundedSpec vt argStack0 argStack1 b0 b1 argRes0 argRes1 lit0 lit1 lit2
         dataPtr (pl.atomAddr atom.id) argsPtr valPtr0 fmtFn0 valPtr1 fmtFn1 adq rem) := by
-  rw [hplPh.sym_fmt_write]
+  let vtG := toRustStdGuarded vt
+  let pieces : List FmtPiece :=
+    if lit2 = [] then [.litShort lit0, .argDefault, .litShort lit1, .argDefault]
+    else [.litShort lit0, .argDefault, .litShort lit1, .argDefault, .litShort lit2]
+  let args : List (FmtArgEntry Nat) :=
+    [⟨valPtr0, fmtFn0, argRes0, fun r r' f => f = false ∧ r' = r - b0⟩,
+     ⟨valPtr1, fmtFn1, argRes1, fun r r' f => f = false ∧ r' = r - b1⟩]
+  have hTplEq : fmtTemplateBytes pieces = atom.bytes := by
+    rw [htpl]; by_cases h2 : lit2 = [] <;>
+      simp [pieces, h2, fmtTemplateBytes, fmtTemplate2Bytes, fmtTemplateSuffix, FmtPiece.bytes, List.append_assoc]
+  have hArgsEq : fmtArgsTableBytes args =
+      leBytes64 valPtr0 ++ leBytes64 fmtFn0 ++ (leBytes64 valPtr1 ++ leBytes64 fmtFn1) := by
+    simp [args, fmtArgsTableBytes, List.append_assoc]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl :=
     Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk4; sep_cancel)
-  have hsz_ge : (fmtTemplateSuffix lit2).length = if lit2 = [] then 1 else lit2.length + 2 := by
-    by_cases h2 : lit2 = [] <;> simp [fmtTemplateSuffix, h2]
-  have hsz_eq : atom.size = lit0.length + lit1.length + 4 + (fmtTemplateSuffix lit2).length := by
-    rw [← hsz, htpl]; simp [fmtTemplate2Bytes]; omega
-  let cap := 112 + Nat.max (Nat.max argStack0 argStack1) vt.stackNeed
-  have hcap112 : 112 ≤ cap := by dsimp [cap]; omega
-  let args0Bs := leBytes64 valPtr0 ++ leBytes64 fmtFn0
-  let args1Bs := leBytes64 valPtr1 ++ leBytes64 fmtFn1
-  let invRes := ptsTo argsPtr adq (args0Bs ++ args1Bs) ∗ argRes0 ∗ argRes1
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [fmtWriteTpl2BoundedSpec]
-  have hbnd_ctx : ctx ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ :=
-    Entails.trans hro (Entails.trans (roDataAtomLoaded_bounds atom pl)
-      (AtomSep.pure_elim fun ⟨_, hb⟩ => AtomSep.pure_intro hb))
-  refine Reaches.mono_pre (P' :=
-    ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 ∧ rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧
-      rb.x2 = pl.atomAddr atom.id ∧ rb.x3 = argsPtr ∧ 1 ≤ lit0.length ∧ lit0.length < 128 ∧
-      1 ≤ lit1.length ∧ lit1.length < 128 ∧ lit2.length < 128 ∧ argsPtr.toNat % 8 = 0 ∧
-      argsPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
-    (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ vt.recv dataPtr rem))
-    (by
-      refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
-        (AtomSep.sepConj_mono hbnd_ctx Entails.rfl))) ?_
-      refine Entails.trans (by dsimp only [invRes, args0Bs, args1Bs]; sep_perm : _ ⊢
-        ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗
-        ⌜rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧ rb.x2 = pl.atomAddr atom.id ∧
-          rb.x3 = argsPtr ∧ 1 ≤ lit0.length ∧ lit0.length < 128 ∧ 1 ≤ lit1.length ∧
-          lit1.length < 128 ∧ lit2.length < 128 ∧ argsPtr.toNat % 8 = 0 ∧
-          argsPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
-        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ vt.recv dataPtr rem)) ?_
-      exact pure_sepConj_elim_left fun hb48 => pure_sepConj_elim_left fun hp =>
-        pure_sepConj_intro_left ⟨hb48, hp⟩ Entails.rfl)
-    (Reaches.pure_left fun ⟨hb48, hx0, hx1, hx2, hx3, hl0a, hl0b, hl1a, hl1b, hl2b, hargs_al, hargs_bnd⟩ => ?_)
-  have hsz_pos : 1 ≤ (fmtTemplateSuffix lit2).length := by cases lit2 <;> simp [fmtTemplateSuffix]
-  have hargs_split : ptsTo argsPtr adq (args0Bs ++ args1Bs) =
-      (ptsTo argsPtr adq args0Bs ∗ ptsTo (argsPtr + 16#64) adq args1Bs) :=
-    ptsTo_append (addr := argsPtr) (dq := adq) (bs1 := args0Bs) (bs2 := args1Bs) (by simp [args0Bs, args1Bs])
-  have htag0 : ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded [BitVec.ofNat 8 lit0.length] := by
-    simpa [BitVec.add_zero] using ro_slice hro (off := 0) (len := 1) (by omega) hrel hsz
-      (by rw [htpl]; simp [fmtTemplate2Bytes])
-  have hlit0 : ctx ⊢ ptsTo (pl.atomAddr atom.id + 1#64) .discarded lit0 :=
-    ro_slice hro (off := 1) (len := lit0.length) (by omega) hrel hsz
-      (by rw [htpl]; simp [fmtTemplate2Bytes, List.cons_append, List.append_assoc])
-  have htag_c0a : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (1 + lit0.length)) .discarded [0xc0#8] :=
-    ro_slice hro (off := 1 + lit0.length) (len := 1) (by omega) hrel hsz
-      (by rw [htpl, show 1 + lit0.length = lit0.length + 1 by omega]; simp [fmtTemplate2Bytes, List.cons_append, List.append_assoc])
-  have htag1 : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length)) .discarded [BitVec.ofNat 8 lit1.length] :=
-    ro_slice hro (off := 2 + lit0.length) (len := 1) (by omega) hrel hsz
-      (by rw [htpl, show 2 + lit0.length = lit0.length + 1 + 1 by omega]; simp [fmtTemplate2Bytes, List.cons_append, List.append_assoc])
-  have hlit1 : ctx ⊢ ptsTo ((pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length)) + 1#64) .discarded lit1 := by
-    rw [add_off_1, show (2 + lit0.length) + 1 = 3 + lit0.length by omega]
-    exact ro_slice hro (off := 3 + lit0.length) (len := lit1.length) (by omega) hrel hsz
-      (by rw [htpl, show 3 + lit0.length = lit0.length + 1 + 1 + 1 by omega]; simp [fmtTemplate2Bytes, List.cons_append, List.append_assoc])
-  have htag_c0b : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (3 + lit0.length + lit1.length)) .discarded [0xc0#8] :=
-    ro_slice hro (off := 3 + lit0.length + lit1.length) (len := 1) (by omega) hrel hsz (by
-      rw [htpl, show 3 + lit0.length + lit1.length = (lit0.length + ((lit1.length + 0) + 2)) + 1 by omega]
-      simp only [fmtTemplate2Bytes, List.cons_append, List.nil_append, List.append_assoc, List.drop]
-      rw [drop_app]; dsimp only [List.drop]; simp)
-  have hlit0_bnd : (pl.atomAddr atom.id + 1#64).toNat + lit0.length ≤ 2 ^ 64 := by
-    simpa [BitVec.add_zero] using rodata_off_lit_bnd (off := 0) hb48 (by omega)
-  have hlit1_bnd : ((pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length)) + 1#64).toNat + lit1.length ≤ 2 ^ 64 :=
-    rodata_off_lit_bnd hb48 (by omega)
-  have hargs16_al : (argsPtr + 16#64).toNat % 8 = 0 := by
-    rw [BitVec.toNat_add]; change (argsPtr.toNat + 16) % 2 ^ 64 % 8 = 0
-    rw [Nat.mod_eq_of_lt (by omega : argsPtr.toNat + 16 < 2 ^ 64)]; omega
-  let postRecv := vt.recv dataPtr (rem - (lit0.length + b0 + lit1.length + b1 + lit2.length))
-  refine Reaches.mono_post (post' := DirectFmtPost rb cap invRes postRecv)
-    (fun _ => AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun _ =>
-      by dsimp only [cap, invRes, postRecv, args0Bs, args1Bs]; sep_perm)) ?_
-  refine direct_fmt_entry vt.vtablePtr vt.writeStrFn rb cap invRes (vt.recv dataPtr rem) postRecv
-    dataPtr (pl.atomAddr atom.id) argsPtr (BitVec.ofNat 8 lit0.length) hsp hcap112 hargs_al
-    (bv8_ne0_of_pos hl0a hl0b) vt.slot_align vt.hvtable_slot hx0 hx1 hx2 hx3 hcode htag0
-    fun rb1 hsp_b hx2_1 hx8_1 hregs1 => ?_
-  refine direct_fmt_lit_at_74 vt.vtablePtr vt.writeStrFn rb rb1 cap vt.stackNeed invRes
-    (vt.recv dataPtr rem) (vt.recv dataPtr (rem - lit0.length)) postRecv
-    dataPtr argsPtr (pl.atomAddr atom.id) lit0 0 hsp hsp_b hcap112
-    (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_max_right _ _)
-    hl0b hlit0_bnd hcode hlit0
-    (vt.hwrite_str dataPtr (pl.atomAddr atom.id + 1#64) .discarded lit0 rem (by omega))
-    hx2_1 hx8_1 hregs1 fun rb2 hx22_2 hregs2 => ?_
-  have hx22_2' : rb2.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (1 + lit0.length) := by
-    rw [hx22_2, BitVec.add_assoc, ← BitVec.ofNat_add]
-  refine direct_fmt_step_68 vt.vtablePtr vt.writeStrFn rb rb2 cap invRes
-    (vt.recv dataPtr (rem - lit0.length)) postRecv dataPtr argsPtr atom (1 + lit0.length) 0 0xc0#8
-    (by decide) hcode htag_c0a hx22_2' hregs2 fun rb3 hx2_3 hx8_3 hregs3 => ?_
-  refine direct_fmt_arg_at_74 vt.vtablePtr vt.writeStrFn rb rb3 cap argStack0 invRes argRes0
-    (ptsTo argsPtr adq (args0Bs ++ args1Bs) ∗ argRes1)
-    (ptsTo (argsPtr + 16#64) adq args1Bs ∗ argRes0 ∗ argRes1)
-    (vt.recv dataPtr (rem - lit0.length)) (vt.recv dataPtr (rem - lit0.length - b0)) postRecv
-    dataPtr argsPtr (pl.atomAddr atom.id + BitVec.ofNat 64 (1 + lit0.length))
-    valPtr0 fmtFn0 adq 0 hsp hsp_b hcap112
-    (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))
-    (by decide) (by simpa using hargs_al)
-    (by dsimp only [invRes]; rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero, hargs_split, AtomSep.sepConj_assoc])
-    (by dsimp only [invRes]; exact AtomSep.sepConj_left_comm _ _ _) hcode hfn0 hx2_3 hx8_3 hregs3 fun rb4 hx22_4 hregs4 => ?_
-  have hx22_4' : rb4.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length) := by
-    rw [hx22_4, add_off_1, show (1 + lit0.length) + 1 = 2 + lit0.length by omega]
-  refine direct_fmt_step_68 vt.vtablePtr vt.writeStrFn rb rb4 cap invRes
-    (vt.recv dataPtr (rem - lit0.length - b0)) postRecv dataPtr argsPtr atom (2 + lit0.length) 1
-    (BitVec.ofNat 8 lit1.length) (bv8_ne0_of_pos hl1a hl1b) hcode htag1 hx22_4' hregs4
-    fun rb5 hx2_5 hx8_5 hregs5 => ?_
-  refine direct_fmt_lit_at_74 vt.vtablePtr vt.writeStrFn rb rb5 cap vt.stackNeed invRes
-    (vt.recv dataPtr (rem - lit0.length - b0))
-    (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length)) postRecv
-    dataPtr argsPtr (pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length)) lit1 1 hsp hsp_b hcap112
-    (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_max_right _ _)
-    hl1b hlit1_bnd hcode hlit1
-    (vt.hwrite_str dataPtr ((pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length)) + 1#64) .discarded lit1
-      (rem - lit0.length - b0) (by omega))
-    hx2_5 hx8_5 hregs5 fun rb6 hx22_6 hregs6 => ?_
-  have hx22_6' : rb6.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (3 + lit0.length + lit1.length) := by
-    rw [hx22_6, add_off_lit, show (2 + lit0.length) + 1 + lit1.length = 3 + lit0.length + lit1.length by omega]
-  refine direct_fmt_step_68 vt.vtablePtr vt.writeStrFn rb rb6 cap invRes
-    (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length)) postRecv
-    dataPtr argsPtr atom (3 + lit0.length + lit1.length) 1 0xc0#8 (by decide)
-    hcode htag_c0b hx22_6' hregs6 fun rb7 hx2_7 hx8_7 hregs7 => ?_
-  refine direct_fmt_arg_at_74 vt.vtablePtr vt.writeStrFn rb rb7 cap argStack1 invRes argRes1
-    (ptsTo argsPtr adq (args0Bs ++ args1Bs) ∗ argRes0)
-    (ptsTo argsPtr adq args0Bs ∗ argRes0 ∗ argRes1)
-    (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length))
-    (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length - b1)) postRecv
-    dataPtr argsPtr (pl.atomAddr atom.id + BitVec.ofNat 64 (3 + lit0.length + lit1.length))
-    valPtr1 fmtFn1 adq 1 hsp hsp_b hcap112
-    (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _))
-    (by decide) hargs16_al
-    (by dsimp only [invRes]; rw [hargs_split, AtomSep.sepConj_assoc, AtomSep.sepConj_left_comm])
-    (by dsimp only [invRes]; rw [AtomSep.sepConj_comm argRes0, AtomSep.sepConj_left_comm]) hcode hfn1 hx2_7 hx8_7 hregs7 fun rb8 hx22_8 hregs8 => ?_
-  have hx22_8' : rb8.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length) := by
-    rw [hx22_8, add_off_1, show (3 + lit0.length + lit1.length) + 1 = 4 + lit0.length + lit1.length by omega]
-  by_cases h2nil : lit2 = []
-  · subst h2nil
-    have htag_end : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length)) .discarded [0x00#8] :=
-      ro_slice hro (off := 4 + lit0.length + lit1.length) (len := 1) (by simp [hsz_eq, hsz_ge]; omega) hrel hsz (by
-        rw [htpl, show 4 + lit0.length + lit1.length = (lit0.length + ((lit1.length + 1) + 2)) + 1 by omega]
-        simp only [fmtTemplate2Bytes, fmtTemplateSuffix, List.cons_append, List.nil_append, List.append_assoc, List.drop]
-        rw [drop_app]; dsimp only [List.drop]; rw [drop_app]; rfl)
-    rw [show rem - lit0.length - b0 - lit1.length - b1 =
-        rem - (lit0.length + b0 + lit1.length + b1 + ([] : List (BitVec 8)).length) by simp; omega]
-    exact direct_fmt_end_68 vt.vtablePtr vt.writeStrFn rb rb8 cap invRes postRecv dataPtr argsPtr
-      atom (4 + lit0.length + lit1.length) 2 hsp hsp_b hcap112 hcode htag_end hx22_8' hregs8
-  · have hl2_pos : 1 ≤ lit2.length := by cases lit2 with | nil => exact absurd rfl h2nil | cons _ _ => simp
-    have htag2 : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length))
-        .discarded [BitVec.ofNat 8 lit2.length] :=
-      ro_slice hro (off := 4 + lit0.length + lit1.length) (len := 1) (by simp [hsz_eq, hsz_ge, h2nil]; omega) hrel hsz (by
-        rw [htpl, show 4 + lit0.length + lit1.length = (lit0.length + ((lit1.length + 1) + 2)) + 1 by omega]
-        simp only [fmtTemplate2Bytes, fmtTemplateSuffix, List.cons_append, List.nil_append, List.append_assoc, List.drop]
-        rw [drop_app]; dsimp only [List.drop]; simp [h2nil])
-    have hlit2 : ctx ⊢ ptsTo ((pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length)) + 1#64)
-        .discarded lit2 := by
-      rw [add_off_1, show (4 + lit0.length + lit1.length) + 1 = 5 + lit0.length + lit1.length by omega]
-      exact ro_slice hro (off := 5 + lit0.length + lit1.length) (len := lit2.length)
-        (by simp [hsz_eq, hsz_ge, h2nil]; omega) hrel hsz (by
-          rw [htpl, show 5 + lit0.length + lit1.length = (lit0.length + ((lit1.length + 2) + 2)) + 1 by omega]
-          simp only [fmtTemplate2Bytes, fmtTemplateSuffix, List.cons_append, List.nil_append, List.append_assoc, List.drop]
-          rw [drop_app]; dsimp only [List.drop]; rw [drop_app]; simp [h2nil])
-    have htag_end : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 (5 + lit0.length + lit1.length + lit2.length))
-        .discarded [0x00#8] :=
-      ro_slice hro (off := 5 + lit0.length + lit1.length + lit2.length) (len := 1)
-        (by simp [hsz_eq, hsz_ge, h2nil]; omega) hrel hsz (by
-          rw [htpl, show 5 + lit0.length + lit1.length + lit2.length =
-            (lit0.length + ((lit1.length + ((lit2.length + 0) + 2)) + 2)) + 1 by omega]
-          simp only [fmtTemplate2Bytes, fmtTemplateSuffix, List.cons_append, List.nil_append, List.append_assoc, List.drop]
-          rw [drop_app]; dsimp only [List.drop]; rw [drop_app]; simp [h2nil])
-    have hlit2_bnd : ((pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length)) + 1#64).toNat + lit2.length ≤ 2 ^ 64 :=
-      rodata_off_lit_bnd hb48 (by simp [hsz_eq, hsz_ge, h2nil]; omega)
-    refine direct_fmt_step_68 vt.vtablePtr vt.writeStrFn rb rb8 cap invRes
-      (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length - b1)) postRecv
-      dataPtr argsPtr atom (4 + lit0.length + lit1.length) 2
-      (BitVec.ofNat 8 lit2.length) (bv8_ne0_of_pos hl2_pos hl2b) hcode htag2 hx22_8' hregs8
-      fun rb9 hx2_9 hx8_9 hregs9 => ?_
-    have hws2 := vt.hwrite_str dataPtr
-      ((pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length)) + 1#64) .discarded lit2
-      (rem - lit0.length - b0 - lit1.length - b1) (by omega)
-    dsimp only [LinkExtSpqrFmt2.bfmtWriteStrSpec] at hws2
-    rw [show rem - lit0.length - b0 - lit1.length - b1 - lit2.length =
-        rem - (lit0.length + b0 + lit1.length + b1 + lit2.length) by omega] at hws2
-    refine direct_fmt_lit_at_74 vt.vtablePtr vt.writeStrFn rb rb9 cap vt.stackNeed invRes
-      (vt.recv dataPtr (rem - lit0.length - b0 - lit1.length - b1)) postRecv postRecv
-      dataPtr argsPtr (pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length)) lit2 2
-      hsp hsp_b hcap112 (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_max_right _ _)
-      hl2b hlit2_bnd hcode hlit2 hws2 hx2_9 hx8_9 hregs9 fun rb10 hx22_10 hregs10 => ?_
-    have hx22_10' : rb10.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (5 + lit0.length + lit1.length + lit2.length) := by
-      rw [hx22_10, add_off_lit, show (4 + lit0.length + lit1.length) + 1 + lit2.length =
-        5 + lit0.length + lit1.length + lit2.length by omega]
-    exact direct_fmt_end_68 vt.vtablePtr vt.writeStrFn rb rb10 cap invRes postRecv dataPtr argsPtr
-      atom (5 + lit0.length + lit1.length + lit2.length) 2 hsp hsp_b hcap112 hcode htag_end hx22_10' hregs10
+  have hTplPts : ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded (fmtTemplateBytes pieces) := by
+    have h := roDataAtomLoaded_extract_slice (atom := atom) (pl := pl) (off := 0) (len := atom.size)
+      (by omega) hrel hsz
+    rw [BitVec.add_zero, List.drop_zero, List.take_of_length_le (by omega), ← hTplEq] at h
+    exact Entails.trans hro h
+  have hcan : FmtPiecesCanWrite vtG.onWrite vtG.canWrite pieces args rem := by
+    intro pref suf p bs hEq hp sCur hRel
+    have h4 : ∀ (tail : List FmtPiece),
+        [.litShort lit0, .argDefault, .litShort lit1, .argDefault] ++ tail = pref ++ p :: suf →
+        (p = .litShort bs ∨ p = .litLong bs) →
+        FmtWriteStepRel vtG.onWrite args pref 0 rem sCur false →
+        (tail = [] ∨ tail = [.litShort lit2]) →
+        vtG.canWrite sCur bs := by
+      intro tail hE hp' hR hT
+      rcases pref with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, pref'⟩⟩⟩⟩
+      · simp at hE; rcases hE with ⟨rfl, _⟩; rcases hR with ⟨_, rfl⟩
+        rcases hp' with h | h <;> cases h; dsimp [vtG, toRustStdGuarded]; omega
+      · simp at hE; rcases hE with ⟨_, rfl, _⟩; rcases hp' with h | h <;> cases h
+      · simp at hE; rcases hE with ⟨rfl, rfl, rfl, _⟩; rcases hp' with h | h <;> cases h
+        rcases hR with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩⟩
+        · cases hc
+        · cases hc
+        · dsimp [vtG, toRustStdGuarded]; omega
+      · simp at hE; rcases hE with ⟨_, _, _, rfl, _⟩; rcases hp' with h | h <;> cases h
+      · simp at hE; rcases hE with ⟨rfl, rfl, rfl, rfl, hTail⟩
+        rcases hT with rfl | rfl
+        · cases pref' <;> simp at hTail
+        · rcases pref' with _ | ⟨_, _⟩ <;> simp at hTail
+          rcases hTail with ⟨rfl, _⟩; rcases hp' with h | h <;> cases h
+          rcases hR with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩⟩⟩⟩
+          all_goals first | cases hc | (dsimp [vtG, toRustStdGuarded]; omega)
+    by_cases h2 : lit2 = []
+    · exact h4 [] (by simpa [pieces, h2] using hEq) hp hRel (Or.inl rfl)
+    · exact h4 [.litShort lit2] (by simpa [pieces, h2] using hEq) hp hRel (Or.inr rfl)
+  have hcb : FmtPiecesCallbacksGuardedOk vtG (Nat.max argStack0 argStack1) pieces args dataPtr rem := by
+    intro pref suf p hEq hp e hAt sCur hRel fmtPtr hAl hBd
+    have h4 : ∀ (tail : List FmtPiece),
+        [.litShort lit0, .argDefault, .litShort lit1, .argDefault] ++ tail = pref ++ p :: suf →
+        (p = .argDefault ∨ ∃ op fl w pr pos, p = .argStatic op fl w pr pos) →
+        args[p.effArgIdx (VerifiedLibraries.RustStd.fmtPiecesNextArgIdx pref 0)]? = some e →
+        FmtWriteStepRel vtG.onWrite args pref 0 rem sCur false →
+        (tail = [] ∨ tail = [.litShort lit2]) →
+        AbiCallOk onExit e.fmtFn ctx
+          (fmtArgRelGuardedSpec vtG (Nat.max argStack0 argStack1) e.res e.rel e.valPtr fmtPtr dataPtr
+            p.effFlags p.effWidth p.effPrec sCur) := by
+      intro tail hE hp' hA hR hT
+      rcases pref with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, pref'⟩⟩⟩⟩
+      · simp at hE; rcases hE with ⟨rfl, _⟩; rcases hp' with h | ⟨_, _, _, _, _, h⟩ <;> cases h
+      · simp at hE; rcases hE with ⟨rfl, rfl, _⟩
+        simp only [args, FmtPiece.effArgIdx, VerifiedLibraries.RustStd.fmtPiecesNextArgIdx,
+          FmtPiece.nextArgIdx, List.getElem?_cons_zero, Option.some.injEq] at hA
+        subst hA
+        rcases hR with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
+        · cases hc
+        · exact bfmtArg_to_guarded vt argStack0 (Nat.max argStack0 argStack1) b0 argRes0 valPtr0 fmtPtr dataPtr
+            (rem - lit0.length) (Nat.le_max_left _ _) (hfn0 fmtPtr hAl hBd)
+      · simp at hE; rcases hE with ⟨_, _, rfl, _⟩; rcases hp' with h | ⟨_, _, _, _, _, h⟩ <;> cases h
+      · simp at hE; rcases hE with ⟨rfl, rfl, rfl, rfl, _⟩
+        simp only [args, FmtPiece.effArgIdx, VerifiedLibraries.RustStd.fmtPiecesNextArgIdx,
+          FmtPiece.nextArgIdx, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hA
+        subst hA
+        rcases hR with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩⟩⟩
+        · cases hc
+        · cases hc
+        · cases hc
+        · exact bfmtArg_to_guarded vt argStack1 (Nat.max argStack0 argStack1) b1 argRes1 valPtr1 fmtPtr dataPtr
+            (rem - lit0.length - b0 - lit1.length) (Nat.le_max_right _ _) (hfn1 fmtPtr hAl hBd)
+      · simp at hE; rcases hE with ⟨_, _, _, _, hTail⟩
+        rcases hT with rfl | rfl
+        · cases pref' <;> simp at hTail
+        · rcases pref' with _ | ⟨_, _⟩ <;> simp at hTail
+          rcases hTail with ⟨rfl, _⟩; rcases hp' with h | ⟨_, _, _, _, _, h⟩ <;> cases h
+    by_cases h2 : lit2 = []
+    · exact h4 [] (by simpa [pieces, h2] using hEq) hp hAt hRel (Or.inl rfl)
+    · exact h4 [.litShort lit2] (by simpa [pieces, h2] using hEq) hp hAt hRel (Or.inr rfl)
+  have hMain := fmt_write_pieces_guarded_sym_ok onExit pl ctx vtG (Nat.max argStack0 argStack1)
+    pieces args dataPtr (pl.atomAddr atom.id) .discarded argsPtr adq rem
+    hplPh.sym_fmt_write hcode hcan hcb
+  intro rb cap hsp hcap
+  refine Reaches.conseq ?_ (fun _ => ?_) (hMain rb cap hsp hcap)
+  · dsimp only [fmtWriteTpl2BoundedSpec, fmtWritePiecesGuardedSpec, vtG, toRustStdGuarded]
+    refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+    refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ hTplPts)) ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧ rb.x2 = pl.atomAddr atom.id ∧ rb.x3 = argsPtr ∧
+        1 ≤ lit0.length ∧ lit0.length < 128 ∧ 1 ≤ lit1.length ∧ lit1.length < 128 ∧ lit2.length < 128 ∧
+        argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, hl0a, hl0b, hl1a, hl1b, hl2b, hAl, _⟩ => ?_
+    have hVal : FmtPiecesArgsValid args pieces 0 := by
+      by_cases h2n : lit2 = []
+      · simp [pieces, args, h2n, FmtPiecesArgsValid, hl0a, hl0b, hl1a, hl1b]
+      · have hl2a : 1 ≤ lit2.length := by cases lit2 with | nil => exact absurd rfl h2n | cons _ _ => simp
+        simp [pieces, args, h2n, FmtPiecesArgsValid, hl0a, hl0b, hl1a, hl1b, hl2a, hl2b]
+    rw [hArgsEq]; dsimp only [fmtArgsRes, args]
+    refine Entails.trans (by sep_perm : _ ⊢
+      ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗
+      (ptsTo (pl.atomAddr atom.id) .discarded (fmtTemplateBytes pieces) ∗
+       ptsTo argsPtr adq (leBytes64 valPtr0 ++ leBytes64 fmtFn0 ++ (leBytes64 valPtr1 ++ leBytes64 fmtFn1)) ∗
+       (argRes0 ∗ argRes1 ∗ emp) ∗ vt.recv dataPtr rem)) ?_
+    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (pure_sepConj_intro_left ⟨h0, h1, h2, h3, argsPtr_even_of_align8 hAl, hVal, by simp⟩
+        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+          (pure_sepConj_intro_left rfl Entails.rfl)))))))
+  · dsimp only [fmtWriteTpl2BoundedSpec, fmtWritePiecesGuardedSpec, vtG, toRustStdGuarded]
+    rw [hArgsEq]; dsimp only [fmtArgsRes, args]
+    refine sepConj_mono_right _ (sepExists_mono fun _ =>
+      sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    rw [AtomSep.sepConj_emp, sepConj_assoc]
+    refine Entails.trans (AtomSep.sepConj_elim_right _ _)
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    refine sepExists_elim fun failed => sepExists_elim fun s' =>
+      pure_sepConj_elim_left fun ⟨hRel, hr0⟩ => pure_sepConj_elim_left fun hFail => ?_
+    subst hFail
+    have hs' : s' = rem - (lit0.length + b0 + lit1.length + b1 + lit2.length) := by
+      by_cases h2n : lit2 = []
+      · subst h2n
+        simp only [pieces, ↓reduceIte, FmtWriteStepRel, VerifiedLibraries.RustStd.fmtArgRelAt] at hRel
+        rcases hRel with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩⟩⟩⟩
+        all_goals first | cases hc | (simp; omega)
+      · simp only [pieces, h2n, ↓reduceIte, FmtWriteStepRel, VerifiedLibraries.RustStd.fmtArgRelAt] at hRel
+        rcases hRel with ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨hc, _⟩ | ⟨_, ⟨_, rfl⟩, ⟨_, rfl⟩⟩⟩⟩⟩⟩
+        all_goals first | cases hc | omega
+    subst hs'
+    exact pure_sepConj_intro_left hr0 Entails.rfl
 
 end LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt4b

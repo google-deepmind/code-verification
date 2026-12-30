@@ -33,7 +33,7 @@ instruction- and block-level lowering checker and proves `ProofLib.V4.L1.BlockSi
   `ADC`/`ADCS`, `SBC`/`SBCS` with `boolNot` carry-polarity bridge, `CCMP`/`CCMN`) and
   branchless `CSEL`/`CSINC`/`CSINV`/`CSNEG`.
 - `Arm64RulesMem`: scalar loads/stores, `LDP`/`STP`, `[sp + imm]` spill demotion (`allocaAddr`),
-  multi-SP prologue/epilogue (`SUB`/`ADD SP, SP, #imm`), `LDXR` → `loadAtm`, `STXR` → `storeExcl`,
+  multi-SP prologue/epilogue (`SUB`/`ADD SP, SP, #imm`), `LDXR` → `loadExcl`, `STXR` → `storeExcl`,
   `ADR`/`ADRP`, and fused 2-instruction `ADRP`+`ADD` → `symAddr`.
 - `Arm64RulesCtrl`: `B`, `B.cond`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`, `RET`, `BRK`/`UDF` → `unreachable`,
   fallthrough `Term.br`, whitelisted `SVC #0` syscalls, and `BL`/`BLR`/tail-call rules.
@@ -97,14 +97,17 @@ theorem checkArm64Insn_soundOpt (useTpidr : Bool) (lm : LeakModel) [IsErasedLeak
     (cc : CallConv Arm64Loc) (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState)
     (ops : List Op)
     (hChk : checkArm64Insn lm cc pc insn st ops = some st')
-    (hNoTp : useTpidr = false → insnUsesTpidr insn = false) :
+    (hNoTp : useTpidr = false → insnUsesTpidr insn = false)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by
+      intro h; cases h) :
     Arm64InsnSimOkOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
   unfold checkArm64Insn at hChk
   cases hAlu : checkArm64AluInsn lm cc insn st ops with
   | some st1 =>
       rw [hAlu] at hChk
       cases hChk
-      exact checkArm64AluInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops hAlu hNoTp
+      exact checkArm64AluInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops hAlu hNoTp hcpu
   | none =>
       rw [hAlu] at hChk
       cases hFlg : checkArm64FlagsInsn lm cc insn st ops with
@@ -118,7 +121,7 @@ theorem checkArm64Insn_soundOpt (useTpidr : Bool) (lm : LeakModel) [IsErasedLeak
           | some st3 =>
               rw [hMem] at hChk
               cases hChk
-              exact checkArm64MemInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops hMem
+              exact checkArm64MemInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops hMem hcpu
           | none =>
               rw [hMem] at hChk
               exact checkArm64SimdMemInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops
@@ -127,9 +130,12 @@ theorem checkArm64Insn_soundOpt (useTpidr : Bool) (lm : LeakModel) [IsErasedLeak
 /-- Soundness of `checkArm64Insn`: every accepted instruction satisfies `Arm64InsnSimOk`. -/
 theorem checkArm64Insn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState) (ops : List Op)
-    (hChk : checkArm64Insn lm cc pc insn st ops = some st') :
+    (hChk : checkArm64Insn lm cc pc insn st ops = some st')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by
+      intro h; cases h) :
     Arm64InsnSimOk lm ctx cc pc (pc + 4#64) insn st st' ops :=
-  checkArm64Insn_soundOpt true lm ctx cc pc insn st st' ops hChk (fun h => by cases h)
+  checkArm64Insn_soundOpt true lm ctx cc pc insn st st' ops hChk (fun h => by cases h) hcpu
 
 /-! ## 2. Greedy Prefix Splitter for Instruction-to-Op-Slice Partitioning -/
 
@@ -407,6 +413,8 @@ private theorem checkArm64BlockPairs_sound
       (remOps : List Op) (env : List Val) (tr : List (AsmCore.Effect RegWidth))
       (s : _root_.Arm64.State),
       (ctx ⊢ arm64PairsCode ps) →
+      (∀ p ∈ ps, AtomSep.instrSupportedBy .baseline p.2 = false →
+        ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c p.2 = true)) →
       checkArm64BlockPairs lm cc mcfg entryLocs blkSpOff blkSaved blkRetState
         curPc st remOps term ps = true →
       (l1Ctx arm64L0Machine lm ctx ∗
@@ -421,6 +429,8 @@ private theorem checkArm64BlockPairs_sound
         (remOps : List Op) (env : List Val) (tr : List (AsmCore.Effect RegWidth))
         (s : _root_.Arm64.State),
         (ctx ⊢ arm64PairsCode ps) →
+        (∀ p ∈ ps, AtomSep.instrSupportedBy .baseline p.2 = false →
+          ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c p.2 = true)) →
         checkArm64BlockPairs lm cc mcfg entryLocs blkSpOff blkSaved blkRetState
           curPc st remOps term ps = true →
         (l1Ctx arm64L0Machine lm ctx ∗
@@ -433,7 +443,7 @@ private theorem checkArm64BlockPairs_sound
   intro n
   induction n with
   | zero =>
-      intro ps hLe curPc st remOps env tr s _hCode hChk
+      intro ps hLe curPc st remOps env tr s _hCode _hCpu hChk
       cases ps with
       | nil =>
           simp only [checkArm64BlockPairs] at hChk
@@ -442,7 +452,7 @@ private theorem checkArm64BlockPairs_sound
             env tr s hJump
       | cons _ _ => simp at hLe
   | succ n ih =>
-    intro ps hLe curPc st remOps env tr s hCode hChk
+    intro ps hLe curPc st remOps env tr s hCode hCpu hChk
     match ps with
     | [] =>
         simp only [checkArm64BlockPairs] at hChk
@@ -477,7 +487,8 @@ private theorem checkArm64BlockPairs_sound
                 have hCodeHead : ctx ⊢ arm64DecodedAt pc insn :=
                   AtomSep.IPM.instIpmLogicAtomSep.entails_trans hCode arm64PairsCode_head
                 exact arm64_sim_insn_append
-                  (checkArm64Insn_sound lm ctx cc pc insn st st' ops1 hInsn)
+                  (checkArm64Insn_sound lm ctx cc pc insn st st' ops1 hInsn
+                    (hCpu (pc, insn) (List.mem_singleton.mpr rfl)))
                   (fun s' env' tr' =>
                     checkArm64Fallthrough_sound lm ctx cc mcfg entryLocs blkSpOff blkSaved
                       blkRetState blkId (pc + 4#64) st' ops2 term hChk
@@ -513,7 +524,8 @@ private theorem checkArm64BlockPairs_sound
               exact arm64_sim_pair_append hPair
                 (fun s' env' tr' =>
                   ih rest (by simp only [List.length_cons] at hLe; omega)
-                    (pc1 + 8#64) st' (remOps.drop 4) env' tr' s' hCodeTail2 hChk)
+                    (pc1 + 8#64) st' (remOps.drop 4) env' tr' s' hCodeTail2
+                    (fun p hp => hCpu p (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))) hChk)
                 hMode hCode1 hCode2
           | none =>
               rw [hPair] at hChk
@@ -526,26 +538,59 @@ private theorem checkArm64BlockPairs_sound
                     findArm64InsnSplit_sound lm cc pc1 insn1 st st' remOps ops1 ops2 hSplit
                   rw [← hApp]
                   exact arm64_sim_insn_append
-                    (checkArm64Insn_sound lm ctx cc pc1 insn1 st st' ops1 hInsn)
+                    (checkArm64Insn_sound lm ctx cc pc1 insn1 st st' ops1 hInsn
+                      (hCpu (pc1, insn1) (List.mem_cons_self ..)))
                     (fun s' env' tr' =>
                       ih ((pc2, insn2) :: rest) (by simp only [List.length_cons] at hLe ⊢; omega)
-                        (pc1 + 4#64) st' ops2 env' tr' s' hCodeTail1 hChk)
+                        (pc1 + 4#64) st' ops2 env' tr' s' hCodeTail1
+                        (fun p hp => hCpu p (List.mem_cons_of_mem _ hp)) hChk)
                     hMode hCode1
         · have hNe : (pc1 != curPc) = true := bne_iff_ne.mpr hPc
           simp [hNe] at hChk
 
-/-- Main block-simulation soundness theorem: whenever `checkArm64Block` returns `true` for a
-    block `(blkId, mb, blk)` in `mcfg`, `BlockSimOk` holds over `arm64L0Machine` with context
-    `arm64CfgCtx lm mcfg` in both `LeakModel.erased` and `LeakModel.traced`. -/
-theorem checkArm64Block_sound (lm : LeakModel) [hErased : IsErasedLeakModel lm] (cc : CallConv Arm64Loc)
+/-- True iff every instruction in `mb` is supported by CPU profile `c`. -/
+@[expose] def arm64BlockSupportedBy (c : _root_.Arm64.CpuProfile) (mb : MachBlock Instr) : Bool :=
+  mb.insns.all (AtomSep.instrSupportedBy c)
+
+/-- True iff every instruction across all blocks of `mcfg` is supported by CPU profile `c`. -/
+@[expose] def arm64CfgSupportedBy (c : _root_.Arm64.CpuProfile) (mcfg : MachCFG Instr) : Bool :=
+  mcfg.blocks.all (arm64BlockSupportedBy c)
+
+/-- Persistent decoded-CFG context extended with `AtomSep.cpuProp` guaranteeing every
+    instruction in `mcfg` is supported by the executing CPU profile. -/
+@[expose] def arm64CfgCtxCpu (lm : LeakModel) (mcfg : MachCFG Instr) : AtomSep.SepProp :=
+  arm64CfgCtx lm mcfg ∗ AtomSep.cpuProp (fun c => arm64CfgSupportedBy c mcfg = true)
+
+instance sepPersistent_arm64CfgCtxCpu (lm : LeakModel) (mcfg : MachCFG Instr) :
+    AtomSep.SepPersistent (arm64CfgCtxCpu lm mcfg) := by
+  unfold arm64CfgCtxCpu; infer_instance
+
+private theorem arm64CfgSupportedBy_mem {c : _root_.Arm64.CpuProfile} {mcfg : MachCFG Instr}
+    {blkId : BlockId} {mb : MachBlock Instr} {insn : Instr}
+    (hCfg : arm64CfgSupportedBy c mcfg = true)
+    (hMb : mcfg.blocks[blkId]? = some mb)
+    (hInsn : insn ∈ mb.insns) :
+    AtomSep.instrSupportedBy c insn = true := by
+  have hMem : mb ∈ mcfg.blocks := List.mem_of_getElem? hMb
+  have hBlk : arm64BlockSupportedBy c mb = true := (List.all_eq_true.mp hCfg) mb hMem
+  exact (List.all_eq_true.mp hBlk) insn hInsn
+
+/-- Context-generic block-simulation soundness theorem for `checkArm64Block`. -/
+theorem checkArm64Block_sound_ctx (lm : LeakModel) [hErased : IsErasedLeakModel lm]
+    (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
     (mcfgCode mcfg : MachCFG Instr)
     (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
     (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
     (blkSpills : BlockId → List SpillSlotDesc)
     (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hMode : ctx ⊢ arm64ModeCtx lm)
+    (hCodeCfg : ctx ⊢ arm64CfgCode mcfgCode)
+    (hCpu : ∀ mbCode, mcfgCode.blocks[blkId]? = some mbCode → ∀ insn ∈ mbCode.insns,
+      AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true))
     (hChk : checkArm64Block lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
       blkId mb blk = true) :
-    BlockSimOk arm64L0Machine lm (arm64CfgCtx lm mcfgCode) cc mcfg
+    BlockSimOk arm64L0Machine lm ctx cc mcfg
       entryLocs blkSpOff blkSaved blkRetState blkId mb blk := by
   haveI : StaticLeakModel arm64V4Arch lm := by rw [hErased.eq_erased]; infer_instance
   unfold checkArm64Block at hChk
@@ -557,22 +602,15 @@ theorem checkArm64Block_sound (lm : LeakModel) [hErased : IsErasedLeakModel lm] 
       rcases hChk with ⟨⟨hAddr, _hLen⟩, hPairs⟩
       intro envCtx cfg fs post tailPost onExit jump cont args tr s hJump hExit
       rw [← hAddr]
-      refine sim_blockEntry arm64L0Machine lm (arm64CfgCtx lm mcfgCode) cfg cc
+      refine sim_blockEntry arm64L0Machine lm ctx cfg cc
         (fs.withSpOffset (blkSpOff blkId)) (entryLocs blkId) (blkSaved blkId) (blkRetState blkId)
         args.reverse tr s blkId rfl
         (wpOps arm64V4Arch lm envCtx cfg fs.ab onExit blk.ops args.reverse fun env' =>
           wpTerm arm64V4Arch lm envCtx blkId jump post tailPost blk.term env')
         onExit mbCode.addr cont ?_
-      have hMode : arm64CfgCtx lm mcfgCode ⊢ arm64ModeCtx lm := by
-        dsimp only [arm64CfgCtx]
-        ipm enter as [hM, _]
-        ipm goal exact hM
-      have hCode : arm64CfgCtx lm mcfgCode ⊢ arm64PairsCode (mbCode.staticPcs.zip mbCode.insns) := by
-        dsimp only [arm64CfgCtx, arm64PairsCode]
-        ipm enter as [_, hCfg]
-        ipm goal apply by arm64CfgCode_extract_block hMb
-        ipm goal exact hCfg
-      exact checkArm64BlockPairs_sound lm (arm64CfgCtx lm mcfgCode) cc mcfg
+      have hCode : ctx ⊢ arm64PairsCode (mbCode.staticPcs.zip mbCode.insns) :=
+        AtomSep.Entails.trans hCodeCfg (arm64CfgCode_extract_block hMb)
+      exact checkArm64BlockPairs_sound lm ctx cc mcfg
         entryLocs blkSpOff blkSaved blkRetState blkId blk.term
         hMode envCtx cfg fs post tailPost onExit jump cont hJump hExit
         (mbCode.staticPcs.zip mbCode.insns) mbCode.addr
@@ -581,7 +619,52 @@ theorem checkArm64Block_sound (lm : LeakModel) [hErased : IsErasedLeakModel lm] 
           savedMap := blkSaved blkId
           retState := blkRetState blkId
           spills := blkSpills blkId }
-        blk.ops args.reverse tr s hCode hPairs
+        blk.ops args.reverse tr s hCode
+        (fun p hp => hCpu mbCode hMb p.2 (List.of_mem_zip hp).2) hPairs
+
+/-- Main block-simulation soundness theorem over `arm64CfgCtxCpu lm mcfgCode` (supports arbitrary
+    CPU feature instructions covered by `arm64CfgSupportedBy`). -/
+theorem checkArm64Block_sound_cpu (lm : LeakModel) [IsErasedLeakModel lm] (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hChk : checkArm64Block lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
+      blkId mb blk = true) :
+    BlockSimOk arm64L0Machine lm (arm64CfgCtxCpu lm mcfgCode) cc mcfg
+      entryLocs blkSpOff blkSaved blkRetState blkId mb blk :=
+  checkArm64Block_sound_ctx lm (arm64CfgCtxCpu lm mcfgCode) cc mcfgCode mcfg
+    entryLocs blkSpOff blkSaved blkRetState blkSpills blkId mb blk
+    (AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) (AtomSep.sepConj_elim_left _ _))
+    (AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) (AtomSep.sepConj_elim_right _ _))
+    (fun _ hMb _ hInsn _ =>
+      AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (AtomSep.cpuProp_mono fun _ hCfg => arm64CfgSupportedBy_mem hCfg hMb hInsn))
+    hChk
+
+/-- Main block-simulation soundness theorem: whenever `checkArm64Block` returns `true` for a
+    baseline block `(blkId, mb, blk)` in `mcfg`, `BlockSimOk` holds over `arm64L0Machine` with
+    context `arm64CfgCtx lm mcfg`. -/
+theorem checkArm64Block_sound (lm : LeakModel) [IsErasedLeakModel lm] (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hChk : checkArm64Block lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
+      blkId mb blk = true)
+    (hCpu : arm64CfgSupportedBy .baseline mcfgCode = true := by decide) :
+    BlockSimOk arm64L0Machine lm (arm64CfgCtx lm mcfgCode) cc mcfg
+      entryLocs blkSpOff blkSaved blkRetState blkId mb blk :=
+  checkArm64Block_sound_ctx lm (arm64CfgCtx lm mcfgCode) cc mcfgCode mcfg
+    entryLocs blkSpOff blkSaved blkRetState blkSpills blkId mb blk
+    (AtomSep.sepConj_elim_left _ _)
+    (AtomSep.sepConj_elim_right _ _)
+    (fun _ hMb _ hInsn hFalse => by
+      have hTrue := arm64CfgSupportedBy_mem hCpu hMb hInsn
+      rw [hTrue] at hFalse; cases hFalse)
+    hChk
 
 /-! ## 4. Non-Exiting `SVC #0` Block Checker (`onExit = fun _ _ => False`) -/
 
@@ -614,7 +697,10 @@ theorem checkArm64NoExitInsn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx 
     (hChk : checkArm64NoExitInsn lm cc pc insn st ops = some st')
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
     (env : List Val) (tr : List (AsmCore.Effect RegWidth)) (s : _root_.Arm64.State)
-    (k : List Val → AtomSep.SepProp) :
+    (k : List Val → AtomSep.SepProp)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by
+      intro h; cases h) :
     (l1Ctx arm64L0Machine lm ctx ∗
       arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
       L1StepRel arm64L0Machine lm cfg cc (fs.withSpOffset st.spOffset)
@@ -630,7 +716,7 @@ theorem checkArm64NoExitInsn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx 
   | some st1 =>
       rw [hBase] at hChk
       cases hChk
-      exact checkArm64Insn_sound lm ctx cc pc insn st st' ops hBase
+      exact checkArm64Insn_sound lm ctx cc pc insn st st' ops hBase hcpu
         envCtx cfg fs (fun _ _ => False) env tr s k
   | none =>
       rw [hBase] at hChk
@@ -664,7 +750,583 @@ theorem checkArm64NoExitInsn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx 
                           | _ => cases hChk
       | _ => cases hChk
 
-/-! ## 5. Fast Exact-Length Single-Instruction Splitter (`findArm64InsnSplitFast`) -/
+/-! ## 5. Monitor-Tracked Instruction & Block Lowering (`BlockSimOkMon`) -/
+
+/-- True iff a single V4 `Op` deterministically clears the exclusive monitor (`mon → none`)
+    and coincides with `wpOp` on `k none`. -/
+@[expose] def opClearsMon : Op → Bool
+  | .store .. | .storeAtm .. | .rmwAtm .. | .casAtm .. => true
+  | _ => false
+
+/-- True iff every op in `ops` either preserves or clears the exclusive monitor, and at least one
+    op clears it (so `wpOpsM` deterministically transitions any `mon` to `none`). -/
+@[expose] def opsTransitionToNone (ops : List Op) : Bool :=
+  ops.all (fun o => opPreservesMon o || opClearsMon o) && ops.any opClearsMon
+
+private theorem arm64_wpOpsM_eq_wpOps_of_presOrClearsMon_none
+    (lm : LeakModel) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (ops : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp)
+    (hAll : ∀ op ∈ ops, (opPreservesMon op || opClearsMon op) = true) :
+    wpOpsM arm64V4Arch lm envCtx cfg ab onExit none ops env k =
+      wpOps arm64V4Arch lm envCtx cfg ab onExit ops env (k none) := by
+  induction ops generalizing env with
+  | nil => rfl
+  | cons op rest ih =>
+      have hHead := hAll op (List.mem_cons_self ..)
+      have hTail : ∀ o ∈ rest, (opPreservesMon o || opClearsMon o) = true :=
+        fun o ho => hAll o (List.mem_cons_of_mem _ ho)
+      dsimp only [wpOpsM, wpOps]
+      have hRest : ∀ e', wpOpsM arm64V4Arch lm envCtx cfg ab onExit none rest e' k =
+          wpOps arm64V4Arch lm envCtx cfg ab onExit rest e' (k none) := fun e' => ih e' hTail
+      cases op <;> simp [opPreservesMon, opClearsMon] at hHead <;>
+        dsimp only [wpOpM, wpOp] <;> simp only [hRest]
+
+private theorem arm64_wpOpsM_eq_wpOps_of_transitionToNone
+    (lm : LeakModel) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp)
+    (hTrans : opsTransitionToNone ops = true) :
+    wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon ops env k =
+      wpOps arm64V4Arch lm envCtx cfg ab onExit ops env (k none) := by
+  unfold opsTransitionToNone at hTrans
+  simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hTrans
+  rcases hTrans with ⟨hAll, hAny⟩
+  induction ops generalizing env with
+  | nil => rcases hAny with ⟨_, hMem, _⟩; cases hMem
+  | cons op rest ih =>
+      have hHead := hAll op (List.mem_cons_self ..)
+      have hTail : ∀ o ∈ rest, (opPreservesMon o || opClearsMon o) = true :=
+        fun o ho => hAll o (List.mem_cons_of_mem _ ho)
+      dsimp only [wpOpsM, wpOps]
+      cases hC : opClearsMon op with
+      | true =>
+          have hRest : ∀ e', wpOpsM arm64V4Arch lm envCtx cfg ab onExit none rest e' k =
+              wpOps arm64V4Arch lm envCtx cfg ab onExit rest e' (k none) :=
+            fun e' => arm64_wpOpsM_eq_wpOps_of_presOrClearsMon_none lm envCtx cfg ab onExit rest e' k hTail
+          cases op <;> simp [opClearsMon] at hC <;> dsimp only [wpOpM, wpOp] <;> simp only [hRest]
+      | false =>
+          have hP : opPreservesMon op = true := by simpa [hC] using hHead
+          have hAnyRest : ∃ x ∈ rest, opClearsMon x = true := by
+            rcases hAny with ⟨x, hx, hxc⟩
+            rcases List.mem_cons.mp hx with rfl | hx'
+            · rw [hC] at hxc; cases hxc
+            · exact ⟨x, hx', hxc⟩
+          have hRest : ∀ e', wpOpsM arm64V4Arch lm envCtx cfg ab onExit mon rest e' k =
+              wpOps arm64V4Arch lm envCtx cfg ab onExit rest e' (k none) :=
+            fun e' => ih e' hTail hAnyRest
+          cases op <;> simp [opPreservesMon] at hP <;> dsimp only [wpOpM, wpOp] <;> simp only [hRest]
+
+private theorem arm64InsnSimOkMonOpt_of_noneOpt_clearsMon
+    {useTpidr : Bool} {lm : LeakModel} {ctx : AtomSep.SepProp} {cc : CallConv Arm64Loc}
+    {pc nextPc : BitVec 64} {insn : Instr} {st st' : Arm64StepState} {ops : List Op}
+    (hTrans : opsTransitionToNone ops = true)
+    (hSim : Arm64InsnSimOkOpt useTpidr lm ctx cc pc nextPc insn st st' ops) :
+    Arm64InsnSimOkMonOpt useTpidr lm ctx cc pc nextPc insn st st' ops := by
+  intro envCtx cfg fs onExit mon env tr s k
+  rw [arm64_wpOpsM_eq_wpOps_of_transitionToNone lm envCtx cfg fs.ab onExit mon ops env k hTrans]
+  refine AtomSep.Entails.trans (show _ ⊢
+    L1StepRelMon (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+      st.locMap st.savedMap st.retState mon env tr s ∗
+    (l1Ctx (arm64L0MachineOpt useTpidr) lm ctx ∗ arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+      wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env (k none)) by sep_perm) ?_
+  refine l1StepRelMon_forget_wpAtEffAt (arm64L0MachineOpt useTpidr) lm cfg cc
+    { fs with spOffset := st.spOffset } st.locMap st.savedMap st.retState mon env tr s ?_
+  have hBase := hSim envCtx cfg fs onExit env tr s (k none)
+  refine AtomSep.Entails.trans (by change (_ ∗ _) ⊢ _; sep_perm : _ ⊢
+    l1Ctx (arm64L0MachineOpt useTpidr) lm ctx ∗ arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+    L1StepRel (arm64L0MachineOpt useTpidr) lm cfg cc { fs with spOffset := st.spOffset }
+      st.locMap st.savedMap st.retState env tr s ∗
+    wpOps arm64V4Arch lm envCtx cfg fs.ab onExit ops env (k none)) ?_
+  refine AtomSep.Entails.trans hBase
+    ((arm64L0MachineOpt useTpidr).wpAtEffAt_conseq (AtomSep.Entails.refl _) (AtomSep.Entails.refl _) ?_)
+  refine AtomSep.sepExists_elim fun s' => AtomSep.sepExists_elim fun env' => AtomSep.sepExists_elim fun tr' => ?_
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ s')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ none)
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ env')
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ tr')
+  simp only [L1StepRelMon, L1StepRel, arm64L0MachineOpt]
+  exact AtomSep.Entails.refl _
+
+/-- True iff `insn` preserves the exclusive monitor state (`mon → mon`) under `checkArm64InsnMon`
+    (excludes `CLREX`, `LDXR`, `STXR`, stores `STR`/`STP`/`STLR`, and LSE atomics `CAS`/`atomicRmw`). -/
+@[expose] def arm64InsnIsMonPreserving : Instr → Bool
+  | .barrier _ 2#3 | .ldxr .. | .stxr .. | .str .. | .stp .. | .ldarStlr _ false ..
+  | .cas .. | .atomicRmw .. => false
+  | _ => true
+
+/-- Monitor-tracked single-instruction AArch64 → V4 L1 checker supporting `LDXR` (`mon → some (ea, sz)`),
+    `STXR` (`mon = some (ea, sz) → none`), store/atomic ops (`mon → none`), and all
+    monitor-preserving ALU/Flags/Mem instructions. -/
+@[expose] def checkArm64InsnMon (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st : Arm64StepState) (ops : List Op) :
+    Option Arm64StepState :=
+  match insn with
+  | .ldxr sz acq rn rt => checkLdxrInsn cc sz acq rn rt st ops
+  | .stxr .. => checkArm64StxrInsn lm cc insn st ops
+  | _ =>
+      if arm64InsnIsMonPreserving insn && ops.all opPreservesMon then
+        match checkArm64AluInsn lm cc insn st ops with
+        | some st' => some st'
+        | none =>
+            match checkArm64FlagsInsn lm cc insn st ops with
+            | some st' => some st'
+            | none => checkArm64MemInsn lm cc pc insn st ops
+      else if opsTransitionToNone ops then
+        checkArm64MemInsn lm cc pc insn st ops
+      else none
+
+/-- Parameterized monitor-tracked soundness of `checkArm64InsnMon` over `arm64L0MachineOpt`. -/
+theorem checkArm64InsnMon_soundOpt (useTpidr : Bool) (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp)
+    (cc : CallConv Arm64Loc) (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState)
+    (ops : List Op)
+    (hChk : checkArm64InsnMon lm cc pc insn st ops = some st')
+    (hNoTp : useTpidr = false → insnUsesTpidr insn = false)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by
+      intro h; cases h) :
+    Arm64InsnSimOkMonOpt useTpidr lm ctx cc pc (pc + 4#64) insn st st' ops := by
+  unfold checkArm64InsnMon at hChk
+  split at hChk
+  · rename_i sz acq rn rt
+    exact checkLdxrInsn_soundMonOpt useTpidr lm ctx cc pc sz acq rn rt st st' ops hChk
+  · rename_i sz rel rs rn rt
+    exact checkArm64StxrInsn_eff_soundOpt useTpidr lm ctx cc pc (.stxr sz rel rs rn rt) st st' ops hChk
+  · split at hChk
+    · rename_i hCond
+      simp only [Bool.and_eq_true] at hCond
+      have hPres : ∀ op ∈ ops, opPreservesMon op = true := List.all_eq_true.mp hCond.2
+      have hNotClrex : ∀ crm, insn ≠ Instr.barrier crm 2#3 := by
+        intro crm hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotStr : ∀ sz rt addr, insn ≠ Instr.str sz rt addr := by
+        intro sz rt addr hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotStp : ∀ w rt1 rt2 addr, insn ≠ Instr.stp w rt1 rt2 addr := by
+        intro w rt1 rt2 addr hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotStlr : ∀ sz rn rt, insn ≠ Instr.ldarStlr sz false rn rt := by
+        intro sz rn rt hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotCas : ∀ sz acq rel rs rn rt, insn ≠ Instr.cas sz acq rel rs rn rt := by
+        intro sz acq rel rs rn rt hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotRmw : ∀ op sz acq rel rs rn rt, insn ≠ Instr.atomicRmw op sz acq rel rs rn rt := by
+        intro op sz acq rel rs rn rt hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      have hNotLdxr : ∀ sz acq rn rt, insn ≠ Instr.ldxr sz acq rn rt := by
+        intro sz acq rn rt hEq; rw [hEq] at hCond; simp [arm64InsnIsMonPreserving] at hCond
+      refine arm64InsnSimOkMonOpt_of_atMonOpt hPres fun mon => ?_
+      cases hAlu : checkArm64AluInsn lm cc insn st ops with
+      | some st1 =>
+          rw [hAlu] at hChk; cases hChk
+          exact checkArm64AluInsn_soundAtMonOpt useTpidr mon lm ctx cc pc insn st st' ops hAlu hNoTp
+            (fun _ => hNotClrex) hcpu
+      | none =>
+          rw [hAlu] at hChk
+          cases hFlg : checkArm64FlagsInsn lm cc insn st ops with
+          | some st2 =>
+              rw [hFlg] at hChk; cases hChk
+              exact checkArm64FlagsInsn_soundAtMonOpt useTpidr mon lm ctx cc pc insn st st' ops hFlg
+          | none =>
+              rw [hFlg] at hChk
+              exact checkArm64MemInsn_soundAtMonOpt useTpidr mon lm ctx cc pc insn st st' ops hChk
+                hNotLdxr (fun _ => ⟨hNotStr, hNotStp, hNotStlr, hNotCas, hNotRmw⟩) hcpu
+    · split at hChk
+      · rename_i hClear
+        exact arm64InsnSimOkMonOpt_of_noneOpt_clearsMon hClear
+          (checkArm64MemInsn_soundOpt useTpidr lm ctx cc pc insn st st' ops hChk hcpu)
+      · cases hChk
+
+/-- Monitor-tracked soundness of `checkArm64InsnMon` over `arm64L0Machine`. -/
+theorem checkArm64InsnMon_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState) (ops : List Op)
+    (hChk : checkArm64InsnMon lm cc pc insn st ops = some st')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true) := by
+      intro h; cases h) :
+    Arm64InsnSimOkMon lm ctx cc pc (pc + 4#64) insn st st' ops :=
+  checkArm64InsnMon_soundOpt true lm ctx cc pc insn st st' ops hChk (fun h => by cases h) hcpu
+
+/-- Greedy prefix splitter for `checkArm64InsnMon`. -/
+@[expose] def findArm64InsnSplitMonAux (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st : Arm64StepState)
+    (revPref : List Op) : List Op → Option (Arm64StepState × List Op × List Op)
+  | [] =>
+      let pref := revPref.reverse
+      match checkArm64InsnMon lm cc pc insn st pref with
+      | some st' => some (st', pref, [])
+      | none => none
+  | op :: more =>
+      let pref := revPref.reverse
+      match checkArm64InsnMon lm cc pc insn st pref with
+      | some st' => some (st', pref, op :: more)
+      | none => findArm64InsnSplitMonAux lm cc pc insn st (op :: revPref) more
+
+/-- Top-level prefix splitter for `checkArm64InsnMon`. -/
+@[expose] def findArm64InsnSplitMon (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st : Arm64StepState) (ops : List Op) :
+    Option (Arm64StepState × List Op × List Op) :=
+  findArm64InsnSplitMonAux lm cc pc insn st [] ops
+
+private theorem findArm64InsnSplitMonAux_sound (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState)
+    (revPref rest ops1 ops2 : List Op)
+    (h : findArm64InsnSplitMonAux lm cc pc insn st revPref rest = some (st', ops1, ops2)) :
+    checkArm64InsnMon lm cc pc insn st ops1 = some st' ∧ ops1 ++ ops2 = revPref.reverse ++ rest := by
+  induction rest generalizing revPref with
+  | nil =>
+      unfold findArm64InsnSplitMonAux at h; dsimp only at h
+      cases hChk : checkArm64InsnMon lm cc pc insn st revPref.reverse with
+      | none => rw [hChk] at h; cases h
+      | some st1 => rw [hChk] at h; cases h; exact ⟨hChk, rfl⟩
+  | cons op more ih =>
+      unfold findArm64InsnSplitMonAux at h; dsimp only at h
+      cases hChk : checkArm64InsnMon lm cc pc insn st revPref.reverse with
+      | some st1 => rw [hChk] at h; cases h; exact ⟨hChk, rfl⟩
+      | none =>
+          rw [hChk] at h
+          have ⟨h1, h2⟩ := ih (op :: revPref) h
+          exact ⟨h1, by rw [h2]; simp [List.reverse_cons, List.append_assoc]⟩
+
+theorem findArm64InsnSplitMon_sound (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (pc : BitVec 64) (insn : Instr) (st st' : Arm64StepState) (ops ops1 ops2 : List Op)
+    (h : findArm64InsnSplitMon lm cc pc insn st ops = some (st', ops1, ops2)) :
+    checkArm64InsnMon lm cc pc insn st ops1 = some st' ∧ ops1 ++ ops2 = ops :=
+  findArm64InsnSplitMonAux_sound lm cc pc insn st st' [] ops ops1 ops2 h
+
+/-- Monitor-tracked recursive block-body checker walking `(pc, insn)` pairs against `remOps`
+    and `term`, supporting `LDXR` (`mon → true`), `STXR` (`mon : true → false`), and all
+    monitor-preserving ALU/Flags/Mem instructions and control-flow terminators. -/
+@[expose] def checkArm64BlockPairsMon (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (curPc : BitVec 64) (st : Arm64StepState) (remOps : List Op) (term : Term) :
+    List (BitVec 64 × Instr) → Bool
+  | [] =>
+      checkArm64Fallthrough mcfg entryLocs blkSpOff blkSaved blkRetState curPc st remOps term
+  | [(pc, insn)] =>
+      if pc != curPc then false
+      else if checkArm64Term cc mcfg entryLocs blkSpOff blkSaved blkRetState
+          pc insn st remOps term then true
+      else
+        match findArm64InsnSplitMon lm cc pc insn st remOps with
+        | none => false
+        | some (st', _ops1, ops2) =>
+            checkArm64Fallthrough mcfg entryLocs blkSpOff blkSaved blkRetState
+              (pc + 4#64) st' ops2 term
+  | (pc1, insn1) :: (pc2, insn2) :: rest =>
+      if pc1 != curPc then false
+      else
+        match findArm64InsnSplitMon lm cc pc1 insn1 st remOps with
+        | none => false
+        | some (st', _ops1, ops2) =>
+            checkArm64BlockPairsMon lm cc mcfg entryLocs blkSpOff blkSaved blkRetState
+              (pc1 + 4#64) st' ops2 term ((pc2, insn2) :: rest)
+
+/-- Monitor-tracked whole-block checker for `BlockSimOkMon`. -/
+@[expose] def checkArm64BlockMon (lm : LeakModel) (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block) : Bool :=
+  match mcfgCode.blocks[blkId]? with
+  | none => false
+  | some mbCode =>
+      (mbCode.addr == mb.addr) &&
+      (mbCode.staticPcs.length == mbCode.insns.length) &&
+      checkArm64BlockPairsMon lm cc mcfg entryLocs blkSpOff blkSaved blkRetState
+        mbCode.addr
+        { locMap := entryLocs blkId
+          spOffset := blkSpOff blkId
+          savedMap := blkSaved blkId
+          retState := blkRetState blkId
+          spills := blkSpills blkId }
+        blk.ops blk.term (mbCode.staticPcs.zip mbCode.insns)
+
+private theorem arm64_sim_insn_append_mon
+    {lm : LeakModel} {ctx : AtomSep.SepProp} {cc : CallConv Arm64Loc}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fs : FrameState Arm64Loc}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pc nextPc : BitVec 64} {insn : Instr} {st st' : Arm64StepState}
+    {ops1 ops2 : List Op} {mon : Option (BitVec 64 × Nat)} {env : List Val} {tr : List (AsmCore.Effect RegWidth)}
+    {s : _root_.Arm64.State} {k : Option (BitVec 64 × Nat) → List Val → AtomSep.SepProp}
+    {cont : BitVec 64 → AtomSep.SepProp}
+    (h1 : Arm64InsnSimOkMon lm ctx cc pc nextPc insn st st' ops1)
+    (h2 : ∀ (s' : _root_.Arm64.State) (mon' : Option (BitVec 64 × Nat)) (env' : List Val) (tr' : List (AsmCore.Effect RegWidth)),
+      (l1Ctx arm64L0Machine lm ctx ∗
+        L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset st'.spOffset)
+          st'.locMap st'.savedMap st'.retState mon' env' tr' s' ∗
+        wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k) ⊢
+      arm64L0Machine.wpAtEff onExit nextPc cont)
+    (hMode : ctx ⊢ arm64ModeCtx lm)
+    (hCode : ctx ⊢ arm64DecodedAt pc insn) :
+    (l1Ctx arm64L0Machine lm ctx ∗
+      L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset st.spOffset)
+        st.locMap st.savedMap st.retState mon env tr s ∗
+      wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon (ops1 ++ ops2) env k) ⊢
+    arm64L0Machine.wpAtEff onExit pc cont := by
+  have hApp : wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon (ops1 ++ ops2) env k =
+      wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops1 env (fun mon' env' =>
+        wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k) :=
+    wpOpsM_append arm64V4Arch lm envCtx cfg fs.ab onExit mon ops1 ops2 env k
+  rw [hApp]
+  have hStep := h1 envCtx cfg fs onExit mon env tr s
+    (fun mon' env' => wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k)
+  refine L0Machine.wpAtEffAt_bind arm64L0Machine (pc1 := nextPc)
+    (mid := (∃ₛ s' : _root_.Arm64.State, ∃ₛ mon' : Option (BitVec 64 × Nat), ∃ₛ env' : List Val,
+      ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+      L1StepRelMon arm64L0Machine lm cfg cc { fs with spOffset := st'.spOffset }
+        st'.locMap st'.savedMap st'.retState mon' env' tr' s' ∗
+      wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k) ∗
+      l1Ctx arm64L0Machine lm ctx) ?_ ?_
+  · dsimp only [FrameState.withSpOffset]
+    have hFrame :
+        ((l1Ctx arm64L0Machine lm ctx ∗
+          arm64ModeCtx lm ∗ arm64DecodedAt pc insn ∗
+          L1StepRelMon arm64L0Machine lm cfg cc { fs with spOffset := st.spOffset }
+            st.locMap st.savedMap st.retState mon env tr s ∗
+          wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon ops1 env
+            (fun mon' env' => wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k)) ∗
+          l1Ctx arm64L0Machine lm ctx) ⊢
+        arm64L0Machine.wpAtEffAt onExit pc nextPc
+          ((∃ₛ s' : _root_.Arm64.State, ∃ₛ mon' : Option (BitVec 64 × Nat), ∃ₛ env' : List Val,
+            ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+            L1StepRelMon arm64L0Machine lm cfg cc { fs with spOffset := st'.spOffset }
+              st'.locMap st'.savedMap st'.retState mon' env' tr' s' ∗
+            wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon' ops2 env' k) ∗
+            l1Ctx arm64L0Machine lm ctx) :=
+      L0Machine.wpAtEffAt_frame arm64L0Machine (l1Ctx arm64L0Machine lm ctx) hStep
+    have hDupCtx : l1Ctx arm64L0Machine lm ctx ⊢ (l1Ctx arm64L0Machine lm ctx ∗ l1Ctx arm64L0Machine lm ctx) :=
+      AtomSep.IPM.IsPersistent.dup (L := AtomSep.IPM.instIpmLogicAtomSep)
+        (hp := ⟨l1Ctx_pers arm64L0Machine lm ctx⟩) (l1Ctx arm64L0Machine lm ctx)
+    refine AtomSep.Entails.trans ?_ hFrame
+    refine AtomSep.Entails.trans (AtomSep.sepConj_mono (l1Ctx_dup_extract hMode) (AtomSep.Entails.refl _)) ?_
+    refine AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono (l1Ctx_dup_extract hCode) (AtomSep.Entails.refl _)) (AtomSep.Entails.refl _)) ?_
+    refine AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono (AtomSep.sepConj_mono hDupCtx (AtomSep.Entails.refl _)) (AtomSep.Entails.refl _)) (AtomSep.Entails.refl _)) ?_
+    exact AtomSep.Entails.of_eq (by sep_perm)
+  · rw [AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun s' => ?_
+    rw [AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun mon' => ?_
+    rw [AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun env' => ?_
+    rw [AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun tr' => ?_
+    ipm enter as [[hRel', hWp'], hCtx]
+    ipm goal apply by h2 s' mon' env' tr'
+    dsimp only [FrameState.withSpOffset]
+    ipm frame!
+
+private theorem checkArm64BlockPairsMon_sound
+    (lm : LeakModel) [IsErasedLeakModel lm] (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkId : BlockId) (term : Term)
+    (hMode : ctx ⊢ arm64ModeCtx lm)
+    (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (jump : Option (BitVec 64 × Nat) → BlockId → List Val → AtomSep.SepProp) (cont : BitVec 64 → AtomSep.SepProp)
+    (hJump : ∀ (mon' : Option (BitVec 64 × Nat)) (tgt : BlockId) (tgtArgs : List Val) (tgtMb : MachBlock Instr)
+        (tr' : List (AsmCore.Effect RegWidth)) (s' : _root_.Arm64.State),
+      tgt ∈ termTargets term →
+      mcfg.blocks[tgt]? = some tgtMb →
+      (l1Ctx arm64L0Machine lm ctx ∗
+        L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset (blkSpOff tgt))
+          (entryLocs tgt) (blkSaved tgt) (blkRetState tgt) mon' tgtArgs.reverse tr' s' ∗
+        jump mon' tgt tgtArgs) ⊢
+      arm64L0Machine.wpAtEff onExit tgtMb.addr cont)
+    (hExit : ∀ pc', L1ExitRel arm64L0Machine lm cfg cc fs post tailPost pc' ⊢ cont pc') :
+    ∀ (ps : List (BitVec 64 × Instr)) (curPc : BitVec 64) (st : Arm64StepState)
+      (remOps : List Op) (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect RegWidth))
+      (s : _root_.Arm64.State),
+      (ctx ⊢ arm64PairsCode ps) →
+      (∀ p ∈ ps, AtomSep.instrSupportedBy .baseline p.2 = false →
+        ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c p.2 = true)) →
+      checkArm64BlockPairsMon lm cc mcfg entryLocs blkSpOff blkSaved blkRetState
+        curPc st remOps term ps = true →
+      (l1Ctx arm64L0Machine lm ctx ∗
+        L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset st.spOffset)
+          st.locMap st.savedMap st.retState mon env tr s ∗
+        wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon remOps env fun mon' env' =>
+          wpTermM arm64V4Arch lm envCtx blkId jump post tailPost mon' term env') ⊢
+      arm64L0Machine.wpAtEff onExit curPc cont := by
+  intro ps
+  induction ps with
+  | nil =>
+      intro curPc st remOps mon env tr s _hCode _hCpu hChk
+      simp only [checkArm64BlockPairsMon] at hChk
+      exact checkArm64Fallthrough_soundMon lm ctx cc mcfg entryLocs blkSpOff blkSaved blkRetState
+        blkId curPc st remOps term hChk envCtx cfg fs post tailPost onExit jump cont
+        mon env tr s hJump
+  | cons p1 rest ih =>
+      rcases p1 with ⟨pc1, insn1⟩
+      intro curPc st remOps mon env tr s hCode hCpu hChk
+      cases rest with
+      | nil =>
+          simp only [checkArm64BlockPairsMon] at hChk
+          by_cases hPc : pc1 = curPc
+          · subst hPc
+            simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hChk
+            by_cases hTerm : checkArm64Term cc mcfg entryLocs blkSpOff blkSaved blkRetState
+                pc1 insn1 st remOps term = true
+            · have hTermSim := checkArm64Term_soundMon lm ctx cc mcfg entryLocs blkSpOff blkSaved
+                blkRetState blkId pc1 insn1 st remOps term hTerm
+                envCtx cfg fs post tailPost onExit jump cont mon env tr s hJump hExit
+              have hCodeHead : ctx ⊢ arm64DecodedAt pc1 insn1 :=
+                AtomSep.IPM.instIpmLogicAtomSep.entails_trans hCode arm64PairsCode_head
+              ipm enter as [hCtx, hRel, hWp]
+              ipm have [hCtx1, hM] consuming hCtx by l1Ctx_dup_extract hMode
+              ipm have [hCtx2, hD] consuming hCtx1 by l1Ctx_dup_extract hCodeHead
+              ipm goal apply by hTermSim
+              ipm frame!
+            · simp only [hTerm, Bool.false_eq_true, ↓reduceIte] at hChk
+              cases hSplit : findArm64InsnSplitMon lm cc pc1 insn1 st remOps with
+              | none => rw [hSplit] at hChk; cases hChk
+              | some r =>
+                  rcases r with ⟨st', ops1, ops2⟩
+                  rw [hSplit] at hChk
+                  have ⟨hInsn, hApp⟩ := findArm64InsnSplitMon_sound lm cc pc1 insn1 st st' remOps ops1 ops2 hSplit
+                  rw [← hApp]
+                  have hCodeHead : ctx ⊢ arm64DecodedAt pc1 insn1 :=
+                    AtomSep.IPM.instIpmLogicAtomSep.entails_trans hCode arm64PairsCode_head
+                  exact arm64_sim_insn_append_mon
+                    (checkArm64InsnMon_sound lm ctx cc pc1 insn1 st st' ops1 hInsn
+                      (hCpu (pc1, insn1) (List.mem_singleton.mpr rfl)))
+                    (fun s' mon' env' tr' =>
+                      checkArm64Fallthrough_soundMon lm ctx cc mcfg entryLocs blkSpOff blkSaved
+                        blkRetState blkId (pc1 + 4#64) st' ops2 term hChk
+                        envCtx cfg fs post tailPost onExit jump cont mon' env' tr' s' hJump)
+                    hMode hCodeHead
+          · have hNe : (pc1 != curPc) = true := bne_iff_ne.mpr hPc
+            simp [hNe] at hChk
+      | cons p2 more =>
+          simp only [checkArm64BlockPairsMon] at hChk
+          by_cases hPc : pc1 = curPc
+          · subst hPc
+            simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hChk
+            have hCode1 : ctx ⊢ arm64DecodedAt pc1 insn1 :=
+              AtomSep.IPM.instIpmLogicAtomSep.entails_trans hCode arm64PairsCode_head
+            have hCodeTail1 : ctx ⊢ arm64PairsCode (p2 :: more) :=
+              AtomSep.IPM.instIpmLogicAtomSep.entails_trans hCode arm64PairsCode_tail
+            cases hSplit : findArm64InsnSplitMon lm cc pc1 insn1 st remOps with
+            | none => rw [hSplit] at hChk; cases hChk
+            | some r =>
+                rcases r with ⟨st', ops1, ops2⟩
+                rw [hSplit] at hChk
+                have ⟨hInsn, hApp⟩ :=
+                  findArm64InsnSplitMon_sound lm cc pc1 insn1 st st' remOps ops1 ops2 hSplit
+                rw [← hApp]
+                exact arm64_sim_insn_append_mon
+                  (checkArm64InsnMon_sound lm ctx cc pc1 insn1 st st' ops1 hInsn
+                    (hCpu (pc1, insn1) (List.mem_cons_self ..)))
+                  (fun s' mon' env' tr' =>
+                    ih (pc1 + 4#64) st' ops2 mon' env' tr' s' hCodeTail1
+                      (fun p hp => hCpu p (List.mem_cons_of_mem _ hp)) hChk)
+                  hMode hCode1
+          · have hNe : (pc1 != curPc) = true := bne_iff_ne.mpr hPc
+            simp [hNe] at hChk
+
+/-- Context-generic monitor-tracked block-simulation soundness (`BlockSimOkMon`). -/
+theorem checkArm64BlockMon_sound_ctx (lm : LeakModel) [hErased : IsErasedLeakModel lm]
+    (ctx : AtomSep.SepProp) (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hMode : ctx ⊢ arm64ModeCtx lm)
+    (hCodeCfg : ctx ⊢ arm64CfgCode mcfgCode)
+    (hCpu : ∀ mbCode, mcfgCode.blocks[blkId]? = some mbCode → ∀ insn ∈ mbCode.insns,
+      AtomSep.instrSupportedBy .baseline insn = false →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.instrSupportedBy c insn = true))
+    (hChk : checkArm64BlockMon lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
+      blkId mb blk = true) :
+    BlockSimOkMon arm64L0Machine lm ctx cc mcfg
+      entryLocs blkSpOff blkSaved blkRetState blkId mb blk := by
+  have hStatic : StaticLeakModel arm64V4Arch lm := by rw [hErased.eq_erased]; infer_instance
+  unfold checkArm64BlockMon at hChk
+  cases hMb : mcfgCode.blocks[blkId]? with
+  | none => rw [hMb] at hChk; cases hChk
+  | some mbCode =>
+      rw [hMb] at hChk
+      simp only [Bool.and_eq_true, beq_iff_eq] at hChk
+      rcases hChk with ⟨⟨hAddr, _hLen⟩, hPairs⟩
+      intro envCtx cfg fs post tailPost onExit jump cont mon args tr s hJump hExit
+      rw [← hAddr, hStatic.stepLeak_eq]
+      have hDropEmit :
+          (l1Ctx arm64L0Machine lm ctx ∗
+            L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset (blkSpOff blkId))
+              (entryLocs blkId) (blkSaved blkId) (blkRetState blkId) mon args.reverse tr s ∗
+            (arm64V4Arch.emitLeak lm (.blockEntry blkId) ∗
+              wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon blk.ops args.reverse fun mon' env' =>
+                wpTermM arm64V4Arch lm envCtx blkId jump post tailPost mon' blk.term env')) ⊢
+          (l1Ctx arm64L0Machine lm ctx ∗
+            L1StepRelMon arm64L0Machine lm cfg cc (fs.withSpOffset (blkSpOff blkId))
+              (entryLocs blkId) (blkSaved blkId) (blkRetState blkId) mon args.reverse tr s ∗
+            wpOpsM arm64V4Arch lm envCtx cfg fs.ab onExit mon blk.ops args.reverse fun mon' env' =>
+              wpTermM arm64V4Arch lm envCtx blkId jump post tailPost mon' blk.term env') := by
+        ipm enter as [hCtx, hRel, [_, hWp]]
+        ipm frame!
+      refine AtomSep.Entails.trans hDropEmit ?_
+      have hCode : ctx ⊢ arm64PairsCode (mbCode.staticPcs.zip mbCode.insns) :=
+        AtomSep.Entails.trans hCodeCfg (arm64CfgCode_extract_block hMb)
+      exact checkArm64BlockPairsMon_sound lm ctx cc mcfg
+        entryLocs blkSpOff blkSaved blkRetState blkId blk.term
+        hMode envCtx cfg fs post tailPost onExit jump cont hJump hExit
+        (mbCode.staticPcs.zip mbCode.insns) mbCode.addr
+        { locMap := entryLocs blkId
+          spOffset := blkSpOff blkId
+          savedMap := blkSaved blkId
+          retState := blkRetState blkId
+          spills := blkSpills blkId }
+        blk.ops mon args.reverse tr s hCode
+        (fun p hp => hCpu mbCode hMb p.2 (List.of_mem_zip hp).2) hPairs
+
+/-- Monitor-tracked block-simulation soundness (`BlockSimOkMon`) over `arm64CfgCtxCpu`. -/
+theorem checkArm64BlockMon_sound_cpu (lm : LeakModel) [IsErasedLeakModel lm] (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hChk : checkArm64BlockMon lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
+      blkId mb blk = true) :
+    BlockSimOkMon arm64L0Machine lm (arm64CfgCtxCpu lm mcfgCode) cc mcfg
+      entryLocs blkSpOff blkSaved blkRetState blkId mb blk :=
+  checkArm64BlockMon_sound_ctx lm (arm64CfgCtxCpu lm mcfgCode) cc mcfgCode mcfg
+    entryLocs blkSpOff blkSaved blkRetState blkSpills blkId mb blk
+    (AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) (AtomSep.sepConj_elim_left _ _))
+    (AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _) (AtomSep.sepConj_elim_right _ _))
+    (fun _ hMb _ hInsn _ =>
+      AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (AtomSep.cpuProp_mono fun _ hCfg => arm64CfgSupportedBy_mem hCfg hMb hInsn))
+    hChk
+
+/-- Monitor-tracked block-simulation soundness (`BlockSimOkMon`) for `checkArm64BlockMon`. -/
+theorem checkArm64BlockMon_sound (lm : LeakModel) [IsErasedLeakModel lm] (cc : CallConv Arm64Loc)
+    (mcfgCode mcfg : MachCFG Instr)
+    (entryLocs : BlockId → LocMap Arm64Loc) (blkSpOff : BlockId → Int)
+    (blkSaved : BlockId → PreservedMap Arm64Loc) (blkRetState : BlockId → SavedLocState)
+    (blkSpills : BlockId → List SpillSlotDesc)
+    (blkId : BlockId) (mb : MachBlock Instr) (blk : V4Block)
+    (hChk : checkArm64BlockMon lm cc mcfgCode mcfg entryLocs blkSpOff blkSaved blkRetState blkSpills
+      blkId mb blk = true)
+    (hCpu : arm64CfgSupportedBy .baseline mcfgCode = true := by decide) :
+    BlockSimOkMon arm64L0Machine lm (arm64CfgCtx lm mcfgCode) cc mcfg
+      entryLocs blkSpOff blkSaved blkRetState blkId mb blk :=
+  checkArm64BlockMon_sound_ctx lm (arm64CfgCtx lm mcfgCode) cc mcfgCode mcfg
+    entryLocs blkSpOff blkSaved blkRetState blkSpills blkId mb blk
+    (AtomSep.sepConj_elim_left _ _)
+    (AtomSep.sepConj_elim_right _ _)
+    (fun _ hMb _ hInsn hFalse => by
+      have hTrue := arm64CfgSupportedBy_mem hCpu hMb hInsn
+      rw [hTrue] at hFalse; cases hFalse)
+    hChk
+
+/-! ## 6. Fast Exact-Length Single-Instruction Splitter (`findArm64InsnSplitFast`) -/
 
 /-- Split off the first `n` ops of `ops` without `List.reverse` or `List.length`. -/
 @[expose] def arm64SplitAtNat : Nat → List Op → Option (List Op × List Op)
@@ -1034,7 +1696,8 @@ theorem checkArm64NoExitInsn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx 
     (pc : BitVec 64) (insn : Instr) (st : Arm64StepState) (ops : List Op) :
     Option (Arm64StepState × List Op × List Op) :=
   match insn with
-  | .nop | .hint _ => some (st, [], ops)
+  | .nop => some (st, [], ops)
+  | .hint imm => if isPureNopHint imm then some (st, [], ops) else none
   | .prfm _ _ | .prfmLit _ _ =>
       match lm with
       | .erased => some (st, [], ops)
@@ -1168,10 +1831,10 @@ theorem checkArm64NoExitInsn_sound (lm : LeakModel) [IsErasedLeakModel lm] (ctx 
       arm64SplitAtExact (checkStlrInsn sz rn rt st)
         (arm64SplitMemRegLen rn + arm64SplitMemSpLen rn + arm64SplitMemAlignLen sz +
           arm64SplitMemRegLen rt + (match sz with | .X64 => 0 | _ => 1) + 1) ops
-  | .stxr sz rel rs rn rt =>
-      arm64SplitAtExact (checkArm64StxrInsn lm cc (.stxr sz rel rs rn rt) st)
-        (arm64SplitMemRegLen rn + arm64SplitMemSpLen rn + arm64SplitMemAlignLen sz +
-          arm64SplitMemRegLen rt + (match sz with | .X64 => 0 | _ => 1) + 4) ops
+  | .stxr .. =>
+      -- `STXR`/`STLXR` is excluded from `checkArm64MemInsn` (handled only by monitor-tracked
+      -- `checkArm64InsnMon` / `findArm64StxrInsnSplit`).
+      none
   | .cas sz acq rel rs rn rt =>
       match lm with
       | .traced => none
@@ -3064,8 +3727,28 @@ theorem findArm64InsnSplitFast_eq (lm : LeakModel) (cc : CallConv Arm64Loc)
     (pc : BitVec 64) (insn : Instr) (st : Arm64StepState) (ops : List Op) :
     findArm64InsnSplitFast lm cc pc insn st ops = findArm64InsnSplit lm cc pc insn st ops := by
   cases insn with
-  | nop | hint _ =>
+  | nop =>
       symm; apply findSplit_of_zero; rfl
+  | hint imm =>
+      by_cases hNop : isPureNopHint imm = true
+      · have hFast : findArm64InsnSplitFast lm cc pc (.hint imm) st ops = some (st, [], ops) := by
+          change (if isPureNopHint imm then some (st, [], ops) else none) = _
+          rw [hNop]; rfl
+        rw [hFast]; symm; apply findSplit_of_zero
+        unfold checkArm64Insn
+        have hA : checkArm64AluInsn lm cc (.hint imm) st [] = some st := by
+          change (if isPureNopHint imm && arm64OpsEq [] [] then some st else none) = some st
+          rw [hNop]; rfl
+        rw [hA]
+      · have hNopF : isPureNopHint imm = false := Bool.eq_false_iff.mpr hNop
+        have hFast : findArm64InsnSplitFast lm cc pc (.hint imm) st ops = none := by
+          change (if isPureNopHint imm then some (st, [], ops) else none) = none
+          rw [hNopF]; rfl
+        rw [hFast]; symm; apply findSplit_of_none; intro pref
+        have hA : checkArm64AluInsn lm cc (.hint imm) st pref = none := by
+          change (if isPureNopHint imm && arm64OpsEq pref [] then some st else none) = none
+          rw [hNopF]; rfl
+        unfold checkArm64Insn; rw [hA]; rfl
   | prfm _ _ | prfmLit _ _ =>
       cases lm with
       | erased => symm; apply findSplit_of_zero; rfl
@@ -3945,28 +4628,9 @@ theorem findArm64InsnSplitFast_eq (lm : LeakModel) (cc : CallConv Arm64Loc)
                       cases sz <;> simp [hEq, strTruncInfo, lookupRegOps_len hB, lookupRegOps_len hV,
                         baseSpOps_len, natAlignAssertOps_len] <;> omega
                     · cases hC
-  | stxr sz rel rs rn rt =>
-      symm
-      apply findSplit_of_exactLenOn lm cc pc _ st (checkArm64StxrInsn lm cc (.stxr sz rel rs rn rt) st) _ ops
-      · intro pref _ _
-        have hA : checkArm64AluInsn lm cc (.stxr sz rel rs rn rt) st pref = none := by
-          cases pref with | nil => rfl | cons _ r => cases r <;> rfl
-        exact checkArm64Insn_eq_of_mem_only lm cc pc (.stxr sz rel rs rn rt) st pref hA rfl rfl
-      · intro pref _ st' _ hC; unfold checkArm64StxrInsn at hC
-        cases hB : lookupRegOps st.locMap rn with
-        | none => rw [hB] at hC; cases hC
-        | some pB =>
-            rcases pB with ⟨bOps, kb, bVar⟩; rw [hB] at hC; dsimp only at hC
-            cases hV : lookupRegOps _ rt with
-            | none => rw [hV] at hC; cases hC
-            | some pV =>
-                rcases pV with ⟨vOps, kv, vVar⟩; rw [hV] at hC; dsimp only at hC
-                cases rel <;> simp only [ite_true, Bool.false_eq_true, ite_false] at hC <;>
-                  (split at hC
-                   · rename_i hEq; rw [arm64OpsEq_iff] at hEq
-                     cases sz <;> simp [hEq, strTruncInfo, lookupRegOps_len hB, lookupRegOps_len hV,
-                       baseSpOps_len, natAlignAssertOps_len] <;> omega
-                   · cases hC)
+  | stxr _ _ _ _ _ =>
+      symm; apply findSplit_of_none; intro pref
+      cases pref with | nil => rfl | cons _ r => cases r <;> rfl
   | cas sz acq rel rs rn rt =>
       symm; cases lm with
       | traced =>

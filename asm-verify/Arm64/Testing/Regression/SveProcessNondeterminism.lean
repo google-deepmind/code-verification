@@ -16,10 +16,11 @@ import Arm64.Trusted.Process
 # SVE Process Nondeterminism Regression Tests (`Arm64.Testing.Regression.SveProcessNondeterminism`)
 
 Kernel-checked regression suite covering:
-1. **`ProcessInit.sveVl` → `ElfImage.loadState`**:
+1. **`CpuProfile.sveVl` → `ElfImage.loadState`**:
    - All five architectural power-of-two vector lengths (`128..2048` bits) map to the exact
      `ZCR_EL1.LEN[3:0]` selector (`vlBits`, `vlBytes`).
-   - `ElfImage.loadState` initializes `CpuState.sve` to `SveState.ofVlLen inputs.init.sveVl.toVlLen`.
+   - `ElfImage.loadState` initializes `CpuState.sve` to `SveState.ofVlLen cpu.sveVl.toVlLen` and
+     `CpuState.cpu` to `cpu`.
 2. **Linux SVE syscall ABI havoc in `evalSvcRel`**:
    - Every `evalSvcRel` transition preserves `sve.vlLen`; `Syscall.standard` also preserves `vregs`
      (`V0..V31`).
@@ -60,13 +61,13 @@ theorem sveVl_bits_bytes_consistent (vl : SveVl) :
     (SveState.ofVlLen vl.toVlLen).vlBytes = vl.bytes := by
   cases vl <;> decide
 
-theorem loadState_sets_sveVl {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
-    s0.sve = SveState.ofVlLen inputs.init.sveVl.toVlLen := by
+theorem loadState_sets_sveVl {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.sve = SveState.ofVlLen cpu.sveVl.toVlLen ∧ s0.cpu = cpu := by
   unfold ElfImage.loadState at hload
   dsimp only [bind, Except.bind, Pure.pure, Except.pure] at hload
   repeat (first
-    | (cases hload; rfl)
+    | (cases hload; exact ⟨rfl, rfl⟩)
     | cases hload
     | split at hload)
 
@@ -76,7 +77,7 @@ theorem evalSvcRel_preserves_vlLen {OsExt VmExt : Type}
     {svc : SvcRel OsExt VmExt} {s s' : CpuState OsExt VmExt}
     (h : evalSvcRel svc s s') :
     s'.sve.vlLen = s.sve.vlLen := by
-  rcases h with ⟨_, _, _, hvl, rfl⟩
+  rcases h with ⟨_, _, _, hvl, _, rfl⟩
   exact hvl
 
 private def loadRxWords (base : BitVec 64) (ws : List (BitVec 32)) (m : Memory) : Memory :=
@@ -97,6 +98,7 @@ private def sveSvcInit : State :=
   let s0 : State := {
     pc     := 0x10000#64
     mem    := m
+    cpu    := CpuProfile.neoverseV1
     sve    := SveState.ofVlLen (SveVl.toVlLen .vl256)
     status := .Running
     os     := {}
@@ -122,7 +124,7 @@ theorem sve_svc_havocs_upper_z_p_ffr_preserves_vl_vregs
   let sve' : SveState :=
     { vlLen := sveSvcInit.sve.vlLen, zHigh := zHigh', pregs := pregs', ffr := ffr' }
   refine ⟨{ wrapSvcState sveSvcInit sRaw with sve := sve' },
-    Step.exec_svc rfl hfetch ⟨sRaw, sve', ?_, rfl, rfl⟩,
+    Step.exec_svc rfl hfetch rfl ⟨sRaw, sve', ?_, rfl, rfl, rfl⟩,
     rfl, rfl, rfl, rfl, rfl⟩
   have hnr : sveSvcInit.readReg64 .x8 = SYS_GETPID := by decide
   change Syscall.standard sveSvcInit sRaw
@@ -141,6 +143,7 @@ private def svePredAcrossSvcInit : State :=
   let s0 : State := {
     pc     := 0x10000#64
     mem    := m
+    cpu    := CpuProfile.neoverseV2
     sve    := SveState.ofVlLen (SveVl.toVlLen .vl128)
     status := .Running
     os     := {}
@@ -162,7 +165,7 @@ theorem sve_pred_not_preserved_across_svc :
     let sveZero : SveState := SveState.ofVlLen (SveVl.toVlLen .vl128)
     let s1 := { wrapSvcState svePredAcrossSvcInit s1Raw with sve := sveZero }
     have hstep1 : Step Program.pureMem svePredAcrossSvcInit s1 := by
-      refine Step.exec_svc rfl hfetch0 ⟨s1Raw, sveZero, ?_, rfl, rfl⟩
+      refine Step.exec_svc rfl hfetch0 rfl ⟨s1Raw, sveZero, ?_, rfl, rfl, rfl⟩
       have hnr : svePredAcrossSvcInit.readReg64 .x8 = SYS_GETPID := by decide
       change Syscall.standard svePredAcrossSvcInit s1Raw
       unfold Syscall.standard Syscall.dispatch
@@ -174,7 +177,7 @@ theorem sve_pred_not_preserved_across_svc :
           some (.sve (.cntp .B8 0#4 0#4 0#5)) := by decide
       let s2 := execInstPure (.sve (.cntp .B8 0#4 0#4 0#5)) s1
       have hstep2 : Step Program.pureMem s1 s2 :=
-        Step.exec rfl hfetch1 (by intro h; cases h)
+        Step.exec rfl hfetch1 (by intro h; cases h) rfl
       cases hnext2 s2 hstep2 with
       | here hdone => cases hdone
       | step _ _ hnext3 =>
@@ -182,7 +185,7 @@ theorem sve_pred_not_preserved_across_svc :
             some (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) := by decide
         let s3 := execInstPure (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) s2
         have hstep3 : Step Program.pureMem s2 s3 :=
-          Step.exec rfl hfetch2 (by intro h; cases h)
+          Step.exec rfl hfetch2 (by intro h; cases h) rfl
         cases hnext3 s3 hstep3 with
         | here hdone => cases hdone
         | step _ _ hnext4 =>
@@ -191,7 +194,7 @@ theorem sve_pred_not_preserved_across_svc :
           let s4Raw := execExit s3
           let s4 := { wrapSvcState s3 s4Raw with sve := s3.sve }
           have hstep4 : Step Program.pureMem s3 s4 := by
-            refine Step.exec_svc rfl hfetch3 ⟨s4Raw, s3.sve, ?_, rfl, rfl⟩
+            refine Step.exec_svc rfl hfetch3 (by decide) ⟨s4Raw, s3.sve, ?_, rfl, by decide, rfl⟩
             have hnr : s3.readReg64 .x8 = SYS_EXIT := by decide
             change Syscall.standard s3 s4Raw
             unfold Syscall.standard Syscall.dispatch
@@ -204,33 +207,45 @@ theorem sve_pred_not_preserved_across_svc :
 /-! ## 3. Fail-Closed `LDFF1*`, `LDNF1*`, and First-Fault Gathers -/
 
 theorem ldff1_imm_fail_closed (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (rn zt : BitVec 5) (imm4 : BitVec 4) (s : State) :
+    (pg : BitVec 3) (rn zt : BitVec 5) (imm4 : BitVec 4) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1Imm .firstFault es msz signed pg rn zt imm4)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 theorem ldnf1_imm_fail_closed (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (rn zt : BitVec 5) (imm4 : BitVec 4) (s : State) :
+    (pg : BitVec 3) (rn zt : BitVec 5) (imm4 : BitVec 4) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1Imm .nonFault es msz signed pg rn zt imm4)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 theorem ldff1_reg_fail_closed (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (rn rm zt : BitVec 5) (s : State) :
+    (pg : BitVec 3) (rn rm zt : BitVec 5) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1Reg .firstFault es msz signed pg rn rm zt)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 theorem ldnf1_reg_fail_closed (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (rn rm zt : BitVec 5) (s : State) :
+    (pg : BitVec 3) (rn rm zt : BitVec 5) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1Reg .nonFault es msz signed pg rn rm zt)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 theorem ldff1_gather_scalar_vec_fail_closed (is64 : Bool) (msz : SveElemSize)
-    (signed scaled offSigned offIs64 : Bool) (pg : BitVec 3) (rn zm zt : BitVec 5) (s : State) :
+    (signed scaled offSigned offIs64 : Bool) (pg : BitVec 3) (rn zm zt : BitVec 5) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1GatherScalarVec is64 msz signed true scaled offSigned offIs64 pg rn zm zt)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 theorem ldff1_gather_vec_imm_fail_closed (is64 : Bool) (msz : SveElemSize)
-    (signed : Bool) (pg : BitVec 3) (zn zt : BitVec 5) (imm5 : BitVec 5) (s : State) :
+    (signed : Bool) (pg : BitVec 3) (zn zt : BitVec 5) (imm5 : BitVec 5) (s : State)
+    (hcpu : s.cpu.sve = true) :
     execInstPure (.sve (.ld1GatherVecImm is64 msz signed true pg zn zt imm5)) s =
-      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := rfl
+      s.setStatus (.Exception "unmodeled nondeterministic SVE load") := by
+  simp [execInstPure, execSveInst, SveInstr.isSve2, hcpu, Sve.execMemOrCtrl?]
 
 end Arm64.Testing.Regression.SveProcessNondeterminism

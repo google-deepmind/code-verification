@@ -34,6 +34,7 @@ import LibsignalBinary.Proofs.Protocol.SessionMerge3a
 import LibsignalBinary.Proofs.Protocol.SessionMerge3b
 import LibsignalBinary.Proofs.Protocol.SessionMerge3e
 import LibsignalBinary.Proofs.Protocol.SessionRecord2c
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `PreviousSessionStates::next` ProofLib V5 Contract (`P063`, `Protocol.SessionRecord4`)
@@ -48,6 +49,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Protocol.SessionRecord4
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk AbiSpec Dfrac MachineRegs SepProp SepPersistent Entails emp
   ptsTo ptsToU8 ptsToU64 ptsToUninit CodeAtomLoaded RODataAtomLoaded

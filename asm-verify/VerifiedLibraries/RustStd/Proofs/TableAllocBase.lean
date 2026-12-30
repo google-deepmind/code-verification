@@ -153,12 +153,12 @@ structure HashbrownTableAlloc (onExit : ProcessOutcome → Prop) (pl : LinkPlace
   heapCore_of_initHeapCore : ∀ (k pa sa : Nat),
     InitHeapCore k pa sa ⊢ m.HeapCore pa sa
   stdin_first_init_ok : ∀ (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat),
-    AbiCallOk onExit (pl.symAddr stdinSym) StdinCtx
+    AbiCallOk onExit (pl.symAddr stdinSym) (StdinCtx ∗ lseFlagGuard lseFlag)
       (stdinFirstPoolInitSpec pl m InitHeap dqLse lseFlag physAvail slotsAvail allocStackNeed)
   stdin_read_init_ok :
     ∀ (selfPtr vecPtr oldPtr : BitVec 64) (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
       (origStdin : List (BitVec 8)) (physAvail slotsAvail : Nat),
-      AbiCallOk onExit (pl.symAddr stdinReadToEndSym) StdinCtx
+      AbiCallOk onExit (pl.symAddr stdinReadToEndSym) (StdinCtx ∗ lseFlagGuard lseFlag)
         (stdinReadPoolInitSpec pl m InitHeap selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag
           origStdin physAvail slotsAvail allocStackNeed reallocStackNeed)
   pool_eq_errno_sep : ∀ (nb lu lt : Nat) (sc : Bool),
@@ -420,17 +420,26 @@ def mkHashbrownTableAllocOfHeap {onExit : ProcessOutcome → Prop} {pl : LinkPla
     heapCore_of_initHeapCore := ops.heapCore_of_initHeapCore
     stdin_first_init_ok := fun dqLse lseFlag physAvail slotsAvail =>
       stdin_first_pool_init_sym_ok m ops.InitHeap dqLse lseFlag
-        physAvail slotsAvail m.mallocStackNeed hpl hcode_rs hextra hfwd
-        (fun pa sa => AbiCallOk.mono_ctx hm_ctx (ops.malloc_init_step_ok 0 pa sa (by decide)))
+        physAvail slotsAvail m.mallocStackNeed hpl
+        (Entails.trans (sepConj_elim_left _ _) hcode_rs)
+        (sepConj_elim_right _ _)
+        (Entails.trans (sepConj_elim_left _ _) hextra) hfwd
+        (fun pa sa => AbiCallOk.mono_ctx (Entails.trans (sepConj_elim_left _ _) hm_ctx)
+          (ops.malloc_init_step_ok 0 pa sa (by decide)))
     stdin_read_init_ok := fun selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag
         origStdin physAvail slotsAvail =>
       stdin_read_pool_init_sym_ok m ops.InitHeap selfPtr vecPtr oldPtr
         dqSelf dqLse dqPanic lseFlag origStdin
         physAvail slotsAvail m.mallocStackNeed m.reallocStackNeed
-        hpl hcode_rs hextra hfwd hmusl hmono12 hmono2
-        (fun pa sa => AbiCallOk.mono_ctx hm_ctx (ops.malloc_init_step_ok 1 pa sa (by decide)))
+        hpl
+        (Entails.trans (sepConj_elim_left _ _) hcode_rs)
+        (sepConj_elim_right _ _)
+        (Entails.trans (sepConj_elim_left _ _) hextra) hfwd hmusl hmono12 hmono2
+        (fun pa sa => AbiCallOk.mono_ctx (Entails.trans (sepConj_elim_left _ _) hm_ctx)
+          (ops.malloc_init_step_ok 1 pa sa (by decide)))
         (fun ptr bs oldReq pa sa =>
-          AbiCallOk.mono_ctx hm_ctx (ops.realloc_init2_ok ptr bs oldReq pa sa))
+          AbiCallOk.mono_ctx (Entails.trans (sepConj_elim_left _ _) hm_ctx)
+            (ops.realloc_init2_ok ptr bs oldReq pa sa))
     pool_eq_errno_sep := ops.pool_eq_errno_sep
     PoolCore_mono := ops.PoolCore_mono
     poolCore_of_initHeapCore := ops.poolCore_of_initHeapCore

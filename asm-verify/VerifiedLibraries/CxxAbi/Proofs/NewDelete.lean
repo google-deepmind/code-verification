@@ -16,12 +16,8 @@ public import VerifiedLibraries.CxxAbi.Generated.CxxAbiAtoms
 
 import ProofLib.Arm64.ABI.DeriveFnSpecs
 import ProofLib.Arm64.ABI.FrameAuto
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.BV.Solve
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.CxxAbi.Proofs.CcTable
-import VerifiedLibraries.CxxAbi.Proofs.ShallowHelpers
 import VerifiedLibraries.CxxAbi.Generated.OperatorNewDecomp
 import VerifiedLibraries.CxxAbi.Generated.OperatorNewNothrowDecomp
 import VerifiedLibraries.CxxAbi.Generated.OperatorNewArrayNothrowDecomp
@@ -33,8 +29,9 @@ import VerifiedLibraries.CxxAbi.Generated.OperatorNewArrayAlignedNothrowDecomp
 # Itanium C++ ABI `operator new` / `operator delete` Proofs (`VerifiedLibraries.CxxAbi.Proofs.NewDelete`)
 
 Verifies all 20 `operator new` / `operator delete` atoms in `VerifiedLibraries.CxxAbi` via
-ProofLib V4 (`Generated/*Decomp.lean` + `wpFnTerm` for the 6 non-trampoline `operator new` atoms) and
-`ProofLib.Core.ObjUnit.tail_atom_jump26_addend` (for the 14 single-instruction `b` trampolines):
+ProofLib V5 (`Generated/*Decomp.lean` + Tier 0 `MidProg` `abiCallOk_of_midFn_ext` for the 6
+non-trampoline `operator new` atoms) and `ProofLib.Arm64.Core.ObjUnit.tail_atom_jump26_addend`
+(for the 14 single-instruction `b` trampolines):
 1. Unaligned `operator new` (4 atoms: `_Znwm`, `_Znam`, `_ZnwmRKSt9nothrow_t`, `_ZnamRKSt9nothrow_t`),
    parameterized over any non-OOM `mallocNonOomSpec` contract (`cxxNewNonOomSpec`).
 2. Aligned `operator new` (4 atoms: `_ZnwmSt11align_val_t`, `_ZnamSt11align_val_t`,
@@ -50,7 +47,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.CxxAbi
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 VerifiedLibraries.Mallocng
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 VerifiedLibraries.CxxAbi.V4
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.CxxAbi.Generated.OperatorNewDecomp
 open VerifiedLibraries.CxxAbi.Generated.OperatorNewNothrowDecomp
 open VerifiedLibraries.CxxAbi.Generated.OperatorNewArrayNothrowDecomp
@@ -121,105 +118,130 @@ public section
 
 end -- public section
 
-/-! ## 2. Private V4 Specs, Clamp Lemmas, & Generic Tail-Call Helper -/
+/-! ## 2. Private V5 Pre/Post Specs, Veneer/Clamp Lemmas, & Generic Tail-Call Helper -/
 
-private def mallocV4Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) : V4CallSpec SepProp where
-  cc := cc1_1
-  pre := fun
-    | [.int .w64 req] =>
-        ⌜1 ≤ req.toNat ∧
-          req.toNat ≤ Pure.MAX_MALLOC_REQ ∧
-          Pure.mallocPhysCost req.toNat ≤ physAvail ∧
-          Pure.mallocSlotsCost req.toNat ≤ slotsAvail⌝ ∗
-        heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 req], [.int .w64 ptr] =>
-        ⌜ptr ≠ 0#64 ∧
-          ptr.toNat % 16 = 0 ∧
-          ptr.toNat + req.toNat ≤ USER_VA_LIMIT ∧
-          ptr.toNat + req.toNat ≤ 2 ^ 64⌝ ∗
-        ptsToUninit ptr req.toNat ∗
-        block ptr req.toNat ∗
-        heap (physAvail - Pure.mallocPhysCost req.toNat) (slotsAvail - Pure.mallocSlotsCost req.toNat)
-    | _, _ => ⌜False⌝
+private def mallocPre (heap : Nat → Nat → SepProp) (physAvail slotsAvail : Nat) :
+    List (BitVec 64) → SepProp
+  | [req] =>
+      ⌜1 ≤ req.toNat ∧
+        req.toNat ≤ Pure.MAX_MALLOC_REQ ∧
+        Pure.mallocPhysCost req.toNat ≤ physAvail ∧
+        Pure.mallocSlotsCost req.toNat ≤ slotsAvail⌝ ∗
+      heap physAvail slotsAvail
+  | _ => ⌜False⌝
 
-private def cxxNewV4Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) : V4CallSpec SepProp where
-  cc := cc1_1
-  pre := fun
-    | [.int .w64 sz] =>
-        let req := max sz.toNat 1
-        ⌜req ≤ Pure.MAX_MALLOC_REQ ∧
-          Pure.mallocPhysCost req ≤ physAvail ∧
-          Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
-        heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 sz], [.int .w64 ptr] =>
-        let req := max sz.toNat 1
-        ⌜ptr ≠ 0#64 ∧
-          ptr.toNat % 16 = 0 ∧
-          ptr.toNat + req ≤ USER_VA_LIMIT ∧
-          ptr.toNat + req ≤ 2 ^ 64⌝ ∗
-        ptsToUninit ptr req ∗
-        block ptr req ∗
-        heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
-    | _, _ => ⌜False⌝
+private def mallocPost (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (physAvail slotsAvail : Nat) : List (BitVec 64) → List (BitVec 64) → SepProp
+  | [req], [ptr] =>
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        ptr.toNat + req.toNat ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req.toNat ≤ 2 ^ 64⌝ ∗
+      ptsToUninit ptr req.toNat ∗
+      block ptr req.toNat ∗
+      heap (physAvail - Pure.mallocPhysCost req.toNat) (slotsAvail - Pure.mallocSlotsCost req.toNat)
+  | _, _ => ⌜False⌝
 
-private def alignedAllocV4Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail maxReq : Nat) : V4CallSpec SepProp where
-  cc := cc2_1
-  pre := fun
-    | [.int .w64 al, .int .w64 req] =>
-        ⌜(al.toNat = 1 ∨ al.toNat = 2 ∨ al.toNat = 4 ∨ al.toNat = 8 ∨ al.toNat = 16) ∧
-          1 ≤ req.toNat ∧
-          req.toNat ≤ maxReq ∧
-          Pure.mallocPhysCost req.toNat ≤ physAvail ∧
-          Pure.mallocSlotsCost req.toNat ≤ slotsAvail⌝ ∗
-        heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 al, .int .w64 req], [.int .w64 ptr] =>
-        ⌜ptr ≠ 0#64 ∧
-          ptr.toNat % 16 = 0 ∧
-          ptr.toNat % al.toNat = 0 ∧
-          ptr.toNat + req.toNat ≤ USER_VA_LIMIT ∧
-          ptr.toNat + req.toNat ≤ 2 ^ 64⌝ ∗
-        ptsToUninit ptr req.toNat ∗
-        block ptr req.toNat ∗
-        heap (physAvail - Pure.mallocPhysCost req.toNat) (slotsAvail - Pure.mallocSlotsCost req.toNat)
-    | _, _ => ⌜False⌝
+private def cxxNewPre (heap : Nat → Nat → SepProp) (physAvail slotsAvail : Nat) :
+    List (BitVec 64) → SepProp
+  | [sz] =>
+      let req := max sz.toNat 1
+      ⌜req ≤ Pure.MAX_MALLOC_REQ ∧
+        Pure.mallocPhysCost req ≤ physAvail ∧
+        Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
+      heap physAvail slotsAvail
+  | _ => ⌜False⌝
 
-private def cxxNewAlignedV4Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail maxReq : Nat) : V4CallSpec SepProp where
-  cc := cc2_1
-  pre := fun
-    | [.int .w64 sz, .int .w64 al] =>
-        let req := max sz.toNat 1
-        ⌜(al.toNat = 1 ∨ al.toNat = 2 ∨ al.toNat = 4 ∨ al.toNat = 8 ∨ al.toNat = 16) ∧
-          req ≤ maxReq ∧
-          Pure.mallocPhysCost req ≤ physAvail ∧
-          Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
-        heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 sz, .int .w64 al], [.int .w64 ptr] =>
-        let req := max sz.toNat 1
-        ⌜ptr ≠ 0#64 ∧
-          ptr.toNat % 16 = 0 ∧
-          ptr.toNat % al.toNat = 0 ∧
-          ptr.toNat + req ≤ USER_VA_LIMIT ∧
-          ptr.toNat + req ≤ 2 ^ 64⌝ ∗
-        ptsToUninit ptr req ∗
-        block ptr req ∗
-        heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
-    | _, _ => ⌜False⌝
+private def cxxNewPost (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (physAvail slotsAvail : Nat) : List (BitVec 64) → List (BitVec 64) → SepProp
+  | [sz], [ptr] =>
+      let req := max sz.toNat 1
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        ptr.toNat + req ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+      ptsToUninit ptr req ∗
+      block ptr req ∗
+      heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
+  | _, _ => ⌜False⌝
+
+private def alignedAllocPre (heap : Nat → Nat → SepProp) (physAvail slotsAvail maxReq : Nat) :
+    List (BitVec 64) → SepProp
+  | [al, req] =>
+      ⌜(al.toNat = 1 ∨ al.toNat = 2 ∨ al.toNat = 4 ∨ al.toNat = 8 ∨ al.toNat = 16) ∧
+        1 ≤ req.toNat ∧
+        req.toNat ≤ maxReq ∧
+        Pure.mallocPhysCost req.toNat ≤ physAvail ∧
+        Pure.mallocSlotsCost req.toNat ≤ slotsAvail⌝ ∗
+      heap physAvail slotsAvail
+  | _ => ⌜False⌝
+
+private def alignedAllocPost (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (physAvail slotsAvail : Nat) : List (BitVec 64) → List (BitVec 64) → SepProp
+  | [al, req], [ptr] =>
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        ptr.toNat % al.toNat = 0 ∧
+        ptr.toNat + req.toNat ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req.toNat ≤ 2 ^ 64⌝ ∗
+      ptsToUninit ptr req.toNat ∗
+      block ptr req.toNat ∗
+      heap (physAvail - Pure.mallocPhysCost req.toNat) (slotsAvail - Pure.mallocSlotsCost req.toNat)
+  | _, _ => ⌜False⌝
+
+private def cxxNewAlignedPre (heap : Nat → Nat → SepProp) (physAvail slotsAvail maxReq : Nat) :
+    List (BitVec 64) → SepProp
+  | [sz, al] =>
+      let req := max sz.toNat 1
+      ⌜(al.toNat = 1 ∨ al.toNat = 2 ∨ al.toNat = 4 ∨ al.toNat = 8 ∨ al.toNat = 16) ∧
+        req ≤ maxReq ∧
+        Pure.mallocPhysCost req ≤ physAvail ∧
+        Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
+      heap physAvail slotsAvail
+  | _ => ⌜False⌝
+
+private def cxxNewAlignedPost (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (physAvail slotsAvail : Nat) : List (BitVec 64) → List (BitVec 64) → SepProp
+  | [sz, al], [ptr] =>
+      let req := max sz.toNat 1
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        ptr.toNat % al.toNat = 0 ∧
+        ptr.toNat + req ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+      ptsToUninit ptr req ∗
+      block ptr req ∗
+      heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
+  | _, _ => ⌜False⌝
+
+private theorem atomVeneersLoaded_of_single_none {ctx : SepProp}
+    (atom : CodeAtom) (pl : LinkPlacement) (off : Nat)
+    (hVen : pl.veneerAt atom.id off = none)
+    (hAll : atom.relocs.all (fun r => decide ((r.kind = .call26 ∨ r.kind = .jump26) → r.offset = off)) = true := by decide) :
+    ctx ⊢ AtomVeneersLoaded atom pl :=
+  Entails.trans (affine_elim ctx)
+    (atomVeneersLoaded_of_relocs fun r hr hk => by
+      have hmem := (List.all_eq_true.mp hAll) r hr
+      simp only [decide_eq_true_eq] at hmem
+      rw [hmem hk]; exact hVen)
+
+private theorem atomLiveVeneersLoaded_of_single_none {ctx : SepProp}
+    (atom : CodeAtom) (hints : Arm64AtomHints) (pl : LinkPlacement) (off : Nat)
+    (hVen : pl.veneerAt atom.id off = none)
+    (hAll : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      !(hints.blocks.any fun b => !b.dead && b.off ≤ r.offset && r.offset < b.off + b.insnsLen * 4) ||
+      r.offset == off) = true := by decide) :
+    ctx ⊢ AtomLiveVeneersLoaded atom hints pl :=
+  Entails.trans (affine_elim ctx)
+    (atomLiveVeneersLoaded_of_relocs fun r hr hk ⟨b, hb, hdead, hlo, hhi⟩ => by
+      have hmem := (List.all_eq_true.mp hAll) r hr
+      have hk' : (r.kind == .call26 || r.kind == .jump26) = true := by
+        rcases hk with h | h <;> simp [h]
+      have hb' : (hints.blocks.any fun b => !b.dead && b.off ≤ r.offset && r.offset < b.off + b.insnsLen * 4) = true :=
+        List.any_eq_true.mpr ⟨b, hb, by simp [hdead, hlo, hhi]⟩
+      simp only [hk', hb', Bool.not_true, Bool.false_or, beq_iff_eq] at hmem
+      rw [hmem]; exact hVen)
 
 private theorem clamp_ult_toNat (sz : BitVec 64) :
     (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat = max sz.toNat 1 := by
@@ -234,204 +256,85 @@ private theorem clamp_ult_toNat (sz : BitVec 64) :
       omega
     exact (Nat.max_eq_right hle).symm
 
-private def singleCallEnvCtx (spec : V4CallSpec SepProp) : Arm64EnvCtx where
-  symAddr := fun _ => 0#64
-  calls := fun _ _ s => s = spec
-  callsInd := fun _ _ _ => False
+private theorem operatorNew_cc_eq : operatorNew_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem operatorNew_frame_eq : operatorNew_hints.frameSize = 16 := by decide
+private theorem operatorNewNothrow_cc_eq : operatorNewNothrow_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem operatorNewNothrow_frame_eq : operatorNewNothrow_hints.frameSize = 0 := by decide
+private theorem operatorNewArrayNothrow_cc_eq : operatorNewArrayNothrow_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem operatorNewArrayNothrow_frame_eq : operatorNewArrayNothrow_hints.frameSize = 0 := by decide
+private theorem operatorNewAligned_cc_eq : operatorNewAligned_cc = aapcs64CallConv 2 1 0 0 false := by decide
+private theorem operatorNewAligned_frame_eq : operatorNewAligned_hints.frameSize = 16 := by decide
+private theorem operatorNewAlignedNothrow_cc_eq : operatorNewAlignedNothrow_cc = aapcs64CallConv 2 1 0 0 false := by decide
+private theorem operatorNewAlignedNothrow_frame_eq : operatorNewAlignedNothrow_hints.frameSize = 0 := by decide
+private theorem operatorNewArrayAlignedNothrow_cc_eq : operatorNewArrayAlignedNothrow_cc = aapcs64CallConv 2 1 0 0 false := by decide
+private theorem operatorNewArrayAlignedNothrow_frame_eq : operatorNewArrayAlignedNothrow_hints.frameSize = 0 := by decide
 
-private theorem wp_operator_new_throwing (onExit : ProcessOutcome → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxxNewV4Spec heap block physAvail slotsAvail).pre args ∗ allocaRes operatorNew_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased
-        (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-        { tlsBase := 0#64 } operatorNew_l2 ab
-        (fun rets => |==> (allocaRes operatorNew_l2.allocas ab ∗
-          (cxxNewV4Spec heap block physAvail slotsAvail).post args rets))
-        (fun rets => |==> (allocaRes operatorNew_l2.allocas ab ∗
-          (cxxNewV4Spec heap block physAvail slotsAvail).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 sz] =>
-      dsimp only [cxxNewV4Spec]
-      rw [show operatorNew_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      refine pure_sepConj_elim_left fun ⟨hmax, hphys, hslots⟩ => ?_
-      wp_erased_steps
-      wp_erased_call (show (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail)).calls 0 1
-        (mallocV4Spec heap block physAvail slotsAvail) from rfl) with emp
-      · simp only [mallocV4Spec, sepConj_emp]
-        have hreq := clamp_ult_toNat sz
-        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
-        exact pure_sepConj_intro_left ⟨hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩ (Entails.refl _)
-      · intro retVals
-        rw [sepConj_emp]
-        match retVals with
-        | [.int .w64 ptr] =>
-            dsimp only [mallocV4Spec]
-            refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_al, hptr_va, hptr_64⟩ => ?_
-            wp_erased_steps
-            change _ ⊢ wpTerm _ _ _ _ _ _ _ (.condBr 0 2 [] 1 [2]) _
-            wp_erased_term
-            have hne : (ptr == 0#64) = false := beq_false_of_ne hptr_nz
-            simp only [hne, Bool.false_eq_true, ↓reduceIte]
-            wp_erased_steps
-            refine wpTerm_ret_bupd ?_
-            dsimp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-              List.getElem?_cons_zero, Option.getD_some]
-            have hreq := clamp_ult_toNat sz
-            rw [hreq] at hptr_va hptr_64 ⊢
-            rw [emp_sepConj]
-            exact pure_sepConj_intro_left ⟨hptr_nz, hptr_al, hptr_va, hptr_64⟩ (Entails.refl _)
-        | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-            simp only [mallocV4Spec]
-            exact pure_elim False.elim
-  | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-      simp only [cxxNewV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem wp_operator_new_nothrow_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {ccTable : CallConvTable Arm64Loc}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {physAvail slotsAvail mallocStack : Nat}
+    {entryAddr : BitVec 64} {abPred : (AllocaId → BitVec 64) → Prop}
+    (hmalloc : AbiCallOk onExit (pl.symAddr "malloc") ctx
+      (mallocNonOomSpec heap block physAvail slotsAvail mallocStack))
+    (hCc : ccTable.lookup 1 = some (aapcs64CallConv 1 1 0 0 false))
+    (xs : List (BitVec 64)) (hLen : xs.length = 1) :
+    (ctx ∗ cxxNewPre heap physAvail slotsAvail xs) ⊢
+      wpProgCall arm64V4Arch .erased
+        (Arm64ExtCallee.progOf 1 0 operatorNewNothrow_l2 abPred)
+        (Arm64ExtCallee.envCtxOf 1 entryAddr
+          [Arm64ExtCallee.ofAbiCallOk (ccTable := ccTable) 0 1 1 1 (pl.symAddr "malloc")
+            (mallocPre heap physAvail slotsAvail) (mallocPost heap block physAvail slotsAvail)
+            (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc hCc])
+        { tlsBase := 0#64 } (fun o _ => onExit o) 1 0
+        (xs.map (Val.int .w64))
+        (fun rets => matchGprList 1 rets (cxxNewPost heap block physAvail slotsAvail xs)) := by
+  rcases xs with _ | ⟨sz, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map, cxxNewPre]
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  refine pure_sepConj_elim_left fun ⟨hmax, hphys, hslots⟩ => ?_
+  prog_inline; intro ab _; prog_steps
+  prog_ext_call! => ptr
+  · have hreq := clamp_ult_toNat sz
+    have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
+    exact ⟨hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩
+  · have hreq := clamp_ult_toNat sz
+    dsimp only [matchGprList, cxxNewPost, mallocPost]
+    rw [hreq, sepConj_emp]
+    exact Entails.refl _
 
-private theorem wp_operator_new_nothrow (onExit : ProcessOutcome → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxxNewV4Spec heap block physAvail slotsAvail).pre args ∗ allocaRes operatorNewNothrow_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased
-        (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-        { tlsBase := 0#64 } operatorNewNothrow_l2 ab
-        (fun rets => |==> (allocaRes operatorNewNothrow_l2.allocas ab ∗
-          (cxxNewV4Spec heap block physAvail slotsAvail).post args rets))
-        (fun rets => |==> (allocaRes operatorNewNothrow_l2.allocas ab ∗
-          (cxxNewV4Spec heap block physAvail slotsAvail).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 sz] =>
-      dsimp only [cxxNewV4Spec]
-      rw [show operatorNewNothrow_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      refine pure_sepConj_elim_left fun ⟨hmax, hphys, hslots⟩ => ?_
-      wp_erased_steps
-      rw [← sepConj_emp (heap physAvail slotsAvail)]
-      refine wpTerm_tailCall_step (envCtx := singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-        (spec := mallocV4Spec heap block physAvail slotsAvail) rfl ?_ ?_
-      · simp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-          List.getElem?_cons_zero, Option.getD_some, mallocV4Spec]
-        have hreq := clamp_ult_toNat sz
-        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
-        exact pure_sepConj_intro_left ⟨hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩ (Entails.refl _)
-      · intro retVals
-        simp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-          List.getElem?_cons_zero, Option.getD_some]
-        match retVals with
-        | [.int .w64 ptr] =>
-            dsimp only [mallocV4Spec]
-            have hreq := clamp_ult_toNat sz
-            rw [hreq]
-            exact Entails.trans (by sep_perm) (bupd_intro _)
-        | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-            simp only [mallocV4Spec]
-            exact pure_sepConj_elim_left False.elim
-  | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-      simp only [cxxNewV4Spec]
-      exact pure_sepConj_elim_left False.elim
-
-private theorem wp_operator_new_aligned_throwing (onExit : ProcessOutcome → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail maxReq : Nat) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).pre args ∗
-      allocaRes operatorNewAligned_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased
-        (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-        { tlsBase := 0#64 } operatorNewAligned_l2 ab
-        (fun rets => |==> (allocaRes operatorNewAligned_l2.allocas ab ∗
-          (cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).post args rets))
-        (fun rets => |==> (allocaRes operatorNewAligned_l2.allocas ab ∗
-          (cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 sz, .int .w64 al] =>
-      dsimp only [cxxNewAlignedV4Spec]
-      rw [show operatorNewAligned_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      refine pure_sepConj_elim_left fun ⟨halign, hmax, hphys, hslots⟩ => ?_
-      wp_erased_steps
-      wp_erased_call (show (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq)).calls 0 1
-        (alignedAllocV4Spec heap block physAvail slotsAvail maxReq) from rfl) with emp
-      · simp only [alignedAllocV4Spec, BitVec.zero_or, sepConj_emp]
-        have hreq := clamp_ult_toNat sz
-        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
-        exact pure_sepConj_intro_left ⟨halign, hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩ (Entails.refl _)
-      · intro retVals
-        rw [sepConj_emp]
-        match retVals with
-        | [.int .w64 ptr] =>
-            dsimp only [alignedAllocV4Spec]
-            refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_al16, hptr_al, hptr_va, hptr_64⟩ => ?_
-            wp_erased_steps
-            change _ ⊢ wpTerm _ _ _ _ _ _ _ (.condBr 0 2 [] 1 [2]) _
-            wp_erased_term
-            have hne : (ptr == 0#64) = false := beq_false_of_ne hptr_nz
-            simp only [hne, Bool.false_eq_true, ↓reduceIte]
-            wp_erased_steps
-            refine wpTerm_ret_bupd ?_
-            dsimp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-              List.getElem?_cons_zero, Option.getD_some]
-            have hreq := clamp_ult_toNat sz
-            rw [hreq] at hptr_va hptr_64 ⊢
-            rw [BitVec.zero_or] at hptr_al
-            rw [emp_sepConj]
-            exact pure_sepConj_intro_left ⟨hptr_nz, hptr_al16, hptr_al, hptr_va, hptr_64⟩ (Entails.refl _)
-        | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-            simp only [alignedAllocV4Spec]
-            exact pure_elim False.elim
-  | [] | [_] | _ :: _ :: _ :: _
-  | [.int .w8 _, _] | [.int .w16 _, _] | [.int .w32 _, _] | [.v128 _, _] | [.bool _, _]
-  | [.int .w64 _, .int .w8 _] | [.int .w64 _, .int .w16 _] | [.int .w64 _, .int .w32 _]
-  | [.int .w64 _, .v128 _] | [.int .w64 _, .bool _] =>
-      simp only [cxxNewAlignedV4Spec]
-      exact pure_sepConj_elim_left False.elim
-
-private theorem wp_operator_new_aligned_nothrow (onExit : ProcessOutcome → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail maxReq : Nat) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).pre args ∗
-      allocaRes operatorNewAlignedNothrow_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased
-        (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-        { tlsBase := 0#64 } operatorNewAlignedNothrow_l2 ab
-        (fun rets => |==> (allocaRes operatorNewAlignedNothrow_l2.allocas ab ∗
-          (cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).post args rets))
-        (fun rets => |==> (allocaRes operatorNewAlignedNothrow_l2.allocas ab ∗
-          (cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 sz, .int .w64 al] =>
-      dsimp only [cxxNewAlignedV4Spec]
-      rw [show operatorNewAlignedNothrow_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      refine pure_sepConj_elim_left fun ⟨halign, hmax, hphys, hslots⟩ => ?_
-      wp_erased_steps
-      rw [← sepConj_emp (heap physAvail slotsAvail)]
-      refine wpTerm_tailCall_step (envCtx := singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-        (spec := alignedAllocV4Spec heap block physAvail slotsAvail maxReq) rfl ?_ ?_
-      · simp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-          BitVec.zero_or, alignedAllocV4Spec]
-        have hreq := clamp_ult_toNat sz
-        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
-        exact pure_sepConj_intro_left ⟨halign, hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩ (Entails.refl _)
-      · intro retVals
-        simp only [envGetList, List.reverse, List.reverseAux, List.map, envGet, List.getD,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.zero_or]
-        match retVals with
-        | [.int .w64 ptr] =>
-            dsimp only [alignedAllocV4Spec]
-            have hreq := clamp_ult_toNat sz
-            rw [hreq]
-            exact Entails.trans (by sep_perm) (bupd_intro _)
-        | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-            simp only [alignedAllocV4Spec]
-            exact pure_sepConj_elim_left False.elim
-  | [] | [_] | _ :: _ :: _ :: _
-  | [.int .w8 _, _] | [.int .w16 _, _] | [.int .w32 _, _] | [.v128 _, _] | [.bool _, _]
-  | [.int .w64 _, .int .w8 _] | [.int .w64 _, .int .w16 _] | [.int .w64 _, .int .w32 _]
-  | [.int .w64 _, .v128 _] | [.int .w64 _, .bool _] =>
-      simp only [cxxNewAlignedV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem wp_operator_new_aligned_nothrow_v5 {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {ccTable : CallConvTable Arm64Loc}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {physAvail slotsAvail maxReq alignedStack : Nat}
+    {entryAddr : BitVec 64} {abPred : (AllocaId → BitVec 64) → Prop}
+    (haligned : AbiCallOk onExit (pl.symAddr "aligned_alloc") ctx
+      (alignedAllocNonOomSpec heap block physAvail slotsAvail maxReq alignedStack))
+    (hCc : ccTable.lookup 1 = some (aapcs64CallConv 2 1 0 0 false))
+    (xs : List (BitVec 64)) (hLen : xs.length = 2) :
+    (ctx ∗ cxxNewAlignedPre heap physAvail slotsAvail maxReq xs) ⊢
+      wpProgCall arm64V4Arch .erased
+        (Arm64ExtCallee.progOf 1 0 operatorNewAlignedNothrow_l2 abPred)
+        (Arm64ExtCallee.envCtxOf 1 entryAddr
+          [Arm64ExtCallee.ofAbiCallOk (ccTable := ccTable) 0 1 2 1 (pl.symAddr "aligned_alloc")
+            (alignedAllocPre heap physAvail slotsAvail maxReq)
+            (alignedAllocPost heap block physAvail slotsAvail)
+            (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned hCc])
+        { tlsBase := 0#64 } (fun o _ => onExit o) 1 0
+        (xs.map (Val.int .w64))
+        (fun rets => matchGprList 1 rets (cxxNewAlignedPost heap block physAvail slotsAvail xs)) := by
+  rcases xs with _ | ⟨sz, _ | ⟨al, _ | _⟩⟩ <;> try simp at hLen
+  dsimp only [List.map, cxxNewAlignedPre]
+  refine Entails.trans (sepConj_elim_right ctx _) ?_
+  refine pure_sepConj_elim_left fun ⟨halign, hmax, hphys, hslots⟩ => ?_
+  prog_inline; intro ab _; prog_steps
+  prog_ext_call! => ptr
+  · have hreq := clamp_ult_toNat sz
+    have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
+    exact ⟨halign, hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩
+  · have hreq := clamp_ult_toNat sz
+    dsimp only [matchGprList, cxxNewAlignedPost, alignedAllocPost]
+    rw [hreq, sepConj_emp]
+    exact Entails.refl _
 
 private theorem tailcall_jump26_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom} {targetSym : String}
@@ -469,36 +372,45 @@ theorem operator_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hmalloc : AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocNonOomSpec heap block physAvail slotsAvail mallocStack)) :
     AbiCallOk onExit (pl.atomAddr operator_newAtom.id) ctx
-      (cxxNewNonOomSpec heap block physAvail slotsAvail (mallocStack + 16)) := by
-  let pl' := maskDeadSymVeneer pl operator_newAtom.id 0x20 "abort"
-  have hCode' : ctx ⊢ CodeAtomLoaded operator_newAtom pl' :=
-    codeAtomLoaded_maskDeadSymVeneer operator_newAtom pl 0x10 0x20 "malloc" "abort"
-      (by decide) (by decide) (by decide) hcode
-  have hVen' : ctx ⊢ AtomVeneersLoaded operator_newAtom pl' :=
-    atomVeneersLoaded_maskDeadSymVeneer operator_newAtom pl 0x10 0x20 "malloc" "abort"
-      hven (by decide)
-  have hLower := (operatorNew_lowerSoundWith onExit pl' ctx
-    (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-    mallocStack (fun _ => mallocStack) hCode' hVen' (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNew_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 1 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 1 1 mallocStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [pl', maskDeadSymVeneer, LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNew_cc)
-    (v4Spec := cxxNewV4Spec heap block physAvail slotsAvail)
-    (by dsimp only [cxxNewNonOomSpec, operatorNew_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_throwing onExit heap block physAvail slotsAvail)
+      (cxxNewNonOomSpec heap block physAvail slotsAvail (mallocStack + 16)) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNew_ccTable) 1 0 1 1 operatorNew_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 1 1 (pl.symAddr "malloc")
+      (mallocPre heap physAvail slotsAvail) (mallocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc]
+    (mallocStack + 16)
+    (cxxNewPre heap physAvail slotsAvail) (cxxNewPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNew_lowerSoundWith_liveVeneers onExit pl ctx envCtx
+        mallocStack (fun d => Arm64ExtCallee.stackOf 1 (mallocStack + 16) _ d.sym)
+        hcode (atomLiveVeneersLoaded_of_single_none operator_newAtom operatorNew_hints pl 0x10 hven)
+        (fun d hd => by
+          simp only [operatorNew_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNew_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNew_cc_eq, operatorNew_frame_eq, Nat.add_comm] using hL)
+    (fun xs hLen => by
+      rcases xs with _ | ⟨sz, _ | _⟩ <;> try simp at hLen
+      dsimp only [List.map, cxxNewPre]
+      refine Entails.trans (sepConj_elim_right ctx _) ?_
+      refine pure_sepConj_elim_left fun ⟨hmax, hphys, hslots⟩ => ?_
+      prog_inline; intro ab _; prog_steps
+      prog_ext_call! => ptr
+      · have hreq := clamp_ult_toNat sz
+        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
+        exact ⟨hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩
+      · rw [sepConj_emp]
+        refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_al, hptr_va, hptr_64⟩ => ?_
+        prog_steps
+        simp only [beq_false_of_ne hptr_nz, Bool.false_eq_true, ↓reduceIte]
+        prog_steps
+        dsimp only [matchGprList, cxxNewPost]
+        have hreq := clamp_ult_toNat sz
+        rw [hreq] at hptr_va hptr_64 ⊢
+        exact pure_sepConj_intro_left ⟨hptr_nz, hptr_al, hptr_va, hptr_64⟩ (Entails.refl _))
 
 #derive_fn_specs sym "_Znwm" from operator_new_atom_ok as operator_new_sym_ok
 
@@ -528,31 +440,27 @@ theorem operator_new_nothrow_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (hmalloc : AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocNonOomSpec heap block physAvail slotsAvail mallocStack)) :
     AbiCallOk onExit (pl.atomAddr cxx_abi_operator_newAtom.id) ctx
-      (cxxNewNonOomSpec heap block physAvail slotsAvail mallocStack) := by
-  have hLower := (operatorNewNothrow_lowerSoundWith onExit pl ctx
-    (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-    mallocStack (fun _ => mallocStack) hcode
-    (atomVeneersLoaded_of_single_none cxx_abi_operator_newAtom pl 0x08 hven)
-    (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNewNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 1 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 1 1 mallocStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNewNothrow_cc)
-    (v4Spec := cxxNewV4Spec heap block physAvail slotsAvail)
-    (by dsimp only [cxxNewNonOomSpec, operatorNewNothrow_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_nothrow onExit heap block physAvail slotsAvail)
+      (cxxNewNonOomSpec heap block physAvail slotsAvail mallocStack) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNewNothrow_ccTable) 1 0 1 1 operatorNewNothrow_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 1 1 (pl.symAddr "malloc")
+      (mallocPre heap physAvail slotsAvail) (mallocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc]
+    mallocStack
+    (cxxNewPre heap physAvail slotsAvail) (cxxNewPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNewNothrow_lowerSoundWith onExit pl ctx envCtx
+        mallocStack (fun d => Arm64ExtCallee.stackOf 1 mallocStack _ d.sym)
+        hcode (atomVeneersLoaded_of_single_none cxx_abi_operator_newAtom pl 0x08 hven)
+        (fun d hd => by
+          simp only [operatorNewNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNewNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNewNothrow_cc_eq, operatorNewNothrow_frame_eq] using hL)
+    (wp_operator_new_nothrow_v5 hmalloc (by decide))
 
 #derive_fn_specs sym "_ZnwmRKSt9nothrow_t" from operator_new_nothrow_atom_ok as operator_new_nothrow_sym_ok
 
@@ -567,31 +475,27 @@ theorem operator_new_array_nothrow_atom_ok {onExit : ProcessOutcome → Prop} {p
     (hmalloc : AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocNonOomSpec heap block physAvail slotsAvail mallocStack)) :
     AbiCallOk onExit (pl.atomAddr cxx_abi_operator_new_arrayAtom.id) ctx
-      (cxxNewNonOomSpec heap block physAvail slotsAvail mallocStack) := by
-  have hLower := (operatorNewArrayNothrow_lowerSoundWith onExit pl ctx
-    (singleCallEnvCtx (mallocV4Spec heap block physAvail slotsAvail))
-    mallocStack (fun _ => mallocStack) hcode
-    (atomVeneersLoaded_of_single_none cxx_abi_operator_new_arrayAtom pl 0x08 hven)
-    (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNewArrayNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 1 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 1 1 mallocStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 1 1 mallocStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNewArrayNothrow_cc)
-    (v4Spec := cxxNewV4Spec heap block physAvail slotsAvail)
-    (by dsimp only [cxxNewNonOomSpec, operatorNewArrayNothrow_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_nothrow onExit heap block physAvail slotsAvail)
+      (cxxNewNonOomSpec heap block physAvail slotsAvail mallocStack) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNewArrayNothrow_ccTable) 1 0 1 1 operatorNewArrayNothrow_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 1 1 (pl.symAddr "malloc")
+      (mallocPre heap physAvail slotsAvail) (mallocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hmalloc]
+    mallocStack
+    (cxxNewPre heap physAvail slotsAvail) (cxxNewPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNewArrayNothrow_lowerSoundWith onExit pl ctx envCtx
+        mallocStack (fun d => Arm64ExtCallee.stackOf 1 mallocStack _ d.sym)
+        hcode (atomVeneersLoaded_of_single_none cxx_abi_operator_new_arrayAtom pl 0x08 hven)
+        (fun d hd => by
+          simp only [operatorNewArrayNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNewArrayNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNewArrayNothrow_cc_eq, operatorNewArrayNothrow_frame_eq] using hL)
+    (wp_operator_new_nothrow_v5 hmalloc (by decide))
 
 #derive_fn_specs sym "_ZnamRKSt9nothrow_t" from operator_new_array_nothrow_atom_ok as operator_new_array_nothrow_sym_ok
 
@@ -609,36 +513,47 @@ theorem operator_new_aligned_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (haligned : AbiCallOk onExit (pl.symAddr "aligned_alloc") ctx
       (alignedAllocNonOomSpec heap block physAvail slotsAvail maxReq alignedStack)) :
     AbiCallOk onExit (pl.atomAddr cxx_abi_operator_new_s5Atom.id) ctx
-      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq (alignedStack + 16)) := by
-  let pl' := maskDeadSymVeneer pl cxx_abi_operator_new_s5Atom.id 0x28 "abort"
-  have hCode' : ctx ⊢ CodeAtomLoaded cxx_abi_operator_new_s5Atom pl' :=
-    codeAtomLoaded_maskDeadSymVeneer cxx_abi_operator_new_s5Atom pl 0x18 0x28 "aligned_alloc" "abort"
-      (by decide) (by decide) (by decide) hcode
-  have hVen' : ctx ⊢ AtomVeneersLoaded cxx_abi_operator_new_s5Atom pl' :=
-    atomVeneersLoaded_maskDeadSymVeneer cxx_abi_operator_new_s5Atom pl 0x18 0x28 "aligned_alloc" "abort"
-      hven (by decide)
-  have hLower := (operatorNewAligned_lowerSoundWith onExit pl' ctx
-    (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-    alignedStack (fun _ => alignedStack) hCode' hVen' (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNewAligned_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 2 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 2 1 alignedStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [pl', maskDeadSymVeneer, LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNewAligned_cc)
-    (v4Spec := cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq)
-    (by dsimp only [cxxNewAlignedNonOomSpec, operatorNewAligned_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_aligned_throwing onExit heap block physAvail slotsAvail maxReq)
+      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq (alignedStack + 16)) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNewAligned_ccTable) 1 0 2 1 operatorNewAligned_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 2 1 (pl.symAddr "aligned_alloc")
+      (alignedAllocPre heap physAvail slotsAvail maxReq)
+      (alignedAllocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned]
+    (alignedStack + 16)
+    (cxxNewAlignedPre heap physAvail slotsAvail maxReq)
+    (cxxNewAlignedPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNewAligned_lowerSoundWith_liveVeneers onExit pl ctx envCtx
+        alignedStack (fun d => Arm64ExtCallee.stackOf 1 (alignedStack + 16) _ d.sym)
+        hcode (atomLiveVeneersLoaded_of_single_none cxx_abi_operator_new_s5Atom operatorNewAligned_hints pl 0x18 hven)
+        (fun d hd => by
+          simp only [operatorNewAligned_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNewAligned_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNewAligned_cc_eq, operatorNewAligned_frame_eq, Nat.add_comm] using hL)
+    (fun xs hLen => by
+      rcases xs with _ | ⟨sz, _ | ⟨al, _ | _⟩⟩ <;> try simp at hLen
+      dsimp only [List.map, cxxNewAlignedPre]
+      refine Entails.trans (sepConj_elim_right ctx _) ?_
+      refine pure_sepConj_elim_left fun ⟨halign, hmax, hphys, hslots⟩ => ?_
+      prog_inline; intro ab _; prog_steps
+      prog_ext_call! => ptr
+      · have hreq := clamp_ult_toNat sz
+        have hreq1 : 1 ≤ (if (1#64 : BitVec 64).ult sz = true then sz else 1#64).toNat := by omega
+        exact ⟨halign, hreq1, by omega, by rwa [hreq], by rwa [hreq]⟩
+      · rw [sepConj_emp]
+        refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_al16, hptr_al, hptr_va, hptr_64⟩ => ?_
+        prog_steps
+        simp only [beq_false_of_ne hptr_nz, Bool.false_eq_true, ↓reduceIte]
+        prog_steps
+        dsimp only [matchGprList, cxxNewAlignedPost]
+        have hreq := clamp_ult_toNat sz
+        rw [hreq] at hptr_va hptr_64 ⊢
+        exact pure_sepConj_intro_left ⟨hptr_nz, hptr_al16, hptr_al, hptr_va, hptr_64⟩ (Entails.refl _))
 
 #derive_fn_specs sym "_ZnwmSt11align_val_t" from operator_new_aligned_atom_ok as operator_new_aligned_sym_ok
 
@@ -670,31 +585,29 @@ theorem operator_new_aligned_nothrow_atom_ok {onExit : ProcessOutcome → Prop} 
     (haligned : AbiCallOk onExit (pl.symAddr "aligned_alloc") ctx
       (alignedAllocNonOomSpec heap block physAvail slotsAvail maxReq alignedStack)) :
     AbiCallOk onExit (pl.atomAddr cxx_abi_operator_new_s7Atom.id) ctx
-      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq alignedStack) := by
-  have hLower := (operatorNewAlignedNothrow_lowerSoundWith onExit pl ctx
-    (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-    alignedStack (fun _ => alignedStack) hcode
-    (atomVeneersLoaded_of_single_none cxx_abi_operator_new_s7Atom pl 0x10 hven)
-    (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNewAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 2 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 2 1 alignedStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNewAlignedNothrow_cc)
-    (v4Spec := cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq)
-    (by dsimp only [cxxNewAlignedNonOomSpec, operatorNewAlignedNothrow_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_aligned_nothrow onExit heap block physAvail slotsAvail maxReq)
+      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq alignedStack) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNewAlignedNothrow_ccTable) 1 0 2 1 operatorNewAlignedNothrow_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 2 1 (pl.symAddr "aligned_alloc")
+      (alignedAllocPre heap physAvail slotsAvail maxReq)
+      (alignedAllocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned]
+    alignedStack
+    (cxxNewAlignedPre heap physAvail slotsAvail maxReq)
+    (cxxNewAlignedPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNewAlignedNothrow_lowerSoundWith onExit pl ctx envCtx
+        alignedStack (fun d => Arm64ExtCallee.stackOf 1 alignedStack _ d.sym)
+        hcode (atomVeneersLoaded_of_single_none cxx_abi_operator_new_s7Atom pl 0x10 hven)
+        (fun d hd => by
+          simp only [operatorNewAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNewAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNewAlignedNothrow_cc_eq, operatorNewAlignedNothrow_frame_eq] using hL)
+    (wp_operator_new_aligned_nothrow_v5 haligned (by decide))
 
 #derive_fn_specs sym "_ZnwmSt11align_val_tRKSt9nothrow_t" from operator_new_aligned_nothrow_atom_ok as operator_new_aligned_nothrow_sym_ok
 
@@ -710,31 +623,30 @@ theorem operator_new_array_aligned_nothrow_atom_ok {onExit : ProcessOutcome → 
     (haligned : AbiCallOk onExit (pl.symAddr "aligned_alloc") ctx
       (alignedAllocNonOomSpec heap block physAvail slotsAvail maxReq alignedStack)) :
     AbiCallOk onExit (pl.atomAddr cxx_abi_operator_new_array_s8Atom.id) ctx
-      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq alignedStack) := by
-  have hLower := (operatorNewArrayAlignedNothrow_lowerSoundWith onExit pl ctx
-    (singleCallEnvCtx (alignedAllocV4Spec heap block physAvail slotsAvail maxReq))
-    alignedStack (fun _ => alignedStack) hcode
-    (atomVeneersLoaded_of_single_none cxx_abi_operator_new_array_s8Atom pl 0x10 hven)
-    (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hCc hSig hEq => by
-      subst hEq
-      simp only [operatorNewArrayAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      subst hMem
-      have hCcEq : calleeCc = aapcs64CallConv 2 1 0 0 false := (Option.some.inj hCc).symm
-      subst hCcEq
-      rw [callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega)] at hSig
-      have hSigEq : sig = CallSig.c 2 1 alignedStack .sysv := (Option.some.inj hSig).symm
-      subst hSigEq
-      refine ⟨rfl, ?_⟩
-      simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using
-        fnSpecAt_of_abiCallOk_v4_sysv
-          (callConvToCallSig?_aapcs64_c 2 1 alignedStack (by omega) (by omega))
-          (Nat.le_refl _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned)).forget
-  exact abiCallOk_of_v4_noTpidr (cc := operatorNewArrayAlignedNothrow_cc)
-    (v4Spec := cxxNewAlignedV4Spec heap block physAvail slotsAvail maxReq)
-    (by dsimp only [cxxNewAlignedNonOomSpec, operatorNewArrayAlignedNothrow_hints]; omega)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower
-    (wp_operator_new_aligned_nothrow onExit heap block physAvail slotsAvail maxReq)
+      (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq alignedStack) :=
+  abiCallOk_of_midFn_ext (ccTable := operatorNewArrayAlignedNothrow_ccTable) 1 0 2 1
+    operatorNewArrayAlignedNothrow_l2
+    [Arm64ExtCallee.ofAbiCallOk 0 1 2 1 (pl.symAddr "aligned_alloc")
+      (alignedAllocPre heap physAvail slotsAvail maxReq)
+      (alignedAllocPost heap block physAvail slotsAvail)
+      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) haligned]
+    alignedStack
+    (cxxNewAlignedPre heap physAvail slotsAvail maxReq)
+    (cxxNewAlignedPost heap block physAvail slotsAvail)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hL := operatorNewArrayAlignedNothrow_lowerSoundWith onExit pl ctx envCtx
+        alignedStack (fun d => Arm64ExtCallee.stackOf 1 alignedStack _ d.sym)
+        hcode (atomVeneersLoaded_of_single_none cxx_abi_operator_new_array_s8Atom pl 0x10 hven)
+        (fun d hd => by
+          simp only [operatorNewArrayAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd; exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls fun d hd => by
+          simp only [operatorNewArrayAlignedNothrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          subst hd
+          exact ⟨rfl, rfl, by simp [Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩)
+      simpa [operatorNewArrayAlignedNothrow_cc_eq, operatorNewArrayAlignedNothrow_frame_eq] using hL)
+    (wp_operator_new_aligned_nothrow_v5 haligned (by decide))
 
 #derive_fn_specs sym "_ZnamSt11align_val_tRKSt9nothrow_t" from operator_new_array_aligned_nothrow_atom_ok as operator_new_array_aligned_nothrow_sym_ok
 

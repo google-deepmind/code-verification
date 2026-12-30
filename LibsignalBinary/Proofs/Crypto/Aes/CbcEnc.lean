@@ -519,6 +519,7 @@ section Linking
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
 
 private theorem encBaseExt_sound (hc : ctx ⊢ AesCbcHwCtx pl)
+    (hcpu : ctx ⊢ AtomSep.cpuAes)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (keyPtr : BitVec 64) (dqSt dqKey : Dfrac) (keyBytes : List (BitVec 8))
     (maxReq physAvail slotsAvail allocStack initStack mcs : Nat)
@@ -541,7 +542,9 @@ private theorem encBaseExt_sound (hc : ctx ⊢ AesCbcHwCtx pl)
     (fun _ => Nat.le_refl 0)
     (fun p rb => by simp only [aapcs64GprVals]; sep_perm)
     (fun _ _ _ => Entails.rfl)
-    (fun p => AbiCallOk.mono_ctx (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel))
+    (fun p => AbiCallOk.mono_ctx
+      (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (sepConj_mono (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_encrypt15_aes256Enc_inplace_ok onExit pl p.2.1 p.2.2.1 .full keyBytes p.1 p.2.2.2))
   refine arm64ExtSound_withCall_abiCallOk_gpr (nArgs := 2) (nRets := 1) ?_ rfl (Nat.le_refl allocStack)
     (fun rb => by simp only [aapcs64GprVals, rdlAllocSpec]; sep_perm)
@@ -567,17 +570,22 @@ private theorem encBaseExt_sound (hc : ctx ⊢ AesCbcHwCtx pl)
     (fun _ => Nat.le_refl 0)
     (fun p rb => by simp only [aapcs64GprVals, armv8InvExpandedKeys15UninitSpec]; sep_perm)
     (fun p _ _ => by simp only [armv8InvExpandedKeys15UninitSpec]; sep_perm)
-    (fun p => AbiCallOk.mono_ctx (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel))
+    (fun p => AbiCallOk.mono_ctx
+      (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (sepConj_mono (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_inv_expanded_keys15_uninit_atom_ok onExit pl p.1 p.2 .full (armv8ExpandKey keyBytes)))
   exact arm64ExtSound_withCallFam_abiCallOk_gpr (nArgs := 2) (nRets := 0)
     (arm64ExtSound_empty _ _ _) rfl
     (fun _ => Nat.le_refl 256)
     (fun outPtr rb => by simp only [aapcs64GprVals, armv8ExpandKey15UninitSpec]; sep_perm)
     (fun outPtr _ _ => by simp only [armv8ExpandKey15UninitSpec]; sep_perm)
-    (fun outPtr => AbiCallOk.mono_ctx (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel))
+    (fun outPtr => AbiCallOk.mono_ctx
+      (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (sepConj_mono (Entails.trans hc (by unfold AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_expand_key15_uninit_atom_ok onExit pl outPtr keyPtr dqKey keyBytes))
 
 private theorem encInitExt_sound (hc : ctx ⊢ AesCbcHwCtx pl)
+    (hcpu : ctx ⊢ AtomSep.cpuAes)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (keyPtr : BitVec 64) (dqKey : Dfrac) (keyBytes : List (BitVec 8))
     (maxReq physAvail slotsAvail allocStack mcs : Nat)
@@ -592,7 +600,7 @@ private theorem encInitExt_sound (hc : ctx ⊢ AesCbcHwCtx pl)
       (encInitExt pl heap block keyPtr dqKey keyBytes maxReq physAvail slotsAvail)
       (encStackOf allocStack 48 mcs) .sysv :=
   arm64ExtSound_withCall_abiCallOk_gpr (nArgs := 0) (nRets := 1)
-    (encBaseExt_sound hc heap block keyPtr .full dqKey keyBytes maxReq physAvail slotsAvail
+    (encBaseExt_sound hc hcpu heap block keyPtr .full dqKey keyBytes maxReq physAvail slotsAvail
       allocStack 48 mcs hmemcpy hmemset hshim halloc)
     rfl (Nat.le_refl 48)
     (fun _ => by simp only [featuresAesInitInnerHwSpec]; sep_perm)
@@ -1514,6 +1522,25 @@ private theorem enc_entry_core_ok {ext : Arm64EnvCtx} {allocStack initStack mcs 
       refine Entails.trans ?_ (hblk1 ab hab_mod16 hab_bnd hkey hiv hlt_out hmax hpt_bnd hslots hphys)
       sep_perm)
 
+private theorem aesHwStorageInv_dup_cpu (pl : LinkPlacement) :
+    AesHwStorageInv pl ⊢ AtomSep.cpuAes ∗ AesHwStorageInv pl := by
+  conv => lhs; unfold AesHwStorageInv; rw [AtomSep.pers_dup AtomSep.cpuAes]
+  unfold AesHwStorageInv
+  sep_perm
+
+private theorem abiCallOk_extract_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx C : SepProp} {spec : AbiSpec} {flavor : AtomSep.AbiFlavor}
+    (hC : ∀ rb, spec.pre rb ⊢ C ∗ spec.pre rb)
+    (hok : AbiCallOk onExit entry (ctx ∗ C) spec flavor) :
+    AbiCallOk onExit entry ctx spec flavor := by
+  rw [AbiCallOk.def_iff] at hok ⊢
+  intro rb cap hsp hcap
+  exact AtomSep.Reaches.mono_pre
+    (Entails.trans
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hC rb))))
+      (by sep_perm))
+    (hok rb cap hsp hcap)
+
 private theorem aes_256_cbc_encrypt_core_ok (hpl : AesCbcPlacement pl) (hc : ctx ⊢ AesCbcHwCtx pl)
     (heap heapCore : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (hheap_errno : ∀ p s, heap p s = (ErrnoOwn ∗ heapCore p s))
@@ -1529,18 +1556,43 @@ private theorem aes_256_cbc_encrypt_core_ok (hpl : AesCbcPlacement pl) (hc : ctx
     AbiCallOk onExit (pl.atomAddr aes256CbcEncryptAtom.id) ctx
       (aes256CbcEncryptSpec pl heap block sretPtr ptPtr keyPtr ivPtr dqPt dqKey dqIv
         pt keyBytes ivBytes maxReq physAvail slotsAvail allocStack 48) := by
+  refine abiCallOk_extract_ctx (C := AtomSep.cpuAes)
+    (spec := aes256CbcEncryptSpec pl heap block sretPtr ptPtr keyPtr ivPtr dqPt dqKey dqIv
+      pt keyBytes ivBytes maxReq physAvail slotsAvail allocStack 48)
+    (fun rb => by
+      dsimp only [aes256CbcEncryptSpec]
+      exact Entails.trans
+        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+          (sepConj_mono_right _ (sepConj_mono_right _
+            (sepConj_mono_left _ (aesHwStorageInv_dup_cpu pl)))))))
+        (by sep_perm)) ?_
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuAes
+  have hc' : ctx' ⊢ AesCbcHwCtx pl := Entails.trans (AtomSep.sepConj_elim_left _ _) hc
+  have hcpu' : ctx' ⊢ AtomSep.cpuAes := AtomSep.sepConj_elim_right _ _
+  have hmemcpy' : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx' (memcpyUninitSpec dq srcBs) :=
+    fun dq srcBs => AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left _ _) (hmemcpy dq srcBs)
+  have hmemset' : AbiCallOk onExit (pl.symAddr "memset") ctx' memsetUninitSpec :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left _ _) hmemset
+  have hshim' : AbiCallOk onExit (pl.symAddr rustNoAllocShimSym) ctx' rustNoAllocShimSpec :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left _ _) hshim
+  have halloc' : AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx'
+      (rdlAllocSpec heap block physAvail slotsAvail allocStack maxReq) :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left _ _) halloc
+  have hinit' : AbiCallOk onExit (pl.symAddr featuresAesInitInnerSym) ctx'
+      (featuresAesInitInnerHwSpec pl 0xff#8) :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left _ _) hinit
   let mcs := Nat.max 256 (Nat.max allocStack 48)
   let ext := encInitExt pl heap block keyPtr dqKey keyBytes maxReq physAvail slotsAvail
-  have hExtSound := encInitExt_sound hc heap block keyPtr dqKey keyBytes maxReq physAvail slotsAvail
-    allocStack mcs hmemcpy hmemset hshim halloc hinit
-  refine enc_entry_core_ok (ext := ext) (allocStack := allocStack) (initStack := 48) (mcs := mcs)
-    hpl hc rfl rfl hExtSound (Nat.le_max_left _ _)
+  have hExtSound := encInitExt_sound hc' hcpu' heap block keyPtr dqKey keyBytes maxReq physAvail slotsAvail
+    allocStack mcs hmemcpy' hmemset' hshim' halloc' hinit'
+  refine enc_entry_core_ok (ctx := ctx') (ext := ext) (allocStack := allocStack) (initStack := 48) (mcs := mcs)
+    hpl hc' rfl rfl hExtSound (Nat.le_max_left _ _)
     (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))
     (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))
     heap block (AesHwStorageInv pl) (ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8)
     sretPtr ptPtr keyPtr ivPtr dqPt dqKey dqIv pt keyBytes ivBytes maxReq physAvail slotsAvail
     fun ab hab_mod16 hab_bnd hkey hiv hlt_out hmax hpt_bnd hslots hphys => ?_
-  let E : EncCtx onExit pl ctx :=
+  let E : EncCtx onExit pl ctx' :=
     { ext, heap, block, sretPtr, ptPtr, keyPtr, ivPtr, dqSt := .full, dqPt, dqKey, dqIv,
       pt, keyBytes, ivBytes, maxReq, physAvail, slotsAvail, hSym := rfl,
       hExtExpand := fun outPtr => by
@@ -1570,7 +1622,7 @@ private theorem aes_256_cbc_encrypt_core_ok (hpl : AesCbcPlacement pl) (hc : ctx
       hkey, hiv, hlt_out, hmax, hpt_bnd, hslots, hphys }
   have hExtInit : ext.calls 9 8 (initInnerV4Spec pl) := .inl ⟨rfl, rfl, rfl⟩
   unfold AesHwStorageInv
-  refine Entails.trans (by sep_perm : _ ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
     ((∃ₛ b : BitVec 8, ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗
       ptsToUninit sretPtr 24 ∗ ptsTo ptPtr dqPt pt ∗ ptsTo keyPtr dqKey keyBytes ∗
       ptsTo ivPtr dqIv ivBytes ∗ heap physAvail slotsAvail ∗
@@ -1603,6 +1655,7 @@ private theorem aes_256_cbc_encrypt_core_ok (hpl : AesCbcPlacement pl) (hc : ctx
     dsimp only [E]; sep_perm
 
 theorem aes_256_cbc_encrypt_hw1_atom_ok (hpl : AesCbcPlacement pl) (hc : ctx ⊢ AesCbcHwCtx pl)
+    (hcpu : ctx ⊢ AtomSep.cpuAes)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (sretPtr ptPtr keyPtr ivPtr : BitVec 64) (dqSt dqPt dqKey dqIv : Dfrac)
     (pt keyBytes ivBytes : List (BitVec 8)) (maxReq physAvail slotsAvail allocStack : Nat)
@@ -1618,7 +1671,7 @@ theorem aes_256_cbc_encrypt_hw1_atom_ok (hpl : AesCbcPlacement pl) (hc : ctx ⊢
         maxReq physAvail slotsAvail allocStack) := by
   let mcs := Nat.max 256 allocStack
   let ext := encBaseExt pl heap block keyPtr dqSt dqKey keyBytes maxReq physAvail slotsAvail
-  have hExtSound := encBaseExt_sound hc heap block keyPtr dqSt dqKey keyBytes maxReq physAvail
+  have hExtSound := encBaseExt_sound hc hcpu heap block keyPtr dqSt dqKey keyBytes maxReq physAvail
     slotsAvail allocStack 0 mcs hmemcpy hmemset hshim (abiCallOk_rdlAlloc_of_zeroed halloc)
   refine enc_entry_core_ok (ext := ext) (allocStack := allocStack) (initStack := 0) (mcs := mcs)
     hpl hc rfl rfl hExtSound (Nat.le_max_left _ _) (Nat.le_max_right _ _) (Nat.zero_le _)

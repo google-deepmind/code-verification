@@ -14,10 +14,10 @@ public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShims
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrowV4
 
 /-!
@@ -33,7 +33,7 @@ Verifies `_RNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growC
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -41,7 +41,7 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Contract for `__rust_no_alloc_shim_is_unstable_v2()` (`ret`). -/
-def rustNoAllocShimSpec : AbiSpec where
+@[expose] def rustNoAllocShimSpec : AbiSpec where
   stackNeed := 0
   pre := fun _ => emp
   post := fun _ _ => emp
@@ -50,7 +50,7 @@ def rustNoAllocShimSpec : AbiSpec where
 
 /-- Non-OOM fresh-allocation contract for `RawVecInner::finish_grow` when `old_cap = 0`
     (`rb.x0 = outPtr`, `rb.x1 = 0#64`, `rb.x3 = new_cap`, `rb.x4 = align`, `rb.x5 = elem_size`). -/
-def finishGrowFreshSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def finishGrowFreshSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (outPtr : BitVec 64) (physAvail slotsAvail allocStackNeed : Nat) : AbiSpec where
   stackNeed := 48 + allocStackNeed
   pre := fun rb =>
@@ -86,7 +86,7 @@ def finishGrowFreshSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → 
 
 /-- Non-OOM growth contract for `RawVecInner::finish_grow` when `old_cap > 0` (`rb.x1 ≠ 0#64`,
     `rb.x0 = outPtr`, `rb.x2 = oldPtr`, `rb.x3 = new_cap`, `rb.x4 = align`, `rb.x5 = elem_size`). -/
-def finishGrowReallocSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def finishGrowReallocSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
     (physAvail slotsAvail reallocStackNeed : Nat) : AbiSpec where
   stackNeed := 48 + reallocStackNeed

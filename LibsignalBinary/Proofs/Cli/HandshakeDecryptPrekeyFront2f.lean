@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
 import ProofLib.Core.V5
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage A Part 2f (`Cli.HandshakeDecryptPrekeyFront2f`)
@@ -49,6 +50,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2f
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (
   FsTree leBytes32 leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )

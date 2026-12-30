@@ -16,6 +16,7 @@ public import ProofLib.Arm64.Logic.Hoare
 public import ProofLib.Arm64.Logic.Syscalls
 public import ProofLib.Arm64.Logic.SyscallsFs
 public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Logic.Unified
 public import ProofLib.Arm64.Logic.Generic
 
 /-!

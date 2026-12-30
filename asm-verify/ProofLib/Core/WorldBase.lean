@@ -564,11 +564,14 @@ abbrev GhostUR : Type := (s : GhostSchemaRaw) → Iris.GenMap (GhostSlotCMRA s)
 /-- Exclusive non-readable byte classification in `DataCellUR`:
     - `.uninit`: uninitialized writable byte (`Perm.rw`, `!isLazyFree`, arbitrary contents),
     - `.protNone`: mapped `PROT_NONE` guard/reservation byte (`Perm.protNone`, `!isLazyFree`),
+    - `.protNoneZero`: mapped zero-filled `PROT_NONE` reservation byte (`Perm.protNone`,
+      `read8 = 0#8`, `!isLazyFree`),
     - `.lazyFree`: writable `MADV_FREE` byte (`Perm.rw`, `isLazyFree` unconstrained; reading fails
       closed until overwritten by a store, `MADV_DONTNEED`, or `MAP_FIXED` `mmap`). -/
 inductive DataExclTag where
   | uninit
   | protNone
+  | protNoneZero
   | lazyFree
   deriving DecidableEq, Repr, Inhabited
 
@@ -577,6 +580,8 @@ inductive DataExclTag where
       `!s.mem.isLazyFree a`, arbitrary byte),
     - `.inl (.excl ⟨.protNone⟩)`: mapped `PROT_NONE` guard byte (`s.mem.perm a = some .protNone`,
       `!s.mem.isLazyFree a`),
+    - `.inl (.excl ⟨.protNoneZero⟩)`: mapped zero-filled `PROT_NONE` reservation byte
+      (`s.mem.perm a = some .protNone`, `s.mem.read8 a = 0#8`, `!s.mem.isLazyFree a`),
     - `.inl (.excl ⟨.lazyFree⟩)`: writable `MADV_FREE` byte (`s.mem.perm a = some .rw`,
       `s.mem.isLazyFree a` unconstrained),
     - `.inr (dq, toAgree ⟨b⟩)`: initialized byte `b` with `!s.mem.isLazyFree a`, writable `.rw`
@@ -613,6 +618,8 @@ abbrev RxStageUR : Type :=
     m.perm a = some Perm.rw ∧ m.isLazyFree a = false
   | .inl (.excl ⟨.protNone⟩) =>
     m.perm a = some Perm.protNone ∧ m.isLazyFree a = false
+  | .inl (.excl ⟨.protNoneZero⟩) =>
+    m.perm a = some Perm.protNone ∧ m.read8 a = 0#8 ∧ m.isLazyFree a = false
   | .inl (.excl ⟨.lazyFree⟩) =>
     m.perm a = some Perm.rw
   | .inl .invalid =>
@@ -629,6 +636,11 @@ abbrev RxStageUR : Type :=
       | .discard => (m.perm a).r = true
       | .own _ | .ownDiscard _ => m.perm a = some Perm.rw
 
+theorem dataCellRel_protNone_of_protNoneZero {m : Memory} {a : BitVec 64}
+    (h : DataCellRel m a (.inl (.excl ⟨.protNoneZero⟩))) :
+    DataCellRel m a (.inl (.excl ⟨.protNone⟩)) :=
+  ⟨h.1, h.2.2⟩
+
 theorem dataCellRel_valid {m : Memory} {a : BitVec 64} {c : DataCellUR}
     (h : DataCellRel m a c) : ✓ c := by
   rcases c with (_ | _) | ⟨dq, ag⟩ | _
@@ -640,8 +652,8 @@ theorem dataCellRel_valid {m : Memory} {a : BitVec 64} {c : DataCellUR}
 
 theorem dataCellRel_mono_left {m : Memory} {a : BitVec 64} {c1 c2 : DataCellUR}
     (h : DataCellRel m a (c1 • c2)) : DataCellRel m a c1 := by
-  rcases c1 with (⟨⟨_ | _ | _⟩⟩ | _) | ⟨dq1, ag1⟩ | _ <;>
-    rcases c2 with (⟨⟨_ | _ | _⟩⟩ | _) | ⟨dq2, ag2⟩ | _
+  rcases c1 with (⟨⟨_ | _ | _ | _⟩⟩ | _) | ⟨dq1, ag1⟩ | _ <;>
+    rcases c2 with (⟨⟨_ | _ | _ | _⟩⟩ | _) | ⟨dq2, ag2⟩ | _
   all_goals try exact False.elim h
   obtain ⟨hdq, b, hag, hnlf, hr8, hperm⟩ := h
   have hdq1 : ✓ dq1 := Iris.ORA.valid_op_left hdq

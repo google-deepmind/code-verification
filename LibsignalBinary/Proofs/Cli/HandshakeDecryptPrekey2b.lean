@@ -17,6 +17,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `HandshakeDecryptPrekey2b`: Stage B Error Forwarder (`b247`), Frame Setup (`b243`), & `receiver_chains` Loop (`b269`)
@@ -33,6 +34,7 @@ set_option maxRecDepth 200000
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit ptsTo_append emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right

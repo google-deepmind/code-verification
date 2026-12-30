@@ -165,99 +165,246 @@ private theorem ptsTo_block64_eq_cells32 (a : BitVec 64) (dq : Dfrac) (b : List 
   rw [show b.drop 64 = [] by rw [List.drop_eq_nil_iff]; omega,
       AtomSep.ptsTo_nil, AtomSep.sepConj_emp, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
 
-private theorem v5_wpOps_load32_u32
-    {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
-    {aIdx : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {P F : SepProp} {a : BitVec 64} {dq : Dfrac} {v : BitVec 32}
-    (hPull : P = ptsToU32 a dq v ∗ F)
-    (hAddr : (envGet env aIdx).as64 = a)
-    (hCont : P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit rest (.int .w32 v :: env) k) :
-    P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit (.load .w32 aIdx :: rest) env k :=
-  ProofLib.Core.V5.wpOps_load_ptsTo_pulled_erased
-    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit) (w := .w32)
-    (a := a) (dq := dq) (bs := leBytes32 v) hPull hAddr rfl
-    (by rw [ProofLib.V4.Tactics.val_decodeLE_w32]; exact hCont)
+section V5MemSteps
+variable {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
+  {ab : AllocaId → BitVec 64}
+  {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
 
-private theorem v5_wpOps_load64_u64
-    {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
-    {aIdx : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {P F : SepProp} {a : BitVec 64} {dq : Dfrac} {v : BitVec 64}
-    (hPull : P = ptsToU64 a dq v ∗ F)
-    (hAddr : (envGet env aIdx).as64 = a)
-    (hCont : P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit rest (.int .w64 v :: env) k) :
-    P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit (.load .w64 aIdx :: rest) env k :=
-  ProofLib.Core.V5.wpOps_load_ptsTo_pulled_erased
-    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit) (w := .w64)
-    (a := a) (dq := dq) (bs := leBytes64 v) hPull hAddr rfl
-    (by rw [ProofLib.V4.Tactics.val_decodeLE_w64]; exact hCont)
+private abbrev haclArch (prog : ProofLib.Core.V5.MidProg) (ext : Arm64EnvCtx)
+    (cfg : arm64V4Arch.CallCfg)
+    (onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop) :=
+  ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit
 
-private theorem v5_wpOps_store32_u32
-    {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
-    {aIdx vIdx : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {P F : SepProp} {a : BitVec 64} {oldV newV : BitVec 32}
-    (hPull : P = ptsToU32 a .full oldV ∗ F)
-    (hAddr : (envGet env aIdx).as64 = a)
-    (hVal : envGet env vIdx = .int .w32 newV)
-    (hCont : (ptsToU32 a .full newV ∗ F) ⊢
-      wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-        .erased ext cfg ab onExit rest env k) :
-    P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit (.store .w32 aIdx vIdx :: rest) env k :=
-  ProofLib.Core.V5.wpOps_store_full_pulled_erased
-    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit) (w := .w32)
+private abbrev haclWp (prog : ProofLib.Core.V5.MidProg) (ext : Arm64EnvCtx) (cfg : arm64V4Arch.CallCfg)
+    (ab : AllocaId → BitVec 64) (onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop)
+    (k : List Val → SepProp) (ops : List Op) (env : List Val) : SepProp :=
+  wpOps (haclArch prog ext cfg onExit) .erased ext cfg ab onExit ops env k
+
+private theorem v5_wpOps_load32_u32 {aIdx : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {a : BitVec 64} {dq : Dfrac} {v : BitVec 32}
+    (hPull : P = ptsToU32 a dq v ∗ F) (hAddr : (envGet env aIdx).as64 = a)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 v :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.load .w32 aIdx :: rest) env :=
+  ProofLib.Core.V5.wpOps_load_ptsTo_pulled_erased (A := haclArch prog ext cfg onExit) (w := .w32)
+    (a := a) (dq := dq) (bs := leBytes32 v) hPull hAddr rfl (by rw [ProofLib.V4.Tactics.val_decodeLE_w32]; exact hCont)
+
+private theorem v5_wpOps_load64_u64 {aIdx : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {a : BitVec 64} {dq : Dfrac} {v : BitVec 64}
+    (hPull : P = ptsToU64 a dq v ∗ F) (hAddr : (envGet env aIdx).as64 = a)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 v :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.load .w64 aIdx :: rest) env :=
+  ProofLib.Core.V5.wpOps_load_ptsTo_pulled_erased (A := haclArch prog ext cfg onExit) (w := .w64)
+    (a := a) (dq := dq) (bs := leBytes64 v) hPull hAddr rfl (by rw [ProofLib.V4.Tactics.val_decodeLE_w64]; exact hCont)
+
+private theorem v5_wpOps_store32_u32 {aIdx vIdx : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {a : BitVec 64} {oldV newV : BitVec 32}
+    (hPull : P = ptsToU32 a .full oldV ∗ F) (hAddr : (envGet env aIdx).as64 = a) (hVal : envGet env vIdx = .int .w32 newV)
+    (hCont : (ptsToU32 a .full newV ∗ F) ⊢ haclWp prog ext cfg ab onExit k rest env) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.store .w32 aIdx vIdx :: rest) env :=
+  ProofLib.Core.V5.wpOps_store_full_pulled_erased (A := haclArch prog ext cfg onExit) (w := .w32)
     (a := a) (oldBs := leBytes32 oldV) (v := .int .w32 newV) hPull hAddr hVal rfl
     (by rw [ProofLib.V4.Tactics.val_encodeLE_w32]; exact hCont)
 
-private theorem v5_wpOps_store32_uninit
-    {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
-    {aIdx vIdx : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {P F : SepProp} {a : BitVec 64} {newV : BitVec 32}
-    (hPull : P = ptsToUninit a 4 ∗ F)
-    (hAddr : (envGet env aIdx).as64 = a)
-    (hVal : envGet env vIdx = .int .w32 newV)
-    (hCont : (ptsToU32 a .full newV ∗ F) ⊢
-      wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-        .erased ext cfg ab onExit rest env k) :
-    P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit (.store .w32 aIdx vIdx :: rest) env k :=
-  ProofLib.Core.V5.wpOps_store_uninit_exact_pulled_erased
-    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit) (w := .w32)
-    (a := a) (v := .int .w32 newV) hPull hAddr hVal
-    (by rw [ProofLib.V4.Tactics.val_encodeLE_w32]; exact hCont)
+private theorem v5_wpOps_store32_uninit {aIdx vIdx : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {a : BitVec 64} {newV : BitVec 32}
+    (hPull : P = ptsToUninit a 4 ∗ F) (hAddr : (envGet env aIdx).as64 = a) (hVal : envGet env vIdx = .int .w32 newV)
+    (hCont : (ptsToU32 a .full newV ∗ F) ⊢ haclWp prog ext cfg ab onExit k rest env) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.store .w32 aIdx vIdx :: rest) env :=
+  ProofLib.Core.V5.wpOps_store_uninit_exact_pulled_erased (A := haclArch prog ext cfg onExit) (w := .w32)
+    (a := a) (v := .int .w32 newV) hPull hAddr hVal (by rw [ProofLib.V4.Tactics.val_encodeLE_w32]; exact hCont)
 
-private theorem v5_wpOps_store64_uninit
-    {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
-    {aIdx vIdx : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {P F : SepProp} {a : BitVec 64} {newV : BitVec 64}
-    (hPull : P = ptsToUninit a 8 ∗ F)
-    (hAddr : (envGet env aIdx).as64 = a)
-    (hVal : envGet env vIdx = .int .w64 newV)
-    (hCont : (ptsToU64 a .full newV ∗ F) ⊢
-      wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-        .erased ext cfg ab onExit rest env k) :
-    P ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit)
-      .erased ext cfg ab onExit (.store .w64 aIdx vIdx :: rest) env k :=
-  ProofLib.Core.V5.wpOps_store_uninit_exact_pulled_erased
-    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased prog ext cfg onExit) (w := .w64)
-    (a := a) (v := .int .w64 newV) hPull hAddr hVal
-    (by rw [ProofLib.V4.Tactics.val_encodeLE_w64]; exact hCont)
+private theorem v5_wpOps_store64_uninit {aIdx vIdx : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {P F : SepProp} {a : BitVec 64} {newV : BitVec 64}
+    (hPull : P = ptsToUninit a 8 ∗ F) (hAddr : (envGet env aIdx).as64 = a) (hVal : envGet env vIdx = .int .w64 newV)
+    (hCont : (ptsToU64 a .full newV ∗ F) ⊢ haclWp prog ext cfg ab onExit k rest env) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.store .w64 aIdx vIdx :: rest) env :=
+  ProofLib.Core.V5.wpOps_store_uninit_exact_pulled_erased (A := haclArch prog ext cfg onExit) (w := .w64)
+    (a := a) (v := .int .w64 newV) hPull hAddr hVal (by rw [ProofLib.V4.Tactics.val_encodeLE_w64]; exact hCont)
 
-private theorem envGet_succ8 (v0 v1 v2 v3 v4 v5 v6 v7 : Val) (env : List Val) (n : Nat) :
-    envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: env) (n + 8) = envGet env n := rfl
+end V5MemSteps
+
+private theorem nat_rfl (n : Nat) : n = n := rfl
+private theorem envGet_as64 {env : List Val} {aIdx : VarId} {target : BitVec 64}
+    (h : envGet env aIdx = .int .w64 target) : (envGet env aIdx).as64 = target := by rw [h]
+private theorem envGet_at0 (v0 : Val) (env : List Val) : envGet (v0 :: env) 0 = v0 := rfl
+private theorem envGet_at1 (v0 v1 : Val) (env : List Val) : envGet (v0 :: v1 :: env) 1 = v1 := rfl
+private theorem envGet_skip1 (v0 : Val) (env : List Val) {n : Nat} {res : Val}
+    (h : envGet env n = res) : envGet (v0 :: env) (n + 1) = res := h
+private theorem envGet_skip2 (v0 v1 : Val) (env : List Val) {n : Nat} {res : Val}
+    (h : envGet env n = res) : envGet (v0 :: v1 :: env) (n + 2) = res := h
+private theorem envGet_skip4 (v0 v1 v2 v3 : Val) (env : List Val) {n : Nat} {res : Val}
+    (h : envGet env n = res) : envGet (v0 :: v1 :: v2 :: v3 :: env) (n + 4) = res := h
+private theorem envGet_skip8 (v0 v1 v2 v3 v4 v5 v6 v7 : Val) (env : List Val) {n : Nat} {res : Val}
+    (h : envGet env n = res) : envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: env) (n + 8) = res := h
+private theorem envGet_skip16 (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 : Val) (env : List Val) {n : Nat} {res : Val} (h : envGet env n = res) :
+    envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: v14 :: v15 :: env) (n + 16) = res := h
+private theorem envGet_skip32 (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23 v24 v25 v26 v27 v28 v29 v30 v31 : Val) (env : List Val) {n : Nat} {res : Val} (h : envGet env n = res) :
+    envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: v14 :: v15 :: v16 :: v17 :: v18 :: v19 :: v20 :: v21 :: v22 :: v23 :: v24 :: v25 :: v26 :: v27 :: v28 :: v29 :: v30 :: v31 :: env) (n + 32) = res := h
+private theorem envGet_skip64 (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23 v24 v25 v26 v27 v28 v29 v30 v31 v32 v33 v34 v35 v36 v37 v38 v39 v40 v41 v42 v43 v44 v45 v46 v47 v48 v49 v50 v51 v52 v53 v54 v55 v56 v57 v58 v59 v60 v61 v62 v63 : Val) (env : List Val) {n : Nat} {res : Val} (h : envGet env n = res) :
+    envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: v14 :: v15 :: v16 :: v17 :: v18 :: v19 :: v20 :: v21 :: v22 :: v23 :: v24 :: v25 :: v26 :: v27 :: v28 :: v29 :: v30 :: v31 :: v32 :: v33 :: v34 :: v35 :: v36 :: v37 :: v38 :: v39 :: v40 :: v41 :: v42 :: v43 :: v44 :: v45 :: v46 :: v47 :: v48 :: v49 :: v50 :: v51 :: v52 :: v53 :: v54 :: v55 :: v56 :: v57 :: v58 :: v59 :: v60 :: v61 :: v62 :: v63 :: env) (n + 64) = res := h
+
+section V5PureSteps
+variable {prog : ProofLib.Core.V5.MidProg} {ext : Arm64EnvCtx} {cfg : arm64V4Arch.CallCfg}
+  {ab : AllocaId → BitVec 64}
+  {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
+  {k : List Val → SepProp}
+
+private theorem v5_wpOps_const32 {c : BitVec 32} {rest : List Op} {env : List Val} {P : SepProp}
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 c :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.const .w32 c) [] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (ProofLib.Core.V5.evalCorePureOp_const _ ab _ .w32 c) hCont
+
+private theorem v5_wpOps_trunc32_zext64 {i0 : VarId} {rest : List Op} {env : List Val} {y : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w64 (BitVec.zeroExtend 64 y))
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 y :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.trunc .w64 .w32) [i0] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, ProofLib.Core.V5.evalCorePureOp_trunc, trunc32_zext64]) hCont
+
+private theorem v5_wpOps_trunc2_zext64 {i0 i1 : VarId} {rest : List Op} {env : List Val} {y0 y1 : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w64 (BitVec.zeroExtend 64 y0))
+    (h1 : envGet env i1 = .int .w64 (BitVec.zeroExtend 64 y1))
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 y1 :: .int .w32 y0 :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.trunc .w64 .w32) [i0] :: .pure (.trunc .w64 .w32) [i1 + 1] :: rest) env :=
+  v5_wpOps_trunc32_zext64 h0 (v5_wpOps_trunc32_zext64 h1 hCont)
+
+private theorem v5_wpOps_zext32_64 {i0 : VarId} {rest : List Op} {env : List Val} {x : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 x)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 x) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.zext .w32 .w64) [i0] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, ProofLib.Core.V5.evalCorePureOp_zext]) hCont
+
+private theorem v5_wpOps_add32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (a + b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .add .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_add]) hCont
+
+private theorem v5_wpOps_add32_fold {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b r : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b) (hEq : a + b = r)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 r :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .add .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_add, hEq]) hCont
+
+private theorem v5_wpOps_xor32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (a ^^^ b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .xor .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_xor]) hCont
+
+private theorem v5_wpOps_and32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (a &&& b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .and .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_and]) hCont
+
+private theorem v5_wpOps_or32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (a ||| b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .or .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_or]) hCont
+
+private theorem v5_wpOps_ror32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {s : Nat} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b) (hs : b.toNat % 32 = s)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (BitVec.rotateRight a s) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .ror .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_ror, ProofLib.V4.W.bits, hs]) hCont
+
+private theorem v5_wpOps_lshr32 {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {s : Nat} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b) (hs : b.toNat % 32 = s)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (a >>> s) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .lshr .w32) [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1, ProofLib.Core.V5.evalCorePureOp_bin_lshr, ProofLib.V4.W.bits, hs]) hCont
+
+private theorem v5_wpOps_not32 {i0 : VarId} {rest : List Op} {env : List Val} {a : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 (~~~a) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.un .not .w32) [i0] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, ProofLib.Core.V5.evalCorePureOp_un_not]) hCont
+
+private theorem v5_wpOps_pure0_eq {pop : ProofLib.V4.CorePureOp} {rest : List Op} {env : List Val} {val : Val} {P : SepProp}
+    (hEval : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [] = val)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (val :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit) hEval hCont
+
+private theorem v5_wpOps_pure1_eq {pop : ProofLib.V4.CorePureOp} {i0 : VarId} {rest : List Op} {env : List Val} {v0 val : Val} {P : SepProp}
+    (h0 : envGet env i0 = v0)
+    (hEval : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [v0] = val)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (val :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [i0] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0]; exact hEval) hCont
+
+private theorem v5_wpOps_pure2_eq {pop : ProofLib.V4.CorePureOp} {i0 i1 : VarId} {rest : List Op} {env : List Val} {v0 v1 val : Val} {P : SepProp}
+    (h0 : envGet env i0 = v0) (h1 : envGet env i1 = v1)
+    (hEval : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [v0, v1] = val)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (val :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1]; exact hEval) hCont
+
+private theorem v5_wpOps_pure1_fold32 {pop : ProofLib.V4.CorePureOp} {i0 : VarId} {rest : List Op} {env : List Val} {v0 : Val} {x0 x1 : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = v0)
+    (hRaw : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [v0] = .int .w32 x0)
+    (hEq : x0 = x1) (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 x1 :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [i0] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0]; exact hRaw.trans (congrArg (Val.int .w32) hEq)) hCont
+
+private theorem v5_wpOps_pure2_fold32 {pop : ProofLib.V4.CorePureOp} {i0 i1 : VarId} {rest : List Op} {env : List Val} {v0 v1 : Val} {x0 x1 : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = v0) (h1 : envGet env i1 = v1)
+    (hRaw : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [v0, v1] = .int .w32 x0)
+    (hEq : x0 = x1) (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w32 x1 :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1]; exact hRaw.trans (congrArg (Val.int .w32) hEq)) hCont
+
+private theorem v5_wpOps_pure2_fold64 {pop : ProofLib.V4.CorePureOp} {i0 i1 : VarId} {rest : List Op} {env : List Val} {v0 v1 : Val} {x0 x1 : BitVec 64} {P : SepProp}
+    (h0 : envGet env i0 = v0) (h1 : envGet env i1 = v1)
+    (hRaw : ProofLib.V4.evalCorePureOp ((haclArch prog ext cfg onExit).symAddr ext) ab ((haclArch prog ext cfg onExit).tlsBase cfg) pop [v0, v1] = .int .w64 x0)
+    (hEq : x0 = x1) (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 x1 :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure pop [i0, i1] :: rest) env :=
+  ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := haclArch prog ext cfg onExit)
+    (by simp only [ProofLib.V4.envGetList, List.map_cons, List.map_nil, h0, h1]; exact hRaw.trans (congrArg (Val.int .w64) hEq)) hCont
+
+private theorem v5_wpOps_add32_zext {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 (a + b)) :: .int .w32 (a + b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .add .w32) [i0, i1] :: .pure (.zext .w32 .w64) [0] :: rest) env :=
+  v5_wpOps_add32 h0 h1 (v5_wpOps_zext32_64 rfl hCont)
+private theorem v5_wpOps_add32_fold_zext {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b r : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b) (hEq : a + b = r)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 r) :: .int .w32 r :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .add .w32) [i0, i1] :: .pure (.zext .w32 .w64) [0] :: rest) env :=
+  v5_wpOps_add32_fold h0 h1 hEq (v5_wpOps_zext32_64 rfl hCont)
+private theorem v5_wpOps_xor32_zext {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 (a ^^^ b)) :: .int .w32 (a ^^^ b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .xor .w32) [i0, i1] :: .pure (.zext .w32 .w64) [0] :: rest) env :=
+  v5_wpOps_xor32 h0 h1 (v5_wpOps_zext32_64 rfl hCont)
+private theorem v5_wpOps_and32_zext {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 (a &&& b)) :: .int .w32 (a &&& b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .and .w32) [i0, i1] :: .pure (.zext .w32 .w64) [0] :: rest) env :=
+  v5_wpOps_and32 h0 h1 (v5_wpOps_zext32_64 rfl hCont)
+private theorem v5_wpOps_or32_zext {i0 i1 : VarId} {rest : List Op} {env : List Val} {a b : BitVec 32} {P : SepProp}
+    (h0 : envGet env i0 = .int .w32 a) (h1 : envGet env i1 = .int .w32 b)
+    (hCont : P ⊢ haclWp prog ext cfg ab onExit k rest (.int .w64 (BitVec.zeroExtend 64 (a ||| b)) :: .int .w32 (a ||| b) :: env)) :
+    P ⊢ haclWp prog ext cfg ab onExit k (.pure (.bin .or .w32) [i0, i1] :: .pure (.zext .w32 .w64) [0] :: rest) env :=
+  v5_wpOps_or32 h0 h1 (v5_wpOps_zext32_64 rfl hCont)
+
+end V5PureSteps
 
 /-! ## 2. V5 SHA-256 Meta Stepper & Folder -/
 
@@ -345,82 +492,59 @@ private meta def tryFoldAdd32 (a b sumE : Expr) : MetaM (Option (Expr × Expr)) 
   for lem in cands do if let some res ← tryLemEq lem sumE then return some res
   return none
 
-private meta def postFoldVal (valE hblock : Expr) : MetaM (Option (Expr × Expr)) := do
+private meta def postFoldVal (valE hblock : Expr) : MetaM (Option (Expr × Expr × Bool)) := do
   let vc := valE.cleanupAnnotations
   if !vc.isAppOfArity ``ProofLib.V4.Val.int 2 then return none
   let wE := (vc.getArg! 0).cleanupAnnotations
   let x := (vc.getArg! 1).cleanupAnnotations
-  let mkInt (w e : Expr) := mkApp2 (mkConst ``ProofLib.V4.Val.int) w e
-  let mkIntCongr (w h : Expr) := mkAppM ``congrArg #[mkApp (mkConst ``ProofLib.V4.Val.int) w, h]
   if wE.isConstOf ``ProofLib.V4.W.w32 then
     -- 1. `trunc .w64 .w32 (zext .w32 .w64 y)` -> `y`
     if x.isAppOfArity ``BitVec.truncate 3 then
       let inner := (x.getArg! 2).cleanupAnnotations
       if inner.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (inner.getArg! 0) == some 32 then
-        let y := inner.getArg! 2
-        return some (mkInt wE y, ← mkIntCongr wE (mkApp (mkConst ``trunc32_zext64) y))
+        let y := inner.getArg! 2; return some (y, mkApp (mkConst ``trunc32_zext64) y, true)
     -- 2. `0#32 ||| y` -> `y`, `c1 ||| c2` -> const
     if x.isAppOfArity ``HOr.hOr 6 then
       let a := x.getArg! 4; let b := x.getArg! 5
       match getBvLit? 32 a, getBvLit? 32 b with
-      | some 0, _ =>
-          return some (mkInt wE b, ← mkIntCongr wE (← mkAppOptM ``BitVec.zero_or #[mkNatLit 32, b]))
-      | _, some 0 =>
-          return some (mkInt wE a, ← mkIntCongr wE (← mkAppOptM ``BitVec.or_zero #[mkNatLit 32, a]))
-      | some na, some nb =>
-          let r := mkBv 32 (na ||| nb)
-          return some (mkInt wE r, ← mkIntCongr wE (mkApp4 (mkConst ``bv32_or_eq) a b r mkTrueRefl))
+      | some 0, _ => return some (b, ← mkAppOptM ``BitVec.zero_or #[mkNatLit 32, b], true)
+      | _, some 0 => return some (a, ← mkAppOptM ``BitVec.or_zero #[mkNatLit 32, a], true)
+      | some na, some nb => let r := mkBv 32 (na ||| nb); return some (r, mkApp4 (mkConst ``bv32_or_eq) a b r mkTrueRefl, true)
       | _, _ => pure ()
     -- 3. `c1 &&& c2` -> const
     if x.isAppOfArity ``HAnd.hAnd 6 then
       let a := x.getArg! 4; let b := x.getArg! 5
-      match getBvLit? 32 a, getBvLit? 32 b with
-      | some na, some nb =>
-          let r := mkBv 32 (na &&& nb)
-          return some (mkInt wE r, ← mkIntCongr wE (mkApp4 (mkConst ``bv32_and_eq) a b r mkTrueRefl))
-      | _, _ => pure ()
+      if let (some na, some nb) := (getBvLit? 32 a, getBvLit? 32 b) then
+        let r := mkBv 32 (na &&& nb); return some (r, mkApp4 (mkConst ``bv32_and_eq) a b r mkTrueRefl, true)
     -- 4. `ror` for extr amounts `{11, 13, 18, 19}` -> `setWidth 32 ((a ++ a) >>> r)`
     if x.isAppOfArity ``BitVec.rotateRight 3 then
       if let some n := getNat? (x.getArg! 2) then
         if n == 11 || n == 13 || n == 18 || n == 19 then
-          let a := x.getArg! 1
-          let nE := mkNatLit n
+          let a := x.getArg! 1; let nE := mkNatLit n
           let res := mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit 64) (mkNatLit 32)
             (← mkAppM ``HShiftRight.hShiftRight #[← mkAppM ``HAppend.hAppend #[a, a], nE])
           let hLt ← mkDecideProof (← mkAppM ``LT.lt #[nE, mkNatLit 32])
-          let hEq := mkApp3 (mkConst ``rotateRight_eq_extr32) a nE hLt
-          return some (mkInt wE res, ← mkIntCongr wE hEq)
+          return some (res, mkApp3 (mkConst ``rotateRight_eq_extr32) a nE hLt, true)
     -- 5. `bswap .w32 (word32OfBytesLE blk off)` -> `sha256W blk (off / 4)`
     if x.isAppOfArity ``ProofLib.V4.bvBswap 2 then
       let inner := (x.getArg! 1).cleanupAnnotations
       if inner.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
-        let blk := inner.getArg! 0
-        let off := (getNat? (inner.getArg! 1)).getD 0
-        let idx := off / 4
+        let blk := inner.getArg! 0; let off := (getNat? (inner.getArg! 1)).getD 0; let idx := off / 4
         let hLt ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit idx, mkNatLit 16])
         let hEq := mkApp6 (mkConst ``bvBswap_w32_sha256W_init_off) blk (mkNatLit off) (mkNatLit idx)
           hblock hLt (mkRefl (mkConst ``Nat) (mkNatLit off))
-        return some (mkInt wE (mkApp2 (mkConst ``sha256W) blk (mkNatLit idx)), ← mkIntCongr wE hEq)
+        return some (mkApp2 (mkConst ``sha256W) blk (mkNatLit idx), hEq, true)
     -- 6. `add .w32` -> fold `sha256W`, `sha256T1`, `sha256T2`, `sha256A`, `sha256E`, `haclFinal*`
     if x.isAppOfArity ``HAdd.hAdd 6 then
-      if let some (rhs, hEq) ← tryFoldAdd32 (x.getArg! 4) (x.getArg! 5) x then
-        return some (mkInt wE rhs, ← mkIntCongr wE hEq)
+      if let some (rhs, hEq) ← tryFoldAdd32 (x.getArg! 4) (x.getArg! 5) x then return some (rhs, hEq, true)
   else if wE.isConstOf ``ProofLib.V4.W.w64 then
-    -- Fold `(base + ka) + kb` -> `base + kc` (including negative two's-complement offsets)
     if x.isAppOfArity ``HAdd.hAdd 6 then
       if let some kb := getBvLit? 64 (x.getArg! 5) then
-        let (base, ka) := splitAddr (x.getArg! 4)
-        let kc := (ka + kb) % (2 ^ 64)
-        if ka == 0 && kb == 0 then
-          let hEq ← mkAppOptM ``BitVec.add_zero #[mkNatLit 64, base]
-          return some (mkInt wE base, ← mkIntCongr wE hEq)
+        let (base, ka) := splitAddr (x.getArg! 4); let kc := (ka + kb) % (2 ^ 64)
+        if ka == 0 && kb == 0 then return some (base, ← mkAppOptM ``BitVec.add_zero #[mkNatLit 64, base], false)
         else if ka != 0 then
-          if kc == 0 then
-            let hEq := mkApp4 (mkConst ``bv64_add_const_zero) base (mkBv 64 ka) (x.getArg! 5) mkTrueRefl
-            return some (mkInt wE base, ← mkIntCongr wE hEq)
-          else
-            let hEq := mkApp5 (mkConst ``bv64_add_const_fold) base (mkBv 64 ka) (x.getArg! 5) (mkBv 64 kc) mkTrueRefl
-            return some (mkInt wE (← mkAddC64 base kc), ← mkIntCongr wE hEq)
+          if kc == 0 then return some (base, mkApp4 (mkConst ``bv64_add_const_zero) base (mkBv 64 ka) (x.getArg! 5) mkTrueRefl, false)
+          else return some (← mkAddC64 base kc, mkApp5 (mkConst ``bv64_add_const_fold) base (mkBv 64 ka) (x.getArg! 5) (mkBv 64 kc) mkTrueRefl, false)
   return none
 
 private meta def findAtom (atoms : Array Expr) (head : Name) (arity : Nat)
@@ -435,86 +559,97 @@ private meta def pull1Eq (P a : Expr) : MetaM (Expr × Expr) := do
   let res ← AtomSep.pullAtomsToFront P a (dupPersistent := false)
   return (res.frameExpr, res.eqProof)
 
-private meta partial def evalEnvGetFast (envExpr idxExpr : Expr) : MetaM (Expr × Expr) := do
-  let some idx := getNat? idxExpr | return ← ProofLib.Core.V5.evalEnvGetPf envExpr idxExpr 1024
-  let rec go (e : Expr) (i : Nat) : MetaM (Option (Expr × Expr)) := do
-    let e := e.cleanupAnnotations
-    if !e.isAppOfArity ``List.cons 3 then return none
-    if i == 0 then
-      return some (e.getArg! 1, mkApp2 (mkConst ``ProofLib.Core.V5.envGet_zero) (e.getArg! 1) (e.getArg! 2))
-    if i >= 8 then
-      let mut cur := e
-      let mut vs : Array Expr := #[]
-      for _ in [0:8] do
-        let c := cur.cleanupAnnotations
-        if c.isAppOfArity ``List.cons 3 then
-          vs := vs.push (c.getArg! 1); cur := c.getArg! 2
-        else break
-      if vs.size == 8 then
-        let i' := i - 8
-        let some (res, pf) ← go cur i' | return none
-        let step := mkAppN (mkConst ``envGet_succ8) (vs.push cur |>.push (mkNatLit i'))
-        let curRaw := mkApp2 (mkConst ``ProofLib.V4.envGet) e (mkNatLit i)
-        let mid := mkApp2 (mkConst ``ProofLib.V4.envGet) cur (mkNatLit i')
-        return some (res, mkApp6 (mkConst ``Eq.trans [1]) valTy curRaw mid res step pf)
-    let i' := i - 1
-    let some (res, pf) ← go (e.getArg! 2) i' | return none
-    let step := mkApp3 (mkConst ``ProofLib.Core.V5.envGet_succ) (e.getArg! 1) (e.getArg! 2) (mkNatLit i')
-    let curRaw := mkApp2 (mkConst ``ProofLib.V4.envGet) e (mkNatLit i)
-    let mid := mkApp2 (mkConst ``ProofLib.V4.envGet) (e.getArg! 2) (mkNatLit i')
-    return some (res, mkApp6 (mkConst ``Eq.trans [1]) valTy curRaw mid res step pf)
-  match ← go envExpr idx with
-  | some r => return r
-  | none => ProofLib.Core.V5.evalEnvGetPf envExpr idxExpr 1024
+private meta structure EnvGetCache where
+  lens : Std.HashMap Expr Nat := {}
+  skipHeads : Std.HashMap (Nat × Expr) (Expr × Expr) := {}
+  proofs : Std.HashMap (Expr × Nat) (Expr × Expr) := {}
 
-private meta partial def evalEnvGetListFast (envExpr argVarsExpr : Expr) : MetaM (Expr × Expr) := do
+private meta partial def getEnvLenCached (e : Expr) : StateT EnvGetCache MetaM Nat := do
+  if let some n := (← get).lens.get? e then return n
+  let c := e.cleanupAnnotations
+  let n ← if c.isAppOfArity ``List.cons 3 then return (← getEnvLenCached (c.getArg! 2)) + 1 else pure 0
+  modify fun s => { s with lens := s.lens.insert e n }
+  return n
+
+private meta def peelEnvCons (e : Expr) (k : Nat) : Option (Array Expr × Expr) := Id.run do
+  let mut cur := e
+  let mut vs : Array Expr := Array.mkEmpty k
+  for _ in [0:k] do
+    let c := cur.cleanupAnnotations
+    if c.isAppOfArity ``List.cons 3 then
+      vs := vs.push (c.getArg! 1); cur := c.getArg! 2
+    else return none
+  return some (vs, cur)
+
+private meta partial def proveEnvGetCached (envExpr : Expr) (idx : Nat) :
+    StateT EnvGetCache MetaM (Expr × Expr) := do
+  if let some hit := (← get).proofs.get? (envExpr, idx) then return hit
+  let resPair : Expr × Expr ← do
+    if idx == 0 then
+      let c := envExpr.cleanupAnnotations
+      if c.isAppOfArity ``List.cons 3 then
+        let v0 := c.getArg! 1; let tl := c.getArg! 2
+        pure (v0, mkApp2 (mkConst ``envGet_at0) v0 tl)
+      else
+        ProofLib.Core.V5.evalEnvGetPf envExpr (mkNatLit 0) 1024
+    else if idx == 1 then
+      if let some (vs, tl) := peelEnvCons envExpr 2 then
+        pure (vs[1]!, mkApp3 (mkConst ``envGet_at1) vs[0]! vs[1]! tl)
+      else
+        ProofLib.Core.V5.evalEnvGetPf envExpr (mkNatLit 1) 1024
+    else
+      -- Fenwick-aligned power-of-2 stride so every lookup funnels into shared power-of-2 checkpoints.
+      let len ← getEnvLenCached envExpr
+      let (stride, lemName) :=
+        if len % 64 == 0 && idx >= 64 then (64, ``envGet_skip64)
+        else if len % 32 == 0 && idx >= 32 then (32, ``envGet_skip32)
+        else if len % 16 == 0 && idx >= 16 then (16, ``envGet_skip16)
+        else if len % 8 == 0 && idx >= 8 then (8, ``envGet_skip8)
+        else if len % 4 == 0 && idx >= 4 then (4, ``envGet_skip4)
+        else if len % 2 == 0 && idx >= 2 then (2, ``envGet_skip2)
+        else (1, ``envGet_skip1)
+      let headTail? ← do
+        if let some ht := (← get).skipHeads.get? (stride, envExpr) then pure (some ht)
+        else if let some (vs, tail) := peelEnvCons envExpr stride then
+          let head := mkAppN (mkConst lemName) (vs.push tail)
+          modify fun s => { s with skipHeads := s.skipHeads.insert (stride, envExpr) (head, tail) }
+          pure (some (head, tail))
+        else pure none
+      match headTail? with
+      | some (head, tail) =>
+        let i' := idx - stride
+        let (val, subPf) ← proveEnvGetCached tail i'
+        pure (val, mkApp3 head (mkNatLit i') val subPf)
+      | none =>
+        ProofLib.Core.V5.evalEnvGetPf envExpr (mkNatLit idx) 1024
+  modify fun s => { s with proofs := s.proofs.insert (envExpr, idx) resPair }
+  return resPair
+
+private meta partial def proveEnvGetListCached (envExpr argVarsExpr : Expr) :
+    StateT EnvGetCache MetaM (Expr × Expr) := do
   let mut vs := argVarsExpr.cleanupAnnotations
   while vs.isLet do vs := (vs.letBody!.instantiate1 vs.letValue!).cleanupAnnotations
   if vs.isAppOfArity ``List.nil 1 then
     return (mkApp (mkConst ``List.nil [0]) valTy, mkApp (mkConst ``ProofLib.Core.V5.envGetList_nil) envExpr)
   if vs.isAppOfArity ``List.cons 3 then
     let v := vs.getArg! 1; let tl := vs.getArg! 2
-    let (vVal, vPf) ← evalEnvGetFast envExpr v
-    let (restVals, restPf) ← evalEnvGetListFast envExpr tl
+    let some idx := getNat? v | return ← ProofLib.Core.V5.evalEnvGetListPf envExpr argVarsExpr 1024
+    let (vVal, vPf) ← proveEnvGetCached envExpr idx
+    let (restVals, restPf) ← proveEnvGetListCached envExpr tl
     let consVal := mkApp3 (mkConst ``List.cons [0]) valTy vVal restVals
     let pf := mkApp7 (mkConst ``ProofLib.Core.V5.envGetList_cons_eq) envExpr v tl vVal restVals vPf restPf
     return (consVal, pf)
   ProofLib.Core.V5.evalEnvGetListPf envExpr argVarsExpr 1024
 
-private meta def stepV5Pure (arch envCtx cfg ab onExit pop argVars rest env P k hblock : Expr)
-    (g : MVarId) : TacticM Unit := do
-  let (argValsList, hGetList) ← evalEnvGetListFast env argVars
-  let (argElems, _) ← ProofLib.Core.V5.unpackListPrefix argValsList
-  let symAddr := mkApp3 (mkConst ``ProofLib.V4.V4Arch.symAddr) (mkConst ``AtomSep.SepProp) arch envCtx
-  let tlsBase := mkApp3 (mkConst ``ProofLib.V4.V4Arch.tlsBase) (mkConst ``AtomSep.SepProp) arch cfg
-  let (val0, hEval0) ← ProofLib.Core.V5.evalCorePureOpSafe symAddr ab tlsBase pop argElems
-  let evalFn := mkApp4 (mkConst ``ProofLib.V4.evalCorePureOp) symAddr ab tlsBase pop
-  let valListTy := mkApp (mkConst ``List [0]) valTy
-  let hCongr := mkApp6 (mkConst ``congrArg [1, 1]) valListTy valTy
-    (mkApp2 (mkConst ``ProofLib.V4.envGetList) env argVars) argValsList evalFn hGetList
-  let hEval1 := mkApp6 (mkConst ``Eq.trans [1]) valTy
-    (mkApp evalFn (mkApp2 (mkConst ``ProofLib.V4.envGetList) env argVars))
-    (mkApp evalFn argValsList) val0 hCongr hEval0
-  let (val, hEval) ← match ← postFoldVal val0 hblock with
-    | some (val', hFold) =>
-        pure (val', mkApp6 (mkConst ``Eq.trans [1]) valTy
-          (mkApp evalFn (mkApp2 (mkConst ``ProofLib.V4.envGetList) env argVars)) val0 val' hEval1 hFold)
-    | none => pure (val0, hEval1)
-  let rhs' := mkApp10 (mkConst ``ProofLib.V4.wpOps) (mkConst ``AtomSep.SepProp) arch
-    (mkConst ``ProofLib.V4.LeakModel.erased) envCtx cfg ab onExit rest (mkValCons val env) k
-  let next ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkConst ``AtomSep.Entails) P rhs')
-  let pf := mkAppN (mkConst ``ProofLib.V4.Tactics.wpOps_pure_erased_step_val)
-    #[mkConst ``AtomSep.SepProp, arch, envCtx, cfg, ab, onExit, pop, argVars,
-      rest, env, val, k, P, hEval, next]
-  g.assign pf
-  setGoals [next.mvarId!]
-
-private meta def stepV5Mem (arch envCtx cfg ab onExit op rest env P k : Expr)
-    (g : MVarId) : TacticM Unit := do
+private meta def stepV5Mem (prog arch envCtx cfg ab onExit op rest env P k : Expr)
+    (g : MVarId) (cache : IO.Ref EnvGetCache) : TacticM Unit := do
   let op := op.cleanupAnnotations
   let atoms := collectAtoms P
-  let archW ← whnfR arch
-  let prog := archW.getArg! 3
+  let getCached (idx : Nat) : MetaM (Expr × Expr) := do
+    let st ← cache.get
+    let (res, st') ← (proveEnvGetCached env idx).run st
+    cache.set st'
+    return res
   let commit (newEnv newP : Expr) (mkPrf : Expr → MetaM Expr) : TacticM Unit := do
     let rhs' := mkApp10 (mkConst ``ProofLib.V4.wpOps) (mkConst ``AtomSep.SepProp) arch
       (mkConst ``ProofLib.V4.LeakModel.erased) envCtx cfg ab onExit rest newEnv k
@@ -524,10 +659,10 @@ private meta def stepV5Mem (arch envCtx cfg ab onExit op rest env P k : Expr)
   let mkU64 (addr v : Expr) := mkApp3 (mkConst ``AtomSep.ptsToU64) addr (mkConst ``AtomSep.Dfrac.full) v
   if op.isAppOfArity ``ProofLib.V4.Op.load 2 then
     let w := (op.getArg! 0).cleanupAnnotations; let aIdxE := op.getArg! 1
-    let (addrVal, hGetA) ← evalEnvGetFast env aIdxE
+    let some aIdx := getNat? aIdxE | throwError "v5_hacl: non-nat load idx {aIdxE}"
+    let (addrVal, hGetA) ← getCached aIdx
     let target := (addrVal.cleanupAnnotations).getArg! 1
-    let hAddr ← mkEqTrans (← mkAppM ``congrArg #[mkConst ``ProofLib.V4.Val.as64, hGetA])
-      (mkApp (mkConst ``ProofLib.Core.V5.val_as64_int) target)
+    let hAddr := mkApp4 (mkConst ``envGet_as64) env aIdxE target hGetA
     if w.isConstOf ``ProofLib.V4.MemW.w32 then
       let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target | throwError "v5_hacl: load32 @ {target}"
       let (r, hPull) ← pull1Eq P a
@@ -547,11 +682,12 @@ private meta def stepV5Mem (arch envCtx cfg ab onExit op rest env P k : Expr)
     else throwError "v5_hacl: unhandled load width {w}"
   else if op.isAppOfArity ``ProofLib.V4.Op.store 3 then
     let w := (op.getArg! 0).cleanupAnnotations; let aIdxE := op.getArg! 1; let vIdxE := op.getArg! 2
-    let (addrVal, hGetA) ← evalEnvGetFast env aIdxE
+    let some aIdx := getNat? aIdxE | throwError "v5_hacl: non-nat store addr idx {aIdxE}"
+    let some vIdx := getNat? vIdxE | throwError "v5_hacl: non-nat store val idx {vIdxE}"
+    let (addrVal, hGetA) ← getCached aIdx
+    let (valE, hVal) ← getCached vIdx
     let target := (addrVal.cleanupAnnotations).getArg! 1
-    let hAddr ← mkEqTrans (← mkAppM ``congrArg #[mkConst ``ProofLib.V4.Val.as64, hGetA])
-      (mkApp (mkConst ``ProofLib.Core.V5.val_as64_int) target)
-    let (valE, hVal) ← evalEnvGetFast env vIdxE
+    let hAddr := mkApp4 (mkConst ``envGet_as64) env aIdxE target hGetA
     let valPayload := (valE.cleanupAnnotations).getArg! 1
     if w.isConstOf ``ProofLib.V4.MemW.w32 then
       if let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target then
@@ -578,6 +714,22 @@ private meta def stepV5Mem (arch envCtx cfg ab onExit op rest env P k : Expr)
     else throwError "v5_hacl: unhandled store width {w}"
   else throwError "v5_hacl: unhandled op {op}"
 
+private meta partial def unpackArgVarExprs (argVarsExpr : Expr) : Option (List Expr) :=
+  let rec go (vs : Expr) : Option (List Expr) :=
+    let vs := vs.cleanupAnnotations
+    if vs.isLet then go (vs.letBody!.instantiate1 vs.letValue!)
+    else if vs.isAppOfArity ``List.nil 1 then some []
+    else if vs.isAppOfArity ``List.cons 3 then
+      (go (vs.getArg! 2)).map (vs.getArg! 1 :: ·)
+    else none
+  go argVarsExpr
+
+private meta structure HaclStepHeads where
+  mk ::
+  (k prog symAddr tlsBase wpOps const32 trunc32Zext64 trunc2Zext64 zext32_64
+   add32 add32Zext add32Fold add32FoldZext xor32 xor32Zext and32 and32Zext or32 or32Zext
+   ror32 lshr32 not32 pure0Eq pure1Eq pure2Eq pure1Fold32 pure2Fold32 pure2Fold64 : Expr)
+
 private meta def v5HaclRunCore (hb : Ident) : TacticM Unit := withMainContext do
   let hblock ← getFVarFromUserName hb.getId
   let origGoal ← getMainGoal
@@ -585,6 +737,45 @@ private meta def v5HaclRunCore (hb : Ident) : TacticM Unit := withMainContext do
   let mut chunkOuter : MVarId := origGoal
   let mut chunkInner ← mkFreshExprSyntheticOpaqueMVar origTy
   let mut opsInChunk : Nat := 0
+  let w32C := mkConst ``ProofLib.V4.W.w32
+  let w64C := mkConst ``ProofLib.V4.W.w64
+  let valIntC := mkConst ``ProofLib.V4.Val.int
+  let entC := mkConst ``AtomSep.Entails
+  let wpOpsC := mkConst ``ProofLib.V4.wpOps
+  let sepPropC := mkConst ``AtomSep.SepProp
+  let erasedC := mkConst ``ProofLib.V4.LeakModel.erased
+  let natRflC := mkConst ``nat_rfl
+  let envCache ← IO.mkRef ({} : EnvGetCache)
+  let getEnvPf (env : Expr) (iExpr : Expr) : MetaM (Expr × Expr) := do
+    let some idx := getNat? iExpr | throwError "v5_hacl: non-nat var idx {iExpr}"
+    let st ← envCache.get
+    let (res, st') ← (proveEnvGetCached env idx).run st
+    envCache.set st'
+    return res
+  let stripLets (e : Expr) : Expr := Id.run do
+    let mut cur := e.cleanupAnnotations
+    while cur.isLet do
+      cur := (cur.letBody!.instantiate1 cur.letValue!).cleanupAnnotations
+    return cur
+  let mkHeads (arch envCtx cfg ab onExit k : Expr) : MetaM HaclStepHeads := do
+    let p := (← whnfR arch).getArg! 3
+    let mk (n : Name) := mkAppN (mkConst n) #[p, envCtx, cfg, ab, onExit, k]
+    return {
+      k, prog := p,
+      symAddr := mkApp3 (mkConst ``ProofLib.V4.V4Arch.symAddr) sepPropC arch envCtx,
+      tlsBase := mkApp3 (mkConst ``ProofLib.V4.V4Arch.tlsBase) sepPropC arch cfg,
+      wpOps := mkAppN wpOpsC #[sepPropC, arch, erasedC, envCtx, cfg, ab, onExit],
+      const32 := mk ``v5_wpOps_const32, trunc32Zext64 := mk ``v5_wpOps_trunc32_zext64,
+      trunc2Zext64 := mk ``v5_wpOps_trunc2_zext64, zext32_64 := mk ``v5_wpOps_zext32_64,
+      add32 := mk ``v5_wpOps_add32, add32Zext := mk ``v5_wpOps_add32_zext,
+      add32Fold := mk ``v5_wpOps_add32_fold, add32FoldZext := mk ``v5_wpOps_add32_fold_zext,
+      xor32 := mk ``v5_wpOps_xor32, xor32Zext := mk ``v5_wpOps_xor32_zext,
+      and32 := mk ``v5_wpOps_and32, and32Zext := mk ``v5_wpOps_and32_zext,
+      or32 := mk ``v5_wpOps_or32, or32Zext := mk ``v5_wpOps_or32_zext,
+      ror32 := mk ``v5_wpOps_ror32, lshr32 := mk ``v5_wpOps_lshr32, not32 := mk ``v5_wpOps_not32,
+      pure0Eq := mk ``v5_wpOps_pure0_eq, pure1Eq := mk ``v5_wpOps_pure1_eq, pure2Eq := mk ``v5_wpOps_pure2_eq,
+      pure1Fold32 := mk ``v5_wpOps_pure1_fold32, pure2Fold32 := mk ``v5_wpOps_pure2_fold32, pure2Fold64 := mk ``v5_wpOps_pure2_fold64 }
+  let mut cached? : Option HaclStepHeads := none
   setGoals [chunkInner.mvarId!]
   for _ in [0:15000] do
     if opsInChunk >= 64 then
@@ -607,6 +798,7 @@ private meta def v5HaclRunCore (hb : Ident) : TacticM Unit := withMainContext do
     let rhs := (gTy.getArg! 1).cleanupAnnotations
     if rhs.isAppOfArity ``ProofLib.V4.wpBlockTerm 12 || rhs.isAppOfArity ``ProofLib.V4.wpFnTerm 11 then
       if !(← ProofLib.Core.V5.runProgFastStep true) then break
+      cached? := none
       opsInChunk := opsInChunk + 1
     else if rhs.isAppOfArity ``ProofLib.V4.wpTerm 10 then
       let termE := (rhs.getArg! 8).cleanupAnnotations
@@ -615,32 +807,218 @@ private meta def v5HaclRunCore (hb : Ident) : TacticM Unit := withMainContext do
         let jump := rhs.getArg! 5; let post := rhs.getArg! 6; let tailPost := rhs.getArg! 7
         let env := rhs.getArg! 9
         let target := termE.getArg! 0; let args := termE.getArg! 1
-        let (vs, hArgs) ← evalEnvGetListFast env args
-        let next ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkConst ``AtomSep.Entails) P (mkApp2 jump target vs))
+        let st ← envCache.get
+        let ((vs, hArgs), st') ← (proveEnvGetListCached env args).run st
+        envCache.set st'
+        let next ← mkFreshExprSyntheticOpaqueMVar (mkApp2 entC P (mkApp2 jump target vs))
         let pf := mkAppN (mkConst ``ProofLib.V4.Tactics.wpTerm_br_erased_eq)
-          #[mkConst ``AtomSep.SepProp, arch, envCtx, blkId, target, jump, post, tailPost,
+          #[sepPropC, arch, envCtx, blkId, target, jump, post, tailPost,
             args, env, vs, P, hArgs, next]
         g.assign pf
         setGoals [next.mvarId!]
+        cached? := none
         opsInChunk := opsInChunk + 1
       else break
     else if rhs.isAppOfArity ``ProofLib.V4.wpOps 10 then
       let arch := rhs.getArg! 1; let envCtx := rhs.getArg! 3; let cfg := rhs.getArg! 4
       let ab := rhs.getArg! 5; let onExit := rhs.getArg! 6
-      let mut ops := (rhs.getArg! 7).cleanupAnnotations
-      while ops.isLet do
-        ops := (ops.letBody!.instantiate1 ops.letValue!).cleanupAnnotations
-      let env := rhs.getArg! 8; let k := rhs.getArg! 9
-      if ops.isAppOfArity ``List.nil 1 then
+      let ops0 := stripLets (rhs.getArg! 7)
+      let env0 := rhs.getArg! 8; let k := rhs.getArg! 9
+      if ops0.isAppOfArity ``List.nil 1 then
         if !(← ProofLib.Core.V5.runProgFastStep true) then break
+        cached? := none
         opsInChunk := opsInChunk + 1
-      else if ops.isAppOfArity ``List.cons 3 then
-        let op := (ops.getArg! 1).cleanupAnnotations; let rest := ops.getArg! 2
+      else if ops0.isAppOfArity ``List.cons 3 then
+        let H ← match cached? with
+          | some h => if h.k == k then pure h else do let h' ← mkHeads arch envCtx cfg ab onExit k; cached? := some h'; pure h'
+          | none => do let h' ← mkHeads arch envCtx cfg ab onExit k; cached? := some h'; pure h'
+        let op := (ops0.getArg! 1).cleanupAnnotations; let rest := ops0.getArg! 2
         if op.isAppOfArity ``ProofLib.V4.Op.pure 2 then
-          stepV5Pure arch envCtx cfg ab onExit (op.getArg! 0) (op.getArg! 1) rest env P k hblock g
+          let pop := (op.getArg! 0).cleanupAnnotations; let argVars := op.getArg! 1
+          let some varExprs := unpackArgVarExprs argVars | throwError "v5_hacl: unpack argVars failed"
+          let argPairs ← varExprs.mapM fun ie => getEnvPf env0 ie
+          let argElems := argPairs.map Prod.fst
+          let argPfs := argPairs.map Prod.snd
+          let emit (valFinal : Expr) (mkPf : Expr → Expr) : TacticM Unit := do
+            let rhs' := mkApp3 H.wpOps rest (mkValCons valFinal env0) k
+            let next ← mkFreshExprSyntheticOpaqueMVar (mkApp2 entC P rhs')
+            g.assign (mkPf next)
+            setGoals [next.mvarId!]
+          let emit2 (rest2 : Expr) (vFirst vSecond : Expr) (mkPf : Expr → Expr) : TacticM Unit := do
+            let rhs' := mkApp3 H.wpOps rest2 (mkValCons vSecond (mkValCons vFirst env0)) k
+            let next ← mkFreshExprSyntheticOpaqueMVar (mkApp2 entC P rhs')
+            g.assign (mkPf next)
+            setGoals [next.mvarId!]
+          let nextZext0? : Option Expr := Id.run do
+            let r := stripLets rest
+            if !r.isAppOfArity ``List.cons 3 then return none
+            let op2 := (r.getArg! 1).cleanupAnnotations
+            if !op2.isAppOfArity ``ProofLib.V4.Op.pure 2 then return none
+            let p2 := (op2.getArg! 0).cleanupAnnotations
+            let av2 := (op2.getArg! 1).cleanupAnnotations
+            if p2.isAppOfArity ``ProofLib.V4.CorePureOp.zext 2 &&
+               (p2.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+               (p2.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w64 &&
+               av2.isAppOfArity ``List.cons 3 && getNat? (av2.getArg! 1) == some 0 &&
+               (av2.getArg! 2).cleanupAnnotations.isAppOfArity ``List.nil 1 then
+              return some (r.getArg! 2)
+            return none
+          let mkZext64 (x : Expr) := mkApp2 valIntC w64C (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) x)
+          -- Fast zero-WHNF specialized paths for dominant SHA-256 pure ops:
+          let mut dispatched := false
+          match varExprs, argElems, argPfs with
+          | [], [], [] =>
+            if pop.isAppOfArity ``ProofLib.V4.CorePureOp.const 2 &&
+               (pop.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 then
+              let c := pop.getArg! 1
+              emit (mkApp2 valIntC w32C c) fun next =>
+                mkAppN H.const32 #[c, rest, env0, P, next]
+              dispatched := true
+          | [i0], [v0], [h0] =>
+            let v0c := v0.cleanupAnnotations
+            if v0c.isAppOfArity ``ProofLib.V4.Val.int 2 then
+              let w0 := (v0c.getArg! 0).cleanupAnnotations; let x0 := (v0c.getArg! 1).cleanupAnnotations
+              if pop.isAppOfArity ``ProofLib.V4.CorePureOp.trunc 2 &&
+                 (pop.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w64 &&
+                 (pop.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+                 w0.isConstOf ``ProofLib.V4.W.w64 &&
+                 x0.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (x0.getArg! 0) == some 32 then
+                let y := x0.getArg! 2
+                let valY := mkApp2 valIntC w32C y
+                if (← postFoldVal valY hblock).isNone then
+                  -- Try fusing a second consecutive `trunc .w64 .w32` reading from `env0` (`i1 + 1` in `y :: env0`)
+                  let r := stripLets rest
+                  if r.isAppOfArity ``List.cons 3 then
+                    let op2 := (r.getArg! 1).cleanupAnnotations; let rest2 := r.getArg! 2
+                    if op2.isAppOfArity ``ProofLib.V4.Op.pure 2 then
+                      let p2 := (op2.getArg! 0).cleanupAnnotations; let av2 := (op2.getArg! 1).cleanupAnnotations
+                      if p2.isAppOfArity ``ProofLib.V4.CorePureOp.trunc 2 &&
+                         (p2.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w64 &&
+                         (p2.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+                         av2.isAppOfArity ``List.cons 3 && (av2.getArg! 2).cleanupAnnotations.isAppOfArity ``List.nil 1 then
+                        if let some k2 := getNat? (av2.getArg! 1) then
+                          if k2 >= 1 then
+                            let i1E := mkNatLit (k2 - 1)
+                            let (v1, h1) ← getEnvPf env0 i1E
+                            let v1c := v1.cleanupAnnotations
+                            if v1c.isAppOfArity ``ProofLib.V4.Val.int 2 &&
+                               (v1c.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w64 then
+                              let x1 := (v1c.getArg! 1).cleanupAnnotations
+                              if x1.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (x1.getArg! 0) == some 32 then
+                                let y1 := x1.getArg! 2
+                                let valY1 := mkApp2 valIntC w32C y1
+                                if (← postFoldVal valY1 hblock).isNone then
+                                  emit2 rest2 valY valY1 fun next =>
+                                    mkAppN H.trunc2Zext64 #[i0, i1E, rest2, env0, y, y1, P, h0, h1, next]
+                                  dispatched := true
+                  if !dispatched then
+                    emit valY fun next =>
+                      mkAppN H.trunc32Zext64 #[i0, rest, env0, y, P, h0, next]
+                    dispatched := true
+              else if pop.isAppOfArity ``ProofLib.V4.CorePureOp.zext 2 &&
+                 (pop.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+                 (pop.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w64 &&
+                 w0.isConstOf ``ProofLib.V4.W.w32 then
+                let z := mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) x0
+                let valZ := mkApp2 valIntC w64C z
+                emit valZ fun next =>
+                  mkAppN H.zext32_64 #[i0, rest, env0, x0, P, h0, next]
+                dispatched := true
+              else if pop.isAppOfArity ``ProofLib.V4.CorePureOp.un 2 &&
+                 (pop.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.UnOp.not &&
+                 (pop.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+                 w0.isConstOf ``ProofLib.V4.W.w32 && (getBvLit? 32 x0).isNone then
+                let nx ← mkAppM ``Complement.complement #[x0]
+                let valN := mkApp2 valIntC w32C nx
+                emit valN fun next =>
+                  mkAppN H.not32 #[i0, rest, env0, x0, P, h0, next]
+                dispatched := true
+          | [i0, i1], [v0, v1], [h0, h1] =>
+            let v0c := v0.cleanupAnnotations; let v1c := v1.cleanupAnnotations
+            if pop.isAppOfArity ``ProofLib.V4.CorePureOp.bin 2 &&
+               (pop.getArg! 1).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+               v0c.isAppOfArity ``ProofLib.V4.Val.int 2 && (v0c.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 &&
+               v1c.isAppOfArity ``ProofLib.V4.Val.int 2 && (v1c.getArg! 0).cleanupAnnotations.isConstOf ``ProofLib.V4.W.w32 then
+              let bop := (pop.getArg! 0).cleanupAnnotations
+              let a := v0c.getArg! 1; let b := v1c.getArg! 1
+              let emitBin (res : Expr) (hPlain hZext : Expr) : TacticM Unit := do
+                match nextZext0? with
+                | some rest2 =>
+                  emit2 rest2 (mkApp2 valIntC w32C res) (mkZext64 res) fun next =>
+                    mkAppN hZext #[i0, i1, rest2, env0, a, b, P, h0, h1, next]
+                | none =>
+                  emit (mkApp2 valIntC w32C res) fun next =>
+                    mkAppN hPlain #[i0, i1, rest, env0, a, b, P, h0, h1, next]
+              if bop.isConstOf ``ProofLib.V4.BinOp.add then
+                let sumE ← mkAppM ``HAdd.hAdd #[a, b]
+                if let some (r, hEq) ← tryFoldAdd32 a b sumE then
+                  match nextZext0? with
+                  | some rest2 =>
+                    emit2 rest2 (mkApp2 valIntC w32C r) (mkZext64 r) fun next =>
+                      mkAppN H.add32FoldZext #[i0, i1, rest2, env0, a, b, r, P, h0, h1, hEq, next]
+                  | none =>
+                    emit (mkApp2 valIntC w32C r) fun next =>
+                      mkAppN H.add32Fold #[i0, i1, rest, env0, a, b, r, P, h0, h1, hEq, next]
+                  dispatched := true
+                else if ((getBvLit? 32 a).isNone && (getBvLit? 32 b).isNone) ||
+                    (((getBvLit? 32 a).isNone || (getBvLit? 32 b).isNone) &&
+                     getBvLit? 32 a != some 0 && getBvLit? 32 b != some 0 && !a.cleanupAnnotations.isAppOfArity ``HAdd.hAdd 6) then
+                  emitBin sumE H.add32 H.add32Zext
+                  dispatched := true
+              else if bop.isConstOf ``ProofLib.V4.BinOp.xor && getBvLit? 32 a != some 0 && getBvLit? 32 b != some 0 &&
+                 ((getBvLit? 32 a).isNone || (getBvLit? 32 b).isNone) then
+                emitBin (← mkAppM ``HXor.hXor #[a, b]) H.xor32 H.xor32Zext
+                dispatched := true
+              else if bop.isConstOf ``ProofLib.V4.BinOp.and && getBvLit? 32 a != some 0 && getBvLit? 32 b != some 0 &&
+                 ((getBvLit? 32 a).isNone || (getBvLit? 32 b).isNone) then
+                emitBin (← mkAppM ``HAnd.hAnd #[a, b]) H.and32 H.and32Zext
+                dispatched := true
+              else if bop.isConstOf ``ProofLib.V4.BinOp.or && getBvLit? 32 a != some 0 && getBvLit? 32 b != some 0 &&
+                 ((getBvLit? 32 a).isNone || (getBvLit? 32 b).isNone) then
+                emitBin (← mkAppM ``HOr.hOr #[a, b]) H.or32 H.or32Zext
+                dispatched := true
+              else if bop.isConstOf ``ProofLib.V4.BinOp.lshr then
+                if let some kb := getBvLit? 32 b then
+                  if (getBvLit? 32 a).isNone && kb < 32 then
+                    let sE := mkNatLit kb
+                    let res ← mkAppM ``HShiftRight.hShiftRight #[a, sE]
+                    emit (mkApp2 valIntC w32C res) fun next =>
+                      mkAppN H.lshr32 #[i0, i1, rest, env0, a, b, sE, P, h0, h1, mkApp natRflC sE, next]
+                    dispatched := true
+              else if bop.isConstOf ``ProofLib.V4.BinOp.ror then
+                if let some kb := getBvLit? 32 b then
+                  if (getBvLit? 32 a).isNone && kb < 32 &&
+                     kb != 11 && kb != 13 && kb != 18 && kb != 19 then
+                    let sE := mkNatLit kb
+                    let res := mkApp3 (mkConst ``BitVec.rotateRight) (mkNatLit 32) a sE
+                    emit (mkApp2 valIntC w32C res) fun next =>
+                      mkAppN H.ror32 #[i0, i1, rest, env0, a, b, sE, P, h0, h1, mkApp natRflC sE, next]
+                    dispatched := true
+          | _, _, _ => pure ()
+          if !dispatched then
+            let (val0, hEval0) ← ProofLib.Core.V5.evalCorePureOpSafe H.symAddr ab H.tlsBase pop argElems
+            let fold? ← postFoldVal val0 hblock
+            match varExprs, argElems, argPfs, fold? with
+            | [], [], [], none =>
+              emit val0 fun next => mkAppN H.pure0Eq #[pop, rest, env0, val0, P, hEval0, next]
+            | [i0], [v0], [h0], none =>
+              emit val0 fun next => mkAppN H.pure1Eq #[pop, i0, rest, env0, v0, val0, P, h0, hEval0, next]
+            | [i0], [v0], [h0], some (rhsPayload, hFold, true) =>
+              emit (mkApp2 valIntC w32C rhsPayload) fun next =>
+                mkAppN H.pure1Fold32 #[pop, i0, rest, env0, v0, val0.cleanupAnnotations.getArg! 1, rhsPayload, P, h0, hEval0, hFold, next]
+            | [i0, i1], [v0, v1], [h0, h1], none =>
+              emit val0 fun next => mkAppN H.pure2Eq #[pop, i0, i1, rest, env0, v0, v1, val0, P, h0, h1, hEval0, next]
+            | [i0, i1], [v0, v1], [h0, h1], some (rhsPayload, hFold, true) =>
+              emit (mkApp2 valIntC w32C rhsPayload) fun next =>
+                mkAppN H.pure2Fold32 #[pop, i0, i1, rest, env0, v0, v1, val0.cleanupAnnotations.getArg! 1, rhsPayload, P, h0, h1, hEval0, hFold, next]
+            | [i0, i1], [v0, v1], [h0, h1], some (rhsPayload, hFold, false) =>
+              emit (mkApp2 valIntC w64C rhsPayload) fun next =>
+                mkAppN H.pure2Fold64 #[pop, i0, i1, rest, env0, v0, v1, val0.cleanupAnnotations.getArg! 1, rhsPayload, P, h0, h1, hEval0, hFold, next]
+            | _, _, _, _ => throwError "v5_hacl: unsupported pure arity {varExprs.length} for {pop}"
+          opsInChunk := opsInChunk + 1
         else
-          stepV5Mem arch envCtx cfg ab onExit op rest env P k g
-        opsInChunk := opsInChunk + 1
+          stepV5Mem H.prog arch envCtx cfg ab onExit op rest env0 P k g envCache
+          opsInChunk := opsInChunk + 1
       else break
     else break
   let finalG ← getMainGoal

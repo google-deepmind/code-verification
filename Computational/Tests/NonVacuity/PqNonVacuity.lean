@@ -11,8 +11,6 @@ module
 
 public import LibsignalBinary.UntrustedSpecs.SpqrV1.Init
 public import Computational.Proofs.SpqrV1Sync.TopLog
-import all Init.Data.String.Defs
-import all Init.Data.Repr
 public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 public import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
@@ -1512,7 +1510,8 @@ private theorem foldl_dir_entries_of_not_mem (fs : Arm64.FsState) (hwf : FsTreeW
     have hne : target ≠ pref := fun heq => h (heq ▸ List.mem_cons_self ..)
     have hrest : target ∉ rest := fun hm => h (List.mem_cons_of_mem _ hm)
     simp only [List.foldl_cons]
-    rw [ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf pref (some .dir)) hrest]
+    rw [ih (fs.setEntry pref (some .dir))
+      (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf pref (some .dir)) hrest]
     rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf pref target
       (some .dir), ite_eq_right hne]
 
@@ -1542,7 +1541,8 @@ private theorem filesFold_entries_of_disjoint (suf : List (String × Bytes)) (fs
           ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast).foldl
             (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry
             (Arm64.normalizePath q) (some (.file b))).tree :=
-        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_dirs _ _
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_dirs
+          (Arm64.normalizePath q) (some (.file b))
       change (filesFold rest _).entries target = fs.entries target
       rw [ih _ hwf_next hrest]
       rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry
@@ -1622,7 +1622,25 @@ private theorem filesOf_bob_session (pre : List (String × Bytes)) (st : PqParty
   apply filesOf_lookup
   · decide +kernel
   · decide +kernel
-  · dsimp only [List.cons_append, List.nil_append, List.map, Prod.fst]
+  · have ht1 : toString (1 : Nat) = "1" := by
+      rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide),
+        ← Nat.one_eq_digitChar.mpr rfl]
+    have ht10 : toString (10 : Nat) = "10" := by
+      rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_base_le (by decide) (by decide),
+        Nat.toDigits_of_lt_base (by decide), ← Nat.one_eq_digitChar.mpr rfl,
+        ← Nat.zero_eq_digitChar.mpr rfl]; rfl
+    have ht20 : toString (20 : Nat) = "20" := by
+      rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_base_le (by decide) (by decide),
+        Nat.toDigits_of_lt_base (by decide), ← Nat.two_eq_digitChar.mpr rfl,
+        ← Nat.zero_eq_digitChar.mpr rfl]; rfl
+    have ht30 : toString (30 : Nat) = "30" := by
+      rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_base_le (by decide) (by decide),
+        Nat.toDigits_of_lt_base (by decide), ← Nat.three_eq_digitChar.mpr rfl,
+        ← Nat.zero_eq_digitChar.mpr rfl]; rfl
+    simp only [List.cons_append, List.nil_append, List.map,
+      sessionFile, partyAddress, Address.text, signedPreKeyFile, oneTimePreKeyFile,
+      lastResortKyberPreKeyFile, baseKeysFile, spkId0, opkId0, kpkId0,
+      BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, ht1, ht10, ht20, ht30]
     decide +kernel
 
 private theorem toList_ne_zero32 {v : List.Vector (BitVec 8) 32}

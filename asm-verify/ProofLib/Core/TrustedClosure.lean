@@ -88,12 +88,14 @@ def allocHandlerConsts : Array Name := #[
   `Arm64.execMmapRel,
   `Arm64.execMprotect,
   `Arm64.execMadvise,
+  `Arm64.execMadviseRel,
   `AsmCore.execBrk,
   `AsmCore.execMunmap,
   `AsmCore.execMremapRel,
   `AsmCore.execMmapRel,
   `AsmCore.execMprotect,
-  `AsmCore.execMadvise
+  `AsmCore.execMadvise,
+  `AsmCore.execMadviseRel
 ]
 
 /-- Non-allocator `Program` / `Syscall` bundles (none of these appear inside `Syscall.standardTable`,
@@ -109,6 +111,7 @@ def nonAllocBundleConsts : Array Name := #[
   `Arm64.Syscall.fileIo,
   `Arm64.Program.fileIo,
   `Arm64.Syscall.poll,
+  `Arm64.Syscall.eventpoll,
   `Arm64.Syscall.signals,
   `Arm64.Syscall.time,
   `Arm64.Syscall.random,
@@ -127,6 +130,7 @@ def nonAllocTableConsts : Array Name := #[
   `Arm64.Syscall.fileIoOnlyTable,
   `Arm64.Syscall.fileIoTable,
   `Arm64.Syscall.pollTable,
+  `Arm64.Syscall.eventpollTable,
   `Arm64.Syscall.signalsTable,
   `Arm64.Syscall.timeTable,
   `Arm64.Syscall.randomTable,

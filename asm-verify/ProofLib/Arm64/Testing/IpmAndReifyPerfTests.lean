@@ -402,4 +402,104 @@ theorem frame_compound_hyp_after_inner_framing (A B C D : SepProp) :
   ipm enter as [hB, hACD]
   ipm frame [hB, hACD]
 
+/-! ## 5. `prove_bytes_eq`, `prove_bytes_len`, & `prove_atom_eq` 38 KiB Perf & Regression Tests -/
+
+public section
+
+@[expose] noncomputable def reified38076DataAtom : ObjDataAtom :=
+  reify_gen_atom% "AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom"
+
+end
+
+-- All 38,076-byte tests below run at DEFAULT `maxRecDepth` (`512`) with zero overrides.
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_38k_cert :
+    AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes.length = 38076 := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_38k_cert_eq_atom_size :
+    AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes.length =
+      AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.size := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_38k_atom_bytes :
+    AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.bytes.length =
+      AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.size := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_38k_reified_flipped :
+    38076 = reified38076DataAtom.bytes.length := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_noncanon_append :
+    (smallRaw32OfNat ++ smallRaw4OfNat).length = 36 := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_len_empty :
+    ([] : List (BitVec 8)).length = 0 := by
+  prove_bytes_len
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_eq_38k_atom_vs_cert :
+    AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.bytes =
+      AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes := by
+  prove_bytes_eq
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_bytes_eq_38k_reified_vs_include :
+    reified38076DataAtom.bytes = AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.bytes := by
+  prove_bytes_eq
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_atom_eq_38k_data_cross_repr :
+    reified38076DataAtom = AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom := by
+  prove_atom_eq
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_atom_eq_12k_code_cross_repr :
+    reified12288CodeAtom = AtomSep.Testing.ReifyAtomFixture.extLarge12288CodeAtom := by
+  prove_atom_eq
+
+set_option maxHeartbeats 200000 in
+theorem test_prove_atom_eq_38k_bytes_proj :
+    reified38076DataAtom.bytes = AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes := by
+  prove_atom_eq
+
+/-- error: prove_bytes_len: byte list has length 38076, which is not definitionally equal to `38075` -/
+#guard_msgs in
+theorem test_prove_bytes_len_mismatch :
+    AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes.length = 38075 := by
+  prove_bytes_len
+
+/-- error: prove_bytes_eq: bytes differ at offset 0 (53 vs 54) -/
+#guard_msgs in
+theorem test_prove_bytes_eq_mismatch :
+    AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom.bytes =
+      AtomSep.Testing.ReifyAtomFixture.extLarge38076MismatchAtom.bytes := by
+  prove_bytes_eq
+
+/-- error: prove_atom_eq: failed to prove `.bytes` equality at bounded depth -/
+#guard_msgs in
+theorem test_prove_atom_eq_mismatch :
+    AtomSep.Testing.ReifyAtomFixture.extLarge38076DataAtom =
+      AtomSep.Testing.ReifyAtomFixture.extLarge38076MismatchAtom := by
+  prove_atom_eq
+
+-- Direct `proveConcreteBytesLen?` MetaM verification at 38,076 bytes (kernel type-check).
+run_meta do
+  let env := (← getEnv).setExporting false
+  let e := mkConst ``AtomSep.Testing.ReifyAtomFixture.extCert38076Bytes
+  match AtomSep.ObjLink.proveConcreteBytesLen? env e with
+  | none => throwError "proveConcreteBytesLen? failed on 38076B extCert38076Bytes"
+  | some (n, prf) =>
+    if n != 38076 then
+      throwError "proveConcreteBytesLen? returned {n}, expected 38076"
+    check prf
+
 end AtomSep.Testing.IpmAndReifyPerf

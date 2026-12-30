@@ -21,6 +21,8 @@ public import X86.Testing.Harness.SyscallExec
 public import X86.Testing.Harness.Serve
 public import X86.Testing.Harness.DifferentialEval
 public import X86.Testing.Proofs.EncoderDecoder
+public import X86.Testing.Regression.MtSemantics
+public import X86.Testing.Regression.SyscallParityAndMm
 
 /-!
 # `X86.Testing`: Conformance, CT Effect Checks, & Differential Harness (`Role::Test`)
@@ -39,4 +41,7 @@ Umbrella module re-exporting:
 - `X86.Testing.Harness.{Encode,SyscallExec,Serve,DifferentialEval}`: canonical x86-64 encoder,
   deterministic Linux syscall runner, JSON oracle server, and `x86_diff_eval` CLI.
 - `X86.Testing.Proofs.EncoderDecoder`: kernel-checked encoder-decoder round-trip proofs.
+- `X86.Testing.Regression.MtSemantics`: regression tests for unified x86-64 SC multi-threaded
+  operational semantics (`MtState`, `MtStep`, `clone`/`exit`/`exit_group`/`futex`/`gettid`/
+  `set_tid_address`/`sched_yield`, and atomic `LOCK XADD`/`LOCK CMPXCHG` interleavings).
 -/

@@ -191,9 +191,9 @@ theorem step_sys_mmap_fixed_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
 private theorem syscall_standard_madvise_dispatch :
     ∀ s s' : State, s.readReg64 .x8 = SYS_MADVISE →
       Syscall.standard s s' →
-      AsmCore.SyscallHandlerRel.ofFn AsmCore.execMadvise Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os
+      AsmCore.execMadviseRel Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os
         (fun r => s' = Arm64.applySyscallResult s r) :=
-  syscall_standard_det_dispatch rfl fun _ => rfl
+  fun _ _ hx8 hs' => (syscall_standard_of_find hx8 rfl).mp hs'
 
 /-- `SYS_madvise` (`233`) with any `advice` whose sign-extended 32-bit `W2` value fails Linux `7.3`'s
     upfront `madvise_behavior_valid` check (`isMadviseBehaviorValid ((rb.x2.truncate 32).signExtend 64) = false`):
@@ -208,7 +208,7 @@ theorem step_sys_madvise_invalid_advice_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq (fPre := {}) halign
     (by simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]; exact Iris.BI.sep_emp.mpr)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_invalid_advice arm64SyscallEnv hinv)
+    (linuxStep_madviseRel_invalid_advice arm64SyscallEnv hinv)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
       simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]
@@ -230,7 +230,7 @@ theorem step_sys_madvise_zero_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq (fPre := {}) halign
     (by simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]; exact Iris.BI.sep_emp.mpr)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_zero arm64SyscallEnv hadv hpg hlen0 hlim)
+    (linuxStep_madviseRel_zero arm64SyscallEnv hadv hpg hlen0 hlim)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
       simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]
@@ -248,17 +248,20 @@ theorem step_sys_madvise_noop_raw {pc : BitVec 64} {rb : MachineRegs}
     (hlen_pos : 0 < rb.x1.toNat)
     (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) refund) :
+    let size := pageAlignUp rb.x1.toNat
     RawStepAt4 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag f)
-      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag f) := by
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗ ownFrag (fragAnonRange rb.x0 size))
+      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag f ∗
+            ownFrag (fragAnonRange rb.x0 size)) := by
+  intro size
   rcases hreg.toCore with ⟨fCore, rfl, hcore⟩
   refine rawStepAt4_of_linuxSyscallStep_eq halign
-    (by simp only [ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_noop arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
+    (linuxStep_madviseRel_noop arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
-      simp only [ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]
       exact .rfl)
 
 /-- `SYS_madvise` (`233`) with `MADV_WIPEONFORK` (`18`) on an owned anonymous mapped region
@@ -283,7 +286,7 @@ theorem step_sys_madvise_wipeonfork_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq halign
     (by simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_wipeonfork arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
+    (linuxStep_madviseRel_wipeonfork arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
       simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]
@@ -313,7 +316,39 @@ theorem step_sys_madvise_dontneed_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq halign
     (by simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_dontneed arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
+    (linuxStep_madviseRel_dontneed arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
+    (fun ret fPost ⟨hret, hf⟩ => by
+      subst hret; subst hf
+      simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange, ownFrag_op]
+      exact .rfl)
+    (hcodePost := fun _ fPost ⟨_, hf⟩ a ag hc => by
+      subst hf
+      simp only [LinuxMemFrag.op_codeMem, LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragAnonRange] at hc
+      cases hc)
+
+/-- `SYS_madvise` (`233`) with `MADV_DONTNEED_LOCKED` (`24`) on an owned RW anonymous region:
+    identical semantics to `MADV_DONTNEED` in the unlocked-page model. -/
+theorem step_sys_madvise_dontneed_locked_raw {pc : BitVec 64} {rb : MachineRegs}
+    {f : MachineFrag}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MADVISE)
+    (hadv : rb.x2 = MADV_DONTNEED_LOCKED)
+    (hpg : rb.x0.toNat % PAGE_SIZE = 0)
+    (hlen_pos : 0 < rb.x1.toNat)
+    (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
+    (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) (pageAlignUp rb.x1.toNat)) :
+    let size := pageAlignUp rb.x1.toNat
+    RawStepAt4 0xd4000001#32 pc
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗ ownFrag (fragAnonRange rb.x0 size))
+      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
+            ownFrag (fragPtsTo rb.x0 (.own 1) (List.replicate size 0#8)) ∗
+            ownFrag (fragAnonRange rb.x0 size)) := by
+  intro size
+  rcases hreg.toCore with ⟨fCore, rfl, hcore⟩
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
+    hnr syscall_standard_madvise_dispatch
+    (linuxStep_madviseRel_dontneed_locked arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange, ownFrag_op]
@@ -348,7 +383,7 @@ theorem step_sys_madvise_free_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq halign
     (by simp only [ofLinux_op, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_madvise_dispatch
-    (linuxStep_madvise_free arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
+    (linuxStep_madviseRel_free arm64SyscallEnv hadv hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
       simp only [ofLinux_op, ofLinux_fragLazyFree, ofLinux_fragAnonRange, ownFrag_op]
@@ -390,7 +425,7 @@ theorem machineRelProp_setMem_writeBytes_lazyFree {s : State} {ea : BitVec 64}
   obtain ⟨hlen, _⟩ := canWrite_of_fragLazyFree hrel
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_oracle, hr_oracleIdx, hr_oom, hr_ic⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_oracle, hr_oracleIdx, hr_oom, hr_ic, hr_mp⟩
   let m' := s.mem.writeBytes ea newBs
   have hregs_eq : MachineRegs.ofState (s.setMem m') = MachineRegs.ofState s :=
     MachineRegs.ofState_setMem s m'
@@ -400,7 +435,7 @@ theorem machineRelProp_setMem_writeBytes_lazyFree {s : State} {ea : BitVec 64}
             exact hr_regs,
           hr_tpidr, ?_, ?_, ?_, hr_brk, hr_phys, hr_fds, hr_fdc,
           hr_stdin, hr_stdout, hr_stderr, hr_fs, ?_, hr_sa, hr_sas, hr_excl,
-          hr_oracle, hr_oracleIdx, hr_oom, ?_⟩
+          hr_oracle, hr_oracleIdx, hr_oom, ?_, ?_⟩
   · -- `dataMem`
     intro a c hc
     have hpw := writeBytes_pointwise s.mem ea newBs hlen a
@@ -455,8 +490,8 @@ theorem machineRelProp_setMem_writeBytes_lazyFree {s : State} {ea : BitVec 64}
       · show m'.read8 a = b; simp only [Mem.read8, m', hpw]; exact hr8
   · -- `anonMem`
     intro a ag hc
-    obtain ⟨hag, hanon⟩ := hr_anon a ag hc
-    refine ⟨hag, fun hmap' => ?_⟩
+    obtain ⟨hag, hanon, hns⟩ := hr_anon a ag hc
+    refine ⟨hag, fun hmap' => ?_, hns⟩
     have hmap : (s.mem.perm a).mapped = true := by
       change (m'.perm a).mapped = true at hmap'
       rwa [perm_writeBytes] at hmap'
@@ -488,8 +523,13 @@ theorem machineRelProp_setMem_writeBytes_lazyFree {s : State} {ea : BitVec 64}
       · dsimp only [arm64LinuxCpuView]; show m'.perm a = some Perm.rx; rw [perm_writeBytes]; exact hperm_rx
       · dsimp only [arm64LinuxCpuView]; show m'.isLazyFree a = false; simp only [Mem.isLazyFree, m', hpw]; exact hnlf
       · dsimp only [arm64LinuxCpuView]; show m'.read8 a = b; simp only [Mem.read8, m', hpw]; exact hr8
+  · -- `mappedPages`
+    intro p
+    exact mappedPageOptRel_mono_mapped (fun a hmp => by
+      show (m'.perm a).mapped = true
+      rw [perm_writeBytes]; exact hmp) (hr_mp p)
 
-/-- `StateInterp` basic-update step for a memory store onto `MADV_FREE` writable bytes
+/-- `StateInterpMon` basic-update step for a memory store onto `MADV_FREE` writable bytes
     `fragLazyFree ea newBs.length` with `UserVaMapped s.mem` and `s'.fpcr = s.fpcr`, dirtying the
     PTE (`lazyFree := false`) and initializing them to `fragPtsTo ea (.own 1) newBs`. -/
 theorem step_mem_write_lazyFree_va_bupd {pc nextPc ea : BitVec 64}
@@ -514,28 +554,30 @@ theorem step_mem_write_lazyFree_va_bupd {pc nextPc ea : BitVec 64}
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails ∧
-      s'.fpcr = s.fpcr) :
-    ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      s'.fpcr = s.fpcr)
+    (hnm : isMovprfxInstr inst = false := by rfl) :
+    ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
         (ownFrag (fragRegs rb) ∗ ownFrag (fragLazyFree ea newBs.length))) ⊢
       |==> ∃ nextPc' : BitVec 64,
         iprop(⌜(execInstPure inst s).status = .Running ∧
                (execInstPure inst s).pc = nextPc'⌝ ∗
-              StateInterp (execInstPure inst s) ∗
+              StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+                (execInstPure inst s) ∗
               (⌜nextPc' = nextPc⌝ ∗ (ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)))) := by
-  intro s hrun hpc
+  intro mon s hrun hpc
   have hdrop :
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
         (ownFrag (fragRegs rb) ∗ ownFrag (fragLazyFree ea newBs.length))) ⊢
-      iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length)) := by
+      iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length)) := by
     rw [ownFrag_op]
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
   refine hdrop.trans ?_
   have hrel_pre :
-      iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length)) ⊢
+      iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length)) ⊢
       iprop(⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s (fragRegs rb • fragLazyFree ea newBs.length)⌝ ∗
-        (StateInterp s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length))) :=
-    assert_pure_l (stateInterp_ownFrag_rel_va_sig s _)
+        (StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragLazyFree ea newBs.length))) :=
+    assert_pure_l (stateInterpMon_ownFrag_rel_va_sig mon s _)
   refine hrel_pre.trans ?_
   refine pure_sep_elim_l fun ⟨hva, _, hrel0⟩ => ?_
   have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
@@ -544,7 +586,10 @@ theorem step_mem_write_lazyFree_va_bupd {pc nextPc ea : BitVec 64}
   obtain ⟨_, hcw⟩ := canWrite_of_fragLazyFree hrel_lf
   obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl', hfpcr'⟩ :=
     heval s hrun hpc hrb hva hcw
-  refine (stateInterp_ownFrag_bupd_update (b := fragRegs rb • fragLazyFree ea newBs.length)
+  refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon)
+    (mon' := arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+    (hcpu := execInstPure_cpu inst s)
+    (b := fragRegs rb • fragLazyFree ea newBs.length)
     (b' := fragRegs rb' • fragPtsTo ea (.own 1) newBs) (fun bf hrel => by
       have hrel_comm : MachineRelProp s (fragLazyFree ea newBs.length • (fragRegs rb • bf)) := by
         have heq : (fragRegs rb • fragLazyFree ea newBs.length) • bf =
@@ -559,19 +604,23 @@ theorem step_mem_write_lazyFree_va_bupd {pc nextPc ea : BitVec 64}
       have hstep2 := machineRelProp_update_regs (s := s.setMem (s.mem.writeBytes ea newBs))
         (s' := execInstPure inst s) (rb := rb) (rb' := rb')
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hsm' hsp'
-        (execInstPure_icache_rank_mono inst s)
+        (execInstPure_icache_rank_mono inst s) (by rw [execInstPure_os_eq]; rfl)
       rw [← Iris.ORA.assoc]
       exact hstep2)
     (fun h => execInstPure_userVaMapped inst h)
     (execInstPure_sigStateInv inst hst')
-    (fun h => hfpcr'.trans h)).trans ?_
+    (fun h => hfpcr'.trans h)
+    (hmov := fun h => execInstPure_pendingMovprfx_none inst h
+      (by cases inst with | sve op => cases op <;> exact hnm | _ => rfl))
+    (hzva := execInstPure_zvaGranule inst s)
+    (hcl := execInstPure_cacheLine inst s)).trans ?_
   rw [ownFrag_op]
   apply Iris.BIUpdate.mono
   refine Iris.BI.exists_intro_trans nextPc ?_
   refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
   exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
-/-- `StateInterp` basic-update step for a memory store onto `MADV_FREE` writable bytes
+/-- `StateInterpMon` basic-update step for a memory store onto `MADV_FREE` writable bytes
     `fragLazyFree ea newBs.length`, dirtying the PTE (`lazyFree := false`) and initializing them
     to `fragPtsTo ea (.own 1) newBs`. -/
 theorem step_mem_write_lazyFree_bupd {pc nextPc ea : BitVec 64}
@@ -595,19 +644,21 @@ theorem step_mem_write_lazyFree_bupd {pc nextPc ea : BitVec 64}
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
-    ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hnm : isMovprfxInstr inst = false := by rfl) :
+    ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
         (ownFrag (fragRegs rb) ∗ ownFrag (fragLazyFree ea newBs.length))) ⊢
       |==> ∃ nextPc' : BitVec 64,
         iprop(⌜(execInstPure inst s).status = .Running ∧
                (execInstPure inst s).pc = nextPc'⌝ ∗
-              StateInterp (execInstPure inst s) ∗
+              StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+                (execInstPure inst s) ∗
               (⌜nextPc' = nextPc⌝ ∗ (ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)))) :=
   step_mem_write_lazyFree_va_bupd (fun s hrun hpc hrb _ hcw => by
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
       heval s hrun hpc hrb hcw
     exact ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl',
-      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩)
+      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) hnm
 
 end AtomSep

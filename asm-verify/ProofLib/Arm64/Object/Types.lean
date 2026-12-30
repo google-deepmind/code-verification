@@ -574,6 +574,99 @@ theorem relaxableGotPairAt_mem {atom : CodeAtom} {off : Nat} {rd : BitVec 32} {r
         else
           none
 
+/-- Certify `relaxableAdrpAddAt atom off = some (rd, r1)` from pre-certified relocations,
+    propositional target/addend equality (`O(1)` via `rfl`, avoiding `String.beq`), and
+    pre-certified 32-bit template words `(w0, w1)` (e.g. from `CodeWordTree.lookupRaw`). -/
+theorem relaxableAdrpAddAt_of_words {atom : CodeAtom} {off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .adrpHi21 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .addLo12 := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd : r1.addend = r2.addend := by rfl)
+    (hw0 : Arm64.word32OfBytesLE atom.bytes off = w0)
+    (hw1 : Arm64.word32OfBytesLE atom.bytes (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       isAdrpWord (0x90000000#32 ||| rd) &&
+       isAddImm64Word w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableAdrpAddAt atom off = some (rd, r1) := by
+  unfold relaxableAdrpAddAt
+  simp only [hrel1, hkind1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hrel2, hw0, hw1,
+    hrd, hkind2, htgt, hadd, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
+
+/-- Certify `relaxableGotPairAt atom off = some (rd, r1)` from pre-certified relocations,
+    propositional target equality (`O(1)` via `rfl`, avoiding `String.beq`), and
+    pre-certified 32-bit template words `(w0, w1)`. -/
+theorem relaxableGotPairAt_of_words {atom : CodeAtom} {off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .adrGotPage := by rfl)
+    (hadd1 : r1.addend = 0 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .ld64GotLo12Nc := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd2 : r2.addend = 0 := by rfl)
+    (hw0 : Arm64.word32OfBytesLE atom.bytes off = w0)
+    (hw1 : Arm64.word32OfBytesLE atom.bytes (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       Arm64.Obj.isLdr64UnsignedWord w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableGotPairAt atom off = some (rd, r1) := by
+  unfold relaxableGotPairAt
+  simp only [hrel1, hkind1, hadd1, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    hrel2, hw0, hw1, hrd, hkind2, htgt, hadd2, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
+
+/-- Certify `relaxableTlsIePairAt atom off = some (rd, r1)` from pre-certified relocations,
+    propositional target equality (`O(1)` via `rfl`, avoiding `String.beq`), and
+    pre-certified 32-bit template words `(w0, w1)`. -/
+theorem relaxableTlsIePairAt_of_words {atom : CodeAtom} {off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .tlsieAdrGottprelPage21 := by rfl)
+    (hadd1 : r1.addend = 0 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .tlsieLd64GottprelLo12Nc := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd2 : r2.addend = 0 := by rfl)
+    (hw0 : Arm64.word32OfBytesLE atom.bytes off = w0)
+    (hw1 : Arm64.word32OfBytesLE atom.bytes (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       Arm64.Obj.isLdr64UnsignedWord w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableTlsIePairAt atom off = some (rd, r1) := by
+  unfold relaxableTlsIePairAt
+  simp only [hrel1, hkind1, hadd1, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    hrel2, hw0, hw1, hrd, hkind2, htgt, hadd2, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
+
+/-- Certify `(match opt with | some (_, r) => r.target == tgt | none => false) = true`
+    in `O(1)` from a certified pair equality `hpair : opt = some (rd, r1)` and propositional
+    target equality `htgt : r1.target = tgt` (avoiding kernel `String.beq` evaluation). -/
+theorem relaxablePair_match_target_eq_true
+    {opt : Option (BitVec 32 × RelocSite)} {rd : BitVec 32} {r1 : RelocSite} {tgt : TargetRef}
+    (hpair : opt = some (rd, r1)) (htgt : r1.target = tgt := by rfl) :
+    (match (generalizing := false) opt with | some (_, r) => r.target == tgt | none => false) = true := by
+  simp only [hpair, htgt, beq_self_eq_true]
+
 /-- Check whether `wElf` realizes single-instruction relocation `r` on template word `w0` at `(pc, off)`. -/
 @[expose] def singleRelocRealizesWord (atomId : AtomId) (pl : LinkPlacement) (pc : BitVec 64)
     (off : Nat) (w0 wElf : BitVec 32) (r : RelocSite) : Bool :=
@@ -824,6 +917,102 @@ termination_by structural n => n
       (atom.wordAtRange startOff endOff (off + 4))
   else
     none
+
+/-- Certify `relaxableAdrpAddAtRange atom startOff endOff off = some (rd, r1)` from pre-certified
+    range bounds, relocations, propositional target/addend equality (`O(1)` via `rfl`), and
+    pre-certified 32-bit range words `(w0, w1)`. -/
+theorem relaxableAdrpAddAtRange_of_words {atom : CodeAtom} {startOff endOff off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hstart : startOff ≤ off)
+    (hbound : off + 8 ≤ endOff)
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .adrpHi21 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .addLo12 := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd : r1.addend = r2.addend := by rfl)
+    (hw0 : atom.wordAtRange startOff endOff off = w0)
+    (hw1 : atom.wordAtRange startOff endOff (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       isAdrpWord (0x90000000#32 ||| rd) &&
+       isAddImm64Word w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableAdrpAddAtRange atom startOff endOff off = some (rd, r1) := by
+  unfold relaxableAdrpAddAtRange
+  simp only [decide_eq_true (And.intro hstart hbound), ↓reduceIte, hw0, hw1]
+  unfold relaxableAdrpAddWords
+  simp only [hrel1, hkind1, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hrel2, hrd, hkind2,
+    htgt, hadd, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
+
+/-- Certify `relaxableGotPairAtRange atom startOff endOff off = some (rd, r1)` from pre-certified
+    range bounds, relocations, propositional target equality (`O(1)` via `rfl`), and
+    pre-certified 32-bit range words `(w0, w1)`. -/
+theorem relaxableGotPairAtRange_of_words {atom : CodeAtom} {startOff endOff off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hstart : startOff ≤ off)
+    (hbound : off + 8 ≤ endOff)
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .adrGotPage := by rfl)
+    (hadd1 : r1.addend = 0 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .ld64GotLo12Nc := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd2 : r2.addend = 0 := by rfl)
+    (hw0 : atom.wordAtRange startOff endOff off = w0)
+    (hw1 : atom.wordAtRange startOff endOff (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       Arm64.Obj.isLdr64UnsignedWord w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableGotPairAtRange atom startOff endOff off = some (rd, r1) := by
+  unfold relaxableGotPairAtRange
+  simp only [decide_eq_true (And.intro hstart hbound), ↓reduceIte, hw0, hw1]
+  unfold relaxableGotPairWords
+  simp only [hrel1, hkind1, hadd1, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    hrel2, hrd, hkind2, htgt, hadd2, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
+
+/-- Certify `relaxableTlsIePairAtRange atom startOff endOff off = some (rd, r1)` from pre-certified
+    range bounds, relocations, propositional target equality (`O(1)` via `rfl`), and
+    pre-certified 32-bit range words `(w0, w1)`. -/
+theorem relaxableTlsIePairAtRange_of_words {atom : CodeAtom} {startOff endOff off : Nat}
+    {r1 r2 : RelocSite} {w0 w1 rd : BitVec 32}
+    (hstart : startOff ≤ off)
+    (hbound : off + 8 ≤ endOff)
+    (hrel1 : relocSiteAt atom.relocs off = some r1)
+    (hkind1 : r1.kind = .tlsieAdrGottprelPage21 := by rfl)
+    (hadd1 : r1.addend = 0 := by rfl)
+    (hrel2 : relocSiteAt atom.relocs (off + 4) = some r2)
+    (hkind2 : r2.kind = .tlsieLd64GottprelLo12Nc := by rfl)
+    (htgt : r1.target = r2.target := by rfl)
+    (hadd2 : r2.addend = 0 := by rfl)
+    (hw0 : atom.wordAtRange startOff endOff off = w0)
+    (hw1 : atom.wordAtRange startOff endOff (off + 4) = w1)
+    (hrd : w0 &&& 0x1f#32 = rd := by rfl)
+    (hchk :
+      (isAdrpWord w0 &&
+       Arm64.Obj.isLdr64UnsignedWord w1 &&
+       (rd == (w1 &&& 0x1f#32)) &&
+       (rd == ((w1 >>> 5) &&& 0x1f#32)) &&
+       (rd != 0x1f#32)) = true := by rfl) :
+    relaxableTlsIePairAtRange atom startOff endOff off = some (rd, r1) := by
+  unfold relaxableTlsIePairAtRange
+  simp only [decide_eq_true (And.intro hstart hbound), ↓reduceIte, hw0, hw1]
+  unfold relaxableTlsIePairWords
+  simp only [hrel1, hkind1, hadd1, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    hrel2, hrd, hkind2, htgt, hadd2, beq_self_eq_true, Bool.true_and]
+  rw [hchk]
+  rfl
 
 /-- True when `off` (`startOff + 4 ≤ off`) is the second word of a relaxable pair inside `[startOff, endOff)`. -/
 @[expose] def isRelaxableSecondWordRange (atom : CodeAtom) (startOff endOff off : Nat) : Bool :=

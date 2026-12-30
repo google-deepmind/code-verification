@@ -467,7 +467,9 @@ theorem checkArm64AtomBlockInsns_sound
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
         (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
-          targetPc (V4CallSpec.toCallSpec sig spec)))
+          targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec)))
     (hGoIndCalls : hints.goFpRedZone = true →
       ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
         (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
@@ -647,7 +649,10 @@ theorem checkArm64AtomBlockInsns_sound
     (hContBupd : trackSlots = true → ∀ pc', (|==> cont pc') ⊢ cont pc')
     (hUnwindExit : trackSlots = true → ∀ pc',
       (StackBelow (hints.stackEntryBase rb0.sp) cap ∗ onUnwind pc' ∗ tpidrOpt tpidrMode tp) ⊢ cont pc')
-    (hUnwindFalse : trackSlots = false → ∀ pc', onUnwind pc' ⊢ ⌜False⌝) :
+    (hUnwindFalse : trackSlots = false → ∀ pc', onUnwind pc' ⊢ ⌜False⌝)
+    (hCpu : hints.reqCpu ≠ .baseline →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true) :=
+      by exact fun h => absurd rfl h) :
     ∀ (count curOff : Nat) (st : Arm64StepState) (freeSlots : List Int)
       (d64Spills : List (Arm64Loc × Int)) (remOps : List Op)
       (fs : FrameState Arm64Loc) (env : List Val) (tr : List (AsmCore.Effect RegWidth))
@@ -682,7 +687,7 @@ theorem checkArm64AtomBlockInsns_sound
           remOps env (fun env' =>
             wpTerm (arm64V4ArchOpt svcNoTpidr) .erased envCtx blkId jump post tailPost term env')) ⊢
       WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 curOff) cont := by
-  have H : BlockInsnsHyps tpidrMode exactPres outerFlavor trackSlots atom pl ctx ccTable cc hints fn onExit onUnwind envCtx tp rb0 cap maxCalleeStack calleeStack tailAllocStack indCalleeStack indCalleeExtStack tailAllocIndStack ab blkId blkOps term post tailPost jump cont := ⟨hBlkMem, hAlignAtom, hFrameMod, hSp0Al, hRedSp, hGoOuter, hAb0, hCap, hStackLe, hTailStackLe, hTailAllocStackLe, hIndStackLe, hTailIndStackLe, hIndExtStackLe, hIndExtTailStackLe, hTailAllocIndStackLe, hPres, hExact, hChunksAlloc, hReclaim, hTopSplit, hCode, hVen, hDataRefs, hSyms, hGotRefs, hGotPairs, hTlsDescRefs, hCalls, hGoCalls, hIndCalls, hGoIndCalls, hCallsInd, hGoCallsInd, hCallsIndExt, hGoCallsIndExt, hTailAllocIndCalls, hJumpTablesExt, hTailStackNoAlloc, hTailPostNoAlloc, hTailPostAlloc, hTailMode, hExit, hNoSlot, hContBupd, hUnwindExit, hUnwindFalse⟩
+  have H : BlockInsnsHyps tpidrMode exactPres outerFlavor trackSlots atom pl ctx ccTable cc hints fn onExit onUnwind envCtx tp rb0 cap maxCalleeStack calleeStack tailAllocStack indCalleeStack indCalleeExtStack tailAllocIndStack ab blkId blkOps term post tailPost jump cont := ⟨hBlkMem, hAlignAtom, hFrameMod, hSp0Al, hRedSp, hGoOuter, hAb0, hCap, hStackLe, hTailStackLe, hTailAllocStackLe, hIndStackLe, hTailIndStackLe, hIndExtStackLe, hIndExtTailStackLe, hTailAllocIndStackLe, hPres, hExact, hChunksAlloc, hReclaim, hTopSplit, hCode, hVen, hDataRefs, hSyms, hGotRefs, hGotPairs, hTlsDescRefs, hCalls, hGoCalls, hIndCalls, hGoIndCalls, hCallsInd, hGoCallsInd, hCallsIndExt, hGoCallsIndExt, hTailAllocIndCalls, hJumpTablesExt, hTailStackNoAlloc, hTailPostNoAlloc, hTailPostAlloc, hTailMode, hExit, hNoSlot, hContBupd, hUnwindExit, hUnwindFalse, hCpu⟩
   intro count0 curOff0 st0 freeSlots0 d64Spills0 remOps0 fs0 env0 tr0 s0
     hCompat0 hSlots0 hOpsSub0 hLive0 hNoD640 hChk0 hNoTp0 hNoSvc0
   rw [checkArm64AtomBlockInsns_eq_true_iff] at hChk0
@@ -931,7 +936,7 @@ private theorem tailCall_noAlloca_of_guard {chunks : List FrameChunk} {fn : V4Fn
 
 public section
 
-theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
+theorem arm64AtomBridge_abiLowerSoundTermOptGenAtCpu
     (entryOff : Nat)
     (tpidrMode : Option Dfrac) (exactPres : Bool) {svcNoTpidr : Bool} {outerFlavor : AbiFlavor}
     (onExit : AsmCore.Process.ProcessOutcome → Prop)
@@ -952,7 +957,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
       atomHasNoD64Spill atom hints = true)
     (hCode : ctx ⊢ CodeAtomLoaded atom pl)
     (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
-    (hChk : checkArm64AtomAtOff entryOff atom ccTable hints fn = true)
+    (hChk : checkArm64AtomAtOffCpu entryOff atom ccTable hints fn = true)
+    (hCpu : hints.reqCpu ≠ .baseline →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true))
     (hNoTp : tpidrMode = none → checkAtomNoMrsTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
     (hNoSvc : svcNoTpidr = true ∨ tpidrMode = some .discarded ∨
       (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
@@ -1062,7 +1069,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
         (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
-          targetPc (V4CallSpec.toCallSpec sig spec)))
+          targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (frameChunksCallerSp hints.frameSize hints.chunks ab) spec)))
     (hCallsInd : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
         (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
@@ -1112,7 +1121,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       desc ∈ hints.tlsDescRefs →
       (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -1132,8 +1143,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
             (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∨ₛ
            (StackBelow rb.sp cap ∗ onUnwind pc')) ∗
          tpidrOpt tpidrMode tp) := by
+  let _ := hNoStxr
   -- Unpack whole-atom checker hypotheses
-  unfold checkArm64AtomAtOff checkArm64AtomHeaderForAt at hChk
+  unfold checkArm64AtomAtOffCpu checkArm64AtomHeaderForAtCpu at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hChk
   rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hNotGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
@@ -1366,7 +1378,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
                     rw [← frameChunksCallerSp_frameChunksAb rb.sp hints.frameSize hints.chunks]
                     exact hCalls ab desc calleeCc sig spec hAbLayout hHasCall)
                   (fun h => Bool.noConfusion (hNotGo.symm.trans h))
-                  (fun _ desc calleeCc targetPc spec => hIndCalls ab desc calleeCc targetPc spec hAbLayout)
+                  (fun _ desc calleeCc targetPc spec => by
+                    rw [← frameChunksCallerSp_frameChunksAb rb.sp hints.frameSize hints.chunks]
+                    exact hIndCalls ab desc calleeCc targetPc spec hAbLayout)
                   (fun h => Bool.noConfusion (hNotGo.symm.trans h))
                   (fun _ desc calleeCc sig fnPtr spec => hCallsInd ab desc calleeCc sig fnPtr spec hAbLayout)
                   (fun h => Bool.noConfusion (hNotGo.symm.trans h))
@@ -1592,6 +1606,7 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
                     refine Entails.trans ?_ (bupd_intro _)
                     exact Entails.trans (by sep_perm) (sepConj_mono_left _ (sepOr_intro_right _ _)))
                   (fun h => by cases h)
+                  hCpu
                   bh.insnsLen bh.off st1 bh.freeSlots bh.d64Spills ops1 fs
                 have hUndefSound := checkArm64AtomUndefLocs_sound (useTpidr := false) (svcNoTpidr := svcNoTpidr)
                   cc (effErased ∗ ctx) (envCtx ab)
@@ -1734,6 +1749,480 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
         refine Entails.trans hMP ?_
         refine Entails.trans hMP ?_
         exact sepImp_mp _ _
+
+theorem arm64AtomBridge_abiLowerSoundTermOptGenAt
+    (entryOff : Nat)
+    (tpidrMode : Option Dfrac) (exactPres : Bool) {svcNoTpidr : Bool} {outerFlavor : AbiFlavor}
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (onUnwind : BitVec 64 → SepProp)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : (AllocaId → BitVec 64) → Arm64EnvCtx)
+    (tailWrap : (AllocaId → BitVec 64) → (List Val → SepProp) → List Val → SepProp)
+    (maxCalleeStack : Nat)
+    (calleeStack tailAllocStack : Arm64AtomCalleeDesc → Nat)
+    (indCalleeStack : Arm64IndCallDesc → Nat)
+    (indCalleeExtStack tailAllocIndStack : Arm64IndCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : exactPres = false → PreservedSubFor outerFlavor cc)
+    (hExact : exactPres = true →
+      hints.callees = [] ∧ hints.indCalls = [] ∧ hints.indCallees = [] ∧
+      hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧ hints.tailAllocIndCallees = [] ∧
+      atomHasNoD64Spill atom hints = true)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hChk : checkArm64AtomAtOff entryOff atom ccTable hints fn = true)
+    (hNoTp : tpidrMode = none → checkAtomNoMrsTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
+    (hNoSvc : svcNoTpidr = true ∨ tpidrMode = some .discarded ∨
+      (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
+      fnUsesSyscall fn = false)
+    (hStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.maxCalleeStack → calleeStack d ≤ maxCalleeStack)
+    (hTailStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      calleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailAllocStackLe : ∀ d ∈ hints.tailAllocCallees, tailAllocStack d ≤ hints.frameSize + maxCalleeStack)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.maxCalleeStack →
+      indCalleeStack d ≤ maxCalleeStack)
+    (hTailIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      indCalleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hIndExtStackLe : ∀ d ∈ hints.indCalleesExt, indCalleeExtStack d ≤ maxCalleeStack)
+    (hIndExtTailStackLe : ∀ d ∈ hints.indCalleesExt, indCalleeExtStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailAllocIndStackLe : ∀ d ∈ hints.tailAllocIndCallees,
+      tailAllocIndStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailWrapNoAlloc : ∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      hints.chunks.any (fun | .localAlloca _ _ => true | _ => false) = false →
+      tailWrap ab tailPost rets ⊢ |==> tailPost rets)
+    (hTailWrapAlloc : ∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      hints.tailAllocIndCallees ≠ [] →
+      tailWrap ab tailPost rets ⊢ |==> tailPost rets)
+    (hCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      (∃ b ∈ fn.blocks, ∃ argVars, Op.call desc.sym desc.ccId argVars ∈ b.ops) →
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      (envCtx ab).calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
+        (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpecAtSp sig (frameChunksCallerSp hints.frameSize hints.chunks ab) spec)))
+    (hTailMode :
+      ((frameChunksNoLocalAllocas hints.chunks = true ∨
+        atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+        (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+          d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+          calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks)) ∧
+       (∀ d ∈ hints.tailAllocCallees, False) ∧
+       (∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.callees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        pl.isUndefWeakTarget desc.target = false ∧
+        (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
+          (pl.resolveTarget desc.target desc.addend)
+          (V4CallSpec.toCallSpec sig spec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        tailWrap ab tailPost rets ⊢ |==> (allocaRes fn.allocas ab ∗ tailPost rets))) ∨
+      ((∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        hints.tailAllocCallees.isEmpty = true →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.callees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        ∃ realSpec : V4CallSpec SepProp,
+          (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+          (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+          pl.isUndefWeakTarget desc.target = false ∧
+          (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩
+            (pl.resolveTarget desc.target desc.addend)
+            (V4CallSpec.toCallSpec sig realSpec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.tailAllocCallees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (tailAllocStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        ∃ realSpec : V4CallSpec SepProp,
+          (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+          (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+          pl.isUndefWeakTarget desc.target = false ∧
+          (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩
+            (pl.resolveTarget desc.target desc.addend)
+            (V4CallSpec.toCallSpec sig realSpec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        tailWrap ab tailPost rets ⊢ |==> tailPost rets)))
+    (hDataRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64DataRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.dataRefs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend)
+    (hSyms : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomSymDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.syms →
+      (envCtx ab).symAddr desc.sym = pl.resolveTarget desc.target desc.addend)
+    (hIndCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
+        (calleeCc : CallConv Arm64Loc) (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      (envCtx ab).callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
+          targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (frameChunksCallerSp hints.frameSize hints.chunks ab) spec)))
+    (hCallsInd : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
+        fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hCallsIndExt : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCalleesExt →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeExtStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
+        fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hTailAllocIndCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.tailAllocIndCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (tailAllocIndStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ∃ realSpec : V4CallSpec SepProp,
+        (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+        (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+        (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩
+          fnPtr (V4CallSpec.toCallSpec sig realSpec)))
+    (hJumpTablesExt : ∀ (ab : AllocaId → BitVec 64) (d : Arm64JumpTableDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      d ∈ hints.jumpTablesExt →
+      ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
+        (d.entries.flatMap AsmCore.leBytes16))
+    (hGotRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64GotRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.gotRefs →
+      (envCtx ab).symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      (envCtx ab).symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hGotPairs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64GotPairDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.gotPairs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hTlsDescRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64TlsDescRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.tlsDescRefs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    ∀ (tp : BitVec 64) (rb : MachineRegs)
+      (cap : Nat) (post tailPost : List Val → SepProp),
+      rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
+      let ab : AllocaId → BitVec 64 := frameChunksAb rb.sp hints.frameSize hints.chunks
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 entryOff)
+        ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+          (allocaRes fn.allocas ab -∗
+            uninitBupd arm64V4Arch.logic
+              (wpFnTerm (arm64V4ArchOpt svcNoTpidr) .erased (envCtx ab) { tlsBase := tp } fn ab
+                (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                (tailWrap ab tailPost)
+                (fun out _ => onExit out) (readCallConvArgs cc rb)))) ∗
+         tpidrOpt tpidrMode tp)
+        (fun pc' =>
+          ((⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜PresRel exactPres cc rb rb' outerFlavor⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗
+            (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∨ₛ
+           (StackBelow rb.sp cap ∗ onUnwind pc')) ∗
+         tpidrOpt tpidrMode tp) := by
+  have hSplit : hints.reqCpu = .baseline ∧ checkArm64AtomAtOffCpu entryOff atom ccTable hints fn = true := by
+    unfold checkArm64AtomAtOff at hChk
+    unfold checkArm64AtomAtOffCpu
+    rw [hcc] at hChk ⊢
+    simp only [Bool.and_eq_true, checkArm64AtomHeaderForAt_iff_cpu] at hChk ⊢
+    exact ⟨cpuProfile_eq_of_beq hChk.1.1, hChk.1.2, hChk.2⟩
+  exact arm64AtomBridge_abiLowerSoundTermOptGenAtCpu (hNoStxr := hNoStxr)
+    entryOff tpidrMode exactPres (svcNoTpidr := svcNoTpidr) (outerFlavor := outerFlavor)
+    onExit onUnwind atom pl ctx ccTable cc hints fn envCtx tailWrap
+    maxCalleeStack calleeStack tailAllocStack indCalleeStack indCalleeExtStack tailAllocIndStack
+    hcc hPres hExact hCode hVen hSplit.2 (fun hNe => absurd hSplit.1 hNe)
+    hNoTp hNoSvc hStackLe hTailStackLe hTailAllocStackLe hIndStackLe hTailIndStackLe
+    hIndExtStackLe hIndExtTailStackLe hTailAllocIndStackLe hTailWrapNoAlloc hTailWrapAlloc
+    hCalls hTailMode hDataRefs hSyms hIndCalls hCallsInd hCallsIndExt hTailAllocIndCalls
+    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
+
+theorem arm64AtomBridge_abiLowerSoundTermOptGenCpu
+    (tpidrMode : Option Dfrac) (exactPres : Bool) {svcNoTpidr : Bool}
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : (AllocaId → BitVec 64) → Arm64EnvCtx)
+    (tailWrap : (AllocaId → BitVec 64) → (List Val → SepProp) → List Val → SepProp)
+    (maxCalleeStack : Nat)
+    (calleeStack tailAllocStack : Arm64AtomCalleeDesc → Nat)
+    (indCalleeStack : Arm64IndCallDesc → Nat)
+    (indCalleeExtStack tailAllocIndStack : Arm64IndCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : exactPres = false → ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hExact : exactPres = true →
+      hints.callees = [] ∧ hints.indCalls = [] ∧ hints.indCallees = [] ∧
+      hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧ hints.tailAllocIndCallees = [] ∧
+      atomHasNoD64Spill atom hints = true)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hChk : checkArm64AtomCpu atom ccTable hints fn = true)
+    (hCpu : hints.reqCpu ≠ .baseline →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true))
+    (hNoTp : tpidrMode = none → checkAtomNoMrsTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
+    (hNoSvc : svcNoTpidr = true ∨ tpidrMode = some .discarded ∨
+      (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
+      fnUsesSyscall fn = false)
+    (hStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.maxCalleeStack → calleeStack d ≤ maxCalleeStack)
+    (hTailStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      calleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailAllocStackLe : ∀ d ∈ hints.tailAllocCallees, tailAllocStack d ≤ hints.frameSize + maxCalleeStack)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.maxCalleeStack →
+      indCalleeStack d ≤ maxCalleeStack)
+    (hTailIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      indCalleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hIndExtStackLe : ∀ d ∈ hints.indCalleesExt, indCalleeExtStack d ≤ maxCalleeStack)
+    (hIndExtTailStackLe : ∀ d ∈ hints.indCalleesExt, indCalleeExtStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailAllocIndStackLe : ∀ d ∈ hints.tailAllocIndCallees,
+      tailAllocIndStack d ≤ hints.frameSize + maxCalleeStack)
+    (hTailWrapNoAlloc : ∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      hints.chunks.any (fun | .localAlloca _ _ => true | _ => false) = false →
+      tailWrap ab tailPost rets ⊢ |==> tailPost rets)
+    (hTailWrapAlloc : ∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      hints.tailAllocIndCallees ≠ [] →
+      tailWrap ab tailPost rets ⊢ |==> tailPost rets)
+    (hCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      (∃ b ∈ fn.blocks, ∃ argVars, Op.call desc.sym desc.ccId argVars ∈ b.ops) →
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      (envCtx ab).calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpecAtSp sig (frameChunksCallerSp hints.frameSize hints.chunks ab) spec)))
+    (hTailMode :
+      ((frameChunksNoLocalAllocas hints.chunks = true ∨
+        atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+        (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+        d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+          calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks)) ∧
+       (∀ d ∈ hints.tailAllocCallees, False) ∧
+       (∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.callees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        pl.isUndefWeakTarget desc.target = false ∧
+        (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+          (V4CallSpec.toCallSpec sig spec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        tailWrap ab tailPost rets ⊢ |==> (allocaRes fn.allocas ab ∗ tailPost rets))) ∨
+      ((∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        hints.tailAllocCallees.isEmpty = true →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.callees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        ∃ realSpec : V4CallSpec SepProp,
+          (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+          (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+          pl.isUndefWeakTarget desc.target = false ∧
+          (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+            (V4CallSpec.toCallSpec sig realSpec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
+          (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        (∃ b ∈ fn.blocks, ∃ argVars, b.term = .tailCall desc.sym desc.ccId argVars) →
+        desc ∈ hints.tailAllocCallees →
+        ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc (tailAllocStack desc) desc.flavor = some sig →
+        (envCtx ab).calls desc.sym desc.ccId spec →
+        ∃ realSpec : V4CallSpec SepProp,
+          (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+          (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+          pl.isUndefWeakTarget desc.target = false ∧
+          (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+            (V4CallSpec.toCallSpec sig realSpec))) ∧
+       (∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
+        FrameChunksAbLayout hints.frameSize hints.chunks ab →
+        tailWrap ab tailPost rets ⊢ |==> tailPost rets)))
+    (hDataRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64DataRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.dataRefs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend)
+    (hSyms : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomSymDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.syms →
+      (envCtx ab).symAddr desc.sym = pl.resolveTarget desc.target desc.addend)
+    (hIndCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
+        (calleeCc : CallConv Arm64Loc) (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      (envCtx ab).callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        (ctx ⊢ FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)))
+    (hCallsInd : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hCallsIndExt : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.indCalleesExt →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeExtStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hTailAllocIndCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
+        (calleeCc : CallConv Arm64Loc) (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.tailAllocIndCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (tailAllocIndStack desc) desc.flavor = some sig →
+      (envCtx ab).callsInd fnPtr desc.ccId spec →
+      ∃ realSpec : V4CallSpec SepProp,
+        (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
+        (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
+        (ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig realSpec)))
+    (hJumpTablesExt : ∀ (ab : AllocaId → BitVec 64) (d : Arm64JumpTableDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      d ∈ hints.jumpTablesExt →
+      ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
+        (d.entries.flatMap AsmCore.leBytes16))
+    (hGotRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64GotRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.gotRefs →
+      (envCtx ab).symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      (envCtx ab).symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hGotPairs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64GotPairDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.gotPairs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hTlsDescRefs : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64TlsDescRefDesc),
+      FrameChunksAbLayout hints.frameSize hints.chunks ab →
+      desc ∈ hints.tlsDescRefs →
+      (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    ∀ (tp : BitVec 64) (rb : MachineRegs)
+      (cap : Nat) (post tailPost : List Val → SepProp),
+      rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
+      ∃ ab : AllocaId → BitVec 64,
+        FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks ab ∧
+        Reaches onExit (pl.atomAddr atom.id)
+          ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+            (allocaRes fn.allocas ab -∗
+              uninitBupd arm64V4Arch.logic
+                (wpFnTerm (arm64V4ArchOpt svcNoTpidr) .erased (envCtx ab) { tlsBase := tp } fn ab
+                  (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                  (tailWrap ab tailPost)
+                  (fun out _ => onExit out) (readCallConvArgs cc rb)))) ∗
+           tpidrOpt tpidrMode tp)
+          (fun pc' => (⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜PresRel exactPres cc rb rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗
+            (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∗
+           tpidrOpt tpidrMode tp) := by
+  have hAt := arm64AtomBridge_abiLowerSoundTermOptGenAtCpu 0 tpidrMode exactPres (svcNoTpidr := svcNoTpidr) (outerFlavor := .sysv) onExit (fun _ => ⌜False⌝) atom pl ctx
+    ccTable cc hints fn envCtx tailWrap maxCalleeStack calleeStack
+    tailAllocStack indCalleeStack indCalleeExtStack tailAllocIndStack hcc hPres hExact hCode hVen
+    hChk hCpu hNoTp hNoSvc hStackLe hTailStackLe hTailAllocStackLe
+    hIndStackLe hTailIndStackLe hIndExtStackLe hIndExtTailStackLe hTailAllocIndStackLe
+    hTailWrapNoAlloc hTailWrapAlloc
+    (fun ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall =>
+      let h := hCalls ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall
+      ⟨h.1, Entails.trans h.2 (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+    (hTailMode.imp
+      (fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2,
+        fun ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall =>
+          let h := h3 ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall
+          ⟨h.1, Entails.trans h.2 (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩, h4⟩)
+      (fun ⟨h1, h2, h3⟩ => ⟨
+        fun ab desc calleeCc sig spec hLay hEmp hHas hd hCc hSig hCall =>
+          let ⟨rs, hp, hq, hw, hf⟩ := h1 ab desc calleeCc sig spec hLay hEmp hHas hd hCc hSig hCall
+          ⟨rs, hp, hq, hw, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩,
+        fun ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall =>
+          let ⟨rs, hp, hq, hw, hf⟩ := h2 ab desc calleeCc sig spec hLay hHas hd hCc hSig hCall
+          ⟨rs, hp, hq, hw, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩, h3⟩))
+    hDataRefs hSyms
+    (fun ab desc calleeCc targetPc spec hLay hd hCc hCall =>
+      let ⟨s, sig, h1, h2, hf⟩ := hIndCalls ab desc calleeCc targetPc spec hLay hd hCc hCall
+      ⟨s, sig, h1, h2, Entails.trans (Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+        UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
+    (fun ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall =>
+      Entails.trans (hCallsInd ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall)
+        (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+    (fun ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall =>
+      Entails.trans (hCallsIndExt ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall)
+        (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+    (fun ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall =>
+      let ⟨rs, hp, hq, hf⟩ := hTailAllocIndCalls ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall
+      ⟨rs, hp, hq, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs hNoStxr
+  intro tp rb cap post tailPost hSpAl hCap
+  by_cases hSpLt : rb.sp.toNat < hints.frameSize + maxCalleeStack
+  · refine ⟨frameChunksAb 0xfffffffffffffff0#64 hints.frameSize hints.chunks,
+      ⟨0xfffffffffffffff0#64, by decide, fun h => h, rfl⟩, ?_⟩
+    rw [reaches_iff_reachesEff_erased]
+    apply reachesEff_of_wpAtEff
+    refine Entails.trans (Q := StackBelow rb.sp cap ∗ _) (by sep_perm) ?_
+    refine Entails.trans (sepConj_mono_left _ (stackBelow_alloc hCap)) ?_
+    refine Entails.trans (Q := ⌜hints.frameSize + maxCalleeStack ≤ rb.sp.toNat⌝ ∗ _) (by sep_perm)
+      (pure_sepConj_elim_left fun hLe => by omega)
+  · have hReach := Reaches.mono_post (fun pc' =>
+      sepConj_mono_left _ (sepOr_elim (Entails.refl _)
+        (Entails.trans (Entails.of_eq (sepConj_comm _ _)) (pure_sepConj_elim_left False.elim))))
+      (hAt tp rb cap post tailPost hSpAl hCap)
+    exact ⟨frameChunksAb rb.sp hints.frameSize hints.chunks,
+      ⟨rb.sp, hSpAl, fun _ => by omega, rfl⟩, by simpa using hReach⟩
 
 theorem arm64AtomBridge_abiLowerSoundTermOptGen
     (tpidrMode : Option Dfrac) (exactPres : Bool) {svcNoTpidr : Bool}
@@ -1909,7 +2398,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGen
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       desc ∈ hints.tlsDescRefs →
       (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -1952,7 +2443,8 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGen
     hDataRefs hSyms
     (fun ab desc calleeCc targetPc spec hLay hd hCc hCall =>
       let ⟨s, sig, h1, h2, hf⟩ := hIndCalls ab desc calleeCc targetPc spec hLay hd hCc hCall
-      ⟨s, sig, h1, h2, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+      ⟨s, sig, h1, h2, Entails.trans (Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+        UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
     (fun ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall =>
       Entails.trans (hCallsInd ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall)
         (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
@@ -1962,7 +2454,7 @@ theorem arm64AtomBridge_abiLowerSoundTermOptGen
     (fun ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall =>
       let ⟨rs, hp, hq, hf⟩ := hTailAllocIndCalls ab desc calleeCc sig fnPtr spec hLay hd hCc hSig hCall
       ⟨rs, hp, hq, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
-    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
+    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs hNoStxr
   intro tp rb cap post tailPost hSpAl hCap
   by_cases hSpLt : rb.sp.toNat < hints.frameSize + maxCalleeStack
   · refine ⟨frameChunksAb 0xfffffffffffffff0#64 hints.frameSize hints.chunks,
@@ -2081,7 +2573,9 @@ theorem arm64AtomBridge_entry_to_stop_reaches
       (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
     (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     let ab : AllocaId → BitVec 64 := frameChunksAb rb.sp hints.frameSize hints.chunks
     let StackRem := StackBelow (rb.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
       frameChunksPadRes rb.sp (-(hints.frameSize : Int)) hints.chunks
@@ -2109,12 +2603,13 @@ theorem arm64AtomBridge_entry_to_stop_reaches
           freeSlotsRes rb.sp bh.freeSlots ∗
           post (envGetList vs.reverse retVars)) ∗
         tpidrOwn .discarded tp) := by
+  let _ := hNoStxr
   intro ab StackRem
   unfold checkArm64AtomSegment at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq,
     List.isEmpty_iff] at hChk
-  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hNotGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
+  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hReqBase, hNotGo⟩, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
     _hSpillsChk⟩, hNoSlot⟩, hStackAl16⟩, hLenEq⟩, hNoTailAlloc⟩, hNoIndExt⟩, hNoTailInd⟩, hNoJtExt⟩,
     _hEntryChk⟩, hBlocksChk⟩
   have hBaseOffEq : hints.frameBaseOff = -(hints.frameSize : Int) := by
@@ -2370,7 +2865,8 @@ theorem arm64AtomBridge_entry_to_stop_reaches
                   (fun h => Bool.noConfusion (hNotGo.symm.trans h))
                   (fun _ desc calleeCc targetPc spec hd hCc hCall =>
                     let ⟨s, sig, h1, h2, hf⟩ := hIndCalls desc calleeCc targetPc spec hd hCc hCall
-                    ⟨s, sig, h1, h2, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+                    ⟨s, sig, h1, h2, Entails.trans (Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+                      UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
                   (fun h => Bool.noConfusion (hNotGo.symm.trans h))
                   (fun _ desc calleeCc sig fnPtr spec hd hCc hSig hCall =>
                     Entails.trans (hCallsInd desc calleeCc sig fnPtr spec hd hCc hSig hCall)
@@ -2435,6 +2931,7 @@ theorem arm64AtomBridge_entry_to_stop_reaches
                     exact sepImp_mp _ _)
                   (fun _ _ _ => Entails.trans (sepConj_elim_left _ _) (l1ExitRel_false_elim (useTpidr := false)))
                   (fun h => by cases h) (fun h => by cases h) (fun h => by cases h) (fun _ _ => Entails.refl _)
+                  (fun hNe => absurd (cpuProfile_eq_of_beq hReqBase) hNe)
                   bh.insnsLen bh.off st1 bh.freeSlots bh.d64Spills ops1 fs
                 have hUndefSound := checkArm64AtomUndefLocs_sound (useTpidr := false) (svcNoTpidr := false)
                   cc (effErased ∗ ctx) envCtx
@@ -2618,7 +3115,9 @@ theorem arm64AtomBridge_resume_to_ret_reaches
       (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
     (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     let ab : AllocaId → BitVec 64 := frameChunksAb rb0.sp hints.frameSize hints.chunks
     let StackRem := StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
       frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks
@@ -2637,12 +3136,13 @@ theorem arm64AtomBridge_resume_to_ret_reaches
           regsOwn rb' ∗ StackBelow rb0.sp cap ∗
           (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∗
         tpidrOwn .discarded tp) := by
+  let _ := hNoStxr
   intro ab StackRem
   unfold checkArm64AtomSegment at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq,
     List.isEmpty_iff] at hChk
-  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hNotGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
+  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hReqBase, hNotGo⟩, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
     _hSpillsChk⟩, hNoSlot⟩, hStackAl16⟩, hLenEq⟩, hNoTailAlloc⟩, hNoIndExt⟩, hNoTailInd⟩, hNoJtExt⟩,
     _hEntryChk⟩, hBlocksChk⟩
   have hBaseOffEq : hints.frameBaseOff = -(hints.frameSize : Int) := by
@@ -2794,7 +3294,8 @@ theorem arm64AtomBridge_resume_to_ret_reaches
               (fun h => Bool.noConfusion (hNotGo.symm.trans h))
               (fun _ desc calleeCc targetPc spec hd hCc hCall =>
                 let ⟨s, sig, h1, h2, hf⟩ := hIndCalls desc calleeCc targetPc spec hd hCc hCall
-                ⟨s, sig, h1, h2, Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩))⟩)
+                ⟨s, sig, h1, h2, Entails.trans (Entails.trans hf (AtomSep.ABI.V2.UnwindFnSpecAt.of_fnSpecAt (env := ⟨onExit, _⟩)))
+                  UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩)
               (fun h => Bool.noConfusion (hNotGo.symm.trans h))
               (fun _ desc calleeCc sig fnPtr spec hd hCc hSig hCall =>
                 Entails.trans (hCallsInd desc calleeCc sig fnPtr spec hd hCc hSig hCall)
@@ -2941,6 +3442,7 @@ theorem arm64AtomBridge_resume_to_ret_reaches
                   (Entails.trans (sepConj_mono_left _ (l1RetRel_false_elim (useTpidr := false) (Q := ⌜False⌝)))
                     (pure_sepConj_elim_left False.elim)))
               (fun h => by cases h) (fun h => by cases h) (fun h => by cases h) (fun _ _ => Entails.refl _)
+              (fun hNe => absurd (cpuProfile_eq_of_beq hReqBase) hNe)
               bh.insnsLen bh.off st1 bh.freeSlots bh.d64Spills ops1 fs'
             have hUndefSound := checkArm64AtomUndefLocs_sound (useTpidr := false) (svcNoTpidr := false)
               cc (effErased ∗ ctx) envCtx
@@ -3049,6 +3551,153 @@ theorem arm64AtomBridge_resume_to_ret_reaches
     refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
     exact sepImp_mp _ _
 
+theorem arm64AtomBridge_abiLowerSoundTermOptCoreCpu
+    (tpidrMode : Option Dfrac) (exactPres : Bool)
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (indCalleeStack : Arm64IndCallDesc → Nat)
+    (indCalleeExtStack : Arm64IndCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : exactPres = false → ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hExact : exactPres = true →
+      hints.callees = [] ∧ hints.indCalls = [] ∧ hints.indCallees = [] ∧
+      hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧ hints.tailAllocIndCallees = [] ∧
+      atomHasNoD64Spill atom hints = true)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hChk : checkArm64AtomCpu atom ccTable hints fn = true)
+    (hCpu : hints.reqCpu ≠ .baseline →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true))
+    (hNoTp : tpidrMode = none → checkAtomNoTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
+    (hNoSvc : tpidrMode = some .discarded ∨
+      (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
+      fnUsesSyscall fn = false)
+    (hStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.maxCalleeStack → calleeStack d ≤ maxCalleeStack)
+    (hTailStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      calleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hNoTailAlloc : ∀ d ∈ hints.tailAllocCallees, False)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.maxCalleeStack →
+      indCalleeStack d ≤ maxCalleeStack)
+    (hTailIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      indCalleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hIndExtStackLe : ∀ d ∈ hints.indCalleesExt, indCalleeExtStack d ≤ maxCalleeStack)
+    (hNoTailInd : hints.tailAllocIndCallees = [])
+    (hTailTopLe :
+      frameChunksNoLocalAllocas hints.chunks = true ∨
+      atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+      (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+        d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+        calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks))
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpec sig spec)))
+    (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend)
+    (hSyms : ∀ desc ∈ hints.syms, envCtx.symAddr desc.sym = pl.resolveTarget desc.target desc.addend)
+    (hIndCalls : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      envCtx.callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        (ctx ⊢ FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)))
+    (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hCallsIndExt : ∀ (desc : Arm64IndCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalleesExt →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeExtStack desc) desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+    (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
+      ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
+        (d.entries.flatMap AsmCore.leBytes16))
+    (hGotRefs : ∀ (desc : Arm64GotRefDesc), desc ∈ hints.gotRefs →
+      envCtx.symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      envCtx.symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hGotPairs : ∀ (desc : Arm64GotPairDesc), desc ∈ hints.gotPairs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target))
+    (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    ∀ (tp : BitVec 64) (rb : MachineRegs)
+      (cap : Nat) (post tailPost : List Val → SepProp),
+      rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
+      ∃ ab : AllocaId → BitVec 64,
+        FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks ab ∧
+        Reaches onExit (pl.atomAddr atom.id)
+          ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+            (allocaRes fn.allocas ab -∗
+              uninitBupd arm64V4Arch.logic
+                (wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+                  (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+                  (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+                  (fun out _ => onExit out) (readCallConvArgs cc rb)))) ∗
+           tpidrOpt tpidrMode tp)
+          (fun pc' => (⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜PresRel exactPres cc rb rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗
+            (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∗
+           tpidrOpt tpidrMode tp) := by
+  have hChunksAlloc : checkFrameChunksAllocasAux 0 hints.chunks fn.allocas = true := by
+    unfold checkArm64AtomCpu checkArm64AtomHeaderForCpu at hChk
+    rw [hcc] at hChk
+    simp only [Bool.and_eq_true] at hChk
+    rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hCA⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
+    exact hCA
+  exact arm64AtomBridge_abiLowerSoundTermOptGenCpu (hNoStxr := hNoStxr) tpidrMode exactPres (svcNoTpidr := false) onExit atom pl ctx ccTable cc hints fn
+    (fun _ => envCtx) (fun ab tailPost rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+    maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
+    hcc hPres hExact hCode hVen hChk hCpu
+    (fun h => (hNoTp h).imp (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints) id) (Or.inr hNoSvc)
+    hStackLe hTailStackLe (fun d hd => False.elim (hNoTailAlloc d hd))
+    hIndStackLe hTailIndStackLe hIndExtStackLe
+    (fun d hd => Nat.le_trans (hIndExtStackLe d hd) (Nat.le_add_left _ _))
+    (fun d hd => by simp [hNoTailInd] at hd)
+    (fun ab tailPost rets _ hNoAlloc => by
+      have hAlNil : fn.allocas = [] := allocas_nil_of_noLocalAlloca hChunksAlloc hNoAlloc
+      have hAlEmp : allocaRes fn.allocas ab = emp := by rw [hAlNil]; rfl
+      rw [hAlEmp]
+      exact bupd_mono (Entails.of_eq (emp_sepConj _)))
+    (fun _ _ _ _ hNe => absurd hNoTailInd hNe)
+    (fun _ desc calleeCc sig spec _ _ hd hCc hSig hCall =>
+      let h := hCalls desc calleeCc sig spec hd hCc hSig hCall
+      ⟨h.1, Entails.trans h.2 FnSpecAt.toCallSpecAtSp_of_toCallSpec⟩)
+    (Or.inl ⟨hTailTopLe, hNoTailAlloc,
+      fun _ desc calleeCc sig spec _ _ => hCalls desc calleeCc sig spec,
+      fun _ _ _ _ => Entails.rfl⟩)
+    (fun _ desc _ => hDataRefs desc)
+    (fun _ desc _ => hSyms desc)
+    (fun _ desc calleeCc targetPc spec _ => hIndCalls desc calleeCc targetPc spec)
+    (fun _ desc calleeCc sig fnPtr spec _ => hCallsInd desc calleeCc sig fnPtr spec)
+    (fun _ desc calleeCc sig fnPtr spec _ => hCallsIndExt desc calleeCc sig fnPtr spec)
+    (fun _ _ _ _ _ _ _ hd => by simp [hNoTailInd] at hd)
+    (fun _ d _ => hJumpTablesExt d)
+    (fun _ desc _ => hGotRefs desc)
+    (fun _ desc _ => hGotPairs desc)
+    (fun _ desc _ => hTlsDescRefs desc)
+
 theorem arm64AtomBridge_abiLowerSoundTermOptCore
     (tpidrMode : Option Dfrac) (exactPres : Bool)
     (onExit : AsmCore.Process.ProcessOutcome → Prop)
@@ -3135,7 +3784,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptCore
       (ctx ⊢ GotSlotFrozen pl desc.target))
     (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -3160,7 +3811,7 @@ theorem arm64AtomBridge_abiLowerSoundTermOptCore
     simp only [Bool.and_eq_true] at hChk
     rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hCA⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
     exact hCA
-  exact arm64AtomBridge_abiLowerSoundTermOptGen tpidrMode exactPres (svcNoTpidr := false) onExit atom pl ctx ccTable cc hints fn
+  exact arm64AtomBridge_abiLowerSoundTermOptGen (hNoStxr := hNoStxr) tpidrMode exactPres (svcNoTpidr := false) onExit atom pl ctx ccTable cc hints fn
     (fun _ => envCtx) (fun ab tailPost rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
     hcc hPres hExact hCode hVen hChk
@@ -3270,7 +3921,9 @@ theorem arm64AtomBridge_abiLowerSoundTermOptCoreNoTpidrSvc
       (ctx ⊢ GotSlotFrozen pl desc.target))
     (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -3294,7 +3947,7 @@ theorem arm64AtomBridge_abiLowerSoundTermOptCoreNoTpidrSvc
     simp only [Bool.and_eq_true] at hChk
     rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hCA⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
     exact hCA
-  have hGen := arm64AtomBridge_abiLowerSoundTermOptGen none false (svcNoTpidr := true) onExit atom pl ctx ccTable cc hints fn
+  have hGen := arm64AtomBridge_abiLowerSoundTermOptGen (hNoStxr := hNoStxr) none false (svcNoTpidr := true) onExit atom pl ctx ccTable cc hints fn
     (fun _ => envCtx) (fun ab tailPost rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
     hcc (fun _ => hPres) (fun h => by cases h) hCode (fun _ => hVen) hChk
@@ -3450,13 +4103,112 @@ theorem arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundTermOptCore none false onExit atom pl ctx ccTable cc hints fn
+  have hCore := arm64AtomBridge_abiLowerSoundTermOptCore (hNoStxr := hNoStxr) none false onExit atom pl ctx ccTable cc hints fn
     envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => hVen) hChk (fun _ => Or.inr hNoTls) (Or.inr (Or.inr (fnUsesSyscall_of_noTls hNoTls)))
+    hStackLe hTailStackLe hNoTailAlloc hIndStackLe hTailIndStackLe
+    (fun d hd => False.elim (hNoIndExt d hd)) hNoTailInd hTailTop
+    hCalls hDataRefs hSyms hIndCalls hCallsInd
+    (fun d _ _ _ _ hd => False.elim (hNoIndExt d hd)) hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
+  intro tp rb cap post tailPost hSpAl hCap
+  obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
+  simp only [tpidrOpt, PresRel, Bool.false_eq_true, ↓reduceIte] at hReach
+  exact ⟨ab, hLay.toLayout, Reaches.conseq (by sep_perm) (fun pc' => by sep_perm) hReach⟩
+
+/-- CPU-profile-generalized variant of `arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds`
+    supporting non-baseline `hints.reqCpu` backed by `hCpu`. -/
+theorem arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds_cpu
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hNoTls : fnUsesTlsBase fn = false)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hChk : checkArm64AtomCpu atom ccTable hints fn = true)
+    (hCpu : ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true))
+    (hStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.maxCalleeStack → calleeStack d ≤ maxCalleeStack)
+    (hTailStackLe : ∀ d ∈ hints.callees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      calleeStack d ≤ hints.frameSize + maxCalleeStack)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpec sig spec)))
+    (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (indCalleeStack : Arm64IndCallDesc → Nat := fun d => d.stackNeed)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.maxCalleeStack →
+      indCalleeStack d ≤ maxCalleeStack := by intro _ h; cases h)
+    (hTailIndStackLe : ∀ d ∈ hints.indCallees, d.stackNeed ≤ hints.frameSize + hints.maxCalleeStack →
+      indCalleeStack d ≤ hints.frameSize + maxCalleeStack := by intro _ h; cases h)
+    (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      ctx ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec) := by intro _ _ _ _ _ h; cases h)
+    (hGotPairs : ∀ (desc : Arm64GotPairDesc), desc ∈ hints.gotPairs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h)
+    (hTailTop :
+      frameChunksNoLocalAllocas hints.chunks = true ∨
+      atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+      (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+        d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+        calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks) := by
+      first
+      | exact Or.inl (by decide)
+      | exact Or.inr (Or.inl (by decide))
+      | exact Or.inr (Or.inr (arm64TailTop_of_all_not_jump26 (by decide))))
+    (hIndCalls : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      envCtx.callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        (ctx ⊢ FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)) := by
+      first | (intro _ _ _ _ h1; cases h1) | (intro _ _ _ _ _ _ h3; cases h3))
+    (hGotRefs : ∀ (desc : Arm64GotRefDesc), desc ∈ hints.gotRefs →
+      envCtx.symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      envCtx.symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hSyms : ∀ desc ∈ hints.syms,
+      envCtx.symAddr desc.sym = pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hNoTailAlloc : ∀ d ∈ hints.tailAllocCallees, False := by intro _ h; cases h)
+    (hNoIndExt : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
+    (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
+    (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
+      ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
+      (hints.frameSize + maxCalleeStack) .sysv
+      (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
+  have hCore := arm64AtomBridge_abiLowerSoundTermOptCoreCpu (hNoStxr := hNoStxr) none false onExit atom pl ctx ccTable cc hints fn
+    envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
+    hCode (fun _ => hVen) hChk (fun _ => hCpu) (fun _ => Or.inr hNoTls) (Or.inr (Or.inr (fnUsesSyscall_of_noTls hNoTls)))
     hStackLe hTailStackLe hNoTailAlloc hIndStackLe hTailIndStackLe
     (fun d hd => False.elim (hNoIndExt d hd)) hNoTailInd hTailTop
     hCalls hDataRefs hSyms hIndCalls hCallsInd

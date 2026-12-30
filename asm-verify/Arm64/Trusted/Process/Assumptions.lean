@@ -25,7 +25,9 @@ public import Arm64.Trusted.Syscalls.FileIo
   shapes, file-size budgets, engine-scope argument path bounds) and `exclFails` are deliberately
   excluded. Loader/filesystem consequences live in `ProofLib.Process`.
 - **When to read**: Read when writing or auditing whole-binary process specifications
-  (`∀ inputs, inputs.Valid → …`).
+  (`∀ inputs, inputs.Valid → …`). For multi-process `SysElfRunsTo` specifications, see also the
+  fail-closed `fork(2)` / multi-process scope (`ForkStateSupported`, `SysCloneStep`, `SysSvcStep`)
+  in `Arm64.Trusted.Process.SysSemantics`.
 -/
 
 @[expose] public section
@@ -67,29 +69,46 @@ abbrev _root_.AsmCore.Process.AuxvValidFor.hwcap_fp_asimd {a : AuxvConfig} (h : 
 abbrev StackValid (init : ProcessInit) : Prop :=
   StackValidFor arm64Assumptions init
 
+/-- Auxiliary-vector consistency between hardware `cpu : CpuProfile` and Linux `auxv : AuxvConfig`:
+    every modeled `AT_HWCAP` / `AT_HWCAP2` bit agrees with `cpu`, while unmodeled feature bits
+    remain unconstrained. -/
+def _root_.Arm64.CpuProfile.AuxvConsistent (p : CpuProfile) (a : AuxvConfig) : Prop :=
+  p.hwcapMatches a.hwcap a.hwcap2
+
+instance (p : CpuProfile) (a : AuxvConfig) : Decidable (p.AuxvConsistent a) :=
+  inferInstanceAs (Decidable (p.hwcapMatches a.hwcap a.hwcap2))
+
 end Arm64.Process
 
 namespace AsmCore.Process
 
 /-- Shared trusted Linux AArch64 validity predicate on `init : ProcessInit`
-    (`AuxvValid init.auxv ∧ StackValid init`). -/
+    (`AuxvValid init.auxv ∧ StackValid init ∧ RlimitsValid init.rlimits ∧ init.initSigMask = 0#64`). -/
 abbrev ProcessInit.Valid (init : ProcessInit) : Prop :=
   init.ValidFor Arm64.Process.arm64Assumptions
+
+/-- Like `ProcessInit.Valid`, but leaves `init.initSigMask` unconstrained for signal-mask specs. -/
+abbrev ProcessInit.ValidWithSigMask (init : ProcessInit) : Prop :=
+  init.ValidWithSigMaskFor Arm64.Process.arm64Assumptions
 
 /-- Shared trusted Linux AArch64 validity predicate on `execve(2)` `ProcessInputs`. -/
 abbrev ProcessInputs.Valid (i : ProcessInputs) : Prop :=
   i.ValidFor Arm64.Process.arm64Assumptions
+
+/-- Like `ProcessInputs.Valid`, but leaves `i.init.initSigMask` unconstrained for signal-mask specs. -/
+abbrev ProcessInputs.ValidWithSigMask (i : ProcessInputs) : Prop :=
+  i.ValidWithSigMaskFor Arm64.Process.arm64Assumptions
 
 end AsmCore.Process
 
 namespace Arm64.Process
 
 namespace ProcessInit
-export AsmCore.Process.ProcessInit (Valid ValidFor)
+export AsmCore.Process.ProcessInit (Valid ValidFor ValidWithSigMask ValidWithSigMaskFor)
 end ProcessInit
 
 namespace ProcessInputs
-export AsmCore.Process.ProcessInputs (Valid ValidFor)
+export AsmCore.Process.ProcessInputs (Valid ValidFor ValidWithSigMask ValidWithSigMaskFor)
 end ProcessInputs
 
 end Arm64.Process

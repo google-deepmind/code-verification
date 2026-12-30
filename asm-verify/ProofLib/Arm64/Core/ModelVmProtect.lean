@@ -101,9 +101,9 @@ private theorem rawStepAt4Oom_of_mprotect_no_dirty
       exact Mem.ext (funext fun a => by dsimp only; split <;> simp [hallow.2])
   · exact False.elim hFalse
   · refine Or.inr ?_
-    have hwrap : wrapSvcState s sRaw = sRaw :=
+    have hwrap : wrapSvcState s sRaw = { sRaw with exclMon := none } :=
       wrapSvcState_eq_of_keepsFrozen (by rw [hsRaw_eq]; exact hf) (by rw [hsRaw_eq])
-        (by rw [hsRaw_eq]; intro _ _ h; exact h)
+        (by rw [hsRaw_eq]; intro _ _ h; exact h) (by rw [hsRaw_eq])
     rw [hwrap]
     have hrun' : sRaw.status = .Running := by
       rw [hsRaw_eq]; dsimp only [Arm64.applySyscallResult]; rw [hrun_r]; exact hrun
@@ -122,6 +122,7 @@ private theorem rawStepAt4Oom_of_mprotect_no_dirty
         (by rw [hsRaw_eq]; exact hupd)
         (by rw [hsRaw_eq]; intro _; exact Nat.le_refl _)
         (fun a ag hc => Or.inl (hcodePost r.ret fPost hpost_r a ag hc)),
+      trivial,
       hpost r.ret fPost hpost_r⟩
 
 private theorem execMprotect_no_dirty_of_prot_ne_rx {s : State} {rb : MachineRegs}
@@ -132,7 +133,7 @@ private theorem execMprotect_no_dirty_of_prot_ne_rx {s : State} {rb : MachineReg
   have hx2 : s.readReg64 .x2 = rb.x2 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
   have hfalse : (s.readReg64 .x2 == MMAP_PROT_RX) = false := by
     rw [hx2]; exact Bool.eq_false_iff.mpr fun h => hne (beq_iff_eq.mp h)
-  unfold Arm64.execMprotect
+  unfold Arm64.execMprotect Arm64.execMprotectDirtySpan
   dsimp only [Arm64.arm64Args]
   simp only [hfalse, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
@@ -170,17 +171,17 @@ theorem step_sys_mprotect_uninit_to_protNone_raw {pc : BitVec 64} {rb : MachineR
     (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT) :
     let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit rb.x0 size))
-      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragProtNone rb.x0 size)) := by
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit rb.x0 size) ∗ ownFrag (fragAnonRange rb.x0 size))
+      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragProtNone rb.x0 size) ∗ ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
   have hne : rb.x2 ≠ MMAP_PROT_RX := by rw [hprot]; decide
   refine rawStepAt4Oom_of_mprotect_no_dirty halign
-    (by simp only [ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr (fun _ _ hrb _ => execMprotect_no_dirty_of_prot_ne_rx hrb hne)
     (fun _ => linuxStep_mprotect_uninit_to_protNone_oom hprot hpg hlen_pos hlim)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
-      simp only [ofLinux_fragProtNone, ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragProtNone, ofLinux_fragAnonRange, ownFrag_op]
       exact .rfl)
     (fun _ _ ⟨_, hf⟩ _ _ hc => by subst hf; cases hc)
 
@@ -222,17 +223,17 @@ theorem step_sys_mprotect_uninit_to_uninit_raw {pc : BitVec 64} {rb : MachineReg
     (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT) :
     let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit rb.x0 size))
-      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPtsToUninit rb.x0 size)) := by
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit rb.x0 size) ∗ ownFrag (fragAnonRange rb.x0 size))
+      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPtsToUninit rb.x0 size) ∗ ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
   have hne : rb.x2 ≠ MMAP_PROT_RX := by rw [hprot]; decide
   refine rawStepAt4Oom_of_mprotect_no_dirty halign
-    (by simp only [ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     hnr (fun _ _ hrb _ => execMprotect_no_dirty_of_prot_ne_rx hrb hne)
     (fun _ => linuxStep_mprotect_uninit_to_uninit_oom hprot hpg hlen_pos hlim)
     (fun ret fPost ⟨hret, hf⟩ => by
       subst hret; subst hf
-      simp only [ofLinux_fragPtsToUninit, ownFrag_op]
+      simp only [ofLinux_op, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]
       exact .rfl)
     (fun _ _ ⟨_, hf⟩ _ _ hc => by subst hf; cases hc)
 
@@ -261,11 +262,11 @@ theorem step_sys_mprotect_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs : List 
   have hx0 : s.readReg64 .x0 = rb.x0 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
   have hx1 : s.readReg64 .x1 = rb.x1 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
   have huntag : untaggedAddr rb.x0 = rb.x0 := untaggedAddr_of_le_userVaLimit (by omega)
-  unfold Arm64.execMprotect
-  dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
-  rw [hx0, hx1, huntag]
   by_cases hlen0 : rb.x1.toNat = 0
-  · simp [hlen0]
+  · unfold Arm64.execMprotect Arm64.execMprotectDirtySpan
+    dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
+    rw [hx0, hx1, huntag]
+    simp [hlen0]
   · have hpos : 0 < pageAlignUp rb.x1.toNat := by
       unfold pageAlignUp PAGE_SIZE; omega
     have hle64 : bs.length ≤ 2 ^ 64 := by
@@ -277,14 +278,33 @@ theorem step_sys_mprotect_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs : List 
         some (Iris.toAgree ⟨bs[(rb.x0 - rb.x0).toNat]'h0lt⟩) := by
       simp only [LinuxMemFrag.fragCodeAt, hle64, h0lt, ↓reduceIte, ↓reduceDIte]
     obtain ⟨_, _, hperm0, _, _⟩ := hlin.2.1 rb.x0 _ hc0
-    have hall_false : s.mem.allPerm (· == some Perm.rw) rb.x0 (pageAlignUp rb.x1.toNat) = false := by
+    have hall_false : ∀ n, 0 < n → s.mem.allPerm (· == some Perm.rw) rb.x0 n = false := by
+      intro n hn
       apply Bool.eq_false_iff.mpr
       intro hall
-      have h0p := allPerm_at_offset_core hall hpos
+      have h0p := allPerm_at_offset_core hall hn
       change (s.mem.perm (rb.x0 + 0#64) == some Perm.rw) = true at h0p
       rw [BitVec.add_zero, hperm0] at h0p
       cases h0p
-    simp only [hall_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    have hall_sz : s.mem.allPerm (· == some Perm.rw) rb.x0 (pageAlignUp rb.x1.toNat) = false :=
+      hall_false _ hpos
+    have hpref_false : (AsmCore.mappedPagePrefix s.mem rb.x0 (pageAlignUp rb.x1.toNat) != 0 &&
+        s.mem.allPerm (· == some Perm.rw) rb.x0 (AsmCore.mappedPagePrefix s.mem rb.x0 (pageAlignUp rb.x1.toNat))) = false := by
+      by_cases hp0 : AsmCore.mappedPagePrefix s.mem rb.x0 (pageAlignUp rb.x1.toNat) = 0
+      · simp [hp0]
+      · simp [hall_false _ (Nat.pos_of_ne_zero hp0)]
+    have hnone : ∀ sr, Arm64.execMprotectDirtySpan s sr = none := by
+      intro sr
+      unfold Arm64.execMprotectDirtySpan
+      dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
+      rw [hx0, hx1, huntag]
+      simp only [hall_sz, hpref_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      split
+      · split <;> rfl
+      · rfl
+    unfold Arm64.execMprotect
+    dsimp only
+    rw [hnone]
 
 /-- One-way W^X `SYS_mprotect` (`226`) with `PROT_READ | PROT_EXEC` (`0x5`) on AArch64:
     transitions exclusive writable `fragPtsTo rb.x0 (.own 1) bs`
@@ -299,18 +319,18 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
     (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hbs_len : bs.length = pageAlignUp rb.x1.toNat) :
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo rb.x0 (.own 1) bs))
-      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragRxStage .dirty rb.x0 bs)) := by
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗ ownFrag (fragAnonRange rb.x0 bs.length))
+      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragRxStage .dirty rb.x0 bs) ∗ ownFrag (fragAnonRange rb.x0 bs.length)) := by
   refine rawStepAt4Oom_of_rel_svc_va_sig
-    (b := fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs)) halign
-    (by simp only [ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    (b := fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length)) halign
+    (by simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
     fun allowOom s hva hsig hrun hpc hrel_b sRaw hsRaw => ?_
   have hrb_lin := (machineRelPropOomCore_iff_linux arm64LinuxCpuView allowOom s
-    (fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs))).mp hrel_b
+    (fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length))).mp hrel_b
   rcases hrb_lin with ⟨hrb_raw, _, _, _, h2⟩
   have hrb : MachineRegs.ofState s = rb := hrb_raw
   have hlin : LinuxMemRelOom arm64VaSlotConfig allowOom s.mem s.os
-      (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs) := by
+      (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length) := by
     simp only [toLinuxCore_op, toLinuxCore_ofLinuxCore] at h2
     have hfr : toLinuxCore (fragRegs rb) = {} := rfl
     rwa [hfr, LinuxMemFrag.empty_op] at h2
@@ -354,7 +374,8 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
       have hd : (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs).dataMem a =
           some (.inr (.own 1, Iris.toAgree ⟨bs[(a - rb.x0).toNat]'hidx⟩)) := by
         simp only [LinuxMemFrag.fragPtsTo, hle64, hidx, ↓reduceIte, ↓reduceDIte]
-      rcases hlin with ⟨hlin_data, _⟩
+      have hlin_pts := linuxMemRelOom_mono_left hlin
+      rcases hlin_pts with ⟨hlin_data, _⟩
       obtain ⟨_, _, _, _, _, hperm⟩ := hlin_data a _ hd
       exact hperm
     have hsRaw_mem : sRaw.mem = r.mem := by
@@ -384,38 +405,59 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
       have hx0 : s.readReg64 .x0 = rb.x0 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have hx1 : s.readReg64 .x1 = rb.x1 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have huntag : untaggedAddr rb.x0 = rb.x0 := untaggedAddr_of_le_userVaLimit (by omega)
-      rw [hsRaw_mprot]; unfold Arm64.execMprotect; dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
-      rw [hx0, hx1, huntag]
-      split
-      · simp only [CpuState.dirtyIcacheRange, ← hbs_len, hout, ↓reduceIte]
-      · rfl
-    have hwrap : wrapSvcState s sRaw = sRaw := by
-      refine wrapSvcState_eq_of_keepsFrozen (by rw [hsRaw_mem]; exact hf) hsRaw_tpidr fun a hfr hsy => ?_
+      have hret_ne_enomem : (r.ret == -AsmCore.ENOMEM) = false := by rw [hret0]; decide
+      have hspan_cases :
+          Arm64.execMprotectDirtySpan s r = none ∨
+          Arm64.execMprotectDirtySpan s r = some (rb.x0, bs.length) := by
+        unfold Arm64.execMprotectDirtySpan
+        dsimp only [Arm64.arm64Args, Arm64.arm64Abi]
+        rw [hx0, hx1, huntag, hret_ne_enomem, ← hbs_len]
+        split
+        · split
+          · exact Or.inr rfl
+          · exact Or.inl rfl
+        · exact Or.inl rfl
+      rw [hsRaw_mprot]; unfold Arm64.execMprotect; dsimp only
+      rcases hspan_cases with h | h
+      · rw [h]
+      · rw [h]; simp only [CpuState.dirtyIcacheRange, hout, ↓reduceIte]
+    have hsRaw_cpu : sRaw.cpu = s.cpu := by
+      rw [hsRaw_mprot]; unfold Arm64.execMprotect; dsimp only; split <;> rfl
+    have hwrap : wrapSvcState s sRaw = { sRaw with exclMon := none } := by
+      refine wrapSvcState_eq_of_keepsFrozen (by rw [hsRaw_mem]; exact hf) hsRaw_tpidr (fun a hfr hsy => ?_)
+        hsRaw_cpu
       have hout : ¬ (a - rb.x0).toNat < bs.length := fun hin => by
         have hp := hperm_rw a hin
         rw [hp] at hfr; cases hfr
       rw [hsRaw_icache_out a hout, hsy]
     rw [hwrap]
-    refine ⟨hsRaw_status, hsRaw_pc, fragRegs { rb with x0 := 0#64 } • fragRxStage .dirty rb.x0 bs,
-      fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
+    refine ⟨hsRaw_status, hsRaw_pc,
+      fragRegs { rb with x0 := 0#64 } • (fragRxStage .dirty rb.x0 bs • fragAnonRange rb.x0 bs.length),
+      fun bf hrel_bf => ?_, trivial, by rw [ownFrag_op, ownFrag_op]⟩
     change MachineRelPropOomCore arm64LinuxCpuView allowOom _ _ at hrel_bf ⊢
     rw [machineRelPropOomCore_iff_linux] at hrel_bf ⊢
     rcases hrel_bf with ⟨hregs_bf, htp_bf, hexcl_bf, hic_bf, hlin_bf⟩
     have hlin_in : LinuxMemRelOom arm64VaSlotConfig allowOom s.mem s.os
-        (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • toLinuxCore bf) := by
+        ((LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length) • toLinuxCore bf) := by
       simp only [toLinuxCore_op, toLinuxCore_ofLinuxCore] at hlin_bf
       have hfr : toLinuxCore (fragRegs rb) = {} := rfl
       rwa [hfr, LinuxMemFrag.empty_op] at hlin_bf
     have hlin_code_out : LinuxMemRelOom arm64VaSlotConfig allowOom r.mem r.os
-        (LinuxMemFrag.fragCodeAt rb.x0 bs • toLinuxCore bf) := hupd (toLinuxCore bf) hlin_in
+        ((LinuxMemFrag.fragCodeAt rb.x0 bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length) • toLinuxCore bf) :=
+      hupd (toLinuxCore bf) hlin_in
     have hlin_rx_out : LinuxMemRelOom arm64VaSlotConfig allowOom sRaw.mem sRaw.os
-        (toLinuxCore ((fragRegs { rb with x0 := 0#64 } • fragRxStage .dirty rb.x0 bs) • bf)) := by
+        (toLinuxCore ((fragRegs { rb with x0 := 0#64 } • (fragRxStage .dirty rb.x0 bs • fragAnonRange rb.x0 bs.length)) • bf)) := by
       rw [hsRaw_mem, hsRaw_os]
       simp only [toLinuxCore_op]
       have hf1 : toLinuxCore (fragRegs { rb with x0 := 0#64 }) = {} := rfl
       have hf2 : toLinuxCore (fragRxStage .dirty rb.x0 bs) = {} := rfl
-      rw [hf1, hf2, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op]
-      exact linuxMemRelOom_mono_left (by rwa [Iris.ORA.comm] at hlin_code_out)
+      have hf3 : toLinuxCore (fragAnonRange rb.x0 bs.length) = LinuxMemFrag.fragAnonRange rb.x0 bs.length := rfl
+      rw [hf1, hf2, hf3, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op]
+      have hcomm : (LinuxMemFrag.fragCodeAt rb.x0 bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length) • toLinuxCore bf =
+          (LinuxMemFrag.fragAnonRange rb.x0 bs.length • toLinuxCore bf) • LinuxMemFrag.fragCodeAt rb.x0 bs := by
+        rw [← Iris.ORA.assoc, Iris.ORA.comm]
+      rw [hcomm] at hlin_code_out
+      exact linuxMemRelOom_mono_left hlin_code_out
     refine ⟨?_, ?_, ?_, ?_, hlin_rx_out⟩
     · change ExclOptRel (fun r => MachineRegs.ofState s = r) ((fragRegs rb).regs • bf.regs) at hregs_bf
       obtain ⟨hbf_none, _⟩ := exclOptRel_op_some_frame_none hregs_bf
@@ -429,33 +471,34 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
       rcases hlin_code_out with ⟨_, hlin_out_code, _⟩
       refine ⟨fun a ag hag => ?_, fun a rr hrr => ?_⟩
       · have hbf_c : bf.codeMem a = some ag := by
-          change ((none : Option CodeCellUR) • (none : Option CodeCellUR)) • bf.codeMem a = some ag at hag
-          rw [show ((none : Option CodeCellUR) • (none : Option CodeCellUR)) = none from rfl] at hag
+          change ((none : Option CodeCellUR) • ((none : Option CodeCellUR) • (none : Option CodeCellUR))) • bf.codeMem a = some ag at hag
+          rw [show ((none : Option CodeCellUR) • ((none : Option CodeCellUR) • (none : Option CodeCellUR))) = none from rfl] at hag
           have hlu : (none : Option CodeCellUR) • bf.codeMem a = bf.codeMem a := Iris.UORA.unit_left_id
           rwa [hlu] at hag
-        have hpre_c : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs)) • bf).codeMem a =
+        have hpre_c : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length)) • bf).codeMem a =
             some ag := by
           change ((none : Option CodeCellUR) • (none : Option CodeCellUR)) • bf.codeMem a = some ag
           rw [show ((none : Option CodeCellUR) • (none : Option CodeCellUR)) = none from rfl, hbf_c]; rfl
         have hout : ¬ (a - rb.x0).toNat < bs.length := fun hin => by
           obtain ⟨_, _, hprx, _, _⟩ := hlin_in_code a ag (by
-            change (none : Option CodeCellUR) • bf.codeMem a = some ag
-            rw [hbf_c]; rfl)
+            change ((none : Option CodeCellUR) • (none : Option CodeCellUR)) • bf.codeMem a = some ag
+            rw [show ((none : Option CodeCellUR) • (none : Option CodeCellUR)) = none from rfl, hbf_c]; rfl)
           rw [hperm_rw a hin] at hprx; cases hprx
         change 5 ≤ (sRaw.icache a).rank
         rw [hsRaw_icache_out a hout]
         exact hic_code a ag hpre_c
-      · change ((none : Option RxStageUR) • (fragRxStage .dirty rb.x0 bs).rxStage a) • bf.rxStage a =
+      · change ((none : Option RxStageUR) • ((fragRxStage .dirty rb.x0 bs).rxStage a • (none : Option RxStageUR))) • bf.rxStage a =
             some rr at hrr
-        have hlu0 : (none : Option RxStageUR) • (fragRxStage .dirty rb.x0 bs).rxStage a =
-            (fragRxStage .dirty rb.x0 bs).rxStage a := Iris.UORA.unit_left_id
+        have hlu0 : (none : Option RxStageUR) • ((fragRxStage .dirty rb.x0 bs).rxStage a • (none : Option RxStageUR)) =
+            (fragRxStage .dirty rb.x0 bs).rxStage a := by
+          cases (fragRxStage .dirty rb.x0 bs).rxStage a <;> rfl
         rw [hlu0] at hrr
         by_cases hidx : (a - rb.x0).toNat < bs.length
         · have hbf_rx_none : bf.rxStage a = none := by
             cases hbf : bf.rxStage a with
             | none => rfl
             | some rbf =>
-              have hpre_r : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs)) • bf).rxStage a =
+              have hpre_r : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length)) • bf).rxStage a =
                   some rbf := by
                 change ((none : Option RxStageUR) • (none : Option RxStageUR)) • bf.rxStage a = some rbf
                 rw [show ((none : Option RxStageUR) • (none : Option RxStageUR)) = none from rfl, hbf]; rfl
@@ -475,11 +518,11 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
             | none => rfl
             | some agbf =>
               obtain ⟨_, _, hprx, _, _⟩ := hlin_in_code a agbf (by
-                change (none : Option CodeCellUR) • bf.codeMem a = some agbf
-                rw [hbfc]; rfl)
+                change ((none : Option CodeCellUR) • (none : Option CodeCellUR)) • bf.codeMem a = some agbf
+                rw [show ((none : Option CodeCellUR) • (none : Option CodeCellUR)) = none from rfl, hbfc]; rfl)
               rw [hperm_rw a hidx] at hprx; cases hprx
           obtain ⟨b', hag', hperm', hlf', hrd'⟩ := hlin_out_code a _ (by
-            change (LinuxMemFrag.fragCodeAt rb.x0 bs).codeMem a • bf.codeMem a = _
+            change ((LinuxMemFrag.fragCodeAt rb.x0 bs).codeMem a • (none : Option CodeCellUR)) • bf.codeMem a = _
             rw [hca, hbf_c_none]; rfl)
           have hb_eq : bs[(a - rb.x0).toNat]'hidx = b' :=
             congrArg DiscreteVal.val (Iris.toAgree.inj (n := 0) (Iris.OFE.Dist.of_eq hag'))
@@ -494,7 +537,7 @@ theorem step_sys_mprotect_rw_to_rx_raw {pc : BitVec 64} {rb : MachineRegs} {bs :
           have hbf_r : bf.rxStage a = some rr := by
             have hlu : (none : Option RxStageUR) • bf.rxStage a = bf.rxStage a := Iris.UORA.unit_left_id
             rwa [hlu] at hrr
-          have hpre_r : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs)) • bf).rxStage a =
+          have hpre_r : ((fragRegs rb • ofLinux (LinuxMemFrag.fragPtsTo rb.x0 (.own 1) bs • LinuxMemFrag.fragAnonRange rb.x0 bs.length)) • bf).rxStage a =
               some rr := by
             change ((none : Option RxStageUR) • (none : Option RxStageUR)) • bf.rxStage a = some rr
             rw [show ((none : Option RxStageUR) • (none : Option RxStageUR)) = none from rfl, hbf_r]; rfl
@@ -570,12 +613,15 @@ theorem step_sys_munmap_raw {pc : BitVec 64} {rb : MachineRegs} {f : MachineFrag
     (hlen_pos : 0 < rb.x1.toNat)
     (hlim : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) refund) :
+    let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag f)
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE)))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPhysMem refund)) := by
+  intro size
   rcases hreg.toCore with ⟨fCore, rfl, hcore⟩
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
-    (by simp only [ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragMappedPageRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_munmap_dispatch
     (fun _ => linuxStep_munmap_oom hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
@@ -586,8 +632,9 @@ theorem step_sys_munmap_raw {pc : BitVec 64} {rb : MachineRegs} {f : MachineFrag
       subst hf; simp_all [LinuxMemFrag.fragPhysMem])
 
 /-- `SYS_munmap` (`215`) over an owned `RawMunmapRegion f rb.x0 size refund` paired with its
-    redeemable `fragVmaTokenAt g rb.x0 size`: unmaps `[rb.x0, rb.x0 + size)`, refunds both
-    `fragPhysMem refund` and `fragVaSlotsAt g 2`, and sets `X0 := 0`. -/
+    exclusive page-unmap authority and redeemable `fragVmaTokenAt g rb.x0 size`: unmaps
+    `[rb.x0, rb.x0 + size)`, refunds both `fragPhysMem refund` and `fragVaSlotsAt g 2`,
+    and sets `X0 := 0`. -/
 theorem step_sys_munmap_vma_raw_at (g : VaGranularity) {pc : BitVec 64} {rb : MachineRegs}
     {f : MachineFrag} {refund : Nat}
     (halign : pc.toNat % 4 = 0)
@@ -598,13 +645,15 @@ theorem step_sys_munmap_vma_raw_at (g : VaGranularity) {pc : BitVec 64} {rb : Ma
     (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) refund) :
     let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗ ownFrag (fragVmaTokenAt g rb.x0 size))
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
+            ownFrag (fragVmaTokenAt g rb.x0 size))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPhysMem refund) ∗
             ownFrag (fragVaSlotsAt g 2)) := by
   intro size
   rcases hreg.toCore with ⟨fCore, rfl, hcore⟩
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
-    (by simp only [ofLinux_op, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_munmap_dispatch
     (fun _ => linuxStep_munmap_vma_at_oom g hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
@@ -626,13 +675,15 @@ theorem step_sys_munmap_vma_exact_raw_at (g : VaGranularity) {pc : BitVec 64} {r
     (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) refund) :
     let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗ ownFrag (fragVmaTokenAt g rb.x0 size))
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
+            ownFrag (fragVmaTokenAt g rb.x0 size))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPhysMem refund) ∗
             ownFrag (fragVaSlotsAt g (vmaTokenSlotCost g size))) := by
   intro size
   rcases hreg.toCore with ⟨fCore, rfl, hcore⟩
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
-    (by simp only [ofLinux_op, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+    (by simp only [ofLinux_op, ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_munmap_dispatch
     (fun _ => linuxStep_munmap_vma_exact_at_oom g hpg hlen_pos hlim hcore)
     (fun ret fPost ⟨hret, hf⟩ => by
@@ -653,7 +704,9 @@ theorem step_sys_munmap_vma_raw {pc : BitVec 64} {rb : MachineRegs} {f : Machine
     (hreg : RawMunmapRegion f rb.x0 (pageAlignUp rb.x1.toNat) refund) :
     let size := pageAlignUp rb.x1.toNat
     RawStepAt4Oom 0xd4000001#32 pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗ ownFrag (fragVmaToken rb.x0 size))
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag f ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗
+            ownFrag (fragVmaToken rb.x0 size))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragPhysMem refund) ∗
             ownFrag (fragVaSlots 2)) :=
   step_sys_munmap_vma_raw_at .gib64 halign hnr hpg hlen_pos hlim hreg

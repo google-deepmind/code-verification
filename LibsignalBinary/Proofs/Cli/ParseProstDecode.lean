@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.Cli.ParseProstVarint1
 import LibsignalBinary.Proofs.Cli.ParseProstVarint
 import LibsignalBinary.Proofs.Cli.ParseProstBytes1
 import LibsignalBinary.Proofs.Cli.StoresDrop1
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SignedPreKeyRecordStructure::decode` & `decode_kyber_pre_key` (`Cli.ParseProstDecode`)
@@ -40,6 +41,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.ParseProstDecode
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
@@ -2786,7 +2788,7 @@ private theorem kpk_wp_core {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       Entails.of_eq (ptsToU64_pair_eq_u128 (ab 0 + 80#64) rec.timestamp wIdPad)]
     prog_steps_block
     have hne_cmn : (BitVec.ofNat 64 cap1 + 1#64 == 0#64) = false := by
-      apply Bool.eq_false_iff.mpr; intro h; have := beq_iff_eq.mp h; bv_omega
+      apply Bool.eq_false_iff.mpr; intro h; have := congrArg BitVec.toNat (beq_iff_eq.mp h); simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at this; omega
     prog_branch_false by exact hne_cmn
     prog_alloca_split sretPtr into [8, 8, 16, 16, 8, 16, 16]
     prog_steps_block
@@ -2815,18 +2817,12 @@ private theorem kpk_wp_core {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         .error .invalidProtobufEncoding := by
       cases hb : bs.isEmpty <;> [ (simp [hb, KyberPreKeyRecord.deserialize] at hopt ⊢; simp [hopt]); rfl ]
     rw [kres_eq]; dsimp only [SignedPreKeyDecodeResultOwn]
-    refine Entails.trans (by
-        have h : (m.Heap (physAvail - DECODE_SPK_PHYS) (slotsAvail - DECODE_SPK_SLOTS) ∗
-            (∃ₛ errPtr, ∃ₛ tail72, ⌜(ab 0 + 8#64).toNat + 88 ≤ 2 ^ 64 ∧ tail72.length = 72⌝ ∗
-              ptsToU64 (ab 0 + 8#64) .full vecNoneNicheWord ∗ ptsToU64 (ab 0 + 8#64 + 8#64) .full errPtr ∗
-              ptsTo (ab 0 + 8#64 + 16#64) .full tail72 ∗ ProstDecodeErrorBoxOwn m.Block 4 errPtr) ∗
-            ptsTo slicePtr dqSlice bs ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit sretPtr 88) ⊢
+    refine Entails.trans (by sep_perm : _ ⊢
           ((∃ₛ errPtr, ∃ₛ tail72, ⌜(ab 0 + 8#64).toNat + 88 ≤ 2 ^ 64 ∧ tail72.length = 72⌝ ∗
               ptsToU64 (ab 0 + 8#64) .full vecNoneNicheWord ∗ ptsToU64 (ab 0 + 8#64 + 8#64) .full errPtr ∗
               ptsTo (ab 0 + 8#64 + 16#64) .full tail72 ∗ ProstDecodeErrorBoxOwn m.Block 4 errPtr) ∗
            (m.Heap (physAvail - DECODE_SPK_PHYS) (slotsAvail - DECODE_SPK_SLOTS) ∗
-            ptsTo slicePtr dqSlice bs ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit sretPtr 88)) := by sep_perm
-        exact h) ?_
+            ptsTo slicePtr dqSlice bs ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit sretPtr 88))) ?_
     refine Entails.trans (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) (sepExists_elim fun errPtr => ?_)
     refine Entails.trans (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) (sepExists_elim fun tail72 => ?_)
     refine Entails.trans (Entails.of_eq (AtomSep.sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun ⟨_, htail72⟩ => ?_)

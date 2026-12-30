@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.FastExec.State
 public import ProofLib.Arm64.FastExec.FastSimdPure
+import ProofLib.Arm64.Core.Model
 
 /-!
 # AArch64 Partial Fast-Execution Fallback Engine (`ProofLib.Arm64.FastExec.EvalFallback`)
@@ -74,6 +75,7 @@ open ProofLib.Core.FastExec
     fpcr      := fs.fpcr
     dit       := fs.dit
     exclFails := fs.exclFails
+    cpu       := fs.cpu
     status    := fs.status
     os        := default }
 
@@ -161,8 +163,8 @@ end
   | _     => false
 
 /-- Footprint of a system-register move (`MRS`/`MSR`). -/
-@[expose] def sysRegFootprint (isRead : Bool) (sysreg : BitVec 15) (rt : Arm64.Reg) :
-    PureFootprint :=
+@[expose] def sysRegFootprint (cpu : Arm64.CpuProfile) (isRead : Bool) (sysreg : BitVec 15)
+    (rt : Arm64.Reg) : PureFootprint :=
   if sysreg == 0x5e82#15 then
     if isRead then { writeGpr := some rt } else { readGprs := [rt], writeTpidr := true }
   else if sysreg == 0x5a10#15 then
@@ -179,7 +181,8 @@ end
   else if sysreg == 0x5801#15 then
     if isRead then { writeGpr := some rt } else {}
   else if sysreg == 0x5a15#15 then
-    if isRead then { writeGpr := some rt, readDit := true }
+    if !cpu.dit then {}
+    else if isRead then { writeGpr := some rt, readDit := true }
     else { readGprs := [rt], writeDit := true }
   else {}
 
@@ -456,14 +459,23 @@ end
       orFpsrOnly := true
       requireFpcrZero := Arm64.isSimdScalarFpControlOp op }
 
+/-- Check whether optional ISA feature required by `.simdElem` is enabled on `cpu`. -/
+@[expose] def simdElemFeatOk (cpu : Arm64.CpuProfile) : Arm64.SimdElemInstr → Bool
+  | .int _ _ .sqrdmlah _ _ _ _ _ | .int _ _ .sqrdmlsh _ _ _ _ _ => cpu.rdm
+  | .dot _ _ _ _ _ _ => cpu.dotprod
+  | .fp _ _ _ .h _ _ _ _ => cpu.fp16
+  | _ => true
+
 /-- Footprint of `.simdElem`. -/
-@[expose] def simdElemFootprint (op : Arm64.SimdElemInstr) : PureFootprint :=
-  let (rm, rn, rd) := op.regs
-  { readVregs := [rd, rn, rm]
-    writeVreg := some rd
-    writeFpsr := true
-    orFpsrOnly := true
-    requireFpcrZero := simdElemIsFp op }
+@[expose] def simdElemFootprint (cpu : Arm64.CpuProfile) (op : Arm64.SimdElemInstr) : PureFootprint :=
+  if !simdElemFeatOk cpu op then {}
+  else
+    let (rm, rn, rd) := op.regs
+    { readVregs := [rd, rn, rm]
+      writeVreg := some rd
+      writeFpsr := true
+      orFpsrOnly := true
+      requireFpcrZero := simdElemIsFp op }
 
 /-- Footprint of `fpDataProc2`, using low-4/8-byte concreteness for S/D regs. -/
 @[expose] def fpDataProc2Footprint (ftype : BitVec 2) (rm : BitVec 5) (opcode : BitVec 4)
@@ -558,7 +570,7 @@ end
 
 /-- Compute the exact `PureFootprint` of any pure non-memory AArch64 instruction (covering all 70
     non-memory constructors except `SVC #0`). Returns `none` for `SVC #0` and memory instructions. -/
-@[expose] def pureFootprint : Arm64.Instr → Option PureFootprint
+@[expose] def pureFootprint (cpu : Arm64.CpuProfile) : Arm64.Instr → Option PureFootprint
   -- Data processing (immediate & register)
   | .adr _ rd _ => some { writeGpr := some rd }
   | .addSubImm _ op rd rn _ _ =>
@@ -593,7 +605,8 @@ end
   | .dataProc3 _ _ rd rn rm ra =>
     some { readGprs := [rn, rm, ra], writeGpr := some rd }
   | .crc32 _ _ rd rn rm =>
-    some { readGprs := [rn, rm], writeGpr := some rd }
+    if !cpu.crc32 then some {}
+    else some { readGprs := [rn, rm], writeGpr := some rd }
   -- Control flow
   | .b _ => some {}
   | .bl _ => some { writeGpr := some Arm64.Reg.lr }
@@ -605,8 +618,11 @@ end
   | .ret rn => some { readGprs := [rn] }
   -- Misc / Hints / Barriers / System (excluding `SVC #0`)
   | .nop | .hint _ | .prfm _ _ | .prfmLit _ _ | .udf _ => some {}
-  | .msrDitImm _ => some { writeDit := true }
-  | .sysReg isRead sysreg rt => some (sysRegFootprint isRead sysreg rt)
+  | .msrDitImm _ =>
+    if !cpu.dit then some {} else some { writeDit := true }
+  | .sysReg isRead sysreg rt =>
+    if (!isRead && sysreg == 0x5a20#15) || sysreg == 0x5807#15 || sysreg == 0x5801#15 then none
+    else some (sysRegFootprint cpu isRead sysreg rt)
   | .system isHalt imm =>
     if isHalt || imm != 0#16 then some {} else none
   -- Scalar Floating-Point
@@ -655,25 +671,34 @@ end
     some (simdDupScalarFootprint imm5 rn rd)
   | .simdShlScalar _ rn rd =>
     some { readVregsLo64 := [rn], writeVreg := some rd }
-  | .simdPmull q _ rm rn rd =>
-    if q then some { readVregs := [rn, rm], writeVreg := some rd }
+  | .simdPmull q is64 rm rn rd =>
+    if is64 && !cpu.pmullEnabled then some {}
+    else if q then some { readVregs := [rn, rm], writeVreg := some rd }
     else some { readVregsLo64 := [rn, rm], writeVreg := some rd }
   | .simdThreeDiff _ _ size rm opcode rn rd =>
     some (simdThreeDiffFootprint size rm opcode rn rd)
   | .aes _ vd vn =>
-    some { readVregs := [vd, vn], writeVreg := some vd }
-  | .cryptoSha2Reg _ rn rd =>
-    some { readVregs := [rd, rn], writeVreg := some rd }
-  | .cryptoSha3Reg _ rm rn rd =>
-    some { readVregs := [rd, rn, rm], writeVreg := some rd }
+    if !cpu.aes then some {}
+    else some { readVregs := [vd, vn], writeVreg := some vd }
+  | .cryptoSha2Reg opcode rn rd =>
+    if ((opcode == 0#5 || opcode == 1#5) && !cpu.sha1) || (opcode == 2#5 && !cpu.sha256) then some {}
+    else some { readVregs := [rd, rn], writeVreg := some rd }
+  | .cryptoSha3Reg opcode rm rn rd =>
+    if ((opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !cpu.sha1) ||
+       ((opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !cpu.sha256) then some {}
+    else some { readVregs := [rd, rn, rm], writeVreg := some rd }
   | .cryptoSha512Reg2 rn rd =>
-    some { readVregs := [rd, rn], writeVreg := some rd }
-  | .cryptoSha512Reg3 _ rm rn rd =>
-    some { readVregs := [rd, rn, rm], writeVreg := some rd }
+    if !cpu.sha512Enabled then some {}
+    else some { readVregs := [rd, rn], writeVreg := some rd }
+  | .cryptoSha512Reg3 opcode rm rn rd =>
+    if (opcode == 3#2 && !cpu.sha3) || (opcode != 3#2 && !cpu.sha512Enabled) then some {}
+    else some { readVregs := [rd, rn, rm], writeVreg := some rd }
   | .cryptoSha3FourReg _ rm ra rn rd =>
-    some { readVregs := [rn, rm, ra], writeVreg := some rd }
+    if !cpu.sha3 then some {}
+    else some { readVregs := [rn, rm, ra], writeVreg := some rd }
   | .cryptoXar rm _ rn rd =>
-    some { readVregs := [rn, rm], writeVreg := some rd }
+    if !cpu.sha3 then some {}
+    else some { readVregs := [rn, rm], writeVreg := some rd }
   | .simdFabdScalar is64 rm rn rd =>
     if is64 then
       some { readVregsLo64 := [rn, rm], writeVreg := some rd, writeFpsr := true, orFpsrOnly := true,
@@ -706,7 +731,7 @@ end
       some { readVregsLo64 := [rn], writeVreg := some rd, writeFpsr := true, orFpsrOnly := true,
              requireFpcrZero := true }
   | .simdElem op =>
-    some (simdElemFootprint op)
+    some (simdElemFootprint cpu op)
   | .simdScalar op =>
     some (simdScalarFootprint op)
   | _ => none
@@ -735,7 +760,8 @@ end
   (∀ r ∈ fp.readGprsLo32, s1.readReg32 r = s2.readReg32 r) ∧
   (∀ v ∈ fp.readVregsLo64, s1.readVReg64 v = s2.readVReg64 v) ∧
   (∀ v ∈ fp.readVregsLo32, s1.readVReg32 v = s2.readVReg32 v) ∧
-  FootprintFpcrOk fp s1 s2
+  FootprintFpcrOk fp s1 s2 ∧
+  CpuProfileFeatEq s1.cpu s2.cpu
 
 /-- Patch optional GPR target from `s1'` onto `s2`. -/
 @[expose] def patchGpr (s1' s2 : Arm64.State) : Option Arm64.Reg → Arm64.State
@@ -1739,11 +1765,14 @@ private theorem evalSimdThreeSameExt_invalid_err (q u : Bool) (size : BitVec 2) 
   cases AsmCore.simdThreeSameFpMnemonic u size opcode <;> exact ⟨_, rfl, rfl, trivial, trivial⟩
 
 private theorem fpPost_sysReg {s1 s2 : Arm64.State} {isRead : Bool} {sysreg : BitVec 15}
-    {rt : Arm64.Reg} (hag : FootprintAgrees (sysRegFootprint isRead sysreg rt) s1 s2) :
-    FootprintPost (sysRegFootprint isRead sysreg rt) s1 s2
+    {rt : Arm64.Reg} (hag : FootprintAgrees (sysRegFootprint s1.cpu isRead sysreg rt) s1 s2)
+    (hfpcrWr : (!isRead && sysreg == 0x5a20#15) = false)
+    (h5807 : (sysreg == 0x5807#15) = false)
+    (h5801 : (sysreg == 0x5801#15) = false) :
+    FootprintPost (sysRegFootprint s1.cpu isRead sysreg rt) s1 s2
       (Arm64.execInstPure (.sysReg isRead sysreg rt) s1)
       (Arm64.execInstPure (.sysReg isRead sysreg rt) s2) := by
-  obtain ⟨hst, hpc, _, htp, hdit, hg, _, hf, hfp, _, _, _, hfpcr⟩ := hag
+  obtain ⟨hst, hpc, _, htp, hdit, hg, _, hf, hfp, _, _, _, hfpcr, hcpu⟩ := hag
   unfold sysRegFootprint at hdit hg hf hfp hfpcr ⊢
   dsimp only [Arm64.execInstPure]
   by_cases h1 : sysreg == 0x5e82#15
@@ -1772,13 +1801,7 @@ private theorem fpPost_sysReg {s1 s2 : Arm64.State} {isRead : Bool} {sysreg : Bi
       by_cases h3 : sysreg == 0x5a20#15
       · simp only [h3, ↓reduceIte] at hg hf hfp hfpcr ⊢
         cases isRead
-        · simp only [Bool.false_eq_true, ↓reduceIte] at hg ⊢
-          have hrt : s1.readReg64 rt = s2.readReg64 rt := hg rt (by simp)
-          rw [hrt]
-          refine ⟨?_, fun h => Bool.noConfusion h, rfl⟩
-          apply Arm64.CpuState.ext <;> simp [patchFootprint, patchGpr, patchVreg,
-            Arm64.CpuState.advancePC, Arm64.CpuState.setPC, Arm64.CpuState.setFpcr,
-            Arm64.CpuState.setStatus, hst, hpc]
+        · simp [h3] at hfpcrWr
         · simp only [↓reduceIte] at hfpcr ⊢
           rw [hfpcr.1 rfl]
           exact fpPost_writeReg64_advancePC hst hpc rt _
@@ -1797,33 +1820,28 @@ private theorem fpPost_sysReg {s1 s2 : Arm64.State} {isRead : Bool} {sysreg : Bi
             rw [hfp trivial]
             exact fpPost_writeReg64_advancePC hst hpc rt _
         · simp only [h4, Bool.false_eq_true, ↓reduceIte] at hdit hg hf hfp ⊢
-          by_cases h5 : sysreg == 0x5807#15
-          · simp only [h5, ↓reduceIte] at hg hf hfp ⊢
-            cases isRead
-            · simp only [Bool.false_eq_true, ↓reduceIte]; exact fpPost_setStatus hpc _
-            · simp only [↓reduceIte]; exact fpPost_writeReg64_advancePC hst hpc rt 4#64
-          · simp only [h5, Bool.false_eq_true, ↓reduceIte] at hdit hg hf hfp ⊢
-            by_cases h5b : sysreg == 0x5801#15
-            · simp only [h5b, ↓reduceIte] at hg hf hfp ⊢
+          simp only [h5807, h5801, Bool.false_eq_true, ↓reduceIte] at hdit hg hf hfp ⊢
+          by_cases h6 : sysreg == 0x5a15#15
+          · simp only [h6, ↓reduceIte] at hdit hg hf hfp ⊢
+            rw [hcpu.dit] at hdit hg hf hfp ⊢
+            by_cases hfe : s2.cpu.dit = false
+            · simp only [hfe, Bool.not_false, ↓reduceIte]
+              exact fpPost_setStatus hpc _
+            · have hfet : s2.cpu.dit = true := by cases h : s2.cpu.dit <;> simp_all
+              simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hdit hg hf hfp ⊢
               cases isRead
-              · simp only [Bool.false_eq_true, ↓reduceIte]; exact fpPost_setStatus hpc _
-              · simp only [↓reduceIte]; exact fpPost_writeReg64_advancePC hst hpc rt Arm64.ctrEl0Val
-            · simp only [h5b, Bool.false_eq_true, ↓reduceIte] at hdit hg hf hfp ⊢
-              by_cases h6 : sysreg == 0x5a15#15
-              · simp only [h6, ↓reduceIte] at hdit hg hf hfp ⊢
-                cases isRead
-                · simp only [Bool.false_eq_true, ↓reduceIte] at hg ⊢
-                  have hrt : s1.readReg64 rt = s2.readReg64 rt := hg rt (by simp)
-                  rw [hrt]
-                  refine ⟨?_, fun h => Bool.noConfusion h, rfl⟩
-                  apply Arm64.CpuState.ext <;> simp [patchFootprint, patchGpr, patchVreg,
-                    Arm64.CpuState.advancePC, Arm64.CpuState.setPC, Arm64.CpuState.setDit,
-                    Arm64.CpuState.setStatus, hst, hpc]
-                · simp only [↓reduceIte] at hdit ⊢
-                  rw [hdit trivial]
-                  exact fpPost_writeReg64_advancePC hst hpc rt _
-              · simp only [h6, Bool.false_eq_true, ↓reduceIte]
-                exact fpPost_setStatus hpc _
+              · simp only [Bool.false_eq_true, ↓reduceIte] at hg ⊢
+                have hrt : s1.readReg64 rt = s2.readReg64 rt := hg rt (by simp)
+                rw [hrt]
+                refine ⟨?_, fun h => Bool.noConfusion h, rfl⟩
+                apply Arm64.CpuState.ext <;> simp [patchFootprint, patchGpr, patchVreg,
+                  Arm64.CpuState.advancePC, Arm64.CpuState.setPC, Arm64.CpuState.setDit,
+                  Arm64.CpuState.setStatus, hst, hpc]
+              · simp only [↓reduceIte] at hdit ⊢
+                rw [hdit trivial]
+                exact fpPost_writeReg64_advancePC hst hpc rt _
+          · simp only [h6, Bool.false_eq_true, ↓reduceIte]
+            exact fpPost_setStatus hpc _
 
 private theorem fpPost_fmovGprVec {s1 s2 : Arm64.State} {sf : Bool} {ftype rmode : BitVec 2}
     {opcode : BitVec 3} {rn rd : BitVec 5}
@@ -1831,7 +1849,7 @@ private theorem fpPost_fmovGprVec {s1 s2 : Arm64.State} {sf : Bool} {ftype rmode
     FootprintPost (fmovGprVecFootprint sf ftype rmode opcode rn rd) s1 s2
       (Arm64.execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s1)
       (Arm64.execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s2) := by
-  obtain ⟨hst, hpc, _, _, _, hg, hv, _, _, hg32, hv64, hv32, hfpcr⟩ := hag
+  obtain ⟨hst, hpc, _, _, _, hg, hv, _, _, hg32, hv64, hv32, hfpcr, _⟩ := hag
   unfold fmovGprVecFootprint at hg hv hg32 hv64 hv32 hfpcr ⊢
   dsimp only [Arm64.execInstPure]
   by_cases h1 : opcode == 0b110#3
@@ -1960,7 +1978,7 @@ private theorem fpPost_fpDataProc1 {s1 s2 : Arm64.State} {ftype : BitVec 2} {opc
     FootprintPost (fpDataProc1Footprint ftype opcode rn rd) s1 s2
       (Arm64.execInstPure (.fpDataProc1 ftype opcode rn rd) s1)
       (Arm64.execInstPure (.fpDataProc1 ftype opcode rn rd) s2) := by
-  obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr⟩ := hag
+  obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr, _⟩ := hag
   unfold fpDataProc1Footprint at hv64 hv32 hfpcr ⊢
   dsimp only [Arm64.execInstPure]
   by_cases h0 : opcode == 0b000000#6
@@ -2053,7 +2071,7 @@ private theorem fpPost_fpFixedConv {s1 s2 : Arm64.State} {sf : Bool} {ftype rmod
     FootprintPost (fpFixedConvFootprint sf ftype rmode opcode scale rn rd) s1 s2
       (Arm64.execInstPure (.fpFixedConv sf ftype rmode opcode scale rn rd) s1)
       (Arm64.execInstPure (.fpFixedConv sf ftype rmode opcode scale rn rd) s2) := by
-  obtain ⟨hst, hpc, _, _, _, hg, _, _, _, hg32, hv64, hv32, hfpcr⟩ := hag
+  obtain ⟨hst, hpc, _, _, _, hg, _, _, _, hg32, hv64, hv32, hfpcr, _⟩ := hag
   unfold fpFixedConvFootprint at hg hg32 hv64 hv32 hfpcr ⊢
   dsimp only [Arm64.execInstPure]
   by_cases hs : (!sf && decide (scale.toNat < 32)) = true
@@ -3197,7 +3215,7 @@ private theorem fpPost_simdScalar {s1 s2 : Arm64.State} {op : Arm64.SimdScalarIn
     FootprintPost (simdScalarFootprint op) s1 s2
       (Arm64.execInstPure (.simdScalar op) s1)
       (Arm64.execInstPure (.simdScalar op) s2) := by
-  obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, hv64, _, hfpcr⟩ := hag
+  obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, hv64, _, hfpcr, _⟩ := hag
   unfold simdScalarFootprint at hv hv64 hfpcr ⊢
   dsimp only [Arm64.execInstPure]
   have ⟨hg1, hg2⟩ : (Arm64.isSimdScalarFpControlOp op && (s1.fpcr != 0#32)) = false ∧
@@ -3588,7 +3606,7 @@ private theorem fpPost_simdPermute {s1 s2 : Arm64.State} {q : Bool} {size : BitV
     guarantees `inst ≠ .system false 0#16`. Pure SIMD/FP/crypto evaluators are never unfolded. -/
 theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprint}
     {s1 s2 : Arm64.State}
-    (hfp : pureFootprint inst = some fp)
+    (hfp : pureFootprint s1.cpu inst = some fp)
     (hag : FootprintAgrees fp s1 s2) :
     FootprintPost fp s1 s2 (Arm64.execInstPure inst s1) (Arm64.execInstPure inst s2) ∧
     inst ≠ .system false 0#16 := by
@@ -3741,11 +3759,19 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       rw [hrn, hrm]
       exact fpPost_writeReg_advancePC hst hpc w rd _
   | crc32 c sz rd rn rm =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, hg, _, _, _⟩ := hag
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, hg, _, _, _, _, _, _, _, hcpu⟩ := hag
     dsimp only [Arm64.execInstPure]
-    rw [readReg32_congr (hg rn (by simp)), hg rm (by simp)]
-    exact fpPost_writeReg32_advancePC hst hpc rd _
+    rw [hcpu.crc32] at hfp ⊢
+    by_cases hfe : s2.cpu.crc32 = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.crc32 = true := by cases h : s2.cpu.crc32 <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      rw [readReg32_congr (hg rn (by simp)), hg rm (by simp)]
+      exact fpPost_writeReg32_advancePC hst hpc rd _
   | b offset =>
     injection hfp with hfp; subst hfp
     obtain ⟨hst, hpc, _⟩ := hag
@@ -3792,24 +3818,47 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     obtain ⟨hst, _, _, _, _, hg, _, _, _⟩ := hag
     dsimp only [Arm64.execInstPure]; rw [hg rn (by simp)]
     exact fpPost_setPC hst _
-  | nop | hint _ | prfm _ _ | prfmLit _ _ =>
+  | nop | prfm _ _ | prfmLit _ _ =>
     injection hfp with hfp; subst hfp
     obtain ⟨hst, hpc, _⟩ := hag
     exact fpPost_advancePC hst hpc
+  | hint imm =>
+    injection hfp with hfp; subst hfp
+    obtain ⟨hst, hpc, _⟩ := hag
+    dsimp only [Arm64.execInstPure]
+    split
+    · exact fpPost_advancePC hst hpc
+    · exact fpPost_setStatus hpc _
   | udf _ =>
     injection hfp with hfp; subst hfp
     obtain ⟨_, hpc, _⟩ := hag
     exact fpPost_setStatus hpc _
   | msrDitImm imm4 =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _⟩ := hag
-    refine ⟨?_, fun h => Bool.noConfusion h, rfl⟩
-    apply Arm64.CpuState.ext <;> simp [Arm64.execInstPure, patchFootprint, patchGpr, patchVreg,
-      Arm64.CpuState.advancePC, Arm64.CpuState.setPC, Arm64.CpuState.setDit,
-      Arm64.CpuState.setStatus, hst, hpc]
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]
+    rw [hcpu.dit] at hfp ⊢
+    by_cases hfe : s2.cpu.dit = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.dit = true := by cases h : s2.cpu.dit <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      refine ⟨?_, fun h => Bool.noConfusion h, rfl⟩
+      apply Arm64.CpuState.ext <;> simp [patchFootprint, patchGpr, patchVreg,
+        Arm64.CpuState.advancePC, Arm64.CpuState.setPC, Arm64.CpuState.setDit,
+        Arm64.CpuState.setStatus, hst, hpc]
   | sysReg isRead sysreg rt =>
-    injection hfp with hfp; subst hfp
-    exact fpPost_sysReg hag
+    dsimp only [pureFootprint] at hfp
+    by_cases hskip : ((!isRead && sysreg == 0x5a20#15) || sysreg == 0x5807#15 || sysreg == 0x5801#15) = true
+    · simp [hskip] at hfp
+    · simp only [hskip, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp
+      subst hfp
+      have hskip_f : ((!isRead && sysreg == 0x5a20#15) || sysreg == 0x5807#15 || sysreg == 0x5801#15) = false :=
+        Bool.eq_false_iff.mpr hskip
+      simp only [Bool.or_eq_false_iff] at hskip_f
+      exact fpPost_sysReg hag hskip_f.1.1 hskip_f.1.2 hskip_f.2
   | system isHalt imm =>
     cases isHalt with
     | true =>
@@ -3837,7 +3886,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     exact fpPost_fpDataProc1 hag
   | fpDataProc2 ftype rm opcode rn rd =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr, _⟩ := hag
     unfold fpDataProc2Footprint at hv64 hv32 hfpcr ⊢
     dsimp only [Arm64.execInstPure]
     have ⟨_, hrm2⟩ := hfpcr.2.2
@@ -3859,7 +3908,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_setStatus hpc _
   | fpCompare ftype rm op rn opcode2 =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr, _⟩ := hag
     unfold fpCompareFootprint at hv64 hv32 hfpcr ⊢
     dsimp only [Arm64.execInstPure]
     have ⟨hrm1, hrm2⟩ := hfpcr.2.2
@@ -3905,7 +3954,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
         exact fpPost_setStatus hpc _
   | fpCondCompare ftype rm cond rn op nzcv =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, _, hf, _, _, hv64, hv32, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, _, hf, _, _, hv64, hv32, hfpcr, _⟩ := hag
     unfold fpCondCompareFootprint at hf hv64 hv32 hfpcr ⊢
     dsimp only [Arm64.execInstPure]
     have ⟨hrm1, hrm2⟩ := hfpcr.2.2
@@ -3938,7 +3987,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
         exact fpPost_setStatus hpc _
   | fpDataProc3 ftype o1 rm o0 ra rn rd =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, hv32, hfpcr, _⟩ := hag
     unfold fpDataProc3Footprint at hv64 hv32 hfpcr ⊢
     dsimp only [Arm64.execInstPure]
     have ⟨_, hrm2⟩ := hfpcr.2.2
@@ -4019,20 +4068,26 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     exact fpPost_writeVReg64_advancePC hst hpc rd _
   | simdPmull q is64 rm rn rd =>
     dsimp only [pureFootprint] at hfp
-    cases q with
-    | true =>
-      simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-      dsimp only [Arm64.execInstPure]; rw [hv rn (by simp), hv rm (by simp)]
-      exact fpPost_writeVReg128_advancePC hst hpc rd _
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _⟩ := hag
-      dsimp only [Arm64.execInstPure, AsmCore.evalPmull]
-      have hrn : (s1.readVReg128 rn).truncate 64 = (s2.readVReg128 rn).truncate 64 := hv64 rn (by simp)
-      have hrm : (s1.readVReg128 rm).truncate 64 = (s2.readVReg128 rm).truncate 64 := hv64 rm (by simp)
-      simp only [Bool.false_eq_true, ↓reduceIte, hrn, hrm]
-      exact fpPost_writeVReg128_advancePC hst hpc rd _
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, hv64, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]
+    rw [hcpu.pmullEnabled] at hfp ⊢
+    by_cases hfe : (is64 && !s2.cpu.pmullEnabled) = true
+    · simp only [hfe, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      exact fpPost_setStatus hpc _
+    · simp only [hfe, Bool.false_eq_true, ↓reduceIte] at hfp ⊢
+      cases q with
+      | true =>
+        simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
+        rw [hv rn (by simp), hv rm (by simp)]
+        exact fpPost_writeVReg128_advancePC hst hpc rd _
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
+        dsimp only [AsmCore.evalPmull]
+        have hrn : (s1.readVReg128 rn).truncate 64 = (s2.readVReg128 rn).truncate 64 := hv64 rn (by simp)
+        have hrm : (s1.readVReg128 rm).truncate 64 = (s2.readVReg128 rm).truncate 64 := hv64 rm (by simp)
+        simp only [Bool.false_eq_true, ↓reduceIte, hrn, hrm]
+        exact fpPost_writeVReg128_advancePC hst hpc rd _
   | simdThreeDiff q u size rm opcode rn rd =>
     injection hfp with hfp; subst hfp
     obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
@@ -4045,48 +4100,103 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     · simp only [hvld, Bool.not_false, ↓reduceIte]
       exact fpPost_setStatus hpc _
   | aes op vd vn =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    dsimp only [Arm64.execInstPure]; rw [hv vd (by simp), hv vn (by simp)]
-    exact fpPost_writeVReg128_advancePC hst hpc vd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.aes] at hfp ⊢
+    by_cases hfe : s2.cpu.aes = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.aes = true := by cases h : s2.cpu.aes <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      rw [hv vd (by simp), hv vn (by simp)]
+      exact fpPost_writeVReg128_advancePC hst hpc vd _
   | cryptoSha2Reg opcode rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    have hrd := hv rd (by simp)
-    dsimp only [Arm64.execInstPure]; rw [hrd, hv rn (by simp)]
-    exact fpPost_applySimdResult hst hpc rd hrd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha1, hcpu.sha256] at hfp ⊢
+    by_cases hfe1 : ((opcode == 0#5 || opcode == 1#5) && !s2.cpu.sha1) = true
+    · simp only [hfe1, Bool.true_or, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · by_cases hfe2 : (opcode == 2#5 && !s2.cpu.sha256) = true
+      · simp only [hfe1, hfe2, Bool.or_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp; exact fpPost_setStatus hpc _
+      · simp only [hfe1, hfe2, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp
+        have hrd := hv rd (by simp)
+        rw [hrd, hv rn (by simp)]
+        exact fpPost_applySimdResult hst hpc rd hrd _
   | cryptoSha3Reg opcode rm rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    have hrd := hv rd (by simp)
-    dsimp only [Arm64.execInstPure]; rw [hrd, hv rn (by simp), hv rm (by simp)]
-    exact fpPost_applySimdResult hst hpc rd hrd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha1, hcpu.sha256] at hfp ⊢
+    by_cases hfe1 : ((opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !s2.cpu.sha1) = true
+    · simp only [hfe1, Bool.true_or, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · by_cases hfe2 : ((opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !s2.cpu.sha256) = true
+      · simp only [hfe1, hfe2, Bool.or_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp; exact fpPost_setStatus hpc _
+      · simp only [hfe1, hfe2, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp
+        have hrd := hv rd (by simp)
+        rw [hrd, hv rn (by simp), hv rm (by simp)]
+        exact fpPost_applySimdResult hst hpc rd hrd _
   | cryptoSha512Reg2 rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    dsimp only [Arm64.execInstPure]; rw [hv rd (by simp), hv rn (by simp)]
-    exact fpPost_writeVReg128_advancePC hst hpc rd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha512Enabled] at hfp ⊢
+    by_cases hfe : s2.cpu.sha512Enabled = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.sha512Enabled = true := by cases h : s2.cpu.sha512Enabled <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      rw [hv rd (by simp), hv rn (by simp)]
+      exact fpPost_writeVReg128_advancePC hst hpc rd _
   | cryptoSha512Reg3 opcode rm rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    dsimp only [Arm64.execInstPure]; rw [hv rd (by simp), hv rn (by simp), hv rm (by simp)]
-    exact fpPost_writeVReg128_advancePC hst hpc rd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha3, hcpu.sha512Enabled] at hfp ⊢
+    by_cases hfe1 : (opcode == 3#2 && !s2.cpu.sha3) = true
+    · simp only [hfe1, Bool.true_or, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · by_cases hfe2 : (opcode != 3#2 && !s2.cpu.sha512Enabled) = true
+      · simp only [hfe1, hfe2, Bool.or_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp; exact fpPost_setStatus hpc _
+      · simp only [hfe1, hfe2, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+        subst hfp
+        rw [hv rd (by simp), hv rn (by simp), hv rm (by simp)]
+        exact fpPost_writeVReg128_advancePC hst hpc rd _
   | cryptoSha3FourReg isBcax rm ra rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    dsimp only [Arm64.execInstPure]; rw [hv rn (by simp), hv rm (by simp), hv ra (by simp)]
-    exact fpPost_writeVReg128_advancePC hst hpc rd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha3] at hfp ⊢
+    by_cases hfe : s2.cpu.sha3 = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.sha3 = true := by cases h : s2.cpu.sha3 <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      rw [hv rn (by simp), hv rm (by simp), hv ra (by simp)]
+      exact fpPost_writeVReg128_advancePC hst hpc rd _
   | cryptoXar rm imm6 rn rd =>
-    injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _⟩ := hag
-    dsimp only [Arm64.execInstPure]; rw [hv rn (by simp), hv rm (by simp)]
-    exact fpPost_writeVReg128_advancePC hst hpc rd _
+    dsimp only [pureFootprint] at hfp
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, _, hcpu⟩ := hag
+    dsimp only [Arm64.execInstPure]; rw [hcpu.sha3] at hfp ⊢
+    by_cases hfe : s2.cpu.sha3 = false
+    · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp; exact fpPost_setStatus hpc _
+    · have hfet : s2.cpu.sha3 = true := by cases h : s2.cpu.sha3 <;> simp_all
+      simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp ⊢
+      subst hfp
+      rw [hv rn (by simp), hv rm (by simp)]
+      exact fpPost_writeVReg128_advancePC hst hpc rd _
   | simdFabdScalar is64 rm rn rd =>
     dsimp only [pureFootprint] at hfp
     cases is64 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4094,7 +4204,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg32_orFpsr_advancePC hst hpc rd _ _
     | true =>
       simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4105,7 +4215,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     cases is64 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4113,7 +4223,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg32_orFpsr_advancePC hst hpc rd _ _
     | true =>
       simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4124,7 +4234,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     cases is64 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, _, hv32, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4132,7 +4242,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg32_orFpsr_advancePC hst hpc rd _ _
     | true =>
       simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4140,7 +4250,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg64_orFpsr_advancePC hst hpc rd _ _
   | simdFmulElem2s idx rm rn rd =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, hv64, _, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, hv64, _, hfpcr, _⟩ := hag
     obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
     dsimp only [Arm64.execInstPure]
     simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4151,7 +4261,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
     cases is64 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, _, _, _, _, hv64, _, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4159,7 +4269,7 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg32_orFpsr_advancePC hst hpc rd _ _
     | true =>
       simp only [↓reduceIte, Option.some.injEq] at hfp; subst hfp
-      obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, hfpcr⟩ := hag
+      obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, hfpcr, _⟩ := hag
       obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
       dsimp only [Arm64.execInstPure]
       simp only [hz1, hz2, bv32_bne_zero_self, Bool.false_eq_true, ↓reduceIte]
@@ -4167,28 +4277,65 @@ theorem execInstPure_pureFootprint_sound {inst : Arm64.Instr} {fp : PureFootprin
       exact fpPost_writeVReg64_orFpsr_advancePC hst hpc rd _ _
   | simdElem op =>
     injection hfp with hfp; subst hfp
-    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, hfpcr⟩ := hag
+    obtain ⟨hst, hpc, _, _, _, _, hv, _, _, _, _, _, hfpcr, hcpu⟩ := hag
     dsimp only [Arm64.execInstPure, simdElemFootprint] at hv hfpcr ⊢
-    have hrd := hv op.regs.2.2 (by simp)
-    have hrn := hv op.regs.2.1 (by simp)
-    have hrm := hv op.regs.1 (by simp)
     cases op with
-    | fp =>
-      obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
-      dsimp only
-      simp only [hz1, hz2, bv32_bne_zero_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      rw [hrd, hrn, hrm]
-      exact fpPost_applySimdSatResult hst hpc _ hrd _ _
-    | int =>
-      dsimp only
-      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      rw [hrd, hrn, hrm]
-      exact fpPost_applySimdSatResult hst hpc _ hrd _ _
-    | dot =>
-      dsimp only
-      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      rw [hrd, hrn, hrm]
-      exact fpPost_applySimdSatResult hst hpc _ hrd _ _
+    | fp scalar q fop prec idx rm rn rd =>
+      dsimp only [Arm64.SimdElemInstr.regs] at hv hfpcr ⊢
+      cases prec with
+      | h =>
+        simp only [simdElemFeatOk, hcpu.fp16] at hv hfpcr ⊢
+        by_cases hfe : s2.cpu.fp16 = false
+        · simp only [hfe, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+          exact fpPost_setStatus hpc _
+        · have hfet : s2.cpu.fp16 = true := by cases h : s2.cpu.fp16 <;> simp_all
+          simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv hfpcr ⊢
+          obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
+          simp only [hz1, hz2, bv32_bne_zero_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+          have hrd := hv rd (by simp); have hrn := hv rn (by simp); have hrm := hv rm (by simp)
+          rw [hrd, hrn, hrm]
+          exact fpPost_applySimdSatResult hst hpc _ hrd _ _
+      | s | d =>
+        dsimp only [simdElemFeatOk] at hv hfpcr ⊢
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv hfpcr ⊢
+        obtain ⟨hz1, hz2⟩ := hfpcr.2.1 rfl
+        simp only [hz1, hz2, bv32_bne_zero_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        have hrd := hv rd (by simp); have hrn := hv rn (by simp); have hrm := hv rm (by simp)
+        rw [hrd, hrn, hrm]
+        exact fpPost_applySimdSatResult hst hpc _ hrd _ _
+    | int scalar q iop sz idx rm rn rd =>
+      dsimp only [Arm64.SimdElemInstr.regs] at hv hfpcr ⊢
+      cases iop with
+      | sqrdmlah | sqrdmlsh =>
+        simp only [simdElemFeatOk, hcpu.rdm] at hv hfpcr ⊢
+        by_cases hfe : s2.cpu.rdm = false
+        · simp only [hfe, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+          exact fpPost_setStatus hpc _
+        · have hfet : s2.cpu.rdm = true := by cases h : s2.cpu.rdm <;> simp_all
+          simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv hfpcr ⊢
+          simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          have hrd := hv rd (by simp); have hrn := hv rn (by simp); have hrm := hv rm (by simp)
+          rw [hrd, hrn, hrm]
+          exact fpPost_applySimdSatResult hst hpc _ hrd _ _
+      | _ =>
+        dsimp only [simdElemFeatOk] at hv hfpcr ⊢
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv hfpcr ⊢
+        simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        have hrd := hv rd (by simp); have hrn := hv rn (by simp); have hrm := hv rm (by simp)
+        rw [hrd, hrn, hrm]
+        exact fpPost_applySimdSatResult hst hpc _ hrd _ _
+    | dot q unsigned idx rm rn rd =>
+      dsimp only [Arm64.SimdElemInstr.regs] at hv hfpcr ⊢
+      simp only [simdElemFeatOk, hcpu.dotprod] at hv hfpcr ⊢
+      by_cases hfe : s2.cpu.dotprod = false
+      · simp only [hfe, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+        exact fpPost_setStatus hpc _
+      · have hfet : s2.cpu.dotprod = true := by cases h : s2.cpu.dotprod <;> simp_all
+        simp only [hfet, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv hfpcr ⊢
+        simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        have hrd := hv rd (by simp); have hrn := hv rn (by simp); have hrm := hv rm (by simp)
+        rw [hrd, hrn, hrm]
+        exact fpPost_applySimdSatResult hst hpc _ hrd _ _
   | simdScalar op =>
     injection hfp with hfp; subst hfp
     exact fpPost_simdScalar hag
@@ -5909,7 +6056,7 @@ private theorem evalSimdBytePartial_sound {ρ : Nat → BitVec 64}
 @[expose] def evalPureFallbackPartial (ps : Arm64PartialFastState) (inst : Arm64.Instr) :
     Option Arm64PartialFastState :=
   optOrElse (evalSimdBytePartial ps inst) fun _ =>
-    evalPureFallbackWithFootprint ps inst (pureFootprint inst)
+    evalPureFallbackWithFootprint ps inst (pureFootprint ps.fs.cpu inst)
 
 private theorem toRegOnlyState_readReg64 (fs : Arm64FastState) (r : Arm64.Reg) :
     fs.toRegOnlyState.readReg64 r = fs.readReg64 r := by
@@ -5998,7 +6145,7 @@ theorem evalPureFallbackPartial_guarded_sound {ρ : Nat → BitVec 64}
     exact evalSimdBytePartial_guarded_sound hag hbyte
   | none =>
     simp only [hbyte, optOrElse] at hstep
-    cases hfp : pureFootprint inst with
+    cases hfp : pureFootprint ps.fs.cpu inst with
     | none => simp [hfp, evalPureFallbackWithFootprint] at hstep
     | some fp =>
       simp only [hfp, evalPureFallbackWithFootprint, fastExecInstPure_eq] at hstep
@@ -6015,7 +6162,7 @@ theorem evalPureFallbackPartial_guarded_sound {ρ : Nat → BitVec 64}
         have hv32c := (allVregsLo32Conc_iff ps fp.readVregsLo32).mp hv32
         have hfa : FootprintAgrees fp ps.fs.toRegOnlyState s := by
           refine ⟨hag.status.symm, hag.pc.symm, hag.sp.symm, hag.tpidrEl0.symm, ?_,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_⟩, hag.cpuFeat.symm⟩
           · intro hrd
             rcases hdit with hfalse | hnp
             · rw [hrd] at hfalse; cases hfalse
@@ -6142,10 +6289,14 @@ theorem evalPureFallbackPartial_guarded_sound {ρ : Nat → BitVec 64}
           cases fp.writeDit
           · exact h5
           · exact Arm64PartialFastState.setDit_agrees h5 s1'.dit
+        have hnm : inst.isMovprfx = false := by
+          cases inst <;> first | rfl | cases hfp
         have h7_raw := Arm64PartialFastState.setStatus_agrees
           (Arm64PartialFastState.setPc_agrees h6 s1'.pc) s1'.status
         have h7 : ((ps6.setPc s1'.pc).setStatus s1'.status).Agrees ρ
-            { (t6.setPC s1'.pc).setStatus s1'.status with sve := s2'.sve } := { h7_raw with }
+            { (t6.setPC s1'.pc).setStatus s1'.status with sve := s2'.sve } :=
+          { h7_raw with
+            pendingMovprfx := AtomSep.execInstPure_pendingMovprfx_none inst hag.pendingMovprfx hnm }
         have htarget : { (t6.setPC s1'.pc).setStatus s1'.status with sve := s2'.sve } = s2' := by
           dsimp only [t6, t5, t4b, t4, t3, t2, s2', s1']
           rw [hpost]
@@ -6411,7 +6562,7 @@ private theorem writeMemPartialSized_sound {ρ : Nat → BitVec 64} {ps ps' : Ar
     (hw : writeMemPartialSized ps ra sv tag sz = some ps') :
     s.mem.canWrite (ra.realEa ρ) sz.bytes = true ∧
     s.mem.KeepsFrozen (s.mem.writeSized sz (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.writeSized sz (ra.realEa ρ) av)) ∧
+    ps'.Agrees ρ (s.storeMem (s.mem.writeSized sz (ra.realEa ρ) av)) ∧
     ps'.mmaps = ps.mmaps ∧
     ps'.nextMmapId = ps.nextMmapId := by
   cases sz with
@@ -6537,7 +6688,7 @@ private theorem writeMemPartialSimd_sound {ρ : Nat → BitVec 64} {ps ps' : Arm
     (hw : writeMemPartialSimd ps ra sv vt sz = some ps') :
     s.mem.canWrite (ra.realEa ρ) sz.bytes = true ∧
     s.mem.KeepsFrozen (s.mem.writeSimdSized sz (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.writeSimdSized sz (ra.realEa ρ) av)) ∧
+    ps'.Agrees ρ (s.storeMem (s.mem.writeSimdSized sz (ra.realEa ρ) av)) ∧
     ps'.mmaps = ps.mmaps ∧
     ps'.nextMmapId = ps.nextMmapId := by
   have hlo : vt.toLoRegTag.agrees ρ (sv.extractLsb' 0 64) (av.extractLsb' 0 64) :=
@@ -6677,6 +6828,22 @@ private theorem setRegWidthPartial_same {ps ps' : Arm64PartialFastState} {w : Ar
     · cases hw
     · injection hw with hw; subst hw; simp
 
+private theorem setRegWidthPartial_mmaps {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {r : Arm64.Reg} {sv : BitVec 64} {tag : RegTag}
+    (hw : setRegWidthPartial ps w r sv tag = some ps') :
+    ps'.mmaps = ps.mmaps := by
+  cases w <;> (
+    dsimp only [setRegWidthPartial] at hw
+    split at hw
+    · cases hw
+    · injection hw with hw; subst hw
+      cases r with
+      | gpr idx =>
+        simp only [Arm64PartialFastState.setReg32, Arm64PartialFastState.setReg64,
+          RegTag.force_eq, forceR32_eq]
+        cases (idx == 31#5) <;> rfl
+      | sp | xzr => rfl)
+
 /-- Sequential partial store of `k` SIMD registers (`vt, vt+1, ...`) of size `sz` starting at `ra`
     (shared by `DC ZVA`, `ST1` multi-structure, and `ST2`–`ST4` multi-structure). -/
 @[expose] def storeSimdRegsPartial (sz : Arm64.SimdMemSize)
@@ -6693,16 +6860,15 @@ private theorem storeSimdRegsPartial_sound {ρ : Nat → BitVec 64} {sz : Arm64.
       {s : Arm64.State},
       ps.Agrees ρ s →
       ps.ResolvedAddrValid (k * sz.bytes) ra →
+      0 < k →
       (∀ v, (rdTag v).agrees ρ (rdVal v) (aRdVal v) ∧ (rdTag v).idsLt ps.nextMmapId) →
       storeSimdRegsPartial sz rdVal rdTag k vt ra ps = some ps' →
       s.mem.KeepsFrozen (Arm64.simdStoreRegs sz aRdVal k vt (ra.realEa ρ) s.mem) ∧
-      ps'.Agrees ρ (s.setMem (Arm64.simdStoreRegs sz aRdVal k vt (ra.realEa ρ) s.mem)) ∧
+      ps'.Agrees ρ (s.storeMem (Arm64.simdStoreRegs sz aRdVal k vt (ra.realEa ρ) s.mem)) ∧
       ps'.mmaps = ps.mmaps ∧
       ps'.nextMmapId = ps.nextMmapId
-  | 0, _, _, _, _, _, h, _, _, hw => by
-    injection hw with hw; subst hw
-    exact ⟨keepsFrozen_refl _, h, rfl, rfl⟩
-  | k + 1, vt, ra, ps, ps', s, h, hval, hrd, hw => by
+  | 0, _, _, _, _, _, _, _, hk, _, _ => absurd hk (Nat.lt_irrefl 0)
+  | k + 1, vt, ra, ps, ps', s, h, hval, _, hrd, hw => by
     obtain ⟨ps1, h1, hrest⟩ := optBind_eq_some hw
     have hpos : 0 < sz.bytes := by cases sz <;> decide
     have hval0 : ps.ResolvedAddrValid sz.bytes ra := by
@@ -6719,13 +6885,14 @@ private theorem storeSimdRegsPartial_sound {ρ : Nat → BitVec 64} {sz : Arm64.
     | succ k' =>
       have hposRest : 0 < (k' + 1) * sz.bytes := Nat.mul_pos (Nat.succ_pos _) hpos
       have hleRest : sz.bytes + (k' + 1) * sz.bytes ≤ (k' + 1 + 1) * sz.bytes := by
-        rw [Nat.succ_mul (k' + 1), Nat.add_comm]; exact Nat.le_refl _
+        rw [Nat.succ_mul (k' + 1), Nat.add_comm]
       have hvalRest : ps1.ResolvedAddrValid ((k' + 1) * sz.bytes) (resolvedAddrAddOff sz.bytes ra) :=
         resolvedAddrValid_of_mmaps_eq hm1.symm
           (resolvedAddrValid_addOff h hval (k := sz.bytes) (subLen := (k' + 1) * sz.bytes)
             hleRest hposRest)
       obtain ⟨hkf2, hag2, hm2, hids2⟩ :=
-        storeSimdRegsPartial_sound hag1 hvalRest (fun v => ⟨(hrd v).1, hids1 ▸ (hrd v).2⟩) hrest
+        storeSimdRegsPartial_sound hag1 hvalRest (Nat.succ_pos _)
+          (fun v => ⟨(hrd v).1, hids1 ▸ (hrd v).2⟩) hrest
       simp only [Arm64.simdStoreRegs, resolvedAddrAddOff_realEa] at hkf2 hag2 ⊢
       exact ⟨keepsFrozen_trans hkf1 hkf2, hag2, hm2.trans hm1, hids2.trans hids1⟩
 
@@ -6764,7 +6931,7 @@ private theorem storeSimdRegsPartial_guarded {ρ : Nat → BitVec 64} {sz : Arm6
     | succ k' =>
       have hposRest : 0 < (k' + 1) * sz.bytes := Nat.mul_pos (Nat.succ_pos _) hpos
       have hleRest : sz.bytes + (k' + 1) * sz.bytes ≤ (k' + 1 + 1) * sz.bytes := by
-        rw [Nat.succ_mul (k' + 1), Nat.add_comm]; exact Nat.le_refl _
+        rw [Nat.succ_mul (k' + 1), Nat.add_comm]
       have hvalRest : ps1.ResolvedAddrValid ((k' + 1) * sz.bytes) (resolvedAddrAddOff sz.bytes ra) :=
         resolvedAddrValid_of_mmaps_eq hm1.symm
           (resolvedAddrValid_addOff h hval (k := sz.bytes) (subLen := (k' + 1) * sz.bytes)
@@ -6822,7 +6989,7 @@ private theorem loadSimdRegsPartial_sound {ρ : Nat → BitVec 64} {sz : Arm64.S
     | succ k' =>
       have hposRest : 0 < (k' + 1) * sz.bytes := Nat.mul_pos (Nat.succ_pos _) hpos
       have hleRest : sz.bytes + (k' + 1) * sz.bytes ≤ (k' + 1 + 1) * sz.bytes := by
-        rw [Nat.succ_mul (k' + 1), Nat.add_comm]; exact Nat.le_refl _
+        rw [Nat.succ_mul (k' + 1), Nat.add_comm]
       have hvalRest : (ps.setVReg vt v tag).ResolvedAddrValid ((k' + 1) * sz.bytes)
           (resolvedAddrAddOff sz.bytes ra) :=
         resolvedAddrValid_of_mmaps_eq hm1.symm
@@ -7036,15 +7203,15 @@ private theorem mem_write8_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : Bit
 
 private theorem mem_write16_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : BitVec 16) :
     (m.write16 a0 v).perm a = m.perm a := by
-  simp [AsmCore.Mem.write16, mem_write8_perm]
+  simp [AsmCore.Mem.write16]
 
 private theorem mem_write32_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : BitVec 32) :
     (m.write32 a0 v).perm a = m.perm a := by
-  simp [AsmCore.Mem.write32, mem_write8_perm]
+  simp [AsmCore.Mem.write32]
 
 private theorem mem_write64_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : BitVec 64) :
     (m.write64 a0 v).perm a = m.perm a := by
-  simp [AsmCore.Mem.write64, mem_write8_perm]
+  simp [AsmCore.Mem.write64]
 
 private theorem mem_write128_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : BitVec 128) :
     (m.write128 a0 v).perm a = m.perm a := by
@@ -7061,7 +7228,7 @@ private theorem mem_writeSized_canWrite (m : AsmCore.Memory) (sz : Arm64.MemWidt
     (m.writeSized sz a0 v).canWrite a n = m.canWrite a n := by
   apply mem_allPerm_congr
   intro x
-  cases sz <;> simp [AsmCore.Mem.writeSized, mem_write8_perm, mem_write16_perm,
+  cases sz <;> simp [AsmCore.Mem.writeSized, mem_write16_perm,
     mem_write32_perm, mem_write64_perm]
 
 private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.SimdMemSize)
@@ -7069,7 +7236,7 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
     (m.writeSimdSized sz a0 v).canWrite a n = m.canWrite a n := by
   apply mem_allPerm_congr
   intro x
-  cases sz <;> simp [AsmCore.Mem.writeSimdSized, mem_write8_perm, mem_write16_perm,
+  cases sz <;> simp [AsmCore.Mem.writeSimdSized, mem_write16_perm,
     mem_write32_perm, mem_write64_perm, mem_write128_perm]
 
 /-- Register write width corresponding to a memory access width (`X64 ↦ W64`, others `↦ W32`). -/
@@ -7126,6 +7293,43 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
   | .W32 => (val.truncate 32).signExtend 64
   | .X64 => val
 
+/-- Helper dispatching `STXR*` on `ps.exclMonState` (equation-compiler arms to avoid inline `match`
+    inside `@[expose] def`). -/
+@[expose] def evalStxrMonPartial (ps : Arm64PartialFastState) (sz : Arm64.MemWidth)
+    (rs rt : Arm64.Reg) (ra : ResolvedAddr) : PartialExclMon → Option Arm64PartialFastState
+  | .unknown => none
+  | .cleared =>
+    if ps.fs.mem.fastCanWrite ra.shadowEa sz.bytes then
+      some ((ps.clearExclMonState.setReg64Conc rs 1#64).advancePc)
+    else none
+  | .active monRa monSz =>
+    if monRa == ra && monSz == sz.bytes then
+      if ps.fs.exclFails.headD false then
+        if ps.fs.mem.fastCanWrite ra.shadowEa sz.bytes then
+          some (((ps.stepExclOracle.clearExclMonState).setReg64Conc rs 1#64).advancePc)
+        else none
+      else
+        optBind (writeMemPartialSized ps ra (ps.fs.readReg64 rt) (ps.getGprTag rt) sz) fun ps1 =>
+          some ((ps1.stepExclOracle.setReg64Conc rs 0#64).advancePc)
+    else none
+
+/-- Helper dispatching `STXP*` on `ps.exclMonState`. -/
+@[expose] def evalStxpMonPartial (ps : Arm64PartialFastState) (sz : Arm64.MemWidth)
+    (rs rt rt2 : Arm64.Reg) (ra : ResolvedAddr) : PartialExclMon → Option Arm64PartialFastState
+  | .unknown => none
+  | .cleared =>
+    some ((ps.clearExclMonState.setReg64Conc rs 1#64).advancePc)
+  | .active monRa monSz =>
+    if monRa == ra && monSz == 2 * sz.bytes then
+      if ps.fs.exclFails.headD false then
+        some (((ps.stepExclOracle.clearExclMonState).setReg64Conc rs 1#64).advancePc)
+      else
+        optBind (writeMemPartialSized ps ra (ps.fs.readReg64 rt) (ps.getGprTag rt) sz) fun ps1 =>
+          optBind (writeMemPartialSized ps1 (resolvedAddrAddOff sz.bytes ra)
+              (ps.fs.readReg64 rt2) (ps.getGprTag rt2) sz) fun ps2 =>
+            some ((ps2.stepExclOracle.setReg64Conc rs 0#64).advancePc)
+    else none
+
 /-- Tier 2.5 partial evaluator for all 11 atomic, exclusive, RCpc, and `DC ZVA` instructions.
     Operates directly through `resolveAddr` and `readMemPartial*`/`writeMemPartial*`, supporting
     active relocatable `mmap` regions and `.relPtr` addresses. -/
@@ -7135,9 +7339,22 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
     if isLoad then evalAlignedLoadPartial ps sz rn rt
     else evalAlignedStorePartial ps sz rn rt
   | .ldxr sz _ rn rt =>
-    evalAlignedLoadPartial ps sz rn rt
+    if !checkRegSPAlignedFast ps rn then
+      some (ps.setStatus (.Exception "SP alignment fault"))
+    else
+      optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) 0#64 sz.bytes) fun ra =>
+        if !sz.isAligned ra.shadowEa then
+          some (ps.setStatus (.Exception "alignment fault"))
+        else
+          optBind (readMemPartialSized ps ra sz) fun p =>
+            let w := memWidthToRegWidth sz
+            optBind (setRegWidthPartial ps w rt p.1 p.2) fun ps1 =>
+              some ((ps1.setExclMonState (.active ra sz.bytes)).advancePc)
   | .ldapr sz rn rt =>
-    evalAlignedLoadPartial ps sz rn rt
+    if !ps.fs.cpu.lrcpc then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_LRCPC"))
+    else
+      evalAlignedLoadPartial ps sz rn rt
   | .stxr sz _ rs rn rt =>
     if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
@@ -7145,13 +7362,8 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
       optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) 0#64 sz.bytes) fun ra =>
         if !sz.isAligned ra.shadowEa then
           some (ps.setStatus (.Exception "alignment fault"))
-        else if ps.fs.exclFails.headD false then
-          if ps.fs.mem.fastCanWrite ra.shadowEa sz.bytes then
-            some ((ps.stepExclOracle.setReg64Conc rs 1#64).advancePc)
-          else none
         else
-          optBind (writeMemPartialSized ps ra (ps.fs.readReg64 rt) (ps.getGprTag rt) sz) fun ps1 =>
-            some ((ps1.stepExclOracle.setReg64Conc rs 0#64).advancePc)
+          evalStxrMonPartial ps sz rs rt ra ps.exclMonState
   | .ldxp sz _ rn rt rt2 =>
     if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
@@ -7167,7 +7379,7 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
               let w := memWidthToRegWidth sz
               optBind (setRegWidthPartial ps w rt p1.1 p1.2) fun ps1 =>
                 optBind (setRegWidthPartial ps1 w rt2 p2.1 p2.2) fun ps2 =>
-                  some ps2.advancePc
+                  some ((ps2.setExclMonState (.active ra (2 * sz.bytes))).advancePc)
   | .stxp sz _ rs rn rt rt2 =>
     if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
@@ -7177,15 +7389,12 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
         if (ra.shadowEa &&& (step + step - 1#64)) != 0#64 then
           some (ps.setStatus (.Exception "alignment fault"))
         else if !ps.fs.mem.fastCanWrite ra.shadowEa (2 * sz.bytes) then none
-        else if ps.fs.exclFails.headD false then
-          some ((ps.stepExclOracle.setReg64Conc rs 1#64).advancePc)
         else
-          optBind (writeMemPartialSized ps ra (ps.fs.readReg64 rt) (ps.getGprTag rt) sz) fun ps1 =>
-            optBind (writeMemPartialSized ps1 (resolvedAddrAddOff sz.bytes ra)
-                (ps.fs.readReg64 rt2) (ps.getGprTag rt2) sz) fun ps2 =>
-              some ((ps2.stepExclOracle.setReg64Conc rs 0#64).advancePc)
+          evalStxpMonPartial ps sz rs rt rt2 ra ps.exclMonState
   | .cas sz _ _ rs rn rt =>
-    if !checkRegSPAlignedFast ps rn then
+    if !ps.fs.cpu.lse then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE"))
+    else if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
     else
       optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) 0#64 sz.bytes) fun ra =>
@@ -7203,10 +7412,12 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
                   optBind (setRegWidthPartial ps1 w rs pOld.1 .conc) fun ps2 =>
                     some ps2.advancePc
               else
-                optBind (setRegWidthPartial ps w rs pOld.1 .conc) fun ps1 =>
+                optBind (setRegWidthPartial ps.clearExclMonState w rs pOld.1 .conc) fun ps1 =>
                   some ps1.advancePc
   | .casp sz _ _ rs rs2 rn rt rt2 =>
-    if !checkRegSPAlignedFast ps rn then
+    if !ps.fs.cpu.lse then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE"))
+    else if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
     else
       optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) 0#64 (2 * sz.bytes)) fun ra =>
@@ -7231,11 +7442,13 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
                         optBind (setRegWidthPartial ps3 w rs2 p2.1 .conc) fun ps4 =>
                           some ps4.advancePc
                 else
-                  optBind (setRegWidthPartial ps w rs p1.1 .conc) fun ps1 =>
+                  optBind (setRegWidthPartial ps.clearExclMonState w rs p1.1 .conc) fun ps1 =>
                     optBind (setRegWidthPartial ps1 w rs2 p2.1 .conc) fun ps2 =>
                       some ps2.advancePc
   | .atomicRmw op sz _ _ rs rn rt =>
-    if !checkRegSPAlignedFast ps rn then
+    if !ps.fs.cpu.lse then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE"))
+    else if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
     else
       optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) 0#64 sz.bytes) fun ra =>
@@ -7251,7 +7464,9 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
                 optBind (setRegWidthPartial ps1 w rt pOld.1 .conc) fun ps2 =>
                   some ps2.advancePc
   | .ldapurStlur sz opc rn rt offset =>
-    if !checkRegSPAlignedFast ps rn then
+    if !ps.fs.cpu.lrcpc2Enabled then
+      some (ps.setStatus (.Exception "unimplemented ISA feature: FEAT_LRCPC2"))
+    else if !checkRegSPAlignedFast ps rn then
       some (ps.setStatus (.Exception "SP alignment fault"))
     else
       optBind (ps.resolveAddr (ps.fs.readReg64 rn) (ps.getGprTag rn) offset sz.bytes) fun ra =>
@@ -7273,14 +7488,17 @@ private theorem mem_writeSimdSized_canWrite (m : AsmCore.Memory) (sz : Arm64.Sim
               optBind (setRegWidthPartial ps w rt sext .conc) fun ps1 =>
                 some ps1.advancePc
   | .dcZva rt =>
+    if !ps.cpuExact then none
+    else
+      let g := ps.fs.zvaGranule
     let baseVal := ps.fs.readReg64 rt
     let baseTag := ps.getGprTag rt
-    let eaVal := baseVal &&& ~~~63#64
-    let eaTag := baseTag.andImm (~~~63#64)
-    optBind (ps.resolvePtr eaVal eaTag 64) fun ra =>
-      if !ps.fs.mem.fastCanWrite ra.shadowEa 64 then none
+    let eaVal := baseVal &&& g.alignMask
+    let eaTag := baseTag.andImm g.alignMask
+    optBind (ps.resolvePtr eaVal eaTag g.bytes) fun ra =>
+      if !ps.fs.mem.fastCanWrite ra.shadowEa g.bytes then none
       else
-        optBind (storeSimdRegsPartial .Q128 (fun _ => 0#128) (fun _ => .conc) 4 0#5 ra ps) fun ps1 =>
+        optBind (storeSimdRegsPartial .Q128 (fun _ => 0#128) (fun _ => .conc) g.quads 0#5 ra ps) fun ps1 =>
           some ps1.advancePc
   | _ => none
 
@@ -7345,7 +7563,7 @@ private theorem evalAlignedStorePartial_sound {ρ : Nat → BitVec 64}
         else if !s.mem.canWrite ea sz.bytes then
           s.setStatus (.Exception "permission fault")
         else
-          (s.setMem (s.mem.writeSized sz ea (s.readReg64 rt))).advancePC
+          (s.storeMem (s.mem.writeSized sz ea (s.readReg64 rt))).advancePC
     ps'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
     ps'.guardedStatic = ps.guardedStatic ∧
     (GuardedStaticMapped ps →
@@ -7431,9 +7649,49 @@ theorem evalAtomicPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
       · simp only [↓reduceIte] at hstep ⊢
         cases sz <;> exact evalAlignedLoadPartial_sound hag hstep
     | ldxr sz acq rn rt =>
-      cases sz <;> exact evalAlignedLoadPartial_sound hag hstep
+      dsimp only [evalAtomicPartial] at hstep
+      dsimp only [Arm64.execInstPure]
+      rw [checkRegSPAlignedFast_eq hag rn] at hstep
+      by_cases hsp : Arm64.checkRegSPAligned s rn
+      · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
+        simp only [BitVec.add_zero] at hre
+        rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
+        by_cases hal : sz.isAligned ra.shadowEa
+        · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+          obtain ⟨⟨v, t⟩, hr, hstep⟩ := optBind_eq_some hstep
+          obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
+          injection hstep with hstep; subst hstep
+          obtain ⟨hcr, ht, hi⟩ := readMemPartialSized_sound hag hval hr
+          have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
+          simp only [huntag, hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          obtain ⟨hag1, _⟩ := setRegWidthPartial_agrees hag ht hi hw
+          obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hw
+          have hm1 : ps1.mmaps = ps.mmaps := setRegWidthPartial_mmaps hw
+          have hval1 : ps1.ResolvedAddrValid sz.bytes ra := resolvedAddrValid_of_mmaps_eq hm1.symm hval
+          cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees
+              (hag1.setExclMonActive hval1 _), keepsFrozen_refl _,
+            guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
+        · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+          subst hstep
+          exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+            guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
+      · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+        subst hstep
+        exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+          guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | ldapr sz rn rt =>
-      cases sz <;> exact evalAlignedLoadPartial_sound hag hstep
+      dsimp only [evalAtomicPartial] at hstep
+      dsimp only [Arm64.execInstPure]
+      rw [hag.cpuFeat.lrcpc]
+      by_cases hfe : ps.fs.cpu.lrcpc
+      · simp only [hfe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        cases sz <;> exact evalAlignedLoadPartial_sound hag hstep
+      · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+        subst hstep
+        exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+          guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | stxr sz rel rs rn rt =>
       dsimp only [evalAtomicPartial] at hstep
       dsimp only [Arm64.execInstPure]
@@ -7446,40 +7704,71 @@ theorem evalAtomicPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
         rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
         by_cases hal : sz.isAligned ra.shadowEa
         · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-          have hexcl : s.exclWillFail = ps.fs.exclFails.headD false := by
-            simp [Arm64.CpuState.exclWillFail, hag.exclFails]
-          rw [hexcl]
-          by_cases hf : ps.fs.exclFails.headD false
-          · simp only [hf, ↓reduceIte] at hstep ⊢
+          have hmonAg := hag.exclMonArch
+          cases hms : ps.exclMonState with
+          | unknown => rw [hms] at hstep; cases hstep
+          | cleared =>
+            rw [hms] at hstep hmonAg
+            dsimp only [PartialExclMon.agrees] at hmonAg
+            dsimp only [evalStxrMonPartial] at hstep
             split at hstep
             · rename_i hcw
               injection hstep with hstep; subst hstep
               have hscw := hag.resolvedAddr_canWrite hval hcw
               have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hscw
-              simp only [huntag, hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              have h1 : (s.stepExclOracle.writeReg .W32 rs 1#64) =
-                  (s.stepExclOracle.writeReg64 rs 1#64) := rfl
+              simp only [huntag, hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hmonAg]
+              have h1 : (s.clearExclMon.writeReg .W32 rs 1#64) =
+                  (s.clearExclMon.writeReg64 rs 1#64) := rfl
               rw [h1]
               exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag) rs 1#64),
+                (Arm64PartialFastState.setReg64Conc_agrees hag.clearExclMonState rs 1#64),
                 keepsFrozen_refl _, guarded_of_same_mem (by simp) (fun _ => by simp) rfl⟩
             · cases hstep
-          · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-            obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
-            injection hstep with hstep; subst hstep
-            obtain ⟨hcw, hkf, hag1, _, _⟩ :=
-              writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
-            obtain ⟨hgs1, hperm1, hgp1⟩ :=
-              writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
-            have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hcw
-            simp only [huntag, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            have hcomm : s.stepExclOracle.setMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)) =
-                (s.setMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt))).stepExclOracle := rfl
-            have h0 : ∀ t : Arm64.State, t.writeReg .W32 rs 0#64 = t.writeReg64 rs 0#64 := fun _ => rfl
-            rw [hcomm, h0]
-            exact ⟨Arm64PartialFastState.advancePc_agrees
-              (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag1) rs 0#64),
-              hkf, guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp, by simp⟩ rfl⟩
+          | active monRa monSz =>
+            rw [hms] at hstep hmonAg
+            dsimp only [PartialExclMon.agrees] at hmonAg
+            dsimp only [evalStxrMonPartial] at hstep
+            by_cases hmatch : (monRa == ra && monSz == sz.bytes) = true
+            · simp only [hmatch, ↓reduceIte] at hstep
+              obtain ⟨hreq, hseq⟩ := (Bool.and_eq_true _ _).mp hmatch
+              rw [eq_of_beq hreq, eq_of_beq hseq] at hmonAg
+              have hexcl : s.exclWillFail = ps.fs.exclFails.headD false := by
+                simp [Arm64.CpuState.exclWillFail, hag.exclFails]
+              by_cases hf : ps.fs.exclFails.headD false
+              · simp only [hf, ↓reduceIte] at hstep
+                split at hstep
+                · rename_i hcw
+                  injection hstep with hstep; subst hstep
+                  have hscw := hag.resolvedAddr_canWrite hval hcw
+                  have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hscw
+                  simp only [huntag, hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                    hmonAg, bne_self_eq_false, Bool.or_self, hexcl, hf]
+                  have h1 : ((s.stepExclOracle.clearExclMon).writeReg .W32 rs 1#64) =
+                      ((s.stepExclOracle.clearExclMon).writeReg64 rs 1#64) := rfl
+                  rw [h1]
+                  exact ⟨Arm64PartialFastState.advancePc_agrees
+                    (Arm64PartialFastState.setReg64Conc_agrees
+                      (stepExclOracle_agrees hag).clearExclMonState rs 1#64),
+                    keepsFrozen_refl _, guarded_of_same_mem (by simp) (fun _ => by simp) rfl⟩
+                · cases hstep
+              · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hstep
+                obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
+                injection hstep with hstep; subst hstep
+                obtain ⟨hcw, hkf, hag1, _, _⟩ :=
+                  writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
+                obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                  writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
+                have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hcw
+                simp only [huntag, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                  hmonAg, bne_self_eq_false, Bool.or_self, hexcl, hf]
+                have hcomm : s.stepExclOracle.storeMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)) =
+                    (s.storeMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt))).stepExclOracle := rfl
+                have h0 : ∀ t : Arm64.State, t.writeReg .W32 rs 0#64 = t.writeReg64 rs 0#64 := fun _ => rfl
+                rw [hcomm, h0]
+                exact ⟨Arm64PartialFastState.advancePc_agrees
+                  (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag1) rs 0#64),
+                  hkf, guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp, by simp⟩ rfl⟩
+            · simp only [hmatch, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
         · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
           subst hstep
           exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
@@ -7526,7 +7815,12 @@ theorem evalAtomicPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
             obtain ⟨hag2, _⟩ := setRegWidthPartial_agrees hag1 ht2 (hids1 ▸ hi2) hw2
             obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hw1
             obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hw2
-            cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees hag2, keepsFrozen_refl _,
+            have hm1 : ps1.mmaps = ps.mmaps := setRegWidthPartial_mmaps hw1
+            have hm2 : ps2.mmaps = ps1.mmaps := setRegWidthPartial_mmaps hw2
+            have hval2 : ps2.ResolvedAddrValid (2 * sz.bytes) ra :=
+              resolvedAddrValid_of_mmaps_eq (hm2.trans hm1).symm hval
+            cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees
+                (hag2.setExclMonActive hval2 _), keepsFrozen_refl _,
               guarded_of_same_mem (by simp [hgs2, hgs1]) (fun _ => by simp [hfm2, hfm1]) rfl⟩
           · simp only [hcr, Bool.not_false, ↓reduceIte] at hstep; cases hstep
       · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
@@ -7554,52 +7848,77 @@ theorem evalAtomicPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
             have hscw := hag.resolvedAddr_canWrite hval hcw
             have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hscw
             simp only [huntag, hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            have hexcl : s.exclWillFail = ps.fs.exclFails.headD false := by
-              simp [Arm64.CpuState.exclWillFail, hag.exclFails]
-            rw [hexcl]
-            by_cases hf : ps.fs.exclFails.headD false
-            · simp only [hf, ↓reduceIte, Option.some.injEq] at hstep ⊢
-              subst hstep
-              have h1 : (s.stepExclOracle.writeReg .W32 rs 1#64) =
-                  (s.stepExclOracle.writeReg64 rs 1#64) := rfl
+            have hmonAg := hag.exclMonArch
+            cases hms : ps.exclMonState with
+            | unknown => rw [hms] at hstep; cases hstep
+            | cleared =>
+              rw [hms] at hstep hmonAg
+              dsimp only [PartialExclMon.agrees] at hmonAg
+              dsimp only [evalStxpMonPartial] at hstep
+              injection hstep with hstep; subst hstep
+              simp only [hmonAg]
+              have h1 : (s.clearExclMon.writeReg .W32 rs 1#64) =
+                  (s.clearExclMon.writeReg64 rs 1#64) := rfl
               rw [h1]
               exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag) rs 1#64),
+                (Arm64PartialFastState.setReg64Conc_agrees hag.clearExclMonState rs 1#64),
                 keepsFrozen_refl _, guarded_of_same_mem (by simp) (fun _ => by simp) rfl⟩
-            · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-              obtain ⟨ps1, hw1, hstep⟩ := optBind_eq_some hstep
-              obtain ⟨ps2, hw2, hstep⟩ := optBind_eq_some hstep
-              injection hstep with hstep; subst hstep
-              have hpos : 0 < sz.bytes := by cases sz <;> decide
-              have hv0 : ps.ResolvedAddrValid sz.bytes ra := by
-                have hsub := resolvedAddrValid_addOff hag hval (k := 0) (subLen := sz.bytes) (by omega) hpos
-                cases ra <;> simpa [resolvedAddrAddOff] using hsub
-              obtain ⟨_, hkf1, hag1, hm1, hids1⟩ :=
-                writeMemPartialSized_sound hag hv0 (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw1
-              obtain ⟨hgs1, hperm1, hgp1⟩ :=
-                writeMemPartialSized_guarded hag hv0 (av := s.readReg64 rt) hw1
-              have hv1 : ps1.ResolvedAddrValid sz.bytes (resolvedAddrAddOff sz.bytes ra) :=
-                resolvedAddrValid_of_mmaps_eq hm1.symm
-                  (resolvedAddrValid_addOff hag hval (k := sz.bytes) (subLen := sz.bytes) (by omega) hpos)
-              obtain ⟨_, hkf2, hag2, _, _⟩ :=
-                writeMemPartialSized_sound hag1 hv1 (hag.readReg64_agrees rt2)
-                  (hids1 ▸ hag.readReg64_idsLt rt2) hw2
-              obtain ⟨hgs2, hperm2, hgp2⟩ :=
-                writeMemPartialSized_guarded hag1 hv1 (av := s.readReg64 rt2) hw2
-              rw [resolvedAddrAddOff_realEa] at hkf2 hag2 hgp2
-              obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
-              have hcomm : s.stepExclOracle.setMem
-                    ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)).writeSized sz
-                      (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) (s.readReg64 rt2)) =
-                  ((s.setMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt))).setMem
-                    ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)).writeSized sz
-                      (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) (s.readReg64 rt2))).stepExclOracle := rfl
-              have h0 : ∀ t : Arm64.State, t.writeReg .W32 rs 0#64 = t.writeReg64 rs 0#64 := fun _ => rfl
-              rw [hcomm, h0]
-              exact ⟨Arm64PartialFastState.advancePc_agrees
-                (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag2) rs 0#64),
-                keepsFrozen_trans hkf1 hkf2,
-                guarded_of_write_post hgs12 hperm12 hgp12 ⟨by simp, by simp⟩ rfl⟩
+            | active monRa monSz =>
+              rw [hms] at hstep hmonAg
+              dsimp only [PartialExclMon.agrees] at hmonAg
+              dsimp only [evalStxpMonPartial] at hstep
+              by_cases hmatch : (monRa == ra && monSz == 2 * sz.bytes) = true
+              · simp only [hmatch, ↓reduceIte] at hstep
+                obtain ⟨hreq, hseq⟩ := (Bool.and_eq_true _ _).mp hmatch
+                rw [eq_of_beq hreq, eq_of_beq hseq] at hmonAg
+                have hexcl : s.exclWillFail = ps.fs.exclFails.headD false := by
+                  simp [Arm64.CpuState.exclWillFail, hag.exclFails]
+                simp only [hmonAg, bne_self_eq_false, Bool.or_self, hexcl]
+                by_cases hf : ps.fs.exclFails.headD false
+                · simp only [hf, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                  subst hstep
+                  have h1 : ((s.stepExclOracle.clearExclMon).writeReg .W32 rs 1#64) =
+                      ((s.stepExclOracle.clearExclMon).writeReg64 rs 1#64) := rfl
+                  rw [h1]
+                  exact ⟨Arm64PartialFastState.advancePc_agrees
+                    (Arm64PartialFastState.setReg64Conc_agrees
+                      (stepExclOracle_agrees hag).clearExclMonState rs 1#64),
+                    keepsFrozen_refl _, guarded_of_same_mem (by simp) (fun _ => by simp) rfl⟩
+                · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+                  obtain ⟨ps1, hw1, hstep⟩ := optBind_eq_some hstep
+                  obtain ⟨ps2, hw2, hstep⟩ := optBind_eq_some hstep
+                  injection hstep with hstep; subst hstep
+                  have hpos : 0 < sz.bytes := by cases sz <;> decide
+                  have hv0 : ps.ResolvedAddrValid sz.bytes ra := by
+                    have hsub := resolvedAddrValid_addOff hag hval (k := 0) (subLen := sz.bytes) (by omega) hpos
+                    cases ra <;> simpa [resolvedAddrAddOff] using hsub
+                  obtain ⟨_, hkf1, hag1, hm1, hids1⟩ :=
+                    writeMemPartialSized_sound hag hv0 (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw1
+                  obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                    writeMemPartialSized_guarded hag hv0 (av := s.readReg64 rt) hw1
+                  have hv1 : ps1.ResolvedAddrValid sz.bytes (resolvedAddrAddOff sz.bytes ra) :=
+                    resolvedAddrValid_of_mmaps_eq hm1.symm
+                      (resolvedAddrValid_addOff hag hval (k := sz.bytes) (subLen := sz.bytes) (by omega) hpos)
+                  obtain ⟨_, hkf2, hag2, _, _⟩ :=
+                    writeMemPartialSized_sound hag1 hv1 (hag.readReg64_agrees rt2)
+                      (hids1 ▸ hag.readReg64_idsLt rt2) hw2
+                  obtain ⟨hgs2, hperm2, hgp2⟩ :=
+                    writeMemPartialSized_guarded hag1 hv1 (av := s.readReg64 rt2) hw2
+                  rw [resolvedAddrAddOff_realEa] at hkf2 hag2 hgp2
+                  obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
+                  have hcomm : s.stepExclOracle.storeMem
+                        ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)).writeSized sz
+                          (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) (s.readReg64 rt2)) =
+                      ((s.storeMem (s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt))).storeMem
+                        ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt)).writeSized sz
+                          (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) (s.readReg64 rt2))).stepExclOracle := rfl
+                  have h0 : ∀ t : Arm64.State, t.writeReg .W32 rs 0#64 = t.writeReg64 rs 0#64 := fun _ => rfl
+                  rw [hcomm, h0]
+                  exact ⟨Arm64PartialFastState.advancePc_agrees
+                    (Arm64PartialFastState.setReg64Conc_agrees (stepExclOracle_agrees hag2) rs 0#64),
+                    keepsFrozen_trans hkf1 hkf2,
+                    guarded_of_write_post hgs12 hperm12 hgp12 ⟨by simp, by simp⟩ rfl⟩
+              · simp only [hmatch, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
           · simp only [hcw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
       · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
         subst hstep
@@ -7608,320 +7927,359 @@ theorem evalAtomicPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64
     | cas sz acq rel rs rn rt =>
       dsimp only [evalAtomicPartial] at hstep
       dsimp only [Arm64.execInstPure]
-      rw [checkRegSPAlignedFast_eq hag rn] at hstep
-      by_cases hsp : Arm64.checkRegSPAligned s rn
-      · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
-        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
-        simp only [BitVec.add_zero] at hre
-        rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
-        by_cases hal : sz.isAligned ra.shadowEa
-        · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-          by_cases hcw : ps.fs.mem.fastCanWrite ra.shadowEa sz.bytes
-          · simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-            obtain ⟨⟨vOld, tOld⟩, hr, hstep⟩ := optBind_eq_some hstep
-            obtain ⟨hcr, htOld, _⟩ := readMemPartialSized_sound hag hval hr
-            have hscw := hag.resolvedAddr_canWrite hval hcw
-            have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
-            simp only [huntag, hcr, hscw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            by_cases hconc : ((ps.getGprTag rs).isConc && tOld.isConc) = true
-            · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-              obtain ⟨hcRs, hcOld⟩ := (Bool.and_eq_true _ _).mp hconc
-              have hrs : s.readReg64 rs = ps.fs.readReg64 rs :=
-                hag.readReg64_eq_of_conc (regTag_eq_conc_of_isConc hcRs)
-              have hold : s.mem.readSized sz false (ra.realEa ρ) = vOld := by
-                rw [regTag_eq_conc_of_isConc hcOld] at htOld; exact htOld
-              cases sz <;>
-                (rw [hold, hrs]
-                 split at hstep
-                 · rename_i hcmp
-                   dsimp only [maskCasExpected] at hcmp
-                   simp only [hcmp, ↓reduceIte]
-                   obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
-                   obtain ⟨ps2, hreg, hstep⟩ := optBind_eq_some hstep
-                   injection hstep with hstep; subst hstep
-                   obtain ⟨_, hkf, hag1, _, _⟩ :=
-                     writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
-                   obtain ⟨hgs1, hperm1, hgp1⟩ :=
-                     writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
-                   have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg).1
-                   obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg
-                   exact ⟨Arm64PartialFastState.advancePc_agrees hag2, hkf,
-                     guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp [hfm2], by simp [hgs2]⟩ rfl⟩
-                 · rename_i hcmp
-                   dsimp only [maskCasExpected] at hcmp
-                   simp only [hcmp]
-                   obtain ⟨ps1, hreg, hstep⟩ := optBind_eq_some hstep
-                   injection hstep with hstep; subst hstep
-                   have hag1 := (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg).1
-                   obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg
-                   exact ⟨Arm64PartialFastState.advancePc_agrees hag1, keepsFrozen_refl _,
-                     guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩)
-            · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-          · simp only [hcw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-        · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      rw [hag.cpuFeat.lse]
+      by_cases hfe : ps.fs.cpu.lse
+      · simp only [hfe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        rw [checkRegSPAlignedFast_eq hag rn] at hstep
+        by_cases hsp : Arm64.checkRegSPAligned s rn
+        · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+          obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+          obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
+          simp only [BitVec.add_zero] at hre
+          rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
+          by_cases hal : sz.isAligned ra.shadowEa
+          · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+            by_cases hcw : ps.fs.mem.fastCanWrite ra.shadowEa sz.bytes
+            · simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+              obtain ⟨⟨vOld, tOld⟩, hr, hstep⟩ := optBind_eq_some hstep
+              obtain ⟨hcr, htOld, _⟩ := readMemPartialSized_sound hag hval hr
+              have hscw := hag.resolvedAddr_canWrite hval hcw
+              have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
+              simp only [huntag, hcr, hscw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              by_cases hconc : ((ps.getGprTag rs).isConc && tOld.isConc) = true
+              · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+                obtain ⟨hcRs, hcOld⟩ := (Bool.and_eq_true _ _).mp hconc
+                have hrs : s.readReg64 rs = ps.fs.readReg64 rs :=
+                  hag.readReg64_eq_of_conc (regTag_eq_conc_of_isConc hcRs)
+                have hold : s.mem.readSized sz false (ra.realEa ρ) = vOld := by
+                  rw [regTag_eq_conc_of_isConc hcOld] at htOld; exact htOld
+                cases sz <;>
+                  (rw [hold, hrs]
+                   split at hstep
+                   · rename_i hcmp
+                     dsimp only [maskCasExpected] at hcmp
+                     simp only [hcmp, ↓reduceIte]
+                     obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
+                     obtain ⟨ps2, hreg, hstep⟩ := optBind_eq_some hstep
+                     injection hstep with hstep; subst hstep
+                     obtain ⟨_, hkf, hag1, _, _⟩ :=
+                       writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
+                     obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                       writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
+                     have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg).1
+                     obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg
+                     exact ⟨Arm64PartialFastState.advancePc_agrees hag2, hkf,
+                       guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp [hfm2], by simp [hgs2]⟩ rfl⟩
+                   · rename_i hcmp
+                     dsimp only [maskCasExpected] at hcmp
+                     simp only [hcmp]
+                     obtain ⟨ps1, hreg, hstep⟩ := optBind_eq_some hstep
+                     injection hstep with hstep; subst hstep
+                     have hag1 := (setRegWidthPartial_agrees hag.clearExclMonState (tag := .conc) rfl trivial hreg).1
+                     obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg
+                     exact ⟨Arm64PartialFastState.advancePc_agrees hag1, keepsFrozen_refl _,
+                       guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩)
+              · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+            · simp only [hcw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+          · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+            subst hstep
+            exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+              guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
+        · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
           subst hstep
           exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
             guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
-      · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
         subst hstep
         exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
           guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | casp sz acq rel rs rs2 rn rt rt2 =>
       dsimp only [evalAtomicPartial] at hstep
       dsimp only [Arm64.execInstPure]
-      rw [checkRegSPAlignedFast_eq hag rn] at hstep
-      by_cases hsp : Arm64.checkRegSPAligned s rn
-      · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
-        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
-        simp only [BitVec.add_zero] at hre
-        rw [← hre, untagDataAddr_pairAligned, resolvedAddr_pairAligned_eq hag hval sz]
-        by_cases hal : ((ra.shadowEa &&& (BitVec.ofNat 64 sz.bytes + BitVec.ofNat 64 sz.bytes - 1#64)) != 0#64) = true
-        · simp only [hal, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      rw [hag.cpuFeat.lse]
+      by_cases hfe : ps.fs.cpu.lse
+      · simp only [hfe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        rw [checkRegSPAlignedFast_eq hag rn] at hstep
+        by_cases hsp : Arm64.checkRegSPAligned s rn
+        · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+          obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+          obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
+          simp only [BitVec.add_zero] at hre
+          rw [← hre, untagDataAddr_pairAligned, resolvedAddr_pairAligned_eq hag hval sz]
+          by_cases hal : ((ra.shadowEa &&& (BitVec.ofNat 64 sz.bytes + BitVec.ofNat 64 sz.bytes - 1#64)) != 0#64) = true
+          · simp only [hal, ↓reduceIte, Option.some.injEq] at hstep ⊢
+            subst hstep
+            exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+              guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
+          · simp only [hal] at hstep ⊢
+            by_cases hcrw : (ps.fs.mem.fastCanRead ra.shadowEa (2 * sz.bytes) &&
+                ps.fs.mem.fastCanWrite ra.shadowEa (2 * sz.bytes)) = true
+            · simp only [hcrw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+              obtain ⟨hcr, hcw⟩ := (Bool.and_eq_true _ _).mp hcrw
+              have hscr := (hag.resolvedAddr_canRead hval hcr).1
+              have hscw := hag.resolvedAddr_canWrite hval hcw
+              have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hscr
+              simp only [huntag, hscr, hscw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              obtain ⟨⟨v1, t1⟩, hr1, hstep⟩ := optBind_eq_some hstep
+              obtain ⟨⟨v2, t2⟩, hr2, hstep⟩ := optBind_eq_some hstep
+              by_cases hconc : ((ps.getGprTag rs).isConc && (ps.getGprTag rs2).isConc &&
+                  t1.isConc && t2.isConc) = true
+              · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+                simp only [Bool.and_eq_true] at hconc
+                obtain ⟨⟨⟨hcRs, hcRs2⟩, hc1⟩, hc2⟩ := hconc
+                have hpos : 0 < sz.bytes := by cases sz <;> decide
+                have hv0 : ps.ResolvedAddrValid sz.bytes ra := by
+                  have hsub := resolvedAddrValid_addOff hag hval (k := 0) (subLen := sz.bytes) (by omega) hpos
+                  cases ra <;> simpa [resolvedAddrAddOff] using hsub
+                have hv1 := resolvedAddrValid_addOff hag hval (k := sz.bytes) (subLen := sz.bytes) (by omega) hpos
+                obtain ⟨_, ht1, _⟩ := readMemPartialSized_sound hag hv0 hr1
+                obtain ⟨_, ht2, _⟩ := readMemPartialSized_sound hag hv1 hr2
+                rw [resolvedAddrAddOff_realEa] at ht2
+                have hv1eq : s.mem.readSized sz false (ra.realEa ρ) = v1 := by
+                  rw [regTag_eq_conc_of_isConc hc1] at ht1; exact ht1
+                have hv2eq : s.mem.readSized sz false (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) = v2 := by
+                  rw [regTag_eq_conc_of_isConc hc2] at ht2; exact ht2
+                cases sz <;>
+                  (rw [hv1eq, hv2eq,
+                     readReg_eq_of_conc hag _ (regTag_eq_conc_of_isConc hcRs),
+                     readReg_eq_of_conc hag _ (regTag_eq_conc_of_isConc hcRs2)]
+                   split at hstep
+                   · rename_i hcmp
+                     dsimp only [memWidthToRegWidth] at hcmp
+                     simp only [hcmp, ↓reduceIte]
+                     obtain ⟨ps1, hw1, hstep⟩ := optBind_eq_some hstep
+                     obtain ⟨ps2, hw2, hstep⟩ := optBind_eq_some hstep
+                     obtain ⟨ps3, hreg1, hstep⟩ := optBind_eq_some hstep
+                     obtain ⟨ps4, hreg2, hstep⟩ := optBind_eq_some hstep
+                     injection hstep with hstep; subst hstep
+                     obtain ⟨_, hkf1, hag1, hm1, hids1⟩ :=
+                       writeMemPartialSized_sound hag hv0 (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw1
+                     obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                       writeMemPartialSized_guarded hag hv0 (av := s.readReg64 rt) hw1
+                     obtain ⟨_, hkf2, hag2, _, _⟩ :=
+                       writeMemPartialSized_sound hag1 (resolvedAddrValid_of_mmaps_eq hm1.symm hv1)
+                         (hag.readReg64_agrees rt2) (hids1 ▸ hag.readReg64_idsLt rt2) hw2
+                     obtain ⟨hgs2, hperm2, hgp2⟩ :=
+                       writeMemPartialSized_guarded hag1 (resolvedAddrValid_of_mmaps_eq hm1.symm hv1)
+                         (av := s.readReg64 rt2) hw2
+                     rw [resolvedAddrAddOff_realEa] at hkf2 hag2 hgp2
+                     obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
+                     have hag3 := (setRegWidthPartial_agrees hag2 (tag := .conc) rfl trivial hreg1).1
+                     have hag4 := (setRegWidthPartial_agrees hag3 (tag := .conc) rfl trivial hreg2).1
+                     obtain ⟨hfm3, hgs3⟩ := setRegWidthPartial_same hreg1
+                     obtain ⟨hfm4, hgs4⟩ := setRegWidthPartial_same hreg2
+                     exact ⟨Arm64PartialFastState.advancePc_agrees hag4, keepsFrozen_trans hkf1 hkf2,
+                       guarded_of_write_post hgs12 hperm12 hgp12
+                         ⟨by simp [hfm4, hfm3], by simp [hgs4, hgs3]⟩ rfl⟩
+                   · rename_i hcmp
+                     dsimp only [memWidthToRegWidth] at hcmp
+                     simp only [hcmp]
+                     obtain ⟨ps1, hreg1, hstep⟩ := optBind_eq_some hstep
+                     obtain ⟨ps2, hreg2, hstep⟩ := optBind_eq_some hstep
+                     injection hstep with hstep; subst hstep
+                     have hag1 := (setRegWidthPartial_agrees hag.clearExclMonState (tag := .conc) rfl trivial hreg1).1
+                     have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg2).1
+                     obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg1
+                     obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg2
+                     exact ⟨Arm64PartialFastState.advancePc_agrees hag2, keepsFrozen_refl _,
+                       guarded_of_same_mem (by simp [hgs2, hgs1]) (fun _ => by simp [hfm2, hfm1]) rfl⟩)
+              · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+            · simp only [hcrw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+        · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
           subst hstep
           exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
             guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
-        · simp only [hal] at hstep ⊢
-          by_cases hcrw : (ps.fs.mem.fastCanRead ra.shadowEa (2 * sz.bytes) &&
-              ps.fs.mem.fastCanWrite ra.shadowEa (2 * sz.bytes)) = true
-          · simp only [hcrw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-            obtain ⟨hcr, hcw⟩ := (Bool.and_eq_true _ _).mp hcrw
-            have hscr := (hag.resolvedAddr_canRead hval hcr).1
-            have hscw := hag.resolvedAddr_canWrite hval hcw
-            have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hscr
-            simp only [huntag, hscr, hscw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            obtain ⟨⟨v1, t1⟩, hr1, hstep⟩ := optBind_eq_some hstep
-            obtain ⟨⟨v2, t2⟩, hr2, hstep⟩ := optBind_eq_some hstep
-            by_cases hconc : ((ps.getGprTag rs).isConc && (ps.getGprTag rs2).isConc &&
-                t1.isConc && t2.isConc) = true
-            · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-              simp only [Bool.and_eq_true] at hconc
-              obtain ⟨⟨⟨hcRs, hcRs2⟩, hc1⟩, hc2⟩ := hconc
-              have hpos : 0 < sz.bytes := by cases sz <;> decide
-              have hv0 : ps.ResolvedAddrValid sz.bytes ra := by
-                have hsub := resolvedAddrValid_addOff hag hval (k := 0) (subLen := sz.bytes) (by omega) hpos
-                cases ra <;> simpa [resolvedAddrAddOff] using hsub
-              have hv1 := resolvedAddrValid_addOff hag hval (k := sz.bytes) (subLen := sz.bytes) (by omega) hpos
-              obtain ⟨_, ht1, _⟩ := readMemPartialSized_sound hag hv0 hr1
-              obtain ⟨_, ht2, _⟩ := readMemPartialSized_sound hag hv1 hr2
-              rw [resolvedAddrAddOff_realEa] at ht2
-              have hv1eq : s.mem.readSized sz false (ra.realEa ρ) = v1 := by
-                rw [regTag_eq_conc_of_isConc hc1] at ht1; exact ht1
-              have hv2eq : s.mem.readSized sz false (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) = v2 := by
-                rw [regTag_eq_conc_of_isConc hc2] at ht2; exact ht2
-              cases sz <;>
-                (rw [hv1eq, hv2eq,
-                   readReg_eq_of_conc hag _ (regTag_eq_conc_of_isConc hcRs),
-                   readReg_eq_of_conc hag _ (regTag_eq_conc_of_isConc hcRs2)]
-                 split at hstep
-                 · rename_i hcmp
-                   dsimp only [memWidthToRegWidth] at hcmp
-                   simp only [hcmp, ↓reduceIte]
-                   obtain ⟨ps1, hw1, hstep⟩ := optBind_eq_some hstep
-                   obtain ⟨ps2, hw2, hstep⟩ := optBind_eq_some hstep
-                   obtain ⟨ps3, hreg1, hstep⟩ := optBind_eq_some hstep
-                   obtain ⟨ps4, hreg2, hstep⟩ := optBind_eq_some hstep
-                   injection hstep with hstep; subst hstep
-                   obtain ⟨_, hkf1, hag1, hm1, hids1⟩ :=
-                     writeMemPartialSized_sound hag hv0 (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw1
-                   obtain ⟨hgs1, hperm1, hgp1⟩ :=
-                     writeMemPartialSized_guarded hag hv0 (av := s.readReg64 rt) hw1
-                   obtain ⟨_, hkf2, hag2, _, _⟩ :=
-                     writeMemPartialSized_sound hag1 (resolvedAddrValid_of_mmaps_eq hm1.symm hv1)
-                       (hag.readReg64_agrees rt2) (hids1 ▸ hag.readReg64_idsLt rt2) hw2
-                   obtain ⟨hgs2, hperm2, hgp2⟩ :=
-                     writeMemPartialSized_guarded hag1 (resolvedAddrValid_of_mmaps_eq hm1.symm hv1)
-                       (av := s.readReg64 rt2) hw2
-                   rw [resolvedAddrAddOff_realEa] at hkf2 hag2 hgp2
-                   obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
-                   have hag3 := (setRegWidthPartial_agrees hag2 (tag := .conc) rfl trivial hreg1).1
-                   have hag4 := (setRegWidthPartial_agrees hag3 (tag := .conc) rfl trivial hreg2).1
-                   obtain ⟨hfm3, hgs3⟩ := setRegWidthPartial_same hreg1
-                   obtain ⟨hfm4, hgs4⟩ := setRegWidthPartial_same hreg2
-                   exact ⟨Arm64PartialFastState.advancePc_agrees hag4, keepsFrozen_trans hkf1 hkf2,
-                     guarded_of_write_post hgs12 hperm12 hgp12
-                       ⟨by simp [hfm4, hfm3], by simp [hgs4, hgs3]⟩ rfl⟩
-                 · rename_i hcmp
-                   dsimp only [memWidthToRegWidth] at hcmp
-                   simp only [hcmp]
-                   obtain ⟨ps1, hreg1, hstep⟩ := optBind_eq_some hstep
-                   obtain ⟨ps2, hreg2, hstep⟩ := optBind_eq_some hstep
-                   injection hstep with hstep; subst hstep
-                   have hag1 := (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg1).1
-                   have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg2).1
-                   obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg1
-                   obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg2
-                   exact ⟨Arm64PartialFastState.advancePc_agrees hag2, keepsFrozen_refl _,
-                     guarded_of_same_mem (by simp [hgs2, hgs1]) (fun _ => by simp [hfm2, hfm1]) rfl⟩)
-            · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-          · simp only [hcrw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-      · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
         subst hstep
         exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
           guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | atomicRmw op sz acq rel rs rn rt =>
       dsimp only [evalAtomicPartial] at hstep
       dsimp only [Arm64.execInstPure]
-      rw [checkRegSPAlignedFast_eq hag rn] at hstep
-      by_cases hsp : Arm64.checkRegSPAligned s rn
-      · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
-        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
-        simp only [BitVec.add_zero] at hre
-        rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
-        by_cases hal : sz.isAligned ra.shadowEa
-        · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-          obtain ⟨⟨vOld, tOld⟩, hr, hstep⟩ := optBind_eq_some hstep
-          by_cases hconc : ((ps.getGprTag rs).isConc && tOld.isConc) = true
-          · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-            obtain ⟨hcRs, hcOld⟩ := (Bool.and_eq_true _ _).mp hconc
-            obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
-            obtain ⟨ps2, hreg, hstep⟩ := optBind_eq_some hstep
-            injection hstep with hstep; subst hstep
-            obtain ⟨hcr, htOld, _⟩ := readMemPartialSized_sound hag hval hr
-            have hrs : s.readReg64 rs = ps.fs.readReg64 rs :=
-              hag.readReg64_eq_of_conc (regTag_eq_conc_of_isConc hcRs)
-            have hold : s.mem.readSized sz false (ra.realEa ρ) = vOld := by
-              rw [regTag_eq_conc_of_isConc hcOld] at htOld; exact htOld
-            obtain ⟨hcw, hkf, hag1, _, _⟩ :=
-              writeMemPartialSized_sound hag hval (tag := .conc) rfl trivial hw
-            obtain ⟨hgs1, hperm1, hgp1⟩ :=
-              writeMemPartialSized_guarded hag hval (av := Arm64.evalAtomicOp op sz vOld (ps.fs.readReg64 rs)) hw
-            have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
-            simp only [huntag, hcr, hcw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [hold, hrs]
-            have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg).1
-            obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg
-            cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees hag2, hkf,
-              guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp [hfm2], by simp [hgs2]⟩ rfl⟩
-          · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-        · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      rw [hag.cpuFeat.lse]
+      by_cases hfe : ps.fs.cpu.lse
+      · simp only [hfe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        rw [checkRegSPAlignedFast_eq hag rn] at hstep
+        by_cases hsp : Arm64.checkRegSPAligned s rn
+        · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+          obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+          obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
+          simp only [BitVec.add_zero] at hre
+          rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
+          by_cases hal : sz.isAligned ra.shadowEa
+          · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+            obtain ⟨⟨vOld, tOld⟩, hr, hstep⟩ := optBind_eq_some hstep
+            by_cases hconc : ((ps.getGprTag rs).isConc && tOld.isConc) = true
+            · simp only [hconc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+              obtain ⟨hcRs, hcOld⟩ := (Bool.and_eq_true _ _).mp hconc
+              obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
+              obtain ⟨ps2, hreg, hstep⟩ := optBind_eq_some hstep
+              injection hstep with hstep; subst hstep
+              obtain ⟨hcr, htOld, _⟩ := readMemPartialSized_sound hag hval hr
+              have hrs : s.readReg64 rs = ps.fs.readReg64 rs :=
+                hag.readReg64_eq_of_conc (regTag_eq_conc_of_isConc hcRs)
+              have hold : s.mem.readSized sz false (ra.realEa ρ) = vOld := by
+                rw [regTag_eq_conc_of_isConc hcOld] at htOld; exact htOld
+              obtain ⟨hcw, hkf, hag1, _, _⟩ :=
+                writeMemPartialSized_sound hag hval (tag := .conc) rfl trivial hw
+              obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                writeMemPartialSized_guarded hag hval (av := Arm64.evalAtomicOp op sz vOld (ps.fs.readReg64 rs)) hw
+              have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
+              simp only [huntag, hcr, hcw, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              rw [hold, hrs]
+              have hag2 := (setRegWidthPartial_agrees hag1 (tag := .conc) rfl trivial hreg).1
+              obtain ⟨hfm2, hgs2⟩ := setRegWidthPartial_same hreg
+              cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees hag2, hkf,
+                guarded_of_write_post hgs1 hperm1 hgp1 ⟨by simp [hfm2], by simp [hgs2]⟩ rfl⟩
+            · simp only [hconc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+          · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+            subst hstep
+            exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+              guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
+        · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
           subst hstep
           exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
             guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
-      · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
         subst hstep
         exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
           guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | ldapurStlur sz opc rn rt offset =>
       dsimp only [evalAtomicPartial] at hstep
       dsimp only [Arm64.execInstPure]
-      rw [checkRegSPAlignedFast_eq hag rn] at hstep
-      by_cases hsp : Arm64.checkRegSPAligned s rn
-      · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
-        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
-        rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
-        by_cases hal : sz.isAligned ra.shadowEa
-        · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-          by_cases h0 : opc == 0#2
-          · simp only [h0, ↓reduceIte] at hstep ⊢
-            obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
-            injection hstep with hstep; subst hstep
-            obtain ⟨hcw, hkf, hag1, _, _⟩ :=
-              writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
-            obtain ⟨hgs1, hperm1, hgp1⟩ :=
-              writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
-            have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hcw
-            simp only [huntag, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            exact ⟨Arm64PartialFastState.advancePc_agrees hag1, hkf,
-              guarded_of_write_post hgs1 hperm1 hgp1 ⟨rfl, rfl⟩ rfl⟩
-          · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-            obtain ⟨⟨v, t⟩, hr, hstep⟩ := optBind_eq_some hstep
-            obtain ⟨hcr, htv, hids⟩ := readMemPartialSized_sound hag hval hr
-            have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
-            simp only [huntag, hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            by_cases h1 : opc == 1#2
-            · simp only [h1, ↓reduceIte] at hstep ⊢
-              obtain ⟨ps1, hreg, hstep⟩ := optBind_eq_some hstep
+      rw [hag.cpuFeat.lrcpc2Enabled]
+      by_cases hfe : ps.fs.cpu.lrcpc2Enabled
+      · simp only [hfe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+        rw [checkRegSPAlignedFast_eq hag rn] at hstep
+        by_cases hsp : Arm64.checkRegSPAligned s rn
+        · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+          obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+          obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolveAddr_sound hra (hag.readReg64_agrees rn)
+          rw [← hre, isAligned_untagDataAddr, resolvedAddr_isAligned_eq hag hval sz]
+          by_cases hal : sz.isAligned ra.shadowEa
+          · simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+            by_cases h0 : opc == 0#2
+            · simp only [h0, ↓reduceIte] at hstep ⊢
+              obtain ⟨ps1, hw, hstep⟩ := optBind_eq_some hstep
               injection hstep with hstep; subst hstep
-              have hag1 := (setRegWidthPartial_agrees hag htv hids hreg).1
-              obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg
-              cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees hag1, keepsFrozen_refl _,
-                guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
-            · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-              by_cases hc : t.isConc
-              · simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+              obtain ⟨hcw, hkf, hag1, _, _⟩ :=
+                writeMemPartialSized_sound hag hval (hag.readReg64_agrees rt) (hag.readReg64_idsLt rt) hw
+              obtain ⟨hgs1, hperm1, hgp1⟩ :=
+                writeMemPartialSized_guarded hag hval (av := s.readReg64 rt) hw
+              have huntag := hag.untagDataAddr_of_canWrite (by cases sz <;> decide) hcw
+              simp only [huntag, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              exact ⟨Arm64PartialFastState.advancePc_agrees hag1, hkf,
+                guarded_of_write_post hgs1 hperm1 hgp1 ⟨rfl, rfl⟩ rfl⟩
+            · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+              obtain ⟨⟨v, t⟩, hr, hstep⟩ := optBind_eq_some hstep
+              obtain ⟨hcr, htv, hids⟩ := readMemPartialSized_sound hag hval hr
+              have huntag := hag.untagDataAddr_of_canRead (by cases sz <;> decide) hcr
+              simp only [huntag, hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              by_cases h1 : opc == 1#2
+              · simp only [h1, ↓reduceIte] at hstep ⊢
                 obtain ⟨ps1, hreg, hstep⟩ := optBind_eq_some hstep
                 injection hstep with hstep; subst hstep
-                have hveq : s.mem.readSized sz false (ra.realEa ρ) = v := by
-                  rw [regTag_eq_conc_of_isConc hc] at htv; exact htv
-                have hsext : signExtendFromMemWidth v sz = s.mem.readSized sz true (ra.realEa ρ) := by
-                  rw [← hveq, signExtendFromMemWidth_eq]
+                have hag1 := (setRegWidthPartial_agrees hag htv hids hreg).1
                 obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg
-                by_cases h2 : opc == 2#2
-                · simp only [h2, ↓reduceIte] at hreg ⊢
-                  rw [← hsext]
-                  exact ⟨Arm64PartialFastState.advancePc_agrees
-                    (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg).1,
-                    keepsFrozen_refl _,
-                    guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
-                · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hreg ⊢
-                  rw [← hsext]
-                  exact ⟨Arm64PartialFastState.advancePc_agrees
-                    (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg).1,
-                    keepsFrozen_refl _,
-                    guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
-              · simp only [hc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
-        · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+                cases sz <;> exact ⟨Arm64PartialFastState.advancePc_agrees hag1, keepsFrozen_refl _,
+                  guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
+              · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hstep ⊢
+                by_cases hc : t.isConc
+                · simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+                  obtain ⟨ps1, hreg, hstep⟩ := optBind_eq_some hstep
+                  injection hstep with hstep; subst hstep
+                  have hveq : s.mem.readSized sz false (ra.realEa ρ) = v := by
+                    rw [regTag_eq_conc_of_isConc hc] at htv; exact htv
+                  have hsext : signExtendFromMemWidth v sz = s.mem.readSized sz true (ra.realEa ρ) := by
+                    rw [← hveq, signExtendFromMemWidth_eq]
+                  obtain ⟨hfm1, hgs1⟩ := setRegWidthPartial_same hreg
+                  by_cases h2 : opc == 2#2
+                  · simp only [h2, ↓reduceIte] at hreg ⊢
+                    rw [← hsext]
+                    exact ⟨Arm64PartialFastState.advancePc_agrees
+                      (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg).1,
+                      keepsFrozen_refl _,
+                      guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
+                  · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hreg ⊢
+                    rw [← hsext]
+                    exact ⟨Arm64PartialFastState.advancePc_agrees
+                      (setRegWidthPartial_agrees hag (tag := .conc) rfl trivial hreg).1,
+                      keepsFrozen_refl _,
+                      guarded_of_same_mem (by simp [hgs1]) (fun _ => by simp [hfm1]) rfl⟩
+                · simp only [hc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+          · simp only [hal, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+            subst hstep
+            exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
+              guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
+        · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
           subst hstep
           exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
             guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
-      · simp only [hsp, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
+      · simp only [hfe, Bool.not_false, ↓reduceIte, Option.some.injEq] at hstep ⊢
         subst hstep
         exact ⟨Arm64PartialFastState.setStatus_agrees hag _, keepsFrozen_refl _,
           guarded_of_same_mem rfl (fun _ => rfl) rfl⟩
     | dcZva rt =>
       dsimp only [evalAtomicPartial] at hstep
-      dsimp only [Arm64.execInstPure]
-      obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
-      have halign : ∀ id off, ps.getGprTag rt = .relPtr id off →
-          (shadowBaseOfId id).toNat % AsmCore.PAGE_SIZE = 0 ∧ (ρ id).toNat % AsmCore.PAGE_SIZE = 0 := by
-        intro id off hrel
-        have hra' : ps.resolvePtr (ps.fs.readReg64 rt &&& ~~~63#64)
-            ((RegTag.relPtr id off).andImm (~~~63#64)) 64 = some ra := by
-          simpa [hrel] using hra
-        have hmask0 : (~~~63#64 &&& ~~~0xfff#64 == 0#64) = false := rfl
-        have hmask1 : ((~~~(~~~63#64)) &&& ~~~0xfff#64 == 0#64) = true := rfl
-        simp only [Arm64PartialFastState.resolvePtr, RegTag.andImm, hmask0, hmask1,
-          Bool.false_eq_true, ↓reduceIte, resolveTaggedPtr] at hra'
-        cases hlu : lookupMmapRegion ps.mmaps id with
-        | none => rw [hlu] at hra'; cases hra'
-        | some r =>
-          rw [hlu] at hra'
-          simp only [resolveTaggedRelOpt] at hra'
-          split at hra'
-          · rename_i hcond
-            obtain ⟨hrmem, hrid⟩ := lookupMmapRegion_mem hlu
-            subst hrid
-            have hact : r.active = true := by
-              simp only [MmapRegion.containsOff, Bool.and_eq_true] at hcond; exact hcond.1.1
-            exact ⟨shadowBaseOfId_mod_page (hag.mmapsWf.1 r hrmem).1,
-              (hag.placementOk.2.2.2.2.1 r hrmem hact).2.2.2.1⟩
-          · cases hra'
-      have heaTag := RegTag.agrees_andImm (mask := ~~~63#64) halign (hag.readReg64_agrees rt)
-      obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolvePtr_sound hra heaTag
-      by_cases hcw : ps.fs.mem.fastCanWrite ra.shadowEa 64
-      · simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
-        obtain ⟨ps1, hst, hstep⟩ := optBind_eq_some hstep
-        injection hstep with hstep; subst hstep
-        have hscw := hag.resolvedAddr_canWrite hval hcw
-        have huntag := hag.untagDataAddr_of_and_not63_canWrite (hre ▸ hscw)
-        rw [huntag, ← hre]
-        simp only [hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        have hval4 : ps.ResolvedAddrValid (4 * Arm64.SimdMemSize.Q128.bytes) ra := hval
-        have hzero : ∀ _ : BitVec 5, VRegTag.conc.agrees ρ 0#128 0#128 ∧
-            VRegTag.conc.idsLt ps.nextMmapId :=
-          fun _ => ⟨by simp [VRegTag.agrees], ⟨fun _ _ => by simp [VRegTag.lo8, ByteTag.idsLt],
-            fun _ _ => by simp [VRegTag.hi8, ByteTag.idsLt]⟩⟩
-        obtain ⟨hkf, hag1, _, _⟩ := storeSimdRegsPartial_sound (aRdVal := fun _ => 0#128) hag hval4
-          hzero hst
-        obtain ⟨hgs1, hperm1, hgp1⟩ := storeSimdRegsPartial_guarded (aRdVal := fun _ => 0#128) hag hval4
-          hzero hst
-        exact ⟨Arm64PartialFastState.advancePc_agrees hag1, hkf,
-          guarded_of_write_post hgs1 hperm1 hgp1 ⟨rfl, rfl⟩ rfl⟩
-      · simp only [hcw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+      by_cases hex : ps.cpuExact = true
+      · simp only [hex, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+        dsimp only [Arm64.execInstPure]
+        rw [hag.zvaGranule hex]
+        obtain ⟨ra, hra, hstep⟩ := optBind_eq_some hstep
+        have halign : ∀ id off, ps.getGprTag rt = .relPtr id off →
+            (shadowBaseOfId id).toNat % AsmCore.PAGE_SIZE = 0 ∧ (ρ id).toNat % AsmCore.PAGE_SIZE = 0 := by
+          intro id off hrel
+          have hra' : ps.resolvePtr (ps.fs.readReg64 rt &&& ps.fs.zvaGranule.alignMask)
+              ((RegTag.relPtr id off).andImm ps.fs.zvaGranule.alignMask) ps.fs.zvaGranule.bytes = some ra := by
+            simpa [hrel] using hra
+          have hmask0 : (ps.fs.zvaGranule.alignMask &&& ~~~0xfff#64 == 0#64) = false := by
+            cases ps.fs.zvaGranule <;> rfl
+          have hmask1 : ((~~~ps.fs.zvaGranule.alignMask) &&& ~~~0xfff#64 == 0#64) = true := by
+            cases ps.fs.zvaGranule <;> rfl
+          simp only [Arm64PartialFastState.resolvePtr, RegTag.andImm, hmask0, hmask1,
+            Bool.false_eq_true, ↓reduceIte, resolveTaggedPtr] at hra'
+          cases hlu : lookupMmapRegion ps.mmaps id with
+          | none => rw [hlu] at hra'; cases hra'
+          | some r =>
+            rw [hlu] at hra'
+            simp only [resolveTaggedRelOpt] at hra'
+            split at hra'
+            · rename_i hcond
+              obtain ⟨hrmem, hrid⟩ := lookupMmapRegion_mem hlu
+              subst hrid
+              have hact : r.active = true := by
+                simp only [MmapRegion.containsOff, Bool.and_eq_true] at hcond; exact hcond.1.1
+              exact ⟨shadowBaseOfId_mod_page (hag.mmapsWf.1 r hrmem).1,
+                (hag.placementOk.2.2.2.2.1 r hrmem hact).2.2.2.1⟩
+            · cases hra'
+        have heaTag := RegTag.agrees_andImm (mask := ps.fs.zvaGranule.alignMask) halign (hag.readReg64_agrees rt)
+        obtain ⟨_, hre, hval⟩ := Arm64PartialFastState.resolvePtr_sound hra heaTag
+        by_cases hcw : ps.fs.mem.fastCanWrite ra.shadowEa ps.fs.zvaGranule.bytes
+        · simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+          obtain ⟨ps1, hst, hstep⟩ := optBind_eq_some hstep
+          injection hstep with hstep; subst hstep
+          have hscw := hag.resolvedAddr_canWrite hval hcw
+          have huntag := hag.untagDataAddr_of_alignMask_canWrite (g := ps.fs.zvaGranule) (hre ▸ hscw)
+          rw [huntag, ← hre]
+          simp only [hscw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          have hqbytes : ps.fs.zvaGranule.quads * Arm64.SimdMemSize.Q128.bytes = ps.fs.zvaGranule.bytes := by
+            cases ps.fs.zvaGranule <;> rfl
+          have hvalQ : ps.ResolvedAddrValid (ps.fs.zvaGranule.quads * Arm64.SimdMemSize.Q128.bytes) ra := by
+            rwa [hqbytes]
+          have hqpos : 0 < ps.fs.zvaGranule.quads := by cases ps.fs.zvaGranule <;> decide
+          have hzero : ∀ _ : BitVec 5, VRegTag.conc.agrees ρ 0#128 0#128 ∧
+              VRegTag.conc.idsLt ps.nextMmapId :=
+            fun _ => ⟨by simp [VRegTag.agrees], ⟨fun _ _ => by simp [VRegTag.lo8, ByteTag.idsLt],
+              fun _ _ => by simp [VRegTag.hi8, ByteTag.idsLt]⟩⟩
+          obtain ⟨hkf, hag1, _, _⟩ := storeSimdRegsPartial_sound (aRdVal := fun _ => 0#128) hag hvalQ hqpos
+            hzero hst
+          obtain ⟨hgs1, hperm1, hgp1⟩ := storeSimdRegsPartial_guarded (aRdVal := fun _ => 0#128) hag hvalQ
+            hzero hst
+          exact ⟨Arm64PartialFastState.advancePc_agrees hag1, hkf,
+            guarded_of_write_post hgs1 hperm1 hgp1 ⟨rfl, rfl⟩ rfl⟩
+        · simp only [hcw, Bool.not_false, ↓reduceIte] at hstep; cases hstep
+      · have hexf : ps.cpuExact = false := Bool.eq_false_iff.mpr hex
+        simp only [hexf, Bool.not_false, ↓reduceIte] at hstep; cases hstep
     | _ => cases hstep
   exact ⟨hmain.1, hmain.2.1, hnsvc, hmain.2.2⟩
 
@@ -8816,6 +9174,7 @@ private theorem evalSync_simdLdStMulti_sound {ρ : Nat → BitVec 64}
               (simdConsecConc_sound hag hvc)
           obtain ⟨hkf, hag1, _, hids1⟩ := storeSimdRegsPartial_sound
             (aRdVal := Arm64.simdInterleaveChunk q size selem vt s.readVReg128) hag hval
+            (by rcases hsel with rfl | rfl | rfl <;> omega)
             (fun r => ⟨by simp [VRegTag.agrees, hchunk r], vregTag_conc_idsLt _⟩) hst
           obtain ⟨hgs1, hperm1, hgp1⟩ := storeSimdRegsPartial_guarded
             (aRdVal := Arm64.simdInterleaveChunk q size selem vt s.readVReg128) hag hval
@@ -9026,7 +9385,7 @@ theorem evalSyncFallbackPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' :
           obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
           have hcw2' : s.mem.canWrite (ra.realEa ρ +
               BitVec.ofNat 64 (ldnpMemWidth sz).bytes) (ldnpMemWidth sz).bytes = true := by
-            simpa [Arm64.CpuState.setMem, mem_writeSized_canWrite] using hcw2
+            simpa [Arm64.CpuState.storeMem, mem_writeSized_canWrite] using hcw2
           cases sz <;>
             (dsimp only [ldnpMemWidth, AsmCore.MemWidth.bytes] at hcw1 hcw2' hkf1 hkf2 hag2 hgp12 ⊢;
              rw [← hre]
@@ -9116,7 +9475,7 @@ theorem evalSyncFallbackPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' :
           rw [resolvedAddrAddOff_realEa] at hcw2 hkf2 hag2 hgp2
           obtain ⟨hgs12, hperm12, hgp12⟩ := guarded_write_trans hgs1 hperm1 hgp1 hgs2 hperm2 hgp2
           have hcw2' : s.mem.canWrite (ra.realEa ρ + BitVec.ofNat 64 sz.bytes) sz.bytes = true := by
-            simpa [Arm64.CpuState.setMem, mem_writeSimdSized_canWrite] using hcw2
+            simpa [Arm64.CpuState.storeMem, mem_writeSimdSized_canWrite] using hcw2
           rw [← hre]
           have hu1 := hag.untagDataAddr_of_canWrite hpos hcw1
           have hu2 := hag.untagDataAddr_of_canWrite hpos hcw2'
@@ -9296,6 +9655,7 @@ theorem evalSyncFallbackPartial_guarded_sound {ρ : Nat → BitVec 64} {ps ps' :
                 s.readVReg128 (vt := vt) (m := s.mem) hscw
               simp only [hcwElems, hstEq, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
               obtain ⟨hkf, hag1, _, hids1⟩ := storeSimdRegsPartial_sound hag hval
+                (by cases nregs <;> simp at hbad ⊢)
                 (fun v => ⟨hag.readVReg_agrees v, hag.vregTagsIdsLt v⟩) hst
               obtain ⟨hgs1, hperm1, hgp1⟩ := storeSimdRegsPartial_guarded hag hval
                 (fun v => ⟨hag.readVReg_agrees v, hag.vregTagsIdsLt v⟩) hst
@@ -9612,5 +9972,44 @@ theorem evalFallbackPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64Partia
     inst ≠ .system false 0#16 := by
   obtain ⟨h1, h2, h3, _, _⟩ := evalFallbackPartial_guarded_sound hag hstep
   exact ⟨h1, h2, h3⟩
+
+/-- Every instruction accepted by `evalFallbackPartial` executes deterministically under
+    `Arm64.execInst`, matching `.det (Arm64.execInstPure inst s)`. -/
+theorem evalFallbackPartial_execInst_eq_det {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
+    {s : Arm64.State} {inst : Arm64.Instr}
+    (hag : ps.Agrees ρ s)
+    (hstep : evalFallbackPartial ps inst = some ps') :
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) := by
+  have hdet : inst.isDetPure = true := by
+    unfold evalFallbackPartial at hstep
+    cases h1 : evalPureFallbackPartial ps inst with
+    | some ps1 =>
+      unfold evalPureFallbackPartial at h1
+      cases hbyte : evalSimdBytePartial ps inst with
+      | some ps0 =>
+        cases inst <;> first | rfl | cases hbyte
+      | none =>
+        simp only [hbyte, optOrElse] at h1
+        cases hfp : pureFootprint ps.fs.cpu inst with
+        | none => simp [hfp, evalPureFallbackWithFootprint] at h1
+        | some fp =>
+          cases inst with
+          | sve op => cases hfp
+          | sysReg isRead sysreg rt =>
+            cases isRead with
+            | true => rfl
+            | false =>
+              by_cases hsr : sysreg = 0x5a20#15
+              · subst hsr; simp [pureFootprint] at hfp
+              · simp [Arm64.Instr.isDetPure, hsr]
+          | _ => rfl
+    | none =>
+      simp only [h1, optOrElse] at hstep
+      cases h2 : evalAtomicPartial ps inst with
+      | some ps2 => cases inst <;> first | rfl | cases h2
+      | none =>
+        simp only [h2] at hstep
+        cases inst <;> first | rfl | cases hstep
+  exact AtomSep.execInst_eq_det hag.pendingMovprfx hdet
 
 end ProofLib.Arm64.FastExec

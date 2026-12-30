@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.SessionMutators1
 import LibsignalBinary.Proofs.Protocol.RatchetKeys1a
 import LibsignalBinary.Proofs.ConsumeMessageKey.ModelProofs.AdvanceAndFrame
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Contracts for `RatchetState::consume_message_key` (`Protocol.DoubleRatchet2b`)
@@ -48,6 +49,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2b
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

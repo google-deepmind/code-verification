@@ -31,6 +31,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a3
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Part 2a: `try_decrypt_with_state` & `Ok` Commit (`Cli.HandshakeDecryptPrekey3a`)
@@ -49,6 +50,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a
 
 open Arm64 (word32OfBytesLE word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit emp_sepConj sepConj_emp sepConj_comm sepConj_mono_left sepConj_mono_right
@@ -563,7 +565,7 @@ theorem mdp_try_decrypt_at_b296 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ipm have hu280_48 consuming [hu280_32, hu2a0_16] by Entails.of_eq (uninit_merge_off (ab 0) 0x280 32 16 0x2a0 48)
     ipm have hu3d8_16 consuming [hu3d8_8, hu3e0_8] by Entails.of_eq (uninit_merge_off (ab 0) 0x3d8 8 8 0x3e0 16)
     ipm have hu3d8_24 consuming [hu3d8_16, hu3e8_8] by Entails.of_eq (uninit_merge_off (ab 0) 0x3d8 16 8 0x3e8 24)
-    ipm have hctx consuming [H12] by (Entails.rfl : HeldCtx ctx ⊢ ctx)
+    ipm have hctx consuming [hheld] by (Entails.rfl : HeldCtx ctx ⊢ ctx)
     ipm have hcont1 consuming [hcont] by AtomSep.sepForall_elim _ pa1
     ipm have hcont2 consuming [hcont1] by AtomSep.sepForall_elim _ sa1
     ipm have hcont3 consuming [hcont2] by AtomSep.sepForall_elim _ np'

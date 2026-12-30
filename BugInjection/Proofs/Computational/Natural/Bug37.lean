@@ -68,6 +68,7 @@ import LibsignalBinary.Proofs.Cli.LinkPureLaws
 import LibsignalBinary.Proofs.Cli.LinkPanicHookEnv
 import LibsignalBinary.Proofs.Cli.LinkPanicHookSync
 import LibsignalBinary.Proofs.Cli.LinkExtReallocShrink
+import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
 import BugInjection.Proofs.Computational.Tier1b.MutantStartup
 import BugInjection.Proofs.Computational.NatTail.RxToRoTrap
@@ -117,7 +118,7 @@ namespace BugInjection.Proofs.Computational.Natural.Bug37
 
 open Arm64
 open Arm64.Process (
-  ElfImage ProcessOutcome ProcessRunsTo bytesOfString initFsState
+  ElfImage MtState ProcessOutcome ProcessRunsTo bytesOfString initFsState
 )
 open AtomSep (
   AbiCallOk Dfrac Entails SepPersistent SepProp VaGranularity assert_pure_left emp
@@ -194,8 +195,9 @@ open LibsignalBinary.Proofs.Cli.MainExecDefs (
   MainCalleeDeps coinsPathBytes mainStackNeed mainValidPhys mainValidSlots
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
+  cliDefaultCpuProfile cliDefaultCpuProfile_auxvConsistent cliDefaultCpuProfile_valid
   cliInputs0 cliInputs0_valid cliMuslAllocDepsGib2 cliMuslAllocDepsGib2_ctx
-  cli_loadState_ok cli_loadState_sp_and_cap
+  cli_loadState_ok cli_loadState_sp_and_cap loadState_eq_with_cpu loadState_ok_iff_baseline
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
@@ -229,19 +231,20 @@ open LibsignalBinary.Proofs.Cli.LinkPureLaws (cliProtocolFullLawsFor_holds)
 open LibsignalBinary.Proofs.Cli.LinkPanicHookEnv (EmptyEnviron)
 open LibsignalBinary.Proofs.Cli.LinkPanicHookSync (is_zero_slow_path_sym_ok)
 open LibsignalBinary.Proofs.Cli.LinkExtReallocShrink (rdlReallocShrinkOk_mkMallocngIfaceGib2)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (mainCtx_to_lseFlagGuard)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (
   mainCtx_to_mCtx mainCtx_to_maxLogOff protocolExtWire_of_loaded
 )
 open LibsignalBinary.Proofs.Cli.Spec (pqSessionOf)
 open BugInjection.Proofs.Computational.Tier1b.MutantStartup (
-  cliAllLoadedCtx_to_mutantStartupCli
+  cliAllLoadedCtx_to_mutantStartupCli cli_loadState_sve_false
 )
 open BugInjection.Proofs.Computational.NatTail.RxToRoTrap (
   aligned4Pred_rangeMask maskElfRo maskElfRo_loadState maskElfRo_wellFormed
-  processRunsTo_ro_transfer rangeMask steps_of_frozen_branch steps_of_frozen_mov
+  rangeMask steps_avoid_of_ro_singleRunsTo steps_of_frozen_branch steps_of_frozen_mov
 )
 open BugInjection.Proofs.Computational.NatTail.AnyBannerAbort (
-  anyBannerAbortPre_of_cliAbortPre anyBanner_panic_const_sub_ok
+  AnyBannerMainStepAt anyBannerAbortPre_of_cliAbortPre anyBanner_panic_const_sub_ok
   cliRun_eq_none_of_processRunsTo_unmatched cli_mutant_abort_runsTo_gib2
   mutantMkMallocngGib2OnExit
 )
@@ -277,7 +280,7 @@ open BugInjection.Proofs.Computational.NatTail.Bug37Carve (
   bug37PanicHookExtraPlacement bug37PanicHookPlacement bug37Pl bug37ProtocolCorePlacement
   bug37ProtocolPlacement2 bug37RoLoadedCtx bug37RoWritableInit bug37RuntimeFmtPlacement
   bug37StartupPlacement bug37StoresSyms bug37ThunkBytes bug37TlsLayout bug37WirePlacement
-  bug37_carve_static_ro bug37_cliAll_loaded_ok bug37_cliRatchetDecrypt_loaded_ok
+  bug37_carve_static_real bug37_carve_static_ro bug37_cliAll_loaded_ok bug37_cliRatchetDecrypt_loaded_ok
   bug37_cliRuntimeFmt_loaded_ok bug37_cliStoresDirPut_ok bug37_consumeMkCtx_ok bug37_core_loaded_ok
   bug37_decodeVarintSlow_ok bug37_panicHookExtra_loaded_ok bug37_panicHook_loaded_ok
   bug37_parse_ok bug37_protocolAllocDrop_ok bug37_protocolCodecsCore_ok
@@ -488,14 +491,31 @@ private theorem bug37_thunk_word {img : ElfImage} {inputs : Arm64.Process.Proces
   obtain ⟨hp, hr⟩ := bug37_thunk_bytes hparse hload (off + k) (by omega)
   exact ⟨hp, hr.trans (hw ⟨k, hk⟩)⟩
 
-private theorem nat37_not_sample_ntt_stuck {elf : ElfImage} {s0 : State}
+private theorem nat37_not_sample_ntt_stuck {elf : ElfImage}
     (hparse : ElfImage.parse mutantCliElfBytes = Except.ok elf)
-    (hload : elf.loadState (cliProcessInputs nat37RecvInp) = Except.ok s0)
-    (hno_enter : ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
-      rangeMask 0x29f000 0x2d7000 u.pc = false) :
+    (hno_enter : ∀ (cpu : Arm64.CpuProfile) (s0 : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs nat37RecvInp).init.auxv →
+      elf.loadState (cliProcessInputs nat37RecvInp) cpu = Except.ok s0 →
+      ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
+        rangeMask 0x29f000 0x2d7000 u.pc = false) :
     ¬ CliReachesSampleNttStuck elf nat37RecvInp := by
-  intro ⟨s0', u, hload', hsteps, hrun, hstuck⟩
-  rw [hload] at hload'; injection hload' with hs0_eq; subst hs0_eq
+  intro ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
+  obtain ⟨sBase, hloadBase, hs0_eq⟩ := loadState_ok_iff_baseline.mp hload
+  have hmem_eq : s0.mem = sBase.mem := by rw [hs0_eq]
+  have hicache : ∀ a, s0.icache a = .synced := fun a =>
+    AtomSep.loadState_icache_of_eq hload rfl a
+  have hmp0 : s0.sve.pendingMovprfx = none := AtomSep.loadState_pendingMovprfx hload
+  have hsve0 : s0.cpu.sve = false := cli_loadState_sve_false hvalid hauxv hload
+  have hno_enter_cpu := hno_enter cpu s0 hvalid hauxv hload
+  have hword (off : Nat) (w : BitVec 32) (hoff : off + 4 ≤ 52)
+      (hw : ∀ k : Fin 4, bug37ThunkBytes[off + k.val]'(by
+          have : bug37ThunkBytes.length = 52 := rfl; omega) = (leBytes32 w)[k.val]!) :
+      ∀ k < 4,
+        s0.mem.perm ((0x2d95ac#64 + BitVec.ofNat 64 off) + BitVec.ofNat 64 k) = some Perm.rx ∧
+        s0.mem.read8 ((0x2d95ac#64 + BitVec.ofNat 64 off) + BitVec.ofNat 64 k) =
+          (leBytes32 w)[k]! := by
+    rw [hmem_eq]
+    exact bug37_thunk_word hparse hloadBase off w hoff hw
   have hsym := symtab_sound_proof bug37_symtab_ok hparse
   have h_kenc : mutantCliBinPl.symAddr
       LibsignalBinary.Proofs.Crypto.Spec.kyberEncapsSym = 0x2d95d0#64 := by decide
@@ -514,17 +534,21 @@ private theorem nat37_not_sample_ntt_stuck {elf : ElfImage} {s0 : State}
       dsimp only [LibsignalBinary.Proofs.Crypto.Spec.kyberEncapsSym] at h1
       rw [h1] at hlu; exact (Option.some.inj hlu).symm
     obtain ⟨u1, hs1, hr1, hp1⟩ := steps_of_frozen_mov (rd := .x2) (rm := .x1) hsteps hrun hpc (by decide)
-      (bug37_thunk_word hparse hload 36 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hword 36 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u2, hs2, hr2, hp2⟩ := steps_of_frozen_mov (rd := .x1) (rm := .x0) hs1 hr1
       (hp1.trans (by decide : 0x2d95d0#64 + 4#64 = 0x2d95d4#64)) (by decide)
-      (bug37_thunk_word hparse hload 40 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hword 40 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u3, hs3, hr3, hp3⟩ := steps_of_frozen_mov (rd := .x0) (rm := .x8) hs2 hr2
       (hp2.trans (by decide : 0x2d95d4#64 + 4#64 = 0x2d95d8#64)) (by decide)
-      (bug37_thunk_word hparse hload 44 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hword 44 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u4, hs4, hr4, hp4⟩ := steps_of_frozen_branch (off := 0xfffffffffffe98ac#64) hs3 hr3
       (hp3.trans (by decide : 0x2d95d8#64 + 4#64 = 0x2d95dc#64)) (by decide)
-      (bug37_thunk_word hparse hload 48 0x17ffa62b#32 (by decide) (by decide)) (by decide)
-    have hbad := hno_enter u4 hs4 hr4
+      (hword 48 0x17ffa62b#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
+    have hbad := hno_enter_cpu u4 hs4 hr4
     rw [hp4] at hbad; exact absurd hbad (by decide)
   · -- kyber1024::decapsulate thunk @ 0x2d95c0 -> b 0x2b4758 ∈ [0x29f000, 0x2d7000)
     have hpc : u.pc = 0x2d95c0#64 := by
@@ -532,31 +556,35 @@ private theorem nat37_not_sample_ntt_stuck {elf : ElfImage} {s0 : State}
       dsimp only [LibsignalBinary.Proofs.Crypto.Spec.kyberDecapsSym] at h1
       rw [h1] at hlu; exact (Option.some.inj hlu).symm
     obtain ⟨u1, hs1, hr1, hp1⟩ := steps_of_frozen_mov (rd := .x2) (rm := .x1) hsteps hrun hpc (by decide)
-      (bug37_thunk_word hparse hload 20 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hword 20 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u2, hs2, hr2, hp2⟩ := steps_of_frozen_mov (rd := .x1) (rm := .x0) hs1 hr1
       (hp1.trans (by decide : 0x2d95c0#64 + 4#64 = 0x2d95c4#64)) (by decide)
-      (bug37_thunk_word hparse hload 24 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hword 24 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u3, hs3, hr3, hp3⟩ := steps_of_frozen_mov (rd := .x0) (rm := .x8) hs2 hr2
       (hp2.trans (by decide : 0x2d95c4#64 + 4#64 = 0x2d95c8#64)) (by decide)
-      (bug37_thunk_word hparse hload 28 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hword 28 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u4, hs4, hr4, hp4⟩ := steps_of_frozen_branch (off := 0xfffffffffffdb18c#64) hs3 hr3
       (hp3.trans (by decide : 0x2d95c8#64 + 4#64 = 0x2d95cc#64)) (by decide)
-      (bug37_thunk_word hparse hload 32 0x17ff6c63#32 (by decide) (by decide)) (by decide)
-    have hbad := hno_enter u4 hs4 hr4
+      (hword 32 0x17ff6c63#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
+    have hbad := hno_enter_cpu u4 hs4 hr4
     rw [hp4] at hbad; exact absurd hbad (by decide)
   · -- mlkem768::from_seed @ 0x2d559c ∈ [0x29f000, 0x2d7000)
     have hpc : u.pc = 0x2d559c#64 := by
       have h1 := hsym.lookup_mlkem_from_seed; rw [h_mfs] at h1
       dsimp only [LibsignalBinary.Proofs.Crypto.Spec.mlkemFromSeedSym] at h1
       rw [h1] at hlu; exact (Option.some.inj hlu).symm
-    have hbad := hno_enter u hsteps hrun
+    have hbad := hno_enter_cpu u hsteps hrun
     rw [hpc] at hbad; exact absurd hbad (by decide)
   · -- mlkem768::encapsulate1 @ 0x2d61d8 ∈ [0x29f000, 0x2d7000)
     have hpc : u.pc = 0x2d61d8#64 := by
       have h1 := hsym.lookup_mlkem_encaps1; rw [h_me1] at h1
       dsimp only [LibsignalBinary.Proofs.Crypto.Spec.mlkemEncaps1Sym] at h1
       rw [h1] at hlu; exact (Option.some.inj hlu).symm
-    have hbad := hno_enter u hsteps hrun
+    have hbad := hno_enter_cpu u hsteps hrun
     rw [hpc] at hbad; exact absurd hbad (by decide)
   · -- mlkem768::decapsulate thunk @ 0x2d95ac -> b 0x29f134 ∈ [0x29f000, 0x2d7000)
     have hpc : u.pc = 0x2d95ac#64 := by
@@ -564,20 +592,25 @@ private theorem nat37_not_sample_ntt_stuck {elf : ElfImage} {s0 : State}
       dsimp only [LibsignalBinary.Proofs.Crypto.Spec.mlkemDecapsSym] at h1
       rw [h1] at hlu; exact (Option.some.inj hlu).symm
     obtain ⟨u1, hs1, hr1, hp1⟩ := steps_of_frozen_mov (rd := .x3) (rm := .x2) hsteps hrun hpc (by decide)
-      (bug37_thunk_word hparse hload 0 0xaa0203e3#32 (by decide) (by decide)) (by decide)
+      (hword 0 0xaa0203e3#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u2, hs2, hr2, hp2⟩ := steps_of_frozen_mov (rd := .x2) (rm := .x1) hs1 hr1
       (hp1.trans (by decide : 0x2d95ac#64 + 4#64 = 0x2d95b0#64)) (by decide)
-      (bug37_thunk_word hparse hload 4 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hword 4 0xaa0103e2#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u3, hs3, hr3, hp3⟩ := steps_of_frozen_mov (rd := .x1) (rm := .x0) hs2 hr2
       (hp2.trans (by decide : 0x2d95b0#64 + 4#64 = 0x2d95b4#64)) (by decide)
-      (bug37_thunk_word hparse hload 8 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hword 8 0xaa0003e1#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u4, hs4, hr4, hp4⟩ := steps_of_frozen_mov (rd := .x0) (rm := .x8) hs3 hr3
       (hp3.trans (by decide : 0x2d95b4#64 + 4#64 = 0x2d95b8#64)) (by decide)
-      (bug37_thunk_word hparse hload 12 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hword 12 0xaa0803e0#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
     obtain ⟨u5, hs5, hr5, hp5⟩ := steps_of_frozen_branch (off := 0xfffffffffffc5b78#64) hs4 hr4
       (hp4.trans (by decide : 0x2d95b8#64 + 4#64 = 0x2d95bc#64)) (by decide)
-      (bug37_thunk_word hparse hload 16 0x17ff16de#32 (by decide) (by decide)) (by decide)
-    have hbad := hno_enter u5 hs5 hr5
+      (hword 16 0x17ff16de#32 (by decide) (by decide)) (by decide)
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
+    have hbad := hno_enter_cpu u5 hs5 hr5
     rw [hp5] at hbad; exact absurd hbad (by decide)
 
 /-! ## 3. Small Context & Framing Helpers -/
@@ -729,18 +762,13 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   have hparse_v : parseCliAddress uuidTryParse v.addrBytes = some (rName, rDev) := hparse_addr
   have hrt := LibsignalBinary.Proofs.Runtime.Top.runtime_satisfies bug37StartupPlacement.cliAll.hrm.runtime
   have hwire := LibsignalBinary.Proofs.Wire.Top.wire_satisfies bug37WirePlacement
-  have hro_run : ∃ s0', elf_ro.loadState (cliProcessInputs nat37RecvInp) = .ok s0' ∧
-      ProcessRunsTo Program.pureMem s0' onExit := by
-    refine cli_mutant_abort_runsTo_gib2 (elf := elf_ro) (i := nat37RecvInp) (onExit := onExit)
-      bug37StartupPlacement bug37TlsLayout hwf_ro hentry hphdr hphent hphnum hbrk
-      hascii_inp hfit_inp hdirs hfiles
-      (fun s0' hl' => by
-        rw [hload_ro] at hl'; injection hl' with heq; subst heq
-        exact bug37_carve_static_ro hparse hload hm_ro)
-      bug37_core_loaded_ok
-      (Entails.trans bug37_cliAll_loaded_ok cliAllLoadedCtx_to_mutantStartupCli)
-      bug37_writable_ok
-      fun s0' hl' γ lseFlag featWord _hnz => ?_
+  have hmain_step : ∀ (elf' : ElfImage)
+      (_ : elf'.brkStart.toNat ≤ Arm64.Process.STACK_BASE_MIN)
+      (s0' : State), elf'.loadState (cliProcessInputs nat37RecvInp) = .ok s0' →
+      AnyBannerMainStepAt .gib2 bug37Pl onExit (bug37RoLoadedCtx ∗ emp) s0'.sp nat37RecvInp
+        (mutantMkMallocngGib2OnExit bug37StartupPlacement s0'.sp nat37RecvInp onExit 0x200040#64 9)
+        0x200040#64 0x241af0#64 9 mutantCliBinPtTlsInitBytes := by
+    intro elf' hbrk' s0' hl' γ lseFlag featWord _hnz
     let inputs := cliInputs0 nat37RecvInp
     let auxvPtr := execveAuxvPtr s0'.sp inputs
     let auxvPairs := transparentAuxvEntries inputs 0x200040#64 56 9 0x241af0#64
@@ -820,7 +848,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     have hslow := decodeVarintSlowOk_of_atom hpwire hvarint_code (by decide) (by decide)
     have hrealloc_raw := rdlReallocShrinkOk_mkMallocngIfaceGib2 bug37StartupPlacement.mallocng
       bug37StartupPlacement.cliAll.hrm.runtime muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
-      hrt_ctx hmRaw_ctx (by rw [cliMuslAllocDepsGib2_ctx]; exact Entails.rfl)
+      hrt_ctx hmRaw_ctx (by rw [cliMuslAllocDepsGib2_ctx]; exact sepConj_elim_left _ _)
       bug37StartupPlacement.cliAll.sym_mremap bug37StartupPlacement.cliAll.sym_ret
       bug37StartupPlacement.cliAll.sym_errno_alias
       bug37StartupPlacement.cliAll.ven_mremap_ret bug37StartupPlacement.cliAll.ven_syscall_ret_errno
@@ -994,7 +1022,8 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       (bug37Pl.atomAddr CryptoVerification.BugInjection.MutantAtoms.lanon_c518ed943afc4d1f65a73b0e5cb56628_290Atom.id)
       bug37FileBytes nat37PanicBanner 213#32 20#32 abortPre bug37_banner_eq (by decide)
       bug37PanicHookPlacement bug37StartupPlacement.cliAll.hrm.runtime bug37PanicHookExtraPlacement
-      hph_ctx hrt_ctx hex_ctx htp_ctx htid_ctx hlse_ctx bug37_mainCtx_to_emptyEnviron
+      hph_ctx hrt_ctx hex_ctx htp_ctx htid_ctx (by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel)
+      hlse_ctx mainCtx_to_lseFlagGuard bug37_mainCtx_to_emptyEnviron
       habort_37 his_zero
     have hcal : Bug37TryDecryptCallees onExit bug37Pl mainCtx m realCrypto.F cliProtocolOps
         abortPre :=
@@ -1131,8 +1160,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       rw [hpoll, hms1, hms2, hms3]
       decide
     · intro rb_in hx0 hx1
-      have hbrk_ro : elf_ro.brkStart.toNat ≤ Arm64.Process.STACK_BASE_MIN := hbrk
-      obtain ⟨_, hsp_eq, _, _⟩ := cli_loadState_sp_and_cap hbrk_ro hascii_inp hfit_inp hl'
+      obtain ⟨_, hsp_eq, _, _⟩ := cli_loadState_sp_and_cap hbrk' hascii_inp hfit_inp hl'
       have htail_bnd : (execveArgvPtr s0'.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
         rw [hsp_eq]; exact transparent_argvPtr_tail_bound (cliInputs0_valid hascii_inp hfit_inp)
       have hplen : pairs.length = v.rawArgs.length := by
@@ -1236,15 +1264,52 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       rw [hparse_v]
       simp only [hcap, hwin, hnover, and_self, ↓reduceDIte, ↓reduceIte, bug37RunEval]
       exact Entails.rfl
-  obtain ⟨s0_ro', hload_ro', hruns_ro⟩ := hro_run
-  rw [hload_ro] at hload_ro'; injection hload_ro' with heq; subst heq
-  obtain ⟨hruns, hno_enter⟩ :=
-    processRunsTo_ro_transfer (aligned4Pred_rangeMask (by decide) (by decide)) hrel hruns_ro
+  have hall_real :=
+    cli_mutant_abort_runsTo_gib2 (elf := elf) (i := nat37RecvInp) (onExit := onExit)
+      bug37StartupPlacement bug37TlsLayout hwf hentry hphdr hphent hphnum hbrk
+      hascii_inp hfit_inp hdirs hfiles
+      (fun s0' hl' => bug37_carve_static_real hparse hl')
+      bug37_core_loaded_ok
+      (Entails.trans bug37_cliAll_loaded_ok cliAllLoadedCtx_to_mutantStartupCli)
+      bug37_writable_ok
+      (hmain_step elf hbrk)
+  have hall_ro :=
+    cli_mutant_abort_runsTo_gib2 (elf := elf_ro) (i := nat37RecvInp) (onExit := onExit)
+      bug37StartupPlacement bug37TlsLayout hwf_ro hentry hphdr hphent hphnum hbrk
+      hascii_inp hfit_inp hdirs hfiles
+      (fun s0' hl' => by
+        rw [hload_ro] at hl'; injection hl' with heq; subst heq
+        exact bug37_carve_static_ro hparse hload hm_ro)
+      bug37_core_loaded_ok
+      (Entails.trans bug37_cliAll_loaded_ok cliAllLoadedCtx_to_mutantStartupCli)
+      bug37_writable_ok
+      (hmain_step elf_ro hbrk)
+  have hno_enter : ∀ (cpu : Arm64.CpuProfile) (s0_cpu : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs nat37RecvInp).init.auxv →
+      elf.loadState (cliProcessInputs nat37RecvInp) cpu = Except.ok s0_cpu →
+      ∀ u, Steps Program.pureMem s0_cpu u → u.status = .Running →
+        rangeMask 0x29f000 0x2d7000 u.pc = false := by
+    intro cpu s0_cpu hvalid hauxv hload_cpu
+    have hs0_eq := loadState_eq_with_cpu hload hload_cpu
+    obtain ⟨s0_ro_cpu, hload_ro_cpu, _, hruns_ro_s_cpu⟩ := hall_ro cpu hvalid hauxv
+    have hs0_ro_eq := loadState_eq_with_cpu hload_ro hload_ro_cpu
+    have hrel_cpu : BugInjection.Proofs.Computational.NatTail.RxToRoTrap.StateRxToRo
+        (rangeMask 0x29f000 0x2d7000) s0_ro_cpu s0_cpu := by
+      rcases hrel with ⟨m, hs0_base_eq, hm⟩
+      refine ⟨m, ?_, ?_⟩
+      · rw [hs0_eq, hs0_ro_eq, hs0_base_eq]
+      · rw [hs0_ro_eq]; exact hm
+    exact steps_avoid_of_ro_singleRunsTo (aligned4Pred_rangeMask (by decide) (by decide))
+      hrel_cpu hruns_ro_s_cpu
+  obtain ⟨s0_def, hload_def, hruns_def, _⟩ :=
+    hall_real cliDefaultCpuProfile cliDefaultCpuProfile_valid
+      (cliDefaultCpuProfile_auxvConsistent nat37RecvInp)
   have hnone : cliRun elf nat37RecvInp = none :=
-    cliRun_eq_none_of_processRunsTo_unmatched hload hruns
+    cliRun_eq_none_of_processRunsTo_unmatched cliDefaultCpuProfile_valid
+      (cliDefaultCpuProfile_auxvConsistent nat37RecvInp) hload_def hruns_def
       fun o out ⟨hsig, herr⟩ => nat37_unmatched_outcome o out hsig herr
   exact binaryRefinementRefuted_of_recv_whisper_unmatched hparse nat37StA2 nat37_stA2_in_domain
     nat37MsgBytes nat37MsgBytes_lt_pow32 0#256 hnone
-    (nat37_not_sample_ntt_stuck hparse hload hno_enter)
+    (nat37_not_sample_ntt_stuck hparse hno_enter)
 
 end BugInjection.Proofs.Computational.Natural.Bug37

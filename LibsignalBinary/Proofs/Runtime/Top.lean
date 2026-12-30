@@ -165,12 +165,12 @@ theorem runtime_satisfies {pl : LinkPlacement} (hpl : RuntimePlacement pl) :
   musl_open_wronly_creat_trunc_ok := fun pathPtr dqPath entries pathBytes outBs errBs hctx =>
     musl_open_wronly_creat_trunc_in_runtime_ctx pathPtr dqPath entries pathBytes outBs errBs hpl hctx
   -- 4. Out-of-line atomics (`0-sorry`):
-  cas8_acq_rel_ok := fun dqLse lseFlag old0 hctx =>
-    cas8_acq_rel_in_runtime_ctx hpl hctx dqLse lseFlag old0
-  ldadd8_rel_ok := fun dqLse lseFlag old0 hctx =>
-    ldadd8_rel_in_runtime_ctx hpl hctx dqLse lseFlag old0
-  ldadd8_relax_ok := fun dqLse lseFlag old0 hctx =>
-    ldadd8_relax_in_runtime_ctx hpl hctx dqLse lseFlag old0
+  cas8_acq_rel_ok := fun dqLse lseFlag old0 hctx hlse =>
+    cas8_acq_rel_in_runtime_ctx hpl hctx dqLse lseFlag old0 hlse
+  ldadd8_rel_ok := fun dqLse lseFlag old0 hctx hlse =>
+    ldadd8_rel_in_runtime_ctx hpl hctx dqLse lseFlag old0 hlse
+  ldadd8_relax_ok := fun dqLse lseFlag old0 hctx hlse =>
+    ldadd8_relax_in_runtime_ctx hpl hctx dqLse lseFlag old0 hlse
   -- 5. UTF-8 validation & `SystemTime` (`Utf8Time.lean`):
   from_utf8_ok := fun slicePtr sretPtr dq bs hctx =>
     from_utf8_in_runtime_ctx slicePtr sretPtr dq bs hpl hctx

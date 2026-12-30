@@ -287,6 +287,7 @@ def IsaTestCase.toInitialState (tc : IsaTestCase) : State := Id.run do
     pc := tc.startPC
     sp := tc.sp
     pstate := PState.ofBits4 (BitVec.ofNat 4 tc.nzcv)
+    cpu := CpuProfile.neoverseV2
     status := .Running
     os := {}
   }
@@ -688,7 +689,7 @@ def runWordsRaw (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200)
   runCodeImageRaw (TestCodeImage.ofWords 0x1000#64 words) 0x1000#64 s0 fuel svcExec
 
 /-- Blank `State` with all memory mapped `Perm.rw`. -/
-def rwState : State := ({ os := {} } : State).setMem (mapRestRw Mem.empty)
+def rwState : State := ({ cpu := CpuProfile.neoverseV2, os := {} } : State).setMem (mapRestRw Mem.empty)
 
 /-- Seed 64-bit little-endian memory words `(address, value)` into `s`. -/
 def withMem64 (s : State) (entries : List (BitVec 64 × BitVec 64)) : State :=

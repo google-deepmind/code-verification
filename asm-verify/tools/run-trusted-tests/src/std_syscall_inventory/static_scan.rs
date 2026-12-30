@@ -794,7 +794,7 @@ pub fn scan_elf_bytes(bin_id: &str, elf_bytes: &[u8]) -> Result<StaticBinaryScan
     let mut exec_sections = Vec::new();
     for section in elf.sections() {
         let flags = section.elf_section_header().sh_flags(elf.endian());
-        if (flags & u64::from(SHF_EXECINSTR)) == 0 {
+        if (flags.0 & SHF_EXECINSTR.0) == 0 {
             continue;
         }
         let data = section

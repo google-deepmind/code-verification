@@ -286,7 +286,7 @@ theorem rd_ctx_lanon_8 {pl : LinkPlacement} {ctx : SepProp}
 
 theorem aesHwStorageInv_of_ptsTo {pl : LinkPlacement} {b : BitVec 8}
     (hb : b = 0xff#8 ∨ b = 1#8) :
-    ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ⊢ AesHwStorageInv pl := by
+    (ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ AtomSep.cpuAes) ⊢ AesHwStorageInv pl := by
   rcases hb with rfl | rfl
   · exact AesHwStorageInv_of_ff pl
   · exact AesHwStorageInv_of_one pl

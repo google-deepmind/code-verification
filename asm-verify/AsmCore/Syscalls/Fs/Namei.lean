@@ -81,7 +81,7 @@ def execMkdirat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Li
                 let newMode := (mode.truncate 16 &&& 0o1777#16) &&& ~~~os.fs.umask
                 let (t1, newIno) := os.fs.tree.allocInode { mode := newMode, content := .dir }
                 let t2 := t1.setName newPath (some newIno)
-                let fs' := ({ os.fs with tree := t2 }).invalidateDirSnapshots parentIno
+                let fs' := (os.fs.setTree t2).invalidateDirSnapshots parentIno
                 SyscallResult.retVal mem (os.setFs fs') 0#64
         | .ok (_, _, none) => SyscallResult.retVal mem os (-EEXIST)
 
@@ -142,7 +142,7 @@ def execUnlinkat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : L
                         else if !(os.fs.tree.childNames targetPath).isEmpty then
                           SyscallResult.retVal mem os (-ENOTEMPTY)
                         else
-                          let fs' := ({ os.fs with tree := os.fs.tree.unlinkPath targetPath }).invalidateDirSnapshots parentIno
+                          let fs' := (os.fs.setTree (os.fs.tree.unlinkPath targetPath)).invalidateDirSnapshots parentIno
                           SyscallResult.retVal mem (os.setFs fs') 0#64
                     else if hasTrail then
                       SyscallResult.retVal mem os (if inode.content == .dir then -EISDIR else -ENOTDIR)
@@ -153,7 +153,7 @@ def execUnlinkat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : L
                       | .ok () =>
                         if inode.content == .dir then SyscallResult.retVal mem os (-EISDIR)
                         else
-                          let fs' := ({ os.fs with tree := os.fs.tree.unlinkPath targetPath }).invalidateDirSnapshots parentIno
+                          let fs' := (os.fs.setTree (os.fs.tree.unlinkPath targetPath)).invalidateDirSnapshots parentIno
                           let os1 := os.setFs fs'
                           let os' := match inode.content with
                             | .file _ => os1.appendTrace [.fileChanged targetPath.toPathString]
@@ -215,7 +215,7 @@ def execSymlinkat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
                         | .ok () =>
                           let (t1, newIno) := os.fs.tree.allocInode { mode := 0o777#16, content := .symlink targetBytes }
                           let t2 := t1.setName newPath (some newIno)
-                          let fs' := ({ os.fs with tree := t2 }).invalidateDirSnapshots parentIno
+                          let fs' := (os.fs.setTree t2).invalidateDirSnapshots parentIno
                           SyscallResult.retVal mem (os.setFs fs') 0#64
                 | .ok (_, _, none) => SyscallResult.retVal mem os (-EEXIST)
 
@@ -337,9 +337,13 @@ def execRenameatCommon (flags : BitVec 32) (_abi : SyscallAbi) (args : SyscallAr
                                 | .errno err => SyscallResult.retVal mem os (-err)
                                 | .trap msg  => SyscallResult.trap mem os msg
                                 | .ok () =>
-                                  let fs1 := { os.fs with tree := os.fs.tree.renamePath oldPath newPath }
-                                  let fs' :=
+                                  let fs1 := os.fs.setTree (os.fs.tree.renamePath oldPath newPath)
+                                  let fs2 :=
                                     (fs1.invalidateDirSnapshots oldParentIno).invalidateDirSnapshots newParentIno
+                                  let fs' :=
+                                    if oldIsDir && oldParentIno != newParentIno then
+                                      fs2.invalidateDirSnapshots oldIno
+                                    else fs2
                                   let os1 := os.setFs fs'
                                   let os' := match oldInode.content with
                                     | .file _ =>

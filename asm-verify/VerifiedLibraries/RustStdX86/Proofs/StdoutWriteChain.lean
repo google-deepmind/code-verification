@@ -232,7 +232,6 @@ theorem lineWriterStep_of_none {outBytes bufBytes bs : List (BitVec 8)}
 -- 2. Tight-Stack `BufWriter<StdoutRaw>::write_all_cold` & `StdoutLock::write_str`
 -- ═════════════════════════════════════════════════════════════════════════════
 
-set_option maxRecDepth 4000 in
 /-- Tight-stack ProofLib V5 proof of `BufWriter<StdoutRaw>::write_all_cold`. -/
 theorem bufWriterWriteAllCold_tight_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -579,7 +578,6 @@ theorem bufWriterWriteAllCold_tight_fnSpecAt {runCfg : X86.RunCfg} {tls : Option
     (P Q : X86.SepProp) (stackNeed : Nat) (tls : Option (BitVec 64) := none) : FnSpec :=
   adapterStdoutLockWriteStrFnSpec holderPtr lockPtr strPtr strLen P Q stackNeed tls
 
-set_option maxRecDepth 4000 in
 /-- Tight-stack ProofLib V5 proof of `<StdoutLock as fmt::Write>::write_str` (`Ok` path). -/
 theorem stdoutLockFmtWriteStr_tight_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]

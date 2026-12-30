@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for Rust 1.98.1 `core::slice::sort::unstable`
@@ -838,12 +837,9 @@ theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPlacement}
     (hid : real.id = idMap canon.id)
     (hrels : real.relocs = canon.relocs.map (remapReloc0 idMap symMap)) :
     AtomVeneersLoaded real pl ⊢ AtomVeneersLoaded canon (pullPlacement0 pl idMap symMap) := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  unfold AtomVeneersLoaded
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, hven⟩ => ?_
   have hmem' : remapReloc0 idMap symMap r ∈ real.relocs := by
     rw [hrels]; exact List.mem_map_of_mem hmem
   have hkind' : (remapReloc0 idMap symMap r).kind = .call26 ∨
@@ -855,8 +851,19 @@ theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPlacement}
       pl.resolveTarget (remapReloc0 idMap symMap r).target (remapReloc0 idMap symMap r).addend := by
     simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  let rr := remapReloc0 idMap symMap r
+  have h1 :
+      (∀ₛ (r0 : RelocSite) (v0 : BitVec 64),
+        ⌜r0 ∈ real.relocs ∧ (r0.kind = .call26 ∨ r0.kind = .jump26) ∧
+         pl.veneerAt real.id r0.offset = some v0⌝ -∗
+        (⌜v0.toNat % 4 = 0⌝ ∗ VeneerLoaded v0 (pl.resolveTarget r0.target r0.addend))) ⊢
+      (⌜rr ∈ real.relocs ∧ (rr.kind = .call26 ∨ rr.kind = .jump26) ∧
+        pl.veneerAt real.id rr.offset = some v⌝ -∗
+       (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget rr.target rr.addend))) :=
+    Entails.trans (sepForall_elim _ rr) (sepForall_elim _ v)
+  exact Entails.trans h1 (Entails.trans (Entails.of_eq (sepConj_emp _).symm)
+    (Entails.trans (sepConj_mono_right _ (pure_intro ⟨hmem', hkind', hven'⟩))
+      (sepImp_mp _ _)))
 
 end VerifiedLibraries.RustStd.Sort
 

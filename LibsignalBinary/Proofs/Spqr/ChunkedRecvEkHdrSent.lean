@@ -16,6 +16,7 @@ public import LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement -- proof-setup: a
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5ChunkedRecvEkHdrDecomp
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `HeaderSent::recv_ct1_chunk` Contract (`ChunkedRecvEkHdrSent`)
@@ -69,6 +70,7 @@ open VerifiedLibraries.Mallocng (MallocngIface)
 open GeneratedLean.VDec.SpqrV5ChunkedRecvEkHdrDecomp
   (spqrChunkedRecvEkHdr_atom_ok spqrChunkedRecvEkHdr_cc spqrChunkedRecvEkHdr_ccTable
    spqrChunkedRecvEkHdr_hints spqrChunkedRecvEkHdr_l1 spqrChunkedRecvEkHdr_l2)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 @[expose] public def hdrSentPhysNeed {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}

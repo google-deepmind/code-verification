@@ -12,7 +12,7 @@ use super::frame::is_frame_base_reg;
 use super::simd::is_callee_saved_vreg_idx;
 use super::{FrameLayout, Loc, SymVal};
 use crate::cfg::IrTy;
-use crate::decode::{Reg, RegWidth};
+use crate::decode::{MemWidth, Reg, RegWidth};
 use crate::lift::{Op, PureOp};
 use anyhow::{Result, bail};
 
@@ -37,6 +37,7 @@ pub(super) struct FnLiftState {
     pub(super) flags: Option<usize>,
     pub(super) next_id: usize,
     pub(super) ops: Vec<Op>,
+    pub(super) excl_mon: Option<(usize, MemWidth)>,
 }
 
 impl FnLiftState {
@@ -364,6 +365,7 @@ impl FnLiftState {
         let vreg_pre = self.vreg;
         self.vreg = [None; 32];
         self.flags = None;
+        self.excl_mon = None;
         if preserve_d_mask != 0 {
             for bit_idx in 0..8u8 {
                 if ((preserve_d_mask >> bit_idx) & 1) != 0 {

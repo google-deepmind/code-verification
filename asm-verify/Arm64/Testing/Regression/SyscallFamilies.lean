@@ -64,7 +64,7 @@ def legacySyscallRel (s s' : State) : Prop :=
   else if nr == SYS_MREMAP then execMremapRel s s'
   else if nr == SYS_MMAP then execMmapRel s s'
   else if nr == SYS_MPROTECT then SvcRel.ofFn execMprotect s s'
-  else if nr == SYS_MADVISE then SvcRel.ofFn execMadvise s s'
+  else if nr == SYS_MADVISE then execMadviseRel s s'
   else if nr == SYS_GETRANDOM then execGetrandomRel s s'
   else if nr == SYS_EXIT || nr == SYS_EXIT_GROUP then
     SvcRel.ofFn execExit s s'
@@ -87,6 +87,13 @@ def legacySyscallRel (s s' : State) : Prop :=
   else if nr == SYS_SHUTDOWN then execShutdownRel s s'
   else if nr == SYS_UMASK then SvcRel.ofFn execUmask s s'
   else if nr == SYS_FCHDIR then SvcRel.ofFn execFchdir s s'
+  else if nr == SYS_EVENTFD2 then SvcRel.ofFn execEventfd2 s s'
+  else if nr == SYS_EPOLL_CREATE1 then SvcRel.ofFn execEpollCreate1 s s'
+  else if nr == SYS_EPOLL_CTL then SvcRel.ofFn execEpollCtl s s'
+  else if nr == SYS_EPOLL_PWAIT then execEpollPwaitRel s s'
+  else if nr == SYS_NEWFSTATAT then SvcRel.ofFn execNewfstatat s s'
+  else if nr == SYS_SCHED_YIELD then SvcRel.ofFn execSchedYield s s'
+  else if nr == SYS_PRCTL then execPrctlRel s s'
   else
     s' = s.setStatus (.Exception "unmodeled syscall (svc)")
 
@@ -170,11 +177,12 @@ private def standardIdxTable : List (BitVec 64 × Nat) :=
    (SYS_FCNTL, 5), (SYS_IOCTL, 6), (SYS_UNLINKAT, 7), (SYS_RENAMEAT, 8), (SYS_FTRUNCATE, 9),
    (SYS_FCHDIR, 54),
    (SYS_OPENAT, 10), (SYS_CLOSE, 11), (SYS_LSEEK, 12), (SYS_PREAD64, 13), (SYS_PWRITE64, 14),
-   (SYS_FSTAT, 15), (SYS_FSYNC, 16), (SYS_RENAMEAT2, 17),
+   (SYS_NEWFSTATAT, 59), (SYS_FSTAT, 15), (SYS_FSYNC, 16), (SYS_RENAMEAT2, 17),
    (SYS_MKDIRAT, 18), (SYS_SYMLINKAT, 19), (SYS_FALLOCATE, 20),
    (SYS_FCHMOD, 21), (SYS_FCHMODAT, 22), (SYS_GETDENTS64, 23),
    (SYS_READLINKAT, 24), (SYS_UTIMENSAT, 25), (SYS_UMASK, 53), (SYS_STATX, 26), (SYS_OPENAT2, 27),
    (SYS_PPOLL, 28),
+   (SYS_EVENTFD2, 55), (SYS_EPOLL_CREATE1, 56), (SYS_EPOLL_CTL, 57), (SYS_EPOLL_PWAIT, 58),
    (SYS_BRK, 29), (SYS_MUNMAP, 30), (SYS_MREMAP, 31), (SYS_MMAP, 32),
    (SYS_MPROTECT, 33), (SYS_MADVISE, 34),
    (SYS_TKILL, 35), (SYS_TGKILL, 36), (SYS_SIGALTSTACK, 37),
@@ -182,6 +190,7 @@ private def standardIdxTable : List (BitVec 64 × Nat) :=
    (SYS_CLOCK_GETTIME, 40),
    (SYS_GETRANDOM, 41),
    (SYS_SET_TID_ADDRESS, 42), (SYS_FUTEX, 43), (SYS_SCHED_GETAFFINITY, 44),
+   (SYS_SCHED_YIELD, 60), (SYS_PRCTL, 61),
    (SYS_GETPID, 45), (SYS_GETTID, 45),
    (SYS_SOCKET, 46), (SYS_CONNECT, 47), (SYS_SENDTO, 48),
    (SYS_RECVFROM, 49), (SYS_SETSOCKOPT, 50), (SYS_GETSOCKOPT, 51), (SYS_SHUTDOWN, 52)]
@@ -208,7 +217,9 @@ private def legacyIdxTable : List (BitVec 64 × Nat) :=
    (SYS_TKILL, 35), (SYS_TGKILL, 36),
    (SYS_SOCKET, 46), (SYS_CONNECT, 47), (SYS_SENDTO, 48),
    (SYS_RECVFROM, 49), (SYS_SETSOCKOPT, 50), (SYS_GETSOCKOPT, 51), (SYS_SHUTDOWN, 52),
-   (SYS_UMASK, 53), (SYS_FCHDIR, 54)]
+   (SYS_UMASK, 53), (SYS_FCHDIR, 54),
+   (SYS_EVENTFD2, 55), (SYS_EPOLL_CREATE1, 56), (SYS_EPOLL_CTL, 57), (SYS_EPOLL_PWAIT, 58),
+   (SYS_NEWFSTATAT, 59), (SYS_SCHED_YIELD, 60), (SYS_PRCTL, 61)]
 
 private theorem standardIdxTable_find?_eq_legacyIdxTable_find? (nr : BitVec 64) :
     standardIdxTable.find? (·.1 == nr) = legacyIdxTable.find? (·.1 == nr) :=
@@ -225,12 +236,13 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
      f_fchmod f_fchmodat f_getdents64 f_readlinkat
      f_utimensat f_statx f_openat2
      f_ppoll
+     f_eventfd2 f_epollCreate1 f_epollCtl f_epollPwait
      f_brk f_munmap f_mremap f_mmap f_mprotect f_madvise
      f_tkill f_tgkill f_sigaltstack f_rtSigaction f_rtSigprocmask
      f_clockGettime f_getrandom
      f_setTidAddress f_futex f_schedGetaffinity f_getpid
      f_socket f_connect f_sendto f_recvfrom f_setsockopt f_getsockopt f_shutdown
-     f_umask f_fchdir
+     f_umask f_fchdir f_newfstatat f_schedYield f_prctl
      f_unmodeled : Syscall.SyscallRel) :
     (match
       ([(SYS_READ, f_read), (SYS_WRITE, f_write),
@@ -240,13 +252,16 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
         (SYS_RENAMEAT, f_renameat), (SYS_FTRUNCATE, f_ftruncate),
         (SYS_FCHDIR, f_fchdir),
         (SYS_OPENAT, f_openat), (SYS_CLOSE, f_close), (SYS_LSEEK, f_lseek),
-        (SYS_PREAD64, f_pread64), (SYS_PWRITE64, f_pwrite64), (SYS_FSTAT, f_fstat),
+        (SYS_PREAD64, f_pread64), (SYS_PWRITE64, f_pwrite64), (SYS_NEWFSTATAT, f_newfstatat),
+        (SYS_FSTAT, f_fstat),
         (SYS_FSYNC, f_fsync), (SYS_RENAMEAT2, f_renameat2),
         (SYS_MKDIRAT, f_mkdirat), (SYS_SYMLINKAT, f_symlinkat), (SYS_FALLOCATE, f_fallocate),
         (SYS_FCHMOD, f_fchmod), (SYS_FCHMODAT, f_fchmodat), (SYS_GETDENTS64, f_getdents64),
         (SYS_READLINKAT, f_readlinkat), (SYS_UTIMENSAT, f_utimensat),
         (SYS_UMASK, f_umask), (SYS_STATX, f_statx), (SYS_OPENAT2, f_openat2)] ++
        [(SYS_PPOLL, f_ppoll)] ++
+       [(SYS_EVENTFD2, f_eventfd2), (SYS_EPOLL_CREATE1, f_epollCreate1),
+        (SYS_EPOLL_CTL, f_epollCtl), (SYS_EPOLL_PWAIT, f_epollPwait)] ++
        [(SYS_BRK, f_brk), (SYS_MUNMAP, f_munmap), (SYS_MREMAP, f_mremap), (SYS_MMAP, f_mmap),
         (SYS_MPROTECT, f_mprotect), (SYS_MADVISE, f_madvise)] ++
        [(SYS_TKILL, f_tkill), (SYS_TGKILL, f_tgkill), (SYS_SIGALTSTACK, f_sigaltstack),
@@ -255,6 +270,7 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
        [(SYS_GETRANDOM, f_getrandom)] ++
        [(SYS_SET_TID_ADDRESS, f_setTidAddress), (SYS_FUTEX, f_futex),
         (SYS_SCHED_GETAFFINITY, f_schedGetaffinity),
+        (SYS_SCHED_YIELD, f_schedYield), (SYS_PRCTL, f_prctl),
         (SYS_GETPID, f_getpid), (SYS_GETTID, f_getpid)] ++
        [(SYS_SOCKET, f_socket), (SYS_CONNECT, f_connect), (SYS_SENDTO, f_sendto),
         (SYS_RECVFROM, f_recvfrom), (SYS_SETSOCKOPT, f_setsockopt),
@@ -317,6 +333,13 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
      else if nr == SYS_SHUTDOWN then f_shutdown s s'
      else if nr == SYS_UMASK then f_umask s s'
      else if nr == SYS_FCHDIR then f_fchdir s s'
+     else if nr == SYS_EVENTFD2 then f_eventfd2 s s'
+     else if nr == SYS_EPOLL_CREATE1 then f_epollCreate1 s s'
+     else if nr == SYS_EPOLL_CTL then f_epollCtl s s'
+     else if nr == SYS_EPOLL_PWAIT then f_epollPwait s s'
+     else if nr == SYS_NEWFSTATAT then f_newfstatat s s'
+     else if nr == SYS_SCHED_YIELD then f_schedYield s s'
+     else if nr == SYS_PRCTL then f_prctl s s'
      else f_unmodeled s s') := by
   let lookup : Nat → Syscall.SyscallRel := fun
     | 0 => f_read | 1 => f_write | 2 => f_readv | 3 => f_writev | 4 => f_exit
@@ -332,6 +355,8 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
     | 42 => f_setTidAddress | 43 => f_futex | 44 => f_schedGetaffinity | 45 => f_getpid
     | 46 => f_socket | 47 => f_connect | 48 => f_sendto | 49 => f_recvfrom
     | 50 => f_setsockopt | 51 => f_getsockopt | 52 => f_shutdown | 53 => f_umask | 54 => f_fchdir
+    | 55 => f_eventfd2 | 56 => f_epollCreate1 | 57 => f_epollCtl | 58 => f_epollPwait
+    | 59 => f_newfstatat | 60 => f_schedYield | 61 => f_prctl
     | _ => f_unmodeled
   have hfind :
       ([(SYS_READ, f_read), (SYS_WRITE, f_write),
@@ -341,13 +366,16 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
         (SYS_RENAMEAT, f_renameat), (SYS_FTRUNCATE, f_ftruncate),
         (SYS_FCHDIR, f_fchdir),
         (SYS_OPENAT, f_openat), (SYS_CLOSE, f_close), (SYS_LSEEK, f_lseek),
-        (SYS_PREAD64, f_pread64), (SYS_PWRITE64, f_pwrite64), (SYS_FSTAT, f_fstat),
+        (SYS_PREAD64, f_pread64), (SYS_PWRITE64, f_pwrite64), (SYS_NEWFSTATAT, f_newfstatat),
+        (SYS_FSTAT, f_fstat),
         (SYS_FSYNC, f_fsync), (SYS_RENAMEAT2, f_renameat2),
         (SYS_MKDIRAT, f_mkdirat), (SYS_SYMLINKAT, f_symlinkat), (SYS_FALLOCATE, f_fallocate),
         (SYS_FCHMOD, f_fchmod), (SYS_FCHMODAT, f_fchmodat), (SYS_GETDENTS64, f_getdents64),
         (SYS_READLINKAT, f_readlinkat), (SYS_UTIMENSAT, f_utimensat),
         (SYS_UMASK, f_umask), (SYS_STATX, f_statx), (SYS_OPENAT2, f_openat2)] ++
        [(SYS_PPOLL, f_ppoll)] ++
+       [(SYS_EVENTFD2, f_eventfd2), (SYS_EPOLL_CREATE1, f_epollCreate1),
+        (SYS_EPOLL_CTL, f_epollCtl), (SYS_EPOLL_PWAIT, f_epollPwait)] ++
        [(SYS_BRK, f_brk), (SYS_MUNMAP, f_munmap), (SYS_MREMAP, f_mremap), (SYS_MMAP, f_mmap),
         (SYS_MPROTECT, f_mprotect), (SYS_MADVISE, f_madvise)] ++
        [(SYS_TKILL, f_tkill), (SYS_TGKILL, f_tgkill), (SYS_SIGALTSTACK, f_sigaltstack),
@@ -356,6 +384,7 @@ private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
        [(SYS_GETRANDOM, f_getrandom)] ++
        [(SYS_SET_TID_ADDRESS, f_setTidAddress), (SYS_FUTEX, f_futex),
         (SYS_SCHED_GETAFFINITY, f_schedGetaffinity),
+        (SYS_SCHED_YIELD, f_schedYield), (SYS_PRCTL, f_prctl),
         (SYS_GETPID, f_getpid), (SYS_GETTID, f_getpid)] ++
        [(SYS_SOCKET, f_socket), (SYS_CONNECT, f_connect), (SYS_SENDTO, f_sendto),
         (SYS_RECVFROM, f_recvfrom), (SYS_SETSOCKOPT, f_setsockopt),
@@ -392,8 +421,10 @@ theorem standard_eq_legacySyscallRel (s s' : State) :
     execReadlinkatRel (SvcRel.ofFn execUtimensat) (SvcRel.ofFn execStatx)
     (SvcRel.ofFn execOpenat2)
     execPpollRel
+    (SvcRel.ofFn execEventfd2) (SvcRel.ofFn execEpollCreate1)
+    (SvcRel.ofFn execEpollCtl) execEpollPwaitRel
     (SvcRel.ofFn execBrk) (SvcRel.ofFn execMunmap) execMremapRel execMmapRel
-    (SvcRel.ofFn execMprotect) (SvcRel.ofFn execMadvise)
+    (SvcRel.ofFn execMprotect) execMadviseRel
     (SvcRel.ofFn execTkill) (SvcRel.ofFn execTgkill)
     (SvcRel.ofFn execSigaltstack) (SvcRel.ofFn execRtSigaction) (SvcRel.ofFn execRtSigprocmask)
     execClockGettimeRel execGetrandomRel
@@ -402,18 +433,19 @@ theorem standard_eq_legacySyscallRel (s s' : State) :
     (SvcRel.ofFn execSocket) execConnectRel execSendtoRel
     execRecvfromRel (SvcRel.ofFn execSetsockopt) execGetsockoptRel execShutdownRel
     (SvcRel.ofFn execUmask) (SvcRel.ofFn execFchdir)
+    (SvcRel.ofFn execNewfstatat) (SvcRel.ofFn execSchedYield) execPrctlRel
     (SvcRel.ofFn (fun s => s.setStatus (.Exception "unmodeled syscall (svc)")))
 
 theorem standard_eq_legacySyscallRel_fun : Syscall.standard = legacySyscallRel :=
   funext fun s => funext fun s' => standard_eq_legacySyscallRel s s'
 
-/-- Table cardinalities for `fileIoOnlyTable` (`25`), `fileIoTable` (`31`), `allocTable` (`6`),
-    `netTable` (`7`), and `standardTable` (`57`). -/
+/-- Table cardinalities for `fileIoOnlyTable` (`26`), `fileIoTable` (`32`), `eventpollTable` (`4`),
+    `allocTable` (`6`), `netTable` (`7`), and `standardTable` (`64`). -/
 theorem table_lengths :
-    Syscall.fileIoOnlyTable.length = 25 ∧ Syscall.fileIoTable.length = 31 ∧
-    Syscall.allocTable.length = 6 ∧ Syscall.netTable.length = 7 ∧
-    Syscall.standardTable.length = 57 :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+    Syscall.fileIoOnlyTable.length = 26 ∧ Syscall.fileIoTable.length = 32 ∧
+    Syscall.eventpollTable.length = 4 ∧ Syscall.allocTable.length = 6 ∧
+    Syscall.netTable.length = 7 ∧ Syscall.standardTable.length = 64 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## Linux AArch64 Syscall Numbers -/
 

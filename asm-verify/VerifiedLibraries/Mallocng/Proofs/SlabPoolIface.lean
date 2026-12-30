@@ -15,7 +15,7 @@ public import VerifiedLibraries.Mallocng.Proofs.SlabPoolRealloc
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolLive
 import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 import VerifiedLibraries.Mallocng.Proofs.Pure.ReallocPure
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 
 /-!
 # Two-Phase `.gib2` `MallocngIface` Adapter & Pool Entry/Exit Bridges (`SlabPoolIface`)
@@ -35,7 +35,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.ShallowHelpers
+open VerifiedLibraries.Mallocng.V5Helpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 

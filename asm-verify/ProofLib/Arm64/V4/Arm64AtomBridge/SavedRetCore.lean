@@ -317,7 +317,6 @@ private theorem checkArm64MemInsn_saved_ret {lm : LeakModel} {cc : CallConv Arm6
   · exact checkLdxrInsn_saved_ret h
   · exact checkLdarInsn_saved_ret h
   · exact checkStlrInsn_saved_ret h
-  · exact checkArm64StxrInsn_saved_ret h
   · exact checkCasInsn_saved_ret h
   · exact checkAtomicRmwInsn_saved_ret h
   · exact checkAdrInsn_saved_ret h

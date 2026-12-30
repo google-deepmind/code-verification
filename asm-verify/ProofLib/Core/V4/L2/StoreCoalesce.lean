@@ -46,7 +46,7 @@ open AtomSep AtomSep.IPM ProofLib.V4
 @[expose] def scOpPushCount : Op → Nat
   | .assert _ | .store _ _ _ | .storeAtm _ _ _ _ | .call _ _ _ | .callInd _ _ _ | .isaRaw _ _ => 0
   | .pure _ _ | .undef _ | .load _ _ | .loadAtm _ _ _
-  | .rmwAtm _ _ _ _ _ | .casAtm _ _ _ _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => 1
+  | .rmwAtm _ _ _ _ _ | .casAtm _ _ _ _ _ _ | .loadExcl _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => 1
 
 /-- Total number of SSA values pushed by a list of fixed-arity `Op`s. -/
 @[expose] def opsPushCount : List Op → Nat
@@ -157,6 +157,9 @@ private theorem wpOp_shift_eq {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
   | casAtm _ _ _ _ _ _ =>
       cases lm <;> simp only [opMapVars, wpOp, hf] <;>
         (congr 1; congr 1; funext _; rw [hk1 rfl])
+  | loadExcl _ _ _ =>
+      cases lm <;> simp only [opMapVars, wpOp, hf] <;>
+        (congr 1; congr 1; funext _; congr 1; funext _; rw [hk1 rfl])
   | storeExcl _ _ _ _ =>
       cases lm <;> simp only [opMapVars, wpOp, hf] <;>
         (congr 1; funext fuel; congr 1; congr 1; congr 1

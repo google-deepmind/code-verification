@@ -21,6 +21,7 @@ import ProofLib.X86.Lowering.CertReloc
 import ProofLib.X86.SymExec.StepShapes
 import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
 import VerifiedLibraries.RustStdX86.Proofs.StepExtras
+import VerifiedLibraries.RustStdX86.Proofs.StepCommon
 import VerifiedLibraries.RustStdX86.Proofs.LangStartBase
 
 /-!
@@ -28,8 +29,6 @@ import VerifiedLibraries.RustStdX86.Proofs.LangStartBase
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 2000
 
 public section
 
@@ -68,11 +67,11 @@ private theorem ls_sigaction_query_to_uninit (addr oldH : BitVec 64) :
     have hA : X86.ptsToUninit (addr + 136#64) 16 =
         X86.ptsToUninit (addr + 136#64) 4 ∗ X86.ptsToUninit (addr + 140#64) 12 := by
       have h := X86.ptsToUninit_add (addr := addr + 136#64) (n := 4) (m := 12) le16_pow64_ls
-      rw [show addr + 136#64 + BitVec.ofNat 64 4 = addr + 140#64 by bv_omega] at h; exact h
+      rw [bv64_add_ofNat_const addr 136#64 4 140#64] at h; exact h
     have hB : X86.ptsToUninit (addr + 8#64) 144 =
         X86.ptsToUninit (addr + 8#64) 128 ∗ X86.ptsToUninit (addr + 136#64) 16 := by
       have h := X86.ptsToUninit_add (addr := addr + 8#64) (n := 128) (m := 16) (Nat.le_trans (by decide) le152_pow64_ls)
-      rw [show addr + 8#64 + BitVec.ofNat 64 128 = addr + 136#64 by bv_omega] at h; exact h
+      rw [bv64_add_ofNat_const addr 8#64 128 136#64] at h; exact h
     have hC : X86.ptsToUninit addr 152 =
         X86.ptsToUninit addr 8 ∗ X86.ptsToUninit (addr + 8#64) 144 := by
       have h := X86.ptsToUninit_add (addr := addr) (n := 8) (m := 144) le152_pow64_ls
@@ -238,7 +237,7 @@ private theorem ls_sigaction_block {runCfg : RunCfg} {pl : LinkPlacement}
   have h00 := step_lea_baseDisp (cfg := runCfg) (pc := base + BitVec.ofNat 64 off0)
     (disp := (-0xe0 : BitVec 64)) (bs := [0x48#8, 0x8d#8, 0x95#8, 0x20#8, 0xff#8, 0xff#8, 0xff#8])
     (dst := .rdx) (base := .rbp) (rb := rbIn) (hNoExt _) (by decide) (by decide) (by decide)
-  rw [hRbp, show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 by bv_omega] at h00
+  rw [hRbp, (show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 from bv64_add_neg_eq_sub rbp 0xe0#64)] at h00
   refine ls_bind (step_with_code hblk.h00 h00) (by sep_perm) ?_
   dsimp only [List.length]; rw [bv64_add_ofNat]
   let rb07 := rbIn.writeReg64 .rdx (rbp - 0xe0#64)
@@ -326,7 +325,7 @@ private theorem ls_sigaction_block {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x48#8, 0x83#8, 0xbd#8, 0x20#8, 0xff#8, 0xff#8, 0xff#8, 0x00#8])
     (base := .rbp) (rb := rb14) (dq := .full) (v := oldHandler)
     (hNoExt _) (by decide) (by decide) (by decide)
-  rw [hRbp14, show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 by bv_omega] at h14
+  rw [hRbp14, (show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 from bv64_add_neg_eq_sub rbp 0xe0#64)] at h14
   refine ls_bind (step_with_code hblk.h14 h14) (by sep_perm) ?_
   dsimp only [List.length]; rw [bv64_add_ofNat, show off0 + 0x14 + 8 = off0 + 0x1c by omega]
   let rf1c := (computeSub .Q64 oldHandler 0#64 false rb14.rflags.df).2
@@ -402,14 +401,14 @@ private theorem ls_sigaction_block {runCfg : RunCfg} {pl : LinkPlacement}
         (hNoExt _) (by decide) (by decide) (by decide)
       have hRbp4f : rb4f.readReg64 .rbp = rbp := by simp [rb4f, readReg64_writeReg64_of_ne, hRbp41]
       rw [hRbp4f, show rb4f.readReg64 .rax = pl.atomAddr lsSignalHandlerAtomId from readReg64_writeReg64_self _ _ _,
-        show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 by bv_omega] at h4f
+        (show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 from bv64_add_neg_eq_sub rbp 0xe0#64)] at h4f
       refine ls_bind (step_with_code hblk.h4f h4f) (by sep_perm) ?_
       dsimp only [List.length]; rw [bv64_add_ofNat, show off0 + 0x4f + 7 = off0 + 0x56 by omega]
       -- +0x56 (7B): lea rsi, [rbp - 0xe0]
       have h56 := step_lea_baseDisp (cfg := runCfg) (pc := base + BitVec.ofNat 64 (off0 + 0x56))
         (disp := (-0xe0 : BitVec 64)) (bs := [0x48#8, 0x8d#8, 0xb5#8, 0x20#8, 0xff#8, 0xff#8, 0xff#8])
         (dst := .rsi) (base := .rbp) (rb := rb4f) (hNoExt _) (by decide) (by decide) (by decide)
-      rw [hRbp4f, show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 by bv_omega] at h56
+      rw [hRbp4f, (show rbp + (-0xe0 : BitVec 64) = rbp - 0xe0#64 from bv64_add_neg_eq_sub rbp 0xe0#64)] at h56
       refine ls_bind (step_with_code hblk.h56 h56) (by sep_perm) ?_
       dsimp only [List.length]; rw [bv64_add_ofNat, show off0 + 0x56 + 7 = off0 + 0x5d by omega]
       let rb5d := rb4f.writeReg64 .rsi (rbp - 0xe0#64)
@@ -824,95 +823,95 @@ theorem ls_stage4_sigaction {runCfg : RunCfg} {pl : LinkPlacement}
   have hBlkSegv : LsSigBlockCode pl slice 0x314 0xb#64 0x0b#8 :=
     { hSignum32 := rfl
       hDecMovEdi := by decide
-      h00 := ls_noReloc hreal 0x314 7 _ (by decide) (by decide)
-      h07 := ls_noReloc hreal 0x31b 5 _ (by decide) (by decide)
+      h00 := ls_noReloc hreal 0x314 7 _ (by decide) (by decide +kernel)
+      h07 := ls_noReloc hreal 0x31b 5 _ (by decide) (by decide +kernel)
       h0c := ls_noReloc_before_got_call hreal 0x320 2 [0x31#8, 0xf6#8]
         { offset := 0x324, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }
       h0eMem := by decide
       h0eNotTls := notTlsPaired_of_bool (by decide)
       h0eClear := gotClear_of_bool (rs := langStartInternalAtom.relocs)
         (r := { offset := 0x324, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }) (by decide)
-      h0eOrig := by decide
-      h14 := ls_noReloc hreal 0x328 8 _ (by decide) (by decide)
-      h1c := ls_noReloc hreal 0x330 2 _ (by decide) (by decide)
+      h0eOrig := by decide +kernel
+      h14 := ls_noReloc hreal 0x328 8 _ (by decide) (by decide +kernel)
+      h1c := ls_noReloc hreal 0x330 2 _ (by decide) (by decide +kernel)
       h1e := ls_pc32_step_prep hreal
         { offset := 0x335, kind := .pc32, target := .atom lsNeedAltstackAtomId 0, addend := -4 }
         0x332 7 [0x0f#8, 0xb6#8, 0x05#8] [] (pl.atomAddr lsNeedAltstackAtomId)
-      h25 := ls_noReloc hreal 0x339 2 _ (by decide) (by decide)
-      h27 := ls_noReloc hreal 0x33b 2 _ (by decide) (by decide)
+      h25 := ls_noReloc hreal 0x339 2 _ (by decide) (by decide +kernel)
+      h27 := ls_noReloc hreal 0x33b 2 _ (by decide) (by decide +kernel)
       h29 := ls_pc32_step_prep hreal
         { offset := 0x33f, kind := .pc32, target := .atom lsNeedAltstackAtomId 0, addend := -5 }
         0x33d 7 [0xc6#8, 0x05#8] [0x01#8] (pl.atomAddr lsNeedAltstackAtomId)
         (hnoSuf := Or.inr (by decide))
-      h30 := ls_noReloc hreal 0x344 5 _ (by decide) (by decide)
+      h30 := ls_noReloc hreal 0x344 5 _ (by decide) (by decide +kernel)
       h35Mem := by decide
       h35NotTls := notTlsPaired_of_bool (by decide)
       h35NoPre := by decide
-      h35Orig := by decide
+      h35Orig := by decide +kernel
       h35Bound := by rw [ls_bytes_len]; omega
       h3a := ls_pc32_step_prep hreal
         { offset := 0x351, kind := .pc32, target := .atom lsMainAltstackAtomId 0, addend := -4 }
         0x34e 7 [0x48#8, 0x89#8, 0x05#8] [] (pl.atomAddr lsMainAltstackAtomId)
-      h41 := ls_noReloc hreal 0x355 7 _ (by decide) (by decide)
+      h41 := ls_noReloc hreal 0x355 7 _ (by decide) (by decide +kernel)
       h48 := ls_pc32_step_prep hreal
         { offset := 0x35f, kind := .pc32, target := .atom lsSignalHandlerAtomId 0, addend := -4 }
         0x35c 7 [0x48#8, 0x8d#8, 0x05#8] [] (pl.atomAddr lsSignalHandlerAtomId)
-      h4f := ls_noReloc hreal 0x363 7 _ (by decide) (by decide)
-      h56 := ls_noReloc hreal 0x36a 7 _ (by decide) (by decide)
-      h5d := ls_noReloc hreal 0x371 5 _ (by decide) (by decide)
+      h4f := ls_noReloc hreal 0x363 7 _ (by decide) (by decide +kernel)
+      h56 := ls_noReloc hreal 0x36a 7 _ (by decide) (by decide +kernel)
+      h5d := ls_noReloc hreal 0x371 5 _ (by decide) (by decide +kernel)
       h62 := ls_noReloc_before_got_call hreal 0x376 2 [0x31#8, 0xd2#8]
         { offset := 0x37a, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }
       h64Mem := by decide
       h64NotTls := notTlsPaired_of_bool (by decide)
       h64Clear := gotClear_of_bool (rs := langStartInternalAtom.relocs)
         (r := { offset := 0x37a, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }) (by decide)
-      h64Orig := by decide }
+      h64Orig := by decide +kernel }
   have hBlkBus : LsSigBlockCode pl slice 0x37e 0x7#64 0x07#8 :=
     { hSignum32 := rfl
       hDecMovEdi := by decide
-      h00 := ls_noReloc hreal 0x37e 7 _ (by decide) (by decide)
-      h07 := ls_noReloc hreal 0x385 5 _ (by decide) (by decide)
+      h00 := ls_noReloc hreal 0x37e 7 _ (by decide) (by decide +kernel)
+      h07 := ls_noReloc hreal 0x385 5 _ (by decide) (by decide +kernel)
       h0c := ls_noReloc_before_got_call hreal 0x38a 2 [0x31#8, 0xf6#8]
         { offset := 0x38e, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }
       h0eMem := by decide
       h0eNotTls := notTlsPaired_of_bool (by decide)
       h0eClear := gotClear_of_bool (rs := langStartInternalAtom.relocs)
         (r := { offset := 0x38e, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }) (by decide)
-      h0eOrig := by decide
-      h14 := ls_noReloc hreal 0x392 8 _ (by decide) (by decide)
-      h1c := ls_noReloc hreal 0x39a 2 _ (by decide) (by decide)
+      h0eOrig := by decide +kernel
+      h14 := ls_noReloc hreal 0x392 8 _ (by decide) (by decide +kernel)
+      h1c := ls_noReloc hreal 0x39a 2 _ (by decide) (by decide +kernel)
       h1e := ls_pc32_step_prep hreal
         { offset := 0x39f, kind := .pc32, target := .atom lsNeedAltstackAtomId 0, addend := -4 }
         0x39c 7 [0x0f#8, 0xb6#8, 0x05#8] [] (pl.atomAddr lsNeedAltstackAtomId)
-      h25 := ls_noReloc hreal 0x3a3 2 _ (by decide) (by decide)
-      h27 := ls_noReloc hreal 0x3a5 2 _ (by decide) (by decide)
+      h25 := ls_noReloc hreal 0x3a3 2 _ (by decide) (by decide +kernel)
+      h27 := ls_noReloc hreal 0x3a5 2 _ (by decide) (by decide +kernel)
       h29 := ls_pc32_step_prep hreal
         { offset := 0x3a9, kind := .pc32, target := .atom lsNeedAltstackAtomId 0, addend := -5 }
         0x3a7 7 [0xc6#8, 0x05#8] [0x01#8] (pl.atomAddr lsNeedAltstackAtomId)
         (hnoSuf := Or.inr (by decide))
-      h30 := ls_noReloc hreal 0x3ae 5 _ (by decide) (by decide)
+      h30 := ls_noReloc hreal 0x3ae 5 _ (by decide) (by decide +kernel)
       h35Mem := by decide
       h35NotTls := notTlsPaired_of_bool (by decide)
       h35NoPre := by decide
-      h35Orig := by decide
+      h35Orig := by decide +kernel
       h35Bound := by rw [ls_bytes_len]; omega
       h3a := ls_pc32_step_prep hreal
         { offset := 0x3bb, kind := .pc32, target := .atom lsMainAltstackAtomId 0, addend := -4 }
         0x3b8 7 [0x48#8, 0x89#8, 0x05#8] [] (pl.atomAddr lsMainAltstackAtomId)
-      h41 := ls_noReloc hreal 0x3bf 7 _ (by decide) (by decide)
+      h41 := ls_noReloc hreal 0x3bf 7 _ (by decide) (by decide +kernel)
       h48 := ls_pc32_step_prep hreal
         { offset := 0x3c9, kind := .pc32, target := .atom lsSignalHandlerAtomId 0, addend := -4 }
         0x3c6 7 [0x48#8, 0x8d#8, 0x05#8] [] (pl.atomAddr lsSignalHandlerAtomId)
-      h4f := ls_noReloc hreal 0x3cd 7 _ (by decide) (by decide)
-      h56 := ls_noReloc hreal 0x3d4 7 _ (by decide) (by decide)
-      h5d := ls_noReloc hreal 0x3db 5 _ (by decide) (by decide)
+      h4f := ls_noReloc hreal 0x3cd 7 _ (by decide) (by decide +kernel)
+      h56 := ls_noReloc hreal 0x3d4 7 _ (by decide) (by decide +kernel)
+      h5d := ls_noReloc hreal 0x3db 5 _ (by decide) (by decide +kernel)
       h62 := ls_noReloc_before_got_call hreal 0x3e0 2 [0x31#8, 0xd2#8]
         { offset := 0x3e4, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }
       h64Mem := by decide
       h64NotTls := notTlsPaired_of_bool (by decide)
       h64Clear := gotClear_of_bool (rs := langStartInternalAtom.relocs)
         (r := { offset := 0x3e4, kind := .gotpcrel, target := .sym "sigaction" false, addend := -4 }) (by decide)
-      h64Orig := by decide }
+      h64Orig := by decide +kernel }
   have hStep1 := ls_sigaction_block (mainAltIn := mainAlt0) (QOut := P4Post) hNoExt hreal hBlkSegv hDefSigaction hGotSigaction
     hSegvQ hSegvMH hNoSegvMH hSegvI hRsp hRbp hRbx hR12 hR14 hR15 hDf hAlign hRspGe hCap hBufNe
   refine step_call_bind_frame_ls (PFrame := X86.emp)

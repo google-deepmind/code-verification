@@ -218,7 +218,8 @@ private theorem x86EnvAgrees_bitTest32 {locMap : X86LocMap} {env xsBase : List V
     (hDf : rbMid.rflags.df = rb.rflags.df)
     (hAg : X86Regs.agreeExcept 0#16 X86.bitTestUndefFlags rbMid rbF)
     (hPushEq : nPush = bitTestReg32PushCount op)
-    (hCfIdxEq : cfIdx = match op with | .bt => 5 | .bts | .btc => 7 | .btr => 8) :
+    (hCfIdxEq : cfIdx = match op with | .bt => 5 | .bts | .btc => 7 | .btr => 8)
+    (hVecHi : ∀ x, rbMid.readYmmHi x = rb.readYmmHi x := by intro _; rfl) :
     let env' := .bool rbF.rflags.pf :: .bool rbF.rflags.af :: .bool rbF.rflags.sf ::
       .bool rbF.rflags.of :: (xsBase ++ env)
     x86EnvAgrees (bitTestReg32LocMap op locMap dst) env' rbF := by
@@ -236,6 +237,10 @@ private theorem x86EnvAgrees_bitTest32 {locMap : X86LocMap} {env xsBase : List V
     simpa [x86LocEnv] using this
   have hXmmF : ∀ x, rbF.readXmm x = rbMid.readXmm x := fun x => by
     have := x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x)
+      (by simp [agreeExceptPreservesLoc])
+    simpa [x86LocEnv] using this
+  have hVecHiF : ∀ x, rbF.readYmmHi x = rbMid.readYmmHi x := fun x => by
+    have := x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x)
       (by simp [agreeExceptPreservesLoc])
     simpa [x86LocEnv] using this
   have hCfF : rbF.rflags.cf = rbMid.rflags.cf := by
@@ -271,6 +276,7 @@ private theorem x86EnvAgrees_bitTest32 {locMap : X86LocMap} {env xsBase : List V
             simp only [x86LocEnv, hGprF]
             congr 1; exact (hOtherGpr g (fun h => absurd rfl h)).symm
         | xmm x => simp [x86LocEnv, hXmmF, hXmm]
+        | ymmHi x => simp [x86LocEnv, hVecHiF, hVecHi]
         | flag fl =>
             cases fl with
             | zf => simp [x86LocEnv, hZfF, hZf]
@@ -299,6 +305,7 @@ private theorem x86EnvAgrees_bitTest32 {locMap : X86LocMap} {env xsBase : List V
             simp only [x86LocEnv, hGprF]
             congr 1; exact (hOtherGpr g (fun _ heq => by subst heq; exact hNot 4 (by simp))).symm
         | xmm x => simp [x86LocEnv, hXmmF, hXmm]
+        | ymmHi x => simp [x86LocEnv, hVecHiF, hVecHi]
         | flag fl =>
             cases fl with
             | zf => simp [x86LocEnv, hZfF, hZf]
@@ -673,7 +680,8 @@ private theorem x86EnvAgrees_bitScan16 {locMap : X86LocMap} {env xsBase : List V
     (hXmm : ∀ x, rbMid.readXmm x = rb.readXmm x)
     (hZf : envGet (xsBase ++ env) 1 = .bool rbMid.rflags.zf)
     (hDf : rbMid.rflags.df = rb.rflags.df)
-    (hAg : X86Regs.agreeExcept 0#16 X86.bsfBsrUndefFlags rbMid rbF) :
+    (hAg : X86Regs.agreeExcept 0#16 X86.bsfBsrUndefFlags rbMid rbF)
+    (hVecHi : ∀ x, rbMid.readYmmHi x = rb.readYmmHi x := by intro _; rfl) :
     let env' := .bool rbF.rflags.pf :: .bool rbF.rflags.af :: .bool rbF.rflags.sf ::
       .bool rbF.rflags.of :: .bool rbF.rflags.cf :: (xsBase ++ env)
     x86EnvAgrees (bitScanLocMap nPush locMap dst) env' rbF := by
@@ -691,6 +699,10 @@ private theorem x86EnvAgrees_bitScan16 {locMap : X86LocMap} {env xsBase : List V
     simpa [x86LocEnv] using this
   have hXmmF : ∀ x, rbF.readXmm x = rbMid.readXmm x := fun x => by
     have := x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x)
+      (by simp [agreeExceptPreservesLoc])
+    simpa [x86LocEnv] using this
+  have hVecHiF : ∀ x, rbF.readYmmHi x = rbMid.readYmmHi x := fun x => by
+    have := x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x)
       (by simp [agreeExceptPreservesLoc])
     simpa [x86LocEnv] using this
   have hZfF : rbF.rflags.zf = rbMid.rflags.zf := by
@@ -718,6 +730,7 @@ private theorem x86EnvAgrees_bitScan16 {locMap : X86LocMap} {env xsBase : List V
         have hne : g ≠ dst := fun h => by subst h; exact hNot 5 (by simp)
         simp [x86LocEnv, hGprF, hOtherGpr g hne]
     | xmm x => simp [x86LocEnv, hXmmF, hXmm]
+    | ymmHi x => simp [x86LocEnv, hVecHiF, hVecHi]
     | flag fl =>
         cases fl with
         | df => simp [x86LocEnv, hDfF, hDf]
@@ -982,7 +995,7 @@ private theorem x86EnvAgrees_writeReg64_local {locMap : X86LocMap} {env xs : Lis
     | gpr g =>
         have hne : g ≠ r := fun h => hlr (congrArg X86Loc.gpr h)
         simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ hne]
-    | xmm _ => rfl
+    | xmm _ | ymmHi _ => rfl
     | flag f => cases f <;> rfl
 
 /-- L0 → L1 rule for `movzx r64/r32, ah/bh/ch/dh`. -/

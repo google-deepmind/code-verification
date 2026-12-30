@@ -26,6 +26,8 @@ import LibsignalBinary.Proofs.Spqr.StatesFromPbPack
 import LibsignalBinary.Proofs.Spqr.StatesFromPbReloc
 import LibsignalBinary.Proofs.Spqr.StatesFromPbUnchunkedCt
 import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # SPQR v1.6.0 `States::from_pb` V5 Group 6: Arm 7 (`Ct1Sampled`)
@@ -40,6 +42,7 @@ set_option maxRecDepth 4000
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group6
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
@@ -133,15 +136,296 @@ private abbrev W0 (base : BitVec 64) (off : Nat) (w : BitVec 64) : SepProp :=
 private abbrev spqrFn2Live : V4Fn :=
   ProofLib.V4.L2.raiseFn .erased (markDeadFn spqrStatesFromPb_l1 spqrStatesFromPbDeadIds) {}
 
+private meta def spqrNatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def spqrBlkEqName (ns : Lean.Name) (k : Nat) : Lean.CoreM Lean.Name := do
+  return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"spqrBlkEq_{k}")
+
+private meta def spqrComputeBlockEq? (fn1 deadIds blkId : Lean.Expr) :
+    Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let blocks1 := Lean.mkApp (Lean.mkConst ``ProofLib.V4.V4Fn.blocks) fn1
+  let lookup1 ← Lean.Meta.mkAppM ``GetElem?.getElem? #[blocks1, blkId]
+  let lookup1W ← Lean.Meta.withTransparency .default <| Lean.Meta.whnf lookup1
+  let (``Option.some, #[_, b1Raw]) := lookup1W.consumeMData.getAppFnArgs | return none
+  let lmE := Lean.mkConst ``ProofLib.V4.LeakModel.erased
+  let hintsE := Lean.mkConst ``ProofLib.V4.L2.L2Hints.default
+  let some (b2, h2) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+    (ProofLib.V4.Tactics.reduceL2BlockProof lmE hintsE b1Raw) | return none
+  let b1 := if h2.isAppOfArity ``ProofLib.V4.L2.raiseBlock_eq 7 then h2.getAppArgs[3]! else b1Raw
+  let hLive ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.false)
+  let h1 ← Lean.Meta.mkEqRefl (Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``ProofLib.V4.V4Block) b1)
+  let hBlk := Lean.mkAppN (Lean.mkConst ``raiseFn_markDead_getElem?)
+    #[fn1, deadIds, blkId, b1, b2, hLive, h1, h2]
+  return some (b2, hBlk)
+
+private meta def spqrFastBlockEq? (fn1 deadIds blkId : Lean.Expr) :
+    Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let bidW ← Lean.Meta.whnf blkId
+  if let some k := spqrNatLit? bidW then
+    let thmName ← spqrBlkEqName (← Lean.getCurrNamespace) k
+    if let some ci := (← Lean.getEnv).find? thmName then
+      if ci.type.isAppOfArity ``Eq 3 then
+        let rhs := ci.type.getArg! 2
+        if rhs.isAppOfArity ``Option.some 2 then
+          return some (rhs.appArg!, Lean.mkConst thmName)
+  spqrComputeBlockEq? fn1 deadIds blkId
+
+local elab "declare_spqr_blk_cache " "[" ids:num,* "]" : command => do
+  let ns ← Lean.getCurrNamespace
+  let fn1 := Lean.mkConst ``GeneratedLean.VDec.SpqrV5StatesFromPbDecomp.spqrStatesFromPb_l1
+  let deadIds := Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.spqrStatesFromPbDeadIds
+  for idStx in ids.getElems do
+    let k := idStx.getNat
+    let thmName ← Lean.Elab.Command.liftCoreM (spqrBlkEqName ns k)
+    Lean.Elab.Command.liftTermElabM do
+      let some (_, hBlk) ← spqrComputeBlockEq? fn1 deadIds (Lean.mkNatLit k)
+        | throwError "declare_spqr_blk_cache: failed for block {k}"
+      let ty ← Lean.Meta.inferType hBlk
+      Lean.addDecl (.thmDecl { name := thmName, levelParams := [], type := ty, value := hBlk })
+
+declare_spqr_blk_cache [123, 197, 321, 322, 323, 324, 326, 331, 332, 335, 339, 344, 345, 346, 347, 461, 495]
+
+private meta partial def spqrValListToList : Lean.Expr → Option (List Lean.Expr)
+  | e => match e.consumeMData.getAppFnArgs with
+    | (``List.nil, _) => some []
+    | (``List.cons, #[_, hd, tl]) => (spqrValListToList tl).map (hd :: ·)
+    | _ => none
+
+private meta partial def spqrSynthElimBupdFuel (fuel : Nat) (Q : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let elimTy := Lean.mkApp3 (Lean.mkConst ``AtomSep.IPM.ElimBupd) (Lean.mkConst ``AtomSep.SepProp)
+    (Lean.mkConst ``AtomSep.IPM.instIpmLogicAtomSep) Q
+  if let .some inst ← Lean.Meta.trySynthInstance elimTy then
+    return some inst
+  if fuel == 0 then return none
+  let mut Qw := Q.consumeMData
+  if Qw.isAppOf ``SWP then
+    if let some q' ← Lean.Meta.unfoldDefinition? Qw then Qw := q'.consumeMData
+  match Qw.getAppFnArgs with
+  | (``ProofLib.V4.wpOps, #[_, arch, lm, envCtx, cfg, ab, onExit, ops, env, k]) =>
+    if !arch.consumeMData.isAppOf ``ProofLib.Arm64.V4.arm64V4Arch then return none
+    if !lm.consumeMData.isConstOf ``ProofLib.V4.LeakModel.erased then return none
+    let opsW ← Lean.Meta.whnfR ops.consumeMData
+    match opsW.getAppFnArgs with
+    | (``List.nil, _) =>
+      let some hK ← spqrSynthElimBupdFuel fuel (k.beta #[env]) | return none
+      return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Arm64.V4.Bridges.instElimBupd_wpOps_nil)
+        #[arch, lm, envCtx, cfg, ab, onExit, env, k, hK])
+    | (``List.cons, #[_, op, rest]) =>
+      let opW ← Lean.Meta.whnfR op.consumeMData
+      match opW.getAppFnArgs with
+      | (``ProofLib.V4.Op.pure, #[pop, argVars]) =>
+        let symAddrFn := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.V4Arch.symAddr) (Lean.mkConst ``AtomSep.SepProp) arch
+        let tlsBaseFn := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.V4Arch.tlsBase) (Lean.mkConst ``AtomSep.SepProp) arch
+        let argsVal := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.envGetList) env argVars
+        let evalVal := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.evalCorePureOp)
+          #[Lean.mkApp symAddrFn envCtx, ab, Lean.mkApp tlsBaseFn cfg, pop, argsVal]
+        let env' := Lean.mkApp3 (Lean.mkConst ``List.cons [0]) (Lean.mkConst ``ProofLib.V4.Val) evalVal env
+        let restWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+          #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, ab, onExit, rest, env', k]
+        let some hRest ← spqrSynthElimBupdFuel fuel restWp | return none
+        return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure)
+          #[envCtx, cfg, ab, onExit, pop, argVars, rest, env, k, hRest])
+      | (``ProofLib.V4.Op.undef, #[ty]) =>
+        Lean.Meta.withLocalDeclD `_v (Lean.mkConst ``ProofLib.V4.Val) fun v => do
+          let env' := Lean.mkApp3 (Lean.mkConst ``List.cons [0]) (Lean.mkConst ``ProofLib.V4.Val) v env
+          let restWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+            #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, ab, onExit, rest, env', k]
+          let some hRest ← spqrSynthElimBupdFuel fuel restWp | return none
+          let hFun ← Lean.Meta.mkLambdaFVars #[v] hRest
+          return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Arm64.V5.instElimBupdArm64WpOpsUndef)
+            #[envCtx, cfg, ab, onExit, ty, rest, env, k, hFun])
+      | _ => return none
+    | _ => return none
+  | (``ProofLib.V4.wpTerm, #[propTy, arch, lm, envCtx, blkId, jump, post, tailPost, term, env]) =>
+    if !lm.consumeMData.isConstOf ``ProofLib.V4.LeakModel.erased then return none
+    let termW ← Lean.Meta.whnfR term.consumeMData
+    match termW.getAppFnArgs with
+    | (``ProofLib.V4.Term.br, #[tgt, argVars]) =>
+      let argsExpr := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.envGetList) env argVars
+      let some hJump ← spqrSynthElimBupdFuel fuel (jump.beta #[tgt, argsExpr]) | return none
+      return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Core.V5.instElimBupdWpTermBr)
+        #[propTy, arch, envCtx, blkId, jump, post, tailPost, tgt, argVars, env, hJump])
+    | (``ProofLib.V4.Term.condBr, #[condVar, tb, tArgs, eb, eArgs]) =>
+      let tExpr := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.envGetList) env tArgs
+      let eExpr := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.envGetList) env eArgs
+      let some hT ← spqrSynthElimBupdFuel fuel (jump.beta #[tb, tExpr]) | return none
+      let some hE ← spqrSynthElimBupdFuel fuel (jump.beta #[eb, eExpr]) | return none
+      return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Core.V5.instElimBupdWpTermCondBr)
+        #[propTy, arch, envCtx, blkId, jump, post, tailPost, condVar, tb, tArgs, eb, eArgs, env, hT, hE])
+    | (``ProofLib.V4.Term.ret, #[retVars]) =>
+      let rExpr := Lean.mkApp2 (Lean.mkConst ``ProofLib.V4.envGetList) env retVars
+      let some hPost ← spqrSynthElimBupdFuel fuel (post.beta #[rExpr]) | return none
+      return some (Lean.mkAppN (Lean.mkConst ``ProofLib.Core.V5.instElimBupdWpTermRet)
+        #[propTy, arch, envCtx, blkId, jump, post, tailPost, retVars, env, hPost])
+    | _ => return none
+  | (``ProofLib.V4.wpBlockTerm, #[_, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs]) =>
+    if !arch.consumeMData.isAppOf ``ProofLib.Arm64.V4.arm64V4Arch then return none
+    if !lm.consumeMData.isConstOf ``ProofLib.V4.LeakModel.erased then return none
+    let fnW ← Lean.Meta.whnfR fnExpr.consumeMData
+    let (``ProofLib.V4.L2.raiseFn, #[_, fn1Live, _]) := fnW.getAppFnArgs | return none
+    let (fn1, deadIds) ← match fn1Live.consumeMData.getAppFnArgs with
+      | (``markDeadFn, #[f1, dIds]) => pure (f1, dIds)
+      | _ =>
+        let fn1LiveW ← Lean.Meta.whnfR fn1Live.consumeMData
+        let (``ProofLib.V4.V4Fn.mk, #[_, _, _, blocksLive]) := fn1LiveW.getAppFnArgs | return none
+        let (_, #[_, _, fDead, _, blocks1]) := blocksLive.consumeMData.getAppFnArgs | return none
+        let (_, #[dIds]) := fDead.consumeMData.getAppFnArgs | return none
+        let (``ProofLib.V4.V4Fn.blocks, #[f1]) := blocks1.consumeMData.getAppFnArgs | return none
+        pure (f1, dIds)
+    let some (b2, hBlk) ← spqrFastBlockEq? fn1 deadIds blkId | return none
+    let valTy := Lean.mkConst ``ProofLib.V4.Val
+    let listValTy := Lean.mkApp (Lean.mkConst ``List [0]) valTy
+    let revArgs := Lean.mkApp2 (Lean.mkConst ``List.reverse [0]) valTy blkArgs
+    let jumpFn := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpBlockTerm)
+      #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit]
+    let b2W ← Lean.Meta.whnfR b2
+    let (``ProofLib.V4.V4Block.mk, #[_, ops2, term2]) := b2W.getAppFnArgs | return none
+    let kExpr := Lean.Expr.lam `env' listValTy
+      (Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpTerm)
+        #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, blkId, jumpFn, post, tailPost, term2, Lean.Expr.bvar 0]) .default
+    let bodyWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+      #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, ab, onExit, ops2, revArgs, kExpr]
+    let some hOps ← spqrSynthElimBupdFuel (fuel - 1) bodyWp | return none
+    return some (Lean.mkAppN (Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.v5_elimBupd_wpBlockTerm_of_blk)
+      #[envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs, b2, hBlk, hOps])
+  | _ => return none
+
+local macro "orig_v5_reclaim " "[" names:ident* "]" " => " out:ident : tactic =>
+  `(tactic| v5_reclaim [$names*] => $out)
+
+local syntax (priority := high) "v5_bupd_goal" : tactic
+local syntax (priority := high) "v5_reclaim " "[" ident* "]" " => " ident : tactic
+
+local elab_rules : tactic
+  | `(tactic| v5_bupd_goal) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let g' ← g.withContext do
+      let ty ← Lean.instantiateMVars (← g.getType)
+      let (``AtomSep.IPM.EnvsEntails, #[propTy, inst, Δp, Δs, Q]) := ty.consumeMData.getAppFnArgs
+        | throwError "v5_bupd_goal: not an IPM goal"
+      let ops ← AtomSep.IPM.Engine.findIpmOpsForProp? propTy
+      let ctx : AtomSep.IPM.Engine.IpmCtx := { propTy, inst, ops }
+      let some hElim ← spqrSynthElimBupdFuel 6 Q
+        | throwError "v5_bupd_goal: failed to synthesize ElimBupd for goal {Q}"
+      let bupdQ := Lean.mkApp (Lean.mkConst ``AtomSep.bupd) Q
+      let nextMv ← Lean.Meta.mkFreshExprMVar (ctx.mkEnvsEntails Δp Δs bupdQ)
+      g.assign (Lean.mkAppN (Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.v5_goal_intro_bupd)
+        #[Δp, Δs, Q, hElim, nextMv])
+      return nextMv.mvarId!
+    Lean.Elab.Tactic.replaceMainGoal [g']
+  | `(tactic| v5_reclaim [$names*] => $out) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let wrapped? ← g.withContext do
+      let ty ← Lean.instantiateMVars (← g.getType)
+      let (``AtomSep.IPM.EnvsEntails, #[propTy, inst, Δp, Δs, Q]) := ty.consumeMData.getAppFnArgs | return none
+      let q := Q.consumeMData
+      if q.isAppOf ``AtomSep.bupd then return none
+      if !(q.isAppOf ``SWP || q.isAppOf ``ProofLib.V4.wpBlockTerm ||
+           q.isAppOf ``ProofLib.V4.wpOps || q.isAppOf ``ProofLib.V4.wpTerm) then return none
+      let some hElim ← spqrSynthElimBupdFuel 6 Q | return none
+      let ops ← AtomSep.IPM.Engine.findIpmOpsForProp? propTy
+      let ctx : AtomSep.IPM.Engine.IpmCtx := { propTy, inst, ops }
+      let bupdQ := Lean.mkApp (Lean.mkConst ``AtomSep.bupd) Q
+      let nextMv ← Lean.Meta.mkFreshExprMVar (ctx.mkEnvsEntails Δp Δs bupdQ)
+      g.assign (Lean.mkAppN (Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.v5_goal_intro_bupd)
+        #[Δp, Δs, Q, hElim, nextMv])
+      return some nextMv.mvarId!
+    if let some g' := wrapped? then
+      Lean.Elab.Tactic.replaceMainGoal [g']
+      Lean.Elab.Tactic.evalTactic (← `(tactic| (orig_v5_reclaim [$names*] => $out; ipm goal apply by (AtomSep.bupd_intro _))))
+    else
+      Lean.Elab.Tactic.evalTactic (← `(tactic| orig_v5_reclaim [$names*] => $out))
+
+local macro (priority := high) "v5_bupd_with " t:tactic : tactic =>
+  `(tactic| (v5_bupd_goal; $t; ipm goal apply by (AtomSep.bupd_intro _)))
+
+local elab "spqr_blk_eq%" bid:num : term => do
+  let fn1 := Lean.mkConst ``GeneratedLean.VDec.SpqrV5StatesFromPbDecomp.spqrStatesFromPb_l1
+  let deadIds := Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.spqrStatesFromPbDeadIds
+  let some (_, hBlk) ← spqrFastBlockEq? fn1 deadIds (Lean.mkNatLit bid.getNat)
+    | throwError "spqr_blk_eq%: failed for block {bid.getNat}"
+  return hBlk
+
+local syntax (priority := high) "v5_enter" : tactic
+
+local elab_rules : tactic
+  | `(tactic| v5_enter) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let g' ← g.withContext do
+      let ty ← Lean.instantiateMVars (← g.getType)
+      let (``AtomSep.IPM.EnvsEntails, #[propTy, inst, Δp, Δs, Q0]) := ty.consumeMData.getAppFnArgs
+        | throwError "v5_enter: goal is not an IPM EnvsEntails"
+      let ops ← AtomSep.IPM.Engine.findIpmOpsForProp? propTy
+      let ctx : AtomSep.IPM.Engine.IpmCtx := { propTy, inst, ops }
+      let q0 := Q0.consumeMData
+      let Q ← if q0.isAppOf ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.SWP then
+        match ← Lean.Meta.unfoldDefinition? q0 with | some q' => pure q' | none => Lean.Meta.whnfR q0
+      else Lean.Meta.whnfR q0
+      let (``ProofLib.V4.wpBlockTerm, #[_, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs]) :=
+        Q.getAppFnArgs | throwError "v5_enter: target is not wpBlockTerm / SWP"
+      let fnW ← Lean.Meta.whnfR fnExpr.consumeMData
+      let (``ProofLib.V4.L2.raiseFn, #[_, fn1Live, _]) := fnW.getAppFnArgs
+        | throwError "v5_enter: fn is not raiseFn"
+      let (fn1, deadIds) ← match fn1Live.consumeMData.getAppFnArgs with
+        | (``markDeadFn, #[f1, dIds]) => pure (f1, dIds)
+        | _ =>
+          let fn1LiveW ← Lean.Meta.whnfR fn1Live.consumeMData
+          let (``ProofLib.V4.V4Fn.mk, #[_, _, _, blocksLive]) := fn1LiveW.getAppFnArgs
+            | throwError "v5_enter: expected markDeadFn"
+          let (_, #[_, _, fDead, _, blocks1]) := blocksLive.consumeMData.getAppFnArgs
+            | throwError "v5_enter: expected mapIdxFast"
+          let (_, #[dIds]) := fDead.consumeMData.getAppFnArgs
+            | throwError "v5_enter: expected markDeadBlock"
+          let (``ProofLib.V4.V4Fn.blocks, #[f1]) := blocks1.consumeMData.getAppFnArgs
+            | throwError "v5_enter: expected fn1.blocks"
+          pure (f1, dIds)
+      let some (b2, hBlk) ← spqrFastBlockEq? fn1 deadIds blkId
+        | throwError "v5_enter: linear L2 reduction failed"
+      let b2W ← Lean.Meta.whnfR b2
+      let (``ProofLib.V4.V4Block.mk, #[_, ops2, term2]) := b2W.getAppFnArgs
+        | throwError "v5_enter: raiseBlock did not reduce to V4Block.mk"
+      let valTy := Lean.mkConst ``ProofLib.V4.Val
+      let env0 := match spqrValListToList blkArgs with
+        | some xs => xs.reverse.foldr (fun x acc => Lean.mkApp3 (Lean.mkConst ``List.cons [0]) valTy x acc)
+            (Lean.mkApp (Lean.mkConst ``List.nil [0]) valTy)
+        | none => Lean.mkApp2 (Lean.mkConst ``List.reverse [0]) valTy blkArgs
+      let hRev ← Lean.Meta.mkEqRefl env0
+      let listValTy := Lean.mkApp (Lean.mkConst ``List [0]) valTy
+      let jumpFn := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpBlockTerm)
+        #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit]
+      let kExpr := Lean.Expr.lam `env' listValTy
+        (Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpTerm)
+          #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, blkId, jumpFn, post, tailPost, term2, Lean.Expr.bvar 0]) .default
+      let bodyWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+        #[Lean.mkConst ``AtomSep.SepProp, arch, lm, envCtx, cfg, ab, onExit, ops2, env0, kExpr]
+      let nextMv ← Lean.Meta.mkFreshExprMVar (ctx.mkEnvsEntails Δp Δs bodyWp)
+      let pf := Lean.mkAppN (Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs.v5_enter_envs)
+        #[envCtx, cfg, ab, onExit, Δp, Δs, fnExpr, post, tailPost, blkId, blkArgs, env0, b2, hBlk, hRev, nextMv]
+      g.assign pf
+      return nextMv.mvarId!
+    Lean.Elab.Tactic.replaceMainGoal [g']
+
+local macro (priority := high) "v5_auto_ops" : tactic => `(tactic| (v5_enter; v5_auto_steps))
+local macro (priority := high) "v5_step_jmp" : tactic => `(tactic| (v5_enter; v5_auto_steps; v5_jump_fast))
+
 private theorem spqrEpBlocks : StatesV5EpBlocks spqrFn2Live :=
-  { h0 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 0 (by decide) (by rfl) (by rfl)
-    h1 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 1 (by decide) (by rfl) (by rfl)
-    h2 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 2 (by decide) (by rfl) (by rfl)
-    h301 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 301 (by decide) (by rfl) (by rfl)
-    h429 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 429 (by decide) (by rfl) (by rfl)
-    h430 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 430 (by decide) (by rfl) (by rfl)
-    h441 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 441 (by decide) (by rfl) (by rfl)
-    h442 := raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 442 (by decide) (by rfl) (by rfl) }
+  { h0 := spqr_blk_eq% 0
+    h1 := spqr_blk_eq% 1
+    h2 := spqr_blk_eq% 2
+    h301 := spqr_blk_eq% 301
+    h429 := spqr_blk_eq% 429
+    h430 := spqr_blk_eq% 430
+    h441 := spqr_blk_eq% 441
+    h442 := spqr_blk_eq% 442 }
 
 private theorem spqrDeadOk :
     (markDeadHints spqrStatesFromPb_hints spqrStatesFromPbDeadIds).blocks.all
@@ -258,7 +542,7 @@ private theorem bupd_elim_339 (args : List Val) : (|==> SWP c 339 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 339 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 339,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -271,7 +555,7 @@ private theorem bupd_elim_332 (args : List Val) : (|==> SWP c 332 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 332 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 332,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -283,7 +567,7 @@ private theorem bupd_elim_331 (args : List Val) : (|==> SWP c 331 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 331 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 331,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -299,7 +583,7 @@ private theorem bupd_elim_335 (args : List Val) : (|==> SWP c 335 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 335 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 335,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -311,7 +595,7 @@ private theorem bupd_elim_326 (args : List Val) : (|==> SWP c 326 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 326 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 326,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -379,13 +663,13 @@ private theorem arm7_drop_vec_slice_335 (x23 x21 dCap bufD x24 x26 : BitVec 64)
           simp only [List.length_cons] at hrem_lt
           omega
         v5_br_false hne1
-        have hsub : BitVec.ofNat 64 (vs2.length + 1 + 1) - BitVec.ofFin ⟨1, by decide⟩ =
+        have hsub : BitVec.ofNat 64 (vs2.length + 1 + 1) - 1#64 =
             BitVec.ofNat 64 (vs2.length + 1) := by
           apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofFin]
+          simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
           simp only [List.length_cons] at hrem_lt
           omega
-        have hadd24 : (base + 8#64) + BitVec.ofFin ⟨24, by decide⟩ = (base + 24#64) + 8#64 := by bv_omega
+        have hadd24 : base + 32#64 = (base + 24#64) + 8#64 := by bv_omega
         simp only [List.length_cons]
         rw [hsub, hadd24]
         ipm goal apply by (ih ((|==> ptsToUninit base 24) ∗ R) (base + 24#64) hlen' (List.cons_ne_nil _ _) ?_)
@@ -738,7 +1022,7 @@ private theorem bupd_elim_347 (args : List Val) : (|==> SWP c 347 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 347 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 347,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -809,8 +1093,8 @@ private theorem arm7_ok_346 (uc : Ct1Sent (spqrAuthApi F)) (up : Ct1SentUcParts 
   v5_auto_steps
   have h912_eq : c.a0 + 904#64 = c.allocaBase 0 + 912#64 := by
     dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc]; rfl
-  have h1936_eq : c.a0 + 1928#64 = c.allocaBase 0 + 1904#64 + BitVec.ofFin ⟨32, by decide⟩ := by
-    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
+  have h1936_eq : c.a0 + 1928#64 = c.allocaBase 0 + 1936#64 := by
+    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc]; rfl
   rw [h912_eq, h1936_eq]
   v5_call_memcpy (readSlice dec400 32 368), h904u, hdec368,
     (by simp [readSlice_length (by omega : 32 + 368 ≤ dec400.length)]),
@@ -1004,7 +1288,7 @@ private theorem bupd_elim_345 (args : List Val) : (|==> SWP c 345 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 345 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 345,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -1016,7 +1300,7 @@ private theorem bupd_elim_346 (args : List Val) : (|==> SWP c 346 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 346 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 346,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -1027,7 +1311,7 @@ private theorem bupd_elim_461 (args : List Val) : (|==> SWP c 461 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 461 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 461,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
@@ -1077,10 +1361,10 @@ private theorem arm7_b344_ok (v : V1State.Chunked.Ct1Sampled) (u : V1State.Unchu
   ipm intro pure u24d, pure hu24d, h1408
   have hov := copy23_q16_u8_ov15 u24s enc24_0 hu24s (by omega)
   v5_auto_steps
-  have h1440_eq : c.a0 + 1432#64 = c.allocaBase 0 + 1408#64 + BitVec.ofFin ⟨32, by decide⟩ := by
-    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
-  have h1936_eq : c.a0 + 1928#64 = c.allocaBase 0 + 1904#64 + BitVec.ofFin ⟨32, by decide⟩ := by
-    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
+  have h1440_eq : c.a0 + 1432#64 = c.allocaBase 0 + 1440#64 := by
+    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc]; rfl
+  have h1936_eq : c.a0 + 1928#64 = c.allocaBase 0 + 1936#64 := by
+    dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc]; rfl
   have h368l : (readSlice enc392 24 368).length = 368 := readSlice_length (by omega)
   rw [h1440_eq, h1936_eq]
   v5_call_memcpy (readSlice enc392 24 368), h1432u, henc368, (by rw [h368l]; rfl),
@@ -1110,12 +1394,12 @@ private theorem arm7_b344_ok (v : V1State.Chunked.Ct1Sampled) (u : V1State.Unchu
         (add_ofNat_bound hab0 (by decide)) hcoreL)
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
     v5_auto_ops
-    have h1416_eq : c.a0 + 1408#64 = c.allocaBase 0 + 1408#64 + BitVec.ofFin ⟨8, by decide⟩ := by
-      dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
+    have h1416_eq : c.a0 + 1408#64 = c.allocaBase 0 + 1416#64 := by
+      dsimp only [StatesV5Ctx.a0]; rw [BitVec.add_assoc]; rfl
     rw [h1416_eq]
     ipm goal apply by (wpOps_call_ipm (sym := 12) (cc := 5)
-      (spec := dropGlueV5Spec m (c.allocaBase 0 + 1408#64 + BitVec.ofFin ⟨8, by decide⟩) 0x180
-        (PolySliceOwn m.Block (c.allocaBase 0 + 1408#64 + BitVec.ofFin ⟨8, by decide⟩) .full (polyEncPolys enc)) pa1 sa1)
+      (spec := dropGlueV5Spec m (c.allocaBase 0 + 1416#64) 0x180
+        (PolySliceOwn m.Block (c.allocaBase 0 + 1416#64) .full (polyEncPolys enc)) pa1 sa1)
       ⟨_, polyEncPolys enc, pa1, sa1, h16, rfl⟩)
     ipm goal split left [hpoly, hheap]
     · dsimp only [dropGlueV5Spec, v5A64, envGetList, envGet, List.map, List.getD,
@@ -1354,7 +1638,7 @@ private theorem bupd_elim_123 (args : List Val) : (|==> SWP c 123 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 123 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 123,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact bupd_elim_p2l
@@ -1364,7 +1648,7 @@ private theorem bupd_elim_197 (args : List Val) : (|==> SWP c 197 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 197 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 197,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact (ProofLib.Arm64.V5.instElimBupdArm64WpOpsUndef _ _ _ _ _ _ _ _
@@ -1380,7 +1664,7 @@ private theorem bupd_elim_344 (args : List Val) : (|==> SWP c 344 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 344 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 344,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact bupd_elim_p2l
@@ -1390,7 +1674,7 @@ private theorem bupd_elim_323 (args : List Val) : (|==> SWP c 323 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 323 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 323,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact bupd_elim_p1l
@@ -1400,7 +1684,7 @@ private theorem bupd_elim_324 (args : List Val) : (|==> SWP c 324 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 324 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 324,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   exact bupd_elim_p1l
@@ -1410,20 +1694,13 @@ private theorem bupd_elim_322 (args : List Val) : (|==> SWP c 322 args) ⊢ SWP 
   refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)) ?_
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold ProofLib.Arm64.V4.arm64V4Arch .erased _ _ _ _ _ _ _ _ _)
   dsimp only [ProofLib.V4.wpBlockStep]
-  rw [raiseFn_markDead_getElem? spqrStatesFromPb_l1 spqrStatesFromPbDeadIds 322 (by decide) (by rfl) (by rfl),
+  rw [spqr_blk_eq% 322,
     ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
   refine (ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
     (hRest := ProofLib.Arm64.V5.instElimBupdArm64BaseWpOpsPure _ _ _ _ _ _ _ _ _
       (hRest := ?_))).elim_bupd
   refine ⟨?_⟩
-  have hterm : (ProofLib.V4.L2.raiseBlock ProofLib.V4.LeakModel.erased { }
-      { params := [ProofLib.V4.Ty.int .w64, ProofLib.V4.Ty.int .w64, ProofLib.V4.Ty.int .w64,
-          ProofLib.V4.Ty.int .w64, ProofLib.V4.Ty.int .w64, ProofLib.V4.Ty.int .w64],
-        ops := [.pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [2, 0]],
-        term := .condBr 0 324 [7, 6, 5, 4, 3, 2] 323 [7, 6, 5, 4, 3, 2] }).term =
-      .condBr 0 324 [7, 6, 5, 4, 3, 2] 323 [7, 6, 5, 4, 3, 2] := rfl
-  rw [hterm]
   dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpTerm]
   rw [ProofLib.Arm64.V4.arm64V4Arch.emitLeak_erased]
   change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]

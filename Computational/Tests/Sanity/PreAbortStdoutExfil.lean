@@ -57,16 +57,21 @@ open CryptoVerification.E2E
 open CryptoVerification.LibsignalCli
 open CryptoVerification.SignalSession
 
-private theorem step_status_running {prog : Program} {s s' : State}
-    (h : Step prog s s') : s.status = .Running := by
-  cases h <;> assumption
+private theorem mtStep_procStatus_running {prog : Program} {ms ms' : MtState} {tid : Tid}
+    (h : MtStep prog ms tid ms') : ms.procStatus = .Running := by
+  cases h <;> simp [MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
 
-private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+private theorem mtStepU_procStatus_running {prog : Program} {ms ms' : MtState}
+    (h : MtStepU prog ms ms') : ms.procStatus = .Running := by
+  obtain ⟨_, hs⟩ := h
+  exact mtStep_procStatus_running hs
+
+private theorem terminated_not_running {sf : MtState} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.procStatus ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp at hst <;> simp [hst]
 
 /-- `ProcessTerminatedOutcome` determines a unique `ProcessOutcome` for any machine state `sf`. -/
-theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
+theorem processTerminatedOutcome_det {sf : MtState} {out₁ out₂ : ProcessOutcome}
     (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) :
     out₁ = out₂ := by
   rcases h₁ with ⟨c₁, hs₁, rfl⟩ | ⟨g₁, hs₁, rfl⟩ <;>
@@ -162,11 +167,11 @@ theorem exfilProcessOutcome_unmatched (fs : FsState) :
 private theorem stepReachesTrace_exitsWith_spec {prog : Program}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {s0 sf : State} {pfx : List Effect} {out : ProcessOutcome}
-    (hreach : StepReachesTrace prog (fun sf tr =>
+    {s0 sf : MtState} {pfx : List Effect} {out : ProcessOutcome}
+    (hreach : MtStepReachesTrace prog (fun sf tr =>
       (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
-    (hsteps : Steps prog s0 sf)
+      (sf.procStatus = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : MtSteps prog s0 sf)
     (hterm : ProcessTerminatedOutcome sf out) :
     post out := by
   induction hreach with
@@ -176,22 +181,23 @@ private theorem stepReachesTrace_exitsWith_spec {prog : Program}
       | refl _ =>
         exact processTerminatedOutcome_det hterm hterm' ▸ hp'
       | step h1 _ =>
-        exact absurd (step_status_running h1) (terminated_not_running hterm')
+        exact absurd (mtStepU_procStatus_running h1) (terminated_not_running hterm')
     · exact False.elim hf
   | step hrun _ _ ih =>
     cases hsteps with
     | refl _ =>
       exact absurd hrun (terminated_not_running hterm)
     | step h1 hrest =>
-      exact ih _ h1 hrest
+      obtain ⟨tid, hs⟩ := h1
+      exact ih tid _ hs hrest
 
 private theorem stepReachesTrace_exists_exitsWith {prog : Program}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {s0 : State} {pfx : List Effect}
-    (hreach : StepReachesTrace prog (fun sf tr =>
+    {s0 : MtState} {pfx : List Effect}
+    (hreach : MtStepReachesTrace prog (fun sf tr =>
       (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-      (sf.status = .OutOfMemory ∧ False)) s0 pfx) :
+      (sf.procStatus = .OutOfMemory ∧ False)) s0 pfx) :
     ∃ out, ProcessExitsWith prog s0 out ∧ post out := by
   induction hreach with
   | here hdone =>
@@ -199,19 +205,19 @@ private theorem stepReachesTrace_exists_exitsWith {prog : Program}
     · exact ⟨out, ⟨_, .refl _, hterm⟩, hp⟩
     · exact False.elim hf
   | step _ hprog _ ih =>
-    obtain ⟨s', hstep⟩ := hprog
-    obtain ⟨out, ⟨sf, hsteps, hterm⟩, hp⟩ := ih s' hstep
-    exact ⟨out, ⟨sf, .step hstep hsteps, hterm⟩, hp⟩
+    obtain ⟨tid, s', hstep⟩ := hprog
+    obtain ⟨out, ⟨sf, hsteps, hterm⟩, hp⟩ := ih tid s' hstep
+    exact ⟨out, ⟨sf, .step ⟨tid, hstep⟩ hsteps, hterm⟩, hp⟩
 
 private theorem stepReachesTrace_not_reachesOOM {prog : Program}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    {s0 soom : State} {pfx : List Effect}
-    (hreach : StepReachesTrace prog (fun sf tr =>
+    {s0 soom : MtState} {pfx : List Effect}
+    (hreach : MtStepReachesTrace prog (fun sf tr =>
       (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
-    (hsteps : Steps prog s0 soom)
-    (hoom : soom.status = .OutOfMemory) : False := by
+      (sf.procStatus = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : MtSteps prog s0 soom)
+    (hoom : soom.procStatus = .OutOfMemory) : False := by
   induction hreach with
   | here hdone =>
     rcases hdone with ⟨_, hterm, _, _⟩ | ⟨_, hf⟩
@@ -220,7 +226,7 @@ private theorem stepReachesTrace_not_reachesOOM {prog : Program}
         rcases hterm with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
           simp at hs <;> rw [hs] at hoom <;> cases hoom
       | step h1 _ =>
-        exact absurd (step_status_running h1) (terminated_not_running hterm)
+        exact absurd (mtStepU_procStatus_running h1) (terminated_not_running hterm)
     · exact False.elim hf
   | step hrun _ _ ih =>
     cases hsteps with
@@ -228,18 +234,22 @@ private theorem stepReachesTrace_not_reachesOOM {prog : Program}
       rw [hrun] at hoom
       cases hoom
     | step h1 hrest =>
-      exact ih _ h1 hrest
+      obtain ⟨tid, hs⟩ := h1
+      exact ih tid _ hs hrest
 
 /-- If loading `elf` on `i` yields `s0` and `Program.pureMem` from `s0`
 reaches a terminated outcome `out` that matches no `Outcome`, then `CliRunsTo elf i o` is
 false for every `o : Outcome`. -/
 theorem not_cliRunsTo_of_exitsWith_unmatched {elf : ElfImage}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     ∀ o : Outcome, ¬ CliRunsTo elf i o := by
-  rintro o ⟨s0', hload', hrun⟩
+  intro o hruns
+  obtain ⟨s0', hload', hrun⟩ := hruns cpu hvalid hauxv
   rw [hload] at hload'
   injection hload' with hs0
   subst hs0
@@ -249,44 +259,50 @@ theorem not_cliRunsTo_of_exitsWith_unmatched {elf : ElfImage}
 /-- Under the hypotheses of `not_cliRunsTo_of_exitsWith_unmatched`,
 `cliRun elf i = none`. -/
 theorem cliRun_eq_none_of_exitsWith_unmatched {elf : ElfImage}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     cliRun elf i = none := by
   unfold cliRun
   split
   · next h =>
     obtain ⟨o, ho⟩ := h
-    exact False.elim (not_cliRunsTo_of_exitsWith_unmatched hload hexit hunmatched o ho)
+    exact False.elim (not_cliRunsTo_of_exitsWith_unmatched hload hvalid hauxv hexit hunmatched o ho)
   · rfl
 
 /-- Any `Program.pureMem` CLI execution that terminates via `SIGABRT` (`signal = some 6`) after
 writing non-empty `stdout` evaluates to `cliRun elf i = none`. -/
 theorem cliRun_eq_none_of_abort_stdout_ne_nil {elf : ElfImage}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
     cliRun elf i = none :=
-  cliRun_eq_none_of_exitsWith_unmatched hload hexit
+  cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
     (not_outcomeMatchesProcess_of_abort_stdout_ne_nil hsig hstdout)
 
-/-- Variant accepting `ProcessRunsTo Program.pureMem s0 (· = out)` directly. -/
+/-- Variant accepting `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (· = out)` directly. -/
 theorem cliRun_eq_none_of_runsTo_abort_stdout_ne_nil {elf : ElfImage}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hrun : ProcessRunsTo Program.pureMem s0 (· = out))
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hrun : ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (· = out))
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
     cliRun elf i = none := by
   obtain ⟨out', hexit, rfl⟩ := stepReachesTrace_exists_exitsWith hrun
-  exact cliRun_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout
+  exact cliRun_eq_none_of_abort_stdout_ne_nil hload hvalid hauxv hexit hsig hstdout
 
-/-- Under demonic `ProcessRunsTo` (with `oom := fun _ => False`), no execution branch from `s0`
+/-- Under demonic `ProcessRunsTo` (with `oom := fun _ => False`), no execution branch from `ms0`
 can reach `.OutOfMemory`. -/
-theorem not_reachesOOM_of_runsTo {s0 : State} {post : ProcessOutcome → Prop}
-    (hrun : ProcessRunsTo Program.pureMem s0 post) :
-    ¬ ∃ soom, Steps Program.pureMem s0 soom ∧ soom.status = .OutOfMemory := by
+theorem not_reachesOOM_of_runsTo {ms0 : MtState} {post : ProcessOutcome → Prop}
+    (hrun : ProcessRunsTo Program.pureMem ms0 post) :
+    ¬ ∃ soom, MtSteps Program.pureMem ms0 soom ∧ soom.procStatus = .OutOfMemory := by
   rintro ⟨soom, hstepsOom, hstOom⟩
   exact stepReachesTrace_not_reachesOOM hrun hstepsOom hstOom
 
@@ -312,15 +328,17 @@ theorem not_cliSpecPqxdhOrExcusedAbort_of_send_abort_stdout_ne_nil
     {elf : ElfImage} {W : PEParams} {X : UnreachedPqxdhPrimitives}
     {exc : Inputs → Prop}
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain W st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs W st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs W st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs W st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hnoexc : ¬ exc (pqSendInputs W st m r)) :
     ¬ CliSpecPqxdhOrExcusedAbort exc (cliRun elf) X W := by
   intro hspec
-  have hnone := cliRun_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout
+  have hnone := cliRun_eq_none_of_abort_stdout_ne_nil hload hvalid hauxv hexit hsig hstdout
   exact not_outcomeOrExcusedAbort_of_eq_none hnone hnoexc ((hspec st hdom).2.1 m r hlen)
 
 /-- Refutation of `CliPqxdhElfCorrect elf` when any in-domain `send` call aborts after
@@ -328,16 +346,18 @@ writing to `stdout` without hitting a divergent `SampleNTT` seed. -/
 theorem not_cliPqxdhElfCorrect_of_send_abort_stdout_ne_nil
     {elf : ElfImage} (X : UnreachedPqxdhPrimitives)
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain realPEParams st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs realPEParams st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuck elf (pqSendInputs realPEParams st m r)) :
     ¬ CliPqxdhElfCorrect elf := by
   intro hcorr
-  exact not_cliSpecPqxdhOrExcusedAbort_of_send_abort_stdout_ne_nil hdom hlen hload hexit hsig
-    hstdout hNoStuck (hcorr X).1
+  exact not_cliSpecPqxdhOrExcusedAbort_of_send_abort_stdout_ne_nil hdom hlen hload hvalid hauxv
+    hexit hsig hstdout hNoStuck (hcorr X).1
 
 /-- Refutation of the binary-level correctness statement `CliPqxdhBinaryCorrect bytes` when `bytes`
 parses to `elf` and an in-domain `send` call aborts after writing to `stdout` without hitting a
@@ -347,10 +367,12 @@ theorem not_cliPqxdhBinaryCorrect_of_send_abort_stdout_ne_nil
     (hparse : ElfImage.parse bytes = .ok elf)
     (X : UnreachedPqxdhPrimitives)
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain realPEParams st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs realPEParams st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuck elf (pqSendInputs realPEParams st m r)) :
     ¬ CliPqxdhBinaryCorrect bytes := by
@@ -358,8 +380,8 @@ theorem not_cliPqxdhBinaryCorrect_of_send_abort_stdout_ne_nil
   rw [hparse] at hparse'
   injection hparse' with helf
   subst helf
-  exact not_cliPqxdhElfCorrect_of_send_abort_stdout_ne_nil X hdom hlen hload hexit hsig hstdout
-    hNoStuck hcorr
+  exact not_cliPqxdhElfCorrect_of_send_abort_stdout_ne_nil X hdom hlen hload hvalid hauxv hexit
+    hsig hstdout hNoStuck hcorr
 
 /-- Refutation of the headline binary-level correctness-and-security statement
 `CliPqxdhBinaryCorrectAndSecure bytes` under the same hypotheses. -/
@@ -368,10 +390,12 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_abort_stdout_ne_nil
     (hparse : ElfImage.parse bytes = .ok elf)
     (X : UnreachedPqxdhPrimitives)
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain realPEParams st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs realPEParams st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuck elf (pqSendInputs realPEParams st m r)) :
     ¬ CliPqxdhBinaryCorrectAndSecure bytes := by
@@ -379,8 +403,8 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_abort_stdout_ne_nil
   rw [hparse] at hparse'
   injection hparse' with helf
   subst helf
-  exact not_cliPqxdhElfCorrect_of_send_abort_stdout_ne_nil X hdom hlen hload hexit hsig hstdout
-    hNoStuck hcorr
+  exact not_cliPqxdhElfCorrect_of_send_abort_stdout_ne_nil X hdom hlen hload hvalid hauxv hexit
+    hsig hstdout hNoStuck hcorr
 
 /-- Refutation of `CliPqxdhBinaryCorrectAndSecure bytes` when an in-domain `send` call exits
 normally while writing any byte to `stderr` (fd 2). -/
@@ -389,10 +413,12 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_exited_stderr_ne_nil
     (hparse : ElfImage.parse bytes = .ok elf)
     (X : UnreachedPqxdhPrimitives)
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain realPEParams st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs realPEParams st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = none) (hstderr : out.stderr ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuck elf (pqSendInputs realPEParams st m r)) :
     ¬ CliPqxdhBinaryCorrectAndSecure bytes := by
@@ -400,7 +426,7 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_exited_stderr_ne_nil
   rw [hparse] at hparse'
   injection hparse' with helf
   subst helf
-  have hnone := cliRun_eq_none_of_exitsWith_unmatched hload hexit
+  have hnone := cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
     (not_outcomeMatchesProcess_of_exited_stderr_ne_nil hsig hstderr)
   exact not_outcomeOrExcusedAbort_of_eq_none hnone hNoStuck (((hcorr X).1 st hdom).2.1 m r hlen)
 
@@ -411,10 +437,12 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_abort_stderr_not_mem
     (hparse : ElfImage.parse bytes = .ok elf)
     (X : UnreachedPqxdhPrimitives)
     {st : PqParty} {m : List (BitVec 8)} {r : List.Vector (BitVec 8) 64}
-    {s0 : State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
     (hdom : PqxdhPartyInSpecDomain realPEParams st) (hlen : m.length < 2 ^ 32)
-    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) = .ok s0)
-    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hload : elf.loadState (cliProcessInputs (pqSendInputs realPEParams st m r)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (pqSendInputs realPEParams st m r)).init.auxv)
+    (hexit : ProcessExitsWith Program.pureMem (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstderr : out.stderr ∉ cliAbortStderrBanners)
     (hNoStuck : ¬ CliReachesSampleNttStuck elf (pqSendInputs realPEParams st m r)) :
     ¬ CliPqxdhBinaryCorrectAndSecure bytes := by
@@ -422,7 +450,7 @@ theorem not_cliPqxdhBinaryCorrectAndSecure_of_send_abort_stderr_not_mem
   rw [hparse] at hparse'
   injection hparse' with helf
   subst helf
-  have hnone := cliRun_eq_none_of_exitsWith_unmatched hload hexit
+  have hnone := cliRun_eq_none_of_exitsWith_unmatched hload hvalid hauxv hexit
     (not_outcomeMatchesProcess_of_abort_stderr_not_mem hsig hstderr)
   exact not_outcomeOrExcusedAbort_of_eq_none hnone hNoStuck (((hcorr X).1 st hdom).2.1 m r hlen)
 

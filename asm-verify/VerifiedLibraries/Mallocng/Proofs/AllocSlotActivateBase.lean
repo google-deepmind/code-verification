@@ -12,10 +12,8 @@ module
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotDequeue
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotRingBase
 public import VerifiedLibraries.Mallocng.Proofs.V4.AllocSlotV4
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -37,8 +35,7 @@ public section
 namespace VerifiedLibraries.Mallocng
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
-open ProofLib.Arm64.V4.ErasedSteps
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. `groupSep` Decomposition & Pure Bitfield / Loop Arithmetic -/
 
@@ -53,6 +50,7 @@ open ProofLib.Arm64.V4.ErasedSteps
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      optVmaToken ovg g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗
@@ -100,6 +98,7 @@ theorem groupSepActRestOpt_activate {ovg : Option VaGranularity} (g : Pure.Group
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗
@@ -383,19 +382,19 @@ theorem packMetaFlags_lo16_sc {lastIdx sc mapPages : Nat}
 
 /-- Frame-polymorphic V4 stepper for the `ldaxr`/`stlxr` atomic mask loop at
     `alloc_slot+0x1cc .. 0x1dc` (`blk 24 <-> blk 25 -> blk 26`). -/
-private theorem step_llsc_loop_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+private theorem step_llsc_loop_v4 {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {rPost ePost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {mAddr x21 x22 x23 x25 : BitVec 64} {maskAct fm negShift fm' : BitVec 32} {F : SepProp}
     (hm28_al : (mAddr + 28#64).toNat % 4 = 0)
     (hcont :
       (ptsToU32 (mAddr + 28#64) .full fm' ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 26
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 26
           [.int .w64 (maskAct.zeroExtend 64), .int .w64 (fm.zeroExtend 64), .int .w64 mAddr,
             .int .w64 x21, .int .w64 x22, .int .w64 x23, .int .w64 x25]) :
     ∀ fuel : Nat,
       (exclFuel fuel ∗ ptsToU32 (mAddr + 28#64) .full fm ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 24
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 24
           [.int .w64 (maskAct.zeroExtend 64), .int .w64 (fm.zeroExtend 64), .int .w64 mAddr,
             .int .w64 (negShift.zeroExtend 64), .int .w64 (fm'.zeroExtend 64),
             .int .w64 (mAddr + 28#64),
@@ -414,48 +413,23 @@ private theorem step_llsc_loop_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have htr_fm' : BitVec.truncate 32 (BitVec.zeroExtend 64 fm') = fm' := by bv_omega
   induction fuel with
   | zero =>
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_assert_erased _ _ _ _ _ _ _ _ _ (by simp [envGet, Val.asBool, hal_eq]) ?_
-    wp_erased_load
-    wp_erased_pure
-    wp_erased_term
-    simp only [htr_fm, BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_assert_erased _ _ _ _ _ _ _ _ _ (by simp [envGet, Val.asBool, hal_eq]) ?_
-    wp_erased_pure
-    refine ShallowHelpers.wpOps_cons_storeExcl_w32_erased (fuel := 0) (newV := fm') (P := F)
-      rfl (by dsimp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some]; rw [htr_fm']; rfl) ?_ ?_
-    · wp_erased_pure
-      wp_erased_term
-      simp only [↓reduceIte]
+    prog_steps_block
+    simp only [BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    prog_steps_block
+    refine V5Helpers.wpMidOps_storeExcl_w32 (fuel := 0) (newV := fm') (P := F) rfl rfl ?_ ?_
+    · prog_steps_block
       exact Entails.trans (by sep_frame) hcont
     · intro hpos; omega
   | succ k ih =>
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_assert_erased _ _ _ _ _ _ _ _ _ (by simp [envGet, Val.asBool, hal_eq]) ?_
-    wp_erased_load
-    wp_erased_pure
-    wp_erased_term
-    simp only [htr_fm, BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_assert_erased _ _ _ _ _ _ _ _ _ (by simp [envGet, Val.asBool, hal_eq]) ?_
-    wp_erased_pure
-    refine ShallowHelpers.wpOps_cons_storeExcl_w32_erased (fuel := k + 1) (newV := fm') (P := F)
-      rfl (by dsimp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some]; rw [htr_fm']; rfl) ?_ ?_
-    · wp_erased_pure
-      wp_erased_term
-      simp only [↓reduceIte]
+    prog_steps_block
+    simp only [BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    prog_steps_block
+    refine V5Helpers.wpMidOps_storeExcl_w32 (fuel := k + 1) (newV := fm') (P := F) rfl rfl ?_ ?_
+    · prog_steps_block
       exact Entails.trans (by sep_frame) hcont
     · intro _
-      wp_erased_pure
-      wp_erased_term
-      simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel]
-      have hne1 : (BitVec.truncate 32 1#64 != 0#32) = true := by decide
-      rw [hne1]; simp only [↓reduceIte]
+      prog_steps_block
+      simp only [Nat.add_sub_cancel]
       exact Entails.trans (by sep_frame) ih
 
 theorem groupAddr_off8_bound {st : Pure.MallocngState} {g : Pure.GroupDesc}
@@ -735,7 +709,7 @@ private theorem AllocSlotPreActRel_activateHeadGroup {st0 st1 : Pure.MallocngSta
 /-- Steps `alloc_slot+0x108 .. 0x130` + `0x1c0 .. 0x204` (`blk 14 -> 15 -> 23 -> 24 <-> 25 ->
     26 -> 27 -> 32 | 28`, `ldaxr`/`stlxr` mask activation) into `allocSlot_bounces_dec_v4` or
     `allocSlot_restore_pop_v4`. -/
-theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
+theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool} {Φ : CallHandler SepProp}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
@@ -764,7 +738,7 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
     let post := allocSlotWpPostAt vg pl sc req st0 physBudget slotsBudget fastSmall ab
     (ctx ∗ exclFuel fuel ∗ allocMetaStateSepAt vg pl st1 physBudget slotsBudget ∗
       allocSlotActGroupSepAt vg st1 gPos hgPos activeByte' ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 14
+      wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 14
         [.int .w64 (st1.groups[gPos]'hgPos).metaAddr,
           .int .w64 x21,
           .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId)),
@@ -786,24 +760,12 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
   dsimp only
   rw [hg_def, hav0', hg_freeable, hg_sc]
   -- `blk 14`: load `availMask = 0#32`, branch to `blk 15`
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_term
-  have htr0 : BitVec.truncate 32 (BitVec.zeroExtend 64 0#32) = 0#32 := by decide
-  simp only [htr0, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  prog_steps_block
   -- `blk 15`: load `groupAddr` & `activeByte'`, compute `maskAct` & `negShift`, jump to `blk 23`
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
   have hpts_ab : ptsTo (g.groupAddr + 8#64) .full [activeByte'] =
       ptsToU8 (g.groupAddr + 8#64) .full activeByte' := rfl
   rw [hpts_ab]
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_term
+  prog_steps_block
   let maskAct := Pure.fullSlotMask32 newActive
   let negShift : BitVec 32 := 0#32 - (2#32 <<< BitVec.ofNat 32 newActive)
   let fm' := g.freedMask &&& negShift
@@ -817,22 +779,14 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
         2#32 <<< ((BitVec.truncate 32 (BitVec.ofNat 64 k.val)).toNat % 32) =
         2#32 <<< BitVec.ofNat 32 k.val := by decide
     exact hfin ⟨newActive, hna_lt32⟩
-  have htr32 : ∀ x : BitVec 32, BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x := fun _ => by bv_omega
-  simp only [htr32, hubfx_act, hsh_eq]
-  change _ ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 23
+  simp only [hubfx_act, hsh_eq]
+  change _ ⊢ wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 23
     [.int .w64 (maskAct.zeroExtend 64), .int .w64 g.metaAddr, .int .w64 (negShift.zeroExtend 64),
       .int .w64 (g.metaAddr + 28#64), .int .w64 x21,
       .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId)),
       .int .w64 x23, .int .w64 x25]
   -- `blk 23`: load `freedMask`, compute `fm'`, jump to `blk 24`
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_term
-  have htr_fm : BitVec.truncate 32 (BitVec.zeroExtend 64 g.freedMask) = g.freedMask := by bv_omega
-  have htr_ns : BitVec.truncate 32 (BitVec.zeroExtend 64 negShift) = negShift := by bv_omega
-  simp only [htr_fm, htr_ns]
+  prog_steps_block
   -- `blk 24 <-> blk 25`: LL/SC loop via `step_llsc_loop_v4`
   refine Entails.trans (by sep_frame)
     (step_llsc_loop_v4 (mAddr := g.metaAddr) (maskAct := maskAct) (fm := g.freedMask)
@@ -848,18 +802,9 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
         sepList (groupSepAt vg) (st1.groups.take gPos ++ st1.groups.drop (gPos + 1)) ∗ F)
       hm28_al ?_ fuel)
   -- `blk 26`: store `avail' = maskAct &&& g.freedMask` to `[g.metaAddr + 24]`, branch to `blk 27`
-  wp_erased_enter
-  wp_erased_pure
-  have htr_ma : BitVec.truncate 32 (BitVec.zeroExtend 64 maskAct) = maskAct := by bv_omega
-  simp only [htr_ma, htr_fm]
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_term
-  simp only [htr32]
+  prog_steps_block
   let avail' := maskAct &&& g.freedMask
-  have hpts_av : ptsTo (g.metaAddr + 24#64) .full (leBytes32 avail') =
-      ptsToU32 (g.metaAddr + 24#64) .full avail' := rfl
-  rw [hpts_av]
+  rw [ptsTo_encodeLE_w32]
   have hav_ne : avail' ≠ 0#32 := by dsimp only [avail', maskAct]; rw [← hg_def]; exact hne
   have hav_beq_false : (avail' == 0#32) = false := beq_eq_false_iff_ne.mpr hav_ne
   change _ ⊢ (if (avail' == 0#32) = true then _ else _)
@@ -873,15 +818,10 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
         ptsTo ((g.metaAddr + 32#64) + 2#64) .full ((leBytes64 flags64).drop 2)) := by
     rw [ptsToU64_eq_u16_rest, hlo16_eq]
   rw [hsplit32]
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
+  prog_steps_block
   have hubfx_sc : BitVec.zeroExtend 64 lo16 >>> 6 &&& 0x3f#64 = BitVec.ofNat 64 sc := by
     rw [← hlo16_eq]; exact packMetaFlags_lo16_sc hg_last (by omega)
   rw [hubfx_sc]
-  wp_erased_term
-  simp only [htr32]
   -- Construct activated state `st'`
   let st' := Pure.activateHeadGroupState st1 gPos newActive
   let g' : Pure.GroupDesc := { g with activeIdx := newActive, availMask := avail', freedMask := fm' }
@@ -974,6 +914,9 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hgrp_ent)))
     sep_frame
   have hav_ne' : (st'.groups[gPos]'hgPos').availMask ≠ 0#32 := by rw [hg'_get]; exact hav_ne
+  have hsub38 : BitVec.truncate 32 (BitVec.ofNat 64 sc) - 38#32 =
+      BitVec.truncate 32 (BitVec.ofNat 64 sc) - 7#32 - 31#32 := by bv_omega
+  rw [hsub38]
   by_cases hls : (!(BitVec.ule 31#32 (BitVec.truncate 32 (BitVec.ofNat 64 sc) - 7#32) &&
       !(BitVec.truncate 32 (BitVec.ofNat 64 sc) - 7#32 - 31#32 == 0#32))) = true
   · simp only [hls, ↓reduceIte]
@@ -991,7 +934,7 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
         bv_omega
       · bv_omega
     obtain ⟨hbIdx, hx1_bIdx⟩ := sc_sub7_ule31 hsc hule
-    have hstep := allocSlot_bounces_dec_v4 (vg := vg) (fastSmall := fastSmall)
+    have hstep := allocSlot_bounces_dec_v4 (vg := vg) (fastSmall := fastSmall) (Φ := Φ)
       (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
       (ctx := ctx) (F := F) (pl := pl) (sc := sc) (req := req)
       (st := st0) (st' := st') (gPos := gPos) (rest := rest) (bIdx := sc - 7)
@@ -1012,7 +955,7 @@ theorem step_llsc_v4 {vg : VaGranularity} {fastSmall : Bool}
     have hsc' : (st'.groups[gPos]'hgPos').sc = sc := by rw [hg'_get]; exact hg_sc
     have hok' : Pure.AllocSlotPostOk sc req st' gPos :=
       Pure.AllocSlotPostOk.of_inv hinv' hgPos' hsc' hav_ne' hreq_fit'
-    have hstep := allocSlot_restore_pop_v4 (vg := vg) (fastSmall := fastSmall)
+    have hstep := allocSlot_restore_pop_v4 (vg := vg) (fastSmall := fastSmall) (Φ := Φ)
       (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
       (ctx := ctx) (F := F) (pl := pl) (sc := sc) (req := req)
       (st := st0) (st' := st') (gPos := gPos) (rest := rest)

@@ -15,14 +15,15 @@ public import GeneratedLean.PanicHookAtoms -- proof-setup: allow-public-import
 
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import GeneratedLean.VDec.PhV5StrchrnulDecomp
-import GeneratedLean.VDec.PhV5CstrFromBytesDecomp
+import ProofLib.Arm64.Object.PlacementTransport
+import VerifiedLibraries.Musl.Proofs.Strchr
+import VerifiedLibraries.RustStd.Proofs.Ffi.CStrFromBytes
 import GeneratedLean.VDec.PhV5GetBacktraceStyleDecomp
 
 /-!
 # ProofLib V5 Proofs for `PanicHook` Env & C-String Helpers (`Runtime.PanicHook.EnvStr`)
-Placement-generic V5 proofs for `CStr::from_bytes_with_nul` (60i, Tier 1), Musl `__strchrnul`
-(42i, Tier 1), and `std::panic::get_backtrace_style` (98i, Tier 0 `MidProg`).
+Placement-generic proofs for `CStr::from_bytes_with_nul` (via `VerifiedLibraries.RustStd`),
+Musl `__strchrnul` (via `VerifiedLibraries.Musl`), and `std::panic::get_backtrace_style` (98i, Tier 0 `MidProg`).
 -/
 
 set_option autoImplicit false
@@ -95,169 +96,70 @@ abbrev PanicEnvState (pl : LinkPlacement) (dqLse dqPtr dqNull : Dfrac) (lseFlag 
   post := fun _ rb' => ⌜rb'.x0.truncate 32 = 2#32⌝ ∗ ptsToU8 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std5panic14SHOULD_CAPTUREAtom.id) .full 3#8 ∗ PanicEnvState pl dqLse dqPtr dqNull lseFlag envpPtr
 #derive_abi_frames getBacktraceStyleSpec
 
-/-! ## Section 1: `CStr::from_bytes_with_nul` (Tier 1 `BufReaches`) -/
+/-! ## Section 1: `CStr::from_bytes_with_nul` & Musl `__strchrnul` -/
 
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
-open GeneratedLean.VDec.PhV5CstrFromBytesDecomp (phCstrFromBytes_l2 phCstrFromBytes_cc phCstrFromBytes_ccTable phCstrFromBytes_lowerSound)
-open GeneratedLean.VDec.PhV5StrchrnulDecomp (phStrchrnul_l2 phStrchrnul_cc phStrchrnul_ccTable phStrchrnul_lowerSound)
 open GeneratedLean.VDec.PhV5GetBacktraceStyleDecomp (phGetBacktraceStyle_l2 phGetBacktraceStyle_cc phGetBacktraceStyle_ccTable phGetBacktraceStyle_hints phGetBacktraceStyle_lowerSoundWith)
 
 private def rustBacktrace14 : List (BitVec 8) := rustBacktraceCStr15.take 14
-private theorem rb15_bytes_ne : ∀ i : Fin 14, rustBacktraceCStr15[i.1] ≠ 0#8 ∧ rustBacktraceCStr15[i.1] ≠ 61#8 := by decide
 private theorem ent_pure_sep {φ : Prop} {P Q : SepProp} (hφ : φ) (h : P ⊢ Q) : P ⊢ ⌜φ⌝ ∗ Q :=
   AtomSep.Entails.trans (by sep_perm : P ⊢ emp ∗ P) (AtomSep.sepConj_mono (AtomSep.pure_intro hφ) h)
 private theorem ptsTo_merge {a1 a2 : BitVec 64} {bs1 bs2 : List (BitVec 8)} (ha : a2 = a1 + BitVec.ofNat 64 bs1.length) :
     ptsTo a1 .full bs1 ∗ ptsTo a2 .full bs2 ⊢ ptsTo a1 .full (bs1 ++ bs2) :=
   AtomSep.IPM.ptsTo_merge_at (L := arm64V4Arch.logic) ha
 
-private def cstr15Inv (bufPtr outPtr : BitVec 64) (dq : Dfrac) (b : BlockId) (vs : List Val) (rs : RegEnv) (m : BufMem) (k : Nat) : Prop :=
-  let v0 : List Val := [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64]
-  rs = initRegs Mem2RegPlan.empty ∧
-  m = [BufCell.init bufPtr dq rustBacktraceCStr15, BufCell.uninit outPtr 8, BufCell.uninit (outPtr + 8#64) 8, BufCell.uninit (outPtr + 16#64) 8] ∧
-  match b with
-  | 0 => vs = v0 ∧ 38 ≤ k | 1 => vs = v0 ∧ 37 ≤ k | 2 => vs = v0 ∧ 36 ≤ k | 23 => vs = v0 ∧ 1 ≤ k
-  | 3 => ∃ idx ≤ 14, vs = [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64, .int .w64 (BitVec.ofNat 64 idx)] ∧ 2 * (14 - idx) + 4 ≤ k
-  | 4 => ∃ idx < 14, vs = [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64, .int .w64 (BitVec.ofNat 64 idx)] ∧ 2 * (14 - idx) + 3 ≤ k
-  | 22 => vs = [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64, .int .w64 14#64] ∧ 2 ≤ k
-  | _ => False
-
-private theorem cstr15_bufReaches (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (bufPtr outPtr : BitVec 64) (dq : Dfrac) :
-    BufReaches (promoteFn phCstrFromBytes_l2 Mem2RegPlan.empty) symAddr ab 0#64
-      (fun out m' => (∃ nrs, out = .ret [] nrs) ∧
-        m' = [BufCell.init bufPtr dq rustBacktraceCStr15, BufCell.init outPtr .full (leBytes64 0#64),
-              BufCell.init (outPtr + 8#64) .full (leBytes64 bufPtr), BufCell.init (outPtr + 16#64) .full (leBytes64 15#64)])
-      phCstrFromBytes_l2.entry [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64] (initRegs Mem2RegPlan.empty)
-      [BufCell.init bufPtr dq rustBacktraceCStr15, BufCell.uninit outPtr 8, BufCell.uninit (outPtr + 8#64) 8, BufCell.uninit (outPtr + 16#64) 8] := by
-  have hLenB : rustBacktraceCStr15.length = 15 := rfl
-  refine BufReaches.of_cfgTable_blocks [0, 1, 2, 3, 4, 22, 23] (cstr15Inv bufPtr outPtr dq) ?_ 0 (by decide) _ _ _ 38 ⟨rfl, rfl, rfl, Nat.le_refl _⟩
-  v5_cfg_cases
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 1 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 2 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 3 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, 0, by omega, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, idx, hIdxLe, rfl, hk⟩; v5_vcgen_block
-    · by_cases hlt : idx < 14
-      · exact False.elim ((rb15_bytes_ne ⟨idx, hlt⟩).1 (by bv_solve))
-      · obtain rfl : idx = 14 := (by omega); exact hJump 22 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-    · by_cases hlt : idx < 14
-      · exact hJump 4 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, idx, hlt, rfl, by omega⟩
-      · obtain rfl : idx = 14 := (by omega); rw [show rustBacktraceCStr15[14] = 0#8 from rfl] at hCond; exact Bool.noConfusion hCond
-  · rcases hInv with ⟨rfl, rfl, idx, hIdxLt, rfl, hk⟩; v5_vcgen_block
-    exact hJump 3 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, idx + 1, by omega, by simp [BitVec.ofNat_add], by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 23 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen; simp [Val.encodeLE]
-
-/-- Placement-generic ProofLib V5 proof of `CStr::from_bytes_with_nul` on `"RUST_BACKTRACE\0"`. -/
+/-- Placement-generic proof of `CStr::from_bytes_with_nul` on `"RUST_BACKTRACE\0"` via
+`VerifiedLibraries.RustStd.cstr_from_bytes_with_nul_ok_sym_ok`. -/
 theorem cstr_from_bytes_with_nul_15_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (bufPtr outPtr : BitVec 64) (dq : Dfrac)
     (hCode : ctx ⊢ CodeAtomLoaded rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom pl) :
     AbiCallOk onExit (pl.atomAddr rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom.id)
       ctx (cstrFromBytes15Spec bufPtr outPtr dq) := by
-  let v4Spec : V4CallSpec SepProp := ⟨0, fun args => ⌜args = [.int .w64 outPtr, .int .w64 bufPtr, .int .w64 15#64] ∧ bufPtr.toNat + 15 ≤ 2 ^ 64 ∧ outPtr.toNat % 8 = 0 ∧ outPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsTo bufPtr dq rustBacktraceCStr15 ∗ ptsToUninit outPtr 24,
-    fun _ _ => ptsTo bufPtr dq rustBacktraceCStr15 ∗ ptsToU64 outPtr .full 0#64 ∗ ptsTo (outPtr + 8#64) .full (leBytes64 bufPtr ++ leBytes64 15#64)⟩
-  refine abiCallOk_of_funcIR_buf_noTpidr_conseq (plan := Mem2RegPlan.empty) (checkMem2Reg_empty phCstrFromBytes_l2) rfl (Nat.le_refl 0)
-    (phCstrFromBytes_lowerSound onExit pl ctx (Arm64EnvCtx.empty (fun _ => 0#64) phCstrFromBytes_ccTable) hCode
-      (AtomSep.Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_noRelocs rfl))) v4Spec ?_ (fun _ _ => AtomSep.Entails.refl _) ?_
-  · intro rb; dsimp only [cstrFromBytes15Spec, v4Spec, readCallConvArgs, phCstrFromBytes_cc]
-    exact AtomSep.pure_sepConj_elim_left fun ⟨hx0, hx1, hx8, hb, ha, ho⟩ =>
-      ent_pure_sep ⟨by change [Val.int .w64 rb.x8, Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _; rw [hx8, hx0, hx1], hb, ha, ho⟩ (AtomSep.Entails.refl _)
-  · intro args ab; dsimp only [v4Spec]
-    refine AtomSep.pure_sepConj_elim_left fun ⟨hargs, _, _, _⟩ => ?_; subst hargs
-    refine bufWitness_intro (ab := ab) (F := emp) (cstr15_bufReaches _ ab bufPtr outPtr dq) ?_ ?_
-    · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]
-      rw [show (24 : Nat) = 8 + 16 from rfl, AtomSep.ptsToUninit_split outPtr 8 16 (by omega), show (16 : Nat) = 8 + 8 from rfl,
-        AtomSep.ptsToUninit_split (outPtr + 8#64) 8 8 (by omega), show (outPtr + 8#64) + 8#64 = outPtr + 16#64 by bv_solve]; sep_perm
-    · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, ptsToU64]
-      sep_apply (ptsTo_merge (a1 := outPtr + 8#64) (a2 := outPtr + 16#64) (bs1 := leBytes64 bufPtr) (bs2 := leBytes64 15#64)
-        (by change outPtr + 16#64 = (outPtr + 8#64) + BitVec.ofNat 64 8; bv_solve)); sep_perm
+  let srcAtom := rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom
+  let pl' : LinkPlacement :=
+    { pl with
+      atomAddr := fun _ => pl.atomAddr srcAtom.id
+      symAddr := fun _ => pl.atomAddr srcAtom.id }
+  have hCode' : ctx ⊢ VerifiedLibraries.RustStd.cstrFromBytesWithNulCode pl' :=
+    AtomSep.Entails.trans hCode
+      (AtomSep.ObjLink.CodeAtomLoaded.transport (by decide) (by decide +kernel) rfl .nil (by decide))
+  have hBase := VerifiedLibraries.RustStd.cstr_from_bytes_with_nul_ok_sym_ok (onExit := onExit)
+    (pl := pl') (ctx := ctx) bufPtr outPtr dq rustBacktraceCStr15 rfl hCode'
+  exact hBase.conseq (Nat.le_refl 0)
+    (fun rb => by
+      dsimp only [cstrFromBytes15Spec, VerifiedLibraries.RustStd.cstrFromBytesWithNulOkSpec]
+      exact AtomSep.pure_sepConj_elim_left fun ⟨hx0, hx1, hx8, _, _, _⟩ =>
+        ent_pure_sep ⟨hx0, hx1, hx8, by decide, by decide, by decide⟩ (AtomSep.Entails.refl _))
+    (fun _ _ => by
+      dsimp only [cstrFromBytes15Spec, VerifiedLibraries.RustStd.cstrFromBytesWithNulOkSpec]
+      exact AtomSep.Entails.refl _)
 
-/-! ## Section 2: Musl `__strchrnul` (Tier 1 `BufReaches`) -/
-
-private theorem rb_swar_word1_nonzero (padByte : BitVec 8) :
-    let w : BitVec 64 := AsmCore.word64OfBytesLE [0x4b#8, 0x54#8, 0x52#8, 0x41#8, 0x43#8, 0x45#8, 0x00#8, padByte] 0
-    let kRep : BitVec 64 := 61#64 * 0x0101010101010101#64
-    (((w + 0xfefefefefefefeff#64) &&& ~~~w ||| ((w ^^^ kRep) + 0xfefefefefefefeff#64) &&& ~~~(w ^^^ kRep)) &&& 0x8080808080808080#64 != 0#64) = true := by
-  revert padByte; decide +kernel
-
-private def strchrnulRbInv (bufPtr : BitVec 64) (dq : Dfrac) (padByte : BitVec 8) (b : BlockId) (vs : List Val) (rs : RegEnv) (m : BufMem) (k : Nat) : Prop :=
-  let kRep : BitVec 64 := 61#64 * 0x0101010101010101#64
-  rs = initRegs Mem2RegPlan.empty ∧ m = [BufCell.init bufPtr dq (rustBacktraceCStr15 ++ [padByte])] ∧
-  match b with
-  | 0 => vs = [.int .w64 bufPtr, .int .w64 61#64] ∧ 60 ≤ k
-  | 3 => vs = [.int .w64 61#64, .int .w64 bufPtr] ∧ 59 ≤ k | 7 => vs = [.int .w64 61#64, .int .w64 bufPtr] ∧ 58 ≤ k
-  | 8 => (vs = [.int .w64 61#64, .int .w64 bufPtr, .int .w64 0xfefefefefefefeff#64, .int .w64 kRep] ∧ 50 ≤ k) ∨
-      (vs = [.int .w64 61#64, .int .w64 (bufPtr + 8#64), .int .w64 0xfefefefefefefeff#64, .int .w64 kRep] ∧ 48 ≤ k)
-  | 9 => vs = [.int .w64 61#64, .int .w64 bufPtr, .int .w64 0xfefefefefefefeff#64, .int .w64 kRep] ∧ 49 ≤ k
-  | 11 => ∃ idx, 8 ≤ idx ∧ idx ≤ 14 ∧ vs = [.int .w64 61#64, .int .w64 (bufPtr + BitVec.ofNat 64 idx)] ∧ 3 * (14 - idx) + 6 ≤ k
-  | 12 => ∃ idx, 8 ≤ idx ∧ idx < 14 ∧ vs = [.int .w64 61#64, .int .w64 (bufPtr + BitVec.ofNat 64 idx), .bool false] ∧ 3 * (14 - idx) + 5 ≤ k
-  | 10 => ∃ idx, 8 ≤ idx ∧ idx < 14 ∧ vs = [.int .w64 61#64, .int .w64 (bufPtr + BitVec.ofNat 64 idx)] ∧ 3 * (14 - idx) + 4 ≤ k
-  | 6 => vs = [.int .w64 (bufPtr + 14#64)] ∧ 1 ≤ k
-  | _ => False
-
-private theorem strchrnul_rb_bufReaches (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
-    (bufPtr : BitVec 64) (dq : Dfrac) (padByte : BitVec 8) (hAlign : bufPtr.toNat % 8 = 0) :
-    BufReaches (promoteFn phStrchrnul_l2 Mem2RegPlan.empty) symAddr ab 0#64
-      (fun out m' => (∃ nrs, out = .ret [.int .w64 (bufPtr + 14#64)] nrs) ∧ m' = [BufCell.init bufPtr dq (rustBacktraceCStr15 ++ [padByte])])
-      phStrchrnul_l2.entry [.int .w64 bufPtr, .int .w64 61#64] (initRegs Mem2RegPlan.empty) [BufCell.init bufPtr dq (rustBacktraceCStr15 ++ [padByte])] := by
-  have hLenB : (rustBacktraceCStr15 ++ [padByte]).length = 16 := rfl
-  have hLen15 : rustBacktraceCStr15.length = 15 := rfl
-  refine BufReaches.of_cfgTable_blocks [0, 3, 7, 8, 9, 11, 12, 10, 6] (strchrnulRbInv bufPtr dq padByte) ?_ 0 (by decide) _ _ _ 60 ⟨rfl, rfl, rfl, Nat.le_refl _⟩
-  v5_cfg_cases
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 3 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩
-    have hMask0 : (bufPtr &&& 7#64) = 0#64 := BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod (n := 3)]; omega)
-    v5_vcgen_block; exact hJump 7 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 8 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, Or.inl ⟨rfl, by omega⟩⟩
-  · rcases hInv with ⟨rfl, rfl, ⟨rfl, hk⟩ | ⟨rfl, hk⟩⟩
-    · buf_enter; buf_load 0
-      · simpa [BitVec.add_zero] using BufCell.read_init_at bufPtr dq (rustBacktraceCStr15 ++ [padByte]) 0 .w64 (by omega) (by dsimp [MemW.bytes]; omega)
-      rw [show List.take MemW.w64.bytes (rustBacktraceCStr15 ++ [padByte]) = [0x52#8, 0x55#8, 0x53#8, 0x54#8, 0x5f#8, 0x42#8, 0x41#8, 0x43#8] from rfl]
-      dsimp only [Val.decodeLE]; buf_pure 16; buf_branch
-      · rename_i hCond; exact False.elim (by revert hCond; decide)
-      · exact hJump 9 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-    · buf_enter; buf_load 0
-      · exact BufCell.read_init_at bufPtr dq (rustBacktraceCStr15 ++ [padByte]) 8 .w64 (by omega) (by dsimp [MemW.bytes]; omega)
-      rw [show List.take MemW.w64.bytes (List.drop 8 (rustBacktraceCStr15 ++ [padByte])) = [0x4b#8, 0x54#8, 0x52#8, 0x41#8, 0x43#8, 0x45#8, 0x00#8, padByte] from rfl]
-      dsimp only [Val.decodeLE]; buf_pure 16; buf_branch
-      · exact hJump 11 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, 8, by omega, by omega, rfl, by omega⟩
-      · rename_i hCond; rw [rb_swar_word1_nonzero padByte] at hCond; exact False.elim (hCond rfl)
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen_block; exact hJump 8 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, Or.inr ⟨rfl, by omega⟩⟩
-  · rcases hInv with ⟨rfl, rfl, idx, hLo, hHi, rfl, hk⟩; v5_vcgen_block
-    · by_cases hlt : idx < 14
-      · rw [List.getElem_append_left (by omega)] at hCond; exact False.elim ((rb15_bytes_ne ⟨idx, hlt⟩).1 (by bv_solve))
-      · obtain rfl : idx = 14 := (by omega); exact hJump 6 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, rfl, by omega⟩
-    · by_cases hlt : idx < 14
-      · have hNe61 : rustBacktraceCStr15[idx]'(by omega) ≠ 61#8 := (rb15_bytes_ne ⟨idx, hlt⟩).2
-        refine hJump 12 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, idx, hLo, hlt, ?_, by omega⟩
-        rw [List.getElem_append_left (by omega), show (BitVec.zeroExtend 32 (rustBacktraceCStr15[idx]'(by omega)) == 61#32) = false by bv_solve]
-      · obtain rfl : idx = 14 := (by omega)
-        rw [List.getElem_append_left (by omega), show rustBacktraceCStr15[14] = 0#8 from rfl] at hCond; exact Bool.noConfusion hCond
-  · rcases hInv with ⟨rfl, rfl, idx, hLo, hlt, rfl, hk⟩; buf_enter; buf_branch
-    · rename_i hCond; cases hCond
-    · exact hJump 10 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, idx, hLo, hlt, rfl, by omega⟩
-  · rcases hInv with ⟨rfl, rfl, idx, hLo, hlt, rfl, hk⟩; v5_vcgen_block
-    exact hJump 11 (by decide) _ _ _ (k - 1) (by omega) ⟨rfl, rfl, idx + 1, by omega, by omega, by simp [BitVec.ofNat_add, BitVec.add_assoc], by omega⟩
-  · rcases hInv with ⟨rfl, rfl, rfl, hk⟩; v5_vcgen
-
-/-- Placement-generic ProofLib V5 proof of Musl `__strchrnul(bufPtr, '=')` on `"RUST_BACKTRACE\0" ++ [padByte]`. -/
+/-- Placement-generic proof of Musl `__strchrnul(bufPtr, '=')` on `"RUST_BACKTRACE\0" ++ [padByte]`
+via `VerifiedLibraries.Musl.strchrnul_nonzero_atom_ok`. -/
 theorem strchrnul_rust_backtrace_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (bufPtr : BitVec 64) (dq : Dfrac) (padByte : BitVec 8)
-    (hCode : ctx ⊢ CodeAtomLoaded strchrnulAtom pl) (hVen : ctx ⊢ AtomVeneersLoaded strchrnulAtom pl) :
+    (hCode : ctx ⊢ CodeAtomLoaded strchrnulAtom pl) (_hVen : ctx ⊢ AtomVeneersLoaded strchrnulAtom pl) :
     AbiCallOk onExit (pl.atomAddr strchrnulAtom.id) ctx (strchrnulRustBtSpec bufPtr dq padByte) := by
-  let v4Spec : V4CallSpec SepProp := ⟨0, fun args => ⌜args = [.int .w64 bufPtr, .int .w64 61#64] ∧ bufPtr.toNat % 8 = 0 ∧ bufPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsTo bufPtr dq (rustBacktraceCStr15 ++ [padByte]),
-    fun _ rets => ⌜rets = [.int .w64 (bufPtr + 14#64)]⌝ ∗ ptsTo bufPtr dq (rustBacktraceCStr15 ++ [padByte])⟩
-  refine abiCallOk_of_funcIR_buf_noTpidr_conseq (plan := Mem2RegPlan.empty) (checkMem2Reg_empty phStrchrnul_l2) rfl (Nat.le_refl 32)
-    (phStrchrnul_lowerSound onExit pl ctx (Arm64EnvCtx.empty (fun _ => 0#64) phStrchrnul_ccTable) hCode hVen (fun _ _ _ _ _ _ _ h => False.elim h)) v4Spec ?_ ?_ ?_
-  · intro rb; dsimp only [strchrnulRustBtSpec, v4Spec, readCallConvArgs, phStrchrnul_cc]
-    exact AtomSep.pure_sepConj_elim_left fun ⟨hx0, hx1, ha, hb⟩ => ent_pure_sep ⟨by change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _; rw [hx0, hx1], ha, hb⟩ (AtomSep.Entails.refl _)
-  · intro _ rb'; dsimp only [strchrnulRustBtSpec, v4Spec, readCallConvRets, phStrchrnul_cc]
-    refine AtomSep.pure_sepConj_elim_left fun hret => ?_
-    change [Val.int .w64 rb'.x0] = _ at hret; simp only [List.cons.injEq, Val.int.injEq, heq_eq_eq, true_and, and_true] at hret
-    exact ent_pure_sep hret (AtomSep.Entails.refl _)
-  · intro args ab; dsimp only [v4Spec]
-    refine AtomSep.pure_sepConj_elim_left fun ⟨hargs, ha, _⟩ => ?_; subst hargs
-    refine bufWitness_intro (ab := ab) (F := emp) (strchrnul_rb_bufReaches _ ab bufPtr dq padByte ha) ?_ ?_
-    · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]; sep_perm
-    · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]; exact ent_pure_sep rfl (by sep_perm)
+  have hCode' : ctx ⊢ CodeAtomLoaded (VerifiedLibraries.Musl.strchrnulAtomOf strchrnulAtom.id) pl :=
+    AtomSep.Entails.trans hCode (AtomSep.Entails.of_eq
+      (AtomSep.ObjLink.CodeAtomLoaded.eq_of_fields pl rfl (by decide) (by decide +kernel) (by decide)))
+  have hBase := AtomSep.AbiCallOk.mono_ctx hCode'
+    (VerifiedLibraries.Musl.strchrnul_nonzero_atom_ok onExit pl strchrnulAtom.id bufPtr 61#8 dq
+      rustBacktrace14 [padByte] (by decide))
+  exact hBase.conseq (Nat.le_refl 32)
+    (fun rb => by
+      dsimp only [strchrnulRustBtSpec, VerifiedLibraries.Musl.strchrnulPaddedSpec]
+      have hEq : rustBacktrace14 ++ [0#8] ++ [padByte] = rustBacktraceCStr15 ++ [padByte] := rfl
+      rw [hEq]
+      refine AtomSep.pure_sepConj_elim_left fun ⟨hx0, hx1, hAl, hBnd⟩ =>
+        ent_pure_sep ⟨hx0, by rw [hx1]; rfl, by decide, by simp [rustBacktrace14, rustBacktraceCStr15]; omega,
+          by unfold VerifiedLibraries.Musl.Pure.alignedTailOk; simp [rustBacktrace14, rustBacktraceCStr15]; omega⟩
+          (AtomSep.Entails.refl _))
+    (fun _ rb' => by
+      dsimp only [strchrnulRustBtSpec, VerifiedLibraries.Musl.strchrnulPaddedSpec]
+      have hEq : rustBacktrace14 ++ [0#8] ++ [padByte] = rustBacktraceCStr15 ++ [padByte] := rfl
+      have hPtr : VerifiedLibraries.Musl.Pure.strchrnulPtr bufPtr 61#8 rustBacktrace14 = bufPtr + 14#64 := rfl
+      rw [hEq, hPtr]; exact AtomSep.Entails.refl _)
 
 /-! ## Section 3: `std::panic::get_backtrace_style` (Tier 0 `MidProg`) -/
 

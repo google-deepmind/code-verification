@@ -281,9 +281,60 @@ theorem FsTreeWf.filesFold {a : FsState} (ha : FsTreeWf a.tree)
     · exact ih ha
     · exact ih ((ha.foldl_dir _).setEntry (normalizePath p) (some (.file bs)))
 
+private theorem foldl_dir_tree (a : FsState) (l : List FsPath) :
+    (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a).tree =
+      l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a.tree := by
+  induction l generalizing a with
+  | nil => rfl
+  | cons x xs ih => exact ih (a.setEntry x (some .dir))
+
+private theorem dirsFold_tree (a : FsState) (dirs : List String) :
+    (dirsFold dirs a).tree =
+      dirs.foldl (fun t d => (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) t) a.tree := by
+  induction dirs generalizing a with
+  | nil => rfl
+  | cons d ds ih =>
+    change (dirsFold ds ((FsPath.nonEmptyPrefixes (normalizePath d)).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) a)).tree = _
+    rw [ih, foldl_dir_tree]; rfl
+
+private theorem filesFold_tree (a : FsState) (files : List (String × List (BitVec 8))) :
+    (filesFold files a).tree =
+      files.foldl (fun t (p, bs) =>
+        let norm := normalizePath p
+        if norm.isEmpty then t
+        else
+          let withAnc := ((FsPath.nonEmptyPrefixes norm).dropLast).foldl
+            (fun acc pref => acc.setEntry pref (some .dir)) t
+          withAnc.setEntry norm (some (.file bs))) a.tree := by
+  induction files generalizing a with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨p, bs⟩ := x
+    change (filesFold xs (if (normalizePath p).isEmpty then a
+      else (((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) a).setEntry
+          (normalizePath p) (some (.file bs)))).tree = _
+    dsimp only [List.foldl]
+    split
+    · exact ih a
+    · rw [ih]
+      congr 1
+      change (((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast.foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) a).tree).setEntry
+          (normalizePath p) (some (.file bs)) = _
+      rw [foldl_dir_tree]
+
+theorem initFsState_tree (i : Process.ProcessInputs) :
+    (Process.initFsState i).tree = (filesFold i.files (dirsFold i.dirs {})).tree := by
+  rw [filesFold_tree, dirsFold_tree]
+  rfl
+
 theorem FsTreeWf.initFsState (i : Process.ProcessInputs) :
-    FsTreeWf (Process.initFsState i).tree :=
-  FsTreeWf.filesFold (FsTreeWf.dirsFold FsTreeWf.base i.dirs) i.files
+    FsTreeWf (Process.initFsState i).tree := by
+  rw [initFsState_tree]
+  exact FsTreeWf.filesFold (FsTreeWf.dirsFold FsTreeWf.base i.dirs) i.files
 
 theorem SameFiles.setEntry {a b : FsState} (ha : FsTreeWf a.tree) (hb : FsTreeWf b.tree)
     (h : SameFiles a b) (p : FsPath) (e : Option FsEntry) :
@@ -302,7 +353,8 @@ theorem NoFiles.base : NoFiles ({} : FsState) := by
 theorem initFsState_entries (i : Process.ProcessInputs) (q : FsPath)
     (_hq : q ∉ stdioPaths.map normalizePath) :
     (Process.initFsState i).entries q = (filesFold i.files (dirsFold i.dirs {})).entries q := by
-  rfl
+  change (Process.initFsState i).tree.entries q = (filesFold i.files (dirsFold i.dirs {})).tree.entries q
+  rw [initFsState_tree]
 
 /-! ## Fold Congruence Lemmas -/
 

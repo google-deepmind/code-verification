@@ -44,13 +44,13 @@ namespace CaseStudies.Ryu
 @[expose] def wsub64 (a b : Nat) : Nat := (2 ^ 64 - b + a) % 2 ^ 64
 
 /-- `ryu::common::log10_pow2(e) = (e * 78913) >> 18`. -/
-@[expose] def log10Pow2 (e : Nat) : Nat := e * 78913 / 2 ^ 18
+@[expose] def log10Pow2 (e : Nat) : Nat := 78913 * e / 2 ^ 18
 
 /-- `ryu::common::log10_pow5(e) = (e * 732923) >> 20`. -/
-@[expose] def log10Pow5 (e : Nat) : Nat := e * 732923 / 2 ^ 20
+@[expose] def log10Pow5 (e : Nat) : Nat := 732923 * e / 2 ^ 20
 
 /-- `ryu::common::pow5bits(e) = ((e * 1217359) >> 19) + 1`. -/
-@[expose] def pow5bits (e : Nat) : Nat := e * 1217359 / 2 ^ 19 + 1
+@[expose] def pow5bits (e : Nat) : Nat := 1217359 * e / 2 ^ 19 + 1
 
 /-- The 128-bit value `lo + 2^64 · hi` of `DOUBLE_POW5_INV_SPLIT[q]` (`q < 342`):
     `⌊2^(pow5bits q - 1 + 125) / 5^q⌋ + 1`. -/

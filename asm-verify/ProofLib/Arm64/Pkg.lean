@@ -14,6 +14,9 @@ public import ProofLib.Core.TrustedClosure
 public import ProofLib.Arm64.Logic.SyscallArchInst
 public import ProofLib.Arm64.Object.Kcfi
 public import ProofLib.Arm64.Go.StackMapTV
+public import ProofLib.Arm64.CT
+public import ProofLib.Arm64.ABI.FrameCert
+public import ProofLib.Arm64.Origin
 
 /-!
 # AArch64 ProofLib Plugin Root (`ProofLib.Arm64.Pkg`)

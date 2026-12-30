@@ -70,30 +70,31 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress512Hw (
 @[expose] def compress512Sym : String :=
   "_RNvNtCsdxtPBhYKizk_4sha26sha51211compress512"
 
-/-- Writable `sha2::sha512::sha3_hwcap::STORAGE` byte invariant (`0xff#8` uninitialized or `1#8` HW-enabled). -/
+/-- Writable `sha2::sha512::sha3_hwcap::STORAGE` byte invariant (`0xff#8` uninitialized or `1#8` HW-enabled)
+bundled with persistent `AtomSep.cpuSha512`. -/
 @[expose] def Sha512HwStorageInv (pl : LinkPlacement) : SepProp :=
-  ∃ₛ b : BitVec 8,
+  (∃ₛ b : BitVec 8,
     ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full b ∗
-    ⌜b = 0xff#8 ∨ b = 1#8⌝
+    ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗ AtomSep.cpuSha512
 
 theorem Sha512HwStorageInv_of_ff (pl : LinkPlacement) :
-    ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 0xff#8 ⊢
-      Sha512HwStorageInv pl := by
+    (ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 0xff#8 ∗
+      AtomSep.cpuSha512) ⊢ Sha512HwStorageInv pl := by
   unfold Sha512HwStorageInv
-  apply Entails.trans _ (sepExists_intro _ 0xff#8)
+  refine AtomSep.sepConj_mono_left _ (Entails.trans ?_ (sepExists_intro _ 0xff#8))
   exact pure_sepConj_intro_right (Or.inl rfl) Entails.rfl
 
 theorem Sha512HwStorageInv_of_one (pl : LinkPlacement) :
-    ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 1#8 ⊢
-      Sha512HwStorageInv pl := by
+    (ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 1#8 ∗
+      AtomSep.cpuSha512) ⊢ Sha512HwStorageInv pl := by
   unfold Sha512HwStorageInv
-  apply Entails.trans _ (sepExists_intro _ 1#8)
+  refine AtomSep.sepConj_mono_left _ (Entails.trans ?_ (sepExists_intro _ 1#8))
   exact pure_sepConj_intro_right (Or.inr rfl) Entails.rfl
 
 theorem Sha512HwStorageInv_init (pl : LinkPlacement) :
-    RWDataAtomInit rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl ⊢
-      Sha512HwStorageInv pl :=
-  Entails.trans (rwDataAtomInit_realizes_bytes _ pl) (Sha512HwStorageInv_of_ff pl)
+    (RWDataAtomInit rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl ∗
+      AtomSep.cpuSha512) ⊢ Sha512HwStorageInv pl :=
+  Entails.trans (AtomSep.sepConj_mono_left _ (rwDataAtomInit_realizes_bytes _ pl)) (Sha512HwStorageInv_of_ff pl)
 
 /-- Link-placement hypotheses required by `sha2::sha512::compress512`. -/
 structure Compress512Placement (pl : LinkPlacement) : Prop where
@@ -199,6 +200,25 @@ private theorem compress512_top_non_alloca_ge_48 :
     48 ≤ ProofLib.Arm64.V4.frameChunksTopNonAllocaBytes sha2Compress512_hints.chunks := by
   decide +kernel
 
+private theorem sha512HwStorageInv_dup_cpu (pl : LinkPlacement) :
+    Sha512HwStorageInv pl ⊢ AtomSep.cpuSha512 ∗ Sha512HwStorageInv pl := by
+  conv => lhs; unfold Sha512HwStorageInv; rw [AtomSep.pers_dup AtomSep.cpuSha512]
+  unfold Sha512HwStorageInv
+  sep_perm
+
+private theorem abiCallOk_extract_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx C : SepProp} {spec : AbiSpec} {flavor : AtomSep.AbiFlavor}
+    (hC : ∀ rb, spec.pre rb ⊢ C ∗ spec.pre rb)
+    (hok : AbiCallOk onExit entry (ctx ∗ C) spec flavor) :
+    AbiCallOk onExit entry ctx spec flavor := by
+  rw [AbiCallOk.def_iff] at hok ⊢
+  intro rb cap hsp hcap
+  exact AtomSep.Reaches.mono_pre
+    (Entails.trans
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (hC rb))))
+      (by sep_perm))
+    (hok rb cap hsp hcap)
+
 /-- Hardware-dispatched `AbiCallOk` for `rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom`. -/
 theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -212,13 +232,25 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     AbiCallOk onExit
       (pl.atomAddr rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom.id) ctx
       (compress512HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks) := by
+  refine abiCallOk_extract_ctx (C := AtomSep.cpuSha512)
+    (spec := compress512HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks)
+    (fun rb => by
+      dsimp only [compress512HwSpec]
+      exact Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (sha512HwStorageInv_dup_cpu pl)))
+        (by sep_perm)) ?_
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuSha512
+  have hctx' : ctx' ⊢ Compress512Ctx pl :=
+    Entails.trans (AtomSep.sepConj_elim_left ctx AtomSep.cpuSha512) hctx
+  have hhwcap' : AbiCallOk onExit (pl.symAddr getauxvalHwcapSym) ctx'
+      (hwcapCalleeSpec hwcapVal hwcapSN hwcapInv hwcapInv) :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left ctx AtomSep.cpuSha512) hhwcap
   let storageAddr := pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id
   let sha3Addr := pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id
   let roAddr := pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id
   let entryAddr := pl.atomAddr rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom.id
   let extraSymAddr : SymId → BitVec 64 := fun s =>
     if s == 0 then storageAddr else if s == 1 then roAddr else 0#64
-  let calleeHwcap : Arm64ExtCallee onExit ctx sha2Compress512_ccTable .sysv :=
+  let calleeHwcap : Arm64ExtCallee onExit ctx' sha2Compress512_ccTable .sysv :=
     Arm64ExtCallee.ofAbiCallOk 2 1 0 1 (pl.symAddr getauxvalHwcapSym)
       (fun _ => hwcapInv)
       (fun _ rs => ⌜rs = [hwcapVal]⌝ ∗ hwcapInv)
@@ -227,9 +259,9 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         dsimp only [hwcapCalleeSpec, aapcs64GprVals]
         apply AtomSep.pure_sepConj_elim_left; intro hx0; subst hx0
         exact AtomSep.pure_sepConj_intro_left rfl Entails.rfl)
-      hhwcap
+      hhwcap'
       (by decide +kernel)
-  let calleeSha3 : Arm64ExtCallee onExit ctx sha2Compress512_ccTable .sysv :=
+  let calleeSha3 : Arm64ExtCallee onExit ctx' sha2Compress512_ccTable .sysv :=
     Arm64ExtCallee.ofAbiCallOk 3 2 3 0 sha3Addr
       (fun xs =>
         ⌜xs = [statePtr, blocksPtr, BitVec.ofNat 64 nBlocks] ∧ blocksBytes.length = 128 * nBlocks⌝ ∗
@@ -247,21 +279,22 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         dsimp only [aarch64Sha3CompressSpec, sha512StateAt]
         rw [sha512StateBytes_eq_sha512StateBytesLE]; sep_perm)
       (aarch64_sha3_compress_atom_ok
-        (Entails.trans hctx (by dsimp only [Compress512Ctx, Aarch64Sha3Ctx, Sha512Cst16Ctx]; sep_perm))
+        (Entails.trans (AtomSep.sepConj_mono hctx Entails.rfl)
+          (by dsimp only [Compress512Ctx, Aarch64Sha3Ctx, Sha512Cst16Ctx]; sep_perm))
         statePtr blocksPtr dqBlk initState blocksBytes nBlocks)
       (by decide +kernel)
-  let callees : List (Arm64ExtCallee onExit ctx sha2Compress512_ccTable .sysv) :=
+  let callees : List (Arm64ExtCallee onExit ctx' sha2Compress512_ccTable .sysv) :=
     [calleeHwcap, calleeSha3]
   let entryStack : Nat := 256 + Nat.max 48 hwcapSN
   let abPred : (AllocaId → BitVec 64) → Prop :=
     ProofLib.Arm64.V4.FrameChunksAbLayout sha2Compress512_hints.frameSize sha2Compress512_hints.chunks
-  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom pl :=
+  have hVen : ctx' ⊢ AtomSep.ABI.V2.AtomVeneersLoaded rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom pl :=
     Entails.trans (by sep_frame) <|
       atomVeneersLoaded_of_relocs fun r hr hk => by
         rcases compress512_call_reloc_offsets r hr hk with hoff | hoff
         · rw [hoff]; exact hpl.ven_hwcap
         · rw [hoff]; exact hpl.ven_tail
-  have hLinked : Arm64ProgLinked onExit ctx
+  have hLinked : Arm64ProgLinked onExit ctx'
       (Arm64ExtCallee.progOf 4 0 sha2Compress512_l2 abPred)
       (Arm64ExtCallee.envCtxOf 4 entryAddr callees extraSymAddr)
       (Arm64ExtCallee.stackOf 4 entryStack callees) .sysv :=
@@ -272,9 +305,9 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       (by dsimp only [callees, calleeHwcap, calleeSha3, List.map, Arm64ExtCallee.ofAbiCallOk]; decide +kernel)
       (by dsimp only [callees, calleeHwcap, calleeSha3, List.map, Arm64ExtCallee.ofAbiCallOk]; decide +kernel)
       (fun envCtx hSym hInd hConv hEnvCalls =>
-        sha2Compress512_lowerSoundWith onExit pl ctx envCtx (Nat.max 48 hwcapSN)
+        sha2Compress512_lowerSoundWith onExit pl ctx' envCtx (Nat.max 48 hwcapSN)
           (fun d => Arm64ExtCallee.stackOf 4 entryStack callees d.sym)
-          (Entails.trans hctx (by dsimp only [Compress512Ctx]; sep_perm))
+          (Entails.trans hctx' (by dsimp only [Compress512Ctx]; sep_perm))
           hVen
           (fun d hd => by
             simp only [sha2Compress512_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -347,6 +380,7 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       refine Entails.trans (Q :=
           ⌜xs = [statePtr, blocksPtr, BitVec.ofNat 64 nBlocks] ∧ blocksBytes.length = 128 * nBlocks⌝ ∗
           (∃ₛ b : BitVec 8, ptsToU8 storageAddr .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗
+          AtomSep.cpuSha512 ∗
           hwcapInv ∗ sha512StateAt statePtr .full initState ∗ ptsTo blocksPtr dqBlk blocksBytes ∗
           midAllocaRes AtomSep.IPM.instIpmLogicAtomSep sha2Compress512_l2.allocas ab)
         (by sep_frame) ?_
@@ -354,7 +388,7 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       rw [AtomSep.sepExists_sepConj_left]
       apply AtomSep.sepExists_elim; intro b
       refine Entails.trans (Q := ⌜b = 0xff#8 ∨ b = 1#8⌝ ∗
-          ptsToU8 storageAddr .full b ∗ hwcapInv ∗ sha512StateAt statePtr .full initState ∗
+          ptsToU8 storageAddr .full b ∗ AtomSep.cpuSha512 ∗ hwcapInv ∗ sha512StateAt statePtr .full initState ∗
           ptsTo blocksPtr dqBlk blocksBytes ∗
           midAllocaRes AtomSep.IPM.instIpmLogicAtomSep sha2Compress512_l2.allocas ab)
         (by sep_perm) ?_
@@ -365,13 +399,14 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       let blkPost : List Val → SepProp := fun rets =>
         |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep sha2Compress512_l2.allocas ab ∗
           matchGprList 0 rets fun _ =>
-            (∃ₛ b : BitVec 8, ptsToU8 storageAddr .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗
+            ((∃ₛ b : BitVec 8, ptsToU8 storageAddr .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗
+              AtomSep.cpuSha512) ∗
             hwcapInv ∗
             sha512StateAt statePtr .full ((chunks128 blocksBytes).foldl sha512CompressState initState) ∗
             ptsTo blocksPtr dqBlk blocksBytes)
       have htail :
           ptsTo (ab 0) .full (Val.encodeLE .w64 (.int .w64 statePtr)) ∗
-          ptsToU8 storageAddr .full 1#8 ∗ hwcapInv ∗
+          ptsToU8 storageAddr .full 1#8 ∗ AtomSep.cpuSha512 ∗ hwcapInv ∗
           sha512StateAt statePtr .full initState ∗ ptsTo blocksPtr dqBlk blocksBytes ∗
           ⌜(ab 0).toNat + 160 ≤ 2 ^ 64⌝ ∗ AtomSep.ptsToUninit (ab 0 + 8#64) 152 ∗ emp ⊢
           wpBlockTerm
@@ -386,7 +421,13 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         prog_ext_call! => _
         dsimp only [blkPost, matchGprList]
         prog_reclaim
-        exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono_left _ (Sha512HwStorageInv_of_one pl))
+        refine Entails.trans (by sep_perm : _ ⊢
+          (ptsToU8 storageAddr .full 1#8 ∗ AtomSep.cpuSha512) ∗
+          hwcapInv ∗
+          sha512StateAt statePtr .full ((chunks128 blocksBytes).foldl sha512CompressState initState) ∗
+          ptsTo blocksPtr dqBlk blocksBytes) ?_
+        exact Entails.trans (AtomSep.sepConj_mono_left _ (Sha512HwStorageInv_of_one pl))
+          (by unfold Sha512HwStorageInv; sep_perm)
       rcases hb with rfl | rfl
       · simp only [show (BitVec.zeroExtend 32 (255#8) == 1#32) = false by decide +kernel,
           Bool.false_eq_true, ↓reduceIte]

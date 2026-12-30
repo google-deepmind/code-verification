@@ -13,6 +13,7 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.F128.F128Pure
 
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
+import ProofLib.Arm64.ABI.FrameCert
 import ProofLib.Core.Pure.Bytes
 
 /-!
@@ -895,6 +896,45 @@ private theorem fixtfsi_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
       ↓reduceIte]
     decide
 
+private def addtf3Cert : ProofLib.Arm64.ABI.Frame.AbiFrameCert := {
+  frameSize := 16
+  bodyEntry := 8
+  chunks := [.saved (.gpr 29#5), .saved (.gpr 30#5)]
+  prologueOps :=
+    [.stpPre (.gpr 29#5) (.gpr 30#5) 16,
+     .pureInstr (.addSubImm .W64 .ADD (.gpr 29#5) .sp 0#12 false)]
+  epilogues := [{ entryOff := 12, retOff := 16, ops := [.ldpPost (.gpr 29#5) (.gpr 30#5) 16] }]
+}
+
+private def subtf3Cert : ProofLib.Arm64.ABI.Frame.AbiFrameCert := {
+  frameSize := 32
+  bodyEntry := 12
+  chunks := [.local 16, .saved (.gpr 29#5), .saved (.gpr 30#5)]
+  prologueOps :=
+    [.subSp 32,
+     .stpOff (.gpr 29#5) (.gpr 30#5) 16,
+     .pureInstr (.addSubImm .W64 .ADD (.gpr 29#5) .sp 16#12 false)]
+  epilogues :=
+    [{ entryOff := 36, retOff := 44,
+       ops := [.ldpOff (.gpr 29#5) (.gpr 30#5) 16, .addSp 32] }]
+}
+
+private def multf3Cert : ProofLib.Arm64.ABI.Frame.AbiFrameCert := addtf3Cert
+private def divtf3Cert : ProofLib.Arm64.ABI.Frame.AbiFrameCert := addtf3Cert
+
+private theorem addtf3Cert_pro (rb0 : MachineRegs) :
+    addtf3Cert.prologueRegs rb0 = { rb0 with sp := rb0.sp - 16#64, x29 := rb0.sp - 16#64 } := by
+  open ProofLib.Arm64.ABI.Frame in
+  simp only [addtf3Cert, AbiFrameCert.prologueRegs, applyPrologueOpsRegs_cons,
+    applyPrologueOpsRegs_nil, applyPrologueOpRegs_stpPre, applyPrologueOpRegs_mov_fp]
+
+private theorem subtf3Cert_pro (rb0 : MachineRegs) :
+    subtf3Cert.prologueRegs rb0 = { rb0 with sp := rb0.sp - 32#64, x29 := rb0.sp - 32#64 + 16#64 } := by
+  open ProofLib.Arm64.ABI.Frame in
+  simp only [subtf3Cert, AbiFrameCert.prologueRegs, applyPrologueOpsRegs_cons,
+    applyPrologueOpsRegs_nil, applyPrologueOpRegs_subSp, applyPrologueOpRegs_stpOff,
+    applyPrologueOpRegs_add_fp]; rfl
+
 private theorem addtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (addFn : BitVec 128 → BitVec 128 → BitVec 128) (addStk : Nat)
@@ -905,15 +945,19 @@ private theorem addtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     AbiCallOk onExit (pl.atomAddr addtf3Atom.id)
       (CodeAtomLoaded addtf3Atom pl ∗ ctx)
       (f128BinOpSpec addFn (16 + addStk)) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp
+  open ProofLib.Arm64.ABI.Frame in
+  refine abiCallOk_of_frameCert (cert := addtf3Cert) (subStack := addStk) (by decide +kernel)
+    (sepConj_elim_left _ _) (by dsimp only [f128BinOpSpec, addtf3Cert]; omega) fun rb0 hsp _ => ?_
+  have hsp16 : (rb0.sp - 16#64).toNat % 16 = 0 := by bv_omega
+  rw [addtf3Cert_pro]; change Reaches onExit (pl.atomAddr addtf3Atom.id + 8#64) _ _
   dsimp only [f128BinOpSpec]
-  sym_stack_alloc 16
-  sym_steps
   sym_call hAdd
-  sym_steps
-  sym_stack_free
-  sym_ret
+  rw [← sepConj_assoc]
+  refine reaches_frameExit_ctx (cert := addtf3Cert) (idx := 0)
+    (epi := addtf3Cert.epilogues[0]!) (by decide) (bodyExitRegsOk_of_symCall rfl hcs) ?_
+  rw [epilogueRegs_v0 (by decide)]
+  exact Entails.trans (by sep_perm : _ ⊢ localFrameOwn _ _ ∗ _)
+    (Entails.trans (sepConj_mono (bupd_intro _) Entails.rfl) (bupd_intro _))
 
 private theorem subtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
@@ -925,17 +969,26 @@ private theorem subtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     AbiCallOk onExit (pl.atomAddr subtf3Atom.id)
       (CodeAtomLoaded subtf3Atom pl ∗ ctx)
       (f128BinOpSpec (fun a b => addFn a (f128Neg b)) (32 + addStk)) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp
+  open ProofLib.Arm64.ABI.Frame in
+  refine abiCallOk_of_frameCert (cert := subtf3Cert) (subStack := addStk) (by decide +kernel)
+    (sepConj_elim_left _ _) (by dsimp only [f128BinOpSpec, subtf3Cert]; omega) fun rb0 hsp _ => ?_
+  have hsp32 : (rb0.sp - 32#64).toNat % 16 = 0 := by bv_omega
+  have hloc : localFrameOwn subtf3Cert.chunks (rb0.sp - BitVec.ofNat 64 subtf3Cert.frameSize) =
+      ptsToUninit (rb0.sp - 32#64) 16 := rfl
+  rw [subtf3Cert_pro, hloc]; change Reaches onExit (pl.atomAddr subtf3Atom.id + 12#64) _ _
   dsimp only [f128BinOpSpec]
-  sym_stack_alloc 32
   sym_steps
   sym_call hAdd
-  sym_steps
-  sym_stack_free
-  sym_ret
-  rw [word128OfBytesLE_flipSignByte] at hpure
-  exact hpure
+  rw [← sepConj_assoc]
+  refine reaches_frameExit_ctx (cert := subtf3Cert) (idx := 0)
+    (epi := subtf3Cert.epilogues[0]!) (by decide) (bodyExitRegsOk_of_symCall rfl hcs) ?_
+  rw [epilogueRegs_v0 (by decide), hloc, sepConj_comm]
+  refine Entails.trans (sepConj_mono ?_ ?_) (bupd_intro _)
+  · refine Entails.trans (ptsTo_uninit_of_full _ _) ?_
+    rw [writeSlice_length (by simp [leBytes128, leBytes64])]
+    simp only [leBytes128, leBytes64, List.length_append, List.length_cons, List.length_nil]
+    exact Entails.rfl
+  · exact pure_elim fun hpure => pure_intro (by rwa [word128OfBytesLE_flipSignByte] at hpure)
 
 private theorem multf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
@@ -947,15 +1000,19 @@ private theorem multf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     AbiCallOk onExit (pl.atomAddr multf3Atom.id)
       (CodeAtomLoaded multf3Atom pl ∗ ctx)
       (f128BinOpSpec mulFn (16 + mulStk)) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp
+  open ProofLib.Arm64.ABI.Frame in
+  refine abiCallOk_of_frameCert (cert := multf3Cert) (subStack := mulStk) (by decide +kernel)
+    (sepConj_elim_left _ _) (by dsimp only [f128BinOpSpec, multf3Cert, addtf3Cert]; omega) fun rb0 hsp _ => ?_
+  have hsp16 : (rb0.sp - 16#64).toNat % 16 = 0 := by bv_omega
+  rw [multf3Cert, addtf3Cert_pro]; change Reaches onExit (pl.atomAddr multf3Atom.id + 8#64) _ _
   dsimp only [f128BinOpSpec]
-  sym_stack_alloc 16
-  sym_steps
   sym_call hMul
-  sym_steps
-  sym_stack_free
-  sym_ret
+  rw [← sepConj_assoc]
+  refine reaches_frameExit_ctx (cert := addtf3Cert) (idx := 0)
+    (epi := addtf3Cert.epilogues[0]!) (by decide) (bodyExitRegsOk_of_symCall rfl hcs) ?_
+  rw [epilogueRegs_v0 (by decide)]
+  exact Entails.trans (by sep_perm : _ ⊢ localFrameOwn _ _ ∗ _)
+    (Entails.trans (sepConj_mono (bupd_intro _) Entails.rfl) (bupd_intro _))
 
 private theorem divtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
@@ -967,15 +1024,19 @@ private theorem divtf3_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     AbiCallOk onExit (pl.atomAddr divtf3Atom.id)
       (CodeAtomLoaded divtf3Atom pl ∗ ctx)
       (f128BinOpSpec divFn (16 + divStk)) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp
+  open ProofLib.Arm64.ABI.Frame in
+  refine abiCallOk_of_frameCert (cert := divtf3Cert) (subStack := divStk) (by decide +kernel)
+    (sepConj_elim_left _ _) (by dsimp only [f128BinOpSpec, divtf3Cert, addtf3Cert]; omega) fun rb0 hsp _ => ?_
+  have hsp16 : (rb0.sp - 16#64).toNat % 16 = 0 := by bv_omega
+  rw [divtf3Cert, addtf3Cert_pro]; change Reaches onExit (pl.atomAddr divtf3Atom.id + 8#64) _ _
   dsimp only [f128BinOpSpec]
-  sym_stack_alloc 16
-  sym_steps
   sym_call hDiv
-  sym_steps
-  sym_stack_free
-  sym_ret
+  rw [← sepConj_assoc]
+  refine reaches_frameExit_ctx (cert := addtf3Cert) (idx := 0)
+    (epi := addtf3Cert.epilogues[0]!) (by decide) (bodyExitRegsOk_of_symCall rfl hcs) ?_
+  rw [epilogueRegs_v0 (by decide)]
+  exact Entails.trans (by sep_perm : _ ⊢ localFrameOwn _ _ ∗ _)
+    (Entails.trans (sepConj_mono (bupd_intro _) Entails.rfl) (bupd_intro _))
 
 public section
 

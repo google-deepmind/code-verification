@@ -46,6 +46,8 @@ import LibsignalBinary.Proofs.Protocol.DoubleRatchet2i
 import LibsignalBinary.Proofs.Spqr.RawVecBase
 import GeneratedLean.VDec.SpqrV5RecvCt2ChunkDecomp
 import GeneratedLean.VDec.SpqrV5StatesRecvDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # Location-Aware `EkSentCt1Received::recv_ct2_chunk` & `States::recv` Panics (`Cli.LinkSpqrPanicsEkCt2`)
 Pure `BOk` panic classification and `AbiCallOk` contracts under `CliPanicLocContracts` for
@@ -55,6 +57,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsEkCt2
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk Dfrac Entails MachineRegs SepPersistent SepProp ptsTo ptsToU8 ptsToU64 ptsToUninit sepConj_assoc sepConj_elim_left pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right bupd_intro ptsTo_append ptsTo_uninit_of_full ptsToUninit_add)
 open AtomSep.ABI.V2 (AtomVeneersLoaded FnSpecAt atomVeneersLoaded_of_relocs fnSpecAt_of_abiCallOk_conseq)
@@ -1378,7 +1382,7 @@ private theorem ek_panic_b18_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
         refine beq_eq_false_iff_ne.mpr ?_
         intro heq
         have h0' := congrArg BitVec.toNat heq
-        bv_omega
+        simp only [BitVec.toNat_ofNat] at h0'; omega
       rw [hcomp_ne_b, ite_eq_right (fun h => by cases h)]
       -- B38: dealloc(compBuf, compCap, 1) -> B39
       v5_ipm_do (prog_enter; prog_steps_block)
@@ -1648,7 +1652,7 @@ private theorem ek_panic_b17_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   rw [ekCc1_write]
   dsimp only [ProofLib.V4.Val.as64, sliceConcat3CallSpec]
-  ipm goal split left [h2208_ep, hu2216_16, h1248_c, h1256_c, h1264_c, h1272_c, h1280_c, h1288_c, h576_ep, hct1Full, hheap9]
+  ipm goal split left [h2208_ep, hu2216_16, h1248_c, h1256_c, h1264_c, h1272_c, h1280_c, h1288_c, hroCt, h576_ep, hct1Full, hheap9]
   · ipm update hu2208_8 consuming h2208_ep by
       AtomSep.spatial_ptsTo_bupd_uninit_0 (bs := u64ToBeBytes ep) (len := 8) Entails.rfl (by simp [u64ToBeBytes]) rfl
     have hu2208_join : ptsToUninit (ab 0 + 2208#64) 8 ∗ ptsToUninit (ab 0 + 2216#64) 16 ⊢
@@ -1656,8 +1660,7 @@ private theorem ek_panic_b17_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
       rw [show (24 : Nat) = 8 + 16 by rfl, ptsToUninit_add (by omega), BitVec.add_assoc]; exact Entails.rfl
     ipm have hu2208_24 consuming [hu2208_8, hu2216_16] by hu2208_join
     ipm goal apply by AtomSep.bupd_intro _
-    ipm have hroCtS from hyp hroCt
-    ipm frame [hu2208_24, h1248_c, h1256_c, h1264_c, h1272_c, h1280_c, h1288_c, hroCtS, h576_ep, hct1Full, hheap9]
+    ipm frame [hu2208_24, h1248_c, h1256_c, h1264_c, h1272_c, h1280_c, h1288_c, hroCt, h576_ep, hct1Full, hheap9]
     ipm goal pure
     refine ⟨by bv_omega, rfl, rfl, by bv_omega, by bv_omega,
       by rw [hctLab_len]; omega, by rw [hbe_len]; bv_omega, by rw [hct12_len]; omega,
@@ -1729,7 +1732,7 @@ private theorem ek_panic_b17_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
         intro heq
         have h0' := congrArg BitVec.toNat heq
         rw [hctMacData_len] at hcm_le
-        bv_omega
+        simp only [BitVec.toNat_ofNat] at h0'; omega
       rw [hcm_ne_b, ite_eq_right (fun h => by cases h)]
       ipm goal apply by ek_panic_b18_ok deps a0 decBuf macBuf ct2Buf ss0Buf ssBuf cmBuf
         cmCap pa11 sa11 ep ctMacData (decoded.drop 128) ((hmacWith F auth'.macKey ctMacData).take 32)
@@ -1916,7 +1919,7 @@ private theorem ek_panic_b13_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
         dsimp only [ProofLib.V4.Val.as64, sliceConcat2CallSpec]
         have hscka_len : sckaKeyInfoPrefix.length = 33 := by decide
         have hbe_len : (u64ToBeBytes ep).length = 8 := by rw [hep_max]; decide
-        ipm goal split left [hss0_lo, hss0_hi, H111111, H11, H1, H, H111, hheap5]
+        ipm goal split left [hss0_lo, hss0_hi, H111111, H11, H1, H, H111, hroScka, hheap5]
         · have hlen16 : ∀ v : BitVec 128, (leBytes128 v).length = 16 := fun _ => by simp [leBytes128, leBytes64]
           ipm update hu2344_16 consuming hss0_lo by
             AtomSep.spatial_ptsTo_bupd_uninit_0 (len := 16) Entails.rfl (hlen16 _) rfl
@@ -1947,11 +1950,10 @@ private theorem ek_panic_b13_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
           ipm have h1264 consuming H1 by h1264_n
           ipm have h1272 consuming H by h1272_n
           ipm have h2208 consuming H111 by h2208_n
-          ipm have [[hroSckaS, _], _] from hyp H
           have hheap5_n : m.Heap (pa4 - mallocPhysCost (32#64).toNat) (sa4 - mallocSlotsCost (32#64).toNat) ⊢
               m.Heap (pa4 - mallocPhysCost 32) (sa4 - mallocSlotsCost 32) := Entails.rfl
           ipm have hheap5 consuming hheap5 by hheap5_n
-          ipm frame [hu2344_24, h1248, h1256, h1264, h1272, h2208, hroSckaS, hheap5]
+          ipm frame [hu2344_24, h1248, h1256, h1264, h1272, h2208, hroScka, hheap5]
           ipm goal pure
           refine ⟨rfl, rfl, rfl, by bv_omega, by bv_omega, by omega, by bv_omega, by rw [hscka_len, hbe_len]; decide,
             by rw [hscka_len, hbe_len, show 33 + 8 = 41 from rfl]; omega,
@@ -2025,12 +2027,11 @@ private theorem ek_panic_b13_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
                 List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
               rw [ekCc8_write]
               dsimp only [ProofLib.V4.Val.as64, hkdfToSliceCallSpec]
-              ipm goal split left [hheap7, hss0HeapPts, hinfoPts, hSsPts]
+              ipm goal split left [hheap7, hroZero, hss0HeapPts, hinfoPts, hSsPts]
               · ipm update huSs_32 consuming hSsPts by
                   AtomSep.spatial_ptsTo_bupd_uninit_0 (bs := List.replicate (32#64).toNat 0#8) (len := 32) Entails.rfl (by decide) rfl
                 ipm goal apply by AtomSep.bupd_intro _
-                ipm have [[_, hroZeroS], _] from hyp H
-                ipm frame [hheap7, hroZeroS, hss0HeapPts, hinfoPts, huSs_32]
+                ipm frame [hheap7, hroZero, hss0HeapPts, hinfoPts, huSs_32]
                 ipm goal pure
                 refine ⟨by rw [hsym10], by decide, by bv_omega, by rw [hss0_len],
                   by bv_omega, by rw [hinfo_len], by bv_omega, rfl,
@@ -2140,8 +2141,7 @@ private theorem ek_panic_b13_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
                         rw [show ProofLib.V4.Val.encodeLE ProofLib.V4.MemW.w64 (.int .w64 ct1Buf') = leBytes64 ct1Buf' from rfl]
                         exact Entails.rfl
                       ipm have h56 consuming H by h56_eq
-                      ipm have [_, hroCtS] from hyp H
-                      ipm frame [hroCtS, h0, h8, h48, h56, h64, hu496_672, hauthStack', hct1CapS', hct1BufS', hct1LenS,
+                      ipm frame [hroCt, h0, h8, h48, h56, h64, hu496_672, hauthStack', hct1CapS', hct1BufS', hct1LenS,
                         h1248, h1256, h1264, h1272, hu1280_928, h2208_ep, hu2216_120,
                         hinfoCapU64, hinfoBufU64, hinfoLenU64,
                         hct1Pts', hct1Uninit', hct1Blk', hct2HeapPts, hMacPts, hheap9, habort]
@@ -2159,8 +2159,7 @@ private theorem ek_panic_b13_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
                       hab_mod hab_bnd hmac_bnd hct2_bnd hct1Cap_ge hct1_63 hct1_ne hct1Buf_bnd
                       hroBnd.2.2 hep_max hrk_len hmk_len hct1_len hdec160 hcmp_false
                       (by dsimp only [pa7] at hpa8; omega) (by dsimp only [sa7] at hsa8; omega)
-                    ipm have [_, hroCtS] from hyp H
-                    ipm frame [hroCtS, h0, h8, h48, h56, h64, hu496_672, hauthStack', hct1CapS, hct1BufS, hct1LenS,
+                    ipm frame [hroCt, h0, h8, h48, h56, h64, hu496_672, hauthStack', hct1CapS, hct1BufS, hct1LenS,
                       h1248, h1256, h1264, h1272, hu1280_928, h2208_ep, hu2216_120,
                       hinfoCapU64, hinfoBufU64, hinfoLenU64,
                       hct1Pts, hct1Uninit, hct1Blk, hct2HeapPts, hMacPts, hheap8, habort]
@@ -2175,7 +2174,7 @@ private theorem ek_panic_b10_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
     (ct2Vec : List.Vector (BitVec 8) 128)
     (ab : AllocaId → BitVec 64) (R : SepProp)
     (hab_mod : (ab 0).toNat % 16 = 0) (hab_bnd : (ab 0).toNat + 2400 ≤ 2 ^ 64)
-    (ha1_al : a1.toNat % 8 = 0) (ha1_bnd : a1.toNat + 504 ≤ 2 ^ 64)
+    (_ha1_al : a1.toNat % 8 = 0) (ha1_bnd : a1.toNat + 504 ≤ 2 ^ 64)
     (_hdecBuf_bnd : decBuf.toNat + 128 ≤ 2 ^ 64)
     (hmac_bnd : macBuf.toNat + 32 ≤ 2 ^ 64)
     (hct2_bnd : ct2Buf.toNat + 128 ≤ 2 ^ 64)
@@ -2371,7 +2370,6 @@ private theorem ek_panic_b10_ok {F : ShaCompress} {K : MlKem} {onExit : ProcessO
         show (2208#64 + 64#64 : BitVec 64) = 2272#64 by rfl, show (2208#64 + 80#64 : BitVec 64) = 2288#64 by rfl,
         show (2208#64 + 96#64 : BitVec 64) = 2304#64 by rfl, show (2208#64 + 112#64 : BitVec 64) = 2320#64 by rfl]
     rw [h2208_rw, ptsTo_128_split ct2Buf hdecTake128_len]
-    ipm have [[hroS, hroZ], hroC] from hyp H1
     ipm frame!
     ipm exit; exact AtomSep.sepExists_intro (Φ := fun P : SepProp => P) _
 
@@ -2628,7 +2626,8 @@ private theorem ek_sent_ct1_panic_lower_start {F : ShaCompress} {K : MlKem}
                   have h56_norm : ptsToUninit (ab 0 + 48#64 + 8#64) (16 - 8) ⊢
                       ptsToUninit (ab 0 + 56#64) 8 := by
                     rw [BitVec.add_assoc]; exact Entails.rfl
-                  ipm have hu56 consuming H125 by h56_norm
+                  ipm ctx rename H1 to h48_p
+                  ipm have hu56 consuming H1 by h56_norm
                   have hmc32p : mallocPhysCost 32 ≤ maxUpTo mallocPhysCost 32 := le_maxUpTo mallocPhysCost (by omega)
                   have hmc32s : mallocSlotsCost 32 ≤ maxUpTo mallocSlotsCost 32 := le_maxUpTo mallocSlotsCost (by omega)
                   ipm goal apply by ek_panic_b10_ok deps a0 a1 decBuf macBuf ct2Buf decCap
@@ -2640,7 +2639,9 @@ private theorem ek_sent_ct1_panic_lower_start {F : ShaCompress} {K : MlKem}
                     hdkv hct1v hct2v hcmp_false
                     (by dsimp only [ekSentCt1PhysNeed, auth0] at hpa ⊢; omega)
                     (by dsimp only [ekSentCt1SlotsNeed, auth0] at hsa ⊢; omega)
-                  ipm have [[[_, hroS], hroZ], hroC] from hyp H11
+                  ipm have hroS from hyp H3
+                  ipm have hroZ from hyp H2
+                  ipm have hroC from hyp H21
                   have h128_u : ptsToUninit ct2Buf (128#64).toNat ⊢ ptsToUninit ct2Buf 128 := Entails.rfl
                   have h128_h : m.Heap (pa2 - mallocPhysCost 32 - mallocPhysCost (128#64).toNat)
                       (sa2 - mallocSlotsCost 32 - mallocSlotsCost (128#64).toNat) ⊢
@@ -2648,8 +2649,9 @@ private theorem ek_sent_ct1_panic_lower_start {F : ShaCompress} {K : MlKem}
                       (sa2 - mallocSlotsCost 32 - mallocSlotsCost 128) := Entails.rfl
                   ipm have huCt2_128 consuming huCt2_128 by h128_u
                   ipm have hheap4 consuming hheap4 by h128_h
-                  ipm frame [hroS, hroZ, hroC, H, H111, hu16_32, H1, hu56, hu496_rest,
+                  ipm frame [hroS, hroZ, hroC, H151, H111, hu16_32, h48_p, hu56, H17, hu496_rest,
                     hauthOwn, hdkOwn, hct1Own, hepOwn, hdecCt2Pts, huCt2_128, hMacPts, hheap4, habort]
+                  ipm frame!
                   ipm exit; exact AtomSep.sepExists_intro (Φ := fun P : SepProp => P) _
 
 set_option maxHeartbeats 2000000 in

@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Crypto.Sha2.HaclPure
 import LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase
 import LibsignalBinary.Proofs.Crypto.Sha2.HaclApi
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `libcrux_hmac::hmac` (`Algorithm::Sha256`) (`Crypto.Hmac.LibcruxHmac`)
@@ -38,6 +39,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.Hmac.LibcruxHmac
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

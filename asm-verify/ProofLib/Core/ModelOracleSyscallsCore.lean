@@ -131,9 +131,27 @@ private theorem linuxSyscallStep_ptsTo_of_uninit {env : LinuxSyscallEnv} {h : Sy
   subst hlen
   exact linuxSyscallStep_weaken_pre (fun _ _ _ hfr => linuxMemRel_ptsTo_to_uninit hfr) hs
 
+private theorem fs_lookupFd_eq_ok_of_fds {fs : FsState} {rawFd : BitVec 32} {fd : BitVec 64}
+    {desc : FdEntry} (hfd : rawFd.zeroExtend 64 = fd) (hslt : rawFd.slt 0#32 = false)
+    (hfds : fs.fds fd = some desc) :
+    fs.lookupFd rawFd = .ok (fd, desc) := by
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hfds)
+  simp only [FsState.lookupFd, hlu, hfd, hof]
+
+private theorem fs_lookupFdSlot_neg {fs : FsState} {rawFd : BitVec 32}
+    (hneg : rawFd.slt 0#32 = true) :
+    fs.lookupFdSlot rawFd = .errno 9#64 := by
+  simp [FsState.lookupFdSlot, hneg]
+
+private theorem fs_lookupFd_neg {fs : FsState} {rawFd : BitVec 32}
+    (hneg : rawFd.slt 0#32 = true) :
+    fs.lookupFd rawFd = .errno 9#64 := by
+  simp [FsState.lookupFd, FsState.lookupFdSlot, hneg]
+
 private theorem linuxStep_upd_fdOwn {env : LinuxSyscallEnv} {h : SyscallHandler}
     {args : SyscallArgs} {fd : BitVec 64} {desc desc' : FdEntry} {ret : BitVec 64}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hne_stdio : desc.kind ≠ .stdio)
     (hdet : ∀ (m : Memory) (os : LinuxOsState),
       os.fs.fds fd = some desc →
       h env.abi args m os = SyscallResult.retVal m (os.setFs (os.fs.setFd fd (some desc'))) ret)
@@ -143,11 +161,11 @@ private theorem linuxStep_upd_fdOwn {env : LinuxSyscallEnv} {h : SyscallHandler}
       (LinuxMemFrag.fragFdOwn fd (.own 1) desc) onExit onOom
       (fun r f => r = ret ∧ f = LinuxMemFrag.fragFdOwn fd (.own 1) desc') := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio hne_stdio hrel
   rw [hdet m os hsfd]
   exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     LinuxMemFrag.fragFdOwn fd (.own 1) desc',
-    fun _ hfr => linuxMemRel_upd_fd hfr hkind hacc, rfl, rfl⟩
+    fun _ hfr => linuxMemRel_upd_fd hfr hkind hacc (fun h => hne_stdio h.1), rfl, rfl⟩
 
 /-! ## 2. `getrandom` (`AsmCore.execGetrandomRel`) -/
 
@@ -253,14 +271,20 @@ theorem linuxStep_clock_gettime_uninit {env : LinuxSyscallEnv} {args : SyscallAr
         ret = 0#64 ∧
         ∃ ts : Timespec, f = LinuxMemFrag.fragPtsTo args.a1 (.own 1) (encodeTimespec ts)) := by
   intro m os hva hsig hrel
-  obtain ⟨_, hcw16⟩ := linuxMemRel_ptsToUninit_canWrite hrel
+  obtain ⟨hperm, hcw16⟩ := linuxMemRel_ptsToUninit_canWrite hrel
+  have hva16 : args.a1.toNat + TIMESPEC_SIZE ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]
+    refine va_bound_of_userVaMappedCore env.cfg.vaLimit_le hva (by decide) (by decide) fun i hi => ?_
+    have hi16 : i < 16 := hi
+    have hdiff := LinuxMem.sub_add_ofNat64_toNat (addr := args.a1) (i := i) (by omega)
+    rw [(hperm _ (by omega)).1]; rfl
   have hnle : ¬ ((args.a0.truncate 32).toNat > 7) := by omega
   have hstep_iff : ∀ P : SyscallResult → Prop,
       execClockGettimeRel env.abi args m os P ↔
         ∃ ts : Timespec, P (SyscallResult.retVal (m.writeBytes args.a1 (encodeTimespec ts)) os 0#64) :=
     fun P => by
       unfold execClockGettimeRel
-      simp only [hnle, ↓reduceIte, hcw16, Bool.not_true, Bool.false_eq_true]
+      simp only [hnle, ↓reduceIte, hva16, decide_true, hcw16, Bool.not_true, Bool.false_eq_true]
   refine ⟨⟨SyscallResult.retVal (m.writeBytes args.a1 (encodeTimespec {})) os 0#64,
       fun P hP => (hstep_iff P).mpr ⟨{}, hP⟩⟩,
     fun P hP => ?_⟩
@@ -303,13 +327,16 @@ theorem linuxStep_fcntl_getfd {env : LinuxSyscallEnv} {args : SyscallArgs}
         ret = (if desc.cloexec then 1#64 else 0#64) ∧
         f = LinuxMemFrag.fragFdOwn fd dq desc) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hrelE⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, hsfd⟩ := fdsEntryRel_exists_offset hrelE
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hsfd)
+  have hcl : slot.cloexec = desc.cloexec := congrArg FdEntry.cloexec hof
   have heq : execFcntl env.abi args m os =
       SyscallResult.retVal m os (if desc.cloexec then 1#64 else 0#64) := by
-    unfold execFcntl FsState.lookupFd
+    unfold execFcntl
     rcases hkind with hk | hk | hk <;>
-      simp only [hcmd, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hk, beq_self_eq_true]
+      simp only [hlu, hof, hcmd, hk, hcl, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
   rw [heq]
   exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig, LinuxMemFrag.fragFdOwn fd dq desc,
     fun _ h => h, rfl, rfl⟩
@@ -329,13 +356,21 @@ theorem linuxStep_fcntl_setfd {env : LinuxSyscallEnv} {args : SyscallArgs}
         ret = 0#64 ∧
         f = LinuxMemFrag.fragFdOwn fd (.own 1)
           { desc with cloexec := (args.a2 &&& 1#64) != 0#64 }) := by
-  refine linuxStep_upd_fdOwn fun m os hsfd => ?_
+  refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
+  obtain ⟨_, _, hrelE⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, hsfd⟩ := fdsEntryRel_exists_offset hrelE
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hsfd)
   have hcmd_ne : (F_SETFD_W32 == F_GETFD_W32) = false := by decide
-  unfold execFcntl FsState.lookupFd
-  rcases hkind with hk | hk | hk <;>
-    simp only [hcmd, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hk,
-      hcmd_ne, beq_self_eq_true]
+  have heq : execFcntl env.abi args m os =
+      SyscallResult.retVal m (os.setFs (os.fs.setFdCloexec fd ((args.a2 &&& 1#64) != 0#64))) 0#64 := by
+    unfold execFcntl
+    rcases hkind with hk | hk | hk <;>
+      simp only [hlu, hfd, hof, hcmd, hk, hcmd_ne, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+  rw [heq]
+  exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
+    LinuxMemFrag.fragFdOwn fd (.own 1) { desc with cloexec := (args.a2 &&& 1#64) != 0#64 },
+    fun _ hfr => linuxMemRel_upd_fd_cloexec hfr, rfl, rfl⟩
 
 /-- `fcntl` with `cmd = F_GETFL` (`3`) on an open `.localFile` or `.localDir` descriptor,
     preserving `fragFdOwn fd dq desc` for any fraction `dq` and returning
@@ -353,21 +388,21 @@ theorem linuxStep_fcntl_getfl {env : LinuxSyscallEnv} {args : SyscallArgs}
         ret = fdStatusFlags env.abi desc ∧
         f = LinuxMemFrag.fragFdOwn fd dq desc) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  have hne_stdio : desc.kind ≠ .stdio := by rcases hkind with hk | hk <;> simp [hk]
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio hne_stdio hrel
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
-  have hk_not_stdio : (desc.kind == .stdio) = false := by
-    rcases hkind with hk | hk <;> (rw [hk]; decide)
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hsfd)
   have hne1 : (F_GETFL_W32 == F_GETFD_W32) = false := by decide
   have hne2 : (F_GETFL_W32 == F_SETFD_W32) = false := by decide
   have hne3 : (F_GETFL_W32 == F_DUPFD_W32 || F_GETFL_W32 == F_DUPFD_CLOEXEC_W32) = false := by decide
   have heq : execFcntl env.abi args m os =
       SyscallResult.retVal m os (fdStatusFlags env.abi desc) := by
-    unfold execFcntl FsState.lookupFd
-    rcases hkind with hk | hk <;>
-      simp only [hcmd, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hk,
-        hne1, hne2, hne3, beq_self_eq_true,
-        show (FdKind.localFile == .stdio) = false from rfl,
-        show (FdKind.localDir == .stdio) = false from rfl]
+    unfold execFcntl
+    rcases hkind with hk | hk
+    · simp only [hlu, hof, hcmd, hk, hne1, hne2, hne3, Bool.false_eq_true, beq_self_eq_true,
+        ↓reduceIte, show (FdKind.localFile == .stdio) = false from rfl]
+    · simp only [hlu, hof, hcmd, hk, hne1, hne2, hne3, Bool.false_eq_true, beq_self_eq_true,
+        ↓reduceIte, show (FdKind.localDir == .stdio) = false from rfl]
   rw [heq]
   exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig, LinuxMemFrag.fragFdOwn fd dq desc,
     fun _ h => h, rfl, rfl⟩
@@ -389,16 +424,16 @@ theorem stdioStatusFlags_nonneg {abi : SyscallAbi} {fs : FsState} {fd : BitVec 6
     unfold stdioStatusFlags
     have hacc : ∀ m : FdAccessMode, (match m with | .rdonly => (0#64 : BitVec 64) | .wronly => 1#64 | .rdwr => 2#64).toNat < 2 ^ 31 := by
       intro m; cases m <;> decide
-    cases fs.stdioKindOf fd desc with
-    | pipe => exact hacc desc.accMode
-    | tty | regFile =>
-      dsimp only
-      split
-      · rename_i fl _
-        simp only [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
-        have hfl := fl.isLt
-        rw [Nat.mod_eq_of_lt (by omega)]; exact hfl
-      · have hor : ∀ a b : BitVec 64, a.toNat < 2 ^ 31 → b.toNat < 2 ^ 31 → (a ||| b).toNat < 2 ^ 31 := by
+    dsimp only
+    split
+    · rename_i fl _
+      simp only [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
+      have hfl := fl.isLt
+      rw [Nat.mod_eq_of_lt (by omega)]; exact hfl
+    · cases fs.stdioKindOf fd desc with
+      | pipe => exact hacc desc.accMode
+      | tty | regFile =>
+        have hor : ∀ a b : BitVec 64, a.toNat < 2 ^ 31 → b.toNat < 2 ^ 31 → (a ||| b).toNat < 2 ^ 31 := by
           intro a b ha hb
           rw [BitVec.toNat_or]
           exact Nat.or_lt_two_pow ha hb
@@ -422,18 +457,21 @@ theorem linuxStep_fcntl_getfl_stdio_fd {env : LinuxSyscallEnv} {args : SyscallAr
         ret.toNat < 2 ^ 31 ∧ (ret.truncate 32).msb = false ∧
         f = LinuxMemFrag.fragFdOwn fd dq desc) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hrelE⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨off', hsfd⟩ := fdsEntryRel_exists_offset hrelE
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hsfd)
   have hne1 : (F_GETFL_W32 == F_GETFD_W32) = false := by decide
   have hne2 : (F_GETFL_W32 == F_SETFD_W32) = false := by decide
   have hne3 : (F_GETFL_W32 == F_DUPFD_W32 || F_GETFL_W32 == F_DUPFD_CLOEXEC_W32) = false := by decide
+  let desc' : FdEntry := { desc with offset := off' }
   have heq : execFcntl env.abi args m os =
-      SyscallResult.retVal m os (stdioStatusFlags env.abi os.fs fd desc) := by
-    unfold execFcntl FsState.lookupFd
-    simp only [hcmd, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
-      hne1, hne2, hne3, beq_self_eq_true, show (FdKind.stdio == FdKind.stdio) = true from rfl]
+      SyscallResult.retVal m os (stdioStatusFlags env.abi os.fs fd desc') := by
+    unfold execFcntl
+    simp only [hlu, hfd, hof, desc', hcmd, hkind, hne1, hne2, hne3, Bool.false_eq_true,
+      beq_self_eq_true, ↓reduceIte, show (FdKind.stdio == FdKind.stdio) = true from rfl]
   rw [heq]
-  obtain ⟨hlt, hmsb⟩ := stdioStatusFlags_nonneg (fs := os.fs) (fd := fd) (desc := desc) hlarge
+  obtain ⟨hlt, hmsb⟩ := stdioStatusFlags_nonneg (fs := os.fs) (fd := fd) (desc := desc') hlarge
   exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig, LinuxMemFrag.fragFdOwn fd dq desc,
     fun _ h => h, hlt, hmsb, rfl⟩
 
@@ -444,8 +482,7 @@ theorem linuxStep_fcntl_neg_ebadf {env : LinuxSyscallEnv} {args : SyscallArgs}
     LinuxSyscallStep env (SyscallHandlerRel.ofFn execFcntl) args {} onExit onOom
       (fun ret f => ret = -EBADF ∧ f = {}) :=
   LinuxSyscallStep.ofPureRet fun m os _ _ => by
-    unfold execFcntl FsState.lookupFd; simp only [hneg, ↓reduceIte]
-    rfl
+    unfold execFcntl; rw [fs_lookupFdSlot_neg hneg]; rfl
 
 /-! ## 5. `fstat` (`AsmCore.execFstat`) -/
 
@@ -478,12 +515,20 @@ theorem linuxStep_fstat_file_uninit {env : LinuxSyscallEnv} {args : SyscallArgs}
   have hbs_len : bs.length = env.statLen := by
     rw [← hbs_def]; exact env.length_encodeStat desc.ino inode (tree.linkCount desc.ino)
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  have hne_stdio : desc.kind ≠ .stdio := by rcases hkind with hk | hk <;> simp [hk]
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio hne_stdio (linuxMemRel_mono_left hrel)
   obtain ⟨_, htree⟩ := linuxMemRel_fsTree_eq
     (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))
-  obtain ⟨_, hcw⟩ := linuxMemRel_ptsToUninit_canWrite
-    (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))
+  have hrel_u := linuxMemRel_mono_right (linuxMemRel_mono_right hrel)
+  obtain ⟨hperm, hcw⟩ := linuxMemRel_ptsToUninit_canWrite hrel_u
+  have hlen64 := linuxMemRel_ptsToUninit_len_le hrel_u
+  have hva_stat : args.a1.toNat + env.statLen ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]
+    refine va_bound_of_userVaMappedCore env.cfg.vaLimit_le hva env.statLen_pos hlen64 fun i hi => ?_
+    have hdiff := LinuxMem.sub_add_ofNat64_toNat (addr := args.a1) (i := i) (by omega)
+    rw [(hperm _ (by omega)).1]; rfl
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have hk_bad : (!(desc.kind == .localFile || desc.kind == .localDir ||
       desc.kind == .memfd || desc.kind == .oPath)) = false := by
     rcases hkind with hk | hk <;> (rw [hk]; decide)
@@ -493,10 +538,13 @@ theorem linuxStep_fstat_file_uninit {env : LinuxSyscallEnv} {args : SyscallArgs}
     rcases hkind with hk | hk <;> (rw [hk]; decide)
   have heq : execFstat env.abi args m os =
       SyscallResult.retVal (m.writeBytes args.a1 bs) os 0#64 := by
-    unfold execFstat FsState.lookupFd
-    simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hk_ns, hk_nu, hk_bad, htree]
-    change (if !m.canWrite args.a1 statBytes.length then _ else SyscallResult.retVal (m.writeBytes args.a1 statBytes) os 0#64) = _
-    simp only [hbs_def, hbs_len, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    unfold execFstat
+    rw [hlu]
+    simp only [Bool.false_eq_true, ↓reduceIte, hk_ns, hk_nu, hk_bad, htree]
+    change (if !decide (args.a1.toNat + statBytes.length ≤ env.abi.userVaLimit.toNat) then _
+            else if !m.canWrite args.a1 statBytes.length then _
+            else SyscallResult.retVal (m.writeBytes args.a1 statBytes) os 0#64) = _
+    simp only [hbs_def, hbs_len, hva_stat, decide_true, hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [heq]
   refine ⟨LinuxMem.writeBytes_keepsFrozen (hbs_len.symm ▸ hcw), rfl, rfl, rfl,
     LinuxMem.writeBytes_userVaMapped hva args.a1 bs, hsig,
@@ -550,8 +598,7 @@ theorem linuxStep_fstat_neg_ebadf {env : LinuxSyscallEnv} {args : SyscallArgs}
     LinuxSyscallStep env (SyscallHandlerRel.ofFn execFstat) args {} onExit onOom
       (fun ret f => ret = -EBADF ∧ f = {}) :=
   LinuxSyscallStep.ofPureRet fun m os _ _ => by
-    unfold execFstat FsState.lookupFd; simp only [hneg, ↓reduceIte]
-    rfl
+    unfold execFstat; rw [fs_lookupFd_neg hneg]; rfl
 
 /-! ## 6. `lseek` (`AsmCore.execLseek`) -/
 
@@ -584,9 +631,10 @@ theorem linuxStep_lseek_set {env : LinuxSyscallEnv} {args : SyscallArgs}
       (fun ret f =>
         ret = BitVec.ofNat 64 newPos ∧
         f = LinuxMemFrag.fragFdOwn fd (.own 1) { desc with offset := newPos }) := by
-  refine linuxStep_upd_fdOwn fun m os hsfd => ?_
+  refine linuxStep_upd_fdOwn (by simp [hkind]) fun m os hsfd => ?_
   have hfs_max : FS_SAFE_MAX_FILESIZE = 0xffffffff := rfl
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have ha1_int : args.a1.toInt = (args.a1.toNat : Int) := by
     rw [BitVec.toInt_eq_toNat_cond]; simp [show 2 * args.a1.toNat < 2 ^ 64 by omega]
   have h34 : (SEEK_SET_W32 == 3#32 || SEEK_SET_W32 == 4#32) = false := by decide
@@ -594,8 +642,8 @@ theorem linuxStep_lseek_set {env : LinuxSyscallEnv} {args : SyscallArgs}
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]; omega
   have hsafe_off : decide ((args.a1.toNat : Int) ≥ Int.ofNat FS_SAFE_MAX_FILESIZE) = false :=
     decide_eq_false (by change ¬ ((args.a1.toNat : Int) ≥ (FS_SAFE_MAX_FILESIZE : Int)); omega)
-  unfold execLseek FsState.lookupFd
-  simp only [hwhence, ha1_int, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  unfold execLseek
+  simp only [hlu, hwhence, ha1_int, Bool.false_eq_true, ↓reduceIte, hkind,
     show (FdKind.localFile == .stdio) = false from rfl,
     show (FdKind.localFile == .oPath) = false from rfl,
     show (FdKind.localFile == .devUrandom) = false from rfl,
@@ -622,12 +670,13 @@ theorem linuxStep_lseek_cur {env : LinuxSyscallEnv} {args : SyscallArgs}
       (fun ret f =>
         ret = BitVec.ofNat 64 newPos ∧
         f = LinuxMemFrag.fragFdOwn fd (.own 1) { desc with offset := newPos }) := by
-  refine linuxStep_upd_fdOwn fun m os hsfd => ?_
+  refine linuxStep_upd_fdOwn (by simp [hkind]) fun m os hsfd => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have h34 : (SEEK_CUR_W32 == 3#32 || SEEK_CUR_W32 == 4#32) = false := by decide
   have h10 : (SEEK_CUR_W32 == SEEK_SET_W32) = false := by decide
-  unfold execLseek FsState.lookupFd
-  simp only [hwhence, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  unfold execLseek
+  simp only [hlu, hwhence, Bool.false_eq_true, ↓reduceIte, hkind,
     show (FdKind.localFile == .stdio) = false from rfl,
     show (FdKind.localFile == .oPath) = false from rfl,
     show (FdKind.localFile == .devUrandom) = false from rfl,
@@ -659,14 +708,15 @@ theorem linuxStep_lseek_file {env : LinuxSyscallEnv} {args : SyscallArgs}
             LinuxMemFrag.fragFsTree dqFs tree) := by
   intro newPos
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) (linuxMemRel_mono_left hrel)
   obtain ⟨_, htree⟩ := linuxMemRel_fsTree_eq (linuxMemRel_mono_right hrel)
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   let desc' : FdEntry := { desc with offset := newPos }
   have heq : execLseek env.abi args m os =
       SyscallResult.retVal m (os.setFs (os.fs.setFd fd (some desc'))) (BitVec.ofNat 64 newPos) := by
-    unfold execLseek FsState.lookupFd
-    simp only [desc', newPos, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    unfold execLseek
+    simp only [hlu, desc', newPos, Bool.false_eq_true, ↓reduceIte, hkind,
       show (FdKind.localFile == .stdio) = false from rfl,
       show (FdKind.localFile == .oPath) = false from rfl,
       show (FdKind.localFile == .devUrandom) = false from rfl,
@@ -719,7 +769,7 @@ theorem linuxStep_lseek_file {env : LinuxSyscallEnv} {args : SyscallArgs}
       (LinuxMemFrag.fragFdOwn fd (.own 1) desc' • LinuxMemFrag.fragFsTree dqFs tree) • frame := by
     ac_rfl
   rw [← hperm_out]
-  exact linuxMemRel_upd_fd (hperm_in ▸ hfr)
+  exact linuxMemRel_upd_fd (hperm_in ▸ hfr) (hns := by simp [hkind])
 
 /-- `lseek` with `whence = SEEK_END` (`2`) on an open `.localFile` descriptor, updating
     `offset := ((fileLen : Int) + args.a1.toInt).toNat` below `FS_SAFE_MAX_FILESIZE` against
@@ -760,8 +810,7 @@ theorem linuxStep_lseek_neg_ebadf {env : LinuxSyscallEnv} {args : SyscallArgs}
     LinuxSyscallStep env (SyscallHandlerRel.ofFn execLseek) args {} onExit onOom
       (fun ret f => ret = -EBADF ∧ f = {}) :=
   LinuxSyscallStep.ofPureRet fun m os _ _ => by
-    unfold execLseek FsState.lookupFd; simp only [hneg, ↓reduceIte]
-    rfl
+    unfold execLseek; simp only [fs_lookupFd_neg hneg]; rfl
 
 /-- `lseek` with `whence = SEEK_SET` (`0`) on an open `.localDir` descriptor, setting
     `offset := args.a1.toNat` (`args.a1.toNat < 2 ^ 63`) without requiring `fragFsEntries`. -/
@@ -780,14 +829,15 @@ theorem linuxStep_lseek_dir_set {env : LinuxSyscallEnv} {args : SyscallArgs}
       (fun ret f =>
         ret = BitVec.ofNat 64 newPos ∧
         f = LinuxMemFrag.fragFdOwn fd (.own 1) { desc with offset := newPos, dirSnapshot := newSnap }) := by
-  refine linuxStep_upd_fdOwn fun m os hsfd => ?_
+  refine linuxStep_upd_fdOwn (by simp [hkind]) fun m os hsfd => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have ha1_int : args.a1.toInt = (args.a1.toNat : Int) := by
     rw [BitVec.toInt_eq_toNat_cond]; simp [show 2 * args.a1.toNat < 2 ^ 64 by omega]
   have hbad_off : ((args.a1.toNat : Int) < 0 || (args.a1.toNat : Int) ≥ 2 ^ 63) = false := by
     simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]; omega
-  unfold execLseek FsState.lookupFd
-  simp only [hwhence, ha1_int, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  unfold execLseek
+  simp only [hlu, hwhence, ha1_int, Bool.false_eq_true, ↓reduceIte, hkind,
     show (FdKind.localDir == .stdio) = false from rfl,
     show (FdKind.localDir == .oPath) = false from rfl,
     show (FdKind.localDir == .devUrandom) = false from rfl,
@@ -813,8 +863,9 @@ theorem linuxStep_lseek_dir_cur {env : LinuxSyscallEnv} {args : SyscallArgs}
       (fun ret f =>
         ret = BitVec.ofNat 64 newPos ∧
         f = LinuxMemFrag.fragFdOwn fd (.own 1) { desc with offset := newPos, dirSnapshot := newSnap }) := by
-  refine linuxStep_upd_fdOwn fun m os hsfd => ?_
+  refine linuxStep_upd_fdOwn (by simp [hkind]) fun m os hsfd => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have h10 : (SEEK_CUR_W32 == SEEK_SET_W32) = false := by decide
   have hbad_off : (decide ((Int.ofNat desc.offset + args.a1.toInt) < 0) ||
       decide ((Int.ofNat desc.offset + args.a1.toInt) ≥ 2 ^ 63)) = false := by
@@ -822,8 +873,8 @@ theorem linuxStep_lseek_dir_cur {env : LinuxSyscallEnv} {args : SyscallArgs}
     change ¬ ((desc.offset : Int) + args.a1.toInt < 0) ∧
       ¬ ((desc.offset : Int) + args.a1.toInt ≥ 2 ^ 63)
     omega
-  unfold execLseek FsState.lookupFd
-  simp only [hwhence, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  unfold execLseek
+  simp only [hlu, hwhence, Bool.false_eq_true, ↓reduceIte, hkind,
     show (FdKind.localDir == .stdio) = false from rfl,
     show (FdKind.localDir == .oPath) = false from rfl,
     show (FdKind.localDir == .devUrandom) = false from rfl,
@@ -851,11 +902,12 @@ theorem linuxStep_lseek_dir_einval {env : LinuxSyscallEnv} {args : SyscallArgs}
       (LinuxMemFrag.fragFdOwn fd dq desc) onExit onOom
       (fun ret f => ret = -EINVAL ∧ f = LinuxMemFrag.fragFdOwn fd dq desc) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel
   have hslt := slt_zero32_false_of_zeroExtend64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have heq : execLseek env.abi args m os = SyscallResult.retVal m os (-EINVAL) := by
-    unfold execLseek FsState.lookupFd
-    simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    unfold execLseek
+    simp only [hlu, Bool.false_eq_true, ↓reduceIte, hkind,
       show (FdKind.localDir == .stdio) = false from rfl,
       show (FdKind.localDir == .oPath) = false from rfl,
       show (FdKind.localDir == .devUrandom) = false from rfl,
@@ -1045,9 +1097,11 @@ theorem linuxStep_read_devUrandom_uninit {env : LinuxSyscallEnv} {args : Syscall
   refine linuxStep_devUrandom_read_common hreadable hlfs hcount hpos fun m os P hrel_fd => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd
     (Nat.lt_trans (linuxMemRel_fd_lt_maxOpenFds hrel_fd) (by decide))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel_fd
-  unfold execReadRel FsState.lookupFd
-  simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel_fd
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
+  unfold execReadRel
+  rw [hlu]
+  simp only [↓reduceIte, hkind,
     show (FdKind.devUrandom == .devUrandom) = true from rfl]
 
 /-- `read` on an open readable `.devUrandom` descriptor with `0 < args.a2.toNat ≤ MAX_RW_COUNT`
@@ -1092,14 +1146,16 @@ theorem linuxStep_read_devUrandom_zero {env : LinuxSyscallEnv} {args : SyscallAr
   intro m os hva_m hsig hrel
   have hslt := slt_zero32_false_of_zeroExtend64 hfd
     (Nat.lt_trans (linuxMemRel_fd_lt_maxOpenFds hrel) (by decide))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have hva_f : decide (args.a1.toNat + (0#64 : BitVec 64).toNat > env.abi.userVaLimit.toNat) = false := by
     rw [env.vaLimit_eq]; exact decide_eq_false (by simp; omega)
   have hlfs_f : decide (0 + (0#64 : BitVec 64).toNat > MAX_LFS_FILESIZE) = false := by decide
   have hstep_iff : ∀ P : SyscallResult → Prop,
       execReadRel env.abi args m os P ↔ P (SyscallResult.retVal m os 0#64) := fun P => by
-    unfold execReadRel execDevUrandomReadRel FsState.lookupFd
-    simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    unfold execReadRel execDevUrandomReadRel
+    rw [hlu]
+    simp only [Bool.false_eq_true, ↓reduceIte, hkind,
       show (FdKind.devUrandom == .devUrandom) = true from rfl,
       hreadable, Bool.not_true, hcount0, hva_f, hlfs_f]
     simp
@@ -1132,9 +1188,10 @@ theorem linuxStep_pread64_devUrandom_uninit {env : LinuxSyscallEnv} {args : Sysc
   refine linuxStep_devUrandom_read_common hreadable hlfs hcount hpos fun m os P hrel_fd => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd
     (Nat.lt_trans (linuxMemRel_fd_lt_maxOpenFds hrel_fd) (by decide))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel_fd
-  unfold execPread64Rel FsState.lookupFd
-  simp only [hpos_nonneg, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel_fd
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
+  unfold execPread64Rel
+  simp only [hpos_nonneg, hlu, Bool.false_eq_true, ↓reduceIte, hkind,
     show (FdKind.devUrandom == .oPath) = false from rfl,
     show (FdKind.devUrandom == .stdio) = false from rfl,
     show (FdKind.devUrandom == .localDir) = false from rfl,
@@ -1156,11 +1213,12 @@ theorem linuxStep_lseek_devUrandom {env : LinuxSyscallEnv} {args : SyscallArgs}
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd
     (Nat.lt_trans (linuxMemRel_fd_lt_maxOpenFds hrel) (by decide))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have heq : execLseek env.abi args m os =
       SyscallResult.retVal m os (BitVec.ofNat 64 desc.offset) := by
-    unfold execLseek FsState.lookupFd
-    simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    unfold execLseek
+    simp only [hlu, Bool.false_eq_true, ↓reduceIte, hkind,
       show (FdKind.devUrandom == .stdio) = false from rfl,
       show (FdKind.devUrandom == .oPath) = false from rfl,
       show (FdKind.devUrandom == .devUrandom) = true from rfl, hwhence, decide_true]
@@ -1190,15 +1248,26 @@ theorem linuxStep_fstat_devUrandom_uninit {env : LinuxSyscallEnv} {args : Syscal
   have hrel_fd := linuxMemRel_mono_left hrel
   have hslt := slt_zero32_false_of_zeroExtend64 hfd
     (Nat.lt_trans (linuxMemRel_fd_lt_maxOpenFds hrel_fd) (by decide))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel_fd
-  obtain ⟨_, hcw⟩ := linuxMemRel_ptsToUninit_canWrite (linuxMemRel_mono_right hrel)
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by simp [hkind]) hrel_fd
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
+  have hrel_u := linuxMemRel_mono_right hrel
+  obtain ⟨hperm, hcw⟩ := linuxMemRel_ptsToUninit_canWrite hrel_u
+  have hlen64 := linuxMemRel_ptsToUninit_len_le hrel_u
+  have hva_stat : args.a1.toNat + statBytes.length ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]
+    refine va_bound_of_userVaMappedCore env.cfg.vaLimit_le hva
+      (env.length_encodeDevStat_pos DEV_URANDOM_MODE DEV_URANDOM_RDEV) hlen64 fun i hi => ?_
+    have hdiff := LinuxMem.sub_add_ofNat64_toNat (addr := args.a1) (i := i) (by omega)
+    rw [(hperm _ (by omega)).1]; rfl
   have heq : execFstat env.abi args m os =
       SyscallResult.retVal (m.writeBytes args.a1 statBytes) os 0#64 := by
-    unfold execFstat FsState.lookupFd
-    dsimp only [statBytes] at hcw ⊢
-    simp only [hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    unfold execFstat
+    rw [hlu]
+    dsimp only [statBytes] at hcw hva_stat ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte, hkind,
       show (FdKind.devUrandom == .stdio) = false from rfl,
-      show (FdKind.devUrandom == .devUrandom) = true from rfl, hcw, Bool.not_true]
+      show (FdKind.devUrandom == .devUrandom) = true from rfl,
+      hva_stat, decide_true, hcw, Bool.not_true]
   rw [heq]
   refine ⟨LinuxMem.writeBytes_keepsFrozen hcw, rfl, rfl, rfl,
     LinuxMem.writeBytes_userVaMapped hva args.a1 statBytes, hsig,

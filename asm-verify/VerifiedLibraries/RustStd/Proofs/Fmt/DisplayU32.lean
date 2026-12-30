@@ -13,9 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegral
 import VerifiedLibraries.RustStd.Proofs.Pure.Decimal
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.DisplayU32V4
 
 /-!
@@ -67,8 +67,8 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## Shallow LUT Memory & Pure Arithmetic Helpers -/
 
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.V4.Shallow ProofLib.Arm64.V4
-  ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+  ProofLib.Core.V5 ProofLib.Arm64.V5
 
 private abbrev dispU32Atom : CodeAtom :=
   rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom
@@ -79,34 +79,46 @@ private abbrev decLutAtom : ObjDataAtom :=
 private theorem lut_atom_bytes_eq : decLutAtom.bytes = Pure.decDigitsLut := by
   decide +kernel
 
-private def decLutMem (pl : LinkPlacement) : MemState :=
-  memStateSingleImmut .discarded (pl.atomAddr decLutAtom.id) Pure.decDigitsLut
+private theorem decLut_load_w16 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {pl : LinkPlacement} {idx : Nat} {F : SepProp}
+    (hidx : idx < 100)
+    (hAddr : (envGet env addrVar).as64 = pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * idx))
+    (hCont : (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+        (Val.decodeLE .w16 (Pure.twoDigitsAscii idx) :: env) k) :
+    (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w16 addrVar :: rest) env k := by
+  refine ProofLib.Core.V5.wpOps_load_slice_pulled_erased (A := arm64V4Arch)
+    (base := pl.atomAddr decLutAtom.id) (dq := .discarded) (bs := Pure.decDigitsLut)
+    (off := 2 * idx) (F := F) rfl hAddr
+    (by rw [Pure.decDigitsLut_length]; change 2 * idx + 2 ≤ 200; omega) ?_
+  have hslice : (Pure.decDigitsLut.drop (2 * idx)).take MemW.w16.bytes = Pure.twoDigitsAscii idx :=
+    Pure.decDigitsLut_pair hidx
+  rw [hslice]
+  exact hCont
 
-private theorem decLutMem_wellSized (pl : LinkPlacement) : (decLutMem pl).WellSized :=
-  memStateSingleImmut_wellSized .discarded (pl.atomAddr decLutAtom.id) Pure.decDigitsLut
-
-private theorem decLutMem_loadVal_w16 (pl : LinkPlacement) {k : Nat} (hk : k < 100) :
-    (decLutMem pl).loadVal .w16 ⟨0, 2 * k, 2⟩ = Val.decodeLE .w16 (Pure.twoDigitsAscii k) := by
-  have hslice : (decLutMem pl).readSlice ⟨0, 2 * k, 2⟩ = Pure.twoDigitsAscii k := by
-    simp only [decLutMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice,
-      List.getElem?_cons_zero]
-    exact Pure.decDigitsLut_pair hk
-  simp [MemState.loadVal, hslice]
-
-private theorem decLutMem_loadVal_w8_odd (pl : LinkPlacement) {k : Nat} (hk : k < 100) :
-    (decLutMem pl).loadVal .w8 ⟨0, 2 * k + 1, 1⟩ = .int .w8 (Pure.digitAscii (k % 10)) := by
-  refine loadVal_w8_eq ?_
-  have hlen : 2 * k + 1 < Pure.decDigitsLut.length := by rw [Pure.decDigitsLut_length]; omega
-  simp only [decLutMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice,
-    List.getElem?_cons_zero]
-  apply List.ext_getElem
-  · simp [Pure.decDigitsLut_length]; omega
-  · intro i _ h2
-    have hi : i = 0 := by simp at h2; omega
-    subst hi
-    have hodd := Pure.decDigitsLut_odd hk
-    simp only [List.getElem_take, List.getElem_drop, Nat.add_zero, List.getElem_cons_zero]
-    simpa [List.getD_eq_getElem?_getD, hlen] using hodd
+private theorem decLut_load_w8_odd {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {pl : LinkPlacement} {idx : Nat} {F : SepProp}
+    (hidx : idx < 100)
+    (hAddr : (envGet env addrVar).as64 = pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * idx + 1))
+    (hCont : (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+        (.int .w8 (Pure.digitAscii (idx % 10)) :: env) k) :
+    (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
+  refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+    (base := pl.atomAddr decLutAtom.id) (dq := .discarded) (bs := Pure.decDigitsLut)
+    (off := 2 * idx + 1) (F := F) rfl hAddr
+    (by rw [Pure.decDigitsLut_length]; omega) ?_
+  have hlen : 2 * idx + 1 < Pure.decDigitsLut.length := by rw [Pure.decDigitsLut_length]; omega
+  have hodd : Pure.decDigitsLut[2 * idx + 1]'hlen = Pure.digitAscii (idx % 10) := by
+    simpa [List.getD_eq_getElem?_getD, hlen] using Pure.decDigitsLut_odd hidx
+  rw [hodd]
+  exact hCont
 
 private theorem wpOps_store_uninit_arm64
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -205,7 +217,7 @@ private theorem mod100_msub_w32 (r : Nat) :
       ← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.mul_comm, Nat.div_add_mod]
   rw [h1, BitVec.add_comm, BitVec.add_sub_cancel]
 
-private theorem bv64_sub_ofNat {a b : Nat} (hle : b ≤ a) (_ha : a < 2 ^ 64) :
+private theorem bv64_sub_ofNat_local {a b : Nat} (hle : b ≤ a) (_ha : a < 2 ^ 64) :
     BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
   have h : BitVec.ofNat 64 (a - b) + BitVec.ofNat 64 b = BitVec.ofNat 64 a := by
     rw [← BitVec.ofNat_add, Nat.sub_add_cancel hle]
@@ -258,7 +270,7 @@ private theorem bv64_loop_slot6 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (
   have h : (BitVec.ofNat 64 pos - 10#64) + 6#64 = BitVec.ofNat 64 (pos - 4) := by
     have h10' : (10#64 : BitVec 64) = 4#64 + 6#64 := rfl
     rw [h10', ← BitVec.sub_sub, BitVec.sub_add_cancel]
-    exact bv64_sub_ofNat h4 (by omega)
+    exact bv64_sub_ofNat_local h4 (by omega)
   rw [BitVec.add_assoc, h]
 
 private theorem bv64_loop_slot8 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
@@ -266,13 +278,13 @@ private theorem bv64_loop_slot8 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (
   have h : (BitVec.ofNat 64 pos - 10#64) + 8#64 = BitVec.ofNat 64 (pos - 2) := by
     have h10' : (10#64 : BitVec 64) = 2#64 + 8#64 := rfl
     rw [h10', ← BitVec.sub_sub, BitVec.sub_add_cancel]
-    exact bv64_sub_ofNat (by omega) (by omega)
+    exact bv64_sub_ofNat_local (by omega) (by omega)
   rw [BitVec.add_assoc, h]
 
 private theorem bv64_sub10_sub4 {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
     (BitVec.ofNat 64 pos - 10#64) - 4#64 = BitVec.ofNat 64 (pos - 4) - 10#64 := by
   have h : BitVec.ofNat 64 (pos - 4) = BitVec.ofNat 64 pos - 4#64 :=
-    (bv64_sub_ofNat h4 (by omega)).symm
+    (bv64_sub_ofNat_local h4 (by omega)).symm
   rw [h, BitVec.sub_sub, BitVec.sub_sub, BitVec.add_comm (10#64) (4#64)]
 
 private theorem bv64_sub10_add10 (x : BitVec 64) : (x - 10#64) + 10#64 = x :=
@@ -417,41 +429,28 @@ private theorem displayU32_blk10_ok {onExit : ProcessOutcome → Prop} {ctx : Se
   have hlen := formatDecimalNat_u32_length v.isLt
   have hoff_le : off ≤ 10 := by omega
   have h10_sub : 10 - off = (formatDecimalNat v.toNat).length := by omega
-  let world0 : WorldState SepProp :=
-    { mem := memStateEmpty
-      user := ptsToU32 valPtr vdq v ∗
-        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-        vt.recv dataPtr s false ∗
-        ptsToUninit (ab 0) off ∗
-        ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat) }
-  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
-    (by
-      change _ ⊢ (emp ∗ (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
-      sep_perm) ?_
-  wp_erased_steps
+  prog_steps
   let spec := padCallV4Spec vt fmtPtr dataPtr fdq flags prec
     (ab 0 + BitVec.ofNat 64 off) (formatDecimalNat v.toNat) s
   have hdig_bnd : (ab 0 + BitVec.ofNat 64 off).toNat + (formatDecimalNat v.toNat).length ≤ 2 ^ 64 := by
     rw [hoff]; exact alloca_tail_bound hab_bnd hlen.2 hlen.1
-  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world0)
-    (spec := spec) (F' := ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off)
+  refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+    (spec := spec) (F := ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off)
     hCallPad
     (by
+      simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, envGetList]
       dsimp only [spec, padCallV4Spec]
-      change (emp ∗ (ptsToU32 valPtr vdq v ∗
-        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-        vt.recv dataPtr s false ∗ ptsToUninit (ab 0) off ∗
-        ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat))) ∗ emp ⊢ _
       refine Entails.trans (Q := (ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
           ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat) ∗
           vt.recv dataPtr s false) ∗
           (ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off)) (by sep_perm) ?_
       exact sepConj_mono_left _ (pure_sepConj_intro_left
         ⟨by
-          simp only [BitVec.zero_or, bv64_sub_ofNat hoff_le (by decide), h10_sub]
+          simp only [bv64_sub_ofNat_local hoff_le (by decide), h10_sub]
           rfl,
          hfmt_al, hfmt_bnd, hdig_bnd, hf21, hf23⟩ (Entails.refl _)))
     fun retVals => ?_
+  simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
   dsimp only [spec, padCallV4Spec]
   refine Entails.trans (Q := (∃ₛ r0 : BitVec 64, ∃ₛ failed : Bool, ∃ₛ s' : σ,
         ⌜retVals = [.int .w64 r0] ∧
@@ -472,7 +471,7 @@ private theorem displayU32_blk10_ok {onExit : ProcessOutcome → Prop} {ctx : Se
        ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat))) (by sep_perm) ?_
   refine pure_sepConj_elim_left fun ⟨hret, hwr, hr0⟩ => ?_
   subst hret
-  wp_erased_steps
+  prog_steps
   dsimp only [dispU32RetPost]
   have hAll : allocaRes displayU32_l2.allocas ab =
       (⌜(ab 0).toNat + 10 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 10) := by
@@ -481,7 +480,7 @@ private theorem displayU32_blk10_ok {onExit : ProcessOutcome → Prop} {ctx : Se
   have hreclaim : (ptsToUninit (ab 0) off ∗
       ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat)) ⊢
       |==> ptsToUninit (ab 0) 10 := by
-    refine Entails.trans (sepConj_mono_right _ (stackFrame_ptsTo_to_uninit_len rfl)) ?_
+    refine Entails.trans (sepConj_mono_right _ (ptsTo_uninit_of_full _ _)) ?_
     refine Entails.trans (bupd_frame_l _ _) (bupd_mono ?_)
     have hadd := (ptsToUninit_add (addr := ab 0) (m := off)
       (n := (formatDecimalNat v.toNat).length) (by omega)).symm
@@ -515,7 +514,7 @@ private theorem displayU32_blk9_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (h1 : 1 ≤ pos) (h10 : pos ≤ 10) (hn : n < 10)
     (hfmt : Pure.digitAscii n :: suffixBs = formatDecimalNat v.toNat)
     (hsum : pos + suffixBs.length = 10)
-    (hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
+    (_hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
     (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
     (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
@@ -535,30 +534,16 @@ private theorem displayU32_blk9_ok {onExit : ProcessOutcome → Prop} {pl : Link
         (fun out _ => onExit out) 9
         [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
          .int .w64 (BitVec.ofNat 64 pos), .int .w64 (BitVec.ofNat 64 n)] := by
-  let world0 : WorldState SepProp :=
-    { mem := decLutMem pl
-      user := ptsToU32 valPtr vdq v ∗
-        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-        vt.recv dataPtr s false ∗
-        ptsToUninit (ab 0) pos ∗
-        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
-  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
-    (by
-      change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
-      sep_perm) ?_
-  wp_erased_steps
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-    (oid := 0) (off := 2 * n + 1) rfl hlut_nw (decLutMem_wellSized pl)
+  prog_steps_block
+  refine decLut_load_w8_odd (pl := pl) (idx := n) (by omega)
     (by
       change (pl.atomAddr decLutAtom.id +
         BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.ofNat 64 n) &&& 15#32) <<< 1)) + 1#64 =
         pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * n + 1)
       rw [truncate32_ofNat64, digit_mask_shl1 hn]
-      exact bv64_add_ofNat_step _ (a := 2 * n) (b := 1) (by omega))
-    (by change 2 * n + 1 + 1 ≤ 200; omega) ?_
-  rw [decLutMem_loadVal_w8_odd pl (by omega : n < 100), Nat.mod_eq_of_lt hn]
-  wp_erased_steps
+      exact bv64_add_ofNat_step _ (a := 2 * n) (b := 1) (by omega)) ?_
+  rw [Nat.mod_eq_of_lt hn]
+  prog_steps_block
   have hsplit := ptsToUninit_split_tail (ab 0) (pos := pos) (k := 1) h1 h10
   refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 1)) 1 ∗
       (ptsToU32 valPtr vdq v ∗
@@ -567,8 +552,6 @@ private theorem displayU32_blk9_ok {onExit : ProcessOutcome → Prop} {pl : Link
        ptsToUninit (ab 0) (pos - 1) ∗
        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
     (by
-      change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
       rw [hsplit]
       refine Entails.trans (Q := (ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 1)) 1 ∗
         (ptsToU32 valPtr vdq v ∗
@@ -580,14 +563,19 @@ private theorem displayU32_blk9_ok {onExit : ProcessOutcome → Prop} {pl : Link
       exact sepConj_elim_left _ _) ?_
   refine wpOps_store_uninit_arm64 (w := .w8) (a := ab 0 + BitVec.ofNat 64 (pos - 1)) ?_ ?_
   · change ab 0 + (BitVec.ofNat 64 pos - 1#64) = ab 0 + BitVec.ofNat 64 (pos - 1)
-    rw [bv64_sub_ofNat h1 (by omega)]
-  wp_erased_steps
+    rw [bv64_sub_ofNat_local h1 (by omega)]
+  dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
+    Val.encodeLE]
+  repeat prog_pure
+  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_br_erased (A := arm64V4Arch) ?_)
+  dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD]
   have hmerge := ptsTo_merge_suffix (ab 0) (off := pos - 1) [Pure.digitAscii n] suffixBs (by simp; omega)
   simp only [List.length_cons, List.length_nil, Nat.zero_add,
     show pos - 1 + 1 = pos by omega, List.cons_append, List.nil_append] at hmerge
   have hoff : pos - 1 = 10 - (formatDecimalNat v.toNat).length := by
     have hlen := congrArg List.length hfmt; simp at hlen; omega
-  rw [bv64_sub_ofNat h1 (by omega)]
+  rw [bv64_sub_ofNat_local h1 (by omega)]
   refine Entails.trans ?_
     (displayU32_blk10_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s (pos - 1) hoff
       hab_bnd hfmt_al hfmt_bnd hf21 hf23 (by rwa [hoff]))
@@ -626,19 +614,14 @@ private theorem displayU32_blk7_ok {onExit : ProcessOutcome → Prop} {pl : Link
         [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
          .int .w64 (v.zeroExtend 64), .int .w64 (BitVec.ofNat 64 pos),
          .int .w64 (BitVec.ofNat 64 n)] := by
-  wp_erased_steps
-  have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
-    apply BitVec.eq_of_toNat_eq; simp
-  rw [htrv]
+  prog_steps_block
   rcases hcases with ⟨rfl, rfl, rfl, rfl⟩ | ⟨hv_ne, rfl, hfmt⟩ | ⟨hv_ne, hn1, hfmt⟩
   · simp only [beq_self_eq_true, ↓reduceIte]
     exact displayU32_blk9_ok vt valPtr vdq 0#32 fmtPtr dataPtr fdq flags prec s 0 10 []
       (by omega) (by omega) (by omega) rfl rfl hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad
   · simp only [beq_false_of_ne hv_ne, Bool.false_eq_true, ↓reduceIte]
     -- Block 8
-    wp_erased_steps
-    rw [truncate32_ofNat64]
-    simp only [beq_self_eq_true, ↓reduceIte]
+    prog_steps_block
     have hoff : pos = 10 - (formatDecimalNat v.toNat).length := by rw [← hfmt]; omega
     refine Entails.trans (sepConj_elim_right _ _) ?_
     rw [hfmt]
@@ -646,7 +629,7 @@ private theorem displayU32_blk7_ok {onExit : ProcessOutcome → Prop} {pl : Link
       hab_bnd hfmt_al hfmt_bnd hf21 hf23 (by rwa [hoff])
   · simp only [beq_false_of_ne hv_ne, Bool.false_eq_true, ↓reduceIte]
     -- Block 8
-    wp_erased_steps
+    prog_steps_block
     rw [truncate32_ofNat64]
     have hne : (BitVec.ofNat 32 n == 0#32) = false := by
       rw [beq_eq_false_iff_ne]; intro heq
@@ -699,19 +682,7 @@ private theorem displayU32_blk6_ok {onExit : ProcessOutcome → Prop} {pl : Link
     have hge2 : 2 ≤ (formatDecimalNat n).length := by
       rw [hfn]; simp only [List.length_append, Pure.twoDigitsAscii_length]; omega
     simp only [List.length_append] at hlen; omega
-  let world0 : WorldState SepProp :=
-    { mem := decLutMem pl
-      user := ptsToU32 valPtr vdq v ∗
-        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-        vt.recv dataPtr s false ∗
-        ptsToUninit (ab 0) pos ∗
-        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
-  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
-    (by
-      change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
-      sep_perm) ?_
-  wp_erased_steps
+  prog_steps_block
   have hq32 : (((BitVec.truncate 32 (BitVec.ofNat 64 n) >>> 2) &&& 0x3fff#32) * 5243#32) >>> 17 =
       BitVec.ofNat 32 (n / 100) := by
     rw [truncate32_ofNat64]; exact div100_chain_w32 (by omega)
@@ -722,25 +693,20 @@ private theorem displayU32_blk6_ok {onExit : ProcessOutcome → Prop} {pl : Link
     zext64_ofNat32 (by omega)
   have hmod_lt : n % 100 < 100 := Nat.mod_lt n (by decide)
   rw [hq32, hrem32, hrem64, bv64_and_ffff_small hmod_lt, shl1_ofNat64 hmod_lt,
-      bv64_sub_ofNat h2 (by omega)]
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-    (oid := 0) (off := 2 * (n % 100)) rfl hlut_nw (decLutMem_wellSized pl)
-    (by simp) (by change 2 * (n % 100) + 2 ≤ 200; omega) ?_
-  rw [decLutMem_loadVal_w16 pl hmod_lt]
-  wp_erased_steps
+      bv64_sub_ofNat_local h2 (by omega)]
+  refine decLut_load_w16 (pl := pl) (idx := n % 100) hmod_lt (by simp) ?_
+  prog_steps_block
   have hsplit := ptsToUninit_split_tail (ab 0) (pos := pos) (k := 2) h2 h10
   refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
       (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ ptsToU32 valPtr vdq v ∗
        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
        vt.recv dataPtr s false ∗ ptsToUninit (ab 0) (pos - 2) ∗
        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
-    (by
-      change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
-      rw [hsplit]; sep_perm) ?_
+    (by rw [hsplit]; sep_perm) ?_
   refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 2)) ?_ ?_
   · rfl
-  wp_erased_steps
+  dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
+  prog_steps_block
   have henc : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii (n % 100))) =
       Pure.twoDigitsAscii (n % 100) := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
   have hmerge := ptsTo_merge_suffix (ab 0) (off := pos - 2) (Pure.twoDigitsAscii (n % 100)) suffixBs
@@ -826,47 +792,42 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
     have hhi2_lt : hi2 < 100 := by dsimp [hi2, rem4]; omega
     have hlo2_lt : lo2 < 100 := by dsimp [lo2, rem4]; omega
     have hsplit4 := ptsToUninit_split_four2 (ab 0) h4 h10
-    let world0 : WorldState SepProp :=
-      { mem := decLutMem pl
-        user := ptsToU32 valPtr vdq v ∗
-          ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-          vt.recv dataPtr s false ∗
-          ptsToUninit (ab 0) (pos - 4) ∗
-          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 4)) 2 ∗
-          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
-          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
-      (by
-        change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-          (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
-        rw [hsplit4]; sep_perm) ?_
-    wp_erased_steps
+    refine Entails.trans (Q := ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+        (ptsToU32 valPtr vdq v ∗
+         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+         vt.recv dataPtr s false ∗
+         ptsToUninit (ab 0) (pos - 4) ∗
+         ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 4)) 2 ∗
+         ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+      (by rw [hsplit4]; sep_perm) ?_
+    prog_steps_block
     have hq10000 : (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 n)) *
-        BitVec.zeroExtend 64 (BitVec.truncate 32 0xd1b71759#64)) >>> 45 =
+        0xd1b71759#64) >>> 45 =
         BitVec.ofNat 64 (n / 10000) := by
       rw [truncate32_ofNat64, zext64_ofNat32 hn_hi]
       exact umull_lsr45_div10000 hn_hi
     have hrem4 : BitVec.truncate 32 (BitVec.ofNat 64 n) -
-        BitVec.truncate 32 (BitVec.ofNat 64 (n / 10000)) * BitVec.truncate 32 10000#64 =
+        BitVec.truncate 32 (BitVec.ofNat 64 (n / 10000)) * 10000#32 =
         BitVec.ofNat 32 rem4 := by
       rw [truncate32_ofNat64, truncate32_ofNat64]
       exact mod10000_msub_w32 n
-    have hhi32 : (((BitVec.ofNat 32 rem4 >>> 2) &&& 0x3fff#32) * BitVec.truncate 32 5243#64) >>> 17 =
+    have hhi32 : (((BitVec.ofNat 32 rem4 >>> 2) &&& 0x3fff#32) * 5243#32) >>> 17 =
         BitVec.ofNat 32 hi2 :=
       div100_chain_w32 (by dsimp [rem4]; omega)
-    have hlo32 : BitVec.ofNat 32 rem4 - BitVec.ofNat 32 hi2 * BitVec.truncate 32 100#64 =
+    have hlo32 : BitVec.ofNat 32 rem4 - BitVec.ofNat 32 hi2 * 100#32 =
         BitVec.ofNat 32 lo2 :=
       mod100_msub_w32 rem4
+    have hsub14 : BitVec.ofNat 64 pos - 14#64 = BitVec.ofNat 64 (pos - 4) - 10#64 := by
+      have h : BitVec.ofNat 64 (pos - 4) = BitVec.ofNat 64 pos - 4#64 :=
+        (bv64_sub_ofNat_local h4 (by omega)).symm
+      rw [h, BitVec.sub_sub]; rfl
     rw [hq10000, hrem4, hhi32, hlo32,
         zext64_ofNat32 (by dsimp [hi2, rem4]; omega),
         zext64_ofNat32 (by dsimp [lo2, rem4]; omega),
-        shl1_ofNat64 hhi2_lt,
-        bv64_sub10_sub4 h4 h10]
-    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-      (oid := 0) (off := 2 * hi2) rfl hlut_nw (decLutMem_wellSized pl)
-      (by simp) (by change 2 * hi2 + 2 ≤ 200; omega) ?_
-    rw [decLutMem_loadVal_w16 pl hhi2_lt]
-    wp_erased_steps
+        shl1_ofNat64 hhi2_lt, hsub14]
+    refine decLut_load_w16 (pl := pl) (idx := hi2) hhi2_lt (by simp) ?_
+    repeat prog_pure
     refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 4)) 2 ∗
         (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
          ptsToU32 valPtr vdq v ∗
@@ -875,38 +836,26 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
          ptsToUninit (ab 0) (pos - 4) ∗
          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
-      (by
-        change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
-          (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
-        sep_perm) ?_
+      (by sep_perm) ?_
     refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 4)) ?_ ?_
     · change (ab 0 + (BitVec.ofNat 64 pos - 10#64)) + 6#64 = ab 0 + BitVec.ofNat 64 (pos - 4)
       exact bv64_loop_slot6 (ab 0) h4 h10
-    wp_erased_steps
+    dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
+    repeat prog_pure
     have henc_hi : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii hi2)) =
         Pure.twoDigitsAscii hi2 := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
-    let world1 : WorldState SepProp :=
-      { mem := decLutMem pl
-        user := ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
-          ptsToU32 valPtr vdq v ∗
-          ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-          vt.recv dataPtr s false ∗
-          ptsToUninit (ab 0) (pos - 4) ∗
-          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
-          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world1 ∗ emp)
-      (by
-        dsimp only [Shallow.interpWorld, shallowStateOfSep, world1]
-        change (ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full
-          (Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii hi2))) ∗ _) ⊢
-          ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗ _) ∗ emp
-        rw [henc_hi]; sep_perm) ?_
+    refine Entails.trans (Q := ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+        (ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
+         ptsToU32 valPtr vdq v ∗
+         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+         vt.recv dataPtr s false ∗
+         ptsToUninit (ab 0) (pos - 4) ∗
+         ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+      (by rw [henc_hi]; sep_perm) ?_
     rw [bv64_and_ffff_small hlo2_lt, shl1_ofNat64 hlo2_lt]
-    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world1)
-      (oid := 0) (off := 2 * lo2) rfl hlut_nw (decLutMem_wellSized pl)
-      (by simp) (by change 2 * lo2 + 2 ≤ 200; omega) ?_
-    rw [decLutMem_loadVal_w16 pl hlo2_lt]
-    wp_erased_steps
+    refine decLut_load_w16 (pl := pl) (idx := lo2) hlo2_lt (by simp) ?_
+    repeat prog_pure
     refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
         (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
          ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
@@ -915,14 +864,12 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
          vt.recv dataPtr s false ∗
          ptsToUninit (ab 0) (pos - 4) ∗
          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
-      (by
-        dsimp only [Shallow.interpWorld, shallowStateOfSep, world1]
-        change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗ _) ∗ emp ⊢ _
-        sep_perm) ?_
+      (by sep_perm) ?_
     refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 2)) ?_ ?_
     · change (ab 0 + (BitVec.ofNat 64 pos - 10#64)) + 8#64 = ab 0 + BitVec.ofNat 64 (pos - 2)
       exact bv64_loop_slot8 (ab 0) h4 h10
-    wp_erased_steps
+    dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
+    prog_steps_block
     have henc_lo : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii lo2)) =
         Pure.twoDigitsAscii lo2 := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
     have hmerge4 :
@@ -941,8 +888,7 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
         simp [Pure.twoDigitsAscii_length]; omega] at hm2
       rw [hm1, hm2, ← List.append_assoc]
       rfl
-    rw [henc_lo, show BitVec.truncate 32 (9999999#64 : BitVec 64) = 9999999#32 from rfl,
-        truncate32_ofNat64]
+    rw [henc_lo, truncate32_ofNat64]
     by_cases hgt : 9999999 < n
     · have hgt_bv : (9999999#32 : BitVec 32).ult (BitVec.ofNat 32 n) = true := by
         rw [BitVec.ult, decide_eq_true_iff]
@@ -962,8 +908,8 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_hi]; omega
       simp only [hgt_bv, Bool.false_eq_true, ↓reduceIte]
       -- Block 3
-      wp_erased_steps
-      rw [bv64_sub10_add10, truncate32_ofNat64]
+      prog_steps_block
+      rw [truncate32_ofNat64]
       by_cases hq9 : 9 < n / 10000
       · have hgt9 : (9#32 : BitVec 32).ult (BitVec.ofNat 32 (n / 10000)) = true := by
           rw [BitVec.ult, decide_eq_true_iff]
@@ -986,7 +932,7 @@ private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : Link
           omega
         simp only [hgt9, Bool.false_eq_true, ↓reduceIte]
         -- Block 4 -> Block 7
-        wp_erased_steps
+        prog_steps_block
         have hv_ne : v ≠ 0#32 := by
           intro h0; subst h0
           have hlen := congrArg List.length hfmt
@@ -1175,30 +1121,7 @@ theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
           refine Entails.trans (sepConj_mono_left _ hLutExtract) ?_
           sep_perm) ?_
       refine pure_sepConj_elim_left fun hlut_nw => ?_
-      have hValNw : valPtr.toNat + 4 ≤ 2 ^ 64 := by have := valPtr.isLt; omega
-      let valMem := memStateSingleImmut vdq valPtr (leBytes32 v)
-      have hValWs : valMem.WellSized := memStateSingleImmut_wellSized vdq valPtr (leBytes32 v)
-      have hLoadVal : valMem.loadVal .w32 ⟨0, 0, 4⟩ = .int .w32 v := by
-        refine loadVal_w32_eq ?_
-        simp [valMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice, leBytes32]
-      let world0 : WorldState SepProp :=
-        { mem := valMem
-          user := ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
-            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10 }
-      refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
-        (by
-          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
-          change _ ⊢ ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗
-            (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
-              ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-              vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10)) ∗ emp
-          sep_perm) ?_
-      wp_erased_steps
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
-        (oid := 0) (off := 0) rfl hValNw hValWs (by simp) (by change 0 + 4 ≤ 4; decide) ?_
-      rw [hLoadVal]
-      wp_erased_steps
+      prog_steps_block
       rw [← hAll, show arm64V4Arch.symAddr envCtx 1 = pl.atomAddr decLutAtom.id from rfl]
       have hCallPad : envCtx.calls 0 31
           (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
@@ -1216,10 +1139,7 @@ theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
           rw [BitVec.ult, decide_eq_true_iff]; exact hv1000
         simp only [hlt, ↓reduceIte]
         -- Block 5
-        wp_erased_steps
-        have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
-          apply BitVec.eq_of_toNat_eq; simp
-        rw [htrv]
+        prog_steps_block
         by_cases hv9 : v.toNat ≤ 9
         · have hle9 : v.ule 9#32 = true := by
             rw [BitVec.ule, decide_eq_true_iff]; exact hv9
@@ -1237,8 +1157,6 @@ theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
             (by omega) (by omega) rfl hcases hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
           rw [← hv_zext] at h7
           refine Entails.trans ?_ h7
-          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
-          change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
           rw [hnil]; sep_perm
         · have hle9 : v.ule 9#32 = false := by
             rw [BitVec.ule, decide_eq_false_iff_not]; simp only [BitVec.toNat_ofNat]; omega
@@ -1249,27 +1167,18 @@ theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
             hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
           rw [← hv_zext] at h6
           refine Entails.trans ?_ h6
-          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
-          change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
           rw [hnil]; sep_perm
       · have hlt : v.ult 1000#32 = false := by
           rw [BitVec.ult, decide_eq_false_iff_not]; simp only [BitVec.toNat_ofNat]; omega
         simp only [hlt, Bool.false_eq_true, ↓reduceIte]
         -- Block 1
-        wp_erased_steps
-        have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
-          apply BitVec.eq_of_toNat_eq; simp
-        rw [show BitVec.zeroExtend 64 (bvInsertBits 16 16 0x1759#32 0xd1b7#32) = 0xd1b71759#64 from rfl,
-            show BitVec.zeroExtend 64 (bvInsertBits 16 16 0x967f#32 0x98#32) = 9999999#64 from rfl,
-            htrv]
+        prog_steps_block
         have hloop := displayU32_loop_ok (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
           vt valPtr vdq v fmtPtr dataPtr fdq flags prec s
           hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
           v.toNat (by omega) v.isLt 10 [] (by omega) rfl (List.append_nil _)
         rw [← hv_zext, show BitVec.ofNat 64 10 - 10#64 = 0#64 by decide] at hloop
         refine Entails.trans ?_ hloop
-        dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
-        change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
         rw [hnil]; sep_perm
   rw [AbiCallOk.def_iff] at hOk ⊢
   intro rb cap hsp hcap

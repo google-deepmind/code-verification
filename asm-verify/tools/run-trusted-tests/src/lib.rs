@@ -33,39 +33,64 @@
 //! - Read this file when modifying the lockstep multi-instruction runner or state-comparison report.
 //! - For standalone IEEE-754 floating-point differential testing (`--fp-only`), read [`fp`].
 
+#[cfg(feature = "oracles")]
 pub mod aarch64_syscall_diff;
+#[cfg(feature = "oracles")]
 pub mod assembler;
+#[cfg(feature = "oracles")]
 pub mod compare;
 pub mod elf_loader_diff;
+#[cfg(feature = "oracles")]
 pub mod fp;
+#[cfg(feature = "oracles")]
 pub mod fuzz;
+#[cfg(feature = "oracles")]
 pub mod fuzz_gen;
+pub mod host_assumptions;
+#[cfg(feature = "oracles")]
 pub mod lean_oracle;
+#[cfg(feature = "oracles")]
 pub mod model;
 pub mod process_e2e;
+#[cfg(feature = "oracles")]
 pub mod qemu_sve;
+#[cfg(feature = "oracles")]
 pub mod sail;
 pub mod std_syscall_inventory;
+#[cfg(feature = "oracles")]
 pub mod trace_diff;
+#[cfg(feature = "oracles")]
 pub mod unicorn;
+#[cfg(feature = "oracles")]
 pub mod x86_compare;
+#[cfg(feature = "oracles")]
 pub mod x86_fuzz;
+#[cfg(feature = "oracles")]
 pub mod x86_fuzz_gen;
+#[cfg(feature = "oracles")]
 pub mod x86_lean;
+#[cfg(feature = "oracles")]
 pub mod x86_qemu;
+#[cfg(feature = "oracles")]
 pub mod x86_suite;
+#[cfg(feature = "oracles")]
 pub mod x86_syscall_diff;
+#[cfg(feature = "oracles")]
 pub use x86_suite::x86_wave3b_suite;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, target_os = "linux", feature = "oracles"))]
 mod aarch64_abi_probe_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, target_os = "linux", feature = "oracles"))]
 mod fs_ext_diff_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, target_os = "linux", feature = "oracles"))]
 mod fs_linux_diff_tests;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, target_os = "linux", feature = "oracles"))]
 mod net_diff_tests;
 
+use std::path::{Path, PathBuf};
+
+#[cfg(feature = "oracles")]
+mod oracle_runner {
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -82,6 +107,7 @@ use unicorn_aarch64::UnicornOracle;
 use crate::assembler::LlvmAssembler;
 use crate::lean_oracle::LeanOracle;
 use crate::model::{DiffTestCase, OracleSelection, OracleState};
+use crate::{fuzz, trace_diff};
 
 static DIFF_EVAL_BUILD_LOCK: Mutex<()> = Mutex::new(());
 
@@ -105,7 +131,7 @@ const DIFF_EVAL_CONFIG_FILES: &[&str] = &[
     "Arm64/Testing/Generators/CompiledBinaryFixture.bin",
 ];
 
-fn diff_eval_input_hash(repo_root: &Path) -> Option<String> {
+pub(super) fn diff_eval_input_hash(repo_root: &Path) -> Option<String> {
     let mut rel_paths: Vec<PathBuf> = DIFF_EVAL_CONFIG_FILES
         .iter()
         .map(PathBuf::from)
@@ -477,6 +503,9 @@ pub fn run_suite_lockstep(
     oracle_sel: OracleSelection,
     print_vectors: usize,
 ) -> Result<bool> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let mut lean_oracle = LeanOracle::new(diff_eval_bin).map_err(|e| anyhow!("{e}"))?;
     let mut uc_oracle = if oracle_sel.includes_unicorn() {
         Some(UnicornOracle::new_with_tracing().map_err(|e| anyhow!("{e}"))?)
@@ -488,6 +517,11 @@ pub fn run_suite_lockstep(
     } else {
         None
     };
+    crate::host_assumptions::oracle_probe::configure_lean_oracle_cpu_profile(
+        &mut lean_oracle,
+        sail_oracle.as_mut(),
+        uc_oracle.as_mut(),
+    )?;
 
     let policy = Policy {
         neutralize_unmodeled_to_nop: false,
@@ -957,6 +991,15 @@ pub fn resolve_head_sha_seed(repo_root: &Path) -> u64 {
     }
     0x2026_1014_dead_beef
 }
+} // mod oracle_runner
+
+#[cfg(feature = "oracles")]
+pub use oracle_runner::{
+    CaseLockedStates, ensure_diff_eval_bin, load_lean_suite, load_random_suite, populate_words,
+    print_test_vectors, resolve_head_sha_seed, run_differential_validation,
+    run_differential_validation_ext, run_differential_validation_with_options,
+    run_differential_validation_with_oracle, run_random_suite_validation, run_suite_lockstep,
+};
 
 /// Resolve the repository root (`../..` from `tools/run-trusted-tests`, else nearest ancestor
 /// containing `lakefile.lean` and `Arm64/Trusted/`, else current directory).
@@ -973,9 +1016,10 @@ pub fn default_repo_root() -> PathBuf {
         .unwrap_or(cwd)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "oracles"))]
 mod staleness_tests {
-    use super::*;
+    use super::oracle_runner::*;
+    use std::fs;
 
     #[test]
     fn diff_eval_input_hash_tracks_root_configs_and_sources() {

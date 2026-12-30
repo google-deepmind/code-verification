@@ -31,6 +31,7 @@ import LibsignalBinary.Proofs.Spqr.StatesRecvArmHelpers
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5SpqrTopRecvDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR `spqr::recv` Top-Level Panic Contract (`Cli.LinkSpqrPanics3`)
@@ -156,6 +157,7 @@ open GeneratedLean.VDec.CliV5SpqrTopRecvDecomp (
   cliSpqrTopRecv_cc cliSpqrTopRecv_ccTable cliSpqrTopRecv_hints
   cliSpqrTopRecv_l2 cliSpqrTopRecv_lowerSoundWith_liveVeneers
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. V5 `CallSpec` Bridges, Live Veneers, & External Callee Family (`PanicEnv`) -/
 
@@ -2449,7 +2451,7 @@ private theorem panic_greater_reaches {F : ShaCompress} {K : MlKem}
       by_cases hc : akCap = 0
       · subst hc
         have hnil : w.authKey = [] := List.eq_nil_of_length_eq_zero (by omega)
-        simp only [↓reduceIte, hnil, AtomSep.ptsTo_nil]; sep_cancel
+        simp only [↓reduceIte, hnil, AtomSep.ptsTo_nil, AtomSep.emp_sepConj]; exact Entails.rfl
       · simp only [hc, ↓reduceIte]; exact Entails.rfl
     sep_rw [hak_pts]
     have hp2896 := ab_off_props e.hab_al16 e.hab_bnd 2896 0x58 (by omega) (by omega) (by omega) (by omega)

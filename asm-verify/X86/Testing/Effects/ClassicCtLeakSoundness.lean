@@ -239,7 +239,8 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
             · rfl
           · split
             · rfl
-            · have hgo : ∀ (k i : Nat), w.bytes / elem.bytes - i = k →
+            · split; · rfl
+              have hgo : ∀ (k i : Nat), w.bytes / elem.bytes - i = k →
                   evexFullReadEff.go s elem (evalAddr s addr insnLen) (w.bytes / elem.bytes)
                     (s.readKMask mask.mask) i =
                   evexFullReadEff.go sf elem (evalAddr s addr insnLen) (w.bytes / elem.bytes)
@@ -267,10 +268,11 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
       | reg _ => rfl
       | mem addr =>
         unfold evexPartialReadEff; dsimp only
-        rw [hev_af, hkm_af]
+        rw [hev_af, hkm_af, hact_af]
         split
         · rfl
-        · have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
+        · split; · rfl
+          have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
               evexPartialReadEff.go s elem (evalAddr s addr insnLen) (nBytes / elem.bytes)
                 (s.readKMask mask.mask) i =
               evexPartialReadEff.go sf elem (evalAddr s addr insnLen) (nBytes / elem.bytes)
@@ -290,17 +292,51 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
               · have hmF := Bool.eq_false_iff.mpr hm
                 simp only [hmF, Bool.false_eq_true, ↓reduceIte]; exact hnext
           exact hgo (nBytes / elem.bytes) 0 (Nat.sub_zero _)
+    have hebr_af : ∀ totalBytes chunkBytes elem mask (src : ZmmRm),
+        evexBroadcastReadEff s insnLen totalBytes chunkBytes elem mask src =
+        evexBroadcastReadEff sf insnLen totalBytes chunkBytes elem mask src := by
+      intro totalBytes chunkBytes elem mask src
+      cases src with
+      | reg _ => rfl
+      | mem addr =>
+        unfold evexBroadcastReadEff; dsimp only
+        rw [hev_af, hkm_af, hact_af]
+        split
+        · rfl
+        · split; · rfl
+          have hgo : ∀ (k i : Nat), chunkBytes / elem.bytes - i = k →
+              evexBroadcastReadEff.go s elem (evalAddr s addr insnLen) (chunkBytes / elem.bytes)
+                (totalBytes / chunkBytes) (s.readKMask mask.mask) i =
+              evexBroadcastReadEff.go sf elem (evalAddr s addr insnLen) (chunkBytes / elem.bytes)
+                (totalBytes / chunkBytes) (s.readKMask mask.mask) i := by
+            intro k; induction k with
+            | zero =>
+              intro i hk; have hge : ¬ (i < chunkBytes / elem.bytes) := by omega
+              rw [evexBroadcastReadEff.go.eq_def s, evexBroadcastReadEff.go.eq_def sf]; simp [hge]
+            | succ k ih =>
+              intro i hk; have hlt : i < chunkBytes / elem.bytes := by omega
+              rw [evexBroadcastReadEff.go.eq_def s, evexBroadcastReadEff.go.eq_def sf]
+              simp only [hlt, ↓reduceDIte]
+              have hnext := ih (i + 1) (by omega)
+              by_cases hm : evexBroadcastReadEff.anyCopyActive (chunkBytes / elem.bytes)
+                  (totalBytes / chunkBytes) (s.readKMask mask.mask) i 0 = true
+              · simp only [hm, ↓reduceIte, hmem_af]
+                cases s.mem.canRead _ _ <;> simp [hnext]
+              · have hmF := Bool.eq_false_iff.mpr hm
+                simp only [hmF, Bool.false_eq_true, ↓reduceIte]; exact hnext
+          exact hgo (chunkBytes / elem.bytes) 0 (Nat.sub_zero _)
     have hemw_af : ∀ nBytes elem mask reqAl alignMask (addr : MemAddr),
         evexMaskedWriteEff s insnLen nBytes elem mask reqAl alignMask addr =
         evexMaskedWriteEff sf insnLen nBytes elem mask reqAl alignMask addr := by
       intro nBytes elem mask reqAl alignMask addr
       unfold evexMaskedWriteEff; dsimp only
-      rw [hev_af, hkm_af]
+      rw [hev_af, hkm_af, hact_af]
       split
       · rfl
       · split
         · rfl
-        · have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
+        · split; · rfl
+          have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
               evexMaskedWriteEff.go s elem (evalAddr s addr insnLen) (nBytes / elem.bytes)
                 (s.readKMask mask.mask) i =
               evexMaskedWriteEff.go sf elem (evalAddr s addr insnLen) (nBytes / elem.bytes)
@@ -339,7 +375,8 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
       have hcpu : (s.setRFlags { s.rflags with af := af' }).cpu = s.cpu := rfl
       rw [hev, hrv, hcpu]
       split
-      · have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
+      · split; · rfl
+        have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
             vexMaskmovLoadEff.go s (evalAddr s addr insnLen) (readVexReg w mask s)
               kind.elemBytes (kind.elemBytes * 8) (w.bytes / kind.elemBytes) i =
             vexMaskmovLoadEff.go (s.setRFlags { s.rflags with af := af' })
@@ -372,7 +409,8 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
       have hcpu : (s.setRFlags { s.rflags with af := af' }).cpu = s.cpu := rfl
       rw [hev, hrv, hcpu]
       split
-      · have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
+      · split; · rfl
+        have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
             vexMaskmovStoreEff.go s (evalAddr s addr insnLen) (readVexReg w mask s)
               kind.elemBytes (kind.elemBytes * 8) (w.bytes / kind.elemBytes) i =
             vexMaskmovStoreEff.go (s.setRFlags { s.rflags with af := af' })
@@ -406,8 +444,16 @@ theorem instEffects_af_invariant (inst : Instr) (insnLen : Nat) (s s' : State) (
       cases op <;> (dsimp only [instEffectsBase]; simp only [hcpu_af, hefr_af, hepr_af])
     | evexBinImm _ _ _ _ _ _ _ | evexTernary _ _ _ _ _ _ _ | evexCmpMask _ _ _ _ _ _ =>
       all_goals (dsimp only [instEffectsBase]; simp only [hcpu_af, hefr_af])
+    | evexBroadcast _ _ _ _ _ =>
+      dsimp only [instEffectsBase]; simp only [hcpu_af, hebr_af]
     | evexLaneXfer isExtract _ _ dst _ _ _ _ =>
-      cases isExtract <;> cases dst <;> (dsimp only [instEffectsBase]; simp only [hcpu_af, hepr_af, hemw_af])
+      cases isExtract with
+      | false =>
+        cases dst <;> (dsimp only [instEffectsBase]; simp only [Bool.false_eq_true, ↓reduceIte, hcpu_af, hepr_af])
+      | true =>
+        cases dst with
+        | reg _ => dsimp only [instEffectsBase]; simp only [↓reduceIte, hcpu_af]
+        | mem _ => dsimp only [instEffectsBase]; simp only [↓reduceIte, hcpu_af, hmem_af, hev_af, hemw_af]
     | _ =>
       all_goals rfl
   simp [instEffects, hbase, hleak]
@@ -989,6 +1035,7 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
       intro w kind mask addr
       have hrv : readVexReg w mask (s₁.setMem s₂.mem) = readVexReg w mask s₁ := by cases w <;> rfl
       simp only [vexMaskmovLoadEff, setMem_evalAddr_aux, hrv]
+      split; · rfl
       have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
           vexMaskmovLoadEff.go (s₁.setMem s₂.mem) (evalAddr s₁ addr insnLen) (readVexReg w mask s₁)
             kind.elemBytes (kind.elemBytes * 8) (w.bytes / kind.elemBytes) i =
@@ -1017,6 +1064,7 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
       intro w kind mask addr
       have hrv : readVexReg w mask (s₁.setMem s₂.mem) = readVexReg w mask s₁ := by cases w <;> rfl
       simp only [vexMaskmovStoreEff, setMem_evalAddr_aux, hrv]
+      split; · rfl
       have hgo : ∀ (k i : Nat), w.bytes / kind.elemBytes - i = k →
           vexMaskmovStoreEff.go (s₁.setMem s₂.mem) (evalAddr s₁ addr insnLen) (readVexReg w mask s₁)
             kind.elemBytes (kind.elemBytes * 8) (w.bytes / kind.elemBytes) i =
@@ -1056,6 +1104,7 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
         split; · rfl
         split; · split <;> rfl
         split; · rfl
+        split; · rfl
         have hgo : ∀ (k i : Nat), w.bytes / elem.bytes - i = k →
             evexFullReadEff.go (s₁.setMem s₂.mem) elem (evalAddr s₁ addr insnLen)
               (w.bytes / elem.bytes) (s₁.readKMask mask.mask) i =
@@ -1088,7 +1137,10 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
       | mem addr =>
         unfold evexPartialReadEff
         have hkm : (s₁.setMem s₂.mem).readKMask mask.mask = s₁.readKMask mask.mask := rfl
-        simp only [setMem_evalAddr_aux, hmre, hkm]
+        have hact : evexAnyActiveMask (s₁.setMem s₂.mem) mask (nBytes / srcElem.bytes) =
+            evexAnyActiveMask s₁ mask (nBytes / srcElem.bytes) := rfl
+        simp only [setMem_evalAddr_aux, hmre, hkm, hact]
+        split; · rfl
         split; · rfl
         have hgo : ∀ (k i : Nat), nBytes / srcElem.bytes - i = k →
             evexPartialReadEff.go (s₁.setMem s₂.mem) srcElem (evalAddr s₁ addr insnLen)
@@ -1113,13 +1165,55 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
             · have hmF := Bool.eq_false_iff.mpr hm
               simp only [hmF, Bool.false_eq_true, ↓reduceIte]; exact hnext
         exact hgo (nBytes / srcElem.bytes) 0 (Nat.sub_zero _)
+    have hebr : ∀ totalBytes chunkBytes elem mask src,
+        evexBroadcastReadEff (s₁.setMem s₂.mem) insnLen totalBytes chunkBytes elem mask src =
+        evexBroadcastReadEff s₁ insnLen totalBytes chunkBytes elem mask src := by
+      intro totalBytes chunkBytes elem mask src
+      cases src with
+      | reg _ => rfl
+      | mem addr =>
+        unfold evexBroadcastReadEff
+        have hkm : (s₁.setMem s₂.mem).readKMask mask.mask = s₁.readKMask mask.mask := rfl
+        have hact : evexAnyActiveMask (s₁.setMem s₂.mem) mask
+              ((totalBytes / chunkBytes) * (chunkBytes / elem.bytes)) =
+            evexAnyActiveMask s₁ mask ((totalBytes / chunkBytes) * (chunkBytes / elem.bytes)) := rfl
+        simp only [setMem_evalAddr_aux, hmre, hkm, hact]
+        split; · rfl
+        split; · rfl
+        have hgo : ∀ (k i : Nat), chunkBytes / elem.bytes - i = k →
+            evexBroadcastReadEff.go (s₁.setMem s₂.mem) elem (evalAddr s₁ addr insnLen)
+              (chunkBytes / elem.bytes) (totalBytes / chunkBytes) (s₁.readKMask mask.mask) i =
+            evexBroadcastReadEff.go s₁ elem (evalAddr s₁ addr insnLen)
+              (chunkBytes / elem.bytes) (totalBytes / chunkBytes) (s₁.readKMask mask.mask) i := by
+          intro k; induction k with
+          | zero =>
+            intro i hk; have hge : ¬ (i < chunkBytes / elem.bytes) := by omega
+            conv => lhs; rw [evexBroadcastReadEff.go.eq_def]
+            conv => rhs; rw [evexBroadcastReadEff.go.eq_def]
+            simp [hge]
+          | succ k ih =>
+            intro i hk; have hlt : i < chunkBytes / elem.bytes := by omega
+            conv => lhs; rw [evexBroadcastReadEff.go.eq_def]
+            conv => rhs; rw [evexBroadcastReadEff.go.eq_def]
+            simp only [hlt, ↓reduceDIte]
+            have hnext := ih (i + 1) (by omega)
+            by_cases hm : evexBroadcastReadEff.anyCopyActive (chunkBytes / elem.bytes)
+                (totalBytes / chunkBytes) (s₁.readKMask mask.mask) i 0 = true
+            · simp only [hm, ↓reduceIte, setMem_mem_aux, hcr]
+              cases s₁.mem.canRead _ _ <;> simp [hnext]
+            · have hmF := Bool.eq_false_iff.mpr hm
+              simp only [hmF, Bool.false_eq_true, ↓reduceIte]; exact hnext
+        exact hgo (chunkBytes / elem.bytes) 0 (Nat.sub_zero _)
     have hemw : ∀ nBytes elem mask reqAl alignMask addr,
         evexMaskedWriteEff (s₁.setMem s₂.mem) insnLen nBytes elem mask reqAl alignMask addr =
         evexMaskedWriteEff s₁ insnLen nBytes elem mask reqAl alignMask addr := by
       intro nBytes elem mask reqAl alignMask addr
       unfold evexMaskedWriteEff
       have hkm : (s₁.setMem s₂.mem).readKMask mask.mask = s₁.readKMask mask.mask := rfl
-      simp only [setMem_evalAddr_aux, hmwe, hkm]
+      have hact : evexAnyActiveMask (s₁.setMem s₂.mem) mask (nBytes / elem.bytes) =
+          evexAnyActiveMask s₁ mask (nBytes / elem.bytes) := rfl
+      simp only [setMem_evalAddr_aux, hmwe, hkm, hact]
+      split; · rfl
       split; · rfl
       split; · rfl
       have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
@@ -1245,12 +1339,18 @@ theorem instEffects_non_syscall_read_footprint (inst : Instr) (hnot : inst ≠ .
     | evexBin op _ _ _ _ _ =>
       cases op <;> (dsimp only [instEffectsBase]; simp only [setMem_cpu_aux, hefr, hepr])
     | evexLaneXfer isExt _ _ dst _ _ _ _ =>
-      cases isExt <;> cases dst <;> (dsimp only [instEffectsBase]; simp only [setMem_cpu_aux, hepr, hemw])
+      cases isExt with
+      | false =>
+        cases dst <;> (dsimp only [instEffectsBase]; simp only [Bool.false_eq_true, ↓reduceIte, setMem_cpu_aux, hepr])
+      | true =>
+        cases dst with
+        | reg _ => dsimp only [instEffectsBase]; simp only [↓reduceIte, setMem_cpu_aux]
+        | mem _ => dsimp only [instEffectsBase]; simp only [↓reduceIte, setMem_cpu_aux, setMem_mem_aux, setMem_evalAddr_aux, hcw, hemw]
     | evexCompressExpand isComp _ _ dst src _ =>
       cases isComp <;> cases dst <;> cases src <;>
-        (dsimp only [instEffectsBase]; simp only [setMem_cpu_aux, setMem_evalAddr_aux, hpop, hmre, hmwe])
+        (dsimp only [instEffectsBase]; simp only [setMem_cpu_aux, setMem_evalAddr_aux, hpop, hmre, hmwe]; try rfl)
     | _ =>
-      all_goals (dsimp only [instEffectsBase]; try simp only [setMem_mem_aux, setMem_cpu_aux, setMem_evalAddr_aux, setMem_readReg64_aux, setMem_rflags_aux, hcr, hmre, hmwe, hmrmw, hrmr, hrmw, hrmrmw, hxr, hxw, hvr, hvw, hvml, hvms, hefr, hepr])
+      all_goals (dsimp only [instEffectsBase]; try simp only [setMem_mem_aux, setMem_cpu_aux, setMem_evalAddr_aux, setMem_readReg64_aux, setMem_rflags_aux, hcr, hmre, hmwe, hmrmw, hrmr, hrmw, hrmrmw, hxr, hxw, hvr, hvw, hvml, hvms, hefr, hebr])
   simp only [instEffects, hbase, hleak]
 
 /-- Concrete witness: unaligned `.sseShiftReg` produces zero memory reads and `classicCtLeakVals = []`
@@ -1904,10 +2004,10 @@ theorem wave3a_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
     · exact hnotVec
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
-    · exact hnotXmm false
+    · exact hnotXmm true
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
-    · exact hnotXmm false
+    · exact hnotXmm true
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
     · exact hnotXmm true
@@ -2037,7 +2137,8 @@ theorem wave3b_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
           · exact hnotMemR _ _
         · split
           · exact hnotMemR _ _
-          · have hgo : ∀ (k i : Nat), w.bytes / elem.bytes - i = k →
+          · split; · simp
+            have hgo : ∀ (k i : Nat), w.bytes / elem.bytes - i = k →
                 Effect.varTime ∉ evexFullReadEff.go s elem (evalAddr s addr insnLen)
                   (w.bytes / elem.bytes) (s.readKMask mask.mask) i := by
               intro k; induction k with
@@ -2061,6 +2162,7 @@ theorem wave3b_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
     | mem addr =>
       unfold evexPartialReadEff; dsimp only
       split; · exact hnotMemR _ _
+      split; · simp
       have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
           Effect.varTime ∉ evexPartialReadEff.go s elem (evalAddr s addr insnLen)
             (nBytes / elem.bytes) (s.readKMask mask.mask) i := by
@@ -2083,6 +2185,7 @@ theorem wave3b_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
     unfold evexMaskedWriteEff; dsimp only
     split; · simp
     split; · exact hnotMemW _ _
+    split; · simp
     have hgo : ∀ (k i : Nat), nBytes / elem.bytes - i = k →
         Effect.varTime ∉ evexMaskedWriteEff.go s elem (evalAddr s addr insnLen)
           (nBytes / elem.bytes) (s.readKMask mask.mask) i := by
@@ -2099,6 +2202,31 @@ theorem wave3b_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
           · simp
         · exact ih (i + 1) (by omega)
     exact hgo (nBytes / elem.bytes) 0 (Nat.sub_zero _)
+  have hnotBcastR : ∀ totalBytes chunkBytes elem src,
+      Effect.varTime ∉ evexBroadcastReadEff s insnLen totalBytes chunkBytes elem mask src := by
+    intro totalBytes chunkBytes elem src
+    cases src with
+    | reg _ => simp [evexBroadcastReadEff]
+    | mem addr =>
+      unfold evexBroadcastReadEff; dsimp only
+      split; · exact hnotMemR _ _
+      split; · simp
+      have hgo : ∀ (k i : Nat), chunkBytes / elem.bytes - i = k →
+          Effect.varTime ∉ evexBroadcastReadEff.go s elem (evalAddr s addr insnLen)
+            (chunkBytes / elem.bytes) (totalBytes / chunkBytes) (s.readKMask mask.mask) i := by
+        intro k; induction k with
+        | zero =>
+          intro i hk; have hge : ¬ (i < chunkBytes / elem.bytes) := by omega
+          rw [evexBroadcastReadEff.go.eq_def]; simp [hge]
+        | succ k ih =>
+          intro i hk; have hlt : i < chunkBytes / elem.bytes := by omega
+          rw [evexBroadcastReadEff.go.eq_def]; simp only [hlt, ↓reduceDIte]
+          split
+          · split
+            · simp only [List.mem_cons, not_or]; exact ⟨by simp, ih (i + 1) (by omega)⟩
+            · simp
+          · exact ih (i + 1) (by omega)
+      exact hgo (chunkBytes / elem.bytes) 0 (Nat.sub_zero _)
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
           rfl, rfl, rfl,
           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
@@ -2156,20 +2284,29 @@ theorem wave3b_ct_leakVals_and_ditSafe (s s' : State) (insnLen : Nat)
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
-    · exact hnotPartR _ _ _ _
+    · exact hnotBcastR _ _ _ _
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
-    · cases b1 <;> cases zr1 <;>
-        (simp only [↓reduceIte, Bool.false_eq_true];
-         first | simp | exact hnotMaskW _ _ _ _ _ | exact hnotPartR _ _ _ _)
+    · cases b1 with
+      | false =>
+        cases zr1 with
+        | mem _ => simp
+        | reg _ => simpa using hnotPartR _ _ _ _
+      | true =>
+        cases zr1 with
+        | reg _ => simp
+        | mem _ =>
+          simp only [↓reduceIte]
+          split
+          · exact hnotMaskW _ _ _ _ _
+          · simp
     · simp
   · dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; split
-    · split
-      · simp
-      · cases b1 <;> cases zr2 <;> cases zr1 <;>
-          (simp only [↓reduceIte, Bool.false_eq_true];
-           solve | simp | exact hnotMemW _ _ | exact hnotMemR _ _)
+    · cases b1 <;> cases zr2 <;> cases zr1 <;>
+        (simp only [↓reduceIte, Bool.false_eq_true];
+         try split
+         all_goals solve | simp | exact hnotMemW _ _ | exact hnotMemR _ _)
     · simp
   · intro h; dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; simp [h]
   · intro h; dsimp only [instEffects, instEffectsBase, classicCtLeakVals]; simp [h]

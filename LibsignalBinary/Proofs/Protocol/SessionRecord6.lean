@@ -40,6 +40,9 @@ import LibsignalBinary.Proofs.Protocol.SessionRecord2c
 import LibsignalBinary.Proofs.Protocol.SessionRecord4a
 import LibsignalBinary.Proofs.Protocol.AutoArm64W1S7Defs
 import GeneratedLean.ProtocolAtoms
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # `SessionRecord::deserialize` Top-Level Proofs (`P055`, `Protocol.SessionRecord6`)
@@ -60,6 +63,8 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Protocol.SessionRecord6
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk Dfrac StackBelow SepProp SepPersistent Entails Reaches
@@ -728,10 +733,28 @@ private theorem ptsTo_focus_cur_last (p : BitVec 64) (dq : Dfrac) (bs cur : List
 
 private theorem sext8_zext32_bit31_eq (b : BitVec 8) :
     (((b.signExtend 32).zeroExtend 64 &&& 2147483648#64) != 0#64) = b.getLsbD 7 := by
-  have h1 : (((b.signExtend 32).zeroExtend 64 &&& 2147483648#64) != 0#64) =
-      ((b.signExtend 32).zeroExtend 64).getLsbD 31 := by
-    cases hb : ((b.signExtend 32).zeroExtend 64).getLsbD 31 <;> bv_solve
-  rw [h1]; cases hb : b.getLsbD 7 <;> bv_solve
+  have hbit : ((b.signExtend 32).zeroExtend 64).getLsbD 31 = b.getLsbD 7 := by
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend,
+      BitVec.msb_eq_getLsbD_last]
+    rfl
+  have hmask : ∀ i : Nat, i < 64 → (2147483648#64).getLsbD i = decide (i = 31) := by
+    intro i hi
+    have hpow : (2147483648#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 31) := rfl
+    rw [hpow, BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+    simp only [hi, decide_true, Bool.true_and, eq_comm]
+  cases hb : b.getLsbD 7
+  · simp only [bne_eq_false_iff_eq]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmask i hi]
+    by_cases h31 : i = 31
+    · subst h31; rw [hbit, hb]; rfl
+    · simp only [h31, decide_false, Bool.and_false]
+  · simp only [bne_iff_ne, ne_eq]
+    intro h0
+    have h31 := congrArg (fun v : BitVec 64 => v.getLsbD 31) h0
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmask 31 (by omega), hbit, hb] at h31
+    simp at h31
 
 private theorem decodeSubmessageLoop_none_of_dk {α : Type}
     (step : α → Nat → WireType → List (BitVec 8) → Option (α × List (BitVec 8)))
@@ -1149,7 +1172,7 @@ private theorem ipm_if_split {Δp Δs : AtomSep.IPM.Env SepProp} {c : Prop} [Dec
 local macro "p055_branch" h:ident : tactic => `(tactic|
   refine ipm_if_split (fun $h => ?_) (fun $h => ?_))
 
--- Universal `ElimBupd` for every reachable block of `sessionRecordDeser_l2` (including `.load`-headed blocks).
+-- Linear per-block `ElimBupd` for `sessionRecordDeser_l2` (avoids full `L2.raiseFn` reduction inside `decide +kernel`).
 private def p055OpsAbsorbsBupd : List ProofLib.V4.Op → Bool → Bool
   | [], t => t
   | .pure _ _ :: rest, t => p055OpsAbsorbsBupd rest t
@@ -1159,150 +1182,270 @@ private def p055OpsAbsorbsBupd : List ProofLib.V4.Op → Bool → Bool
   | .call _ _ _ :: _, _ => true
   | _, _ => false
 
-private def p055BlkAbsorbsBupd (fn : ProofLib.V4.V4Fn) : Nat → BlockId → Bool
-  | 0, _ => false
-  | fuel + 1, blkId =>
-    match fn.blocks[blkId]? with
-    | none => false
-    | some blk =>
-      let tOk := match blk.term with
-        | .ret _ => true
-        | .br tgt _ => p055BlkAbsorbsBupd fn fuel tgt
-        | .condBr _ tb _ fb _ => p055BlkAbsorbsBupd fn fuel tb && p055BlkAbsorbsBupd fn fuel fb
-        | _ => false
-      p055OpsAbsorbsBupd blk.ops tOk
+private class P055BupdBlk (blkId : BlockId) : Prop where
+  elim : ∀ {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+      {ctx : SepProp} {mcs : Nat} {ab : AllocaId → BitVec 64}
+      {post tailPost : List Val → SepProp}
+      (_hPost : ∀ vs, (|==> post vs) ⊢ post vs)
+      (args : List Val),
+    (|==> wpBlockTerm (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+      (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+      sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args) ⊢
+    wpBlockTerm (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+      (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+      sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args
 
-private theorem p055_l2_all_bupd :
-    (List.range sessionRecordDeser_l2.blocks.length).all
-      (fun b => p055BlkAbsorbsBupd sessionRecordDeser_l2 8 b) = true := by
-  decide +kernel
+private theorem p055_wpOps_elim_bupd {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {mcs : Nat} {ab : AllocaId → BitVec 64} {k : List Val → SepProp}
+    {t : Bool} (hk : t = true → ∀ env, (|==> k env) ⊢ k env) :
+    ∀ (ops : List ProofLib.V4.Op) (env : List Val),
+      p055OpsAbsorbsBupd ops t = true →
+      (|==> wpOps (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+        (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } ab
+        (fun o _ => onExit o) ops env k) ⊢
+      wpOps (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
+        (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } ab
+        (fun o _ => onExit o) ops env k := by
+  let A' := progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } (fun o _ => onExit o)
+  intro ops; induction ops with
+  | nil => intro env ht; simp only [p055OpsAbsorbsBupd] at ht; simp only [wpOps]; exact hk ht env
+  | cons op rest ihO =>
+    intro env ht
+    cases op with
+    | pure pop avs =>
+      simp only [p055OpsAbsorbsBupd] at ht
+      dsimp only [wpOps, ProofLib.V4.wpOp]
+      cases pop with
+      | bin bop w =>
+        dsimp only
+        split
+        · rw [A'.emitLeak_erased]; change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
+          exact ihO _ ht
+        · exact ihO _ ht
+      | _ => exact ihO _ ht
+    | undef ty =>
+      simp only [p055OpsAbsorbsBupd] at ht
+      exact (@ProofLib.Arm64.V5.instElimBupdArm64MidWpOpsUndef _ _ _ _ _ ty rest env _
+        (fun v => ⟨ihO _ ht⟩)).elim_bupd
+    | load w av =>
+      exact (ProofLib.Arm64.V5.instElimBupdArm64MidWpOpsLoad _ _ _ _ _ w av rest env _).elim_bupd
+    | store w av vv =>
+      exact (ProofLib.Core.V5.instElimBupdWpOpsStore A' _ _ _ _ w av vv rest env _).elim_bupd
+    | call sym cc avs =>
+      exact (ProofLib.Arm64.V5.instElimBupdArm64WpOpsProgCall p055Prog _ _ _ _ sym cc avs rest env _).elim_bupd
+    | _ => simp [p055OpsAbsorbsBupd] at ht
 
-private theorem p055_wpBlockTerm_elim_bupd {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} {mcs : Nat} {ab : AllocaId → BitVec 64}
-    {post tailPost : List Val → SepProp}
-    (hPost : ∀ vs, (|==> post vs) ⊢ post vs) :
-    ∀ (fuel : Nat) (blkId : BlockId) (args : List Val),
-      p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel blkId = true →
-      (|==> wpBlockTerm (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-        (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-        sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args) ⊢
-      wpBlockTerm (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-        (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-        sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args := by
-  intro fuel; induction fuel with
-  | zero => intro _ _ h; cases h
-  | succ fuel ih =>
-    intro blkId args hOk
-    simp only [p055BlkAbsorbsBupd] at hOk
-    cases hBlk : sessionRecordDeser_l2.blocks[blkId]? with
-    | none => simp [hBlk] at hOk
-    | some blk =>
-      simp only [hBlk] at hOk
-      let A' := progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } (fun o _ => onExit o)
-      refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args)) ?_
-      refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o) blkId args)
-      dsimp only [ProofLib.V4.wpBlockStep]; rw [hBlk]
-      change (|==> (A'.emitLeak .erased _ ∗ _)) ⊢ (A'.emitLeak .erased _ ∗ _)
-      rw [A'.emitLeak_erased]
-      change (|==> (emp ∗ _)) ⊢ (emp ∗ _)
-      rw [AtomSep.emp_sepConj]
-      have hTerm : ∀ env,
-          (match blk.term with
-            | .ret _ => true
-            | .br tgt _ => p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel tgt
-            | .condBr _ tb _ fb _ => p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel tb &&
-                p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel fb
-            | _ => false) = true →
-          (|==> wpTerm A' .erased (p055Ext onExit pl ctx mcs) blkId
-            (wpBlockTerm A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-              sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o))
-            post tailPost blk.term env) ⊢
-          wpTerm A' .erased (p055Ext onExit pl ctx mcs) blkId
-            (wpBlockTerm A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-              sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o))
-            post tailPost blk.term env := by
-        intro env ht
-        cases hT : blk.term with
-        | ret rvs => simp only [wpTerm]; exact hPost _
-        | br tgt avs => simp only [hT] at ht; simp only [wpTerm]; exact ih tgt _ ht
-        | condBr cv tb tavs fb favs =>
-          simp only [hT, Bool.and_eq_true] at ht
-          dsimp only [wpTerm]
-          change (|==> (A'.emitLeak .erased _ ∗ _)) ⊢ (A'.emitLeak .erased _ ∗ _)
-          rw [A'.emitLeak_erased]
-          change (|==> (emp ∗ _)) ⊢ (emp ∗ _)
-          rw [AtomSep.emp_sepConj]
-          split
-          · exact ih tb _ ht.1
-          · exact ih fb _ ht.2
-        | _ => simp [hT] at ht
-      have hOps : ∀ (ops : List ProofLib.V4.Op) (env : List Val),
-          p055OpsAbsorbsBupd ops (match blk.term with
-            | .ret _ => true
-            | .br tgt _ => p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel tgt
-            | .condBr _ tb _ fb _ => p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel tb &&
-                p055BlkAbsorbsBupd sessionRecordDeser_l2 fuel fb
-            | _ => false) = true →
-          (|==> wpOps A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } ab (fun o _ => onExit o) ops env
-            (fun env' => wpTerm A' .erased (p055Ext onExit pl ctx mcs) blkId
-              (wpBlockTerm A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-                sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o))
-              post tailPost blk.term env')) ⊢
-          wpOps A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 } ab (fun o _ => onExit o) ops env
-            (fun env' => wpTerm A' .erased (p055Ext onExit pl ctx mcs) blkId
-              (wpBlockTerm A' .erased (p055Ext onExit pl ctx mcs) { tlsBase := 0#64 }
-                sessionRecordDeser_l2 ab post tailPost (fun o _ => onExit o))
-              post tailPost blk.term env') := by
-        intro ops; induction ops with
-        | nil => intro env ht; simp only [wpOps]; exact hTerm env ht
-        | cons op rest ihO =>
-          intro env ht
-          cases op with
-          | pure pop avs =>
-            simp only [p055OpsAbsorbsBupd] at ht
-            dsimp only [wpOps, ProofLib.V4.wpOp]
-            cases pop with
-            | bin bop w =>
-              dsimp only
-              split
-              · rw [A'.emitLeak_erased]; change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
-                exact ihO _ ht
-              · exact ihO _ ht
-            | _ => exact ihO _ ht
-          | undef ty =>
-            simp only [p055OpsAbsorbsBupd] at ht
-            exact (@ProofLib.Arm64.V5.instElimBupdArm64MidWpOpsUndef _ _ _ _ _ ty rest env _
-              (fun v => ⟨ihO _ ht⟩)).elim_bupd
-          | load w av =>
-            exact (ProofLib.Arm64.V5.instElimBupdArm64MidWpOpsLoad _ _ _ _ _ w av rest env _).elim_bupd
-          | store w av vv =>
-            exact (ProofLib.Core.V5.instElimBupdWpOpsStore A' _ _ _ _ w av vv rest env _).elim_bupd
-          | call sym cc avs =>
-            exact (ProofLib.Arm64.V5.instElimBupdArm64WpOpsProgCall p055Prog _ _ _ _ sym cc avs rest env _).elim_bupd
-          | _ => simp [p055OpsAbsorbsBupd] at ht
-      exact hOps blk.ops args.reverse hOk
+private theorem p055_bupd_of_blk_direct (blkId : BlockId) (blk : ProofLib.V4.V4Block)
+    (hBlk : sessionRecordDeser_l2.blocks[blkId]? = some blk)
+    (hOps : p055OpsAbsorbsBupd blk.ops false = true) :
+    P055BupdBlk blkId := by
+  refine ⟨fun {_onExit _pl _ctx _mcs _ab _post _tailPost} _hPost args => ?_⟩
+  let A' := progArch arm64V4Arch .erased p055Prog (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } (fun o _ => _onExit o)
+  refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim A' .erased (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 _ab _post _tailPost (fun o _ => _onExit o) blkId args)) ?_
+  refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold A' .erased (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 _ab _post _tailPost (fun o _ => _onExit o) blkId args)
+  dsimp only [ProofLib.V4.wpBlockStep]; rw [hBlk]
+  change (|==> (A'.emitLeak .erased _ ∗ _)) ⊢ (A'.emitLeak .erased _ ∗ _)
+  rw [A'.emitLeak_erased]; change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
+  exact p055_wpOps_elim_bupd (fun h => by cases h) blk.ops args.reverse hOps
+
+private theorem p055_bupd_of_blk_term (blkId : BlockId) (blk : ProofLib.V4.V4Block)
+    (hBlk : sessionRecordDeser_l2.blocks[blkId]? = some blk)
+    (hOps : p055OpsAbsorbsBupd blk.ops true = true)
+    (hTerm : match blk.term with
+      | .ret _ => True
+      | .br tgt _ => P055BupdBlk tgt
+      | .condBr _ tb _ fb _ => P055BupdBlk tb ∧ P055BupdBlk fb
+      | _ => False) :
+    P055BupdBlk blkId := by
+  refine ⟨fun {_onExit _pl _ctx _mcs _ab _post _tailPost} hPost args => ?_⟩
+  let A' := progArch arm64V4Arch .erased p055Prog (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } (fun o _ => _onExit o)
+  refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim A' .erased (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 _ab _post _tailPost (fun o _ => _onExit o) blkId args)) ?_
+  refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold A' .erased (p055Ext _onExit _pl _ctx _mcs) { tlsBase := 0#64 } sessionRecordDeser_l2 _ab _post _tailPost (fun o _ => _onExit o) blkId args)
+  dsimp only [ProofLib.V4.wpBlockStep]; rw [hBlk]
+  change (|==> (A'.emitLeak .erased _ ∗ _)) ⊢ (A'.emitLeak .erased _ ∗ _)
+  rw [A'.emitLeak_erased]; change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
+  refine p055_wpOps_elim_bupd (fun _ env => ?_) blk.ops args.reverse hOps
+  cases hT : blk.term with
+  | ret rvs => simp only [wpTerm]; exact hPost _
+  | br tgt avs =>
+    rw [hT] at hTerm; simp only [wpTerm]; exact hTerm.elim hPost _
+  | condBr cv tb tavs fb favs =>
+    rw [hT] at hTerm; dsimp only [wpTerm]
+    change (|==> (A'.emitLeak .erased _ ∗ _)) ⊢ (A'.emitLeak .erased _ ∗ _)
+    rw [A'.emitLeak_erased]; change (|==> (emp ∗ _)) ⊢ (emp ∗ _); rw [AtomSep.emp_sepConj]
+    split
+    · exact hTerm.1.elim hPost _
+    · exact hTerm.2.elim hPost _
+  | _ => rw [hT] at hTerm; exact False.elim hTerm
+
+private meta def p055NatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def p055BlkEqName (ns : Lean.Name) (k : Nat) : Lean.CoreM Lean.Name := do
+  return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"p055BlkEq_{k}")
+
+local elab "declare_p055_blk_cache " "[" ids:num,* "]" : command => do
+  let ns ← Lean.getCurrNamespace
+  let fnE := Lean.mkConst ``GeneratedLean.VDec.ProtoV5SessionRecordDeserDecomp.sessionRecordDeser_l2
+  for idStx in ids.getElems do
+    let k := idStx.getNat
+    let thmName ← Lean.Elab.Command.liftCoreM (p055BlkEqName ns k)
+    Lean.Elab.Command.liftTermElabM do
+      let some (_, hBlk) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+        (ProofLib.V4.Tactics.reduceL2RaiseFnBlockProof? fnE (Lean.mkNatLit k) false)
+        | throwError "declare_p055_blk_cache: failed for block {k}"
+      let ty ← Lean.Meta.inferType hBlk
+      Lean.addDecl (.thmDecl { name := thmName, levelParams := [], type := ty, value := hBlk })
+
+declare_p055_blk_cache [0, 10, 11, 12, 13, 14, 15, 16, 21, 22, 24, 26, 27, 34, 35, 44, 45, 46, 47, 48, 60, 63, 64, 65, 66, 69, 70, 71, 72, 73, 74, 76, 78, 79, 80, 81, 83, 84, 86, 89, 90, 93]
+
+private meta def p055LookupBlkEq? (bid : Nat) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let thmName ← p055BlkEqName (← Lean.getCurrNamespace) bid
+  if let some ci := (← Lean.getEnv).find? thmName then
+    if ci.type.isAppOfArity ``Eq 3 then
+      let rhs := ci.type.getArg! 2
+      if rhs.isAppOfArity ``Option.some 2 then
+        return some (rhs.appArg!, Lean.mkConst thmName)
+  return none
+
+private meta partial def patchP055L2Gets (ns : Lean.Name)
+    (seen : Std.HashMap Lean.Expr Lean.Expr) (e : Lean.Expr) :
+    Lean.MetaM (Std.HashMap Lean.Expr Lean.Expr × Lean.Expr) := do
+  if let some cached := seen[e]? then
+    return (seen, cached)
+  if e.isAppOfArity ``ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock 9 then
+    let args := e.getAppArgs
+    if let some k := p055NatLit? args[3]! then
+      let thmName ← p055BlkEqName ns k
+      if (← Lean.getEnv).contains thmName then
+        let e' := Lean.mkConst thmName
+        return (seen.insert e e', e')
+  else if e.isAppOfArity ``ProofLib.V4.L2.raiseFn_entry_block_eq_of_raiseBlock 8 then
+    let blk0Name ← p055BlkEqName ns 0
+    if (← Lean.getEnv).contains blk0Name then
+      let e' := Lean.mkConst blk0Name
+      return (seen.insert e e', e')
+  match e with
+  | .app f a =>
+    let (s1, f') ← patchP055L2Gets ns seen f
+    let (s2, a') ← patchP055L2Gets ns s1 a
+    let e' := if f' == f && a' == a then e else .app f' a'
+    return (s2.insert e e', e')
+  | .lam n t b bi =>
+    let (s1, b') ← patchP055L2Gets ns seen b
+    let e' := if b' == b then e else .lam n t b' bi
+    return (s1.insert e e', e')
+  | .letE n t v b nd =>
+    let (s1, v') ← patchP055L2Gets ns seen v
+    let (s2, b') ← patchP055L2Gets ns s1 b
+    let e' := if v' == v && b' == b then e else .letE n t v' b' nd
+    return (s2.insert e e', e')
+  | .mdata d b =>
+    let (s1, b') ← patchP055L2Gets ns seen b
+    let e' := if b' == b then e else .mdata d b'
+    return (s1.insert e e', e')
+  | _ => return (seen, e)
+
+local macro "orig_v5_ipm_do " t:tacticSeq : tactic => `(tactic| v5_ipm_do $t)
+local elab (priority := high) "v5_ipm_do " t:tacticSeq : tactic => do
+    let g0 :: gs ← Lean.Elab.Tactic.getGoals | throwError "v5_ipm_do: no goals"
+    let gTmp ← g0.withContext do Lean.Meta.mkFreshExprMVar (← g0.getType)
+    Lean.Elab.Tactic.setGoals [gTmp.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| orig_v5_ipm_do $t))
+    let remGs ← Lean.Elab.Tactic.getGoals
+    let prf ← Lean.instantiateMVars gTmp
+    let ns ← Lean.getCurrNamespace
+    let (_, prf') ← g0.withContext do patchP055L2Gets ns {} prf
+    g0.assign prf'
+    Lean.Elab.Tactic.setGoals (remGs ++ gs)
+
+private meta partial def mkP055BupdBlk (fuel : Nat) (bid : Nat) : Lean.MetaM Lean.Expr := do
+  if fuel == 0 then throwError "p055_bupd_blk%: fuel exhausted at block {bid}"
+  let fnE := Lean.mkConst ``GeneratedLean.VDec.ProtoV5SessionRecordDeserDecomp.sessionRecordDeser_l2
+  let bidE := Lean.mkNatLit bid
+  let (blk, hBlk) ← match ← p055LookupBlkEq? bid with
+    | some p => pure p
+    | none =>
+      let some p ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+        (ProofLib.V4.Tactics.reduceL2RaiseFnBlockProof? fnE bidE false)
+        | throwError "p055_bupd_blk%: reduceL2RaiseFnBlockProof? failed for block {bid}"
+      pure p
+  let blkW ← Lean.Meta.whnfR blk
+  let (``ProofLib.V4.V4Block.mk, #[_, opsE, termE]) := blkW.getAppFnArgs
+    | throwError "p055_bupd_blk%: expected V4Block.mk at block {bid}"
+  let checkDirect ← Lean.Meta.whnf (Lean.mkApp2 (Lean.mkConst ``p055OpsAbsorbsBupd) opsE (Lean.mkConst ``Bool.false))
+  if checkDirect.isConstOf ``Bool.true then
+    let hOps ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+    return Lean.mkAppN (Lean.mkConst ``p055_bupd_of_blk_direct) #[bidE, blk, hBlk, hOps]
+  let hOps ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  let termW ← Lean.Meta.whnfR termE
+  let hTerm ← match termW.getAppFnArgs with
+    | (``ProofLib.V4.Term.ret, _) => pure (Lean.mkConst ``True.intro)
+    | (``ProofLib.V4.Term.br, #[tgt, _]) =>
+      let some tgtN := (← Lean.Meta.whnf tgt).rawNatLit?
+        | throwError "p055_bupd_blk%: non-literal br target at block {bid}"
+      mkP055BupdBlk (fuel - 1) tgtN
+    | (``ProofLib.V4.Term.condBr, #[_, tb, _, fb, _]) =>
+      let some tbN := (← Lean.Meta.whnf tb).rawNatLit?
+        | throwError "p055_bupd_blk%: non-literal condBr tb at block {bid}"
+      let some fbN := (← Lean.Meta.whnf fb).rawNatLit?
+        | throwError "p055_bupd_blk%: non-literal condBr fb at block {bid}"
+      let hT ← mkP055BupdBlk (fuel - 1) tbN
+      let hF ← mkP055BupdBlk (fuel - 1) fbN
+      Lean.Meta.mkAppM ``And.intro #[hT, hF]
+    | _ => throwError "p055_bupd_blk%: unsupported term at block {bid}: {termW}"
+  return Lean.mkAppN (Lean.mkConst ``p055_bupd_of_blk_term) #[bidE, blk, hBlk, hOps, hTerm]
+
+local elab "p055_bupd_blk%" bid:num : term => mkP055BupdBlk 8 bid.getNat
+
+private local instance : P055BupdBlk 10 := p055_bupd_blk% 10
+private local instance : P055BupdBlk 16 := p055_bupd_blk% 16
+private local instance : P055BupdBlk 27 := p055_bupd_blk% 27
+private local instance : P055BupdBlk 35 := p055_bupd_blk% 35
+private local instance : P055BupdBlk 45 := p055_bupd_blk% 45
+private local instance : P055BupdBlk 60 := p055_bupd_blk% 60
+private local instance : P055BupdBlk 63 := p055_bupd_blk% 63
+private local instance : P055BupdBlk 64 := p055_bupd_blk% 64
+private local instance : P055BupdBlk 65 := p055_bupd_blk% 65
+private local instance : P055BupdBlk 66 := p055_bupd_blk% 66
+private local instance : P055BupdBlk 67 := p055_bupd_blk% 67
+private local instance : P055BupdBlk 69 := p055_bupd_blk% 69
+private local instance : P055BupdBlk 70 := p055_bupd_blk% 70
+private local instance : P055BupdBlk 71 := p055_bupd_blk% 71
+private local instance : P055BupdBlk 73 := p055_bupd_blk% 73
+private local instance : P055BupdBlk 74 := p055_bupd_blk% 74
+private local instance : P055BupdBlk 76 := p055_bupd_blk% 76
+private local instance : P055BupdBlk 78 := p055_bupd_blk% 78
+private local instance : P055BupdBlk 80 := p055_bupd_blk% 80
+private local instance : P055BupdBlk 83 := p055_bupd_blk% 83
+private local instance : P055BupdBlk 85 := p055_bupd_blk% 85
+private local instance : P055BupdBlk 86 := p055_bupd_blk% 86
+private local instance : P055BupdBlk 88 := p055_bupd_blk% 88
+private local instance : P055BupdBlk 89 := p055_bupd_blk% 89
+private local instance : P055BupdBlk 90 := p055_bupd_blk% 90
+private local instance : P055BupdBlk 93 := p055_bupd_blk% 93
+private local instance : P055BupdBlk 94 := p055_bupd_blk% 94
 
 private local instance instElimBupdP055Wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (m : MallocngIface onExit pl) (ab : AllocaId → BitVec 64)
     (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (physOut slotsOut : Nat) (blkId : BlockId) (args : List Val) :
+    (physOut slotsOut : Nat) (blkId : BlockId) [h : P055BupdBlk blkId] (args : List Val) :
     AtomSep.IPM.ElimBupd (wpBlockTerm
       (progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx (sessDeserSubStack m)) { tlsBase := 0#64 }
         (fun o _ => onExit o)) .erased (p055Ext onExit pl ctx (sessDeserSubStack m)) { tlsBase := 0#64 }
       sessionRecordDeser_l2 ab
       (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut)
       (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut)
-      (fun o _ => onExit o) blkId args) := by
-  by_cases hlt : blkId < sessionRecordDeser_l2.blocks.length
-  · have hall := List.all_eq_true.mp p055_l2_all_bupd blkId (List.mem_range.mpr hlt)
-    exact ⟨p055_wpBlockTerm_elim_bupd (fun _ => Entails.of_eq (AtomSep.bupd_trans _)) 8 blkId args hall⟩
-  · constructor
-    let A' := progArch arm64V4Arch .erased p055Prog (p055Ext onExit pl ctx (sessDeserSubStack m)) { tlsBase := 0#64 } (fun o _ => onExit o)
-    refine Entails.trans (AtomSep.bupd_mono (ProofLib.V4.wpBlockTerm_elim A' .erased (p055Ext onExit pl ctx (sessDeserSubStack m)) { tlsBase := 0#64 } sessionRecordDeser_l2 ab (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut) (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut) (fun o _ => onExit o) blkId args)) ?_
-    refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold A' .erased (p055Ext onExit pl ctx (sessDeserSubStack m)) { tlsBase := 0#64 } sessionRecordDeser_l2 ab (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut) (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut) (fun o _ => onExit o) blkId args)
-    dsimp only [ProofLib.V4.wpBlockStep]
-    rw [List.getElem?_eq_none (Nat.le_of_not_lt hlt)]
-    exact Entails.of_eq (AtomSep.bupd_pure False)
+      (fun o _ => onExit o) blkId args) :=
+  ⟨h.elim (fun _ => Entails.of_eq (AtomSep.bupd_trans _)) args⟩
 
 private theorem p055_mat_call {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {mcs : Nat} {ab : AllocaId → BitVec 64}
@@ -2255,10 +2398,24 @@ end P055Proofs2
 
 private theorem bv64_msb_false_of_and {x : BitVec 64}
     (h : ¬((x &&& 9223372036854775808#64 != 0#64) = true)) : x.getLsbD 63 = false := by
-  revert h; bv_solve
+  have hmask : ∀ i : Nat, i < 64 → (9223372036854775808#64 : BitVec 64).getLsbD i = decide (i = 63) := by
+    intro i hi
+    have heq : (9223372036854775808#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 63) := rfl
+    rw [heq, BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+    simp only [hi, decide_true, Bool.true_and, eq_comm]
+  have h0 : x &&& 9223372036854775808#64 = 0#64 := by
+    cases hne : (x &&& 9223372036854775808#64 != 0#64)
+    · exact bne_eq_false_iff_eq.mp hne
+    · exact False.elim (h hne)
+  have hAt := congrArg (fun v : BitVec 64 => v.getLsbD 63) h0
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmask 63 (by omega)] at hAt
+  simpa using hAt
 
 private theorem bv64_zext32_trunc32 (x : BitVec 32) :
-    (BitVec.zeroExtend 64 x).truncate 32 = x := by bv_solve
+    (BitVec.zeroExtend 64 x).truncate 32 = x := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate, BitVec.zeroExtend, BitVec.toNat_setWidth]
+  have hx := x.isLt; omega
 
 private theorem p055_wpOps_undef {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {mcs : Nat} {ab : AllocaId → BitVec 64} {ty : ProofLib.V4.Ty}
@@ -2870,9 +3027,7 @@ private theorem p055_tag1_b17_ok {wt : WireType} (t1 : P055Tag1 c wt) :
     v5_ipm_do prog_steps_block
     let bWt := BitVec.truncate 8 (BitVec.ofNat 64 wt.toNat)
     have hb89_eq : Val.encodeLE .w16 (.int .w16 (ProofLib.V4.bvInsertBits 8 8 (BitVec.zeroExtend 16 bWt) 2#16)) = [bWt, 2#8] := by
-      rw [show ProofLib.V4.bvInsertBits 8 8 (BitVec.zeroExtend 16 bWt) 2#16 = 2#8 ++ bWt by
-            unfold ProofLib.V4.bvInsertBits; bv_solve,
-          ProofLib.V4.L2.encodeLE_w16_append]; rfl
+      dsimp only [bWt]; cases wt <;> rfl
     rw [show c.ab 0 + 1418#64 = c.ab 0 + 1416#64 + BitVec.ofNat 64 2 by bv_omega, hb89_eq]
     p055_apply (p055_b66_72_ok c true _ 2 [bWt, 2#8] prev (some sd0) paE saE (by omega) rfl
       (fun suf hsuf => prostKindNonOwning_of_word ([bWt, 2#8] ++ suf) (by simp [hsuf]) (k := 6) (by decide +kernel) rfl)
@@ -3072,8 +3227,6 @@ private theorem p055_empty_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   v5_ipm_do prog_steps_block
   v5_ipm_do (prog_enter; prog_steps_block 9)
   ipm update ua1776 consuming H by forget_u64 _ _
-  ipm have [hctx1, _] from hyp H
-  ipm have [hctx, _] from hyp hctx1
   ipm update ua0 consuming H11 by forget_ptsTo (AtomSep.Pure.leBytes128_length _)
   ipm update ua1024 consuming [H11111, H1111] by p055_forget_slice16 (ab 0) _ _
   ipm update ua1040 consuming H111 by forget_ptsTo (AtomSep.Pure.leBytes128_length _)
@@ -3386,8 +3539,6 @@ private theorem p055_nonempty_b0_ok (pa0 sa0 : Nat) (hbs_ne : c.bs ≠ [])
     ipm have hcur0 consuming [H, h1024, h1032] by
       p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by omega))
         (c.ab0_off (off := 1024) (len := 16) (by omega)) c.hbnd
-    ipm have [hctx1, _] from hyp H
-    ipm have [hctx, _] from hyp hctx1
     ipm goal apply by p055_outer_loop_b2_ok c (c.bs.length + 1) [] none c.bs pa0 sa0
       hbs_ne (by omega) ⟨Nat.le_refl _, by simp, by simp; exact c.hbs_fc,
         by change 0 + c.bs.length ≤ FILE_CAP; have := c.hbs_fc; omega,

@@ -12,10 +12,10 @@ module
 public import CaseStudies.Hashbrown.Spec.TopX86
 
 import ProofLib.X86.Process.ElfInit
-import ProofLib.X86.Process.StaticCarve
 import ProofLib.X86.Sep.Tactics
 import ProofLib.Core.ABI.RodataRelocCore
 import CaseStudies.Hashbrown.Generated.HashbrownBinX86Placement
+import CaseStudies.Hashbrown.Proofs.X86.Carve
 import CaseStudies.Hashbrown.Proofs.X86.LinkCrt
 import VerifiedLibraries.MuslRustX86.Proofs.CrtStart
 import VerifiedLibraries.MuslRustX86.Proofs.InitFiniArray
@@ -34,7 +34,6 @@ Closes the frozen trusted whole-binary x86-64 contract `HashbrownCliX86Universal
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4000
 
 namespace CaseStudies.Hashbrown.Proofs.X86
 
@@ -60,9 +59,7 @@ open VerifiedLibraries.MuslRustX86 (crt1_text_s0AtomId libc_start_initAtomId lib
   LibcPostInitCtx AuxvMem ErrnoOwn HasPtTls)
 open scoped _root_.X86.SepNotation
 
-/-! ## 1. Static ELF Carving & Atom Transport Helpers -/
-
-elab_x86_static_carve hashbrownCliX86 from hashbrownCliX86Bytes using hashbrownBinX86StaticConfig
+/-! ## 1. Atom Transport Helpers -/
 
 private theorem roData_noRelocs_eq {atom : ObjDataAtom} {pl : LinkPlacement} {bs : List (BitVec 8)}
     (hNoRel : atom.relocs = []) (hLen : atom.bytes.length = atom.size) (hEq : atom.bytes = bs) :
@@ -76,95 +73,44 @@ private def relocSiteEquiv (pl : LinkPlacement) (r1 r2 : RelocSite) : Bool :=
   r1.addend == r2.addend &&
   pl.codeTargetBase r1.target == pl.codeTargetBase r2.target &&
   pl.gotSlot r1.target == pl.gotSlot r2.target &&
-  isTlsGetAddrCallReloc r1 == isTlsGetAddrCallReloc r2
+  (r1.kind != .tlsgd) &&
+  (r1.kind != .tlsld)
 
 private def relocListEquiv (pl : LinkPlacement) : List RelocSite → List RelocSite → Bool
   | [], [] => true
   | r1 :: rs1, r2 :: rs2 => relocSiteEquiv pl r1 r2 && relocListEquiv pl rs1 rs2
   | _, _ => false
 
-private theorem codeAtomRealizesBytes_congr_aux (pl : LinkPlacement) (base : BitVec 64) :
-    ∀ n (rs1 rs2 : List RelocSite),
-      rs1.length ≤ n →
+private theorem codeAtomRealizesBytes_congr (pl : LinkPlacement) (base : BitVec 64) :
+    ∀ {rs1 rs2 : List RelocSite},
       relocListEquiv pl rs1 rs2 = true →
       ∀ pos aRest sRest,
         codeAtomRealizesBytes pl base pos aRest sRest rs1 =
           codeAtomRealizesBytes pl base pos aRest sRest rs2
-  | 0, [], [], _, _, _, _, _ => rfl
-  | 0, [], _ :: _, _, hEq, _, _, _ => by simp [relocListEquiv] at hEq
-  | 0, _ :: _, _, hLen, _, _, _, _ => by simp at hLen
-  | n + 1, [], [], _, _, _, _, _ => rfl
-  | n + 1, [], _ :: _, _, hEq, _, _, _ => by simp [relocListEquiv] at hEq
-  | n + 1, _ :: _, [], _, hEq, _, _, _ => by simp [relocListEquiv] at hEq
-  | n + 1, r1 :: rs1, r2 :: rs2, hLen, hEq, pos, aRest, sRest => by
-    simp only [relocListEquiv, relocSiteEquiv, Bool.and_eq_true, beq_iff_eq] at hEq
-    rcases hEq with ⟨⟨⟨⟨⟨⟨hOff, hKind⟩, hAdd⟩, hTgt⟩, hGot⟩, _⟩, hTail⟩
-    have hLen1 : rs1.length ≤ n := by simp at hLen; omega
-    have ih1 := codeAtomRealizesBytes_congr_aux pl base n rs1 rs2 hLen1 hTail
+  | [], [], _, _, _, _ => rfl
+  | [], _ :: _, hEq, _, _, _ => by simp only [relocListEquiv] at hEq; cases hEq
+  | _ :: _, [], hEq, _, _, _ => by simp only [relocListEquiv] at hEq; cases hEq
+  | r1 :: rs1, r2 :: rs2, hEq, pos, aRest, sRest => by
+    simp only [relocListEquiv, relocSiteEquiv, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hEq
+    rcases hEq with ⟨⟨⟨⟨⟨⟨⟨hOff, hKind⟩, hAdd⟩, hTgt⟩, hGot⟩, hNoGd⟩, hNoLd⟩, hTail⟩
+    have ih := codeAtomRealizesBytes_congr pl base hTail
+    have hGdF : (r2.kind == .tlsgd) = false := beq_eq_false_iff_ne.mpr (by rw [← hKind]; exact hNoGd)
+    have hLdF : (r2.kind == .tlsld) = false := beq_eq_false_iff_ne.mpr (by rw [← hKind]; exact hNoLd)
     unfold codeAtomRealizesBytes
-    simp only [hOff, hKind, hAdd, hTgt, hGot]
+    simp only [hOff, hKind, hAdd, hTgt, hGot, hGdF, hLdF, Bool.false_eq_true, ↓reduceIte]
     split
     · split
-      · split <;> first | simp [ih1] | rfl
+      · split <;> first | rw [ih] | rfl
       · split
-        · split <;> first | simp [ih1] | rfl
+        · split <;> first | rw [ih] | rfl
         · split
-          · split <;> first | simp [ih1] | rfl
+          · split <;> first | rw [ih] | rfl
           · rfl
     · split
-      · cases rs1 with
-        | nil =>
-          cases rs2 with
-          | nil => rfl
-          | cons _ _ => simp [relocListEquiv] at hTail
-        | cons r1' rs1' =>
-          cases rs2 with
-          | nil => simp [relocListEquiv] at hTail
-          | cons r2' rs2' =>
-            simp only [relocListEquiv, relocSiteEquiv, Bool.and_eq_true, beq_iff_eq] at hTail
-            rcases hTail with ⟨⟨⟨⟨⟨⟨hOff', hKind'⟩, _⟩, _⟩, _⟩, hTls'⟩, hTail'⟩
-            have ih2 := codeAtomRealizesBytes_congr_aux pl base n rs1' rs2'
-              (by simp at hLen1; omega) hTail'
-            simp only [hOff', hKind', hTls', checkTlsGdWindow16, hAdd]
-            split
-            · split
-              · split <;> first | simp [ih2] | rfl
-              · rfl
-            · rfl
       · split
-        · cases rs1 with
-          | nil =>
-            cases rs2 with
-            | nil => rfl
-            | cons _ _ => simp [relocListEquiv] at hTail
-          | cons r1' rs1' =>
-            cases rs2 with
-            | nil => simp [relocListEquiv] at hTail
-            | cons r2' rs2' =>
-              simp only [relocListEquiv, relocSiteEquiv, Bool.and_eq_true, beq_iff_eq] at hTail
-              rcases hTail with ⟨⟨⟨⟨⟨⟨hOff', hKind'⟩, _⟩, _⟩, _⟩, hTls'⟩, hTail'⟩
-              have ih2 := codeAtomRealizesBytes_congr_aux pl base n rs1' rs2'
-                (by simp at hLen1; omega) hTail'
-              simp only [hOff', hKind', hTls', checkTlsLdWindow13]
-              split
-              · split
-                · split
-                  · simp [ih2]
-                  · split <;> first | simp [ih2] | rfl
-                · rfl
-              · rfl
-        · split
-          · split
-            · split <;> first | simp [ih1] | rfl
-            · rfl
-          · rfl
-
-private theorem codeAtomRealizesBytes_congr (pl : LinkPlacement) (base : BitVec 64)
-    {rs1 rs2 : List RelocSite} (hEq : relocListEquiv pl rs1 rs2 = true) :
-    ∀ pos aRest sRest,
-      codeAtomRealizesBytes pl base pos aRest sRest rs1 =
-        codeAtomRealizesBytes pl base pos aRest sRest rs2 :=
-  codeAtomRealizesBytes_congr_aux pl base rs1.length rs1 rs2 (Nat.le_refl _) hEq
+        · split <;> first | rw [ih] | rfl
+        · rfl
+      · rfl
 
 private theorem hashbrown_unixStderrWriteAll_loaded :
     hashbrownCliX86LoadedCtx ⊢ CodeAtomLoaded unixStderrWriteAllAtom hashbrownBinX86Pl := by
@@ -174,12 +120,12 @@ private theorem hashbrown_unixStderrWriteAll_loaded :
   refine X86.Entails.trans hRs ?_
   dsimp only [CodeAtomLoaded, AtomSep.ObjLink.CodeAtomLoadedG, X86.ObjLink.instIpmLogicX86]
   have hAddr : hashbrownBinX86Pl.atomAddr rsAtom.id =
-      hashbrownBinX86Pl.atomAddr unixStderrWriteAllAtom.id := by decide
-  have hBytes : rsAtom.bytes = unixStderrWriteAllAtom.bytes := by decide
-  have hAlign : rsAtom.align = unixStderrWriteAllAtom.align := by decide
+      hashbrownBinX86Pl.atomAddr unixStderrWriteAllAtom.id := by fast_pl
+  have hBytes : rsAtom.bytes = unixStderrWriteAllAtom.bytes := by decide +kernel
+  have hAlign : rsAtom.align = unixStderrWriteAllAtom.align := rfl
   have hRelocs : relocListEquiv hashbrownBinX86Pl
       (sortRelocsByOffset rsAtom.relocs) (sortRelocsByOffset unixStderrWriteAllAtom.relocs) = true := by
-    decide
+    decide +kernel
   refine X86.sepExists_mono fun slice => ?_
   rw [hAddr]
   refine X86.pure_sepConj_elim_left fun hreal => ?_
@@ -336,7 +282,7 @@ private theorem hashbrown_stdoutU64Env {ctx : X86.SepProp}
   hCodePad := X86.Entails.trans hL (hashbrownCliX86LoadedCtx_extract _)
   hCodePref := X86.Entails.trans hL (hashbrownCliX86LoadedCtx_extract _)
   hLut := X86.Entails.trans hL (X86.Entails.trans (hashbrownCliX86LoadedCtx_extract _)
-    (roDataAtomLoaded_noRelocs (by decide) (by decide)))
+    (roDataAtomLoaded_noRelocs rfl (by decide +kernel)))
   hPanicGot := X86.Entails.trans hL (hashbrownCliX86LoadedCtx_extract _)
   hPadAddr := by decide
   hPadDef := by decide
@@ -595,7 +541,7 @@ private abbrev hbStderrFileBs : List (BitVec 8) :=
   AtomSep.ObjLink.realizeRODataBytesFor x86RelocArch stderr_FILEAtom hashbrownBinX86Pl
 
 private theorem hbStderrFileBs_unbuffered : UnbufferedFileBytes hbStderrFileBs :=
-  ⟨by decide, by decide, by decide, by decide⟩
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 private theorem roData_realizes_u64 {atom : ObjDataAtom} {pl : LinkPlacement} {addr val : BitVec 64}
     (hAddr : pl.atomAddr atom.id = addr)
@@ -741,7 +687,7 @@ private abbrev hbStdioPre : X86.SepProp :=
 /-- All writable globals owned by `main`, `__libc_exit_fini`, and `__stdio_exit` (excluding the
     `.tbss` `threadCurrentIdSym` slot installed by `__init_tls` and `__libc + 3` from
     `LibcPostInitCtx`). -/
-private abbrev hbMainBodyWritable : X86.SepProp :=
+private abbrev hbMainGlobalsCore : X86.SepProp :=
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.lsCounterAtomId) .full 0#64 ∗
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.lsMainTidAtomId) .full 0#64 ∗
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.lsPageSizeAtomId) .full 0#64 ∗
@@ -752,8 +698,8 @@ private abbrev hbMainBodyWritable : X86.SepProp :=
   X86.ptsToU32 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.lsCleanupAtomId) .full 3#32 ∗
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.lsExitingTidAtomId) .full 0#64 ∗
   X86.ptsToU64 (hashbrownBinX86Pl.symAddr VerifiedLibraries.RustStdX86.globalPanicCountSym) .full 0#64 ∗
-  X86.ptsToU32 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoLockAtomId) .full 0#32 ∗
-  X86.ptsTo (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoLockAtomId + 4#64) .full [0#8] ∗
+  (X86.ptsToU32 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoLockAtomId) .full 0#32 ∗
+   X86.ptsTo (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoLockAtomId + 4#64) .full [0#8]) ∗
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoSpinAtomId) .full 0#64 ∗
   X86.ptsToU64 (hashbrownBinX86Pl.atomAddr VerifiedLibraries.RustStdX86.threadInfoRootAtomId) .full 0#64 ∗
   X86.ptsTo (VerifiedLibraries.RustStdX86.outputCaptureUsedAddr hashbrownBinX86Pl) .full [0#8] ∗
@@ -764,9 +710,17 @@ private abbrev hbMainBodyWritable : X86.SepProp :=
     (List.replicate VerifiedLibraries.Mallocng.Pure.MALLOC_CONTEXT_BYTES 0#8) ∗
   X86.ptsTo (hashbrownBinX86Pl.atomAddr VerifiedLibraries.MallocngX86.malloc_lockAtomId) .full
     (List.replicate 4 0#8) ∗
-  VerifiedLibraries.MuslRustX86.MuslSigactionGlobals hashbrownBinX86Pl ∗
-  hbFiniPre ∗
-  hbStdioStaticWritable
+  VerifiedLibraries.MuslRustX86.MuslSigactionGlobals hashbrownBinX86Pl
+
+private theorem hbMainGlobalsCore_to_writable (tp : BitVec 64) :
+    (X86.ptsToU64 (tp + hashbrownBinX86Pl.symAddr VerifiedLibraries.RustStdX86.threadCurrentIdSym) .full 0#64 ∗
+     hbMainGlobalsCore) ⊢
+      HashbrownMainWritable hashbrownBinX86Pl tp := by
+  dsimp only [hbMainGlobalsCore, HashbrownMainWritable, VerifiedLibraries.RustStdX86.lsGlobalsPre]
+  exact X86.Entails.of_eq (by simp only [X86.sepConj_assoc])
+
+private abbrev hbMainBodyWritable : X86.SepProp :=
+  hbMainGlobalsCore ∗ hbFiniPre ∗ hbStdioStaticWritable
 
 private theorem hashbrown_carve_split :
     (hashbrownCliX86LoadedCtx ∗ hashbrownCliX86WritableInit) ⊢ |==> (
@@ -843,7 +797,7 @@ private theorem hashbrown_carve_split :
   have hStderrFile : RWDataAtomInit stderr_FILEAtom hashbrownBinX86Pl ⊢
       X86.ptsTo (hashbrownBinX86Pl.atomAddr stderr_FILEAtom.id) .full hbStderrFileBs := by
     have hReal := AtomSep.ObjLink.rwDataAtomInitG_realizes_bytes (Prop_ := X86.SepProp)
-      x86RelocArch stderr_FILEAtom hashbrownBinX86Pl (by decide)
+      x86RelocArch stderr_FILEAtom hashbrownBinX86Pl (by decide +kernel)
     exact hReal
   have hMallocCtx : BssDataAtomInit VerifiedLibraries.MallocngX86.malloc_contextAtom hashbrownBinX86Pl ⊢
       X86.ptsTo (hashbrownBinX86Pl.atomAddr VerifiedLibraries.MallocngX86.malloc_contextAtomId) .full
@@ -941,9 +895,19 @@ private theorem hashbrown_carve_split :
     refine X86.sepConj_mono hMallocCtx ?_
     refine X86.sepConj_mono hMallocLock ?_
     exact muslSigactionGlobals_init hashbrownBinX86Pl
-  refine X86.Entails.trans (X86.sepConj_mono (X86.Entails.trans hLoadedAll hLoadedStep) hWritableStep) ?_
+  have hWritableGrouped : hashbrownCliX86WritableInit ⊢
+      MuslRustX86CrtGlobalsInit hashbrownBinX86Pl ∗
+      BssDataAtomInit initialized_1729Atom hashbrownBinX86Pl ∗
+      BssDataAtomInit finalized_1738Atom hashbrownBinX86Pl ∗
+      hbStdioStaticWritable ∗
+      hbMainGlobalsCore := by
+    refine X86.Entails.trans hWritableStep ?_
+    dsimp only [hbStdioStaticWritable, hbMainGlobalsCore]
+    refine X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ ?_))
+    exact X86.Entails.of_eq (by simp only [X86.sepConj_assoc])
+  refine X86.Entails.trans (X86.sepConj_mono (X86.Entails.trans hLoadedAll hLoadedStep) hWritableGrouped) ?_
   refine X86.Entails.trans ?_ (X86.bupd_intro _)
-  dsimp only [hbStartInitPre, hbMainBodyWritable, hbFiniPre, hbStdioStaticWritable]
+  dsimp only [hbStartInitPre, hbMainBodyWritable, hbFiniPre]
   rw [X86.sepConj_emp]
   sep_perm
 
@@ -973,7 +937,7 @@ public theorem hashbrown_cli_x86_universal_proof : HashbrownCliX86UniversalStmt 
     constructor <;> decide
   have hPtTls : HasPtTls hashbrownCliX86PhdrBytes 9 hashbrownCliX86PhdrVaddr 5 0x2689b0#64
       hashbrownBinX86PtTlsInitBytes.length 0x50 :=
-    hasPtTls_of_check (by decide)
+    hasPtTls_of_check (by decide +kernel)
   let tp : BitVec 64 := staticTpWithTls hashbrownBinX86Pl 0x50
   have hTidAddr : (tp - BitVec.ofNat 64 0x50) + BitVec.ofNat 64 0x48 =
       tp + hashbrownBinX86Pl.symAddr VerifiedLibraries.RustStdX86.threadCurrentIdSym := by
@@ -1193,9 +1157,12 @@ public theorem hashbrown_cli_x86_universal_proof : HashbrownCliX86UniversalStmt 
         (X86.sepConj_mono (libcPostInitCtx_need_locks _ _ _)
         (X86.sepConj_mono (errnoOwn_dup_self tp)
         (X86.sepConj_mono hTbss X86.Entails.rfl)))) ?_
+      refine X86.Entails.trans (by dsimp only [hbMainBodyWritable]; sep_perm :
+        _ ⊢ (X86.ptsToU64 (tp + hashbrownBinX86Pl.symAddr VerifiedLibraries.RustStdX86.threadCurrentIdSym) .full 0#64 ∗
+             hbMainGlobalsCore) ∗ _) ?_
+      refine X86.Entails.trans (X86.sepConj_mono_left _ (hbMainGlobalsCore_to_writable tp)) ?_
       refine X86.Entails.trans (by
-        dsimp only [tp, HashbrownMainWritable, VerifiedLibraries.RustStdX86.lsGlobalsPre,
-          hbMainBodyWritable, hbStdioPre]
+        dsimp only [tp, hbStdioPre]
         sep_perm :
         _ ⊢ (X86.fsBaseOwn tp ∗
              LibcPostInitCtx (hashbrownBinX86Pl.symAddr "__libc") (execveAuxvPtr sp inputs) 0#8 ∗

@@ -64,7 +64,7 @@ private def jitFnBytes : List (BitVec 8) :=
   leBytes32 addX0Imm1Word ++ leBytes32 retWord
 
 private def jitLineBytes : List (BitVec 8) :=
-  jitFnBytes ++ List.replicate 56 0#8
+  jitFnBytes ++ List.replicate 120 0#8
 
 private theorem decode_addX0Imm1 :
     Arm64.decode addX0Imm1Word = some (.addSubImm .W64 .ADD .x0 .x0 1#12 false) := by decide
@@ -85,7 +85,8 @@ private theorem decode_blrX10 :
 private theorem decode_movX0X11 :
     Arm64.decode movX0X11Word = some (.addSubImm .W64 .ADD .x0 .x11 0#12 false) := by decide
 
-private theorem jitLineBytes_len : jitLineBytes.length = 64 := by decide
+private theorem jitLineBytes_len : jitLineBytes.length = 128 := by
+  simp [jitLineBytes, jitFnBytes, leBytes32]
 
 private theorem dup_extract {ctx C R : SepProp} [SepPersistent ctx] (h : ctx ⊢ C) :
     ctx ∗ R ⊢ (C ∗ R) ∗ ctx := by
@@ -165,14 +166,16 @@ private theorem arm64_wx_jit_end_to_end
     Reaches onExit pc
       (driverCode pc ∗ regsOwn rb ∗
         ptsTo jitBase .full jitLineBytes ∗
-        ptsToUninit (jitBase + 64#64) (PAGE_SIZE - 64))
+        ptsToUninit (jitBase + 128#64) (PAGE_SIZE - 128) ∗
+        anonRange jitBase PAGE_SIZE)
       (fun pc' =>
         ⌜pc' = pc + 40#64⌝ ∗
         codeAt jitBase jitFnBytes ∗
-        regsOwn { rb with
-          x0 := v + 1#64 + 1#64
-          x9 := 0x8444c004#64
-          x30 := pc + 40#64 }) := by
+        ∃ₛ c : CacheLineSize, cacheLineOwn c ∗
+          regsOwn { rb with
+            x0 := v + 1#64 + 1#64
+            x9 := ctrEl0ValOf c
+            x30 := pc + 40#64 }) := by
   have halign4 : (pc + 4#64).toNat % 4 = 0 := by bv_omega
   have halign8 : (pc + 8#64).toNat % 4 = 0 := by bv_omega
   have halign12 : (pc + 12#64).toNat % 4 = 0 := by bv_omega
@@ -185,49 +188,71 @@ private theorem arm64_wx_jit_end_to_end
   have h4096 : PAGE_SIZE = 4096 := rfl
   have hpg4096 : jitBase.toNat % 4096 = 0 := h4096 ▸ hpg
   have hjitAlign : jitBase.toNat % 4 = 0 := by omega
-  have hjitLine : jitBase &&& ~~~63#64 = jitBase := by
-    have h64 : jitBase.toNat % 64 = 0 := by omega
-    have hmaskEq : (~~~63#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 64 - 64) := by decide
-    rw [hmaskEq]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and]
-    by_cases hlt : i < 6
-    · have hdiv : (jitBase.toNat / 2 ^ i) % 2 = 0 := by
-        match i with
-        | 0 | 1 | 2 | 3 | 4 | 5 => omega
-        | n + 6 => omega
-      have hbit : jitBase.getLsbD i = false := by
-        rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, hdiv]; decide
-      rw [hbit]; rfl
-    · have hmask : (BitVec.ofNat 64 (2 ^ 64 - 64)).getLsbD i = true := by
-        rw [BitVec.getLsbD_ofNat]; simp only [hi, decide_true, Bool.true_and]
-        rw [Nat.testBit_eq_decide_div_mod_eq]
-        have h64sub : (2 ^ 64 - 64) / 2 ^ i = 2 ^ (64 - i) - 1 := by
-          have hle : i ≤ 64 := by omega
-          have h2i : 64 ≤ 2 ^ i := by
-            have : 2 ^ 6 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-            simpa using this
-          have hmul : 2 ^ i * 2 ^ (64 - i) = 2 ^ 64 := by
-            rw [← Nat.pow_add, Nat.add_sub_of_le hle]
-          have hsplit : 2 ^ 64 - 64 = 2 ^ i * (2 ^ (64 - i) - 1) + (2 ^ i - 64) := by
-            have h1 : 1 ≤ 2 ^ (64 - i) := Nat.two_pow_pos _
-            have hle2 : 2 ^ i ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) (by omega)
-            rw [Nat.mul_sub, Nat.mul_one, hmul]; omega
-          have hdiv_eq : (2 ^ i * (2 ^ (64 - i) - 1) + (2 ^ i - 64)) / 2 ^ i =
-              (2 ^ (64 - i) - 1) + (2 ^ i - 64) / 2 ^ i :=
-            Nat.mul_add_div (Nat.two_pow_pos i) _ _
-          have hrem : (2 ^ i - 64) / 2 ^ i = 0 :=
-            Nat.div_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos i) (by decide))
-          rw [hsplit, hdiv_eq, hrem, Nat.add_zero]
-        rw [h64sub]
-        have hmod1 : (2 ^ (64 - i) - 1) % 2 = 1 := by
-          have hk : 64 - i = (63 - i) + 1 := by omega
-          rw [hk, Nat.pow_succ]
-          have hpos : 0 < 2 ^ (63 - i) := Nat.two_pow_pos _
-          omega
-        rw [hmod1]; decide
-      rw [hmask, Bool.and_true]
+  have hjitMask : ∀ c : CacheLineSize, jitBase &&& c.alignMask = jitBase := by
+    intro c
+    have hpow : ∀ (k : Nat), k ≤ 12 → jitBase &&& BitVec.ofNat 64 (2 ^ 64 - 2 ^ k) = jitBase := by
+      intro k hk
+      have hmod : jitBase.toNat % 2 ^ k = 0 := by
+        have hdvd : 2 ^ k ∣ 4096 := by
+          have : 4096 = 2 ^ 12 := by decide
+          rw [this]; exact Nat.pow_dvd_pow 2 hk
+        exact Nat.dvd_iff_mod_eq_zero.mp (Nat.dvd_trans hdvd (Nat.dvd_iff_mod_eq_zero.mpr hpg4096))
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      simp only [BitVec.getLsbD_and]
+      by_cases hlt : i < k
+      · have hdiv : (jitBase.toNat / 2 ^ i) % 2 = 0 := by
+          have h2 : 2 ^ (i + 1) ∣ 2 ^ k := Nat.pow_dvd_pow 2 (by omega)
+          have hmod' : jitBase.toNat % 2 ^ (i + 1) = 0 :=
+            Nat.dvd_iff_mod_eq_zero.mp (Nat.dvd_trans h2 (Nat.dvd_iff_mod_eq_zero.mpr hmod))
+          rw [Nat.pow_succ] at hmod'
+          have h1 := Nat.div_add_mod jitBase.toNat (2 ^ i)
+          have h2' : jitBase.toNat = 2 ^ i * (jitBase.toNat / 2 ^ i) + jitBase.toNat % 2 ^ i := h1.symm
+          have hrem0 : jitBase.toNat % 2 ^ i = 0 :=
+            Nat.dvd_iff_mod_eq_zero.mp (Nat.dvd_trans (Nat.pow_dvd_pow 2 (by omega : i ≤ k))
+              (Nat.dvd_iff_mod_eq_zero.mpr hmod))
+          rw [hrem0, Nat.add_zero] at h2'
+          have hpos : 0 < 2 ^ i := Nat.two_pow_pos i
+          have hmul : (2 ^ i * (jitBase.toNat / 2 ^ i)) % (2 ^ i * 2) = 0 := by
+            rw [← h2']; exact hmod'
+          rw [Nat.mul_mod_mul_left] at hmul
+          exact (Nat.mul_eq_zero.mp hmul).resolve_left (by omega)
+        have hbit : jitBase.getLsbD i = false := by
+          rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, hdiv]; decide
+        rw [hbit]; rfl
+      · have hmask : (BitVec.ofNat 64 (2 ^ 64 - 2 ^ k)).getLsbD i = true := by
+          rw [BitVec.getLsbD_ofNat]; simp only [hi, decide_true, Bool.true_and]
+          rw [Nat.testBit_eq_decide_div_mod_eq]
+          have hsub : (2 ^ 64 - 2 ^ k) / 2 ^ i = 2 ^ (64 - i) - 1 := by
+            have hle : i ≤ 64 := by omega
+            have h2i : 2 ^ k ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
+            have hmul : 2 ^ i * 2 ^ (64 - i) = 2 ^ 64 := by
+              rw [← Nat.pow_add, Nat.add_sub_of_le hle]
+            have hsplit : 2 ^ 64 - 2 ^ k = 2 ^ i * (2 ^ (64 - i) - 1) + (2 ^ i - 2 ^ k) := by
+              have h1 : 1 ≤ 2 ^ (64 - i) := Nat.two_pow_pos _
+              have hle2 : 2 ^ i ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) (by omega)
+              rw [Nat.mul_sub, Nat.mul_one, hmul]; omega
+            have hdiv_eq : (2 ^ i * (2 ^ (64 - i) - 1) + (2 ^ i - 2 ^ k)) / 2 ^ i =
+                (2 ^ (64 - i) - 1) + (2 ^ i - 2 ^ k) / 2 ^ i :=
+              Nat.mul_add_div (Nat.two_pow_pos i) _ _
+            have hrem : (2 ^ i - 2 ^ k) / 2 ^ i = 0 :=
+              Nat.div_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos i) (Nat.two_pow_pos k))
+            rw [hsplit, hdiv_eq, hrem, Nat.add_zero]
+          rw [hsub]
+          have hmod1 : (2 ^ (64 - i) - 1) % 2 = 1 := by
+            have hk' : 64 - i = (63 - i) + 1 := by omega
+            rw [hk', Nat.pow_succ]
+            have hpos : 0 < 2 ^ (63 - i) := Nat.two_pow_pos _
+            omega
+          rw [hmod1]; decide
+        rw [hmask, Bool.and_true]
+    cases c with
+    | b64 =>
+      have hmaskEq : CacheLineSize.b64.alignMask = BitVec.ofNat 64 (2 ^ 64 - 2 ^ 6) := by decide
+      rw [hmaskEq]; exact hpow 6 (by decide)
+    | b128 =>
+      have hmaskEq : CacheLineSize.b128.alignMask = BitVec.ofNat 64 (2 ^ 64 - 2 ^ 7) := by decide
+      rw [hmaskEq]; exact hpow 7 (by decide)
   have hpgAlignUp : Arm64.pageAlignUp rb.x1.toNat = PAGE_SIZE := by rw [hx1]; decide
   -- Step 1: `svc #0` (`SYS_mprotect(jitBase, 4096, PROT_READ | PROT_EXEC)`)
   have hctx0 : driverCode pc ⊢ codeAt pc (leBytes32 svc0InstrWord) :=
@@ -238,49 +263,65 @@ private theorem arm64_wx_jit_end_to_end
     rw [hpgAlignUp, jitLineBytes_len]; decide
   have hpre1 :
       driverCode pc ∗ regsOwn rb ∗ ptsTo jitBase .full jitLineBytes ∗
-        ptsToUninit (jitBase + 64#64) (PAGE_SIZE - 64) ⊢
+        ptsToUninit (jitBase + 128#64) (PAGE_SIZE - 128) ∗ anonRange jitBase PAGE_SIZE ⊢
       driverCode pc ∗ regsOwn rb ∗
         ptsTo rb.x0 .full jitLineBytes ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 jitLineBytes.length)
-          (Arm64.pageAlignUp rb.x1.toNat - jitLineBytes.length) ∗ emp := by
+          (Arm64.pageAlignUp rb.x1.toNat - jitLineBytes.length) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ emp := by
     rw [hx0, hpgAlignUp, jitLineBytes_len]; sep_perm
   refine Reaches.conseq hpre1 (fun _ => Entails.rfl) ?_
   refine Reaches.step_sys_mprotect_rw_to_rx_uninit_tail_in_ctx
     hctx0 hpcAlign hx8 hx2 (by rw [hx0]; exact hpg) hlim' hlenLe ?_
   rw [hx0]
+  refine Reaches.mono_pre (by
+    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (Entails.trans (sepConj_elim_right _ _) Entails.rfl)))) ?_
   -- Step 2: `mrs x9, ctr_el0`
   let rb1 : MachineRegs := { rb with x0 := 0#64 }
-  let rb2 : MachineRegs := { rb1 with x9 := 0x8444c004#64 }
-  have hstep2 : Reaches onExit (pc + 4#64)
-      (codeAt (pc + 4#64) (leBytes32 mrsCtrEl0X9Word) ∗ regsOwn rb1)
-      (fun pc' => ⌜pc' = pc + 8#64⌝ ∗ regsOwn rb2) :=
-    Reaches.step_evalPureInstr halign4 decode_mrsCtrEl0X9 (by
-      have hpc8 : pc + 4#64 + 4#64 = pc + 8#64 := BitVec.add_assoc pc 4#64 4#64
-      simp [evalPureInstr?, ctrEl0Val, MachineRegs.writeReg64, MachineRegs.writeGpr, rb2, hpc8])
   have hctx2 : driverCode pc ⊢ codeAt (pc + 4#64) (leBytes32 mrsCtrEl0X9Word) :=
     Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
-  have h2f := Reaches.frame (R := driverCode pc ∗ rxBytesAt .dirty jitBase jitLineBytes) hstep2
-  have h2in : Reaches onExit (pc + 4#64)
-      (driverCode pc ∗ regsOwn rb1 ∗ rxBytesAt .dirty jitBase jitLineBytes ∗ emp)
-      (fun pc' => ⌜pc' = pc + 8#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
-        rxBytesAt .dirty jitBase jitLineBytes) :=
-    Reaches.conseq
-      (Entails.trans (dup_extract hctx2) (by sep_perm))
-      (fun _ => by sep_perm) h2f
-  refine Reaches.bind h2in ?_
-  intro pc2; refine Reaches.pure_left fun hpc2 => ?_; subst hpc2
+  refine Reaches.conseq (by sep_perm) (fun _ => Entails.rfl)
+    (Reaches.step_mrs_ctr_in_ctx (rb := rb1) (R := rxBytesAt .dirty jitBase jitLineBytes)
+      hctx2 halign4 decode_mrsCtrEl0X9 ?_)
+  intro c
+  have hpc8 : pc + 4#64 + 4#64 = pc + 8#64 := BitVec.add_assoc pc 4#64 4#64
+  rw [hpc8]
+  let rb2 : MachineRegs := { rb1 with x9 := ctrEl0ValOf c }
+  have hrb2Eq : rb1.writeReg64 .x9 (ctrEl0ValOf c) = rb2 := by
+    simp [MachineRegs.writeReg64, MachineRegs.writeGpr, rb2]
+  rw [hrb2Eq]
+  let lineBs : List (BitVec 8) := jitLineBytes.take c.bytes
+  have hlineLen : lineBs.length = c.bytes := by
+    simp only [lineBs, List.length_take, jitLineBytes_len]
+    cases c <;> decide
+  have hrxShrink : rxBytesAt .dirty jitBase jitLineBytes ⊢ rxBytesAt .dirty jitBase lineBs := by
+    have hsplit : jitLineBytes = lineBs ++ jitLineBytes.drop c.bytes :=
+      (List.take_append_drop c.bytes jitLineBytes).symm
+    have hlen : lineBs.length + (jitLineBytes.drop c.bytes).length ≤ 2 ^ 64 := by
+      simp only [List.length_drop, hlineLen, jitLineBytes_len]
+      cases c <;> decide
+    have heq : rxBytesAt .dirty jitBase jitLineBytes =
+        (rxBytesAt .dirty jitBase lineBs ∗
+          rxBytesAt .dirty (jitBase + BitVec.ofNat 64 lineBs.length) (jitLineBytes.drop c.bytes)) := by
+      rw [← rxBytesAt_append .dirty hlen, ← hsplit]
+    rw [heq]
+    exact sepConj_elim_left _ _
+  refine Reaches.conseq
+    (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl hrxShrink)))
+    (fun _ => Entails.rfl) ?_
   -- Step 3: `dc cvau, x10` (`.dirty → .dcCleaned`)
   have hctx3 : driverCode pc ⊢ codeAt (pc + 8#64) (leBytes32 dcCvauX10Word) :=
     Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
-  have hx10_rb2 : rb2.readReg64 .x10 &&& ~~~63#64 = jitBase := by
-    simpa [rb2, rb1, MachineRegs.readReg64, MachineRegs.readGpr, hx10] using hjitLine
+  have hx10_rb2 : rb2.readReg64 .x10 &&& c.alignMask = jitBase := by
+    simpa [rb2, rb1, MachineRegs.readReg64, MachineRegs.readGpr, hx10] using hjitMask c
   have hstep3 := Reaches.frame (R := driverCode pc)
     (Reaches.step_dc_cvau (onExit := onExit) (stage := .dirty)
-      halign8 decode_dcCvauX10 hx10_rb2 jitLineBytes_len)
+      halign8 decode_dcCvauX10 hx10_rb2 hlineLen)
   have h3in : Reaches onExit (pc + 8#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ rxBytesAt .dirty jitBase jitLineBytes)
-      (fun pc' => ⌜pc' = pc + 12#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
-        rxBytesAt .dcCleaned jitBase jitLineBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ rxBytesAt .dirty jitBase lineBs)
+      (fun pc' => ⌜pc' = pc + 12#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗
+        rxBytesAt .dcCleaned jitBase lineBs) :=
     Reaches.conseq
       (Entails.trans (dup_extract hctx3) (by sep_perm))
       (fun _ => by
@@ -292,13 +333,13 @@ private theorem arm64_wx_jit_end_to_end
   have hctx4 : driverCode pc ⊢ codeAt (pc + 12#64) (leBytes32 dsbIshWord) :=
     Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
       (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)))
-  have hstep4 := Reaches.frame (R := driverCode pc)
-    (Reaches.step_dsb_ish_dc (onExit := onExit) (rb := rb2) (bs := jitLineBytes) (addr := jitBase)
-      halign12 decode_dsbIsh (Or.inl rfl) (by rw [jitLineBytes_len]; decide))
+  have hstep4 := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c)
+    (Reaches.step_dsb_ish_dc (onExit := onExit) (rb := rb2) (bs := lineBs) (addr := jitBase)
+      halign12 decode_dsbIsh (Or.inl rfl) (by rw [hlineLen]; cases c <;> decide))
   have h4in : Reaches onExit (pc + 12#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ rxBytesAt .dcCleaned jitBase jitLineBytes)
-      (fun pc' => ⌜pc' = pc + 16#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
-        rxBytesAt .dsbAfterDc jitBase jitLineBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ rxBytesAt .dcCleaned jitBase lineBs)
+      (fun pc' => ⌜pc' = pc + 16#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗
+        rxBytesAt .dsbAfterDc jitBase lineBs) :=
     Reaches.conseq
       (Entails.trans (dup_extract hctx4) (by sep_perm))
       (fun _ => by
@@ -312,11 +353,11 @@ private theorem arm64_wx_jit_end_to_end
       (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
         (sepConj_elim_left _ _))))
   have hstep5 := Reaches.frame (R := driverCode pc)
-    (Reaches.step_ic_ivau (onExit := onExit) halign16 decode_icIvauX10 hx10_rb2 jitLineBytes_len)
+    (Reaches.step_ic_ivau (onExit := onExit) halign16 decode_icIvauX10 hx10_rb2 hlineLen)
   have h5in : Reaches onExit (pc + 16#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ rxBytesAt .dsbAfterDc jitBase jitLineBytes)
-      (fun pc' => ⌜pc' = pc + 20#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
-        rxBytesAt .icInvalidated jitBase jitLineBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ rxBytesAt .dsbAfterDc jitBase lineBs)
+      (fun pc' => ⌜pc' = pc + 20#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗
+        rxBytesAt .icInvalidated jitBase lineBs) :=
     Reaches.conseq
       (Entails.trans (dup_extract hctx5) (by sep_perm))
       (fun _ => by
@@ -329,13 +370,13 @@ private theorem arm64_wx_jit_end_to_end
     Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
       (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
         (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)))))
-  have hstep6 := Reaches.frame (R := driverCode pc)
-    (Reaches.step_dsb_ish_ic (onExit := onExit) (rb := rb2) (bs := jitLineBytes) (addr := jitBase)
-      halign20 decode_dsbIsh (Or.inl rfl) (by rw [jitLineBytes_len]; decide))
+  have hstep6 := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c)
+    (Reaches.step_dsb_ish_ic (onExit := onExit) (rb := rb2) (bs := lineBs) (addr := jitBase)
+      halign20 decode_dsbIsh (Or.inl rfl) (by rw [hlineLen]; cases c <;> decide))
   have h6in : Reaches onExit (pc + 20#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ rxBytesAt .icInvalidated jitBase jitLineBytes)
-      (fun pc' => ⌜pc' = pc + 24#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
-        rxBytesAt .dsbAfterIc jitBase jitLineBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ rxBytesAt .icInvalidated jitBase lineBs)
+      (fun pc' => ⌜pc' = pc + 24#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗
+        rxBytesAt .dsbAfterIc jitBase lineBs) :=
     Reaches.conseq
       (Entails.trans (dup_extract hctx6) (by sep_perm))
       (fun _ => by
@@ -343,22 +384,30 @@ private theorem arm64_wx_jit_end_to_end
         rw [h24]; sep_perm) hstep6
   refine Reaches.bind h6in ?_
   intro pc6; refine Reaches.pure_left fun hpc6 => ?_; subst hpc6
-  -- Step 7: `isb` (`.dsbAfterIc → persistent codeAt jitBase jitLineBytes`)
+  -- Step 7: `isb` (`.dsbAfterIc → persistent codeAt jitBase lineBs`)
   have hctx7 : driverCode pc ⊢ codeAt (pc + 24#64) (leBytes32 isbWord) :=
     Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
       (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
         (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
           (sepConj_elim_left _ _))))))
-  have hstep7 := Reaches.frame (R := driverCode pc)
-    (Reaches.step_isb_to_codeAt (onExit := onExit) (rb := rb2) (bs := jitLineBytes) (addr := jitBase)
-      halign24 decode_isb (by rw [jitLineBytes_len]; decide))
-  have hsplitCode : codeAt jitBase jitLineBytes ⊢ codeAt jitBase jitFnBytes := by
+  have hstep7 := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c)
+    (Reaches.step_isb_to_codeAt (onExit := onExit) (rb := rb2) (bs := lineBs) (addr := jitBase)
+      halign24 decode_isb (by rw [hlineLen]; cases c <;> decide))
+  have hsplitCode : codeAt jitBase lineBs ⊢ codeAt jitBase jitFnBytes := by
+    have hfnLen : jitFnBytes.length = 8 := by simp [jitFnBytes, leBytes32]
+    have hlineEq : lineBs = jitFnBytes ++ List.replicate (c.bytes - 8) 0#8 := by
+      simp only [lineBs, jitLineBytes, List.take_append, hfnLen, List.take_replicate]
+      have hmin : min c.bytes 8 = 8 := by cases c <;> decide
+      have htakeFn : List.take c.bytes jitFnBytes = jitFnBytes :=
+        List.take_of_length_le (by rw [hfnLen]; cases c <;> decide)
+      have hmin2 : min (c.bytes - 8) 120 = c.bytes - 8 := by cases c <;> decide
+      rw [htakeFn, hmin2]
     have happ := codeAt_append (addr := jitBase) (bs1 := jitFnBytes)
-      (bs2 := List.replicate 56 0#8) (by decide)
-    dsimp only [jitLineBytes]; rw [happ]; exact sepConj_elim_left _ _
+      (bs2 := List.replicate (c.bytes - 8) 0#8) (by rw [hfnLen, List.length_replicate]; cases c <;> decide)
+    rw [hlineEq, happ]; exact sepConj_elim_left _ _
   have h7in : Reaches onExit (pc + 24#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ rxBytesAt .dsbAfterIc jitBase jitLineBytes)
-      (fun pc' => ⌜pc' = pc + 28#64⌝ ∗ driverCode pc ∗ regsOwn rb2 ∗
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ rxBytesAt .dsbAfterIc jitBase lineBs)
+      (fun pc' => ⌜pc' = pc + 28#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗
         codeAt jitBase jitFnBytes) :=
     Reaches.conseq
       (Entails.trans (dup_extract hctx7) (by sep_perm))
@@ -366,7 +415,8 @@ private theorem arm64_wx_jit_end_to_end
         have h28 : pc + 24#64 + 4#64 = pc + 28#64 := BitVec.add_assoc pc 24#64 4#64
         rw [h28]
         exact Entails.trans (by sep_perm)
-          (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl hsplitCode))))
+          (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
+            (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl hsplitCode)))))
       hstep7
   refine Reaches.bind h7in ?_
   intro pc7; refine Reaches.pure_left fun hpc7 => ?_; subst hpc7
@@ -386,10 +436,10 @@ private theorem arm64_wx_jit_end_to_end
         MachineRegs.readReg64, MachineRegs.readReg, MachineRegs.readGpr,
         MachineRegs.writeReg, MachineRegs.writeReg64, MachineRegs.writeGpr,
         rb3, rb2, rb1, hx11, h32])
-  have h8f := Reaches.frame (R := driverCode pc ∗ codeAt jitBase jitFnBytes) hstep8
+  have h8f := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c ∗ codeAt jitBase jitFnBytes) hstep8
   have h8in : Reaches onExit (pc + 28#64)
-      (driverCode pc ∗ regsOwn rb2 ∗ codeAt jitBase jitFnBytes)
-      (fun pc' => ⌜pc' = pc + 32#64⌝ ∗ driverCode pc ∗ regsOwn rb3 ∗ codeAt jitBase jitFnBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb2 ∗ codeAt jitBase jitFnBytes)
+      (fun pc' => ⌜pc' = pc + 32#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb3 ∗ codeAt jitBase jitFnBytes) :=
     Reaches.conseq (Entails.trans (dup_extract hctx8) (by sep_perm)) (fun _ => by sep_perm) h8f
   refine Reaches.bind h8in ?_
   intro pc8; refine Reaches.pure_left fun hpc8 => ?_; subst hpc8
@@ -409,21 +459,24 @@ private theorem arm64_wx_jit_end_to_end
       have h36 : pc + 32#64 + 4#64 = pc + 36#64 := BitVec.add_assoc pc 32#64 4#64
       simp [evalPureInstr?, MachineRegs.readReg64, MachineRegs.readGpr,
         MachineRegs.writeReg64, MachineRegs.writeGpr, rb4, rb3, rb2, rb1, hx10, h36])
-  have h9f := Reaches.frame (R := driverCode pc ∗ codeAt jitBase jitFnBytes) hstep9
+  have h9f := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c ∗ codeAt jitBase jitFnBytes) hstep9
   have h9in : Reaches onExit (pc + 32#64)
-      (driverCode pc ∗ regsOwn rb3 ∗ codeAt jitBase jitFnBytes)
-      (fun pc' => ⌜pc' = jitBase⌝ ∗ driverCode pc ∗ regsOwn rb4 ∗ codeAt jitBase jitFnBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb3 ∗ codeAt jitBase jitFnBytes)
+      (fun pc' => ⌜pc' = jitBase⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb4 ∗ codeAt jitBase jitFnBytes) :=
     Reaches.conseq (Entails.trans (dup_extract hctx9) (by sep_perm)) (fun _ => by sep_perm) h9f
   refine Reaches.bind h9in ?_
   intro pc9; refine Reaches.pure_left fun hpc9 => ?_; rw [hpc9]
   -- Execute 1st call while duplicating persistent `codeAt jitBase jitFnBytes`
-  have hcall1 := Reaches.frame (R := driverCode pc ∗ codeAt jitBase jitFnBytes)
+  have hcall1 := Reaches.frame (R := driverCode pc ∗ cacheLineOwn c ∗ codeAt jitBase jitFnBytes)
     (jitFn_spec (onExit := onExit) (rb := rb4) hjitAlign)
   have hcall1_in : Reaches onExit jitBase
-      (driverCode pc ∗ regsOwn rb4 ∗ codeAt jitBase jitFnBytes)
-      (fun pc' => ⌜pc' = pc + 36#64⌝ ∗ driverCode pc ∗ regsOwn rb5 ∗ codeAt jitBase jitFnBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb4 ∗ codeAt jitBase jitFnBytes)
+      (fun pc' => ⌜pc' = pc + 36#64⌝ ∗ driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb5 ∗ codeAt jitBase jitFnBytes) :=
     Reaches.conseq
-      (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (Entails.of_eq (pers_dup _)))) (by sep_perm))
+      (Entails.trans
+        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
+          (sepConj_mono Entails.rfl (Entails.of_eq (pers_dup _)))))
+        (by sep_perm))
       (fun _ => by dsimp only [rb5, rb4, rb3]; sep_perm) hcall1
   refine Reaches.bind hcall1_in ?_
   intro pc10; refine Reaches.pure_left fun hpc10 => ?_; subst hpc10
@@ -442,23 +495,27 @@ private theorem arm64_wx_jit_end_to_end
       have h40 : pc + 36#64 + 4#64 = pc + 40#64 := BitVec.add_assoc pc 36#64 4#64
       simp [evalPureInstr?, MachineRegs.readReg64, MachineRegs.readGpr,
         MachineRegs.writeReg64, MachineRegs.writeGpr, rb6, rb5, rb4, rb3, rb2, rb1, hx10, h40])
-  have h10f := Reaches.frame (R := codeAt jitBase jitFnBytes) hstep10
+  have h10f := Reaches.frame (R := cacheLineOwn c ∗ codeAt jitBase jitFnBytes) hstep10
   have h10in : Reaches onExit (pc + 36#64)
-      (driverCode pc ∗ regsOwn rb5 ∗ codeAt jitBase jitFnBytes)
-      (fun pc' => ⌜pc' = jitBase⌝ ∗ regsOwn rb6 ∗ codeAt jitBase jitFnBytes) :=
+      (driverCode pc ∗ cacheLineOwn c ∗ regsOwn rb5 ∗ codeAt jitBase jitFnBytes)
+      (fun pc' => ⌜pc' = jitBase⌝ ∗ cacheLineOwn c ∗ regsOwn rb6 ∗ codeAt jitBase jitFnBytes) :=
     Reaches.conseq
       (Entails.trans (sepConj_mono hctx10 Entails.rfl) (by sep_perm))
       (fun _ => by sep_perm) h10f
   refine Reaches.bind h10in ?_
   intro pc11; refine Reaches.pure_left fun hpc11 => ?_; rw [hpc11]
-  have hcall2 := Reaches.frame (R := codeAt jitBase jitFnBytes)
+  have hcall2 := Reaches.frame (R := cacheLineOwn c ∗ codeAt jitBase jitFnBytes)
     (jitFn_spec (onExit := onExit) (rb := rb6) hjitAlign)
   refine Reaches.conseq
-    (Entails.trans (sepConj_mono Entails.rfl (Entails.of_eq (pers_dup _))) (by sep_perm))
+    (Entails.trans
+      (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (Entails.of_eq (pers_dup _))))
+      (by sep_perm))
     (fun pc' => by
       have hrbEq : { rb6 with x0 := rb6.x0 + 1#64 } =
-          { rb with x0 := v + 1#64 + 1#64, x9 := 0x8444c004#64, x30 := pc + 40#64 } := rfl
-      rw [hrbEq]; dsimp only [rb6]; sep_perm)
+          { rb with x0 := v + 1#64 + 1#64, x9 := ctrEl0ValOf c, x30 := pc + 40#64 } := rfl
+      rw [hrbEq]; dsimp only [rb6]
+      exact Entails.trans (by sep_perm)
+        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepExists_intro _ c))))
     hcall2
 
 /-- Re-running `mprotect(PROT_READ | PROT_EXEC)` on an already-frozen `codeAt` page is an
@@ -503,7 +560,8 @@ private theorem arm64_wx_mprotect_rejects_lazyFree
     (hpg : base.toNat % PAGE_SIZE = 0)
     (hlim : base.toNat + PAGE_SIZE ≤ USER_VA_LIMIT)
     (hallRw : m.allPerm (· == some Perm.rw) base PAGE_SIZE = true)
-    (hlazy : m.isLazyFree base = true) :
+    (hlazy : m.isLazyFree base = true)
+    (hnoStack : os.touchesUnfaultedStack m base PAGE_SIZE = false) :
     let args : SyscallArgs :=
       { a0 := base, a1 := BitVec.ofNat 64 PAGE_SIZE, a2 := MMAP_PROT_RX }
     AsmCore.execMprotect Arm64.arm64Abi args m os =
@@ -562,8 +620,8 @@ private theorem arm64_wx_mprotect_rejects_lazyFree
   have hlenPos : (BitVec.ofNat 64 PAGE_SIZE).toNat = PAGE_SIZE := by decide
   have halignUp : AsmCore.pageAlignUp PAGE_SIZE = PAGE_SIZE := by decide
   have hvalim : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := by decide
-  have hc1 : (MMAP_PROT_RX != MMAP_PROT_NONE && MMAP_PROT_RX != MMAP_PROT_RW &&
-      MMAP_PROT_RX != MMAP_PROT_RX) = false := by decide
+  have hc1 : (MMAP_PROT_RX != MMAP_PROT_NONE && MMAP_PROT_RX != MMAP_PROT_READ &&
+      MMAP_PROT_RX != MMAP_PROT_RW && MMAP_PROT_RX != MMAP_PROT_RX) = false := by decide
   have hc2 : (base.toNat % PAGE_SIZE != 0) = false := by simp [hpg]
   have hc3 : (PAGE_SIZE == 0) = false := by decide
   have hc4 : (!decide (PAGE_SIZE ≤ 2 ^ 64 - PAGE_SIZE) ||
@@ -574,11 +632,11 @@ private theorem arm64_wx_mprotect_rejects_lazyFree
     simp [h1, h2]
   have hc5 : (!decide (base.toNat + PAGE_SIZE ≤ USER_VA_LIMIT)) = false := by simp [hlim]
   have hc6 : (MMAP_PROT_RX == MMAP_PROT_RX) = true := by decide
-  unfold AsmCore.execMprotect
+  unfold AsmCore.execMprotect AsmCore.execMprotectMapped
   dsimp only [args]
   rw [huntag, hlenPos, halignUp, hvalim]
-  simp only [hc1, hc2, hc3, hc4, hc5, hc6, hnotRx, hnotCanMap, hallMapped, hallRw, hnotRead,
-    Bool.false_eq_true, Bool.not_true, Bool.not_false, ↓reduceIte]
+  simp only [hc1, hc2, hc3, hc4, hc5, hc6, hnotRx, hallMapped, hallRw, hnotRead, hnoStack,
+    Bool.false_eq_true, Bool.not_false, ↓reduceIte]
 
 /-! ## 5. Scoped `Specs.Dsl.CodeIcacheSynced` Permits Unrelated Dirty JIT Pages -/
 

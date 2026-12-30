@@ -70,9 +70,10 @@ open _root_.SignalPqxdh.Costed (AuthPTag authCodec pqPrfHmacIface preKeyMsgT pre
 open _root_.SignalPqxdh.LegacyCosted (authRdec hmacPrfOracle pqPrimIface pqxdhOps)
 open _root_.SignalPqxdh.Security (authKindCounts stepCostBudgetRAM)
 open _root_.SignalPqxdh.Security.RAM (authGame authWireMin intWire)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT authRespTy authStateTy bindV caseOptV
-  caseSumV eCaseSum hkdfRoC idealAuthSessionTy idealShadowTy letV liftPrimComp natLt preKeyBundleTy
-  primW primWS queries_letC queryPrim recvQTy rootRoC sampleChal samplePrim sendQTy)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT aNone authRespTy authStateTy bindV
+  caseOptV caseSumV eCaseSum hkdfRoC idealAuthSessionTy idealShadowTy isSomeE letV liftPrimComp
+  natLt pkbOpkB? preKeyBundleTy primW primWS queries_letC queryPrim recvQTy recvFinishTagTy
+  rootRoC sampleChal samplePrim sendQTy v)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp (letC)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (emptyMuE encPostC hmEncPreC hmEncPreIdC
   hmForgeC hmForgeIdC hmKeyIdC muMk muStTy queryHmacEval)
@@ -92,9 +93,9 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadow
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapHCost
   (shadowArmC_queries shadowBindC_queries shadowInitC_queries)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (RSM5
-  authM5AtomicTy authM5StateTy emptyAuthM5StateE evalCorruptedTailKC liftM5Comp1 m5CorruptB
-  m5GenOpkB m5GenSpkB m5InitPrin1KeyB m5RegisterB mkKeyTy roM5ShadowArmC roRootM5ShadowArmC
-  syncM5ShadowRespC)
+  authM5AtomicTy authM5StateTy emptyAuthM5StateE evalCorruptedTailKC finishAuthM5RecvKC liftM5Comp1
+  m5CorruptB m5GenOpkB m5GenSpkB m5InitPrin1KeyB m5RecvSchedResTy m5RegisterB mkKeyTy pmrAd pmrMsg
+  pmrTag preparedM5RecvTy preparedM5SendTy roM5ShadowArmC roRootM5ShadowArmC syncM5ShadowRespC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseCost
   (evalIdealRootCacheKC_prim_eq finishAuthM5RecvKC_prim_le liftM5Comp1_queries_le
    liftM5PrimChal1_queries_le liftPrimComp_queries m5CorruptB_prim_eq m5GenOpkB_prim_le
@@ -105,11 +106,11 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBas
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseHCost
   (finishUnifSendHC_prim_le prepareAuthM5RecvHC_prim_le prepareAuthM5SendHC_prim_le)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt (RSIntArm
-  addNonB2IfSBAtomicE armAMk armAStTy armBMk armBStTy armSForged armSMk armSNonB2 armSSIdx
-  armSSendCount armSStTy bumpSendCountIfSE intArmAtomicTy intArmMA intArmMB intArmMS
-  intArmStateTy intShadowStTy m5IntARecvSchedC m5IntBRecvPreC m5IntBRecvSchedC m5IntBTagChalC
-  m5IntBaseArmC m5IntFinishLegC m5IntInitLegC m5IntSCheckDecC m5IntSRecvSchedC prfHmacM5FinishC
-  prfHmacM5InitC)
+  addNonB2IfSBAtomicE armAMk armAStTy armBBornMk armBForged armBJmk armBMk armBStTy armBTargetMk?
+  armSForged armSMk armSNonB2 armSSIdx armSSendCount armSStTy bumpSendCountIfSE intArmAtomicTy
+  intArmMA intArmMB intArmMS intArmStateTy intShadowStTy m5IntARecvSchedC m5IntBRecvPreC
+  m5IntBRecvSchedC m5IntBTagChalC m5IntBaseArmC m5IntFinishLegC m5IntInitLegC m5IntSCheckDecC
+  m5IntSRecvSchedC prfHmacM5FinishC prfHmacM5InitC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KIntH (RSIntArmH
   intShadowStHTy m5IntASendTailHC m5IntBSendTailHC m5IntRecvArmHC m5IntRecvHC m5IntSSendTailHC
   m5IntSendArmHC m5IntSendHC prfHmacM5HandleHC prfHmacM5InitHC prfHmacM5_1KeyKindProgH)
@@ -204,10 +205,10 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt (pqCanon1Hp pqCan
   pqCanonTSMax q_total_le_two_pow_192_of_ramWidthOK)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalAtBase (checkHon1_at_of_fast
   checkHon2_at_of_fast checkWp1_at_of_fast checkWp2_at_of_fast compLitsLeBAtFast
-  compLitsLeBI_eq_fast compLoopCapsAtAcc compLoopCaps_eq_acc)
+  compLitsLeBI_eq_fast compLoopCapsAtAcc compLoopCaps_eq_acc evalAtCompFast)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalBase (FEnv LShp checkHon1L checkHon2L
-  checkHon2_map_toR checkShortL checkShort_map_toR checkWp1L checkWp2L checkWp2_map_toR fWorkAdd
-  fWorkJoin lBot lJoinF lOfR lOfR_id optB)
+  checkHon2_map_toR checkShortL checkShort_map_toR checkWp1A checkWp1L checkWp2L checkWp2_map_toR
+  fAtEnvOfREnv fWorkAdd fWorkJoin lBot lJoinF lOfR lOfR_id optB)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalHooks (checkFin_mapHm_dom
   checkHon1_mapHm_hon checkShort_mapHm_short checkWp1_mapHm_dom evalCompR_mapHm_fast_dom
   evalCompR_mapHm_fast_hon evalCompR_mapHm_fast_short fHmPrimQryDom fHmPrimQryShort fHmQryDom
@@ -647,12 +648,12 @@ private theorem canonAuIntM5R_handle_queries_le (S : Setup) (b : QueryBudget) (q
       26 * min F.K_on S.N_dh + 60 := by
     unfold prfHmacM5HandleHC
     refine dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      ((hBase _ (m5InitPrin1KeyB_prim_le false F.K_on _ _)).trans (by omega))
-      ((hBase _ (le_of_eq (m5CorruptB_prim_eq false F.K_on _ _))).trans (by omega))
-      ((hBase _ (m5GenSpkB_prim_le false F.K_on _ _)).trans (by omega))
-      ((hBase _ (m5GenOpkB_prim_le false F.K_on _ _)).trans (by omega))
+      ((hBase _ (m5InitPrin1KeyB_prim_le false F.K_on _ _)).trans (by clear * -; omega))
+      ((hBase _ (le_of_eq (m5CorruptB_prim_eq false F.K_on _ _))).trans (by clear * -; omega))
+      ((hBase _ (m5GenSpkB_prim_le false F.K_on _ _)).trans (by clear * -; omega))
+      ((hBase _ (m5GenOpkB_prim_le false F.K_on _ _)).trans (by clear * -; omega))
       (hSend true) (hSend false) (hRecv true) (hRecv false) ?_ ?_ (by simp [Comp.queries])
-      ((hBase _ (m5RegisterB_prim_le false _ _)).trans (by omega))
+      ((hBase _ (m5RegisterB_prim_le false _ _)).trans (by clear * -; omega))
     · rw [shadowArmC_queries]
       dsimp only [Comp.queries]
       rw [Nat.add_zero]
@@ -934,13 +935,13 @@ private theorem enc_pkm_le {ik ek kct eph pqm act : Bytes} (spkId : UInt32)
     (h4 : eph.length ≤ c4) (h5 : pqm.length ≤ c5) (h6 : act.length ≤ c6) :
     (BitCodec.encode (⟨⟨ik, ek, spkId, opk?, pqId, kct⟩, eph, pqm, act⟩ : PreKeyMsg)).length ≤
       9 * (c1 + c2 + c3 + c4 + c5 + c6) + 250 := by
-  have hu : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => by simp [BitCodec.encode]
+  have hu : ∀ u : UInt32, (BitCodec.encode u).length = 32 := fun _ => List.length_ofFn
   have hop : (BitCodec.encode opk?).length ≤ 33 := by
     cases opk? with
-    | none => simp [BitCodec.encode]
+    | none => decide
     | some u =>
         change 1 + (BitCodec.encode u).length ≤ 33
-        simp [hu]
+        rw [hu]
   change (((BitCodec.encode ik ++ BitCodec.encode ek ++ BitCodec.encode spkId ++
     BitCodec.encode opk? ++ BitCodec.encode pqId ++ BitCodec.encode kct) ++
     BitCodec.encode eph ++ BitCodec.encode pqm ++ BitCodec.encode act)).length ≤ _
@@ -1445,6 +1446,12 @@ private theorem eval_intMisc_fin (F : AuthKindFuels) :
         (rawHmLift1 (m5IntFinishLegC F.K_on))) = true :=
   checkFin_mapHm_dom (m5IntFinishLegC F.K_on) tsFin _ 0 400000000 10000000 (by krfl)
 
+private theorem eval_intMisc_sync_fast (F : AuthKindFuels) (qry) :
+    checkWp1A (roBothAvlShpW nNext) 1000000 0 0 25000000
+      (evalAtCompFast pqPrfHmacIface authAtomicSmpEval qry true (syncBodyC (I := pqPrfHmacIface) F.K_cap) tsSync
+        (fAtEnvOfREnv (.cons ((nNext, (bMaxM, (b32, (b32, b32)))),
+          ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N)) .nil))) = true := by krfl
+
 private theorem eval_intMisc_sync_dom (F : AuthKindFuels) :
     checkWp1 (roBothAvlShpW nNext) 1000000 0 0 25000000
       (evalCompR pqPrfHmacIface pqHmHooksDom true tsSync
@@ -1452,7 +1459,7 @@ private theorem eval_intMisc_sync_dom (F : AuthKindFuels) :
           ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N)) .nil)
         (syncBodyC (I := pqPrfHmacIface) F.K_cap)) = true :=
   checkWp1_at_of_fast pqPrfHmacIface pqHmHooksDom authAtomicSmpEval (fun _ _ => rfl)
-    (syncBodyC (I := pqPrfHmacIface) F.K_cap) tsSync _ _ 1000000 0 0 25000000 (by krfl)
+    (syncBodyC (I := pqPrfHmacIface) F.K_cap) tsSync _ _ 1000000 0 0 25000000 (eval_intMisc_sync_fast F _)
 
 private theorem eval_intMisc_sync_hon (F : AuthKindFuels) :
     checkWp1 (roBothAvlShpW nNext) 1000000 0 0 25000000
@@ -1461,7 +1468,7 @@ private theorem eval_intMisc_sync_hon (F : AuthKindFuels) :
           ((nNext, ((bMaxM, bMaxM), (b32, b32))), roBothAvlShpW n0N)) .nil)
         (syncBodyC (I := pqPrfHmacIface) F.K_cap)) = true :=
   checkWp1_at_of_fast pqPrfHmacIface pqHmHooksHonest authAtomicSmpEval (fun _ _ => rfl)
-    (syncBodyC (I := pqPrfHmacIface) F.K_cap) tsSync _ _ 1000000 0 0 25000000 (by krfl)
+    (syncBodyC (I := pqPrfHmacIface) F.K_cap) tsSync _ _ 1000000 0 0 25000000 (eval_intMisc_sync_fast F _)
 
 private theorem eval_intMisc (S : Setup) (b : QueryBudget) (F : AuthKindFuels) :
     checkWp1 ((), (intM5StShp false n0N, intArmShp false n0N)) 100 0 0 0
@@ -1548,83 +1555,299 @@ private abbrev IntSendLitsP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop 
 private abbrev IntSendCapsP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop :=
   CapsOk F (compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntSendHC S F opk))) tsSend
 
-private theorem eval_intSend_dom_f (S : Setup) (F : AuthKindFuels) : IntSendDomP S F false := by
-  have ⟨hBd, hId, hOd, hSmd, hLd, hRd⟩ := evalHmM_step .dom
-  refine checkWp1_mapHm_dom (m5IntSendHC S F false) tsSend _ _ _ _ _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .dom _ _ (checkWp1L _ 6180000000 150000000 250000 0) _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBd, hId, hOd, hSmd, hLd, hRd]; krfl
+private theorem evalHmM_let0 {Γ : List PT} {a b : PT} (m : HmQMode)
+    {e : Expr pqxdhOps Γ a} {k : Comp pqxdhOps hmI (a :: Γ) b}
+    {ts : List FuelTag} {ε : FEnv Γ} (ra : LShp a)
+    (he : evalLegExprFast true e ts ε = some (ra, WorkP.zero, ts))
+    {rhs : Option (LShp b × WorkP × List FuelTag)}
+    (hk : evalHmM m k ts (ra, ε) = rhs) :
+    evalHmM m (.bind (.ret e) k) ts ε = rhs := by
+  change optB (evalLegExprFast true e ts ε) (fun ra =>
+    optB (evalHmM m k ra.2.2 (ra.1, ε)) (fun rk => some (rk.1, fWorkAdd ra.2.1 rk.2.1, rk.2.2))) = rhs
+  rw [he]; dsimp only [optB]; rw [hk]
+  rcases rhs with _ | ⟨x, ⟨w1, w2, w3, w4, w5, w6, w7, w8, w9⟩, ts'⟩
+  · rfl
+  · change some (x, WorkP.mk (0 + w1) (0 + w2) (0 + w3) (0 + w4) (0 + w5)
+      (0 + w6) (0 + w7) (0 + w8) (0 + w9), ts') = _
+    simp only [Nat.zero_add]
 
-private theorem eval_intSend_dom_t (S : Setup) (F : AuthKindFuels) : IntSendDomP S F true := by
-  have ⟨hBd, hId, hOd, hSmd, hLd, hRd⟩ := evalHmM_step .dom
-  refine checkWp1_mapHm_dom (m5IntSendHC S F true) tsSend _ _ _ _ _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .dom _ _ (checkWp1L _ 6180000000 150000000 250000 0) _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBd, hId, hOd, hSmd, hLd, hRd]; krfl
+private theorem optB_congr {α β : Type} {o1 o2 : Option α} {f1 f2 : α → Option β}
+    (ho : o1 = o2) (hf : ∀ a, f1 a = f2 a) : optB o1 f1 = optB o2 f2 := by
+  subst ho; cases o1 with | none => rfl | some a => exact hf a
 
-private theorem eval_intSend_short_f (S : Setup) (F : AuthKindFuels) : IntSendShortP S F false := by
-  have ⟨hBs, hIs, hOs, hSms, hLs, hRs⟩ := evalHmM_step .short
-  refine checkShort_mapHm_short (m5IntSendHC S F false) tsSend _ ?_
-  refine evalHmM_to_fast .short _ _ checkShortL _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBs, hIs, hOs, hSms, hLs, hRs]; krfl
+private abbrev intSendCtx5 : List PT :=
+  [preKeyBundleTy, idealShadowTy, sendQTy, intArmStateTy, authM5StateTy,
+   .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]
 
-private theorem eval_intSend_short_t (S : Setup) (F : AuthKindFuels) : IntSendShortP S F true := by
-  have ⟨hBs, hIs, hOs, hSms, hLs, hRs⟩ := evalHmM_step .short
-  refine checkShort_mapHm_short (m5IntSendHC S F true) tsSend _ ?_
-  refine evalHmM_to_fast .short _ _ checkShortL _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBs, hIs, hOs, hSms, hLs, hRs]; krfl
+private theorem eval_intSend_strip (m : HmQMode) (S : Setup) (F : AuthKindFuels) (opk : Bool)
+    (ts : List FuelTag) (mstS : LShp authM5StateTy) (armS : LShp intArmStateTy)
+    (xS : LShp sendQTy) (shS : LShp idealShadowTy) :
+    evalHmM m (m5IntSendHC S F opk) ts ((((mstS, armS), xS), shS), ()) =
+      let ε5 : FEnv intSendCtx5 := (xS.2.2.1, shS, xS, armS, mstS, (((mstS, armS), xS), shS), ())
+      optB (evalLegExprFast true
+          (if opk then .not (isSomeE (pkbOpkB? (v (Γ := intSendCtx5) (Δ := intSendCtx5) .zero)))
+           else isSomeE (pkbOpkB? (v (Γ := intSendCtx5) (Δ := intSendCtx5) .zero))) ts ε5) fun rb =>
+        optB (evalHmM m (.ret (.pair (.pair (.pair aNone
+            (v (Γ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := intSendCtx5) .zero))
+            (bumpSendCountIfSE (v (Γ := [intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := intSendCtx5) .zero)))
+            (v (Γ := [idealShadowTy, sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := intSendCtx5) .zero))) rb.2.2 ε5) fun rc =>
+          optB (optB (evalPrimM m (prepareAuthM5SendHC false S F.K_on F.K_ro opk (.bool false)
+              (Γ₁ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+              (Γ₂ := [sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+              (Δ := intSendCtx5) .zero .zero) rc.2.2 ε5) fun rp =>
+            optB (optB (evalLegExprFast true (.var .zero : Expr pqxdhOps (.opt preparedM5SendTy :: intSendCtx5) (.opt preparedM5SendTy)) rp.2.2 (rp.1, ε5)) fun re =>
+              optB (evalHmM m (.ret (.pair (.pair (.pair aNone
+                  (v (Γ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := .opt preparedM5SendTy :: intSendCtx5) .zero))
+                  (bumpSendCountIfSE (v (Γ := [intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := .opt preparedM5SendTy :: intSendCtx5) .zero)))
+                  (v (Γ := [idealShadowTy, sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := .opt preparedM5SendTy :: intSendCtx5) .zero))) re.2.2 (rp.1, ε5)) fun rn =>
+                optB (optB (evalLegExprFast true (v (Γ := [intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy]) (Δ := preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5) .zero) rn.2.2 (re.1.2, rp.1, ε5)) fun rsum1 =>
+                  optB (evalHmM m (.bind (m5IntASendTailHC F.K_on
+                      (Γ₁ := preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                      (Γ₂ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                      (Γ₃ := armAStTy :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                      (Γ₄ := [idealShadowTy, sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                      (Δ := armAStTy :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5) .zero .zero .zero .zero)
+                      (.ret (.pair (.pair (.fst (.fst (.var .zero))) (.inl (.snd (.fst (.var .zero))))) (.snd (.var .zero)))))
+                    rsum1.2.2 (rsum1.1.2.1, re.1.2, rp.1, ε5)) fun rl1 =>
+                    optB (optB (evalLegExprFast true (.var .zero : Expr pqxdhOps ((.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5) (.sum armSStTy armBStTy)) rl1.2.2 (rsum1.1.2.2, re.1.2, rp.1, ε5)) fun rsum2 =>
+                      optB (evalHmM m (.bind (m5IntSSendTailHC
+                          (Γ₁ := preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                          (Γ₂ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                          (Γ₃ := armSStTy :: (.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                          (Γ₄ := [idealShadowTy, sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                          (Δ := armSStTy :: (.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5) .zero .zero .zero .zero)
+                          (.ret (.pair (.pair (.fst (.fst (.var .zero))) (.inr (.inl (.snd (.fst (.var .zero)))))) (.snd (.var .zero)))))
+                        rsum2.2.2 (rsum2.1.2.1, rsum1.1.2.2, re.1.2, rp.1, ε5)) fun rl2 =>
+                        optB (optB (evalPrimM m (m5IntBSendTailHC
+                            (Γ₁ := preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                            (Γ₂ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                            (Γ₃ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                            (Γ₄ := [idealShadowTy, sendQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) sendQTy) idealShadowTy])
+                            (Δ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5) .zero .zero .zero .zero)
+                          rl2.2.2 (rsum2.1.2.2, rsum1.1.2.2, re.1.2, rp.1, ε5)) fun rbTail =>
+                          optB (evalHmM m (Γ := (.prod (.prod RSM5 armBStTy) idealShadowTy) :: armBStTy :: (.sum armSStTy armBStTy) :: preparedM5SendTy :: .opt preparedM5SendTy :: intSendCtx5)
+                              (.ret (.pair (.pair (.fst (.fst (.var .zero))) (.inr (.inr (.snd (.fst (.var .zero)))))) (.snd (.var .zero))))
+                            rbTail.2.2 (rbTail.1, rsum2.1.2.2, rsum1.1.2.2, re.1.2, rp.1, ε5)) fun rbOut =>
+                            some (rbOut.1, fWorkAdd rbTail.2.1 rbOut.2.1, rbOut.2.2)) fun rr2 =>
+                          match rsum2.1.1 with
+                          | .bot => some (lBot _, rsum2.2.1, rr2.2.2)
+                          | .inl => some (rl2.1, fWorkAdd rsum2.2.1 rl2.2.1, rr2.2.2)
+                          | .inr => some (rr2.1, fWorkAdd rsum2.2.1 rr2.2.1, rr2.2.2)
+                          | .any => some (lJoinF _ rl2.1 rr2.1, fWorkAdd rsum2.2.1 (fWorkJoin rl2.2.1 rr2.2.1), rr2.2.2)) fun rr1 =>
+                      match rsum1.1.1 with
+                      | .bot => some (lBot _, rsum1.2.1, rr1.2.2)
+                      | .inl => some (rl1.1, fWorkAdd rsum1.2.1 rl1.2.1, rr1.2.2)
+                      | .inr => some (rr1.1, fWorkAdd rsum1.2.1 rr1.2.1, rr1.2.2)
+                      | .any => some (lJoinF _ rl1.1 rr1.1, fWorkAdd rsum1.2.1 (fWorkJoin rl1.2.1 rr1.2.1), rr1.2.2)) fun rs =>
+                  match re.1.1 with
+                  | .bot => some (lBot _, re.2.1, rs.2.2)
+                  | .none => some (rn.1, fWorkAdd re.2.1 rn.2.1, rs.2.2)
+                  | .some => some (rs.1, fWorkAdd re.2.1 rs.2.1, rs.2.2)
+                  | .any => some (lJoinF _ rn.1 rs.1, fWorkAdd re.2.1 (fWorkJoin rn.2.1 rs.2.1), rs.2.2)) fun rk =>
+              some (rk.1, fWorkAdd rp.2.1 rk.2.1, rk.2.2)) fun rd =>
+            match rb.1 with
+            | BoolAbs.bot => some (lBot _, rb.2.1, rd.2.2)
+            | BoolAbs.tt => some (rc.1, fWorkAdd rb.2.1 rc.2.1, rd.2.2)
+            | BoolAbs.ff => some (rd.1, fWorkAdd rb.2.1 rd.2.1, rd.2.2)
+            | BoolAbs.top => some (lJoinF _ rc.1 rd.1, fWorkAdd rb.2.1 (fWorkJoin rc.2.1 rd.2.1), rd.2.2) := by
+  unfold m5IntSendHC
+  dsimp only [letV, bindV, caseOptV, caseSumV]
+  refine evalHmM_let0 m mstS rfl <| evalHmM_let0 m armS rfl <| evalHmM_let0 m xS rfl <|
+    evalHmM_let0 m shS rfl <| evalHmM_let0 m xS.2.2.1 rfl <| ?_
+  rw [(evalHmM_step m).2.1]
+  refine optB_congr rfl fun rb => optB_congr rfl fun rc => optB_congr ?_ fun rd => rfl
+  rw [(evalHmM_step m).1]
+  refine optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun rp => optB_congr ?_ fun rk => rfl
+  rw [(evalHmM_step m).2.2.1]
+  refine optB_congr rfl fun re => optB_congr rfl fun rn => optB_congr ?_ fun rs => rfl
+  rw [(evalHmM_step m).2.2.2.1]
+  refine optB_congr rfl fun rsum1 => optB_congr rfl fun rl1 => optB_congr ?_ fun rr1 => rfl
+  rw [(evalHmM_step m).2.2.2.1]
+  refine optB_congr rfl fun rsum2 => optB_congr rfl fun rl2 => optB_congr ?_ fun rr2 => rfl
+  rw [(evalHmM_step m).1]
+  exact optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun _ => rfl
 
-private theorem eval_intSend_hon_f (S : Setup) (F : AuthKindFuels) : IntSendHonP S F false := by
-  have ⟨hBh, hIh, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntSendHC S F false) tsSend _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hIh, hOh, hSmh, hLh, hRh]; krfl
+private abbrev intRecvCtx4 : List PT :=
+  [idealShadowTy, recvQTy, intArmStateTy, authM5StateTy,
+   .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy]
 
-private theorem eval_intSend_hon_t (S : Setup) (F : AuthKindFuels) : IntSendHonP S F true := by
-  have ⟨hBh, hIh, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntSendHC S F true) tsSend _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hIh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_strip (m : HmQMode) (S : Setup) (F : AuthKindFuels) (opk : Bool)
+    (ts : List FuelTag) (mstS : LShp authM5StateTy) (armS : LShp intArmStateTy)
+    (xS : LShp recvQTy) (shS : LShp idealShadowTy) :
+    evalHmM m (m5IntRecvHC S F opk) ts ((((mstS, armS), xS), shS), ()) =
+      let ε4 : FEnv intRecvCtx4 := (shS, xS, armS, mstS, (((mstS, armS), xS), shS), ())
+      optB (evalPrimM m (prepareAuthM5RecvHC false S F.K_on opk
+          (Γ₁ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy])
+          (Γ₂ := [recvQTy, intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy])
+          (Γ₃ := intRecvCtx4)
+          (Δ := intRecvCtx4) .zero .zero .zero) ts ε4) fun rp =>
+        optB (optB (evalLegExprFast true (.var .zero : Expr pqxdhOps (.opt preparedM5RecvTy :: intRecvCtx4) (.opt preparedM5RecvTy)) rp.2.2 (rp.1, ε4)) fun re =>
+          optB (evalHmM m (.ret (.pair (.pair aNone
+              (v (Γ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy]) (Δ := .opt preparedM5RecvTy :: intRecvCtx4) .zero))
+              (v (Γ := [intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy]) (Δ := .opt preparedM5RecvTy :: intRecvCtx4) .zero))) re.2.2 (rp.1, ε4)) fun rn =>
+            optB (optB (optB (evalLegExprFast true (v (Γ := [intArmStateTy, authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy]) (Δ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero) rn.2.2 (re.1.2, rp.1, ε4)) fun rsum1 =>
+              optB (optB (evalPrimM m (m5IntARecvSchedC F.K_on F.K_ro
+                  (Γ₁ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy])
+                  (Γ₂ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                  (Γ₃ := armAStTy :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                  (Δ := armAStTy :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero .zero .zero)
+                rsum1.2.2 (rsum1.1.2.1, re.1.2, rp.1, ε4)) fun rA =>
+                optB (evalHmM m (Γ := (.prod m5RecvSchedResTy armAStTy) :: armAStTy :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                    (.ret (.pair (.fst (.var .zero)) (.inl (.snd (.var .zero)))))
+                  rA.2.2 (rA.1, rsum1.1.2.1, re.1.2, rp.1, ε4)) fun rAOut =>
+                  some (rAOut.1, fWorkAdd rA.2.1 rAOut.2.1, rAOut.2.2)) fun rl1 =>
+                optB (optB (evalLegExprFast true (.var .zero : Expr pqxdhOps ((.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) (.sum armSStTy armBStTy)) rl1.2.2 (rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rsum2 =>
+                  optB (optB (evalPrimM m (m5IntSRecvSchedC F.K_on F.K_ro
+                      (Γ₁ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy])
+                      (Γ₂ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                      (Γ₃ := armSStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                      (Δ := armSStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero .zero .zero)
+                    rsum2.2.2 (rsum2.1.2.1, rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rS =>
+                    optB (evalHmM m (Γ := (.prod m5RecvSchedResTy armSStTy) :: armSStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                        (.ret (.pair (.fst (.var .zero)) (.inr (.inl (.snd (.var .zero))))))
+                      rS.2.2 (rS.1, rsum2.1.2.1, rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rSOut =>
+                      some (rSOut.1, fWorkAdd rS.2.1 rSOut.2.1, rSOut.2.2)) fun rl2 =>
+                    optB (optB (optB (evalPrimM m (m5IntBRecvPreC F.K_on F.K_ro
+                        (Γ₁ := [authM5StateTy, .prod (.prod (.prod authM5StateTy intArmStateTy) recvQTy) idealShadowTy])
+                        (Γ₂ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                        (Γ₃ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                        (Δ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero .zero .zero)
+                      rl2.2.2 (rsum2.1.2.2, rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rBPre =>
+                      optB (evalHmM m
+                          (Γ := (.prod m5RecvSchedResTy (.prod (.list (_root_.SignalPqxdh.LegacyCosted.B 32)) (.opt mkKeyTy))) :: armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                          (caseOptV (.snd (.snd (.var .zero)))
+                            (.ret (.pair (.fst (.var .zero))
+                              (armBMk (armBJmk (v (Γ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero))
+                                (.fst (.snd (.var .zero)))
+                                (armBBornMk (v (Γ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero))
+                                (armBTargetMk? (v (Γ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero))
+                                (armBForged (v (Γ := armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero)))))
+                            fun mkK =>
+                              bindV (m5IntBTagChalC F.K_on
+                                (.zero : Var (armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) armBStTy)
+                                (v mkK)
+                                (pmrAd (v (Γ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero))
+                                (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmAeadCt (pmrMsg (v (Γ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero)))) fun bSt' =>
+                              .ret (.pair (.fst (v (Γ := (.prod m5RecvSchedResTy (.prod (.list (_root_.SignalPqxdh.LegacyCosted.B 32)) (.opt mkKeyTy))) :: armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero)) (v bSt')))
+                        rBPre.2.2 (rBPre.1, rsum2.1.2.2, rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rBPost =>
+                        some (rBPost.1, fWorkAdd rBPre.2.1 rBPost.2.1, rBPost.2.2)) fun rB =>
+                      optB (evalHmM m (Γ := (.prod m5RecvSchedResTy armBStTy) :: armBStTy :: (.sum armSStTy armBStTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                          (.ret (.pair (.fst (.var .zero)) (.inr (.inr (.snd (.var .zero))))))
+                        rB.2.2 (rB.1, rsum2.1.2.2, rsum1.1.2.2, re.1.2, rp.1, ε4)) fun rBOut =>
+                        some (rBOut.1, fWorkAdd rB.2.1 rBOut.2.1, rBOut.2.2)) fun rr2 =>
+                      match rsum2.1.1 with
+                      | .bot => some (lBot _, rsum2.2.1, rr2.2.2)
+                      | .inl => some (rl2.1, fWorkAdd rsum2.2.1 rl2.2.1, rr2.2.2)
+                      | .inr => some (rr2.1, fWorkAdd rsum2.2.1 rr2.2.1, rr2.2.2)
+                      | .any => some (lJoinF _ rl2.1 rr2.1, fWorkAdd rsum2.2.1 (fWorkJoin rl2.2.1 rr2.2.1), rr2.2.2)) fun rr1 =>
+                  match rsum1.1.1 with
+                  | .bot => some (lBot _, rsum1.2.1, rr1.2.2)
+                  | .inl => some (rl1.1, fWorkAdd rsum1.2.1 rl1.2.1, rr1.2.2)
+                  | .inr => some (rr1.1, fWorkAdd rsum1.2.1 rr1.2.1, rr1.2.2)
+                  | .any => some (lJoinF _ rl1.1 rr1.1, fWorkAdd rsum1.2.1 (fWorkJoin rl1.2.1 rr1.2.1), rr1.2.2)) fun rSched =>
+              optB (optB (evalLegExprFast true (pmrTag (v (Γ := preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) (Δ := (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero)) rSched.2.2 (rSched.1, re.1.2, rp.1, ε4)) fun rTag =>
+                optB (optB (evalPrimM m (finishAuthM5RecvKC false S F.K_on
+                    (Γ₁ := recvFinishTagTy :: (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                    (Δ := recvFinishTagTy :: (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                    .zero (.fst (v (Γ := (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero)))
+                  rTag.2.2 (rTag.1, rSched.1, re.1.2, rp.1, ε4)) fun rFin =>
+                  optB (evalHmM m (Γ := RSM5 :: recvFinishTagTy :: (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4)
+                      (.ret (.pair (.var .zero) (.snd (v (Γ := (.prod m5RecvSchedResTy intArmStateTy) :: preparedM5RecvTy :: .opt preparedM5RecvTy :: intRecvCtx4) .zero))))
+                    rFin.2.2 (rFin.1, rTag.1, rSched.1, re.1.2, rp.1, ε4)) fun rOut =>
+                    some (rOut.1, fWorkAdd rFin.2.1 rOut.2.1, rOut.2.2)) fun rk2 =>
+                  some (rk2.1, fWorkAdd rTag.2.1 rk2.2.1, rk2.2.2)) fun rk3 =>
+                some (rk3.1, fWorkAdd rSched.2.1 rk3.2.1, rk3.2.2)) fun rs =>
+              match re.1.1 with
+              | .bot => some (lBot _, re.2.1, rs.2.2)
+              | .none => some (rn.1, fWorkAdd re.2.1 rn.2.1, rs.2.2)
+              | .some => some (rs.1, fWorkAdd re.2.1 rs.2.1, rs.2.2)
+              | .any => some (lJoinF _ rn.1 rs.1, fWorkAdd re.2.1 (fWorkJoin rn.2.1 rs.2.1), rs.2.2)) fun rk =>
+          some (rk.1, fWorkAdd rp.2.1 rk.2.1, rk.2.2) := by
+  unfold m5IntRecvHC
+  dsimp only [letV, bindV, caseOptV, caseSumV]
+  refine evalHmM_let0 m mstS rfl <| evalHmM_let0 m armS rfl <| evalHmM_let0 m xS rfl <|
+    evalHmM_let0 m shS rfl <| ?_
+  rw [(evalHmM_step m).1]
+  refine optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun rp => optB_congr ?_ fun rk => rfl
+  rw [(evalHmM_step m).2.2.1]
+  refine optB_congr rfl fun re => optB_congr rfl fun rn => optB_congr ?_ fun rs => rfl
+  rw [(evalHmM_step m).1]
+  refine optB_congr ?_ fun rSched => optB_congr ?_ fun rk3 => rfl
+  · rw [(evalHmM_step m).2.2.2.1]
+    refine optB_congr rfl fun rsum1 => optB_congr ?_ fun rl1 => optB_congr ?_ fun rr1 => rfl
+    · rw [(evalHmM_step m).1]
+      exact optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun _ => rfl
+    · rw [(evalHmM_step m).2.2.2.1]
+      refine optB_congr rfl fun rsum2 => optB_congr ?_ fun rl2 => optB_congr ?_ fun rr2 => rfl
+      · rw [(evalHmM_step m).1]
+        exact optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun _ => rfl
+      · rw [(evalHmM_step m).1]
+        refine optB_congr ?_ fun rB => rfl
+        unfold m5IntBRecvSchedC
+        dsimp only [bindV]
+        rw [(evalHmM_step m).1]
+        exact optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun _ => rfl
+  · dsimp only [letC]
+    rw [(evalHmM_step m).1]
+    refine optB_congr rfl fun rTag => optB_congr ?_ fun rk2 => rfl
+    rw [(evalHmM_step m).1]
+    exact optB_congr ((evalHmM_step m).2.2.2.2.1 _ _ _) fun _ => rfl
 
-private theorem eval_intSend_lits_f (S : Setup) (F : AuthKindFuels) : IntSendLitsP S F false := by
-  rw [IntSendLitsP, rawHmLift1, compLitsLeBI_mapHm_fast]
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, compLitsLeBPqFast]; krfl
+private theorem eval_intSend_dom_f (S : Setup) (F : AuthKindFuels) : IntSendDomP S F false :=
+  checkWp1_mapHm_dom (m5IntSendHC S F false) tsSend _ _ _ _ _ _
+    (evalHmM_to_fast .dom _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
 
-private theorem eval_intSend_lits_t (S : Setup) (F : AuthKindFuels) : IntSendLitsP S F true := by
-  rw [IntSendLitsP, rawHmLift1, compLitsLeBI_mapHm_fast]
-  unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, compLitsLeBPqFast]; krfl
+private theorem eval_intSend_dom_t (S : Setup) (F : AuthKindFuels) : IntSendDomP S F true :=
+  checkWp1_mapHm_dom (m5IntSendHC S F true) tsSend _ _ _ _ _ _
+    (evalHmM_to_fast .dom _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
+
+private theorem eval_intSend_short_f (S : Setup) (F : AuthKindFuels) : IntSendShortP S F false :=
+  checkShort_mapHm_short (m5IntSendHC S F false) tsSend _
+    (evalHmM_to_fast .short _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
+
+private theorem eval_intSend_short_t (S : Setup) (F : AuthKindFuels) : IntSendShortP S F true :=
+  checkShort_mapHm_short (m5IntSendHC S F true) tsSend _
+    (evalHmM_to_fast .short _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
+
+private theorem eval_intSend_hon_f (S : Setup) (F : AuthKindFuels) : IntSendHonP S F false :=
+  checkHon1_mapHm_hon (m5IntSendHC S F false) tsSend _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
+
+private theorem eval_intSend_hon_t (S : Setup) (F : AuthKindFuels) : IntSendHonP S F true :=
+  checkHon1_mapHm_hon (m5IntSendHC S F true) tsSend _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intSend_strip]; krfl))
+
+private theorem eval_intSend_lits_f (S : Setup) (F : AuthKindFuels) : IntSendLitsP S F false :=
+  (compLitsLeBI_mapHm_fast 4096 (m5IntSendHC S F false)).trans (by krfl)
+
+private theorem eval_intSend_lits_t (S : Setup) (F : AuthKindFuels) : IntSendLitsP S F true :=
+  (compLitsLeBI_mapHm_fast 4096 (m5IntSendHC S F true)).trans (by krfl)
 
 private theorem eval_intSend_caps_f (S : Setup) (F : AuthKindFuels) : IntSendCapsP S F false := by
   have hEq : compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntSendHC S F false)) =
       [F.K_on, F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_on, min F.K_on S.N_dh,
        F.K_on, min F.K_on S.N_dh, F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_on,
        F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_ro, F.K_ro,
-       F.K_on, F.K_on, F.K_on, F.K_on] := by
-    rw [rawHmLift1, compLoopCaps_mapHm_fast]
-    unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-    simp only [letV, letC, bindV, caseOptV, caseSumV, compLoopCapsPqAcc]; krfl
-  rw [IntSendCapsP, hEq]; simp [CapsOk, FuelTag.eval, tsSend, o1, r1]
+       F.K_on, F.K_on, F.K_on, F.K_on] :=
+    (compLoopCaps_mapHm_fast (m5IntSendHC S F false)).trans (by krfl)
+  rw [IntSendCapsP, hEq]
+  have h1 : F.K_on ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hm : min F.K_on S.N_dh ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hr : F.K_ro ≤ r1.eval F := by dsimp only [r1, FuelTag.eval]; clear * -; omega
+  exact ⟨h1, h1, hm, hm, h1, hm, h1, hm, h1, hm, hm, h1, h1, hm, hm, hm, hr, hr, h1, h1, h1, h1, trivial⟩
 
 private theorem eval_intSend_caps_t (S : Setup) (F : AuthKindFuels) : IntSendCapsP S F true := by
   have hEq : compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntSendHC S F true)) =
       [F.K_on, F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_on, min F.K_on S.N_dh,
        F.K_on, min F.K_on S.N_dh, F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_on,
        F.K_on, min F.K_on S.N_dh, min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_ro, F.K_ro,
-       F.K_on, F.K_on, F.K_on, F.K_on] := by
-    rw [rawHmLift1, compLoopCaps_mapHm_fast]
-    unfold m5IntSendHC m5IntASendTailHC m5IntSSendTailHC
-    simp only [letV, letC, bindV, caseOptV, caseSumV, compLoopCapsPqAcc]; krfl
-  rw [IntSendCapsP, hEq]; simp [CapsOk, FuelTag.eval, tsSend, o1, r1]
+       F.K_on, F.K_on, F.K_on, F.K_on] :=
+    (compLoopCaps_mapHm_fast (m5IntSendHC S F true)).trans (by krfl)
+  rw [IntSendCapsP, hEq]
+  have h1 : F.K_on ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hm : min F.K_on S.N_dh ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hr : F.K_ro ≤ r1.eval F := by dsimp only [r1, FuelTag.eval]; clear * -; omega
+  exact ⟨h1, h1, hm, hm, h1, hm, h1, hm, h1, hm, hm, h1, h1, hm, hm, hm, hr, hr, h1, h1, h1, h1, trivial⟩
 
 private theorem eval_intSend_all (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     IntSendDomP S F opk ∧ IntSendShortP S F opk ∧ IntSendHonP S F opk ∧
@@ -1673,119 +1896,79 @@ private abbrev IntRecvLitsP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop 
 private abbrev IntRecvCapsP (S : Setup) (F : AuthKindFuels) (opk : Bool) : Prop :=
   CapsOk F (compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntRecvHC S F opk))) (tsRecv opk)
 
-private theorem eval_intRecv_dom_f (S : Setup) (F : AuthKindFuels) : IntRecvDomP S F false := by
-  have ⟨hBd, _, hOd, hSmd, hLd, hRd⟩ := evalHmM_step .dom
-  refine checkWp1_mapHm_dom (m5IntRecvHC S F false) (tsRecv false) _ _ _ _ _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .dom _ _ (checkWp1L _ 3300000000 900000000 250000 0) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBd, hOd, hSmd, hLd, hRd]; krfl
+private theorem eval_intRecv_dom_f (S : Setup) (F : AuthKindFuels) : IntRecvDomP S F false :=
+  checkWp1_mapHm_dom (m5IntRecvHC S F false) (tsRecv false) _ _ _ _ _ _
+    (evalHmM_to_fast .dom _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_dom_t (S : Setup) (F : AuthKindFuels) : IntRecvDomP S F true := by
-  have ⟨hBd, _, hOd, hSmd, hLd, hRd⟩ := evalHmM_step .dom
-  refine checkWp1_mapHm_dom (m5IntRecvHC S F true) (tsRecv true) _ _ _ _ _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .dom _ _ (checkWp1L _ 3300000000 900000000 250000 0) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBd, hOd, hSmd, hLd, hRd]; krfl
+private theorem eval_intRecv_dom_t (S : Setup) (F : AuthKindFuels) : IntRecvDomP S F true :=
+  checkWp1_mapHm_dom (m5IntRecvHC S F true) (tsRecv true) _ _ _ _ _ _
+    (evalHmM_to_fast .dom _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_short_f (S : Setup) (F : AuthKindFuels) : IntRecvShortP S F false := by
-  have ⟨hBs, _, hOs, hSms, hLs, hRs⟩ := evalHmM_step .short
-  refine checkShort_mapHm_short (m5IntRecvHC S F false) (tsRecv false) _ ?_
-  refine evalHmM_to_fast .short _ _ checkShortL _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBs, hOs, hSms, hLs, hRs]; krfl
+private theorem eval_intRecv_short_f (S : Setup) (F : AuthKindFuels) : IntRecvShortP S F false :=
+  checkShort_mapHm_short (m5IntRecvHC S F false) (tsRecv false) _
+    (evalHmM_to_fast .short _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_short_t (S : Setup) (F : AuthKindFuels) : IntRecvShortP S F true := by
-  have ⟨hBs, _, hOs, hSms, hLs, hRs⟩ := evalHmM_step .short
-  refine checkShort_mapHm_short (m5IntRecvHC S F true) (tsRecv true) _ ?_
-  refine evalHmM_to_fast .short _ _ checkShortL _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBs, hOs, hSms, hLs, hRs]; krfl
+private theorem eval_intRecv_short_t (S : Setup) (F : AuthKindFuels) : IntRecvShortP S F true :=
+  checkShort_mapHm_short (m5IntRecvHC S F true) (tsRecv true) _
+    (evalHmM_to_fast .short _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon1_f (S : Setup) (F : AuthKindFuels) : IntRecvHon1P S F false := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon1_f (S : Setup) (F : AuthKindFuels) : IntRecvHon1P S F false :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon1_t (S : Setup) (F : AuthKindFuels) : IntRecvHon1P S F true := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon1_t (S : Setup) (F : AuthKindFuels) : IntRecvHon1P S F true :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon2_f (S : Setup) (F : AuthKindFuels) : IntRecvHon2P S F false := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon2_f (S : Setup) (F : AuthKindFuels) : IntRecvHon2P S F false :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon2_t (S : Setup) (F : AuthKindFuels) : IntRecvHon2P S F true := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon2_t (S : Setup) (F : AuthKindFuels) : IntRecvHon2P S F true :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon3_f (S : Setup) (F : AuthKindFuels) : IntRecvHon3P S F false := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon3_f (S : Setup) (F : AuthKindFuels) : IntRecvHon3P S F false :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F false) (tsRecv false) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_hon3_t (S : Setup) (F : AuthKindFuels) : IntRecvHon3P S F true := by
-  have ⟨hBh, _, hOh, hSmh, hLh, hRh⟩ := evalHmM_step .hon
-  refine checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _ ?_
-  rw [lOfR_id _ rfl]
-  refine evalHmM_to_fast .hon _ _ (checkHon1L _) _ rfl ?_
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, hBh, hOh, hSmh, hLh, hRh]; krfl
+private theorem eval_intRecv_hon3_t (S : Setup) (F : AuthKindFuels) : IntRecvHon3P S F true :=
+  checkHon1_mapHm_hon (m5IntRecvHC S F true) (tsRecv true) _ _
+    (evalHmM_to_fast .hon _ _ _ _ rfl (by rw [eval_intRecv_strip]; krfl))
 
-private theorem eval_intRecv_lits_f (S : Setup) (F : AuthKindFuels) : IntRecvLitsP S F false := by
-  rw [IntRecvLitsP, rawHmLift1, compLitsLeBI_mapHm_fast]
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, compLitsLeBPqFast]; krfl
+private theorem eval_intRecv_lits_f (S : Setup) (F : AuthKindFuels) : IntRecvLitsP S F false :=
+  (compLitsLeBI_mapHm_fast 4096 (m5IntRecvHC S F false)).trans (by krfl)
 
-private theorem eval_intRecv_lits_t (S : Setup) (F : AuthKindFuels) : IntRecvLitsP S F true := by
-  rw [IntRecvLitsP, rawHmLift1, compLitsLeBI_mapHm_fast]
-  unfold m5IntRecvHC m5IntBRecvSchedC
-  simp only [letV, letC, bindV, caseOptV, caseSumV, compLitsLeBPqFast]; krfl
+private theorem eval_intRecv_lits_t (S : Setup) (F : AuthKindFuels) : IntRecvLitsP S F true :=
+  (compLitsLeBI_mapHm_fast 4096 (m5IntRecvHC S F true)).trans (by krfl)
 
 private theorem eval_intRecv_caps_f (S : Setup) (F : AuthKindFuels) : IntRecvCapsP S F false := by
   have hEq : compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntRecvHC S F false)) =
       ([F.K_on, min F.K_on S.N_dh] ++ List.replicate 4 F.K_on ++
        [min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_ro, F.K_ro] ++ List.replicate 6 F.K_on ++
        [F.K_ro, F.K_ro, F.K_ro, F.K_on, F.K_ro, F.K_ro, F.K_ro, F.K_on, F.K_on, F.K_on] ++
-       List.replicate 4 (min F.K_on S.N_dh)) := by
-    rw [rawHmLift1, compLoopCaps_mapHm_fast]
-    unfold m5IntRecvHC m5IntBRecvSchedC
-    simp only [letV, letC, bindV, caseOptV, caseSumV, compLoopCapsPqAcc]; krfl
+       List.replicate 4 (min F.K_on S.N_dh)) :=
+    (compLoopCaps_mapHm_fast (m5IntRecvHC S F false)).trans (by krfl)
   rw [IntRecvCapsP, hEq]
-  have hle := Nat.min_le_left F.K_on S.N_dh
-  simp [CapsOk, FuelTag.eval, tsRecv, o1, r1, hle]
+  have h1 : F.K_on ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hm : min F.K_on S.N_dh ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hr : F.K_ro ≤ r1.eval F := by dsimp only [r1, FuelTag.eval]; clear * -; omega
+  exact ⟨h1, hm, h1, h1, h1, h1, hm, hm, hr, hr, h1, h1, h1, h1, h1, h1,
+    hr, hr, hr, h1, hr, hr, hr, h1, h1, h1, hm, hm, hm, hm, trivial⟩
 
 private theorem eval_intRecv_caps_t (S : Setup) (F : AuthKindFuels) : IntRecvCapsP S F true := by
   have hEq : compLoopCaps pqPrfHmacIface (rawHmLift1 (m5IntRecvHC S F true)) =
       ([F.K_on, min F.K_on S.N_dh] ++ List.replicate 5 F.K_on ++
        [min F.K_on S.N_dh, min F.K_on S.N_dh, F.K_ro, F.K_ro] ++ List.replicate 6 F.K_on ++
        [F.K_ro, F.K_ro, F.K_ro, F.K_on, F.K_ro, F.K_ro, F.K_ro, F.K_on, F.K_on, F.K_on] ++
-       List.replicate 4 (min F.K_on S.N_dh)) := by
-    rw [rawHmLift1, compLoopCaps_mapHm_fast]
-    unfold m5IntRecvHC m5IntBRecvSchedC
-    simp only [letV, letC, bindV, caseOptV, caseSumV, compLoopCapsPqAcc]; krfl
+       List.replicate 4 (min F.K_on S.N_dh)) :=
+    (compLoopCaps_mapHm_fast (m5IntRecvHC S F true)).trans (by krfl)
   rw [IntRecvCapsP, hEq]
-  have hle := Nat.min_le_left F.K_on S.N_dh
-  simp [CapsOk, FuelTag.eval, tsRecv, o1, r1, hle]
+  have h1 : F.K_on ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hm : min F.K_on S.N_dh ≤ o1.eval F := by dsimp only [o1, FuelTag.eval]; clear * -; omega
+  have hr : F.K_ro ≤ r1.eval F := by dsimp only [r1, FuelTag.eval]; clear * -; omega
+  exact ⟨h1, hm, h1, h1, h1, h1, h1, hm, hm, hr, hr, h1, h1, h1, h1, h1, h1,
+    hr, hr, hr, h1, hr, hr, hr, h1, h1, h1, hm, hm, hm, hm, trivial⟩
 
 private theorem eval_intRecv_all (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     IntRecvDomP S F opk ∧ IntRecvShortP S F opk ∧ IntRecvHon1P S F opk ∧
@@ -1998,6 +2181,27 @@ private theorem compOkAt_intBaseArm {S : Setup} {w : ℕ} {A : AnsPred pqPrfHmac
       subst h2
       exact h1) (by omega)
 
+private theorem sat_r4_tail {w M N0 : ℕ} {t1 t2 t3 t4 : Ty pqAtomicSig}
+    {a1 : RShp t1} {a2 : RShp t2} {a3 : RShp t3} {a4 : RShp t4}
+    {x : (Ty.prod t1 (.prod t2 (.prod t3 t4))).denote}
+    (h : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal M 0 N0 _ (a1, (a2, (a3, a4)))) x) :
+    AbsVal.Sat pqBaseAbs w t4 (RShp.toAbsVal M 0 N0 t4 a4) x.2.2.2 :=
+  h.2.2.2
+
+private theorem sat_intM5St_ro {w M N0 : ℕ} {isH : Bool} {mst : authM5AtomicTy.denote}
+    (h : SatW w M N0 (intM5StShp isH nNext) mst) :
+    AbsVal.Sat pqBaseAbs w _
+      (RShp.toAbsVal M 0 N0 _ (nNext, (bMaxM, (b32, (b32, b32)))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ∧
+    AbsVal.Sat pqBaseAbs w _
+      (RShp.toAbsVal M 0 N0 _ (nNext, ((bMaxM, bMaxM), (b32, b32))))
+      mst.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
+  cases isH
+  · have ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+    exact ⟨ht.1, ht.2.1⟩
+  · have ht := (sat_r4_tail (sat_r4_tail (sat_r4_tail (sat_r4_tail h.1.1)))).2.2
+    exact ⟨ht.1, ht.2.1⟩
+
 private theorem compOkAt_intSync {S : Setup} {b : QueryBudget} {w M N0 : ℕ} {F : AuthKindFuels}
     {A : AnsPred pqPrfHmacIface} {Q : ∀ g : pqPrfHmacIface.Tag, (pqPrfHmacIface.dom g).denote → Prop}
     {W : SiteD pqAtomicOps pqPrfHmacIface} {H : RIfHooks pqPrfHmacIface}
@@ -2020,6 +2224,7 @@ private theorem compOkAt_intSync {S : Setup} {b : QueryBudget} {w M N0 : ℕ} {F
       (fun p => SatW w M N0 rS p.1 ∧
         SatW w M N0 (intM5StShp isH nNext, roBothAvlShpW nNext) p.2)
       (1000000 + 25000000 * (2 * bits F.K_cap + 2)) :=
+  have ⟨hRo, hRt⟩ := sat_intM5St_ro hRm.2
   compOkAt_mono (compOkAt_syncM5ShadowResp (I := pqPrfHmacIface)
     (fun z hz hzs =>
       compOkAt_of_checkWp1 pqPrfHmacIface hWf hCtx hSound
@@ -2029,8 +2234,7 @@ private theorem compOkAt_intSync {S : Setup} {b : QueryBudget} {w M N0 : ℕ} {F
         (cap := 1000000 + 25000000 * (2 * bits F.K_cap + 2)) (fun _ h => h) (by
           clear * -
           omega))
-    ρ hF rmE avlE hF1 hF2 hX1 hX2
-    hRm.2.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hRm.2.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hAvl)
+    ρ hF rmE avlE hF1 hF2 hX1 hX2 hRo hRt hAvl)
     (fun _ ⟨h1, h2, h3⟩ => ⟨h1.symm ▸ hRm.1, h2.symm ▸ hRm.2, h3⟩) le_rfl
 
 private theorem compOkAt_intSyncBind {S : Setup} {b : QueryBudget} {w M N0 : ℕ} {F : AuthKindFuels}
@@ -2427,6 +2631,9 @@ private theorem int_fin_all {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
 
 /-! ### Phase 3–5: Unified `handle` (`dom`, `short`, `hon`) & Early-Exit Helpers -/
 
+private theorem intSt_capsOk_f : RShp.capsOk intShadowStHTy (intSt false n0N) = true := by krfl
+private theorem intSt_capsOk_t : RShp.capsOk intShadowStHTy (intSt true n0N) = true := by krfl
+
 private theorem int_handle_dom {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
     (hs : UnboundedAuthSide S b w n) (hk : c0 + c1 < b.q_total)
     (s : (canonAuIntM5R S b w (pos64 hs.1.1)).σ.denote) (t : AuthQuery S)
@@ -2470,7 +2677,7 @@ private theorem int_handle_dom {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
   have hCtx : RegimeCtx w 0 (intN0 b k) F := int_ctx hs (Nat.zero_le _) (by
     clear * - hk
     omega)
-  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx (by krfl) hS
+  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx intSt_capsOk_f hS
   have hFq : ValFitsW w sEnc (authCodec S).Q ((authCodec S).qenc t) := auth_q_fit hs hq
   have hF0 : EnvFitsW w sEnc (.cons (t := intShadowStHTy) (s1, s2) (.cons ((authCodec S).qenc t) .nil)) :=
     ⟨hFs, hFq, trivial⟩
@@ -2810,7 +3017,7 @@ private theorem int_handle_short {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
   have hCtx : RegimeCtx w 0 (intN0 b k) F := int_ctx hs (Nat.zero_le _) (by
     clear * - hk
     omega)
-  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx (by krfl) hS
+  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx intSt_capsOk_f hS
   have hFq : ValFitsW w sEnc (authCodec S).Q ((authCodec S).qenc t) := auth_q_fit hs hq
   have hSyncQ : ∀ {a : Ty pqAtomicSig} (xv : a.denote) (z : (embedTy RSIntArm).denote),
       HmQFit
@@ -2974,7 +3181,7 @@ private theorem int_sendArm_hon {S : Setup} {b : QueryBudget} {w n k : ℕ}
     omega) (by
     clear * - hk
     omega)
-  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx (by krfl) hS
+  have hFs : ValFitsW w sEnc intShadowStHTy (s1, s2) := valFitsW_of_sat_rshp hCtx intSt_capsOk_t hS
   have hFq : ValFitsW w sEnc (authCodec S).Q ((authCodec S).qenc t) := auth_q_fit hs hq
   have hFxv : ValFitsW w sEnc authSendQAtomicTy xv := by
     rcases hEq with ⟨i, rfl, rfl⟩ | ⟨i, rfl, rfl⟩

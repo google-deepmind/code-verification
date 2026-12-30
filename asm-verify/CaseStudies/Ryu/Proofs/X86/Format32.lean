@@ -10,9 +10,6 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.X86.RoTables
-public import CaseStudies.Ryu.Generated.RyuX86Atoms
-public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Object.ObjUnit
 
 import CaseStudies.Ryu.Generated.RyuX86EntryCerts
 import CaseStudies.Ryu.Generated.RyuX86Format32Certs
@@ -22,6 +19,10 @@ import CaseStudies.Ryu.Proofs.Math.Render32Length
 import CaseStudies.Ryu.Proofs.Shared.Format32.PrettyLemmas
 import CaseStudies.Ryu.Proofs.X86.Format32.Common
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
+import CaseStudies.Ryu.Proofs.X86.Format32.PrettyCase12
+import CaseStudies.Ryu.Proofs.X86.Format32.PrettySci
+import CaseStudies.Ryu.Proofs.X86.Format32.PrettyPlain
+import CaseStudies.Ryu.Proofs.X86.Format32.Step4
 import CaseStudies.Ryu.Proofs.X86.Format32.Step3Pos
 import CaseStudies.Ryu.Proofs.X86.Format32.Step3Neg
 import ProofLib.X86.Lowering.Cert
@@ -95,7 +96,6 @@ local macro "norm_l2" : tactic =>
 
 public section
 
-set_option maxRecDepth 4096 in
 /-- Whole-atom ProofLib V5 proof for `ryu_format_f32Atom` over abstract `format32` contract. -/
 theorem ryu_format_f32_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement}
     {ctx : X86.SepProp} [X86.SepPersistent ctx] (x : BitVec 32) (buf0 : List (BitVec 8))
@@ -219,7 +219,7 @@ private theorem fmt32_zero_b8 {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : 
     (hZero : x.toNat % 2 ^ 23 = 0 ∧ x.toNat / 2 ^ 23 % 2 ^ 8 = 0) (hSignBuf : buf.take (decide (2 ^ 31 ≤ x.toNat)).toNat = signBytes (decide (2 ^ 31 ≤ x.toNat))) :
     (fmt32RoTables pl ∗ X86.ptsToUninit (ab 0) 24 ∗ X86.ptsTo p .full buf) ⊢ fmt32WpL2 runCfg pl ctx tls x p ab 8 [.int .w64 p, .int .w64 (BitVec.ofNat 64 (decide (2 ^ 31 ≤ x.toNat)).toNat), .int .w64 (BitVec.zeroExtend 64 x)] := by
   let sign := decide (2 ^ 31 ≤ x.toNat); have hRyu : ryuBufferBytes = 24 := rfl; have hSignLe : sign.toNat ≤ 1 := sign_toNat_le1 sign
-  dsimp only [fmt32WpL2, fmt32Arch]; wp_erased_enter_l2; prog_steps_block
+  dsimp only [fmt32WpL2, fmt32Arch]; prog_steps_block
   refine wp_store_buf_u8 (off := sign.toNat + 2) (b := 0x30#8) (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]; rw [BitVec.add_assoc, show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ← BitVec.ofNat_add]) (by rfl) (by omega) ?_
   dsimp only [fmt32Arch]; prog_steps_block
   have hLen1 : (AtomSep.Pure.writeSlice buf (sign.toNat + 2) [0x30#8]).length = ryuBufferBytes := by simp only [AtomSep.Pure.writeSlice, List.length_append, List.length_take, List.length_drop, List.length_cons, List.length_nil]; omega
@@ -275,7 +275,6 @@ private theorem fmt32_b2_slt_e2 {ex : Nat} (h1 : 1 ≤ ex) (h2 : ex < 255) : (Bi
 private theorem bv32_and_self_eq0 {n : Nat} (hn : n < 2 ^ 32) : ((BitVec.ofNat 32 n &&& BitVec.ofNat 32 n) == 0#32) = decide (n = 0) := by rw [BitVec.and_self]; exact bv32_eq_iff hn (by decide)
 private theorem bv32_and_self_ne0 {n : Nat} (hn : n < 2 ^ 32) : ((BitVec.ofNat 32 n &&& BitVec.ofNat 32 n) != 0#32) = decide (n ≠ 0) := by rw [bne, bv32_and_self_eq0 hn]; by_cases h0 : n = 0 <;> simp [h0]
 
-set_option maxRecDepth 4096 in
 private theorem fmt32_b2 {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x : BitVec 32} {p : BitVec 64} {ab : AllocaId → BitVec 64} {buf : List (BitVec 8)}
     (hBound : (ab 0).toNat + 24 ≤ 2 ^ 64) (hLen : buf.length = ryuBufferBytes) (hNotNan : fpFormat32.isNaNRaw x.toNat = false) (hNotInf : fpFormat32.isInfRaw x.toNat = false)
     (hNz : x.toNat % 2 ^ 23 ≠ 0 ∨ x.toNat / 2 ^ 23 % 2 ^ 8 ≠ 0) (hSignBuf : buf.take (decide (2 ^ 31 ≤ x.toNat)).toNat = signBytes (decide (2 ^ 31 ≤ x.toNat))) :
@@ -297,28 +296,39 @@ private theorem fmt32_b2 {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.S
   have hMmShift8 : (BitVec.truncate 8 (if (BitVec.ofNat 32 exp).ult 2#32 = true then 1#64 else 0#64) ||| BitVec.truncate 8 (if ((BitVec.ofNat 32 mant &&& BitVec.ofNat 32 mant) != 0#32) = true then 1#64 else 0#64)) = BitVec.ofNat 8 mmShift := by
     rw [bv32_ult_iff (by omega) (by decide), bv32_and_self_ne0 (by omega)]; dsimp only [mmShift, f2dMmShift]
     by_cases h1 : mant = 0 <;> by_cases h2 : exp ≤ 1 <;> simp [h1, h2, show exp < 2 ↔ exp ≤ 1 by omega] <;> decide
-  dsimp only [fmt32WpL2, fmt32Arch]; wp_erased_enter_l2; prog_steps_block 2; prog_pure_n 18
+  dsimp only [fmt32WpL2, fmt32Arch]; prog_steps_block 1; prog_steps_block 2; prog_pure_n 18
   rw [bv32_trunc_ofNat64 (by omega : exp < 2 ^ 32), bv32_trunc_ofNat64 (by omega : mant < 2 ^ 32), fmt32_b2_mant_add hMantLt, hM2Eq, bv64_zext32_ofNat32 (by omega : m2 < 2 ^ 32), fmt32_b2_e2_sub hExpLt, hE2Eq]
   prog_pure_n 21
   rw [bv32_trunc_ofNat64 (by omega : exp < 2 ^ 32), bv32_trunc_ofNat64 (by omega : mant < 2 ^ 32), fmt32_b2_mv hM2Bnd.2.1, fmt32_b2_mp hM2Bnd.2.1, bv64_zext32_ofNat32 (by omega : 4 * m2 < 2 ^ 32), bv64_zext32_ofNat32 (by omega : 4 * m2 + 2 < 2 ^ 32)]
   prog_steps_block 1; prog_pure_n 14; rw [hMmShift8]; prog_steps_block
   rw [fmt32_b2_mm hM2Bnd.1 hM2Bnd.2.1 hM2Bnd.2.2.1, bv64_zext32_ofNat32 (by omega : 4 * m2 - 1 - mmShift < 2 ^ 32), bv64_zext32_ofNat32 (by omega : 4 * m2 < 2 ^ 32), bv64_zext32_ofNat32 (by omega : 4 * m2 + 2 < 2 ^ 32), fmt32_b2_slt_e2 hExBnd.1 hExBnd.2]
   refine X86.Entails.trans (by unfold fmt32Spill; sep_perm : (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 m2)) ∗ X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 sign.toNat)) ∗ fmt32RoTables pl ∗ X86.ptsToUninit (ab 0) 8 ∗ X86.ptsTo p .full buf) ⊢ (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) ∗ X86.ptsTo p .full buf)) ?_
+  have hPrettyBase : Fmt32PrettyCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2d mant exp).1 (f2d mant exp).2 :=
+    fun _ _ => fmt32_pretty_b58 hOutBase (fmt32_c1_b60 hOutBase) (fmt32_c2_b69 hOutBase) (fmt32_pretty_sci_b99 hOutBase)
   have hStep3Eq := CaseStudies.Ryu.F2DFields.f2dStep3_eq mant exp; split
   · rename_i hNeg; have hLt152 := of_decide_eq_true hNeg
     have hS3 : f2dStep3 mant exp = f2dStep3Neg (152 - ex) m2 mmShift (m2 % 2 == 0) := by rw [hStep3Eq]; simp only [ex, m2, mmShift, show ¬ 152 ≤ ex by omega, ↓reduceIte]
     have hF2dEq : f2d mant exp = f2dStep4 (f2dStep3Neg (152 - ex) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0) := by unfold f2d; rw [hS3]
+    have hd2' : (f2dStep4 (f2dStep3Neg (152 - ex) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1 < 10 ^ 9 := by rw [← hF2dEq]; exact hF2dBnd.2.1
+    have hPretty' : Fmt32PrettyCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf
+        (f2dStep4 (f2dStep3Neg (152 - ex) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1
+        (f2dStep4 (f2dStep3Neg (152 - ex) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).2 := by rwa [← hF2dEq]
     rw [show BitVec.zeroExtend 64 (BitVec.ofInt 32 ((ex : Int) - 152)) = BitVec.ofNat 64 (2 ^ 32 - (152 - ex)) by apply BitVec.eq_of_toNat_eq; simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toNat_ofNat]; rw [show (((ex : Int) - 152) % ((2 ^ 32 : Nat) : Int)).toNat = 2 ^ 32 - (152 - ex) by omega, Nat.mod_eq_of_lt (by omega)]]
-    exact fmt32_wp_from_l2 (fmt32_step3_neg_b9 (me2 := 152 - ex) (m2 := m2) (mmShift := mmShift) (by omega) (by omega) hM2Bnd.2.1 hM2Bnd.2.2.1 (trunc_w8_insertBits_low8 _ _) (by rw [← hS3]; exact hSane) (by rwa [← hF2dEq]))
+    exact fmt32_wp_from_l2 (fmt32_step3_neg_b9 (me2 := 152 - ex) (m2 := m2) (mmShift := mmShift) (by omega) (by omega) hM2Bnd.2.1 hM2Bnd.2.2.1 (trunc_w8_insertBits_low8 _ _) (by rw [← hS3]; exact hSane)
+      (fmt32_common_b35 hd2' hPretty') (fmt32_general_b42 hd2' hPretty'))
   · rename_i hPos; have hGe152 : 152 ≤ ex := Decidable.byContradiction fun hc => hPos (decide_eq_true (by omega))
     have hS3 : f2dStep3 mant exp = f2dStep3Pos (ex - 152) m2 mmShift (m2 % 2 == 0) := by rw [hStep3Eq]; simp only [ex, m2, mmShift, hGe152, ↓reduceIte]
     have hF2dEq : f2d mant exp = f2dStep4 (f2dStep3Pos (ex - 152) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0) := by unfold f2d; rw [hS3]
+    have hd2' : (f2dStep4 (f2dStep3Pos (ex - 152) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1 < 10 ^ 9 := by rw [← hF2dEq]; exact hF2dBnd.2.1
+    have hPretty' : Fmt32PrettyCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf
+        (f2dStep4 (f2dStep3Pos (ex - 152) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1
+        (f2dStep4 (f2dStep3Pos (ex - 152) m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).2 := by rwa [← hF2dEq]
     rw [show BitVec.zeroExtend 64 (BitVec.ofInt 32 ((ex : Int) - 152)) = BitVec.ofNat 64 (ex - 152) by apply BitVec.eq_of_toNat_eq; simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toNat_ofNat]; rw [show (((ex : Int) - 152) % ((2 ^ 32 : Nat) : Int)).toNat = ex - 152 by omega, Nat.mod_eq_of_lt (by omega)]]
-    exact fmt32_wp_from_l2 (fmt32_step3_pos_b3 (e2 := ex - 152) (m2 := m2) (mmShift := mmShift) (by omega) hM2Bnd.1 hM2Bnd.2.1 hM2Bnd.2.2.1 (by rw [← hS3]; exact hSane) (by rwa [← hF2dEq]))
+    exact fmt32_wp_from_l2 (fmt32_step3_pos_b3 (e2 := ex - 152) (m2 := m2) (mmShift := mmShift) (by omega) hM2Bnd.1 hM2Bnd.2.1 hM2Bnd.2.2.1 (by rw [← hS3]; exact hSane)
+      (fmt32_common_b35 hd2' hPretty') (fmt32_general_b42 hd2' hPretty'))
 
 public section
 
-set_option maxRecDepth 4096 in
 /-- Whole-atom ProofLib V5 proof for `rNvNtCshBn3uuIH8zE_3ryu6pretty8format32Atom`. -/
 theorem format32_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx] (x : BitVec 32) (buf0 : List (BitVec 8))
     (hCode : ctx ⊢ CodeAtomLoaded rNvNtCshBn3uuIH8zE_3ryu6pretty8format32Atom pl) (hDigit : ctx ⊢ RODataAtomLoaded digitTableAtom pl) (hPow5 : ctx ⊢ RODataAtomLoaded pow5SplitAtom pl)
@@ -343,12 +353,12 @@ theorem format32_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl :
     refine Eq.subst (motive := fun post => (fmt32RoTables pl ∗ X86.ptsToUninit (ab 0) 24 ∗ X86.ptsTo p .full buf0) ⊢ wpBlockTerm (fmt32Arch runCfg pl ctx tls) LeakModel.erased (fmt32Env pl ctx tls).toV4 (fmt32Env pl ctx tls).callCfg rNvNtCshBn3uuIH8zE_3ryu6pretty8format32Cert.toMidFn.fn ab post post (fun o _ => runCfg.onExit o) rNvNtCshBn3uuIH8zE_3ryu6pretty8format32Cert.toMidFn.fn.entry [Val.int W.w64 p, Val.v128 v]) hPostEq.symm ?_
     change _ ⊢ fmt32Wp runCfg pl ctx tls x p ab 0 [.int .w64 p, .v128 v]; apply fmt32_wp_to_l2
     have hVTrunc : (v.truncate 64).truncate 32 = x := by rw [show (v.truncate 64).truncate 32 = v.truncate 32 by simp [BitVec.truncate], hx]
-    dsimp only [fmt32WpL2, fmt32Arch]; wp_erased_enter_l2; prog_steps_block; dsimp only [W.bits]
+    dsimp only [fmt32WpL2, fmt32Arch]; prog_steps_block; dsimp only [W.bits]
     rw [hVTrunc, show ((23#32 : BitVec 32).toNat % 32) = 23 from rfl, f32_mant_extract x, f32_exp_extract x]
     have hMantLt : x.toNat % 2 ^ 23 < 2 ^ 32 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
     have hExpLt : x.toNat / 2 ^ 23 % 2 ^ 8 < 2 ^ 32 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide); split
     · rename_i hNeg; have hSign : decide (2 ^ 31 ≤ x.toNat) = true := decide_eq_true ((f32_slt_zero_iff x).mp hNeg)
-      wp_erased_enter_l2; prog_steps_block
+      prog_steps_block
       refine wp_store_buf_u8 (off := 0) (b := 0x2d#8) (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]; simp) (by rfl) (by rw [hBufLen]; decide) ?_
       dsimp only [fmt32Arch]; prog_steps_block; rw [bv32_trunc_ofNat64 hMantLt, bv32_trunc_ofNat64 hExpLt, bv32_or_ne_zero_iff hExpLt hMantLt]
       have hBuf1Len : (AtomSep.Pure.writeSlice buf0 0 [0x2d#8]).length = ryuBufferBytes := by simp only [AtomSep.Pure.writeSlice, List.length_append, List.length_take, List.length_drop, List.length_cons, List.length_nil, hBufLen]; decide
@@ -357,7 +367,7 @@ theorem format32_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl :
       · rename_i hNz; exact fmt32_b2 hBound hBuf1Len hNotNan hNotInf (of_decide_eq_true hNz).symm hSignBuf1
       · rename_i hZ; exact fmt32_zero_b8 hBound hBuf1Len hNotNan hNotInf ⟨Decidable.byContradiction fun hc => hZ (decide_eq_true (Or.inr hc)), Decidable.byContradiction fun hc => hZ (decide_eq_true (Or.inl hc))⟩ hSignBuf1
     · rename_i hNonNeg; have hSign : decide (2 ^ 31 ≤ x.toNat) = false := by cases h : decide (2 ^ 31 ≤ x.toNat) with | false => rfl | true => exact absurd ((f32_slt_zero_iff x).mpr (of_decide_eq_true h)) hNonNeg
-      wp_erased_enter_l2; prog_steps_block; rw [bv32_trunc_ofNat64 hMantLt, bv32_trunc_ofNat64 hExpLt, bv32_or_zero_iff hExpLt hMantLt]
+      prog_steps_block; rw [bv32_trunc_ofNat64 hMantLt, bv32_trunc_ofNat64 hExpLt, bv32_or_zero_iff hExpLt hMantLt]
       have hSignBuf0 : buf0.take (decide (2 ^ 31 ≤ x.toNat)).toNat = signBytes (decide (2 ^ 31 ≤ x.toNat)) := by rw [hSign]; rfl
       rw [show (0#64 : BitVec 64) = BitVec.ofNat 64 (decide (2 ^ 31 ≤ x.toNat)).toNat by rw [hSign]; rfl]; split
       · rename_i hZ; exact fmt32_zero_b8 hBound hBufLen hNotNan hNotInf (of_decide_eq_true hZ).symm hSignBuf0

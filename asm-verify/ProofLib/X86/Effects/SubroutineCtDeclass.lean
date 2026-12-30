@@ -14,6 +14,7 @@ public import ProofLib.X86.Effects.SubroutineCt
 public import ProofLib.X86.Effects.SubroutineCtAlloc
 import ProofLib.X86.Core.ModelSyscalls
 import ProofLib.X86.Sep.Tactics
+meta import Lean
 
 /-!
 # x86-64 Constant-Time Declassification Bridge & Reusable Code-Slice Steppers (`ProofLib.X86.Effects.SubroutineCtDeclass`)
@@ -430,7 +431,7 @@ theorem agreeExcept_df {uf : RFlagsMask} {rb1 rb2 : X86Regs}
 theorem agreeExcept_mxcsr {uf : RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 uf rb1 rb2) :
     rb2.mxcsr = rb1.mxcsr :=
-  h.2.2.2
+  h.2.2.2.1
 
 theorem agreeExcept_zf {uf : RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 uf rb1 rb2) (hzf : uf.zf = false) :
@@ -439,6 +440,34 @@ theorem agreeExcept_zf {uf : RFlagsMask} {rb1 rb2 : X86Regs}
 
 section X86CtxSteppers
 open scoped _root_.X86.SepNotation
+
+private theorem extractLsb'_append_extractLsb' {w : Nat} (v : BitVec w) (s n m : Nat) :
+    v.extractLsb' (s + m) n ++ v.extractLsb' s m = v.extractLsb' s (n + m) := by
+  ext i hi
+  simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
+  split
+  · rfl
+  · congr 1; omega
+
+private theorem append_extractLsb'_64 (v : BitVec 64) :
+    v.extractLsb' 56 8 ++ v.extractLsb' 48 8 ++ v.extractLsb' 40 8 ++ v.extractLsb' 32 8 ++
+    v.extractLsb' 24 8 ++ v.extractLsb' 16 8 ++ v.extractLsb' 8 8 ++ v.extractLsb' 0 8 = v := by
+  have h1 : v.extractLsb' 56 8 ++ v.extractLsb' 48 8 = v.extractLsb' 48 16 :=
+    extractLsb'_append_extractLsb' v 48 8 8
+  have h2 : v.extractLsb' 48 16 ++ v.extractLsb' 40 8 = v.extractLsb' 40 24 :=
+    extractLsb'_append_extractLsb' v 40 16 8
+  have h3 : v.extractLsb' 40 24 ++ v.extractLsb' 32 8 = v.extractLsb' 32 32 :=
+    extractLsb'_append_extractLsb' v 32 24 8
+  have h4 : v.extractLsb' 32 32 ++ v.extractLsb' 24 8 = v.extractLsb' 24 40 :=
+    extractLsb'_append_extractLsb' v 24 32 8
+  have h5 : v.extractLsb' 24 40 ++ v.extractLsb' 16 8 = v.extractLsb' 16 48 :=
+    extractLsb'_append_extractLsb' v 16 40 8
+  have h6 : v.extractLsb' 16 48 ++ v.extractLsb' 8 8 = v.extractLsb' 8 56 :=
+    extractLsb'_append_extractLsb' v 8 48 8
+  have h7 : v.extractLsb' 8 56 ++ v.extractLsb' 0 8 = v.extractLsb' 0 64 :=
+    extractLsb'_append_extractLsb' v 0 56 8
+  rw [h1, h2, h3, h4, h5, h6, h7]
+  exact BitVec.extractLsb'_eq_self (x := v)
 
 /-- Traced `ret` (`0xC3`) step reading the exclusive return-address slot `X86.retSlot rsp retAddr`. -/
 theorem step_ret_ct {onExit : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop}
@@ -478,32 +507,25 @@ theorem step_ret_ct {onExit : AsmCore.Process.ProcessOutcome → List X86.Effect
           s.mem.read8 (rsp + BitVec.ofNat 64 1) ++ s.mem.read8 (rsp + BitVec.ofNat 64 0) = retAddr
         rw [h0, h1, h2, h3, h4, h5, h6, h7]
         simp only [AsmCore.leBytes64, List.getElem_cons_zero, List.getElem_cons_succ]
-        ext i hi
-        simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
-        rw [← BitVec.getLsbD_eq_getElem]
-        repeat (first | (congr 1; omega) | split)
+        exact append_extractLsb'_64 retAddr
       have hrop : X86.readOpSize s.mem .Q64 rsp = some retAddr := by
         simp [X86.readOpSize, hcan8, hread64]
       have hzero : (0#16 : BitVec 16).zeroExtend 64 = 0#64 := rfl
       have hadd0 : rsp + 8#64 + 0#64 = rsp + 8#64 := BitVec.add_zero _
+      have hexec : X86.execInstPure (.ret 0#16) [0xC3#8].length s =
+          EvalResult.pure ((s.writeReg64 .rsp (rsp + 8#64)).setRip retAddr) := by
+        dsimp only [X86.execInstPure, X86.execInstWithSvc]
+        simp only [hsRsp, hrop, hzero, hadd0]
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64, hRun])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64])
-      · subst hRb
-        (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, hzero, hadd0, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64, X86Regs.ofState, X86Regs.writeReg64])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure,
-          CpuState.setRip, CpuState.writeReg64])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure])
-      · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [hsRsp, hrop, EvalResult.pure, RFlagsMask.none])
+      · rw [hexec]; exact hRun
+      · rw [hexec]; rfl
+      · subst hRb; rw [hexec]; rfl
+      · rw [hexec]; rfl
+      · rw [hexec]; rfl
+      · rw [hexec]; rfl
+      · rw [hexec]; rfl
+      · rw [hexec]; rfl
+      · rw [hexec]; rfl
       · intro s' _
         unfold X86.instEffects X86.classicCtLeakVals X86.instEffectsBase; dsimp only []
         simp [X86.memReadEff, hsRsp, hcan8, AsmCore.ctTrace?, AsmCore.ctEffect?])
@@ -558,7 +580,8 @@ theorem step_pure_ct_ctx {onExit : AsmCore.Process.ProcessOutcome → List X86.E
         (X86.codeAt base code ∗ X86.regsOwn rbFinal ∗
           X86.ctUnboundedCtx ∗ X86.ctTraceOwn (ct ++ ctDelta) ∗ F)
         post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86.ReachesEff Program.noSyscalls onExit (base + BitVec.ofNat 64 off)
       (X86.codeAt base code ∗ X86.regsOwn rb ∗
         X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct ∗ F)
@@ -570,7 +593,7 @@ theorem step_pure_ct_ctx {onExit : AsmCore.Process.ProcessOutcome → List X86.E
     (pc := base + BitVec.ofNat 64 off) (nextPc := nextPc)
     (bs := (code.drop off).take len) (inst := inst)
     (rb := rb) (rb' := rb') (ug := 0#16) (uf := uf) (ct := ct) (ctDelta := ctDelta)
-    rfl (by omega) (by omega) (by rw [hlen]; exact hdec) (by rw [hlen]; exact heval) hdet
+    rfl (by omega) (by omega) (by rw [hlen]; exact hdec) (by rw [hlen]; exact heval) hdet hnoHi32
   have hfr := X86.ReachesEff.frame (F := X86.codeAt base code ∗ F) hstep
   refine X86.ReachesEff.trans (X86.ReachesEff.mono_pre ?_ hfr) fun pc' => ?_
   · refine X86.Entails.trans
@@ -626,7 +649,9 @@ theorem step_mem_read_ct_ctx {onExit : AsmCore.Process.ProcessOutcome → List X
         (X86.codeAt base code ∗ X86.regsOwn rbFinal ∗ X86.ptsTo addr q memBs ∗
           X86.ctUnboundedCtx ∗ X86.ctTraceOwn (ct ++ ctDelta) ∗ F)
         post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.ReachesEff Program.noSyscalls onExit (base + BitVec.ofNat 64 off)
       (X86.codeAt base code ∗ X86.regsOwn rb ∗ X86.ptsTo addr q memBs ∗
         X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct ∗ F)
@@ -639,7 +664,7 @@ theorem step_mem_read_ct_ctx {onExit : AsmCore.Process.ProcessOutcome → List X
     (bs := (code.drop off).take len) (inst := inst)
     (rb := rb) (rb' := rb') (q := q) (memBs := memBs) (ug := 0#16) (uf := uf)
     (ct := ct) (ctDelta := ctDelta)
-    rfl (by omega) (by omega) (by rw [hlen]; exact hdec) (by rw [hlen]; exact heval) hdet
+    rfl (by omega) (by omega) (by rw [hlen]; exact hdec) (by rw [hlen]; exact heval) hdet hnoHi32 hnoLdmxcsr
   have hfr := X86.ReachesEff.frame (F := X86.codeAt base code ∗ F) hstep
   refine X86.ReachesEff.trans (X86.ReachesEff.mono_pre ?_ hfr) fun pc' => ?_
   · refine X86.Entails.trans
@@ -699,7 +724,9 @@ theorem step_mem_write_ptsTo_ct_ctx {onExit : AsmCore.Process.ProcessOutcome →
         (X86.codeAt base code ∗ X86.regsOwn rbFinal ∗ X86.ptsTo addr .full newBs ∗
           X86.ctUnboundedCtx ∗ X86.ctTraceOwn (ct ++ ctDelta) ∗ F)
         post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.ReachesEff Program.noSyscalls onExit (base + BitVec.ofNat 64 off)
       (X86.codeAt base code ∗ X86.regsOwn rb ∗ X86.ptsTo addr .full oldBs ∗
         X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct ∗ F)
@@ -721,7 +748,7 @@ theorem step_mem_write_ptsTo_ct_ctx {onExit : AsmCore.Process.ProcessOutcome →
         fun a => hmem ▸ AtomSep.LinuxMem.writeBytes_anon s.mem addr newBs a,
         fun i hi => hmem ▸ AtomSep.LinuxMem.writeBytes_in s.mem addr newBs hnewFit i hi,
         fun a hout => hmem ▸ AtomSep.LinuxMem.writeBytes_cells_out s.mem addr newBs hnewFit hout,
-        h5, h6, h7, h8, h9, h10⟩) hdet
+        h5, h6, h7, h8, h9, h10⟩) hdet hnoHi32 hnoLdmxcsr
   have hfr := X86.ReachesEff.frame (F := X86.codeAt base code ∗ F) hstep
   refine X86.ReachesEff.trans (X86.ReachesEff.mono_pre ?_ hfr) fun pc' => ?_
   · refine X86.Entails.trans
@@ -1329,8 +1356,11 @@ private theorem writePextrDst_preserves_meta {s s' : X86.State} {sz : OpSize}
       rw [hwo] at hw; injection hw with hs'; subst hs'
       exact ⟨writeOpSize_memMetaEq hwo, rfl⟩
 
+private def StatePresMeta (s st : X86.State) : Prop :=
+  MemMetaEq s.mem st.mem ∧ st.os = s.os
+
 private def EvalPresMeta (s : X86.State) (res : EvalResult LinuxOsState AsmCore.LinuxVmMeta) : Prop :=
-  MemMetaEq s.mem res.state.mem ∧ res.state.os = s.os
+  StatePresMeta s res.state
 
 private theorem writeRegSize_mem_eq (st : X86.State) (sz : OpSize) (r : Reg64) (v : BitVec 64) :
     (st.writeRegSize sz r v).mem = st.mem := by cases sz <;> rfl
@@ -1338,46 +1368,895 @@ private theorem writeRegSize_mem_eq (st : X86.State) (sz : OpSize) (r : Reg64) (
 private theorem writeRegSize_os_eq (st : X86.State) (sz : OpSize) (r : Reg64) (v : BitVec 64) :
     (st.writeRegSize sz r v).os = st.os := by cases sz <;> rfl
 
-private theorem writeRmOperand_preserves_meta2 {s s1 s2 : X86.State} {sz1 sz2 : OpSize}
-    {op1 op2 : RmOperand} {v1 v2 : BitVec 64} {len : Nat}
-    (h2 : X86.writeRmOperand s1 sz2 op2 v2 len = .ok s2)
-    (h1 : X86.writeRmOperand s sz1 op1 v1 len = .ok s1) :
-    MemMetaEq s.mem s2.mem ∧ s2.os = s.os :=
-  let ⟨hm1, ho1⟩ := writeRmOperand_preserves_meta h1
-  let ⟨hm2, ho2⟩ := writeRmOperand_preserves_meta h2
-  ⟨hm1.trans hm2, ho2.trans ho1⟩
+private theorem memMetaEq_of_statePresMeta (s st : X86.State) (h : StatePresMeta s st) :
+    MemMetaEq s.mem st.mem := h.1
 
-local macro "close_meta_step" : tactic =>
-  `(tactic| (dsimp only [EvalPresMeta, EvalResult.pure, EvalResult.fault, CpuState.fault,
-               CpuState.setRip, CpuState.setRFlags, CpuState.setMxcsr, CpuState.writeReg64,
-               CpuState.writeReg32, CpuState.writeReg8, CpuState.writeXmm, CpuState.writeVexXmm,
-               CpuState.writeYmm, CpuState.writeKMask,
-               CpuState.zeroUpperZmm0_15, CpuState.zeroAllZmm0_15,
-               CpuState.setMem, CpuState.setStatus];
-             solve
-             | (constructor <;> (repeat (first | rfl | rw [writeRegSize_mem_eq] | rw [writeRegSize_os_eq] | rw [writeVexWidth_mem_eq] | rw [writeVexWidth_os_eq] | rw [writeZmm_mem_eq] | rw [writeZmm_os_eq] | rw [writeZmmWidth_mem_eq] | rw [writeZmmWidth_os_eq] | exact MemMetaEq.refl _)))
-             | (exact writeRmOperand_preserves_meta (by assumption))
-             | (exact writePextrDst_preserves_meta (by assumption))
-             | (exact ⟨MemMetaEq.refl _, (writeRmOperand_preserves_meta (by assumption)).2⟩)
-             | (exact ⟨writeOpSize_memMetaEq (by assumption), rfl⟩)
-             | (exact ⟨writeMem128_memMetaEq (by assumption), rfl⟩)
-             | (exact ⟨writeMem256_memMetaEq (by assumption), rfl⟩)
-             | (exact ⟨writeMem512_memMetaEq (by assumption), rfl⟩)
-             | (exact ⟨evexWriteMaskedMem_memMetaEq (by assumption), rfl⟩)
-             | (apply writeRmOperand_preserves_meta2 <;> assumption)
-             | (refine ⟨MemMetaEq.trans (writeRmOperand_preserves_meta (by assumption)).1 (by rw [writeRegSize_mem_eq]; exact MemMetaEq.refl _),
-                        by rw [writeRegSize_os_eq]; exact (writeRmOperand_preserves_meta (by assumption)).2⟩)
-             | (refine ⟨by rw [writeRegSize_mem_eq]; exact (writeRmOperand_preserves_meta (by assumption)).1,
-                        by rw [writeRegSize_os_eq]; exact (writeRmOperand_preserves_meta (by assumption)).2⟩)
-             | (refine ⟨by rw [writeRegSize_mem_eq]; exact writeOpSize_memMetaEq (by assumption),
-                        by rw [writeRegSize_os_eq]⟩)))
+private theorem osEq_of_statePresMeta (s st : X86.State) (h : StatePresMeta s st) :
+    st.os = s.os := h.2
 
-local macro "solve_meta_body" : tactic =>
-  `(tactic| (repeat (first
-    | close_meta_step
-    | (split <;> try dsimp only))))
+private theorem statePresMeta_mk (s : X86.State)
+    (regs : RegFile) (xmms : XmmRegFile) (vecHi : VecHiFile) (kmasks : KMaskRegFile)
+    (rip : BitVec 64) (rflags : RFlags) (mxcsr : BitVec 32) (fsBase gsBase : BitVec 64)
+    (mem : X86.Memory) (status : AsmCore.ExecStatus) (cpu : CpuProfile) (os : LinuxOsState)
+    (hm : MemMetaEq s.mem mem) (hos : os = s.os) :
+    StatePresMeta s ⟨regs, xmms, vecHi, kmasks, rip, rflags, mxcsr, fsBase, gsBase, mem, status, cpu, os⟩ :=
+  ⟨hm, hos⟩
 
-set_option maxHeartbeats 800000 in
+private theorem memMetaEq_trans_aux (m1 m2 m3 : X86.Memory) (h1 : MemMetaEq m1 m2)
+    (h2 : MemMetaEq m2 m3) : MemMetaEq m1 m3 := h1.trans h2
+
+private theorem memMetaEq_ite (m : X86.Memory) (c : Prop) [Decidable c] (t e : X86.Memory)
+    (ht : MemMetaEq m t) (he : MemMetaEq m e) : MemMetaEq m (if c then t else e) := by
+  split <;> assumption
+
+private theorem memMetaEq_dite (m : X86.Memory) (c : Prop) [Decidable c]
+    (t : c → X86.Memory) (e : ¬c → X86.Memory)
+    (ht : ∀ h, MemMetaEq m (t h)) (he : ∀ h, MemMetaEq m (e h)) :
+    MemMetaEq m (dite c t e) := by
+  split
+  · exact ht ‹_›
+  · exact he ‹_›
+
+private theorem memMetaEq_cond (m : X86.Memory) (b : Bool) (t e : X86.Memory)
+    (ht : MemMetaEq m t) (he : MemMetaEq m e) : MemMetaEq m (cond b t e) := by
+  cases b <;> assumption
+
+private theorem statePresMeta_refl (s : X86.State) : StatePresMeta s s :=
+  ⟨MemMetaEq.refl _, rfl⟩
+
+private theorem statePresMeta_trans (s s1 s2 : X86.State) (h1 : StatePresMeta s s1)
+    (h2 : StatePresMeta s1 s2) : StatePresMeta s s2 :=
+  ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩
+
+private theorem statePresMeta_setMem (s st : X86.State) (m' : X86.Memory)
+    (hst : StatePresMeta s st) (hm : MemMetaEq s.mem m') : StatePresMeta s (st.setMem m') :=
+  ⟨hm, hst.2⟩
+
+private theorem statePresMeta_setRip (s st : X86.State) (v : BitVec 64)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setRip v) := h
+
+private theorem statePresMeta_setRFlags (s st : X86.State) (v : RFlags)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setRFlags v) := h
+
+private theorem statePresMeta_setMxcsr (s st : X86.State) (v : BitVec 32)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setMxcsr v) := h
+
+private theorem statePresMeta_setFsBase (s st : X86.State) (v : BitVec 64)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setFsBase v) := h
+
+private theorem statePresMeta_setGsBase (s st : X86.State) (v : BitVec 64)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setGsBase v) := h
+
+private theorem statePresMeta_setStatus (s st : X86.State) (v : AsmCore.ExecStatus)
+    (h : StatePresMeta s st) : StatePresMeta s (st.setStatus v) := h
+
+private theorem statePresMeta_fault (s st : X86.State) (msg : String)
+    (h : StatePresMeta s st) : StatePresMeta s (st.fault msg) := h
+
+private theorem statePresMeta_writeReg64 (s st : X86.State) (r : Reg64) (v : BitVec 64)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeReg64 r v) := h
+
+private theorem statePresMeta_writeReg32 (s st : X86.State) (r : Reg64) (v : BitVec 32)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeReg32 r v) := h
+
+private theorem statePresMeta_writeReg16 (s st : X86.State) (r : Reg64) (v : BitVec 16)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeReg16 r v) := h
+
+private theorem statePresMeta_writeReg8 (s st : X86.State) (r : Reg8) (v : BitVec 8)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeReg8 r v) := h
+
+private theorem statePresMeta_writeRegSize (s st : X86.State) (sz : OpSize) (r : Reg64)
+    (v : BitVec 64) (h : StatePresMeta s st) : StatePresMeta s (st.writeRegSize sz r v) :=
+  ⟨by rw [writeRegSize_mem_eq]; exact h.1, by rw [writeRegSize_os_eq]; exact h.2⟩
+
+private theorem statePresMeta_writeXmm (s st : X86.State) (r : XmmReg) (v : BitVec 128)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeXmm r v) := h
+
+private theorem statePresMeta_writeVexXmm (s st : X86.State) (r : XmmReg) (v : BitVec 128)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeVexXmm r v) := h
+
+private theorem statePresMeta_writeYmm (s st : X86.State) (r : XmmReg) (v : BitVec 256)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeYmm r v) := h
+
+private theorem statePresMeta_writeKMask (s st : X86.State) (r : KMaskReg) (v : BitVec 64)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeKMask r v) := h
+
+private theorem statePresMeta_writeZmm (s st : X86.State) (r : ZmmReg) (v : BitVec 512)
+    (h : StatePresMeta s st) : StatePresMeta s (st.writeZmm r v) :=
+  ⟨by rw [writeZmm_mem_eq]; exact h.1, by rw [writeZmm_os_eq]; exact h.2⟩
+
+private theorem statePresMeta_zeroUpperZmm0_15 (s st : X86.State) (h : StatePresMeta s st) :
+    StatePresMeta s st.zeroUpperZmm0_15 := h
+
+private theorem statePresMeta_zeroAllZmm0_15 (s st : X86.State) (h : StatePresMeta s st) :
+    StatePresMeta s st.zeroAllZmm0_15 := h
+
+private theorem statePresMeta_writeVexWidth (s st : X86.State) (w : VexWidth) (r : XmmReg)
+    (v : BitVec 256) (h : StatePresMeta s st) : StatePresMeta s (X86.writeVexWidth w r v st) :=
+  ⟨by rw [writeVexWidth_mem_eq]; exact h.1, by rw [writeVexWidth_os_eq]; exact h.2⟩
+
+private theorem statePresMeta_writeZmmWidth (s st : X86.State) (w : VecWidth) (r : ZmmReg)
+    (v : BitVec 512) (h : StatePresMeta s st) : StatePresMeta s (X86.writeZmmWidth w r v st) :=
+  ⟨by rw [writeZmmWidth_mem_eq]; exact h.1, by rw [writeZmmWidth_os_eq]; exact h.2⟩
+
+private theorem statePresMeta_ite (s : X86.State) (c : Prop) [Decidable c] (t e : X86.State)
+    (ht : StatePresMeta s t) (he : StatePresMeta s e) : StatePresMeta s (if c then t else e) := by
+  split <;> assumption
+
+private theorem statePresMeta_dite (s : X86.State) (c : Prop) [Decidable c]
+    (t : c → X86.State) (e : ¬c → X86.State)
+    (ht : ∀ h, StatePresMeta s (t h)) (he : ∀ h, StatePresMeta s (e h)) :
+    StatePresMeta s (dite c t e) := by
+  split
+  · exact ht ‹_›
+  · exact he ‹_›
+
+private theorem statePresMeta_cond (s : X86.State) (b : Bool) (t e : X86.State)
+    (ht : StatePresMeta s t) (he : StatePresMeta s e) : StatePresMeta s (cond b t e) := by
+  cases b <;> assumption
+
+private theorem evalPresMeta_pure (s st : X86.State) (h : StatePresMeta s st) :
+    EvalPresMeta s (EvalResult.pure st) := h
+
+private theorem evalPresMeta_fault (s st : X86.State) (msg : String) (h : StatePresMeta s st) :
+    EvalPresMeta s (EvalResult.fault st msg) := h
+
+private theorem evalPresMeta_mk (s st : X86.State) (uf : RFlagsMask) (ug ugh : BitVec 16)
+    (h : StatePresMeta s st) : EvalPresMeta s (EvalResult.mk st uf ug ugh) := h
+
+private theorem evalPresMeta_ite (s : X86.State) (c : Prop) [Decidable c]
+    (t e : EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (ht : EvalPresMeta s t) (he : EvalPresMeta s e) : EvalPresMeta s (if c then t else e) := by
+  split <;> assumption
+
+private theorem evalPresMeta_dite (s : X86.State) (c : Prop) [Decidable c]
+    (t : c → EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (e : ¬c → EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (ht : ∀ h, EvalPresMeta s (t h)) (he : ∀ h, EvalPresMeta s (e h)) :
+    EvalPresMeta s (dite c t e) := by
+  split
+  · exact ht ‹_›
+  · exact he ‹_›
+
+private theorem evalPresMeta_cond (s : X86.State) (b : Bool)
+    (t e : EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (ht : EvalPresMeta s t) (he : EvalPresMeta s e) : EvalPresMeta s (cond b t e) := by
+  cases b <;> assumption
+
+private theorem evalPresMeta_except_casesOn (s : X86.State) {α β : Type}
+    (x : Except α β)
+    (fe : α → EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (fo : β → EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (he : ∀ a, EvalPresMeta s (fe a))
+    (ho : ∀ b, x = .ok b → EvalPresMeta s (fo b)) :
+    EvalPresMeta s (Except.casesOn (motive := fun _ => EvalResult LinuxOsState AsmCore.LinuxVmMeta) x fe fo) := by
+  cases h : x with
+  | error a => exact he a
+  | ok b => exact ho b h
+
+private theorem evalPresMeta_option_casesOn (s : X86.State) {α : Type}
+    (x : Option α)
+    (fn : EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (fs : α → EvalResult LinuxOsState AsmCore.LinuxVmMeta)
+    (hn : EvalPresMeta s fn)
+    (hs : ∀ a, x = .some a → EvalPresMeta s (fs a)) :
+    EvalPresMeta s (Option.casesOn (motive := fun _ => EvalResult LinuxOsState AsmCore.LinuxVmMeta) x fn fs) := by
+  cases h : x with
+  | none => exact hn
+  | some a => exact hs a h
+
+private theorem statePresMeta_except_casesOn (s : X86.State) {α β : Type}
+    (x : Except α β)
+    (fe : α → X86.State)
+    (fo : β → X86.State)
+    (he : ∀ a, StatePresMeta s (fe a))
+    (ho : ∀ b, x = .ok b → StatePresMeta s (fo b)) :
+    StatePresMeta s (Except.casesOn (motive := fun _ => X86.State) x fe fo) := by
+  cases h : x with
+  | error a => exact he a
+  | ok b => exact ho b h
+
+private theorem statePresMeta_option_casesOn (s : X86.State) {α : Type}
+    (x : Option α)
+    (fn : X86.State)
+    (fs : α → X86.State)
+    (hn : StatePresMeta s fn)
+    (hs : ∀ a, x = .some a → StatePresMeta s (fs a)) :
+    StatePresMeta s (Option.casesOn (motive := fun _ => X86.State) x fn fs) := by
+  cases h : x with
+  | none => exact hn
+  | some a => exact hs a h
+
+end
+
+meta section
+open Lean Meta Elab Tactic
+
+private structure MetaSynthCtx where
+  stateProofs : Std.HashMap FVarId Expr := {}
+  memProofs   : Std.HashMap FVarId Expr := {}
+  elseProofs  : Std.HashMap FVarId Expr := {}
+
+private partial def resolveLetVal (e : Expr) : MetaM Expr := do
+  let e := e.consumeMData
+  if e.isHeadBetaTarget then
+    return ← resolveLetVal e.headBeta
+  match e with
+  | .fvar id =>
+    match (← getLCtx).find? id with
+    | some (.ldecl _ _ _ _ val _ _) => resolveLetVal val
+    | _ => return e
+  | _ =>
+    if let .const cname _ := e.getAppFn then
+      if ← isMatcher cname then
+        if let .reduced e' ← reduceMatcher? e then
+          return ← resolveLetVal e'
+    return e
+
+private def isCasesOnName (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str p "casesOn" =>
+    match env.find? p with
+    | some (.inductInfo _) => true
+    | _ => false
+  | _ => false
+
+private def isRecName (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str p "rec" =>
+    match env.find? p with
+    | some (.inductInfo _) => true
+    | _ => false
+  | _ => false
+
+private inductive TargetKind
+  | eval | state | mem
+
+private def mkPredApp (kind : TargetKind) (s e : Expr) : Expr :=
+  match kind with
+  | .eval  => mkApp2 (mkConst ``EvalPresMeta) s e
+  | .state => mkApp2 (mkConst ``StatePresMeta) s e
+  | .mem   =>
+    let smem := mkApp3 (mkConst ``X86.CpuState.mem) (mkConst ``X86.LinuxOsState) (mkConst ``AsmCore.LinuxVmMeta) s
+    mkApp2 (mkConst ``MemMetaEq) smem e
+
+private def isWriteExceptName (n : Name) : Bool :=
+  n == ``X86.writeRmOperand || n == ``X86.writePextrDst ||
+  n == ``X86.writeMem128 || n == ``X86.writeMem256 || n == ``X86.writeMem512 ||
+  n == ``X86.writeMemContig512 || n == ``X86.evexWriteMaskedMem
+
+private def isWriteOptionName (n : Name) : Bool :=
+  n == ``X86.writeOpSize
+
+private def unfoldConstHead (e : Expr) : MetaM (Option Expr) := do
+  if let .const cname clevels := e.getAppFn then
+    if let some (.defnInfo val) := (← getEnv).find? cname then
+      let body := val.value.instantiateLevelParams val.levelParams clevels
+      return some (body.beta e.getAppArgs)
+  return none
+
+private def isSparseCasesOnName (n : Name) : Bool :=
+  match n with
+  | .str _ s => s.startsWith "_sparseCasesOn_"
+  | _ => false
+
+private def isEvalHelperName (n : Name) : Bool :=
+  match n with
+  | .str (.str .anonymous "X86") s =>
+    s == "execInstPure" || s == "execInstWithSvc" || s.startsWith "eval"
+  | _ => false
+
+/-- Pure `CpuState` updaters of shape `fn OsExt VmExt st extraArgs...` mapped to `(lemmaName, totalArity)`. -/
+private def pureCpuUpdaters : Std.HashMap Name (Name × Nat) :=
+  Std.HashMap.ofList [
+    (``X86.CpuState.setRip,           (``statePresMeta_setRip, 4)),
+    (``X86.CpuState.setRFlags,        (``statePresMeta_setRFlags, 4)),
+    (``X86.CpuState.setMxcsr,         (``statePresMeta_setMxcsr, 4)),
+    (``X86.CpuState.setFsBase,        (``statePresMeta_setFsBase, 4)),
+    (``X86.CpuState.setGsBase,        (``statePresMeta_setGsBase, 4)),
+    (``X86.CpuState.setStatus,        (``statePresMeta_setStatus, 4)),
+    (``X86.CpuState.fault,            (``statePresMeta_fault, 4)),
+    (``X86.CpuState.writeReg64,       (``statePresMeta_writeReg64, 5)),
+    (``X86.CpuState.writeReg32,       (``statePresMeta_writeReg32, 5)),
+    (``X86.CpuState.writeReg16,       (``statePresMeta_writeReg16, 5)),
+    (``X86.CpuState.writeReg8,        (``statePresMeta_writeReg8, 5)),
+    (``X86.CpuState.writeRegSize,     (``statePresMeta_writeRegSize, 6)),
+    (``X86.CpuState.writeXmm,         (``statePresMeta_writeXmm, 5)),
+    (``X86.CpuState.writeVexXmm,      (``statePresMeta_writeVexXmm, 5)),
+    (``X86.CpuState.writeYmm,         (``statePresMeta_writeYmm, 5)),
+    (``X86.CpuState.writeKMask,       (``statePresMeta_writeKMask, 5)),
+    (``X86.CpuState.writeZmm,         (``statePresMeta_writeZmm, 5)),
+    (``X86.CpuState.zeroUpperZmm0_15, (``statePresMeta_zeroUpperZmm0_15, 3)),
+    (``X86.CpuState.zeroAllZmm0_15,   (``statePresMeta_zeroAllZmm0_15, 3))
+  ]
+
+/-- Memory-write functions of shape `fn VmExt inst m0 ...` returning `Except`/`Option` memory. -/
+private def memWriteLemmas : Std.HashMap Name Name :=
+  Std.HashMap.ofList [
+    (``X86.writeOpSize,       ``writeOpSize_memMetaEq),
+    (``X86.writeMem128,       ``writeMem128_memMetaEq),
+    (``X86.writeMem256,       ``writeMem256_memMetaEq),
+    (``X86.writeMem512,       ``writeMem512_memMetaEq),
+    (``X86.writeMemContig512, ``writeMemContig512_memMetaEq)
+  ]
+
+private def mkStateMemExpr (s : Expr) : Expr :=
+  mkApp3 (mkConst ``X86.CpuState.mem) (mkConst ``X86.LinuxOsState) (mkConst ``AsmCore.LinuxVmMeta) s
+
+mutual
+
+private partial def synthOsEq (ctx : MetaSynthCtx) (s o : Expr) : MetaM Expr := do
+  let o := o.consumeMData
+  if o.isHeadBetaTarget then
+    return ← synthOsEq ctx s o.headBeta
+  if let .proj _ 12 st := o then
+    let pst ← synthStatePresMeta ctx s st
+    return mkApp3 (mkConst ``osEq_of_statePresMeta) s st pst
+  let fn := o.getAppFn
+  let args := o.getAppArgs
+  if fn.isConstOf ``X86.CpuState.os && args.size == 3 then
+    let st := args[2]!
+    let pst ← synthStatePresMeta ctx s st
+    return mkApp3 (mkConst ``osEq_of_statePresMeta) s st pst
+  if let .fvar id := o then
+    if let some (.ldecl _ _ _ _ val _ _) := (← getLCtx).find? id then
+      return ← synthOsEq ctx s val
+  throwError "solve_meta: unsupported os term {o}"
+
+private partial def synthMemMetaEq (ctx : MetaSynthCtx) (s m : Expr) : MetaM Expr := do
+  let m := m.consumeMData
+  if m.isHeadBetaTarget then
+    return ← synthMemMetaEq ctx s m.headBeta
+  if let .app (.fvar kid) arg := m then
+    if let some hk := ctx.elseProofs[kid]? then
+      return mkApp hk arg
+  if let .proj _ 9 st := m then
+    let pst ← synthStatePresMeta ctx s st
+    return mkApp3 (mkConst ``memMetaEq_of_statePresMeta) s st pst
+  let fn := m.getAppFn
+  let args := m.getAppArgs
+  if fn.isConstOf ``X86.CpuState.mem && args.size == 3 then
+    let st := args[2]!
+    let pst ← synthStatePresMeta ctx s st
+    return mkApp3 (mkConst ``memMetaEq_of_statePresMeta) s st pst
+  if let .fvar id := m then
+    if let some p := ctx.memProofs[id]? then
+      return p
+    if let some (.ldecl _ _ _ _ val _ _) := (← getLCtx).find? id then
+      return ← synthMemMetaEq ctx s val
+  if let .letE n ty val body _ := m then
+    return ← withLetDecl n ty val fun fvar => do
+      let p ← synthMemMetaEq ctx s (body.instantiate1 fvar)
+      mkLetFVars #[fvar] p (generalizeNondepLet := false)
+  if fn.isConstOf ``ite && args.size == 5 then
+    let pt ← synthMemMetaEq ctx s args[3]!
+    let pe ← synthMemMetaEq ctx s args[4]!
+    return mkAppN (mkConst ``memMetaEq_ite) #[mkApp3 (mkConst ``X86.CpuState.mem) (mkConst ``X86.LinuxOsState) (mkConst ``AsmCore.LinuxVmMeta) s, args[1]!, args[2]!, args[3]!, args[4]!, pt, pe]
+  if fn.isConstOf ``dite && args.size == 5 then
+    let c := args[1]!
+    let pt ← withLocalDeclD `hc c fun hc => do
+      mkLambdaFVars #[hc] (← synthMemMetaEq ctx s (args[3]!.beta #[hc]))
+    let pe ← withLocalDeclD `hnc (mkNot c) fun hnc => do
+      mkLambdaFVars #[hnc] (← synthMemMetaEq ctx s (args[4]!.beta #[hnc]))
+    return mkAppN (mkConst ``memMetaEq_dite) #[mkApp3 (mkConst ``X86.CpuState.mem) (mkConst ``X86.LinuxOsState) (mkConst ``AsmCore.LinuxVmMeta) s, c, args[2]!, args[3]!, args[4]!, pt, pe]
+  if fn.isConstOf ``cond && args.size == 4 then
+    let pt ← synthMemMetaEq ctx s args[2]!
+    let pe ← synthMemMetaEq ctx s args[3]!
+    return mkAppN (mkConst ``memMetaEq_cond) #[mkApp3 (mkConst ``X86.CpuState.mem) (mkConst ``X86.LinuxOsState) (mkConst ``AsmCore.LinuxVmMeta) s, args[1]!, args[2]!, args[3]!, pt, pe]
+  if let .const cname clevels := fn then
+    if (← isMatcher cname) || isSparseCasesOnName cname then
+      match ← reduceMatcher? m with
+      | .reduced m' => return ← synthMemMetaEq ctx s m'
+      | _ =>
+        if let some m' ← unfoldConstHead m then
+          return ← synthMemMetaEq ctx s m'
+    let env ← getEnv
+    if isCasesOnName env cname then
+      return ← synthCasesOn .mem ctx s cname clevels args
+    if isRecName env cname then
+      return ← synthRec .mem ctx s cname clevels args
+  throwError "solve_meta: unsupported memory term {m}"
+
+private partial def synthStatePresMeta (ctx : MetaSynthCtx) (s st : Expr) : MetaM Expr := do
+  let st := st.consumeMData
+  if st.isHeadBetaTarget then
+    return ← synthStatePresMeta ctx s st.headBeta
+  if let .app (.fvar kid) arg := st then
+    if let some hk := ctx.elseProofs[kid]? then
+      return mkApp hk arg
+  if st == s then
+    return mkApp (mkConst ``statePresMeta_refl) s
+  if let .fvar id := st then
+    if let some p := ctx.stateProofs[id]? then
+      return p
+    if let some (.ldecl _ _ _ _ val _ _) := (← getLCtx).find? id then
+      return ← synthStatePresMeta ctx s val
+  if let .letE n ty val body _ := st then
+    return ← withLetDecl n ty val fun fvar => do
+      let p ← synthStatePresMeta ctx s (body.instantiate1 fvar)
+      mkLetFVars #[fvar] p (generalizeNondepLet := false)
+  let fn := st.getAppFn
+  let args := st.getAppArgs
+  if let .const cname clevels := fn then
+    -- Fast O(1) table lookup for pure CpuState updaters
+    if let some (lemName, arity) := pureCpuUpdaters[cname]? then
+      if args.size == arity then
+        let st0 := args[2]!
+        let p0 ← synthStatePresMeta ctx s st0
+        return mkAppN (mkConst lemName) (#[s, st0] ++ args[3:arity].toArray ++ #[p0])
+    if cname == ``X86.CpuState.mk && args.size == 15 then
+      let hm ← synthMemMetaEq ctx s args[11]!
+      let hos ← synthOsEq ctx s args[14]!
+      return mkAppN (mkConst ``statePresMeta_mk) (#[s] ++ args[2:15].toArray ++ #[hm, hos])
+    if cname == ``X86.CpuState.setMem && args.size == 4 then
+      let pst ← synthStatePresMeta ctx s args[2]!
+      let pm ← synthMemMetaEq ctx s args[3]!
+      return mkAppN (mkConst ``statePresMeta_setMem) #[s, args[2]!, args[3]!, pst, pm]
+    if cname == ``X86.writeVexWidth && args.size == 6 then
+      return mkAppN (mkConst ``statePresMeta_writeVexWidth) #[s, args[5]!, args[2]!, args[3]!, args[4]!, ← synthStatePresMeta ctx s args[5]!]
+    if cname == ``X86.writeZmmWidth && args.size == 6 then
+      return mkAppN (mkConst ``statePresMeta_writeZmmWidth) #[s, args[5]!, args[2]!, args[3]!, args[4]!, ← synthStatePresMeta ctx s args[5]!]
+    if cname == ``ite && args.size == 5 then
+      let pt ← synthStatePresMeta ctx s args[3]!
+      let pe ← synthStatePresMeta ctx s args[4]!
+      return mkAppN (mkConst ``statePresMeta_ite) #[s, args[1]!, args[2]!, args[3]!, args[4]!, pt, pe]
+    if cname == ``dite && args.size == 5 then
+      let c := args[1]!
+      let pt ← withLocalDeclD `hc c fun hc => do
+        mkLambdaFVars #[hc] (← synthStatePresMeta ctx s (args[3]!.beta #[hc]))
+      let pe ← withLocalDeclD `hnc (mkNot c) fun hnc => do
+        mkLambdaFVars #[hnc] (← synthStatePresMeta ctx s (args[4]!.beta #[hnc]))
+      return mkAppN (mkConst ``statePresMeta_dite) #[s, c, args[2]!, args[3]!, args[4]!, pt, pe]
+    if cname == ``cond && args.size == 4 then
+      let pt ← synthStatePresMeta ctx s args[2]!
+      let pe ← synthStatePresMeta ctx s args[3]!
+      return mkAppN (mkConst ``statePresMeta_cond) #[s, args[1]!, args[2]!, args[3]!, pt, pe]
+    -- Matcher or casesOn returning X86.State
+    if (← isMatcher cname) || isSparseCasesOnName cname then
+      match ← reduceMatcher? st with
+      | .reduced st' => return ← synthStatePresMeta ctx s st'
+      | _ =>
+        if let some st' ← unfoldConstHead st then
+          return ← synthStatePresMeta ctx s st'
+    let env ← getEnv
+    if isCasesOnName env cname then
+      return ← synthCasesOn .state ctx s cname clevels args
+    if isRecName env cname then
+      return ← synthRec .state ctx s cname clevels args
+  throwError "solve_meta: unsupported state term {st}"
+
+private partial def registerWriteHyp (ctx : MetaSynthCtx) (s discrVal b h : Expr) :
+    MetaM MetaSynthCtx := do
+  let wfn := discrVal.getAppFn
+  let wargs := discrVal.getAppArgs
+  if let .const wn _ := wfn then
+    if (wn == ``X86.writeRmOperand || wn == ``X86.writePextrDst) && wargs.size == 8 then
+      let s0 := wargs[3]!
+      let ps0 ← synthStatePresMeta ctx s s0
+      let lem := if wn == ``X86.writeRmOperand then ``writeRmOperand_preserves_meta else ``writePextrDst_preserves_meta
+      let pstep ← mkAppM lem #[h]
+      let pb := mkAppN (mkConst ``statePresMeta_trans) #[s, s0, b, ps0, pstep]
+      return { ctx with stateProofs := ctx.stateProofs.insert b.fvarId! pb }
+    if let some lem := memWriteLemmas[wn]? then
+      if wargs.size == 6 then
+        let m0 := wargs[2]!
+        let pm0 ← synthMemMetaEq ctx s m0
+        let pstep ← mkAppM lem #[h]
+        let pm := mkAppN (mkConst ``memMetaEq_trans_aux) #[mkStateMemExpr s, m0, b, pm0, pstep]
+        return { ctx with memProofs := ctx.memProofs.insert b.fvarId! pm }
+    if wn == ``X86.evexWriteMaskedMem && wargs.size == 12 then
+      let s0 := wargs[11]!
+      let ps0 ← synthStatePresMeta ctx s s0
+      let pm0 := mkApp3 (mkConst ``memMetaEq_of_statePresMeta) s s0 ps0
+      let pstep ← mkAppM ``evexWriteMaskedMem_memMetaEq #[h]
+      let pm := mkAppN (mkConst ``memMetaEq_trans_aux) #[mkStateMemExpr s, mkStateMemExpr s0, b, pm0, pstep]
+      return { ctx with memProofs := ctx.memProofs.insert b.fvarId! pm }
+  return ctx
+
+private partial def synthByKind (kind : TargetKind) (ctx : MetaSynthCtx) (s e : Expr) : MetaM Expr :=
+  match kind with
+  | .eval  => synthEvalPresMeta ctx s e
+  | .state => synthStatePresMeta ctx s e
+  | .mem   => synthMemMetaEq ctx s e
+
+private partial def synthRec (kind : TargetKind) (ctx : MetaSynthCtx) (s : Expr)
+    (cname : Name) (clevels : List Level) (args : Array Expr) : MetaM Expr := do
+  let indName := cname.getPrefix
+  let indVal ← getConstInfoInduct indName
+  let numParams := indVal.numParams
+  let numIndices := indVal.numIndices
+  let numCtors := indVal.ctors.length
+  if numIndices != 0 then
+    throwError "solve_meta: indexed rec {cname} not supported"
+  let needed := numParams + 2 + numCtors
+  if args.size < needed then
+    throwError "solve_meta: underapplied rec {cname}"
+  let params := args[:numParams].toArray
+  let motive := args[numParams]!
+  let alts := args[numParams + 1 : numParams + 1 + numCtors].toArray
+  let discr := args[numParams + 1 + numCtors]!
+  let extraArgs := args[needed:].toArray
+  let discrType ← inferType discr
+  -- Sparse matchers (`_sparseCasesOn_`) pass 1 dependent continuation `f : (h : Nat.hasNotBit ...) → R`.
+  -- Abstract `k` in the motive together with `hk : ∀ h, P (k h)` so `f` is synthesized once and stays well-typed.
+  if extraArgs.size == 1 then
+    let f := extraArgs[0]!
+    let motiveRes ← withLocalDeclD `x discrType fun x => whnf (motive.beta #[x])
+    if motiveRes.isForall then
+      let newMotive ← withLocalDeclD `x discrType fun x => do
+        let mTy ← whnf (motive.beta #[x])
+        let .forallE kn kTy _ _ := mTy | throwError "solve_meta: unexpected sparse rec motive"
+        withLocalDeclD kn kTy fun k => do
+          let kTyW ← whnf kTy
+          let .forallE hn hTy _ _ := kTyW | throwError "solve_meta: unexpected sparse rec cont type"
+          let hkTy ← withLocalDeclD hn hTy fun h => do
+            mkForallFVars #[h] (mkPredApp kind s (mkApp k h))
+          withLocalDeclD `hk hkTy fun hk => do
+            let eWithX := mkApp (mkApp (mkAppN (mkApp (mkAppN (mkConst cname clevels) params) motive) alts) x) k
+            mkLambdaFVars #[x] (← mkForallFVars #[k, hk] (mkPredApp kind s eWithX))
+      let mut newAlts : Array Expr := Array.mkEmpty numCtors
+      for j in [:numCtors] do
+        let ctorName := indVal.ctors[j]!
+        let ctorVal ← getConstInfoCtor ctorName
+        let alt := alts[j]!
+        let altTy ← inferType alt
+        let newAlt ← forallBoundedTelescope altTy (some (ctorVal.numFields + 1)) fun xs _ => do
+          let k := xs.back!
+          let kTyW ← whnf (← inferType k)
+          let .forallE hn hTy _ _ := kTyW | throwError "solve_meta: unexpected sparse alt cont"
+          let hkTy ← withLocalDeclD hn hTy fun h => do
+            mkForallFVars #[h] (mkPredApp kind s (mkApp k h))
+          withLocalDeclD `hk hkTy fun hk => do
+            let ctx' := { ctx with elseProofs := ctx.elseProofs.insert k.fvarId! hk }
+            let p ← synthByKind kind ctx' s (alt.beta xs)
+            mkLambdaFVars (xs.push hk) p
+        newAlts := newAlts.push newAlt
+      let fTyW ← whnf (← inferType f)
+      let .forallE hn hTy _ _ := fTyW | throwError "solve_meta: unexpected sparse f type"
+      let pf ← withLocalDeclD hn hTy fun h => do
+        mkLambdaFVars #[h] (← synthByKind kind ctx s (f.beta #[h]))
+      let newLevels := Level.zero :: clevels.tail!
+      let recApp := mkApp (mkAppN (mkApp (mkAppN (mkConst cname newLevels) params) newMotive) newAlts) discr
+      return mkApp2 recApp f pf
+  let newMotive ← withLocalDeclD `x discrType fun x => do
+    let eWithX := mkAppN (mkApp (mkAppN (mkApp (mkAppN (mkConst cname clevels) params) motive) alts) x) extraArgs
+    mkLambdaFVars #[x] (mkPredApp kind s eWithX)
+  let mut newAlts : Array Expr := Array.mkEmpty numCtors
+  for j in [:numCtors] do
+    let ctorName := indVal.ctors[j]!
+    let ctorVal ← getConstInfoCtor ctorName
+    let alt := alts[j]!
+    let altTy ← inferType alt
+    let newAlt ← forallBoundedTelescope altTy ctorVal.numFields fun xs _ => do
+      let altBody := mkAppN (alt.beta xs) extraArgs
+      let p ← synthByKind kind ctx s altBody
+      mkLambdaFVars xs p
+    newAlts := newAlts.push newAlt
+  let newLevels := Level.zero :: clevels.tail!
+  return mkApp (mkAppN (mkApp (mkAppN (mkConst cname newLevels) params) newMotive) newAlts) discr
+
+private partial def synthCasesOn (kind : TargetKind) (ctx : MetaSynthCtx) (s : Expr)
+    (cname : Name) (clevels : List Level) (args : Array Expr) : MetaM Expr := do
+  let indName := cname.getPrefix
+  let indVal ← getConstInfoInduct indName
+  let numParams := indVal.numParams
+  let numIndices := indVal.numIndices
+  let numCtors := indVal.ctors.length
+  if numIndices != 0 then
+    throwError "solve_meta: indexed casesOn {cname} not supported"
+  let needed := numParams + 2 + numCtors
+  if args.size < needed then
+    throwError "solve_meta: underapplied casesOn {cname}"
+  let params := args[:numParams].toArray
+  let motive := args[numParams]!
+  let discr := args[numParams + 1]!
+  let alts := args[numParams + 2 : needed].toArray
+  let extraArgs := args[needed:].toArray
+  -- O(1) structure-eta fast path for `Prod.casesOn` (`let (a, b) := e; ...`):
+  -- avoids duplicating nested `alts` into `newMotive` on multi-lane FP evaluators.
+  if cname == ``Prod.casesOn then
+    let bodyFn := alts[0]!
+    let synthWith (p : Expr) : MetaM Expr :=
+      synthByKind kind ctx s (mkAppN (bodyFn.beta #[Expr.proj ``Prod 0 p, Expr.proj ``Prod 1 p]) extraArgs)
+    if discr.isFVar then
+      return ← synthWith discr
+    else
+      let discrTy ← inferType discr
+      return ← withLetDecl `p discrTy discr fun p => do
+        mkLetFVars #[p] (← synthWith p) (generalizeNondepLet := false)
+  -- Special fast-path for Except/Option writes so we get `hw : discr = .ok b` / `.some b`
+  if extraArgs.isEmpty then
+    let discrVal ← resolveLetVal discr
+    if cname == ``Except.casesOn && isWriteExceptName discrVal.getAppFn.constName then
+      if kind matches .eval | .state then
+        let α := params[0]!
+        let β := params[1]!
+        let fe := alts[0]!
+        let fo := alts[1]!
+        let pe ← withLocalDeclD `a α fun a => do
+          mkLambdaFVars #[a] (← synthByKind kind ctx s (fe.beta #[a]))
+        let po ← withLocalDeclD `b β fun b => do
+          let okExpr := mkApp3 (mkConst ``Except.ok [Level.zero, Level.zero]) α β b
+          let eqTy ← mkEq discr okExpr
+          withLocalDeclD `hw eqTy fun hw => do
+            let ctx' ← registerWriteHyp ctx s discrVal b hw
+            let pb ← synthByKind kind ctx' s (fo.beta #[b])
+            mkLambdaFVars #[b, hw] pb
+        let lem := match kind with
+          | .eval => ``evalPresMeta_except_casesOn
+          | _     => ``statePresMeta_except_casesOn
+        return mkAppN (mkConst lem) #[s, α, β, discr, fe, fo, pe, po]
+    if cname == ``Option.casesOn && isWriteOptionName discrVal.getAppFn.constName then
+      if kind matches .eval | .state then
+        let α := params[0]!
+        let fnArm := alts[0]!
+        let fs := alts[1]!
+        let pn ← synthByKind kind ctx s fnArm
+        let ps ← withLocalDeclD `b α fun b => do
+          let someExpr := mkApp2 (mkConst ``Option.some [Level.zero]) α b
+          let eqTy ← mkEq discr someExpr
+          withLocalDeclD `hw eqTy fun hw => do
+            let ctx' ← registerWriteHyp ctx s discrVal b hw
+            let pb ← synthByKind kind ctx' s (fs.beta #[b])
+            mkLambdaFVars #[b, hw] pb
+        let lem := match kind with
+          | .eval => ``evalPresMeta_option_casesOn
+          | _     => ``statePresMeta_option_casesOn
+        return mkAppN (mkConst lem) #[s, α, discr, fnArm, fs, pn, ps]
+  -- Generic zero-splitter Ind.casesOn proof construction
+  let discrType ← inferType discr
+  let newMotive ← withLocalDeclD `x discrType fun x => do
+    let eWithX := mkAppN (mkAppN (mkApp (mkApp (mkAppN (mkConst cname clevels) params) motive) x) alts) extraArgs
+    mkLambdaFVars #[x] (mkPredApp kind s eWithX)
+  let mut newAlts : Array Expr := Array.mkEmpty numCtors
+  for j in [:numCtors] do
+    let ctorName := indVal.ctors[j]!
+    let ctorVal ← getConstInfoCtor ctorName
+    let alt := alts[j]!
+    let altTy ← inferType alt
+    let newAlt ← forallBoundedTelescope altTy ctorVal.numFields fun xs _ => do
+      let altBody := mkAppN (alt.beta xs) extraArgs
+      let p ← synthByKind kind ctx s altBody
+      mkLambdaFVars xs p
+    newAlts := newAlts.push newAlt
+  let newLevels := Level.zero :: clevels.tail!
+  return mkAppN (mkApp (mkApp (mkAppN (mkConst cname newLevels) params) newMotive) discr) newAlts
+
+private partial def synthEvalPresMeta (ctx : MetaSynthCtx) (s e : Expr) : MetaM Expr := do
+  let e := e.consumeMData
+  if e.isHeadBetaTarget then
+    return ← synthEvalPresMeta ctx s e.headBeta
+  if let .app (.fvar kid) arg := e then
+    if let some hk := ctx.elseProofs[kid]? then
+      return mkApp hk arg
+  if let .letE n ty val body _ := e then
+    return ← withLetDecl n ty val fun fvar => do
+      let p ← synthEvalPresMeta ctx s (body.instantiate1 fvar)
+      mkLetFVars #[fvar] p (generalizeNondepLet := false)
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  if let .const cname clevels := fn then
+    if cname == ``X86.EvalResult.pure && args.size == 3 then
+      return mkApp3 (mkConst ``evalPresMeta_pure) s args[2]! (← synthStatePresMeta ctx s args[2]!)
+    if cname == ``X86.EvalResult.fault && args.size == 4 then
+      return mkApp4 (mkConst ``evalPresMeta_fault) s args[2]! args[3]! (← synthStatePresMeta ctx s args[2]!)
+    if cname == ``X86.EvalResult.mk && args.size == 6 then
+      return mkAppN (mkConst ``evalPresMeta_mk) #[s, args[2]!, args[3]!, args[4]!, args[5]!, ← synthStatePresMeta ctx s args[2]!]
+    if cname == ``ite && args.size == 5 then
+      let pt ← synthEvalPresMeta ctx s args[3]!
+      let pe ← synthEvalPresMeta ctx s args[4]!
+      return mkAppN (mkConst ``evalPresMeta_ite) #[s, args[1]!, args[2]!, args[3]!, args[4]!, pt, pe]
+    if cname == ``dite && args.size == 5 then
+      let c := args[1]!
+      let pt ← withLocalDeclD `hc c fun hc => do
+        mkLambdaFVars #[hc] (← synthEvalPresMeta ctx s (args[3]!.beta #[hc]))
+      let pe ← withLocalDeclD `hnc (mkNot c) fun hnc => do
+        mkLambdaFVars #[hnc] (← synthEvalPresMeta ctx s (args[4]!.beta #[hnc]))
+      return mkAppN (mkConst ``evalPresMeta_dite) #[s, c, args[2]!, args[3]!, args[4]!, pt, pe]
+    if cname == ``cond && args.size == 4 then
+      let pt ← synthEvalPresMeta ctx s args[2]!
+      let pe ← synthEvalPresMeta ctx s args[3]!
+      return mkAppN (mkConst ``evalPresMeta_cond) #[s, args[1]!, args[2]!, args[3]!, pt, pe]
+    if (← isMatcher cname) || isSparseCasesOnName cname then
+      match ← reduceMatcher? e with
+      | .reduced e' => return ← synthEvalPresMeta ctx s e'
+      | _ =>
+        if let some e' ← unfoldConstHead e then
+          return ← synthEvalPresMeta ctx s e'
+    let env ← getEnv
+    if isCasesOnName env cname then
+      return ← synthCasesOn .eval ctx s cname clevels args
+    if isRecName env cname then
+      return ← synthRec .eval ctx s cname clevels args
+    if isEvalHelperName cname then
+      if let some e' ← unfoldConstHead e then
+        return ← synthEvalPresMeta ctx s e'
+  throwError "solve_meta: unsupported eval term {e}"
+
+end
+
+end
+
+local elab "solve_meta" : tactic => do
+  let goal ← Lean.Elab.Tactic.getMainGoal
+  goal.withContext do
+    let target ← goal.getType
+    let target := target.consumeMData
+    let fn := target.getAppFn
+    let args := target.getAppArgs
+    if fn.isConstOf ``EvalPresMeta && args.size == 2 then
+      let proof ← synthEvalPresMeta {} args[0]! args[1]!
+      goal.assign proof
+    else if fn.isConstOf ``StatePresMeta && args.size == 2 then
+      let proof ← synthStatePresMeta {} args[0]! args[1]!
+      goal.assign proof
+    else
+      throwError "solve_meta: expected EvalPresMeta or StatePresMeta goal, got {target}"
+
+public section
+
+private theorem evalCmpxchg16b_preserves_meta (addr : MemAddr) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalCmpxchg16b addr len s) := by
+  unfold X86.evalCmpxchg16b; dsimp only
+  split
+  · solve_meta
+  · split
+    · solve_meta
+    · split
+      · solve_meta
+      · split
+        · solve_meta
+        · rename_i hcw
+          have hcw' : s.mem.canWrite (X86.evalAddr s addr len) 16 = true := by
+            cases h : s.mem.canWrite (X86.evalAddr s addr len) 16 <;> simp_all
+          split
+          · exact ⟨by
+              dsimp only [EvalResult.pure, CpuState.setRip, CpuState.setRFlags, CpuState.setMem]
+              rw [write128_eq_wb]
+              exact memMetaEq_writeBytes (by simpa [AsmCore.leBytes128, AsmCore.leBytes64] using hcw'), rfl⟩
+          · solve_meta
+
+private theorem evalVexMaskmovStore_preserves_meta (w : VexWidth) (kind : VexMaskmovKind)
+    (addr : MemAddr) (mask src : XmmReg) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalVexMaskmovStore w kind addr mask src len s) := by
+  unfold X86.evalVexMaskmovStore; dsimp only
+  split
+  · solve_meta
+  · have hgo : ∀ (k i : Nat) (mem m' : X86.Memory),
+        w.bytes / kind.elemBytes - i ≤ k →
+        X86.evalVexMaskmovStore.go (X86.evalAddr s addr len) (X86.readVexReg w mask s)
+          (X86.readVexReg w src s) kind.elemBytes (kind.elemBytes * 8)
+          (if kind.elemBytes == 4 then OpSize.D32 else OpSize.Q64)
+          (w.bytes / kind.elemBytes) i mem = .ok m' →
+        MemMetaEq mem m' := by
+      intro k
+      induction k with
+      | zero =>
+        intro i mem m' hk hres
+        unfold X86.evalVexMaskmovStore.go at hres
+        split at hres
+        · omega
+        · injection hres with hm; subst hm; exact MemMetaEq.refl mem
+      | succ k ih =>
+        intro i mem m' hk hres
+        unfold X86.evalVexMaskmovStore.go at hres
+        split at hres
+        · split at hres
+          · dsimp only [] at hres
+            split at hres
+            · cases hres
+            · rename_i m1 hw
+              exact (writeOpSize_memMetaEq hw).trans (ih (i + 1) m1 m' (by omega) hres)
+          · exact ih (i + 1) mem m' (by omega) hres
+        · injection hres with hm; subst hm; exact MemMetaEq.refl mem
+    split
+    · solve_meta
+    · rename_i m' hres
+      exact ⟨hgo (w.bytes / kind.elemBytes) 0 s.mem m' (Nat.le_refl _) hres, rfl⟩
+
+private theorem evalEvexCompressExpand_preserves_meta (isComp : Bool) (sz : SseElemSize)
+    (w : VecWidth) (dst src : ZmmRm) (mask : EvexMask) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexCompressExpand isComp sz w dst src mask len s) := by
+  unfold X86.evalEvexCompressExpand; dsimp only
+  split
+  · solve_meta
+  · cases isComp with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      cases dst with
+      | mem _ => solve_meta
+      | reg _ => solve_meta
+    | true =>
+      simp only [↓reduceIte]
+      cases src with
+      | mem _ => solve_meta
+      | reg _ =>
+        cases dst with
+        | reg _ => solve_meta
+        | mem addr =>
+          dsimp only []
+          split
+          · solve_meta
+          · split
+            · solve_meta
+            · have hwd : ∀ (cnt : Nat) (va : BitVec 64) (dense : BitVec 512) (fuel k : Nat)
+                  (mem : X86.Memory),
+                  cnt - k ≤ fuel →
+                  MemMetaEq mem
+                    (X86.evalEvexCompressExpand.writeDense sz sz.bits cnt dense va k mem) := by
+                intro cnt va dense fuel
+                induction fuel with
+                | zero =>
+                  intro k mem hle
+                  unfold X86.evalEvexCompressExpand.writeDense
+                  split
+                  · omega
+                  · exact MemMetaEq.refl mem
+                | succ fuel ih =>
+                  intro k mem hle
+                  unfold X86.evalEvexCompressExpand.writeDense
+                  split
+                  · dsimp only []
+                    split
+                    · rename_i mNext hw'
+                      exact (writeOpSize_memMetaEq hw').trans (ih (k + 1) mNext (by omega))
+                    · exact MemMetaEq.refl mem
+                  · exact MemMetaEq.refl mem
+              exact ⟨hwd (X86.evexMaskPopcount s mask (w.bytes / sz.bytes)) (X86.evalAddr s addr len)
+                _ (X86.evexMaskPopcount s mask (w.bytes / sz.bytes)) 0 s.mem (Nat.le_refl _), rfl⟩
+
+private theorem evalAlu_preserves_meta (op : AluOp) (sz : OpSize) (dst : RmOperand)
+    (src : Operand) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalAlu op sz dst src len s) := by solve_meta
+
+private theorem evalMulDiv_preserves_meta (op : MulDivOp) (sz : OpSize) (src : RmOperand)
+    (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalMulDiv op sz src len s) := by solve_meta
+
+private theorem evalShift_preserves_meta (op : ShiftOp) (sz : OpSize) (dst : RmOperand)
+    (cnt : ShiftCount) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalShift op sz dst cnt len s) := by solve_meta
+
+private theorem evalShldShrd_preserves_meta (isLeft : Bool) (sz : OpSize) (dst : RmOperand)
+    (src : Reg64) (cnt : ShiftCount) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalShldShrd isLeft sz dst src cnt len s) := by solve_meta
+
+private theorem evalSseCvt_preserves_meta (op : SseCvtOp) (dst : XmmReg) (src : XmmRm)
+    (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalSseCvt op dst src len s) := by solve_meta
+
+private theorem evalVexCvt_preserves_meta (w : VexWidth) (op : SseCvtOp) (dst : XmmReg)
+    (src : XmmRm) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalVexCvt w op dst src len s) := by solve_meta
+
+private theorem evalVexFma_preserves_meta (kind : FmaKind) (order : FmaOrder) (shape : FmaShape)
+    (dst src1 : XmmReg) (src2 : XmmRm) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalVexFma kind order shape dst src1 src2 len s) := by solve_meta
+
+private theorem evalEvexUnary_preserves_meta (op : EvexUnaryOp) (w : VecWidth) (dst : ZmmReg)
+    (src : ZmmRm) (imm : BitVec 8) (mask : EvexMask) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexUnary op w dst src imm mask len s) := by solve_meta
+
+private theorem evalEvexBin_preserves_meta (op : EvexBinOp) (w : VecWidth) (dst src1 : ZmmReg)
+    (src2 : ZmmRm) (mask : EvexMask) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexBin op w dst src1 src2 mask len s) := by solve_meta
+
+private theorem evalEvexBinImm_preserves_meta (op : EvexBinImmOp) (w : VecWidth)
+    (dst src1 : ZmmReg) (src2 : ZmmRm) (imm : BitVec 8) (mask : EvexMask) (len : Nat)
+    (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexBinImm op w dst src1 src2 imm mask len s) := by solve_meta
+
+private theorem evalEvexTernary_preserves_meta (op : EvexTernaryOp) (w : VecWidth)
+    (dst src1 : ZmmReg) (src2 : ZmmRm) (imm : BitVec 8) (mask : EvexMask) (len : Nat)
+    (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexTernary op w dst src1 src2 imm mask len s) := by solve_meta
+
+private theorem evalEvexLaneXfer_preserves_meta (isExtract : Bool) (op : EvexLaneXferOp)
+    (w : VecWidth) (dst : ZmmRm) (src1 : ZmmReg) (src2 : ZmmRm) (imm : BitVec 8)
+    (mask : EvexMask) (len : Nat) (s : X86.State) :
+    EvalPresMeta s (X86.evalEvexLaneXfer isExtract op w dst src1 src2 imm mask len s) := by
+  solve_meta
+
 private theorem execInstPure_preserves_meta (inst : X86.Instr) (len : Nat) (s : X86.State)
     (hnsvc : inst ≠ .syscall) :
     MemMetaEq s.mem (X86.execInstPure inst len s).state.mem ∧
@@ -1385,534 +2264,31 @@ private theorem execInstPure_preserves_meta (inst : X86.Instr) (len : Nat) (s : 
   change EvalPresMeta s (X86.execInstPure inst len s)
   cases inst with
   | syscall => exact absurd rfl hnsvc
-  | pop sz dst =>
-    unfold X86.execInstPure X86.execInstWithSvc; dsimp only
-    cases X86.readOpSize s.mem sz _ with
-    | none => close_meta_step
-    | some v =>
-      dsimp only
-      cases hw : X86.writeRmOperand (s.writeReg64 .rsp _) sz dst v len with
-      | error _ => close_meta_step
-      | ok s2 =>
-        have ⟨hm, ho⟩ := writeRmOperand_preserves_meta hw
-        exact ⟨hm, ho⟩
-  | mov _ _ _ | movabs _ _ | lea _ _ _ | jmpRel _ | jccRel _ _ | hlt | ud2 | int3 | nop | pause
-  | cld | std | fence _ | prefetch _ _ | prefetchw _ | pmovmskb _ _ | sseShiftImm _ _ _ | pextrw _ _ _
-  | movzx _ _ _ _ | movsx _ _ _ _ | movsxd _ _ _ | jmpInd _ | ret _
-  | movdToXmm _ _ | movqToXmm _ _ | sseShuffle _ _ _ _ | sseShiftReg _ _ _
-  | cvtss2sd _ _ | cvtsd2ss _ _ | cmovcc _ _ _ _ | xchg _ _ _ | setcc _ _
-  | push _ _ | callRel _ | callInd _ | movs _ _ | stos _ _ | scas _ _ | cmps _ _
-  | xchgMem _ _ _ | movdFromXmm _ _ | movqFromXmm _ _ | stmxcsr _ | ldmxcsr _ =>
-    unfold X86.execInstPure X86.execInstWithSvc; dsimp only
-    solve_meta_body
-  | bswap sz _ =>
-    unfold X86.execInstPure X86.execInstWithSvc; dsimp only
-    cases sz <;> solve_meta_body
-  | signExt op =>
-    unfold X86.execInstPure X86.execInstWithSvc; dsimp only
-    cases op <;> solve_meta_body
-  | alu _ _ _ _ | lockAlu _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAlu; dsimp only
-    solve_meta_body
-  | test _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalTest; dsimp only
-    solve_meta_body
-  | unary _ _ _ | lockIncDec _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalUnary; dsimp only
-    solve_meta_body
-  | imul2 _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalImul2 X86.evalImulBin; dsimp only
-    solve_meta_body
-  | imul3 _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalImul3 X86.evalImulBin; dsimp only
-    solve_meta_body
-  | mulDiv _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMulDiv; dsimp only
-    solve_meta_body
-  | shift _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalShift; dsimp only
-    solve_meta_body
-  | shld sz dst _ _ | shrd sz dst _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalShldShrd; dsimp only
-    cases X86.readRmOperand s sz dst len with
-    | error _ => close_meta_step
-    | ok _ =>
-      dsimp only
-      split <;>
-        (split
-         · cases hw : X86.writeRmOperand s sz dst _ len with
-           | error _ => close_meta_step
-           | ok _ => close_meta_step
-         · split
-           · cases hw : X86.writeRmOperand s sz dst _ len with
-             | error _ => close_meta_step
-             | ok _ => dsimp only; split <;> close_meta_step
-           · cases hw : X86.writeRmOperand s sz dst _ len with
-             | error _ => close_meta_step
-             | ok _ => close_meta_step)
-  | bitTest _ _ _ _ | lockBitTest _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBitTest; dsimp only
-    solve_meta_body
-  | bsf _ _ _ | bsr _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBitScan; dsimp only
-    solve_meta_body
-  | tzcnt _ _ _ | lzcnt _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBitCount X86.evalBitScan; dsimp only
-    solve_meta_body
-  | popcnt _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPopcnt; dsimp only
-    solve_meta_body
-  | pushf _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPushf; dsimp only; solve_meta_body
-  | popf _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPopf; dsimp only; solve_meta_body
-  | lahf =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalLahf; dsimp only; solve_meta_body
-  | sahf =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSahf; dsimp only; solve_meta_body
-  | movbeLoad _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovbeLoad; dsimp only; solve_meta_body
-  | movbeStore _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovbeStore; dsimp only; solve_meta_body
-  | andn _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAndn; dsimp only; solve_meta_body
-  | bextr _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBextr; dsimp only; solve_meta_body
-  | blsi _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBlsi; dsimp only; solve_meta_body
-  | blsmsk _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBlsmsk; dsimp only; solve_meta_body
-  | blsr _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBlsr; dsimp only; solve_meta_body
-  | bzhi _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalBzhi; dsimp only; solve_meta_body
-  | mulx _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMulx; dsimp only; solve_meta_body
-  | pdep _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPdep; dsimp only; solve_meta_body
-  | pext _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPext; dsimp only; solve_meta_body
-  | rorx _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalRorx; dsimp only; solve_meta_body
-  | shlx _ _ _ _ | shrx _ _ _ _ | sarx _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalShiftX; dsimp only; solve_meta_body
-  | adcx _ _ _ | adox _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAdcxAdox; dsimp only; solve_meta_body
-  | cpuid =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCpuid; dsimp only; solve_meta_body
-  | xgetbv =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalXgetbv; dsimp only; solve_meta_body
-  | lods _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalLods; dsimp only; solve_meta_body
-  | cmpxchg16b addr | lockCmpxchg16b addr =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCmpxchg16b; dsimp only
-    split
-    · close_meta_step
-    · split
-      · close_meta_step
-      · split
-        · close_meta_step
-        · split
-          · close_meta_step
-          · rename_i hcw
-            have hcw' : s.mem.canWrite (X86.evalAddr s addr len) 16 = true := by
-              cases h : s.mem.canWrite (X86.evalAddr s addr len) 16 <;> simp_all
-            split
-            · dsimp only [EvalPresMeta, EvalResult.pure, CpuState.setRip, CpuState.setRFlags,
-                CpuState.setMem]
-              refine ⟨?_, rfl⟩
-              rw [write128_eq_wb]
-              exact memMetaEq_writeBytes (by simpa [AsmCore.leBytes128, AsmCore.leBytes64] using hcw')
-            · close_meta_step
-  | cmpxchg _ _ _ | lockCmpxchg _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCmpxchg; dsimp only
-    solve_meta_body
-  | xadd _ _ _ | lockXadd _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalXadd; dsimp only
-    solve_meta_body
-  | sseMove128 _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseMove128; dsimp only
-    solve_meta_body
-  | movss _ _ | movsd _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovScalar; dsimp only
-    solve_meta_body
-  | movqXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovqXmm; dsimp only
-    solve_meta_body
-  | sseBitwise _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseBitwise; dsimp only
-    solve_meta_body
-  | ssePackedInt _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSsePackedInt; dsimp only
-    solve_meta_body
-  | pinsrw _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPinsrw; dsimp only
-    solve_meta_body
-  | sseFpBin _ w _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseFpBin; dsimp only
-    cases w <;> (dsimp only; solve_meta_body)
-  | sseFpSqrt w _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseFpSqrt; dsimp only
-    cases w <;> (dsimp only; solve_meta_body)
-  | sseFpCmp _ w _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseFpCmp; dsimp only
-    cases w <;> (dsimp only; solve_meta_body)
-  | cvtsi2s w _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCvtSi2S; dsimp only
-    cases w <;> (dsimp only; solve_meta_body)
-  | cvtts2si w _ _ _ | cvts2si w _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCvtS2Si; dsimp only
-    cases w <;> (dsimp only; solve_meta_body)
-  | ssePackedIntExt _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSsePackedIntExt; dsimp only; solve_meta_body
-  | ssePackedFp _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSsePackedFp; dsimp only; solve_meta_body
-  | ssePackedFpCmp _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSsePackedFpCmp; dsimp only; solve_meta_body
-  | sseCvt op _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseCvt; dsimp only
-    cases op <;> (dsimp only; solve_meta_body)
-  | sseRound kind _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseRound; dsimp only
-    split
-    · close_meta_step
-    · cases kind <;> (dsimp only; solve_meta_body)
-  | sseShufFp _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseShufFp; dsimp only; solve_meta_body
-  | sseFpLane op _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseFpLane; dsimp only
-    cases op <;> (dsimp only; solve_meta_body)
-  | sseMovmskFp _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseMovmskFp; dsimp only; solve_meta_body
-  | sseHalfMem op _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseHalfMem; dsimp only
-    cases op <;> (dsimp only; solve_meta_body)
-  | lddqu _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalLddqu; dsimp only; solve_meta_body
-  | palignr _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPalignr; dsimp only; solve_meta_body
-  | sseBlendImm _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseBlendImm; dsimp only; solve_meta_body
-  | sseBlendVar _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSseBlendVar; dsimp only; solve_meta_body
-  | ptest _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPtest; dsimp only; solve_meta_body
-  | ssePmovExt _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSsePmovExt; dsimp only; solve_meta_body
-  | pinsr _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPinsr; dsimp only; solve_meta_body
-  | pextr _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPextr; dsimp only; solve_meta_body
-  | pextrw41 _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPextrw41; dsimp only; solve_meta_body
-  | insertps _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalInsertps; dsimp only; solve_meta_body
-  | extractps _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalExtractps; dsimp only; solve_meta_body
-  | movnti _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovnti; dsimp only; solve_meta_body
-  | movnt128 _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovnt128; dsimp only; solve_meta_body
-  | movntdqa _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalMovntdqa; dsimp only; solve_meta_body
-  | crc32 _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCrc32; dsimp only; solve_meta_body
-  | pcmpStr kind _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPcmpStr; dsimp only
-    split
-    · close_meta_step
-    · cases kind <;> (dsimp only; solve_meta_body)
-  | vzeroupper =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVzeroupper; dsimp only; solve_meta_body
-  | vzeroall =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVzeroall; dsimp only; solve_meta_body
-  | vexMoveLoad _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMoveLoad; dsimp only; solve_meta_body
-  | vexMoveStore w _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMoveStore; dsimp only
-    split
-    · close_meta_step
-    · cases w <;> (dsimp only; solve_meta_body)
-  | vexMovdToXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovdToXmm; dsimp only; solve_meta_body
-  | vexMovdFromXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovdFromXmm; dsimp only; solve_meta_body
-  | vexMovqToXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovqToXmm; dsimp only; solve_meta_body
-  | vexMovqFromXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovqFromXmm; dsimp only; solve_meta_body
-  | vexMovqXmm _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovqXmm; dsimp only; solve_meta_body
-  | vexMovqStore _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovqStore; dsimp only; solve_meta_body
-  | vexMovScalarLoad _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovScalarLoad; dsimp only; solve_meta_body
-  | vexMovScalarStore _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovScalarStore; dsimp only; solve_meta_body
-  | vexMovScalarReg _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovScalarReg; dsimp only; solve_meta_body
-  | vexHalfMemLoad _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexHalfMemLoad; dsimp only; solve_meta_body
-  | vexHalfMemStore _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexHalfMemStore; dsimp only; solve_meta_body
-  | vexBitwise _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexBitwise; dsimp only; solve_meta_body
-  | vexTest _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexTest; dsimp only; solve_meta_body
-  | vexMovmsk _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMovmsk; dsimp only; solve_meta_body
-  | vexPackedInt _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPackedInt; dsimp only; solve_meta_body
-  | vexPackedIntExt _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPackedIntExt; dsimp only; solve_meta_body
-  | vexShuffle _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexShuffle; dsimp only; solve_meta_body
-  | vexShiftImm _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexShiftImm; dsimp only; solve_meta_body
-  | vexShiftReg _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexShiftReg; dsimp only; solve_meta_body
-  | vexVarShift _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexVarShift; dsimp only; solve_meta_body
-  | vexPalignr _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPalignr; dsimp only; solve_meta_body
-  | vexBlendImm _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexBlendImm; dsimp only; solve_meta_body
-  | vexBlendVar _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexBlendVar; dsimp only; solve_meta_body
-  | vexPmovExt _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPmovExt; dsimp only; solve_meta_body
-  | vexPinsr _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPinsr; dsimp only; solve_meta_body
-  | vexPextr _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPextr; dsimp only; solve_meta_body
-  | vexInsertps _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexInsertps; dsimp only; solve_meta_body
-  | vexExtractps _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexExtractps; dsimp only; solve_meta_body
-  | vexBroadcast _ op _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexBroadcast; dsimp only
-    split
-    · close_meta_step
-    · cases op <;> (dsimp only; solve_meta_body)
-  | vexInsert128 _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexInsert128; dsimp only; solve_meta_body
-  | vexExtract128 _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexExtract128; dsimp only; solve_meta_body
-  | vexPerm2x128 _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPerm2x128; dsimp only; solve_meta_body
-  | vexPerm _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPerm; dsimp only; solve_meta_body
-  | vexShufFp _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexShufFp; dsimp only; solve_meta_body
-  | vexFpLane _ op _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexFpLane; dsimp only
-    split
-    · close_meta_step
-    · cases op <;> (dsimp only; solve_meta_body)
-  | vexMaskmovLoad _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMaskmovLoad; dsimp only; solve_meta_body
-  | vexMaskmovStore w kind addr mask src =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexMaskmovStore; dsimp only
-    split
-    · close_meta_step
-    · have hgo : ∀ (k i : Nat) (mem m' : X86.Memory),
-          w.bytes / kind.elemBytes - i ≤ k →
-          X86.evalVexMaskmovStore.go (X86.evalAddr s addr len) (X86.readVexReg w mask s)
-            (X86.readVexReg w src s) kind.elemBytes (kind.elemBytes * 8)
-            (if kind.elemBytes == 4 then OpSize.D32 else OpSize.Q64)
-            (w.bytes / kind.elemBytes) i mem = .ok m' →
-          MemMetaEq mem m' := by
-        intro k
-        induction k with
-        | zero =>
-          intro i mem m' hk hres
-          unfold X86.evalVexMaskmovStore.go at hres
-          split at hres
-          · omega
-          · injection hres with hm; subst hm; exact MemMetaEq.refl mem
-        | succ k ih =>
-          intro i mem m' hk hres
-          unfold X86.evalVexMaskmovStore.go at hres
-          split at hres
-          · split at hres
-            · dsimp only [] at hres
-              split at hres
-              · cases hres
-              · rename_i m1 hw
-                exact (writeOpSize_memMetaEq hw).trans (ih (i + 1) m1 m' (by omega) hres)
-            · exact ih (i + 1) mem m' (by omega) hres
-          · injection hres with hm; subst hm; exact MemMetaEq.refl mem
-      split
-      · close_meta_step
-      · rename_i m' hres
-        exact ⟨hgo (w.bytes / kind.elemBytes) 0 s.mem m' (Nat.le_refl _) hres, rfl⟩
-  | vexScalarFp _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexScalarFp; dsimp only; solve_meta_body
-  | vexScalarFpCmp _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexScalarFpCmp; dsimp only; solve_meta_body
-  | vexUcomi isSd _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexUcomi X86.evalSseFpCmp; dsimp only
-    split
-    · close_meta_step
-    · cases isSd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> solve_meta_body
-  | vexScalarCvt op _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexScalarCvt; dsimp only
-    split
-    · close_meta_step
-    · cases op <;> (dsimp only; solve_meta_body)
-  | vexCvtFpToGp isSd _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexCvtFpToGp X86.evalCvtS2Si; dsimp only
-    split
-    · close_meta_step
-    · cases isSd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> solve_meta_body
-  | vexCvtGpToFp _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexCvtGpToFp; dsimp only; solve_meta_body
-  | vexPackedFp _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPackedFp; dsimp only; solve_meta_body
-  | vexPackedFpCmp _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexPackedFpCmp; dsimp only; solve_meta_body
-  | vexCvt _ op _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexCvt; dsimp only
-    split
-    · close_meta_step
-    · cases op <;> (dsimp only; solve_meta_body)
-  | vexRound _ kind _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexRound; dsimp only
-    split
-    · close_meta_step
-    · cases kind <;> (dsimp only; solve_meta_body)
-  | vcvtph2ps _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVcvtph2ps; dsimp only; solve_meta_body
-  | vcvtps2ph w _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVcvtps2ph; dsimp only
-    split
-    · close_meta_step
-    · cases w <;> (dsimp only; solve_meta_body)
-  | vexFma _ _ shape _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVexFma; dsimp only
-    split
-    · close_meta_step
-    · cases shape <;> (dsimp only; solve_meta_body)
-  | aesRound _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAesRound; dsimp only; solve_meta_body
-  | aesImc _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAesImc; dsimp only; solve_meta_body
-  | aesKeygenAssist _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalAesKeygenAssist; dsimp only; solve_meta_body
-  | vaesRound _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVaesRound; dsimp only; solve_meta_body
-  | vaesImc _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVaesImc; dsimp only; solve_meta_body
-  | vaesKeygenAssist _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVaesKeygenAssist; dsimp only; solve_meta_body
-  | pclmulqdq _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalPclmulqdq; dsimp only; solve_meta_body
-  | vpclmulqdq _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVpclmulqdq; dsimp only; solve_meta_body
-  | shaOp _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalShaOp; dsimp only; solve_meta_body
-  | sha1Rnds4 _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalSha1Rnds4; dsimp only; solve_meta_body
-  | gf2p8Affine _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalGf2p8Affine; dsimp only; solve_meta_body
-  | gf2p8Mul _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalGf2p8Mul; dsimp only; solve_meta_body
-  | vgf2p8Affine _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVgf2p8Affine; dsimp only; solve_meta_body
-  | vgf2p8Mul _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalVgf2p8Mul; dsimp only; solve_meta_body
-  | rdrand _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalRdrand; dsimp only; solve_meta_body
-  | rdseed _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalRdseed; dsimp only; solve_meta_body
-  | rdtsc =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalRdtsc; dsimp only; solve_meta_body
-  | rdtscp =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalRdtscp; dsimp only; solve_meta_body
-  | cacheFlush _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalCacheFlush; dsimp only; solve_meta_body
-  | opmaskMov _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalOpmaskMov; dsimp only; solve_meta_body
-  | opmaskBin _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalOpmaskBin; dsimp only; solve_meta_body
-  | opmaskNot _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalOpmaskNot; dsimp only; solve_meta_body
-  | opmaskShift _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalOpmaskShift; dsimp only; solve_meta_body
-  | opmaskTest _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalOpmaskTest; dsimp only; solve_meta_body
-  | evexMove _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexMove; dsimp only; solve_meta_body
-  | evexMovGpr _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexMovGpr; dsimp only; solve_meta_body
-  | evexMovq _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexMovq; dsimp only; solve_meta_body
-  | evexUnary _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexUnary; dsimp only; solve_meta_body
-  | evexBin _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexBin; dsimp only; solve_meta_body
-  | evexBinImm _ _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexBinImm; dsimp only; solve_meta_body
-  | evexTernary _ _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexTernary; dsimp only; solve_meta_body
-  | evexCmpMask _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexCmpMask; dsimp only; solve_meta_body
-  | evexVecMaskCvt _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexVecMaskCvt; dsimp only; solve_meta_body
-  | evexBroadcast _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexBroadcast; dsimp only; solve_meta_body
-  | evexBroadcastGpr _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexBroadcastGpr; dsimp only; solve_meta_body
-  | evexLaneXfer _ _ _ _ _ _ _ _ =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexLaneXfer; dsimp only; solve_meta_body
-  | evexCompressExpand isComp sz w dst src mask =>
-    unfold X86.execInstPure X86.execInstWithSvc X86.evalEvexCompressExpand; dsimp only
-    split
-    · close_meta_step
-    · cases isComp with
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        cases dst with
-        | mem _ => close_meta_step
-        | reg _ => solve_meta_body
-      | true =>
-        simp only [↓reduceIte]
-        cases src with
-        | mem _ => close_meta_step
-        | reg _ =>
-          cases dst with
-          | reg _ => close_meta_step
-          | mem addr =>
-            dsimp only []
-            split
-            · close_meta_step
-            · split
-              · close_meta_step
-              · have hwd : ∀ (cnt : Nat) (va : BitVec 64) (dense : BitVec 512) (fuel k : Nat)
-                    (mem : X86.Memory),
-                    cnt - k ≤ fuel →
-                    MemMetaEq mem
-                      (X86.evalEvexCompressExpand.writeDense sz sz.bits cnt dense va k mem) := by
-                  intro cnt va dense fuel
-                  induction fuel with
-                  | zero =>
-                    intro k mem hle
-                    unfold X86.evalEvexCompressExpand.writeDense
-                    split
-                    · omega
-                    · exact MemMetaEq.refl mem
-                  | succ fuel ih =>
-                    intro k mem hle
-                    unfold X86.evalEvexCompressExpand.writeDense
-                    split
-                    · dsimp only []
-                      split
-                      · rename_i mNext hw'
-                        exact (writeOpSize_memMetaEq hw').trans (ih (k + 1) mNext (by omega))
-                      · exact MemMetaEq.refl mem
-                    · exact MemMetaEq.refl mem
-                exact ⟨hwd (X86.evexMaskPopcount s mask (w.bytes / sz.bytes)) (X86.evalAddr s addr len)
-                  _ (X86.evexMaskPopcount s mask (w.bytes / sz.bytes)) 0 s.mem (Nat.le_refl _), rfl⟩
+  | alu op sz dst src => exact evalAlu_preserves_meta op sz dst src len s
+  | lockAlu op sz addr src => exact evalAlu_preserves_meta op sz (.mem addr) src len s
+  | mulDiv op sz src => exact evalMulDiv_preserves_meta op sz src len s
+  | shift op sz dst cnt => exact evalShift_preserves_meta op sz dst cnt len s
+  | shld sz dst src cnt => exact evalShldShrd_preserves_meta true sz dst src cnt len s
+  | shrd sz dst src cnt => exact evalShldShrd_preserves_meta false sz dst src cnt len s
+  | sseCvt op dst src => exact evalSseCvt_preserves_meta op dst src len s
+  | vexCvt w op dst src => exact evalVexCvt_preserves_meta w op dst src len s
+  | vexFma kind order shape dst src1 src2 =>
+    exact evalVexFma_preserves_meta kind order shape dst src1 src2 len s
+  | evexUnary op w dst src imm mask =>
+    exact evalEvexUnary_preserves_meta op w dst src imm mask len s
+  | evexBin op w dst src1 src2 mask =>
+    exact evalEvexBin_preserves_meta op w dst src1 src2 mask len s
+  | evexBinImm op w dst src1 src2 imm mask =>
+    exact evalEvexBinImm_preserves_meta op w dst src1 src2 imm mask len s
+  | evexTernary op w dst src1 src2 imm mask =>
+    exact evalEvexTernary_preserves_meta op w dst src1 src2 imm mask len s
+  | evexLaneXfer isExtract op w dst src1 src2 imm mask =>
+    exact evalEvexLaneXfer_preserves_meta isExtract op w dst src1 src2 imm mask len s
+  | cmpxchg16b addr | lockCmpxchg16b addr => exact evalCmpxchg16b_preserves_meta addr len s
+  | vexMoveStore w _ _ _ => cases w <;> solve_meta
+  | vexMaskmovStore w kind addr mask src => exact evalVexMaskmovStore_preserves_meta w kind addr mask src len s
+  | evexCompressExpand isComp sz w dst src mask => exact evalEvexCompressExpand_preserves_meta isComp sz w dst src mask len s
+  | _ => solve_meta
 
 private theorem step_noSyscalls_preserves_meta {s s' : X86.State}
     (hs : X86.Step Program.noSyscalls s s') :

@@ -300,7 +300,6 @@ private theorem exp_pos_eq (exp : Int) (hpos : ¬exp < 0) :
 
 public section
 
-set_option maxRecDepth 32768 in
 private theorem blk91_exp_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
     [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
     {ab : AllocaId → BitVec 64} {buf0 pre : List (BitVec 8)} {sign : Bool}
@@ -397,7 +396,6 @@ private theorem blk91_exp_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ct
     exact f64_ret84_buf hBound hBufLen (by rw [hRender, hDig]; simp; omega)
       (by rw [hRender, hDig]; simp; bv_omega)
 
-set_option maxRecDepth 32768 in
 private theorem blk96_exp_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
     [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
     {ab : AllocaId → BitVec 64} {buf0 pre : List (BitVec 8)} {sign : Bool}
@@ -503,7 +501,6 @@ private theorem blk96_exp_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ct
     rw [exp_shr63_63 exp (by omega) (by omega)]
     exact hRet102 _ _ (by rw [hRender, hDig]; simp; omega) (by rw [hRender, hDig]; simp; bv_omega)
 
-set_option maxRecDepth 32768 in
 /-- Case 4 (`blk 85..102` → `blk 84`): scientific notation for `kk < -4 ∨ 16 < kk`. -/
 theorem pretty_case4_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
     [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}

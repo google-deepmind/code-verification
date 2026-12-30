@@ -69,13 +69,133 @@ pub fn strip_comments_and_strings(source: &str) -> String {
     lex(source).code
 }
 
-/// Can the character ending at byte `i` of `source` continue an identifier? Used to tell a
-/// char literal `'a'` from a primed identifier `x'` and a raw string `r"..."` from `fooR"`.
+/// Lean 4 `Lean.isLetterLike` (`Init/Meta/Defs.lean`).
+#[inline]
+pub fn is_lean_letter_like(ch: char) -> bool {
+    let c = ch as u32;
+    ((0x03b1..=0x03c9).contains(&c) && c != 0x03bb) // Lower Greek, except λ
+        || ((0x0391..=0x03a9).contains(&c) && c != 0x03a0 && c != 0x03a3) // Upper Greek, except Π, Σ
+        || (0x03ca..=0x03fb).contains(&c) // Coptic letters
+        || (0x1f00..=0x1ffe).contains(&c) // Polytonic Greek Extended
+        || (0x2100..=0x214f).contains(&c) // Letterlike Symbols
+        || (0x1d49c..=0x1d59f).contains(&c) // Mathematical Script/Double-struck/Fraktur
+        || ((0x00c0..=0x00ff).contains(&c) && c != 0x00d7 && c != 0x00f7) // Latin-1 letters except ×, ÷
+        || (0x0100..=0x017f).contains(&c) // Latin Extended-A
+}
+
+/// Lean 4 `Lean.isSubScriptAlnum` (`Init/Meta/Defs.lean`).
+#[inline]
+pub fn is_lean_subscript_alnum(ch: char) -> bool {
+    let c = ch as u32;
+    (0x2080..=0x2089).contains(&c)
+        || (0x2090..=0x209c).contains(&c)
+        || (0x1d62..=0x1d6a).contains(&c)
+        || c == 0x2c7c
+}
+
+/// Lean 4 `Lean.isIdFirst` (`Init/Meta/Defs.lean`).
+#[inline]
+pub fn is_lean_id_first(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_' || is_lean_letter_like(ch)
+}
+
+/// Lean 4 `Lean.isIdRest` (`Init/Meta/Defs.lean`).
+#[inline]
+pub fn is_lean_id_rest(ch: char) -> bool {
+    ch.is_ascii_alphanumeric()
+        || matches!(ch, '_' | '\'' | '!' | '?')
+        || is_lean_letter_like(ch)
+        || is_lean_subscript_alnum(ch)
+}
+
+/// Can the character ending at byte `i` of `source` continue an identifier?
 pub fn ident_char_before(source: &str, i: usize) -> bool {
-    source[..i]
-        .chars()
-        .next_back()
-        .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '\'' | '!' | '?'))
+    source[..i].chars().next_back().is_some_and(is_lean_id_rest)
+}
+
+/// If a Lean guillemet-escaped identifier `«...»` starts at byte `i`, return the byte offset
+/// immediately past the closing `»` (or `bytes.len()` if unclosed).
+#[inline]
+fn skip_guillemet(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) == Some(&0xC2) && bytes.get(i + 1) == Some(&0xAB) {
+        let mut k = i + 2;
+        while k < bytes.len() {
+            if bytes[k] == 0xC2 && bytes.get(k + 1) == Some(&0xBB) {
+                return Some(k + 2);
+            }
+            k += 1;
+        }
+        Some(bytes.len())
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn take_lean_digits(bytes: &[u8], mut j: usize, is_digit: fn(u8) -> bool) -> usize {
+    let n = bytes.len();
+    while j < n {
+        if is_digit(bytes[j]) {
+            j += 1;
+        } else if bytes[j] == b'_' {
+            let mut k = j + 1;
+            while k < n && bytes[k] == b'_' {
+                k += 1;
+            }
+            if k < n && is_digit(bytes[k]) {
+                j = k + 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    j
+}
+
+/// Scan a Lean 4 numeral starting at ASCII digit `bytes[i]` (`0b`/`0o`/`0x` base literals, `_`
+/// digit separators, decimal/scientific literals without consuming `..` range operators or
+/// trailing non-exponent identifiers such as `0r"\"`). Returns the byte offset past the numeral.
+fn scan_lean_numeral(bytes: &[u8], i: usize) -> usize {
+    let n = bytes.len();
+    if bytes[i] == b'0' && i + 1 < n {
+        match bytes[i + 1] {
+            b'b' | b'B' => {
+                let end = take_lean_digits(bytes, i + 2, |b| matches!(b, b'0' | b'1'));
+                if end > i + 2 {
+                    return end;
+                }
+            }
+            b'o' | b'O' => {
+                let end = take_lean_digits(bytes, i + 2, |b| matches!(b, b'0'..=b'7'));
+                if end > i + 2 {
+                    return end;
+                }
+            }
+            b'x' | b'X' => {
+                let end = take_lean_digits(bytes, i + 2, |b| b.is_ascii_hexdigit());
+                if end > i + 2 {
+                    return end;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut j = take_lean_digits(bytes, i, |b| b.is_ascii_digit());
+    if j + 1 < n && bytes[j] == b'.' && bytes[j + 1].is_ascii_digit() {
+        j = take_lean_digits(bytes, j + 1, |b| b.is_ascii_digit());
+    }
+    if j < n && matches!(bytes[j], b'e' | b'E') {
+        let mut k = j + 1;
+        if k < n && matches!(bytes[k], b'+' | b'-') {
+            k += 1;
+        }
+        if k < n && bytes[k].is_ascii_digit() {
+            j = take_lean_digits(bytes, k, |b| b.is_ascii_digit());
+        }
+    }
+    j
 }
 
 /// If a char literal starts at byte `i` (`source[i] == '\''`), return the byte just past it.
@@ -184,6 +304,15 @@ pub fn lex(source: &str) -> Stripped {
         }
     };
 
+    // Forward lexical context matching Lean 4's scanner so zero-hash raw strings (`r"..."`)
+    // are recognized after numerals (`0r"\"`) and range operators (`0..r"\"`), while field
+    // projections (`S.r"\""`), dot-identifiers (`.r"\""`), and name literals (`` `r"\"" ``)
+    // cannot flip quote parity.
+    let mut prev_single_dot = false;
+    let mut prev_backtick = false;
+    let mut dot_ok = true;
+    let mut prev_was_interp_prefix = false;
+
     let mut i = 0;
     while i < n {
         let next = bytes.get(i + 1).copied();
@@ -211,6 +340,10 @@ pub fn lex(source: &str) -> Stripped {
             blank(&mut out, start, end);
             comments.push(Comment { kind, start, end });
             i = end;
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = true;
+            prev_was_interp_prefix = false;
         } else if bytes[i] == b'-' && next == Some(b'-') {
             let end = source[i..].find('\n').map_or(n, |k| i + k);
             blank(&mut out, i, end);
@@ -220,25 +353,34 @@ pub fn lex(source: &str) -> Stripped {
                 end,
             });
             i = end;
-        } else if bytes[i] == 0xC2 && next == Some(0xAB) {
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = true;
+            prev_was_interp_prefix = false;
+        } else if let Some(after_g) = skip_guillemet(bytes, i) {
             // Lean guillemet-escaped identifier `«...»`: leave intact and skip until `»` so
             // embedded `"`, `'`, `--`, or `/-` cannot start a string or comment.
-            i += 2;
-            while i < n {
-                if bytes[i] == 0xC2 && bytes.get(i + 1) == Some(&0xBB) {
-                    i += 2;
-                    break;
-                }
-                i += 1;
-            }
+            i = after_g;
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = true;
+            prev_was_interp_prefix = false;
+        } else if !prev_single_dot
+            && !prev_backtick
+            && bytes[i] == b'r'
+            && let Some(end) = raw_string_end(source, i)
+        {
+            blank(&mut out, i, end);
+            i = end;
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = false;
+            prev_was_interp_prefix = false;
         } else if bytes[i] == b'"' {
-            let is_interp = i >= 2
-                && bytes[i - 1] == b'!'
-                && matches!(bytes[i - 2], b's' | b'm' | b'f')
-                && !ident_char_before(source, i - 2);
-            if is_interp {
+            if prev_was_interp_prefix {
                 out[i] = b' ';
                 i = scan_interp_str_chunk(source, &mut out, i + 1, &mut interp_depths);
+                dot_ok = !interp_depths.is_empty();
             } else {
                 let mut j = i + 1;
                 while j < n {
@@ -258,32 +400,94 @@ pub fn lex(source: &str) -> Stripped {
                 let stop = j.min(n);
                 blank(&mut out, i, stop);
                 i = stop;
+                dot_ok = false;
             }
-        } else if bytes[i] == b'\''
-            && !ident_char_before(source, i)
-            && let Some(end) = char_literal_end(source, i)
-        {
+            prev_single_dot = false;
+            prev_backtick = false;
+            prev_was_interp_prefix = false;
+        } else if bytes[i] == b'\'' && let Some(end) = char_literal_end(source, i) {
             blank(&mut out, i, end);
             i = end;
-        } else if bytes[i] == b'r'
-            && !ident_char_before(source, i)
-            && let Some(end) = raw_string_end(source, i)
-        {
-            blank(&mut out, i, end);
-            i = end;
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = false;
+            prev_was_interp_prefix = false;
         } else if bytes[i] == b'{' && !interp_depths.is_empty() {
             *interp_depths.last_mut().unwrap() += 1;
             i += 1;
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = true;
+            prev_was_interp_prefix = false;
         } else if bytes[i] == b'}' && !interp_depths.is_empty() {
             if *interp_depths.last().unwrap() > 0 {
                 *interp_depths.last_mut().unwrap() -= 1;
                 i += 1;
+                dot_ok = true;
             } else {
                 interp_depths.pop();
                 i = scan_interp_str_chunk(source, &mut out, i + 1, &mut interp_depths);
+                dot_ok = !interp_depths.is_empty();
             }
-        } else {
+            prev_single_dot = false;
+            prev_backtick = false;
+            prev_was_interp_prefix = false;
+        } else if bytes[i].is_ascii_digit() {
+            i = scan_lean_numeral(bytes, i);
+            prev_single_dot = false;
+            prev_backtick = false;
+            dot_ok = true;
+            prev_was_interp_prefix = false;
+        } else if bytes[i] == b'.' {
+            if next == Some(b'.') {
+                while i < n && bytes[i] == b'.' {
+                    i += 1;
+                }
+                prev_single_dot = false;
+            } else {
+                prev_single_dot = dot_ok;
+                i += 1;
+            }
+            prev_backtick = false;
+            dot_ok = false;
+            prev_was_interp_prefix = false;
+        } else if bytes[i] == b'`' {
             i += 1;
+            prev_single_dot = false;
+            prev_backtick = true;
+            dot_ok = false;
+            prev_was_interp_prefix = false;
+        } else {
+            let ch = source[i..].chars().next().unwrap();
+            if is_lean_id_first(ch) {
+                let ident_start = i;
+                i += ch.len_utf8();
+                while i < n {
+                    let next_ch = source[i..].chars().next().unwrap();
+                    if is_lean_id_rest(next_ch) {
+                        i += next_ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+                prev_was_interp_prefix = !prev_single_dot
+                    && !prev_backtick
+                    && matches!(&source[ident_start..i], "s!" | "m!" | "f!");
+                prev_single_dot = false;
+                prev_backtick = false;
+                dot_ok = true;
+            } else {
+                i += ch.len_utf8();
+                prev_single_dot = false;
+                prev_backtick = false;
+                dot_ok = ch.is_ascii_whitespace()
+                    || matches!(
+                        ch,
+                        '(' | '[' | '{' | ')' | ']' | '}' | ',' | ';' | ':' | '=' | '<' | '>'
+                            | '@' | '|' | '⟨' | '⟩'
+                    );
+                prev_was_interp_prefix = false;
+            }
         }
     }
 
@@ -522,22 +726,30 @@ pub fn declaration_attributes(code: &str) -> Vec<Attribute> {
     };
 
     let next_bracket = |from: usize| -> Option<usize> {
-        let mut best = code[from..].find("@[").map(|rel| from + rel + 1);
         let mut p = from;
-        while let Some(rel) = code[p..].find("attribute") {
-            let kw = p + rel;
-            let after_kw = kw + "attribute".len();
-            p = after_kw;
-            if ident_char_before(code, kw) {
+        while p < bytes.len() {
+            if let Some(after_g) = skip_guillemet(bytes, p) {
+                p = after_g;
                 continue;
             }
-            let open = skip_ws(bytes, after_kw);
-            if bytes.get(open) == Some(&b'[') {
-                best = Some(best.map_or(open, |b| b.min(open)));
-                break;
+            if bytes[p] == b'@' && bytes.get(p + 1) == Some(&b'[') {
+                return Some(p + 1);
             }
+            if bytes[p] == b'a'
+                && code[p..].starts_with("attribute")
+                && !ident_char_before(code, p)
+            {
+                let after_kw = p + "attribute".len();
+                let open = skip_ws(bytes, after_kw);
+                if bytes.get(open) == Some(&b'[') {
+                    return Some(open);
+                }
+                p = after_kw;
+                continue;
+            }
+            p += 1;
         }
-        best
+        None
     };
 
     let mut i = 0;
@@ -546,6 +758,10 @@ pub fn declaration_attributes(code: &str) -> Vec<Attribute> {
         let mut entry_start = open + 1;
         let mut j = open + 1;
         while j < bytes.len() && depth > 0 {
+            if let Some(after_g) = skip_guillemet(bytes, j) {
+                j = after_g;
+                continue;
+            }
             match bytes[j] {
                 b'(' | b'[' | b'{' => depth += 1,
                 b')' | b']' | b'}' => {

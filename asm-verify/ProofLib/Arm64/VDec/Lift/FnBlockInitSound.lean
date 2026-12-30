@@ -413,6 +413,11 @@ private theorem initFnSsaLocs_spec :
               exact Or.inr ⟨0, ty0, Nat.zero_lt_succ _, rfl, hty0, by simp⟩
           · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
 
+private theorem ite_none_eq_some {α : Type} {c : Bool} {x : Option α} {v : α}
+    (h : (if (!c) = true then none else x) = some v) : c = true ∧ x = some v := by
+  cases c <;> simp at h ⊢
+  exact h
+
 theorem initFnBlockState_spec {lay : FrameLayout} {bin : FnBlockInHint}
     {stTgt : FnLiftState} {paramTys : List Ty}
     (hinit : initFnBlockState lay bin = some (stTgt, paramTys)) :
@@ -447,10 +452,11 @@ theorem initFnBlockState_spec {lay : FrameLayout} {bin : FnBlockInHint}
     | none => simp [hsa] at hinit
     | some _ =>
       simp only [hsa, bind, Option.bind] at hinit
+      obtain ⟨_, hinit⟩ := ite_none_eq_some hinit
       let emptySt : FnLiftState := {
         spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
         slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
-        dSaved := bin.dSaved }
+        dSaved := bin.dSaved, exclMon := bin.exclMon }
       cases hs1 : initFnSymLocs bin.symLocs emptySt with
       | none => simp [emptySt, hs1] at hinit
       | some st1 =>
@@ -588,10 +594,11 @@ theorem initFnBlockState_dSaved {lay : FrameLayout} {bin : FnBlockInHint}
     | none => simp [hsa] at hinit
     | some _ =>
       simp only [hsa, bind, Option.bind] at hinit
+      obtain ⟨_, hinit⟩ := ite_none_eq_some hinit
       let emptySt : FnLiftState := {
         spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
         slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
-        dSaved := bin.dSaved }
+        dSaved := bin.dSaved, exclMon := bin.exclMon }
       cases hs1 : initFnSymLocs bin.symLocs emptySt with
       | none => simp [emptySt, hs1] at hinit
       | some st1 =>
@@ -607,6 +614,104 @@ theorem initFnBlockState_dSaved {lay : FrameLayout} {bin : FnBlockInHint}
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
           · simp only [Bool.eq_false_iff.mpr hfl, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
+  · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
+
+private theorem initFnSymLocs_exclMon :
+    ∀ (xs : List (Loc × SymVal)) (st0 st1 : FnLiftState),
+      initFnSymLocs xs st0 = some st1 → st1.exclMon = st0.exclMon
+  | [], _, _, h => by simp only [initFnSymLocs, Option.some.injEq] at h; subst h; rfl
+  | (loc, sv) :: rest, st0, st1, h => by
+    unfold initFnSymLocs at h
+    by_cases hc : (sv.isSymbolic && (st0.getLoc loc).isNone) = true
+    · simp only [hc, ↓reduceIte] at h
+      cases hs : st0.setLoc loc (some sv) with
+      | none => rw [hs] at h; cases h
+      | some stA =>
+        rw [hs] at h
+        exact (initFnSymLocs_exclMon rest stA st1 h).trans (fnSetLoc_exclMon hs)
+    · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+private theorem initFnSsaLocs_exclMon :
+    ∀ (id : Nat) (xs : List (Loc × Ty)) (st0 st1 : FnLiftState),
+      initFnSsaLocs id xs st0 = some st1 → st1.exclMon = st0.exclMon := by
+  intro id xs
+  induction xs generalizing id with
+  | nil => intro st0 st1 h; simp only [initFnSsaLocs, Option.some.injEq] at h; subst h; rfl
+  | cons pair rest ih =>
+    intro st0 st1 h
+    rcases pair with ⟨loc, ty⟩
+    cases loc with
+    | stackArg _ =>
+      cases ty with
+      | i64 => exact ih (id + 1) st0 st1 h
+      | i32 | v128 | flags => simp [initFnSsaLocs] at h
+    | gpr idx | slot idx | vreg idx =>
+      cases ty <;> simp [initFnSsaLocs] at h
+      all_goals
+        obtain ⟨_, h2⟩ := h
+        split at h2
+        · rename_i stA hs
+          exact (ih (id + 1) stA st1 h2).trans (fnSetLoc_exclMon hs)
+        · cases h2
+
+theorem initFnBlockState_exclMon {lay : FrameLayout} {bin : FnBlockInHint}
+    {stTgt : FnLiftState} {paramTys : List Ty}
+    (hinit : initFnBlockState lay bin = some (stTgt, paramTys)) :
+    stTgt.exclMon = bin.exclMon := by
+  unfold initFnBlockState at hinit
+  by_cases hsp : (decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) &&
+      (bin.spOff % 16 == 0)) = true
+  · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hinit
+    cases hsa : blockStackArgs lay bin with
+    | none => simp [hsa] at hinit
+    | some _ =>
+      simp only [hsa, bind, Option.bind] at hinit
+      obtain ⟨_, hinit⟩ := ite_none_eq_some hinit
+      let emptySt : FnLiftState := {
+        spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
+        slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
+        dSaved := bin.dSaved, exclMon := bin.exclMon }
+      cases hs1 : initFnSymLocs bin.symLocs emptySt with
+      | none => simp [emptySt, hs1] at hinit
+      | some st1 =>
+        simp only [emptySt, hs1] at hinit
+        cases hs2 : initFnSsaLocs 0 bin.ssaLocs st1 with
+        | none => simp [hs2] at hinit
+        | some st2 =>
+          simp only [hs2] at hinit
+          have hm1 := initFnSymLocs_exclMon bin.symLocs emptySt st1 hs1
+          have hm2 := initFnSsaLocs_exclMon 0 bin.ssaLocs st1 st2 hs2
+          by_cases hfl : bin.hasFlags = true
+          · simp only [hfl, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hm2.trans hm1
+          · simp only [Bool.eq_false_iff.mpr hfl, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hm2.trans hm1
+  · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
+
+theorem initFnBlockState_exclMon_lt {lay : FrameLayout} {bin : FnBlockInHint}
+    {stTgt : FnLiftState} {paramTys : List Ty}
+    (hinit : initFnBlockState lay bin = some (stTgt, paramTys)) :
+    ∀ (idx : Nat) (w : MemWidth), stTgt.exclMon = some (idx, w) → idx < stTgt.nextId := by
+  have hm := initFnBlockState_exclMon hinit
+  have hspec := initFnBlockState_spec hinit
+  intro idx w hget
+  rw [hm] at hget
+  unfold initFnBlockState at hinit
+  by_cases hsp : (decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) &&
+      (bin.spOff % 16 == 0)) = true
+  · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hinit
+    cases hsa : blockStackArgs lay bin with
+    | none => simp [hsa] at hinit
+    | some _ =>
+      simp only [hsa, bind, Option.bind, hget] at hinit
+      cases hlt : decide (idx < bin.ssaLocs.length) with
+      | false => simp [hlt] at hinit
+      | true =>
+        have hidx : idx < bin.ssaLocs.length := of_decide_eq_true hlt
+        have hn := hspec.2.2.2.2.2.2.2.2.1
+        cases hfl : bin.hasFlags with
+        | true => simp only [hfl, ↓reduceIte] at hn; omega
+        | false => simp only [hfl, Bool.false_eq_true, ↓reduceIte] at hn; omega
   · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
 
 private theorem blockStackArgsAux_spec :

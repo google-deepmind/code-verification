@@ -21,4 +21,4 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec cargo run --release --locked --manifest-path "$REPO_ROOT/tools/Cargo.toml" \
-  --bin process_e2e -- --root "$REPO_ROOT" "$@"
+  -p run-trusted-tests --no-default-features --bin process_e2e -- --root "$REPO_ROOT" "$@"

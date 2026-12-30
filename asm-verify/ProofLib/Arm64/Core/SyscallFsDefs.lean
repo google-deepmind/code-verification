@@ -52,7 +52,7 @@ open Arm64 Arm64.Process
   if pathBytes.length ≥ PATH_MAX then .errno ENAMETOOLONG
   else
     let rawPath := cStringOfBytes pathBytes
-    let fs : FsState := { tree := tree }
+    let fs : FsState := ({} : FsState).setTree tree
     match AsmCore.resolveAtPath fs AT_FDCWD_W32 rawPath (followLast := false) with
     | .trap msg => .trap msg
     | .errno err =>

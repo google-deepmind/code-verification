@@ -37,6 +37,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5RatchetDecryptDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet::decrypt_signal` Store, Trust, & Save Tail (`Cli.RatchetDecrypt3`)
@@ -54,6 +55,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt3
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (Dfrac SepProp SepPersistent Entails emp emp_sepConj sepConj_emp sepConj_assoc
   sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right
@@ -587,6 +589,7 @@ private theorem dec_set_state_and_remote_ik_b51_v5 {F : ShaCompress} {K : MlKem}
     Entails.of_eq (by rw [show ab 0 + 1552#64 + 2#64 + 16#64 = ab 0 + 1552#64 + 18#64 by bv_omega] :
       ptsToU128 (ab 0 + 1552#64 + 2#64 + 16#64) .full _ = ptsToU128 (ab 0 + 1552#64 + 18#64) .full _)
   v5_ipm_do prog_steps_block
+  ipm have [pers hctxP] consuming [hctxP] by Entails.rfl
   ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
   dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128] at *
   -- Repack `pt` at `ab 0 + 688#64` and `IdentityKeyAt` at `ab 0 + 3264#64`
@@ -981,7 +984,7 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
   ipm intro futVt1
   ipm intro [pure hfv1, hbf1, hhp1]
   subst hfv1
-  v5_ipm_do (refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; repeat (first | prog_pure | prog_load | prog_store))
+  v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store))
   have h1552_al : (ab 0 + 1552#64).toNat % 8 = 0 := ab0_align8 hab 1552 (by decide)
   have h1552_48 : (ab 0 + 1552#64).toNat + 48 ≤ 2 ^ 64 := ab0_bound hab 1552 48 (by decide)
   rd_ind_sret 2, 2, (E.hs.poll_save_identity_ok (ab 0 + 1552#64) futPtr1 idPtr remotePtr (ab 0 + 712#64)
@@ -1101,6 +1104,8 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
     v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
     v5_ipm_do prog_steps_block
     rd_br_false decide
+    ipm have [pers hvtStore', pers hstDrop', pers hstSz', pers hstAl', pers hstPoll'] consuming [hvtStore', hstDrop', hstSz', hstAl', hstPoll'] by Entails.rfl
+    ipm ctx clear [hsfSz', hsfAl']
     ipm exit
     refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
       _ ⊢ ptsToU64 (pl.atomAddr sessionStoreVtAtom.id + 32#64) .discarded (pl.symAddr ExtDepsStoresLayout.storeSessionSym) ∗
@@ -1136,7 +1141,7 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
       h752'', h760'', hsr'', hu0'',
       ha0'', ha1'', ha2'', ha3'', ha4'', ha5'', ha6'', ha7'', ha8'', ha9'', ha10'', ha11'', ha12'', ha13'', ha14'', ha15'',
       hprev'', hsd'', hpt'', hu744'', hwk'', hu792'', hu1380'', hu1392'', hu1408'', hu1424'', hu1428'',
-      hu1440'', hu1456'', hu1472'', hu1476'', hu1600'', hdirPeers''', hdirSess'', hrem''', hoa''', hfr'', hhp3', hfs''']
+      hu1440'', hu1456'', hu1472'', hu1476'', hu1600'', hdirPeers''', hdirSess'', hrem''', hoa''', hfs''', hfr'', hhp3']
     ipm have ha12'' consuming [ha12''] by
       Entails.of_eq (by rw [ab_add (ab 0) (a := 280) (b := 8) (c := 288) rfl] :
         ptsToU64 (ab 0 + 288#64) .full _ = ptsToU64 (ab 0 + 280#64 + 8#64) .full _)
@@ -1158,7 +1163,7 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
       rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]
       exact pure_sepConj_intro_left (ab0_bound hab 320 368 (by decide)) Entails.rfl
     ipm have hrec'' consuming [hprev'', hsd''] by hrec_pack2
-    v5_ipm_do (refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; repeat (first | prog_pure | prog_load | prog_store))
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store))
     rd_ind_sret 2, 2, (E.hs.poll_store_session_ok (ab 0 + 1552#64) futPtr2 sessPtr remotePtr (ab 0 + 320#64)
         dqR .full chSess rName rDev [] (some sd'') (pa2 - mallocPhysCost 32) (sa2 - mallocSlotsCost 32)),
         storeSessionPollSpec, [hu1552', hbf2, hdirSess'', hrem''', hrec'', hhp4] by
@@ -1294,12 +1299,9 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
       by_cases hdrop2 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
       · rd_br_true (rw [beq_iff_eq]; exact hdrop2)
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-          _ ⊢ ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 8#64) .discarded 32#64 ∗
-            ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 16#64) .discarded 8#64))) ?_
         exact Entails.trans (by
           dsimp only [OptSessionStructureOwn, Val.encodeLE, Val.asInt, Val.as64, Val.as128]
-          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_perm) hb386
+          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_cancel) hb386
       · rd_br_false (rw [beq_iff_eq]; exact hdrop2)
         v5_ipm_do (prog_enter; repeat prog_pure)
         rd_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by
@@ -1307,12 +1309,9 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
         ipm intro _dret; ipm intro _demp
         v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-          _ ⊢ ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 8#64) .discarded 32#64 ∗
-            ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 16#64) .discarded 8#64))) ?_
         exact Entails.trans (by
           dsimp only [OptSessionStructureOwn, Val.encodeLE, Val.asInt, Val.as64, Val.as128]
-          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_perm) hb386
+          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_cancel) hb386
     | none =>
       ipm have [hstSpe, hdirSess4] consuming [hstRes] by
         (Entails.rfl :
@@ -1454,12 +1453,9 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
       by_cases hdrop2 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
       · rd_br_true (rw [beq_iff_eq]; exact hdrop2)
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-          _ ⊢ ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 8#64) .discarded 32#64 ∗
-            ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 16#64) .discarded 8#64))) ?_
         exact Entails.trans (by
           dsimp only [OptSessionStructureOwn, Val.encodeLE, Val.asInt, Val.as64, Val.as128]
-          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_perm) hb386e
+          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_cancel) hb386e
       · rd_br_false (rw [beq_iff_eq]; exact hdrop2)
         v5_ipm_do (prog_enter; repeat prog_pure)
         rd_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by
@@ -1467,12 +1463,9 @@ private theorem dec_save_and_store_b354_v5 {F : ShaCompress} {K : MlKem} {abortE
         ipm intro _dret; ipm intro _demp
         v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-          _ ⊢ ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 8#64) .discarded 32#64 ∗
-            ptsToU64 (pl.atomAddr storeSessionFutVtAtom.id + 16#64) .discarded 8#64))) ?_
         exact Entails.trans (by
           dsimp only [OptSessionStructureOwn, Val.encodeLE, Val.asInt, Val.as64, Val.as128]
-          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_perm) hb386e
+          rw [ab_add (ab 0) (a := 320) (b := 24) (c := 344) rfl]; sep_cancel) hb386e
   -- Dispatch `b376` (optional drop of `futPtr1`) -> `b377`
   by_cases hdrop1 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
   · rd_br_true (rw [beq_iff_eq]; exact hdrop1)
@@ -1613,7 +1606,7 @@ theorem dec_store_tail_from_b51_v5 {F : ShaCompress} {K : MlKem} {abortEnv abort
   ipm intro futVt0
   ipm intro [pure hfv0, hbf0, hhp2]
   subst hfv0
-  v5_ipm_do (refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; repeat (first | prog_pure | prog_load | prog_store))
+  v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store))
   have h1552_al : (ab 0 + 1552#64).toNat % 8 = 0 := ab0_align8 hab 1552 (by decide)
   have h1552_48 : (ab 0 + 1552#64).toNat + 48 ≤ 2 ^ 64 := ab0_bound hab 1552 48 (by decide)
   rd_ind_sret 2, 2, (E.hs.poll_is_trusted_id_ok (ab 0 + 1552#64) futPtr0 idPtr remotePtr (ab 0 + 712#64) 1#8
@@ -1786,20 +1779,16 @@ theorem dec_store_tail_from_b51_v5 {F : ShaCompress} {K : MlKem} {abortEnv abort
         (Entails.trans (bupd_frame_r _ _) (bupd_mono (by dsimp only [OptSessionStructureOwn]; rw [hm712, hm792, hm1476, ← hw36]; sep_perm))))
     by_cases hdrop0 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
     · rd_br_true (rw [beq_iff_eq]; exact hdrop0)
-      ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-        _ ⊢ ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 8#64) .discarded 32#64 ∗
-          ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 16#64) .discarded 8#64))) ?_
-      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_perm) hb350e
+      ipm exit
+      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_cancel) hb350e
     · rd_br_false (rw [beq_iff_eq]; exact hdrop0)
       v5_ipm_do (prog_enter; repeat prog_pure)
       rd_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by
         ipm exit; exact sepConj_elim_right _ _
       ipm intro _dret; ipm intro _demp
       v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
-      ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-        _ ⊢ ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 8#64) .discarded 32#64 ∗
-          ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 16#64) .discarded 8#64))) ?_
-      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_perm) hb350e
+      ipm exit
+      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_cancel) hb350e
   | some peerOpt =>
     -- `is_trusted_identity` returned `Ok(trusted)`
     let trusted : Bool := match peerOpt with | none => true | some known => known == remoteIk
@@ -1934,7 +1923,7 @@ theorem dec_store_tail_from_b51_v5 {F : ShaCompress} {K : MlKem} {abortEnv abort
       | false =>
         have hfc := hforgCommon; rw [htr] at hfc; dsimp only [List.getD, Option.getD] at hfc
         rd_br_true decide
-        ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+        ipm exit; refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; rw [emp_sepConj]
         have hm712 := ptsToUninit_eq_segments (base := ab 0 + 712#64) [32, 24] (by decide)
         dsimp only [UninitSegments, listNatSum] at hm712; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hm712
         refine Entails.trans ?_ rd_bupd_elim
@@ -1948,11 +1937,11 @@ theorem dec_store_tail_from_b51_v5 {F : ShaCompress} {K : MlKem} {abortEnv abort
             refine Entails.trans ?_ (hwand pa3 sa3 (by omega) (by omega))
             rw [hpi]; cases peerOpt <;> simp_all [trusted]; sep_perm))
         refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ (bupd_pair hfc (bupd_forget_idKeyAt (ab 0 + 712#64) remoteIk)))
-          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by dsimp only [OptSessionStructureOwn]; rw [hm712, hm744, hm792]; sep_perm))))
+          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by dsimp only [OptSessionStructureOwn]; rw [hm712, hm744, hm792]; sep_cancel))))
       | true =>
         have hfc := hforgCommon; rw [htr] at hfc; dsimp only [List.getD, Option.getD] at hfc
         rd_br_false decide
-        ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+        ipm exit; refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; rw [emp_sepConj]
         refine Entails.trans ?_ rd_bupd_elim
         refine Entails.trans ?_ (bupd_mono (dec_save_and_store_b354_v5 E
           (smPtr := smPtr) (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr)
@@ -1964,23 +1953,19 @@ theorem dec_store_tail_from_b51_v5 {F : ShaCompress} {K : MlKem} {abortEnv abort
             refine Entails.trans ?_ (hwand pa3 sa3 (by omega) (by omega))
             rw [hpi]; cases peerOpt <;> simp_all [trusted] <;> exact Entails.rfl))
         refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hfc)
-          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by rw [hm744, hm792]; sep_perm))))
+          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by rw [hm744, hm792]; sep_cancel))))
     by_cases hdrop0 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
     · rd_br_true (rw [beq_iff_eq]; exact hdrop0)
-      ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-        _ ⊢ ctx ∗ ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 8#64) .discarded 32#64 ∗
-          ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 16#64) .discarded 8#64))) ?_
-      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_perm) hb350ok
+      ipm exit
+      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_cancel) hb350ok
     · rd_br_false (rw [beq_iff_eq]; exact hdrop0)
       v5_ipm_do (prog_enter; repeat prog_pure)
       rd_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by
         ipm exit; exact sepConj_elim_right _ _
       ipm intro _dret; ipm intro _demp
       v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
-      ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel :
-        _ ⊢ ctx ∗ ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 8#64) .discarded 32#64 ∗
-          ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 16#64) .discarded 8#64))) ?_
-      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_perm) hb350ok
+      ipm exit
+      exact Entails.trans (by dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; sep_cancel) hb350ok
 
 end StoreTail
 

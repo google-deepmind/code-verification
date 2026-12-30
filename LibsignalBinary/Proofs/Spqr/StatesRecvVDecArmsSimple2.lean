@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase
 import LibsignalBinary.Proofs.Spqr.StatesRecvVDecHelpers3
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `States::recv` Simple Arms Part 2 (V5) (`StatesRecvVDecArmsSimple2`)
@@ -44,6 +45,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -210,6 +212,178 @@ private theorem materialize_epilogue174_slots {Q : SepProp} [hQ : AtomSep.IPM.El
   exact Entails.trans (by sep_perm)
     (hk (word64OfBytesLE b400 0) (word64OfBytesLE b480 0) b432 b448 b496 b880 hb432 hb448 hb496 hb880)
 
+private theorem statesRecvPatchFn_getElem?_eq_of_eq (k : Nat) (bOrig bPatched : ProofLib.V4.V4Block)
+    (h0 : spqrStatesRecv_l1.blocks[k]? = some bOrig)
+    (hp : LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase.statesRecvPatchBlock bOrig = bPatched) :
+    (statesRecvPatchFn spqrStatesRecv_l1).blocks[k]? = some bPatched := by
+  unfold statesRecvPatchFn
+  rw [List.getElem?_map, h0, Option.map_some, hp]
+
+private theorem statesRecvPatchFn_entry_getElem?_eq_of_eq (bOrig bPatched : ProofLib.V4.V4Block)
+    (h0 : spqrStatesRecv_l1.blocks[spqrStatesRecv_l1.entry]? = some bOrig)
+    (hp : LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase.statesRecvPatchBlock bOrig = bPatched) :
+    (statesRecvPatchFn spqrStatesRecv_l1).blocks[(statesRecvPatchFn spqrStatesRecv_l1).entry]? =
+      some bPatched := by
+  unfold statesRecvPatchFn
+  rw [List.getElem?_map, h0, Option.map_some, hp]
+
+private meta def extractBlockAt? (blocksE : Lean.Expr) (idx : Nat) : Lean.MetaM (Option Lean.Expr) := do
+  let optE ← Lean.Meta.mkAppM ``GetElem?.getElem? #[blocksE, Lean.mkNatLit idx]
+  let w ← Lean.Meta.whnf optE
+  if w.isAppOfArity ``Option.some 2 then return some w.appArg! else return none
+
+private abbrev statesRecvL2HintsLocal : ProofLib.V4.L2.L2Hints := {}
+
+private theorem statesRecvL2_entry_of_raise (b0 bOut : ProofLib.V4.V4Block)
+    (hGet : (statesRecvPatchFn spqrStatesRecv_l1).blocks[(statesRecvPatchFn spqrStatesRecv_l1).entry]? = some b0)
+    (hRaise : ProofLib.V4.L2.raiseBlock .erased {} b0 = bOut) :
+    statesRecvL2.blocks[statesRecvL2.entry]? = some bOut :=
+  ProofLib.V4.L2.raiseFn_entry_block_eq_of_raiseBlock .erased (statesRecvPatchFn spqrStatesRecv_l1) {}
+    (Or.inl rfl) hGet hRaise
+
+private meta def mkFastEntryBlockEq? (withPrf : Bool) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let l1Blocks := Lean.mkApp (Lean.mkConst ``ProofLib.V4.V4Fn.blocks)
+    (Lean.mkConst ``GeneratedLean.VDec.SpqrV5StatesRecvDecomp.spqrStatesRecv_l1)
+  let some bOrig ← extractBlockAt? l1Blocks 0 | return none
+  let bPatched ← Lean.Meta.whnf (Lean.mkApp (Lean.mkConst ``LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase.statesRecvPatchBlock) bOrig)
+  let lmE := Lean.mkConst ``ProofLib.V4.LeakModel.erased
+  let hintsE := Lean.mkConst ``statesRecvL2HintsLocal
+  let some (bOut, hRaise) ← ProofLib.V4.Tactics.reduceL2BlockProof lmE hintsE bPatched | return none
+  if !withPrf then
+    return some (bOut, bOut)
+  let optBlk := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``ProofLib.V4.V4Block)
+  let someOrig := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``ProofLib.V4.V4Block) bOrig
+  let h0 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optBlk someOrig
+  let hp := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``ProofLib.V4.V4Block) bPatched
+  let hGetFast := Lean.mkAppN (Lean.mkConst ``statesRecvPatchFn_entry_getElem?_eq_of_eq) #[bOrig, bPatched, h0, hp]
+  let prf := Lean.mkAppN (Lean.mkConst ``statesRecvL2_entry_of_raise) #[bPatched, bOut, hGetFast, hRaise]
+  return some (bOut, prf)
+
+local elab "__statesRecvL2_blk0%" : term => do
+  let some (bOut, _) ← mkFastEntryBlockEq? false | throwError "failed to build blk0"
+  return bOut
+
+local elab "__statesRecvL2_entry_eq_prf%" : term => do
+  let some (_, prf) ← mkFastEntryBlockEq? true | throwError "failed to build entry eq"
+  return prf
+
+set_option maxRecDepth 20000 in
+private def statesRecvL2_blk0 : ProofLib.V4.V4Block := __statesRecvL2_blk0%
+
+set_option maxRecDepth 20000 in
+private theorem statesRecvL2_entry_eq :
+    statesRecvL2.blocks[statesRecvL2.entry]? = some statesRecvL2_blk0 :=
+  __statesRecvL2_entry_eq_prf%
+
+private meta partial def patchL2BlockGets
+    (seen : Std.HashMap Lean.Expr Lean.Expr) (e : Lean.Expr) :
+    Lean.MetaM (Std.HashMap Lean.Expr Lean.Expr × Lean.Expr) := do
+  if let some cached := seen[e]? then
+    return (seen, cached)
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  if fn.isConstOf ``ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock && args.size == 9 then
+    -- #[lm, fn1, hints, blkId, b0, bOut, hRo, hGet, hRaise]
+    let blkIdE := args[3]!
+    let b0E := args[4]!
+    let hGet := args[7]!
+    let mut newArgs := args
+    if hGet.isAppOf ``Eq.refl then
+      let idxW ← Lean.Meta.whnf blkIdE
+      let idxOpt : Option Nat := match idxW.cleanupAnnotations with
+        | .lit (.natVal n) => some n
+        | .const ``Nat.zero _ => some 0
+        | _ => none
+      if let some k := idxOpt then
+        let l1Blocks := Lean.mkApp (Lean.mkConst ``ProofLib.V4.V4Fn.blocks)
+          (Lean.mkConst ``GeneratedLean.VDec.SpqrV5StatesRecvDecomp.spqrStatesRecv_l1)
+        if let some bOrig ← extractBlockAt? l1Blocks k then
+          let optBlk := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``ProofLib.V4.V4Block)
+          let someOrig := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``ProofLib.V4.V4Block) bOrig
+          let h0 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optBlk someOrig
+          let hp := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``ProofLib.V4.V4Block) b0E
+          let hGetFast := Lean.mkAppN (Lean.mkConst ``statesRecvPatchFn_getElem?_eq_of_eq)
+            #[blkIdE, bOrig, b0E, h0, hp]
+          newArgs := newArgs.set! 7 hGetFast
+    let e' := Lean.mkAppN fn newArgs
+    return (seen.insert e e', e')
+  else if fn.isConstOf ``ProofLib.V4.L2.raiseFn_entry_block_eq_of_raiseBlock && args.size == 8 then
+    let e' := Lean.mkConst ``statesRecvL2_entry_eq
+    return (seen.insert e e', e')
+  match e with
+  | .app f a =>
+    let (s1, f') ← patchL2BlockGets seen f
+    let (s2, a') ← patchL2BlockGets s1 a
+    let e' := if f' == f && a' == a then e else .app f' a'
+    return (s2.insert e e', e')
+  | .lam n t b bi =>
+    let (s1, b') ← patchL2BlockGets seen b
+    let e' := if b' == b then e else .lam n t b' bi
+    return (s1.insert e e', e')
+  | .letE n t v b nd =>
+    let (s1, v') ← patchL2BlockGets seen v
+    let (s2, b') ← patchL2BlockGets s1 b
+    let e' := if v' == v && b' == b then e else .letE n t v' b' nd
+    return (s2.insert e e', e')
+  | .mdata d b =>
+    let (s1, b') ← patchL2BlockGets seen b
+    let e' := if b' == b then e else .mdata d b'
+    return (s1.insert e e', e')
+  | _ => return (seen, e)
+
+local elab "fast_prog_enter" : tactic => do
+  let g0 ← Lean.Elab.Tactic.getMainGoal
+  let gTmp ← g0.withContext do Lean.Meta.mkFreshExprMVar (← g0.getType)
+  Lean.Elab.Tactic.replaceMainGoal [gTmp.mvarId!]
+  Lean.Elab.Tactic.evalTactic (← `(tactic| prog_enter))
+  let prf ← Lean.instantiateMVars gTmp
+  let (_, prf') ← g0.withContext do patchL2BlockGets {} prf
+  g0.assign prf'
+
+local elab "fast_prog_steps_block" : tactic => do
+  let g0 ← Lean.Elab.Tactic.getMainGoal
+  let gTmp ← g0.withContext do Lean.Meta.mkFreshExprMVar (← g0.getType)
+  Lean.Elab.Tactic.replaceMainGoal [gTmp.mvarId!]
+  Lean.Elab.Tactic.evalTactic (← `(tactic| prog_steps_block))
+  let prf ← Lean.instantiateMVars gTmp
+  let (_, prf') ← g0.withContext do patchL2BlockGets {} prf
+  g0.assign prf'
+
+private theorem statesRecv_lift_local {F : ShaCompress} {K : MlKem}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    (deps : SpqrRecvDeps F K onExit pl ctx m)
+    (contracts : SpqrChunkedRecvContracts F K onExit pl ctx m)
+    (hctx : ctx ⊢ SpqrRecvCodeCtx pl) (hpl : SpqrRecvPlacement pl)
+    (abiSpec : AbiSpec)
+    (hstack : abiSpec.stackNeed = statesRecvStackNeed deps contracts)
+    (hpre_args : ∀ rb, abiSpec.pre rb = abiSpec.pre { x0 := rb.x0, x1 := rb.x1, x2 := rb.x2 })
+    (hpost_indep : ∀ rb rb', abiSpec.post rb rb' = abiSpec.post {} {})
+    (hok : ∀ (ab : AllocaId → BitVec 64) (x0 x1 x2 : BitVec 64) (v0 v1 v2 v3 : BitVec 128),
+      StatesRecvAbOk ab →
+      (ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes ∗
+        abiSpec.pre { x0 := x0, x1 := x1, x2 := x2 } ∗
+        ptsToUninit (ab 0) 4096) ⊢
+        ProofLib.V4.wpFnTerm ProofLib.Arm64.V4.arm64V4Arch .erased
+          (statesRecvEnvCtx deps contracts spqrStatesRecv_ccTable ab)
+          { tlsBase := 0#64 } statesRecvL2 ab
+          (fun _ => |==> (ptsToUninit (ab 0) 4096 ∗ abiSpec.post {} {}))
+          (fun _ => |==> abiSpec.post {} {})
+          (fun o _ => onExit o)
+          [.int .w64 x0, .int .w64 x1, .int .w64 x2, .v128 v0, .v128 v1, .v128 v2, .v128 v3]) :
+    AbiCallOk onExit (pl.atomAddr statesRecvAtom.id) ctx abiSpec :=
+  LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase.statesRecv_lift_abi
+    deps contracts spqrStatesRecv_ccTable spqrStatesRecv_hints spqrStatesRecv_l1 statesRecvL2
+    hctx hpl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl (by decide +kernel)
+    spqrStatesRecv_atom_ok
+    (by decide +kernel)
+    rfl rfl
+    (ProofLib.V4.L2.raiseFn_meta .erased (statesRecvPatchFn spqrStatesRecv_l1) {}).2.2
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    (by decide +kernel) (by decide +kernel)
+    abiSpec hstack hpre_args hpost_indep hok
+
 theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -228,8 +402,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
         (statesRecvPhysNeed deps contracts (.ct2Sampled s))
         (statesRecvSlotsNeed deps contracts (.ct2Sampled s))
         (statesRecvStackNeed deps contracts)) := by
-  v5_statesRecv_lift deps, contracts, hctx, hpl,
-    spqrStatesRecv_ccTable, spqrStatesRecv_hints, spqrStatesRecv_l1, statesRecvL2, spqrStatesRecv_atom_ok
+  refine statesRecv_lift_local deps contracts hctx hpl _ rfl (fun _ => rfl) (fun _ _ => rfl) ?_
   intro ab x0 x1 x2 v0 v1 v2 v3 hab
   dsimp only [statesRecvSpec]
   rw [AtomSep.sepConj_comm (ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes),
@@ -279,7 +452,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
   sep_rw [ptsToUninit_split2 (ab 0) 8 4088 (by omega)]
   prog_alloca_split (ab 0 + 8#64) into [424, 8, 8, 8, 8, 3632]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  prog_enter
+  fast_prog_enter
   prog_steps 7
   refine ProofLib.V4.Tactics.wpOps_assert_erased (A := ProofLib.Arm64.V4.arm64V4Arch) ?_ ?_
   · simp [ProofLib.V4.envGet, ProofLib.V4.Val.asBool, ProofLib.V4.evalCorePureOp,
@@ -299,7 +472,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
   sep_rw [hself_join]
   generalize hselfBs : (leBytes64 12#64 ++ (bs448 ++ leBytes64 s.uc.epoch)) = selfBs
   have hselfBs_len : selfBs.length = 464 := by rw [← hselfBs]; simp [hbs448_len]
-  prog_steps_block
+  fast_prog_steps_block
   simp (discharger := omega) only [ProofLib.V4.MemW.bytes, ← hselfBs,
     take_drop_selfPrefix, val_decodeLE_w64_slice, val_decodeLE_w128_slice,
     Nat.reduceSub, ProofLib.V4.Tactics.val_encodeLE_w64, ptsTo_leBytes64_eq_u64]
@@ -321,7 +494,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
       have h2 : BitVec.ule msg.epoch s.uc.epoch = false := by simp [BitVec.ule]; omega
       simp [h1, h2]
     prog_branch_false by exact hcond_false
-    prog_enter; prog_steps_block
+    fast_prog_enter; prog_steps_block
     have hno_ovf : ¬ (s.uc.epoch + 1#64 = 0#64) := fun hovf => by
       have hsum : (s.uc.epoch + 1#64).toNat = s.uc.epoch.toNat + 1 := by
         rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
@@ -329,7 +502,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
       omega
     prog_branch_false
     by_cases heq_next : msg.epoch = s.uc.epoch + 1#64
-    · prog_enter; prog_steps_block
+    · fast_prog_enter; prog_steps_block
       prog_branch_false
       have hgt_bv : msg.epoch > s.uc.epoch := BitVec.lt_def.mpr hgt
       have hbeq_next : (msg.epoch == s.uc.epoch + 1#64) = true := beq_iff_eq.mpr heq_next
@@ -351,7 +524,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
             CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic]; rfl
         rw [hrecv]
         v5_open_log_filter pl, dqLog, logVal, hlog_le
-        prog_enter
+        fast_prog_enter
         prog_steps_block
         have hle2 := logFilterOff_ule2 hlog_le
         prog_branch_true
@@ -361,7 +534,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
           [8, 8, 8, 8, 16, 8, 16, 8, 16, 8, 16, 8,
            16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 8]
         simp only [BitVec.add_assoc, BitVec.reduceAdd]
-        prog_enter; prog_steps_block
+        fast_prog_enter; prog_steps_block
         simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ProofLib.V4.Tactics.val_encodeLE_w128,
           ptsTo_leBytes64_eq_u64]
         have hlo := ptsTo_join_cells448_lo (ab 0 + 1808#64) bs448 (by omega)
@@ -404,8 +577,8 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
           simp only [ptsToCells, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd, BitVec.add_zero] at hbs56_split
           sep_rw [hbs56_split]
           prog_steps_block
-          prog_enter; prog_steps_block
-          prog_enter; prog_steps_block
+          fast_prog_enter; prog_steps_block
+          fast_prog_enter; prog_steps_block
           sep_rw [← hbs56_split]
           simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ptsTo_leBytes64_eq_u64]
           refine Entails.trans (by sep_perm : _ ⊢
@@ -455,7 +628,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
               sep_rw [h56_rec (outPtr + 8#64)
                 (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 56) (by omega))]
               sep_cancel
-    · prog_enter
+    · fast_prog_enter
       prog_alloca_split outPtr into [8, 1, 7, 8, 8, 928]
       prog_materialize (outPtr + 9#64)
       intro pad7 hpad7
@@ -476,7 +649,7 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
         (add_ofNat_bound (ptr := selfPtr) (n1 := 8) (n2 := 456) (by omega))
       simp only [BitVec.add_assoc, BitVec.reduceAdd] at hpack_self
       sep_rw [hpack_self]
-      prog_enter
+      fast_prog_enter
       prog_steps 1
       have hab_all :
           (ptsToU64 (ab 0) .full 0#64 ∗ ptsToUninit (ab 0 + 8#64) 424 ∗
@@ -546,8 +719,8 @@ theorem arm_ct2Sampled_ok {F : ShaCompress} {K : MlKem}
       · have heq : msg.epoch = s.uc.epoch := BitVec.eq_of_toNat_eq (by omega)
         rw [heq]; simp [BitVec.ule]
     prog_branch_true by exact hcond_true
-    prog_enter; prog_steps 2
-    prog_enter
+    fast_prog_enter; prog_steps 2
+    fast_prog_enter
     dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpTerm]
     rw [envGetList_rev37 _ rfl]
     dsimp only [List.reverse, List.reverseAux]
@@ -652,82 +825,247 @@ private theorem ekRecv_pack_ignore {F : ShaCompress}
     (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 528) (by omega))]
   sep_cancel
 
-local macro "finish_ek_ignore"
-    pl:ident m:ident
-    deps:ident contracts:ident ab:ident hab:ident outPtr:ident selfPtr:ident msgPtr:ident
-    dqMsg:ident dqLog:ident logVal:ident s:ident msg:ident msgPay:ident H520:ident
-    physAvail:ident slotsAvail:ident bs520:ident hout_bnd:ident hmsg_bnd:ident
-    hbs520_len:ident hrec_ek:ident hselfBs:ident houtBs:ident habLo_reclaim:ident
-    habHi_ignore_reclaim:ident hself_reclaim:ident hrecv_eq:ident : tactic => `(tactic| (
-  prog_alloca_split ($ab 0 + 464#64) into [16, 32, 8, 8, 16, 8, 352, 8, 16, 1776]
+private theorem ekRecv_finish_ignore {F : ShaCompress} {K : MlKem}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    (deps : SpqrRecvDeps F K onExit pl ctx m)
+    (contracts : SpqrChunkedRecvContracts F K onExit pl ctx m)
+    (ab : AllocaId → BitVec 64) (hab : StatesRecvAbOk ab)
+    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg dqLog : Dfrac) (logVal : BitVec 64)
+    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled
+      spqrPolyApi (spqrAuthApi F))
+    (msg : Message spqrPolyApi) (msgPay H520 : SepProp)
+    (physAvail slotsAvail : Nat)
+    (bs520 tail392 outBs : List (BitVec 8))
+    (hout_bnd : outPtr.toNat + 960 ≤ 2 ^ 64)
+    (hmsg_bnd : msgPtr.toNat + 48 ≤ 2 ^ 64)
+    (hbs520_len : bs520.length = 520)
+    (houtBs : outBs.length = 960)
+    (hrec_ek : ∀ q : BitVec 64, q.toNat + 528 ≤ 2 ^ 64 →
+      (ptsTo q .full bs520 ∗ ptsToU64 (q + 520#64) .full s.uc.epoch ∗ H520) ⊢
+        ChunkedEkReceivedCt1SampledOwn m.Block q .full s)
+    (habLo_reclaim :
+      (ptsToU64 (ab 0) .full 0#64 ∗ ptsToUninit (ab 0 + 8#64) 424) ⊢ |==> ptsToUninit (ab 0) 432)
+    (habHi_ignore_reclaim :
+      (ptsToUninit (ab 0 + 928#64) 1776 ∗
+        ptsTo (ab 0 + 2704#64) .full (leBytes128 (word128OfBytesLE bs520 480)) ∗
+        ptsToUninit (ab 0 + 2720#64) 1088 ∗
+        ptsTo (ab 0 + 3808#64) .full (leBytes128 (word128OfBytesLE bs520 504)) ∗
+        ptsToUninit (ab 0 + 3824#64) 272) ⊢ |==> ptsToUninit (ab 0 + 928#64) 3168)
+    (hself_reclaim :
+      (ptsTo selfPtr .full (leBytes64 10#64 ++ bs520) ∗
+        ptsToU64 (selfPtr + 528#64) .full s.uc.epoch ∗
+        ptsTo (selfPtr + 536#64) .full tail392) ⊢ |==> ptsToUninit selfPtr 928)
+    (hrecv_eq : States.recv K (.ekReceivedCt1Sampled s) msg =
+      .ok { key := none, state := .ekReceivedCt1Sampled s }) :
+    (ptsTo (ab 0 + 3808#64) .full (leBytes128 (word128OfBytesLE bs520 504)) ∗
+      ptsToU64 (ab 0 + 448#64) .full (word64OfBytesLE bs520 448) ∗
+      ptsTo (ab 0 + 2704#64) .full (leBytes128 (word128OfBytesLE bs520 480)) ∗
+      ptsToU64 (ab 0 + 440#64) .full (word64OfBytesLE bs520 72) ∗
+      ptsToU64 (ab 0 + 432#64) .full (word64OfBytesLE bs520 456) ∗
+      ptsToU64 (ab 0 + 456#64) .full (word64OfBytesLE bs520 8) ∗
+      ptsTo outPtr .full outBs ∗
+      ptsTo selfPtr .full (leBytes64 10#64 ++ bs520) ∗
+      ptsToU64 (ab 0) .full 0#64 ∗
+      ptsToUninit (ab 0 + 8#64) 424 ∗
+      ptsToUninit (ab 0 + 464#64) 2240 ∗
+      ptsToUninit (ab 0 + 2720#64) 1088 ∗
+      ptsToUninit (ab 0 + 3824#64) 272 ∗
+      ptsTo (pl.atomAddr statesRecvJtAtom.id + 16#64) .discarded [55#8, 2#8] ∗
+      H520 ∗
+      ptsToU64 (selfPtr + 528#64) .full s.uc.epoch ∗
+      ptsTo (selfPtr + 536#64) .full tail392 ∗
+      ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes ∗
+      ptsToU64 msgPtr dqMsg msg.epoch ∗
+      msgPay ∗
+      m.Heap physAvail slotsAvail ∗
+      LogFilterOff pl dqLog logVal) ⊢
+      ProofLib.V4.wpBlockTerm ProofLib.Arm64.V4.arm64V4Arch .erased
+        (statesRecvEnvCtx deps contracts spqrStatesRecv_ccTable ab) { }
+        statesRecvL2 ab
+        (fun _ => |==> (ptsToUninit (ab 0) 4096 ∗
+          RecvPostOut m.Heap m.Block outPtr selfPtr
+            (States.recv K (.ekReceivedCt1Sampled s) msg)
+            (⌜msgPtr.toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+            (LogFilterOff pl dqLog logVal) physAvail slotsAvail
+            (statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s))
+            (statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s))))
+        (fun _ => |==> RecvPostOut m.Heap m.Block outPtr selfPtr
+            (States.recv K (.ekReceivedCt1Sampled s) msg)
+            (⌜msgPtr.toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+            (LogFilterOff pl dqLog logVal) physAvail slotsAvail
+            (statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s))
+            (statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s)))
+        (fun o _ => onExit o) 117
+        [Val.int .w64 selfPtr, Val.int .w64 (word64OfBytesLE bs520 496),
+          Val.v128 (word128OfBytesLE bs520 400), Val.v128 (word128OfBytesLE bs520 432),
+          Val.int .w64 (outPtr + 264#64), Val.int .w64 outPtr,
+          Val.int .w64 (word64OfBytesLE bs520 120), Val.int .w64 (word64OfBytesLE bs520 464),
+          Val.int .w64 (word64OfBytesLE bs520 472), Val.int .w64 (word64OfBytesLE bs520 0),
+          Val.int .w64 (word64OfBytesLE bs520 48), Val.int .w64 (word64OfBytesLE bs520 24),
+          Val.int .w64 (word64OfBytesLE bs520 16), Val.int .w64 (word64OfBytesLE bs520 96),
+          Val.v128 (word128OfBytesLE bs520 176), Val.v128 (word128OfBytesLE bs520 32),
+          Val.v128 (word128OfBytesLE bs520 56), Val.v128 (word128OfBytesLE bs520 80),
+          Val.v128 (word128OfBytesLE bs520 104), Val.v128 (word128OfBytesLE bs520 128),
+          Val.v128 (word128OfBytesLE bs520 144), Val.v128 (word128OfBytesLE bs520 160),
+          Val.v128 (word128OfBytesLE bs520 272), Val.v128 (word128OfBytesLE bs520 304),
+          Val.v128 (word128OfBytesLE bs520 336), Val.v128 (word128OfBytesLE bs520 368),
+          Val.v128 (word128OfBytesLE bs520 192), Val.v128 (word128OfBytesLE bs520 208),
+          Val.v128 (word128OfBytesLE bs520 224), Val.v128 (word128OfBytesLE bs520 240),
+          Val.v128 (word128OfBytesLE bs520 256), Val.v128 (word128OfBytesLE bs520 288),
+          Val.v128 (word128OfBytesLE bs520 320), Val.v128 (word128OfBytesLE bs520 352),
+          Val.v128 (word128OfBytesLE bs520 384), Val.v128 (word128OfBytesLE bs520 416)] := by
+  prog_alloca_split (ab 0 + 464#64) into [16, 32, 8, 8, 16, 8, 352, 8, 16, 1776]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  rw [$hselfBs:ident]
-  prog_enter; prog_steps_block
-  have htake_drop_520' : ∀ (k n : Nat), 8 ≤ k → k - 8 + n ≤ ($bs520).length →
-      List.take n (List.drop k (leBytes64 10#64 ++ $bs520)) = List.take n (List.drop (k - 8) $bs520) := by
+  generalize hselfBs : (leBytes64 10#64 ++ bs520) = selfBs
+  have hselfBs_len : selfBs.length = 528 := by rw [← hselfBs]; simp [hbs520_len]
+  fast_prog_enter; prog_steps_block
+  have htake_drop_520' : ∀ (k n : Nat), 8 ≤ k → k - 8 + n ≤ bs520.length →
+      List.take n (List.drop k (leBytes64 10#64 ++ bs520)) = List.take n (List.drop (k - 8) bs520) := by
     intro k n hk hle
     rw [List.drop_append, AtomSep.Pure.leBytes64_length,
         List.drop_eq_nil_of_le (by simp; omega), List.nil_append]
-  simp (discharger := omega) only [ProofLib.V4.MemW.bytes, ← $hselfBs:ident,
-    htake_drop_520', val_decodeLE_w64_slice, val_decodeLE_w128_slice,
+  simp (discharger := omega) only [ProofLib.V4.MemW.bytes, ← hselfBs,
+    htake_drop_520', val_decodeLE_w128_slice,
     Nat.reduceSub, ProofLib.V4.Tactics.val_encodeLE_w64, ProofLib.V4.Tactics.val_encodeLE_w128,
     ptsTo_leBytes64_eq_u64]
-  prog_materialize ($ab 0 + 464#64); intro b432 hb432
-  prog_materialize ($ab 0 + 480#64); intro b448 hb448
-  prog_materialize ($ab 0 + 512#64); intro b480 hb480
-  prog_materialize ($ab 0 + 552#64); intro b520 hb520
-  sep_rw [ptsTo_bytes8_eq_u64 ($ab 0 + 512#64) b480 hb480]
-  sep_rw [join_b528_560 ($ab 0) (word128OfBytesLE $bs520 504) ($s).uc.epoch b520 hb520]
-  sep_rw [ptsTo_discarded_elim (($pl).atomAddr statesRecvJtAtom.id + 16#64) [0x37#8, 0x02#8]]
-  refine Entails.trans (by sep_perm : _ ⊢ ptsTo $outPtr .full _ ∗ _)
-    (Entails.trans (sepConj_mono_left _ (ptsTo_bupd_uninit_len (addr := $outPtr) $houtBs))
+  prog_materialize (ab 0 + 464#64); intro b432 hb432
+  prog_materialize (ab 0 + 480#64); intro b448 hb448
+  prog_materialize (ab 0 + 512#64); intro b480 hb480
+  prog_materialize (ab 0 + 552#64); intro b520 hb520
+  sep_rw [ptsTo_bytes8_eq_u64 (ab 0 + 512#64) b480 hb480]
+  sep_rw [join_b528_560 (ab 0) (word128OfBytesLE bs520 504) s.uc.epoch b520 hb520]
+  sep_rw [ptsTo_discarded_elim (pl.atomAddr statesRecvJtAtom.id + 16#64) [0x37#8, 0x02#8]]
+  refine Entails.trans (by sep_perm : _ ⊢ ptsTo outPtr .full _ ∗ _)
+    (Entails.trans (sepConj_mono_left _ (ptsTo_bupd_uninit_len (addr := outPtr) houtBs))
       (Entails.trans (AtomSep.bupd_frame_r _ _)
         (Entails.trans (AtomSep.bupd_mono ?_)
-          (bupd_elim_blk174 $deps $contracts $ab _ _ _))))
+          (bupd_elim_blk174 deps contracts ab _ _ _))))
   have hb496_len :
-      (leBytes128 (word128OfBytesLE $bs520 504) ++ (leBytes64 ($s).uc.epoch ++ b520)).length = 376 := by
+      (leBytes128 (word128OfBytesLE bs520 504) ++ (leBytes64 s.uc.epoch ++ b520)).length = 376 := by
     simp [hb520]
-  rw [$hrecv_eq:ident]
+  rw [hrecv_eq]
   refine Entails.trans ?_
-    (epilogue_174_finish_ok $deps $contracts $ab $hab $outPtr $selfPtr
+    (epilogue_174_finish_ok deps contracts ab hab outPtr selfPtr
       _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (word64OfBytesLE $bs520 456) (word64OfBytesLE $bs520 72)
-      (word64OfBytesLE $bs520 448) (word64OfBytesLE $bs520 8) (word64OfBytesLE b480 0)
-      b432 b448 (leBytes128 (word128OfBytesLE $bs520 504) ++ (leBytes64 ($s).uc.epoch ++ b520))
-      (leBytes128 (word128OfBytesLE $bs520 480)) _ _ _
-      (.ekReceivedCt1Sampled $s) (.ok { key := none, state := .ekReceivedCt1Sampled $s })
-      $H520 (⌜($msgPtr).toNat + 0x30 ≤ 2 ^ 64⌝ ∗ ptsToU64 $msgPtr $dqMsg ($msg).epoch ∗ $msgPay)
-      (LogFilterOff $pl $dqLog $logVal) $physAvail $slotsAvail $physAvail $slotsAvail
-      $hout_bnd hb432 hb448 hb496_len (by simp)
+      (word64OfBytesLE bs520 456) (word64OfBytesLE bs520 72)
+      (word64OfBytesLE bs520 448) (word64OfBytesLE bs520 8) (word64OfBytesLE b480 0)
+      b432 b448 (leBytes128 (word128OfBytesLE bs520 504) ++ (leBytes64 s.uc.epoch ++ b520))
+      (leBytes128 (word128OfBytesLE bs520 480)) _ _ _
+      (.ekReceivedCt1Sampled s) (.ok { key := none, state := .ekReceivedCt1Sampled s })
+      H520 (⌜msgPtr.toNat + 0x30 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+      (LogFilterOff pl dqLog logVal) physAvail slotsAvail physAvail slotsAvail
+      hout_bnd hb432 hb448 hb496_len (by simp)
       (Nat.sub_le _ _) (Nat.sub_le _ _)
-      $habLo_reclaim $habHi_ignore_reclaim $hself_reclaim ?_)
+      habLo_reclaim habHi_ignore_reclaim hself_reclaim ?_)
   · refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
         (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
           (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
             (sepConj_mono_right _ (sepConj_mono_left _
-              (pure_sepConj_intro_left $hmsg_bnd Entails.rfl))))))))))))))))))
+              (pure_sepConj_intro_left hmsg_bnd Entails.rfl))))))))))))))))))
     sep_cancel
   · simpa only [epilogueSliceBytes, Nat.zero_add] using
-      ekRecv_pack_ignore ($m).Block $outPtr (word64OfBytesLE b480 0) $s
-        $bs520 b432 b448 b520 $H520 $hout_bnd $hbs520_len hb432 hb448 hb520 $hrec_ek))
+      ekRecv_pack_ignore m.Block outPtr (word64OfBytesLE b480 0) s
+        bs520 b432 b448 b520 H520 hout_bnd hbs520_len hb432 hb448 hb520 hrec_ek
 
-local macro "finish_ek_ack"
-    F:ident K:ident pl:ident m:ident
-    deps:ident contracts:ident ab:ident hab:ident outPtr:ident selfPtr:ident msgPtr:ident
-    dqMsg:ident dqLog:ident logVal:ident s:ident msg:ident msgPay:ident
-    physAvail:ident slotsAvail:ident bs520:ident hout_bnd:ident hmsg_bnd:ident
-    hnp:ident hphys:ident hslots:ident _hbs520_len:ident hrec_ek:ident houtBs:ident
-    habLo_reclaim:ident hself_reclaim:ident heq:ident _hisAck:ident : tactic => `(tactic| (
-  have hgt_f : ¬ (($s).uc.epoch < ($msg).epoch) := by rw [$heq:ident]; exact BitVec.lt_irrefl _
-  have hlt_f : ¬ (($msg).epoch < ($s).uc.epoch) := by rw [$heq:ident]; exact BitVec.lt_irrefl _
-  have hrecv_unfold : States.recv $K (.ekReceivedCt1Sampled $s) $msg =
-      (do let s' ← StatesResult.ofPanic (($s).recv_ct1_ack $K ($msg).epoch)
+private theorem ekRecv_finish_ack {F : ShaCompress} {K : MlKem}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    (deps : SpqrRecvDeps F K onExit pl ctx m)
+    (contracts : SpqrChunkedRecvContracts F K onExit pl ctx m)
+    (ab : AllocaId → BitVec 64) (hab : StatesRecvAbOk ab)
+    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg dqLog : Dfrac) (logVal : BitVec 64)
+    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled
+      spqrPolyApi (spqrAuthApi F))
+    (msg : Message spqrPolyApi) (msgPay H520 : SepProp)
+    (physAvail slotsAvail : Nat)
+    (bs520 tail392 outBs : List (BitVec 8))
+    (hout_bnd : outPtr.toNat + 960 ≤ 2 ^ 64)
+    (hmsg_bnd : msgPtr.toNat + 48 ≤ 2 ^ 64)
+    (hnp : !(States.recv K (.ekReceivedCt1Sampled s) msg).isPanic = true)
+    (hphys : statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s) ≤ physAvail)
+    (hslots : statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s) ≤ slotsAvail)
+    (hbs520_len : bs520.length = 520)
+    (houtBs : outBs.length = 960)
+    (hrec_ek : ∀ q : BitVec 64, q.toNat + 528 ≤ 2 ^ 64 →
+      (ptsTo q .full bs520 ∗ ptsToU64 (q + 520#64) .full s.uc.epoch ∗ H520) ⊢
+        ChunkedEkReceivedCt1SampledOwn m.Block q .full s)
+    (habLo_reclaim :
+      (ptsToU64 (ab 0) .full 0#64 ∗ ptsToUninit (ab 0 + 8#64) 424) ⊢ |==> ptsToUninit (ab 0) 432)
+    (hself_reclaim :
+      (ptsTo selfPtr .full (leBytes64 10#64 ++ bs520) ∗
+        ptsToU64 (selfPtr + 528#64) .full s.uc.epoch ∗
+        ptsTo (selfPtr + 536#64) .full tail392) ⊢ |==> ptsToUninit selfPtr 928)
+    (heq : msg.epoch = s.uc.epoch)
+    (hisAck : (match msg.payload with | .ct1Ack true => true | .ekCt1Ack _ => true | _ => false) = true) :
+    (ptsTo (ab 0 + 3808#64) .full (leBytes128 (word128OfBytesLE bs520 504)) ∗
+      ptsToU64 (ab 0 + 448#64) .full (word64OfBytesLE bs520 448) ∗
+      ptsTo (ab 0 + 2704#64) .full (leBytes128 (word128OfBytesLE bs520 480)) ∗
+      ptsToU64 (ab 0 + 440#64) .full (word64OfBytesLE bs520 72) ∗
+      ptsToU64 (ab 0 + 432#64) .full (word64OfBytesLE bs520 456) ∗
+      ptsToU64 (ab 0 + 456#64) .full (word64OfBytesLE bs520 8) ∗
+      ptsTo outPtr .full outBs ∗
+      ptsTo selfPtr .full (leBytes64 10#64 ++ bs520) ∗
+      ptsToU64 (ab 0) .full 0#64 ∗
+      ptsToUninit (ab 0 + 8#64) 424 ∗
+      ptsToUninit (ab 0 + 464#64) 2240 ∗
+      ptsToUninit (ab 0 + 2720#64) 1088 ∗
+      ptsToUninit (ab 0 + 3824#64) 272 ∗
+      ptsTo (pl.atomAddr statesRecvJtAtom.id + 16#64) .discarded [55#8, 2#8] ∗
+      H520 ∗
+      ptsToU64 (selfPtr + 528#64) .full s.uc.epoch ∗
+      ptsTo (selfPtr + 536#64) .full tail392 ∗
+      ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes ∗
+      ptsToU64 msgPtr dqMsg msg.epoch ∗
+      msgPay ∗
+      m.Heap physAvail slotsAvail ∗
+      LogFilterOff pl dqLog logVal) ⊢
+      ProofLib.V4.wpBlockTerm ProofLib.Arm64.V4.arm64V4Arch .erased
+        (statesRecvEnvCtx deps contracts spqrStatesRecv_ccTable ab) { }
+        statesRecvL2 ab
+        (fun _ => |==> (ptsToUninit (ab 0) 4096 ∗
+          RecvPostOut m.Heap m.Block outPtr selfPtr
+            (States.recv K (.ekReceivedCt1Sampled s) msg)
+            (⌜msgPtr.toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+            (LogFilterOff pl dqLog logVal) physAvail slotsAvail
+            (statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s))
+            (statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s))))
+        (fun _ => |==> RecvPostOut m.Heap m.Block outPtr selfPtr
+            (States.recv K (.ekReceivedCt1Sampled s) msg)
+            (⌜msgPtr.toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+            (LogFilterOff pl dqLog logVal) physAvail slotsAvail
+            (statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s))
+            (statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s)))
+        (fun o _ => onExit o) 113
+        [Val.int .w64 (word64OfBytesLE bs520 496), Val.v128 (word128OfBytesLE bs520 400),
+          Val.v128 (word128OfBytesLE bs520 432), Val.int .w64 outPtr, Val.int .w64 s.uc.epoch,
+          Val.int .w64 msgPtr, Val.int .w64 (word64OfBytesLE bs520 120),
+          Val.int .w64 (word64OfBytesLE bs520 464), Val.int .w64 (ab 0 + 1808#64),
+          Val.int .w64 (ab 0 + 928#64), Val.int .w64 (word64OfBytesLE bs520 472),
+          Val.int .w64 msg.epoch, Val.int .w64 (word64OfBytesLE bs520 0),
+          Val.int .w64 (word64OfBytesLE bs520 48), Val.int .w64 (word64OfBytesLE bs520 24),
+          Val.int .w64 (word64OfBytesLE bs520 16), Val.int .w64 (word64OfBytesLE bs520 96),
+          Val.v128 (word128OfBytesLE bs520 176), Val.v128 (word128OfBytesLE bs520 32),
+          Val.v128 (word128OfBytesLE bs520 56), Val.v128 (word128OfBytesLE bs520 80),
+          Val.v128 (word128OfBytesLE bs520 104), Val.v128 (word128OfBytesLE bs520 128),
+          Val.v128 (word128OfBytesLE bs520 144), Val.v128 (word128OfBytesLE bs520 160),
+          Val.v128 (word128OfBytesLE bs520 272), Val.v128 (word128OfBytesLE bs520 304),
+          Val.v128 (word128OfBytesLE bs520 336), Val.v128 (word128OfBytesLE bs520 368),
+          Val.v128 (word128OfBytesLE bs520 192), Val.v128 (word128OfBytesLE bs520 208),
+          Val.v128 (word128OfBytesLE bs520 224), Val.v128 (word128OfBytesLE bs520 240),
+          Val.v128 (word128OfBytesLE bs520 256), Val.v128 (word128OfBytesLE bs520 288),
+          Val.v128 (word128OfBytesLE bs520 320), Val.v128 (word128OfBytesLE bs520 352),
+          Val.v128 (word128OfBytesLE bs520 384), Val.v128 (word128OfBytesLE bs520 416)] := by
+  have hgt_f : ¬ (s.uc.epoch < msg.epoch) := by rw [heq]; exact BitVec.lt_irrefl _
+  have hlt_f : ¬ (msg.epoch < s.uc.epoch) := by rw [heq]; exact BitVec.lt_irrefl _
+  have hrecv_unfold : States.recv K (.ekReceivedCt1Sampled s) msg =
+      (do let s' ← StatesResult.ofPanic (s.recv_ct1_ack K msg.epoch)
           .ok { key := none, state := .ct2Sampled s' }) := by
-    cases hpay : ($msg).payload with
+    cases hpay : msg.payload with
     | ct1Ack b =>
       cases b
-      · rw [hpay] at $_hisAck:ident; exact Bool.noConfusion $_hisAck
+      · rw [hpay] at hisAck; exact Bool.noConfusion hisAck
       · simp only [States.recv,
           CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled.epoch,
           hgt_f, hlt_f, hpay, ↓reduceIte]
@@ -736,60 +1074,60 @@ local macro "finish_ek_ack"
         CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled.epoch,
         hgt_f, hlt_f, hpay, ↓reduceIte]
     | none | hdr _ | ek _ | ct1 _ | ct2 _ =>
-      rw [hpay] at $_hisAck:ident; exact Bool.noConfusion $_hisAck
-  rw [hrecv_unfold] at $hnp:ident ⊢
-  cases hres : ($s).recv_ct1_ack $K ($msg).epoch with
+      rw [hpay] at hisAck; exact Bool.noConfusion hisAck
+  rw [hrecv_unfold] at hnp ⊢
+  cases hres : s.recv_ct1_ack K msg.epoch with
   | error err =>
     simp [hres, StatesResult.ofPanic, StatesResult.isPanic,
-      CryptoVerification.LibsignalSpqrV1.StatesError.isPanic, Bind.bind, Except.bind] at $hnp:ident
+      CryptoVerification.LibsignalSpqrV1.StatesError.isPanic, Bind.bind, Except.bind] at hnp
   | ok res =>
     simp only [StatesResult.ofPanic, Bind.bind, Except.bind]
-    v5_open_log_filter $pl, $dqLog, $logVal, hlog_le
-    prog_enter; prog_steps_block
+    v5_open_log_filter pl, dqLog, logVal, hlog_le
+    fast_prog_enter; prog_steps_block
     prog_branch_true by exact logFilterOff_ule2 hlog_le
-    prog_alloca_split ($ab 0 + 464#64) into [464, 456, 424, 528, 368]
+    prog_alloca_split (ab 0 + 464#64) into [464, 456, 424, 528, 368]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    prog_alloca_split ($ab 0 + 1808#64) into
+    prog_alloca_split (ab 0 + 1808#64) into
       [8, 8, 8, 8, 16, 8, 16, 8, 16, 8, 16, 8,
        16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
        8, 8, 8, 8, 16, 8, 16, 8]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    prog_enter; prog_steps_block
+    fast_prog_enter; prog_steps_block
     simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ProofLib.V4.Tactics.val_encodeLE_w128,
-      ptsTo_leBytes64_eq_u64, AtomSep.Pure.word128OfBytesLE_leBytes128]
-    have hlo := ptsTo_join_cells448_lo ($ab 0 + 1808#64) $bs520 (by omega)
-    have hhi := ptsTo_join_cells448_hi ($ab 0 + 1808#64) $bs520 (by omega)
-    have h72 := ptsTo_join_cells72_tail ($ab 0 + 1808#64) $bs520 (by omega)
-    have hjn1 := ptsTo_join_take_drop ($ab 0 + 1808#64) $bs520 (n := 192) (m := 256) (by omega)
-    have hjn2 := ptsTo_join_take_drop ($ab 0 + 1808#64) $bs520 (n := 448) (m := 72) (by omega)
-    rw [List.take_of_length_le (by omega : ($bs520).length ≤ 448 + 72)] at hjn2
+      ptsTo_leBytes64_eq_u64]
+    have hlo := ptsTo_join_cells448_lo (ab 0 + 1808#64) bs520 (by omega)
+    have hhi := ptsTo_join_cells448_hi (ab 0 + 1808#64) bs520 (by omega)
+    have h72 := ptsTo_join_cells72_tail (ab 0 + 1808#64) bs520 (by omega)
+    have hjn1 := ptsTo_join_take_drop (ab 0 + 1808#64) bs520 (n := 192) (m := 256) (by omega)
+    have hjn2 := ptsTo_join_take_drop (ab 0 + 1808#64) bs520 (n := 448) (m := 72) (by omega)
+    rw [List.take_of_length_le (by omega : bs520.length ≤ 448 + 72)] at hjn2
     simp only [BitVec.add_assoc, BitVec.reduceAdd] at hlo hhi h72 hjn1 hjn2
     sep_rw [hlo, hhi, hjn1, h72, hjn2]
-    have hpack_1808 := $hrec_ek ($ab 0 + 1808#64) (hab_ab_bnd $hab 1808 528 (by omega))
+    have hpack_1808 := hrec_ek (ab 0 + 1808#64) (hab_ab_bnd hab 1808 528 (by omega))
     simp only [BitVec.add_assoc, BitVec.reduceAdd] at hpack_1808
     sep_rw [hpack_1808]
-    sep_rw [logFilterOff_repack $pl $dqLog $logVal hlog_le]
+    sep_rw [logFilterOff_repack pl dqLog logVal hlog_le]
     apply wpOps_call_v5_void_args (nArgs := 3)
-      (abi := ekRecvCt1SampledRecvCt1AckSpec $F $K ($m).Heap ($m).Block
-        ($ab 0 + 928#64) ($ab 0 + 1808#64) $s ($msg).epoch res (LogFilterOff $pl $dqLog $logVal)
-        $physAvail $slotsAvail (($contracts).ekRecvAckPN ($s).uc.ct1.length)
-        ($contracts).ekRecvAckSlN ($contracts).ekRecvAckSN)
-      (xs := [$ab 0 + 928#64, $ab 0 + 1808#64, ($msg).epoch])
-      (Q := ptsToUninit ($ab 0 + 928#64) 456 ∗
-        ChunkedEkReceivedCt1SampledOwn ($m).Block ($ab 0 + 1808#64) .full $s ∗
-        ($m).Heap $physAvail $slotsAvail ∗ LogFilterOff $pl $dqLog $logVal)
-    · exact ⟨$ab 0 + 928#64, $ab 0 + 1808#64, $s, ($msg).epoch, res, $dqLog, $logVal,
-        $physAvail, $slotsAvail, rfl⟩
+      (abi := ekRecvCt1SampledRecvCt1AckSpec F K m.Heap m.Block
+        (ab 0 + 928#64) (ab 0 + 1808#64) s msg.epoch res (LogFilterOff pl dqLog logVal)
+        physAvail slotsAvail (contracts.ekRecvAckPN s.uc.ct1.length)
+        contracts.ekRecvAckSlN contracts.ekRecvAckSN)
+      (xs := [ab 0 + 928#64, ab 0 + 1808#64, msg.epoch])
+      (Q := ptsToUninit (ab 0 + 928#64) 456 ∗
+        ChunkedEkReceivedCt1SampledOwn m.Block (ab 0 + 1808#64) .full s ∗
+        m.Heap physAvail slotsAvail ∗ LogFilterOff pl dqLog logVal)
+    · exact ⟨ab 0 + 928#64, ab 0 + 1808#64, s, msg.epoch, res, dqLog, logVal,
+        physAvail, slotsAvail, rfl⟩
     · rfl
     · rfl
     · dsimp only [ekRecvCt1SampledRecvCt1AckSpec,
         LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase.regsOfGprList,
         List.getD_cons_zero, List.getD_cons_succ]
-      simp only [statesRecvPhysNeed, statesRecvSlotsNeed] at $hphys:ident $hslots:ident
+      simp only [statesRecvPhysNeed, statesRecvSlotsNeed] at hphys hslots
       exact pure_sepConj_intro_left
         ⟨rfl, rfl, rfl, hres,
-          hab_ab_al8 $hab 928 (by decide) (by omega), hab_ab_bnd $hab 928 456 (by omega),
-          hab_ab_al8 $hab 1808 (by decide) (by omega), hab_ab_bnd $hab 1808 528 (by omega),
+          hab_ab_al8 hab 928 (by decide) (by omega), hab_ab_bnd hab 928 456 (by omega),
+          hab_ab_al8 hab 1808 (by decide) (by omega), hab_ab_bnd hab 1808 528 (by omega),
           by omega, by omega⟩ Entails.rfl
     · sep_frame; exact Entails.rfl
     · dsimp only [ekRecvCt1SampledRecvCt1AckSpec]
@@ -797,8 +1135,8 @@ local macro "finish_ek_ack"
       rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun slotsAfter => ?_
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hpa, hsa⟩ => ?_
       dsimp only [ChunkedCt2SampledOwn, UnchunkedCt2SentOwn]
-      have hopen448 := relocatable_chunkedCt2Sampled_prefix ($m).Block res ($ab 0 + 928#64)
-        (hab_ab_bnd $hab 928 448 (by omega))
+      have hopen448 := relocatable_chunkedCt2Sampled_prefix m.Block res (ab 0 + 928#64)
+        (hab_ab_bnd hab 928 448 (by omega))
       dsimp only at hopen448
       sep_rw [hopen448]
       rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun bs448 => ?_
@@ -806,7 +1144,7 @@ local macro "finish_ek_ack"
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hbs448_len', h448_rec⟩ => ?_
       have hrec_ct2 : ∀ q : BitVec 64, q.toNat + 456 ≤ 2 ^ 64 →
           (ptsTo q .full bs448 ∗ ptsToU64 (q + 448#64) .full res.uc.epoch ∗ H448) ⊢
-            ChunkedCt2SampledOwn ($m).Block q .full res := fun q hq => by
+            ChunkedCt2SampledOwn m.Block q .full res := fun q hq => by
         dsimp only [ChunkedCt2SampledOwn, UnchunkedCt2SentOwn]
         refine pure_sepConj_intro_left hq ?_
         refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left
@@ -815,70 +1153,69 @@ local macro "finish_ek_ack"
         have hq_ep : q + 0x190#64 + 0x30#64 = q + 448#64 := by
           simp only [BitVec.add_assoc, BitVec.reduceAdd]
         rw [hq_ep]; sep_rw [h448p]; sep_perm
-      have h928_ep_addr : $ab 0 + 928#64 + 0x190#64 + 0x30#64 = $ab 0 + 1376#64 := by
+      have h928_ep_addr : ab 0 + 928#64 + 0x190#64 + 0x30#64 = ab 0 + 1376#64 := by
         simp only [BitVec.add_assoc, BitVec.reduceAdd]
       rw [h928_ep_addr]
-      have h448_lo := ptsTo_join_cells448_lo ($ab 0 + 928#64) bs448 (by omega)
-      have h448_hi := ptsTo_join_cells448_hi ($ab 0 + 928#64) bs448 (by omega)
-      have h448_jn := ptsTo_join_take_drop ($ab 0 + 928#64) bs448 (n := 192) (m := 256) (by omega)
+      have h448_lo := ptsTo_join_cells448_lo (ab 0 + 928#64) bs448 (by omega)
+      have h448_hi := ptsTo_join_cells448_hi (ab 0 + 928#64) bs448 (by omega)
+      have h448_jn := ptsTo_join_take_drop (ab 0 + 928#64) bs448 (n := 192) (m := 256) (by omega)
       rw [List.take_of_length_le (by omega : bs448.length ≤ 192 + 256)] at h448_jn
       simp only [BitVec.add_assoc, BitVec.reduceAdd] at h448_lo h448_hi h448_jn
       sep_rw [← h448_jn, ← h448_lo, ← h448_hi]
       prog_steps_block
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       sep_rw [h448_lo, h448_hi, h448_jn]
-      simp only [ProofLib.V4.MemW.bytes, val_decodeLE_w128_leBytes128,
-        ProofLib.V4.Tactics.val_encodeLE_w64, ptsTo_leBytes64_eq_u64]
+      simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ptsTo_leBytes64_eq_u64]
       rename_i v_undef hv_undef
       obtain ⟨x_u, hx_u⟩ := val_eq_64 hv_undef
       rw [hx_u]
-      prog_alloca_split ($ab 0 + 464#64) into [16, 32, 8, 8, 376, 8, 16]
+      prog_alloca_split (ab 0 + 464#64) into [16, 32, 8, 8, 376, 8, 16]
       simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      prog_materialize ($ab 0 + 464#64); intro b432 hb432
-      prog_materialize ($ab 0 + 480#64); intro b448 hb448
-      prog_materialize ($ab 0 + 512#64); intro b480 hb480
-      prog_materialize ($ab 0 + 528#64); intro b496 hb496
-      prog_materialize ($ab 0 + 912#64); intro b880 hb880
-      sep_rw [ptsTo_bytes8_eq_u64 ($ab 0 + 512#64) b480 hb480]
-      sep_rw [ptsTo_discarded_elim (($pl).atomAddr statesRecvJtAtom.id + 16#64) [0x37#8, 0x02#8]]
-      refine Entails.trans (by sep_perm : _ ⊢ ptsTo $outPtr .full _ ∗ _)
-        (Entails.trans (sepConj_mono_left _ (ptsTo_bupd_uninit_len (addr := $outPtr) $houtBs))
+      prog_materialize (ab 0 + 464#64); intro b432 hb432
+      prog_materialize (ab 0 + 480#64); intro b448 hb448
+      prog_materialize (ab 0 + 512#64); intro b480 hb480
+      prog_materialize (ab 0 + 528#64); intro b496 hb496
+      prog_materialize (ab 0 + 912#64); intro b880 hb880
+      sep_rw [ptsTo_bytes8_eq_u64 (ab 0 + 512#64) b480 hb480]
+      sep_rw [ptsTo_discarded_elim (pl.atomAddr statesRecvJtAtom.id + 16#64) [0x37#8, 0x02#8]]
+      refine Entails.trans (by sep_perm : _ ⊢ ptsTo outPtr .full _ ∗ _)
+        (Entails.trans (sepConj_mono_left _ (ptsTo_bupd_uninit_len (addr := outPtr) houtBs))
           (Entails.trans (AtomSep.bupd_frame_r _ _)
             (Entails.trans (AtomSep.bupd_mono ?_)
-              (bupd_elim_blk174 $deps $contracts $ab _ _ _))))
+              (bupd_elim_blk174 deps contracts ab _ _ _))))
       have habHi_ack_reclaim :
-          (ptsTo ($ab 0 + 928#64) .full bs448 ∗
-            ptsToU64 ($ab 0 + 1376#64) .full res.uc.epoch ∗
-            ptsToUninit ($ab 0 + 1384#64) 424 ∗ ptsToUninit ($ab 0 + 1808#64) 528 ∗
-            ptsToUninit ($ab 0 + 2336#64) 368 ∗
-            ptsTo ($ab 0 + 2704#64) .full (leBytes128 (word128OfBytesLE $bs520 480)) ∗
-            ptsToUninit ($ab 0 + 2720#64) 1088 ∗
-            ptsTo ($ab 0 + 3808#64) .full (leBytes128 (word128OfBytesLE $bs520 504)) ∗
-            ptsToUninit ($ab 0 + 3824#64) 272) ⊢ |==> ptsToUninit ($ab 0 + 928#64) 3168 := by
-        reclaim_from ($ab 0), 928#64
+          (ptsTo (ab 0 + 928#64) .full bs448 ∗
+            ptsToU64 (ab 0 + 1376#64) .full res.uc.epoch ∗
+            ptsToUninit (ab 0 + 1384#64) 424 ∗ ptsToUninit (ab 0 + 1808#64) 528 ∗
+            ptsToUninit (ab 0 + 2336#64) 368 ∗
+            ptsTo (ab 0 + 2704#64) .full (leBytes128 (word128OfBytesLE bs520 480)) ∗
+            ptsToUninit (ab 0 + 2720#64) 1088 ∗
+            ptsTo (ab 0 + 3808#64) .full (leBytes128 (word128OfBytesLE bs520 504)) ∗
+            ptsToUninit (ab 0 + 3824#64) 272) ⊢ |==> ptsToUninit (ab 0 + 928#64) 3168 := by
+        reclaim_from (ab 0), 928#64
       refine Entails.trans ?_
-        (epilogue_174_finish_ok $deps $contracts $ab $hab $outPtr $selfPtr
+        (epilogue_174_finish_ok deps contracts ab hab outPtr selfPtr
           _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-          (word64OfBytesLE $bs520 456) (word64OfBytesLE bs448 72) res.uc.epoch
+          (word64OfBytesLE bs520 456) (word64OfBytesLE bs448 72) res.uc.epoch
           (word64OfBytesLE bs448 8) (word64OfBytesLE b480 0)
           b432 b448 b496 b880 _ _ _
-          (.ekReceivedCt1Sampled $s) (.ok { key := none, state := .ct2Sampled res })
-          H448 (⌜($msgPtr).toNat + 0x30 ≤ 2 ^ 64⌝ ∗ ptsToU64 $msgPtr $dqMsg ($msg).epoch ∗ $msgPay)
-          (LogFilterOff $pl $dqLog $logVal) $physAvail $slotsAvail physAfter slotsAfter
-          $hout_bnd hb432 hb448 hb496 hb880
+          (.ekReceivedCt1Sampled s) (.ok { key := none, state := .ct2Sampled res })
+          H448 (⌜msgPtr.toNat + 0x30 ≤ 2 ^ 64⌝ ∗ ptsToU64 msgPtr dqMsg msg.epoch ∗ msgPay)
+          (LogFilterOff pl dqLog logVal) physAvail slotsAvail physAfter slotsAfter
+          hout_bnd hb432 hb448 hb496 hb880
           (by simp only [statesRecvPhysNeed]; omega) (by simp only [statesRecvSlotsNeed]; omega)
-          $habLo_reclaim habHi_ack_reclaim $hself_reclaim ?_)
+          habLo_reclaim habHi_ack_reclaim hself_reclaim ?_)
       · refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
           (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
             (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
               (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
                 (sepConj_mono_right _ (sepConj_mono_left _
-                  (pure_sepConj_intro_left $hmsg_bnd Entails.rfl))))))))))))))))))
+                  (pure_sepConj_intro_left hmsg_bnd Entails.rfl))))))))))))))))))
         sep_cancel
       · simpa only [epilogueSliceBytes, Nat.zero_add] using
-          ct2Sampled_pack_result ($m).Block $outPtr _ _ _
-            (word64OfBytesLE $bs520 456) (word64OfBytesLE b480 0) res
-            bs448 b432 b448 b496 b880 H448 $hout_bnd hbs448_len' hb432 hb448 hb496 hb880 hrec_ct2))
+          ct2Sampled_pack_result m.Block outPtr _ _ _
+            (word64OfBytesLE bs520 456) (word64OfBytesLE b480 0) res
+            bs448 b432 b448 b496 b880 H448 hout_bnd hbs448_len' hb432 hb448 hb496 hb880 hrec_ct2
 
 set_option maxHeartbeats 600000 in
 private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
@@ -931,9 +1268,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
             (LogFilterOff pl dqLog logVal) physAvail slotsAvail
             (statesRecvPhysNeed deps contracts (.ekReceivedCt1Sampled s))
             (statesRecvSlotsNeed deps contracts (.ekReceivedCt1Sampled s)) } := by
-  v5_statesRecv_lift deps, contracts, hctx, hpl,
-    spqrStatesRecv_ccTable, spqrStatesRecv_hints, spqrStatesRecv_l1, statesRecvL2,
-    spqrStatesRecv_atom_ok
+  refine statesRecv_lift_local deps contracts hctx hpl _ rfl (fun _ => rfl) (fun _ _ => rfl) ?_
   intro ab x0 x1 x2 v0 v1 v2 v3 hab
   dsimp only
   rw [sepConj_assoc, AtomSep.sepConj_left_comm]
@@ -989,7 +1324,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
   sep_rw [ptsToUninit_split2 (ab 0) 8 4088 (by omega)]
   prog_alloca_split (ab 0 + 8#64) into [424, 8, 8, 8, 8, 2240, 16, 1088, 16, 272]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  prog_enter
+  fast_prog_enter
   prog_steps 7
   refine ProofLib.V4.Tactics.wpOps_assert_erased (A := ProofLib.Arm64.V4.arm64V4Arch) ?_ ?_
   · simp [ProofLib.V4.envGet, ProofLib.V4.Val.asBool, ProofLib.V4.evalCorePureOp,
@@ -1006,7 +1341,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
   generalize hselfBs : (leBytes64 10#64 ++ bs520) = selfBs
   have hselfBs_len : selfBs.length = 528 := by rw [← hselfBs]; simp [hbs520_len]
   prog_materialize outPtr; intro outBs houtBs
-  prog_steps_block
+  fast_prog_steps_block
   have htake_drop_520 : ∀ (k n : Nat), 8 ≤ k → k - 8 + n ≤ bs520.length →
       List.take n (List.drop k (leBytes64 10#64 ++ bs520)) = List.take n (List.drop (k - 8) bs520) := by
     intro k n hk hle
@@ -1044,17 +1379,18 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
     · sep_rw [hopen]
       rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun R => ?_
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hclose => ?_
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       sep_rw [hclose]
       have hisAck : (match msg.payload with | .ct1Ack true => true | .ekCt1Ack _ => true | _ => false) = true := by
         simp [hpay_c]
-      finish_ek_ack F K pl m deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
-        physAvail slotsAvail bs520 hout_bnd hmsg_bnd hnp hphys hslots hbs520_len hrec_ek houtBs
-        habLo_reclaim hself_reclaim heq hisAck
+      exact Entails.trans (by sep_cancel)
+        (ekRecv_finish_ack deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
+          H520 physAvail slotsAvail bs520 tail392 outBs hout_bnd hmsg_bnd hnp hphys hslots hbs520_len
+          houtBs hrec_ek habLo_reclaim hself_reclaim heq hisAck)
     · sep_rw [hopen]
       rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun R => ?_
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hclose => ?_
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       have hne3_bv : (BitVec.zeroExtend 32 tag == 3#32) = false := by
         simp only [beq_eq_false_iff_ne]
         intro h; apply hne3
@@ -1062,7 +1398,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
         simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h1
         exact BitVec.eq_of_toNat_eq (by simp only [BitVec.toNat_ofNat]; omega)
       prog_branch_false by exact hne3_bv
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       have hne4_bv : (BitVec.truncate 32 (BitVec.zeroExtend 64 tag) != 4#32) = true := by
         simp only [bne_iff_ne]
         intro h; apply hne4
@@ -1087,18 +1423,19 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
           simp [States.recv,
             CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled.epoch,
             hgt_f, hlt_f, hpay]
-      finish_ek_ignore pl m deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
-        H520 physAvail slotsAvail bs520 hout_bnd hmsg_bnd hbs520_len hrec_ek hselfBs houtBs
-        habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq
+      exact Entails.trans (by sep_cancel)
+        (ekRecv_finish_ignore deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
+          H520 physAvail slotsAvail bs520 tail392 outBs hout_bnd hmsg_bnd hbs520_len houtBs hrec_ek
+          habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq)
     · sep_rw [hopen]
       rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun R => ?_
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hclose => ?_
-      prog_enter; prog_steps_block
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       cases b with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte] at hclose ⊢
-        prog_enter; prog_steps_block
+        fast_prog_enter; prog_steps_block
         sep_rw [hclose]
         have hrecv_eq : States.recv K (.ekReceivedCt1Sampled s) msg =
             .ok { key := none, state := .ekReceivedCt1Sampled s } := by
@@ -1107,18 +1444,20 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
           simp [States.recv,
             CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled.epoch,
             hgt_f, hlt_f, hpay_b]
-        finish_ek_ignore pl m deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
-          H520 physAvail slotsAvail bs520 hout_bnd hmsg_bnd hbs520_len hrec_ek hselfBs houtBs
-          habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq
+        exact Entails.trans (by sep_cancel)
+          (ekRecv_finish_ignore deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
+            H520 physAvail slotsAvail bs520 tail392 outBs hout_bnd hmsg_bnd hbs520_len houtBs hrec_ek
+            habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq)
       | true =>
         simp only [↓reduceIte] at hclose ⊢
-        prog_enter; prog_steps_block
+        fast_prog_enter; prog_steps_block
         sep_rw [hclose]
         have hisAck : (match msg.payload with | .ct1Ack true => true | .ekCt1Ack _ => true | _ => false) = true := by
           simp [hpay_b]
-        finish_ek_ack F K pl m deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
-          physAvail slotsAvail bs520 hout_bnd hmsg_bnd hnp hphys hslots hbs520_len hrec_ek houtBs
-          habLo_reclaim hself_reclaim heq hisAck
+        exact Entails.trans (by sep_cancel)
+          (ekRecv_finish_ack deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
+            H520 physAvail slotsAvail bs520 tail392 outBs hout_bnd hmsg_bnd hnp hphys hslots hbs520_len
+            houtBs hrec_ek habLo_reclaim hself_reclaim heq hisAck)
   · by_cases hlt : msg.epoch < s.uc.epoch
     · have hlt_n : msg.epoch.toNat < s.uc.epoch.toNat := by simpa [BitVec.lt_def] using hlt
       have hcond_ne :
@@ -1128,7 +1467,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
         have h1 : BitVec.ule s.uc.epoch msg.epoch = false := by simp [BitVec.ule]; omega
         simp [h1]
       prog_branch_false by exact hcond_ne
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       prog_branch_true by
         have h1 : BitVec.ule s.uc.epoch msg.epoch = false := by simp [BitVec.ule]; omega
         simp [h1]
@@ -1137,9 +1476,10 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
         have hgt_f : ¬ (msg.epoch > s.uc.epoch) := by simp only [GT.gt, BitVec.lt_def] at hlt ⊢; omega
         simp [States.recv,
           CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled.epoch, hgt_f, hlt]
-      finish_ek_ignore pl m deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
-        H520 physAvail slotsAvail bs520 hout_bnd hmsg_bnd hbs520_len hrec_ek hselfBs houtBs
-        habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq
+      exact Entails.trans (by sep_cancel)
+        (ekRecv_finish_ignore deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal s msg msgPay
+          H520 physAvail slotsAvail bs520 tail392 outBs hout_bnd hmsg_bnd hbs520_len houtBs hrec_ek
+          habLo_reclaim habHi_ignore_reclaim hself_reclaim hrecv_eq)
     · have hgt : msg.epoch > s.uc.epoch := by
         simp only [GT.gt, BitVec.lt_def] at hlt ⊢
         have hne : msg.epoch.toNat ≠ s.uc.epoch.toNat := fun h => heq (BitVec.eq_of_toNat_eq h)
@@ -1153,7 +1493,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
         have h2 : BitVec.ule msg.epoch s.uc.epoch = false := by simp [BitVec.ule]; omega
         simp [h1, h2]
       prog_branch_false by exact hcond_ne
-      prog_enter; prog_steps_block
+      fast_prog_enter; prog_steps_block
       prog_branch_false by
         have h1 : BitVec.ule s.uc.epoch msg.epoch = true := by simp [BitVec.ule]; omega
         have h2 : BitVec.ule msg.epoch s.uc.epoch = false := by simp [BitVec.ule]; omega
@@ -1175,7 +1515,7 @@ private theorem arm_ekReceivedCt1Sampled_core {F : ShaCompress} {K : MlKem}
       have hpad7 : ((outBs.drop 9).take 7).length = 7 := by simp [houtBs]
       have hpad8 : ((outBs.drop 24).take 8).length = 8 := by simp [houtBs]
       have htail928 : (outBs.drop 32).length = 928 := by simp [houtBs]
-      prog_enter
+      fast_prog_enter
       prog_steps_block
       apply wpOps_call_dropGlue
         (Own := ChunkedEkReceivedCt1SampledOwn m.Block (selfPtr + 8#64) .full s)

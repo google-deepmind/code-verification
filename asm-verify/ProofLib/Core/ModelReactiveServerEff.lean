@@ -273,35 +273,40 @@ theorem adequacy_safeRunEff_from_core {State Regs DivW : Type}
     (hexec : iprop(ownFragCore A.view DivW f0 ∗ ownEffFragCore A.view DivW fEff) ⊢
       ExecAtEffRawCore A onExit entryPc)
     (hsig : SigStateInvCore (A.view.stateOs s0))
-    (hinv : A.view.stateInv s0 := by trivial) :
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit eff0 s0 := by
   let onStopFalse : StopPredCore State := fun _ _ => False
+  let onStopFalseMon : StopPredMonCore State := fun _ => onStopFalse
   have h1 : iprop(ownFragCore A.view DivW f0 ∗ ownEffFragCore A.view DivW fEff) ⊢
       iprop(⌜A.view.stateStatus s0 = .Running ∧ A.statePc s0 = entryPc ∧
           ([s0] : List State).getLast? = some s0 ∧
           (false = true → eff0 = traceEffectsCore A.stepEffects [s0])⌝ -∗
         (StateInterpCore A.view DivW s0 ∗
           StopTraceEffInterpCore A.view DivW onStopFalse [s0] true eff0 (A.stateDit s0) memCap none) -∗
-        |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore onStopFalse none) [s0] eff0 s0⌝) := by
+        |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] eff0 s0⌝) := by
     have hexec' := hexec.trans Iris.BI.and_elim_l
     unfold ExecAtEffStrictRawCore at hexec'
-    exact ((((((hexec'.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopFalse))).trans
+    exact (((((((hexec'.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopFalseMon))).trans
       (Iris.BI.forall_elim (none : Option Nat))).trans
       (Iris.BI.forall_elim [s0])).trans (Iris.BI.forall_elim eff0)).trans
-      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0)
+      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim false)).trans
+      (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0)
   have h2 :
       iprop((StateInterpCore A.view DivW s0 ∗
           StopTraceEffInterpCore A.view DivW onStopFalse [s0] true eff0 (A.stateDit s0) memCap none) ∗
         (ownFragCore A.view DivW f0 ∗ ownEffFragCore A.view DivW fEff)) ⊢
-        |==> (⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore onStopFalse none) [s0] eff0 s0⌝ :
+        |==> (⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] eff0 s0⌝ :
           Iris.UPred (WorldURCore A.view DivW)) := by
     have h1' : iprop(ownFragCore A.view DivW f0 ∗ ownEffFragCore A.view DivW fEff) ⊢
         iprop((StateInterpCore A.view DivW s0 ∗
             StopTraceEffInterpCore A.view DivW onStopFalse [s0] true eff0 (A.stateDit s0) memCap none) -∗
-          |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit (addHorizonCore onStopFalse none) [s0] eff0 s0⌝) :=
+          |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] eff0 s0⌝) :=
       (pure_sep_intro_l_core ⟨hrun, hpc, rfl, fun h => nomatch h⟩ h1).trans
         (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
     exact Iris.BI.sep_symm.trans ((Iris.BI.sep_mono h1' .rfl).trans (Iris.BI.wand_elim .rfl))
@@ -313,7 +318,7 @@ theorem adequacy_safeRunEff_from_core {State Regs DivW : Type}
         (Iris.UORA.unit : GhostUR)))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr ⟨hva, hsig, hinv, hrel⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr ⟨hva, hsig, hinv, hrel, hmon, hhw⟩
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
         (And.intro (fun _ h => nomatch h)
           (And.intro (fun _ h => nomatch h)
@@ -328,7 +333,8 @@ theorem adequacy_safeRunEff_from_core {State Regs DivW : Type}
           UPred.ownM (authStateCore A.view s0,
             (authStopTraceEffCore onStopFalse [s0] true eff0 (A.stateDit s0) memCap none,
               (Iris.UORA.unit : GhostUR))) := by
-      unfold StateInterpCore StateInterpOomCore StopTraceEffInterpCore stopTraceWorldCore
+      unfold StateInterpCore StateInterpOomMonCore StopTraceEffInterpCore StopTraceEffInterpMonCore
+        stopTraceWorldCore
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext
@@ -351,7 +357,8 @@ theorem adequacy_safeRunEff_from_core {State Regs DivW : Type}
   have hown0 : (UPred.ownM x0) 0 ⟨x0, hv0⟩ := Iris.ORA.ordN_refl _
   exact SafeRunTraceEffCore.to_safeRunEff
     (fun _ _ h => by rcases h with h | ⟨_, h, _⟩ <;> exact nomatch h)
-    (h3 0 ⟨x0, hv0⟩ hown0)
+    (SafeRunTraceEffMonCore.to_safeRunTraceEff (onStop := addHorizonCore onStopFalse none)
+      (h3 0 ⟨x0, hv0⟩ hown0))
 
 /-- Syscall-channel adequacy for `ExecAtEffRawCore` starting from any state `s0` and any
     accumulated effect prefix `eff0`, seeding `ownSyscallTraceCore (syscallTrace eff0)` with
@@ -369,13 +376,16 @@ theorem adequacy_safeRunEff_sysc_from_core {State Regs DivW : Type}
         ownEffFragCore A.view DivW (syscInitEffFragCore (syscallTrace eff0))) ⊢
       ExecAtEffRawCore A onExit entryPc)
     (hsig : SigStateInvCore (A.view.stateOs s0))
-    (hinv : A.view.stateInv s0 := by trivial) :
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit eff0 s0 :=
   adequacy_safeRunEff_from_core A eff0 none (syscInitEffFragCore (syscallTrace eff0))
     hrun hpc hva hrel
     ⟨trivial, trivial, rfl, trivial, (fun _ h => nomatch h), trivial, Nat.zero_le _,
       (fun h => nomatch h), (fun _ h => nomatch h)⟩
-    hexec hsig hinv
+    hexec hsig hinv hmon hhw
 
 /-! ## 4. Whole-Binary Effect-Traced `ElfPartialRunsTo` Bridges -/
 

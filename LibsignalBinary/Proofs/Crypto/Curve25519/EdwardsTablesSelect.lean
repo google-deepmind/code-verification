@@ -17,6 +17,7 @@ import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 import GeneratedLean.VDec.C25519V5AffineNielsSelectDecomp
 import GeneratedLean.VDec.C25519V5ProjNielsSelectDecomp
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `LookupTable::{Affine,Projective}NielsPoint::select` (`EdwardsTablesSelect`)
@@ -32,6 +33,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesSelect
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

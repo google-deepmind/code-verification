@@ -28,6 +28,7 @@ import GeneratedLean.VDec.ProtoV5PreKeyDeserDecomp
 import ProofLib.Arm64.V5
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.DropGlue
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Unified `P043` `PreKeyRecord::deserialize` ProofLib V5 Proof & `MallocngIface` Contracts (`Protocol.CodecsPreKey`)
@@ -131,6 +132,7 @@ open GeneratedLean.VDec.ProtoV5PreKeyDeserDecomp (
   protoPreKeyDeser_atom_ok protoPreKeyDeser_no_tpidr
 )
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 attribute [local irreducible] prostDecodeSubStack PreKeyRecordResultOwn
 

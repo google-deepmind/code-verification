@@ -273,7 +273,6 @@ local macro "step_bwd_byte" "(" A:ident "," buf:ident "," bs:ident "," dstOff:id
 
 public section
 
-set_option maxRecDepth 2000 in
 theorem memmove_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement}
     {ctx : X86.SepProp} [X86.SepPersistent ctx]
     (buf : BitVec 64) (bs : List (BitVec 8)) (dstOff srcOff : Nat)

@@ -132,7 +132,7 @@ private theorem agrees_writeRsp {locMap : X86LocMap} {env : List Val} {rb : X86R
   · rename_i heq; subst heq; injection hl with hw; subst hw; simpa [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_same] using hAt
   · rename_i hne; rw [envGet_shift_agree hag hl]; cases l with
     | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hne (congrArg X86Loc.gpr h))]
-    | xmm _ => rfl | flag f => cases f <;> rfl
+    | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 /-! ## 1. Shape 1: Multi-Effect RMW (`add [base + disp], src32`) -/
 
@@ -259,7 +259,7 @@ theorem l1_rule_add_mem32_reg32 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc 
       · cases hl
       · rename_i hne; rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [env', List.cons_append, List.nil_append, envGet_cons_succ, hv0]
         cases l with
-        | gpr _ => rfl | xmm _ => rfl
+        | gpr _ | xmm _ | ymmHi _ => rfl
         | flag f => cases f with
           | cf => exact absurd (by simp) (hnot 6) | of => exact absurd (by simp) (hnot 5) | zf => exact absurd (by simp) (hnot 3)
           | sf => exact absurd (by simp) (hnot 2) | pf => exact absurd (by simp) (hnot 0) | af => exact absurd rfl hne | df => simp [x86LocEnv, X86Regs.setRFlags, hdf]
@@ -296,7 +296,7 @@ theorem l1_rule_mov_al_bl {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : BitV
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
     simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, x86LocEnv, X86Regs.writeReg8, X86Regs.readReg8, X86Regs.readReg64, X86.Reg8.toReg64, X86.Reg8.isHigh, regFile_get_set_same, ↓reduceIte, Bool.false_eq_true]; exact congrArg (Val.int .w64) hIns
   · rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [envGet_cons_succ, hv0]
-    cases l with | gpr r => simp [x86LocEnv, X86Regs.writeReg8, X86Regs.readReg64, X86.Reg8.toReg64, regFile_get_set_ne _ (fun h : r = .rax => hnot 0 (by subst h; simp))] | xmm _ => rfl | flag f => cases f <;> rfl
+    cases l with | gpr r => simp [x86LocEnv, X86Regs.writeReg8, X86Regs.readReg64, X86.Reg8.toReg64, regFile_get_set_ne _ (fun h : r = .rax => hnot 0 (by subst h; simp))] | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 /-- L2 fold for Shape 2: `trunc .w64 .w8` after `movAlBlOps` folds via `trunc_w8_insertBits_low8`. -/
 theorem l1_rule_mov_al_bl_trunc_fold {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {locMap : X86LocMap} {vRax vRbx : VarId} {rb : X86Regs} {env : List Val}
@@ -338,7 +338,7 @@ theorem l1_rule_inc_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : BitV
     · rename_i hne; rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [envGet_cons_succ, hv0]
       cases l with
       | gpr r => simp [x86LocEnv, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64, X86Regs.readReg64, regFile_get_set_ne _ (fun h : r = dst => hnot 6 (by subst h; simp))]
-      | xmm _ => rfl
+      | xmm _ | ymmHi _ => rfl
       | flag f => cases f with
         | cf => rfl | df => rfl | af => exact absurd rfl hne
         | zf => exact absurd (by simp) (hnot 4) | sf => exact absurd (by simp) (hnot 3) | of => exact absurd (by simp) (hnot 2) | pf => exact absurd (by simp) (hnot 0)
@@ -361,7 +361,7 @@ theorem l1_rule_imul_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : Bit
     rw [ctx.hLogic]; simp only [x86Ipm_sepForall, x86Ipm_sepImp, x86Ipm_pure]
     exact X86.Entails.trans (undef2_elim (v1 := .bool rbF.rflags.sf) (v2 := .bool rbF.rflags.zf) rfl rfl) (undef2_elim (v1 := .bool rbF.rflags.af) (v2 := .bool rbF.rflags.pf) rfl rfl)
   · have hMul := bv_ofInt_mul64 (rb.readReg64 dst) (rb.readReg64 src); have hOvf := bv_imul64_ovf_eq (rb.readReg64 dst) (rb.readReg64 src)
-    rcases hAgEx with ⟨hr, hxm, ⟨hcf, _, _, _, _, hof, hdf⟩, _⟩
+    rcases hAgEx with ⟨hr, hxm, ⟨hcf, _, _, _, _, hof, hdf⟩, _, hvh⟩
     refine x86EnvAgrees_update hag (xs := xs) (fun l v hm => ?_) (fun l hnot _ => ?_)
     · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
       rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -372,6 +372,7 @@ theorem l1_rule_imul_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : Bit
     · cases l with
       | gpr r => simp [x86LocEnv, X86Regs.readReg64, (hr r (by simp)).symm, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64, regFile_get_set_ne _ (fun h : r = dst => hnot 5 (by subst h; simp))]
       | xmm x => simp [x86LocEnv, X86Regs.readXmm, hxm, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64]
+      | ymmHi x => simp [x86LocEnv, X86Regs.readYmmHi, hvh, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64]
       | flag f => cases f with
         | df => simp [x86LocEnv, hdf.symm, X86Regs.setRFlags]
         | cf => exact absurd (by simp) (hnot 4) | of => exact absurd (by simp) (hnot 4) | sf => exact absurd (by simp) (hnot 3) | zf => exact absurd (by simp) (hnot 2) | af => exact absurd (by simp) (hnot 1) | pf => exact absurd (by simp) (hnot 0)
@@ -389,7 +390,7 @@ theorem l1_rule_bsf_reg64 (ctx : X86L1Ctx x86V4Arch) (hlm : ctx.lm = .erased)
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap (bsfReg64LocMap locMap dst) [.isaRaw rawBsf64 [vDst, vSrc]] := by
   intro rb env k _; refine l1_start fun hag => ?_; have hD := x86EnvAgrees_lookup_gpr hag hDst; have hS := x86EnvAgrees_lookup_gpr hag hSrc
   refine reaches_lift_undef (X86.step_bsf_reg (cfg := ctx.runCfg) (sz := .Q64) hext hpos hle15 hdec) fun rbF hAgEx => ?_
-  rcases hAgEx with ⟨hr, hxm, ⟨_, _, _, hzf, _, _, hdf⟩, _⟩
+  rcases hAgEx with ⟨hr, hxm, ⟨_, _, _, hzf, _, _, hdf⟩, _, hvh⟩
   let outs : List Val := [.int .w64 (rbF.readReg64 dst), .bool rbF.rflags.zf, .bool rbF.rflags.cf, .bool rbF.rflags.pf, .bool rbF.rflags.af, .bool rbF.rflags.sf, .bool rbF.rflags.of]
   refine ⟨outs.reverse ++ env, ?_, ?_, rfl⟩
   · rw [hlm]
@@ -407,6 +408,7 @@ theorem l1_rule_bsf_reg64 (ctx : X86L1Ctx x86V4Arch) (hlm : ctx.lm = .erased)
     · cases l with
       | gpr r => have hrf := (hr r (by simp)).symm; have hne : r ≠ dst := fun h => hnot 6 (by subst h; simp); cases hScan : X86.lowestSetBitAux (rb.readReg64 src) 64 64 <;> simp only [X86Regs.readRegSize, X86.OpSize.bits, hScan] at hrf <;> simp [x86LocEnv, X86Regs.readReg64, hrf, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64, regFile_get_set_ne _ hne]
       | xmm x => cases hScan : X86.lowestSetBitAux (rb.readReg64 src) 64 64 <;> simp only [X86Regs.readRegSize, X86.OpSize.bits, hScan] at hxm <;> simp [x86LocEnv, X86Regs.readXmm, hxm, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64]
+      | ymmHi x => cases hScan : X86.lowestSetBitAux (rb.readReg64 src) 64 64 <;> simp only [X86Regs.readRegSize, X86.OpSize.bits, hScan] at hvh <;> simp [x86LocEnv, X86Regs.readYmmHi, hvh, X86Regs.setRFlags, X86Regs.writeRegSize, X86Regs.writeReg64]
       | flag f => cases f with
         | df => cases hScan : X86.lowestSetBitAux (rb.readReg64 src) 64 64 <;> simp only [X86Regs.readRegSize, X86.OpSize.bits, hScan] at hdf <;> simp [x86LocEnv, hdf.symm, X86Regs.setRFlags]
         | zf => exact absurd (by simp) (hnot 5) | cf => exact absurd (by simp) (hnot 4) | pf => exact absurd (by simp) (hnot 3) | af => exact absurd (by simp) (hnot 2) | sf => exact absurd (by simp) (hnot 1) | of => exact absurd (by simp) (hnot 0)
@@ -467,7 +469,7 @@ theorem l1_rule_shl64_cl_nonzero {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hl
   have hMask : X86.opSizeMask .Q64 = BitVec.allOnes 64 := rfl; have hGe64 : ¬(((rb.readReg8 .cl).toNat &&& 63) ≥ 64) := by omega
   have hLe64 : ((rb.readReg8 .cl).toNat &&& 63) ≤ 64 := by omega
   have hMod : (rb.readReg64 .rcx &&& 63#64).toNat % 64 = (rb.readReg8 .cl).toNat &&& 63 := by rw [Nat.mod_eq_of_lt hCntLt, hCntNat]
-  rcases hAgEx with ⟨hr, hxm, ⟨hcf, _, _, _, _, _, hdf⟩, _⟩; let cnt := rb.readReg64 .rcx &&& 63#64
+  rcases hAgEx with ⟨hr, hxm, ⟨hcf, _, _, _, _, _, hdf⟩, _, hvh⟩; let cnt := rb.readReg64 .rcx &&& 63#64
   let env' : List Val := [.bool rbF.rflags.of, .bool rbF.rflags.of, .bool ((rb.readReg64 dst <<< ((cnt - 1#64).toNat % 64)).slt 0#64), .bool ((rb.readReg64 dst <<< ((cnt - 1#64).toNat % 64)).slt 0#64), .int .w64 (rb.readReg64 dst <<< ((cnt - 1#64).toNat % 64)), .int .w64 (cnt - 1#64), .int .w64 (rb.readReg64 dst <<< (cnt.toNat % 64)), .int .w64 1#64, .bool false, .int .w64 0#64, .int .w64 cnt, .int .w64 63#64] ++ env
   refine ⟨env', ?_, ?_, rfl⟩
   · simp only [shl64ClOps, wpOps, wpOp, evalCorePureOp, envGetList, envGet_cons_succ, hD, hC, h1, h6, x86LocEnv, envGet_cons_zero, argAt, Val.asInt, Val.asBool, evalBinOp, evalCmpPred, BinOp.isDiv, hIsZeroF, List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
@@ -484,6 +486,7 @@ theorem l1_rule_shl64_cl_nonzero {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hl
         cases l with
         | gpr r => simp [x86LocEnv, X86Regs.readReg64, (hr r (by simp)).symm, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_ne _ (fun h : r = dst => hnot 6 (by subst h; simp))]
         | xmm x => simp [x86LocEnv, X86Regs.readXmm, hxm, X86Regs.setRFlags, X86Regs.writeReg64]
+        | ymmHi x => simp [x86LocEnv, X86Regs.readYmmHi, hvh, X86Regs.setRFlags, X86Regs.writeReg64]
         | flag f => cases f with | df => simp [x86LocEnv, hdf.symm, X86Regs.setRFlags] | cf => exact absurd (by simp) (hnot 2) | of => exact absurd (by simp) (hnot 0) | _ => simp at hnk
 
 /-! ## 4. Shape 4: Self-Looping String Op (`rep movsq`) -/
@@ -519,7 +522,7 @@ theorem l1_rule_rep_movsq_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hlm 
     · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
     · cases l with
       | gpr r => cases r with | rsi => exact absurd (by simp) (hnot 3) | rdi => exact absurd (by simp) (hnot 2) | rcx => exact absurd (by simp) (hnot 0) | _ => rfl
-      | xmm _ => rfl | flag f => cases f <;> rfl
+      | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
   · intro hag; have hS := x86EnvAgrees_lookup_gpr hag hRsi; have hD := x86EnvAgrees_lookup_gpr hag hRdi; have hC := x86EnvAgrees_lookup_gpr hag hRcx
     simp only [repMovsqStepOps, wpOps, wpOp_store_eq ctx]
     refine X86.Entails.trans ?_ (wpOp_load_intro ctx _ _ _ _)
@@ -562,7 +565,7 @@ theorem l1_rule_pop_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : BitV
     · rename_i hnd; split at hl
       · rename_i hsp; subst hsp; injection hl with hw; subst hw; simp [envGet, x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hnd (congrArg X86Loc.gpr h)), regFile_get_set_same]
       · rename_i hns; rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [List.cons_append, List.nil_append, envGet_cons_succ, hv0]
-        cases l with | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hnd (congrArg X86Loc.gpr h)), regFile_get_set_ne _ (fun h => hns (congrArg X86Loc.gpr h))] | xmm _ => rfl | flag f => cases f <;> rfl
+        cases l with | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hnd (congrArg X86Loc.gpr h)), regFile_get_set_ne _ (fun h => hns (congrArg X86Loc.gpr h))] | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 /-- **Shape 5c (`call rel`)**: pushes `pc + bs.length` to implicit return slot `[rsp - 8]` (`callerReturnSlot = true`) and jumps to `nextRip + disp`. -/
 theorem l1_rule_call_rel {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc disp : BitVec 64} {bs : List (BitVec 8)} {locMap : X86LocMap} {vRsp : VarId}
@@ -613,13 +616,14 @@ theorem l1_rule_div_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hlm : ctx
   let env' : List Val := [.bool rbF.rflags.of, .bool rbF.rflags.sf, .bool rbF.rflags.zf, .bool rbF.rflags.af, .bool rbF.rflags.pf, .bool rbF.rflags.cf, .int .w64 (rbF.readReg64 .rdx), .int .w64 (rbF.readReg64 .rax), .int .w64 (evalBinOp .udiv .w64 (rb.readReg64 .rax) (rb.readReg64 src)), .bool ((rb.readReg64 .rdx).ult (rb.readReg64 src)), .bool (rb.readReg64 src != 0#64), .int .w64 0#64] ++ env
   refine ⟨env', ?_, ?_, ⟨rfl, rfl, rfl⟩⟩
   · exact X86.Entails.trans (X86.sepConj_elim_right _ _) (X86.Entails.trans (undef2_elim (v1 := .int .w64 (rbF.readReg64 .rax)) (v2 := .int .w64 (rbF.readReg64 .rdx)) rfl rfl) (X86.Entails.trans (undef2_elim (v1 := .bool rbF.rflags.cf) (v2 := .bool rbF.rflags.pf) rfl rfl) (X86.Entails.trans (undef2_elim (v1 := .bool rbF.rflags.af) (v2 := .bool rbF.rflags.zf) rfl rfl) (undef2_elim (v1 := .bool rbF.rflags.sf) (v2 := .bool rbF.rflags.of) rfl rfl))))
-  · rcases hAgEx with ⟨hr, hxm, ⟨_, _, _, _, _, _, hdf⟩, _⟩
+  · rcases hAgEx with ⟨hr, hxm, ⟨_, _, _, _, _, _, hdf⟩, _, hvh⟩
     refine x86EnvAgrees_setLocs _ (fun l v hm => ?_) (fun l v hl hnot => ?_)
     · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
     · rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [env', List.cons_append, List.nil_append, envGet_cons_succ, hv0]
       cases l with
       | gpr r => have hrf := (hr r (by simp)).symm; cases r with | rax => exact absurd (by simp) (hnot 7) | rdx => exact absurd (by simp) (hnot 6) | _ => simp only [x86LocEnv, X86Regs.readReg64, hrf, X86Regs.writeReg64]; rfl
       | xmm x => simp [x86LocEnv, X86Regs.readXmm, hxm, X86Regs.writeReg64]
+      | ymmHi x => simp [x86LocEnv, X86Regs.readYmmHi, hvh, X86Regs.writeReg64]
       | flag f => cases f with | df => simp [x86LocEnv, hdf.symm, X86Regs.writeReg64] | cf => exact absurd (by simp) (hnot 5) | pf => exact absurd (by simp) (hnot 4) | af => exact absurd (by simp) (hnot 3) | zf => exact absurd (by simp) (hnot 2) | sf => exact absurd (by simp) (hnot 1) | of => exact absurd (by simp) (hnot 0)
 
 /-! ## 7. Shape 7: Aligned 128-Bit SSE `movaps` / `movdqa` Load & Store -/
@@ -644,7 +648,7 @@ theorem l1_rule_sse_load128_aligned {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) 
   · intro l w hl; simp only [setLocMap] at hl; split at hl
     · rename_i heq; subst heq; injection hl with hw; subst hw; simp [envGet, Val.decodeLE, x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_same, v]
     · rename_i hne; rcases envGet_shift_cons hag hl with ⟨v0, rfl, hv0⟩; simp only [envGet_cons_succ, hv0]
-      cases l with | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))] | gpr _ => rfl | flag f => cases f <;> rfl
+      cases l with | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))] | gpr _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 /-- **Shape 7b (`movaps`/`movdqa [base + disp], src`)**: `Op.assert ((addr &&& 15) == 0)` → `Op.store .w128`. -/
 theorem l1_rule_sse_store128_aligned {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc disp : BitVec 64} {bs : List (BitVec 8)} {kind : SseMoveKind} {base : Reg64} {src : XmmReg} {locMap : X86LocMap} {vBase vSrc : VarId}
@@ -724,7 +728,7 @@ theorem l1_rule_syscall_6arg (ctx : X86L1Ctx x86V4Arch) (hlm : ctx.lm = .erased)
         · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
         · cases l with
           | gpr r => cases r with | rax => exact absurd (by simp) (hnot 2) | rcx => exact absurd (by simp) (hnot 1) | r11 => exact absurd (by simp) (hnot 0) | _ => rfl
-          | xmm _ => rfl | flag f => cases f <;> rfl
+          | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 /-! ## 9. Raw Islands & CT Discipline (`pxor` `.ditSafe` vs `addsd` `.varTime`) -/
 
@@ -741,7 +745,7 @@ theorem l1_rule_pxor_ditSafe (ctx : X86L1Ctx x86V4Arch) {pc : BitVec 64} {bs : L
   refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ ?_))) (reaches_lift_det (env' := .v128 (rb.readXmm dst ^^^ rb.readXmm src) :: env) hStep ?_ rfl)
   · simp only [wpOps, wpOp, x86V4Arch, x86V4ArchWith, x86IslandSpec, rawPxor, x86RawTable, x86RawRel, envGetList, List.map, hD, hS, argAt, Val.as128]
     exact X86.Entails.trans (X86.sepConj_elim_right _ _) (X86.Entails.trans (X86.sepForall_elim _ [.v128 (rb.readXmm dst ^^^ rb.readXmm src)]) (X86.Entails.trans (X86.pure_sepConj_intro_left ⟨rfl, rfl⟩ (X86.Entails.refl _)) (X86.sepImp_mp_symm _ _)))
-  · exact x86EnvAgrees_pushBind hag (by simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_same]) (fun l' hne _ => by cases l' with | gpr _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])
+  · exact x86EnvAgrees_pushBind hag (by simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_same]) (fun l' hne _ => by cases l' with | gpr _ | ymmHi _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmm_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])
 
 /-- **Raw Island `.varTime` (`addsd xmm, xmm`)**: under `x86V4Arch` in `.traced` CT mode, `wpOp` on `Op.isaRaw rawAddsd` fails closed to `X86.pure False`. -/
 theorem l1_rule_addsd_varTime_traced_fails_closed (envCtx : X86EnvCtx) (v4Cfg : X86CallCfg) (ab : AllocaId → BitVec 64)

@@ -262,7 +262,7 @@ theorem absEnvGet_skip16
   match op with
   | .pure pop args => evalAbsPure pop args aenv :: aenv
   | .undef _ | .load _ _ | .loadAtm _ _ _ | .rmwAtm _ _ _ _ _ | .casAtm _ _ _ _ _ _
-  | .storeExcl _ _ _ _ | .syscall _ _ => .unknown :: aenv
+  | .loadExcl _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => .unknown :: aenv
   | .assert _ | .store _ _ _ | .storeAtm _ _ _ _ => aenv
   | .call _ cc _ | .callInd _ cc _ =>
       match lookupRetArity retArities cc with

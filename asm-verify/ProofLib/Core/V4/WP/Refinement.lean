@@ -411,6 +411,17 @@ instance instElimUninitUninitBupd {Prop_ : Type} (L : AtomSep.IPM.IpmLogic Prop_
       match lm with
       | .erased => L.sepConj (A.emitLeak .erased (.memRead a w)) body
       | .traced => A.emitLeakTraced (.memRead a w) body
+  | .loadExcl w _ord addr =>
+      let a := (envGet env addr).as64
+      let body :=
+        L.sepExistsT fun dq : AtomSep.Dfrac =>
+          L.sepExistsT fun bs : List (BitVec 8) =>
+            L.sepConj (L.pure (bs.length = w.bytes))
+              (L.sepConj (L.ptsTo a dq bs)
+                (L.sepImp (L.ptsTo a dq bs) (k (Val.decodeLE w bs :: env))))
+      match lm with
+      | .erased => L.sepConj (A.emitLeak .erased (.memRead a w)) body
+      | .traced => A.emitLeakTraced (.memRead a w) body
   | .storeExcl w _ord addr val =>
       let a := (envGet env addr).as64
       let v := envGet env val
@@ -785,6 +796,12 @@ theorem wpOp_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
         exact IpmLogic.sepImp_mono (A.logic.entails_refl _) (hk _)
       · refine IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ ?_)
         exact IpmLogic.sepImp_mono (A.logic.entails_refl _) (hk _)
+  | loadExcl w ord addr =>
+      simp only [wpOp]
+      refine A.stepLeak_mono lm _ (sepExistsT_mono A.logic fun dq =>
+        sepExistsT_mono A.logic fun bs =>
+          IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_right _ ?_))
+      exact IpmLogic.sepImp_mono (A.logic.entails_refl _) (hk _)
   | storeExcl w ord addr val =>
       simp only [wpOp]
       refine sepExistsT_mono A.logic fun fuel =>
@@ -1793,5 +1810,803 @@ theorem of_ops_equiv {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
   exact hOp envCtx cfg ab onExit args _
 
 end FnRefinesPartial
+
+
+/-! ## 9. Monitor-Tracked Weakest Preconditions (`wpOpM` .. `wpFnTermM`) -/
+
+/-- Monitor-tracked weakest precondition for a single V4 IR operation.
+    `mon = some (ea, sz)` records that the local LL/SC exclusive monitor has been armed by
+    `Op.loadExcl` at `(ea, sz)` and not subsequently cleared by `Op.storeExcl`, memory-writing
+    operations (`.store`, `.storeAtm`, `.rmwAtm`, `.casAtm`), `.call`, `.callInd`, or `.syscall`. -/
+@[expose] def wpOpM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (op : Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_) : Prop_ :=
+  match op with
+  | .loadExcl w ord addr =>
+      wpOp A lm envCtx cfg ab onExit (.loadAtm w ord addr) env
+        (fun env' => k (some ((envGet env addr).as64, w.bytes)) env')
+  | .storeExcl w ord addr val =>
+      A.logic.sepConj (A.logic.pure (mon = some ((envGet env addr).as64, w.bytes)))
+        (wpOp A lm envCtx cfg ab onExit (.storeExcl w ord addr val) env (fun env' => k none env'))
+  | .store _ _ _ | .storeAtm _ _ _ _ | .rmwAtm _ _ _ _ _ | .casAtm _ _ _ _ _ _
+  | .call _ _ _ | .callInd _ _ _ | .syscall _ _ =>
+      wpOp A lm envCtx cfg ab onExit op env (fun env' => k none env')
+  | _ =>
+      wpOp A lm envCtx cfg ab onExit op env (fun env' => k mon env')
+
+/-- Monitor-tracked weakest precondition for a list of operations executed sequentially. -/
+@[expose] def wpOpsM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_) : Prop_ :=
+  match ops with
+  | [] => k mon env
+  | op :: rest =>
+      wpOpM A lm envCtx cfg ab onExit mon op env fun mon' env' =>
+        wpOpsM A lm envCtx cfg ab onExit mon' rest env' k
+
+/-- Monitor-tracked weakest precondition for a basic-block terminator `t` in block `blkId`.
+    Preserves `mon` across intra-function jumps (`.br`/`.condBr`/`.switch`) and forgets `mon`
+    on `.ret`/`.tailCall`/`.tailCallInd`/`.unreachable`. -/
+@[expose] def wpTermM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (blkId : BlockId)
+    (jump : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_)
+    (post tailPost : List Val → Prop_)
+    (mon : Option (BitVec 64 × Nat)) (t : Term) (env : List Val) : Prop_ :=
+  wpTerm A lm envCtx blkId (jump mon) post tailPost t env
+
+/-- Monitor-tracked step-indexed weakest precondition executing `fn` from `(mon, blkId, args)`. -/
+@[expose] def wpBlockFuelM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop) :
+    Nat → Option (BitVec 64 × Nat) → BlockId → List Val → Prop_
+  | 0, _, _, _ => A.logic.emp
+  | fuel + 1, mon, blkId, args =>
+      match fn.blocks[blkId]? with
+      | none => A.logic.pure False
+      | some blk =>
+          let body :=
+            wpOpsM A lm envCtx cfg ab onExit mon blk.ops args.reverse fun mon' env' =>
+              wpTermM A lm envCtx blkId
+                (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel)
+                post tailPost mon' blk.term env'
+          match lm with
+          | .erased => A.logic.sepConj (A.emitLeak .erased (.blockEntry blkId)) body
+          | .traced => A.emitLeakTraced (.blockEntry blkId) body
+
+/-- Monitor-tracked whole-function weakest precondition starting at `mon = none`. -/
+@[expose] def wpFnM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (entryArgs : List Val) : Prop_ :=
+  A.logic.sepForallT fun fuel : Nat =>
+    wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel none fn.entry entryArgs
+
+/-- One monitor-tracked basic-block transition step of `fn` from `(mon, blkId, args)`. -/
+@[expose] def wpBlockStepM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (jump : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) : Prop_ :=
+  match fn.blocks[blkId]? with
+  | none => A.logic.pure False
+  | some blk =>
+      let body :=
+        wpOpsM A lm envCtx cfg ab onExit mon blk.ops args.reverse fun mon' env' =>
+          wpTermM A lm envCtx blkId jump post tailPost mon' blk.term env'
+      match lm with
+      | .erased => A.logic.sepConj (A.emitLeak .erased (.blockEntry blkId)) body
+      | .traced => A.emitLeakTraced (.blockEntry blkId) body
+
+/-- Monitor-tracked total-correctness least-fixed-point weakest precondition via Knaster-Tarski
+    over `wpBlockStepM`. -/
+@[expose] def wpBlockTermM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) : Prop_ :=
+  A.logic.sepForallT fun (Φ : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_) =>
+    A.logic.sepImp
+      (A.logic.pure (∀ m b vs,
+        A.logic.Entails
+          (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit Φ m b vs)
+          (Φ m b vs)))
+      (Φ mon blkId args)
+
+/-- Monitor-tracked whole-function total-correctness weakest precondition starting at `mon = none`. -/
+@[expose] def wpFnTermM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (entryArgs : List Val) : Prop_ :=
+  wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit none fn.entry entryArgs
+
+/-- `wpOpM` is monotone in `onExit` and the continuation `k`. -/
+theorem wpOpM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (mon : Option (BitVec 64 × Nat)) (op : Op) (env : List Val)
+    {k1 k2 : Option (BitVec 64 × Nat) → List Val → Prop_}
+    (hk : ∀ m env', A.logic.Entails (k1 m env') (k2 m env')) :
+    A.logic.Entails
+      (wpOpM A lm envCtx cfg ab onExit1 mon op env k1)
+      (wpOpM A lm envCtx cfg ab onExit2 mon op env k2) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  cases op with
+  | loadExcl w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env
+        (fun env' => hk (some ((envGet env addr).as64, w.bytes)) env')
+  | storeExcl w ord addr val =>
+      exact IpmLogic.sepConj_mono_right _
+        (wpOp_mono A lm envCtx cfg ab hExit (.storeExcl w ord addr val) env (fun env' => hk none env'))
+  | store w addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.store w addr val) env (fun env' => hk none env')
+  | storeAtm w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.storeAtm w ord addr val) env (fun env' => hk none env')
+  | rmwAtm rop w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.rmwAtm rop w ord addr val) env (fun env' => hk none env')
+  | casAtm w os of_ addr expected desired =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.casAtm w os of_ addr expected desired) env (fun env' => hk none env')
+  | call sym cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.call sym cc args) env (fun env' => hk none env')
+  | callInd target cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.callInd target cc args) env (fun env' => hk none env')
+  | syscall nr args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.syscall nr args) env (fun env' => hk none env')
+  | pure pop args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.pure pop args) env (fun env' => hk mon env')
+  | undef ty =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.undef ty) env (fun env' => hk mon env')
+  | assert cond =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.assert cond) env (fun env' => hk mon env')
+  | load w addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.load w addr) env (fun env' => hk mon env')
+  | loadAtm w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env (fun env' => hk mon env')
+  | isaRaw id args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.isaRaw id args) env (fun env' => hk mon env')
+
+/-- `wpOpsM` is monotone in `onExit` and the continuation `k`. -/
+theorem wpOpsM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (mon : Option (BitVec 64 × Nat)) (ops : List Op) (env : List Val)
+    {k1 k2 : Option (BitVec 64 × Nat) → List Val → Prop_}
+    (hk : ∀ m env', A.logic.Entails (k1 m env') (k2 m env')) :
+    A.logic.Entails
+      (wpOpsM A lm envCtx cfg ab onExit1 mon ops env k1)
+      (wpOpsM A lm envCtx cfg ab onExit2 mon ops env k2) := by
+  induction ops generalizing mon env with
+  | nil => exact hk mon env
+  | cons op rest ih =>
+      exact wpOpM_mono A lm envCtx cfg ab hExit mon op env (fun m' env' => ih m' env')
+
+/-- Splitting/appending a sequence of operations composes `wpOpsM` sequentially. -/
+theorem wpOpsM_append {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops1 ops2 : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_) :
+    wpOpsM A lm envCtx cfg ab onExit mon (ops1 ++ ops2) env k =
+      wpOpsM A lm envCtx cfg ab onExit mon ops1 env (fun mon' env' =>
+        wpOpsM A lm envCtx cfg ab onExit mon' ops2 env' k) := by
+  induction ops1 generalizing mon env with
+  | nil => rfl
+  | cons op rest ih =>
+      simp only [List.cons_append, wpOpsM]
+      congr 1
+      funext mon' env'
+      exact ih mon' env'
+
+/-- `wpTermM` is monotone in `jump`, `post`, and `tailPost`. -/
+theorem wpTermM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (blkId : BlockId)
+    {jump1 jump2 : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_}
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    (hJump : ∀ m b vs, A.logic.Entails (jump1 m b vs) (jump2 m b vs))
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (mon : Option (BitVec 64 × Nat)) (t : Term) (env : List Val) :
+    A.logic.Entails
+      (wpTermM A lm envCtx blkId jump1 post1 tailPost1 mon t env)
+      (wpTermM A lm envCtx blkId jump2 post2 tailPost2 mon t env) :=
+  wpTerm_mono A lm envCtx blkId (fun b vs => hJump mon b vs) hPost hTail t env
+
+/-- `wpBlockStepM` is monotone in `jump`, `post`, `tailPost`, and `onExit`. -/
+theorem wpBlockStepM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    {jump1 jump2 : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_}
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hJump : ∀ m b vs, A.logic.Entails (jump1 m b vs) (jump2 m b vs))
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockStepM A lm envCtx cfg fn ab post1 tailPost1 onExit1 jump1 mon blkId args)
+      (wpBlockStepM A lm envCtx cfg fn ab post2 tailPost2 onExit2 jump2 mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  simp only [wpBlockStepM]
+  cases fn.blocks[blkId]? with
+  | none => exact A.logic.entails_refl _
+  | some blk =>
+      refine A.stepLeak_mono lm _ ?_
+      exact wpOpsM_mono A lm envCtx cfg ab hExit mon blk.ops args.reverse fun mon' env' =>
+        wpTermM_mono A lm envCtx blkId hJump hPost hTail mon' blk.term env'
+
+/-- `wpBlockFuelM` is monotone in `post`, `tailPost`, and `onExit`. -/
+theorem wpBlockFuelM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (fuel : Nat) (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockFuelM A lm envCtx cfg fn ab post1 tailPost1 onExit1 fuel mon blkId args)
+      (wpBlockFuelM A lm envCtx cfg fn ab post2 tailPost2 onExit2 fuel mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  induction fuel generalizing mon blkId args with
+  | zero => exact A.logic.entails_refl _
+  | succ fuel ih =>
+      simp only [wpBlockFuelM]
+      cases fn.blocks[blkId]? with
+      | none => exact A.logic.entails_refl _
+      | some blk =>
+          refine A.stepLeak_mono lm _ ?_
+          exact wpOpsM_mono A lm envCtx cfg ab hExit mon blk.ops args.reverse fun mon' env' =>
+            wpTermM_mono A lm envCtx blkId (fun m b vs => ih m b vs) hPost hTail mon' blk.term env'
+
+/-- `wpFnM` is monotone in `post`, `tailPost`, and `onExit`. -/
+theorem wpFnM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (entryArgs : List Val) :
+    A.logic.Entails
+      (wpFnM A lm envCtx cfg fn ab post1 tailPost1 onExit1 entryArgs)
+      (wpFnM A lm envCtx cfg fn ab post2 tailPost2 onExit2 entryArgs) :=
+  sepForallT_mono A.logic fun fuel =>
+    wpBlockFuelM_mono A lm envCtx cfg fn ab hPost hTail hExit fuel none fn.entry entryArgs
+
+/-- Knaster-Tarski induction principle for `wpBlockTermM`. -/
+theorem wpBlockTermM_ind {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (Φ : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_)
+    (hStep : ∀ m b vs,
+      A.logic.Entails
+        (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit Φ m b vs)
+        (Φ m b vs))
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+      (Φ mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  refine A.logic.entails_trans (A.logic.sepForallT_elim _ Φ) ?_
+  refine A.logic.entails_trans (A.logic.pure_sepConj_intro_left hStep (A.logic.entails_refl _)) ?_
+  exact IpmLogic.sepImp_mp_symm _ _
+
+/-- One-step folding law for `wpBlockTermM`. -/
+theorem wpBlockTermM_unfold {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit
+        (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit) mon blkId args)
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  unfold wpBlockTermM
+  refine A.logic.sepForallT_intro fun Φ => A.logic.sepImp_intro ?_
+  rw [A.logic.sepConj_comm]
+  refine A.logic.pure_sepConj_elim_left fun hStep => ?_
+  refine A.logic.entails_trans ?_ (hStep mon blkId args)
+  exact wpBlockStepM_mono A lm envCtx cfg fn ab
+    (fun m b vs => wpBlockTermM_ind A lm envCtx cfg fn ab post tailPost onExit Φ hStep m b vs)
+    (fun _ => A.logic.entails_refl _)
+    (fun _ => A.logic.entails_refl _)
+    (fun _ _ h => h)
+    mon blkId args
+
+/-- One-step elimination law for `wpBlockTermM`. -/
+theorem wpBlockTermM_elim {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit
+        (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit) mon blkId args) := by
+  refine wpBlockTermM_ind A lm envCtx cfg fn ab post tailPost onExit
+    (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit)) ?_ mon blkId args
+  intro m b vs
+  exact wpBlockStepM_mono A lm envCtx cfg fn ab
+    (fun m' b' vs' => wpBlockTermM_unfold A lm envCtx cfg fn ab post tailPost onExit m' b' vs')
+    (fun _ => A.logic.entails_refl _)
+    (fun _ => A.logic.entails_refl _)
+    (fun _ _ h => h)
+    m b vs
+
+/-- Fixed-point equation for `wpBlockTermM`. -/
+theorem wpBlockTermM_eq_step {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args =
+      wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit
+        (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit) mon blkId args :=
+  A.logic.entails_antisymm
+    (wpBlockTermM_elim A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+    (wpBlockTermM_unfold A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+
+/-- `wpBlockTermM` is monotone in `post`, `tailPost`, and `onExit`. -/
+theorem wpBlockTermM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post1 tailPost1 onExit1 mon blkId args)
+      (wpBlockTermM A lm envCtx cfg fn ab post2 tailPost2 onExit2 mon blkId args) := by
+  refine wpBlockTermM_ind A lm envCtx cfg fn ab post1 tailPost1 onExit1
+    (wpBlockTermM A lm envCtx cfg fn ab post2 tailPost2 onExit2) ?_ mon blkId args
+  intro m b vs
+  refine A.logic.entails_trans ?_
+    (wpBlockTermM_unfold A lm envCtx cfg fn ab post2 tailPost2 onExit2 m b vs)
+  exact wpBlockStepM_mono A lm envCtx cfg fn ab
+    (fun _ _ _ => A.logic.entails_refl _) hPost hTail hExit m b vs
+
+/-- `wpFnTermM` is monotone in `post`, `tailPost`, and `onExit`. -/
+theorem wpFnTermM_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    {post1 post2 tailPost1 tailPost2 : List Val → Prop_}
+    {onExit1 onExit2 : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    (hPost : ∀ vs, A.logic.Entails (post1 vs) (post2 vs))
+    (hTail : ∀ vs, A.logic.Entails (tailPost1 vs) (tailPost2 vs))
+    (hExit : ∀ o tr, onExit1 o tr → onExit2 o tr)
+    (entryArgs : List Val) :
+    A.logic.Entails
+      (wpFnTermM A lm envCtx cfg fn ab post1 tailPost1 onExit1 entryArgs)
+      (wpFnTermM A lm envCtx cfg fn ab post2 tailPost2 onExit2 entryArgs) :=
+  wpBlockTermM_mono A lm envCtx cfg fn ab hPost hTail hExit none fn.entry entryArgs
+
+/-- Total-correctness `wpBlockTermM` entails `wpBlockFuelM` at every fuel budget `fuel`. -/
+theorem wpBlockTermM_to_wpBlockFuelM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (fuel : Nat) (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  have hAll : A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args)
+      (A.logic.sepForallT fun f : Nat =>
+        wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit f mon blkId args) := by
+    refine wpBlockTermM_ind A lm envCtx cfg fn ab post tailPost onExit
+      (fun m b vs => A.logic.sepForallT fun f : Nat =>
+        wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit f m b vs) ?_ mon blkId args
+    intro m b vs
+    refine A.logic.sepForallT_intro fun f => ?_
+    cases f with
+    | zero =>
+        simp only [wpBlockFuelM]
+        exact IpmLogic.affine_elim _
+    | succ f =>
+        simp only [wpBlockStepM, wpBlockFuelM]
+        cases fn.blocks[b]? with
+        | none => exact A.logic.entails_refl _
+        | some blk =>
+            refine A.stepLeak_mono lm _ ?_
+            exact wpOpsM_mono A lm envCtx cfg ab (fun _ _ h => h) m blk.ops vs.reverse fun m' env' =>
+              wpTermM_mono A lm envCtx b (fun m'' b' vs' => A.logic.sepForallT_elim _ f)
+                (fun _ => A.logic.entails_refl _) (fun _ => A.logic.entails_refl _) m' blk.term env'
+  exact A.logic.entails_trans hAll (A.logic.sepForallT_elim _ fuel)
+
+/-- Total-correctness `wpFnTermM` entails step-indexed `wpFnM`. -/
+theorem wpFnTermM_to_wpFnM {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (entryArgs : List Val) :
+    A.logic.Entails
+      (wpFnTermM A lm envCtx cfg fn ab post tailPost onExit entryArgs)
+      (wpFnM A lm envCtx cfg fn ab post tailPost onExit entryArgs) :=
+  A.logic.sepForallT_intro fun fuel =>
+    wpBlockTermM_to_wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel none fn.entry entryArgs
+
+/-! ### Monitor Monotonicity (`mon = none` is Stronger than any `mon`) -/
+
+/-- `wpOpM` is monotone in the monitor reservation (`none ≤ some p`) whenever the continuation is
+    monotone: having an armed monitor only makes `Op.storeExcl` easier to satisfy. -/
+theorem wpOpM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (op : Op) (env : List Val) {k1 k2 : Option (BitVec 64 × Nat) → List Val → Prop_}
+    (hk : ∀ m1 m2 env', (∀ p, m1 = some p → m2 = some p) → A.logic.Entails (k1 m1 env') (k2 m2 env')) :
+    A.logic.Entails
+      (wpOpM A lm envCtx cfg ab onExit mon1 op env k1)
+      (wpOpM A lm envCtx cfg ab onExit mon2 op env k2) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  have hExit : ∀ o tr, onExit o tr → onExit o tr := fun _ _ h => h
+  cases op with
+  | loadExcl w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env
+        (fun env' => hk (some ((envGet env addr).as64, w.bytes)) (some ((envGet env addr).as64, w.bytes)) env' (fun _ h => h))
+  | storeExcl w ord addr val =>
+      simp only [wpOpM]
+      refine A.logic.pure_sepConj_elim_left fun hM1 => ?_
+      refine A.logic.pure_sepConj_intro_left (hMon _ hM1) ?_
+      exact wpOp_mono A lm envCtx cfg ab hExit (.storeExcl w ord addr val) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | store w addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.store w addr val) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | storeAtm w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.storeAtm w ord addr val) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | rmwAtm rop w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.rmwAtm rop w ord addr val) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | casAtm w os of_ addr expected desired =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.casAtm w os of_ addr expected desired) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | call sym cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.call sym cc args) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | callInd target cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.callInd target cc args) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | syscall nr args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.syscall nr args) env
+        (fun env' => hk none none env' (fun _ h => h))
+  | pure pop args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.pure pop args) env
+        (fun env' => hk mon1 mon2 env' hMon)
+  | undef ty =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.undef ty) env
+        (fun env' => hk mon1 mon2 env' hMon)
+  | assert cond =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.assert cond) env
+        (fun env' => hk mon1 mon2 env' hMon)
+  | load w addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.load w addr) env
+        (fun env' => hk mon1 mon2 env' hMon)
+  | loadAtm w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env
+        (fun env' => hk mon1 mon2 env' hMon)
+  | isaRaw id args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.isaRaw id args) env
+        (fun env' => hk mon1 mon2 env' hMon)
+
+/-- `wpOpsM` is monotone in the monitor reservation (`none ≤ some p`). -/
+theorem wpOpsM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (ops : List Op) (env : List Val) {k1 k2 : Option (BitVec 64 × Nat) → List Val → Prop_}
+    (hk : ∀ m1 m2 env', (∀ p, m1 = some p → m2 = some p) → A.logic.Entails (k1 m1 env') (k2 m2 env')) :
+    A.logic.Entails
+      (wpOpsM A lm envCtx cfg ab onExit mon1 ops env k1)
+      (wpOpsM A lm envCtx cfg ab onExit mon2 ops env k2) := by
+  induction ops generalizing mon1 mon2 env with
+  | nil => exact hk mon1 mon2 env hMon
+  | cons op rest ih =>
+      exact wpOpM_mon_mono A lm envCtx cfg ab onExit hMon op env
+        (fun m1 m2 env' hM => ih hM env')
+
+/-- `wpTermM` is monotone in the monitor reservation (`none ≤ some p`). -/
+theorem wpTermM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (blkId : BlockId)
+    {jump1 jump2 : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_}
+    {post tailPost : List Val → Prop_}
+    {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (hJump : ∀ m1 m2 b vs, (∀ p, m1 = some p → m2 = some p) →
+      A.logic.Entails (jump1 m1 b vs) (jump2 m2 b vs))
+    (t : Term) (env : List Val) :
+    A.logic.Entails
+      (wpTermM A lm envCtx blkId jump1 post tailPost mon1 t env)
+      (wpTermM A lm envCtx blkId jump2 post tailPost mon2 t env) :=
+  wpTerm_mono A lm envCtx blkId (fun b vs => hJump mon1 mon2 b vs hMon)
+    (fun _ => A.logic.entails_refl _) (fun _ => A.logic.entails_refl _) t env
+
+/-- `wpBlockStepM` is monotone in the monitor reservation (`none ≤ some p`). -/
+theorem wpBlockStepM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    {jump1 jump2 : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_}
+    {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (hJump : ∀ m1 m2 b vs, (∀ p, m1 = some p → m2 = some p) →
+      A.logic.Entails (jump1 m1 b vs) (jump2 m2 b vs))
+    (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit jump1 mon1 blkId args)
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit jump2 mon2 blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  simp only [wpBlockStepM]
+  cases fn.blocks[blkId]? with
+  | none => exact A.logic.entails_refl _
+  | some blk =>
+      refine A.stepLeak_mono lm _ ?_
+      exact wpOpsM_mon_mono A lm envCtx cfg ab onExit hMon blk.ops args.reverse fun m1 m2 env' hM =>
+        wpTermM_mon_mono A lm envCtx blkId hM hJump blk.term env'
+
+/-- Weakening a `wpBlockStepM` proven for `mon = none` to any `mon` when `jump` is monotone
+    (`jump none ⊢ jump m`). -/
+theorem wpBlockStepM_mon_weaken {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (jump : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_)
+    (hJump : ∀ m b vs, A.logic.Entails (jump none b vs) (jump m b vs))
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit jump none blkId args)
+      (wpBlockStepM A lm envCtx cfg fn ab post tailPost onExit jump mon blkId args) := by
+  refine wpBlockStepM_mon_mono A lm envCtx cfg fn ab post tailPost onExit
+    (fun _ h => by cases h) ?_ blkId args
+  intro m1 m2 b vs hM
+  cases m1 with
+  | none => exact hJump m2 b vs
+  | some p =>
+      rw [hM p rfl]
+      exact A.logic.entails_refl _
+
+/-- `wpBlockFuelM` is monotone in the monitor reservation (`none ≤ some p`). -/
+theorem wpBlockFuelM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (fuel : Nat) {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel mon1 blkId args)
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel mon2 blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  induction fuel generalizing mon1 mon2 blkId args with
+  | zero => exact A.logic.entails_refl _
+  | succ fuel ih =>
+      simp only [wpBlockFuelM]
+      cases fn.blocks[blkId]? with
+      | none => exact A.logic.entails_refl _
+      | some blk =>
+          refine A.stepLeak_mono lm _ ?_
+          exact wpOpsM_mon_mono A lm envCtx cfg ab onExit hMon blk.ops args.reverse fun m1 m2 env' hM =>
+            wpTermM_mon_mono A lm envCtx blkId hM (fun m1' m2' b vs hM' => ih hM' b vs) blk.term env'
+
+/-- Weakening a `wpBlockFuelM` proven for `mon = none` to any `mon`. -/
+theorem wpBlockFuelM_mon_weaken {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (fuel : Nat) (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel none blkId args)
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel mon blkId args) :=
+  wpBlockFuelM_mon_mono A lm envCtx cfg fn ab post tailPost onExit fuel (fun _ h => by cases h) blkId args
+
+/-- `wpBlockTermM` is monotone in the monitor reservation (`none ≤ some p`). -/
+theorem wpBlockTermM_mon_mono {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    {mon1 mon2 : Option (BitVec 64 × Nat)} (hMon : ∀ p, mon1 = some p → mon2 = some p)
+    (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon1 blkId args)
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon2 blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  let Φ : Option (BitVec 64 × Nat) → BlockId → List Val → Prop_ := fun m b vs =>
+    A.logic.sepForallT fun m' : Option (BitVec 64 × Nat) =>
+      A.logic.sepImp (A.logic.pure (∀ p, m = some p → m' = some p))
+        (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit m' b vs)
+  have hInd : A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon1 blkId args)
+      (Φ mon1 blkId args) := by
+    refine wpBlockTermM_ind A lm envCtx cfg fn ab post tailPost onExit Φ ?_ mon1 blkId args
+    intro m b vs
+    refine A.logic.sepForallT_intro fun m' => A.logic.sepImp_intro ?_
+    rw [A.logic.sepConj_comm]
+    refine A.logic.pure_sepConj_elim_left fun hM => ?_
+    refine A.logic.entails_trans ?_
+      (wpBlockTermM_unfold A lm envCtx cfg fn ab post tailPost onExit m' b vs)
+    refine wpBlockStepM_mon_mono A lm envCtx cfg fn ab post tailPost onExit hM ?_ b vs
+    intro m1 m2 b' vs' h12
+    refine A.logic.entails_trans (A.logic.sepForallT_elim _ m2) ?_
+    refine A.logic.entails_trans (A.logic.pure_sepConj_intro_left h12 (A.logic.entails_refl _)) ?_
+    exact IpmLogic.sepImp_mp_symm _ _
+  refine A.logic.entails_trans hInd ?_
+  refine A.logic.entails_trans (A.logic.sepForallT_elim _ mon2) ?_
+  refine A.logic.entails_trans (A.logic.pure_sepConj_intro_left hMon (A.logic.entails_refl _)) ?_
+  exact IpmLogic.sepImp_mp_symm _ _
+
+/-- Automatic monitor weakening for `wpBlockTermM`: a block proven for `mon = none` is
+    immediately valid when entered with any `mon` (zero `bupd` required). -/
+theorem wpBlockTermM_mon_weaken {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit none blkId args)
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args) :=
+  wpBlockTermM_mon_mono A lm envCtx cfg fn ab post tailPost onExit (fun _ h => by cases h) blkId args
+
+/-! ### Zero-Churn Bridge from Non-Monitor WPs (`fnHasNoStoreExcl`) -/
+
+/-- Any non-`Op.storeExcl` operation lifts directly from `wpOp` to `wpOpM` at any monitor state. -/
+theorem wpOp_to_wpOpM_of_not_storeExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (op : Op) (hNo : opHasStoreExcl op = false)
+    (env : List Val) (k : List Val → Prop_) (kM : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (hk : ∀ m env', A.logic.Entails (k env') (kM m env')) :
+    A.logic.Entails
+      (wpOp A lm envCtx cfg ab onExit op env k)
+      (wpOpM A lm envCtx cfg ab onExit mon op env kM) := by
+  have hExit : ∀ o tr, onExit o tr → onExit o tr := fun _ _ h => h
+  cases op with
+  | storeExcl _ _ _ _ => simp [opHasStoreExcl] at hNo
+  | loadExcl w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env
+        (fun env' => hk (some ((envGet env addr).as64, w.bytes)) env')
+  | store w addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.store w addr val) env (fun env' => hk none env')
+  | storeAtm w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.storeAtm w ord addr val) env (fun env' => hk none env')
+  | rmwAtm rop w ord addr val =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.rmwAtm rop w ord addr val) env (fun env' => hk none env')
+  | casAtm w os of_ addr expected desired =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.casAtm w os of_ addr expected desired) env (fun env' => hk none env')
+  | call sym cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.call sym cc args) env (fun env' => hk none env')
+  | callInd target cc args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.callInd target cc args) env (fun env' => hk none env')
+  | syscall nr args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.syscall nr args) env (fun env' => hk none env')
+  | pure pop args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.pure pop args) env (fun env' => hk mon env')
+  | undef ty =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.undef ty) env (fun env' => hk mon env')
+  | assert cond =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.assert cond) env (fun env' => hk mon env')
+  | load w addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.load w addr) env (fun env' => hk mon env')
+  | loadAtm w ord addr =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.loadAtm w ord addr) env (fun env' => hk mon env')
+  | isaRaw id args =>
+      exact wpOp_mono A lm envCtx cfg ab hExit (.isaRaw id args) env (fun env' => hk mon env')
+
+/-- Any `Op.storeExcl`-free operation list lifts directly from `wpOps` to `wpOpsM`. -/
+theorem wpOps_to_wpOpsM_of_noStoreExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (ops : List Op) (hNo : opsHaveStoreExcl ops = false)
+    (env : List Val) (k : List Val → Prop_) (kM : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (hk : ∀ m env', A.logic.Entails (k env') (kM m env')) :
+    A.logic.Entails
+      (wpOps A lm envCtx cfg ab onExit ops env k)
+      (wpOpsM A lm envCtx cfg ab onExit mon ops env kM) := by
+  induction ops generalizing mon env with
+  | nil => exact hk mon env
+  | cons op rest ih =>
+      simp only [opsHaveStoreExcl, Bool.or_eq_false_iff] at hNo
+      exact wpOp_to_wpOpM_of_not_storeExcl A lm envCtx cfg ab onExit mon op hNo.1 env _ _
+        (fun m' env' => ih m' hNo.2 env')
+
+/-- `wpBlockFuel` lifts to `wpBlockFuelM` at any `mon` for any `fnHasNoStoreExcl` function. -/
+theorem wpBlockFuel_to_wpBlockFuelM_of_noStoreExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (hNo : fnHasNoStoreExcl fn = true)
+    (fuel : Nat) (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockFuel A lm envCtx cfg fn ab post tailPost onExit fuel blkId args)
+      (wpBlockFuelM A lm envCtx cfg fn ab post tailPost onExit fuel mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  induction fuel generalizing mon blkId args with
+  | zero => exact A.logic.entails_refl _
+  | succ fuel ih =>
+      simp only [wpBlockFuel, wpBlockFuelM]
+      cases hBlk : fn.blocks[blkId]? with
+      | none => exact A.logic.entails_refl _
+      | some blk =>
+          have hMem : blk ∈ fn.blocks := List.mem_of_getElem? hBlk
+          have hBlkNo : opsHaveStoreExcl blk.ops = false := by
+            simp only [fnHasNoStoreExcl, List.all_eq_true, Bool.not_eq_true'] at hNo
+            exact hNo blk hMem
+          refine A.stepLeak_mono lm _ ?_
+          exact wpOps_to_wpOpsM_of_noStoreExcl A lm envCtx cfg ab onExit mon blk.ops hBlkNo
+            args.reverse _ _ fun m' env' =>
+              wpTerm_mono A lm envCtx blkId (fun b vs => ih m' b vs)
+                (fun _ => A.logic.entails_refl _) (fun _ => A.logic.entails_refl _) blk.term env'
+
+/-- Zero-churn bridge: any `fnHasNoStoreExcl` function's `wpFn` entails `wpFnM`. -/
+theorem wpFn_to_wpFnM_of_noStoreExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (hNo : fnHasNoStoreExcl fn = true) (entryArgs : List Val) :
+    A.logic.Entails
+      (wpFn A lm envCtx cfg fn ab post tailPost onExit entryArgs)
+      (wpFnM A lm envCtx cfg fn ab post tailPost onExit entryArgs) :=
+  sepForallT_mono A.logic fun fuel =>
+    wpBlockFuel_to_wpBlockFuelM_of_noStoreExcl A lm envCtx cfg fn ab post tailPost onExit
+      hNo fuel none fn.entry entryArgs
+
+/-- `wpBlockTerm` lifts to `wpBlockTermM` at any `mon` for any `fnHasNoStoreExcl` function. -/
+theorem wpBlockTerm_to_wpBlockTermM_of_noStoreExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (hNo : fnHasNoStoreExcl fn = true)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (args : List Val) :
+    A.logic.Entails
+      (wpBlockTerm A lm envCtx cfg fn ab post tailPost onExit blkId args)
+      (wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit mon blkId args) := by
+  letI : AtomSep.IPM.IpmLogic Prop_ := A.logic
+  have hAll : A.logic.Entails
+      (wpBlockTerm A lm envCtx cfg fn ab post tailPost onExit blkId args)
+      (A.logic.sepForallT fun m : Option (BitVec 64 × Nat) =>
+        wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit m blkId args) := by
+    refine wpBlockTerm_ind A lm envCtx cfg fn ab post tailPost onExit
+      (fun b vs => A.logic.sepForallT fun m : Option (BitVec 64 × Nat) =>
+        wpBlockTermM A lm envCtx cfg fn ab post tailPost onExit m b vs) ?_ blkId args
+    intro b vs
+    refine A.logic.sepForallT_intro fun m => ?_
+    refine A.logic.entails_trans ?_
+      (wpBlockTermM_unfold A lm envCtx cfg fn ab post tailPost onExit m b vs)
+    simp only [wpBlockStep, wpBlockStepM]
+    cases hBlk : fn.blocks[b]? with
+    | none => exact A.logic.entails_refl _
+    | some blk =>
+        have hMem : blk ∈ fn.blocks := List.mem_of_getElem? hBlk
+        have hBlkNo : opsHaveStoreExcl blk.ops = false := by
+          simp only [fnHasNoStoreExcl, List.all_eq_true, Bool.not_eq_true'] at hNo
+          exact hNo blk hMem
+        refine A.stepLeak_mono lm _ ?_
+        exact wpOps_to_wpOpsM_of_noStoreExcl A lm envCtx cfg ab onExit m blk.ops hBlkNo
+          vs.reverse _ _ fun m' env' =>
+            wpTerm_mono A lm envCtx b (fun b' vs' => A.logic.sepForallT_elim _ m')
+              (fun _ => A.logic.entails_refl _) (fun _ => A.logic.entails_refl _) blk.term env'
+  exact A.logic.entails_trans hAll (A.logic.sepForallT_elim _ mon)
+
+/-- Zero-churn bridge: any `fnHasNoStoreExcl` function's `wpFnTerm` entails `wpFnTermM`. -/
+theorem wpFnTerm_to_wpFnTermM_of_noStoreExcl {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → Prop_)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (hNo : fnHasNoStoreExcl fn = true) (entryArgs : List Val) :
+    A.logic.Entails
+      (wpFnTerm A lm envCtx cfg fn ab post tailPost onExit entryArgs)
+      (wpFnTermM A lm envCtx cfg fn ab post tailPost onExit entryArgs) :=
+  wpBlockTerm_to_wpBlockTermM_of_noStoreExcl A lm envCtx cfg fn ab post tailPost onExit
+    hNo none fn.entry entryArgs
 
 end ProofLib.V4

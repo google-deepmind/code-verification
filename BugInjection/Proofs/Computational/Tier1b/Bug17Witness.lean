@@ -619,7 +619,7 @@ theorem bug17_send_exec :
       outBytes.length < 2 ^ 64 ∧
       postTree.entries (normalizePath (cStringOfBytes idKeyPairPathBytes)) =
         some (.file bug17IdKeyPairBytes) ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := postTree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree postTree) AT_FDCWD_W32
         (cStringOfBytes idKeyPairPathBytes) (followLast := true)) =
         some (postTree.lookupName (normalizePath (cStringOfBytes idKeyPairPathBytes))) ∧
       fsTreePathHasMode postTree (normalizePath (cStringOfBytes idKeyPairPathBytes)) S_IRUSR = true ∧

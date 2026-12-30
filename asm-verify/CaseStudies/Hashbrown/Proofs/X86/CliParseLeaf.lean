@@ -137,6 +137,88 @@ private theorem sepExists2_intro_pure {α β : Type} {P R : X86.SepProp} {Q : α
   X86.Entails.trans (sepExists_intro_pure b hQ hR)
     (X86.sepExists_intro (fun x => ∃ₛ y, ⌜Q x y⌝ ∗ R) a)
 
+private theorem cliBytesEq_loop
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pa pb la : BitVec 64) (dqA dqB : Dfrac) (aBs bBs : List (BitVec 8))
+    (hla : la.toNat = aBs.length) (hLen : aBs.length = bBs.length) (_haLt : aBs.length < 2 ^ 64) :
+    ∀ (rem : Nat) (i : Nat) (acc : Val),
+      rem = aBs.length - i → i ≤ aBs.length →
+      (∀ j, j < i → aBs[j]? = bBs[j]?) →
+      (X86.ptsTo pa dqA aBs ∗ X86.ptsTo pb dqB bBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli8bytes_eqCert.toMidFn.fn ab
+        (fun rets =>
+          ∃ₛ r : BitVec 64,
+            ⌜rets = [.int .w64 r] ∧ r.truncate 8 = (if aBs == bBs then 1#8 else 0#8)⌝ ∗
+            X86.ptsTo pa dqA aBs ∗ X86.ptsTo pb dqB bBs)
+        (fun rets =>
+          ∃ₛ r : BitVec 64,
+            ⌜rets = [.int .w64 r] ∧ r.truncate 8 = (if aBs == bBs then 1#8 else 0#8)⌝ ∗
+            X86.ptsTo pa dqA aBs ∗ X86.ptsTo pb dqB bBs)
+        onExit 2
+        [acc, .int .w64 (BitVec.ofNat 64 i), .int .w64 pb, .int .w64 la, .int .w64 pa] := by
+  intro rem
+  induction rem with
+  | zero =>
+    intro i acc hrem hi hPre
+    have hiEq : i = aBs.length := by omega
+    have hiBv : BitVec.ofNat 64 i = la := BitVec.eq_of_toNat_eq (by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hla, hiEq])
+    have hAllEq : (aBs == bBs) = true :=
+      (list_eq_from_idx aBs bBs hLen i hi hPre).mpr (fun j hji hj => by omega)
+    prog_steps_block
+    simp only [hiBv, beq_self_eq_true, ↓reduceIte]
+    prog_steps_block
+    norm_l2_alias
+    exact sepExists_intro_pure _
+      ⟨rfl, by simp only [bvInsertBits_0_8_truncate, hAllEq, ↓reduceIte]; rfl⟩
+      X86.Entails.rfl
+  | succ rem' ih =>
+    intro i acc hrem hi hPre
+    have hiLt : i < aBs.length := by omega
+    have hiLtB : i < bBs.length := by omega
+    have hiNe : (la == BitVec.ofNat 64 i) = false := by
+      refine beq_eq_false_iff_ne.mpr fun h => ?_
+      have := congrArg BitVec.toNat h
+      rw [hla, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; omega
+    prog_steps_block
+    simp only [hiNe, Bool.false_eq_true, ↓reduceIte]
+    prog_steps_block
+    refine wpOps_load_slice_u8_erased
+      (A := progArch x86V4Arch .erased Prog ext cfg onExit)
+      (base := pa) (dq := dqA) (bs := aBs) (off := i)
+      (F := X86.ptsTo pb dqB bBs) (by simp only [envGet]; norm_l2_alias) hiLt ?_
+    prog_steps_block
+    by_cases hByteEq : aBs[i] = bBs[i]
+    · simp only [hByteEq, beq_self_eq_true, ↓reduceIte]
+      have hNextBv : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
+        apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        rw [Nat.mod_eq_of_lt (by omega), show 1 % 2 ^ 64 = 1 by decide,
+            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      rw [hNextBv]
+      exact ih (i + 1) _ (by omega) (by omega) fun j hj => by
+        by_cases hji : j < i
+        · exact hPre j hji
+        · have : j = i := by omega
+          subst this
+          rw [List.getElem?_eq_getElem hiLt, List.getElem?_eq_getElem hiLtB, hByteEq]
+    · have hByteF : (aBs[i] == bBs[i]) = false := beq_eq_false_iff_ne.mpr hByteEq
+      simp only [hByteF, Bool.false_eq_true, ↓reduceIte]
+      prog_steps_block
+      have hListNe : (aBs == bBs) = false := by
+        cases heq : (aBs == bBs)
+        · rfl
+        · exfalso
+          have h := (list_eq_from_idx aBs bBs hLen i hi hPre).mp heq i (Nat.le_refl _) hiLt
+          exact hByteEq h
+      norm_l2_alias
+      exact sepExists_intro_pure _
+        ⟨rfl, by simp only [bvInsertBits_0_8_truncate, hListNe, Bool.false_eq_true, ↓reduceIte]; rfl⟩
+        X86.Entails.rfl
+
 public section
 
 /-! ## 2. V4 & ABI Specifications for the 4 CLI Leaf Parsers -/
@@ -259,7 +341,6 @@ public section
 
 /-! ## 3. Whole-Atom Proofs -/
 
-set_option maxRecDepth 4000 in
 /-- Whole-atom ProofLib V5 proof of `hashbrown_cli::bytes_eq`. -/
 theorem cliBytesEq_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -290,79 +371,9 @@ theorem cliBytesEq_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       have hLen : aBs.length = bBs.length := hla.symm.trans hlb
       simp only [L2.cmpPredInvert, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       prog_steps_block
-      let A := progArch x86V4Arch .erased Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o)
-      let Post : List Val → X86.SepProp := fun rets =>
-        ∃ₛ r : BitVec 64,
-          ⌜rets = [.int .w64 r] ∧ r.truncate 8 = (if aBs == bBs then 1#8 else 0#8)⌝ ∗
-          X86.ptsTo pa dqA aBs ∗ X86.ptsTo pb dqB bBs
-      have hLoop : ∀ (rem : Nat) (i : Nat) (acc : Val),
-          rem = aBs.length - i → i ≤ aBs.length →
-          (∀ j, j < i → aBs[j]? = bBs[j]?) →
-          (X86.ptsTo pa dqA aBs ∗ X86.ptsTo pb dqB bBs) ⊢
-          wpBlockTerm A .erased env.toV4 env.callCfg rNvCsbrTBXTtLVdp_13hashbrown_cli8bytes_eqCert.toMidFn.fn ab
-            Post Post (fun o _ => runCfg.onExit o) 2
-            [acc, .int .w64 (BitVec.ofNat 64 i), .int .w64 pb, .int .w64 la, .int .w64 pa] := by
-        intro rem
-        induction rem with
-        | zero =>
-          intro i acc hrem hi hPre
-          have hiEq : i = aBs.length := by omega
-          have hiBv : BitVec.ofNat 64 i = la := BitVec.eq_of_toNat_eq (by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hla, hiEq])
-          have hAllEq : (aBs == bBs) = true :=
-            (list_eq_from_idx aBs bBs hLen i hi hPre).mpr (fun j hji hj => by omega)
-          prog_steps_block
-          simp only [hiBv, beq_self_eq_true, ↓reduceIte]
-          prog_steps_block
-          dsimp only [Post]
-          norm_l2_alias
-          exact sepExists_intro_pure _
-            ⟨rfl, by simp only [bvInsertBits_0_8_truncate, hAllEq, ↓reduceIte]; rfl⟩
-            X86.Entails.rfl
-        | succ rem' ih =>
-          intro i acc hrem hi hPre
-          have hiLt : i < aBs.length := by omega
-          have hiLtB : i < bBs.length := by omega
-          have hiNe : (la == BitVec.ofNat 64 i) = false := by
-            refine beq_eq_false_iff_ne.mpr fun h => ?_
-            have := congrArg BitVec.toNat h
-            rw [hla, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; omega
-          prog_steps_block
-          simp only [hiNe, Bool.false_eq_true, ↓reduceIte]
-          prog_steps_block
-          -- Load `aBs[i]` from `pa + i`
-          refine wpOps_load_slice_u8_erased (A := A) (base := pa) (dq := dqA) (bs := aBs) (off := i)
-            (F := X86.ptsTo pb dqB bBs) (by simp only [envGet]; norm_l2_alias) hiLt ?_
-          prog_steps_block
-          by_cases hByteEq : aBs[i] = bBs[i]
-          · simp only [hByteEq, beq_self_eq_true, ↓reduceIte]
-            have hNextBv : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-              apply BitVec.eq_of_toNat_eq
-              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-              rw [Nat.mod_eq_of_lt (by omega), show 1 % 2 ^ 64 = 1 by decide,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-            rw [hNextBv]
-            exact ih (i + 1) _ (by omega) (by omega) fun j hj => by
-              by_cases hji : j < i
-              · exact hPre j hji
-              · have : j = i := by omega
-                subst this
-                rw [List.getElem?_eq_getElem hiLt, List.getElem?_eq_getElem hiLtB, hByteEq]
-          · have hByteF : (aBs[i] == bBs[i]) = false := beq_eq_false_iff_ne.mpr hByteEq
-            simp only [hByteF, Bool.false_eq_true, ↓reduceIte]
-            prog_steps_block
-            have hListNe : (aBs == bBs) = false := by
-              cases heq : (aBs == bBs)
-              · rfl
-              · exfalso
-                have h := (list_eq_from_idx aBs bBs hLen i hi hPre).mp heq i (Nat.le_refl _) hiLt
-                exact hByteEq h
-            dsimp only [Post]
-            norm_l2_alias
-            exact sepExists_intro_pure _
-              ⟨rfl, by simp only [bvInsertBits_0_8_truncate, hListNe, Bool.false_eq_true, ↓reduceIte]; rfl⟩
-              X86.Entails.rfl
-      exact hLoop aBs.length 0 _ (by omega) (Nat.zero_le _) (fun _ h => absurd h (Nat.not_lt_zero _))
+      exact cliBytesEq_loop Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+        pa pb la dqA dqB aBs bBs hla hLen haLt
+        aBs.length 0 _ (by omega) (Nat.zero_le _) (fun _ h => absurd h (Nat.not_lt_zero _))
     · have hLenNe : (la == lb) = false := beq_eq_false_iff_ne.mpr hLenEq
       have hListNe : (aBs == bBs) = false := by
         cases heq : (aBs == bBs)

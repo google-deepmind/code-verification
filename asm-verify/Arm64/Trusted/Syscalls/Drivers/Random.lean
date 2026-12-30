@@ -32,11 +32,15 @@ export AsmCore (GRND_NONBLOCK GRND_RANDOM GRND_INSECURE GRND_KNOWN_MASK)
 def execGetrandomRel (s s' : State) : Prop :=
   AsmCore.execGetrandomRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
 
+/-- Linux AArch64 syscall numbers for the `Random` family. -/
+def arm64RandomNrs : AsmCore.RandomNrs where
+  getrandom := SYS_GETRANDOM
+
 namespace Syscall
 
 /-- Dispatch table for kernel randomness (`getrandom`). -/
 def randomTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_GETRANDOM, execGetrandomRel)]
+  liftTable (AsmCore.Syscall.randomTable arm64RandomNrs)
 
 /-- Syscall bundle permitting `getrandom`. -/
 def random : SyscallRel := dispatch randomTable

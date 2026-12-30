@@ -1444,7 +1444,7 @@ private theorem syn_commit_session_at_peer (serBs : List (BitVec 8))
         sessions := [(addressTextBytes (bytesOfString peerAddr.name)
           (BitVec.ofNat 8 peerAddr.device), serBs)] }
     CommitStoresValid (initFsState pi).tree stStores ∧
-    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores }
+    fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores))
       (sessionFile peerAddr) = some serBs := by
   intro pi peerAddr stStores
   have hpair := validAddressPair_partyAddress

@@ -192,6 +192,27 @@ instance sepAllocEnvMode_ptsToU128_full {gib64Only : Bool} (addr : BitVec 64) (v
 instance sepAllocEnvMode_ptsToU128_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 128) :
     SepAllocEnvMode gib64Only (ptsToU128 addr .discarded v) := sepAllocEnvMode_ptsTo_discarded addr (leBytes128 v)
 
+instance sepAllocEnvVmMode_ptsToU8_full {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 8) :
+    SepAllocEnvVmMode gib64Only (ptsToU8 addr .full v) := sepAllocEnvVmMode_ptsTo_full addr [v]
+instance sepAllocEnvVmMode_ptsToU8_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 8) :
+    SepAllocEnvVmMode gib64Only (ptsToU8 addr .discarded v) := sepAllocEnvVmMode_ptsTo_discarded addr [v]
+instance sepAllocEnvVmMode_ptsToU16_full {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 16) :
+    SepAllocEnvVmMode gib64Only (ptsToU16 addr .full v) := sepAllocEnvVmMode_ptsTo_full addr (leBytes16 v)
+instance sepAllocEnvVmMode_ptsToU16_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 16) :
+    SepAllocEnvVmMode gib64Only (ptsToU16 addr .discarded v) := sepAllocEnvVmMode_ptsTo_discarded addr (leBytes16 v)
+instance sepAllocEnvVmMode_ptsToU32_full {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 32) :
+    SepAllocEnvVmMode gib64Only (ptsToU32 addr .full v) := sepAllocEnvVmMode_ptsTo_full addr (leBytes32 v)
+instance sepAllocEnvVmMode_ptsToU32_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 32) :
+    SepAllocEnvVmMode gib64Only (ptsToU32 addr .discarded v) := sepAllocEnvVmMode_ptsTo_discarded addr (leBytes32 v)
+instance sepAllocEnvVmMode_ptsToU64_full {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 64) :
+    SepAllocEnvVmMode gib64Only (ptsToU64 addr .full v) := sepAllocEnvVmMode_ptsTo_full addr (leBytes64 v)
+instance sepAllocEnvVmMode_ptsToU64_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 64) :
+    SepAllocEnvVmMode gib64Only (ptsToU64 addr .discarded v) := sepAllocEnvVmMode_ptsTo_discarded addr (leBytes64 v)
+instance sepAllocEnvVmMode_ptsToU128_full {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 128) :
+    SepAllocEnvVmMode gib64Only (ptsToU128 addr .full v) := sepAllocEnvVmMode_ptsTo_full addr (leBytes128 v)
+instance sepAllocEnvVmMode_ptsToU128_discarded {gib64Only : Bool} (addr : BitVec 64) (v : BitVec 128) :
+    SepAllocEnvVmMode gib64Only (ptsToU128 addr .discarded v) := sepAllocEnvVmMode_ptsTo_discarded addr (leBytes128 v)
+
 instance sepNoOom_ptsToU8 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 8) :
     SepNoOom (ptsToU8 addr dq v) := sepNoOom_ptsTo addr dq [v]
 instance sepNoOom_ptsToU16 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 16) :
@@ -374,6 +395,12 @@ instance sepNoTpidr_stackBelow (sp : BitVec 64) (cap : Nat) :
 /-- `SepAllocEnvMode` instance for `StackBelow`. -/
 instance sepAllocEnvMode_stackBelow {gib64Only : Bool} (sp : BitVec 64) (cap : Nat) :
     SepAllocEnvMode gib64Only (StackBelow sp cap) := by
+  unfold StackBelow
+  infer_instance
+
+/-- `SepAllocEnvVmMode` instance for `StackBelow`. -/
+instance sepAllocEnvVmMode_stackBelow {gib64Only : Bool} (sp : BitVec 64) (cap : Nat) :
+    SepAllocEnvVmMode gib64Only (StackBelow sp cap) := by
   unfold StackBelow
   infer_instance
 

@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Linux.Program
-public import Arm64.Trusted.Pure.Align
-public import Arm64.Trusted.Pure.Bytes
-public import Arm64.Trusted.Surface.IncludeBytes
+import Arm64.Trusted.Linux.Program
+import Arm64.Trusted.Pure.Align
+import Arm64.Trusted.Pure.Bytes
+import Arm64.Trusted.Surface.IncludeBytes
 
 /-!
 # Checked-In Compiled Rust Fixture (`Arm64.Testing.Generators.CompiledBinaryFixture`)
@@ -24,7 +24,7 @@ public import Arm64.Trusted.Surface.IncludeBytes
 - **When to build / read**: Imported by `Arm64.Testing.Generators.CompiledBinary`.
 -/
 
-@[expose] public section
+public section
 
 namespace Testing.Generators
 
@@ -120,9 +120,6 @@ def FixturePlacedLib.image (lib : FixturePlacedLib) (pl : FixturePlacement) : Fi
     code := lib.text.patched pl
     symbols := lib.text.symbols
     stubs := lib.text.externs.map fun e => (e, (pl.ρ e - pl.base).toNat) }
-
-set_option maxHeartbeats 10000000
-set_option maxRecDepth 2000000
 
 /-- The code bytes of the compiled fixture (relocated fields as in the objects). -/
 def fixturePlacedCode : List (BitVec 8) := include_bytes% "CompiledBinaryFixture.bin" 0 2272

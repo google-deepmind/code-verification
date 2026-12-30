@@ -9,13 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Generated.Rt.PanicAbortV4
 
 import ProofLib.Core.V4.L2.Raise
-import ProofLib.Core.V4.Tactics
 
 /-!
 # ProofLib V4 Certificates for `PanicAbort` (`PanicAbortV4`)
@@ -83,7 +82,8 @@ private theorem abortWrapper_lower_l2 {onExit : ProcessOutcome → Prop} {atom :
     (hCert2 : checkRaise .erased l1 L2Hints.default l2 = true)
     (hWeak : pl.isUndefWeakTarget tgt = false)
     (hCall : ∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 0 0) spec →
-      ctx ⊢ FnSpecAt onExit (pl.resolveTarget tgt 0) (V4CallSpec.toCallSpec (CallSig.c 0 0 s .sysv) spec)) :
+      ctx ⊢ FnSpecAt onExit (pl.resolveTarget tgt 0) (V4CallSpec.toCallSpec (CallSig.c 0 0 s .sysv) spec))
+    (hNoStxr : fnHasNoStoreExcl l1 = true := by decide) :
     Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc0_0 (16 + s) .sysv l2 := by
   have hL1 := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit atom pl ctx
     rustStdCallConvTable cc0_0 hints l1 envCtx s (fun _ => s)
@@ -112,6 +112,7 @@ private theorem abortWrapper_lower_l2 {onExit : ProcessOutcome → Prop} {atom :
     (hNoIndExt := by intro d hmem; simp [hIndExt] at hmem)
     (hNoTailInd := hTailInd)
     (hJumpTablesExt := by intro d hmem; simp [hJumpExt] at hmem)
+    (hNoStxr := hNoStxr)
   rw [hFs] at hL1
   have hL2 := Arm64AbiLowerSoundTermNoTpidrWith.of_refines hAlloc (ctx_entails_emp ctx)
     (checkRaise_refines_emp hCert2) hL1
@@ -232,13 +233,11 @@ theorem abortWrapper_wpFn {onExit : ProcessOutcome → Prop} {envCtx : Arm64EnvC
     (P ∗ allocaRes abortInternal_l2.allocas ab) ⊢
       wpFnTerm arm64V4Arch .erased envCtx cfg abortInternal_l2 ab post tailPost (fun out _ => onExit out) args := by
   apply wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := abortInternal_l2.blocks[0]!) rfl
-  refine wpOps_call_erased_rule (A := arm64V4Arch)
-    (spec := { cc := ccId_gpr 0 0, pre := fun _ => P, post := fun _ _ => ⌜False⌝ })
-    (F := allocaRes abortInternal_l2.allocas ab) (hCall := hCall)
-    (hPre := by rw [arm64V4Arch_logic_sepConj]; exact Entails.rfl)
-    (hCont := fun _ => ?_)
+  refine wpOp_call_intro arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+    0 (ccId_gpr 0 0) _ _ _ { cc := ccId_gpr 0 0, pre := fun _ => P, post := fun _ _ => ⌜False⌝ }
+    hCall (P := allocaRes abortInternal_l2.allocas ab) fun _ => ?_
   rw [arm64V4Arch_logic_sepConj]
-  exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+  exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
 
 /-- V4 WP proof for `rust_panic` (`rustPanic_l2`). -/
 theorem rustPanic_wpFn {onExit : ProcessOutcome → Prop} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
@@ -248,13 +247,11 @@ theorem rustPanic_wpFn {onExit : ProcessOutcome → Prop} {envCtx : Arm64EnvCtx}
     (P ∗ allocaRes rustPanic_l2.allocas ab) ⊢
       wpFnTerm arm64V4Arch .erased envCtx cfg rustPanic_l2 ab post tailPost (fun out _ => onExit out) args := by
   apply wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := rustPanic_l2.blocks[0]!) rfl
-  refine wpOps_call_erased_rule (A := arm64V4Arch)
-    (spec := { cc := ccId_gpr 0 0, pre := fun _ => P, post := fun _ _ => ⌜False⌝ })
-    (F := allocaRes rustPanic_l2.allocas ab) (hCall := hCall)
-    (hPre := by rw [arm64V4Arch_logic_sepConj]; exact Entails.rfl)
-    (hCont := fun _ => ?_)
+  refine wpOp_call_intro arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+    0 (ccId_gpr 0 0) _ _ _ { cc := ccId_gpr 0 0, pre := fun _ => P, post := fun _ _ => ⌜False⌝ }
+    hCall (P := allocaRes rustPanic_l2.allocas ab) fun _ => ?_
   rw [arm64V4Arch_logic_sepConj]
-  exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+  exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
 
 end
 

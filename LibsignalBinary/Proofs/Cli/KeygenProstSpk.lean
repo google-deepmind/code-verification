@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs
 import LibsignalBinary.Proofs.Cli.SpqrSendVarint
 import LibsignalBinary.Proofs.Cli.SpqrSendVarintBytes
 import LibsignalBinary.Proofs.Cli.SpqrSendOwn
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SignedPreKeyRecordStructure::encode_to_vec` (`C001`) & `<KyberPreKeyRecord as GenericSignedPreKey>::new` (`Cli.KeygenProstSpk`)
@@ -42,6 +43,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.KeygenProstSpk
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes32 leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

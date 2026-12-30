@@ -18,6 +18,7 @@ import LibsignalBinary.Proofs.Spqr.StatesFromPbWf
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import GeneratedLean.VDec.SpqrV5TopRecvDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `spqr::recv` VDec V5 V1 Post-Negotiation Proof (`TopApiVDecV1`)
@@ -34,6 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiVDecV1
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails
@@ -855,7 +857,7 @@ private theorem v1_b95 (e : TopApiVDecEnv F K m d)
     rfl (topApiExt_encodeToVec (F := F) (K := K) (pl := pl) (m := m) (d := d)
       (e.ab 0 + 0xb50#64) (e.ab 0 + 0x790#64) .full newPb pa2 sa2) rfl rfl ?_
   ipm enter as [exists pa3, exists sa3, [pure hp3, hEncVec, hPqPb', hHeap3],
-    [_, [[[[[[[[[[[[hU8f0, hU770c], hU1298], hU3d0], hUc30], hKeyBuf], hSret], hU12f0], hU190], hCurVn], hFrame], hPre], hUb68]]]
+    [_, [[[[[[[[[[[[hFrame, hPre], hCurVn], hU190], hU12f0], hSret], hKeyBuf], hUc30], hU3d0], hU1298], hU770c], hU8f0], hUb68]]]
   rcases hp3 with ⟨hpa3, hsa3⟩
   rw [hnewPb] at hpa3 hsa3
   ipm have exists encCap, exists encPtr, [pure henc_p, hEncCap, hEncPtr, hEncLen, hEncBuf] consuming hEncVec by
@@ -1941,7 +1943,7 @@ private theorem v1_b65 (e : TopApiVDecEnv F K m d)
   refine topApi_ext_call_gpr1 (e := e) (xs := [e.ab 0 + 0x3f0#64, e.ab 0 + 0x7b0#64, 0x380#64])
     rfl (topApiExt_memcpy (F := F) (K := K) (pl := pl) (m := m) (d := d) .full (stBs.drop 24)) rfl rfl fun _ => ?_
   ipm enter as [hMcPost,
-    [_, [[[[[[[[[[[[[[[hU3e8_8, hU3d8_10], hU3d0_8], hU3c0_10], hU1e0_1e0], hHeap], hSret], hHst], hUb50], hOptEs], hU788], hSt780], hSt770], hOptCh], hCurVn], hFrame], hPre]]
+    [_, [[[[[[[[[[[[[[[[hFrame, hPre], hCurVn], hOptCh], hSt770], hSt780], hU788], hOptEs], hUb50], hHst], hSret], hHeap], hU1e0_1e0], hU3c0_10], hU3d0_8], hU3d8_10], hU3e8_8]]]
   ipm have [hDst3f0, hSrc7b0] consuming hMcPost by
     (show (memcpyUninitSpec .full (stBs.drop 24)).post
         (TopApiVDecBase.topApiRegsOf [e.ab 0 + 0x3f0#64, e.ab 0 + 0x7b0#64, 0x380#64])
@@ -2109,7 +2111,7 @@ private theorem v1_b64 (e : TopApiVDecEnv F K m d)
   refine topApi_ext_call_gpr1 (e := e) (xs := [e.ab 0 + 0xf18#64, e.ab 0 + 0xb70#64, 0x380#64])
     rfl (topApiExt_memcpy (F := F) (K := K) (pl := pl) (m := m) (d := d) .full (stBs.drop 24)) rfl rfl fun _ => ?_
   ipm enter as [hMcPost,
-    [_, [[[[[[[[[[[[[[[[hU1298_58, hUf10_8], hUf00_10], hUef8_8], hUef0_8], hHeap], hSret], hHst], hU1308], hSt1300], hSt12f0], hU3a0], hMsg], hU1e0], hOptCh], hCurVn], hFrame], hPre]]
+    [_, [[[[[[[[[[[[[[[[[hFrame, hPre], hCurVn], hOptCh], hU1e0], hMsg], hU3a0], hSt12f0], hSt1300], hU1308], hHst], hSret], hHeap], hUef0_8], hUef8_8], hUf00_10], hUf10_8], hU1298_58]]]
   ipm have [hDstf18, hSrcb70] consuming hMcPost by
     (show (memcpyUninitSpec .full (stBs.drop 24)).post
         (TopApiVDecBase.topApiRegsOf [e.ab 0 + 0xf18#64, e.ab 0 + 0xb70#64, 0x380#64])

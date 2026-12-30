@@ -17,7 +17,7 @@
 # Usage:
 #   scripts/fetch-upstream-sources.sh [--force] [--print-env] [TARGET...]
 #
-#   TARGET           musl musl-string hashbrown ryu sail-arm sail-x86 fp-tools (plus additional
+#   TARGET           musl musl-string hashbrown ryu base64 sail-arm sail-x86 fp-tools (plus additional
 #                    campaign and specification-audit targets when
 #                    `scripts/dev/fetch-campaign-sources.sh` is present), or `all`.
 #                    Default: all configured non-opt-in targets.
@@ -39,6 +39,17 @@ set -euo pipefail
 export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# In standalone checkouts, unpack into `$ROOT/third_party`. When embedded under a
+# parent repository export whose root owns `../third_party` (and `$ROOT/third_party`
+# is absent), unpack into the parent root `../third_party` so downloaded sources
+# never nest under a subdirectory `third_party/`.
+if [ -n "${THIRD_PARTY_ROOT:-}" ]; then
+  TP_ROOT="$THIRD_PARTY_ROOT"
+elif [ ! -d "$ROOT/third_party" ] && [ -d "$(dirname "$ROOT")/third_party" ]; then
+  TP_ROOT="$(dirname "$ROOT")/third_party"
+else
+  TP_ROOT="$ROOT/third_party"
+fi
 CACHE="${ARM64_UPSTREAM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/arm64-verification-engine}"
 
 FORCE="${FORCE:-0}"
@@ -245,7 +256,7 @@ install_musl() {
 }
 
 ensure_musl() {
-  with_stamp musl "$MUSL_SHA256" install_musl "$ROOT/third_party/musl-1.2.5"
+  with_stamp musl "$MUSL_SHA256" install_musl "$TP_ROOT/musl-1.2.5"
 }
 
 # --- hashbrown 0.17.1 (`third_party/hashbrown-0.17.1`) -------------------------
@@ -272,8 +283,8 @@ fetch_hashbrown() {
   PRINT_ENV=0 fetch_git hashbrown "$HASHBROWN_REPO" "$HASHBROWN_TAG" \
     "$HASHBROWN_COMMIT" "$HASHBROWN_TREE_SHA256" HASHBROWN_SRC
   with_stamp hashbrown "$HASHBROWN_TREE_SHA256" install_hashbrown \
-    "$ROOT/third_party/hashbrown-0.17.1"
-  [ "$PRINT_ENV" = 1 ] && echo "HASHBROWN_SRC=$ROOT/third_party/hashbrown-0.17.1"
+    "$TP_ROOT/hashbrown-0.17.1"
+  [ "$PRINT_ENV" = 1 ] && echo "HASHBROWN_SRC=$TP_ROOT/hashbrown-0.17.1"
   return 0
 }
 
@@ -290,8 +301,29 @@ install_ryu() {
   rm -rf "$up"
 }
 fetch_ryu() {
-  with_stamp ryu "$RYU_SHA256" install_ryu "$ROOT/third_party/ryu-1.0.23"
-  [ "$PRINT_ENV" = 1 ] && echo "RYU_SRC=$ROOT/third_party/ryu-1.0.23"
+  with_stamp ryu "$RYU_SHA256" install_ryu "$TP_ROOT/ryu-1.0.23"
+  [ "$PRINT_ENV" = 1 ] && echo "RYU_SRC=$TP_ROOT/ryu-1.0.23"
+  return 0
+}
+
+# --- aklomp/base64 0.6.0 (`third_party/base64-0.6.0`) --------------------------
+BASE64_URL="https://github.com/aklomp/base64/archive/refs/tags/v0.6.0.tar.gz"
+BASE64_SHA256="2e84a02a0119c0c5baf0cd73e4b35ee5cd8878dca57309442ef21b0a8349660a"
+install_base64() {
+  local dir="$1" up="$1/.unpack-tmp"
+  fetch_archive "$BASE64_URL" "$BASE64_SHA256"
+  unpack "$ARCHIVE" "$up"
+  install_rel "$up" "$dir" \
+    LICENSE include/libbase64.h \
+    'lib/*.c' 'lib/*.h' \
+    'lib/tables/*.c' 'lib/tables/*.h' \
+    'lib/arch/*/*.c' 'lib/arch/generic/*.h' \
+    'lib/arch/generic/32/*.c' 'lib/arch/generic/64/*.c'
+  rm -rf "$up"
+}
+fetch_base64() {
+  with_stamp base64 "$BASE64_SHA256" install_base64 "$TP_ROOT/base64-0.6.0"
+  [ "$PRINT_ENV" = 1 ] && echo "BASE64_SRC=$TP_ROOT/base64-0.6.0"
   return 0
 }
 
@@ -336,8 +368,8 @@ fetch_sail_arm() {
     mv -T "$tmp" "$dest" 2>/dev/null || rm -rf "$tmp"
     log "sail-arm: verified and unpacked Armv9.4-A C snapshot + Sail 0.17.1 runtime"
   fi
-  mkdir -p "$ROOT/third_party"
-  ln -sfn "$dest" "$ROOT/third_party/sail-armv9"
+  mkdir -p "$TP_ROOT"
+  ln -sfn "$dest" "$TP_ROOT/sail-armv9"
   [ "$PRINT_ENV" = 1 ] && echo "SAIL_ARMV9_SRC=$dest"
   return 0
 }
@@ -403,8 +435,8 @@ fetch_sail_x86() {
     log "sail-x86: verified and unpacked Sail ${SAIL_BIN_VER} (${host_arch}) toolchain"
   fi
 
-  mkdir -p "$ROOT/third_party"
-  ln -sfn "$dest" "$ROOT/third_party/sail-x86"
+  mkdir -p "$TP_ROOT"
+  ln -sfn "$dest" "$TP_ROOT/sail-x86"
   if [ "$PRINT_ENV" = 1 ]; then
     echo "SAIL_X86_SRC=$dest"
     echo "SAIL_X86_TOOLCHAIN=$sail_bin_dir"
@@ -447,8 +479,8 @@ fetch_fp_tools() {
     touch "$stamp"
     log "fp-tools: verified and unpacked SoftFloat 3e, TestFloat 3e, IBM FPgen, and Linaro RISU"
   fi
-  mkdir -p "$ROOT/third_party"
-  ln -sfn "$base" "$ROOT/third_party/fp-tools"
+  mkdir -p "$TP_ROOT"
+  ln -sfn "$base" "$TP_ROOT/fp-tools"
   [ "$PRINT_ENV" = 1 ] && echo "FP_TOOLS_DIR=$base"
   return 0
 }
@@ -458,6 +490,7 @@ run_release_target() {
     musl|musl-string) ensure_musl ;;
     hashbrown) fetch_hashbrown ;;
     ryu) fetch_ryu ;;
+    base64) fetch_base64 ;;
     sail-arm) fetch_sail_arm ;;
     sail-x86) fetch_sail_x86 ;;
     fp-tools) fetch_fp_tools ;;
@@ -481,7 +514,7 @@ while [ $# -gt 0 ]; do
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     all) SAW_ALL=1 ;;
     -*) die "unknown option \`$1\`" ;;
-    musl|musl-string|hashbrown|ryu|sail-arm|sail-x86|fp-tools) TARGETS+=("$1") ;;
+    musl|musl-string|hashbrown|ryu|base64|sail-arm|sail-x86|fp-tools) TARGETS+=("$1") ;;
     *)
       NEED_CAMPAIGN_SCRIPT=1
       TARGETS+=("$1")
@@ -498,12 +531,12 @@ if [ "$SAW_ALL" = 1 ] || [ ${#TARGETS[@]} -eq 0 ] || [ "$NEED_CAMPAIGN_SCRIPT" =
   if [ "$NEED_CAMPAIGN_SCRIPT" = 1 ]; then
     for t in "${TARGETS[@]}"; do
       case "$t" in
-        musl|musl-string|hashbrown|ryu|sail-arm|sail-x86|fp-tools) ;;
+        musl|musl-string|hashbrown|ryu|base64|sail-arm|sail-x86|fp-tools) ;;
         *) die "unknown target \`$t\`" ;;
       esac
     done
   fi
-  DEFAULT_TARGETS=(musl hashbrown ryu sail-arm sail-x86 fp-tools)
+  DEFAULT_TARGETS=(musl hashbrown ryu base64 sail-arm sail-x86 fp-tools)
   TARGETS=("${DEFAULT_TARGETS[@]}")
 fi
 

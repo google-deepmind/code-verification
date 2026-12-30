@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Generated.StaticInitTlsV4
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
@@ -20,12 +20,10 @@ import ProofLib.Arm64.V4.Arm64RulesCtrl
 import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomRules
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 /-!
 # ProofLib V4 Cert 1 + Cert 2 Lowering for `static_init_tls` (`init_tlsAtom`)
@@ -47,7 +45,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.V4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Shared Private Saved-Register Maps -/
@@ -571,7 +569,7 @@ private def checkSetupBlockInsns (term : Term) :
                       (!spilled) && (eaOff == -16) && (st.spOffset % 16 == 0) &&
                         checkSetupBlockInsns term n (curOff + 4) st' true remOps
                   | none =>
-                      if insnPcIrrel insn then
+                      if insnPcIrrel insn && AtomSep.instrSupportedBy .baseline insn then
                         match findArm64InsnSplit .erased cc1_0 0#64 insn st remOps with
                         | some (st', _, opsRest) =>
                             checkSetupBlockInsns term n (curOff + 4) st' spilled opsRest
@@ -1057,7 +1055,10 @@ private theorem setupBlockInsns_sound
                   | none =>
                       simp only [hStp] at hChk
                       split at hChk
-                      · rename_i hPcIrr
+                      · rename_i hPcCpu
+                        have hPcIrr : insnPcIrrel insn = true := (Bool.and_eq_true _ _).mp hPcCpu |>.1
+                        have hCpuBase : AtomSep.instrSupportedBy .baseline insn = true :=
+                          (Bool.and_eq_true _ _).mp hPcCpu |>.2
                         cases hSplit : findArm64InsnSplit .erased cc1_0 0#64 insn st remOps with
                         | some r =>
                             rcases r with ⟨st', ops1, opsRest⟩
@@ -1068,6 +1069,7 @@ private theorem setupBlockInsns_sound
                               exact hInsn0
                             have hSimInsn := checkArm64Insn_sound .erased (effErased ∗ ctx) cc1_0
                               (base + BitVec.ofNat 64 curOff) insn st st' ops1 hInsnPc
+                              (fun h => by rw [hCpuBase] at h; cases h)
                               envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
                               (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                 (fun out _ => onExit out) opsRest env' termK)
@@ -2253,10 +2255,9 @@ private theorem init_tls_epilogue_reaches_v4 {onExit : ProcessOutcome → Prop}
             (fun tgt _ => if tgt == 1 then StackBelow (rb0.sp - 16#64) (cap - 16) else ⌜False⌝)
             (fun _ => ⌜False⌝) (fun _ => ⌜False⌝) (.condBr 0 2 [] 1 []) env') := by
     dsimp only [tbnzOps]
-    wp_erased_pure
+    prog_pure_n 4
     dsimp only [wpOps]
-    refine wpTerm_condBr_false_erased (A := arm64V4Arch) (by decide) ?_
-    exact Entails.refl _
+    exact ProofLib.Core.V5.wpTerm_condBr_erased_eq (A := arm64V4Arch) rfl rfl rfl rfl rfl (Entails.refl _)
   -- Build entry `L1StepRel` at `+0x198` from `regsOwn rb ∗ tpidrOwn .discarded tp ∗ ptsTo (rb0.sp - 16) ...`
   have hRbEq : MachineRegs.ofState s0 = rb := arm64ApplyRegs_ofState _ _
   have hS0Read : ∀ l : Arm64Loc, Arm64Loc.readLoc s0 l = Arm64Loc.readMachineRegs rb l := by

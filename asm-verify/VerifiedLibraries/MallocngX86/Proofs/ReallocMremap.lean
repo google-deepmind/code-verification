@@ -15,7 +15,6 @@ public import VerifiedLibraries.MallocngX86.Proofs.ReallocBase
 
 import ProofLib.X86.Sep.Tactics
 import VerifiedLibraries.MallocngX86.Proofs.HeapOps
-import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
 import VerifiedLibraries.MallocngX86.Proofs.V5Helpers
 
 /-!
@@ -150,7 +149,7 @@ public theorem mmap63_pack_unpack_eq (vg : VaGranularity) (g : Pure.GroupDesc)
     let fullBs := mmap63ContigBytes g oldReq offUnits pad3 offPad sufMid bs bsTail
     (X86.ptsTo g.groupAddr .full fullBs ∗
      X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-     X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+     x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
      X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)) =
     (X86.ptsToU64 g.groupAddr .full g.metaAddr ∗
      X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
@@ -173,7 +172,7 @@ public theorem mmap63_pack_unpack_eq (vg : VaGranularity) (g : Pure.GroupDesc)
            X86.ptsTo (slotEnd - 5#64) .full ([0#8] ++ AsmCore.leBytes32 (BitVec.ofNat 32 r))) ∗
      X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
      X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-     X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+     x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
      X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)) := by
   intro fullBs
   have hVaLim : X86_USER_VA_LIMIT.toNat < 2 ^ 64 := by decide
@@ -809,7 +808,7 @@ public theorem mmap63_restore_heap
         X86.ptsTo (g.slotEndAddr 0 - 5#64) .full ([0#8] ++ AsmCore.leBytes32 (BitVec.ofNat 32 oldRem))) ∗
      X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
      X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (oldLen - (13 + g.stride)) ∗
-     X86.anonRange g.groupAddr oldLen ∗
+     x86VmResources.anonRange g.groupAddr oldLen ∗
      X86.vmaTokenAt vg g.groupAddr oldLen ∗
      X86.ptsToU64 (g.metaAddr + 0#64) .full g.prevMeta ∗
      X86.ptsToU64 (g.metaAddr + 8#64) .full g.nextMeta ∗
@@ -954,7 +953,7 @@ public theorem mmap63_restore_heap
        activeSlotSuffixSep (ptr + BitVec.ofNat 64 oldReq) (g.slotEndAddr 0) oldRem ∗
        X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
        X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (oldLen - (13 + g.stride)) ∗
-       X86.anonRange g.groupAddr oldLen ∗
+       x86VmResources.anonRange g.groupAddr oldLen ∗
        X86.vmaTokenAt vg g.groupAddr oldLen) =
       GroupAt x86VmResources vg g := by
     unfold GroupAt GroupActiveIdxAt SlotAt x86VmResources
@@ -1029,7 +1028,7 @@ public theorem fnSpecAt_materialize_uninit {cfg : X86.RunCfg} {pc : BitVec 64} {
         X86.ptsTo (slotEnd - 5#64) .full ([0#8] ++ AsmCore.leBytes32 (BitVec.ofNat 32 r))) ∗
   X86.ptsToU8 slotEnd .full 0#8 ∗
   X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-  X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+  x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
   X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
 
 /-- Re-abstract a materialized `mmap63MatGroup` back into `|==> GroupAt x86VmResources vg g`. -/
@@ -1146,7 +1145,7 @@ public theorem mmap63MatGroup_to_groupAt (vg : VaGranularity) (g : Pure.GroupDes
           X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
           X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
           X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-          X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+          x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
           X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)))) ?_
   refine X86.Entails.trans (X86.sepConj_mono hPadU (X86.sepConj_mono hPfxU (X86.sepConj_mono_left _ hSufU))) ?_
   refine X86.Entails.trans (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.bupd_frame_r _ _))) ?_
@@ -1207,7 +1206,7 @@ public theorem fnSpecAt_materialize_mmap63Group {cfg : X86.RunCfg} {pc : BitVec 
        X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
        X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
        X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-       X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+       x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
        X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)) := by
     unfold GroupAt GroupActiveIdxAt SlotAt x86VmResources
     dsimp only
@@ -1229,7 +1228,7 @@ public theorem fnSpecAt_materialize_mmap63Group {cfg : X86.RunCfg} {pc : BitVec 
        X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
        X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
        X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-       X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+       x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
        X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096) ∗
        ctx ∗ ProofLib.X86.ABI.tlsRes tls ∗ x86V4Arch.ditInv .erased ∗
        X86.regsOwn rb ∗ X86.retSlot (rb.readReg64 .rsp) retAddr ∗
@@ -1257,7 +1256,7 @@ public theorem fnSpecAt_materialize_mmap63Group {cfg : X86.RunCfg} {pc : BitVec 
          X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
          X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
          X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-         X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+         x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
          X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096) ∗
          ctx ∗ ProofLib.X86.ABI.tlsRes tls ∗ x86V4Arch.ditInv .erased ∗
          X86.regsOwn rb ∗ X86.retSlot (rb.readReg64 .rsp) retAddr ∗
@@ -1289,7 +1288,7 @@ public theorem fnSpecAt_materialize_mmap63Group {cfg : X86.RunCfg} {pc : BitVec 
            X86.ptsToU8 (g.groupAddr + 8#64) .full (BitVec.ofNat 8 g.activeIdx) ∗
            X86.ptsToU8 (g.slotEndAddr 0) .full 0#8 ∗
            X86.ptsToUninit (g.groupAddr + BitVec.ofNat 64 (13 + g.stride)) (g.mapPages * 4096 - (13 + g.stride)) ∗
-           X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+           x86VmResources.anonRange g.groupAddr (g.mapPages * 4096) ∗
            X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096) ∗
            ctx ∗ ProofLib.X86.ABI.tlsRes tls ∗ x86V4Arch.ditInv .erased ∗
            X86.regsOwn rb ∗ X86.retSlot (rb.readReg64 .rsp) retAddr ∗

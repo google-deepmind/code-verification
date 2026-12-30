@@ -17,6 +17,7 @@ import CaseStudies.Ryu.Proofs.X86.Format64.Step3
 import CaseStudies.Ryu.Proofs.X86.Format64.Step3Pos
 import CaseStudies.Ryu.Proofs.X86.Format64.Step4
 import CaseStudies.Ryu.Proofs.X86.Format64.Pretty
+import CaseStudies.Ryu.Proofs.X86.Format64.PrettySci
 import CaseStudies.Ryu.Proofs.Shared.Format64.PrettyLemmas
 import CaseStudies.Ryu.Proofs.Math.D2DEquiv
 import ProofLib.X86.Program.Tiers
@@ -150,35 +151,36 @@ private theorem ptsTo_prefix_wand (p : BitVec 64) (buf1 : List (BitVec 8)) (n : 
 private theorem d2dStep3_lt64 (mant exp : Nat) :
     let s := d2dStep3 mant exp
     s.vr < 2 ^ 64 ∧ s.vp < 2 ^ 64 ∧ s.vm < 2 ^ 64 := by
-  have hm : ∀ a mul j, mulShift64 a mul j < 2 ^ 64 := fun _ _ _ => Nat.mod_lt _ (by decide)
-  have hw : ∀ a b, wsub64 a b < 2 ^ 64 := fun _ _ => Nat.mod_lt _ (by decide)
+  have hm : ∀ a mul j, mulShift64 a mul j < 2 ^ 64 := fun _ _ _ => Nat.mod_lt _ (Nat.two_pow_pos 64)
+  have hw : ∀ a b, wsub64 a b < 2 ^ 64 := fun _ _ => Nat.mod_lt _ (Nat.two_pow_pos 64)
   have hPos : ∀ e2 m2 mms ab, (d2dStep3Pos e2 m2 mms ab).vr < 2 ^ 64 ∧
       (d2dStep3Pos e2 m2 mms ab).vp < 2 ^ 64 ∧ (d2dStep3Pos e2 m2 mms ab).vm < 2 ^ 64 := by
-    intro e2 m2 mms ab; unfold d2dStep3Pos; dsimp only
-    by_cases h1 : log10Pow2 e2 - (if 3 < e2 then 1 else 0) ≤ 21
-    · simp only [h1, ↓reduceIte]
-      by_cases h2 : 4 * m2 % 5 = 0
-      · simp only [h2, ↓reduceIte]; exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
-      · simp only [h2, ↓reduceIte]
-        cases ab <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    intro e2 m2 mms ab; unfold d2dStep3Pos
+    generalize log10Pow2 e2 - (if 3 < e2 then 1 else 0) = q
+    dsimp only
+    split
+    · split
+      · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
+      · cases ab <;> simp only [Bool.false_eq_true, ↓reduceIte]
         · exact ⟨hm _ _ _, hw _ _, hm _ _ _⟩
         · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
-    · simp only [h1, ↓reduceIte]; exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
+    · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
   have hNeg : ∀ me2 m2 mms ab, (d2dStep3Neg me2 m2 mms ab).vr < 2 ^ 64 ∧
       (d2dStep3Neg me2 m2 mms ab).vp < 2 ^ 64 ∧ (d2dStep3Neg me2 m2 mms ab).vm < 2 ^ 64 := by
-    intro me2 m2 mms ab; unfold d2dStep3Neg; dsimp only
-    by_cases h1 : log10Pow5 me2 - (if 1 < me2 then 1 else 0) ≤ 1
-    · simp only [h1, ↓reduceIte]
-      cases ab <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    intro me2 m2 mms ab; unfold d2dStep3Neg
+    generalize log10Pow5 me2 - (if 1 < me2 then 1 else 0) = q
+    dsimp only
+    split
+    · cases ab <;> simp only [Bool.false_eq_true, ↓reduceIte]
       · exact ⟨hm _ _ _, hw _ _, hm _ _ _⟩
       · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
-    · simp only [h1, ↓reduceIte]
-      by_cases h2 : log10Pow5 me2 - (if 1 < me2 then 1 else 0) < 63 <;>
-        simp only [h2, ↓reduceIte] <;> exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
+    · split
+      · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
+      · exact ⟨hm _ _ _, hm _ _ _, hm _ _ _⟩
   dsimp only; rw [d2dStep3_eq]
-  by_cases h : 1077 ≤ exOf exp
-  · simp only [h, ↓reduceIte]; exact hPos _ _ _ _
-  · simp only [h, ↓reduceIte]; exact hNeg _ _ _ _
+  split
+  · exact hPos _ _ _ _
+  · exact hNeg _ _ _ _
 
 private theorem e2_bv_eq (exp : Nat) (hExp : exp < 2047)
     (c1077 c1076 : BitVec 64) (hc1 : c1077 = -1077#64) (hc2 : BitVec.truncate 32 c1076 = -1076#32) :
@@ -238,7 +240,6 @@ private theorem mmShift_bv_eq (mant exp : Nat) (hMant : mant < 2 ^ 52) (hExp : e
 
 public section
 
-set_option maxRecDepth 4096 in
 /-- Whole-atom ProofLib V5 correctness proof for `ryu_format_f64Atom`. -/
 theorem ryu_format_f64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -429,7 +430,6 @@ theorem ryu_format_f64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         exact X86.sepConj_mono_right _ (X86.sepImp_intro (X86.sepConj_elim_left _ _))
   · exact X86.Entails.trans (X86.sepConj_elim_right _ _) (X86.pure_elim False.elim)
 
-set_option maxRecDepth 16384 in
 /-- Whole-atom ProofLib V5 correctness proof for `format64Atom`. -/
 theorem format64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -685,6 +685,10 @@ theorem format64_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           exact Format64.pretty_correct m2 vr removed (d2dStep4 s (m2 % 2 == 0)).1 s.e10
             (d2dStep4 s (m2 % 2 == 0)).2 upReg junk1 junk2 hAllocaBound hLen hWrap
             hd1 hd2 hk1 hk2 hD hK hRenderDk
+            (fun junk4 junk3 hCase4 =>
+              Format64.pretty_case4_correct m2 (d2dStep4 s (m2 % 2 == 0)).1
+                (d2dStep4 s (m2 % 2 == 0)).2 junk4 junk3 junk1 junk2
+                hAllocaBound hLen hWrap hd2 hk1 hk2 hCase4 hRenderDk)
         have hCommon : s.vmTz = false → s.vrTz = false →
             (Format64.f64Ro pl ∗ Format64.f64Stack3 ab (BitVec.ofNat 64 m2) p (BitVec.ofNat 64 sign.toNat) ∗
               X86.ptsTo p .full bufS) ⊢

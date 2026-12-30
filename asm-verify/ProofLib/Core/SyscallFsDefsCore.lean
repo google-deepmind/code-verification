@@ -75,6 +75,19 @@ theorem zeroExtend_truncate32_of_lt {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
   let nlink := match e.kind with | .dir => 2 | _ => 1
   encodeGenericStat rootInodeId (FsInode.ofFsEntry e) nlink
 
+/-- Serialize a 128-byte little-endian `asm-generic` Linux `struct stat` for non-regular
+    standard streams (`StdioKind.pipe`: `S_IFIFO | 0600 = 0x1180`; `StdioKind.tty`:
+    `S_IFCHR | 0620 = 0x2190`). -/
+@[expose] def encodeGenericStdioStat (k : StdioKind) : List (BitVec 8) :=
+  let mode : BitVec 32 := match k with
+    | .pipe    => 0x1180#32
+    | .tty     => 0x2190#32
+    | .regFile => 0x81a4#32
+  leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes32 mode ++ leBytes32 1#32 ++
+  leBytes32 0#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++ leBytes64 0#64 ++
+  leBytes64 0#64 ++ leBytes32 4096#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++
+  List.replicate 56 0#8
+
 /-- Decode non-NUL user pathname bytes into the `String` produced by `readCString`. -/
 @[expose] def cStringOfBytes (pathBytes : List (BitVec 8)) : String :=
   String.ofList (pathBytes.map fun b => Char.ofNat b.toNat)

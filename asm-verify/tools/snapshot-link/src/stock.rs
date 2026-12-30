@@ -256,9 +256,9 @@ pub fn run(cli: &Cli) -> Result<()> {
             paths.push(p);
         }
         let exports = cfg
-            .placed
+            .atoms
+            .exports
             .iter()
-            .flat_map(|p| p.exports.iter())
             .chain(cfg.sysroot_objects.iter().flat_map(|s| s.roots.iter()))
             .cloned()
             .collect();
@@ -912,7 +912,7 @@ fn segments_json(elf_bytes: &[u8]) -> Result<serde_json::Value> {
         .map(|p| {
             serde_json::json!({
                 "type": format!("{:#x}", p.p_type(e)),
-                "flags": p.p_flags(e),
+                "flags": p.p_flags(e).0,
                 "offset": format!("{:#x}", p.p_offset(e)),
                 "vaddr": format!("{:#x}", p.p_vaddr(e)),
                 "filesz": p.p_filesz(e),

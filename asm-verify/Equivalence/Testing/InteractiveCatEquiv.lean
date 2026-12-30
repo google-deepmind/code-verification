@@ -256,18 +256,18 @@ private theorem valid_with_stdin {inputs : ProcessInputs} (bs : List (BitVec 8))
 
 private theorem catElf_load_extract
     {elfBytes : List (BitVec 8)} {atom : CodeAtom} {pl : LinkPlacement} {img : ElfImage}
-    {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))} {s0 : State}
+    {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))} {cpu : CpuProfile} {s0 : State}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : inputs.Valid)
-    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0)
+    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0)
     (hplAddr : pl.atomAddr atom.id = entryAddr)
     (hcodeSlice : atom.bytes = (elfBytes.drop 120).take atom.bytes.length)
     (hphdrCheck : ObjLink.phdrMapsFileSlice (elfBytes.take 120) 1 120 entryAddr atom.bytes.length 5 2 = true)
     (hAtomCheck : ObjLink.checkPhdrSliceCodeAtom (elfBytes.take 120) 120 atom pl atom.bytes = true)
     (hdisj : ObjLink.rangesDisjointIn [(entryAddr, atom.bytes.length)] STACK_BASE_MIN = true) :
     let s0' : State :=
-      { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+      { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
     fullStateWorldInteractiveAt .gib64 s0' ⊢
       |==> (CodeAtomLoaded atom pl ∗
         codeAt entryAddr atom.bytes ∗
@@ -285,9 +285,9 @@ private theorem catElf_load_extract
     hprops.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have htr : s0.trace = [] := hprops.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   rw [fullStateWorldInteractiveAt_eq]
-  have hs0'Fs : s0'.fs = { initFsState { inputs with stdin := stdinChunks.headD [] } with
-      stdinQueue := stdinChunks.drop 1 } := by
-    change { s0.fs with stdinQueue := stdinChunks.drop 1 } = _
+  have hs0'Fs : s0'.fs = (initFsState { inputs with stdin := stdinChunks.headD [] }).setStdinQueue
+      (stdinChunks.drop 1) := by
+    change s0.fs.setStdinQueue (stdinChunks.drop 1) = _
     rw [hfs]
   have hs0'Regs : MachineRegs.ofState s0' = initMachineRegs s0.sp := hregs
   have hs0'Tr : stdioChannelTrace s0'.trace = [] := by
@@ -339,8 +339,8 @@ private theorem catElf_load_extract
        tpidrOwn .full s0'.tpidrEl0 ∗
        brkOwn s0'.brkStart s0'.brk ∗
        physMem s0'.physMemAvail ∗
-       fdCredit (countFreeDynamicFds { initFsState { inputs with stdin := stdinChunks.headD [] } with
-         stdinQueue := stdinChunks.drop 1 }) ∗
+       fdCredit (countFreeDynamicFds ((initFsState { inputs with stdin := stdinChunks.headD [] }).setStdinQueue
+         (stdinChunks.drop 1))) ∗
        vaSlotsAt .gib64 (countFreeVaSlotsAt .gib64 s0.mem) ∗
        sigActionsOwn s0'.sigActions ∗
        sigAltStackOwn s0'.sigAltStack ∗
@@ -566,14 +566,14 @@ private theorem catBulk_refines :
       img.WellFormed = true ∧ img.entry = entryAddr ∧ img.brkStart.toNat ≤ STACK_BASE_MIN := by
     refine ⟨_, rfl, by decide, rfl, by decide⟩
   obtain ⟨img, hparse, hwf, hentry, hbrk⟩ := hparse
-  refine elfRefinesInteractive_of_reaches_exit .gib64 hparse fun inputs stdinChunks hvalid => ?_
+  refine elfRefinesInteractive_of_reaches_exit .gib64 hparse fun cpu _ inputs stdinChunks hvalid _ => ?_
   have hvalidI := valid_with_stdin (stdinChunks.headD []) hvalid
   have htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT := hvalid.2.1.2.1.top_aligned.2
   have hrlim : inputs.init.rlimits = {} := by
-    have hr := hvalid.2.1.2.2
+    have hr := hvalid.2.1.2.2.1
     cases h : inputs.init.rlimits with
     | mk a d f => rw [h] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl
-  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalidI
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalidI cpu
   refine ⟨htop, hrlim, s0, hload, ?_⟩
   rw [hentry]
   change Reaches _ (catBulkPl.atomAddr catBulkAtom.id) _ _
@@ -948,14 +948,14 @@ private theorem catByte_refines :
       img.WellFormed = true ∧ img.entry = entryAddr ∧ img.brkStart.toNat ≤ STACK_BASE_MIN := by
     refine ⟨_, rfl, by decide, rfl, by decide⟩
   obtain ⟨img, hparse, hwf, hentry, hbrk⟩ := hparse
-  refine elfRefinesInteractive_of_reaches_exit .gib64 hparse fun inputs stdinChunks hvalid => ?_
+  refine elfRefinesInteractive_of_reaches_exit .gib64 hparse fun cpu _ inputs stdinChunks hvalid _ => ?_
   have hvalidI := valid_with_stdin (stdinChunks.headD []) hvalid
   have htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT := hvalid.2.1.2.1.top_aligned.2
   have hrlim : inputs.init.rlimits = {} := by
-    have hr := hvalid.2.1.2.2
+    have hr := hvalid.2.1.2.2.1
     cases h : inputs.init.rlimits with
     | mk a d f => rw [h] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl
-  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalidI
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalidI cpu
   refine ⟨htop, hrlim, s0, hload, ?_⟩
   rw [hentry]
   change Reaches _ (catBytePl.atomAddr catByteAtom.id) _ _

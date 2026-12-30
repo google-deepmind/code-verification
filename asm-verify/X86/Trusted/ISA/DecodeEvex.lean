@@ -284,10 +284,10 @@ def decodeEvexUnary (pfx : Prefixes) (e : EvexPrefix) (t : EvexTuple) (op : Evex
   pure (.evexUnary op e.width (e.regZmm m) (e.rmZmm m) imm e.toEvexMask, c2.pos)
 
 /-- Decode an EVEX compare/test-to-mask op (`k1{k2}, src1 = V'vvvv, src2 = r/m`; `EVEX.z = 0`,
-    `EVEX.R' = 0` uninverted). -/
+    `EVEX.R = 1` / `EVEX.R' = 1` on wire, i.e. `e.r = false ∧ e.r' = false` per SDM Table 2-41). -/
 def decodeEvexCmp (pfx : Prefixes) (e : EvexPrefix) (t : EvexTuple)
     (mkKind : BitVec 8 → EvexCmpKind) (hasImm : Bool) (c : Cursor) : Option (Instr × Nat) := do
-  if e.z || e.r' then none
+  if e.z || e.r || e.r' then none
   let (m, c1) ← decodeEvexRm pfx e t c
   let (imm, c2) ← if hasImm then c1.readU8 else pure (0#8, c1)
   let dst := KMaskReg.ofBits3 m.regBits

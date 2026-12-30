@@ -17,7 +17,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexDefs
 
 import ProofLib.Core.BV.Solve
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Object.PlacementTransport
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.SymExec.Stepper
@@ -369,10 +368,14 @@ private theorem reaches_focus_pod16_adj {onExit : ProcessOutcome → Prop} {pc :
       pod16Bytes_length]
   refine reaches_of_entails ?_ h
   rw [hSplit1, hSplit2, ptsToPod16_eq_pair64, ptsToPod16_eq_pair64]
-  ipm enter as [[hPre, [hL1, hL2], [hR1, hR2], hPost], hR]
-  ipm frame [hL1, hL2, hR1, hR2, hR]
-  ipm intro [hL1', [hL2', [hR1', hR2']]]
-  ipm frame!
+  have hFocus : ∀ (B1 A1 A2 A3 A4 B2 : SepProp),
+      ((B1 ∗ (A1 ∗ A2) ∗ (A3 ∗ A4) ∗ B2) ∗ R) ⊢
+        (A1 ∗ A2 ∗ A3 ∗ A4 ∗ ((A1 ∗ A2 ∗ A3 ∗ A4) -∗ (B1 ∗ (A1 ∗ A2) ∗ (A3 ∗ A4) ∗ B2)) ∗ R) := by
+    intro B1 A1 A2 A3 A4 B2
+    refine Entails.trans (by sep_perm : _ ⊢ A1 ∗ A2 ∗ A3 ∗ A4 ∗ (B1 ∗ B2) ∗ R) ?_
+    refine sepConj_mono_right A1 (sepConj_mono_right A2 (sepConj_mono_right A3
+      (sepConj_mono_right A4 (sepConj_mono_left R (sepImp_intro (by sep_perm))))))
+  exact hFocus _ _ _ _ _ _
 
 private theorem reaches_unfocus_pod16_adj {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {first : BitVec 64} {xs : List Pod16} {i : Nat} (hi2 : i + 1 < xs.length)

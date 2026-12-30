@@ -11,9 +11,7 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Io.PrintV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
 
 /-!
 # V4 WP Proofs for `std::io::stdio::_print` (`Io.PrintV4Wp`)
@@ -30,7 +28,7 @@ public section
 namespace VerifiedLibraries.RustStd.Io.PrintV4Wp
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4
 open VerifiedLibraries.RustStd
 open VerifiedLibraries.RustStd.Io.PrintV4
 
@@ -76,15 +74,10 @@ private theorem wpOps_cons_call_erased_frame
     (hRest : ∀ retVals : List Val,
       (Frame ∗ spec.post args retVals) ⊢
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
-    P0 ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
-  refine wpOps_call_erased_rule (A := arm64V4Arch) (envCtx := envCtx) (cfg := cfg)
-    (ab := ab) (onExit := onExit) (F := Frame) (spec := spec) hCall ?_ ?_
-  · change P0 ⊢ spec.pre (envGetList env argVars) ∗ Frame
-    rw [hArgs]; exact hPre
-  · intro retVals
-    change (spec.post (envGetList env argVars) retVals ∗ Frame) ⊢ _
-    rw [hArgs]
-    exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hRest retVals)
+    P0 ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  Entails.trans (hArgs ▸ hPre)
+    (wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall
+      (fun retVals => hArgs ▸ hRest retVals))
 
 private theorem split_uninit64_eq (base : BitVec 64) :
     ptsToUninit base 64 =
@@ -193,8 +186,10 @@ private theorem stdio_print_blk2_wp
         (fun rets => |==> (allocaRes fn.allocas ab ∗ ⌜rets = []⌝ ∗ wfPost ∗ frame))
         (fun rets => |==> (allocaRes fn.allocas ab ∗ ⌜rets = []⌝ ∗ wfPost ∗ frame))
         (fun out _ => onExit out) 2 [.int .w64 argsPtr, .int .w64 templatePtr] := by
-  wp_erased_enter with hBlk2
-  wp_erased_pure
+  refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk2 ?_
+  simp only [stdio_print_ready_l2, List.getElem_cons_succ, List.getElem_cons_zero,
+    List.reverse, List.reverseAux]
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0 + 16#64) (bs := leBytes64 stdoutAddr)
       rfl (by
@@ -202,7 +197,7 @@ private theorem stdio_print_blk2_wp
           Option.getD_some]
         change leBytes64 (envCtx.symAddr 4) = leBytes64 stdoutAddr
         rw [hSym4]) ?_)
-  wp_erased_pure
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0 + 32#64) (bs := leBytes64 (ab 0 + 16#64))
       rfl rfl ?_)
@@ -216,21 +211,20 @@ private theorem stdio_print_blk2_wp
     (args := [.int .w64 (ab 0 + 32#64), .int .w64 templatePtr, .int .w64 argsPtr])
     (Frame := ⌜(ab 0).toNat + 64 ≤ 2 ^ 64⌝ ∗ ptsTo (ab 0) .full b0 ∗ ptsTo (ab 0 + 8#64) .full b8 ∗
       ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 40#64) 24 ∗ frame)
-    ?_ hCallWf
+    rfl hCallWf
     (Entails.trans (by sep_perm) (sepConj_mono_left _ hWfPre')) ?_
-  · dsimp only [envGetList, envGet, List.map, List.getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-    simp only [BitVec.zero_or]
   intro wfRets
   refine Entails.trans (sepConj_mono_right _ (hWfPost wfRets)) ?_
   refine frame_pure_elim fun hWfRet => ?_
   subst hWfRet
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map]
-  wp_erased_enter with hBlk3
+  refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk3 ?_
+  simp only [stdio_print_ready_l2, List.getElem_cons_succ, List.getElem_cons_zero,
+    List.reverse, List.reverseAux]
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_ret_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, ptsToU64]
@@ -284,12 +278,12 @@ theorem stdio_print_ready_v4_wp
     rw [sepConj_emp]
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (by rw [hAllEq, split_uninit64_eq (ab 0)]; exact Entails.refl _)))) ?_
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0) (bs := leBytes64 (envCtx.symAddr 3))
       rfl rfl ?_)
-  wp_erased_pure
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0 + 8#64) (bs := leBytes64 6#64)
       rfl rfl ?_)
@@ -306,14 +300,13 @@ theorem stdio_print_ready_v4_wp
   refine frame_pure_elim fun hCapRet => ?_
   subst hCapRet
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, envGet, List.map, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 64
   refine wpOps_assert_erased (A := arm64V4Arch) ?_ ?_
   · dsimp only [Val.asBool, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some]
     change ((envCtx.symAddr 4 + 56#64) &&& 3#64 == 0#64) = true
@@ -328,7 +321,7 @@ theorem stdio_print_ready_v4_wp
         rw [hSym4]) rfl ?_)
   have hDec0 : Val.decodeLE .w32 (leBytes32 0#32) = .int .w32 0#32 := rfl
   rw [hDec0]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, envGet, List.map, List.getD,
@@ -379,12 +372,12 @@ theorem stdio_print_first_v4_wp
     rw [sepConj_emp]
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (by rw [hAllEq, split_uninit64_eq (ab 0)]; exact Entails.refl _)))) ?_
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0) (bs := leBytes64 (envCtx.symAddr 3))
       rfl rfl ?_)
-  wp_erased_pure
+  prog_pure_n 64
   refine Entails.trans (by sep_perm)
     (wpOps_cons_store_uninit_erased_val (addr := ab 0 + 8#64) (bs := leBytes64 6#64)
       rfl rfl ?_)
@@ -401,14 +394,13 @@ theorem stdio_print_first_v4_wp
   refine frame_pure_elim fun hCapRet => ?_
   subst hCapRet
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, envGet, List.map, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 64
   refine wpOps_assert_erased (A := arm64V4Arch) ?_ ?_
   · dsimp only [Val.asBool, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some]
     change ((envCtx.symAddr 4 + 56#64) &&& 3#64 == 0#64) = true
@@ -423,13 +415,13 @@ theorem stdio_print_first_v4_wp
         rw [hSym4]) rfl ?_)
   have hDec3 : Val.decodeLE .w32 (leBytes32 3#32) = .int .w32 3#32 := rfl
   rw [hDec3]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, envGet, List.map, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   -- Block 4: call `OnceLock<Stdout>::initialize` (`sym 2`, `ccId_gpr 0 0`)
-  wp_erased_enter
+  prog_enter
   have hInitPre' : (ptsTo (stdoutAddr + 56#64) .full (leBytes32 3#32) ∗ initPreRest) ⊢ initSpec.pre [] := by
     dsimp only [ptsToU32] at hInitPre
     exact hInitPre

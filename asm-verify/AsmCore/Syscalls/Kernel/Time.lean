@@ -37,16 +37,29 @@ def encodeTimespec (ts : Timespec) : List (BitVec 8) :=
     - `[INTENTIONAL_OVERAPPROX]`: non-deterministically selects any normalized `ts : Timespec`,
       writes the 16-byte little-endian `struct timespec` (`encodeTimespec ts`), and returns `0`.
       No monotonicity is assumed across successive calls. -/
-def execClockGettimeRel (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory)
+def execClockGettimeRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory)
     (os : LinuxOsState) (post : SyscallResult → Prop) : Prop :=
   let clk := args.a0.truncate 32
   let tp  := args.a1
   if clk.toNat > 7 then
     post (SyscallResult.trap mem os "unmodeled clock_gettime clockid")
-  else if !mem.canWrite tp TIMESPEC_SIZE then
+  else if !decide (tp.toNat + TIMESPEC_SIZE ≤ abi.userVaLimit.toNat) then
     post (SyscallResult.retVal mem os EFAULT_RET)
+  else if !mem.canWrite tp TIMESPEC_SIZE then
+    if mem.canWrite tp 1 then
+      post (SyscallResult.trap mem os "unmodeled clock_gettime partial-fault tp")
+    else
+      post (SyscallResult.retVal mem os EFAULT_RET)
   else
     ∃ ts : Timespec,
       post (SyscallResult.retVal (mem.writeBytes tp (encodeTimespec ts)) os 0#64)
+
+namespace Syscall
+
+/-- ISA-neutral dispatch table for the `Time` family (`clock_gettime`). -/
+def timeTable (nrs : TimeNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  [(nrs.clockGettime, execClockGettimeRel)]
+
+end Syscall
 
 end AsmCore

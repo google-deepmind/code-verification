@@ -12,7 +12,38 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use object::elf;
+/// Primitive ELF constants unwrapped from `object::elf`'s `0.41` newtypes for fixture builders.
+mod elf {
+    use object::elf as raw;
+    pub const EM_AARCH64: u16 = raw::EM_AARCH64.0;
+    pub const ET_EXEC: u16 = raw::ET_EXEC.0;
+    pub const PF_R: u32 = raw::PF_R.0;
+    pub const PF_W: u32 = raw::PF_W.0;
+    pub const PF_X: u32 = raw::PF_X.0;
+    pub const PT_LOAD: u32 = raw::PT_LOAD.0;
+    pub const PT_TLS: u32 = raw::PT_TLS.0;
+    pub const SHF_ALLOC: u64 = raw::SHF_ALLOC.0;
+    pub const SHF_EXECINSTR: u64 = raw::SHF_EXECINSTR.0;
+    pub const SHF_GROUP: u64 = raw::SHF_GROUP.0;
+    pub const SHF_MERGE: u64 = raw::SHF_MERGE.0;
+    pub const SHF_STRINGS: u64 = raw::SHF_STRINGS.0;
+    pub const SHF_TLS: u64 = raw::SHF_TLS.0;
+    pub const SHF_WRITE: u64 = raw::SHF_WRITE.0;
+    pub const SHT_INIT_ARRAY: u32 = raw::SHT_INIT_ARRAY.0;
+    pub const SHT_NOBITS: u32 = raw::SHT_NOBITS.0;
+    pub const SHT_NOTE: u32 = raw::SHT_NOTE.0;
+    pub const SHT_PROGBITS: u32 = raw::SHT_PROGBITS.0;
+    pub const SHT_STRTAB: u32 = raw::SHT_STRTAB.0;
+    pub const SHT_SYMTAB: u32 = raw::SHT_SYMTAB.0;
+    pub const STB_GLOBAL: u8 = raw::STB_GLOBAL.0;
+    pub const STB_GNU_UNIQUE: u8 = raw::STB_GNU_UNIQUE.0;
+    pub const STB_LOCAL: u8 = raw::STB_LOCAL.0;
+    pub const STB_WEAK: u8 = raw::STB_WEAK.0;
+    pub const STT_FUNC: u8 = raw::STT_FUNC.0;
+    pub const STT_NOTYPE: u8 = raw::STT_NOTYPE.0;
+    pub const STT_TLS: u8 = raw::STT_TLS.0;
+    pub const STV_HIDDEN: u8 = raw::STV_HIDDEN.0;
+}
 
 use crate::trusted_common::{
     Arch, ObjObject, ObjReloc, ObjSection, ObjSymbol, RelocKind, RelocType, SymBind, SymKind, SymSection,
@@ -5851,21 +5882,26 @@ fn long_rust_symbols_emit_fast_placement_congruence_proofs() {
     assert!(pm.contains("congrArg _lrs_pl_symAddrBytes"));
     assert!(pm.contains("private theorem _lrs_weak_0 : lrsPl.undefWeak"));
     assert!(pm.contains("private theorem _lrs_gotsym_0 : lrsPl.gotSlot"));
-    assert!(pm.contains("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_of_sim_adj lrs_phdr_valid"));
-    assert!(pm.contains("AtomSep.ObjLink.targetBase_sym_eq _lrs_sym_"));
-    assert!(pm.contains("AtomSep.ObjLink.isUndefWeakTarget_sym_eq _lrs_weak_"));
-    assert!(pm.contains("AtomSep.ObjLink.gotSlot_eq_of_val _lrs_gotsym_"));
-    assert!(pm.contains("AtomSep.ObjLink.relaxTargetEq_of_eq (beq_self_eq_true _) rfl"));
+    assert!(pm.contains("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_of_resolved_adj lrs_phdr_valid"));
+    assert!(!pm.contains("let _pl : AtomSep.ObjLink.LinkPlacement"));
+    assert!(!pm.contains("let _rs : List AtomSep.ObjLink.RelocSite"));
+    assert!(pm.contains(".callDef rfl _lrs_sym_"));
+    assert!(pm.contains(".adrpSame rfl _lrs_sym_"));
+    assert!(pm.contains(".adrpDiff rfl _lrs_sym_"));
+    assert!(pm.contains(".branch rfl _lrs_sym_"));
+    assert!(pm.contains(".got rfl _lrs_sym_"));
     assert!(pm.contains("AtomSep.ObjLink.targetRef_beq_sym_of_bytes"));
-    assert!(pm.contains("AtomSep.ObjLink.fastCheckRODataAtomWithLoads_of_sim lrs_phdr_valid"));
+    assert!(pm.contains("AtomSep.ObjLink.fastCheckRODataAtomWithLoads_of_resolved lrs_phdr_valid"));
     assert!(pm.contains("AtomSep.ObjLink.fastCheckBssAtomWithLoads_of_addr lrs_phdr_valid"));
     assert!(pm.contains("AtomSep.ObjLink.fastPhdrMapsWithLoads_of_addr lrs_phdr_valid"));
     assert!(pm.contains("AtomSep.ObjLink.bytesLE8_eq_of_symAddr _lrs_sym_"));
 
-    // Monolithic module emits the same fast placement congruence proofs
+    // Monolithic module emits the same direct resolved placement proofs
     let mono = emit_elf_placement_module(&opts, &bundle, &witness);
     assert!(mono.contains("public import ProofLib.Arm64.Process.FastPlacement"));
-    assert!(mono.contains("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_of_sim_adj lrs_phdr_valid"));
+    assert!(mono.contains("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_of_resolved_adj lrs_phdr_valid"));
+    assert!(!mono.contains("let _pl : AtomSep.ObjLink.LinkPlacement"));
+    assert!(!mono.contains("let _rs : List AtomSep.ObjLink.RelocSite"));
 }
 
 #[test]

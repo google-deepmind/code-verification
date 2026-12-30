@@ -510,12 +510,8 @@ theorem select_ct_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
           have hbyte31 : (if a4.truncate 8 == 0#8 then lhs[31]'(by omega) else rhs[31]'(by omega)) =
               res[31]'(by omega) := by dsimp only [res]; split <;> rfl
           rw [hbyte30, hbyte31, show a0 + 30#64 + 1#64 = a0 + 31#64 by rw [BitVec.add_assoc]; rfl]
-          ipm enter
-          ipm have hOut31' consuming [H11, H12] by
-            ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 30) (by omega) (by omega)
-          ipm have hOut32 consuming [hOut31', H1] by
-            ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 31) (by omega) (by omega)
-          ipm exit
+          sep_apply (ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 30) (by omega) (by omega))
+          sep_apply (ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 31) (by omega) (by omega))
           rw [List.take_of_length_le (by omega : res.length ≤ 32)]
           sep_frame)
 

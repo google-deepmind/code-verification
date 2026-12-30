@@ -853,6 +853,8 @@ public theorem session_files_store_session_poll_atom_ok {onExit : ProcessOutcome
             changed (addressTextBytes nameBytes devId) serBytes p2 s2))) => _
         · refine ⟨rfl, rfl, rfl, hgrow, by dsimp only [p2, p1]; omega, by dsimp only [s2, s1]; omega⟩
         prog_steps_block
+        conv_lhs => simp only [BitVec.add_assoc, BitVec.reduceAdd]
+        prog_steps_block
         prog_reclaim
         rename_i bs16a hbs16a bs16b hbs16b bs8 hbs8
         dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]

@@ -11,7 +11,7 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.G1Rep -- proof-setup: allow-public-import
 import Symbolic.Specifications.Model.EquationalTheory.Kem
-import all DY.EquationalTheory.Sign
+import DyLeanLemmas.DY.EquationalTheory.Sign
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1RepPtAtomsTR
 
@@ -54,7 +54,7 @@ theorem notOpaqueHeaded_mac_of_parseTrSignalMsg
   refine ⟨hk (SubF := DY.PQKem.Pk.SubF) (fun _ => by rw [DY.Bytes.length.eq]; rfl) (by decide),
     hk (SubF := DY.PQKem.Encap.SubF) (fun _ => by rw [DY.Bytes.length.eq]; rfl) (by decide),
     hk (SubF := DY.PQKem.SharedSecret.SubF) (fun _ => by rw [DY.Bytes.length.eq]; rfl) (by decide),
-    hk (SubF := DY.Signature.Vk.SubF) (fun _ => by rw [DY.Bytes.length.eq]; rfl) (by decide),
-    hk (SubF := DY.Signature.Sign.SubF) (fun _ => by rw [DY.Bytes.length.eq]; rfl) (by decide)⟩
+    hk (SubF := DY.Signature.Vk.SubF) (fun _ => by rw [DY.Bytes.length.eq, DY.Signature.Vk.SubF.length_eq_1]) (by decide),
+    hk (SubF := DY.Signature.Sign.SubF) (fun _ => by rw [DY.Bytes.length.eq, DY.Signature.Sign.SubF.length_eq_1]) (by decide)⟩
 
 end Symbolic.Swarm.CREF.TR.G1

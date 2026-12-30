@@ -10,14 +10,13 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.Utf8Pure
 public import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8V4
 
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Solvers
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # `core::str::converts::from_utf8` Contract, Exits, & 3/4-Byte Continuations (`VerifiedLibraries.RustStd.Proofs.Str.FromUtf8Base`)
@@ -45,9 +44,10 @@ open AtomSep.Pure
 open AtomSep.ObjLink
 open AtomSep.ABI.Rust
 open ProofLib.V4
-open ProofLib.V4.Shallow
 open ProofLib.Arm64.V4
 open ProofLib.Arm64.V4.Bridges
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Str.FromUtf8V4
 
 /-! ## 1. Return Slot Invariant, `IsValidUtf8Bytes` Bridge, & Contract -/
@@ -279,21 +279,8 @@ private theorem wpOps_cons_load_ro_erased (envCtx : Arm64EnvCtx) (cfg : Arm64Cal
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE w slice :: env) k) :
     (ptsTo ptr dq bs ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load w addrVar :: rest) env k := by
-  refine Entails.trans (sepConj_mono_left F (shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))) ?_
-  refine Entails.trans (by sep_perm : (⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo ptr dq bs) ∗ F ⊢
-      ⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ (ptsTo ptr dq bs ∗ F)) ?_
-  refine pure_sepConj_elim_left fun hNoWrap => ?_
-  let st := memStateSingleImmut dq ptr bs
-  rw [← memStateSingleImmut_interp_eq dq ptr bs]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr hBnd ?_
-  rw [memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal w ⟨0, off, w.bytes⟩ = Val.decodeLE w slice := by
-    simp only [st, MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-      List.getElem?_cons_zero]
-    rw [← hSlice]; rfl
-  rw [hVal]
-  exact hRest
+  refine wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBnd ?_
+  rwa [drop_take_eq_readSlice, hSlice]
 
 private theorem wpOps_cons_store_uninit_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
     (ab : AllocaId → BitVec 64)

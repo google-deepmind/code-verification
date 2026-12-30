@@ -22,6 +22,7 @@ import GeneratedLean.VDec.SpqrV5EncChainParamsDecomp
 import GeneratedLean.VDec.SpqrV5EncAuthDecomp
 import GeneratedLean.VDec.SpqrV5EncEpochDirDecomp
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `prost::encoding::message::encode` Leaf A (`LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgA`)
@@ -68,6 +69,7 @@ open GeneratedLean.VDec.SpqrV5EncAuthDecomp (spqrEncAuth_cc spqrEncAuth_ccTable
 open GeneratedLean.VDec.SpqrV5EncEpochDirDecomp (spqrEncEpochDir_cc spqrEncEpochDir_ccTable
   spqrEncEpochDir_hints spqrEncEpochDir_l1)
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Dead-Block Hints Overrides, Live-Veneer Bridge & Parametric Callees -/
 
@@ -90,27 +92,36 @@ private def dirDeadBlocks : List Nat := [19, 20, 21, 22, 23, 24, 25, 26]
 
 private def cpHints : Arm64AtomHints := markDeadHints spqrEncChainParams_hints cpDeadBlocks [0]
 private def cpL1 : V4Fn := markDeadFn spqrEncChainParams_l1 cpDeadBlocks
-private def cpL2 : V4Fn := ProofLib.V4.L2.raiseFn .erased cpL1 ProofLib.V4.L2.L2Hints.default
 
 private def authHints : Arm64AtomHints := markDeadHints spqrEncAuth_hints authDeadBlocks [0, 1]
 private def authL1 : V4Fn := markDeadFn spqrEncAuth_l1 authDeadBlocks
-private def authL2 : V4Fn := ProofLib.V4.L2.raiseFn .erased authL1 ProofLib.V4.L2.L2Hints.default
 
 private def dirHints : Arm64AtomHints := markDeadHints spqrEncEpochDir_hints dirDeadBlocks [0, 1]
 private def dirL1 : V4Fn := markDeadFn spqrEncEpochDir_l1 dirDeadBlocks
-private def dirL2 : V4Fn := ProofLib.V4.L2.raiseFn .erased dirL1 ProofLib.V4.L2.L2Hints.default
+
+private theorem cpAtom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast msgEncChainParamsAtom spqrEncChainParams_ccTable cpHints cpL1 = true := by
+  decide +kernel
 
 private theorem cpAtom_ok :
-    checkArm64Atom msgEncChainParamsAtom spqrEncChainParams_ccTable cpHints cpL1 = true := by
+    checkArm64Atom msgEncChainParamsAtom spqrEncChainParams_ccTable cpHints cpL1 = true :=
+  checkArm64Atom_of_noTpidrFast msgEncChainParamsAtom spqrEncChainParams_ccTable cpHints cpL1 cpAtom_noTpidr_fast_ok
+
+private theorem authAtom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast msgEncAuthenticatorAtom spqrEncAuth_ccTable authHints authL1 = true := by
   decide +kernel
 
 private theorem authAtom_ok :
-    checkArm64Atom msgEncAuthenticatorAtom spqrEncAuth_ccTable authHints authL1 = true := by
+    checkArm64Atom msgEncAuthenticatorAtom spqrEncAuth_ccTable authHints authL1 = true :=
+  checkArm64Atom_of_noTpidrFast msgEncAuthenticatorAtom spqrEncAuth_ccTable authHints authL1 authAtom_noTpidr_fast_ok
+
+private theorem dirAtom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast msgEncEpochDirectionAtom spqrEncEpochDir_ccTable dirHints dirL1 = true := by
   decide +kernel
 
 private theorem dirAtom_ok :
-    checkArm64Atom msgEncEpochDirectionAtom spqrEncEpochDir_ccTable dirHints dirL1 = true := by
-  decide +kernel
+    checkArm64Atom msgEncEpochDirectionAtom spqrEncEpochDir_ccTable dirHints dirL1 = true :=
+  checkArm64Atom_of_noTpidrFast msgEncEpochDirectionAtom spqrEncEpochDir_ccTable dirHints dirL1 dirAtom_noTpidr_fast_ok
 
 private theorem cpLiveOffs_ok :
     msgEncChainParamsAtom.relocs.all (fun r =>
@@ -217,7 +228,15 @@ private theorem hw_u32_or1_clz {v : BitVec 32} (hne : v ≠ 0#32) :
        73#64) >>> 6) + 1#64) =
       BitVec.ofNat 64 (u32VarintFieldEncodedLen v) := by
   rw [bvClz64_eq_clz]
-  have h1 : (v ||| 1#32).zeroExtend 64 = v.zeroExtend 64 ||| 1#64 := by bv_solve
+  have h1 : (v ||| 1#32).zeroExtend 64 = v.zeroExtend 64 ||| 1#64 := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_or, BitVec.toNat_ofNat]
+    have hv : v.toNat < 2 ^ 32 := v.isLt
+    have hor : v.toNat ||| 1 < 2 ^ 32 := Nat.or_lt_two_pow hv (by decide)
+    rw [Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 32),
+        Nat.mod_eq_of_lt (Nat.lt_trans hor (by decide)),
+        Nat.mod_eq_of_lt (Nat.lt_trans hv (by decide)),
+        Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
   rw [h1]; exact hw_u32_clz hne
 
 private theorem hw_bytes_clz {bs : List (BitVec 8)} (hne : bs ≠ []) (hlt : bs.length < 2 ^ 63) :
@@ -248,12 +267,19 @@ private theorem hw_bytes_add1_clz {bs : List (BitVec 8)} {k : Nat} (hne : bs ≠
 private theorem tag_wire_eq (tag : BitVec 32) :
     ((2#32 ||| (tag <<< 3)).zeroExtend 64) =
       ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64 := by
-  dsimp only [WireType.toU32]; bv_solve
+  dsimp only [WireType.toU32]; rw [BitVec.or_comm]
 
 private theorem tag_wire_setWidth (tag : BitVec 32) :
     BitVec.setWidth 64 (tag <<< 3) ||| BitVec.setWidth 64 WireType.lengthDelimited.toU32 =
       ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64 := by
-  bv_solve
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_or]
+  have h1 : (tag <<< 3).toNat < 2 ^ 32 := (tag <<< 3).isLt
+  have h2 : WireType.lengthDelimited.toU32.toNat < 2 ^ 32 := WireType.lengthDelimited.toU32.isLt
+  have hor : (tag <<< 3).toNat ||| WireType.lengthDelimited.toU32.toNat < 2 ^ 32 := Nat.or_lt_two_pow h1 h2
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h1 (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_trans h2 (by decide)),
+      Nat.mod_eq_of_lt (Nat.lt_trans hor (by decide))]
 
 private theorem encodeMessage_len {α : Type} (f : α → List (BitVec 8)) (tag : BitVec 32) (x : α) :
     (encodeMessage f tag x).length =
@@ -373,8 +399,8 @@ private theorem twoVec_open (block : BitVec 64 → Nat → SepProp) (msgPtr : Bi
          ptsToU64 (msgPtr + 24#64) dq (BitVec.ofNat 64 c2) ∗ ptsToU64 (msgPtr + 24#64 + 8#64) dq b2 ∗
          ptsToU64 (msgPtr + 24#64 + 16#64) dq (BitVec.ofNat 64 v2.length) ∗ VecBody block b2 dq c2 v2)) ?_
   refine AtomSep.pure_sepConj_elim_left fun hp2 => ?_
-  have hoff32 : msgPtr + 24#64 + 8#64 = msgPtr + 32#64 := by bv_solve
-  have hoff40 : msgPtr + 24#64 + 16#64 = msgPtr + 40#64 := by bv_solve
+  have hoff32 : msgPtr + 24#64 + 8#64 = msgPtr + 32#64 := BitVec.add_assoc msgPtr 24#64 8#64
+  have hoff40 : msgPtr + 24#64 + 16#64 = msgPtr + 40#64 := BitVec.add_assoc msgPtr 24#64 16#64
   rw [hoff32, hoff40]
   refine Entails.trans ?_ (sepExists_intro _ c1)
   refine Entails.trans ?_ (sepExists_intro _ b1)
@@ -417,20 +443,30 @@ private theorem pure_sepConj_elim_left_assoc {P : Prop} {A B C : SepProp}
   exact AtomSep.pure_sepConj_elim_left h
 
 private theorem bv64_eq_false_of_lt {cap n : Nat} (hlt : n < cap) (hcap : cap < 2 ^ 63) :
-    (BitVec.ofNat 64 cap == BitVec.ofNat 64 n) = false := by
+    (BitVec.ofNat 64 cap - BitVec.ofNat 64 n == 0#64) = false := by
   rw [beq_eq_false_iff_ne]
   intro h
-  have := congrArg BitVec.toNat h
+  have h' := congrArg (· + BitVec.ofNat 64 n) h
+  rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+  have := congrArg BitVec.toNat h'
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this
   omega
 
 private theorem bv64_rem_ult_false {cap used n : Nat} (hle : used + n ≤ cap) (hcap : cap < 2 ^ 63) :
-    (BitVec.ofNat 64 cap - BitVec.ofNat 64 used).ult (BitVec.ofNat 64 n) = false := by
-  rw [BitVec.ult, ProofLib.Core.V5.bv64_sub_ofNat (by omega),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  exact decide_eq_false (by omega)
+    ((BitVec.ofNat 64 cap - BitVec.ofNat 64 used).ule (BitVec.ofNat 64 n) &&
+      !(BitVec.ofNat 64 n - (BitVec.ofNat 64 cap - BitVec.ofNat 64 used) == 0#64)) = false := by
+  have hsub : BitVec.ofNat 64 cap - BitVec.ofNat 64 used = BitVec.ofNat 64 (cap - used) :=
+    ProofLib.Core.V5.bv64_sub_ofNat (by omega)
+  rw [hsub]
+  by_cases heq : cap - used = n
+  · rw [heq, BitVec.sub_self]; simp
+  · have hlt : n < cap - used := by omega
+    have hule : (BitVec.ofNat 64 (cap - used)).ule (BitVec.ofNat 64 n) = false := by
+      rw [BitVec.ule, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      exact decide_eq_false (by omega)
+    rw [hule, Bool.false_and]
 
 private theorem evalOvfPred_addU_false {a b : Nat} (hsum : a + b < 2 ^ 64) :
     evalOvfPred .addU .w64 (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = false := by
@@ -439,11 +475,11 @@ private theorem evalOvfPred_addU_false {a b : Nat} (hsum : a + b < 2 ^ 64) :
     Nat.mod_eq_of_lt (by omega : b < 2 ^ 64)]
   exact decide_eq_false (by omega)
 
-private theorem evalOvfPred_addU_zero_false (a : BitVec 64) :
-    evalOvfPred .addU .w64 0#64 a = false := by
+private theorem evalOvfPred_zero_addU_not_true (a : BitVec 64) :
+    (!evalOvfPred .addU .w64 0#64 a) = true := by
   unfold evalOvfPred
-  simp only [W.bits, BitVec.toNat_ofNat]
-  exact decide_eq_false (by have := a.isLt; omega)
+  simp only [W.bits, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_add, Bool.not_eq_true']
+  exact decide_eq_false (Nat.not_le.mpr a.isLt)
 
 private theorem mkExtSound_varint_memcpy {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -533,26 +569,21 @@ public theorem prost_msg_encode_chain_params_cap_atom_ok {onExit : ProcessOutcom
       (fun q _ _ => by dsimp only [varintPost, prostEncodeVarintCapSpec]; rw [vecCapOwn_eq]; exact Entails.rfl)
       (fun q => prost_encode_varint_cap_atom_ok q.1 vecPtr bufPtr cap q.2 hvarint)
   let P : MidProg := MidProg.add MidProg.empty 10
-    { fn := cpL2, cc := 0, abPred := FrameChunksAbLayout cpHints.frameSize cpHints.chunks }
+    { fn := cpL1, cc := 0, abPred := FrameChunksAbLayout cpHints.frameSize cpHints.chunks }
   have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
     (arm64ProgLinked_empty hExtSound).add rfl fun envCtx _ _ _ hEnvCalls =>
-      Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := cpL2) (fnLo := cpL1) rfl Entails.rfl
-        (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx ‹_› cpL1
-          ProofLib.V4.L2.L2Hints.default
-          (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-          (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncChainParamsAtom pl ctx
-          spqrEncChainParams_ccTable spqrEncChainParams_cc cpHints cpL1 envCtx 48
-          (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
-          (atomLiveVeneersLoaded_of_offs msgEncChainParamsOffs hpl.ven_msg_enc_cp cpLiveOffs_ok)
-          cpAtom_ok
-          (by intro d hd; simp [cpHints, markDeadHints, spqrEncChainParams_hints] at hd; rcases hd with rfl; decide)
-          (fun desc calleeCc sig spec hd hcc hsig hcall => by
-            simp [cpHints, markDeadHints, spqrEncChainParams_hints] at hd
-            rcases hd with rfl
-            refine ⟨rfl, ?_⟩
-            rw [LinkPlacement.resolveTarget_atom_zero]
-            exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall))
+      arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncChainParamsAtom pl ctx
+        spqrEncChainParams_ccTable spqrEncChainParams_cc cpHints cpL1 envCtx 48
+        (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
+        (atomLiveVeneersLoaded_of_offs msgEncChainParamsOffs hpl.ven_msg_enc_cp cpLiveOffs_ok)
+        cpAtom_ok
+        (by intro d hd; simp [cpHints, markDeadHints, spqrEncChainParams_hints] at hd; rcases hd with rfl; decide)
+        (fun desc calleeCc sig spec hd hcc hsig hcall => by
+          simp [cpHints, markDeadHints, spqrEncChainParams_hints] at hd
+          rcases hd with rfl
+          refine ⟨rfl, ?_⟩
+          rw [LinkPlacement.resolveTarget_atom_zero]
+          exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall)
   let outFull := bs ++ encodeMessage ChainParamsPB.encodeRaw tag p
   let preFn : List (BitVec 64) → SepProp := fun xs =>
     match xs with
@@ -597,7 +628,7 @@ public theorem prost_msg_encode_chain_params_cap_atom_ok {onExit : ProcessOutcom
     let post : List Val → SepProp := fun rets =>
       matchGprList 1 rets fun _ => vecCapOwn vecPtr bufPtr cap outFull
     let wpBlk := wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
-      .erased ext { tlsBase := 0#64 } cpL2 ab post post (fun o _ => onExit o)
+      .erased ext { tlsBase := 0#64 } cpL1 ab post post (fun o _ => onExit o)
     have hRet : ∀ (rv : BitVec 64) (curBs : List (BitVec 8)), curBs = outFull →
         vecCapOwn vecPtr bufPtr cap curBs ⊢ wpBlk 10 [.int .w64 rv] := by
       intro rv curBs hEq; subst hEq
@@ -793,29 +824,24 @@ public theorem prost_msg_encode_authenticator_cap_atom_ok {onExit : ProcessOutco
     mkExtSound_varint_memcpy vecPtr bufPtr dq cap rfl rfl rfl rfl (Nat.le_refl 48)
       hsym_memcpy hvarint hmemcpy
   let P : MidProg := MidProg.add MidProg.empty 10
-    { fn := authL2, cc := 0, abPred := FrameChunksAbLayout authHints.frameSize authHints.chunks }
+    { fn := authL1, cc := 0, abPred := FrameChunksAbLayout authHints.frameSize authHints.chunks }
   have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
     (arm64ProgLinked_empty hExtSound).add rfl fun envCtx _ _ _ hEnvCalls =>
-      Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := authL2) (fnLo := authL1) rfl Entails.rfl
-        (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx ‹_› authL1
-          ProofLib.V4.L2.L2Hints.default
-          (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-          (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncAuthenticatorAtom pl ctx
-          spqrEncAuth_ccTable spqrEncAuth_cc authHints authL1 envCtx 48
-          (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
-          (atomLiveVeneersLoaded_of_offs msgEncAuthenticatorOffs hpl.ven_msg_enc_auth authLiveOffs_ok)
-          authAtom_ok
-          (by intro d hd; simp [authHints, markDeadHints, spqrEncAuth_hints] at hd; rcases hd with rfl | rfl <;> decide)
-          (fun desc calleeCc sig spec hd hcc hsig hcall => by
-            simp [authHints, markDeadHints, spqrEncAuth_hints] at hd
-            rcases hd with rfl | rfl
-            · refine ⟨rfl, ?_⟩
-              rw [LinkPlacement.resolveTarget_atom_zero]
-              exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall
-            · refine ⟨rfl, ?_⟩
-              rw [LinkPlacement.resolveTarget_sym_zero]
-              exact hEnvCalls 1 2 calleeCc sig spec hcc hsig hcall))
+      arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncAuthenticatorAtom pl ctx
+        spqrEncAuth_ccTable spqrEncAuth_cc authHints authL1 envCtx 48
+        (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
+        (atomLiveVeneersLoaded_of_offs msgEncAuthenticatorOffs hpl.ven_msg_enc_auth authLiveOffs_ok)
+        authAtom_ok
+        (by intro d hd; simp [authHints, markDeadHints, spqrEncAuth_hints] at hd; rcases hd with rfl | rfl <;> decide)
+        (fun desc calleeCc sig spec hd hcc hsig hcall => by
+          simp [authHints, markDeadHints, spqrEncAuth_hints] at hd
+          rcases hd with rfl | rfl
+          · refine ⟨rfl, ?_⟩
+            rw [LinkPlacement.resolveTarget_atom_zero]
+            exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall
+          · refine ⟨rfl, ?_⟩
+            rw [LinkPlacement.resolveTarget_sym_zero]
+            exact hEnvCalls 1 2 calleeCc sig spec hcc hsig hcall)
   let outFull := bs ++ encodeMessage ProtoAuthenticator.encodeRaw 2#32 a
   let preFn : List (BitVec 64) → SepProp := fun xs =>
     match xs with
@@ -883,7 +909,7 @@ public theorem prost_msg_encode_authenticator_cap_atom_ok {onExit : ProcessOutco
       matchGprList 1 rets fun _ =>
         ProtoAuthenticatorOwn block msgPtr dq a ∗ vecCapOwn vecPtr bufPtr cap outFull
     let wpBlk := wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
-      .erased ext { tlsBase := 0#64 } authL2 ab post post (fun o _ => onExit o)
+      .erased ext { tlsBase := 0#64 } authL1 ab post post (fun o _ => onExit o)
     have hB12 : ∀ (rv : BitVec 64) (curBs : List (BitVec 8)), curBs = outFull →
         (twoVecPts block msgPtr bufPtr1 bufPtr2 dq cap1 cap2 a.rootKey a.macKey ∗
           vecCapOwn vecPtr bufPtr cap curBs) ⊢ wpBlk 12 [.int .w64 rv] := by
@@ -1032,7 +1058,7 @@ public theorem prost_msg_encode_authenticator_cap_atom_ok {onExit : ProcessOutco
                   .int .w64 (BitVec.ofNat 64 a.rootKey.length), .int .w64 (BitVec.ofNat 64 acc)] := by
       intro acc hm0 hacc
       prog_enter; prog_steps_block
-      prog_branch_false by exact evalOvfPred_addU_zero_false _
+      prog_branch_true by exact evalOvfPred_zero_addU_not_true _
       rw [show BitVec.ofNat 64 acc = BitVec.ofNat 64 (ProtoAuthenticator.encodeRaw a).length by
         rw [hraw_len_eq, hacc]]
       exact hB4
@@ -1112,29 +1138,24 @@ public theorem prost_msg_encode_epoch_direction_cap_atom_ok {onExit : ProcessOut
     mkExtSound_varint_memcpy vecPtr bufPtr dq cap rfl rfl rfl rfl (Nat.le_refl 48)
       hsym_memcpy hvarint hmemcpy
   let P : MidProg := MidProg.add MidProg.empty 10
-    { fn := dirL2, cc := 0, abPred := FrameChunksAbLayout dirHints.frameSize dirHints.chunks }
+    { fn := dirL1, cc := 0, abPred := FrameChunksAbLayout dirHints.frameSize dirHints.chunks }
   have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
     (arm64ProgLinked_empty hExtSound).add rfl fun envCtx _ _ _ hEnvCalls =>
-      Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := dirL2) (fnLo := dirL1) rfl Entails.rfl
-        (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx ‹_› dirL1
-          ProofLib.V4.L2.L2Hints.default
-          (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-          (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncEpochDirectionAtom pl ctx
-          spqrEncEpochDir_ccTable spqrEncEpochDir_cc dirHints dirL1 envCtx 48
-          (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
-          (atomLiveVeneersLoaded_of_offs msgEncEpochDirOffs hpl.ven_msg_enc_dir dirLiveOffs_ok)
-          dirAtom_ok
-          (by intro d hd; simp [dirHints, markDeadHints, spqrEncEpochDir_hints] at hd; rcases hd with rfl | rfl <;> decide)
-          (fun desc calleeCc sig spec hd hcc hsig hcall => by
-            simp [dirHints, markDeadHints, spqrEncEpochDir_hints] at hd
-            rcases hd with rfl | rfl
-            · refine ⟨rfl, ?_⟩
-              rw [LinkPlacement.resolveTarget_atom_zero]
-              exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall
-            · refine ⟨rfl, ?_⟩
-              rw [LinkPlacement.resolveTarget_sym_zero]
-              exact hEnvCalls 1 2 calleeCc sig spec hcc hsig hcall))
+      arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit msgEncEpochDirectionAtom pl ctx
+        spqrEncEpochDir_ccTable spqrEncEpochDir_cc dirHints dirL1 envCtx 48
+        (fun d => stackOf d.sym) rfl (fun _ h => h) (by decide +kernel) hcode
+        (atomLiveVeneersLoaded_of_offs msgEncEpochDirOffs hpl.ven_msg_enc_dir dirLiveOffs_ok)
+        dirAtom_ok
+        (by intro d hd; simp [dirHints, markDeadHints, spqrEncEpochDir_hints] at hd; rcases hd with rfl | rfl <;> decide)
+        (fun desc calleeCc sig spec hd hcc hsig hcall => by
+          simp [dirHints, markDeadHints, spqrEncEpochDir_hints] at hd
+          rcases hd with rfl | rfl
+          · refine ⟨rfl, ?_⟩
+            rw [LinkPlacement.resolveTarget_atom_zero]
+            exact hEnvCalls 0 1 calleeCc sig spec hcc hsig hcall
+          · refine ⟨rfl, ?_⟩
+            rw [LinkPlacement.resolveTarget_sym_zero]
+            exact hEnvCalls 1 2 calleeCc sig spec hcc hsig hcall)
   let outFull := bs ++ encodeMessage EpochDirectionPB.encodeRaw tag ed
   let preFn : List (BitVec 64) → SepProp := fun xs =>
     match xs with
@@ -1209,7 +1230,7 @@ public theorem prost_msg_encode_epoch_direction_cap_atom_ok {onExit : ProcessOut
       matchGprList 1 rets fun _ =>
         EpochDirectionPBOwn block msgPtr dq ed ∗ vecCapOwn vecPtr bufPtr cap outFull
     let wpBlk := wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
-      .erased ext { tlsBase := 0#64 } dirL2 ab post post (fun o _ => onExit o)
+      .erased ext { tlsBase := 0#64 } dirL1 ab post post (fun o _ => onExit o)
     have hB15 : ∀ (rv : BitVec 64) (curBs : List (BitVec 8)), curBs = outFull →
         (dirFramePts block msgPtr bufPtr1 bufPtr2 dq cap1 cap2 ed pad ∗
           vecCapOwn vecPtr bufPtr cap curBs) ⊢ wpBlk 15 [.int .w64 rv] := by
@@ -1395,7 +1416,7 @@ public theorem prost_msg_encode_epoch_direction_cap_atom_ok {onExit : ProcessOut
                   .int .w64 (BitVec.ofNat 64 ed.prev.length)] := by
       intro acc hp0 hacc
       prog_enter; prog_steps_block
-      prog_branch_false by exact evalOvfPred_addU_zero_false _
+      prog_branch_true by exact evalOvfPred_zero_addU_not_true _
       rw [show BitVec.ofNat 64 acc = BitVec.ofNat 64 (EpochDirectionPB.encodeRaw ed).length by
         rw [hraw_len_eq, hacc]]
       exact hB4

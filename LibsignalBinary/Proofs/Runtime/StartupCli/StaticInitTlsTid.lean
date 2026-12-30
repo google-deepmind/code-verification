@@ -101,6 +101,12 @@ private theorem mk_with_x0 (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x1
     MachineRegs.mk v x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16
       x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pstate fpsr simd := rfl
 
+private theorem reaches_swap_for_set_tid {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C D E : SepProp} {post : BitVec 64 → SepProp}
+    (h : Reaches onExit pc (C ∗ A ∗ D ∗ (B ∗ E)) post) :
+    Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ E) post :=
+  Reaches.mono_pre (by sep_perm) h
+
 theorem init_tp_with_tid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (oldTp : BitVec 64) (tdBs libcBs : List (BitVec 8))
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
@@ -127,11 +133,16 @@ theorem init_tp_with_tid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sym_stack_alloc 32; sym_steps; sym_call hset_tp
   apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_cancel)
   intro hx0; rw [hx0]; sym_steps
+  refine Reaches.mono_pre (P' := tpidrOwn .full (rb.x0 + 200#64) ∗ _) (by sep_perm) ?_
+  refine Reaches.intro_singleThread_of_tpidr_full ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right AtomSep.singleThreadMode _) ?_
+  refine reaches_swap_for_set_tid ?_
   apply step_atom_svc_set_tid_address_noReloc (atom := init_tpAtom) (pl := pl) (off := 0x48)
     (ctx := CodeAtomLoaded init_tpAtom pl) Entails.rfl
   · rfl
   · rw [show (pl.atomAddr init_tpAtom.id + BitVec.ofNat 64 0x48) + 4#64 =
         pl.atomAddr init_tpAtom.id + 76#64 by rw [BitVec.add_assoc]; rfl, mk_with_x0]
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)) ?_
     sym_steps; sym_stack_free
     rw [show BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)) = 1#8 from rfl,
       show ptsTo (rb.x0 + 0x20#64) .full (leBytes32 (BitVec.truncate 32 Arm64.SIM_TID)) =

@@ -33,6 +33,7 @@ import LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1
 import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg7a
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `P035` (`SignalMessage::try_from`) ProofLib V5 Core Proof (`Protocol.CodecsWireMsg7c`)
@@ -49,6 +50,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg7c
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
@@ -115,8 +117,8 @@ open LibsignalBinary.Proofs.Protocol.CodecsWireMsg7a (ro16SpeTag ro_cst8_offa8_p
 open LibsignalBinary.Proofs.Protocol.AutoArm64W1S6DeserDefs (ProtoDeser4LoopIface VecTailOwn
   deserSubDecodeVarintSliceSpec deserSubDecodeVarintSlowSpec deserSubSkipFieldSpec deserSubInt32MergeSpec deserSubBytesMergeVecSpec)
 open LibsignalBinary.Generated.Protocol (cst8_offa8Atom cst16_off4f0Atom cst16_off500Atom cst16_off510Atom cst16_off520Atom)
-open GeneratedLean.VDec.ProtoV5SignalMsgTryFromDecomp (signalMsgTryFrom_hints signalMsgTryFrom_l1 signalMsgTryFrom_l2
-  signalMsgTryFrom_cert1 signalMsgTryFrom_cert2)
+open GeneratedLean.VDec.ProtoV5SignalMsgTryFromDecomp (signalMsgTryFrom_hints signalMsgTryFrom_l1
+  signalMsgTryFrom_cert1)
 
 /-! ## 1. ProofLib V5 `MidProg` & External Callee Linking -/
 
@@ -147,9 +149,11 @@ private def smStackOf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   | 99 => smTryFromStackNeed m
   | _ => smSubStackNeed m
 
+private abbrev smL2 : ProofLib.V4.V4Fn := signalMsgTryFrom_l1
+
 private def smProg : MidProg :=
   MidProg.add MidProg.empty 99
-    { fn := signalMsgTryFrom_l2, cc := 0, abPred := FrameChunksAbLayout 432 signalMsgTryFrom_hints.chunks }
+    { fn := smL2, cc := 0, abPred := FrameChunksAbLayout 432 signalMsgTryFrom_hints.chunks }
 
 private theorem signalMsgTryFrom_noTls : fnUsesTlsBase signalMsgTryFrom_l1 = false := by decide +kernel
 
@@ -172,14 +176,14 @@ private theorem sm_ab1_eq {ab : AllocaId → BitVec 64}
   rw [h1, h0]; bv_omega
 
 private theorem midAllocaRes_sm (ab : AllocaId → BitVec 64) :
-    midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab =
+    midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab =
       (⌜(ab 0).toNat + 320 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 320 ∗
        ⌜(ab 1).toNat + 8 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 1) 8 ∗ emp) := rfl
 
 private theorem allocaSm_intro (ab : AllocaId → BitVec 64)
     (h0 : (ab 0).toNat + 320 ≤ 2 ^ 64) (h1 : (ab 1).toNat + 8 ≤ 2 ^ 64) :
     (ptsToUninit (ab 0) 320 ∗ ptsToUninit (ab 1) 8) ⊢
-      midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab := by
+      midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab := by
   rw [midAllocaRes_sm]
   exact pure_sepConj_intro_left h0 (sepConj_mono_right _ (pure_sepConj_intro_left h1 (by sep_perm)))
 
@@ -215,11 +219,7 @@ private theorem smLinked_of_ext {onExit : ProcessOutcome → Prop} {pl : LinkPla
       rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         (dsimp only; rw [hEnvSym, hSym]
          rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, LinkPlacement.resolveTarget_atom_zero]; rfl))
-  exact Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := signalMsgTryFrom_l2) (fnLo := signalMsgTryFrom_l1)
-    (hPers := hPers) rfl (Entails.refl ctx)
-    (ProofLib.V4.L2.checkRaise_sound_term arm64V4Arch .erased ctx hPers signalMsgTryFrom_l1 signalMsgTryFrom_l2
-      (ProofLib.V4.L2.L2Hints.canonical .erased) (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch) signalMsgTryFrom_cert2) hL1
+  exact hL1
 
 private def abiGprPre (s : AbiSpec) : List (BitVec 64) → SepProp
   | [x0] => s.pre { x0 := x0 }
@@ -414,7 +414,7 @@ private structure SmCtx (ab : AllocaId → BitVec 64) (sretPtr slicePtr : BitVec
 private abbrev smPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
     (bs : List (BitVec 8)) (physOut slotsOut : Nat) (ab : AllocaId → BitVec 64) (rets : List Val) : SepProp :=
-  |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab ∗
+  |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab ∗
     matchGprList 0 rets fun _ =>
       ∃ₛ pa sa : Nat, ⌜physOut ≤ pa ∧ slotsOut ≤ sa⌝ ∗
         SmTryFromResOwn m.Block sretPtr (SignalMessage.tryFrom protoSignalCodec bs) ∗
@@ -423,7 +423,7 @@ private abbrev smPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 private abbrev smWpBlk {onExit : ProcessOutcome → Prop} (ext : Arm64EnvCtx)
     (ab : AllocaId → BitVec 64) (post : List Val → SepProp) (blk : BlockId) (args : List Val) : SepProp :=
   wpBlockTerm (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-    .erased ext { tlsBase := 0#64 } signalMsgTryFrom_l2 ab post post (fun o _ => onExit o) blk args
+    .erased ext { tlsBase := 0#64 } smL2 ab post post (fun o _ => onExit o) blk args
 
 private theorem bupd_store_wrap {P : SepProp} {ext : Arm64EnvCtx} {cfg : ProofLib.Arm64.V4.Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop}
@@ -446,20 +446,20 @@ private theorem bupd_load_wrap {P : SepProp} {ext : Arm64EnvCtx} {cfg : ProofLib
 private theorem bupd_blk_wrap {onExit : ProcessOutcome → Prop} {ext : Arm64EnvCtx}
     {ab : AllocaId → BitVec 64} {k : List Val → SepProp} {blk : BlockId} {args : List Val} {P : SepProp}
     (h : P ⊢ |==> smWpBlk (onExit := onExit) ext ab
-      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab ∗ k r)) blk args)
-    (hAbs : blockAbsorbsBupd signalMsgTryFrom_l2 16 blk true = true := by decide +kernel) :
+      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab ∗ k r)) blk args)
+    (hAbs : blockAbsorbsBupd signalMsgTryFrom_l1 16 blk true = true := by decide +kernel) :
     P ⊢ smWpBlk (onExit := onExit) ext ab
-      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab ∗ k r)) blk args :=
+      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab ∗ k r)) blk args :=
   Entails.trans h (wpBlockTerm_bupd_of_absorbs (A := arm64V4Arch) (fun _ _ => Entails.of_eq (bupd_trans _)) hAbs)
 
 private theorem smWpBlk_bupd_pre {onExit : ProcessOutcome → Prop} {ext : Arm64EnvCtx}
     {ab : AllocaId → BitVec 64} {k : List Val → SepProp} {blk : BlockId} {args : List Val} {P Q : SepProp}
     (hBupd : P ⊢ |==> Q)
     (hCont : Q ⊢ smWpBlk (onExit := onExit) ext ab
-      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab ∗ k r)) blk args)
-    (hAbs : blockAbsorbsBupd signalMsgTryFrom_l2 16 blk true = true := by decide +kernel) :
+      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab ∗ k r)) blk args)
+    (hAbs : blockAbsorbsBupd signalMsgTryFrom_l1 16 blk true = true := by decide +kernel) :
     P ⊢ smWpBlk (onExit := onExit) ext ab
-      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep signalMsgTryFrom_l2.allocas ab ∗ k r)) blk args :=
+      (fun r => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep smL2.allocas ab ∗ k r)) blk args :=
   Entails.trans hBupd (Entails.trans (bupd_mono hCont)
     (wpBlockTerm_bupd_of_absorbs (A := arm64V4Arch) (fun _ _ => Entails.of_eq (bupd_trans _)) hAbs))
 
@@ -664,6 +664,37 @@ private theorem sm_blk81 {errBox : BitVec 64} (maxStackCap : Nat) {pa sa : Nat} 
     hc hpa hsa htry ro16_4f0_ok.1 ro16_4f0_ok.2 smNonDup_invalidProtobuf (by simp [ht40]) ht64)
   simp only [List.length_nil, BitVec.add_zero, AtomSep.ptsTo_nil]; sep_cancel
 
+private theorem l1_slt1_true {x : BitVec 64} (h : x = vecNoneNicheWord ∨ x = 0#64) :
+    ((x - 1#64).slt 0#64 != ProofLib.V4.evalOvfPred .subS .w64 x 1#64) = true := by
+  rcases h with rfl | rfl <;> decide
+
+private theorem l1_slt1_false {n : Nat} (h1 : 1 ≤ n) (h63 : n < 2 ^ 63) :
+    ((BitVec.ofNat 64 n - 1#64).slt 0#64 != ProofLib.V4.evalOvfPred .subS .w64 (BitVec.ofNat 64 n) 1#64) = false := by
+  have h : (BitVec.ofNat 64 n).slt 1#64 = false := slt_one_of_pos_cap h1 h63
+  revert h; generalize BitVec.ofNat 64 n = x; intro h
+  simp only [ProofLib.V4.evalOvfPred]; bv_solve
+
+private theorem l1_sgt_iff (x k : BitVec 32) :
+    (!x - k == 0#32 && !(x - k).slt 0#32 != ProofLib.V4.evalOvfPred .subS .w32 x k) = k.slt x := by
+  simp only [ProofLib.V4.evalOvfPred]; bv_solve
+
+private theorem l1_sub_eq_zero_iff {w : Nat} (a b : BitVec w) :
+    (a - b == 0#w) = (a == b) := by
+  have h : a - b = 0#w ↔ a = b := by
+    constructor <;> intro heq
+    · have := congrArg (· + b) heq; simpa [BitVec.sub_add_cancel] using this
+    · subst heq; exact BitVec.sub_self a
+  cases h1 : (a - b == 0#w) <;> cases h2 : (a == b) <;> simp_all
+
+private theorem l1_ugt_eq (a b : BitVec 64) :
+    (b.ule a && !(a - b == 0#64)) = b.ult a := by bv_solve
+
+private theorem l1_not_ule_eq (a b : BitVec 64) :
+    (!a.ule b) = b.ult a := by bv_solve
+
+private theorem l1_not_beq_zero {w : Nat} (a b : BitVec w) :
+    (!a == b) = (a != b) := rfl
+
 private theorem sm_err_cleanup_71 {rkCap rkPtr addrCap pqCap ctCap ctPtr errBox : BitVec 64}
     (addrPtr pqPtr : BitVec 64) (maxStackCap : Nat) {pa sa : Nat} {tail40 tail64 : List (BitVec 8)}
     (hc : SmCtx ab sretPtr slicePtr bs) (hpa : physOut ≤ pa) (hsa : slotsOut ≤ sa)
@@ -683,10 +714,10 @@ private theorem sm_err_cleanup_71 {rkCap rkPtr addrCap pqCap ctCap ctPtr errBox 
         [.int .w64 sretPtr, .int .w64 addrCap, .int .w64 errBox] := by
     dsimp only [SmAb0Post]
     refine elim_cleanup addrCap addrPtr (fun h0 => ?_) (fun cap h1 h63 hcap hnz _ => ?_)
-    · prog_steps_block; prog_branch_true by exact slt_one_of_zero_or_neg1 h0
+    · prog_steps_block; prog_branch_true by exact l1_slt1_true h0
       refine smWpBlk_bupd_pre ?_ (sm_blk81 L maxStackCap hc hpa hsa htry ht40 ht64)
       exact Entails.trans (by sep_perm) (Entails.trans (bupd_pair (sm_ab0_reclaim_64_72 (ab 0) addrPtr pqPtr) (bupd_intro _)) (bupd_mono (by sep_perm)))
-    · subst hcap; prog_steps_block; prog_branch_false by exact slt_one_of_pos_cap h1 h63
+    · subst hcap; prog_steps_block; prog_branch_false by exact l1_slt1_false h1 h63
       prog_steps_block; prog_ext_call! (smExt_dealloc L dqSlice (addrPtr, cap, pa, sa)) => _; prog_term; prog_term
       refine smWpBlk_bupd_pre ?_ (sm_blk81 L maxStackCap hc hpa hsa htry ht40 ht64)
       exact Entails.trans (by sep_perm) (Entails.trans (bupd_pair (sm_ab0_reclaim_64_72 (ab 0) addrPtr pqPtr) (bupd_intro _)) (bupd_mono (by sep_perm)))
@@ -696,9 +727,9 @@ private theorem sm_err_cleanup_71 {rkCap rkPtr addrCap pqCap ctCap ctPtr errBox 
       smWpBlk (onExit := onExit) (smExt L dqSlice) ab (smPost m sretPtr slicePtr dqSlice bs physOut slotsOut ab) 75
         [.int .w64 sretPtr, .int .w64 addrCap, .int .w64 errBox, .int .w64 pqCap] := by
     refine elim_cleanup pqCap pqPtr (fun h0 => ?_) (fun cap h1 h63 hcap hnz _ => ?_)
-    · prog_steps_block; prog_branch_true by exact slt_one_of_zero_or_neg1 h0
+    · prog_steps_block; prog_branch_true by exact l1_slt1_true h0
       exact Entails.trans (by sep_perm) h77
-    · subst hcap; dsimp only [SmAb0Post]; prog_steps_block; prog_branch_false by exact slt_one_of_pos_cap h1 h63
+    · subst hcap; dsimp only [SmAb0Post]; prog_steps_block; prog_branch_false by exact l1_slt1_false h1 h63
       prog_steps_block; prog_ext_call! (smExt_dealloc L dqSlice (pqPtr, cap, pa, sa)) => _; prog_term; prog_term
       exact Entails.trans (by dsimp only [SmAb0Post]; sep_perm) h77
   have h73 : (CleanupVecOwn m.Block ctCap ctPtr ∗ CleanupVecOwn m.Block pqCap pqPtr ∗ CleanupVecOwn m.Block addrCap addrPtr ∗
@@ -707,14 +738,14 @@ private theorem sm_err_cleanup_71 {rkCap rkPtr addrCap pqCap ctCap ctPtr errBox 
       smWpBlk (onExit := onExit) (smExt L dqSlice) ab (smPost m sretPtr slicePtr dqSlice bs physOut slotsOut ab) 73
         [.int .w64 sretPtr, .int .w64 addrCap, .int .w64 errBox, .int .w64 pqCap, .int .w64 ctCap, .int .w64 ctPtr] := by
     refine elim_cleanup ctCap ctPtr (fun h0 => ?_) (fun cap h1 h63 hcap hnz _ => ?_)
-    · prog_steps_block; prog_branch_true by exact slt_one_of_zero_or_neg1 h0
+    · prog_steps_block; prog_branch_true by exact l1_slt1_true h0
       exact Entails.trans (by sep_perm) h75
-    · subst hcap; prog_steps_block; prog_branch_false by exact slt_one_of_pos_cap h1 h63
+    · subst hcap; prog_steps_block; prog_branch_false by exact l1_slt1_false h1 h63
       prog_steps_block; prog_ext_call! (smExt_dealloc L dqSlice (ctPtr, cap, pa, sa)) => _; prog_term; prog_term; exact Entails.trans (by sep_perm) h75
   refine elim_cleanup rkCap rkPtr (fun h0 => ?_) (fun cap h1 h63 hcap hnz _ => ?_)
-  · prog_steps_block; prog_branch_true by exact slt_one_of_zero_or_neg1 h0
+  · prog_steps_block; prog_branch_true by exact l1_slt1_true h0
     exact Entails.trans (by sep_perm) h73
-  · subst hcap; prog_steps_block; prog_branch_false by exact slt_one_of_pos_cap h1 h63
+  · subst hcap; prog_steps_block; prog_branch_false by exact l1_slt1_false h1 h63
     prog_steps_block; prog_ext_call! (smExt_dealloc L dqSlice (rkPtr, cap, pa, sa)) => _; prog_term; prog_term; exact Entails.trans (by sep_perm) h73
 
 /-! ## 3. Post-Loop Validation, Key Deserialization, & Success/Error Assembly (`B70..B115`) -/
@@ -843,15 +874,16 @@ private theorem sm_blk113 {ctBoxPtr ctBoxLen pqCap' pqLen' addrW0 addrW1 : BitVe
       hc.sret_bd (by simp [hsretLen])
     refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hpk) ?_)
     exact Entails.trans (by sep_perm) hpm
-  have htrV : (((verByte.zeroExtend 64).truncate 32) >>> 4).truncate 8 = verByte >>> 4 := by
-    ext i hi; simp [BitVec.getElem_ushiftRight]; omega
-  have horC : (prevCnt.zeroExtend 64 <<< 32) ||| cntV.zeroExtend 64 =
-      cntV.zeroExtend 64 ||| (prevCnt.zeroExtend 64 <<< 32) := BitVec.or_comm _ _
+  have htrV : (BitVec.zeroExtend 64 (((verByte.zeroExtend 64).truncate 32) >>> 4)).truncate 8 = verByte >>> 4 := by
+    bv_solve
+  have horC : (cntV.zeroExtend 64 &&& 4294967295#64) ||| (prevCnt.zeroExtend 64 <<< 32) =
+      (prevCnt.zeroExtend 64 <<< 32) ||| cntV.zeroExtend 64 := by bv_solve
+  have hp8z : ∀ b : BitVec 8, (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b)).truncate 8 = b := fun b => by bv_solve
   by_cases hrk0 : rkCapN = 0
   · subst hrk0; simp only [↓reduceIte]; prog_branch_true by decide
     refine smWpBlk_bupd_pre ?_ (sm_blk83 hc hpaOut hsaOut)
     refine Entails.trans (by sep_perm) (Entails.trans (bupd_pair hreclaim (bupd_intro _)) (bupd_mono ?_))
-    simp only [Val.encodeLE, Val.asInt, Val.as64, ↓reduceDIte, htrV, ← horC]
+    simp only [Val.encodeLE, Val.asInt, Val.as64, ↓reduceDIte, htrV, horC, hp8z]
     dsimp only [ptsToU64, ptsToU32, ptsToU16, ptsToU8] at hpack_sm
     sep_rw [hpack_sm]; sep_frame
   · simp only [hrk0, ↓reduceIte]
@@ -862,7 +894,7 @@ private theorem sm_blk113 {ctBoxPtr ctBoxLen pqCap' pqLen' addrW0 addrW1 : BitVe
     prog_steps_block
     refine smWpBlk_bupd_pre ?_ (sm_blk109 L rkCapN hc hpaOut hsaOut hnzRk)
     refine Entails.trans (by sep_perm) (Entails.trans (bupd_pair hreclaim (bupd_intro _)) (bupd_mono ?_))
-    simp only [Val.encodeLE, Val.asInt, Val.as64, ↓reduceDIte, htrV, ← horC]
+    simp only [Val.encodeLE, Val.asInt, Val.as64, ↓reduceDIte, htrV, horC, hp8z]
     dsimp only [ptsToU64, ptsToU32, ptsToU16, ptsToU8] at hpack_sm
     sep_rw [hpack_sm]; sep_frame
 
@@ -939,7 +971,8 @@ private theorem sm_blk86_err {rkPtr addrCap pqCap ctCap ctPtr addrPtr pqPtr w8 w
       sep_rw [h8]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame
     sep_rw [hcu]; simp only [sepExists_sepConj_left, sepConj_assoc]
     refine sepExists_elim fun pad7 => sepExists_elim fun tail24 => pure_sepConj_elim_left fun ⟨_, hp7, ht24⟩ => ?_
-    prog_steps_block; prog_steps_block; prog_enter
+    prog_steps_block; prog_branch_false by decide
+    prog_steps_block; prog_enter
     refine ProofLib.V4.Tactics.wpOps_undef_erased (A := progArch arm64V4Arch .erased smProg (smExt L dqSlice) {} (fun o _ => onExit o)) fun v hv => ?_
     cases v with
     | int w u =>
@@ -1552,7 +1585,7 @@ private theorem sm_blk70_ok {verByte : BitVec 8} {pa sa : Nat}
         prog_ext_call! (smExt_dropSpe L dqSlice (ab 0 + 152#64, .copy 2 pad40_2, pa, sa)) => _rSpe2
         rw [ptsToUninit_add (addr := ab 0 + 152#64) (m := 8) (n := 40) (by decide)]
         simp only [BitVec.add_assoc, BitVec.reduceAdd]; prog_steps_block
-        have hprevEq : (if (optU32Tag pm.previousCounter &&& 1#32 != 0#32) = true then prevV else 0#32) = pm.previousCounter.getD 0#32 := by
+        have hprevEq : (if (!(optU32Tag pm.previousCounter &&& 1#32 == 0#32)) = true then prevV else 0#32) = pm.previousCounter.getD 0#32 := by
           cases hpr : pm.previousCounter with
           | none => simp [optU32Tag]
           | some pv => rw [hpr] at hprevV; subst hprevV; simp [optU32Tag]
@@ -1635,21 +1668,23 @@ private theorem slice_split_proto {slicePtr : BitVec 64} {dq : Dfrac} {bs : List
     simp; omega
   rw [hlen1]; simp only [List.length_singleton, ptsToU8, BitVec.ofNat_eq_ofNat, sepConj_assoc]
 
+private theorem smL2_blk70 :
+    ∃ params rest term,
+      smL2.blocks[70]? =
+        some { params := params, ops := .pure (.allocaAddr 0 152) [] :: .load .w64 0 :: rest, term := term } :=
+  ⟨_, _, _, rfl⟩
+
 private theorem smWpBlk_bupd_70 {ext : Arm64EnvCtx} {post : List Val → SepProp}
     {P Q : SepProp} {args : List Val}
     (hBupd : P ⊢ |==> Q)
     (hCont : Q ⊢ smWpBlk (onExit := onExit) ext ab post 70 args) :
     P ⊢ smWpBlk (onExit := onExit) ext ab post 70 args := by
-  have h70 : ∃ params rest term,
-      signalMsgTryFrom_l2.blocks[70]? =
-        some { params := params, ops := .pure (.allocaAddr 0 152) [] :: .load .w64 0 :: rest, term := term } :=
-    ⟨_, _, _, rfl⟩
-  rcases h70 with ⟨params, rest, term, h70⟩
+  rcases smL2_blk70 with ⟨params, rest, term, h70⟩
   have hEmit := (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o)).emitLeak_erased
     (ProofLib.V4.LeakEvent.blockEntry 70)
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
     (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-    .erased ext { tlsBase := 0#64 } signalMsgTryFrom_l2 ab post post (fun o _ => onExit o) 70 args)
+    .erased ext { tlsBase := 0#64 } smL2 ab post post (fun o _ => onExit o) 70 args)
   dsimp only [ProofLib.V4.wpBlockStep]
   rw [h70, hEmit]; dsimp only
   have he1 : ∀ X : SepProp, X ⊢ emp ∗ X := fun _ => by sep_perm
@@ -1660,7 +1695,7 @@ private theorem smWpBlk_bupd_70 {ext : Arm64EnvCtx} {post : List Val → SepProp
   refine bupd_load_wrap (rest := rest) (Entails.trans hBupd (bupd_mono (Entails.trans hCont ?_)))
   refine Entails.trans (ProofLib.V4.wpBlockTerm_elim
     (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-    .erased ext { tlsBase := 0#64 } signalMsgTryFrom_l2 ab post post (fun o _ => onExit o) 70 args) ?_
+    .erased ext { tlsBase := 0#64 } smL2 ab post post (fun o _ => onExit o) 70 args) ?_
   dsimp only [ProofLib.V4.wpBlockStep]
   rw [h70, hEmit]; dsimp only
   change emp ∗ _ ⊢ _
@@ -2504,7 +2539,7 @@ private theorem sm_arm_vec
     fin_cases idx <;> (
       dsimp only [smVecBlk, smVecSlot] at hCallBlk hRep ⊢
       prog_steps_block
-      prog_branch_true by rw [bne_iff_ne]; bv_omega
+      prog_branch_true by rw [l1_not_beq_zero, bne_iff_ne]; bv_omega
       sep_rw [hRep]
       refine Entails.trans ?_ (hCallBlk oldBs); sep_frame)
   | none =>
@@ -2671,7 +2706,7 @@ private theorem sm_blk19_dispatch
         prog_steps_block
         by_cases hgt3 : 3 < tag
         · prog_branch_true by
-            rw [htagTr, BitVec.slt, decide_eq_true_eq,
+            rw [htagTr, l1_sgt_iff, BitVec.slt, decide_eq_true_eq,
               BitVec.toInt_eq_toNat_of_lt (by decide),
               BitVec.toInt_eq_toNat_of_lt (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)]; omega)]
             simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega),
@@ -2685,7 +2720,7 @@ private theorem sm_blk19_dispatch
             rw [ht4] at hLoopTag; dsimp only [mergeField] at hLoopTag
             cases hmb : mergeBytes wt rest <;> (rw [hmb] at hLoopTag; exact hLoopTag)
           · prog_branch_false by
-              rw [htagTr, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
+              rw [htagTr, l1_sub_eq_zero_iff, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
               simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)] at ht; omega
             prog_steps_block
             by_cases ht5 : tag = 5
@@ -2696,7 +2731,7 @@ private theorem sm_blk19_dispatch
               rw [ht5] at hLoopTag; dsimp only [mergeField] at hLoopTag
               cases hmb : mergeBytes wt rest <;> (rw [hmb] at hLoopTag; exact hLoopTag)
             · prog_branch_false by
-                rw [htagTr, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
+                rw [htagTr, l1_sub_eq_zero_iff, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
                 simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)] at ht; omega
               prog_steps_block
               by_cases ht6 : tag = 6
@@ -2707,7 +2742,7 @@ private theorem sm_blk19_dispatch
                 rw [ht6] at hLoopTag; dsimp only [mergeField] at hLoopTag
                 cases hmb : mergeBytes wt rest <;> (rw [hmb] at hLoopTag; exact hLoopTag)
               · prog_branch_true by
-                  rw [htagTr, bne_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
+                  rw [htagTr, l1_sub_eq_zero_iff, l1_not_beq_zero, bne_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
                   simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)] at ht; omega
                 have hge7 : ∃ n, tag = n + 7 := ⟨tag - 7, by omega⟩
                 rcases hge7 with ⟨n7, hn7⟩
@@ -2720,7 +2755,7 @@ private theorem sm_blk19_dispatch
                 rw [hn7] at hLoopTag; dsimp only [mergeField] at hLoopTag
                 cases hsk : skipField (2 * rest.length + 2) recursionLimit (n7 + 7) wt rest <;> (rw [hsk] at hLoopTag; exact hLoopTag)
         · prog_branch_false by
-            rw [htagTr, BitVec.slt, decide_eq_false_iff_not,
+            rw [htagTr, l1_sgt_iff, BitVec.slt, decide_eq_false_iff_not,
               BitVec.toInt_eq_toNat_of_lt (by decide),
               BitVec.toInt_eq_toNat_of_lt (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)]; omega)]
             simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega),
@@ -2734,7 +2769,7 @@ private theorem sm_blk19_dispatch
             rw [ht1] at hLoopTag; dsimp only [mergeField] at hLoopTag
             cases hmb : mergeBytes wt rest <;> (rw [hmb] at hLoopTag; exact hLoopTag)
           · prog_branch_false by
-              rw [htagTr, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
+              rw [htagTr, l1_sub_eq_zero_iff, beq_eq_false_iff_ne]; intro h; have ht := congrArg BitVec.toNat h
               simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show tag < 2 ^ 32 by omega)] at ht; omega
             prog_steps_block
             by_cases ht2 : tag = 2
@@ -2909,7 +2944,7 @@ private theorem sm_loop_11
               prog_branch_false by decide
               prog_steps_block
               prog_branch_false by
-                rw [BitVec.ult, decide_eq_false_iff_not]
+                rw [l1_not_ule_eq, BitVec.ult, decide_eq_false_iff_not]
                 simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcur64,
                   Nat.mod_eq_of_lt (show (b0 :: curTail).length - rest.length < 2 ^ 64 by omega)]
                 omega
@@ -2949,9 +2984,9 @@ private theorem sm_loop_11
         -- B13: check curLen > 10
         prog_steps_block
         by_cases hgt10 : BitVec.ult 10#64 (BitVec.ofNat 64 (b0 :: curTail).length) = true
-        · prog_branch_true by exact hgt10
+        · prog_branch_true by rw [l1_ugt_eq]; exact hgt10
           refine Entails.trans ?_ (hBlk15 (Or.inl (gt10_to_ge11 hcur64 hgt10))); sep_frame
-        · prog_branch_false by exact Bool.eq_false_iff.mpr hgt10
+        · prog_branch_false by rw [l1_ugt_eq]; exact Bool.eq_false_iff.mpr hgt10
           -- B14: load last byte of cur
           have hsplitLast : ptsTo (slicePtr + 1#64) dqSlice protoBs =
               (ptsTo (slicePtr + 1#64) dqSlice (protoBs.take (protoBs.length - (b0 :: curTail).length)) ∗
@@ -3050,11 +3085,7 @@ private theorem smWpBlk_uninit_70 {onExit : ProcessOutcome → Prop} {ext : Arm6
     (a : BitVec 64) (n : Nat) (F : SepProp)
     (h : ∀ bs, bs.length = n → (ptsTo a .full bs ∗ F) ⊢ smWpBlk (onExit := onExit) ext ab post 70 args) :
     (ptsToUninit a n ∗ F) ⊢ smWpBlk (onExit := onExit) ext ab post 70 args := by
-  have h70 : ∃ params rest term,
-      signalMsgTryFrom_l2.blocks[70]? =
-        some { params := params, ops := .pure (.allocaAddr 0 152) [] :: .load .w64 0 :: rest, term := term } :=
-    ⟨_, _, _, rfl⟩
-  rcases h70 with ⟨params, rest, term, hBlk⟩
+  rcases smL2_blk70 with ⟨params, rest, term, hBlk⟩
   have hElim : AtomSep.IPM.ElimUninit
       (wpOps (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
         .erased ext { tlsBase := 0#64 } ab (fun o _ => onExit o)
@@ -3062,7 +3093,7 @@ private theorem smWpBlk_uninit_70 {onExit : ProcessOutcome → Prop} {ext : Arm6
         (fun env' => wpTerm (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
           .erased ext 70
           (wpBlockTerm (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-            .erased ext { tlsBase := 0#64 } signalMsgTryFrom_l2 ab post post (fun o _ => onExit o))
+            .erased ext { tlsBase := 0#64 } smL2 ab post post (fun o _ => onExit o))
           post post term env')) :=
     ProofLib.Core.V5.instElimUninitWpOpsPure _ _ _ _ _ _ _ _ _ _
       (hRest := ProofLib.Core.V5.instElimUninitWpOpsLoad _ _ _ _ _ _ _ _ _ _)
@@ -3073,7 +3104,7 @@ private theorem smWpBlk_uninit_70 {onExit : ProcessOutcome → Prop} {ext : Arm6
     a n F hBlk (hElim := hElim) fun bs hbs => ?_
   refine Entails.trans (h bs hbs) (Entails.trans (ProofLib.V4.wpBlockTerm_elim
     (progArch arm64V4Arch .erased smProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-    .erased ext { tlsBase := 0#64 } signalMsgTryFrom_l2 ab post post (fun o _ => onExit o) 70 args) ?_)
+    .erased ext { tlsBase := 0#64 } smL2 ab post post (fun o _ => onExit o) 70 args) ?_)
   dsimp only [ProofLib.V4.wpBlockStep]; rw [hBlk, hEmit]; dsimp only
   change (emp ∗ _) ⊢ _; sep_perm
 
@@ -3117,7 +3148,7 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   prog_steps_block
   by_cases hbs9 : 9 ≤ bs.length
   · prog_branch_true by
-      rw [BitVec.ult, decide_eq_true_eq]
+      rw [l1_ugt_eq, BitVec.ult, decide_eq_true_eq]
       simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs64]; omega
     -- B2: load version byte at slicePtr
     let verByte : BitVec 8 := bs.headD 0
@@ -3125,7 +3156,7 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     sep_rw [hsp]
     prog_steps_block
     by_cases hv3 : verByte >>> 4 < preKyberVersion
-    · have hge30 : BitVec.ule 0x30#32 (BitVec.zeroExtend 32 verByte) = false := by
+    · have hge30 : BitVec.ule 0x30#32 (BitVec.truncate 32 (BitVec.zeroExtend 64 verByte)) = false := by
         clear *- hv3; revert hv3; dsimp [preKyberVersion]; generalize verByte = b; revert b; decide
       prog_branch_false by exact hge30
       -- B3 → B6 → B82 (LegacyCiphertextVersion)
@@ -3148,13 +3179,14 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             (by rw [List.length_take, List.length_drop, hsretLen]; decide)
             (by rw [List.length_drop, hsretLen]))
         sep_frame
-    · have hge30 : BitVec.ule 0x30#32 (BitVec.zeroExtend 32 verByte) = true := by
+    · have hge30 : BitVec.ule 0x30#32 (BitVec.truncate 32 (BitVec.zeroExtend 64 verByte)) = true := by
         clear *- hv3; revert hv3; dsimp [preKyberVersion]; generalize verByte = b; revert b; decide
       prog_branch_true by exact hge30
       -- B4: check verByte ≤ 0x4f
       prog_steps_block
       by_cases hv4 : currentVersion < verByte >>> 4
-      · have hle4f : BitVec.ule (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 verByte))) 0x4f#32 = false := by
+      · have hle4f : (!((79#32).ule (BitVec.truncate 32 (BitVec.zeroExtend 64 verByte)) &&
+            !BitVec.truncate 32 (BitVec.zeroExtend 64 verByte) - 79#32 == 0#32)) = false := by
           clear *- hv4; revert hv4; dsimp [currentVersion]; generalize verByte = b; revert b; decide
         prog_branch_false by exact hle4f
         -- B5 → B6 → B82 (UnrecognizedCiphertextVersion)
@@ -3177,7 +3209,8 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               (by rw [List.length_take, List.length_drop, hsretLen]; decide)
               (by rw [List.length_drop, hsretLen]))
           sep_frame
-      · have hle4f : BitVec.ule (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 verByte))) 0x4f#32 = true := by
+      · have hle4f : (!((79#32).ule (BitVec.truncate 32 (BitVec.zeroExtend 64 verByte)) &&
+            !BitVec.truncate 32 (BitVec.zeroExtend 64 verByte) - 79#32 == 0#32)) = true := by
           clear *- hv4; revert hv4; dsimp [currentVersion]; generalize verByte = b; revert b; decide
         prog_branch_true by exact hle4f
         -- B7: initialize cursor + 6 empty proto fields
@@ -3223,7 +3256,7 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             sep_frame
         · have hbs10 : 10 ≤ bs.length := by omega
           prog_branch_false by
-            rw [beq_eq_false_iff_ne]; intro heq
+            rw [l1_sub_eq_zero_iff, beq_eq_false_iff_ne]; intro heq
             have ht := congrArg BitVec.toNat heq
             simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs64] at ht; omega
           -- B8 → B11 (enter decode loop)
@@ -3259,7 +3292,7 @@ private theorem sm_blk0_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             (smFieldsBounded_empty bs.length) hInv0' (by decide))
           dsimp only [SmLoopSlice]; sep_cancel
   · prog_branch_false by
-      rw [BitVec.ult, decide_eq_false_iff_not]
+      rw [l1_ugt_eq, BitVec.ult, decide_eq_false_iff_not]
       simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs64]; omega
     -- B1 → B82 (CiphertextMessageTooShort)
     have htry : SignalMessage.tryFrom protoSignalCodec bs = .error (.ciphertextMessageTooShort bs.length) := by

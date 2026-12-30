@@ -165,6 +165,39 @@ private theorem legMapNB_of_rec {ι : Type} {T : OracleSpec ι} {I : Iface pqSig
     (h : fastLe (legMapNodesRec c) K = true) : legMapNB K c = true := by
   rw [legMapNB, legMapNodes_eq_rec, ← fastLe_eq_ble]; exact h
 
+private theorem legMapNodes_le_of_rec {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} {K : Nat} {c : Comp pqxdhOps I Γ t}
+    (h : fastLe (legMapNodesRec c) K = true) : legMapNodes c ≤ K :=
+  Nat.le_of_ble_eq_true (legMapNB_of_rec h)
+
+private noncomputable def letArgNodes {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} : Comp pqxdhOps I Γ t → Nat
+  | .bind (.ret e) _ => eNodesRec e
+  | _ => 0
+
+private noncomputable def letBodyLe {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} (K : Nat) : Comp pqxdhOps I Γ t → Bool
+  | .bind (.ret _) body => fastLe (2 + legMapNodesRec body) K
+  | _ => false
+
+private theorem legMapNodes_le_of_let_split {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a t : Ty pqSig} {K : Nat}
+    {c : Comp pqxdhOps I Γ t} {e : Expr pqxdhOps Γ a}
+    (hArg : letArgNodes c = eNodesRec e)
+    (hBody : letBodyLe K c = true) :
+    legMapNodes c ≤ exprNodes e + K := by
+  cases c with
+  | bind c1 c2 =>
+    cases c1 with
+    | ret e1 =>
+      rw [legMapNodes_eq_rec, exprNodes_eq_rec]
+      have h1 : eNodesRec e1 = eNodesRec e := hArg
+      have h2 : 2 + legMapNodesRec c2 ≤ K := le_of_fastLe hBody
+      change 1 + (1 + eNodesRec e1) + legMapNodesRec c2 ≤ eNodesRec e + K
+      pm_omega
+    | _ => cases hBody
+  | _ => cases hBody
+
 local macro "nb_rfl" : tactic => `(tactic| first
   | (with_reducible refine legMapNB_of_rec ?_; as_aux_lemma => kernel_rfl)
   | (with_reducible refine compNB_of_rec ?_; as_aux_lemma => kernel_rfl)
@@ -956,17 +989,17 @@ theorem exprNodes_sendGuardE (opk : Bool) {Γ : List (Ty pqSig)}
     ↓reduceIte, Bool.false_eq_true, exprNodes] <;> pm_omega
 
 theorem legMapNodes_hkdfRoC (K : Nat) {Γ Δ} (st : Var Γ _) [Ext Γ Δ] (sec : Expr pqxdhOps Δ _) :
-    legMapNodes (hkdfRoC K st sec) ≤ exprNodes sec + 150 := by
-  unfold hkdfRoC; exact legMapNodes_letV_le (K := 148) sec _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (hkdfRoC K st sec) ≤ exprNodes sec + 150 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_rootRoC (K : Nat) {Γ Δ} (st : Var Γ _) [Ext Γ Δ] (rk dh : Expr pqxdhOps Δ _) :
-    legMapNodes (rootRoC K st rk dh) ≤ exprNodes (.pair rk dh) + 200 := by
-  unfold rootRoC; exact legMapNodes_letV_le (K := 198) (.pair rk dh) _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (rootRoC K st rk dh) ≤ exprNodes (.pair rk dh) + 200 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_recvFinishTagRunC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Δ}
     (tag : Var Γ₁ _) (res? : Expr pqxdhOps Δ _) [Ext Γ₁ Δ] :
-    legMapNodes (recvFinishTagRunC S K tag res?) ≤ exprNodes res? + 1950 := by
-  unfold recvFinishTagRunC; exact legMapNodes_letV_le (K := 1948) res? _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (recvFinishTagRunC S K tag res?) ≤ exprNodes res? + 1950 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_prepareAuthHybridRecvHC (S : SignalPqxdh.Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ}
     (hst : Var Γ₁ _) (x : Var Γ₂ _) (sh : Var Γ₃ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
@@ -975,33 +1008,27 @@ theorem legMapNodes_prepareAuthHybridRecvHC (S : SignalPqxdh.Setup) (K : Nat) (o
 
 theorem legMapNodes_finishAuthHybridSendHC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Δ}
     (hst : Var Γ₁ _) (sh : Var Γ₂ _) (args : Expr pqxdhOps Δ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    legMapNodes (finishAuthHybridSendHC S K hst sh args) ≤ exprNodes args + 1700 := by
-  unfold finishAuthHybridSendHC; exact legMapNodes_letV_le (K := 1698) args _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (finishAuthHybridSendHC S K hst sh args) ≤ exprNodes args + 1700 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_finishAuthRecvCkC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Δ}
     (msg : Var Γ₁ _) (prep : Var Γ₂ _) (drKey rk1 spqrSalt? rc' p : Expr pqxdhOps Δ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     legMapNodes (finishAuthRecvCkC S K (Δ := Δ) msg prep drKey rk1 spqrSalt? rc' p) ≤
-      exprNodes (.pair drKey (.pair rk1 (.pair spqrSalt? (.pair rc' p)))) + 2200 := by
-  unfold finishAuthRecvCkC; refine legMapNodes_letV_le (K := 2198) _ _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes]
-  add_le_sub [legMapNodes_recvFinishTagRunC]
+      exprNodes (.pair drKey (.pair rk1 (.pair spqrSalt? (.pair rc' p)))) + 2200 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_finishAuthRecvMkC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Δ}
     (msg : Var Γ₁ _) (prep : Var Γ₂ _) (drKey rk1 ck1_1 rc' cache' mks : Expr pqxdhOps Δ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     legMapNodes (finishAuthRecvMkC S K (Δ := Δ) msg prep drKey rk1 ck1_1 rc' cache' mks) ≤
-      exprNodes (.pair drKey (.pair rk1 (.pair ck1_1 (.pair rc' (.pair cache' mks))))) + 2200 := by
-  unfold finishAuthRecvMkC; refine legMapNodes_letV_le (K := 2198) _ _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes]
-  add_le_sub [legMapNodes_recvFinishTagRunC]
+      exprNodes (.pair drKey (.pair rk1 (.pair ck1_1 (.pair rc' (.pair cache' mks))))) + 2200 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_finishRecvUnmatchedMkPreC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ}
     (core : Var Γ₁ _) (msg : Var Γ₂ _) (prep : Var Γ₃ _)
     (drKey rk1 spqrSalt? rSlot rc' : Expr pqxdhOps Δ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     legMapNodes (finishRecvUnmatchedMkPreC S K (Δ := Δ) core msg prep drKey rk1 spqrSalt? rSlot rc') ≤
-      exprNodes (.pair drKey (.pair rk1 (.pair spqrSalt? (.pair rSlot rc')))) + 7050 := by
-  unfold finishRecvUnmatchedMkPreC; refine legMapNodes_letV_le (K := 7048) _ _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes]
-  add_le_sub [legMapNodes_finishAuthRecvMkC]
+      exprNodes (.pair drKey (.pair rk1 (.pair spqrSalt? (.pair rSlot rc')))) + 7050 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_finishAuthSendMkHC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Δ}
     (fhst : Var Γ₁ _) (sh : Var Γ₂ _)
@@ -1011,55 +1038,40 @@ theorem legMapNodes_finishAuthSendMkHC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ 
       mkSeed ck1_1 spqrSalt? pqMsg msgPlain mks) ≤
       exprNodes (.pair sid (.pair uE (.pair pp (.pair isFresh (.pair bu (.pair m01
         (.pair keys6 (.pair drKey (.pair rk1 (.pair mkSeed (.pair ck1_1
-          (.pair spqrSalt? (.pair pqMsg (.pair msgPlain mks)))))))))))))) + 2200 := by
-  unfold finishAuthSendMkHC; refine legMapNodes_letV_le (K := 2198) _ _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes]
-  add_le_sub [legMapNodes_finishAuthHybridSendHC]
+          (.pair spqrSalt? (.pair pqMsg (.pair msgPlain mks)))))))))))))) + 2200 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_prfMkStepPostHC (S : SignalPqxdh.Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ}
     (cont : Var Γ₁ _) (mk : Var Γ₂ _) (sh : Var Γ₃ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
-    legMapNodes (prfMkStepPostHC S K (Δ := Δ) cont mk sh) ≤ 4900 := by
-  unfold prfMkStepPostHC
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseSumV, legMapNodes]
-  add_le_sub [legMapNodes_finishAuthSendMkHC, legMapNodes_finishAuthRecvMkC]
+    legMapNodes (prfMkStepPostHC S K (Δ := Δ) cont mk sh) ≤ 4900 :=
+  legMapNodes_le_of_rec (by kernel_rfl)
 
 theorem legMapNodes_mkPostRunC (S : SignalPqxdh.Setup) (K : Nat) {Δ}
     (bud : Var Δ _) (core : Var Δ _) (pre : Var Δ _) (sh : Var Δ _) :
-    legMapNodes (mkPostRunC S K bud core pre sh) ≤ 5150 := by
-  unfold mkPostRunC
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseSumV, legMapNodes_liftPrimComp, legMapNodes]
-  add_le_sub [legMapNodes_prfMkStepPostHC]
+    legMapNodes (mkPostRunC S K bud core pre sh) ≤ 5150 :=
+  legMapNodes_le_of_rec (by kernel_rfl)
 
 theorem legMapNodes_hmPostHC (K : Nat) {Γ₁ Δ} (sh : Var Γ₁ _) [Ext Γ₁ Δ] (a : Expr pqxdhOps Δ _) :
-    legMapNodes (hmPostHC K sh a) ≤ exprNodes a + 2200 := by
-  unfold hmPostHC; exact legMapNodes_letV_le (K := 2198) a _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (hmPostHC K sh a) ≤ exprNodes a + 2200 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_hmPostRunC (K : Nat) {Δ} (jt : Var Δ _) (pre : Var Δ _) (sh : Var Δ _) :
-    legMapNodes (hmPostRunC K jt pre sh) ≤ 2500 := by
-  unfold hmPostRunC
-  simp only [legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes_caseSumV,
-    legMapNodes_liftPrimComp, legMapNodes]
-  add_le_sub [legMapNodes_hmPostHC]
+    legMapNodes (hmPostRunC K jt pre sh) ≤ 2500 :=
+  legMapNodes_le_of_rec (by kernel_rfl)
 
 theorem legMapNodes_hmSchedPrepKC (S : SignalPqxdh.Setup) (K_on K_ro : Nat) {Γ₀ Δ}
     (sh : Var Γ₀ _) [Ext Γ₀ Δ] (a : Expr pqxdhOps Δ _) :
-    legMapNodes (hmSchedPrepKC S K_on K_ro sh a) ≤ exprNodes a + 2500 := by
-  unfold hmSchedPrepKC
-  refine legMapNodes_letV_le (K := 2498) a _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_hkdfRoC, legMapNodes_rootRoC]
+    legMapNodes (hmSchedPrepKC S K_on K_ro sh a) ≤ exprNodes a + 2500 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_hmSchedFinC (S : SignalPqxdh.Setup) (K : Nat) {Δ} (a : Expr pqxdhOps Δ _) :
-    legMapNodes (hmSchedFinC S K a) ≤ exprNodes a + 6000 := by
-  unfold hmSchedFinC; exact legMapNodes_letV_le (K := 5998) a _ (Nat.le_of_ble_eq_true (by nb_rfl))
+    legMapNodes (hmSchedFinC S K a) ≤ exprNodes a + 6000 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_hmSchedKC (S : SignalPqxdh.Setup) (K_on K_ro : Nat) {Γ₀ Δ}
     (sh : Var Γ₀ _) [Ext Γ₀ Δ] (a : Expr pqxdhOps Δ _) :
-    legMapNodes (hmSchedKC S K_on K_ro sh a) ≤ exprNodes a + 9000 := by
-  unfold hmSchedKC
-  refine legMapNodes_letV_le (K := 8998) a _ ?_
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_hmSchedPrepKC, legMapNodes_hmSchedFinC]
+    legMapNodes (hmSchedKC S K_on K_ro sh a) ≤ exprNodes a + 9000 :=
+  legMapNodes_le_of_let_split rfl (by kernel_rfl)
 
 theorem legMapNodes_hmRecvPrepC (S : SignalPqxdh.Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ}
     (fhst : Var Γ₁ _) (x : Var Γ₂ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -1069,9 +1081,7 @@ theorem legMapNodes_hmRecvPrepC (S : SignalPqxdh.Setup) (K : Nat) (opk : Bool) {
 theorem legMapNodes_intSendPrepKC (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool) {Γ₁ Γ₂ Δ}
     (fhst : Var Γ₁ _) (x : Var Γ₂ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     legMapNodes (intSendPrepKC S K_on K_ro opk (Δ := Δ) fhst x) ≤ 4500 := by
-  unfold intSendPrepKC
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_hkdfRoC, legMapNodes_rootRoC, exprNodes_sendGuardE, exprNodes_cond_le]
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 theorem legMapNodes_hmSendTailHC (S : SignalPqxdh.Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ}
     (jt : Var Γ₁ _) (fhst : Var Γ₂ _) (mst : Var Γ₃ _) (x : Var Γ₄ _) (p : Var Γ₅ _) (sh : Var Γ₆ _)
@@ -1083,61 +1093,35 @@ private theorem legMapNodes_authCkSendKB (S : SignalPqxdh.Setup) (K_on K_ro : Na
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ} (idx : Var Γ₁ _) (chalP : Var Γ₂ _) (fhst : Var Γ₃ _) (x : Var Γ₄ _)
     (sh : Var Γ₅ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     legMapNodes (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 15000 := by
-  unfold authCkSendKB
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.authCkSendKB
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_finishAuthHybridSendHC, legMapNodes_hkdfRoC, legMapNodes_rootRoC,
-    exprNodes_sendGuardE, exprNodes_cond_le]
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 private theorem legMapNodes_authCkRecvKB (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ} (idx : Var Γ₁ _) (chalP : Var Γ₂ _) (fhst : Var Γ₃ _) (x : Var Γ₄ _)
     (sh : Var Γ₅ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     legMapNodes (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 28000 := by
-  unfold authCkRecvKB
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.authCkRecvKB
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_prepareAuthHybridRecvHC, legMapNodes_recvFinishTagRunC,
-    legMapNodes_finishAuthRecvCkC, legMapNodes_hkdfRoC, legMapNodes_rootRoC]
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 private theorem legMapNodes_authMkSendPreKB (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Δ} (core : Var Γ₁ _) (x : Var Γ₂ _) (sh : Var Γ₃ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     legMapNodes (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 20000 := by
-  unfold authMkSendPreKB
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.authMkSendPreKB
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_finishAuthSendMkHC, legMapNodes_finishAuthHybridSendHC,
-    legMapNodes_hkdfRoC, legMapNodes_rootRoC, exprNodes_sendGuardE, exprNodes_cond_le]
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 private theorem legMapNodes_authMkRecvPreKB (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Δ} (core : Var Γ₁ _) (x : Var Γ₂ _) (sh : Var Γ₃ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     legMapNodes (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 42600 := by
-  unfold authMkRecvPreKB
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.authMkRecvPreKB
-  simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-  add_le_sub [legMapNodes_prepareAuthHybridRecvHC, legMapNodes_recvFinishTagRunC,
-    legMapNodes_finishAuthRecvMkC, legMapNodes_finishRecvUnmatchedMkPreC,
-    legMapNodes_hkdfRoC, legMapNodes_rootRoC]
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 private theorem legMapNodes_hmSendKC (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ} (jt : Var Γ₁ _) (fhst : Var Γ₂ _) (mst : Var Γ₃ _) (x : Var Γ₄ _)
     (sh : Var Γ₅ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     legMapNodes (hmSendKC S K_on K_ro opk (Δ := Δ) jt fhst mst x sh) ≤ 10000 := by
-  unfold hmSendKC
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.hmSendKC
-  cases opk <;> (
-    simp only [legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-    add_le_sub [legMapNodes_intSendPrepKC, legMapNodes_hmSendTailHC])
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 private theorem legMapNodes_hmRecvKC (S : SignalPqxdh.Setup) (K_on K_ro : Nat) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ} (jt : Var Γ₁ _) (fhst : Var Γ₂ _) (mst : Var Γ₃ _) (x : Var Γ₄ _)
     (sh : Var Γ₅ _) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] :
     legMapNodes (hmRecvKC S K_on K_ro opk (Δ := Δ) jt fhst mst x sh) ≤ 15000 := by
-  unfold hmRecvKC
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsBaseH.hmRecvKC
-  unfold hmRecvTailKC
-  cases opk <;> (
-    simp only [legMapNodes_letV, legMapNodes_bindV, legMapNodes_caseOptV, legMapNodes]
-    add_le_sub [legMapNodes_hmRecvPrepC, legMapNodes_hmSchedKC])
+  cases opk <;> exact legMapNodes_le_of_rec (by kernel_rfl)
 
 end LegacyAuthPrfNodes
 

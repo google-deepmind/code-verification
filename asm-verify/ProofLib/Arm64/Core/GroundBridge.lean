@@ -76,15 +76,20 @@ theorem groundWorld_op_of_disjoint {h1 h2 : GroundHeap}
 theorem worldUR_validN_of_rel_ghost {s : State} {f : MachineFrag} {g : GhostUR}
     (hva : UserVaMapped s.mem) (hsig : SigStateInv s)
     (hrel : MachineRelProp s f) (hg : ✓{0} g)
-    (hinv : s.fpcr = 0#32 := by rfl) :
+    (hinv : s.fpcr = 0#32 := by rfl)
+    (hmon : ✓ f.exclMon := by first | assumption | trivial)
+    (hmov : s.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s f.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     ✓{0} ((◯V f, ((Iris.UORA.unit : StopTraceUR), g)) : WorldUR) :=
-  worldURCore_validN_of_rel_ghost arm64LinuxCpuView RegWidth hva hsig hrel hg hinv
+  worldURCore_validN_of_rel_ghost arm64LinuxCpuView RegWidth hva hsig hrel hg ⟨hinv, hmov⟩ hmon hhw
 
 theorem groundWorld_validN_of_matches {s : State} {h : GroundHeap}
     (hva : UserVaMapped s.mem) (hsig : SigStateInv s) (hm : h.Matches s.mem)
-    (hinv : s.fpcr = 0#32 := by rfl) :
+    (hinv : s.fpcr = 0#32 := by rfl)
+    (hmov : s.sve.pendingMovprfx = none := by rfl) :
     ✓{0} (groundWorld h hm.2) :=
-  groundWorldCore_validN_of_matches arm64LinuxCpuView RegWidth hva hsig hm hinv
+  groundWorldCore_validN_of_matches arm64LinuxCpuView RegWidth hva hsig hm ⟨hinv, hmov⟩
 
 /-! ## Projection `WorldUR → GroundHeap` (`extractGroundHeap`) -/
 
@@ -217,9 +222,10 @@ theorem exists_intro {α : Sort _} {h : GroundHeap} {Φ : α → Iris.UPred Worl
 theorem to_holdsAt {s : State} {h : GroundHeap} {P : Iris.UPred WorldUR}
     (hva : UserVaMapped s.mem) (hsig : SigStateInv s) (hm : h.Matches s.mem)
     (hp : GroundHoldsExactRaw h P)
-    (hinv : s.fpcr = 0#32 := by rfl) :
+    (hinv : s.fpcr = 0#32 := by rfl)
+    (hmov : s.sve.pendingMovprfx = none := by rfl) :
     GroundHoldsAtRaw s h P :=
-  GroundHoldsExactCore.to_holdsAt hva hsig hm hp hinv
+  GroundHoldsExactCore.to_holdsAt hva hsig hm hp ⟨hinv, hmov⟩
 
 theorem sep_holdsAt {s : State} {h1 h2 : GroundHeap} {P1 P2 : Iris.UPred WorldUR}
     (hd : h1.Disjoint h2) (hm1 : h1.Matches s.mem)
@@ -329,18 +335,23 @@ theorem tpidrOwn_sound {s : State} {h : GroundHeap} {dq : Iris.DFrac} {tp : BitV
 
 theorem tpidrOwn_full_holdsAt {s : State}
     (hva : UserVaMapped s.mem) (hsig : SigStateInv s)
-    (hinv : s.fpcr = 0#32 := by rfl) :
+    (hinv : s.fpcr = 0#32 := by rfl)
+    (hmov : s.sve.pendingMovprfx = none := by rfl) :
     GroundHoldsAtRaw s GroundHeap.empty (ownFrag (fragTpidr (.own 1) s.tpidrEl0)) :=
-  GroundHoldsAtRawCore.tpidrOwn_full_holdsAt arm64LinuxCpuView RegWidth hva hsig hinv
+  GroundHoldsAtRawCore.tpidrOwn_full_holdsAt arm64LinuxCpuView RegWidth hva hsig ⟨hinv, hmov⟩
 
 /-- Eliminate `bupd` from any valid initial fragment `f0` into a `GroundHoldsAtRaw` witness. -/
 theorem of_frag_bupd {s0 : State} {f0 : MachineFrag} {rb : MachineRegs}
     {P : Iris.UPred WorldUR} (hns : NoStopUPred P)
     (hva : UserVaMapped s0.mem) (hsig : SigStateInv s0) (hrel0 : MachineRelProp s0 f0)
     (hupd : ownFrag f0 ⊢ |==> iprop(ownFrag (fragRegs rb) ∗ P))
-    (hinv : s0.fpcr = 0#32 := by rfl) :
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon0 : ✓ f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw0 : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     rb = MachineRegs.ofState s0 ∧ ∃ h, h.Matches s0.mem ∧ GroundHoldsAtRaw s0 h P :=
-  GroundHoldsAtRawCore.of_frag_bupd hns hva hsig hrel0 hupd hinv
+  GroundHoldsAtRawCore.of_frag_bupd hns hva hsig hrel0 hupd ⟨hinv, hmov⟩ hmon0 hhw0
 
 end GroundHoldsAtRaw
 

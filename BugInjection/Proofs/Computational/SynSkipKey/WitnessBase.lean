@@ -982,9 +982,8 @@ theorem commit_peer_session_bytes_fsView
         sessions := [(LibsignalBinary.Proofs.Cli.ExtDepsTypes.addressTextBytes rName rDev, serBs)] }
     LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid (Arm64.Process.initFsState pi).tree stStores ∧
     CryptoVerification.SignalSession.fsView
-      { Arm64.Process.initFsState pi with
-        tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
-          (Arm64.Process.initFsState pi).tree stStores }
+      ((Arm64.Process.initFsState pi).setTree (LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
+          (Arm64.Process.initFsState pi).tree stStores))
       (CryptoVerification.SignalSession.sessionFile (partyAddress .B)) = some serBs := by
   intro st inp pi rName rDev stStores
   have hpair := LibsignalBinary.Proofs.Cli.AddressParamDefs.validAddressPair_partyAddress

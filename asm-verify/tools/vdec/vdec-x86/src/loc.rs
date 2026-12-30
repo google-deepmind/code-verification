@@ -59,6 +59,23 @@ pub enum X86Loc {
     Sf,
     Of,
     Df,
+    // Upper 128-bit lanes (`[255:128]`) of YMM0..YMM15 (indices 39..=54)
+    YmmHi0,
+    YmmHi1,
+    YmmHi2,
+    YmmHi3,
+    YmmHi4,
+    YmmHi5,
+    YmmHi6,
+    YmmHi7,
+    YmmHi8,
+    YmmHi9,
+    YmmHi10,
+    YmmHi11,
+    YmmHi12,
+    YmmHi13,
+    YmmHi14,
+    YmmHi15,
 }
 
 impl X86Loc {
@@ -123,6 +140,26 @@ impl X86Loc {
         X86Loc::Df,
     ];
 
+    /// All 16 upper-128-bit YMM lane locations (`ymm0[255:128]`..`ymm15[255:128]`, indices `39..=54`).
+    pub const ALL_YMM_HIS: [X86Loc; 16] = [
+        X86Loc::YmmHi0,
+        X86Loc::YmmHi1,
+        X86Loc::YmmHi2,
+        X86Loc::YmmHi3,
+        X86Loc::YmmHi4,
+        X86Loc::YmmHi5,
+        X86Loc::YmmHi6,
+        X86Loc::YmmHi7,
+        X86Loc::YmmHi8,
+        X86Loc::YmmHi9,
+        X86Loc::YmmHi10,
+        X86Loc::YmmHi11,
+        X86Loc::YmmHi12,
+        X86Loc::YmmHi13,
+        X86Loc::YmmHi14,
+        X86Loc::YmmHi15,
+    ];
+
     /// Look up a 64-bit GPR location from its 4-bit x86-64 register index (`0..=15`).
     pub const fn gpr(idx: u8) -> X86Loc {
         Self::ALL_GPRS[(idx & 0x0f) as usize]
@@ -131,6 +168,11 @@ impl X86Loc {
     /// Look up a 128-bit XMM location from its 4-bit register index (`0..=15`).
     pub const fn xmm(idx: u8) -> X86Loc {
         Self::ALL_XMMS[(idx & 0x0f) as usize]
+    }
+
+    /// Look up an upper-128-bit YMM lane location (`ymm[255:128]`) from its 4-bit register index (`0..=15`).
+    pub const fn ymm_hi(idx: u8) -> X86Loc {
+        Self::ALL_YMM_HIS[(idx & 0x0f) as usize]
     }
 
     /// Core V4 SSA type of this location.
@@ -167,7 +209,23 @@ impl X86Loc {
             | X86Loc::Xmm12
             | X86Loc::Xmm13
             | X86Loc::Xmm14
-            | X86Loc::Xmm15 => Ty::V128,
+            | X86Loc::Xmm15
+            | X86Loc::YmmHi0
+            | X86Loc::YmmHi1
+            | X86Loc::YmmHi2
+            | X86Loc::YmmHi3
+            | X86Loc::YmmHi4
+            | X86Loc::YmmHi5
+            | X86Loc::YmmHi6
+            | X86Loc::YmmHi7
+            | X86Loc::YmmHi8
+            | X86Loc::YmmHi9
+            | X86Loc::YmmHi10
+            | X86Loc::YmmHi11
+            | X86Loc::YmmHi12
+            | X86Loc::YmmHi13
+            | X86Loc::YmmHi14
+            | X86Loc::YmmHi15 => Ty::V128,
             X86Loc::Cf
             | X86Loc::Pf
             | X86Loc::Af
@@ -221,16 +279,34 @@ impl X86Loc {
             X86Loc::Sf => "flag .sf",
             X86Loc::Of => "flag .of",
             X86Loc::Df => "flag .df",
+            X86Loc::YmmHi0 => "ymmHi .xmm0",
+            X86Loc::YmmHi1 => "ymmHi .xmm1",
+            X86Loc::YmmHi2 => "ymmHi .xmm2",
+            X86Loc::YmmHi3 => "ymmHi .xmm3",
+            X86Loc::YmmHi4 => "ymmHi .xmm4",
+            X86Loc::YmmHi5 => "ymmHi .xmm5",
+            X86Loc::YmmHi6 => "ymmHi .xmm6",
+            X86Loc::YmmHi7 => "ymmHi .xmm7",
+            X86Loc::YmmHi8 => "ymmHi .xmm8",
+            X86Loc::YmmHi9 => "ymmHi .xmm9",
+            X86Loc::YmmHi10 => "ymmHi .xmm10",
+            X86Loc::YmmHi11 => "ymmHi .xmm11",
+            X86Loc::YmmHi12 => "ymmHi .xmm12",
+            X86Loc::YmmHi13 => "ymmHi .xmm13",
+            X86Loc::YmmHi14 => "ymmHi .xmm14",
+            X86Loc::YmmHi15 => "ymmHi .xmm15",
         }
         .to_string()
     }
 
-    /// All architectural locations tracked by ProofLib V4 (16 GPRs + 16 XMMs + 7 flags = 39).
+    /// All architectural locations tracked by ProofLib V4
+    /// (16 GPRs + 16 XMMs + 7 flags + 16 YmmHi = 55; indices `39..=54` are `YmmHi0..=YmmHi15`).
     pub fn all_tracked() -> Vec<X86Loc> {
-        let mut out = Vec::with_capacity(39);
+        let mut out = Vec::with_capacity(55);
         out.extend_from_slice(&Self::ALL_GPRS);
         out.extend_from_slice(&Self::ALL_XMMS);
         out.extend_from_slice(&Self::ALL_FLAGS);
+        out.extend_from_slice(&Self::ALL_YMM_HIS);
         out
     }
 

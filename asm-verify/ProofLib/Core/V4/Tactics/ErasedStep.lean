@@ -538,6 +538,47 @@ theorem wpOps_loadAtm_ptsTo_pulled_erased {Prop_ : Type} {A : V4Arch Prop_}
   rw [hPull, hEq] at hCont ⊢
   exact wpOps_loadAtm_ptsTo_erased hAddr hLen hCont
 
+/-- Exact-width `.erased` `Op.loadExcl` step over `L.ptsTo a dq bs ∗ F`. -/
+theorem wpOps_loadExcl_ptsTo_erased {Prop_ : Type} {A : V4Arch Prop_}
+    {envCtx : A.EnvCtx} {cfg : A.CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {w : MemW} {ord : AtomOrd} {addrVar : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → Prop_} {a : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {F : Prop_}
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hLen : bs.length = w.bytes)
+    (hCont : A.logic.Entails (A.logic.sepConj (A.logic.ptsTo a dq bs) F)
+      (wpOps A .erased envCtx cfg ab onExit rest (Val.decodeLE w bs :: env) k)) :
+    A.logic.Entails (A.logic.sepConj (A.logic.ptsTo a dq bs) F)
+      (wpOps A .erased envCtx cfg ab onExit (.loadExcl w ord addrVar :: rest) env k) := by
+  letI : IpmLogic Prop_ := A.logic
+  subst hAddr
+  simp only [wpOps]
+  rw [wpOp_loadExcl_erased_eq]
+  refine A.logic.entails_trans ?_ (A.logic.sepExistsT_intro _ dq)
+  refine A.logic.entails_trans ?_ (A.logic.sepExistsT_intro _ bs)
+  refine A.logic.pure_sepConj_intro_left hLen ?_
+  refine IpmLogic.sepConj_mono_right (A.logic.ptsTo (envGet env addrVar).as64 dq bs) ?_
+  refine A.logic.sepImp_intro ?_
+  rw [A.logic.sepConj_comm]
+  exact hCont
+
+/-- Pulled exact-width `.erased` `Op.loadExcl` step. -/
+theorem wpOps_loadExcl_ptsTo_pulled_erased {Prop_ : Type} {A : V4Arch Prop_}
+    {envCtx : A.EnvCtx} {cfg : A.CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {w : MemW} {ord : AtomOrd} {addrVar : VarId} {rest : List Op} {env : List Val}
+    {k : List Val → Prop_} {P Aatom F : Prop_} {a : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (hPull : P = A.logic.sepConj Aatom F)
+    (hEq : Aatom = A.logic.ptsTo a dq bs)
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hLen : bs.length = w.bytes)
+    (hCont : A.logic.Entails P
+      (wpOps A .erased envCtx cfg ab onExit rest (Val.decodeLE w bs :: env) k)) :
+    A.logic.Entails P
+      (wpOps A .erased envCtx cfg ab onExit (.loadExcl w ord addrVar :: rest) env k) := by
+  rw [hPull, hEq] at hCont ⊢
+  exact wpOps_loadExcl_ptsTo_erased hAddr hLen hCont
+
 /-- Exact-width `.erased` `Op.store` step over initialized `L.ptsTo a .full oldBs ∗ F`. -/
 theorem wpOps_store_full_erased {Prop_ : Type} {A : V4Arch Prop_}
     {envCtx : A.EnvCtx} {cfg : A.CallCfg} {ab : AllocaId → BitVec 64}
@@ -2044,13 +2085,123 @@ private def runSimpStepSilentCapped (mvarId : MVarId) (tac : Syntax) (budget : N
       if ex.isMaxHeartbeat && !cappedLocally then throw ex
       return none)
 
-/-- Prove an address equality `(envGet env addrVar).as64 = target` silently:
-    1. Reducible `isDefEq` and ground constant-offset distinctness fast-reject (`< 0.1 ms`).
-    2. Direct local equality lookup and reflective affine `BitVec` normalization
-       (`tryFastRfl?` / `tryCloseBvAffineEq?`, `< 1 ms`, zero `LCtx` scan).
-    3. Single-pass `simp` followed by post-`simp` fast-reject / affine check and
-       context-pruned `bv_omega` (`pruneRelevantBvContext` with `pruneNonSpatialProps` fallback). -/
-def proveAddrEq? (lhs rhs : Expr) : MetaM (Option Expr) := do
+/-- Return `true` iff `e`'s head constant is a `BitVec` arithmetic/bitwise operator whose unfolding
+    in default-transparency `isDefEq` can trigger expensive `Fin.Internal.ofNat (2^64)` reduction.
+    Unlike `hasBvArithOp`, this inspects only the outer head (not nested `BitVec.ofNat` literals
+    buried inside struct arguments like `{ tlsBase := 0#64 }`). -/
+private def isBvArithHead (e : Expr) : Bool :=
+  let e := e.consumeMData
+  match e.getAppFn.constName? with
+  | some ``BitVec.add | some ``BitVec.sub | some ``BitVec.mul
+  | some ``BitVec.udiv | some ``BitVec.umod | some ``BitVec.neg
+  | some ``BitVec.and | some ``BitVec.or | some ``BitVec.xor | some ``BitVec.not
+  | some ``BitVec.shiftLeft | some ``BitVec.ushiftRight | some ``BitVec.sshiftRight
+  | some ``BitVec.zeroExtend | some ``BitVec.setWidth
+  | some ``BitVec.signExtend | some ``BitVec.extractLsb' => true
+  | some ``HAdd.hAdd | some ``HSub.hSub | some ``HMul.hMul
+  | some ``HDiv.hDiv | some ``HMod.hMod | some ``HAnd.hAnd
+  | some ``HOr.hOr | some ``HXor.hXor
+  | some ``HShiftLeft.hShiftLeft | some ``HShiftRight.hShiftRight =>
+      e.getAppNumArgs == 6 && (e.getArg! 2).cleanupAnnotations.isAppOf ``BitVec
+  | some ``Neg.neg | some ``Complement.complement =>
+      e.getAppNumArgs == 3 && (e.getArg! 0).cleanupAnnotations.isAppOf ``BitVec
+  | _ => false
+
+/-- Structural definitional-equality check that peels `BitVec` arithmetic operators without
+    ever unfolding `BitVec.add` / `Fin.Internal.ofNat (2^64)`. Leaves whose head is not a `BitVec`
+    arithmetic operator (such as `(progArch ...).symAddr ext k` vs `pl.symAddr ...`, or `3#64` vs
+    `BitVec.ofNat 64 3`) are compared at default transparency with a capped heartbeat budget. -/
+private partial def isDefEqNoBvUnfold (lhs rhs : Expr) (budget : Nat := 6000) (fuel : Nat := 16) :
+    MetaM Bool := do
+  let lhs := lhs.consumeMData
+  let rhs := rhs.consumeMData
+  if ← withTransparency .reducible <| isDefEq lhs rhs then
+    return true
+  let lArith := isBvArithHead lhs
+  let rArith := isBvArithHead rhs
+  if (!lArith && !rArith) || (!lhs.hasFVar && !rhs.hasFVar) then
+    return ← tryDefEqCapped lhs rhs budget
+  let checkSameHead (fnL fnR : Name) (argsL argsR : Array Expr) : MetaM (Option Bool) := do
+    if fnL != fnR || argsL.size != argsR.size then
+      return none
+    match fnL, argsL.size with
+    | ``HAdd.hAdd, 6 | ``HSub.hSub, 6 | ``HMul.hMul, 6
+    | ``HDiv.hDiv, 6 | ``HMod.hMod, 6
+    | ``HShiftLeft.hShiftLeft, 6 | ``HShiftRight.hShiftRight, 6
+    | ``HAnd.hAnd, 6 | ``HOr.hOr, 6 | ``HXor.hXor, 6 =>
+        if !(← isDefEqNoBvUnfold argsL[4]! argsR[4]! budget fuel) then return some false
+        if !(← isDefEqNoBvUnfold argsL[5]! argsR[5]! budget fuel) then return some false
+        for i in [0:4] do
+          if !(← withTransparency .reducible <| isDefEq argsL[i]! argsR[i]!) then
+            return some false
+        return some true
+    | ``BitVec.add, 3 | ``BitVec.sub, 3 | ``BitVec.mul, 3
+    | ``BitVec.udiv, 3 | ``BitVec.umod, 3
+    | ``BitVec.and, 3 | ``BitVec.or, 3 | ``BitVec.xor, 3
+    | ``BitVec.shiftLeft, 3 | ``BitVec.ushiftRight, 3 | ``BitVec.sshiftRight, 3 =>
+        if !(← isDefEqNoBvUnfold argsL[1]! argsR[1]! budget fuel) then return some false
+        if !(← isDefEqNoBvUnfold argsL[2]! argsR[2]! budget fuel) then return some false
+        if !(← tryDefEqCapped argsL[0]! argsR[0]! 1000) then return some false
+        return some true
+    | ``Neg.neg, 3 | ``Complement.complement, 3 =>
+        if !(← isDefEqNoBvUnfold argsL[2]! argsR[2]! budget fuel) then return some false
+        for i in [0:2] do
+          if !(← withTransparency .reducible <| isDefEq argsL[i]! argsR[i]!) then
+            return some false
+        return some true
+    | ``BitVec.neg, 2 | ``BitVec.not, 2 =>
+        if !(← isDefEqNoBvUnfold argsL[1]! argsR[1]! budget fuel) then return some false
+        if !(← tryDefEqCapped argsL[0]! argsR[0]! 1000) then return some false
+        return some true
+    | ``BitVec.zeroExtend, 3 | ``BitVec.signExtend, 3 | ``BitVec.setWidth, 3 =>
+        if !(← isDefEqNoBvUnfold argsL[2]! argsR[2]! budget fuel) then return some false
+        for i in [0:2] do
+          if !(← tryDefEqCapped argsL[i]! argsR[i]! 1000) then return some false
+        return some true
+    | ``BitVec.extractLsb', 4 =>
+        if !(← isDefEqNoBvUnfold argsL[3]! argsR[3]! budget fuel) then return some false
+        for i in [0:3] do
+          if !(← tryDefEqCapped argsL[i]! argsR[i]! 1000) then return some false
+        return some true
+    | _, _ => return none
+  if lArith && rArith then
+    match lhs.getAppFn.constName?, rhs.getAppFn.constName? with
+    | some fnL, some fnR =>
+        if let some res ← checkSameHead fnL fnR lhs.getAppArgs rhs.getAppArgs then
+          return res
+    | _, _ => pure ()
+    return false
+  if fuel == 0 then
+    return false
+  let unfoldOnce (e : Expr) : MetaM (Option Expr) := do
+    if e.isAppOfArity ``ite 5 then
+      let dec ← withTransparency .default <| whnf (e.getArg! 2)
+      if dec.isAppOf ``Decidable.isTrue then
+        return some (e.getArg! 3)
+      if dec.isAppOf ``Decidable.isFalse then
+        return some (e.getArg! 4)
+    let eCore ← whnfCore e
+    if eCore != e then
+      return some eCore
+    if e.isFVar then
+      let ldecl ← e.fvarId!.getDecl
+      return ldecl.value?
+    if let some e' ← unfoldDefinition? e then
+      return some (← whnfCore e')
+    return none
+  if !lArith then
+    if let some lhs' ← unfoldOnce lhs then
+      return ← isDefEqNoBvUnfold lhs' rhs budget (fuel - 1)
+  else if !rArith then
+    if let some rhs' ← unfoldOnce rhs then
+      return ← isDefEqNoBvUnfold lhs rhs' budget (fuel - 1)
+  return false
+
+/-- Fast (`< 1 ms`, zero `simp`/`bv_omega`) address equality check:
+    reducible `isDefEq`, constant-offset distinctness fast-reject, direct local `Eq` hypothesis
+    lookup (`findLocalAddrEq?`), and reflective affine `BitVec` normalization
+    (`tryFastRfl?` / `tryCloseBvAffineEq?`). -/
+def proveAddrEqFast? (lhs rhs : Expr) : MetaM (Option Expr) := do
   if ← withTransparency .reducible <| isDefEq lhs rhs then
     return some (← mkEqRefl lhs)
   if ← isDistinctBv64ConstOffset? lhs rhs then
@@ -2065,8 +2216,16 @@ def proveAddrEq? (lhs rhs : Expr) : MetaM (Option Expr) := do
   if ← AtomSep.BV.Addr.tryCloseBvAffineEq? mvAff.mvarId! then
     return some (← instantiateMVars mvAff)
   restoreState sAff
+  return none
+
+/-- Slow address equality fallback (`simp` + `isDefEqNoBvUnfold` + pruned `bv_omega`),
+    assuming `proveAddrEqFast?` has already been tried on `(lhs, rhs)`. -/
+private def proveAddrEqSlow? (lhs rhs : Expr) : MetaM (Option Expr) := do
+  if ← isDistinctBv64ConstOffset? lhs rhs then
+    return none
   if !(← couldShareAddrFVars lhs rhs) then
     return none
+  let ty ← mkEq lhs rhs
   let needsPreSimpDefEq :=
     (!AtomSep.BV.Addr.hasBvArithOp lhs && !AtomSep.BV.Addr.hasBvArithOp rhs) ||
     (lhs.find? fun e => e.isConstOf ``ProofLib.V4.evalCorePureOp || e.isConstOf ``ProofLib.V4.envGet).isSome
@@ -2100,7 +2259,12 @@ def proveAddrEq? (lhs rhs : Expr) : MetaM (Option Expr) := do
       if !(← g1.withContext <| couldShareAddrFVars lhs1 rhs1) then
         restoreState s0
         return none
-    if ← tryRunTacticSilentCapped g1 (← `(tactic| rfl)) 6000 then
+      -- Never run bare default-transparency `rfl` on `BitVec` arithmetic expressions (unfolding
+      -- `BitVec.add` -> `Fin.Internal.ofNat (2^64)` burns 400-500ms on non-defeq affine addrs).
+      if ← g1.withContext <| isDefEqNoBvUnfold lhs1 rhs1 6000 then
+        g1.assign (← mkEqRefl lhs1)
+        return some (← instantiateMVars mv)
+    else if ← tryRunTacticSilentCapped g1 (← `(tactic| with_reducible rfl)) 2000 then
       return some (← instantiateMVars mv)
     let sPrune ← saveState
     let (gPruned, didDrop) ← AtomSep.BV.Addr.pruneRelevantBvContext g1
@@ -2116,6 +2280,17 @@ def proveAddrEq? (lhs rhs : Expr) : MetaM (Option Expr) := do
   | _ =>
     restoreState s0
     return none
+
+/-- Prove an address equality `(envGet env addrVar).as64 = target` silently:
+    1. Reducible `isDefEq` and ground constant-offset distinctness fast-reject (`< 0.1 ms`).
+    2. Direct local equality lookup and reflective affine `BitVec` normalization
+       (`tryFastRfl?` / `tryCloseBvAffineEq?`, `< 1 ms`, zero `LCtx` scan).
+    3. Single-pass `simp` followed by post-`simp` fast-reject / affine check and
+       context-pruned `bv_omega` (`pruneRelevantBvContext` with `pruneNonSpatialProps` fallback). -/
+def proveAddrEq? (lhs rhs : Expr) : MetaM (Option Expr) := do
+  if let some h ← proveAddrEqFast? lhs rhs then
+    return some h
+  proveAddrEqSlow? lhs rhs
 
 /-- Prove a `BitVec 64` address equality `tgt = base + BitVec.ofNat 64 off`. -/
 def proveBasePlusOffEq? (tgt base : Expr) (off : Nat) : MetaM (Option Expr) := do
@@ -2211,9 +2386,12 @@ private def evalIntNonNegLit? (e : Expr) : MetaM (Option Nat) := do
 /-! ### Constructor-Guided Linear `L2` Block Reducer (`reduceL2BlockProof`, `v4_reduce_l2_block`) -/
 
 private def normNatExpr (e : Expr) : MetaM (Expr × Option Nat) := do
-  if let some n ← evalNatLit? e then
+  let e0 := e.consumeMData
+  if let some n := e0.rawNatLit? then
+    return (e0, some n)
+  if let some n ← evalNatLit? e0 then
     return (mkNatLit n, some n)
-  let e' := (← withTransparency .default <| whnf e.consumeMData).consumeMData
+  let e' := (← withTransparency .default <| whnf e0).consumeMData
   if let some n := e'.rawNatLit? then
     return (mkNatLit n, some n)
   if let some n := e'.nat? then
@@ -2221,11 +2399,16 @@ private def normNatExpr (e : Expr) : MetaM (Expr × Option Nat) := do
   return (e', none)
 
 private def normBoolExpr (e : Expr) : MetaM (Expr × Option Bool) := do
-  let e' := (← withTransparency .default <| whnf e.consumeMData).consumeMData
-  match e'.constName? with
-  | some ``Bool.true => return (mkConst ``Bool.true, some true)
-  | some ``Bool.false => return (mkConst ``Bool.false, some false)
-  | _ => return (e', none)
+  let e0 := e.consumeMData
+  match e0.constName? with
+  | some ``Bool.true => return (e0, some true)
+  | some ``Bool.false => return (e0, some false)
+  | _ =>
+    let e' := (← withTransparency .default <| whnf e0).consumeMData
+    match e'.constName? with
+    | some ``Bool.true => return (mkConst ``Bool.true, some true)
+    | some ``Bool.false => return (mkConst ``Bool.false, some false)
+    | _ => return (e', none)
 
 private def normIntExpr (e : Expr) : MetaM Expr := do
   let e' := (← withTransparency .default <| whnf e.consumeMData).consumeMData
@@ -2258,11 +2441,20 @@ private def normBvExpr (wBits : Nat) (e : Expr) : MetaM Expr := do
         return mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit wBits) (mkNatLit k)
   return e0
 
-private def normCtor0 (e : Expr) : MetaM Expr :=
-  return (← withTransparency .default <| whnf e.consumeMData).consumeMData
+private def normCtor0 (e : Expr) : MetaM Expr := do
+  let e0 := e.consumeMData
+  if let some c := e0.getAppFn.constName? then
+    if (← getEnv).isConstructor c then
+      return e0
+  return (← withTransparency .default <| whnf e0).consumeMData
 
 private partial def normListExpr (ty : Expr) (normElem : Expr → MetaM Expr) (e : Expr) : MetaM Expr := do
-  let e' := (← withTransparency .default <| whnf e.consumeMData).consumeMData
+  let e0 := e.consumeMData
+  let e' ←
+    if e0.isAppOfArity ``List.nil 1 || e0.isAppOfArity ``List.cons 3 then
+      pure e0
+    else
+      pure (← withTransparency .default <| whnf e0).consumeMData
   if e'.isAppOfArity ``List.nil 1 then
     return mkApp (mkConst ``List.nil [0]) ty
   else if e'.isAppOfArity ``List.cons 3 then
@@ -2373,6 +2565,8 @@ private def normOpExpr (e : Expr) : MetaM Expr := do
     return mkAppN (mkConst ``ProofLib.V4.Op.casAtm)
       #[← normCtor0 w, ← normCtor0 os, ← normCtor0 of,
         (← normNatExpr addr).1, (← normNatExpr exp).1, (← normNatExpr des).1]
+  | some ``ProofLib.V4.Op.loadExcl, #[w, ord, addr] =>
+    return mkApp3 (mkConst ``ProofLib.V4.Op.loadExcl) (← normCtor0 w) (← normCtor0 ord) (← normNatExpr addr).1
   | some ``ProofLib.V4.Op.storeExcl, #[w, ord, addr, val] =>
     return mkApp4 (mkConst ``ProofLib.V4.Op.storeExcl)
       (← normCtor0 w) (← normCtor0 ord) (← normNatExpr addr).1 (← normNatExpr val).1
@@ -2442,14 +2636,132 @@ private def normV4BlockExpr (e : Expr) : MetaM Expr := do
     return mkApp3 (mkConst ``ProofLib.V4.V4Block.mk) params' ops' term'
   return e'
 
+private def normFactExpr (e : Expr) : MetaM Expr := do
+  let e' ← normCtor0 e
+  match e'.getAppFn.constName?, e'.getAppArgs with
+  | some ``ProofLib.V4.L2.Fact.unknown, #[] =>
+    return mkConst ``ProofLib.V4.L2.Fact.unknown
+  | some ``ProofLib.V4.L2.Fact.hasTy, #[ty] =>
+    return mkApp (mkConst ``ProofLib.V4.L2.Fact.hasTy) (← normTyExpr ty)
+  | some ``ProofLib.V4.L2.Fact.pureOp, #[pop, args] =>
+    return mkApp2 (mkConst ``ProofLib.V4.L2.Fact.pureOp)
+      (← normCorePureOpExpr pop) (← normNatListExpr args)
+  | some ``ProofLib.V4.L2.Fact.aliasOf, #[v] =>
+    return mkApp (mkConst ``ProofLib.V4.L2.Fact.aliasOf) (← normNatExpr v).1
+  | _, _ => return e'
+
+private def normFactListExpr (e : Expr) : MetaM Expr :=
+  normListExpr (mkConst ``ProofLib.V4.L2.Fact) normFactExpr e
+
+private def mkListExpr (elemTy : Expr) (elems : List Expr) : Expr :=
+  elems.foldr (fun x acc => mkApp3 (mkConst ``List.cons [0]) elemTy x acc)
+    (mkApp (mkConst ``List.nil [0]) elemTy)
+
+private partial def splitListChunks {α : Type} (chunkSize : Nat) (xs : List α) : List (List α) :=
+  if chunkSize == 0 then [xs]
+  else go xs []
+where
+  go : List α → List (List α) → List (List α)
+    | [], acc => acc.reverse
+    | ys, acc =>
+      let hd := ys.take chunkSize
+      let tl := ys.drop chunkSize
+      go tl (hd :: acc)
+
+private def tryHoistClosedEq (lhs rhs proof : Expr) (doHoist : Bool) : MetaM Expr := do
+  if !doHoist || lhs.hasFVar || lhs.hasMVar || rhs.hasFVar || rhs.hasMVar ||
+      proof.hasFVar || proof.hasMVar then
+    return proof
+  let ty ← mkEq lhs rhs
+  let s ← saveState
+  try
+    mkAuxTheorem ty proof (zetaDelta := false)
+  catch _ =>
+    restoreState s
+    return proof
+
+/-- Reduce `L2.rewriteBlockWithFacts stepExpr stepTermExpr blk` linearly; for large blocks
+    (`ops.length > chunkSize` and `hoistLarge = true`), splits `ops` into `chunkSize`-op chunks
+    and hoists each chunk's `rewriteOpsWithFacts` equality into its own `mkAuxTheorem` so the
+    kernel discards WHNF caches between chunks instead of accumulating them across the whole block. -/
+private def reduceRewriteBlockWithFactsProof? (stepExpr stepTermExpr blk : Expr)
+    (hoistLarge : Bool) (chunkSize : Nat := 128) : MetaM (Option (Expr × Expr)) := do
+  if !hoistLarge || !blk.isAppOfArity ``ProofLib.V4.V4Block.mk 3 then return none
+  let params := blk.getAppArgs[0]!
+  let ops := blk.getAppArgs[1]!
+  let term := blk.getAppArgs[2]!
+  let (opElems, tail?) ← unpackListPrefix ops
+  if tail?.isSome || opElems.length ≤ chunkSize then return none
+  let opTy := mkConst ``ProofLib.V4.Op
+  let factTy := mkConst ``ProofLib.V4.L2.Fact
+  let listOpTy := mkApp (mkConst ``List [0]) opTy
+  let listFactTy := mkApp (mkConst ``List [0]) factTy
+  let chunks := splitListChunks chunkSize opElems
+  let mut curSt := mkApp (mkConst ``List.nil [0]) factTy
+  let mut chunkData : Array (Expr × Expr × Expr × Expr × Expr) := #[]
+  let mut allOutElems : Array Expr := #[]
+  for ch in chunks do
+    let chExpr := mkListExpr opTy ch
+    let rwApp := mkApp3 (mkConst ``ProofLib.V4.L2.rewriteOpsWithFacts) stepExpr curSt chExpr
+    let rwWhnf ← normCtor0 rwApp
+    if !rwWhnf.isAppOfArity ``Prod.mk 4 then return none
+    let outOpsExpr ← normOpListExpr rwWhnf.getAppArgs[2]!
+    let nextSt ← normFactListExpr rwWhnf.getAppArgs[3]!
+    let (outElems, outTail?) ← unpackListPrefix outOpsExpr
+    if outTail?.isSome then return none
+    for oe in outElems do
+      allOutElems := allOutElems.push oe
+    let pairExpr := mkApp4 (mkConst ``Prod.mk [0, 0]) listOpTy listFactTy outOpsExpr nextSt
+    let hChunk ← tryHoistClosedEq rwApp pairExpr (← mkEqRefl pairExpr) true
+    chunkData := chunkData.push (chExpr, outOpsExpr, curSt, nextSt, hChunk)
+    curSt := nextSt
+  if chunkData.isEmpty then return none
+  let lastIdx := chunkData.size - 1
+  let (lastIn, lastOut, _, stEnd, lastH) := chunkData[lastIdx]!
+  let mut accIn := lastIn
+  let mut accOut := lastOut
+  let mut accH := lastH
+  for k in [:lastIdx] do
+    let idx := lastIdx - 1 - k
+    let (cIn, cOut, stIn, stMid, hC) := chunkData[idx]!
+    accH := mkAppN (mkConst ``ProofLib.V4.L2.rewriteOpsWithFacts_append_eq)
+      #[stepExpr, stIn, stMid, stEnd, cIn, accIn, cOut, accOut, hC, accH]
+    accIn := mkApp3 (mkConst ``List.append [0]) opTy cIn accIn
+    accOut := mkApp3 (mkConst ``List.append [0]) opTy cOut accOut
+  let termApp := mkApp2 stepTermExpr stEnd term
+  let term' ← normTermExpr termApp
+  let hTerm ← tryHoistClosedEq termApp term' (← mkEqRefl term') true
+  let flatOpsOut := mkListExpr opTy allOutElems.toList
+  let hBlock := mkAppN (mkConst ``ProofLib.V4.L2.rewriteBlockWithFacts_eq)
+    #[stepExpr, stepTermExpr, params, ops, flatOpsOut, term, term', stEnd, accH, hTerm]
+  let bOut := mkApp3 (mkConst ``ProofLib.V4.V4Block.mk) params flatOpsOut term'
+  return some (bOut, hBlock)
+
+/-- Count the number of `Op` entries in a normalized `V4Block.mk _ ops _` expression. -/
+private partial def countListCons (e : Expr) (acc : Nat := 0) : Nat :=
+  let eC := e.consumeMData
+  if eC.isAppOfArity ``List.cons 3 then
+    countListCons eC.getAppArgs[2]! (acc + 1)
+  else
+    acc
+
+private def countV4BlockOps (blk : Expr) : Nat :=
+  let blkC := blk.consumeMData
+  if blkC.isAppOfArity ``ProofLib.V4.V4Block.mk 3 then
+    countListCons blkC.getAppArgs[1]!
+  else
+    0
+
 /-- Reduce one iteration of `L2.storeCoalesceBlockStep blk` linearly via
 `storeCoalesceBlockStep_eq_{changed,unchanged}`, returning `(blk', hStep, changed)`. -/
-private def reduceStoreCoalesceStepProof? (blk : Expr) : MetaM (Option (Expr × Expr × Bool)) := do
+private def reduceStoreCoalesceStepProof? (blk : Expr) (hoistLarge : Bool := false) :
+    MetaM (Option (Expr × Expr × Bool)) := do
   if !blk.isAppOfArity ``ProofLib.V4.V4Block.mk 3 then return none
   let params := blk.getAppArgs[0]!
   let ops := blk.getAppArgs[1]!
   let term := blk.getAppArgs[2]!
-  let (c0Expr, some c0) ← normNatExpr (mkApp (mkConst ``ProofLib.V4.L2.countStores) ops) | return none
+  let c0App := mkApp (mkConst ``ProofLib.V4.L2.countStores) ops
+  let (c0Expr, some c0) ← normNatExpr c0App | return none
   if c0 == 0 then
     let hZero ← mkEqRefl (mkNatLit 0)
     let hStep := mkApp2 (mkConst ``ProofLib.V4.L2.storeCoalesceBlockStep_of_countStores_zero) blk hZero
@@ -2459,7 +2771,7 @@ private def reduceStoreCoalesceStepProof? (blk : Expr) : MetaM (Option (Expr × 
       (mkApp2 (mkConst ``Prod [0, 0]) (mkConst ``Nat) (mkConst ``Nat)))
   let hoistApp := mkApp2 (mkConst ``ProofLib.V4.L2.hoistPurePastStoresAux) ops nilPending
   let ops1 ← normOpListExpr hoistApp
-  let hHoist ← mkEqRefl ops1
+  let hHoist ← tryHoistClosedEq hoistApp ops1 (← mkEqRefl ops1) hoistLarge
   let nilFacts := mkApp (mkConst ``List.nil [0]) (mkConst ``ProofLib.V4.L2.Fact)
   let coalApp := mkApp3 (mkConst ``ProofLib.V4.L2.storeCoalesceOps) nilFacts ops1 term
   let coalWhnf ← normCtor0 coalApp
@@ -2469,8 +2781,9 @@ private def reduceStoreCoalesceStepProof? (blk : Expr) : MetaM (Option (Expr × 
   let listOpTy := mkApp (mkConst ``List [0]) (mkConst ``ProofLib.V4.Op)
   let termTy := mkConst ``ProofLib.V4.Term
   let pairExpr := mkApp4 (mkConst ``Prod.mk [0, 0]) listOpTy termTy ops' term'
-  let hCoal ← mkEqRefl pairExpr
-  let (c'Expr, some c') ← normNatExpr (mkApp (mkConst ``ProofLib.V4.L2.countStores) ops') | return none
+  let hCoal ← tryHoistClosedEq coalApp pairExpr (← mkEqRefl pairExpr) hoistLarge
+  let c'App := mkApp (mkConst ``ProofLib.V4.L2.countStores) ops'
+  let (c'Expr, some c') ← normNatExpr c'App | return none
   let hC0 ← mkEqRefl c0Expr
   let hC' ← mkEqRefl c'Expr
   if c' < c0 then
@@ -2486,7 +2799,8 @@ private def reduceStoreCoalesceStepProof? (blk : Expr) : MetaM (Option (Expr × 
     return some (blk, hStep, false)
 
 /-- Reduce a single `L2.runL2PassBlock lm hints passExpr blk` linearly into `(blkOut, hStep)`. -/
-def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) : MetaM (Option (Expr × Expr)) := do
+def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) (hoistLarge : Bool := false) :
+    MetaM (Option (Expr × Expr)) := do
   let p ← normCtor0 passExpr
   match p.constName? with
   | some ``ProofLib.V4.L2.L2PassKind.storeCoalesce =>
@@ -2508,21 +2822,21 @@ def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) : MetaM (Option (Expr
       let hZero ← mkEqRefl (mkNatLit 0)
       return some (blk, mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock_storeCoalesce_erased_of_countStores_zero)
         hints blk hEn hZero)
-    let some (b1, h1, ch1) ← reduceStoreCoalesceStepProof? blk | return none
+    let some (b1, h1, ch1) ← reduceStoreCoalesceStepProof? blk hoistLarge | return none
     if !ch1 then
       let h4 := mkApp2 (mkConst ``ProofLib.V4.L2.storeCoalesceBlock_of_step_eq_self) blk h1
       return some (blk, mkApp5 (mkConst ``ProofLib.V4.L2.runL2PassBlock_storeCoalesce_erased_eq)
         hints blk blk hEn h4)
-    let some (b2, h2, ch2) ← reduceStoreCoalesceStepProof? b1 | return none
+    let some (b2, h2, ch2) ← reduceStoreCoalesceStepProof? b1 hoistLarge | return none
     let (b3, h3, b4, h4) ←
       if !ch2 then
         pure (b1, h2, b1, h2)
       else
-        let some (b3', h3', ch3) ← reduceStoreCoalesceStepProof? b2 | return none
+        let some (b3', h3', ch3) ← reduceStoreCoalesceStepProof? b2 hoistLarge | return none
         if !ch3 then
           pure (b2, h3', b2, h3')
         else
-          let some (b4', h4', _) ← reduceStoreCoalesceStepProof? b3' | return none
+          let some (b4', h4', _) ← reduceStoreCoalesceStepProof? b3' hoistLarge | return none
           pure (b3', h3', b4', h4')
     let hAll := mkAppN (mkConst ``ProofLib.V4.L2.storeCoalesceBlock_eq)
       #[blk, b1, b2, b3, b4, h1, h2, h3, h4]
@@ -2535,11 +2849,22 @@ def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) : MetaM (Option (Expr
     let term := blk.getAppArgs[2]!
     let rawTable := mkApp (mkConst ``ProofLib.V4.L2.rawTableLookup)
       (mkApp (mkConst ``ProofLib.V4.L2.L2Hints.rawTable) hints)
-    let planExpr ← normBoolListExpr (mkApp3 (mkConst ``ProofLib.V4.L2.computeDcePlan) lm rawTable blk)
-    let hPlan ← mkEqRefl planExpr
+    let planApp := mkApp3 (mkConst ``ProofLib.V4.L2.computeDcePlan) lm rawTable blk
+    let planExpr ← normBoolListExpr planApp
+    let hPlan ← tryHoistClosedEq planApp planExpr (← mkEqRefl planExpr) hoistLarge
+    -- Fast no-op shortcut: when `plan` keeps every op (`plan.all id = true`), skip `applyDceOps`
+    -- and `termRemapVarsM` completely (zero kernel remapping work).
+    let (planElems, planTail?) ← unpackListPrefix planExpr
+    if planTail?.isNone && planElems.all (fun b => b.consumeMData.isConstOf ``Bool.true) then
+      let hAll ← mkEqRefl (mkConst ``Bool.true)
+      let hLen ← mkEqRefl (mkNatLit planElems.length)
+      let hDce := mkAppN (mkConst ``ProofLib.V4.L2.dceBlock_of_plan_all_true)
+        #[lm, rawTable, blk, planExpr, hPlan, hAll, hLen]
+      let hStep := mkApp5 (mkConst ``ProofLib.V4.L2.runL2PassBlock_dce_eq) lm hints blk blk hDce
+      return some (blk, hStep)
     let nilBool := mkApp (mkConst ``List.nil [0]) (mkConst ``Bool)
-    let applyOpsWhnf ← normCtor0
-      (mkApp5 (mkConst ``ProofLib.V4.L2.applyDceOps) lm rawTable nilBool planExpr ops)
+    let applyOpsApp := mkApp5 (mkConst ``ProofLib.V4.L2.applyDceOps) lm rawTable nilBool planExpr ops
+    let applyOpsWhnf ← normCtor0 applyOpsApp
     if applyOpsWhnf.isAppOfArity ``Option.some 2 then
       let pairWhnf ← normCtor0 applyOpsWhnf.getAppArgs[1]!
       if pairWhnf.isAppOfArity ``Prod.mk 4 then
@@ -2549,12 +2874,15 @@ def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) : MetaM (Option (Expr
         let listBoolTy := mkApp (mkConst ``List [0]) (mkConst ``Bool)
         let pairTy := mkApp2 (mkConst ``Prod [0, 0]) listOpTy listBoolTy
         let pairVal := mkApp4 (mkConst ``Prod.mk [0, 0]) listOpTy listBoolTy ops' maskEnd
-        let hOps ← mkEqRefl (mkApp2 (mkConst ``Option.some [0]) pairTy pairVal)
+        let somePair := mkApp2 (mkConst ``Option.some [0]) pairTy pairVal
+        let hOps ← tryHoistClosedEq applyOpsApp somePair (← mkEqRefl somePair) hoistLarge
         let remapFn := mkApp (mkConst ``ProofLib.V4.L2.remapVar) maskEnd
-        let termWhnf ← normCtor0 (mkApp2 (mkConst ``ProofLib.V4.L2.termRemapVarsM) remapFn term)
+        let termApp := mkApp2 (mkConst ``ProofLib.V4.L2.termRemapVarsM) remapFn term
+        let termWhnf ← normCtor0 termApp
         if termWhnf.isAppOfArity ``Option.some 2 then
           let term' ← normTermExpr termWhnf.getAppArgs[1]!
-          let hTerm ← mkEqRefl (mkApp2 (mkConst ``Option.some [0]) (mkConst ``ProofLib.V4.Term) term')
+          let someTerm := mkApp2 (mkConst ``Option.some [0]) (mkConst ``ProofLib.V4.Term) term'
+          let hTerm ← tryHoistClosedEq termApp someTerm (← mkEqRefl someTerm) hoistLarge
           let bOut := mkApp3 (mkConst ``ProofLib.V4.V4Block.mk) params ops' term'
           let hDce := mkAppN (mkConst ``ProofLib.V4.L2.dceBlock_eq)
             #[lm, rawTable, blk, planExpr, maskEnd, ops', term', hPlan, hOps, hTerm]
@@ -2579,19 +2907,75 @@ def reduceL2PassBlockProof? (lm hints passExpr blk : Expr) : MetaM (Option (Expr
       let hStep := mkApp5 (mkConst ``ProofLib.V4.L2.runL2PassBlock_dce_eq) lm hints blk bOut hDce
       return some (bOut, hStep)
     return none
-  | some ``ProofLib.V4.L2.L2PassKind.explodedFlagCmpFusion
-  | some ``ProofLib.V4.L2.L2PassKind.partialRegInsertFold
-  | some ``ProofLib.V4.L2.L2PassKind.rodataConstFold
+  | some ``ProofLib.V4.L2.L2PassKind.rodataConstFold =>
+    let lm' ← normCtor0 lm
+    if lm'.constName? == some ``ProofLib.V4.LeakModel.traced then
+      return some (blk, mkApp2 (mkConst ``ProofLib.V4.L2.runL2PassBlock_rodata_traced) hints blk)
+    let roExpr := mkApp (mkConst ``ProofLib.V4.L2.L2Hints.rodata) hints
+    let roWhnf ← normCtor0 roExpr
+    if roWhnf.isAppOfArity ``List.nil 1 then
+      let nilRo := mkApp (mkConst ``List.nil [0]) (mkConst ``ProofLib.V4.L2.RodataEntry)
+      return some (blk, mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock_rodata_empty)
+        lm hints blk (← mkEqRefl nilRo))
+    if lm'.constName? == some ``ProofLib.V4.LeakModel.erased then
+      let listFactTy := mkApp (mkConst ``List [0]) (mkConst ``ProofLib.V4.L2.Fact)
+      let stepExpr := mkApp (mkConst ``ProofLib.V4.L2.rodataStepOp) roExpr
+      let stepTermExpr := mkLambda `st .default listFactTy
+        (mkLambda `t .default (mkConst ``ProofLib.V4.Term) (mkBVar 0))
+      if let some (bOut, hEq) ← reduceRewriteBlockWithFactsProof? stepExpr stepTermExpr blk hoistLarge then
+        let hNonEmpty ← mkEqRefl (mkConst ``Bool.false)
+        return some (bOut, mkApp5 (mkConst ``ProofLib.V4.L2.runL2PassBlock_rodata_erased_eq)
+          hints blk bOut hNonEmpty hEq)
+    let bOut ← normV4BlockExpr (mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock) lm hints p blk)
+    return some (bOut, ← mkEqRefl bOut)
+  | some ``ProofLib.V4.L2.L2PassKind.explodedFlagCmpFusion =>
+    if let (_, some false) ← normBoolExpr (mkApp2 (mkConst ``ProofLib.V4.L2.blockCanTriggerExplodedFlags) lm blk) then
+      return some (blk, mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock_explodedFlags_noop)
+        lm hints blk (← mkEqRefl (mkConst ``Bool.false)))
+    let stepExpr := mkConst ``ProofLib.V4.L2.stepExplodedFlags
+    let stepTermExpr := mkApp (mkConst ``ProofLib.V4.L2.stepExplodedFlagsTerm) lm
+    if let some (bOut, hEq) ← reduceRewriteBlockWithFactsProof? stepExpr stepTermExpr blk hoistLarge then
+      return some (bOut, hEq)
+    let bOut ← normV4BlockExpr (mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock) lm hints p blk)
+    return some (bOut, ← mkEqRefl bOut)
+  | some ``ProofLib.V4.L2.L2PassKind.partialRegInsertFold =>
+    if let (_, some false) ← normBoolExpr (mkApp (mkConst ``ProofLib.V4.L2.blockCanTriggerPartialReg) blk) then
+      return some (blk, mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock_partialReg_noop)
+        lm hints blk (← mkEqRefl (mkConst ``Bool.false)))
+    let listFactTy := mkApp (mkConst ``List [0]) (mkConst ``ProofLib.V4.L2.Fact)
+    let stepExpr := mkConst ``ProofLib.V4.L2.stepPartialReg
+    let stepTermExpr := mkLambda `st .default listFactTy
+      (mkLambda `t .default (mkConst ``ProofLib.V4.Term)
+        (mkApp2 (mkConst ``ProofLib.V4.L2.termMapVars)
+          (mkApp (mkConst ``ProofLib.V4.L2.Fact.resolveAlias) (mkBVar 1))
+          (mkBVar 0)))
+    if let some (bOut, hEq) ← reduceRewriteBlockWithFactsProof? stepExpr stepTermExpr blk hoistLarge then
+      return some (bOut, hEq)
+    let bOut ← normV4BlockExpr (mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock) lm hints p blk)
+    return some (bOut, ← mkEqRefl bOut)
   | some ``ProofLib.V4.L2.L2PassKind.algebraicSimplify =>
+    let listFactTy := mkApp (mkConst ``List [0]) (mkConst ``ProofLib.V4.L2.Fact)
+    let stepExpr := mkApp (mkConst ``ProofLib.V4.L2.stepAlgebraic) lm
+    let stepTermExpr := mkLambda `st .default listFactTy
+      (mkLambda `t .default (mkConst ``ProofLib.V4.Term)
+        (mkApp2 (mkConst ``ProofLib.V4.L2.termMapVars)
+          (mkApp (mkConst ``ProofLib.V4.L2.Fact.resolveAlias) (mkBVar 1))
+          (mkBVar 0)))
+    if let some (bOut, hEq) ← reduceRewriteBlockWithFactsProof? stepExpr stepTermExpr blk hoistLarge then
+      return some (bOut, hEq)
     let bOut ← normV4BlockExpr (mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock) lm hints p blk)
     return some (bOut, ← mkEqRefl bOut)
   | _ => return none
 
 /-- Constructor-guided linear MetaM reducer for `L2.raiseBlock lm hints b0`, emitting a linear
 pass-by-pass equality proof `hRaise : L2.raiseBlock lm hints b0 = blkRed` with canonical
-`BitVec.ofNat` payloads. -/
-def reduceL2BlockProof (lm hints b0 : Expr) : MetaM (Option (Expr × Expr)) := do
-  let bStart ← normV4BlockExpr b0
+`BitVec.ofNat` payloads. When `hoistLarge` is true (blocks with `>= 64` ops), each pass and
+large pass chunk is hoisted into its own `mkAuxTheorem` so the kernel discards WHNF caches
+between passes and chunks. -/
+def reduceL2BlockProof (lm hints b0 : Expr) (b0Normalized : Bool := false)
+    (hoistLarge : Bool := false) :
+    MetaM (Option (Expr × Expr)) := do
+  let bStart ← if b0Normalized then pure b0 else normV4BlockExpr b0
   let passTy := mkConst ``ProofLib.V4.L2.L2PassKind
   let passesNorm ← normListExpr passTy normCtor0
     (mkApp (mkConst ``ProofLib.V4.L2.L2Hints.passes) hints)
@@ -2600,7 +2984,10 @@ def reduceL2BlockProof (lm hints b0 : Expr) : MetaM (Option (Expr × Expr)) := d
   let mut cur := bStart
   let mut steps : Array (Expr × Expr × Expr × Expr) := #[]
   for p in passes do
-    let some (next, hStep) ← reduceL2PassBlockProof? lm hints p cur | return none
+    let doHoist := hoistLarge && countV4BlockOps cur ≥ 64
+    let some (next, hStepRaw) ← reduceL2PassBlockProof? lm hints p cur doHoist | return none
+    let passApp := mkApp4 (mkConst ``ProofLib.V4.L2.runL2PassBlock) lm hints p cur
+    let hStep ← tryHoistClosedEq passApp next hStepRaw doHoist
     steps := steps.push (p, cur, next, hStep)
     cur := next
   let bOut := cur
@@ -2615,6 +3002,17 @@ def reduceL2BlockProof (lm hints b0 : Expr) : MetaM (Option (Expr × Expr)) := d
   let hRaise := mkAppN (mkConst ``ProofLib.V4.L2.raiseBlock_eq)
     #[lm, hints, remPs, bStart, bOut, hPasses, hChain]
   return some (bOut, hRaise)
+
+/-- In-process per-module cache mapping `(mainModule, fn1ValHash, hintsValHash, lm, fn1, hints,
+    blkIdKey, isEntry)` to `(bOut, hBlk, auxThmName?)` so repeated `prog_enter` / `wp_erased_enter`
+    calls on the same block skip MetaM reduction in `O(1)`. Large blocks (`>= 64` ops) are also
+    hoisted via `mkAuxTheorem` so repeated entries avoid repeated kernel reduction; small blocks
+    keep `auxThmName? = none` so synchronous `addDecl` kernel checks are never charged against a
+    caller theorem's elaboration `maxHeartbeats`. -/
+private initialize l2RaiseFnBlockCache :
+    IO.Ref (Std.HashMap (Name × UInt64 × UInt64 × Expr × Expr × Expr × Expr × Bool)
+      (Expr × Expr × Option Name)) ←
+  IO.mkRef {}
 
 /-- Unwrap `let`-bindings and up to 6 delta steps to recognize `L2.raiseFn lm fn1 hints`. -/
 private def matchRaiseFn? (fnExpr : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
@@ -2636,6 +3034,48 @@ private def matchRaiseFn? (fnExpr : Expr) : MetaM (Option (Expr × Expr × Expr)
 def reduceL2RaiseFnBlockProof? (fnExpr blkIdExpr : Expr) (isEntry : Bool) :
     MetaM (Option (Expr × Expr)) := do
   let some (lm, fn1, hints) ← matchRaiseFn? fnExpr | return none
+  let blkIdKey ← if isEntry then pure (mkNatLit 0) else Prod.fst <$> normNatExpr blkIdExpr
+  let canCache :=
+    !lm.hasFVar && !lm.hasMVar &&
+    !fn1.hasFVar && !fn1.hasMVar &&
+    !hints.hasFVar && !hints.hasMVar &&
+    !blkIdKey.hasFVar && !blkIdKey.hasMVar
+  let env ← getEnv
+  let constValHash (e : Expr) : UInt64 :=
+    match e.getAppFn.constName? with
+    | some n => match env.find? n with
+      | some ci => match ci.value? with | some v => v.hash | none => 0
+      | none => 0
+    | none => 0
+  let cacheKey :=
+    (env.mainModule, constValHash fn1, constValHash hints, lm, fn1, hints, blkIdKey, isEntry)
+  let mkAuxFor (bOut hBlk : Expr) : MetaM (Option Expr) := do
+    let raisedFn := mkApp3 (mkConst ``ProofLib.V4.L2.raiseFn) lm fn1 hints
+    let lhsIdx := if isEntry then mkApp (mkConst ``ProofLib.V4.V4Fn.entry) raisedFn else blkIdKey
+    let lhsLookup ← mkAppM ``GetElem?.getElem? #[mkApp (mkConst ``ProofLib.V4.V4Fn.blocks) raisedFn, lhsIdx]
+    let rhsSome := mkApp2 (mkConst ``Option.some [0]) (mkConst ``ProofLib.V4.V4Block) bOut
+    let hBlkTy ← mkEq lhsLookup rhsSome
+    let sAux ← saveState
+    try
+      let auxExpr ← mkAuxTheorem hBlkTy hBlk (zetaDelta := false)
+      return some auxExpr
+    catch _ =>
+      restoreState sAux
+      return none
+  if canCache then
+    let cache ← l2RaiseFnBlockCache.get
+    if let some (bCached, hBlkCached, auxName?) := cache.get? cacheKey then
+      match auxName? with
+      | some auxName =>
+          if env.contains auxName then
+            return some (bCached, mkConst auxName)
+          -- Separate async theorem branch (or stale warm LSP entry): inner per-pass/chunk
+          -- aux theorems may belong to a different async branch, so recompute cleanly.
+          l2RaiseFnBlockCache.modify fun m => m.erase cacheKey
+      | none =>
+          -- Small block (`< 64` ops): reuse the reduced block & proof term directly with `0ms`
+          -- MetaM reduction and zero synchronous `addDecl` kernel heartbeats during elaboration.
+          return some (bCached, hBlkCached)
   -- Prove `hRo : hints.rodata = [] ∨ fnHasSyscall fn1 = false`.
   let nilRo := mkApp (mkConst ``List.nil [0]) (mkConst ``ProofLib.V4.L2.RodataEntry)
   let roExpr := mkApp (mkConst ``ProofLib.V4.L2.L2Hints.rodata) hints
@@ -2650,20 +3090,30 @@ def reduceL2RaiseFnBlockProof? (fnExpr blkIdExpr : Expr) (isEntry : Bool) :
         | return none
       if hasSys then return none
       pure (mkApp3 (mkConst ``Or.inr) roProp noSysProp (← mkEqRefl (mkConst ``Bool.false)))
-  let blkId0 := if isEntry then mkApp (mkConst ``ProofLib.V4.V4Fn.entry) fn1 else blkIdExpr
+  let blkId0 := if isEntry then mkApp (mkConst ``ProofLib.V4.V4Fn.entry) fn1 else blkIdKey
   let lookup0 ← mkAppM ``GetElem?.getElem? #[mkApp (mkConst ``ProofLib.V4.V4Fn.blocks) fn1, blkId0]
   let lookupWhnf ← normCtor0 lookup0
   if !lookupWhnf.isAppOfArity ``Option.some 2 then return none
   let b0 ← normV4BlockExpr lookupWhnf.getAppArgs[1]!
   let hGet ← mkEqRefl (mkApp2 (mkConst ``Option.some [0]) (mkConst ``ProofLib.V4.V4Block) b0)
-  let some (bOut, hRaise) ← reduceL2BlockProof lm hints b0 | return none
+  let hoistLarge := canCache && countV4BlockOps b0 ≥ 64
+  let some (bOut, hRaise) ← reduceL2BlockProof lm hints b0 (b0Normalized := true)
+      (hoistLarge := hoistLarge) | return none
   let hBlk :=
     if isEntry then
       mkAppN (mkConst ``ProofLib.V4.L2.raiseFn_entry_block_eq_of_raiseBlock)
         #[lm, fn1, hints, b0, bOut, hRo, hGet, hRaise]
     else
       mkAppN (mkConst ``ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock)
-        #[lm, fn1, hints, blkIdExpr, b0, bOut, hRo, hGet, hRaise]
+        #[lm, fn1, hints, blkIdKey, b0, bOut, hRo, hGet, hRaise]
+  if canCache && !bOut.hasFVar && !bOut.hasMVar then
+    if hoistLarge || countV4BlockOps bOut ≥ 64 then
+      if let some auxExpr ← mkAuxFor bOut hBlk then
+        if let some auxName := auxExpr.constName? then
+          l2RaiseFnBlockCache.modify fun m => m.insert cacheKey (bOut, hBlk, some auxName)
+          return some (bOut, auxExpr)
+    else
+      l2RaiseFnBlockCache.modify fun m => m.insert cacheKey (bOut, hBlk, none)
   return some (bOut, hBlk)
 
 /-- Extract `(fnExpr, blkIdExpr, isEntry)` from a `fn.blocks[blkId]?` lookup expression. -/
@@ -4266,13 +4716,16 @@ def runWpErasedLoad (normL2 : Bool := false) : TacticM Bool := do
     let k := rArgs[9]!
     let some (headOp, rest) ← matchOpCons? opsExpr | return false
     let headOp' ← whnfR headOp
-    let (isAtm, wExpr, ordOpt?, addrVar) ←
+    let (loadKind, wExpr, ordOpt?, addrVar) ←
       if headOp'.isAppOfArity ``ProofLib.V4.Op.load 2 then
-        pure (false, headOp'.getAppArgs[0]!, none, headOp'.getAppArgs[1]!)
+        pure ((0 : Nat), headOp'.getAppArgs[0]!, none, headOp'.getAppArgs[1]!)
       else if headOp'.isAppOfArity ``ProofLib.V4.Op.loadAtm 3 then
-        pure (true, headOp'.getAppArgs[0]!, some headOp'.getAppArgs[1]!, headOp'.getAppArgs[2]!)
+        pure ((1 : Nat), headOp'.getAppArgs[0]!, some headOp'.getAppArgs[1]!, headOp'.getAppArgs[2]!)
+      else if headOp'.isAppOfArity ``ProofLib.V4.Op.loadExcl 3 then
+        pure ((2 : Nat), headOp'.getAppArgs[0]!, some headOp'.getAppArgs[1]!, headOp'.getAppArgs[2]!)
       else
         return false
+    let isAtm := loadKind != 0
     let some wBytes ← evalNatLit? (mkApp (mkConst ``ProofLib.V4.MemW.bytes) wExpr) | return false
     let addrRaw := mkApp (mkConst ``ProofLib.V4.Val.as64) (mkApp2 (mkConst ``ProofLib.V4.envGet) env addrVar)
     let addrFast? ← evalAddrFast? env addrVar
@@ -4298,8 +4751,12 @@ def runWpErasedLoad (normL2 : Bool := false) : TacticM Bool := do
             envCtx, cfg, ab, onExit, rest, newEnv, k]
         let mv ← mkFreshExprMVar (mkApp4 (mkConst ``IpmLogic.Entails) ops.propTy ops.logic lhs contWp)
         let pf ←
-          if isAtm then
+          if loadKind == 1 then
             pure (mkAppN (mkConst ``wpOps_loadAtm_ptsTo_pulled_erased)
+              #[ops.propTy, arch, envCtx, cfg, ab, onExit, wExpr, ordOpt?.get!, addrVar,
+                rest, env, k, lhs, atom, frame, a, dq, bs, hPull, hEq, hAddr, lenPf, mv])
+          else if loadKind == 2 then
+            pure (mkAppN (mkConst ``wpOps_loadExcl_ptsTo_pulled_erased)
               #[ops.propTy, arch, envCtx, cfg, ab, onExit, wExpr, ordOpt?.get!, addrVar,
                 rest, env, k, lhs, atom, frame, a, dq, bs, hPull, hEq, hAddr, lenPf, mv])
           else
@@ -4320,12 +4777,28 @@ def runWpErasedLoad (normL2 : Bool := false) : TacticM Bool := do
               if len == wBytes then
                 if ← tryFinishExact atom a dq bs lenPf hf then
                   return true
-    -- Pass 1B: general exact `ptsTo a dq bs` (including scalar `ptsToU*`) via `proveAddrEq?`.
+      -- Pass 1A.5: fast local `Eq` / reflective affine `BitVec` match across all slots before
+      -- invoking `bv_omega` on preceding non-matching slots.
+      for atom in atoms do
+        if let some (a, dq, bs, _) ← matchPtsTo? ops atom then
+          if let some (len, lenPf) ← inferByteListLen? bs then
+            if len == wBytes then
+              if let some hEq ← proveAddrEqFast? af a then
+                if ← tryFinishExact atom a dq bs lenPf (← mkEqTrans hf hEq) then
+                  return true
+    -- Pass 1B: general exact `ptsTo a dq bs` (including scalar `ptsToU*`) via slow fallback
+    -- (skipping `proveAddrEqFast?` when `addrFast?` already checked it in Pass 1A.5).
     for atom in atoms do
       if let some (a, dq, bs, _) ← matchPtsTo? ops atom then
         if let some (len, lenPf) ← inferByteListLen? bs then
           if len == wBytes then
-            if let some hAddr ← proveAddrTarget? a then
+            let hAddr? ← match addrFast? with
+              | some (af, hf) =>
+                  match ← proveAddrEqSlow? af a with
+                  | some hEq => pure (some (← mkEqTrans hf hEq))
+                  | none => pure none
+              | none => proveAddrTarget? a
+            if let some hAddr := hAddr? then
               if ← tryFinishExact atom a dq bs lenPf hAddr then
                 return true
     -- Pass 2: sub-slice inside `ptsTo base dq bs` at `tgtAddr = base + BitVec.ofNat 64 idx`
@@ -4492,21 +4965,45 @@ def runWpErasedStore (normL2 : Bool := false) : TacticM Bool := do
               if n == wBytes then
                 if ← tryFinishExactUninit atom a hf then
                   return true
-    -- Pass 1B: general exact `ptsTo a .full oldBs` (including scalar `ptsToU*`) via `proveAddrTarget?`.
+      -- Pass 1A.5 / 2A.5: fast local `Eq` / reflective affine `BitVec` match across all slots
+      -- before invoking `bv_omega` on preceding non-matching slots.
+      for atom in atoms do
+        if let some (a, dq, bs, _unfolded) ← matchPtsTo? ops atom then
+          if ← isDfracFull dq then
+            if let some (len, lenPf) ← inferByteListLen? bs then
+              if len == wBytes then
+                if let some hEq ← proveAddrEqFast? af a then
+                  if ← tryFinishExactFull atom a bs lenPf (← mkEqTrans hf hEq) then
+                    return true
+      for atom in atoms do
+        if let some (a, lenExpr) := matchPtsToUninit? ops atom then
+          if let some n ← evalNatLit? lenExpr then
+            if n == wBytes then
+              if let some hEq ← proveAddrEqFast? af a then
+                if ← tryFinishExactUninit atom a (← mkEqTrans hf hEq) then
+                  return true
+    -- Pass 1B: general exact `ptsTo a .full oldBs` (including scalar `ptsToU*`) via slow fallback
+    -- (skipping `proveAddrEqFast?` when `addrFast?` already checked it in Pass 1A.5).
+    let proveAddrTargetSlow? (a : Expr) : MetaM (Option Expr) := do
+      if let some (af, hf) := addrFast? then
+        if let some hEq ← proveAddrEqSlow? af a then
+          return some (← mkEqTrans hf hEq)
+        return none
+      proveAddrTarget? a
     for atom in atoms do
       if let some (a, dq, bs, _unfolded) ← matchPtsTo? ops atom then
         if ← isDfracFull dq then
           if let some (len, lenPf) ← inferByteListLen? bs then
             if len == wBytes then
-              if let some hAddr ← proveAddrTarget? a then
+              if let some hAddr ← proveAddrTargetSlow? a then
                 if ← tryFinishExactFull atom a bs lenPf hAddr then
                   return true
-    -- Pass 2B: general exact `ptsToUninit a w.bytes` via `proveAddrTarget?`.
+    -- Pass 2B: general exact `ptsToUninit a w.bytes` via slow fallback.
     for atom in atoms do
       if let some (a, lenExpr) := matchPtsToUninit? ops atom then
         if let some n ← evalNatLit? lenExpr then
           if n == wBytes then
-            if let some hAddr ← proveAddrTarget? a then
+            if let some hAddr ← proveAddrTargetSlow? a then
               if ← tryFinishExactUninit atom a hAddr then
                 return true
     -- Pass 3: larger `ptsToUninit base total` covering `[tgtAddr, tgtAddr + w.bytes)` (non-atomic).
@@ -5093,7 +5590,8 @@ def diagnoseErasedGoalHead : TacticM MessageData := do
       | some ``ProofLib.V4.Op.isaRaw, #[rawId, _] =>
         return m!"leading op is `Op.isaRaw {rawId}` — step with `wp_arm64_isaRaw` or `wpOps_cons_isaRaw_erased`"
       | some ``ProofLib.V4.Op.load, #[w, addrVar]
-      | some ``ProofLib.V4.Op.loadAtm, #[w, _, addrVar] =>
+      | some ``ProofLib.V4.Op.loadAtm, #[w, _, addrVar]
+      | some ``ProofLib.V4.Op.loadExcl, #[w, _, addrVar] =>
         let addrRaw := mkApp (mkConst ``ProofLib.V4.Val.as64) (mkApp2 (mkConst ``ProofLib.V4.envGet) env addrVar)
         let tgtAddr ← simpPureExpr addrRaw
         let mut lhsAddrs : List MessageData := []
@@ -5171,7 +5669,8 @@ def runWpErasedStep (allowEnterBlock : Bool) (useL2 : Bool := false) : TacticM B
       evalTactic (← `(tactic| refine ProofLib.V4.Tactics.wpOps_undef_erased fun _ _ => ?_))
       return true
     | some ``ProofLib.V4.Op.load
-    | some ``ProofLib.V4.Op.loadAtm =>
+    | some ``ProofLib.V4.Op.loadAtm
+    | some ``ProofLib.V4.Op.loadExcl =>
       runWpErasedLoad useL2
     | some ``ProofLib.V4.Op.store
     | some ``ProofLib.V4.Op.storeAtm =>

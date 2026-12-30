@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.F128.Atoms
 public import VerifiedLibraries.Musl.Proofs.NoRelocTemplate
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
@@ -42,53 +43,6 @@ namespace VerifiedLibraries.Musl.F128
 open AsmCore AsmCore.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
 open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
 open VerifiedLibraries.Musl VerifiedLibraries.Musl.Pure
-
-/-! ## Public `AbiSpec` Contracts & Frame Instances -/
-
-public section
-
-/-- Unrestricted IEEE-754 `binary128` specification for `fabsl` / `fabsf128`:
-    clears bit 127 of `q0` (`rb'.simd.v0 = f128Abs rb.simd.v0`). -/
-@[expose] def fabsf128Spec : AbiSpec where
-  stackNeed := 32
-  pre _ := emp
-  post rb rb' := ⌜rb'.simd.v0 = f128Abs rb.simd.v0⌝
-
-/-- Unrestricted IEEE-754 `binary128` specification for `copysignl`:
-    combines magnitude of `q0` with sign bit of `q1` (`rb'.simd.v0 = f128Copysign rb.simd.v0 rb.simd.v1`). -/
-@[expose] def copysignlSpec : AbiSpec where
-  stackNeed := 48
-  pre _ := emp
-  post rb rb' := ⌜rb'.simd.v0 = f128Copysign rb.simd.v0 rb.simd.v1⌝
-
-/-- Unrestricted IEEE-754 `binary128` specification for `__unordtf2`:
-    returns `1#64` in `x0` iff either `q0` or `q1` is NaN, else `0#64`. -/
-@[expose] def unordtf2Spec : AbiSpec where
-  stackNeed := 48
-  pre _ := emp
-  post rb rb' := ⌜rb'.x0 = f128Unord rb.simd.v0 rb.simd.v1⌝
-
-/-- Unrestricted IEEE-754 `binary128` specification for `__signbitl`:
-    returns `1#64` in `x0` iff bit 127 of `q0` is set, else `0#64`. -/
-@[expose] def signbitlSpec : AbiSpec where
-  stackNeed := 16
-  pre _ := emp
-  post rb rb' := ⌜rb'.x0 = if f128Sign rb.simd.v0 then 1#64 else 0#64⌝
-
-/-- Unrestricted IEEE-754 `binary128` specification for `__fpclassifyl`:
-    returns musl `FP_*` class code (`0..4`, zero-extended to `x0`) for `q0`. -/
-@[expose] def fpclassifylSpec : AbiSpec where
-  stackNeed := 16
-  pre _ := emp
-  post rb rb' := ⌜rb'.x0 = f128Classify rb.simd.v0⌝
-
-#derive_abi_frames fabsf128Spec
-#derive_abi_frames copysignlSpec
-#derive_abi_frames unordtf2Spec
-#derive_abi_frames signbitlSpec
-#derive_abi_frames fpclassifylSpec
-
-end
 
 /-! ## Shared Pure `leBytes128` / `Val.decodeLE` Helpers -/
 

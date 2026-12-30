@@ -19,6 +19,7 @@ import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `LookupTable<ProjectiveNielsPoint>::from` (`EdwardsTablesFromLookup`)
@@ -33,6 +34,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromLookup
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

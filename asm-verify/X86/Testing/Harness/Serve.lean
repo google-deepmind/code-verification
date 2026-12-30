@@ -68,7 +68,7 @@ structure ServedSession where
 /-- Execution outcome returned by `step`, `run`, and `run_batch`. -/
 inductive ServedOutcome where
   | ok (state : X86.State) (watch : Array (UInt64 × Nat))
-      (undefFlags : UInt64) (undefGpr : UInt16) (steps : Nat)
+      (undefFlags : UInt64) (undefGpr : UInt16) (undefGprHi32 : UInt16) (steps : Nat)
   | unmodeled (rip : UInt64) (bytes : List UInt8) (msg : String)
   | fault (rip : UInt64) (kind : String) (msg : String)
   | stepLimit (state : X86.State) (watch : Array (UInt64 × Nat)) (steps : Nat)
@@ -599,7 +599,8 @@ def stepSession (sess : ServedSession) : ServedSession × ServedOutcome :=
       | .Running =>
         let sess' := { sess with state := res.state }
         (sess', .ok res.state sess.watch
-          (undefFlagsToU64 res.undefFlags) res.undefGpr.toNat.toUInt16 1)
+          (undefFlagsToU64 res.undefFlags) res.undefGpr.toNat.toUInt16
+          res.undefGprHi32.toNat.toUInt16 1)
       | .Exception msg =>
         (sess, .fault ripU64 (classifyFaultMsg msg) msg)
       | .Halted =>
@@ -614,22 +615,24 @@ def runSession (sess : ServedSession) : ServedOutcome := Id.run do
   let mut steps := 0
   let mut accumFlags : UInt64 := 0
   let mut accumGpr : UInt16 := 0
+  let mut accumGprHi32 : UInt16 := 0
   if cur.maxSteps == 0 then
     if cur.state.rip.toNat.toUInt64 == cur.exitRip then
-      return .ok cur.state cur.watch 0 0 0
+      return .ok cur.state cur.watch 0 0 0 0
     else
       return .stepLimit cur.state cur.watch 0
   while steps < cur.maxSteps do
     let (nextSess, out) := stepSession cur
     cur := nextSess
     match out with
-    | .ok sf watch uf ug _ =>
+    | .ok sf watch uf ug ugh _ =>
       steps := steps + 1
       accumFlags := accumFlags ||| uf
       accumGpr := accumGpr ||| ug
+      accumGprHi32 := accumGprHi32 ||| ugh
       let ripU64 := sf.rip.toNat.toUInt64
       if ripU64 == cur.exitRip || (cur.exitRip == noExitRip && steps >= cur.maxSteps) then
-        return .ok sf watch accumFlags accumGpr steps
+        return .ok sf watch accumFlags accumGpr accumGprHi32 steps
     | other =>
       return other
   return .stepLimit cur.state cur.watch steps
@@ -710,13 +713,14 @@ def stateToJson (st : X86.State) (watch : Array (UInt64 × Nat)) : Json :=
 /-- Serialize a `ServedOutcome` into a JSON response object. -/
 def outcomeToJson (out : ServedOutcome) : Json :=
   match out with
-  | .ok st watch uf ug steps =>
+  | .ok st watch uf ug ugh steps =>
     Json.mkObj [
       ("status", Json.str "ok"),
       ("steps", Json.num steps),
       ("state", stateToJson st watch),
       ("undef_flags_mask", Json.num uf.toNat),
-      ("undef_gpr_mask", Json.num ug.toNat)
+      ("undef_gpr_mask", Json.num ug.toNat),
+      ("undef_gpr_hi32_mask", Json.num ugh.toNat)
     ]
   | .unmodeled rip bs msg =>
     Json.mkObj [

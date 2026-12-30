@@ -13,7 +13,6 @@ public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetAtoms
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeTemplates
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeDyingNextUsizeDecomp
 
 /-!

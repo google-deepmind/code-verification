@@ -13,6 +13,7 @@ public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 import GeneratedLean.VDec.C25519V5Field51SqrtRatioIDecomp
 import LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatioMath
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `FieldElement51::sqrt_ratio_i` (`SqrtRatio`)
@@ -28,6 +29,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatio
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec AbiCallOk Entails

@@ -835,7 +835,7 @@ private theorem maskGprFixedX18_eq {α : Type} (t : RegTree (Option α)) :
     | .goInternal => 0#8
     | _ => st.dSaved
   let st0 : FnLiftState :=
-    { st with gpr := gpr', vreg := RegTree.mk32 none, flags := none, dSaved := dSaved' }
+    { st with gpr := gpr', vreg := RegTree.mk32 none, flags := none, exclMon := none, dSaved := dSaved' }
   match flavor with
   | .goInternal => st0
   | _ =>
@@ -1491,6 +1491,17 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
     (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) : Option FnLiftState :=
   some st
 
+@[expose] def liftInstHintFast (imm : BitVec 7) (_lay : FrameLayout) (st : FnLiftState)
+    (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) : Option FnLiftState :=
+  if isPureNopHint imm then some st else none
+
+@[expose] def liftInstBarrierFast (op2 : BitVec 3)
+    (_lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
+    Option FnLiftState :=
+  match Nat.beq op2.toFin.val 2 with
+  | true => some { st with exclMon := none }
+  | false => some st
+
 @[expose] def liftInstMoveWideFast (w : RegWidth) (op : MoveWideOp) (rd : Reg) (imm16 : BitVec 16) (hw : Nat)
     (lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
@@ -1894,6 +1905,7 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
 @[expose] def liftInstStrFast (mw : MemWidth) (rt : Reg) (addr : AddrMode)
     (lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
+  let st := { st with exclMon := none }
   match mw, addr with
   | .X64, .Offset rn imm | .X64, .UnscaledOffset rn imm =>
       match isFrameBaseRegFast rn with
@@ -1978,6 +1990,7 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
 @[expose] def liftInstStpFast (w : RegWidth) (rt1 rt2 : Reg) (addr : AddrMode)
     (lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
+  let st := { st with exclMon := none }
   match w, addr with
   | .W64, .Offset rn imm =>
       match isFrameBaseRegFast rn with
@@ -2212,6 +2225,7 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
 @[expose] def liftInstStrSimdFast (sz : SimdMemSize) (vt : VReg) (addr : AddrMode)
     (lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
+  let st := { st with exclMon := none }
   match sz, addr with
   | .D64, .Offset rn imm | .D64, .UnscaledOffset rn imm =>
       match isFrameBaseRegFast rn with
@@ -2531,6 +2545,7 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
     Option FnLiftState :=
   match sz, addr with
   | .Q128, .Offset rn imm | .Q128, .UnscaledOffset rn imm =>
+      let st := { st with exclMon := none }
       match liftFnAddrOffsetFast lay st rn imm with
       | none => none
       | some (addrId, _, st1) =>
@@ -2552,7 +2567,9 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
     so `Instr.casesOn` performs zero substitution into unused instruction branches. -/
 @[expose] def liftFnInstNoneFast : Instr → FrameLayout → FnLiftState → AtomSep.AbiFlavor →
     List (Option Nat) → Option FnLiftState
-  | .nop | .prfm _ _ | .prfmLit _ _ | .barrier _ _ | .hint _ => liftInstNopFast
+  | .nop | .prfm _ _ | .prfmLit _ _ => liftInstNopFast
+  | .hint imm => liftInstHintFast imm
+  | .barrier _ op2 => liftInstBarrierFast op2
   | .moveWide w op rd imm16 hw => liftInstMoveWideFast w op rd imm16 hw
   | .addSubImm w op rd rn imm12 shift12 => liftInstAddSubImmFast w op rd rn imm12 shift12
   | .addSubShift w op rd rn rm sh amt => liftInstAddSubShiftFast w op rd rn rm sh amt
@@ -2641,12 +2658,14 @@ private theorem liftFnShiftImmFast_eq (st : FnLiftState) (w : RegWidth) (sh : Sh
 @[expose] def liftInstAdrpAddFast (symId : SymId) (addend : Int) (rd : Reg)
     (_lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
+  let st := { st with exclMon := none }
   let (valId, st1) := st.emit0 (.symAddr symId addend)
   writeGprFast st1 rd (.ssa valId .i64)
 
 @[expose] def liftInstGotPairFast (symId : SymId) (rd : Reg)
     (_lay : FrameLayout) (st : FnLiftState) (_flavor : AtomSep.AbiFlavor) (_stackArgs : List (Option Nat)) :
     Option FnLiftState :=
+  let st := { st with exclMon := none }
   let (valId, st1) := st.emit0 (.symAddr symId 0)
   writeGprFast st1 rd (.ssa valId .i64)
 
@@ -3193,6 +3212,7 @@ private theorem liftInstStrFast_eq (mw : MemWidth) (rt : Reg) (addr : AddrMode)
     liftInstStrFast mw rt addr lay st flavor stackArgs =
       liftFnInst lay st { inst := .str mw rt addr, reloc := .none } flavor stackArgs := by
   dsimp only [liftInstStrFast, liftFnInst]
+  let stC : FnLiftState := { st with exclMon := none }
   simp only [liftInstStrGenFast_eq, resolveDirectPrivateSlotFast_eq, readRegSymForSlot64Fast_eq,
     setSlotFast_eq, readReg32Fast_eq, readReg64Fast_eq, materializeEntrySpFast_eq,
     fastNegNat_eq, fastIntBle_eq, fastIntMod16Zero_eq, Bind.bind, Option.bind]
@@ -3203,40 +3223,40 @@ private theorem liftInstStrFast_eq (mw : MemWidth) (rt : Reg) (addr : AddrMode)
       | Offset rn imm | UnscaledOffset rn imm =>
           cases hfb : isFrameBaseRegFast rn with
           | false =>
-              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := st) (imm := imm) (w := 8) hfb
+              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := { st with exclMon := none }) (imm := imm) (w := 8) hfb
               simp [hfb, hps]
           | true =>
               simp only [hfb]
-              cases resolveDirectPrivateSlot lay rn st imm 8 with
+              cases resolveDirectPrivateSlot lay rn stC imm 8 with
               | none => rfl
-              | some sid => dsimp only []; cases st.readReg32 rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
+              | some sid => dsimp only []; cases stC.readReg32 rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
       | _ => rfl
   | X64 =>
       cases addr with
       | Offset rn imm | UnscaledOffset rn imm =>
           cases hfb : isFrameBaseRegFast rn with
           | false =>
-              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := st) (imm := imm) (w := 8) hfb
+              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := { st with exclMon := none }) (imm := imm) (w := 8) hfb
               simp [hfb, hps]
           | true =>
               simp only [hfb]
-              cases resolveDirectPrivateSlot lay rn st imm 8 with
+              cases resolveDirectPrivateSlot lay rn stC imm 8 with
               | none => rfl
-              | some sid => dsimp only []; cases readRegSymForSlot64 st rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
+              | some sid => dsimp only []; cases readRegSymForSlot64 stC rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
       | PreIndex rn imm =>
           cases rn with
           | gpr _ | xzr => rfl
           | sp =>
               dsimp only []
-              cases decide (-(Int.ofNat lay.frameSize) ≤ st.spOff + imm.toInt) <;>
-              cases decide (st.spOff + imm.toInt ≤ 0) <;>
-              cases ((st.spOff + imm.toInt) % 16 == 0) <;> try rfl
+              cases decide (-(Int.ofNat lay.frameSize) ≤ stC.spOff + imm.toInt) <;>
+              cases decide (stC.spOff + imm.toInt ≤ 0) <;>
+              cases ((stC.spOff + imm.toInt) % 16 == 0) <;> try rfl
               simp only [Bool.and_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              cases resolveDirectPrivateSlot lay .sp { st with spOff := st.spOff + imm.toInt } 0#64 8 with
-              | some sid => dsimp only []; cases readRegSymForSlot64 st rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
+              cases resolveDirectPrivateSlot lay .sp { stC with spOff := stC.spOff + imm.toInt } 0#64 8 with
+              | some sid => dsimp only []; cases readRegSymForSlot64 stC rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
               | none =>
                   dsimp only []
-                  cases materializeEntrySp lay st (st.spOff + imm.toInt) with
+                  cases materializeEntrySp lay stC (stC.spOff + imm.toInt) with
                   | none => rfl
                   | some p =>
                       rcases p with ⟨_, st1⟩; dsimp only []
@@ -3246,15 +3266,15 @@ private theorem liftInstStrFast_eq (mw : MemWidth) (rt : Reg) (addr : AddrMode)
           | gpr _ | xzr => rfl
           | sp =>
               dsimp only []
-              cases decide (-(Int.ofNat lay.frameSize) ≤ st.spOff + imm.toInt) <;>
-              cases decide (st.spOff + imm.toInt ≤ 0) <;>
-              cases ((st.spOff + imm.toInt) % 16 == 0) <;> try rfl
+              cases decide (-(Int.ofNat lay.frameSize) ≤ stC.spOff + imm.toInt) <;>
+              cases decide (stC.spOff + imm.toInt ≤ 0) <;>
+              cases ((stC.spOff + imm.toInt) % 16 == 0) <;> try rfl
               simp only [Bool.and_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              cases resolveDirectPrivateSlot lay .sp st 0#64 8 with
-              | some sid => dsimp only []; cases readRegSymForSlot64 st rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
+              cases resolveDirectPrivateSlot lay .sp stC 0#64 8 with
+              | some sid => dsimp only []; cases readRegSymForSlot64 stC rt with | none => rfl | some p => rcases p with ⟨_, _⟩; rfl
               | none =>
                   dsimp only []
-                  cases materializeEntrySp lay st st.spOff with
+                  cases materializeEntrySp lay stC stC.spOff with
                   | none => rfl
                   | some p =>
                       rcases p with ⟨_, st1⟩; dsimp only []
@@ -3283,6 +3303,7 @@ private theorem liftInstStpFast_eq (w : RegWidth) (rt1 rt2 : Reg) (addr : AddrMo
     liftInstStpFast w rt1 rt2 addr lay st flavor stackArgs =
       liftFnInst lay st { inst := .stp w rt1 rt2 addr, reloc := .none } flavor stackArgs := by
   dsimp only [liftInstStpFast, liftFnInst]
+  let stC : FnLiftState := { st with exclMon := none }
   simp only [liftInstStpGenFast_eq, resolveDirectPrivateSlotPairFast_eq, readRegSymForSlot64Fast_eq,
     setSlotFast_eq, fastNegNat_eq, fastIntBle_eq, fastIntMod16Zero_eq, Bind.bind, Option.bind]
   cases w with
@@ -3292,15 +3313,15 @@ private theorem liftInstStpFast_eq (w : RegWidth) (rt1 rt2 : Reg) (addr : AddrMo
       | Offset rn imm =>
           cases hfb : isFrameBaseRegFast rn with
           | false =>
-              have hps := resolveDirectPrivateSlotPair_of_not_fb (lay := lay) (st := st) (imm := imm) hfb
+              have hps := resolveDirectPrivateSlotPair_of_not_fb (lay := lay) (st := { st with exclMon := none }) (imm := imm) hfb
               simp [hfb, hps]
           | true =>
               simp only [hfb]
-              cases resolveDirectPrivateSlotPair lay rn st imm with
+              cases resolveDirectPrivateSlotPair lay rn stC imm with
               | none => rfl
               | some sp =>
                   rcases sp with ⟨s1, s2⟩; dsimp only []
-                  cases readRegSymForSlot64 st rt1 with
+                  cases readRegSymForSlot64 stC rt1 with
                   | none => rfl
                   | some p1 =>
                       rcases p1 with ⟨sv1, st1⟩; dsimp only []
@@ -3314,15 +3335,15 @@ private theorem liftInstStpFast_eq (w : RegWidth) (rt1 rt2 : Reg) (addr : AddrMo
           | gpr _ | xzr => rfl
           | sp =>
               dsimp only []
-              cases decide (-(Int.ofNat lay.frameSize) ≤ st.spOff + imm.toInt) <;>
-              cases decide (st.spOff + imm.toInt ≤ 0) <;>
-              cases ((st.spOff + imm.toInt) % 16 == 0) <;> try rfl
+              cases decide (-(Int.ofNat lay.frameSize) ≤ stC.spOff + imm.toInt) <;>
+              cases decide (stC.spOff + imm.toInt ≤ 0) <;>
+              cases ((stC.spOff + imm.toInt) % 16 == 0) <;> try rfl
               simp only [Bool.and_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              cases resolveDirectPrivateSlotPair lay .sp { st with spOff := st.spOff + imm.toInt } 0#64 with
+              cases resolveDirectPrivateSlotPair lay .sp { stC with spOff := stC.spOff + imm.toInt } 0#64 with
               | none => rfl
               | some sp =>
                   rcases sp with ⟨s1, s2⟩; dsimp only []
-                  cases readRegSymForSlot64 st rt1 with
+                  cases readRegSymForSlot64 stC rt1 with
                   | none => rfl
                   | some p1 =>
                       rcases p1 with ⟨sv1, st1⟩; dsimp only []
@@ -3330,7 +3351,7 @@ private theorem liftInstStpFast_eq (w : RegWidth) (rt1 rt2 : Reg) (addr : AddrMo
                       | none => rfl
                       | some p2 =>
                           rcases p2 with ⟨sv2, st2⟩; dsimp only []
-                          cases FnLiftState.setLoc { st2 with spOff := st.spOff + imm.toInt } (.slot s1) (some sv1) <;> rfl
+                          cases FnLiftState.setLoc { st2 with spOff := stC.spOff + imm.toInt } (.slot s1) (some sv1) <;> rfl
       | UnscaledOffset _ _ | PostIndex _ _ | RegOffset _ _ _ _ => rfl
 
 private theorem liftInstLdpGenFast_eq (lay : FrameLayout) (st : FnLiftState)
@@ -3556,6 +3577,7 @@ private theorem liftInstStrSimdFast_eq (sz : SimdMemSize) (vt : VReg) (addr : Ad
     liftInstStrSimdFast sz vt addr lay st flavor stackArgs =
       liftFnInst lay st { inst := .strSimd sz vt addr, reloc := .none } flavor stackArgs := by
   dsimp only [liftInstStrSimdFast, liftFnInst]
+  let stC : FnLiftState := { st with exclMon := none }
   simp only [liftInstStrSimdGenFast_eq, resolveDirectPrivateSlotFast_eq, setSlotFast_eq,
     fastNegNat_eq, fastIntBle_eq, fastIntMod16Zero_eq, Bind.bind, Option.bind]
   cases sz with
@@ -3565,11 +3587,11 @@ private theorem liftInstStrSimdFast_eq (sz : SimdMemSize) (vt : VReg) (addr : Ad
       | Offset rn imm | UnscaledOffset rn imm =>
           cases hfb : isFrameBaseRegFast rn with
           | false =>
-              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := st) (imm := imm) (w := 8) hfb
+              have hps := resolveDirectPrivateSlot_of_not_fb (lay := lay) (st := { st with exclMon := none }) (imm := imm) (w := 8) hfb
               simp [hfb, hps]
           | true =>
               simp only [hfb]
-              cases resolveDirectPrivateSlot lay rn st imm 8 with
+              cases resolveDirectPrivateSlot lay rn stC imm 8 with
               | none => rfl
               | some sid => dsimp only []; cases SimdCalleeReg.ofVReg? vt <;> rfl
       | PreIndex rn imm =>
@@ -3577,11 +3599,11 @@ private theorem liftInstStrSimdFast_eq (sz : SimdMemSize) (vt : VReg) (addr : Ad
           | gpr _ | xzr => rfl
           | sp =>
               dsimp only []
-              cases decide (-(Int.ofNat lay.frameSize) ≤ st.spOff + imm.toInt) <;>
-              cases decide (st.spOff + imm.toInt ≤ 0) <;>
-              cases ((st.spOff + imm.toInt) % 16 == 0) <;> try rfl
+              cases decide (-(Int.ofNat lay.frameSize) ≤ stC.spOff + imm.toInt) <;>
+              cases decide (stC.spOff + imm.toInt ≤ 0) <;>
+              cases ((stC.spOff + imm.toInt) % 16 == 0) <;> try rfl
               simp only [Bool.and_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              cases resolveDirectPrivateSlot lay .sp { st with spOff := st.spOff + imm.toInt } 0#64 8 with
+              cases resolveDirectPrivateSlot lay .sp { stC with spOff := stC.spOff + imm.toInt } 0#64 8 with
               | none => rfl
               | some sid => dsimp only []; cases SimdCalleeReg.ofVReg? vt <;> rfl
       | PostIndex _ _ | RegOffset _ _ _ _ => rfl
@@ -3875,6 +3897,7 @@ private theorem liftInstStpSimdFast_eq (sz : SimdMemSize) (vt1 vt2 : VReg) (addr
       cases addr with
       | Offset rn imm | UnscaledOffset rn imm =>
           dsimp only [liftFnInst, liftFnStpSimdGen]
+          generalize { st with exclMon := none } = st
           simp only [liftFnAddrOffsetFast_eq, FnLiftState.readVreg, Bind.bind, Option.bind]
           have h1 : vt1.toFin.val = vt1.toNat := rfl
           have h2 : vt2.toFin.val = vt2.toNat := rfl
@@ -3897,7 +3920,16 @@ private theorem liftFnInstNoneFast_eq (inst : Instr) (lay : FrameLayout) (st : F
     liftFnInstNoneFast inst lay st flavor stackArgs =
       liftFnInst lay st { inst := inst, reloc := .none } flavor stackArgs := by
   cases inst with
-  | nop | prfm _ _ | prfmLit _ _ | barrier _ _ | hint _ => rfl
+  | nop | prfm _ _ | prfmLit _ _ | hint _ => rfl
+  | barrier _ op2 =>
+      dsimp only [liftFnInstNoneFast, liftInstBarrierFast, liftFnInst]
+      cases h : Nat.beq op2.toFin.val 2 with
+      | true =>
+          have : op2 = 2#3 := BitVec.eq_of_toFin_eq (Fin.ext (Nat.eq_of_beq_eq_true h))
+          simp [this]
+      | false =>
+          have : op2 ≠ 2#3 := fun heq => Nat.ne_of_beq_eq_false h (congrArg (fun v : BitVec 3 => v.toFin.val) heq)
+          simp [beq_false_of_ne this]
   | moveWide w op rd imm16 hw => exact liftInstMoveWideFast_eq w op rd imm16 hw lay st flavor stackArgs
   | addSubImm w op rd rn imm12 shift12 => exact liftInstAddSubImmFast_eq w op rd rn imm12 shift12 lay st flavor stackArgs
   | addSubShift w op rd rn rm sh amt => exact liftInstAddSubShiftFast_eq w op rd rn rm sh amt lay st flavor stackArgs

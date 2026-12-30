@@ -20,7 +20,7 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Hash.InsertDtorAtoms
 
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.SymExec.Stepper
-import ProofLib.Arm64.IPM
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Object.PlacementTransport
 
 /-!

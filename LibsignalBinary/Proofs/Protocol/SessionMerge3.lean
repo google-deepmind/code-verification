@@ -30,6 +30,9 @@ import LibsignalBinary.Proofs.Protocol.SessionMerge3a
 import LibsignalBinary.Proofs.Protocol.SessionMerge3b
 import LibsignalBinary.Proofs.Protocol.SessionMerge3e
 import GeneratedLean.VDec.ProtoV5ChainMergeDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # Unified `P031` (`Chain::merge`) ProofLib V5 Proof & `AbiCallOk` (`Protocol.SessionMerge3`)
@@ -46,6 +49,9 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Protocol.SessionMerge3
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+local macro "cm_bv_orig" : tactic => `(tactic| bv_omega)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk StackBelow MachineRegs SepProp SepPersistent Dfrac Entails Reaches
@@ -1083,6 +1089,90 @@ local macro "cm_unfold" : tactic => `(tactic|
 
 local macro "cm_apply" e:term : tactic => `(tactic| (ipm goal apply by ($e); all_goals (cm_unfold; ipm frame)))
 
+private meta def cmNatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def cmBlkEqName (ns : Lean.Name) (k : Nat) : Lean.CoreM Lean.Name := do
+  return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"cmBlkEq_{k}")
+
+local elab "declare_cm_blk_cache " "[" ids:num,* "]" : command => do
+  let ns ← Lean.getCurrNamespace
+  let fnE := Lean.mkConst ``GeneratedLean.VDec.ProtoV5ChainMergeDecomp.chainMerge_l2
+  for idStx in ids.getElems do
+    let k := idStx.getNat
+    let thmName ← Lean.Elab.Command.liftCoreM (cmBlkEqName ns k)
+    Lean.Elab.Command.liftTermElabM do
+      let some (_, hBlk) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+        (ProofLib.V4.Tactics.reduceL2RaiseFnBlockProof? fnE (Lean.mkNatLit k) false)
+        | throwError "declare_cm_blk_cache: failed for block {k}"
+      let ty ← Lean.Meta.inferType hBlk
+      Lean.addDecl (.thmDecl { name := thmName, levelParams := [], type := ty, value := hBlk })
+
+declare_cm_blk_cache [9, 13, 15, 16, 17, 19, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 42, 44, 45, 47, 48, 58, 59, 69, 70, 71, 72, 73, 74, 75, 76, 78, 79, 80, 82, 84, 86, 88, 98, 100, 111, 112, 113, 114, 115, 116, 118, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 153, 155, 157, 159, 162, 163, 170]
+
+private meta def cmLookupBlkEq? (bid : Nat) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let thmName ← cmBlkEqName (← Lean.getCurrNamespace) bid
+  if let some ci := (← Lean.getEnv).find? thmName then
+    if ci.type.isAppOfArity ``Eq 3 then
+      let rhs := ci.type.getArg! 2
+      if rhs.isAppOfArity ``Option.some 2 then
+        return some (rhs.appArg!, Lean.mkConst thmName)
+  return none
+
+private meta partial def patchCML2Gets (ns : Lean.Name)
+    (seen : Std.HashMap Lean.Expr Lean.Expr) (e : Lean.Expr) :
+    Lean.MetaM (Std.HashMap Lean.Expr Lean.Expr × Lean.Expr) := do
+  if let some cached := seen[e]? then
+    return (seen, cached)
+  if e.isAppOfArity ``ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock 9 then
+    let args := e.getAppArgs
+    if let some k := cmNatLit? args[3]! then
+      let thmName ← cmBlkEqName ns k
+      if (← Lean.getEnv).contains thmName then
+        let e' := Lean.mkConst thmName
+        return (seen.insert e e', e')
+  match e with
+  | .app f a =>
+    let (s1, f') ← patchCML2Gets ns seen f
+    let (s2, a') ← patchCML2Gets ns s1 a
+    let e' := if f' == f && a' == a then e else .app f' a'
+    return (s2.insert e e', e')
+  | .lam n t b bi =>
+    let (s1, b') ← patchCML2Gets ns seen b
+    let e' := if b' == b then e else .lam n t b' bi
+    return (s1.insert e e', e')
+  | .letE n t v b nd =>
+    let (s1, v') ← patchCML2Gets ns seen v
+    let (s2, b') ← patchCML2Gets ns s1 b
+    let e' := if v' == v && b' == b then e else .letE n t v' b' nd
+    return (s2.insert e e', e')
+  | .mdata d b =>
+    let (s1, b') ← patchCML2Gets ns seen b
+    let e' := if b' == b then e else .mdata d b'
+    return (s1.insert e e', e')
+  | _ => return (seen, e)
+
+local macro "orig_v5_ipm_do " t:tacticSeq : tactic => `(tactic| v5_ipm_do $t)
+local elab (priority := high) "v5_ipm_do " t:tacticSeq : tactic => do
+    let g0 :: gs ← Lean.Elab.Tactic.getGoals | throwError "v5_ipm_do: no goals"
+    let gTmp ← g0.withContext do Lean.Meta.mkFreshExprMVar (← g0.getType)
+    Lean.Elab.Tactic.setGoals [gTmp.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| orig_v5_ipm_do $t))
+    let remGs ← Lean.Elab.Tactic.getGoals
+    let prf ← Lean.instantiateMVars gTmp
+    let ns ← Lean.getCurrNamespace
+    let (_, prf') ← g0.withContext do patchCML2Gets ns {} prf
+    g0.assign prf'
+    Lean.Elab.Tactic.setGoals (remGs ++ gs)
+
 local macro "cm_steps" : tactic => `(tactic| v5_ipm_do (prog_steps_block))
 local macro "cm_enter_steps" : tactic => `(tactic| v5_ipm_do (prog_enter; try prog_steps_block))
 local macro "cm_br" : tactic => `(tactic| v5_ipm_do (prog_term; try prog_term))
@@ -1098,7 +1188,7 @@ local macro "cm_bv" h:term : tactic => `(tactic| (
     Bool.not_eq_true', Bool.not_eq_false',
     Bool.and_eq_true, Bool.and_eq_false_iff,
     Bool.or_eq_true, Bool.or_eq_false_iff] at h_cm_bv_
-  bv_omega))
+  cm_bv_orig))
 
 private theorem ipm_ite_branch {Δp Δs : AtomSep.IPM.Env SepProp} {b : Bool} {T F : SepProp}
     (ht : b = true → AtomSep.IPM.EnvsEntails Δp Δs T)
@@ -1130,6 +1220,54 @@ private theorem ite_eq_false_of {P Q : SepProp} {p : Prop} [Decidable p] (h : ¬
     (if p then P else Q) ⊢ Q := by
   simp only [h, ↓reduceIte]; exact Entails.rfl
 
+private theorem cm_bv32_trunc_zext64 (x : BitVec 32) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate, BitVec.zeroExtend, BitVec.toNat_setWidth]
+  have hx := x.isLt
+  omega
+
+private theorem cm_bv64_and_bit_eq (x : BitVec 64) (k : Nat) (hk : k < 64) :
+    ((x &&& BitVec.ofNat 64 (2 ^ k)) != 0#64) = x.getLsbD k := by
+  have hmask : ∀ i : Nat, i < 64 → (BitVec.ofNat 64 (2 ^ k)).getLsbD i = decide (i = k) := by
+    intro i hi
+    rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+    simp only [hi, decide_true, Bool.true_and, eq_comm]
+  cases hx : x.getLsbD k
+  · simp only [bne_eq_false_iff_eq]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmask i hi]
+    by_cases hki : i = k
+    · subst hki; rw [hx]; rfl
+    · simp only [hki, decide_false, Bool.and_false]
+  · simp only [bne_iff_ne, ne_eq]
+    intro h0
+    have hAt := congrArg (fun v : BitVec 64 => v.getLsbD k) h0
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, hmask k hk, hx] at hAt
+    simp at hAt
+
+private theorem cm_sext8_zext32_bit31_false {b : BitVec 8}
+    (h : (((b.signExtend 32).zeroExtend 64 &&& 2147483648#64) != 0#64) = false) :
+    b.getLsbD 7 = false := by
+  have h1 := cm_bv64_and_bit_eq ((b.signExtend 32).zeroExtend 64) 31 (by omega)
+  have hpow : (2147483648#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 31) := rfl
+  rw [← hpow] at h1
+  rw [h1] at h
+  have hbit : ((b.signExtend 32).zeroExtend 64).getLsbD 31 = b.getLsbD 7 := by
+    simp only [BitVec.zeroExtend, BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend,
+      BitVec.msb_eq_getLsbD_last]
+    rfl
+  rwa [hbit] at h
+
+private theorem cm_sext8_64_bit63_false {b : BitVec 8}
+    (h : ((b.signExtend 64 &&& 9223372036854775808#64) != 0#64) = false) :
+    (b.signExtend 64).getLsbD 63 = false := by
+  have h1 := cm_bv64_and_bit_eq (b.signExtend 64) 63 (by omega)
+  have hpow : (9223372036854775808#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 63) := rfl
+  rw [← hpow] at h1
+  rwa [h1] at h
+
 private def cmOpsAbsorb (termOk : Bool) : List ProofLib.V4.Op → Bool
   | [] => termOk
   | .pure _ _ :: rest => cmOpsAbsorb termOk rest
@@ -1138,95 +1276,155 @@ private def cmOpsAbsorb (termOk : Bool) : List ProofLib.V4.Op → Bool
   | .call _ _ _ :: _ => true
   | _ => false
 
-private def cmBlkAbsorb : Nat → BlockId → Bool
-  | 0, _ => false
-  | fuel + 1, bid =>
-    match chainMerge_l2.blocks[bid]? with
-    | none => false
-    | some blk =>
-      let tOk := match blk.term with
-        | .ret _ => true
-        | .br tgt _ => cmBlkAbsorb fuel tgt
-        | .condBr _ tb _ eb _ => cmBlkAbsorb fuel tb && cmBlkAbsorb fuel eb
-        | _ => false
-      cmOpsAbsorb tOk blk.ops
+private class CMBupdBlk (bid : BlockId) : Prop where
+  elim : ∀ {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+      {E : ProtoMergeEnv onExit pl ctx} (c : CMCtx E) (args : List Val),
+    (|==> c.wp bid args) ⊢ c.wp bid args
 
-private theorem cm_wp_bupd_aux : ∀ (fuel : Nat) (bid : BlockId) (args : List Val),
-    cmBlkAbsorb fuel bid = true → (|==> c.wp bid args) ⊢ c.wp bid args
-  | 0, _, _, h => by simp [cmBlkAbsorb] at h
-  | fuel + 1, bid, args, h => by
-    unfold cmBlkAbsorb at h
-    cases hBlk : chainMerge_l2.blocks[bid]? with
-    | none => simp [hBlk] at h
-    | some blk =>
-      simp only [hBlk] at h
-      dsimp only [CMCtx.wp, ProofLib.Core.V5.MidBlockCtx.wpBlk, CMCtx.midCtx]
-      let A := progArch arm64V4Arch .erased cmProg (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } (fun o _ => onExit o)
-      have hStep := ProofLib.V4.wpBlockTerm_eq_step A .erased (cmExt onExit pl ctx c.mcs)
-        { tlsBase := 0#64 } chainMerge_l2 c.ab c.retPost c.retPost (fun o _ => onExit o) bid args
-      refine Entails.trans (AtomSep.bupd_mono (Entails.of_eq hStep))
-        (Entails.trans ?_ (Entails.of_eq hStep.symm))
-      unfold ProofLib.V4.wpBlockStep; rw [hBlk]; dsimp only
-      rw [A.emitLeak_erased, A.logic.emp_sepConj]
-      let tOk := match blk.term with
-        | .ret _ => true
-        | .br tgt _ => cmBlkAbsorb fuel tgt
-        | .condBr _ tb _ eb _ => cmBlkAbsorb fuel tb && cmBlkAbsorb fuel eb
-        | _ => false
-      have hOps : ∀ (ops : List ProofLib.V4.Op) (env : List Val), cmOpsAbsorb tOk ops = true →
-          (|==> wpOps A .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } c.ab (fun o _ => onExit o) ops env fun env' =>
-              ProofLib.V4.wpTerm A .erased (cmExt onExit pl ctx c.mcs) bid
-                (wpBlockTerm A .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } chainMerge_l2 c.ab c.retPost c.retPost (fun o _ => onExit o))
-                c.retPost c.retPost blk.term env') ⊢
-          wpOps A .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } c.ab (fun o _ => onExit o) ops env fun env' =>
-            ProofLib.V4.wpTerm A .erased (cmExt onExit pl ctx c.mcs) bid
-              (wpBlockTerm A .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } chainMerge_l2 c.ab c.retPost c.retPost (fun o _ => onExit o))
-              c.retPost c.retPost blk.term env' := by
-        intro ops
-        induction ops with
-        | nil =>
-          intro env ho; simp only [cmOpsAbsorb] at ho
-          cases hT : blk.term with
-          | ret vs =>
-            dsimp only [wpOps, ProofLib.V4.wpTerm, CMCtx.retPost]
-            exact Entails.of_eq (AtomSep.bupd_trans _)
-          | br tgt aVars =>
-            simp only [tOk, hT] at ho
-            dsimp only [wpOps, ProofLib.V4.wpTerm]
-            exact cm_wp_bupd_aux fuel tgt _ ho
-          | condBr cv tb tA eb eA =>
-            simp only [tOk, hT, Bool.and_eq_true] at ho
-            dsimp only [wpOps, ProofLib.V4.wpTerm]
-            rw [A.emitLeak_erased, A.logic.emp_sepConj]
-            split
-            · exact cm_wp_bupd_aux fuel tb _ ho.1
-            · exact cm_wp_bupd_aux fuel eb _ ho.2
-          | _ => simp only [tOk, hT] at ho; simp at ho
-        | cons op rest ih =>
-          intro env ho
-          cases op with
-          | pure pop aVars =>
-            simp only [cmOpsAbsorb] at ho
-            have hN := ih (ProofLib.V4.evalCorePureOp (A.symAddr (cmExt onExit pl ctx c.mcs)) c.ab
-              (A.tlsBase { tlsBase := 0#64 }) pop (ProofLib.V4.envGetList env aVars) :: env) ho
-            exact (@ProofLib.Core.V5.instElimBupdWpOpsPure SepProp A (cmExt onExit pl ctx c.mcs)
-              { tlsBase := 0#64 } c.ab (fun o _ => onExit o) pop aVars rest env _ ⟨hN⟩).elim_bupd
-          | load w aVar =>
-            exact (ProofLib.Core.V5.instElimBupdWpOpsLoad A (cmExt onExit pl ctx c.mcs)
-              { tlsBase := 0#64 } c.ab (fun o _ => onExit o) w aVar rest env _).elim_bupd
-          | store w aVar vVar =>
-            exact (ProofLib.Core.V5.instElimBupdWpOpsStore A (cmExt onExit pl ctx c.mcs)
-              { tlsBase := 0#64 } c.ab (fun o _ => onExit o) w aVar vVar rest env _).elim_bupd
-          | call sym cc aVars =>
-            exact (ProofLib.Core.V5.instElimBupdWpOpsProgCall arm64V4Arch cmProg (cmExt onExit pl ctx c.mcs)
-              { tlsBase := 0#64 } c.ab (fun o _ => onExit o) sym cc aVars rest env _).elim_bupd
-          | _ => simp [cmOpsAbsorb] at ho
-      exact hOps blk.ops (args.reverse) h
+private theorem cm_wpOps_elim_bupd {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {E : ProtoMergeEnv onExit pl ctx} (c : CMCtx E)
+    {k : List Val → SepProp} {tOk : Bool} (hk : tOk = true → ∀ env, (|==> k env) ⊢ k env) :
+    ∀ (ops : List ProofLib.V4.Op) (env : List Val),
+      cmOpsAbsorb tOk ops = true →
+      (|==> wpOps (progArch arm64V4Arch .erased cmProg (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } c.ab (fun o _ => onExit o) ops env k) ⊢
+      wpOps (progArch arm64V4Arch .erased cmProg (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } c.ab (fun o _ => onExit o) ops env k := by
+  let A := progArch arm64V4Arch .erased cmProg (cmExt onExit pl ctx c.mcs) { tlsBase := 0#64 } (fun o _ => onExit o)
+  intro ops; induction ops with
+  | nil => intro env ho; simp only [cmOpsAbsorb] at ho; dsimp only [wpOps]; exact hk ho env
+  | cons op rest ih =>
+    intro env ho
+    cases op with
+    | pure pop aVars =>
+      simp only [cmOpsAbsorb] at ho
+      have hN := ih (ProofLib.V4.evalCorePureOp (A.symAddr (cmExt onExit pl ctx c.mcs)) c.ab
+        (A.tlsBase { tlsBase := 0#64 }) pop (ProofLib.V4.envGetList env aVars) :: env) ho
+      exact (@ProofLib.Core.V5.instElimBupdWpOpsPure SepProp A (cmExt onExit pl ctx c.mcs)
+        { tlsBase := 0#64 } c.ab (fun o _ => onExit o) pop aVars rest env _ ⟨hN⟩).elim_bupd
+    | load w aVar =>
+      exact (ProofLib.Core.V5.instElimBupdWpOpsLoad A (cmExt onExit pl ctx c.mcs)
+        { tlsBase := 0#64 } c.ab (fun o _ => onExit o) w aVar rest env _).elim_bupd
+    | store w aVar vVar =>
+      exact (ProofLib.Core.V5.instElimBupdWpOpsStore A (cmExt onExit pl ctx c.mcs)
+        { tlsBase := 0#64 } c.ab (fun o _ => onExit o) w aVar vVar rest env _).elim_bupd
+    | call sym cc aVars =>
+      exact (ProofLib.Core.V5.instElimBupdWpOpsProgCall arm64V4Arch cmProg (cmExt onExit pl ctx c.mcs)
+        { tlsBase := 0#64 } c.ab (fun o _ => onExit o) sym cc aVars rest env _).elim_bupd
+    | _ => simp [cmOpsAbsorb] at ho
 
-private theorem cm_wp_bupd (bid : BlockId) {args : List Val}
-    (h : cmBlkAbsorb 16 bid = true := by decide +kernel) :
+private theorem cm_bupd_of_blk_direct (bid : BlockId) (blk : ProofLib.V4.V4Block)
+    (hBlk : chainMerge_l2.blocks[bid]? = some blk)
+    (hOps : cmOpsAbsorb false blk.ops = true) :
+    CMBupdBlk bid := by
+  refine ⟨fun {_onExit _pl _ctx _ _E} c args => ?_⟩
+  dsimp only [CMCtx.wp, ProofLib.Core.V5.MidBlockCtx.wpBlk, CMCtx.midCtx]
+  let A := progArch arm64V4Arch .erased cmProg (cmExt _onExit _pl _ctx c.mcs) { tlsBase := 0#64 } (fun o _ => _onExit o)
+  have hStep := ProofLib.V4.wpBlockTerm_eq_step A .erased (cmExt _onExit _pl _ctx c.mcs)
+    { tlsBase := 0#64 } chainMerge_l2 c.ab c.retPost c.retPost (fun o _ => _onExit o) bid args
+  refine Entails.trans (AtomSep.bupd_mono (Entails.of_eq hStep))
+    (Entails.trans ?_ (Entails.of_eq hStep.symm))
+  unfold ProofLib.V4.wpBlockStep; rw [hBlk]; dsimp only
+  rw [A.emitLeak_erased, A.logic.emp_sepConj]
+  exact cm_wpOps_elim_bupd c (fun h => by cases h) blk.ops args.reverse hOps
+
+private theorem cm_bupd_of_blk_term (bid : BlockId) (blk : ProofLib.V4.V4Block)
+    (hBlk : chainMerge_l2.blocks[bid]? = some blk)
+    (hOps : cmOpsAbsorb true blk.ops = true)
+    (hTerm : match blk.term with
+      | .ret _ => True
+      | .br tgt _ => CMBupdBlk tgt
+      | .condBr _ tb _ eb _ => CMBupdBlk tb ∧ CMBupdBlk eb
+      | _ => False) :
+    CMBupdBlk bid := by
+  refine ⟨fun {_onExit _pl _ctx _ _E} c args => ?_⟩
+  dsimp only [CMCtx.wp, ProofLib.Core.V5.MidBlockCtx.wpBlk, CMCtx.midCtx]
+  let A := progArch arm64V4Arch .erased cmProg (cmExt _onExit _pl _ctx c.mcs) { tlsBase := 0#64 } (fun o _ => _onExit o)
+  have hStep := ProofLib.V4.wpBlockTerm_eq_step A .erased (cmExt _onExit _pl _ctx c.mcs)
+    { tlsBase := 0#64 } chainMerge_l2 c.ab c.retPost c.retPost (fun o _ => _onExit o) bid args
+  refine Entails.trans (AtomSep.bupd_mono (Entails.of_eq hStep))
+    (Entails.trans ?_ (Entails.of_eq hStep.symm))
+  unfold ProofLib.V4.wpBlockStep; rw [hBlk]; dsimp only
+  rw [A.emitLeak_erased, A.logic.emp_sepConj]
+  refine cm_wpOps_elim_bupd c (fun _ env => ?_) blk.ops args.reverse hOps
+  cases hT : blk.term with
+  | ret vs =>
+    dsimp only [ProofLib.V4.wpTerm, CMCtx.retPost]
+    exact Entails.of_eq (AtomSep.bupd_trans _)
+  | br tgt aVars =>
+    rw [hT] at hTerm; dsimp only [ProofLib.V4.wpTerm]; exact hTerm.elim c _
+  | condBr cv tb tA eb eA =>
+    rw [hT] at hTerm; dsimp only [ProofLib.V4.wpTerm]
+    rw [A.emitLeak_erased, A.logic.emp_sepConj]
+    split
+    · exact hTerm.1.elim c _
+    · exact hTerm.2.elim c _
+  | _ => rw [hT] at hTerm; exact False.elim hTerm
+
+private meta partial def mkCMBupdBlk (fuel : Nat) (bid : Nat) : Lean.MetaM Lean.Expr := do
+  if fuel == 0 then throwError "cm_bupd_blk%: fuel exhausted at block {bid}"
+  let fnE := Lean.mkConst ``GeneratedLean.VDec.ProtoV5ChainMergeDecomp.chainMerge_l2
+  let bidE := Lean.mkNatLit bid
+  let (blk, hBlk) ← match ← cmLookupBlkEq? bid with
+    | some p => pure p
+    | none =>
+      let some p ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+        (ProofLib.V4.Tactics.reduceL2RaiseFnBlockProof? fnE bidE false)
+        | throwError "cm_bupd_blk%: reduceL2RaiseFnBlockProof? failed for block {bid}"
+      pure p
+  let blkW ← Lean.Meta.whnfR blk
+  let (``ProofLib.V4.V4Block.mk, #[_, opsE, termE]) := blkW.getAppFnArgs
+    | throwError "cm_bupd_blk%: expected V4Block.mk at block {bid}"
+  let checkDirect ← Lean.Meta.whnf (Lean.mkApp2 (Lean.mkConst ``cmOpsAbsorb) (Lean.mkConst ``Bool.false) opsE)
+  if checkDirect.isConstOf ``Bool.true then
+    let hOps ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+    return Lean.mkAppN (Lean.mkConst ``cm_bupd_of_blk_direct) #[bidE, blk, hBlk, hOps]
+  let hOps ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  let termW ← Lean.Meta.whnfR termE
+  let hTerm ← match termW.getAppFnArgs with
+    | (``ProofLib.V4.Term.ret, _) => pure (Lean.mkConst ``True.intro)
+    | (``ProofLib.V4.Term.br, #[tgt, _]) =>
+      let some tgtN := (← Lean.Meta.whnf tgt).rawNatLit?
+        | throwError "cm_bupd_blk%: non-literal br target at block {bid}"
+      mkCMBupdBlk (fuel - 1) tgtN
+    | (``ProofLib.V4.Term.condBr, #[_, tb, _, eb, _]) =>
+      let some tbN := (← Lean.Meta.whnf tb).rawNatLit?
+        | throwError "cm_bupd_blk%: non-literal condBr tb at block {bid}"
+      let some ebN := (← Lean.Meta.whnf eb).rawNatLit?
+        | throwError "cm_bupd_blk%: non-literal condBr eb at block {bid}"
+      let hT ← mkCMBupdBlk (fuel - 1) tbN
+      let hE ← mkCMBupdBlk (fuel - 1) ebN
+      Lean.Meta.mkAppM ``And.intro #[hT, hE]
+    | _ => throwError "cm_bupd_blk%: unsupported term at block {bid}: {termW}"
+  return Lean.mkAppN (Lean.mkConst ``cm_bupd_of_blk_term) #[bidE, blk, hBlk, hOps, hTerm]
+
+local elab "cm_bupd_blk%" bid:num : term => mkCMBupdBlk 16 bid.getNat
+
+private local instance : CMBupdBlk 13 := cm_bupd_blk% 13
+private local instance : CMBupdBlk 15 := cm_bupd_blk% 15
+private local instance : CMBupdBlk 16 := cm_bupd_blk% 16
+private local instance : CMBupdBlk 17 := cm_bupd_blk% 17
+private local instance : CMBupdBlk 28 := cm_bupd_blk% 28
+private local instance : CMBupdBlk 45 := cm_bupd_blk% 45
+private local instance : CMBupdBlk 48 := cm_bupd_blk% 48
+private local instance : CMBupdBlk 59 := cm_bupd_blk% 59
+private local instance : CMBupdBlk 69 := cm_bupd_blk% 69
+private local instance : CMBupdBlk 98 := cm_bupd_blk% 98
+private local instance : CMBupdBlk 111 := cm_bupd_blk% 111
+private local instance : CMBupdBlk 146 := cm_bupd_blk% 146
+private local instance : CMBupdBlk 147 := cm_bupd_blk% 147
+private local instance : CMBupdBlk 148 := cm_bupd_blk% 148
+private local instance : CMBupdBlk 150 := cm_bupd_blk% 150
+private local instance : CMBupdBlk 151 := cm_bupd_blk% 151
+private local instance : CMBupdBlk 153 := cm_bupd_blk% 153
+private local instance : CMBupdBlk 155 := cm_bupd_blk% 155
+private local instance : CMBupdBlk 157 := cm_bupd_blk% 157
+private local instance : CMBupdBlk 159 := cm_bupd_blk% 159
+private local instance : CMBupdBlk 170 := cm_bupd_blk% 170
+
+private theorem cm_wp_bupd (bid : BlockId) {args : List Val} [h : CMBupdBlk bid] :
     (|==> c.wp bid args) ⊢ c.wp bid args :=
-  cm_wp_bupd_aux c 16 bid args h
+  h.elim c args
 
 /-! ## 3. Shared Exit & Error Cascade (`b17, b15..b16, b146..b180`) -/
 
@@ -1850,15 +2048,10 @@ local macro "cm_varint_3path" hafter_slow:ident hafter_fast:ident herr_slow:tact
           cm_steps
           try (cm_branch hbit <;> first | (exfalso; revert hbit; decide +kernel) | (exfalso; cm_bv hbit) | skip)
           $herr_slow
-      · have hb7 : ((b0 :: rest).getLast hne).getLsbD 7 = false := by
-          try simp only [ProofLib.V4.evalCmpPred, beq_iff_eq, bne_iff_ne,
-            beq_eq_false_iff_ne, bne_eq_false_iff_eq] at hlast31
-          bv_solve
+      · have hb7 : ((b0 :: rest).getLast hne).getLsbD 7 = false :=
+          cm_sext8_zext32_bit31_false hlast31
         cm_apply (hslice_sub (Or.inr hb7))
-  · have hdv := decodeVarint_fast1 (rest := rest) (by
-      try simp only [ProofLib.V4.evalCmpPred, beq_iff_eq, bne_iff_ne,
-        beq_eq_false_iff_ne, bne_eq_false_iff_eq] at hmsb
-      bv_solve)
+  · have hdv := decodeVarint_fast1 (rest := rest) (cm_sext8_64_bit63_false hmsb)
     obtain ⟨hr_le, hr_drop, hcur_adv⟩ := fast1_cursor_advance_u64 c.hbs_cap hbp8 hsl16 c.hbnd hcur_le hdrop
     cm_enter_steps; cm_enter_steps
     have hcur_adv' : (ptsTo c.bufPtrPtr .full (leBytes64 c.slicePtr) ∗
@@ -1945,7 +2138,7 @@ local macro "cm_valid_key" : tactic => `(tactic| (
   have hwt_tr8 : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (key &&& 7#64))) =
       BitVec.ofNat 8 wt.toNat := by rw [hwt_bv64]; cases wt <;> decide +kernel
   have htag_tr32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 key >>> 3)) =
-      BitVec.ofNat 32 tag := by rw [htag_bv32]; clear *- ; bv_solve))
+      BitVec.ofNat 32 tag := by rw [htag_bv32]; exact cm_bv32_trunc_zext64 _))
 
 private theorem pack_wt_err_prefix (addr1 addr2 : BitVec 64) (w : BitVec 64) (v16 : BitVec 16)
     (h : addr1 + 8#64 = addr2) :
@@ -2469,8 +2662,8 @@ private theorem cm_mk_field_73 (targetRem mkRem : Nat) (d1 d2 key : BitVec 64)
       c.wp 73 ([.int .w64 (key &&& 7#64), .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag))] ++
         c.loopArgs targetRem d1 d2 ++ [.int .w64 (BitVec.ofNat 64 mkRem)]) := by
   have hsum := E.err_sum_eq
-  have htag_tr32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag)) = BitVec.ofNat 32 tag := by
-    clear *- ; bv_solve
+  have htag_tr32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag)) = BitVec.ofNat 32 tag :=
+    cm_bv32_trunc_zext64 _
   cm_unfold; ipm enter as [[hmk, ha112], [hch, [hcur, [hdata, hheap]]]]
   cm_enter_steps
   cm_branch heq3
@@ -2496,7 +2689,7 @@ private theorem cm_mk_field_73 (targetRem mkRem : Nat) (d1 d2 key : BitVec 64)
         have hpa_s : E.errP ≤ paCur := by rw [hfp] at hpa_f; omega
         have hsa_s : E.errS ≤ saCur := by rw [hfs] at hsa_f; omega
         cm_skip_call (c.depth - 2) (key &&& 7#64) (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag))
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 d2)) hwt_tr8 (by rw [← hd2_eq]; clear *- ; bv_solve)
+          (BitVec.zeroExtend 64 (BitVec.truncate 32 d2)) hwt_tr8 (by rw [← hd2_eq]; exact cm_bv32_trunc_zext64 _)
           (cm_z_branch
            cm_apply (hrec mk cur2 paCur saCur E.errP E.errS (by rw [hmf_eq, hsk]; rfl) hfp hfs
              (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop (by omega) (by omega)))
@@ -2922,7 +3115,7 @@ private theorem cm_ck_field_111 (outerRem ckRem fuel : Nat) (key d1 d2 : BitVec 
         (BitVec.zeroExtend 64 (BitVec.truncate 32 (key &&& 7#64)))
         (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag))
         (BitVec.zeroExtend 64 (BitVec.truncate 32 d2))
-        hwt_tr8 (by rw [← hd2_eq]; clear *- ; bv_solve)
+        hwt_tr8 (by rw [← hd2_eq]; exact cm_bv32_trunc_zext64 _)
         (ipm have hch' consuming [hsrk, hsrkp, hmks, hckKey, hckIdx, hckPad] by (hch_pack_ck ck)
          cm_br; cm_enter_br
          cm_apply (hrec ck cur2 paCur saCur E.errP E.errS tag wt hdk
@@ -3162,7 +3355,7 @@ private theorem cm_tag3_47 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
       simp only [hck_case, Option.getD_some] at hb49; cm_apply hb49
     · exfalso
       have h0 : BitVec.ofNat 64 vCap + 1#64 = 0#64 := by cm_bv hne_m1
-      bv_omega
+      cm_bv_orig
   | none =>
     dsimp only [OptProtoChainKeyOwn, ptsToU64]
     ipm have [exists tail24, [pure htP, [htag, htail]]] from hyp hckOpt
@@ -3321,7 +3514,7 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
           (BitVec.zeroExtend 64 (BitVec.truncate 32 (key &&& 7#64)))
           (BitVec.zeroExtend 64 (BitVec.ofNat 32 tag))
           (BitVec.zeroExtend 64 (BitVec.truncate 32 d1))
-          hwt_tr8 (by rw [← hd1_eq]; clear *- ; bv_solve)
+          hwt_tr8 (by rw [← hd1_eq]; exact cm_bv32_trunc_zext64 _)
           (cm_z_branch
            cm_apply (hrec ch cur2 paCur saCur E.errP E.errS tag wt hdk
              (by rw [hmf_sk, hsk]; rfl) hfp.symm hfs.symm hcur2_le hcur2_drop

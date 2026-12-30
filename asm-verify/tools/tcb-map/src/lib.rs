@@ -51,7 +51,7 @@ use crate::discovery::{standalone_package_of, walk_lean_files};
 pub use crate::lex::strip_comments_and_strings;
 use crate::lex::{Attribute, ImportEdge, declaration_attributes, extract_imports_from_str};
 use crate::policy::{
-    ENGINE_INTERNAL_IMPORTS, FORBIDDEN_ATTRIBUTES, LEGACY_LINKED_IMAGE_IMPORTERS, LINE_RULES, Lib,
+    ENGINE_INTERNAL_IMPORTS, EXTERNAL_PROOF_LIB_ROOTS, FORBIDDEN_ATTRIBUTES, LINE_RULES, Lib,
     ModuleClass, PRIVATE_ONLY_IMPORTS, Role, SPEC_FORBIDDEN_ATTRIBUTES, STDLIB_ROOTS, classify,
     fixture_owner, is_generated, is_spec_macro_syntax_allowed,
 };
@@ -331,10 +331,109 @@ pub struct Workspace {
     pub modules: BTreeMap<String, Module>,
     /// Package root (set by [`Workspace::load`]; `None` for [`Workspace::from_sources`]).
     pub root: Option<PathBuf>,
-    /// Optional text of the `process-inputs-top` allowlist (used by `repo-lints`).
-    pub process_inputs_extras: Option<String>,
     /// Whether case-study files and modules were excluded (`--no-case-studies`).
     pub no_case_studies: bool,
+}
+
+fn insert_unique_module(
+    modules: &mut BTreeMap<String, Module>,
+    name: String,
+    module: Module,
+) -> Result<()> {
+    if let Some(prev) = modules.get(&name) {
+        anyhow::bail!(
+            "duplicate Lean module `{name}` provided by both `{}` and `{}`",
+            prev.path,
+            module.path
+        );
+    }
+    modules.insert(name, module);
+    Ok(())
+}
+
+/// Normalize Lean 4 guillemet-escaped identifier segments (`«ident»` -> `ident`) when every
+/// character inside `«...»` is a valid Lean identifier character (`is_lean_id_rest`) or `.`.
+/// Inserts a space separator if unwrapping would otherwise fuse two adjacent identifier tokens
+/// (e.g. `0«sorry»` -> `0 sorry`), while preserving `.` joins (`debug.«skipKernelTC»` ->
+/// `debug.skipKernelTC`) and exact newline positions.
+fn normalize_guillemets(code: &str) -> std::borrow::Cow<'_, str> {
+    if !code.contains('«') {
+        return std::borrow::Cow::Borrowed(code);
+    }
+    let mut out = String::with_capacity(code.len());
+    let mut rest = code;
+    while let Some(open) = rest.find('«') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + '«'.len_utf8()..];
+        if let Some(close) = after_open.find('»') {
+            let inner = &after_open[..close];
+            let after_close = &after_open[close + '»'.len_utf8()..];
+            let is_ident_like = !inner.is_empty()
+                && inner.chars().all(|c| lex::is_lean_id_rest(c) || c == '.');
+            if is_ident_like {
+                if out.chars().next_back().is_some_and(lex::is_lean_id_rest)
+                    && inner.chars().next().is_some_and(lex::is_lean_id_rest)
+                {
+                    out.push(' ');
+                }
+                out.push_str(inner);
+                if inner.chars().next_back().is_some_and(lex::is_lean_id_rest)
+                    && after_close.chars().next().is_some_and(lex::is_lean_id_rest)
+                {
+                    out.push(' ');
+                }
+            } else {
+                out.push('«');
+                out.push_str(inner);
+                out.push('»');
+            }
+            rest = after_close;
+        } else {
+            out.push_str(&rest[open..]);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
+/// Join multiline `decide` tactic configuration continuation lines (`+native`, `(native := true)`,
+/// `(config := { ... })`, or multi-line parenthesized options) onto `line` for line-rule matching.
+fn join_decide_continuation(line: &str, rest: &[&str]) -> String {
+    let mut buf = line.to_string();
+    let tail = line
+        .find("decide")
+        .map_or(line, |pos| &line[pos + "decide".len()..]);
+    let mut delim_depth = 0usize;
+    let update_depth = |s: &str, depth: &mut usize| {
+        for b in s.bytes() {
+            match b {
+                b'(' | b'{' => *depth += 1,
+                b')' | b'}' => *depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    };
+    update_depth(tail, &mut delim_depth);
+    let mut appended = 0usize;
+    for &next in rest.iter().take(64) {
+        let trimmed = next.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if delim_depth == 0 && !trimmed.starts_with(['+', '-', '(']) {
+            break;
+        }
+        buf.push(' ');
+        buf.push_str(trimmed);
+        update_depth(trimmed, &mut delim_depth);
+        appended += 1;
+        if appended >= 16 {
+            break;
+        }
+    }
+    buf
 }
 
 impl Workspace {
@@ -343,20 +442,13 @@ impl Workspace {
         let mut modules = BTreeMap::new();
         for (path, source) in sources {
             let (name, module) = parse_module(path, source.to_string())?;
-            modules.insert(name, module);
+            insert_unique_module(&mut modules, name, module)?;
         }
         Ok(Self {
             modules,
             root: None,
-            process_inputs_extras: None,
             no_case_studies: false,
         })
-    }
-
-    /// Use `text` as the `process-inputs-top` allowlist (consumed by `repo-lints`).
-    pub fn with_process_inputs_extras(mut self, text: &str) -> Self {
-        self.process_inputs_extras = Some(text.to_string());
-        self
     }
 
     /// Load every `.lean` module under the package root `root`.
@@ -408,11 +500,15 @@ impl Workspace {
             }
             Ok(())
         })?;
-        let modules: BTreeMap<String, Module> = parsed.into_inner().unwrap().into_iter().collect();
+        let mut entries = parsed.into_inner().unwrap();
+        entries.sort_by(|a, b| a.1.path.cmp(&b.1.path));
+        let mut modules = BTreeMap::new();
+        for (name, module) in entries {
+            insert_unique_module(&mut modules, name, module)?;
+        }
         Ok(Self {
             modules,
             root: Some(root.to_path_buf()),
-            process_inputs_extras: None,
             no_case_studies,
         })
     }
@@ -570,6 +666,7 @@ impl Workspace {
                     continue;
                 };
                 if !self.modules.contains_key(&edge.imported)
+                    && !EXTERNAL_PROOF_LIB_ROOTS.contains(&root)
                     && !is_generated(&edge.imported)
                     && !(self.no_case_studies
                         && matches!(
@@ -591,7 +688,10 @@ impl Workspace {
                         m.class.lib, edge.imported, target.lib
                     ));
                 }
-                if m.class.role == Role::Spec && target.role != Role::Spec {
+                if m.class.role == Role::Spec
+                    && target.role != Role::Spec
+                    && !policy::is_concurrent_api_spec_import_allowed(&m.path, &edge.imported)
+                {
                     report(format!(
                         "{:?} module `{name}` may only import Spec modules, not `{}` ({target})",
                         m.class.role, edge.imported
@@ -695,16 +795,6 @@ impl Workspace {
                         edge.imported
                     ));
                 }
-                if (edge.imported == "Arm64.Legacy" || edge.imported.starts_with("Arm64.Legacy."))
-                    && name != "Arm64.Legacy"
-                    && !name.starts_with("Arm64.Legacy.")
-                    && !LEGACY_LINKED_IMAGE_IMPORTERS.contains(&name.as_str())
-                {
-                    report(format!(
-                        "legacy-linked-image-import: `{}` is deprecated `[OUTSIDE TCB]` compatibility infrastructure and may only be imported by `Arm64.Legacy.*` or `LEGACY_LINKED_IMAGE_IMPORTERS`, not `{name}` (use `Obj.PlacedLib` / `Obj.MultiPlacedLib`)",
-                        edge.imported
-                    ));
-                }
                 if let Some(own_pkg) = standalone_package_of(name)
                     && let Some(target_pkg) = standalone_package_of(&edge.imported)
                     && target_pkg != own_pkg
@@ -715,33 +805,6 @@ impl Workspace {
                         edge.imported,
                         target_pkg.replace('.', "/")
                     ));
-                }
-            }
-        }
-        if self.root.is_some() && self.modules.contains_key("Arm64.Legacy") {
-            for &allowed in LEGACY_LINKED_IMAGE_IMPORTERS {
-                let Some(m) = self.modules.get(allowed) else {
-                    violations.push(Violation {
-                        path: "tools/tcb-map/src/policy.rs".to_string(),
-                        line: 1,
-                        rule: format!(
-                            "stale-legacy-allowlist: `{allowed}` in `LEGACY_LINKED_IMAGE_IMPORTERS` no longer exists; remove it so the allowlist shrinks monotonically"
-                        ),
-                        text: allowed.to_string(),
-                    });
-                    continue;
-                };
-                if !m.imports.iter().any(|e| {
-                    e.imported == "Arm64.Legacy" || e.imported.starts_with("Arm64.Legacy.")
-                }) {
-                    violations.push(Violation {
-                        path: m.path.clone(),
-                        line: 1,
-                        rule: format!(
-                            "stale-legacy-allowlist: `{allowed}` no longer directly imports `Arm64.Legacy*`; remove it from `LEGACY_LINKED_IMAGE_IMPORTERS`"
-                        ),
-                        text: allowed.to_string(),
-                    });
                 }
             }
         }
@@ -823,7 +886,7 @@ impl Workspace {
                     .iter()
                     .filter(|edge| {
                         let root = edge.imported.split('.').next().unwrap_or("");
-                        !STDLIB_ROOTS.contains(&root)
+                        !STDLIB_ROOTS.contains(&root) && !EXTERNAL_PROOF_LIB_ROOTS.contains(&root)
                     })
                     .collect();
                 if !in_repo_imports.is_empty()
@@ -900,11 +963,13 @@ impl Workspace {
                     let fast_re = regex::Regex::new(&pat).expect("valid literal trigger regex");
                     (applicable, fast_re)
                 });
-            if rules.is_empty() || (prefilter && !trigger_re.is_match(&m.code)) {
+            let normalized_code = normalize_guillemets(&m.code);
+            if rules.is_empty() || (prefilter && !trigger_re.is_match(&normalized_code)) {
                 continue;
             }
+            let has_decide_rule = rules.iter().any(|r| r.triggers.contains(&"decide"));
             let raw_lines: Vec<&str> = m.source.lines().collect();
-            let code_lines: Vec<&str> = m.code.lines().collect();
+            let code_lines: Vec<&str> = normalized_code.lines().collect();
             for (idx, &line) in code_lines.iter().enumerate() {
                 if prefilter && !trigger_re.is_match(line) {
                     continue;
@@ -969,14 +1034,26 @@ impl Workspace {
                 } else {
                     line
                 };
+                let joined_decide = if has_decide_rule && line.contains("decide") {
+                    Some(join_decide_continuation(line, &code_lines[idx + 1..]))
+                } else {
+                    None
+                };
                 for rule in rules.iter() {
                     if !rule.allowlist.is_empty() && rule.allowlist.contains(&m.path.as_str()) {
                         continue;
                     }
-                    if prefilter && !rule.triggers.iter().any(|t| candidate_line.contains(t)) {
+                    let rule_line = if let Some(ref jd) = joined_decide
+                        && rule.triggers.contains(&"decide")
+                    {
+                        jd.as_str()
+                    } else {
+                        candidate_line
+                    };
+                    if prefilter && !rule.triggers.iter().any(|t| rule_line.contains(t)) {
                         continue;
                     }
-                    if let Some(caps) = rule.pattern.captures(candidate_line) {
+                    if let Some(caps) = rule.pattern.captures(rule_line) {
                         let mut msg = String::new();
                         caps.expand(rule.message, &mut msg);
                         violations.push(Violation {
@@ -1164,15 +1241,17 @@ impl Workspace {
             .fold((0, 0), |(k, l), m| (k + 1, l + m.source.lines().count()))
     }
 
-    /// Invariant 6: the trusted closure of each [`policy::WHOLE_PROCESS_PACKAGES`] package
-    /// contains no [`policy::LIBRARY_SPEC_MODULES`] module, so whole-process theorems
-    /// do not trust Hoare-triple or separation-logic definitions. A listed target whose directory
-    /// exists on disk with no `Spec` or `Theorems` modules fails closed (e.g. after a rename).
+    /// Invariant 6: the trusted closure of each [`policy::WHOLE_PROCESS_PACKAGES`] and
+    /// [`policy::LIBRARY_API_PACKAGES`] package contains no [`policy::LIBRARY_SPEC_MODULES`]
+    /// module, so neither whole-process theorems nor Iris library-API specs trust the opt-in
+    /// ground separation-logic DSL. A listed target whose directory exists on disk with no `Spec`
+    /// or `Theorems` modules fails closed (e.g. after a rename).
     pub fn check_whole_process_no_library_specs(&self) -> Vec<Violation> {
         let mut violations = Vec::new();
         let targets: Vec<(String, BTreeMap<String, Option<String>>, bool)> =
             policy::WHOLE_PROCESS_PACKAGES
                 .iter()
+                .chain(policy::LIBRARY_API_PACKAGES.iter())
                 .map(|&pkg| {
                     let dir_exists = self
                         .root
@@ -1241,12 +1320,6 @@ impl Workspace {
                 let message = if v.rule == tree::RULE
                     || v.rule == tcb_rust_import::RULE
                     || v.rule == ARM64_TESTING_DECOUPLING_RULE
-                    || v.rule == "inline-test-in-tcb"
-                    || v.rule == "native-cflags-sync"
-                    || v.rule == "deprecated-prooflib"
-                    || v.rule == "process-inputs-top"
-                    || v.rule.starts_with("hook-")
-                    || v.rule.starts_with("fn-")
                 {
                     format!("[{}]: {}", v.rule, v.text)
                 } else {

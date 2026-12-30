@@ -16,9 +16,8 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.StdinPure
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShims
 public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 
@@ -40,7 +39,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 abbrev stdinSym : String :=
   "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin"

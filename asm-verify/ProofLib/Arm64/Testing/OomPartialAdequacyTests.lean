@@ -194,7 +194,8 @@ private theorem widgetOomPartialLoopAtom_reaches_exit
           fsEntries .full entries)) ?_ ?_
       · exact (sepConj_mono hdup Entails.rfl).trans (by sep_frame)
       · refine Reaches.bind (Reaches.frame _
-          (Reaches.step_sys_mmap_anon_protNone_oom halignMmap rfl (by dsimp only; decide) rfl (Or.inl rfl) rfl))
+          (Reaches.step_sys_mmap_anon_protNone_oom halignMmap rfl
+            (by dsimp only; decide) (by dsimp only [PAGE_SIZE]; decide) rfl (Or.inl rfl) rfl))
           fun pc1 => ?_
         rw [sepConj_assoc]
         refine Reaches.pure_left fun hpc1 => ?_
@@ -335,7 +336,7 @@ private theorem widgetOomPartialLoopAtom_reaches_exit
           fsEntries .full entries) :=
       sepConj_mono hdup Entails.rfl
     exact hstep1.trans (by sep_frame)
-  · refine Reaches.step_sys_exit (fun _ => ⌜False⌝) halignExit (Or.inr rfl) fun fs _ => ?_
+  · refine Reaches.step_sys_exit_group (fun _ => ⌜False⌝) halignExit rfl fun fs _ => ?_
     dsimp only [onExit]
     rw [hrbx9]
     intro hzero
@@ -362,16 +363,34 @@ public theorem test_oom_partial_loop_processPartialRunsTo
     (humask : s0.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s0.icache a = .synced := by intro _; rfl)
     (hfpcr : s0.fpcr = 0#32 := by rfl)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hofd : FsOfdValid s0.fs := by exact fsOfdValid_empty)
     (hx19 : (MachineRegs.ofState s0).x19 = buf)
     (hvaSlot : 1 ≤ countFreeVaSlots s0.mem)
     (hmem : memPool s0.mem (fun _ => true) ⊢
-      CodeAtomLoaded widgetOomPartialLoopAtom pl ∗ ptsTo buf .full [b0]) :
-    ProcessPartialRunsTo Program.pureMem s0 (fun out => out.exitCode ≠ 0#64) (fun _ => True) := by
+      CodeAtomLoaded widgetOomPartialLoopAtom pl ∗ ptsTo buf .full [b0])
+    (hmon : ∀ u s ms,
+      SingleProcessPartialRunsTo Program.pureMem u (fun out => out.exitCode ≠ 0#64) (fun _ => True) →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0)
+      (fun out => out.exitCode ≠ 0#64) (fun _ => True) := by
   let onExit : ProcessOutcome → Prop := fun out => out.exitCode ≠ 0#64
-  refine stateBaseWorld_partial_adequacy_oom
+  refine stateBaseWorld_partial_adequacy_oom_sig
     (onExit := onExit) (onStop := partialStop onExit)
-    hrun hpc hva ?_ (fun _ _ h => partialStop_to_processPartialRunsTo h) hsig hstd hfd1 hfd2
-    hcwd humask hicache hfpcr
+    hrun hpc hva ?_
+    (fun u _ _ his hsig_u _ h ms' tr hmt_steps => by
+      have hsingle : SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => True) :=
+        partialStop_to_processPartialRunsTo h
+      obtain ⟨s', his', hs'_steps⟩ :=
+        mt_to_single_stepsTrace_of_isSingle his.1 hmt_steps (hmon u · · hsingle)
+          (no_trap_of_singleProcessPartialRunsTo hsingle) hsig_u
+      refine ⟨trivial, ?_⟩
+      rcases (hsingle s' tr hs'_steps).2 with ⟨out, hterm, hpost, htr⟩ | ⟨hoom, _⟩ | ⟨hrun', hprog⟩
+      · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his').mpr hterm, hpost, htr⟩
+      · exact Or.inr (Or.inl ⟨(procStatus_of_isSingle his').trans hoom, trivial⟩)
+      · exact Or.inr (Or.inr ⟨(procStatus_of_isSingle his').trans hrun',
+          mtStepU_progress_of_single his' hprog⟩))
+    hsig hstd hfd1 hfd2 hcwd humask (hicache := hicache) (hfpcr := hfpcr) (hmov := hmov) (hofd := hofd)
   refine Entails.trans ?_
     ((widgetOomPartialLoopAtom_reaches_exit pl buf (MachineRegs.ofState s0) b0
       (ProcessOutcome.traceStreamBytes .stdout s0.trace)
@@ -436,11 +455,14 @@ public theorem test_oom_partial_loop_elfPartialRunsTo
         (MachineRegs.ofState s0).x19 = buf ∧
         1 ≤ countFreeVaSlots s0.mem ∧
         (memPool s0.mem (fun _ => true) ⊢
-          CodeAtomLoaded widgetOomPartialLoopAtom pl ∗ ptsTo buf .full [b0])) :
+          CodeAtomLoaded widgetOomPartialLoopAtom pl ∗ ptsTo buf .full [b0]))
+    (hmon : ∀ inputs u s ms, pre inputs →
+      partialStop (fun out => out.exitCode ≠ 0#64) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
     ElfPartialRunsTo elfBytes pre (fun _ out => out.exitCode ≠ 0#64)
       (fun _ _ => True) Program.pureMem := by
   refine AtomSep.Process.elfPartialRunsTo_of_loadState_reaches_oom_partialStop
-    hparse hbrk hvalid fun inputs s0 hpre hs0 => ?_
+    hparse hbrk hvalid (fun inputs s0 hpre hs0 => ?_) hmon
   obtain ⟨pl, buf, b0, hentry, hx19, hvaSlot, hmem⟩ := hloaded inputs s0 hpre hs0
   rw [hentry]
   refine Reaches.mono_pre ?_

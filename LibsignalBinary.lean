@@ -25,7 +25,10 @@ public import LibsignalBinary.Proofs.Cli.SpqrV1.ProtoRepr.EncodedLen.DefsChunked
 public import LibsignalBinary.Proofs.Cli.SpqrV1.ProtoRepr.EncodedLen.DefsV1State
 public import LibsignalBinary.Proofs.Cli.SpqrV1.ProtoRepr.LayoutPlaced
 public import LibsignalBinary.Proofs.Cli.TripleRatchet.Getters.Defs
+public import LibsignalBinary.Proofs.Common.IpmBalance
+public import LibsignalBinary.Proofs.Common.FastSep
 public import LibsignalBinary.Proofs.Common.RflKernel
+public import LibsignalBinary.Proofs.Common.V4ShallowCompat
 public import LibsignalBinary.Proofs.ConsumeMessageKey.ModelProofs.AdvanceAndFrame
 public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
 public import LibsignalBinary.Proofs.CryptoGames.Ratchet.CreateChainProofDefs

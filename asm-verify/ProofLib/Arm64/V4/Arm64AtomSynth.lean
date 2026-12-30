@@ -162,7 +162,8 @@ private def synthArm64IslandOp (lm : LeakModel) (cc : CallConv Arm64Loc)
 def synthArm64AluInsn (lm : LeakModel) (cc : CallConv Arm64Loc)
     (insn : Instr) (st : Arm64StepState) : Option (List Op × Arm64StepState) :=
   match insn with
-  | .nop | .hint _ | .barrier _ _ => some ([], st)
+  | .nop | .barrier _ _ => some ([], st)
+  | .hint imm => if isPureNopHint imm then some ([], st) else none
   | .prfm _ _ | .prfmLit _ _ =>
       match lm with
       | .erased => some ([], st)
@@ -662,7 +663,7 @@ def synthArm64MemInsn (cc : CallConv Arm64Loc) (insn : Instr) (st : Arm64StepSta
           let bVar2 := bVar1 + ka
           let ord : AtomOrd := if acq then .acquire else .relaxed
           let extOps := loadExtOps (ldxrRegWidth sz) sz false
-          let ops := bOps ++ spOps ++ alOps ++ [.loadAtm (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
+          let ops := bOps ++ spOps ++ alOps ++ [.loadExcl (arm64MemWidthToMemW sz) ord bVar2] ++ extOps
           let totalShift := kb + ks + ka + 1 + extOps.length
           match checkGprWriteUpdate cc st rt (LocMap.shift st.locMap totalShift) 0 with
           | none => none
@@ -2358,7 +2359,7 @@ private def findBlockIdx? (raws : List RawBlock) (off : Nat) : Option BlockId :=
   go 0 raws
 
 private def opPushes (ccTable : CallConvTable Arm64Loc) : Op → Nat
-  | .pure _ _ | .undef _ | .load _ _ | .loadAtm _ _ _ | .rmwAtm _ _ _ _ _
+  | .pure _ _ | .undef _ | .load _ _ | .loadAtm _ _ _ | .loadExcl _ _ _ | .rmwAtm _ _ _ _ _
   | .casAtm _ _ _ _ _ _ | .storeExcl _ _ _ _ | .syscall _ _ => 1
   | .assert _ | .store _ _ _ | .storeAtm _ _ _ _ => 0
   | .call _ ccId _ | .callInd _ ccId _ =>
@@ -2369,7 +2370,7 @@ private def opUsedVars : Op → List VarId
   | .pure _ args => args
   | .undef _ => []
   | .assert c => [c]
-  | .load _ a | .loadAtm _ _ a => [a]
+  | .load _ a | .loadAtm _ _ a | .loadExcl _ _ a => [a]
   | .store _ a v | .storeAtm _ _ a v | .rmwAtm _ _ _ a v | .storeExcl _ _ a v => [a, v]
   | .casAtm _ _ _ a e d => [a, e, d]
   | .call _ _ args => args
@@ -3079,8 +3080,12 @@ private def synthArm64AtomCore (atom : CodeAtom) (ccTable : CallConvTable Arm64L
 def synthArm64Atom (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (cfg : Arm64AtomSynthConfig) : Except String (Arm64AtomHints × V4Fn) := do
   let (hints, fn1) ← synthArm64AtomCore atom ccTable cfg 0 none 0 none .inReg none [] none
-  if !checkArm64Atom atom ccTable hints fn1 then
-    throw "synthArm64Atom: synthesized (hints, fn1) failed checkArm64Atom self-check"
+  let ok := if fnHasNoStoreExcl fn1 then
+      checkArm64Atom atom ccTable hints fn1
+    else
+      checkArm64AtomLlsc atom ccTable hints fn1
+  if !ok then
+    throw "synthArm64Atom: synthesized (hints, fn1) failed Cert 1 self-check"
   return (hints, fn1)
 
 /-- Synthesize `(hints, l1Fn, l2Fn)` and self-check both Cert 1 (`checkArm64Atom`) and Cert 2

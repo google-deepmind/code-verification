@@ -171,6 +171,25 @@ theorem singleRelocProp_lo12 {atomId : ObjLink.AtomId} {pl : ObjLink.LinkPlaceme
   · exact ⟨.inr hsr.1, hsr.2⟩
   · exact ⟨.inr hsr.1, hsr.2⟩
 
+private theorem instrSupportedBy_of_decodeLo12MemWord? {scale : Nat} {w0 : BitVec 32}
+    {target : BitVec 64} {inst : Arm64.Instr}
+    (hdec : decodeLo12MemWord? scale w0 target = some inst) :
+    instrSupportedBy .baseline inst = true := by
+  unfold decodeLo12MemWord? at hdec
+  dsimp only at hdec
+  split at hdec
+  · split at hdec
+    · unfold Arm64.mkLoadStoreInst at hdec
+      split at hdec <;> (try cases hdec) <;> rfl
+    · cases hdec
+  · split at hdec
+    · split at hdec
+      · split at hdec
+        · split at hdec <;> (injection hdec with h; subst h; rfl)
+        · cases hdec
+      · cases hdec
+    · cases hdec
+
 private theorem with_atom_ldstLo12 {onExit : ProcessOutcome → Prop}
     {ctx Q : SepProp} [SepPersistent ctx]
     {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
@@ -187,6 +206,7 @@ private theorem with_atom_ldstLo12 {onExit : ProcessOutcome → Prop}
         codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf)) →
       (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
       Arm64.decode wElf = some inst →
+      instrSupportedBy .baseline inst = true →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
         ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf) ∗ ctx) ∗ Q)
         post) :
@@ -194,12 +214,14 @@ private theorem with_atom_ldstLo12 {onExit : ProcessOutcome → Prop}
   have hstand : isStandaloneRelocOffset atom off = true := by
     refine isStandaloneRelocOffset_of_kind hrel ?_ ?_ ?_ ?_ ?_ ?_ <;>
       (intro hc; rw [hc] at hscale; cases hscale)
+  have hcpu : instrSupportedBy .baseline inst = true :=
+    instrSupportedBy_of_decodeLo12MemWord? hdec
   refine with_atom_singleReloc hctx hrel hstand halign_atom fun wElf hprop halign => ?_
   rcases singleRelocProp_lo12 hscale hprop with ⟨hal, hwElf⟩
   have hdecElf : Arm64.decode wElf = some inst := by
     rw [hwElf]
     exact decode_lo12MemWord_of_decodeLo12MemWord? hdec hal
-  exact hk wElf (sepConj_elim_left _ ctx) halign hdecElf
+  exact hk wElf (sepConj_elim_left _ ctx) halign hdecElf hcpu
 
 /-- Exact-match memory load at a `:lo12:` relocated `CodeAtom` offset
     (`.ldst8Lo12` .. `.ldst128Lo12`). -/
@@ -224,9 +246,9 @@ theorem step_atom_ldstLo12_memRead {onExit : ProcessOutcome → Prop}
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemRead_in_ctx hcode halign hdecElf hsp had hlen hfin
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Subslice-at-offset memory load at a `:lo12:` relocated `CodeAtom` offset. -/
 theorem step_atom_ldstLo12_memRead_slice {onExit : ProcessOutcome → Prop}
@@ -251,9 +273,9 @@ theorem step_atom_ldstLo12_memRead_slice {onExit : ProcessOutcome → Prop}
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemRead_slice_in_ctx hcode halign hdecElf hsp had haddr hbnd hfin
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Exact-match memory store overwriting `ptsTo addr .full oldBs` at a `:lo12:` relocated offset. -/
 theorem step_atom_ldstLo12_memWrite_ptsTo {onExit : ProcessOutcome → Prop}
@@ -276,9 +298,9 @@ theorem step_atom_ldstLo12_memWrite_ptsTo {onExit : ProcessOutcome → Prop}
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_ptsTo_in_ctx hcode halign hdecElf hsp heval hlen
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Exact-match memory store initializing `ptsToUninit addr newBs.length` at a `:lo12:` offset. -/
 theorem step_atom_ldstLo12_memWrite_uninit {onExit : ProcessOutcome → Prop}
@@ -300,9 +322,9 @@ theorem step_atom_ldstLo12_memWrite_uninit {onExit : ProcessOutcome → Prop}
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_uninit_in_ctx hcode halign hdecElf hsp heval
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Subslice-at-offset memory store updating `ptsTo base .full fullBs` at a `:lo12:` offset. -/
 theorem step_atom_ldstLo12_memWrite_slice {onExit : ProcessOutcome → Prop}
@@ -328,9 +350,9 @@ theorem step_atom_ldstLo12_memWrite_slice {onExit : ProcessOutcome → Prop}
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_slice_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Interior subslice store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
 theorem step_atom_ldstLo12_memWrite_uninit_slice {onExit : ProcessOutcome → Prop}
@@ -361,9 +383,9 @@ theorem step_atom_ldstLo12_memWrite_uninit_slice {onExit : ProcessOutcome → Pr
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_uninit_slice_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Prefix (`offSlice = 0`) store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
 theorem step_atom_ldstLo12_memWrite_uninit_prefix {onExit : ProcessOutcome → Prop}
@@ -392,9 +414,9 @@ theorem step_atom_ldstLo12_memWrite_uninit_prefix {onExit : ProcessOutcome → P
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_uninit_prefix_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Suffix (`offSlice + newBs.length = totalLen`) store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
 theorem step_atom_ldstLo12_memWrite_uninit_suffix {onExit : ProcessOutcome → Prop}
@@ -419,9 +441,9 @@ theorem step_atom_ldstLo12_memWrite_uninit_suffix {onExit : ProcessOutcome → P
       (ctx ∗ regsOwn rb' ∗ ptsToUninit base offSlice ∗ ptsTo addr .full newBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_uninit_suffix_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 /-- Exact full-buffer (`addr = base`, `newBs.length = totalLen`) store into `ptsToUninit base totalLen`
     at a `:lo12:` offset. -/
@@ -446,8 +468,8 @@ theorem step_atom_ldstLo12_memWrite_uninit_exact {onExit : ProcessOutcome → Pr
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
+  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf hcpu =>
     Reaches.step_evalMemWrite_uninit_exact_in_ctx hcode halign hdecElf hsp heval haddr hlen
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
+      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont) hcpu
 
 end AtomSep

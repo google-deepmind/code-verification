@@ -19,6 +19,7 @@ import GeneratedLean.VDec.WireV5BytesStaticToMutDecomp
 import GeneratedLean.VDec.WireV5BytesPromotableIsUniqueDecomp
 import GeneratedLean.VDec.WireV5BytesPromotableOddDropDecomp
 import GeneratedLean.VDec.WireV5BytesPromotableEvenDropDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `bytes` Static, Vtable, `From<Vec<u8>>`, `is_unique`, and `drop` Proofs (`Wire.BytesStaticPromotable`)
@@ -36,6 +37,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Wire.BytesStaticPromotable
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (USER_VA_LIMIT leBytes64)
 open Arm64.Process (ProcessOutcome)

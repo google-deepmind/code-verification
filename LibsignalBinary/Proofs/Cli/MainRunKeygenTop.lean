@@ -733,7 +733,7 @@ private theorem dir_get_missing_empty_deser_atom_ok
   have hcstr : cStringOfBytes addressFileBytes = "address" := by decide
   have hvalid' : addressFileBytes.length < 4096 ∧ 0#8 ∉ addressFileBytes ∧
       ValidRelFilePath "address" ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         "address" (followLast := true)) = some none := by
     dsimp only [DirValidRead, Cli.StoresDefs.dirLookup, Cli.StoresDefs.dirEffectivePath] at hvalid
     simp only [List.isEmpty_nil, ↓reduceIte, hcstr, hentNone] at hvalid
@@ -835,7 +835,7 @@ private theorem dir_get_missing_empty_deser_atom_ok
       effPtr.toNat + addressFileBytes.length ≤ 2 ^ 64 ∧
       ValidRelFilePath (cStringOfBytes addressFileBytes) ∧
       tree.entries (normalizePath (cStringOfBytes addressFileBytes)) = none ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes addressFileBytes) (followLast := true)) = some none := by
     rw [hcstr]
     exact ⟨hAb0Nz, hAb0Al8, by omega, hvalid'.1, hvalid'.2.1, heffBnd, hvalid'.2.2.1, hentNone, hvalid'.2.2.2⟩

@@ -9,11 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.Detect.CacheInitV4
-import ProofLib.Core.V4.L2.Raise
 
 /-!
 # V4 L1/L2 Certificates for `std_detect::detect::cache::detect_and_initialize` (`VerifiedLibraries.RustStd.Proofs.Detect.CacheInitV4`)

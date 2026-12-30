@@ -413,11 +413,19 @@ private def addFileEntry (fs : Arm64.FsState) : String × List (BitVec 8) → Ar
 
 private theorem initFsState_cliProcessInputs_entries (i : Inputs) :
     (Arm64.Process.initFsState (cliProcessInputs i)).entries =
-      (i.files.foldl addFileEntry (dirsFold i.dirs {})).entries := rfl
+      (i.files.foldl addFileEntry (dirsFold i.dirs {})).entries := by
+  funext q
+  change (Arm64.Process.initFsState (cliProcessInputs i)).tree.entries q = _
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
+  rfl
 
 private theorem initFsState_files_only_entries (files : List (String × List (BitVec 8))) :
     (Arm64.Process.initFsState { files := files }).entries =
-      (files.foldl addFileEntry ({} : Arm64.FsState)).entries := rfl
+      (files.foldl addFileEntry ({} : Arm64.FsState)).entries := by
+  funext q
+  change (Arm64.Process.initFsState { files := files }).tree.entries q = _
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
+  rfl
 
 private theorem fs_files_eq_of_entries_eq {fs₁ fs₂ : Arm64.FsState}
     (h : fs₁.entries = fs₂.entries) (p : String) :
@@ -439,7 +447,9 @@ private theorem fsTreeWf_addFileEntry {fs : Arm64.FsState} (hwf : FsTreeWf fs.tr
   dsimp only [addFileEntry]
   split_ifs
   · exact hwf
-  · exact FsTreeWf.setEntry (FsTreeWf.foldl_dir hwf _) _ _
+  · exact FsTreeWf.setEntry
+      (FsTreeWf.foldl_dir hwf (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+      (Arm64.normalizePath p) (some (.file bs))
 
 private theorem fsTreeWf_foldl_addFileEntry {fs : Arm64.FsState} (hwf : FsTreeWf fs.tree)
     (files : List (String × List (BitVec 8))) : FsTreeWf (files.foldl addFileEntry fs).tree := by
@@ -453,7 +463,7 @@ private theorem foldl_setEntry_entries (prefs : List Arm64.FsPath) (v : Option A
   induction prefs generalizing fs with
   | nil => simp
   | cons p ps ih =>
-      rw [List.foldl_cons, ih (FsTreeWf.setEntry hwf p v)]
+      rw [List.foldl_cons, ih (fs := fs.setEntry p v) (FsTreeWf.setEntry hwf p v)]
       by_cases hps : q ∈ ps
       · simp [hps]
       · simp only [hps, ↓reduceIte, List.mem_cons, or_false]
@@ -493,6 +503,7 @@ private theorem fsView_initFsState_cliProcessInputs (i : Inputs) :
   · rfl
   change fileOfEntry ((Arm64.Process.initFsState (cliProcessInputs i)).entries _) =
     fileOfEntry ((Arm64.Process.initFsState { files := i.files }).entries _)
+  rw [initFsState_cliProcessInputs_entries, initFsState_files_only_entries]
   exact SameFiles.filesFold_same
     (FsTreeWf.dirsFold FsTreeWf.base i.dirs) FsTreeWf.base
     (NoFiles.sameFiles (NoFiles.dirsFold_none i.dirs) NoFiles.base) i.files _

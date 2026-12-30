@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Proofs.X86.RustMainDefs
+public import CaseStudies.Hashbrown.Proofs.X86.Main
 
 import CaseStudies.Hashbrown.Generated.X86.HbRustMainCerts
 import ProofLib.Core.ABI.RodataRelocCore
@@ -30,7 +31,6 @@ Proves `hbRustMain_fnSpecAt` over the kernel-verified 4-shard `hashbrown_cli::ma
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 8000
 
 namespace CaseStudies.Hashbrown.X86
 
@@ -257,52 +257,62 @@ private theorem rustMain_envCtx_ext_ok {runCfg : X86.RunCfg} {tls : Option (BitV
          | exact hClearDef
          | exact hPrintDef
          | rfl
-       · dsimp [rustMainEnvCtx, X86.ObjLink.LinkPlacement.codeTargetBase, X86.ObjLink.LinkPlacement.targetBase]
-         simp [BitVec.add_zero]
-         try rfl)
+       · dsimp only [rustMainEnvCtx, rustMainSymAddr, X86.ObjLink.LinkPlacement.codeTargetBase,
+           X86.ObjLink.LinkPlacement.targetBase]
+         first
+         | exact (BitVec.add_zero _).symm
+         | exact ((BitVec.add_zero _).trans (BitVec.add_zero _)).symm)
   · intro c hc cc' spec hLk hCall
     simp only [rmCert, rNvCsbrTBXTtLVdp_13hashbrown_cli4mainCert, List.mem_cons, List.not_mem_nil,
       or_false] at hc
     rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
-      dsimp only [rustMainEnvCtx, rustMainCalleeStack] at hCall ⊢
-      rcases hCall with
-        ⟨hS, hC, rfl⟩ | ⟨hS, hC, hPtr, vPtr, rfl⟩ | ⟨hS, hC, bufPtr, vecCap, rfl⟩ |
-        ⟨hS, hC, mapPtr, R, rfl⟩ | ⟨hS, hC, mapPtr, k, entries, m, rfl⟩ |
-        ⟨hS, hC, outPtr, linePtr, line, rfl⟩ |
-        ⟨hS, hC, selfPtr, bufPtr, bufLen, bs, err, hMsg, rfl⟩ |
-        ⟨hS, hC, mapPtr, k, entries, m, rfl⟩ | ⟨hS, hC, mapPtr, k, entries, m, rfl⟩ |
-        ⟨hS, hC, v, out, sc, lu, lt, rfl⟩ | ⟨hS, hC, mapPtr, entries, m, rfl⟩ |
-        ⟨hS, hC, b, out, sc, lu, lt, rfl⟩ | ⟨hS, hC, mapPtr, k, v, entries, m, lu, sc, rfl⟩ |
-        ⟨hS, hC, mapPtr, entries, m, lu, sc, rfl⟩ | ⟨hS, hC, mapPtr, cap, lu, sc, rfl⟩ |
-        ⟨hS, hC, mapPtr, entries, m, rfl⟩ | ⟨hS, hC, mapPtr, entries, m, rfl⟩ |
-        ⟨hS, hC, out, sc, lu, lt, rfl⟩
-      all_goals try exact absurd hS (by decide)
-      all_goals
-        first
-        | (rw [hLookupSysv6] at hLk; cases hLk)
-        | (rw [hLookupRet2] at hLk; cases hLk)
-      all_goals
-        first
-        | exact io.hStdin
-        | exact io.hReadToEnd hPtr vPtr
-        | exact fnSpecAt_bupdPre (fnSpecAt_ret1 rfl (io.hVecDealloc bufPtr vecCap))
-        | exact fnSpecAt_frameBupd R (ops.hNew mapPtr)
-        | exact ops.hRemove mapPtr k entries m
-        | exact fnSpecAt_bupdPre (io.hParseCmd outPtr linePtr line)
-        | exact io.hStderrWrite selfPtr bufPtr bufLen bs err hMsg
-        | exact ops.hContainsKey mapPtr k entries m
-        | exact ops.hGet mapPtr k entries m
-        | exact fnSpecAt_ret1 rfl (io.hPrintU64 v out sc lu lt)
-        | exact ops.hIsEmpty mapPtr entries m
-        | exact io.hPrintBool b out sc lu lt
-        | exact ops.hInsert mapPtr k v entries m netBudget lu sc
-        | exact fnSpecAt_ret1 rfl (ops.hDrop mapPtr entries m netBudget lu sc)
-        | exact ops.hWithCapacity mapPtr cap netBudget lu sc
-        | exact ops.hLen mapPtr entries m
-        | exact fnSpecAt_ret1 rfl (ops.hClear mapPtr entries m)
-        | exact io.hPrintNone out sc lu lt
+      dsimp only [rustMainEnvCtx, rustMainSymAddr, rustMainCalls, rustMainCalleeStack] at hCall ⊢
+    all_goals
+      first
+      | exact False.elim hCall
+      | (rcases hCall with ⟨_, rfl⟩
+         rw [hLookupSysv6] at hLk; cases hLk
+         exact io.hStdin)
+      | (rcases hCall with ⟨_, hPtr, vPtr, rfl⟩
+         rw [hLookupRet2] at hLk; cases hLk
+         exact io.hReadToEnd hPtr vPtr)
+      | (rcases hCall with ⟨_, bufPtr, vecCap, rfl⟩
+         rw [hLookupSysv6] at hLk; cases hLk
+         first
+         | exact fnSpecAt_bupdPre (fnSpecAt_ret1 rfl (io.hVecDealloc bufPtr vecCap))
+         | exact fnSpecAt_frameBupd vecCap (ops.hNew bufPtr))
+      | (rcases hCall with ⟨_, a1, a2, a3, rfl⟩
+         rw [hLookupSysv6] at hLk; cases hLk
+         first
+         | exact fnSpecAt_bupdPre (io.hParseCmd a1 a2 a3)
+         | exact ops.hIsEmpty a1 a2 a3
+         | exact ops.hLen a1 a2 a3
+         | exact fnSpecAt_ret1 rfl (ops.hClear a1 a2 a3))
+      | (rcases hCall with ⟨_, a1, a2, a3, a4, rfl⟩
+         first
+         | (rw [hLookupRet2] at hLk; cases hLk;
+            first
+            | exact ops.hRemove a1 a2 a3 a4
+            | exact ops.hGet a1 a2 a3 a4)
+         | (rw [hLookupSysv6] at hLk; cases hLk;
+            first
+            | exact ops.hContainsKey a1 a2 a3 a4
+            | exact ops.hWithCapacity a1 a2 netBudget a3 a4
+            | exact io.hPrintNone a1 a2 a3 a4))
+      | (rcases hCall with ⟨_, a1, a2, a3, a4, a5, rfl⟩
+         rw [hLookupSysv6] at hLk; cases hLk
+         first
+         | exact fnSpecAt_ret1 rfl (io.hPrintU64 a1 a2 a3 a4 a5)
+         | exact io.hPrintBool a1 a2 a3 a4 a5
+         | exact fnSpecAt_ret1 rfl (ops.hDrop a1 a2 a3 netBudget a4 a5))
+      | (rcases hCall with ⟨_, selfPtr, bufPtr, bufLen, bs, err, hMsg, rfl⟩
+         rw [hLookupSysv6] at hLk; cases hLk
+         exact io.hStderrWrite selfPtr bufPtr bufLen bs err hMsg)
+      | (rcases hCall with ⟨_, mapPtr, k, v, entries, m, lu, sc, rfl⟩
+         rw [hLookupRet2] at hLk; cases hLk
+         exact ops.hInsert mapPtr k v entries m netBudget lu sc)
   · intro c hc hGot
     simp only [rmCert, rNvCsbrTBXTtLVdp_13hashbrown_cli4mainCert, List.mem_cons, List.not_mem_nil,
       or_false] at hc
@@ -327,10 +337,11 @@ private theorem rustMain_envCtx_ext_ok {runCfg : X86.RunCfg} {tls : Option (BitV
     rcases hd with rfl | rfl | rfl | rfl | rfl <;>
       (refine ⟨?_, ?_⟩
        · first | exact hStderrInstDef | rfl
-       · dsimp [rustMainEnvCtx, X86.ObjLink.LinkPlacement.codeTargetBase,
+       · dsimp only [rustMainEnvCtx, rustMainSymAddr, X86.ObjLink.LinkPlacement.codeTargetBase,
            X86.ObjLink.LinkPlacement.targetBase, X86DataRefSite.effAddend]
-         simp [BitVec.add_zero]
-         try rfl)
+         first
+         | exact (BitVec.add_zero _).symm
+         | exact ((BitVec.add_zero _).trans (BitVec.add_zero _)).symm)
   · intro d hd hGot
     simp only [rmCert, rNvCsbrTBXTtLVdp_13hashbrown_cli4mainCert, List.mem_cons, List.not_mem_nil,
       or_false] at hd
@@ -1191,7 +1202,7 @@ private theorem rmArmWithCap_ok {envCtx : ProofLib.X86.V4.X86EnvCtx} {cfg : X86C
   rw [rawMapHdrOwn_eq_two16 (ab 0 + 0x40#64) hMap, hA50]
   dsimp only [cliCmdSretOwn, X86.ptsToU64]
   rw [hA68]
-  prog_enter
+  prog_steps_block 1
   repeat prog_pure
   refine X86.Entails.trans (by sep_perm : _ ⊢ X86.ptsTo (ab 0 + 0x68#64) .full (AsmCore.leBytes64 cap) ∗ _) ?_
   prog_steps_block
@@ -1691,7 +1702,7 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
   rw [hPtsSplit]
   refine ProofLib.V4.Tactics.wpOps_call_erased_rule x86V4Arch envCtx cfg ab onExit
     (spec := bupdPreV4Spec (cliParseCommandV4Spec (ab 0 + 0x60#64) (bufPtr + BitVec.ofNat 64 off) .full line))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x60#64, bufPtr + BitVec.ofNat 64 off, line, rfl⟩))))))
+    ⟨rfl, ab 0 + 0x60#64, bufPtr + BitVec.ofNat 64 off, line, rfl⟩
     (F := rmVecHdrRes ab vecCap bufPtr stdin.length ∗ X86.ptsTo bufPtr .full (stdin.take off) ∗
       X86.ptsTo (bufPtr + BitVec.ofNat 64 (off + lineLen)) .full (stdin.drop (off + lineLen)) ∗
       X86.ptsToUninit (bufPtr + BitVec.ofNat 64 stdin.length) (vecCap - stdin.length) ∗
@@ -1761,9 +1772,8 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       exact rmArmNone_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap) (bufPtr := bufPtr) (stdin := stdin)
         (Rest := U64MapOwn M.Block (ab 0 + 0x40#64) entries m ∗
           M.Pool netBudget (M.liveCost entries) (liveTableCount entries) sc ∗ io.StdoutRes sc out) rfl rfl
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-          ⟨rfl, rfl, ab 0 + 0x80#64, pl.atomAddr cliInvalidCmdStrAtom.id, 23#64,
-            AsmCore.Process.bytesOfString "error: invalid command\n", err, Or.inl ⟨rfl, rfl, rfl⟩, rfl⟩)))))))
+        ⟨rfl, ab 0 + 0x80#64, pl.atomAddr cliInvalidCmdStrAtom.id, 23#64,
+          AsmCore.Process.bytesOfString "error: invalid command\n", err, Or.inl ⟨rfl, rfl, rfl⟩, rfl⟩
         (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
           (hCont22 rcx22 rdx22 entries m sc out _ hLiveLe hSc hWeightRO hFold))
     | some cmd =>
@@ -1796,9 +1806,7 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         exact rmArmInsert_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap)
           (bufPtr := bufPtr) (Rest := io.StdoutRes sc out ∗ io.StderrRes err)
           hBudOk hLiveLe (by omega)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, k, v, entries, m,
-              M.liveCost entries, sc, rfl⟩)))))))))))))
+          ⟨rfl, ab 0 + 0x40#64, k, v, entries, m, M.liveCost entries, sc, rfl⟩
           (fun rcx22 rdx22 entries' hDelLe hLiveLe' => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 entries' (CaseStudies.Hashbrown.cliMapInsert k v m) sc out err
               hLiveLe' hSc
@@ -1834,13 +1842,9 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         exact rmArmGet_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap) (bufPtr := bufPtr)
           (stdin := stdin) (Rest := io.StderrRes err)
           (printU64StackNeed := io.printU64StackNeed) (tls := tls) rfl
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩)))))))))
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-              ⟨rfl, rfl, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩)))))))))))))))))
-          (fun v => Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inl ⟨rfl, rfl, v, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩))))))))))
+          ⟨rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩
+          ⟨rfl, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩
+          (fun v => ⟨rfl, v, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩)
           (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 entries m false _ err hLiveLe
               (by
@@ -1877,7 +1881,7 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           (stdin := stdin)
           (Rest := M.Pool netBudget (M.liveCost entries) (liveTableCount entries) sc ∗
             io.StdoutRes sc out ∗ io.StderrRes err)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩)))))
+          ⟨rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩
           (fun rcx22 rdx22 entries' hNd hLenEq hDelLe => by
             have hLC := liveCost_of_length_eq M hLenEq
             have hLT := liveTableCount_of_length_eq hLenEq
@@ -1916,10 +1920,8 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           io.StderrRes err) ?_
         exact rmArmContains_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap) (bufPtr := bufPtr)
           (stdin := stdin) (Rest := io.StderrRes err)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩))))))))
-          (fun b => Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inl ⟨rfl, rfl, b, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩))))))))))))
+          ⟨rfl, ab 0 + 0x40#64, k, entries, m, rfl⟩
+          (fun b => ⟨rfl, b, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩)
           (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 entries m false _ err hLiveLe
               (by
@@ -1957,10 +1959,8 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           (stdin := stdin) (Rest := io.StdoutRes sc out ∗ io.StderrRes err)
           hAl0 hAl10 hAl40 hAl50 hAb0Ne hMap0Al8 hMap0Bd hMap40Ne hMap40Al8 hMap40Bd
           hLiveLe hCapLe hCapBud
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0, entries, m, M.liveCost entries, sc, rfl⟩))))))))))))))
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0, cap, 0, sc, rfl⟩)))))))))))))))
+          ⟨rfl, ab 0, entries, m, M.liveCost entries, sc, rfl⟩
+          ⟨rfl, ab 0, cap, 0, sc, rfl⟩
           (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 _ [] sc out err hCapBud hSc
               (fun hDF => by
@@ -2001,10 +2001,8 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         exact rmArmLen_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap) (bufPtr := bufPtr)
           (stdin := stdin) (Rest := io.StderrRes err)
           (printU64StackNeed := io.printU64StackNeed) (tls := tls) hmLt64
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, entries, m, rfl⟩))))))))))))))))
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inl ⟨rfl, rfl, BitVec.ofNat 64 m.length, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩))))))))))
+          ⟨rfl, ab 0 + 0x40#64, entries, m, rfl⟩
+          ⟨rfl, BitVec.ofNat 64 m.length, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩
           (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 entries m false _ err hLiveLe
               (by simp) hWeightRO hFold'))
@@ -2033,10 +2031,8 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
             io.StderrRes err) ?_
         exact rmArmIsEmpty_ok (envCtx := envCtx) (cfg := cfg) (QBuf := io.QBufPool) (vecCap := vecCap) (bufPtr := bufPtr)
           (stdin := stdin) (Rest := io.StderrRes err)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, entries, m, rfl⟩)))))))))))
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inl ⟨rfl, rfl, m.isEmpty, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩))))))))))))
+          ⟨rfl, ab 0 + 0x40#64, entries, m, rfl⟩
+          ⟨rfl, m.isEmpty, out, sc, M.liveCost entries, liveTableCount entries, rfl⟩
           (fun rcx22 rdx22 => X86.Entails.trans (by sep_perm)
             (hCont22 rcx22 rdx22 entries m false _ err hLiveLe
               (by
@@ -2070,8 +2066,7 @@ private theorem rmBlk30_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           (stdin := stdin)
           (Rest := M.Pool netBudget (M.liveCost entries) (liveTableCount entries) sc ∗
             io.StdoutRes sc out ∗ io.StderrRes err)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, entries, m, rfl⟩)))))))))))))))))
+          ⟨rfl, ab 0 + 0x40#64, entries, m, rfl⟩
           (fun rcx22 rdx22 entries' hLenEq hDelLe => by
             have hLC := liveCost_of_length_eq M hLenEq
             have hLT := liveTableCount_of_length_eq hLenEq
@@ -2175,8 +2170,7 @@ private theorem rmCmdLoop_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         exact rmBlk45_ok (envCtx := envCtx) (cfg := cfg) hAl0 hAl10 hAl40 hAl50
           hAb0Ne hMap0Al8 hMap0Bd hStdinLeCap hVecCap64 hLiveLe'
           (io.hPoolToExit vecCap bufPtr outExp.isEmpty) (io.hQBufExitZero bufPtr)
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-            (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0, entries', m', M.liveCost entries', outExp.isEmpty, rfl⟩))))))))))))))
+          ⟨rfl, ab 0, entries', m', M.liveCost entries', outExp.isEmpty, rfl⟩
           (X86.Entails.trans (by sep_perm) hBlk7)
           (fun rcx6 hPos => X86.Entails.trans (by sep_perm) (hBlk6 rcx6 hPos))
       | false =>
@@ -2759,7 +2753,7 @@ private theorem rmBlk8_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         [rcx6, .int .w64 codeVal, .int .w64 (BitVec.ofNat 64 vecCap)] :=
     fun rcx6 codeVal hCapPos hCodeEq =>
       rmBlk6_ok hStdinLeCap hVecCap64 hCapPos hCodeEq
-        (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bufPtr, vecCap, rfl⟩)))
+        ⟨rfl, bufPtr, vecCap, rfl⟩
         (hBlk7 codeVal hCodeEq)
   have hBlk5 : ∀ (rcx5 : Val) (codeVal : BitVec 64), codeVal.truncate 8 = exitCode →
       (rmVecHdrRes ab vecCap bufPtr stdin.length ∗
@@ -2884,9 +2878,8 @@ private theorem rmBlk8_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
               rmVecBufRes (fun vc bp => |==> io.QBufExit vc bp) vecCap bufPtr stdin ∗
               rmScratchFreePre ab ∗ io.StderrRes [] ∗ io.StdoutRes true []) ?_
           exact rmBlk47_ok rfl rfl
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-              ⟨rfl, rfl, ab 0 + 0x40#64, pl.atomAddr cliLineTooLongStrAtom.id, 21#64,
-                AsmCore.Process.bytesOfString "error: line too long\n", [], Or.inr ⟨rfl, rfl, rfl⟩, rfl⟩)))))))
+            ⟨rfl, ab 0 + 0x40#64, pl.atomAddr cliLineTooLongStrAtom.id, 21#64,
+              AsmCore.Process.bytesOfString "error: line too long\n", [], Or.inr ⟨rfl, rfl, rfl⟩, rfl⟩
             (fun rcx5 code5 hC5 => by
               have hBlk5' := hBlk5 rcx5 code5 (by rw [hC5, hExit1])
               rw [hOut1, hErr1] at hBlk5'
@@ -2898,8 +2891,7 @@ private theorem rmBlk8_ok {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           have hErrEq : errExp = (CaseStudies.Hashbrown.evalLines lines).2 := by simp [errExp, hTLF]
           exact rmBlk20_ok (M := M) (core := core) (netBudget := netBudget)
             hMap40Ne hMap40Al8 hMap40Bd (io.hQBufToPool vecCap bufPtr)
-            (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64,
-              io.QBufPool vecCap bufPtr ∗ M.Pool netBudget 0 0 true, rfl⟩))))
+            ⟨rfl, ab 0 + 0x40#64, io.QBufPool vecCap bufPtr ∗ M.Pool netBudget 0 0 true, rfl⟩
             (fun rcx23 rbx23 => by
               have hLoop := rmCmdLoop_ok (M := M) (core := core) (io := io) (outExp := outExp) (errExp := errExp)
                 hAl0 hAl10 hAl40 hAl50 hAb0Ne hMap0Al8 hMap0Bd hMap40Ne hMap40Al8 hMap40Bd hCmd60Bd
@@ -3040,7 +3032,7 @@ public theorem hbRustMain_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 6
   repeat refine ProofLib.V4.Tactics.wpOps_undef_erased (A := x86V4Arch) fun _ _ => ?_
   refine ProofLib.V4.Tactics.wpOps_call_erased_rule x86V4Arch envCtx callCfg ab (fun o _ => runCfg.onExit o)
     (spec := rustMainStdinV4Spec io.stdinHandle io.PStdin io.PRead)
-    (Or.inl ⟨rfl, rfl, rfl⟩)
+    ⟨rfl, rfl⟩
     (F := X86.ptsToU64 (ab 0 + 0x28#64) .full 0#64 ∗
           X86.ptsToU64 (ab 0 + 0x30#64) .full 1#64 ∗
           X86.ptsToU64 (ab 0 + 0x38#64) .full 0#64 ∗
@@ -3069,7 +3061,7 @@ public theorem hbRustMain_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 6
   refine wpOps_call_erased_args
     (argVals := [.int .w64 (ab 0 + 0x40#64), .int .w64 (ab 0 + 0x28#64), _, _, _, _])
     (spec := specRead) rfl
-    (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 0x40#64, ab 0 + 0x28#64, rfl⟩))
+    ⟨rfl, ab 0 + 0x40#64, ab 0 + 0x28#64, rfl⟩
     (F := X86.ptsToUninit (ab 0) 32 ∗ X86.ptsToUninit (ab 0 + 0x20#64) 8 ∗
           X86.ptsToUninit (ab 0 + 0x40#64 + 8#64) 24 ∗
           X86.ptsToUninit (ab 0 + 0x60#64) 24 ∗ X86.ptsToUninit (ab 0 + 0x78#64) 8 ∗

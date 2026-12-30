@@ -24,14 +24,17 @@
 //! # Key Types & Functions
 //! - [`read_elf_dwarf`] → [`DwarfObject`] ([`FoundFunction`]s + layouts keyed by name).
 //! - [`reachable_layouts`]: layouts referenced by a set of functions.
-//! - Submodule: [`cli`] (`layout` subcommand).
+//! - Submodules: [`cli`] (`layout` subcommand), [`go_layout`] (Go runtime/ABI layouts &
+//!   `.go.type` cross-checking), [`zlib`] (self-contained RFC 1950/1951 section decompressor).
 //!
 //! # When to Read This File
 //! - Read this file when a DWARF construct is rendered wrongly (types, locations, bitfields).
 
 pub mod cli;
+pub mod go_layout;
 #[cfg(test)]
 mod tests;
+pub mod zlib;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -45,6 +48,28 @@ pub use crate::untrusted_index::{
     DwarfFunctionInfo, DwarfLineEntry, DwarfMember, DwarfParam, DwarfTypeLayout, DwarfVarLocation,
     DwarfVariable,
 };
+
+/// Go-specific DWARF attribute: `abi.Kind` / `reflect.Kind` byte (`DW_FORM_data1`).
+pub const DW_AT_GO_KIND: DwAt = DwAt(0x2900);
+/// Go-specific DWARF attribute: map key type DIE reference (`DW_FORM_ref_addr`).
+pub const DW_AT_GO_KEY: DwAt = DwAt(0x2901);
+/// Go-specific DWARF attribute: slice/channel/map element type DIE reference (`DW_FORM_ref_addr`).
+pub const DW_AT_GO_ELEM: DwAt = DwAt(0x2902);
+/// Go-specific DWARF attribute: embedded struct field flag (`DW_FORM_flag`).
+pub const DW_AT_GO_EMBEDDED_FIELD: DwAt = DwAt(0x2903);
+/// Go-specific DWARF attribute: `.go.type` runtime type descriptor offset/address (`DW_FORM_addr`).
+pub const DW_AT_GO_RUNTIME_TYPE: DwAt = DwAt(0x2904);
+
+/// Go `abi.Kind` values used for type recognition and fallback sizing.
+pub const GO_KIND_CHAN: u64 = 18;
+pub const GO_KIND_FUNC: u64 = 19;
+pub const GO_KIND_INTERFACE: u64 = 20;
+pub const GO_KIND_MAP: u64 = 21;
+pub const GO_KIND_PTR: u64 = 22;
+pub const GO_KIND_SLICE: u64 = 23;
+pub const GO_KIND_STRING: u64 = 24;
+pub const GO_KIND_STRUCT: u64 = 25;
+pub const GO_KIND_UNSAFE_POINTER: u64 = 26;
 
 /// Synthetic address of `offset` in allocated ELF section `sec` (`sec >= 1`, so never 0).
 fn synth(sec: usize, offset: u64) -> u64 {
@@ -95,6 +120,8 @@ pub struct DwarfObject {
     pub layouts: BTreeMap<String, DwarfTypeLayout>,
     /// Every source file named by a line table (headers included), deduplicated.
     pub files: BTreeSet<String>,
+    /// Non-zero `DW_AT_go_runtime_type` offsets/addresses keyed by [`DwarfTypeLayout::name`].
+    pub go_runtime_types: BTreeMap<String, u64>,
 }
 
 impl DwarfObject {
@@ -105,6 +132,9 @@ impl DwarfObject {
             self.layouts.entry(k).or_insert(v);
         }
         self.files.extend(other.files);
+        for (k, v) in other.go_runtime_types {
+            self.go_runtime_types.entry(k).or_insert(v);
+        }
     }
 
     /// Find a function by its qualified DWARF name (e.g. `Derived::get`) or its linkage / ELF
@@ -118,12 +148,12 @@ impl DwarfObject {
 
 fn is_alloc(sec: &object::Section<'_, '_>) -> bool {
     match sec.flags() {
-        object::SectionFlags::Elf { sh_flags } => sh_flags & u64::from(object::elf::SHF_ALLOC) != 0,
+        object::SectionFlags::Elf { sh_flags, .. } => (sh_flags.0 & object::elf::SHF_ALLOC.0) != 0,
         _ => false,
     }
 }
 
-/// Read the DWARF of the relocatable ELF object `elf` (empty result if it has none).
+/// Read the DWARF of the ELF object or binary `elf` (empty result if it has none).
 pub fn read_elf_dwarf(elf: &[u8]) -> Result<DwarfObject> {
     let file = object::File::parse(elf).context("not an object file")?;
     let endian = if file.is_little_endian() {
@@ -131,14 +161,23 @@ pub fn read_elf_dwarf(elf: &[u8]) -> Result<DwarfObject> {
     } else {
         gimli::RunTimeEndian::Big
     };
-    // Section data and relocations of every `.debug_*` section.
+    // Section data (decompressed if `SHF_COMPRESSED` or `.zdebug_*`) and relocations of every
+    // `.debug_*` / `.zdebug_*` section.
     let mut data: HashMap<String, (Cow<'_, [u8]>, RelocMap)> = HashMap::new();
     for sec in file.sections() {
-        let Ok(name) = sec.name() else { continue };
-        if !name.starts_with(".debug_") {
+        let Ok(raw_name) = sec.name() else { continue };
+        let canonical_name: Cow<'_, str> = if raw_name.starts_with(".debug_") {
+            Cow::Borrowed(raw_name)
+        } else if let Some(rest) = raw_name.strip_prefix(".zdebug_") {
+            Cow::Owned(format!(".debug_{rest}"))
+        } else {
+            continue;
+        };
+        if raw_name.starts_with(".zdebug_") && data.contains_key(canonical_name.as_ref()) {
             continue;
         }
-        let bytes = sec.uncompressed_data().unwrap_or(Cow::Borrowed(&[]));
+        let bytes = zlib::decompress_elf_section(&sec)
+            .with_context(|| format!("failed to read/decompress DWARF section `{raw_name}`"))?;
         let mut relocs = HashMap::new();
         for (off, rel) in sec.relocations() {
             let (target_sec, sym_value) = match rel.target() {
@@ -170,7 +209,7 @@ pub fn read_elf_dwarf(elf: &[u8]) -> Result<DwarfObject> {
             }
             relocs.insert(off as usize, value);
         }
-        data.insert(name.to_string(), (bytes, RelocMap(Rc::new(relocs))));
+        data.insert(canonical_name.into_owned(), (bytes, RelocMap(Rc::new(relocs))));
     }
     if !data.contains_key(".debug_info") {
         return Ok(DwarfObject::default());
@@ -206,17 +245,16 @@ pub fn read_elf_dwarf(elf: &[u8]) -> Result<DwarfObject> {
             .unwrap_or_default()
     };
 
+    // Parse all compilation units upfront so cross-CU `DW_FORM_ref_addr` (`DebugInfoRef`)
+    // attributes resolve cleanly before extracting layouts and functions.
+    let ctx = DwarfCtx::new(&dwarf)?;
     let mut out = DwarfObject::default();
-    let mut units = dwarf.units();
-    while let Some(header) = units
-        .next()
-        .map_err(|e| anyhow!("DWARF unit header: {e}"))?
-    {
-        let unit = dwarf.unit(header).map_err(|e| anyhow!("DWARF unit: {e}"))?;
-        let cu = UnitCtx::new(&dwarf, &unit).map_err(|e| anyhow!("DWARF DIEs: {e}"))?;
-        out.files.extend(cu.files.values().cloned());
-        cu.collect_layouts(&mut out.layouts);
-        for f in cu.collect_functions() {
+    for u in &ctx.units {
+        out.files.extend(u.files.values().cloned());
+    }
+    ctx.collect_layouts(&mut out.layouts, &mut out.go_runtime_types);
+    for cu_idx in 0..ctx.units.len() {
+        for f in ctx.collect_functions(cu_idx) {
             let sec = synth_section(f.low);
             let sec_off = f.low & 0xffff_ffff;
             let elf_sym = func_syms.get(&(sec, sec_off)).cloned();
@@ -261,140 +299,192 @@ struct Inlined {
     text: String,
 }
 
-struct UnitCtx<'d, Rd: Reader<Offset = usize>> {
-    dwarf: &'d gimli::Dwarf<Rd>,
-    unit: &'d gimli::Unit<Rd>,
+/// Cross-CU handle to a DIE (`(unit_index, die_index)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct DieRef {
+    cu: usize,
+    die: usize,
+}
+
+/// One parsed compilation unit, ready for intra- and cross-CU DIE lookups.
+struct ParsedUnit<Rd: Reader<Offset = usize>> {
+    unit: gimli::Unit<Rd>,
     dies: Vec<Die<Rd>>,
     by_off: HashMap<usize, usize>,
     language: String,
     is_c: bool,
+    is_go: bool,
     /// File index → path (as numbered by `DW_AT_decl_file` / line rows).
     files: BTreeMap<u64, String>,
     /// Line rows `(synthetic address, file index, line)`, sorted by address.
     rows: Vec<(u64, u64, u64)>,
 }
 
+/// Multi-CU DWARF context supporting both unit-local (`UnitRef`) and cross-CU
+/// (`DebugInfoRef` / `DW_FORM_ref_addr`) DIE references.
+struct DwarfCtx<'d, Rd: Reader<Offset = usize>> {
+    dwarf: &'d gimli::Dwarf<Rd>,
+    units: Vec<ParsedUnit<Rd>>,
+    /// Global `.debug_info` byte offset (`cu_header_offset + unit_offset`) → [`DieRef`].
+    by_debug_info_off: HashMap<usize, DieRef>,
+}
+
 const MAX_DEPTH: usize = 12;
 
-impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
-    fn new(dwarf: &'d gimli::Dwarf<Rd>, unit: &'d gimli::Unit<Rd>) -> gimli::Result<Self> {
-        let mut dies: Vec<Die<Rd>> = Vec::new();
-        let mut by_off = HashMap::new();
-        let mut stack: Vec<usize> = Vec::new();
-        let mut depth: isize = 0;
-        let mut cursor = unit.entries();
-        while let Some((delta, entry)) = cursor.next_dfs()? {
-            depth += delta;
-            stack.truncate(depth.max(0) as usize);
-            let parent = stack.last().copied();
-            let idx = dies.len();
-            let mut attrs = Vec::new();
-            let mut it = entry.attrs();
-            while let Some(a) = it.next()? {
-                attrs.push((a.name(), a.value()));
+impl<'d, Rd: Reader<Offset = usize>> DwarfCtx<'d, Rd> {
+    fn new(dwarf: &'d gimli::Dwarf<Rd>) -> Result<Self> {
+        let mut units_vec: Vec<ParsedUnit<Rd>> = Vec::new();
+        let mut by_debug_info_off: HashMap<usize, DieRef> = HashMap::new();
+        let mut iter = dwarf.units();
+        while let Some(header) = iter
+            .next()
+            .map_err(|e| anyhow!("DWARF unit header: {e}"))?
+        {
+            let header_off = header.offset().to_debug_info_offset(&header).map(|o| o.0);
+            let unit = dwarf.unit(header).map_err(|e| anyhow!("DWARF unit: {e}"))?;
+            let cu_idx = units_vec.len();
+            let mut dies: Vec<Die<Rd>> = Vec::new();
+            let mut by_off = HashMap::new();
+            let mut stack: Vec<usize> = Vec::new();
+            let mut cursor = unit.entries();
+            while let Some(entry) = cursor
+                .next_dfs()
+                .map_err(|e| anyhow!("DWARF DIEs: {e}"))?
+            {
+                let depth = entry.depth();
+                stack.truncate(depth.max(0) as usize);
+                let parent = stack.last().copied();
+                let idx = dies.len();
+                let attrs = entry
+                    .attrs()
+                    .iter()
+                    .map(|a| (a.name(), a.value()))
+                    .collect();
+                dies.push(Die {
+                    tag: entry.tag(),
+                    parent,
+                    children: Vec::new(),
+                    attrs,
+                });
+                if let Some(p) = parent {
+                    dies[p].children.push(idx);
+                }
+                let unit_off = entry.offset().0;
+                by_off.insert(unit_off, idx);
+                if let Some(base) = header_off {
+                    by_debug_info_off.insert(
+                        base + unit_off,
+                        DieRef {
+                            cu: cu_idx,
+                            die: idx,
+                        },
+                    );
+                }
+                stack.push(idx);
             }
-            dies.push(Die {
-                tag: entry.tag(),
-                parent,
-                children: Vec::new(),
-                attrs,
+
+            let mut language = String::new();
+            let mut is_go = false;
+            let mut is_c = true;
+            if let Some(AttributeValue::Language(l)) = dies
+                .first()
+                .and_then(|d| d.attrs.iter().find(|(n, _)| *n == dw::DW_AT_language))
+                .map(|(_, v)| v.clone())
+            {
+                let s = l.static_string().unwrap_or("DW_LANG_unknown");
+                language = s.trim_start_matches("DW_LANG_").to_string();
+                is_go = matches!(l, dw::DW_LANG_Go);
+                is_c = !is_go
+                    && !matches!(l, dw::DW_LANG_Rust)
+                    && !language.starts_with("C_plus_plus");
+            }
+
+            let mut files = BTreeMap::new();
+            let mut rows_vec = Vec::new();
+            if let Some(program) = unit.line_program.clone() {
+                let header = program.header().clone();
+                let n = header.file_names().len() as u64;
+                let first = if header.version() >= 5 { 0 } else { 1 };
+                for i in first..first + n {
+                    if let Some(f) = header.file(i) {
+                        files.insert(i, render_unit_file(dwarf, &unit, &header, f));
+                    }
+                }
+                let mut rows = program.rows();
+                while let Some((_, row)) = rows
+                    .next_row()
+                    .map_err(|e| anyhow!("DWARF line rows: {e}"))?
+                {
+                    if row.end_sequence() {
+                        continue;
+                    }
+                    if let Some(line) = row.line() {
+                        rows_vec.push((row.address(), row.file_index(), line.get()));
+                    }
+                }
+                rows_vec.sort_by_key(|r| r.0);
+            }
+
+            units_vec.push(ParsedUnit {
+                unit,
+                dies,
+                by_off,
+                language,
+                is_c,
+                is_go,
+                files,
+                rows: rows_vec,
             });
-            if let Some(p) = parent {
-                dies[p].children.push(idx);
-            }
-            by_off.insert(entry.offset().0, idx);
-            stack.push(idx);
         }
-        let mut ctx = UnitCtx {
+
+        Ok(Self {
             dwarf,
-            unit,
-            dies,
-            by_off,
-            language: String::new(),
-            is_c: true,
-            files: BTreeMap::new(),
-            rows: Vec::new(),
-        };
-        if let Some(AttributeValue::Language(l)) = ctx.attr(0, dw::DW_AT_language) {
-            let s = l.static_string().unwrap_or("DW_LANG_unknown");
-            ctx.language = s.trim_start_matches("DW_LANG_").to_string();
-            ctx.is_c = !matches!(l, dw::DW_LANG_Rust) && !ctx.language.starts_with("C_plus_plus");
-        }
-        if let Some(program) = unit.line_program.clone() {
-            let header = program.header().clone();
-            let n = header.file_names().len() as u64;
-            let first = if header.version() >= 5 { 0 } else { 1 };
-            for i in first..first + n {
-                if let Some(f) = header.file(i) {
-                    ctx.files.insert(i, ctx.render_file(&header, f));
-                }
-            }
-            let mut rows = program.rows();
-            while let Some((_, row)) = rows.next_row()? {
-                if row.end_sequence() {
-                    continue;
-                }
-                if let Some(line) = row.line() {
-                    ctx.rows.push((row.address(), row.file_index(), line.get()));
-                }
-            }
-            ctx.rows.sort_by_key(|r| r.0);
-        }
-        Ok(ctx)
+            units: units_vec,
+            by_debug_info_off,
+        })
     }
 
-    fn string(&self, v: AttributeValue<Rd>) -> Option<String> {
-        let r = self.dwarf.attr_string(self.unit, v).ok()?;
+    fn die(&self, r: DieRef) -> &Die<Rd> {
+        &self.units[r.cu].dies[r.die]
+    }
+
+    fn string(&self, cu: usize, v: AttributeValue<Rd>) -> Option<String> {
+        let r = self.dwarf.attr_string(&self.units[cu].unit, v).ok()?;
         r.to_string_lossy().ok().map(|s| s.into_owned())
     }
 
-    fn render_file(
-        &self,
-        header: &gimli::LineProgramHeader<Rd>,
-        file: &gimli::FileEntry<Rd>,
-    ) -> String {
-        let name = self.string(file.path_name()).unwrap_or_default();
-        if name.starts_with('/') {
-            return name;
-        }
-        let mut dir = file
-            .directory(header)
-            .and_then(|d| self.string(d))
-            .unwrap_or_default();
-        if !dir.starts_with('/')
-            && let Some(cd) = self
-                .unit
-                .comp_dir
-                .as_ref()
-                .and_then(|c| c.to_string_lossy().ok())
-        {
-            dir = join_path(&cd, &dir);
-        }
-        join_path(&dir, &name)
-    }
-
-    fn attr(&self, idx: usize, at: DwAt) -> Option<AttributeValue<Rd>> {
-        self.dies[idx]
+    fn attr(&self, r: DieRef, at: DwAt) -> Option<AttributeValue<Rd>> {
+        self.die(r)
             .attrs
             .iter()
             .find(|(n, _)| *n == at)
             .map(|(_, v)| v.clone())
     }
 
-    /// Target DIE index of a same-unit reference attribute.
-    fn ref_attr(&self, idx: usize, at: DwAt) -> Option<usize> {
-        match self.attr(idx, at)? {
-            AttributeValue::UnitRef(o) => self.by_off.get(&o.0).copied(),
+    /// Resolve a `UnitRef` (relative to `cu`) or `DebugInfoRef` (cross-CU `.debug_info` offset).
+    fn resolve_ref(&self, cu: usize, v: AttributeValue<Rd>) -> Option<DieRef> {
+        match v {
+            AttributeValue::UnitRef(o) => self.units[cu]
+                .by_off
+                .get(&o.0)
+                .map(|&die| DieRef { cu, die }),
+            AttributeValue::DebugInfoRef(o) => self.by_debug_info_off.get(&o.0).copied(),
             _ => None,
         }
     }
 
-    /// `at` on `idx`, else on its `DW_AT_abstract_origin` / `DW_AT_specification` chain.
-    fn attr_follow(&self, idx: usize, at: DwAt) -> Option<AttributeValue<Rd>> {
-        let mut cur = idx;
+    /// Target DIE of a reference attribute (intra-CU or cross-CU `DW_FORM_ref_addr`).
+    fn ref_attr(&self, r: DieRef, at: DwAt) -> Option<DieRef> {
+        self.resolve_ref(r.cu, self.attr(r, at)?)
+    }
+
+    /// `at` on `r`, else on its `DW_AT_abstract_origin` / `DW_AT_specification` chain.
+    /// Returns `(owning_cu, attr_value)` so unit-relative values resolve in the owning CU.
+    fn attr_follow(&self, r: DieRef, at: DwAt) -> Option<(usize, AttributeValue<Rd>)> {
+        let mut cur = r;
         for _ in 0..4 {
             if let Some(v) = self.attr(cur, at) {
-                return Some(v);
+                return Some((cur.cu, v));
             }
             cur = self
                 .ref_attr(cur, dw::DW_AT_abstract_origin)
@@ -405,90 +495,119 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
 
     /// Follow `DW_AT_abstract_origin` / `DW_AT_specification` to the originating declaration DIE
     /// (needed for out-of-line C++ member definitions whose lexical scope is the enclosing class).
-    fn decl_die(&self, mut idx: usize) -> usize {
+    fn decl_die(&self, mut r: DieRef) -> DieRef {
         for _ in 0..4 {
             match self
-                .ref_attr(idx, dw::DW_AT_abstract_origin)
-                .or_else(|| self.ref_attr(idx, dw::DW_AT_specification))
+                .ref_attr(r, dw::DW_AT_abstract_origin)
+                .or_else(|| self.ref_attr(r, dw::DW_AT_specification))
             {
-                Some(next) => idx = next,
+                Some(next) => r = next,
                 None => break,
             }
         }
-        idx
+        r
     }
 
-    fn name(&self, idx: usize) -> Option<String> {
-        self.attr_follow(idx, dw::DW_AT_name)
-            .and_then(|v| self.string(v))
+    fn name(&self, r: DieRef) -> Option<String> {
+        let (cu, v) = self.attr_follow(r, dw::DW_AT_name)?;
+        self.string(cu, v)
     }
 
-    fn linkage_name(&self, idx: usize) -> Option<String> {
-        self.attr_follow(idx, dw::DW_AT_linkage_name)
-            .or_else(|| self.attr_follow(idx, dw::DW_AT_MIPS_linkage_name))
-            .and_then(|v| self.string(v))
-            .filter(|s| !s.is_empty())
+    fn linkage_name(&self, r: DieRef) -> Option<String> {
+        let (cu, v) = self
+            .attr_follow(r, dw::DW_AT_linkage_name)
+            .or_else(|| self.attr_follow(r, dw::DW_AT_MIPS_linkage_name))?;
+        self.string(cu, v).filter(|s| !s.is_empty())
     }
 
-    fn udata(&self, idx: usize, at: DwAt) -> Option<u64> {
-        self.attr_follow(idx, at).and_then(|v| v.udata_value())
+    fn udata(&self, r: DieRef, at: DwAt) -> Option<u64> {
+        self.attr_follow(r, at).and_then(|(_, v)| v.udata_value())
     }
 
-    fn decl(&self, idx: usize) -> (String, u64) {
-        let file = match self.attr_follow(idx, dw::DW_AT_decl_file) {
-            Some(AttributeValue::FileIndex(i)) => self.files.get(&i).cloned().unwrap_or_default(),
-            Some(v) => v
+    fn go_kind(&self, r: DieRef) -> Option<u64> {
+        self.udata(r, DW_AT_GO_KIND)
+    }
+
+    /// Non-zero `DW_AT_go_runtime_type` offset/address if present on `r`.
+    fn go_runtime_type(&self, r: DieRef) -> Option<u64> {
+        let (_, v) = self.attr_follow(r, DW_AT_GO_RUNTIME_TYPE)?;
+        let addr = match v {
+            AttributeValue::Addr(a) => Some(a),
+            other => other.udata_value(),
+        }?;
+        (addr != 0).then_some(addr)
+    }
+
+    fn decl(&self, r: DieRef) -> (String, u64) {
+        let file = match self.attr_follow(r, dw::DW_AT_decl_file) {
+            Some((cu, AttributeValue::FileIndex(i))) => {
+                self.units[cu].files.get(&i).cloned().unwrap_or_default()
+            }
+            Some((cu, v)) => v
                 .udata_value()
-                .and_then(|i| self.files.get(&i).cloned())
+                .and_then(|i| self.units[cu].files.get(&i).cloned())
                 .unwrap_or_default(),
             None => String::new(),
         };
-        (file, self.udata(idx, dw::DW_AT_decl_line).unwrap_or(0))
+        (file, self.udata(r, dw::DW_AT_decl_line).unwrap_or(0))
     }
 
-    fn type_of(&self, idx: usize) -> Option<usize> {
-        match self.attr_follow(idx, dw::DW_AT_type)? {
-            AttributeValue::UnitRef(o) => self.by_off.get(&o.0).copied(),
-            _ => None,
-        }
+    fn type_of(&self, r: DieRef) -> Option<DieRef> {
+        let (cu, v) = self.attr_follow(r, dw::DW_AT_type)?;
+        self.resolve_ref(cu, v)
+    }
+
+    fn ref_attr_follow(&self, r: DieRef, at: DwAt) -> Option<DieRef> {
+        let (cu, v) = self.attr_follow(r, at)?;
+        self.resolve_ref(cu, v)
     }
 
     /// C++ / Rust: `a::b::Name` from enclosing namespace/struct/class/union DIEs.
-    fn qualified(&self, idx: usize, name: &str) -> String {
-        if self.is_c {
+    /// C and Go keep names verbatim (Go names already include their package prefix).
+    fn qualified(&self, r: DieRef, name: &str) -> String {
+        if self.units[r.cu].is_c || self.units[r.cu].is_go {
             return name.to_string();
         }
         let mut parts = vec![name.to_string()];
-        let mut cur = self.dies[idx].parent;
+        let mut cur = self.die(r).parent;
         while let Some(p) = cur {
-            let tag = self.dies[p].tag;
+            let pr = DieRef { cu: r.cu, die: p };
+            let tag = self.die(pr).tag;
             if (tag == dw::DW_TAG_namespace
                 || tag == dw::DW_TAG_structure_type
                 || tag == dw::DW_TAG_class_type
                 || tag == dw::DW_TAG_union_type)
-                && let Some(n) = self.name(p)
+                && let Some(n) = self.name(pr)
             {
                 parts.push(n);
             }
-            cur = self.dies[p].parent;
+            cur = self.die(pr).parent;
         }
         parts.reverse();
         parts.join("::")
     }
 
-    /// Layout key of an aggregate DIE (`struct foo`, `union <anon@f.c:3>`, Rust path).
-    fn aggregate_key(&self, idx: usize) -> String {
-        let kind = match self.dies[idx].tag {
+    /// Layout key of an aggregate DIE (`struct foo`, `union <anon@f.c:3>`, Rust/Go path).
+    fn aggregate_key(&self, r: DieRef) -> String {
+        let kind = match self.die(r).tag {
             dw::DW_TAG_union_type => "union",
             dw::DW_TAG_class_type => "class",
             dw::DW_TAG_enumeration_type => "enum",
             _ => "struct",
         };
-        match self.name(idx) {
-            Some(n) if self.is_c => format!("{kind} {n}"),
-            Some(n) => self.qualified(idx, &n),
+        match self.name(r) {
+            Some(n) if self.units[r.cu].is_c => format!("{kind} {n}"),
+            Some(n) => self.qualified(r, &n),
             None => {
-                let (f, l) = self.decl(idx);
+                if self.go_kind(r) == Some(GO_KIND_SLICE)
+                    && let Some(elem) = self.ref_attr_follow(r, DW_AT_GO_ELEM)
+                {
+                    return format!("[]{}", self.type_name(Some(elem), 1));
+                }
+                if self.go_kind(r) == Some(GO_KIND_STRING) {
+                    return "string".into();
+                }
+                let (f, l) = self.decl(r);
                 let base = f.rsplit('/').next().unwrap_or(&f).to_string();
                 format!("{kind} <anon@{base}:{l}>")
             }
@@ -503,34 +622,34 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
     }
 
     /// Strip typedefs and cv-qualifiers.
-    fn strip(&self, mut idx: usize) -> usize {
+    fn strip(&self, mut r: DieRef) -> DieRef {
         for _ in 0..MAX_DEPTH {
-            match self.dies[idx].tag {
+            match self.die(r).tag {
                 dw::DW_TAG_typedef
                 | dw::DW_TAG_const_type
                 | dw::DW_TAG_volatile_type
                 | dw::DW_TAG_restrict_type
-                | dw::DW_TAG_atomic_type => match self.type_of(idx) {
-                    Some(t) => idx = t,
-                    None => return idx,
+                | dw::DW_TAG_atomic_type => match self.type_of(r) {
+                    Some(t) => r = t,
+                    None => return r,
                 },
-                _ => return idx,
+                _ => return r,
             }
         }
-        idx
+        r
     }
 
     /// Layout key of the aggregate type `ty` resolves to (through typedefs / cv).
-    fn aggregate_of(&self, ty: usize) -> Option<String> {
+    fn aggregate_of(&self, ty: DieRef) -> Option<String> {
         let s = self.strip(ty);
-        Self::is_aggregate(self.dies[s].tag).then(|| self.aggregate_key(s))
+        Self::is_aggregate(self.die(s).tag).then(|| self.aggregate_key(s))
     }
 
     /// Layout key of the aggregate a pointer type `ty` points to.
-    fn pointee_of(&self, ty: usize) -> Option<String> {
+    fn pointee_of(&self, ty: DieRef) -> Option<String> {
         let s = self.strip(ty);
         if !matches!(
-            self.dies[s].tag,
+            self.die(s).tag,
             dw::DW_TAG_pointer_type | dw::DW_TAG_reference_type | dw::DW_TAG_rvalue_reference_type
         ) {
             return None;
@@ -538,22 +657,44 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
         self.aggregate_of(self.type_of(s)?)
     }
 
-    /// Render a type as C (or Rust, from its DWARF names).
-    fn type_name(&self, ty: Option<usize>, depth: usize) -> String {
-        let Some(idx) = ty else {
+    /// Render a type as C, Rust, or Go (from its DWARF names and Go-specific attributes).
+    fn type_name(&self, ty: Option<DieRef>, depth: usize) -> String {
+        let Some(r) = ty else {
             return "void".into();
         };
         if depth > MAX_DEPTH {
             return "...".into();
         }
-        let die = &self.dies[idx];
-        let inner = || self.type_name(self.type_of(idx), depth + 1);
+        let die = self.die(r);
+        let inner = || self.type_name(self.type_of(r), depth + 1);
         match die.tag {
-            dw::DW_TAG_base_type | dw::DW_TAG_typedef | dw::DW_TAG_unspecified_type => {
-                self.name(idx).unwrap_or_else(|| "?".into())
+            dw::DW_TAG_base_type | dw::DW_TAG_unspecified_type => {
+                self.name(r).unwrap_or_else(|| "?".into())
+            }
+            dw::DW_TAG_typedef => {
+                if let Some(n) = self.name(r) {
+                    return n;
+                }
+                match self.go_kind(r) {
+                    Some(GO_KIND_CHAN) => {
+                        let elem = self.ref_attr_follow(r, DW_AT_GO_ELEM);
+                        format!("chan {}", self.type_name(elem, depth + 1))
+                    }
+                    Some(GO_KIND_MAP) => {
+                        let key = self.ref_attr_follow(r, DW_AT_GO_KEY);
+                        let elem = self.ref_attr_follow(r, DW_AT_GO_ELEM);
+                        format!(
+                            "map[{}]{}",
+                            self.type_name(key, depth + 1),
+                            self.type_name(elem, depth + 1)
+                        )
+                    }
+                    Some(GO_KIND_INTERFACE) => "interface {}".into(),
+                    _ => "?".into(),
+                }
             }
             t if Self::is_aggregate(t) || t == dw::DW_TAG_enumeration_type => {
-                self.aggregate_key(idx)
+                self.aggregate_key(r)
             }
             dw::DW_TAG_const_type => format!("const {}", inner()),
             dw::DW_TAG_volatile_type => format!("volatile {}", inner()),
@@ -562,7 +703,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             dw::DW_TAG_pointer_type
             | dw::DW_TAG_reference_type
             | dw::DW_TAG_rvalue_reference_type => {
-                if let Some(n) = self.name(idx) {
+                if let Some(n) = self.name(r) {
                     return n;
                 }
                 let sigil = match die.tag {
@@ -570,10 +711,10 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
                     dw::DW_TAG_rvalue_reference_type => "&&",
                     _ => "*",
                 };
-                match self.type_of(idx) {
+                match self.type_of(r) {
                     Some(t)
                         if die.tag == dw::DW_TAG_pointer_type
-                            && self.dies[t].tag == dw::DW_TAG_subroutine_type =>
+                            && self.die(t).tag == dw::DW_TAG_subroutine_type =>
                     {
                         self.fn_type_name(t, depth + 1, "(*)")
                     }
@@ -583,36 +724,41 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             dw::DW_TAG_array_type => {
                 let mut dims = String::new();
                 for &c in &die.children {
-                    if self.dies[c].tag != dw::DW_TAG_subrange_type {
+                    let cr = DieRef { cu: r.cu, die: c };
+                    if self.die(cr).tag != dw::DW_TAG_subrange_type {
                         continue;
                     }
-                    match self.array_count(c) {
+                    match self.array_count(cr) {
                         Some(n) => dims.push_str(&format!("[{n}]")),
                         None => dims.push_str("[]"),
                     }
                 }
                 format!("{}{dims}", inner())
             }
-            dw::DW_TAG_subroutine_type => self.fn_type_name(idx, depth, ""),
-            _ => self.name(idx).unwrap_or_else(|| format!("<{}>", die.tag)),
+            dw::DW_TAG_subroutine_type => self.fn_type_name(r, depth, ""),
+            _ => self.name(r).unwrap_or_else(|| format!("<{}>", die.tag)),
         }
     }
 
-    fn fn_type_name(&self, idx: usize, depth: usize, declarator: &str) -> String {
-        let args: Vec<String> = self.dies[idx]
+    fn fn_type_name(&self, r: DieRef, depth: usize, declarator: &str) -> String {
+        let args: Vec<String> = self
+            .die(r)
             .children
             .iter()
-            .filter(|&&c| self.dies[c].tag == dw::DW_TAG_formal_parameter)
-            .map(|&c| self.type_name(self.type_of(c), depth + 1))
+            .filter_map(|&c| {
+                let cr = DieRef { cu: r.cu, die: c };
+                (self.die(cr).tag == dw::DW_TAG_formal_parameter)
+                    .then(|| self.type_name(self.type_of(cr), depth + 1))
+            })
             .collect();
         format!(
             "{} {declarator}({})",
-            self.type_name(self.type_of(idx), depth + 1),
+            self.type_name(self.type_of(r), depth + 1),
             args.join(", ")
         )
     }
 
-    fn array_count(&self, subrange: usize) -> Option<u64> {
+    fn array_count(&self, subrange: DieRef) -> Option<u64> {
         if let Some(n) = self.udata(subrange, dw::DW_AT_count) {
             return Some(n);
         }
@@ -621,26 +767,28 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             .udata_value()
             .or_else(|| ub.sdata_value().map(|s| s as u64))?;
         // An upper bound of -1 encodes a flexible array member.
-        (ub != u64::MAX).then(|| ub + 1 - self.udata(subrange, dw::DW_AT_lower_bound).unwrap_or(0))
+        (ub != u64::MAX)
+            .then(|| ub + 1 - self.udata(subrange, dw::DW_AT_lower_bound).unwrap_or(0))
     }
 
-    fn type_size(&self, ty: Option<usize>, depth: usize) -> Option<u64> {
-        let idx = ty?;
+    fn type_size(&self, ty: Option<DieRef>, depth: usize) -> Option<u64> {
+        let r = ty?;
         if depth > MAX_DEPTH {
             return None;
         }
-        if let Some(n) = self.udata(idx, dw::DW_AT_byte_size) {
+        if let Some(n) = self.udata(r, dw::DW_AT_byte_size) {
             return Some(n);
         }
-        match self.dies[idx].tag {
+        let by_tag = match self.die(r).tag {
             dw::DW_TAG_pointer_type
             | dw::DW_TAG_reference_type
             | dw::DW_TAG_rvalue_reference_type => Some(8),
             dw::DW_TAG_array_type => {
-                let mut n = self.type_size(self.type_of(idx), depth + 1)?;
-                for &c in &self.dies[idx].children {
-                    if self.dies[c].tag == dw::DW_TAG_subrange_type {
-                        n = n.saturating_mul(self.array_count(c).unwrap_or(0));
+                let mut n = self.type_size(self.type_of(r), depth + 1)?;
+                for &c in &self.die(r).children {
+                    let cr = DieRef { cu: r.cu, die: c };
+                    if self.die(cr).tag == dw::DW_TAG_subrange_type {
+                        n = n.saturating_mul(self.array_count(cr).unwrap_or(0));
                     }
                 }
                 Some(n)
@@ -649,31 +797,47 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             | dw::DW_TAG_const_type
             | dw::DW_TAG_volatile_type
             | dw::DW_TAG_restrict_type
-            | dw::DW_TAG_atomic_type => self.type_size(self.type_of(idx), depth + 1),
+            | dw::DW_TAG_atomic_type => self.type_size(self.type_of(r), depth + 1),
+            _ => None,
+        };
+        if by_tag.is_some() {
+            return by_tag;
+        }
+        match self.go_kind(r) {
+            Some(GO_KIND_SLICE) => Some(24),
+            Some(GO_KIND_STRING | GO_KIND_INTERFACE) => Some(16),
+            Some(GO_KIND_CHAN | GO_KIND_MAP | GO_KIND_PTR | GO_KIND_FUNC | GO_KIND_UNSAFE_POINTER) => {
+                Some(8)
+            }
             _ => None,
         }
     }
 
-    fn type_align(&self, ty: Option<usize>, depth: usize) -> u64 {
-        let Some(idx) = ty else { return 1 };
+    fn type_align(&self, ty: Option<DieRef>, depth: usize) -> u64 {
+        let Some(r) = ty else { return 1 };
         if depth > MAX_DEPTH {
             return 1;
         }
-        if let Some(a) = self.udata(idx, dw::DW_AT_alignment) {
+        if let Some(a) = self.udata(r, dw::DW_AT_alignment) {
             return a.max(1);
         }
-        let s = self.strip(idx);
-        if s != idx {
+        let s = self.strip(r);
+        if s != r {
             return self.type_align(Some(s), depth + 1);
         }
-        match self.dies[s].tag {
-            t if Self::is_aggregate(t) => self.dies[s]
+        match self.die(s).tag {
+            t if Self::is_aggregate(t) => self
+                .die(s)
                 .children
                 .iter()
-                .filter(|&&c| {
-                    matches!(self.dies[c].tag, dw::DW_TAG_member | dw::DW_TAG_inheritance)
+                .filter_map(|&c| {
+                    let cr = DieRef { cu: s.cu, die: c };
+                    matches!(
+                        self.die(cr).tag,
+                        dw::DW_TAG_member | dw::DW_TAG_inheritance
+                    )
+                    .then(|| self.type_align(self.type_of(cr), depth + 1))
                 })
-                .map(|&c| self.type_align(self.type_of(c), depth + 1))
                 .max()
                 .unwrap_or(1),
             dw::DW_TAG_array_type => self.type_align(self.type_of(s), depth + 1),
@@ -681,58 +845,79 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
         }
     }
 
-    fn collect_layouts(&self, out: &mut BTreeMap<String, DwarfTypeLayout>) {
+    fn collect_layouts(
+        &self,
+        out: &mut BTreeMap<String, DwarfTypeLayout>,
+        go_runtime_types: &mut BTreeMap<String, u64>,
+    ) {
         let mut typedefs: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (i, d) in self.dies.iter().enumerate() {
-            if d.tag == dw::DW_TAG_typedef
-                && let (Some(n), Some(t)) = (self.name(i), self.type_of(i))
-                && let Some(k) = self.aggregate_of(t)
-            {
-                typedefs.entry(k).or_default().push(self.qualified(i, &n));
+        for (cu_idx, u) in self.units.iter().enumerate() {
+            for (i, d) in u.dies.iter().enumerate() {
+                let r = DieRef { cu: cu_idx, die: i };
+                if d.tag == dw::DW_TAG_typedef
+                    && let (Some(n), Some(t)) = (self.name(r), self.type_of(r))
+                    && let Some(k) = self.aggregate_of(t)
+                {
+                    let q = self.qualified(r, &n);
+                    if q != k {
+                        typedefs.entry(k.clone()).or_default().push(q);
+                    }
+                    if let Some(rt) = self.go_runtime_type(r) {
+                        go_runtime_types.entry(k).or_insert(rt);
+                    }
+                }
             }
         }
-        for (i, d) in self.dies.iter().enumerate() {
-            if !Self::is_aggregate(d.tag) || self.attr(i, dw::DW_AT_declaration).is_some() {
-                continue;
-            }
-            let Some(byte_size) = self.udata(i, dw::DW_AT_byte_size) else {
-                continue;
-            };
-            let key = self.aggregate_key(i);
-            if out.contains_key(&key) {
-                continue;
-            }
-            let (decl_file, decl_line) = self.decl(i);
-            let mut tds = typedefs.get(&key).cloned().unwrap_or_default();
-            tds.sort();
-            tds.dedup();
-            out.insert(
-                key.clone(),
-                DwarfTypeLayout {
-                    name: key,
-                    kind: match d.tag {
-                        dw::DW_TAG_union_type => "union".into(),
-                        dw::DW_TAG_class_type => "class".into(),
-                        _ => "struct".into(),
+        for (cu_idx, u) in self.units.iter().enumerate() {
+            for (i, d) in u.dies.iter().enumerate() {
+                let r = DieRef { cu: cu_idx, die: i };
+                if !Self::is_aggregate(d.tag) || self.attr(r, dw::DW_AT_declaration).is_some() {
+                    continue;
+                }
+                let Some(byte_size) = self.udata(r, dw::DW_AT_byte_size) else {
+                    continue;
+                };
+                let key = self.aggregate_key(r);
+                if let Some(rt) = self.go_runtime_type(r) {
+                    go_runtime_types.insert(key.clone(), rt);
+                }
+                if out.contains_key(&key) {
+                    continue;
+                }
+                let (decl_file, decl_line) = self.decl(r);
+                let mut tds = typedefs.get(&key).cloned().unwrap_or_default();
+                tds.sort();
+                tds.dedup();
+                out.insert(
+                    key.clone(),
+                    DwarfTypeLayout {
+                        name: key,
+                        kind: match d.tag {
+                            dw::DW_TAG_union_type => "union".into(),
+                            dw::DW_TAG_class_type => "class".into(),
+                            _ => "struct".into(),
+                        },
+                        byte_size,
+                        alignment: self.type_align(Some(r), 0),
+                        decl_file,
+                        decl_line,
+                        typedefs: tds,
+                        members: self.members(r),
                     },
-                    byte_size,
-                    alignment: self.type_align(Some(i), 0),
-                    decl_file,
-                    decl_line,
-                    typedefs: tds,
-                    members: self.members(i),
-                },
-            );
+                );
+            }
         }
     }
 
-    fn members(&self, agg: usize) -> Vec<DwarfMember> {
+    fn members(&self, agg: DieRef) -> Vec<DwarfMember> {
         let mut out = Vec::new();
-        for &c in &self.dies[agg].children {
-            if self.dies[c].tag == dw::DW_TAG_inheritance {
+        let enc = self.units[agg.cu].unit.encoding();
+        for &c in &self.die(agg).children {
+            let cr = DieRef { cu: agg.cu, die: c };
+            if self.die(cr).tag == dw::DW_TAG_inheritance {
                 // Virtual base offsets are resolved at runtime through the vtable; skip them
                 // cleanly rather than fabricating a static byte offset.
-                let is_virtual = match self.attr(c, dw::DW_AT_virtuality) {
+                let is_virtual = match self.attr(cr, dw::DW_AT_virtuality) {
                     Some(AttributeValue::Virtuality(v)) => v != dw::DW_VIRTUALITY_none,
                     Some(v) => v
                         .udata_value()
@@ -742,10 +927,10 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
                 if is_virtual {
                     continue;
                 }
-                let byte_offset = match self.attr(c, dw::DW_AT_data_member_location) {
+                let byte_offset = match self.attr(cr, dw::DW_AT_data_member_location) {
                     None => 0,
                     Some(AttributeValue::Exprloc(e)) => {
-                        let Some(off) = plus_uconst(e, self.unit.encoding()) else {
+                        let Some(off) = plus_uconst(e, enc) else {
                             continue;
                         };
                         off
@@ -757,7 +942,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
                         off
                     }
                 };
-                let ty = self.type_of(c);
+                let ty = self.type_of(cr);
                 let base_type = self.type_name(ty, 0);
                 out.push(DwarfMember {
                     name: format!("base::{base_type}"),
@@ -773,26 +958,27 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
                 });
                 continue;
             }
-            if self.dies[c].tag != dw::DW_TAG_member || self.attr(c, dw::DW_AT_external).is_some() {
+            if self.die(cr).tag != dw::DW_TAG_member || self.attr(cr, dw::DW_AT_external).is_some()
+            {
                 continue;
             }
-            let ty = self.type_of(c);
+            let ty = self.type_of(cr);
             let type_size = self.type_size(ty, 0).unwrap_or(0);
-            let loc = match self.attr(c, dw::DW_AT_data_member_location) {
-                Some(AttributeValue::Exprloc(e)) => plus_uconst(e, self.unit.encoding()),
+            let loc = match self.attr(cr, dw::DW_AT_data_member_location) {
+                Some(AttributeValue::Exprloc(e)) => plus_uconst(e, enc),
                 Some(v) => v.udata_value(),
                 None => None,
             };
-            let bit_size = self.udata(c, dw::DW_AT_bit_size);
+            let bit_size = self.udata(cr, dw::DW_AT_bit_size);
             let (byte_offset, byte_size, bit_offset) = match bit_size {
                 Some(bits) => {
                     // DWARF 4+: `DW_AT_data_bit_offset` from the start of the aggregate;
                     // DWARF 2/3: `DW_AT_bit_offset` counted from the MSB of the storage unit.
-                    let abs = if let Some(dbo) = self.udata(c, dw::DW_AT_data_bit_offset) {
+                    let abs = if let Some(dbo) = self.udata(cr, dw::DW_AT_data_bit_offset) {
                         dbo
                     } else {
-                        let storage = self.udata(c, dw::DW_AT_byte_size).unwrap_or(type_size);
-                        let msb = self.udata(c, dw::DW_AT_bit_offset).unwrap_or(0);
+                        let storage = self.udata(cr, dw::DW_AT_byte_size).unwrap_or(type_size);
+                        let msb = self.udata(cr, dw::DW_AT_bit_offset).unwrap_or(0);
                         loc.unwrap_or(0) * 8 + (storage * 8).saturating_sub(msb + bits)
                     };
                     let bo = abs % 8;
@@ -802,8 +988,15 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             };
             let stripped = ty.map(|t| self.strip(t));
             let (array_elem_size, array_elem_aggregate) = match stripped {
-                Some(s) if self.dies[s].tag == dw::DW_TAG_array_type => {
+                Some(s) if self.die(s).tag == dw::DW_TAG_array_type => {
                     let elem = self.type_of(s);
+                    (
+                        self.type_size(elem, 0),
+                        elem.and_then(|e| self.aggregate_of(e)),
+                    )
+                }
+                Some(s) if self.go_kind(s) == Some(GO_KIND_SLICE) => {
+                    let elem = self.ref_attr_follow(s, DW_AT_GO_ELEM);
                     (
                         self.type_size(elem, 0),
                         elem.and_then(|e| self.aggregate_of(e)),
@@ -812,7 +1005,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
                 _ => (None, None),
             };
             out.push(DwarfMember {
-                name: self.name(c).unwrap_or_default(),
+                name: self.name(cr).unwrap_or_default(),
                 byte_offset,
                 byte_size,
                 bit_offset,
@@ -828,22 +1021,23 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
     }
 
     /// Synthetic `[low, high)` ranges of a DIE with code.
-    fn ranges(&self, idx: usize) -> Vec<(u64, u64)> {
+    fn ranges(&self, r: DieRef) -> Vec<(u64, u64)> {
+        let unit = &self.units[r.cu].unit;
         let mut out = Vec::new();
-        if let Some(lo) = self.attr(idx, dw::DW_AT_low_pc)
-            && let Ok(Some(low)) = self.dwarf.attr_address(self.unit, lo)
+        if let Some(lo) = self.attr(r, dw::DW_AT_low_pc)
+            && let Ok(Some(low)) = self.dwarf.attr_address(unit, lo)
         {
-            let high = match self.attr(idx, dw::DW_AT_high_pc) {
+            let high = match self.attr(r, dw::DW_AT_high_pc) {
                 Some(AttributeValue::Udata(n)) => Some(low + n),
-                Some(v) => self.dwarf.attr_address(self.unit, v).ok().flatten(),
+                Some(v) => self.dwarf.attr_address(unit, v).ok().flatten(),
                 None => None,
             };
             if let Some(h) = high {
                 out.push((low, h));
             }
         }
-        if let Some(r) = self.attr(idx, dw::DW_AT_ranges)
-            && let Ok(Some(mut it)) = self.dwarf.attr_ranges(self.unit, r)
+        if let Some(rv) = self.attr(r, dw::DW_AT_ranges)
+            && let Ok(Some(mut it)) = self.dwarf.attr_ranges(unit, rv)
         {
             while let Ok(Some(range)) = it.next() {
                 if range.end > range.begin {
@@ -857,13 +1051,14 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
     /// Location list of a variable as function-relative ranges within `[low, high)`.
     fn locations(
         &self,
-        idx: usize,
+        r: DieRef,
         low: u64,
         high: u64,
         frame_base: &str,
     ) -> Option<Vec<DwarfVarLocation>> {
-        let v = self.attr(idx, dw::DW_AT_location)?;
-        let enc = self.unit.encoding();
+        let v = self.attr(r, dw::DW_AT_location)?;
+        let unit = &self.units[r.cu].unit;
+        let enc = unit.encoding();
         let mut out = Vec::new();
         if let AttributeValue::Exprloc(e) = &v {
             out.push(DwarfVarLocation {
@@ -873,7 +1068,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             });
             return Some(out);
         }
-        let mut it = self.dwarf.attr_locations(self.unit, v).ok()??;
+        let mut it = self.dwarf.attr_locations(unit, v).ok()??;
         while let Ok(Some(entry)) = it.next() {
             let (b, e) = (entry.range.begin, entry.range.end);
             if synth_section(b) != synth_section(low) || e <= low || b >= high {
@@ -888,53 +1083,57 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
         Some(out)
     }
 
-    fn collect_functions(&self) -> Vec<FnFound> {
+    fn collect_functions(&self, cu_idx: usize) -> Vec<FnFound> {
         let mut out = Vec::new();
-        for (i, d) in self.dies.iter().enumerate() {
+        for (i, d) in self.units[cu_idx].dies.iter().enumerate() {
             if d.tag != dw::DW_TAG_subprogram {
                 continue;
             }
-            let ranges = self.ranges(i);
+            let r = DieRef { cu: cu_idx, die: i };
+            let ranges = self.ranges(r);
             let Some(&(low, high)) = ranges.iter().min_by_key(|r| r.0) else {
                 continue;
             };
             out.push(FnFound {
                 low,
                 high,
-                linkage_name: self.linkage_name(i),
-                is_clone: self.attr(i, dw::DW_AT_abstract_origin).is_some(),
-                info: self.function_info(i, low, high),
+                linkage_name: self.linkage_name(r),
+                is_clone: self.attr(r, dw::DW_AT_abstract_origin).is_some(),
+                info: self.function_info(r, low, high),
             });
         }
         out
     }
 
-    fn frame_base(&self, idx: usize) -> String {
-        match self.attr(idx, dw::DW_AT_frame_base) {
-            Some(AttributeValue::Exprloc(e)) => render_expr(e, self.unit.encoding(), "fb"),
+    fn frame_base(&self, r: DieRef) -> String {
+        match self.attr(r, dw::DW_AT_frame_base) {
+            Some(AttributeValue::Exprloc(e)) => {
+                render_expr(e, self.units[r.cu].unit.encoding(), "fb")
+            }
             _ => "fb".into(),
         }
     }
 
-    fn function_info(&self, f: usize, low: u64, high: u64) -> DwarfFunctionInfo {
+    fn function_info(&self, f: DieRef, low: u64, high: u64) -> DwarfFunctionInfo {
         let (decl_file, decl_line) = self.decl(f);
         let fb = self.frame_base(f);
         let mut params = Vec::new();
         let mut variables = Vec::new();
         let mut inlined: Vec<Inlined> = Vec::new();
-        for &c in &self.dies[f].children {
-            if self.dies[c].tag != dw::DW_TAG_formal_parameter {
+        for &c in &self.die(f).children {
+            let cr = DieRef { cu: f.cu, die: c };
+            if self.die(cr).tag != dw::DW_TAG_formal_parameter {
                 continue;
             }
-            let ty = self.type_of(c);
-            let locs = self.locations(c, low, high, &fb);
+            let ty = self.type_of(cr);
+            let locs = self.locations(cr, low, high, &fb);
             let entry_location = locs.as_ref().and_then(|ls| {
                 ls.iter()
                     .find(|l| l.start == 0 && l.end > 0)
                     .map(|l| l.location.clone())
             });
             params.push(DwarfParam {
-                name: self.name(c).unwrap_or_default(),
+                name: self.name(cr).unwrap_or_default(),
                 c_type: self.type_name(ty, 0),
                 byte_size: self.type_size(ty, 0),
                 entry_location,
@@ -954,8 +1153,8 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             return_type: self.type_name(self.type_of(f), 0),
             params,
             external: self.attr_follow(f, dw::DW_AT_external).is_some(),
-            language: self.language.clone(),
-            lines: self.line_rows(low, high, &inlined),
+            language: self.units[f.cu].language.clone(),
+            lines: self.line_rows(f.cu, low, high, &inlined),
             variables,
             exact: false,
         }
@@ -965,7 +1164,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
     #[allow(clippy::too_many_arguments)]
     fn walk_scope(
         &self,
-        scope: usize,
+        scope: DieRef,
         low: u64,
         high: u64,
         fb: &str,
@@ -977,59 +1176,71 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
         if depth > MAX_DEPTH {
             return;
         }
-        for &c in &self.dies[scope].children {
-            match self.dies[c].tag {
+        for &c in &self.die(scope).children {
+            let cr = DieRef {
+                cu: scope.cu,
+                die: c,
+            };
+            match self.die(cr).tag {
                 dw::DW_TAG_formal_parameter | dw::DW_TAG_variable => {
-                    let Some(locations) = self.locations(c, low, high, fb) else {
+                    let Some(locations) = self.locations(cr, low, high, fb) else {
                         continue;
                     };
                     if locations.is_empty() {
                         continue;
                     }
-                    let kind = if self.dies[c].tag == dw::DW_TAG_formal_parameter {
+                    let kind = if self.die(cr).tag == dw::DW_TAG_formal_parameter {
                         "param"
                     } else {
                         "local"
                     };
                     vars.push(DwarfVariable {
-                        name: self.name(c).unwrap_or_default(),
-                        c_type: self.type_name(self.type_of(c), 0),
+                        name: self.name(cr).unwrap_or_default(),
+                        c_type: self.type_name(self.type_of(cr), 0),
                         kind: kind.into(),
                         inlined_from: inlined_from.to_string(),
                         locations,
                     });
                 }
                 dw::DW_TAG_lexical_block => {
-                    self.walk_scope(c, low, high, fb, inlined_from, depth + 1, vars, inlined);
+                    self.walk_scope(cr, low, high, fb, inlined_from, depth + 1, vars, inlined);
                 }
                 dw::DW_TAG_inlined_subroutine => {
                     let callee = self
-                        .name(c)
-                        .map(|n| self.qualified(self.decl_die(c), &n))
+                        .name(cr)
+                        .map(|n| self.qualified(self.decl_die(cr), &n))
                         .unwrap_or_else(|| "?".into());
-                    let call_file = match self.attr(c, dw::DW_AT_call_file) {
-                        Some(AttributeValue::FileIndex(i)) => self.files.get(&i).cloned(),
-                        Some(v) => v.udata_value().and_then(|i| self.files.get(&i).cloned()),
+                    let files = &self.units[cr.cu].files;
+                    let call_file = match self.attr(cr, dw::DW_AT_call_file) {
+                        Some(AttributeValue::FileIndex(i)) => files.get(&i).cloned(),
+                        Some(v) => v.udata_value().and_then(|i| files.get(&i).cloned()),
                         None => None,
                     }
                     .unwrap_or_default();
-                    let call_line = self.udata(c, dw::DW_AT_call_line).unwrap_or(0);
+                    let call_line = self.udata(cr, dw::DW_AT_call_line).unwrap_or(0);
                     inlined.push(Inlined {
-                        ranges: self.ranges(c),
+                        ranges: self.ranges(cr),
                         depth,
                         text: format!("{callee} ({call_file}:{call_line})"),
                     });
-                    self.walk_scope(c, low, high, fb, &callee, depth + 1, vars, inlined);
+                    self.walk_scope(cr, low, high, fb, &callee, depth + 1, vars, inlined);
                 }
                 _ => {}
             }
         }
     }
 
-    fn line_rows(&self, low: u64, high: u64, inlined: &[Inlined]) -> Vec<DwarfLineEntry> {
-        let start = self.rows.partition_point(|r| r.0 < low);
+    fn line_rows(
+        &self,
+        cu: usize,
+        low: u64,
+        high: u64,
+        inlined: &[Inlined],
+    ) -> Vec<DwarfLineEntry> {
+        let u = &self.units[cu];
+        let start = u.rows.partition_point(|r| r.0 < low);
         let mut out: Vec<DwarfLineEntry> = Vec::new();
-        for &(addr, file, line) in self.rows[start..].iter().take_while(|r| r.0 < high) {
+        for &(addr, file, line) in u.rows[start..].iter().take_while(|r| r.0 < high) {
             let offset = addr - low;
             let mut chain: Vec<&Inlined> = inlined
                 .iter()
@@ -1038,7 +1249,7 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
             chain.sort_by_key(|i| std::cmp::Reverse(i.depth));
             let entry = DwarfLineEntry {
                 offset,
-                file: self.files.get(&file).cloned().unwrap_or_default(),
+                file: u.files.get(&file).cloned().unwrap_or_default(),
                 line,
                 inlined: chain.iter().map(|i| i.text.clone()).collect(),
             };
@@ -1054,6 +1265,39 @@ impl<'d, Rd: Reader<Offset = usize>> UnitCtx<'d, Rd> {
         }
         out
     }
+}
+
+fn render_unit_file<Rd: Reader<Offset = usize>>(
+    dwarf: &gimli::Dwarf<Rd>,
+    unit: &gimli::Unit<Rd>,
+    header: &gimli::LineProgramHeader<Rd>,
+    file: &gimli::FileEntry<Rd>,
+) -> String {
+    let attr_str = |v: AttributeValue<Rd>| -> Option<String> {
+        dwarf
+            .attr_string(unit, v)
+            .ok()?
+            .to_string_lossy()
+            .ok()
+            .map(|s| s.into_owned())
+    };
+    let name = attr_str(file.path_name()).unwrap_or_default();
+    if name.starts_with('/') {
+        return name;
+    }
+    let mut dir = file
+        .directory(header)
+        .and_then(attr_str)
+        .unwrap_or_default();
+    if !dir.starts_with('/')
+        && let Some(cd) = unit
+            .comp_dir
+            .as_ref()
+            .and_then(|c| c.to_string_lossy().ok())
+    {
+        dir = join_path(&cd, &dir);
+    }
+    join_path(&dir, &name)
 }
 
 /// Join `dir` and `name` (absolute `name` wins) and lexically drop `.` / resolve `..`.

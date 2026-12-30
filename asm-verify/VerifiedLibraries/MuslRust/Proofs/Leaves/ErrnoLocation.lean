@@ -11,17 +11,16 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 import VerifiedLibraries.MuslRust.Generated.ErrnoLocationDecomp
 
 /-!
 # MuslRust `__errno_location` Proof (`VerifiedLibraries.MuslRust.Proofs.Leaves.ErrnoLocation`)
 
 Verifies `errno_locationAtom` (`mrs x0, TPIDR_EL0; sub x0, x0, #0xa4; ret`) against
-`errnoLocationSpec` via ProofLib V4.
+`errnoLocationSpec` via ProofLib V5.
 -/
 
 set_option autoImplicit false
@@ -34,9 +33,10 @@ open AtomSep
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
 open ProofLib.Arm64.V4.Bridges
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 open VerifiedLibraries.MuslRust.Generated.ErrnoLocationDecomp
 
@@ -45,10 +45,8 @@ private def errnoLocV4Spec (tp : BitVec 64) : V4CallSpec SepProp where
   pre := fun _ => emp
   post := fun _ rets => ⌜rets = [.int .w64 (tp - 0xa4#64)]⌝
 
-private def errnoLocEmptyEnvCtx : Arm64EnvCtx where
-  symAddr := fun _ => 0#64
-  calls := fun _ _ _ => False
-  callsInd := fun _ _ _ => False
+private def errnoLocEmptyEnvCtx : Arm64EnvCtx :=
+  Arm64EnvCtx.empty (fun _ => 0#64) errnoLocation_ccTable
 
 private theorem wp_errnoLocation (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (args : List Val) (ab : AllocaId → BitVec 64) :
@@ -57,8 +55,8 @@ private theorem wp_errnoLocation (onExit : ProcessOutcome → Prop)
         (fun rets => |==> (allocaRes errnoLocation_l2.allocas ab ∗ (errnoLocV4Spec tp).post args rets))
         (fun rets => |==> (allocaRes errnoLocation_l2.allocas ab ∗ (errnoLocV4Spec tp).post args rets))
         (fun out _ => onExit out) args := by
-  wp_erased_enter
-  wp_erased_steps
+  prog_enter
+  prog_steps
   dsimp only [errnoLocV4Spec]
   refine Entails.trans ?_ (bupd_intro _)
   exact Entails.trans (by sep_cancel :

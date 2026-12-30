@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.SpqrV1.Poly.NextChunk.RodataRows30
 import LibsignalBinary.Proofs.SpqrV1.Poly.NextChunk.RodataRows34
 import LibsignalBinary.Proofs.SpqrV1.Poly.NextChunk.RodataRows36
 import VerifiedLibraries.RustStd
+import LibsignalBinary.Proofs.Common.FastSep
 
 set_option autoImplicit false
 
@@ -40,6 +41,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecTables
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

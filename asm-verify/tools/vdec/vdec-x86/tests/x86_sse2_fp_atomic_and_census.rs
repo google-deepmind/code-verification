@@ -612,9 +612,9 @@ fn x86_decompile_v4_census_on_synthetic_elf_object() {
             ],
         ),
         (
-            "avx_vzeroupper_blocker",
+            "cpuid_blocker",
             &[
-                0xC5, 0xF8, 0x77, // vzeroupper (VEX — intentionally unsupported)
+                0x0F, 0xA2, // cpuid (intentionally unsupported by V4 lifter)
                 0xC3, // ret
             ],
         ),
@@ -647,8 +647,8 @@ fn x86_decompile_v4_census_on_synthetic_elf_object() {
     assert!(report.island_leak_inputs >= 1);
     assert!(report.island_var_time >= 3);
     assert_eq!(report.blockers.len(), 1);
-    assert_eq!(report.blockers[0].key, "decode:VEX(0xC5)");
-    assert_eq!(report.blockers[0].example_fn, "avx_vzeroupper_blocker");
+    assert_eq!(report.blockers[0].key, "decode:0F A2");
+    assert_eq!(report.blockers[0].example_fn, "cpuid_blocker");
 
     // 2. Subprocess CLI check (`x86-decompile --v4-census ... --json --filter`).
     let tmp_path = std::env::temp_dir().join(format!(
@@ -670,7 +670,7 @@ fn x86_decompile_v4_census_on_synthetic_elf_object() {
     );
     let stdout_text = String::from_utf8_lossy(&out_text.stdout);
     assert!(stdout_text.contains("Functions:          4 total (3 lifted, 1 whole-fn fallback)"));
-    assert!(stdout_text.contains("decode:VEX(0xC5)"));
+    assert!(stdout_text.contains("decode:0F A2"));
 
     let out_json = Command::new(bin)
         .arg("--v4-census")
@@ -757,4 +757,158 @@ fn sse_shift_reg_is_leak_inputs_and_rcl_rcr_are_var_time() {
     let rcr_leaks = analyze_leak_events(&out_rcr.l2_fn);
     assert!(!rcr_leaks.ct_admissible());
     assert!(rcr_leaks.var_time_raw_ids.contains(&X86RawId::Rcr.id()));
+}
+
+#[test]
+fn ymm_hi_locs_and_ssse3_avx2_raw_ids_match_contract() {
+    use vdec_x86::X86Loc;
+    let all = X86Loc::all_tracked();
+    assert_eq!(all.len(), 55);
+    assert_eq!(all[39], X86Loc::YmmHi0);
+    assert_eq!(all[54], X86Loc::YmmHi15);
+    assert_eq!(X86Loc::YmmHi0.lean_name(), "ymmHi .xmm0");
+    assert_eq!(X86Loc::YmmHi15.lean_name(), "ymmHi .xmm15");
+    assert_eq!(X86Loc::YmmHi0.ty(), vdec_core::ir::Ty::V128);
+
+    let expected: &[(X86RawId, u32, usize, usize)] = &[
+        (X86RawId::Pshufb, 11, 2, 1),
+        (X86RawId::Pmulhuw, 111, 2, 1),
+        (X86RawId::Pmullw, 112, 2, 1),
+        (X86RawId::Psubusb, 113, 2, 1),
+        (X86RawId::Pmaddubsw, 114, 2, 1),
+        (X86RawId::Pmaddwd, 115, 2, 1),
+        (X86RawId::Pblendw, 116, 3, 1),
+        (X86RawId::Pblendd, 117, 3, 1),
+        (X86RawId::BroadcastB, 118, 1, 1),
+        (X86RawId::BroadcastW, 119, 1, 1),
+        (X86RawId::BroadcastD, 120, 1, 1),
+        (X86RawId::AvxVpermd, 121, 4, 2),
+        (X86RawId::AvxVpermq, 122, 3, 2),
+        (X86RawId::AvxVptest256, 123, 4, 2),
+    ];
+    for &(rid, num, n_args, n_rets) in expected {
+        assert_eq!(rid.id(), num);
+        let spec = rid.spec();
+        assert_eq!(spec.effect, RawEffect::PureDet);
+        assert_eq!(spec.timing, RawTiming::DitSafe);
+        assert_eq!(spec.arg_tys.len(), n_args, "arg count for {rid:?}");
+        assert_eq!(spec.ret_tys.len(), n_rets, "ret count for {rid:?}");
+    }
+}
+
+#[test]
+fn ssse3_and_avx2_instructions_decode_lift_and_check_wf() {
+    // Legacy SSSE3/SSE2 + multi-byte `cs nopw` + `66 90`:
+    // rdi = src ptr (aligned), rsi = dst ptr
+    let ssse3_bytes: &[u8] = &[
+        0x66, 0x0F, 0x6F, 0x07, // movdqa xmm0, [rdi]
+        0x66, 0x0F, 0x6F, 0x4F, 0x10, // movdqa xmm1, [rdi+16]
+        0x66, 0x0F, 0x38, 0x00, 0xC1, // pshufb xmm0, xmm1
+        0x66, 0x0F, 0xE4, 0xC1, // pmulhuw xmm0, xmm1
+        0x66, 0x0F, 0xD5, 0xC1, // pmullw xmm0, xmm1
+        0x66, 0x0F, 0xD8, 0xC1, // psubusb xmm0, xmm1
+        0x66, 0x0F, 0x38, 0x04, 0xC1, // pmaddubsw xmm0, xmm1
+        0x66, 0x0F, 0xF5, 0xC1, // pmaddwd xmm0, xmm1
+        0x66, 0x2E, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, // cs nopw 0(%rax,%rax,1)
+        0x66, 0x90, // xchg ax, ax (nop)
+        0xF3, 0x0F, 0x7F, 0x06, // movdqu [rsi], xmm0
+        0x31, 0xC0, // xor eax, eax
+        0xC3, // ret
+    ];
+    let out_ssse3 = lift_and_check("ssse3_kernel", ssse3_bytes, 2, 1, 0, 0, LeakModel::Traced);
+    let ssse3_raws: Vec<u32> = out_ssse3.l1_fn.blocks[0]
+        .stmts
+        .iter()
+        .filter_map(|s| match s.op {
+            Op::IsaRaw { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect();
+    for expected in [
+        X86RawId::Pshufb.id(),
+        X86RawId::Pmulhuw.id(),
+        X86RawId::Pmullw.id(),
+        X86RawId::Psubusb.id(),
+        X86RawId::Pmaddubsw.id(),
+        X86RawId::Pmaddwd.id(),
+    ] {
+        assert!(ssse3_raws.contains(&expected), "missing SSSE3 raw id {expected}");
+    }
+    assert!(analyze_leak_events(&out_ssse3.l2_fn).ct_admissible());
+
+    // AVX2 256-bit kernel exercising vmovdqa, vmovdqu, vpxor (L=0 zeroing idiom),
+    // vpbroadcast{b,w,d}, vpaddb, vpsubb, vpsubusb, vpand, vpor, vpcmpeqb, vpcmpgtb,
+    // vpmulhuw, vpmaddubsw, vpmaddwd, vpshufb, vpsllw, vpsrld, vpblendw, vpblendd,
+    // vpermd, vpermq, vptest, vzeroupper.
+    let avx2_bytes: &[u8] = &[
+        0xC5, 0xFD, 0x6F, 0x07, // vmovdqa ymm0, [rdi]
+        0xC5, 0xFE, 0x6F, 0x4F, 0x20, // vmovdqu ymm1, [rdi+32]
+        0xC5, 0xE9, 0xEF, 0xD2, // vpxor xmm2, xmm2, xmm2 (L=0 zeroing idiom)
+        0xC4, 0xE2, 0x7D, 0x78, 0x1F, // vpbroadcastb ymm3, byte [rdi]
+        0xC4, 0xE2, 0x7D, 0x79, 0x27, // vpbroadcastw ymm4, word [rdi]
+        0xC4, 0xE2, 0x7D, 0x58, 0x2F, // vpbroadcastd ymm5, dword [rdi]
+        0xC5, 0xFD, 0xFC, 0xC1, // vpaddb ymm0, ymm0, ymm1
+        0xC5, 0xFD, 0xF8, 0xC3, // vpsubb ymm0, ymm0, ymm3
+        0xC5, 0xFD, 0xD8, 0xC4, // vpsubusb ymm0, ymm0, ymm4
+        0xC5, 0xFD, 0xDB, 0xC5, // vpand ymm0, ymm0, ymm5
+        0xC5, 0xFD, 0xEB, 0xC2, // vpor ymm0, ymm0, ymm2
+        0xC5, 0xFD, 0x74, 0xC9, // vpcmpeqb ymm1, ymm0, ymm1
+        0xC5, 0xFD, 0x64, 0xD3, // vpcmpgtb ymm2, ymm0, ymm3
+        0xC5, 0xFD, 0xE4, 0xC1, // vpmulhuw ymm0, ymm0, ymm1
+        0xC4, 0xE2, 0x7D, 0x04, 0xC2, // vpmaddubsw ymm0, ymm0, ymm2
+        0xC5, 0xFD, 0xF5, 0xC3, // vpmaddwd ymm0, ymm0, ymm3
+        0xC4, 0xE2, 0x7D, 0x00, 0xC4, // vpshufb ymm0, ymm0, ymm4
+        0xC5, 0xFD, 0x71, 0xF0, 0x04, // vpsllw ymm0, ymm0, 4
+        0xC5, 0xFD, 0x72, 0xD0, 0x02, // vpsrld ymm0, ymm0, 2
+        0xC4, 0xE3, 0x7D, 0x0E, 0xC1, 0xAA, // vpblendw ymm0, ymm0, ymm1, 0xAA
+        0xC4, 0xE3, 0x7D, 0x02, 0xC2, 0xC0, // vpblendd ymm0, ymm0, ymm2, 0xC0
+        0xC4, 0xE2, 0x7D, 0x36, 0xC5, // vpermd ymm0, ymm0, ymm5
+        0xC4, 0xE3, 0xFD, 0x00, 0xC0, 0x94, // vpermq ymm0, ymm0, 0x94
+        0xC4, 0xE2, 0x7D, 0x17, 0xC1, // vptest ymm0, ymm1
+        0xC5, 0xFE, 0x7F, 0x06, // vmovdqu [rsi], ymm0
+        0x0F, 0x94, 0xC0, // sete al
+        0x0F, 0xB6, 0xC0, // movzx eax, al
+        0xC5, 0xF8, 0x77, // vzeroupper
+        0xC3, // ret
+    ];
+    let out_avx2 = lift_and_check("avx2_kernel", avx2_bytes, 2, 1, 0, 0, LeakModel::Traced);
+    let avx2_raws: Vec<u32> = out_avx2.l1_fn.blocks[0]
+        .stmts
+        .iter()
+        .filter_map(|s| match s.op {
+            Op::IsaRaw { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect();
+    for expected in [
+        X86RawId::BroadcastB.id(),
+        X86RawId::BroadcastW.id(),
+        X86RawId::BroadcastD.id(),
+        X86RawId::Paddb.id(),
+        X86RawId::Psubb.id(),
+        X86RawId::Psubusb.id(),
+        X86RawId::Pand.id(),
+        X86RawId::Por.id(),
+        X86RawId::Pcmpeqb.id(),
+        X86RawId::Pcmpgtb.id(),
+        X86RawId::Pmulhuw.id(),
+        X86RawId::Pmaddubsw.id(),
+        X86RawId::Pmaddwd.id(),
+        X86RawId::Pshufb.id(),
+        X86RawId::Psllw.id(),
+        X86RawId::Psrld.id(),
+        X86RawId::Pblendw.id(),
+        X86RawId::Pblendd.id(),
+        X86RawId::AvxVpermd.id(),
+        X86RawId::AvxVpermq.id(),
+        X86RawId::AvxVptest256.id(),
+    ] {
+        assert!(avx2_raws.contains(&expected), "missing AVX2 raw id {expected}");
+    }
+    // `vmovdqa ymm0, [rdi]` must emit an `Op::Assert` (32-byte alignment check).
+    assert!(out_avx2.l1_fn.blocks[0]
+        .stmts
+        .iter()
+        .any(|s| matches!(s.op, Op::Assert { .. })));
+    assert!(analyze_leak_events(&out_avx2.l2_fn).ct_admissible());
 }

@@ -286,6 +286,66 @@ def fastCheckCliElfAddrsSymtabAt (elfBytes : List (BitVec 8))
                        (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
                     walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
 
+/-- Zero-prefix-scan variant of `fastCheckCliElfAddrsSymtabAt` accepting an algebraically
+pre-dropped chunk `symChunk = elfBytes.drop symBase` (with `symBase ≤ symStart`) and pre-proved
+`fileSize = elfBytes.length`, so kernel verification never walks bytes `[0, symBase)`. -/
+def fastCheckCliElfAddrsSymtabWith (elfBytes symChunk : List (BitVec 8))
+    (fileSize symBase symStart : Nat) (addrs : CliElfAddrs) : Bool :=
+  withList (fastDropBytes (symStart - symBase) symChunk) fun atSym =>
+  if fileSize < 64 || symStart > fileSize then
+    false
+  else
+    let ehdr := fastTake 64 elfBytes
+    withNat (listReadU64LE ehdr 40) fun eShoff =>
+    withNat (listReadU16LE ehdr 58) fun eShentsize =>
+    withNat (listReadU16LE ehdr 60) fun eShnum =>
+    if eShoff == 0 || eShnum == 0 || eShentsize != 64 || eShoff < symStart ||
+       eShoff + eShnum * 64 > fileSize then
+      false
+    else
+      withList (fastDropBytes (eShoff - symStart) atSym) fun shTable =>
+      match fastFindSymtabShdr eShnum shTable with
+      | none => false
+      | some (shFlags, shOffset, shSize, shLink, shInfo, shEntsize) =>
+        if (shFlags &&& 0x800) != 0 || shEntsize != 24 ||
+           shOffset + shSize > fileSize || shSize % 24 != 0 then
+          false
+        else
+          withNat (shSize / 24) fun totalEntries =>
+          if shInfo > totalEntries || shOffset != symStart || shLink ≥ eShnum then
+            false
+          else
+            withList (fastDropBytes (shLink * 64) shTable) fun strSh =>
+            withNat (listReadU32LE strSh 4) fun strType =>
+            withNat (listReadU64LE strSh 8) fun strFlags =>
+            withNat (listReadU64LE strSh 24) fun strOffset =>
+            withNat (listReadU64LE strSh 32) fun strSize =>
+            if strType != 3 || (strFlags &&& 0x800) != 0 || strOffset + strSize > fileSize then
+              false
+            else
+              withNat (totalEntries - shInfo) fun nGlob =>
+              withNat (symStart + totalEntries * 24) fun symEnd =>
+              let depth := if strSize ≤ 1048576 then 20 else 32
+              match collectFuncSymsTrie strSize depth shInfo atSym .empty with
+              | none => false
+              | some (tr1, atGlob) =>
+                match collectFuncSymsTrie strSize depth nGlob atGlob tr1 with
+                | none => false
+                | some (tr, afterSym) =>
+                  let atStr :=
+                    if symEnd ≤ strOffset then
+                      fastDropBytes (strOffset - symEnd) afterSym
+                    else
+                      fastDropBytes strOffset elfBytes
+                  withList atStr fun strBytes =>
+                  let targets : List (List (BitVec 8) × BitVec 64) :=
+                    [(asciiNulBytes kyberEncapsSym, addrs.kyberEncapsVa),
+                     (asciiNulBytes kyberDecapsSym, addrs.kyberDecapsVa),
+                     (asciiNulBytes mlkemFromSeedSym, addrs.mlkemFromSeedVa),
+                     (asciiNulBytes mlkemEncaps1Sym, addrs.mlkemEncaps1Va),
+                     (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
+                  walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
+
 /-! ## 2. Little-Endian Read & Header Equivalences -/
 
 private theorem nat_beq_eq_beq (a b : Nat) : Nat.beq a b = (a == b) := by
@@ -1370,5 +1430,28 @@ theorem resolveCliElfAddrs_of_fastCheckAt
                         kyberDecapsSym, mlkemFromSeedSym, mlkemEncaps1Sym, mlkemDecapsSym]
                         at h1 h2 h3 h4 h5 ⊢
                       simp [h1, h2, h3, h4, h5]
+
+/-- Soundness of zero-prefix-scan `fastCheckCliElfAddrsSymtabWith`, delegating directly to
+`resolveCliElfAddrs_of_fastCheckAt`. -/
+theorem resolveCliElfAddrs_of_fastCheckWith
+    {elfBytes symChunk : List (BitVec 8)} {elf : ElfImage} {fileSize symBase symStart : Nat}
+    {addrs : CliElfAddrs}
+    (hparse : ElfImage.parse elfBytes = .ok elf)
+    (hLen : elfBytes.length = fileSize)
+    (hBase : symBase ≤ symStart)
+    (hDrop : elfBytes.drop symBase = symChunk)
+    (hfast : fastCheckCliElfAddrsSymtabWith elfBytes symChunk fileSize symBase symStart addrs = true) :
+    resolveCliElfAddrs elfBytes elf = .ok addrs := by
+  have hat : fastCheckCliElfAddrsSymtabAt elfBytes fileSize symStart addrs = true := by
+    have hsymDrop : symChunk.drop (symStart - symBase) = elfBytes.drop symStart := by
+      rw [← hDrop, List.drop_drop]
+      congr 1
+      omega
+    unfold fastCheckCliElfAddrsSymtabAt
+    unfold fastCheckCliElfAddrsSymtabWith at hfast
+    simp only [withNat_eq, withList_eq, fastLenAndDropBytes_eq, fastDropBytes_eq_drop, hLen,
+      bne_self_eq_false, Bool.false_or, hsymDrop] at hfast ⊢
+    exact hfast
+  exact resolveCliElfAddrs_of_fastCheckAt hparse hat
 
 end Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab

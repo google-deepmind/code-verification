@@ -9,15 +9,14 @@ limitations under the License.
 
 module
 
-public import CaseStudies.Hashbrown.Spec.Core
 public import CaseStudies.Hashbrown.Proofs.X86.MapSpecs
 public import VerifiedLibraries.MallocngX86.Proofs.TablePool
 public import VerifiedLibraries.MuslRustX86.Proofs.VmMmap
 public import VerifiedLibraries.MuslRustX86.Proofs.MemOps
-public import VerifiedLibraries.MuslRustX86.Proofs.Spec
 public import VerifiedLibraries.RustStdX86.Proofs.RawVecGrow
-public import VerifiedLibraries.RustStd.Proofs.Pure.HashbrownPool
-public import ProofLib.X86.Process.ElfInit
+
+import VerifiedLibraries.RustStd.Proofs.Pure.HashbrownPool
+import ProofLib.X86.Process.ElfInit
 
 import VerifiedLibraries.MuslRustX86.Proofs.VmOps
 import VerifiedLibraries.MuslRustX86.Proofs.Leaves

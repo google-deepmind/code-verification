@@ -73,10 +73,19 @@ def SubroutineOutcome {α : Type} (spec : Spec α) (x : α) (R : SepProp) (s0 sf
 
 /-- Framed total-correctness Linux AAPCS64 subroutine Hoare triple under `Program.pureMem`:
     specializes `subroutine_ok_with` to `AbiPolicy.sysv`, `Program.pureMem`, and
-    `WellFormedEntry`. -/
+    `WellFormedEntry`. Frames heap/stack memory via `R` and preserves `sp`, `X19..X29`,
+    `D8..D15`, and `FPCR` on normal return; leaves `sf.os` unconstrained by default (so
+    syscalling subroutines can update Linux OS state). Use `spec.withOsFrame` / `spec.preserveOs`
+    (or `subroutine_ok_with_os`) when a subroutine must preserve or frame `LinuxOsState`. -/
 def subroutine_ok {α : Type} (codeLoaded : Memory → Prop) (entry_pc : BitVec 64)
     (spec : Spec α) : Prop :=
   subroutine_ok_with .sysv Program.pureMem codeLoaded entry_pc spec WellFormedEntry
+
+/-- Framed total-correctness Linux AAPCS64 subroutine Hoare triple additionally framing
+    `LinuxOsState` via `osFrame s0.os sf.os` (e.g. `fun o0 of => of = o0` for pure subroutines). -/
+def subroutine_ok_with_os {α : Type} (codeLoaded : Memory → Prop) (entry_pc : BitVec 64)
+    (osFrame : LinuxOsState → LinuxOsState → Prop) (spec : Spec α) : Prop :=
+  subroutine_ok codeLoaded entry_pc (spec.withOsFrame osFrame)
 
 /-- Encoding of a pure Lean function `f : (p : Pub) → Sec p → Out p` into AArch64 registers and
     memory, separating machine-level `Layout` (buffer pointers, alignment, aliasing mode, CPU

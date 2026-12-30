@@ -812,7 +812,7 @@ pub fn eval_generated_x86_batch(
                                 .push(format!("{}: {q}", c.label));
                         }
                     }
-                    if let Some(q) = sail_quirk {
+                    if let Some(ref q) = sail_quirk {
                         report.counts.sail_quirks_adjudicated += 1;
                         if report.sail_quirk_samples.len() < 12 {
                             report
@@ -824,6 +824,7 @@ pub fn eval_generated_x86_batch(
                     if trace_diff
                         && !is_fault
                         && unicorn_quirk.is_none()
+                        && sail_quirk.is_none()
                         && c.input.max_steps == 1
                         && let (Some(sail), Some(uc)) =
                             (bundle.sail.as_mut(), bundle.unicorn.as_mut())
@@ -911,7 +912,13 @@ pub fn run_x86_byte_fuzz_campaign(
     bundle: &mut X86OracleBundle,
     cfg: &X86ByteFuzzConfig,
 ) -> Result<X86CampaignReport> {
-    let family_indices = resolve_family_indices(&cfg.families)?;
+    let mut family_indices = resolve_family_indices(&cfg.families)?;
+    // Neither Sail-x86 nor Unicorn 2.1.3 supports AVX/AVX2/FMA3/F16C (Wave 2B VEX families),
+    // so when no explicit `--families` list is given and Native x86-64 silicon is absent
+    // (`SailUnicorn` cross-platform mode), run the 43 Sail/Unicorn-supported families.
+    if cfg.families.is_empty() && bundle.native.is_none() {
+        family_indices.retain(|&idx| !X86_FAMILY_NAMES[idx].starts_with("wave2b_"));
+    }
     let mut rng = SplitMix64::new(cfg.seed);
     let start = Instant::now();
     let mut report = X86CampaignReport {
@@ -987,25 +994,310 @@ pub fn run_x86_sdm_regression_suite(bundle: &mut X86OracleBundle) -> Result<X86C
             lockstep: false,
         }
     };
+    let mk_fp3_case = |label: String,
+                       bytes: Vec<u8>,
+                       x0: u128,
+                       x1: u128,
+                       x2: u128,
+                       y0: u128,
+                       y1: u128,
+                       y2: u128,
+                       rm: u32,
+                       sticky: u32| {
+        let mut st = X86State::new(X86_CODE_BASE, X86_STACK_TOP);
+        st.xmm[0] = x0;
+        st.xmm[1] = x1;
+        st.xmm[2] = x2;
+        st.ymm_hi[0] = y0;
+        st.ymm_hi[1] = y1;
+        st.ymm_hi[2] = y2;
+        st.ymm_hi[3] = 0xa5a5_5a5a_1122_3344_5566_7788_99aa_bbccu128;
+        st.mxcsr = MXCSR_DEFAULT | ((rm & 3) << 13) | (sticky & 0x3f);
+        let input = X86TestInput {
+            code: vec![(X86_CODE_BASE, bytes.clone())],
+            mem: Vec::new(),
+            mapped: vec![
+                (X86_CODE_BASE, 0x1000, PERM_RX),
+                (X86_DATA_BASE, crate::x86_suite::X86_DATA_LEN, PERM_RW),
+            ],
+            watch: Vec::new(),
+            initial: st,
+            exit_rip: X86_NO_EXIT_RIP,
+            max_steps: 1,
+            cpu_profile: Some("x86_64_v3_crypto".to_string()),
+        };
+        GeneratedX86Case {
+            family: "sdm_regression",
+            label,
+            bytes,
+            input,
+            allow_gp_as_unmapped: false,
+            lockstep: false,
+        }
+    };
+    let rep_u32 = |v: u32| -> u128 {
+        let w = v as u128;
+        w | (w << 32) | (w << 64) | (w << 96)
+    };
+    let rep_u64 = |v: u64| -> u128 {
+        let q = v as u128;
+        q | (q << 64)
+    };
 
-    // 1. Unbounded-exponent tininess-after-rounding at minNormal boundary (all 4 rounding modes).
+    // 1. Unbounded-exponent tininess-after-rounding at minNormal boundary (all 4 rounding modes)
+    //    across scalar SSE, packed SSE, VEX FP, and FMA3.
+    let f32_tiny_num = 0x00ff_ffffu32;
+    let f32_tiny_neg = 0x80ff_ffffu32;
+    let f32_half = 0x3f00_0000u32;
+    let f32_two = 0x4000_0000u32;
+    let f64_tiny_num = 0x001f_ffff_ffff_ffffu64;
+    let f64_tiny_neg = 0x801f_ffff_ffff_ffffu64;
+    let f64_half = 0x3fe0_0000_0000_0000u64;
+    let f64_two = 0x4000_0000_0000_0000u64;
+    let cvt_tiny_pd = rep_u64(0x380f_ffff_e000_0000u64);
+
     for rm in 0..4u32 {
-        // MULSS(0x00ffffff, 0.5) => 0x00800000 with UE|PE in RNE/RTP!
+        // Scalar MULSS / MULSD / DIVSS / DIVSD (pos & neg)
         cases.push(mk_fp_case(
             format!("mulss_minNormal_tiny_rm{rm}"),
             vec![0xF3, 0x0F, 0x59, 0xC1],
-            0x00ff_ffffu128,
-            0x3f00_0000u128,
+            f32_tiny_num as u128,
+            f32_half as u128,
             rm,
         ));
-        // MULSD(0x001fffffffffffff, 0.5) => 0x0010000000000000 with UE|PE in RNE/RTP!
         cases.push(mk_fp_case(
             format!("mulsd_minNormal_tiny_rm{rm}"),
             vec![0xF2, 0x0F, 0x59, 0xC1],
-            0x001f_ffff_ffff_ffffu128,
-            0x3fe0_0000_0000_0000u128,
+            f64_tiny_num as u128,
+            f64_half as u128,
             rm,
         ));
+        cases.push(mk_fp_case(
+            format!("divss_minNormal_tiny_pos_rm{rm}"),
+            vec![0xF3, 0x0F, 0x5E, 0xC1],
+            f32_tiny_num as u128,
+            f32_two as u128,
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("divss_minNormal_tiny_neg_rm{rm}"),
+            vec![0xF3, 0x0F, 0x5E, 0xC1],
+            f32_tiny_neg as u128,
+            f32_two as u128,
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("divsd_minNormal_tiny_pos_rm{rm}"),
+            vec![0xF2, 0x0F, 0x5E, 0xC1],
+            f64_tiny_num as u128,
+            f64_two as u128,
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("divsd_minNormal_tiny_neg_rm{rm}"),
+            vec![0xF2, 0x0F, 0x5E, 0xC1],
+            f64_tiny_neg as u128,
+            f64_two as u128,
+            rm,
+        ));
+
+        // Packed SSE MULPS / MULPD / DIVPS / DIVPD / CVTPD2PS
+        cases.push(mk_fp_case(
+            format!("mulps_minNormal_tiny_rm{rm}"),
+            vec![0x0F, 0x59, 0xC1],
+            rep_u32(f32_tiny_num),
+            rep_u32(f32_half),
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("mulpd_minNormal_tiny_rm{rm}"),
+            vec![0x66, 0x0F, 0x59, 0xC1],
+            rep_u64(f64_tiny_num),
+            rep_u64(f64_half),
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("divps_minNormal_tiny_rm{rm}"),
+            vec![0x0F, 0x5E, 0xC1],
+            rep_u32(f32_tiny_num),
+            rep_u32(f32_two),
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("divpd_minNormal_tiny_rm{rm}"),
+            vec![0x66, 0x0F, 0x5E, 0xC1],
+            rep_u64(f64_tiny_num),
+            rep_u64(f64_two),
+            rm,
+        ));
+        cases.push(mk_fp_case(
+            format!("cvtpd2ps_minNormal_tiny_rm{rm}"),
+            vec![0x66, 0x0F, 0x5A, 0xC1],
+            0,
+            cvt_tiny_pd,
+            rm,
+        ));
+
+        // VEX FP tininess-after-rounding: VMULSS/SD/PS/PD, VDIVSS/SD, VCVTSD2SS, VCVTPD2PS
+        cases.push(mk_fp3_case(
+            format!("vmulss_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF2, 0x59, 0xC2], // vmulss xmm0, xmm1, xmm2
+            0,
+            f32_tiny_num as u128,
+            f32_half as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vmulsd_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF3, 0x59, 0xC2], // vmulsd xmm0, xmm1, xmm2
+            0,
+            f64_tiny_num as u128,
+            f64_half as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vdivss_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF2, 0x5E, 0xC2], // vdivss xmm0, xmm1, xmm2
+            0,
+            f32_tiny_num as u128,
+            f32_two as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vdivsd_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF3, 0x5E, 0xC2], // vdivsd xmm0, xmm1, xmm2
+            0,
+            f64_tiny_num as u128,
+            f64_two as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vmulps256_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF4, 0x59, 0xC2], // vmulps ymm0, ymm1, ymm2
+            0,
+            rep_u32(f32_tiny_num),
+            rep_u32(f32_half),
+            0,
+            rep_u32(f32_tiny_neg),
+            rep_u32(f32_half),
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vmulpd256_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xF5, 0x59, 0xC2], // vmulpd ymm0, ymm1, ymm2
+            0,
+            rep_u64(f64_tiny_num),
+            rep_u64(f64_half),
+            0,
+            rep_u64(f64_tiny_neg),
+            rep_u64(f64_half),
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vcvtpd2ps256_minNormal_tiny_rm{rm}"),
+            vec![0xC5, 0xFD, 0x5A, 0xC1], // vcvtpd2ps xmm0, ymm1
+            0,
+            cvt_tiny_pd,
+            0,
+            0xdead_beef,
+            rep_u64(0xb80f_ffff_e000_0000u64),
+            0,
+            rm,
+            0,
+        ));
+
+        // FMA3 tininess-after-rounding: VFMADD213{SS,SD,PS,PD} & VFNMADD231{SS,SD}
+        cases.push(mk_fp3_case(
+            format!("vfmadd213ss_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0x71, 0xA9, 0xC2], // vfmadd213ss xmm0, xmm1, xmm2 (= xmm1*xmm0 + xmm2)
+            f32_tiny_num as u128,
+            f32_half as u128,
+            0,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vfmadd213sd_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0xF1, 0xA9, 0xC2], // vfmadd213sd xmm0, xmm1, xmm2
+            f64_tiny_num as u128,
+            f64_half as u128,
+            0,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vfmadd213ps256_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0x75, 0xA8, 0xC2], // vfmadd213ps ymm0, ymm1, ymm2
+            rep_u32(f32_tiny_num),
+            rep_u32(f32_half),
+            0,
+            rep_u32(f32_tiny_neg),
+            rep_u32(f32_half),
+            0,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vfmadd213pd256_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0xF5, 0xA8, 0xC2], // vfmadd213pd ymm0, ymm1, ymm2
+            rep_u64(f64_tiny_num),
+            rep_u64(f64_half),
+            0,
+            rep_u64(f64_tiny_neg),
+            rep_u64(f64_half),
+            0,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vfnmadd231ss_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0x71, 0xBD, 0xC2], // vfnmadd231ss xmm0, xmm1, xmm2 (= -(xmm1*xmm2) + xmm0)
+            0,
+            f32_half as u128,
+            f32_tiny_num as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+        cases.push(mk_fp3_case(
+            format!("vfnmadd231sd_minNormal_tiny_rm{rm}"),
+            vec![0xC4, 0xE2, 0xF1, 0xBD, 0xC2], // vfnmadd231sd xmm0, xmm1, xmm2
+            0,
+            f64_half as u128,
+            f64_tiny_num as u128,
+            0x1111,
+            0x2222,
+            0x3333,
+            rm,
+            0,
+        ));
+
         // CVTSD2SS on tiny-after-unbounded vs not-tiny-after-unbounded boundary values:
         for (tag, bits) in [
             ("exact_24b_tiny", 0x380f_ffff_e000_0000u64),
@@ -1084,6 +1376,145 @@ pub fn run_x86_sdm_regression_suite(bundle: &mut X86OracleBundle) -> Result<X86C
                 ));
             }
         }
+    }
+
+    // 4b. Exhaustive Cartesian product of critical IEEE-754 f64 values across ADDSD..COMISD!
+    const KEY_F64: &[u64] = &[
+        0x0000_0000_0000_0000, // +0.0
+        0x8000_0000_0000_0000, // -0.0
+        0x3ff0_0000_0000_0000, // +1.0
+        0xbff0_0000_0000_0000, // -1.0
+        0x0000_0000_0000_0001, // +minSub
+        0x8000_0000_0000_0001, // -minSub
+        0x000f_ffff_ffff_ffff, // +maxSub
+        0x800f_ffff_ffff_ffff, // -maxSub
+        0x0010_0000_0000_0000, // +minNorm
+        0x8010_0000_0000_0000, // -minNorm
+        0x7ff0_0000_0000_0000, // +Inf
+        0xfff0_0000_0000_0000, // -Inf
+        0x7ff8_0000_0000_0011, // +QNaN
+        0xfff8_0000_0000_0022, // -QNaN
+        0x7ff0_0000_0000_0033, // +SNaN
+        0xfff0_0000_0000_0044, // -SNaN
+    ];
+    for &(op_name, op_byte, pfx) in &[
+        ("addsd", 0x58u8, 0xF2u8),
+        ("subsd", 0x5C, 0xF2),
+        ("mulsd", 0x59, 0xF2),
+        ("divsd", 0x5E, 0xF2),
+        ("minsd", 0x5D, 0xF2),
+        ("maxsd", 0x5F, 0xF2),
+        ("ucomisd", 0x2E, 0x66),
+        ("comisd", 0x2F, 0x66),
+    ] {
+        let insn = vec![pfx, 0x0F, op_byte, 0xC1];
+        for (ia, &a) in KEY_F64.iter().enumerate() {
+            for (ib, &b) in KEY_F64.iter().enumerate() {
+                let rm = ((ia + ib) % 4) as u32;
+                cases.push(mk_fp_case(
+                    format!("{op_name}_{ia}_{ib}_rm{rm}"),
+                    insn.clone(),
+                    (0xdead_beef_cafe_babeu128 << 64) | (a as u128),
+                    b as u128,
+                    rm,
+                ));
+            }
+        }
+    }
+
+    // 5. Rounding-mode (RN/RD/RU/RZ) int-conversion boundary matrix (±2^31 ± 0.5, ±2^63 ± 512).
+    let f64_int_bounds: &[(&str, u64)] = &[
+        ("p2p31_m1", 0x41df_ffff_ffc0_0000),      // +2^31 - 1.0
+        ("p2p31_m0p5", 0x41df_ffff_ffe0_0000),    // +2^31 - 0.5
+        ("p2p31_m0p75", 0x41df_ffff_ffd0_0000),   // +2^31 - 0.75
+        ("p2p31", 0x41e0_0000_0000_0000),         // +2^31
+        ("p2p31_p0p5", 0x41e0_0000_0010_0000),    // +2^31 + 0.5
+        ("n2p31", 0xc1e0_0000_0000_0000),         // -2^31
+        ("n2p31_m0p5", 0xc1e0_0000_0010_0000),    // -2^31 - 0.5
+        ("n2p31_m1", 0xc1e0_0000_0020_0000),      // -2^31 - 1.0
+        ("p2p63_m1024", 0x43df_ffff_ffff_ffff),   // +2^63 - 1024 (max f64 < 2^63)
+        ("p2p63", 0x43e0_0000_0000_0000),         // +2^63
+        ("p2p63_p2048", 0x43e0_0000_0000_0001),   // +2^63 + 2048
+        ("n2p63", 0xc3e0_0000_0000_0000),         // -2^63
+        ("n2p63_m2048", 0xc3e0_0000_0000_0001),   // -2^63 - 2048
+        ("p2p63_m512_approx", 0x43df_ffff_ffff_fffe),
+    ];
+    let f32_int_bounds: &[(&str, u32)] = &[
+        ("p2p31_m128", 0x4eff_ffff),
+        ("p2p31", 0x4f00_0000),
+        ("n2p31", 0xcf00_0000),
+        ("n2p31_m256", 0xcf00_0001),
+        ("p2p63_m512g", 0x5eff_ffff),
+        ("p2p63", 0x5f00_0000),
+        ("n2p63", 0xdf00_0000),
+        ("n2p63_m1t", 0xdf00_0001),
+    ];
+    for rm in 0..4u32 {
+        for &(tag, bits) in f64_int_bounds {
+            for &(op_name, insn) in &[
+                ("cvtsd2si32", &[0xF2u8, 0x0F, 0x2D, 0xC1][..]),
+                ("cvttsd2si32", &[0xF2u8, 0x0F, 0x2C, 0xC1][..]),
+                ("cvtsd2si64", &[0xF2u8, 0x48, 0x0F, 0x2D, 0xC1][..]),
+                ("cvttsd2si64", &[0xF2u8, 0x48, 0x0F, 0x2C, 0xC1][..]),
+                ("cvtpd2dq", &[0xF2u8, 0x0F, 0xE6, 0xC1][..]),
+                ("cvttpd2dq", &[0x66u8, 0x0F, 0xE6, 0xC1][..]),
+            ] {
+                cases.push(mk_fp_case(
+                    format!("{op_name}_{tag}_rm{rm}"),
+                    insn.to_vec(),
+                    0,
+                    rep_u64(bits),
+                    rm,
+                ));
+            }
+        }
+        for &(tag, bits) in f32_int_bounds {
+            for &(op_name, insn) in &[
+                ("cvtss2si32", &[0xF3u8, 0x0F, 0x2D, 0xC1][..]),
+                ("cvttss2si32", &[0xF3u8, 0x0F, 0x2C, 0xC1][..]),
+                ("cvtss2si64", &[0xF3u8, 0x48, 0x0F, 0x2D, 0xC1][..]),
+                ("cvttss2si64", &[0xF3u8, 0x48, 0x0F, 0x2C, 0xC1][..]),
+            ] {
+                cases.push(mk_fp_case(
+                    format!("{op_name}_{tag}_rm{rm}"),
+                    insn.to_vec(),
+                    0,
+                    bits as u128,
+                    rm,
+                ));
+            }
+        }
+    }
+
+    // 6. Non-zero initial sticky MXCSR[5:0] preservation across exact scalar/packed/VEX/FMA3 ops.
+    for &(stag, sticky) in &[("ie_ze_ue", 0x15u32), ("de_oe_pe", 0x2au32), ("all_sticky", 0x3fu32)] {
+        for &(op_name, insn, x0, x1, x2) in &[
+            ("addss", &[0xF3u8, 0x0F, 0x58, 0xC1][..], 0x3f80_0000u128, 0x4000_0000u128, 0u128),
+            ("addsd", &[0xF2u8, 0x0F, 0x58, 0xC1][..], 0x3ff0_0000_0000_0000u128, 0x4000_0000_0000_0000u128, 0),
+            ("mulps", &[0x0Fu8, 0x59, 0xC1][..], rep_u32(0x3f80_0000), rep_u32(0x4000_0000), 0),
+            ("ucomiss", &[0x0Fu8, 0x2E, 0xC1][..], 0x3f80_0000, 0x4000_0000, 0),
+            ("vaddsd", &[0xC5u8, 0xF3, 0x58, 0xC2][..], 0, 0x3ff0_0000_0000_0000, 0x4000_0000_0000_0000),
+            ("vfmadd213ss", &[0xC4u8, 0xE2, 0x71, 0xA9, 0xC2][..], 0x3f80_0000, 0x4000_0000, 0x3f80_0000),
+        ] {
+            cases.push(mk_fp3_case(
+                format!("sticky_{op_name}_{stag}"),
+                insn.to_vec(),
+                x0,
+                x1,
+                x2,
+                0x1111,
+                0x2222,
+                0x3333,
+                0,
+                sticky,
+            ));
+        }
+    }
+
+    if bundle.native.is_none() {
+        // VEX/FMA3 tininess and sticky-MXCSR cases require Native silicon (Sail and Unicorn 2.1.3
+        // do not implement AVX/FMA3).
+        cases.retain(|c| !crate::x86_compare::is_vex_encoding(&c.bytes));
     }
 
     let mut report = X86CampaignReport {

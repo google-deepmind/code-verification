@@ -12,6 +12,7 @@ module
 public import AsmCore.Memory
 public import AsmCore.Linux.Fs
 public import AsmCore.Linux.Socket
+public import AsmCore.Linux.Eventpoll
 
 /-!
 # Linux User-Space OS State & VM Metadata (`AsmCore.Linux.State`)
@@ -205,7 +206,34 @@ end FdAccessMode
     - `socket (sock : SocketDesc)`: `AF_UNIX` or `AF_INET` socket descriptor.
     - `devUrandom`: read-only `/dev/urandom` character device (`drivers/char/random.c`, major 1,
       minor 9), modeling an unlimited non-deterministic byte stream.
-    - `custom (tag : Nat)`: extension slot for custom descriptor backends sharing `FsState.fds`. -/
+    - `eventfd (efd : EventfdDesc)`: anonymous `eventfd(2)` 64-bit counter descriptor.
+    - `epoll (ep : EpollDesc)`: anonymous `epoll(7)` event-polling interest-set descriptor.
+    - `pipeEnd (pipe : PipeId) (end_ : PipeEnd)`: anonymous `pipe2(2)` FIFO endpoint backed by
+      `KernelFsState.pipes pipe`.
+    - `custom (tag : Nat)`: extension slot for custom descriptor backends sharing `FsState`. -/
+abbrev OfdId := Nat
+
+/-- Kernel-global identifier for an anonymous pipe (`struct pipe_inode_info`). -/
+abbrev PipeId := Nat
+
+/-- Which endpoint of an anonymous pipe an open file description references. -/
+inductive PipeEnd where
+  | read
+  | write
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Default Linux pipe buffer capacity (`PIPE_DEF_BUFFERS * PAGE_SIZE = 16 * 4096 = 65536` bytes,
+    `include/linux/pipe_fs_i.h`). -/
+def DEFAULT_PIPE_CAPACITY : Nat := 65536
+
+/-- Kernel-global anonymous pipe byte FIFO buffer. Live reader/writer presence in multi-process
+    systems is derived directly from live processes' descriptor tables (`SysState.hasLivePipeEnd`)
+    rather than manual refcounts to prevent reference-count drift in the TCB. -/
+structure PipeBuf where
+  buf      : List (BitVec 8) := []
+  capacity : Nat := DEFAULT_PIPE_CAPACITY
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 inductive FdKind where
   | localFile
   | localDir
@@ -214,6 +242,9 @@ inductive FdKind where
   | oPath
   | socket (sock : SocketDesc)
   | devUrandom
+  | eventfd (efd : EventfdDesc)
+  | epoll (ep : EpollDesc)
+  | pipeEnd (pipe : PipeId) (end_ : PipeEnd)
   | custom (tag : Nat)
   deriving DecidableEq, Repr, Inhabited, BEq
 
@@ -286,30 +317,162 @@ def toBytes (t : TtyTermios) : List (BitVec 8) :=
 
 end TtyTermios
 
-/-- Open file description entry in the process file-descriptor table (regular files, read-only
-    directories, standard streams, anonymous `memfd`s, `O_PATH` handles, and sockets). -/
+/-- Kernel open file description (`struct file`, `include/linux/fs.h`), shared across `dup`,
+    `dup3`, `fcntl(F_DUPFD)`, and `fork` (`clone`). Holds open-file status flags (`accMode`,
+    `append`, `nonblock`), shared file `offset`, and underlying backing object (`ino`, `kind`,
+    `dirSnapshot`). Per-descriptor `FD_CLOEXEC` is intentionally stored in Layer 1 (`FdSlot`),
+    not here. -/
+structure OpenFileDesc where
+  ino         : InodeId := 0
+  accMode     : FdAccessMode
+  append      : Bool := false
+  nonblock    : Bool := false
+  offset      : Nat  := 0
+  kind            : FdKind := .localFile
+  dirSnapshot     : Option DirSnapshot := none
+  sockRcvShutdown : Bool := false
+  sockErrCleared  : Bool := false
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Per-FD table slot (`struct files_struct` entry, `include/linux/fdtable.h`): maps a process
+    descriptor number to a kernel `OfdId` together with the per-descriptor `FD_CLOEXEC` flag
+    (copied on `fork`, cleared on `dup`, NOT shared across dup'd descriptors). -/
+structure FdSlot where
+  ofd     : OfdId
+  cloexec : Bool := false
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Resolved single-FD view pairing a per-process `FdSlot`'s `cloexec` flag with its target
+    kernel `OpenFileDesc` fields. -/
 structure FdEntry where
   ino         : InodeId := 0
   accMode     : FdAccessMode
   append      : Bool := false
   cloexec     : Bool := false
   nonblock    : Bool := false
-  offset      : Nat  := 0
-  kind        : FdKind := .localFile
-  dirSnapshot : Option DirSnapshot := none
+  offset          : Nat  := 0
+  kind            : FdKind := .localFile
+  dirSnapshot     : Option DirSnapshot := none
+  /-- True after `shutdown(SHUT_RD | SHUT_RDWR)` on an `AF_INET` stream socket (Linux
+      `inet_shutdown` sets `sk->sk_shutdown |= how` even when returning `-ENOTCONN` on `TCP_CLOSE`,
+      causing subsequent `recvfrom` to return `0` via `RCV_SHUTDOWN` before checking `TCP_CLOSE`). -/
+  sockRcvShutdown : Bool := false
+  /-- True once a stream socket in `.connectFailed _` has consumed any pending `sk_err` on its
+      first `recvfrom` (Linux `sock_error(sk)` returns the pending error at most once before
+      subsequent `recvfrom` calls see `0` / `-ENOTCONN`). -/
+  sockErrCleared  : Bool := false
   deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Process file-system state combining the pure inode-backed VFS tree (`tree`), per-process
-    `fs_struct` fields (`umask`, `cwd`), out-of-band standard input stream bytes (`stdin`,
-    plus optional subsequent interactive arrival chunks `stdinQueue` and shared `stdinPos`),
-    standard stream kinds (`stdinKind`, `stdoutKind`, `stderrKind`), terminal geometry/settings
-    (`ttyWinsize`, `ttyTermios`), optional non-negative `.tty`/`.regFile` `F_GETFL` status flags
-    (`stdinFlags`, `stdoutFlags`, `stderrFlags`), closed stdio mask `stdioClosed`, and
-    open file-descriptor table (`fd ∈ [0, 1024)`). -/
-structure FsState where
-  tree        : FsTree := {}
+namespace FdEntry
+
+/-- Combine a Layer-1 `FdSlot` with its Layer-2 `OpenFileDesc` into a resolved `FdEntry`. -/
+def ofSlotOfd (slot : FdSlot) (ofd : OpenFileDesc) : FdEntry where
+  ino             := ofd.ino
+  accMode         := ofd.accMode
+  append          := ofd.append
+  cloexec         := slot.cloexec
+  nonblock        := ofd.nonblock
+  offset          := ofd.offset
+  kind            := ofd.kind
+  dirSnapshot     := ofd.dirSnapshot
+  sockRcvShutdown := ofd.sockRcvShutdown
+  sockErrCleared  := ofd.sockErrCleared
+
+/-- Project a resolved `FdEntry` to its Layer-2 `OpenFileDesc` (dropping per-FD `cloexec`). -/
+def toOfd (d : FdEntry) : OpenFileDesc where
+  ino             := d.ino
+  accMode         := d.accMode
+  append          := d.append
+  nonblock        := d.nonblock
+  offset          := d.offset
+  kind            := d.kind
+  dirSnapshot     := d.dirSnapshot
+  sockRcvShutdown := d.sockRcvShutdown
+  sockErrCleared  := d.sockErrCleared
+
+end FdEntry
+
+/-- Per-process filesystem and descriptor table (`struct fs_struct` + `struct files_struct`):
+    - `umask`: file-creation mode mask (`0o022` default);
+    - `cwd`: current working directory inode (`rootInodeId` default);
+    - `stdioClosed`: 3-bit mask tracking whether `fd ∈ {0, 1, 2}` has been explicitly closed;
+    - `fds`: per-process descriptor table mapping `fd ∈ [0, 1024)` to Layer-1 `FdSlot`. -/
+structure ProcFsState where
   umask       : BitVec 16 := 0o022#16
   cwd         : InodeId := rootInodeId
+  stdioClosed : BitVec 3 := 0#3
+  fds         : BitVec 64 → Option FdSlot := fun _ => none
+  deriving Inhabited
+
+namespace ProcFsState
+
+/-- Maximum open file descriptor number + 1 (`RLIMIT_NOFILE = 1024`). -/
+def maxOpenFds : Nat := 1024
+
+/-- Standard initial per-process descriptor table mapping `0 ↦ ofd 0 (stdin)`,
+    `1 ↦ ofd 1 (stdout)`, and `2 ↦ ofd 2 (stderr)` with `cloexec = false`. -/
+def initStdio : ProcFsState where
+  umask       := 0o022#16
+  cwd         := rootInodeId
+  stdioClosed := 0#3
+  fds         := fun fd =>
+    if fd == 0#64 then some { ofd := 0, cloexec := false }
+    else if fd == 1#64 then some { ofd := 1, cloexec := false }
+    else if fd == 2#64 then some { ofd := 2, cloexec := false }
+    else none
+
+/-- Update or clear slot `fd` in `pfs.fds`. -/
+def setSlot (pfs : ProcFsState) (fd : BitVec 64) (slot : Option FdSlot) : ProcFsState :=
+  { pfs with fds := fun k => if k == fd then slot else pfs.fds k }
+
+/-- True when standard descriptor `fd ∈ {0, 1, 2}` has been explicitly closed via `close(2)`. -/
+def isStdioClosed (pfs : ProcFsState) (fd : BitVec 64) : Bool :=
+  decide (fd.toNat < 3) && ((pfs.stdioClosed.toNat >>> fd.toNat) &&& 1 == 1)
+
+/-- Record standard descriptor `fd ∈ {0, 1, 2}` as closed in `pfs.stdioClosed`. -/
+def closeStdio (pfs : ProcFsState) (fd : BitVec 64) : ProcFsState :=
+  if fd.toNat < 3 then { pfs with stdioClosed := pfs.stdioClosed ||| (1#3 <<< fd.toNat) }
+  else pfs
+
+/-- Allocate the lowest unused file descriptor `fd ∈ [minFd, maxOpenFds)`. Slots `0..2` with
+    `pfs.fds fd = none` are treated as free only when explicitly closed (`pfs.isStdioClosed fd`),
+    preventing bare default `FsState` values from overwriting implicit stdio slots. -/
+def allocFdFrom (pfs : ProcFsState) (minFd : Nat) : Option (BitVec 64) :=
+  if minFd ≥ maxOpenFds then none
+  else
+    ((List.range (maxOpenFds - minFd)).find? fun i =>
+      let fd := BitVec.ofNat 64 (i + minFd)
+      pfs.fds fd == none && (decide (i + minFd ≥ 3) || pfs.isStdioClosed fd)).map fun i =>
+        BitVec.ofNat 64 (i + minFd)
+
+/-- Close all descriptors with `cloexec = true` on `execve(2)` (`fs/file.c:do_close_on_exec`),
+    marking any closed `fd < 3` slot in `stdioClosed`. -/
+def closeOnExec (pfs : ProcFsState) : ProcFsState :=
+  let closedMask : BitVec 3 :=
+    (match pfs.fds 0#64 with | some s => if s.cloexec then 1#3 else 0#3 | none => 0#3) |||
+    (match pfs.fds 1#64 with | some s => if s.cloexec then 2#3 else 0#3 | none => 0#3) |||
+    (match pfs.fds 2#64 with | some s => if s.cloexec then 4#3 else 0#3 | none => 0#3)
+  { pfs with
+    stdioClosed := pfs.stdioClosed ||| closedMask
+    fds := fun fd =>
+      match pfs.fds fd with
+      | some slot => if slot.cloexec then none else some slot
+      | none      => none }
+
+/-- Release all open descriptors when a process exits and becomes a zombie (`fs/file.c:put_files_struct`). -/
+def closeAll (pfs : ProcFsState) : ProcFsState :=
+  { pfs with stdioClosed := 7#3, fds := fun _ => none }
+
+end ProcFsState
+
+/-- Kernel-global open-file-description table (`ofds`), anonymous pipe table (`pipes`),
+    inode-backed VFS tree (`tree`), and standard-stream metadata shared across all processes. -/
+structure KernelFsState where
+  tree        : FsTree := {}
+  ofds        : OfdId → Option OpenFileDesc := fun _ => none
+  nextOfd     : OfdId := 3
+  pipes       : PipeId → Option PipeBuf := fun _ => none
+  nextPipe    : PipeId := 0
   stdin       : List (BitVec 8) := []
   stdinQueue  : List (List (BitVec 8)) := []
   stdinPos    : Nat := 0
@@ -321,8 +484,57 @@ structure FsState where
   stdinFlags  : Option (BitVec 31) := none
   stdoutFlags : Option (BitVec 31) := none
   stderrFlags : Option (BitVec 31) := none
-  stdioClosed : BitVec 3 := 0#3
-  fds         : BitVec 64 → Option FdEntry := fun _ => none
+  deriving Inhabited
+
+namespace KernelFsState
+
+/-- Allocate a fresh kernel `OpenFileDesc`, returning `(kfs', ofdId)`. -/
+def allocOfd (kfs : KernelFsState) (desc : OpenFileDesc) : KernelFsState × OfdId :=
+  let id := kfs.nextOfd
+  ({ kfs with
+      ofds    := fun k => if k == id then some desc else kfs.ofds k
+      nextOfd := id + 1 }, id)
+
+/-- Update kernel `OpenFileDesc` `id` in place if present. -/
+def updateOfd (kfs : KernelFsState) (id : OfdId) (f : OpenFileDesc → OpenFileDesc) : KernelFsState :=
+  { kfs with ofds := fun k => if k == id then (kfs.ofds id).map f else kfs.ofds k }
+
+/-- Overwrite kernel `OpenFileDesc` `id`. -/
+def setOfd (kfs : KernelFsState) (id : OfdId) (desc : Option OpenFileDesc) : KernelFsState :=
+  { kfs with ofds := fun k => if k == id then desc else kfs.ofds k }
+
+/-- Allocate a fresh empty kernel anonymous pipe (`pipe2(2)`), returning `(kfs', pipeId)`. -/
+def allocPipe (kfs : KernelFsState) (cap : Nat := DEFAULT_PIPE_CAPACITY) : KernelFsState × PipeId :=
+  let id := kfs.nextPipe
+  ({ kfs with
+      pipes    := fun k => if k == id then some { buf := [], capacity := cap } else kfs.pipes k
+      nextPipe := id + 1 }, id)
+
+/-- Update kernel pipe `id` in place if present. -/
+def updatePipe (kfs : KernelFsState) (id : PipeId) (f : PipeBuf → PipeBuf) : KernelFsState :=
+  { kfs with pipes := fun k => if k == id then (kfs.pipes id).map f else kfs.pipes k }
+
+/-- Overwrite kernel pipe `id`. -/
+def setPipe (kfs : KernelFsState) (id : PipeId) (p : Option PipeBuf) : KernelFsState :=
+  { kfs with pipes := fun k => if k == id then p else kfs.pipes k }
+
+/-- Allocate a fresh empty anonymous pipe together with its read-end and write-end kernel open file
+    descriptions (`fs/pipe.c:do_pipe2`), returning `(pipeId, rOfd, wOfd, kfs')`. -/
+def allocPipePair (kfs : KernelFsState) (nonblock : Bool)
+    (cap : Nat := DEFAULT_PIPE_CAPACITY) : PipeId × OfdId × OfdId × KernelFsState :=
+  let (k1, pipeId) := kfs.allocPipe cap
+  let (k2, rOfd) := k1.allocOfd { accMode := .rdonly, nonblock := nonblock, kind := .pipeEnd pipeId .read }
+  let (k3, wOfd) := k2.allocOfd { accMode := .wronly, nonblock := nonblock, kind := .pipeEnd pipeId .write }
+  (pipeId, rOfd, wOfd, k3)
+
+end KernelFsState
+
+/-- Unified Linux three-layer file-system state pairing the current process's descriptor table
+    and `fs_struct` (`proc : ProcFsState`) with kernel-global open file descriptions, pipes,
+    VFS tree, and standard streams (`kernel : KernelFsState`). -/
+structure FsState where
+  proc   : ProcFsState := {}
+  kernel : KernelFsState := {}
   deriving Inhabited
 
 namespace FsState
@@ -330,17 +542,121 @@ namespace FsState
 /-- Maximum open file descriptor number + 1 (`RLIMIT_NOFILE = 1024`). -/
 def maxOpenFds : Nat := 1024
 
+/-- Construct a default `FsState` with VFS tree `t`. -/
+def ofTree (t : FsTree) : FsState :=
+  { kernel := { tree := t } }
+
+/-- Kernel VFS tree projection (`fs.kernel.tree`). -/
+def tree (fs : FsState) : FsTree := fs.kernel.tree
+
+/-- Update kernel VFS tree (`fs.kernel.tree`). -/
+def setTree (fs : FsState) (t : FsTree) : FsState :=
+  { fs with kernel := { fs.kernel with tree := t } }
+
+/-- Kernel open-file-description table (`fs.kernel.ofds`). -/
+def ofds (fs : FsState) : OfdId → Option OpenFileDesc := fs.kernel.ofds
+
+/-- Next fresh kernel open-file-description ID (`fs.kernel.nextOfd`). -/
+def nextOfd (fs : FsState) : OfdId := fs.kernel.nextOfd
+
+/-- Kernel anonymous pipe table (`fs.kernel.pipes`). -/
+def pipes (fs : FsState) : PipeId → Option PipeBuf := fs.kernel.pipes
+
+/-- Next fresh kernel pipe ID (`fs.kernel.nextPipe`). -/
+def nextPipe (fs : FsState) : PipeId := fs.kernel.nextPipe
+
+/-- Per-process file-creation mask (`fs.proc.umask`). -/
+def umask (fs : FsState) : BitVec 16 := fs.proc.umask
+
+/-- Update per-process `umask`. -/
+def setUmask (fs : FsState) (m : BitVec 16) : FsState :=
+  { fs with proc := { fs.proc with umask := m } }
+
+/-- Per-process current working directory inode (`fs.proc.cwd`). -/
+def cwd (fs : FsState) : InodeId := fs.proc.cwd
+
+/-- Update per-process `cwd`. -/
+def setCwd (fs : FsState) (ino : InodeId) : FsState :=
+  { fs with proc := { fs.proc with cwd := ino } }
+
+/-- Per-process closed-stdio bitmask (`fs.proc.stdioClosed`). -/
+def stdioClosed (fs : FsState) : BitVec 3 := fs.proc.stdioClosed
+
+/-- Update per-process `stdioClosed` bitmask. -/
+def setStdioClosed (fs : FsState) (m : BitVec 3) : FsState :=
+  { fs with proc := { fs.proc with stdioClosed := m } }
+
+/-- Delivered `stdin` prefix (`fs.kernel.stdin`). -/
+def stdin (fs : FsState) : List (BitVec 8) := fs.kernel.stdin
+
+/-- Remaining queued interactive `stdin` chunks (`fs.kernel.stdinQueue`). -/
+def stdinQueue (fs : FsState) : List (List (BitVec 8)) := fs.kernel.stdinQueue
+
+/-- Shared `stdin` byte offset (`fs.kernel.stdinPos`). -/
+def stdinPos (fs : FsState) : Nat := fs.kernel.stdinPos
+
+/-- Standard-stream backend kinds and terminal settings (`fs.kernel.*`). -/
+def stdinKind (fs : FsState) : StdioKind := fs.kernel.stdinKind
+def stdoutKind (fs : FsState) : StdioKind := fs.kernel.stdoutKind
+def stderrKind (fs : FsState) : StdioKind := fs.kernel.stderrKind
+def ttyWinsize (fs : FsState) : TtyWinsize := fs.kernel.ttyWinsize
+def ttyTermios (fs : FsState) : TtyTermios := fs.kernel.ttyTermios
+def stdinFlags (fs : FsState) : Option (BitVec 31) := fs.kernel.stdinFlags
+def stdoutFlags (fs : FsState) : Option (BitVec 31) := fs.kernel.stdoutFlags
+def stderrFlags (fs : FsState) : Option (BitVec 31) := fs.kernel.stderrFlags
+
+/-- Update `stdin`, `stdinQueue`, and `stdinPos` in `fs.kernel`. -/
+def setStdinState (fs : FsState) (stdin : List (BitVec 8)) (queue : List (List (BitVec 8)))
+    (pos : Nat) : FsState :=
+  { fs with kernel := { fs.kernel with stdin := stdin, stdinQueue := queue, stdinPos := pos } }
+
+/-- Update `stdinPos` in `fs.kernel`. -/
+def setStdinPos (fs : FsState) (pos : Nat) : FsState :=
+  { fs with kernel := { fs.kernel with stdinPos := pos } }
+
+/-- Update `stdinQueue` in `fs.kernel`. -/
+def setStdinQueue (fs : FsState) (q : List (List (BitVec 8))) : FsState :=
+  { fs with kernel := { fs.kernel with stdinQueue := q } }
+
+/-- Update `stdin` in `fs.kernel`. -/
+def setStdin (fs : FsState) (bs : List (BitVec 8)) : FsState :=
+  { fs with kernel := { fs.kernel with stdin := bs } }
+
+/-- Update `stdinKind`, `stdoutKind`, `stderrKind`, `stdinFlags`, `stdoutFlags`, `stderrFlags`,
+    `ttyWinsize`, `ttyTermios` in `fs.kernel`. -/
+def setStdinKind (fs : FsState) (k : StdioKind) : FsState :=
+  { fs with kernel := { fs.kernel with stdinKind := k } }
+def setStdoutKind (fs : FsState) (k : StdioKind) : FsState :=
+  { fs with kernel := { fs.kernel with stdoutKind := k } }
+def setStderrKind (fs : FsState) (k : StdioKind) : FsState :=
+  { fs with kernel := { fs.kernel with stderrKind := k } }
+def setStdinFlags (fs : FsState) (fl : Option (BitVec 31)) : FsState :=
+  { fs with kernel := { fs.kernel with stdinFlags := fl } }
+def setStdoutFlags (fs : FsState) (fl : Option (BitVec 31)) : FsState :=
+  { fs with kernel := { fs.kernel with stdoutFlags := fl } }
+def setStderrFlags (fs : FsState) (fl : Option (BitVec 31)) : FsState :=
+  { fs with kernel := { fs.kernel with stderrFlags := fl } }
+def setTtyWinsize (fs : FsState) (w : TtyWinsize) : FsState :=
+  { fs with kernel := { fs.kernel with ttyWinsize := w } }
+def setTtyTermios (fs : FsState) (t : TtyTermios) : FsState :=
+  { fs with kernel := { fs.kernel with ttyTermios := t } }
+
+/-- Resolved descriptor-table view mapping `fd` through Layer 1 (`fs.proc.fds`) and Layer 2
+    (`fs.kernel.ofds`) to `Option FdEntry`. -/
+def fds (fs : FsState) (fd : BitVec 64) : Option FdEntry :=
+  (fs.proc.fds fd).bind fun slot => (fs.kernel.ofds slot.ofd).map (FdEntry.ofSlotOfd slot)
+
 /-- Derived path-to-entry lookup view over the inode-backed namespace (`fs.tree.entries p`). -/
 def entries (fs : FsState) (p : FsPath) : Option FsEntry :=
-  fs.tree.entries p
+  fs.kernel.tree.entries p
 
 /-- Look up canonical relative path `p` in `fs`, treating root (`[]`) as always `.dir`. -/
 def getEntry (fs : FsState) (p : FsPath) : Option FsEntry :=
-  fs.tree.getEntry p
+  fs.kernel.tree.getEntry p
 
 /-- Update canonical relative path `p` in `fs`. -/
 def setEntry (fs : FsState) (p : FsPath) (e : Option FsEntry) : FsState :=
-  { fs with tree := fs.tree.setEntry p e }
+  fs.setTree (fs.kernel.tree.setEntry p e)
 
 /-- Look up `path` in `fs` under its canonical `normalizePath` key. -/
 def files (fs : FsState) (path : String) : Option FsEntry :=
@@ -350,104 +666,176 @@ def files (fs : FsState) (path : String) : Option FsEntry :=
 def setFile (fs : FsState) (path : String) (e : Option FsEntry) : FsState :=
   fs.setEntry (normalizePath path) e
 
-/-- Mark any active cached `dirSnapshot` on open `.localDir` descriptors referring to `dirIno`
-    as `.invalidated` so non-rewound `getdents64` calls after concurrent directory mutation fail
-    closed. -/
+/-- Mark any active cached `dirSnapshot` on open `.localDir` kernel open file descriptions
+    referring to `dirIno` as `.invalidated` so non-rewound `getdents64` calls after concurrent
+    directory mutation fail closed across all dup'd descriptors and processes. -/
 def invalidateDirSnapshots (fs : FsState) (dirIno : InodeId) : FsState :=
-  { fs with fds := fun k =>
-      match fs.fds k with
-      | some desc =>
-        if desc.kind == .localDir && desc.ino == dirIno && desc.dirSnapshot.isSome then
-          some { desc with dirSnapshot := some .invalidated }
+  { fs with kernel := { fs.kernel with ofds := (fun id =>
+      match fs.kernel.ofds id with
+      | some ofd =>
+        if ofd.kind == .localDir && ofd.ino == dirIno && ofd.dirSnapshot.isSome then
+          some { ofd with dirSnapshot := some .invalidated }
         else
-          some desc
-      | none => none }
+          some ofd
+      | none => none) } }
 
 /-- Byte sequence backing an open `.localFile`, `.memfd`, or `.stdio` descriptor (`fs.stdin` for
     `.stdio`, `fs.tree.inodes desc.ino` regular-file bytes for `.localFile`/`.memfd`, `[]`
     otherwise). -/
 def fdBytes (fs : FsState) (desc : FdEntry) : List (BitVec 8) :=
   match desc.kind with
-  | .stdio => fs.stdin
+  | .stdio => fs.kernel.stdin
   | .localFile | .memfd =>
-    match fs.tree.inodes desc.ino with
+    match fs.kernel.tree.inodes desc.ino with
     | some inode => match inode.content with | .file bs => bs | _ => []
     | none => []
-  | .localDir | .oPath | .socket _ | .devUrandom | .custom _ => []
+  | .localDir | .oPath | .socket _ | .devUrandom | .eventfd _ | .epoll _
+  | .pipeEnd _ _ | .custom _ => []
 
 /-- Effective starting byte offset for `write` on `desc` in `fs` (`(fs.fdBytes desc).length`
     when `O_APPEND` is set, otherwise `desc.offset`; `fs/read_write.c:1735` `generic_write_checks`). -/
 def writePos (fs : FsState) (desc : FdEntry) : Nat :=
   if desc.append then (fs.fdBytes desc).length else desc.offset
 
-/-- Update descriptor `fd` in `fs.fds`. -/
+/-- Allocate a fresh Layer-2 `OpenFileDesc` and bind `fd` to it in Layer 1 (`fs.proc.fds`). -/
+def openNewFd (fs : FsState) (fd : BitVec 64) (cloexec : Bool) (ofd : OpenFileDesc) : FsState :=
+  let (k1, id) := fs.kernel.allocOfd ofd
+  { proc := fs.proc.setSlot fd (some { ofd := id, cloexec := cloexec }), kernel := k1 }
+
+/-- Duplicate an existing Layer-2 `ofdId` onto `newFd` with per-FD `cloexec` (sharing the kernel
+    `OpenFileDesc` across `dup`, `dup3`, `F_DUPFD`, and `F_DUPFD_CLOEXEC`). -/
+def dupSlot (fs : FsState) (newFd : BitVec 64) (ofdId : OfdId) (cloexec : Bool) : FsState :=
+  { fs with proc := fs.proc.setSlot newFd (some { ofd := ofdId, cloexec := cloexec }) }
+
+/-- Remove `fd` from Layer 1 (`fs.proc.fds`), leaving its Layer-2 `OpenFileDesc` intact for any
+    other dup'd descriptors or peer processes. -/
+def closeFd (fs : FsState) (fd : BitVec 64) : FsState :=
+  { fs with proc := fs.proc.setSlot fd none }
+
+/-- Update only the per-descriptor `FD_CLOEXEC` flag in Layer 1 (`fs.proc.fds fd`), leaving
+    Layer-2 `OpenFileDesc` (and any dup'd descriptors) untouched. -/
+def setFdCloexec (fs : FsState) (fd : BitVec 64) (cloexec : Bool) : FsState :=
+  match fs.proc.fds fd with
+  | some slot => { fs with proc := fs.proc.setSlot fd (some { slot with cloexec := cloexec }) }
+  | none      => fs
+
+/-- Update Layer-2 `OpenFileDesc` `id` in place (`fs.kernel.ofds`), visible to all descriptors
+    and processes sharing `id`. -/
+def updateOfd (fs : FsState) (id : OfdId) (f : OpenFileDesc → OpenFileDesc) : FsState :=
+  { fs with kernel := fs.kernel.updateOfd id f }
+
+/-- Update or allocate descriptor `fd` through the 3-layer table:
+    - `none`: removes `fd` from `fs.proc.fds` (`closeFd`);
+    - `some d` when `fd` is already bound to `slot`: updates `slot.cloexec := d.cloexec` in
+      `fs.proc.fds` and updates `fs.kernel.ofds slot.ofd := some d.toOfd` in place (so all
+      dup'd descriptors and forked processes sharing `slot.ofd` observe the Layer-2 update);
+    - `some d` when `fd` is unbound: allocates a fresh kernel `OfdId` via `openNewFd`. -/
 def setFd (fs : FsState) (fd : BitVec 64) (e : Option FdEntry) : FsState :=
-  { fs with fds := fun k => if k == fd then e else fs.fds k }
+  match e with
+  | none => fs.closeFd fd
+  | some d =>
+    match fs.proc.fds fd with
+    | some slot =>
+      { proc   := fs.proc.setSlot fd (some { slot with cloexec := d.cloexec })
+        kernel := fs.kernel.setOfd slot.ofd (some d.toOfd) }
+    | none => fs.openNewFd fd d.cloexec d.toOfd
+
+/-- Remove closed target descriptor `targetFd` from every open `.epoll` interest set in
+    `fs.kernel.ofds` (`include/linux/eventpoll.h:38` `eventpoll_release` -> `eventpoll_release_file`). -/
+def removeEpollTarget (fs : FsState) (targetFd : BitVec 64) : FsState :=
+  { fs with kernel := { fs.kernel with ofds := (fun id =>
+      match fs.kernel.ofds id with
+      | some d =>
+        match d.kind with
+        | .epoll ep => some { d with kind := .epoll (ep.remove targetFd) }
+        | _ => some d
+      | none => none) } }
 
 /-- True when standard descriptor `fd ∈ {0, 1, 2}` has been explicitly closed via `close(2)`. -/
 def isStdioClosed (fs : FsState) (fd : BitVec 64) : Bool :=
-  decide (fd.toNat < 3) && ((fs.stdioClosed.toNat >>> fd.toNat) &&& 1 == 1)
+  fs.proc.isStdioClosed fd
 
-/-- Record standard descriptor `fd ∈ {0, 1, 2}` as closed in `fs.stdioClosed`. -/
+/-- Record standard descriptor `fd ∈ {0, 1, 2}` as closed in `fs.proc.stdioClosed`. -/
 def closeStdio (fs : FsState) (fd : BitVec 64) : FsState :=
-  if fd.toNat < 3 then { fs with stdioClosed := fs.stdioClosed ||| (1#3 <<< fd.toNat) }
-  else fs
+  { fs with proc := fs.proc.closeStdio fd }
 
 /-- True when some standard descriptor `fd ∈ {0, 1, 2}` has been explicitly closed via `close(2)`
-    and its slot is currently free (`fs.fds fd == none`), so Linux `get_unused_fd_flags` would
-    allocate `fd < 3` rather than `fs.allocFd` (`≥ 3`). -/
+    and its slot is currently free (`fs.proc.fds fd == none`), so Linux `get_unused_fd_flags`
+    would allocate `fd < 3` rather than `fs.allocFd` (`≥ 3`). -/
 def hasClosedFreeStdioSlot (fs : FsState) : Bool :=
-  (fs.isStdioClosed 0#64 && fs.fds 0#64 == none) ||
-  (fs.isStdioClosed 1#64 && fs.fds 1#64 == none) ||
-  (fs.isStdioClosed 2#64 && fs.fds 2#64 == none)
+  (fs.proc.isStdioClosed 0#64 && fs.proc.fds 0#64 == none) ||
+  (fs.proc.isStdioClosed 1#64 && fs.proc.fds 1#64 == none) ||
+  (fs.proc.isStdioClosed 2#64 && fs.proc.fds 2#64 == none)
 
-/-- Allocate the lowest unused file descriptor `fd ∈ [minFd, maxOpenFds)`. Slots `0..2` with
-    `fs.fds fd = none` are treated as free only when explicitly closed (`fs.isStdioClosed fd`),
-    preventing bare default `FsState` values from overwriting implicit stdio slots. -/
+/-- Allocate the lowest unused file descriptor `fd ∈ [minFd, maxOpenFds)`. -/
 def allocFdFrom (fs : FsState) (minFd : Nat) : Option (BitVec 64) :=
-  if minFd ≥ maxOpenFds then none
-  else
-    ((List.range (maxOpenFds - minFd)).find? fun i =>
-      let fd := BitVec.ofNat 64 (i + minFd)
-      fs.fds fd == none && (decide (i + minFd ≥ 3) || fs.isStdioClosed fd)).map fun i =>
-        BitVec.ofNat 64 (i + minFd)
+  fs.proc.allocFdFrom minFd
 
 /-- Allocate the lowest unused file descriptor `fd ∈ [3, maxOpenFds)`. -/
 def allocFd (fs : FsState) : Option (BitVec 64) :=
-  fs.allocFdFrom 3
+  fs.proc.allocFdFrom 3
 
-/-- Look up open file descriptor `rawFd` in `fs.fds`:
+/-- Three-layer lookup resolving `rawFd` through Layer 1 (`fs.proc.fds`) and Layer 2
+    (`fs.kernel.ofds`):
     - negative `rawFd` returns `.errno EBADF` (`9`);
     - absent `fd < 3` with `!fs.isStdioClosed fd` fails closed (`.trap "unmodeled stdio fd"`);
-    - other absent fds return `.errno EBADF` (`9`);
-    - open fds return `.ok (fd, desc)`. -/
-def lookupFd (fs : FsState) (rawFd : BitVec 32) : FsResolve (BitVec 64 × FdEntry) :=
+    - other absent fds (or dangling `OfdId`) return `.errno EBADF` (`9`);
+    - open fds return `.ok (fd, slot, ofd)`. -/
+def lookupFdSlot (fs : FsState) (rawFd : BitVec 32) : FsResolve (BitVec 64 × FdSlot × OpenFileDesc) :=
   if rawFd.slt 0#32 then .errno 9#64
   else
     let fd := rawFd.zeroExtend 64
-    match fs.fds fd with
+    match fs.proc.fds fd with
     | none =>
-      if fd < 3#64 && !fs.isStdioClosed fd then .trap "unmodeled stdio fd"
+      if fd < 3#64 && !fs.proc.isStdioClosed fd then .trap "unmodeled stdio fd"
       else .errno 9#64
-    | some desc => .ok (fd, desc)
+    | some slot =>
+      match fs.kernel.ofds slot.ofd with
+      | none     => .trap "dangling open file description id"
+      | some ofd => .ok (fd, slot, ofd)
+
+/-- Resolve the observable `OutputStream` for a writable `.stdio` descriptor `(fd, slot)`:
+    - Layer-2 reserved stdio OFDs `1` / `2` route to `.stdout` / `.stderr` even after `dup` / `dup3` /
+      `F_DUPFD` onto another descriptor number (or after closing and re-duping onto `1` / `2`);
+    - fallback for manually constructed `.stdio` descriptors on `fd ∈ {1, 2}` with `!isStdioClosed fd`
+      preserves legacy single-process unit-test ergonomics. -/
+def stdioOutputStream? (fs : FsState) (fd : BitVec 64) (slot : FdSlot) : Option OutputStream :=
+  if slot.ofd == 1 then some .stdout
+  else if slot.ofd == 2 then some .stderr
+  else if (fd == 1#64 || fd == 2#64) && !fs.isStdioClosed fd then some (OutputStream.ofFd fd)
+  else none
+
+/-- Configured `StdioKind` for a `.stdio` descriptor resolved via `(fd, slot, ofd)`, routing
+    duplicated `stdout`/`stderr` OFDs (`slot.ofd ∈ {1, 2}`) to their backing stream kind. -/
+def stdioKindOfSlot (fs : FsState) (fd : BitVec 64) (slot : FdSlot) (ofd : OpenFileDesc) : StdioKind :=
+  if ofd.accMode.canRead then fs.kernel.stdinKind
+  else if slot.ofd == 2 || (slot.ofd != 1 && fd == 2#64) then fs.kernel.stderrKind
+  else fs.kernel.stdoutKind
+
+/-- Resolved lookup returning `(fd, FdEntry.ofSlotOfd slot ofd)`. -/
+def lookupFd (fs : FsState) (rawFd : BitVec 32) : FsResolve (BitVec 64 × FdEntry) :=
+  match fs.lookupFdSlot rawFd with
+  | .errno err         => .errno err
+  | .trap msg          => .trap msg
+  | .ok (fd, slot, ofd) => .ok (fd, FdEntry.ofSlotOfd slot ofd)
 
 /-- All bytes of `stdin` across the delivered prefix `fs.stdin` and remaining queued interactive
     arrival chunks `fs.stdinQueue`. -/
 def allStdin (fs : FsState) : List (BitVec 8) :=
-  fs.stdin ++ fs.stdinQueue.flatten
+  fs.kernel.stdin ++ fs.kernel.stdinQueue.flatten
 
 /-- Standard-stream backend kind for an open `FdKind.stdio` descriptor `desc` at slot `fd`:
     readable stdio descriptors (`fd 0` and any `F_DUPFD` duplicate of `stdin`) use `fs.stdinKind`,
     `fd 2` uses `fs.stderrKind`, and other writable stdio descriptors use `fs.stdoutKind`. -/
 def stdioKindOf (fs : FsState) (fd : BitVec 64) (desc : FdEntry) : StdioKind :=
-  if desc.accMode.canRead then fs.stdinKind
-  else if fd == 2#64 then fs.stderrKind
-  else fs.stdoutKind
+  if desc.accMode.canRead then fs.kernel.stdinKind
+  else if fd == 2#64 then fs.kernel.stderrKind
+  else fs.kernel.stdoutKind
 
 /-- Exact unread bytes remaining on `stdin` (tracked by the sole shared `fs.stdinPos` offset
     across `fd 0`, any `F_DUPFD` duplicates of `stdin`, `lseek`, and `close(0)`). -/
 def unreadStdin (fs : FsState) : List (BitVec 8) :=
-  fs.allStdin.drop fs.stdinPos
+  fs.allStdin.drop fs.kernel.stdinPos
 
 end FsState
 
@@ -536,6 +924,13 @@ structure LinuxOsState where
   /-- Per-byte `VM_STACK` (`VM_GROWSDOWN`) membership predicate for `mm->data_vm` accounting
       (`mm/vma.h:621` `vm_is_data` excludes `VM_STACK` pages from `RLIMIT_DATA` / `mm->data_vm`). -/
   isStackByte    : BitVec 64 → Bool := fun _ => false
+  /-- Lower virtual-address floor (`stackTop - initStackMapped`) of the initially mapped stack VMA
+      (`fs/exec.c:703-721`). When `rlimits.rlimAs = none`, `loadState` eagerly zero-maps
+      `[stackTop - stackSize, stackTop)` so normal stack accesses succeed without page-fault
+      expansion; bytes with `isStackByte a = true ∧ a.toNat < initStackFloor` belong to that
+      unfaulted eager stack region, and `mprotect` / `madvise` fail closed on ranges intersecting
+      them. Defaults to `0` (no unfaulted eager stack). -/
+  initStackFloor : Nat := 0
   deriving Inhabited
 
 namespace LinuxOsState
@@ -572,6 +967,19 @@ def remapStackRange (os : LinuxOsState) (oldBase : BitVec 64) (oldSize : Nat)
         false
       else
         os.isStackByte a }
+
+/-- True when `[base, base + len)` intersects any eagerly mapped unfaulted stack page
+    (`os.isStackByte a = true ∧ a.toNat < os.initStackFloor ∧ m.perm a == some Perm.rw`).
+    Checks in `4096`-byte page steps because `isStackByte` and eager stack mappings are
+    initialized, cleared, and remapped on page-aligned ranges. -/
+def touchesUnfaultedStack (os : LinuxOsState) (m : Memory) (base : BitVec 64) (len : Nat) : Bool :=
+  if base.toNat ≥ os.initStackFloor || len == 0 then false
+  else
+    let hi := min (base.toNat + len) os.initStackFloor
+    let pages := (hi - base.toNat + 4095) / 4096
+    (List.range pages).any fun k =>
+      let a := base + BitVec.ofNat 64 (k * 4096)
+      os.isStackByte a && m.perm a == some Perm.rw
 
 /-- True when expanding virtual memory by `addBytes` exceeds `rlimits.rlimAs`
     (`mm/mmap.c:1351`: `mm->total_vm + npages > rlimit(RLIMIT_AS) >> PAGE_SHIFT` with 4 KiB

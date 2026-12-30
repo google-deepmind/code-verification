@@ -38,10 +38,12 @@ open scoped X86.SepNotation
 
 /-! ## 1. Canonical `X86VmResources` Instance -/
 
-/-- Concrete `X86VmResources` backed directly by `X86.anonRange`, `X86.vmaTokenAt`,
-    `X86.physMemOwn`, and `X86.vaSlotsAt`. -/
+/-- Concrete `X86VmResources` backed directly by `X86.anonRange ∗ X86.mappedPageRange`,
+    `X86.vmaTokenAt`, `X86.physMemOwn`, and `X86.vaSlotsAt`. -/
 @[expose] def x86VmResources : X86VmResources where
-  anonRange := X86.anonRange
+  anonRange := fun base size =>
+    X86.anonRange base size ∗
+    X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)
   vmaTokenAt := X86.vmaTokenAt
   physMem := X86.physMemOwn
   vaSlotsAt := X86.vaSlotsAt
@@ -144,7 +146,9 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
         ∃ₛ base : BitVec 64,
           ⌜rets = [.int .w64 base] ∧ AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧
            base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-          X86.ptsToUninit base size ∗ X86.anonRange base size ∗ X86.vmaTokenAt g base size }
+          X86.ptsToUninit base size ∗ X86.anonRange base size ∗
+          X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+          X86.vmaTokenAt g base size }
 
 /-- Zero-filled anonymous `mmap` (`PROT_READ|PROT_WRITE`) + recyclable `vmaTokenAt g`. -/
 @[expose] def mmapAnonRwZeroVmaFnSpecAt (g : VaGranularity) (len : Nat) : FnSpec where
@@ -169,6 +173,7 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
           ⌜rets = [.int .w64 base] ∧ AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧
            base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           X86.ptsTo base .full (List.replicate size 0#8) ∗ X86.anonRange base size ∗
+          X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
           X86.vmaTokenAt g base size }
 
 /-- Anonymous `mmap` with `PROT_NONE` at VA granularity `g`. -/
@@ -193,7 +198,8 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
         ∃ₛ base : BitVec 64,
           ⌜rets = [.int .w64 base] ∧ AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧
            base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-          X86.protNoneRange base size ∗ X86.anonRange base size }
+          X86.protNoneRange base size ∗ X86.anonRange base size ∗
+          X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) }
 
 /-- Anonymous `MAP_FIXED` `mmap` replacing an owned `MunmapRegion` with `PROT_NONE`. -/
 @[expose] def mmapFixedProtNoneFnSpec (addr : BitVec 64) (len : Nat)
@@ -250,7 +256,8 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
           let size := AsmCore.pageAlignUp len
           ⌜aAddr = addr ∧ aLen.toNat = len ∧ 0 < len ∧
            addr.toNat % AsmCore.PAGE_SIZE = 0 ∧ addr.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-          Preg ∗ X86.vmaTokenAt g addr size
+          Preg ∗ X86.mappedPageRange (addr.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+          X86.vmaTokenAt g addr size
         | _ => ⌜False⌝
       post := fun _ rets =>
         let size := AsmCore.pageAlignUp len
@@ -279,6 +286,7 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
           X86.ptsTo oldAddr .full bs ∗
           X86.ptsToUninit (oldAddr + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
           X86.anonRange oldAddr oldAligned ∗
+          X86.mappedPageRange (oldAddr.toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
           X86.vmaTokenAt g oldAddr oldAligned ∗
           X86.vaSlotsAt g 2 ∗
           X86.physMemOwn (newAligned - oldAligned) ∗
@@ -295,6 +303,7 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
             X86.ptsTo newBase .full (bs.take newAligned) ∗
             X86.ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
             X86.anonRange newBase newAligned ∗
+            X86.mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
             X86.vmaTokenAt g newBase newAligned ∗
             X86.vaSlotsAt g 2 ∗
             X86.physMemOwn (oldAligned - newAligned) ∗
@@ -303,6 +312,7 @@ instance sepPersistent_mallocngX86LibcAuxvCtx (libcAddr auxvPtr : BitVec 64)
             X86.ptsTo oldAddr .full bs ∗
             X86.ptsToUninit (oldAddr + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
             X86.anonRange oldAddr oldAligned ∗
+            X86.mappedPageRange (oldAddr.toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
             X86.vmaTokenAt g oldAddr oldAligned ∗
             X86.vaSlotsAt g 2 ∗
             X86.physMemOwn (newAligned - oldAligned) ∗

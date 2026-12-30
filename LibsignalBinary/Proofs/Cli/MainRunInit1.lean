@@ -28,6 +28,8 @@ import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
 import LibsignalBinary.Proofs.Cli.MainRun1
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` `Call::Init` Helpers, Error-Unwind Chain, & `me = none` Arm (`Cli.MainRunInit1`)
@@ -44,6 +46,8 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunInit1
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

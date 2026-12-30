@@ -531,7 +531,7 @@ def simdTwoRegMiscFpMnemonic (u : Bool) (size : BitVec 2) (opcode : BitVec 5) : 
   let s1 := size.getLsbD 1
   match opcode with
   | 0b01100#5 => if s1 then some (if !u then "FCMGT" else "FCMGE") else none
-  | 0b01101#5 => if !u && !s1 then some "FCMEQ" else if u && s1 then some "FCMLE" else none
+  | 0b01101#5 => if !u && s1 then some "FCMEQ" else if u && s1 then some "FCMLE" else none
   | 0b01110#5 => if !u && s1 then some "FCMLT" else none
   | 0b10110#5 => if !s1 then some (if !u then "FCVTN" else "FCVTXN") else none
   | 0b10111#5 => if !u && !s1 then some "FCVTL" else none

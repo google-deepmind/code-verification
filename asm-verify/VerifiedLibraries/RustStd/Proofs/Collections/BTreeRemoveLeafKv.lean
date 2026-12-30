@@ -17,7 +17,6 @@ public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeMerge
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeRemoveLeafKvLoop
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeRemoveLeafKvUsizeDecomp
 
 /-!

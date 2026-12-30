@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Part 2a2: `SpeSliceOwn` Drop Loops & `b505/b527` Tail (`Cli.HandshakeDecryptPrekey3a2`)
@@ -46,6 +47,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Entails Reaches AbiCallOk regsOwn StackBelow
   emp ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit ptsTo_append emp_sepConj

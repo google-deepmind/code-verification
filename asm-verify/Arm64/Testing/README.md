@@ -10,7 +10,7 @@ Real-hardware (native AArch64) testing is currently **pending**: all CI runs on 
 
 ## How `Arm64/Testing/` is organized
 
-`Arm64/Testing/` is a standalone, untrusted Lake package (`arm64-testing` in [`lakefile.toml`](lakefile.toml), umbrella module [`Arm64/Testing.lean`](../Testing.lean)) that sits strictly above `Arm64` and `ProofLib`. Nothing in `Arm64/Trusted/` or in any verified theorem statement imports from `Testing/`—a dependency rule enforced on every push by `scripts/dev/check-trust-guards.sh`. Reference encoders, fast evaluators, and differential harnesses can therefore live here without adding a single line to the trusted computing base.
+`Arm64/Testing/` is a standalone, untrusted Lake package (`arm64-testing` in [`lakefile.toml`](lakefile.toml), umbrella module [`Arm64/Testing.lean`](../Testing.lean)) that sits strictly above `Arm64` and `ProofLib`. Nothing in `Arm64/Trusted/` or in any verified theorem statement imports from `Testing/`—a dependency rule enforced on every push by [`scripts/tcb-map`](../../scripts/tcb-map). Reference encoders, fast evaluators, and differential harnesses can therefore live here without adding a single line to the trusted computing base.
 
 The package builds five CLI executables (`unit_tests`, `diff_eval`, `elf_eval`, `placed_eval`, and `elf_run`) and groups its test suites by role:
 
@@ -24,7 +24,7 @@ The package builds five CLI executables (`unit_tests`, `diff_eval`, `elf_eval`, 
 | [`ElfLoaderDiff/`](ElfLoaderDiff/README.md) | Multi-compiler static `ET_EXEC` corpus, linker-produced reject binaries, and `qemu-aarch64` GDB entry snapshots testing `ElfImage.parse` and `ElfImage.loadState`. |
 | [`SyscallDiff/`](SyscallDiff/README.md) & `SyscallDiff.lean` | Freestanding `#![no_std]` `syscall_probe.elf` binary and runner testing 29 of the 31 modeled Linux `7.3` syscalls against `qemu-aarch64` (`readv` / `writev` are covered by kernel-checked equivalence to `read` / `write` in [`Regression/ReadWritev.lean`](Regression/ReadWritev.lean), not by `qemu` differential probes) (plus an unexercised `record-json` mode for native AArch64 Linux). |
 | [`ProcessE2E/`](ProcessE2E/README.md) | Twenty-six static `aarch64-unknown-linux-musl` Rust binaries and 99 `qemu-aarch64 -strace` reference vectors testing end-to-end process execution. |
-| [`Regression/`](Regression/) & [`AsciiTests.lean`](AsciiTests.lean) | Kernel-checked syscall/loader/process regressions (`SyscallFamilies.lean`, `RelationalSyscalls.lean`, `StdSyscalls.lean`, `FsExtSyscalls.lean`, `NetSyscalls.lean`, `MadvFree.lean`, `ReadWritev.lean`, `LinuxExecveRlimit.lean`, `IncludeBytes.lean`, `FileBytes.lean`, `IsaCoreDecoupling.lean`, `SveProcessNondeterminism.lean`, `ServerResponsive.lean`, `Elf64Hardening.lean`), and ASCII/decimal surface-macro tests (`AsciiTests.lean`). |
+| [`Regression/`](Regression/) & [`AsciiTests.lean`](AsciiTests.lean) | Kernel-checked syscall/loader/process regressions (`SyscallFamilies.lean`, `RelationalSyscalls.lean`, `StdSyscalls.lean`, `FsExtSyscalls.lean`, `NetSyscalls.lean`, `MadvFree.lean`, `ReadWritev.lean`, `LinuxExecveRlimit.lean`, `IncludeBytes.lean`, `FileBytes.lean`, `IsaCoreDecoupling.lean`, `IsaNondetSoundness.lean`, `SveProcessNondeterminism.lean`, `ServerResponsive.lean`, `Elf64Hardening.lean`), and ASCII/decimal surface-macro tests (`AsciiTests.lean`). |
 | `Tours/` | Kernel-checked reader's tour of whole-process ELF semantics (`ProcessSemanticsTour.lean`, `EchoStdinFixture.lean`), alongside higher-level specification tours outside this document's scope. |
 
 ---
@@ -68,7 +68,7 @@ Run this pass on its own with `cargo run --release --locked --manifest-path tool
 
 ### ASL manual inspection, conformance theorems, and unit tests
 
-Alongside differential fuzzing, each instruction's Lean decode and execute clauses are audited against ARM's official XML/ASL specification (`ISA_A64_xml_A_profile-2026-06`), extracted per instruction by `tools/dev/arm-asl-extract`. Boundary cases found during ASL review and proof campaigns are locked in permanently by kernel-checked (`decide +kernel`) conformance theorems in [`Conformance/IsaConformance.lean`](Conformance/IsaConformance.lean) (`PMULL`/`PMULL2`, AdvSIMD shifts/immediates, SHA/crypto extensions, fail-closed `brk`, relational `clock_gettime`/`getrandom`/`sched_getaffinity`, and ASL edge cases such as `BLR X30` and `FMADD` NaN propagation) and privileged CPU core conformance & `EL0t` flat-memory embedding theorems in [`SystemISATest.lean`](SystemISATest.lean), alongside syscall regression suites in [`Regression/StdSyscalls.lean`](Regression/StdSyscalls.lean) and [`Regression/SyscallFamilies.lean`](Regression/SyscallFamilies.lean), compile-time byte-splicing tests in [`Regression/IncludeBytes.lean`](Regression/IncludeBytes.lean), and ASCII/decimal macro tests in [`AsciiTests.lean`](AsciiTests.lean).
+Alongside differential fuzzing, each instruction's Lean decode and execute clauses are audited against ARM's official XML/ASL specification (`ISA_A64_xml_A_profile-2026-06`). Boundary cases found during ASL review and proof campaigns are locked in permanently by kernel-checked (`decide +kernel`) conformance theorems in [`Conformance/IsaConformance.lean`](Conformance/IsaConformance.lean) (`PMULL`/`PMULL2`, AdvSIMD shifts/immediates, SHA/crypto extensions, fail-closed `brk`, relational `clock_gettime`/`getrandom`/`sched_getaffinity`, and ASL edge cases such as `BLR X30` and `FMADD` NaN propagation) and privileged CPU core conformance & `EL0t` flat-memory embedding theorems in [`SystemISATest.lean`](SystemISATest.lean), alongside syscall regression suites in [`Regression/StdSyscalls.lean`](Regression/StdSyscalls.lean) and [`Regression/SyscallFamilies.lean`](Regression/SyscallFamilies.lean), compile-time byte-splicing tests in [`Regression/IncludeBytes.lean`](Regression/IncludeBytes.lean), and ASCII/decimal macro tests in [`AsciiTests.lean`](AsciiTests.lean).
 
 ---
 
@@ -155,8 +155,6 @@ A pass means exact stdio, file, signal, and exit-code agreement on all 44 `match
 
 Stepping multi-million-instruction binaries (`session_store.elf`, `syscall_probe.elf`) directly on Lean's mathematical `State` representation would be too slow for routine test runs, so `Harness/ElfRun.lean` (`lake -d Arm64/Testing exe elf_run`, CLI wrapper `Harness/ElfRunCli.lean`) and `Harness/FastSemantics.lean` accelerate execution using unboxed 64-bit registers and a lazy 4 KiB paged byte store. To ensure a bug in this accelerator can never mask a bug in the trusted semantics, `FastSemantics.lean` proves `@[simp]` bridge lemmas back to `Arm64.Trusted`, `instWriteRanges` and `syscallWriteRanges` match exhaustively without wildcards (`known_syscalls_exhaustive` in `Regression/Process.lean`), `elf_run selftest 5000 1` compares 5,000 random instruction/store/syscall steps against trusted `execInst`, and `elf_run refcheck [--trusted]` / `elf_run run --trusted` cross-check real static ELFs for tens of thousands of steps against the unaccelerated trusted stepper (`Process.runStepsPure` / `runLoopTrusted`).
 
-Run `./scripts/ci/trust-checks.sh --elf-run`; a pass means zero state or outcome discrepancies between the fast paged store and the trusted stepper.
-
 ---
 
 ## 6. Running the tests
@@ -164,29 +162,22 @@ Run `./scripts/ci/trust-checks.sh --elf-run`; a pass means zero state or outcome
 CI (`.github/workflows/ci.yml`) runs every check above on `x86_64` Linux on each pull request across `build-testing`, `unit-tests`, `differential-harness`, `trusted-checks-core`, and `snapshot-fixtures`. To run them locally from the repository root:
 
 ```bash
-# 1. Fast trust-boundary & Markdown link guards (< 10 s):
-./scripts/dev/check-trust-guards.sh
+# 1. Fast trust-boundary check (< 10 s):
+./scripts/tcb-map --check
 
-# 2. Build and kernel-check all Lean test modules, round-trip proofs, tours, and CLI binaries:
+# 2. Build and kernel-check all Lean conformance/regression suites and diff_eval:
 lake run sanitize
-timeout 600 lake -d Arm64/Testing build --no-ansi
+timeout 600 lake -d Arm64/Testing build --no-ansi --wfail Arm64Testing diff_eval
 
-# 3. Run the Lean unit & QEMU differential driver (codec round-trip, base ISA/FP/AES tests,
-#    ElfLoaderDiff, SyscallDiff, and ProcessE2E) plus elf_run self-checks:
+# 3. Run Unicorn + Sail Armv9.4-A + SoftFloat 3e + host-Linux differential suites
+#    (requires CMake, pkg-config, LLVM tools, zig, and libgmp-dev):
 export QEMU_AARCH64="$(./scripts/fetch-qemu-aarch64)"
 export PATH="$(dirname "$QEMU_AARCH64"):$PATH"
-./Arm64/Testing/.lake/build/bin/unit_tests          # or: lake -d Arm64/Testing test
-./scripts/ci/trust-checks.sh --elf-run
-
-# 4. Run Unicorn + Sail Armv9.4-A + SoftFloat 3e + host-Linux differential suites
-#    (requires CMake, pkg-config, LLVM tools, zig, and libgmp-dev):
 cargo test --locked --manifest-path tools/Cargo.toml -p run-trusted-tests
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin run-trusted-tests
 
-# 5. Run ld.lld placed-library differential suites and live multi-compiler QEMU checks:
+# 4. Run ld.lld placed-library differential suites and live multi-compiler QEMU checks:
 REQUIRE_LINK_DIFF=1 cargo test --locked --manifest-path tools/Cargo.toml -p elf2lean test_infra::placed_lld_diff -- --nocapture
 ./scripts/elf-loader-diff run
 ./scripts/process-e2e build --check && ./scripts/process-e2e regen --check
 ```
-
-Or run `./scripts/ci/trust-checks.sh --full-ci-testing` and `./scripts/ci/trust-checks.sh --full-ci-core` for the bundled CI sequences.

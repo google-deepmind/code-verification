@@ -14,7 +14,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Floatscan.ScanFloatPure
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPure
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 /-!
 # Musl `decfloat` Shift-Right & Round Pure Invariants, Measure, & Congruence
@@ -76,6 +75,115 @@ private theorem decfloatShiftRight_step_bounds (x carry : BitVec 32)
       exact Nat.mod_eq_of_lt (by omega)
     refine ⟨hnv, by omega, hc', by rw [hc', hmulNat]; omega, fun hxPos hdiv0 => by rw [hc', hmulNat]; omega⟩
 
+private theorem mod2048_succ_lt (x : Nat) : (x + 1) % 2048 < 2048 :=
+  Nat.mod_lt _ (by decide)
+
+private theorem mod2048_pred_lt (x : Nat) : (x + 2047) % 2048 < 2048 :=
+  Nat.mod_lt _ (by decide)
+
+private theorem mod2048_add_lt (x k : Nat) : (x + k) % 2048 < 2048 :=
+  Nat.mod_lt _ (by decide)
+
+private theorem succ_ne_self_2048 {x : Nat} (_hx : x < 2048) : (x + 1) % 2048 ≠ x := by
+  omega
+
+private theorem dist2048_pos_of_ne {a z : Nat} (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
+    0 < (z + 2048 - a) % 2048 := by
+  omega
+
+private theorem dist2048_succ_eq {z cur s : Nat} (hz : z < 2048) (_hcur : cur < 2048)
+    (hSteps : s + 1 = (z + 2048 - cur) % 2048) :
+    s = (z + 2048 - (cur + 1) % 2048) % 2048 := by
+  omega
+
+private theorem cur_succ_eq_z_of_s0 {z cur : Nat} (hz : z < 2048) (_hcur : cur < 2048)
+    (hSteps : 1 = (z + 2048 - cur) % 2048) :
+    (cur + 1) % 2048 = z := by
+  omega
+
+private theorem cur_succ_in_ring {a z cur s : Nat} (ha : a < 2048) (_hz : z < 2048) (hcur : cur < 2048)
+    (hSteps : s + 1 = (z + 2048 - cur) % 2048)
+    (hCurIn : (cur + 2048 - a) % 2048 < (z + 2048 - a) % 2048) (hs : 0 < s) :
+    ((cur + 1) % 2048 + 2048 - a) % 2048 < (z + 2048 - a) % 2048 := by
+  omega
+
+private theorem cur_succ_ne_a {a z cur : Nat} (ha : a < 2048) (_hz : z < 2048) (hcur : cur < 2048)
+    (hCurIn : (cur + 2048 - a) % 2048 < (z + 2048 - a) % 2048) :
+    (cur + 1) % 2048 ≠ a := by
+  omega
+
+private theorem inRing2048_self {a z : Nat} (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
+    inRing2048 a z a := by
+  unfold inRing2048; rw [Nat.mod_eq_of_lt ha]; omega
+
+private theorem inRing2048_pred_z {a z : Nat} (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
+    inRing2048 a z ((z + 2047) % 2048) := by
+  unfold inRing2048; rw [Nat.mod_eq_of_lt ha]; omega
+
+private theorem inRing2048_succ_a_shrink {a z i : Nat} (ha : a < 2048) (_hz : z < 2048) (_hne : a ≠ z)
+    (hi : inRing2048 a z i) (hia : i ≠ a) :
+    inRing2048 ((a + 1) % 2048) z i := by
+  unfold inRing2048 at hi ⊢
+  rw [Nat.mod_eq_of_lt ha] at hi
+  rw [Nat.mod_eq_of_lt (mod2048_succ_lt a)]
+  have ⟨hiLt, hdist⟩ := hi
+  refine ⟨hiLt, ?_⟩
+  omega
+
+private theorem inRing2048_succ_a_sub {a z i : Nat} (ha : a < 2048) (_hz : z < 2048) (hne : a ≠ z)
+    (hi : inRing2048 ((a + 1) % 2048) z i) :
+    i ≠ a ∧ inRing2048 a z i := by
+  unfold inRing2048 at hi ⊢
+  rw [Nat.mod_eq_of_lt (mod2048_succ_lt a)] at hi
+  rw [Nat.mod_eq_of_lt ha]
+  have ⟨hiLt, hdist⟩ := hi
+  exact ⟨by omega, hiLt, by omega⟩
+
+private theorem inRing2048_succ_z_sub {a z i : Nat} (ha : a < 2048) (hz : z < 2048)
+    (_hWrap : (z + 1) % 2048 ≠ a)
+    (hi : inRing2048 a ((z + 1) % 2048) i) (hiz : i ≠ z) :
+    inRing2048 a z i := by
+  unfold inRing2048 at hi ⊢
+  rw [Nat.mod_eq_of_lt ha] at hi ⊢
+  have ⟨hiLt, hdist⟩ := hi
+  exact ⟨hiLt, by omega⟩
+
+private theorem inRing2048_succ_z_lift {a z i : Nat} (ha : a < 2048) (_hz : z < 2048)
+    (hWrap : (z + 1) % 2048 ≠ a)
+    (hi : inRing2048 a z i) :
+    inRing2048 a ((z + 1) % 2048) i := by
+  unfold inRing2048 at hi ⊢
+  rw [Nat.mod_eq_of_lt ha] at hi ⊢
+  have ⟨hiLt, hdist⟩ := hi
+  exact ⟨hiLt, by omega⟩
+
+private theorem inRing2048_succ_z_self {a z : Nat} (ha : a < 2048) (hz : z < 2048)
+    (hWrap : (z + 1) % 2048 ≠ a) :
+    inRing2048 a ((z + 1) % 2048) z := by
+  unfold inRing2048; rw [Nat.mod_eq_of_lt ha]; omega
+
+private theorem inRing2048_add_k {a z k : Nat} (ha : a < 2048) (_hz : z < 2048) (hk : k < 2048)
+    (hdist : k < (z + 2048 - a) % 2048) :
+    inRing2048 a z ((a + k) % 2048) := by
+  unfold inRing2048; rw [Nat.mod_eq_of_lt ha]
+  refine ⟨mod2048_add_lt a k, ?_⟩
+  omega
+
+private theorem dist2048_sub1_eq {a z : Nat} (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
+    (z + 2048 - a) % 2048 - 1 = (z + 2048 - (a + 1) % 2048) % 2048 := by
+  omega
+
+private theorem dist2048_sub1_zero_iff {a z : Nat} (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
+    (z + 2048 - a) % 2048 - 1 = 0 ↔ (a + 1) % 2048 = z := by
+  omega
+
+private theorem dist2048_sub1_pos_ne {a z : Nat} (ha : a < 2048) (hz : z < 2048) (_hne : a ≠ z)
+    (hpos : 0 < (z + 2048 - a) % 2048 - 1) :
+    ((a + 1) % 2048 + 2048 - a) % 2048 < (z + 2048 - a) % 2048 ∧
+    ((a + 1) % 2048 + 2048 - (a + 1) % 2048) % 2048 < (z + 2048 - (a + 1) % 2048) % 2048 ∧
+    (a + 1) % 2048 ≠ z := by
+  omega
+
 private theorem decfloatShiftRightInner_tail_inv (a z sh : Nat) (mask mul : BitVec 32)
     (hSh : (sh = 1 ∧ mask = 1#32 ∧ mul = 500000000#32) ∨ (sh = 9 ∧ mask = 511#32 ∧ mul = 1953125#32))
     (ha : a < 2048) (hz : z < 2048) (rp : BitVec 32) :
@@ -132,7 +240,7 @@ private theorem decfloatShiftRightInner_tail_inv (a z sh : Nat) (mask mul : BitV
       by_cases hca : cur = a
       · subst hca; rw [ringGet_ringSet_eq _ hlen]; dsimp only [nv]; rw [hnvEq]; exact Nat.add_pos_right _ (hCurA rfl)
       · rw [ringGet_ringSet_ne _ _ _ _ (by omega)]; exact hNeA hca hneAZ
-    have hNextNeA : (cur + 1) % 2048 ≠ a := by omega
+    have hNextNeA : (cur + 1) % 2048 ≠ a := cur_succ_ne_a ha hz hcur hCurIn
     have h2047' : Good2047 arr' a z rp := by
       rcases h2047 with h1 | hin | h0
       · exact Or.inl h1
@@ -140,16 +248,19 @@ private theorem decfloatShiftRightInner_tail_inv (a z sh : Nat) (mask mul : BitV
       · by_cases hc2047 : cur = 2047
         · exact Or.inr (Or.inl (hc2047 ▸ hCurRing))
         · right; right
-          have hget := ringGet_ringSet_ne arr cur 2047 nv (by omega)
-          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+          have hget := ringGet_ringSet_ne arr cur 2047 nv (by
+            rw [Nat.mod_eq_of_lt hcur, show (2047 : Nat) % 2048 = 2047 by decide]; exact hc2047)
+          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
           exact hget.trans h0
     have hLimbs' : ∀ i, inRing2048 a z i → (ringGet arr' i).toNat < 2 ^ 30 := by
       intro i hi
       by_cases hic : i = cur
       · subst hic; rw [ringGet_ringSet_eq _ hlen]; exact hnvLt
-      · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]; exact hLimbs i hi
-    have hRec := ih arr' ((cur + 1) % 2048) carry' hlen' (by omega)
-      (by omega) (by omega) (by intro hs; exact ⟨by omega, hneAZ⟩)
+      · rw [ringGet_ringSet_ne _ _ _ _ (by rw [Nat.mod_eq_of_lt hcur, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hic)]; exact hLimbs i hi
+    have hRec := ih arr' ((cur + 1) % 2048) carry' hlen' (mod2048_succ_lt cur)
+      (dist2048_succ_eq hz hcur hSteps)
+      (fun hs0 => cur_succ_eq_z_of_s0 hz hcur (by rw [hs0] at hSteps; exact hSteps))
+      (fun hs => ⟨cur_succ_in_ring ha hz hcur hSteps hCurIn hs, hneAZ⟩)
       hcarry'Le (fun h => absurd h hNextNeA) (fun _ _ => hTopPos)
       (fun h => absurd h hneAZ) hLimbs' h2047'
     rcases hRecEq : decfloatShiftRightInner arr' a z sh mask mul s ((cur + 1) % 2048) rp carry' with ⟨aF, aaF, rpF, cF⟩
@@ -157,7 +268,7 @@ private theorem decfloatShiftRightInner_tail_inv (a z sh : Nat) (mask mul : BitV
     dsimp only
     rcases hRec with ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9⟩
     refine ⟨r1, r2, r3, r4, r5, r6, fun hne => ?_, r8, r9⟩
-    rw [r7 hNextNeA, ringGet_ringSet_ne _ _ _ _ (by omega)]
+    rw [r7 hNextNeA, ringGet_ringSet_ne _ _ _ _ (by rw [Nat.mod_eq_of_lt hcur, Nat.mod_eq_of_lt ha]; exact hne)]
 
 private theorem log2_div_lt {n d : Nat} (hn : 0 < n) (hd : 2 ≤ d) (hdiv : 0 < n / d) :
     Nat.log2 (n / d) < Nat.log2 n := by
@@ -230,6 +341,7 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
     dsimp only [nv0] at hnv0Zero
     simp only [hnv0Zero, and_self, ↓reduceIte]
     let a1 := (a + 1) % 2048
+    have ha1Lt : a1 < 2048 := mod2048_succ_lt a
     let rp1 := rp - 9#32
     have hrp1Int : rp1.toInt = rp.toInt - 9 := by
       dsimp only [rp1]; rw [BitVec.toInt_sub]
@@ -240,31 +352,25 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
       · exact Or.inl ⟨by dsimp only [a1]; omega, by dsimp only [a1]; rw [hrp1Int]; omega⟩
       · by_cases ha2047 : a = 2047
         · exact Or.inl ⟨by dsimp only [a1]; omega, by dsimp only [a1]; rw [hrp1Int]; omega⟩
-        · refine Or.inr (Or.inl ?_)
-          unfold inRing2048 at hin ⊢
-          simp only [haMod, Nat.mod_eq_of_lt (by omega : a1 < 2048)] at hin ⊢
-          dsimp only [a1]; omega
+        · exact Or.inr (Or.inl (inRing2048_succ_a_shrink hInv.ha hInv.hz hInv.hne hin (Ne.symm ha2047)))
       · by_cases ha2047 : a = 2047
         · exact Or.inl ⟨by dsimp only [a1]; omega, by dsimp only [a1]; rw [hrp1Int]; omega⟩
         · right; right
-          have hget := ringGet_ringSet_ne arr a 2047 nv0 (by omega)
-          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+          have hget := ringGet_ringSet_ne arr a 2047 nv0 (by
+            rw [haMod, show (2047 : Nat) % 2048 = 2047 by decide]; exact ha2047)
+          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
           exact hget.trans h0
-    have hTail := decfloatShiftRightInner_tail_inv a1 z sh mask mul hShSpec (by omega) hInv.hz rp1
-      ((z + 2048 - a) % 2048 - 1) arr0 a1 carry1 hlen0 (by omega)
-      (by dsimp only [a1]; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
-      (by intro h0; dsimp only [a1]; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
-      (by intro hs; dsimp only [a1]; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
+    have hTail := decfloatShiftRightInner_tail_inv a1 z sh mask mul hShSpec ha1Lt hInv.hz rp1
+      ((z + 2048 - a) % 2048 - 1) arr0 a1 carry1 hlen0 ha1Lt
+      (dist2048_sub1_eq hInv.ha hInv.hz hInv.hne)
+      (fun h0 => (dist2048_sub1_zero_iff hInv.ha hInv.hz hInv.hne).mp h0)
+      (fun hs => let h := dist2048_sub1_pos_ne hInv.ha hInv.hz hInv.hne hs; ⟨h.2.1, h.2.2⟩)
       hc1Le (fun _ => hc1Pos') (fun h => absurd rfl h)
-      (fun haz => ⟨by dsimp only [a1] at haz; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega, hc1Pos'⟩)
+      (fun haz => ⟨(dist2048_sub1_zero_iff hInv.ha hInv.hz hInv.hne).mpr haz, hc1Pos'⟩)
       (fun i hi => by
-        have hia : i ≠ a := by
-          unfold inRing2048 at hi; dsimp only [a1] at hi
-          have := hInv.ha; have := hInv.hz; have := hInv.hne; omega
-        rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]
-        apply hInv.hLimbs i
-        unfold inRing2048 at hi ⊢; simp only [haMod, Nat.mod_eq_of_lt (by omega : a1 < 2048)] at hi ⊢
-        dsimp only [a1] at hi; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
+        have ⟨hia, hiOld⟩ := inRing2048_succ_a_sub hInv.ha hInv.hz hInv.hne hi
+        rw [ringGet_ringSet_ne _ _ _ _ (by rw [haMod, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hia)]
+        exact hInv.hLimbs i hiOld)
       hGood0
     rcases hTailEq : decfloatShiftRightInner arr0 a1 z sh mask mul ((z + 2048 - a) % 2048 - 1) a1 rp1 carry1 with ⟨arr1, a1', rp1', carryF⟩
     rw [hTailEq] at hTail
@@ -284,80 +390,89 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
         have hpow : 2 ^ 30 ≤ 2 ^ Nat.log2 (ringGet arrF a1).toNat := Nat.pow_le_pow_right (by omega) hge'
         omega
       rw [hrp1Int]; omega
+    have hMod9' : rp1.toInt % 9 = 0 := by have := hInv.hMod9; omega
+    have hRpLo' : -17235 ≤ rp1.toInt := by omega
+    have hRpHi' : rp1.toInt ≤ 8509 := by omega
+    have hRpHiInv' : rp1.toInt ≤ 8518 := by omega
+    have hRp36' : 36 ≤ rp1.toInt := by omega
     by_cases hcF0 : carryF = 0#32
     · simp only [hcF0, ↓reduceIte]
       have hne1 : a1 ≠ z := by
         intro heq; have hpos := hAZPos heq; rw [hcF0] at hpos; simp at hpos
       have htop1 := hNeTopPos hne1
-      have htopLt := hLimbs1 a1 (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; omega)
-      refine ⟨⟨hlen1, by omega, hInv.hz, hne1, htop1, hLimbs1, by have := hInv.hMod9; omega,
-        by omega, by omega, hGood1⟩, by omega, by omega, hMeasRp arr1 htopLt⟩
+      have htopLt := hLimbs1 a1 (inRing2048_self ha1Lt hInv.hz hne1)
+      exact ⟨⟨hlen1, ha1Lt, hInv.hz, hne1, htop1, hLimbs1, hMod9', hRpLo', hRpHiInv', hGood1⟩,
+        hRp36', hRpHi', hMeasRp arr1 htopLt⟩
     · simp only [hcF0, ↓reduceIte]
       have hcFPos : 0 < carryF.toNat := Nat.pos_of_ne_zero fun h0 => hcF0 (BitVec.eq_of_toNat_eq h0)
       by_cases hWrap : (z + 1) % 2048 = a1
       · simp only [hWrap, ↓reduceIte]
-        have hne1 : a1 ≠ z := by omega
+        have hne1 : a1 ≠ z := by
+          intro heq; exact succ_ne_self_2048 hInv.hz (hWrap.trans heq)
         let prev := (z + 2047) % 2048
+        have hprevLt : prev < 2048 := mod2048_pred_lt z
         let arr2 := ringSet arr1 prev (ringGet arr1 prev ||| 1#32)
         have hlen2 : arr2.length = 2048 := (ringSet_length _ _ _).trans hlen1
         have hLimbs2 : ∀ i, inRing2048 a1 z i → (ringGet arr2 i).toNat < 2 ^ 30 := by
           intro i hi
           by_cases hip : i = prev
           · rw [hip, ringGet_ringSet_eq _ hlen1]
-            have h1 := hLimbs1 prev (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; omega)
+            have h1 := hLimbs1 prev (inRing2048_pred_z ha1Lt hInv.hz hne1)
             rw [BitVec.toNat_or]
             exact Nat.or_lt_two_pow h1 (by decide)
-          · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; dsimp only [prev] at hip; omega)]; exact hLimbs1 i hi
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [Nat.mod_eq_of_lt hprevLt, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hip)]
+            exact hLimbs1 i hi
         have hTop2 : 0 < (ringGet arr2 a1).toNat := by
           by_cases hap : a1 = prev
           · rw [hap, ringGet_ringSet_eq _ hlen1, BitVec.toNat_or]
             simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
             rw [nat_or_one_eq]; split <;> omega
-          · rw [ringGet_ringSet_ne _ _ _ _ (by omega)]; exact hNeTopPos hne1
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [Nat.mod_eq_of_lt hprevLt, Nat.mod_eq_of_lt ha1Lt]; exact Ne.symm hap)]
+            exact hNeTopPos hne1
         have hGood2 : Good2047 arr2 a1 z rp1 := by
           rcases hGood1 with h1 | hin | h0
           · exact Or.inl h1
           · exact Or.inr (Or.inl hin)
           · by_cases hp2047 : prev = 2047
-            · exact Or.inr (Or.inl (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; omega))
+            · exact Or.inr (Or.inl (hp2047 ▸ inRing2048_pred_z ha1Lt hInv.hz hne1))
             · right; right
-              have hget := ringGet_ringSet_ne arr1 prev 2047 (ringGet arr1 prev ||| 1#32) (by omega)
-              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+              have hget := ringGet_ringSet_ne arr1 prev 2047 (ringGet arr1 prev ||| 1#32) (by
+                rw [Nat.mod_eq_of_lt hprevLt, show (2047 : Nat) % 2048 = 2047 by decide]; exact hp2047)
+              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
               exact hget.trans h0
-        have hTopLt2 := hLimbs2 a1 (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; omega)
-        refine ⟨⟨hlen2, by omega, hInv.hz, hne1, hTop2, hLimbs2, by have := hInv.hMod9; omega,
-          by omega, by omega, hGood2⟩, by omega, by omega, hMeasRp arr2 hTopLt2⟩
+        have hTopLt2 := hLimbs2 a1 (inRing2048_self ha1Lt hInv.hz hne1)
+        exact ⟨⟨hlen2, ha1Lt, hInv.hz, hne1, hTop2, hLimbs2, hMod9', hRpLo', hRpHiInv', hGood2⟩,
+          hRp36', hRpHi', hMeasRp arr2 hTopLt2⟩
       · simp only [hWrap, ↓reduceIte]
         let zNext := (z + 1) % 2048
+        have hzNextLt : zNext < 2048 := mod2048_succ_lt z
         let arr2 := ringSet arr1 z carryF
         have hlen2 : arr2.length = 2048 := (ringSet_length _ _ _).trans hlen1
         have hTop2 : 0 < (ringGet arr2 a1).toNat := by
           by_cases haz : a1 = z
           · rw [haz, ringGet_ringSet_eq _ hlen1]; exact hcFPos
-          · rw [ringGet_ringSet_ne _ _ _ _ (by omega)]; exact hNeTopPos haz
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [hzMod, Nat.mod_eq_of_lt ha1Lt]; exact Ne.symm haz)]
+            exact hNeTopPos haz
         have hLimbs2 : ∀ i, inRing2048 a1 zNext i → (ringGet arr2 i).toNat < 2 ^ 30 := by
           intro i hi
           by_cases hiz : i = z
-          · subst hiz; rw [ringGet_ringSet_eq _ hlen1]; omega
-          · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]
-            apply hLimbs1 i
-            unfold inRing2048 at hi ⊢; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)] at hi ⊢
-            dsimp only [zNext] at hi; omega
+          · subst hiz; rw [ringGet_ringSet_eq _ hlen1]; exact hcFLe
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [hzMod, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hiz)]
+            exact hLimbs1 i (inRing2048_succ_z_sub ha1Lt hInv.hz hWrap hi hiz)
         have hGood2 : Good2047 arr2 a1 zNext rp1 := by
           by_cases hz2047 : z = 2047
-          · exact Or.inr (Or.inl (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; dsimp only [zNext]; omega))
+          · exact Or.inr (Or.inl (hz2047 ▸ inRing2048_succ_z_self ha1Lt hInv.hz hWrap))
           · rcases hGood1 with h1 | hin | h0
             · exact Or.inl h1
-            · refine Or.inr (Or.inl ?_)
-              unfold inRing2048 at hin ⊢; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)] at hin ⊢
-              dsimp only [zNext]; omega
+            · exact Or.inr (Or.inl (inRing2048_succ_z_lift ha1Lt hInv.hz hWrap hin))
             · right; right
-              have hget := ringGet_ringSet_ne arr1 z 2047 carryF (by omega)
-              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+              have hget := ringGet_ringSet_ne arr1 z 2047 carryF (by
+                rw [hzMod, show (2047 : Nat) % 2048 = 2047 by decide]; exact hz2047)
+              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
               exact hget.trans h0
-        have hTopLt2 := hLimbs2 a1 (by unfold inRing2048; simp only [Nat.mod_eq_of_lt (by omega : a1 < 2048)]; omega)
-        refine ⟨⟨hlen2, by omega, by omega, Ne.symm hWrap, hTop2, hLimbs2, by have := hInv.hMod9; omega,
-          by omega, by omega, hGood2⟩, by omega, by omega, hMeasRp arr2 hTopLt2⟩
+        have hTopLt2 := hLimbs2 a1 (inRing2048_self ha1Lt hzNextLt (Ne.symm hWrap))
+        exact ⟨⟨hlen2, ha1Lt, hzNextLt, Ne.symm hWrap, hTop2, hLimbs2, hMod9', hRpLo', hRpHiInv', hGood2⟩,
+          hRp36', hRpHi', hMeasRp arr2 hTopLt2⟩
   · -- Top limb stayed nonzero (`nv0 > 0`): `a` and `rp` unchanged, `log2 x[a]` strictly decreases!
     have hnv0Pos : 0 < nv0.toNat := Nat.pos_of_ne_zero fun h0 => hnv0Zero (BitVec.eq_of_toNat_eq h0)
     dsimp only [nv0] at hnv0Zero
@@ -369,22 +484,23 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
       · by_cases ha2047 : a = 2047
         · exact Or.inr (Or.inl (ha2047 ▸ hARing))
         · right; right
-          have hget := ringGet_ringSet_ne arr a 2047 nv0 (by omega)
-          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+          have hget := ringGet_ringSet_ne arr a 2047 nv0 (by
+            rw [haMod, show (2047 : Nat) % 2048 = 2047 by decide]; exact ha2047)
+          simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
           exact hget.trans h0
     have hTop0 : ringGet arr0 a = nv0 := ringGet_ringSet_eq arr hInv.hlen a nv0
-    have hNextNeA : (a + 1) % 2048 ≠ a := by omega
+    have hNextNeA : (a + 1) % 2048 ≠ a := succ_ne_self_2048 hInv.ha
     have hTail := decfloatShiftRightInner_tail_inv a z sh mask mul hShSpec hInv.ha hInv.hz rp
-      ((z + 2048 - a) % 2048 - 1) arr0 ((a + 1) % 2048) carry1 hlen0 (by omega)
-      (by have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
-      (by intro h0; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
-      (by intro hs; have := hInv.ha; have := hInv.hz; have := hInv.hne; omega)
+      ((z + 2048 - a) % 2048 - 1) arr0 ((a + 1) % 2048) carry1 hlen0 (mod2048_succ_lt a)
+      (dist2048_sub1_eq hInv.ha hInv.hz hInv.hne)
+      (fun h0 => (dist2048_sub1_zero_iff hInv.ha hInv.hz hInv.hne).mp h0)
+      (fun hs => ⟨(dist2048_sub1_pos_ne hInv.ha hInv.hz hInv.hne hs).1, hInv.hne⟩)
       hc1Le (fun h => absurd h hNextNeA) (fun _ _ => by rw [hTop0]; exact hnv0Pos)
       (fun h => absurd h hInv.hne)
       (fun i hi => by
         by_cases hia : i = a
         · subst hia; rw [hTop0]; exact hnv0Lt
-        · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]; exact hInv.hLimbs i hi)
+        · rw [ringGet_ringSet_ne _ _ _ _ (by rw [haMod, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hia)]; exact hInv.hLimbs i hi)
       hGood0
     rcases hTailEq : decfloatShiftRightInner arr0 a z sh mask mul ((z + 2048 - a) % 2048 - 1) ((a + 1) % 2048) rp carry1 with ⟨arr1, a1', rp1', carryF⟩
     rw [hTailEq] at hTail
@@ -405,28 +521,32 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
       by_cases hWrap : (z + 1) % 2048 = a
       · simp only [hWrap, ↓reduceIte]
         let prev := (z + 2047) % 2048
+        have hprevLt : prev < 2048 := mod2048_pred_lt z
         let arr2 := ringSet arr1 prev (ringGet arr1 prev ||| 1#32)
         have hlen2 : arr2.length = 2048 := (ringSet_length _ _ _).trans hlen1
-        have hPrevNeA : prev ≠ a := by omega
+        have hPrevNeA : prev ≠ a := by
+          have := hInv.hz; dsimp only [prev]; omega
         have hTop2Eq : ringGet arr2 a = nv0 :=
-          (ringGet_ringSet_ne arr1 prev a _ (by omega)).trans hTop1Eq
+          (ringGet_ringSet_ne arr1 prev a _ (by rw [Nat.mod_eq_of_lt hprevLt, haMod]; exact hPrevNeA)).trans hTop1Eq
         have hLimbs2 : ∀ i, inRing2048 a z i → (ringGet arr2 i).toNat < 2 ^ 30 := by
           intro i hi
           by_cases hip : i = prev
           · rw [hip, ringGet_ringSet_eq _ hlen1]
-            have h1 := hLimbs1 prev (by unfold inRing2048; simp only [haMod]; omega)
+            have h1 := hLimbs1 prev (inRing2048_pred_z hInv.ha hInv.hz hInv.hne)
             rw [BitVec.toNat_or]
             exact Nat.or_lt_two_pow h1 (by decide)
-          · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; dsimp only [prev] at hip; omega)]; exact hLimbs1 i hi
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [Nat.mod_eq_of_lt hprevLt, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hip)]
+            exact hLimbs1 i hi
         have hGood2 : Good2047 arr2 a z rp := by
           rcases hGood1 with h1 | hin | h0
           · exact Or.inl h1
           · exact Or.inr (Or.inl hin)
           · by_cases hp2047 : prev = 2047
-            · exact Or.inr (Or.inl (by unfold inRing2048; simp only [haMod]; omega))
+            · exact Or.inr (Or.inl (hp2047 ▸ inRing2048_pred_z hInv.ha hInv.hz hInv.hne))
             · right; right
-              have hget := ringGet_ringSet_ne arr1 prev 2047 (ringGet arr1 prev ||| 1#32) (by omega)
-              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+              have hget := ringGet_ringSet_ne arr1 prev 2047 (ringGet arr1 prev ||| 1#32) (by
+                rw [Nat.mod_eq_of_lt hprevLt, show (2047 : Nat) % 2048 = 2047 by decide]; exact hp2047)
+              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
               exact hget.trans h0
         refine ⟨⟨hlen2, hInv.ha, hInv.hz, hInv.hne, by rw [hTop2Eq]; exact hnv0Pos, hLimbs2,
           hInv.hMod9, hInv.hRpLo, hInv.hRpHi, hGood2⟩, hRp36, hRpHi, ?_⟩
@@ -436,26 +556,25 @@ theorem decfloatShiftRightOnce_inv {arr : List (BitVec 32)} {a z : Nat} {rp e2 :
         let arr2 := ringSet arr1 z carryF
         have hlen2 : arr2.length = 2048 := (ringSet_length _ _ _).trans hlen1
         have hTop2Eq : ringGet arr2 a = nv0 :=
-          (ringGet_ringSet_ne arr1 z a carryF (by omega)).trans hTop1Eq
+          (ringGet_ringSet_ne arr1 z a carryF (by rw [hzMod, haMod]; exact Ne.symm hInv.hne)).trans hTop1Eq
         have hLimbs2 : ∀ i, inRing2048 a zNext i → (ringGet arr2 i).toNat < 2 ^ 30 := by
           intro i hi
           by_cases hiz : i = z
-          · subst hiz; rw [ringGet_ringSet_eq _ hlen1]; omega
-          · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]
-            apply hLimbs1 i
-            unfold inRing2048 at hi ⊢; simp only [haMod] at hi ⊢; dsimp only [zNext] at hi; omega
+          · subst hiz; rw [ringGet_ringSet_eq _ hlen1]; exact hcFLe
+          · rw [ringGet_ringSet_ne _ _ _ _ (by rw [hzMod, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hiz)]
+            exact hLimbs1 i (inRing2048_succ_z_sub hInv.ha hInv.hz hWrap hi hiz)
         have hGood2 : Good2047 arr2 a zNext rp := by
           by_cases hz2047 : z = 2047
-          · exact Or.inr (Or.inl (by unfold inRing2048; simp only [haMod]; dsimp only [zNext]; omega))
+          · exact Or.inr (Or.inl (hz2047 ▸ inRing2048_succ_z_self hInv.ha hInv.hz hWrap))
           · rcases hGood1 with h1 | hin | h0
             · exact Or.inl h1
-            · refine Or.inr (Or.inl ?_)
-              unfold inRing2048 at hin ⊢; simp only [haMod] at hin ⊢; dsimp only [zNext]; omega
+            · exact Or.inr (Or.inl (inRing2048_succ_z_lift hInv.ha hInv.hz hWrap hin))
             · right; right
-              have hget := ringGet_ringSet_ne arr1 z 2047 carryF (by omega)
-              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by omega] at hget
+              have hget := ringGet_ringSet_ne arr1 z 2047 carryF (by
+                rw [hzMod, show (2047 : Nat) % 2048 = 2047 by decide]; exact hz2047)
+              simp only [ringGet, show (2047 : Nat) % 2048 = 2047 by decide] at hget
               exact hget.trans h0
-        refine ⟨⟨hlen2, hInv.ha, by omega, Ne.symm hWrap, by rw [hTop2Eq]; exact hnv0Pos, hLimbs2,
+        refine ⟨⟨hlen2, hInv.ha, mod2048_succ_lt z, Ne.symm hWrap, by rw [hTop2Eq]; exact hnv0Pos, hLimbs2,
           hInv.hMod9, hInv.hRpLo, hInv.hRpHi, hGood2⟩, hRp36, hRpHi, ?_⟩
         unfold shiftRightMeasure; rw [hTop2Eq]; omega
 
@@ -501,7 +620,8 @@ theorem decfloatShiftRightFuel_inv_stable :
       have hrp36 : rp = 36#32 := Classical.byContradiction fun hne => by
         unfold decfloatExceeds2_113 at hExF
         have hdec : decide (rp ≠ 36#32) = true := decide_eq_true hne
-        repeat (split at hExF <;> first | exact absurd hExF (by simp [hdec]) | skip)
+        simp only [hdec, ite_self] at hExF
+        exact Bool.noConfusion hExF
       simp only [decfloatShiftRightFuel, hExF, Bool.false_eq_true, ↓reduceIte]
       exact ⟨trivial, hInv, trivial, hrp36⟩
 
@@ -534,22 +654,37 @@ private theorem decfloatShiftRightInner_congr (z sh : Nat) (mask mul : BitVec 32
       simp only [hnv0, and_self, ↓reduceIte]
       have hAg' : RingAgree ((cur + 1) % 2048) z (ringSet arr1 cur 0#32) (ringSet arr2 cur 0#32) := by
         refine ⟨(ringSet_length _ _ _).trans hl1, (ringSet_length _ _ _).trans hl2, fun i hi => ?_⟩
-        by_cases hic : i = cur
-        · subst hic; rw [ringGet_ringSet_eq _ hl1, ringGet_ringSet_eq _ hl2]
-        · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega), ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]
-          apply hAg i
-          unfold inRing2048 at hi ⊢; simp only [Nat.mod_eq_of_lt ha] at hi ⊢; omega
-      exact ih _ _ ((cur + 1) % 2048) ((cur + 1) % 2048) (rp - 9#32) carry' (by omega) (by omega)
-        (by omega) (by omega) (by intro hs; omega) hAg'
+        have ⟨hic, hiOld⟩ := inRing2048_succ_a_sub ha hz hneAZ hi
+        have hneI : cur % 2048 ≠ i % 2048 := by rw [Nat.mod_eq_of_lt hcur, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hic
+        rw [ringGet_ringSet_ne _ _ _ _ hneI, ringGet_ringSet_ne _ _ _ _ hneI]
+        exact hAg i hiOld
+      exact ih _ _ ((cur + 1) % 2048) ((cur + 1) % 2048) (rp - 9#32) carry'
+        (mod2048_succ_lt cur) (mod2048_succ_lt cur)
+        (dist2048_succ_eq hz hcur hSteps)
+        (fun hs0 => cur_succ_eq_z_of_s0 hz hcur (by rw [hs0] at hSteps; exact hSteps))
+        (fun hs => by
+          have hStep' := dist2048_succ_eq hz hcur hSteps
+          have hne' : (cur + 1) % 2048 ≠ z := by
+            intro heq; rw [heq] at hStep'
+            have : (z + 2048 - z) % 2048 = 0 := by omega
+            omega
+          exact ⟨by
+            have hlt := mod2048_succ_lt cur
+            have h0 : ((cur + 1) % 2048 + 2048 - (cur + 1) % 2048) % 2048 = 0 := by omega
+            rw [h0]; exact dist2048_pos_of_ne hlt hz hne', hne'⟩)
+        hAg'
     · simp only [hAdv, ↓reduceIte]
       have hAg' : RingAgree a z (ringSet arr1 cur nv) (ringSet arr2 cur nv) := by
         refine ⟨(ringSet_length _ _ _).trans hl1, (ringSet_length _ _ _).trans hl2, fun i hi => ?_⟩
         by_cases hic : i = cur
         · subst hic; rw [ringGet_ringSet_eq _ hl1, ringGet_ringSet_eq _ hl2]
-        · rw [ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega), ringGet_ringSet_ne _ _ _ _ (by have := hi.1; omega)]
+        · have hneI : cur % 2048 ≠ i % 2048 := by rw [Nat.mod_eq_of_lt hcur, Nat.mod_eq_of_lt hi.1]; exact Ne.symm hic
+          rw [ringGet_ringSet_ne _ _ _ _ hneI, ringGet_ringSet_ne _ _ _ _ hneI]
           exact hAg i hi
-      exact ih _ _ a ((cur + 1) % 2048) rp carry' ha (by omega)
-        (by omega) (by omega) (by intro hs; omega) hAg'
+      exact ih _ _ a ((cur + 1) % 2048) rp carry' ha (mod2048_succ_lt cur)
+        (dist2048_succ_eq hz hcur hSteps)
+        (fun hs0 => cur_succ_eq_z_of_s0 hz hcur (by rw [hs0] at hSteps; exact hSteps))
+        (fun hs => ⟨cur_succ_in_ring ha hz hcur hSteps hCurIn hs, hneAZ⟩) hAg'
 
 theorem decfloatExceeds2_113_congr {arr1 arr2 : List (BitVec 32)} {a z : Nat} {rp : BitVec 32}
     (ha : a < 2048) (hz : z < 2048) (hAg : RingAgree a z arr1 arr2) :
@@ -559,27 +694,31 @@ theorem decfloatExceeds2_113_congr {arr1 arr2 : List (BitVec 32)} {a z : Nat} {r
   unfold decfloatExceeds2_113
   simp only [haMod, hzMod]
   by_cases h0 : a = z
-  · simp [h0]
   · simp only [h0, ↓reduceIte]
-    rw [hAg.2.2 a (by unfold inRing2048; simp only [haMod]; omega)]
+  · simp only [h0, ↓reduceIte]
+    have hd0 : 0 < (z + 2048 - a) % 2048 := dist2048_pos_of_ne ha hz h0
+    rw [hAg.2.2 a (inRing2048_self ha hz h0)]
     split; · rfl
     split; · rfl
     by_cases h1 : (a + 1) % 2048 = z
-    · simp [h1]
     · simp only [h1, ↓reduceIte]
-      rw [hAg.2.2 ((a + 1) % 2048) (by unfold inRing2048; simp only [haMod]; omega)]
+    · simp only [h1, ↓reduceIte]
+      have hd1 : 1 < (z + 2048 - a) % 2048 := by omega
+      rw [hAg.2.2 ((a + 1) % 2048) (inRing2048_add_k ha hz (by decide) hd1)]
       split; · rfl
       split; · rfl
       by_cases h2 : (a + 2) % 2048 = z
-      · simp [h2]
       · simp only [h2, ↓reduceIte]
-        rw [hAg.2.2 ((a + 2) % 2048) (by unfold inRing2048; simp only [haMod]; omega)]
+      · simp only [h2, ↓reduceIte]
+        have hd2 : 2 < (z + 2048 - a) % 2048 := by omega
+        rw [hAg.2.2 ((a + 2) % 2048) (inRing2048_add_k ha hz (by decide) hd2)]
         split; · rfl
         split; · rfl
         by_cases h3 : (a + 3) % 2048 = z
-        · simp [h3]
         · simp only [h3, ↓reduceIte]
-          rw [hAg.2.2 ((a + 3) % 2048) (by unfold inRing2048; simp only [haMod]; omega)]
+        · simp only [h3, ↓reduceIte]
+          have hd3 : 3 < (z + 2048 - a) % 2048 := by omega
+          rw [hAg.2.2 ((a + 3) % 2048) (inRing2048_add_k ha hz (by decide) hd3)]
 
 theorem decfloatShiftRightOnce_congr {arr1 arr2 : List (BitVec 32)} {a z : Nat} {rp e2 : BitVec 32}
     (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) (hAg : RingAgree a z arr1 arr2) :

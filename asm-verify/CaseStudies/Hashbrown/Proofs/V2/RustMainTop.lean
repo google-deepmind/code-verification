@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Proofs.V2.RustMain
-public import CaseStudies.Hashbrown.Proofs.MapSpecs
 import ProofLib.Arm64.V5
 import CaseStudies.Hashbrown.Generated.RustMainDecomp
 
@@ -303,13 +302,236 @@ private theorem checkArm64AtomBlockInsnsFastLoop_markDead (atom : CodeAtom)
       cases relocSiteAt atom.relocs curOff with
       | some r =>
           dsimp only
-          simp only [hTailJ, hNoBlk1, hNoBlk2, hNoBlk3, hNoBlk4, hNoBlk5, hNoBlk6, hNoBlk7,
-            hNoBlk8, hNoBlk9, hNoBlk10, hNoBlk11, hNoBlk12, hFree, hD64]
-          iterate 20 (all_goals try first | rfl | (apply hsub1; omega) | split)
+          cases (r.kind == .jump26)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases (r.kind == .adrpHi21)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases (r.kind == .addLo12)
+              · simp only [Bool.false_eq_true, ↓reduceIte]
+                cases (lo12RelocScale? r.kind).isSome
+                · simp only [Bool.false_eq_true, ↓reduceIte]
+                  cases (r.kind == .adrGotPage)
+                  · simp only [Bool.false_eq_true, ↓reduceIte]
+                    cases (r.kind == .ld64GotLo12Nc)
+                    · simp only [Bool.false_eq_true, ↓reduceIte]
+                      cases (r.kind == .tlsdescAdrPage21)
+                      · simp only [Bool.false_eq_true, ↓reduceIte]
+                        rw [hNoBlk12]
+                        cases checkArm64AtomCall26OpsRem ccTable cc hints curOff r
+                            (word32OfRem remBytes) st remOps with
+                        | none => rfl
+                        | some p => exact hsub1 (Nat.le_refl _) ..
+                      · simp only [↓reduceIte]
+                        cases n with
+                        | zero => rfl
+                        | succ n1 =>
+                          cases n1 with
+                          | zero => rfl
+                          | succ n2 =>
+                            cases n2 with
+                            | zero => rfl
+                            | succ n' =>
+                              cases remOps with
+                              | nil => rfl
+                              | cons op opsRest =>
+                                dsimp only
+                                rw [hNoBlk11]
+                                cases checkArm64AtomTlsDesc atom cc hints curOff st op with
+                                | none => rfl
+                                | some st' => exact hsub1 (by omega) ..
+                    · simp only [↓reduceIte]
+                      rw [hNoBlk10]
+                      cases checkArm64AtomGotLdrRem atom cc hints curOff r prevW?
+                          (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                      | some p => exact hsub1 (Nat.le_refl _) ..
+                      | none =>
+                        dsimp only
+                        rw [hNoBlk7]
+                        cases checkArm64AtomLdstLo12ExtRem atom cc hints curOff r prevW?
+                            (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                        | some p => exact hsub1 (Nat.le_refl _) ..
+                        | none => rfl
+                  · simp only [↓reduceIte]
+                    rw [hNoBlk8]
+                    cases checkArm64AtomAdrpGotRem atom cc hints curOff r prevW?
+                        (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                    | some p => exact hsub1 (Nat.le_refl _) ..
+                    | none =>
+                      dsimp only
+                      rw [hNoBlk2]
+                      cases checkArm64AtomSingleAdrpRem atom cc hints curOff r prevW?
+                          (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                      | some p => exact hsub1 (Nat.le_refl _) ..
+                      | none =>
+                        dsimp only
+                        cases n with
+                        | zero => rfl
+                        | succ n' =>
+                          dsimp only
+                          rw [hNoBlk9]
+                          cases checkArm64AtomGotPairRem atom cc hints curOff
+                              (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                          | some p => exact hsub1 (Nat.le_succ _) ..
+                          | none => rfl
+                · simp only [↓reduceIte]
+                  rw [hNoBlk6]
+                  cases checkArm64AtomLdstLo12Rem atom cc hints curOff r prevW?
+                      (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                  | some p => exact hsub1 (Nat.le_refl _) ..
+                  | none =>
+                    dsimp only
+                    rw [hNoBlk7]
+                    cases checkArm64AtomLdstLo12ExtRem atom cc hints curOff r prevW?
+                        (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                    | some p => exact hsub1 (Nat.le_refl _) ..
+                    | none =>
+                      dsimp only
+                      rw [hNoBlk5]
+                      cases checkArm64AtomStandaloneRelocRem atom cc hints curOff r prevW?
+                          (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                      | some p => exact hsub1 (Nat.le_refl _) ..
+                      | none => rfl
+              · simp only [↓reduceIte]
+                rw [hNoBlk4]
+                cases checkArm64AtomSingleAddLo12Rem atom cc hints curOff r prevW?
+                    (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                | some p => exact hsub1 (Nat.le_refl _) ..
+                | none =>
+                  dsimp only
+                  rw [hNoBlk5]
+                  cases checkArm64AtomStandaloneRelocRem atom cc hints curOff r prevW?
+                      (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                  | some p => exact hsub1 (Nat.le_refl _) ..
+                  | none => rfl
+            · simp only [↓reduceIte]
+              rw [hNoBlk1]
+              cases ((n == 5) && remOps.isEmpty &&
+                checkArm64AtomJumpTableRem atom cc hints mcfg0
+                  entryLocs blkSpOff blkSaved blkRetState curOff remBytes
+                  (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st term)
+              · simp only [Bool.false_eq_true, ↓reduceIte]
+                rw [hNoBlk2]
+                cases checkArm64AtomSingleAdrpRem atom cc hints curOff r prevW?
+                    (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st remOps with
+                | some p => exact hsub1 (Nat.le_refl _) ..
+                | none =>
+                  dsimp only
+                  cases n with
+                  | zero => rfl
+                  | succ n' =>
+                    cases remOps with
+                    | nil => rfl
+                    | cons op opsRest =>
+                      dsimp only
+                      rw [hNoBlk3]
+                      cases checkArm64AtomAdrpAddRem atom cc hints curOff r remBytes
+                          (word32OfRem remBytes) (word32OfRem (remBytes.drop 4)) st op with
+                      | some st' => exact hsub1 (Nat.le_succ _) ..
+                      | none => rfl
+              · simp only [↓reduceIte]
+                rw [hFree, hD64]
+          · simp only [↓reduceIte]
+            rw [hTailJ]
       | none =>
           dsimp only
-          simp only [hNoBlk13, hNoBlk14, hNoBlk15, hFree, hD64]
-          iterate 20 (all_goals try first | rfl | (apply hsub1; omega) | split)
+          cases remBytes with
+          | nil => rfl
+          | cons b0 r1 =>
+            cases r1 with
+            | nil => rfl
+            | cons b1 r2 =>
+              cases r2 with
+              | nil => rfl
+              | cons b2 r3 =>
+                cases r3 with
+                | nil => rfl
+                | cons b3 remRest =>
+                  dsimp only
+                  cases _root_.Arm64.decode (b3 ++ b2 ++ b1 ++ b0) with
+                  | none => rfl
+                  | some insn =>
+                    dsimp only
+                    cases n with
+                    | zero =>
+                      dsimp only
+                      cases checkArm64AtomBadInsn forbidTpidr (b3 ++ b2 ++ b1 ++ b0) insn
+                      · simp only [Bool.false_eq_true, ↓reduceIte]
+                        rw [hNoBlk13]
+                        cases checkArm64AtomTailBrFast ccTable cc hints curOff insn st remOps term
+                        · simp only [Bool.false_eq_true, ↓reduceIte]
+                          rw [hNoBlk14]
+                          cases checkArm64AtomSwitchFast atom hints mcfg0 entryLocs blkSpOff blkSaved
+                              blkRetState curOff insn st remOps term
+                          · simp only [Bool.false_eq_true, ↓reduceIte]
+                            cases checkArm64Term cc mcfg0 entryLocs blkSpOff blkSaved blkRetState
+                                (BitVec.ofNat 64 curOff) insn st remOps term
+                            · simp only [Bool.false_eq_true, ↓reduceIte]
+                              rw [hNoBlk15]
+                              cases checkArm64AtomNonRelocStepFast atom ccTable cc hints localBaseOff
+                                  anyBlkD64 forbidTpidr 0 curOff (b3 ++ b2 ++ b1 ++ b0) remRest insn
+                                  st freeSlots d64Spills remOps with
+                              | step1 st' fs' d64' opsRest => exact hsub1 (Nat.le_refl _) ..
+                              | probe5 _ _ _ => rfl
+                              | goMulti _ _ _ _ => rfl
+                              | fail => rfl
+                            · simp only [↓reduceIte]; rw [hFree, hD64]
+                          · simp only [↓reduceIte]; rw [hFree, hD64]
+                        · simp only [↓reduceIte]
+                      · simp only [↓reduceIte]
+                    | succ m =>
+                      dsimp only
+                      rw [hNoBlk15]
+                      cases checkArm64AtomNonRelocStepFast atom ccTable cc hints localBaseOff
+                          anyBlkD64 forbidTpidr (m + 1) curOff (b3 ++ b2 ++ b1 ++ b0) remRest insn
+                          st freeSlots d64Spills remOps with
+                      | step1 st' fs' d64' opsRest => exact hsub1 (Nat.le_refl _) ..
+                      | probe5 remRest20 st' opsRest =>
+                        dsimp only
+                        cases m with
+                        | zero => rfl
+                        | succ m1 =>
+                          cases m1 with
+                          | zero => rfl
+                          | succ m2 =>
+                            cases m2 with
+                            | zero => rfl
+                            | succ n' => exact hsub1 (by omega) ..
+                      | goMulti extra remAfter st' fs' =>
+                        dsimp only
+                        cases extra with
+                        | zero => rfl
+                        | succ e1 =>
+                          cases e1 with
+                          | zero => exact hsub1 (by omega) ..
+                          | succ e2 =>
+                            cases e2 with
+                            | zero =>
+                              cases m with
+                              | zero => rfl
+                              | succ n' => exact hsub1 (by omega) ..
+                            | succ e3 =>
+                              cases e3 with
+                              | zero =>
+                                cases m with
+                                | zero => rfl
+                                | succ m1 =>
+                                  cases m1 with
+                                  | zero => rfl
+                                  | succ n' => exact hsub1 (by omega) ..
+                              | succ e4 =>
+                                cases e4 with
+                                | zero =>
+                                  cases m with
+                                  | zero => rfl
+                                  | succ m1 =>
+                                    cases m1 with
+                                    | zero => rfl
+                                    | succ m2 =>
+                                      cases m2 with
+                                      | zero => rfl
+                                      | succ n' => exact hsub1 (by omega) ..
+                                | succ _ => rfl
+                      | fail => rfl
 
 private theorem checkArm64AtomBlockInsns_markDead (atom : CodeAtom)
     (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc) (dead : List BlockId)
@@ -474,7 +696,7 @@ private theorem rustMain_liveVeneers_loaded {pl : LinkPlacement} {ctx : SepProp}
       (r.kind != .call26 && r.kind != .jump26) ||
         r.offset ∈ ([0x02c, 0x03c, 0x070, 0x08c, 0x144, 0x178, 0x1d8, 0x204, 0x208, 0x230, 0x25c,
           0x274, 0x294, 0x298, 0x2a0, 0x2a4, 0x2b4, 0x2bc, 0x2d4, 0x2e0, 0x2f8, 0x30c, 0x340,
-          0x374] : List Nat)) = true := by decide
+          0x374] : List Nat)) = true := by decide +kernel
   have hmem := List.all_eq_true.mp hall r hr
   have hnot : (r.kind != .call26 && r.kind != .jump26) = false := by
     rcases hkind with h | h <;> rw [h] <;> rfl
@@ -484,7 +706,7 @@ private theorem rustMain_liveVeneers_loaded {pl : LinkPlacement} {ctx : SepProp}
     intro off hoff ⟨b, hb, hnd, hlo, hhi⟩
     have hchk : ((markDeadHints cliRustMainDeadBlocks cliRustMain_hints).blocks.all fun b =>
         b.dead || ([0x70, 0x25c, 0x374] : List Nat).all fun off =>
-          !(decide (b.off ≤ off) && decide (off < b.off + b.insnsLen * 4))) = true := by decide
+          !(decide (b.off ≤ off) && decide (off < b.off + b.insnsLen * 4))) = true := by decide +kernel
     have hb' := List.all_eq_true.mp hchk b hb
     rw [hnd, Bool.false_or] at hb'
     have hoff' := List.all_eq_true.mp hb' off hoff
@@ -543,13 +765,18 @@ private theorem cliRustMainDead_lowerSoundWith
       (markDeadHints cliRustMainDeadBlocks cliRustMain_hints)
       (markDeadFn cliRustMainDeadBlocks cliRustMain_l1) = true :=
     checkArm64Atom_markDead rustMainAtom cliRustMain_ccTable cliRustMainDeadBlocks
-      cliRustMain_hints cliRustMain_l1 (by decide) (by
+      cliRustMain_hints cliRustMain_l1 (by decide +kernel) (by
+        have hns : cliRustMainDeadBlocks.all (fun i =>
+            match cliRustMain_hints.blocks[i]? with
+            | some h => !h.stop
+            | none => true) = true := by decide +kernel
         intro i hi h hb
-        simp only [cliRustMainDeadBlocks, List.mem_cons, List.not_mem_nil, or_false] at hi
-        rcases hi with rfl | rfl | rfl <;> (simp [cliRustMain_hints] at hb; subst hb; rfl))
+        have hok := List.all_eq_true.mp hns i hi
+        rw [hb] at hok
+        simpa using hok)
       cliRustMain_atom_ok
   have hNoTls : fnUsesTlsBase (markDeadFn cliRustMainDeadBlocks cliRustMain_l1) = false := by
-    decide
+    decide +kernel
   have hL1 := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
     onExit rustMainAtom pl ctx cliRustMain_ccTable cliRustMain_cc
     (markDeadHints cliRustMainDeadBlocks cliRustMain_hints)
@@ -1014,6 +1241,7 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hpl_cli : CliHelpersPlacement pl) (hpl_err : StderrPlacement pl)
     (hctx_cli : ctx ⊢ CliHelpersCodeCtx pl) (hctx_err : ctx ⊢ StderrCodeCtx pl)
     (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
     Arm64ExtSound onExit ctx
       (rmExt pl m ta tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin physInit slotsInit)
@@ -1056,12 +1284,13 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   | 0 =>
       rcases hCall with ⟨rfl, rfl⟩
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
-        (AbiCallOk.mono_ctx hta_stdin (ta.stdin_first_init_ok dqLse lseFlag physInit slotsInit))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hta_stdin hlse)
+          (ta.stdin_first_init_ok dqLse lseFlag physInit slotsInit))
         (by decide) (by decide)
   | 1 =>
       rcases hCall with ⟨rfl, selfPtr, vecPtr, rfl⟩
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
-        (AbiCallOk.mono_ctx hta_stdin
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hta_stdin hlse)
           (ta.stdin_read_init_ok selfPtr vecPtr 1#64 .full dqLse dqPanic lseFlag origStdin
             (physInit - Mallocng.Pure.mallocPhysCost RustStd.Pure.STDIN_BUF_CAP)
             (slotsInit - Mallocng.Pure.mallocSlotsCost RustStd.Pure.STDIN_BUF_CAP)))
@@ -1092,7 +1321,7 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       rcases hCall with ⟨rfl, b, net, live, cnt, sc, outBytes, rfl⟩
       have hok := hpl_cli.sym_print_bool ▸
         print_bool_sym_ok m ta rs b tp tid dqCap dqTp dqTid dqLse lseFlag
-          net live cnt sc outBytes hpl_cli hctx_cli hrs (hfwd outBytes)
+          net live cnt sc outBytes hpl_cli hctx_cli hrs hlse (hfwd outBytes)
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
         hok (by decide) (by decide)
   | 12 =>
@@ -1102,12 +1331,12 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           Entails.trans hctx_cli (by unfold CliHelpersCodeCtx; sep_frame)
         exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
           (stderr_write_all_ro_ok invalidCmdMsgAtom stderrPtr tp tid .full dqTp dqTid dqLse lseFlag
-            errBytes hpl_err hctx_err hro_inv) (by decide) (by decide)
+            errBytes hpl_err hctx_err hlse hro_inv) (by decide) (by decide)
       · have hro_long : ctx ⊢ RODataAtomLoaded lineTooLongMsgAtom pl :=
           Entails.trans hctx_cli (by unfold CliHelpersCodeCtx; sep_frame)
         exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
           (stderr_write_all_ro_ok lineTooLongMsgAtom stderrPtr tp tid .full dqTp dqTid dqLse lseFlag
-            errBytes hpl_err hctx_err hro_long) (by decide) (by decide)
+            errBytes hpl_err hctx_err hlse hro_long) (by decide) (by decide)
   | 13 =>
       rcases hCall with ⟨rfl, mapPtr, k, entries, mapM, rfl⟩
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
@@ -1124,7 +1353,7 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       rcases hCall with ⟨rfl, v, net, live, cnt, sc, outBytes, rfl⟩
       have hok := hpl_cli.sym_print_u64 ▸
         print_u64_sym_ok m ta rs v tp tid dqCap dqTp dqTid dqLse lseFlag
-          net live cnt sc outBytes hpl_cli hctx_cli hrs
+          net live cnt sc outBytes hpl_cli hctx_cli hrs hlse
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
         hok (by decide) (by decide)
   | 17 =>
@@ -1150,7 +1379,67 @@ private theorem rmExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         Entails.trans hctx_cli (by unfold CliHelpersCodeCtx; sep_frame)
       exact hGpr hCc rfl hSig rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
         (stdio_print_none_cli_ok m ta rs tp tid dqCap dqTp dqTid dqLse lseFlag
-          net live cnt sc outBytes hro_none hrs (hfwd outBytes)) (by decide) (by decide)
+          net live cnt sc outBytes hro_none hrs hlse (hfwd outBytes)) (by decide) (by decide)
+
+private def rmExpectedTarget : SymId → Option TargetRef
+  | 0   => some (.sym "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin" false)
+  | 1   => some (.sym "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_end" false)
+  | 2   => some (.sym "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop" false)
+  | 3   => some (.sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false)
+  | 4   => some (.sym "hashbrown_new" false)
+  | 5   => some (.sym "_RNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stderr8INSTANCE" false)
+  | 6   => some (.atom invalidCmdMsgAtom.id 0)
+  | 7   => some (.atom noneLitAtom.id 0)
+  | 8   => some (.sym "hashbrown_remove" false)
+  | 9   => some (.atom parseCommandAtom.id 0)
+  | 10  => some (.sym "hashbrown_is_empty" false)
+  | 11  => some (.atom printBoolAtom.id 0)
+  | 12  => some (.sym "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all" false)
+  | 13  => some (.sym "hashbrown_get" false)
+  | 14  => some (.sym "hashbrown_contains_key" false)
+  | 15  => some (.sym "hashbrown_len" false)
+  | 16  => some (.atom printU64Atom.id 0)
+  | 17  => some (.sym "hashbrown_insert" false)
+  | 18  => some (.sym "hashbrown_clear" false)
+  | 19  => some (.sym "hashbrown_drop" false)
+  | 20  => some (.sym "hashbrown_with_capacity" false)
+  | 21  => some (.sym stdioPrintSym false)
+  | 22  => some (.atom lineTooLongMsgAtom.id 0)
+  | _   => none
+
+private theorem rmExpectedTarget_spec (pl : LinkPlacement) {sym : SymId} {t : TargetRef}
+    (h : rmExpectedTarget sym = some t) :
+    rmSymAddr pl sym = pl.resolveTarget t 0 ∧ pl.isUndefWeakTarget t = false := by
+  match sym with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19
+  | 20 | 21 | 22 =>
+    simp only [rmExpectedTarget, Option.some.injEq] at h
+    subst h
+    exact ⟨by simp [rmSymAddr, LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero], rfl⟩
+  | n + 23 => simp [rmExpectedTarget] at h
+
+private theorem rmStackOf_le_callMax {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
+    (rs : RustStdIface onExit pl m) {sym : SymId} (h : sym ≠ 100) :
+    rmStackOf m ta rs sym ≤ rustMainCallStackMax m ta rs := by
+  match sym with
+  | 0 => exact le_callMax_stdinFirst m ta rs
+  | 1 => exact le_callMax_stdinRead m ta rs
+  | 3 => exact le_callMax_dealloc m ta rs
+  | 9 => exact le_callMax_256 m ta rs (by change 128 ≤ 256; decide)
+  | 11 => exact le_callMax_print m ta rs (Nat.le_add_left _ _)
+  | 12 => exact le_callMax_256 m ta rs (Nat.le_refl 256)
+  | 16 => exact le_callMax_print m ta rs (Nat.le_refl _)
+  | 17 => exact le_callMax_ops m ta rs (Nat.le_refl _)
+  | 18 => exact le_callMax_ops m ta rs (Nat.le_trans (by decide : 64 ≤ 256) (Nat.le_add_right _ _))
+  | 19 => exact le_callMax_ops m ta rs (Nat.add_le_add (by decide : 64 ≤ 256) (Nat.le_max_right _ _))
+  | 20 => exact le_callMax_ops m ta rs (Nat.add_le_add (by decide : 128 ≤ 256) (Nat.le_max_left _ _))
+  | 21 => exact le_callMax_print m ta rs (Nat.le_add_left _ _)
+  | 100 => exact False.elim (h rfl)
+  | 2 | 4 | 5 | 6 | 7 | 8 | 10 | 13 | 14 | 15 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 =>
+    exact Nat.zero_le _
+  | n + 31 =>
+    simp [rmStackOf]
 
 private theorem rmProg_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -1162,59 +1451,36 @@ private theorem rmProg_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hcode : ctx ⊢ CodeAtomLoaded rustMainAtom pl)
     (hctx_cli : ctx ⊢ CliHelpersCodeCtx pl) (hctx_err : ctx ⊢ StderrCodeCtx pl)
     (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
     Arm64ProgLinked onExit ctx rmProg
       (rmExt pl m ta tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin physInit slotsInit)
       (rmStackOf m ta rs) .sysv := by
   have hExtSound := rmExt_sound m ta rs ops tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag
-    origStdin physInit slotsInit hpl_cli hpl_err hctx_cli hctx_err hta_stdin hrs hfwd
+    origStdin physInit slotsInit hpl_cli hpl_err hctx_cli hctx_err hta_stdin hrs hlse hfwd
+  have hCalleesOk : cliRustMain_hints.callees.all (fun d =>
+      d.sym != 100 && d.flavor == .sysv && d.addend == 0 &&
+        rmExpectedTarget d.sym == some d.target) = true := by decide +kernel
+  have hSymsOk : cliRustMain_hints.syms.all (fun d =>
+      d.addend == 0 && rmExpectedTarget d.sym == some d.target) = true := by decide +kernel
   refine (arm64ProgLinked_empty hExtSound).add (sym := 100) (cc := cliRustMain_cc) rfl
     fun envCtx hSym _ _ hEnv => ?_
   exact cliRustMainDead_lowerSoundWith onExit pl ctx envCtx
     (rustMainCallStackMax m ta rs) (fun d => rmStackOf m ta rs d.sym) hpl hcode
     (by
       intro d hd
-      simp only [cliRustMain_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact le_callMax_stdinFirst m ta rs
-      · exact le_callMax_stdinRead m ta rs
-      · exact Nat.zero_le _
-      · exact le_callMax_dealloc m ta rs
-      · exact Nat.zero_le _
-      · exact Nat.zero_le _
-      · exact le_callMax_256 m ta rs (by change 128 ≤ 256; decide)
-      · exact Nat.zero_le _
-      · exact le_callMax_print m ta rs (Nat.le_add_left _ _)
-      · exact le_callMax_256 m ta rs (Nat.le_refl 256)
-      · exact Nat.zero_le _
-      · exact Nat.zero_le _
-      · exact Nat.zero_le _
-      · exact le_callMax_print m ta rs (Nat.le_refl _)
-      · exact le_callMax_ops m ta rs (Nat.le_refl _)
-      · exact le_callMax_ops m ta rs (Nat.le_trans (by decide : 64 ≤ 256) (Nat.le_add_right _ _))
-      · exact le_callMax_ops m ta rs (Nat.add_le_add (by decide : 64 ≤ 256) (Nat.le_max_right _ _))
-      · exact le_callMax_ops m ta rs (Nat.add_le_add (by decide : 128 ≤ 256) (Nat.le_max_left _ _))
-      · exact le_callMax_print m ta rs (Nat.le_add_left _ _))
+      have hok := List.all_eq_true.mp hCalleesOk d hd
+      simp only [Bool.and_eq_true, bne_iff_ne] at hok
+      exact rmStackOf_le_callMax m ta rs hok.1.1.1)
     (by
       intro desc calleeCc sig spec hMem hLk hSig hCall
-      have hWeak : pl.isUndefWeakTarget desc.target = false := by
-        simp only [cliRustMain_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-        rcases hMem with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+      have hok := List.all_eq_true.mp hCalleesOk desc hMem
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      rcases hok with ⟨⟨⟨_, hFlavB⟩, hAdd⟩, hTgt⟩
       have hFlav : desc.flavor = .sysv := by
-        simp only [cliRustMain_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-        rcases hMem with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-      have hAddr : rmSymAddr pl desc.sym = pl.resolveTarget desc.target desc.addend := by
-        simp only [cliRustMain_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-        rcases hMem with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          (simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]; rfl)
+        cases hf : desc.flavor <;> rw [hf] at hFlavB <;> first | rfl | cases hFlavB
+      have ⟨hAddr, hWeak⟩ := rmExpectedTarget_spec pl hTgt
+      rw [hAdd]
       rw [hFlav] at hSig
       refine ⟨hWeak, ?_⟩
       rw [← hAddr]
@@ -1222,9 +1488,10 @@ private theorem rmProg_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (by
       intro d hd
       rw [hSym]
-      simp only [cliRustMain_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl | rfl | rfl <;>
-        (simp [rmExt, LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]; rfl))
+      have hok := List.all_eq_true.mp hSymsOk d hd
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      rw [hok.1]
+      exact (rmExpectedTarget_spec pl hok.2).1)
 
 /-! ## 3. Shared Epilogue (`B7, B6, B5`), Line-Too-Long (`B52`), & Byte Scanners (`B12..B17`, `B22..B27`) -/
 
@@ -1545,12 +1812,13 @@ private theorem rm_prescan_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
            .int .w64 remPtr, .int .w64 origBodyLen, .int .w64 (BitVec.ofNat 64 idx)]
   | 0, idx, hfuel, hidx, _, _ => by exfalso; omega
   | fuel + 1, idx, hfuel, hidx, hno, hk => by
-      cases bc; dsimp only at hfn; subst hfn
+      rcases bc with ⟨prog, ext, cfg, onExit, fn, ab, post, tailPost⟩
+      dsimp only at hfn; subst hfn
       ipm enter as [hrem, hR]
       ipm have [hbyte, hback] consuming hrem by ptsTo_byte_ro idx hidx
       v5_ipm_do prog_steps_block
       ipm have hrem from hyp hback with [hyp hbyte]
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i hbr
         have hnl : rem[idx]'hidx = 0x0a#8 := by
           simp only [beq_iff_eq] at hbr
@@ -1564,9 +1832,10 @@ private theorem rm_prescan_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
         have hptr1 : remPtr + BitVec.ofNat 64 idx + 1#64 = remPtr + BitVec.ofNat 64 (idx + 1) := by
           rw [BitVec.add_assoc, ← BitVec.ofNat_add]
         rw [hrem_len, hptr1]
-        ipm goal apply by hk (BitVec.ofNat 64 idx) 0#64 _ (remPtr + BitVec.ofNat 64 (idx + 1))
-          (Or.inl ⟨idx, hidx, hsplit, rfl, rfl, rfl, rfl⟩)
-        ipm frame!
+        ipm exit
+        exact Entails.trans (by sep_perm)
+          (hk (BitVec.ofNat 64 idx) 0#64 _ (remPtr + BitVec.ofNat 64 (idx + 1))
+            (Or.inl ⟨idx, hidx, hsplit, rfl, rfl, rfl, rfl⟩))
       · rename_i hbr
         have hne : rem[idx]'hidx ≠ 0x0a#8 := by
           intro heq; simp [heq] at hbr
@@ -1578,15 +1847,18 @@ private theorem rm_prescan_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
         have hidx1 : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 (idx + 1) := by
           rw [← BitVec.ofNat_add]
         v5_ipm_do prog_steps_block
-        v5_ipm_do prog_branch
+        v5_ipm_do split
         · rename_i hne_end
           have hlt_next : idx + 1 < rem.length := by
             apply Classical.byContradiction; intro hge
             have heq : idx + 1 = rem.length := by omega
             simp [hidx1, heq] at hne_end
           rw [hidx1]
-          ipm goal apply by rm_prescan_byte_loop_wp rfl hbnd hlt64 fuel (idx + 1) (by omega) hlt_next hno' hk
-          ipm frame!
+          ipm exit
+          exact Entails.trans (by sep_perm)
+            (rm_prescan_byte_loop_wp
+              (bc := { prog, ext, cfg, onExit, fn := rmFnDead, ab, post, tailPost })
+              rfl hbnd hlt64 fuel (idx + 1) (by omega) hlt_next hno' hk)
         · rename_i hne_end
           have heq_len : idx + 1 = rem.length := by
             simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hne_end
@@ -1598,8 +1870,9 @@ private theorem rm_prescan_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
           have hsplit : Pure.splitOnByte 0x0a#8 rem = [rem] :=
             splitOnByte_of_no_sep fun j hj => hno' j (by omega)
           v5_ipm_do prog_steps_block
-          ipm goal apply by hk (BitVec.ofNat 64 rem.length) 1#64 _ _ (Or.inr ⟨hsplit, rfl, rfl⟩)
-          ipm frame!
+          ipm exit
+          exact Entails.trans (by sep_perm)
+            (hk (BitVec.ofNat 64 rem.length) 1#64 _ _ (Or.inr ⟨hsplit, rfl, rfl⟩))
 
 /-- Outer pre-scan loop (`B12` → `B19` on pass, `B52` on fail). -/
 private theorem rm_prescan_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
@@ -1626,7 +1899,7 @@ private theorem rm_prescan_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
       ipm enter as [hrem, hR]
       v5_ipm_do prog_steps_block
       v5_ipm_do prog_steps_block
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i hempty
         have hlen0 : rem.length = 0 := by
           have ht := congrArg BitVec.toNat (beq_iff_eq.mp hempty)
@@ -1650,7 +1923,7 @@ private theorem rm_prescan_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
             rcases hres with ⟨k, hk_lt, hsplit, rfl, rfl, rfl, rfl⟩ | ⟨hsplit, rfl, rfl⟩
             · ipm enter as [hrem, hR]
               v5_ipm_do prog_steps_block
-              v5_ipm_do prog_branch
+              v5_ipm_do split
               · rename_i hhi
                 have hk_gt : 4096 < k := by
                   simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
@@ -1705,7 +1978,7 @@ private theorem rm_prescan_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
                 ipm frame!
             · ipm enter as [hrem, hR]
               v5_ipm_do prog_steps_block
-              v5_ipm_do prog_branch
+              v5_ipm_do split
               · rename_i hhi
                 have hk_gt : 4096 < rem.length := by
                   simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
@@ -1760,12 +2033,13 @@ private theorem rm_cmd_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
            .int .w64 stderrInst, .int .w64 tmpPtr, .int .w64 3#64]
   | 0, idx, hfuel, hidx, _, _ => by exfalso; omega
   | fuel + 1, idx, hfuel, hidx, hno, hk => by
-      cases bc; dsimp only at hfn; subst hfn
+      rcases bc with ⟨prog, ext, cfg, onExit, fn, ab, post, tailPost⟩
+      dsimp only at hfn; subst hfn
       ipm enter as [hrem, hR]
       ipm have [hbyte, hback] consuming hrem by ptsTo_byte_ro idx hidx
       v5_ipm_do prog_steps_block
       ipm have hrem from hyp hback with [hyp hbyte]
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i hbr
         have hnl : rem[idx]'hidx = 0x0a#8 := by
           simp only [beq_iff_eq] at hbr
@@ -1779,9 +2053,10 @@ private theorem rm_cmd_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
         have hptr1 : remPtr + BitVec.ofNat 64 idx + 1#64 = remPtr + BitVec.ofNat 64 (idx + 1) := by
           rw [BitVec.add_assoc, ← BitVec.ofNat_add]
         rw [hrem_len, hptr1]
-        ipm goal apply by hk (BitVec.ofNat 64 idx) (remPtr + BitVec.ofNat 64 (idx + 1)) 0#64 _
-          (Or.inl ⟨idx, hidx, hsplit, rfl, rfl, rfl, rfl⟩)
-        ipm frame!
+        ipm exit
+        exact Entails.trans (by sep_perm)
+          (hk (BitVec.ofNat 64 idx) (remPtr + BitVec.ofNat 64 (idx + 1)) 0#64 _
+            (Or.inl ⟨idx, hidx, hsplit, rfl, rfl, rfl, rfl⟩))
       · rename_i hbr
         have hne : rem[idx]'hidx ≠ 0x0a#8 := by
           intro heq; simp [heq] at hbr
@@ -1793,15 +2068,18 @@ private theorem rm_cmd_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
         have hidx1 : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 (idx + 1) := by
           rw [← BitVec.ofNat_add]
         v5_ipm_do prog_steps_block
-        v5_ipm_do prog_branch
+        v5_ipm_do split
         · rename_i hne_end
           have hlt_next : idx + 1 < rem.length := by
             apply Classical.byContradiction; intro hge
             have heq : idx + 1 = rem.length := by omega
             simp [hidx1, heq] at hne_end
           rw [hidx1]
-          ipm goal apply by rm_cmd_byte_loop_wp rfl hbnd hlt64 fuel (idx + 1) (by omega) hlt_next hno' hk
-          ipm frame!
+          ipm exit
+          exact Entails.trans (by sep_perm)
+            (rm_cmd_byte_loop_wp
+              (bc := { prog, ext, cfg, onExit, fn := rmFnDead, ab, post, tailPost })
+              rfl hbnd hlt64 fuel (idx + 1) (by omega) hlt_next hno' hk)
         · rename_i hne_end
           have heq_len : idx + 1 = rem.length := by
             simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hne_end
@@ -1813,8 +2091,9 @@ private theorem rm_cmd_byte_loop_wp {bc : MidBlockCtx arm64V4Arch .erased}
           have hsplit : Pure.splitOnByte 0x0a#8 rem = [rem] :=
             splitOnByte_of_no_sep fun j hj => hno' j (by omega)
           v5_ipm_do prog_steps_block
-          ipm goal apply by hk (BitVec.ofNat 64 rem.length) remPtr 1#64 _ (Or.inr ⟨hsplit, rfl, rfl⟩)
-          ipm frame!
+          ipm exit
+          exact Entails.trans (by sep_perm)
+            (hk (BitVec.ofNat 64 rem.length) remPtr 1#64 _ (Or.inr ⟨hsplit, rfl, rfl⟩))
 
 /-- Command scanner entry (`B22` → `B28`). -/
 private theorem rm_cmd_scan_wp {bc : MidBlockCtx arm64V4Arch .erased}
@@ -1845,7 +2124,7 @@ private theorem rm_cmd_scan_wp {bc : MidBlockCtx arm64V4Arch .erased}
   cases bc; dsimp only at hfn; subst hfn
   ipm enter as [hrem, hR]
   v5_ipm_do prog_steps_block
-  v5_ipm_do prog_branch
+  v5_ipm_do split
   · rename_i hempty
     have hlen0 : rem.length = 0 := by
       have ht := congrArg BitVec.toNat (beq_iff_eq.mp hempty)
@@ -2494,13 +2773,13 @@ private theorem rm_exec_line_wp
   ipm have [htag, htail] from hyp hcmdSlot
   v5_ipm_do prog_steps_block
   unfold Pure.evalCliStep at hk
-  v5_ipm_do prog_branch
+  v5_ipm_do split
   · rename_i h1
     v5_ipm_do prog_steps_block
-    v5_ipm_do prog_branch
+    v5_ipm_do split
     · rename_i h2
       v5_ipm_do prog_steps_block
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i h3
         rw [bne_iff_ne] at h3
         rcases cliCmd_of_remove h1 h2 h3 with ⟨k, hcmd⟩
@@ -2545,7 +2824,7 @@ private theorem rm_exec_line_wp
     · rename_i h2
       rw [Bool.not_eq_true] at h2
       v5_ipm_do prog_steps_block
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i h3
         rw [bne_iff_ne] at h3
         rcases cliCmd_of_insert h1 h2 h3 with ⟨k, v, hcmd⟩
@@ -2589,10 +2868,10 @@ private theorem rm_exec_line_wp
   · rename_i h1
     rw [Bool.not_eq_true] at h1
     v5_ipm_do prog_steps_block
-    v5_ipm_do prog_branch
+    v5_ipm_do split
     · rename_i h2
       v5_ipm_do prog_steps_block
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i h3
         rw [bne_iff_ne] at h3
         rcases cliCmd_of_withCap h1 h2 h3 with ⟨cap, hcmd⟩
@@ -2634,7 +2913,7 @@ private theorem rm_exec_line_wp
     · rename_i h2
       rw [Bool.not_eq_true] at h2
       v5_ipm_do prog_steps_block
-      v5_ipm_do prog_branch
+      v5_ipm_do split
       · rename_i h3
         rw [beq_iff_eq] at h3
         have hcmd := cliCmd_of_len h1 h2 h3
@@ -2657,7 +2936,7 @@ private theorem rm_exec_line_wp
       · rename_i h3
         rw [Bool.not_eq_true] at h3
         v5_ipm_do prog_steps_block
-        v5_ipm_do prog_branch
+        v5_ipm_do split
         · rename_i h4
           rw [bne_iff_ne] at h4
           have hcmd := cliCmd_of_clear h1 h2 h3 h4
@@ -3055,7 +3334,7 @@ private theorem rm_post_read_wp
   v5_ipm_do (prog_steps_block 1)
   ipm update h96 consuming h96_b by Entails.rfl
   v5_ipm_do prog_steps_block
-  v5_ipm_do prog_branch
+  v5_ipm_do split
   · rename_i hempty
     subst hblk_eq
     have hlen0 : origStdin.length = 0 := by
@@ -3317,14 +3596,14 @@ public theorem rust_main_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (ops : HashbrownMapOps onExit pl ctx m ta) (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse dqPanic : Dfrac)
     (lseFlag : BitVec 8) (origStdin outInit errInit : List (BitVec 8)) (physInit slotsInit : Nat)
     (hpl : RustMainPlacement pl) (hpl_cli : CliHelpersPlacement pl) (hpl_err : StderrPlacement pl)
-    (hctx : ctx ⊢ RustMainCodeCtx pl) (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx) (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
+    (hctx : ctx ⊢ RustMainCodeCtx pl) (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx) (hlse : ctx ⊢ lseFlagGuard lseFlag) (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
     AbiCallOk onExit (pl.atomAddr rustMainAtom.id) ctx
       (rustMainSpec pl m ta rs tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin outInit errInit physInit slotsInit) := by
   have hcode : ctx ⊢ CodeAtomLoaded rustMainAtom pl := Entails.trans hctx (by unfold RustMainCodeCtx; sep_frame)
   have hctx_cli : ctx ⊢ CliHelpersCodeCtx pl := Entails.trans hctx (by unfold RustMainCodeCtx; sep_frame)
   have hctx_err : ctx ⊢ StderrCodeCtx pl := Entails.trans hctx (by unfold RustMainCodeCtx; sep_frame)
   have hLinked := rmProg_linked m ta rs ops tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag
-    origStdin physInit slotsInit hpl hpl_cli hpl_err hcode hctx_cli hctx_err hta_stdin hrs hfwd
+    origStdin physInit slotsInit hpl hpl_cli hpl_err hcode hctx_cli hctx_err hta_stdin hrs hlse hfwd
   refine abiCallOk_of_wpProgCall_gpr (sym := 100) (ccId := 0) (nArgs := 0) (nRets := 1) (tp := 0#64)
     (abiSpec := rustMainSpec pl m ta rs tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin outInit errInit physInit slotsInit)
     hLinked rfl (Nat.le_refl _)
@@ -3373,11 +3652,11 @@ public theorem rust_main_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (ops : HashbrownMapOps onExit pl ctx m ta) (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse dqPanic : Dfrac)
     (lseFlag : BitVec 8) (origStdin outInit errInit : List (BitVec 8)) (physInit slotsInit : Nat)
     (hpl : RustMainPlacement pl) (hpl_cli : CliHelpersPlacement pl) (hpl_err : StderrPlacement pl)
-    (hctx : ctx ⊢ RustMainCodeCtx pl) (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx) (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
+    (hctx : ctx ⊢ RustMainCodeCtx pl) (hta_stdin : ctx ⊢ ta.StdinCtx) (hrs : ctx ⊢ rs.Ctx) (hlse : ctx ⊢ lseFlagGuard lseFlag) (hfwd : ∀ b, StdoutFmtWriteDeps onExit pl ctx b) :
     AbiCallOk onExit (pl.symAddr rustMainSym) ctx
       (rustMainSpec pl m ta rs tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin outInit errInit physInit slotsInit) := by
   rw [hpl.sym_rust_main]
-  exact rust_main_atom_ok m ta rs ops tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin outInit errInit physInit slotsInit hpl hpl_cli hpl_err hctx hta_stdin hrs hfwd
+  exact rust_main_atom_ok m ta rs ops tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag origStdin outInit errInit physInit slotsInit hpl hpl_cli hpl_err hctx hta_stdin hrs hlse hfwd
 
 end CaseStudies.Hashbrown.Proofs.V2
 

@@ -10,12 +10,14 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64.Testing.SealingTests
+public import ProofLib.Arm64.Testing.GroundHwGranuleTests
 public import ProofLib.Arm64.Testing.ExecAtProgTests
 public import ProofLib.Arm64.Testing.Wave0Tests
 public import ProofLib.Arm64.Testing.FastElfCodecTest
 public import ProofLib.Arm64.Testing.FastElfPackedPerfTests
 public import ProofLib.Arm64.Testing.FastDataBytesSortedTest
 public import ProofLib.Arm64.Testing.FastStringPlacementTest
+public import ProofLib.Arm64.Testing.FastPlacementResolvedTests
 public import ProofLib.Arm64.Testing.VDecWpCallFastPlSlicePerfTests
 public import ProofLib.Arm64.Testing.P5TacticsTest
 public import ProofLib.Arm64.Testing.VmBrkMadviseTests
@@ -30,10 +32,12 @@ public import ProofLib.Arm64.Testing.RustReprTest
 public import ProofLib.Arm64.Testing.SubAtomSimdStackStopTest
 public import ProofLib.Arm64.Testing.PartialLoopTests
 public import ProofLib.Arm64.Testing.OomPartialAdequacyTests
+public import ProofLib.Arm64.Testing.MonitoredOomDivergeTests
 public import ProofLib.Arm64.Testing.ReactiveServerTests
 public import ProofLib.Arm64.Testing.ReactiveServerEffTests
 public import ProofLib.Arm64.Testing.SepFrameScalingTests
-public import ProofLib.Arm64.Testing.Compat
+public import ProofLib.Arm64.Testing.SepDefEqLeafPerfTests
+public import ProofLib.Arm64.Testing.BvSolveBytePackPerfTests
 public import ProofLib.Arm64.Testing.VmGib2DisjointTests
 public import ProofLib.Arm64.Testing.ComparatorPerfTests
 public import ProofLib.Arm64.Testing.AdvSimdFpTests
@@ -115,6 +119,9 @@ public import ProofLib.Arm64.Testing.IpmV3UpgradesTest
 public import ProofLib.Arm64.Testing.IpmSplitAndSideGoalPerfTests
 public import ProofLib.Arm64.Testing.IpmAndReifyPerfTests
 public import ProofLib.Arm64.Testing.IpmDestructConjPerfTests
+public import ProofLib.Arm64.Testing.IpmCompatRegressionTests
+public import ProofLib.Arm64.Testing.DownstreamApiCanaryTests
+public import ProofLib.Arm64.Testing.CpuPropPureStepsTests
 public import ProofLib.Arm64.Testing.BvV3Wave2Tests
 public import ProofLib.Arm64.Testing.AbiV2Tests
 public import ProofLib.Arm64.Testing.UnwindFnSpecTests
@@ -144,8 +151,10 @@ public import ProofLib.Arm64.Testing.BvSolvePow2LePerfTests
 public import ProofLib.Arm64.Testing.BvBitsPruneNormOfIntPerfTests
 public import ProofLib.Arm64.Testing.SliceAndStepperPerfTests
 public import ProofLib.Arm64.Testing.SymCallPerfTests
+public import ProofLib.Arm64.Testing.SpatialStepperVDecPerfTests
 public import ProofLib.Arm64.Testing.CodeWordTreeReuseFixtures
 public import ProofLib.Arm64.Testing.StepperWtreeAddrPerfTests
+public import ProofLib.Arm64.Testing.AdrpCaptureSepPermPerfTests
 public import ProofLib.Arm64.Testing.BvAddrOfNatAddPerfTests
 public import ProofLib.Arm64.Testing.SepUnpackExistsPerfTests
 public import ProofLib.Arm64.Testing.RangeCodeWordTreePerfTests
@@ -157,7 +166,6 @@ public import ProofLib.Arm64.Testing.V4.Arm64L1Tests
 public import ProofLib.Arm64.Testing.V4.EmitterAlignmentTests
 public import ProofLib.Arm64.Testing.V4.Arm64CtUpperProofTests
 public import ProofLib.Arm64.Testing.V4.Arm64CtSoundnessTests
-public import ProofLib.Arm64.Testing.V4.Arm64AllocBridgeTests
 public import ProofLib.Arm64.Testing.V4.RealAtomV4Tests
 public import ProofLib.Arm64.Testing.V4.Pilots.MicroPilot
 public import ProofLib.Arm64.Testing.V4.Pilots.SmallPilot
@@ -165,6 +173,7 @@ public import ProofLib.Arm64.Testing.V4.Pilots.CtPilot
 public import ProofLib.Arm64.Testing.V4.Arm64PrologueAtomicTests
 public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeTests
 public import ProofLib.Arm64.Testing.V4.Arm64OutgoingStackArgsTests
+public import ProofLib.Arm64.Testing.V4.Arm64IndCallAtSpAndSwitchTests
 public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeExtTests
 public import ProofLib.Arm64.Testing.V4.Arm64NoTpidrTailAllocTests
 public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgePartialLoopTests
@@ -190,11 +199,33 @@ public import ProofLib.Arm64.Testing.V5.VevalIter3Tests
 public import ProofLib.Arm64.Testing.V5.OverlappingUninitLoadTests
 public import ProofLib.Arm64.Testing.V5.Tier1IsaRawSimdTests
 public import ProofLib.Arm64.Testing.V5.Tier1Mem2RegPerfTests
+public import ProofLib.Arm64.Testing.V5.FunctionalizeTests
 public import ProofLib.Arm64.Testing.V5.ErgonomicsTests
 public import ProofLib.Arm64.Testing.V5.WrapperAndPerfTests
 public import ProofLib.Arm64.Testing.V5.GoAbiTests
+public import ProofLib.Arm64.Testing.CT.CtLiftTests
+public import ProofLib.Arm64.Testing.CT.CryptoAcidLiftTests
+public import ProofLib.Arm64.Testing.CT.V5CtLiftTests
+public import ProofLib.Arm64.Testing.Origin.OriginLiftTests
+public import ProofLib.Arm64.Testing.Origin.V5OriginLiftTests
+public import ProofLib.Arm64.Testing.Origin.CryptoAcidOriginLiftTests
 public import ProofLib.Arm64.Testing.FastExec.UnitTests
+public import ProofLib.Arm64.Testing.Concurrency.V4ConcurrentTests
+public import ProofLib.Arm64.Testing.Concurrency.V5ConcurrentTests
+public import ProofLib.Arm64.Testing.Concurrency.UnifiedIrisFeaturesTests
+public import ProofLib.Arm64.Testing.Concurrency.UnifiedOomCtTests
+public import ProofLib.Arm64.Testing.Concurrency.UnifiedRefinementTests
+public import ProofLib.Arm64.Testing.Concurrency.UnifiedV5EndToEndTests
+public import ProofLib.Arm64.Testing.Concurrency.IpmErgonomicsTests
+public import ProofLib.Arm64.Testing.Concurrency.CompiledMtElfTests
+public import ProofLib.Arm64.Testing.Concurrency.ConcurrentSpecDslTests
+public import ProofLib.Arm64.Testing.Concurrency.SignalPreemptTests
 public import ProofLib.Arm64.Testing.Go.StackMapTVTests
+public import ProofLib.Arm64.Testing.AbiFrameCertTests
+public import ProofLib.Arm64.Testing.Auto.SmokeTests
+public import ProofLib.Arm64.Testing.Auto.RegressionTests
+public import ProofLib.Arm64.Testing.NamedPropsTests
+public import ProofLib.Arm64.Testing.Concurrency.MtNamedPropsTests
 
 /-!
 # ProofLib Regression & Soundness Test Umbrella (`ProofLib.Testing`)

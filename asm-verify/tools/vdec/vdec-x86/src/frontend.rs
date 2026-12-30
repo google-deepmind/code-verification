@@ -25,8 +25,9 @@ use crate::call_conv::{
 use crate::decode::{
     AluOp, BitTestOp, CondCode, DecodedX86Insn, MemAddr, MulDivOp, OpSize, Operand, Reg64, Reg8,
     RepPrefix, RmOperand, SegReg, ShiftCount, ShiftOp, SignExtOp, SseBitwiseOp, SseElemSize,
-    SseFpBinOp, SsePackedIntOp, SseScalarWidth, SseShiftOp, SseShuffleOp, UnaryOp, X86CryptoOp,
-    X86Instr, XmmRm, decode_x86_insn, decode_x86_stream,
+    SseFpBinOp, SsePackedIntOp, SseScalarWidth, SseShiftOp, SseShuffleOp, UnaryOp, VexBlendImmOp,
+    VexBroadcastOp, VexPermOp, VexWidth, X86CryptoOp, X86Instr, XmmRm, decode_x86_insn,
+    decode_x86_stream,
 };
 use crate::loc::X86Loc;
 use crate::raw_islands::{X86RawId, x86_raw_island_table};
@@ -842,6 +843,115 @@ fn emit_align16_assert(addr: VarId, ctx: &mut LowerCtx<X86Loc>) {
     let rem = ctx.emit_pure(CorePureOp::Bin(BinOp::And, W::W64), vec![addr, mask15]);
     let aligned = ctx.emit_pure(CorePureOp::Cmp(CmpPred::Eq, W::W64), vec![rem, zero]);
     ctx.emit_assert(aligned);
+}
+
+fn emit_align32_assert(addr: VarId, ctx: &mut LowerCtx<X86Loc>) {
+    let mask31 = ctx.emit_pure(CorePureOp::Const(W::W64, 31), vec![]);
+    let zero = ctx.emit_pure(CorePureOp::Const(W::W64, 0), vec![]);
+    let rem = ctx.emit_pure(CorePureOp::Bin(BinOp::And, W::W64), vec![addr, mask31]);
+    let aligned = ctx.emit_pure(CorePureOp::Cmp(CmpPred::Eq, W::W64), vec![rem, zero]);
+    ctx.emit_assert(aligned);
+}
+
+fn read_ymm_rm256(
+    rm: XmmRm,
+    align32: bool,
+    next_off: u64,
+    reloc: Option<&RelocInfo>,
+    ctx: &mut LowerCtx<X86Loc>,
+) -> (VarId, VarId) {
+    match rm {
+        XmmRm::Xmm(x) => (ctx.read_loc(x.to_loc()), ctx.read_loc(x.to_ymm_hi_loc())),
+        XmmRm::Mem(addr) => {
+            let ea = lower_mem_addr(&addr, next_off, reloc, false, ctx);
+            if align32 {
+                emit_align32_assert(ea, ctx);
+            }
+            let lo = ctx.emit_op(
+                vec![Ty::V128],
+                Op::Load {
+                    w: MemW::W128,
+                    addr: ea,
+                },
+            )[0];
+            let sixteen = ctx.emit_pure(CorePureOp::Const(W::W64, 16), vec![]);
+            let ea_hi = ctx.emit_pure(CorePureOp::Bin(BinOp::Add, W::W64), vec![ea, sixteen]);
+            let hi = ctx.emit_op(
+                vec![Ty::V128],
+                Op::Load {
+                    w: MemW::W128,
+                    addr: ea_hi,
+                },
+            )[0];
+            (lo, hi)
+        }
+    }
+}
+
+fn sse_bitwise_raw_id(op: SseBitwiseOp) -> u32 {
+    match op {
+        SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd => X86RawId::Pxor.id(),
+        SseBitwiseOp::Pand | SseBitwiseOp::Andps | SseBitwiseOp::Andpd => X86RawId::Pand.id(),
+        SseBitwiseOp::Por | SseBitwiseOp::Orps | SseBitwiseOp::Orpd => X86RawId::Por.id(),
+        SseBitwiseOp::Pandn | SseBitwiseOp::Andnps | SseBitwiseOp::Andnpd => X86RawId::Pandn.id(),
+    }
+}
+
+fn sse_packed_raw_id(op: SsePackedIntOp) -> u32 {
+    match op {
+        SsePackedIntOp::Padd(SseElemSize::B8) => X86RawId::Paddb,
+        SsePackedIntOp::Padd(SseElemSize::W16) => X86RawId::Paddw,
+        SsePackedIntOp::Padd(SseElemSize::D32) => X86RawId::Paddd,
+        SsePackedIntOp::Padd(SseElemSize::Q64) => X86RawId::Paddq,
+        SsePackedIntOp::Psub(SseElemSize::B8) => X86RawId::Psubb,
+        SsePackedIntOp::Psub(SseElemSize::W16) => X86RawId::Psubw,
+        SsePackedIntOp::Psub(SseElemSize::D32) => X86RawId::Psubd,
+        SsePackedIntOp::Psub(SseElemSize::Q64) => X86RawId::Psubq,
+        SsePackedIntOp::Pcmpeq(SseElemSize::B8) => X86RawId::Pcmpeqb,
+        SsePackedIntOp::Pcmpeq(SseElemSize::W16) => X86RawId::Pcmpeqw,
+        SsePackedIntOp::Pcmpeq(SseElemSize::D32) => X86RawId::Pcmpeqd,
+        SsePackedIntOp::Pcmpeq(SseElemSize::Q64) => X86RawId::Pcmpeqd,
+        SsePackedIntOp::Pcmpgt(SseElemSize::B8) => X86RawId::Pcmpgtb,
+        SsePackedIntOp::Pcmpgt(SseElemSize::W16) => X86RawId::Pcmpgtw,
+        SsePackedIntOp::Pcmpgt(SseElemSize::D32) => X86RawId::Pcmpgtd,
+        SsePackedIntOp::Pcmpgt(SseElemSize::Q64) => X86RawId::Pcmpgtd,
+        SsePackedIntOp::Punpckl(SseElemSize::B8) => X86RawId::Punpcklbw,
+        SsePackedIntOp::Punpckl(SseElemSize::W16) => X86RawId::Punpcklwd,
+        SsePackedIntOp::Punpckl(SseElemSize::D32) => X86RawId::Punpckldq,
+        SsePackedIntOp::Punpckl(SseElemSize::Q64) => X86RawId::Punpcklqdq,
+        SsePackedIntOp::Punpckh(SseElemSize::B8) => X86RawId::Punpckhbw,
+        SsePackedIntOp::Punpckh(SseElemSize::W16) => X86RawId::Punpckhwd,
+        SsePackedIntOp::Punpckh(SseElemSize::D32) => X86RawId::Punpckhdq,
+        SsePackedIntOp::Punpckh(SseElemSize::Q64) => X86RawId::Punpckhqdq,
+        SsePackedIntOp::Pminub => X86RawId::Pminub,
+        SsePackedIntOp::Pmaxub => X86RawId::Pmaxub,
+        SsePackedIntOp::Pavgb => X86RawId::Pavgb,
+        SsePackedIntOp::Pmuludq => X86RawId::Pmuludq,
+        SsePackedIntOp::Packuswb => X86RawId::Packuswb,
+        SsePackedIntOp::Pshufb => X86RawId::Pshufb,
+        SsePackedIntOp::Pmulhuw => X86RawId::Pmulhuw,
+        SsePackedIntOp::Pmullw => X86RawId::Pmullw,
+        SsePackedIntOp::Psubusb => X86RawId::Psubusb,
+        SsePackedIntOp::Pmaddubsw => X86RawId::Pmaddubsw,
+        SsePackedIntOp::Pmaddwd => X86RawId::Pmaddwd,
+    }
+    .id()
+}
+
+fn sse_shift_imm_raw_id(op: SseShiftOp) -> u32 {
+    match op {
+        SseShiftOp::Pslldq => X86RawId::Pslldq,
+        SseShiftOp::Psrldq => X86RawId::Psrldq,
+        SseShiftOp::Psll(SseElemSize::W16) => X86RawId::Psllw,
+        SseShiftOp::Psll(SseElemSize::D32) => X86RawId::Pslld,
+        SseShiftOp::Psll(SseElemSize::Q64 | SseElemSize::B8) => X86RawId::Psllq,
+        SseShiftOp::Psrl(SseElemSize::W16) => X86RawId::Psrlw,
+        SseShiftOp::Psrl(SseElemSize::D32) => X86RawId::Psrld,
+        SseShiftOp::Psrl(SseElemSize::Q64 | SseElemSize::B8) => X86RawId::Psrlq,
+        SseShiftOp::Psra(SseElemSize::W16) => X86RawId::Psraw,
+        SseShiftOp::Psra(SseElemSize::D32 | SseElemSize::Q64 | SseElemSize::B8) => X86RawId::Psrad,
+    }
+    .id()
 }
 
 fn read_xmm_rm128(
@@ -2061,6 +2171,7 @@ fn lower_call(
     for loc in X86Loc::SYSV_CALLER_SAVED_GPRS
         .iter()
         .chain(X86Loc::ALL_XMMS.iter())
+        .chain(X86Loc::ALL_YMM_HIS.iter())
         .chain(X86Loc::ARITH_FLAGS.iter())
     {
         if !preserved.contains(loc) {
@@ -2813,6 +2924,7 @@ impl IsaFrontend for X86Frontend {
                 for loc in X86Loc::SYSV_CALLER_SAVED_GPRS
                     .iter()
                     .chain(X86Loc::ALL_XMMS.iter())
+                    .chain(X86Loc::ALL_YMM_HIS.iter())
                     .chain(X86Loc::ARITH_FLAGS.iter())
                 {
                     if *loc != X86Loc::Rax && *loc != X86Loc::Rdx {
@@ -2977,6 +3089,152 @@ impl IsaFrontend for X86Frontend {
                 }
                 eff.raw_timing = Some(RawTiming::DitSafe);
             }
+            X86Instr::Vzeroupper => {
+                eff.writes.extend_from_slice(&X86Loc::ALL_YMM_HIS);
+            }
+            X86Instr::VexMoveLoad { w, kind, dst, src } => {
+                match src {
+                    XmmRm::Xmm(x) => {
+                        eff.reads.push(x.to_loc());
+                        if *w == VexWidth::W256 {
+                            eff.reads.push(x.to_ymm_hi_loc());
+                        }
+                    }
+                    XmmRm::Mem(addr) => {
+                        push_mem_reads(addr, &mut eff.reads);
+                        if kind.requires_align() {
+                            eff.fault_asserts.push(FaultKind::Align16);
+                        }
+                    }
+                }
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+            }
+            X86Instr::VexMoveStore { w, kind, addr, src } => {
+                push_mem_reads(addr, &mut eff.reads);
+                eff.reads.push(src.to_loc());
+                if *w == VexWidth::W256 {
+                    eff.reads.push(src.to_ymm_hi_loc());
+                }
+                if kind.requires_align() {
+                    eff.fault_asserts.push(FaultKind::Align16);
+                }
+            }
+            X86Instr::VexBitwise {
+                w,
+                op,
+                dst,
+                src1,
+                src2,
+            } => {
+                let is_zero_idiom = matches!(
+                    op,
+                    SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd
+                ) && matches!(src2, XmmRm::Xmm(s2) if *src1 == *s2);
+                if !is_zero_idiom {
+                    eff.reads.push(src1.to_loc());
+                    if *w == VexWidth::W256 {
+                        eff.reads.push(src1.to_ymm_hi_loc());
+                    }
+                    match src2 {
+                        XmmRm::Xmm(s2) => {
+                            eff.reads.push(s2.to_loc());
+                            if *w == VexWidth::W256 {
+                                eff.reads.push(s2.to_ymm_hi_loc());
+                            }
+                        }
+                        XmmRm::Mem(addr) => push_mem_reads(addr, &mut eff.reads),
+                    }
+                    eff.raw_timing = Some(RawTiming::DitSafe);
+                }
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+            }
+            X86Instr::VexPackedInt {
+                w,
+                dst,
+                src1,
+                src2,
+                ..
+            }
+            | X86Instr::VexBlendImm {
+                w,
+                dst,
+                src1,
+                src2,
+                ..
+            } => {
+                eff.reads.push(src1.to_loc());
+                if *w == VexWidth::W256 {
+                    eff.reads.push(src1.to_ymm_hi_loc());
+                }
+                match src2 {
+                    XmmRm::Xmm(s2) => {
+                        eff.reads.push(s2.to_loc());
+                        if *w == VexWidth::W256 {
+                            eff.reads.push(s2.to_ymm_hi_loc());
+                        }
+                    }
+                    XmmRm::Mem(addr) => push_mem_reads(addr, &mut eff.reads),
+                }
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+                eff.raw_timing = Some(RawTiming::DitSafe);
+            }
+            X86Instr::VexShiftImm { w, dst, src, .. } => {
+                eff.reads.push(src.to_loc());
+                if *w == VexWidth::W256 {
+                    eff.reads.push(src.to_ymm_hi_loc());
+                }
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+                eff.raw_timing = Some(RawTiming::DitSafe);
+            }
+            X86Instr::VexBroadcast { dst, src, .. } => {
+                push_xmm_rm_reads(*src, &mut eff.reads);
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+                eff.raw_timing = Some(RawTiming::DitSafe);
+            }
+            X86Instr::VexPerm {
+                op,
+                dst,
+                src1,
+                src2,
+                ..
+            } => {
+                if *op == VexPermOp::Vpermd {
+                    eff.reads.push(src1.to_loc());
+                    eff.reads.push(src1.to_ymm_hi_loc());
+                }
+                match src2 {
+                    XmmRm::Xmm(s2) => {
+                        eff.reads.push(s2.to_loc());
+                        eff.reads.push(s2.to_ymm_hi_loc());
+                    }
+                    XmmRm::Mem(addr) => push_mem_reads(addr, &mut eff.reads),
+                }
+                eff.writes.push(dst.to_loc());
+                eff.writes.push(dst.to_ymm_hi_loc());
+                eff.raw_timing = Some(RawTiming::DitSafe);
+            }
+            X86Instr::VexTest { w, dst, src } => {
+                eff.reads.push(dst.to_loc());
+                if *w == VexWidth::W256 {
+                    eff.reads.push(dst.to_ymm_hi_loc());
+                }
+                match src {
+                    XmmRm::Xmm(s) => {
+                        eff.reads.push(s.to_loc());
+                        if *w == VexWidth::W256 {
+                            eff.reads.push(s.to_ymm_hi_loc());
+                        }
+                    }
+                    XmmRm::Mem(addr) => push_mem_reads(addr, &mut eff.reads),
+                }
+                eff.writes.extend_from_slice(&X86Loc::ARITH_FLAGS);
+                eff.raw_timing = Some(RawTiming::DitSafe);
+            }
             X86Instr::Syscall => {
                 eff.reads.push(X86Loc::Rax);
                 eff.reads.extend_from_slice(&LINUX_SYSCALL_ARGS);
@@ -3017,6 +3275,7 @@ impl IsaFrontend for X86Frontend {
                 for loc in X86Loc::SYSV_CALLER_SAVED_GPRS
                     .iter()
                     .chain(X86Loc::ALL_XMMS.iter())
+                    .chain(X86Loc::ALL_YMM_HIS.iter())
                     .chain(X86Loc::ARITH_FLAGS.iter())
                 {
                     if !preserved.contains(loc) && !inferred.cc.ret_locs.contains(loc) {
@@ -3038,6 +3297,7 @@ impl IsaFrontend for X86Frontend {
                 for loc in X86Loc::SYSV_CALLER_SAVED_GPRS
                     .iter()
                     .chain(X86Loc::ALL_XMMS.iter())
+                    .chain(X86Loc::ALL_YMM_HIS.iter())
                     .chain(X86Loc::ARITH_FLAGS.iter())
                 {
                     if !preserved.contains(loc) && !cc.ret_locs.contains(loc) {
@@ -4377,20 +4637,7 @@ impl IsaFrontend for X86Frontend {
                 X86Instr::SseBitwise { op, dst, src } => {
                     let a = ctx.read_loc(dst.to_loc());
                     let b = read_xmm_rm128(*src, true, next_off, reloc, ctx);
-                    let raw_id = match op {
-                        SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd => {
-                            X86RawId::Pxor.id()
-                        }
-                        SseBitwiseOp::Pand | SseBitwiseOp::Andps | SseBitwiseOp::Andpd => {
-                            X86RawId::Pand.id()
-                        }
-                        SseBitwiseOp::Por | SseBitwiseOp::Orps | SseBitwiseOp::Orpd => {
-                            X86RawId::Por.id()
-                        }
-                        SseBitwiseOp::Pandn | SseBitwiseOp::Andnps | SseBitwiseOp::Andnpd => {
-                            X86RawId::Pandn.id()
-                        }
-                    };
+                    let raw_id = sse_bitwise_raw_id(*op);
                     let res = ctx.emit_op(
                         vec![Ty::V128],
                         Op::IsaRaw {
@@ -4403,38 +4650,7 @@ impl IsaFrontend for X86Frontend {
                 X86Instr::SsePackedInt { op, dst, src } => {
                     let a = ctx.read_loc(dst.to_loc());
                     let b = read_xmm_rm128(*src, true, next_off, reloc, ctx);
-                    let raw_id = match op {
-                        SsePackedIntOp::Padd(SseElemSize::B8) => X86RawId::Paddb,
-                        SsePackedIntOp::Padd(SseElemSize::W16) => X86RawId::Paddw,
-                        SsePackedIntOp::Padd(SseElemSize::D32) => X86RawId::Paddd,
-                        SsePackedIntOp::Padd(SseElemSize::Q64) => X86RawId::Paddq,
-                        SsePackedIntOp::Psub(SseElemSize::B8) => X86RawId::Psubb,
-                        SsePackedIntOp::Psub(SseElemSize::W16) => X86RawId::Psubw,
-                        SsePackedIntOp::Psub(SseElemSize::D32) => X86RawId::Psubd,
-                        SsePackedIntOp::Psub(SseElemSize::Q64) => X86RawId::Psubq,
-                        SsePackedIntOp::Pcmpeq(SseElemSize::B8) => X86RawId::Pcmpeqb,
-                        SsePackedIntOp::Pcmpeq(SseElemSize::W16) => X86RawId::Pcmpeqw,
-                        SsePackedIntOp::Pcmpeq(SseElemSize::D32) => X86RawId::Pcmpeqd,
-                        SsePackedIntOp::Pcmpeq(SseElemSize::Q64) => X86RawId::Pcmpeqd,
-                        SsePackedIntOp::Pcmpgt(SseElemSize::B8) => X86RawId::Pcmpgtb,
-                        SsePackedIntOp::Pcmpgt(SseElemSize::W16) => X86RawId::Pcmpgtw,
-                        SsePackedIntOp::Pcmpgt(SseElemSize::D32) => X86RawId::Pcmpgtd,
-                        SsePackedIntOp::Pcmpgt(SseElemSize::Q64) => X86RawId::Pcmpgtd,
-                        SsePackedIntOp::Punpckl(SseElemSize::B8) => X86RawId::Punpcklbw,
-                        SsePackedIntOp::Punpckl(SseElemSize::W16) => X86RawId::Punpcklwd,
-                        SsePackedIntOp::Punpckl(SseElemSize::D32) => X86RawId::Punpckldq,
-                        SsePackedIntOp::Punpckl(SseElemSize::Q64) => X86RawId::Punpcklqdq,
-                        SsePackedIntOp::Punpckh(SseElemSize::B8) => X86RawId::Punpckhbw,
-                        SsePackedIntOp::Punpckh(SseElemSize::W16) => X86RawId::Punpckhwd,
-                        SsePackedIntOp::Punpckh(SseElemSize::D32) => X86RawId::Punpckhdq,
-                        SsePackedIntOp::Punpckh(SseElemSize::Q64) => X86RawId::Punpckhqdq,
-                        SsePackedIntOp::Pminub => X86RawId::Pminub,
-                        SsePackedIntOp::Pmaxub => X86RawId::Pmaxub,
-                        SsePackedIntOp::Pavgb => X86RawId::Pavgb,
-                        SsePackedIntOp::Pmuludq => X86RawId::Pmuludq,
-                        SsePackedIntOp::Packuswb => X86RawId::Packuswb,
-                    }
-                    .id();
+                    let raw_id = sse_packed_raw_id(*op);
                     let res = ctx.emit_op(
                         vec![Ty::V128],
                         Op::IsaRaw {
@@ -4476,21 +4692,7 @@ impl IsaFrontend for X86Frontend {
                 X86Instr::SseShiftImm { op, dst, imm } => {
                     let a = ctx.read_loc(dst.to_loc());
                     let cnt = ctx.emit_pure(CorePureOp::Const(W::W64, *imm as u64), vec![]);
-                    let raw_id = match op {
-                        SseShiftOp::Pslldq => X86RawId::Pslldq,
-                        SseShiftOp::Psrldq => X86RawId::Psrldq,
-                        SseShiftOp::Psll(SseElemSize::W16) => X86RawId::Psllw,
-                        SseShiftOp::Psll(SseElemSize::D32) => X86RawId::Pslld,
-                        SseShiftOp::Psll(SseElemSize::Q64 | SseElemSize::B8) => X86RawId::Psllq,
-                        SseShiftOp::Psrl(SseElemSize::W16) => X86RawId::Psrlw,
-                        SseShiftOp::Psrl(SseElemSize::D32) => X86RawId::Psrld,
-                        SseShiftOp::Psrl(SseElemSize::Q64 | SseElemSize::B8) => X86RawId::Psrlq,
-                        SseShiftOp::Psra(SseElemSize::W16) => X86RawId::Psraw,
-                        SseShiftOp::Psra(SseElemSize::D32 | SseElemSize::Q64 | SseElemSize::B8) => {
-                            X86RawId::Psrad
-                        }
-                    }
-                    .id();
+                    let raw_id = sse_shift_imm_raw_id(*op);
                     let res = ctx.emit_op(
                         vec![Ty::V128],
                         Op::IsaRaw {
@@ -4791,6 +4993,385 @@ impl IsaFrontend for X86Frontend {
                     };
                     let res = ctx.emit_op(vec![Ty::V128], Op::IsaRaw { id: raw_id, args })[0];
                     ctx.write_loc(dst.to_loc(), res);
+                }
+                X86Instr::Vzeroupper => {
+                    let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                    for loc in X86Loc::ALL_YMM_HIS {
+                        ctx.write_loc(loc, z);
+                    }
+                }
+                X86Instr::VexMoveLoad { w, kind, dst, src } => {
+                    let aligned = kind.requires_align();
+                    match w {
+                        VexWidth::W128 => {
+                            let lo = read_xmm_rm128(*src, aligned, next_off, reloc, ctx);
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            ctx.write_loc(dst.to_loc(), lo);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                        }
+                        VexWidth::W256 => {
+                            let (lo, hi) = read_ymm_rm256(*src, aligned, next_off, reloc, ctx);
+                            ctx.write_loc(dst.to_loc(), lo);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), hi);
+                        }
+                    }
+                }
+                X86Instr::VexMoveStore { w, kind, addr, src } => {
+                    let ea = lower_mem_addr(addr, next_off, reloc, false, ctx);
+                    match w {
+                        VexWidth::W128 => {
+                            if kind.requires_align() {
+                                emit_align16_assert(ea, ctx);
+                            }
+                            let lo = ctx.read_loc(src.to_loc());
+                            ctx.emit_op(
+                                vec![],
+                                Op::Store {
+                                    w: MemW::W128,
+                                    addr: ea,
+                                    val: lo,
+                                },
+                            );
+                        }
+                        VexWidth::W256 => {
+                            if kind.requires_align() {
+                                emit_align32_assert(ea, ctx);
+                            }
+                            let lo = ctx.read_loc(src.to_loc());
+                            let hi = ctx.read_loc(src.to_ymm_hi_loc());
+                            ctx.emit_op(
+                                vec![],
+                                Op::Store {
+                                    w: MemW::W128,
+                                    addr: ea,
+                                    val: lo,
+                                },
+                            );
+                            let sixteen = ctx.emit_pure(CorePureOp::Const(W::W64, 16), vec![]);
+                            let ea_hi =
+                                ctx.emit_pure(CorePureOp::Bin(BinOp::Add, W::W64), vec![ea, sixteen]);
+                            ctx.emit_op(
+                                vec![],
+                                Op::Store {
+                                    w: MemW::W128,
+                                    addr: ea_hi,
+                                    val: hi,
+                                },
+                            );
+                        }
+                    }
+                }
+                X86Instr::VexBitwise {
+                    w,
+                    op,
+                    dst,
+                    src1,
+                    src2,
+                } => {
+                    let is_zero_idiom = matches!(
+                        op,
+                        SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd
+                    ) && matches!(src2, XmmRm::Xmm(s2) if *src1 == *s2);
+                    if is_zero_idiom {
+                        let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                        ctx.write_loc(dst.to_loc(), z);
+                        ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                    } else {
+                        let raw_id = sse_bitwise_raw_id(*op);
+                        match w {
+                            VexWidth::W128 => {
+                                let a = ctx.read_loc(src1.to_loc());
+                                let b = read_xmm_rm128(*src2, false, next_off, reloc, ctx);
+                                let res = ctx.emit_op(
+                                    vec![Ty::V128],
+                                    Op::IsaRaw {
+                                        id: raw_id,
+                                        args: vec![a, b],
+                                    },
+                                )[0];
+                                let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                                ctx.write_loc(dst.to_loc(), res);
+                                ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                            }
+                            VexWidth::W256 => {
+                                let a_lo = ctx.read_loc(src1.to_loc());
+                                let a_hi = ctx.read_loc(src1.to_ymm_hi_loc());
+                                let (b_lo, b_hi) =
+                                    read_ymm_rm256(*src2, false, next_off, reloc, ctx);
+                                let res_lo = ctx.emit_op(
+                                    vec![Ty::V128],
+                                    Op::IsaRaw {
+                                        id: raw_id,
+                                        args: vec![a_lo, b_lo],
+                                    },
+                                )[0];
+                                let res_hi = ctx.emit_op(
+                                    vec![Ty::V128],
+                                    Op::IsaRaw {
+                                        id: raw_id,
+                                        args: vec![a_hi, b_hi],
+                                    },
+                                )[0];
+                                ctx.write_loc(dst.to_loc(), res_lo);
+                                ctx.write_loc(dst.to_ymm_hi_loc(), res_hi);
+                            }
+                        }
+                    }
+                }
+                X86Instr::VexPackedInt {
+                    w,
+                    op,
+                    dst,
+                    src1,
+                    src2,
+                } => {
+                    let raw_id = sse_packed_raw_id(*op);
+                    match w {
+                        VexWidth::W128 => {
+                            let a = ctx.read_loc(src1.to_loc());
+                            let b = read_xmm_rm128(*src2, false, next_off, reloc, ctx);
+                            let res = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a, b],
+                                },
+                            )[0];
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            ctx.write_loc(dst.to_loc(), res);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                        }
+                        VexWidth::W256 => {
+                            let a_lo = ctx.read_loc(src1.to_loc());
+                            let a_hi = ctx.read_loc(src1.to_ymm_hi_loc());
+                            let (b_lo, b_hi) = read_ymm_rm256(*src2, false, next_off, reloc, ctx);
+                            let res_lo = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_lo, b_lo],
+                                },
+                            )[0];
+                            let res_hi = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_hi, b_hi],
+                                },
+                            )[0];
+                            ctx.write_loc(dst.to_loc(), res_lo);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), res_hi);
+                        }
+                    }
+                }
+                X86Instr::VexShiftImm {
+                    w,
+                    op,
+                    dst,
+                    src,
+                    imm,
+                } => {
+                    let raw_id = sse_shift_imm_raw_id(*op);
+                    let cnt = ctx.emit_pure(CorePureOp::Const(W::W64, *imm as u64), vec![]);
+                    match w {
+                        VexWidth::W128 => {
+                            let a = ctx.read_loc(src.to_loc());
+                            let res = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a, cnt],
+                                },
+                            )[0];
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            ctx.write_loc(dst.to_loc(), res);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                        }
+                        VexWidth::W256 => {
+                            let a_lo = ctx.read_loc(src.to_loc());
+                            let a_hi = ctx.read_loc(src.to_ymm_hi_loc());
+                            let res_lo = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_lo, cnt],
+                                },
+                            )[0];
+                            let res_hi = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_hi, cnt],
+                                },
+                            )[0];
+                            ctx.write_loc(dst.to_loc(), res_lo);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), res_hi);
+                        }
+                    }
+                }
+                X86Instr::VexBlendImm {
+                    w,
+                    op,
+                    dst,
+                    src1,
+                    src2,
+                    imm,
+                } => {
+                    let (raw_id, imm_lo, imm_hi) = match op {
+                        VexBlendImmOp::Vpblendw => {
+                            (X86RawId::Pblendw.id(), *imm as u64, *imm as u64)
+                        }
+                        VexBlendImmOp::Vpblendd => (
+                            X86RawId::Pblendd.id(),
+                            (*imm & 0x0F) as u64,
+                            ((*imm >> 4) & 0x0F) as u64,
+                        ),
+                    };
+                    match w {
+                        VexWidth::W128 => {
+                            let a = ctx.read_loc(src1.to_loc());
+                            let b = read_xmm_rm128(*src2, false, next_off, reloc, ctx);
+                            let iv = ctx.emit_pure(CorePureOp::Const(W::W64, imm_lo), vec![]);
+                            let res = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a, b, iv],
+                                },
+                            )[0];
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            ctx.write_loc(dst.to_loc(), res);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                        }
+                        VexWidth::W256 => {
+                            let a_lo = ctx.read_loc(src1.to_loc());
+                            let a_hi = ctx.read_loc(src1.to_ymm_hi_loc());
+                            let (b_lo, b_hi) = read_ymm_rm256(*src2, false, next_off, reloc, ctx);
+                            let iv_lo = ctx.emit_pure(CorePureOp::Const(W::W64, imm_lo), vec![]);
+                            let res_lo = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_lo, b_lo, iv_lo],
+                                },
+                            )[0];
+                            let iv_hi = ctx.emit_pure(CorePureOp::Const(W::W64, imm_hi), vec![]);
+                            let res_hi = ctx.emit_op(
+                                vec![Ty::V128],
+                                Op::IsaRaw {
+                                    id: raw_id,
+                                    args: vec![a_hi, b_hi, iv_hi],
+                                },
+                            )[0];
+                            ctx.write_loc(dst.to_loc(), res_lo);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), res_hi);
+                        }
+                    }
+                }
+                X86Instr::VexBroadcast { w, op, dst, src } => {
+                    let (raw_id, src_w, mem_w) = match op {
+                        VexBroadcastOp::Vpbroadcastb => {
+                            (X86RawId::BroadcastB.id(), W::W8, MemW::W8)
+                        }
+                        VexBroadcastOp::Vpbroadcastw => {
+                            (X86RawId::BroadcastW.id(), W::W16, MemW::W16)
+                        }
+                        VexBroadcastOp::Vpbroadcastd => {
+                            (X86RawId::BroadcastD.id(), W::W32, MemW::W32)
+                        }
+                    };
+                    let scalar64 = match *src {
+                        XmmRm::Xmm(s) => trunc_v128_to_64(ctx.read_loc(s.to_loc()), ctx),
+                        XmmRm::Mem(addr) => {
+                            let ea = lower_mem_addr(&addr, next_off, reloc, false, ctx);
+                            let loaded = ctx.emit_op(
+                                vec![Ty::Int(src_w)],
+                                Op::Load { w: mem_w, addr: ea },
+                            )[0];
+                            zext_to_64(loaded, src_w, ctx)
+                        }
+                    };
+                    let lane = ctx.emit_op(
+                        vec![Ty::V128],
+                        Op::IsaRaw {
+                            id: raw_id,
+                            args: vec![scalar64],
+                        },
+                    )[0];
+                    ctx.write_loc(dst.to_loc(), lane);
+                    match w {
+                        VexWidth::W128 => {
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            ctx.write_loc(dst.to_ymm_hi_loc(), z);
+                        }
+                        VexWidth::W256 => {
+                            ctx.write_loc(dst.to_ymm_hi_loc(), lane);
+                        }
+                    }
+                }
+                X86Instr::VexPerm {
+                    op,
+                    dst,
+                    src1,
+                    src2,
+                    imm,
+                } => {
+                    let (b_lo, b_hi) = read_ymm_rm256(*src2, false, next_off, reloc, ctx);
+                    let outs = match op {
+                        VexPermOp::Vpermd => {
+                            let a_lo = ctx.read_loc(src1.to_loc());
+                            let a_hi = ctx.read_loc(src1.to_ymm_hi_loc());
+                            ctx.emit_op(
+                                vec![Ty::V128, Ty::V128],
+                                Op::IsaRaw {
+                                    id: X86RawId::AvxVpermd.id(),
+                                    args: vec![a_lo, a_hi, b_lo, b_hi],
+                                },
+                            )
+                        }
+                        VexPermOp::Vpermq => {
+                            let iv = ctx.emit_pure(CorePureOp::Const(W::W64, *imm as u64), vec![]);
+                            ctx.emit_op(
+                                vec![Ty::V128, Ty::V128],
+                                Op::IsaRaw {
+                                    id: X86RawId::AvxVpermq.id(),
+                                    args: vec![b_lo, b_hi, iv],
+                                },
+                            )
+                        }
+                    };
+                    ctx.write_loc(dst.to_loc(), outs[0]);
+                    ctx.write_loc(dst.to_ymm_hi_loc(), outs[1]);
+                }
+                X86Instr::VexTest { w, dst, src } => {
+                    let (a_lo, a_hi, b_lo, b_hi) = match w {
+                        VexWidth::W128 => {
+                            let al = ctx.read_loc(dst.to_loc());
+                            let bl = read_xmm_rm128(*src, false, next_off, reloc, ctx);
+                            let z = ctx.emit_pure(CorePureOp::Const128(0), vec![]);
+                            (al, z, bl, z)
+                        }
+                        VexWidth::W256 => {
+                            let al = ctx.read_loc(dst.to_loc());
+                            let ah = ctx.read_loc(dst.to_ymm_hi_loc());
+                            let (bl, bh) = read_ymm_rm256(*src, false, next_off, reloc, ctx);
+                            (al, ah, bl, bh)
+                        }
+                    };
+                    let outs = ctx.emit_op(
+                        vec![Ty::Bool, Ty::Bool],
+                        Op::IsaRaw {
+                            id: X86RawId::AvxVptest256.id(),
+                            args: vec![a_lo, a_hi, b_lo, b_hi],
+                        },
+                    );
+                    let fls = ctx.emit_pure(CorePureOp::ConstBool(false), vec![]);
+                    ctx.write_loc(X86Loc::Zf, outs[0]);
+                    ctx.write_loc(X86Loc::Cf, outs[1]);
+                    ctx.write_loc(X86Loc::Pf, fls);
+                    ctx.write_loc(X86Loc::Af, fls);
+                    ctx.write_loc(X86Loc::Sf, fls);
+                    ctx.write_loc(X86Loc::Of, fls);
                 }
                 X86Instr::Syscall => {
                     let nr = ctx.read_loc(X86Loc::Rax);
@@ -5257,6 +5838,37 @@ fn analyze_x86_frame_states(
                 | X86Instr::SseShiftReg { src, .. }
                 | X86Instr::CryptoIsland { src, .. } => {
                     record_xmm_rm_stack_use(*src, 16, &state, &mut sp_rel_mem_intervals);
+                }
+                X86Instr::VexMoveLoad { w, src, .. }
+                | X86Instr::VexTest { w, src, .. } => {
+                    let bytes = if *w == VexWidth::W256 { 32 } else { 16 };
+                    record_xmm_rm_stack_use(*src, bytes, &state, &mut sp_rel_mem_intervals);
+                }
+                X86Instr::VexMoveStore { w, addr, .. } => {
+                    let bytes = if *w == VexWidth::W256 { 32 } else { 16 };
+                    record_xmm_rm_stack_use(
+                        XmmRm::Mem(*addr),
+                        bytes,
+                        &state,
+                        &mut sp_rel_mem_intervals,
+                    );
+                }
+                X86Instr::VexBitwise { w, src2, .. }
+                | X86Instr::VexPackedInt { w, src2, .. }
+                | X86Instr::VexBlendImm { w, src2, .. } => {
+                    let bytes = if *w == VexWidth::W256 { 32 } else { 16 };
+                    record_xmm_rm_stack_use(*src2, bytes, &state, &mut sp_rel_mem_intervals);
+                }
+                X86Instr::VexBroadcast { op, src, .. } => {
+                    let bytes = match op {
+                        VexBroadcastOp::Vpbroadcastb => 1,
+                        VexBroadcastOp::Vpbroadcastw => 2,
+                        VexBroadcastOp::Vpbroadcastd => 4,
+                    };
+                    record_xmm_rm_stack_use(*src, bytes, &state, &mut sp_rel_mem_intervals);
+                }
+                X86Instr::VexPerm { src2, .. } => {
+                    record_xmm_rm_stack_use(*src2, 32, &state, &mut sp_rel_mem_intervals);
                 }
                 X86Instr::Pinsrw { src, .. } => {
                     record_rm_stack_use(*src, 2, &state, &mut sp_rel_mem_intervals);

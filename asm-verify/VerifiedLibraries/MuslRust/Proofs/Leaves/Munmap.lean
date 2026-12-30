@@ -48,11 +48,11 @@ theorem munmap_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
       rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
       MunmapRegion P rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
-    (preR := fun _ => P)
+    (preR := fun rb => P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE))
     (postR := fun _ => physMem refund)
     hsym_vw hndef_vw hsym_ret hven_vw hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [munmapSpec]; exact Entails.refl _)
-    (fun _ ⟨_, _, _, hreg⟩ => MunmapRegion.sepNoTpidr hreg)
+    (fun _ ⟨_, _, _, hreg⟩ => @sepNoTpidr_sepConj _ _ (MunmapRegion.sepNoTpidr hreg) inferInstance)
     (fun _ _ => inferInstance)
     (fun _ _ _ => by dsimp only [munmapSpec]; exact Entails.refl _)
     (fun pc0 rb rbE hpc ⟨hpg, hlen_pos, hlim, hreg⟩ hx8 hx0 hx1 => by
@@ -60,7 +60,7 @@ theorem munmap_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
         (P := P) (refund := refund) hpc hx8
         (by rw [hx0]; exact hpg) (by rw [hx1]; exact hlen_pos)
         (by rw [hx0, hx1]; exact hlim) (by rw [hx0, hx1]; exact hreg)
-      exact Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
+      exact Reaches.mono_pre (by rw [hx0, hx1]; sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
 
 @[fn_spec "munmap"]
 theorem munmap_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

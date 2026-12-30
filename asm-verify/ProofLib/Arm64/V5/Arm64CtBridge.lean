@@ -20,7 +20,7 @@ import ProofLib.Arm64.Sep.Tactics
 # AArch64 ProofLib V5 Trace-Threaded Constant-Time Bridge (`ProofLib.Arm64.V5.Arm64CtBridge`)
 
 - **Layer / Role**: AArch64 ProofLib V5 constant-time bridge (`prooflib-arm64`, `Role::Proof`,
-  `0 TCB`, zero Shallow V4 `Origins`/`MemState`/`v4_vcgen` dependencies).
+  `0 TCB`, zero Shallow V4 `Origins`/`MemState` dependencies).
 - **Soundness**:
   Instantiates `ProofLib.Core.V5.TracedArch` over `arm64V4Arch`, `arm64V5LeakToEffects?`, and
   `arm64V4Arch.emitLeak .traced`. Every IR leakage event explicitly advances the concrete effect

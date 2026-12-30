@@ -39,4 +39,14 @@ theorem DY.Random.baseAttackerKnowledge_attackerKnows
     (tr : DY.ExecTrace) (entry : DY.Random.ExecEntryT) (b : DY.Bytes) :
     DY.Random.baseAttackerKnowledge.attackerKnows tr entry b = False := by rfl
 
+theorem DY.Random.Random.toRepr_eq {α : Type} (x : DY.Random.Random α) :
+    DY.ALaCarte.Representable.toRepr x =
+      { id := (), data := (x.timestamp, x.size), as := Vector.mk #[] rfl } := by
+  rfl
+
+theorem DY.Random.Random.ctorDataOrd_compare (a b : Nat × Nat) :
+    (DY.ALaCarte.RepresentableOrd.ctorDataOrd (f := DY.Random.Random) ()).compare a b =
+      (Ord.lex (inferInstance : Ord Nat) (inferInstance : Ord Nat)).compare a b := by
+  rfl
+
 end

@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Spqr.RawVec
 import LibsignalBinary.Proofs.Spqr.ProtoMergeLoop
 import LibsignalBinary.Proofs.Spqr.ProtoMergePolyVec
 import LibsignalBinary.Proofs.Spqr.PoolAlloc4b1
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `PolynomialEncoder` `prost::encoding::message::merge` Proof (`ProtoMergePolyEnc`)
@@ -38,6 +39,7 @@ ProofLib V5 (`MidProg` / `Arm64ProgLinked` + `wpProgCall`) verification of `merg
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergePolyEnc
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

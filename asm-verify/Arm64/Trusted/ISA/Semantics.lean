@@ -47,27 +47,41 @@ def SvcRel.ofFn {OsExt VmExt : Type}
   fun s s' => s' = f s
 
 /-- Wrap a raw supervisor-call post-state `sRaw` to preserve frozen memory (`Perm.frozen`),
-    already-synced frozen I-cache entries, and `tpidrEl0`, matching architectural user-space
-    supervisor-call invariants. -/
+    already-synced frozen I-cache entries, `tpidrEl0`, and the fixed CPU hardware profile (`cpu`),
+    while clearing the local exclusive monitor (`exclMon := none`) across the exception boundary. -/
 def wrapSvcState {OsExt VmExt : Type}
     (s sRaw : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   { sRaw with
     mem := ⟨fun a => if (s.mem.perm a).frozen then s.mem.cells a else sRaw.mem.cells a⟩
     icache := fun a =>
       if (s.mem.perm a).frozen && s.icache a == .synced then .synced else sRaw.icache a
-    tpidrEl0 := s.tpidrEl0 }
+    tpidrEl0 := s.tpidrEl0
+    exclMon := none
+    cpu := s.cpu }
 
 /-- Relational supervisor-call application: `s` transitions under `svc` to a raw post-state `sRaw`,
-    wrapped to preserve frozen memory (`Perm.frozen`), `tpidrEl0`, and `sve.vlLen`, while
-    nondeterministically havocing `Z[VL-1:128]` (`sve.zHigh`), `P0..P15` (`sve.pregs`), and
-    `FFR` (`sve.ffr`) per the Linux AArch64 SVE syscall ABI (`Documentation/arch/arm64/sve.rst`,
-    "System call behaviour", preserving `V0..V31` in `vregs` and the active vector length
-    `sve.vlLen`). -/
+    wrapped to preserve frozen memory (`Perm.frozen`), `tpidrEl0`, `cpu`, and `sve.vlLen`,
+    clearing `exclMon` and `sve.pendingMovprfx`, while nondeterministically havocing `Z[VL-1:128]`
+    (`sve.zHigh`), `P0..P15` (`sve.pregs`), and `FFR` (`sve.ffr`) per the Linux AArch64 SVE
+    syscall ABI (`Documentation/arch/arm64/sve.rst`, "System call behaviour", preserving `V0..V31`
+    in `vregs` and the active vector length `sve.vlLen`). -/
 def evalSvcRel {OsExt VmExt : Type}
     (svc : SvcRel OsExt VmExt)
     (s s' : CpuState OsExt VmExt) : Prop :=
-  ∃ sRaw sve', svc s sRaw ∧ sve'.vlLen = s.sve.vlLen ∧
+  ∃ sRaw sve', svc s sRaw ∧ sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
     s' = { wrapSvcState s sRaw with sve := sve' }
+
+/-- Threading syscall mode for `CpuProgram` in `MtSvcStep`. -/
+inductive ThreadingMode where
+  /-- Single-threaded / minimal syscall bundle (`Program.noSyscalls`, `Program.stdioCli`,
+      `Program.fileIo`, `Program.alloc`): every `SVC #0` delegates directly to `evalSvcRel prog.svc`
+      without multi-threaded syscall interception. -/
+  | singleThread
+  /-- Multi-threaded Linux syscall mode (`Program.pureMem`, `Program.linux`): handles `clone`,
+      `futex`, per-thread `exit`, `exit_group`, `gettid`, and `set_tid_address` natively on
+      `MtState`. -/
+  | multiThread
+  deriving DecidableEq, Repr, Inhabited
 
 /-- AArch64 program configuration parameterized by OS state extension `OsExt` and per-byte VM
     metadata `VmExt`. Instructions are fetched directly from executable memory (`fetchMem`), and
@@ -76,6 +90,10 @@ def evalSvcRel {OsExt VmExt : Type}
 structure CpuProgram (OsExt : Type := Unit) (VmExt : Type := Unit) where
   svc : SvcRel OsExt VmExt :=
     SvcRel.ofFn (fun s => s.setStatus (.Exception "unhandled SVC"))
+  /-- Multi-threaded Linux syscall mode in `MtSvcStep` (`.multiThread` on
+      `Program.pureMem`/`Program.linux`, `.singleThread` on minimal restricted bundles such as
+      `Program.noSyscalls`/`Program.stdioCli`). -/
+  threading : ThreadingMode := .singleThread
 
 namespace CpuProgram
 
@@ -106,25 +124,38 @@ def fetchState {OsExt VmExt : Type} (prog : CpuProgram OsExt VmExt) (s : CpuStat
 end CpuProgram
 
 /-- Trusted small-step operational semantics relation `Step prog s s'`.
-    Non-`SVC #0` instructions execute deterministically via `exec`, `SVC #0` transitions
-    relationally via `exec_svc` (`evalSvcRel prog.svc`), and unmapped/undecodable/unsynced
-    fetches halt via `halt_unmapped`. -/
+    Non-`SVC #0` instructions execute via the mostly-functional evaluator `execInst` (`ExecResult`,
+    deterministic for >99% of instructions and relational `.nondet` for architecturally
+    nondeterministic corners such as non-monotonic `WRFFR` and `MSR FPCR` `ImpDefBool`
+    trap-enable bits), `SVC #0` transitions relationally via `exec_svc` (`evalSvcRel prog.svc`,
+    trapping if preceded by an unpaired `MOVPRFX`), and unmapped/undecodable/unsynced fetches
+    halt via `halt_unmapped`. -/
 inductive Step {OsExt VmExt : Type} [VmMeta VmExt] (prog : CpuProgram OsExt VmExt) :
     CpuState OsExt VmExt → CpuState OsExt VmExt → Prop where
   /-- Execute one non-`SVC #0` instruction, fetched from synced executable memory and decoded,
-      deterministically when `s.status = .Running`. -/
-  | exec {s : CpuState OsExt VmExt} {inst : Instr}
+      via `execInst` (`ExecResult.Rel`) when `s.status = .Running`. -/
+  | exec {s s' : CpuState OsExt VmExt} {inst : Instr}
       (h_run : s.status = .Running)
       (h_fetch : prog.fetchState s = some inst)
-      (h_not_svc : inst ≠ .system false 0#16) :
-      Step prog s (execInstPure inst s)
+      (h_not_svc : inst ≠ .system false 0#16)
+      (h_exec : (execInst inst s).Rel s') :
+      Step prog s s'
   /-- Execute one supervisor call `SVC #0`, fetched from synced executable memory and decoded,
-      relationally via `evalSvcRel prog.svc` when `s.status = .Running`. -/
+      relationally via `evalSvcRel prog.svc` when `s.status = .Running` and no `MOVPRFX` is
+      pending. -/
   | exec_svc {s s' : CpuState OsExt VmExt}
       (h_run : s.status = .Running)
       (h_fetch : prog.fetchState s = some (.system false 0#16))
+      (h_no_mp : s.sve.pendingMovprfx = none)
       (h_svc : evalSvcRel prog.svc s s') :
       Step prog s s'
+  /-- Fail closed if `SVC #0` immediately follows an SVE `MOVPRFX` (violating ARMv9 SVE
+      `MOVPRFX` pairing rules). -/
+  | exec_svc_movprfx {s : CpuState OsExt VmExt}
+      (h_run : s.status = .Running)
+      (h_fetch : prog.fetchState s = some (.system false 0#16))
+      (h_mp : s.sve.pendingMovprfx.isSome = true) :
+      Step prog s (s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"))
   /-- Halt when no valid instruction can be fetched at `s.pc` (unmapped, not executable,
       unsynced I-cache, misaligned, or not decodable). -/
   | halt_unmapped {s : CpuState OsExt VmExt}

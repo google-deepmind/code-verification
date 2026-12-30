@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.ABI.V2
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Generated.LibcxxAtoms
 public import VerifiedLibraries.Libcxx.Generated.StringCoreV4
 public import VerifiedLibraries.Libcxx.Proofs.CcTable
@@ -59,7 +60,8 @@ private theorem lower_throw0_aux {onExit : ProcessOutcome → Prop}
       pl.isUndefWeakTarget (.sym calleeSym calleeWeak) = false ∧
       (ctx ⊢ FnSpecAt onExit (pl.symAddr calleeSym)
         (V4CallSpec.toCallSpec (CallSig.c 1 0 calleeStack .sysv) spec)))
-    (hData0 : envCtx.symAddr 1 = pl.atomAddr roId) :
+    (hData0 : envCtx.symAddr 1 = pl.atomAddr roId)
+    (hNoStxr : fnHasNoStoreExcl fn = true := by decide) :
     Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx lcxxCc0_0 (16 + calleeStack) .sysv
       fn := by
   rcases hExtra with ⟨hCh, hGR, hGP, hTD, hIC, hIL, hSy, hTA, hIE, hTI, hJT⟩
@@ -96,6 +98,7 @@ private theorem lower_throw0_aux {onExit : ProcessOutcome → Prop}
     (hIndExtEmpty := by intro desc hMem; dsimp only at hMem; rw [hIE] at hMem; cases hMem)
     (hNoTailInd := hTI)
     (hJtExtEmpty := by intro desc hMem; dsimp only at hMem; rw [hJT] at hMem; cases hMem)
+    (hNoStxr := hNoStxr)
   simpa [hFrame] using hLower
 
 private theorem lower_throw1_aux {onExit : ProcessOutcome → Prop}
@@ -117,7 +120,8 @@ private theorem lower_throw1_aux {onExit : ProcessOutcome → Prop}
     (hCall0 : ∀ (spec : V4CallSpec SepProp), envCtx.calls 0 3 spec →
       (ctx ⊢ FnSpecAt onExit (pl.symAddr "_ZNSt3__122__libcpp_verbose_abortEPKcz")
         (V4CallSpec.toCallSpec (CallSig.c 2 0 vaStack .sysv) spec)))
-    (hData0 : envCtx.symAddr 1 = pl.atomAddr roId) :
+    (hData0 : envCtx.symAddr 1 = pl.atomAddr roId)
+    (hNoStxr : fnHasNoStoreExcl fn = true := by decide) :
     Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx lcxxCc1_0 (16 + vaStack) .sysv
       fn := by
   rcases hExtra with ⟨hCh, hGR, hGP, hTD, hIC, hIL, hSy, hTA, hIE, hTI, hJT⟩
@@ -153,6 +157,7 @@ private theorem lower_throw1_aux {onExit : ProcessOutcome → Prop}
     (hIndExtEmpty := by intro desc hMem; dsimp only at hMem; rw [hIE] at hMem; cases hMem)
     (hNoTailInd := hTI)
     (hJtExtEmpty := by intro desc hMem; dsimp only at hMem; rw [hJT] at hMem; cases hMem)
+    (hNoStxr := hNoStxr)
   simpa [hFrame] using hLower
 
 public section

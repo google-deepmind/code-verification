@@ -846,6 +846,8 @@ inductive Op where
   | rmwAtm (op : RmwOp) (w : MemW) (ord : AtomOrd) (addr val : VarId)
   /-- Atomic compare-and-swap pushing the observed prior value (`w.toTy`). -/
   | casAtm (w : MemW) (ordSucc ordFail : AtomOrd) (addr expected desired : VarId)
+  /-- LL/SC load-exclusive pushing 1 value of type `w.toTy` and arming the local exclusive monitor. -/
+  | loadExcl (w : MemW) (ord : AtomOrd) (addr : VarId)
   /-- LL/SC status-returning exclusive store pushing `Ty.bool` (`true` = committed, `false` = failed). -/
   | storeExcl (w : MemW) (ord : AtomOrd) (addr val : VarId)
   /-- Direct symbol call governed by calling convention `cc` (subsumes `sret` via `cc`). -/
@@ -930,6 +932,7 @@ end
   | .storeAtm _ _ _ _ => some []
   | .rmwAtm _ w _ _ _ => some [w.toTy]
   | .casAtm w _ _ _ _ _ => some [w.toTy]
+  | .loadExcl w _ _ => some [w.toTy]
   | .storeExcl _ _ _ _ => some [.bool]
   | .call _ cc _ => ccRetTys cc
   | .callInd _ cc _ => ccRetTys cc
@@ -981,6 +984,8 @@ end
           checkVarTy tenv desired w.toTy then
         some (w.toTy :: tenv)
       else none
+  | .loadExcl w _ addr =>
+      if checkVarTy tenv addr (.int .w64) then some (w.toTy :: tenv) else none
   | .storeExcl w _ addr val =>
       if checkVarTy tenv addr (.int .w64) && checkVarTy tenv val w.toTy then
         some (.bool :: tenv)
@@ -1078,5 +1083,33 @@ end
         fn.allocas.all (fun a => decide (0 < a.align)) &&
         fn.blocks.all (checkBlockWf rawTable ccSig fn.allocas.length fn.blocks fnRetTys)
   | _, _ => false
+
+/-- True iff `op` is an LL/SC exclusive store (`Op.storeExcl`). -/
+@[expose] def opHasStoreExcl : Op → Bool
+  | .storeExcl .. => true
+  | _ => false
+
+/-- True iff `ops` contains any `Op.storeExcl`. -/
+@[expose] def opsHaveStoreExcl : List Op → Bool
+  | [] => false
+  | op :: rest => opHasStoreExcl op || opsHaveStoreExcl rest
+
+/-- True iff no block in `fn` contains an `Op.storeExcl` instruction. -/
+@[expose] def fnHasNoStoreExcl (fn : V4Fn) : Bool :=
+  fn.blocks.all fun b => !opsHaveStoreExcl b.ops
+
+/-- True iff `op` is an LL/SC exclusive operation (`Op.loadExcl` or `Op.storeExcl`). -/
+@[expose] def opHasLlsc : Op → Bool
+  | .loadExcl .. | .storeExcl .. => true
+  | _ => false
+
+/-- True iff `ops` contains any LL/SC operation (`Op.loadExcl` or `Op.storeExcl`). -/
+@[expose] def opsHaveLlsc : List Op → Bool
+  | [] => false
+  | op :: rest => opHasLlsc op || opsHaveLlsc rest
+
+/-- True iff no block in `fn` contains any LL/SC operation (`Op.loadExcl` or `Op.storeExcl`). -/
+@[expose] def fnHasNoLlsc (fn : V4Fn) : Bool :=
+  fn.blocks.all fun b => !opsHaveLlsc b.ops
 
 end ProofLib.V4

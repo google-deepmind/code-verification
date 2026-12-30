@@ -104,16 +104,29 @@ public def Cert1Sound (lm : LeakModel) (cc : CallConv Arm64Loc) (addr : BitVec 6
     arm64L0Machine.wpAtEff onExit addr
       (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost)
 
+public def Cert1SoundCpu (lm : LeakModel) (cc : CallConv Arm64Loc) (addr : BitVec 64)
+    (mcfg : MachCFG Instr) (fn : V4Fn) : Prop :=
+  ∀ (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State),
+    (l1Ctx arm64L0Machine lm (arm64CfgCtxCpu lm mcfg) ∗
+      L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
+      wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
+    arm64L0Machine.wpAtEff onExit addr
+      (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost)
+
 private theorem cert1Sound_of_check (lm : LeakModel) [IsErasedLeakModel lm] (hints : Arm64BlockHints)
     (mcfg : MachCFG Instr) (fn : V4Fn) {cc : CallConv Arm64Loc} {entryMb : MachBlock Instr}
     (hAcyc : fnIsForwardAcyclic fn = true)
     (hChk : checkL0L1 (arm64CheckData lm testCcTable hints mcfg) mcfg fn = true)
     (hCc : testCcTable.lookup fn.cc = some cc)
-    (hEntry : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (hEntry : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     Cert1Sound lm cc entryMb.addr mcfg fn :=
   fun envCtx cfg fs post tailPost onExit entryArgs tr0 s0 =>
     arm64_l0ToL1_sound_of_check_acyclic lm testCcTable hints mcfg fn
-      hAcyc hChk cc hCc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntry
+      hAcyc hChk cc hCc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntry hCpu
 
 private theorem cert1Sound_both (hints : Arm64BlockHints) (mcfg : MachCFG Instr) (fn : V4Fn)
     {cc : CallConv Arm64Loc} {entryMb : MachBlock Instr}
@@ -121,10 +134,25 @@ private theorem cert1Sound_both (hints : Arm64BlockHints) (mcfg : MachCFG Instr)
     (hErased : checkL0L1 (arm64CheckData .erased testCcTable hints mcfg) mcfg fn = true)
     (hTraced : checkL0L1 (arm64CheckData .traced testCcTable hints mcfg) mcfg fn = true)
     (hCc : testCcTable.lookup fn.cc = some cc)
-    (hEntry : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (hEntry : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     Cert1Sound .erased cc entryMb.addr mcfg fn ∧
     checkL0L1 (arm64CheckData .traced testCcTable hints mcfg) mcfg fn = true :=
-  ⟨cert1Sound_of_check .erased hints mcfg fn hAcyc hErased hCc hEntry, hTraced⟩
+  ⟨cert1Sound_of_check .erased hints mcfg fn hAcyc hErased hCc hEntry hCpu, hTraced⟩
+
+private theorem cert1SoundCpu_both (hints : Arm64BlockHints) (mcfg : MachCFG Instr) (fn : V4Fn)
+    {cc : CallConv Arm64Loc} {entryMb : MachBlock Instr}
+    (hAcyc : fnIsForwardAcyclic fn = true)
+    (hErased : checkL0L1 (arm64CheckData .erased testCcTable hints mcfg) mcfg fn = true)
+    (hTraced : checkL0L1 (arm64CheckData .traced testCcTable hints mcfg) mcfg fn = true)
+    (hCc : testCcTable.lookup fn.cc = some cc)
+    (hEntry : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    Cert1SoundCpu .erased cc entryMb.addr mcfg fn ∧
+    checkL0L1 (arm64CheckData .traced testCcTable hints mcfg) mcfg fn = true :=
+  ⟨fun envCtx cfg fs post tailPost onExit entryArgs tr0 s0 =>
+      arm64_l0ToL1_sound_of_check_acyclic_cpu .erased testCcTable hints mcfg fn
+        hAcyc hErased cc hCc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntry,
+    hTraced⟩
 
 /-! ## 1. Core Pure `UMULH` & `SMULH` (0 Islands) + Legacy Island Path -/
 
@@ -597,10 +625,10 @@ public def neonSha2DitFn : V4Fn :=
 
 public theorem test_neonSha2Dit_wf_and_sound :
     neonSha2DitFn.wf arm64RawTable testCcTable.sigOf = true ∧
-    Cert1Sound .erased cc3Vec1Vec 0x4700#64 neonSha2DitMcfg neonSha2DitFn ∧
+    Cert1SoundCpu .erased cc3Vec1Vec 0x4700#64 neonSha2DitMcfg neonSha2DitFn ∧
     checkL0L1 (arm64CheckData .traced testCcTable hints4 neonSha2DitMcfg) neonSha2DitMcfg neonSha2DitFn = true :=
   ⟨by decide,
-   cert1Sound_both hints4 neonSha2DitMcfg neonSha2DitFn
+   cert1SoundCpu_both hints4 neonSha2DitMcfg neonSha2DitFn
      (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl rfl⟩
 
 public theorem test_neonSha2_ditSafe_ctTrace? {cfg : Arm64CallCfg} {s s' : _root_.Arm64.State}

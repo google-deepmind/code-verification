@@ -43,17 +43,24 @@ open scoped Specs.Dsl
 /-- Abstract OS-parametric allocator interface for Rust `Global` (`__rust_alloc` / `__rust_realloc`
     / `__rust_dealloc`). `heapEnv` depends only on `(s.os, s.tpidrEl0)`; optional `heapEnvAnon`
     additionally observes per-byte `s.mem.metaAnon` (anonymous-mapping metadata needed by
-    virtual-memory remap operations) while remaining blind to caller registers, data byte values,
-    and non-anonymous permissions (and invariant under ordinary `write8` stores whenever
+    virtual-memory remap operations); optional `heapEnvVm` additionally observes per-byte mapped
+    status `fun a => (s.mem.perm a).mapped` (needed for exclusive per-page VMA-mapping ownership
+    such as `mallocng`'s `mappedPageRange`) while remaining blind to caller registers, data byte
+    values, and specific protection bits (and invariant under ordinary `write8` stores whenever
     `VmMeta.onWrite` preserves `VmMeta.anon`). -/
 structure AllocIfaceFor (OsExt : Type) where
   /-- Global allocator state invariant parameterized by `(s.os, s.tpidrEl0)` (used by default
-      when `heapEnvAnon` is not overridden). -/
+      when `heapEnvAnon` and `heapEnvVm` are not overridden). -/
   heapEnv : OsExt → BitVec 64 → SepProp := fun _ _ => emp
   /-- Optional anonymous-mapping-aware allocator state invariant parameterized by
       `(s.os, s.tpidrEl0, s.mem.metaAnon)`. Defaults to delegating to `heapEnv`. -/
   heapEnvAnon : OsExt → BitVec 64 → (BitVec 64 → Bool) → SepProp :=
     fun os tp _ => heapEnv os tp
+  /-- Optional VM-aware allocator state invariant parameterized by
+      `(s.os, s.tpidrEl0, s.mem.metaAnon, fun a => (s.mem.perm a).mapped)`. Defaults to delegating
+      to `heapEnvAnon`. -/
+  heapEnvVm : OsExt → BitVec 64 → (BitVec 64 → Bool) → (BitVec 64 → Bool) → SepProp :=
+    fun os tp anonOk _ => heapEnvAnon os tp anonOk
   /-- Opaque allocator metadata token for a live heap allocation at `ptr` with Rust `Layout`
       `(size, align)` (`size > 0`), produced on allocation and consumed on deallocation or
       reallocation. -/
@@ -62,13 +69,14 @@ structure AllocIfaceFor (OsExt : Type) where
 /-- Evaluate `alloc`'s allocator environment invariant on machine state `s`. -/
 abbrev AllocIfaceFor.env {OsExt VmExt : Type} [VmMeta VmExt] (alloc : AllocIfaceFor OsExt)
     (s : CpuState OsExt VmExt) : SepProp :=
-  alloc.heapEnvAnon s.os s.tpidrEl0 s.mem.metaAnon
+  alloc.heapEnvVm s.os s.tpidrEl0 s.mem.metaAnon (fun a => (s.mem.perm a).mapped)
 
-/-- Trivial no-op allocator interface (`heapEnv := emp`, `heapEnvAnon := emp`, `block := emp`)
-    for non-allocating leaf contracts and unit witnesses. -/
+/-- Trivial no-op allocator interface (`heapEnv := emp`, `heapEnvAnon := emp`,
+    `heapEnvVm := emp`, `block := emp`) for non-allocating leaf contracts and unit witnesses. -/
 def AllocIfaceFor.none {OsExt : Type} : AllocIfaceFor OsExt where
   heapEnv := fun _ _ => emp
   heapEnvAnon := fun _ _ _ => emp
+  heapEnvVm := fun _ _ _ _ => emp
   block := fun _ _ _ => emp
 
 /-- Optionally prepend a non-zero-sized `alloc.block` token (`none` = no allocator token). -/

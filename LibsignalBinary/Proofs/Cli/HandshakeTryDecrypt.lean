@@ -46,6 +46,9 @@ import LibsignalBinary.Proofs.Cli.HandshakeClone0
 import LibsignalBinary.Proofs.Cli.HandshakeDrops2
 import LibsignalBinary.Proofs.Cli.SpqrNoInvalidParams
 import GeneratedLean.VDec.CliV5TryDecryptHsDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # `try_decrypt_with_state<Coins>` ProofLib V5 End-to-End Proof (`Cli.HandshakeTryDecrypt`)
@@ -62,6 +65,8 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk MachineRegs
@@ -240,13 +245,49 @@ private def tdEnvCtx {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (ct
 private def tdProg : MidProg :=
   MidProg.empty.add tdEntrySym { cc := 0, fn := cliTryDecryptHs_l2, abPred := tdAbLayout }
 
+private def tdCalleeListOk : List Arm64AtomCalleeDesc → List SymId → Bool
+  | [], _ => true
+  | d :: rest, seen =>
+      (d.sym != tdEntrySym) && !(seen.contains d.sym) &&
+      (match d.target with | .sym _ true => false | _ => true) &&
+      tdCalleeListOk rest (d.sym :: seen)
+
+private theorem tdCalleeListOk_not_mem_find? :
+    ∀ {l : List Arm64AtomCalleeDesc} {seen : List SymId} {s : SymId},
+      tdCalleeListOk l seen = true → s ∈ seen →
+      l.find? (fun d' => d'.sym == s) = none
+  | [], _, _, _, _ => rfl
+  | d :: rest, seen, s, hOk, hIn => by
+      simp only [tdCalleeListOk, Bool.and_eq_true, Bool.not_eq_true'] at hOk
+      have hNe : d.sym ≠ s := by
+        intro h; subst h
+        have hC : seen.contains d.sym = true := List.contains_iff_mem.mpr hIn
+        rw [hOk.1.1.2] at hC; cases hC
+      simp only [List.find?_cons, beq_eq_false_iff_ne.mpr hNe]
+      exact tdCalleeListOk_not_mem_find? hOk.2 (List.mem_cons_of_mem _ hIn)
+
+private theorem tdCalleeListOk_sound :
+    ∀ {l : List Arm64AtomCalleeDesc} {seen : List SymId} {desc : Arm64AtomCalleeDesc},
+      tdCalleeListOk l seen = true → desc ∈ l →
+      desc.sym ≠ tdEntrySym ∧
+      l.find? (fun d' => d'.sym == desc.sym) = some desc ∧
+      (match desc.target with | .sym _ true => false | _ => true) = true
+  | [], _, _, _, hMem => nomatch hMem
+  | d :: rest, seen, desc, hOk, hMem => by
+      simp only [tdCalleeListOk, Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true'] at hOk
+      rcases List.mem_cons.mp hMem with rfl | hTail
+      · exact ⟨hOk.1.1.1, by simp, hOk.1.2⟩
+      · have ih := tdCalleeListOk_sound hOk.2 hTail
+        have hNe : d.sym ≠ desc.sym := by
+          intro h
+          have hNone := tdCalleeListOk_not_mem_find? hOk.2 (List.mem_cons_self ..)
+          rw [h] at hNone; rw [hNone] at ih; cases ih.2.1
+        refine ⟨ih.1, ?_, ih.2.2⟩
+        simp only [List.find?_cons, beq_eq_false_iff_ne.mpr hNe]
+        exact ih.2.1
+
 private theorem td_callees_sym_unique :
-    cliTryDecryptHs_hints.callees.all (fun d =>
-      (d.sym != tdEntrySym) &&
-      (match cliTryDecryptHs_hints.callees.find? (fun d' => d'.sym == d.sym) with
-       | some d' => d' == d
-       | none => false) &&
-      (match d.target with | .sym _ true => false | _ => true)) = true := by
+    tdCalleeListOk cliTryDecryptHs_hints.callees [] = true := by
   decide +kernel
 
 private theorem td_syms_resolve_ok :
@@ -274,18 +315,10 @@ private theorem tdSymAddr_callee (pl : LinkPlacement) {desc : Arm64AtomCalleeDes
     tdSymAddr pl desc.sym = pl.resolveTarget desc.target desc.addend ∧
     desc.sym ≠ tdEntrySym ∧
     pl.isUndefWeakTarget desc.target = false := by
-  have hall := List.all_eq_true.mp td_callees_sym_unique desc hd
-  simp only [Bool.and_eq_true, bne_iff_ne] at hall
-  rcases hall with ⟨⟨hne, hfind⟩, hstrong⟩
+  obtain ⟨hne, hfind, hstrong⟩ := tdCalleeListOk_sound td_callees_sym_unique hd
   refine ⟨?_, hne, ?_⟩
   · unfold tdSymAddr
-    rw [beq_eq_false_iff_ne.mpr hne]; simp only [Bool.false_eq_true, ↓reduceIte]
-    cases hf : cliTryDecryptHs_hints.callees.find? (fun d' => d'.sym == desc.sym) with
-    | none => rw [hf] at hfind; cases hfind
-    | some d' =>
-      rw [hf] at hfind
-      have heq : d' = desc := LawfulBEq.eq_of_beq hfind
-      subst heq; rfl
+    rw [beq_eq_false_iff_ne.mpr hne]; simp only [Bool.false_eq_true, ↓reduceIte, hfind]
   · cases ht : desc.target with
     | atom _ _ => rfl
     | sym s w =>
@@ -848,6 +881,79 @@ private theorem u_merge_ab (base : BitVec 64) (a m n c : Nat)
 
 private theorem emp_add {P Q : SepProp} (h : emp ⊢ Q) : P ⊢ P ∗ Q :=
   Entails.trans (Entails.of_eq (sepConj_emp P).symm) (sepConj_mono_right P h)
+
+private meta def tdNatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def tdBlkEqName (ns : Lean.Name) (k : Nat) : Lean.CoreM Lean.Name := do
+  return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"tdBlkEq_{k}")
+
+local elab "declare_td_blk_cache " n:num : command => do
+  let ns ← Lean.getCurrNamespace
+  let fnE := Lean.mkConst ``GeneratedLean.VDec.CliV5TryDecryptHsDecomp.cliTryDecryptHs_l2
+  for k in [0:n.getNat] do
+    let thmName ← Lean.Elab.Command.liftCoreM (tdBlkEqName ns k)
+    Lean.Elab.Command.liftTermElabM do
+      if let some (_, hBlk) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+          (ProofLib.V4.Tactics.reduceL2RaiseFnBlockProof? fnE (Lean.mkNatLit k) false) then
+        let ty ← Lean.Meta.inferType hBlk
+        Lean.addDecl (.thmDecl { name := thmName, levelParams := [], type := ty, value := hBlk })
+
+declare_td_blk_cache 86
+
+private meta partial def patchTdL2Gets (ns : Lean.Name)
+    (seen : Std.HashMap Lean.Expr Lean.Expr) (e : Lean.Expr) :
+    Lean.MetaM (Std.HashMap Lean.Expr Lean.Expr × Lean.Expr) := do
+  if let some cached := seen[e]? then
+    return (seen, cached)
+  if e.isAppOfArity ``ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock 9 then
+    let args := e.getAppArgs
+    if let some k := tdNatLit? args[3]! then
+      let thmName ← tdBlkEqName ns k
+      if (← Lean.getEnv).contains thmName then
+        let e' := Lean.mkConst thmName
+        return (seen.insert e e', e')
+  match e with
+  | .app f a =>
+    let (s1, f') ← patchTdL2Gets ns seen f
+    let (s2, a') ← patchTdL2Gets ns s1 a
+    let e' := if f' == f && a' == a then e else .app f' a'
+    return (s2.insert e e', e')
+  | .lam n t b bi =>
+    let (s1, b') ← patchTdL2Gets ns seen b
+    let e' := if b' == b then e else .lam n t b' bi
+    return (s1.insert e e', e')
+  | .letE n t v b nd =>
+    let (s1, v') ← patchTdL2Gets ns seen v
+    let (s2, b') ← patchTdL2Gets ns s1 b
+    let e' := if v' == v && b' == b then e else .letE n t v' b' nd
+    return (s2.insert e e', e')
+  | .mdata d b =>
+    let (s1, b') ← patchTdL2Gets ns seen b
+    let e' := if b' == b then e else .mdata d b'
+    return (s1.insert e e', e')
+  | _ => return (seen, e)
+
+local macro "orig_v5_ipm_do " t:tacticSeq : tactic => `(tactic| v5_ipm_do $t)
+local elab (priority := high) "v5_ipm_do " t:tacticSeq : tactic => do
+    let g0 :: gs ← Lean.Elab.Tactic.getGoals | throwError "v5_ipm_do: no goals"
+    let gTmp ← g0.withContext do Lean.Meta.mkFreshExprMVar (← g0.getType)
+    Lean.Elab.Tactic.setGoals [gTmp.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| orig_v5_ipm_do $t))
+    let remGs ← Lean.Elab.Tactic.getGoals
+    let prf ← Lean.instantiateMVars gTmp
+    let ns ← Lean.getCurrNamespace
+    let (_, prf') ← g0.withContext do patchTdL2Gets ns {} prf
+    g0.assign prf'
+    Lean.Elab.Tactic.setGoals (remGs ++ gs)
 
 set_option hygiene false in
 local macro "td_step_ops" : tactic =>
@@ -2326,9 +2432,9 @@ private theorem td_blk3_ok
     td_step_ops
     v5_ipm_do prog_enter
     td_step_ops
-    ipm ctx rename H12 to h1024
-    ipm ctx rename H13 to h1032
-    ipm ctx rename H1 to h1280
+    ipm ctx rename H3 to h1024
+    ipm ctx rename H4 to h1032
+    ipm ctx rename H to h1280
     ipm update hr1024 consuming [h1024] by u_reclaim8 (ab 0 + 1024#64) _
     ipm update hr1032 consuming [h1032] by u_reclaim8 (ab 0 + 1032#64) _
     ipm update hr1280 consuming [h1280] by u_reclaim8 (ab 0 + 1280#64) _
@@ -2349,9 +2455,9 @@ private theorem td_blk3_ok
     td_step_ops
     v5_ipm_do prog_enter
     td_step_ops
-    ipm ctx rename H12 to h1024
-    ipm ctx rename H13 to h1032
-    ipm ctx rename H1 to h1280
+    ipm ctx rename H3 to h1024
+    ipm ctx rename H4 to h1032
+    ipm ctx rename H to h1280
     ipm update hr1024 consuming [h1024] by u_reclaim8 (ab 0 + 1024#64) _
     ipm update hr1032 consuming [h1032] by u_reclaim8 (ab 0 + 1032#64) _
     ipm update hr1280 consuming [h1280] by u_reclaim8 (ab 0 + 1280#64) _
@@ -2599,8 +2705,8 @@ private theorem td_blk6_some_ok
   ipm ctx rename H1 to h79w
   ipm ctx rename H to h87w
   ipm ctx rename H11111113 to h56w
-  ipm ctx rename H111118 to h352
-  ipm ctx rename H111119 to h360
+  ipm ctx rename H111110 to h352
+  ipm ctx rename H11119 to h360
   ipm have hrikParts consuming [h56w, h60w, h62w, h63w, h71w, h79w, h87w] by rik_parts_join (ab 0) rb hrb32
   ipm have hrikAt56 consuming [hrikParts] by pack_ik_ab0 hab (off := 56) (by omega) remoteIk
   ipm have hlik consuming [H201] by pack_ik_ab0 hab (off := 1280) (by omega) localIk
@@ -5226,7 +5332,7 @@ private theorem td_blk76_step
     ipm goal split left []; · ipm goal pure; exact rfl
     ipm frame
   ipm intro [hu400_104, hheap]
-  ipm have hlen consuming [H1111111] by
+  ipm have hlen consuming [H11111111] by
     Entails.of_eq (congrArg (fun w => ptsTo (ab 0 + 72#64) .full (leBytes64 w)) (by
       apply BitVec.eq_of_toNat_eq; simp [List.length_cons] at hle ⊢; omega :
       BitVec.ofNat 64 (ch0 :: rest).length - 1#64 = BitVec.ofNat 64 rest.length))
@@ -6801,77 +6907,38 @@ local instance instTdElimBupdWpBlockMem {onExit : ProcessOutcome → Prop} {pl :
         AtomSep.IPM.IpmLogic.emp_sepConj]
     exact tdWpOps_bupd_of_ops h
 
-private def tdBupdBlkList : List BlockId :=
-  [13, 24, 25, 26, 27, 29, 35, 36, 37, 38, 40, 41, 48, 49, 55, 57, 58, 59, 60, 61, 62, 66]
-
-private def tdCheckBlocksList (idx : Nat) : List V4Block → Bool
-  | [] => idx == 86
-  | blk :: rest =>
-    (if idx ∈ tdBupdBlkList then tdOpsAbsorbBupd blk.ops else true) &&
-    tdCheckBlocksList (idx + 1) rest
-
-private theorem tdCheckBlocksList_len (bs : List V4Block) (idx : Nat)
-    (h : tdCheckBlocksList idx bs = true) : idx + bs.length = 86 := by
-  induction bs generalizing idx with
-  | nil => simp [tdCheckBlocksList] at h; omega
-  | cons _ rest ih =>
-    simp only [tdCheckBlocksList, Bool.and_eq_true] at h
-    have := ih (idx + 1) h.2; simp; omega
-
-private theorem tdCheckBlocksList_get (bs : List V4Block) (idx k : Nat)
-    (h : tdCheckBlocksList idx bs = true) (hmem : idx + k ∈ tdBupdBlkList)
-    (hlt : k < bs.length) :
-    tdOpsAbsorbBupd (bs[k]'hlt).ops = true := by
-  induction bs generalizing idx k with
-  | nil => simp at hlt
-  | cons _ rest ih =>
-    simp only [tdCheckBlocksList, Bool.and_eq_true] at h
-    cases k with
-    | zero =>
-      simp only [Nat.add_zero] at hmem
-      simpa [hmem] using h.1
-    | succ k' =>
-      exact ih (idx + 1) k' h.2 (by rwa [Nat.add_assoc, Nat.add_comm 1 k', ← Nat.add_assoc]) (by simpa using hlt)
-
-private theorem td_all_bupd_blocks_ok :
-    tdCheckBlocksList 0 cliTryDecryptHs_l2.blocks = true := by
-  decide +kernel
-
-private theorem td_blk_absorbs_of_mem {blkId : BlockId} (hm : blkId ∈ tdBupdBlkList) (hlt : blkId < 86) :
+private theorem td_blk_absorbs_of_blkEq {blkId : BlockId} {blk : V4Block}
+    (hEq : cliTryDecryptHs_l2.blocks[blkId]? = some blk)
+    (hOps : tdOpsAbsorbBupd blk.ops = true) :
     TdBlkAbsorbsBupd blkId := by
   constructor
-  have hlen : cliTryDecryptHs_l2.blocks.length = 86 := by
-    have := tdCheckBlocksList_len cliTryDecryptHs_l2.blocks 0 td_all_bupd_blocks_ok
-    omega
-  have hlt' : blkId < cliTryDecryptHs_l2.blocks.length := by rw [hlen]; exact hlt
-  have hget := tdCheckBlocksList_get cliTryDecryptHs_l2.blocks 0 blkId td_all_bupd_blocks_ok
-    (by simpa using hm) hlt'
   unfold tdBlkAbsorbsBupd
-  rw [List.getElem?_eq_getElem hlt']
-  exact hget
+  rw [hEq]
+  exact hOps
 
-local instance : TdBlkAbsorbsBupd 13 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 24 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 25 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 26 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 27 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 29 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 35 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 36 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 37 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 38 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 40 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 41 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 48 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 49 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 55 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 57 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 58 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 59 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 60 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 61 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 62 := td_blk_absorbs_of_mem (by decide) (by decide)
-local instance : TdBlkAbsorbsBupd 66 := td_blk_absorbs_of_mem (by decide) (by decide)
+local elab "declare_td_bupd_instances " "[" ids:num,* "]" : command => do
+  let ns ← Lean.getCurrNamespace
+  for idStx in ids.getElems do
+    let k := idStx.getNat
+    let thmName ← Lean.Elab.Command.liftCoreM (tdBlkEqName ns k)
+    let instName ← Lean.Elab.Command.liftCoreM do
+      return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"instTdBlkAbsorbsBupd_{k}")
+    Lean.Elab.Command.liftTermElabM do
+      let some ci := (← Lean.getEnv).find? thmName
+        | throwError "declare_td_bupd_instances: missing {thmName}"
+      let rhs := ci.type.getArg! 2
+      let blkE := rhs.appArg!
+      let opsE := Lean.mkApp (Lean.mkConst ``ProofLib.V4.V4Block.ops) blkE
+      let lhsOps := Lean.mkApp (Lean.mkConst ``tdOpsAbsorbBupd) opsE
+      let hOps := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.succ Lean.Level.zero])
+        (Lean.mkConst ``Bool) lhsOps
+      let kE := Lean.mkNatLit k
+      let val := Lean.mkApp4 (Lean.mkConst ``td_blk_absorbs_of_blkEq) kE blkE (Lean.mkConst thmName) hOps
+      let ty := Lean.mkApp (Lean.mkConst ``TdBlkAbsorbsBupd) kE
+      Lean.addDecl (.thmDecl { name := instName, levelParams := [], type := ty, value := val })
+      Lean.Meta.addInstance instName .local (eval_prio default)
+
+declare_td_bupd_instances [13, 24, 25, 26, 27, 29, 35, 36, 37, 38, 40, 41, 48, 49, 55, 57, 58, 59, 60, 61, 62, 66]
 
 private abbrev TdRetC {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} (ab : AllocaId → BitVec 64)
@@ -7383,7 +7450,6 @@ private theorem td_blk66_to_82_ok
       (show (ctx ∗ ptsToUninit (ab 0 + 320#64) 40) ⊢
         (ptsTo (pl.symAddr maxLogLevelFilterSym) .discarded (leBytes64 0#64) ∗ ptsToUninit (ab 0 + 320#64) 40) from
         sepConj_mono_left _ E.maxLogOff)
-    ipm ctx clear [hctx]
     td_step_ops
     v5_ipm_do prog_enter
     td_step_ops
@@ -7485,7 +7551,7 @@ private theorem td_blk66_to_82_ok
           ab0_align8 hab (by decide) (by omega),
           ab0_off_bound hab (off := 360) (len := 24) (by omega),
           Or.inl rfl, hpa6, hsa6⟩
-      · ipm frame; ipm have [_, herrP'] from hyp H1111; ipm goal exact herrP'
+      · ipm frame
     ipm intro ⟨pure fmtBs, pure pa7, pure sa7, pure hp7, hfmtVec, h400_16, h1024_16, _herrOut, hheap⟩
     rcases hp7 with ⟨hpa7, hsa7⟩
     td_step_ops
@@ -7800,7 +7866,6 @@ private theorem td_blk55_ok
        ptsToUninit (ab 0 + 320#64) 40) from
       Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx)) (AtomSep.sepConj_mono hrod_lo hrod_hi)))
         (Entails.of_eq (sepConj_assoc _ _ _)))
-  ipm ctx clear [hctx]
   td_step_ops
   -- Stops right before store.w64(buf23 + 15, v5) because buf23 is split [16, 7]!
   ipm ctx rename H11 to h360w

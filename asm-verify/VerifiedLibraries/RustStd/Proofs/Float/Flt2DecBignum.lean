@@ -15,9 +15,8 @@ public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignumModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBigMulPow2
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBigMulDigits
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignumV4
 
@@ -39,7 +38,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.RustStd.FloatV4
 

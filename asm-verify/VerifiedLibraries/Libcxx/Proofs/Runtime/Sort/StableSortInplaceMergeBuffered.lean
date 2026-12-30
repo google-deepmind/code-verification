@@ -17,7 +17,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortInplaceMergeCommon
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortInplaceMergeBufBack
-import ProofLib.Arm64.IPM
 
 /-!
 # Forward Buffered Merge (`B65..B92`) & Buffered Entry (`B43`)

@@ -23,12 +23,14 @@ use crate::call_conv::sysv_c_abi;
 use crate::decode::{
     AluOp, BitTestOp, CondCode, DecodedX86Insn, MemAddr, MulDivOp, OpSize, Operand, Reg64, Reg8,
     RmOperand, Scale, SegReg, ShiftCount, ShiftOp, SignExtOp, SseBitwiseOp, SseMoveKind,
-    SsePackedIntOp, UnaryOp, X86Instr, XmmReg, XmmRm, decode_x86_stream,
+    SsePackedIntOp, UnaryOp, VexBlendImmOp, VexBroadcastOp, VexPermOp, VexWidth, X86Instr, XmmReg,
+    XmmRm, decode_x86_stream,
 };
 use crate::emit_cert_reloc::{
     Disp32ExtInfo, Disp32ExtOp, alu_op_to_rmw_lean, parse_abs32s_mov_mem_imm,
     parse_call_ind_disp32, parse_disp32_ext, parse_jmp_ind_table_pfx, raw_ret_tys_lean,
     sse_bit_raw_name, sse_packed_raw_name, sse_shift_raw_name, sse_shuffle_raw_name,
+    vex_blend_raw_name, vex_broadcast_raw_name,
 };
 use crate::frontend::{X86Frontend, X86SwitchTable};
 use crate::loc::X86Loc;
@@ -329,7 +331,7 @@ impl X86RelocKindLean {
     }
 
     pub fn from_elf_r_type(r_type: u32) -> Option<Self> {
-        match r_type {
+        match elf::RelocationType(r_type) {
             elf::R_X86_64_64 => Some(Self::Abs64),
             elf::R_X86_64_PC32 => Some(Self::Pc32),
             elf::R_X86_64_PLT32 => Some(Self::Plt32),
@@ -490,6 +492,10 @@ pub struct X86CertEmitConfig {
     /// `<Stem>/S0..S<k-1>.lean`, and top-level barrel `<Stem>.lean`) instead of placing all
     /// shard theorems in one `.lean` file.
     pub shard_dir: bool,
+    /// When `true` (with `shard_dir = true`), place shard modules in the non-prefix sibling
+    /// directory `<Stem>Shards/{Defs,S0..S<k-1>}.lean` so single-module `leanchecker <Mod>`
+    /// does not prefix-match and replay all shards concurrently.
+    pub shard_dir_sibling: bool,
     /// Entry calling convention in `x86CallConvTable` (default: `X86CertCc::Sysv6`).
     pub entry_cc: X86CertCc,
     /// Optional explicit `stackNeed` override (in bytes).
@@ -507,6 +513,7 @@ impl Default for X86CertEmitConfig {
             leak_mode: X86CertLeakMode::Erased,
             shards: 1,
             shard_dir: false,
+            shard_dir_sibling: false,
             entry_cc: X86CertCc::Sysv6,
             stack_need_override: None,
             callee_cc_overrides: BTreeMap::new(),
@@ -633,6 +640,89 @@ pub struct CertL1Block {
     pub term_lean: String,
 }
 
+/// Required architectural CPU feature level for an emitted `X86AtomCert`.
+///
+/// Mirrors `ProofLib.X86.Lowering.X86CpuReq`. When `Baseline`, `reqCpu` is omitted from emitted
+/// Lean `X86AtomCert` definitions (using the default `.baseline`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum X86CpuReq {
+    #[default]
+    Baseline,
+    Ssse3,
+    Avx,
+    Avx2,
+}
+
+impl X86CpuReq {
+    pub const fn join(self, other: Self) -> Self {
+        if (self as u8) >= (other as u8) {
+            self
+        } else {
+            other
+        }
+    }
+
+    pub const fn lean_ctor(self) -> &'static str {
+        match self {
+            X86CpuReq::Baseline => ".baseline",
+            X86CpuReq::Ssse3 => ".ssse3",
+            X86CpuReq::Avx => ".avx",
+            X86CpuReq::Avx2 => ".avx2",
+        }
+    }
+}
+
+fn sse_packed_req_cpu(op: SsePackedIntOp) -> X86CpuReq {
+    match op {
+        SsePackedIntOp::Pshufb | SsePackedIntOp::Pmaddubsw => X86CpuReq::Ssse3,
+        _ => X86CpuReq::Baseline,
+    }
+}
+
+fn vex_width_int_req_cpu(w: VexWidth) -> X86CpuReq {
+    match w {
+        VexWidth::W128 => X86CpuReq::Avx,
+        VexWidth::W256 => X86CpuReq::Avx2,
+    }
+}
+
+fn disp32_ext_req_cpu(op: Disp32ExtOp) -> X86CpuReq {
+    match op {
+        Disp32ExtOp::SsePackedIntMem(pop) => sse_packed_req_cpu(pop),
+        Disp32ExtOp::VexMoveLoad(_, _)
+        | Disp32ExtOp::VexMoveStore(_, _)
+        | Disp32ExtOp::VexTestMem(_) => X86CpuReq::Avx,
+        Disp32ExtOp::VexBitwiseMem(w, _) | Disp32ExtOp::VexPackedIntMem(w, _) => {
+            vex_width_int_req_cpu(w)
+        }
+        Disp32ExtOp::VexBlendImmMem(w, bop, _) => match bop {
+            VexBlendImmOp::Vpblendd => X86CpuReq::Avx2,
+            VexBlendImmOp::Vpblendw => vex_width_int_req_cpu(w),
+        },
+        Disp32ExtOp::VexBroadcastMem(_, _) | Disp32ExtOp::VexPermMem(_, _) => X86CpuReq::Avx2,
+        _ => X86CpuReq::Baseline,
+    }
+}
+
+fn instr_req_cpu(ins: &DecodedX86Insn) -> X86CpuReq {
+    match &ins.instr {
+        X86Instr::SsePackedInt { op, .. } => sse_packed_req_cpu(*op),
+        X86Instr::Vzeroupper
+        | X86Instr::VexMoveLoad { .. }
+        | X86Instr::VexMoveStore { .. }
+        | X86Instr::VexTest { .. } => X86CpuReq::Avx,
+        X86Instr::VexBitwise { w, .. }
+        | X86Instr::VexPackedInt { w, .. }
+        | X86Instr::VexShiftImm { w, .. } => vex_width_int_req_cpu(*w),
+        X86Instr::VexBlendImm { w, op, .. } => match op {
+            VexBlendImmOp::Vpblendd => X86CpuReq::Avx2,
+            VexBlendImmOp::Vpblendw => vex_width_int_req_cpu(*w),
+        },
+        X86Instr::VexBroadcast { .. } | X86Instr::VexPerm { .. } => X86CpuReq::Avx2,
+        _ => X86CpuReq::Baseline,
+    }
+}
+
 /// Complete lowered certificate bundle ready for Lean emission.
 #[derive(Debug, Clone)]
 pub struct BuiltX86AtomCert {
@@ -650,6 +740,7 @@ pub struct BuiltX86AtomCert {
     pub stack_need: usize,
     pub uses_raw_pxor: bool,
     pub used_raw_ids: BTreeSet<&'static str>,
+    pub req_cpu: X86CpuReq,
 }
 
 // ============================================================================
@@ -2013,7 +2104,7 @@ pub fn extract_x86_elf_atoms_from_bytes(data: &[u8], unit_name: &str) -> Result<
         let mut list = Vec::new();
         for (r_off, rel) in sec.relocations() {
             let kind = match rel.flags() {
-                RelocationFlags::Elf { r_type } => X86RelocKindLean::from_elf_r_type(r_type)
+                RelocationFlags::Elf { r_type } => X86RelocKindLean::from_elf_r_type(r_type.0)
                     .ok_or_else(|| {
                         anyhow!(
                             "unsupported ELF x86-64 relocation type {r_type} at offset 0x{r_off:x}"
@@ -3761,6 +3852,35 @@ fn detect_alloca_size(
                 | X86Instr::SseShuffle {
                     src: XmmRm::Mem(addr),
                     ..
+                }
+                | X86Instr::VexMoveLoad {
+                    src: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexMoveStore { addr, .. }
+                | X86Instr::VexBitwise {
+                    src2: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexPackedInt {
+                    src2: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexBlendImm {
+                    src2: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexBroadcast {
+                    src: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexPerm {
+                    src2: XmmRm::Mem(addr),
+                    ..
+                }
+                | X86Instr::VexTest {
+                    src: XmmRm::Mem(addr),
+                    ..
                 } => {
                     if addr.base == Some(Reg64::Rsp) {
                         takes_rsp_addr = true;
@@ -4005,7 +4125,9 @@ fn cert_insn_effect(
                         eff.reads.push(info.reg_gpr.to_loc());
                         eff.writes.push(info.reg_gpr.to_loc());
                     }
-                    Disp32ExtOp::SseMovdquLoad | Disp32ExtOp::SseMovdqaLoad => {
+                    Disp32ExtOp::SseMovdquLoad
+                    | Disp32ExtOp::SseMovdqaLoad
+                    | Disp32ExtOp::SseMovqLoad => {
                         eff.writes.push(info.reg_xmm.to_loc());
                     }
                     Disp32ExtOp::SseMovdquStore
@@ -4014,9 +4136,44 @@ fn cert_insn_effect(
                     | Disp32ExtOp::SseMovupsStore => {
                         eff.reads.push(info.reg_xmm.to_loc());
                     }
-                    Disp32ExtOp::SseBitwiseMem(_) => {
+                    Disp32ExtOp::SseBitwiseMem(_) | Disp32ExtOp::SsePackedIntMem(_) => {
                         eff.reads.push(info.reg_xmm.to_loc());
                         eff.writes.push(info.reg_xmm.to_loc());
+                    }
+                    Disp32ExtOp::VexMoveLoad(_, _) | Disp32ExtOp::VexBroadcastMem(_, _) => {
+                        eff.writes.push(info.reg_xmm.to_loc());
+                        eff.writes.push(info.reg_xmm.to_ymm_hi_loc());
+                    }
+                    Disp32ExtOp::VexMoveStore(w, _) => {
+                        eff.reads.push(info.reg_xmm.to_loc());
+                        if w == VexWidth::W256 {
+                            eff.reads.push(info.reg_xmm.to_ymm_hi_loc());
+                        }
+                    }
+                    Disp32ExtOp::VexBitwiseMem(w, _)
+                    | Disp32ExtOp::VexPackedIntMem(w, _)
+                    | Disp32ExtOp::VexBlendImmMem(w, _, _) => {
+                        eff.reads.push(info.src1_xmm.to_loc());
+                        if w == VexWidth::W256 {
+                            eff.reads.push(info.src1_xmm.to_ymm_hi_loc());
+                        }
+                        eff.writes.push(info.reg_xmm.to_loc());
+                        eff.writes.push(info.reg_xmm.to_ymm_hi_loc());
+                    }
+                    Disp32ExtOp::VexPermMem(pop, _) => {
+                        if pop == VexPermOp::Vpermd {
+                            eff.reads.push(info.src1_xmm.to_loc());
+                            eff.reads.push(info.src1_xmm.to_ymm_hi_loc());
+                        }
+                        eff.writes.push(info.reg_xmm.to_loc());
+                        eff.writes.push(info.reg_xmm.to_ymm_hi_loc());
+                    }
+                    Disp32ExtOp::VexTestMem(w) => {
+                        eff.reads.push(info.reg_xmm.to_loc());
+                        if w == VexWidth::W256 {
+                            eff.reads.push(info.reg_xmm.to_ymm_hi_loc());
+                        }
+                        eff.writes.extend_from_slice(&arith_flags);
                     }
                     Disp32ExtOp::AluRegMem(op, _) => {
                         eff.reads.push(info.reg_gpr.to_loc());
@@ -5124,6 +5281,221 @@ fn cert_insn_effect(
             eff.reads.push(src.to_loc());
             eff.writes.push(dst.to_loc());
         }
+        // Wave 4 / AVX2: VEX 128/256-bit moves, bitwise, packed-int, shifts, blends, broadcasts,
+        // permutes, `vptest`, and `vzeroupper`
+        X86Instr::Vzeroupper => {
+            eff.writes.extend_from_slice(&X86Loc::ALL_YMM_HIS);
+        }
+        X86Instr::VexMoveLoad {
+            w,
+            dst,
+            src: XmmRm::Xmm(s),
+            ..
+        } => {
+            eff.reads.push(s.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(s.to_ymm_hi_loc());
+            }
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexMoveLoad {
+            dst,
+            src: XmmRm::Mem(addr),
+            ..
+        } if is_valid_sib_addr(addr) => {
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexMoveStore { w, addr, src, .. } if is_valid_sib_addr(addr) => {
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.reads.push(src.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src.to_ymm_hi_loc());
+            }
+        }
+        X86Instr::VexBitwise {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(s2),
+        } => {
+            let is_zero = matches!(
+                op,
+                SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd
+            ) && src1 == s2;
+            if !is_zero {
+                eff.reads.push(src1.to_loc());
+                eff.reads.push(s2.to_loc());
+                if *w == VexWidth::W256 {
+                    eff.reads.push(src1.to_ymm_hi_loc());
+                    eff.reads.push(s2.to_ymm_hi_loc());
+                }
+            }
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexBitwise {
+            w,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+            ..
+        } if is_valid_sib_addr(addr) => {
+            eff.reads.push(src1.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src1.to_ymm_hi_loc());
+            }
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexPackedInt {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(s2),
+        } if sse_packed_raw_name(*op).is_some() => {
+            eff.reads.push(src1.to_loc());
+            eff.reads.push(s2.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src1.to_ymm_hi_loc());
+                eff.reads.push(s2.to_ymm_hi_loc());
+            }
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexPackedInt {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+        } if sse_packed_raw_name(*op).is_some() && is_valid_sib_addr(addr) => {
+            eff.reads.push(src1.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src1.to_ymm_hi_loc());
+            }
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexShiftImm { w, op, dst, src, .. } if sse_shift_raw_name(*op).is_some() => {
+            eff.reads.push(src.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src.to_ymm_hi_loc());
+            }
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexBlendImm {
+            w,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(s2),
+            ..
+        } => {
+            eff.reads.push(src1.to_loc());
+            eff.reads.push(s2.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src1.to_ymm_hi_loc());
+                eff.reads.push(s2.to_ymm_hi_loc());
+            }
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexBlendImm {
+            w,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+            ..
+        } if is_valid_sib_addr(addr) => {
+            eff.reads.push(src1.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(src1.to_ymm_hi_loc());
+            }
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexBroadcast {
+            dst,
+            src: XmmRm::Xmm(s),
+            ..
+        } => {
+            eff.reads.push(s.to_loc());
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexBroadcast {
+            dst,
+            src: XmmRm::Mem(addr),
+            ..
+        } if is_valid_sib_addr(addr) => {
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexPerm {
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(s2),
+            ..
+        } => {
+            if *op == VexPermOp::Vpermd {
+                eff.reads.push(src1.to_loc());
+                eff.reads.push(src1.to_ymm_hi_loc());
+            }
+            eff.reads.push(s2.to_loc());
+            eff.reads.push(s2.to_ymm_hi_loc());
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexPerm {
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+            ..
+        } if is_valid_sib_addr(addr) => {
+            if *op == VexPermOp::Vpermd {
+                eff.reads.push(src1.to_loc());
+                eff.reads.push(src1.to_ymm_hi_loc());
+            }
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.push(dst.to_loc());
+            eff.writes.push(dst.to_ymm_hi_loc());
+        }
+        X86Instr::VexTest {
+            w,
+            dst,
+            src: XmmRm::Xmm(s),
+        } => {
+            eff.reads.push(dst.to_loc());
+            eff.reads.push(s.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(dst.to_ymm_hi_loc());
+                eff.reads.push(s.to_ymm_hi_loc());
+            }
+            eff.writes.extend_from_slice(&arith_flags);
+        }
+        X86Instr::VexTest {
+            w,
+            dst,
+            src: XmmRm::Mem(addr),
+        } if is_valid_sib_addr(addr) => {
+            eff.reads.push(dst.to_loc());
+            if *w == VexWidth::W256 {
+                eff.reads.push(dst.to_ymm_hi_loc());
+            }
+            eff.reads.extend(mem_addr_reads(addr, has_alloca));
+            eff.writes.extend_from_slice(&arith_flags);
+        }
         other => {
             bail!(
                 "0x{:x} ({}): instruction `{other:?}` is not yet supported by `ProofLib.X86.Lowering.Cert.stepNormalInsn?`",
@@ -6009,6 +6381,14 @@ fn emit_reloc_disp32_ext_ops(
         m.lookup(x.to_loc())
             .ok_or_else(|| anyhow!("0x{insn_off:x}: relocated ext insn requires bound `xmm{}`", x.0))
     };
+    let req_ymm_hi = |m: &SymLocs, x: XmmReg| -> Result<VarId> {
+        m.lookup(x.to_ymm_hi_loc()).ok_or_else(|| {
+            anyhow!(
+                "0x{insn_off:x}: relocated ext insn requires bound `ymmHi{}`",
+                x.0
+            )
+        })
+    };
     match info.op {
         Disp32ExtOp::MovStore64 => {
             let vs = req_gpr(m, info.reg_gpr)?;
@@ -6099,6 +6479,14 @@ fn emit_reloc_disp32_ext_ops(
             m.shift(n);
             Ok((chunks, n))
         }
+        Disp32ExtOp::SseMovqLoad => {
+            used_raws.insert("rawZext64ToV128");
+            chunks.push("[.load .w64 0, .isaRaw rawZext64ToV128 [0]]".to_string());
+            let n = n_a + 2;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), 0);
+            Ok((chunks, n))
+        }
         Disp32ExtOp::SseBitwiseMem(sop) => {
             let vd = req_xmm(m, info.reg_xmm)?;
             let raw = sse_bit_raw_name(sop);
@@ -6110,6 +6498,274 @@ fn emit_reloc_disp32_ext_ops(
             let n = n_a + 6;
             m.shift(n);
             m.set(info.reg_xmm.to_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::SsePackedIntMem(pop) => {
+            let vd = req_xmm(m, info.reg_xmm)?;
+            let raw = sse_packed_raw_name(pop).ok_or_else(|| {
+                anyhow!("0x{insn_off:x}: unsupported relocated SSE packed op `{pop:?}`")
+            })?;
+            used_raws.insert(raw);
+            chunks.push(format!(
+                "[.pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .load .w128 4, .isaRaw {raw} [{}, 0]]",
+                vd + n_a + 5
+            ));
+            let n = n_a + 6;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexMoveLoad(w, kind) => {
+            let (ops_str, n_extra, lo_idx, hi_idx) = match (w, kind.requires_align()) {
+                (VexWidth::W128, false) => (
+                    "[.load .w128 0, .pure (.const128 0#128) []]",
+                    2u32,
+                    1u32,
+                    0u32,
+                ),
+                (VexWidth::W128, true) => (
+                    "[.pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .load .w128 4, .pure (.const128 0#128) []]",
+                    6,
+                    1,
+                    0,
+                ),
+                (VexWidth::W256, false) => (
+                    "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0]",
+                    4,
+                    3,
+                    0,
+                ),
+                (VexWidth::W256, true) => (
+                    "[.pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .load .w128 4, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [6, 0], .load .w128 0]",
+                    8,
+                    3,
+                    0,
+                ),
+            };
+            chunks.push(ops_str.to_string());
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), lo_idx);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), hi_idx);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexMoveStore(w, kind) => {
+            let v_lo = req_xmm(m, info.reg_xmm)?;
+            let n_extra = match (w, kind.requires_align()) {
+                (VexWidth::W128, false) => {
+                    chunks.push(format!("[.store .w128 0 {}]", v_lo + n_a));
+                    0u32
+                }
+                (VexWidth::W128, true) => {
+                    chunks.push(format!(
+                        "[.pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .store .w128 4 {}]",
+                        v_lo + n_a + 4
+                    ));
+                    4
+                }
+                (VexWidth::W256, false) => {
+                    let v_hi = req_ymm_hi(m, info.reg_xmm)?;
+                    chunks.push(format!(
+                        "[.store .w128 0 {}, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [1, 0], .store .w128 0 {}]",
+                        v_lo + n_a,
+                        v_hi + n_a + 2
+                    ));
+                    2
+                }
+                (VexWidth::W256, true) => {
+                    let v_hi = req_ymm_hi(m, info.reg_xmm)?;
+                    chunks.push(format!(
+                        "[.pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .store .w128 4 {}, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [5, 0], .store .w128 0 {}]",
+                        v_lo + n_a + 4,
+                        v_hi + n_a + 6
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexBitwiseMem(w, sop) => {
+            let raw = sse_bit_raw_name(sop);
+            used_raws.insert(raw);
+            let v1_lo = req_xmm(m, info.src1_xmm)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .isaRaw {raw} [{}, 0], .pure (.const128 0#128) []]",
+                        v1_lo + n_a + 1
+                    ));
+                    3u32
+                }
+                VexWidth::W256 => {
+                    let v1_hi = req_ymm_hi(m, info.src1_xmm)?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw {raw} [{}, 3], .isaRaw {raw} [{}, 1]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 5
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), 1);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexPackedIntMem(w, pop) => {
+            let raw = sse_packed_raw_name(pop).ok_or_else(|| {
+                anyhow!("0x{insn_off:x}: unsupported relocated VEX packed op `{pop:?}`")
+            })?;
+            used_raws.insert(raw);
+            let v1_lo = req_xmm(m, info.src1_xmm)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .isaRaw {raw} [{}, 0], .pure (.const128 0#128) []]",
+                        v1_lo + n_a + 1
+                    ));
+                    3u32
+                }
+                VexWidth::W256 => {
+                    let v1_hi = req_ymm_hi(m, info.src1_xmm)?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw {raw} [{}, 3], .isaRaw {raw} [{}, 1]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 5
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), 1);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexBlendImmMem(w, bop, imm) => {
+            let raw = vex_blend_raw_name(bop);
+            used_raws.insert(raw);
+            let (imm_lo, imm_hi) = match bop {
+                VexBlendImmOp::Vpblendw => (imm as u64, imm as u64),
+                VexBlendImmOp::Vpblendd => ((imm & 0x0F) as u64, ((imm >> 4) & 0x0F) as u64),
+            };
+            let v1_lo = req_xmm(m, info.src1_xmm)?;
+            let (n_extra, lo_idx) = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 1, 0], .pure (.const128 0#128) []]",
+                        bv64_lean(imm_lo),
+                        v1_lo + n_a + 2
+                    ));
+                    (4u32, 1u32)
+                }
+                VexWidth::W256 => {
+                    let v1_hi = req_ymm_hi(m, info.src1_xmm)?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 4, 0], .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 3, 0]]",
+                        bv64_lean(imm_lo),
+                        v1_lo + n_a + 5,
+                        bv64_lean(imm_hi),
+                        v1_hi + n_a + 7
+                    ));
+                    (8, 2)
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), lo_idx);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexBroadcastMem(w, bop) => {
+            let raw = vex_broadcast_raw_name(bop);
+            used_raws.insert(raw);
+            let (mw, zext_w) = match bop {
+                VexBroadcastOp::Vpbroadcastb => (".w8", ".w8"),
+                VexBroadcastOp::Vpbroadcastw => (".w16", ".w16"),
+                VexBroadcastOp::Vpbroadcastd => (".w32", ".w32"),
+            };
+            let (n_extra, lo_idx, hi_idx) = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load {mw} 0, .pure (.zext {zext_w} .w64) [0], .isaRaw {raw} [0], .pure (.const128 0#128) []]"
+                    ));
+                    (4u32, 1u32, 0u32)
+                }
+                VexWidth::W256 => {
+                    chunks.push(format!(
+                        "[.load {mw} 0, .pure (.zext {zext_w} .w64) [0], .isaRaw {raw} [0]]"
+                    ));
+                    (3, 0, 0)
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), lo_idx);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), hi_idx);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexPermMem(pop, imm) => {
+            let n_extra = match pop {
+                VexPermOp::Vpermd => {
+                    used_raws.insert("rawAvxVpermd");
+                    let v1_lo = req_xmm(m, info.src1_xmm)?;
+                    let v1_hi = req_ymm_hi(m, info.src1_xmm)?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw rawAvxVpermd [{}, {}, 3, 0]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 4
+                    ));
+                    6u32
+                }
+                VexPermOp::Vpermq => {
+                    used_raws.insert("rawAvxVpermq");
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .pure (.const .w64 {}) [], .isaRaw rawAvxVpermq [4, 1, 0]]",
+                        bv64_lean(imm as u64)
+                    ));
+                    7
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(info.reg_xmm.to_loc(), 1);
+            m.set(info.reg_xmm.to_ymm_hi_loc(), 0);
+            Ok((chunks, n))
+        }
+        Disp32ExtOp::VexTestMem(w) => {
+            used_raws.insert("rawAvxVptest256");
+            let va_lo = req_xmm(m, info.reg_xmm)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const128 0#128) [], .isaRaw rawAvxVptest256 [{}, 0, 1, 0], .pure (.constBool false) []]",
+                        va_lo + n_a + 2
+                    ));
+                    5u32
+                }
+                VexWidth::W256 => {
+                    let va_hi = req_ymm_hi(m, info.reg_xmm)?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw rawAvxVptest256 [{}, {}, 3, 0], .pure (.constBool false) []]",
+                        va_lo + n_a + 4,
+                        va_hi + n_a + 4
+                    ));
+                    7
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set_many(&[
+                (X86Loc::Zf, 2),
+                (X86Loc::Cf, 1),
+                (X86Loc::Pf, 0),
+                (X86Loc::Af, 0),
+                (X86Loc::Sf, 0),
+                (X86Loc::Of, 0),
+            ]);
             Ok((chunks, n))
         }
         Disp32ExtOp::AluRegMem(op, sz) => {
@@ -9429,6 +10085,627 @@ fn lower_normal_insn(
             m.set(dst.to_loc(), 0);
             Ok((vec![format!("[.isaRaw rawSsePmovmskb [{vs}]]")], 1, false))
         }
+        X86Instr::Vzeroupper => {
+            m.shift(1);
+            for loc in X86Loc::ALL_YMM_HIS {
+                m.set(loc, 0);
+            }
+            Ok((vec!["[.pure (.const128 0#128) []]".to_string()], 1, false))
+        }
+        X86Instr::VexMoveLoad {
+            w,
+            dst,
+            src: XmmRm::Xmm(src),
+            ..
+        } => match w {
+            VexWidth::W128 => {
+                let vs = req_xmm(m, *src)?;
+                m.shift(1);
+                m.set(dst.to_loc(), vs + 1);
+                m.set(dst.to_ymm_hi_loc(), 0);
+                Ok((vec!["[.pure (.const128 0#128) []]".to_string()], 1, false))
+            }
+            VexWidth::W256 => {
+                let v_lo = req_xmm(m, *src)?;
+                let v_hi = m.lookup(src.to_ymm_hi_loc()).ok_or_else(|| {
+                    anyhow!("0x{:x}: `vmovdqa/u` requires bound `ymmHi{}`", ins.off, src.0)
+                })?;
+                m.set(dst.to_loc(), v_lo);
+                m.set(dst.to_ymm_hi_loc(), v_hi);
+                Ok((Vec::new(), 0, false))
+            }
+        },
+        X86Instr::VexMoveLoad {
+            w,
+            kind,
+            dst,
+            src: XmmRm::Mem(addr),
+        } if is_valid_sib_addr(addr) => {
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let (ops_str, n_extra, lo_idx, hi_idx) = match (w, kind.requires_align()) {
+                (VexWidth::W128, false) => (
+                    "[.load .w128 0, .pure (.const128 0#128) []]",
+                    2u32,
+                    1u32,
+                    0u32,
+                ),
+                (VexWidth::W128, true) => (
+                    "[.pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .load .w128 4, .pure (.const128 0#128) []]",
+                    6,
+                    1,
+                    0,
+                ),
+                (VexWidth::W256, false) => (
+                    "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0]",
+                    4,
+                    3,
+                    0,
+                ),
+                (VexWidth::W256, true) => (
+                    "[.pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .load .w128 4, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [6, 0], .load .w128 0]",
+                    8,
+                    3,
+                    0,
+                ),
+            };
+            chunks.push(ops_str.to_string());
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), lo_idx);
+            m.set(dst.to_ymm_hi_loc(), hi_idx);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexMoveStore { w, kind, addr, src } if is_valid_sib_addr(addr) => {
+            let v_lo = req_xmm(m, *src)?;
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let n_extra = match (w, kind.requires_align()) {
+                (VexWidth::W128, false) => {
+                    chunks.push(format!("[.store .w128 0 {}]", v_lo + n_a));
+                    0u32
+                }
+                (VexWidth::W128, true) => {
+                    chunks.push(format!(
+                        "[.pure (.const .w64 15#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .store .w128 4 {}]",
+                        v_lo + n_a + 4
+                    ));
+                    4
+                }
+                (VexWidth::W256, false) => {
+                    let v_hi = m.lookup(src.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vmovdqu` store requires bound `ymmHi{}`", ins.off, src.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.store .w128 0 {}, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [1, 0], .store .w128 0 {}]",
+                        v_lo + n_a,
+                        v_hi + n_a + 2
+                    ));
+                    2
+                }
+                (VexWidth::W256, true) => {
+                    let v_hi = m.lookup(src.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vmovdqa` store requires bound `ymmHi{}`", ins.off, src.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.pure (.const .w64 31#64) [], .pure (.bin .and .w64) [1, 0], .pure (.const .w64 0#64) [], .pure (.cmp .eq .w64) [1, 0], .assert 0, .store .w128 4 {}, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [5, 0], .store .w128 0 {}]",
+                        v_lo + n_a + 4,
+                        v_hi + n_a + 6
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexBitwise {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(src2),
+        } => {
+            let is_zero = matches!(
+                op,
+                SseBitwiseOp::Pxor | SseBitwiseOp::Xorps | SseBitwiseOp::Xorpd
+            ) && src1 == src2;
+            if is_zero {
+                m.shift(1);
+                m.set(dst.to_loc(), 0);
+                m.set(dst.to_ymm_hi_loc(), 0);
+                Ok((vec!["[.pure (.const128 0#128) []]".to_string()], 1, false))
+            } else {
+                let raw = sse_bit_raw_name(*op);
+                used_raws.insert(raw);
+                let is_pxor = raw == "rawPxor";
+                let (v1_lo, v2_lo) = (req_xmm(m, *src1)?, req_xmm(m, *src2)?);
+                let chunk = match w {
+                    VexWidth::W128 => {
+                        format!("[.isaRaw {raw} [{v1_lo}, {v2_lo}], .pure (.const128 0#128) []]")
+                    }
+                    VexWidth::W256 => {
+                        let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                            anyhow!("0x{:x}: VEX bitwise requires bound `ymmHi{}`", ins.off, src1.0)
+                        })?;
+                        let v2_hi = m.lookup(src2.to_ymm_hi_loc()).ok_or_else(|| {
+                            anyhow!("0x{:x}: VEX bitwise requires bound `ymmHi{}`", ins.off, src2.0)
+                        })?;
+                        format!(
+                            "[.isaRaw {raw} [{v1_lo}, {v2_lo}], .isaRaw {raw} [{}, {}]]",
+                            v1_hi + 1,
+                            v2_hi + 1
+                        )
+                    }
+                };
+                m.shift(2);
+                m.set(dst.to_loc(), 1);
+                m.set(dst.to_ymm_hi_loc(), 0);
+                Ok((vec![chunk], 2, is_pxor))
+            }
+        }
+        X86Instr::VexBitwise {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+        } if is_valid_sib_addr(addr) => {
+            let raw = sse_bit_raw_name(*op);
+            used_raws.insert(raw);
+            let is_pxor = raw == "rawPxor";
+            let v1_lo = req_xmm(m, *src1)?;
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .isaRaw {raw} [{}, 0], .pure (.const128 0#128) []]",
+                        v1_lo + n_a + 1
+                    ));
+                    3u32
+                }
+                VexWidth::W256 => {
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX bitwise requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw {raw} [{}, 3], .isaRaw {raw} [{}, 1]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 5
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((chunks, n, is_pxor))
+        }
+        X86Instr::VexPackedInt {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(src2),
+        } if sse_packed_raw_name(*op).is_some() => {
+            let raw = sse_packed_raw_name(*op).unwrap();
+            used_raws.insert(raw);
+            let (v1_lo, v2_lo) = (req_xmm(m, *src1)?, req_xmm(m, *src2)?);
+            let chunk = match w {
+                VexWidth::W128 => {
+                    format!("[.isaRaw {raw} [{v1_lo}, {v2_lo}], .pure (.const128 0#128) []]")
+                }
+                VexWidth::W256 => {
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX packed int requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    let v2_hi = m.lookup(src2.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX packed int requires bound `ymmHi{}`", ins.off, src2.0)
+                    })?;
+                    format!(
+                        "[.isaRaw {raw} [{v1_lo}, {v2_lo}], .isaRaw {raw} [{}, {}]]",
+                        v1_hi + 1,
+                        v2_hi + 1
+                    )
+                }
+            };
+            m.shift(2);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((vec![chunk], 2, false))
+        }
+        X86Instr::VexPackedInt {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+        } if sse_packed_raw_name(*op).is_some() && is_valid_sib_addr(addr) => {
+            let raw = sse_packed_raw_name(*op).unwrap();
+            used_raws.insert(raw);
+            let v1_lo = req_xmm(m, *src1)?;
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .isaRaw {raw} [{}, 0], .pure (.const128 0#128) []]",
+                        v1_lo + n_a + 1
+                    ));
+                    3u32
+                }
+                VexWidth::W256 => {
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX packed int requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw {raw} [{}, 3], .isaRaw {raw} [{}, 1]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 5
+                    ));
+                    6
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexShiftImm {
+            w,
+            op,
+            dst,
+            src,
+            imm,
+        } if sse_shift_raw_name(*op).is_some() => {
+            let raw = sse_shift_raw_name(*op).unwrap();
+            used_raws.insert(raw);
+            let v_lo = req_xmm(m, *src)?;
+            let chunk = match w {
+                VexWidth::W128 => format!(
+                    "[.pure (.const .w64 {}) [], .isaRaw {raw} [{}, 0], .pure (.const128 0#128) []]",
+                    bv64_lean(*imm as u64),
+                    v_lo + 1
+                ),
+                VexWidth::W256 => {
+                    let v_hi = m.lookup(src.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX shift requires bound `ymmHi{}`", ins.off, src.0)
+                    })?;
+                    format!(
+                        "[.pure (.const .w64 {}) [], .isaRaw {raw} [{}, 0], .isaRaw {raw} [{}, 1]]",
+                        bv64_lean(*imm as u64),
+                        v_lo + 1,
+                        v_hi + 2
+                    )
+                }
+            };
+            m.shift(3);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((vec![chunk], 3, false))
+        }
+        X86Instr::VexBlendImm {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(src2),
+            imm,
+        } => {
+            let raw = vex_blend_raw_name(*op);
+            used_raws.insert(raw);
+            let (imm_lo, imm_hi) = match op {
+                VexBlendImmOp::Vpblendw => (*imm as u64, *imm as u64),
+                VexBlendImmOp::Vpblendd => ((*imm & 0x0F) as u64, ((*imm >> 4) & 0x0F) as u64),
+            };
+            let (v1_lo, v2_lo) = (req_xmm(m, *src1)?, req_xmm(m, *src2)?);
+            let (chunk, n, lo_idx) = match w {
+                VexWidth::W128 => (
+                    format!(
+                        "[.pure (.const .w64 {}) [], .isaRaw {raw} [{}, {}, 0], .pure (.const128 0#128) []]",
+                        bv64_lean(imm_lo),
+                        v1_lo + 1,
+                        v2_lo + 1
+                    ),
+                    3u32,
+                    1u32,
+                ),
+                VexWidth::W256 => {
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX blend requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    let v2_hi = m.lookup(src2.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX blend requires bound `ymmHi{}`", ins.off, src2.0)
+                    })?;
+                    (
+                        format!(
+                            "[.pure (.const .w64 {}) [], .isaRaw {raw} [{}, {}, 0], .pure (.const .w64 {}) [], .isaRaw {raw} [{}, {}, 0]]",
+                            bv64_lean(imm_lo),
+                            v1_lo + 1,
+                            v2_lo + 1,
+                            bv64_lean(imm_hi),
+                            v1_hi + 3,
+                            v2_hi + 3
+                        ),
+                        4,
+                        2,
+                    )
+                }
+            };
+            m.shift(n);
+            m.set(dst.to_loc(), lo_idx);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((vec![chunk], n, false))
+        }
+        X86Instr::VexBlendImm {
+            w,
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+            imm,
+        } if is_valid_sib_addr(addr) => {
+            let raw = vex_blend_raw_name(*op);
+            used_raws.insert(raw);
+            let (imm_lo, imm_hi) = match op {
+                VexBlendImmOp::Vpblendw => (*imm as u64, *imm as u64),
+                VexBlendImmOp::Vpblendd => ((*imm & 0x0F) as u64, ((*imm >> 4) & 0x0F) as u64),
+            };
+            let v1_lo = req_xmm(m, *src1)?;
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let (n_extra, lo_idx) = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 1, 0], .pure (.const128 0#128) []]",
+                        bv64_lean(imm_lo),
+                        v1_lo + n_a + 2
+                    ));
+                    (4u32, 1u32)
+                }
+                VexWidth::W256 => {
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: VEX blend requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 4, 0], .pure (.const .w64 {}) [], .isaRaw {raw} [{}, 3, 0]]",
+                        bv64_lean(imm_lo),
+                        v1_lo + n_a + 5,
+                        bv64_lean(imm_hi),
+                        v1_hi + n_a + 7
+                    ));
+                    (8, 2)
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), lo_idx);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexBroadcast {
+            w,
+            op,
+            dst,
+            src: XmmRm::Xmm(src),
+        } => {
+            let raw = vex_broadcast_raw_name(*op);
+            used_raws.insert("rawTruncV128To64");
+            used_raws.insert(raw);
+            let vs = req_xmm(m, *src)?;
+            let (chunk, n, lo_idx, hi_idx) = match w {
+                VexWidth::W128 => (
+                    format!(
+                        "[.isaRaw rawTruncV128To64 [{vs}], .isaRaw {raw} [0], .pure (.const128 0#128) []]"
+                    ),
+                    3u32,
+                    1u32,
+                    0u32,
+                ),
+                VexWidth::W256 => (
+                    format!("[.isaRaw rawTruncV128To64 [{vs}], .isaRaw {raw} [0]]"),
+                    2,
+                    0,
+                    0,
+                ),
+            };
+            m.shift(n);
+            m.set(dst.to_loc(), lo_idx);
+            m.set(dst.to_ymm_hi_loc(), hi_idx);
+            Ok((vec![chunk], n, false))
+        }
+        X86Instr::VexBroadcast {
+            w,
+            op,
+            dst,
+            src: XmmRm::Mem(addr),
+        } if is_valid_sib_addr(addr) => {
+            let raw = vex_broadcast_raw_name(*op);
+            used_raws.insert(raw);
+            let (mw, zext_w) = match op {
+                VexBroadcastOp::Vpbroadcastb => (".w8", ".w8"),
+                VexBroadcastOp::Vpbroadcastw => (".w16", ".w16"),
+                VexBroadcastOp::Vpbroadcastd => (".w32", ".w32"),
+            };
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let (n_extra, lo_idx, hi_idx) = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load {mw} 0, .pure (.zext {zext_w} .w64) [0], .isaRaw {raw} [0], .pure (.const128 0#128) []]"
+                    ));
+                    (4u32, 1u32, 0u32)
+                }
+                VexWidth::W256 => {
+                    chunks.push(format!(
+                        "[.load {mw} 0, .pure (.zext {zext_w} .w64) [0], .isaRaw {raw} [0]]"
+                    ));
+                    (3, 0, 0)
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), lo_idx);
+            m.set(dst.to_ymm_hi_loc(), hi_idx);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexPerm {
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Xmm(src2),
+            imm,
+        } => {
+            let v2_lo = req_xmm(m, *src2)?;
+            let v2_hi = m.lookup(src2.to_ymm_hi_loc()).ok_or_else(|| {
+                anyhow!("0x{:x}: VEX perm requires bound `ymmHi{}`", ins.off, src2.0)
+            })?;
+            let (chunk, n) = match op {
+                VexPermOp::Vpermd => {
+                    used_raws.insert("rawAvxVpermd");
+                    let v1_lo = req_xmm(m, *src1)?;
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vpermd` requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    (
+                        format!("[.isaRaw rawAvxVpermd [{v1_lo}, {v1_hi}, {v2_lo}, {v2_hi}]]"),
+                        2u32,
+                    )
+                }
+                VexPermOp::Vpermq => {
+                    used_raws.insert("rawAvxVpermq");
+                    (
+                        format!(
+                            "[.pure (.const .w64 {}) [], .isaRaw rawAvxVpermq [{}, {}, 0]]",
+                            bv64_lean(*imm as u64),
+                            v2_lo + 1,
+                            v2_hi + 1
+                        ),
+                        3,
+                    )
+                }
+            };
+            m.shift(n);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((vec![chunk], n, false))
+        }
+        X86Instr::VexPerm {
+            op,
+            dst,
+            src1,
+            src2: XmmRm::Mem(addr),
+            imm,
+        } if is_valid_sib_addr(addr) => {
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let n_extra = match op {
+                VexPermOp::Vpermd => {
+                    used_raws.insert("rawAvxVpermd");
+                    let v1_lo = req_xmm(m, *src1)?;
+                    let v1_hi = m.lookup(src1.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vpermd` requires bound `ymmHi{}`", ins.off, src1.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw rawAvxVpermd [{}, {}, 3, 0]]",
+                        v1_lo + n_a + 4,
+                        v1_hi + n_a + 4
+                    ));
+                    6u32
+                }
+                VexPermOp::Vpermq => {
+                    used_raws.insert("rawAvxVpermq");
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .pure (.const .w64 {}) [], .isaRaw rawAvxVpermq [4, 1, 0]]",
+                        bv64_lean(*imm as u64)
+                    ));
+                    7
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set(dst.to_loc(), 1);
+            m.set(dst.to_ymm_hi_loc(), 0);
+            Ok((chunks, n, false))
+        }
+        X86Instr::VexTest {
+            w,
+            dst,
+            src: XmmRm::Xmm(src),
+        } => {
+            used_raws.insert("rawAvxVptest256");
+            let (va_lo, vb_lo) = (req_xmm(m, *dst)?, req_xmm(m, *src)?);
+            let (chunk, n) = match w {
+                VexWidth::W128 => (
+                    format!(
+                        "[.pure (.const128 0#128) [], .isaRaw rawAvxVptest256 [{}, 0, {}, 0], .pure (.constBool false) []]",
+                        va_lo + 1,
+                        vb_lo + 1
+                    ),
+                    4u32,
+                ),
+                VexWidth::W256 => {
+                    let va_hi = m.lookup(dst.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vptest` requires bound `ymmHi{}`", ins.off, dst.0)
+                    })?;
+                    let vb_hi = m.lookup(src.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vptest` requires bound `ymmHi{}`", ins.off, src.0)
+                    })?;
+                    (
+                        format!(
+                            "[.isaRaw rawAvxVptest256 [{va_lo}, {va_hi}, {vb_lo}, {vb_hi}], .pure (.constBool false) []]"
+                        ),
+                        3,
+                    )
+                }
+            };
+            m.shift(n);
+            m.set_many(&[
+                (X86Loc::Zf, 2),
+                (X86Loc::Cf, 1),
+                (X86Loc::Pf, 0),
+                (X86Loc::Af, 0),
+                (X86Loc::Sf, 0),
+                (X86Loc::Of, 0),
+            ]);
+            Ok((vec![chunk], n, false))
+        }
+        X86Instr::VexTest {
+            w,
+            dst,
+            src: XmmRm::Mem(addr),
+        } if is_valid_sib_addr(addr) => {
+            used_raws.insert("rawAvxVptest256");
+            let va_lo = req_xmm(m, *dst)?;
+            let (mut chunks, n_a) = emit_mem_addr_ops(m, rsp_alloca_off, addr, ins.off)?;
+            let n_extra = match w {
+                VexWidth::W128 => {
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const128 0#128) [], .isaRaw rawAvxVptest256 [{}, 0, 1, 0], .pure (.constBool false) []]",
+                        va_lo + n_a + 2
+                    ));
+                    5u32
+                }
+                VexWidth::W256 => {
+                    let va_hi = m.lookup(dst.to_ymm_hi_loc()).ok_or_else(|| {
+                        anyhow!("0x{:x}: `vptest` requires bound `ymmHi{}`", ins.off, dst.0)
+                    })?;
+                    chunks.push(format!(
+                        "[.load .w128 0, .pure (.const .w64 0x10#64) [], .pure (.bin .add .w64) [2, 0], .load .w128 0, .isaRaw rawAvxVptest256 [{}, {}, 3, 0], .pure (.constBool false) []]",
+                        va_lo + n_a + 4,
+                        va_hi + n_a + 4
+                    ));
+                    7
+                }
+            };
+            let n = n_a + n_extra;
+            m.shift(n);
+            m.set_many(&[
+                (X86Loc::Zf, 2),
+                (X86Loc::Cf, 1),
+                (X86Loc::Pf, 0),
+                (X86Loc::Af, 0),
+                (X86Loc::Sf, 0),
+                (X86Loc::Of, 0),
+            ]);
+            Ok((chunks, n, false))
+        }
         other => bail!(
             "0x{:x}: instruction `{other:?}` is not supported by `ProofLib.X86.Lowering.Cert.stepNormalInsn?`",
             ins.off
@@ -9543,6 +10820,7 @@ pub fn build_x86_atom_cert(
     let mut blocks: Vec<CertL1Block> = Vec::with_capacity(mach_cfg.blocks.len());
     let mut uses_raw_pxor = false;
     let mut used_raw_ids: BTreeSet<&'static str> = BTreeSet::new();
+    let mut req_cpu = X86CpuReq::Baseline;
 
     for (bi, mb) in mach_cfg.blocks.iter().enumerate() {
         let p_locs = &blk_param_locs[bi];
@@ -9849,6 +11127,7 @@ pub fn build_x86_atom_cert(
                             ins.off,
                             &mut used_raw_ids,
                         )?;
+                        req_cpu = req_cpu.join(disp32_ext_req_cpu(info.op));
                         op_chunks.extend(chunks);
                         op_count += n_push as usize;
                         depth += n_push;
@@ -10444,6 +11723,7 @@ pub fn build_x86_atom_cert(
                     };
                     let (chunks, n_push, pxor) =
                         lower_normal_insn(ins, &mut m, rsp_alloca_off, &mut used_raw_ids)?;
+                    req_cpu = req_cpu.join(instr_req_cpu(ins));
                     if pxor {
                         uses_raw_pxor = true;
                         used_raw_ids.insert("rawPxor");
@@ -10531,6 +11811,7 @@ pub fn build_x86_atom_cert(
         stack_need,
         uses_raw_pxor,
         used_raw_ids,
+        req_cpu,
     })
 }
 
@@ -10731,8 +12012,13 @@ pub fn emit_x86_atom_certs_lean_sharded(
         .map(|c| compute_cert_shards(c, cfg.shards))
         .collect();
     let max_shards = per_cert_shards.iter().map(Vec::len).max().unwrap_or(0);
+    let shard_mod_prefix = if cfg.shard_dir_sibling {
+        format!("{}Shards", cfg.module_name)
+    } else {
+        cfg.module_name.clone()
+    };
 
-    // 1. `<Stem>/Defs.lean` (`<Mod>.Defs`)
+    // 1. `<Stem>/Defs.lean` or `<Stem>Shards/Defs.lean` (`<shard_mod_prefix>.Defs`)
     let mut defs = String::new();
     let _ = writeln!(defs, "{APACHE_LEAN_HEADER}\nmodule\n");
     let _ = writeln!(defs, "public import ProofLib.X86.Lowering.Cert");
@@ -10741,14 +12027,13 @@ pub fn emit_x86_atom_certs_lean_sharded(
     }
     let _ = writeln!(
         defs,
-        "\n/-!\n# Placement-Generic x86-64 Lowering Certificate Definitions (`{}.Defs`)\n\
+        "\n/-!\n# Placement-Generic x86-64 Lowering Certificate Definitions (`{shard_mod_prefix}.Defs`)\n\
          \n\
          Auto-generated deterministically by `x86-decompile --emit-certs --shard-dir`.\n\
          - **Target**: `ProofLib.X86.Lowering.Cert` (`X86AtomCert` definitions).\n\
          - **Functions**: {names}.\n\
          - **LeakModel**: {lm_label}.\n\
          -/\n",
-        cfg.module_name
     );
     let _ = writeln!(defs, "set_option autoImplicit false");
     if !rec_line.is_empty() {
@@ -10770,22 +12055,21 @@ pub fn emit_x86_atom_certs_lean_sharded(
     }
     let _ = writeln!(defs, "end {}", cfg.module_name);
 
-    // 2. `<Stem>/S0.lean` .. `<Stem>/S<max_shards-1>.lean` (`<Mod>.S<i>`)
+    // 2. `S0.lean` .. `S<max_shards-1>.lean` (`<shard_mod_prefix>.S<i>`)
     let mut shard_files = Vec::with_capacity(max_shards);
     for si in 0..max_shards {
         let mut sh = String::new();
         let _ = writeln!(sh, "{APACHE_LEAN_HEADER}\nmodule\n");
         let _ = writeln!(sh, "public import ProofLib.X86.Lowering.Cert");
-        let _ = writeln!(sh, "public import {}.Defs", cfg.module_name);
+        let _ = writeln!(sh, "public import {shard_mod_prefix}.Defs");
         let _ = writeln!(
             sh,
-            "\n/-!\n# Placement-Generic x86-64 Lowering Certificate Shard {si} (`{}.S{si}`)\n\
+            "\n/-!\n# Placement-Generic x86-64 Lowering Certificate Shard {si} (`{shard_mod_prefix}.S{si}`)\n\
              \n\
              Auto-generated deterministically by `x86-decompile --emit-certs --shard-dir`.\n\
              - **Functions**: {names}.\n\
              - **LeakModel**: {lm_label}.\n\
              -/\n",
-            cfg.module_name
         );
         let _ = writeln!(sh, "set_option autoImplicit false");
         if !rec_line.is_empty() {
@@ -10806,9 +12090,9 @@ pub fn emit_x86_atom_certs_lean_sharded(
     let mut top = String::new();
     let _ = writeln!(top, "{APACHE_LEAN_HEADER}\nmodule\n");
     let _ = writeln!(top, "public import ProofLib.X86.Lowering.Cert");
-    let _ = writeln!(top, "public import {}.Defs", cfg.module_name);
+    let _ = writeln!(top, "public import {shard_mod_prefix}.Defs");
     for si in 0..max_shards {
-        let _ = writeln!(top, "import {}.S{si}", cfg.module_name);
+        let _ = writeln!(top, "import {shard_mod_prefix}.S{si}");
     }
     let _ = writeln!(
         top,
@@ -10817,10 +12101,9 @@ pub fn emit_x86_atom_certs_lean_sharded(
          Auto-generated deterministically by `x86-decompile --emit-certs --shard-dir`.\n\
          - **Target**: `ProofLib.X86.Lowering.Cert` (`X86AtomCert` → `X86LowerCert`).\n\
          - **Functions**: {names}.\n\
-         - **Shards**: {max_shards} parallel module(s) (`{}.S0`..`S{}`).\n\
+         - **Shards**: {max_shards} parallel module(s) (`{shard_mod_prefix}.S0`..`S{}`).\n\
          - **LeakModel**: {lm_label}.\n\
          -/\n",
-        cfg.module_name,
         cfg.module_name,
         max_shards.saturating_sub(1),
     );
@@ -11169,6 +12452,9 @@ fn emit_cert_defs(s: &mut String, cert: &BuiltX86AtomCert, cfg: &X86CertEmitConf
     }
     if cert.tail_alloca {
         let _ = writeln!(s, "  tailAlloca := true");
+    }
+    if cert.req_cpu != X86CpuReq::Baseline {
+        let _ = writeln!(s, "  reqCpu := {}", cert.req_cpu.lean_ctor());
     }
     if !cert.switch_sites.is_empty() {
         let _ = writeln!(s, "  switchSites :=");

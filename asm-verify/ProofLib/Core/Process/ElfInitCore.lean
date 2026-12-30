@@ -777,14 +777,8 @@ private theorem parseProgramHeaderFor_phdr_maxEnd {cfg : ElfArchConfig} {bytes p
                 simp only [↓reduceIte] at h
                 by_cases hmsz0 : (listReadU64LE ph 40 == 0) = true
                 · rw [hmsz0] at h
-                  have hmsz_ne : (listReadU64LE ph 40 != 0) = false := by
-                    simp [bne, hmsz0]
-                  simp only [↓reduceIte, Pure.pure] at h
-                  injection h with htuple
-                  injection htuple with _ h1
-                  injection h1 with hphdr hmx
-                  subst hphdr hmx
-                  simp [hmsz_ne]
+                  simp only [↓reduceIte] at h
+                  cases h
                 · simp only [Bool.not_eq_true] at hmsz0
                   rw [hmsz0] at h
                   have hmsz_ne : (listReadU64LE ph 40 != 0) = true := by

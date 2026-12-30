@@ -146,7 +146,7 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
   v.length ≤ FS_SAFE_MAX_FILESIZE ∧
   ValidRelFilePath (cStringOfBytes eff) ∧
   (∀ e, tree.entries norm = some e → e.kind = .regFile) ∧
-  fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
     (cStringOfBytes eff) (followLast := true)) =
     some (some (parentDir norm), some norm, tree.lookupName norm) ∧
   (if (tree.lookupName norm).isSome then fsTreePathHasMode tree norm S_IWUSR

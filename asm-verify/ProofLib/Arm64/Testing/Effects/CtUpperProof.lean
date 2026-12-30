@@ -136,12 +136,13 @@ private theorem stepCtPure {onExit : ProcessOutcome → List Effect → Prop}
     (hdec : Arm64.decode w = some inst := by decide) (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy CpuProfile.baseline inst = true := by decide) :
     ReachesEffAt onExit pc (ctCode ∗ ctTraceOwn ct0 ∗ regsOwn rb)
       nextPc (ctCode ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ regsOwn rb') :=
   ReachesEffAt.conseq (by unfold ctCode; sep_perm)
     (step_pure_ct_ctx (dq := .discarded) (ct0 := ct0)
-      ctTextBytes_len_le (ctTextBytes_len ▸ hoff) hpc halign hslice hdec heval hpure hdit_pres)
+      ctTextBytes_len_le (ctTextBytes_len ▸ hoff) hpc halign hslice hdec heval hpure hdit_pres (hcpu := hcpu))
     (by unfold ctCode; sep_perm)
 
 /-- Chain one `stepCtPure` onto an existing `ReachesEffAt` derivation. -/
@@ -154,9 +155,10 @@ private theorem chainPure {onExit : ProcessOutcome → List Effect → Prop}
     (hdec : Arm64.decode w = some inst := by decide) (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy CpuProfile.baseline inst = true := by decide) :
     ReachesEffAt onExit pc0 P nextPc (ctCode ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ regsOwn rb') :=
-  hprev.bind (stepCtPure hoff hpc halign hslice hdec heval hpure hdit_pres)
+  hprev.bind (stepCtPure hoff hpc halign hslice hdec heval hpure hdit_pres hcpu)
 
 /-- Chain one conditional-branch CT step (`step_condBr_ct_ctx`) onto a `ReachesEffAt` derivation. -/
 private theorem chainCondBr {onExit : ProcessOutcome → List Effect → Prop}
@@ -524,6 +526,10 @@ private theorem ct_exit_epilogue_ok :
       exact hexit fs _ hfs
         (by rw [ctTrace?_append_some hct_eff rfl]; simp only [ctPre, List.append_assoc, List.cons_append, List.nil_append]; rfl)
         (by rw [memAccessBytes_append, hmem_eff]; rfl))
+  refine Entails.trans (by sep_perm : _ ⊢
+    ctTraceOwn ctPre ∗ (ctCode ∗ memBoundCap memB ∗ memSpent memB ∗ regsOwn rb3 ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .full entries)) ?_
+  refine ExecAtEff.intro_singleThread_of_ctTraceOwn ?_
   exact Entails.trans (by unfold ctCode; sep_perm) (ExecAtEff.frame_drop (effectsIgnored ∗ ditOwn .discarded true) hex)
 
 /-! ## 5. Outer Chunk Loop (`0x100114c` → `0x10011c0`): Existential CT + Exact `3k + 4r` Credits -/
@@ -847,7 +853,7 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
       ∀ {onExit : ProcessOutcome → List Effect → Prop} (stdin : List (BitVec 8)),
         stdin.length = n →
         ReachesEffAt onExit 0x1001120#64
-          (codeAt ctTextVaddr ctTextBytes ∗ ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
+          (codeAt ctTextVaddr ctTextBytes ∗ ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ cpuDit ∗
             memCredits fcLen ∗ regsOwn (initMachineRegs sp0) ∗ ptsToUninit buf 64 ∗ stdinStream stdin)
           (if n = 0 then 0x10011c0#64 else 0x100114c#64)
           (ctCode ∗ syscallTraceIgnored ∗ ctTraceOwn ctPro ∗ memSpent fcLen ∗
@@ -875,7 +881,7 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
   have hfc_len : (stdin.take 64).length = fcLen := by simp [fcLen, hstdin]
   have hp_dit : ReachesEffAt onExit 0x1001124#64
       (codeAt ctTextVaddr ctTextBytes ∗ effectsIgnored ∗
-        ctTraceOwn [.pc 0x1001120#64, .nonDit [sp0]] ∗ ditOwn .full false ∗ regsOwn rb1) 0x1001128#64
+        ctTraceOwn [.pc 0x1001120#64, .nonDit [sp0]] ∗ ditOwn .full false ∗ cpuDit ∗ regsOwn rb1) 0x1001128#64
       (ctCode ∗ ctTraceOwn ([.pc 0x1001120#64, .nonDit [sp0]] ++ [.pc 0x1001124#64]) ∗ regsOwn rb1) := by
     have hp_raw := step_msr_dit_ct_ctx (onExit := onExit)
       (base := ctTextVaddr) (pc := 0x1001124#64) (bs := ctTextBytes) (off := 0x4)
@@ -893,11 +899,11 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
     exact (ReachesEffAt.conseq (by sep_perm) (ReachesEffAt.frame (regsOwn rb1) hp_raw) Entails.rfl).bind
       (ReachesEffAt.bupd_left hpers ReachesEffAt.refl)
   have hpro1 : ReachesEffAt onExit 0x1001120#64
-      (codeAt ctTextVaddr ctTextBytes ∗ effectsIgnored ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ regsOwn rb0) 0x1001138#64
+      (codeAt ctTextVaddr ctTextBytes ∗ effectsIgnored ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ cpuDit ∗ regsOwn rb0) 0x1001138#64
       (ctCode ∗ ctTraceOwn dP1 ∗ regsOwn rb5) := by
     refine ReachesEffAt.conseq Entails.rfl
       (chainPure (chainPure (chainPure (chainPure
-        ((stepSubSpDit0 (onExit := onExit) sp0).bind hp_dit)
+        ((ReachesEffAt.conseq (by sep_perm) (ReachesEffAt.frame cpuDit (stepSubSpDit0 (onExit := onExit) sp0)) (by sep_perm)).bind hp_dit)
         (off := 0x8) (w := 0xaa1f03e0#32)
         (inst := .logicalShift .W64 .ORR (.gpr 0#5) Reg.xzr Reg.xzr .LSL 0) (rb' := rb2)
         (heval := by ct_eval; dsimp only [rb2]; rfl))
@@ -969,7 +975,7 @@ private theorem ctUpper_exec_ct_mem (sp0 : BitVec 64) (n : Nat) :
         (∀ (fs : FsState) (tr : List Effect),
           fs.entries = entries → ctTrace? tr = some ct → memAccessBytes tr = 4 * n →
           onExit { exitCode := 0#64, signal := none, stdout := stdin.map asciiUpperByte, stderr := [], fs := fs } tr) →
-        (codeAt ctTextVaddr ctTextBytes ∗ ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
+        (codeAt ctTextVaddr ctTextBytes ∗ ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ cpuDit ∗
           memBoundCap (4 * n) ∗ memCredits (4 * n) ∗ regsOwn (initMachineRegs sp0) ∗
           ptsToUninit (sp0 - 64#64) 64 ∗ stdinStream stdin ∗ stdoutStream [] ∗ stderrStream [] ∗
           fsEntries .full entries) ⊢
@@ -1049,24 +1055,31 @@ private theorem ctUpper_processRunsTo_ct_mem {img : ElfImage}
     (hparse : ElfImage.parse ctUpperBytes = .ok img) (hentry : img.entry = ctTextVaddr)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN) (sp0 : BitVec 64) (n : Nat) :
     ∃ ct : List Effect,
-      ∀ (inputs : ProcessInputs) (s0 : State),
-        inputs.Valid → img.loadState inputs = .ok s0 → s0.sp = sp0 → inputs.stdin.length = n →
-        ProcessRunsTo Program.pureMem s0
+      ∀ (cpu : CpuProfile) (inputs : ProcessInputs) (s0 : State),
+        cpu.dit = true → inputs.Valid → img.loadState inputs cpu = .ok s0 → s0.sp = sp0 →
+        inputs.stdin.length = n →
+        ProcessRunsTo Program.pureMem (MtState.ofSingle s0)
           (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧
             out.stdout = inputs.stdin.map asciiUpperByte ∧ out.stderr = [] ∧
             out.fs.entries = (initFsState inputs).entries)
           (fun _ => False)
           (fun _ tr => ctTrace? tr = some ct ∧ memAccessBytes tr = 4 * n) := by
   obtain ⟨ct, hexec⟩ := ctUpper_exec_ct_mem sp0 n
-  refine ⟨ct, fun inputs s0 hvalid hload hsp hlen => ?_⟩
+  refine ⟨ct, fun cpu inputs s0 hdit hvalid hload hsp hlen => ?_⟩
   have htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT := by
     have hb := execve_nat_bounds hvalid
     have : TASK_SIZE ≤ USER_VA_LIMIT := by decide
     omega
-  refine elf_adequacy_ct_memBound (4 * n) htop (rlimits_eq_default_of_valid hvalid) hload ?_
+  have hcpuDit : cpuProfileOwn s0.cpu ⊢ cpuDit :=
+    cpuDit_of_profile (by rw [loadState_cpu_eq hload]; exact hdit)
+  refine elf_adequacy_ct_memBound_cpu (4 * n) htop (rlimits_eq_default_of_valid hvalid) hload ?_
   rw [hentry]
   refine ExecAtEff.bupd_left
-    (Entails.trans (sepConj_mono_left _ (elf_world_init_stack64 hparse hvalid hbrk hload rfl rfl ctUpper_phdr_rx (by decide)))
+    (Entails.trans
+      (sepConj_mono_left _
+        (Entails.trans
+          (sepConj_mono (elf_world_init_stack64 hparse hvalid hbrk hload rfl rfl ctUpper_phdr_rx (by decide)) hcpuDit)
+          (bupd_frame_r _ _)))
       (bupd_frame_r _ _)) ?_
   rw [hsp]
   exact Entails.trans (by sep_perm)
@@ -1079,12 +1092,12 @@ private theorem ctUpper_processRunsTo_ct_mem {img : ElfImage}
     `ElfRunsTo` with functional correctness and exact linear `memAccessBytes` bound (`4 * n`),
     derived as a direct corollary of `ctUpper_processRunsTo_ct_mem`. -/
 theorem ctUpper_linearBounds : CtUpperLinearBoundsStmt := by
-  dsimp only [CtUpperLinearBoundsStmt, ElfRunsTo, AsmCore.Process.ElfRunsTo, arm64Machine]
+  dsimp only [CtUpperLinearBoundsStmt, ElfRunsTo]
   obtain ⟨img, hparse, hwf, hentry, hbrk⟩ := ctUpper_parse_props
-  refine ⟨img, hparse, fun inputs hv => ?_⟩
-  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hv
+  refine ⟨img, hparse, fun cpu ⟨_, hdit⟩ inputs hv _ => ?_⟩
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hv cpu
   obtain ⟨_, hrun⟩ := ctUpper_processRunsTo_ct_mem hparse hentry hbrk s0.sp inputs.stdin.length
-  exact ⟨s0, hload, processRunsTo_mono (hrun inputs s0 hv hload rfl rfl)
+  exact ⟨s0, hload, processRunsTo_mono (hrun cpu inputs s0 hdit hv hload rfl rfl)
     (fun _ h => h) (fun _ h => h) (fun _ _ _ h => h.2)⟩
 
 end ProofLib.Testing.Effects

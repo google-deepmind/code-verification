@@ -21,6 +21,7 @@ public import ProofLib.Core.Process.ElfInitCore
 public import ProofLib.Core.Process.ElfInitWorldCore
 public import ProofLib.Core.IPM.Core
 public meta import Lean
+meta import Std.Sync.Mutex
 public meta import AsmCore.Surface.IncludeBytes
 public meta import AsmCore.Surface.FileBytes
 public meta import AsmCore.Process.Elf64
@@ -466,8 +467,7 @@ structure RegionSummary where
           pType == 0x6474e553 || (cfg.acceptArmExidx && pType == 0x70000002) then
     some (accRegions, accPhdrVaddr, accMaxEnd)
   else if pType == 1 then
-    if pMemsz == 0 then
-      some (accRegions, accPhdrVaddr, accMaxEnd)
+    if pMemsz == 0 then none
     else
       if pOffset + pFilesz > fileSize then none
       else if pFilesz > pMemsz then none
@@ -846,8 +846,7 @@ private theorem parseProgramHeaderSummaryFor_sound {cfg : ElfArchConfig}
                 simp only [↓reduceIte] at hsum ⊢
                 by_cases hmsz0 : (listReadU64LE phFull 40 == 0) = true
                 · rw [hmsz0] at hsum ⊢
-                  simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsum ⊢
-                  obtain ⟨h1, h2, h3⟩ := hsum; subst h2 h3; exact ⟨accRegs, rfl, h1⟩
+                  simp only [↓reduceIte] at hsum; cases hsum
                 · have hmsz0f : (listReadU64LE phFull 40 == 0) = false :=
                     Bool.eq_false_iff.mpr hmsz0
                   rw [hmsz0f] at hsum ⊢
@@ -2073,9 +2072,36 @@ private structure PersistentTreeCacheKey where
   numImports : Nat
   deriving BEq, Hashable
 
-private initialize persistentTreeIndexCacheRef :
-    IO.Ref (Std.HashMap PersistentTreeCacheKey PersistentTreeIndex) ←
-  IO.mkRef {}
+private inductive PersistentTreeCacheEntry where
+  | ready (idx : PersistentTreeIndex)
+  | building (gen : Nat) (promise : IO.Promise (Option PersistentTreeIndex))
+
+private structure PersistentTreeCacheState where
+  nextGen : Nat := 0
+  entries : Std.HashMap PersistentTreeCacheKey PersistentTreeCacheEntry := {}
+  buildCount : Nat := 0
+  deriving Nonempty
+
+private initialize persistentTreeIndexCacheMutex :
+    Std.Mutex PersistentTreeCacheState ←
+  Std.Mutex.new {}
+
+/-- Return the cumulative number of `PersistentTreeIndex` builds performed in this process
+    (used by regression tests to verify single-flight cache sharing across async theorems). -/
+def getPersistentTreeIndexBuildCount : BaseIO Nat :=
+  persistentTreeIndexCacheMutex.atomically do
+    return (← get).buildCount
+
+private def evictReadyPersistentTreeEntries
+    (m : Std.HashMap PersistentTreeCacheKey PersistentTreeCacheEntry) :
+    Std.HashMap PersistentTreeCacheKey PersistentTreeCacheEntry :=
+  if m.size >= 16 then
+    m.fold (init := {}) fun acc k v =>
+      match v with
+      | .building _ _ => acc.insert k v
+      | .ready _ => acc
+  else
+    m
 
 private partial def indexPersistentTree (ops : StaticCarveMetaOps)
     (curProp : Expr) (curPath : Option (Nat × Bool)) :
@@ -2228,6 +2254,9 @@ private def persistentTreeCacheKey? (ops : StaticCarveMetaOps) (ctxExpr treeExpr
 
 private def persistentTreeIndexValid (idx : PersistentTreeIndex) (treeExpr : Expr) :
     MetaM Bool := do
+  -- `Expr.beq` (`lean_expr_eqv`) checks C++ pointer equality (`is_eqp`) first, so sharing
+  -- `ConstantInfo.value?` pointers makes cache-hit validation `O(1)` per unfolded definition
+  -- without walking large `CodeAtom` byte lists.
   if idx.treeExpr != treeExpr then
     return false
   let env ← getEnv
@@ -2252,21 +2281,68 @@ private def buildPersistentTreeIndex (ops : StaticCarveMetaOps) (treeExpr : Expr
     codesAll := st.codesAll
   }
 
+private inductive PersistentTreeSingleFlight where
+  | hit (idx : PersistentTreeIndex)
+  | wait (promise : IO.Promise (Option PersistentTreeIndex))
+  | build (gen : Nat) (promise : IO.Promise (Option PersistentTreeIndex))
+
 private def getOrBuildPersistentTreeIndex (ops : StaticCarveMetaOps) (ctxExpr treeExpr : Expr) :
     MetaM (PersistentTreeIndex × Option PersistentTreeCacheKey × Bool) := do
-  if let some key ← persistentTreeCacheKey? ops ctxExpr treeExpr then
-    let cache ← persistentTreeIndexCacheRef.get
-    if let some cached := cache[key]? then
+  let some key ← persistentTreeCacheKey? ops ctxExpr treeExpr
+    | do
+      let fresh ← buildPersistentTreeIndex ops treeExpr
+      return (fresh, none, false)
+  for _ in [0:3] do
+    let action : PersistentTreeSingleFlight ← persistentTreeIndexCacheMutex.atomically do
+      let st ← get
+      match st.entries[key]? with
+      | some (.ready cached) =>
+        return .hit cached
+      | some (.building _ p) =>
+        return .wait p
+      | none =>
+        let p ← IO.Promise.new
+        let gen := st.nextGen
+        let entries' := (evictReadyPersistentTreeEntries st.entries).insert key (.building gen p)
+        set { st with nextGen := gen + 1, entries := entries' }
+        return .build gen p
+    match action with
+    | .hit cached =>
       if ← persistentTreeIndexValid cached treeExpr then
         return (cached, some key, true)
-    let fresh ← buildPersistentTreeIndex ops treeExpr
-    persistentTreeIndexCacheRef.modify fun m =>
-      let m := if m.size >= 16 then {} else m
-      m.insert key fresh
-    return (fresh, some key, false)
-  else
-    let fresh ← buildPersistentTreeIndex ops treeExpr
-    return (fresh, none, false)
+      persistentTreeIndexCacheMutex.atomically do
+        modify fun st =>
+          match st.entries[key]? with
+          | some (.ready _) => { st with entries := st.entries.erase key }
+          | _ => st
+    | .wait p =>
+      match p.result?.get with
+      | some (some idx) =>
+        if ← persistentTreeIndexValid idx treeExpr then
+          return (idx, some key, true)
+      | _ => Pure.pure ()
+    | .build gen p =>
+      let resolvedRef ← IO.mkRef false
+      try
+        let fresh ← buildPersistentTreeIndex ops treeExpr
+        persistentTreeIndexCacheMutex.atomically do
+          modify fun st =>
+            let entries' := (evictReadyPersistentTreeEntries st.entries).insert key (.ready fresh)
+            { st with entries := entries', buildCount := st.buildCount + 1 }
+        p.resolve (some fresh)
+        resolvedRef.set true
+        return (fresh, some key, false)
+      finally
+        if !(← resolvedRef.get) then
+          persistentTreeIndexCacheMutex.atomically do
+            modify fun st =>
+              match st.entries[key]? with
+              | some (.building g _) =>
+                if g == gen then { st with entries := st.entries.erase key } else st
+              | _ => st
+          p.resolve none
+  let fresh ← buildPersistentTreeIndex ops treeExpr
+  return (fresh, some key, false)
 
 private partial def provePersistentTarget (ops : StaticCarveMetaOps)
     (ctxExpr instPers htreeFVar : Expr)
@@ -2311,6 +2387,10 @@ def extractLoadedCtxCore (ops : StaticCarveMetaOps) (mvarId : MVarId) : MetaM Un
       if ctxExpr.isAppOfArity ops.sepConj 2 || ctxExpr.isConstOf ops.emp ||
           isAtomicSpatialLeaf ops ctxExpr then
         Pure.pure ctxExpr
+      else if ctxExpr.isConst && ctxExpr.constLevels!.isEmpty then
+        match (← getEnv).find? ctxExpr.constName! with
+        | some (.defnInfo info) => Pure.pure info.value
+        | _ => Pure.pure ((← unfoldDefinition? ctxExpr).getD ctxExpr)
       else
         Pure.pure ((← unfoldDefinition? ctxExpr).getD ctxExpr)
     let (idx, key?, fromCache) ← getOrBuildPersistentTreeIndex ops ctxExpr treeExpr
@@ -2327,7 +2407,11 @@ def extractLoadedCtxCore (ops : StaticCarveMetaOps) (mvarId : MVarId) : MetaM Un
         catch _ =>
           let fresh ← buildPersistentTreeIndex ops treeExpr
           if let some key := key? then
-            persistentTreeIndexCacheRef.modify fun m => m.insert key fresh
+            persistentTreeIndexCacheMutex.atomically do
+              modify fun st =>
+                { st with
+                  entries := (evictReadyPersistentTreeEntries st.entries).insert key (.ready fresh)
+                  buildCount := st.buildCount + 1 }
           runWithIndex fresh
       else
         runWithIndex idx

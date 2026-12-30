@@ -150,6 +150,7 @@ structure FnPureRun (pl : LinkPlacement) (lay : FrameLayout) (callees : CalleeEn
   nextId_le : st.nextId ≤ st'.nextId
   spOff_eq : st'.spOff = st.spOff
   slots_eq : st'.slots = st.slots
+  exclMon_eq : st'.exclMon = st.exclMon := by rfl
   run : ∀ {atomBase : BitVec 64} (env : List Val) (P : SepProp) (rest : List Op) (k : List Val → SepProp → Prop),
     FnStateRel pl lay rb0 st env rb atomBase →
     wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ rest) env P k →
@@ -168,6 +169,7 @@ structure FnPureRunAt (pl : LinkPlacement) (lay : FrameLayout) (callees : Callee
   nextId_le : st.nextId ≤ st'.nextId
   spOff_eq : st'.spOff = st.spOff
   slots_eq : st'.slots = st.slots
+  exclMon_eq : st'.exclMon = st.exclMon := by rfl
   run : ∀ (env : List Val) (P : SepProp) (rest : List Op) (k : List Val → SepProp → Prop),
     FnStateRel pl lay rb0 st env rb atomBase →
     wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ rest) env P k →
@@ -187,6 +189,7 @@ def FnPureRun.atBase {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeE
   nextId_le := pr.nextId_le
   spOff_eq := pr.spOff_eq
   slots_eq := pr.slots_eq
+  exclMon_eq := pr.exclMon_eq
   run := fun env P rest k hrel hwp => pr.run env P rest k hrel hwp
 
 def FnPureRunAt.refl {pl : LinkPlacement} (lay : FrameLayout) (callees : CalleeEnv) (rb0 : MachineRegs)
@@ -209,6 +212,7 @@ def FnPureRunAt.map {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEn
   nextId_le := pr.nextId_le
   spOff_eq := pr.spOff_eq
   slots_eq := pr.slots_eq
+  exclMon_eq := pr.exclMon_eq
   run := fun env P rest k hrel hwp => by
     obtain ⟨env', hrel', hpres, hq, hk⟩ := pr.run env P rest k hrel hwp
     exact ⟨env', hrel', hpres, h env' hq, hk⟩
@@ -227,6 +231,7 @@ def FnPureRunAt.bind {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeE
   nextId_le := Nat.le_trans p1.nextId_le p2.nextId_le
   spOff_eq := p2.spOff_eq.trans p1.spOff_eq
   slots_eq := p2.slots_eq.trans p1.slots_eq
+  exclMon_eq := p2.exclMon_eq.trans p1.exclMon_eq
   run := fun env P rest k hrel hwp => by
     rw [List.reverse_append, List.append_assoc] at hwp
     obtain ⟨env1, hrel1, hpres01, hq1, hwp1⟩ := p1.run env P (p2.delta.reverse ++ rest) k hrel hwp
@@ -272,6 +277,7 @@ def FnPureRun.map {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
   nextId_le := pr.nextId_le
   spOff_eq := pr.spOff_eq
   slots_eq := pr.slots_eq
+  exclMon_eq := pr.exclMon_eq
   run := fun env P rest k hrel hwp => by
     obtain ⟨env', hrel', hpres, hq, hk⟩ := pr.run env P rest k hrel hwp
     exact ⟨env', hrel', hpres, h env' hq, hk⟩
@@ -290,6 +296,7 @@ def FnPureRun.bind {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv
   nextId_le := Nat.le_trans p1.nextId_le p2.nextId_le
   spOff_eq := p2.spOff_eq.trans p1.spOff_eq
   slots_eq := p2.slots_eq.trans p1.slots_eq
+  exclMon_eq := p2.exclMon_eq.trans p1.exclMon_eq
   run := fun env P rest k hrel hwp => by
     rw [List.reverse_append, List.append_assoc] at hwp
     obtain ⟨env1, hrel1, hpres01, hq1, hwp1⟩ := p1.run env P (p2.delta.reverse ++ rest) k hrel hwp
@@ -323,7 +330,8 @@ theorem fnStateRel_pushOp {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Machin
     FnStateRel pl lay rb0 (st.pushOp op).2 (v :: env) rb atomBase := by
   dsimp only [FnLiftState.pushOp]
   refine ⟨hrel.depth, hrel.vdepth, hrel.slots_len, by simp [hrel.len_eq], hrel.sp_bound, hrel.sp_align,
-    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, ?_, ?_, ?_, ?_⟩
+    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, ?_, ?_, ?_, ?_,
+    fun id w hm => Nat.lt_succ_of_lt (hrel.excl_ok id w hm)⟩
   · intro idx sv hi hget
     obtain ⟨hwf, hden⟩ := hrel.gpr_ok idx sv hi hget
     refine ⟨symValWf_mono (Nat.le_succ _) hwf,
@@ -349,7 +357,8 @@ theorem fnStateRel_pushPairOp {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Ma
     exact h1.trans h2
   dsimp only [FnLiftState.pushPairOp]
   refine ⟨hrel.depth, hrel.vdepth, hrel.slots_len, by simp [hrel.len_eq], hrel.sp_bound, hrel.sp_align,
-    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, ?_, ?_, ?_, ?_⟩
+    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, ?_, ?_, ?_, ?_,
+    fun id w hm => Nat.lt_of_lt_of_le (hrel.excl_ok id w hm) (Nat.le_add_right _ 2)⟩
   · intro idx sv hi hget
     obtain ⟨hwf, hden⟩ := hrel.gpr_ok idx sv hi hget
     exact ⟨symValWf_mono (Nat.le_add_right _ 2) hwf, symValDenotes64_mono hpres hwf hden⟩
@@ -514,7 +523,7 @@ noncomputable def materialize64_run {pl : LinkPlacement} {lay : FrameLayout} {ca
     have pr := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid h
     exact {
       delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq, exclMon_eq := pr.exclMon_eq,
       run := fun {atomBase} env P rest k hrel hwp => by
         obtain ⟨_, hv⟩ := hden atomBase env hrel
         obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
@@ -639,7 +648,7 @@ noncomputable def fnReadReg64_run {pl : LinkPlacement} {lay : FrameLayout} {call
     have pr := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid h
     exact {
       delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq, exclMon_eq := pr.exclMon_eq,
       run := fun env P rest k hrel hwp => by
         obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
         refine ⟨env', hrel', hpres, ⟨hlt, ?_⟩, hk⟩
@@ -693,7 +702,7 @@ noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
     have pr := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid h
     exact {
       delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq, exclMon_eq := pr.exclMon_eq,
       run := fun env P rest k hrel hwp => by
         obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
         refine ⟨env', hrel', hpres, ⟨hlt, ?_⟩, hk⟩
@@ -1154,7 +1163,7 @@ theorem fnWriteGpr_stateRel {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Mach
       refine ⟨RegTree.hasDepth_set _ _ hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq,
         hrel.sp_bound, hrel.sp_align, hsp_eq.trans hrel.sp_eq, hrel.sp_range, hrel.sp_off_align,
         hrel.d_saved.of_simd_eq (by simp [MachineRegs.writeReg64, hsimd_eq]),
-        ?_, ?_, hrel.slots_wf, ?_⟩
+        ?_, ?_, hrel.slots_wf, ?_, hrel.excl_ok⟩
       · intro idx sv' hi hget
         by_cases heq : idx = ridx
         · subst heq
@@ -1198,7 +1207,7 @@ theorem fnWriteVreg_stateRel {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Mac
   refine ⟨hrel.depth, RegTree.hasDepth_set _ _ hrel.vdepth, hrel.slots_len, hrel.len_eq,
     hrel.sp_bound, hrel.sp_align, hrel.sp_eq, hrel.sp_range, hrel.sp_off_align,
     hrel.d_saved.clearDSaved_writeVReg,
-    ?_, ?_, hrel.slots_wf, hrel.flags_ok⟩
+    ?_, ?_, hrel.slots_wf, hrel.flags_ok, hrel.excl_ok⟩
   · intro idx sv hi hg
     have hread : (rb.writeVReg128 vd val).readReg64 (.gpr idx) = rb.readReg64 (.gpr idx) := by
       cases idx using fin32_elim <;> rfl
@@ -1225,7 +1234,7 @@ theorem fnRestoreDSaved_stateRel {pl : LinkPlacement} {lay : FrameLayout} {rb0 :
     FnStateRel pl lay rb0 (st.restoreDSaved c) env (rb.writeVReg128 c.toIdx val) atomBase := by
   refine ⟨hrel.depth, RegTree.hasDepth_set _ _ hrel.vdepth, hrel.slots_len, hrel.len_eq,
     hrel.sp_bound, hrel.sp_align, hrel.sp_eq, hrel.sp_range, hrel.sp_off_align,
-    hrel.d_saved.setDSaved_writeVReg hval, ?_, ?_, hrel.slots_wf, hrel.flags_ok⟩
+    hrel.d_saved.setDSaved_writeVReg hval, ?_, ?_, hrel.slots_wf, hrel.flags_ok, hrel.excl_ok⟩
   · intro idx sv hi hg
     have hread : (rb.writeVReg128 c.toIdx val).readReg64 (.gpr idx) = rb.readReg64 (.gpr idx) := by
       cases idx using fin32_elim <;> rfl
@@ -1262,7 +1271,7 @@ theorem fnStateRel_withFlags {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Mac
     FnStateRel pl lay rb0 { st with flags := some fId } env (rb.setPState ps) atomBase := by
   refine ⟨hrel.depth, hrel.vdepth, hrel.slots_len, hrel.len_eq, hrel.sp_bound, hrel.sp_align,
     hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved,
-    ?_, hrel.vreg_ok, hrel.slots_wf, ?_⟩
+    ?_, hrel.vreg_ok, hrel.slots_wf, ?_, hrel.excl_ok⟩
   · intro idx sv hi hg
     have hread : (rb.setPState ps).readReg64 (.gpr idx) = rb.readReg64 (.gpr idx) := by
       cases idx using fin32_elim <;> rfl
@@ -1277,7 +1286,7 @@ theorem fnSetSlot_stateRel {pl : LinkPlacement} {lay : FrameLayout} {rb0 : Machi
     (hwf : symValWf st.nextId sv) :
     FnStateRel pl lay rb0 { st with slots := st.slots.set slotId (some sv) } env rb atomBase := by
   refine ⟨hrel.depth, hrel.vdepth, by simp [hrel.slots_len], hrel.len_eq, hrel.sp_bound, hrel.sp_align,
-    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, hrel.gpr_ok, hrel.vreg_ok, ?_, hrel.flags_ok⟩
+    hrel.sp_eq, hrel.sp_range, hrel.sp_off_align, hrel.d_saved, hrel.gpr_ok, hrel.vreg_ok, ?_, hrel.flags_ok, hrel.excl_ok⟩
   intro id sv' hg
   by_cases heq : id = slotId
   · subst heq; simp [hlt] at hg; subst hg; exact hwf
@@ -1431,7 +1440,7 @@ theorem fnStateRel_afterCallOp {pl : LinkPlacement} {lay : FrameLayout} {rb0 : M
       dsimp only [FnLiftState.clobberForCall] at hg
       simp only [beq_self_eq_true, Bool.true_or, ↓reduceIte] at hg
       rw [RegTree.get_mk32] at hg; cases hg),
-    ?_, (fun _ hf => by cases hf)⟩
+    ?_, (fun _ hf => by cases hf), (fun _ _ hm => by cases hm)⟩
   · intro idx sv hi hget
     obtain ⟨hkept, horig⟩ := clobberForCall_get_some (st := (st.pushCallOp op retCount).2) hrel.depth hget
     obtain ⟨hwf, hden⟩ := hrel.gpr_ok idx sv hi horig
@@ -1518,6 +1527,31 @@ theorem clobberForCall_meta (st : FnLiftState) (flavor : AbiFlavor := .sysv)
   split
   · exact ⟨[], rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl⟩
   · exact preserveCalleeSavedDAux_meta st.vreg preserveDMask SimdCalleeReg.all _
+
+private theorem preserveCalleeSavedDAux_exclMon (vregPre : RegTree (Option Nat)) (mask : BitVec 8) :
+    ∀ (cs : List SimdCalleeReg) (st : FnLiftState),
+      (preserveCalleeSavedDAux vregPre mask cs st).exclMon = st.exclMon
+  | [], _ => rfl
+  | c :: rest, st => by
+      unfold preserveCalleeSavedDAux
+      by_cases hb : mask.getLsbD c.bitIdx = true
+      · simp only [hb, ↓reduceIte]
+        cases hget : vregPre.get c.toIdx.toNat with
+        | none => exact preserveCalleeSavedDAux_exclMon vregPre mask rest st
+        | some oldId =>
+          exact preserveCalleeSavedDAux_exclMon vregPre mask rest _
+      · simp only [Bool.eq_false_iff.mpr hb, Bool.false_eq_true, ↓reduceIte]
+        exact preserveCalleeSavedDAux_exclMon vregPre mask rest st
+
+/-- `clobberForCall` always clears `exclMon` to `none`. -/
+theorem clobberForCall_exclMon (st : FnLiftState) (flavor : AbiFlavor := .sysv)
+    (preserveDMask : BitVec 8 := 0#8) :
+    (st.clobberForCall flavor preserveDMask).exclMon = none := by
+  unfold FnLiftState.clobberForCall
+  dsimp only
+  split
+  · rfl
+  · exact preserveCalleeSavedDAux_exclMon st.vreg preserveDMask SimdCalleeReg.all _
 
 private theorem reconstruct_v128_lo_hi (v : BitVec 128) :
     ((v.truncate 64).zeroExtend 128 &&& 0xffffffffffffffff#128) |||
@@ -1650,7 +1684,7 @@ private theorem preserveCalleeSavedDAux_exec {pl : LinkPlacement} {lay : FrameLa
           have hrel1 : FnStateRel pl lay rb0 st1 envD rb' atomBase := by
             refine ⟨hrelD.depth, RegTree.hasDepth_set _ _ hrelD.vdepth, hrelD.slots_len,
               hrelD.len_eq, hrelD.sp_bound, hrelD.sp_align, hrelD.sp_eq, hrelD.sp_range,
-              hrelD.sp_off_align, hrelD.d_saved, hrelD.gpr_ok, ?_, hrelD.slots_wf, hrelD.flags_ok⟩
+              hrelD.sp_off_align, hrelD.d_saved, hrelD.gpr_ok, ?_, hrelD.slots_wf, hrelD.flags_ok, hrelD.excl_ok⟩
             intro idx id hget
             by_cases heq : idx.toNat = c.toIdx.toNat
             · rw [heq, RegTree.get_set_same_aux] at hget
@@ -1856,7 +1890,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
             have pr := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hmat
             exact {
               delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-              spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+              spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq, exclMon_eq := pr.exclMon_eq,
               run := fun env P rest k hrel hwp => by
                 have hrn_eq : rb.readReg64 rn = rb0.sp + BitVec.ofInt 64 baseOff := by
                   cases rn with

@@ -1,10 +1,10 @@
 # `ProofLib/Core`: Re-Exported Object/Syscall Helpers vs. Sealed Iris Internals
 
-`ProofLib/Core/` splits sharply into **6 publicly re-exported user-facing modules** (zero `Iris` imports, re-exported automatically by `public import ProofLib.Arm64`) and **51 sealed internal model & `prooflib-core` modules** (private to `ProofLib/Arm64/Logic/Core.lean` and `ProofLib/Arm64/Logic/Generic.lean`).
+`ProofLib/Core/` splits sharply into **6 publicly re-exported user-facing modules** (zero `Iris` imports, re-exported automatically by `public import ProofLib.Arm64`) and **62 sealed internal model & `prooflib-core` modules** (private to `ProofLib/Arm64/Logic/Core.lean` and `ProofLib/Arm64/Logic/Generic.lean`).
 
 > [!IMPORTANT]
 > **DO NOT search, import, or read `Core/World*.lean`, `Core/GroundBridge*.lean`, `Core/VaSlots*.lean`, `Core/GenericModel*.lean`, or `Core/Model*.lean` when writing proofs!**
-> Those 51 internal files contain the sealed `Iris` camera, step-indexed `SafeRun` / `SafeRunEff` models, generic `Arm64.Program` / interactive syscall models, and adequacy proofs; they are privately imported inside [`../Logic/Core.lean`](../Arm64/Logic/Core.lean) and [`../Logic/Generic.lean`](../Arm64/Logic/Generic.lean) and inaccessible behind opaque `SepProp`.
+> Those 62 internal files contain the sealed `Iris` camera, step-indexed `SafeRun` / `SafeRunEff` models, generic `Arm64.Program` / interactive syscall models, and adequacy proofs; they are privately imported inside [`../Logic/Core.lean`](../Arm64/Logic/Core.lean) and [`../Logic/Generic.lean`](../Arm64/Logic/Generic.lean) and inaccessible behind opaque `SepProp`.
 > - For `SepProp`, world resources, `Reaches`, `AbiCallOk`, and Linux `SVC #0` Hoare rules, read **[`../Logic/README.md`](../Arm64/Logic/README.md)**.
 > - For relocatable atoms, placements, `.rodata`, and static ELF linking, read **[`../Object/README.md`](../Arm64/Object/README.md)** and **[`../SymExec/README.md`](../Arm64/SymExec/README.md)**.
 
@@ -59,7 +59,7 @@ Pluggable OS resource-algebra and relational machine-semantics interface publicl
 
 ---
 
-## 2. The 51 Sealed Internal Model & `prooflib-core` Modules (Engine Internals Only)
+## 2. The 62 Sealed Internal Model & `prooflib-core` Modules (Engine Internals Only)
 
 Never import or read these files in user proofs — every theorem they expose is already re-exported in sealed form via [`../Logic/README.md`](../Arm64/Logic/README.md):
 
@@ -71,3 +71,4 @@ Never import or read these files in user proofs — every theorem they expose is
 | `Model.lean`, `ModelCore.lean`, `ModelIcache.lean`, `ModelEffects*.lean`, `ModelAtomics.lean`, `ModelReactiveServer*.lean` | Step-indexed `ExecAt` / `SafeRun` adequacy model, AArch64 W^X I-cache coherency (`ModelIcache`), effect-traced `SafeRunEff` / `ExecAtEffRaw` & reactive-server (`always`/`Responsive`) adequacy models, instruction/memory step rules, and LSE/LL-SC atomic transitions. |
 | `ModelSyscalls*.lean`, `ModelBasicSyscallsCore.lean`, `ModelStdinExit.lean`, `ModelSignalSyscallsCore.lean`, `ModelOracleSyscalls*.lean`, `ModelFsHelpers.lean`, `ModelFileSyscalls*.lean`, `ModelDirOpenSyscalls.lean`, `ModelReadvCore.lean`, `ModelInteractive*.lean` | Internal `Iris`-level proofs for exit (incl. stdin-witnessing exit), signals, `ppoll`, `getrandom`/`clock_gettime`/read-only `/dev/urandom`, stdio, interactive stdio/fs streams & divergence, `readv`/`writev`, and VFS file/dir/`openat` syscalls. |
 | `ModelVmSyscalls*.lean`, `ModelVmProtect*.lean`, `ModelVmRemap*.lean`, `ModelVmBrkMadvise.lean`, `ModelVmMadviseCore.lean` | Internal `Iris`-level proofs for `mmap`, `munmap`, `mprotect`, `mremap`, `brk`, and `madvise`. |
+| `MtCameras.lean`, `MtWorld.lean`, `MtWorldBridge.lean`, `MtInvariants.lean`, `MtWpUnified.lean`, `MtAdequacyUnified.lean`, `MtWp.lean`, `MtSteps.lean`, `MtAdequacy.lean`, `MtCoreBridge.lean` | Unified multi-threaded SC concurrency core (`MtIPropFor Extra`, `wpModeStop`/`wpStop`/`twpStop`, later credits `£ n`, Slot-13 `ExclMonUR`, `singleThread`/`multiThreaded` spawn mode, and `ProcessPartialRunsTo` adequacy) backing both the open `MtIPropFor Extra` library and the sealed `SepProp` facade. |

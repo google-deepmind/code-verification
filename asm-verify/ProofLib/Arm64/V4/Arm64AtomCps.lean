@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V4.Arm64AtomCpsFast
 import ProofLib.Arm64.V4.Arm64Rules
 import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
@@ -50,7 +51,7 @@ public section
 namespace ProofLib.Arm64.V4
 
 open AsmCore.Process
-open AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects AtomSep.IPM
+open AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects AtomSep.IPM AtomSep.FastDecode
 open ProofLib.V4 ProofLib.V4.L1
 open _root_.Arm64 (Instr Reg RegWidth BitfieldOp)
 
@@ -386,129 +387,294 @@ end
   | .system false 0#16 => w == svc0InstrWord
   | _ => true
 
-/-- Check a single block's instruction stream from `curOff` for `count` 4-byte instructions. -/
-@[expose] def checkCpsBlockInsns (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
-    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
-    (initFreeSlots : List Int) (term : Term) :
-    Nat → Nat → Arm64StepState → List Int → List Op → Bool
-  | 0, curOff, st, freeSlots, remOps =>
-      let entryLocs : BlockId → LocMap Arm64Loc := fun id =>
-        match hints.blocks[id]? with | some b => b.entryLocs | none => []
-      let blkSpOff : BlockId → Int := fun id =>
-        match hints.blocks[id]? with | some b => b.spOff | none => 0
-      let blkSaved : BlockId → PreservedMap Arm64Loc := fun id =>
-        match hints.blocks[id]? with | some b => b.saved | none => []
-      let blkRet : BlockId → SavedLocState := fun id =>
-        match hints.blocks[id]? with | some b => b.retState | none => .inReg
-      checkArm64Fallthrough mcfg0 entryLocs blkSpOff blkSaved blkRet
-        (BitVec.ofNat 64 curOff) st remOps term &&
-      checkTermFreeSlots hints.blocks initFreeSlots freeSlots term
-  | 1, curOff, st, freeSlots, remOps =>
-      if checkCpsNoreturnCall26 atom hints curOff st freeSlots remOps term then
-        true
-      else if checkCpsInvokeCall26 atom hints curOff st freeSlots remOps term then
-        true
-      else if decide (curOff % 4 = 0 ∧ curOff + 4 ≤ atom.bytes.length) then
-        match relocSiteAt atom.relocs curOff with
-        | some _ =>
-            match remOps with
-            | op :: ops2 =>
-                if !isInRelaxablePair atom curOff then
-                  match checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints curOff st op with
-                  | some st' =>
-                      checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term
-                        0 (curOff + 4) st' freeSlots ops2
-                  | none => false
-                else false
-            | [] => false
-        | none =>
-            let w := Arm64.word32OfBytesLE atom.bytes curOff
-            match Arm64.decode w with
-            | none => false
-            | some insn =>
-                if cpsSvcWordOk w insn then
-                  let entryLocs : BlockId → LocMap Arm64Loc := fun id =>
-                    match hints.blocks[id]? with | some b => b.entryLocs | none => []
-                  let blkSpOff : BlockId → Int := fun id =>
-                    match hints.blocks[id]? with | some b => b.spOff | none => 0
-                  let blkSaved : BlockId → PreservedMap Arm64Loc := fun id =>
-                    match hints.blocks[id]? with | some b => b.saved | none => []
-                  let blkRet : BlockId → SavedLocState := fun id =>
-                    match hints.blocks[id]? with | some b => b.retState | none => .inReg
-                  if checkArm64Term cc mcfg0 entryLocs blkSpOff blkSaved blkRet
-                      (BitVec.ofNat 64 curOff) insn st remOps term &&
-                     checkTermFreeSlots hints.blocks initFreeSlots freeSlots term then
-                    true
-                  else
-                    let localBaseOff? : Option Int :=
-                      some (frameChunksLocalBaseOff hints.frameSize hints.chunks)
-                    match checkCpsNoRelocStep cc localBaseOff? insn st freeSlots remOps with
-                    | some (st', freeSlots', ops2) =>
-                        checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term
-                          0 (curOff + 4) st' freeSlots' ops2
-                    | none => false
-                else false
-      else false
-  | n + 2, curOff, st, freeSlots, remOps =>
-      match checkCpsAdrpAdd atom cc hints curOff st remOps with
-      | some (st', ops2) =>
-          checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term
-            n (curOff + 8) st' freeSlots ops2
-      | none =>
-          if decide (curOff % 4 = 0 ∧ curOff + 4 ≤ atom.bytes.length) then
-            match relocSiteAt atom.relocs curOff with
-            | some _ =>
+/-- Fast byte-tuple equivalent of `cpsSvcWordOk` avoiding `word32Of4Bytes` on non-`SVC` insns. -/
+@[expose] def cpsSvcWordOkFast (b0 b1 b2 b3 : BitVec 8) (insn : Instr) : Bool :=
+  match insn with
+  | .system false 0#16 => word32Of4Bytes (b0, b1, b2, b3) == svc0InstrWord
+  | _ => true
+
+/-- Fast `RelocIndex` + pre-fetched `(w0, w1)` equivalent of `checkCpsAdrpAdd`. -/
+@[expose] def checkCpsAdrpAddFast (cc : CallConv Arm64Loc) (hints : CpsAtomHints)
+    (relocIdx : RelocIndex) (curOff : Nat) (r1 : RelocSite) (w0 w1 : BitVec 32)
+    (st : Arm64StepState) (remOps : List Op) : Option (Arm64StepState × List Op) :=
+  match relaxableAdrpAddFast relocIdx curOff r1 w0 w1, remOps with
+  | some (rdBits, r1'), .pure (.symAddr sym addend) [] :: restOps =>
+      match hints.adrpSyms.find? fun d =>
+          (d.off == curOff) && (d.sym == sym) &&
+          (d.target == r1'.target) && (d.addend == r1'.addend) && (d.addend == addend) with
+      | none => none
+      | some _ =>
+          let rd := Reg.fromZRBits (rdBits.setWidth 5)
+          match checkGprWriteUpdate cc st rd (LocMap.shift st.locMap 1) 0 with
+          | some lm' => some ({ st with locMap := lm' }, restOps)
+          | none => none
+  | _, _ => none
+
+/-- Fast pre-fetched `(r, w0)` equivalent of `checkCpsNoreturnCall26` (zero `atom.bytes`/`relocs` scan). -/
+@[expose] def checkCpsNoreturnCall26Fast (hints : CpsAtomHints)
+    (curOff : Nat) (r : RelocSite) (w0 : BitVec 32) (st : Arm64StepState) (freeSlots : List Int)
+    (remOps : List Op) (term : Term) : Bool :=
+  match remOps, term with
+  | [], .tailCall sym ccId argVars =>
+      match hints.cpsCalls.find? fun d =>
+          (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+          (d.target == r.target) && (d.addend == r.addend) with
+      | none => false
+      | some d =>
+          (r.kind == .call26) &&
+          decide (r.offset = curOff) &&
+          ((w0 &&& 0xfc000000#32) == 0x94000000#32) &&
+          decide (st.spOffset = d.spOff) &&
+          decide (d.spOff % 16 = 0) &&
+          arm64SavedMapEq st.savedMap d.saved &&
+          SavedLocState.beq st.retState d.retState &&
+          permSlots freeSlots d.freeSlots &&
+          cpsSavedMapWellFormed st.savedMap &&
+          !(d.argLocs.any fun l => arm64LocEq l Arm64Loc.x30 || arm64LocEq l Arm64Loc.x16) &&
+          checkLocsVars st.locMap d.argLocs argVars
+  | _, _ => false
+
+/-- Fast pre-fetched `(r, w0)` + `IdxTree` equivalent of `checkCpsInvokeCall26`. -/
+@[expose] def checkCpsInvokeCall26Fast (hints : CpsAtomHints) (blkTree : IdxTree Arm64AtomBlockHint)
+    (curOff : Nat) (r : RelocSite) (w0 : BitVec 32) (st : Arm64StepState) (freeSlots : List Int)
+    (remOps : List Op) (term : Term) : Bool :=
+  match remOps, term with
+  | [.call sym ccId argVars], .condBr 2 lpBlk lpArgs normBlk normArgs =>
+      match hints.invokes.find? fun d =>
+          (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+          (d.target == r.target) && (d.addend == r.addend) with
+      | none => false
+      | some d =>
+          match blkTree.get? normBlk, blkTree.get? lpBlk with
+          | some bhNorm, some bhLp =>
+              let surv := LocMap.shift
+                (st.locMap.filter fun p => arm64AtomCallSurvivingLoc p.1) 3
+              let normLm : LocMap Arm64Loc :=
+                (Arm64Loc.x0, 1) :: surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0)
+              let lpLm : LocMap Arm64Loc :=
+                (Arm64Loc.x1, 0) :: (Arm64Loc.x0, 1) ::
+                  surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0 && !arm64LocEq p.1 Arm64Loc.x1)
+              let retSpilled : Bool :=
+                match st.retState with | .spilled _ _ => true | .inReg => false
+              (r.kind == .call26) &&
+              decide (r.offset = curOff) &&
+              ((w0 &&& 0xfc000000#32) == 0x94000000#32) &&
+              decide (st.spOffset = d.spOff) &&
+              decide (d.spOff % 16 = 0) &&
+              arm64SavedMapEq st.savedMap d.saved &&
+              SavedLocState.beq st.retState d.retState &&
+              permSlots freeSlots d.freeSlots &&
+              retSpilled &&
+              cpsSavedMapWellFormed st.savedMap &&
+              arm64V8To15InReg st.savedMap &&
+              !(d.argLocs.any fun l => arm64LocEq l Arm64Loc.x30 || arm64LocEq l Arm64Loc.x16) &&
+              checkLocsVars st.locMap d.argLocs argVars &&
+              (bhNorm.off == curOff + 4) &&
+              decide (st.spOffset = bhNorm.spOff) &&
+              arm64SavedMapEq st.savedMap bhNorm.saved &&
+              SavedLocState.beq st.retState bhNorm.retState &&
+              permSlots freeSlots bhNorm.freeSlots &&
+              checkTargetArgs normLm bhNorm.entryLocs normArgs &&
+              (bhLp.off == d.lpOff) &&
+              decide (st.spOffset = bhLp.spOff) &&
+              arm64SavedMapEq st.savedMap bhLp.saved &&
+              SavedLocState.beq st.retState bhLp.retState &&
+              permSlots freeSlots bhLp.freeSlots &&
+              checkTargetArgs lpLm bhLp.entryLocs lpArgs
+          | _, _ => false
+  | _, _ => false
+
+/-- Fast terminator check for `count = 1` in `checkCpsBlockInsnsSuperFast` (tries `checkArm64TermFast`
+    first, falling back to `checkArm64Term` only on `.system` instructions). -/
+@[expose] def checkCpsTermFast (cc : CallConv Arm64Loc) (hints : CpsAtomHints)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (allInRegSaved : PreservedMap Arm64Loc)
+    (curOff : Nat) (insn : Instr) (fst : FastStepState) (freeSlots : List Int)
+    (remOps : List Op) (term : Term) : Bool :=
+  if checkArm64TermFast cc blkTree allInRegSaved (BitVec.ofNat 64 curOff) insn fst remOps term then
+    checkTermFreeSlotsFast blkTree initFreeSlots freeSlots term
+  else
+    match insn with
+    | .system _ _ =>
+        let entryLocs : BlockId → LocMap Arm64Loc := fun id =>
+          match hints.blocks[id]? with | some b => b.entryLocs | none => []
+        let blkSpOff : BlockId → Int := fun id =>
+          match hints.blocks[id]? with | some b => b.spOff | none => 0
+        let blkSaved : BlockId → PreservedMap Arm64Loc := fun id =>
+          match hints.blocks[id]? with | some b => b.saved | none => []
+        let blkRet : BlockId → SavedLocState := fun id =>
+          match hints.blocks[id]? with | some b => b.retState | none => .inReg
+        checkArm64Term cc mcfg0 entryLocs blkSpOff blkSaved blkRet
+          (BitVec.ofNat 64 curOff) insn fst.toStepState remOps term &&
+        checkTermFreeSlotsFast blkTree initFreeSlots freeSlots term
+    | _ => false
+
+/-- Super-fast single-block CPS instruction stream checker threading `FastStepState`,
+    `CpsBytesCursor` (`remBytes`), `IdxTree`, `RelocIndex`, and `decodeFastBytes4`. -/
+@[expose] def checkCpsBlockInsnsSuperFast (ccTable : CallConvTable Arm64Loc)
+    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (armHints : Arm64AtomHints)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
+    (allInRegSaved : PreservedMap Arm64Loc) (localBaseOff : Option Int) (term : Term) :
+    Nat → Nat → List (BitVec 8) → FastStepState → List Int → List Op → Option CpsBytesCursor
+  | 0, curOff, remBytes, fst, freeSlots, remOps =>
+      if checkArm64FallthroughFast blkTree (BitVec.ofNat 64 curOff) fst remOps term &&
+          checkTermFreeSlotsFast blkTree initFreeSlots freeSlots term then
+        some (curOff, remBytes)
+      else none
+  | 1, curOff, remBytes, fst, freeSlots, remOps =>
+      match remBytes with
+      | b0 :: b1 :: b2 :: b3 :: remRest =>
+          match relocIdx.lookup curOff with
+          | some r =>
+              let w0 := word32Of4Bytes (b0, b1, b2, b3)
+              let st := fst.toStepState
+              if checkCpsNoreturnCall26Fast hints curOff r w0 st freeSlots remOps term then
+                some (curOff + 4, remRest)
+              else if checkCpsInvokeCall26Fast hints blkTree curOff r w0 st freeSlots remOps term then
+                some (curOff + 4, remRest)
+              else if Nat.beq (curOff % 4) 0 then
                 match remOps with
                 | op :: ops2 =>
-                    if !isInRelaxablePair atom curOff then
-                      match checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints curOff st op with
-                      | some st' =>
-                          checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term
-                            (n + 1) (curOff + 4) st' freeSlots ops2
-                      | none => false
-                    else false
-                | [] => false
-            | none =>
-                let w := Arm64.word32OfBytesLE atom.bytes curOff
-                match Arm64.decode w with
-                | none => false
+                    match checkCpsCall26Rem ccTable cc armHints curOff r w0 st op with
+                    | some st' =>
+                        checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                          blkTree relocIdx allInRegSaved localBaseOff term
+                          0 (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots ops2
+                    | none => none
+                | [] => none
+              else none
+          | none =>
+              if Nat.beq (curOff % 4) 0 then
+                match decodeFastBytes4 b0 b1 b2 b3 with
+                | none => none
                 | some insn =>
-                    if cpsSvcWordOk w insn then
-                      let localBaseOff? : Option Int :=
-                        some (frameChunksLocalBaseOff hints.frameSize hints.chunks)
-                      match checkCpsNoRelocStep cc localBaseOff? insn st freeSlots remOps with
-                      | some (st', freeSlots', ops2) =>
-                          checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots term
-                            (n + 1) (curOff + 4) st' freeSlots' ops2
-                      | none => false
-                    else false
-          else false
+                    if cpsSvcWordOkFast b0 b1 b2 b3 insn then
+                      if checkCpsTermFast cc hints mcfg0 initFreeSlots blkTree allInRegSaved
+                          curOff insn fst freeSlots remOps term then
+                        some (curOff + 4, remRest)
+                      else
+                        match checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                        | .stdInsn fst' ops2 | .memExt fst' ops2 =>
+                            checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                              blkTree relocIdx allInRegSaved localBaseOff term
+                              0 (curOff + 4) remRest fst' freeSlots ops2
+                        | .fallback =>
+                            match checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                            | some (st', freeSlots', ops2) =>
+                                checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                                  blkTree relocIdx allInRegSaved localBaseOff term
+                                  0 (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots' ops2
+                            | none => none
+                    else none
+              else none
+      | _ => none
+  | n + 2, curOff, remBytes, fst, freeSlots, remOps =>
+      match remBytes with
+      | b0 :: b1 :: b2 :: b3 :: remRest =>
+          match relocIdx.lookup curOff with
+          | none =>
+              if Nat.beq (curOff % 4) 0 then
+                match decodeFastBytes4 b0 b1 b2 b3 with
+                | none => none
+                | some insn =>
+                    if cpsSvcWordOkFast b0 b1 b2 b3 insn then
+                      match checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                      | .stdInsn fst' ops2 | .memExt fst' ops2 =>
+                          checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                            blkTree relocIdx allInRegSaved localBaseOff term
+                            (n + 1) (curOff + 4) remRest fst' freeSlots ops2
+                      | .fallback =>
+                          match checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                          | some (st', freeSlots', ops2) =>
+                              checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                                blkTree relocIdx allInRegSaved localBaseOff term
+                                (n + 1) (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots' ops2
+                          | none => none
+                    else none
+              else none
+          | some r =>
+              let w0 := word32Of4Bytes (b0, b1, b2, b3)
+              let st := fst.toStepState
+              if r.kind == .adrpHi21 then
+                match remRest with
+                | b4 :: b5 :: b6 :: b7 :: rem8 =>
+                    match checkCpsAdrpAddFast cc hints relocIdx curOff r w0
+                        (word32Of4Bytes (b4, b5, b6, b7)) st remOps with
+                    | some (st', ops2) =>
+                        checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                          blkTree relocIdx allInRegSaved localBaseOff term
+                          n (curOff + 8) rem8 (FastStepState.ofStepState st') freeSlots ops2
+                    | none => none
+                | _ => none
+              else if Nat.beq (curOff % 4) 0 then
+                match remOps with
+                | op :: ops2 =>
+                    match checkCpsCall26Rem ccTable cc armHints curOff r w0 st op with
+                    | some st' =>
+                        checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+                          blkTree relocIdx allInRegSaved localBaseOff term
+                          (n + 1) (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots ops2
+                    | none => none
+                | [] => none
+              else none
+      | _ => none
 
-/-- Check one block `(blkHint, blk)` against `atom`. -/
-@[expose] def checkCpsBlock (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
-    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
-    (initFreeSlots : List Int) (h : Arm64AtomBlockHint) (blk : V4Block) : Bool :=
+/-- Check one CPS block `(h, blk)` using `FastStepState` and incremental `CpsBytesCursor`. -/
+@[expose] def checkCpsBlockSuperFast (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (armHints : Arm64AtomHints)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
+    (allInRegSaved : PreservedMap Arm64Loc) (localBaseOff : Option Int)
+    (cur : CpsBytesCursor) (h : Arm64AtomBlockHint) (blk : V4Block) : Option CpsBytesCursor :=
   if h.dead then
-    blk.ops.isEmpty && (match blk.term with | .unreachable => true | _ => false)
+    if blk.ops.isEmpty && (match blk.term with | .unreachable => true | _ => false) then
+      some cur
+    else none
   else
-    let st0 : Arm64StepState :=
-      { locMap := h.entryLocs
+    let fst0 : FastStepState :=
+      { flm := FastLocMap.ofList h.entryLocs
         spOffset := h.spOff
         savedMap := h.saved
+        inRegMask := savedInRegMask h.saved
         retState := h.retState
         spills := hints.spills }
-    checkCpsBlockInsns atom ccTable cc hints mcfg0 initFreeSlots blk.term
-      h.insnsLen h.off st0 h.freeSlots blk.ops
+    let remBytes := cpsSeekBytes atom.bytes h.off cur
+    checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+      blkTree relocIdx allInRegSaved localBaseOff blk.term
+      h.insnsLen h.off remBytes fst0 h.freeSlots blk.ops
 
-/-- Zip-check all blocks `(hints.blocks[i], fn.blocks[i])`. -/
+/-- Zip-check CPS blocks `(hs, bs)` threading an incremental `CpsBytesCursor`. -/
+@[expose] def checkCpsBlocksAuxSuperFast (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (armHints : Arm64AtomHints)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
+    (allInRegSaved : PreservedMap Arm64Loc) (localBaseOff : Option Int) :
+    CpsBytesCursor → List Arm64AtomBlockHint → List V4Block → Bool
+  | _, [], [] => true
+  | cur, h :: hs, b :: bs =>
+      match checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff cur h b with
+      | some cur' =>
+          checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+            blkTree relocIdx allInRegSaved localBaseOff cur' hs bs
+      | none => false
+  | _, _, _ => false
+
+/-- Zip-check all blocks `(hs, bs)` using prebuilt `IdxTree`, `RelocIndex`, `FastStepState`,
+    `CpsBytesCursor`, and `decodeFastBytes4`. -/
 @[expose] def checkCpsBlocksAux (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
     (initFreeSlots : List Int) : List Arm64AtomBlockHint → List V4Block → Bool
   | [], [] => true
-  | h :: hs, b :: bs =>
-      checkCpsBlock atom ccTable cc hints mcfg0 initFreeSlots h b &&
-      checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs
-  | _, _ => false
+  | hs, bs =>
+      let blkTree := IdxTree.ofList hints.blocks
+      let relocIdx := RelocIndex.ofList atom.relocs
+      let allInRegSaved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc
+      let localBaseOff := some (frameChunksLocalBaseOff hints.frameSize hints.chunks)
+      let armHints := hints.toArm64Hints
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff (0, atom.bytes) hs bs
 
 /-- Header portion of `checkCpsAtom` (everything except `checkCpsBlocksAux`). -/
 @[expose] def checkCpsAtomHeader (atom : CodeAtom) (_ccTable : CallConvTable Arm64Loc)
@@ -550,6 +716,232 @@ end
   checkCpsAtomHeader atom ccTable cc hints fn &&
   checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hints.blocks fn.blocks
 
+private theorem checkCpsBlockInsnsSuperFast_cursor_valid (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (armHints : Arm64AtomHints) (mcfg0 : MachCFG Instr)
+    (initFreeSlots : List Int) (blkTree : IdxTree Arm64AtomBlockHint)
+    (relocIdx : RelocIndex) (allInRegSaved : PreservedMap Arm64Loc)
+    (localBaseOff : Option Int) (term : Term) :
+    ∀ (count curOff : Nat) (remBytes : List (BitVec 8)) (fst : FastStepState)
+      (freeSlots : List Int) (remOps : List Op) (cur' : CpsBytesCursor),
+      remBytes = atom.bytes.drop curOff →
+      checkCpsBlockInsnsSuperFast ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff term
+        count curOff remBytes fst freeSlots remOps = some cur' →
+      cur'.2 = atom.bytes.drop cur'.1 := by
+  intro count
+  induction count using Nat.strongRecOn with
+  | ind count ih =>
+    intro curOff remBytes fst freeSlots remOps cur' hRem hChk
+    have hDrop4 : ∀ b0 b1 b2 b3 remRest,
+        remBytes = b0 :: b1 :: b2 :: b3 :: remRest → remRest = atom.bytes.drop (curOff + 4) := by
+      intro b0 b1 b2 b3 remRest hEq
+      have h1 : atom.bytes.drop curOff = b0 :: b1 :: b2 :: b3 :: remRest := hRem.symm.trans hEq
+      have h2 := congrArg (List.drop 4) h1
+      simpa [List.drop_drop] using h2.symm
+    rcases count with _ | _ | n
+    · unfold checkCpsBlockInsnsSuperFast at hChk
+      split at hChk
+      · cases hChk; exact hRem
+      · cases hChk
+    · unfold checkCpsBlockInsnsSuperFast at hChk
+      rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+      have hRem4 := hDrop4 b0 b1 b2 b3 remRest rfl
+      cases hRel : relocIdx.lookup curOff with
+      | some r =>
+          simp only [hRel] at hChk
+          split at hChk
+          · cases hChk; exact hRem4
+          · split at hChk
+            · cases hChk; exact hRem4
+            · split at hChk
+              · cases remOps with
+                | nil => cases hChk
+                | cons op ops2 =>
+                    dsimp only at hChk
+                    cases hC : checkCpsCall26Rem ccTable cc armHints curOff r
+                        (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                    | none => rw [hC] at hChk; cases hChk
+                    | some st' =>
+                        rw [hC] at hChk
+                        exact ih 0 (by omega) (curOff + 4) remRest _ _ _ cur' hRem4 hChk
+              · cases hChk
+      | none =>
+          simp only [hRel] at hChk
+          split at hChk
+          · cases hDec : decodeFastBytes4 b0 b1 b2 b3 with
+            | none => simp [hDec] at hChk
+            | some insn =>
+                simp only [hDec] at hChk
+                split at hChk
+                · cases hTOk : checkCpsTermFast cc hints mcfg0 initFreeSlots blkTree allInRegSaved
+                      curOff insn fst freeSlots remOps term with
+                  | true =>
+                      simp only [hTOk, ↓reduceIte] at hChk; cases hChk; exact hRem4
+                  | false =>
+                      simp only [hTOk, Bool.false_eq_true, ↓reduceIte] at hChk
+                      cases hStep : checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                      | stdInsn fst' ops2 | memExt fst' ops2 =>
+                          simp only [hStep] at hChk
+                          exact ih 0 (by omega) (curOff + 4) remRest fst' freeSlots ops2 cur' hRem4 hChk
+                      | fallback =>
+                          simp only [hStep] at hChk
+                          cases hNr : checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                          | none => simp [hNr] at hChk
+                          | some res =>
+                              rcases res with ⟨st', fs', ops2⟩
+                              simp only [hNr] at hChk
+                              exact ih 0 (by omega) (curOff + 4) remRest _ fs' ops2 cur' hRem4 hChk
+                · cases hChk
+          · cases hChk
+    · unfold checkCpsBlockInsnsSuperFast at hChk
+      rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+      have hRem4 := hDrop4 b0 b1 b2 b3 remRest rfl
+      cases hRel : relocIdx.lookup curOff with
+      | none =>
+          simp only [hRel] at hChk
+          split at hChk
+          · cases hDec : decodeFastBytes4 b0 b1 b2 b3 with
+            | none => simp [hDec] at hChk
+            | some insn =>
+                simp only [hDec] at hChk
+                split at hChk
+                · cases hStep : checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                  | stdInsn fst' ops2 | memExt fst' ops2 =>
+                      simp only [hStep] at hChk
+                      exact ih (n + 1) (by omega) (curOff + 4) remRest fst' freeSlots ops2 cur' hRem4 hChk
+                  | fallback =>
+                      simp only [hStep] at hChk
+                      cases hNr : checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                      | none => simp [hNr] at hChk
+                      | some res =>
+                          rcases res with ⟨st', fs', ops2⟩
+                          simp only [hNr] at hChk
+                          exact ih (n + 1) (by omega) (curOff + 4) remRest _ fs' ops2 cur' hRem4 hChk
+                · cases hChk
+          · cases hChk
+      | some r =>
+          simp only [hRel] at hChk
+          split at hChk
+          · rcases remRest with _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rem8⟩⟩⟩⟩ <;> try cases hChk
+            have hRem8 : rem8 = atom.bytes.drop (curOff + 8) := by
+              have h2 := congrArg (List.drop 4) hRem4
+              simpa [List.drop_drop, Nat.add_assoc] using h2
+            dsimp only at hChk
+            cases hAd : checkCpsAdrpAddFast cc hints relocIdx curOff r
+                (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7)) fst.toStepState remOps with
+            | none => rw [hAd] at hChk; cases hChk
+            | some res =>
+                rcases res with ⟨st', ops2⟩
+                rw [hAd] at hChk
+                exact ih n (by omega) (curOff + 8) rem8 _ freeSlots ops2 cur' hRem8 hChk
+          · split at hChk
+            · cases remOps with
+              | nil => cases hChk
+              | cons op ops2 =>
+                  dsimp only at hChk
+                  cases hC : checkCpsCall26Rem ccTable cc armHints curOff r
+                      (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                  | none => rw [hC] at hChk; cases hChk
+                  | some st' =>
+                      rw [hC] at hChk
+                      exact ih (n + 1) (by omega) (curOff + 4) remRest _ freeSlots ops2 cur' hRem4 hChk
+            · cases hChk
+
+private theorem checkCpsBlockSuperFast_cursor_indep (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (armHints : Arm64AtomHints) (mcfg0 : MachCFG Instr)
+    (initFreeSlots : List Int) (blkTree : IdxTree Arm64AtomBlockHint)
+    (relocIdx : RelocIndex) (allInRegSaved : PreservedMap Arm64Loc)
+    (localBaseOff : Option Int) (h : Arm64AtomBlockHint) (b : V4Block)
+    {c1 c2 : CpsBytesCursor} (hc1 : c1.2 = atom.bytes.drop c1.1) (hc2 : c2.2 = atom.bytes.drop c2.1) :
+    ((checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff c1 h b).isSome =
+     (checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff c2 h b).isSome) ∧
+    (∀ c', checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff c1 h b = some c' →
+      c'.2 = atom.bytes.drop c'.1) := by
+  unfold checkCpsBlockSuperFast
+  by_cases hDead : h.dead = true
+  · simp only [hDead, ↓reduceIte]
+    cases b.term <;> cases b.ops.isEmpty <;> simp [hc1]
+  · simp only [hDead]
+    rw [cpsSeekBytes_eq atom.bytes h.off hc1, cpsSeekBytes_eq atom.bytes h.off hc2]
+    refine ⟨rfl, fun c' hc' =>
+      checkCpsBlockInsnsSuperFast_cursor_valid atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff b.term h.insnsLen h.off
+        (atom.bytes.drop h.off) _ h.freeSlots b.ops c' rfl hc'⟩
+
+private theorem checkCpsBlocksAuxSuperFast_cursor_indep (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (armHints : Arm64AtomHints) (mcfg0 : MachCFG Instr)
+    (initFreeSlots : List Int) (blkTree : IdxTree Arm64AtomBlockHint)
+    (relocIdx : RelocIndex) (allInRegSaved : PreservedMap Arm64Loc)
+    (localBaseOff : Option Int) :
+    ∀ (hs : List Arm64AtomBlockHint) (bs : List V4Block) (c1 c2 : CpsBytesCursor),
+      c1.2 = atom.bytes.drop c1.1 → c2.2 = atom.bytes.drop c2.1 →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff c1 hs bs =
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff c2 hs bs
+  | [], [], _, _, _, _ => rfl
+  | [], _ :: _, _, _, _, _ => rfl
+  | _ :: _, [], _, _, _, _ => rfl
+  | h :: hs, b :: bs, c1, c2, hc1, hc2 => by
+      simp only [checkCpsBlocksAuxSuperFast]
+      have hInd := checkCpsBlockSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+        initFreeSlots blkTree relocIdx allInRegSaved localBaseOff h b hc1 hc2
+      cases hb1 : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff c1 h b with
+      | none =>
+          cases hb2 : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+              blkTree relocIdx allInRegSaved localBaseOff c2 h b with
+          | none => rfl
+          | some c2' => rw [hb1, hb2] at hInd; simp at hInd
+      | some c1' =>
+          cases hb2 : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+              blkTree relocIdx allInRegSaved localBaseOff c2 h b with
+          | none => rw [hb1, hb2] at hInd; simp at hInd
+          | some c2' =>
+              have hc1' := hInd.2 c1' hb1
+              have hc2' := (checkCpsBlockSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+                initFreeSlots blkTree relocIdx allInRegSaved localBaseOff h b hc2 hc1).2 c2' hb2
+              exact checkCpsBlocksAuxSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+                initFreeSlots blkTree relocIdx allInRegSaved localBaseOff hs bs c1' c2' hc1' hc2'
+
+private theorem checkCpsBlocksAuxSuperFast_append (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (armHints : Arm64AtomHints) (mcfg0 : MachCFG Instr)
+    (initFreeSlots : List Int) (blkTree : IdxTree Arm64AtomBlockHint)
+    (relocIdx : RelocIndex) (allInRegSaved : PreservedMap Arm64Loc)
+    (localBaseOff : Option Int) :
+    ∀ (hs1 hs2 : List Arm64AtomBlockHint) (bs1 bs2 : List V4Block) (cur : CpsBytesCursor),
+      cur.2 = atom.bytes.drop cur.1 →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff cur hs1 bs1 = true →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff (0, atom.bytes) hs2 bs2 = true →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff cur (hs1 ++ hs2) (bs1 ++ bs2) = true
+  | [], hs2, [], bs2, cur, hCur, _, h2 => by
+      simpa using (checkCpsBlocksAuxSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+        initFreeSlots blkTree relocIdx allInRegSaved localBaseOff hs2 bs2 cur (0, atom.bytes)
+        hCur (by simp)).trans h2
+  | [], _, _ :: _, _, _, _, h1, _ => by simp [checkCpsBlocksAuxSuperFast] at h1
+  | _ :: _, _, [], _, _, _, h1, _ => by simp [checkCpsBlocksAuxSuperFast] at h1
+  | h :: hs1, hs2, b :: bs1, bs2, cur, hCur, h1, h2 => by
+      simp only [List.cons_append, checkCpsBlocksAuxSuperFast] at h1 ⊢
+      cases hb : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff cur h b with
+      | none => rw [hb] at h1; cases h1
+      | some cur' =>
+          rw [hb] at h1
+          have hCur' := (checkCpsBlockSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+            initFreeSlots blkTree relocIdx allInRegSaved localBaseOff h b hCur hCur).2 cur' hb
+          exact checkCpsBlocksAuxSuperFast_append atom ccTable cc hints armHints mcfg0 initFreeSlots
+            blkTree relocIdx allInRegSaved localBaseOff hs1 hs2 bs1 bs2 cur' hCur' h1 h2
+
 /-- Compose adjacent block-slice Cert 1 checks for `checkCpsBlocksAux`. -/
 theorem checkCpsBlocksAux_append (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
@@ -558,13 +950,22 @@ theorem checkCpsBlocksAux_append (atom : CodeAtom) (ccTable : CallConvTable Arm6
     (h1 : checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs1 bs1 = true)
     (h2 : checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs2 bs2 = true) :
     checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots (hs1 ++ hs2) (bs1 ++ bs2) = true := by
-  induction hs1 generalizing bs1 with
-  | nil => cases bs1 with | nil => exact h2 | cons _ _ => simp [checkCpsBlocksAux] at h1
-  | cons h hs ih => cases bs1 with
-    | nil => simp [checkCpsBlocksAux] at h1
-    | cons b bs =>
-        simp only [List.cons_append, checkCpsBlocksAux, Bool.and_eq_true] at h1 ⊢
-        exact ⟨h1.1, ih bs h1.2⟩
+  have toSF : ∀ hs bs,
+      checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs = true →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints hints.toArm64Hints mcfg0 initFreeSlots
+        (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+        (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+        (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+        (0, atom.bytes) hs bs = true := by
+    intro hs bs h
+    cases hs <;> cases bs <;> simp_all [checkCpsBlocksAux, checkCpsBlocksAuxSuperFast]
+  have hSF := checkCpsBlocksAuxSuperFast_append atom ccTable cc hints hints.toArm64Hints mcfg0
+    initFreeSlots (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+    (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+    (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+    hs1 hs2 bs1 bs2 (0, atom.bytes) (by simp) (toSF hs1 bs1 h1) (toSF hs2 bs2 h2)
+  cases hA : hs1 ++ hs2 <;> cases hB : bs1 ++ bs2 <;>
+    simp_all [checkCpsBlocksAux]
 
 /-- Assemble whole-atom `checkCpsAtom` from `checkCpsAtomHeader` and sharded
     `checkCpsBlocksAux`. -/
@@ -577,6 +978,260 @@ theorem checkCpsAtom_of_header_and_blocks (atom : CodeAtom) (ccTable : CallConvT
     checkCpsAtom atom ccTable cc hints fn = true := by
   unfold checkCpsAtom
   exact (Bool.and_eq_true _ _).mpr ⟨hHdr, hBlks⟩
+
+private theorem checkCpsBlockInsnsSuperFast_mapCalleeStacks
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
+    (allInRegSaved : PreservedMap Arm64Loc) (localBaseOff : Option Int) (term : Term)
+    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
+    let hints' : CpsAtomHints :=
+      { hints with
+        maxCalleeStack := maxCallee'
+        callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
+    ∀ (count curOff : Nat) (remBytes : List (BitVec 8)) (fst : FastStepState)
+      (freeSlots : List Int) (remOps : List Op) (cur' : CpsBytesCursor),
+      checkCpsBlockInsnsSuperFast ccTable cc hints hints.toArm64Hints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff term
+        count curOff remBytes fst freeSlots remOps = some cur' →
+      checkCpsBlockInsnsSuperFast ccTable cc hints' hints'.toArm64Hints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff term
+        count curOff remBytes fst freeSlots remOps = some cur' := by
+  intro hints' count
+  have hArmEq : hints'.toArm64Hints =
+      { hints.toArm64Hints with
+        maxCalleeStack := maxCallee'
+        callees := hints.toArm64Hints.callees.map (fun d => { d with stackNeed := f d }) } := by
+    simp only [hints', CpsAtomHints.toArm64Hints, filter_map_stackNeed_eq]
+  have hLeFilt : ∀ d ∈ hints.toArm64Hints.callees, f d ≤ maxCallee' := fun d hd =>
+    hLe d (List.mem_filter.mp hd).1
+  induction count using Nat.strongRecOn with
+  | ind count ih =>
+    intro curOff remBytes fst freeSlots remOps cur' hChk
+    rcases count with _ | _ | n
+    · exact hChk
+    · unfold checkCpsBlockInsnsSuperFast at hChk ⊢
+      rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+      cases hRel : relocIdx.lookup curOff with
+      | some r =>
+          simp only [hRel] at hChk ⊢
+          have hNrEq : checkCpsNoreturnCall26Fast hints' curOff r (word32Of4Bytes (b0, b1, b2, b3))
+              fst.toStepState freeSlots remOps term =
+            checkCpsNoreturnCall26Fast hints curOff r (word32Of4Bytes (b0, b1, b2, b3))
+              fst.toStepState freeSlots remOps term := rfl
+          have hInvEq : checkCpsInvokeCall26Fast hints' blkTree curOff r (word32Of4Bytes (b0, b1, b2, b3))
+              fst.toStepState freeSlots remOps term =
+            checkCpsInvokeCall26Fast hints blkTree curOff r (word32Of4Bytes (b0, b1, b2, b3))
+              fst.toStepState freeSlots remOps term := rfl
+          rw [hNrEq, hInvEq]
+          split at hChk
+          · rename_i h1; simp [h1] at hChk ⊢; exact hChk
+          · rename_i h1; simp only [h1]
+            split at hChk
+            · rename_i h2; simp [h2] at hChk ⊢; exact hChk
+            · rename_i h2; simp only [h2]
+              split at hChk
+              · rename_i h3; simp only [h3, ↓reduceIte]
+                cases remOps with
+                | nil => cases hChk
+                | cons op ops2 =>
+                    dsimp only at hChk ⊢
+                    cases hC : checkCpsCall26Rem ccTable cc hints.toArm64Hints curOff r
+                        (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                    | none => rw [hC] at hChk; cases hChk
+                    | some st' =>
+                        rw [hC] at hChk
+                        have hC' := checkCpsCall26Rem_mapCalleeStacks ccTable cc hints.toArm64Hints
+                          maxCallee' f curOff r (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState st' op hLeFilt hC
+                        rw [hArmEq, hC']
+                        exact ih 0 (by omega) (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots ops2 cur' hChk
+              · cases hChk
+      | none =>
+          simp only [hRel] at hChk ⊢
+          split at hChk
+          · rename_i hMod; simp only [hMod, ↓reduceIte]
+            cases hDec : decodeFastBytes4 b0 b1 b2 b3 with
+            | none => simp [hDec] at hChk
+            | some insn =>
+                simp only [hDec] at hChk ⊢
+                split at hChk
+                · rename_i hSvc; simp only [hSvc, ↓reduceIte]
+                  have hTermEq : checkCpsTermFast cc hints' mcfg0 initFreeSlots blkTree allInRegSaved
+                      curOff insn fst freeSlots remOps term =
+                    checkCpsTermFast cc hints mcfg0 initFreeSlots blkTree allInRegSaved
+                      curOff insn fst freeSlots remOps term := rfl
+                  rw [hTermEq]
+                  cases hT : checkCpsTermFast cc hints mcfg0 initFreeSlots blkTree allInRegSaved
+                      curOff insn fst freeSlots remOps term with
+                  | true =>
+                      simp only [hT, ↓reduceIte] at hChk ⊢; exact hChk
+                  | false =>
+                      simp only [hT, Bool.false_eq_true, ↓reduceIte] at hChk ⊢
+                      cases hStep : checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                      | stdInsn fst' ops2 | memExt fst' ops2 =>
+                          simp only [hStep] at hChk ⊢
+                          exact ih 0 (by omega) (curOff + 4) remRest fst' freeSlots ops2 cur' hChk
+                      | fallback =>
+                          simp only [hStep] at hChk ⊢
+                          cases hNr : checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                          | none => simp [hNr] at hChk
+                          | some res =>
+                              rcases res with ⟨st', fs', ops2⟩
+                              simp only [hNr] at hChk ⊢
+                              exact ih 0 (by omega) (curOff + 4) remRest _ fs' ops2 cur' hChk
+                · cases hChk
+          · cases hChk
+    · unfold checkCpsBlockInsnsSuperFast at hChk ⊢
+      rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+      cases hRel : relocIdx.lookup curOff with
+      | none =>
+          simp only [hRel] at hChk ⊢
+          split at hChk
+          · rename_i hMod; simp only [hMod, ↓reduceIte]
+            cases hDec : decodeFastBytes4 b0 b1 b2 b3 with
+            | none => simp [hDec] at hChk
+            | some insn =>
+                simp only [hDec] at hChk ⊢
+                split at hChk
+                · rename_i hSvc; simp only [hSvc, ↓reduceIte]
+                  cases hStep : checkCpsCoreNoRelocStepFast cc localBaseOff insn fst remOps with
+                  | stdInsn fst' ops2 | memExt fst' ops2 =>
+                      simp only [hStep] at hChk ⊢
+                      exact ih (n + 1) (by omega) (curOff + 4) remRest fst' freeSlots ops2 cur' hChk
+                  | fallback =>
+                      simp only [hStep] at hChk ⊢
+                      cases hNr : checkCpsNoRelocStep cc localBaseOff insn fst.toStepState freeSlots remOps with
+                      | none => simp [hNr] at hChk
+                      | some res =>
+                          rcases res with ⟨st', fs', ops2⟩
+                          simp only [hNr] at hChk ⊢
+                          exact ih (n + 1) (by omega) (curOff + 4) remRest _ fs' ops2 cur' hChk
+                · cases hChk
+          · cases hChk
+      | some r =>
+          simp only [hRel] at hChk ⊢
+          split at hChk
+          · rename_i hAd; simp only [hAd, ↓reduceIte]
+            rcases remRest with _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rem8⟩⟩⟩⟩ <;> try cases hChk
+            dsimp only at hChk ⊢
+            have hAdEq : checkCpsAdrpAddFast cc hints' relocIdx curOff r
+                (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7)) fst.toStepState remOps =
+              checkCpsAdrpAddFast cc hints relocIdx curOff r
+                (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7)) fst.toStepState remOps := rfl
+            rw [hAdEq]
+            cases hA : checkCpsAdrpAddFast cc hints relocIdx curOff r
+                (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7)) fst.toStepState remOps with
+            | none => rw [hA] at hChk; cases hChk
+            | some res =>
+                rcases res with ⟨st', ops2⟩
+                rw [hA] at hChk
+                exact ih n (by omega) (curOff + 8) rem8 _ freeSlots ops2 cur' hChk
+          · rename_i hAd; simp only [hAd, Bool.false_eq_true, ↓reduceIte] at hChk ⊢
+            split at hChk
+            · rename_i hMod; simp only [hMod, ↓reduceIte]
+              cases remOps with
+              | nil => cases hChk
+              | cons op ops2 =>
+                  dsimp only at hChk ⊢
+                  cases hC : checkCpsCall26Rem ccTable cc hints.toArm64Hints curOff r
+                      (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                  | none => rw [hC] at hChk; cases hChk
+                  | some st' =>
+                      rw [hC] at hChk
+                      have hC' := checkCpsCall26Rem_mapCalleeStacks ccTable cc hints.toArm64Hints
+                        maxCallee' f curOff r (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState st' op hLeFilt hC
+                      rw [hArmEq, hC']; dsimp only; rw [← hArmEq]
+                      exact ih (n + 1) (by omega) (curOff + 4) remRest (FastStepState.ofStepState st') freeSlots ops2 cur' hChk
+            · cases hChk
+
+private theorem checkCpsBlocksAuxSuperFast_mapCalleeStacks
+    (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
+    (mcfg0 : MachCFG Instr) (initFreeSlots : List Int)
+    (blkTree : IdxTree Arm64AtomBlockHint) (relocIdx : RelocIndex)
+    (allInRegSaved : PreservedMap Arm64Loc) (localBaseOff : Option Int)
+    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
+    let hints' : CpsAtomHints :=
+      { hints with
+        maxCalleeStack := maxCallee'
+        callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
+    ∀ (cur : CpsBytesCursor) (hs : List Arm64AtomBlockHint) (bs : List V4Block),
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints hints.toArm64Hints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff cur hs bs = true →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints' hints'.toArm64Hints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff cur hs bs = true
+  | _, [], [], _ => rfl
+  | _, [], _ :: _, h => by simp [checkCpsBlocksAuxSuperFast] at h
+  | _, _ :: _, [], h => by simp [checkCpsBlocksAuxSuperFast] at h
+  | cur, h :: hs, b :: bs, hOk => by
+      simp only [checkCpsBlocksAuxSuperFast] at hOk ⊢
+      cases hb : checkCpsBlockSuperFast atom ccTable cc hints hints.toArm64Hints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff cur h b with
+      | none => rw [hb] at hOk; cases hOk
+      | some cur' =>
+          rw [hb] at hOk
+          have hb' : checkCpsBlockSuperFast atom ccTable cc
+              { hints with
+                maxCalleeStack := maxCallee'
+                callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
+              ({ hints with
+                maxCalleeStack := maxCallee'
+                callees := hints.callees.map (fun d => { d with stackNeed := f d }) } : CpsAtomHints).toArm64Hints
+              mcfg0 initFreeSlots blkTree relocIdx allInRegSaved localBaseOff cur h b = some cur' := by
+            unfold checkCpsBlockSuperFast at hb ⊢
+            split at hb
+            · rename_i hd; simp only [hd, ↓reduceIte]; exact hb
+            · rename_i hd; simp only [hd, Bool.false_eq_true, ↓reduceIte]
+              exact checkCpsBlockInsnsSuperFast_mapCalleeStacks ccTable cc hints maxCallee' f mcfg0
+                initFreeSlots blkTree relocIdx allInRegSaved localBaseOff b.term hLe
+                h.insnsLen h.off (cpsSeekBytes atom.bytes h.off cur) _ h.freeSlots b.ops cur' hb
+          rw [hb']
+          exact checkCpsBlocksAuxSuperFast_mapCalleeStacks atom ccTable cc hints maxCallee' f mcfg0
+            initFreeSlots blkTree relocIdx allInRegSaved localBaseOff hLe cur' hs bs hOk
+
+/-- Lift a `checkCpsAtom` certificate to symbolic callee stack bounds `f` bounded by `maxCallee'`
+    without re-running `decide +kernel`. -/
+theorem checkCpsAtom_mapCalleeStacks
+    (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (fn : V4Fn) (maxCallee' : Nat) (f : Arm64AtomCalleeDesc → Nat)
+    (hChk : checkCpsAtom atom ccTable cc hints fn = true)
+    (hLe : ∀ d ∈ hints.callees, f d ≤ maxCallee') :
+    checkCpsAtom atom ccTable cc
+      { hints with
+        maxCalleeStack := maxCallee'
+        callees := hints.callees.map (fun d => { d with stackNeed := f d }) }
+      fn = true := by
+  unfold checkCpsAtom at hChk ⊢
+  simp only [Bool.and_eq_true] at hChk ⊢
+  refine ⟨hChk.1, ?_⟩
+  cases hH : hints.blocks with
+  | nil =>
+      cases hB : fn.blocks with
+      | nil => rfl
+      | cons b0 bs => simp [checkCpsBlocksAux, checkCpsBlocksAuxSuperFast, hH, hB] at hChk
+  | cons h0 hs =>
+      cases hB : fn.blocks with
+      | nil => simp [checkCpsBlocksAux, checkCpsBlocksAuxSuperFast, hH, hB] at hChk
+      | cons b0 bs =>
+          have h2 : checkCpsBlocksAuxSuperFast atom ccTable cc hints hints.toArm64Hints
+              (mcfgOfBase 0#64 fn.entry hints.blocks)
+              (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+              (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+              (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+              (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+              (0, atom.bytes) (h0 :: hs) (b0 :: bs) = true := by
+            have := hChk.2
+            rw [hH, hB] at this
+            simpa [checkCpsBlocksAux, ← hH] using this
+          have hRes := checkCpsBlocksAuxSuperFast_mapCalleeStacks atom ccTable cc hints maxCallee' f
+            (mcfgOfBase 0#64 fn.entry hints.blocks)
+            (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+            (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+            (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+            (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+            hLe (0, atom.bytes) (h0 :: hs) (b0 :: bs) h2
+          simpa [checkCpsBlocksAux, hH] using hRes
 
 /-! ## Standalone `.call26` CPS / Veneer Stepping Theorem -/
 
@@ -645,6 +1300,7 @@ theorem step_atom_call26_cps {onExit : ProcessOutcome → Prop}
     obtain ⟨hrange, rfl⟩ := hprop'
     obtain ⟨inst, hdec, heval⟩ := decode_branchWord_bl_eval rb hw0 hrange
     have hstep1 := Reaches.step_evalPureInstr (onExit := onExit) hpcAl hdec heval
+      (hcpu := by rw [Option.some.inj (hdec.symm.trans (decode_branchWord_bl hw0 hrange))]; rfl)
     refine Reaches.bind_at (nextPc := dest) (Q := ctx ∗ regsOwn { rb with x30 := pc + 4#64 } ∗ R) ?_ ?_
     · refine Reaches.conseq (by sep_perm) (fun _ => by sep_perm) (Reaches.frame (ctx ∗ R) hstep1)
     · cases hv : pl.veneerAt atom.id off with
@@ -766,6 +1422,7 @@ theorem step_atom_call26_cps {onExit : ProcessOutcome → Prop}
             · obtain ⟨instB, hdecB, hevalB⟩ :=
                 decode_branchWord_b_eval (w := 0x14000000#32) { rb with x30 := pc + 4#64 } (by decide) hbr
               have hstepB := Reaches.step_evalPureInstr (onExit := onExit) hvAl hdecB hevalB
+                (hcpu := by rw [Option.some.inj (hdecB.symm.trans (decode_branchWord_b (w := 0x14000000#32) (by decide) hbr))]; rfl)
               refine Reaches.bind_at (nextPc := tgt)
                 (Q := ctx ∗ regsOwn { rb with x30 := pc + 4#64 } ∗ R) ?_ ?_
               · refine Reaches.conseq (by sep_perm) (fun _ => by sep_perm)
@@ -2558,6 +3215,292 @@ private theorem cps_wpAtEffAt_bind_bupd_wand
     ipm intro hW
     ipm goal exact hW
 
+private theorem cps_checkCpsAdrpAdd_ops_sub {atom : CodeAtom} {cc : CallConv Arm64Loc}
+    {hints : CpsAtomHints} {curOff : Nat} {st st' : Arm64StepState} {remOps ops2 : List Op}
+    (h : checkCpsAdrpAdd atom cc hints curOff st remOps = some (st', ops2)) :
+    ∀ o ∈ ops2, o ∈ remOps := by
+  unfold checkCpsAdrpAdd at h
+  cases hR : relaxableAdrpAddAt atom curOff <;> rw [hR] at h
+  · simp at h
+  · cases remOps with
+    | nil => simp at h
+    | cons op rest =>
+        cases op with
+        | pure e args =>
+            cases e <;> cases args <;> simp at h
+            rename_i sym addend
+            cases hF : hints.adrpSyms.find? _ <;> rw [hF] at h
+            · simp at h
+            · simp only [] at h
+              cases hU : checkGprWriteUpdate cc st _ _ 0 <;> rw [hU] at h
+              · simp at h
+              · simp only [Option.some.injEq, Prod.mk.injEq] at h
+                rw [← h.2]
+                intro o ho; exact List.mem_cons_of_mem _ ho
+        | _ => simp at h
+
+private theorem cps_bindMissingSvcArgs_ops_sub :
+    ∀ (locs : List Arm64Loc) (lm lm' : LocMap Arm64Loc) (n n' : Nat) (remOps opsRest : List Op),
+      bindMissingSvcArgs locs lm n remOps = some (lm', n', opsRest) →
+      ∀ o ∈ opsRest, o ∈ remOps
+  | [], _, _, _, _, _, _, h => by
+      simp only [bindMissingSvcArgs, Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.2.2]; intro o ho; exact ho
+  | l :: ls, lm, lm', n, n', remOps, opsRest, h => by
+      simp only [bindMissingSvcArgs] at h
+      cases hL : arm64Lookup lm l with
+      | some _ =>
+          rw [hL] at h
+          exact cps_bindMissingSvcArgs_ops_sub ls lm lm' n n' remOps opsRest h
+      | none =>
+          rw [hL] at h
+          cases remOps with
+          | nil => simp at h
+          | cons op rest =>
+              cases op with
+              | undef ty =>
+                  cases ty with
+                  | int w =>
+                      cases w with
+                      | w64 =>
+                          intro o ho
+                          exact List.mem_cons_of_mem _
+                            (cps_bindMissingSvcArgs_ops_sub ls _ lm' (n + 1) n' rest opsRest h o ho)
+                      | _ => simp at h
+                  | _ => simp at h
+              | _ => simp at h
+
+private theorem cps_checkArm64AtomSvc_ops_sub {cc : CallConv Arm64Loc} {insn : Instr}
+    {st st' : Arm64StepState} {remOps ops2 : List Op}
+    (h : checkArm64AtomSvc cc insn st remOps = some (st', ops2)) :
+    ∀ o ∈ ops2, o ∈ remOps := by
+  unfold checkArm64AtomSvc at h
+  cases insn with
+  | system isEx imm =>
+      cases isEx with
+      | true => simp at h
+      | false =>
+          by_cases h0 : imm = 0#16
+          · subst h0
+            cases remOps with
+            | nil =>
+                simp only at h
+                cases hB : bindMissingSvcArgs arm64SyscallArgLocs st.locMap 0 [] with
+                | none => rw [hB] at h; simp at h
+                | some res =>
+                    rcases res with ⟨lmB, nB, opsA⟩
+                    rw [hB] at h
+                    cases opsA with
+                    | nil => simp at h
+                    | cons op0 rest0 =>
+                        cases op0 with
+                        | syscall _ _ =>
+                            have hMem := cps_bindMissingSvcArgs_ops_sub arm64SyscallArgLocs
+                              st.locMap lmB 0 nB [] (.syscall _ _ :: rest0) hB
+                            cases hMem _ (List.mem_cons_self ..)
+                        | _ => simp at h
+            | cons op rest =>
+                cases op with
+                | syscall nr args =>
+                    simp only at h
+                    split at h
+                    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+                      rw [← h.2]; intro o ho; exact List.mem_cons_of_mem _ ho
+                    · cases h
+                | _ =>
+                    simp only at h
+                    cases hB : bindMissingSvcArgs arm64SyscallArgLocs st.locMap 0 (_ :: rest) with
+                    | none => rw [hB] at h; simp at h
+                    | some res =>
+                        rcases res with ⟨lmB, nB, opsA⟩
+                        rw [hB] at h
+                        cases opsA with
+                        | nil => simp at h
+                        | cons op0 rest0 =>
+                            cases op0 with
+                            | syscall nr args =>
+                                simp only at h
+                                split at h
+                                · simp only [Option.some.injEq, Prod.mk.injEq] at h
+                                  rw [← h.2]
+                                  have hSub := cps_bindMissingSvcArgs_ops_sub arm64SyscallArgLocs
+                                    st.locMap lmB 0 nB _ (.syscall nr args :: rest0) hB
+                                  intro o ho; exact hSub o (List.mem_cons_of_mem _ ho)
+                                · cases h
+                            | _ => simp at h
+          · simp [h0] at h
+  | _ => simp at h
+
+private theorem cps_checkCpsNoRelocStep_ops_sub {cc : CallConv Arm64Loc} {localBaseOff? : Option Int}
+    {insn : Instr} {st st' : Arm64StepState} {freeSlots freeSlots' : List Int} {remOps ops2 : List Op}
+    (h : checkCpsNoRelocStep cc localBaseOff? insn st freeSlots remOps = some (st', freeSlots', ops2)) :
+    ∀ o ∈ ops2, o ∈ remOps := by
+  unfold checkCpsNoRelocStep at h
+  cases hNR : checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps with
+  | none =>
+      rw [hNR] at h
+      cases hB : findArm64BfxilSplit cc insn st remOps with
+      | none => rw [hB] at h; cases h
+      | some p =>
+          rcases p with ⟨st1, ops1, ops2'⟩
+          rw [hB] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+          rw [← h.2.2]
+          unfold findArm64BfxilSplit at hB
+          match remOps, hB with
+          | o1 :: o2 :: o3 :: rest, hB =>
+              dsimp only at hB
+              cases hC : checkArm64BfxilInsn cc insn st [o1, o2, o3] with
+              | none => rw [hC] at hB; simp at hB
+              | some st0 =>
+                  rw [hC] at hB; simp only [Option.some.injEq, Prod.mk.injEq] at hB
+                  rw [← hB.2.2]
+                  intro o ho; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ho))
+          | [], hB | [_], hB | [_, _], hB => simp at hB
+  | some r =>
+      rw [hNR] at h; simp only [Option.some.injEq] at h; subst h
+      unfold checkArm64AtomNoRelocStep at hNR
+      split at hNR
+      · cases hNR
+      cases h1 : checkArm64PrologueStpSpill cc insn st with
+      | some p =>
+          rcases p with ⟨eaOff, st1⟩
+          rw [h1] at hNR; dsimp only at hNR
+          split at hNR
+          · cases hR1 : removeSlot? eaOff freeSlots with
+            | none => rw [hR1] at hNR; cases hNR
+            | some fs1 =>
+                rw [hR1] at hNR; dsimp only at hNR
+                cases hR2 : removeSlot? (eaOff + 8) fs1 with
+                | none => rw [hR2] at hNR; cases hNR
+                | some fs2 =>
+                    rw [hR2] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+                    rw [← hNR.2.2]; intro o ho; exact ho
+          · cases hNR
+      | none =>
+      rw [h1] at hNR
+      cases h2 : checkArm64PrologueStrSpill cc insn st with
+      | some p =>
+          rcases p with ⟨eaOff, st1⟩
+          rw [h2] at hNR; dsimp only at hNR
+          split at hNR
+          · cases hR1 : removeSlot? eaOff freeSlots with
+            | none => rw [hR1] at hNR; cases hNR
+            | some fs1 =>
+                rw [hR1] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+                rw [← hNR.2.2]; intro o ho; exact ho
+          · cases hNR
+      | none =>
+      rw [h2] at hNR
+      cases h3 : checkArm64EpilogueLdpReload cc insn st with
+      | some p =>
+          rcases p with ⟨eaOff, st1⟩
+          rw [h3] at hNR; dsimp only at hNR
+          split at hNR
+          · simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+            rw [← hNR.2.2]; intro o ho; exact ho
+          · cases hNR
+      | none =>
+      rw [h3] at hNR
+      cases h4 : checkArm64EpilogueLdrReload cc insn st with
+      | some p =>
+          rcases p with ⟨eaOff, st1⟩
+          rw [h4] at hNR; dsimp only at hNR
+          split at hNR
+          · simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+            rw [← hNR.2.2]; intro o ho; exact ho
+          · cases hNR
+      | none =>
+      rw [h4] at hNR; dsimp only at hNR
+      cases h5 : checkArm64AtomSvc cc insn st remOps with
+      | some p =>
+          rcases p with ⟨st1, opsRest⟩
+          rw [h5] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+          rw [← hNR.2.2]
+          exact cps_checkArm64AtomSvc_ops_sub h5
+      | none =>
+      rw [h5] at hNR; dsimp only at hNR
+      by_cases hIrr : insnPcIrrel insn = true
+      · simp only [hIrr, ↓reduceIte] at hNR
+        cases h6 : findArm64InsnSplit .erased cc 0#64 insn st remOps with
+        | some p =>
+            rcases p with ⟨st1, ops1, ops2'⟩
+            rw [h6] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+            rw [← hNR.2.2]
+            have ⟨_, hApp⟩ := findArm64InsnSplit_sound .erased cc 0#64 insn st st1 remOps ops1 ops2' h6
+            intro o ho; rw [← hApp]; exact List.mem_append_right _ ho
+        | none =>
+        rw [h6] at hNR; dsimp only at hNR
+        cases h7 : findArm64MemExtInsnSplit cc localBaseOff? insn st remOps with
+        | some p =>
+            rcases p with ⟨st1, ops1, ops2'⟩
+            rw [h7] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+            rw [← hNR.2.2]
+            have ⟨_, hApp⟩ := cps_findArm64MemExtInsnSplit_sound cc localBaseOff? insn st st1 remOps ops1 ops2' h7
+            intro o ho; rw [← hApp]; exact List.mem_append_right _ ho
+        | none =>
+        rw [h7] at hNR; dsimp only at hNR
+        cases h9 : checkArm64AtomMovkUndef cc insn st remOps with
+        | none =>
+            rw [h9] at hNR; dsimp only at hNR
+            cases hLB : localBaseOff? with
+            | none => rw [hLB] at hNR; simp at hNR
+            | some baseOff =>
+                rw [hLB] at hNR; simp only [Option.bind_some] at hNR
+                cases hSpF : checkArm64AtomSpFlagsStep cc baseOff insn st remOps with
+                | none => rw [hSpF] at hNR; simp at hNR
+                | some p =>
+                    rcases p with ⟨stF, opsF⟩
+                    rw [hSpF] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+                    rw [← hNR.2.2]
+                    rcases cps_checkArm64AtomSpFlagsStep_elim hSpF with ⟨rest, st1, ops1, rfl, hSplit, rfl⟩
+                    obtain ⟨_, hApp⟩ := cps_findArm64FlagsSplit_sound cc insn _ st1 rest ops1 opsF hSplit
+                    intro o ho; rw [← hApp]; exact List.mem_cons_of_mem _ (List.mem_append_right _ ho)
+        | some p =>
+            rcases p with ⟨st1, ops2'⟩
+            rw [h9] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
+            rw [← hNR.2.2]
+            unfold checkArm64AtomMovkUndef at h9
+            cases insn with
+            | moveWide w opK rd imm16 hw =>
+                cases opK with
+                | MOVK =>
+                    dsimp only at h9
+                    cases hLoc : Arm64Loc.ofReg? rd with
+                    | none => rw [hLoc] at h9; simp at h9
+                    | some l =>
+                        rw [hLoc] at h9; dsimp only at h9
+                        cases hU : checkArm64AtomUndefLocs cc [l] st remOps with
+                        | none => rw [hU] at h9; simp at h9
+                        | some uRes =>
+                            rcases uRes with ⟨stU, opsU⟩
+                            rw [hU] at h9; dsimp only at h9
+                            cases hM : findArm64InsnSplit .erased cc 0#64 (.moveWide w .MOVK rd imm16 hw) stU opsU with
+                            | none => rw [hM] at h9; simp at h9
+                            | some mRes =>
+                                rcases mRes with ⟨st2, ops1, ops2''⟩
+                                rw [hM] at h9; simp only [Option.some.injEq, Prod.mk.injEq] at h9
+                                rw [← h9.2]
+                                have ⟨_, hApp⟩ := findArm64InsnSplit_sound .erased cc 0#64
+                                  (.moveWide w .MOVK rd imm16 hw) stU st2 opsU ops1 ops2'' hM
+                                intro o ho
+                                have hoU : o ∈ opsU := by rw [← hApp]; exact List.mem_append_right _ ho
+                                cases remOps with
+                                | nil => simp [checkArm64AtomUndefLocs] at hU
+                                | cons op0 rest0 =>
+                                    cases op0 with
+                                    | undef ty =>
+                                        simp only [checkArm64AtomUndefLocs] at hU
+                                        split at hU
+                                        · simp only [Option.some.injEq, Prod.mk.injEq] at hU
+                                          rw [← hU.2] at hoU
+                                          exact List.mem_cons_of_mem _ hoU
+                                        · cases hU
+                                    | _ => simp [checkArm64AtomUndefLocs] at hU
+                | _ => simp at h9
+            | _ => simp at h9
+      · have hIrrF : insnPcIrrel insn = false := Bool.eq_false_iff.mpr hIrr
+        simp only [hIrrF, Bool.false_eq_true, ↓reduceIte] at hNR; cases hNR
+
 private theorem cps_checkNoRelocStep_sound {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx]
     {cc : CallConv Arm64Loc} {localBaseOff? : Option Int}
@@ -2668,6 +3611,9 @@ private theorem cps_checkNoRelocStep_sound {onExit : ProcessOutcome → Prop}
       obtain ⟨hSt0, hFs0, hOps0⟩ := hStep
       cases hSt0; cases hFs0; cases hOps0
       unfold checkArm64AtomNoRelocStep at hNR
+      split at hNR
+      · cases hNR
+      rename_i hBaseNotFalse
       -- 1. Prologue STP spill
       cases hStp : checkArm64PrologueStpSpill cc insn st with
       | some p =>
@@ -2912,16 +3858,14 @@ private theorem cps_checkNoRelocStep_sound {onExit : ProcessOutcome → Prop}
             cases h1; cases h2; cases h3
             rw [cps_findArm64InsnSplit_pcIrrel cc 0#64 pc insn st remOps hIrrel] at hStd
             obtain ⟨hChk, hApp⟩ := findArm64InsnSplit_sound .erased cc pc insn st st' remOps ops1 ops2 hStd
-            exact hOfInsnSim ops1 hApp rfl (checkArm64Insn_sound .erased ctx cc pc insn st st' ops1 hChk)
+            exact hOfInsnSim ops1 hApp rfl (checkArm64Insn_sound .erased ctx cc pc insn st st' ops1 hChk
+              (fun h => by simp [h] at hBaseNotFalse))
         | none =>
             rw [hStd] at hNR; dsimp only at hNR
             cases hExt : findArm64MemExtInsnSplit cc localBaseOff? insn st remOps with
             | none =>
                 rw [hExt] at hNR; dsimp only at hNR
-                cases hStxr : findArm64StxrInsnSplit cc insn st remOps with
-                | none =>
-                    rw [hStxr] at hNR; dsimp only at hNR
-                    cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
+                cases hMovk : checkArm64AtomMovkUndef cc insn st remOps with
                     | none =>
                         rw [hMovk] at hNR; dsimp only at hNR
                         cases hLB : localBaseOff? with
@@ -3150,13 +4094,6 @@ private theorem cps_checkNoRelocStep_sound {onExit : ProcessOutcome → Prop}
                                         | _ => simp [checkArm64AtomUndefLocs] at hMovk
                             | MOVZ | MOVN => simp [checkArm64AtomMovkUndef] at hMovk
                         | _ => simp [checkArm64AtomMovkUndef] at hMovk
-                | some p =>
-                    rcases p with ⟨st1, ops1, ops2'⟩
-                    rw [hStxr] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
-                    obtain ⟨h1, h2, h3⟩ := hNR
-                    cases h1; cases h2; cases h3
-                    obtain ⟨hChk, hApp⟩ := cps_findArm64StxrInsnSplit_sound cc insn st st' remOps ops1 ops2 hStxr
-                    exact hOfInsnSim ops1 hApp rfl (checkArm64StxrInsn_eff_sound .erased ctx cc pc insn st st' ops1 hChk)
             | some p =>
                 rcases p with ⟨st1, ops1, ops2'⟩
                 rw [hExt] at hNR; simp only [Option.some.injEq, Prod.mk.injEq] at hNR
@@ -4220,6 +5157,195 @@ private theorem cps_checkTermFreeSlots_wpTerm_nonRet {blocks : List Arm64AtomBlo
   | tailCall sym cc args => exact False.elim (hNonTail sym cc args rfl)
   | tailCallInd fp cc args => exact False.elim (hNonTailInd fp cc args rfl)
 
+private theorem cps_l1StepRel_toStepState (cfg : Arm64CallCfg) (cc : CallConv Arm64Loc)
+    (fs : FrameState Arm64Loc) {fst : FastStepState} {st : Arm64StepState}
+    (hRel : FastStepState.Rel fst st) (env : List Val) (s : _root_.Arm64.State) :
+    L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
+        st.locMap st.savedMap st.retState env [] s =
+      L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset fst.toStepState.spOffset)
+        fst.toStepState.locMap fst.toStepState.savedMap fst.toStepState.retState env [] s := by
+  have hLoc := FastStepState.toStepState_locEq hRel
+  rw [show fst.toStepState.spOffset = st.spOffset from hRel.2.1,
+      show fst.toStepState.savedMap = st.savedMap from hRel.2.2.1,
+      show fst.toStepState.retState = st.retState from hRel.2.2.2.2.1]
+  exact l1StepRel_locMap_equiv .erased cfg cc (fs.withSpOffset st.spOffset)
+    (fun l => (hLoc l).symm) st.savedMap st.retState env [] s
+
+private theorem checkCpsAdrpAddFast_eq (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (curOff : Nat) (r1 : RelocSite) (w0 w1 : BitVec 32)
+    (st : Arm64StepState) (remOps : List Op)
+    (hRel : relocSiteAt atom.relocs curOff = some r1)
+    (hw0 : w0 = Arm64.word32OfBytesLE atom.bytes curOff)
+    (hw1 : w1 = Arm64.word32OfBytesLE atom.bytes (curOff + 4)) :
+    checkCpsAdrpAddFast cc hints (RelocIndex.ofList atom.relocs) curOff r1 w0 w1 st remOps =
+      checkCpsAdrpAdd atom cc hints curOff st remOps := by
+  unfold checkCpsAdrpAddFast checkCpsAdrpAdd
+  rw [relaxableAdrpAddFast_eq atom curOff r1 w0 w1 hRel hw0 hw1]
+
+private theorem checkCpsNoreturnCall26Fast_sound {atom : CodeAtom} {hints : CpsAtomHints}
+    {curOff : Nat} {r : RelocSite} {w0 : BitVec 32} {st : Arm64StepState}
+    {freeSlots : List Int} {remOps : List Op} {term : Term}
+    (hRel : relocSiteAt atom.relocs curOff = some r)
+    (hw0 : w0 = Arm64.word32OfBytesLE atom.bytes curOff)
+    (hFast : checkCpsNoreturnCall26Fast hints curOff r w0 st freeSlots remOps term = true) :
+    checkCpsNoreturnCall26 atom hints curOff st freeSlots remOps term = true := by
+  unfold checkCpsNoreturnCall26Fast at hFast
+  unfold checkCpsNoreturnCall26
+  cases remOps with
+  | cons _ _ => cases hFast
+  | nil =>
+      cases term with
+      | tailCall sym ccId argVars =>
+          rw [hRel]; dsimp only at hFast ⊢
+          cases hFind : hints.cpsCalls.find? (fun d =>
+              (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+              (d.target == r.target) && (d.addend == r.addend)) with
+          | none => rw [hFind] at hFast; cases hFast
+          | some d =>
+              rw [hFind] at hFast; dsimp only at hFast ⊢
+              simp only [Bool.and_eq_true] at hFast ⊢
+              rcases hFast with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hKind, hOff⟩, hW⟩, hSp⟩, hAl⟩, hSav⟩, hRet⟩, hPerm⟩, hWf⟩, hArgs⟩, hLocs⟩
+              have hNotPair : isInRelaxablePair atom curOff = false :=
+                isInRelaxablePair_false_of_call26 hRel (beq_iff_eq.mp hKind)
+              rw [← hw0, hNotPair]
+              exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hKind, hOff⟩, rfl⟩, hW⟩, hSp⟩, hAl⟩, hSav⟩, hRet⟩, hPerm⟩, hWf⟩, hArgs⟩, hLocs⟩
+      | _ => cases hFast
+
+private theorem checkCpsInvokeCall26Fast_sound {atom : CodeAtom} {hints : CpsAtomHints}
+    {curOff : Nat} {r : RelocSite} {w0 : BitVec 32} {st : Arm64StepState}
+    {freeSlots : List Int} {remOps : List Op} {term : Term}
+    (hRel : relocSiteAt atom.relocs curOff = some r)
+    (hw0 : w0 = Arm64.word32OfBytesLE atom.bytes curOff)
+    (hFast : checkCpsInvokeCall26Fast hints (IdxTree.ofList hints.blocks) curOff r w0 st freeSlots remOps term = true) :
+    checkCpsInvokeCall26 atom hints curOff st freeSlots remOps term = true := by
+  unfold checkCpsInvokeCall26Fast at hFast
+  unfold checkCpsInvokeCall26
+  cases remOps with
+  | nil => cases hFast
+  | cons op rest =>
+      cases rest with
+      | cons _ _ => simp at hFast
+      | nil =>
+          cases op with
+          | call sym ccId argVars =>
+              cases term with
+              | condBr c lpBlk lpArgs normBlk normArgs =>
+                  by_cases hc : c = 2
+                  · subst hc
+                    have hFast' : (match hints.invokes.find? (fun d =>
+                          (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+                          (d.target == r.target) && (d.addend == r.addend)) with
+                        | none => false
+                        | some d =>
+                            match (IdxTree.ofList hints.blocks).get? normBlk, (IdxTree.ofList hints.blocks).get? lpBlk with
+                            | some bhNorm, some bhLp =>
+                                let surv := LocMap.shift
+                                  (st.locMap.filter fun p => arm64AtomCallSurvivingLoc p.1) 3
+                                let normLm : LocMap Arm64Loc :=
+                                  (Arm64Loc.x0, 1) :: surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0)
+                                let lpLm : LocMap Arm64Loc :=
+                                  (Arm64Loc.x1, 0) :: (Arm64Loc.x0, 1) ::
+                                    surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0 && !arm64LocEq p.1 Arm64Loc.x1)
+                                let retSpilled : Bool :=
+                                  match st.retState with | .spilled _ _ => true | .inReg => false
+                                (r.kind == .call26) &&
+                                decide (r.offset = curOff) &&
+                                ((w0 &&& 0xfc000000#32) == 0x94000000#32) &&
+                                decide (st.spOffset = d.spOff) &&
+                                decide (d.spOff % 16 = 0) &&
+                                arm64SavedMapEq st.savedMap d.saved &&
+                                SavedLocState.beq st.retState d.retState &&
+                                permSlots freeSlots d.freeSlots &&
+                                retSpilled &&
+                                cpsSavedMapWellFormed st.savedMap &&
+                                arm64V8To15InReg st.savedMap &&
+                                !(d.argLocs.any fun l => arm64LocEq l Arm64Loc.x30 || arm64LocEq l Arm64Loc.x16) &&
+                                checkLocsVars st.locMap d.argLocs argVars &&
+                                (bhNorm.off == curOff + 4) &&
+                                decide (st.spOffset = bhNorm.spOff) &&
+                                arm64SavedMapEq st.savedMap bhNorm.saved &&
+                                SavedLocState.beq st.retState bhNorm.retState &&
+                                permSlots freeSlots bhNorm.freeSlots &&
+                                checkTargetArgs normLm bhNorm.entryLocs normArgs &&
+                                (bhLp.off == d.lpOff) &&
+                                decide (st.spOffset = bhLp.spOff) &&
+                                arm64SavedMapEq st.savedMap bhLp.saved &&
+                                SavedLocState.beq st.retState bhLp.retState &&
+                                permSlots freeSlots bhLp.freeSlots &&
+                                checkTargetArgs lpLm bhLp.entryLocs lpArgs
+                            | _, _ => false) = true := hFast
+                    change (match relocSiteAt atom.relocs curOff with
+                      | none => false
+                      | some r =>
+                          match hints.invokes.find? (fun d =>
+                              (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+                              (d.target == r.target) && (d.addend == r.addend)) with
+                          | none => false
+                          | some d =>
+                              match hints.blocks[normBlk]?, hints.blocks[lpBlk]? with
+                              | some bhNorm, some bhLp =>
+                                  let w0 := Arm64.word32OfBytesLE atom.bytes curOff
+                                  let surv := LocMap.shift
+                                    (st.locMap.filter fun p => arm64AtomCallSurvivingLoc p.1) 3
+                                  let normLm : LocMap Arm64Loc :=
+                                    (Arm64Loc.x0, 1) :: surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0)
+                                  let lpLm : LocMap Arm64Loc :=
+                                    (Arm64Loc.x1, 0) :: (Arm64Loc.x0, 1) ::
+                                      surv.filter (fun p => !arm64LocEq p.1 Arm64Loc.x0 && !arm64LocEq p.1 Arm64Loc.x1)
+                                  let retSpilled : Bool :=
+                                    match st.retState with | .spilled _ _ => true | .inReg => false
+                                  (r.kind == .call26) &&
+                                  decide (r.offset = curOff) &&
+                                  !isInRelaxablePair atom curOff &&
+                                  ((w0 &&& 0xfc000000#32) == 0x94000000#32) &&
+                                  decide (st.spOffset = d.spOff) &&
+                                  decide (d.spOff % 16 = 0) &&
+                                  arm64SavedMapEq st.savedMap d.saved &&
+                                  SavedLocState.beq st.retState d.retState &&
+                                  permSlots freeSlots d.freeSlots &&
+                                  retSpilled &&
+                                  cpsSavedMapWellFormed st.savedMap &&
+                                  arm64V8To15InReg st.savedMap &&
+                                  !(d.argLocs.any fun l => arm64LocEq l Arm64Loc.x30 || arm64LocEq l Arm64Loc.x16) &&
+                                  checkLocsVars st.locMap d.argLocs argVars &&
+                                  (bhNorm.off == curOff + 4) &&
+                                  decide (st.spOffset = bhNorm.spOff) &&
+                                  arm64SavedMapEq st.savedMap bhNorm.saved &&
+                                  SavedLocState.beq st.retState bhNorm.retState &&
+                                  permSlots freeSlots bhNorm.freeSlots &&
+                                  checkTargetArgs normLm bhNorm.entryLocs normArgs &&
+                                  (bhLp.off == d.lpOff) &&
+                                  decide (st.spOffset = bhLp.spOff) &&
+                                  arm64SavedMapEq st.savedMap bhLp.saved &&
+                                  SavedLocState.beq st.retState bhLp.retState &&
+                                  permSlots freeSlots bhLp.freeSlots &&
+                                  checkTargetArgs lpLm bhLp.entryLocs lpArgs
+                              | _, _ => false) = true
+                    rw [hRel]; dsimp only
+                    cases hFind : hints.invokes.find? (fun d =>
+                        (d.off == curOff) && (d.sym == sym) && (d.ccId == ccId) &&
+                        (d.target == r.target) && (d.addend == r.addend)) with
+                    | none => rw [hFind] at hFast'; cases hFast'
+                    | some d =>
+                        rw [hFind] at hFast'; dsimp only at hFast' ⊢
+                        rw [IdxTree.get?_ofList, IdxTree.get?_ofList] at hFast'
+                        cases hBn : hints.blocks[normBlk]? with
+                        | none => rw [hBn] at hFast'; cases hFast'
+                        | some bhNorm =>
+                            cases hBl : hints.blocks[lpBlk]? with
+                            | none => rw [hBn, hBl] at hFast'; cases hFast'
+                            | some bhLp =>
+                                rw [hBn, hBl] at hFast'; dsimp only at hFast' ⊢
+                                simp only [Bool.and_eq_true] at hFast' ⊢
+                                rcases hFast' with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hKind, h0⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩
+                                have hNotPair : isInRelaxablePair atom curOff = false :=
+                                  isInRelaxablePair_false_of_call26 hRel (beq_iff_eq.mp hKind)
+                                rw [← hw0, hNotPair]
+                                exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hKind, h0⟩, rfl⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩
+                  · rcases c with _ | _ | _ | _ <;> simp at hc hFast
+              | _ => simp at hFast
+          | _ => simp at hFast
+
 private theorem cps_checkCpsBlockInsns_sound {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {ccTable : CallConvTable Arm64Loc} {cc : CallConv Arm64Loc}
@@ -4268,11 +5394,19 @@ private theorem cps_checkCpsBlockInsns_sound {onExit : ProcessOutcome → Prop}
        jump tgt tgtArgs) ⊢
       WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 bh.off) finalPost)
     (term : Term) :
-    ∀ (count : Nat) (off : Nat) (st : Arm64StepState) (freeSlots : List Int)
-      (remOps : List Op) (fs : FrameState Arm64Loc) (env : List Val) (s : _root_.Arm64.State),
-      checkCpsBlockInsns atom ccTable cc hints (mcfgOfBase 0#64 fnEntry hints.blocks)
-        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks) term
-        count off st freeSlots remOps = true →
+    ∀ (count : Nat) (off : Nat) (remBytes : List (BitVec 8))
+      (fst : FastStepState) (st : Arm64StepState) (freeSlots : List Int)
+      (remOps : List Op) (fs : FrameState Arm64Loc) (env : List Val) (s : _root_.Arm64.State)
+      (cur' : CpsBytesCursor),
+      remBytes = atom.bytes.drop off →
+      FastStepState.Rel fst st →
+      checkCpsBlockInsnsSuperFast ccTable cc hints hints.toArm64Hints
+        (mcfgOfBase 0#64 fnEntry hints.blocks)
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+        (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+        (some (frameChunksLocalBaseOff hints.frameSize hints.chunks)) term
+        count off remBytes fst freeSlots remOps = some cur' →
       CpsFsCompat rb0 (frameChunksAb rb0.sp hints.frameSize hints.chunks) fs →
       (effErased ∗ ctx ∗
        L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
@@ -4299,7 +5433,7 @@ private theorem cps_checkCpsBlockInsns_sound {onExit : ProcessOutcome → Prop}
   let blkRet : BlockId → SavedLocState := fun id =>
     match hints.blocks[id]? with | some b => b.retState | none => .inReg
   let postBupd : List Val → SepProp := fun rets => |==> (allocaRes fnAllocas ab ∗ retPost rets)
-  -- Shared 1-instruction helpers (for call26 and noReloc steps in both `count = 1` and `count = n + 2`)
+  -- Shared 1-instruction helpers (for call26, fast core ALU/Mem/MemExt, and fallback noReloc steps)
   have hStepCall26 : ∀ (off : Nat) (st st' : Arm64StepState) (freeSlots : List Int)
       (op : Op) (ops2 : List Op) (fs : FrameState Arm64Loc) (env : List Val) (s : _root_.Arm64.State),
       checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off st op = some st' →
@@ -4441,392 +5575,705 @@ private theorem cps_checkCpsBlockInsns_sound {onExit : ProcessOutcome → Prop}
         (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) hCompat.2.2.1
     ipm goal apply by hNext s' env'
     ipm frame!
+  have hStepFastCore : ∀ (off : Nat) (insn : Instr) (fst fst' : FastStepState)
+      (st : Arm64StepState) (freeSlots : List Int) (remOps ops2 : List Op)
+      (fs : FrameState Arm64Loc) (env : List Val) (s : _root_.Arm64.State),
+      off % 4 = 0 ∧ off + 4 ≤ atom.bytes.length →
+      relocSiteAt atom.relocs off = none →
+      Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some insn →
+      (insn = .system false 0#16 → Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord) →
+      FastStepState.Rel fst st →
+      (checkCpsCoreNoRelocStepFast cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+          insn fst remOps = .stdInsn fst' ops2 ∨
+       checkCpsCoreNoRelocStepFast cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+          insn fst remOps = .memExt fst' ops2) →
+      CpsFsCompat rb0 ab fs →
+      (∀ (st' : Arm64StepState) (s' : _root_.Arm64.State) (env' : List Val),
+        FastStepState.Rel fst' st' →
+        (effErased ∗ ctx ∗
+         L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st'.spOffset)
+           st'.locMap st'.savedMap st'.retState env' [] s' ∗
+         freeSlotsRes rb0.sp freeSlots ∗
+         frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+         StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+         wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) ops2 env'
+           (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) ⊢
+        WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4)) finalPost) →
+      (effErased ∗ ctx ∗
+       L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
+         st.locMap st.savedMap st.retState env [] s ∗
+       freeSlotsRes rb0.sp freeSlots ∗
+       frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+       StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+       wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+         (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
+      WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 off) finalPost := by
+    intro off insn fst fst' st freeSlots remOps ops2 fs env s hBounds hRel hDec hSvcOk hFRel hCore hCompat hNext
+    let pc := pl.atomAddr atom.id + BitVec.ofNat 64 off
+    have hPc4 : pc + 4#64 = pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4) := by
+      dsimp only [pc]; rw [BitVec.add_assoc, BitVec.ofNat_add]
+    have hDecAt : ctx ⊢ arm64DecodedAt pc insn :=
+      Entails.trans hCode (cps_codeAtomLoaded_arm64DecodedAt hBounds.1 hBounds.2 hRel hAlign hDec hSvcOk)
+    let k := fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'
+    have hFinish : ∀ (ops1 : List Op) (st' : Arm64StepState),
+        remOps = ops1 ++ ops2 →
+        FastStepState.Rel fst' st' →
+        (l1Ctx arm64L0Machine .erased ctx ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
+          L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
+            st.locMap st.savedMap st.retState env [] s ∗
+          wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops1 env
+            (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k) ⊢
+          arm64L0Machine.wpAtEffAt (fun out _ => onExit out) pc (pc + 4#64)
+            (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+              L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st'.spOffset }
+                st'.locMap st'.savedMap st'.retState env' tr' s' ∗
+              wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k)) →
+        (effErased ∗ ctx ∗
+         L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
+           st.locMap st.savedMap st.retState env [] s ∗
+         freeSlotsRes rb0.sp freeSlots ∗
+         frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+         StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+         wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env k) ⊢
+        WpAtEff (fun out _ => onExit out) pc finalPost := by
+      intro ops1 st' hApp hRel' hRun
+      have hAppWp : wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) remOps env k =
+          wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops1 env
+            (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k) := by
+        rw [hApp]; exact wpOps_append arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops1 ops2 env k
+      ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
+      ipm have hMode consuming hEff by
+        (show effErased ⊢ arm64ModeCtx .erased from AtomSep.effErased_to_channels)
+      ipm have pers hDecP consuming hCtx by hDecAt
+      ipm have hWp consuming hWp by cps_cast_entails
+        (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env k)
+        hCompat.2.2.1.symm
+      rw [hAppWp]
+      have hL1Ctx : (ctx ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
+          L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st.spOffset }
+            st.locMap st.savedMap st.retState env [] s ∗
+          wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops1 env
+            (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k)) ⊢
+          arm64L0Machine.wpAtEffAt (fun out _ => onExit out) pc (pc + 4#64)
+            (∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+              L1StepRel arm64L0Machine .erased cfg cc { fs with spOffset := st'.spOffset }
+                st'.locMap st'.savedMap st'.retState env' tr' s' ∗
+              wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k) := by
+        refine Entails.trans ?_ hRun
+        dsimp only [l1Ctx]
+        rw [arm64L0Machine_ditCtx_erased]
+        ipm enter as [pers hC, [pers hM, [pers hD, [hS, hW]]]]
+        ipm frame!
+      ipm have hW1 consuming [hCtx, hMode, hDecP, hStep, hWp] by hL1Ctx
+      ipm have hBind consuming hW1 by cps_wpAtEffAt_bind_wand finalPost
+      ipm goal apply hyp hBind
+      ipm intro ⟨s', env', tr', [hSt', hW']⟩
+      rw [hPc4]
+      ipm have hSt' consuming hSt' by
+        cps_entails_of_eq (cps_l1StepRel_tr_irrel cfg cc (fs.withSpOffset st'.spOffset)
+          st'.locMap st'.savedMap st'.retState env' tr' [] s')
+      ipm have hW' consuming hW' by cps_cast_entails
+        (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) ops2 env' k)
+        hCompat.2.2.1
+      ipm goal apply by hNext st' s' env' hRel'
+      ipm frame!
+    rcases hCore with hStd | hExt
+    · obtain ⟨hIrrel, hBase, ops1, st', hApp, hRel', hFind⟩ :=
+        checkCpsCoreNoRelocStepFast_stdInsn cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+          insn hFRel hStd
+      rw [cps_findArm64InsnSplit_pcIrrel cc 0#64 pc insn st remOps hIrrel] at hFind
+      obtain ⟨hChk, _⟩ := findArm64InsnSplit_sound .erased cc pc insn st st' remOps ops1 ops2 hFind
+      exact hFinish ops1 st' hApp hRel'
+        (checkArm64Insn_sound .erased ctx cc pc insn st st' ops1 hChk
+          (fun h => by rw [hBase] at h; cases h) envCtx cfg fs
+          (fun out _ => onExit out) env [] s
+          (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k))
+    · obtain ⟨_hIrrel, ops1, st', hApp, hRel', hChk⟩ :=
+        checkCpsCoreNoRelocStepFast_memExt cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+          insn hFRel hExt
+      have hSpAlFs : fs.entrySp.toNat % 16 = 0 := by rw [hCompat.1]; exact hSpAlEntry
+      have hBaseFs : ∀ baseOff, some (frameChunksLocalBaseOff hints.frameSize hints.chunks) = some baseOff →
+          fs.ab 0 = fs.entrySp + intToBv64 baseOff ∧ fs.entrySp.toNat % 16 = 0 := by
+        intro baseOff hB; cases hB; exact ⟨by rw [hCompat.2.2.1, hCompat.1]; rfl, hSpAlFs⟩
+      exact hFinish ops1 st' hApp hRel'
+        (checkArm64MemExtInsn_sound .erased ctx cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+          pc insn st st' ops1 hChk envCtx cfg fs (fun out _ => onExit out) env [] s
+          (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env' k) hBaseFs)
   intro count
   induction count using Nat.strongRecOn with
   | ind count ih =>
     rcases count with _ | _ | n
     · -- `count = 0`
-        intro off st freeSlots remOps fs env s hChk hCompat
-        simp only [checkCpsBlockInsns, Bool.and_eq_true] at hChk
-        obtain ⟨hFall, hFreeTerm⟩ := hChk
-        have hFallShift : checkArm64Fallthrough mcfg entryLocs blkSpOff blkSaved blkRet
-            (pl.atomAddr atom.id + BitVec.ofNat 64 off) st remOps term = true :=
-          cps_checkArm64Fallthrough_shiftBase (pl.atomAddr atom.id) fnEntry hints.blocks
-            entryLocs blkSpOff blkSaved blkRet (BitVec.ofNat 64 off) st remOps term hFall
-        have hSim := checkArm64Fallthrough_sound .erased ctx cc mcfg
-          entryLocs blkSpOff blkSaved blkRet blkId
-          (pl.atomAddr atom.id + BitVec.ofNat 64 off) st remOps term hFallShift
-        let R : SepProp :=
-          freeSlotsRes rb0.sp freeSlots ∗
-          frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
-          StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)
-        have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
-            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
-            wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+        intro off remBytes fst st freeSlots remOps fs env s cur' _hRem hFRel hChk hCompat
+        unfold checkCpsBlockInsnsSuperFast at hChk
+        split at hChk
+        · rename_i hCond
+          simp only [Bool.and_eq_true] at hCond
+          obtain ⟨hFallF, hFreeF⟩ := hCond
+          have hFall := checkArm64FallthroughFast_sound_cps fnEntry hints.blocks
+            (BitVec.ofNat 64 off) remOps term hFRel hFallF
+          have hFreeTerm : checkTermFreeSlots hints.blocks initFreeSlots freeSlots term = true := by
+            rw [← checkTermFreeSlotsFast_eq_cps]; exact hFreeF
+          have hFallShift : checkArm64Fallthrough mcfg entryLocs blkSpOff blkSaved blkRet
+              (pl.atomAddr atom.id + BitVec.ofNat 64 off) st remOps term = true :=
+            cps_checkArm64Fallthrough_shiftBase (pl.atomAddr atom.id) fnEntry hints.blocks
+              entryLocs blkSpOff blkSaved blkRet (BitVec.ofNat 64 off) st remOps term hFall
+          have hSim := checkArm64Fallthrough_sound .erased ctx cc mcfg
+            entryLocs blkSpOff blkSaved blkRet blkId
+            (pl.atomAddr atom.id + BitVec.ofNat 64 off) st remOps term hFallShift
+          let R : SepProp :=
+            freeSlotsRes rb0.sp freeSlots ∗
+            frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+            StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)
+          have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+              (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
+              wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
+                  (fun rets => R ∗ postBupd rets) (fun rets => R ∗ tailPost rets) term env') := by
+            refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+              (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
+            exact wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' =>
+              wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump postBupd tailPost R term env'
+          have hFallStep := hSim envCtx cfg fs (fun rets => R ∗ postBupd rets)
+            (fun rets => R ∗ tailPost rets) (fun out _ => onExit out)
+            (fun b vs => R ∗ jump b vs) finalPost env [] s (by
+              intro tgt tgtArgs tgtMb tr' s' hMem hGet
+              obtain ⟨bh, hBh, hAddr⟩ := cps_mcfgOfBase_getElem? (pl.atomAddr atom.id) fnEntry hints.blocks tgt tgtMb hGet
+              have hPerm := cps_checkTermFreeSlots_br_perm hFreeTerm hMem hBh
+              rw [hAddr]
+              dsimp only [R]
+              ipm enter as [_hL1, [hStep', [[hFr, [hPd, hSk]], hJ]]]
+              ipm have hStep' consuming hStep' by
+                cps_entails_of_eq (cps_l1StepRel_tr_irrel cfg cc (fs.withSpOffset (blkSpOff tgt))
+                  (entryLocs tgt) (blkSaved tgt) (blkRet tgt) tgtArgs.reverse tr' [] s')
+              ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPerm)
+              ipm goal apply by hJump tgt bh tgtArgs fs s' hBh hCompat
+              dsimp only [entryLocs, blkSpOff, blkSaved, blkRet]
+              rw [hBh]
+              ipm frame!)
+          ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
+          ipm have hR consuming [hFr, hPd, hSk] by
+            (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+              StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
+          ipm have hWpF consuming [hR, hWp] by hFrame
+          ipm have hWpF consuming hWpF by cps_cast_entails
+            (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
               (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-                (fun rets => R ∗ postBupd rets) (fun rets => R ∗ tailPost rets) term env') := by
-          refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
-            (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
-          exact wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' =>
-            wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump postBupd tailPost R term env'
-        have hFallStep := hSim envCtx cfg fs (fun rets => R ∗ postBupd rets)
-          (fun rets => R ∗ tailPost rets) (fun out _ => onExit out)
-          (fun b vs => R ∗ jump b vs) finalPost env [] s (by
-            intro tgt tgtArgs tgtMb tr' s' hMem hGet
-            obtain ⟨bh, hBh, hAddr⟩ := cps_mcfgOfBase_getElem? (pl.atomAddr atom.id) fnEntry hints.blocks tgt tgtMb hGet
-            have hPerm := cps_checkTermFreeSlots_br_perm hFreeTerm hMem hBh
-            rw [hAddr]
-            dsimp only [R]
-            ipm enter as [_hL1, [hStep', [[hFr, [hPd, hSk]], hJ]]]
-            ipm have hStep' consuming hStep' by
-              cps_entails_of_eq (cps_l1StepRel_tr_irrel cfg cc (fs.withSpOffset (blkSpOff tgt))
-                (entryLocs tgt) (blkSaved tgt) (blkRet tgt) tgtArgs.reverse tr' [] s')
-            ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPerm)
-            ipm goal apply by hJump tgt bh tgtArgs fs s' hBh hCompat
-            dsimp only [entryLocs, blkSpOff, blkSaved, blkRet]
-            rw [hBh]
-            ipm frame!)
-        ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
-        ipm have hR consuming [hFr, hPd, hSk] by
-          (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
-            StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
-        ipm have hWpF consuming [hR, hWp] by hFrame
-        ipm have hWpF consuming hWpF by cps_cast_entails
-          (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
-            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-              (fun rets => R ∗ postBupd rets) (fun rets => R ∗ tailPost rets) term env')) hCompat.2.2.1.symm
-        ipm goal apply by hFallStep
-        dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
-        ipm frame!
+                (fun rets => R ∗ postBupd rets) (fun rets => R ∗ tailPost rets) term env')) hCompat.2.2.1.symm
+          ipm goal apply by hFallStep
+          dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
+          ipm frame!
+        · cases hChk
     · -- `count = 1`
-        intro off st freeSlots remOps fs env s hChk hCompat
-        dsimp only [checkCpsBlockInsns] at hChk
-        by_cases hNr : checkCpsNoreturnCall26 atom hints off st freeSlots remOps term = true
-        · exact cps_checkNoreturnCall26_step hCode hVen hAlign hCcNoRetSlot hNr
-            envCtx cfg rb0 ab fs cap hCompat hFrameLeSp hNoWeakCps blkId jump
-            postBupd tailPost finalPost hCpsCalls env s
-        · rw [ite_eq_right hNr] at hChk
-          by_cases hInv : checkCpsInvokeCall26 atom hints off st freeSlots remOps term = true
-          · exact cps_checkInvokeCall26_step hCode hVen hAlign hCcNoRetSlot hInv
-              envCtx cfg rb0 ab fs cap hCompat hFrameLeSp hNoWeakInv blkId jump
-              postBupd tailPost finalPost hInvokes hJump env s
-          · rw [ite_eq_right hInv] at hChk
-            by_cases hBounds : off % 4 = 0 ∧ off + 4 ≤ atom.bytes.length
-            · rw [ite_eq_left (decide_eq_true hBounds)] at hChk
-              cases hRel : relocSiteAt atom.relocs off with
-              | some r =>
-                  rw [hRel] at hChk; dsimp only at hChk
-                  cases remOps with
-                  | nil => simp at hChk
+        intro off remBytes fst st freeSlots remOps fs env s cur' hRem hFRel hChk hCompat
+        unfold checkCpsBlockInsnsSuperFast at hChk
+        rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+        have hDropOff : atom.bytes.drop off = b0 :: b1 :: b2 :: b3 :: remRest := hRem.symm
+        have hLenLe : off + 4 ≤ atom.bytes.length := bytes4_drop_len_le hDropOff
+        have hRem4 : remRest = atom.bytes.drop (off + 4) := by
+          have h := congrArg (List.drop 4) hDropOff
+          simpa [List.drop_drop] using h.symm
+        have hw0 : word32Of4Bytes (b0, b1, b2, b3) = Arm64.word32OfBytesLE atom.bytes off :=
+          (word32Of4Bytes_eq b0 b1 b2 b3).trans (word32OfBytesLE_of_drop hDropOff).symm
+        cases hRelIdx : (RelocIndex.ofList atom.relocs).lookup off with
+        | some r =>
+            have hRel : relocSiteAt atom.relocs off = some r := by
+              rw [← RelocIndex.lookup_ofList]; exact hRelIdx
+            rw [hRelIdx] at hChk; dsimp only at hChk
+            by_cases hNrF : checkCpsNoreturnCall26Fast hints off r (word32Of4Bytes (b0, b1, b2, b3))
+                fst.toStepState freeSlots remOps term = true
+            · rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+              exact cps_checkNoreturnCall26_step hCode hVen hAlign hCcNoRetSlot
+                (checkCpsNoreturnCall26Fast_sound hRel hw0 hNrF)
+                envCtx cfg rb0 ab fs cap hCompat hFrameLeSp hNoWeakCps blkId jump
+                postBupd tailPost finalPost hCpsCalls env s
+            · rw [ite_eq_right hNrF] at hChk
+              by_cases hInvF : checkCpsInvokeCall26Fast hints (IdxTree.ofList hints.blocks) off r
+                  (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState freeSlots remOps term = true
+              · rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                exact cps_checkInvokeCall26_step hCode hVen hAlign hCcNoRetSlot
+                  (checkCpsInvokeCall26Fast_sound hRel hw0 hInvF)
+                  envCtx cfg rb0 ab fs cap hCompat hFrameLeSp hNoWeakInv blkId jump
+                  postBupd tailPost finalPost hInvokes hJump env s
+              · rw [ite_eq_right hInvF] at hChk
+                split at hChk
+                · cases remOps with
+                  | nil => cases hChk
                   | cons op ops2 =>
                       dsimp only at hChk
-                      cases hNotPair : isInRelaxablePair atom off with
-                      | false =>
-                          rw [hNotPair, Bool.not_false, ite_eq_left rfl] at hChk
-                          cases hCall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off st op with
-                          | none => rw [hCall] at hChk; simp at hChk
-                          | some st' =>
-                              rw [hCall] at hChk; dsimp only at hChk
-                              exact hStepCall26 off st st' freeSlots op ops2 fs env s hCall hCompat
-                                (fun fs' s' env' hCompat' =>
-                                  ih 0 (by omega) (off + 4) st' freeSlots ops2 fs' env' s' hChk hCompat')
-                      | true =>
-                          rw [hNotPair] at hChk; simp at hChk
-              | none =>
-                  rw [hRel] at hChk; dsimp only at hChk
-                  cases hDec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) with
-                  | none => rw [hDec] at hChk; simp at hChk
-                  | some insn =>
-                      rw [hDec] at hChk; dsimp only at hChk
-                      by_cases hSvcOk : cpsSvcWordOk (Arm64.word32OfBytesLE atom.bytes off) insn = true
-                      · rw [ite_eq_left hSvcOk] at hChk
-                        have hSvcFn : insn = .system false 0#16 → Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by
-                          intro hEq; subst hEq; exact beq_iff_eq.mp hSvcOk
-                        by_cases hTerm : (checkArm64Term cc mcfg0 entryLocs blkSpOff blkSaved blkRet
-                            (BitVec.ofNat 64 off) insn st remOps term &&
-                            checkTermFreeSlots hints.blocks initFreeSlots freeSlots term) = true
-                        · simp only [Bool.and_eq_true] at hTerm
-                          obtain ⟨hTermChk, hFreeTerm⟩ := hTerm
-                          have hTermShift : checkArm64Term cc mcfg entryLocs blkSpOff blkSaved blkRet
-                              (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn st remOps term = true :=
-                            cps_checkArm64Term_shiftBase (pl.atomAddr atom.id) cc fnEntry hints.blocks
-                              entryLocs blkSpOff blkSaved blkRet (BitVec.ofNat 64 off) st insn remOps term hTermChk
-                          have hSim := checkArm64Term_sound .erased ctx cc mcfg
-                            entryLocs blkSpOff blkSaved blkRet blkId
-                            (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn st remOps term hTermShift
-                          have hDecAt : ctx ⊢ arm64DecodedAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn :=
-                            Entails.trans hCode (cps_codeAtomLoaded_arm64DecodedAt hBounds.1 hBounds.2 hRel hAlign hDec hSvcFn)
-                          let R : SepProp :=
-                            freeSlotsRes rb0.sp freeSlots ∗
-                            frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
-                            StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)
-                          by_cases hIsRet : ∃ retVars, term = .ret retVars
-                          · rcases hIsRet with ⟨retVars, hTermEq⟩
-                            have hPermRet : permSlots freeSlots initFreeSlots = true := by
-                              rw [hTermEq] at hFreeTerm
-                              exact cps_checkTermFreeSlots_ret_perm hFreeTerm
-                            have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
-                                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
-                                wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
-                                  (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-                                    (fun rets => R ∗ postBupd rets) (fun rets => R ∗ postBupd rets) term env') := by
-                              refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
-                                (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
-                              refine wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' => ?_
-                              rw [hTermEq]
-                              exact wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump postBupd postBupd R (.ret retVars) env'
-                            have hTermStep := hSim envCtx cfg fs (fun rets => R ∗ postBupd rets)
-                              (fun rets => R ∗ postBupd rets) (fun out _ => onExit out)
-                              (fun b vs => R ∗ jump b vs) (fun pc' => |==> finalPost pc') env [] s
-                              (by
-                                intro tgt _ _ _ _ hMem _
-                                rw [hTermEq] at hMem; simp [termTargets] at hMem)
-                              (by
-                                intro pc'
-                                have hRetElim : L1RetRel arm64L0Machine .erased cfg cc fs
-                                    (fun rets => R ∗ postBupd rets) pc' ⊢ |==> finalPost pc' := by
-                                  dsimp only [L1RetRel, arm64L0Machine, arm64StateOwn, R]
-                                  ipm enter as ⟨sRet, ⟨retVals, ⟨trRet, [pure hRetPure, [[hRegs, pers hTp], [_, [_, [[hFr, [hPd, hSk]], hPost]]]]]⟩⟩⟩
-                                  obtain ⟨hPc', hRets, hPresM, hSpRet, hTlsRet⟩ := hRetPure
-                                  rw [hCcNoRetSlot] at hSpRet
-                                  dsimp only [Bool.false_eq_true, ↓reduceIte, arm64L0Machine, arm64V4Arch] at hSpRet hTlsRet hRets hPresM
-                                  have hPc0 : pc' = rb0.x30 := hPc'.trans hCompat.2.1
-                                  have hSp0 : (MachineRegs.ofState sRet).sp = rb0.sp := hSpRet.trans hCompat.1
-                                  have hPres0 : CalleeSavedPreserved rb0 (MachineRegs.ofState sRet) :=
-                                    cps_calleeSavedPreserved_of_fsCompat hCompat hPresCC hPresM hSpRet
-                                  have hRets0 : retVals = cc.retLocs.map (Arm64Loc.readMachineRegs (MachineRegs.ofState sRet)) := by
-                                    rw [← hRets]; congr 1; funext l; exact (Arm64Loc.readMachineRegs_ofState sRet l).symm
-                                  ipm update [hAll, hRetP] from hyp hPost
-                                  ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPermRet)
-                                  ipm have hUninit consuming [hAll, hPd, hFr] by
-                                    cps_frameChunks_merge rb0.sp hints.frameSize hints.chunks fnAllocas hFrameBytes hChunksAllocas hFrameLeSp
-                                  have hStkEq : (StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
-                                      ptsToUninit (rb0.sp - BitVec.ofNat 64 hints.frameSize) hints.frameSize) =
-                                      StackBelow rb0.sp cap := by
-                                    rw [stackBelow_free_uninit hFrameLeSp, Nat.sub_add_cancel (by omega)]
-                                  ipm have hStkFull consuming [hSk, hUninit] by cps_entails_of_eq hStkEq
-                                  ipm have pers hTp' consuming hTp by cps_cast_entails (tpidrOwn .discarded) hTlsRet
-                                  ipm have hRetP consuming hRetP by cps_cast_entails retPost hRets0
-                                  ipm update intro
-                                  rw [hPc0]
-                                  ipm goal apply by hRetPost (MachineRegs.ofState sRet) hPres0 hSp0
-                                  ipm frame!
-                                unfold L1ExitRel L1TailRel
-                                ipm enter as (hL | hR)
-                                · ipm goal apply by hRetElim; ipm goal exact hL
-                                · ipm goal apply by hRetElim; ipm goal exact hR)
-                            ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
-                            ipm have hMode consuming hEff by
-      (show effErased ⊢ arm64ModeCtx .erased from AtomSep.effErased_to_channels)
-                            ipm have pers hDecP consuming hCtx by hDecAt
-                            ipm have hR consuming [hFr, hPd, hSk] by
-                              (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
-                                StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
-                            ipm have hWpF consuming [hR, hWp] by hFrame
-                            ipm have hWpF consuming hWpF by cps_cast_entails
-                              (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
-                                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-                                  (fun rets => R ∗ postBupd rets) (fun rets => R ∗ postBupd rets) term env')) hCompat.2.2.1.symm
-                            ipm goal apply by cps_wpAtEff_bupd_post
-                            ipm goal apply by hTermStep
-                            dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
-                            ipm frame!
-                          · have hNonRet : ∀ vs, term ≠ .ret vs := fun vs hE => hIsRet ⟨vs, hE⟩
-                            let falsePost : List Val → SepProp := fun _ => ⌜False⌝
-                            have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
-                                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
-                                wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
-                                  (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-                                    falsePost falsePost term env') := by
-                              refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
-                                (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
-                              refine wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' => ?_
-                              have hNonTail : ∀ sym ccId args, term ≠ .tailCall sym ccId args := fun sym ccId args hEq =>
-                                cps_checkArm64Term_not_tailCall (hEq ▸ hTermChk)
-                              have hNonTailInd : ∀ fp ccId args, term ≠ .tailCallInd fp ccId args := fun fp ccId args hEq =>
-                                cps_checkArm64Term_not_tailCallInd (hEq ▸ hTermChk)
-                              rw [cps_checkTermFreeSlots_wpTerm_nonRet hFreeTerm hNonRet hNonTail hNonTailInd envCtx blkId jump
-                                postBupd tailPost falsePost falsePost env']
-                              refine Entails.trans (wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump
-                                falsePost falsePost R term env') ?_
-                              exact wpTerm_mono arm64V4Arch .erased envCtx blkId
-                                (fun _ _ => Entails.refl _)
-                                (fun _ => by dsimp only [falsePost]; ipm enter as [_, pure hF]; exact False.elim hF)
-                                (fun _ => by dsimp only [falsePost]; ipm enter as [_, pure hF]; exact False.elim hF) term env'
-                            have hTermStep := hSim envCtx cfg fs falsePost falsePost (fun out _ => onExit out)
-                              (fun b vs => R ∗ jump b vs) finalPost env [] s
-                              (by
-                                intro tgt tgtArgs tgtMb tr' s' hMem hGet
-                                obtain ⟨bh, hBh, hAddr⟩ := cps_mcfgOfBase_getElem? (pl.atomAddr atom.id) fnEntry hints.blocks tgt tgtMb hGet
-                                have hPerm := cps_checkTermFreeSlots_br_perm hFreeTerm hMem hBh
-                                rw [hAddr]
-                                dsimp only [R]
-                                ipm enter as [_hL1, [hStep', [[hFr, [hPd, hSk]], hJ]]]
-                                ipm have hStep' consuming hStep' by
-                                  cps_entails_of_eq (cps_l1StepRel_tr_irrel cfg cc (fs.withSpOffset (blkSpOff tgt))
-                                    (entryLocs tgt) (blkSaved tgt) (blkRet tgt) tgtArgs.reverse tr' [] s')
-                                ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPerm)
-                                ipm goal apply by hJump tgt bh tgtArgs fs s' hBh hCompat
-                                dsimp only [entryLocs, blkSpOff, blkSaved, blkRet]
-                                rw [hBh]
-                                ipm frame!)
-                              (by
-                                intro pc'
-                                have hFalseElim : L1RetRel arm64L0Machine .erased cfg cc fs falsePost pc' ⊢ finalPost pc' := by
-                                  dsimp only [L1RetRel, falsePost]
-                                  ipm enter as ⟨_, ⟨_, ⟨_, [_, [_, [_, [_, pure hF]]]]⟩⟩⟩
-                                  exact False.elim hF
-                                unfold L1ExitRel L1TailRel
-                                ipm enter as (hL | hR)
-                                · ipm goal apply by hFalseElim; ipm goal exact hL
-                                · ipm goal apply by hFalseElim; ipm goal exact hR)
-                            ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
-                            ipm have hMode consuming hEff by
-      (show effErased ⊢ arm64ModeCtx .erased from AtomSep.effErased_to_channels)
-                            ipm have pers hDecP consuming hCtx by hDecAt
-                            ipm have hR consuming [hFr, hPd, hSk] by
-                              (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
-                                StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
-                            ipm have hWpF consuming [hR, hWp] by hFrame
-                            ipm have hWpF consuming hWpF by cps_cast_entails
-                              (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
-                                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
-                                  falsePost falsePost term env')) hCompat.2.2.1.symm
-                            ipm goal apply by hTermStep
-                            dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
-                            ipm frame!
-                        · rw [ite_eq_right hTerm] at hChk
-                          cases hNrStep : checkCpsNoRelocStep cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
-                              insn st freeSlots remOps with
-                          | none => rw [hNrStep] at hChk; simp at hChk
+                      cases hCallF : checkCpsCall26Rem ccTable cc hints.toArm64Hints off r
+                          (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                      | none => rw [hCallF] at hChk; cases hChk
+                      | some st' =>
+                          rw [hCallF] at hChk; dsimp only at hChk
+                          have hCall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off
+                              fst.toStepState op = some st' := by
+                            rw [← checkCpsCall26Rem_eq atom ccTable cc hints.toArm64Hints off r
+                              (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op hRel hw0]
+                            exact hCallF
+                          rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                          exact hStepCall26 off fst.toStepState st' freeSlots op ops2 fs env s hCall hCompat
+                            (fun fs' s' env' hCompat' =>
+                              ih 0 (by omega) (off + 4) remRest (FastStepState.ofStepState st') st'
+                                freeSlots ops2 fs' env' s' cur' hRem4 (FastStepState.rel_ofStepState st') hChk hCompat')
+                · cases hChk
+        | none =>
+            have hRel : relocSiteAt atom.relocs off = none := by
+              rw [← RelocIndex.lookup_ofList]; exact hRelIdx
+            rw [hRelIdx] at hChk; dsimp only at hChk
+            by_cases hMod4 : Nat.beq (off % 4) 0 = true
+            · rw [ite_eq_left hMod4] at hChk
+              have hBounds : off % 4 = 0 ∧ off + 4 ≤ atom.bytes.length :=
+                ⟨Nat.eq_of_beq_eq_true hMod4, hLenLe⟩
+              cases hDecF : decodeFastBytes4 b0 b1 b2 b3 with
+              | none => rw [hDecF] at hChk; cases hChk
+              | some insn =>
+                  rw [hDecF] at hChk; dsimp only at hChk
+                  have hDec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some insn := by
+                    rw [word32OfBytesLE_of_drop hDropOff]
+                    exact decodeFastBytes4_sound b0 b1 b2 b3 insn hDecF
+                  by_cases hSvcOk : cpsSvcWordOkFast b0 b1 b2 b3 insn = true
+                  · rw [ite_eq_left hSvcOk] at hChk
+                    have hSvcFn : insn = .system false 0#16 → Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by
+                      intro hEq; subst hEq; rw [← hw0]; exact beq_iff_eq.mp hSvcOk
+                    have hTermStepFrom : ∀ (stT : Arm64StepState),
+                        L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
+                          st.locMap st.savedMap st.retState env [] s =
+                        L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset stT.spOffset)
+                          stT.locMap stT.savedMap stT.retState env [] s →
+                        checkArm64Term cc mcfg0 entryLocs blkSpOff blkSaved blkRet
+                          (BitVec.ofNat 64 off) insn stT remOps term = true →
+                        checkTermFreeSlots hints.blocks initFreeSlots freeSlots term = true →
+                        (effErased ∗ ctx ∗
+                         L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st.spOffset)
+                           st.locMap st.savedMap st.retState env [] s ∗
+                         freeSlotsRes rb0.sp freeSlots ∗
+                         frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+                         StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+                         wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                           (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
+                        WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 off) finalPost := by
+                      intro stT hL1Eq hTermChk hFreeTerm
+                      rw [hL1Eq]
+                      have hTermShift : checkArm64Term cc mcfg entryLocs blkSpOff blkSaved blkRet
+                          (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn stT remOps term = true :=
+                        cps_checkArm64Term_shiftBase (pl.atomAddr atom.id) cc fnEntry hints.blocks
+                          entryLocs blkSpOff blkSaved blkRet (BitVec.ofNat 64 off) stT insn remOps term hTermChk
+                      have hSim := checkArm64Term_sound .erased ctx cc mcfg
+                        entryLocs blkSpOff blkSaved blkRet blkId
+                        (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn stT remOps term hTermShift
+                      have hDecAt : ctx ⊢ arm64DecodedAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) insn :=
+                        Entails.trans hCode (cps_codeAtomLoaded_arm64DecodedAt hBounds.1 hBounds.2 hRel hAlign hDec hSvcFn)
+                      let R : SepProp :=
+                        freeSlotsRes rb0.sp freeSlots ∗
+                        frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+                        StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)
+                      by_cases hIsRet : ∃ retVars, term = .ret retVars
+                      · rcases hIsRet with ⟨retVars, hTermEq⟩
+                        have hPermRet : permSlots freeSlots initFreeSlots = true := by
+                          rw [hTermEq] at hFreeTerm
+                          exact cps_checkTermFreeSlots_ret_perm hFreeTerm
+                        have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
+                            wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                              (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
+                                (fun rets => R ∗ postBupd rets) (fun rets => R ∗ postBupd rets) term env') := by
+                          refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+                            (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
+                          refine wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' => ?_
+                          rw [hTermEq]
+                          exact wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump postBupd postBupd R (.ret retVars) env'
+                        have hTermStep := hSim envCtx cfg fs (fun rets => R ∗ postBupd rets)
+                          (fun rets => R ∗ postBupd rets) (fun out _ => onExit out)
+                          (fun b vs => R ∗ jump b vs) (fun pc' => |==> finalPost pc') env [] s
+                          (by
+                            intro tgt _ _ _ _ hMem _
+                            rw [hTermEq] at hMem; simp [termTargets] at hMem)
+                          (by
+                            intro pc'
+                            have hRetElim : L1RetRel arm64L0Machine .erased cfg cc fs
+                                (fun rets => R ∗ postBupd rets) pc' ⊢ |==> finalPost pc' := by
+                              dsimp only [L1RetRel, arm64L0Machine, arm64StateOwn, R]
+                              ipm enter as ⟨sRet, ⟨retVals, ⟨trRet, [pure hRetPure, [[hRegs, pers hTp], [_, [_, [[hFr, [hPd, hSk]], hPost]]]]]⟩⟩⟩
+                              obtain ⟨hPc', hRets, hPresM, hSpRet, hTlsRet⟩ := hRetPure
+                              rw [hCcNoRetSlot] at hSpRet
+                              dsimp only [Bool.false_eq_true, ↓reduceIte, arm64L0Machine, arm64V4Arch] at hSpRet hTlsRet hRets hPresM
+                              have hPc0 : pc' = rb0.x30 := hPc'.trans hCompat.2.1
+                              have hSp0 : (MachineRegs.ofState sRet).sp = rb0.sp := hSpRet.trans hCompat.1
+                              have hPres0 : CalleeSavedPreserved rb0 (MachineRegs.ofState sRet) :=
+                                cps_calleeSavedPreserved_of_fsCompat hCompat hPresCC hPresM hSpRet
+                              have hRets0 : retVals = cc.retLocs.map (Arm64Loc.readMachineRegs (MachineRegs.ofState sRet)) := by
+                                rw [← hRets]; congr 1; funext l; exact (Arm64Loc.readMachineRegs_ofState sRet l).symm
+                              ipm update [hAll, hRetP] from hyp hPost
+                              ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPermRet)
+                              ipm have hUninit consuming [hAll, hPd, hFr] by
+                                cps_frameChunks_merge rb0.sp hints.frameSize hints.chunks fnAllocas hFrameBytes hChunksAllocas hFrameLeSp
+                              have hStkEq : (StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize) ∗
+                                  ptsToUninit (rb0.sp - BitVec.ofNat 64 hints.frameSize) hints.frameSize) =
+                                  StackBelow rb0.sp cap := by
+                                rw [stackBelow_free_uninit hFrameLeSp, Nat.sub_add_cancel (by omega)]
+                              ipm have hStkFull consuming [hSk, hUninit] by cps_entails_of_eq hStkEq
+                              ipm have pers hTp' consuming hTp by cps_cast_entails (tpidrOwn .discarded) hTlsRet
+                              ipm have hRetP consuming hRetP by cps_cast_entails retPost hRets0
+                              ipm update intro
+                              rw [hPc0]
+                              ipm goal apply by hRetPost (MachineRegs.ofState sRet) hPres0 hSp0
+                              ipm frame!
+                            unfold L1ExitRel L1TailRel
+                            ipm enter as (hL | hR)
+                            · ipm goal apply by hRetElim; ipm goal exact hL
+                            · ipm goal apply by hRetElim; ipm goal exact hR)
+                        ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
+                        ipm have hMode consuming hEff by
+                          (show effErased ⊢ arm64ModeCtx .erased from AtomSep.effErased_to_channels)
+                        ipm have pers hDecP consuming hCtx by hDecAt
+                        ipm have hR consuming [hFr, hPd, hSk] by
+                          (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+                            StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
+                        ipm have hWpF consuming [hR, hWp] by hFrame
+                        ipm have hWpF consuming hWpF by cps_cast_entails
+                          (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
+                            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
+                              (fun rets => R ∗ postBupd rets) (fun rets => R ∗ postBupd rets) term env')) hCompat.2.2.1.symm
+                        ipm goal apply by cps_wpAtEff_bupd_post
+                        ipm goal apply by hTermStep
+                        dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
+                        ipm frame!
+                      · have hNonRet : ∀ vs, term ≠ .ret vs := fun vs hE => hIsRet ⟨vs, hE⟩
+                        let falsePost : List Val → SepProp := fun _ => ⌜False⌝
+                        have hFrame : (R ∗ wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) ⊢
+                            wpOps arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out) remOps env
+                              (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
+                                falsePost falsePost term env') := by
+                          refine Entails.trans (wpOps_frame_l arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+                            (cps_arm64WpSyscall_frame_l .erased cfg (fun out _ => onExit out)) R remOps env _) ?_
+                          refine wpOps_mono arm64V4Arch .erased envCtx cfg ab (fun _ _ h => h) remOps env fun env' => ?_
+                          have hNonTail : ∀ sym ccId args, term ≠ .tailCall sym ccId args := fun sym ccId args hEq =>
+                            cps_checkArm64Term_not_tailCall (hEq ▸ hTermChk)
+                          have hNonTailInd : ∀ fp ccId args, term ≠ .tailCallInd fp ccId args := fun fp ccId args hEq =>
+                            cps_checkArm64Term_not_tailCallInd (hEq ▸ hTermChk)
+                          rw [cps_checkTermFreeSlots_wpTerm_nonRet hFreeTerm hNonRet hNonTail hNonTailInd envCtx blkId jump
+                            postBupd tailPost falsePost falsePost env']
+                          refine Entails.trans (wpTerm_frame_l arm64V4Arch .erased envCtx blkId jump
+                            falsePost falsePost R term env') ?_
+                          exact wpTerm_mono arm64V4Arch .erased envCtx blkId
+                            (fun _ _ => Entails.refl _)
+                            (fun _ => by dsimp only [falsePost]; ipm enter as [_, pure hF]; exact False.elim hF)
+                            (fun _ => by dsimp only [falsePost]; ipm enter as [_, pure hF]; exact False.elim hF) term env'
+                        have hTermStep := hSim envCtx cfg fs falsePost falsePost (fun out _ => onExit out)
+                          (fun b vs => R ∗ jump b vs) finalPost env [] s
+                          (by
+                            intro tgt tgtArgs tgtMb tr' s' hMem hGet
+                            obtain ⟨bh, hBh, hAddr⟩ := cps_mcfgOfBase_getElem? (pl.atomAddr atom.id) fnEntry hints.blocks tgt tgtMb hGet
+                            have hPerm := cps_checkTermFreeSlots_br_perm hFreeTerm hMem hBh
+                            rw [hAddr]
+                            dsimp only [R]
+                            ipm enter as [_hL1, [hStep', [[hFr, [hPd, hSk]], hJ]]]
+                            ipm have hStep' consuming hStep' by
+                              cps_entails_of_eq (cps_l1StepRel_tr_irrel cfg cc (fs.withSpOffset (blkSpOff tgt))
+                                (entryLocs tgt) (blkSaved tgt) (blkRet tgt) tgtArgs.reverse tr' [] s')
+                            ipm have hFr consuming hFr by cps_entails_of_eq (cps_permSlots_sound rb0.sp hPerm)
+                            ipm goal apply by hJump tgt bh tgtArgs fs s' hBh hCompat
+                            dsimp only [entryLocs, blkSpOff, blkSaved, blkRet]
+                            rw [hBh]
+                            ipm frame!)
+                          (by
+                            intro pc'
+                            have hFalseElim : L1RetRel arm64L0Machine .erased cfg cc fs falsePost pc' ⊢ finalPost pc' := by
+                              dsimp only [L1RetRel, falsePost]
+                              ipm enter as ⟨_, ⟨_, ⟨_, [_, [_, [_, [_, pure hF]]]]⟩⟩⟩
+                              exact False.elim hF
+                            unfold L1ExitRel L1TailRel
+                            ipm enter as (hL | hR)
+                            · ipm goal apply by hFalseElim; ipm goal exact hL
+                            · ipm goal apply by hFalseElim; ipm goal exact hR)
+                        ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
+                        ipm have hMode consuming hEff by
+                          (show effErased ⊢ arm64ModeCtx .erased from AtomSep.effErased_to_channels)
+                        ipm have pers hDecP consuming hCtx by hDecAt
+                        ipm have hR consuming [hFr, hPd, hSk] by
+                          (show (freeSlotsRes rb0.sp freeSlots ∗ frameChunksPadRes rb0.sp (-(hints.frameSize : Int)) hints.chunks ∗
+                            StackBelow (rb0.sp - BitVec.ofNat 64 hints.frameSize) (cap - hints.frameSize)) ⊢ R from Entails.refl _)
+                        ipm have hWpF consuming [hR, hWp] by hFrame
+                        ipm have hWpF consuming hWpF by cps_cast_entails
+                          (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
+                            (fun env' => wpTerm arm64V4Arch .erased envCtx blkId (fun b vs => R ∗ jump b vs)
+                              falsePost falsePost term env')) hCompat.2.2.1.symm
+                        ipm goal apply by hTermStep
+                        dsimp only [l1Ctx]; rw [arm64L0Machine_ditCtx_erased]
+                        ipm frame!
+                    cases hTermOk : checkCpsTermFast cc hints mcfg0 initFreeSlots
+                        (IdxTree.ofList hints.blocks) (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+                        off insn fst freeSlots remOps term with
+                    | true =>
+                        unfold checkCpsTermFast at hTermOk
+                        by_cases hTF : checkArm64TermFast cc (IdxTree.ofList hints.blocks)
+                            (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+                            (BitVec.ofNat 64 off) insn fst remOps term = true
+                        · rw [ite_eq_left hTF] at hTermOk
+                          have hFreeTerm : checkTermFreeSlots hints.blocks initFreeSlots freeSlots term = true := by
+                            rw [← checkTermFreeSlotsFast_eq_cps]; exact hTermOk
+                          exact hTermStepFrom st rfl
+                            (checkArm64TermFast_sound_cps cc fnEntry hints.blocks (BitVec.ofNat 64 off) insn
+                              remOps term hFRel hTF)
+                            hFreeTerm
+                        · rw [ite_eq_right hTF] at hTermOk
+                          cases insn with
+                          | system _ _ =>
+                              simp only [Bool.and_eq_true] at hTermOk
+                              have hFreeTerm : checkTermFreeSlots hints.blocks initFreeSlots freeSlots term = true := by
+                                rw [← checkTermFreeSlotsFast_eq_cps]; exact hTermOk.2
+                              exact hTermStepFrom fst.toStepState
+                                (cps_l1StepRel_toStepState cfg cc fs hFRel env s) hTermOk.1 hFreeTerm
+                          | _ => cases hTermOk
+                    | false =>
+                        rw [ite_eq_right (by rw [hTermOk]; exact Bool.false_ne_true)] at hChk
+                        cases hCore : checkCpsCoreNoRelocStepFast cc
+                          (some (frameChunksLocalBaseOff hints.frameSize hints.chunks)) insn fst remOps with
+                      | stdInsn fst' ops2 =>
+                          rw [hCore] at hChk; dsimp only at hChk
+                          exact hStepFastCore off insn fst fst' st freeSlots remOps ops2 fs env s
+                            hBounds hRel hDec hSvcFn hFRel (.inl hCore) hCompat
+                            (fun st' s' env' hRel' =>
+                              ih 0 (by omega) (off + 4) remRest fst' st' freeSlots ops2 fs env' s' cur'
+                                hRem4 hRel' hChk hCompat)
+                      | memExt fst' ops2 =>
+                          rw [hCore] at hChk; dsimp only at hChk
+                          exact hStepFastCore off insn fst fst' st freeSlots remOps ops2 fs env s
+                            hBounds hRel hDec hSvcFn hFRel (.inr hCore) hCompat
+                            (fun st' s' env' hRel' =>
+                              ih 0 (by omega) (off + 4) remRest fst' st' freeSlots ops2 fs env' s' cur'
+                                hRem4 hRel' hChk hCompat)
+                      | fallback =>
+                          rw [hCore] at hChk; dsimp only at hChk
+                          cases hNrStep : checkCpsNoRelocStep cc
+                              (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+                              insn fst.toStepState freeSlots remOps with
+                          | none => rw [hNrStep] at hChk; cases hChk
                           | some res =>
                               rcases res with ⟨st', freeSlots', ops2⟩
                               rw [hNrStep] at hChk; dsimp only at hChk
-                              exact hStepNoReloc off insn st st' freeSlots freeSlots' remOps ops2 fs env s
-                                hBounds hRel hDec hSvcFn hNrStep hCompat
-                                (fun s' env' => ih 0 (by omega) (off + 4) st' freeSlots' ops2 fs env' s' hChk hCompat)
-                      · rw [ite_eq_right hSvcOk] at hChk; cases hChk
-            · rw [ite_eq_right (by intro hD; exact hBounds (of_decide_eq_true hD))] at hChk
-              cases hChk
+                              rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                              exact hStepNoReloc off insn fst.toStepState st' freeSlots freeSlots'
+                                remOps ops2 fs env s hBounds hRel hDec hSvcFn hNrStep hCompat
+                                (fun s' env' =>
+                                  ih 0 (by omega) (off + 4) remRest (FastStepState.ofStepState st') st'
+                                    freeSlots' ops2 fs env' s' cur' hRem4 (FastStepState.rel_ofStepState st') hChk hCompat)
+                  · rw [ite_eq_right hSvcOk] at hChk; cases hChk
+            · rw [ite_eq_right hMod4] at hChk; cases hChk
     · -- `count = n + 2`
-        intro off st freeSlots remOps fs env s hChk hCompat
-        dsimp only [checkCpsBlockInsns] at hChk
-        cases hAdrpChk : checkCpsAdrpAdd atom cc hints off st remOps with
-        | some res =>
-            rcases res with ⟨st', ops2⟩
-            rw [hAdrpChk] at hChk; dsimp only at hChk
-            let Mid : SepProp :=
-              ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
-                L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st'.spOffset)
-                  st'.locMap st'.savedMap st'.retState env' [] s' ∗
-                wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env'
-                  (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')
-            have hOne := cps_checkAdrpAdd_step hCode hAlign hAdrpChk envCtx cfg fs env s
-              (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')
-              (fun pc' => ⌜pc' = pl.atomAddr atom.id + BitVec.ofNat 64 (off + 8)⌝ ∗ Mid)
-              hAdrp (by
-                intro s' env'
-                have hToMid : (L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st'.spOffset)
-                    st'.locMap st'.savedMap st'.retState env' [] s' ∗
-                  wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env'
-                    (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) ⊢ Mid := by
-                  dsimp only [Mid]
-                  ipm enter as [hSt', hW']
-                  ipm goal exists s', env'
-                  ipm frame!
-                exact Entails.trans hToMid cps_wpAtEff_done)
-            ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
-            ipm have hWp consuming hWp by cps_cast_entails
-              (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
-                (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) hCompat.2.2.1.symm
-            ipm have hW1 consuming [hEff, hCtx, hStep, hWp] by hOne
-            ipm have hBind consuming hW1 by cps_wpAtEffAt_bind_wand finalPost
-            ipm goal apply hyp hBind
-            dsimp only [Mid]
-            ipm intro ⟨s', env', [hSt', hW']⟩
-            ipm have hW' consuming hW' by cps_cast_entails
-              (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) ops2 env'
-                (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) hCompat.2.2.1
-            ipm goal apply by ih n (by omega) (off + 8) st' freeSlots ops2 fs env' s' hChk hCompat
-            ipm frame!
+        intro off remBytes fst st freeSlots remOps fs env s cur' hRem hFRel hChk hCompat
+        unfold checkCpsBlockInsnsSuperFast at hChk
+        rcases remBytes with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, remRest⟩⟩⟩⟩ <;> try cases hChk
+        have hDropOff : atom.bytes.drop off = b0 :: b1 :: b2 :: b3 :: remRest := hRem.symm
+        have hLenLe : off + 4 ≤ atom.bytes.length := bytes4_drop_len_le hDropOff
+        have hRem4 : remRest = atom.bytes.drop (off + 4) := by
+          have h := congrArg (List.drop 4) hDropOff
+          simpa [List.drop_drop] using h.symm
+        have hw0 : word32Of4Bytes (b0, b1, b2, b3) = Arm64.word32OfBytesLE atom.bytes off :=
+          (word32Of4Bytes_eq b0 b1 b2 b3).trans (word32OfBytesLE_of_drop hDropOff).symm
+        cases hRelIdx : (RelocIndex.ofList atom.relocs).lookup off with
         | none =>
-            rw [hAdrpChk] at hChk; dsimp only at hChk
-            by_cases hBounds : off % 4 = 0 ∧ off + 4 ≤ atom.bytes.length
-            · rw [ite_eq_left (decide_eq_true hBounds)] at hChk
-              cases hRel : relocSiteAt atom.relocs off with
-              | some r =>
-                  rw [hRel] at hChk; dsimp only at hChk
-                  cases remOps with
-                  | nil => simp at hChk
-                  | cons op ops2 =>
-                      dsimp only at hChk
-                      cases hNotPair : isInRelaxablePair atom off with
-                      | false =>
-                          rw [hNotPair, Bool.not_false, ite_eq_left rfl] at hChk
-                          cases hCall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off st op with
-                          | none => rw [hCall] at hChk; simp at hChk
-                          | some st' =>
-                              rw [hCall] at hChk; dsimp only at hChk
-                              exact hStepCall26 off st st' freeSlots op ops2 fs env s hCall hCompat
-                                (fun fs' s' env' hCompat' =>
-                                  ih (n + 1) (by omega) (off + 4) st' freeSlots ops2 fs' env' s' hChk hCompat')
-                      | true =>
-                          rw [hNotPair] at hChk; simp at hChk
-              | none =>
-                  rw [hRel] at hChk; dsimp only at hChk
-                  cases hDec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) with
-                  | none => rw [hDec] at hChk; simp at hChk
-                  | some insn =>
-                      rw [hDec] at hChk; dsimp only at hChk
-                      by_cases hSvcOk : cpsSvcWordOk (Arm64.word32OfBytesLE atom.bytes off) insn = true
-                      · rw [ite_eq_left hSvcOk] at hChk
-                        have hSvcFn : insn = .system false 0#16 → Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by
-                          intro hEq; subst hEq; exact beq_iff_eq.mp hSvcOk
-                        cases hNrStep : checkCpsNoRelocStep cc (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
-                            insn st freeSlots remOps with
-                        | none => rw [hNrStep] at hChk; simp at hChk
+            have hRel : relocSiteAt atom.relocs off = none := by
+              rw [← RelocIndex.lookup_ofList]; exact hRelIdx
+            rw [hRelIdx] at hChk; dsimp only at hChk
+            by_cases hMod4 : Nat.beq (off % 4) 0 = true
+            · rw [ite_eq_left hMod4] at hChk
+              have hBounds : off % 4 = 0 ∧ off + 4 ≤ atom.bytes.length :=
+                ⟨Nat.eq_of_beq_eq_true hMod4, hLenLe⟩
+              cases hDecF : decodeFastBytes4 b0 b1 b2 b3 with
+              | none => rw [hDecF] at hChk; cases hChk
+              | some insn =>
+                  rw [hDecF] at hChk; dsimp only at hChk
+                  have hDec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some insn := by
+                    rw [word32OfBytesLE_of_drop hDropOff]
+                    exact decodeFastBytes4_sound b0 b1 b2 b3 insn hDecF
+                  by_cases hSvcOk : cpsSvcWordOkFast b0 b1 b2 b3 insn = true
+                  · rw [ite_eq_left hSvcOk] at hChk
+                    have hSvcFn : insn = .system false 0#16 → Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by
+                      intro hEq; subst hEq; rw [← hw0]; exact beq_iff_eq.mp hSvcOk
+                    cases hCore : checkCpsCoreNoRelocStepFast cc
+                        (some (frameChunksLocalBaseOff hints.frameSize hints.chunks)) insn fst remOps with
+                    | stdInsn fst' ops2 =>
+                        rw [hCore] at hChk; dsimp only at hChk
+                        exact hStepFastCore off insn fst fst' st freeSlots remOps ops2 fs env s
+                          hBounds hRel hDec hSvcFn hFRel (.inl hCore) hCompat
+                          (fun st' s' env' hRel' =>
+                            ih (n + 1) (by omega) (off + 4) remRest fst' st' freeSlots ops2 fs env' s' cur'
+                              hRem4 hRel' hChk hCompat)
+                    | memExt fst' ops2 =>
+                        rw [hCore] at hChk; dsimp only at hChk
+                        exact hStepFastCore off insn fst fst' st freeSlots remOps ops2 fs env s
+                          hBounds hRel hDec hSvcFn hFRel (.inr hCore) hCompat
+                          (fun st' s' env' hRel' =>
+                            ih (n + 1) (by omega) (off + 4) remRest fst' st' freeSlots ops2 fs env' s' cur'
+                              hRem4 hRel' hChk hCompat)
+                    | fallback =>
+                        rw [hCore] at hChk; dsimp only at hChk
+                        cases hNrStep : checkCpsNoRelocStep cc
+                            (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+                            insn fst.toStepState freeSlots remOps with
+                        | none => rw [hNrStep] at hChk; cases hChk
                         | some res =>
                             rcases res with ⟨st', freeSlots', ops2⟩
                             rw [hNrStep] at hChk; dsimp only at hChk
-                            exact hStepNoReloc off insn st st' freeSlots freeSlots' remOps ops2 fs env s
-                              hBounds hRel hDec hSvcFn hNrStep hCompat
-                              (fun s' env' => ih (n + 1) (by omega) (off + 4) st' freeSlots' ops2 fs env' s' hChk hCompat)
-                      · rw [ite_eq_right hSvcOk] at hChk; cases hChk
-            · rw [ite_eq_right (by intro hD; exact hBounds (of_decide_eq_true hD))] at hChk
-              cases hChk
+                            rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                            exact hStepNoReloc off insn fst.toStepState st' freeSlots freeSlots'
+                              remOps ops2 fs env s hBounds hRel hDec hSvcFn hNrStep hCompat
+                              (fun s' env' =>
+                                ih (n + 1) (by omega) (off + 4) remRest (FastStepState.ofStepState st') st'
+                                  freeSlots' ops2 fs env' s' cur' hRem4 (FastStepState.rel_ofStepState st') hChk hCompat)
+                  · rw [ite_eq_right hSvcOk] at hChk; cases hChk
+            · rw [ite_eq_right hMod4] at hChk; cases hChk
+        | some r =>
+            have hRel : relocSiteAt atom.relocs off = some r := by
+              rw [← RelocIndex.lookup_ofList]; exact hRelIdx
+            rw [hRelIdx] at hChk; dsimp only at hChk
+            split at hChk
+            · rcases remRest with _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rem8⟩⟩⟩⟩ <;> try cases hChk
+              have hDrop4 : atom.bytes.drop (off + 4) = b4 :: b5 :: b6 :: b7 :: rem8 := hRem4.symm
+              have hRem8 : rem8 = atom.bytes.drop (off + 8) := by
+                have h := congrArg (List.drop 4) hDrop4
+                simpa [List.drop_drop, Nat.add_assoc] using h.symm
+              have hw1 : word32Of4Bytes (b4, b5, b6, b7) = Arm64.word32OfBytesLE atom.bytes (off + 4) :=
+                (word32Of4Bytes_eq b4 b5 b6 b7).trans (word32OfBytesLE_of_drop hDrop4).symm
+              dsimp only at hChk
+              cases hAdrpF : checkCpsAdrpAddFast cc hints (RelocIndex.ofList atom.relocs) off r
+                  (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7))
+                  fst.toStepState remOps with
+              | none => rw [hAdrpF] at hChk; cases hChk
+              | some res =>
+                  rcases res with ⟨st', ops2⟩
+                  rw [hAdrpF] at hChk; dsimp only at hChk
+                  have hAdrpChk : checkCpsAdrpAdd atom cc hints off fst.toStepState remOps = some (st', ops2) := by
+                    rw [← checkCpsAdrpAddFast_eq atom cc hints off r
+                      (word32Of4Bytes (b0, b1, b2, b3)) (word32Of4Bytes (b4, b5, b6, b7))
+                      fst.toStepState remOps hRel hw0 hw1]
+                    exact hAdrpF
+                  rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                  let Mid : SepProp :=
+                    ∃ₛ s' : _root_.Arm64.State, ∃ₛ env' : List Val,
+                      L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st'.spOffset)
+                        st'.locMap st'.savedMap st'.retState env' [] s' ∗
+                      wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env'
+                        (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')
+                  have hOne := cps_checkAdrpAdd_step hCode hAlign hAdrpChk envCtx cfg fs env s
+                    (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')
+                    (fun pc' => ⌜pc' = pl.atomAddr atom.id + BitVec.ofNat 64 (off + 8)⌝ ∗ Mid)
+                    hAdrp (by
+                      intro s' env'
+                      have hToMid : (L1StepRel arm64L0Machine .erased cfg cc (fs.withSpOffset st'.spOffset)
+                          st'.locMap st'.savedMap st'.retState env' [] s' ∗
+                        wpOps arm64V4Arch .erased envCtx cfg fs.ab (fun out _ => onExit out) ops2 env'
+                          (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) ⊢ Mid := by
+                        dsimp only [Mid]
+                        ipm enter as [hSt', hW']
+                        ipm goal exists s', env'
+                        ipm frame!
+                      exact Entails.trans hToMid cps_wpAtEff_done)
+                  ipm enter as [pers hEff, [pers hCtx, [hStep, [hFr, [hPd, [hSk, hWp]]]]]]
+                  ipm have hWp consuming hWp by cps_cast_entails
+                    (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) remOps env
+                      (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env')) hCompat.2.2.1.symm
+                  ipm have hW1 consuming [hEff, hCtx, hStep, hWp] by hOne
+                  ipm have hBind consuming hW1 by cps_wpAtEffAt_bind_wand finalPost
+                  ipm goal apply hyp hBind
+                  dsimp only [Mid]
+                  ipm intro ⟨s', env', [hSt', hW']⟩
+                  ipm have hW' consuming hW' by cps_cast_entails
+                    (fun a => wpOps arm64V4Arch .erased envCtx cfg a (fun out _ => onExit out) ops2 env'
+                      (fun env'' => wpTerm arm64V4Arch .erased envCtx blkId jump postBupd tailPost term env'')) hCompat.2.2.1
+                  ipm goal apply by ih n (by omega) (off + 8) rem8 (FastStepState.ofStepState st') st'
+                    freeSlots ops2 fs env' s' cur' hRem8 (FastStepState.rel_ofStepState st') hChk hCompat
+                  ipm frame!
+            · split at hChk
+              · cases remOps with
+                | nil => cases hChk
+                | cons op ops2 =>
+                    dsimp only at hChk
+                    cases hCallF : checkCpsCall26Rem ccTable cc hints.toArm64Hints off r
+                        (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op with
+                    | none => rw [hCallF] at hChk; cases hChk
+                    | some st' =>
+                        rw [hCallF] at hChk; dsimp only at hChk
+                        have hCall : checkArm64AtomCall26 atom ccTable cc hints.toArm64Hints off
+                            fst.toStepState op = some st' := by
+                          rw [← checkCpsCall26Rem_eq atom ccTable cc hints.toArm64Hints off r
+                            (word32Of4Bytes (b0, b1, b2, b3)) fst.toStepState op hRel hw0]
+                          exact hCallF
+                        rw [cps_l1StepRel_toStepState cfg cc fs hFRel env s]
+                        exact hStepCall26 off fst.toStepState st' freeSlots op ops2 fs env s hCall hCompat
+                          (fun fs' s' env' hCompat' =>
+                            ih (n + 1) (by omega) (off + 4) remRest (FastStepState.ofStepState st') st'
+                              freeSlots ops2 fs' env' s' cur' hRem4 (FastStepState.rel_ofStepState st') hChk hCompat')
+              · cases hChk
+
+private theorem cps_checkCpsBlocksAuxSuperFast_getElem? (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : CpsAtomHints) (armHints : Arm64AtomHints) (mcfg0 : MachCFG Instr)
+    (initFreeSlots : List Int) (blkTree : IdxTree Arm64AtomBlockHint)
+    (relocIdx : RelocIndex) (allInRegSaved : PreservedMap Arm64Loc)
+    (localBaseOff : Option Int) :
+    ∀ (hs : List Arm64AtomBlockHint) (bs : List V4Block) (cur : CpsBytesCursor) (idx : Nat)
+      (h : Arm64AtomBlockHint) (b : V4Block),
+      cur.2 = atom.bytes.drop cur.1 →
+      checkCpsBlocksAuxSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff cur hs bs = true →
+      hs[idx]? = some h → bs[idx]? = some b →
+      ∃ cur', checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff (0, atom.bytes) h b = some cur'
+  | [], [], _, _, _, _, _, _, hH, _ => by simp at hH
+  | _ :: _, [], _, _, _, _, _, hChk, _, _ => by simp [checkCpsBlocksAuxSuperFast] at hChk
+  | [], _ :: _, _, _, _, _, _, hChk, _, _ => by simp [checkCpsBlocksAuxSuperFast] at hChk
+  | h0 :: hs, b0 :: bs, cur, 0, h, b, hCur, hChk, hH, hB => by
+      simp only [checkCpsBlocksAuxSuperFast] at hChk
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hH hB
+      cases hH; cases hB
+      cases hb : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff cur h0 b0 with
+      | none => rw [hb] at hChk; cases hChk
+      | some c1 =>
+          have hInd := checkCpsBlockSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+            initFreeSlots blkTree relocIdx allInRegSaved localBaseOff h0 b0 (c2 := (0, atom.bytes)) hCur rfl
+          cases hb0 : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+              blkTree relocIdx allInRegSaved localBaseOff (0, atom.bytes) h0 b0 with
+          | none => rw [hb, hb0] at hInd; simp at hInd
+          | some c0 => exact ⟨c0, rfl⟩
+  | h0 :: hs, b0 :: bs, cur, idx + 1, h, b, hCur, hChk, hH, hB => by
+      simp only [checkCpsBlocksAuxSuperFast] at hChk
+      cases hb : checkCpsBlockSuperFast atom ccTable cc hints armHints mcfg0 initFreeSlots
+          blkTree relocIdx allInRegSaved localBaseOff cur h0 b0 with
+      | none => rw [hb] at hChk; cases hChk
+      | some cur' =>
+          rw [hb] at hChk
+          have hCur' := (checkCpsBlockSuperFast_cursor_indep atom ccTable cc hints armHints mcfg0
+            initFreeSlots blkTree relocIdx allInRegSaved localBaseOff h0 b0 (c2 := (0, atom.bytes)) hCur rfl).2 cur' hb
+          exact cps_checkCpsBlocksAuxSuperFast_getElem? atom ccTable cc hints armHints mcfg0
+            initFreeSlots blkTree relocIdx allInRegSaved localBaseOff hs bs cur' idx h b hCur' hChk hH hB
 
 private theorem cps_checkCpsBlocksAux_getElem? (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
-    (initFreeSlots : List Int) :
-    ∀ (hs : List Arm64AtomBlockHint) (bs : List V4Block) (idx : Nat)
-      (h : Arm64AtomBlockHint) (b : V4Block),
-      checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs = true →
-      hs[idx]? = some h → bs[idx]? = some b →
-      checkCpsBlock atom ccTable cc hints mcfg0 initFreeSlots h b = true
-  | [], [], _, _, _, _, hH, _ => by simp at hH
-  | _ :: _, [], _, _, _, hChk, _, _ => by simp [checkCpsBlocksAux] at hChk
-  | [], _ :: _, _, _, _, hChk, _, _ => by simp [checkCpsBlocksAux] at hChk
-  | h0 :: hs, b0 :: bs, 0, h, b, hChk, hH, hB => by
-      simp only [checkCpsBlocksAux, Bool.and_eq_true] at hChk
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hH hB
-      subst hH; subst hB; exact hChk.1
-  | _ :: hs, _ :: bs, idx + 1, h, b, hChk, hH, hB => by
-      simp only [checkCpsBlocksAux, Bool.and_eq_true] at hChk
-      exact cps_checkCpsBlocksAux_getElem? atom ccTable cc hints mcfg0 initFreeSlots
-        hs bs idx h b hChk.2 hH hB
-
-private theorem cps_checkCpsBlocksAux_length (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
-    (cc : CallConv Arm64Loc) (hints : CpsAtomHints) (mcfg0 : MachCFG Instr)
-    (initFreeSlots : List Int) :
-    ∀ (hs : List Arm64AtomBlockHint) (bs : List V4Block),
-      checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs = true →
-      hs.length = bs.length
-  | [], [], _ => rfl
-  | _ :: _, [], hChk => by simp [checkCpsBlocksAux] at hChk
-  | [], _ :: _, hChk => by simp [checkCpsBlocksAux] at hChk
-  | _ :: hs, _ :: bs, hChk => by
-      simp only [checkCpsBlocksAux, Bool.and_eq_true] at hChk
-      simp [cps_checkCpsBlocksAux_length atom ccTable cc hints mcfg0 initFreeSlots hs bs hChk.2]
+    (initFreeSlots : List Int) (hs : List Arm64AtomBlockHint) (bs : List V4Block) (idx : Nat)
+    (h : Arm64AtomBlockHint) (b : V4Block)
+    (hChk : checkCpsBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs = true)
+    (hH : hs[idx]? = some h) (hB : bs[idx]? = some b) :
+    ∃ cur', checkCpsBlockSuperFast atom ccTable cc hints hints.toArm64Hints mcfg0 initFreeSlots
+      (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+      (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+      (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+      (0, atom.bytes) h b = some cur' := by
+  cases hs with
+  | nil => simp at hH
+  | cons h0 hs' =>
+      cases bs with
+      | nil => simp at hB
+      | cons b0 bs' =>
+          exact cps_checkCpsBlocksAuxSuperFast_getElem? atom ccTable cc hints hints.toArm64Hints
+            mcfg0 initFreeSlots (IdxTree.ofList hints.blocks) (RelocIndex.ofList atom.relocs)
+            (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc)
+            (some (frameChunksLocalBaseOff hints.frameSize hints.chunks))
+            (h0 :: hs') (b0 :: bs') (0, atom.bytes) idx h b (by simp) hChk hH hB
 
 private theorem cps_entrySaved_interp (rb0 : MachineRegs) (ab : AllocaId → BitVec 64)
     (tls : BitVec 64) :
@@ -4906,7 +6353,9 @@ theorem cpsAtom_reaches_of_wp {onExit : ProcessOutcome → Prop}
     (hRetPost : ∀ (rb' : MachineRegs),
       CalleeSavedPreserved rb0 rb' → rb'.sp = rb0.sp →
       (regsOwn rb' ∗ tpidrOwn .discarded cfg.tlsBase ∗ StackBelow rb0.sp cap ∗
-       retPost (cc.retLocs.map (Arm64Loc.readMachineRegs rb'))) ⊢ finalPost rb0.x30) :
+       retPost (cc.retLocs.map (Arm64Loc.readMachineRegs rb'))) ⊢ finalPost rb0.x30)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 hints.entryOff)
       (ctx ∗ regsOwn rb0 ∗ tpidrOwn .discarded cfg.tlsBase ∗ StackBelow rb0.sp cap ∗
        (allocaRes fn.allocas (frameChunksAb rb0.sp hints.frameSize hints.chunks) -∗
@@ -4916,6 +6365,7 @@ theorem cpsAtom_reaches_of_wp {onExit : ProcessOutcome → Prop}
            tailPost (fun out _ => onExit out)
            (hints.entryArgLocs.map (Arm64Loc.readMachineRegs rb0))))
       finalPost := by
+  let _ := hNoStxr
   unfold checkCpsAtom checkCpsAtomHeader at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hChk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hAlign, hFrameAl⟩, hEntrySp0⟩, hFrameBytes⟩, hChunksAllocas⟩, _hSpills⟩,
@@ -5013,23 +6463,26 @@ theorem cpsAtom_reaches_of_wp {onExit : ProcessOutcome → Prop}
                 Φ0 b vs from Entails.refl _)
             ipm intro bh, fs, s, pure hPair, [hStep, [hFr, [hPd, hSk]]]
             obtain ⟨hBh, hCompat⟩ := hPair
-            have hBlkOk : checkCpsBlock atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
-                initFreeSlots bh blk = true :=
+            obtain ⟨cur', hBlkOk⟩ :=
               cps_checkCpsBlocksAux_getElem? atom ccTable cc hints (mcfgOfBase 0#64 fn.entry hints.blocks)
                 initFreeSlots hints.blocks fn.blocks b bh blk hBlocksOk hBh hBlk
-            unfold checkCpsBlock at hBlkOk
+            unfold checkCpsBlockSuperFast at hBlkOk
             by_cases hDead : bh.dead = true
             · rw [ite_eq_left hDead] at hBlkOk
-              simp only [Bool.and_eq_true, List.isEmpty_iff] at hBlkOk
-              obtain ⟨hOpsNil, hUnreach⟩ := hBlkOk
               cases hTermB : blk.term with
               | unreachable =>
-                  rw [hOpsNil, hTermB] at *
-                  dsimp only [wpOps, wpTerm] at *
-                  ipm have pure hF from hyp hOps0
-                  exact False.elim hF
-              | _ => rw [hTermB] at hUnreach; cases hUnreach
+                  rw [hTermB] at hBlkOk
+                  cases hOps : blk.ops with
+                  | nil =>
+                      rw [hOps, hTermB] at *
+                      dsimp only [wpOps, wpTerm] at *
+                      ipm have pure hF from hyp hOps0
+                      exact False.elim hF
+                  | cons _ _ =>
+                      rw [hOps] at hBlkOk; cases hBlkOk
+              | _ => rw [hTermB] at hBlkOk; simp at hBlkOk
             · rw [ite_eq_right hDead] at hBlkOk
+              rw [cpsSeekBytes_eq atom.bytes bh.off (by simp)] at hBlkOk
               have hJumpΦ : ∀ (tgt : BlockId) (bhT : Arm64AtomBlockHint) (tgtArgs : List Val)
                   (fs' : FrameState Arm64Loc) (s' : _root_.Arm64.State),
                   hints.blocks[tgt]? = some bhT →
@@ -5057,13 +6510,16 @@ theorem cpsAtom_reaches_of_wp {onExit : ProcessOutcome → Prop}
                 ipm have hRes from hyp hPhi with [val bhT, val fs', val s', proof ⟨hBhT, hCompat'⟩]
                 ipm goal apply hyp hRes
                 ipm frame!
+              let st0 : Arm64StepState :=
+                { locMap := bh.entryLocs, spOffset := bh.spOff, savedMap := bh.saved,
+                  retState := bh.retState, spills := hints.spills }
               ipm goal apply by cps_checkCpsBlockInsns_sound (blkId := b) hCode hVen hAlign hFrameAl
                 hCcNoRetSlot hPresCC hSpAl hCap hFrameLeSp hFrameBytes hChunksAllocas
                 hAdrp hNoWeakCallees hCallees hNoWeakCps hCpsCalls hNoWeakInv hInvokes
-                hRetPost hJumpΦ blk.term bh.insnsLen bh.off
-                { locMap := bh.entryLocs, spOffset := bh.spOff, savedMap := bh.saved,
-                  retState := bh.retState, spills := hints.spills }
-                bh.freeSlots blk.ops fs vs.reverse s hBlkOk hCompat
+                hRetPost hJumpΦ blk.term bh.insnsLen bh.off (atom.bytes.drop bh.off)
+                (FastStepState.ofStepState st0) st0
+                bh.freeSlots blk.ops fs vs.reverse s cur' rfl (FastStepState.rel_ofStepState st0)
+                hBlkOk hCompat
               ipm frame!
       have hPhiEntry : wpFnTerm arm64V4Arch .erased envCtx cfg fn ab postBupd tailPost
           (fun out _ => onExit out) (hints.entryArgLocs.map (Arm64Loc.readMachineRegs rb0)) ⊢
@@ -5164,13 +6620,16 @@ theorem cpsAtom_abiCallOk_of_wp {onExit : ProcessOutcome → Prop}
       (spec.pre args ∗ allocaRes fn.allocas ab) ⊢
       wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
         (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
-        (fun _ => ⌜False⌝) (fun out _ => onExit out) args) :
+        (fun _ => ⌜False⌝) (fun out _ => onExit out) args)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (V4CallSpec.toAbiSpec cc (hints.frameSize + hints.maxCalleeStack) spec) .sysv := by
   intro rb cap hSpAl hCap
   dsimp only [V4CallSpec.toAbiSpec] at hCap ⊢
   refine reaches_elim_tpidr_discarded fun tp => ?_
   have hReach := cpsAtom_reaches_of_wp (onExit := onExit) (atom := atom) (pl := pl) (ctx := ctx)
+    (hNoStxr := hNoStxr)
     (ccTable := ccTable) (cc := cc) (hints := hints) (fn := fn)
     (envCtx := envCtx) (cfg := { tlsBase := tp }) (rb0 := rb) (cap := cap)
     (retPost := spec.post (readCallConvArgs cc rb))

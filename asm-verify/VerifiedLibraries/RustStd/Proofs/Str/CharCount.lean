@@ -14,13 +14,11 @@ public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.StrSearchPure
 
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.BV.SimdEval
 import ProofLib.Arm64.Solvers
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Str.CharCountV4
 
 /-!
@@ -49,10 +47,11 @@ open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open AtomSep.Pure
 open ProofLib.V4
-open ProofLib.V4.Shallow
 open ProofLib.Arm64.V4
 open ProofLib.Arm64.V4.Bridges
 open ProofLib.V4.Tactics
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.StrV4
 
 /-! ## 1. Specifications & Canonical Template Bytes -/
@@ -551,19 +550,16 @@ private theorem coreCharCountGeneral_scalar_loop_v4
       have h1 := AtomSep.ptsTo_append (addr := curPtr) (dq := dq) (bs1 := [b]) (bs2 := tl)
         (by simp only [List.length_cons, List.length_nil] at hbound ⊢; omega)
       simpa using h1
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 512
     rw [hsplit]
-    let stB := memStateSingleImmut dq curPtr [b]
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm :
+    refine Entails.trans (by sep_perm :
         (ptsTo curPtr dq [b] ∗ ptsTo (curPtr + 1#64) dq tl) ∗ _ ⊢
-        Shallow.interp (L := arm64V4Arch.logic) stB ∗ (ptsTo (curPtr + 1#64) dq tl ∗ _)) ?_
-    refine wpOps_cons_load_shallow_off_erased (st := stB) (oid := 0) (off := 0)
-      rfl (by simp only [Extent.NoWrap, List.length_cons, List.length_nil] at hbound ⊢; omega)
-      (memStateSingleImmut_wellSized dq curPtr [b]) (by simp [envGet]) (by simp [MemW.bytes]) ?_
-    rw [loadVal_w8_eq (b := b) (by simp [stB, MemState.readSlice, memStateSingleImmut, memStateOfEntries, MemW.bytes])]
-    rw [memStateSingleImmut_interp_eq]
-    wp_erased_steps
+        ptsTo curPtr dq [b] ∗ (ptsTo (curPtr + 1#64) dq tl ∗ _)) ?_
+    refine wpOps_load_ptsTo_erased (A := arm64V4Arch) (a := curPtr) (dq := dq) (bs := [b])
+      (by simp [envGet]) rfl ?_
+    rw [show Val.decodeLE .w8 [b] = .int .w8 b from rfl]
+    prog_steps
     have hcond : (!(evalCmpPred .ne .w32 (b.signExtend W.w32.bits + 0x41#32) 0#32 &&
         !(evalCmpPred .slt .w32 (b.signExtend W.w32.bits + 0x41#32) 0#32 !=
           evalOvfPred .addS .w32 (b.signExtend W.w32.bits) 0x41#32))) = !Pure.isUtf8LeadByte b :=
@@ -588,8 +584,7 @@ private theorem coreCharCountGeneral_scalar_loop_v4
       have hbr_false : (BitVec.ofNat 64 1 != 1#64) = false := by decide
       rw [hbr_false]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_steps
-      rw [BitVec.zero_or]
+      prog_steps
       have hcnt1 : acc + BitVec.ofNat 64 (if Pure.isUtf8LeadByte b then 1 else 0) =
           acc + BitVec.ofNat 64 (Pure.countUtf8Chars [b]) := by
         rw [Pure.countUtf8Chars_cons, Pure.countUtf8Chars_nil, Nat.add_zero]
@@ -657,33 +652,26 @@ private theorem coreCharCountGeneral_simd8_loop_v4
     intro done curPtr remNeg v0 v1 v3 v4 _ hsum hcur hrem hinv
     subst hcur hrem
     have hdone_le : done + 8 ≤ bs.length := by omega
-    wp_erased_enter
-    wp_erased_pure
-    -- Load 8 bytes at `ptr + done` via Shallow `MemState`
-    let stBs := memStateSingleImmut dq ptr bs
-    have hStBs : (ptsTo ptr dq bs ∗
-        (ptsTo ptr dq bs -∗ post [.int .w64 (BitVec.ofNat 64 (Pure.countUtf8Chars bs))])) =
-        Shallow.interp (L := arm64V4Arch.logic) stBs ∗
-          (ptsTo ptr dq bs -∗ post [.int .w64 (BitVec.ofNat 64 (Pure.countUtf8Chars bs))]) := by
-      rw [memStateSingleImmut_interp_eq]
-    rw [hStBs]
-    refine wpOps_cons_load_shallow_off_erased (st := stBs) (oid := 0) (off := done)
-      rfl hbound (memStateSingleImmut_wellSized dq ptr bs) (by simp) (by simp [MemW.bytes]; omega) ?_
+    prog_enter
+    prog_pure_n 512
+    -- Load 8 bytes at `ptr + done`
+    refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) rfl (by simp [MemW.bytes]; omega) ?_
+    change _ ⊢ _
     let w := word64OfBytesLE (AtomSep.Pure.readSlice bs done 8) 0
     have hchunk_len0 : (AtomSep.Pure.readSlice bs done 8).length = 8 := by
       simp only [AtomSep.Pure.readSlice, List.length_take, List.length_drop]; omega
     have hw_bytes0 : leBytes64 w = AtomSep.Pure.readSlice bs done 8 := by
       simpa [List.take_of_length_le (Nat.le_of_eq hchunk_len0)] using
         leBytes64_word64OfBytesLE (by omega : 0 + 8 ≤ (AtomSep.Pure.readSlice bs done 8).length)
-    rw [loadVal_w64_eq (v := w) (by
-      rw [hw_bytes0]
-      simp only [stBs, MemState.readSlice, memStateSingleImmut, memStateOfEntries, MemW.bytes,
-        List.getElem?_cons_zero, AtomSep.Pure.readSlice])]
-    rw [memStateSingleImmut_interp_eq]
+    have hdec_w : Val.decodeLE .w64 ((bs.drop done).take MemW.w64.bytes) = .int .w64 w := by
+      have h1 : (bs.drop done).take MemW.w64.bytes = leBytes64 w := by
+        rw [hw_bytes0]; rfl
+      rw [h1]; exact val_decodeLE_w64 w
+    rw [hdec_w]
     -- `scalarToV128 .w64` (raw 259)
     refine wpOps_cons_scalarToV128_erased (w := .w64) rfl ?_
     -- 7 pure ops (`remNeg + 8`, flags)
-    wp_erased_pure
+    prog_pure_n 512
     -- 16 SIMD raw ops
     let v5 : BitVec 128 := 0x00000000000000010000000000000001#128
     let t17 := cmgt8bLead w
@@ -794,7 +782,7 @@ private theorem coreCharCountGeneral_simd8_loop_v4
         decide
       rw [hbr_true]
       simp only [↓reduceIte]
-      wp_erased_enter
+      prog_enter
       -- op 0..1: add.2d (v0' + v1'), add.2d (v3' + v4')
       refine wpOps_cons_threeSame2_erased (q := true) (u := false) (size := 3#2) (opcode := 16#5)
         (eff := .pureDet) (timing := .ditSafe) (by decide) rfl (by decide) (by decide) rfl
@@ -803,7 +791,7 @@ private theorem coreCharCountGeneral_simd8_loop_v4
         (eff := .pureDet) (timing := .ditSafe) (by decide) rfl (by decide) (by decide) rfl
         (evalSimdThreeSameVal_add_2d_eq v3' v4') ?_
       -- op 2..7: pure ops (`cmp len == alignedLen`)
-      wp_erased_pure
+      prog_pure_n 512
       -- op 8: add.2d ((v0'+v1') + (v3'+v4'))
       refine wpOps_cons_threeSame2_erased (q := true) (u := false) (size := 3#2) (opcode := 16#5)
         (eff := .pureDet) (timing := .ditSafe) (by decide) rfl (by decide) (by decide) rfl
@@ -830,8 +818,7 @@ private theorem coreCharCountGeneral_simd8_loop_v4
           rw [← hlen_eq, beq_self_eq_true]
         rw [heq_true]
         simp only [↓reduceIte]
-        wp_erased_steps
-        rw [BitVec.zero_or]
+        prog_steps
         rw [← hlen_eq, List.take_length]
         ipm enter as [hpts, hK]
         ipm goal apply hyp hK
@@ -845,7 +832,7 @@ private theorem coreCharCountGeneral_simd8_loop_v4
           omega
         rw [heq_false]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        wp_erased_steps
+        prog_steps_block
         have htail_pos : 0 < (bs.drop ((bs.length / 8) * 8)).length := by
           simp only [List.length_drop]; omega
         have hrem_bv : BitVec.ofNat 64 bs.length - BitVec.ofNat 64 ((bs.length / 8) * 8) =
@@ -950,7 +937,7 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
   dsimp only [wpFnTerm]
   have hEnt : charCountGeneral_l2.entry = 0 := rfl
   rw [hEnt]
-  wp_erased_steps
+  prog_steps
   by_cases hlen0 : bs.length = 0
   · -- len = 0 → blk 3 → ret 0
     have hbs0 : bs = [] := List.eq_nil_of_length_eq_zero hlen0
@@ -959,7 +946,7 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     have hbr : (BitVec.ofNat 64 0 == 0#64) = true := by decide
     rw [hbr]
     simp only [↓reduceIte]
-    wp_erased_steps
+    prog_steps
     refine Entails.trans ?_ (bupd_intro _)
     rw [emp_sepConj]
     ipm enter as hpts
@@ -974,7 +961,7 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       simp only [BitVec.toNat_ofNat] at hnat; omega
     rw [hbr0]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
+    prog_steps
     by_cases hge8 : 8 ≤ bs.length
     · -- 8 ≤ len < 32 → blk 4 → blk 5 → blk 7 → blk 8
       have hbr8 : (8#64).ule (BitVec.ofNat 64 bs.length) = true := by
@@ -983,7 +970,7 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         rw [hall ⟨bs.length, hlen32⟩]; exact decide_eq_true hge8
       rw [hbr8]
       simp only [↓reduceIte]
-      wp_erased_steps
+      prog_steps
       have hbr32 : (32#64).ule (BitVec.ofNat 64 bs.length) = false := by
         have hall : ∀ n : Fin 32, (32#64).ule (BitVec.ofNat 64 n.val) = false := by
           decide +kernel
@@ -991,12 +978,13 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       rw [hbr32]
       simp only [Bool.false_eq_true, ↓reduceIte]
       -- blk 5 → blk 7
-      wp_erased_steps
-      wp_erased_steps
+      prog_steps_block
+      prog_enter
+      prog_pure_n 512
       -- raw 5251 (`mov v0.d[0], x8` with 0#128 and 0#64)
       refine wpOps_cons_simd_eval_erased (id := 5251) (eff := .pureDet) (timing := .ditSafe) (retTys := [.v128])
         (outs := [.v128 0#128]) (by decide) rfl rfl ?_
-      wp_erased_pure
+      prog_pure_n 512
       -- raw 5249 (`dup v5.2d, 1#64`)
       refine wpOps_cons_isaRaw_erased (eff := .pureDet) (timing := .ditSafe) (retTys := [.v128]) rfl ?_
       intro outs hRel _
@@ -1012,8 +1000,7 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       have hdup1 : ((List.range 2).foldl (fun acc j => acc ||| ((((BitVec.zeroExtend 128 1#64 &&& ((1#128 <<< 64) - 1#128)) &&& 0xffffffffffffffff#128) <<< (j * 64)))) 0#128) =
           0x00000000000000010000000000000001#128 := by decide
       rw [hdup1]
-      wp_erased_steps
-      simp only [BitVec.or_zero, BitVec.add_zero]
+      prog_steps_block
       have hand8 : BitVec.ofNat 64 bs.length &&& 0x7ffffffffffffff8#64 =
           BitVec.ofNat 64 ((bs.length / 8) * 8) := by
         have hall : ∀ n : Fin 32, BitVec.ofNat 64 n.val &&& 0x7ffffffffffffff8#64 =
@@ -1041,9 +1028,8 @@ theorem coreCharCountGeneral_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         rw [hall ⟨bs.length, hlen32⟩]; exact decide_eq_false hge8
       rw [hbr8]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_steps
-      wp_erased_steps
-      simp only [BitVec.sub_zero]
+      prog_steps_block
+      prog_steps_block
       refine Entails.trans ?_
         (coreCharCountGeneral_scalar_loop_v4 dq bs ptr 0#64 hpos hbound hlen32)
       ipm enter as hpts

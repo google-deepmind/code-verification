@@ -36,7 +36,7 @@ open Arm64
 abbrev SveTestState := CpuState Unit Unit
 
 def mkSve (vlLen : BitVec 4) : SveTestState :=
-  { sve := SveState.ofVlLen vlLen, os := () }
+  { cpu := CpuProfile.neoverseV2, sve := SveState.ofVlLen vlLen, os := () }
 
 def packZ (w : Nat) (lanes : List (BitVec w)) : BitVec 2048 :=
   let rec go (e : Nat) : List (BitVec w) → BitVec 2048
@@ -217,6 +217,12 @@ theorem sve_decode_groupC_minmax_shift_conformance :
     decode 0x0496a020#32 = some (.sve (.intUnaryPred .S32 .abs false 0#3 1#5 0#5)) ∧
     decode 0x0457a020#32 = some (.sve (.intUnaryPred .H16 .neg false 0#3 1#5 0#5)) ∧
     decode 0x0497a462#32 = some (.sve (.intUnaryPred .S32 .neg false 1#3 3#5 2#5)) ∧
+    -- Armv9.6-A `FEAT_SVE2p2` zeroing `/Z` integer unary encodings are `Decode_UNDEF` on Armv9.0–v9.5
+    decode 0x040ea000#32 = none ∧ -- NOT Z0.B, P0/Z, Z0.B
+    decode 0x0486a020#32 = none ∧ -- ABS Z0.S, P0/Z, Z1.S
+    decode 0x0527a000#32 = none ∧ -- RBIT Z0.B, P0/Z, Z0.B
+    decode 0x440aa000#32 = none ∧ -- SQABS Z0.B, P0/Z, Z0.B
+    decode 0x440ba000#32 = none ∧ -- SQNEG Z0.B, P0/Z, Z0.B
     -- AND, ORR, LSL, LSR, ASR, SRSHR, SSRA
     decode 0x058000e0#32 = some (.sve (.bitBinImm .and 0#5 0x0007#13 0x000000ff000000ff#64)) ∧
     decode 0x058004e1#32 = some (.sve (.bitBinImm .and 1#5 0x0027#13 0x00ff00ff00ff00ff#64)) ∧

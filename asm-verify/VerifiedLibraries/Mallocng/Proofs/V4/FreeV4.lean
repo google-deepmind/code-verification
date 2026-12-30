@@ -14,19 +14,19 @@ public import VerifiedLibraries.Mallocng.Proofs.Inv
 public import VerifiedLibraries.Mallocng.Generated.FreeDecomp
 public import VerifiedLibraries.Mallocng.Generated.V4.LibcFreeV4
 public import ProofLib.Arm64.ABI.V2
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Core.V5.MidProg.Semantics
 
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Core.V4.Tactics
-import ProofLib.Core.V4.L2.Raise
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# ProofLib V4 Shallow Certificates for `__libc_free` and `free` (`FreeV4`)
+# ProofLib V5 Certificates & `MidProg` Definitions for `__libc_free` and `free` (`FreeV4`)
 
-Placement-generic `Arm64AbiLowerSoundTermNoTpidrWith` lowering certificates assembling out-of-source
-generated ProofLib V4 IR (`V4Fn`) and Cert 1+2 certificates for:
-1. `freeAtom` (`free`, 1-instruction `b __libc_free` tail-call wrapper) + `free_wrap_v4_ok_withErrno`.
+Placement-generic `Arm64AbiLowerSoundTermNoTpidrWith` lowering certificates and V5 `MidProg`
+descriptors assembling out-of-source generated IR (`V4Fn`) and Cert 1+2 certificates for:
+1. `freeAtom` (`free`, 1-instruction `b __libc_free` tail-call wrapper) + `free_wrap_v4_ok_withErrno`
+   (proved via V5 `MidProg` + `Arm64ProgLinked` + `abiCallOk_of_wpProgCall`).
 2. `libc_freeAtom` (`__libc_free`, 215 instructions / 60 blocks, shrink-wrapped 48-byte frame,
    19 `brk` dead blocks, standalone `ADRP`/`ADD`/`LDR` relocations, `DMB` + `LDAXR w` + `STLXR w`,
    5 direct callees), lowered through generated Cert 1 (`Generated/V4/LibcFreeV4`) + Cert 2.
@@ -37,11 +37,11 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Mallocng
 
 open VerifiedLibraries.Mallocng.CcTable
-open VerifiedLibraries.Mallocng.ShallowHelpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
 open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Tactics
 open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.Core.V5 ProofLib.Arm64.V5
 
 public section
 
@@ -57,9 +57,35 @@ public section
 @[expose] def lfCallErrno : SymId := 12
 @[expose] def lfCallMunmap : SymId := 13
 @[expose] def lfCallLock : SymId := 14
+@[expose] def lfSymSelf : SymId := 15
 
 abbrev freeWrapCallLibcFree : SymId := 0
 abbrev freeWrapCcLibcFree : CallConvId := 1
+
+/-- V5 `MidFn` descriptor for `libcFreeV4Fn` (`__libc_free`, `48`-byte shrink-wrapped frame). -/
+@[expose] def libcFreeMidFn : MidFn where
+  fn := libcFreeV4Fn
+  cc := ccId1_0
+  abPred := FrameChunksAbLayout 48 [.saved, .saved, .saved, .saved, .saved, .pad 8]
+
+/-- Single-function V5 `MidProg` containing `__libc_free`. -/
+@[expose] def libcFreeProg : MidProg :=
+  MidProg.add MidProg.empty lfSymSelf libcFreeMidFn
+
+/-- V5 `progArch` specialization for `libcFreeProg`. -/
+abbrev libcFreeArch (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop) : V4Arch SepProp :=
+  progArch arm64V4Arch .erased libcFreeProg envCtx cfg onExit
+
+/-- Per-symbol stack needs for `libcFreeProg` and its external callees. -/
+@[expose] def libcFreeStackOf : SymId → Nat
+  | 10 => 1568
+  | 11 => 1632
+  | 12 => 1632
+  | 13 => 1632
+  | 14 => 1632
+  | 15 => 1680
+  | _ => 0
 
 /-! ## 2. `freeAtom` (`free`) Generated V4 `NoTpidrWith` Lowering & Tail-Call Lift (`FreeDecomp`) -/
 
@@ -95,7 +121,7 @@ theorem free_v4_lower {onExit : ProcessOutcome → Prop}
   rw [hcc] at hLower
   simpa [Generated.FreeDecomp.free_hints, Nat.zero_add] using hLower
 
-/-- ProofLib V4 Shallow tail-call lift across `freeAtom` (`0x0: b __libc_free`) for any `AbiSpec`
+/-- ProofLib V5 `MidProg` tail-call lift across `freeAtom` (`0x0: b __libc_free`) for any `AbiSpec`
     whose precondition/postcondition depend only on `x0` (`_hPreSplit` kept for signature compat). -/
 theorem free_wrap_v4_ok_withErrno {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -119,49 +145,95 @@ theorem free_wrap_v4_ok_withErrno {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.symAddr "free") ctx spec := by
   let v4Spec : V4CallSpec SepProp := {
     cc := freeWrapCcLibcFree
-    pre := fun args => spec.pre (writeCallConvLocs {} cc1_0.argLocs args)
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0] => spec.pre (writeCallConvLocs {} cc1_0.argLocs [.int .w64 x0])
+      | _ => ⌜False⌝
     post := fun args rets =>
       spec.post (writeCallConvLocs {} cc1_0.argLocs args)
                 (writeCallConvLocs {} cc1_0.retLocs rets)
   }
   have hFnSpec : ctx ⊢ FnSpecAt onExit (pl.symAddr "__libc_free")
       (V4CallSpec.toCallSpec (CallSig.c 1 0 spec.stackNeed .sysv) v4Spec) :=
-    fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc1_0 spec.stackNeed) rfl
-      (Nat.le_refl _) hPreX0 hPostX0 hok
+    fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc1_0 spec.stackNeed)
+      (Nat.le_refl _) (fun rb => hPreX0 rb) (fun rb rb' _ => hPostX0 rb rb') hok
+  let wrapSelfSym : SymId := 1
+  let wrapMidFn : MidFn := {
+    fn := freeV4Fn
+    cc := freeWrapCcLibcFree
+    abPred := FrameChunksAbLayout 0 []
+  }
+  let wrapProg : MidProg := MidProg.add MidProg.empty wrapSelfSym wrapMidFn
   let envCtx : Arm64EnvCtx := {
-    symAddr := fun _ => 0#64
+    symAddr := fun s =>
+      if s = wrapSelfSym then pl.atomAddr freeAtom.id else pl.symAddr "__libc_free"
     calls := fun sym ccId s => sym = freeWrapCallLibcFree ∧ ccId = freeWrapCcLibcFree ∧ s = v4Spec
     callsInd := fun _ _ _ => False
+    callConvs := { lookup := fun c => if c = freeWrapCcLibcFree then some cc1_0 else none }
   }
-  have hLower := free_v4_lower hpl hcode_wrap envCtx spec.stackNeed
-    (fun sig s hsig ⟨_, _, hs⟩ => by
-      subst hs
-      have hsig_eq : sig = CallSig.c 1 0 spec.stackNeed .sysv := by
-        rw [callConvToCallSig?_cc1_0] at hsig; exact Option.some.inj hsig.symm
-      subst hsig_eq; exact hFnSpec)
+  have hLinked : Arm64ProgLinked onExit ctx wrapProg envCtx (fun _ => spec.stackNeed) .sysv := {
+    extSound := fun sym ccId calleeCc sig s _hNone hCall hLookup hSig => by
+      rcases hCall with ⟨rfl, rfl, rfl⟩
+      have hCcEq : calleeCc = cc1_0 := Option.some.inj (hLookup.symm.trans rfl)
+      subst hCcEq
+      have hSigEq : sig = CallSig.c 1 0 spec.stackNeed .sysv := by
+        rw [callConvToCallSig?_cc1_0] at hSig; exact Option.some.inj hSig.symm
+      subst hSigEq
+      exact hFnSpec
+    fnLower := fun s mf cc envCtx' hLk hCc _hSym _hInd _hCcs hEnv => by
+      by_cases hEq : s = wrapSelfSym
+      · subst hEq
+        rw [MidProg.lookup_add_eq] at hLk; cases hLk
+        have hCcEq : cc = cc1_0 := Option.some.inj (hCc.symm.trans rfl)
+        subst hCcEq
+        exact free_v4_lower hpl hcode_wrap envCtx' spec.stackNeed
+          (fun sig sp hSig hCall =>
+            hEnv freeWrapCallLibcFree freeWrapCcLibcFree cc1_0 sig sp rfl hSig hCall)
+      · rw [MidProg.lookup_add_ne _ _ hEq, MidProg.lookup_empty] at hLk
+        cases hLk
+  }
+  have hWrapOk : AbiCallOk onExit (envCtx.symAddr wrapSelfSym) ctx
+      (V4CallSpec.toAbiSpec cc1_0 spec.stackNeed v4Spec) .sysv :=
+    abiCallOk_of_wpProgCall (tp := 0#64) (sym := wrapSelfSym) (ccId := freeWrapCcLibcFree)
+      hLinked rfl (callConvToCallSig?_cc1_0 spec.stackNeed) fun args => by
+      cases args with
+      | nil => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+      | cons a rest =>
+        cases a with
+        | int w x0 =>
+          cases w with
+          | w64 =>
+            cases rest with
+            | nil =>
+              prog_inline
+              intro ab _hab
+              prog_enter
+              exact wpOps_nil_erased
+                (A := progArch arm64V4Arch .erased wrapProg envCtx { tlsBase := 0#64 } (fun o _ => onExit o))
+                (wpProgTerm_tailCall_ext_noFrame (A := arm64V4Arch) (lm := .erased)
+                  (spec := v4Spec) rfl ⟨rfl, rfl, rfl⟩ (Entails.refl _) (fun _ => Entails.refl _))
+            | cons _ _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+          | _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+        | _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
   rw [hpl.sym_free]
-  refine abiCallOk_of_v4_noTpidrWith_rb
-    (post := fun rb rets => v4Spec.post (readCallConvArgs cc1_0 rb) rets)
-    (Nat.le_refl _)
-    (fun rb rb' _ => hPostBack rb rb')
-    hLower ?_
-  intro rb ab _hab
-  change (spec.pre rb ∗ emp) ⊢ _
-  refine Entails.trans (sepConj_elim_left _ _) ?_
-  wp_erased_enter
-  refine wpOps_nil_erased (A := arm64V4Arch) ?_
-  refine wpTerm_tailCall_erased (A := arm64V4Arch) (F := emp) (spec := v4Spec) ⟨rfl, rfl, rfl⟩ ?_ ?_
-  · change spec.pre rb ⊢ v4Spec.pre (readCallConvArgs cc1_0 rb) ∗ emp
-    exact Entails.trans (hPreBack rb) (Entails.of_eq (sepConj_emp _).symm)
-  · intro rets
-    change (v4Spec.post (readCallConvArgs cc1_0 rb) rets ∗ emp) ⊢
-      |==> (emp ∗ v4Spec.post (readCallConvArgs cc1_0 rb) rets)
-    exact Entails.trans (sepConj_elim_left _ _)
-      (Entails.trans (Entails.of_eq (emp_sepConj _).symm) (bupd_intro _))
+  exact AbiCallOk.conseq (spec := V4CallSpec.toAbiSpec cc1_0 spec.stackNeed v4Spec)
+    (Nat.le_refl _) (fun rb => hPreBack rb) (fun rb rb' => hPostBack rb rb') hWrapOk
 
 /-! ## 3. `libc_freeAtom` (`__libc_free`) V4 `NoTpidrWith` Lowering -/
 
 private theorem libcFree_noTls : fnUsesTlsBase libcFreeV4L1 = false := by
+  decide +kernel
+
+private theorem libcFree_noSvc : fnUsesSyscall libcFreeV4L1 = false := by
+  decide +kernel
+
+private theorem libcFree_llscBlocksOk :
+    checkArm64AtomLlscBlocks libc_freeAtom mallocngCallConvs libcFreeV4Hints libcFreeV4L1 = true := by
+  decide +kernel
+
+private theorem libcFree_staticMonOk :
+    V5Helpers.fnStaticMonOk libcFreeV4L1
+      (fun b => (V5Helpers.inferEntryMonList libcFreeV4L1)[b]?.join) = true := by
   decide +kernel
 
 /-- Placement-generic V4 L2 `NoTpidrWith` lowering certificate for `libc_freeAtom` (`__libc_free`,
@@ -212,12 +284,14 @@ theorem libc_free_v4_lower {onExit : ProcessOutcome → Prop}
   have hL1 : Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr libc_freeAtom.id) ctx envCtx
       cc1_0 1680 .sysv
       (FrameChunksAbLayout 48 [.saved, .saved, .saved, .saved, .saved, .pad 8]) libcFreeV4L1 := by
+    refine V5Helpers.arm64AbiLowerSoundTermNoTpidrWith_of_mon
+      (fun b => (V5Helpers.inferEntryMonList libcFreeV4L1)[b]?.join) libcFree_staticMonOk ?_
     simpa only [show libcFreeV4Hints.frameSize = 48 from rfl,
         show libcFreeV4Hints.chunks = [.saved, .saved, .saved, .saved, .saved, .pad 8] from rfl] using
-      arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls onExit libc_freeAtom pl ctx
+      arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith_noTls onExit libc_freeAtom pl ctx
         mallocngCallConvs cc1_0 libcFreeV4Hints libcFreeV4L1 envCtx
         1632 (fun d => d.stackNeed)
-        rfl (fun _ hl => hl) libcFree_noTls hcode hven libcFreeV4_cert1
+        rfl (fun _ hl => hl) hcode hven libcFreeV4_cert1 libcFree_noTls libcFree_noSvc
         (fun d hd => by
           simp only [libcFreeV4Hints, List.mem_cons, List.not_mem_nil, or_false] at hd
           rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide)
@@ -264,6 +338,7 @@ theorem libc_free_v4_lower {onExit : ProcessOutcome → Prop}
             simp [LinkPlacement.resolveTarget, hSymLibc]
           · change envCtx.symAddr lfSymMallocLock + 0#64 = pl.resolveTarget (.sym "__malloc_lock" false) 0
             simp [LinkPlacement.resolveTarget, hSymLock, hpl.sym_malloc_lock])
+        (hMonOk := libcFree_llscBlocksOk)
   have hPersEmp : arm64V4Arch.logic.Persistent emp := by
     change SepPersistent emp; infer_instance
   have hRef : FnRefinesTerm arm64V4Arch .erased emp hPersEmp libcFreeV4Fn libcFreeV4L1 :=

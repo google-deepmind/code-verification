@@ -151,7 +151,7 @@ instance mmioMachineSem : MachineSemantics mmioWorld Nat Unit where
   isTerminated _ _ := False
   step_running _ _ _ _ := trivial
   running_not_terminated _ _ _ h := h
-  step_pure s word inst nextPc rb' _ _ halign hcan hread hdec heval := by
+  step_pure s word inst nextPc rb' _ _ halign hcan hread hdec _ heval := by
     dsimp only [mmioWorld] at halign hcan hread heval ⊢
     refine ⟨⟨_, .pure halign hcan hread hdec heval⟩, fun ev s' hst => ?_⟩
     cases hst with
@@ -603,12 +603,12 @@ theorem server_adequate_reachable {s0 s' : MmioState} {tr' : List Nat}
 
 example {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeRunUntil linuxMachineModel (fun _ => True) onExit (fun _ _ => False) [] s0) :
-    ProcessRunsTo Program.pureMem s0 onExit :=
+    SingleProcessRunsTo Program.pureMem s0 onExit :=
   linuxMachineModel_safeRunUntil_to_processRunsTo h
 
 example {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeForeverState linuxMachineModel (fun _ => True) onExit [] s0) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit :=
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit :=
   linuxMachineModel_safeForever_to_processPartialRunsTo h
 
 end AtomSep.Testing.OsPortable

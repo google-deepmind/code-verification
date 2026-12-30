@@ -13,6 +13,7 @@ public import ProofLib.Arm64.ABI.V2.Contract
 public import ProofLib.Core.ABI.V2.FnSpecAtCore
 public import ProofLib.Arm64.IPM.Arm64
 public import ProofLib.Arm64.Core.ObjUnit
+public meta import Lean
 
 /-!
 # First-Class Persistent Function Contracts & Veneer Absorption (`ProofLib.ABI.V2.FnSpecAt`)
@@ -29,6 +30,78 @@ public import ProofLib.Arm64.Core.ObjUnit
     persistent context, discharging trivially from `emp` whenever `pl.veneerAt atom.id _ = none`
     and transporting `FnSpecAt` across veneers via `veneerLoaded_fnSpecAt`.
 -/
+
+/-! ## 0. Projection-Eliminating Signature Auto-Param Tactics (`abi_sig_rfl`, `abi_sig_stack_le`) -/
+
+public meta section
+
+open Lean Meta Elab Tactic in
+/-- Close an ABI signature equality (`lhs = rhs`, optionally under leading `∀` binders) by
+    reducing `lhs` with `whnf` before emitting `@Eq.refl _ lhs'`.
+    Prevents unreduced `CallSpec.sig.*` / `AbiSpec.*` projections inside `Eq.refl` from forcing
+    the kernel's `is_def_eq_args` to compare two distinct `CallSpec`s (and unfold their `SepProp`
+    CMRA hierarchy) during `leanchecker --from-export` replay. -/
+elab "abi_sig_rfl" : tactic => do
+  let mvarId ← getMainGoal
+  let (_, mvarId) ← mvarId.intros
+  mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    if let some (α, lhs, rhs) := tgt.eq? then
+      let lhs' ← whnf lhs
+      let rhs' ← whnf rhs
+      if ← isDefEq lhs' rhs' then
+        let u ← getLevel α
+        mvarId.assign (mkApp2 (mkConst ``Eq.refl [u]) α lhs')
+        return
+    mvarId.refl
+
+open Lean Meta Elab Tactic in
+/-- Close an ABI `stackNeed` inequality (`lhs ≤ rhs`) by peeling `CallSpec.sig.stackNeed`
+    projections via `AtomSep.stripAbiProj` (and `whnf` for equality/zero checks) so
+    `@Nat.le_refl lhs'` / `@Nat.zero_le rhs'` / `decide` / `omega` never retain unreduced
+    `CallSpec`/`CallSig` projections in the kernel proof term. -/
+elab "abi_sig_stack_le" : tactic => do
+  let mvarId ← getMainGoal
+  let ok ← mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    if tgt.isAppOfArity ``LE.le 4 then
+      let lhs := tgt.getArg! 2
+      let rhs := tgt.getArg! 3
+      let lhs' ← AtomSep.stripAbiProj lhs
+      let rhs' ← AtomSep.stripAbiProj rhs
+      if ← isDefEq lhs' rhs' then
+        mvarId.assign (mkApp (mkConst ``Nat.le_refl) lhs')
+        return true
+      let lhsW ← whnf lhs'
+      let rhsW ← whnf rhs'
+      if ← isDefEq lhsW rhsW then
+        mvarId.assign (mkApp (mkConst ``Nat.le_refl) lhsW)
+        return true
+      if ← isDefEq lhsW (mkNatLit 0) then
+        mvarId.assign (mkApp (mkConst ``Nat.zero_le) rhsW)
+        return true
+    return false
+  if ok then return
+  let saved ← saveState
+  try
+    let mvarId' ← getMainGoal
+    let tgt ← mvarId'.withContext do instantiateMVars (← mvarId'.getType)
+    if tgt.isAppOfArity ``LE.le 4 then
+      let lhs' ← mvarId'.withContext do AtomSep.stripAbiProj (tgt.getArg! 2)
+      let rhs' ← mvarId'.withContext do AtomSep.stripAbiProj (tgt.getArg! 3)
+      let tgt' := mkApp4 tgt.getAppFn (tgt.getArg! 0) (tgt.getArg! 1) lhs' rhs'
+      let mNew ← mvarId'.withContext do mkFreshExprMVar tgt'
+      let goals ← getGoals
+      setGoals [mNew.mvarId!]
+      evalTactic (← `(tactic| first | decide | omega))
+      let prf ← instantiateMVars mNew
+      mvarId'.assign prf
+      setGoals goals.tail!
+      return
+  catch _ => restoreState saved
+  evalTactic (← `(tactic| first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega))
+
+end
 
 public section
 
@@ -216,11 +289,10 @@ theorem fnSpecAt_mono {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {spec1 spec2 : CallSpec}
     (hpre : ∀ args, spec2.pre args ⊢ spec1.pre args)
     (hpost : ∀ args rets, spec1.post args rets ⊢ spec2.post args rets)
-    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed :=
-      by first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega)
-    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
-    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
-    (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
+    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed := by abi_sig_stack_le)
+    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by abi_sig_rfl)
+    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by abi_sig_rfl)
+    (hflav : spec1.sig.flavor = spec2.sig.flavor := by abi_sig_rfl) :
     FnSpecAt onExit entry spec1 ⊢ FnSpecAt onExit entry spec2 :=
   fnSpecAtG_mono arm64FnAbiModel hpre hpost hstack
     (fun rb => by dsimp only [arm64FnAbiModel, CallSig.readArgs]; rw [harg])
@@ -233,11 +305,10 @@ theorem fnSpecAt_conseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {spec1 spec2 : CallSpec}
     (hpre : ∀ args, spec2.pre args ⊢
       spec1.pre args ∗ ∀ₛ rets : List AbiVal, (spec1.post args rets -∗ spec2.post args rets))
-    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed :=
-      by first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega)
-    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
-    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
-    (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
+    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed := by abi_sig_stack_le)
+    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by abi_sig_rfl)
+    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by abi_sig_rfl)
+    (hflav : spec1.sig.flavor = spec2.sig.flavor := by abi_sig_rfl) :
     FnSpecAt onExit entry spec1 ⊢ FnSpecAt onExit entry spec2 :=
   fnSpecAtG_conseq arm64FnAbiModel hpre hstack
     (fun rb => by dsimp only [arm64FnAbiModel, CallSig.readArgs]; rw [harg])
@@ -265,7 +336,7 @@ theorem fnSpecAt_of_abiCallOk_ofAbiSpec {onExit : ProcessOutcome → Prop} {entr
                (CallSig.regsOfVals sig.retLocs (sig.readRets rb')) :=
       by intro rb rb'; rfl) :
     ctx ⊢ FnSpecAt onExit entry (CallSpec.ofAbiSpec sig abi) :=
-  fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+  fnSpecAt_of_abiCallOk_conseq (Nat.le_refl abi.stackNeed)
     (fun rb => Entails.of_eq (hpre rb))
     (fun rb rb' _ => Entails.of_eq (hpost rb rb'))
     hok

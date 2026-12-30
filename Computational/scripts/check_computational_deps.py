@@ -68,8 +68,8 @@ to an external package. "The umbrella" is `Computational.lean` (module `Computat
    `Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineKeygenAbstract.lean`,
    `CliPqxdhSecurityForRAM` / `CliPqxdhSecurityForAnyKemRAM` in
    `Computational/Proofs/IntermediateSpecs/LibsignalCli/HeadlineRAM.lean`, and
-   `SignalSessionSecureFor` / `SignalSessionSecureKeygenFor` in
-   `Symbolic/Specifications/Security/{Binary,BinaryKeygen}.lean`) restates their
+   `SignalSessionSecureFor` in `Symbolic/Specifications/Security/Binary.lean` and
+   `SignalSessionSecureForLegacy` in `Symbolic/Proofs/LegacyFromInit/Binary.lean`) restates their
    body (detected via their signature identifiers `(TwoClauseSecurity, cliGameAdversaryReassoc)`,
    `(sampleKemKeyGen, CliAbstractConclusion)`, `(sampleKemKeyGen, CliAbstractKeygenConclusion)`,
    `(CliRAMRedsOK, CliRAMConclusion)`, and `AllSecurityQueriesHoldOnHwTrace*` paired with

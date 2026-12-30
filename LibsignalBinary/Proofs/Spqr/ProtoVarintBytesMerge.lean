@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Spqr.RawVecBase
 import LibsignalBinary.Proofs.Spqr.ProtoVarintEncBase
 import LibsignalBinary.Proofs.Spqr.ProtoVarintDecBase
 import LibsignalBinary.Proofs.Spqr.ProtoVarintDec
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `prost::encoding::bytes::merge` Contract (`ProtoVarintBytesMerge`)
@@ -42,6 +43,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBytesMerge
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

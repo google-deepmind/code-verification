@@ -64,22 +64,16 @@ Standalone machine-stepper conformance stubs live in [`../Testing/AdversarialSha
 ## Building, Checking, & Testing
 
 ```bash
-# 1. Full thin-branch gate (additive diff guard, trust/isolation lints, Markdown links,
-#    scoped --wfail Lake builds for X86 + ProofLib/X86, and strict kernel axiom audit)
-./scripts/ci/check-x86-thin-branch.sh
-./scripts/ci/check-x86-thin-branch.sh --fast    # lints & diff guard only
-
-# 2. Build the prooflib-x86 Lake package directly (warnings as errors)
+# 1. Build the prooflib-x86 Lake package directly (warnings as errors)
 timeout 600 lake -d ProofLib/X86 build --no-ansi --wfail
 
-# 3. Run the standalone Rust vdec-x86 test suite (decoder, lifter, Cert 1/2 emitter, stress tests)
+# 2. Run the standalone Rust vdec-x86 test suite (decoder, lifter, Cert 1/2 emitter, stress tests)
 cargo test --locked --manifest-path tools/vdec/vdec-x86/Cargo.toml
+```
 
-# 4. Single-file incremental Lean check / outline inside ProofLib/X86
-#    ALWAYS pass --no-lake --lean-path so lean-ide resolves prooflib-x86 instead of ProofLib/Core
-LP="$(lake -d ProofLib/X86 env printenv LEAN_PATH)"
-.agents/skills/lean-ide/lean-ide check --no-lake --lean-path "$LP" ProofLib/X86/Testing/V4Cert1Check.lean
-.agents/skills/lean-ide/lean-ide outline --no-lake --lean-path "$LP" --public-only ProofLib/X86/V4/Arch.lean
+```bash
+# 3. Single-file Lean check inside ProofLib/X86
+lake -d ProofLib/X86 env lean ProofLib/X86/Testing/V4Cert1Check.lean
 ```
 
 > **Package hygiene:** [`ProofLib/X86/lakefile.toml`](../lakefile.toml) uses `srcDir = "../.."` and depends only on `asm-core`, `x86`, and `prooflib-core`. Never add `Arm64` or `prooflib-arm64` imports, never create a nested `lean-toolchain`, and keep every `.lean` file starting with `module` (zero `import all`).

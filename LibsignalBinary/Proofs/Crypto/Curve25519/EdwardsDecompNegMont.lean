@@ -18,6 +18,7 @@ import LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatioMath
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompMath
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # Verification of `EdwardsPoint::{neg, to_montgomery, compress}` (`EdwardsDecompNegMont`)
@@ -34,6 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompNegMont
 
 open Arm64.Process (ProcessOutcome)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk Entails emp
   ptsTo ptsToUninit ptsToUninit_add sepConj_assoc
@@ -852,7 +854,7 @@ theorem edwards_to_montgomery_ctx_ok {onExit : ProcessOutcome → Prop} {pl : Li
       conv at hsub => lhs; dsimp only [W, fe51Sub, fe51WeakReduce]
       dsimp only [Val.encodeLE, Val.as64]
       simpa only [hm51, hb0, hbk, sub_add_eq_add_sub, umaddl_ushr51_19, Nat.reduceAdd] using hsub
-    ipm have [pure hab304, _hctx2] consuming H1111111111 by Entails.rfl
+    ipm have [_hctx2, pure hab304] consuming H1111111111 by Entails.rfl
     ipm have hU consuming [H111111111, H11111111, H1111111, H111111, H11111] by hU_pack
     ipm have hW consuming [H1111, H111, H1, H, H11] by hW_pack
     v5_ipm_do (prog_ext_call! (toMontExt_call0 pl (ab 0 + 224#64, ab 0 + 48#64, .full, W)) => _)

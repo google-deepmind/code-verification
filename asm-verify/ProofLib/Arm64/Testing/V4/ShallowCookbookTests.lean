@@ -1235,11 +1235,11 @@ private theorem widgetSysReadSound_smoke (tp : BitVec 64) :
         (uninitRegionState (L := AtomSep.IPM.instIpmLogicAtomSep))) :=
   ⟨LinuxSyscalls.sysReadStdinTransition_sound tp, LinuxSyscalls.sysReadStdinTransition_sound_noTpidr⟩
 
-/-! ## Recipe 2.3: Flat CFG Invariant Table + `v4_cfg_cases` + `v4_vcgen` + `v4_state_simp` (Arm64)
+/-! ## Recipe 2.3: Flat CFG Invariant Table (Arm64)
 
 End-to-end Arm64 `FnSpecAt` test proving a 4-block two-exit loop over concrete `AtomSep.SepProp`
-using `fnSpecAt_of_cfgTable_mem_abiNoTpidr_noAllocas`, `v4_cfg_cases`, `v4_vcgen`, and
-`v4_state_simp` (zero nested `RegionView` / `regionLiftTerm_loop` / `regionLiftTerm_seq`). -/
+using `fnSpecAt_of_cfgTable_mem_abiNoTpidr_noAllocas` and `wp_erased_*`
+(zero nested `RegionView` / `regionLiftTerm_loop` / `regionLiftTerm_seq`). -/
 
 private def widgetCfgLoopFn : V4Fn where
   cc := 0
@@ -1256,8 +1256,7 @@ private def widgetCfgLoopFn : V4Fn where
       { params := [], ops := [.pure (.const .w64 1#64) []], term := .ret [0] } ]
 
 /-- End-to-end Arm64 `FnSpecAt` proof via flat CFG invariant table (`fnSpecAt_of_cfgTable_mem_*`)
-    + `v4_cfg_cases` + `v4_vcgen` + `v4_state_simp` (design adopted from Kraken's `MachineWP.cfg`
-    + `cfg_cases` + `vcgen` + `StateSimp`). -/
+    and `wp_erased_*`. -/
 theorem widgetCfgTableLoop_fnSpecAt
     {onExit : ProcessOutcome → Prop} {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx]
     {envCtx : Arm64EnvCtx} (n0 bad0 : BitVec 64) (st0 : MemState)
@@ -1299,21 +1298,27 @@ theorem widgetCfgTableLoop_fnSpecAt
   refine fnSpecAt_of_cfgTable_mem_abiNoTpidr_noAllocas
     (pre := pre0) [0, 1, 2, 3] T μ (callConvToCallSig?_aapcs64C 2 1 16) hLower hPack
     (by decide) (fun _ _ _ ⟨hA, _⟩ => ⟨rfl, n0, bad0, hA⟩) ?_
-  intro args0 ab stInit ⟨hArgs0, hStInit⟩
-  v4_cfg_cases
+  intro args0 ab stInit ⟨hArgs0, hStInit⟩ b hb args w F m hInv hMeas hJump
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+  rcases hb with rfl | rfl | rfl | rfl
   · rcases hInv with ⟨rfl, n, bad, rfl⟩
-    v4_vcgen
-    · exact ⟨rfl, rfl⟩
-    · simp [μ] at hMeas ⊢; omega
-    · have hNe : n ≠ 0#64 := by intro h; subst h; simp at hCond
-      exact ⟨rfl, n, bad, rfl, hNe⟩
-    · simp [μ] at hMeas ⊢; omega
+    wp_erased_steps
+    wp_erased_split
+    · intro _
+      exact hJump 2 (by decide) [] w ⟨rfl, rfl⟩ (by simp [μ] at hMeas ⊢; omega)
+    · intro hCond
+      have hNe : n ≠ 0#64 := by simpa [Val.asBool] using hCond
+      exact hJump 1 (by decide) [.int .w64 n, .int .w64 bad] w ⟨rfl, n, bad, rfl, hNe⟩
+        (by simp [μ] at hMeas ⊢; omega)
   · rcases hInv with ⟨rfl, n, bad, rfl, hNe⟩
-    v4_vcgen
-    · exact ⟨rfl, rfl⟩
-    · simp [μ] at hMeas ⊢; omega
-    · exact ⟨rfl, n - 1#64, bad, rfl⟩
-    · simp only [μ] at hMeas ⊢
+    wp_erased_steps
+    wp_erased_split
+    · intro _
+      exact hJump 3 (by decide) [] w ⟨rfl, rfl⟩ (by simp [μ] at hMeas ⊢; omega)
+    · intro _
+      refine hJump 0 (by decide) [.int .w64 (n - 1#64), .int .w64 bad] w
+        ⟨rfl, n - 1#64, bad, rfl⟩ ?_
+      simp only [μ] at hMeas ⊢
       have hPos : 0 < n.toNat := by
         cases h0 : n.toNat with
         | zero => exact absurd (BitVec.eq_of_toNat_eq h0) hNe
@@ -1323,7 +1328,7 @@ theorem widgetCfgTableLoop_fnSpecAt
         rfl
       omega
   · rcases hInv with ⟨rfl, rfl⟩
-    v4_vcgen
+    wp_erased_steps
     subst hArgs0 hStInit
     dsimp only [spec, mkV4GprMemSpec, mkV4GprSpec, matchGprList]
     refine Entails.trans (sepConj_elim_left _ F) ?_
@@ -1332,7 +1337,7 @@ theorem widgetCfgTableLoop_fnSpecAt
     refine Entails.trans ?_ (sepExists_intro _ w)
     exact sepConj_mono_left _ (pure_intro ⟨Or.inl rfl, rfl⟩)
   · rcases hInv with ⟨rfl, rfl⟩
-    v4_vcgen
+    wp_erased_steps
     subst hArgs0 hStInit
     dsimp only [spec, mkV4GprMemSpec, mkV4GprSpec, matchGprList]
     refine Entails.trans (sepConj_elim_left _ F) ?_

@@ -10,13 +10,14 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Cert
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
-public import VerifiedLibraries.MallocngX86.Proofs.GetMeta
-public import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
+public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 
+import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.MallocngX86.Proofs.GetMeta
+import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
 import VerifiedLibraries.MallocngX86.Proofs.Leaves
 import VerifiedLibraries.MallocngX86.Proofs.V5Helpers
 import VerifiedLibraries.MallocngX86.Generated.X86.UsableSizeCert
@@ -100,9 +101,32 @@ private theorem sc_addr_add0 (a : BitVec 64) (sc : Nat) (h : sc < 48) :
       a + BitVec.ofNat 64 (2 * sc) := by
   bv_omega
 
+private theorem us_trunc8_zext64_ib (b : BitVec 8) :
+    BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 b)) = b := by
+  bv_omega
+
+private theorem us_zext64_trunc8_ofNat32 (idx : Nat) (h : idx < 32) :
+    BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx))) =
+      BitVec.ofNat 64 idx := by
+  bv_omega
+
+private theorem us_slotEnd_reassoc (gAddr s is : BitVec 64) :
+    s + gAddr + is + 12#64 = gAddr + 16#64 + is + s - 4#64 := by
+  bv_omega
+
+private theorem us_zext64_ofNat8 (n : Nat) (h : n ≤ 4) :
+    BitVec.zeroExtend 64 (BitVec.ofNat 8 n) = BitVec.ofNat 64 n := by
+  bv_omega
+
+private theorem us_eq_add_of_sub {a b c : BitVec 64} (h : a - b = c) : a = b + c := by
+  bv_omega
+
+private theorem us_sub5_add1 (a : BitVec 64) :
+    a - 5#64 + BitVec.ofNat 64 1 = a + 0xfffffffffffffffc#64 := by
+  bv_omega
+
 /-! ## 2. Isolated Body Proof (`usableSize_body_wp`) -/
 
-set_option maxRecDepth 2000 in
 /-- Shared `get_nominal_size` epilogue block 39 of `malloc_usable_size`:
     given `[BitVec.ofNat 64 remSlack, slotEnd, p]`, checks `remSlack ≤ slotEnd - p`,
     reads `*(slotEnd - remSlack) = *(p + req) = 0#8` and `*(slotEnd) = 0#8`,
@@ -185,7 +209,6 @@ private theorem usableSize_blk39_wp
     rw [hRet]
     exact X86.Entails.trans (by sep_perm) hPost
 
-set_option maxRecDepth 2000 in
 /-- Post-`get_stride` block 32 of `malloc_usable_size`:
     computes `start = g->mem->storage + stride * idx`, `end = start + stride - 4`,
     and `get_nominal_size(p, end) = req`. -/
@@ -221,7 +244,7 @@ private theorem usableSize_blk32_wp
        Val.int W.w64 gMeta,
        Val.int W.w64 (BitVec.zeroExtend W.w64.bits ibByte),
        Val.int W.w64 p] := by
-  prog_enter
+  prog_steps_block 1
   repeat prog_pure
   refine wpOps_load_u64_w64 rfl ?_
   prog_steps
@@ -230,29 +253,29 @@ private theorem usableSize_blk32_wp
     ↓reduceDIte, W.bits]
   have hIbShr : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 ibByte)) >>> 5
       = BitVec.ofNat 8 (min remSlack 5) := by
-    have h1 : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 ibByte)) = ibByte := by bv_omega
+    have h1 : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 ibByte)) = ibByte :=
+      us_trunc8_zext64_ib ibByte
     rw [h1]
     apply BitVec.eq_of_toNat_eq
     rw [hIbSlack]; simp [BitVec.toNat_ofNat]; omega
   have hEndEq : BitVec.ofNat 64 stride + gAddr +
       BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx))) *
         BitVec.ofNat 64 stride + 12#64 = slotEnd := by
-    have hIdx64 : BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx)))
-        = BitVec.ofNat 64 idx := by bv_omega
-    rw [hIdx64, ← BitVec.ofNat_mul, ← hSlotEnd]; bv_omega
+    have hIdx64 := us_zext64_trunc8_ofNat32 idx hIdxLt32
+    rw [hIdx64, ← BitVec.ofNat_mul, ← hSlotEnd]
+    exact us_slotEnd_reassoc gAddr (BitVec.ofNat 64 stride) (BitVec.ofNat 64 (idx * stride))
   rw [hIbShr, hEndEq]
   by_cases hLe4 : remSlack ≤ 4
   · have hMin : min remSlack 5 = remSlack := Nat.min_eq_left (by omega)
     have hUle4 : (BitVec.ofNat 8 remSlack).ule 4#8 = true := by
       simp [BitVec.ule, BitVec.toNat_ofNat]; omega
     simp only [hMin, hUle4, ↓reduceIte]
-    have hZext : BitVec.zeroExtend 64 (BitVec.ofNat 8 remSlack) = BitVec.ofNat 64 remSlack := by bv_omega
+    have hZext := us_zext64_ofNat8 remSlack hLe4
     rw [hZext]
     by_cases h0 : remSlack = 0
     · subst h0
-      have hEndP : slotEnd = p + BitVec.ofNat 64 req := by
-        have h : slotEnd - p = BitVec.ofNat 64 req := by simpa using hEndSubP
-        bv_omega
+      have hEndP : slotEnd = p + BitVec.ofNat 64 req :=
+        us_eq_add_of_sub (by simpa using hEndSubP)
       rw [hEndP] at hPost ⊢
       refine X86.Entails.trans (by simp only [↓reduceIte, X86.emp_sepConj]; sep_perm :
         _ ⊢ (X86.ptsToU8 (p + BitVec.ofNat 64 req) .full 0#8 ∗
@@ -305,7 +328,7 @@ private theorem usableSize_blk32_wp
       rw [X86.ptsTo_append (by simp [AsmCore.leBytes32])]
       have h1 : slotEnd - 5#64 = slotEnd + 0xfffffffffffffffb#64 := add_neg5 slotEnd
       have h2 : slotEnd - 5#64 + BitVec.ofNat 64 [0#8].length = slotEnd + 0xfffffffffffffffc#64 := by
-        simp only [List.length_singleton]; bv_omega
+        simp only [List.length_singleton]; exact us_sub5_add1 slotEnd
       rw [h2, h1]
     have hNe0 : remSlack ≠ 0 := by omega
     by_cases hEq5 : remSlack = 5
@@ -383,7 +406,6 @@ private theorem usableSize_blk32_wp
       exact usableSize_blk39_wp env hEndSubP hReqSlackBound
         (X86.Entails.trans (by simp only [hNe0, ↓reduceIte]; sep_perm) hPost)
 
-set_option maxRecDepth 2000 in
 /-- Post-`get_meta` convergence block 28 of `malloc_usable_size`:
     computes `get_stride(g)`, `start = g->mem->storage + stride * idx`,
     `end = start + stride - 4`, and `get_nominal_size(p, end) = req`. -/
@@ -511,7 +533,7 @@ private theorem usableSize_blk28_wp
       rcases hScCases with h | h
       · exact h
       · exact absurd (hMmapLast h) hLast0
-    prog_enter
+    prog_steps_block 1
     repeat prog_pure
     refine wpOps_load_u64_lo16 rfl ?_
     prog_steps
@@ -553,7 +575,6 @@ private theorem usableSize_blk28_wp
     exact usableSize_blk32_wp env (by omega) hIbSlack hSlotEnd hEndSubP hReqSlackBound hRemSlackLt32
       (X86.Entails.trans (by sep_perm) hPost)
 
-set_option maxRecDepth 2000 in
 /-- Isolated MidProg body proof for `malloc_usable_sizeCert` on a live `.userAlloc` slot. -/
 private theorem usableSize_body_wp
     {runCfg : X86.RunCfg} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -1001,7 +1022,7 @@ private theorem usableSize_body_wp
       refine wpOps_load_u8_w8 rfl ?_
       prog_steps_block 2
       rw [hIbIdx]
-      prog_enter
+      prog_steps_block 1
       repeat prog_pure
       refine X86.Entails.trans (by sep_perm :
         _ ⊢ (X86.ptsTo (gMeta + 32#64) .full (AsmCore.leBytes64 flV) ∗

@@ -34,6 +34,7 @@ import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
 import LibsignalBinary.Proofs.Cli.MainRunInit1
 import LibsignalBinary.Proofs.Cli.MainRunInit2
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli::run` — `Call::Init` Stage B (`B228 → B253`)
@@ -94,6 +95,7 @@ open LibsignalBinary.Proofs.Cli.MainRunInit1 (hrm_to_memcpy bupd_forget_u64_2 bu
 open LibsignalBinary.Proofs.Cli.MainRunInit2 (splitSigned_eq InitFrame2Gap finish_b292_ok)
 open LibsignalBinary.Proofs.Cli.MainRunInit3 (OpkHold bupd_forget_opkHold InitFrame3Gap
   merge_init_frame3_to_2 sroaSpeV5_exists_any)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. `OpkStageBHold`, `InitFrame4Gap`, & Local Helpers -/
 

@@ -50,6 +50,11 @@ namespace AtomSep.DslBridge
 
 open Arm64 Arm64.Process AtomSep
 
+/-- Extract `s.sve.pendingMovprfx = none` from `Specs.Dsl.AapcsEntry`. -/
+theorem aapcsEntry_pendingMovprfx {OsExt VmExt : Type} {s : CpuState OsExt VmExt}
+    {entry : BitVec 64} (h : Specs.Dsl.AapcsEntry s entry) : s.sve.pendingMovprfx = none :=
+  h.2.2.2
+
 /-! ## 1. Exact Bijection `Specs.Dsl.Heap ↔ AtomSep.GroundHeap` -/
 
 /-- Convert a `Specs.Dsl.HeapCell` into a `AtomSep.GroundCell`. -/
@@ -431,10 +436,16 @@ theorem to_holdsAt_bupd {s : State} {h : GroundHeap} {P : AtomSep.SepProp}
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption)) :
     ∃ P' : AtomSep.SepProp, (P' ⊢ |==> P) ∧ GroundHoldsAt s h P' := by
   obtain ⟨P', hupd, hh⟩ := hp
-  exact ⟨P', hupd, GroundHoldsExact.to_holdsAt hva hsig hm hh hfpcr⟩
+  exact ⟨P', hupd, GroundHoldsExact.to_holdsAt hva hsig hm hh hfpcr hmov⟩
 
 theorem sep_holdsAt_bupd {s : State} {h1 h2 : GroundHeap} {P1 P2 : AtomSep.SepProp}
     (hd : h1.Disjoint h2) (hm1 : h1.Matches s.mem)
@@ -452,10 +463,16 @@ theorem to_holdsAtOom_bupd {s : State} {h : GroundHeap} {P : AtomSep.SepProp}
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption)) :
     ∃ P' : AtomSep.SepProp, (P' ⊢ |==> P) ∧ GroundHoldsAtOom s h P' := by
   obtain ⟨P', hupd, hh⟩ := hp
-  exact ⟨P', hupd, GroundHoldsExact.to_holdsAtOom hva hsig hm hh hfpcr⟩
+  exact ⟨P', hupd, GroundHoldsExact.to_holdsAtOom hva hsig hm hh hfpcr hmov⟩
 
 theorem sep_holdsAtOom_bupd {s : State} {h1 h2 : GroundHeap} {P1 P2 : AtomSep.SepProp}
     (hd : h1.Disjoint h2) (hm1 : h1.Matches s.mem)
@@ -517,6 +534,44 @@ theorem mem_writeBytes_metaAnon (m : Memory) (addr a : BitVec 64) (bs : List (Bi
     simp only [Mem.writeBytes]
     rw [ih, mem_write8_metaAnon]
 
+/-- Writing a byte preserves architectural mapped status `(m.perm a).mapped` at every address. -/
+theorem mem_write8_mapped (m : Memory) (addr a : BitVec 64) (val : BitVec 8) :
+    ((m.write8 addr val).perm a).mapped = (m.perm a).mapped := by
+  dsimp only [Mem.perm, Mem.write8]
+  by_cases ha : a = addr
+  · subst ha
+    simp only [↓reduceIte]
+    cases hc : m.cells a with
+    | none => rfl
+    | some c =>
+      rcases c with ⟨mp, b⟩
+      cases mp <;> rfl
+  · simp [ha]
+
+theorem mem_write16_mapped (m : Memory) (addr a : BitVec 64) (val : BitVec 16) :
+    ((m.write16 addr val).perm a).mapped = (m.perm a).mapped := by
+  simp only [Mem.write16, mem_write8_mapped]
+
+theorem mem_write32_mapped (m : Memory) (addr a : BitVec 64) (val : BitVec 32) :
+    ((m.write32 addr val).perm a).mapped = (m.perm a).mapped := by
+  simp only [Mem.write32, mem_write8_mapped]
+
+theorem mem_write64_mapped (m : Memory) (addr a : BitVec 64) (val : BitVec 64) :
+    ((m.write64 addr val).perm a).mapped = (m.perm a).mapped := by
+  simp only [Mem.write64, mem_write8_mapped]
+
+theorem mem_write128_mapped (m : Memory) (addr a : BitVec 64) (val : BitVec 128) :
+    ((m.write128 addr val).perm a).mapped = (m.perm a).mapped := by
+  simp only [Mem.write128, mem_write64_mapped]
+
+theorem mem_writeBytes_mapped (m : Memory) (addr a : BitVec 64) (bs : List (BitVec 8)) :
+    ((m.writeBytes addr bs).perm a).mapped = (m.perm a).mapped := by
+  induction bs generalizing m addr with
+  | nil => rfl
+  | cons b rest ih =>
+    simp only [Mem.writeBytes]
+    rw [ih, mem_write8_mapped]
+
 /-- State-independent ground `Specs.Dsl.SepProp` embedding of an `AtomSep` `SepProp` via
     `GroundHoldsExactBupd`. -/
 @[expose] def toDslExact (P : AtomSep.SepProp) : Specs.Dsl.SepProp :=
@@ -567,7 +622,13 @@ theorem toDslAtOomEnv_with_physMemAvail {os : LinuxOsState} {tp : BitVec 64}
     `GroundHoldsAtOom s (toGroundHeap h) P` at any `WellFormedEntry` state `s` matching `h`. -/
 theorem toDslAtOomEnv_to_holdsAtOom {s : State} {h : Specs.Dsl.Heap} {P : AtomSep.SepProp}
     (hwf : Specs.Dsl.WellFormedEntry s) (hm : h.Matches s.mem)
-    (hp : (toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) P).holds h) :
+    (hp : (toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) P).holds h)
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption)) :
     GroundHoldsAtOom s (toGroundHeap h) P := by
   have hsig : SigStateInvState s :=
     ⟨hwf.2.1.1, hwf.2.1.2, by
@@ -576,7 +637,7 @@ theorem toDslAtOomEnv_to_holdsAtOom {s : State} {h : Specs.Dsl.Heap} {P : AtomSe
       | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
   exact GroundHoldsAtOomEnv.to_holdsAtOom rfl rfl
     (fun a ha => (mem_metaAnon_iff s.mem a).mpr ha)
-    hwf.1 hsig ((toGroundHeap_matches_iff h s.mem).mpr hm) hp hwf.2.2.2
+    hwf.1 hsig ((toGroundHeap_matches_iff h s.mem).mpr hm) hp hwf.2.2.2 hmov
 
 /-- Project any `GroundHoldsAtOom s h P` satisfying `[SepAllocEnv P]` into a sub-heap satisfying
     `toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) P`. -/
@@ -598,6 +659,80 @@ theorem holdsAtOom_to_toDslAtOomEnv_exact {s : State} {h : GroundHeap} {P : Atom
     (toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) P).holds (ofGroundHeap h) := by
   dsimp only [toDslAtOomEnv]
   simpa using GroundHoldsAtOom.to_oomEnv_exact hp
+
+/-- VM-aware memory- and register-independent OOM-mode ground `Specs.Dsl.SepProp` embedding
+    parameterized solely by `(os, tp, anonOk, mappedOk)` via `GroundHoldsAtOomEnvVm` — directly
+    matches `Specs.Dsl.AllocIfaceFor.heapEnvVm` and supports Slot-2 `mappedPageTok` /
+    `mappedPageRange` (e.g. `VerifiedLibraries.Mallocng`). -/
+@[expose] def toDslAtOomEnvVm (os : LinuxOsState) (tp : BitVec 64)
+    (anonOk mappedOk : BitVec 64 → Bool) (P : AtomSep.SepProp) : Specs.Dsl.SepProp :=
+  ⟨fun h => GroundHoldsAtOomEnvVm os tp anonOk mappedOk (toGroundHeap h) P⟩
+
+theorem toDslAtOomEnv_to_vm {os : LinuxOsState} {tp : BitVec 64}
+    {anonOk mappedOk : BitVec 64 → Bool} {P : AtomSep.SepProp} :
+    Specs.Dsl.Entails (toDslAtOomEnv os tp anonOk P) (toDslAtOomEnvVm os tp anonOk mappedOk P) :=
+  fun _ hp => GroundHoldsAtOomEnvVm.of_oomEnv hp
+
+theorem toDslAtOomEnvVm_entails {os : LinuxOsState} {tp : BitVec 64}
+    {anonOk mappedOk : BitVec 64 → Bool} {P Q : AtomSep.SepProp} (h : P ⊢ Q) :
+    Specs.Dsl.Entails (toDslAtOomEnvVm os tp anonOk mappedOk P)
+      (toDslAtOomEnvVm os tp anonOk mappedOk Q) :=
+  fun _ hp => hp.entails h
+
+/-- `toDslAtOomEnvVm` is invariant under changing `os.physMemAvail`
+    (for `initialEnvWitnessStrong`). -/
+theorem toDslAtOomEnvVm_with_physMemAvail {os : LinuxOsState} {tp : BitVec 64}
+    {anonOk mappedOk : BitVec 64 → Bool} {h : Specs.Dsl.Heap} {P : AtomSep.SepProp} (p : Nat)
+    (hp : (toDslAtOomEnvVm os tp anonOk mappedOk P).holds h) :
+    (toDslAtOomEnvVm { os with physMemAvail := p } tp anonOk mappedOk P).holds h :=
+  GroundHoldsAtOomEnvVm.with_physMemAvail p hp
+
+/-- Lift a `toDslAtOomEnvVm s.os s.tpidrEl0 s.mem.metaAnon (fun a => (s.mem.perm a).mapped) P`
+    precondition witness into `GroundHoldsAtOom s (toGroundHeap h) P` at any `WellFormedEntry`
+    state `s` matching `h`. -/
+theorem toDslAtOomEnvVm_to_holdsAtOom {s : State} {h : Specs.Dsl.Heap} {P : AtomSep.SepProp}
+    (hwf : Specs.Dsl.WellFormedEntry s) (hm : h.Matches s.mem)
+    (hp : (toDslAtOomEnvVm s.os s.tpidrEl0 (fun a => s.mem.metaAnon a)
+      (fun a => (s.mem.perm a).mapped) P).holds h)
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption)) :
+    GroundHoldsAtOom s (toGroundHeap h) P := by
+  have hsig : SigStateInvState s :=
+    ⟨hwf.2.1.1, hwf.2.1.2, by
+      have hr := hwf.2.2.1
+      cases hrl : s.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
+  exact GroundHoldsAtOomEnvVm.to_holdsAtOom rfl rfl
+    (fun a ha => (mem_metaAnon_iff s.mem a).mpr ha)
+    (fun _ hmp => hmp)
+    hwf.1 hsig ((toGroundHeap_matches_iff h s.mem).mpr hm) hp hwf.2.2.2 hmov
+
+/-- Project any `GroundHoldsAtOom s h P` satisfying `[SepAllocEnvVm P]` into a sub-heap
+    satisfying `toDslAtOomEnvVm s.os s.tpidrEl0 s.mem.metaAnon (fun a => (s.mem.perm a).mapped) P`. -/
+theorem holdsAtOom_to_toDslAtOomEnvVm {s : State} {h : GroundHeap} {P : AtomSep.SepProp}
+    [SepAllocEnvVm P] (hp : GroundHoldsAtOom s h P) :
+    ∃ h_dsl : Specs.Dsl.Heap,
+      (toGroundHeap h_dsl).Sub h ∧
+      (toDslAtOomEnvVm s.os s.tpidrEl0 (fun a => s.mem.metaAnon a)
+        (fun a => (s.mem.perm a).mapped) P).holds h_dsl := by
+  obtain ⟨h', hsub, henv⟩ := GroundHoldsAtOom.to_oomEnvVm hp
+  refine ⟨ofGroundHeap h', ?_, ?_⟩
+  · simpa using hsub
+  · dsimp only [toDslAtOomEnvVm]; simpa using henv
+
+/-- Exact-heap projection of `GroundHoldsAtOom s h P` (`[SepAllocEnvVm P]`) into
+    `toDslAtOomEnvVm s.os s.tpidrEl0 s.mem.metaAnon (fun a => (s.mem.perm a).mapped) P` at
+    `ofGroundHeap h` (without sub-heap shrinking). -/
+theorem holdsAtOom_to_toDslAtOomEnvVm_exact {s : State} {h : GroundHeap} {P : AtomSep.SepProp}
+    [SepAllocEnvVm P] (hp : GroundHoldsAtOom s h P) :
+    (toDslAtOomEnvVm s.os s.tpidrEl0 (fun a => s.mem.metaAnon a)
+      (fun a => (s.mem.perm a).mapped) P).holds (ofGroundHeap h) := by
+  dsimp only [toDslAtOomEnvVm]
+  simpa using GroundHoldsAtOom.to_oomEnvVm_exact hp
 
 /-! ## 3. Compositional Ground Peeling (`GroundPeel`) -/
 
@@ -927,6 +1062,27 @@ theorem peel_toDslExact_and_oomEnv {s : State} {h : GroundHeap} {P Q : AtomSep.S
         (toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) Q)).holds h_dsl := by
   obtain ⟨h1, g2, hd12, hsub12, hh1, hg2⟩ := peel_toDslExact hPQ
   obtain ⟨h2, hsub2, hh2⟩ := holdsAtOom_to_toDslAtOomEnv hg2
+  have hd_g : (toGroundHeap h1).Disjoint (toGroundHeap h2) :=
+    GroundHeap.disjoint_symm
+      (GroundHeap.sub_disjoint_left hsub2 (GroundHeap.disjoint_symm hd12))
+  have hsub_all : (toGroundHeap (h1.union h2)).Sub h := by
+    rw [toGroundHeap_union]
+    exact GroundHeap.sub_trans (GroundHeap.sub_union (GroundHeap.sub_refl _) hsub2 hd12) hsub12
+  exact ⟨h1.union h2, hsub_all,
+    ⟨h1, h2, (toGroundHeap_disjoint_iff h1 h2).mp hd_g, rfl, hh1, hh2⟩⟩
+
+/-- Peel `[GroundPeelOom P]` and project the remaining VM-aware allocator environment
+    `[SepAllocEnvVm Q]` into
+    `Specs.Dsl.SepProp.sepConj (toDslExact P) (toDslAtOomEnvVm s.os s.tpidrEl0 s.mem.metaAnon (fun a => (s.mem.perm a).mapped) Q)`. -/
+theorem peel_toDslExact_and_oomEnvVm {s : State} {h : GroundHeap} {P Q : AtomSep.SepProp}
+    [hp : GroundPeelOom P] [SepAllocEnvVm Q] (hPQ : GroundHoldsAtOom s h (P ∗ Q)) :
+    ∃ h_dsl : Specs.Dsl.Heap,
+      (toGroundHeap h_dsl).Sub h ∧
+      (Specs.Dsl.SepProp.sepConj (toDslExact P)
+        (toDslAtOomEnvVm s.os s.tpidrEl0 (fun a => s.mem.metaAnon a)
+          (fun a => (s.mem.perm a).mapped) Q)).holds h_dsl := by
+  obtain ⟨h1, g2, hd12, hsub12, hh1, hg2⟩ := peel_toDslExact hPQ
+  obtain ⟨h2, hsub2, hh2⟩ := holdsAtOom_to_toDslAtOomEnvVm hg2
   have hd_g : (toGroundHeap h1).Disjoint (toGroundHeap h2) :=
     GroundHeap.disjoint_symm
       (GroundHeap.sub_disjoint_left hsub2 (GroundHeap.disjoint_symm hd12))
@@ -1344,10 +1500,11 @@ theorem peel_oom_ptsToU64_full_to_pointsTo64 {s : State} {h : GroundHeap}
 /-- Translate `AtomSep`'s `CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf)`
     into `Specs.Dsl.CallingConventionPreserved s0 sf`. -/
 theorem calleeSaved_to_dsl {s0 sf : State}
-    (h : AtomSep.CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf)) :
+    (h : AtomSep.CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf))
+    (hfpcr : sf.fpcr = s0.fpcr) :
     Specs.Dsl.CallingConventionPreserved s0 sf := by
   refine ⟨h.sp_eq, h.x19_eq, h.x20_eq, h.x21_eq, h.x22_eq, h.x23_eq, h.x24_eq, h.x25_eq,
-    h.x26_eq, h.x27_eq, h.x28_eq, h.x29_eq, ?_⟩
+    h.x26_eq, h.x27_eq, h.x28_eq, h.x29_eq, ?_, hfpcr⟩
   dsimp only [Specs.Dsl.calleeSavedVRegs]
   refine Prod.ext h.d8_eq (Prod.ext h.d9_eq (Prod.ext h.d10_eq (Prod.ext h.d11_eq
     (Prod.ext h.d12_eq (Prod.ext h.d13_eq (Prod.ext h.d14_eq h.d15_eq))))))
@@ -1394,7 +1551,7 @@ theorem abiCallOk_to_subroutine_ok {α : Type}
   obtain ⟨cap, abiSpec, P_pre', hcap, habi, hpre_at, hbupd_pre, hns_post, hpost_extract⟩ :=
     hbridge x s0 h_pre haapcs hwf hcode hpre_dsl hm_pre
   have hsp16 : (MachineRegs.ofState s0).sp.toNat % 16 = 0 := by
-    have hsp := haapcs.2.2
+    have hsp := haapcs.2.2.1
     simp only [CpuState.spAligned, beq_iff_eq] at hsp
     have h4 : (s0.sp &&& 15#64).toNat = s0.sp.toNat % 16 := by
       have : (15#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 4 - 1) := rfl
@@ -1471,7 +1628,8 @@ theorem abiCallOk_to_subroutine_ok {α : Type}
       have hm_dsl_fr_g : ((toGroundHeap h_dsl).union (toGroundHeap h_fr)).Matches sf.mem :=
         GroundHeap.sub_union_matches_left hsub_dsl hd_post hm_post_union
       refine StepReaches.here
-        (Or.inl ⟨⟨hsf_pc, hcs.sp_eq, hsf_run⟩, ⟨calleeSaved_to_dsl hcs, trivial, trivial⟩, ?_⟩)
+        (Or.inl ⟨⟨hsf_pc, hcs.sp_eq, hsf_run⟩,
+          ⟨calleeSaved_to_dsl hcs (hpost_at.fpcr_eq.trans hwf.2.2.2.symm), trivial, trivial⟩, ?_⟩)
       refine ⟨h_dsl.union h_fr,
         ⟨h_dsl, h_fr, (toGroundHeap_disjoint_iff _ _).mp hd_dsl_fr_g, rfl, hdsl_post, hfr_dsl⟩, ?_⟩
       exact (toGroundHeap_matches_iff _ _).mp (by rw [toGroundHeap_union]; exact hm_dsl_fr_g)
@@ -1523,7 +1681,7 @@ theorem abiCallOk_to_subroutine_ok_oom {α : Type}
   obtain ⟨cap, abiSpec, P_pre', hcap, habi, hpre_at, hbupd_pre, hns_post, hpost_extract⟩ :=
     hbridge x s0 h_pre haapcs hwf hcode hpre_dsl hm_pre
   have hsp16 : (MachineRegs.ofState s0).sp.toNat % 16 = 0 := by
-    have hsp := haapcs.2.2
+    have hsp := haapcs.2.2.1
     simp only [CpuState.spAligned, beq_iff_eq] at hsp
     have h4 : (s0.sp &&& 15#64).toNat = s0.sp.toNat % 16 := by
       have : (15#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 4 - 1) := rfl
@@ -1608,7 +1766,8 @@ theorem abiCallOk_to_subroutine_ok_oom {α : Type}
         have hm_dsl_fr_g : ((toGroundHeap h_dsl).union (toGroundHeap h_fr)).Matches sf.mem :=
           GroundHeap.sub_union_matches_left hsub_dsl hd_post hm_post_union
         refine StepReaches.here
-          (Or.inl ⟨⟨hsf_pc, hcs.sp_eq, hsf_run⟩, ⟨calleeSaved_to_dsl hcs, trivial, trivial⟩, ?_⟩)
+          (Or.inl ⟨⟨hsf_pc, hcs.sp_eq, hsf_run⟩,
+            ⟨calleeSaved_to_dsl hcs (hpost_at.fpcr_eq.trans hwf.2.2.2.symm), trivial, trivial⟩, ?_⟩)
         refine ⟨h_dsl.union h_fr,
           ⟨h_dsl, h_fr, (toGroundHeap_disjoint_iff _ _).mp hd_dsl_fr_g, rfl, hdsl_post, hfr_dsl⟩, ?_⟩
         exact (toGroundHeap_matches_iff _ _).mp (by rw [toGroundHeap_union]; exact hm_dsl_fr_g)
@@ -1666,7 +1825,7 @@ theorem refProcessInputs_valid : refProcessInputs.Valid := by
       ⟨by decide, by simp [refProcessInputs]⟩, by simp [refProcessInputs],
       by decide, by simp [refProcessInputs], by decide⟩
   · refine ⟨⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide,
-      by decide⟩, ⟨rfl, rfl, rfl⟩⟩
+      by decide⟩, ⟨rfl, rfl, rfl⟩, rfl⟩
   · refine ⟨⟨by simp [refProcessInputs], by simp [refProcessInputs]⟩,
       by simp [refProcessInputs], by simp [refProcessInputs],
       by simp [refProcessInputs], by simp [refProcessInputs]⟩
@@ -1724,7 +1883,7 @@ private theorem loadState_extract {img : ElfImage} {inputs : ProcessInputs} {s0 
       stackRegion.perm = Perm.rw ∧
       s0.mem = Mem.mapZero ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
         stackBase stackLen ∧
-      s0.sigMask = 0#64 ∧
+      s0.sigMask = (inputs.init.initSigMask &&& ~~~0x40100#64) ∧
       s0.sigPending = 0#64 ∧
       s0.os.rlimits = inputs.init.rlimits := by
   unfold ElfImage.loadState at hload
@@ -2016,13 +2175,13 @@ theorem wellFormedEntry_of_loadState {img : ElfImage} {inputs : ProcessInputs} {
     (hvalid : inputs.Valid)
     (hload : img.loadState inputs = .ok s0) :
     Specs.Dsl.WellFormedEntry s0 := by
-  obtain ⟨_, _, _, _, _, _, _, _, hmask, hpend, hrlim⟩ := loadState_extract hload
+  obtain ⟨_, _, _, _, _, _, _, _, _, hpend, hrlim⟩ := loadState_extract hload
   refine ⟨elf_loadState_userVaMapped hvalid.2.1.2.1.top_aligned.2 hload, ?_, ?_,
     AtomSep.loadState_fpcr_of_eq hload rfl⟩
   · unfold Specs.Dsl.SigStateInv
-    rw [hmask, hpend]
+    rw [hpend]
     exact ⟨BitVec.zero_and, BitVec.zero_and⟩
-  · rw [hrlim]; exact hvalid.2.1.2.2
+  · rw [hrlim]; exact hvalid.2.1.2.2.1
 
 /-- Typeclass witnessing that a persistent code/rodata assertion `P` can be transported from any
     reference loaded state `s_ref` to any memory `m` satisfying `Specs.Dsl.ElfCodeLoaded img m`. -/
@@ -2293,13 +2452,26 @@ theorem dsl_init_of_stateBaseWorldAt_bupd (g : VaGranularity) {s0 : State} {rb :
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact fsOfdValid_empty
+      | exact fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAt s0 P) s0.mem := by
   obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAt.of_stateBaseWorldAt_bupd g hwf.1
     ⟨hwf.2.1.1, hwf.2.1.2, by
       have hr := hwf.2.2.1
       cases hrl : s0.os.rlimits with
-      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
   refine ⟨hrb, ofGroundHeap h, ?_, (ofGroundHeap_matches_iff h s0.mem).mpr hm⟩
   dsimp only [toDslAt]
   simpa using hp
@@ -2453,13 +2625,26 @@ theorem dsl_init_of_stateBaseWorldAt_oom_bupd (g : VaGranularity) {s0 : State} {
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact fsOfdValid_empty
+      | exact fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAtOom s0 P) s0.mem := by
   obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAtOom.of_stateBaseWorldAt_bupd g hwf.1
     ⟨hwf.2.1.1, hwf.2.1.2, by
       have hr := hwf.2.2.1
       cases hrl : s0.os.rlimits with
-      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
   refine ⟨hrb, ofGroundHeap h, ?_, (ofGroundHeap_matches_iff h s0.mem).mpr hm⟩
   dsimp only [toDslAtOom]
   simpa using hp
@@ -2507,14 +2692,27 @@ theorem dsl_init_oomEnv_of_stateBaseWorldAt_bupd (g : VaGranularity) {s0 : State
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact fsOfdValid_empty
+      | exact fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧
     Specs.Dsl.Satisfies (toDslAtOomEnv s0.os s0.tpidrEl0 (fun a => s0.mem.metaAnon a) P) s0.mem := by
   obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAtOom.of_stateBaseWorldAt_bupd g hwf.1
     ⟨hwf.2.1.1, hwf.2.1.2, by
       have hr := hwf.2.2.1
       cases hrl : s0.os.rlimits with
-      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
   obtain ⟨h_dsl, hsub, henv⟩ := holdsAtOom_to_toDslAtOomEnv hp
   refine ⟨hrb, h_dsl, henv, (toGroundHeap_matches_iff h_dsl s0.mem).mp (GroundHeap.sub_matches hsub hm)⟩
 
@@ -2564,7 +2762,20 @@ theorem dsl_init_oomEnv_stackFrame_of_stateBaseWorldAt_bupd (g : VaGranularity)
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact fsOfdValid_empty
+      | exact fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧
     Specs.Dsl.Satisfies
       (Specs.Dsl.SepProp.sepConj
@@ -2574,9 +2785,164 @@ theorem dsl_init_oomEnv_stackFrame_of_stateBaseWorldAt_bupd (g : VaGranularity)
     ⟨hwf.2.1.1, hwf.2.1.2, by
       have hr := hwf.2.2.1
       cases hrl : s0.os.rlimits with
-      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
   obtain ⟨h_stk, h_env, hd_se, hsub_se, hstk_mem, henv_at⟩ := peel_oom_stackBelow_to_memRegion hp
   have henv_dsl := holdsAtOom_to_toDslAtOomEnv_exact henv_at
+  have hd_es_g : (toGroundHeap (ofGroundHeap h_env)).Disjoint (toGroundHeap h_stk) := by
+    rw [toGroundHeap_ofGroundHeap]
+    exact GroundHeap.disjoint_symm hd_se
+  have hm_union : ((ofGroundHeap h_env).union h_stk).Matches s0.mem := by
+    rw [← toGroundHeap_matches_iff, toGroundHeap_union, toGroundHeap_ofGroundHeap,
+      gh_union_comm_of_disjoint (GroundHeap.disjoint_symm hd_se)]
+    exact GroundHeap.sub_matches hsub_se hm
+  exact ⟨hrb, (ofGroundHeap h_env).union h_stk,
+    ⟨ofGroundHeap h_env, h_stk, (toGroundHeap_disjoint_iff _ _).mp hd_es_g, rfl,
+      henv_dsl, hstk_mem⟩,
+    hm_union⟩
+
+/-- VM-aware OOM-mode allocator-environment non-vacuity initialization helper: lifts
+    `(oomAllowed ∗ stateBaseWorldAt g s0) ⊢ |==> (regsOwn rb ∗ P)` (with `[SepAllocEnvVm P]`)
+    directly into
+    `s0.mem ⊨ toDslAtOomEnvVm s0.os s0.tpidrEl0 s0.mem.metaAnon (fun a => (s0.mem.perm a).mapped) P`
+    for `ElfLib.initialEnvWitness` / `ElfLib.initialEnvWitnessStrong`. -/
+theorem dsl_init_oomEnvVm_of_stateBaseWorldAt_bupd (g : VaGranularity) {s0 : State}
+    {rb : MachineRegs} {P : AtomSep.SepProp} [SepNoStop P] [SepAllocEnvVm P]
+    (hwf : Specs.Dsl.WellFormedEntry s0)
+    (hupd : (oomAllowed ∗ stateBaseWorldAt g s0) ⊢ |==> (regsOwn rb ∗ P))
+    (hstd : s0.fs.stdioClosed = 0#3 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioClosed_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioClosed_of_initFsState; (with_reducible assumption); rfl))
+    (hfd1 : ∃ d, s0.fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd1_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd1_of_initFsState; (with_reducible assumption); rfl))
+    (hfd2 : ∃ d, s0.fs.fds 2#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd2_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd2_of_initFsState; (with_reducible assumption); rfl))
+    (hcwd : s0.fs.cwd = rootInodeId := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fs_cwd_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_cwd_of_initFsState; (with_reducible assumption); rfl))
+    (humask : s0.fs.umask = 0o022#16 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fs_umask_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_umask_of_initFsState; (with_reducible assumption); rfl))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact _root_.AtomSep.fsOfdValid_empty
+      | exact _root_.AtomSep.fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
+    rb = MachineRegs.ofState s0 ∧
+    Specs.Dsl.Satisfies
+      (toDslAtOomEnvVm s0.os s0.tpidrEl0 (fun a => s0.mem.metaAnon a)
+        (fun a => (s0.mem.perm a).mapped) P) s0.mem := by
+  obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAtOom.of_stateBaseWorldAt_bupd g hwf.1
+    ⟨hwf.2.1.1, hwf.2.1.2, by
+      have hr := hwf.2.2.1
+      cases hrl : s0.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
+  obtain ⟨h_dsl, hsub, henv⟩ := holdsAtOom_to_toDslAtOomEnvVm hp
+  refine ⟨hrb, h_dsl, henv, (toGroundHeap_matches_iff h_dsl s0.mem).mp (GroundHeap.sub_matches hsub hm)⟩
+
+/-- VM-aware OOM-mode allocator-environment + caller-stack non-vacuity helper: lifts
+    `(oomAllowed ∗ stateBaseWorldAt g s0) ⊢ |==> (regsOwn rb ∗ StackBelow s0.sp stackBudget ∗ Env)`
+    (with `[SepAllocEnvVm Env]`) directly into
+    `s0.mem ⊨ toDslAtOomEnvVm s0.os s0.tpidrEl0 s0.mem.metaAnon (fun a => (s0.mem.perm a).mapped) Env ∗ Specs.Dsl.stackFrame s0 stackBudget`
+    (for `ElfLib.initialEnvWitness` / `ElfLib.initialEnvWitnessStrong`). -/
+theorem dsl_init_oomEnvVm_stackFrame_of_stateBaseWorldAt_bupd (g : VaGranularity)
+    {s0 : State} {rb : MachineRegs} {stackBudget : Nat}
+    {Env : AtomSep.SepProp} [SepNoStop Env] [SepAllocEnvVm Env]
+    (hwf : Specs.Dsl.WellFormedEntry s0)
+    (hupd : (oomAllowed ∗ stateBaseWorldAt g s0) ⊢
+      |==> (regsOwn rb ∗ StackBelow s0.sp stackBudget ∗ Env))
+    (hstd : s0.fs.stdioClosed = 0#3 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioClosed_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioClosed_of_initFsState; (with_reducible assumption); rfl))
+    (hfd1 : ∃ d, s0.fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd1_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd1_of_initFsState; (with_reducible assumption); rfl))
+    (hfd2 : ∃ d, s0.fs.fds 2#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd2_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd2_of_initFsState; (with_reducible assumption); rfl))
+    (hcwd : s0.fs.cwd = rootInodeId := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fs_cwd_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_cwd_of_initFsState; (with_reducible assumption); rfl))
+    (humask : s0.fs.umask = 0o022#16 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fs_umask_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_umask_of_initFsState; (with_reducible assumption); rfl))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact _root_.AtomSep.fsOfdValid_empty
+      | exact _root_.AtomSep.fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
+    rb = MachineRegs.ofState s0 ∧
+    Specs.Dsl.Satisfies
+      (Specs.Dsl.SepProp.sepConj
+        (toDslAtOomEnvVm s0.os s0.tpidrEl0 (fun a => s0.mem.metaAnon a)
+          (fun a => (s0.mem.perm a).mapped) Env)
+        (Specs.Dsl.stackFrame s0 stackBudget)) s0.mem := by
+  obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAtOom.of_stateBaseWorldAt_bupd g hwf.1
+    ⟨hwf.2.1.1, hwf.2.1.2, by
+      have hr := hwf.2.2.1
+      cases hrl : s0.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2 hcwd humask hicache hwf.2.2.2 hmov hofd
+  obtain ⟨h_stk, h_env, hd_se, hsub_se, hstk_mem, henv_at⟩ := peel_oom_stackBelow_to_memRegion hp
+  have henv_dsl := holdsAtOom_to_toDslAtOomEnvVm_exact henv_at
   have hd_es_g : (toGroundHeap (ofGroundHeap h_env)).Disjoint (toGroundHeap h_stk) := by
     rw [toGroundHeap_ofGroundHeap]
     exact GroundHeap.disjoint_symm hd_se
@@ -2607,14 +2973,27 @@ theorem dsl_init_of_fullStateWorldAt_oom_bupd (g : VaGranularity) {s0 : State} {
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.DslBridge.aapcsEntry_pendingMovprfx; with_reducible assumption))
+    (hofd : FsOfdValid s0.fs := by
+      first
+      | exact fsOfdValid_empty
+      | exact fsOfdValid_initFsState _
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fsOfdValid_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_fsOfdValid_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAtOom s0 P) s0.mem := by
   obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAtOom.of_fullStateWorldAt_bupd g hwf.1
     ⟨hwf.2.1.1, hwf.2.1.2, by
       have hr := hwf.2.2.1
       cases hrl : s0.os.rlimits with
       | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
-    hfd0 hfd1 hfd2 hupd hstd hpos hq hcwd humask hicache hwf.2.2.2
+    hfd0 hfd1 hfd2 hupd hstd hpos hq hcwd humask hicache hwf.2.2.2 hmov hofd
   refine ⟨hrb, ofGroundHeap h, ?_, (ofGroundHeap_matches_iff h s0.mem).mpr hm⟩
   dsimp only [toDslAtOom]
   simpa using hp
@@ -2731,12 +3110,14 @@ instance : LawfulVmMeta LinuxVmMeta where
     fpsr      := s.fpsr
     fpcr      := s.fpcr
     dit       := s.dit
-    tbi0      := s.tbi0
-    exclFails := s.exclFails
-    sve       := s.sve
-    icache    := s.icache
-    status    := s.status
-    os        := {} }
+    tbi0       := s.tbi0
+    exclFails  := s.exclFails
+    exclMon    := s.exclMon
+    cpu        := s.cpu
+    sve        := s.sve
+    icache     := s.icache
+    status     := s.status
+    os         := {} }
 
 /-- OS-independent 48-bit canonical AArch64 user virtual-address bound on `Mem VmExt`
     (satisfied on Linux, Fuchsia/Zircon userland `< 2^48`, Android, and Apple/Windows arm64,
@@ -3158,6 +3539,14 @@ private theorem toLinuxState_simdCanWriteElems {OsExt VmExt : Type} [VmMeta VmEx
       toLinuxMem_canWrite, toLinuxState_simdCanWriteElems s elemBytes k]
 @[simp] private theorem toLinuxState_exclFails {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
     (toLinuxState s).exclFails = s.exclFails := rfl
+@[simp] private theorem toLinuxState_exclMon {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
+    (toLinuxState s).exclMon = s.exclMon := rfl
+@[simp] private theorem toLinuxState_cpu {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
+    (toLinuxState s).cpu = s.cpu := rfl
+@[simp] private theorem toLinuxState_zvaGranule {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
+    (toLinuxState s).zvaGranule = s.zvaGranule := rfl
+@[simp] private theorem toLinuxState_cacheLine {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
+    (toLinuxState s).cacheLine = s.cacheLine := rfl
 @[simp] private theorem toLinuxState_icache {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
     (toLinuxState s).icache = s.icache := rfl
 @[simp] private theorem toLinuxState_status {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
@@ -3266,6 +3655,18 @@ private theorem toLinuxState_allIcacheSynced {OsExt VmExt : Type} [VmMeta VmExt]
 private theorem toLinuxState_setMem {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (m : Mem VmExt) :
     (toLinuxState s).setMem (toLinuxMem m) = toLinuxState (s.setMem m) := rfl
+private theorem toLinuxState_storeMem {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (m : Mem VmExt) :
+    (toLinuxState s).storeMem (toLinuxMem m) = toLinuxState (s.storeMem m) := rfl
+private theorem toLinuxState_setExclMon {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (mon : Option ExclMonitor) :
+    (toLinuxState s).setExclMon mon = toLinuxState (s.setExclMon mon) := rfl
+private theorem toLinuxState_clearExclMon {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) :
+    (toLinuxState s).clearExclMon = toLinuxState s.clearExclMon := rfl
+private theorem toLinuxState_writeFfr {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (v : BitVec 256) :
+    (toLinuxState s).writeFfr v = toLinuxState (s.writeFfr v) := rfl
 private theorem toLinuxState_applySimdResult {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (rd : BitVec 5) (r : Except String (BitVec 128)) :
     applySimdResult (toLinuxState s) rd r = toLinuxState (applySimdResult s rd r) := by
@@ -3482,6 +3883,25 @@ private theorem coreInstRel_setMem {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem
     CoreInstRel m0 os0 (s.setMem m') (s_lin.setMem m_lin') :=
   ⟨by rw [hs.1, hm_eq, toLinuxState_setMem], hm_pres, hs.2.2⟩
 
+private theorem coreInstRel_storeMem {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} {m' : Mem VmExt} {m_lin' : Memory}
+    (hs : CoreInstRel m0 os0 s s_lin) (hm_eq : m_lin' = toLinuxMem m')
+    (hm_pres : ExecMemPreserved m0 m') :
+    CoreInstRel m0 os0 (s.storeMem m') (s_lin.storeMem m_lin') :=
+  ⟨by rw [hs.1, hm_eq, toLinuxState_storeMem], hm_pres, hs.2.2⟩
+
+private theorem coreInstRel_setExclMon {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} (mon : Option ExclMonitor)
+    (hs : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 (s.setExclMon mon) (s_lin.setExclMon mon) :=
+  ⟨by rw [hs.1, toLinuxState_setExclMon], hs.2.1, hs.2.2⟩
+
+private theorem coreInstRel_clearExclMon {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State}
+    (hs : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 s.clearExclMon s_lin.clearExclMon :=
+  ⟨by rw [hs.1, toLinuxState_clearExclMon], hs.2.1, hs.2.2⟩
+
 private theorem coreInstRel_execLdp {OsExt VmExt : Type} [VmMeta VmExt]
     (w : Width) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode)
     (s : CpuState OsExt VmExt) :
@@ -3517,12 +3937,12 @@ private theorem coreInstRel_execStp {OsExt VmExt : Type} [LawfulVmMeta VmExt]
     have hcw_both := of_not_nand_true hcw_raw
     cases (evalAddrMode s addr).2 with
     | none =>
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
         (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
         (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw_both.1) hcw_both.2))
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase (coreInstRel_storeMem hrefl
         (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
         (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw_both.1) hcw_both.2)))
   }
@@ -3564,12 +3984,12 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro hcw_raw; have hcw := of_not_not_true hcw_raw
     cases (evalAddrMode s addr).2 with
     | none =>
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
         (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw))
     | some p =>
       rcases p with ⟨base, newBase⟩
       exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase
-        (coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+        (coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
           (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)))
   | ldp w signed rt1 rt2 addr => exact coreInstRel_execLdp w signed rt1 rt2 addr s
   | stp w rt1 rt2 addr => exact coreInstRel_execStp w rt1 rt2 addr s
@@ -3598,12 +4018,12 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro hcw_raw; have hcw := of_not_nand_true hcw_raw
     cases (evalAddrMode s addr).2 with
     | none =>
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
         (by rw [toLinuxMem_writeSimdSized, toLinuxMem_writeSimdSized])
         (execMemPreserved_writeSimdSized (execMemPreserved_writeSimdSized (execMemPreserved_refl s.mem) hcw.1) hcw.2))
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase (coreInstRel_storeMem hrefl
         (by rw [toLinuxMem_writeSimdSized, toLinuxMem_writeSimdSized])
         (execMemPreserved_writeSimdSized (execMemPreserved_writeSimdSized (execMemPreserved_refl s.mem) hcw.1) hcw.2)))
   | ldrSimd sz vt addr =>
@@ -3627,12 +4047,12 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro hcw_raw; have hcw := of_not_not_true hcw_raw
     cases (evalAddrMode s addr).2 with
     | none =>
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl (toLinuxMem_writeSimdSized s.mem _ _ _).symm
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (toLinuxMem_writeSimdSized s.mem _ _ _).symm
         (execMemPreserved_writeSimdSized (execMemPreserved_refl s.mem) hcw))
     | some p =>
       rcases p with ⟨base, newBase⟩
       exact coreInstRel_advancePC (coreInstRel_writeReg64 base newBase
-        (coreInstRel_setMem hrefl (toLinuxMem_writeSimdSized s.mem _ _ _).symm
+        (coreInstRel_storeMem hrefl (toLinuxMem_writeSimdSized s.mem _ _ _).symm
           (execMemPreserved_writeSimdSized (execMemPreserved_refl s.mem) hcw)))
   | stnpSimd sz vt1 vt2 rn offset =>
     dsimp only [execInstPure]
@@ -3641,7 +4061,7 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; have hcw := of_not_nand_true hcw_raw
-    exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+    exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
       (by rw [toLinuxMem_writeSimdSized, toLinuxMem_writeSimdSized])
       (execMemPreserved_writeSimdSized (execMemPreserved_writeSimdSized (execMemPreserved_refl s.mem) hcw.1) hcw.2))
   | st1SinglePost q rm opcode sBit size rn vt =>
@@ -3654,23 +4074,23 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro hcw_raw; have hcw := of_not_not_true hcw_raw
     by_cases h0 : opcode.extractLsb' 1 2 == 0#2
     · simp only [h0, ↓reduceIte] at hcw ⊢
-      exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
         (toLinuxMem_write8 s.mem _ _).symm
         (execMemPreserved_write8 (execMemPreserved_refl s.mem) (by simpa using canWrite_not_x_at (k := 0) (by decide) hcw))))
     · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
       by_cases h1 : opcode.extractLsb' 1 2 == 1#2
       · simp only [h1, ↓reduceIte] at hcw ⊢
-        exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+        exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
           (toLinuxMem_write16 s.mem _ _).symm
           (execMemPreserved_write16 (execMemPreserved_refl s.mem) hcw)))
       · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
         by_cases h2 : size.extractLsb' 0 1 == 0#1
         · simp only [h2, ↓reduceIte] at hcw ⊢
-          exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+          exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
             (toLinuxMem_write32 s.mem _ _).symm
             (execMemPreserved_write32 (execMemPreserved_refl s.mem) hcw)))
         · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
-          exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+          exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
             (toLinuxMem_write64 s.mem _ _).symm
             (execMemPreserved_write64 (execMemPreserved_refl s.mem) hcw)))
   | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
@@ -3685,10 +4105,10 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
       apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
       intro hcw_raw; have hcw := of_not_not_true hcw_raw
       cases postIdx
-      · exact coreInstRel_advancePC (coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+      · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
           (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw))
       · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _
-          (coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+          (coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
             (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)))
     · simp only [↓reduceIte]
       apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
@@ -3724,29 +4144,29 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
         simp only [simdCanWriteElems, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1, _⟩ := hcw
         cases postIdx
-        · exact coreInstRel_advancePC (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1))
-        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1)))
       · simp only [(by decide : 3 ≥ 3), (by decide : ¬(3 ≥ 4)), ↓reduceIte]
         simp only [simdCanWriteElems, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1, hcw2, _⟩ := hcw
         cases postIdx
-        · exact coreInstRel_advancePC (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized
               (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1) hcw2))
-        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized
               (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1) hcw2)))
       · simp only [(by decide : 4 ≥ 3), (by decide : 4 ≥ 4), ↓reduceIte]
         simp only [simdCanWriteElems, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1, hcw2, hcw3, _⟩ := hcw
         cases postIdx
-        · exact coreInstRel_advancePC (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized
               (execMemPreserved_writeSized
                 (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1) hcw2) hcw3))
-        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
+        · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized, toLinuxMem_writeSized])
             (execMemPreserved_writeSized
               (execMemPreserved_writeSized
                 (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw0) hcw1) hcw2) hcw3)))
@@ -3776,11 +4196,11 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
       have hu_eq : (toLinuxState s).untagDataAddr = s.untagDataAddr := rfl
       rw [hr_eq, hu_eq]
       cases postIdx
-      · exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
           (toLinuxMem_simdStoreRegsUntag s.untagDataAddr (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn) s.mem).symm
           (execMemPreserved_simdStoreRegsUntag s (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn)
             (execMemPreserved_refl s.mem) hcw))
-      · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+      · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
           (toLinuxMem_simdStoreRegsUntag s.untagDataAddr (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn) s.mem).symm
           (execMemPreserved_simdStoreRegsUntag s (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn)
             (execMemPreserved_refl s.mem) hcw)))
@@ -3808,11 +4228,11 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
       have hu_eq : (toLinuxState s).untagDataAddr = s.untagDataAddr := rfl
       rw [hr_eq, hu_eq]
       cases postIdx
-      · exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      · exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
           (toLinuxMem_simdStoreRegsUntag s.untagDataAddr (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem).symm
           (execMemPreserved_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn)
             (execMemPreserved_refl s.mem) hcw))
-      · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_setMem hrefl
+      · exact coreInstRel_advancePC (coreInstRel_writeReg64 rn _ (coreInstRel_storeMem hrefl
           (toLinuxMem_simdStoreRegsUntag s.untagDataAddr (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn) s.mem).symm
           (execMemPreserved_simdStoreRegsUntag s (SimdMemSize.ofQ q) _ selem vt (s.readReg64 rn)
             (execMemPreserved_refl s.mem) hcw)))
@@ -3829,13 +4249,16 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
           | exact hrefl)
   | dcZva rt =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_readReg64, toLinuxState_mem, toLinuxMem_canWrite]
+    simp only [toLinuxState_readReg64, toLinuxState_untagDataAddr, toLinuxState_zvaGranule,
+      toLinuxState_mem, toLinuxMem_canWrite]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; have hcw := of_not_not_true hcw_raw
-    exact coreInstRel_advancePC (coreInstRel_setMem hrefl
-      (toLinuxMem_simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 _ s.mem).symm
-      (execMemPreserved_simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 _
-        (execMemPreserved_refl s.mem) hcw))
+    have hq_bytes : s.zvaGranule.quads * SimdMemSize.Q128.bytes = s.zvaGranule.bytes := by
+      cases s.zvaGranule <;> rfl
+    exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
+      (toLinuxMem_simdStoreRegs .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5 _ s.mem).symm
+      (execMemPreserved_simdStoreRegs .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5 _
+        (execMemPreserved_refl s.mem) (by rw [hq_bytes]; exact hcw)))
   | ldarStlr sz isLoad rn rt =>
     dsimp only [execInstPure]
     simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
@@ -3847,7 +4270,7 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     · simp only [Bool.false_eq_true, ↓reduceIte]
       apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
       intro hcw_raw; have hcw := of_not_not_true hcw_raw
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
         (toLinuxMem_writeSized s.mem _ _ _).symm
         (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw))
     · simp only [↓reduceIte]
@@ -3862,22 +4285,32 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _
-    exact coreInstRel_advancePC (coreInstRel_writeReg _ rt _ hrefl)
+    exact coreInstRel_advancePC (coreInstRel_setExclMon _ (coreInstRel_writeReg _ rt _ hrefl))
   | stxr sz _ rs rn rt =>
     dsimp only [execInstPure]
     simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
-      toLinuxMem_canWrite, toLinuxState_exclWillFail]
+      toLinuxMem_canWrite, toLinuxState_exclWillFail, toLinuxState_exclMon]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; have hcw := of_not_not_true hcw_raw
-    apply coreInstRel_ite
-    · intro _; exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64 (coreInstRel_stepExclOracle hrefl))
-    · intro _
-      exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 0#64
-        (coreInstRel_setMem (coreInstRel_stepExclOracle hrefl)
-          (toLinuxMem_writeSized s.mem _ _ _).symm
-          (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)))
+    cases s.exclMon with
+    | none =>
+      exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64 (coreInstRel_clearExclMon hrefl))
+    | some mon =>
+      apply coreInstRel_ite
+      · intro _
+        exact coreInstRel_setStatus _ hrefl
+      · intro _
+        apply coreInstRel_ite
+        · intro _
+          exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64
+            (coreInstRel_clearExclMon (coreInstRel_stepExclOracle hrefl)))
+        · intro _
+          exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 0#64
+            (coreInstRel_storeMem (coreInstRel_stepExclOracle hrefl)
+              (toLinuxMem_writeSized s.mem _ _ _).symm
+              (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)))
   | ldxp sz _ rn rt rt2 =>
     dsimp only [execInstPure]
     simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
@@ -3886,74 +4319,89 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _
-    exact coreInstRel_advancePC (coreInstRel_writeReg _ rt2 _ (coreInstRel_writeReg _ rt _ hrefl))
+    exact coreInstRel_advancePC (coreInstRel_setExclMon _ (coreInstRel_writeReg _ rt2 _ (coreInstRel_writeReg _ rt _ hrefl)))
   | stxp sz _ rs rn rt rt2 =>
     dsimp only [execInstPure]
     simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_untagDataAddr,
-      toLinuxState_mem, toLinuxMem_canWrite, toLinuxState_exclWillFail]
+      toLinuxState_mem, toLinuxMem_canWrite, toLinuxState_exclWillFail, toLinuxState_exclMon]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; obtain ⟨hcw1, hcw2⟩ := canWrite_two_mul (of_not_not_true hcw_raw)
-    apply coreInstRel_ite
-    · intro _; exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64 (coreInstRel_stepExclOracle hrefl))
-    · intro _
-      exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 0#64
-        (coreInstRel_setMem (coreInstRel_stepExclOracle hrefl)
-          (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
-          (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw1) hcw2)))
+    cases s.exclMon with
+    | none =>
+      exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64 (coreInstRel_clearExclMon hrefl))
+    | some mon =>
+      apply coreInstRel_ite
+      · intro _
+        exact coreInstRel_setStatus _ hrefl
+      · intro _
+        apply coreInstRel_ite
+        · intro _
+          exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 1#64
+            (coreInstRel_clearExclMon (coreInstRel_stepExclOracle hrefl)))
+        · intro _
+          exact coreInstRel_advancePC (coreInstRel_writeReg .W32 rs 0#64
+            (coreInstRel_storeMem (coreInstRel_stepExclOracle hrefl)
+              (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
+              (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw1) hcw2)))
   | cas sz _ _ rs rn rt =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
-      toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
+    simp only [toLinuxState_cpu, toLinuxState_checkRegSPAligned, toLinuxState_readReg64,
+      toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; have hcw := (of_not_nand_true hcw_raw).2
     refine coreInstRel_advancePC (coreInstRel_writeReg _ rs _ ?_)
     apply coreInstRel_ite
     · intro _
-      exact coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+      exact coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
         (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)
-    · intro _; exact hrefl
+    · intro _; exact coreInstRel_clearExclMon hrefl
   | casp sz _ _ rs rs2 rn rt rt2 =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_readReg,
-      toLinuxState_untagDataAddr, toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
+    simp only [toLinuxState_cpu, toLinuxState_checkRegSPAligned, toLinuxState_readReg64,
+      toLinuxState_readReg, toLinuxState_untagDataAddr, toLinuxState_mem, toLinuxMem_canRead,
+      toLinuxMem_canWrite, toLinuxMem_readSized]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; obtain ⟨hcw1, hcw2⟩ := canWrite_two_mul (of_not_nand_true hcw_raw).2
     refine coreInstRel_advancePC (coreInstRel_writeReg _ rs2 _ (coreInstRel_writeReg _ rs _ ?_))
     apply coreInstRel_ite
     · intro _
-      exact coreInstRel_setMem hrefl
+      exact coreInstRel_storeMem hrefl
         (by rw [toLinuxMem_writeSized, toLinuxMem_writeSized])
         (execMemPreserved_writeSized (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw1) hcw2)
-    · intro _; exact hrefl
+    · intro _; exact coreInstRel_clearExclMon hrefl
   | atomicRmw op sz _ _ rs rn rt =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
-      toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
+    simp only [toLinuxState_cpu, toLinuxState_checkRegSPAligned, toLinuxState_readReg64,
+      toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro hcw_raw; have hcw := (of_not_nand_true hcw_raw).2
     exact coreInstRel_advancePC (coreInstRel_writeReg _ rt _
-      (coreInstRel_setMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
+      (coreInstRel_storeMem hrefl (toLinuxMem_writeSized s.mem _ _ _).symm
         (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw)))
   | ldapurStlur sz opc rn rt offset =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
-      toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
+    simp only [toLinuxState_cpu, toLinuxState_checkRegSPAligned, toLinuxState_readReg64,
+      toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_canWrite, toLinuxMem_readSized]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _
     by_cases h0 : opc == 0#2
     · simp only [h0, ↓reduceIte]
       apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
       intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
       intro hcw_raw; have hcw := of_not_not_true hcw_raw
-      exact coreInstRel_advancePC (coreInstRel_setMem hrefl
+      exact coreInstRel_advancePC (coreInstRel_storeMem hrefl
         (toLinuxMem_writeSized s.mem _ _ _).symm
         (execMemPreserved_writeSized (execMemPreserved_refl s.mem) hcw))
     · simp only [h0, Bool.false_eq_true, ↓reduceIte]
@@ -3980,9 +4428,6 @@ private theorem toLinuxState_writeZReg {OsExt VmExt : Type} [VmMeta VmExt]
 private theorem toLinuxState_writePReg {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (i : BitVec 4) (v : BitVec 256) :
     (toLinuxState s).writePReg i v = toLinuxState (s.writePReg i v) := rfl
-private theorem toLinuxState_writeFfr {OsExt VmExt : Type} [VmMeta VmExt]
-    (s : CpuState OsExt VmExt) (v : BitVec 256) :
-    (toLinuxState s).writeFfr v = toLinuxState (s.writeFfr v) := rfl
 
 private theorem coreInstRel_writeZReg {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
     {s : CpuState OsExt VmExt} {s_lin : State} (i : BitVec 5) (v : BitVec 2048)
@@ -4248,7 +4693,7 @@ private theorem coreInstRel_execSt1 {OsExt VmExt : Type} [LawfulVmMeta VmExt]
       (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr (toLinuxMem s.mem) <;>
     simp only [h1, h2, MemOptRel] at hgo
   · exact coreInstRel_setStatus _ (coreInstRel_refl s)
-  · exact coreInstRel_advancePC (coreInstRel_setMem (coreInstRel_refl s) hgo.1 hgo.2)
+  · exact coreInstRel_advancePC (coreInstRel_storeMem (coreInstRel_refl s) hgo.1 hgo.2)
 
 private theorem toLinuxState_execLd1rq_goQuad {OsExt VmExt : Type} [VmMeta VmExt]
     (es : SveElemSize) (s : CpuState OsExt VmExt) (pgVal : BitVec 256) (step : BitVec 64) :
@@ -4387,7 +4832,7 @@ private theorem coreInstRel_execStN {OsExt VmExt : Type} [LawfulVmMeta VmExt]
       (BitVec.ofNat 64 es.bytes) (es.lanes s.sve.vlBytes) 0 addr (toLinuxMem s.mem) <;>
     simp only [h1, h2, MemOptRel] at hgo
   · exact coreInstRel_setStatus _ (coreInstRel_refl s)
-  · exact coreInstRel_advancePC (coreInstRel_setMem (coreInstRel_refl s) hgo.1 hgo.2)
+  · exact coreInstRel_advancePC (coreInstRel_storeMem (coreInstRel_refl s) hgo.1 hgo.2)
 
 private theorem toLinuxState_goGatherSV {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (msz : SveElemSize) (signed offSigned offIs64 : Bool)
@@ -4511,7 +4956,7 @@ private theorem coreInstRelOpt_execMemOrCtrl? {OsExt VmExt : Type} [LawfulVmMeta
     apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
     intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
     intro hcw
-    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_storeMem hrefl
       (toLinuxMem_writeMemZ s.mem _ _ _).symm
       (execMemPreserved_writeMemZ _ _ _ (execMemPreserved_refl s.mem) (of_not_not_true hcw))))
   | ldrP pt rn imm9 =>
@@ -4527,7 +4972,7 @@ private theorem coreInstRelOpt_execMemOrCtrl? {OsExt VmExt : Type} [LawfulVmMeta
     apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
     intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
     intro hcw
-    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_storeMem hrefl
       (toLinuxMem_writeMemP s.mem _ _ _).symm
       (execMemPreserved_writeMemP _ _ _ (execMemPreserved_refl s.mem) (of_not_not_true hcw))))
   | ld1Imm kind es msz signed pg rn zt imm4 =>
@@ -4646,7 +5091,7 @@ private theorem coreInstRelOpt_execMemOrCtrl? {OsExt VmExt : Type} [LawfulVmMeta
         ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 (toLinuxMem s.mem) <;>
       simp only [h1, h2, MemExcRel] at hgo
     · subst hgo; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
-    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl hgo.1 hgo.2))
+    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_storeMem hrefl hgo.1 hgo.2))
   | st1ScatterVecImm is64 msz pg zn zt imm5 =>
     dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
     simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg, toLinuxState_mem]
@@ -4667,7 +5112,7 @@ private theorem coreInstRelOpt_execMemOrCtrl? {OsExt VmExt : Type} [LawfulVmMeta
         ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 (toLinuxMem s.mem) <;>
       simp only [h1, h2, MemExcRel] at hgo
     · subst hgo; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
-    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl hgo.1 hgo.2))
+    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_storeMem hrefl hgo.1 hgo.2))
   | _ => exact coreInstRelOpt_none
 
 private theorem coreInstRelOpt_execArith? {OsExt VmExt : Type} [VmMeta VmExt]
@@ -4738,6 +5183,10 @@ private theorem coreInstRel_execSveInst {OsExt VmExt : Type} [LawfulVmMeta VmExt
     (op : SveInstr) (s : CpuState OsExt VmExt) :
     CoreInstRel s.mem s.os (execSveInst op s) (execSveInst op (toLinuxState s)) := by
   unfold execSveInst
+  simp only [toLinuxState_cpu]
+  apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  intro _
   have hm := coreInstRelOpt_execMemOrCtrl? op s
   cases h1 : Sve.execMemOrCtrl? op s <;> cases h2 : Sve.execMemOrCtrl? op (toLinuxState s) <;>
     simp only [h1, h2, CoreInstRelOpt] at hm
@@ -4819,7 +5268,8 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
   | sysReg isRead sysreg rt =>
     dsimp only [execInstPure]
     simp only [toLinuxState_tpidrEl0, toLinuxState_pstate, toLinuxState_readReg64,
-      toLinuxState_fpsr, toLinuxState_fpcr, toLinuxState_dit]
+      toLinuxState_fpsr, toLinuxState_fpcr, toLinuxState_dit, toLinuxState_cpu,
+      toLinuxState_zvaGranule, toLinuxState_cacheLine]
     repeat (first
       | (apply coreInstRel_ite <;> intro _)
       | exact coreInstRel_advancePC (coreInstRel_writeReg64 _ _ hrefl)
@@ -4829,6 +5279,7 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
       | exact coreInstRel_advancePC (coreInstRel_setDit _ hrefl)
       | exact coreInstRel_advancePC (coreInstRel_withTpidrEl0 _ hrefl)
       | exact coreInstRel_advancePC hrefl
+      | exact coreInstRel_setStatus _ hrefl
       | exact coreInstRel_withStatus _ hrefl)
   | simdThreeSame q u size rm opcode rn rd =>
     dsimp (config := { zeta := false }) only [execInstPure]
@@ -4975,20 +5426,30 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
     exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | cryptoSha2Reg opcode rn rd =>
     dsimp only [execInstPure]
-    rw [toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_applySimdResult rd _ hrefl
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_applySimdResult rd _ hrefl
   | cryptoSha3Reg opcode rm rn rd =>
     dsimp only [execInstPure]
-    rw [toLinuxState_readVReg128, toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_applySimdResult rd _ hrefl
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_applySimdResult rd _ hrefl
   | simdElem op =>
     dsimp only [execInstPure]
     simp only [toLinuxState_fpcr]
-    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
-    intro _
-    rcases op.regs with ⟨rm, rn, rd⟩
-    rw [toLinuxState_readVReg128, toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_applySimdSatResult rd _ _ hrefl
+    split
+    · rename_i _ msg h1
+      erw [h1]; dsimp only []
+      exact coreInstRel_setStatus _ hrefl
+    · rename_i _ h1
+      erw [h1]; dsimp only []
+      apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+      intro _
+      rcases op.regs with ⟨rm, rn, rd⟩
+      rw [toLinuxState_readVReg128, toLinuxState_readVReg128, toLinuxState_readVReg128]
+      exact coreInstRel_applySimdSatResult rd _ _ hrefl
   | simdScalar op =>
     dsimp only [execInstPure]
     simp only [toLinuxState_fpcr]
@@ -5004,9 +5465,10 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
     intro _; exact coreInstRel_advancePC (coreInstRel_writeReg w rt _ hrefl)
   | ldapr sz rn rt =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_checkRegSPAligned, toLinuxState_readReg64, toLinuxState_mem,
-      toLinuxMem_canRead, toLinuxMem_readSized]
+    simp only [toLinuxState_cpu, toLinuxState_checkRegSPAligned, toLinuxState_readReg64,
+      toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readSized]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; exact coreInstRel_advancePC (coreInstRel_writeReg _ rt _ hrefl)
@@ -5023,26 +5485,35 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 vt2 _ (coreInstRel_writeVReg128 vt1 _ hrefl))
   | nop => dsimp only [execInstPure]; exact coreInstRel_advancePC hrefl
-  | hint _ => dsimp only [execInstPure]; exact coreInstRel_advancePC hrefl
+  | hint _ =>
+    dsimp only [execInstPure]
+    apply coreInstRel_ite
+    · intro _; exact coreInstRel_advancePC hrefl
+    · intro _; exact coreInstRel_setStatus _ hrefl
   | barrier _ _ =>
     dsimp only [execInstPure]
-    apply coreInstRel_ite; · intro _; exact coreInstRel_advancePC (coreInstRel_dsbIcache hrefl)
+    apply coreInstRel_ite; · intro _; exact coreInstRel_advancePC (coreInstRel_clearExclMon hrefl)
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_advancePC (coreInstRel_dsbIcache hrefl)
     intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_advancePC (coreInstRel_isbIcache hrefl)
     intro _; exact coreInstRel_advancePC hrefl
   | dcCvau _ =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_readReg64, toLinuxState_mem, toLinuxMem_canRead]
+    simp only [toLinuxState_readReg64, toLinuxState_untagDataAddr, toLinuxState_cacheLine,
+      toLinuxState_mem, toLinuxMem_canRead]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; exact coreInstRel_advancePC (coreInstRel_dcCvauLine _ hrefl)
   | icIvau _ =>
     dsimp only [execInstPure]
-    simp only [toLinuxState_readReg64, toLinuxState_mem, toLinuxMem_canRead]
+    simp only [toLinuxState_readReg64, toLinuxState_untagDataAddr, toLinuxState_cacheLine,
+      toLinuxState_mem, toLinuxMem_canRead]
     apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
     intro _; exact coreInstRel_advancePC (coreInstRel_icIvauLine _ hrefl)
   | prfm _ _ => dsimp only [execInstPure]; exact coreInstRel_advancePC hrefl
   | prfmLit _ _ => dsimp only [execInstPure]; exact coreInstRel_advancePC hrefl
   | msrDitImm _ =>
-    dsimp only [execInstPure]; exact coreInstRel_advancePC (coreInstRel_setDit _ hrefl)
+    dsimp only [execInstPure]; simp only [toLinuxState_cpu]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_setDit _ hrefl)
   | udf _ =>
     dsimp only [execInstPure]; exact coreInstRel_setStatus _ hrefl
   | system _ _ =>
@@ -5085,26 +5556,41 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
     dsimp only [execInstPure, execDataProc2]; rw [toLinuxState_readReg, toLinuxState_readReg]
     exact coreInstRel_advancePC (coreInstRel_writeReg _ _ _ hrefl)
   | crc32 _ _ _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readReg32, toLinuxState_readReg64]
-    exact coreInstRel_advancePC (coreInstRel_writeReg32 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readReg32, toLinuxState_readReg64]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeReg32 _ _ hrefl)
   | aes _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | simdPmull _ _ _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | cryptoSha512Reg2 _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | cryptoXar _ _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | cryptoSha512Reg3 _ _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | cryptoSha3FourReg _ _ _ _ _ =>
-    dsimp only [execInstPure]; rw [toLinuxState_readVReg128, toLinuxState_readVReg128, toLinuxState_readVReg128]
-    exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    simp only [toLinuxState_cpu, toLinuxState_readVReg128]
+    apply coreInstRel_ite; · intro _; exact coreInstRel_setStatus _ hrefl
+    intro _; exact coreInstRel_advancePC (coreInstRel_writeVReg128 _ _ hrefl)
   | simdAddpScalar _ _ =>
     dsimp only [execInstPure]; rw [toLinuxState_readVReg128]
     exact coreInstRel_advancePC (coreInstRel_writeVReg64 _ _ hrefl)
@@ -5296,7 +5782,7 @@ private theorem steps_pureMem_not_running_eq {s1 sf : State}
   | refl => rfl
   | step h1 _ =>
     cases h1 with
-    | exec hr _ _ | exec_svc hr _ _ | halt_unmapped hr _ =>
+    | exec hr _ _ _ | exec_svc hr _ _ _ | exec_svc_movprfx hr _ _ | halt_unmapped hr _ =>
       exact absurd hr hnr
 
 private theorem fetchMem_pureMem_toLinuxState {OsExt VmExt : Type} [VmMeta VmExt]
@@ -5339,6 +5825,157 @@ private theorem fetchState_some_parts {OsExt VmExt : Type} [VmMeta VmExt]
   · cases hfetch
   · exact fetchMem_some_parts (prog := prog) hfetch
 
+private theorem execInstCore_rel_of_toLinuxState {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (inst : Instr) (s0 : CpuState OsExt VmExt) {s2_lin : State}
+    (hrel : (execInstCore inst (toLinuxState s0)).Rel s2_lin) :
+    ∃ s2 : CpuState OsExt VmExt,
+      (execInstCore inst s0).Rel s2 ∧ CoreInstRel s0.mem s0.os s2 s2_lin := by
+  cases inst with
+  | sve op =>
+    cases op with
+    | wrffr pn =>
+      dsimp only [execInstCore] at hrel ⊢
+      rw [toLinuxState_cpu, toLinuxState_readPReg] at hrel
+      by_cases hsve : (!s0.cpu.sve) = true
+      · simp only [hsve, ↓reduceIte, ExecResult.Rel] at hrel ⊢
+        refine ⟨s0.setStatus (.Exception "unimplemented ISA feature: FEAT_SVE"), rfl, ?_⟩
+        rw [hrel, toLinuxState_setStatus]
+        exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+      · simp only [hsve] at hrel ⊢
+        by_cases hmono : Sve.isMonotonicPred (s0.readPReg pn) = true
+        · simp only [hmono, ↓reduceIte, ExecResult.Rel] at hrel ⊢
+          refine ⟨(s0.writeFfr (s0.readPReg pn)).advancePC, rfl, ?_⟩
+          rw [hrel, toLinuxState_writeFfr, toLinuxState_advancePC]
+          exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+        · simp only [hmono, ExecResult.Rel] at hrel ⊢
+          rcases hrel with ⟨ffr', rfl⟩
+          refine ⟨(s0.writeFfr ffr').advancePC, ⟨ffr', rfl⟩, ?_⟩
+          rw [toLinuxState_writeFfr, toLinuxState_advancePC]
+          exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+    | _ =>
+      dsimp only [execInstCore, ExecResult.Rel] at hrel ⊢
+      refine ⟨execInstPure _ s0, rfl, ?_⟩
+      rw [hrel]; exact coreInstRel_execInst_noSyscalls _ s0
+  | _ =>
+    dsimp only [execInstCore, ExecResult.Rel] at hrel ⊢
+    refine ⟨execInstPure _ s0, rfl, ?_⟩
+    rw [hrel]; exact coreInstRel_execInst_noSyscalls _ s0
+
+private theorem execInstCore_rel_toLinuxState {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (inst : Instr) (s0 : CpuState OsExt VmExt) {s2 : CpuState OsExt VmExt}
+    (hrel : (execInstCore inst s0).Rel s2) :
+    ∃ s2_lin : State,
+      (execInstCore inst (toLinuxState s0)).Rel s2_lin ∧ CoreInstRel s0.mem s0.os s2 s2_lin := by
+  cases inst with
+  | sve op =>
+    cases op with
+    | wrffr pn =>
+      dsimp only [execInstCore] at hrel ⊢
+      rw [toLinuxState_cpu, toLinuxState_readPReg]
+      by_cases hsve : (!s0.cpu.sve) = true
+      · simp only [hsve, ↓reduceIte, ExecResult.Rel] at hrel ⊢
+        subst hrel
+        refine ⟨(toLinuxState s0).setStatus (.Exception "unimplemented ISA feature: FEAT_SVE"), rfl, ?_⟩
+        rw [toLinuxState_setStatus]
+        exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+      · simp only [hsve] at hrel ⊢
+        by_cases hmono : Sve.isMonotonicPred (s0.readPReg pn) = true
+        · simp only [hmono, ↓reduceIte, ExecResult.Rel] at hrel ⊢
+          subst hrel
+          refine ⟨((toLinuxState s0).writeFfr (s0.readPReg pn)).advancePC, rfl, ?_⟩
+          rw [toLinuxState_writeFfr, toLinuxState_advancePC]
+          exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+        · simp only [hmono, ExecResult.Rel] at hrel ⊢
+          rcases hrel with ⟨ffr', rfl⟩
+          refine ⟨((toLinuxState s0).writeFfr ffr').advancePC, ⟨ffr', rfl⟩, ?_⟩
+          rw [toLinuxState_writeFfr, toLinuxState_advancePC]
+          exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+    | _ =>
+      dsimp only [execInstCore, ExecResult.Rel] at hrel ⊢
+      subst hrel
+      exact ⟨execInstPure _ (toLinuxState s0), rfl, coreInstRel_execInst_noSyscalls _ s0⟩
+  | _ =>
+    dsimp only [execInstCore, ExecResult.Rel] at hrel ⊢
+    subst hrel
+    exact ⟨execInstPure _ (toLinuxState s0), rfl, coreInstRel_execInst_noSyscalls _ s0⟩
+
+private theorem execInst_rel_of_toLinuxState {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (inst : Instr) (s0 : CpuState OsExt VmExt) {s2_lin : State}
+    (hrel : (execInst inst (toLinuxState s0)).Rel s2_lin) :
+    ∃ s2 : CpuState OsExt VmExt,
+      (execInst inst s0).Rel s2 ∧ CoreInstRel s0.mem s0.os s2 s2_lin := by
+  dsimp only [execInst] at hrel ⊢
+  rw [toLinuxState_sve] at hrel
+  cases hmp : s0.sve.pendingMovprfx with
+  | none =>
+    simp only [hmp] at hrel ⊢
+    exact execInstCore_rel_of_toLinuxState inst s0 hrel
+  | some mp =>
+    simp only [hmp] at hrel ⊢
+    by_cases hv : Sve.isValidMovprfxTarget mp inst = true
+    · simp only [hv, ↓reduceIte] at hrel ⊢
+      let s0' : CpuState OsExt VmExt := { s0 with sve := { s0.sve with pendingMovprfx := none } }
+      have hlin' : { toLinuxState s0 with sve := { s0.sve with pendingMovprfx := none } } =
+          toLinuxState s0' := rfl
+      rw [hlin'] at hrel
+      exact execInstCore_rel_of_toLinuxState inst s0' hrel
+    · simp only [hv, ExecResult.Rel] at hrel ⊢
+      refine ⟨s0.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"), rfl, ?_⟩
+      rw [hrel, toLinuxState_setStatus]
+      exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+
+private theorem execInst_rel_toLinuxState {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (inst : Instr) (s0 : CpuState OsExt VmExt) {s2 : CpuState OsExt VmExt}
+    (hrel : (execInst inst s0).Rel s2) :
+    ∃ s2_lin : State,
+      (execInst inst (toLinuxState s0)).Rel s2_lin ∧ CoreInstRel s0.mem s0.os s2 s2_lin := by
+  dsimp only [execInst] at hrel ⊢
+  rw [toLinuxState_sve]
+  cases hmp : s0.sve.pendingMovprfx with
+  | none =>
+    simp only [hmp] at hrel ⊢
+    exact execInstCore_rel_toLinuxState inst s0 hrel
+  | some mp =>
+    simp only [hmp] at hrel ⊢
+    by_cases hv : Sve.isValidMovprfxTarget mp inst = true
+    · simp only [hv, ↓reduceIte] at hrel ⊢
+      let s0' : CpuState OsExt VmExt := { s0 with sve := { s0.sve with pendingMovprfx := none } }
+      have hlin' : { toLinuxState s0 with sve := { s0.sve with pendingMovprfx := none } } =
+          toLinuxState s0' := rfl
+      rw [hlin']
+      exact execInstCore_rel_toLinuxState inst s0' hrel
+    · simp only [hv, ExecResult.Rel] at hrel ⊢
+      subst hrel
+      refine ⟨(toLinuxState s0).setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"), rfl, ?_⟩
+      rw [toLinuxState_setStatus]
+      exact ⟨rfl, execMemPreserved_refl s0.mem, rfl⟩
+
+private theorem execInst_rel_exists {OsExt VmExt : Type} [VmMeta VmExt]
+    (inst : Instr) (s : CpuState OsExt VmExt) :
+    ∃ s', (execInst inst s).Rel s' := by
+  have hcore : ∀ s0 : CpuState OsExt VmExt, ∃ s', (execInstCore inst s0).Rel s' := by
+    intro s0
+    cases inst with
+    | sve op =>
+      cases op with
+      | wrffr pn =>
+        dsimp only [execInstCore]
+        by_cases hsve : (!s0.cpu.sve) = true
+        · simp only [hsve, ↓reduceIte, ExecResult.Rel]; exact ⟨_, rfl⟩
+        · simp only [hsve]
+          by_cases hmono : Sve.isMonotonicPred (s0.readPReg pn) = true
+          · simp only [hmono, ↓reduceIte, ExecResult.Rel]; exact ⟨_, rfl⟩
+          · simp only [hmono, ExecResult.Rel]; exact ⟨_, 0#256, rfl⟩
+      | _ => exact ⟨_, rfl⟩
+    | _ => exact ⟨_, rfl⟩
+  dsimp only [execInst]
+  cases hmp : s.sve.pendingMovprfx with
+  | none => exact hcore s
+  | some mp =>
+    by_cases hv : Sve.isValidMovprfxTarget mp inst = true
+    · simp only [hv, ↓reduceIte]; exact hcore _
+    · simp only [hv, ExecResult.Rel]; exact ⟨_, rfl⟩
+
 /-- Lift a non-faulting `Steps Program.pureMem (toLinuxState s0) sf_lin` trace (starting from a
     state with `NoSvcInMem s0.mem`) to an exact `Steps prog s0 sf` trace over any hook-free
     `prog : CpuProgram OsExt VmExt`, preserving `s0.os` and `sf_lin = toLinuxState sf`. -/
@@ -5361,20 +5998,24 @@ theorem steps_of_steps_pureMem_toLinuxState {OsExt VmExt : Type} [LawfulVmMeta V
       have hsf_eq := steps_pureMem_not_running_eq hrest (by simp)
       rw [hsf_eq] at hrunf
       cases hrunf
-    | exec_svc _ hfetch_lin _ =>
+    | exec_svc _ hfetch_lin _ _ =>
       rw [fetchState_pureMem_toLinuxState (prog := prog) s0] at hfetch_lin
       have hparts := fetchState_some_parts hfetch_lin
       exact False.elim (hns0 s0.pc hparts.1 hparts.2.1 hparts.2.2)
-    | @exec inst hrun hfetch_lin hne_svc =>
+    | exec_svc_movprfx _ hfetch_lin _ =>
       rw [fetchState_pureMem_toLinuxState (prog := prog) s0] at hfetch_lin
-      have hstep_core : Step prog s0 (execInstPure inst s0) :=
-        Step.exec (by simpa using hrun) hfetch_lin hne_svc
-      obtain ⟨hrel_eq, hrel_mem, hos1⟩ := coreInstRel_execInst_noSyscalls inst s0
-      have hs2_eq : execInstPure inst (toLinuxState s0) =
-          toLinuxState (execInstPure inst s0) := hrel_eq
-      have hns1 : NoSvcInMem (execInstPure inst s0).mem :=
+      have hparts := fetchState_some_parts hfetch_lin
+      exact False.elim (hns0 s0.pc hparts.1 hparts.2.1 hparts.2.2)
+    | exec hrun hfetch_lin hne_svc hexec_lin =>
+      rename_i inst
+      rw [fetchState_pureMem_toLinuxState (prog := prog) s0] at hfetch_lin
+      obtain ⟨s2, hexec_core, hrel_eq, hrel_mem, hos1⟩ :=
+        execInst_rel_of_toLinuxState inst s0 hexec_lin
+      have hstep_core : Step prog s0 s2 :=
+        Step.exec (by simpa using hrun) hfetch_lin hne_svc hexec_core
+      have hns1 : NoSvcInMem s2.mem :=
         noSvcInMem_of_execMemPreserved hns0 hrel_mem
-      obtain ⟨sf, hsteps_rest, hsf_eq, hos_rest⟩ := ih hs2_eq hrunf hns1
+      obtain ⟨sf, hsteps_rest, hsf_eq, hos_rest⟩ := ih hrel_eq hrunf hns1
       exact ⟨sf, Steps.step hstep_core hsteps_rest, hsf_eq, hos_rest.trans hos1⟩
 
 /-- Lift a demonic `StepReaches Program.pureMem doneLin (toLinuxState s0)` derivation (starting
@@ -5406,8 +6047,9 @@ theorem stepReaches_of_stepReaches_pureMem_toLinuxState {OsExt VmExt : Type} [La
       refine StepReaches.step hrun_core ⟨_, hstep_core⟩ ?_
       intro s1 hs1
       cases hs1 with
-      | exec _ hf _ => rw [hfetch] at hf; cases hf
-      | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+      | exec _ hf _ _ => rw [hfetch] at hf; cases hf
+      | exec_svc _ hf _ _ => rw [hfetch] at hf; cases hf
+      | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; cases hf
       | halt_unmapped _ _ =>
         exact ih _ (Step.halt_unmapped hrun hfetch_lin) rfl hns0 hdone
     | some inst =>
@@ -5416,21 +6058,26 @@ theorem stepReaches_of_stepReaches_pureMem_toLinuxState {OsExt VmExt : Type} [La
         hns0 s0.pc hparts.1 hparts.2.1 (hsvc ▸ hparts.2.2)
       have hfetch_lin : Program.pureMem.fetchState (toLinuxState s0) = some inst := by
         rw [hfetch_eq, hfetch]
-      have hstep_core : Step prog s0 (execInstPure inst s0) :=
-        Step.exec hrun_core hfetch hne_svc
+      obtain ⟨s1_wit, hexec_wit⟩ := execInst_rel_exists inst s0
+      have hstep_core : Step prog s0 s1_wit :=
+        Step.exec hrun_core hfetch hne_svc hexec_wit
       refine StepReaches.step hrun_core ⟨_, hstep_core⟩ ?_
       intro s1 hs1
       cases hs1 with
       | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-      | exec_svc _ hf _ =>
+      | exec_svc _ hf _ _ =>
         rw [hfetch] at hf; injection hf with hinst
         exact absurd hinst hne_svc
-      | @exec inst' _ hf _ =>
+      | exec_svc_movprfx _ hf _ =>
+        rw [hfetch] at hf; injection hf with hinst
+        exact absurd hinst hne_svc
+      | exec _ hf _ hexec_core =>
         rw [hfetch] at hf; injection hf with hinst; subst hinst
-        obtain ⟨hrel_eq, hrel_mem, hos1⟩ := coreInstRel_execInst_noSyscalls inst s0
-        have hns1 : NoSvcInMem (execInstPure inst s0).mem :=
+        obtain ⟨s1_lin, hexec_lin, hrel_eq, hrel_mem, hos1⟩ :=
+          execInst_rel_toLinuxState inst s0 hexec_core
+        have hns1 : NoSvcInMem s1.mem :=
           noSvcInMem_of_execMemPreserved hns0 hrel_mem
-        exact ih _ (Step.exec hrun hfetch_lin hne_svc) hrel_eq hns1
+        exact ih _ (Step.exec hrun hfetch_lin hne_svc hexec_lin) hrel_eq hns1
           (fun sf hsf_os => hdone sf (hsf_os.trans hos1))
 
 /-- Map `Specs.Dsl.X18Policy` to `AtomSep`'s `AbiFlavor` (`.callerClobbered ↦ .sysv`,
@@ -5441,10 +6088,11 @@ theorem stepReaches_of_stepReaches_pureMem_toLinuxState {OsExt VmExt : Type} [La
 
 private theorem calleeSaved_to_dsl_core {OsExt VmExt : Type}
     {s0 sf : CpuState OsExt VmExt}
-    (h : AtomSep.CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf)) :
+    (h : AtomSep.CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf))
+    (hfpcr : sf.fpcr = s0.fpcr) :
     Specs.Dsl.CallingConventionPreserved s0 sf := by
   refine ⟨h.sp_eq, h.x19_eq, h.x20_eq, h.x21_eq, h.x22_eq, h.x23_eq, h.x24_eq, h.x25_eq,
-    h.x26_eq, h.x27_eq, h.x28_eq, h.x29_eq, ?_⟩
+    h.x26_eq, h.x27_eq, h.x28_eq, h.x29_eq, ?_, hfpcr⟩
   dsimp only [Specs.Dsl.calleeSavedVRegs]
   refine Prod.ext h.d8_eq (Prod.ext h.d9_eq (Prod.ext h.d10_eq (Prod.ext h.d11_eq
     (Prod.ext h.d12_eq (Prod.ext h.d13_eq (Prod.ext h.d14_eq h.d15_eq))))))
@@ -5507,7 +6155,7 @@ theorem abiCallOk_to_subroutine_ok_with {OsExt VmExt α : Type} [LawfulVmMeta Vm
   obtain ⟨cap, abiSpec, P_pre', hcap, habi, hpre_at, hbupd_pre, hns_post, hpost_extract⟩ :=
     hbridge x s0 h_pre haapcs hinv hcode hpre_dsl hm_pre
   have hsp16 : (MachineRegs.ofState (toLinuxState s0)).sp.toNat % 16 = 0 := by
-    have hsp := haapcs.2.2
+    have hsp := haapcs.2.2.1
     simp only [CpuState.spAligned, beq_iff_eq] at hsp
     have h4 : (s0.sp &&& 15#64).toNat = s0.sp.toNat % 16 := by
       have : (15#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 4 - 1) := rfl
@@ -5584,7 +6232,10 @@ theorem abiCallOk_to_subroutine_ok_with {OsExt VmExt α : Type} [LawfulVmMeta Vm
     have hl : (MachineRegs.ofState s0).x30 = s0.readReg64 Reg.lr := rfl
     simpa [hl] using hsf_lin_pc
   have hsf_run : sf.status = .Running := hsf_lin_run
-  have hcs_dsl : Specs.Dsl.CallingConventionPreserved s0 sf := calleeSaved_to_dsl_core hcs_lin
+  have hsf_fpcr : sf.fpcr = s0.fpcr := by
+    have hsf0 : (toLinuxState sf).fpcr = 0#32 := hpost_at_lin.fpcr_eq
+    exact (toLinuxState_fpcr sf ▸ hsf0).trans (hinv_core s0 hinv hcode).2.2.symm
+  have hcs_dsl : Specs.Dsl.CallingConventionPreserved s0 sf := calleeSaved_to_dsl_core hcs_lin hsf_fpcr
   have hx18_dsl : abi.x18.Preserved s0 sf := by
     cases hx : abi.x18 with
     | callerClobbered => trivial
@@ -5650,7 +6301,7 @@ theorem abiCallOk_fixedX18_to_subroutine_ok_core {OsExt VmExt α : Type} [Lawful
   have hm_pre_g : (toGroundHeap h_pre).Matches (toLinuxState s0).mem :=
     (toGroundHeap_matches_iff _ _).mpr ((dslHeap_matches_toLinuxMem_iff _ s0.mem).mpr hm_pre)
   have htpidr0 : GroundHoldsAt (toLinuxState s0) GroundHeap.empty (tpidrOwn .full s0.tpidrEl0) :=
-    GroundHoldsAt.tpidrOwn_full_holdsAt hva_lin hsig_lin hfpcr_core
+    GroundHoldsAt.tpidrOwn_full_holdsAt hva_lin hsig_lin hfpcr_core haapcs.2.2.2
   have hpre_at : GroundHoldsAt (toLinuxState s0) (toGroundHeap h_pre)
       (P_exact ∗ tpidrOwn .full s0.tpidrEl0) := by
     have hsep := GroundHoldsExact.sep_holdsAt

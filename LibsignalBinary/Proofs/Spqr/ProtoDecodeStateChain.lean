@@ -26,6 +26,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeLoop
 import LibsignalBinary.Proofs.Spqr.ProtoMergeLeaf
 import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
 import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpochBase
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 Inlined `ChainPB::merge` Loop & Tag 2 Step (`ProtoDecodeStateChain`)
@@ -40,8 +42,10 @@ inside `_RNvCs9vWyNfiRYgx_4spqr12decode_state`: blocks `B15..B20`, `B29..B38`, `
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChain
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails emp
@@ -568,12 +572,8 @@ local macro "def_ds_ch_varint" name:ident kind:num : command => do
             ChainFlexOwn (mode == .canon) fr block (ab 0 + 0x190#64) curCh ∗
             OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
             ptsToUninit sretPtr 0x160 ∗ ptsToUninit (ab 0 + 0x2c0#64) 0x250)
-        · ipm enter as [_, [[[[[[[[[hh, hu2c0], hsret], hin], hch], hvn], hvs], hdata], hcur], hu150]]
-          ipm goal split left [hcur, hdata, hh]
-          · dsimp only [mkV4GprSpec, matchGprList]
-            ipm goal split; · exact ⟨by bv_omega, hdv_p, hdv_s⟩
-            · ipm frame!
-          · ipm frame!
+        · dsimp only [mkV4GprSpec, matchGprList]
+          ipm enter; ipm frame
         · intro rets; rcases rets with _ | ⟨v0, rest0⟩
           · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
           · cases v0 with
@@ -696,12 +696,9 @@ private theorem wp_ds_55
       OptVersionNegotiationPBOwn block (ab 0 + 0x160#64) .full curM.versionNegotiation ∗
       R_f ∗ OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
       ptsToUninit sretPtr 0x160 ∗ ptsToUninit (ab 0 + 0x2c0#64) 0x250)
-  · ipm enter as [_, [[[[[[[[[[hnr, hRf], hu2c0], hh], hsret], hin], hvn], hvs], hdata], hu150], hcur]]
-    ipm goal split left [hnr, hcur, hdata, hh]
-    · dsimp only [mkV4GprSpec, matchGprList]
-      ipm goal split; · exact ⟨hwt_tr8.symm, by bv_omega, by bv_omega, Nat.lt_of_le_of_lt hrf_max hmax_lt, hbm_p, hbm_s⟩
-      · ipm frame!
-    · ipm frame!
+  · dsimp only [mkV4GprSpec, matchGprList]
+    ipm enter; ipm frame; ipm goal pure
+    exact ⟨hwt_tr8.symm, by bv_omega, by bv_omega, Nat.lt_of_le_of_lt hrf_max hmax_lt, hbm_p, hbm_s⟩
   · intro rets; rcases rets with _ | ⟨v, rest_r⟩
     · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
     · cases v with
@@ -835,13 +832,9 @@ private theorem wp_ds_47
         OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
         ptsToUninit sretPtr 0x160 ∗ ptsToUninit (ab 0 + 0x2c0#64) 0x250 ∗
         ptsToU32 (ab 0 + 0x1d0#64) .full 1#32 ∗ R_f)
-    · ipm enter as [_, [[[[[[[[[[[hRf, hcp], htag1], hu2c0], hh], hsret], hin], hvn], hvs], hdata], hu150], hcur]]
-      ipm goal split left [hcp, hcur, hdata, hh]
-      · dsimp only [mkV4GprSpec, matchGprList]
-        ipm goal split
-        · exact ⟨hwt_tr8.symm, by bv_omega, by bv_omega, by decide, Nat.lt_of_le_of_lt hrf_max hmax_lt, hcp_p, hcp_s⟩
-        · ipm frame!
-      · ipm frame!
+    · dsimp only [mkV4GprSpec, matchGprList]
+      ipm enter; ipm frame; ipm goal pure
+      exact ⟨hwt_tr8.symm, by bv_omega, by bv_omega, by decide, Nat.lt_of_le_of_lt hrf_max hmax_lt, hcp_p, hcp_s⟩
     · intro rets; rcases rets with _ | ⟨v, rest_r⟩
       · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
       · cases v with
@@ -1365,12 +1358,8 @@ private theorem wp_ds_30 (topFuel : Nat)
           ChainFlexOwn (mode == .canon) fr block (ab 0 + 0x190#64) curCh ∗
           OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
           ptsToUninit sretPtr 0x160 ∗ ptsToUninit (ab 0 + 0x2c0#64) 0x250)
-      · ipm enter as [_, [[[[[[[[[hcur', hu2c0], hh], hsret], hin], hch], hvn], hvs], hdata], hu150]]
-        ipm goal split left [hcur', hdata, hh]
-        · dsimp only [mkV4GprSpec, matchGprList]
-          ipm goal split; · exact ⟨by bv_omega, hdv_p, hdv_s⟩
-          · ipm frame!
-        · ipm frame!
+      · dsimp only [mkV4GprSpec, matchGprList]
+        ipm enter; ipm frame
       · intro rets; rcases rets with _ | ⟨v0, rest0⟩
         · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
         · cases v0 with
@@ -1563,12 +1552,8 @@ public theorem wp_ds_15 (topFuel : Nat)
           ChainFlexOwn (mode == .canon) (mode == .canon) block (ab 0 + 0x190#64) ch0 ∗
           OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
           ptsToUninit sretPtr 0x160 ∗ ptsToUninit (ab 0 + 0x2c0#64) 0x250)
-      · ipm enter as [_, [[[[[[[[[hh, hu2c0], hsret], hin], hch], hvn], hvs], hdata], hcur], hu150]]
-        ipm goal split left [hcur, hdata, hh]
-        · dsimp only [mkV4GprSpec, matchGprList]
-          ipm goal split; · exact ⟨by bv_omega, hdv_p, hdv_s⟩
-          · ipm frame!
-        · ipm frame!
+      · dsimp only [mkV4GprSpec, matchGprList]
+        ipm enter; ipm frame
       · intro rets; rcases rets with _ | ⟨v0, rest0⟩
         · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
         · cases v0 with

@@ -13,13 +13,7 @@ public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Musl.Proofs.Pure.FmtFp.FmtFpModel
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
-public import VerifiedLibraries.Musl.Proofs.F128.Basic
-public import VerifiedLibraries.Musl.Proofs.F128.ConvInt
-public import VerifiedLibraries.Musl.Proofs.F128.Extend
-public import VerifiedLibraries.Musl.Proofs.F128.AddSub
-public import VerifiedLibraries.Musl.Proofs.F128.Mul
-public import VerifiedLibraries.Musl.Proofs.F128.Div
-public import VerifiedLibraries.Musl.Proofs.F128.Cmp
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.Snprintf.ZigAtoms
 public import VerifiedLibraries.Musl.Proofs.Snprintf.ZigDefs
 public import VerifiedLibraries.Musl.Proofs.Snprintf.ZigRodataLemmas

@@ -10,12 +10,15 @@ limitations under the License.
 module
 
 public import DyLeanLemmas.Comparse.Basic
+public import DyLeanLemmas.Comparse.Formats.Basic
+public import DyLeanLemmas.Comparse.Formats.Derived
 public import DyLeanLemmas.DY.Actions.Network
 public import DyLeanLemmas.DY.Actions.PersistentGlobalState
 public import DyLeanLemmas.DY.Actions.PersistentLocalState
 public import DyLeanLemmas.DY.Actions.ProtocolEvent
 public import DyLeanLemmas.DY.Actions.Random
 public import DyLeanLemmas.DY.ALaCarte.Basic
+public import DyLeanLemmas.DY.ALaCarte.Ordering
 public import DyLeanLemmas.DY.Bytes.AttackerKnowledge
 public import DyLeanLemmas.DY.Bytes.Basic
 public import DyLeanLemmas.DY.Comparse

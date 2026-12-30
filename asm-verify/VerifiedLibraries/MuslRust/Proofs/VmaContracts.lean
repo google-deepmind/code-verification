@@ -53,6 +53,7 @@ def mmapAnonRwVmaSpec : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsToUninit rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaToken rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwVmaSpec
@@ -78,6 +79,7 @@ def mmapAnonRwZeroVmaSpec : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaToken rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwZeroVmaSpec
@@ -93,6 +95,7 @@ def munmapVmaSpec (P_mem : SepProp) (refund : Nat) : AbiSpec where
       rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
       MunmapRegion P_mem rb.x0 pgLen refund⌝ ∗
     P_mem ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaToken rb.x0 pgLen
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
@@ -121,6 +124,7 @@ def mremapMaymoveVmaSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     physMem (newPg - oldPg) ∗
     vaSlots 2 ∗
@@ -136,12 +140,14 @@ def mremapMaymoveVmaSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg ∗
       vaSlots 2) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg ∗
       physMem (newPg - oldPg) ∗
       vaSlots 2))
@@ -171,6 +177,7 @@ def mmapAnonRwVmaOomSpec : AbiSpec where
     vaSlots 1 ∗
     ptsToUninit rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaToken rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwVmaOomSpec
@@ -199,6 +206,7 @@ def mmapAnonRwZeroVmaOomSpec : AbiSpec where
     vaSlots 1 ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaToken rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwZeroVmaOomSpec
@@ -226,6 +234,7 @@ def mremapMaymoveVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     ErrnoOwn
   post := fun rb rb' =>
@@ -241,6 +250,7 @@ def mremapMaymoveVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       oomAllowed ∗
@@ -248,6 +258,7 @@ def mremapMaymoveVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg))
 
 #derive_abi_frames mremapMaymoveVmaOomSpec
@@ -274,6 +285,7 @@ def mremapMaymoveAnyVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     ErrnoOwn
   post := fun rb rb' =>
@@ -290,6 +302,7 @@ def mremapMaymoveAnyVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb'.x0 .full (bs.take newPg) ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 keepLen) (newPg - keepLen) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       oomAllowed ∗
@@ -297,6 +310,7 @@ def mremapMaymoveAnyVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg))
 
 #derive_abi_frames mremapMaymoveAnyVmaOomSpec
@@ -320,6 +334,7 @@ def mremapMaymoveShrinkVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     ErrnoOwn
   post := fun rb rb' =>
@@ -336,6 +351,7 @@ def mremapMaymoveShrinkVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb'.x0 .full (bs.take newPg) ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 keepLen) (newPg - keepLen) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       oomAllowed ∗
@@ -343,6 +359,7 @@ def mremapMaymoveShrinkVmaOomSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg))
 
 #derive_abi_frames mremapMaymoveShrinkVmaOomSpec
@@ -367,6 +384,7 @@ def mremapMaymoveShrinkVmaSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     vaSlots 2 ∗
     ErrnoOwn
@@ -382,6 +400,7 @@ def mremapMaymoveShrinkVmaSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb'.x0 .full (bs.take newPg) ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 keepLen) (newPg - keepLen) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg ∗
       physMem (oldPg - newPg) ∗
       vaSlots 2) ∨ₛ
@@ -389,6 +408,7 @@ def mremapMaymoveShrinkVmaSpec (bs : List (BitVec 8)) : AbiSpec where
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg ∗
       vaSlots 2))
 
@@ -452,6 +472,7 @@ def mmapAnonRwVmaSpecAt (vg : VaGranularity) : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsToUninit rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaTokenAt vg rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwVmaSpecAt
@@ -476,6 +497,7 @@ def mmapAnonRwZeroVmaSpecAt (vg : VaGranularity) : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaTokenAt vg rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonRwZeroVmaSpecAt
@@ -490,6 +512,7 @@ def munmapVmaSpecAt (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) : AbiS
       rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
       MunmapRegion P_mem rb.x0 pgLen refund⌝ ∗
     P_mem ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 pgLen
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
@@ -515,6 +538,7 @@ def mremapMaymoveVmaSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 oldPg ∗
     physMem (newPg - oldPg) ∗
     vaSlotsAt vg 2 ∗
@@ -530,12 +554,14 @@ def mremapMaymoveVmaSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb'.x0 newPg ∗
       vaSlotsAt vg 2) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb.x0 oldPg ∗
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg 2))
@@ -567,6 +593,7 @@ def mmapAnonRwZeroVmaLargeSpecAt (vg : VaGranularity) (k : Nat) : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaTokenAt vg rb'.x0 pgLen ∗
     vaSlotsAt vg k
 
@@ -584,6 +611,7 @@ def munmapVmaExactSpecAt (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) :
       rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
       MunmapRegion P_mem rb.x0 pgLen refund⌝ ∗
     P_mem ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 pgLen
   post := fun rb rb' =>
     let pgLen := Arm64.pageAlignUp rb.x1.toNat
@@ -616,6 +644,7 @@ def mremapMaymoveVmaLargeSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) (k :
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 oldPg ∗
     physMem (newPg - oldPg) ∗
     vaSlotsAt vg (k + delta) ∗
@@ -632,12 +661,14 @@ def mremapMaymoveVmaLargeSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) (k :
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb'.x0 newPg ∗
       vaSlotsAt vg k) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb.x0 oldPg ∗
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg (k + delta)))

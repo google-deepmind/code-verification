@@ -443,6 +443,7 @@ private theorem lang_start_internal_uninit_ready_sym_ok {onExit : ProcessOutcome
     (P_main lineWriterPost postMainRest : SepProp)
     (hpl : RustStdPlacement pl)
     (hrs_code : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDeps onExit pl ctx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr ctx
@@ -483,7 +484,7 @@ private theorem lang_start_internal_uninit_ready_sym_ok {onExit : ProcessOutcome
   have hat := lang_start_internal_uninit_ready_at_sym_ok .gib64 tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr rb.x2 rb.x3 retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab
     dqPanic dqRoot dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack
-    dropGlueStack P_main lineWriterPost postMainRest hlk hls_code hst_code
+    dropGlueStack P_main lineWriterPost postMainRest hlk hls_code hst_code hlse
     (langStartMuslDeps_to_at_gib64 hdeps) hmain_args rb cap hsp_al hcap
   refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hat)
   · dsimp only [langStartInternalSpec, langStartInternalAtSpec, langStartEntryPre,
@@ -959,6 +960,7 @@ theorem main_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hmain_code : ctx ⊢ HashbrownMainCodeCtx pl)
     (hrs_code : ctx ⊢ RustStdCodeCtx pl)
     (hrs : ctx ⊢ rs.Ctx)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hrust_main : AbiCallOk onExit (pl.symAddr rustMainSym) ctx
       (rustMainSpec pl m ta rs tp 1#64 dqCap .discarded .full dqLse dqPanic lseFlag
         origStdin outInit errInit physInit slotsInit)) :
@@ -1081,7 +1083,7 @@ theorem main_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (32 + rmNeed) netBudget 64
             (ptsToU64 mainDataPtr .full (pl.symAddr rustMainSym) ∗ P_user)
             (ptsToU64 mainDataPtr .full (pl.symAddr rustMainSym) ∗ postUserRest)
-            hmusl hclos'
+            hlse hmusl hclos'
           rw [List.append_nil] at hls0
           exact hls0
         · -- `cliFinalSc origStdin = true`: `STDOUT` never initialized during `rustMainSym`
@@ -1125,7 +1127,7 @@ theorem main_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (ptsToU64 mainDataPtr .full (pl.symAddr rustMainSym) ∗ P_user)
             lineWriterPost
             (ptsToU64 mainDataPtr .full (pl.symAddr rustMainSym) ∗ postUserRest)
-            hpl_rs hrs_code hmusl hclos')
+            hpl_rs hrs_code hlse hmusl hclos')
     refine AbiCallOk.conseq (Nat.le_refl (hashbrownCMainStackNeed m ta rs))
       (fun _ => ?_) (fun rb rb' => ?_) hc
     · dsimp only [hashbrownMainSpec, cMainCallSpec, CallSpec.toAbiSpec, CallSpec.fn2, P_user]

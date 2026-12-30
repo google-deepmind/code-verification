@@ -9,13 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Generated.Rt.CleanupV4
 
 import ProofLib.Core.V4.L2.Raise
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -30,7 +29,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open AsmCore Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.L2 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L2 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 private theorem cleanup_ctx_entails_emp (ctx : SepProp) [SepPersistent ctx] : ctx ⊢ emp :=
   affine_elim ctx
@@ -114,14 +113,14 @@ theorem rtCleanupVtableShim_wpFn {onExit : ProcessOutcome → Prop} {envCtx : Ar
     sep_cancel : _ ⊢ ⌜(ab 0).toNat + 8 ≤ 2 ^ 64⌝ ∗ (ptsTo shimPtr dqShim (leBytes64 optPtr) ∗ bodyPre ∗ ptsToUninit (ab 0) 8)) ?_
   apply pure_sepConj_elim_left; intro hBound
   apply wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := rtCleanupVtableShim_l2.blocks[0]!) rfl
-  wp_erased_pure
+  prog_pure
   apply wpOps_load_ptsTo_erased (A := arm64V4Arch) (a := shimPtr) (dq := dqShim) (bs := leBytes64 optPtr) rfl
     (by simp [MemW.bytes])
   rw [arm64V4Arch_logic_sepConj]
-  wp_erased_pure
+  prog_pure
   refine Entails.trans (by sep_cancel : _ ⊢ ptsToUninit (ab 0) MemW.w64.bytes ∗ (bodyPre ∗ ptsTo shimPtr dqShim (leBytes64 optPtr))) ?_
   refine wpOps_store_uninit_erased (A := arm64V4Arch) (a := ab 0) ?_ ?_
-  · simp [Val.as64]
+  · simp [evalCorePureOp, Val.as64]
   rw [arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo]
   have hdec : Val.encodeLE .w64 (Val.decodeLE .w64 (leBytes64 optPtr)) = leBytes64 optPtr :=
     Val.encodeLE_decodeLE .w64 (by simp [MemW.bytes])
@@ -131,12 +130,14 @@ theorem rtCleanupVtableShim_wpFn {onExit : ProcessOutcome → Prop} {envCtx : Ar
     pre := fun args => ⌜args = [.int .w64 (ab 0)]⌝ ∗ ptsToU64 (ab 0) .full optPtr ∗ bodyPre,
     post := fun _ _ => ptsToU64 (ab 0) .full optPtr ∗ bodyPost
   }
-  refine wpOps_call_erased_rule (A := arm64V4Arch) (spec := callSpec)
-    (F := ptsTo shimPtr dqShim (leBytes64 optPtr)) (hCall := hCall) (hPre := ?_) (hCont := fun _ => ?_)
+  refine Entails.trans ?_
+    (wpOp_call_intro arm64V4Arch .erased envCtx cfg ab (fun out _ => onExit out)
+      0 (ccId_gpr 1 0) _ _ _ callSpec hCall
+      (P := ptsTo shimPtr dqShim (leBytes64 optPtr)) fun _ => ?_)
   · rw [arm64V4Arch_logic_sepConj]
     change _ ⊢ _
     simp only [callSpec, ptsToU64, envGetList, envGet, List.getD, List.getElem?_cons_succ,
-      List.getElem?_cons_zero, Option.getD_some, List.map]
+      List.getElem?_cons_zero, Option.getD_some, List.map, evalCorePureOp]
     refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left trivial Entails.rfl))
     sep_cancel
   rw [arm64V4Arch_logic_sepConj]

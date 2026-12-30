@@ -40,6 +40,8 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Decode1
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Wave 4C Phase 8 (`b333..b381 → ret`) of `kyber_decapsulate` (ProofLib V5)
@@ -72,6 +74,7 @@ set_option maxRecDepth 16384
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecV5ReencV
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AsmCore (leBytes32 leBytes64 leBytes128 word16OfBytesLE word32OfBytesLE word64OfBytesLE
   word128OfBytesLE)
@@ -213,15 +216,19 @@ private theorem sep_pure_intro {φ : Prop} {P Q : SepProp} (hφ : φ) (hPQ : P �
   refine AtomSep.sepConj_mono ?_ hPQ
   exact AtomSep.pure_intro hφ
 
+private def decBlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList mlkemV5KyberDec_l1.blocks
+
 private def decBlk (b : BlockId) : V4Block :=
-  mlkemV5KyberDec_l1.blocks.getD b { params := [], ops := [], term := .unreachable }
+  (decBlkTree.get? b).getD { params := [], ops := [], term := .unreachable }
 
 private theorem decBlocks_length : mlkemV5KyberDec_l1.blocks.length = 387 := by decide
 
 private theorem decBlk_lookup {b : BlockId} (h : b < 387) :
     mlkemV5KyberDec_l1.blocks[b]? = some (decBlk b) := by
   have hLt : b < mlkemV5KyberDec_l1.blocks.length := by rw [decBlocks_length]; exact h
-  simp [decBlk, List.getD, List.getElem?_eq_getElem hLt]
+  simp only [decBlk, decBlkTree, MlKemV5SymEngine.get?_idxTreeOfList,
+    List.getElem?_eq_getElem hLt, Option.getD_some]
 
 private def updateSlice (bs : List (BitVec 8)) (off : Nat) (patch : List (BitVec 8)) :
     List (BitVec 8) :=
@@ -3792,11 +3799,8 @@ private theorem ser5Stores_hwCompress5_eq (vLo vHi : BitVec 128) :
     HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize5Bytes_eq]
 
 private theorem decBlk_getElem? (b : Nat) (hb : b < 387) :
-    mlkemV5KyberDec_l1.blocks[b]? = some (decBlk b) := by
-  have hLen : mlkemV5KyberDec_l1.blocks.length = 387 := by decide
-  have hb' : b < mlkemV5KyberDec_l1.blocks.length := by omega
-  rw [decBlk, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hb']
-  rfl
+    mlkemV5KyberDec_l1.blocks[b]? = some (decBlk b) :=
+  decBlk_lookup hb
 
 private def ser5IterVals (off10 inPtr outBase ctPtr fp : BitVec 64) : List Val :=
   [ .int .w64 off10,
@@ -4629,12 +4633,29 @@ private theorem b376_one_iter_buf
       refine BufReachesAux.done _ _ _ _ ⟨rfl, ?_⟩
       simp only [List.map_cons, List.map_nil, SymVal.eval]
 
-private theorem step_b376_to_b377
+private theorem take_mul_zero_append_drop_mul_zero (a b : List (BitVec 8)) :
+    a.take (32 * 0) ++ b.drop (32 * 0) = b := rfl
+
+private theorem dec_leBytes128_len (v : BitVec 128) : (leBytes128 v).length = 16 := by simp
+
+private theorem dec_sep_focus3_perm (A1 A2 A3 B1 B2 B3 C1 C2 C3 F : SepProp) :
+    ((A1 ∗ A2 ∗ A3) ∗ (B1 ∗ B2 ∗ B3) ∗ (C1 ∗ C2 ∗ C3) ∗ F) ⊢
+      ((A2 ∗ B2 ∗ C2 ∗ emp) ∗ ((A1 ∗ A3) ∗ (B1 ∗ B3) ∗ (C1 ∗ C3) ∗ F)) := by
+  sep_perm
+
+private theorem dec_sep_unfocus3_perm (A1 A2 A3 B1 B2 B3 C1 C2 C3 F : SepProp) :
+    ((A2 ∗ B2 ∗ C2 ∗ emp) ∗ ((A1 ∗ A3) ∗ (B1 ∗ B3) ∗ (C1 ∗ C3) ∗ F)) ⊢
+      ((A1 ∗ A2 ∗ A3) ∗ (B1 ∗ B2 ∗ B3) ∗ (C1 ∗ C2 ∗ C3) ∗ F) := by
+  sep_perm
+
+private theorem step_b376_to_b377_core
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
-    {inv16 e2_16 m16 : Poly16} {ctPtr : BitVec 64} {F : SepProp}
+    {inv16 e2_16 m16 vOut : Poly16}
+    (hvOutEq : vOut = Decaps768ReencVPure.reencVPoly16 inv16 e2_16 m16)
+    {ctPtr : BitVec 64} {F : SepProp}
     (hPost :
-      (ptsTo (ab 0 + 32624#64) .full (poly16ToBytes (Decaps768ReencVPure.reencVPoly16 inv16 e2_16 m16)) ∗
+      (ptsTo (ab 0 + 32624#64) .full (poly16ToBytes vOut) ∗
        ptsTo (ab 0 + 26448#64) .full (poly16ToBytes m16) ∗
        ptsTo (ab 0 + 33136#64) .full (poly16ToBytes e2_16) ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
@@ -4645,7 +4666,6 @@ private theorem step_b376_to_b377
       arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
         376 (b376IterVals (ab 0 + 32640#64) (ab 0 + 26464#64) (ab 0 + 33152#64)
           ctPtr (ab 0 + 34864#64) 16#64) (initRegs (keptAllocaPlan 34800)) := by
-  let vOut := Decaps768ReencVPure.reencVPoly16 inv16 e2_16 m16
   have hOneStep : ∀ (rem c : Nat) (hSum : c + (rem + 1) = 16),
       let curInv := (poly16ToBytes vOut).take (32 * c) ++ (poly16ToBytes inv16).drop (32 * c)
       let nextInv := (poly16ToBytes vOut).take (32 * (c + 1)) ++ (poly16ToBytes inv16).drop (32 * (c + 1))
@@ -4672,16 +4692,19 @@ private theorem step_b376_to_b377
     intro rem c hSum curInv nextInv hCont
     have hc : c < 16 := by omega
     have hCurLen : curInv.length = 512 := by
-      simp [curInv, List.length_take, List.length_drop]; omega
+      dsimp only [curInv]
+      rw [List.length_append, List.length_take, List.length_drop, poly16ToBytes_length, poly16ToBytes_length]
+      omega
     have hInvSlice : (curInv.drop (32 * c)).take 32 = ((poly16ToBytes inv16).drop (32 * c)).take 32 := by
       dsimp only [curInv]
-      have hTL : ((poly16ToBytes vOut).take (32 * c)).length = 32 * c := by simp [List.length_take]; omega
+      have hTL : ((poly16ToBytes vOut).take (32 * c)).length = 32 * c := by
+        rw [List.length_take, poly16ToBytes_length]; omega
       rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append, hTL, Nat.sub_self, List.drop_zero]
     let invSl := (curInv.drop (32 * c)).take 32
     let mSl := ((poly16ToBytes m16).drop (32 * c)).take 32
     let e2Sl := ((poly16ToBytes e2_16).drop (32 * c)).take 32
     have hSlLen : ∀ p : Poly16, (((poly16ToBytes p).drop (32 * c)).take 32).length = 32 := fun p => by
-      simp [List.length_take, List.length_drop]; omega
+      rw [List.length_take, List.length_drop, poly16ToBytes_length]; omega
     have hSl0 : ∀ p : Poly16, (((poly16ToBytes p).drop (32 * c)).take 32).take 16 =
         leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p ⟨2 * c, by omega⟩) := fun p => by
       rw [List.take_take, Nat.min_eq_left (by omega), show 32 * c = 16 * (2 * c) by omega]
@@ -4692,8 +4715,10 @@ private theorem step_b376_to_b377
         show 32 * c + 16 = 16 * (2 * c + 1) by omega]
       exact poly16ToBytes_drop_take16 p (by omega)
     have hSpInv := ptsTo_split_slice (ab 0 + 32624#64) .full curInv (32 * c) 32 (by omega) (by omega)
-    have hSpM := ptsTo_split_slice (ab 0 + 26448#64) .full (poly16ToBytes m16) (32 * c) 32 (by simp; omega) (by simp)
-    have hSpE2 := ptsTo_split_slice (ab 0 + 33136#64) .full (poly16ToBytes e2_16) (32 * c) 32 (by simp; omega) (by simp)
+    have hSpM := ptsTo_split_slice (ab 0 + 26448#64) .full (poly16ToBytes m16) (32 * c) 32
+      (by rw [poly16ToBytes_length]; omega) (by rw [poly16ToBytes_length]; omega)
+    have hSpE2 := ptsTo_split_slice (ab 0 + 33136#64) .full (poly16ToBytes e2_16) (32 * c) 32
+      (by rw [poly16ToBytes_length]; omega) (by rw [poly16ToBytes_length]; omega)
     have hAInv := bv64_add_ofNat_eq (ab 0) (a := 32624) (b := 32 * c) (c := 32624 + 32 * c) rfl
     have hAM := bv64_add_ofNat_eq (ab 0) (a := 26448) (b := 32 * c) (c := 26448 + 32 * c) rfl
     have hAE2 := bv64_add_ofNat_eq (ab 0) (a := 33136) (b := 32 * c) (c := 33136 + 32 * c) rfl
@@ -4713,8 +4738,7 @@ private theorem step_b376_to_b377
            .init (ab 0 + BitVec.ofNat 64 (33136 + 32 * c)) .full e2Sl] ∗
          (F_inv ∗ F_m ∗ F_e2 ∗ F)) := by
       rw [interpBufMem_triple, hSpInv, hSpM, hSpE2, hAInv, hAM, hAE2]
-      dsimp only [F_inv, F_m, F_e2, invSl, mSl, e2Sl]
-      sep_perm
+      exact dec_sep_focus3_perm _ _ _ _ _ _ _ _ _ _
     refine Entails.trans hEnter ?_
     have hReach := bufReaches_keptAllocaPlan (sz := 34800)
       (b376_one_iter_buf (symAddr := envCtx.symAddr) (ab := ab) (tls := cfg.tlsBase)
@@ -4731,6 +4755,7 @@ private theorem step_b376_to_b377
       (fun _ _ _ h => by have h2 := h.2; split at h2 <;> cases h2)
     intro nb nvs nrs m' ⟨hm', hJump⟩
     subst hm'
+    rw [← hvOutEq]
     have hNewInvEq :
         curInv.take (32 * c) ++
           (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
@@ -4738,11 +4763,12 @@ private theorem step_b376_to_b377
           curInv.drop (32 * c + 32) = nextInv := by
       have hT : curInv.take (32 * c) = (poly16ToBytes vOut).take (32 * c) := by
         dsimp only [curInv]
-        rw [List.take_append_of_le_length (by simp [List.length_take]; omega),
+        rw [List.take_append_of_le_length (by rw [List.length_take, poly16ToBytes_length]; omega),
             List.take_take, Nat.min_self]
       have hD : curInv.drop (32 * c + 32) = (poly16ToBytes inv16).drop (32 * (c + 1)) := by
         dsimp only [curInv]
-        have hTL : ((poly16ToBytes vOut).take (32 * c)).length = 32 * c := by simp [List.length_take]; omega
+        have hTL : ((poly16ToBytes vOut).take (32 * c)).length = 32 * c := by
+          rw [List.length_take, poly16ToBytes_length]; omega
         rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append, hTL, List.drop_drop]
         congr 1; omega
       have hMid : leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
@@ -4764,29 +4790,19 @@ private theorem step_b376_to_b377
         (ptsTo (ab 0 + 32624#64) .full nextInv ∗
          ptsTo (ab 0 + 26448#64) .full (poly16ToBytes m16) ∗
          ptsTo (ab 0 + 33136#64) .full (poly16ToBytes e2_16) ∗ F) := by
-      rw [interpBufMem_triple]
-      have hMM' : ptsTo (ab 0 + 26448#64) .full (poly16ToBytes m16) =
-          ptsTo (ab 0 + BitVec.ofNat 64 (26448 + 32 * c)) .full mSl ∗ F_m := by
-        rw [hSpM, hAM]; dsimp only [F_m, mSl]; sep_perm
-      have hME2' : ptsTo (ab 0 + 33136#64) .full (poly16ToBytes e2_16) =
-          ptsTo (ab 0 + BitVec.ofNat 64 (33136 + 32 * c)) .full e2Sl ∗ F_e2 := by
-        rw [hSpE2, hAE2]; dsimp only [F_e2, e2Sl]; sep_perm
-      have hMInv' : ptsTo (ab 0 + 32624#64) .full nextInv =
-          ptsTo (ab 0 + BitVec.ofNat 64 (32624 + 32 * c)) .full
-            (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
-             leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c + 1, by omega⟩)) ∗ F_inv := by
-        rw [← hNewInvEq]
-        have hL1 : (curInv.take (32 * c)).length = 32 * c := by simp [List.length_take, hCurLen]; omega
-        have hL2 : (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
-            leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c + 1, by omega⟩)).length = 32 := by simp
-        have hSp := ptsTo_split_abc (ab 0 + 32624#64) (curInv.take (32 * c))
-          (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
-           leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c + 1, by omega⟩))
-          (curInv.drop (32 * c + 32))
-          (by rw [hL1, hL2, List.length_drop, hCurLen]; omega)
-        rw [hL1, hL2] at hSp
-        rw [hSp, hAInv]; dsimp only [F_inv]; sep_perm
-      rw [hMInv', hMM', hME2']; sep_perm
+      rw [interpBufMem_triple, hSpM, hAM, hSpE2, hAE2, ← hNewInvEq]
+      have hL1 : (curInv.take (32 * c)).length = 32 * c := by rw [List.length_take, hCurLen]; omega
+      have hL2 : (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
+          leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c + 1, by omega⟩)).length = 32 := by
+        rw [List.length_append, dec_leBytes128_len, dec_leBytes128_len]
+      have hSp := ptsTo_split_abc (ab 0 + 32624#64) (curInv.take (32 * c))
+        (leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c, by omega⟩) ++
+         leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 vOut ⟨2 * c + 1, by omega⟩))
+        (curInv.drop (32 * c + 32))
+        (by rw [hL1, hL2, List.length_drop, hCurLen]; omega)
+      rw [hL1, hL2, hAInv] at hSp
+      rw [hSp]
+      exact dec_sep_unfocus3_perm _ _ _ _ _ _ _ _ _ _
     by_cases hr : rem = 0
     · simp only [hr, ne_eq, not_true_eq_false, ↓reduceIte] at hJump hCont
       cases hJump
@@ -4816,7 +4832,8 @@ private theorem step_b376_to_b377
         refine hOneStep 0 c hSum ?_
         simp only [ne_eq, not_true_eq_false, ↓reduceIte]
         have hC16 : c + 1 = 16 := by omega
-        rw [hC16, List.take_of_length_le (by simp), List.drop_eq_nil_of_le (by simp), List.append_nil]
+        rw [hC16, List.take_of_length_le (by rw [poly16ToBytes_length]),
+            List.drop_eq_nil_of_le (by rw [poly16ToBytes_length]), List.append_nil]
         exact hPost
     | succ rem' ih =>
         intro c hSum
@@ -4824,11 +4841,33 @@ private theorem step_b376_to_b377
         simp only [Nat.succ_ne_zero, ne_eq, not_false_eq_true, ↓reduceIte]
         exact ih (c + 1) (by omega)
   have h0 := hLoop 15 0 rfl
-  simp only [Nat.mul_zero, List.take_zero, List.drop_zero, List.nil_append, Nat.add_zero] at h0
+  rw [take_mul_zero_append_drop_mul_zero,
+      show 32624 + 32 * 0 = 32624 from rfl,
+      show 26448 + 32 * 0 = 26448 from rfl,
+      show 33136 + 32 * 0 = 33136 from rfl,
+      show BitVec.ofNat 64 (15 + 1) = 16#64 from rfl] at h0
   rw [bv64_add_ofNat_eq (ab 0) (a := 32624) (b := 16) (c := 32640) rfl,
       bv64_add_ofNat_eq (ab 0) (a := 26448) (b := 16) (c := 26464) rfl,
       bv64_add_ofNat_eq (ab 0) (a := 33136) (b := 16) (c := 33152) rfl] at h0
   exact h0
+
+private theorem step_b376_to_b377
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
+    {inv16 e2_16 m16 : Poly16} {ctPtr : BitVec 64} {F : SepProp}
+    (hPost :
+      (ptsTo (ab 0 + 32624#64) .full (poly16ToBytes (Decaps768ReencVPure.reencVPoly16 inv16 e2_16 m16)) ∗
+       ptsTo (ab 0 + 26448#64) .full (poly16ToBytes m16) ∗
+       ptsTo (ab 0 + 33136#64) .full (poly16ToBytes e2_16) ∗ F) ⊢
+        arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+          377 [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)] (initRegs (keptAllocaPlan 34800))) :
+    (ptsTo (ab 0 + 32624#64) .full (poly16ToBytes inv16) ∗
+     ptsTo (ab 0 + 26448#64) .full (poly16ToBytes m16) ∗
+     ptsTo (ab 0 + 33136#64) .full (poly16ToBytes e2_16) ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+        376 (b376IterVals (ab 0 + 32640#64) (ab 0 + 26464#64) (ab 0 + 33152#64)
+          ctPtr (ab 0 + 34864#64) 16#64) (initRegs (keptAllocaPlan 34800)) :=
+  step_b376_to_b377_core rfl hPost
 
 /-! ## Section 5: Phase 8C — InvNTT Layers 1–2 (`b347..b350 → b351`) -/
 
@@ -5401,25 +5440,34 @@ private theorem b348_one_iter_buf
       refine BufFuncMReaches.ret (BufReachesAux.done _ _ _ _ ⟨rfl, ?_⟩)
       simp only [List.map_cons, List.map_nil, SymVal.eval]
 
-private theorem step_b348_to_b349
+private theorem dec_sep_focus2_perm (A1 A2 A3 Z1 Z2 Z3 F : SepProp) :
+    ((A1 ∗ A2 ∗ A3) ∗ (Z1 ∗ Z2 ∗ Z3) ∗ F) ⊢ ((A2 ∗ Z2 ∗ emp) ∗ (A1 ∗ A3 ∗ Z1 ∗ Z3 ∗ F)) := by
+  sep_perm
+
+private theorem dec_sep_unfocus2_perm (A1 A2 A3 Z1 Z2 Z3 F : SepProp) :
+    ((A2 ∗ Z2 ∗ emp) ∗ (A1 ∗ A3 ∗ Z1 ∗ Z3 ∗ F)) ⊢ ((A1 ∗ A2 ∗ A3) ∗ (Z1 ∗ Z2 ∗ Z3) ∗ F) := by
+  sep_perm
+
+private theorem step_b348_to_b349_core
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
-    {p0 : Poly16} (hp0 : p0.size = 256) {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {F : SepProp}
+    {p0 p1 : Poly16} (hp0 : p0.size = 256)
+    (hp1Eq : p1 = (CryptoGames.MLKEM.neonInvNttStage16 2 127 true p0).1)
+    {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {zBs : List (BitVec 8)}
+    (hzEq : zBs = Ntt1024Rodata.zetaAtom.bytes) (hzLen : zBs.length = 256) {F : SepProp}
     (hPost :
-      let p1 := (CryptoGames.MLKEM.neonInvNttStage16 2 127 true p0).1
       (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p1) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           349 [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)] (initRegs (keptAllocaPlan 34800))) :
     (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p0) ∗
-     ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+     ptsTo zetasPtr dqZ zBs ∗ F) ⊢
       arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
         348 (b348IterVals 0#64 (zetasPtr + 248#64) (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64))
         (initRegs (keptAllocaPlan 34800)) := by
-  let p1 := (CryptoGames.MLKEM.neonInvNttStage16 2 127 true p0).1
   have hOneStep : ∀ (rem c : Nat) (hSum : c + (rem + 1) = 16),
       ((ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * (c + 1)) ++ (poly16ToBytes p0).drop (32 * (c + 1))) ∗
-        ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+        ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           (if c + 1 < 16 then 348 else 349)
           (if c + 1 < 16 then
@@ -5428,15 +5476,16 @@ private theorem step_b348_to_b349
           else [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)])
           (initRegs (keptAllocaPlan 34800))) →
       (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c) ++ (poly16ToBytes p0).drop (32 * c)) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           348 (b348IterVals (BitVec.ofNat 64 (32 * c)) (zetasPtr + BitVec.ofNat 64 (248 - 8 * c))
             (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64)) (initRegs (keptAllocaPlan 34800)) := by
     intro rem c hSum hCont
     have hc : c < 16 := by omega
     let polySlice := (poly16ToBytes p0).drop (32 * c) |>.take 32
-    let zSlice := (Ntt1024Rodata.zetaAtom.bytes.drop (248 - 8 * c)).take 8
-    have hPolyLen : polySlice.length = 32 := by simp [polySlice]; omega
+    let zSlice := (zBs.drop (248 - 8 * c)).take 8
+    have hPolyLen : polySlice.length = 32 := by
+      dsimp only [polySlice]; rw [List.length_take, List.length_drop, poly16ToBytes_length]; omega
     have hCurSplit :
         ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c) ++ (poly16ToBytes p0).drop (32 * c)) =
           ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c)) ∗
@@ -5447,49 +5496,53 @@ private theorem step_b348_to_b349
         rw [List.append_assoc]; congr 1
         conv_lhs => rw [← List.take_append_drop 32 ((poly16ToBytes p0).drop (32 * c))]
         rw [List.drop_drop, show 32 * c + 32 = 32 * (c + 1) by omega]
-      rw [hEq, ptsTo_split_abc _ _ _ _ (by simp [polySlice]; omega)]
+      rw [hEq, ptsTo_split_abc _ _ _ _ (by
+        rw [List.length_take, poly16ToBytes_length, hPolyLen, List.length_drop, poly16ToBytes_length]; omega)]
       simp only [List.length_take, poly16ToBytes_length, Nat.min_eq_left (show 32 * c ≤ 512 by omega), hPolyLen]
     have hZSplit :
-        ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes =
-          ptsTo zetasPtr dqZ (Ntt1024Rodata.zetaAtom.bytes.take (248 - 8 * c)) ∗
+        ptsTo zetasPtr dqZ zBs =
+          ptsTo zetasPtr dqZ (zBs.take (248 - 8 * c)) ∗
           ptsTo (zetasPtr + BitVec.ofNat 64 (248 - 8 * c)) dqZ zSlice ∗
           ptsTo (zetasPtr + BitVec.ofNat 64 ((248 - 8 * c) + 8)) dqZ
-            (Ntt1024Rodata.zetaAtom.bytes.drop ((248 - 8 * c) + 8)) :=
-      ptsTo_split_slice zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes (248 - 8 * c) 8
-        (by rw [Ntt1024Rodata.zetaAtom_bytes_len]; omega)
-        (by rw [Ntt1024Rodata.zetaAtom_bytes_len]; decide)
+            (zBs.drop ((248 - 8 * c) + 8)) :=
+      ptsTo_split_slice zetasPtr dqZ zBs (248 - 8 * c) 8
+        (by rw [hzLen]; omega)
+        (by rw [hzLen]; omega)
     have hPS : polySlice = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p0 ⟨2 * c, by omega⟩) ++
         leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p0 ⟨2 * c + 1, by omega⟩) :=
       poly16ToBytes_drop_take32 p0 hc
     have hP0 : polySlice.take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p0 ⟨2 * c, by omega⟩) := by
-      rw [hPS, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+      rw [hPS, List.take_append_of_le_length (by rw [dec_leBytes128_len]), List.take_of_length_le (by rw [dec_leBytes128_len])]
     have hP1 : (polySlice.drop 16).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p0 ⟨2 * c + 1, by omega⟩) := by
-      rw [hPS, List.drop_append, List.drop_of_length_le (by simp), List.nil_append,
-        show (leBytes128 _).length = 16 by simp, Nat.sub_self, List.drop_zero,
-        List.take_of_length_le (by simp)]
+      rw [hPS, List.drop_append, List.drop_of_length_le (by rw [dec_leBytes128_len]), List.nil_append,
+        dec_leBytes128_len, Nat.sub_self, List.drop_zero,
+        List.take_of_length_le (by rw [dec_leBytes128_len])]
+    have hZSliceEq : zSlice = (Ntt1024Rodata.zetaAtom.bytes.drop (248 - 8 * c)).take 8 := by
+      dsimp only [zSlice]; rw [hzEq]
     have hBuf := b348_one_iter_buf (symAddr := envCtx.symAddr) (ab := ab) (tls := cfg.tlsBase)
       (rs := initRegs (keptAllocaPlan 34800))
       (polyBase := ab 0 + 28496#64)
       (polySliceBase := ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c))
       (zSliceBase := zetasPtr + BitVec.ofNat 64 (248 - 8 * c))
-      (ctPtr := ctPtr) (fp := ab 0 + 34864#64) (dqZ := dqZ) hp0 hc rfl hPolyLen rfl hP0 hP1
+      (ctPtr := ctPtr) (fp := ab 0 + 34864#64) (dqZ := dqZ) hp0 hc rfl hPolyLen hZSliceEq hP0 hP1
     let F' :=
       ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c)) ∗
       ptsTo (ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c + 32)) .full ((poly16ToBytes p0).drop (32 * (c + 1))) ∗
-      ptsTo zetasPtr dqZ (Ntt1024Rodata.zetaAtom.bytes.take (248 - 8 * c)) ∗
+      ptsTo zetasPtr dqZ (zBs.take (248 - 8 * c)) ∗
       ptsTo (zetasPtr + BitVec.ofNat 64 ((248 - 8 * c) + 8)) dqZ
-        (Ntt1024Rodata.zetaAtom.bytes.drop ((248 - 8 * c) + 8)) ∗ F
+        (zBs.drop ((248 - 8 * c) + 8)) ∗ F
     have hPre :
         (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c) ++ (poly16ToBytes p0).drop (32 * c)) ∗
-         ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+         ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         (interpBufMem arm64V4Arch.logic
           [.init (ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c)) .full polySlice,
            .init (zetasPtr + BitVec.ofNat 64 (248 - 8 * c)) dqZ zSlice] ∗ F') := by
-      rw [hCurSplit, hZSplit, interpBufMem_pair]; dsimp only [F']; sep_perm
+      rw [hCurSplit, hZSplit, interpBufMem_pair]; exact dec_sep_focus2_perm _ _ _ _ _ _ _
     refine Entails.trans hPre
       (arm64WpPromotedBlock_of_bufReaches kyberDecV5_reencV_keptPlan_valid (bufReaches_keptAllocaPlan hBuf)
         (fun nb nvs nrs m' ⟨hm', hOut⟩ => by
           subst hm'
+          rw [← hp1Eq]
           have hNextEq :
               (poly16ToBytes p1).take (32 * (c + 1)) ++ (poly16ToBytes p0).drop (32 * (c + 1)) =
               (poly16ToBytes p1).take (32 * c) ++
@@ -5508,12 +5561,14 @@ private theorem step_b348_to_b349
                    leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p1 ⟨2 * c + 1, by omega⟩)),
                  .init (zetasPtr + BitVec.ofNat 64 (248 - 8 * c)) dqZ zSlice] ∗ F') ⊢
               (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * (c + 1)) ++ (poly16ToBytes p0).drop (32 * (c + 1))) ∗
-               ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) := by
-            rw [hNextEq, ptsTo_split_abc _ _ _ _ (by simp; omega), hZSplit, interpBufMem_pair]
+               ptsTo zetasPtr dqZ zBs ∗ F) := by
+            rw [hNextEq, ptsTo_split_abc _ _ _ _ (by
+                rw [List.length_take, poly16ToBytes_length, List.length_append, dec_leBytes128_len, dec_leBytes128_len,
+                    List.length_drop, poly16ToBytes_length]; omega),
+                hZSplit, interpBufMem_pair]
             simp only [List.length_take, poly16ToBytes_length, Nat.min_eq_left (show 32 * c ≤ 512 by omega),
-              List.length_append, show ∀ v : BitVec 128, (leBytes128 v).length = 16 from fun _ => by simp,
-              show 16 + 16 = 32 by rfl]
-            dsimp only [F']; sep_perm
+              List.length_append, dec_leBytes128_len, show 16 + 16 = 32 by rfl]
+            exact dec_sep_unfocus2_perm _ _ _ _ _ _ _
           by_cases hlt : c + 1 < 16
           · simp only [hlt, ↓reduceIte] at hOut hCont
             cases hOut
@@ -5530,7 +5585,7 @@ private theorem step_b348_to_b349
         (fun _ _ _ ⟨_, hOut⟩ => by split at hOut <;> nomatch hOut))
   have hLoop : ∀ (rem c : Nat) (hSum : c + (rem + 1) = 16),
       (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p1).take (32 * c) ++ (poly16ToBytes p0).drop (32 * c)) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           348 (b348IterVals (BitVec.ofNat 64 (32 * c)) (zetasPtr + BitVec.ofNat 64 (248 - 8 * c))
             (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64)) (initRegs (keptAllocaPlan 34800)) := by
@@ -5541,8 +5596,8 @@ private theorem step_b348_to_b349
         refine hOneStep 0 c hSum ?_
         have hC16 : c + 1 = 16 := by omega
         simp only [hC16, Nat.lt_irrefl, ↓reduceIte,
-          List.take_of_length_le (show (poly16ToBytes p1).length ≤ 32 * 16 by simp),
-          List.drop_eq_nil_of_le (show (poly16ToBytes p0).length ≤ 32 * 16 by simp),
+          List.take_of_length_le (show (poly16ToBytes p1).length ≤ 32 * 16 by rw [poly16ToBytes_length]),
+          List.drop_eq_nil_of_le (show (poly16ToBytes p0).length ≤ 32 * 16 by rw [poly16ToBytes_length]),
           List.append_nil]
         exact hPost
     | succ rem' ih =>
@@ -5552,8 +5607,27 @@ private theorem step_b348_to_b349
         simp only [hlt, ↓reduceIte]
         exact ih (c + 1) (by omega)
   have h0 := hLoop 15 0 rfl
-  simp only [Nat.mul_zero, Nat.sub_zero, List.take_zero, List.drop_zero, List.nil_append] at h0
+  rw [take_mul_zero_append_drop_mul_zero,
+      show BitVec.ofNat 64 (32 * 0) = 0#64 from rfl,
+      show BitVec.ofNat 64 (248 - 8 * 0) = 248#64 from rfl] at h0
   exact h0
+
+private theorem step_b348_to_b349
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
+    {p0 : Poly16} (hp0 : p0.size = 256) {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {F : SepProp}
+    (hPost :
+      let p1 := (CryptoGames.MLKEM.neonInvNttStage16 2 127 true p0).1
+      (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p1) ∗
+       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+        arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+          349 [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)] (initRegs (keptAllocaPlan 34800))) :
+    (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p0) ∗
+     ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+        348 (b348IterVals 0#64 (zetasPtr + 248#64) (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64))
+        (initRegs (keptAllocaPlan 34800)) :=
+  step_b348_to_b349_core hp0 rfl rfl Ntt1024Rodata.zetaAtom_bytes_len hPost
 
 private theorem step_b349_to_b350
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -5844,25 +5918,26 @@ private theorem b350_one_iter_buf
       refine BufFuncMReaches.ret (BufReachesAux.done _ _ _ _ ⟨rfl, ?_⟩)
       simp only [List.map_cons, List.map_nil, SymVal.eval]
 
-private theorem step_b350_to_b351
+private theorem step_b350_to_b351_core
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
-    {p1 : Poly16} (hp1 : p1.size = 256) {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {F : SepProp}
+    {p1 p2 : Poly16} (hp1 : p1.size = 256)
+    (hp2Eq : p2 = (CryptoGames.MLKEM.neonInvNttStage16 4 63 false p1).1)
+    {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {zBs : List (BitVec 8)}
+    (hzEq : zBs = Ntt1024Rodata.zetaAtom.bytes) (hzLen : zBs.length = 256) {F : SepProp}
     (hPost :
-      let p2 := (CryptoGames.MLKEM.neonInvNttStage16 4 63 false p1).1
       (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p2) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           351 [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)] (initRegs (keptAllocaPlan 34800))) :
     (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p1) ∗
-     ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+     ptsTo zetasPtr dqZ zBs ∗ F) ⊢
       arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
         350 (b350IterVals 0#64 (zetasPtr + 124#64) (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64))
         (initRegs (keptAllocaPlan 34800)) := by
-  let p2 := (CryptoGames.MLKEM.neonInvNttStage16 4 63 false p1).1
   have hOneStep : ∀ (rem c : Nat) (hSum : c + (rem + 1) = 16),
       ((ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * (c + 1)) ++ (poly16ToBytes p1).drop (32 * (c + 1))) ∗
-        ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+        ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           (if c + 1 < 16 then 350 else 351)
           (if c + 1 < 16 then
@@ -5871,15 +5946,16 @@ private theorem step_b350_to_b351
           else [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)])
           (initRegs (keptAllocaPlan 34800))) →
       (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c) ++ (poly16ToBytes p1).drop (32 * c)) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           350 (b350IterVals (BitVec.ofNat 64 (32 * c)) (zetasPtr + BitVec.ofNat 64 (124 - 4 * c))
             (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64)) (initRegs (keptAllocaPlan 34800)) := by
     intro rem c hSum hCont
     have hc : c < 16 := by omega
     let polySlice := (poly16ToBytes p1).drop (32 * c) |>.take 32
-    let zSlice := (Ntt1024Rodata.zetaAtom.bytes.drop (124 - 4 * c)).take 4
-    have hPolyLen : polySlice.length = 32 := by simp [polySlice]; omega
+    let zSlice := (zBs.drop (124 - 4 * c)).take 4
+    have hPolyLen : polySlice.length = 32 := by
+      dsimp only [polySlice]; rw [List.length_take, List.length_drop, poly16ToBytes_length]; omega
     have hCurSplit :
         ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c) ++ (poly16ToBytes p1).drop (32 * c)) =
           ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c)) ∗
@@ -5890,49 +5966,53 @@ private theorem step_b350_to_b351
         rw [List.append_assoc]; congr 1
         conv_lhs => rw [← List.take_append_drop 32 ((poly16ToBytes p1).drop (32 * c))]
         rw [List.drop_drop, show 32 * c + 32 = 32 * (c + 1) by omega]
-      rw [hEq, ptsTo_split_abc _ _ _ _ (by simp [polySlice]; omega)]
+      rw [hEq, ptsTo_split_abc _ _ _ _ (by
+        rw [List.length_take, poly16ToBytes_length, hPolyLen, List.length_drop, poly16ToBytes_length]; omega)]
       simp only [List.length_take, poly16ToBytes_length, Nat.min_eq_left (show 32 * c ≤ 512 by omega), hPolyLen]
     have hZSplit :
-        ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes =
-          ptsTo zetasPtr dqZ (Ntt1024Rodata.zetaAtom.bytes.take (124 - 4 * c)) ∗
+        ptsTo zetasPtr dqZ zBs =
+          ptsTo zetasPtr dqZ (zBs.take (124 - 4 * c)) ∗
           ptsTo (zetasPtr + BitVec.ofNat 64 (124 - 4 * c)) dqZ zSlice ∗
           ptsTo (zetasPtr + BitVec.ofNat 64 ((124 - 4 * c) + 4)) dqZ
-            (Ntt1024Rodata.zetaAtom.bytes.drop ((124 - 4 * c) + 4)) :=
-      ptsTo_split_slice zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes (124 - 4 * c) 4
-        (by rw [Ntt1024Rodata.zetaAtom_bytes_len]; omega)
-        (by rw [Ntt1024Rodata.zetaAtom_bytes_len]; decide)
+            (zBs.drop ((124 - 4 * c) + 4)) :=
+      ptsTo_split_slice zetasPtr dqZ zBs (124 - 4 * c) 4
+        (by rw [hzLen]; omega)
+        (by rw [hzLen]; omega)
     have hPS : polySlice = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p1 ⟨2 * c, by omega⟩) ++
         leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p1 ⟨2 * c + 1, by omega⟩) :=
       poly16ToBytes_drop_take32 p1 hc
     have hP0 : polySlice.take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p1 ⟨2 * c, by omega⟩) := by
-      rw [hPS, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+      rw [hPS, List.take_append_of_le_length (by rw [dec_leBytes128_len]), List.take_of_length_le (by rw [dec_leBytes128_len])]
     have hP1 : (polySlice.drop 16).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p1 ⟨2 * c + 1, by omega⟩) := by
-      rw [hPS, List.drop_append, List.drop_of_length_le (by simp), List.nil_append,
-        show (leBytes128 _).length = 16 by simp, Nat.sub_self, List.drop_zero,
-        List.take_of_length_le (by simp)]
+      rw [hPS, List.drop_append, List.drop_of_length_le (by rw [dec_leBytes128_len]), List.nil_append,
+        dec_leBytes128_len, Nat.sub_self, List.drop_zero,
+        List.take_of_length_le (by rw [dec_leBytes128_len])]
+    have hZSliceEq : zSlice = (Ntt1024Rodata.zetaAtom.bytes.drop (124 - 4 * c)).take 4 := by
+      dsimp only [zSlice]; rw [hzEq]
     have hBuf := b350_one_iter_buf (symAddr := envCtx.symAddr) (ab := ab) (tls := cfg.tlsBase)
       (rs := initRegs (keptAllocaPlan 34800))
       (polyBase := ab 0 + 28496#64)
       (polySliceBase := ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c))
       (zSliceBase := zetasPtr + BitVec.ofNat 64 (124 - 4 * c))
-      (ctPtr := ctPtr) (fp := ab 0 + 34864#64) (dqZ := dqZ) hp1 hc rfl hPolyLen rfl hP0 hP1
+      (ctPtr := ctPtr) (fp := ab 0 + 34864#64) (dqZ := dqZ) hp1 hc rfl hPolyLen hZSliceEq hP0 hP1
     let F' :=
       ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c)) ∗
       ptsTo (ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c + 32)) .full ((poly16ToBytes p1).drop (32 * (c + 1))) ∗
-      ptsTo zetasPtr dqZ (Ntt1024Rodata.zetaAtom.bytes.take (124 - 4 * c)) ∗
+      ptsTo zetasPtr dqZ (zBs.take (124 - 4 * c)) ∗
       ptsTo (zetasPtr + BitVec.ofNat 64 ((124 - 4 * c) + 4)) dqZ
-        (Ntt1024Rodata.zetaAtom.bytes.drop ((124 - 4 * c) + 4)) ∗ F
+        (zBs.drop ((124 - 4 * c) + 4)) ∗ F
     have hPre :
         (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c) ++ (poly16ToBytes p1).drop (32 * c)) ∗
-         ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+         ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         (interpBufMem arm64V4Arch.logic
           [.init (ab 0 + 28496#64 + BitVec.ofNat 64 (32 * c)) .full polySlice,
            .init (zetasPtr + BitVec.ofNat 64 (124 - 4 * c)) dqZ zSlice] ∗ F') := by
-      rw [hCurSplit, hZSplit, interpBufMem_pair]; dsimp only [F']; sep_perm
+      rw [hCurSplit, hZSplit, interpBufMem_pair]; exact dec_sep_focus2_perm _ _ _ _ _ _ _
     refine Entails.trans hPre
       (arm64WpPromotedBlock_of_bufReaches kyberDecV5_reencV_keptPlan_valid (bufReaches_keptAllocaPlan hBuf)
         (fun nb nvs nrs m' ⟨hm', hOut⟩ => by
           subst hm'
+          rw [← hp2Eq]
           have hNextEq :
               (poly16ToBytes p2).take (32 * (c + 1)) ++ (poly16ToBytes p1).drop (32 * (c + 1)) =
               (poly16ToBytes p2).take (32 * c) ++
@@ -5951,12 +6031,14 @@ private theorem step_b350_to_b351
                    leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 p2 ⟨2 * c + 1, by omega⟩)),
                  .init (zetasPtr + BitVec.ofNat 64 (124 - 4 * c)) dqZ zSlice] ∗ F') ⊢
               (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * (c + 1)) ++ (poly16ToBytes p1).drop (32 * (c + 1))) ∗
-               ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) := by
-            rw [hNextEq, ptsTo_split_abc _ _ _ _ (by simp; omega), hZSplit, interpBufMem_pair]
+               ptsTo zetasPtr dqZ zBs ∗ F) := by
+            rw [hNextEq, ptsTo_split_abc _ _ _ _ (by
+                rw [List.length_take, poly16ToBytes_length, List.length_append, dec_leBytes128_len, dec_leBytes128_len,
+                    List.length_drop, poly16ToBytes_length]; omega),
+                hZSplit, interpBufMem_pair]
             simp only [List.length_take, poly16ToBytes_length, Nat.min_eq_left (show 32 * c ≤ 512 by omega),
-              List.length_append, show ∀ v : BitVec 128, (leBytes128 v).length = 16 from fun _ => by simp,
-              show 16 + 16 = 32 by rfl]
-            dsimp only [F']; sep_perm
+              List.length_append, dec_leBytes128_len, show 16 + 16 = 32 by rfl]
+            exact dec_sep_unfocus2_perm _ _ _ _ _ _ _
           by_cases hlt : c + 1 < 16
           · simp only [hlt, ↓reduceIte] at hOut hCont
             cases hOut
@@ -5973,7 +6055,7 @@ private theorem step_b350_to_b351
         (fun _ _ _ ⟨_, hOut⟩ => by split at hOut <;> nomatch hOut))
   have hLoop : ∀ (rem c : Nat) (hSum : c + (rem + 1) = 16),
       (ptsTo (ab 0 + 28496#64) .full ((poly16ToBytes p2).take (32 * c) ++ (poly16ToBytes p1).drop (32 * c)) ∗
-       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+       ptsTo zetasPtr dqZ zBs ∗ F) ⊢
         arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
           350 (b350IterVals (BitVec.ofNat 64 (32 * c)) (zetasPtr + BitVec.ofNat 64 (124 - 4 * c))
             (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64)) (initRegs (keptAllocaPlan 34800)) := by
@@ -5984,8 +6066,8 @@ private theorem step_b350_to_b351
         refine hOneStep 0 c hSum ?_
         have hC16 : c + 1 = 16 := by omega
         simp only [hC16, Nat.lt_irrefl, ↓reduceIte,
-          List.take_of_length_le (show (poly16ToBytes p2).length ≤ 32 * 16 by simp),
-          List.drop_eq_nil_of_le (show (poly16ToBytes p1).length ≤ 32 * 16 by simp),
+          List.take_of_length_le (show (poly16ToBytes p2).length ≤ 32 * 16 by rw [poly16ToBytes_length]),
+          List.drop_eq_nil_of_le (show (poly16ToBytes p1).length ≤ 32 * 16 by rw [poly16ToBytes_length]),
           List.append_nil]
         exact hPost
     | succ rem' ih =>
@@ -5995,8 +6077,27 @@ private theorem step_b350_to_b351
         simp only [hlt, ↓reduceIte]
         exact ih (c + 1) (by omega)
   have h0 := hLoop 15 0 rfl
-  simp only [Nat.mul_zero, Nat.sub_zero, List.take_zero, List.drop_zero, List.nil_append] at h0
+  rw [take_mul_zero_append_drop_mul_zero,
+      show BitVec.ofNat 64 (32 * 0) = 0#64 from rfl,
+      show BitVec.ofNat 64 (124 - 4 * 0) = 124#64 from rfl] at h0
   exact h0
+
+private theorem step_b350_to_b351
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
+    {p1 : Poly16} (hp1 : p1.size = 256) {zetasPtr ctPtr : BitVec 64} {dqZ : Dfrac} {F : SepProp}
+    (hPost :
+      let p2 := (CryptoGames.MLKEM.neonInvNttStage16 4 63 false p1).1
+      (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p2) ∗
+       ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+        arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+          351 [.int .w64 ctPtr, .int .w64 (ab 0 + 34864#64)] (initRegs (keptAllocaPlan 34800))) :
+    (ptsTo (ab 0 + 28496#64) .full (poly16ToBytes p1) ∗
+     ptsTo zetasPtr dqZ Ntt1024Rodata.zetaAtom.bytes ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1 (keptAllocaPlan 34800) post tailPost
+        350 (b350IterVals 0#64 (zetasPtr + 124#64) (ab 0 + 28496#64) ctPtr (ab 0 + 34864#64))
+        (initRegs (keptAllocaPlan 34800)) :=
+  step_b350_to_b351_core hp1 rfl rfl Ntt1024Rodata.zetaAtom_bytes_len hPost
 
 private theorem step_b347_to_b351
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -6041,20 +6142,317 @@ private theorem step_b347_to_b351
 
 /-! ## Section 6: Phase 8D — InvNTT Layers 3–7 & `b375` `memcpy` (`b351..b375 → b376`) -/
 
+private structure DecChunk8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def DecChunk8.get {α : Type} (c : DecChunk8 α) (k : Nat) : α :=
+  match k with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | _ => c.a7
+
+private def decChunksToList {α : Type} : List (DecChunk8 α) → List α
+  | [] => []
+  | c :: rest => c.a0 :: c.a1 :: c.a2 :: c.a3 :: c.a4 :: c.a5 :: c.a6 :: c.a7 :: decChunksToList rest
+
+private def decChunksGetD {α : Type} (dflt : α) : List (DecChunk8 α) → Nat → Nat → α
+  | [], _, _ => dflt
+  | c :: _, 0, m => c.get m
+  | _ :: rest, q + 1, m => decChunksGetD dflt rest q m
+
+private theorem decChunksGetD_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (DecChunk8 α)) (j : Nat),
+      decChunksGetD dflt cs (Nat.div j 8) (Nat.mod j 8) = (decChunksToList cs).getD j dflt
+  | [], j => by simp [decChunksGetD, decChunksToList]
+  | c :: rest, j => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ | k
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hDiv : Nat.div (k + 8) 8 = Nat.div k 8 + 1 := by change (k + 8) / 8 = k / 8 + 1; omega
+        have hMod : Nat.mod (k + 8) 8 = Nat.mod k 8 := by change (k + 8) % 8 = k % 8; omega
+        rw [hDiv, hMod]
+        exact decChunksGetD_eq dflt rest k
+
+private inductive DecChunkEnv (α : Type) where
+  | c0 (r : List (DecChunk8 α))
+  | c1 (a0 : α) (r : List (DecChunk8 α))
+  | c2 (a0 a1 : α) (r : List (DecChunk8 α))
+  | c3 (a0 a1 a2 : α) (r : List (DecChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (r : List (DecChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (r : List (DecChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : List (DecChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : List (DecChunk8 α))
+
+private def DecChunkEnv.push {α : Type} (e : DecChunkEnv α) (v : α) : DecChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def DecChunkEnv.pushList {α : Type} (e : DecChunkEnv α) : List α → DecChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def DecChunkEnv.ofArgs {α : Type} (args : List α) : DecChunkEnv α :=
+  (DecChunkEnv.c0 []).pushList args
+
+private def DecChunkEnv.getD {α : Type} (e : DecChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => decChunksGetD dflt r (Nat.div i 8) (Nat.mod i 8)
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => decChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+
+private def DecChunkEnv.toList {α : Type} : DecChunkEnv α → List α
+  | .c0 r => decChunksToList r
+  | .c1 a0 r => a0 :: decChunksToList r
+  | .c2 a0 a1 r => a0 :: a1 :: decChunksToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: decChunksToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: decChunksToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: decChunksToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: decChunksToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: decChunksToList r
+
+private theorem DecChunkEnv.toList_push {α : Type} (e : DecChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by
+  cases e <;> rfl
+
+private theorem DecChunkEnv.toList_pushList {α : Type} :
+    ∀ (e : DecChunkEnv α) (vs : List α), (e.pushList vs).toList = vs.reverse ++ e.toList
+  | _, [] => rfl
+  | e, v :: vs => by simp [DecChunkEnv.pushList, toList_pushList, toList_push]
+
+private theorem DecChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (DecChunkEnv.ofArgs args).toList = args.reverse := by
+  simpa [DecChunkEnv.ofArgs, DecChunkEnv.toList, decChunksToList] using
+    DecChunkEnv.toList_pushList (DecChunkEnv.c0 []) args
+
+private theorem DecChunkEnv.getD_eq {α : Type} (e : DecChunkEnv α) (i : Nat) (dflt : α) :
+    e.getD i dflt = e.toList.getD i dflt := by
+  cases e <;> dsimp only [DecChunkEnv.getD, DecChunkEnv.toList]
+  · exact decChunksGetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact decChunksGetD_eq dflt _ j
+
+private def decEnvGetFE (fe : DecChunkEnv SymVal) (v : VarId) : SymVal :=
+  fe.getD v (.val (.int .w64 0#64))
+
+private def strictDecFE {β : Type} (fe : DecChunkEnv SymVal) (k : DecChunkEnv SymVal → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictDecFE_eq {β : Type} (fe : DecChunkEnv SymVal) (k : DecChunkEnv SymVal → β) :
+    strictDecFE fe k = k fe := by
+  cases fe <;> rfl
+
+private def stepDecOpFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (op : Op) (fe : DecChunkEnv SymVal) (dbufs : List DecBuf) :
+    Option (DecChunkEnv SymVal × List DecBuf) :=
+  match op with
+  | .pure p argVars =>
+      (stepDecPure symMap allocaMap p (argVars.map (decEnvGetFE fe))).map fun sv =>
+        (fe.push sv, dbufs)
+  | .assert condVar =>
+      match decEnvGetFE fe condVar with | .val (.bool true) => some (fe, dbufs) | _ => none
+  | .isaRaw id argVars =>
+      (decExtractVals (argVars.map (decEnvGetFE fe))).bind fun vals =>
+        (evalDecRaw id argVars vals).map fun outs => (fe.pushList (outs.map .val), dbufs)
+  | .load w addrVar =>
+      match decEnvGetFE fe addrVar with
+      | .ptr i off =>
+          (dbufs[i]?).bind fun db => (decBufLoad db w off).map fun sv => (fe.push sv, dbufs)
+      | _ => none
+  | .store w addrVar valVar =>
+      match decEnvGetFE fe addrVar with
+      | .ptr i off =>
+          (dbufs[i]?).bind fun db =>
+            (decBufStore db w off (decEnvGetFE fe valVar)).map fun db' =>
+              (fe, dbufs.set i db')
+      | _ => none
+  | _ => none
+
+private def stepDecOpsFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    List Op → DecChunkEnv SymVal → List DecBuf →
+    Option (DecChunkEnv SymVal × List DecBuf)
+  | [], fe, dbufs => some (fe, dbufs)
+  | op :: rest, fe, dbufs =>
+      match stepDecOpFE symMap allocaMap op fe dbufs with
+      | none => none
+      | some (fe', dbufs') =>
+          match op with
+          | .store _ _ _ => strictDecBufs dbufs' fun dbufs'' =>
+              stepDecOpsFE symMap allocaMap rest fe' dbufs''
+          | _ => strictDecFE fe' fun fe'' =>
+              stepDecOpsFE symMap allocaMap rest fe'' dbufs'
+
+private theorem decEnvGetFE_eq {fe : DecChunkEnv SymVal} {senv : List SymVal}
+    (hE : fe.toList = senv) (v : VarId) : decEnvGetFE fe v = decEnvGet senv v := by
+  rw [← hE]; exact fe.getD_eq v (.val (.int .w64 0#64))
+
+private theorem stepDecOpFE_eq
+    {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {op : Op} {fe : DecChunkEnv SymVal} {senv : List SymVal} {dbufs : List DecBuf}
+    (hE : fe.toList = senv) :
+    match stepDecOpFE symMap allocaMap op fe dbufs, stepDecOp symMap allocaMap op senv dbufs with
+    | none, none => True
+    | some (fe', db1), some (senv', db2) => fe'.toList = senv' ∧ db1 = db2
+    | _, _ => False := by
+  have hMap : ∀ vs : List VarId, vs.map (decEnvGetFE fe) = vs.map (decEnvGet senv) := fun vs =>
+    List.map_congr_left fun v _ => decEnvGetFE_eq hE v
+  cases op with
+  | pure p argVars =>
+      simp only [stepDecOpFE, stepDecOp, hMap]
+      cases stepDecPure symMap allocaMap p (argVars.map (decEnvGet senv)) with
+      | none => trivial
+      | some sv =>
+          dsimp only [Option.map]
+          exact ⟨by rw [DecChunkEnv.toList_push, hE], rfl⟩
+  | assert condVar =>
+      simp only [stepDecOpFE, stepDecOp, decEnvGetFE_eq hE]
+      cases decEnvGet senv condVar with
+      | val v => cases v with
+        | bool b => cases b with
+          | false => trivial
+          | true => exact ⟨hE, rfl⟩
+        | _ => trivial
+      | _ => trivial
+  | isaRaw id argVars =>
+      simp only [stepDecOpFE, stepDecOp, hMap]
+      cases decExtractVals (argVars.map (decEnvGet senv)) with
+      | none => trivial
+      | some vals =>
+          dsimp only [Option.bind]
+          cases evalDecRaw id argVars vals with
+          | none => trivial
+          | some outs =>
+              dsimp only [Option.map]
+              exact ⟨by rw [DecChunkEnv.toList_pushList, List.map_reverse, hE], rfl⟩
+  | load w addrVar =>
+      simp only [stepDecOpFE, stepDecOp, decEnvGetFE_eq hE]
+      cases decEnvGet senv addrVar with
+      | ptr i off =>
+          dsimp only
+          cases dbufs[i]? with
+          | none => trivial
+          | some db =>
+              dsimp only [Option.bind]
+              cases decBufLoad db w off with
+              | none => trivial
+              | some sv =>
+                  dsimp only [Option.map]
+                  exact ⟨by rw [DecChunkEnv.toList_push, hE], rfl⟩
+      | _ => trivial
+  | store w addrVar valVar =>
+      simp only [stepDecOpFE, stepDecOp, decEnvGetFE_eq hE]
+      cases decEnvGet senv addrVar with
+      | ptr i off =>
+          dsimp only
+          cases dbufs[i]? with
+          | none => trivial
+          | some db =>
+              dsimp only [Option.bind]
+              cases decBufStore db w off (decEnvGet senv valVar) with
+              | none => trivial
+              | some db' =>
+                  dsimp only [Option.map]
+                  exact ⟨hE, rfl⟩
+      | _ => trivial
+  | _ => trivial
+
+private theorem stepDecOpsFE_eq
+    {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal} :
+    ∀ (ops : List Op) {fe : DecChunkEnv SymVal} {senv : List SymVal} {dbufs : List DecBuf},
+      fe.toList = senv →
+      match stepDecOpsFE symMap allocaMap ops fe dbufs, stepDecOpsFast symMap allocaMap ops senv dbufs with
+      | none, none => True
+      | some (fe', db1), some (senv', db2) => fe'.toList = senv' ∧ db1 = db2
+      | _, _ => False
+  | [], _, _, _, hE => ⟨hE, rfl⟩
+  | op :: rest, fe, senv, dbufs, hE => by
+      simp only [stepDecOpsFE, stepDecOpsFast]
+      have h1 := stepDecOpFE_eq (symMap := symMap) (allocaMap := allocaMap) (op := op) (dbufs := dbufs) hE
+      cases hF : stepDecOpFE symMap allocaMap op fe dbufs with
+      | none =>
+          rw [hF] at h1
+          cases hS : stepDecOp symMap allocaMap op senv dbufs with
+          | none => trivial
+          | some _ => rw [hS] at h1; exact False.elim h1
+      | some pF =>
+          rw [hF] at h1
+          cases hS : stepDecOp symMap allocaMap op senv dbufs with
+          | none => rw [hS] at h1; exact False.elim h1
+          | some pS =>
+              rw [hS] at h1
+              rcases pF with ⟨fe', db1⟩
+              rcases pS with ⟨senv', db2⟩
+              dsimp only at h1 ⊢
+              rcases h1 with ⟨hE', rfl⟩
+              cases op <;> simp only [strictDecBufs_eq, strictDecFE_eq, strictDecHead_eq] <;>
+                exact stepDecOpsFE_eq rest hE'
+
+private theorem stepDecOpsFE_to_fast
+    {symMap : SymId → Option SymVal} {allocaMap : AllocaId → Option SymVal}
+    {ops : List Op} {fe fe' : DecChunkEnv SymVal} {senv : List SymVal} {dbufs db' : List DecBuf}
+    (hE : fe.toList = senv)
+    (hFE : stepDecOpsFE symMap allocaMap ops fe dbufs = some (fe', db')) :
+    stepDecOpsFast symMap allocaMap ops senv dbufs = some (fe'.toList, db') := by
+  have h := stepDecOpsFE_eq (symMap := symMap) (allocaMap := allocaMap) (dbufs := dbufs) ops hE
+  rw [hFE] at h
+  cases hS : stepDecOpsFast symMap allocaMap ops senv dbufs with
+  | none => rw [hS] at h; exact False.elim h
+  | some p =>
+      rw [hS] at h; rcases p with ⟨senv', db2⟩; rcases h with ⟨rfl, rfl⟩; rfl
+
+private theorem decEnvGetFE_map_eq (fe : DecChunkEnv SymVal) (vs : List VarId) :
+    vs.map (decEnvGetFE fe) = vs.map (decEnvGet fe.toList) :=
+  List.map_congr_left fun v _ => decEnvGetFE_eq rfl v
+
 private def stepStraightChain
     (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
     (b : BlockId) : Nat → List SymVal → List DecBuf → Option (BlockId × List SymVal × List DecBuf)
   | 0, sargs, dbufs => some (b, sargs, dbufs)
   | n + 1, sargs, dbufs =>
-      match mlkemV5KyberDec_l1.blocks[b]? with
+      match decBlkTree.get? b with
       | none => none
       | some blk =>
-          match stepDecOpsFast symMap allocaMap blk.ops sargs.reverse dbufs with
+          match stepDecOpsFE symMap allocaMap blk.ops (DecChunkEnv.ofArgs sargs) dbufs with
           | none => none
-          | some (e, dbufs') =>
+          | some (fe, dbufs') =>
               match blk.term with
               | .br nxt targs =>
-                  stepStraightChain symMap allocaMap nxt n (targs.map (decEnvGet e)) dbufs'
+                  stepStraightChain symMap allocaMap nxt n (targs.map (decEnvGetFE fe)) dbufs'
               | _ => none
 
 private theorem stepStraightChain_preserves_meta
@@ -6065,23 +6463,32 @@ private theorem stepStraightChain_preserves_meta
                  (dbufs[i]?).map (fun (db : DecBuf) => (db.base, db.len, db.dq, db.initBs))
   | 0, _, _, _, _, _, _, h, _ => by cases h; rfl
   | n + 1, b, b', sargs, sargs', dbufs, dbufs', h, i => by
-      simp only [stepStraightChain] at h
+      simp only [stepStraightChain, decBlkTree, MlKemV5SymEngine.get?_idxTreeOfList] at h
       cases hBlk : mlkemV5KyberDec_l1.blocks[b]? with
       | none => rw [hBlk] at h; simp at h
       | some blk =>
           rw [hBlk] at h; dsimp only at h
-          cases hOps : stepDecOpsFast symMap allocaMap blk.ops sargs.reverse dbufs with
-          | none => rw [hOps] at h; simp at h
+          cases hOpsFE : stepDecOpsFE symMap allocaMap blk.ops (DecChunkEnv.ofArgs sargs) dbufs with
+          | none => rw [hOpsFE] at h; simp at h
           | some p =>
-              rcases p with ⟨e, dbufs1⟩
-              rw [hOps] at h; dsimp only at h
-              cases hT : blk.term with
-              | br nxt targs =>
-                  rw [hT] at h; dsimp only at h
-                  have h1 := stepDecOpsFast_preserves_meta hOps i
-                  have h2 := stepStraightChain_preserves_meta h i
-                  exact h2.trans h1
-              | _ => rw [hT] at h; simp at h
+              rcases p with ⟨fe, dbufs1⟩
+              rw [hOpsFE] at h; dsimp only at h
+              have hEq := stepDecOpsFE_eq (symMap := symMap) (allocaMap := allocaMap) blk.ops
+                (dbufs := dbufs) (DecChunkEnv.toList_ofArgs sargs)
+              rw [hOpsFE] at hEq
+              cases hOps : stepDecOpsFast symMap allocaMap blk.ops sargs.reverse dbufs with
+              | none => rw [hOps] at hEq; exact False.elim hEq
+              | some pS =>
+                  rcases pS with ⟨e, dbufs1S⟩
+                  rw [hOps] at hEq
+                  rcases hEq with ⟨_, rfl⟩
+                  cases hT : blk.term with
+                  | br nxt targs =>
+                      rw [hT] at h; dsimp only at h
+                      have h1 := stepDecOpsFast_preserves_meta hOps i
+                      have h2 := stepStraightChain_preserves_meta h i
+                      exact h2.trans h1
+                  | _ => rw [hT] at h; simp at h
 
 private theorem bufReaches_of_stepStraightChain
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -6102,33 +6509,45 @@ private theorem bufReaches_of_stepStraightChain
       cases hChain
       exact BufReachesAux.done _ _ _ _ ⟨hMatch, rfl⟩
   | n + 1, b, b', sargs, sargs', dbufs, dbufs', m, hBases, hChain, hMatch => by
-      simp only [stepStraightChain] at hChain
+      simp only [stepStraightChain, decBlkTree, MlKemV5SymEngine.get?_idxTreeOfList] at hChain
       cases hBlk : mlkemV5KyberDec_l1.blocks[b]? with
       | none => rw [hBlk] at hChain; simp at hChain
       | some blk =>
           rw [hBlk] at hChain; dsimp only at hChain
-          cases hOps : stepDecOpsFast symMap allocaMap blk.ops sargs.reverse dbufs with
-          | none => rw [hOps] at hChain; simp at hChain
+          cases hOpsFE : stepDecOpsFE symMap allocaMap blk.ops (DecChunkEnv.ofArgs sargs) dbufs with
+          | none => rw [hOpsFE] at hChain; simp at hChain
           | some p =>
-              rcases p with ⟨e, dbufs1⟩
-              rw [hOps] at hChain; dsimp only at hChain
-              cases hT : blk.term with
-              | br nxt targs =>
-                  rw [hT] at hChain; dsimp only at hChain
-                  have hBases1 : ∀ i db, dbufs1[i]? = some db → db.base = bases i := by
-                    intro i db hAt
-                    have hM := stepDecOpsFast_preserves_meta hOps i
-                    rw [hAt, Option.map_some] at hM
-                    cases h0 : dbufs[i]? with
-                    | none => rw [h0] at hM; simp at hM
-                    | some db0 =>
-                        rw [h0, Option.map_some] at hM
-                        simp only [Option.some.injEq, Prod.mk.injEq] at hM
-                        rw [hM.1]; exact hBases i db0 h0
-                  refine bufReaches_br_of_stepDecOpsFast hBlk hT hBases hSym hAlloca hOps hMatch ?_
-                  intro m1 hm1
-                  exact bufReaches_of_stepStraightChain hSym hAlloca hBases1 hChain hm1
-              | _ => rw [hT] at hChain; simp at hChain
+              rcases p with ⟨fe, dbufs1⟩
+              rw [hOpsFE] at hChain; dsimp only at hChain
+              have hEq := stepDecOpsFE_eq (symMap := symMap) (allocaMap := allocaMap) blk.ops
+                (dbufs := dbufs) (DecChunkEnv.toList_ofArgs sargs)
+              rw [hOpsFE] at hEq
+              cases hOps : stepDecOpsFast symMap allocaMap blk.ops sargs.reverse dbufs with
+              | none => rw [hOps] at hEq; exact False.elim hEq
+              | some pS =>
+                  rcases pS with ⟨e, dbufs1S⟩
+                  rw [hOps] at hEq
+                  rcases hEq with ⟨hE', rfl⟩
+                  cases hT : blk.term with
+                  | br nxt targs =>
+                      rw [hT] at hChain; dsimp only at hChain
+                      have hMap : targs.map (decEnvGetFE fe) = targs.map (decEnvGet e) :=
+                        List.map_congr_left fun v _ => decEnvGetFE_eq hE' v
+                      rw [hMap] at hChain
+                      have hBases1 : ∀ i db, dbufs1[i]? = some db → db.base = bases i := by
+                        intro i db hAt
+                        have hM := stepDecOpsFast_preserves_meta hOps i
+                        rw [hAt, Option.map_some] at hM
+                        cases h0 : dbufs[i]? with
+                        | none => rw [h0] at hM; simp at hM
+                        | some db0 =>
+                            rw [h0, Option.map_some] at hM
+                            simp only [Option.some.injEq, Prod.mk.injEq] at hM
+                            rw [hM.1]; exact hBases i db0 h0
+                      refine bufReaches_br_of_stepDecOpsFast hBlk hT hBases hSym hAlloca hOps hMatch ?_
+                      intro m1 hm1
+                      exact bufReaches_of_stepStraightChain hSym hAlloca hBases1 hChain hm1
+                  | _ => rw [hT] at hChain; simp at hChain
 
 private theorem arm64WpPromotedBlock_of_stepStraightChain
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -6498,10 +6917,11 @@ private theorem invNtt_chunk3_check (ab0 ctPtr fp : BitVec 64) (stack : List (Bi
     (match stepStraightChain emptySymMap alloca0Map 365 4
         (invNttCut365Args ctPtr fp s5) db0 with
      | some (b', sargs', [db']) =>
-         some (b', sargs', readPolyDecBuf db', db'.dirty.all isInvNttDirtyRange)
+         some (b', sargs', readPolyDecBuf db', db'.dirty.all isInvNttDirtyRange,
+           isCleanRange db'.dirty 2448 16, isCleanRange db'.dirty 2528 16)
      | _ => none) =
     some (369, invNttCut369Args ctPtr fp s6,
-      vec32ToSymOpts (invNttCut369Poly s6), true) := rfl
+      vec32ToSymOpts (invNttCut369Poly s6), true, true, true) := rfl
 
 private theorem invNtt_chunk4_check (ab0 ctPtr fp : BitVec 64) (stack : List (BitVec 8))
     (s6 : Decaps768InvNttPure.Vec32) :
@@ -6510,10 +6930,11 @@ private theorem invNtt_chunk4_check (ab0 ctPtr fp : BitVec 64) (stack : List (Bi
     (match stepStraightChain emptySymMap alloca0Map 369 4
         (invNttCut369Args ctPtr fp s6) db0 with
      | some (b', sargs', [db']) =>
-         some (b', sargs', readPolyDecBuf db', db'.dirty.all isInvNttDirtyRange)
+         some (b', sargs', readPolyDecBuf db', db'.dirty.all isInvNttDirtyRange,
+           isCleanRange db'.dirty 2448 16, isCleanRange db'.dirty 2528 16)
      | _ => none) =
     some (373, invNttCut373Args ctPtr fp s7,
-      vec32ToSymOpts (invNttCut373Poly s7), true) := rfl
+      vec32ToSymOpts (invNttCut373Poly s7), true, true, true) := rfl
 
 private theorem invNtt_chunk5_check (ab0 ctPtr fp : BitVec 64) (stack : List (BitVec 8))
     (s7 : Decaps768InvNttPure.Vec32) :
@@ -6527,13 +6948,14 @@ private theorem invNtt_chunk5_check (ab0 ctPtr fp : BitVec 64) (stack : List (Bi
            some (ePre.length,
              [48, 47, 46, 45, 44, 43].map (decEnvGet ePre),
              readPolyDecBuf db',
-             db'.dirty.all isInvNttDirtyRange)
+             db'.dirty.all isInvNttDirtyRange,
+             isCleanRange db'.dirty 2448 16, isCleanRange db'.dirty 2528 16)
        | _ => none
      | _ => none) =
     some (49,
       [.ptr 0 32624, .ptr 0 28496, .val (.int .w64 512#64),
        .ptr 0 32624, .val (.int .w64 ctPtr), .val (.int .w64 fp)],
-      vec32ToSymOpts s8.get, true) := rfl
+      vec32ToSymOpts s8.get, true, true, true) := rfl
 
 private theorem b375_ops_split :
     (decBlk 375).ops =
@@ -6760,7 +7182,7 @@ private theorem step_b351_to_b376
         | cons _ _ => simp at hC3
         | nil =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hC3
-        obtain ⟨rfl, rfl, hPoly3, hDirty3⟩ := hC3
+        obtain ⟨rfl, rfl, hPoly3, hDirty3, hCl2448_3, hCl2528_3⟩ := hC3
         refine arm64WpPromotedBlock_of_stepStraightChain hSym hAlloca (hBases1 _ rfl) hStep3
           (decBufsMatch_cons (mkStackDecBuf_matches hLen2 hPoly2Sl (fun _ _ _ h => nomatch h)) decBufsMatch_nil) ?_
         intro m3 hm3
@@ -6773,21 +7195,9 @@ private theorem step_b351_to_b376
         have hPoly3Sl := readPolyDecBuf_eq_slices hM3 hPoly3
         have hClean3 := decBuf_clean_outside_invNtt hM3 hDirty3
         have h2448_3 : (stack3.drop 2448).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 20159#16) := by
-          have hCl : isCleanRange db3.dirty 2448 16 = true := by
-            have hD : (match stepStraightChain emptySymMap alloca0Map 365 4
-                (invNttCut365Args ctPtr fp s5) [mkStackDecBuf (ab 0) stack2 (invNttCut365Poly s5) []] with
-              | some (_, _, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-              | _ => none) = some true := rfl
-            rw [hStep3] at hD; simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.1
-          rw [decBuf_clean_slice hM3 (by rw [hMeta3.2.1]; decide) hCl, hMeta3.2.2.2]; exact h2448_2
+          rw [decBuf_clean_slice hM3 (by rw [hMeta3.2.1]; decide) hCl2448_3, hMeta3.2.2.2]; exact h2448_2
         have h2528_3 : (stack3.drop 2528).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 3329#16) := by
-          have hCl : isCleanRange db3.dirty 2528 16 = true := by
-            have hD : (match stepStraightChain emptySymMap alloca0Map 365 4
-                (invNttCut365Args ctPtr fp s5) [mkStackDecBuf (ab 0) stack2 (invNttCut365Poly s5) []] with
-              | some (_, _, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-              | _ => none) = some true := rfl
-            rw [hStep3] at hD; simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.2
-          rw [decBuf_clean_slice hM3 (by rw [hMeta3.2.1]; decide) hCl, hMeta3.2.2.2]; exact h2528_2
+          rw [decBuf_clean_slice hM3 (by rw [hMeta3.2.1]; decide) hCl2528_3, hMeta3.2.2.2]; exact h2528_2
         rw [hMeta3.1, hMeta3.2.2.1]
         -- Chunk 4: b369..b372 -> b373
         have hC4 := invNtt_chunk4_check (ab 0) ctPtr fp stack3 s6
@@ -6805,7 +7215,7 @@ private theorem step_b351_to_b376
           | cons _ _ => simp at hC4
           | nil =>
           simp only [Option.some.injEq, Prod.mk.injEq] at hC4
-          obtain ⟨rfl, rfl, hPoly4, hDirty4⟩ := hC4
+          obtain ⟨rfl, rfl, hPoly4, hDirty4, hCl2448_4, hCl2528_4⟩ := hC4
           refine arm64WpPromotedBlock_of_stepStraightChain hSym hAlloca (hBases1 _ rfl) hStep4
             (decBufsMatch_cons (mkStackDecBuf_matches hLen3 hPoly3Sl (fun _ _ _ h => nomatch h)) decBufsMatch_nil) ?_
           intro m4 hm4
@@ -6818,21 +7228,9 @@ private theorem step_b351_to_b376
           have hPoly4Sl := readPolyDecBuf_eq_slices hM4 hPoly4
           have hClean4 := decBuf_clean_outside_invNtt hM4 hDirty4
           have h2448_4 : (stack4.drop 2448).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 20159#16) := by
-            have hCl : isCleanRange db4.dirty 2448 16 = true := by
-              have hD : (match stepStraightChain emptySymMap alloca0Map 369 4
-                  (invNttCut369Args ctPtr fp s6) [mkStackDecBuf (ab 0) stack3 (invNttCut369Poly s6) []] with
-                | some (_, _, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-                | _ => none) = some true := rfl
-              rw [hStep4] at hD; simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.1
-            rw [decBuf_clean_slice hM4 (by rw [hMeta4.2.1]; decide) hCl, hMeta4.2.2.2]; exact h2448_3
+            rw [decBuf_clean_slice hM4 (by rw [hMeta4.2.1]; decide) hCl2448_4, hMeta4.2.2.2]; exact h2448_3
           have h2528_4 : (stack4.drop 2528).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 3329#16) := by
-            have hCl : isCleanRange db4.dirty 2528 16 = true := by
-              have hD : (match stepStraightChain emptySymMap alloca0Map 369 4
-                  (invNttCut369Args ctPtr fp s6) [mkStackDecBuf (ab 0) stack3 (invNttCut369Poly s6) []] with
-                | some (_, _, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-                | _ => none) = some true := rfl
-              rw [hStep4] at hD; simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.2
-            rw [decBuf_clean_slice hM4 (by rw [hMeta4.2.1]; decide) hCl, hMeta4.2.2.2]; exact h2528_3
+            rw [decBuf_clean_slice hM4 (by rw [hMeta4.2.1]; decide) hCl2528_4, hMeta4.2.2.2]; exact h2528_3
           rw [hMeta4.1, hMeta4.2.2.1]
           -- Chunk 5: b373..b374 -> b375, then b375.take 34, memcpy, b375.drop 35 -> b376
           have hC5 := invNtt_chunk5_check (ab 0) ctPtr fp stack4 s7
@@ -6862,7 +7260,7 @@ private theorem step_b351_to_b376
               | cons _ _ => simp at hC5
               | nil =>
               simp only [Option.some.injEq, Prod.mk.injEq] at hC5
-              obtain ⟨hEPreLen, hEPre6, hPoly5, hDirty5⟩ := hC5
+              obtain ⟨hEPreLen, hEPre6, hPoly5, hDirty5, hCl2448_5, hCl2528_5⟩ := hC5
               refine arm64WpPromotedBlock_of_stepStraightChain hSym hAlloca (hBases1 _ rfl) hStep5a
                 (decBufsMatch_cons (mkStackDecBuf_matches hLen4 hPoly4Sl (fun _ _ _ h => nomatch h)) decBufsMatch_nil) ?_
               intro m5a hm5a
@@ -6918,29 +7316,9 @@ private theorem step_b351_to_b376
                 rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
                 rw [hPoly5Sl i, hInvVecs]
               have h2448_5 : (stack5.drop 2448).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 20159#16) := by
-                have hCl : isCleanRange db5.dirty 2448 16 = true := by
-                  have hD : (match stepStraightChain emptySymMap alloca0Map 373 2
-                      (invNttCut373Args ctPtr fp s7) [mkStackDecBuf (ab 0) stack4 (invNttCut373Poly s7) []] with
-                    | some (375, sa, dbL) =>
-                      match stepDecOpsFast emptySymMap alloca0Map ((decBlk 375).ops.take 34) sa.reverse dbL with
-                      | some (_, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-                      | _ => none
-                    | _ => none) = some true := rfl
-                  rw [hStep5a] at hD; simp only at hD; rw [hStep5b] at hD
-                  simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.1
-                rw [decBuf_clean_slice hM5 (by rw [hMeta5.2.1]; decide) hCl, hMeta5.2.2.2]; exact h2448_4
+                rw [decBuf_clean_slice hM5 (by rw [hMeta5.2.1]; decide) hCl2448_5, hMeta5.2.2.2]; exact h2448_4
               have h2528_5 : (stack5.drop 2528).take 16 = leBytes128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 3329#16) := by
-                have hCl : isCleanRange db5.dirty 2528 16 = true := by
-                  have hD : (match stepStraightChain emptySymMap alloca0Map 373 2
-                      (invNttCut373Args ctPtr fp s7) [mkStackDecBuf (ab 0) stack4 (invNttCut373Poly s7) []] with
-                    | some (375, sa, dbL) =>
-                      match stepDecOpsFast emptySymMap alloca0Map ((decBlk 375).ops.take 34) sa.reverse dbL with
-                      | some (_, [d]) => some (isCleanRange d.dirty 2448 16 && isCleanRange d.dirty 2528 16)
-                      | _ => none
-                    | _ => none) = some true := rfl
-                  rw [hStep5a] at hD; simp only at hD; rw [hStep5b] at hD
-                  simp only [Option.some.injEq, Bool.and_eq_true] at hD; exact hD.2
-                rw [decBuf_clean_slice hM5 (by rw [hMeta5.2.1]; decide) hCl, hMeta5.2.2.2]; exact h2528_4
+                rw [decBuf_clean_slice hM5 (by rw [hMeta5.2.1]; decide) hCl2528_5, hMeta5.2.2.2]; exact h2528_4
               rw [hMeta5.1, hMeta5.2.2.1]
               -- Step op[34]: memcpy(ab 0 + 32624, ab 0 + 28496, 512)
               rw [evalPromotedOps_call_cons]
@@ -8015,12 +8393,12 @@ private theorem b345_b346_sym_check (ab0 k1 zBase tPtr rPtr ctPtr fp prodPtr : B
     (match stepStraightChain emptySymMap alloca0Map 345 1 s345 db0 with
      | some (b1, s346, db1) =>
        if b1 == 346 then
-         match stepDecOpsFast emptySymMap alloca0Map (decBlk 346).ops s346.reverse db1 with
-         | some (e, [b0]) =>
-             some (decEnvGet e 0,
+         match stepDecOpsFE emptySymMap alloca0Map (decBlk 346).ops (DecChunkEnv.ofArgs s346) db1 with
+         | some (fe, [b0]) =>
+             some (decEnvGetFE fe 0,
                [113, 112, 111, 110, 109, 108, 107, 106, 10, 42, 102, 34, 22, 26, 94, 70, 74,
-                62, 66, 46, 30, 54, 58, 50, 38, 82, 14, 18, 8].map (decEnvGet e),
-               [108, 107].map (decEnvGet e),
+                62, 66, 46, 30, 54, 58, 50, 38, 82, 14, 18, 8].map (decEnvGetFE fe),
+               [108, 107].map (decEnvGetFE fe),
                readPolyDecBuf b0,
                readDotSpillsDecBuf b0,
                b0.dirty.all isDot345DirtyRange)
@@ -8083,11 +8461,11 @@ private theorem step_b345_to_b339_or_b347
       by_cases h : b1 = 346; · exact h
       · simp [h] at hCheck
     subst hb1; simp only [beq_self_eq_true, ↓reduceIte] at hCheck
-    cases hSt2 : stepDecOpsFast emptySymMap alloca0Map (decBlk 346).ops s346.reverse db1 with
-    | none => rw [hSt2] at hCheck; simp at hCheck
+    cases hSt2FE : stepDecOpsFE emptySymMap alloca0Map (decBlk 346).ops (DecChunkEnv.ofArgs s346) db1 with
+    | none => rw [hSt2FE] at hCheck; simp at hCheck
     | some p2 =>
-      rcases p2 with ⟨e, db2⟩
-      rw [hSt2] at hCheck
+      rcases p2 with ⟨fe, db2⟩
+      rw [hSt2FE] at hCheck
       cases db2 with
       | nil => simp at hCheck
       | cons b0 dbR =>
@@ -8095,7 +8473,18 @@ private theorem step_b345_to_b339_or_b347
       | cons _ _ => simp at hCheck
       | nil =>
       simp only [Option.some.injEq, Prod.mk.injEq] at hCheck
-      obtain ⟨hCond, hTArgs, hEArgs, hPoly, hSpills, hDirty⟩ := hCheck
+      obtain ⟨hCondFE, hTArgsFE, hEArgsFE, hPoly, hSpills, hDirty⟩ := hCheck
+      let e := fe.toList
+      have hSt2 : stepDecOpsFast emptySymMap alloca0Map (decBlk 346).ops s346.reverse db1 = some (e, [b0]) :=
+        stepDecOpsFE_to_fast (DecChunkEnv.toList_ofArgs s346) hSt2FE
+      have hCond : decEnvGet e 0 = .val (.bool (!(k1 - 4#64 == 0#64))) := by
+        rw [← decEnvGetFE_eq rfl]; exact hCondFE
+      have hTArgs : [113, 112, 111, 110, 109, 108, 107, 106, 10, 42, 102, 34, 22, 26, 94, 70, 74,
+          62, 66, 46, 30, 54, 58, 50, 38, 82, 14, 18, 8].map (decEnvGet e) =
+          dotB339SymArgs k1 zBase (tPtr + 512#64) (rPtr + 512#64) ctPtr fp prodPtr (dotAccAdd prod acc) := by
+        rw [← decEnvGetFE_map_eq]; exact hTArgsFE
+      have hEArgs : [108, 107].map (decEnvGet e) = [.val (.int .w64 ctPtr), .val (.int .w64 fp)] := by
+        rw [← decEnvGetFE_map_eq]; exact hEArgsFE
       have hBases0 : ∀ i db, db0[i]? = some db → db.base = bases i := by
         intro i db h; cases i <;> simp [db0] at h; subst h; rfl
       have hBases1 : ∀ i db, db1[i]? = some db → db.base = bases i := by
@@ -8651,10 +9040,18 @@ private theorem b333_term_eq :
 private theorem b333_pre_sym_check (ab0 : BitVec 64) (stack : List (BitVec 8)) :
     let db0 : List DecBuf := [{ base := ab0, len := 34800, initBs := stack }]
     let sargs : List SymVal := [.ptr 0 12480, .ptr 0 34864]
-    (match stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse db0 with
-     | some (e, [b0]) => some ([5, 3, 7].map (decEnvGet e), b0.dirty)
+    (match stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs) db0 with
+     | some (fe, [b0]) => some ([5, 3, 7].map (decEnvGetFE fe), b0.dirty)
      | _ => none) =
     some ([.ptr 0 14560, .ptr 0 26448, .val (.int .w64 2048#64)], []) := rfl
+
+private theorem b333_pre_step_initBs (ab0 : BitVec 64) (s0 s1 : List (BitVec 8)) :
+    let sargs : List SymVal := [.ptr 0 12480, .ptr 0 34864]
+    stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs)
+      [{ base := ab0, len := 34800, initBs := s1 }] =
+    (stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs)
+      [{ base := ab0, len := 34800, initBs := s0 }]).map
+      (fun (fe, _) => (fe, [{ base := ab0, len := 34800, initBs := s1 }])) := rfl
 
 private def b338CutArgs (sym8 ctPtr : BitVec 64) (m31 : BitVec 8) : List SymVal :=
   [ .val (.int .w64 0#64), .val (.int .w64 sym8), .val (.int .w64 62209#64),
@@ -8686,11 +9083,11 @@ private theorem b333_to_b338_sym_check (ab0 sym8 sym48 ctPtr : BitVec 64) (dq48 
          chunkRanges := [(1600, 2080, fun k => e2Vec ⟨k % 32, Nat.mod_lt _ (by decide)⟩)] },
        { base := sym48, len := 16, dq := dq48, writable := false, initBs := cst16_off2330Atom.bytes,
          initReads := [(0, .w128, .val (.v128 0xfff9fffafffbfffcfffdfffe00ff0000#128))] }]
-    (match stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse dbPre with
-     | some (ePre, _) =>
-       match stepDecOpsFast (b333SymMap sym8) alloca0Map ((decBlk 333).ops.drop 12) (retSym :: ePre) dbPost with
-       | some (e333, db333) =>
-         let s334 := [84, 3, 2, 115, 103, 114, 52, 61, 13, 19, 1, 11, 0, 12, 9, 14, 79].map (decEnvGet e333)
+    (match stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs) dbPre with
+     | some (fePre, _) =>
+       match stepDecOpsFE (b333SymMap sym8) alloca0Map ((decBlk 333).ops.drop 12) (fePre.push retSym) dbPost with
+       | some (fe333, db333) =>
+         let s334 := [84, 3, 2, 115, 103, 114, 52, 61, 13, 19, 1, 11, 0, 12, 9, 14, 79].map (decEnvGetFE fe333)
          match stepStraightChain (b333SymMap sym8) alloca0Map 334 4 s334 db333 with
          | some (bMid, s338, dbMid) =>
              if bMid == 338 then
@@ -8742,6 +9139,18 @@ private theorem b338_to_b339_sym_check (ab0 sym8 ctPtr : BitVec 64)
       some (.val (.v128 (hwDecomp1Expr m31))),
       (List.range 6).map (fun _ => some (.val (.v128 0#128))),
       true) := rfl
+
+private theorem dec_b333_sep_enter (A B F : SepProp) :
+    (A ∗ B ∗ F) ⊢ ((A ∗ emp) ∗ (B ∗ F)) := by sep_perm
+
+private theorem dec_b333_sep_call_pre (A B R C F : SepProp) :
+    (((A ∗ B ∗ R) ∗ emp) ∗ (C ∗ F)) ⊢ ((A ∗ B) ∗ (R ∗ C ∗ F)) := by sep_perm
+
+private theorem dec_b333_sep_call_post (A B R C F : SepProp) :
+    ((R ∗ C ∗ F) ∗ (A ∗ B)) ⊢ (((A ∗ B ∗ R) ∗ C ∗ emp) ∗ F) := by sep_perm
+
+private theorem dec_b333_sep_mid (A B F : SepProp) :
+    ((A ∗ B ∗ emp) ∗ F) ⊢ ((A ∗ emp) ∗ (B ∗ F)) := by sep_perm
 
 private theorem step_b333_to_b339
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -8804,11 +9213,11 @@ private theorem step_b333_to_b339
     · simp at h
   have hCPre := b333_pre_sym_check (ab 0) stack0
   dsimp only at hCPre
-  cases hStPre : stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse dbPre with
-  | none => rw [hStPre] at hCPre; simp at hCPre
+  cases hStPreFE : stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs) dbPre with
+  | none => rw [hStPreFE] at hCPre; simp at hCPre
   | some pPre =>
-    rcases pPre with ⟨ePre, dbPre1⟩
-    rw [hStPre] at hCPre
+    rcases pPre with ⟨fePre, dbPre1⟩
+    rw [hStPreFE] at hCPre
     cases dbPre1 with
     | nil => simp at hCPre
     | cons bPre1 dbPreR =>
@@ -8816,7 +9225,14 @@ private theorem step_b333_to_b339
     | cons _ _ => simp at hCPre
     | nil =>
     simp only [Option.some.injEq, Prod.mk.injEq] at hCPre
-    obtain ⟨hCallArgsSym, hDirtyPre⟩ := hCPre
+    obtain ⟨hCallArgsSymFE, hDirtyPre⟩ := hCPre
+    let ePre := fePre.toList
+    have hStPre : stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse dbPre =
+        some (ePre, [bPre1]) :=
+      stepDecOpsFE_to_fast (DecChunkEnv.toList_ofArgs sargs) hStPreFE
+    have hCallArgsSym : [5, 3, 7].map (decEnvGet ePre) =
+        [.ptr 0 14560, .ptr 0 26448, .val (.int .w64 2048#64)] := by
+      rw [← decEnvGetFE_map_eq]; exact hCallArgsSymFE
     refine Entails.trans ?_ (arm64WpPromotedBlock_step kyberDecV5_reencV_keptPlan_valid)
     rw [evalPromotedBlockStep_of_eq _ _ _ _ _ 333 (decBlk_lookup (b := 333) (by decide))]
     have hOps333 : (promoteBlock (keptAllocaPlan 34800) 333 (decBlk 333)).ops =
@@ -8831,7 +9247,7 @@ private theorem step_b333_to_b339
       intro i db h; cases i <;> simp [dbPre] at h; subst h; rfl
     refine Entails.trans (Q := interpBufMem arm64V4Arch.logic [.init (ab 0) .full stack0] ∗
         (ptsTo (envCtx.symAddr 48) dq48 cst16_off2330Atom.bytes ∗ F))
-      (by rw [interpBufMem_single]; sep_perm) ?_
+      (by rw [interpBufMem_single]; exact dec_b333_sep_enter _ _ _) ?_
     refine arm64WpFuncM_of_stepDecOpsFast hBasesPre hSymEmpty hAlloca hStPre
       (decBuf_matches_init_34800 hLen0 (fun _ _ _ h => nomatch h)) ?_
     intro mPre hmPre
@@ -8869,7 +9285,7 @@ private theorem step_b333_to_b339
       rw [hSp1, hRHatIn, hRHatLen]
       refine sep_pure_intro_l ⟨by simp [List.length_take, List.length_drop, hLen0],
         by decide, hAb14560, hAb26448⟩ ?_
-      sep_perm
+      exact dec_b333_sep_call_pre _ _ _ _ _
     · intro rets
       simp only [memcpyFullV4Spec, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD_some, Val.as64]
@@ -8887,7 +9303,7 @@ private theorem step_b333_to_b339
             [.init (ab 0) .full stack1, .init (envCtx.symAddr 48) dq48 cst16_off2330Atom.bytes] ∗ F) := by
         rw [interpBufMem_pair]
         rw [hRHatIn] at hMg1
-        rw [← hMg1]; sep_perm
+        rw [← hMg1]; exact dec_b333_sep_call_post _ _ _ _ _
       refine Entails.trans hStack1Pts ?_
       let retSym : SymVal := .val (.int .w64 (ab 0 + 14560#64))
       have hPostEnv : [Val.int .w64 (ab 0 + 14560#64)].reverse ++ ePre.map (SymVal.eval bases) =
@@ -8904,22 +9320,27 @@ private theorem step_b333_to_b339
       have hCPost := b333_to_b338_sym_check (ab 0) (envCtx.symAddr 8) (envCtx.symAddr 48) ctPtr dq48
         stack1 mByte e2Vec retSym
       dsimp only at hCPost
-      have hStPre1 : stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse
+      have hStPre1 : stepDecOpsFE emptySymMap alloca0Map ((decBlk 333).ops.take 11) (DecChunkEnv.ofArgs sargs)
           [{ base := ab 0, len := 34800, initBs := stack1 }] =
-          some (ePre, [{ base := ab 0, len := 34800, initBs := stack1 }]) := by
-        have hEq1 : stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse
-            [{ base := ab 0, len := 34800, initBs := stack1 }] =
-            (stepDecOpsFast emptySymMap alloca0Map ((decBlk 333).ops.take 11) sargs.reverse
-              [{ base := ab 0, len := 34800, initBs := stack0 }]).map
-              (fun (e, _) => (e, [{ base := ab 0, len := 34800, initBs := stack1 }])) := rfl
-        rw [hEq1, hStPre]; rfl
+          some (fePre, [{ base := ab 0, len := 34800, initBs := stack1 }]) := by
+        have hEq1 := b333_pre_step_initBs (ab 0) stack0 stack1
+        dsimp only at hEq1
+        rw [hEq1, hStPreFE]; rfl
       rw [hStPre1] at hCPost; dsimp only at hCPost
-      cases hSt333 : stepDecOpsFast (b333SymMap (envCtx.symAddr 8)) alloca0Map
-          ((decBlk 333).ops.drop 12) (retSym :: ePre) dbPost with
-      | none => rw [hSt333] at hCPost; simp at hCPost
+      cases hSt333FE : stepDecOpsFE (b333SymMap (envCtx.symAddr 8)) alloca0Map
+          ((decBlk 333).ops.drop 12) (fePre.push retSym) dbPost with
+      | none => rw [hSt333FE] at hCPost; simp at hCPost
       | some p333 =>
-        rcases p333 with ⟨e333, db333⟩
-        rw [hSt333] at hCPost; dsimp only at hCPost
+        rcases p333 with ⟨fe333, db333⟩
+        rw [hSt333FE] at hCPost; dsimp only at hCPost
+        let e333 := fe333.toList
+        have hSt333 : stepDecOpsFast (b333SymMap (envCtx.symAddr 8)) alloca0Map
+            ((decBlk 333).ops.drop 12) (retSym :: ePre) dbPost = some (e333, db333) :=
+          stepDecOpsFE_to_fast (by rw [DecChunkEnv.toList_push]) hSt333FE
+        have hS334Eq : [84, 3, 2, 115, 103, 114, 52, 61, 13, 19, 1, 11, 0, 12, 9, 14, 79].map (decEnvGetFE fe333) =
+            [84, 3, 2, 115, 103, 114, 52, 61, 13, 19, 1, 11, 0, 12, 9, 14, 79].map (decEnvGet e333) :=
+          decEnvGetFE_map_eq fe333 _
+        rw [hS334Eq] at hCPost
         let s334 := [84, 3, 2, 115, 103, 114, 52, 61, 13, 19, 1, 11, 0, 12, 9, 14, 79].map (decEnvGet e333)
         cases hChain : stepStraightChain (b333SymMap (envCtx.symAddr 8)) alloca0Map 334 4 s334 db333 with
         | none => rw [hChain] at hCPost; simp at hCPost
@@ -9074,7 +9495,7 @@ private theorem step_b333_to_b339
           rw [hMeta0.1, hMeta0.2.2.1, hMeta1.1, hMeta1.2.2.1, hRo48Eq, hS338]
           refine Entails.trans (Q := interpBufMem arm64V4Arch.logic [.init (ab 0) .full stackMid] ∗
               (ptsTo (envCtx.symAddr 48) dq48 cst16_off2330Atom.bytes ∗ F))
-            (by rw [interpBufMem_pair, interpBufMem_single]; sep_perm) ?_
+            (by rw [interpBufMem_pair, interpBufMem_single]; exact dec_b333_sep_mid _ _ _) ?_
           let db338 : List DecBuf :=
             [{ base := ab 0, len := 34800, initBs := stackMid,
                initReads := [(28624, .w128, .val (.v128 0#128)), (28640, .w128, .val (.v128 0#128))] }]

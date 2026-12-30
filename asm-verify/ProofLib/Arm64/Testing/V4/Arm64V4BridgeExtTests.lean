@@ -59,7 +59,7 @@ private def allSaved1 : PreservedMap Arm64Loc :=
 private def allSaved2 : PreservedMap Arm64Loc :=
   @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc2In1Out
 
-/-! ## 1. Atomics (`LDAR`, `STLR`, `STXR`, `CAS`, `SWP`, `LDADD`) -/
+/-! ## 1. Atomics (`LDAR`, `STLR`, fail-closed LSE `CAS`/`SWP`/`LDADD`) & LL/SC (`LDAXR`/`STLXR`) -/
 
 private def atomicAtom : CodeAtom :=
   { id := ⟨"widget_atomic", 0⟩
@@ -68,10 +68,7 @@ private def atomicAtom : CodeAtom :=
     bytes := wordsToBytesLE
       [ 0xc8dffc01#32, -- ldar x1, [x0]
         0xc89ffc01#32, -- stlr x1, [x0]
-        0xc8027c01#32, -- stxr w2, x1, [x0]
-        0xc8a17c02#32, -- cas x1, x2, [x0]
-        0xf8218003#32, -- swp x1, x3, [x0]
-        0xf8210000#32, -- ldadd x1, x0, [x0]
+        0x91000420#32, -- add x0, x1, #1
         0xd65f03c0#32  -- ret
       ]
     relocs := [] }
@@ -87,7 +84,7 @@ private def atomicHints : Arm64AtomHints :=
     callees := []
     blocks :=
       [ { off := 0
-          insnsLen := 7
+          insnsLen := 4
           entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq cc1In1Out.argLocs
           spOff := 0
           saved := allSaved1
@@ -115,33 +112,8 @@ private def atomicFn : V4Fn :=
               .pure (.cmp .eq .w64) [1, 0],
               .assert 0,
               .storeAtm .w64 .release 9 4,
-              .pure (.const .w64 7#64) [],
-              .pure (.bin .and .w64) [10, 0],
-              .pure (.const .w64 0#64) [],
-              .pure (.cmp .eq .w64) [1, 0],
-              .assert 0,
-              .storeExcl .w64 .relaxed 13 8,
-              .pure (.const .w64 0#64) [],
               .pure (.const .w64 1#64) [],
-              .pure (.select (.int .w64)) [2, 1, 0],
-              .pure (.const .w64 7#64) [],
-              .pure (.bin .and .w64) [18, 0],
-              .pure (.const .w64 0#64) [],
-              .pure (.cmp .eq .w64) [1, 0],
-              .assert 0,
-              .casAtm .w64 .relaxed .relaxed 21 16 4,
-              .pure (.const .w64 7#64) [],
-              .pure (.bin .and .w64) [23, 0],
-              .pure (.const .w64 0#64) [],
-              .pure (.cmp .eq .w64) [1, 0],
-              .assert 0,
-              .rmwAtm .xchg .w64 .relaxed 26 4,
-              .pure (.const .w64 7#64) [],
-              .pure (.bin .and .w64) [28, 0],
-              .pure (.const .w64 0#64) [],
-              .pure (.cmp .eq .w64) [1, 0],
-              .assert 0,
-              .rmwAtm .add .w64 .relaxed 31 9 ]
+              .pure (.bin .add .w64) [5, 0] ]
           term := .ret [0] } ] }
 
 #guard match synthArm64Atom atomicAtom testCcTable atomicCfg with
@@ -165,6 +137,203 @@ theorem atomicAtom_abiLowerSound
   exact arm64AtomBridge_abiLowerSoundTermTpidr onExit atomicAtom pl ctx testCcTable cc1In1Out
     atomicHints atomicFn envCtx hCc hPres hCode hVen atomicAtom_check_ok
     (by intro _ _ _ _ h; cases h)
+
+/-- Negative fail-closed regression: LSE atomics (`CAS`, `SWP`, `LDADD`) require `FEAT_LSE`
+    (`cpuLse`) and are rejected by the baseline-only `checkArm64Atom` and `synthArm64Atom`. -/
+private def lseAtom : CodeAtom :=
+  { id := ⟨"widget_lse_atomic", 0⟩
+    debugName := "widget_lse_atomic_ops"
+    align := 4
+    bytes := wordsToBytesLE
+      [ 0xc8dffc01#32, -- ldar x1, [x0]
+        0xc89ffc01#32, -- stlr x1, [x0]
+        0x91000422#32, -- add x2, x1, #1
+        0xc8a17c02#32, -- cas x1, x2, [x0]
+        0xf8218003#32, -- swp x1, x3, [x0]
+        0xf8210000#32, -- ldadd x1, x0, [x0]
+        0xd65f03c0#32  -- ret
+      ]
+    relocs := [] }
+
+private def lseHints : Arm64AtomHints :=
+  { frameSize := 0
+    maxCalleeStack := 0
+    chunks := []
+    spills := []
+    callees := []
+    blocks :=
+      [ { off := 0
+          insnsLen := 7
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq cc1In1Out.argLocs
+          spOff := 0
+          saved := allSaved1
+          retState := .inReg
+          freeSlots := []
+          dead := false } ]
+    dataRefs := [] }
+
+private def lseFn : V4Fn :=
+  { cc := 0
+    entry := 0
+    allocas := []
+    blocks :=
+      [ { params := [.int .w64]
+          ops :=
+            [ .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [1, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .loadAtm .w64 .acquire 4,
+              .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [6, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .storeAtm .w64 .release 9 4,
+              .pure (.const .w64 1#64) [],
+              .pure (.bin .add .w64) [5, 0],
+              .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [12, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .casAtm .w64 .relaxed .relaxed 15 10 4,
+              .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [17, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .rmwAtm .xchg .w64 .relaxed 20 4,
+              .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [22, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .rmwAtm .add .w64 .relaxed 25 9 ]
+          term := .ret [0] } ] }
+
+theorem lseAtom_check_rejects_baseline :
+    checkArm64Atom lseAtom testCcTable lseHints lseFn = false := by
+  decide +kernel
+
+#guard match synthArm64Atom lseAtom testCcTable atomicCfg with
+  | .error _ => true
+  | .ok _ => false
+
+/-- Positive `FEAT_LSE` instruction simulation soundness via `checkArm64MemInsn_sound`
+    when `ctx ⊢ cpuLse` holds (`CAS`, `SWP`, `LDADD`). -/
+theorem lse_cas_memInsn_sound (ctx : SepProp) (pc : BitVec 64)
+    (hlse : ctx ⊢ cpuLse) :
+    let st0 : Arm64StepState :=
+      { locMap := [(Arm64Loc.x1, 0), (Arm64Loc.x0, 1)]
+        spOffset := 0, savedMap := allSaved2, retState := .inReg }
+    let insn : _root_.Arm64.Instr := .cas .W64 false false (.gpr 1#5) (.gpr 0#5) (.gpr 1#5)
+    let ops : List Op :=
+      [ .pure (.const .w64 7#64) [],
+        .pure (.bin .and .w64) [2, 0],
+        .pure (.const .w64 0#64) [],
+        .pure (.cmp .eq .w64) [1, 0],
+        .assert 0,
+        .casAtm .w64 .relaxed .relaxed 5 4 4 ]
+    ∃ st', checkArm64MemInsn .erased cc2In1Out pc insn st0 ops = some st' ∧
+      Arm64InsnSimOk .erased ctx cc2In1Out pc (pc + 4#64) insn st0 st' ops := by
+  intro st0 insn ops
+  refine ⟨_, rfl, checkArm64MemInsn_sound .erased ctx cc2In1Out pc insn st0 _ ops rfl ?_⟩
+  intro _
+  simpa [insn, AtomSep.instrSupportedBy, ← AtomSep.cpuLse_eq] using hlse
+
+private def llscAtom : CodeAtom :=
+  { id := ⟨"widget_llsc", 0⟩
+    debugName := "widget_llsc_ops"
+    align := 4
+    bytes := wordsToBytesLE
+      [ 0xc85ffc01#32, -- ldaxr x1, [x0]
+        0xc802fc01#32, -- stlxr w2, x1, [x0]
+        0xaa0203e0#32, -- mov   x0, x2 (orr x0, xzr, x2)
+        0xd65f03c0#32  -- ret
+      ]
+    relocs := [] }
+
+private def llscHints : Arm64AtomHints :=
+  { frameSize := 0
+    maxCalleeStack := 0
+    chunks := []
+    spills := []
+    callees := []
+    blocks :=
+      [ { off := 0
+          insnsLen := 4
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq cc1In1Out.argLocs
+          spOff := 0
+          saved := allSaved1
+          retState := .inReg
+          freeSlots := []
+          dead := false } ]
+    dataRefs := [] }
+
+private def llscFn : V4Fn :=
+  { cc := 0
+    entry := 0
+    allocas := []
+    blocks :=
+      [ { params := [.int .w64]
+          ops :=
+            [ .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [1, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .loadExcl .w64 .acquire 4,
+              .pure (.const .w64 7#64) [],
+              .pure (.bin .and .w64) [6, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .storeExcl .w64 .release 9 4,
+              .pure (.const .w64 0#64) [],
+              .pure (.const .w64 1#64) [],
+              .pure (.select (.int .w64)) [2, 1, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.bin .or .w64) [0, 1] ]
+          term := .ret [0] } ] }
+
+#guard match synthArm64Atom llscAtom testCcTable atomicCfg with
+  | .ok (h, fn) => h == llscHints && fn == llscFn
+  | .error _ => false
+
+theorem llscAtom_check_ok :
+    checkArm64AtomLlsc llscAtom testCcTable llscHints llscFn = true := by
+  decide +kernel
+
+theorem llscAtom_checkArm64Atom_rejects_stxr :
+    checkArm64Atom llscAtom testCcTable llscHints llscFn = false := by
+  decide +kernel
+
+theorem llscAtom_abiLowerSoundMon
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx)
+    (hCode : ctx ⊢ CodeAtomLoaded llscAtom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded llscAtom pl) :
+    Arm64AbiLowerSoundTermMonTpidr onExit (pl.atomAddr llscAtom.id) ctx envCtx
+      cc1In1Out 0 .sysv llscFn := by
+  have hCc : testCcTable.lookup llscFn.cc = some cc1In1Out := rfl
+  have hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc1In1Out.preservedLocs := fun _ hl => hl
+  exact arm64AtomBridge_abiLowerSoundTermMonTpidr onExit llscAtom pl ctx testCcTable cc1In1Out
+    llscHints llscFn envCtx hCc hPres hCode hVen llscAtom_check_ok
+    (by intro _ _ _ _ h; cases h)
+
+theorem llscAtom_abiLowerSound_staticMon
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx)
+    (hCode : ctx ⊢ CodeAtomLoaded llscAtom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded llscAtom pl) :
+    Arm64AbiLowerSoundTermTpidr onExit (pl.atomAddr llscAtom.id) ctx envCtx
+      cc1In1Out 0 .sysv llscFn :=
+  arm64AbiLowerSoundTermTpidr_of_mon (inferEntryMon llscFn) (by decide +kernel)
+    (llscAtom_abiLowerSoundMon onExit pl ctx envCtx hCode hVen)
 
 /-! ## 2. SIMD & FP (`LD4`, non-zero `MOVI`, `XTN`/`XTN2`, `UCVTF`, `FMUL`, `FNEG`, `FCSEL`, `FMOV`) -/
 
@@ -1137,5 +1306,248 @@ theorem simdBicOrrAtom_abiLowerSound
  Classical.choice,
  Quot.sound] -/
 #guard_msgs in #print axioms simdBicOrrAtom_abiLowerSound
+
+/-! ## 10. Multi-Block LL/SC Static Monitor & Parametric Caller Compatibility -/
+
+private def llscMultiCc : CallConv Arm64Loc :=
+  aapcs64CallConv 1 0 0 0 false
+
+private def llscMultiCcTable : CallConvTable Arm64Loc :=
+  { lookup := fun id => if id == 0 then some llscMultiCc else none }
+
+private def llscMultiAtom : CodeAtom :=
+  { id := ⟨"widget_llsc_multi", 0⟩
+    debugName := "widget_llsc_multi"
+    align := 4
+    bytes := wordsToBytesLE
+      [ 0x885ffc09#32, -- +0x00: ldaxr w9, [x0]
+        0x7100013f#32, -- +0x04: cmp w9, #0
+        0x540000a0#32, -- +0x08: b.eq +0x1c
+        0x1100052a#32, -- +0x0c: add w10, w9, #1
+        0x880bfc0a#32, -- +0x10: stlxr w11, w10, [x0]
+        0x35ffff6b#32, -- +0x14: cbnz w11, +0x00
+        0xd65f03c0#32, -- +0x18: ret
+        0xd65f03c0#32  -- +0x1c: ret
+      ]
+    relocs := [] }
+
+private def llscMultiHints : Arm64AtomHints :=
+  { frameSize := 0
+    maxCalleeStack := 0
+    chunks := []
+    spills := []
+    callees := []
+    blocks :=
+      [ { off := 0x0
+          insnsLen := 3
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0]
+          spOff := 0
+          saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp llscMultiCc
+          retState := .inReg
+          freeSlots := []
+          dead := false },
+        { off := 0xc
+          insnsLen := 3
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq [Arm64Loc.x0, Arm64Loc.x9]
+          spOff := 0
+          saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp llscMultiCc
+          retState := .inReg
+          freeSlots := []
+          dead := false },
+        { off := 0x18
+          insnsLen := 1
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq []
+          spOff := 0
+          saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp llscMultiCc
+          retState := .inReg
+          freeSlots := []
+          dead := false },
+        { off := 0x1c
+          insnsLen := 1
+          entryLocs := @LocMap.ofParams Arm64Loc arm64LocDecEq []
+          spOff := 0
+          saved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp llscMultiCc
+          retState := .inReg
+          freeSlots := []
+          dead := false } ] }
+
+private def llscMultiFn : V4Fn :=
+  { cc := 0
+    entry := 0
+    allocas := []
+    blocks :=
+      [ { params := [.int .w64]
+          ops :=
+            [ .pure (.const .w64 3#64) [],
+              .pure (.bin .and .w64) [1, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .loadExcl .w32 .acquire 4,
+              .pure (.zext .w32 .w64) [0],
+              .pure (.trunc .w64 .w32) [0],
+              .pure (.const .w32 0#32) [],
+              .pure (.bin .sub .w32) [1, 0],
+              .pure (.const .w32 0#32) [],
+              .pure (.cmp .slt .w32) [1, 0],
+              .pure (.cmp .eq .w32) [2, 1],
+              .pure (.cmp .uge .w32) [5, 4],
+              .pure (.ovf .subS .w32) [6, 5] ]
+          term := .condBr 2 3 [] 1 [14, 8] },
+        { params := [.int .w64, .int .w64]
+          ops :=
+            [ .pure (.trunc .w64 .w32) [0],
+              .pure (.const .w32 1#32) [],
+              .pure (.bin .add .w32) [1, 0],
+              .pure (.zext .w32 .w64) [0],
+              .pure (.const .w64 3#64) [],
+              .pure (.bin .and .w64) [6, 0],
+              .pure (.const .w64 0#64) [],
+              .pure (.cmp .eq .w64) [1, 0],
+              .assert 0,
+              .pure (.trunc .w64 .w32) [4],
+              .storeExcl .w32 .release 10 0,
+              .pure (.const .w64 0#64) [],
+              .pure (.const .w64 1#64) [],
+              .pure (.select (.int .w64)) [2, 1, 0],
+              .pure (.trunc .w64 .w32) [0],
+              .pure (.const .w32 0#32) [],
+              .pure (.cmp .ne .w32) [1, 0] ]
+          term := .condBr 0 0 [17] 2 [] },
+        { params := []
+          ops := []
+          term := .ret [] },
+        { params := []
+          ops := []
+          term := .ret [] } ] }
+
+theorem llscMultiAtom_checkLlsc_ok :
+    checkArm64AtomLlsc llscMultiAtom llscMultiCcTable llscMultiHints llscMultiFn = true := by
+  decide +kernel
+
+theorem llscMultiAtom_checkPlain_false :
+    checkArm64Atom llscMultiAtom llscMultiCcTable llscMultiHints llscMultiFn = false := by
+  decide +kernel
+
+theorem llscMultiAtom_staticMon_ok :
+    fnStaticMonOk llscMultiFn (inferEntryMon llscMultiFn) = true := by
+  decide +kernel
+
+theorem llscMultiAtom_abiLowerSoundNoTpidrWith
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx)
+    (hCode : ctx ⊢ CodeAtomLoaded llscMultiAtom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded llscMultiAtom pl) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr llscMultiAtom.id) ctx envCtx
+      llscMultiCc 0 .sysv (FrameChunksAbLayout 0 []) llscMultiFn :=
+  arm64AbiLowerSoundTermNoTpidrWith_of_mon (inferEntryMon llscMultiFn) llscMultiAtom_staticMon_ok
+    (arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith onExit llscMultiAtom pl ctx
+      llscMultiCcTable llscMultiCc llscMultiHints llscMultiFn envCtx 0 (fun _ => 0)
+      rfl (fun _ h => h) hCode hVen llscMultiAtom_checkLlsc_ok (by decide +kernel)
+      (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h))
+
+/-- Parametric caller with a free `fn : V4Fn` variable can invoke
+    `arm64AtomBridge_abiLowerSoundTermNoTpidrWith` without supplying `hNoStxr`. -/
+theorem parametric_omits_hNoStxr
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hChk : checkArm64Atom atom ccTable hints fn = true)
+    (hNoTp : checkAtomNoTpidr atom hints = true)
+    (hNoCallees : hints.callees = [])
+    (hNoData : hints.dataRefs = [])
+    (hNoInd : hints.indCalls = [])
+    (hNoGot : hints.gotRefs = [])
+    (hNoSyms : hints.syms = [])
+    (hNoIndC : hints.indCallees = [])
+    (hNoGotP : hints.gotPairs = [])
+    (hNoTlsD : hints.tlsDescRefs = [])
+    (hNoTailA : hints.tailAllocCallees = [])
+    (hNoIndE : hints.indCalleesExt = [])
+    (hNoTailI : hints.tailAllocIndCallees = [])
+    (hNoJtE : hints.jumpTablesExt = []) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx
+      cc (hints.frameSize + 0) .sysv (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit atom pl ctx
+    ccTable cc hints fn envCtx 0 (fun _ => 0)
+    hcc hPres hCode hVen hChk hNoTp
+    (by intro _ h; rw [hNoCallees] at h; cases h)
+    (by intro _ _ _ _ h; rw [hNoCallees] at h; cases h)
+    (by intro _ h; rw [hNoData] at h; cases h)
+    (by intro _ _ _ _ h; rw [hNoInd] at h; cases h)
+    (by intro _ h; rw [hNoGot] at h; cases h)
+    (by intro _ h; rw [hNoSyms] at h; cases h)
+    (hTailTop := Or.inr (Or.inr (by intro _ h; rw [hNoCallees] at h; cases h)))
+    (hIndStackLe := by intro _ h; rw [hNoIndC] at h; cases h)
+    (hCallsInd := by intro _ _ _ _ _ h; rw [hNoIndC] at h; cases h)
+    (hGotPairs := by intro _ h; rw [hNoGotP] at h; cases h)
+    (hTlsDescRefs := by intro _ h; rw [hNoTlsD] at h; cases h)
+    (hNoTailAlloc := by intro _ h; rw [hNoTailA] at h; cases h)
+    (hIndExtEmpty := by intro _ h; rw [hNoIndE] at h; cases h)
+    (hNoTailInd := hNoTailI)
+    (hJtExtEmpty := by intro _ h; rw [hNoJtE] at h; cases h)
+
+/-- Backwards compatibility: passing an explicit `(hNoStxr := h)` proof still typechecks. -/
+theorem parametric_compat_passes_hNoStxr
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hChk : checkArm64Atom atom ccTable hints fn = true)
+    (hNoTp : checkAtomNoTpidr atom hints = true)
+    (hNoStxr : fnHasNoStoreExcl fn = true)
+    (hNoCallees : hints.callees = [])
+    (hNoData : hints.dataRefs = [])
+    (hNoInd : hints.indCalls = [])
+    (hNoGot : hints.gotRefs = [])
+    (hNoSyms : hints.syms = [])
+    (hNoIndC : hints.indCallees = [])
+    (hNoGotP : hints.gotPairs = [])
+    (hNoTlsD : hints.tlsDescRefs = [])
+    (hNoTailA : hints.tailAllocCallees = [])
+    (hNoIndE : hints.indCalleesExt = [])
+    (hNoTailI : hints.tailAllocIndCallees = [])
+    (hNoJtE : hints.jumpTablesExt = []) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx
+      cc (hints.frameSize + 0) .sysv (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit atom pl ctx
+    ccTable cc hints fn envCtx 0 (fun _ => 0)
+    hcc hPres hCode hVen hChk hNoTp
+    (by intro _ h; rw [hNoCallees] at h; cases h)
+    (by intro _ _ _ _ h; rw [hNoCallees] at h; cases h)
+    (by intro _ h; rw [hNoData] at h; cases h)
+    (by intro _ _ _ _ h; rw [hNoInd] at h; cases h)
+    (by intro _ h; rw [hNoGot] at h; cases h)
+    (by intro _ h; rw [hNoSyms] at h; cases h)
+    (hTailTop := Or.inr (Or.inr (by intro _ h; rw [hNoCallees] at h; cases h)))
+    (hIndStackLe := by intro _ h; rw [hNoIndC] at h; cases h)
+    (hCallsInd := by intro _ _ _ _ _ h; rw [hNoIndC] at h; cases h)
+    (hGotPairs := by intro _ h; rw [hNoGotP] at h; cases h)
+    (hTlsDescRefs := by intro _ h; rw [hNoTlsD] at h; cases h)
+    (hNoTailAlloc := by intro _ h; rw [hNoTailA] at h; cases h)
+    (hIndExtEmpty := by intro _ h; rw [hNoIndE] at h; cases h)
+    (hNoTailInd := hNoTailI)
+    (hJtExtEmpty := by intro _ h; rw [hNoJtE] at h; cases h)
+    (hNoStxr := hNoStxr)
+
+/-- info: '_private.ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests.0.ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests.llscAtom_abiLowerSound_staticMon' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in #print axioms llscAtom_abiLowerSound_staticMon
+
+/-- info: '_private.ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests.0.ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests.llscMultiAtom_abiLowerSoundNoTpidrWith' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound] -/
+#guard_msgs in #print axioms llscMultiAtom_abiLowerSoundNoTpidrWith
 
 end ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests

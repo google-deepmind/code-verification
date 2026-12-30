@@ -12,10 +12,9 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralSigned
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.StrDebugV4
 
 /-!
@@ -623,7 +622,32 @@ private theorem trunc32_zext64 (c : BitVec 32) :
 /-! ## 4. ProofLib V4 Pure-Block & WP Helpers -/
 
 section StrDebugV4Proof
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2
+
+private theorem wp_load_slice_u8 {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hLt : off < bs.length)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest (.int .w8 (bs[off]'hLt) :: env) k) :
+    (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load .w8 addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_u8_erased (A := arm64V4Arch) hAddr hLt hCont
+
+private theorem wp_load_slice_w32 {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hBound : off + 4 ≤ bs.length)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE .w32 ((bs.drop off).take 4) :: env) k) :
+    (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load .w32 addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBound hCont
 
 /-- Shared V4 `envCtx` contract bundle for `<str as core::fmt::Debug>::fmt`. -/
 private structure StrDebugEnvCalls {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1034,23 +1058,18 @@ private theorem str_debug_blk42
             bv64_eq_ofNat (by omega : fromIdx < 2 ^ 64) (by decide : 0 < 2 ^ 64), hf0, decide_false]) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      -- Block 45: load bs[fromIdx] via Shallow MemState, verify non-continuation -> Block 46
-      let stStr := memStateSingleImmut sdq strPtr bs
-      have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-      have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-      refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+      -- Block 45: load bs[fromIdx], verify non-continuation -> Block 46
+      refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
           (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
            vt.recv dataPtr sCur false ∗
            strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-        (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+        (by sep_perm) ?_
       wp_erased_enter; wp_erased_pure
-      refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := fromIdx) rfl hStrNw hStrWs
+      refine wp_load_slice_u8 (off := fromIdx)
         (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-        (by change fromIdx + 1 ≤ bs.length; omega) ?_
+        hflt ?_
       let bf := bs[fromIdx]
-      have hLbf : stStr.readSlice ⟨0, fromIdx, MemW.w8.bytes⟩ = [bf] := readSlice_one_getElem hflt
-      rw [loadVal_w8_eq hLbf]
       wp_erased_pure
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       have hnc : bf.toNat < 0x80 ∨ 0xc0 ≤ bf.toNat :=
@@ -1063,7 +1082,7 @@ private theorem str_debug_blk42
           exact h) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) hBlk46
+      refine Entails.trans (by sep_perm) hBlk46
 
 /-- Block 37 -> (3 / 38 / 39 / 40) -> Block 4 -> (Block 54 -> Block 42) or (Block 5 -> Block 6). -/
 private theorem str_debug_blk37_step
@@ -1577,9 +1596,6 @@ private theorem str_debug_blk19_to_27
     rwa [hraw_len] at h
   have hdec_len : Val.decodeLE .w64 (leBytes64 (BitVec.ofNat 64 bs.length)) =
       .int .w64 (BitVec.ofNat 64 bs.length) := by simp [Val.decodeLE, word64OfBytesLE_leBytes64]
-  let stStr := memStateSingleImmut sdq strPtr bs
-  have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-  have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
   -- Block 19: fromIdx > curIdx is false -> Block 20
   wp_erased_enter
   wp_erased_pure
@@ -1690,8 +1706,8 @@ private theorem str_debug_blk19_to_27
         omega) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    -- Block 25: load bs[curIdx] via Shallow MemState, check non-continuation -> Block 26
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 25: load bs[curIdx], check non-continuation -> Block 26
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (ab 0 + 24#64) .full (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
           ptsTo (ab 0 + 32#64) .full raw ∗
           ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
@@ -1700,18 +1716,16 @@ private theorem str_debug_blk19_to_27
           ptsTo (ab 0) .full (leBytes64 vt.writeCharFn) ∗
           ptsTo (ab 0 + 8#64) .full (leBytes64 vt.vtablePtr) ∗
           ptsTo (ab 0 + 16#64) .full (leBytes64 dataPtr)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
     wp_erased_pure
     have hcur_ptr : strPtr + BitVec.ofNat 64 runBase + BitVec.ofNat 64 scanOff =
         strPtr + BitVec.ofNat 64 curIdx := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hcur_ptr])
-      (by change curIdx + 1 ≤ bs.length; omega) ?_
+      hcur_lt ?_
     let bi := bs[curIdx]
-    have hLbi : stStr.readSlice ⟨0, curIdx, MemW.w8.bytes⟩ = [bi] := readSlice_one_getElem hcur_lt
-    rw [loadVal_w8_eq hLbi]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hnc_i : bi.toNat < 0x80 ∨ 0xc0 ≤ bi.toNat :=
@@ -1727,7 +1741,7 @@ private theorem str_debug_blk19_to_27
     -- Block 26: flush run = bs[fromIdx..curIdx] via writeStrFn
     wp_erased_enter
     wp_erased_pure
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm : _ ⊢
+    refine Entails.trans (by sep_perm : _ ⊢
         ptsTo (ab 0 + 8#64) .full (leBytes64 vt.vtablePtr) ∗
         (ptsTo (ab 0 + 32#64) .full raw ∗
           ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
@@ -1890,8 +1904,8 @@ private theorem str_debug_blk19_to_27
           bv64_eq_ofNat (by omega : fromIdx < 2 ^ 64) (by decide : 0 < 2 ^ 64), hf0, decide_false]) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    -- Block 23: load bs[fromIdx] via Shallow MemState, verify non-continuation -> Block 24
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 23: load bs[fromIdx], verify non-continuation -> Block 24
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (ab 0 + 24#64) .full (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
           ptsTo (ab 0 + 32#64) .full raw ∗
           ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
@@ -1900,15 +1914,13 @@ private theorem str_debug_blk19_to_27
           ptsTo (ab 0) .full (leBytes64 vt.writeCharFn) ∗
           ptsTo (ab 0 + 8#64) .full (leBytes64 vt.vtablePtr) ∗
           ptsTo (ab 0 + 16#64) .full (leBytes64 dataPtr)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
     wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := fromIdx) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := fromIdx)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-      (by change fromIdx + 1 ≤ bs.length; omega) ?_
+      hflt ?_
     let bf := bs[fromIdx]
-    have hLbf : stStr.readSlice ⟨0, fromIdx, MemW.w8.bytes⟩ = [bf] := readSlice_one_getElem hflt
-    rw [loadVal_w8_eq hLbf]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hnc_f : bf.toNat < 0x80 ∨ 0xc0 ≤ bf.toNat :=
@@ -1921,7 +1933,7 @@ private theorem str_debug_blk19_to_27
         exact h) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) hBlk24
+    refine Entails.trans (by sep_perm) hBlk24
 
 /-- Block 18 -> (Block 37 if `.unescaped`, else Blocks 19–27 -> 28/30 -> Block 31 -> Block 37). -/
 private theorem str_debug_blk18_step
@@ -2065,11 +2077,8 @@ private theorem str_debug_blk18_step
   let b12 := raw.getD 12 0#8
   have hb13_eq : raw[13]'(by omega) = b13 := (getD_eq_getElem_of_lt (by omega)).symm
   have hb12_eq : raw[12]'(by omega) = b12 := (getD_eq_getElem_of_lt (by omega)).symm
-  -- Load raw[13] at ab 0 + 45 and raw[12] at ab 0 + 44 via Shallow MemState
-  let stRaw := memStateSingleImmut .full (ab 0 + 32#64) raw
-  have hRawNw : (⟨ab 0 + 32#64, raw.length⟩ : Extent).NoWrap := by rw [hraw_len]; exact hab32_bnd
-  have hRawWs : stRaw.WellSized := memStateSingleImmut_wellSized .full (ab 0 + 32#64) raw
-  refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stRaw ∗
+  -- Load raw[13] at ab 0 + 45 and raw[12] at ab 0 + 44
+  refine Entails.trans (Q := ptsTo (ab 0 + 32#64) .full raw ∗
       (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
         ptsTo strPtr sdq bs ∗
         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
@@ -2078,23 +2087,17 @@ private theorem str_debug_blk18_step
         ptsTo (ab 0 + 8#64) .full (leBytes64 vt.vtablePtr) ∗
         ptsTo (ab 0 + 16#64) .full (leBytes64 dataPtr) ∗
         ptsTo (ab 0 + 24#64) .full (leBytes64 (BitVec.ofNat 64 bs.length))))
-    (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+    (by sep_perm) ?_
   wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := 13) rfl hRawNw hRawWs
+  refine wp_load_slice_u8 (off := 13)
     (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hab45])
-    (by change 13 + 1 ≤ raw.length; omega) ?_
-  have hLb13 : stRaw.readSlice ⟨0, 13, MemW.w8.bytes⟩ = [b13] := by
-    change AtomSep.Pure.readSlice raw 13 1 = [b13]
-    rw [readSlice_one_getElem (by omega), hb13_eq]
-  rw [loadVal_w8_eq hLb13]
+    (by omega) ?_
+  rw [hb13_eq]
   wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := 12) rfl hRawNw hRawWs
+  refine wp_load_slice_u8 (off := 12)
     (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hab44])
-    (by change 12 + 1 ≤ raw.length; omega) ?_
-  have hLb12 : stRaw.readSlice ⟨0, 12, MemW.w8.bytes⟩ = [b12] := by
-    change AtomSep.Pure.readSlice raw 12 1 = [b12]
-    rw [readSlice_one_getElem (by omega), hb12_eq]
-  rw [loadVal_w8_eq hLb12]
+    (by omega) ?_
+  rw [hb12_eq]
   wp_erased_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   have hraw_reclaim : ptsTo (ab 0 + 32#64) .full raw ⊢ |==> ptsToUninit (ab 0 + 32#64) 16 := by
@@ -2112,7 +2115,7 @@ private theorem str_debug_blk18_step
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
     rw [hesc] at hbody_eq
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm : _ ⊢
+    refine Entails.trans (by sep_perm : _ ⊢
         ptsTo (ab 0 + 32#64) .full raw ∗ _) ?_
     refine Entails.trans (sepConj_mono_left _ hraw_reclaim) ?_
     refine Entails.trans ?_ (str_debug_blk37_step vt esc strPtr sdq bs fmtPtr dataPtr fdq
@@ -2142,7 +2145,7 @@ private theorem str_debug_blk18_step
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
     rw [hesc] at hbody_eq
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+    refine Entails.trans (by sep_perm) ?_
     refine str_debug_blk19_to_27 vt esc strPtr sdq bs fmtPtr dataPtr fdq
       flags width prec s sCur envCtx ec ab hab_bnd hstr_bnd c runBase scanOff charLen fromIdx
       raw hraw_len b12 b13 hfrom hcur_lt hv_from hv_i
@@ -2288,7 +2291,7 @@ private theorem str_debug_blk18_step
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
     rw [hesc] at hbody_eq
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+    refine Entails.trans (by sep_perm) ?_
     refine str_debug_blk19_to_27 vt esc strPtr sdq bs fmtPtr dataPtr fdq
       flags width prec s sCur envCtx ec ab hab_bnd hstr_bnd c runBase scanOff charLen fromIdx
       raw hraw_len b12 b13 hfrom hcur_lt hv_from hv_i
@@ -2307,8 +2310,8 @@ private theorem str_debug_blk18_step
           Nat.mod_eq_of_lt (by omega : b13.toNat < 2 ^ 32), this]) ?_
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
-    -- Block 28: load w32 ch at (ab 0 + 48) + (-16) = ab 0 + 32 via Shallow MemState, load writeCharFn at ab 0, call writeCharFn
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stRaw ∗
+    -- Block 28: load w32 ch at (ab 0 + 48) + (-16) = ab 0 + 32, load writeCharFn at ab 0, call writeCharFn
+    refine Entails.trans (Q := ptsTo (ab 0 + 32#64) .full raw ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
           ptsTo strPtr sdq bs ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
@@ -2317,22 +2320,18 @@ private theorem str_debug_blk18_step
           ptsTo (ab 0 + 8#64) .full (leBytes64 vt.vtablePtr) ∗
           ptsTo (ab 0 + 16#64) .full (leBytes64 dataPtr) ∗
           ptsTo (ab 0 + 24#64) .full (leBytes64 (BitVec.ofNat 64 bs.length))))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
     wp_erased_pure
     have hab32_add : (ab 0 + 48#64) + 0xfffffffffffffff0#64 = ab 0 + 32#64 := by
       rw [BitVec.add_assoc]; rfl
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := 0) rfl hRawNw hRawWs
+    refine wp_load_slice_w32 (off := 0)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hab32_add,
         BitVec.add_zero])
-      (by change 0 + 4 ≤ raw.length; omega) ?_
-    have hLch : stRaw.loadVal .w32 ⟨0, 0, MemW.w32.bytes⟩ = .int .w32 ch := by
-      change Val.decodeLE .w32 (AtomSep.Pure.readSlice raw 0 4) = .int .w32 ch
-      rw [show AtomSep.Pure.readSlice raw 0 4 = raw.take 4 from rfl,
-        decodeLE_w32_take4 hraw_len, hch_eq]
-    rw [hLch]
+      (by omega) ?_
+    rw [List.drop_zero, decodeLE_w32_take4 hraw_len, hch_eq]
     wp_erased_pure
-    refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm : _ ⊢
+    refine Entails.trans (by sep_perm : _ ⊢
         ptsTo (ab 0) .full (leBytes64 vt.writeCharFn) ∗
         (ptsTo (ab 0 + 32#64) .full raw ∗
           ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
@@ -2562,7 +2561,7 @@ private theorem str_debug_blk11_step
     (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac)
     (flags : BitVec 32) (width prec : BitVec 16) (s sCur : σ)
     (envCtx : Arm64EnvCtx) (ab : AllocaId → BitVec 64)
-    (hstr_bnd : strPtr.toNat + bs.length ≤ 2 ^ 64 ∧ bs.length < 2 ^ 64)
+    (_hstr_bnd : strPtr.toNat + bs.length ≤ 2 ^ 64 ∧ bs.length < 2 ^ 64)
     (runBase scanOff fromIdx : Nat) (b0 : BitVec 8)
     (hcur_lt : runBase + scanOff < bs.length)
     (hb0 : bs[runBase + scanOff] = b0)
@@ -2625,25 +2624,19 @@ private theorem str_debug_blk11_step
       strPtr + BitVec.ofNat 64 curIdx := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   have hnext1 : strPtr + BitVec.ofNat 64 curIdx + 1#64 = strPtr + BitVec.ofNat 64 (curIdx + 1) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  let stStr := memStateSingleImmut sdq strPtr bs
-  have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-  have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-  refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+  refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
       (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
         vt.recv dataPtr sCur false ∗
         strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-    (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+    (by sep_perm) ?_
   wp_erased_enter
   wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx) rfl hStrNw hStrWs
+  refine wp_load_slice_u8 (off := curIdx)
     (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD, Val.as64, hcur_ptr])
-    (by change curIdx + 1 ≤ bs.length; omega) ?_
-  have hLb0 : stStr.readSlice ⟨0, curIdx, MemW.w8.bytes⟩ = [b0] := by
-    change AtomSep.Pure.readSlice bs curIdx 1 = [b0]
-    rw [readSlice_one_getElem hcur_lt, hb0]
-  rw [loadVal_w8_eq hLb0]
+    hcur_lt ?_
+  rw [hb0]
   wp_erased_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   by_cases hhi : 0x80 ≤ b0.toNat
@@ -2656,7 +2649,7 @@ private theorem str_debug_blk11_step
     have hz : BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b0) = BitVec.zeroExtend 64 b0 := by
       apply BitVec.eq_of_toNat_eq; have := b0.isLt; simp [BitVec.zeroExtend]
     simp only [hcur_ptr, hnext1, sext32_and_ff_eq_zext, hz]
-    exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) (hTrue hhi)
+    exact Entails.trans (by sep_perm) (hTrue hhi)
   · refine wpTerm_condBr_false_erased (A := arm64V4Arch)
       (by
         simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool,
@@ -2671,7 +2664,7 @@ private theorem str_debug_blk11_step
     dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD]
     simp only [hcur_ptr, hnext1, sext32_and_ff_eq_zext, BitVec.zero_or]
-    exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm) (hFalse (by omega))
+    exact Entails.trans (by sep_perm) (hFalse (by omega))
 
 /-- Shared Block 6 -> Block 11 -> Block 13 entry for multibyte UTF-8 characters (`0x80 ≤ b0.toNat`),
     loading `b0 = bs[curIdx]` and `b1 = bs[curIdx + 1]` via Shallow `MemState`. -/
@@ -2726,24 +2719,18 @@ private theorem str_debug_blk6_multibyte
   let curIdx := runBase + scanOff
   have hcur_ptr : strPtr + BitVec.ofNat 64 runBase + BitVec.ofNat 64 scanOff =
       strPtr + BitVec.ofNat 64 curIdx := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  let stStr := memStateSingleImmut sdq strPtr bs
-  have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-  have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-  refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+  refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
       (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
         vt.recv dataPtr sCur false ∗
         strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-    (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+    (by sep_perm) ?_
   wp_erased_enter
   wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx) rfl hStrNw hStrWs
+  refine wp_load_slice_u8 (off := curIdx)
     (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hcur_ptr])
-    (by change curIdx + 1 ≤ bs.length; omega) ?_
-  have hLb0 : stStr.readSlice ⟨0, curIdx, MemW.w8.bytes⟩ = [b0] := by
-    change AtomSep.Pure.readSlice bs curIdx 1 = [b0]
-    rw [readSlice_one_getElem hcur_lt, hb0]
-  rw [loadVal_w8_eq hLb0]
+    hcur_lt ?_
+  rw [hb0]
   wp_erased_pure
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch)
@@ -2753,7 +2740,7 @@ private theorem str_debug_blk6_multibyte
       simp [show ¬ (0x20 ≤ b0.toNat ∧ b0.toNat < 0x7f) by omega]) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD]
-  refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+  refine Entails.trans (by sep_perm)
     (str_debug_blk11_step vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
       envCtx ab hstr_bnd runBase scanOff fromIdx b0 hcur_lt hb0 (fun _ => hBlk13)
       (fun hlt80 => absurd hlt80 (by omega)))
@@ -2865,25 +2852,19 @@ private theorem str_debug_loop
         envCtx ec ab hab_bnd hstr_bnd (BitVec.zeroExtend 32 b0) runBase scanOff 1 fromIdx
         (b0 :: rest') rest' hcl1 hfrom (by omega) hdrop' hv_from
         (hdrop.symm ▸ ValidUtf8.cons1 b0 rest' hb0_lt hv_rest) hv_rest hdone hbody_eq ih
-    -- Block 6: load b0 via Shallow MemState, test 0x20 ≤ b0 < 0x7f
-    let stStr := memStateSingleImmut sdq strPtr bs
-    have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-    have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 6: load b0, test 0x20 ≤ b0 < 0x7f
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
           vt.recv dataPtr sCur false ∗
           strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
     wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hcur_ptr])
-      (by change curIdx + 1 ≤ bs.length; omega) ?_
-    have hLb0 : stStr.readSlice ⟨0, curIdx, MemW.w8.bytes⟩ = [b0] := by
-      change AtomSep.Pure.readSlice bs curIdx 1 = [b0]
-      rw [readSlice_one_getElem hcur_lt, hbs0]
-    rw [loadVal_w8_eq hLb0]
+      hcur_lt ?_
+    rw [hbs0]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     by_cases hrange : 0x20 ≤ b0.toNat ∧ b0.toNat < 0x7f
@@ -2902,7 +2883,7 @@ private theorem str_debug_loop
           (by subst hq; rfl) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+        exact Entails.trans (by sep_perm)
           (hblk11_nonplain (by simp [isPlainDebugAscii, hq]))
       · refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by
@@ -2924,7 +2905,7 @@ private theorem str_debug_loop
             (by subst hbsl; rfl) ?_
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+          exact Entails.trans (by sep_perm)
             (hblk11_nonplain (by simp [isPlainDebugAscii, hbsl]))
         · refine wpTerm_condBr_false_erased (A := arm64V4Arch)
             (by
@@ -2966,7 +2947,7 @@ private theorem str_debug_loop
             dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD]
             rw [hscan_add]
-            refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+            refine Entails.trans (by sep_perm)
               (ih runBase (scanOff + 1) fromIdx sCur (by omega) hmore
                 (by simpa [curIdx, Nat.add_assoc] using hdrop') hv_from
                 (fun s' failed hw => hdone s' failed (by
@@ -2983,7 +2964,7 @@ private theorem str_debug_loop
             have hend_len : curIdx + 1 = bs.length := by omega
             have hrest_nil : rest' = [] := by
               rw [← hdrop', hend_len, List.drop_length]
-            refine Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+            refine Entails.trans (by sep_perm)
               (str_debug_blk10_to_42 vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
                 envCtx ec ab hab_bnd hstr_bnd runBase fromIdx (by omega) (by omega) hv_from
                 (fun s' failed hw => hdone s' failed (by
@@ -2998,7 +2979,7 @@ private theorem str_debug_loop
             ovf_addU_plain_v4 b0, hrange, decide_false]) ?_
       dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD]
-      exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+      exact Entails.trans (by sep_perm)
         (hblk11_nonplain (by
           simp only [isPlainDebugAscii, Bool.and_eq_false_iff, decide_eq_false_iff_not]
           exact Or.inl (Or.inl (by
@@ -3024,25 +3005,19 @@ private theorem str_debug_loop
     -- Block 6 -> Block 11 -> Block 13
     refine str_debug_blk6_multibyte vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
       envCtx ab hstr_bnd runBase scanOff fromIdx b0 hcur_lt hbs0 (by omega) ?_
-    -- Block 13: load b1 via Shallow MemState, b0 < 0xe0 is true -> Block 16 -> Block 18
-    let stStr := memStateSingleImmut sdq strPtr bs
-    have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-    have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 13: load b1, b0 < 0xe0 is true -> Block 16 -> Block 18
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
           vt.recv dataPtr sCur false ∗
           strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 1) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 1)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, curIdx])
-      (by change curIdx + 1 + 1 ≤ bs.length; omega) ?_
-    have hLb1 : stStr.readSlice ⟨0, curIdx + 1, MemW.w8.bytes⟩ = [b1] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 1) 1 = [b1]
-      rw [readSlice_one_getElem (by omega), hbs1]
-    rw [loadVal_w8_eq hLb1]
+      (by omega) ?_
+    rw [hbs1]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hnext2 : strPtr + BitVec.ofNat 64 curIdx + 2#64 = strPtr + BitVec.ofNat 64 (curIdx + 2) := by
@@ -3096,7 +3071,7 @@ private theorem str_debug_loop
               strDebugBodyChunks esc.escapeFn [] rest' := by
       rw [strDebugBodyChunks.eq_def]
       simp only [show ¬ b0.toNat < 0x80 by omega, hhi, ↓reduceIte, htake_step]
-    exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+    exact Entails.trans (by sep_perm)
       (str_debug_blk18_step vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
         envCtx ec ab hab_bnd hstr_bnd (decodeUtf8_2 b0 b1) runBase scanOff 2 fromIdx
         (b0 :: b1 :: rest') rest' hcl2 hfrom hlen_ge2 hdrop2 hv_from
@@ -3128,25 +3103,19 @@ private theorem str_debug_loop
     -- Block 6 -> Block 11 -> Block 13
     refine str_debug_blk6_multibyte vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
       envCtx ab hstr_bnd runBase scanOff fromIdx b0 hcur_lt hbs0 (by omega) ?_
-    -- Block 13 -> Block 14 -> Block 17 -> Block 18 (all loads via Shallow MemState)
-    let stStr := memStateSingleImmut sdq strPtr bs
-    have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-    have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 13 -> Block 14 -> Block 17 -> Block 18
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
           vt.recv dataPtr sCur false ∗
           strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 1) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 1)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, curIdx])
-      (by change curIdx + 1 + 1 ≤ bs.length; omega) ?_
-    have hLb1 : stStr.readSlice ⟨0, curIdx + 1, MemW.w8.bytes⟩ = [b1] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 1) 1 = [b1]
-      rw [readSlice_one_getElem (by omega), hbs1]
-    rw [loadVal_w8_eq hLb1]
+      (by omega) ?_
+    rw [hbs1]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have htrunc_b0 : BitVec.truncate 32 (BitVec.zeroExtend 64 b0) = BitVec.zeroExtend 32 b0 := by
@@ -3164,14 +3133,11 @@ private theorem str_debug_loop
     wp_erased_enter
     have hnext2 : strPtr + BitVec.ofNat 64 curIdx + 2#64 = strPtr + BitVec.ofNat 64 (curIdx + 2) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 2) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 2)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, curIdx, hnext2])
-      (by change curIdx + 2 + 1 ≤ bs.length; omega) ?_
-    have hLb2 : stStr.readSlice ⟨0, curIdx + 2, MemW.w8.bytes⟩ = [b2] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 2) 1 = [b2]
-      rw [readSlice_one_getElem (by omega), hbs2]
-    rw [loadVal_w8_eq hLb2]
+      (by omega) ?_
+    rw [hbs2]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     refine wpTerm_condBr_true_erased (A := arm64V4Arch)
@@ -3229,7 +3195,7 @@ private theorem str_debug_loop
       rw [strDebugBodyChunks.eq_def]
       simp only [show ¬ b0.toNat < 0x80 by omega, show ¬ b0.toNat < 0xe0 by omega, hhi,
         ↓reduceIte, htake_step]
-    exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+    exact Entails.trans (by sep_perm)
       (str_debug_blk18_step vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
         envCtx ec ab hab_bnd hstr_bnd (decodeUtf8_3 b0 b1 b2) runBase scanOff 3 fromIdx
         (b0 :: b1 :: b2 :: rest') rest' hcl3 hfrom hlen_ge3 hdrop3 hv_from
@@ -3268,25 +3234,19 @@ private theorem str_debug_loop
     -- Block 6 -> Block 11 -> Block 13
     refine str_debug_blk6_multibyte vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
       envCtx ab hstr_bnd runBase scanOff fromIdx b0 hcur_lt hbs0 (by omega) ?_
-    -- Block 13 -> Block 14 -> Block 15 -> Block 18 (all loads via Shallow MemState)
-    let stStr := memStateSingleImmut sdq strPtr bs
-    have hStrNw : (⟨strPtr, bs.length⟩ : Extent).NoWrap := hstr_bnd.1
-    have hStrWs : stStr.WellSized := memStateSingleImmut_wellSized sdq strPtr bs
-    refine Entails.trans (Q := Shallow.interp (L := arm64V4Arch.logic) stStr ∗
+    -- Block 13 -> Block 14 -> Block 15 -> Block 18
+    refine Entails.trans (Q := ptsTo strPtr sdq bs ∗
         (ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn) ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
           vt.recv dataPtr sCur false ∗
           strDebugStackSlots (ab 0) vt.writeCharFn vt.vtablePtr dataPtr (BitVec.ofNat 64 bs.length)))
-      (by rw [memStateSingleImmut_interp_eq]; sep_perm) ?_
+      (by sep_perm) ?_
     wp_erased_enter
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 1) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 1)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, curIdx])
-      (by change curIdx + 1 + 1 ≤ bs.length; omega) ?_
-    have hLb1 : stStr.readSlice ⟨0, curIdx + 1, MemW.w8.bytes⟩ = [b1] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 1) 1 = [b1]
-      rw [readSlice_one_getElem (by omega), hbs1]
-    rw [loadVal_w8_eq hLb1]
+      (by omega) ?_
+    rw [hbs1]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have htrunc_b0 : BitVec.truncate 32 (BitVec.zeroExtend 64 b0) = BitVec.zeroExtend 32 b0 := by
@@ -3304,14 +3264,11 @@ private theorem str_debug_loop
     wp_erased_enter
     have hnext2 : strPtr + BitVec.ofNat 64 curIdx + 2#64 = strPtr + BitVec.ofNat 64 (curIdx + 2) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 2) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 2)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, curIdx, hnext2])
-      (by change curIdx + 2 + 1 ≤ bs.length; omega) ?_
-    have hLb2 : stStr.readSlice ⟨0, curIdx + 2, MemW.w8.bytes⟩ = [b2] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 2) 1 = [b2]
-      rw [readSlice_one_getElem (by omega), hbs2]
-    rw [loadVal_w8_eq hLb2]
+      (by omega) ?_
+    rw [hbs2]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     refine wpTerm_condBr_false_erased (A := arm64V4Arch)
@@ -3327,14 +3284,11 @@ private theorem str_debug_loop
     wp_erased_enter
     have hnext3 : strPtr + BitVec.ofNat 64 curIdx + 3#64 = strPtr + BitVec.ofNat 64 (curIdx + 3) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := curIdx + 3) rfl hStrNw hStrWs
+    refine wp_load_slice_u8 (off := curIdx + 3)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
         Option.getD, Val.as64, hcur_ptr, hnext3])
-      (by change curIdx + 3 + 1 ≤ bs.length; omega) ?_
-    have hLb3 : stStr.readSlice ⟨0, curIdx + 3, MemW.w8.bytes⟩ = [b3] := by
-      change AtomSep.Pure.readSlice bs (curIdx + 3) 1 = [b3]
-      rw [readSlice_one_getElem (by omega), hbs3]
-    rw [loadVal_w8_eq hLb3]
+      (by omega) ?_
+    rw [hbs3]
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     refine wpTerm_br_erased (A := arm64V4Arch) ?_
@@ -3384,7 +3338,7 @@ private theorem str_debug_loop
       rw [strDebugBodyChunks.eq_def]
       simp only [show ¬ b0.toNat < 0x80 by omega, show ¬ b0.toNat < 0xe0 by omega,
         show ¬ b0.toNat < 0xf0 by omega, ↓reduceIte, htake_step]
-    exact Entails.trans (by rw [memStateSingleImmut_interp_eq]; sep_perm)
+    exact Entails.trans (by sep_perm)
       (str_debug_blk18_step vt esc strPtr sdq bs fmtPtr dataPtr fdq flags width prec s sCur
         envCtx ec ab hab_bnd hstr_bnd (decodeUtf8_4 b0 b1 b2 b3) runBase scanOff 4 fromIdx
         (b0 :: b1 :: b2 :: b3 :: rest') rest' hcl4 hfrom hlen_ge4 hdrop4 hv_from

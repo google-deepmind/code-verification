@@ -245,9 +245,19 @@ instance instSepNoStopCodeAtomLoaded (atom : CodeAtom) (pl : LinkPlacement) :
     SepNoStop (CodeAtomLoaded atom pl) := by
   unfold CodeAtomLoaded; infer_instance
 
+/-- `SepNoOom` instance for `CodeAtomLoaded`. -/
+instance instSepNoOomCodeAtomLoaded (atom : CodeAtom) (pl : LinkPlacement) :
+    SepNoOom (CodeAtomLoaded atom pl) := by
+  unfold CodeAtomLoaded; infer_instance
+
 /-- `SepNoStop` instance for `RODataAtomLoaded`. -/
 instance instSepNoStopRODataAtomLoaded (atom : ObjDataAtom) (pl : LinkPlacement) :
     SepNoStop (RODataAtomLoaded atom pl) := by
+  unfold RODataAtomLoaded; infer_instance
+
+/-- `SepNoOom` instance for `RODataAtomLoaded`. -/
+instance instSepNoOomRODataAtomLoaded (atom : ObjDataAtom) (pl : LinkPlacement) :
+    SepNoOom (RODataAtomLoaded atom pl) := by
   unfold RODataAtomLoaded; infer_instance
 
 /-- `SepNoStop` instance for `GotSlotFrozen`. -/
@@ -255,9 +265,19 @@ instance instSepNoStopGotSlotFrozen (pl : LinkPlacement) (tgt : TargetRef) :
     SepNoStop (GotSlotFrozen pl tgt) := by
   unfold GotSlotFrozen; infer_instance
 
+/-- `SepNoOom` instance for `GotSlotFrozen`. -/
+instance instSepNoOomGotSlotFrozen (pl : LinkPlacement) (tgt : TargetRef) :
+    SepNoOom (GotSlotFrozen pl tgt) := by
+  unfold GotSlotFrozen; infer_instance
+
 /-- `SepNoStop` instance for `VeneerLoaded`. -/
 instance instSepNoStopVeneerLoaded (veneerAddr targetAddr : BitVec 64) :
     SepNoStop (VeneerLoaded veneerAddr targetAddr) := by
+  unfold VeneerLoaded; infer_instance
+
+/-- `SepNoOom` instance for `VeneerLoaded`. -/
+instance instSepNoOomVeneerLoaded (veneerAddr targetAddr : BitVec 64) :
+    SepNoOom (VeneerLoaded veneerAddr targetAddr) := by
   unfold VeneerLoaded; infer_instance
 
 /-- `SepNoStop` instance for `RWDataAtomInit`. -/
@@ -1247,6 +1267,57 @@ private theorem step_ldr64_offset_pers_in_ctx {onExit : ProcessOutcome → Prop}
   · refine Reaches.mono_pre ?_ hcont
     exact sepConj_mono_right ctx (sepConj_mono_right _ (sepConj_elim_right _ R))
 
+private theorem decode_adrpWord_eval_base {w : BitVec 32} {pc target : BitVec 64}
+    (rb : MachineRegs)
+    (hw : w &&& 0x9f000000#32 = 0x90000000#32)
+    (hrange : Arm64.Obj.AdrpInRange pc target) :
+    ∃ inst, Arm64.decode (Arm64.Obj.adrpWord w pc target) = some inst ∧
+      evalPureInstr? pc inst rb =
+        some (pc + 4#64, rb.writeReg64 (Reg.fromZRBits (w.extractLsb' 0 5)) (Arm64.Obj.pageOf target)) ∧
+      instrSupportedBy .baseline inst = true :=
+  ⟨_, decode_adrpWord hw hrange, evalPureInstr?_adrp pc target _ rb, rfl⟩
+
+private theorem decode_adrWord_eval_base {w : BitVec 32} {pc target : BitVec 64}
+    (rb : MachineRegs)
+    (hw : w &&& 0x9f000000#32 = 0x10000000#32)
+    (hrange : Arm64.Obj.AdrInRange pc target) :
+    ∃ inst, Arm64.decode (Arm64.Obj.adrWord w pc target) = some inst ∧
+      evalPureInstr? pc inst rb =
+        some (pc + 4#64, rb.writeReg64 (Reg.fromZRBits (w.extractLsb' 0 5)) target) ∧
+      instrSupportedBy .baseline inst = true :=
+  ⟨_, decode_adrWord hw hrange, evalPureInstr?_adr pc target _ rb, rfl⟩
+
+private theorem decode_addLo12Word_eval_base {w : BitVec 32} {pc target : BitVec 64}
+    (rb : MachineRegs)
+    (hw : w &&& 0xffc00000#32 = 0x91000000#32) :
+    ∃ inst, Arm64.decode (Arm64.Obj.lo12Word 0 w target) = some inst ∧
+      evalPureInstr? pc inst rb =
+        some (pc + 4#64, rb.writeReg64 (Reg.fromSPBits (w.extractLsb' 0 5))
+          (rb.readReg64 (Reg.fromSPBits (w.extractLsb' 5 5)) + (target &&& 0xfff#64))) ∧
+      instrSupportedBy .baseline inst = true :=
+  ⟨_, decode_addLo12Word hw, evalPureInstr?_addLo12 pc target _ _ rb, rfl⟩
+
+private theorem decode_tlsieMovzWord_eval_base (w : BitVec 32) (pc target : BitVec 64)
+    (rb : MachineRegs) :
+    ∃ inst, Arm64.decode (Arm64.Obj.tlsieMovzWord w target) = some inst ∧
+      evalPureInstr? pc inst rb =
+        some (pc + 4#64, rb.writeReg64 (Reg.fromZRBits (w.extractLsb' 0 5))
+          (target &&& 0xffff0000#64)) ∧
+      instrSupportedBy .baseline inst = true :=
+  ⟨_, decode_tlsieMovzWord w target,
+    evalPureInstr?_tlsieMovz pc target (Reg.fromZRBits (w.extractLsb' 0 5)) rb, rfl⟩
+
+private theorem decode_tlsieMovkWord_eval_base (w : BitVec 32) (pc target : BitVec 64)
+    (rb : MachineRegs) :
+    ∃ inst, Arm64.decode (Arm64.Obj.tlsieMovkWord w target) = some inst ∧
+      evalPureInstr? pc inst rb =
+        some (pc + 4#64, rb.writeReg64 (Reg.fromZRBits (w.extractLsb' 0 5))
+          ((rb.readReg64 (Reg.fromZRBits (w.extractLsb' 0 5)) &&& 0xffffffffffff0000#64) |||
+            (target &&& 0xffff#64))) ∧
+      instrSupportedBy .baseline inst = true :=
+  ⟨_, decode_tlsieMovkWord w target,
+    evalPureInstr?_tlsieMovk pc target (Reg.fromZRBits (w.extractLsb' 0 5)) rb, rfl⟩
+
 /-! ### Public Relocation-Native Hoare Steppers -/
 
 /-- Step 1 non-relocated pure/branch instruction at `pc = pl.atomAddr atom.id + off` inside
@@ -1257,6 +1328,38 @@ theorem step_atom_pure_noReloc {onExit : ProcessOutcome → Prop}
     {inst : Instr} {rb rb' : MachineRegs} {nextPc : BitVec 64}
     {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
+    (hnone : relocSiteAt atom.relocs off = none := by decide)
+    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
+    (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst)
+    (heval : evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+      some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
+  refine reaches_with_codeAtomLoaded hctx fun slice hreal => ?_
+  have hb := codeAtomRealizesSlice_bounds hreal
+  have halign_pc := atomOffset_align4 hb.2.2.1 hoff_align halign_atom
+  have hw_eq := codeAtomRealizesSlice_noReloc hreal hoff_align hoff_bound hnone
+  have hcode : (codeAt (pl.atomAddr atom.id) slice ∗ ctx) ⊢
+      codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+        (leBytes32 (word32OfBytesLE atom.bytes off)) := by
+    rw [← hw_eq]
+    exact Entails.trans (sepConj_elim_left _ ctx)
+      (codeAt_word_of_slice (by omega) (by omega))
+  exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
+
+/-- Step 1 non-relocated `CpuProfile`-gated pure/branch instruction at
+    `pc = pl.atomAddr atom.id + off` inside `CodeAtomLoaded atom pl`, using `hcpu` from `ctx`. -/
+theorem step_atom_pure_cpu_noReloc {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement} {off : Nat}
+    {inst : Instr} {rb rb' : MachineRegs} {nextPc : BitVec 64}
+    {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hcpu : ctx ⊢ cpuProp (fun c => instrSupportedBy c inst = true))
     (hoff_align : off % 4 = 0 := by decide)
     (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
     (hnone : relocSiteAt atom.relocs off = none := by decide)
@@ -1276,7 +1379,10 @@ theorem step_atom_pure_noReloc {onExit : ProcessOutcome → Prop}
     rw [← hw_eq]
     exact Entails.trans (sepConj_elim_left _ ctx)
       (codeAt_word_of_slice (by omega) (by omega))
-  exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
+  have hcpu' : (codeAt (pl.atomAddr atom.id) slice ∗ ctx) ⊢
+      cpuProp (fun c => instrSupportedBy c inst = true) :=
+    Entails.trans (sepConj_elim_right _ ctx) hcpu
+  exact Reaches.step_pure_cpu_in_ctx hcode hcpu' halign_pc hdec heval
     (Reaches.mono_pre drop_slice_ctx hcont)
 
 /-- Step a 2-word `ADRP Xd, sym+A; ADD Xd, Xd, :lo12:(sym+A)` pair (`pc → pc + 8#64`) inside
@@ -1325,12 +1431,12 @@ theorem step_atom_adrpAdd {onExit : ProcessOutcome → Prop}
   · -- Case 1: unrelaxed `ADRP + ADD`
     rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf t)
-    rcases decode_addLo12Word_eval (pc := pc + 4#64) (target := t) rb1 hw1_hdr with
-      ⟨inst1, hdec1, hev1⟩
+    rcases decode_addLo12Word_eval_base (pc := pc + 4#64) (target := t) rb1 hw1_hdr with
+      ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [hw1_rd, hw1_rn, hsp_gpr] at hev1
     have hread1 : rb1.readReg64 (.gpr idx) = Arm64.Obj.pageOf t :=
       readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf t)
@@ -1341,15 +1447,15 @@ theorem step_atom_adrpAdd {onExit : ProcessOutcome → Prop}
     dsimp only [pc, base] at hev1
     rw [hread1, hsum, hidem, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
   · -- Case 2: `ld.lld`-relaxed `NOP + ADR`
     rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
     refine Reaches.step_pure_in_ctx hcode0 halign0 decode_nopWord (evalPureInstr?_nop pc rb) ?_
-    rcases decode_adrWord_eval rb (adrTemplate_hdr rdBits) hrange with ⟨inst1, hdec1, hev1⟩
+    rcases decode_adrWord_eval_base rb (adrTemplate_hdr rdBits) hrange with ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [adrTemplate_extract0_5, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step a 2-word `ADRP Xd, :got:sym; LDR Xd, [Xd, :got_lo12:sym]` pair (`pc → pc + 8#64`) inside
     `CodeAtomLoaded atom pl` + `GotSlotFrozen pl r1.target`, handling ALL THREE linker outcomes:
@@ -1400,9 +1506,9 @@ theorem step_atom_gotPair {onExit : ProcessOutcome → Prop}
   · -- Case 1: unrelaxed `ADRP Xd, :got:sym; LDR Xd, [Xd, :got_lo12:sym]`
     rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf g)
     have hdec1 := decode_ldstLo12Word_ldr64 (target := g) hw1_hdr hal_g
     rw [hw1_rd, hw1_rn, hzr_gpr, hsp_gpr] at hdec1
@@ -1423,9 +1529,9 @@ theorem step_atom_gotPair {onExit : ProcessOutcome → Prop}
   · -- Case 2: GOT-relaxed `ADRP Xd, sym; ADD Xd, Xd, :lo12:sym`
     rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange_s with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange_s with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf s)
     have hdec1 := decode_ldrToAddLo12Word (word32OfBytesLE atom.bytes (off + 4)) s
     rw [hw1_rd, hw1_rn, hsp_gpr] at hdec1
@@ -1444,10 +1550,10 @@ theorem step_atom_gotPair {onExit : ProcessOutcome → Prop}
     rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
     refine Reaches.step_pure_in_ctx hcode0 halign0 decode_nopWord (evalPureInstr?_nop pc rb) ?_
-    rcases decode_adrWord_eval rb (adrTemplate_hdr rdBits) hrange_s with ⟨inst1, hdec1, hev1⟩
+    rcases decode_adrWord_eval_base rb (adrTemplate_hdr rdBits) hrange_s with ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [adrTemplate_extract0_5, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step an adjacent `ADRP Xd, :gottprel:sym; LDR Xd, [Xd, :gottprel_lo12:sym]` pair (either
     unrelaxed GOTTPREL load via `GotSlotFrozen` or `ld.lld`-relaxed IE->LE `MOVZ + MOVK` when
@@ -1497,9 +1603,9 @@ theorem step_atom_tlsIePair {onExit : ProcessOutcome → Prop}
     · exact absurd hg0 hg_ne0
     · rw [hwElf0] at hcode0
       rw [hwElf1] at hcode1
-      rcases decode_adrpWord_eval rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0⟩
+      rcases decode_adrpWord_eval_base rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0, hcpu0⟩
       rw [hw0_rd, hzr_gpr] at hev0
-      refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+      refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
       let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf g)
       have hdec1 := decode_ldstLo12Word_ldr64 (target := g) hw1_hdr hal_g
       rw [hw1_rd, hw1_rn, hzr_gpr, hsp_gpr] at hdec1
@@ -1519,13 +1625,13 @@ theorem step_atom_tlsIePair {onExit : ProcessOutcome → Prop}
       exact Reaches.mono_pre drop_slice_ctx hcont
   · rw [hwElf0] at hcode0
     rw [hwElf1] at hcode1
-    rcases decode_tlsieMovzWord_eval (word32OfBytesLE atom.bytes off) pc s rb with
-      ⟨inst0, hdec0, hev0⟩
+    rcases decode_tlsieMovzWord_eval_base (word32OfBytesLE atom.bytes off) pc s rb with
+      ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (s &&& 0xffff0000#64)
-    rcases decode_tlsieMovkWord_eval (word32OfBytesLE atom.bytes (off + 4)) (pc + 4#64) s rb1 with
-      ⟨inst1, hdec1, hev1⟩
+    rcases decode_tlsieMovkWord_eval_base (word32OfBytesLE atom.bytes (off + 4)) (pc + 4#64) s rb1 with
+      ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [hw1_rd, hzr_gpr] at hev1
     have hread1 : rb1.readReg64 (.gpr idx) = s &&& 0xffff0000#64 :=
       readReg64_writeReg64_gpr_self rb hrd_ne31 (s &&& 0xffff0000#64)
@@ -1536,7 +1642,7 @@ theorem step_atom_tlsIePair {onExit : ProcessOutcome → Prop}
     dsimp only [pc, base] at hev1
     rw [hread1, hcomb, hidem, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step a standalone `.adrpHi21` instruction (`isStandaloneRelocOffset atom off = true`), writing
     `pageOf (pl.resolveTarget r.target r.addend)` to `Reg.fromZRBits (w0.extractLsb' 0 5)`. -/
@@ -1571,9 +1677,9 @@ theorem step_atom_single_adrp {onExit : ProcessOutcome → Prop}
           (pl.resolveTarget r.target r.addend))) := by
     rw [← hwElf]
     exact Entails.trans (sepConj_elim_left _ ctx) (codeAt_word_of_slice (by omega) (by omega))
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone non-checking `.adrpHi21Nc` instruction when `AdrpInRange` holds. -/
 theorem step_atom_single_adrpNc {onExit : ProcessOutcome → Prop}
@@ -1611,9 +1717,9 @@ theorem step_atom_single_adrpNc {onExit : ProcessOutcome → Prop}
           (pl.resolveTarget r.target r.addend))) := by
     rw [← hsr]
     exact Entails.trans (sepConj_elim_left _ ctx) (codeAt_word_of_slice (by omega) (by omega))
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.adrGotPage` instruction (`isStandaloneRelocOffset atom off = true`, e.g. split
     GOT address computation), writing `pageOf (pl.gotSlot r.target)`. -/
@@ -1648,9 +1754,9 @@ theorem step_atom_single_adrpGot {onExit : ProcessOutcome → Prop}
           (pl.gotSlot r.target))) := by
     rw [← hwElf]
     exact Entails.trans (sepConj_elim_left _ ctx) (codeAt_word_of_slice (by omega) (by omega))
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.addLo12` instruction (`isStandaloneRelocOffset atom off = true`, e.g. hoisted
     `ADRP` outside a loop), writing `rb.readReg64 rn + lo12Of (pl.resolveTarget r.target r.addend)`. -/
@@ -1683,11 +1789,11 @@ theorem step_atom_single_addLo12 {onExit : ProcessOutcome → Prop}
           (pl.resolveTarget r.target r.addend))) := by
     rw [← hsr]
     exact Entails.trans (sepConj_elim_left _ ctx) (codeAt_word_of_slice (by omega) (by omega))
-  rcases decode_addLo12Word_eval
+  rcases decode_addLo12Word_eval_base
       (pc := pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (target := pl.resolveTarget r.target r.addend) rb hw0 with ⟨inst, hdec, heval⟩
+      (target := pl.resolveTarget r.target r.addend) rb hw0 with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx hcode halign_pc hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.ld64GotLo12Nc` GOT load (`isStandaloneRelocOffset atom off = true`) when
     `ctx ⊢ GotSlotFrozen pl r.target` and `rb.readReg64 rn = pageOf (pl.gotSlot r.target)`,
@@ -3505,6 +3611,69 @@ theorem CodeWordTree.codeWordAtRange_of_slicedChunkLookup {atom : CodeAtom} {pl 
     (fun h1 h2 h3 h4 h5 => codeAtomRangeLoaded_word_noReloc h1 h2 h3 h4 h5)
     hvalid hstart hoff_bound hoff_eq hlookup
 
+/-- Certify `atom.wordAtRange startOff endOff off = w` in `O(log K)` kernel steps from a validated
+    whole-atom `CodeWordTree` (covering both non-relocated and relocated offsets). -/
+theorem CodeWordTree.wordAtRange_of_lookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {nWords startOff endOff off : Nat} {w : BitVec 32}
+    (hvalid : tree.Valid atom nWords = true)
+    (hstart : startOff ≤ off := by decide)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hoff_bound : off + 4 ≤ endOff := by decide)
+    (hend_le : endOff ≤ 4 * nWords := by decide)
+    (hlookup : tree.lookupRaw (off / 4) = some w := by rfl) :
+    atom.wordAtRange startOff endOff off = w :=
+  CodeWordTree.wordAtRangeG_of_lookupRaw hvalid hstart hoff_align hoff_bound hend_le hlookup
+
+/-- Certify `atom.wordAtRange startOff endOff off = w` in `O(log K)` kernel steps from a validated
+    chunked `CodeWordTree.ValidChunk` (covering both non-relocated and relocated offsets). -/
+theorem CodeWordTree.wordAtRange_of_chunkLookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {startWord chunkWords startOff endOff off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidChunk atom startWord chunkWords = true)
+    (hstart : startOff ≤ off := by decide)
+    (hoff_bound : off + 4 ≤ endOff := by decide)
+    (hfull : startOff = 0 ∨ endOff - startOff < 4 * (startWord + chunkWords) := by decide)
+    (hoff_eq : 4 * (startWord + localIdx) = off := by rfl)
+    (hlookup : tree.lookupRaw localIdx = some w := by rfl) :
+    atom.wordAtRange startOff endOff off = w :=
+  CodeWordTree.wordAtRangeG_of_chunkLookupRaw hvalid hstart hoff_bound hfull hoff_eq hlookup
+
+/-- Certify `atom.wordAtRange startOff endOff off = w` in `O(log K)` kernel steps from a validated
+    chunked `CodeWordTree.ValidChunk` and a cached `endOff ≤ FastElfCore.fastLenBytes atom.bytes`
+    bound (covering both non-relocated and relocated offsets). -/
+theorem CodeWordTree.wordAtRange_of_chunkLookupRaw_of_len {atom : CodeAtom}
+    {tree : CodeWordTree} {startWord chunkWords startOff endOff off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidChunk atom startWord chunkWords = true)
+    (hstart : startOff ≤ off := by decide)
+    (hoff_bound : off + 4 ≤ endOff := by decide)
+    (hfull_len : endOff ≤ FastElfCore.fastLenBytes atom.bytes)
+    (hoff_eq : 4 * (startWord + localIdx) = off := by rfl)
+    (hlookup : tree.lookupRaw localIdx = some w := by rfl) :
+    atom.wordAtRange startOff endOff off = w :=
+  CodeWordTree.wordAtRangeG_of_chunkLookupRaw_of_len hvalid hstart hoff_bound hfull_len hoff_eq hlookup
+
+/-- Certify `atom.wordAtRange startOff endOff off = w` in `O(log K)` kernel steps on a presliced
+    sub-atom from a validated whole-atom `CodeWordTree.ValidSliced`. -/
+theorem CodeWordTree.wordAtRange_of_slicedLookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {startOff nWords endOff off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidSliced atom startOff nWords = true)
+    (hstart : startOff ≤ off := by decide)
+    (hoff_bound : off + 4 ≤ endOff := by decide)
+    (hlen_eq : endOff - startOff = 4 * nWords := by decide)
+    (hoff_eq : startOff + 4 * localIdx = off := by rfl)
+    (hlookup : tree.lookupRaw localIdx = some w := by rfl) :
+    atom.wordAtRange startOff endOff off = w :=
+  CodeWordTree.wordAtRangeG_of_slicedLookupRaw hvalid hstart hoff_bound hlen_eq hoff_eq hlookup
+
+/-- Certify `atom.wordAtRange startOff endOff off = w` in `O(log K)` kernel steps on a presliced
+    sub-atom from a validated chunked `CodeWordTree.ValidSlicedChunk`. -/
+theorem CodeWordTree.wordAtRange_of_slicedChunkLookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {startOff endOff startWord chunkWords off localIdx : Nat} {w : BitVec 32}
+    (hvalid : tree.ValidSlicedChunk atom startOff endOff startWord chunkWords = true)
+    (hoff_eq : startOff + 4 * (startWord + localIdx) = off := by rfl)
+    (hlookup : tree.lookupRaw localIdx = some w := by rfl) :
+    atom.wordAtRange startOff endOff off = w :=
+  CodeWordTree.wordAtRangeG_of_slicedChunkLookupRaw hvalid hoff_eq hlookup
+
 /-- Any relocation at `off ∈ [startOff, endOff)` whose kind is none of `.adrpHi21`, `.adrGotPage`,
     `.addLo12`, `.ld64GotLo12Nc`, `.tlsieAdrGottprelPage21`, or `.tlsieLd64GottprelLo12Nc` is
     automatically standalone inside `[startOff, endOff)`. -/
@@ -3704,10 +3873,50 @@ theorem step_word_pure {onExit : ProcessOutcome → Prop}
     (hdec : Arm64.decode w0 = some inst)
     (heval : evalPureInstr? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb =
       some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post :=
+  with_codeWordAt hword fun hcode halign =>
+    Reaches.step_pure_in_ctx hcode halign hdec heval hcont hcpu
+
+/-- Step 1 `CpuProfile`-gated pure/branch instruction from `ctx ⊢ CodeWordAt atomId pl off w0`. -/
+theorem step_word_pure_cpu {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {atomId : AtomId} {pl : LinkPlacement} {off : Nat} {w0 : BitVec 32}
+    {inst : Instr} {rb rb' : MachineRegs} {nextPc : BitVec 64}
+    {post : BitVec 64 → SepProp}
+    (hword : ctx ⊢ CodeWordAt atomId pl off w0)
+    (hcpu : ctx ⊢ cpuProp (fun c => instrSupportedBy c inst = true))
+    (hdec : Arm64.decode w0 = some inst)
+    (heval : evalPureInstr? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb =
+      some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post :=
   with_codeWordAt hword fun hcode halign =>
-    Reaches.step_pure_in_ctx hcode halign hdec heval hcont
+    Reaches.step_pure_cpu_in_ctx hcode hcpu halign hdec heval hcont
+
+/-- Step 1 non-relocated `CpuProfile`-gated pure/branch instruction inside
+    `CodeAtomRangeLoaded atom pl startOff endOff`. -/
+theorem step_range_pure_cpu_noReloc {onExit : ProcessOutcome → Prop}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement} {startOff endOff off : Nat}
+    {inst : Instr} {rb rb' : MachineRegs} {nextPc : BitVec 64}
+    {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomRangeLoaded atom pl startOff endOff)
+    (hcpu : ctx ⊢ cpuProp (fun c => instrSupportedBy c inst = true))
+    (hstart : startOff ≤ off := by decide)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hoff_bound : off + 4 ≤ endOff := by decide)
+    (hnone : relocSiteAt atom.relocs off = none := by decide)
+    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
+    (hdec : Arm64.decode (atom.wordAtRange startOff endOff off) = some inst)
+    (heval : evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+      some (nextPc, rb'))
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post :=
+  step_word_pure_cpu
+    (Entails.trans hctx (codeAtomRangeLoaded_word_noReloc hstart hoff_align hoff_bound hnone halign_atom))
+    hcpu hdec heval hcont
 
 /-- Step 1 non-relocated pure/branch instruction inside `CodeAtomRangeLoaded atom pl startOff endOff`. -/
 theorem step_range_pure_noReloc {onExit : ProcessOutcome → Prop}
@@ -3724,11 +3933,12 @@ theorem step_range_pure_noReloc {onExit : ProcessOutcome → Prop}
     (hdec : Arm64.decode (atom.wordAtRange startOff endOff off) = some inst)
     (heval : evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post :=
   step_word_pure
     (Entails.trans hctx (codeAtomRangeLoaded_word_noReloc hstart hoff_align hoff_bound hnone halign_atom))
-    hdec heval hcont
+    hdec heval hcont hcpu
 
 /-- Step a 2-word `ADRP + ADD` (or `ld.lld`-relaxed `NOP + ADR`) pair inside
     `CodeAtomRangeLoaded atom pl startOff endOff`. -/
@@ -3781,12 +3991,12 @@ theorem step_range_adrpAdd {onExit : ProcessOutcome → Prop}
   have hsp_gpr : Reg.fromSPBits idx = .gpr idx := gpr_fromSPBits_eq hrd_ne31
   rcases hcases with ⟨hrange, hwElf0, hwElf1⟩ | ⟨hrange, hwElf0, hwElf1⟩
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf t)
-    rcases decode_addLo12Word_eval (pc := pc + 4#64) (target := t) rb1 hw1_hdr with
-      ⟨inst1, hdec1, hev1⟩
+    rcases decode_addLo12Word_eval_base (pc := pc + 4#64) (target := t) rb1 hw1_hdr with
+      ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [hw1_rd, hw1_rn, hsp_gpr] at hev1
     have hread1 := readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf t)
     have hsum : Arm64.Obj.pageOf t + (t &&& 0xfff#64) = t := AtomSep.Pure.pageOf_add_lo12Of t
@@ -3795,13 +4005,13 @@ theorem step_range_adrpAdd {onExit : ProcessOutcome → Prop}
     dsimp only [pc, base] at hev1
     rw [hread1, hsum, hidem, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
     refine Reaches.step_pure_in_ctx hcode0 halign0 decode_nopWord (evalPureInstr?_nop pc rb) ?_
-    rcases decode_adrWord_eval rb (adrTemplate_hdr rdBits) hrange with ⟨inst1, hdec1, hev1⟩
+    rcases decode_adrWord_eval_base rb (adrTemplate_hdr rdBits) hrange with ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [adrTemplate_extract0_5, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step a 2-word `ADRP :got: + LDR :got_lo12:` pair (plus GOT relaxations) inside
     `CodeAtomRangeLoaded atom pl startOff endOff` + `GotSlotFrozen pl r1.target`. -/
@@ -3857,9 +4067,9 @@ theorem step_range_gotPair {onExit : ProcessOutcome → Prop}
   rcases hcases with
     ⟨hrange_g, hal_g, hwElf0, hwElf1⟩ | ⟨hrange_s, hwElf0, hwElf1⟩ | ⟨hrange_s, hwElf0, hwElf1⟩
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf g)
     have hdec1 := decode_ldstLo12Word_ldr64 (target := g) hw1_hdr hal_g
     rw [hw1_rd, hw1_rn, hzr_gpr, hsp_gpr] at hdec1
@@ -3877,9 +4087,9 @@ theorem step_range_gotPair {onExit : ProcessOutcome → Prop}
     rw [hidem, hpc8_eq]
     exact Reaches.mono_pre drop_slice_ctx hcont
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
-    rcases decode_adrpWord_eval rb hw0_hdr hrange_s with ⟨inst0, hdec0, hev0⟩
+    rcases decode_adrpWord_eval_base rb hw0_hdr hrange_s with ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf s)
     have hdec1 := decode_ldrToAddLo12Word (atom.wordAtRange startOff endOff (off + 4)) s
     rw [hw1_rd, hw1_rn, hsp_gpr] at hdec1
@@ -3894,10 +4104,10 @@ theorem step_range_gotPair {onExit : ProcessOutcome → Prop}
       (Reaches.mono_pre drop_slice_ctx hcont)
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
     refine Reaches.step_pure_in_ctx hcode0 halign0 decode_nopWord (evalPureInstr?_nop pc rb) ?_
-    rcases decode_adrWord_eval rb (adrTemplate_hdr rdBits) hrange_s with ⟨inst1, hdec1, hev1⟩
+    rcases decode_adrWord_eval_base rb (adrTemplate_hdr rdBits) hrange_s with ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [adrTemplate_extract0_5, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step an adjacent `ADRP :gottprel: + LDR :gottprel_lo12:` TLS IE pair inside `CodeAtomRangeLoaded`
     (either unrelaxed GOTTPREL load via `GotSlotFrozen` or IE->LE `MOVZ + MOVK` when
@@ -3955,9 +4165,9 @@ theorem step_range_tlsIePair {onExit : ProcessOutcome → Prop}
   · rcases hgot with hg0 | hgot_ctx
     · exact absurd hg0 hg_ne0
     · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
-      rcases decode_adrpWord_eval rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0⟩
+      rcases decode_adrpWord_eval_base rb hw0_hdr hrange_g with ⟨inst0, hdec0, hev0, hcpu0⟩
       rw [hw0_rd, hzr_gpr] at hev0
-      refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+      refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
       let rb1 := rb.writeReg64 (.gpr idx) (Arm64.Obj.pageOf g)
       have hdec1 := decode_ldstLo12Word_ldr64 (target := g) hw1_hdr hal_g
       rw [hw1_rd, hw1_rn, hzr_gpr, hsp_gpr] at hdec1
@@ -3975,13 +4185,13 @@ theorem step_range_tlsIePair {onExit : ProcessOutcome → Prop}
       rw [hidem, hpc8_eq]
       exact Reaches.mono_pre drop_slice_ctx hcont
   · rw [hwElf0] at hcode0; rw [hwElf1] at hcode1
-    rcases decode_tlsieMovzWord_eval (atom.wordAtRange startOff endOff off) pc s rb with
-      ⟨inst0, hdec0, hev0⟩
+    rcases decode_tlsieMovzWord_eval_base (atom.wordAtRange startOff endOff off) pc s rb with
+      ⟨inst0, hdec0, hev0, hcpu0⟩
     rw [hw0_rd, hzr_gpr] at hev0
-    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_
+    refine Reaches.step_pure_in_ctx hcode0 halign0 hdec0 hev0 ?_ hcpu0
     let rb1 := rb.writeReg64 (.gpr idx) (s &&& 0xffff0000#64)
-    rcases decode_tlsieMovkWord_eval (atom.wordAtRange startOff endOff (off + 4)) (pc + 4#64) s rb1 with
-      ⟨inst1, hdec1, hev1⟩
+    rcases decode_tlsieMovkWord_eval_base (atom.wordAtRange startOff endOff (off + 4)) (pc + 4#64) s rb1 with
+      ⟨inst1, hdec1, hev1, hcpu1⟩
     rw [hw1_rd, hzr_gpr] at hev1
     have hread1 := readReg64_writeReg64_gpr_self rb hrd_ne31 (s &&& 0xffff0000#64)
     have hcomb : ((s &&& 0xffff0000#64) &&& 0xffffffffffff0000#64) ||| (s &&& 0xffff#64) = s :=
@@ -3991,7 +4201,7 @@ theorem step_range_tlsIePair {onExit : ProcessOutcome → Prop}
     dsimp only [pc, base] at hev1
     rw [hread1, hcomb, hidem, hpc8_eq] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign4 hdec1 hev1
-      (Reaches.mono_pre drop_slice_ctx hcont)
+      (Reaches.mono_pre drop_slice_ctx hcont) hcpu1
 
 /-- Step a standalone `.adrpHi21` instruction from `CodeSingleRelocAt`. -/
 theorem step_singleReloc_adrp {onExit : ProcessOutcome → Prop}
@@ -4010,9 +4220,9 @@ theorem step_singleReloc_adrp {onExit : ProcessOutcome → Prop}
   have hsr := (singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
   simp only [singleRelocRealizesWord, hkind, Bool.and_eq_true, adrpInRangeBV_iff, beq_iff_eq] at hsr
   rcases hsr with ⟨hrange, rfl⟩
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) halign hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.adrpHi21Nc` instruction from `CodeSingleRelocAt`. -/
 theorem step_singleReloc_adrpNc {onExit : ProcessOutcome → Prop}
@@ -4033,9 +4243,9 @@ theorem step_singleReloc_adrpNc {onExit : ProcessOutcome → Prop}
   have hsr := (singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
   simp only [singleRelocRealizesWord, hkind, beq_iff_eq] at hsr
   subst hsr
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) halign hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.adrGotPage` instruction from `CodeSingleRelocAt`. -/
 theorem step_singleReloc_adrpGot {onExit : ProcessOutcome → Prop}
@@ -4054,9 +4264,9 @@ theorem step_singleReloc_adrpGot {onExit : ProcessOutcome → Prop}
   have hsr := (singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
   simp only [singleRelocRealizesWord, hkind, Bool.and_eq_true, adrpInRangeBV_iff, beq_iff_eq] at hsr
   rcases hsr with ⟨hrange, rfl⟩
-  rcases decode_adrpWord_eval rb hw0 hrange with ⟨inst, hdec, heval⟩
+  rcases decode_adrpWord_eval_base rb hw0 hrange with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) halign hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.addLo12` instruction from `CodeSingleRelocAt`. -/
 theorem step_singleReloc_addLo12 {onExit : ProcessOutcome → Prop}
@@ -4076,11 +4286,11 @@ theorem step_singleReloc_addLo12 {onExit : ProcessOutcome → Prop}
   have hsr := (singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
   simp only [singleRelocRealizesWord, hkind, beq_iff_eq] at hsr
   subst hsr
-  rcases decode_addLo12Word_eval
+  rcases decode_addLo12Word_eval_base
       (pc := pl.atomAddr atomId + BitVec.ofNat 64 off)
-      (target := pl.resolveTarget r.target r.addend) rb hw0 with ⟨inst, hdec, heval⟩
+      (target := pl.resolveTarget r.target r.addend) rb hw0 with ⟨inst, hdec, heval, hcpu⟩
   exact Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) halign hdec heval
-    (Reaches.mono_pre drop_slice_ctx hcont)
+    (Reaches.mono_pre drop_slice_ctx hcont) hcpu
 
 /-- Step a standalone `.ld64GotLo12Nc` instruction from `CodeSingleRelocAt` + `GotSlotFrozen`. -/
 theorem step_singleReloc_gotLdr {onExit : ProcessOutcome → Prop}

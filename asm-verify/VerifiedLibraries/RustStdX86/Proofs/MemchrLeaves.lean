@@ -14,7 +14,6 @@ public import ProofLib.X86.Object.ObjUnit
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
 
-meta import Lean
 import ProofLib.Core.V4.Tactics.ErasedStep
 import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
@@ -119,67 +118,6 @@ local macro "norm_l2" : tactic =>
   `(tactic| simp only [L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, List.length_nil,
     List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
     Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, evalBinOp, evalCmpPred, L2.cmpPredInvert])
-
-private theorem memchr_l2_block_eq (blkId : BlockId) (b0 bOut : V4Block)
-    (hGet : rNvNtNtCs9L9tuJX2du2_4core5slice6memchr14memchr_alignedL1Fn.blocks[blkId]? = some b0)
-    (hRaise : L2.raiseBlock .erased {} b0 = bOut) :
-    rNvNtNtCs9L9tuJX2du2_4core5slice6memchr14memchr_alignedCert.toMidFn.fn.blocks[blkId]? =
-      some bOut :=
-  L2.raiseFn_blocks_getElem?_eq_of_raiseBlock .erased
-    rNvNtNtCs9L9tuJX2du2_4core5slice6memchr14memchr_alignedL1Fn {} blkId (Or.inl rfl) hGet hRaise
-
-meta section
-open Lean Meta Elab Tactic
-
-/-- Enter a `memchr_aligned` L2 block by reducing ONLY that single block via `memchr_l2_block_eq`
-    (avoiding kernel re-evaluation of the 81-op SWAR block when stepping other blocks). -/
-private def runMemchrEnter : TacticM Unit := withMainContext do
-  let goal ← getMainGoal
-  let some (ops, pre, rhs0) ← extractProgEntails? (← instantiateMVars (← goal.getType))
-    | throwError "memchr_enter: goal is not an entailment"
-  let rhs ← whnfR rhs0
-  if !rhs.isAppOfArity ``wpBlockTerm 12 then
-    throwError "memchr_enter: RHS is not `wpBlockTerm`"
-  let ba := rhs.getAppArgs
-  let (fn, blkId, args) := (ba[5]!, ba[10]!, ba[11]!)
-  let some blkIdx ← evalNatLit? blkId | throwError "memchr_enter: non-literal block id"
-  let l1Fn := mkConst ``rNvNtNtCs9L9tuJX2du2_4core5slice6memchr14memchr_alignedL1Fn
-  let l1Lookup ← whnfDefault (← mkAppM ``GetElem?.getElem? #[mkApp (mkConst ``V4Fn.blocks) l1Fn, mkNatLit blkIdx])
-  if !l1Lookup.isAppOfArity ``Option.some 2 then
-    throwError "memchr_enter: L1 block lookup failed"
-  let someL1 := l1Lookup.getAppArgs
-  let b0 := someL1[1]!
-  let emptyHints ← elabTerm (← `(({} : ProofLib.V4.L2.L2Hints))) (some (mkConst ``L2.L2Hints))
-  let blkW ← whnfDefault (mkApp3 (mkConst ``L2.raiseBlock) (mkConst ``LeakModel.erased) emptyHints b0)
-  let paramsRed ← whnfDefault (mkApp (mkConst ``V4Block.params) blkW)
-  let opsRed ← whnfDefault (mkApp (mkConst ``V4Block.ops) blkW)
-  let termRed ← whnfDefault (mkApp (mkConst ``V4Block.term) blkW)
-  let bOut := mkApp3 (mkConst ``V4Block.mk) paramsRed opsRed termRed
-  let hGet ← mkEqRefl l1Lookup
-  let hRaise ← mkEqRefl bOut
-  let hBlk := mkApp5 (mkConst ``memchr_l2_block_eq) (mkNatLit blkIdx) b0 bOut hGet hRaise
-  let (argElems, _) ← unpackListPrefix args
-  let revArgs := packListPrefix (mkConst ``Val) argElems.reverse none
-  let hRev ← mkEqRefl revArgs
-  let jumpFn := mkAppN (mkConst ``wpBlockTerm)
-    #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, ba[4]!, fn, ba[6]!, ba[7]!, ba[8]!, ba[9]!]
-  let valListTy := mkApp (mkConst ``List [0]) (mkConst ``Val)
-  let kLam ← withLocalDeclD `env' valListTy fun env' =>
-    mkLambdaFVars #[env'] (mkAppN (mkConst ``wpTerm)
-      #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, blkId, jumpFn, ba[7]!, ba[8]!, termRed, env'])
-  let nextWp := mkAppN (mkConst ``wpOps)
-    #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, ba[4]!, ba[6]!, ba[9]!, opsRed, revArgs, kLam]
-  let mv ← mkFreshExprMVar (mkApp4 (mkConst ``AtomSep.IPM.IpmLogic.Entails) ops.propTy ops.logic pre nextWp)
-  goal.assign (mkAppN (mkConst ``wpBlockTerm_enter_erased_eq)
-    #[ops.propTy, ba[1]!, ba[3]!, ba[4]!, fn, ba[6]!, ba[7]!, ba[8]!, ba[9]!,
-      blkId, args, revArgs, bOut, pre, hBlk, hRev, mv])
-  replaceMainGoal [mv.mvarId!]
-  restoreConcreteEntailsGoal
-
-end
-
-local syntax "memchr_enter" : tactic
-local elab_rules : tactic | `(tactic| memchr_enter) => runMemchrEnter
 
 private theorem leBytes64_word64OfBytesLE {bs : List (BitVec 8)} {off : Nat}
     (h8 : off + 8 ≤ bs.length) :
@@ -651,7 +589,6 @@ public section
          | none => rets = [.int .w64 0#64, .int .w64 (BitVec.ofNat 64 bs.length)]⌝ ∗
         X86.ptsTo dataPtr dq bs }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `core::slice::memchr::memchr_aligned`. -/
 theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -726,7 +663,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           (fun o _ => runCfg.onExit o) 14
           [.int .w64 0#64, .int .w64 (BitVec.ofNat 64 bs.length)] := by
       intro hNone
-      memchr_enter
       prog_steps
       refine X86.Entails.trans ?_ (X86.bupd_intro _)
       rw [X86.emp_sepConj, hNone]
@@ -736,7 +672,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         res ⊢ wpBlockTerm arch .erased env.toV4 env.callCfg fn ab post post
           (fun o _ => runCfg.onExit o) 15 [.int .w64 (BitVec.ofNat 64 cur)] := by
       intro cur hSome
-      memchr_enter
       prog_steps
       refine X86.Entails.trans ?_ (X86.bupd_intro _)
       rw [X86.emp_sepConj, hSome]
@@ -745,7 +680,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         res ⊢ wpBlockTerm arch .erased env.toV4 env.callCfg fn ab post post
           (fun o _ => runCfg.onExit o) 16 [.int .w64 (BitVec.ofNat 64 cur)] := by
       intro cur hSome
-      memchr_enter
       prog_steps
       refine X86.Entails.trans ?_ (X86.bupd_intro _)
       rw [X86.emp_sepConj, hSome]
@@ -763,8 +697,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       | succ k ih =>
         intro cur hEq hLt hInv
         dsimp only [res]
-        memchr_enter
-        prog_steps 2
+        prog_steps 3
         norm_l2
         rw_lhs [ptsTo_split_byte (cur := cur) hLt hLenLt]
         prog_steps
@@ -773,7 +706,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         · refine sep_ite_true (by simp [hMatch]) ?_
           exact hBlk15 cur (hInv.trans (findFirstByteFrom_step_eq hLt hMatch))
         · refine sep_ite_false (by simp [beq_eq_false_iff_ne, hMatch]) ?_
-          memchr_enter
           prog_steps
           norm_l2
           have hNext64 : BitVec.ofNat 64 cur + 1#64 = BitVec.ofNat 64 (cur + 1) := by
@@ -802,7 +734,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           [.int .w64 (BitVec.ofNat 64 bs.length), .int .w64 (BitVec.ofNat 64 cur),
            .int .w64 dataPtr, .int .w64 needle] := by
       intro cur hLe hInv
-      memchr_enter
       prog_steps
       by_cases hEnd : cur = bs.length
       · subst hEnd
@@ -815,8 +746,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLenLt,
             Nat.mod_eq_of_lt (show cur < 2 ^ 64 by omega)] at hTo
           omega
-        · memchr_enter
-          prog_steps 2
+        · prog_steps 3
           exact hBlk12 (bs.length - cur) cur (by omega) (by omega) hInv
     -- Block 8: 16-byte SWAR main loop (`cur + 16 ≤ bs.length`)
     let repNeedle : BitVec 64 := (0x0101010101010100#64 + 1#64) * (needle.truncate 8).zeroExtend 64
@@ -834,8 +764,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         intro cur hEq h16 hInv
         dsimp only [res]
         -- Load first 8-byte word at `dataPtr + cur`
-        memchr_enter
-        prog_steps 2
+        prog_steps 3
         norm_l2
         rw_lhs [ptsTo_split_word64 (cur := cur) (by omega) hLenLt]
         prog_steps
@@ -844,11 +773,11 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         rw_lhs [ptsTo_split_word64 (cur := cur + 8) (by omega) hLenLt]
         rw_lhs [show dataPtr + BitVec.ofNat 64 (cur + 8) =
             dataPtr + BitVec.ofNat 64 cur + 8#64 by
-            rw [BitVec.ofNat_add]; bv_omega]
+            rw [BitVec.ofNat_add, BitVec.add_assoc]]
         prog_steps
         rw_lhs [show dataPtr + BitVec.ofNat 64 cur + 8#64 =
             dataPtr + BitVec.ofNat 64 (cur + 8) by
-            rw [BitVec.ofNat_add]; bv_omega]
+            rw [BitVec.ofNat_add, BitVec.add_assoc]]
         rw_lhs [← ptsTo_split_word64 (cur := cur + 8) (by omega) hLenLt]
         -- Branch on SWAR mask test
         by_cases hHit :
@@ -859,7 +788,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         · refine sep_ite_false (by simp [hHit]) ?_
           have hNone16 := swar16_no_match h16 hHit
           have hInv' := hInv.trans (findFirstByteFrom_step_range h16 hNone16)
-          memchr_enter
           prog_steps
           have hAdd16 : BitVec.ofNat 64 cur + 0x10#64 = BitVec.ofNat 64 (cur + 16) := by
             rw [← BitVec.ofNat_add]
@@ -890,8 +818,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           [.int .w64 end16, .int .w64 (BitVec.ofNat 64 bs.length),
            .int .w64 (BitVec.ofNat 64 cur), .int .w64 dataPtr, .int .w64 needle] := by
       intro cur h16 hInv
-      memchr_enter
-      prog_steps 2
+      prog_steps 3
       exact hBlk8 (bs.length - cur) cur (by omega) h16 hInv
     -- Block 6: dispatch from prefix end to SWAR (B7) or suffix (B10)
     have hBlk6 : ∀ (prefixEnd : Nat), prefixEnd ≤ bs.length →
@@ -901,7 +828,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           [.int .w64 (BitVec.ofNat 64 bs.length), .int .w64 (BitVec.ofNat 64 prefixEnd),
            .int .w64 dataPtr, .int .w64 needle] := by
       intro prefixEnd hLe hInv
-      memchr_enter
       prog_steps
       norm_l2
       by_cases h16 : prefixEnd + 16 ≤ bs.length
@@ -935,8 +861,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         intro cur hPrefLe hEq hLt hInv
         have hCurLt : cur < bs.length := by omega
         dsimp only [res]
-        memchr_enter
-        prog_steps 2
+        prog_steps 3
         norm_l2
         rw_lhs [ptsTo_split_byte (cur := cur) hCurLt hLenLt]
         prog_steps
@@ -945,7 +870,6 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         · refine sep_ite_true (by simp [hMatch]) ?_
           exact hBlk16 cur (hInv.trans (findFirstByteFrom_step_eq hCurLt hMatch))
         · refine sep_ite_false (by simp [beq_eq_false_iff_ne, hMatch]) ?_
-          memchr_enter
           prog_steps
           norm_l2
           have hNext64 : BitVec.ofNat 64 cur + 1#64 = BitVec.ofNat 64 (cur + 1) := by
@@ -967,19 +891,16 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
             refine sep_ite_false (by rw [hNext64, hEqEnd]; simp) ?_
             exact hBlk6 prefixEnd hPrefLe (hEqEnd ▸ hInv')
     -- Entry Block 0 -> Block 1 (aligned) or Block 2 (unaligned)
-    memchr_enter
     prog_steps
     norm_l2
     have hAlignLe : (((dataPtr + 7#64) &&& 0xfffffffffffffff8#64) - dataPtr).toNat ≤ 7 :=
       alignOff_toNat_le_seven dataPtr
     by_cases hAligned : ((dataPtr + 7#64) &&& 0xfffffffffffffff8#64) = dataPtr
     · refine sep_ite_false (by simp [hAligned]) ?_
-      memchr_enter
-      prog_steps 2
+      prog_steps 3
       rw [hEnd16]
       exact hBlk7 0 (by omega) rfl
     · refine sep_ite_true (by simp [bne_iff_ne, hAligned]) ?_
-      memchr_enter
       prog_steps
       have hUltFalse :
           BitVec.ult (BitVec.ofNat 64 bs.length) (((dataPtr + 7#64) &&& 0xfffffffffffffff8#64) - dataPtr) = false := by
@@ -994,8 +915,7 @@ theorem memchrAligned_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLenLt] at hTo
         omega
       · simp only [hUltFalse, Bool.false_eq_true, ↓reduceIte]
-        memchr_enter
-        prog_steps 2
+        prog_steps 3
         let alignOff := ((dataPtr + 7#64) &&& 0xfffffffffffffff8#64) - dataPtr
         have hAlignPos : 0 < alignOff.toNat := by
           have hNe0 : alignOff.toNat ≠ 0 := by

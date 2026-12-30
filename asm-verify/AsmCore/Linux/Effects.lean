@@ -157,6 +157,17 @@ def readLogicalCStringAux {V : Type} [VmMeta V] (m : Mem V) (ptr : BitVec 64) :
       if b == 0#8 then some (String.ofList acc.reverse)
       else readLogicalCStringAux m (ptr + 1#64) fuel (Char.ofNat b.toNat :: acc)
 
+/-- Count the number of readable bytes scanned by a bounded NUL-terminated string read
+    (`strndup_user` / `readAnonVmaNameAux`) starting at `ptr` for up to `fuel` bytes:
+    stops at the first unreadable byte (0 bytes counted for the faulting byte) or after the
+    first NUL byte (inclusive), returning `fuel` when all `fuel` bytes are readable and non-NUL. -/
+def readLogicalCStringLen {V : Type} [VmMeta V] (m : Mem V) (ptr : BitVec 64) : Nat → Nat
+  | 0 => 0
+  | fuel + 1 =>
+    if !m.canRead ptr 1 then 0
+    else if m.read8 ptr == 0#8 then 1
+    else 1 + readLogicalCStringLen m (ptr + 1#64) fuel
+
 /-- Read a NUL-terminated raw byte sequence (up to `fuel` bytes) from `m`, or `none` on fault. -/
 def readLogicalCBytesAux {V : Type} [VmMeta V] (m : Mem V) (ptr : BitVec 64) :
     Nat → List (BitVec 8) → Option (List (BitVec 8))
@@ -186,6 +197,19 @@ def readLogicalIovWriteBytes {V : Type} [VmMeta V] (vaLimit : Nat) (m : Mem V) :
   | [] => some []
   | (base, len) :: rest =>
     match readLogicalWriteBuf vaLimit m base len, readLogicalIovWriteBytes vaLimit m rest with
+    | some bs, some bss => some (bs ++ bss)
+    | _, _ => none
+
+/-- Concatenate at most `rem` pointed-to bytes of a `writev` iovec array from `m`, stopping once
+    `rem = 0` so partial `writev` returns never read past the transferred prefix. -/
+def readLogicalIovWriteBytesN {V : Type} [VmMeta V] (vaLimit : Nat) (m : Mem V) :
+    List (BitVec 64 × BitVec 64) → Nat → Option (List (BitVec 8))
+  | _, 0 => some []
+  | [], _ => some []
+  | (base, len) :: rest, rem =>
+    let n := min len.toNat rem
+    match readLogicalWriteBuf vaLimit m base (BitVec.ofNat 64 n),
+          readLogicalIovWriteBytesN vaLimit m rest (rem - n) with
     | some bs, some bss => some (bs ++ bss)
     | _, _ => none
 

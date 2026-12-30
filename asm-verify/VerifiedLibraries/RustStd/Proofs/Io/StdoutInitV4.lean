@@ -9,10 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.Io.StdoutInitV4
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutV4Helpers
 
 set_option autoImplicit false

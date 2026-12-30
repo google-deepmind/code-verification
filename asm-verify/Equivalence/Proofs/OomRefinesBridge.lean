@@ -74,9 +74,9 @@ private theorem setPhysMemAvail_self_local (s : State) :
 
 private theorem processPartialRunsTo_noOom_of_oomTrue
     {prog : Program} {s0 : State} {post : ProcessOutcome → Prop}
-    (hpart : ProcessPartialRunsTo prog s0 post (fun _ => True))
+    (hpart : SingleProcessPartialRunsTo prog s0 post (fun _ => True))
     (hNoOom : ∀ s, Steps prog s0 s → s.status ≠ .OutOfMemory) :
-    ProcessPartialRunsTo prog s0 post (fun _ => False) := by
+    SingleProcessPartialRunsTo prog s0 post (fun _ => False) := by
   intro s tr hst
   obtain ⟨halw, hstep⟩ := hpart s tr hst
   refine ⟨halw, ?_⟩
@@ -86,7 +86,7 @@ private theorem processPartialRunsTo_noOom_of_oomTrue
   · exact Or.inr (Or.inr h)
 
 private theorem no_wrong_and_no_oom_of_partialRunsTo {s0 : State}
-    (hpart : ProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False)) :
+    (hpart : SingleProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False)) :
     (∀ sf, Steps Program.linux s0 sf → ¬ IsWrongState sf) ∧
     (∀ sf, Steps Program.linux s0 sf → sf.status ≠ .OutOfMemory) := by
   constructor
@@ -194,31 +194,32 @@ public theorem elfInteractiveRefines_of_oomTrue_and_budgeted_limit
     {beh : ProcessInputs → InteractiveBehavior}
     {obs : Observer StdioEvent StdioOutcome}
     {memLim : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (hLim : ∀ inp0, pre inp0 → MemLimit.finite (budgetB inp0) ≤ memLim inp0.init.physMemAvail)
     (hObs : IsStdioFsObserver obs)
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractiveBehaviorDemonic elfA
       (fun inputs chunks => pre inputs ∧ chunks = [inputs.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => True))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => True) cpuPre)
     (hB : ElfRefinesInteractiveBehaviorDemonic elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hbeh_mem : ∀ inp0 m, pre inp0 → beh (withPhysMem m inp0) = beh inp0) :
-    ElfInteractiveRefines elfB elfA pre obs memLim := by
+    ElfInteractiveRefines elfB elfA pre obs memLim cpuPre := by
   have hMono : ∀ s₁ s₂, Step Program.linux s₁ s₂ →
       channelTrace s₁.trace <+: channelTrace s₂.trace :=
     fun _ _ h => channelTrace_prefix_of_prefix (step_pureMem_trace_prefix h)
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs hpre => ?_⟩
-  obtain ⟨s0A, hloadA_I, hpartA, hbodyA⟩ := hrunA inputs [inputs.stdin] ⟨hpre, rfl⟩
-  have hloadA : imgA.loadState inputs = .ok s0A := by
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0A, hloadA_I, hpartA, hbodyA⟩ := hrunA cpu hcpu inputs [inputs.stdin] ⟨hpre, rfl⟩ hauxv
+  have hloadA : imgA.loadState inputs cpu = .ok s0A := by
     rw [loadStateQueued_singleton] at hloadA_I; exact hloadA_I
   let inpB := withPhysMem (budgetB inputs) inputs
   obtain ⟨s0B_min, hloadB_I, hpartB_min, hbodyB_min⟩ :=
-    hrunB inpB [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩
-  have hloadB_min : imgB.loadState inpB = .ok s0B_min := by
+    hrunB cpu hcpu inpB [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩ hauxv
+  have hloadB_min : imgB.loadState inpB cpu = .ok s0B_min := by
     have hsin : inpB.stdin = inputs.stdin := rfl
     rw [← hsin, loadStateQueued_singleton] at hloadB_I; exact hloadB_I
   obtain ⟨hNoWrongB_min_st, hNoOomB_min_st⟩ := no_wrong_and_no_oom_of_partialRunsTo hpartB_min
@@ -228,14 +229,14 @@ public theorem elfInteractiveRefines_of_oomTrue_and_budgeted_limit
   obtain ⟨_, _, hIffB_min⟩ :=
     hasBehavior_iff_of_refinesBehaviorDemonic hObs hMono hpartB_min hbodyB'
   refine ⟨s0A, hloadA, budgetB inputs, hLim inputs hpre, fun mB hmB => ?_⟩
-  have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB
+  have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB cpu
   have hwpEq : { inpB with init := { inpB.init with physMemAvail := mB } } =
       withPhysMem mB inputs := rfl
   rw [hwpEq, hloadB_min] at hmapB
   let s0B := s0B_min.setPhysMemAvail mB
-  have hloadB : imgB.loadState (withPhysMem mB inputs) = .ok s0B := hmapB
+  have hloadB : imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B := hmapB
   have hs0B_min_eq : s0B_min = s0B.setPhysMemAvail (budgetB inputs) := by
-    have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs)
+    have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs) cpu
     have hwpSelf : { inpB with init := { inpB.init with physMemAvail := budgetB inputs } } =
         inpB := rfl
     rw [hwpSelf, hloadB_min] at hmapSelf
@@ -277,17 +278,18 @@ public theorem elfInteractiveRefines_of_oomTrue_and_budgeted
     {pre : ProcessInputs → Prop}
     {beh : ProcessInputs → InteractiveBehavior}
     {obs : Observer StdioEvent StdioOutcome}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (hObs : IsStdioFsObserver obs)
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractiveBehaviorDemonic elfA
       (fun inputs chunks => pre inputs ∧ chunks = [inputs.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => True))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => True) cpuPre)
     (hB : ElfRefinesInteractiveBehaviorDemonic elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hbeh_mem : ∀ inp0 m, pre inp0 → beh (withPhysMem m inp0) = beh inp0) :
-    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit :=
+    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit cpuPre :=
   elfInteractiveRefines_of_oomTrue_and_budgeted_limit budgetB (fun _ _ => trivial) hObs hStepShift
     hA hB hbeh_mem
 
@@ -300,35 +302,36 @@ public theorem elfInteractiveRefines_of_budgeted_limit
     {beh : ProcessInputs → InteractiveBehavior}
     {obs : Observer StdioEvent StdioOutcome}
     {memLim : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (budgetA budgetB : ProcessInputs → Nat)
     (hLim : ∀ inp0, pre inp0 → MemLimit.finite (budgetB inp0) ≤ memLim inp0.init.physMemAvail)
     (hObs : IsStdioFsObserver obs)
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractiveBehaviorDemonic elfA
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetA inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hB : ElfRefinesInteractiveBehaviorDemonic elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hbeh_mem : ∀ inp0 m, pre inp0 → beh (withPhysMem m inp0) = beh inp0) :
-    ElfInteractiveRefines elfB elfA pre obs memLim := by
+    ElfInteractiveRefines elfB elfA pre obs memLim cpuPre := by
   have hMono : ∀ s₁ s₂, Step Program.linux s₁ s₂ →
       channelTrace s₁.trace <+: channelTrace s₂.trace :=
     fun _ _ h => channelTrace_prefix_of_prefix (step_pureMem_trace_prefix h)
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs hpre => ?_⟩
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs hpre hauxv => ?_⟩
   obtain ⟨s0A_bud, hloadA_bud_I, hpartA_bud, hbodyA_bud⟩ :=
-    hrunA (withPhysMem (budgetA inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩
-  have hloadA_bud : imgA.loadState (withPhysMem (budgetA inputs) inputs) = .ok s0A_bud := by
+    hrunA cpu hcpu (withPhysMem (budgetA inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩ hauxv
+  have hloadA_bud : imgA.loadState (withPhysMem (budgetA inputs) inputs) cpu = .ok s0A_bud := by
     have hsin : (withPhysMem (budgetA inputs) inputs).stdin = inputs.stdin := rfl
     rw [← hsin, loadStateQueued_singleton] at hloadA_bud_I
     exact hloadA_bud_I
-  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs)
-  change imgA.loadState (withPhysMem (budgetA inputs) inputs) =
-      (imgA.loadState inputs).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
+  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs) cpu
+  change imgA.loadState (withPhysMem (budgetA inputs) inputs) cpu =
+      (imgA.loadState inputs cpu).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
   rw [hloadA_bud] at hmapA
-  cases hloadA : imgA.loadState inputs with
+  cases hloadA : imgA.loadState inputs cpu with
   | error e =>
     rw [hloadA] at hmapA
     cases hmapA
@@ -338,8 +341,8 @@ public theorem elfInteractiveRefines_of_budgeted_limit
       simpa [Except.map] using hmapA
     let inpB := withPhysMem (budgetB inputs) inputs
     obtain ⟨s0B_min, hloadB_I, hpartB_min, hbodyB_min⟩ :=
-      hrunB inpB [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩
-    have hloadB_min : imgB.loadState inpB = .ok s0B_min := by
+      hrunB cpu hcpu inpB [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩ hauxv
+    have hloadB_min : imgB.loadState inpB cpu = .ok s0B_min := by
       have hsin : inpB.stdin = inputs.stdin := rfl
       rw [← hsin, loadStateQueued_singleton] at hloadB_I
       exact hloadB_I
@@ -356,14 +359,14 @@ public theorem elfInteractiveRefines_of_budgeted_limit
     obtain ⟨_, _, hIffB_min⟩ :=
       hasBehavior_iff_of_refinesBehaviorDemonic hObs hMono hpartB_min hbodyB'
     refine ⟨s0A, rfl, budgetB inputs, hLim inputs hpre, fun mB hmB => ?_⟩
-    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB
+    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB cpu
     have hwpEq : { inpB with init := { inpB.init with physMemAvail := mB } } =
         withPhysMem mB inputs := rfl
     rw [hwpEq, hloadB_min] at hmapB
     let s0B := s0B_min.setPhysMemAvail mB
-    have hloadB : imgB.loadState (withPhysMem mB inputs) = .ok s0B := hmapB
+    have hloadB : imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B := hmapB
     have hs0B_min_eq : s0B_min = s0B.setPhysMemAvail (budgetB inputs) := by
-      have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs)
+      have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs) cpu
       have hwpSelf : { inpB with init := { inpB.init with physMemAvail := budgetB inputs } } =
           inpB := rfl
       rw [hwpSelf, hloadB_min] at hmapSelf
@@ -407,6 +410,7 @@ public theorem elfInteractiveRefines_of_budgeted_scaled
     {pre : ProcessInputs → Prop}
     {beh : ProcessInputs → InteractiveBehavior}
     {obs : Observer StdioEvent StdioOutcome}
+    {cpuPre : CpuProfile → Prop}
     (mult add : Nat)
     (budgetA budgetB : ProcessInputs → Nat)
     (hMemA : ∀ inp0, pre inp0 → budgetA inp0 ≤ inp0.init.physMemAvail)
@@ -415,12 +419,12 @@ public theorem elfInteractiveRefines_of_budgeted_scaled
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractiveBehaviorDemonic elfA
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetA inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hB : ElfRefinesInteractiveBehaviorDemonic elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hbeh_mem : ∀ inp0 m, pre inp0 → beh (withPhysMem m inp0) = beh inp0) :
-    ElfInteractiveRefines elfB elfA pre obs (MemLimit.scaled mult add) :=
+    ElfInteractiveRefines elfB elfA pre obs (MemLimit.scaled mult add) cpuPre :=
   elfInteractiveRefines_of_budgeted_limit budgetA budgetB
     (fun inp0 hpre => by
       change budgetB inp0 ≤ mult * inp0.init.physMemAvail + add

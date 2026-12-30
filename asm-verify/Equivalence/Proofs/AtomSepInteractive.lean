@@ -92,8 +92,9 @@ public theorem map_toChannelEvent_stdioChannelTrace (tr : List TraceEvent) :
       exact ih
 
 /-- Running state poised directly at an aligned executable `SVC #0` (`SYS_EXIT` or
-    `SYS_EXIT_GROUP`) whose exit code, final filesystem entries, remaining unread `stdin`, and
-    individual-byte visible channel trace match `m : InteractiveModel` (with `m.signal = none`). -/
+    `SYS_EXIT_GROUP`) with no pending SVE `MOVPRFX`, whose exit code, final filesystem entries,
+    remaining unread `stdin`, and individual-byte visible channel trace match
+    `m : InteractiveModel` (with `m.signal = none`). -/
 @[expose] public def ExitReadyFor (m : InteractiveModel) (u : State) : Prop :=
   u.status = .Running ∧
   u.pc.toNat % 4 = 0 ∧
@@ -105,21 +106,8 @@ public theorem map_toChannelEvent_stdioChannelTrace (tr : List TraceEvent) :
   m.signal = none ∧
   u.os.fs.entries = m.fsEntries ∧
   u.os.fs.unreadStdin = m.unreadStdin ∧
-  channelTrace u.trace = m.channels
-
-private theorem wrapSvcState_exited (u : State) (code : BitVec 64) :
-    Arm64.wrapSvcState u (u.setStatus (.Exited code)) = u.setStatus (.Exited code) := by
-  rcases u with ⟨gprs, vregs, sp, pc, pstate, mem, tpidr, fpsr, fpcr, tbi0, dit, excl, sve, icache, status, os⟩
-  rcases mem with ⟨cells⟩
-  simp only [Arm64.wrapSvcState, CpuState.setStatus]
-  congr 1
-  · congr 1
-    funext a
-    split <;> rfl
-  · funext a
-    split
-    · rename_i h; simp only [Bool.and_eq_true, beq_iff_eq] at h; exact h.2.symm
-    · rfl
+  channelTrace u.trace = m.channels ∧
+  u.sve.pendingMovprfx = none
 
 private theorem syscall_standard_exit_iff {u sRaw : State}
     (hnr : u.readReg64 .x8 = SYS_EXIT ∨ u.readReg64 .x8 = SYS_EXIT_GROUP) :
@@ -141,34 +129,36 @@ private theorem exitReadyFor_step {m : InteractiveModel} {u : State}
     (hu : ExitReadyFor m u) :
     (∃ s', Step Program.pureMem u s') ∧
     (∀ s', Step Program.pureMem u s' →
-      ∃ out, ProcessTerminatedOutcome s' out ∧
+      ∃ out, SingleTerminatedOutcome s' out ∧
         out.exitCode = m.exitCode ∧
         out.signal = m.signal ∧
         out.fs.entries = m.fsEntries ∧
         s'.os.fs.unreadStdin = m.unreadStdin ∧
         channelTrace s'.trace = m.channels) := by
-  obtain ⟨hrun, halign, hexec, hword, hic, hnr, hx0, hsig, hfs, hunread, hch⟩ := hu
+  obtain ⟨hrun, halign, hexec, hword, hic, hnr, hx0, hsig, hfs, hunread, hch, hmov⟩ := hu
   have hfetch : Program.pureMem.fetchState u = some (.system false 0#16) := by
     unfold CpuProgram.fetchState CpuProgram.fetchMem
     simp only [hic, halign, hexec, hword, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     decide
-  have hstepEx : Step Program.pureMem u (u.setStatus (.Exited m.exitCode)) := by
-    refine Step.exec_svc hrun hfetch ⟨u.setStatus (.Exited m.exitCode), u.sve, ?_, rfl, ?_⟩
-    · change Arm64.Syscall.standard u (u.setStatus (.Exited m.exitCode))
-      rw [syscall_standard_exit_iff hnr, hx0]
-    · rw [wrapSvcState_exited]; rfl
+  have hstepEx : Step Program.pureMem u
+      { Arm64.wrapSvcState u (u.setStatus (.Exited m.exitCode)) with sve := u.sve } := by
+    refine Step.exec_svc hrun hfetch hmov
+      ⟨u.setStatus (.Exited m.exitCode), u.sve, ?_, rfl, hmov, rfl⟩
+    change Arm64.Syscall.standard u (u.setStatus (.Exited m.exitCode))
+    rw [syscall_standard_exit_iff hnr, hx0]
   refine ⟨⟨_, hstepEx⟩, fun s' hstep => ?_⟩
   cases hstep with
-  | exec _ hfetch' hnot =>
+  | exec _ hfetch' hnot _ =>
     rw [hfetch] at hfetch'; cases hfetch'; exact False.elim (hnot rfl)
   | halt_unmapped _ hfetch' =>
     rw [hfetch] at hfetch'; nomatch hfetch'
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', hstd, _hvl, hs'⟩
+  | exec_svc_movprfx _ _ hmp =>
+    rw [hmov] at hmp; cases hmp
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', hstd, _hvl, _hmp', hs'⟩
     change Arm64.Syscall.standard u sRaw at hstd
     rw [syscall_standard_exit_iff hnr, hx0] at hstd
     subst hstd
-    rw [wrapSvcState_exited] at hs'
     subst hs'
     refine ⟨ProcessOutcome.ofOsState m.exitCode u.os, Or.inl ⟨m.exitCode, rfl, rfl⟩,
       rfl, hsig.symm, hfs, hunread, hch⟩
@@ -192,11 +182,12 @@ public theorem execAt_stop_exitReadyFor {onExit : ProcessOutcome → Prop} {pc :
       AtomSep.stdinInteractive pos avail queue kIn kOut kErr closed ∗
       AtomSep.channelTrace evs ∗ AtomSep.fsEntries dq entries) ⊢
       AtomSep.ExecAt onExit pc := by
-  refine AtomSep.ExecAt.stop_interactive_exit fun u hrun hpc hrb hexec hword hic huUnread huCh huFs => ?_
+  refine AtomSep.ExecAt.stop_interactive_exit_movprfx
+    fun u hrun hpc hrb hexec hword hic huUnread huCh huFs huMov => ?_
   have hx8 : u.readReg64 .x8 = rb.x8 := by rw [← hrb]; rfl
   have hx0 : u.readReg64 .x0 = rb.x0 := by rw [← hrb]; rfl
   refine ⟨hrun, hpc ▸ halign, hpc ▸ hexec, hpc ▸ hword, hpc ▸ hic, hx8 ▸ hnr, hx0 ▸ hcode, hsig,
-    huFs.trans hfs, huUnread.trans hunread, ?_⟩
+    huFs.trans hfs, huUnread.trans hunread, ?_, huMov⟩
   rw [← map_toChannelEvent_stdioChannelTrace, huCh, hch]
 
 /-- Close an `AtomSep.Reaches` goal at an aligned `SVC #0` exit instruction in interactive mode
@@ -230,23 +221,25 @@ public theorem elfRefinesInteractive_of_execAt
     {elf : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
+    {cpuPre : CpuProfile → Prop}
     {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
     (hparse : ElfImage.parse elf = .ok img)
-    (hrun : ∀ inputs stdinChunks, pre inputs stdinChunks →
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
       inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
       inputs.init.rlimits = {} ∧
-      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0 ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
         let s0' : State :=
-          { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
         (AtomSep.fullStateWorldInteractiveAt g s0' ∗
           AtomSep.stopAllowed (ExitReadyFor (model inputs stdinChunks))) ⊢
           AtomSep.ExecAt (fun _ => False) img.entry) :
-    ElfRefinesInteractive elf pre model Program.pureMem := by
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨htop, hrlim, s0, hload, hexec⟩ := hrun inputs stdinChunks hpre
+    ElfRefinesInteractive elf pre model Program.pureMem cpuPre := by
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨htop, hrlim, s0, hload, hexec⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   let s0' : State :=
-    { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-  have hloadI : loadStateQueued img inputs stdinChunks = .ok s0' := by
+    { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+  have hloadI : loadStateQueued img inputs stdinChunks cpu = .ok s0' := by
     unfold loadStateQueued
     rw [hload]
   have hadeq := AtomSep.elf_loadState_setStdinQueue_adequacy_interactive_stop_at g
@@ -268,21 +261,88 @@ public theorem elfRefinesInteractive_of_reaches_exit
     {elf : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
+    {cpuPre : CpuProfile → Prop}
     {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
     (hparse : ElfImage.parse elf = .ok img)
-    (hrun : ∀ inputs stdinChunks, pre inputs stdinChunks →
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
       inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
       inputs.init.rlimits = {} ∧
-      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0 ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
         let s0' : State :=
-          { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
         AtomSep.Reaches (fun _ => False) img.entry
           (AtomSep.fullStateWorldInteractiveAt g s0' ∗
             AtomSep.stopAllowed (ExitReadyFor (model inputs stdinChunks)))
           (fun _ => ⌜False⌝)) :
-    ElfRefinesInteractive elf pre model Program.pureMem := by
-  refine elfRefinesInteractive_of_execAt g hparse fun inputs stdinChunks hpre => ?_
-  obtain ⟨htop, hrlim, s0, hload, hreaches⟩ := hrun inputs stdinChunks hpre
+    ElfRefinesInteractive elf pre model Program.pureMem cpuPre := by
+  refine elfRefinesInteractive_of_execAt g hparse fun cpu hcpu inputs stdinChunks hpre hauxv => ?_
+  obtain ⟨htop, hrlim, s0, hload, hreaches⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
+  refine ⟨htop, hrlim, s0, hload, ?_⟩
+  exact AtomSep.Reaches.to_execAt hreaches (fun _ => AtomSep.pure_elim False.elim)
+
+/-- `CpuProfile`-aware variant of `elfRefinesInteractive_of_execAt`, minting persistent
+    `AtomSep.cpuProfileOwn s0.cpu` alongside `AtomSep.fullStateWorldInteractiveAt g s0'`. -/
+public theorem elfRefinesInteractive_of_execAt_cpu
+    {elf : List (BitVec 8)}
+    {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
+    {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
+    {cpuPre : CpuProfile → Prop}
+    {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
+    (hparse : ElfImage.parse elf = .ok img)
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
+      inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
+      inputs.init.rlimits = {} ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
+        let s0' : State :=
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+        ((AtomSep.fullStateWorldInteractiveAt g s0' ∗ AtomSep.cpuProfileOwn s0.cpu) ∗
+          AtomSep.stopAllowed (ExitReadyFor (model inputs stdinChunks))) ⊢
+          AtomSep.ExecAt (fun _ => False) img.entry) :
+    ElfRefinesInteractive elf pre model Program.pureMem cpuPre := by
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨htop, hrlim, s0, hload, hexec⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
+  let s0' : State :=
+    { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+  have hloadI : loadStateQueued img inputs stdinChunks cpu = .ok s0' := by
+    unfold loadStateQueued
+    rw [hload]
+  have hadeq := AtomSep.elf_loadState_setStdinQueue_adequacy_interactive_stop_at_cpu g
+    (inputs := { inputs with stdin := stdinChunks.headD [] })
+    (queue := stdinChunks.drop 1)
+    (onStop := ExitReadyFor (model inputs stdinChunks))
+    (P := fun sf out =>
+      out.exitCode = (model inputs stdinChunks).exitCode ∧
+      out.signal = (model inputs stdinChunks).signal ∧
+      out.fs.entries = (model inputs stdinChunks).fsEntries ∧
+      sf.os.fs.unreadStdin = (model inputs stdinChunks).unreadStdin ∧
+      channelTrace sf.trace = (model inputs stdinChunks).channels)
+    htop hrlim hload hexec (fun _ _ hu => exitReadyFor_step hu)
+  exact ⟨s0', hloadI, hadeq.1, hadeq.2⟩
+
+/-- `CpuProfile`-aware `Reaches`-flavored wrapper around `elfRefinesInteractive_of_execAt_cpu`. -/
+public theorem elfRefinesInteractive_of_reaches_exit_cpu
+    {elf : List (BitVec 8)}
+    {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
+    {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
+    {cpuPre : CpuProfile → Prop}
+    {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
+    (hparse : ElfImage.parse elf = .ok img)
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
+      inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
+      inputs.init.rlimits = {} ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
+        let s0' : State :=
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+        AtomSep.Reaches (fun _ => False) img.entry
+          ((AtomSep.fullStateWorldInteractiveAt g s0' ∗ AtomSep.cpuProfileOwn s0.cpu) ∗
+            AtomSep.stopAllowed (ExitReadyFor (model inputs stdinChunks)))
+          (fun _ => ⌜False⌝)) :
+    ElfRefinesInteractive elf pre model Program.pureMem cpuPre := by
+  refine elfRefinesInteractive_of_execAt_cpu g hparse fun cpu hcpu inputs stdinChunks hpre hauxv => ?_
+  obtain ⟨htop, hrlim, s0, hload, hreaches⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   refine ⟨htop, hrlim, s0, hload, ?_⟩
   exact AtomSep.Reaches.to_execAt hreaches (fun _ => AtomSep.pure_elim False.elim)
 
@@ -310,18 +370,19 @@ private theorem stepReaches_mono_aux {prog : Program} {P Q : State → Prop}
 /-- Per-input AtomSep **demonic** diverging-loop adequacy (`StepReaches`-returning) for
     interactive channel-observer proofs. -/
 public theorem reaches_loop_to_processRefinesDiverging
-    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))}
+    {cpu : CpuProfile} {s0 : State}
     (g : AtomSep.VaGranularity := .gib64)
     {chunks : Nat → List ChannelEvent}
     {pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
     {Inv Mid : Nat → AtomSep.SepProp}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0)
+    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0)
     (hne : ∀ r, pc_mid r ≠ pc_hdr)
     (hEntry :
       let s0' : State :=
-        { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+        { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
       AtomSep.Reaches (fun _ => False) img.entry
         (AtomSep.fullStateWorldInteractiveAt g s0')
         (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv 0))
@@ -332,8 +393,8 @@ public theorem reaches_loop_to_processRefinesDiverging
     (hInvTrace : ∀ r, Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
       AtomSep.channelTrace evs) :
     let s0' : State :=
-      { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
+      { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
     (∀ sf, Steps Program.pureMem s0' sf → sf.status = .Running) ∧
     (∀ s, Steps Program.pureMem s0' s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
     (∀ n, StepReaches Program.pureMem (fun s => divPrefix chunks n <+: channelTrace s.trace) s0') := by
@@ -368,18 +429,19 @@ public theorem reaches_loop_to_processRefinesDiverging
     iteration index `r0` (`Inv r0`) with `channelTrace = divPrefix chunks r` for `r ≥ r0`,
     still achieves demonic `StepReaches` to `divPrefix chunks n` for every `n : Nat`. -/
 public theorem reaches_loop_to_processRefinesDiverging_shifted
-    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))}
+    {cpu : CpuProfile} {s0 : State}
     (g : AtomSep.VaGranularity := .gib64)
     {chunks : Nat → List ChannelEvent}
     {r0 : Nat} {pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
     {Inv Mid : Nat → AtomSep.SepProp}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0)
+    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0)
     (hne : ∀ r, r0 ≤ r → pc_mid r ≠ pc_hdr)
     (hEntry :
       let s0' : State :=
-        { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+        { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
       AtomSep.Reaches (fun _ => False) img.entry
         (AtomSep.fullStateWorldInteractiveAt g s0')
         (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv r0))
@@ -390,8 +452,8 @@ public theorem reaches_loop_to_processRefinesDiverging_shifted
     (hInvTrace : ∀ r, r0 ≤ r → Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
       AtomSep.channelTrace evs) :
     let s0' : State :=
-      { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
+      { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
     (∀ sf, Steps Program.pureMem s0' sf → sf.status = .Running) ∧
     (∀ s, Steps Program.pureMem s0' s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
     (∀ n, StepReaches Program.pureMem (fun s => divPrefix chunks n <+: channelTrace s.trace) s0') := by
@@ -422,21 +484,80 @@ public theorem reaches_loop_to_processRefinesDiverging_shifted
     rw [hchEq]
     exact divPrefix_mono chunks (Nat.le_add_left n r0)
 
+/-- `CpuProfile`-aware variant of `reaches_loop_to_processRefinesDiverging_shifted`, minting
+    persistent `AtomSep.cpuProfileOwn s0.cpu` alongside `AtomSep.fullStateWorldInteractiveAt g s0'`. -/
+public theorem reaches_loop_to_processRefinesDiverging_shifted_cpu
+    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))}
+    {cpu : CpuProfile} {s0 : State}
+    (g : AtomSep.VaGranularity := .gib64)
+    {chunks : Nat → List ChannelEvent}
+    {r0 : Nat} {pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
+    {Inv Mid : Nat → AtomSep.SepProp}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0)
+    (hne : ∀ r, r0 ≤ r → pc_mid r ≠ pc_hdr)
+    (hEntry :
+      let s0' : State :=
+        { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+      AtomSep.Reaches (fun _ => False) img.entry
+        (AtomSep.fullStateWorldInteractiveAt g s0' ∗ AtomSep.cpuProfileOwn s0.cpu)
+        (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv r0))
+    (hMid : ∀ r, r0 ≤ r → AtomSep.Reaches (fun _ => False) pc_hdr (Inv r)
+      (fun pc => ⌜pc = pc_mid r⌝ ∗ Mid r))
+    (hBack : ∀ r, r0 ≤ r → AtomSep.Reaches (fun _ => False) (pc_mid r) (Mid r)
+      (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv (r + 1)))
+    (hInvTrace : ∀ r, r0 ≤ r → Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
+      AtomSep.channelTrace evs) :
+    let s0' : State :=
+      { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
+    (∀ sf, Steps Program.pureMem s0' sf → sf.status = .Running) ∧
+    (∀ s, Steps Program.pureMem s0' s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
+    (∀ n, StepReaches Program.pureMem (fun s => divPrefix chunks n <+: channelTrace s.trace) s0') := by
+  have hInvTrace' : ∀ r, r0 ≤ r → Inv r ⊢ AtomSep.channelTrace ((divPrefix chunks r).map ofChannelEvent) := by
+    intro r hr
+    refine AtomSep.Entails.trans (hInvTrace r hr) (AtomSep.sepExists_elim fun evs => ?_)
+    refine AtomSep.pure_sepConj_elim_left fun heq => ?_
+    rw [eq_map_ofChannelEvent_of_map_toChannelEvent heq]
+    exact AtomSep.Entails.rfl
+  obtain ⟨hpart, hrun, hsound, hdem⟩ :=
+    AtomSep.elf_loadState_setStdinQueue_adequacy_interactive_diverge_demonic_at_shifted_cpu g
+      (inputs := { inputs with stdin := stdinChunks.headD [] })
+      (queue := stdinChunks.drop 1)
+      (evsAt := fun r => (divPrefix chunks r).map ofChannelEvent)
+      htop hrlim hload hne hEntry hMid hBack hInvTrace'
+  refine ⟨hpart, hrun, ?_, ?_⟩
+  · intro s hsteps
+    obtain ⟨n, u, hrest, hchU⟩ := hsound s hsteps
+    refine ⟨r0 + n, ?_⟩
+    have hchEq : channelTrace u.trace = divPrefix chunks (r0 + n) := by
+      rw [← map_toChannelEvent_stdioChannelTrace, hchU, map_toChannelEvent_map_ofChannelEvent]
+    rw [← hchEq]
+    exact steps_channelTrace_prefix hrest
+  · intro n
+    refine stepReaches_mono_aux (fun u hchU => ?_) (hdem n)
+    have hchEq : channelTrace u.trace = divPrefix chunks (r0 + n) := by
+      rw [← map_toChannelEvent_stdioChannelTrace, hchU, map_toChannelEvent_map_ofChannelEvent]
+    rw [hchEq]
+    exact divPrefix_mono chunks (Nat.le_add_left n r0)
+
 /-- Per-input AtomSep diverging-loop adequacy for interactive channel-observer proofs
     (existential progress corollary of `reaches_loop_to_processRefinesDiverging`). -/
 public theorem processRefinesDiverging_of_reaches_loop
-    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {stdinChunks : List (List (BitVec 8))}
+    {cpu : CpuProfile} {s0 : State}
     (g : AtomSep.VaGranularity := .gib64)
     {chunks : Nat → List ChannelEvent}
     {pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
     {Inv Mid : Nat → AtomSep.SepProp}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0)
+    (hload : img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0)
     (hne : ∀ r, pc_mid r ≠ pc_hdr)
     (hEntry :
       let s0' : State :=
-        { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+        { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
       AtomSep.Reaches (fun _ => False) img.entry
         (AtomSep.fullStateWorldInteractiveAt g s0')
         (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv 0))
@@ -447,8 +568,8 @@ public theorem processRefinesDiverging_of_reaches_loop
     (hInvTrace : ∀ r, Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
       AtomSep.channelTrace evs) :
     let s0' : State :=
-      { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-    ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
+      { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+    SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) ∧
     (∀ sf, Steps Program.pureMem s0' sf → sf.status = .Running) ∧
     (∀ s, Steps Program.pureMem s0' s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
     (∀ n, ∃ s, Steps Program.pureMem s0' s ∧ divPrefix chunks n <+: channelTrace s.trace) := by
@@ -473,14 +594,16 @@ public theorem elfRefinesInteractiveBehavior_of_reaches_cases
     {elf : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
+    {cpuPre : CpuProfile → Prop}
     {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
     (hparse : ElfImage.parse elf = .ok img)
-    (hrun : ∀ inputs stdinChunks, pre inputs stdinChunks →
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
       inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
       inputs.init.rlimits = {} ∧
-      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0 ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
         let s0' : State :=
-          { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
         match beh inputs stdinChunks with
         | .terminates m =>
           AtomSep.Reaches (fun _ => False) img.entry
@@ -500,12 +623,12 @@ public theorem elfRefinesInteractiveBehavior_of_reaches_cases
               (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv (r + 1))) ∧
             (∀ r, Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
               AtomSep.channelTrace evs)) :
-    ElfRefinesInteractiveBehavior elf pre beh Program.pureMem := by
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun inputs stdinChunks hpre
+    ElfRefinesInteractiveBehavior elf pre beh Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   let s0' : State :=
-    { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-  have hloadI : loadStateQueued img inputs stdinChunks = .ok s0' := by
+    { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+  have hloadI : loadStateQueued img inputs stdinChunks cpu = .ok s0' := by
     unfold loadStateQueued
     rw [hload]
   refine ⟨s0', hloadI, ?_⟩
@@ -541,15 +664,17 @@ public theorem elfRefinesInteractiveBehavior_oomTrue_of_reaches_cases
     {elf : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
+    {cpuPre : CpuProfile → Prop}
     {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
     (hparse : ElfImage.parse elf = .ok img)
-    (hrun : ∀ inputs stdinChunks, pre inputs stdinChunks →
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
       inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
       inputs.init.rlimits = {} ∧
-      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0 ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
         let s0' : State :=
-          { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-        (ProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+        (SingleProcessPartialRunsTo Program.pureMem s0' (fun _ => True) (fun _ => True) ∧
           ∃ s, Steps Program.pureMem s0' s ∧ s.status = .OutOfMemory) ∨
         match beh inputs stdinChunks with
         | .terminates m =>
@@ -570,12 +695,12 @@ public theorem elfRefinesInteractiveBehavior_oomTrue_of_reaches_cases
               (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv (r + 1))) ∧
             (∀ r, Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
               AtomSep.channelTrace evs)) :
-    ElfRefinesInteractiveBehavior elf pre beh Program.pureMem (fun _ _ _ => True) := by
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun inputs stdinChunks hpre
+    ElfRefinesInteractiveBehavior elf pre beh Program.pureMem (fun _ _ _ => True) cpuPre := by
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   let s0' : State :=
-    { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-  have hloadI : loadStateQueued img inputs stdinChunks = .ok s0' := by
+    { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+  have hloadI : loadStateQueued img inputs stdinChunks cpu = .ok s0' := by
     unfold loadStateQueued
     rw [hload]
   refine ⟨s0', hloadI, ?_⟩
@@ -618,28 +743,31 @@ public theorem elfRefinesInteractiveBehavior_oomTrue_of_reaches_cases
     (pre : ProcessInputs → List (List (BitVec 8)) → Prop)
     (beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior)
     (prog : Program := Program.pureMem)
-    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False) : Prop :=
+    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ img,
     ElfImage.parse elf = .ok img ∧
-    ∀ inputs stdinChunks, pre inputs stdinChunks →
-      ∃ s0,
-        loadStateQueued img inputs stdinChunks = .ok s0 ∧
-        ProcessPartialRunsTo prog s0 (fun _ => True) (oom inputs stdinChunks) ∧
-        ((∀ s, Steps prog s0 s → s.status ≠ .OutOfMemory) →
-          match beh inputs stdinChunks with
-          | .terminates m =>
-            ProcessRunsTo prog s0 (fun _ => True) ∧
-            ∀ sf out,
-              Steps prog s0 sf → ProcessTerminatedOutcome sf out →
-              out.exitCode = m.exitCode ∧
-              out.signal = m.signal ∧
-              out.fs.entries = m.fsEntries ∧
-              sf.os.fs.unreadStdin = m.unreadStdin ∧
-              channelTrace sf.trace = m.channels
-          | .diverges chunks =>
-            (∀ sf, Steps prog s0 sf → sf.status = .Running) ∧
-            (∀ s, Steps prog s0 s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
-            (∀ n, StepReaches prog (fun s => divPrefix chunks n <+: channelTrace s.trace) s0))
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs stdinChunks, pre inputs stdinChunks →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0,
+            loadStateQueued img inputs stdinChunks cpu = .ok s0 ∧
+            SingleProcessPartialRunsTo prog s0 (fun _ => True) (oom inputs stdinChunks) ∧
+            ((∀ s, Steps prog s0 s → s.status ≠ .OutOfMemory) →
+              match beh inputs stdinChunks with
+              | .terminates m =>
+                SingleProcessRunsTo prog s0 (fun _ => True) ∧
+                ∀ sf out,
+                  Steps prog s0 sf → SingleTerminatedOutcome sf out →
+                  out.exitCode = m.exitCode ∧
+                  out.signal = m.signal ∧
+                  out.fs.entries = m.fsEntries ∧
+                  sf.os.fs.unreadStdin = m.unreadStdin ∧
+                  channelTrace sf.trace = m.channels
+              | .diverges chunks =>
+                (∀ sf, Steps prog s0 sf → sf.status = .Running) ∧
+                (∀ s, Steps prog s0 s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
+                (∀ n, StepReaches prog (fun s => divPrefix chunks n <+: channelTrace s.trace) s0))
 
 /-- Unified whole-ELF AtomSep **demonic** interactive adequacy supporting both terminating
     (`.terminates m`) and diverging (`.diverges chunks`) inputs against a shared
@@ -648,14 +776,16 @@ public theorem elfRefinesInteractiveBehaviorDemonic_of_reaches_cases
     {elf : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
+    {cpuPre : CpuProfile → Prop}
     {img : ElfImage} (g : AtomSep.VaGranularity := .gib64)
     (hparse : ElfImage.parse elf = .ok img)
-    (hrun : ∀ inputs stdinChunks, pre inputs stdinChunks →
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs stdinChunks, pre inputs stdinChunks →
+      cpu.AuxvConsistent inputs.init.auxv →
       inputs.init.stackTop.toNat ≤ USER_VA_LIMIT ∧
       inputs.init.rlimits = {} ∧
-      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } = .ok s0 ∧
+      ∃ s0, img.loadState { inputs with stdin := stdinChunks.headD [] } cpu = .ok s0 ∧
         let s0' : State :=
-          { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+          { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
         match beh inputs stdinChunks with
         | .terminates m =>
           AtomSep.Reaches (fun _ => False) img.entry
@@ -675,12 +805,12 @@ public theorem elfRefinesInteractiveBehaviorDemonic_of_reaches_cases
               (fun pc => ⌜pc = pc_hdr⌝ ∗ Inv (r + 1))) ∧
             (∀ r, Inv r ⊢ ∃ₛ evs, ⌜evs.map toChannelEvent = divPrefix chunks r⌝ ∗
               AtomSep.channelTrace evs)) :
-    ElfRefinesInteractiveBehaviorDemonic elf pre beh Program.pureMem := by
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun inputs stdinChunks hpre
+    ElfRefinesInteractiveBehaviorDemonic elf pre beh Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨htop, hrlim, s0, hload, hcase⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   let s0' : State :=
-    { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
-  have hloadI : loadStateQueued img inputs stdinChunks = .ok s0' := by
+    { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
+  have hloadI : loadStateQueued img inputs stdinChunks cpu = .ok s0' := by
     unfold loadStateQueued
     rw [hload]
   refine ⟨s0', hloadI, ?_⟩
@@ -741,11 +871,12 @@ public theorem elfRefinesInteractiveBehavior_of_demonic
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
     {prog : Program}
     {oom : ProcessInputs → List (List (BitVec 8)) → State → Prop}
-    (h : ElfRefinesInteractiveBehaviorDemonic elf pre beh prog oom) :
-    ElfRefinesInteractiveBehavior elf pre beh prog oom := by
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfRefinesInteractiveBehaviorDemonic elf pre beh prog oom cpuPre) :
+    ElfRefinesInteractiveBehavior elf pre beh prog oom cpuPre := by
   rcases h with ⟨img, hparse, hrun⟩
-  refine ⟨img, hparse, fun inputs chunks hpre => ?_⟩
-  obtain ⟨s0, hload, hpart, hbody⟩ := hrun inputs chunks hpre
+  refine ⟨img, hparse, fun cpu hcpu inputs chunks hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart, hbody⟩ := hrun cpu hcpu inputs chunks hpre hauxv
   refine ⟨s0, hload, hpart, fun hno => ?_⟩
   have hb := hbody hno
   cases hcase : beh inputs chunks with
@@ -760,39 +891,43 @@ public theorem elfRefinesInteractiveBehaviorDemonic_of_refines
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
     {prog : Program}
-    (h : ElfRefinesInteractive elf pre model prog) :
-    ElfRefinesInteractiveBehaviorDemonic elf pre (fun i c => .terminates (model i c)) prog := by
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfRefinesInteractive elf pre model prog cpuPre) :
+    ElfRefinesInteractiveBehaviorDemonic elf pre (fun i c => .terminates (model i c)) prog
+      (cpuPre := cpuPre) := by
   rcases h with ⟨img, hparse, hrun⟩
-  refine ⟨img, hparse, fun inputs chunks hpre => ?_⟩
-  obtain ⟨s0, hload, hsafe, hout⟩ := hrun inputs chunks hpre
+  refine ⟨img, hparse, fun cpu hcpu inputs chunks hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hsafe, hout⟩ := hrun cpu hcpu inputs chunks hpre hauxv
   exact ⟨s0, hload, processRunsTo_to_partial hsafe, fun _ => ⟨hsafe, hout⟩⟩
 
 /-- On a single `stdin` chunk `[inputs.stdin]`, `loadStateQueued` equals `ElfImage.loadState`. -/
-public theorem loadStateQueued_singleton (img : ElfImage) (inputs : ProcessInputs) :
-    loadStateQueued img inputs [inputs.stdin] = img.loadState inputs := by
+public theorem loadStateQueued_singleton (img : ElfImage) (inputs : ProcessInputs)
+    (cpu : CpuProfile) :
+    loadStateQueued img inputs [inputs.stdin] cpu = img.loadState inputs cpu := by
   unfold loadStateQueued
-  change (match img.loadState inputs with
+  change (match img.loadState inputs cpu with
     | .error e => .error e
-    | .ok s0 => .ok { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := [] } }) =
-    img.loadState inputs
-  cases hload : img.loadState inputs with
+    | .ok s0 => .ok { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue []) }) =
+    img.loadState inputs cpu
+  cases hload : img.loadState inputs cpu with
   | error e => rfl
   | ok s0 =>
     have hfs : s0.fs = AsmCore.Process.initFsState inputs :=
       (AtomSep.elf_loadState_props hload).2.2.1
     have hq : s0.os.fs.stdinQueue = [] := by
       change s0.fs.stdinQueue = []; rw [hfs]; rfl
-    have hfsEq : { s0.os.fs with stdinQueue := [] } = s0.os.fs := by
-      rcases h : s0.os.fs with ⟨_, _, sq, _, _, _, _, _, _⟩
+    have hfsEq : s0.os.fs.setStdinQueue [] = s0.os.fs := by
+      rcases h : s0.os.fs with ⟨proc, kernel⟩
       rw [h] at hq
-      simp only at hq
+      cases kernel
+      simp only [FsState.stdinQueue] at hq
       subst hq
       rfl
     dsimp only
     congr 1
     rw [hfsEq]
-    cases s0 with
-    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ os => cases os; rfl
+    have hOsEq : s0.os.setFs s0.os.fs = s0.os := by cases s0.os; rfl
+    rw [hOsEq]
 
 private theorem steps_trans_aux {prog : Program} {s1 s2 s3 : State}
     (h12 : Steps prog s1 s2) (h23 : Steps prog s2 s3) : Steps prog s1 s3 := by
@@ -819,7 +954,7 @@ private theorem step_running_aux {prog : Program} {s1 s2 : State}
   cases h <;> assumption
 
 private theorem terminated_not_running_aux {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+    (h : SingleTerminatedOutcome sf out) : sf.status ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
     (change sf.status = _ at hst; rw [hst]; intro hc; cases hc)
 
@@ -836,8 +971,8 @@ private theorem setPhysMemAvail_trace_aux (s : State) (m : Nat) :
   cases s; rfl
 
 private theorem setPhysMemAvail_terminatedOutcome {s : State} {m : Nat} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome s out) :
-    ProcessTerminatedOutcome (s.setPhysMemAvail m) out := by
+    (h : SingleTerminatedOutcome s out) :
+    SingleTerminatedOutcome (s.setPhysMemAvail m) out := by
   cases s
   rcases h with ⟨code, hst, hout⟩ | ⟨sig, hst, hout⟩
   · exact Or.inl ⟨code, hst, hout⟩
@@ -1074,7 +1209,7 @@ private theorem prefix_range_map {α : Type} {f : Nat → α} {xs : List α} {n 
     simp
 
 private theorem no_wrong_and_no_oom_of_partialRunsTo {s0 : State}
-    (hpart : ProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False)) :
+    (hpart : SingleProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False)) :
     (∀ sf, Steps Program.linux s0 sf → ¬ IsWrongState sf) ∧
     (∀ sf, Steps Program.linux s0 sf → sf.status ≠ .OutOfMemory) := by
   constructor
@@ -1103,11 +1238,11 @@ private theorem no_wrong_and_no_oom_of_partialRunsTo {s0 : State}
     · change sf.status = .Running at hrun; rw [hrun] at hoom; cases hoom
 
 private theorem not_infinite_run_of_processRunsTo {prog : Program} {s0 : State}
-    (hruns : ProcessRunsTo prog s0 (fun _ => True)) :
+    (hruns : SingleProcessRunsTo prog s0 (fun _ => True)) :
     ∀ run : Nat → State, run 0 = s0 → (∀ k, Step prog (run k) (run (k + 1))) → False := by
   have aux : ∀ {s : State} {tr : List Effect}
       (hr : StepReachesTrace prog (fun sf _ =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨
+        (∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨
         (sf.status = .OutOfMemory ∧ False)) s tr),
       ∀ run : Nat → State, run 0 = s → (∀ k, Step prog (run k) (run (k + 1))) → False := by
     intro s tr hr
@@ -1125,13 +1260,13 @@ private theorem not_infinite_run_of_processRunsTo {prog : Program} {s0 : State}
   exact aux hruns
 
 private theorem processRunsTo_exists_terminated {prog : Program} {s0 : State}
-    (hruns : ProcessRunsTo prog s0 (fun _ => True)) :
-    ∃ sf out, Steps prog s0 sf ∧ ProcessTerminatedOutcome sf out := by
+    (hruns : SingleProcessRunsTo prog s0 (fun _ => True)) :
+    ∃ sf out, Steps prog s0 sf ∧ SingleTerminatedOutcome sf out := by
   have aux : ∀ {s : State} {tr : List Effect}
       (hr : StepReachesTrace prog (fun sf _ =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨
+        (∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨
         (sf.status = .OutOfMemory ∧ False)) s tr),
-      ∃ sf out, Steps prog s sf ∧ ProcessTerminatedOutcome sf out := by
+      ∃ sf out, Steps prog s sf ∧ SingleTerminatedOutcome sf out := by
     intro s tr hr
     induction hr with
     | here hdone =>
@@ -1145,7 +1280,7 @@ private theorem processRunsTo_exists_terminated {prog : Program} {s0 : State}
   exact aux hruns
 
 private theorem exists_infinite_run_of_always_running {prog : Program} {s0 : State}
-    (hpart : ProcessPartialRunsTo prog s0 (fun _ => True) (fun _ => False))
+    (hpart : SingleProcessPartialRunsTo prog s0 (fun _ => True) (fun _ => False))
     (hdiv : ∀ sf, Steps prog s0 sf → sf.status = .Running) :
     ∃ run : Nat → State, run 0 = s0 ∧ ∀ k, Step prog (run k) (run (k + 1)) := by
   have hcanStep : ∀ s, Steps prog s0 s → ∃ s', Step prog s s' := by
@@ -1164,7 +1299,7 @@ private theorem exists_infinite_run_of_always_running {prog : Program} {s0 : Sta
   exact ⟨fun k => (seq k).1, rfl, fun k => Classical.choose_spec (hcanStep (seq k).1 (seq k).2)⟩
 
 private theorem processTerminatedOutcome_os_fs_eq {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : out.fs = sf.os.fs := by
+    (h : SingleTerminatedOutcome sf out) : out.fs = sf.os.fs := by
   rcases h with ⟨code, _, hout⟩ | ⟨sig, _, hout⟩ <;> rw [hout] <;> rfl
 
 /-- Exact 5-case `HasBehavior` characterization under `Program.linux` for a single zero-OOM
@@ -1174,13 +1309,13 @@ public theorem hasBehavior_iff_of_refinesBehaviorDemonic
     (hObs : IsStdioFsObserver obs)
     (hMono : ∀ s₁ s₂, Step Program.linux s₁ s₂ → channelTrace s₁.trace <+: channelTrace s₂.trace)
     {s0 : State} {beh : InteractiveBehavior}
-    (hpart : ProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False))
+    (hpart : SingleProcessPartialRunsTo Program.linux s0 (fun _ => True) (fun _ => False))
     (hbody :
       match beh with
       | .terminates m =>
-        ProcessRunsTo Program.linux s0 (fun _ => True) ∧
+        SingleProcessRunsTo Program.linux s0 (fun _ => True) ∧
         ∀ sf out,
-          Steps Program.linux s0 sf → ProcessTerminatedOutcome sf out →
+          Steps Program.linux s0 sf → SingleTerminatedOutcome sf out →
           out.exitCode = m.exitCode ∧
           out.signal = m.signal ∧
           out.fs.entries = m.fsEntries ∧
@@ -1337,34 +1472,35 @@ public theorem elfInteractiveRefines_of_budgeted_refinesBehavior
     {pre : ProcessInputs → Prop}
     {beh : ProcessInputs → InteractiveBehavior}
     {obs : Observer StdioEvent StdioOutcome}
+    {cpuPre : CpuProfile → Prop}
     (budgetA budgetB : ProcessInputs → Nat)
     (hObs : IsStdioFsObserver obs)
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractiveBehaviorDemonic elfA
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetA inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hB : ElfRefinesInteractiveBehaviorDemonic elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False))
+      (fun inputs _ => beh inputs) Program.linux (fun _ _ _ => False) cpuPre)
     (hbeh_mem : ∀ inp0 m, pre inp0 → beh (withPhysMem m inp0) = beh inp0) :
-    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit := by
+    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit cpuPre := by
   have hMono : ∀ s₁ s₂, Step Program.linux s₁ s₂ →
       channelTrace s₁.trace <+: channelTrace s₂.trace :=
     fun _ _ h => channelTrace_prefix_of_prefix (step_pureMem_trace_prefix h)
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs hpre => ?_⟩
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs hpre hauxv => ?_⟩
   obtain ⟨s0A_bud, hloadA_bud_I, hpartA_bud, hbodyA_bud⟩ :=
-    hrunA (withPhysMem (budgetA inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩
-  have hloadA_bud : imgA.loadState (withPhysMem (budgetA inputs) inputs) = .ok s0A_bud := by
+    hrunA cpu hcpu (withPhysMem (budgetA inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩ hauxv
+  have hloadA_bud : imgA.loadState (withPhysMem (budgetA inputs) inputs) cpu = .ok s0A_bud := by
     have hsin : (withPhysMem (budgetA inputs) inputs).stdin = inputs.stdin := rfl
     rw [← hsin, loadStateQueued_singleton] at hloadA_bud_I
     exact hloadA_bud_I
-  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs)
-  change imgA.loadState (withPhysMem (budgetA inputs) inputs) =
-      (imgA.loadState inputs).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
+  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs) cpu
+  change imgA.loadState (withPhysMem (budgetA inputs) inputs) cpu =
+      (imgA.loadState inputs cpu).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
   rw [hloadA_bud] at hmapA
-  cases hloadA : imgA.loadState inputs with
+  cases hloadA : imgA.loadState inputs cpu with
   | error e =>
     rw [hloadA] at hmapA
     cases hmapA
@@ -1373,8 +1509,8 @@ public theorem elfInteractiveRefines_of_budgeted_refinesBehavior
     have hs0A_bud_eq : s0A_bud = s0A.setPhysMemAvail (budgetA inputs) := by
       simpa [Except.map] using hmapA
     obtain ⟨s0B_min, hloadB_I, hpartB_min, hbodyB_min⟩ :=
-      hrunB (withPhysMem (budgetB inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩
-    have hloadB_min : imgB.loadState (withPhysMem (budgetB inputs) inputs) = .ok s0B_min := by
+      hrunB cpu hcpu (withPhysMem (budgetB inputs) inputs) [inputs.stdin] ⟨inputs, hpre, rfl, rfl⟩ hauxv
+    have hloadB_min : imgB.loadState (withPhysMem (budgetB inputs) inputs) cpu = .ok s0B_min := by
       have hsin : (withPhysMem (budgetB inputs) inputs).stdin = inputs.stdin := rfl
       rw [← hsin, loadStateQueued_singleton] at hloadB_I
       exact hloadB_I
@@ -1391,16 +1527,16 @@ public theorem elfInteractiveRefines_of_budgeted_refinesBehavior
     obtain ⟨_, _, hIffB_min⟩ :=
       hasBehavior_iff_of_refinesBehaviorDemonic hObs hMono hpartB_min hbodyB'
     refine ⟨s0A, rfl, budgetB inputs, trivial, fun mB hmB => ?_⟩
-    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB (withPhysMem (budgetB inputs) inputs) mB
+    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB (withPhysMem (budgetB inputs) inputs) mB cpu
     have hwpEq : { withPhysMem (budgetB inputs) inputs with
         init := { (withPhysMem (budgetB inputs) inputs).init with physMemAvail := mB } } =
         withPhysMem mB inputs := rfl
     rw [hwpEq, hloadB_min] at hmapB
     let s0B := s0B_min.setPhysMemAvail mB
-    have hloadB : imgB.loadState (withPhysMem mB inputs) = .ok s0B := hmapB
+    have hloadB : imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B := hmapB
     have hs0B_min_eq : s0B_min = s0B.setPhysMemAvail (budgetB inputs) := by
       have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB
-        (withPhysMem (budgetB inputs) inputs) (budgetB inputs)
+        (withPhysMem (budgetB inputs) inputs) (budgetB inputs) cpu
       have hwpSelf : { withPhysMem (budgetB inputs) inputs with
           init := { (withPhysMem (budgetB inputs) inputs).init with physMemAvail := budgetB inputs } } =
           withPhysMem (budgetB inputs) inputs := rfl
@@ -1443,17 +1579,18 @@ public theorem elfInteractiveRefines_of_budgeted_refines
     {pre : ProcessInputs → Prop}
     {model : ProcessInputs → InteractiveModel}
     {obs : Observer StdioEvent StdioOutcome}
+    {cpuPre : CpuProfile → Prop}
     (budgetA budgetB : ProcessInputs → Nat)
     (hObs : IsStdioFsObserver obs)
     (hStepShift : StepPhysMemShift Program.linux)
     (hA : ElfRefinesInteractive elfA
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetA inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => model inputs) Program.linux)
+      (fun inputs _ => model inputs) Program.linux cpuPre)
     (hB : ElfRefinesInteractive elfB
       (fun inputs chunks => ∃ inp0, pre inp0 ∧ inputs = withPhysMem (budgetB inp0) inp0 ∧ chunks = [inp0.stdin])
-      (fun inputs _ => model inputs) Program.linux)
+      (fun inputs _ => model inputs) Program.linux cpuPre)
     (hmodel_mem : ∀ inp0 m, pre inp0 → model (withPhysMem m inp0) = model inp0) :
-    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit :=
+    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit cpuPre :=
   elfInteractiveRefines_of_budgeted_refinesBehavior
     (beh := fun i => .terminates (model i)) budgetA budgetB hObs hStepShift
     (elfRefinesInteractiveBehaviorDemonic_of_refines hA)

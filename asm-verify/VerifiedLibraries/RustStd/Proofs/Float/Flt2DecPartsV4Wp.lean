@@ -10,13 +10,12 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisu
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecFormatParts
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecFloatToDecShortestV4
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecDragon
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 
 /-!
@@ -33,7 +32,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd.FloatV4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 ProofLib
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd VerifiedLibraries.RustStd.Pure.Float
 
 /-! ## Callee V4 Specifications -/

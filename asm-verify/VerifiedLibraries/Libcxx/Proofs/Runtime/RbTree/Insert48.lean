@@ -21,7 +21,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.RbTreeOps
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.RbTree.Atoms
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.Object.PlacementTransport
 import VerifiedLibraries.Libcxx.Generated.RbTryKeyExtract48Decomp

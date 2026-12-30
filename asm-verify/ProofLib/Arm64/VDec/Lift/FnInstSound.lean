@@ -60,6 +60,7 @@ private theorem liftFnInst_adrpAdd_sound {onExit : ProcessOutcome → Prop} {pl 
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 8))
@@ -73,7 +74,8 @@ private theorem liftFnInst_adrpAdd_sound {onExit : ProcessOutcome → Prop} {pl 
     simpa [checkFnMachInstSym] using hchkSym
   have hsym_addr : callees.symAddr symId = pl.targetBase target :=
     hcallees.symAddr_ok symId target 0 0 hsym_sig
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
   have pr := fnEmit0_run (pl := pl) lay callees rb0 st rb (.symAddr symId addend)
   obtain ⟨env1, hrel1, hpres1, ⟨hv1, hval1⟩, hwp1⟩ :=
@@ -321,6 +323,7 @@ private theorem liftFnInst_adrpPage_sound {onExit : ProcessOutcome → Prop} {pl
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -331,7 +334,8 @@ private theorem liftFnInst_adrpPage_sound {onExit : ProcessOutcome → Prop} {pl
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
   obtain ⟨_, _, r, hreloc, hrkind, hrtgt, hradd, hstand, hw0, hrd_eq, _⟩ :=
     checkFnMachInst_adrpPage_spec hchk
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
     have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
@@ -358,6 +362,7 @@ private theorem liftFnInst_adrAnchor_sound {onExit : ProcessOutcome → Prop} {p
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -369,7 +374,8 @@ private theorem liftFnInst_adrAnchor_sound {onExit : ProcessOutcome → Prop} {p
   obtain ⟨ha, hb, hnone, hdec, rd, imm, hinst_eq, htarget, _, _⟩ :=
     checkFnMachInst_adrAnchor_spec hchk
   subst hinst_eq
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
     have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
@@ -408,6 +414,7 @@ private theorem liftFnInst_addLo12_sound {onExit : ProcessOutcome → Prop} {pl 
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -422,7 +429,8 @@ private theorem liftFnInst_addLo12_sound {onExit : ProcessOutcome → Prop} {pl 
     simpa [checkFnMachInstSym] using hchkSym
   have hsym_addr : callees.symAddr symId = pl.targetBase target :=
     hcallees.symAddr_ok symId target 0 0 hsym_sig
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · rename_i hcond
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
@@ -479,6 +487,7 @@ private theorem liftFnInst_gotPair_sound {onExit : ProcessOutcome → Prop} {pl 
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 8))
@@ -497,7 +506,8 @@ private theorem liftFnInst_gotPair_sound {onExit : ProcessOutcome → Prop} {pl 
       simp only [hget, beq_iff_eq] at hchkSym
       subst hchkSym
       exact hcallees.symAddr_ok symId t ac rc hget
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
   have pr := fnEmit0_run (pl := pl) lay callees rb0 st rb (.symAddr symId 0)
   obtain ⟨env1, hrel1, hpres1, ⟨hv1, hval1⟩, hwp1⟩ :=
@@ -539,6 +549,7 @@ private theorem liftFnInst_adrGotPage_sound {onExit : ProcessOutcome → Prop} {
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -549,7 +560,8 @@ private theorem liftFnInst_adrGotPage_sound {onExit : ProcessOutcome → Prop} {
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
   obtain ⟨_, _, r, hreloc, hrkind, hrtgt, _, hstand, hw0, hrd_eq, _⟩ :=
     checkFnMachInst_adrGotPage_spec hchk
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
     have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
@@ -582,6 +594,7 @@ private theorem liftFnInst_ld64GotLo12_sound {onExit : ProcessOutcome → Prop} 
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -601,7 +614,8 @@ private theorem liftFnInst_ld64GotLo12_sound {onExit : ProcessOutcome → Prop} 
       simp only [hget, beq_iff_eq] at hchkSym
       subst hchkSym
       exact hcallees.symAddr_ok symId t ac rc hget
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · rename_i hcond
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
@@ -657,6 +671,7 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hmon0 : st.exclMon = none)
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
@@ -672,7 +687,8 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
   have hsym_addr : callees.symAddr symId = pl.targetBase target :=
     hcallees.symAddr_ok symId target 0 0 hsym_sig
   let t : BitVec 64 := pl.resolveTarget r.target r.addend
-  unfold liftFnInst at hlift; dsimp only at hlift
+  have hst_c : { st with exclMon := none } = st := by cases st; cases hmon0; rfl
+  unfold liftFnInst at hlift; dsimp only at hlift; rw [hst_c] at hlift
   split at hlift
   · next rw mw signed rt rn =>
     split at hlift
@@ -803,7 +819,7 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
         have hrel' : FnStateRel pl lay rb0 (st2.pushEffect storeOp) env2 rb (pl.atomAddr atom.id) :=
           ⟨hrel2.depth, hrel2.vdepth, hrel2.slots_len, hrel2.len_eq, hrel2.sp_bound, hrel2.sp_align,
            hrel2.sp_eq, hrel2.sp_range, hrel2.sp_off_align, hrel2.d_saved,
-           hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok⟩
+           hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok, hrel2.excl_ok⟩
         have hlen_new : (encodeMemSizedPure mw (rb.readReg64 rt)).length = mw.bytes := by
           rw [← hbytes_eq]; exact encodeStoreVal_length'' mw _
         have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
@@ -1069,7 +1085,7 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
         have hrel' : FnStateRel pl lay rb0 (st1.pushEffect storeOp) env1 rb (pl.atomAddr atom.id) :=
           ⟨hrel1.depth, hrel1.vdepth, hrel1.slots_len, hrel1.len_eq, hrel1.sp_bound, hrel1.sp_align,
            hrel1.sp_eq, hrel1.sp_range, hrel1.sp_off_align, hrel1.d_saved,
-           hrel1.gpr_ok, hrel1.vreg_ok, hrel1.slots_wf, hrel1.flags_ok⟩
+           hrel1.gpr_ok, hrel1.vreg_ok, hrel1.slots_wf, hrel1.flags_ok, hrel1.excl_ok⟩
         have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
             framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
           rw [pr1.slots_eq]; exact framePrivateOwn_mono_env hpres01 hrel.slots_wf
@@ -1162,7 +1178,7 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
         have hrel' : FnStateRel pl lay rb0 (st1.pushEffect storeOp) env1 rb (pl.atomAddr atom.id) :=
           ⟨hrel1.depth, hrel1.vdepth, hrel1.slots_len, hrel1.len_eq, hrel1.sp_bound, hrel1.sp_align,
            hrel1.sp_eq, hrel1.sp_range, hrel1.sp_off_align, hrel1.d_saved,
-           hrel1.gpr_ok, hrel1.vreg_ok, hrel1.slots_wf, hrel1.flags_ok⟩
+           hrel1.gpr_ok, hrel1.vreg_ok, hrel1.slots_wf, hrel1.flags_ok, hrel1.excl_ok⟩
         have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
             framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots (pl.atomAddr atom.id) := by
           rw [pr1.slots_eq]; exact framePrivateOwn_mono_env hpres01 hrel.slots_wf
@@ -1230,7 +1246,7 @@ private theorem fnWriteVreg_stateRel_same {pl : LinkPlacement} {lay : FrameLayou
     FnStateRel pl lay rb0 st' env rb atomBase := by
   have hr := fnWriteVreg_stateRel (val := rb.readVReg128 vd) hrel hw hlt hget
   refine ⟨hr.depth, hr.vdepth, hr.slots_len, hr.len_eq, hr.sp_bound, hr.sp_align,
-    hr.sp_eq, hr.sp_range, hr.sp_off_align, ?_, ?_, ?_, hr.slots_wf, hr.flags_ok⟩
+    hr.sp_eq, hr.sp_range, hr.sp_off_align, ?_, ?_, ?_, hr.slots_wf, hr.flags_ok, hr.excl_ok⟩
   · intro c hc
     have h1 := hr.d_saved c hc
     have hite : (if c.toIdx = vd then rb.readVReg128 vd else rb.readVReg128 c.toIdx) =
@@ -2175,537 +2191,6 @@ private theorem liftFnInst_blr_sound {onExit : ProcessOutcome → Prop} {pl : Li
 /-! ## 2. Master Single-Instruction Dispatcher -/
 
 /-- Live-site-gated, call-site-SP-aware master single-instruction soundness theorem for `liftFnInst`. -/
-theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
-    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
-    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
-    {callees : CalleeEnv} {liveOff : Nat → Prop} {rb0 : MachineRegs}
-    {off : Nat} {mi : FnMachInst}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
-    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
-    (hvalid : lay.checkValid = true)
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hatom_align : Nat.max atom.align 4 % 4 = 0)
-    (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees liveOff sretSyms flavor symSimdSigs)
-    {allowGot : Bool}
-    (hchk : checkFnMachInst atom off mi allowGot = true)
-    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInst lay st mi flavor = some st')
-    (hrev : st'.revOps = delta ++ st.revOps)
-    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
-    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
-    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
-      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
-    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h)
-    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
-      by intro _ h; cases h)
-    (hlive : mi.reloc.isCall26 = true → liveOff off) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
-  let F : SepProp := StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-    framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id)
-  have hpreF : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-      framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P = ctx ∗ regsOwn rb ∗ F ∗ P := by
-    dsimp only [F]; sep_perm
-  rcases mi with ⟨inst, reloc⟩
-  cases reloc with
-  | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _ | selfTailCall _ _ _ _ | tailBr _ _ | jumpTable _ => simp [liftFnInst] at hlift
-  | adrAnchor anchorOff =>
-    exact liftFnInst_adrAnchor_sound hctx hatom_align hchk hlift hrev hrel hwp hcont
-  | adrpAdd symId target addend rd =>
-    exact liftFnInst_adrpAdd_sound hctx hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | adrpPage symId target addend rd =>
-    exact liftFnInst_adrpPage_sound hctx hatom_align hchk hlift hrev hrel hwp hcont
-  | addLo12 symId target addend rd rn =>
-    exact liftFnInst_addLo12_sound hctx hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | gotPair symId target rd =>
-    exact liftFnInst_gotPair_sound hctx (hgot target rfl) hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | adrGotPage symId target rd =>
-    exact liftFnInst_adrGotPage_sound hctx hatom_align hchk hlift hrev hrel hwp hcont
-  | ld64GotLo12 symId target rt rn =>
-    exact liftFnInst_ld64GotLo12_sound hctx (hgot target rfl) hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | ldstLo12 symId target addend kind =>
-    exact liftFnInst_ldstLo12_sound hvalid hctx hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | call26 symId target argCount retCount preserveDMask addend vargCount vretCount =>
-    exact liftFnInst_call26_sound hvalid hctx hatom_align hcallees (hlive rfl) hchk hchkSym hlift hrev hrel hwp hcont
-  | call26Sret symId target argCount retCount preserveDMask addend vargCount vretCount =>
-    exact liftFnInst_call26Sret_sound hvalid hctx hatom_align hcallees (hlive rfl) hchk hchkSym hlift hrev hrel hwp hcont
-  | selfCall symId argCount retCount isSret preserveDMask vargCount vretCount =>
-    exact liftFnInst_selfCall_sound hvalid hctx hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont
-  | stackProbeLoop limReg stepPages strBeforeCmp =>
-    exact liftFnInst_stackProbeLoop_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-  | blr argCount retCount preserveDMask isSret vargCount vretCount =>
-    exact liftFnInst_blr_sound hvalid hctx hatom_align hcallAddr hchk hlift hrev hrel hwp hcont
-  | none =>
-    have hwrapAlu :
-        (∀ env' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
-          st'.slots = st.slots →
-          (∀ id, id < st.nextId →
-            envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
-          wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
-          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-            (ctx ∗ regsOwn rb' ∗ F ∗ P) post) := by
-      intro env' rb' hrel' hsl' hpres' hwp'
-      have hpriv : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
-          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) := by
-        rw [hsl']; exact framePrivateOwn_mono_env hpres' hrel.slots_wf
-      have hent : ctx ∗ regsOwn rb' ∗ F ∗ P ⊢
-          ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-            framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P := by
-        dsimp only [F]
-        refine Entails.trans (Entails.of_eq (by sep_perm)) ?_
-        refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hpriv)))
-      exact Reaches.conseq hent (fun _ => Entails.rfl) (hcont env' P rb' hrel' hwp')
-    cases inst with
-    | nop | prfm _ _ | prfmLit _ _ | hint _ =>
-      obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
-      simp only [liftFnInst, Option.some.injEq] at hlift; subst hlift
-      have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
-      subst hd
-      exact step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
-        (by dsimp only [evalPureInstr?]; rw [atomOff_add4]; rfl) (hcont env P rb hrel hwp)
-    | barrier crm op2 =>
-      obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
-      simp only [liftFnInst, Option.some.injEq] at hlift; subst hlift
-      have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
-      subst hd
-      by_cases hcoh : ((op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) || op2 == 6#3) = true
-      · have hword : ctx ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
-            codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)) :=
-          Entails.trans hctx (codeAtomLoaded_word_noReloc ha hb hnone hatom_align)
-        have hdup : (ctx ∗ regsOwn rb ∗
-            StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-            framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) ⊢
-            ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
-            ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-              (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ regsOwn rb) ∗
-              (ctx ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-                framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P)) := by
-          refine Entails.trans (extract_pers (Entails.trans (sepConj_elim_left ctx _) hword)) ?_
-          rw [sepConj_assoc]
-          exact sepConj_mono_right _ (Entails.of_eq (by sep_perm))
-        refine Reaches.mono_pre hdup (Reaches.pure_left fun halign_pc => ?_)
-        have hstep : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-            (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-              (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ regsOwn rb)
-            (fun pc' => ⌜pc' = (pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64⌝ ∗ regsOwn rb) := by
-          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcoh
-          rcases hcoh with ⟨rfl, hcrm⟩ | rfl
-          · exact Reaches.step_dsb_ish_noop halign_pc hdec (by rcases hcrm with (rfl | rfl) | rfl <;> simp)
-          · exact Reaches.step_isb_noop halign_pc hdec
-        refine Reaches.bind (Reaches.frame _ hstep) fun pc' => ?_
-        rw [sepConj_assoc]
-        refine Reaches.pure_left fun hpc' => ?_
-        subst hpc'
-        rw [atomOff_add4]
-        exact Reaches.mono_pre (Entails.of_eq (by sep_perm)) (hcont env P rb hrel hwp)
-      · exact step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec
-          (by dsimp only [evalPureInstr?]; simp only [hcoh, atomOff_add4]; rfl)
-          (hcont env P rb hrel hwp)
-    | moveWide _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_moveWide_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | addSubImm _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_addSubImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | addSubShift _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_addSubShift_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | addSubExt _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_addSubExt_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | addSubCarry _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_addSubCarry_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | logicalImm _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_logicalImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | logicalShift _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_logicalShift_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | condSelect _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_condSelect_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | condCompareReg _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_condCompareReg_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | condCompareImm _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_condCompareImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | ldr rw mw signed rt addr =>
-      have hnoSA : ∀ {rw' mw' signed'}
-          (hn64 : ¬(rw' = .W64 ∧ mw' = .X64 ∧ signed' = false))
-          (hn32 : ¬(rw' = .W32 ∧ mw' = .W32 ∧ signed' = false))
-          (h : liftFnInst lay st { inst := .ldr rw' mw' signed' rt addr, reloc := .none } flavor [] = some st'),
-          liftFnLdrGen lay st rw' mw' signed' rt addr = some st' := by
-        intro rw' mw' signed' hn64 hn32 h
-        unfold liftFnInst at h; dsimp only at h
-        cases rw' <;> cases mw' <;> cases signed'
-        all_goals first
-          | exact absurd ⟨rfl, rfl, rfl⟩ hn64
-          | exact absurd ⟨rfl, rfl, rfl⟩ hn32
-          | (cases addr with
-             | Offset rn imm | UnscaledOffset rn imm =>
-               dsimp only at h
-               split at h
-               · simp at h
-               · exact h
-             | PostIndex base _ => cases base <;> exact h
-             | _ => exact h)
-      cases rw with
-      | W32 =>
-        cases mw with
-        | B8 | H16 | X64 =>
-          exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
-            (hnoSA (by rintro ⟨⟨⟩, _, _⟩) (by rintro ⟨_, ⟨⟩, _⟩) hlift) hrev hrel hwp hcont
-        | W32 =>
-          cases signed with
-          | true =>
-            exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
-              (hnoSA (by rintro ⟨⟨⟩, _, _⟩) (by rintro ⟨_, _, ⟨⟩⟩) hlift) hrev hrel hwp hcont
-          | false =>
-            unfold liftFnInst at hlift; dsimp only at hlift
-            cases addr with
-            | Offset rn imm | UnscaledOffset rn imm =>
-              dsimp only at hlift
-              cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
-              | none =>
-                rw [hres] at hlift; dsimp only at hlift
-                cases hsa : resolveDirectStackArg lay rn st imm 4 with
-                | some p => rcases p with ⟨_, _⟩; simp [hsa] at hlift
-                | none => rw [hsa] at hlift; exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-              | some slotId =>
-                simp only [hres] at hlift
-                cases hsl : (st.slots[slotId]?).join with
-                | none => simp [hsl] at hlift
-                | some sv =>
-                  simp only [hsl] at hlift
-                  cases sv with
-                  | ssa id ty =>
-                    cases ty with
-                    | i32 =>
-                      exact liftFnInst_private_ldr32_sound hvalid hctx hatom_align rfl hchk hres hsl hlift hrev hrel hwp hcont
-                    | i64 | v128 | flags => simp at hlift
-                  | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => simp at hlift
-            | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-      | W64 =>
-        cases mw with
-        | B8 | H16 | W32 =>
-          exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
-            (hnoSA (by rintro ⟨_, ⟨⟩, _⟩) (by rintro ⟨⟨⟩, _, _⟩) hlift) hrev hrel hwp hcont
-        | X64 =>
-          cases signed with
-          | true =>
-            exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
-              (hnoSA (by rintro ⟨_, _, ⟨⟩⟩) (by rintro ⟨⟨⟩, _, _⟩) hlift) hrev hrel hwp hcont
-          | false =>
-            unfold liftFnInst at hlift; dsimp only at hlift
-            cases addr with
-            | Offset rn imm | UnscaledOffset rn imm =>
-              dsimp only at hlift
-              cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
-              | none =>
-                rw [hres] at hlift; dsimp only at hlift
-                cases hsa : resolveDirectStackArg lay rn st imm 8 with
-                | some p => rcases p with ⟨_, _⟩; simp [hsa] at hlift
-                | none => rw [hsa] at hlift; exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-              | some slotId =>
-                simp only [hres, bind, Option.bind] at hlift
-                cases hsl : readPrivateSlot64 st slotId with
-                | none => simp [hsl] at hlift
-                | some sv =>
-                  simp only [hsl] at hlift
-                  obtain ⟨hsl', hnon32⟩ := readPrivateSlot64_spec hsl
-                  exact liftFnInst_private_ldr_sound hvalid hctx hatom_align rfl hchk hres hsl' hnon32 hlift hrev hrel hwp hcont
-            | PostIndex rn imm =>
-              cases rn with
-              | gpr _ | xzr => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-              | sp =>
-                dsimp only at hlift
-                cases hres : resolveDirectPrivateSlot lay .sp st 0#64 8 with
-                | none => simp [hres] at hlift
-                | some slotId =>
-                  simp only [hres, bind, Option.bind] at hlift
-                  cases hsl : readPrivateSlot64 st slotId with
-                  | none => simp [hsl] at hlift
-                  | some sv =>
-                    simp only [hsl] at hlift
-                    obtain ⟨hsl', hnon32⟩ := readPrivateSlot64_spec hsl
-                    let newOff : Int := st.spOff + imm.toInt
-                    by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
-                        decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
-                    · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
-                      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-                      exact liftFnInst_private_ldr_postSp_sound hvalid hctx hatom_align hchk hres hsl' hnon32
-                        hcond.1.1 hcond.1.2 hcond.2 hlift hrev hrel hwp hcont
-                    · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
-                      cases hlift
-            | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | str mw rt addr =>
-      unfold liftFnInst at hlift; dsimp only at hlift
-      cases mw with
-      | B8 | H16 => exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-      | W32 =>
-        cases addr with
-        | Offset rn imm | UnscaledOffset rn imm =>
-          dsimp only at hlift
-          cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
-          | none => rw [hres] at hlift; exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-          | some slotId =>
-            simp only [hres, bind, Option.bind] at hlift
-            cases hr : st.readReg32 rt with
-            | none => simp [hr] at hlift
-            | some p =>
-              rcases p with ⟨id, st1⟩; simp only [hr] at hlift
-              exact liftFnInst_private_str32_sound hvalid hctx hatom_align rfl hchk hres hr hlift hrev hrel hwp hcont
-        | _ => exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-      | X64 =>
-        cases addr with
-        | Offset rn imm | UnscaledOffset rn imm =>
-          dsimp only at hlift
-          cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
-          | none => rw [hres] at hlift; exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-          | some slotId =>
-            simp only [hres, bind, Option.bind] at hlift
-            cases hsym : readRegSymForSlot64 st rt with
-            | none => simp [hsym] at hlift
-            | some p =>
-              rcases p with ⟨sv, st1⟩; simp only [hsym] at hlift
-              exact liftFnInst_private_str_sound hvalid hctx hatom_align rfl hchk hres hsym hlift hrev hrel hwp hcont
-        | PreIndex rn imm =>
-          cases rn with
-          | gpr _ | xzr => exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-          | sp =>
-            dsimp only at hlift
-            let newOff : Int := st.spOff + imm.toInt
-            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
-                decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
-            · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
-              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-              cases hres : resolveDirectPrivateSlot lay .sp { st with spOff := newOff } 0#64 8 with
-              | none =>
-                simp only [newOff, hres, bind, Option.bind] at hlift
-                cases hmat : materializeEntrySp lay st (st.spOff + imm.toInt) with
-                | none => simp [hmat] at hlift
-                | some p1 =>
-                  rcases p1 with ⟨addrId, st1⟩; simp only [hmat] at hlift
-                  cases hval : st1.readReg64 lay rt with
-                  | none => simp [hval] at hlift
-                  | some p2 =>
-                    rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift
-                    have haddr_ev : evalAddrModePure rb (.PreIndex .sp imm) =
-                        (rb0.sp + BitVec.ofInt 64 (st.spOff + imm.toInt), some (.sp, rb.sp + imm)) := by
-                      dsimp only [evalAddrModePure, MachineRegs.readReg64]
-                      rw [hrel.sp_eq, BitVec.add_assoc, BitVec.ofInt_add, BitVec.ofInt_toInt]
-                    exact liftFnInst_alloca_str_spWb_sound hvalid hctx hatom_align hchk haddr_ev
-                      hcond.1.1 hcond.1.2 hcond.2 hmat hval hrev hrel hwp hcont
-              | some slotId =>
-                simp only [newOff, hres, bind, Option.bind] at hlift
-                cases hsym : readRegSymForSlot64 st rt with
-                | none => simp [hsym] at hlift
-                | some p =>
-                  rcases p with ⟨sv, st1⟩; simp only [hsym] at hlift
-                  exact liftFnInst_private_str_preSp_sound hvalid hctx hatom_align hchk
-                    hcond.1.1 hcond.1.2 hcond.2 hres hsym hlift hrev hrel hwp hcont
-            · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
-              cases hlift
-        | PostIndex rn imm =>
-          cases rn with
-          | gpr _ | xzr => exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-          | sp =>
-            dsimp only at hlift
-            let newOff : Int := st.spOff + imm.toInt
-            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
-                decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
-            · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
-              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-              cases hres : resolveDirectPrivateSlot lay .sp st 0#64 8 with
-              | none =>
-                simp only [hres, bind, Option.bind] at hlift
-                cases hmat : materializeEntrySp lay st st.spOff with
-                | none => simp [hmat] at hlift
-                | some p1 =>
-                  rcases p1 with ⟨addrId, st1⟩; simp only [hmat] at hlift
-                  cases hval : st1.readReg64 lay rt with
-                  | none => simp [hval] at hlift
-                  | some p2 =>
-                    rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift
-                    have haddr_ev : evalAddrModePure rb (.PostIndex .sp imm) =
-                        (rb0.sp + BitVec.ofInt 64 st.spOff, some (.sp, rb.sp + imm)) := by
-                      dsimp only [evalAddrModePure, MachineRegs.readReg64]
-                      rw [hrel.sp_eq]
-                    exact liftFnInst_alloca_str_spWb_sound hvalid hctx hatom_align hchk haddr_ev
-                      hcond.1.1 hcond.1.2 hcond.2 hmat hval hrev hrel hwp hcont
-              | some slotId =>
-                simp only [hres, bind, Option.bind] at hlift
-                cases hsym : readRegSymForSlot64 st rt with
-                | none => simp [hsym] at hlift
-                | some p =>
-                  rcases p with ⟨sv, st1⟩; simp only [hsym] at hlift
-                  exact liftFnInst_private_str_postSp_sound hvalid hctx hatom_align hchk
-                    hcond.1.1 hcond.1.2 hcond.2 hres hsym hlift hrev hrel hwp hcont
-            · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
-              cases hlift
-        | _ => exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | stp _ _ _ _ =>
-      exact liftFnInst_stp_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | ldp _ _ _ _ _ =>
-      exact liftFnInst_ldp_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | dataProc1 _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_dataProc1_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | dataProc2 _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_dataProc2_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | dataProc3 _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_dataProc3_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | bitfield _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_bitfield_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | extr _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_extr_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | ldrSimd _ _ _ =>
-      exact liftFnInst_ldrSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-        (fun hgen => liftFnInst_ldrSimd_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp hcont)
-    | strSimd _ _ _ =>
-      exact liftFnInst_strSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-        (fun hgen => liftFnStrSimdGen_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp hcont)
-    | ldpSimd _ _ _ _ =>
-      exact liftFnInst_ldpSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-        (fun hgen => liftFnLdpSimdGen_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp hcont)
-    | stpSimd _ _ _ _ =>
-      exact liftFnInst_stpSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-        (fun hgen => liftFnStpSimdGen_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp hcont)
-    | fmovGprVec _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_fmovGprVec_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdImmShift _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdImmShift_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdInsDup _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdInsDup_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdThreeSame _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdThreeSame_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdTwoRegMisc _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdTwoRegMisc_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdAcrossLanes _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdAcrossLanes_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdPermute _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdPermute_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdExt _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdExt_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdTbl _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdTbl_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdThreeDiff _ _ _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdThreeDiff_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdDupScalar _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdDupScalar_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdAddpScalar _ _ =>
-      rw [hpreF]; exact liftFnInst_simdAddpScalar_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdShlScalar _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdShlScalar_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | simdPmull _ _ _ _ _ =>
-      rw [hpreF]; exact liftFnInst_simdPmull_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
-    | st1SinglePost _ _ _ _ _ _ _ =>
-      exact liftFnInst_st1SinglePost_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLdSt1Single _ _ _ _ _ _ _ _ _ =>
-      exact liftFnInst_simdLdSt1Single_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLdStSingle _ _ _ _ _ _ _ _ _ _ =>
-      exact liftFnInst_simdLdStSingle_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLdSt1Multi _ _ _ _ _ _ _ _ =>
-      exact liftFnInst_simdLdSt1Multi_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLdStMulti _ _ _ _ _ _ _ _ =>
-      exact liftFnInst_simdLdStMulti_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLd1r _ _ _ _ _ _ =>
-      exact liftFnInst_simdLd1r_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | simdLd4r _ _ _ _ _ _ =>
-      exact liftFnInst_simdLd4r_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | ldarStlr w isLoad rn rt =>
-      cases isLoad with
-      | true =>
-        exact liftFnLoadAtomic_sound hvalid hctx hatom_align hchk rfl rfl
-          (fun bs => by dsimp only [evalMemReadFinish?]; rw [atomOff_add4]; cases w <;> rfl)
-          hlift hrev hrel hwp hcont
-      | false =>
-        exact liftFnStoreAtomic_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | ldxr w acq rn rt =>
-      exact liftFnLoadAtomic_sound hvalid hctx hatom_align hchk rfl rfl
-        (fun bs => by dsimp only [evalMemReadFinish?]; rw [atomOff_add4]; cases w <;> rfl)
-        hlift hrev hrel hwp hcont
-    | ldapr w rn rt =>
-      exact liftFnLoadAtomic_sound hvalid hctx hatom_align hchk rfl rfl
-        (fun bs => by dsimp only [evalMemReadFinish?]; rw [atomOff_add4]; cases w <;> rfl)
-        hlift hrev hrel hwp hcont
-    | atomicRmw _ _ _ _ _ _ _ =>
-      exact liftFnAtomicRmw_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | cas _ _ _ _ _ _ =>
-      exact liftFnCas_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | stxr _ _ _ _ _ =>
-      exact liftFnStxr_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
-    | _ => simp [liftFnInst] at hlift
-
-/-- Call-site-SP-aware master single-instruction soundness theorem for `liftFnInst`. -/
-theorem liftFnInst_sound_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
-    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
-    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
-    {callees : CalleeEnv} {rb0 : MachineRegs}
-    {off : Nat} {mi : FnMachInst}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
-    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
-    (hvalid : lay.checkValid = true)
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hatom_align : Nat.max atom.align 4 % 4 = 0)
-    (hcallees : CalleeAbiEnvTailSp onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees sretSyms flavor symSimdSigs)
-    {allowGot : Bool}
-    (hchk : checkFnMachInst atom off mi allowGot = true)
-    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInst lay st mi flavor = some st')
-    (hrev : st'.revOps = delta ++ st.revOps)
-    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
-    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
-    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
-      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
-    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h)
-    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
-      by intro _ h; cases h) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
-  liftFnInst_sound_sp_on hvalid hctx hatom_align (hcallees.toOn (fun _ => True)) hchk hchkSym
-    hlift hrev hrel hwp hcont hcallAddr hgot (fun _ => trivial)
-
-/-- Master single-instruction soundness theorem for `liftFnInst`. -/
-theorem liftFnInst_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
-    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
-    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
-    {callees : CalleeEnv} {rb0 : MachineRegs}
-    {off : Nat} {mi : FnMachInst}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
-    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
-    (hvalid : lay.checkValid = true)
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hatom_align : Nat.max atom.align 4 % 4 = 0)
-    (hcallees : CalleeAbiEnvTail onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) symSigs callees sretSyms flavor symSimdSigs)
-    {allowGot : Bool}
-    (hchk : checkFnMachInst atom off mi allowGot = true)
-    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInst lay st mi flavor = some st')
-    (hrev : st'.revOps = delta ++ st.revOps)
-    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
-    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
-    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
-      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
-    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
-      by intro _ _ _ _ h; exact False.elim h)
-    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
-      by intro _ h; cases h) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
-        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
-  liftFnInst_sound_sp hvalid hctx hatom_align (hcallees.toSp _ _) hchk hchkSym hlift hrev hrel hwp
-    hcont hcallAddr hgot
-
-/-! ## 3. Stack-Argument-Aware Single-Instruction Dispatcher (`liftFnInst_stack_sound_sp`) -/
-
 private theorem wpOpStep_suffix {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {op : Op} {env : List Val} {P : SepProp} {k : List Val → SepProp → Prop}
     (h : wpOpStep callees allocaBase op env P k) :
@@ -2769,7 +2254,7 @@ private theorem wpOpStep_suffix {callees : CalleeEnv} {allocaBase : AllocaId →
       rcases h with ⟨spec, R, hcall, hsret, hvarg, hvret, hpre, hk⟩
       exact ⟨spec, R, hcall, hsret, hvarg, hvret, hpre, fun rv hv => ⟨⟨rv.reverse, rfl⟩, hk rv hv⟩⟩
 
-private theorem wpOps_suffix {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+theorem wpOps_suffix {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {ops : List Op} {env : List Val} {P : SepProp} {k : List Val → SepProp → Prop}
     (h : wpOps callees allocaBase ops env P k) :
     wpOps callees allocaBase ops env P
@@ -2787,13 +2272,696 @@ private theorem wpOps_suffix {callees : CalleeEnv} {allocaBase : AllocaId → Bi
   | exists_left _ ih => exact .exists_left fun x => ih x
   | materialize_uninit addr len _ ih => exact .materialize_uninit addr len fun bs hbs => ih bs hbs
 
+theorem evalExclMon_of_suffix {env env' : List Val} {n n' : Nat} {mon : Option (Nat × MemWidth)}
+    (hlen : env.length = n) (hlen' : env'.length = n')
+    (hok : ∀ id w, mon = some (id, w) → id < n)
+    (hsuf : ∃ pref : List Val, env' = pref ++ env) :
+    evalExclMon env' n' mon = evalExclMon env n mon := by
+  rcases hsuf with ⟨pref, rfl⟩
+  have hpres : ∀ id, id < n → envGet (pref ++ env) (toDeBruijn n' id) = envGet env (toDeBruijn n id) := by
+    intro id hid
+    have hlen_p : (pref ++ env).length = n' := hlen'
+    rw [List.length_append, hlen] at hlen_p
+    dsimp only [toDeBruijn]
+    rw [envGet_append_right pref env (n' - 1 - id) (by omega)]
+    congr 1; omega
+  exact evalExclMon_congr hok hpres
+
+theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
+    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
+    {callees : CalleeEnv} {liveOff : Nat → Prop} {rb0 : MachineRegs}
+    {off : Nat} {mi : FnMachInst}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
+    (hvalid : lay.checkValid = true)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees liveOff sretSyms flavor symSimdSigs)
+    {allowGot : Bool} {allowLse : Bool}
+    (hchk : checkFnMachInst atom off mi allowGot = true)
+    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
+    (hlift : liftFnInst lay st mi flavor [] allowLse = some st')
+    (hrev : st'.revOps = delta ++ st.revOps)
+    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
+    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
+    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h)
+    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
+      by intro _ h; cases h)
+    (hlive : mi.reloc.isCall26 = true → liveOff off)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
+  let F : SepProp := StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+    framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id)
+  have hpreF : ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P = ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ F ∗ P := by
+    dsimp only [F]; sep_perm
+  have hrelocWrap : ∀ (hne : mi.reloc ≠ .none),
+      ((∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+          wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
+            (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+              framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post) →
+        Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+          (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+            framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post) →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+        (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post := by
+    intro hne hgo
+    have hmon' : st'.exclMon = none := liftFnInst_reloc_exclMon hvalid hlift hne
+    refine reaches_weaken_regsOwnMon (evalExclMon env st.nextId st.exclMon) ?_
+    refine hgo fun env' P' rb' hrel' hwp' => ?_
+    have hc := hcont env' P' rb' hrel' hwp'
+    rw [hmon', evalExclMon_none, regsOwnMon_none] at hc
+    exact hc
+  let stC : FnLiftState := { st with exclMon := none }
+  have hrelC : FnStateRel pl lay rb0 stC env rb (pl.atomAddr atom.id) := fnStateRel_clearExclMon hrel
+  rcases mi with ⟨inst, reloc⟩
+  cases reloc with
+  | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _ | selfTailCall _ _ _ _ | tailBr _ _ | jumpTable _ => simp [liftFnInst] at hlift
+  | adrAnchor anchorOff =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_adrAnchor_sound (st := stC) hctx hatom_align hchk hlift hrev hrelC hwp rfl hcont0
+  | adrpAdd symId target addend rd =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_adrpAdd_sound (st := stC) hctx hatom_align hcallees hchk hchkSym hlift hrev hrelC hwp rfl hcont0
+  | adrpPage symId target addend rd =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_adrpPage_sound (st := stC) hctx hatom_align hchk hlift hrev hrelC hwp rfl hcont0
+  | addLo12 symId target addend rd rn =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_addLo12_sound (st := stC) hctx hatom_align hcallees hchk hchkSym hlift hrev hrelC hwp rfl hcont0
+  | gotPair symId target rd =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_gotPair_sound (st := stC) hctx (hgot target rfl) hatom_align hcallees hchk hchkSym hlift hrev hrelC hwp rfl hcont0
+  | adrGotPage symId target rd =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_adrGotPage_sound (st := stC) hctx hatom_align hchk hlift hrev hrelC hwp rfl hcont0
+  | ld64GotLo12 symId target rt rn =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_ld64GotLo12_sound (st := stC) hctx (hgot target rfl) hatom_align hcallees hchk hchkSym hlift hrev hrelC hwp rfl hcont0
+  | ldstLo12 symId target addend kind =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_ldstLo12_sound (st := stC) hvalid hctx hatom_align hcallees hchk hchkSym hlift hrev hrelC hwp rfl hcont0
+  | call26 symId target argCount retCount preserveDMask addend vargCount vretCount =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_call26_sound hvalid hctx hatom_align hcallees (hlive rfl) hchk hchkSym hlift hrev hrel hwp hcont0
+  | call26Sret symId target argCount retCount preserveDMask addend vargCount vretCount =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_call26Sret_sound hvalid hctx hatom_align hcallees (hlive rfl) hchk hchkSym hlift hrev hrel hwp hcont0
+  | selfCall symId argCount retCount isSret preserveDMask vargCount vretCount =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_selfCall_sound hvalid hctx hatom_align hcallees hchk hchkSym hlift hrev hrel hwp hcont0
+  | stackProbeLoop limReg stepPages strBeforeCmp =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_stackProbeLoop_sound (flavor := flavor) hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont0
+  | blr argCount retCount preserveDMask isSret vargCount vretCount =>
+    exact hrelocWrap (by intro h; cases h) fun hcont0 =>
+      liftFnInst_blr_sound hvalid hctx hatom_align hcallAddr hchk hlift hrev hrel hwp hcont0
+  | none =>
+    let k_suf : List Val → SepProp → Prop := fun env' P' =>
+      (∃ pref : List Val, env' = pref ++ env) ∧ wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k
+    have hwp_suf : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ []) env P k_suf := by
+      rw [List.append_nil]
+      exact wpOps_suffix (wpOps_append_mp hwp)
+    have hcontMon : st'.exclMon = st.exclMon →
+        (∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+          wpOps callees (allocaBaseOf lay rb0.sp) [] env' P' k_suf →
+          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+            (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+              framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post) := by
+      intro hmeq env' P' rb' hrel' hnil
+      refine wpOps_nil_reaches4 hnil fun Q ⟨hsuf, hwp'⟩ => ?_
+      have heq_mon : evalExclMon env' st'.nextId st'.exclMon = evalExclMon env st.nextId st.exclMon := by
+        rw [hmeq]; exact evalExclMon_of_suffix hrel.len_eq hrel'.len_eq hrel.excl_ok hsuf
+      rw [← heq_mon]
+      exact hcont env' Q rb' hrel' hwp'
+    have hcontStore : st'.exclMon = none →
+        (∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+          wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+            (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+              framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post) := by
+      intro hmnone env' P' rb' hrel' hwp'
+      have hc := hcont env' P' rb' hrel' hwp'
+      rw [hmnone, evalExclMon_none, regsOwnMon_none] at hc
+      exact hc
+    have hwrapAlu : st'.exclMon = st.exclMon →
+        (∀ env' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+          st'.slots = st.slots →
+          (∀ id, id < st.nextId →
+            envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) →
+          wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k →
+          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+            (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb' ∗ F ∗ P) post) := by
+      intro hmeq env' rb' hrel' hsl' hpres' hwp'
+      have hpriv : framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ⊢
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) := by
+        rw [hsl']; exact framePrivateOwn_mono_env hpres' hrel.slots_wf
+      have heq_mon : evalExclMon env' st'.nextId st'.exclMon = evalExclMon env st.nextId st.exclMon := by
+        rw [hmeq]; exact evalExclMon_congr hrel.excl_ok hpres'
+      have hent : ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb' ∗ F ∗ P ⊢
+          ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+            framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P := by
+        rw [heq_mon]; dsimp only [F]
+        refine Entails.trans (Entails.of_eq (by sep_perm)) ?_
+        refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hpriv)))
+      exact Reaches.conseq hent (fun _ => Entails.rfl) (hcont env' P rb' hrel' hwp')
+    cases inst with
+    | nop | prfm _ _ | prfmLit _ _ =>
+      obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
+      simp only [liftFnInst, Option.some.injEq] at hlift; subst hlift
+      have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
+      subst hd
+      exact step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
+        (by dsimp only [evalPureInstr?]; rw [atomOff_add4]; rfl) (hcont env P rb hrel hwp)
+    | hint imm =>
+      obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
+      dsimp only [liftFnInst] at hlift
+      cases hp : isPureNopHint imm
+      · simp [hp] at hlift
+      · simp only [hp, ↓reduceIte, Option.some.injEq] at hlift; subst hlift
+        have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
+        subst hd
+        exact step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
+          (by dsimp only [evalPureInstr?]; rw [hp, atomOff_add4]; rfl) (hcont env P rb hrel hwp)
+    | barrier crm op2 =>
+      obtain ⟨ha, hb, hnone, hdec⟩ := checkFnMachInst_none_spec hchk
+      unfold liftFnInst at hlift; dsimp only at hlift
+      by_cases hop2 : op2 = 2#3
+      · subst hop2
+        simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hlift; subst hlift
+        have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
+        subst hd
+        have hrel' : FnStateRel pl lay rb0 { st with exclMon := none } env rb (pl.atomAddr atom.id) :=
+          fnStateRel_clearExclMon hrel
+        have hc := hcont env P rb hrel' hwp
+        simp only [evalExclMon_none, regsOwnMon_none] at hc
+        exact step_fnAtom_clrex_mon hctx hatom_align hchk hc
+      · have hne : (op2 == 2#3) = false := beq_false_of_ne hop2
+        simp only [hne, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hlift; subst hlift
+        have hd : delta = [] := List.append_cancel_right (hrev.symm.trans rfl)
+        subst hd
+        by_cases hcoh : ((op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) || op2 == 6#3) = true
+        · have hword : ctx ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+              codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE atom.bytes off)) :=
+            Entails.trans hctx (codeAtomLoaded_word_noReloc ha hb hnone hatom_align)
+          have hdup : (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗
+              StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+              framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) ⊢
+              ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ ∗
+              ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb) ∗
+                (ctx ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+                  framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P)) := by
+            refine Entails.trans (extract_pers (Entails.trans (sepConj_elim_left ctx _) hword)) ?_
+            rw [sepConj_assoc]
+            exact sepConj_mono_right _ (Entails.of_eq (by sep_perm))
+          refine Reaches.mono_pre hdup (Reaches.pure_left fun halign_pc => ?_)
+          have hstep : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+              (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb)
+              (fun pc' => ⌜pc' = (pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64⌝ ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb) := by
+            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcoh
+            cases hmon : evalExclMon env st.nextId st.exclMon with
+            | none =>
+              simp only [regsOwnMon_none]
+              rcases hcoh with ⟨rfl, hcrm⟩ | rfl
+              · exact Reaches.step_dsb_ish_noop halign_pc hdec (by rcases hcrm with (rfl | rfl) | rfl <;> simp)
+              · exact Reaches.step_isb_noop halign_pc hdec
+            | some pmon =>
+              rcases pmon with ⟨ea0, sz0⟩
+              simp only [regsOwnMon_some]
+              refine Reaches.step_pure_instr_exclAt (ea := ea0) (sz := sz0) halign_pc hdec (fun s hrun hpc hrb => ?_)
+                ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+                 (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+                 (fun _ h => by cases h; exact hop2 rfl), (fun h => by cases h)⟩ rfl (by intro _ h; cases h) rfl rfl (fun s _ _ _ => ?_)
+              · rcases hcoh with ⟨rfl, hcrm⟩ | rfl
+                · have hcond : (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = true := by
+                    rcases hcrm with (rfl | rfl) | rfl <;> decide
+                  have hstep_eq : Arm64.execInstPure (.barrier crm 4#3) s = s.dsbIcache.advancePC := by
+                    simp only [Arm64.execInstPure, hne, Bool.false_eq_true, ↓reduceIte, hcond]
+                  rw [hstep_eq]
+                  exact ⟨hrun, by simp [CpuState.advancePC, CpuState.dsbIcache, hpc], hrb,
+                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                · have hstep_eq : Arm64.execInstPure (.barrier crm 6#3) s = s.isbIcache.advancePC := by
+                    simp [Arm64.execInstPure]
+                  rw [hstep_eq]
+                  exact ⟨hrun, by simp [CpuState.advancePC, CpuState.isbIcache, hpc], hrb,
+                    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+              · rcases hcoh with ⟨rfl, hcrm⟩ | rfl
+                · have hcond : (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = true := by
+                    rcases hcrm with (rfl | rfl) | rfl <;> decide
+                  have hstep_eq : Arm64.execInstPure (.barrier crm 4#3) s = s.dsbIcache.advancePC := by
+                    simp only [Arm64.execInstPure, hne, Bool.false_eq_true, ↓reduceIte, hcond]
+                  rw [hstep_eq]; rfl
+                · have hstep_eq : Arm64.execInstPure (.barrier crm 6#3) s = s.isbIcache.advancePC := by
+                    simp [Arm64.execInstPure]
+                  rw [hstep_eq]; rfl
+          refine Reaches.bind (Reaches.frame _ hstep) fun pc' => ?_
+          rw [sepConj_assoc]
+          refine Reaches.pure_left fun hpc' => ?_
+          subst hpc'
+          rw [atomOff_add4]
+          exact Reaches.mono_pre (Entails.of_eq (by sep_perm)) (hcont env P rb hrel hwp)
+        · exact step_atom_pure_noReloc_mon hctx ha hb hnone hatom_align hdec
+            (by dsimp only [evalPureInstr?]; simp only [hne, Bool.false_or, hcoh, atomOff_add4]; rfl)
+            (hcont env P rb hrel hwp) (fun _ h => by cases h; exact hop2 rfl)
+    | moveWide _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_moveWide_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | addSubImm _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_addSubImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | addSubShift _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_addSubShift_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | addSubExt _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_addSubExt_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | addSubCarry _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_addSubCarry_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | logicalImm _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_logicalImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | logicalShift _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_logicalShift_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | condSelect _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_condSelect_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | condCompareReg _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_condCompareReg_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | condCompareImm _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_condCompareImm_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | ldr rw mw signed rt addr =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
+      have hnoSA : ∀ {rw' mw' signed'}
+          (hn64 : ¬(rw' = .W64 ∧ mw' = .X64 ∧ signed' = false))
+          (hn32 : ¬(rw' = .W32 ∧ mw' = .W32 ∧ signed' = false))
+          (h : liftFnInst lay st { inst := .ldr rw' mw' signed' rt addr, reloc := .none } flavor [] = some st'),
+          liftFnLdrGen lay st rw' mw' signed' rt addr = some st' := by
+        intro rw' mw' signed' hn64 hn32 h
+        unfold liftFnInst at h; dsimp only at h
+        cases rw' <;> cases mw' <;> cases signed'
+        all_goals first
+          | exact absurd ⟨rfl, rfl, rfl⟩ hn64
+          | exact absurd ⟨rfl, rfl, rfl⟩ hn32
+          | (cases addr with
+             | Offset rn imm | UnscaledOffset rn imm =>
+               dsimp only at h
+               split at h
+               · simp at h
+               · exact h
+             | PostIndex base _ => cases base <;> exact h
+             | _ => exact h)
+      cases rw with
+      | W32 =>
+        cases mw with
+        | B8 | H16 | X64 =>
+          exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
+            (hnoSA (by rintro ⟨⟨⟩, _, _⟩) (by rintro ⟨_, ⟨⟩, _⟩) hlift) hrev hrel hwp_suf hcm
+        | W32 =>
+          cases signed with
+          | true =>
+            exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
+              (hnoSA (by rintro ⟨⟨⟩, _, _⟩) (by rintro ⟨_, _, ⟨⟩⟩) hlift) hrev hrel hwp_suf hcm
+          | false =>
+            unfold liftFnInst at hlift; dsimp only at hlift
+            cases addr with
+            | Offset rn imm | UnscaledOffset rn imm =>
+              dsimp only at hlift
+              cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
+              | none =>
+                rw [hres] at hlift; dsimp only at hlift
+                cases hsa : resolveDirectStackArg lay rn st imm 4 with
+                | some p => rcases p with ⟨_, _⟩; simp [hsa] at hlift
+                | none => rw [hsa] at hlift; exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+              | some slotId =>
+                simp only [hres] at hlift
+                cases hsl : (st.slots[slotId]?).join with
+                | none => simp [hsl] at hlift
+                | some sv =>
+                  simp only [hsl] at hlift
+                  cases sv with
+                  | ssa id ty =>
+                    cases ty with
+                    | i32 =>
+                      exact liftFnInst_private_ldr32_sound hvalid hctx hatom_align rfl hchk hres hsl hlift hrev hrel hwp_suf hcm
+                    | i64 | v128 | flags => simp at hlift
+                  | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => simp at hlift
+            | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+      | W64 =>
+        cases mw with
+        | B8 | H16 | W32 =>
+          exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
+            (hnoSA (by rintro ⟨_, ⟨⟩, _⟩) (by rintro ⟨⟨⟩, _, _⟩) hlift) hrev hrel hwp_suf hcm
+        | X64 =>
+          cases signed with
+          | true =>
+            exact liftFnLdrGen_sound hvalid hctx hatom_align hchk
+              (hnoSA (by rintro ⟨_, _, ⟨⟩⟩) (by rintro ⟨⟨⟩, _, _⟩) hlift) hrev hrel hwp_suf hcm
+          | false =>
+            unfold liftFnInst at hlift; dsimp only at hlift
+            cases addr with
+            | Offset rn imm | UnscaledOffset rn imm =>
+              dsimp only at hlift
+              cases hres : resolveDirectPrivateSlot lay rn st imm 8 with
+              | none =>
+                rw [hres] at hlift; dsimp only at hlift
+                cases hsa : resolveDirectStackArg lay rn st imm 8 with
+                | some p => rcases p with ⟨_, _⟩; simp [hsa] at hlift
+                | none => rw [hsa] at hlift; exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+              | some slotId =>
+                simp only [hres, bind, Option.bind] at hlift
+                cases hsl : readPrivateSlot64 st slotId with
+                | none => simp [hsl] at hlift
+                | some sv =>
+                  simp only [hsl] at hlift
+                  obtain ⟨hsl', hnon32⟩ := readPrivateSlot64_spec hsl
+                  exact liftFnInst_private_ldr_sound hvalid hctx hatom_align rfl hchk hres hsl' hnon32 hlift hrev hrel hwp_suf hcm
+            | PostIndex rn imm =>
+              cases rn with
+              | gpr _ | xzr => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+              | sp =>
+                dsimp only at hlift
+                cases hres : resolveDirectPrivateSlot lay .sp st 0#64 8 with
+                | none => simp [hres] at hlift
+                | some slotId =>
+                  simp only [hres, bind, Option.bind] at hlift
+                  cases hsl : readPrivateSlot64 st slotId with
+                  | none => simp [hsl] at hlift
+                  | some sv =>
+                    simp only [hsl] at hlift
+                    obtain ⟨hsl', hnon32⟩ := readPrivateSlot64_spec hsl
+                    let newOff : Int := st.spOff + imm.toInt
+                    by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
+                        decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
+                    · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
+                      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+                      exact liftFnInst_private_ldr_postSp_sound hvalid hctx hatom_align hchk hres hsl' hnon32
+                        hcond.1.1 hcond.1.2 hcond.2 hlift hrev hrel hwp_suf hcm
+                    · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
+                      cases hlift
+            | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+    | str mw rt addr =>
+      have hcs := hcontStore (liftFnInst_none_exclMon_none hvalid hlift)
+      unfold liftFnInst at hlift; dsimp only at hlift
+      cases mw with
+      | B8 | H16 => exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+      | W32 =>
+        cases addr with
+        | Offset rn imm | UnscaledOffset rn imm =>
+          dsimp only at hlift
+          cases hres : resolveDirectPrivateSlot lay rn stC imm 8 with
+          | none => dsimp only [stC] at hres; rw [hres] at hlift; exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+          | some slotId =>
+            dsimp only [stC] at hres; simp only [hres, bind, Option.bind] at hlift
+            cases hr : stC.readReg32 rt with
+            | none => dsimp only [stC] at hr; simp [hr] at hlift
+            | some p =>
+              rcases p with ⟨id, st1⟩; dsimp only [stC] at hr; simp only [hr] at hlift
+              exact liftFnInst_private_str32_sound (st := stC) hvalid hctx hatom_align rfl hchk hres hr hlift hrev hrelC hwp hcs
+        | _ => exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+      | X64 =>
+        cases addr with
+        | Offset rn imm | UnscaledOffset rn imm =>
+          dsimp only at hlift
+          cases hres : resolveDirectPrivateSlot lay rn stC imm 8 with
+          | none => dsimp only [stC] at hres; rw [hres] at hlift; exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+          | some slotId =>
+            dsimp only [stC] at hres; simp only [hres, bind, Option.bind] at hlift
+            cases hsym : readRegSymForSlot64 stC rt with
+            | none => dsimp only [stC] at hsym; simp [hsym] at hlift
+            | some p =>
+              rcases p with ⟨sv, st1⟩; dsimp only [stC] at hsym; simp only [hsym] at hlift
+              exact liftFnInst_private_str_sound (st := stC) hvalid hctx hatom_align rfl hchk hres hsym hlift hrev hrelC hwp hcs
+        | PreIndex rn imm =>
+          cases rn with
+          | gpr _ | xzr => exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+          | sp =>
+            dsimp only at hlift
+            let newOff : Int := st.spOff + imm.toInt
+            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
+                decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
+            · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
+              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+              cases hres : resolveDirectPrivateSlot lay .sp { stC with spOff := newOff } 0#64 8 with
+              | none =>
+                dsimp only [stC] at hres; simp only [newOff, hres, bind, Option.bind] at hlift
+                cases hmat : materializeEntrySp lay stC (st.spOff + imm.toInt) with
+                | none => dsimp only [stC] at hmat; simp [hmat] at hlift
+                | some p1 =>
+                  rcases p1 with ⟨addrId, st1⟩; dsimp only [stC] at hmat; simp only [hmat] at hlift
+                  cases hval : st1.readReg64 lay rt with
+                  | none => simp [hval] at hlift
+                  | some p2 =>
+                    rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift
+                    have haddr_ev : evalAddrModePure rb (.PreIndex .sp imm) =
+                        (rb0.sp + BitVec.ofInt 64 (st.spOff + imm.toInt), some (.sp, rb.sp + imm)) := by
+                      dsimp only [evalAddrModePure, MachineRegs.readReg64]
+                      rw [hrel.sp_eq, BitVec.add_assoc, BitVec.ofInt_add, BitVec.ofInt_toInt]
+                    exact liftFnInst_alloca_str_spWb_sound (st := stC) hvalid hctx hatom_align hchk haddr_ev
+                      hcond.1.1 hcond.1.2 hcond.2 hmat hval hrev hrelC hwp hcs
+              | some slotId =>
+                dsimp only [stC] at hres; simp only [newOff, hres, bind, Option.bind] at hlift
+                cases hsym : readRegSymForSlot64 stC rt with
+                | none => dsimp only [stC] at hsym; simp [hsym] at hlift
+                | some p =>
+                  rcases p with ⟨sv, st1⟩; dsimp only [stC] at hsym; simp only [hsym] at hlift
+                  exact liftFnInst_private_str_preSp_sound (st := stC) hvalid hctx hatom_align hchk
+                    hcond.1.1 hcond.1.2 hcond.2 hres hsym hlift hrev hrelC hwp hcs
+            · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
+              cases hlift
+        | PostIndex rn imm =>
+          cases rn with
+          | gpr _ | xzr => exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+          | sp =>
+            dsimp only at hlift
+            let newOff : Int := st.spOff + imm.toInt
+            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ newOff) &&
+                decide (newOff ≤ 0) && (newOff % 16 == 0)) = true
+            · simp only [newOff, hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
+              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+              cases hres : resolveDirectPrivateSlot lay .sp stC 0#64 8 with
+              | none =>
+                dsimp only [stC] at hres; simp only [hres, bind, Option.bind] at hlift
+                cases hmat : materializeEntrySp lay stC st.spOff with
+                | none => dsimp only [stC] at hmat; simp [hmat] at hlift
+                | some p1 =>
+                  rcases p1 with ⟨addrId, st1⟩; dsimp only [stC] at hmat; simp only [hmat] at hlift
+                  cases hval : st1.readReg64 lay rt with
+                  | none => simp [hval] at hlift
+                  | some p2 =>
+                    rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift
+                    have haddr_ev : evalAddrModePure rb (.PostIndex .sp imm) =
+                        (rb0.sp + BitVec.ofInt 64 st.spOff, some (.sp, rb.sp + imm)) := by
+                      dsimp only [evalAddrModePure, MachineRegs.readReg64]
+                      rw [hrel.sp_eq]
+                    exact liftFnInst_alloca_str_spWb_sound (st := stC) hvalid hctx hatom_align hchk haddr_ev
+                      hcond.1.1 hcond.1.2 hcond.2 hmat hval hrev hrelC hwp hcs
+              | some slotId =>
+                dsimp only [stC] at hres; simp only [hres, bind, Option.bind] at hlift
+                cases hsym : readRegSymForSlot64 stC rt with
+                | none => dsimp only [stC] at hsym; simp [hsym] at hlift
+                | some p =>
+                  rcases p with ⟨sv, st1⟩; dsimp only [stC] at hsym; simp only [hsym] at hlift
+                  exact liftFnInst_private_str_postSp_sound (st := stC) hvalid hctx hatom_align hchk
+                    hcond.1.1 hcond.1.2 hcond.2 hres hsym hlift hrev hrelC hwp hcs
+            · simp only [newOff, Bool.eq_false_iff.mpr hcond, Bool.not_false, ↓reduceIte] at hlift
+              cases hlift
+        | _ => exact liftFnStrGen_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp hcs
+    | stp _ _ _ _ =>
+      exact liftFnInst_stp_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | ldp _ _ _ _ _ =>
+      exact liftFnInst_ldp_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+    | dataProc1 _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_dataProc1_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | dataProc2 _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_dataProc2_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | dataProc3 _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_dataProc3_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | bitfield _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_bitfield_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | extr _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_extr_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | ldrSimd _ _ _ =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
+      exact liftFnInst_ldrSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+        (fun hgen => liftFnInst_ldrSimd_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp_suf hcm)
+    | strSimd _ _ _ =>
+      have hcs := hcontStore (liftFnInst_none_exclMon_none hvalid hlift)
+      exact liftFnInst_strSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcs
+        (fun hgen => liftFnStrSimdGen_sound (st := stC) hvalid hctx hatom_align hchk hgen hrev hrelC hwp hcs)
+    | ldpSimd _ _ _ _ =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
+      exact liftFnInst_ldpSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf hcm
+        (fun hgen => liftFnLdpSimdGen_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp_suf hcm)
+    | stpSimd _ _ _ _ =>
+      have hcs := hcontStore (liftFnInst_none_exclMon_none hvalid hlift)
+      exact liftFnInst_stpSimd_private_or_gen hvalid hctx hatom_align hchk hlift hrev hrel hwp hcs
+        (fun hgen => liftFnStpSimdGen_sound (st := stC) hvalid hctx hatom_align hchk hgen hrev hrelC hwp hcs)
+    | fmovGprVec _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_fmovGprVec_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdImmShift _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdImmShift_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdInsDup _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdInsDup_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdThreeSame _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdThreeSame_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdTwoRegMisc _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdTwoRegMisc_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdAcrossLanes _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdAcrossLanes_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdPermute _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdPermute_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdExt _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdExt_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdTbl _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdTbl_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdThreeDiff _ _ _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdThreeDiff_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdDupScalar _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdDupScalar_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdAddpScalar _ _ =>
+      rw [hpreF]; exact liftFnInst_simdAddpScalar_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdShlScalar _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdShlScalar_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | simdPmull _ is64 _ _ _ =>
+      cases is64 with
+      | true => simp [liftFnInst] at hlift
+      | false =>
+        rw [hpreF]; exact liftFnInst_simdPmull_sound hctx hatom_align hchk hlift hrev hrel hwp (hwrapAlu (liftFnInst_none_exclMon hvalid hlift))
+    | st1SinglePost _ _ _ _ _ _ _ =>
+      exact liftFnInst_st1SinglePost_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | simdLdSt1Single isLoad _ _ _ _ _ _ _ _ =>
+      cases isLoad with
+      | true => exact liftFnInst_simdLdSt1Single_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+      | false => exact liftFnInst_simdLdSt1Single_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | simdLdStSingle isLoad _ _ _ _ _ _ _ _ _ =>
+      cases isLoad with
+      | true => exact liftFnInst_simdLdStSingle_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+      | false => exact liftFnInst_simdLdStSingle_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | simdLdSt1Multi isLoad _ _ _ _ _ _ _ =>
+      cases isLoad with
+      | true => exact liftFnInst_simdLdSt1Multi_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+      | false => exact liftFnInst_simdLdSt1Multi_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | simdLdStMulti isLoad _ _ _ _ _ _ _ =>
+      cases isLoad with
+      | true => exact liftFnInst_simdLdStMulti_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+      | false => exact liftFnInst_simdLdStMulti_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | simdLd1r _ _ _ _ _ _ =>
+      exact liftFnInst_simdLd1r_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+    | simdLd4r _ _ _ _ _ _ =>
+      exact liftFnInst_simdLd4r_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+    | ldarStlr w isLoad rn rt =>
+      cases isLoad with
+      | true =>
+        exact liftFnLoadAtomic_sound hvalid hctx hatom_align hchk rfl rfl
+          (fun bs => by dsimp only [evalMemReadFinish?]; rw [atomOff_add4]; cases w <;> rfl)
+          hlift hrev hrel hwp_suf (hcontMon (liftFnInst_none_exclMon hvalid hlift))
+      | false =>
+        exact liftFnStoreAtomic_sound (st := stC) hvalid hctx hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | ldxr w acq rn rt =>
+      exact liftFnLoadExcl_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
+    | atomicRmw _ _ _ _ _ _ _ =>
+      cases allowLse with
+      | false => simp [liftFnInst] at hlift
+      | true =>
+        exact liftFnAtomicRmw_sound (st := stC) hvalid hctx (hlse rfl) hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | cas _ _ _ _ _ _ =>
+      cases allowLse with
+      | false => simp [liftFnInst] at hlift
+      | true =>
+        exact liftFnCas_sound (st := stC) hvalid hctx (hlse rfl) hatom_align hchk hlift hrev hrelC hwp (hcontStore (liftFnInst_none_exclMon_none hvalid hlift))
+    | stxr _ _ _ _ _ =>
+      exact liftFnStxr_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
+    | _ => simp [liftFnInst] at hlift
+
+/-- Call-site-SP-aware master single-instruction soundness theorem for `liftFnInst`. -/
+theorem liftFnInst_sound_sp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
+    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
+    {callees : CalleeEnv} {rb0 : MachineRegs}
+    {off : Nat} {mi : FnMachInst}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
+    (hvalid : lay.checkValid = true)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (hcallees : CalleeAbiEnvTailSp onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees sretSyms flavor symSimdSigs)
+    {allowGot : Bool} {allowLse : Bool}
+    (hchk : checkFnMachInst atom off mi allowGot = true)
+    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
+    (hlift : liftFnInst lay st mi flavor [] allowLse = some st')
+    (hrev : st'.revOps = delta ++ st.revOps)
+    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
+    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
+    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h)
+    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
+      by intro _ h; cases h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
+  liftFnInst_sound_sp_on hvalid hctx hatom_align (hcallees.toOn (fun _ => True)) hchk hchkSym
+    hlift hrev hrel hwp hcont hcallAddr hgot (fun _ => trivial) hlse
+
+/-- Master single-instruction soundness theorem for `liftFnInst`. -/
+theorem liftFnInst_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
+    {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
+    {callees : CalleeEnv} {rb0 : MachineRegs}
+    {off : Nat} {mi : FnMachInst}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
+    (hvalid : lay.checkValid = true)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (hcallees : CalleeAbiEnvTail onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) symSigs callees sretSyms flavor symSimdSigs)
+    {allowGot : Bool} {allowLse : Bool}
+    (hchk : checkFnMachInst atom off mi allowGot = true)
+    (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
+    (hlift : liftFnInst lay st mi flavor [] allowLse = some st')
+    (hrev : st'.revOps = delta ++ st.revOps)
+    (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
+    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ P') post)
+    (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
+      by intro _ _ _ _ h; exact False.elim h)
+    (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
+      by intro _ h; cases h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗ P) post :=
+  liftFnInst_sound_sp hvalid hctx hatom_align (hcallees.toSp _ _) hchk hchkSym hlift hrev hrel hwp
+    hcont hcallAddr hgot hlse
+
+/-! ## 3. Stack-Argument-Aware Single-Instruction Dispatcher (`liftFnInst_stack_sound_sp`) -/
+
 private theorem liftFnInst_frameStackArgs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {symSigs : List (TargetRef × Nat × Nat)} {sretSyms : List SymId}
     {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
     {callees : CalleeEnv} {liveOff : Nat → Prop} {rb0 : MachineRegs}
     {dq : Dfrac} {stackVals : List (BitVec 64)} {stackArgs : List (Option Nat)}
-    {off : Nat} {mi : FnMachInst} {allowGot : Bool}
+    {off : Nat} {mi : FnMachInst} {allowGot : Bool} {allowLse : Bool}
     {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
@@ -2803,9 +2971,10 @@ private theorem liftFnInst_frameStackArgs {onExit : ProcessOutcome → Prop} {pl
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor)
     (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t)
     (hlive : mi.reloc.isCall26 = true → liveOff off)
+    (hlse : allowLse = true → ctx ⊢ cpuLse)
     (hchk : checkFnMachInst atom off mi allowGot = true)
     (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift0 : liftFnInst lay st mi flavor [] = some st')
+    (hlift0 : liftFnInst lay st mi flavor [] allowLse = some st')
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hsa : StackArgsRel lay stackVals stackArgs st.nextId env)
@@ -2814,11 +2983,11 @@ private theorem liftFnInst_frameStackArgs {onExit : ProcessOutcome → Prop} {pl
       StackArgsRel lay stackVals stackArgs st'.nextId env' →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post := by
   let F := stackArgsOwn rb0.sp dq stackVals
@@ -2830,14 +2999,14 @@ private theorem liftFnInst_frameStackArgs {onExit : ProcessOutcome → Prop} {pl
     rw [List.append_nil]
     refine wpOps.conseq (Entails.of_eq (sepConj_comm F P)) (wpOps_frame (k := k0) ?_)
     exact wpOps_mono (fun env' P' ⟨hsuf, htail⟩ => ⟨P', Entails.of_eq (sepConj_comm P' F), hsuf, htail⟩) hwp_split
-  refine liftFnInst_sound_sp_on hvalid hctx hatom_align hcallees hchk hchkSym hlift0 hrev hrel hwp_framed ?_ hcallAddr hgot hlive
+  refine liftFnInst_sound_sp_on hvalid hctx hatom_align hcallees hchk hchkSym hlift0 hrev hrel hwp_framed ?_ hcallAddr hgot hlive hlse
   intro env' PF rb' hrel' hnil
   refine wpOps_nil_reaches4 hnil fun Q ⟨P', hQF, hsuf, htail⟩ => ?_
   have hsa' : StackArgsRel lay stackVals stackArgs st'.nextId env' :=
     hsa.preserve hrel.len_eq hrel'.len_eq hsuf
-  have hent : ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+  have hent : ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
       framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ Q ⊢
-      ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗ F ∗ P' :=
     sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ hQF)))
   exact Reaches.conseq hent (fun _ => Entails.rfl) (hcont env' P' rb' hrel' hsa' htail)
@@ -2849,7 +3018,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
     {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
     {callees : CalleeEnv} {liveOff : Nat → Prop} {rb0 : MachineRegs}
     {dq : Dfrac} {stackVals : List (BitVec 64)} {stackArgs : List (Option Nat)}
-    {off : Nat} {mi : FnMachInst} {allowGot : Bool}
+    {off : Nat} {mi : FnMachInst} {allowGot : Bool} {allowLse : Bool}
     {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
@@ -2858,7 +3027,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
     (hcallees : CalleeAbiEnvTailSpOn onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees liveOff sretSyms flavor symSimdSigs)
     (hchk : checkFnMachInst atom off mi allowGot = true)
     (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInst lay st mi flavor stackArgs = some st')
+    (hlift : liftFnInst lay st mi flavor stackArgs allowLse = some st')
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hsa : StackArgsRel lay stackVals stackArgs st.nextId env)
@@ -2867,24 +3036,25 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
       StackArgsRel lay stackVals stackArgs st'.nextId env' →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
       by intro _ h; cases h)
-    (hlive : mi.reloc.isCall26 = true → liveOff off) :
+    (hlive : mi.reloc.isCall26 = true → liveOff off)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post := by
-  have hfallback : liftFnInst lay st mi flavor stackArgs = liftFnInst lay st mi flavor [] →
+  have hfallback : liftFnInst lay st mi flavor stackArgs allowLse = liftFnInst lay st mi flavor [] allowLse →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P) post := fun heq =>
-    liftFnInst_frameStackArgs hvalid hctx hatom_align hcallees hcallAddr hgot hlive hchk hchkSym
+    liftFnInst_frameStackArgs hvalid hctx hatom_align hcallees hcallAddr hgot hlive hlse hchk hchkSym
       (heq ▸ hlift) hrev hrel hsa hwp hcont
   rcases mi with ⟨inst, reloc⟩
   cases reloc with
@@ -2895,8 +3065,37 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
   | selfCall _ _ _ _ _ _ _ | stackProbeLoop _ _ _ | blr _ _ _ _ _ _ => exact hfallback rfl
   | none =>
     have hchk0 : checkFnMachInst atom off { inst := inst, reloc := .none } = true := hchk
+    let k_suf : List Val → SepProp → Prop := fun env' P' =>
+      (∃ pref : List Val, env' = pref ++ env) ∧ wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k
+    have hwp_suf : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ []) env P k_suf := by
+      rw [List.append_nil]
+      exact wpOps_suffix (wpOps_append_mp hwp)
+    have hcontMon : st'.exclMon = st.exclMon →
+        (∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' (pl.atomAddr atom.id) →
+          StackArgsRel lay stackVals stackArgs st'.nextId env' →
+          wpOps callees (allocaBaseOf lay rb0.sp) [] env' P' k_suf →
+          Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+            (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+              framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
+              stackArgsOwn rb0.sp dq stackVals ∗ P') post) := by
+      intro hmeq env' P' rb' hrel' hsa' hnil
+      refine Reaches.conseq (Entails.of_eq (show
+        ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb' ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
+          stackArgsOwn rb0.sp dq stackVals ∗ P' =
+        (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb') ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
+          stackArgsOwn rb0.sp dq stackVals ∗ P' by sep_perm)) (fun _ => Entails.rfl) ?_
+      refine wpOps_nil_reaches4 hnil fun Q ⟨hsuf, hwp'⟩ => ?_
+      have heq_mon : evalExclMon env' st'.nextId st'.exclMon = evalExclMon env st.nextId st.exclMon := by
+        rw [hmeq]; exact evalExclMon_of_suffix hrel.len_eq hrel'.len_eq hrel.excl_ok hsuf
+      rw [← heq_mon]
+      exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) (hcont env' Q rb' hrel' hsa' hwp')
     cases inst with
     | ldr rw mw signed rt addr =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
       have hldr_sa : ∀ (rn : Reg) (imm : BitVec 64),
           evalAddrModePure rb addr = (rb.readReg64 rn + imm, none) →
           (match resolveDirectStackArg lay rn st imm mw.bytes with
@@ -2908,7 +3107,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
             liftFnInst lay st { inst := .ldr rw mw signed rt addr, reloc := .none } flavor stackArgs =
               liftFnInst lay st { inst := .ldr rw mw signed rt addr, reloc := .none } flavor []) →
           Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-            (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+            (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
               stackArgsOwn rb0.sp dq stackVals ∗ P) post := by
         intro rn imm haddr_eq hl1 heq_none
@@ -2921,7 +3120,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
           | none => simp [hid] at hl1
           | some id =>
             simp only [hid] at hl1
-            exact liftFnInst_stackArg_ldr_sound hctx hatom_align haddr_eq hchk0 hsarg hid hl1 hrev hrel hsa hwp hcont
+            exact liftFnInst_stackArg_ldr_sound hctx hatom_align haddr_eq hchk0 hsarg hid hl1 hrev hrel hsa hwp_suf hcm
       cases addr with
       | Offset rn imm | UnscaledOffset rn imm =>
         cases rw with
@@ -2962,6 +3161,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
       | _ =>
         exact hfallback (by cases rw <;> cases mw <;> cases signed <;> rfl)
     | ldp w signed rt1 rt2 addr =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
       cases addr with
       | Offset rn imm =>
         by_cases heq : (rt1 == rt2) = true
@@ -2992,7 +3192,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
                       | none => simp [hw1] at hl1
                       | some st1 =>
                         simp only [hw1] at hl1
-                        exact liftFnInst_stackArg_ldp64_sound hctx hatom_align hchk0 hsap hid1 hid2 hw1 hl1 hrev hrel hsa hwp hcont
+                        exact liftFnInst_stackArg_ldp64_sound hctx hatom_align hchk0 hsap hid1 hid2 hw1 hl1 hrev hrel hsa hwp_suf hcm
             | true =>
               cases hsarg : resolveDirectStackArg lay rn st imm 8 with
               | none => exact hfallback (by simp [liftFnInst, heqf, hsarg])
@@ -3007,7 +3207,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
                   | none => simp [hid] at hl1
                   | some id =>
                     simp only [hid] at hl1
-                    exact liftFnInst_stackArg_ldpsw_sound hctx hatom_align hchk0 hsarg hid hl1 hrev hrel hsa hwp hcont
+                    exact liftFnInst_stackArg_ldpsw_sound hctx hatom_align hchk0 hsarg hid hl1 hrev hrel hsa hwp_suf hcm
           | W32 =>
             cases signed with
             | true => simp [liftFnInst] at hlift
@@ -3025,12 +3225,13 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
                   | none => simp [hid] at hl1
                   | some id =>
                     simp only [hid] at hl1
-                    exact liftFnInst_stackArg_ldp32_sound hctx hatom_align hchk0 hsarg hid hl1 hrev hrel hsa hwp hcont
+                    exact liftFnInst_stackArg_ldp32_sound hctx hatom_align hchk0 hsarg hid hl1 hrev hrel hsa hwp_suf hcm
       | PostIndex base _ =>
         exact hfallback (by cases base <;> cases w <;> cases signed <;> rfl)
       | _ =>
         exact hfallback (by cases w <;> cases signed <;> rfl)
     | ldrSimd sz vt addr =>
+      have hcm := hcontMon (liftFnInst_none_exclMon hvalid hlift)
       cases sz with
       | B8 | H16 | S32 => exact hfallback rfl
       | D64 =>
@@ -3052,7 +3253,7 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
                 | none => simp [hid] at hl1
                 | some id =>
                   simp only [hid] at hl1
-                  exact liftFnInst_stackArg_ldrSimdD_sound hctx hatom_align rfl hchk0 hsarg hid hl1 hrev hrel hsa hwp hcont
+                  exact liftFnInst_stackArg_ldrSimdD_sound hctx hatom_align rfl hchk0 hsarg hid hl1 hrev hrel hsa hwp_suf hcm
         | PostIndex base _ => exact hfallback (by cases base <;> rfl)
         | _ => exact hfallback rfl
       | Q128 =>
@@ -3072,9 +3273,11 @@ theorem liftFnInst_stack_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : Li
               | none => simp [hid2] at hl1
               | some id2 =>
                 simp only [hid2] at hl1
-                exact liftFnInst_stackArg_ldrSimdQ_sound hctx hatom_align rfl hchk0 hsap hid1 hid2 hl1 hrev hrel hsa hwp hcont
+                exact liftFnInst_stackArg_ldrSimdQ_sound hctx hatom_align rfl hchk0 hsap hid1 hid2 hl1 hrev hrel hsa hwp_suf hcm
         | _ => exact hfallback rfl
+    | simdPmull _ is64 _ _ _ => exact hfallback (by cases is64 <;> rfl)
     | ldarStlr _ isLoad _ _ => exact hfallback (by cases isLoad <;> rfl)
+    | atomicRmw _ _ _ _ _ _ _ | cas _ _ _ _ _ _ => exact hfallback (by cases allowLse <;> rfl)
     | _ => exact hfallback rfl
 
 /-- Master single-instruction soundness theorem for `liftFnInst` with incoming caller stack arguments and SP-aware/GOT callees. -/
@@ -3084,7 +3287,7 @@ theorem liftFnInst_stack_sound_sp {onExit : ProcessOutcome → Prop} {pl : LinkP
     {flavor : AbiFlavor} {symSimdSigs : List (SymId × Nat × Nat)}
     {callees : CalleeEnv} {rb0 : MachineRegs}
     {dq : Dfrac} {stackVals : List (BitVec 64)} {stackArgs : List (Option Nat)}
-    {off : Nat} {mi : FnMachInst} {allowGot : Bool}
+    {off : Nat} {mi : FnMachInst} {allowGot : Bool} {allowLse : Bool}
     {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
@@ -3093,7 +3296,7 @@ theorem liftFnInst_stack_sound_sp {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hcallees : CalleeAbiEnvTailSp onExit atom pl ctx lay.maxCalleeStack (lay.frameSize + lay.maxCalleeStack) (rb0.sp - BitVec.ofNat 64 lay.frameSize) rb0.sp symSigs callees sretSyms flavor symSimdSigs)
     (hchk : checkFnMachInst atom off mi allowGot = true)
     (hchkSym : checkFnMachInstSym symSigs mi sretSyms (some atom.id) symSimdSigs = true)
-    (hlift : liftFnInst lay st mi flavor stackArgs = some st')
+    (hlift : liftFnInst lay st mi flavor stackArgs allowLse = some st')
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb (pl.atomAddr atom.id))
     (hsa : StackArgsRel lay stackVals stackArgs st.nextId env)
@@ -3102,18 +3305,19 @@ theorem liftFnInst_stack_sound_sp {onExit : ProcessOutcome → Prop} {pl : LinkP
       StackArgsRel lay stackVals stackArgs st'.nextId env' →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + mi.byteSize))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon (evalExclMon env' st'.nextId st'.exclMon) rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots (pl.atomAddr atom.id) ∗
           stackArgsOwn rb0.sp dq stackVals ∗ P') post)
     (hcallAddr : CalleeAddrOk onExit ctx lay.maxCalleeStack callees.hasCallAddr flavor :=
       by intro _ _ _ _ h; exact False.elim h)
     (hgot : ∀ t, mi.reloc.gotTarget? = some t → ctx ⊢ GotSlotFrozen pl t :=
-      by intro _ h; cases h) :
+      by intro _ h; cases h)
+    (hlse : allowLse = true → ctx ⊢ cpuLse := by intro h; cases h) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon (evalExclMon env st.nextId st.exclMon) rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots (pl.atomAddr atom.id) ∗
         stackArgsOwn rb0.sp dq stackVals ∗ P) post :=
   liftFnInst_stack_sound_sp_on hvalid hctx hatom_align (hcallees.toOn (fun _ => True)) hchk hchkSym
-    hlift hrev hrel hsa hwp hcont hcallAddr hgot (fun _ => trivial)
+    hlift hrev hrel hsa hwp hcont hcallAddr hgot (fun _ => trivial) hlse
 
 end VDec.Lift

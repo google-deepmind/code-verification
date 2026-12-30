@@ -426,15 +426,29 @@ private theorem step_svc_keepsFrozen_icache {prog : Program} {m0 : Memory} {s s'
     (hic : ∀ a, (m0.perm a).frozen = true → s.icache a = .synced) :
     ∀ a, (m0.perm a).frozen = true → s'.icache a = .synced := by
   cases hstep with
-  | exec _ hf hne => rw [hfetch] at hf; cases hf; exact absurd rfl hne
+  | exec _ hf hne _ => rw [hfetch] at hf; cases hf; exact absurd rfl hne
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', _, _, rfl⟩
+  | exec_svc_movprfx _ _ _ => exact hic
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', _, _, _, rfl⟩
     intro a hfr
     have hfr_s : (s.mem.perm a).frozen = true := by
       have hcell := hkf a hfr
       simpa [Mem.perm, hcell] using hfr
     simp [wrapSvcState, hfr_s, hic a hfr]
+
+private theorem step_svc_pendingMovprfx_none {prog : Program} {s s' : State}
+    (hstep : Step prog s s')
+    (hfetch : prog.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none) :
+    s'.sve.pendingMovprfx = none := by
+  cases hstep with
+  | exec _ hf hne _ => rw [hfetch] at hf; cases hf; exact absurd rfl hne
+  | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
+  | exec_svc_movprfx _ _ hmp => simp [hmov] at hmp
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨_, _, _, _, hmp', rfl⟩
+    exact hmp'
 
 private theorem codeBytesLoaded_word_ctx {base : BitVec 64} {ws : List (BitVec 32)} {m0 m : Memory}
     {off : Nat} {w : BitVec 32}
@@ -584,19 +598,26 @@ private theorem regPairEnc_total_linuxAlloc {model : LeakageModel} {ws : List (B
   refine ⟨⟨0#64⟩, fun _ => ⟨0#64⟩, linuxAlloc_valid_nonempty,
     fun _ => ⟨0x2000#64, (), by decide, trivial⟩, ?_, ?_⟩
   · intro sp loc p hsp _
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : model.entryCpu cpu0 := by
+      cases model
+      · exact ⟨by decide, rfl⟩
+      · exact ⟨by decide, rfl⟩
+      · exact (by decide : cpu0.Valid)
     let sRef : State :=
       { sp := sp, pc := testCodeBase, mem := mkRxCodeMem testCodeBase code,
         os := { physMemAvail := 65536 } }
-    refine ⟨0#64, EnvModel.linuxAlloc.pubState sRef, fun lr dit exclFails hdit s => ?_⟩
-    let cenv : CallEnv := ⟨sp, lr, 0#64, dit, exclFails⟩
+    refine ⟨0#64, 0#32, cpu0, EnvModel.linuxAlloc.pubState sRef, fun lr dit exclFails fpsr hdit s => ?_⟩
+    let cenv : CallEnv := { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 }
     let s0 : State :=
       { regs := ((RegFile.empty.write 30#5 lr).write 0#5 p).write 1#5 s
-        sp := sp, pc := testCodeBase, tpidrEl0 := 0#64, dit := dit, exclFails := exclFails
+        sp := sp, pc := testCodeBase, tpidrEl0 := 0#64, dit := dit, exclFails := exclFails,
+        fpcr := 0#32, fpsr := fpsr, cpu := cpu0
         mem := mkRxCodeMem testCodeBase code, os := { physMemAvail := 65536 } }
     refine ⟨s0, Specs.Dsl.emp,
-      ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, hsp]⟩,
+      ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, hsp], rfl⟩,
        by simp [CallEnv.ofState, s0, CpuState.readReg64, RegFile.read, RegFile.write],
-       hdit, ⟨⟨huva, ⟨by show (0#64 &&& ~~~0#64) = 0#64; decide,
+       ⟨hdit, hcpu0⟩, ⟨⟨huva, ⟨by show (0#64 &&& ~~~0#64) = 0#64; decide,
          by show (0#64 &&& ~~~SIGABRT_MASK) = 0#64; decide⟩, ⟨rfl, rfl, rfl⟩, rfl⟩, by simp [s0],
          ⟨0x20000#64, hval4⟩⟩, hload, fun _ _ => rfl⟩,
       rfl,
@@ -669,9 +690,9 @@ private theorem allocCtExec_conseq_post
     {P : State → GroundHeap → Prop}
     {Q Q' : BitVec 64 → AllocVmPub → List Effect → Bool → State → GroundHeap → Prop}
     (h1 : AllocCtExecFor envM model oracle s0 h_fr pc vm ct dit P Q)
-    (hpost : ∀ pc' vm' ct' dit' sf h, Q pc' vm' ct' dit' sf h → Q' pc' vm' ct' dit' sf h) :
+    (hpost : ∀ pc' vm' ct' dit' sf h, sf.fpcr = 0#32 → Q pc' vm' ct' dit' sf h → Q' pc' vm' ct' dit' sf h) :
     AllocCtExecFor envM model oracle s0 h_fr pc vm ct dit P Q' :=
-  AllocCtExecFor.conseq (fun _ _ _ _ h => h) h1 (fun pc' vm' ct' dit' sf _ h _ hq => hpost pc' vm' ct' dit' sf h hq)
+  AllocCtExecFor.conseq (fun _ _ _ _ h => h) h1 (fun pc' vm' ct' dit' sf _ h hinv hq => hpost pc' vm' ct' dit' sf h hinv.fpcr_eq hq)
 
 private theorem allocCtExec_seq
     {envM : EnvModel} {model : LeakageModel} {oracle : envM.Oracle} {s0 : State} {h_fr : GroundHeap}
@@ -725,7 +746,7 @@ private theorem allocCtExec_single_pure
     (halign : (testCodeBase + BitVec.ofNat 64 off).toNat % 4 = 0)
     (hword : ws[off / 4]? = some word)
     (hdec : Arm64.decode word = some inst)
-    (hnstxr : isStxrInstr inst = false)
+    (hnstxr : isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false)
     (hstep : ReachesEffAt (fun _ _ => False) (testCodeBase + BitVec.ofNat 64 off)
       (codeAt (testCodeBase + BitVec.ofNat 64 off) (leBytes32 word) ∗
         (effectsIgnored ∗ ctTraceOwn [] ∗ ditOwn .full dit) ∗ regsOwn rb)
@@ -820,11 +841,12 @@ private theorem allocCtExec_pure_dit
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
       exact execInstPure_dit_of_isPureAluBranch (by decide))
-    (hnstxr : isStxrInstr inst = false := by decide)
+    (hnstxr : isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by decide)
     (hnfmov : isNotBitwiseFmov inst = true := by decide)
     (hdit_nf : isNotMsrDitReg inst = true := by decide)
     (hdiv : off % 4 = 0 := by decide)
-    (hic : CodeIcacheSynced (CodeBytesLoaded testCodeBase (codeWords ws)) s0.icache := by assumption) :
+    (hic : CodeIcacheSynced (CodeBytesLoaded testCodeBase (codeWords ws)) s0.icache := by assumption)
+    (hcpu : instrSupportedBy CpuProfile.baseline inst = true := by decide) :
     let pc := testCodeBase + BitVec.ofNat 64 off
     AllocCtExec model oracle s0 h_fr pc vm ct true
       (fun s h_own => MachineRegs.ofState s = rb ∧ h_own = h_own0)
@@ -833,7 +855,7 @@ private theorem allocCtExec_pure_dit
         MachineRegs.ofState sf = rb' ∧ h_post = h_own0) := by
   intro pc
   have hstep := step_pure_ct (onExit := fun _ _ => False) (dq := .full) (ct0 := [])
-    halign hdec heval hpure hdit_pres
+    halign hdec heval hpure hdit_pres (hcpu := hcpu)
   rw [List.nil_append] at hstep
   have hfetch : fetchMemStatic s0.mem (testCodeBase + BitVec.ofNat 64 off) = some inst :=
     (codeBytesLoaded_fetchWord hcode hoff halign hword hdiv).trans hdec
@@ -879,7 +901,7 @@ private theorem allocCtExec_pure_classic
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
       exact execInstPure_dit_of_isPureAluBranch (by decide))
-    (hnstxr : isStxrInstr inst = false := by decide)
+    (hnstxr : isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by decide)
     (hvals : ∀ s : State, MachineRegs.ofState s = rb →
       nonDitDataVals s (execInstPure inst s) inst [] = vals)
     (hdiv : off % 4 = 0 := by decide)
@@ -1040,7 +1062,7 @@ private theorem allocCtExec_str64_head
         simp only [ctD, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq] at hp
         cases hp
         refine ⟨hrx, fun inst' hf => ?_⟩
-        rw [hfetch] at hf; injection hf with hi; subst hi; rfl)
+        rw [hfetch] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩)
       (hfmov := fun ditPol _ _ _ _ => by
         refine ⟨by dsimp only [ctD, ditValidAtFmov]; rw [hfetch]; rfl, fun p hp => ?_⟩
         simp only [ctD, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq] at hp
@@ -1126,8 +1148,8 @@ private theorem allocCtExec_ldr64_slice
       (∀ i (hi : i < chunk8.length), st.mem.read8 (ea + BitVec.ofNat 64 i) = chunk8[i]'hi) →
       nonDitDataVals st (execInstPure (.ldr .W64 .X64 false rt (.Offset rn disp)) st)
         (.ldr .W64 .X64 false rt (.Offset rn disp)) [.memRead ea 8] =
-        packBytesLE chunk8 := by
-    intro st _ hr8
+        base :: packBytesLE chunk8 := by
+    intro st hrb_st hr8
     have hrb8 : st.mem.readBytes ea 8 = chunk8 := by
       have haux : ∀ (off len : Nat) (l : List (BitVec 8)) (hl : l.length = len),
           (∀ j (hj : j < len), st.mem.read8 ((ea + BitVec.ofNat 64 off) + BitVec.ofNat 64 j) = l[j]'(hl.symm ▸ hj)) →
@@ -1158,20 +1180,12 @@ private theorem allocCtExec_ldr64_slice
                 exact hgen ea
               rw [ha']; simpa [List.getElem_cons_succ] using h1
       simpa using haux 0 8 chunk8 hchunk_len (fun j hj => by simpa using hr8 j (hchunk_len.symm ▸ hj))
-    simp only [nonDitDataVals, addrModeDataVals, List.nil_append, memDataWords, List.flatMap_cons,
-      List.flatMap_nil, List.append_nil, hrb8]
+    have hrn_st : st.readReg64 rn = base := by
+      rw [← MachineRegs.readReg64_ofState, hrb_st, hrn_val]
+    simp only [nonDitDataVals, addrModeDataVals, memDataWords, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, hrb8, hrn_st]
     rfl
-  have hpk_cons : ∃ w ws, packBytesLE chunk8 = w :: ws := by
-    cases hcb : chunk8 with
-    | nil => simp [hcb] at hchunk_len
-    | cons b bs => unfold packBytesLE; rw [WellFounded.Nat.fix_eq]; exact ⟨_, _, rfl⟩
-  obtain ⟨w_pk, ws_pk, hpk⟩ := hpk_cons
-  have hvals' : ∀ s : State, MachineRegs.ofState s = rb →
-      (∀ i (hi : i < chunk8.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = chunk8[i]'hi) →
-      nonDitDataVals s (execInstPure (.ldr .W64 .X64 false rt (.Offset rn disp)) s)
-        (.ldr .W64 .X64 false rt (.Offset rn disp)) [.memRead ea 8] = w_pk :: ws_pk :=
-    fun s hst hr => (hvals s hst hr).trans hpk
-  let nonDitTail : List Effect := if dit then [] else [.nonDit (w_pk :: ws_pk)]
+  let nonDitTail : List Effect := if dit then [] else [.nonDit (base :: packBytesLE chunk8)]
   let ctRaw : List Effect := .pc pc :: ([.memRead ea 8] ++ nonDitTail)
   have hproj : projectTrace model [] ctRaw = ctD := by
     dsimp only [ctRaw, nonDitTail, ctD]
@@ -1179,8 +1193,8 @@ private theorem allocCtExec_ldr64_slice
     · cases model <;> rfl
     · cases dit <;> rfl
   have hstep := AllocCtExec.step_mem_read_anyDit_ct_spend (onExit := fun _ _ => False) (dq := .full)
-    (dqDit := .full) (dit := dit) (ct0 := []) (vals := w_pk :: ws_pk)
-    halign hdec hsp had hchunk_len hfin heff rfl hvals'
+    (dqDit := .full) (dit := dit) (ct0 := []) (vals := base :: packBytesLE chunk8)
+    halign hdec hsp had hchunk_len hfin heff rfl hvals
   dsimp only [] at hstep
   rw [List.nil_append] at hstep
   change ReachesEffAt (fun _ _ => False) pc
@@ -1270,12 +1284,12 @@ private theorem allocCtExec_ldr64_slice
             reduceCtorEq] at hp
           injection hp with hp; subst hp
           refine ⟨hrx, fun inst' hf => ?_⟩
-          rw [hfetch] at hf; injection hf with hi; subst hi; rfl
+          rw [hfetch] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩
         · simp only [ctRaw, nonDitTail, ↓reduceIte, List.append_nil, List.mem_cons,
             List.not_mem_nil, or_false, reduceCtorEq] at hp
           injection hp with hp; subst hp
           refine ⟨hrx, fun inst' hf => ?_⟩
-          rw [hfetch] at hf; injection hf with hi; subst hi; rfl)
+          rw [hfetch] at hf; injection hf with hi; subst hi; exact ⟨rfl, rfl⟩)
       (hfmov := fun ditPol hmod _ _ _ => by
         rcases hdit_or_classic with rfl | hc
         · refine ⟨by dsimp only [ctRaw, nonDitTail, ditValidAtFmov]; rw [hfetch]; rfl, fun p hp => ?_⟩
@@ -1309,7 +1323,7 @@ private theorem allocCtExec_condBr_dit
     (hdec : Arm64.decode word = some inst)
     (heval : evalPureInstr? (testCodeBase + BitVec.ofNat 64 off) inst rb = some (nextPc, rb'))
     (htaken : condBrTaken? inst rb = some taken)
-    (hnstxr : isStxrInstr inst = false := by decide)
+    (hnstxr : isStxrInstr inst = false ∧ isFpsrWriteInstr inst = false := by decide)
     (hnfmov : isNotBitwiseFmov inst = true := by decide)
     (hdit_nf : isNotMsrDitReg inst = true := by decide)
     (hdiv : off % 4 = 0 := by decide)
@@ -1390,7 +1404,7 @@ private theorem allocCtExec_ret_anyDit
     · cases model <;> rfl
     · cases dit <;> rfl
   have hres := allocCtExec_single_pure (model := model) horacle [] (h_fr := h_fr) (h_own0 := h_own0)
-    (vm := vm) (ct := ct) hcode hoff halign hword dec_ret rfl hstep
+    (vm := vm) (ct := ct) hcode hoff halign hword dec_ret ⟨rfl, rfl⟩ hstep
     (fun e he => by
       cases dit <;> simp only [↓reduceIte, Bool.false_eq_true, List.mem_cons, List.not_mem_nil, or_false] at he <;>
         (rcases he with rfl | rfl <;> trivial))
@@ -1448,7 +1462,11 @@ private theorem allocCtExec_fmov_plusFmov
     simp [projectTrace, stripNonDitAfter]
   have hres := allocCtExec_single_pure (model := .armFeatDitPlusFmov ditPol) horacle
     [testCodeBase + BitVec.ofNat 64 off] (h_fr := h_fr) (h_own0 := h_own0) (vm := vm) (ct := ct)
-    hcode hoff halign hword hdec rfl hstep
+    hcode hoff halign hword hdec
+    ⟨rfl, by
+      simp only [isFpsrWriteInstr]
+      simp only [fmovGprVecIsBitwise, Bool.and_eq_true, Bool.or_eq_true] at hbw
+      rcases hbw.1 with h | h <;> simp [bne, h]⟩ hstep
     (fun e he => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl <;> trivial)
@@ -1490,7 +1508,7 @@ private theorem allocCtExec_mrs_nzcv_classic
   have hproj : projectTrace .classicCt [] [.pc (testCodeBase + BitVec.ofNat 64 off), .nonDit [nzcv]] =
       [.pc (testCodeBase + BitVec.ofNat 64 off)] := rfl
   have hres := allocCtExec_single_pure (model := .classicCt) horacle [] (h_fr := h_fr) (h_own0 := h_own0)
-    (vm := vm) (ct := ct) hcode hoff halign hword hdec rfl hstep
+    (vm := vm) (ct := ct) hcode hoff halign hword hdec ⟨rfl, rfl⟩ hstep
     (fun e he => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl <;> trivial)
@@ -1605,6 +1623,7 @@ private theorem afterMmapAnon_rw_props {vm : AllocVmPub} {base : BitVec 64} {siz
     have hdata' : vm.toOs.rlimitDataExceeded size = false := hdata
     have hphys' : size ≤ vm.toOs.physMemAvail := hphys
     simp only [show (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false by decide,
+      show (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false by decide,
       Bool.false_eq_true, ↓reduceIte, Nat.sub_zero, Nat.add_zero, hpos, decide_true, Bool.true_and,
       has', hdata', Bool.or_self, hphys', Bool.not_true]
     rfl
@@ -1726,9 +1745,10 @@ private theorem ccPreserved_of_regs_eq {s0 sf : State}
     (hv12 : (MachineRegs.ofState sf).readVReg64 12#5 = (MachineRegs.ofState s0).readVReg64 12#5)
     (hv13 : (MachineRegs.ofState sf).readVReg64 13#5 = (MachineRegs.ofState s0).readVReg64 13#5)
     (hv14 : (MachineRegs.ofState sf).readVReg64 14#5 = (MachineRegs.ofState s0).readVReg64 14#5)
-    (hv15 : (MachineRegs.ofState sf).readVReg64 15#5 = (MachineRegs.ofState s0).readVReg64 15#5) :
+    (hv15 : (MachineRegs.ofState sf).readVReg64 15#5 = (MachineRegs.ofState s0).readVReg64 15#5)
+    (hfpcr : sf.fpcr = s0.fpcr) :
     Specs.Dsl.CallingConventionPreserved s0 sf := by
-  refine ⟨hsp, hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hx29, ?_⟩
+  refine ⟨hsp, hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hx29, ?_, hfpcr⟩
   simp only [Specs.Dsl.calleeSavedVRegs]
   change ((MachineRegs.ofState sf).readVReg64 8#5, (MachineRegs.ofState sf).readVReg64 9#5,
     (MachineRegs.ofState sf).readVReg64 10#5, (MachineRegs.ofState sf).readVReg64 11#5,
@@ -1821,7 +1841,7 @@ theorem mmapMremap_computesCt :
     ?_
   intro oracle horacle cenv envPub _ p _ s R s0 h_pre h_fr hentry hpub hpre_dsl _ _ _
   have hdit0 : cenv.dit = true := by
-    have h1 := hentry.2.2.1; have h2 := congrArg CallEnv.dit hentry.2.1
+    have h1 := hentry.2.2.1.1; have h2 := congrArg CallEnv.dit hentry.2.1
     rw [← h2]; exact h1
   rw [hdit0]
   have hcode : CodeBytesLoaded testCodeBase mmapMremapBytes s0.mem := hentry.2.2.2.2.1
@@ -2167,7 +2187,7 @@ theorem mmapMremap_computesCt :
                   (s22_exec.bind_fixed (s23_exec.bind_fixed (s24_exec.bind_fixed
                   (allocCtExec_seq s25_exec (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd_new_prev, hh.trans hh17⟩)
                   (s26_exec.bind_fixed (s27_exec.bind_fixed
-                  (allocCtExec_conseq_post s28_exec fun pc' vm' ct' dit' sf h_post ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+                  (allocCtExec_conseq_post s28_exec fun pc' vm' ct' dit' sf h_post hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
                     have hret_eq : ret = allocMremapRet oracle vm1
                         (ct0 ++ [.pc (testCodeBase + 32#64),
                           .svcObs SYS_MMAP [0#64, 4096#64, MMAP_PROT_RW, MMAP_FLAGS_PRIVATE_ANON, 0#64, 0#64, base],
@@ -2185,7 +2205,7 @@ theorem mmapMremap_computesCt :
                         List.append_assoc, List.cons_append, List.nil_append]
                       rfl
                     have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-                      apply ccPreserved_of_regs_eq <;> (rw [hrb'] <;> rfl)
+                      apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm) <;> (rw [hrb'] <;> rfl)
                     have hx18 : (AbiPolicy.sysv).x18.Preserved s0 sf := trivial
                     refine ⟨by rw [hpc']; exact hlr0, htr, hdit', hcc, hx18,
                       Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
@@ -2272,7 +2292,7 @@ theorem mmapMremap_computesCt :
                   (s30_exec.bind_fixed (s31_exec.bind_fixed
                   (allocCtExec_seq s32_exec (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd11, hh.trans hh17⟩)
                   (s33_exec.bind_fixed (s34_exec.bind_fixed
-                  (allocCtExec_conseq_post s35_exec fun pc' vm' ct' dit' sf h_post ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+                  (allocCtExec_conseq_post s35_exec fun pc' vm' ct' dit' sf h_post hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
                     have hret_eq : ret = allocMremapRet oracle vm1
                         (ct0 ++ [.pc (testCodeBase + 32#64),
                           .svcObs SYS_MMAP [0#64, 4096#64, MMAP_PROT_RW, MMAP_FLAGS_PRIVATE_ANON, 0#64, 0#64, base],
@@ -2290,7 +2310,7 @@ theorem mmapMremap_computesCt :
                         List.append_assoc, List.cons_append, List.nil_append]
                       rfl
                     have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-                      apply ccPreserved_of_regs_eq <;> (rw [hrb'] <;> rfl)
+                      apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm) <;> (rw [hrb'] <;> rfl)
                     have hx18 : (AbiPolicy.sysv).x18.Preserved s0 sf := trivial
                     refine ⟨by rw [hpc']; exact hlr0, htr, hdit', hcc, hx18,
                       Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
@@ -2441,6 +2461,12 @@ private theorem mmapMremap_nonvacuous_moving_oracle_aux (m0 : Memory)
             · subst h0; rfl
             · simp [h0] at halloc
         | _ => cases halloc
+    have hmov : s.sve.pendingMovprfx = none := by
+      unfold isAllocSvc at halloc
+      rw [hfetch] at halloc
+      cases hmp : s.sve.pendingMovprfx with
+      | none => rfl
+      | some _ => simp [hmp] at halloc
     let q := AllocQuery.ofState tr s
     have hperm_q : ∀ a, (queryMemOf q).perm a = s.mem.perm a := fun a => queryMemOf_perm q a
     have hanon_q : ∀ a, (queryMemOf q).isAnon a = s.mem.isAnon a := queryMemOf_isAnon q s tr rfl
@@ -2469,18 +2495,28 @@ private theorem mmapMremap_nonvacuous_moving_oracle_aux (m0 : Memory)
           (((s.os.setPhysMemAvail (s.os.physMemAvail - 4096)).setVmAccounting
             (s.os.totalVm + 4096) (s.os.dataVm + 4096)).clearStackRange 0x20000#64 4096) 0x20000#64 := by
         dsimp only [r, AsmCore.execMmapAt, LinuxOsState.rlimitAsExceeded, LinuxOsState.rlimitDataExceeded]
-        simp only [hrl', hphys, Nat.add_zero, decide_true, Bool.not_true, Bool.false_eq_true,
+        simp only [show (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false by decide,
+          show (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false by decide,
+          hrl', hphys, Nat.add_zero, decide_true, Bool.not_true, Bool.false_eq_true,
           Bool.and_false, Bool.or_self, ↓reduceIte]
         rfl
-      refine ⟨wrapSvcState s (applySyscallResult s r), .exec_svc hrun hfetch
-        ⟨applySyscallResult s r, s.sve, ?_, rfl, rfl⟩, ?_⟩
+      refine ⟨wrapSvcState s (applySyscallResult s r), .exec_svc hrun hfetch hmov
+        ⟨applySyscallResult s r, s.sve, ?_, rfl, hmov, rfl⟩, ?_⟩
       · change Syscall.alloc s (applySyscallResult s r)
         unfold Syscall.alloc Syscall.dispatch
         rw [hnr, allocTable_find_mmap_test]
         change AsmCore.execMmapRel arm64Abi (arm64Args s) s.mem s.os
           (fun res => applySyscallResult s r = applySyscallResult s res)
         unfold AsmCore.execMmapRel
-        simp only [hx1, hx2, hx3, hx5', pageAlignUp_4096]
+        simp only [hx1, hx2, hx3, hx5', pageAlignUp_4096,
+          show ((MMAP_PROT_RW != AsmCore.MMAP_PROT_RW && MMAP_PROT_RW != AsmCore.MMAP_PROT_NONE &&
+            MMAP_PROT_RW != AsmCore.MMAP_PROT_READ) || !AsmCore.mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON ||
+            (0#64 : BitVec 64) != 0#64) = false by decide,
+          show ((4096#64 : BitVec 64).toNat == 0) = false by decide,
+          show (!decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
+          show ((MMAP_FLAGS_PRIVATE_ANON &&& AsmCore.MAP_FIXED_NOREPLACE) != 0#64) = false by decide,
+          show ((MMAP_FLAGS_PRIVATE_ANON &&& AsmCore.MAP_FIXED) != 0#64) = false by decide,
+          Bool.false_eq_true, ↓reduceIte]
         exact Or.inl ⟨0x20000#64, hvalid_s, rfl⟩
       · rw [hres_eq]
         exact ⟨hrun, rfl⟩
@@ -2515,8 +2551,8 @@ private theorem mmapMremap_nonvacuous_moving_oracle_aux (m0 : Memory)
         let newOs := ((s.os.setPhysMemAvail (s.os.physMemAvail + 4096 - 8192)).setVmAccounting
           (s.os.totalVm + 4096) newData).remapStackRange 0x20000#64 4096 0x40000#64 8192 isStk
         let r := AsmCore.SyscallResult.retVal newMem newOs 0x40000#64
-        refine ⟨wrapSvcState s (applySyscallResult s r), .exec_svc hrun hfetch
-          ⟨applySyscallResult s r, s.sve, ?_, rfl, rfl⟩, ?_⟩
+        refine ⟨wrapSvcState s (applySyscallResult s r), .exec_svc hrun hfetch hmov
+          ⟨applySyscallResult s r, s.sve, ?_, rfl, hmov, rfl⟩, ?_⟩
         · change Syscall.alloc s (applySyscallResult s r)
           unfold Syscall.alloc Syscall.dispatch
           rw [hnr, allocTable_find_mremap_test]
@@ -2589,6 +2625,7 @@ private theorem mmapMremap_nonvacuous_moving_oracle_aux (m0 : Memory)
               (vm0.totalVm + 4096) (vm0.dataVm + 4096)).clearStackRange 0x20000#64 4096) 0x20000#64 := by
         unfold AsmCore.execMmapAt
         simp only [show (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false by decide,
+          show (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false by decide,
           Bool.false_eq_true, ↓reduceIte, Nat.sub_zero, Nat.add_zero,
           show (0 < 4096) by decide, decide_true, Bool.true_and,
           show vm0.toOs.rlimitAsExceeded 4096 = false from rfl,
@@ -3080,7 +3117,7 @@ theorem classicAllocGetrandom_computesCt :
             (s16_exec.bind_fixed (s17_exec.bind_fixed (s18_exec.bind_fixed (s19_exec.bind_fixed
             (allocCtExec_seq s20_exec (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd_pgR_prev, hh.trans hh14_pg⟩)
             (s21_exec.bind_fixed (s22_exec.bind_fixed
-            (allocCtExec_conseq_post s23_exec fun pc' vm' ct' dit' sf h_post ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+            (allocCtExec_conseq_post s23_exec fun pc' vm' ct' dit' sf h_post hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
               have htr : ct' = classicAllocGetrandomTrace oracle envPub := by
                 rw [hct']
                 unfold classicAllocGetrandomTrace
@@ -3088,7 +3125,7 @@ theorem classicAllocGetrandom_computesCt :
                 simp only [BitVec.add_zero, List.append_assoc, List.cons_append, List.nil_append]
                 rfl
               have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-                apply ccPreserved_of_regs_eq <;> (rw [hrb']; rfl)
+                apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm) <;> (rw [hrb']; rfl)
               refine ⟨by rw [hpc']; exact hlr0, htr, hdit', hcc, trivial,
                 Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
                 ⟨rfl, by rw [← MachineRegs.readReg64_ofState, hrb']; rfl⟩⟩))))))))))))))))
@@ -3137,7 +3174,7 @@ theorem fmovAlloc_computesCt :
     ?_
   intro oracle horacle cenv envPub _ p _ s R s0 h_pre h_fr hentry hpub hpre_dsl _ _ _
   have hdit0 : cenv.dit = true := by
-    have h1 := hentry.2.2.1; have h2 := congrArg CallEnv.dit hentry.2.1
+    have h1 := hentry.2.2.1.1; have h2 := congrArg CallEnv.dit hentry.2.1
     rw [← h2]; exact h1
   rw [hdit0]
   have hcode : CodeBytesLoaded testCodeBase fmovAllocBytes s0.mem := hentry.2.2.2.2.1
@@ -3316,7 +3353,7 @@ theorem fmovAlloc_computesCt :
         (s10_exec.bind_fixed
         (allocCtExec_seq s11_exec (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd_bp, hh.trans hh9⟩)
         (s12_exec.bind_fixed (s13_exec.bind_fixed
-        (allocCtExec_conseq_post s14_exec fun pc' vm' ct' dit' sf h_post ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+        (allocCtExec_conseq_post s14_exec fun pc' vm' ct' dit' sf h_post hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
           have htr : ct' = fmovAllocTrace oracle envPub := by
             rw [hct']
             unfold fmovAllocTrace
@@ -3324,7 +3361,7 @@ theorem fmovAlloc_computesCt :
             simp only [List.append_assoc, List.cons_append, List.nil_append]
             rfl
           have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-            apply ccPreserved_of_regs_eq
+            apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm)
             all_goals first
               | (rw [hrb']; rfl)
               | (rw [hrb']; simp [rb14, rb13, rb12, rb11, rb10, rb9, rb8, rb7, rb6, rb5, rb4, rb3,
@@ -3384,19 +3421,26 @@ private theorem regPairEnc_total_histAlloc {model : LeakageModel} {ws : List (Bi
   refine ⟨⟨0#64⟩, fun _ => ⟨0#64⟩, linuxAlloc_valid_nonempty,
     fun _ => ⟨0x2000#64, (), by decide, trivial⟩, ?_, ?_⟩
   · intro sp loc p hsp _
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : model.entryCpu cpu0 := by
+      cases model
+      · exact ⟨by decide, rfl⟩
+      · exact ⟨by decide, rfl⟩
+      · exact (by decide : cpu0.Valid)
     let sRef : State :=
       { sp := sp, pc := testCodeBase, mem := mkRxCodeMem testCodeBase code,
         os := { physMemAvail := 65536 } }
-    refine ⟨0#64, EnvModel.linuxAlloc.pubState sRef, fun lr dit exclFails hdit s => ?_⟩
-    let cenv : CallEnv := ⟨sp, lr, 0#64, dit, exclFails⟩
+    refine ⟨0#64, 0#32, cpu0, EnvModel.linuxAlloc.pubState sRef, fun lr dit exclFails fpsr hdit s => ?_⟩
+    let cenv : CallEnv := { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 }
     let s0 : State :=
       { regs := ((RegFile.empty.write 30#5 lr).write 0#5 p).write 1#5 s
-        sp := sp, pc := testCodeBase, tpidrEl0 := 0#64, dit := dit, exclFails := exclFails
+        sp := sp, pc := testCodeBase, tpidrEl0 := 0#64, dit := dit, exclFails := exclFails,
+        fpcr := 0#32, fpsr := fpsr, cpu := cpu0
         mem := mkRxCodeMem testCodeBase code, os := { physMemAvail := 65536 } }
     refine ⟨s0, Specs.Dsl.emp,
-      ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, hsp]⟩,
+      ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, hsp], rfl⟩,
        by simp [CallEnv.ofState, s0, CpuState.readReg64, RegFile.read, RegFile.write],
-       hdit, ⟨⟨⟨huva, ⟨by show (0#64 &&& ~~~0#64) = 0#64; decide,
+       ⟨hdit, hcpu0⟩, ⟨⟨⟨huva, ⟨by show (0#64 &&& ~~~0#64) = 0#64; decide,
          by show (0#64 &&& ~~~SIGABRT_MASK) = 0#64; decide⟩, ⟨rfl, rfl, rfl⟩, rfl⟩, by simp [s0],
          ⟨0x20000#64, hval4⟩⟩, hvaSlots⟩, hload, fun _ _ => rfl⟩,
       rfl,
@@ -3457,15 +3501,19 @@ private theorem histInv_step_pure_dit
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
       exact execInstPure_dit_of_isPureAluBranch (by decide))
     (hnot_stxr : isStxrInstr inst = false := by decide)
+    (hdet : isDetPureInst inst = true := by decide)
+    (hnm : isMovprfxInst inst = false := by decide)
+    (hmov_pres : ∀ s : State, (execInstPure inst s).sve = s.sve := by intro _; rfl)
     (hdiv : off % 4 = 0 := by decide)
-    (hic0 : CodeIcacheSynced (CodeBytesLoaded testCodeBase (codeWords ws)) s0.icache := by assumption) :
+    (hic0 : CodeIcacheSynced (CodeBytesLoaded testCodeBase (codeWords ws)) s0.icache := by assumption)
+    (hcpu : instrSupportedBy CpuProfile.baseline inst = true := by decide) :
     let pc := testCodeBase + BitVec.ofNat 64 off
     let Pst := fun (p : BitVec 64) (r : MachineRegs) (st : State) =>
       st.pc = p ∧ MachineRegs.ofState st = r ∧ AllocVmPub.ofState st = vm ∧
       KeepsFrozen s0.mem st.mem ∧
       (∀ a, (s0.mem.perm a).frozen = true → s0.icache a = .synced → st.icache a = .synced) ∧
       st.tpidrEl0 = s0.tpidrEl0 ∧ st.exclFails = s0.exclFails ∧
-      st.dit = true ∧ st.fpcr = 0#32
+      st.dit = true ∧ st.fpcr = 0#32 ∧ st.sve.pendingMovprfx = none
     ReachesEffHistInv (EnvModel.linuxAlloc.step oracle)
       ((LeakageModel.armFeatDit .callerEnabled).stepEffects Program.pureMem)
       (fun _ _ => False) (Pst pc rb) (fun _ => Pst nextPc rb') pc
@@ -3488,6 +3536,18 @@ private theorem histInv_step_pure_dit
     EffStep.ct_unbounded (ct0 := ct0) (ctD := [.pc pc]) (dq := .full) (dit := true)
       (Pdelta := fun d => d = [.pc pc])
       (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl)
+  have hdet_core : ∀ st : State, execInstCore inst st = .det (execInstPure inst st) := by
+    intro st
+    cases inst with
+    | sve sv => cases sv <;> first | rfl | cases hdet
+    | sysReg isRead sysreg _ =>
+      cases isRead with
+      | true => rfl
+      | false =>
+        by_cases hfp : sysreg = 0x5a20#15
+        · subst hfp; simp [isDetPureInst] at hdet
+        · simp [execInstCore]
+    | _ => rfl
   have hbase_step :
       ReachesEffHistInv (EnvModel.linuxAlloc.step oracle)
         ((LeakageModel.armFeatDit .callerEnabled).stepEffects Program.pureMem)
@@ -3499,21 +3559,23 @@ private theorem histInv_step_pure_dit
           (effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn .full true ∗ memCreditsUnbounded) ∗
           regsOwn rb') :=
     ReachesEffHistInv.step_pure_instr halign hdec heff_step
-      (hprog := fun {eff} {st} hrun ⟨hpc, _, _, hkf, hic, _, _, _, _⟩ => by
+      (hprog := fun {eff} {st} hrun ⟨hpc, _, _, hkf, hic, _, _, _, _, hmov⟩ => by
         have hfs : Program.pureMem.fetchState st = some inst := by
           rw [fetchState_eq_of_keepsFrozen_rx_word hkf
             (fun i hi => hic _ (by rw [hpc, isRxWord_perm_at hrx i hi]; rfl) (hpc ▸ hic_w i hi))
             (hpc ▸ hrx), hpc]
           exact hfetch0
         have hfs_a : Program.alloc.fetchState st = some inst := hfs
-        refine ⟨execInstPure inst st, Step.exec hrun hfs_a hnot_svc, ?_⟩
+        have hrel : (execInst inst st).Rel (execInstPure inst st) := by
+          simp [execInst, hmov, hdet_core st, ExecResult.Rel]
+        refine ⟨execInstPure inst st, Step.exec hrun hfs_a hnot_svc hrel, ?_⟩
         intro halloc
         unfold isAllocSvc at halloc
         rw [hfs_a] at halloc
         split at halloc
         · rename_i h; injection h with hi; exact absurd hi hnot_svc
         · cases halloc)
-      (href := fun _ st _ _ _ ⟨hpc, _, _, hkf, hic, _, _, _, _⟩ hsr => by
+      (href := fun _ st _ _ _ ⟨hpc, _, _, hkf, hic, _, _, _, _, _⟩ hsr => by
         have hfs : Program.pureMem.fetchState st = some inst := by
           rw [fetchState_eq_of_keepsFrozen_rx_word hkf
             (fun i hi => hic _ (by rw [hpc, isRxWord_perm_at hrx i hi]; rfl) (hpc ▸ hic_w i hi))
@@ -3521,8 +3583,9 @@ private theorem histInv_step_pure_dit
           exact hfetch0
         exact (step_pureMem_iff_alloc (fun h => by
           rw [hfs] at h; cases h; exact absurd rfl hnot_svc)).mpr hsr.1)
-      (heval := fun st hrun hpc ⟨_, _, hvm, hkf, hic, htp, hex, _, hfpcr_st⟩ hrb hdit => by
+      (heval := fun st hrun hpc ⟨_, _, hvm, hkf, hic, htp, hex, _, hfpcr_st, hmov_st⟩ hrb hdit => by
         have hs_eq := evalPureInstr?_sound hpc hfpcr_st (by simpa only [hrb] using heval)
+          (instrSupportedBy_of_baseline hcpu st.cpu)
         have hfs : Program.pureMem.fetchState st = some inst := by
           rw [fetchState_eq_of_keepsFrozen_rx_word hkf
             (fun i hi => hic _ (by rw [hpc, isRxWord_perm_at hrx i hi]; rfl) (hpc ▸ hic_w i hi))
@@ -3540,13 +3603,14 @@ private theorem histInv_step_pure_dit
         refine ⟨by rw [hs_eq]; exact hrun, by rw [hs_eq]; rfl,
           ⟨by rw [hs_eq]; rfl, hrb', (execInstPure_allocVmPub inst st).trans hvm,
            by rw [hs_eq]; exact hkf, by rw [hs_eq]; exact hic, by rw [hs_eq]; exact htp,
-           by rw [hs_eq]; exact hex, (hdit_pres st).trans hdit, by rw [hs_eq]; exact hfpcr_st⟩,
+           by rw [hs_eq]; exact hex, (hdit_pres st).trans hdit, by rw [hs_eq]; exact hfpcr_st,
+           by rw [hmov_pres st]; exact hmov_st⟩,
           hrb', hie,
           by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl,
           by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl,
           by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl, by rw [hs_eq]; rfl,
           hdit_pres st⟩)
-      hnot_svc (fun rt h => by subst h; cases heval)
+      hnot_svc (fun rt h => by subst h; cases heval) (hdet := hdet) (hnm := hnm)
   exact ReachesEffHistInv.conseq (by sep_perm) (fun _ h => h)
     (hbase_step.frame syscallTraceIgnored)
     (fun _ => by sep_perm) (fun _ _ h => h)
@@ -3569,7 +3633,7 @@ theorem histInvAlloc_computesCt :
     ?_
   intro oracle horacle cenv envPub _ p _ s s0 h_pre hentry hpub hpre_dsl _
   have hdit0 : cenv.dit = true := by
-    have h1 := hentry.2.2.1; have h2 := congrArg CallEnv.dit hentry.2.1
+    have h1 := hentry.2.2.1.1; have h2 := congrArg CallEnv.dit hentry.2.1
     rw [← h2]; exact h1
   rw [hdit0]
   have hcode : CodeBytesLoaded testCodeBase histInvAllocBytes s0.mem := hentry.2.2.2.2.1
@@ -3607,7 +3671,7 @@ theorem histInvAlloc_computesCt :
     KeepsFrozen s0.mem st.mem ∧
     (∀ a, (s0.mem.perm a).frozen = true → s0.icache a = .synced → st.icache a = .synced) ∧
     st.tpidrEl0 = s0.tpidrEl0 ∧ st.exclFails = s0.exclFails ∧
-    st.dit = true ∧ st.fpcr = 0#32
+    st.dit = true ∧ st.fpcr = 0#32 ∧ st.sve.pendingMovprfx = none
   have hwf0 := histEntryInv_wf hinv0
   have hsig0 : SigStateInvState s0 := by
     refine ⟨hwf0.2.1.1, hwf0.2.1.2, ?_⟩
@@ -3618,6 +3682,7 @@ theorem histInvAlloc_computesCt :
       (physMem 4096 ∗ vaSlotsAt .gib64 2) := by
     rw [toGroundHeap_empty]
     have hbase_at := GroundHoldsAt.physMem_vaSlotsAt_holdsAt .gib64 hwf0.1 hsig0 hwf0.2.2.2
+      (hmov := hentry.1.2.2.2)
     have hp_ge : 4096 ≤ s0.physMemAvail := by
       have := hinv0.1.2.1; change 4096 ≤ s0.os.physMemAvail; omega
     have hv_ge : 2 ≤ countFreeVaSlotsAt .gib64 s0.mem := hinv0.2
@@ -3725,7 +3790,7 @@ theorem histInvAlloc_computesCt :
         rw [fetchState_eq_fetchMem_of_word_synced (s := stFake)
           (codeIcacheSynced_word_of_isRxWord hic (fun _ hm => codeBytesLoaded_isRxWord hm (by decide)))]
         exact hf8)
-      rfl hvm0 h8' h5' (by rw [h1', h2', h3']; exact hready)
+      rfl hvm0 h8' h5' (by rw [h1', h2', h3']; exact hready) (hmov := hentry.1.2.2.2)
     simpa only [h0', h1', h2', h3', pageAlignUp_4096, base] using hspec.2.1
   let ctD_mmap : List Effect :=
     [.pc (testCodeBase + 32#64),
@@ -3742,7 +3807,7 @@ theorem histInvAlloc_computesCt :
     (show 0 < (4096#64 : BitVec 64).toNat by decide)
     (show Arm64.pageAlignUp (4096#64 : BitVec 64).toNat ≤ VaGranularity.gib64.slotBytes by decide)
     rfl (Or.inl rfl) rfl
-    (hprog := fun {eff} {st} hrun ⟨hpc, hrb, _, hkf, hic_st, _, _, _, _⟩ => by
+    (hprog := fun {eff} {st} hrun ⟨hpc, hrb, _, hkf, hic_st, _, _, _, _, hmov⟩ => by
       have hrx8 : isRxWord s0.mem (testCodeBase + 32#64) = true := codeBytesLoaded_isRxWord hcode (by decide)
       have hic_w8 := codeIcacheSynced_word_of_isRxWord hic (pc := testCodeBase + 32#64)
         (fun _ hm => codeBytesLoaded_isRxWord hm (by decide))
@@ -3754,10 +3819,10 @@ theorem histInvAlloc_computesCt :
       have hfs_a : Program.alloc.fetchState st = some (.system false 0#16) := hfs
       have hx8 : st.readReg64 .x8 = SYS_MMAP := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have halloc : isAllocSvc Program.alloc st = true := by
-        unfold isAllocSvc; rw [hfs_a]; simp [hx8]
+        unfold isAllocSvc; rw [hfs_a]; simp [hx8, hmov]
       obtain ⟨s', hstep, hm⟩ := horacle eff st hrun halloc
       exact ⟨s', hstep, fun _ => hm⟩)
-    (hpin := fun eff0 st s' hrun hpc ⟨_, hrb, hvm, hkf, hic_st, htp, hex, _, hfpcr_st⟩ hdit hct0 hsr => by
+    (hpin := fun eff0 st s' hrun hpc ⟨_, hrb, hvm, hkf, hic_st, htp, hex, _, hfpcr_st, hmov⟩ hdit hct0 hsr => by
       have hx8 : st.readReg64 .x8 = SYS_MMAP := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have hstep_pm : Step Program.pureMem st s' :=
         (step_pureMem_iff_alloc (fun _ => by rw [hx8]; simp [isAllocSyscallNr])).mpr hsr.1
@@ -3776,7 +3841,7 @@ theorem histInvAlloc_computesCt :
       have hx3 : st.readReg64 .x3 = MMAP_FLAGS_PRIVATE_ANON := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have hx5 : st.readReg64 .x5 = 0#64 := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have hspec := allocOracle_mmap_anon_spec (.armFeatDit .callerEnabled) horacle hrun hfs hct0 hvm
-        hx8 hx5 (by rw [hx1, hx2, hx3]; exact allocEntryInv_mmapReady hinv0.1 hvm0)
+        hx8 hx5 (by rw [hx1, hx2, hx3]; exact allocEntryInv_mmapReady hinv0.1 hvm0) (hmov := hmov)
       simp only [hx0, hx1, hx2, hx3] at hspec
       obtain ⟨_, _, _, hnext⟩ := hspec
       obtain ⟨_, _, _, _, hregs', hdit', htp', hex', hvm', hkf', heff'⟩ := hnext s' hsr
@@ -3787,7 +3852,8 @@ theorem histInvAlloc_computesCt :
         ⟨hpc', hrb9', hvm', keepsFrozen_trans hkf hkf',
          fun a hfr hs0 => step_pureMem_icache_synced_frozen hstep_pm
            (by have hc := hkf a hfr; simpa [Mem.perm, hc] using hfr) (hic_st a hfr hs0),
-         htp'.trans htp, hex'.trans hex, hdit'.trans hdit, hfpcr'⟩,
+         htp'.trans htp, hex'.trans hex, hdit'.trans hdit, hfpcr',
+         step_svc_pendingMovprfx_none hstep_pm hfs hmov⟩,
         hdit'.trans hdit, by rw [heff', hpc]; rfl⟩)
   rw [show Arm64.pageAlignUp rb8.x1.toNat = 4096 from pageAlignUp_4096] at hs8
   -- Steps 9..10: `MOVZ X1, #4096; MOVZ X8, #215`
@@ -3824,7 +3890,7 @@ theorem histInvAlloc_computesCt :
           MunmapRegion.ptsTo base z4096 (by rw [hrep_len]; decide)
         rw [pageAlignUp_4096]
         rwa [hrep_len] at hreg)
-    (hprog := fun {eff} {st} hrun ⟨hpc, hrb, hvm, hkf, hic_st, _, _, _, _⟩ => by
+    (hprog := fun {eff} {st} hrun ⟨hpc, hrb, hvm, hkf, hic_st, _, _, _, _, hmov⟩ => by
       have hrx11 : isRxWord s0.mem (testCodeBase + 44#64) = true := codeBytesLoaded_isRxWord hcode (by decide)
       have hic_w11 := codeIcacheSynced_word_of_isRxWord hic (pc := testCodeBase + 44#64)
         (fun _ hm => codeBytesLoaded_isRxWord hm (by decide))
@@ -3839,8 +3905,9 @@ theorem histInvAlloc_computesCt :
       exact (munmap_step_spec (.armFeatDit .callerEnabled) oracle (tr := eff) hrun hfs hvm hx8
         (by rw [hx0]; exact hvalid_base.2.2.2.1) (by rw [hx1]; decide)
         (by rw [hx0, hx1]; exact hvalid_base.2.2.2.2.1)
-        (by rw [hx0, hx1]; exact (afterMmapAnon_4k_props hinv0.1 hvm0 hvalid_base).2.1)).1)
-    (href := fun eff0 st s' hrun hpc ⟨_, hrb, hvm, hkf, hic_st, htp, hex, _, hfpcr_st⟩ hdit _ hsr => by
+        (by rw [hx0, hx1]; exact (afterMmapAnon_4k_props hinv0.1 hvm0 hvalid_base).2.1)
+        (hmov := hmov)).1)
+    (href := fun eff0 st s' hrun hpc ⟨_, hrb, hvm, hkf, hic_st, htp, hex, _, hfpcr_st, hmov⟩ hdit _ hsr => by
       have hx8 : st.readReg64 .x8 = SYS_MUNMAP := by rw [← MachineRegs.readReg64_ofState, hrb]; rfl
       have hstep_pm : Step Program.pureMem st s' :=
         (step_pureMem_iff_alloc (fun _ => by rw [hx8]; simp [isAllocSyscallNr])).mpr hsr.1
@@ -3859,6 +3926,7 @@ theorem histInvAlloc_computesCt :
         (by rw [hx0]; exact hvalid_base.2.2.2.1) (by rw [hx1]; decide)
         (by rw [hx0, hx1]; exact hvalid_base.2.2.2.2.1)
         (by rw [hx0, hx1]; exact (afterMmapAnon_4k_props hinv0.1 hvm0 hvalid_base).2.1)
+        (hmov := hmov)
       simp only [hx0, hx1] at hspec
       obtain ⟨_, _, hregs', hdit', htp', hex', _, hvm', hkf', _, _, _, heff'⟩ := hspec.2 s' hsr
       have hfpcr' : s'.fpcr = 0#32 :=
@@ -3866,7 +3934,8 @@ theorem histInvAlloc_computesCt :
       exact ⟨⟨hpc', by rw [hregs', hrb], hvm', keepsFrozen_trans hkf hkf',
         fun a hfr hs0 => step_pureMem_icache_synced_frozen hstep_pm
           (by have hc := hkf a hfr; simpa [Mem.perm, hc] using hfr) (hic_st a hfr hs0),
-        htp'.trans htp, hex'.trans hex, hdit'.trans hdit, hfpcr'⟩, hdit'.trans hdit, by rw [heff', hpc]; rfl⟩)
+        htp'.trans htp, hex'.trans hex, hdit'.trans hdit, hfpcr',
+        step_svc_pendingMovprfx_none hstep_pm hfs hmov⟩, hdit'.trans hdit, by rw [heff', hpc]; rfl⟩)
   -- Steps 12..13: `EOR X0, X10, X11; RET`
   let ct_u1 := ct_u0 ++ ctD_munmap
   have hs12 := histInv_step_pure_dit (oracle := oracle) (s0 := s0) (vm := vm2) (ct0 := ct_u1)
@@ -3945,19 +4014,22 @@ theorem histInvAlloc_computesCt :
       hrest_step12
     have hrest_step10 := ReachesEffHistInv.bind_at
       (ReachesEffHistInv.conseq Entails.rfl (fun _ h => h)
-        (hs10.frame (c11 ∗ c12 ∗ c13 ∗ ptsTo base .full (List.replicate 4096 0#8) ∗ anonRange base 4096))
+        (hs10.frame (c11 ∗ c12 ∗ c13 ∗ ptsTo base .full (List.replicate 4096 0#8) ∗ anonRange base 4096 ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (AsmCore.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE)))
         (fun _ => by sep_perm) (fun _ _ h => h))
       hrest_step11
     have hrest_step9 := ReachesEffHistInv.bind_at
       (ReachesEffHistInv.conseq Entails.rfl (fun _ h => h)
-        (hs9.frame (c10 ∗ c11 ∗ c12 ∗ c13 ∗ ptsTo base .full (List.replicate 4096 0#8) ∗ anonRange base 4096))
+        (hs9.frame (c10 ∗ c11 ∗ c12 ∗ c13 ∗ ptsTo base .full (List.replicate 4096 0#8) ∗ anonRange base 4096 ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (AsmCore.pageAlignUp (4096#64 : BitVec 64).toNat / PAGE_SIZE)))
         (fun _ => by sep_perm) (fun _ _ h => h))
       hrest_step10
     have hrest_step8 := ReachesEffHistInv.bind_at
       (ReachesEffHistInv.conseq Entails.rfl (fun _ h => h)
         (hs8.frame (c9 ∗ c10 ∗ c11 ∗ c12 ∗ c13))
-        (fun pc' =>
-          Entails.trans
+        (fun pc' => by
+          rw [show AsmCore.pageAlignUp (4096#64 : BitVec 64).toNat = 4096 from pageAlignUp_4096]
+          exact Entails.trans
             (show (_ : AtomSep.SepProp) ⊢ ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
                 base.toNat + 4096 ≤ USER_VA_LIMIT⌝ ∗ _ by sep_perm)
             (sepConj_elim_right _ _))
@@ -4020,13 +4092,14 @@ theorem histInvAlloc_computesCt :
     fun _ _ => inferInstance,
     fun _ hm => codeBytesLoaded_frozen hm,
     codeBytesLoaded_to_codeAt (by rw [codeWords_length]; decide) hcode,
-    ⟨hentry.1.1, rfl, hvm0, keepsFrozen_refl s0.mem, fun _ _ h => h, rfl, rfl, hentry.2.2.1, hwf0.2.2.2⟩,
+    ⟨hentry.1.1, rfl, hvm0, keepsFrozen_refl s0.mem, fun _ _ h => h, rfl, rfl, hentry.2.2.1.1, hwf0.2.2.2,
+      hentry.1.2.2.2⟩,
     hres0,
     hchain,
-    fun sf h_post ⟨hpc', hrb', _, _, _, htp', hex', hdit_sf, _⟩ _ _ => by
+    fun sf h_post ⟨hpc', hrb', _, _, _, htp', hex', hdit_sf, hfpcr_sf, _⟩ _ _ => by
       have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-        apply ccPreserved_of_regs_eq <;> (rw [hrb']; try rfl)
-      exact ⟨hpc', hcc, trivial, hdit_sf, htp', hex',
+        apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hwf0.2.2.2.symm) <;> (rw [hrb']; try rfl)
+      exact ⟨hpc', hcc, trivial, hdit_sf, htp', hex', congrArg MachineRegs.fpsr hrb',
         Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
         ⟨rfl, by rw [← MachineRegs.readReg64_ofState, hrb']; rfl⟩⟩⟩
 
@@ -4142,7 +4215,7 @@ theorem declassAlloc_computesCtDeclass :
   · -- Phase 1: entry -> `cutPc` (`testCodeBase + 40#64`) with non-fixed `SYS_mmap(4096)`
     intro oracle horacle cenv envPub _ p _ s R s0 h_pre h_fr hentry hpub hpre_dsl _ _ _
     have hdit0 : cenv.dit = true := by
-      have h1 := hentry.2.2.1; have h2 := congrArg CallEnv.dit hentry.2.1
+      have h1 := hentry.2.2.1.1; have h2 := congrArg CallEnv.dit hentry.2.1
       rw [← h2]; exact h1
     rw [hdit0]
     have hcode : CodeBytesLoaded testCodeBase declassAllocBytes s0.mem := hentry.2.2.2.2.1
@@ -4252,7 +4325,7 @@ theorem declassAlloc_computesCtDeclass :
           have hx11_s1 : s1.readReg64 .x11 = s := by
             rw [← MachineRegs.readReg64_ofState, hrb']; rfl
           have hcbz_info : condBranchInfo? s1 (.cbz .W64 false .x11 28#64) = some (s == 0#64, 28#64) := by
-            simp [condBranchInfo?, CpuState.readReg, hx11_s1]
+            simp [condBranchInfo?, hinv1.pendingMovprfx_none, CpuState.readReg, hx11_s1]
           have htr1 : ct' = declassAllocT1 oracle envPub := by
             rw [hct']; unfold declassAllocT1; dsimp only [ct_a]
             simp only [List.append_assoc, List.cons_append, List.nil_append]; rfl
@@ -4280,8 +4353,13 @@ theorem declassAlloc_computesCtDeclass :
       rw [hf1] at hfetch1; injection hfetch1 with hi; exact hi.symm
     subst hinst_eq
     have hoff_eq : offset = 28#64 := by
-      simp only [condBranchInfo?, Option.some.injEq, Prod.mk.injEq] at hbr1
-      exact hbr1.2.symm
+      unfold condBranchInfo? at hbr1
+      cases hmp : s1.sve.pendingMovprfx with
+      | some _ => simp [hmp] at hbr1
+      | none =>
+        simp only [hmp, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+          Option.some.injEq, Prod.mk.injEq] at hbr1
+        exact hbr1.2.symm
     subst hoff_eq
     have htaken_eq : (b != false) = b := by cases b <;> rfl
     let st_after := if (b != false) then s1.setPC (cutPc + 28#64) else s1.advancePC
@@ -4356,13 +4434,13 @@ theorem declassAlloc_computesCtDeclass :
         (AllocCtExecFor.bind_fixed sf0 (AllocCtExecFor.bind_fixed sf1
         (allocCtExec_seq sf2 (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd_bp, hh.trans hh1⟩)
         (AllocCtExecFor.bind_fixed sf3 (AllocCtExecFor.bind_fixed sf4
-        (allocCtExec_conseq_post sf5 fun pc' _ ct' dit' sf _ ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+        (allocCtExec_conseq_post sf5 fun pc' _ ct' dit' sf _ hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
           have htr : ct' = ct_pre ++ declassAllocT2 oracle envPub false := by
             rw [hct']; unfold declassAllocT2; dsimp only [ct_u]
             simp only [Bool.false_eq_true, ↓reduceIte, List.append_assoc, List.cons_append, List.nil_append]
             rfl
           have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-            apply ccPreserved_of_regs_eq <;> (rw [hrb'] <;> rfl)
+            apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm) <;> (rw [hrb'] <;> rfl)
           refine ⟨by rw [hpc']; exact hlr0, htr, hdit', hcc, trivial, fun hbeq => ?_⟩
           refine ⟨Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
             ⟨rfl, by rw [hbeq]; simp only [Bool.false_eq_true, ↓reduceIte, ← MachineRegs.readReg64_ofState, hrb']; rfl⟩⟩))))))
@@ -4424,13 +4502,13 @@ theorem declassAlloc_computesCtDeclass :
         (AllocCtExecFor.bind_fixed st0 (AllocCtExecFor.bind_fixed st1
         (allocCtExec_seq st2 (fun _ _ ⟨hrb, hh⟩ => ⟨hrb, hd_bp, hh.trans hh1⟩)
         (AllocCtExecFor.bind_fixed st3 (AllocCtExecFor.bind_fixed st4
-        (allocCtExec_conseq_post st5 fun pc' _ ct' dit' sf _ ⟨hpc', _, hct', hdit', hrb', _⟩ => by
+        (allocCtExec_conseq_post st5 fun pc' _ ct' dit' sf _ hfpcr_sf ⟨hpc', _, hct', hdit', hrb', _⟩ => by
           have htr : ct' = ct_pre ++ declassAllocT2 oracle envPub true := by
             rw [hct']; unfold declassAllocT2; dsimp only [ct_u]
             simp only [↓reduceIte, List.append_assoc, List.cons_append, List.nil_append]
             rfl
           have hcc : Specs.Dsl.CallingConventionPreserved s0 sf := by
-            apply ccPreserved_of_regs_eq <;> (rw [hrb'] <;> rfl)
+            apply ccPreserved_of_regs_eq (hfpcr := hfpcr_sf.trans hinv0.1.2.2.2.symm) <;> (rw [hrb'] <;> rfl)
           refine ⟨by rw [hpc']; exact hlr0, htr, hdit', hcc, trivial, fun hbeq => ?_⟩
           refine ⟨Specs.Dsl.Heap.empty, by rw [toGroundHeap_empty]; exact GroundHeap.empty_sub _,
             ⟨rfl, by rw [hbeq]; simp only [↓reduceIte, ← MachineRegs.readReg64_ofState, hrb']; rfl⟩⟩))))))
@@ -4455,12 +4533,16 @@ private theorem stepsUntilTrace_pure_step {model : LeakageModel} {oracle : Alloc
     (hnsvc : inst ≠ .system false 0#16)
     (hs1 : s1 = execInstPure inst s)
     (hrest : StepsUntilTrace model .linuxAlloc oracle stop
-      (tr0 ++ model.stepEffects Program.pureMem s s1) s1 sf tr) :
+      (tr0 ++ model.stepEffects Program.pureMem s s1) s1 sf tr)
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     StepsUntilTrace model .linuxAlloc oracle stop tr0 s sf
       (model.stepEffects Program.pureMem s s1 ++ tr) := by
   have hfa : Program.alloc.fetchState s = some inst := hf
+  have hrel : (execInst inst s).Rel (execInstPure inst s) := by
+    simp [execInst, hmov, hdet, ExecResult.Rel]
   have hstep : EnvModel.linuxAlloc.step oracle tr0 s s1 := by
-    refine ⟨hs1 ▸ Step.exec hrun hfa hnsvc, ?_⟩
+    refine ⟨hs1 ▸ Step.exec hrun hfa hnsvc hrel, ?_⟩
     intro halloc
     unfold isAllocSvc at halloc
     rw [hfa] at halloc
@@ -4586,11 +4668,12 @@ private theorem secretMmapSize_hasTraceDivergence_aux (m0 : Memory)
       regPairEnc.validLayout (fun loc p s => regPairEnc.pre loc p s) allocEntryInv := by
   obtain ⟨oracle, horacle⟩ := ProofLib.Testing.Effects.SubroutineCt.linuxAlloc_valid_nonempty
   let os0 : LinuxOsState := { physMemAvail := 65536 }
+  let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
   let cenv : CallEnv :=
-    { sp := 0x2000#64, lr := 0#64, tpidrEl0 := 0#64, dit := true, exclFails := [] }
+    { sp := 0x2000#64, lr := 0#64, tpidrEl0 := 0#64, dit := true, exclFails := [], cpu := cpu0 }
   let mkSt (s : BitVec 64) : State :=
     ({ pc := testCodeBase, sp := cenv.sp, tpidrEl0 := 0#64, dit := true, exclFails := [],
-       mem := m0, os := os0 } : State)
+       cpu := cpu0, mem := m0, os := os0 } : State)
       |>.writeReg64 .x0 0#64 |>.writeReg64 .x1 s |>.writeReg64 .lr cenv.lr
   have hnoZero : ∀ m : Memory, m.perm 0#64 = none →
       Program.pureMem.fetchMem m 0#64 = none := by
@@ -4703,13 +4786,23 @@ private theorem secretMmapSize_hasTraceDivergence_aux (m0 : Memory)
           ⟨0x20000#64, by rw [pageAlignUp_8192]; exact (validMmapAddr_toMem_iff rfl).mpr (hs7_mem.symm ▸ hvalid8)⟩⟩
     have hs7_ic : ∀ a, s7.icache a = .synced := fun _ => by
       rw [hs7_eq, hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+    have hs1_mov : s1.sve.pendingMovprfx = none := by rw [hs1_eq]; rfl
+    have hs2_mov : s2.sve.pendingMovprfx = none := by rw [hs2_eq, hs1_eq]; rfl
+    have hs3_mov : s3.sve.pendingMovprfx = none := by rw [hs3_eq, hs2_eq, hs1_eq]; rfl
+    have hs4_mov : s4.sve.pendingMovprfx = none := by rw [hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+    have hs5_mov : s5.sve.pendingMovprfx = none := by rw [hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+    have hs6_mov : s6.sve.pendingMovprfx = none := by rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+    have hs7_mov : s7.sve.pendingMovprfx = none := by rw [hs7_eq, hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
     have hf7 : Program.pureMem.fetchState s7 = some (.system false 0#16) := by
       rw [fetchState_eq_fetchMem_test hs7_ic, hs7_mem, hs7_pc]
       exact hf 28 svc0InstrWord (.system false 0#16) (by decide) (by decide) (by decide) dec_svc0
     have hspec := allocOracle_mmap_anon_spec (.armFeatDit .callerEnabled) horacle hs7_run hf7
       (tr := tr7) (ct := tr7) rfl rfl hs7_x8 hs7_x5 (by rw [hs7_x1, hs7_x2, hs7_x3]; exact hready)
+      (hmov := hs7_mov)
     obtain ⟨_, hbase_valid, ⟨s8, hs8_step⟩, hs8_next⟩ := hspec
     obtain ⟨hs8_mem, _, hs8_run, hs8_pc, hs8_regs, hs8_dit, _, _, _, hs8_kf, hs8_eff⟩ := hs8_next s8 hs8_step
+    have hs8_mov : s8.sve.pendingMovprfx = none :=
+      step_svc_pendingMovprfx_none hs8_step.1 hf7 hs7_mov
     let base := allocMmapBase oracle (AllocVmPub.ofState s7) tr7 (s7.readReg64 .x0) (s7.readReg64 .x1) (s7.readReg64 .x2) (s7.readReg64 .x3)
     have hbase_def : allocMmapBase oracle (AllocVmPub.ofState s7) tr7 (s7.readReg64 .x0) (s7.readReg64 .x1) (s7.readReg64 .x2) (s7.readReg64 .x3) = base := rfl
     rw [hbase_def] at hbase_valid hs8_mem hs8_eff
@@ -4751,10 +4844,11 @@ private theorem secretMmapSize_hasTraceDivergence_aux (m0 : Memory)
           · rw [pageAlignUp_4096]; show 4096 ≤ 65536; decide
           · rw [pageAlignUp_8192]; show 8192 ≤ 65536; decide
         have hprot_ne : (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false := by decide
+        have hprot_ne_r : (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false := by decide
         have hpos_sz : (0 < AsmCore.pageAlignUp (s7.readReg64 .x1).toNat) := hbase_s.1
         dsimp only [AsmCore.execMmapAt]
         rw [hs7_x2]
-        simp only [hprot_ne, hpos_sz, has, hd, hp, Nat.add_zero, Nat.sub_zero,
+        simp only [hprot_ne, hprot_ne_r, hpos_sz, has, hd, hp, Nat.add_zero, Nat.sub_zero,
           decide_true, Bool.true_and, Bool.not_true, Bool.false_eq_true, Bool.or_self, ↓reduceIte,
           AsmCore.SyscallResult.retVal]
       rw [hmem_map]
@@ -4876,7 +4970,8 @@ private theorem secretMmapSize_hasTraceDivergence_aux (m0 : Memory)
       CtEntryOk (.armFeatDit .callerEnabled) (CodeBytesLoaded testCodeBase secretMmapSizeBytes)
         testCodeBase allocEntryInv cenv (mkSt s) := by
     intro s
-    refine ⟨⟨rfl, rfl, by simp [CpuState.spAligned, mkSt, cenv, CpuState.writeReg64]⟩, ?_, rfl,
+    refine ⟨⟨rfl, rfl, by simp [CpuState.spAligned, mkSt, cenv, CpuState.writeReg64], rfl⟩, ?_,
+      ⟨rfl, (by decide : cpu0.Valid), rfl⟩,
       ⟨⟨hva0, ⟨((by decide) : (0#64 &&& ~~~0#64) = 0#64),
         ((by decide) : (0#64 &&& ~~~SIGABRT_MASK) = 0#64)⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
        ((by decide) : 65536 ≥ 16384), ⟨0x20000#64, hvalid4⟩⟩, hcode0, fun _ _ => rfl⟩
@@ -4939,12 +5034,16 @@ private theorem stepsUntilTrace_pure_step_rand {model : LeakageModel} {oracle : 
     (hnsvc : inst ≠ .system false 0#16)
     (hs1 : s1 = execInstPure inst s)
     (hrest : StepsUntilTrace model .linuxAllocRand oracle stop
-      (tr0 ++ model.stepEffects Program.pureMem s s1) s1 sf tr) :
+      (tr0 ++ model.stepEffects Program.pureMem s s1) s1 sf tr)
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     StepsUntilTrace model .linuxAllocRand oracle stop tr0 s sf
       (model.stepEffects Program.pureMem s s1 ++ tr) := by
   have hfr : Program.allocRand.fetchState s = some inst := hf
+  have hrel : (execInst inst s).Rel (execInstPure inst s) := by
+    simp [execInst, hmov, hdet, ExecResult.Rel]
   have hstep : EnvModel.linuxAllocRand.step oracle tr0 s s1 := by
-    refine ⟨hs1 ▸ Step.exec hrun hfr hnsvc, ?_⟩
+    refine ⟨hs1 ▸ Step.exec hrun hfr hnsvc hrel, ?_⟩
     intro halloc
     unfold isAllocSvc at halloc
     rw [hfr] at halloc
@@ -4977,11 +5076,12 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
   intro hct
   obtain ⟨oracle, horacle⟩ := ProofLib.Testing.Effects.SubroutineCt.linuxAlloc_valid_nonempty
   let os0 : LinuxOsState := { physMemAvail := 65536 }
+  let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
   let cenv : CallEnv :=
-    { sp := 0x2000#64, lr := 0#64, tpidrEl0 := 0#64, dit := true, exclFails := [] }
+    { sp := 0x2000#64, lr := 0#64, tpidrEl0 := 0#64, dit := true, exclFails := [], cpu := cpu0 }
   let s0 : State :=
     ({ pc := testCodeBase, sp := cenv.sp, tpidrEl0 := 0#64, dit := true, exclFails := [],
-       mem := m0, os := os0 } : State)
+       cpu := cpu0, mem := m0, os := os0 } : State)
       |>.writeReg64 .x0 0#64 |>.writeReg64 .x1 0#64 |>.writeReg64 .lr cenv.lr
   have hf : ∀ off w inst, off + 4 ≤ 4 * getrandomBranchWords.length →
       (testCodeBase + BitVec.ofNat 64 off).toNat % 4 = 0 →
@@ -5054,13 +5154,22 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
       ⟨0x20000#64, by rw [pageAlignUp_4096]; exact (validMmapAddr_toMem_iff rfl).mpr (hs6_mem.symm ▸ hvalid4)⟩⟩
   have hs6_ic : ∀ a, s6.icache a = .synced := fun _ => by
     rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+  have hs1_mov : s1.sve.pendingMovprfx = none := by rw [hs1_eq]; rfl
+  have hs2_mov : s2.sve.pendingMovprfx = none := by rw [hs2_eq, hs1_eq]; rfl
+  have hs3_mov : s3.sve.pendingMovprfx = none := by rw [hs3_eq, hs2_eq, hs1_eq]; rfl
+  have hs4_mov : s4.sve.pendingMovprfx = none := by rw [hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+  have hs5_mov : s5.sve.pendingMovprfx = none := by rw [hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
+  have hs6_mov : s6.sve.pendingMovprfx = none := by rw [hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
   have hf6 : Program.pureMem.fetchState s6 = some (.system false 0#16) := by
     rw [fetchState_eq_fetchMem_test hs6_ic, hs6_mem, hs6_pc]
     exact hf 24 svc0InstrWord (.system false 0#16) (by decide) (by decide) (by decide) dec_svc0
   have hspec := allocOracle_mmap_anon_spec (.armFeatDit .callerEnabled) horacle hs6_run hf6
     (tr := tr6) (ct := tr6) rfl rfl hs6_x8 hs6_x5 (by rw [hs6_x1, hs6_x2, hs6_x3]; exact hready)
+    (hmov := hs6_mov)
   obtain ⟨_, hbase_valid, ⟨s7, hs7_step⟩, hs7_next⟩ := hspec
   obtain ⟨hs7_mem, _, hs7_run, hs7_pc, hs7_regs, hs7_dit, _, _, _, hs7_kf, hs7_eff⟩ := hs7_next s7 hs7_step
+  have hs7_mov : s7.sve.pendingMovprfx = none :=
+    step_svc_pendingMovprfx_none hs7_step.1 hf6 hs6_mov
   have hs7_ic : ∀ a, (m0.perm a).frozen = true → s7.icache a = .synced :=
     step_svc_keepsFrozen_icache hs7_step.1 hf6 (hs6_mem ▸ keepsFrozen_refl m0) (fun a _ => hs6_ic a)
   let base := allocMmapBase oracle (AllocVmPub.ofState s6) tr6 (s6.readReg64 .x0) (s6.readReg64 .x1) (s6.readReg64 .x2) (s6.readReg64 .x3)
@@ -5073,12 +5182,13 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
   have hs7_mem_eq : s7.mem = m0.mapZero base 4096 := by
     rw [hs7_mem, hs6_mem, hs6_x1, pageAlignUp_4096, hs6_x2, hs6_os]
     have hprot_ne : (MMAP_PROT_RW == AsmCore.MMAP_PROT_NONE) = false := by decide
+    have hprot_ne_r : (MMAP_PROT_RW == AsmCore.MMAP_PROT_READ) = false := by decide
     have hpos : (0 < 4096) := by decide
     have hphys : 4096 ≤ os0.physMemAvail := by show 4096 ≤ 65536; decide
     have has : os0.rlimitAsExceeded 4096 = false := rfl
     have hd : os0.rlimitDataExceeded 4096 = false := rfl
     dsimp only [AsmCore.execMmapAt]
-    simp only [hprot_ne, hpos, hphys, has, hd, Nat.add_zero, Nat.sub_zero,
+    simp only [hprot_ne, hprot_ne_r, hpos, hphys, has, hd, Nat.add_zero, Nat.sub_zero,
       decide_true, Bool.true_and, Bool.not_true, Bool.false_eq_true, Bool.or_self, ↓reduceIte,
       AsmCore.SyscallResult.retVal]
   -- Execute steps 7..10 (`MOV X12, X0; MOVZ X1, #8; MOVZ X2, #0; MOVZ X8, #278`):
@@ -5101,6 +5211,10 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
   have hs11_pc : s11.pc = testCodeBase + 44#64 := by rw [hs11_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs10_pc]; decide
   have hs11_mem : s11.mem = s7.mem := by rw [hs11_eq, hs10_eq, hs9_eq, hs8_eq]; rfl
   have hs11_run : s11.status = .Running := by rw [hs11_eq, hs10_eq, hs9_eq, hs8_eq]; exact hs7_run
+  have hs8_mov : s8.sve.pendingMovprfx = none := by rw [hs8_eq]; exact hs7_mov
+  have hs9_mov : s9.sve.pendingMovprfx = none := by rw [hs9_eq, hs8_eq]; exact hs7_mov
+  have hs10_mov : s10.sve.pendingMovprfx = none := by rw [hs10_eq, hs9_eq, hs8_eq]; exact hs7_mov
+  have hs11_mov : s11.sve.pendingMovprfx = none := by rw [hs11_eq, hs10_eq, hs9_eq, hs8_eq]; exact hs7_mov
   have hs7_dit_true : s7.dit = true := by rw [hs7_dit, hs6_eq, hs5_eq, hs4_eq, hs3_eq, hs2_eq, hs1_eq]; rfl
   have hs11_dit : s11.dit = true := by rw [hs11_eq, hs10_eq, hs9_eq, hs8_eq]; exact hs7_dit_true
   have hs7_x0 : s7.readReg64 .x0 = base := congrArg MachineRegs.x0 hs7_regs
@@ -5168,7 +5282,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
     let res12 := AsmCore.SyscallResult.retVal mem12 s11.os 8#64
     obtain ⟨s12, hs12_def⟩ : ∃ st, st = wrapSvcState s11 (applySyscallResult s11 res12) := ⟨_, rfl⟩
     have hgr_step : EnvModel.linuxAllocRand.step oracle tr11 s11 s12 := by
-      refine ⟨.exec_svc hs11_run hf11 ⟨applySyscallResult s11 res12, s11.sve, ?_, rfl, hs12_def⟩, ?_⟩
+      refine ⟨.exec_svc hs11_run hf11 hs11_mov ⟨applySyscallResult s11 res12, s11.sve, ?_, rfl, hs11_mov, hs12_def⟩, ?_⟩
       · change Syscall.allocRand s11 (applySyscallResult s11 res12)
         unfold Syscall.allocRand Syscall.dispatch
         rw [hs11_x8, allocRandTable_find_getrandom_test]
@@ -5202,6 +5316,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
     have hs12_ic : ∀ a, (m0.perm a).frozen = true → s12.icache a = .synced :=
       step_svc_keepsFrozen_icache hgr_step.1 hf11 (by rw [hs11_mem]; exact hs6_mem ▸ hs7_kf) hs11_ic
     have hs12_run : s12.status = .Running := by rw [hs12_def]; exact hs11_run
+    have hs12_mov : s12.sve.pendingMovprfx = none := by rw [hs12_def]; exact hs11_mov
     have hs12_dit : s12.dit = true := by rw [hs12_def]; exact hs11_dit
     have hs12_pc : s12.pc = testCodeBase + 48#64 := by
       rw [hs12_def]
@@ -5408,6 +5523,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
     have hs13_pc : s13.pc = testCodeBase + 52#64 := by
       rw [hs13_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs12_pc]; decide
     have hs13_run : s13.status = .Running := by rw [hs13_eq]; exact hs12_run
+    have hs13_mov : s13.sve.pendingMovprfx = none := by rw [hs13_eq]; exact hs12_mov
     have hs13_dit : s13.dit = true := by rw [hs13_eq]; exact hs12_dit
     have hs13_mem : s13.mem = s12.mem := by rw [hs13_eq]; rfl
     have hs13_ic : ∀ a, (m0.perm a).frozen = true → s13.icache a = .synced := by
@@ -5447,6 +5563,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
       have hst_e := getrandom_step_spec (.armFeatDit .callerEnabled) oracle (tr := tr11) hs11_run hf11 rfl
         hs11_x8 (by rw [hs11_x2]; decide) (by rw [hs11_x2]; decide)
         (by rw [hs11_x1]; decide) (by rw [hs11_x1]; decide) (by rw [hs11_x0, hs11_x1]; exact hcw8)
+        (hmov := hs11_mov)
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, heff⟩ := hst_e.2 s12 hgr_step
       rw [heff, hs11_pc, hs11_x0, hs11_x1, hs11_x2]; rfl
     have hldr_eff : (LeakageModel.armFeatDit .callerEnabled).stepEffects Program.pureMem s12 s13 =
@@ -5472,6 +5589,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
           rw [hs14_eq]; simp [CpuState.advancePC, hs13_pc]; decide
         have hs14_mem : s14.mem = s12.mem := by rw [hs14_eq]; exact hs13_mem
         have hs14_run : s14.status = .Running := by rw [hs14_eq]; exact hs13_run
+        have hs14_mov : s14.sve.pendingMovprfx = none := by rw [hs14_eq]; exact hs13_mov
         have hs14_dit : s14.dit = true := by rw [hs14_eq]; exact hs13_dit
         have hs14_lr : s14.readReg64 .lr = 0#64 := by rw [hs14_eq]; exact hs13_lr
         have hs14_sp : s14.sp = s0.sp := by rw [hs14_eq]; exact hs13_sp
@@ -5479,6 +5597,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
         obtain ⟨sf, hsf_def⟩ : ∃ st, st = execInstPure (.ret .lr) s15 := ⟨_, rfl⟩
         have hs15_eq : s15 = (s14.writeReg64 .x0 ((1#16).zeroExtend 64)).advancePC :=
           hs15_def.trans (execPure_movz_eq .x0 1#16 s14)
+        have hs15_mov : s15.sve.pendingMovprfx = none := by rw [hs15_eq]; exact hs14_mov
         have hsf_eq : sf = s15.setPC (s15.readReg64 .lr) := hsf_def
         have hpc15 : s15.pc = testCodeBase + 60#64 := by
           rw [hs15_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs14_pc]; decide
@@ -5526,7 +5645,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
             instEffectsBase, isDitCovered, hdit15, ↓reduceIte]
         refine ⟨sf, _, hb ▸ hrun14, fun _ => by
             rw [hpc_sf, hmem_sf]
-            unfold Program.allocRand Program.pureWithSvc CpuProgram.ofSvc CpuProgram.fetchMem; simp [Mem.canExec, Mem.allPerm, hmem12_zero],
+            unfold Program.allocRand Program.pureWithSvc CpuProgram.fetchMem; simp [Mem.canExec, Mem.allPerm, hmem12_zero],
           [.pc (testCodeBase + 56#64), .pc (testCodeBase + 60#64)], by rw [he14, he15]; rfl⟩
       | true =>
         have hs14_eq : s14 = s13.setPC (s13.pc + 12#64) := by
@@ -5535,6 +5654,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
           rw [hs14_eq]; simp [CpuState.setPC, hs13_pc]; decide
         have hs14_mem : s14.mem = s12.mem := by rw [hs14_eq]; exact hs13_mem
         have hs14_run : s14.status = .Running := by rw [hs14_eq]; exact hs13_run
+        have hs14_mov : s14.sve.pendingMovprfx = none := by rw [hs14_eq]; exact hs13_mov
         have hs14_dit : s14.dit = true := by rw [hs14_eq]; exact hs13_dit
         have hs14_lr : s14.readReg64 .lr = 0#64 := by rw [hs14_eq]; exact hs13_lr
         have hs14_sp : s14.sp = s0.sp := by rw [hs14_eq]; exact hs13_sp
@@ -5542,6 +5662,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
         obtain ⟨sf, hsf_def⟩ : ∃ st, st = execInstPure (.ret .lr) s15 := ⟨_, rfl⟩
         have hs15_eq : s15 = (s14.writeReg64 .x0 ((0#16).zeroExtend 64)).advancePC :=
           hs15_def.trans (execPure_movz_eq .x0 0#16 s14)
+        have hs15_mov : s15.sve.pendingMovprfx = none := by rw [hs15_eq]; exact hs14_mov
         have hsf_eq : sf = s15.setPC (s15.readReg64 .lr) := hsf_def
         have hpc15 : s15.pc = testCodeBase + 68#64 := by
           rw [hs15_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs14_pc]; decide
@@ -5589,7 +5710,7 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
             instEffectsBase, isDitCovered, hdit15, ↓reduceIte]
         refine ⟨sf, _, hb ▸ hrun14, fun _ => by
             rw [hpc_sf, hmem_sf]
-            unfold Program.allocRand Program.pureWithSvc CpuProgram.ofSvc CpuProgram.fetchMem; simp [Mem.canExec, Mem.allPerm, hmem12_zero],
+            unfold Program.allocRand Program.pureWithSvc CpuProgram.fetchMem; simp [Mem.canExec, Mem.allPerm, hmem12_zero],
           [.pc (testCodeBase + 64#64), .pc (testCodeBase + 68#64)], by rw [he14, he15]; rfl⟩
     obtain ⟨sf, tr_tail, hU_tail, hNF_tail, tail_ct, hct_tail⟩ := htail
     -- Chain steps 0..13 onto `hU_tail`:
@@ -5669,13 +5790,14 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
     have hs7_step_rand : EnvModel.linuxAllocRand.step oracle tr6 s6 s7 := by
       refine ⟨?_, hs7_step.2⟩
       cases hs7_step.1 with
-      | exec hr hf' hns => exact .exec hr hf' hns
+      | exec hr hf' hns hrel => exact .exec hr hf' hns hrel
       | halt_unmapped hr hf' => exact .halt_unmapped hr hf'
-      | exec_svc hr hf' hsvc =>
-        rcases hsvc with ⟨sRaw, sve', hall, hsve, rfl⟩
-        refine .exec_svc hr hf' ⟨sRaw, sve', ?_, hsve, rfl⟩
-        unfold Program.allocRand Program.pureWithSvc CpuProgram.ofSvc Syscall.allocRand Syscall.dispatch
-        unfold Program.alloc Program.pureWithSvc CpuProgram.ofSvc Syscall.alloc Syscall.dispatch at hall
+      | exec_svc_movprfx hr hf' hmp => exact .exec_svc_movprfx hr hf' hmp
+      | exec_svc hr hf' hmp hsvc =>
+        rcases hsvc with ⟨sRaw, sve', hall, hsve, hmp', rfl⟩
+        refine .exec_svc hr hf' hmp ⟨sRaw, sve', ?_, hsve, hmp', rfl⟩
+        unfold Program.allocRand Program.pureWithSvc Syscall.allocRand Syscall.dispatch
+        unfold Program.alloc Program.pureWithSvc Syscall.alloc Syscall.dispatch at hall
         dsimp only at hall ⊢
         rw [hs6_x8] at hall ⊢
         have hfind : Syscall.allocRandTable.find? (fun x => x.1 == SYS_MMAP) =
@@ -5761,9 +5883,9 @@ private theorem getrandomBranch_not_subroutineCt_aux (f : BitVec 64 → BitVec 6
   obtain ⟨sf1, tr1, tail1, hU1, hNF1, hct1⟩ := mkRun 1#8
   have hEntryOk : CtEntryOk (.armFeatDit .callerEnabled)
       (CodeBytesLoaded testCodeBase getrandomBranchBytes) testCodeBase allocEntryInv cenv s0 :=
-    ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, cenv, CpuState.writeReg64]⟩,
+    ⟨⟨rfl, rfl, by simp [CpuState.spAligned, s0, cenv, CpuState.writeReg64], rfl⟩,
      by simp [CallEnv.ofState, s0, cenv, CpuState.writeReg64, CpuState.readReg64, RegFile.write, RegFile.read],
-     rfl, ⟨⟨hva0, ⟨((by decide) : (0#64 &&& ~~~0#64) = 0#64),
+     ⟨rfl, (by decide : cpu0.Valid), rfl⟩, ⟨⟨hva0, ⟨((by decide) : (0#64 &&& ~~~0#64) = 0#64),
        ((by decide) : (0#64 &&& ~~~SIGABRT_MASK) = 0#64)⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
       ((by decide) : 65536 ≥ 16384), ⟨0x20000#64, hvalid4⟩⟩, hcode0, fun _ _ => rfl⟩
   have hPreSat : s0.mem ⊨ (regPairEnc.toSpec f).pre ((), ⟨0#64, 0#64⟩) s0 ∗ Specs.Dsl.emp :=
@@ -5820,15 +5942,17 @@ theorem getrandomBranch_not_computesCt (f : BitVec 64 → BitVec 64 → BitVec 6
     `EnvModel.linuxAlloc` (`Program.alloc`). -/
 theorem linuxAlloc_write_traps {oracle : AllocOracle} {tr : List Effect} {s s' : State}
     (hfetch : Program.alloc.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none)
     (hnr : s.readReg64 .x8 = SYS_WRITE)
     (hstep : EnvModel.linuxAlloc.step oracle tr s s') :
     s'.status = .Exception "unmodeled syscall (svc)" := by
   cases hstep.1 with
-  | exec _ hf hns => rw [hfetch] at hf; cases hf; exact absurd rfl hns
+  | exec _ hf hns _ => rw [hfetch] at hf; cases hf; exact absurd rfl hns
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', hall, _, rfl⟩
-    unfold Program.alloc Program.pureWithSvc CpuProgram.ofSvc Syscall.alloc Syscall.dispatch at hall
+  | exec_svc_movprfx _ _ hmp => simp [hmov] at hmp
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', hall, _, _, rfl⟩
+    unfold Program.alloc Program.pureWithSvc Syscall.alloc Syscall.dispatch at hall
     dsimp only at hall
     rw [hnr] at hall
     have hnone : Syscall.allocTable.find? (fun p => p.1 == SYS_WRITE) = none := rfl
@@ -5839,15 +5963,17 @@ theorem linuxAlloc_write_traps {oracle : AllocOracle} {tr : List Effect} {s s' :
     `EnvModel.linuxAlloc` (`Program.alloc`), requiring opt-in `EnvModel.linuxAllocRand`. -/
 theorem linuxAlloc_getrandom_traps {oracle : AllocOracle} {tr : List Effect} {s s' : State}
     (hfetch : Program.alloc.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none)
     (hnr : s.readReg64 .x8 = SYS_GETRANDOM)
     (hstep : EnvModel.linuxAlloc.step oracle tr s s') :
     s'.status = .Exception "unmodeled syscall (svc)" := by
   cases hstep.1 with
-  | exec _ hf hns => rw [hfetch] at hf; cases hf; exact absurd rfl hns
+  | exec _ hf hns _ => rw [hfetch] at hf; cases hf; exact absurd rfl hns
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', hall, _, rfl⟩
-    unfold Program.alloc Program.pureWithSvc CpuProgram.ofSvc Syscall.alloc Syscall.dispatch at hall
+  | exec_svc_movprfx _ _ hmp => simp [hmov] at hmp
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', hall, _, _, rfl⟩
+    unfold Program.alloc Program.pureWithSvc Syscall.alloc Syscall.dispatch at hall
     dsimp only at hall
     rw [hnr] at hall
     have hnone : Syscall.allocTable.find? (fun p => p.1 == SYS_GETRANDOM) = none := rfl
@@ -5858,15 +5984,17 @@ theorem linuxAlloc_getrandom_traps {oracle : AllocOracle} {tr : List Effect} {s 
     `EnvModel.linuxAllocRand` (`Program.allocRand`). -/
 theorem linuxAllocRand_write_traps {oracle : AllocOracle} {tr : List Effect} {s s' : State}
     (hfetch : Program.allocRand.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none)
     (hnr : s.readReg64 .x8 = SYS_WRITE)
     (hstep : EnvModel.linuxAllocRand.step oracle tr s s') :
     s'.status = .Exception "unmodeled syscall (svc)" := by
   cases hstep.1 with
-  | exec _ hf hns => rw [hfetch] at hf; cases hf; exact absurd rfl hns
+  | exec _ hf hns _ => rw [hfetch] at hf; cases hf; exact absurd rfl hns
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  | exec_svc _ _ hsvc =>
-    rcases hsvc with ⟨sRaw, sve', hall, _, rfl⟩
-    unfold Program.allocRand Program.pureWithSvc CpuProgram.ofSvc Syscall.allocRand Syscall.dispatch at hall
+  | exec_svc_movprfx _ _ hmp => simp [hmov] at hmp
+  | exec_svc _ _ _ hsvc =>
+    rcases hsvc with ⟨sRaw, sve', hall, _, _, rfl⟩
+    unfold Program.allocRand Program.pureWithSvc Syscall.allocRand Syscall.dispatch at hall
     dsimp only at hall
     rw [hnr] at hall
     have hnone : Syscall.allocRandTable.find? (fun p => p.1 == SYS_WRITE) = none := rfl

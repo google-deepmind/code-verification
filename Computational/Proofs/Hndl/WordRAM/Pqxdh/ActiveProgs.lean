@@ -1928,136 +1928,1088 @@ private theorem unpack_compCertB {ι : Type} {T : OracleSpec ι} {I : Iface pqAt
   simp only [compCertB, compCert_eq, Bool.and_eq_true] at h
   exact ⟨h.1.1, h.1.2, kStats_leB_of_fast h.2⟩
 
-/-! ### 7.2. Single-pass per-arm certificates (checked once per shared arm!) -/
+private theorem exprCert_rename {Γ Δ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) (ξ : ∀ {a}, Var Γ a → Var Δ a) :
+    exprCert (exprRename ξ e) = exprCert e := by
+  induction e generalizing Δ with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | add _ _ iha ihb | sub _ _ iha ihb | and _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
+  | pair _ _ iha ihb | letE _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb =>
+      simp only [exprRename, exprCert, iha, ihb]
+  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha | inl _ iha
+  | inr _ iha | some _ iha | op _ _ iha | len _ iha | tconst _ iha =>
+      simp only [exprRename, exprCert, iha]
+  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
+  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
+      simp only [exprRename, exprCert, ihc, iha, ihb]
+
+private def EC (n l o : ℕ) (r : Bool × KStats) : Prop :=
+  r.1 = true ∧ r.2.nodes ≤ n ∧ r.2.len ≤ l ∧ r.2.opW ≤ o
+
+private def CC (n l s q o : ℕ) (r : Bool × Bool × KStats) : Prop :=
+  r.1 = true ∧ r.2.1 = true ∧ r.2.2.nodes ≤ n ∧ r.2.2.len ≤ l ∧
+    r.2.2.samps ≤ s ∧ r.2.2.qrys ≤ q ∧ r.2.2.opW ≤ o
+
+private theorem cc_to_certB {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {u : I.Tag → Bool} {B : KStats} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps I Γ t} {n l s q o : ℕ}
+    (h : CC n l s q o (compCert u c))
+    (hn : n ≤ B.nodes := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (hl : l ≤ B.len := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (hs : s ≤ B.samps := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (hq : q ≤ B.qrys := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (ho : o ≤ B.opW := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega) :
+    compCertB u B c = true := by
+  dsimp only [compCertB]
+  rcases hc : compCert u c with ⟨op, qr, ks⟩
+  rw [hc] at h; dsimp only [CC] at h
+  simp only [h.1, h.2.1, fastKStatsLeB, fastLe_eq_ble, Bool.true_and, Bool.and_eq_true, Nat.ble_eq]
+  exact ⟨⟨⟨⟨h.2.2.1.trans hn, h.2.2.2.1.trans hl⟩, h.2.2.2.2.1.trans hs⟩, h.2.2.2.2.2.1.trans hq⟩,
+    h.2.2.2.2.2.2.trans ho⟩
+
+private theorem ec_mono {n1 l1 o1 n2 l2 o2 : ℕ} {r : Bool × KStats}
+    (h : EC n1 l1 o1 r)
+    (hn : n1 ≤ n2 := by (try dsimp only [exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (hl : l1 ≤ l2 := by (try dsimp only [exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega)
+    (ho : o1 ≤ o2 := by (try dsimp only [exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> omega) :
+    EC n2 l2 o2 r :=
+  ⟨h.1, h.2.1.trans hn, h.2.2.1.trans hl, h.2.2.2.trans ho⟩
+
+private theorem cc_mono {n1 l1 s1 q1 o1 n2 l2 s2 q2 o2 : ℕ} {r : Bool × Bool × KStats}
+    (h : CC n1 l1 s1 q1 o1 r)
+    (hn : n1 ≤ n2 := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> first | omega | decide)
+    (hl : l1 ≤ l2 := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> first | omega | decide)
+    (hs : s1 ≤ s2 := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> first | omega | decide)
+    (hq : q1 ≤ q2 := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> first | omega | decide)
+    (ho : o1 ≤ o2 := by (try dsimp only [compCert, exprCert, Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op]); (try simp only [Bool.false_eq_true, ↓reduceIte]); (try split_ifs) <;> first | omega | decide) :
+    CC n2 l2 s2 q2 o2 r :=
+  ⟨h.1, h.2.1, h.2.2.1.trans hn, h.2.2.2.1.trans hl, h.2.2.2.2.1.trans hs,
+   h.2.2.2.2.2.1.trans hq, h.2.2.2.2.2.2.trans ho⟩
+
+private theorem ec_of_eq {n l o : ℕ} {r : Bool × KStats}
+    (h : r = (true, ⟨n, l, 0, 0, o⟩)) : EC n l o r := by
+  rw [h]; exact ⟨rfl, le_rfl, le_rfl, le_rfl⟩
+
+private theorem ec_wkE {Γ : List (Ty pqAtomicSig)} {σ τ : Ty pqAtomicSig} {e : Expr pqAtomicOps Γ τ}
+    {n l o : ℕ} (h : EC n l o (exprCert e)) : EC n l o (exprCert (wkE (σ := σ) e)) := by
+  simpa only [wkE, exprCert_rename] using h
+
+private theorem ec_add {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .nat}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 10) (oa + ob) (exprCert (.add a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_sub {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .nat}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 10) (oa + ob) (exprCert (.sub a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_and {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .bool}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 10) (oa + ob) (exprCert (.and a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_mulK {Γ : List (Ty pqAtomicSig)} {k : ℕ} {a : Expr pqAtomicOps Γ .nat}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 8) oa (exprCert (.mulK k a)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 8, ha.2.2.2⟩
+private theorem ec_not {Γ : List (Ty pqAtomicSig)} {a : Expr pqAtomicOps Γ .bool}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 8) oa (exprCert (.not a)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 8, ha.2.2.2⟩
+private theorem ec_lt {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .nat}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 11) (oa + ob) (exprCert (.lt a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_eqN {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .nat}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 15) (oa + ob) (exprCert (.eqN a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_ite {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {c : Expr pqAtomicOps Γ .bool} {a b : Expr pqAtomicOps Γ t}
+    {nc lc oc na la oa nb lb ob : ℕ}
+    (hc : EC nc lc oc (exprCert c)) (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + nc + na + nb) (lc + la + lb + 6) (oc + oa + ob) (exprCert (.ite c a b)) := by
+  dsimp only [exprCert]; rcases h0 : exprCert c with ⟨_, _⟩; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h0] at hc; rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at hc ha hb ⊢
+  exact ⟨by rw [hc.1, ha.1, hb.1]; rfl, by omega, by omega, by omega⟩
+private theorem ec_pair {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {a : Expr pqAtomicOps Γ t} {b : Expr pqAtomicOps Γ u}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + na + nb) (la + lb + 18) (oa + ob) (exprCert (.pair a b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at ha; rw [h2] at hb; dsimp only [EC] at ha hb ⊢
+  exact ⟨by rw [ha.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add ha.2.2.2 hb.2.2.2⟩
+private theorem ec_fst {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {a : Expr pqAtomicOps Γ (.prod t u)}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 9) oa (exprCert (.fst a)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 9, ha.2.2.2⟩
+private theorem ec_snd {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {a : Expr pqAtomicOps Γ (.prod t u)}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 9) oa (exprCert (.snd a)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 9, ha.2.2.2⟩
+private theorem ec_inl {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {a : Expr pqAtomicOps Γ t}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 16) oa (exprCert (.inl a : Expr pqAtomicOps Γ (.sum t u))) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 16, ha.2.2.2⟩
+private theorem ec_inr {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {a : Expr pqAtomicOps Γ u}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 16) oa (exprCert (.inr a : Expr pqAtomicOps Γ (.sum t u))) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 16, ha.2.2.2⟩
+private theorem ec_some {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {a : Expr pqAtomicOps Γ t}
+    {na la oa : ℕ} (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + 16) oa (exprCert (.some a)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨ha.1, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 16, ha.2.2.2⟩
+private theorem ec_caseOpt {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.opt t)} {n_ : Expr pqAtomicOps Γ u} {s : Expr pqAtomicOps (t :: Γ) u}
+    {ne le oe nn ln on_ ns ls os : ℕ}
+    (he : EC ne le oe (exprCert e)) (hn : EC nn ln on_ (exprCert n_)) (hs : EC ns ls os (exprCert s)) :
+    EC (1 + ne + nn + ns) (le + ln + ls + 21) (oe + on_ + os) (exprCert (.caseOpt e n_ s)) := by
+  dsimp only [exprCert]; rcases h0 : exprCert e with ⟨_, _⟩; rcases h1 : exprCert n_ with ⟨_, _⟩; rcases h2 : exprCert s with ⟨_, _⟩
+  rw [h0] at he; rw [h1] at hn; rw [h2] at hs; dsimp only [EC] at he hn hs ⊢
+  exact ⟨by rw [he.1, hn.1, hs.1]; rfl, by omega, by omega, by omega⟩
+private theorem ec_caseSum {Γ : List (Ty pqAtomicSig)} {t u v : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.sum t u)} {l : Expr pqAtomicOps (t :: Γ) v} {r : Expr pqAtomicOps (u :: Γ) v}
+    {ne le oe nl ll ol nr lr or_ : ℕ}
+    (he : EC ne le oe (exprCert e)) (hl : EC nl ll ol (exprCert l)) (hr : EC nr lr or_ (exprCert r)) :
+    EC (1 + ne + nl + nr) (le + ll + lr + 39) (oe + ol + or_) (exprCert (.caseSum e l r)) := by
+  dsimp only [exprCert]; rcases h0 : exprCert e with ⟨_, _⟩; rcases h1 : exprCert l with ⟨_, _⟩; rcases h2 : exprCert r with ⟨_, _⟩
+  rw [h0] at he; rw [h1] at hl; rw [h2] at hr; dsimp only [EC] at he hl hr ⊢
+  exact ⟨by rw [he.1, hl.1, hr.1]; rfl, by omega, by omega, by omega⟩
+private theorem ec_letE {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {x : Expr pqAtomicOps Γ t} {b : Expr pqAtomicOps (t :: Γ) u}
+    {nx lx ox nb lb ob : ℕ} (hx : EC nx lx ox (exprCert x)) (hb : EC nb lb ob (exprCert b)) :
+    EC (1 + nx + nb) (lx + lb + 6) (ox + ob) (exprCert (.letE x b)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert x with ⟨_, _⟩; rcases h2 : exprCert b with ⟨_, _⟩
+  rw [h1] at hx; rw [h2] at hb; dsimp only [EC] at hx hb ⊢
+  exact ⟨by rw [hx.1, hb.1]; rfl, by omega, by omega, Nat.add_le_add hx.2.2.2 hb.2.2.2⟩
+private theorem ec_op {Γ : List (Ty pqAtomicSig)} {o : AtomicPureOp} {a : Expr pqAtomicOps Γ (o.dom 0 Empty)}
+    {na la oa : ℕ} (ho : pqMFOpB o = true) (ha : EC na la oa (exprCert a)) :
+    EC (1 + na) (la + (if Computational.Proofs.WordRAM.Form1.Pqxdh.Desc.isPqMFTbl0Op o then 48 else 98))
+      (1954 + oa) (exprCert (pqOp o a)) := by
+  dsimp only [pqOp, exprCert]; rcases h1 : exprCert a with ⟨_, _⟩
+  rw [h1] at ha; dsimp only [EC] at ha ⊢
+  exact ⟨by rw [ho, ha.1]; rfl, Nat.add_le_add_left ha.2.1 1, Nat.add_le_add_right ha.2.2.1 _,
+    Nat.add_le_add_left ha.2.2.2 1954⟩
+private theorem ec_cons {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {x : Expr pqAtomicOps Γ t} {l : Expr pqAtomicOps Γ (.list t)}
+    {nx lx ox nl ll ol : ℕ} (hx : EC nx lx ox (exprCert x)) (hl : EC nl ll ol (exprCert l)) :
+    EC (1 + nx + nl) (lx + ll + 28) (ox + ol) (exprCert (.cons x l)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert x with ⟨_, _⟩; rcases h2 : exprCert l with ⟨_, _⟩
+  rw [h1] at hx; rw [h2] at hl; dsimp only [EC] at hx hl ⊢
+  exact ⟨by rw [hx.1, hl.1]; rfl, by omega, by omega, Nat.add_le_add hx.2.2.2 hl.2.2.2⟩
+private theorem ec_findB {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {M : ℕ}
+    {l : Expr pqAtomicOps Γ (.list t)} {q : Expr pqAtomicOps (t :: Γ) .bool}
+    {nl ll ol nq lq oq : ℕ} (hl : EC nl ll ol (exprCert l)) (hq : EC nq lq oq (exprCert q)) :
+    EC (1 + nl + nq) (ll + lq + 98) (ol + oq) (exprCert (.findB M l q)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert l with ⟨_, _⟩; rcases h2 : exprCert q with ⟨_, _⟩
+  rw [h1] at hl; rw [h2] at hq; dsimp only [EC] at hl hq ⊢
+  exact ⟨by rw [hl.1, hq.1]; rfl, by omega, by omega, Nat.add_le_add hl.2.2.2 hq.2.2.2⟩
+private theorem ec_anyB {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {M : ℕ}
+    {l : Expr pqAtomicOps Γ (.list t)} {q : Expr pqAtomicOps (t :: Γ) .bool}
+    {nl ll ol nq lq oq : ℕ} (hl : EC nl ll ol (exprCert l)) (hq : EC nq lq oq (exprCert q)) :
+    EC (1 + nl + nq) (ll + lq + 98) (ol + oq) (exprCert (.anyB M l q)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert l with ⟨_, _⟩; rcases h2 : exprCert q with ⟨_, _⟩
+  rw [h1] at hl; rw [h2] at hq; dsimp only [EC] at hl hq ⊢
+  exact ⟨by rw [hl.1, hq.1]; rfl, by omega, by omega, Nat.add_le_add hl.2.2.2 hq.2.2.2⟩
+private theorem ec_mapB {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {M : ℕ}
+    {l : Expr pqAtomicOps Γ (.list t)} {f : Expr pqAtomicOps (t :: Γ) u}
+    {nl ll ol nf lf of_ : ℕ} (hl : EC nl ll ol (exprCert l)) (hf : EC nf lf of_ (exprCert f)) :
+    EC (1 + nl + nf) (ll + lf + 98) (ol + of_) (exprCert (.mapB M l f)) := by
+  dsimp only [exprCert]; rcases h1 : exprCert l with ⟨_, _⟩; rcases h2 : exprCert f with ⟨_, _⟩
+  rw [h1] at hl; rw [h2] at hf; dsimp only [EC] at hl hf ⊢
+  exact ⟨by rw [hl.1, hf.1]; rfl, by omega, by omega, Nat.add_le_add hl.2.2.2 hf.2.2.2⟩
+private theorem ec_foldrB {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {M : ℕ}
+    {l : Expr pqAtomicOps Γ (.list t)} {z : Expr pqAtomicOps Γ u} {f : Expr pqAtomicOps (t :: u :: Γ) u}
+    {nl ll ol nz lz oz nf lf of_ : ℕ}
+    (hl : EC nl ll ol (exprCert l)) (hz : EC nz lz oz (exprCert z)) (hf : EC nf lf of_ (exprCert f)) :
+    EC (1 + nl + nz + nf) (ll + lz + lf + 98) (ol + oz + of_) (exprCert (.foldrB M l z f)) := by
+  dsimp only [exprCert]; rcases h0 : exprCert l with ⟨_, _⟩; rcases h1 : exprCert z with ⟨_, _⟩; rcases h2 : exprCert f with ⟨_, _⟩
+  rw [h0] at hl; rw [h1] at hz; rw [h2] at hf; dsimp only [EC] at hl hz hf ⊢
+  exact ⟨by rw [hl.1, hz.1, hf.1]; rfl, by omega, by omega, by omega⟩
+private theorem ec_if {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (b : Bool)
+    {e1 e2 : Expr pqAtomicOps Γ t} {n1 l1 o1 n2 l2 o2 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert e1)) (h2 : EC n2 l2 o2 (exprCert e2)) :
+    EC (if b then n1 else n2) (if b then l1 else l2) (if b then o1 else o2) (exprCert (if b then e1 else e2)) := by
+  cases b <;> assumption
+
+private theorem ec_eOr {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ .bool}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + nb + 2) (la + lb + 10) (oa + ob) (exprCert (eOr a b)) :=
+  ec_mono <| ec_ite ha (ec_of_eq (r := exprCert (.bool true)) rfl) hb
+private theorem ec_ePbEq {Γ : List (Ty pqAtomicSig)} {m n : ℕ+}
+    {a : Expr pqAtomicOps Γ (PB m)} {b : Expr pqAtomicOps Γ (PB n)}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + nb + 2) (la + lb + 66) (oa + ob + 1954) (exprCert (ePbEq m n a b)) :=
+  ec_mono <| ec_op (o := .pbytesEq m n) rfl (ec_pair ha hb)
+private theorem ec_eU32Eq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ PU32}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + nb + 2) (la + lb + 66) (oa + ob + 1954) (exprCert (eU32Eq a b)) :=
+  ec_mono <| ec_op (o := .pu32Eq) rfl (ec_pair ha hb)
+private theorem ec_eOptPb32Eq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ (.opt (PB 32))}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + 2 * nb + 10) (la + 2 * lb + 153) (oa + 2 * ob + 1954) (exprCert (eOptPb32Eq a b)) :=
+  ec_mono <|
+    ec_caseOpt ha (ec_caseOpt hb (ec_of_eq rfl) (ec_of_eq rfl))
+      (ec_caseOpt (ec_wkE hb) (ec_of_eq rfl) (ec_of_eq rfl))
+private theorem ec_eOptU32Eq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ (.opt PU32)}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + 2 * nb + 10) (la + 2 * lb + 153) (oa + 2 * ob + 1954) (exprCert (eOptU32Eq a b)) :=
+  ec_mono <|
+    ec_caseOpt ha (ec_caseOpt hb (ec_of_eq rfl) (ec_of_eq rfl))
+      (ec_caseOpt (ec_wkE hb) (ec_of_eq rfl) (ec_of_eq rfl))
+private theorem ec_eNat2Eq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ (.prod .nat .nat)}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (2 * na + 2 * nb + 7) (2 * la + 2 * lb + 76) (2 * oa + 2 * ob) (exprCert (eNat2Eq a b)) :=
+  ec_mono <| ec_and (ec_eqN (ec_fst ha) (ec_fst hb)) (ec_eqN (ec_snd ha) (ec_snd hb))
+private theorem ec_eNat3Eq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ (.prod .nat (.prod .nat .nat))}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (3 * na + 3 * nb + 15) (3 * la + 3 * lb + 155) (3 * oa + 3 * ob) (exprCert (eNat3Eq a b)) :=
+  ec_mono <| ec_and (ec_eqN (ec_fst ha) (ec_fst hb)) (ec_eNat2Eq (ec_snd ha) (ec_snd hb))
+private theorem ec_eSidEq {Γ : List (Ty pqAtomicSig)} (S : Setup) {a b : Expr pqAtomicOps Γ (sidT S)}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (na + 4 * nb + 102) (la + 4 * lb + 1638) (oa + 4 * ob + 19540) (exprCert (eSidEq S a b)) :=
+  ec_mono <|
+    ec_caseSum ha
+      (ec_caseSum (ec_wkE hb) (ec_of_eq rfl) (ec_of_eq rfl))
+      (ec_caseSum (ec_of_eq rfl)
+        (ec_caseSum (ec_wkE (ec_wkE hb)) (ec_of_eq rfl) (ec_caseSum (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)))
+        (ec_caseSum (ec_of_eq rfl)
+          (ec_caseSum (ec_wkE (ec_wkE (ec_wkE hb))) (ec_of_eq rfl)
+            (ec_caseSum (ec_of_eq rfl) (ec_of_eq rfl) (ec_caseSum (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))))
+          (ec_caseSum (ec_wkE (ec_wkE (ec_wkE hb))) (ec_of_eq rfl)
+            (ec_caseSum (ec_of_eq rfl) (ec_of_eq rfl) (ec_caseSum (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))))))
+private theorem ec_ePartnerKeysEq {Γ : List (Ty pqAtomicSig)} {a b : Expr pqAtomicOps Γ partnerKeysT}
+    {na la oa nb lb ob : ℕ} (ha : EC na la oa (exprCert a)) (hb : EC nb lb ob (exprCert b)) :
+    EC (7 * na + 8 * nb + 86) (7 * la + 8 * lb + 1131) (7 * oa + 8 * ob + 13678)
+      (exprCert (ePartnerKeysEq a b)) :=
+  ec_mono <|
+    ec_and (ec_ePbEq (ec_fst ha) (ec_fst hb))
+    (ec_and (ec_ePbEq (ec_fst (ec_snd ha)) (ec_fst (ec_snd hb)))
+    (ec_and (ec_ePbEq (ec_fst (ec_snd (ec_snd ha))) (ec_fst (ec_snd (ec_snd hb))))
+    (ec_and (ec_eOptPb32Eq (ec_fst (ec_snd (ec_snd (ec_snd ha)))) (ec_fst (ec_snd (ec_snd (ec_snd hb)))))
+    (ec_and (ec_ePbEq (ec_fst (ec_snd (ec_snd (ec_snd (ec_snd ha))))) (ec_fst (ec_snd (ec_snd (ec_snd (ec_snd hb))))))
+    (ec_and (ec_ePbEq (ec_fst (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd ha)))))) (ec_fst (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd hb)))))))
+            (ec_ePbEq (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd ha)))))) (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd (ec_snd hb))))))))))))
+private theorem ec_eFindHonestPrin {Γ : List (Ty pqAtomicSig)} {M_id : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))} {pkP8 : Expr pqAtomicOps Γ (PB 32)}
+    {np lp op nk lk ok : ℕ} (hp : EC np lp op (exprCert prins)) (hk : EC nk lk ok (exprCert pkP8)) :
+    EC (np + nk + 8) (lp + lk + 206) (op + ok + 1954) (exprCert (eFindHonestPrin M_id prins pkP8)) :=
+  ec_mono <| ec_findB (M := M_id) hp (ec_ePbEq (ec_wkE hk) (ec_of_eq rfl))
+private theorem ec_eIsHonestUncorrupted {Γ : List (Ty pqAtomicSig)} {M_id : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))} {pkP8 : Expr pqAtomicOps Γ (PB 32)}
+    {np lp op nk lk ok : ℕ} (hp : EC np lp op (exprCert prins)) (hk : EC nk lk ok (exprCert pkP8)) :
+    EC (np + nk + 16) (lp + lk + 281) (op + ok + 1954) (exprCert (eIsHonestUncorrupted M_id prins pkP8)) :=
+  ec_mono <| ec_caseOpt (ec_eFindHonestPrin (M_id := M_id) hp hk) (ec_of_eq rfl) (ec_of_eq rfl)
+private theorem ec_eResolveSigPk {Γ : List (Ty pqAtomicSig)} {M_id : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))} {ikB ikBP8 : Expr pqAtomicOps Γ (PB 32)}
+    {np lp op ni li oi nk lk ok : ℕ}
+    (hp : EC np lp op (exprCert prins)) (hi : EC ni li oi (exprCert ikB)) (hk : EC nk lk ok (exprCert ikBP8)) :
+    EC (np + ni + nk + 13) (lp + li + lk + 260) (op + oi + ok + 1954)
+      (exprCert (eResolveSigPk M_id prins ikB ikBP8)) :=
+  ec_mono <| ec_caseOpt (ec_eFindHonestPrin (M_id := M_id) hp hk) hi (ec_of_eq rfl)
+private theorem ec_eIsAdvReg {Γ : List (Ty pqAtomicSig)} {M_on : ℕ}
+    {adv : Expr pqAtomicOps Γ (.list (PB 32))} {pkP8 : Expr pqAtomicOps Γ (PB 32)}
+    {na la oa nk lk ok : ℕ} (ha : EC na la oa (exprCert adv)) (hk : EC nk lk ok (exprCert pkP8)) :
+    EC (na + nk + 4) (la + lk + 170) (oa + ok + 1954) (exprCert (eIsAdvReg M_on adv pkP8)) :=
+  ec_mono <| ec_anyB (M := M_on) ha (ec_ePbEq (ec_wkE hk) (ec_of_eq rfl))
+private theorem ec_eIsSpkRevealed {Γ : List (Ty pqAtomicSig)} {M_spk : ℕ}
+    {spks : Expr pqAtomicOps Γ (.list (.prod (.prod .nat .nat) spkEntryT))} {pkP8 : Expr pqAtomicOps Γ (PB 32)}
+    {ns ls os nk lk ok : ℕ} (hs : EC ns ls os (exprCert spks)) (hk : EC nk lk ok (exprCert pkP8)) :
+    EC (ns + nk + 16) (ls + lk + 276) (os + ok + 1954) (exprCert (eIsSpkRevealed M_spk spks pkP8)) :=
+  ec_mono <| ec_anyB (M := M_spk) hs (ec_and (ec_of_eq rfl) (ec_ePbEq (ec_wkE hk) (ec_of_eq rfl)))
+private theorem ec_eKoskBundleOk {Γ : List (Ty pqAtomicSig)} {M_id M_spk M_opk M_on : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))}
+    {spks : Expr pqAtomicOps Γ (.list (.prod (.prod .nat .nat) spkEntryT))}
+    {opks : Expr pqAtomicOps Γ (.list (.prod (.prod .nat (.prod .nat .nat)) opkEntryT))}
+    {adv : Expr pqAtomicOps Γ (.list (PB 32))}
+    {ikBP8 spkBP8 : Expr pqAtomicOps Γ (PB 32)}
+    {opkBP8? : Expr pqAtomicOps Γ (.opt (PB 32))}
+    {n1 l1 o1 n2 l2 o2 n3 l3 o3 n4 l4 o4 n5 l5 o5 n6 l6 o6 n7 l7 o7 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert prins)) (h2 : EC n2 l2 o2 (exprCert spks))
+    (h3 : EC n3 l3 o3 (exprCert opks)) (h4 : EC n4 l4 o4 (exprCert adv))
+    (h5 : EC n5 l5 o5 (exprCert ikBP8)) (h6 : EC n6 l6 o6 (exprCert spkBP8))
+    (h7 : EC n7 l7 o7 (exprCert opkBP8?)) :
+    EC (n1 + n2 + n3 + 3 * n4 + 2 * n5 + 2 * n6 + n7 + 52)
+       (l1 + l2 + l3 + 3 * l4 + 2 * l5 + 2 * l6 + l7 + 1253)
+       (o1 + o2 + o3 + 3 * o4 + 2 * o5 + 2 * o6 + o7 + 11724)
+       (exprCert (eKoskBundleOk M_id M_spk M_opk M_on prins spks opks adv ikBP8 spkBP8 opkBP8?)) :=
+  ec_mono <|
+    ec_and (ec_eOr (ec_caseOpt (ec_eFindHonestPrin (M_id := M_id) h1 h5) (ec_of_eq rfl) (ec_of_eq rfl))
+                   (ec_eIsAdvReg (M_on := M_on) h4 h5))
+      (ec_and (ec_eOr (ec_anyB (M := M_spk) h2 (ec_ePbEq (ec_wkE h6) (ec_of_eq rfl)))
+                      (ec_eIsAdvReg (M_on := M_on) h4 h6))
+        (ec_caseOpt h7 (ec_of_eq rfl)
+          (ec_eOr (ec_anyB (M := M_opk) (ec_wkE h3) (ec_of_eq rfl))
+                  (ec_eIsAdvReg (M_on := M_on) (ec_wkE h4) (ec_of_eq rfl)))))
+private theorem ec_eKoskSenderOk {Γ : List (Ty pqAtomicSig)} {M_id M_on : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))}
+    {adv : Expr pqAtomicOps Γ (.list (PB 32))}
+    {ikAP8 : Expr pqAtomicOps Γ (PB 32)} {n1 l1 o1 n2 l2 o2 n3 l3 o3 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert prins)) (h2 : EC n2 l2 o2 (exprCert adv)) (h3 : EC n3 l3 o3 (exprCert ikAP8)) :
+    EC (n1 + n2 + 2 * n3 + 17) (l1 + l2 + 2 * l3 + 415) (o1 + o2 + 2 * o3 + 3908)
+      (exprCert (eKoskSenderOk M_id M_on prins adv ikAP8)) :=
+  ec_mono <|
+    ec_eOr (ec_caseOpt (ec_eFindHonestPrin (M_id := M_id) h1 h3) (ec_of_eq rfl) (ec_of_eq rfl))
+      (ec_eIsAdvReg (M_on := M_on) h2 h3)
+private theorem ec_eCheckBundleProv {Γ : List (Ty pqAtomicSig)} {M_id M_spk M_opk : ℕ}
+    {prins : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))}
+    {spks : Expr pqAtomicOps Γ (.list (.prod (.prod .nat .nat) spkEntryT))}
+    {opks : Expr pqAtomicOps Γ (.list (.prod (.prod .nat (.prod .nat .nat)) opkEntryT))}
+    {ikBP8 spkBP8 : Expr pqAtomicOps Γ (PB 32)}
+    {opkBP8? : Expr pqAtomicOps Γ (.opt (PB 32))}
+    {pqspkB : Expr pqAtomicOps Γ (PB 1568)}
+    {n1 l1 o1 n2 l2 o2 n3 l3 o3 n4 l4 o4 n5 l5 o5 n6 l6 o6 n7 l7 o7 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert prins)) (h2 : EC n2 l2 o2 (exprCert spks))
+    (h3 : EC n3 l3 o3 (exprCert opks)) (h4 : EC n4 l4 o4 (exprCert ikBP8))
+    (h5 : EC n5 l5 o5 (exprCert spkBP8)) (h6 : EC n6 l6 o6 (exprCert opkBP8?))
+    (h7 : EC n7 l7 o7 (exprCert pqspkB)) :
+    EC (n1 + 2 * n2 + n3 + n4 + n5 + n6 + n7 + 65)
+       (l1 + 2 * l2 + l3 + l4 + l5 + l6 + l7 + 1155)
+       (o1 + 2 * o2 + o3 + o4 + o5 + o6 + o7 + 7816)
+       (exprCert (eCheckBundleProv M_id M_spk M_opk prins spks opks ikBP8 spkBP8 opkBP8? pqspkB)) :=
+  ec_mono <|
+    ec_caseOpt (ec_eFindHonestPrin (M_id := M_id) h1 h4) (ec_of_eq rfl)
+      (ec_letE (ec_of_eq rfl)
+        (ec_pair (ec_anyB (M := M_spk) (ec_wkE (ec_wkE h2)) (ec_and (ec_of_eq rfl) (ec_ePbEq (ec_wkE (ec_wkE (ec_wkE h5))) (ec_of_eq rfl))))
+          (ec_pair (ec_caseOpt (ec_wkE (ec_wkE h6)) (ec_of_eq rfl) (ec_anyB (M := M_opk) (ec_wkE (ec_wkE (ec_wkE h3))) (ec_of_eq rfl)))
+            (ec_anyB (M := M_spk) (ec_wkE (ec_wkE h2)) (ec_and (ec_of_eq rfl) (ec_ePbEq (ec_wkE (ec_wkE (ec_wkE h7))) (ec_of_eq rfl)))))))
+private theorem ec_eFirstSlotBelow {Γ : List (Ty pqAtomicSig)} {M_send : ℕ}
+    {revSlots : Expr pqAtomicOps Γ (.list kemSlotT)}
+    {bIdx kCutoff : Expr pqAtomicOps Γ .nat}
+    {ct : Expr pqAtomicOps Γ (PB 1568)} {n1 l1 o1 n2 l2 o2 n3 l3 o3 n4 l4 o4 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert revSlots)) (h2 : EC n2 l2 o2 (exprCert bIdx))
+    (h3 : EC n3 l3 o3 (exprCert kCutoff)) (h4 : EC n4 l4 o4 (exprCert ct)) :
+    EC (n1 + n2 + n3 + n4 + 21) (l1 + l2 + l3 + l4 + 327) (o1 + o2 + o3 + o4 + 1954)
+      (exprCert (eFirstSlotBelow M_send revSlots bIdx kCutoff ct)) :=
+  ec_mono <|
+    ec_foldrB (M := M_send) h1 (ec_of_eq rfl)
+      (ec_caseOpt (ec_of_eq rfl)
+        (ec_ite (ec_and (ec_lt (ec_add (ec_mulK (ec_wkE (ec_wkE h2))) (ec_of_eq rfl)) (ec_wkE (ec_wkE h3)))
+                        (ec_ePbEq (ec_wkE (ec_wkE h4)) (ec_of_eq rfl)))
+          (ec_of_eq rfl) (ec_of_eq rfl))
+        (ec_of_eq rfl))
+private theorem ec_eFirstSlot {Γ : List (Ty pqAtomicSig)} {M_send : ℕ}
+    {revSlots : Expr pqAtomicOps Γ (.list kemSlotT)}
+    {ct : Expr pqAtomicOps Γ (PB 1568)} {n1 l1 o1 n2 l2 o2 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert revSlots)) (h2 : EC n2 l2 o2 (exprCert ct)) :
+    EC (n1 + n2 + 15) (l1 + l2 + 273) (o1 + o2 + 1954) (exprCert (eFirstSlot M_send revSlots ct)) :=
+  ec_mono <|
+    ec_foldrB (M := M_send) h1 (ec_of_eq rfl)
+      (ec_caseOpt (ec_of_eq rfl)
+        (ec_ite (ec_ePbEq (ec_wkE (ec_wkE h2)) (ec_of_eq rfl)) (ec_of_eq rfl) (ec_of_eq rfl))
+        (ec_of_eq rfl))
+private theorem ec_eFindPrfCache {Γ : List (Ty pqAtomicSig)} {M_sess : ℕ}
+    {cache : Expr pqAtomicOps Γ (.list prfCacheEntryT)}
+    {bIdx sIdx : Expr pqAtomicOps Γ .nat}
+    {dh1 dh2 dh3 : Expr pqAtomicOps Γ (PB 32)}
+    {dh4? : Expr pqAtomicOps Γ (.opt (PB 32))}
+    {n0 l0 o0 n1 l1 o1 n2 l2 o2 n3 l3 o3 n4 l4 o4 n5 l5 o5 n6 l6 o6 : ℕ}
+    (h0 : EC n0 l0 o0 (exprCert cache)) (h1 : EC n1 l1 o1 (exprCert bIdx)) (h2 : EC n2 l2 o2 (exprCert sIdx))
+    (h3 : EC n3 l3 o3 (exprCert dh1)) (h4 : EC n4 l4 o4 (exprCert dh2))
+    (h5 : EC n5 l5 o5 (exprCert dh3)) (h6 : EC n6 l6 o6 (exprCert dh4?)) :
+    EC (n0 + 2 * n1 + 2 * n2 + n3 + n4 + n5 + n6 + 61)
+       (l0 + 2 * l1 + 2 * l2 + l3 + l4 + l5 + l6 + 864)
+       (o0 + 2 * o1 + 2 * o2 + o3 + o4 + o5 + o6 + 7816)
+       (exprCert (eFindPrfCache M_sess cache bIdx sIdx dh1 dh2 dh3 dh4?)) :=
+  ec_mono <|
+    ec_caseOpt
+      (ec_findB (M := M_sess) h0
+        (ec_and (ec_eNat2Eq (ec_of_eq rfl) (ec_pair (ec_wkE h1) (ec_wkE h2)))
+          (ec_letE (ec_of_eq rfl)
+            (ec_and (ec_ePbEq (ec_wkE (ec_wkE h3)) (ec_of_eq rfl))
+            (ec_and (ec_ePbEq (ec_wkE (ec_wkE h4)) (ec_of_eq rfl))
+            (ec_and (ec_ePbEq (ec_wkE (ec_wkE h5)) (ec_of_eq rfl))
+                    (ec_eOptPb32Eq (ec_wkE (ec_wkE h6)) (ec_of_eq rfl))))))))
+      (ec_of_eq rfl) (ec_of_eq rfl)
+private theorem ec_eAllTestedCleanMode (S : Setup) (b : QueryBudget) (useRo : Bool)
+    {Γ : List (Ty pqAtomicSig)} {st : Expr pqAtomicOps Γ (hndlStateT S)}
+    {ns ls os : ℕ} (hst : EC ns ls os (exprCert st)) :
+    EC (if useRo then 4 * ns + 750 else 4 * ns + 520)
+       (if useRo then 4 * ls + 8600 else 4 * ls + 6100)
+       (if useRo then 4 * os + 53000 else 4 * os + 42000)
+       (exprCert (eAllTestedCleanMode S b useRo st)) :=
+  ec_mono <|
+    ec_and
+      (ec_not (ec_anyB (ec_fst (ec_snd (ec_fst hst)))
+        (ec_and (ec_of_eq rfl) (ec_not (ec_letE (ec_wkE hst)
+          (ec_and
+            (ec_if useRo
+              (ec_and (ec_of_eq rfl) (ec_eOr (ec_eIsHonestUncorrupted (ec_of_eq rfl) (ec_of_eq rfl))
+                (ec_eOr (ec_and (ec_of_eq rfl) (ec_not (ec_eIsSpkRevealed (ec_of_eq rfl) (ec_of_eq rfl)))) (ec_of_eq rfl))))
+              (ec_of_eq rfl))
+            (ec_and (ec_of_eq rfl) (ec_not (ec_anyB (ec_of_eq rfl)
+              (ec_and (ec_ePartnerKeysEq (ec_fst (ec_snd (ec_wkE (ec_of_eq rfl)))) (ec_of_eq rfl)) (ec_of_eq rfl)))))))))))
+      (ec_not (ec_anyB (ec_snd (ec_snd (ec_fst hst)))
+        (ec_and (ec_of_eq rfl) (ec_not (ec_letE (ec_wkE hst)
+          (ec_and (ec_of_eq rfl) (ec_and (ec_of_eq rfl)
+            (ec_ite
+              (ec_anyB (ec_of_eq rfl) (ec_ePartnerKeysEq (ec_of_eq rfl) (ec_fst (ec_snd (ec_wkE (ec_of_eq rfl))))))
+              (ec_not (ec_anyB (ec_of_eq rfl)
+                (ec_and (ec_ePartnerKeysEq (ec_of_eq rfl) (ec_fst (ec_snd (ec_wkE (ec_of_eq rfl)))))
+                  (ec_not (ec_and (ec_of_eq rfl)
+                    (ec_if useRo
+                      (ec_and (ec_of_eq rfl) (ec_eOr (ec_eIsHonestUncorrupted (ec_fst (ec_fst (ec_fst (ec_wkE (ec_of_eq rfl))))) (ec_of_eq rfl))
+                        (ec_eOr (ec_and (ec_of_eq rfl) (ec_not (ec_eIsSpkRevealed (ec_fst (ec_snd (ec_fst (ec_fst (ec_wkE (ec_of_eq rfl)))))) (ec_of_eq rfl)))) (ec_of_eq rfl))))
+                      (ec_of_eq rfl)))))))
+              (ec_if useRo
+                (ec_and (ec_eIsHonestUncorrupted (ec_of_eq rfl) (ec_of_eq rfl))
+                        (ec_not (ec_eIsSpkRevealed (ec_of_eq rfl) (ec_of_eq rfl))))
+                (ec_of_eq rfl))))))))))
+private theorem ec_mkState {S : Setup} {Γ : List (Ty pqAtomicSig)}
+    {a1 : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT))}
+    {a2 : Expr pqAtomicOps Γ (.list (.prod (.prod .nat .nat) spkEntryT))}
+    {a3 : Expr pqAtomicOps Γ (.list (.prod (.prod .nat (.prod .nat .nat)) opkEntryT))}
+    {a4 : Expr pqAtomicOps Γ (.list (PB 32))}
+    {a5 : Expr pqAtomicOps Γ (.list (initSessT S))}
+    {a6 : Expr pqAtomicOps Γ (.list (respSessT S))}
+    {a7 a8 : Expr pqAtomicOps Γ (.list (.prod .nat (.prod .nat .nat)))}
+    {a9 : Expr pqAtomicOps Γ (.list seenTripleT)}
+    {a10 : Expr pqAtomicOps Γ .bool}
+    {a11 a12 : Expr pqAtomicOps Γ .nat}
+    {a13 : Expr pqAtomicOps Γ kemChalInT}
+    {a14 a15 a16 a17 a18 : Expr pqAtomicOps Γ .nat}
+    {a19 : Expr pqAtomicOps Γ (.list prfCacheEntryT)}
+    {n1 l1 o1 n2 l2 o2 n3 l3 o3 n4 l4 o4 n5 l5 o5 n6 l6 o6 n7 l7 o7 n8 l8 o8 n9 l9 o9
+     n10 l10 o10 n11 l11 o11 n12 l12 o12 n13 l13 o13 n14 l14 o14 n15 l15 o15 n16 l16 o16
+     n17 l17 o17 n18 l18 o18 n19 l19 o19 : ℕ}
+    (h1 : EC n1 l1 o1 (exprCert a1)) (h2 : EC n2 l2 o2 (exprCert a2)) (h3 : EC n3 l3 o3 (exprCert a3))
+    (h4 : EC n4 l4 o4 (exprCert a4)) (h5 : EC n5 l5 o5 (exprCert a5)) (h6 : EC n6 l6 o6 (exprCert a6))
+    (h7 : EC n7 l7 o7 (exprCert a7)) (h8 : EC n8 l8 o8 (exprCert a8)) (h9 : EC n9 l9 o9 (exprCert a9))
+    (h10 : EC n10 l10 o10 (exprCert a10)) (h11 : EC n11 l11 o11 (exprCert a11)) (h12 : EC n12 l12 o12 (exprCert a12))
+    (h13 : EC n13 l13 o13 (exprCert a13)) (h14 : EC n14 l14 o14 (exprCert a14)) (h15 : EC n15 l15 o15 (exprCert a15))
+    (h16 : EC n16 l16 o16 (exprCert a16)) (h17 : EC n17 l17 o17 (exprCert a17)) (h18 : EC n18 l18 o18 (exprCert a18))
+    (h19 : EC n19 l19 o19 (exprCert a19)) :
+    EC (n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8 + n9 + n10 + n11 + n12 + n13 + n14 + n15 + n16 + n17 + n18 + n19 + 18)
+       (l1 + l2 + l3 + l4 + l5 + l6 + l7 + l8 + l9 + l10 + l11 + l12 + l13 + l14 + l15 + l16 + l17 + l18 + l19 + 324)
+       (o1 + o2 + o3 + o4 + o5 + o6 + o7 + o8 + o9 + o10 + o11 + o12 + o13 + o14 + o15 + o16 + o17 + o18 + o19)
+       (exprCert (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19)) :=
+  ec_mono <|
+    ec_pair (ec_pair (ec_pair h1 (ec_pair h2 (ec_pair h3 h4))) (ec_pair h5 h6))
+      (ec_pair (ec_pair h7 (ec_pair h8 h9))
+        (ec_pair h10 (ec_pair h11 (ec_pair h12 (ec_pair h13
+          (ec_pair (ec_pair h14 (ec_pair h15 (ec_pair h16 (ec_pair h17 h18)))) h19))))))
+
+private theorem cc_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {e : Expr pqAtomicOps Γ t}
+    {n l o : ℕ} (he : EC n l o (exprCert e)) :
+    CC (1 + n) l 0 0 o (compCert u (.ret e)) := by
+  dsimp only [compCert]; rcases h1 : exprCert e with ⟨_, _⟩
+  rw [h1] at he; dsimp only [EC] at he; dsimp only [CC]
+  exact ⟨he.1, rfl, Nat.add_le_add_left he.2.1 1, he.2.2.1, le_rfl, le_rfl, he.2.2.2⟩
+private theorem cc_bind {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t v : Ty pqAtomicSig}
+    {m : Comp pqAtomicOps I Γ t} {k : Comp pqAtomicOps I (t :: Γ) v}
+    {n1 l1 s1 q1 o1 n2 l2 s2 q2 o2 : ℕ}
+    (hm : CC n1 l1 s1 q1 o1 (compCert u m)) (hk : CC n2 l2 s2 q2 o2 (compCert u k)) :
+    CC (1 + n1 + n2) (l1 + l2 + 6) (s1 + s2) (q1 + q2) (o1 + o2) (compCert u (.bind m k)) := by
+  dsimp only [compCert]; rcases h1 : compCert u m with ⟨_, _, _⟩; rcases h2 : compCert u k with ⟨_, _, _⟩
+  rw [h1] at hm; rw [h2] at hk; dsimp only [CC] at hm hk ⊢
+  exact ⟨by rw [hm.1, hk.1]; rfl, by rw [hm.2.1, hk.2.1]; rfl, by omega, by omega,
+    Nat.add_le_add hm.2.2.2.2.1 hk.2.2.2.2.1, Nat.add_le_add hm.2.2.2.2.2.1 hk.2.2.2.2.2.1,
+    Nat.add_le_add hm.2.2.2.2.2.2 hk.2.2.2.2.2.2⟩
+private theorem cc_let {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t v : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ t} {k : Comp pqAtomicOps I (t :: Γ) v}
+    {ne le oe nk lk sk qk ok : ℕ}
+    (he : EC ne le oe (exprCert e)) (hk : CC nk lk sk qk ok (compCert u k)) :
+    CC (1 + (1 + ne) + nk) (le + lk + 6) (0 + sk) (0 + qk) (oe + ok) (compCert u (.bind (.ret e) k)) :=
+  cc_bind (cc_ret he) hk
+private theorem cc_ite {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {b : Expr pqAtomicOps Γ .bool} {c d : Comp pqAtomicOps I Γ t}
+    {nb lb ob nc lc sc qc oc nd ld sd qd od : ℕ}
+    (hb : EC nb lb ob (exprCert b)) (hc : CC nc lc sc qc oc (compCert u c)) (hd : CC nd ld sd qd od (compCert u d)) :
+    CC (1 + nb + nc + nd) (lb + lc + ld + 6) (sc + sd) (qc + qd) (ob + oc + od) (compCert u (.ite b c d)) := by
+  dsimp only [compCert]; rcases h0 : exprCert b with ⟨_, _⟩; rcases h1 : compCert u c with ⟨_, _, _⟩; rcases h2 : compCert u d with ⟨_, _, _⟩
+  rw [h0] at hb; rw [h1] at hc; rw [h2] at hd; dsimp only [EC] at hb; dsimp only [CC] at hc hd ⊢
+  exact ⟨by rw [hb.1, hc.1, hd.1]; rfl, by rw [hc.2.1, hd.2.1]; rfl, by omega, by omega,
+    Nat.add_le_add hc.2.2.2.2.1 hd.2.2.2.2.1, Nat.add_le_add hc.2.2.2.2.2.1 hd.2.2.2.2.2.1, by omega⟩
+private theorem cc_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t v : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.opt t)} {n_ : Comp pqAtomicOps I Γ v} {s : Comp pqAtomicOps I (t :: Γ) v}
+    {ne le oe nn ln sn qn on_ ns ls ss qs os : ℕ}
+    (he : EC ne le oe (exprCert e)) (hn : CC nn ln sn qn on_ (compCert u n_)) (hs : CC ns ls ss qs os (compCert u s)) :
+    CC (1 + ne + nn + ns) (le + ln + ls + 21) (sn + ss) (qn + qs) (oe + on_ + os) (compCert u (.caseOpt e n_ s)) := by
+  dsimp only [compCert]; rcases h0 : exprCert e with ⟨_, _⟩; rcases h1 : compCert u n_ with ⟨_, _, _⟩; rcases h2 : compCert u s with ⟨_, _, _⟩
+  rw [h0] at he; rw [h1] at hn; rw [h2] at hs; dsimp only [EC] at he; dsimp only [CC] at hn hs ⊢
+  exact ⟨by rw [he.1, hn.1, hs.1]; rfl, by rw [hn.2.1, hs.2.1]; rfl, by omega, by omega,
+    Nat.add_le_add hn.2.2.2.2.1 hs.2.2.2.2.1, Nat.add_le_add hn.2.2.2.2.2.1 hs.2.2.2.2.2.1, by omega⟩
+private theorem cc_sample {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {s : I.smp.Samp} {e : Expr pqAtomicOps Γ (I.smp.sDom s)}
+    {n l o : ℕ} (he : EC n l o (exprCert e)) :
+    CC (1 + n) (l + 47) 1 0 o (compCert u (.sample s e)) := by
+  dsimp only [compCert]; rcases h1 : exprCert e with ⟨_, _⟩
+  rw [h1] at he; dsimp only [EC] at he; dsimp only [CC]
+  exact ⟨he.1, rfl, Nat.add_le_add_left he.2.1 1, Nat.add_le_add_right he.2.2.1 47, le_rfl, le_rfl, he.2.2.2⟩
+private theorem cc_query {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {g : I.Tag} {e : Expr pqAtomicOps Γ (I.dom g)}
+    {n l o : ℕ} (hg : u g = true) (he : EC n l o (exprCert e)) :
+    CC (1 + n) (l + 725) 0 1 o (compCert u (.query g e)) := by
+  dsimp only [compCert]; rcases h1 : exprCert e with ⟨_, _⟩
+  rw [h1] at he; dsimp only [EC] at he; dsimp only [CC]
+  exact ⟨he.1, hg, Nat.add_le_add_left he.2.1 1, Nat.add_le_add_right he.2.2.1 725, le_rfl, le_rfl, he.2.2.2⟩
+private theorem cc_qPrim {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} {g : _root_.ReductionDsl.PTag}
+    {e : Expr pqAtomicOps Γ g.dom} {n l o : ℕ}
+    (hg : canonAuthPTagTightB (.inl g) = true) (he : EC n l o (exprCert e)) :
+    CC (1 + n) (l + 725) 0 1 o (compCert (canonChalTagB C) (qPrim g e)) :=
+  cc_query (u := canonChalTagB C) hg he
+private theorem cc_iter {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {M : ℕ}
+    {e : Expr pqAtomicOps Γ t} {b : Comp pqAtomicOps I (t :: Γ) t}
+    {ne le oe nb lb sb qb ob : ℕ}
+    (he : EC ne le oe (exprCert e)) (hb : CC nb lb sb qb ob (compCert u b)) :
+    CC (1 + ne + nb) (le + lb + 28) sb qb (oe + ob) (compCert u (.iter M e b)) := by
+  dsimp only [compCert]; rcases h0 : exprCert e with ⟨_, _⟩; rcases h1 : compCert u b with ⟨_, _, _⟩
+  rw [h0] at he; rw [h1] at hb; dsimp only [EC] at he; dsimp only [CC] at hb ⊢
+  exact ⟨by rw [he.1, hb.1]; rfl, hb.2.1, by omega, by omega, hb.2.2.2.2.1, hb.2.2.2.2.2.1,
+    Nat.add_le_add he.2.2.2 hb.2.2.2.2.2.2⟩
+private theorem cc_if {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {u : I.Tag → Bool}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (b : Bool) {c1 c2 : Comp pqAtomicOps I Γ t}
+    {n1 l1 s1 q1 o1 n2 l2 s2 q2 o2 : ℕ}
+    (h1 : CC n1 l1 s1 q1 o1 (compCert u c1)) (h2 : CC n2 l2 s2 q2 o2 (compCert u c2)) :
+    CC (if b then n1 else n2) (if b then l1 else l2) (if b then s1 else s2) (if b then q1 else q2)
+      (if b then o1 else o2) (compCert u (if b then c1 else c2)) := by
+  cases b <;> assumption
+
+private theorem cc_guardOnline {C : ChallengerOracle} {S : Setup} {b : QueryBudget} {qT : Ty pqAtomicSig}
+    {body : Var [qT, hndlStateT S, keyIndQT S] qT →
+            Var [qT, hndlStateT S, keyIndQT S] (hndlStateT S) →
+            Comp pqAtomicOps (pqAuthChalIface C) [qT, hndlStateT S, keyIndQT S]
+              (.prod keyIndRT (hndlStateT S))}
+    {n l s q o : ℕ} (hb : CC n l s q o (compCert (canonChalTagB C) (body .zero (.succ .zero)))) :
+    CC (n + 17) (l + 143) s q o (compCert (canonChalTagB C) (guardOnline (C := C) S b body)) :=
+  cc_mono <| cc_ite (ec_of_eq rfl) hb (cc_ret (ec_of_eq rfl))
+private theorem cc_ret_incOn {C : ChallengerOracle} {S : Setup} {Γ Γ₀ : List (Ty pqAtomicSig)}
+    [HExt Γ₀ Γ] {st : Var Γ₀ (hndlStateT S)} :
+    CC 54 517 0 0 0 (compCert (canonChalTagB C) (.ret (.pair rNone (incOnState (hv (Δ := Γ) st))))) := by
+  dsimp only [CC, compCert, exprCert, rNone, incOnState, incOnCtrl, stCtrl, mkState,
+    stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess, stUsedOpk, stUsedNoOpk,
+    stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stPrfCache, stSess, stKeys, stReplay,
+    stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal, hv]
+  exact ⟨rfl, rfl, by decide, by decide, le_rfl, le_rfl, le_rfl⟩
+private theorem cc_sampBytes32 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} :
+    CC 6 161 1 0 1954 (compCert (canonChalTagB C) (sampBytes32 (Γ := Γ))) :=
+  cc_mono <| cc_bind (cc_sample (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl))
+private theorem cc_sampRandom64 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} :
+    CC 19 462 2 0 5862 (compCert (canonChalTagB C) (sampRandom64 (Γ := Γ))) :=
+  cc_mono <| cc_bind cc_sampBytes32 (cc_bind cc_sampBytes32 (cc_ret (ec_of_eq rfl)))
+private theorem cc_sampDRKey96 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} :
+    CC 27 555 3 0 5862 (compCert (canonChalTagB C) (sampDRKey96 (Γ := Γ))) :=
+  cc_mono <| cc_bind cc_sampBytes32 (cc_bind cc_sampBytes32 (cc_bind cc_sampBytes32 (cc_ret (ec_of_eq rfl))))
+private theorem cc_deriveRealHkdfC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    (dh1 dh2 dh3 ss : Var Γ₀ (PB 32)) (dh4? : Var Γ₀ (.opt (PB 32))) :
+    CC 36 2827 0 2 23448 (compCert (canonChalTagB C) (deriveRealHkdfC (Γ := Γ) dh1 dh2 dh3 ss dh4?)) :=
+  cc_mono <| cc_caseOpt (ec_of_eq rfl) (cc_qPrim rfl (ec_of_eq rfl)) (cc_qPrim rfl (ec_of_eq rfl))
+private theorem cc_genNormalSlotsC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    (M_send : ℕ) (pqPk : Var Γ₀ (PB 1568)) :
+    CC 56 1461 2 1 3908 (compCert (canonChalTagB C) (genNormalSlotsC (Γ := Γ) M_send pqPk)) :=
+  cc_mono <|
+    cc_bind
+      (cc_iter (M := M_send) (ec_of_eq rfl)
+        (cc_bind cc_sampBytes32 <| cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+         cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl))
+           (cc_ret (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_of_eq rfl)))))
+      (cc_ret (ec_of_eq rfl))
+private theorem cc_genChalSlotsC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    (M_send : ℕ) (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat) :
+    CC 78 1680 2 1 3908 (compCert (canonChalTagB C) (genChalSlotsC (Γ := Γ) M_send pkStar ctStar ssStar sStar)) :=
+  cc_mono <|
+    cc_bind
+      (cc_iter (M := M_send) (ec_of_eq rfl)
+        (cc_ite (ec_of_eq rfl) (cc_ret (ec_of_eq rfl))
+          (cc_bind cc_sampBytes32 <| cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+           cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)))))
+      (cc_ret (ec_of_eq rfl))
+
+private theorem cc_genSpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (embedChal : Bool) :
+    CC (if embedChal then 750 else 600) (if embedChal then 15000 else 12500)
+       (if embedChal then 11 else 9) (if embedChal then 7 else 6) (if embedChal then 58000 else 52000)
+       (compCert (canonChalTagB C) (genSpkArm (C := C) S b embedChal)) :=
+  cc_mono <|
+  cc_guardOnline (C := C) (S := S) (b := b) <|
+  cc_ite (ec_eOr (ec_anyB (ec_of_eq rfl) (ec_eNat2Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) (ec_of_eq rfl))
+    cc_ret_incOn <|
+  cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+  cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+  cc_bind cc_sampRandom64 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+  cc_bind
+    (cc_if embedChal
+      (cc_ite (ec_of_eq rfl)
+        (cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <|
+         cc_bind (cc_genChalSlotsC (activeMSend S b) _ _ _ _) (cc_ret (ec_of_eq rfl)))
+        (cc_bind cc_sampRandom64 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_let (ec_of_eq rfl) <|
+         cc_bind (cc_genNormalSlotsC (activeMSend S b) _) (cc_ret (ec_of_eq rfl))))
+      (cc_bind cc_sampRandom64 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_let (ec_of_eq rfl) <|
+       cc_bind (cc_genNormalSlotsC (activeMSend S b) _) (cc_ret (ec_of_eq rfl)))) <|
+  cc_bind cc_sampRandom64 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+  cc_ret (ec_pair (ec_of_eq rfl)
+    (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+      (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+      (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+      (ec_of_eq rfl) (ec_of_eq rfl)))
+
+private theorem cc_initiateCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool)
+    {qT : Ty pqAtomicSig}
+    {mkSid : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S)}
+    {getU : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id)}
+    {getBu : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ bundleT}
+    {nSid lSid oSid nU lU oU nBu lBu oBu nP lP sP qP oP : ℕ}
+    (hSid : ∀ {Δ} {v : Var Δ qT}, EC nSid lSid oSid (exprCert (mkSid (.var v))))
+    (hU : ∀ {Δ} {v : Var Δ qT}, EC nU lU oU (exprCert (getU (.var v))))
+    (hBu : ∀ {Δ} {v : Var Δ qT}, EC nBu lBu oBu (exprCert (getBu (.var v))))
+    {kdfPlug : ∀ {Δ : List (Ty pqAtomicSig)},
+      Var Δ (hndlStateT S) → Var Δ bundleT → Var Δ (PB 32) → Var Δ (PB 32) → Var Δ (PB 32) →
+      Var Δ (.opt (PB 32)) →
+      Comp pqAtomicOps (pqAuthChalIface C) Δ (.opt (.prod (PB 1568) (.prod drKeyT (.prod .nat (.list prfCacheEntryT)))))}
+    (hPlug : ∀ {Δ} st bu d1 d2 d3 d4?, CC nP lP sP qP oP (compCert (canonChalTagB C) (kdfPlug (Δ := Δ) st bu d1 d2 d3 d4?))) :
+    CC (nSid + nU + nBu + nP + 1310) (lSid + lU + lBu + lP + 23200) (sP + 4) (qP + 10)
+       (oSid + oU + oBu + oP + 82068)
+       (compCert (canonChalTagB C) (initiateCoreC (C := C) S b isOpk mkSid getU getBu kdfPlug)) :=
+  cc_mono <|
+  cc_guardOnline (C := C) (S := S) (b := b) <|
+  cc_let hSid <| cc_let hBu <|
+  cc_ite
+    (ec_and (ec_if isOpk (ec_of_eq rfl) (ec_of_eq rfl))
+      (ec_and (ec_of_eq rfl)
+        (ec_and (ec_of_eq rfl) (ec_not (ec_anyB (ec_of_eq rfl) (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))))))))
+    (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_op (o := .finVal _) rfl hU)))) cc_ret_incOn <|
+     cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+     cc_bind (cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)))) <|
+     cc_ite (ec_eKoskBundleOk (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))
+       (cc_let (ec_eResolveSigPk (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)) <|
+        cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+        cc_ite (ec_of_eq rfl)
+          (cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+           cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+           cc_bind (cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)))) <|
+           cc_bind (hPlug _ _ _ _ _ _) <|
+           cc_caseOpt (ec_of_eq rfl) cc_ret_incOn <|
+           cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <|
+           cc_let (ec_of_eq rfl) <|
+           cc_bind (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_ePartnerKeysEq (ec_wkE (ec_of_eq rfl)) (ec_of_eq rfl)))
+             cc_sampDRKey96 (cc_ret (ec_of_eq rfl))) <|
+           cc_let (ec_eIsHonestUncorrupted (ec_of_eq rfl) (ec_of_eq rfl)) <|
+           cc_let (ec_eCheckBundleProv (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)) <|
+           cc_ret (ec_pair
+             (ec_caseOpt (ec_eFindHonestPrin (ec_of_eq rfl) (ec_of_eq rfl)) (ec_of_eq rfl)
+               (ec_inr (ec_inr (ec_inr (ec_inr (ec_inr (ec_inl (ec_wkE (ec_of_eq rfl)))))))))
+             (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+               (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+               (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+               (ec_of_eq rfl) (ec_of_eq rfl))))
+          cc_ret_incOn)
+       cc_ret_incOn)
+    cc_ret_incOn
+
+private theorem cc_acceptCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool)
+    {qT : Ty pqAtomicSig}
+    {mkSid : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S)}
+    {getK : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id)}
+    {getJ : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_recv)}
+    {getOL : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ .nat}
+    {getHdr : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ hdrT}
+    {nSid lSid oSid nK lK oK nJ lJ oJ nOL lOL oOL nH lH oH nP lP sP qP oP : ℕ}
+    (hSid : ∀ {Δ} {v : Var Δ qT}, EC nSid lSid oSid (exprCert (mkSid (.var v))))
+    (hK : ∀ {Δ} {v : Var Δ qT}, EC nK lK oK (exprCert (getK (.var v))))
+    (hJ : ∀ {Δ} {v : Var Δ qT}, EC nJ lJ oJ (exprCert (getJ (.var v))))
+    (hOL : ∀ {Δ} {v : Var Δ qT}, EC nOL lOL oOL (exprCert (getOL (.var v))))
+    (hHdr : ∀ {Δ} {v : Var Δ qT}, EC nH lH oH (exprCert (getHdr (.var v))))
+    {decKdfPlug : ∀ {Δ : List (Ty pqAtomicSig)},
+      Var Δ (hndlStateT S) → Var Δ spkEntryT → Var Δ hdrT →
+      Var Δ (PB 32) → Var Δ (PB 32) → Var Δ (PB 32) → Var Δ (.opt (PB 32)) →
+      Comp pqAtomicOps (pqAuthChalIface C) Δ (.prod (.opt drKeyT) (.prod .nat (.list prfCacheEntryT)))}
+    (hPlug : ∀ {Δ} st bE hdr d1 d2 d3 d4?, CC nP lP sP qP oP (compCert (canonChalTagB C) (decKdfPlug (Δ := Δ) st bE hdr d1 d2 d3 d4?))) :
+    CC (nSid + nK + nJ + nOL + nH + nP + if isOpk then 1460 else 1360)
+       (lSid + lK + lJ + lOL + lH + lP + if isOpk then 21200 else 19400)
+       (sP + 3) (qP + if isOpk then 6 else 5)
+       (oSid + oK + oJ + oOL + oH + oP + if isOpk then 70344 else 72298)
+       (compCert (canonChalTagB C) (acceptCoreC (C := C) S b isOpk mkSid getK getJ getOL getHdr decKdfPlug)) :=
+  cc_mono <|
+  cc_guardOnline (C := C) (S := S) (b := b) <|
+  cc_let hSid <| cc_let (ec_op (o := .finVal _) rfl hK) <| cc_let (ec_op (o := .finVal _) rfl hJ) <|
+  cc_let hOL <| cc_let hHdr <|
+  cc_ite
+    (ec_and
+      (ec_and (ec_of_eq rfl) (ec_and (ec_of_eq rfl)
+        (ec_and (ec_if isOpk (ec_eOptU32Eq (ec_of_eq rfl) (ec_of_eq rfl)) (ec_eOptU32Eq (ec_of_eq rfl) (ec_of_eq rfl)))
+          (ec_of_eq rfl))))
+      (ec_if isOpk
+        (ec_not (ec_anyB (ec_of_eq rfl) (ec_eNat3Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))))
+        (ec_not (ec_anyB (ec_of_eq rfl) (ec_eNat3Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))))))
+    (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+     cc_ite (ec_eKoskSenderOk (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))
+       (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+        cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eNat2Eq (ec_of_eq rfl) (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_wkE (ec_of_eq rfl)))))
+          cc_ret_incOn <|
+        cc_let (ec_of_eq rfl) <|
+        cc_caseOpt
+          (ec_if isOpk
+            (ec_caseOpt (ec_findB (ec_of_eq rfl) (ec_eNat3Eq (ec_of_eq rfl)
+              (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_wkE (ec_of_eq rfl))))))
+              (ec_of_eq rfl) (ec_of_eq rfl))
+            (ec_of_eq rfl))
+          cc_ret_incOn <|
+        cc_ite
+          (ec_not (ec_anyB (ec_of_eq rfl)
+            (ec_and (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))
+            (ec_and (ec_eU32Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))
+            (ec_and (ec_eU32Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))
+                    (ec_ePbEq (ec_wkE (ec_of_eq rfl)) (ec_of_eq rfl)))))))
+          (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+           cc_ite (ec_of_eq rfl)
+             (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+              cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+              cc_bind (cc_if isOpk (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl))) (cc_ret (ec_of_eq rfl))) <|
+              cc_ite (ec_of_eq rfl)
+                (cc_bind (hPlug _ _ _ _ _ _ _) <|
+                 cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <|
+                 cc_caseOpt (ec_of_eq rfl)
+                   (cc_ret (ec_pair (ec_of_eq rfl)
+                     (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+                       (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+                       (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+                       (ec_of_eq rfl) (ec_of_eq rfl)))) <|
+                 cc_let (ec_pair (ec_of_eq rfl) (ec_pair (ec_of_eq rfl) (ec_pair (ec_of_eq rfl)
+                   (ec_pair (ec_if isOpk (ec_of_eq rfl) (ec_of_eq rfl)) (ec_of_eq rfl))))) <|
+                 cc_bind (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_ePartnerKeysEq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))))
+                   cc_sampDRKey96 (cc_ret (ec_of_eq rfl))) <|
+                 cc_let (ec_caseOpt (ec_eFindHonestPrin (ec_of_eq rfl) (ec_of_eq rfl)) (ec_of_eq rfl) (ec_of_eq rfl)) <|
+                 cc_ret (ec_pair (ec_of_eq rfl)
+                   (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl)
+                     (ec_if isOpk
+                       (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eNat3Eq (ec_of_eq rfl)
+                         (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_pair (ec_wkE (ec_of_eq rfl)) (ec_wkE (ec_of_eq rfl)))))
+                         (ec_of_eq rfl) (ec_of_eq rfl)))
+                       (ec_of_eq rfl))
+                     (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+                     (ec_if isOpk (ec_of_eq rfl) (ec_of_eq rfl))
+                     (ec_if isOpk (ec_of_eq rfl) (ec_of_eq rfl))
+                     (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+                     (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))))
+                cc_ret_incOn)
+             cc_ret_incOn)
+          cc_ret_incOn)
+       cc_ret_incOn)
+    cc_ret_incOn
+
+private theorem cc_kemCcaInitPlug (S : Setup) (b : QueryBudget) {Δ : List (Ty pqAtomicSig)}
+    (st : Var Δ (hndlStateT S)) (bu : Var Δ bundleT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CC 280 9000 1 5 52758
+      (compCert (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
+        (kemCcaInitPlug S b st bu d1 d2 d3 d4?)) :=
+  cc_mono <|
+  cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_ePbEq (ec_wkE (ec_of_eq rfl)) (ec_of_eq rfl)))
+    (cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+     cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) <| cc_let (ec_of_eq rfl) <|
+     cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl))) <|
+  cc_let (ec_of_eq rfl) <|
+  cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) (cc_ret (ec_of_eq rfl)) <|
+  cc_let (ec_of_eq rfl) <|
+  cc_let (ec_caseOpt (ec_eFirstSlotBelow (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)) (ec_of_eq rfl) (ec_of_eq rfl)) <|
+  cc_bind (cc_deriveRealHkdfC (C := Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle) _ _ _ _ _) (cc_ret (ec_of_eq rfl))
+
+private theorem cc_kemCcaDecPlug (S : Setup) (b : QueryBudget) {Δ : List (Ty pqAtomicSig)}
+    (st : Var Δ (hndlStateT S)) (bE : Var Δ spkEntryT) (hdr : Var Δ hdrT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CC 360 12600 0 8 72298
+      (compCert (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
+        (kemCcaDecPlug S b st bE hdr d1 d2 d3 d4?)) :=
+  cc_mono <|
+  cc_caseOpt (ec_eFirstSlotBelow (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))
+    (cc_ite (ec_of_eq rfl)
+      (cc_ite (ec_of_eq rfl)
+        (cc_let (ec_of_eq rfl) <| cc_bind (cc_query (u := canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle) rfl (ec_of_eq rfl)) <|
+         cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) <|
+         cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl)))
+        (cc_ret (ec_of_eq rfl)))
+      (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) <|
+       cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl)))) <|
+  cc_let (ec_of_eq rfl) <|
+  cc_bind (cc_deriveRealHkdfC (C := Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle) _ _ _ _ _) (cc_ret (ec_of_eq rfl))
+
+private theorem cc_evalSlotKdfPrfC (S : Setup) (b : QueryBudget) {Δ : List (Ty pqAtomicSig)}
+    (st : Var Δ (hndlStateT S)) (bIdx sMin : Var Δ .nat)
+    (randSs d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CC 425 11260 3 6 74252
+      (compCert (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
+        (evalSlotKdfPrfC S b st bIdx sMin randSs d1 d2 d3 d4?)) :=
+  cc_mono <|
+  cc_ite (ec_of_eq rfl)
+    (cc_caseOpt (ec_eFindPrfCache (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))
+      (cc_bind cc_sampDRKey96 (cc_ret (ec_of_eq rfl))) (cc_ret (ec_of_eq rfl))) <|
+  cc_ite (ec_of_eq rfl)
+    (cc_ite (ec_of_eq rfl)
+      (cc_let (ec_of_eq rfl) <|
+       cc_bind (cc_caseOpt (ec_of_eq rfl)
+         (cc_query (u := canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle) rfl (ec_of_eq rfl))
+         (cc_query (u := canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle) rfl (ec_of_eq rfl)))
+         (cc_ret (ec_of_eq rfl)))
+      (cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl))))
+    (cc_bind (cc_deriveRealHkdfC (C := Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle) _ _ _ _ _) (cc_ret (ec_of_eq rfl)))
+
+private theorem cc_hkdfPrfInitPlug (S : Setup) (b : QueryBudget) {Δ : List (Ty pqAtomicSig)}
+    (st : Var Δ (hndlStateT S)) (bu : Var Δ bundleT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CC 655 17060 4 9 103562
+      (compCert (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
+        (hkdfPrfInitPlug S b st bu d1 d2 d3 d4?)) :=
+  cc_mono <|
+  cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_ePbEq (ec_wkE (ec_of_eq rfl)) (ec_of_eq rfl)))
+    (cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+     cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) <| cc_let (ec_of_eq rfl) <|
+     cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl))) <|
+  cc_let (ec_of_eq rfl) <|
+  cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) (cc_ret (ec_of_eq rfl)) <|
+  cc_let (ec_of_eq rfl) <|
+  cc_caseOpt (ec_eFirstSlot (ec_of_eq rfl) (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)) <|
+  cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <|
+  cc_bind (cc_evalSlotKdfPrfC S b _ _ _ _ _ _ _ _) (cc_ret (ec_of_eq rfl))
+
+private theorem cc_hkdfPrfDecPlug (S : Setup) (b : QueryBudget) {Δ : List (Ty pqAtomicSig)}
+    (st : Var Δ (hndlStateT S)) (bE : Var Δ spkEntryT) (hdr : Var Δ hdrT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CC 595 15960 3 9 99654
+      (compCert (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
+        (hkdfPrfDecPlug S b st bE hdr d1 d2 d3 d4?)) :=
+  cc_mono <|
+  cc_caseOpt (ec_eFirstSlot (ec_of_eq rfl) (ec_of_eq rfl))
+    (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_caseOpt (ec_of_eq rfl) (cc_ret (ec_of_eq rfl)) <|
+     cc_bind (cc_deriveRealHkdfC _ _ _ _ _) (cc_ret (ec_of_eq rfl))) <|
+  cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <| cc_let (ec_of_eq rfl) <|
+  cc_bind (cc_evalSlotKdfPrfC S b _ _ _ _ _ _ _ _) (cc_ret (ec_of_eq rfl))
+
+/-! ### 7.2. Single-pass per-arm certificates (compositional, zero `kernel_rfl`) -/
 
 private theorem cert_shared_0 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨280, 4500, 1, 2, 6000⟩ (initPrinArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨280, 4500, 1, 2, 6000⟩ (initPrinArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_ite (ec_eOr (ec_anyB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) (ec_of_eq rfl))
+      cc_ret_incOn <|
+    cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+    cc_ret (ec_pair (ec_of_eq rfl)
+      (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl)))
 
 private theorem cert_shared_1 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨280, 3100, 0, 0, 4000⟩ (corruptIKArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨280, 3100, 0, 0, 4000⟩ (corruptIKArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+    cc_ret (ec_pair (ec_of_eq rfl)
+      (ec_mkState (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eqN (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)))
 
 private theorem cert_shared_3 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨350, 6100, 1, 2, 26000⟩ (genOPKArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨350, 6100, 1, 2, 26000⟩ (genOPKArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_ite (ec_eOr (ec_anyB (ec_of_eq rfl) (ec_eNat3Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) (ec_of_eq rfl))
+      cc_ret_incOn <|
+    cc_bind cc_sampBytes32 <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+    cc_ret (ec_pair (ec_of_eq rfl)
+      (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl)))
 
 private theorem cert_shared_8 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨1100, 13600, 0, 0, 79000⟩ (testSessionArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨1100, 13600, 0, 0, 79000⟩ (testSessionArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))))
+      (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+        cc_ite (ec_of_eq rfl)
+          (cc_ret (ec_pair (ec_of_eq rfl)
+            (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+              (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+              (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+              (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl))))
+          cc_ret_incOn) <|
+    cc_ite (ec_of_eq rfl)
+      (cc_ret (ec_pair (ec_of_eq rfl)
+        (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+          (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+          (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+          (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+          (ec_of_eq rfl) (ec_of_eq rfl))))
+      cc_ret_incOn
 
 private theorem cert_shared_9 {C : ChallengerOracle} (S : Setup) (roMode : Bool) :
     compCertB (canonChalTagB C) ⟨20, 1000, 0, 1, 0⟩ (roQueryArm (C := C) S roMode) = true := by
-  cases roMode <;> as_aux_lemma => kernel_rfl
+  cases roMode
+  · exact cc_to_certB (cc_ret (ec_of_eq rfl))
+  · exact cc_to_certB (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)))
 
 private theorem cert_shared_10 {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (allowRevealDh : Bool) :
     compCertB (canonChalTagB C) ⟨130, 1600, 0, 0, 0⟩
       (revealDhSecretsArm (C := C) S b allowRevealDh) = true := by
-  cases allowRevealDh <;> as_aux_lemma => kernel_rfl
+  cases allowRevealDh
+  · exact cc_to_certB (cc_guardOnline cc_ret_incOn)
+  · exact cc_to_certB (cc_guardOnline (cc_ret (ec_of_eq rfl)))
 
 private theorem cert_shared_11 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB C) ⟨1060, 13200, 0, 0, 79000⟩
-      (revealSessionKeyArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+      (revealSessionKeyArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))))
+      (cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+        cc_ite (ec_of_eq rfl) cc_ret_incOn <|
+        cc_ret (ec_pair (ec_of_eq rfl)
+          (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+            (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+            (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+            (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)))) <|
+    cc_ite (ec_of_eq rfl) cc_ret_incOn <|
+    cc_ret (ec_pair (ec_of_eq rfl)
+      (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eSidEq S (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl)))
 
 private theorem cert_shared_12 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨250, 3900, 0, 2, 2000⟩ (registerKeyArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨250, 3900, 0, 2, 2000⟩ (registerKeyArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_ite (ec_of_eq rfl)
+      (cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <| cc_bind (cc_qPrim rfl (ec_of_eq rfl)) <|
+        cc_ret (ec_pair (ec_of_eq rfl)
+          (ec_mkState (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+            (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+            (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+            (ec_of_eq rfl) (ec_of_eq rfl))))
+      cc_ret_incOn
 
 private theorem cert_shared_13 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compCertB (canonChalTagB C) ⟨340, 4200, 0, 0, 16000⟩ (revealSpkSkArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+    compCertB (canonChalTagB C) ⟨340, 4200, 0, 0, 16000⟩ (revealSpkSkArm (C := C) S b) = true :=
+  cc_to_certB <| cc_guardOnline <|
+    cc_caseOpt (ec_findB (ec_of_eq rfl) (ec_eNat2Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl)))) cc_ret_incOn <|
+    cc_ret (ec_pair (ec_of_eq rfl)
+      (ec_mkState (ec_of_eq rfl)
+        (ec_mapB (ec_of_eq rfl) (ec_ite (ec_eNat2Eq (ec_of_eq rfl) (ec_wkE (ec_of_eq rfl))) (ec_of_eq rfl) (ec_of_eq rfl)))
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)
+        (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl)))
 
 private theorem cert_finish {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (hybridCheck : Bool) :
     compCertB (canonChalTagB C) ⟨1300, 15000, 1, 0, 96000⟩
       (hndlFinishC (C := C) S b hybridCheck) = true := by
-  cases hybridCheck <;> as_aux_lemma => kernel_rfl
+  cases hybridCheck
+  · exact cc_to_certB (cc_ite (ec_eAllTestedCleanMode S b false (ec_of_eq rfl)) (cc_ret (ec_of_eq rfl)) (cc_sample (ec_of_eq rfl)))
+  · exact cc_to_certB (cc_ite (ec_and (ec_eAllTestedCleanMode S b true (ec_of_eq rfl)) (ec_eAllTestedCleanMode S b false (ec_of_eq rfl)))
+      (cc_ret (ec_of_eq rfl)) (cc_sample (ec_of_eq rfl)))
 
 private theorem cert_cca_init (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨60, 750, 4, 0, 1000⟩ (hndlKemCcaInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
+      ⟨60, 750, 4, 0, 1000⟩ (hndlKemCcaInitC S b) = true :=
+  cc_to_certB <| cc_bind (cc_sample (ec_of_eq rfl)) <| cc_bind (cc_sample (ec_of_eq rfl)) <|
+    cc_bind (cc_sample (ec_of_eq rfl)) <| cc_ret (ec_of_eq rfl)
 
 private theorem cert_cca_2 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨750, 15000, 11, 7, 58000⟩ (genSpkArm S b true) = true := by
-  as_aux_lemma => kernel_rfl
+      ⟨750, 15000, 11, 7, 58000⟩ (genSpkArm S b true) = true :=
+  cc_to_certB (cc_genSpkArm S b true)
 
 private theorem cert_cca_4 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨1600, 32000, 5, 15, 136000⟩
+      ⟨1610, 32400, 5, 15, 136000⟩
       (initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true :=
+  cc_to_certB (cc_initiateCoreC S b true (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_kemCcaInitPlug S b))
 
 private theorem cert_cca_5 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨1600, 32000, 5, 15, 136000⟩
+      ⟨1610, 32400, 5, 15, 136000⟩
       (initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true :=
+  cc_to_certB (cc_initiateCoreC S b false (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_kemCcaInitPlug S b))
 
 private theorem cert_cca_6 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨1850, 34000, 3, 14, 146000⟩
+      ⟨1850, 34300, 3, 14, 146000⟩
       (acceptCoreC S b true
         (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
         (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true :=
+  cc_to_certB (cc_acceptCoreC S b true (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_kemCcaDecPlug S b))
 
 private theorem cert_cca_7 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
-      ⟨1750, 32000, 3, 13, 148000⟩
+      ⟨1750, 32500, 3, 13, 148000⟩
       (acceptCoreC S b false
         (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
         (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true :=
+  cc_to_certB (cc_acceptCoreC S b false (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_kemCcaDecPlug S b))
 
 private theorem cert_prf_init (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨70, 1100, 4, 0, 6500⟩ (hndlHkdfPrfInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
+      ⟨70, 1100, 4, 0, 6500⟩ (hndlHkdfPrfInitC S b) = true :=
+  cc_to_certB <| cc_bind (cc_sample (ec_of_eq rfl)) <| cc_bind (cc_sample (ec_of_eq rfl)) <|
+    cc_bind (cc_sample (ec_of_eq rfl)) <| cc_ret (ec_of_eq rfl)
 
 private theorem cert_prf_2 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨600, 12500, 9, 6, 52000⟩ (genSpkArm S b false) = true := by
-  as_aux_lemma => kernel_rfl
+      ⟨600, 12500, 9, 6, 52000⟩ (genSpkArm S b false) = true :=
+  cc_to_certB (cc_genSpkArm S b false)
 
 private theorem cert_prf_4 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨1950, 40500, 8, 19, 188000⟩
+      ⟨1985, 40450, 8, 19, 188000⟩
       (initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true :=
+  cc_to_certB (cc_initiateCoreC S b true (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_hkdfPrfInitPlug S b))
 
 private theorem cert_prf_5 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨1950, 40500, 8, 19, 188000⟩
+      ⟨1985, 40450, 8, 19, 188000⟩
       (initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true :=
+  cc_to_certB (cc_initiateCoreC S b false (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_hkdfPrfInitPlug S b))
 
 private theorem cert_prf_6 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨2050, 38000, 6, 15, 174000⟩
+      ⟨2085, 37600, 6, 15, 174000⟩
       (acceptCoreC S b true
         (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
         (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true :=
+  cc_to_certB (cc_acceptCoreC S b true (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_hkdfPrfDecPlug S b))
 
 private theorem cert_prf_7 (S : Setup) (b : QueryBudget) :
     compCertB (canonChalTagB Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
-      ⟨1950, 36000, 6, 14, 176000⟩
+      ⟨1985, 35800, 6, 14, 176000⟩
       (acceptCoreC S b false
         (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
         (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true :=
+  cc_to_certB (cc_acceptCoreC S b false (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (ec_of_eq rfl) (cc_hkdfPrfDecPlug S b))
 
 /-! ### 7.3. Exported `redOpsB`, `RedQueriesIn`, and `compKSB` theorems -/
 
@@ -2144,8 +3096,8 @@ theorem hndlKemCcaActiveRed_handle_ksb (S : Setup) (b : QueryBudget)
   show compKSB _ (hndlKemCcaHandleC S b roMode allowRevealDh) = true
   refine compKSB_mono (B := KStats.dispatch14
       ⟨280, 4500, 1, 2, 6000⟩ ⟨280, 3100, 0, 0, 4000⟩ ⟨750, 15000, 11, 7, 58000⟩
-      ⟨350, 6100, 1, 2, 26000⟩ ⟨1600, 32000, 5, 15, 136000⟩ ⟨1600, 32000, 5, 15, 136000⟩
-      ⟨1850, 34000, 3, 14, 146000⟩ ⟨1750, 32000, 3, 13, 148000⟩ ⟨1100, 13600, 0, 0, 79000⟩
+      ⟨350, 6100, 1, 2, 26000⟩ ⟨1610, 32400, 5, 15, 136000⟩ ⟨1610, 32400, 5, 15, 136000⟩
+      ⟨1850, 34300, 3, 14, 146000⟩ ⟨1750, 32500, 3, 13, 148000⟩ ⟨1100, 13600, 0, 0, 79000⟩
       ⟨20, 1000, 0, 1, 0⟩ ⟨130, 1600, 0, 0, 0⟩ ⟨1060, 13200, 0, 0, 79000⟩
       ⟨250, 3900, 0, 2, 2000⟩ ⟨340, 4200, 0, 0, 16000⟩)
     ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
@@ -2178,8 +3130,8 @@ theorem hndlHkdfPrfActiveRed_handle_ksb (S : Setup) (b : QueryBudget)
   show compKSB _ (hndlHkdfPrfHandleC S b roMode allowRevealDh) = true
   refine compKSB_mono (B := KStats.dispatch14
       ⟨280, 4500, 1, 2, 6000⟩ ⟨280, 3100, 0, 0, 4000⟩ ⟨600, 12500, 9, 6, 52000⟩
-      ⟨350, 6100, 1, 2, 26000⟩ ⟨1950, 40500, 8, 19, 188000⟩ ⟨1950, 40500, 8, 19, 188000⟩
-      ⟨2050, 38000, 6, 15, 174000⟩ ⟨1950, 36000, 6, 14, 176000⟩ ⟨1100, 13600, 0, 0, 79000⟩
+      ⟨350, 6100, 1, 2, 26000⟩ ⟨1985, 40450, 8, 19, 188000⟩ ⟨1985, 40450, 8, 19, 188000⟩
+      ⟨2085, 37600, 6, 15, 174000⟩ ⟨1985, 35800, 6, 14, 176000⟩ ⟨1100, 13600, 0, 0, 79000⟩
       ⟨20, 1000, 0, 1, 0⟩ ⟨130, 1600, 0, 0, 0⟩ ⟨1060, 13200, 0, 0, 79000⟩
       ⟨250, 3900, 0, 2, 2000⟩ ⟨340, 4200, 0, 0, 16000⟩)
     ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
@@ -2337,157 +3289,234 @@ private theorem activeM_le_hndlMaxConst (S : Setup) (b : QueryBudget) :
     activeMSess, hndlKemDecQueryBudget, hndlHkdfPrfQueryBudget, kyberPkLen, kyberCtLen]
   omega
 
+private theorem cl_wkE {M : ℕ} {Γ : List (Ty pqAtomicSig)} {σ τ : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ τ} (h : exprConstsLe M e) : exprConstsLe M (wkE (σ := σ) e) :=
+  (exprConstsLe_rename M e _).mpr h
+
+private theorem cl_bind {C : ChallengerOracle} {M : ℕ} {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {m : Comp pqAtomicOps (pqAuthChalIface C) Γ t}
+    {k : Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u}
+    (hm : compConstsLe M m) (hk : compConstsLe M k) : compConstsLe M (.bind m k) := ⟨hm, hk⟩
+
+private theorem cl_let {C : ChallengerOracle} {M : ℕ} {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ t}
+    {k : Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u}
+    (he : exprConstsLe M e) (hk : compConstsLe M k) : compConstsLe M (.bind (.ret e) k) := ⟨he, hk⟩
+
+private theorem cl_ite {C : ChallengerOracle} {M : ℕ} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {b : Expr pqAtomicOps Γ .bool}
+    {c d : Comp pqAtomicOps (pqAuthChalIface C) Γ t}
+    (hb : exprConstsLe M b) (hc : compConstsLe M c) (hd : compConstsLe M d) :
+    compConstsLe M (.ite b c d) := ⟨hb, hc, hd⟩
+
+private theorem cl_caseOpt {C : ChallengerOracle} {M : ℕ} {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.opt t)}
+    {n : Comp pqAtomicOps (pqAuthChalIface C) Γ u}
+    {s : Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u}
+    (he : exprConstsLe M e) (hn : compConstsLe M n) (hs : compConstsLe M s) :
+    compConstsLe M (.caseOpt e n s) := ⟨he, hn, hs⟩
+
+private theorem cl_guardOnline {C : ChallengerOracle} {S : Setup} {b : QueryBudget} {M : ℕ}
+    {qT : Ty pqAtomicSig}
+    {body : Var [qT, hndlStateT S, keyIndQT S] qT →
+            Var [qT, hndlStateT S, keyIndQT S] (hndlStateT S) →
+            Comp pqAtomicOps (pqAuthChalIface C) [qT, hndlStateT S, keyIndQT S]
+              (.prod keyIndRT (hndlStateT S))}
+    (hOn : activeMOn S b ≤ M) (hb : compConstsLe M (body .zero (.succ .zero))) :
+    compConstsLe M (guardOnline (C := C) S b body) :=
+  ⟨⟨trivial, hOn⟩, hb, trivial, trivial⟩
+
+private theorem cl_incOnState {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
+    {st : Expr pqAtomicOps Γ (hndlStateT S)} (h1 : 1 ≤ M) (hst : exprConstsLe M st) :
+    exprConstsLe M (incOnState st) :=
+  ⟨hst, hst, hst, trivial, trivial, trivial, trivial, trivial, ⟨⟨trivial, h1⟩, trivial⟩, trivial⟩
+
+private theorem cl_ret_incOn {C : ChallengerOracle} {S : Setup} {Γ Γ₀ : List (Ty pqAtomicSig)}
+    [HExt Γ₀ Γ] {M : ℕ} {st : Var Γ₀ (hndlStateT S)} (h1 : 1 ≤ M) :
+    compConstsLe M (.ret (I := pqAuthChalIface C) (.pair rNone (incOnState (hv (Δ := Γ) st)))) :=
+  ⟨trivial, cl_incOnState h1 trivial⟩
+
+private theorem cl_mkState {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19}
+    (h1 : exprConstsLe M a1) (h2 : exprConstsLe M a2) (h3 : exprConstsLe M a3) (h4 : exprConstsLe M a4)
+    (h5 : exprConstsLe M a5) (h6 : exprConstsLe M a6) (h7 : exprConstsLe M a7) (h8 : exprConstsLe M a8)
+    (h9 : exprConstsLe M a9) (h10 : exprConstsLe M a10) (h11 : exprConstsLe M a11) (h12 : exprConstsLe M a12)
+    (h13 : exprConstsLe M a13) (h14 : exprConstsLe M a14) (h15 : exprConstsLe M a15) (h16 : exprConstsLe M a16)
+    (h17 : exprConstsLe M a17) (h18 : exprConstsLe M a18) (h19 : exprConstsLe M a19) :
+    exprConstsLe M (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) :=
+  ⟨⟨⟨h1, h2, h3, h4⟩, h5, h6⟩, ⟨h7, h8, h9⟩, h10, h11, h12, h13, ⟨h14, h15, h16, h17, h18⟩, h19⟩
+
+private theorem cl_eSidEq {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
+    {a b : Expr pqAtomicOps Γ (sidT S)} (ha : exprConstsLe M a) (hb : exprConstsLe M b) :
+    exprConstsLe M (eSidEq S a b) :=
+  ⟨ha, ⟨cl_wkE hb, ⟨⟨trivial, trivial⟩, trivial, trivial⟩, trivial⟩, trivial,
+    ⟨cl_wkE (cl_wkE hb), trivial, trivial, ⟨⟨trivial, trivial⟩, trivial, trivial⟩, trivial⟩, trivial,
+    ⟨cl_wkE (cl_wkE (cl_wkE hb)), trivial, trivial, trivial, trivial,
+      ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, trivial, trivial⟩, trivial⟩,
+    ⟨cl_wkE (cl_wkE (cl_wkE hb)), trivial, trivial, trivial, trivial, trivial,
+      ⟨trivial, trivial⟩, ⟨trivial, trivial⟩, trivial, trivial⟩⟩
+
+private theorem cl_ePartnerKeysEq {Γ : List (Ty pqAtomicSig)} {M : ℕ}
+    {a b : Expr pqAtomicOps Γ partnerKeysT} (ha : exprConstsLe M a) (hb : exprConstsLe M b) :
+    exprConstsLe M (ePartnerKeysEq a b) :=
+  ⟨⟨ha, hb⟩, ⟨ha, hb⟩, ⟨ha, hb⟩, ⟨ha, ⟨hb, trivial, trivial⟩, cl_wkE hb, trivial, trivial, trivial⟩,
+    ⟨ha, hb⟩, ⟨ha, hb⟩, ha, hb⟩
+
+private theorem cl_eFindHonestPrin {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
+    {prins pkP8} (hId : M_id ≤ M) (hp : exprConstsLe M prins) (hk : exprConstsLe M pkP8) :
+    exprConstsLe M (eFindHonestPrin (Γ := Γ) M_id prins pkP8) :=
+  ⟨hId, hp, cl_wkE hk, trivial⟩
+
+private theorem cl_eIsHonestUncorrupted {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
+    {prins pkP8} (hId : M_id ≤ M) (hp : exprConstsLe M prins) (hk : exprConstsLe M pkP8) :
+    exprConstsLe M (eIsHonestUncorrupted (Γ := Γ) M_id prins pkP8) :=
+  ⟨cl_eFindHonestPrin hId hp hk, trivial, trivial⟩
+
+private theorem cl_eResolveSigPk {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
+    {prins ikB ikBP8} (hId : M_id ≤ M) (hp : exprConstsLe M prins) (hik : exprConstsLe M ikB)
+    (hp8 : exprConstsLe M ikBP8) :
+    exprConstsLe M (eResolveSigPk (Γ := Γ) M_id prins ikB ikBP8) :=
+  ⟨cl_eFindHonestPrin hId hp hp8, hik, trivial⟩
+
+private theorem cl_eIsAdvReg {Γ : List (Ty pqAtomicSig)} {M M_on : ℕ}
+    {adv pkP8} (hOn : M_on ≤ M) (ha : exprConstsLe M adv) (hk : exprConstsLe M pkP8) :
+    exprConstsLe M (eIsAdvReg (Γ := Γ) M_on adv pkP8) :=
+  ⟨hOn, ha, cl_wkE hk, trivial⟩
+
+private theorem cl_eIsSpkRevealed {Γ : List (Ty pqAtomicSig)} {M M_spk : ℕ}
+    {spks pkP8} (hSpk : M_spk ≤ M) (hs : exprConstsLe M spks) (hk : exprConstsLe M pkP8) :
+    exprConstsLe M (eIsSpkRevealed (Γ := Γ) M_spk spks pkP8) :=
+  ⟨hSpk, hs, trivial, cl_wkE hk, trivial⟩
+
+private theorem cl_eKoskBundleOk {Γ : List (Ty pqAtomicSig)} {M M_id M_spk M_opk M_on : ℕ}
+    {prins spks opks adv ikBP8 spkBP8 opkBP8?}
+    (hId : M_id ≤ M) (hSpk : M_spk ≤ M) (hOpk : M_opk ≤ M) (hOn : M_on ≤ M)
+    (hp : exprConstsLe M prins) (hs : exprConstsLe M spks) (ho : exprConstsLe M opks)
+    (ha : exprConstsLe M adv) (h1 : exprConstsLe M ikBP8) (h2 : exprConstsLe M spkBP8)
+    (h3 : exprConstsLe M opkBP8?) :
+    exprConstsLe M (eKoskBundleOk (Γ := Γ) M_id M_spk M_opk M_on prins spks opks adv ikBP8 spkBP8 opkBP8?) :=
+  ⟨⟨⟨cl_eFindHonestPrin hId hp h1, trivial, trivial⟩, trivial, cl_eIsAdvReg hOn ha h1⟩,
+    ⟨⟨⟨hSpk, hs, cl_wkE h2, trivial⟩, trivial, cl_eIsAdvReg hOn ha h2⟩,
+      h3, trivial, ⟨hOpk, cl_wkE ho, trivial, trivial⟩, trivial, cl_eIsAdvReg hOn (cl_wkE ha) trivial⟩⟩
+
+private theorem cl_eKoskSenderOk {Γ : List (Ty pqAtomicSig)} {M M_id M_on : ℕ}
+    {prins adv ikAP8} (hId : M_id ≤ M) (hOn : M_on ≤ M)
+    (hp : exprConstsLe M prins) (ha : exprConstsLe M adv) (hk : exprConstsLe M ikAP8) :
+    exprConstsLe M (eKoskSenderOk (Γ := Γ) M_id M_on prins adv ikAP8) :=
+  ⟨⟨cl_eFindHonestPrin hId hp hk, trivial, trivial⟩, trivial, cl_eIsAdvReg hOn ha hk⟩
+
+private theorem cl_eCheckBundleProv {Γ : List (Ty pqAtomicSig)} {M M_id M_spk M_opk : ℕ}
+    {prins spks opks ikBP8 spkBP8 opkBP8? pqspkB}
+    (hId : M_id ≤ M) (hSpk : M_spk ≤ M) (hOpk : M_opk ≤ M)
+    (hp : exprConstsLe M prins) (hs : exprConstsLe M spks) (ho : exprConstsLe M opks)
+    (h1 : exprConstsLe M ikBP8) (h2 : exprConstsLe M spkBP8) (h3 : exprConstsLe M opkBP8?)
+    (h4 : exprConstsLe M pqspkB) :
+    exprConstsLe M (eCheckBundleProv (Γ := Γ) M_id M_spk M_opk prins spks opks ikBP8 spkBP8 opkBP8? pqspkB) :=
+  ⟨cl_eFindHonestPrin hId hp h1, ⟨trivial, trivial, trivial⟩, trivial,
+    ⟨hSpk, cl_wkE (cl_wkE hs), ⟨trivial, trivial⟩, cl_wkE (cl_wkE (cl_wkE h2)), trivial⟩,
+    ⟨cl_wkE (cl_wkE h3), trivial, hOpk, cl_wkE (cl_wkE (cl_wkE ho)), ⟨trivial, trivial⟩, trivial, trivial⟩,
+    hSpk, cl_wkE (cl_wkE hs), ⟨trivial, trivial⟩, cl_wkE (cl_wkE (cl_wkE h4)), trivial⟩
+
+private theorem cl_eFirstSlotBelow {Γ : List (Ty pqAtomicSig)} {M M_send : ℕ}
+    {revSlots bIdx kCutoff ct} (hS : M_send ≤ M) (h1 : exprConstsLe M revSlots)
+    (h2 : exprConstsLe M bIdx) (h3 : exprConstsLe M kCutoff) (h4 : exprConstsLe M ct) :
+    exprConstsLe M (eFirstSlotBelow (Γ := Γ) M_send revSlots bIdx kCutoff ct) :=
+  ⟨hS, h1, trivial, trivial,
+    ⟨⟨⟨⟨⟨hS, cl_wkE (cl_wkE h2)⟩, trivial⟩, cl_wkE (cl_wkE h3)⟩, cl_wkE (cl_wkE h4), trivial⟩,
+      trivial, trivial⟩,
+    trivial⟩
+
+private theorem cl_eFirstSlot {Γ : List (Ty pqAtomicSig)} {M M_send : ℕ}
+    {revSlots ct} (hS : M_send ≤ M) (h1 : exprConstsLe M revSlots) (h2 : exprConstsLe M ct) :
+    exprConstsLe M (eFirstSlot (Γ := Γ) M_send revSlots ct) :=
+  ⟨hS, h1, trivial, trivial, ⟨⟨cl_wkE (cl_wkE h2), trivial⟩, trivial, trivial⟩, trivial⟩
+
+private theorem cl_eFindPrfCache {Γ : List (Ty pqAtomicSig)} {M M_sess : ℕ}
+    {cache bIdx sIdx dh1 dh2 dh3 dh4?} (hS : M_sess ≤ M) (h0 : exprConstsLe M cache)
+    (h1 : exprConstsLe M bIdx) (h2 : exprConstsLe M sIdx) (h3 : exprConstsLe M dh1)
+    (h4 : exprConstsLe M dh2) (h5 : exprConstsLe M dh3) (h6 : exprConstsLe M dh4?) :
+    exprConstsLe M (eFindPrfCache (Γ := Γ) M_sess cache bIdx sIdx dh1 dh2 dh3 dh4?) :=
+  ⟨⟨hS, h0, ⟨⟨⟨trivial, cl_wkE h1, cl_wkE h2⟩, trivial, cl_wkE h1, cl_wkE h2⟩, trivial,
+    ⟨cl_wkE (cl_wkE h3), trivial⟩, ⟨cl_wkE (cl_wkE h4), trivial⟩, ⟨cl_wkE (cl_wkE h5), trivial⟩,
+    cl_wkE (cl_wkE h6), ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial⟩⟩, trivial, trivial⟩
+
 private theorem exprConstsLe_eAllTestedCleanMode (S : Setup) (b : QueryBudget) (useRo : Bool)
     {Γ : List (Ty pqAtomicSig)} (st : Expr pqAtomicOps Γ (hndlStateT S))
     (hst : exprConstsLe (hndlMaxConst S b) st) :
     exprConstsLe (hndlMaxConst S b) (eAllTestedCleanMode S b useRo st) := by
-  have hm := activeM_le_hndlMaxConst S b
-  cases useRo <;>
-    simp only [eAllTestedCleanMode, eOr, ePartnerKeysEq, ePbEq, eOptPb32Eq,
-      eIsHonestUncorrupted, eFindHonestPrin, eIsSpkRevealed, pqOp, wkE,
-      stInitSess, stRespSess, stPrins, stSpks, stKeys, stSess,
-      isTested, isFresh, isSpkHon, isOpkHon, isPqHon, isRev, isPKeys,
-      rsTested, rsSenderHon, rsRev, rsPKeys,
-      pkIkAP8, pkPeerIkP8, pkSpkP8, pkOpkP8?, pkEkA, pkPqspk, pkKemCt,
-      peIkP8, peCorr, seSpkPkP8, seRev,
-      Bool.false_eq_true, ↓reduceIte,
-      exprConstsLe, exprConstsLe_rename, hst, hm, and_true]
+  obtain ⟨_, _, _, _, _, _, hId, hSpk, _, hSend, hRecv, _, _, _⟩ := activeM_le_hndlMaxConst S b
+  have hCorr : ∀ {Δ} {s : Expr pqAtomicOps Δ (initSessT S)} {st' : Expr pqAtomicOps Δ (hndlStateT S)},
+      exprConstsLe (hndlMaxConst S b) st' → exprConstsLe (hndlMaxConst S b) s →
+      exprConstsLe (hndlMaxConst S b)
+        (if useRo then
+           .and (isFresh s)
+             (eOr (eIsHonestUncorrupted (activeMId S b) (stPrins st') (pkPeerIkP8 (isPKeys s)))
+               (eOr (.and (isSpkHon s) (.not (eIsSpkRevealed (activeMSpk S b) (stSpks st') (pkSpkP8 (isPKeys s)))))
+                    (isOpkHon s)))
+         else .and (isFresh s) (isPqHon s)) := by
+    intro Δ s st' hst' hs; cases useRo
+    · exact ⟨hs, hs⟩
+    · exact ⟨hs, cl_eIsHonestUncorrupted hId hst' hs, trivial, ⟨hs, cl_eIsSpkRevealed hSpk hst' hs⟩, trivial, hs⟩
+  exact ⟨⟨hSend, hst, trivial, cl_wkE hst, hCorr trivial trivial, trivial, hRecv, trivial,
+      cl_ePartnerKeysEq (cl_wkE trivial) trivial, trivial, trivial⟩,
+    ⟨hRecv, hst, trivial, cl_wkE hst, trivial, trivial,
+      ⟨hSend, trivial, cl_ePartnerKeysEq trivial (cl_wkE trivial)⟩,
+      ⟨hSend, trivial, cl_ePartnerKeysEq trivial (cl_wkE trivial), trivial, hCorr (cl_wkE trivial) trivial⟩,
+      by cases useRo
+         · exact trivial
+         · exact ⟨cl_eIsHonestUncorrupted hId trivial trivial, cl_eIsSpkRevealed hSpk trivial trivial⟩⟩⟩
 
 private theorem compConstsLe_hndlFinishC {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (hybridCheck : Bool) :
     compConstsLe (hndlMaxConst S b) (hndlFinishC (C := C) S b hybridCheck) := by
-  cases hybridCheck <;>
-    simp only [hndlFinishC, eAllTestedClean, eBoolEq, sampBool, stSecb, stCtrl,
-      Bool.false_eq_true, ↓reduceIte,
-      compConstsLe, exprConstsLe, and_true]
+  refine cl_ite ?_ ⟨trivial, trivial, trivial⟩ trivial
+  cases hybridCheck
   · exact exprConstsLe_eAllTestedCleanMode S b false _ trivial
   · exact ⟨exprConstsLe_eAllTestedCleanMode S b true _ trivial,
       exprConstsLe_eAllTestedCleanMode S b false _ trivial⟩
 
 private theorem compConstsLe_sampBytes32 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} (M : ℕ) :
-    compConstsLe M (sampBytes32 (C := C) (Γ := Γ)) := by
-  simp only [sampBytes32, bindV, pqOp, hv, compConstsLe, exprConstsLe, and_self]
+    compConstsLe M (sampBytes32 (C := C) (Γ := Γ)) := ⟨trivial, trivial⟩
 
 private theorem compConstsLe_sampRandom64 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} (M : ℕ) :
-    compConstsLe M (sampRandom64 (C := C) (Γ := Γ)) := by
-  simp only [sampRandom64, bindV, pqOp, hv, compConstsLe, exprConstsLe, compConstsLe_sampBytes32,
-    and_self]
+    compConstsLe M (sampRandom64 (C := C) (Γ := Γ)) :=
+  ⟨compConstsLe_sampBytes32 M, compConstsLe_sampBytes32 M, trivial, trivial⟩
 
 private theorem compConstsLe_sampDRKey96 {C : ChallengerOracle} {Γ : List (Ty pqAtomicSig)} (M : ℕ) :
-    compConstsLe M (sampDRKey96 (C := C) (Γ := Γ)) := by
-  simp only [sampDRKey96, bindV, hv, compConstsLe, exprConstsLe, compConstsLe_sampBytes32, and_self]
+    compConstsLe M (sampDRKey96 (C := C) (Γ := Γ)) :=
+  ⟨compConstsLe_sampBytes32 M, compConstsLe_sampBytes32 M, compConstsLe_sampBytes32 M, trivial, trivial, trivial⟩
 
-private theorem exprConstsLe_incOnState {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
-    (st : Expr pqAtomicOps Γ (hndlStateT S)) :
-    exprConstsLe M (incOnState st) ↔ 1 ≤ M ∧ exprConstsLe M st := by
-  simp only [incOnState, incOnCtrl, stReplay, stCtrl, exprConstsLe, and_true, true_and]
-  exact ⟨fun ⟨h1, _, _, h2⟩ => ⟨h2, h1⟩, fun ⟨h2, h1⟩ => ⟨h1, h1, h1, h2⟩⟩
+private theorem cl_deriveRealHkdfC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    {M : ℕ} (dh1 dh2 dh3 ss : Var Γ₀ (PB 32)) (dh4? : Var Γ₀ (.opt (PB 32))) :
+    compConstsLe M (deriveRealHkdfC (C := C) (Γ := Γ) dh1 dh2 dh3 ss dh4?) :=
+  cl_caseOpt trivial
+    ⟨⟨⟨⟨trivial, trivial⟩, trivial⟩, trivial⟩, trivial⟩
+    ⟨⟨⟨⟨⟨trivial, trivial⟩, trivial⟩, trivial⟩, trivial⟩, trivial⟩
 
-private theorem exprConstsLe_eSidEq {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
-    (a b : Expr pqAtomicOps Γ (sidT S)) :
-    exprConstsLe M (eSidEq S a b) ↔ exprConstsLe M a ∧ exprConstsLe M b := by
-  simp only [eSidEq, pqOp, wkE, exprConstsLe, exprConstsLe_rename, and_true, true_and, and_self]
+private theorem cl_genNormalSlotsC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    {M M_send : ℕ} (hSend : M_send ≤ M) (h0 : 0 ≤ M) (h1 : 1 ≤ M) (pqPk : Var Γ₀ (PB 1568)) :
+    compConstsLe M (genNormalSlotsC (C := C) (Γ := Γ) M_send pqPk) :=
+  cl_bind
+    ⟨hSend, ⟨h0, trivial⟩,
+      cl_bind (compConstsLe_sampBytes32 M) <| cl_bind (compConstsLe_sampBytes32 M) <|
+      cl_bind ⟨trivial, trivial⟩ <|
+      cl_caseOpt trivial ⟨⟨trivial, h1⟩, trivial⟩
+        ⟨cl_wkE ⟨trivial, h1⟩, ⟨trivial, trivial, trivial, trivial⟩, trivial⟩⟩
+    trivial
 
-private theorem exprConstsLe_ePartnerKeysEq {Γ : List (Ty pqAtomicSig)} {M : ℕ}
-    (a b : Expr pqAtomicOps Γ partnerKeysT) :
-    exprConstsLe M (ePartnerKeysEq a b) ↔ exprConstsLe M a ∧ exprConstsLe M b := by
-  simp only [ePartnerKeysEq, ePbEq, eOptPb32Eq, pqOp, wkE, pkIkAP8, pkPeerIkP8, pkSpkP8, pkOpkP8?,
-    pkEkA, pkPqspk, pkKemCt, exprConstsLe, exprConstsLe_rename, and_true, and_self]
-
-private theorem exprConstsLe_mkState {S : Setup} {Γ : List (Ty pqAtomicSig)} {M : ℕ}
-    (a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) :
-    exprConstsLe M (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) ↔
-      exprConstsLe M a1 ∧ exprConstsLe M a2 ∧ exprConstsLe M a3 ∧ exprConstsLe M a4 ∧
-      exprConstsLe M a5 ∧ exprConstsLe M a6 ∧ exprConstsLe M a7 ∧ exprConstsLe M a8 ∧
-      exprConstsLe M a9 ∧ exprConstsLe M a10 ∧ exprConstsLe M a11 ∧ exprConstsLe M a12 ∧
-      exprConstsLe M a13 ∧ exprConstsLe M a14 ∧ exprConstsLe M a15 ∧ exprConstsLe M a16 ∧
-      exprConstsLe M a17 ∧ exprConstsLe M a18 ∧ exprConstsLe M a19 := by
-  simp only [mkState, exprConstsLe, and_assoc]
-
-private theorem exprConstsLe_eFindHonestPrin {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
-    (prins pkP8) :
-    exprConstsLe M (eFindHonestPrin (Γ := Γ) M_id prins pkP8) ↔
-      M_id ≤ M ∧ exprConstsLe M prins ∧ exprConstsLe M pkP8 := by
-  simp only [eFindHonestPrin, ePbEq, pqOp, peIkP8, wkE, exprConstsLe, exprConstsLe_rename, and_true]
-
-private theorem exprConstsLe_eIsHonestUncorrupted {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
-    (prins pkP8) :
-    exprConstsLe M (eIsHonestUncorrupted (Γ := Γ) M_id prins pkP8) ↔
-      M_id ≤ M ∧ exprConstsLe M prins ∧ exprConstsLe M pkP8 := by
-  simp only [eIsHonestUncorrupted, peCorr, exprConstsLe, exprConstsLe_eFindHonestPrin, and_true]
-
-private theorem exprConstsLe_eResolveSigPk {Γ : List (Ty pqAtomicSig)} {M M_id : ℕ}
-    (prins ikB ikBP8) :
-    exprConstsLe M (eResolveSigPk (Γ := Γ) M_id prins ikB ikBP8) ↔
-      (M_id ≤ M ∧ exprConstsLe M prins ∧ exprConstsLe M ikBP8) ∧ exprConstsLe M ikB := by
-  simp only [eResolveSigPk, peIk, exprConstsLe, exprConstsLe_eFindHonestPrin, and_true]
-
-private theorem exprConstsLe_eIsAdvReg {Γ : List (Ty pqAtomicSig)} {M M_on : ℕ} (adv pkP8) :
-    exprConstsLe M (eIsAdvReg (Γ := Γ) M_on adv pkP8) ↔
-      M_on ≤ M ∧ exprConstsLe M adv ∧ exprConstsLe M pkP8 := by
-  simp only [eIsAdvReg, ePbEq, pqOp, wkE, exprConstsLe, exprConstsLe_rename, and_true]
-
-private theorem exprConstsLe_eKoskBundleOk {Γ : List (Ty pqAtomicSig)} {M M_id M_spk M_opk M_on : ℕ}
-    (prins spks opks adv ikBP8 spkBP8 opkBP8?) :
-    exprConstsLe M (eKoskBundleOk (Γ := Γ) M_id M_spk M_opk M_on prins spks opks adv ikBP8 spkBP8 opkBP8?) ↔
-      M_id ≤ M ∧ M_spk ≤ M ∧ M_opk ≤ M ∧ M_on ≤ M ∧
-      exprConstsLe M prins ∧ exprConstsLe M spks ∧ exprConstsLe M opks ∧ exprConstsLe M adv ∧
-      exprConstsLe M ikBP8 ∧ exprConstsLe M spkBP8 ∧ exprConstsLe M opkBP8? := by
-  simp only [eKoskBundleOk, eOr, ePbEq, pqOp, seSpkPkP8, oeOpkPkP8, wkE, exprConstsLe,
-    exprConstsLe_rename, exprConstsLe_eFindHonestPrin, exprConstsLe_eIsAdvReg, and_true, true_and]
-  exact ⟨fun ⟨⟨⟨hId, hp, h1⟩, hOn, ha, _⟩, ⟨⟨hSpk, hs, h2⟩, _⟩, h3, ⟨hOpk, ho⟩, _⟩ =>
-      ⟨hId, hSpk, hOpk, hOn, hp, hs, ho, ha, h1, h2, h3⟩,
-    fun ⟨hId, hSpk, hOpk, hOn, hp, hs, ho, ha, h1, h2, h3⟩ =>
-      ⟨⟨⟨hId, hp, h1⟩, hOn, ha, h1⟩, ⟨⟨hSpk, hs, h2⟩, hOn, ha, h2⟩, h3, ⟨hOpk, ho⟩, hOn, ha⟩⟩
-
-private theorem exprConstsLe_eKoskSenderOk {Γ : List (Ty pqAtomicSig)} {M M_id M_on : ℕ}
-    (prins adv ikAP8) :
-    exprConstsLe M (eKoskSenderOk (Γ := Γ) M_id M_on prins adv ikAP8) ↔
-      M_id ≤ M ∧ M_on ≤ M ∧ exprConstsLe M prins ∧ exprConstsLe M adv ∧ exprConstsLe M ikAP8 := by
-  simp only [eKoskSenderOk, eOr, exprConstsLe, exprConstsLe_eFindHonestPrin,
-    exprConstsLe_eIsAdvReg, and_true, true_and]
-  exact ⟨fun ⟨⟨hId, hp, hk⟩, hOn, ha, _⟩ => ⟨hId, hOn, hp, ha, hk⟩,
-    fun ⟨hId, hOn, hp, ha, hk⟩ => ⟨⟨hId, hp, hk⟩, hOn, ha, hk⟩⟩
-
-private theorem exprConstsLe_eCheckBundleProv {Γ : List (Ty pqAtomicSig)} {M M_id M_spk M_opk : ℕ}
-    (prins spks opks ikBP8 spkBP8 opkBP8? pqspkB) :
-    exprConstsLe M (eCheckBundleProv (Γ := Γ) M_id M_spk M_opk prins spks opks ikBP8 spkBP8 opkBP8? pqspkB) ↔
-      M_id ≤ M ∧ M_spk ≤ M ∧ M_opk ≤ M ∧
-      exprConstsLe M prins ∧ exprConstsLe M spks ∧ exprConstsLe M opks ∧
-      exprConstsLe M ikBP8 ∧ exprConstsLe M spkBP8 ∧ exprConstsLe M opkBP8? ∧ exprConstsLe M pqspkB := by
-  simp only [eCheckBundleProv, ePbEq, pqOp, seSpkPkP8, sePqPk, oeOpkPkP8, wkE, exprConstsLe,
-    exprConstsLe_rename, exprConstsLe_eFindHonestPrin, and_true, true_and]
-  exact ⟨fun ⟨⟨hId, hp, h1⟩, ⟨hSpk, hs, h2⟩, ⟨h3, hOpk, ho⟩, _, _, h4⟩ =>
-      ⟨hId, hSpk, hOpk, hp, hs, ho, h1, h2, h3, h4⟩,
-    fun ⟨hId, hSpk, hOpk, hp, hs, ho, h1, h2, h3, h4⟩ =>
-      ⟨⟨hId, hp, h1⟩, ⟨hSpk, hs, h2⟩, ⟨h3, hOpk, ho⟩, hSpk, hs, h4⟩⟩
-
-private theorem exprConstsLe_eFirstSlotBelow {Γ : List (Ty pqAtomicSig)} {M M_send : ℕ}
-    (revSlots bIdx kCutoff ct) :
-    exprConstsLe M (eFirstSlotBelow (Γ := Γ) M_send revSlots bIdx kCutoff ct) ↔
-      M_send ≤ M ∧ exprConstsLe M revSlots ∧ exprConstsLe M bIdx ∧
-      exprConstsLe M kCutoff ∧ exprConstsLe M ct := by
-  simp only [eFirstSlotBelow, ePbEq, pqOp, ksSIdx, ksCt, wkE, exprConstsLe, exprConstsLe_rename,
-    and_true, true_and]
-  exact ⟨fun ⟨hS, h1, ⟨⟨_, h2⟩, h3⟩, h4⟩ => ⟨hS, h1, h2, h3, h4⟩,
-    fun ⟨hS, h1, h2, h3, h4⟩ => ⟨hS, h1, ⟨⟨hS, h2⟩, h3⟩, h4⟩⟩
-
-private theorem exprConstsLe_eFirstSlot {Γ : List (Ty pqAtomicSig)} {M M_send : ℕ}
-    (revSlots ct) :
-    exprConstsLe M (eFirstSlot (Γ := Γ) M_send revSlots ct) ↔
-      M_send ≤ M ∧ exprConstsLe M revSlots ∧ exprConstsLe M ct := by
-  simp only [eFirstSlot, ePbEq, pqOp, ksCt, wkE, exprConstsLe, exprConstsLe_rename,
-    and_true, true_and]
-
-private theorem exprConstsLe_eFindPrfCache {Γ : List (Ty pqAtomicSig)} {M M_sess : ℕ}
-    (cache bIdx sIdx dh1 dh2 dh3 dh4?) :
-    exprConstsLe M (eFindPrfCache (Γ := Γ) M_sess cache bIdx sIdx dh1 dh2 dh3 dh4?) ↔
-      M_sess ≤ M ∧ exprConstsLe M cache ∧ exprConstsLe M bIdx ∧ exprConstsLe M sIdx ∧
-      exprConstsLe M dh1 ∧ exprConstsLe M dh2 ∧ exprConstsLe M dh3 ∧ exprConstsLe M dh4? := by
-  simp only [eFindPrfCache, eNat2Eq, ePbEq, eOptPb32Eq, pqOp, wkE, exprConstsLe, exprConstsLe_rename,
-    and_true, true_and]
-  exact ⟨fun ⟨hS, h0, ⟨⟨h1, h2⟩, _⟩, h3, h4, h5, h6⟩ => ⟨hS, h0, h1, h2, h3, h4, h5, h6⟩,
-    fun ⟨hS, h0, h1, h2, h3, h4, h5, h6⟩ => ⟨hS, h0, ⟨⟨h1, h2⟩, h1, h2⟩, h3, h4, h5, h6⟩⟩
+private theorem cl_genChalSlotsC {C : ChallengerOracle} {Γ Γ₀ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    {M M_send : ℕ} (hSend : M_send ≤ M) (h0 : 0 ≤ M) (h1 : 1 ≤ M)
+    (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat) :
+    compConstsLe M (genChalSlotsC (C := C) (Γ := Γ) M_send pkStar ctStar ssStar sStar) :=
+  cl_bind
+    ⟨hSend, ⟨h0, trivial⟩,
+      cl_ite ⟨trivial, trivial⟩
+        ⟨⟨trivial, h1⟩, ⟨trivial, trivial, trivial, trivial⟩, trivial⟩
+        (cl_bind (compConstsLe_sampBytes32 M) <| cl_bind (compConstsLe_sampBytes32 M) <|
+         cl_bind ⟨trivial, trivial⟩ <|
+         cl_caseOpt trivial ⟨⟨trivial, h1⟩, trivial⟩
+           ⟨⟨trivial, h1⟩, ⟨trivial, trivial, trivial, trivial⟩, trivial⟩)⟩
+    trivial
 
 private theorem compConstsLe_shared_arms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh : Bool) :
@@ -2500,88 +3529,127 @@ private theorem compConstsLe_shared_arms {C : ChallengerOracle} (S : Setup) (b :
     compConstsLe (hndlMaxConst S b) (revealSessionKeyArm (C := C) S b) ∧
     compConstsLe (hndlMaxConst S b) (registerKeyArm (C := C) S b) ∧
     compConstsLe (hndlMaxConst S b) (revealSpkSkArm (C := C) S b) := by
-  have hm := activeM_le_hndlMaxConst S b
+  obtain ⟨_, h1, h32, _, _, hOn, hId, hSpk, hOpk, hSend, hRecv, _, _, _⟩ := activeM_le_hndlMaxConst S b
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp only [initPrinArm, guardOnline, bindV, qPrim, hv, wkE, eOr, eFinVal, pqOp, rNone, rInitPrin,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess,
-      stRespSess, stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn,
-      stCtrs, stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, compConstsLe_sampBytes32,
-      exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
-  · simp only [corruptIKArm, guardOnline, caseOptV, hv, wkE, eFinVal, pqOp, rNone, rCorr,
-      peSec, peIk, peIkP8, stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv,
-      stInitSess, stRespSess, stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar,
-      stChalIn, stCtrs, stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_incOnState, exprConstsLe_mkState,
-      hm, and_self]
-  · simp only [genOPKArm, guardOnline, bindV, qPrim, hv, wkE, eOr, eNat3Eq, eNat2Eq, eFinVal, pqOp,
-      rNone, rPk, stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv,
-      stInitSess, stRespSess, stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar,
-      stChalIn, stCtrs, stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, compConstsLe_sampBytes32,
-      exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
-  · simp only [testSessionArm, guardOnline, caseOptV, hv, wkE, rNone, rDrKey,
-      isSid, isFresh, isSpkHon, isOpkHon, isPqHon, isRev, isTested, isDkReal, isDkRand,
-      rsSid, rsSenderHon, rsTested, rsRev, rsDkReal, rsDkRand,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_eSidEq,
-      exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
-  · cases roMode <;>
-      simp only [roQueryArm, bindV, qPrim, hv, rNone, rDrKey, Bool.false_eq_true, ↓reduceIte,
-        compConstsLe, exprConstsLe, and_self]
-  · cases allowRevealDh <;>
-      simp only [revealDhSecretsArm, guardOnline, hv, rNone, rDhSecrets, peSec, seSpkSk, oeOpkSk,
-        isEkSk, stKeys, stSess, stCtrl, stPrins, stSpks, stOpks, stInitSess, stCtrs, stOnCnt,
-        Bool.false_eq_true, ↓reduceIte, compConstsLe, exprConstsLe, exprConstsLe_incOnState,
-        hm, and_self]
-  · simp only [revealSessionKeyArm, guardOnline, caseOptV, hv, wkE, rNone, rDrKey,
-      isSid, isFresh, isSpkHon, isOpkHon, isPqHon, isTested, isDkReal,
-      rsSid, rsSenderHon, rsTested, rsDkReal,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_eSidEq,
-      exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
-  · simp only [registerKeyArm, guardOnline, bindV, qPrim, hv, ePbLen, pqOp, rNone, rPk,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
-  · simp only [revealSpkSkArm, guardOnline, caseOptV, hv, wkE, eNat2Eq, eFinVal, pqOp, rNone, rSpkSk,
-      seSpkSk, sePqSk, sePqPk, seSlots,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_incOnState, exprConstsLe_mkState,
-      hm, and_self]
+  · -- initPrinArm
+    exact cl_guardOnline hOn <|
+      cl_ite ⟨⟨hId, trivial, trivial, cl_wkE trivial⟩, trivial, trivial, hId⟩ (cl_ret_incOn h1) <|
+      cl_bind (compConstsLe_sampBytes32 _) <| cl_bind trivial <| cl_bind trivial <|
+      ⟨⟨trivial, trivial⟩, cl_mkState ⟨⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+  · -- corruptIKArm
+    exact cl_guardOnline hOn <|
+      cl_caseOpt ⟨hId, trivial, trivial, cl_wkE trivial⟩ (cl_ret_incOn h1) <|
+      ⟨⟨trivial, trivial⟩, cl_mkState ⟨hId, trivial, ⟨trivial, cl_wkE trivial⟩, ⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+  · -- genOPKArm
+    exact cl_guardOnline hOn <|
+      cl_ite ⟨⟨hOpk, trivial, ⟨trivial, cl_wkE ⟨trivial, trivial, trivial⟩⟩,
+          ⟨trivial, cl_wkE ⟨trivial, trivial, trivial⟩⟩, trivial, cl_wkE ⟨trivial, trivial, trivial⟩⟩,
+        trivial, trivial, hOpk⟩ (cl_ret_incOn h1) <|
+      cl_bind (compConstsLe_sampBytes32 _) <| cl_bind trivial <| cl_bind trivial <|
+      ⟨trivial, cl_mkState trivial trivial ⟨⟨⟨trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+  · -- testSessionArm
+    exact cl_guardOnline hOn <|
+      cl_caseOpt ⟨hSend, trivial, cl_eSidEq trivial (cl_wkE trivial)⟩
+        (cl_caseOpt ⟨hRecv, trivial, cl_eSidEq trivial (cl_wkE trivial)⟩ (cl_ret_incOn h1) <|
+          cl_ite ⟨trivial, trivial, trivial⟩
+            ⟨⟨trivial, trivial, trivial⟩, cl_mkState trivial trivial trivial trivial trivial
+              ⟨hRecv, trivial, cl_eSidEq trivial (cl_wkE trivial), ⟨⟨trivial, trivial, trivial, trivial⟩, trivial⟩, trivial⟩
+              trivial trivial trivial trivial trivial trivial trivial
+              ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+            (cl_ret_incOn h1)) <|
+      cl_ite ⟨trivial, trivial, trivial⟩
+        ⟨⟨trivial, trivial, trivial⟩, cl_mkState trivial trivial trivial trivial
+          ⟨hSend, trivial, cl_eSidEq trivial (cl_wkE trivial),
+            ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩, trivial⟩
+          trivial trivial trivial trivial trivial trivial trivial trivial
+          ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+        (cl_ret_incOn h1)
+  · -- roQueryArm
+    cases roMode
+    · exact ⟨trivial, trivial⟩
+    · exact cl_bind trivial ⟨trivial, trivial⟩
+  · -- revealDhSecretsArm
+    refine cl_guardOnline hOn ?_
+    cases allowRevealDh
+    · exact cl_ret_incOn h1
+    · exact ⟨⟨⟨hId, trivial, trivial⟩, ⟨hSpk, trivial, trivial⟩, ⟨hOpk, trivial, trivial⟩, ⟨hSend, trivial, trivial⟩⟩,
+        cl_incOnState h1 trivial⟩
+  · -- revealSessionKeyArm
+    exact cl_guardOnline hOn <|
+      cl_caseOpt ⟨hSend, trivial, cl_eSidEq trivial (cl_wkE trivial)⟩
+        (cl_caseOpt ⟨hRecv, trivial, cl_eSidEq trivial (cl_wkE trivial)⟩ (cl_ret_incOn h1) <|
+          cl_ite trivial (cl_ret_incOn h1) <|
+          ⟨trivial, cl_mkState trivial trivial trivial trivial trivial
+            ⟨hRecv, trivial, cl_eSidEq trivial (cl_wkE trivial), ⟨⟨trivial, trivial, trivial, trivial⟩, trivial⟩, trivial⟩
+            trivial trivial trivial trivial trivial trivial trivial
+            ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩) <|
+      cl_ite trivial (cl_ret_incOn h1) <|
+      ⟨trivial, cl_mkState trivial trivial trivial trivial
+        ⟨hSend, trivial, cl_eSidEq trivial (cl_wkE trivial),
+          ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
+  · -- registerKeyArm
+    exact cl_guardOnline hOn <|
+      cl_ite ⟨trivial, h32⟩
+        (cl_bind trivial <| cl_bind trivial <|
+          ⟨trivial, cl_mkState trivial trivial trivial ⟨trivial, trivial⟩
+            trivial trivial trivial trivial trivial trivial trivial trivial trivial
+            ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩)
+        (cl_ret_incOn h1)
+  · -- revealSpkSkArm
+    exact cl_guardOnline hOn <|
+      cl_caseOpt ⟨hSpk, trivial, ⟨trivial, cl_wkE ⟨trivial, trivial⟩⟩, trivial, cl_wkE ⟨trivial, trivial⟩⟩
+        (cl_ret_incOn h1) <|
+      ⟨trivial, cl_mkState trivial
+        ⟨hSpk, trivial, ⟨⟨trivial, cl_wkE ⟨trivial, trivial⟩⟩, trivial, cl_wkE ⟨trivial, trivial⟩⟩,
+          ⟨trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩
 
 private theorem compConstsLe_genSpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (embedChal : Bool) :
     compConstsLe (hndlMaxConst S b) (genSpkArm (C := C) S b embedChal) := by
-  have hm := activeM_le_hndlMaxConst S b
-  cases embedChal <;>
-    simp only [genSpkArm, genNormalSlotsC, genChalSlotsC, guardOnline, bindV, letV, caseOptV, qPrim,
-      hv, wkE, wkV, eOr, eNat2Eq, eFinVal, eU32OfNat, eEmptyPb, eEncodeEC1569, eEncodeKEM1569, pqOp,
-      rNone, rBundle, peSec, peIk, Bool.false_eq_true, ↓reduceIte,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stPrfCache, stOnCnt, stSpkCnt, stSendCnt, stRecvCnt, stRemChal,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, compConstsLe_sampBytes32,
-      compConstsLe_sampRandom64, exprConstsLe_incOnState, exprConstsLe_mkState, hm, and_self]
+  obtain ⟨h0, h1, _, _, _, hOn, hId, hSpk, _, hSend, _, _, _, _⟩ := activeM_le_hndlMaxConst S b
+  exact cl_guardOnline hOn <|
+    cl_ite ⟨⟨hSpk, trivial, ⟨trivial, cl_wkE ⟨trivial, trivial⟩⟩, trivial, cl_wkE ⟨trivial, trivial⟩⟩,
+      trivial, trivial, hSpk⟩ (cl_ret_incOn h1) <|
+    cl_caseOpt ⟨hId, trivial, trivial, cl_wkE trivial⟩ (cl_ret_incOn h1) <|
+    cl_bind (compConstsLe_sampBytes32 _) <| cl_bind trivial <| cl_bind trivial <|
+    cl_bind (compConstsLe_sampRandom64 _) <| cl_bind ⟨trivial, trivial, trivial⟩ <|
+    cl_bind (by
+      cases embedChal
+      · exact cl_bind (compConstsLe_sampRandom64 _) <| cl_bind trivial <| cl_let trivial <|
+          cl_bind (cl_genNormalSlotsC hSend h0 h1 _) ⟨trivial, trivial, trivial⟩
+      · exact cl_ite ⟨trivial, trivial⟩
+          (cl_let trivial <| cl_let trivial <| cl_let trivial <| cl_let trivial <|
+            cl_bind (cl_genChalSlotsC hSend h0 h1 _ _ _ _) ⟨trivial, trivial, trivial⟩)
+          (cl_bind (compConstsLe_sampRandom64 _) <| cl_bind trivial <| cl_let trivial <|
+            cl_bind (cl_genNormalSlotsC hSend h0 h1 _) ⟨trivial, trivial, trivial⟩)) <|
+    cl_bind (compConstsLe_sampRandom64 _) <| cl_bind ⟨trivial, trivial, trivial⟩ <|
+    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩,
+      cl_mkState trivial
+        ⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial⟩, trivial⟩
+        trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        ⟨trivial, h1⟩ ⟨trivial, h1⟩ trivial trivial trivial trivial⟩
 
 private theorem compConstsLe_initiateCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (isOpk : Bool) {qT : Ty pqAtomicSig}
     (mkSid : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S))
     (getU : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id))
     (getBu : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ bundleT)
-    (hSid : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (mkSid e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hU : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getU e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hBu : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getBu e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
+    (hSid : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (mkSid e))
+    (hU : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getU e))
+    (hBu : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getBu e))
     (kdfPlug :
       ∀ {Δ : List (Ty pqAtomicSig)},
         (st : Var Δ (hndlStateT S)) → (bu : Var Δ bundleT) →
@@ -2591,20 +3659,45 @@ private theorem compConstsLe_initiateCoreC {C : ChallengerOracle} (S : Setup) (b
     (hPlug : ∀ {Δ} st bu dh1 dh2 dh3 dh4?,
       compConstsLe (hndlMaxConst S b) (kdfPlug (Δ := Δ) st bu dh1 dh2 dh3 dh4?)) :
     compConstsLe (hndlMaxConst S b) (initiateCoreC (C := C) S b isOpk mkSid getU getBu kdfPlug) := by
-  have hm := activeM_le_hndlMaxConst S b
-  cases isOpk <;>
-    simp only [initiateCoreC, guardOnline, bindV, letV, caseOptV, qPrim, hv, wkE, wkV,
-      eFinVal, ePbLen, eEncodeEC1569, eEncodeKEM1569, pqOp, Bool.false_eq_true, ↓reduceIte,
-      buIkB, buSpkId, buSpkB, buSpkSig, buOpkB?, buPqspkId, buPqspkB, buPqspkSig,
-      rNone, rHdr, rInitUnfresh, peSec, peIk, peIkP8, isSid, rsPKeys, rsDkRand,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stOnCnt, stSpkCnt, stSendCnt, stRecvCnt,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, compConstsLe_sampBytes32,
-      compConstsLe_sampDRKey96, exprConstsLe_eSidEq, exprConstsLe_ePartnerKeysEq,
-      exprConstsLe_eKoskBundleOk, exprConstsLe_eResolveSigPk, exprConstsLe_eIsHonestUncorrupted,
-      exprConstsLe_eFindHonestPrin, exprConstsLe_eCheckBundleProv, exprConstsLe_mkState,
-      exprConstsLe_incOnState, hSid, hU, hBu, hPlug, hm, and_self]
+  obtain ⟨_, h1, h32, hPk, _, hOn, hId, hSpk, hOpk, hSend, hRecv, _, _, _⟩ := activeM_le_hndlMaxConst S b
+  have hOpkMode : ∀ {Δ} (bu : Var Δ bundleT),
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then Expr.caseOpt (buOpkB? (hv (Δ := Δ) bu)) (.bool false) (.bool true)
+         else .caseOpt (buOpkB? (hv (Δ := Δ) bu)) (.bool true) (.bool false)) := by
+    intro _ _; cases isOpk <;> exact ⟨trivial, trivial, trivial⟩
+  exact cl_guardOnline hOn <|
+    cl_let (hSid trivial) <| cl_let (hBu trivial) <|
+    cl_ite ⟨hOpkMode _, ⟨⟨trivial, h32⟩, ⟨trivial, h32⟩, ⟨trivial, hPk⟩, trivial, trivial, trivial, h32⟩,
+        ⟨trivial, hSend⟩, hSend, trivial, cl_eSidEq trivial (cl_wkE trivial)⟩
+      (cl_caseOpt ⟨hId, trivial, trivial, cl_wkE (hU trivial)⟩ (cl_ret_incOn h1) <|
+       cl_bind trivial <| cl_bind trivial <|
+       cl_bind (cl_caseOpt trivial trivial (cl_bind trivial trivial)) <|
+       cl_ite (cl_eKoskBundleOk hId hSpk hOpk hOn trivial trivial trivial trivial trivial trivial trivial)
+         (cl_let (cl_eResolveSigPk hId trivial trivial trivial) <|
+          cl_bind ⟨trivial, trivial, trivial⟩ <| cl_bind ⟨trivial, trivial, trivial⟩ <|
+          cl_ite ⟨trivial, trivial⟩
+            (cl_bind (compConstsLe_sampBytes32 _) <| cl_bind trivial <|
+             cl_bind ⟨trivial, trivial⟩ <| cl_bind ⟨trivial, trivial⟩ <| cl_bind ⟨trivial, trivial⟩ <|
+             cl_bind (cl_caseOpt trivial trivial (cl_bind ⟨trivial, trivial⟩ trivial)) <|
+             cl_bind (hPlug _ _ _ _ _ _) <|
+             cl_caseOpt trivial (cl_ret_incOn h1) <|
+             cl_let trivial <| cl_let trivial <| cl_let trivial <| cl_let trivial <|
+             cl_let ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩ <|
+             cl_bind (cl_caseOpt ⟨hRecv, trivial, cl_ePartnerKeysEq (cl_wkE trivial) trivial⟩
+               (compConstsLe_sampDRKey96 _) trivial) <|
+             cl_let (cl_eIsHonestUncorrupted hId trivial trivial) <|
+             cl_let (cl_eCheckBundleProv hId hSpk hOpk trivial trivial trivial trivial trivial trivial trivial) <|
+             ⟨⟨cl_eFindHonestPrin hId trivial trivial,
+                ⟨trivial, trivial, trivial, trivial, ⟨trivial, trivial, trivial⟩, trivial, trivial⟩,
+                cl_wkE ⟨trivial, trivial, trivial, ⟨trivial, trivial, trivial⟩, trivial, trivial⟩⟩,
+              cl_mkState trivial trivial trivial trivial
+                ⟨⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩,
+                  trivial, trivial, trivial, trivial⟩, trivial⟩
+                trivial trivial trivial trivial trivial trivial trivial trivial
+                ⟨trivial, h1⟩ trivial ⟨trivial, h1⟩ trivial trivial trivial⟩)
+            (cl_ret_incOn h1))
+         (cl_ret_incOn h1))
+      (cl_ret_incOn h1)
 
 private theorem compConstsLe_acceptCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (isOpk : Bool) {qT : Ty pqAtomicSig}
@@ -2613,16 +3706,16 @@ private theorem compConstsLe_acceptCoreC {C : ChallengerOracle} (S : Setup) (b :
     (getJ : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_recv))
     (getOL : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ .nat)
     (getHdr : ∀ {Δ : List (Ty pqAtomicSig)}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ hdrT)
-    (hSid : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (mkSid e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hK : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getK e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hJ : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getJ e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hOL : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getOL e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
-    (hHdr : ∀ {Δ} (e : Expr pqAtomicOps Δ qT), exprConstsLe (hndlMaxConst S b) (getHdr e) ↔
-      exprConstsLe (hndlMaxConst S b) e)
+    (hSid : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (mkSid e))
+    (hK : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getK e))
+    (hJ : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getJ e))
+    (hOL : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getOL e))
+    (hHdr : ∀ {Δ} {e : Expr pqAtomicOps Δ qT}, exprConstsLe (hndlMaxConst S b) e →
+      exprConstsLe (hndlMaxConst S b) (getHdr e))
     (decKdfPlug :
       ∀ {Δ : List (Ty pqAtomicSig)},
         (st : Var Δ (hndlStateT S)) → (bEntry : Var Δ spkEntryT) → (hdr : Var Δ hdrT) →
@@ -2633,21 +3726,115 @@ private theorem compConstsLe_acceptCoreC {C : ChallengerOracle} (S : Setup) (b :
       compConstsLe (hndlMaxConst S b) (decKdfPlug (Δ := Δ) st bEntry hdr dh1 dh2 dh3 dh4?)) :
     compConstsLe (hndlMaxConst S b)
       (acceptCoreC (C := C) S b isOpk mkSid getK getJ getOL getHdr decKdfPlug) := by
-  have hm := activeM_le_hndlMaxConst S b
-  cases isOpk <;>
-    simp only [acceptCoreC, guardOnline, bindV, letV, caseOptV, qPrim, hv, wkE, wkV,
-      eNat2Eq, eNat3Eq, eFinVal, ePbLen, ePbEq, eU32Eq, eU32OfNat, eOptU32Eq,
-      eZero32, eEmptyPb, pqOp, Bool.false_eq_true, ↓reduceIte,
-      hdIkAPk, hdEkAPk, hdSpkId, hdOpkId?, hdPqspkId, hdKemCt,
-      rNone, rAcceptFresh, rDrKey, peSec, peIkP8,
-      seSpkSk, seSpkPkP8, sePqPk, oeOpkSk, oeOpkPk, oeOpkPkP8, oeCons, isPKeys, isDkRand,
-      stKeys, stSess, stReplay, stCtrl, stPrins, stSpks, stOpks, stAdv, stInitSess, stRespSess,
-      stUsedOpk, stUsedNoOpk, stSeenTriples, stSecb, stBStar, stSStar, stChalIn, stCtrs,
-      stOnCnt, stSpkCnt, stSendCnt, stRecvCnt,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, compConstsLe_sampDRKey96,
-      exprConstsLe_ePartnerKeysEq, exprConstsLe_eKoskSenderOk, exprConstsLe_eFindHonestPrin,
-      exprConstsLe_mkState, exprConstsLe_incOnState,
-      hSid, hK, hJ, hOL, hHdr, hPlug, hm, and_self]
+  obtain ⟨_, h1, h32, _, hCt, hOn, hId, hSpk, hOpk, hSend, hRecv, _, _, _⟩ := activeM_le_hndlMaxConst S b
+  have hOpkIdOk : ∀ {Δ} (hdr : Var Δ hdrT) (olVal : Var Δ .nat),
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then eOptU32Eq (hdOpkId? (hv (Δ := Δ) hdr)) (.some (eU32OfNat (hv (Δ := Δ) olVal)))
+         else eOptU32Eq (hdOpkId? (hv (Δ := Δ) hdr)) .none) := by
+    intro _ _ _; cases isOpk <;> exact ⟨trivial, ⟨trivial, trivial, trivial⟩, cl_wkE trivial, trivial, trivial, trivial⟩
+  have hUsedOk : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3 : Expr pqAtomicOps Δ (.prod .nat (.prod .nat .nat))),
+      exprConstsLe (hndlMaxConst S b) k3 →
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then .not (.anyB (activeMRecv S b) (stUsedOpk (hv (Δ := Δ) st)) (eNat3Eq (.var .zero) (wkE k3)))
+         else .not (.anyB (activeMRecv S b) (stUsedNoOpk (hv (Δ := Δ) st)) (eNat3Eq (.var .zero) (wkE k3)))) := by
+    intro _ _ _ hk; cases isOpk <;> exact ⟨hRecv, trivial, ⟨trivial, cl_wkE hk⟩, ⟨trivial, cl_wkE hk⟩, trivial, cl_wkE hk⟩
+  have hOpkLk : ∀ {Δ} (st : Var Δ (hndlStateT S)) (kVal jVal olVal : Var Δ .nat),
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then
+           Expr.caseOpt (.findB (activeMOpk S b) (stOpks (hv (Δ := Δ) st))
+             (eNat3Eq (.fst (.var .zero))
+               (.pair (wkE (hv (Δ := Δ) kVal)) (.pair (wkE (hv (Δ := Δ) jVal)) (wkE (hv (Δ := Δ) olVal))))))
+             .none (.ite (oeCons (.snd (.var .zero))) .none (.some (.snd (.var .zero))))
+         else .some (.pair (eEmptyPb 32) (.pair (eEmptyPb 32) (.pair (eEmptyPb 32) (.bool false))))) := by
+    intro _ _ _ _ _; cases isOpk
+    · exact ⟨trivial, trivial, trivial, trivial⟩
+    · exact ⟨⟨hOpk, trivial, ⟨trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩,
+        ⟨trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩,
+        trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩, trivial, trivial, trivial, trivial⟩
+  have hDh4 : ∀ {Δ} (oEntry : Var Δ opkEntryT) (hdr : Var Δ hdrT),
+      compConstsLe (hndlMaxConst S b)
+        (if isOpk then
+           bindV (C := C) (qPrim .x25519 (.pair (oeOpkSk (hv (Δ := Δ) oEntry)) (hdEkAPk (hv (Δ := Δ) hdr)))) fun d4 =>
+             .ret (.some (hv d4))
+         else .ret .none) := by
+    intro _ _ _; cases isOpk
+    · exact trivial
+    · exact cl_bind ⟨trivial, trivial⟩ trivial
+  have hOpkP8 : ∀ {Δ} (oEntry : Var Δ opkEntryT),
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then Expr.some (oeOpkPkP8 (hv (Δ := Δ) oEntry)) else .none) := by
+    intro _ _; cases isOpk <;> exact trivial
+  have hOpks' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (kVal jVal olVal : Var Δ .nat),
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then
+           Expr.mapB (activeMOpk S b) (stOpks (hv (Δ := Δ) st))
+             (.ite (eNat3Eq (.fst (.var .zero))
+                 (.pair (wkE (hv (Δ := Δ) kVal)) (.pair (wkE (hv (Δ := Δ) jVal)) (wkE (hv (Δ := Δ) olVal)))))
+               (.pair (.fst (.var .zero))
+                 (.pair (oeOpkSk (.snd (.var .zero)))
+                   (.pair (oeOpkPk (.snd (.var .zero)))
+                     (.pair (oeOpkPkP8 (.snd (.var .zero))) (.bool true)))))
+               (.var .zero))
+         else stOpks (hv (Δ := Δ) st)) := by
+    intro _ _ _ _ _; cases isOpk
+    · exact trivial
+    · exact ⟨hOpk, trivial, ⟨⟨trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩,
+        ⟨trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩,
+        trivial, cl_wkE trivial, cl_wkE trivial, cl_wkE trivial⟩,
+        ⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩
+  have hUOpk' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3' : Expr pqAtomicOps Δ (.prod .nat (.prod .nat .nat))),
+      exprConstsLe (hndlMaxConst S b) k3' →
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then .cons k3' (stUsedOpk (hv (Δ := Δ) st)) else stUsedOpk (hv (Δ := Δ) st)) := by
+    intro _ _ _ hk; cases isOpk
+    · exact trivial
+    · exact ⟨hk, trivial⟩
+  have hUNoOpk' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3' : Expr pqAtomicOps Δ (.prod .nat (.prod .nat .nat))),
+      exprConstsLe (hndlMaxConst S b) k3' →
+      exprConstsLe (hndlMaxConst S b)
+        (if isOpk then stUsedNoOpk (hv (Δ := Δ) st) else .cons k3' (stUsedNoOpk (hv (Δ := Δ) st))) := by
+    intro _ _ _ hk; cases isOpk
+    · exact ⟨hk, trivial⟩
+    · exact trivial
+  exact cl_guardOnline hOn <|
+    cl_let (hSid trivial) <| cl_let (hK trivial) <| cl_let (hJ trivial) <| cl_let (hOL trivial) <| cl_let (hHdr trivial) <|
+    cl_ite ⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, hOpkIdOk _ _, ⟨trivial, h32⟩, ⟨trivial, h32⟩, ⟨trivial, hCt⟩, trivial, hRecv⟩,
+        hUsedOk _ _ ⟨trivial, trivial, trivial⟩⟩
+      (cl_bind trivial <|
+       cl_ite (cl_eKoskSenderOk hId hOn trivial trivial trivial)
+         (cl_caseOpt ⟨hId, trivial, trivial, cl_wkE trivial⟩ (cl_ret_incOn h1) <|
+          cl_caseOpt ⟨hSpk, trivial, ⟨trivial, cl_wkE trivial, cl_wkE trivial⟩, trivial, cl_wkE trivial, cl_wkE trivial⟩
+            (cl_ret_incOn h1) <|
+          cl_let trivial <|
+          cl_caseOpt (hOpkLk _ _ _ _) (cl_ret_incOn h1) <|
+          cl_ite ⟨hRecv, trivial, ⟨trivial, cl_wkE trivial⟩, ⟨trivial, cl_wkE trivial⟩, ⟨trivial, cl_wkE trivial⟩,
+              cl_wkE trivial, trivial⟩
+            (cl_bind trivial <|
+             cl_ite trivial
+               (cl_bind ⟨trivial, trivial⟩ <| cl_bind ⟨trivial, trivial⟩ <| cl_bind ⟨trivial, trivial⟩ <|
+                cl_bind (hDh4 _ _) <|
+                cl_ite ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, ⟨trivial, trivial⟩, trivial, trivial, trivial, trivial⟩
+                  (cl_bind (hPlug _ _ _ _ _ _ _) <|
+                   cl_let trivial <| cl_let trivial <|
+                   cl_caseOpt trivial
+                     ⟨trivial, cl_mkState trivial trivial trivial trivial trivial trivial trivial trivial trivial
+                       trivial trivial trivial trivial ⟨trivial, h1⟩ trivial trivial trivial trivial trivial⟩ <|
+                   cl_let ⟨trivial, trivial, trivial, hOpkP8 _, trivial, trivial, trivial⟩ <|
+                   cl_bind (cl_caseOpt ⟨hSend, trivial, cl_ePartnerKeysEq trivial (cl_wkE trivial)⟩
+                     (compConstsLe_sampDRKey96 _) trivial) <|
+                   cl_let ⟨cl_eFindHonestPrin hId trivial trivial, trivial, trivial⟩ <|
+                   ⟨⟨trivial, trivial, trivial⟩,
+                    cl_mkState trivial trivial (hOpks' _ _ _ _) trivial trivial
+                      ⟨⟨⟨trivial, trivial, trivial, trivial⟩, trivial, trivial, trivial⟩, trivial⟩
+                      (hUOpk' _ _ ⟨trivial, trivial, trivial⟩) (hUNoOpk' _ _ ⟨trivial, trivial, trivial⟩)
+                      ⟨⟨trivial, trivial, trivial, trivial⟩, trivial⟩
+                      trivial trivial trivial trivial
+                      ⟨trivial, h1⟩ trivial trivial ⟨trivial, h1⟩ trivial trivial⟩)
+                  (cl_ret_incOn h1))
+               (cl_ret_incOn h1))
+            (cl_ret_incOn h1))
+         (cl_ret_incOn h1))
+      (cl_ret_incOn h1)
 
 theorem hndlKemCcaActiveRed_constsLe (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
@@ -2655,52 +3842,63 @@ theorem hndlKemCcaActiveRed_constsLe (S : Setup) (b : QueryBudget)
     compConstsLe (hndlMaxConst S b) R.init ∧
     compConstsLe (hndlMaxConst S b) R.handle ∧
     compConstsLe (hndlMaxConst S b) R.finish := by
-  have hm := activeM_le_hndlMaxConst S b
-  obtain ⟨h0, h1, h3, h8, h9, h10, h11, h12, h13⟩ :=
+  obtain ⟨h0, h1, _, _, _, _, _, hSpk, _, hSend, _, _, hKemQ, _⟩ := activeM_le_hndlMaxConst S b
+  obtain ⟨hA0, hA1, hA3, hA8, hA9, hA10, hA11, hA12, hA13⟩ :=
     compConstsLe_shared_arms (C := Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.kemCcaOracle)
       S b roMode allowRevealDh
   have hInitPlug : ∀ {Δ} st bu dh1 dh2 dh3 dh4?,
-      compConstsLe (hndlMaxConst S b) (kemCcaInitPlug S b (Δ := Δ) st bu dh1 dh2 dh3 dh4?) := by
-    intro Δ st bu dh1 dh2 dh3 dh4?
-    simp only [kemCcaInitPlug, deriveRealHkdfC, sampBytes32, eBuildSecrets3, eBuildSecrets4,
-      eFX25519, bindV, letV, caseOptV, qPrim, hv, wkE, wkV, ePbEq,
-      pqOp, buPqspkB, seBIdx, sePqPk, seSlots, ksSIdx, ksCt, ksSs0, ksRandSs,
-      stKeys, stCtrl, stSpks, stBStar, stSStar, stCtrs, stSendCnt, stRemChal, stPrfCache,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_eFirstSlotBelow, hm, and_self]
+      compConstsLe (hndlMaxConst S b) (kemCcaInitPlug S b (Δ := Δ) st bu dh1 dh2 dh3 dh4?) := fun _ _ _ _ _ _ =>
+    cl_caseOpt ⟨hSpk, trivial, cl_wkE trivial, trivial⟩
+      (cl_bind (compConstsLe_sampBytes32 _) <| cl_bind ⟨trivial, trivial⟩ <|
+       cl_caseOpt trivial trivial <| cl_let trivial <|
+       cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial, trivial⟩) <|
+    cl_let trivial <|
+    cl_caseOpt ⟨hSend, trivial, trivial, cl_wkE trivial⟩ trivial <|
+    cl_let trivial <|
+    cl_let ⟨cl_eFirstSlotBelow hSend trivial trivial ⟨⟨⟨hSend, trivial⟩, trivial⟩, h1⟩ trivial, trivial, trivial⟩ <|
+    cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial, trivial⟩
   have hDecPlug : ∀ {Δ} st bEntry hdr dh1 dh2 dh3 dh4?,
-      compConstsLe (hndlMaxConst S b) (kemCcaDecPlug S b (Δ := Δ) st bEntry hdr dh1 dh2 dh3 dh4?) := by
-    intro Δ st bEntry hdr dh1 dh2 dh3 dh4?
-    simp only [kemCcaDecPlug, deriveRealHkdfC, eBuildSecrets3, eBuildSecrets4, eFX25519,
-      bindV, letV, caseOptV, qPrim, hv, wkV, pqOp,
-      hdKemCt, seBIdx, sePqSk, seSlots, ksRandSs,
-      stCtrl, stBStar, stSStar, stCtrs, stRemChal, stPrfCache,
-      compConstsLe, exprConstsLe, exprConstsLe_eFirstSlotBelow, hm, and_self]
+      compConstsLe (hndlMaxConst S b) (kemCcaDecPlug S b (Δ := Δ) st bEntry hdr dh1 dh2 dh3 dh4?) := fun _ _ _ _ _ _ _ =>
+    cl_caseOpt (cl_eFirstSlotBelow hSend trivial trivial ⟨⟨⟨hSend, trivial⟩, trivial⟩, h1⟩ trivial)
+      (cl_ite ⟨trivial, trivial⟩
+        (cl_ite ⟨h0, trivial⟩
+          (cl_let ⟨trivial, h1⟩ <| cl_bind trivial <|
+           cl_caseOpt trivial ⟨trivial, trivial, trivial⟩ <|
+           cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩)
+          ⟨trivial, trivial, trivial⟩)
+        (cl_bind ⟨trivial, trivial⟩ <|
+         cl_caseOpt trivial ⟨trivial, trivial, trivial⟩ <|
+         cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩)) <|
+    cl_let trivial <|
+    cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩
   refine ⟨?_, ?_, compConstsLe_hndlFinishC S b hybridCheck⟩
-  · simp only [hndlKemCcaActiveRed, hndlKemCcaInitC, bindV, sampBool, sampIndex, hv,
-      exprConstsLe_mkState, compConstsLe, exprConstsLe, hm, and_self]
-  · refine compConstsLe_dispatchKeyIndQ (hndlMaxConst S b) S trivial
-      h0 h1 (compConstsLe_genSpkArm S b true) h3
-      (compConstsLe_initiateCoreC S b true _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hInitPlug)
-      (compConstsLe_initiateCoreC S b false _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hInitPlug)
-      (compConstsLe_acceptCoreC S b true _ _ _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [eFinVal, pqOp, exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hDecPlug)
-      (compConstsLe_acceptCoreC S b false _ _ _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [eFinVal, pqOp, exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hDecPlug)
-      h8 h9 h10 h11 h12 h13
+  · exact cl_bind trivial <| cl_bind trivial <| cl_bind trivial <|
+      ⟨trivial, cl_mkState trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        trivial trivial trivial trivial h0 h0 h0 h0 hKemQ trivial⟩
+  · dsimp only [hndlKemCcaActiveRed, hndlKemCcaHandleC]
+    refine compConstsLe_dispatchKeyIndQ (hndlMaxConst S b) S trivial
+      hA0 hA1 (compConstsLe_genSpkArm S b true) hA3 ?_ ?_ ?_ ?_
+      hA8 hA9 hA10 hA11 hA12 hA13
+    · refine compConstsLe_initiateCoreC S b true _ _ _ ?_ ?_ ?_ _ hInitPlug
+      · exact fun h => ⟨h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_initiateCoreC S b false _ _ _ ?_ ?_ ?_ _ hInitPlug
+      · exact fun h => ⟨h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_acceptCoreC S b true _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ _ hDecPlug
+      · exact fun h => ⟨h, h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_acceptCoreC S b false _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ _ hDecPlug
+      · exact fun h => ⟨h, h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
 
 theorem hndlHkdfPrfActiveRed_constsLe (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
@@ -2708,61 +3906,73 @@ theorem hndlHkdfPrfActiveRed_constsLe (S : Setup) (b : QueryBudget)
     compConstsLe (hndlMaxConst S b) R.init ∧
     compConstsLe (hndlMaxConst S b) R.handle ∧
     compConstsLe (hndlMaxConst S b) R.finish := by
-  have hm := activeM_le_hndlMaxConst S b
-  obtain ⟨h0, h1, h3, h8, h9, h10, h11, h12, h13⟩ :=
+  obtain ⟨h0, h1, _, _, _, _, _, hSpk, _, hSend, _, hSess, _, hPrfQ⟩ := activeM_le_hndlMaxConst S b
+  obtain ⟨hA0, hA1, hA3, hA8, hA9, hA10, hA11, hA12, hA13⟩ :=
     compConstsLe_shared_arms (C := Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire.hkdfPrfOracle)
       S b roMode allowRevealDh
   have hEvalSlot : ∀ {Δ} st bIdx sMin randSs dh1 dh2 dh3 dh4?,
       compConstsLe (hndlMaxConst S b)
-        (evalSlotKdfPrfC S b (Δ := Δ) st bIdx sMin randSs dh1 dh2 dh3 dh4?) := by
-    intro Δ st bIdx sMin randSs dh1 dh2 dh3 dh4?
-    simp only [evalSlotKdfPrfC, deriveRealHkdfC, sampDRKey96, sampBytes32, eBuildSecrets3,
-      eBuildSecrets4, eFX25519, bindV, letV, caseOptV, qPrim, hv, pqOp,
-      stCtrl, stBStar, stSStar, stCtrs, stRemChal, stPrfCache,
-      compConstsLe, exprConstsLe, exprConstsLe_eFindPrfCache, hm, and_self]
+        (evalSlotKdfPrfC S b (Δ := Δ) st bIdx sMin randSs dh1 dh2 dh3 dh4?) := fun _ _ _ _ _ _ _ _ =>
+    cl_ite ⟨⟨⟨hSend, trivial⟩, trivial⟩, ⟨hSend, trivial⟩, trivial⟩
+      (cl_caseOpt (cl_eFindPrfCache hSess trivial trivial trivial trivial trivial trivial trivial)
+        (cl_bind (compConstsLe_sampDRKey96 _) <|
+         ⟨trivial, trivial, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial, trivial, trivial⟩, trivial⟩, trivial⟩)
+        ⟨trivial, trivial, trivial⟩) <|
+    cl_ite ⟨⟨⟨hSend, trivial⟩, trivial⟩, ⟨hSend, trivial⟩, trivial⟩
+      (cl_ite ⟨h0, trivial⟩
+        (cl_let ⟨trivial, h1⟩ <|
+         cl_bind (cl_caseOpt trivial ⟨trivial, trivial, trivial⟩ ⟨trivial, trivial, trivial, trivial⟩)
+           ⟨trivial, trivial, trivial⟩)
+        (cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩))
+      (cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩)
   have hInitPlug : ∀ {Δ} st bu dh1 dh2 dh3 dh4?,
-      compConstsLe (hndlMaxConst S b) (hkdfPrfInitPlug S b (Δ := Δ) st bu dh1 dh2 dh3 dh4?) := by
-    intro Δ st bu dh1 dh2 dh3 dh4?
-    simp only [hkdfPrfInitPlug, deriveRealHkdfC, sampBytes32, eBuildSecrets3, eBuildSecrets4,
-      eFX25519, bindV, letV, caseOptV, qPrim, hv, wkE, wkV, ePbEq, pqOp,
-      buPqspkB, seBIdx, sePqPk, seSlots, ksSIdx, ksCt, ksRandSs,
-      stKeys, stCtrl, stSpks, stCtrs, stSendCnt, stRemChal, stPrfCache,
-      compConstsLe, exprConstsLe, exprConstsLe_rename, exprConstsLe_eFirstSlot, hEvalSlot, hm,
-      and_self]
+      compConstsLe (hndlMaxConst S b) (hkdfPrfInitPlug S b (Δ := Δ) st bu dh1 dh2 dh3 dh4?) := fun _ _ _ _ _ _ =>
+    cl_caseOpt ⟨hSpk, trivial, cl_wkE trivial, trivial⟩
+      (cl_bind (compConstsLe_sampBytes32 _) <| cl_bind ⟨trivial, trivial⟩ <|
+       cl_caseOpt trivial trivial <| cl_let trivial <|
+       cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial, trivial⟩) <|
+    cl_let trivial <|
+    cl_caseOpt ⟨hSend, trivial, trivial, cl_wkE trivial⟩ trivial <|
+    cl_let trivial <|
+    cl_caseOpt (cl_eFirstSlot hSend trivial trivial) trivial <|
+    cl_let trivial <| cl_let trivial <| cl_let trivial <|
+    cl_bind (hEvalSlot _ _ _ _ _ _ _ _) ⟨trivial, trivial⟩
   have hDecPlug : ∀ {Δ} st bEntry hdr dh1 dh2 dh3 dh4?,
-      compConstsLe (hndlMaxConst S b) (hkdfPrfDecPlug S b (Δ := Δ) st bEntry hdr dh1 dh2 dh3 dh4?) := by
-    intro Δ st bEntry hdr dh1 dh2 dh3 dh4?
-    simp only [hkdfPrfDecPlug, deriveRealHkdfC, eBuildSecrets3, eBuildSecrets4, eFX25519,
-      bindV, letV, caseOptV, qPrim, hv, wkV, pqOp,
-      hdKemCt, seBIdx, sePqSk, seSlots, ksSIdx, ksRandSs,
-      stCtrl, stCtrs, stRemChal, stPrfCache,
-      compConstsLe, exprConstsLe, exprConstsLe_eFirstSlot, hEvalSlot, hm, and_self]
+      compConstsLe (hndlMaxConst S b) (hkdfPrfDecPlug S b (Δ := Δ) st bEntry hdr dh1 dh2 dh3 dh4?) := fun _ _ _ _ _ _ _ =>
+    cl_caseOpt (cl_eFirstSlot hSend trivial trivial)
+      (cl_bind ⟨trivial, trivial⟩ <|
+       cl_caseOpt trivial ⟨trivial, trivial, trivial⟩ <|
+       cl_bind (cl_deriveRealHkdfC _ _ _ _ _) ⟨trivial, trivial, trivial⟩) <|
+    cl_let trivial <| cl_let trivial <| cl_let trivial <|
+    cl_bind (hEvalSlot _ _ _ _ _ _ _ _) ⟨trivial, trivial⟩
   refine ⟨?_, ?_, compConstsLe_hndlFinishC S b hybridCheck⟩
-  · simp only [hndlHkdfPrfActiveRed, hndlHkdfPrfInitC, bindV, sampBool, sampIndex, hv, eEmptyPb,
-      pqOp, exprConstsLe_mkState, compConstsLe, exprConstsLe, hm, and_self]
-  · refine compConstsLe_dispatchKeyIndQ (hndlMaxConst S b) S trivial
-      h0 h1 (compConstsLe_genSpkArm S b false) h3
-      (compConstsLe_initiateCoreC S b true _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hInitPlug)
-      (compConstsLe_initiateCoreC S b false _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hInitPlug)
-      (compConstsLe_acceptCoreC S b true _ _ _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [eFinVal, pqOp, exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hDecPlug)
-      (compConstsLe_acceptCoreC S b false _ _ _ _ _
-        (fun e => by simp only [exprConstsLe, and_self])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [exprConstsLe])
-        (fun e => by simp only [eFinVal, pqOp, exprConstsLe])
-        (fun e => by simp only [exprConstsLe]) _ hDecPlug)
-      h8 h9 h10 h11 h12 h13
+  · exact cl_bind trivial <| cl_bind trivial <| cl_bind trivial <|
+      ⟨trivial, cl_mkState trivial trivial trivial trivial trivial trivial trivial trivial trivial
+        trivial trivial trivial ⟨trivial, trivial, trivial⟩ h0 h0 h0 h0 hPrfQ trivial⟩
+  · dsimp only [hndlHkdfPrfActiveRed, hndlHkdfPrfHandleC]
+    refine compConstsLe_dispatchKeyIndQ (hndlMaxConst S b) S trivial
+      hA0 hA1 (compConstsLe_genSpkArm S b false) hA3 ?_ ?_ ?_ ?_
+      hA8 hA9 hA10 hA11 hA12 hA13
+    · refine compConstsLe_initiateCoreC S b true _ _ _ ?_ ?_ ?_ _ hInitPlug
+      · exact fun h => ⟨h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_initiateCoreC S b false _ _ _ ?_ ?_ ?_ _ hInitPlug
+      · exact fun h => ⟨h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_acceptCoreC S b true _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ _ hDecPlug
+      · exact fun h => ⟨h, h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+    · refine compConstsLe_acceptCoreC S b false _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ _ hDecPlug
+      · exact fun h => ⟨h, h, h⟩
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
+      · exact fun h => h
 
 end StaticCerts
 

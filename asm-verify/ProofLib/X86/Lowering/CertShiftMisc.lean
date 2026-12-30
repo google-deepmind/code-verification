@@ -217,7 +217,8 @@ private theorem cert_envAgrees_killAllFlags_gpr {m : SymLocs} {env xs : List Val
     (hHead : envGet (xs ++ env) 0 = .int .w64 res64)
     (hGprD : rbF.readReg64 d = res64)
     (hGprNe : ∀ r, r ≠ d → rbF.readReg64 r = rb.readReg64 r)
-    (hXmm : ∀ x, rbF.readXmm x = rb.readXmm x) (hDf : rbF.rflags.df = rb.rflags.df) :
+    (hXmm : ∀ x, rbF.readXmm x = rb.readXmm x) (hDf : rbF.rflags.df = rb.rflags.df)
+    (hVecHi : ∀ x, rbF.readYmmHi x = rb.readYmmHi x) :
     x86EnvAgrees (((m.shift n).killAll
       [.flag .cf, .flag .pf, .flag .af, .flag .zf, .flag .sf, .flag .of]).set (.gpr d) 0).toMap (xs ++ env) rbF := by
   change x86EnvAgrees (((m.shift n).killAll
@@ -228,6 +229,7 @@ private theorem cert_envAgrees_killAllFlags_gpr {m : SymLocs} {env xs : List Val
   · intro l hNotU hNotK; cases l with
     | gpr r => simp [x86LocEnv, hGprNe r (fun h => by subst h; simp at hNotU)]
     | xmm x => simp [x86LocEnv, hXmm]
+    | ymmHi x => simp [x86LocEnv, hVecHi]
     | flag f => cases f with
       | df => simp [x86LocEnv, hDf]
       | cf | pf | af | zf | sf | of => simp at hNotK
@@ -253,6 +255,10 @@ private theorem cert_envAgrees_shift_arith_optOf {m : SymLocs} {env xs : List Va
     fun r => by simpa using cert_ag_gpr hAg r (by simp)
   have hAgXmm : ∀ x, rbF.readXmm x = rb.readXmm x := fun x => by
     have := cert_ag_xmm hAg x; cases d? <;> simpa using this
+  have hAgVecHi : ∀ x, rbF.readYmmHi x = rb.readYmmHi x := fun x => by
+    have := cert_ag_vecHi hAg x; cases d? with
+    | none => exact this
+    | some p => exact this
   have hAgCf : rbF.rflags.cf = cfV := by simpa using (cert_ag_cf hAg (by rfl)).symm
   have hAgPf : rbF.rflags.pf = pfV := by simpa using (cert_ag_pf hAg (by rfl)).symm
   have hAgZf : rbF.rflags.zf = zfV := by simpa using (cert_ag_zf hAg (by rfl)).symm
@@ -306,6 +312,7 @@ private theorem cert_envAgrees_shift_arith_optOf {m : SymLocs} {env xs : List Va
       | none => simp [x86LocEnv, hAgGpr]
       | some p => rcases p with ⟨d, vR, res64⟩; simp [x86LocEnv, hAgGpr, cert_readReg64_writeReg64_ne (r := r) (d := d) (fun h => by subst h; simp at hNotU)]
     | xmm x => simp [x86LocEnv, hAgXmm]
+    | ymmHi x => simp [x86LocEnv, hAgVecHi]
     | flag f => cases f with
       | df => simp [x86LocEnv, hAgDf]
       | af | of => simp at hNotK
@@ -616,6 +623,7 @@ private theorem stepShiftInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
                     · intro l hNotU hNotK; cases l with
                       | gpr r => simp [x86LocEnv, hAgGpr, cert_readReg64_writeReg64_ne (r := r) (d := d) (fun h => by subst h; simp at hNotU)]
                       | xmm x => simpa [x86LocEnv] using cert_ag_xmm hAg x
+                      | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
                       | flag f => cases f with
                         | cf => simp at hNotU | of => simp at hNotK
                         | pf => simp [x86LocEnv, ← cert_ag_pf hAg (by rfl), flags]
@@ -710,7 +718,7 @@ private theorem stepShiftInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
                  beq_eq_false_iff_ne.mpr hZ, hSzW, Nat.mod_eq_of_lt hLtW, Nat.not_le.mpr hLtW, Bool.false_eq_true, ↓reduceIte,
                  hShEq, hWriteA, hWriteRes, X86.CpuState.setRFlags, X86.CpuState.setRip, X86.CpuState.writeReg64, hRun, hRipS, hDfS, true_and])
                exact ⟨fun r hr => by simp [X86.CpuState.readReg64, cert_regFile_get_set_ne _ _ hr, hRegGet], by simp [X86.CpuState.readReg64, cert_regFile_get_set_self]⟩)
-        let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
+        let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, vecHi := rb.vecHi, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
         let res0 := X86.execInstPure (.shift op sz (.reg d) .cl) bs.length dummyState
         refine ⟨X86Regs.ofState res0.state, 0#16, res0.undefFlags, fun s hRun hRipS hRb => ?_, fun rbF hAg => ?_⟩
         · have h1 := hResEq s hRun hRipS hRb; have h0 := hResEq dummyState rfl rfl (by cases rb; rfl)
@@ -718,18 +726,20 @@ private theorem stepShiftInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
           have hRegDGet : s.regs.get d = dummyState.regs.get d := by dsimp only [dummyState]; rw [← hRb]; rfl
           have hFlEq0 : s.rflags = dummyState.rflags := by dsimp only [dummyState]; rw [← hRb]; rfl
           have hMxEq0 : s.mxcsr = dummyState.mxcsr := by dsimp only [dummyState]; rw [← hRb]; rfl
+          have hVecEq0 : s.vecHi = dummyState.vecHi := by dsimp only [dummyState]; rw [← hRb]; rfl
           have hFields : (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).undefFlags = res0.undefFlags ∧
               (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.rflags = res0.state.rflags ∧
-              (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.mxcsr = res0.state.mxcsr := by
+              (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.mxcsr = res0.state.mxcsr ∧
+              (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.vecHi = res0.state.vecHi := by
             rcases hSz with rfl | rfl
             · by_cases hZ0 : (dummyState.readReg8 .cl).toNat &&& 63 = 0 <;> rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
                 (dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalShift, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand,
                   X86.CpuState.readRegSize, X86.CpuState.readReg64, X86.CpuState.writeRegSize, X86.CpuState.writeReg64,
-                  X86.CpuState.setRFlags, X86.CpuState.setRip, X86.EvalResult.pure, show (OpSize.Q64 == OpSize.Q64) = true from rfl, hClEq, hRegDGet, hFlEq0, hMxEq0, hZ0])
+                  X86.CpuState.setRFlags, X86.CpuState.setRip, X86.EvalResult.pure, show (OpSize.Q64 == OpSize.Q64) = true from rfl, hClEq, hRegDGet, hFlEq0, hMxEq0, hVecEq0, hZ0])
             · by_cases hZ0 : (dummyState.readReg8 .cl).toNat &&& 31 = 0 <;> rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
                 (dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalShift, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand,
                   X86.CpuState.readRegSize, X86.CpuState.readReg32, X86.CpuState.writeRegSize, X86.CpuState.writeReg32,
-                  X86.CpuState.setRFlags, X86.CpuState.setRip, X86.EvalResult.pure, show (OpSize.D32 == OpSize.Q64) = false from rfl, hClEq, hRegDGet, hFlEq0, hMxEq0, hZ0])
+                  X86.CpuState.setRFlags, X86.CpuState.setRip, X86.EvalResult.pure, show (OpSize.D32 == OpSize.Q64) = false from rfl, hClEq, hRegDGet, hFlEq0, hMxEq0, hVecEq0, hZ0])
           have hGprs : (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.regs = res0.state.regs :=
             cert_regFile_ext fun r => by
               by_cases hr : r = d
@@ -737,20 +747,33 @@ private theorem stepShiftInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
               · exact (h1.2.2.2.2.2.2.2.2.2.1 r hr).trans (h0.2.2.2.2.2.2.2.2.2.1 r hr).symm
           have hXmms : (X86.execInstPure (.shift op sz (.reg d) .cl) bs.length s).state.xmms = res0.state.xmms := by
             rw [h1.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.1]; dsimp only [dummyState]; rw [← hRb]; rfl
-          exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2],
+          exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2.1, hFields.2.2.2],
             h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, hFields.1⟩
         · have h0 := hResEq dummyState rfl rfl (by cases rb; rfl)
           have hAgGpr : ∀ r, rbF.readReg64 r = res0.state.readReg64 r := fun r => cert_ag_gpr hAg r (by simp)
           have hAgXmm : ∀ x, rbF.readXmm x = rb.readXmm x := fun x => by
             rw [cert_ag_xmm hAg x]; simp only [res0, X86Regs.ofState, X86Regs.readXmm, h0.2.2.2.2.2.2.2.2.1]; rfl
+          have hAgVecHi : ∀ x, rbF.readYmmHi x = rb.readYmmHi x := fun x => by
+            rw [cert_ag_vecHi hAg x]
+            have hv : res0.state.vecHi = dummyState.vecHi := by
+              rcases hSz with rfl | rfl
+              · by_cases hZ0 : (dummyState.readReg8 .cl).toNat &&& 63 = 0 <;> rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
+                  (dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalShift, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand,
+                    X86.CpuState.readRegSize, X86.CpuState.readReg64, X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip,
+                    X86.EvalResult.pure, show (OpSize.Q64 == OpSize.Q64) = true from rfl, hZ0])
+              · by_cases hZ0 : (dummyState.readReg8 .cl).toNat &&& 31 = 0 <;> rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
+                  (dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalShift, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand,
+                    X86.CpuState.readRegSize, X86.CpuState.readReg32, X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.CpuState.setRFlags, X86.CpuState.setRip,
+                    X86.EvalResult.pure, show (OpSize.D32 == OpSize.Q64) = false from rfl, hZ0])
+            simp only [X86Regs.ofState, X86Regs.readYmmHi, hv]; rfl
           have hAgDf : rbF.rflags.df = rb.rflags.df := (cert_ag_df hAg).symm.trans h0.2.2.2.2.2.2.2.1
           rcases hSz with rfl | rfl
           · refine ⟨[.int .w64 res64] ++ env, ?_, cert_envAgrees_killAllFlags_gpr hag rfl rfl
-              (by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.2]) (fun r hr => by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.1 r hr]) hAgXmm hAgDf⟩
+              (by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.2]) (fun r hr => by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.1 r hr]) hAgXmm hAgDf hAgVecHi⟩
             rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
               (simp [ops, bop, cert_wpOps_pure_cons, CorePureOp.isDiv, envGetList, hVD, hVC, evalCorePureOp, argAt, Val.asInt, cert_wpOps_nil, res64, resW, aW, cW, w, opSizeW, W.bits]; exact X86.Entails.rfl)
           · refine ⟨[.int .w64 res64, .int .w32 resW, .int .w32 cW, .int .w32 aW] ++ env, ?_, cert_envAgrees_killAllFlags_gpr hag rfl rfl
-              (by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.2]) (fun r hr => by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.1 r hr]) hAgXmm hAgDf⟩
+              (by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.2]) (fun r hr => by rw [hAgGpr, h0.2.2.2.2.2.2.2.2.2.1 r hr]) hAgXmm hAgDf hAgVecHi⟩
             rcases hOp with rfl | rfl | rfl | rfl | rfl <;>
               (simp [ops, bop, cert_wpOps_pure_cons, CorePureOp.isDiv, envGetList, hVD, hVC, evalCorePureOp, argAt, Val.asInt, cert_wpOps_nil, res64, resW, aW, cW, w, opSizeW, W.bits, BitVec.zeroExtend, BitVec.truncate]; exact X86.Entails.rfl)
       cases op <;> cases sz <;> cases dst <;> dsimp only at hStep <;>
@@ -1013,13 +1036,13 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
   unfold stepShldShrdInsn? at hStep
   cases sz <;> cases dst <;> cases cnt <;> try (dsimp only at hStep; cases hStep)
   · rename_i d; dsimp only at hStep; split_step; split_step; split_step; rename_i vD vS vC hD hS hC; unpack_step
-    refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := by cases isLeft <;> rfl) fun rb env k hag => ?_
+    refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := by cases isLeft <;> rfl) (hnoHi32 := by cases isLeft <;> rfl) fun rb env k hag => ?_
     have hVD := cert_lookup_gpr hag hD; have hVS := cert_lookup_gpr hag hS; have hVC := cert_lookup_gpr hag hC
     let d32 := (rb.readReg64 d).truncate 32; let s32 := (rb.readReg64 src).truncate 32
     let c32 := (rb.readReg64 .rcx).truncate 32 &&& 31#32
     let comb32 : BitVec 32 := if isLeft then (d32 <<< c32.toNat) ||| (s32 >>> (32 - c32.toNat)) else (d32 >>> c32.toNat) ||| (s32 <<< (32 - c32.toNat))
     let res32 := if c32 == 0#32 then d32 else comb32; let res64 := res32.zeroExtend 64
-    let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
+    let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, vecHi := rb.vecHi, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
     let res0 := X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length dummyState
     have hLt32 : c32.toNat < 32 := Nat.lt_of_le_of_lt (show c32.toNat ≤ 31 from Nat.and_le_right) (by decide)
     have hEval : ∀ (s : X86.State), s.status = .Running → s.rip = pc → X86Regs.ofState s = rb →
@@ -1073,13 +1096,15 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
       have hRegS : s.regs.get src = dummyState.regs.get src := by simp only [dummyState, ← hRb, X86Regs.ofState]
       have hFlS : s.rflags = dummyState.rflags := by simp only [dummyState, ← hRb, X86Regs.ofState]
       have hMxS : s.mxcsr = dummyState.mxcsr := by simp only [dummyState, ← hRb, X86Regs.ofState]
+      have hVecS : s.vecHi = dummyState.vecHi := by simp only [dummyState, ← hRb, X86Regs.ofState]
       have hFields : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).undefFlags = res0.undefFlags ∧
           (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.rflags = res0.state.rflags ∧
-          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.mxcsr = res0.state.mxcsr := by
+          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.mxcsr = res0.state.mxcsr ∧
+          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.vecHi = res0.state.vecHi := by
         cases isLeft <;>
           ((dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp only [X86.evalShldShrd, X86.readShiftCount, X86.readRmOperand,
              X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.readReg32, hClS, hRegD, hRegS, hFlS, hSzNe, Bool.false_eq_true, ↓reduceIte])
-           split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.CpuState.setRFlags, X86.CpuState.setRip, hFlS, hMxS])
+           split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.CpuState.setRFlags, X86.CpuState.setRip, hFlS, hMxS, hVecS])
       have hGprs : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.regs = res0.state.regs :=
         cert_regFile_ext fun r => by
           by_cases hr : r = d
@@ -1087,7 +1112,7 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           · exact (h1.2.2.2.2.2.2.2.2.2.1 r hr).trans (h0.2.2.2.2.2.2.2.2.2.1 r hr).symm
       have hXmms : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .D32 (.reg d) src .cl) bs.length s).state.xmms = res0.state.xmms := by
         rw [h1.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.1]; simp only [dummyState, ← hRb, X86Regs.ofState]
-      exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2], h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, hFields.1⟩
+      exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2.1, hFields.2.2.2], h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, hFields.1⟩
     · have h0 := hEval dummyState rfl rfl (by cases rb; rfl)
       have hSub32 : (32#32 - c32).toNat % 32 = (32 - c32.toNat) % 32 := by rw [BitVec.toNat_sub]; simp; omega
       have hRes32Eq : (if c32 == 0#32 then d32 else
@@ -1109,7 +1134,13 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
         (by rw [cert_ag_gpr hAg d (by simp)]; exact h0.2.2.2.2.2.2.2.2.2.2)
         (fun r hr => by rw [cert_ag_gpr hAg r (by simp)]; exact h0.2.2.2.2.2.2.2.2.2.1 r hr)
         (fun x => (cert_ag_xmm hAg x).trans (by rw [X86Regs.readXmm, X86Regs.ofState, h0.2.2.2.2.2.2.2.2.1]; rfl))
-        ((cert_ag_df hAg).symm.trans h0.2.2.2.2.2.2.2.1)⟩
+        ((cert_ag_df hAg).symm.trans h0.2.2.2.2.2.2.2.1)
+        (fun x => (cert_ag_vecHi hAg x).trans (by
+          have hv : res0.state.vecHi = dummyState.vecHi := by
+            cases isLeft <;>
+              ((dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp only [X86.evalShldShrd, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.readReg32, show (OpSize.D32 == OpSize.Q64) = false from rfl, Bool.false_eq_true, ↓reduceIte])
+               split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.CpuState.setRFlags, X86.CpuState.setRip])
+          simp only [X86Regs.readYmmHi, X86Regs.ofState, hv]; rfl))⟩
       cases isLeft <;> by_cases hZ : c32 = 0#32
       all_goals
         first
@@ -1127,12 +1158,12 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
              show (rb.readReg64 .rcx).truncate 32 &&& 31#32 = c32 from rfl, beq_eq_false_iff_ne.mpr hZ, res64]
            simp only [r32s, r32t, Bool.false_eq_true, ↓reduceIte] at hEq; rw [hEq]; exact X86.Entails.rfl)
   · rename_i d; dsimp only at hStep; split_step; split_step; split_step; rename_i vD vS vC hD hS hC; unpack_step
-    refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := by cases isLeft <;> rfl) fun rb env k hag => ?_
+    refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := by cases isLeft <;> rfl) (hnoHi32 := by cases isLeft <;> rfl) fun rb env k hag => ?_
     have hVD := cert_lookup_gpr hag hD; have hVS := cert_lookup_gpr hag hS; have hVC := cert_lookup_gpr hag hC
     let d64 := rb.readReg64 d; let s64 := rb.readReg64 src; let c64 := rb.readReg64 .rcx &&& 63#64
     let comb64 : BitVec 64 := if isLeft then (d64 <<< c64.toNat) ||| (s64 >>> (64 - c64.toNat)) else (d64 >>> c64.toNat) ||| (s64 <<< (64 - c64.toNat))
     let res64 := if c64 == 0#64 then d64 else comb64
-    let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
+    let dummyState : X86.State := { regs := rb.regs, rip := pc, rflags := rb.rflags, xmms := rb.xmms, vecHi := rb.vecHi, mxcsr := rb.mxcsr, fsBase := 0#64, gsBase := 0#64, mem := AsmCore.Mem.empty, status := .Running, os := {} }
     let res0 := X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length dummyState
     have hLt64 : c64.toNat < 64 := Nat.lt_of_le_of_lt (show c64.toNat ≤ 63 from Nat.and_le_right) (by decide)
     have hEval : ∀ (s : X86.State), s.status = .Running → s.rip = pc → X86Regs.ofState s = rb →
@@ -1171,13 +1202,15 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
       have hRegS : s.readReg64 src = dummyState.readReg64 src := by simp only [dummyState, ← hRb, X86Regs.ofState]; rfl
       have hFlS : s.rflags = dummyState.rflags := by simp only [dummyState, ← hRb, X86Regs.ofState]
       have hMxS : s.mxcsr = dummyState.mxcsr := by simp only [dummyState, ← hRb, X86Regs.ofState]
+      have hVecS : s.vecHi = dummyState.vecHi := by simp only [dummyState, ← hRb, X86Regs.ofState]
       have hFields : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).undefFlags = res0.undefFlags ∧
           (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.rflags = res0.state.rflags ∧
-          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.mxcsr = res0.state.mxcsr := by
+          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.mxcsr = res0.state.mxcsr ∧
+          (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.vecHi = res0.state.vecHi := by
         cases isLeft <;>
           ((dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp only [X86.evalShldShrd, X86.readShiftCount, X86.readRmOperand,
              X86.writeRmOperand, X86.CpuState.readRegSize, hClS, hRegD, hRegS, hFlS, hSzEq, Bool.false_eq_true, ↓reduceIte])
-           split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip, hFlS, hMxS])
+           split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip, hFlS, hMxS, hVecS])
       have hGprs : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.regs = res0.state.regs :=
         cert_regFile_ext fun r => by
           by_cases hr : r = d
@@ -1185,7 +1218,7 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           · exact (h1.2.2.2.2.2.2.2.2.2.1 r hr).trans (h0.2.2.2.2.2.2.2.2.2.1 r hr).symm
       have hXmms : (X86.execInstPure ((if isLeft then X86.Instr.shld else X86.Instr.shrd) .Q64 (.reg d) src .cl) bs.length s).state.xmms = res0.state.xmms := by
         rw [h1.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.1]; simp only [dummyState, ← hRb, X86Regs.ofState]
-      exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2], h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, hFields.1⟩
+      exact ⟨h1.1, h1.2.1, by simp only [X86Regs.ofState, hGprs, hFields.2.1, hXmms, hFields.2.2.1, hFields.2.2.2], h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1, hFields.1⟩
     · have h0 := hEval dummyState rfl rfl (by cases rb; rfl)
       have hSub64 : (64#64 - c64).toNat % 64 = (64 - c64.toNat) % 64 := by rw [BitVec.toNat_sub]; simp; omega
       have hRes64Eq : (if c64 == 0#64 then d64 else
@@ -1206,7 +1239,13 @@ public theorem stepShldShrdInsn?_sound (ctx : X86L1Ctx x86V4Arch)
         (by rw [cert_ag_gpr hAg d (by simp)]; exact h0.2.2.2.2.2.2.2.2.2.2)
         (fun r hr => by rw [cert_ag_gpr hAg r (by simp)]; exact h0.2.2.2.2.2.2.2.2.2.1 r hr)
         (fun x => (cert_ag_xmm hAg x).trans (by rw [X86Regs.readXmm, X86Regs.ofState, h0.2.2.2.2.2.2.2.2.1]; rfl))
-        ((cert_ag_df hAg).symm.trans h0.2.2.2.2.2.2.2.1)⟩
+        ((cert_ag_df hAg).symm.trans h0.2.2.2.2.2.2.2.1)
+        (fun x => (cert_ag_vecHi hAg x).trans (by
+          have hv : res0.state.vecHi = dummyState.vecHi := by
+            cases isLeft <;>
+              ((dsimp only [res0, X86.execInstPure, X86.execInstWithSvc]; simp only [X86.evalShldShrd, X86.readShiftCount, X86.readRmOperand, X86.writeRmOperand, X86.CpuState.readRegSize, show (OpSize.Q64 == OpSize.Q64) = true from rfl, Bool.false_eq_true, ↓reduceIte])
+               split <;> (try split) <;> simp [X86.EvalResult.pure, X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip])
+          simp only [X86Regs.readYmmHi, X86Regs.ofState, hv]; rfl))⟩
       cases isLeft <;> by_cases hZ : c64 = 0#64
       all_goals
         first
@@ -2027,6 +2066,7 @@ public theorem cert_envAgrees_xmm {m : SymLocs} {rb : X86Regs} {env xs : List Va
     | xmm x =>
         have hNe : x ≠ dst := by intro heq; subst heq; simp at hNotU
         simp [x86LocEnv, cert_readXmm_writeXmm_ne hNe]
+    | ymmHi _ => rfl
 
 private theorem cert_l1_sib_align16_load_xmm (ctx : X86L1Ctx x86V4Arch)
     {pc : BitVec 64} {bs : List (BitVec 8)} {inst : X86.Instr}
@@ -2057,7 +2097,9 @@ private theorem cert_l1_sib_align16_load_xmm (ctx : X86L1Ctx x86V4Arch)
           res.undefGpr = 0#16 ∧ res.undefFlags = X86.RFlagsMask.none) ∧
         (wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tailOps envPost k ⊢
           k (xsT ++ envPost)))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
@@ -2099,7 +2141,7 @@ private theorem cert_l1_sib_align16_load_xmm (ctx : X86L1Ctx x86V4Arch)
   refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeXmm dst vOut, xsT ++ envPost, ?_, ?_, ?_, rfl⟩
   · exact cert_reaches_strip_agreeExcept
       (X86.Reaches.step_mem_read (nextPc := pc + BitVec.ofNat 64 bs.length) (q := dq) (rb := rb)
-        (rb' := rb.writeXmm dst vOut) hext hpos hle15 hdec (hdet := hdet) fun s hRun hRipS hRb hCan hRead =>
+        (rb' := rb.writeXmm dst vOut) hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun s hRun hRipS hRb hCan hRead =>
           hEval s hRun hRipS hRb (by simpa [hLen16] using hCan) (cert_read128_of_memBs hLen16 hRead))
   · simpa only [Val.decodeLE, hAlign, v128, envPost] using hTailWp
   · have hEnvEq : xsT ++ envPost =
@@ -2128,7 +2170,9 @@ public theorem stepCmpxchgAddrOps?_sound (ctx : X86L1Ctx x86V4Arch)
           wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit rest (.int .w64 eff :: (xsA ++ env)) k ∧
         (∀ s : X86.State, s.rip = pc → X86Regs.ofState s = rb → X86.evalAddr s addr bs.length = eff))
     (hStep : stepCmpxchgAddrOps? m sz srcReg aOps nA = some (expOps, nPush, mNext))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc guard
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap expOps := by
   unfold stepCmpxchgAddrOps? at hStep
@@ -2287,7 +2331,7 @@ public theorem stepCmpxchgAddrOps?_sound (ctx : X86L1Ctx x86V4Arch)
                   rw [hMatchedIff]; cases hZf : flags.zf
                   · simp only [Bool.false_eq_true, ↓reduceIte]
                     refine cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_write_ptsTo (nextPc := pc + BitVec.ofNat 64 bs.length)
-                      (rb := rb) (rb' := (rb.writeReg64 .rax finalRax).setRFlags flags) hext hpos hle15 hdec rfl (hdet := hdet) fun s hRun hRipS hRb hCanW hCanR hRead => ?_)
+                      (rb := rb) (rb' := (rb.writeReg64 .rax finalRax).setRFlags flags) hext hpos hle15 hdec rfl (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun s hRun hRipS hRb hCanW hCanR hRead => ?_)
                     obtain ⟨hEff, hRa, hRs, hAcc, hDfS⟩ := hCommon s hRipS hRb hCanR hRead
                     have hCW : s.mem.canWrite eff sz.bytes = true := by rwa [hMemLen, show (opSizeMemW sz).bytes = sz.bytes by cases sz <;> rfl] at hCanW
                     have hWrRax : (s.writeRegSize sz .rax (oldW.zeroExtend 64)).regs = s.regs.set .rax newRax64 := by
@@ -2311,13 +2355,14 @@ public theorem stepCmpxchgAddrOps?_sound (ctx : X86L1Ctx x86V4Arch)
                       · cases sz <;> simp [X86Regs.ofState, X86.CpuState.setRip, X86.CpuState.setRFlags, X86.CpuState.writeRegSize, X86.CpuState.writeReg8, X86.CpuState.writeReg16, X86.CpuState.writeReg32, X86.CpuState.writeReg64, X86Regs.setRFlags, X86Regs.writeReg64, ← hRb]
                       · rfl
                       · cases sz <;> simp [X86Regs.ofState, X86.CpuState.setRip, X86.CpuState.setRFlags, X86.CpuState.writeRegSize, X86.CpuState.writeReg8, X86.CpuState.writeReg16, X86.CpuState.writeReg32, X86.CpuState.writeReg64, X86Regs.setRFlags, X86Regs.writeReg64, ← hRb]
+                      · cases sz <;> simp [X86Regs.ofState, X86.CpuState.setRip, X86.CpuState.setRFlags, X86.CpuState.writeRegSize, X86.CpuState.writeReg8, X86.CpuState.writeReg16, X86.CpuState.writeReg32, X86.CpuState.writeReg64, X86Regs.setRFlags, X86Regs.writeReg64, ← hRb]
                     exact ⟨by cases sz <;> exact hRun, rfl, hRegEq, fun _ => by rw [hMemEq], fun _ => by rw [hMemEq],
                       fun i hi => by rw [hMemEq]; exact ⟨canRead_isLazyFree hCanR hi, hRead i hi⟩, fun _ _ => by rw [hMemEq],
                       by cases sz <;> rfl, by cases sz <;> rfl, by cases sz <;> rfl, rfl, rfl⟩
                   · simp only [↓reduceIte]
                     have hLenEq : (Val.encodeLE (opSizeMemW sz) (.int (opSizeW sz) desW)).length = memBs.length := by rw [hMemLen]; exact Val.encodeLE_length (opSizeMemW sz) _
                     have hSmall : (Val.encodeLE (opSizeMemW sz) (.int (opSizeW sz) desW)).length ≤ 2 ^ 64 := by rw [Val.encodeLE_length]; cases sz <;> decide
-                    refine step_mem_write_ptsTo_writeBytes hext hpos hle15 hdec hLenEq hSmall (hdet := hdet) fun s hRun hRipS hRb hCanW hCanR hRead => ?_
+                    refine step_mem_write_ptsTo_writeBytes hext hpos hle15 hdec hLenEq hSmall (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun s hRun hRipS hRb hCanW hCanR hRead => ?_
                     obtain ⟨hEff, hRa, hRs, hAcc, hDfS⟩ := hCommon s hRipS hRb hCanR hRead
                     have hWrt := cert_writeOpSize_eq_writeBytes_encodeLE s.mem sz eff desW
                       (by rw [Val.encodeLE_length, show (opSizeMemW sz).bytes = sz.bytes by cases sz <;> rfl] at hCanW; exact hCanW)
@@ -2564,16 +2609,19 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 res.state.xmms = rb.xmms →
                 res.state.rflags.df = rb.rflags.df →
                 res.state.mxcsr = rb.mxcsr →
+                res.state.vecHi = rb.vecHi →
                 res.undefGpr = 0#16 →
+                res.undefGprHi32 = 0#16 →
                 res.Agrees s' →
                 X86Regs.agreeExcept 0#16 X86.RFlagsMask.all (rb.writeReg64 dst cnt64) (X86Regs.ofState s') := by
-              intro res s' hRegs hXmms hDf hMx hUg ⟨hagGpr, hagXmm, _, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
-              refine ⟨by rwa [← hUg, ← hRegs],
+              intro res s' hRegs hXmms hDf hMx hVecHi hUg hUgHi ⟨hagGpr, hagXmm, hagVecHi, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
+              refine ⟨by rw [← hUg, ← hRegs]; rw [hUgHi] at hagGpr; exact X86.RegFile.agreeExcept_of_agreeExceptMask_zero hagGpr,
                       by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagXmm.trans hXmms,
                       ⟨by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all],
                        by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all],
                        by simpa [X86Regs.ofState, X86Regs.writeReg64] using hDf.symm.trans hagFlg.2.2.2.2.2.2⟩,
-                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagMx.trans hMx⟩
+                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagMx.trans hMx,
+                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagVecHi.trans hVecHi⟩
             have hRegsEq : s.regs.set dst (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 idx))) = (rb.writeReg64 dst cnt64).regs := by
               subst hRb; simp [X86Regs.ofState, X86Regs.writeReg64, hIdxEq, cnt64, cnt32, BitVec.truncate]
             cases hBmi : s.cpu.bmi1
@@ -2581,12 +2629,12 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 X86.evalBitScan, hRead, X86.OpSize.bits, hAux, X86.CpuState.setRip, X86.CpuState.setRFlags,
                 X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hRun, hRipS])
               exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
-                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl hag'⟩
+                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl rfl hag'⟩
             · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp only [hBmi, Bool.false_eq_true, ↓reduceIte,
                 X86.evalBitCount, hRead, X86.OpSize.bits, hAux, X86.CpuState.setRip, X86.CpuState.setRFlags,
                 X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hRun, hRipS])
               exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
-                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl hag'⟩
+                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl rfl hag'⟩
           have hWp : wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
               [.pure (.trunc .w64 .w32) [vS], .pure (.const .w32 0#32) [], .pure (.cmp .ne .w32) [1, 0],
                .assert 0, .pure (.un .ctz .w32) [2], .pure (.zext .w32 .w64) [0]] env k ⊢
@@ -2603,7 +2651,8 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                (by simpa [X86Regs.readReg64, X86Regs.writeReg64] using cert_ag_gpr hAg dst (by simp))
                (fun r hr => (cert_ag_gpr hAg r (by simp)).trans (cert_readReg64_writeReg64_ne hr))
                (fun x => by simpa [X86Regs.readXmm, X86Regs.writeReg64] using cert_ag_xmm hAg x)
-               (by simpa [X86Regs.writeReg64] using (cert_ag_df hAg).symm),
+               (by simpa [X86Regs.writeReg64] using (cert_ag_df hAg).symm)
+               (fun x => by simpa [X86Regs.readYmmHi, X86Regs.writeReg64] using cert_ag_vecHi hAg x),
              rfl⟩
       · rename_i sR; split_step; split_step; split_step; rename_i vS hS; unpack_step
         refine cert_stepSim_to_guard fun rb env k _ => l1_start fun hag => ?_
@@ -2639,16 +2688,19 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 res.state.xmms = rb.xmms →
                 res.state.rflags.df = rb.rflags.df →
                 res.state.mxcsr = rb.mxcsr →
+                res.state.vecHi = rb.vecHi →
                 res.undefGpr = 0#16 →
+                res.undefGprHi32 = 0#16 →
                 res.Agrees s' →
                 X86Regs.agreeExcept 0#16 X86.RFlagsMask.all (rb.writeReg64 dst cnt64) (X86Regs.ofState s') := by
-              intro res s' hRegs hXmms hDf hMx hUg ⟨hagGpr, hagXmm, _, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
-              refine ⟨by rwa [← hUg, ← hRegs],
+              intro res s' hRegs hXmms hDf hMx hVecHi hUg hUgHi ⟨hagGpr, hagXmm, hagVecHi, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
+              refine ⟨by rw [← hUg, ← hRegs]; rw [hUgHi] at hagGpr; exact X86.RegFile.agreeExcept_of_agreeExceptMask_zero hagGpr,
                       by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagXmm.trans hXmms,
                       ⟨by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all],
                        by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all], by simp [X86.RFlagsMask.all],
                        by simpa [X86Regs.ofState, X86Regs.writeReg64] using hDf.symm.trans hagFlg.2.2.2.2.2.2⟩,
-                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagMx.trans hMx⟩
+                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagMx.trans hMx,
+                      by simpa [X86Regs.ofState, X86Regs.writeReg64] using hagVecHi.trans hVecHi⟩
             have hRegsEq : s.regs.set dst (BitVec.ofNat 64 idx) = (rb.writeReg64 dst cnt64).regs := by
               subst hRb; simp [X86Regs.ofState, X86Regs.writeReg64, hIdxEq, cnt64]
             cases hBmi : s.cpu.bmi1
@@ -2656,12 +2708,12 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 X86.evalBitScan, hRead, X86.OpSize.bits, hAux, X86.CpuState.setRip, X86.CpuState.setRFlags,
                 X86.CpuState.writeRegSize, X86.CpuState.writeReg64, hRun, hRipS])
               exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
-                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl hag'⟩
+                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl rfl hag'⟩
             · (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp only [hBmi, ↓reduceIte,
                 X86.evalBitCount, hRead, X86.OpSize.bits, hAux, X86.CpuState.setRip, X86.CpuState.setRFlags,
                 X86.CpuState.writeRegSize, X86.CpuState.writeReg64, hRun, hRipS])
               exact ⟨trivial, trivial, trivial, trivial, trivial, trivial,
-                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl hag'⟩
+                fun s' hag' => hAgOf _ s' hRegsEq (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) (by rw [← hRb]; rfl) rfl rfl hag'⟩
           have hWp : wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
               [.pure (.const .w64 0#64) [], .pure (.cmp .ne .w64) [vS + 1, 0], .assert 0, .pure (.un .ctz .w64) [vS + 2]] env k ⊢
               k ([.int .w64 cnt64, .bool true, .int .w64 0#64] ++ env) := by
@@ -2676,7 +2728,8 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                (by simpa [X86Regs.readReg64, X86Regs.writeReg64] using cert_ag_gpr hAg dst (by simp))
                (fun r hr => (cert_ag_gpr hAg r (by simp)).trans (cert_readReg64_writeReg64_ne hr))
                (fun x => by simpa [X86Regs.readXmm, X86Regs.writeReg64] using cert_ag_xmm hAg x)
-               (by simpa [X86Regs.writeReg64] using (cert_ag_df hAg).symm),
+               (by simpa [X86Regs.writeReg64] using (cert_ag_df hAg).symm)
+               (fun x => by simpa [X86Regs.readYmmHi, X86Regs.writeReg64] using cert_ag_vecHi hAg x),
              rfl⟩
   | lzcnt _ _ _ | popcnt _ _ _ => cases hStep
   | bitTest op sz dst bit =>
@@ -3087,6 +3140,7 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           exact stepCmpxchgAddrOps?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hRmSrc (fun rb env k rest hG hag => by
             obtain ⟨hSeg, hRip, hA32, xsA, hXsLen, hWpA⟩ := wpOps_memAddrOps ctx hag hG hAddr
             exact ⟨_, xsA, hXsLen, hWpA, fun s _ hRb => by rw [cert_evalAddr_of_none s hSeg hRip hA32, cert_eff_eq_of_ofState hRb addr]⟩) hStep
+            (hnoHi32 := by cases sz <;> rfl)
   | lockCmpxchg sz addr src =>
       dsimp only at hStep; split_step; split_step; rename_i sR aOps nA hRmSrc hAddr
       exact stepCmpxchgAddrOps?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hRmSrc (fun rb env k rest hG hag => by
@@ -3143,7 +3197,7 @@ public theorem stepMiscInsn?_sound (ctx : X86L1Ctx x86V4Arch)
             refine ⟨xsW ++ pfx2 ++ env, by simpa [pfx2, List.append_assoc, cert_wpOps_nil] using X86.Entails.of_eq hWpW,
               cert_envAgrees_killAll_setMany (ks := []) (updates := [(.gpr rR, vNew)]) hag (by simp [hXsWLen, hPfx2Len]; omega)
                 (fun l v hm => by simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩; rw [List.append_assoc, hGetNew]; simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, res64])
-                (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := rR) (fun he => by subst he; simp at hNotU)] | xmm _ => rfl | flag f => cases f <;> rfl)⟩
+                (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := rR) (fun he => by subst he; simp at hNotU)] | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl)⟩
   | _ => simp at hStep
 
 

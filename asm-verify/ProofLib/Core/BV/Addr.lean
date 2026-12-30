@@ -690,6 +690,13 @@ private partial def isFastDefEq (a b : Expr) (depth : Nat := 8) (unfoldFuel : Na
         if fa == fb then pure true
         else withTransparency .reducible (isDefEq fa fb)
       if sameHead then
+        -- Handle heterogeneous `BitVec` shift-amount representations (`x <<< (2 : Nat)` vs
+        -- `x <<< (2#64)`) where type/instance args differ but the shift amounts are ground.
+        if (fa.isConstOf ``HShiftLeft.hShiftLeft || fa.isConstOf ``HShiftRight.hShiftRight) &&
+            argsA.size == 6 && !argsA[5]!.hasFVar && !argsB[5]!.hasFVar then
+          if ← isFastDefEq argsA[4]! argsB[4]! (depth - 1) unfoldFuel then
+            if ← isDefEqCapped a' b' 256 then
+              return true
         let mut allEq := true
         for i in [:argsA.size] do
           if !(← isFastDefEq argsA[i]! argsB[i]! (depth - 1) unfoldFuel) then

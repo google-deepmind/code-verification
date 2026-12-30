@@ -13,10 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralSigned
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.HexFmtV4
 
 /-!
@@ -287,7 +286,7 @@ private theorem ptsTo_cons_from_split (base : BitVec 64) (fuel' : Nat) (b : BitV
 
 section V4Proofs
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2
 
 private def padUnpaddedV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
     (vt : FmtWriteVtable onExit ctx σ)
@@ -352,7 +351,7 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
     (hCallPad : ∀ bufPtr, envCtx.calls 0 (ccId_gpr 6 1)
       (padUnpaddedV4Spec vt fmtPtr dataPtr fdq flags prec (formatUpperHexNat v.toNat) s bufPtr))
     (hab_bnd : (ab 0).toNat + 16 ≤ 2 ^ 64)
-    (hlut_bnd : (pl.atomAddr cst16_offf0AtomId).toNat + 16 ≤ 2 ^ 64)
+    (_hlut_bnd : (pl.atomAddr cst16_offf0AtomId).toNat + 16 ≤ 2 ^ 64)
     (hfa : fmtPtr.toNat % 8 = 0) (hfb : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32) :
     let post : List Val → SepProp := fun rets =>
@@ -397,37 +396,27 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
       rw [hmod, BitVec.toNat_ofNat,
         show (curV.toNat % 16) % 2 ^ 64 = curV.toNat % 16 by omega]
     let dig : BitVec 8 := upperHexLut.getD (curV.toNat % 16) 0#8
-    let w0 : WorldState SepProp :=
-      ⟨memStateSingleImmut .discarded (pl.atomAddr cst16_offf0AtomId) upperHexLut,
-       ptsToUninit (ab 0) (fuel' + 1) ∗
-         ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-         ptsToU64 valPtr vdq v ∗
-         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-         vt.recv dataPtr s false⟩
-    have hWs0 : w0.mem.WellSized :=
-      memStateSingleImmut_wellSized .discarded (pl.atomAddr cst16_offf0AtomId) upperHexLut
-    have hNw0 : (⟨pl.atomAddr cst16_offf0AtomId, upperHexLut.length⟩ : Extent).NoWrap := hlut_bnd
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)
-      (by
-        change _ ⊢ ((ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗
-            ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-            ptsToU64 valPtr vdq v ∗
-            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            vt.recv dataPtr s false)) ∗ emp
-        sep_perm) ?_
-    wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := curV.toNat % 16)
-      rfl hNw0 hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
-      (by change curV.toNat % 16 + 1 ≤ 16; omega) ?_
-    have hL : w0.mem.readSlice ⟨0, curV.toNat % 16, MemW.w8.bytes⟩ = [dig] :=
-      upperHexLut_readSlice1 (curV.toNat % 16) hd_lt
-    rw [loadVal_w8_eq hL]
-    wp_erased_pure
     have hsplit : ptsToUninit (ab 0) (fuel' + 1) =
         ptsToUninit (ab 0) fuel' ∗ ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 :=
       ptsToUninit_add (by change fuel' + 1 ≤ 2 ^ 64; omega)
+    prog_enter; prog_pure_n 6
+    refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+      (base := pl.atomAddr cst16_offf0AtomId) (dq := .discarded) (bs := upperHexLut)
+      (off := curV.toNat % 16)
+      (F := ptsToUninit (ab 0) (fuel' + 1) ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
+        ptsToU64 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false)
+      rfl (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
+      (by change curV.toNat % 16 < 16; omega) ?_
+    simp only [arm64V4Arch_logic_entails]
+    have hLutIdx : upperHexLut[curV.toNat % 16]'(by change curV.toNat % 16 < 16; omega) = dig := by
+      have hall : ∀ x : Fin 16, upperHexLut[x.val]'(by change x.val < 16; exact x.isLt) =
+          upperHexLut.getD x.val 0#8 := by decide +kernel
+      exact hall ⟨curV.toNat % 16, hd_lt⟩
+    rw [hLutIdx]
+    prog_pure_n 4
     refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 ∗
         (ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗
           ptsToUninit (ab 0) fuel' ∗
@@ -435,10 +424,7 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
           ptsToU64 valPtr vdq v ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
           vt.recv dataPtr s false))
-      (by
-        change ((ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗ _)) ∗ emp ⊢ _
-        rw [hsplit]; sep_perm) ?_
+      (by rw [hsplit]; sep_perm) ?_
     refine wpOps_store_uninit_pulled_erased (A := arm64V4Arch) (a := ab 0 + BitVec.ofNat 64 fuel')
       (by simp only [arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsToUninit, MemW.bytes]; rfl) ?_ ?_
     · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
@@ -446,7 +432,7 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
     · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
         envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
         encodeLE_w8_singleton]
-      wp_erased_pure
+      prog_pure_n 2
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       have hacc_join : (ptsTo (ab 0 + BitVec.ofNat 64 fuel') .full [dig] ∗
           ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc) ⊢
@@ -481,7 +467,7 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
         rw [bv64_neg_sub1]
-        wp_erased_enter; wp_erased_pure
+        prog_steps_block
         let bufPtr : BitVec 64 := ab 0 + BitVec.ofNat 64 fuel'
         have hbuf_bnd : bufPtr.toNat + (formatUpperHexNat v.toNat).length ≤ 2 ^ 64 := by
           have hf_lt : fuel' < 2 ^ 64 := by have := (ab 0).isLt; omega
@@ -494,7 +480,7 @@ private theorem upper_hex_u64_loop {onExit : ProcessOutcome → Prop} {pl : Link
         · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          rw [BitVec.zero_or, bv64_neg_neg, bv64_exit_addr (N := 16) (ab 0) written fuel' hsum]
+          rw [bv64_neg_neg, bv64_exit_addr (N := 16) (ab 0) written fuel' hsum]
           dsimp only [padUnpaddedV4Spec]
           have hlen_eq : (formatUpperHexNat v.toNat).length = written + 1 := by
             rw [hfmt_done]; simp only [List.length_cons]; omega
@@ -698,7 +684,7 @@ public theorem upper_hex_u64_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
     refine Entails.trans (sepConj_mono_left _ hlutPts) ?_
     refine Entails.trans (by sep_perm) ?_
     refine pure_sepConj_elim_left fun hlut_bnd => ?_
-    wp_erased_enter
+    prog_enter
     refine Entails.trans (Q := ptsTo valPtr vdq (leBytes64 v) ∗
         (ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗
          ptsToUninit (ab 0) 16 ∗
@@ -708,11 +694,7 @@ public theorem upper_hex_u64_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
       (a := valPtr) (dq := vdq) (bs := leBytes64 v)
       rfl (by simp [MemW.bytes, leBytes64]) ?_
     rw [decodeLE_w64_leBytes64]
-    wp_erased_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) ?_
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD]
+    prog_steps_block
     have hsym1 : arm64V4Arch.symAddr envCtx 1 = pl.atomAddr cst16_offf0AtomId := rfl
     rw [hsym1]
     have hnil : (emp : SepProp) ⊢ ptsTo (ab 0 + BitVec.ofNat 64 16) .full [] :=
@@ -744,7 +726,7 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
     (hCallPad : ∀ bufPtr, envCtx.calls 0 (ccId_gpr 6 1)
       (padUnpaddedV4Spec vt fmtPtr dataPtr fdq flags prec (formatUpperHexNat v.toNat) s bufPtr))
     (hab_bnd : (ab 0).toNat + 8 ≤ 2 ^ 64)
-    (hlut_bnd : (pl.atomAddr cst16_offf0AtomId).toNat + 16 ≤ 2 ^ 64)
+    (_hlut_bnd : (pl.atomAddr cst16_offf0AtomId).toNat + 16 ≤ 2 ^ 64)
     (hfa : fmtPtr.toNat % 8 = 0) (hfb : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32) :
     let post : List Val → SepProp := fun rets =>
@@ -796,37 +778,27 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.truncate_eq_setWidth, BitVec.zeroExtend]
     let dig : BitVec 8 := upperHexLut.getD (curV.toNat % 16) 0#8
-    let w0 : WorldState SepProp :=
-      ⟨memStateSingleImmut .discarded (pl.atomAddr cst16_offf0AtomId) upperHexLut,
-       ptsToUninit (ab 0) (fuel' + 1) ∗
-         ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-         ptsToU32 valPtr vdq v ∗
-         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-         vt.recv dataPtr s false⟩
-    have hWs0 : w0.mem.WellSized :=
-      memStateSingleImmut_wellSized .discarded (pl.atomAddr cst16_offf0AtomId) upperHexLut
-    have hNw0 : (⟨pl.atomAddr cst16_offf0AtomId, upperHexLut.length⟩ : Extent).NoWrap := hlut_bnd
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)
-      (by
-        change _ ⊢ ((ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗
-            ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-            ptsToU32 valPtr vdq v ∗
-            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            vt.recv dataPtr s false)) ∗ emp
-        sep_perm) ?_
-    wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := curV.toNat % 16)
-      rfl hNw0 hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
-      (by change curV.toNat % 16 + 1 ≤ 16; omega) ?_
-    have hL : w0.mem.readSlice ⟨0, curV.toNat % 16, MemW.w8.bytes⟩ = [dig] :=
-      upperHexLut_readSlice1 (curV.toNat % 16) hd_lt
-    rw [loadVal_w8_eq hL]
-    wp_erased_pure
     have hsplit : ptsToUninit (ab 0) (fuel' + 1) =
         ptsToUninit (ab 0) fuel' ∗ ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 :=
       ptsToUninit_add (by change fuel' + 1 ≤ 2 ^ 64; omega)
+    prog_enter; prog_pure_n 6
+    refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+      (base := pl.atomAddr cst16_offf0AtomId) (dq := .discarded) (bs := upperHexLut)
+      (off := curV.toNat % 16)
+      (F := ptsToUninit (ab 0) (fuel' + 1) ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
+        ptsToU32 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false)
+      rfl (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
+      (by change curV.toNat % 16 < 16; omega) ?_
+    simp only [arm64V4Arch_logic_entails]
+    have hLutIdx : upperHexLut[curV.toNat % 16]'(by change curV.toNat % 16 < 16; omega) = dig := by
+      have hall : ∀ x : Fin 16, upperHexLut[x.val]'(by change x.val < 16; exact x.isLt) =
+          upperHexLut.getD x.val 0#8 := by decide +kernel
+      exact hall ⟨curV.toNat % 16, hd_lt⟩
+    rw [hLutIdx]
+    prog_pure_n 4
     refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 ∗
         (ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗
           ptsToUninit (ab 0) fuel' ∗
@@ -834,10 +806,7 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
           ptsToU32 valPtr vdq v ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
           vt.recv dataPtr s false))
-      (by
-        change ((ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗ _)) ∗ emp ⊢ _
-        rw [hsplit]; sep_perm) ?_
+      (by rw [hsplit]; sep_perm) ?_
     refine wpOps_store_uninit_pulled_erased (A := arm64V4Arch) (a := ab 0 + BitVec.ofNat 64 fuel')
       (by simp only [arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsToUninit, MemW.bytes]; rfl) ?_ ?_
     · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
@@ -845,7 +814,7 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
     · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
         envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
         encodeLE_w8_singleton]
-      wp_erased_pure
+      prog_pure_n 3
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       have hacc_join : (ptsTo (ab 0 + BitVec.ofNat 64 fuel') .full [dig] ∗
           ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc) ⊢
@@ -876,12 +845,11 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by
             simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-            change (((curV.zeroExtend 64).truncate 32 >>> 4#32) != 0#32) = false
-            rw [htrunc, hnext]) ?_
+            exact hnext) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
         rw [bv64_neg_sub1]
-        wp_erased_enter; wp_erased_pure
+        prog_steps_block
         let bufPtr : BitVec 64 := ab 0 + BitVec.ofNat 64 fuel'
         have hbuf_bnd : bufPtr.toNat + (formatUpperHexNat v.toNat).length ≤ 2 ^ 64 := by
           have hf_lt : fuel' < 2 ^ 64 := by have := (ab 0).isLt; omega
@@ -894,7 +862,7 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
         · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          rw [BitVec.zero_or, bv64_neg_neg, bv64_exit_addr (N := 8) (ab 0) written fuel' hsum]
+          rw [bv64_neg_neg, bv64_exit_addr (N := 8) (ab 0) written fuel' hsum]
           dsimp only [padUnpaddedV4Spec]
           have hlen_eq : (formatUpperHexNat v.toNat).length = written + 1 := by
             rw [hfmt_done]; simp only [List.length_cons]; omega
@@ -967,11 +935,10 @@ private theorem upper_hex_u32_loop {onExit : ProcessOutcome → Prop} {pl : Link
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
           (by
             simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-            change (((curV.zeroExtend 64).truncate 32 >>> 4#32) != 0#32) = true
-            rw [htrunc, hnext]) ?_
+            exact hnext) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        rw [bv64_neg_sub1, htrunc]
+        rw [bv64_neg_sub1]
         refine Entails.trans (Q := ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗
             ptsToUninit (ab 0) fuel' ∗
             ptsTo (ab 0 + BitVec.ofNat 64 fuel') .full (dig :: acc) ∗
@@ -1099,7 +1066,7 @@ public theorem upper_hex_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
     refine Entails.trans (sepConj_mono_left _ hlutPts) ?_
     refine Entails.trans (by sep_perm) ?_
     refine pure_sepConj_elim_left fun hlut_bnd => ?_
-    wp_erased_enter
+    prog_enter
     refine Entails.trans (Q := ptsTo valPtr vdq (leBytes32 v) ∗
         (ptsTo (pl.atomAddr cst16_offf0AtomId) .discarded upperHexLut ∗
          ptsToUninit (ab 0) 8 ∗
@@ -1109,11 +1076,7 @@ public theorem upper_hex_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
       (a := valPtr) (dq := vdq) (bs := leBytes32 v)
       rfl (by simp [MemW.bytes, leBytes32]) ?_
     rw [decodeLE_w32_leBytes32]
-    wp_erased_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) ?_
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD]
+    prog_steps_block
     have hsym1 : arm64V4Arch.symAddr envCtx 1 = pl.atomAddr cst16_offf0AtomId := rfl
     rw [hsym1]
     have hnil : (emp : SepProp) ⊢ ptsTo (ab 0 + BitVec.ofNat 64 8) .full [] :=
@@ -1145,7 +1108,7 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
     (hCallPad : ∀ bufPtr, envCtx.calls 0 (ccId_gpr 6 1)
       (padUnpaddedV4Spec vt fmtPtr dataPtr fdq flags prec (formatLowerHexNat v.toNat) s bufPtr))
     (hab_bnd : (ab 0).toNat + 4 ≤ 2 ^ 64)
-    (hlut_bnd : (pl.atomAddr cst16_off80AtomId).toNat + 16 ≤ 2 ^ 64)
+    (_hlut_bnd : (pl.atomAddr cst16_off80AtomId).toNat + 16 ≤ 2 ^ 64)
     (hfa : fmtPtr.toNat % 8 = 0) (hfb : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32) :
     let post : List Val → SepProp := fun rets =>
@@ -1197,37 +1160,27 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.truncate_eq_setWidth, BitVec.zeroExtend]
     let dig : BitVec 8 := lowerHexLut.getD (curV.toNat % 16) 0#8
-    let w0 : WorldState SepProp :=
-      ⟨memStateSingleImmut .discarded (pl.atomAddr cst16_off80AtomId) lowerHexLut,
-       ptsToUninit (ab 0) (fuel' + 1) ∗
-         ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-         ptsToU16 valPtr vdq v ∗
-         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-         vt.recv dataPtr s false⟩
-    have hWs0 : w0.mem.WellSized :=
-      memStateSingleImmut_wellSized .discarded (pl.atomAddr cst16_off80AtomId) lowerHexLut
-    have hNw0 : (⟨pl.atomAddr cst16_off80AtomId, lowerHexLut.length⟩ : Extent).NoWrap := hlut_bnd
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)
-      (by
-        change _ ⊢ ((ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗
-            ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
-            ptsToU16 valPtr vdq v ∗
-            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-            vt.recv dataPtr s false)) ∗ emp
-        sep_perm) ?_
-    wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := curV.toNat % 16)
-      rfl hNw0 hWs0
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
-      (by change curV.toNat % 16 + 1 ≤ 16; omega) ?_
-    have hL : w0.mem.readSlice ⟨0, curV.toNat % 16, MemW.w8.bytes⟩ = [dig] :=
-      lowerHexLut_readSlice1 (curV.toNat % 16) hd_lt
-    rw [loadVal_w8_eq hL]
-    wp_erased_pure
     have hsplit : ptsToUninit (ab 0) (fuel' + 1) =
         ptsToUninit (ab 0) fuel' ∗ ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 :=
       ptsToUninit_add (by change fuel' + 1 ≤ 2 ^ 64; omega)
+    prog_enter; prog_pure_n 6
+    refine ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch)
+      (base := pl.atomAddr cst16_off80AtomId) (dq := .discarded) (bs := lowerHexLut)
+      (off := curV.toNat % 16)
+      (F := ptsToUninit (ab 0) (fuel' + 1) ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc ∗
+        ptsToU16 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false)
+      rfl (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64, hbv_mod])
+      (by change curV.toNat % 16 < 16; omega) ?_
+    simp only [arm64V4Arch_logic_entails]
+    have hLutIdx : lowerHexLut[curV.toNat % 16]'(by change curV.toNat % 16 < 16; omega) = dig := by
+      have hall : ∀ x : Fin 16, lowerHexLut[x.val]'(by change x.val < 16; exact x.isLt) =
+          lowerHexLut.getD x.val 0#8 := by decide +kernel
+      exact hall ⟨curV.toNat % 16, hd_lt⟩
+    rw [hLutIdx]
+    prog_pure_n 4
     refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 fuel') 1 ∗
         (ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗
           ptsToUninit (ab 0) fuel' ∗
@@ -1235,10 +1188,7 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
           ptsToU16 valPtr vdq v ∗
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
           vt.recv dataPtr s false))
-      (by
-        change ((ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗ emp) ∗
-          (ptsToUninit (ab 0) (fuel' + 1) ∗ _)) ∗ emp ⊢ _
-        rw [hsplit]; sep_perm) ?_
+      (by rw [hsplit]; sep_perm) ?_
     refine wpOps_store_uninit_pulled_erased (A := arm64V4Arch) (a := ab 0 + BitVec.ofNat 64 fuel')
       (by simp only [arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsToUninit, MemW.bytes]; rfl) ?_ ?_
     · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
@@ -1246,7 +1196,7 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
     · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo,
         envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
         encodeLE_w8_singleton]
-      wp_erased_pure
+      prog_pure_n 3
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       have hacc_join : (ptsTo (ab 0 + BitVec.ofNat 64 fuel') .full [dig] ∗
           ptsTo (ab 0 + BitVec.ofNat 64 (fuel' + 1)) .full acc) ⊢
@@ -1281,12 +1231,11 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by
             simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-            change (((curV.zeroExtend 64).truncate 32 >>> 4#32) != 0#32) = false
-            rw [htrunc, hnext]) ?_
+            exact hnext) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
         rw [bv64_neg_sub1]
-        wp_erased_enter; wp_erased_pure
+        prog_steps_block
         let bufPtr : BitVec 64 := ab 0 + BitVec.ofNat 64 fuel'
         have hbuf_bnd : bufPtr.toNat + (formatLowerHexNat v.toNat).length ≤ 2 ^ 64 := by
           have hf_lt : fuel' < 2 ^ 64 := by have := (ab 0).isLt; omega
@@ -1299,9 +1248,9 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
         · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
           dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD]
-          have hsub4 : ab 0 + 4#64 - 4#64 = ab 0 := by bv_solve
-          rw [BitVec.zero_or, bv64_neg_neg, hsub4, bv64_exit_addr (N := 4) (ab 0) written fuel' hsum]
+          rw [bv64_exit_addr (N := 4) (ab 0) written fuel' hsum]
           dsimp only [padUnpaddedV4Spec]
+          rw [bv64_neg_neg]
           have hlen_eq : (formatLowerHexNat v.toNat).length = written + 1 := by
             rw [hfmt_done]; simp only [List.length_cons]; omega
           rw [hlen_eq, hfmt_done]
@@ -1373,11 +1322,10 @@ private theorem lower_hex_u16_loop {onExit : ProcessOutcome → Prop} {pl : Link
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
           (by
             simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.asBool]
-            change (((curV.zeroExtend 64).truncate 32 >>> 4#32) != 0#32) = true
-            rw [htrunc, hnext]) ?_
+            exact hnext) ?_
         dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD]
-        rw [bv64_neg_sub1, htrunc]
+        rw [bv64_neg_sub1]
         refine Entails.trans (Q := ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗
             ptsToUninit (ab 0) fuel' ∗
             ptsTo (ab 0 + BitVec.ofNat 64 fuel') .full (dig :: acc) ∗
@@ -1505,7 +1453,7 @@ public theorem lower_hex_u16_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
     refine Entails.trans (sepConj_mono_left _ hlutPts) ?_
     refine Entails.trans (by sep_perm) ?_
     refine pure_sepConj_elim_left fun hlut_bnd => ?_
-    wp_erased_enter; wp_erased_pure
+    prog_enter; prog_pure_n 2
     refine Entails.trans (Q := ptsTo valPtr vdq (leBytes16 v) ∗
         (ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗
          ptsToUninit (ab 0) 4 ∗
@@ -1515,12 +1463,7 @@ public theorem lower_hex_u16_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
       (a := valPtr) (dq := vdq) (bs := leBytes16 v)
       rfl (by simp [MemW.bytes, leBytes16]) ?_
     rw [decodeLE_w16_leBytes16]
-    wp_erased_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) ?_
-    refine wpTerm_br_erased (A := arm64V4Arch) ?_
-    dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD]
-    have hab4 : ab 0 + 4#64 - 4#64 = ab 0 := by bv_solve
+    prog_steps_block
     have hze : v.zeroExtend 64 = (v.zeroExtend 32).zeroExtend 64 := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
@@ -1528,7 +1471,7 @@ public theorem lower_hex_u16_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
       rw [Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 32),
           Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 64)]
     have hsym1 : arm64V4Arch.symAddr envCtx 1 = pl.atomAddr cst16_off80AtomId := rfl
-    rw [hab4, hze, hsym1]
+    rw [hze, hsym1]
     have hnil : (emp : SepProp) ⊢ ptsTo (ab 0 + BitVec.ofNat 64 4) .full [] :=
       Entails.of_eq (ptsTo_nil _ _).symm
     refine Entails.trans (Q := ptsTo (pl.atomAddr cst16_off80AtomId) .discarded lowerHexLut ∗

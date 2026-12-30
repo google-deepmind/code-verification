@@ -11,6 +11,7 @@ module
 
 public import AsmCore.Syscalls.Include.Errno
 public import AsmCore.Syscalls.Include.Abi
+public import AsmCore.Syscalls.Include.Numbers
 
 /-!
 # Shared Syscall Constants, ABI, and Table Dispatcher (`AsmCore.Syscalls.Common`)

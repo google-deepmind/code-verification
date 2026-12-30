@@ -185,7 +185,6 @@ public section
       post := fun _ _ =>
         X86.ptsToU32 (stdoutGlobalAddr pl + 0x38#64) qInit 0#32 ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `std::io::stdio::_print` on the non-capture,
     already-initialized `STDOUT` fast path. -/
 theorem stdioPrint_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
@@ -500,7 +499,6 @@ theorem stdioPrint_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       post := fun _ rets =>
         ⌜rets = [.int .w64 0#64]⌝ ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `Adapter<StdoutLock>::write_char` on ASCII characters. -/
 theorem adapterStdoutLockWriteChar_ascii_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -664,7 +662,6 @@ theorem adapterStdoutLockWriteChar_ascii_fnSpecAt {runCfg : X86.RunCfg} {tls : O
       · refine X86.pure_sepConj_intro_left ?_ X86.Entails.rfl; decide
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `Adapter<Stderr>::write_char` on ASCII characters. -/
 theorem adapterStderrWriteChar_ascii_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]

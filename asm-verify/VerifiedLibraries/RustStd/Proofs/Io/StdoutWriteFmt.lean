@@ -16,8 +16,8 @@ public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 public import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutInit
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutFmtWrite
-import ProofLib.Arm64.V4.Upper
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutWriteFmtV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutWriteFmtWpV4
 

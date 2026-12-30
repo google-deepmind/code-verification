@@ -50,11 +50,11 @@ def ElfSyscallEquiv
         ∃ s0A s0B,
           loadState imgA inputs cpu = .ok s0A ∧
           loadState imgB inputs cpu = .ok s0B ∧
-          ProcessRunsTo prog s0A (fun _ => True) ∧
-          ProcessRunsTo prog s0B (fun _ => True) ∧
+          ProcessRunsTo prog (MtState.ofSingle s0A) (fun _ => True) ∧
+          ProcessRunsTo prog (MtState.ofSingle s0B) (fun _ => True) ∧
           ∀ outA trA outB trB,
-            ProcessExitsWithTrace prog s0A outA trA →
-            ProcessExitsWithTrace prog s0B outB trB →
+            ProcessExitsWithTrace prog (MtState.ofSingle s0A) outA trA →
+            ProcessExitsWithTrace prog (MtState.ofSingle s0B) outB trB →
             syscallTrace trA = syscallTrace trB ∧
             outA.exitCode = outB.exitCode ∧
             outA.signal = outB.signal ∧

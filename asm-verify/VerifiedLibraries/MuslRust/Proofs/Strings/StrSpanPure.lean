@@ -21,7 +21,6 @@ Shared pure definitions (`bytesCspn`, `bytesSpn`, `strcspnSpec`, `strspnSpec`) a
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
 

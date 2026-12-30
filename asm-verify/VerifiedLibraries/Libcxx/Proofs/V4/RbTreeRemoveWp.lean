@@ -9,18 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
 public import VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeWpHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeRemoveFixupWp
 
 /-!
-# ProofLib V4 `.erased` WP Verification of `std::__1::__tree_remove`
+# ProofLib V5 `.erased` WP Verification of `std::__1::__tree_remove`
 
 Proves `treeRemove_wpFnTerm` against `treeRemove_l2` (`TreeRemoveDecomp`), covering Phase 1
 (`__tree_min` left descent, node splicing, successor move, and post-splice dispatch across
@@ -33,7 +31,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep ProofLib.V4 ProofLib.Arm64.V4
-open ProofLib.V4.Tactics
+open ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 open VerifiedLibraries.Libcxx.Pure
 
@@ -43,37 +41,6 @@ private theorem zext_bool_byte (b : Bool) :
     (if b then (1#8 : BitVec 8) else 0#8).zeroExtend 64 = if b then 1#64 else 0#64 := by
   cases b <;> decide
 
-private theorem opMapVars_store (f : VarId → VarId) (w : MemW) (a v : VarId) :
-    L2.opMapVars f (.store w a v) = .store w (f a) (f v) := rfl
-
-private theorem stepOp_store (st : List L2.Fact) (w : MemW) (a v : VarId) :
-    L2.Fact.stepOp st (.store w a v) = st := rfl
-
-private theorem resolveAlias_nil (v : VarId) :
-    L2.Fact.resolveAlias [] v = v := rfl
-
-private theorem zext32_0 : BitVec.zeroExtend W.w64.bits 0#32 = 0#64 := rfl
-
-private theorem zext32_1 : BitVec.zeroExtend W.w64.bits 1#32 = 1#64 := rfl
-
-private theorem on_wpOps {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
-    {P : SepProp} {ops : List Op} {env : List Val} {k : List Val → SepProp}
-    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := h
-
-private theorem on_wpTerm {envCtx : Arm64EnvCtx}
-    {P : SepProp} {blkId : BlockId} {jump : BlockId → List Val → SepProp}
-    {post tailPost : List Val → SepProp} {t : Term} {env : List Val}
-    (h : P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost t env) :
-    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost t env := h
-
-private theorem select_int64_ty (c : Bool) (a b : BitVec 64) :
-    (if (if c = true then Val.int W.w64 a else Val.int W.w64 b).ty = Ty.int W.w64 then
-      if c = true then Val.int W.w64 a else Val.int W.w64 b
-    else Val.default (Ty.int W.w64)) = Val.int W.w64 (if c = true then a else b) := by
-  cases c <;> rfl
-
 private theorem entails_ite_bool_split {P A B : SepProp} {b : Bool}
     (hTrue : b = true → P ⊢ A) (hFalse : b = false → P ⊢ B) :
     P ⊢ (if b = true then A else B) := by
@@ -81,32 +48,11 @@ private theorem entails_ite_bool_split {P A B : SepProp} {b : Bool}
   · simp only [Bool.false_eq_true, ↓reduceIte]; exact hFalse rfl
   · simp only [↓reduceIte]; exact hTrue rfl
 
-local macro "wp_norm_l2" : tactic => `(tactic| (
-  try (
-    (first | rw [opMapVars_store] | rw [stepOp_store] | rw [resolveAlias_nil] | rw [select_int64_ty])
-    repeat first
-      | rw [opMapVars_store]
-      | rw [stepOp_store]
-      | rw [resolveAlias_nil]
-      | rw [select_int64_ty]
-      | rw [List.getD_cons_zero]
-      | rw [List.getD_cons_succ]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_as64_int64]
-      | rw [Val.asInt_int]
-      | rw [dite_true])))
-
 local macro "v4_blk_step" : tactic =>
   `(tactic| (
-    refine wpBlockTerm_step_eq rfl ?_
-    wp_erased_steps
-    try ((with_reducible apply on_wpOps); wp_norm_l2; wp_erased_steps)
-    try ((with_reducible apply on_wpTerm); (conv => rhs; arg 8; whnf); wp_erased_term)
-    wp_norm_l2
-    try (repeat first | rw [BitVec.zero_or] | rw [zext_bool_byte] | rw [zext32_0] | rw [zext32_1])))
+    prog_steps_block
+    try (repeat first | rw [rb_val_encodeLE_w64] | rw [rb_val_encodeLE_w8])
+    try (repeat first | rw [BitVec.zero_or] | rw [zext_bool_byte])))
 
 local macro "v4_blk_br" : tactic => `(tactic| v4_blk_step)
 
@@ -421,13 +367,11 @@ private theorem treeRemove_dispatch_blk19_wp {α : Type}
       cases zctx with
       | nil =>
           dsimp only [rbZipperRootPtr, RbPtrTree.rootPtr]
-          v4_blk_cond
-          · intro _
-            v4_blk_ret
-            exact Entails.trans
-              (rbRemTreePost_of_zipper [] .empty 0 hEntries hAllNe trivial rfl trivial trivial rfl)
-              hRet
-          · intro hf; exact absurd hf (by decide)
+          v4_blk_step
+          v4_blk_ret
+          exact Entails.trans
+            (rbRemTreePost_of_zipper [] .empty 0 hEntries hAllNe trivial rfl trivial trivial rfl)
+            hRet
       | cons s rest =>
           have hw : wPtr = s.sib.rootPtr := hW s rest rfl
           subst hw
@@ -540,8 +484,10 @@ private theorem treeRemove_splice_eq_blk7_wp {α : Type}
       v4_blk_cond
       · intro _
         v4_blk_step
+        simp only [beq_self_eq_true, ↓reduceIte]
         v4_blk_br
         v4_blk_step
+        simp only [beq_self_eq_true, ↓reduceIte]
         refine Entails.trans ?_
           (treeRemove_dispatch_blk19_wp [] x zB 0#64 xIsNull
             hEntries hAllNe hXCwf hXBh hRedNull hZCwf hZBh
@@ -571,6 +517,7 @@ private theorem treeRemove_splice_eq_blk7_wp {α : Type}
             · intro _
               v4_blk_br
               v4_blk_step
+              simp only [beq_self_eq_true, ↓reduceIte]
               refine Entails.trans ?_
                 (treeRemove_dispatch_blk19_wp (.left p pB pD pR :: rest) x zB pR.rootPtr xIsNull
                   hEntries hAllNe hXCwf hXBh hRedNull hZCwf hZBh
@@ -1214,7 +1161,7 @@ end RemoveHelpers
 
 public section
 
-/-- ProofLib V4 `.erased` `wpFnTerm` verification of `treeRemove_l2`
+/-- ProofLib V5 `.erased` `wpFnTerm` verification of `treeRemove_l2`
     (`std::__1::__tree_remove<__tree_node_base<void*>*>`), parametric over
     arbitrary payload predicate `pay : BitVec 64 → α → SepProp` and any focused node `z`. -/
 theorem treeRemove_wpFnTerm {α : Type}

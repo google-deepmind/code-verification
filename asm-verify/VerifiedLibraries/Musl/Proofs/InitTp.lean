@@ -204,6 +204,14 @@ private theorem mk_with_x0 (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x1
     MachineRegs.mk v x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16
       x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pstate fpsr simd := rfl
 
+private theorem reaches_intro_main_of_tpidr_full {onExit : ProcessOutcome → Prop}
+    {pc tp : BitVec 64} {ctx R A1 A2 A3 A4 B : SepProp} {post : BitVec 64 → SepProp}
+    (h : Reaches onExit pc (ctx ∗ isMainThread ∗ R ∗ A1 ∗ A2 ∗ A3 ∗ A4 ∗ tpidrOwn .full tp ∗ B) post) :
+    Reaches onExit pc (ctx ∗ R ∗ A1 ∗ A2 ∗ A3 ∗ A4 ∗ tpidrOwn .full tp ∗ B) post :=
+  Reaches.mono_pre (P' := tpidrOwn .full tp ∗ (ctx ∗ R ∗ A1 ∗ A2 ∗ A3 ∗ A4 ∗ B)) (by sep_perm)
+    (Reaches.intro_singleThread_of_tpidr_full
+      (Reaches.mono_pre (Entails.trans (sepConj_elim_right _ _) (by sep_perm)) h))
+
 private theorem init_tp_core_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (oldTp : BitVec 64) (tdBs libcBs : List (BitVec 8))
@@ -236,6 +244,7 @@ private theorem init_tp_core_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : 
   intro hx0
   rw [hx0]
   sym_steps
+  apply reaches_intro_main_of_tpidr_full
   apply step_atom_svc_set_tid_address_noReloc (atom := init_tpAtom) (pl := pl) (off := 0x44) hcode
   · rfl
   · have hpc : (pl.atomAddr init_tpAtom.id + BitVec.ofNat 64 0x44) + 4#64 =

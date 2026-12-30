@@ -65,13 +65,42 @@ theorem step_pure_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
       nextPc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn dq true ∗ regsOwn rb') :=
   lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) (by sep_perm)
-    (step_pure_ct (onExit := onExit) (dq := dq) (ct0 := ct0) halign hdec heval hpure hdit_pres)
+    (step_pure_ct (onExit := onExit) (dq := dq) (ct0 := ct0) halign hdec heval hpure hdit_pres hcpu)
+
+/-- `CpuProfile`-gated pure/branch step in CT mode (`PSTATE.DIT = 1`) directly inside persistent
+    `codeAt base bs ∗ cpuProp Pcpu`, preserving persistent `cpuProp Pcpu` in the postcondition. -/
+theorem step_pure_ct_cpu_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
+    {w : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Dfrac} {ct0 : List Effect} {Pcpu : CpuProfile → Prop}
+    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+    (hpc : pc = base + BitVec.ofNat 64 off) (halign : pc.toNat % 4 = 0)
+    (hslice : (bs.drop off).take 4 = leBytes32 w)
+    (hdec : Arm64.decode w = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hpure : isCtPureNoEffCpu inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
+      nextPc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗
+        ditOwn dq true ∗ regsOwn rb') := by
+  have hstep := ReachesEffAt.conseq (Entails.of_eq (sepConj_assoc _ _ _).symm)
+    (ReachesEffAt.frame (cpuProp Pcpu)
+      (step_pure_ct_cpu (onExit := onExit) (dq := dq) (ct0 := ct0) (Pcpu := Pcpu)
+        halign hdec heval hcpu hpure hdit_pres))
+    Entails.rfl
+  refine lift_codeWord_ctx hlen hoff hpc hslice ?_ (by sep_perm) hstep
+  refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup (cpuProp Pcpu)))) ?_
+  sep_perm
 
 /-- Conditional branch step (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`) in CT mode
     (`PSTATE.DIT = 1`) directly inside persistent `codeAt base bs`. -/
@@ -103,13 +132,39 @@ theorem step_pure_mem_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hzero : isZeroMemNoSvc inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb)
       nextPc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb') :=
   lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) (by sep_perm)
-    (step_pure_mem (onExit := onExit) halign hdec heval hzero hdit_pres)
+    (step_pure_mem (onExit := onExit) halign hdec heval hzero hdit_pres hcpu)
+
+/-- `CpuProfile`-gated pure/branch step in memory-bound-only mode directly inside persistent
+    `codeAt base bs ∗ cpuProp Pcpu`, preserving persistent `cpuProp Pcpu` in the postcondition. -/
+theorem step_pure_mem_cpu_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
+    {w : BitVec 32} {inst : Instr} {rb rb' : MachineRegs} {Pcpu : CpuProfile → Prop}
+    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+    (hpc : pc = base + BitVec.ofNat 64 off) (halign : pc.toNat % 4 = 0)
+    (hslice : (bs.drop off).take 4 = leBytes32 w)
+    (hdec : Arm64.decode w = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hzero : isZeroMemNoSvc inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb)
+      nextPc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb') := by
+  have hstep := ReachesEffAt.conseq (Entails.of_eq (sepConj_assoc _ _ _).symm)
+    (ReachesEffAt.frame (cpuProp Pcpu)
+      (step_pure_mem_cpu (onExit := onExit) (Pcpu := Pcpu) halign hdec heval hcpu hzero hdit_pres))
+    Entails.rfl
+  refine lift_codeWord_ctx hlen hoff hpc hslice ?_ (by sep_perm) hstep
+  refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup (cpuProp Pcpu)))) ?_
+  sep_perm
 
 /-- Pure/branch step in syscall-equivalence mode directly inside persistent `codeAt base bs`. -/
 theorem step_pure_sysc_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -122,15 +177,42 @@ theorem step_pure_sysc_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hzero : isZeroMemNoSvc inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt base bs ∗ syscOnlyCtx ∗ regsOwn rb)
       nextPc
       (codeAt base bs ∗ syscOnlyCtx ∗ regsOwn rb') :=
   lift_codeWord_ctx hlen hoff hpc hslice Entails.rfl Entails.rfl
-    (step_pure_sysc (onExit := onExit) halign hdec heval hzero hdit_pres)
+    (step_pure_sysc (onExit := onExit) halign hdec heval hzero hdit_pres hcpu)
 
-/-- `MSR DIT, #<imm4>` step in CT mode inside persistent `codeAt base bs`. -/
+/-- `CpuProfile`-gated pure/branch step in syscall-equivalence mode directly inside persistent
+    `codeAt base bs ∗ cpuProp Pcpu`, preserving persistent `cpuProp Pcpu` in the postcondition. -/
+theorem step_pure_sysc_cpu_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
+    {w : BitVec 32} {inst : Instr} {rb rb' : MachineRegs} {Pcpu : CpuProfile → Prop}
+    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+    (hpc : pc = base + BitVec.ofNat 64 off) (halign : pc.toNat % 4 = 0)
+    (hslice : (bs.drop off).take 4 = leBytes32 w)
+    (hdec : Arm64.decode w = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hzero : isZeroMemNoSvc inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ syscOnlyCtx ∗ regsOwn rb)
+      nextPc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ syscOnlyCtx ∗ regsOwn rb') := by
+  have hstep := ReachesEffAt.conseq (Entails.of_eq (sepConj_assoc _ _ _).symm)
+    (ReachesEffAt.frame (cpuProp Pcpu)
+      (step_pure_sysc_cpu (onExit := onExit) (Pcpu := Pcpu) halign hdec heval hcpu hzero hdit_pres))
+    Entails.rfl
+  refine lift_codeWord_ctx hlen hoff hpc hslice ?_ (by sep_perm) hstep
+  refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup (cpuProp Pcpu)))) ?_
+  sep_perm
+
+/-- `MSR DIT, #<imm4>` step in CT mode inside persistent `codeAt base bs`,
+    requiring persistent `cpuDit`. -/
 theorem step_msr_dit_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
     {base pc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
     {w : BitVec 32} {imm4 : BitVec 4} {oldDit : Bool} {ct0 : List Effect}
@@ -139,11 +221,11 @@ theorem step_msr_dit_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (hslice : (bs.drop off).take 4 = leBytes32 w)
     (hdec : Arm64.decode w = some (.msrDitImm imm4)) :
     ReachesEffAt onExit pc
-      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit)
+      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit ∗ cpuDit)
       (pc + 4#64)
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗
         ditOwn .full (imm4.getLsbD 0)) :=
-  lift_codeWord_ctx hlen hoff hpc hslice Entails.rfl Entails.rfl
+  lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) Entails.rfl
     (step_msr_dit_ct (onExit := onExit) (oldDit := oldDit) (ct0 := ct0) halign hdec)
 
 /-- General load step in CT + exact memory-credit mode inside persistent `codeAt base bs`. -/
@@ -208,14 +290,40 @@ theorem step_pure_ct_unbounded_ctx {onExit : ProcessOutcome → List Effect → 
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt base bs ∗ ctUnboundedCtx ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
       nextPc
       (codeAt base bs ∗ ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn dq true ∗ regsOwn rb') := by
   unfold ctUnboundedCtx
   have hstep := step_pure_ct_ctx (onExit := onExit) (dq := dq) (ct0 := ct0)
-    hlen hoff hpc halign hslice hdec heval hpure hdit_pres
+    hlen hoff hpc halign hslice hdec heval hpure hdit_pres hcpu
+  have hfr := ReachesEffAt.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hstep
+  exact ReachesEffAt.conseq (by sep_perm) hfr (by sep_perm)
+
+/-- `CpuProfile`-gated pure/branch step in unbounded CT mode (`ctUnboundedCtx`, `PSTATE.DIT = 1`)
+    directly inside persistent `codeAt base bs ∗ cpuProp Pcpu`, preserving `cpuProp Pcpu`. -/
+theorem step_pure_ct_unbounded_cpu_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
+    {w : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Dfrac} {ct0 : List Effect} {Pcpu : CpuProfile → Prop}
+    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+    (hpc : pc = base + BitVec.ofNat 64 off) (halign : pc.toNat % 4 = 0)
+    (hslice : (bs.drop off).take 4 = leBytes32 w)
+    (hdec : Arm64.decode w = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hpure : isCtPureNoEffCpu inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ ctUnboundedCtx ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
+      nextPc
+      (codeAt base bs ∗ cpuProp Pcpu ∗ ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗
+        ditOwn dq true ∗ regsOwn rb') := by
+  unfold ctUnboundedCtx
+  have hstep := step_pure_ct_cpu_ctx (onExit := onExit) (dq := dq) (ct0 := ct0) (Pcpu := Pcpu)
+    hlen hoff hpc halign hslice hdec heval hcpu hpure hdit_pres
   have hfr := ReachesEffAt.frame (syscallTraceIgnored ∗ memCreditsUnbounded) hstep
   exact ReachesEffAt.conseq (by sep_perm) hfr (by sep_perm)
 
@@ -243,7 +351,7 @@ theorem step_condBr_ct_unbounded_ctx {onExit : ProcessOutcome → List Effect �
   exact ReachesEffAt.conseq (by sep_perm) hfr (by sep_perm)
 
 /-- `MSR DIT, #<imm4>` step in unbounded CT mode (`ctUnboundedCtx`) inside persistent
-    `codeAt base bs`. -/
+    `codeAt base bs`, requiring persistent `cpuDit`. -/
 theorem step_msr_dit_ct_unbounded_ctx {onExit : ProcessOutcome → List Effect → Prop}
     {base pc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
     {w : BitVec 32} {imm4 : BitVec 4} {oldDit : Bool} {ct0 : List Effect}
@@ -252,7 +360,7 @@ theorem step_msr_dit_ct_unbounded_ctx {onExit : ProcessOutcome → List Effect �
     (hslice : (bs.drop off).take 4 = leBytes32 w)
     (hdec : Arm64.decode w = some (.msrDitImm imm4)) :
     ReachesEffAt onExit pc
-      (codeAt base bs ∗ ctUnboundedCtx ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit)
+      (codeAt base bs ∗ ctUnboundedCtx ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit ∗ cpuDit)
       (pc + 4#64)
       (codeAt base bs ∗ ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗
         ditOwn .full (imm4.getLsbD 0)) := by
@@ -523,11 +631,19 @@ theorem step_sys_exit_obs_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (hexit : ∀ eff (fs : FsState), Pobs eff → fs.entries = entries →
       onExit { exitCode := rb.x0 &&& 0xff#64, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }
         (eff ++ [.pc pc, .svcObs rb.x8 [rb.x0], .syscall (.exit (rb.x0 &&& 0xff#64))])) :
-    (codeAt base codeBs ∗ Robs ∗ regsOwn rb ∗ stdoutStream outBytes ∗
+    (singleThreadMode ∗ codeAt base codeBs ∗ Robs ∗ regsOwn rb ∗ stdoutStream outBytes ∗
       stderrStream errBytes ∗ fsEntries dq entries) ⊢ ExecAtEff onExit pc :=
-  execAtEffG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
-    hclen hoff hpc hslice
-    (ExecAtEff.step_sys_exit_obs (dq := dq) halign hnr hobs hexit)
+  Entails.trans (Q := codeAt base codeBs ∗
+      (singleThreadMode ∗ Robs ∗ regsOwn rb ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries))
+    (by sep_perm)
+    (execAtEffG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
+      hclen hoff hpc hslice
+      (Entails.trans (by
+        change (codeAt pc (leBytes32 svc0InstrWord) ∗
+            (singleThreadMode ∗ Robs ∗ regsOwn rb ∗ stdoutStream outBytes ∗
+              stderrStream errBytes ∗ fsEntries dq entries)) ⊢ _
+        sep_perm)
+        (ExecAtEff.step_sys_exit_obs (dq := dq) halign hnr hobs hexit)))
 
 /-! ## 2. Pure Evaluator Normalization Tactic (`eff_eval`) -/
 
@@ -610,6 +726,9 @@ macro "eff_eval" : tactic =>
     dsimp only [evalPureInstr?, evalAdrPure, evalAddSubImmPure, evalLogicalImmPure,
       evalMoveWidePure, evalLogicalShiftPure, evalAddSubShiftPure, evalAddSubExtPure,
       evalCondSelectPure, evalDataProc1Pure, evalDataProc2Pure, evalDataProc3Pure,
+      evalCrc32Pure, evalSimdPmullPure?, evalAesPure?, evalCryptoSha2RegPure?,
+      evalCryptoSha3RegPure?, evalCryptoSha512Reg2Pure?, evalCryptoSha512Reg3Pure?,
+      evalCryptoSha3FourRegPure?, evalCryptoXarPure?,
       evalAddSubNoCarry, evalLogicalPure, applyOptPState,
       evalMemReadAddr?, evalMemReadFinish?, evalMemReadEff?,
       evalMemWrite?, evalMemWriteEff?, evalAddrModePure, applyAddrWritebackPure,
@@ -630,6 +749,9 @@ macro "eff_eval_gpr" : tactic =>
       evalMoveWidePure, evalBitfieldPure, evalExtrPure,
       evalLogicalShiftPure, evalAddSubShiftPure, evalAddSubExtPure,
       evalCondSelectPure, evalDataProc1Pure, evalDataProc2Pure, evalDataProc3Pure,
+      evalCrc32Pure, evalSimdPmullPure?, evalAesPure?, evalCryptoSha2RegPure?,
+      evalCryptoSha3RegPure?, evalCryptoSha512Reg2Pure?, evalCryptoSha512Reg3Pure?,
+      evalCryptoSha3FourRegPure?, evalCryptoXarPure?,
       evalAddSubNoCarry, evalLogicalPure, applyOptPState,
       evalMemReadAddr?, evalMemReadFinish?, evalMemReadEff?,
       evalMemWrite?, evalMemWriteEff?, evalAddrModePure, applyAddrWritebackPure,

@@ -464,6 +464,104 @@ private theorem bug09_dh_copy_tail (E : B09Env onExit pl ctx F Rep kyberDecaps) 
 
 /-! ## 2. Post-Decaps & Shared Extract/Expand/`sret` Stage (`+0x320`) -/
 
+private theorem bug09_post_decaps_extract_ret (E : B09Env onExit pl ctx F Rep kyberDecaps) (I : B09In)
+    (rbExt : MachineRegs) (secPre ss : List (BitVec 8))
+    (pa' sa' : Nat) (F1 F2 F3 RestFrame : SepProp)
+    (hsecPre_len : secPre.length = 128 ∨ secPre.length = 160) (hss32 : ss.length = 32)
+    (hpa_lo : I.physAvail - pqxdhAcceptPhysNeed ≤ pa')
+    (hsa_lo : I.slotsAvail - pqxdhAcceptSlotsNeed ≤ sa')
+    (hrSp : rbExt.sp = I.rb0.sp - 4944#64) (hrV0 : rbExt.simd.v0 = 0#128)
+    (hrX0 : rbExt.x0 = (I.rb0.sp - 4944#64) + 0x20#64) (hrX1 : rbExt.x1 = 0#64)
+    (hrX3 : rbExt.x3 = I.secPtr) (hrX4 : rbExt.x4 = BitVec.ofNat 64 secPre.length + 32#64)
+    (hrX19 : rbExt.x19 = I.sretPtr) (hrX20 : rbExt.x20 = I.secPtr) (hrX21 : rbExt.x21 = 192#64)
+    (hrX23 : rbExt.x23 = (I.rb0.sp - 4944#64) + 0x20#64)
+    (hrX29 : rbExt.x29 = (I.rb0.sp - 4944#64) + 4864#64) (hhi : HighCsEq I.rb0 rbExt) :
+    let sp := I.rb0.sp - 4944#64
+    Reaches onExit (pl.atomAddr bug09PqxdhAcceptAtom.id + 0x03d0#64)
+      (ctx ∗ regsOwn rbExt ∗ StackBelow sp (pqxdhAcceptSubStack E.m) ∗
+        ptsToUninit (sp + 0x20#64) 176 ∗ ptsToUninit (sp + 0xc80#64) 144 ∗
+        ptsToUninit (sp + 0x12a0#64) 96 ∗ ptsToUninit I.sretPtr 104 ∗
+        ptsTo I.secPtr .full (secPre ++ ss) ∗ E.m.Heap pa' sa' ∗
+        ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗
+        ptsToU64 (sp + 16#64) .full I.secPtr ∗
+        ptsToU64 (sp + 24#64) .full (BitVec.ofNat 64 (secPre ++ ss).length) ∗
+        ptsToUninit (sp + 0xd0#64) 2992 ∗ ptsToUninit (sp + 0xd10#64) 1424 ∗
+        PqSaved80Pairs sp I.rb0 ∗
+        ptsToUninit (I.secPtr + BitVec.ofNat 64 (secPre ++ ss).length) (192 - (secPre.length + 32)) ∗
+        E.m.Block I.secPtr 192 ∗ F1 ∗ F2 ∗ F3 ∗ RestFrame)
+      (fun pc' => ⌜pc' = I.rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved I.rb0 rb'⌝ ∗ regsOwn rb' ∗
+        StackBelow I.rb0.sp (4944 + pqxdhAcceptSubStack E.m) ∗
+        ∃ₛ pa'' sa'' : Nat,
+          ⌜I.physAvail - pqxdhAcceptPhysNeed ≤ pa'' ∧ I.slotsAvail - pqxdhAcceptSlotsNeed ≤ sa''⌝ ∗
+          PqxdhAcceptResultOwn E.m.Block I.sretPtr .full
+            (.ok (pqxdhDeriveKeys F (secPre ++ ss))) ∗
+          F1 ∗ F2 ∗ F3 ∗ E.m.Heap pa'' sa'' ∗ RestFrame) := by
+  intro sp
+  have hcode := E.hcode
+  have hsp_lt := I.rb0.sp.isLt; have hsp0 := I.hsp0; have hsp_ge := I.hsp_ge
+  have hsec_ne := I.hsec_ne; have hsec_bnd := I.hsec_bnd; have hsp_al := I.sp_al
+  have v50c := bug09_nv E.hnoven 0x50c (by decide)
+  have hsec_len_eq : BitVec.ofNat 64 secPre.length + 32#64 =
+      BitVec.ofNat 64 (secPre ++ ss).length := by
+    rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> simp [h]
+  have hsec_lt59 : (secPre ++ ss).length < 2 ^ 59 := by
+    rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega
+  have hsec_tot_bnd : I.secPtr.toNat + (secPre ++ ss).length ≤ 2 ^ 64 := by
+    rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega
+  have hsp_bnd : sp.toNat + 4944 ≤ 2 ^ 64 := by dsimp only [sp]; bv_omega
+  have hsub_ext : 5120 ≤ pqxdhAcceptSubStack E.m := by unfold pqxdhAcceptSubStack; omega
+  have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs E.hpl E.hrt
+  refine Reaches.mono_pre (by rw [hrSp]; sep_perm)
+    (pqxdh_extract_expand_sret_ok (block := E.m.Block) bug09PqxdhAcceptAtom 0x03d0
+      mutantHkdfExtractAtomId mutantHkdfExpandAtomId mutantPqxdhInfoAtomId rbExt
+      I.sretPtr I.secPtr (secPre ++ ss) (pqxdhAcceptSubStack E.m)
+      (E.m.Heap pa' sa')
+      (ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗
+        ptsToU64 (sp + 16#64) .full I.secPtr ∗
+        ptsToU64 (sp + 24#64) .full (BitVec.ofNat 64 (secPre ++ ss).length) ∗
+        ptsToUninit (sp + 0xd0#64) 2992 ∗ ptsToUninit (sp + 0xd10#64) 1424 ∗
+        PqSaved80Pairs sp I.rb0 ∗
+        ptsToUninit (I.secPtr + BitVec.ofNat 64 (secPre ++ ss).length) (192 - (secPre.length + 32)) ∗
+        E.m.Block I.secPtr 192 ∗ F1 ∗ F2 ∗ F3 ∗ RestFrame)
+      E.hcode E.hpl.no_veneers b09_extract_sub E.hcrypto E.hinfoRo
+      E.hrel_ext E.hrel_exp E.hrel_info
+      (E.hextCrypto.sha256_compress_ok _ _) hmemcpy E.hmemset
+      (by rw [hrSp]; exact hsp_al) (by rw [hrSp]; exact hsp_bnd) I.hsret104 hsec_tot_bnd hsec_lt59 hsub_ext
+      hrV0 (by rw [hrSp]; exact hrX0) hrX1 hrX3 (hrX4.trans hsec_len_eq) hrX19
+      (by rw [hrSp]; exact hrX23) (by rw [hrSp]; exact hrX29)
+      (hcont := fun rbE hspE hx19E hx20E hx21E _ hx25E hx26E hx27E _ hx29E hsimdE => ?_))
+  have hs7 : HighCsEq I.rb0 rbE :=
+    ⟨hx25E.trans hhi.1, hx26E.trans hhi.2.1, hx27E.trans hhi.2.2.1, simdCsEq_trans hhi.2.2.2 hsimdE⟩
+  rw [hrSp] at hspE hx29E ⊢
+  have hfree_st := E.st_free
+  rw [pq_regs_eq rbE
+    { rbE with sp := sp, x19 := I.sretPtr, x20 := I.secPtr, x21 := 192#64,
+               x29 := I.rb0.sp - 80#64 }
+    (h19 := hx19E) (h20 := hx20E.trans hrX20) (h21 := hx21E.trans hrX21)
+    (h29 := by rw [hx29E]; dsimp only [sp]; bv_omega) (hsp := hspE)]
+  dsimp only [PqSaved80Pairs]
+  sym_steps to 0x50c
+  refine reaches_bupd_sub
+    (pq_sec_merge_192 I.secPtr (secPre ++ ss)
+      (by rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega))
+    (by rw [List.length_append, hss32]; sep_frame; exact Entails.rfl) ?_
+  sym_call (dealloc_no_refund_ok E.m I.secPtr 192 pa' sa' E.hpl E.hrt E.hm)
+  have hs8 := simdCsEq_trans_csp hs7.2.2.2 hcs
+  sym_steps to 0x5b8
+  refine reaches_bupd_sub (pq_forget_frame4864 sp I.secPtr (BitVec.ofNat 64 (secPre.length + 32)))
+    (by dsimp only [sp]; sep_frame; exact Entails.rfl) ?_
+  refine reaches_bupd_sub (pq_forget_saved80_merge4944 sp I.rb0)
+    (by dsimp only [sp, PqSaved80Pairs]; sep_frame; exact Entails.rfl) ?_
+  sym_stack_free
+  rw [show sp + 4944#64 = I.rb0.sp by dsimp only [sp]; bv_omega]
+  obtain ⟨hx25, hx26, hx27, _⟩ := hs7
+  obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hs8
+  sym_ret
+  refine Entails.trans ?_ (bupd_intro _)
+  refine Entails.trans ?_ (sepExists_intro _ pa')
+  refine Entails.trans ?_ (sepExists_intro _ sa')
+  rw [pure_eq_emp ⟨hpa_lo, hsa_lo⟩, emp_sepConj]; sep_cancel
+
 private theorem bug09_post_decaps (E : B09Env onExit pl ctx F Rep kyberDecaps) (I : B09In)
     (rb : MachineRegs) (kpkSecBuf ctBuf : BitVec 64) (ctRest secPre : List (BitVec 8))
     (pa sa : Nat) (RestFrame : SepProp)
@@ -510,7 +608,6 @@ private theorem bug09_post_decaps (E : B09Env onExit pl ctx F Rep kyberDecaps) (
   have v338 := bug09_nv E.hnoven 0x338 (by decide); have v354 := bug09_nv E.hnoven 0x354 (by decide)
   have v364 := bug09_nv E.hnoven 0x364 (by decide); have v368 := bug09_nv E.hnoven 0x368 (by decide)
   have v374 := bug09_nv E.hnoven 0x374 (by decide); have v3b8 := bug09_nv E.hnoven 0x3b8 (by decide)
-  have v50c := bug09_nv E.hnoven 0x50c (by decide)
   have hk_split : ptsTo kpkSecBuf I.dqP I.kpkSec =
       (ptsToU8 kpkSecBuf I.dqP k0 ∗ ptsTo (kpkSecBuf + 1#64) I.dqP kRest) :=
     hk_eq ▸ split_bytes_hd kpkSecBuf I.dqP k0 kRest (by omega)
@@ -595,65 +692,19 @@ private theorem bug09_post_decaps (E : B09Env onExit pl ctx F Rep kyberDecaps) (
   have hsec_len_eq : BitVec.ofNat 64 secPre.length + 32#64 =
       BitVec.ofNat 64 (secPre ++ ss).length := by
     rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> simp [h]
-  have hsec_lt59 : (secPre ++ ss).length < 2 ^ 59 := by
-    rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega
-  have hsec_tot_bnd : I.secPtr.toNat + (secPre ++ ss).length ≤ 2 ^ 64 := by
-    rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega
-  have hsp_bnd : sp.toNat + 4944 ≤ 2 ^ 64 := by dsimp only [sp]; bv_omega
-  have hsub_ext : 5120 ≤ pqxdhAcceptSubStack E.m := by unfold pqxdhAcceptSubStack; omega
-  have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs E.hpl E.hrt
-  refine Reaches.mono_pre
-    (by rw [hsec_len_eq]
-        sep_rw [← hk_split, ← hc_split]; dsimp only [sp]; sep_cancel)
-    (pqxdh_extract_expand_sret_ok (block := E.m.Block) bug09PqxdhAcceptAtom 0x03d0
-      mutantHkdfExtractAtomId mutantHkdfExpandAtomId mutantPqxdhInfoAtomId rbExt
-      I.sretPtr I.secPtr (secPre ++ ss) (pqxdhAcceptSubStack E.m)
-      (E.m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32))
-      (ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗
-        ptsToU64 (sp + 16#64) .full I.secPtr ∗
-        ptsToU64 (sp + 24#64) .full (BitVec.ofNat 64 (secPre ++ ss).length) ∗
-        ptsToUninit (sp + 0xd0#64) 2992 ∗ ptsToUninit (sp + 0xd10#64) 1424 ∗
-        PqSaved80Pairs sp I.rb0 ∗
-        ptsToUninit (I.secPtr + BitVec.ofNat 64 (secPre ++ ss).length) (192 - (secPre.length + 32)) ∗
-        E.m.Block I.secPtr 192 ∗ ptsToU64 (I.paramsPtr + 0xd0#64) I.dqP kpkSecBuf ∗
-        ptsTo kpkSecBuf I.dqP I.kpkSec ∗ ptsTo ctBuf I.dqCt (8#8 :: c1 :: cRest) ∗ RestFrame)
-      E.hcode E.hpl.no_veneers b09_extract_sub E.hcrypto E.hinfoRo
-      E.hrel_ext E.hrel_exp E.hrel_info
-      (E.hextCrypto.sha256_compress_ok _ _) hmemcpy E.hmemset
-      hsp_al hsp_bnd I.hsret104 hsec_tot_bnd hsec_lt59 hsub_ext
-      rfl rfl rfl rfl hsec_len_eq rfl rfl (by dsimp only [rbExt, sp]; bv_omega)
-      (hcont := fun rbE hspE hx19E hx20E hx21E _ hx25E hx26E hx27E _ hx29E hsimdE => ?_))
-  have hs7 : HighCsEq I.rb0 rbE :=
-    ⟨hx25E.trans hsimd.1, hx26E.trans hsimd.2.1, hx27E.trans hsimd.2.2.1, simdCsEq_trans hs6 hsimdE⟩
-  have hfree_st := E.st_free
-  rw [pq_regs_eq rbE
-    { rbE with sp := sp, x19 := I.sretPtr, x20 := I.secPtr, x21 := 192#64,
-               x29 := I.rb0.sp - 80#64 }
-    (h19 := hx19E) (h20 := hx20E) (h21 := hx21E)
-    (h29 := by rw [hx29E]; dsimp only [rbExt, sp]; bv_omega) (hsp := hspE)]
-  dsimp only [PqSaved80Pairs]
-  sym_steps to 0x50c
-  refine reaches_bupd_sub
-    (pq_sec_merge_192 I.secPtr (secPre ++ ss)
-      (by rw [List.length_append, hss32]; rcases hsecPre_len with h | h <;> omega))
-    (by rw [List.length_append, hss32]; sep_frame; exact Entails.rfl) ?_
-  sym_call (dealloc_no_refund_ok E.m I.secPtr 192
-    (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) E.hpl E.hrt E.hm)
-  have hs8 := simdCsEq_trans_csp hs7.2.2.2 hcs
-  sym_steps to 0x5b8
-  refine reaches_bupd_sub (pq_forget_frame4864 sp I.secPtr (BitVec.ofNat 64 (secPre.length + 32)))
-    (by dsimp only [sp]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_bupd_sub (pq_forget_saved80_merge4944 sp I.rb0)
-    (by dsimp only [sp, PqSaved80Pairs]; sep_frame; exact Entails.rfl) ?_
-  sym_stack_free
-  rw [show sp + 4944#64 = I.rb0.sp by dsimp only [sp]; bv_omega]
-  obtain ⟨hx25, hx26, hx27, _⟩ := hs7
-  obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hs8
-  sym_ret
-  refine Entails.trans ?_ (bupd_intro _)
-  refine Entails.trans ?_ (sepExists_intro _ (pa - mallocPhysCost 32))
-  refine Entails.trans ?_ (sepExists_intro _ (sa - mallocSlotsCost 32))
-  rw [pure_eq_emp ⟨hpa_lo, hsa_lo⟩, emp_sepConj]; sep_cancel
+  refine Reaches.mono_pre ?_
+    (bug09_post_decaps_extract_ret E I rbExt secPre ss
+      (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)
+      (ptsToU64 (I.paramsPtr + 0xd0#64) I.dqP kpkSecBuf)
+      (ptsTo kpkSecBuf I.dqP I.kpkSec)
+      (ptsTo ctBuf I.dqCt (8#8 :: c1 :: cRest))
+      RestFrame
+      hsecPre_len hss32 hpa_lo hsa_lo
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      (by dsimp only [rbExt, sp]; bv_omega)
+      ⟨hsimd.1, hsimd.2.1, hsimd.2.2.1, hs6⟩)
+  rw [hsec_len_eq]
+  sep_rw [← hk_split, ← hc_split]; sep_cancel
 
 /-! ## 3. Kyber Ciphertext Header Validation (`+0x2e8..+0x320`) & Shared `+0x558` Error Tail -/
 

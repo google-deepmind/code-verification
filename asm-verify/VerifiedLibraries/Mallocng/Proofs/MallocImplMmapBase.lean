@@ -14,10 +14,8 @@ public import VerifiedLibraries.Mallocng.Proofs.AllocMeta
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.Mallocng.Proofs.Pure.GroupInsertPure
 public import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotMask
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -38,10 +36,10 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.ShallowHelpers
+open VerifiedLibraries.Mallocng.V5Helpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.ErasedSteps
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. Consolidation Invariant Preservation Across `insertMmap63GroupState` -/
 
@@ -277,16 +275,16 @@ private theorem step_zero_unmap_seq_blk32 {envCtx : Arm64EnvCtx} {cfg : Arm64Cal
     have hk31 : k = 31 := mmap_nat_k31 hk_sum
     subst hk31
     have hcond := mmap_unmapSeq_eq31 (pl.atomAddr malloc_contextAtom.id)
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let rSt : SepProp := emp ∗ F
     refine Entails.trans (Q := ptsToU8 (pl.atomAddr malloc_contextAtom.id + BitVec.ofNat 64 (0x350 + 31))
         .full (unmapSeq.getD 31 0#8) ∗ rSt)
       (by unfold sepRangeFrom ptsToU8 rSt; sep_perm) ?_
-    refine wpOps_store_u8_erased (P := rSt) (addr := pl.atomAddr malloc_contextAtom.id + BitVec.ofNat 64 (0x350 + 31))
+    refine mi_wpOps_store_u8 (F := rSt) (addr := pl.atomAddr malloc_contextAtom.id + BitVec.ofNat 64 (0x350 + 31))
       rfl rfl ?_
     mi_v4_pures
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine wpTerm_condBr_eq (c := false)
       (by simp only [mi_envGet_zero]; exact hcond)
       rfl
@@ -297,7 +295,7 @@ private theorem step_zero_unmap_seq_blk32 {envCtx : Arm64EnvCtx} {cfg : Arm64Cal
     have ⟨hk_lt, hk_next⟩ := mmap_nat_step_lt hk_sum
     have hcond := mmap_unmapSeq_ne (pl.atomAddr malloc_contextAtom.id) k hk_lt
     have hstep := mmap_unmapSeq_step_addr (pl.atomAddr malloc_contextAtom.id) k
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let rSt : SepProp :=
       sepRangeFrom (fun i => ptsTo (pl.atomAddr malloc_contextAtom.id +
@@ -307,10 +305,10 @@ private theorem step_zero_unmap_seq_blk32 {envCtx : Arm64EnvCtx} {cfg : Arm64Cal
       (by
         change ((ptsTo _ .full _ ∗ sepRangeFrom _ (k + 1) (r + 1)) ∗ F) ⊢ _
         unfold ptsToU8 rSt; sep_perm) ?_
-    refine wpOps_store_u8_erased (P := rSt) (addr := pl.atomAddr malloc_contextAtom.id + BitVec.ofNat 64 (0x350 + k))
+    refine mi_wpOps_store_u8 (F := rSt) (addr := pl.atomAddr malloc_contextAtom.id + BitVec.ofNat 64 (0x350 + k))
       rfl rfl ?_
     mi_v4_pures
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine wpTerm_condBr_eq (c := true)
       (by simp only [mi_envGet_zero]; exact hcond)
       (by simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, hstep]; rfl)
@@ -529,15 +527,15 @@ theorem step_seq_advance_blk26 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   have hseq_def : ∀ s, mmap63_seqByteSep (pl.atomAddr malloc_contextAtom.id) s =
       ptsToU8 (pl.atomAddr malloc_contextAtom.id + 0x390#64) .full s := by
     intro s; unfold mmap63_seqByteSep ptsToU8; rfl
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
   let rSeq : SepProp := mmap63_unmapSeqSep (pl.atomAddr malloc_contextAtom.id) st.unmapSeq ∗ F
   refine Entails.trans (Q := ptsToU8 (pl.atomAddr malloc_contextAtom.id + 0x390#64) .full st.seq ∗ rSeq)
     (by rw [hseq_def st.seq]; unfold rSeq; sep_perm) ?_
-  refine wpOps_load_u8_erased (P := rSeq) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
+  refine mi_wpOps_load_u8 (F := rSeq) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
     (by simp only [mi_envGet_zero, hctx_sym, hctx_add]) ?_
   mi_v4_pures
-  apply wpOps_nil_erased
+  apply mi_wpOps_nil
   cases hff : st.seq == 0xff#8
   · -- False: BLK 27 (`seq := seq + 1`) -> BLK 28
     refine wpTerm_condBr_eq (c := false)
@@ -545,11 +543,11 @@ theorem step_seq_advance_blk26 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       rfl
       (by simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, hctx_sym, hctx_add]; rfl) ?_
     simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
-    refine wpOps_store_u8_erased (P := rSeq) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
+    refine mi_wpOps_store_u8 (F := rSeq) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
       rfl rfl ?_
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine mi_wpTerm_br_eq (by
       simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero]; rfl) ?_
     refine Entails.trans ?_ hcont
@@ -564,9 +562,9 @@ theorem step_seq_advance_blk26 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (by simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, hctx_sym, hctx_add]; rfl)
       rfl ?_
     simp only [↓reduceIte]
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine mi_wpTerm_br_eq (by
       simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero]; rfl) ?_
     refine Entails.trans (Q :=
@@ -576,16 +574,16 @@ theorem step_seq_advance_blk26 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (by unfold rSeq; rw [mmap63_unmapSeqSep_eq_range]; sep_perm) ?_
     refine step_zero_unmap_seq_blk32 (unmapSeq := st.unmapSeq) 31 0 rfl
       (F := ptsToU8 (pl.atomAddr malloc_contextAtom.id + 0x390#64) .full st.seq ∗ F) ?_
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let r33 : SepProp :=
       sepRangeFrom (fun i => ptsTo (pl.atomAddr malloc_contextAtom.id +
           BitVec.ofNat 64 (0x350 + i)) .full [0#8]) 0 32 ∗ F
     refine Entails.trans (Q := ptsToU8 (pl.atomAddr malloc_contextAtom.id + 0x390#64) .full st.seq ∗ r33)
       (by unfold r33; sep_perm) ?_
-    refine wpOps_store_u8_erased (P := r33) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
+    refine mi_wpOps_store_u8 (F := r33) (addr := pl.atomAddr malloc_contextAtom.id + 0x390#64)
       (by simp only [mi_envGet_succ, mi_envGet_zero, hctx_sym, hctx_add]) rfl ?_
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine mi_wpTerm_br_eq (by
       simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero]; rfl) ?_
     refine Entails.trans ?_ hcont
@@ -611,7 +609,7 @@ theorem mmap63_bupd_sep_left {P P' Q : SepProp} (h : P ⊢ |==> P') :
 
 theorem mmap63_bupd_sep_right {P Q Q' : SepProp} (h : Q ⊢ |==> Q') :
     (P ∗ Q) ⊢ |==> (P ∗ Q') :=
-  Entails.trans (sepConj_mono_right P h) (bupd_frame_l P Q')
+  Entails.trans (sepConj_mono_right P h) (AtomSep.bupd_frame_l P Q')
 
 theorem mmap63_bupd_sep_both {P P' Q Q' : SepProp}
     (h1 : P ⊢ |==> P') (h2 : Q ⊢ |==> Q') :

@@ -56,9 +56,9 @@ def decodeVexOpmaskInstr (pfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c :
     Option (Instr × Nat) := do
   let vpfx := vex.toModRmPrefixes pfx
   match vex.mmmmm.toNat, op.toNat with
-  -- Map 0F: KMOV{W,B,Q,D} k1, k2/m (VEX.L0.{NP/66}.0F.W{0/1} 90 /r, RM; vvvv = 1111b)
+  -- Map 0F: KMOV{W,B,Q,D} k1, k2/m (VEX.L0.{NP/66}.0F.W{0/1} 90 /r, RM; vvvv = 1111b, VEX.R = 1)
   | 1, 0x90 =>
-    if vex.l || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.vvvv != 0#4 then none
     else
       let sz ← decodeOpmaskSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
@@ -67,18 +67,18 @@ def decodeVexOpmaskInstr (pfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c :
         | some addr => KMaskRm.mem addr
         | none      => KMaskRm.kreg (KMaskReg.ofBits3 m.rmBits)
       pure (.opmaskMov sz dst src, c1.pos)
-  -- Map 0F: KMOV{W,B,Q,D} m, k1 (VEX.L0.{NP/66}.0F.W{0/1} 91 /r, MR; memory only, vvvv = 1111b)
+  -- Map 0F: KMOV{W,B,Q,D} m, k1 (VEX.L0.{NP/66}.0F.W{0/1} 91 /r, MR; memory only, vvvv = 1111b, VEX.R = 1)
   | 1, 0x91 =>
-    if vex.l || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.vvvv != 0#4 then none
     else
       let sz ← decodeOpmaskSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
       match m.mem with
       | some addr => pure (.opmaskMov sz (.mem addr) (.kreg (KMaskReg.ofBits3 m.regBits)), c1.pos)
       | none      => none
-  -- Map 0F: KMOV{W,B,D,Q} k1, r32/r64 (VEX.L0.{NP/66/F2}.0F.W{0/1} 92 /r, RR; reg only, vvvv = 1111b)
+  -- Map 0F: KMOV{W,B,D,Q} k1, r32/r64 (VEX.L0.{NP/66/F2}.0F.W{0/1} 92 /r, RR; reg only, vvvv = 1111b, VEX.R = 1)
   | 1, 0x92 =>
-    if vex.l || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.vvvv != 0#4 then none
     else
       let sz ← decodeOpmaskGprSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
@@ -98,9 +98,9 @@ def decodeVexOpmaskInstr (pfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c :
         let dst := KMaskRm.gpr (Reg64.ofRexBit vex.r m.regBits)
         let src := KMaskRm.kreg (KMaskReg.ofBits3 m.rmBits)
         pure (.opmaskMov sz dst src, c1.pos)
-  -- Map 0F: KAND/KANDN/KOR/KXNOR/KXOR/KADD k1, k2, k3 (VEX.L1.{NP/66}.0F.W{0/1} {41,42,45,46,47,4A} /r, RVR)
+  -- Map 0F: KAND/KANDN/KOR/KXNOR/KXOR/KADD k1, k2, k3 (VEX.L1.{NP/66}.0F.W{0/1} {41,42,45,46,47,4A} /r, RVR; VEX.R = 1)
   | 1, 0x41 | 1, 0x42 | 1, 0x45 | 1, 0x46 | 1, 0x47 | 1, 0x4A =>
-    if !vex.l || vex.vvvv.getLsbD 3 then none
+    if !vex.l || vex.r || vex.vvvv.getLsbD 3 then none
     else
       let sz ← decodeOpmaskSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
@@ -118,17 +118,17 @@ def decodeVexOpmaskInstr (pfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c :
         let src1 := KMaskReg.ofBits3 (vex.vvvv.extractLsb' 0 3)
         let src2 := KMaskReg.ofBits3 m.rmBits
         pure (.opmaskBin binOp sz dst src1 src2, c1.pos)
-  -- Map 0F: KNOT{W,B,Q,D} k1, k2 (VEX.L0.{NP/66}.0F.W{0/1} 44 /r, RR; reg only, vvvv = 1111b)
+  -- Map 0F: KNOT{W,B,Q,D} k1, k2 (VEX.L0.{NP/66}.0F.W{0/1} 44 /r, RR; reg only, vvvv = 1111b, VEX.R = 1)
   | 1, 0x44 =>
-    if vex.l || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.vvvv != 0#4 then none
     else
       let sz ← decodeOpmaskSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
       if !m.isReg then none
       else pure (.opmaskNot sz (KMaskReg.ofBits3 m.regBits) (KMaskReg.ofBits3 m.rmBits), c1.pos)
-  -- Map 0F: KORTEST (98) / KTEST (99) k1, k2 (VEX.L0.{NP/66}.0F.W{0/1} 98/99 /r, RR; reg only, vvvv = 1111b)
+  -- Map 0F: KORTEST (98) / KTEST (99) k1, k2 (VEX.L0.{NP/66}.0F.W{0/1} 98/99 /r, RR; reg only, vvvv = 1111b, VEX.R = 1)
   | 1, 0x98 | 1, 0x99 =>
-    if vex.l || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.vvvv != 0#4 then none
     else
       let sz ← decodeOpmaskSize vex.pp vex.w
       let (m, c1) ← decodeModRM vpfx c
@@ -136,9 +136,9 @@ def decodeVexOpmaskInstr (pfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c :
       else
         let tOp : OpmaskTestOp := if op.toNat == 0x98 then .kortest else .ktest
         pure (.opmaskTest tOp sz (KMaskReg.ofBits3 m.regBits) (KMaskReg.ofBits3 m.rmBits), c1.pos)
-  -- Map 0F3A: KSHIFTR{B,W,D,Q} (30/31) / KSHIFTL{B,W,D,Q} (32/33) (VEX.L0.66.0F3A.W{0/1} 30..33 /r ib, RRI)
+  -- Map 0F3A: KSHIFTR{B,W,D,Q} (30/31) / KSHIFTL{B,W,D,Q} (32/33) (VEX.L0.66.0F3A.W{0/1} 30..33 /r ib, RRI; VEX.R = 1)
   | 3, 0x30 | 3, 0x31 | 3, 0x32 | 3, 0x33 =>
-    if vex.l || vex.pp != 1#2 || vex.vvvv != 0#4 then none
+    if vex.l || vex.r || vex.pp != 1#2 || vex.vvvv != 0#4 then none
     else
       let (m, c1) ← decodeModRM vpfx c
       if !m.isReg then none

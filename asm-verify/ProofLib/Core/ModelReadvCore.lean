@@ -42,6 +42,22 @@ private local instance : Std.Associative (α := LinuxMemFrag) Iris.ORA.op :=
 private local instance : Std.Commutative (α := LinuxMemFrag) Iris.ORA.op :=
   ⟨fun _ _ => Iris.ORA.comm⟩
 
+private theorem fs_lookupFd_eq_ok_of_fds {fs : FsState} {rawFd : BitVec 32} {fd : BitVec 64}
+    {desc : FdEntry} (hfd : rawFd.zeroExtend 64 = fd) (hslt : rawFd.slt 0#32 = false)
+    (hfds : fs.fds fd = some desc) :
+    fs.lookupFd rawFd = .ok (fd, desc) := by
+  obtain ⟨slot, ofd, hlu, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (hfd ▸ hfds)
+  simp only [FsState.lookupFd, hlu, hfd, hof]
+
+private theorem isStdioClosed_eq_false_of_mask {fs : FsState} {closed : BitVec 3} {fd : BitVec 64}
+    (hcl : fs.stdioClosed = closed) (hfd : fd = 0#64 ∨ fd = 1#64 ∨ fd = 2#64)
+    (hopen : (closed &&& (1#3 <<< fd.toNat)) = 0#3) :
+    fs.isStdioClosed fd = false := by
+  simp only [FsState.isStdioClosed, ProcFsState.isStdioClosed]
+  change (decide (fd.toNat < 3) && (((fs.stdioClosed.toNat >>> fd.toNat) &&& 1) == 1)) = false
+  rw [hcl]
+  exact bv3_bit_zero_isStdioClosed_false hfd hopen
+
 private theorem rel_perm {cfg : VaSlotConfig} {m : Memory} {os : LinuxOsState} {f1 f2 : LinuxMemFrag}
     (heq : f1 = f2) (h : LinuxMemRel cfg m os f1) : LinuxMemRel cfg m os f2 :=
   heq ▸ h
@@ -246,9 +262,8 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
   have hrelU1 := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))
   have hrelIn := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel)))
   obtain ⟨_, _, _, hcl, hfd0_imp, _, hposEq, hplen, hdrop, hq⟩ := linuxMemRel_stdinInteractive_full hrelIn
-  have hopen0 : os.fs.isStdioClosed 0#64 = false := by
-    simp only [FsState.isStdioClosed, hcl]
-    exact bv3_bit_zero_isStdioClosed_false (.inl rfl) (by simpa using hopen)
+  have hopen0 : os.fs.isStdioClosed 0#64 = false :=
+    isStdioClosed_eq_false_of_mask hcl (.inl rfl) (by simpa using hopen)
   obtain ⟨off0, _, hfd0⟩ := hfd0_imp hopen0
   have h0eq : (args.a0.truncate 32).zeroExtend 64 = 0#64 := by rw [hfd]; decide
   have hprobe := probe_execRead_stdio_ok (env := env) (args := args) (m := m) h0eq (by decide)
@@ -285,15 +300,15 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
       if l0 + l1 = 0 then SyscallResult.retVal m os 0#64
       else execIovLoop AsmCore.execRead env.abi args m os 0
         [(b0, BitVec.ofNat 64 l0), (b1, BitVec.ofNat 64 l1)] := by
-    unfold AsmCore.execReadv AsmCore.execRwvCommon FsState.lookupFd
+    unfold AsmCore.execReadv AsmCore.execRwvCommon
     dsimp only []
     rw [hprobe.1, hprobe.2]
     have hslt0 : (0#32 : BitVec 32).slt 0#32 = false := by decide
+    have hlu := fs_lookupFd_eq_ok_of_fds (rawFd := 0#32) (by decide) hslt0 hfd0
     simp only [hpr_slt, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hvlen, hnot_uio,
       hnot_vec_gt, hiov, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
       hto0, hto1, hnot_max, List.any_cons, List.any_nil, Bool.or_false,
-      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hfd, hslt0,
-      show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl, hfd0, hkind0_lf,
+      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hfd, hlu, hkind0_lf,
       show ((stdioStdinFd off0).kind == .memfd) = false from rfl,
       show ((stdioStdinFd off0).kind == .localDir) = false from rfl, Bool.true_and]
     rfl
@@ -386,13 +401,13 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
     · -- Segment 0 did not hit EOF: produces (m1, os1)
       let stdin1 := interactiveReadStdin os.fs.stdin avail queue l0
       let m1 := m.writeBytes b0 c0
-      let fs1 := { os.fs with stdin := stdin1, stdinQueue := r0.2.2, stdinPos := pos + c0.length }.setFd 0#64
-        (some { stdioStdinFd off0 with offset := pos + c0.length })
+      let fs1 := (os.fs.setStdinState stdin1 r0.2.2 (pos + c0.length)).setFd 0#64
+        (some (stdioStdinFd (pos + c0.length)))
       let os1 := (os.setFs fs1).appendTrace (TraceEvent.ofStdinBytes c0)
       have hstep0' : AsmCore.execRead env.abi { args with a1 := b0, a2 := BitVec.ofNat 64 l0 } m os =
           SyscallResult.retVal m1 os1 (BitVec.ofNat 64 c0.length) := by
         rw [hstep0]; simp only [heof0, Bool.false_eq_true, ↓reduceIte]
-        simp [m1, os1, fs1, stdin1, r0, hc0_eq_r0]
+        simp [m1, os1, fs1, stdin1, r0, hc0_eq_r0, stdioStdinFd]
       have hpd0 := interactiveReadStdin_plen_drop hplen hdrop heof0
       have hplen1 : pos + c0.length ≤ stdin1.length := by simpa [stdin1, r0, hc0_eq_r0] using hpd0.1
       have hdrop1 : stdin1.drop (pos + c0.length) = r0.2.1 := by simpa [stdin1, r0, hc0_eq_r0] using hpd0.2
@@ -439,7 +454,10 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
           (avail' := r0.2.1) (chunk := c0) (stdin' := stdin1) (queue' := r0.2.2)
           (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) [] • rest0))
           hopen0 hplen1 hdrop1 (rel_perm (by ac_rfl) hw1)
-          (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
+          (by
+            change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+              os.fs.stdin ++ os.fs.stdinQueue.flatten
+            rw [hq]; exact interactiveReadStdin_allStdin_eq)
         rw [hc1Nil, hav'Eq, hq'Eq]
         simp only [List.length_nil, Nat.add_zero, List.append_nil]
         exact rel_perm (by dsimp only [rest0]; rw [hc1Nil]; simp only [List.length_nil]; ac_rfl) hup0
@@ -464,14 +482,19 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
             (frame := LinuxMemFrag.fragPtsToUninit b1 c1.length • rest_c)
             (rel_perm (by dsimp only [rest_c]; ac_rfl) hrel)
           exact (linuxMemRel_ptsToUninit_canWrite (linuxMemRel_mono_left (linuxMemRel_mono_right hw0))).2
-        have hfd0_os1 : os1.fs.fds 0#64 = some (stdioStdinFd (pos + c0.length)) := by
-          simp [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd, stdioStdinFd]
+        have hfd0_os1 : os1.fs.fds 0#64 = some (stdioStdinFd (pos + c0.length)) :=
+          fs_fds_setFd_self _ 0#64 _
+        have hpos_os1 : os1.fs.stdinPos = pos + c0.length := fs_setFd_stdinPos ..
+        have hdrop_os1 : os1.fs.stdin.drop (pos + c0.length) = r0.2.1 := by
+          dsimp only [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs]
+          rw [fs_setFd_stdin]; exact hdrop1
+        have hq_os1 : os1.fs.stdinQueue = r0.2.2 := fs_setFd_stdinQueue ..
         have hstep1 := execRead_stdio_interactive_step (env := env)
           (args := { args with a1 := b1, a2 := BitVec.ofNat 64 l1 }) (m := m1) (os := os1)
           (fd := 0#64) (desc := stdioStdinFd (pos + c0.length))
           (avail := r0.2.1) (queue := r0.2.2) (pos := pos + c0.length) (bufLen := l1)
           h0eq (by decide) hto1 hnot_va1 hfd0_os1 rfl rfl
-          rfl hdrop1 rfl
+          hpos_os1 hdrop_os1 hq_os1
           (by rwa [Nat.min_eq_left hl1_le, ← hc1_eq])
         dsimp only [] at hstep1
         rw [Nat.min_eq_left hl1_le] at hstep1
@@ -517,20 +540,24 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
             (avail' := r0.2.1) (chunk := c0) (stdin' := stdin1) (queue' := r0.2.2)
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) [] • rest0))
             hopen0 hplen1 hdrop1 (rel_perm (by ac_rfl) hw1)
-            (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
+            (by
+              change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+                os.fs.stdin ++ os.fs.stdinQueue.flatten
+              rw [hq]; exact interactiveReadStdin_allStdin_eq)
           rw [hc1Nil, hav'Eq, hq'Eq]
           simp only [List.length_nil, Nat.add_zero, List.append_nil]
           exact rel_perm (by dsimp only [rest0]; rw [hc1Nil]; simp only [List.length_nil]; ac_rfl) hup0
         · -- Sub-subcase C2: segment 1 also writes c1
           let stdin2 := interactiveReadStdin stdin1 r0.2.1 r0.2.2 l1
           let m2 := m1.writeBytes b1 c1
-          let fs2 := { os1.fs with stdin := stdin2, stdinQueue := queue', stdinPos := pos + c0.length + c1.length }.setFd 0#64
-            (some { stdioStdinFd (pos + c0.length) with offset := pos + c0.length + c1.length })
+          let fs2 := (os1.fs.setStdinState stdin2 queue' (pos + c0.length + c1.length)).setFd 0#64
+            (some (stdioStdinFd (pos + c0.length + c1.length)))
           let os2 := (os1.setFs fs2).appendTrace (TraceEvent.ofStdinBytes c1)
           have hstep1' : AsmCore.execRead env.abi { args with a1 := b1, a2 := BitVec.ofNat 64 l1 } m1 os1 =
               SyscallResult.retVal m2 os2 (BitVec.ofNat 64 c1.length) := by
             rw [hstep1]; simp only [heof1, Bool.false_eq_true, ↓reduceIte]
-            rw [← hc1_eq, ← hq'_eq]; rfl
+            have hst_os1 : os1.fs.stdin = stdin1 := fs_setFd_stdin ..
+            rw [← hc1_eq, ← hq'_eq, hst_os1]; rfl
           have hslt1 : (BitVec.ofNat 64 c1.length).slt 0#64 = false :=
             bv_ofNat64_slt_zero_false_of_le_maxRw (by omega)
           have hto_c1 : (BitVec.ofNat 64 c1.length).toNat = c1.length :=
@@ -570,13 +597,22 @@ theorem linuxStep_readv2_stdin_interactive {env : LinuxSyscallEnv} {args : Sysca
             (avail' := r0.2.1) (chunk := c0) (stdin' := stdin1) (queue' := r0.2.2)
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
             hopen0 hplen1 hdrop1 (rel_perm (by ac_rfl) hw2)
-            (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
-          have hopen0_os1 : os1.fs.isStdioClosed 0#64 = false := hopen0
+            (by
+              change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+                os.fs.stdin ++ os.fs.stdinQueue.flatten
+              rw [hq]; exact interactiveReadStdin_allStdin_eq)
+          have hopen0_os1 : os1.fs.isStdioClosed 0#64 = false := by
+            dsimp only [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs]
+            rw [fs_setFd_isStdioClosed]; exact hopen0
           have hup1 := linuxMemRel_upd_stdinInteractive_read (pos' := pos + c0.length + c1.length)
             (avail' := avail') (chunk := c1) (stdin' := stdin2) (queue' := queue')
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
             hopen0_os1 hplen2 hdrop2 hup0
-            (by rw [hq'_eq]; exact interactiveReadStdin_allStdin_eq)
+            (by
+              dsimp only [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs]
+              rw [fs_setFd_allStdin]
+              change stdin2 ++ queue'.flatten = stdin1 ++ r0.2.2.flatten
+              rw [hq'_eq]; exact interactiveReadStdin_allStdin_eq)
           have htr : evs ++ c0.map .stdinByte ++ c1.map .stdinByte = evs ++ (c0 ++ c1).map .stdinByte := by
             simp [List.map_append, List.append_assoc]
           rw [htr] at hup1
@@ -655,10 +691,11 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
   have hrelU1 := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))
   have hrelFd := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel)))
   have hrelIn := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrelFd
+  obtain ⟨_, _, hrelE⟩ := linuxMemRel_fd_eq hrelFd
+  obtain ⟨off', hsfd⟩ := fdsEntryRel_exists_offset hrelE
   obtain ⟨_, _, _, _, _, _, hposEq, hplen, hdrop, hq⟩ := linuxMemRel_stdinInteractive_full hrelIn
-  have hprobe := probe_execRead_stdio_ok (env := env) (args := args) (m := m) hfd hfd_lt
-    hsfd hkind hread hposEq hdrop hq
+  have hprobe := probe_execRead_stdio_ok (env := env) (args := args) (m := m)
+    (desc := { desc with offset := off' }) hfd hfd_lt hsfd hkind hread hposEq hdrop hq
   have hiov : readIovecs m os args.a1 2 = .ok [(b0, BitVec.ofNat 64 l0), (b1, BitVec.ofNat 64 l1)] := by
     have h := readIovecs_lens_of_linuxMemRel (segs := [(b0, l0), (b1, l1)])
       (by have : UIO_MAXIOV = 1024 := rfl; simp; omega)
@@ -689,15 +726,16 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
       if l0 + l1 = 0 then SyscallResult.retVal m os 0#64
       else execIovLoop AsmCore.execRead env.abi args m os 0
         [(b0, BitVec.ofNat 64 l0), (b1, BitVec.ofNat 64 l1)] := by
-    unfold AsmCore.execReadv AsmCore.execRwvCommon FsState.lookupFd
+    unfold AsmCore.execReadv AsmCore.execRwvCommon
     dsimp only []
     rw [hprobe.1, hprobe.2]
     have hslt := slt_zero32_false_of_ze64 hfd hfd_lt
+    have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
     have hkind_mf : (desc.kind == .memfd) = false := by rw [hkind]; rfl
     simp only [hpr_slt, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte, hvlen, hnot_uio,
       hnot_vec_gt, hiov, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
       hto0, hto1, hnot_max, List.any_cons, List.any_nil, Bool.or_false,
-      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hslt, hfd, hsfd, hkind_lf, hkind_mf, hkind_dir]
+      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hlu, hkind]
     rfl
   rw [hcommon]
   by_cases htot0 : l0 + l1 = 0
@@ -734,7 +772,7 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
     let r0 := interactiveReadStep avail queue l0
     have hc0_eq_r0 : c0 = r0.1 := by dsimp only [c0, res, interactiveReadv2Step, r0]; split <;> rfl
     have hstep0 := execRead_stdio_interactive_step (env := env)
-      (args := { args with a1 := b0, a2 := BitVec.ofNat 64 l0 }) (bufLen := l0)
+      (args := { args with a1 := b0, a2 := BitVec.ofNat 64 l0 }) (desc := { desc with offset := off' }) (bufLen := l0)
       hfd hfd_lt hto0 hnot_va0 hsfd hkind hread hposEq hdrop hq
       (by rwa [Nat.min_eq_left hl0_le, ← hc0_eq_r0])
     dsimp only [] at hstep0
@@ -798,7 +836,7 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
       let stdin1 := interactiveReadStdin os.fs.stdin avail queue l0
       let m1 := m.writeBytes b0 c0
       let desc1 : FdEntry := { desc with offset := pos + c0.length }
-      let fs1 := { os.fs with stdin := stdin1, stdinQueue := r0.2.2, stdinPos := pos + c0.length }.setFd fd (some desc1)
+      let fs1 := (os.fs.setStdinState stdin1 r0.2.2 (pos + c0.length)).setFd fd (some desc1)
       let os1 := (os.setFs fs1).appendTrace (TraceEvent.ofStdinBytes c0)
       have hstep0' : AsmCore.execRead env.abi { args with a1 := b0, a2 := BitVec.ofNat 64 l0 } m os =
           SyscallResult.retVal m1 os1 (BitVec.ofNat 64 c0.length) := by
@@ -849,7 +887,10 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
         have hup0 := linuxMemRel_upd_stdinInteractive_dup_read (chunk := c0) (queue' := r0.2.2)
           (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) [] • rest0))
           (Nat.le_add_right pos c0.length) hplen1 hdrop1 (rel_perm (by ac_rfl) hw1)
-          (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
+          (by
+            change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+              os.fs.stdin ++ os.fs.stdinQueue.flatten
+            rw [hq]; exact interactiveReadStdin_allStdin_eq)
         rw [hc1Nil, hav'Eq, hq'Eq]
         simp only [List.length_nil, Nat.add_zero, List.append_nil]
         exact rel_perm (by dsimp only [rest0]; rw [hc1Nil]; simp only [List.length_nil]; ac_rfl) hup0
@@ -874,14 +915,18 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
             (frame := LinuxMemFrag.fragPtsToUninit b1 c1.length • rest_c)
             (rel_perm (by dsimp only [rest_c]; ac_rfl) hrel)
           exact (linuxMemRel_ptsToUninit_canWrite (linuxMemRel_mono_left (linuxMemRel_mono_right hw0))).2
-        have hsfd1 : os1.fs.fds fd = some desc1 := by
-          simp [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd]
+        have hsfd1 : os1.fs.fds fd = some desc1 := fs_fds_setFd_self _ fd _
+        have hpos_os1 : os1.fs.stdinPos = pos + c0.length := fs_setFd_stdinPos ..
+        have hdrop_os1 : os1.fs.stdin.drop (pos + c0.length) = r0.2.1 := by
+          dsimp only [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs]
+          rw [fs_setFd_stdin]; exact hdrop1
+        have hq_os1 : os1.fs.stdinQueue = r0.2.2 := fs_setFd_stdinQueue ..
         have hstep1 := execRead_stdio_interactive_step (env := env)
           (args := { args with a1 := b1, a2 := BitVec.ofNat 64 l1 }) (m := m1) (os := os1)
           (fd := fd) (desc := desc1)
           (avail := r0.2.1) (queue := r0.2.2) (pos := pos + c0.length) (bufLen := l1)
           hfd hfd_lt hto1 hnot_va1 hsfd1 hkind hread
-          rfl hdrop1 rfl
+          hpos_os1 hdrop_os1 hq_os1
           (by rwa [Nat.min_eq_left hl1_le, ← hc1_eq])
         dsimp only [] at hstep1
         rw [Nat.min_eq_left hl1_le] at hstep1
@@ -926,19 +971,23 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
           have hup0 := linuxMemRel_upd_stdinInteractive_dup_read (chunk := c0) (queue' := r0.2.2)
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) [] • rest0))
             (Nat.le_add_right pos c0.length) hplen1 hdrop1 (rel_perm (by ac_rfl) hw1)
-            (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
+            (by
+              change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+                os.fs.stdin ++ os.fs.stdinQueue.flatten
+              rw [hq]; exact interactiveReadStdin_allStdin_eq)
           rw [hc1Nil, hav'Eq, hq'Eq]
           simp only [List.length_nil, Nat.add_zero, List.append_nil]
           exact rel_perm (by dsimp only [rest0]; rw [hc1Nil]; simp only [List.length_nil]; ac_rfl) hup0
         · let stdin2 := interactiveReadStdin stdin1 r0.2.1 r0.2.2 l1
           let m2 := m1.writeBytes b1 c1
           let desc2 : FdEntry := { desc1 with offset := pos + c0.length + c1.length }
-          let fs2 := { os1.fs with stdin := stdin2, stdinQueue := queue', stdinPos := pos + c0.length + c1.length }.setFd fd (some desc2)
+          let fs2 := (os1.fs.setStdinState stdin2 queue' (pos + c0.length + c1.length)).setFd fd (some desc2)
           let os2 := (os1.setFs fs2).appendTrace (TraceEvent.ofStdinBytes c1)
           have hstep1' : AsmCore.execRead env.abi { args with a1 := b1, a2 := BitVec.ofNat 64 l1 } m1 os1 =
               SyscallResult.retVal m2 os2 (BitVec.ofNat 64 c1.length) := by
             rw [hstep1]; simp only [heof1, Bool.false_eq_true, ↓reduceIte]
-            rw [← hc1_eq, ← hq'_eq]; rfl
+            have hst_os1 : os1.fs.stdin = stdin1 := fs_setFd_stdin ..
+            rw [← hc1_eq, ← hq'_eq, hst_os1]
           have hslt1 : (BitVec.ofNat 64 c1.length).slt 0#64 = false :=
             bv_ofNat64_slt_zero_false_of_le_maxRw (by omega)
           have hto_c1 : (BitVec.ofNat 64 c1.length).toNat = c1.length :=
@@ -978,11 +1027,18 @@ theorem linuxStep_readv2_stdio_dup_interactive {env : LinuxSyscallEnv} {args : S
           have hup0 := linuxMemRel_upd_stdinInteractive_dup_read (chunk := c0) (queue' := r0.2.2)
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
             (Nat.le_add_right pos c0.length) hplen1 hdrop1 (rel_perm (by ac_rfl) hw2)
-            (by rw [FsState.allStdin, hq]; exact interactiveReadStdin_allStdin_eq)
+            (by
+              change interactiveReadStdin os.fs.stdin avail queue l0 ++ r0.2.2.flatten =
+                os.fs.stdin ++ os.fs.stdinQueue.flatten
+              rw [hq]; exact interactiveReadStdin_allStdin_eq)
           have hup1 := linuxMemRel_upd_stdinInteractive_dup_read (chunk := c1) (queue' := queue')
             (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
             (Nat.le_add_right (pos + c0.length) c1.length) hplen2 hdrop2 hup0
-            (by rw [hq'_eq]; exact interactiveReadStdin_allStdin_eq)
+            (by
+              dsimp only [os1, fs1, LinuxOsState.appendTrace, LinuxOsState.setFs]
+              rw [fs_setFd_allStdin]
+              change stdin2 ++ queue'.flatten = stdin1 ++ r0.2.2.flatten
+              rw [hq'_eq]; exact interactiveReadStdin_allStdin_eq)
           have htr : evs ++ c0.map .stdinByte ++ c1.map .stdinByte = evs ++ (c0 ++ c1).map .stdinByte := by
             simp [List.map_append, List.append_assoc]
           have hdesc2 : ({ desc1 with offset := pos + c0.length + c1.length } : FdEntry) =
@@ -1014,17 +1070,23 @@ private theorem execRead_file_step {env : LinuxSyscallEnv} {args : SyscallArgs}
         (BitVec.ofNat 64 chunk.length) := by
   intro chunk
   have hslt := slt_zero32_false_of_ze64 hfd hfd_lt
+  have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
   have hop : (desc.kind == .oPath) = false := by rw [hkind]; rfl
   have hdir : (desc.kind == .localDir) = false := by rw [hkind]; rfl
   have hlf : (desc.kind == .localFile) = true := by rw [hkind]; rfl
   have hst : (desc.kind == .stdio) = false := by rw [hkind]; rfl
   have hfdBytes : os.fs.fdBytes desc = content := by
-    simp [FsState.fdBytes, hkind, hino, hcontent]
+    unfold FsState.fdBytes
+    rw [hkind]
+    change (match os.fs.tree.inodes desc.ino with
+      | some inode => (match inode.content with | .file bs => bs | _ => [])
+      | none => []) = content
+    simp only [hino, hcontent]
   cases inode; dsimp only at hcontent; subst hcontent
   have hlfs_f : decide (desc.offset + bufLen > MAX_LFS_FILESIZE) = false := decide_eq_false (by omega)
-  unfold AsmCore.execRead FsState.lookupFd
-  simp only [Bool.true_or, Bool.not_true, hslt,
-    Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hop, hdir, hlf, hst, hread, hcnt,
+  unfold AsmCore.execRead
+  simp only [Bool.true_or, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, hlu, hop, hdir, hlf, hst, hread, hcnt,
     decide_eq_false hnot_va, hlfs_f, hino, Nat.min_eq_left hmax, hfdBytes]
   have hcw' : m.canWrite args.a1 chunk.length = true := hcw
   change (if m.canWrite args.a1 chunk.length = true then _ else _) = _
@@ -1094,7 +1156,7 @@ theorem linuxStep_readv2_file {env : LinuxSyscallEnv} {args : SyscallArgs}
   have hrelU1 := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right hrel))
   have hrelFd := linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel)))
   have hrelFs := linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrel)))
-  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrelFd
+  obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; decide) hrelFd
   have htree : os.fs.tree = tree := (linuxMemRel_fsTree_eq hrelFs).2
   have hino_os : os.fs.tree.inodes desc.ino = some inode := by
     rw [htree]; exact hino
@@ -1135,14 +1197,15 @@ theorem linuxStep_readv2_file {env : LinuxSyscallEnv} {args : SyscallArgs}
       if l0 + l1 = 0 then SyscallResult.retVal m os 0#64
       else execIovLoop AsmCore.execRead env.abi args m os 0
         [(b0, BitVec.ofNat 64 l0), (b1, BitVec.ofNat 64 l1)] := by
-    unfold AsmCore.execReadv AsmCore.execRwvCommon FsState.lookupFd
+    unfold AsmCore.execReadv AsmCore.execRwvCommon
     dsimp only []
     rw [hprobe.1, hprobe.2]
     have hslt := slt_zero32_false_of_ze64 hfd hfd_31
+    have hlu := fs_lookupFd_eq_ok_of_fds hfd hslt hsfd
     simp only [hpr_slt, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hvlen, hnot_uio,
       hnot_vec_gt, hiov, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
-      hto0, hto1, hnot_max, List.any_cons, List.any_nil, Bool.or_false, Bool.true_or,
-      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hslt, hfd, hsfd, hkind_lf,
+      hto0, hto1, hnot_max, List.any_cons, List.any_nil, Bool.or_false,
+      decide_eq_false hnot_va0, decide_eq_false hnot_va1, hlu, hkind,
       Bool.true_and, decide_eq_false hnot_lfs]
     rfl
   rw [hcommon]
@@ -1222,7 +1285,7 @@ theorem linuxStep_readv2_file {env : LinuxSyscallEnv} {args : SyscallArgs}
       rw [hc1Nil, hwb1] at hw1
       have huf := linuxMemRel_upd_fd (desc' := desc1)
         (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) [] • rest0))
-        (rel_perm (by ac_rfl) hw1)
+        (rel_perm (by ac_rfl) hw1) (hns := by simp [hkind])
       rw [hc1Nil]
       simp only [List.length_nil, Nat.add_zero]
       exact rel_perm (by dsimp only [rest0]; rw [hc1Nil]; simp only [List.length_nil]; ac_rfl) huf
@@ -1236,9 +1299,9 @@ theorem linuxStep_readv2_file {env : LinuxSyscallEnv} {args : SyscallArgs}
           (frame := LinuxMemFrag.fragPtsToUninit b1 c1.length • rest_c)
           (rel_perm (by dsimp only [rest_c]; ac_rfl) hrel)
         exact (linuxMemRel_ptsToUninit_canWrite (linuxMemRel_mono_left (linuxMemRel_mono_right hw0))).2
-      have hsfd1 : os1.fs.fds fd = some desc1 := by
-        simp [os1, LinuxOsState.setFs, FsState.setFd]
-      have hino_os1 : os1.fs.tree.inodes desc1.ino = some inode := hino_os
+      have hsfd1 : os1.fs.fds fd = some desc1 := fs_fds_setFd_self _ fd _
+      have hino_os1 : os1.fs.tree.inodes desc1.ino = some inode := by
+        dsimp only [os1, LinuxOsState.setFs]; rw [fs_setFd_tree]; exact hino_os
       let m2 := m1.writeBytes b1 c1
       let desc2 : FdEntry := { desc1 with offset := desc.offset + c0.length + c1.length }
       let os2 := os1.setFs (os1.fs.setFd fd (some desc2))
@@ -1283,10 +1346,10 @@ theorem linuxStep_readv2_file {env : LinuxSyscallEnv} {args : SyscallArgs}
         (rel_perm (by dsimp only [rest0]; ac_rfl) hfr)
       have huf0 := linuxMemRel_upd_fd (desc' := desc1)
         (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
-        (rel_perm (by ac_rfl) hw2)
+        (rel_perm (by ac_rfl) hw2) (hns := by simp [hkind])
       have huf1 := linuxMemRel_upd_fd (desc' := desc2)
         (frame := LinuxMemFrag.fragPtsTo b0 (.own 1) c0 • (LinuxMemFrag.fragPtsTo b1 (.own 1) c1 • rest0))
-        huf0
+        huf0 (hns := by simp [desc1, hkind])
       have hdesc2 : desc2 = { desc with offset := desc.offset + c0.length + c1.length } := rfl
       rw [hdesc2] at huf1
       exact rel_perm (by dsimp only [rest0]; ac_rfl) huf1

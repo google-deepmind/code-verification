@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendDefs
 import LibsignalBinary.Proofs.Cli.SpqrSendDropLeaf
 import LibsignalBinary.Proofs.Cli.SpqrSendDropPoly
 import GeneratedLean.VDec.CliV5SpqrDropStatesDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet` `States` Drop Glue (`Cli.SpqrSendDropStates`)
@@ -38,6 +39,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendDropStates
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU64 ptsToUninit ptsTo_uninit_of_full
@@ -476,8 +478,7 @@ private theorem finish_b24_hdr_sent (enc : PolyEncoder) (dec : PolyDecoder) (epo
       (F := (|==> ptsToUninit ptr 8) ∗ ptsToUninit (ptr + 8#64) 0x190 ∗
             (|==> ptsToUninit (ptr + 0x198#64) 80) ∗ ptsToUninit (ptr + 0x378#64) 40)
       rfl hExtDec rfl rfl ?_ ?_
-    · ipm enter as [pers _hp, [[[[[huEnc, hheap], huTag], hMid], hdec], huTail]]
-      dsimp only [List.getD]; ipm frame!
+    · ipm enter; dsimp only [List.getD]; ipm frame!
     · ipm enter as [[huDec, hheap], huTag, huEnc, hMid, huTail]
       dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
       ipm have h0 consuming [huTag, huEnc] by bupd_uninit_merge_r ptr (ptr + 8#64) 8 0x190
@@ -512,8 +513,7 @@ private theorem finish_b10_ek_sent_ct1 (dec : PolyDecoder) (epoch : BitVec 64) :
     (xs := [ptr + 0x70#64])
     (F := (|==> ptsToUninit ptr 0x70) ∗ ptsToUninit (ptr + 0x200#64) 416)
     rfl hExtDec rfl rfl ?_ ?_
-  · ipm enter as [pers _hp, [[[hdec, huTail], hheap], hPre]]
-    dsimp only [List.getD]; ipm frame!
+  · ipm enter; dsimp only [List.getD]; ipm frame!
   · ipm enter as [[huDec, hheap], hPre, huTail]
     dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
     ipm have hRest consuming [huDec, huTail] by uninit_merge (ptr + 0x70#64) (ptr + 0x200#64) 0x190 416
@@ -541,8 +541,7 @@ private theorem finish_b32_no_hdr_recv (dec : PolyDecoder) (epoch : BitVec 64) :
     (xs := [ptr + 0x40#64])
     (F := (|==> ptsToUninit ptr 0x40) ∗ ptsToUninit (ptr + 0x1d0#64) 464)
     rfl hExtDec rfl rfl ?_ ?_
-  · ipm enter as [pers _hp, [[[hdec, huTail], hheap], hPre]]
-    dsimp only [List.getD]; ipm frame!
+  · ipm enter; dsimp only [List.getD]; ipm frame!
   · ipm enter as [[huDec, hheap], hPre, huTail]
     dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
     ipm have hRest consuming [huDec, huTail] by uninit_merge (ptr + 0x40#64) (ptr + 0x1d0#64) 0x190 464
@@ -572,8 +571,7 @@ private theorem finish_b37_hdr_recv (dec : PolyDecoder) (epoch : BitVec 64) :
     (xs := [ptr + 0x58#64])
     (F := (|==> ptsToUninit ptr 0x58) ∗ ptsToUninit (ptr + 0x1e8#64) 440)
     rfl hExtDec rfl rfl ?_ ?_
-  · ipm enter as [pers _hp, [[[hdec, huTail], hheap], hPre]]
-    dsimp only [List.getD]; ipm frame!
+  · ipm enter; dsimp only [List.getD]; ipm frame!
   · ipm enter as [[huDec, hheap], hPre, huTail]
     dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
     ipm have hRest consuming [huDec, huTail] by uninit_merge (ptr + 0x58#64) (ptr + 0x1e8#64) 0x190 440
@@ -685,7 +683,7 @@ private theorem dispatch_b0_b1_jt {F : ShaCompress} {onExit : ProcessOutcome →
     simp [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64)]
   · dsimp only [HOrElse.hOrElse, OrElse.orElse]; rw [hsw]; rfl
   · rfl
-  · ipm enter as [[pers hctxH, pers hjt], htag, hk_tgt]
+  · ipm enter as [pers hctxH, [htag, hk_tgt], pers hjt]
     ipm goal apply hyp hk_tgt; ipm goal exact htag
 
 set_option hygiene false in
@@ -1021,8 +1019,7 @@ theorem drop_states_fixed_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
       (F := PolyEncoderTag64Own m.Block ptr .full s.sending_ct1 ∗
             PolyDecoderOwn m.Block (ptr + 0x210#64) .full s.receiving_ek)
       rfl hExtUc rfl rfl ?_ ?_
-    · ipm enter as [pers _hp, [[[hheap, huc], hdec], henc]]
-      dsimp only [List.getD]; ipm frame!
+    · ipm enter; dsimp only [List.getD]; ipm frame!
     · ipm enter as [[huUc, hheap], henc, hdec]
       v5_ipm_do prog_steps_block
       have hExtEnc : (stExt (F := F) m physAvail slotsAvail).calls 5 2
@@ -1035,8 +1032,7 @@ theorem drop_states_fixed_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
         (F := ptsToUninit (ptr + 0x190#64) 0x80 ∗
               PolyDecoderOwn m.Block (ptr + 0x210#64) .full s.receiving_ek)
         rfl hExtEnc rfl rfl ?_ ?_
-      · ipm enter as [pers _hp, [[[huUc, hheap], henc], hdec]]
-        dsimp only [List.getD]; ipm frame!
+      · ipm enter; dsimp only [List.getD]; ipm frame!
       · ipm enter as [[huEnc, hheap], huUc, hdec]
         v5_ipm_do prog_steps_block
         have hExtDec : (stExt (F := F) m physAvail slotsAvail).calls 3 2
@@ -1048,8 +1044,7 @@ theorem drop_states_fixed_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
           (xs := [ptr + 0x210#64])
           (F := ptsToUninit ptr 0x190 ∗ ptsToUninit (ptr + 0x190#64) 0x80)
           rfl hExtDec rfl rfl ?_ ?_
-        · ipm enter as [pers _hp, [[[huEnc, hheap], huUc], hdec]]
-          dsimp only [List.getD]; ipm frame!
+        · ipm enter; dsimp only [List.getD]; ipm frame!
         · ipm enter as [[huDec, hheap], huEnc, huUc]
           dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
           ipm have h0 consuming [huEnc, huUc] by ptsToUninit_merge (addr := ptr) (m := 0x190) (n := 0x80)
@@ -1099,8 +1094,7 @@ theorem drop_states_fixed_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
       (F := (|==> ptsToUninit ptr 8) ∗ PolyDecoderOwn m.Block (ptr + 0x88#64) .full s.receiving_ek ∗
             ptsToUninit (ptr + 0x218#64) 392)
       rfl hExtUc rfl rfl ?_ ?_
-    · ipm enter as [pers _hp, [[[[hheap, huc], hdec], huTail], hTagU]]
-      dsimp only [List.getD]; ipm frame!
+    · ipm enter; dsimp only [List.getD]; ipm frame!
     · ipm enter as [[huUc, hheap], hTagU, hdec, huTail]
       v5_ipm_do prog_steps_block
       have hExtDec : (stExt (F := F) m physAvail slotsAvail).calls 3 2
@@ -1112,8 +1106,7 @@ theorem drop_states_fixed_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
         (xs := [ptr + 0x88#64])
         (F := (|==> ptsToUninit ptr 8) ∗ ptsToUninit (ptr + 8#64) 0x80 ∗ ptsToUninit (ptr + 0x218#64) 392)
         rfl hExtDec rfl rfl ?_ ?_
-      · ipm enter as [pers _hp, [[[[huUc, hheap], hTagU], hdec], huTail]]
-        dsimp only [List.getD]; ipm frame!
+      · ipm enter; dsimp only [List.getD]; ipm frame!
       · ipm enter as [[huDec, hheap], hTagU, huUc, huTail]
         dsimp only [stPost, ProofLib.Arm64.V4.Bridges.matchGprList]
         ipm update huTag from hyp hTagU

@@ -17,7 +17,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexDefs
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16V5Helpers
 import VerifiedLibraries.Libcxx.Generated.StdInsSortIncPod16LexDecomp

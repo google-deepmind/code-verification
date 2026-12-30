@@ -213,6 +213,7 @@ pub fn op_map_vars<F: FnMut(VarId) -> VarId>(op: &Op, mut f: F) -> Op {
         Op::StoreAtm(w, ord, a, v) => Op::StoreAtm(*w, *ord, f(*a), f(*v)),
         Op::RmwAtm(rop, w, ord, a, v) => Op::RmwAtm(*rop, *w, *ord, f(*a), f(*v)),
         Op::CasAtm(w, os, of, a, e, d) => Op::CasAtm(*w, *os, *of, f(*a), f(*e), f(*d)),
+        Op::LoadExcl(w, ord, a) => Op::LoadExcl(*w, *ord, f(*a)),
         Op::StoreExcl(w, ord, a, v) => Op::StoreExcl(*w, *ord, f(*a), f(*v)),
         Op::Call(sym, cc, args) => Op::Call(*sym, *cc, args.iter().map(|&v| f(v)).collect()),
         Op::CallInd(tgt, cc, args) => {
@@ -267,6 +268,7 @@ pub fn op_remap_vars_m<F: FnMut(VarId) -> Option<VarId>>(op: &Op, mut f: F) -> O
         Op::StoreAtm(w, ord, a, v) => Op::StoreAtm(*w, *ord, f(*a)?, f(*v)?),
         Op::RmwAtm(rop, w, ord, a, v) => Op::RmwAtm(*rop, *w, *ord, f(*a)?, f(*v)?),
         Op::CasAtm(w, os, of, a, e, d) => Op::CasAtm(*w, *os, *of, f(*a)?, f(*e)?, f(*d)?),
+        Op::LoadExcl(w, ord, a) => Op::LoadExcl(*w, *ord, f(*a)?),
         Op::StoreExcl(w, ord, a, v) => Op::StoreExcl(*w, *ord, f(*a)?, f(*v)?),
         Op::Call(sym, cc, args) => Op::Call(*sym, *cc, map_list(args, &mut f)?),
         Op::CallInd(tgt, cc, args) => Op::CallInd(f(*tgt)?, *cc, map_list(args, &mut f)?),
@@ -313,7 +315,7 @@ pub fn op_used_vars(op: &Op) -> Vec<VarId> {
     match op {
         Op::Pure(_, args) | Op::Call(_, _, args) | Op::IsaRaw(_, args) => args.clone(),
         Op::Undef(_) => Vec::new(),
-        Op::Assert(c) | Op::Load(_, c) | Op::LoadAtm(_, _, c) => vec![*c],
+        Op::Assert(c) | Op::Load(_, c) | Op::LoadAtm(_, _, c) | Op::LoadExcl(_, _, c) => vec![*c],
         Op::Store(_, a, v)
         | Op::StoreAtm(_, _, a, v)
         | Op::RmwAtm(_, _, _, a, v)
@@ -446,6 +448,7 @@ impl FactStack {
             Op::Assert(_) | Op::Store(..) | Op::StoreAtm(..) => {}
             Op::Load(w, _)
             | Op::LoadAtm(w, _, _)
+            | Op::LoadExcl(w, _, _)
             | Op::RmwAtm(_, w, _, _, _)
             | Op::CasAtm(w, _, _, _, _, _) => self.push(Fact::HasTy(w.to_ty())),
             Op::StoreExcl(..) => self.push(Fact::HasTy(Ty::Bool)),
@@ -1525,6 +1528,7 @@ fn sc_op_push_count(op: &Op) -> usize {
         | Op::LoadAtm(..)
         | Op::RmwAtm(..)
         | Op::CasAtm(..)
+        | Op::LoadExcl(..)
         | Op::StoreExcl(..)
         | Op::Syscall(..) => 1,
     }
@@ -1796,6 +1800,7 @@ fn dce_op_push_count(raw_table: &[RawTableEntry], op: &Op) -> Option<usize> {
         | Op::LoadAtm(..)
         | Op::RmwAtm(..)
         | Op::CasAtm(..)
+        | Op::LoadExcl(..)
         | Op::StoreExcl(..)
         | Op::Syscall(..) => Some(1),
         Op::Assert(_) | Op::Store(..) | Op::StoreAtm(..) => Some(0),
@@ -2231,6 +2236,9 @@ pub fn materialize_vdec_l2_blocks(
                     debruijn(&stack, *expected)?,
                     debruijn(&stack, *desired)?,
                 ),
+                vc::Op::LoadExcl { w, order, addr } => {
+                    Op::LoadExcl(cvt_mem_w(*w), cvt_ord(*order), debruijn(&stack, *addr)?)
+                }
                 vc::Op::StoreExcl { w, order, addr, val } => Op::StoreExcl(
                     cvt_mem_w(*w),
                     cvt_ord(*order),
@@ -2507,5 +2515,25 @@ mod tests {
             ]
         );
         assert_eq!(out.blocks[0].term, Term::Ret(vec![0]));
+    }
+
+    #[test]
+    fn pass6_dce_and_store_coalesce_preserve_load_excl_effect() {
+        // Unused `Op::LoadExcl` arms the exclusive monitor and MUST NOT be eliminated by DCE
+        // or reordered across `Op::Store` / `Op::StoreExcl`.
+        let fn1 = mk_single_block_fn(
+            vec![Ty::Int(W::W64)],
+            vec![
+                Op::Pure(CorePureOp::Const(W::W64, 42), vec![]), // v0 = 42, v1 = addr
+                Op::Store(MemW::W64, 1, 0),                      // *addr = 42
+                Op::LoadExcl(MemW::W64, super::super::ir::AtomOrd::Acquire, 1), // unused dst, arms monitor!
+                Op::StoreExcl(MemW::W64, super::super::ir::AtomOrd::Release, 2, 1), // uses addr=2, val=1
+            ],
+            Term::Ret(vec![0]),
+        );
+        let after_dce = dce_pass(LeakModel::Erased, &[], &fn1);
+        assert_eq!(after_dce, fn1);
+        let after_sc = store_coalesce_pass(LeakModel::Erased, true, &fn1);
+        assert_eq!(after_sc, fn1);
     }
 }

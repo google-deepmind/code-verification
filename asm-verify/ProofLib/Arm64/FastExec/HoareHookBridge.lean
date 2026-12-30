@@ -71,12 +71,13 @@ namespace ProofLib.Arm64.FastExec
 open _root_.Arm64
 open _root_.AsmCore
 open _root_.Arm64.Process (ElfImage ElfRunsTo ProcessInputs ProcessOutcome ProcessRunsTo
-  ProcessTerminatedOutcome)
+  ProcessTerminatedOutcome SingleElfRunsTo SingleProcessRunsTo SingleProcessTerminatedOutcome)
 open AtomSep (
   AbiCallOk AbiFlavor AbiSpec CalleeSavedPreserved Dfrac Entails GroundCell GroundHeap
   GroundHoldsAt GroundHoldsExact MachineRegs Reaches SepNoStop SepPersistent SepProp
   SigStateInvState StackBelow UserVaMappedMem addrRangeDom bupd_frame_l bupd_frame_r bupd_intro
-  bupd_mono bupd_sepConj bupd_trans codeAt emp memPool memPool_false memPool_frozen_dup
+  bupd_mono bupd_sepConj bupd_trans codeAt cpuProfileOwn emp memPool memPool_false
+  memPool_frozen_dup
   memPool_range_ro memPool_range_rx memPool_sub pers_dup ptsTo ptsToUninit ptsTo_uninit_of_full
   pure_elim pure_intro pure_sepConj_elim_left pure_sepConj_intro_left pure_sepConj_pure regsOwn
   sepConj_assoc sepConj_elim_left sepConj_elim_right sepConj_mono sepExists_elim sepExists_intro
@@ -106,15 +107,19 @@ open ProofLib.Arm64.V4 (
 @[expose] def maskMem (m : AsmCore.Memory) (keep : BitVec 64 → Bool) : AsmCore.Memory :=
   ⟨fun a => if keep a then m.cells a else none⟩
 
-/-- Executable memory in `m` contains no raw `SVC #0` (`0xd4000001#32`) supervisor-call word and
-    no SVE/SVE2 instruction word (`op0 = 0b0010`, `(w &&& 0x1e000000#32) = 0x04000000#32`) at any
-    4-byte aligned address, so `Step Program.pureMem` can never dispatch to `Step.exec_svc` or
-    non-monotonic fault-suppressing SVE loads (`LDFF1*`/`LDNF1*`). -/
+/-- Executable memory in `m` contains no raw `SVC #0` (`0xd4000001#32`) supervisor-call word,
+    no SVE/SVE2 instruction word (`op0 = 0b0010`, `(w &&& 0x1e000000#32) = 0x04000000#32`), and
+    no LL/SC store-exclusive (`STXR`/`STXP`) word at any 4-byte aligned address, so
+    `Step Program.pureMem` can never dispatch to `Step.exec_svc`, non-monotonic fault-suppressing
+    SVE loads (`LDFF1*`/`LDNF1*`), or `arm64ExclMonReady`-requiring store-exclusives. -/
 @[expose] def NoSvcInMem (m : AsmCore.Memory) : Prop :=
   ∀ pc : BitVec 64,
     pc &&& 3#64 = 0#64 →
     m.canExec pc 4 = true →
-    m.read32 pc ≠ 0xd4000001#32 ∧ (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32
+    m.read32 pc ≠ 0xd4000001#32 ∧
+    (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+    (m.read32 pc &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+    (m.read32 pc &&& 0xbfe00000#32) ≠ 0x88200000#32
 
 /-- Computable predicate selecting addresses in `dom` that are writable and non-executable
     (`canWrite`-eligible) in `m`. -/
@@ -264,6 +269,86 @@ theorem decode_eq_sve_imp (w : BitVec 32) (op : SveInstr)
     | exact ite_eq_elim_pos h (fun h1 _ => beq_iff_eq.mp h1) (by close_ne_sve)
     | (have h := ite_eq_elim h (by close_ne_sve)))
 
+private theorem mkLoadStoreInst_ne_stxr (s o : Nat) (rt : Reg) (addr : AddrMode)
+    (sz : MemWidth) (rel : Bool) (rs rn rt' : Reg) :
+    Arm64.mkLoadStoreInst s o rt addr ≠ some (Instr.stxr sz rel rs rn rt') := by
+  unfold Arm64.mkLoadStoreInst
+  split <;> (intro h; cases h)
+
+private theorem opt_map_simdScalar_ne_stxr (o : Option SimdScalarInstr)
+    (sz : MemWidth) (rel : Bool) (rs rn rt : Reg) :
+    o.map Instr.simdScalar ≠ some (Instr.stxr sz rel rs rn rt) := by
+  cases o <;> (intro h; cases h)
+
+private theorem opt_map_sve_ne_stxr (o : Option SveInstr)
+    (sz : MemWidth) (rel : Bool) (rs rn rt : Reg) :
+    o.map Instr.sve ≠ some (Instr.stxr sz rel rs rn rt) := by
+  cases o <;> (intro h; cases h)
+
+private theorem mkLoadStoreInst_ne_stxp (s o : Nat) (rt : Reg) (addr : AddrMode)
+    (sz : MemWidth) (rel : Bool) (rs rn rt' rt2 : Reg) :
+    Arm64.mkLoadStoreInst s o rt addr ≠ some (Instr.stxp sz rel rs rn rt' rt2) := by
+  unfold Arm64.mkLoadStoreInst
+  split <;> (intro h; cases h)
+
+private theorem opt_map_simdScalar_ne_stxp (o : Option SimdScalarInstr)
+    (sz : MemWidth) (rel : Bool) (rs rn rt rt2 : Reg) :
+    o.map Instr.simdScalar ≠ some (Instr.stxp sz rel rs rn rt rt2) := by
+  cases o <;> (intro h; cases h)
+
+private theorem opt_map_sve_ne_stxp (o : Option SveInstr)
+    (sz : MemWidth) (rel : Bool) (rs rn rt rt2 : Reg) :
+    o.map Instr.sve ≠ some (Instr.stxp sz rel rs rn rt rt2) := by
+  cases o <;> (intro h; cases h)
+
+local syntax "close_ne_stxr" : tactic
+local macro_rules
+  | `(tactic| close_ne_stxr) =>
+    `(tactic|
+      first
+      | (intro hc; cases hc)
+      | exact mkLoadStoreInst_ne_stxr _ _ _ _ _ _ _ _ _
+      | exact opt_map_simdScalar_ne_stxr _ _ _ _ _ _
+      | exact opt_map_sve_ne_stxr _ _ _ _ _ _
+      | (apply ite_ne <;> close_ne_stxr)
+      | (apply opt_match_ne; · (intro _; close_ne_stxr); · close_ne_stxr)
+      | (dsimp only; split <;> close_ne_stxr)
+      | (split <;> close_ne_stxr))
+
+local syntax "close_ne_stxp" : tactic
+local macro_rules
+  | `(tactic| close_ne_stxp) =>
+    `(tactic|
+      first
+      | (intro hc; cases hc)
+      | exact mkLoadStoreInst_ne_stxp _ _ _ _ _ _ _ _ _ _
+      | exact opt_map_simdScalar_ne_stxp _ _ _ _ _ _ _
+      | exact opt_map_sve_ne_stxp _ _ _ _ _ _ _
+      | (apply ite_ne <;> close_ne_stxp)
+      | (apply opt_match_ne; · (intro _; close_ne_stxp); · close_ne_stxp)
+      | (dsimp only; split <;> close_ne_stxp)
+      | (split <;> close_ne_stxp))
+
+set_option maxRecDepth 4096 in
+/-- Only machine words matching `(w &&& 0x3fe07c00#32) = 0x08007c00#32` decode to `Instr.stxr`. -/
+theorem decode_eq_stxr_imp (w : BitVec 32) {sz : MemWidth} {rel : Bool} {rs rn rt : Reg}
+    (h : Arm64.decode w = some (.stxr sz rel rs rn rt)) :
+    (w &&& 0x3fe07c00#32) = 0x08007c00#32 := by
+  delta Arm64.decode at h
+  repeat (first
+    | exact ite_eq_elim_pos h (fun h1 _ => beq_iff_eq.mp h1) (by close_ne_stxr)
+    | (have h := ite_eq_elim h (by close_ne_stxr)))
+
+set_option maxRecDepth 4096 in
+/-- Only machine words matching `(w &&& 0xbfe00000#32) = 0x88200000#32` decode to `Instr.stxp`. -/
+theorem decode_eq_stxp_imp (w : BitVec 32) {sz : MemWidth} {rel : Bool} {rs rn rt rt2 : Reg}
+    (h : Arm64.decode w = some (.stxp sz rel rs rn rt rt2)) :
+    (w &&& 0xbfe00000#32) = 0x88200000#32 := by
+  delta Arm64.decode at h
+  repeat (first
+    | exact ite_eq_elim_pos h (fun h1 _ => beq_iff_eq.mp h1) (by close_ne_stxp)
+    | (have h := ite_eq_elim h (by close_ne_stxp)))
+
 /-- Derive decoder-level non-`SVC #0` from `NoSvcInMem`. -/
 theorem noSvcInMem_decode_ne_svc0 {m : Memory} (hns : NoSvcInMem m)
     {pc : BitVec 64} (halign : pc.toNat % 4 = 0) (hce : m.canExec pc 4 = true) :
@@ -274,18 +359,34 @@ theorem noSvcInMem_decode_ne_svc0 {m : Memory} (hns : NoSvcInMem m)
 theorem noSvcInMem_decode_ne_sve {m : Memory} (hns : NoSvcInMem m)
     {pc : BitVec 64} (halign : pc.toNat % 4 = 0) (hce : m.canExec pc 4 = true) (op : SveInstr) :
     Arm64.decode (m.read32 pc) ≠ some (.sve op) := fun hdec =>
-  (hns pc ((bv64_and3_eq_zero_iff pc).mpr halign) hce).2 (decode_eq_sve_imp _ op hdec)
+  (hns pc ((bv64_and3_eq_zero_iff pc).mpr halign) hce).2.1 (decode_eq_sve_imp _ op hdec)
 
-/-- Build `NoSvcInMem` from a decoder-level non-`SVC #0` and non-SVE invariant. -/
+/-- Derive decoder-level non-`STXR` from `NoSvcInMem`. -/
+theorem noSvcInMem_decode_ne_stxr {m : Memory} (hns : NoSvcInMem m)
+    {pc : BitVec 64} (halign : pc.toNat % 4 = 0) (hce : m.canExec pc 4 = true)
+    (sz : MemWidth) (rel : Bool) (rs rn rt : Reg) :
+    Arm64.decode (m.read32 pc) ≠ some (.stxr sz rel rs rn rt) := fun hdec =>
+  (hns pc ((bv64_and3_eq_zero_iff pc).mpr halign) hce).2.2.1 (decode_eq_stxr_imp _ hdec)
+
+/-- Derive decoder-level non-`STXP` from `NoSvcInMem`. -/
+theorem noSvcInMem_decode_ne_stxp {m : Memory} (hns : NoSvcInMem m)
+    {pc : BitVec 64} (halign : pc.toNat % 4 = 0) (hce : m.canExec pc 4 = true)
+    (sz : MemWidth) (rel : Bool) (rs rn rt rt2 : Reg) :
+    Arm64.decode (m.read32 pc) ≠ some (.stxp sz rel rs rn rt rt2) := fun hdec =>
+  (hns pc ((bv64_and3_eq_zero_iff pc).mpr halign) hce).2.2.2 (decode_eq_stxp_imp _ hdec)
+
+/-- Build `NoSvcInMem` from a decoder-level non-`SVC #0`, non-SVE, and non-`STXR`/`STXP` invariant. -/
 theorem noSvcInMem_of_decode {m : Memory}
     (h : ∀ pc : BitVec 64,
       pc.toNat % 4 = 0 →
       m.canExec pc 4 = true →
       Arm64.decode (m.read32 pc) ≠ some (.system false 0#16) ∧
-      (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32) :
+      (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+      (m.read32 pc &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+      (m.read32 pc &&& 0xbfe00000#32) ≠ 0x88200000#32) :
     NoSvcInMem m := fun pc halign hce =>
-  let ⟨hsvc, hsve⟩ := h pc ((bv64_and3_eq_zero_iff pc).mp halign) hce
-  ⟨fun hword => hsvc ((decode_eq_svc0_iff _).mpr hword), hsve⟩
+  let ⟨hsvc, hsve, hstxr, hstxp⟩ := h pc ((bv64_and3_eq_zero_iff pc).mp halign) hce
+  ⟨fun hword => hsvc ((decode_eq_svc0_iff _).mpr hword), hsve, hstxr, hstxp⟩
 
 theorem maskMem_cells_of_mem {m : Memory} {dom : BitVec 64 → Bool} {a : BitVec 64}
     (h : dom a = true) : (maskMem m dom).cells a = m.cells a := by
@@ -539,7 +640,10 @@ theorem noSvcInMem_maskMem_of_frozen {m : Memory} {frozenDom : BitVec 64 → Boo
       pc &&& 3#64 = 0#64 →
       (∀ k, k < 4 → frozenDom (pc + BitVec.ofNat 64 k) = true) →
       m.canExec pc 4 = true →
-      m.read32 pc ≠ 0xd4000001#32 ∧ (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32) :
+      m.read32 pc ≠ 0xd4000001#32 ∧
+      (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+      (m.read32 pc &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+      (m.read32 pc &&& 0xbfe00000#32) ≠ 0x88200000#32) :
     NoSvcInMem (maskMem m frozenDom) := by
   intro pc halign hce
   obtain ⟨hdom_x, hce_m, hr8⟩ := maskMem_canExec_elim hce
@@ -615,8 +719,18 @@ structure MaskedPostRel (keepDom writableDom : BitVec 64 → Bool)
   mem_anon : ∀ a, sf.mem.isAnon a = s0.mem.isAnon a
   mem_nlf : ∀ a, s0.mem.isLazyFree a = false → sf.mem.isLazyFree a = false
   icache_synced : (∀ a, s0.icache a = .synced) → ∀ a, sf.icache a = .synced
+  cpu_eq : sf.cpu = s0.cpu
+  mp_eq : s0.sve.pendingMovprfx = none → sf.sve.pendingMovprfx = none
 
 namespace MaskedPostRel
+
+theorem zva_eq {k w s0 sf sf_sub} (h : MaskedPostRel k w s0 sf sf_sub) :
+    sf.zvaGranule = s0.zvaGranule :=
+  congrArg CpuProfile.zvaGranule h.cpu_eq
+
+theorem cache_eq {k w s0 sf sf_sub} (h : MaskedPostRel k w s0 sf sf_sub) :
+    sf.cacheLine = s0.cacheLine :=
+  congrArg CpuProfile.cacheLine h.cpu_eq
 
 theorem fs_eq {k w s0 sf sf_sub} (h : MaskedPostRel k w s0 sf sf_sub) : sf.fs = s0.fs :=
   congrArg LinuxOsState.fs h.os_eq
@@ -755,6 +869,8 @@ theorem mono_writable {k w1 w2 s0 sf sf_sub}
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 end MaskedPostRel
 
@@ -792,6 +908,8 @@ private theorem maskedPostRel_refl (keepDom : BitVec 64 → Bool) (s : State) :
   mem_anon _ := rfl
   mem_nlf _ h := h
   icache_synced h := h
+  cpu_eq := rfl
+  mp_eq h := h
 
 private theorem maskedPostRel_trans {keepDom : BitVec 64 → Bool} {s0 s1 s1_sub s2 s2_sub : State}
     (h1 : MaskedPostRel keepDom (writableIn s0.mem keepDom) s0 s1 s1_sub)
@@ -810,6 +928,8 @@ private theorem maskedPostRel_trans {keepDom : BitVec 64 → Bool} {s0 s1 s1_sub
   mem_anon a := (h2.mem_anon a).trans (h1.mem_anon a)
   mem_nlf a h := h2.mem_nlf a (h1.mem_nlf a h)
   icache_synced h := h2.icache_synced (h1.icache_synced h)
+  cpu_eq := h2.cpu_eq.trans h1.cpu_eq
+  mp_eq h := h2.mp_eq (h1.mp_eq h)
 
 private theorem noSvcInMem_of_maskedPostRel {keepDom : BitVec 64 → Bool} {s0 s1 s1_sub : State}
     (hns0 : NoSvcInMem (maskMem s0.mem keepDom))
@@ -1153,6 +1273,8 @@ private theorem stepRel_writeReg64 {keepDom : BitVec 64 → Bool} {s0 s s_sub : 
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_writeReg32 {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (r : Reg) (v : BitVec 32) (h : StepRel keepDom s0 s s_sub) :
@@ -1178,6 +1300,8 @@ private theorem stepRel_writeVReg128 {keepDom : BitVec 64 → Bool} {s0 s s_sub 
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_writeVReg64 {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (i : BitVec 5) (v : BitVec 64) (h : StepRel keepDom s0 s s_sub) :
@@ -1206,6 +1330,8 @@ private theorem stepRel_advancePC {keepDom : BitVec 64 → Bool} {s0 s s_sub : S
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setPC {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (pc : BitVec 64) (h : StepRel keepDom s0 s s_sub) :
@@ -1219,6 +1345,8 @@ private theorem stepRel_setPC {keepDom : BitVec 64 → Bool} {s0 s s_sub : State
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setPState {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (ps : PState) (h : StepRel keepDom s0 s s_sub) :
@@ -1232,6 +1360,8 @@ private theorem stepRel_setPState {keepDom : BitVec 64 → Bool} {s0 s s_sub : S
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setFpsr {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (f : BitVec 32) (h : StepRel keepDom s0 s s_sub) :
@@ -1245,6 +1375,8 @@ private theorem stepRel_setFpsr {keepDom : BitVec 64 → Bool} {s0 s s_sub : Sta
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setFpcr {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (f : BitVec 32) (h : StepRel keepDom s0 s s_sub) :
@@ -1258,6 +1390,8 @@ private theorem stepRel_setFpcr {keepDom : BitVec 64 → Bool} {s0 s s_sub : Sta
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_orFpsr {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (f : BitVec 32) (h : StepRel keepDom s0 s s_sub) :
@@ -1271,6 +1405,8 @@ private theorem stepRel_orFpsr {keepDom : BitVec 64 → Bool} {s0 s s_sub : Stat
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setDit {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (d : Bool) (h : StepRel keepDom s0 s s_sub) :
@@ -1284,6 +1420,8 @@ private theorem stepRel_setDit {keepDom : BitVec 64 → Bool} {s0 s s_sub : Stat
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setStatus {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (st : ExecStatus) (h : StepRel keepDom s0 s s_sub) :
@@ -1297,6 +1435,8 @@ private theorem stepRel_setStatus {keepDom : BitVec 64 → Bool} {s0 s s_sub : S
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_withStatus {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (st : ExecStatus) (h : StepRel keepDom s0 s s_sub) :
@@ -1315,6 +1455,8 @@ private theorem stepRel_withTpidrEl0 {keepDom : BitVec 64 → Bool} {s0 s s_sub 
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_dcCvauLine {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (ea : BitVec 64) (h : StepRel keepDom s0 s s_sub) :
@@ -1331,6 +1473,8 @@ private theorem stepRel_dcCvauLine {keepDom : BitVec 64 → Bool} {s0 s s_sub : 
     unfold CpuState.dcCvauLine
     dsimp only
     split <;> simp [h.icache_synced hs a, ICacheState.onDcCvau]
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_icIvauLine {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (ea : BitVec 64) (h : StepRel keepDom s0 s s_sub) :
@@ -1347,6 +1491,8 @@ private theorem stepRel_icIvauLine {keepDom : BitVec 64 → Bool} {s0 s s_sub : 
     unfold CpuState.icIvauLine
     dsimp only
     split <;> simp [h.icache_synced hs a, ICacheState.onIcIvau]
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_dsbIcache {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (h : StepRel keepDom s0 s s_sub) :
@@ -1361,6 +1507,8 @@ private theorem stepRel_dsbIcache {keepDom : BitVec 64 → Bool} {s0 s s_sub : S
   mem_nlf := h.mem_nlf
   icache_synced hs a := by
     simp [CpuState.dsbIcache, h.icache_synced hs a, ICacheState.onDsb]
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_isbIcache {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (h : StepRel keepDom s0 s s_sub) :
@@ -1375,6 +1523,8 @@ private theorem stepRel_isbIcache {keepDom : BitVec 64 → Bool} {s0 s s_sub : S
   mem_nlf := h.mem_nlf
   icache_synced hs a := by
     simp [CpuState.isbIcache, h.icache_synced hs a, ICacheState.onIsb]
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_stepExclOracle {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (h : StepRel keepDom s0 s s_sub) :
@@ -1393,6 +1543,8 @@ private theorem stepRel_stepExclOracle {keepDom : BitVec 64 → Bool} {s0 s s_su
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
   icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
 
 private theorem stepRel_setMem {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     {m' m_sub' : Memory}
@@ -1408,6 +1560,72 @@ private theorem stepRel_setMem {keepDom : BitVec 64 → Bool} {s0 s s_sub : Stat
   mem_anon := hm.anon
   mem_nlf := hm.nlf
   icache_synced := hs.icache_synced
+  cpu_eq := hs.cpu_eq
+  mp_eq := hs.mp_eq
+
+private theorem stepRel_storeMem {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
+    {m' m_sub' : Memory}
+    (hs : StepRel keepDom s0 s s_sub)
+    (hm : MemWriteRel keepDom s0.mem m' m_sub') :
+    StepRel keepDom s0 (s.storeMem m') (s_sub.storeMem m_sub') where
+  sub_eq := by rw [hs.sub_eq, hm.sub_eq]; rfl
+  os_eq := hs.os_eq
+  excl_suffix := hs.excl_suffix
+  mem_outside := hm.outside
+  keeps_frozen := hm.keeps_frozen
+  mem_perm := hm.perm
+  mem_anon := hm.anon
+  mem_nlf := hm.nlf
+  icache_synced := hs.icache_synced
+  cpu_eq := hs.cpu_eq
+  mp_eq := hs.mp_eq
+
+private theorem stepRel_clearExclMon {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
+    (h : StepRel keepDom s0 s s_sub) :
+    StepRel keepDom s0 s.clearExclMon s_sub.clearExclMon where
+  sub_eq := by rw [h.sub_eq]; rfl
+  os_eq := h.os_eq
+  excl_suffix := h.excl_suffix
+  mem_outside := h.mem_outside
+  keeps_frozen := h.keeps_frozen
+  mem_perm := h.mem_perm
+  mem_anon := h.mem_anon
+  mem_nlf := h.mem_nlf
+  icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
+
+private theorem stepRel_setExclMon {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
+    (m : Option ExclMonitor) (h : StepRel keepDom s0 s s_sub) :
+    StepRel keepDom s0 (s.setExclMon m) (s_sub.setExclMon m) where
+  sub_eq := by rw [h.sub_eq]; rfl
+  os_eq := h.os_eq
+  excl_suffix := h.excl_suffix
+  mem_outside := h.mem_outside
+  keeps_frozen := h.keeps_frozen
+  mem_perm := h.mem_perm
+  mem_anon := h.mem_anon
+  mem_nlf := h.mem_nlf
+  icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq := h.mp_eq
+
+private theorem stepRel_clearPendingMovprfx {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
+    (h : StepRel keepDom s0 s s_sub) :
+    StepRel keepDom s0
+      { s with sve := { s.sve with pendingMovprfx := none } }
+      { s_sub with sve := { s_sub.sve with pendingMovprfx := none } } where
+  sub_eq := by rw [h.sub_eq]
+  os_eq := h.os_eq
+  excl_suffix := h.excl_suffix
+  mem_outside := h.mem_outside
+  keeps_frozen := h.keeps_frozen
+  mem_perm := h.mem_perm
+  mem_anon := h.mem_anon
+  mem_nlf := h.mem_nlf
+  icache_synced := h.icache_synced
+  cpu_eq := h.cpu_eq
+  mp_eq _ := rfl
 
 private theorem stepRel_applySimdResult {keepDom : BitVec 64 → Bool} {s0 s s_sub : State}
     (rd : BitVec 5) (r : Except String (BitVec 128)) (h : StepRel keepDom s0 s s_sub) :
@@ -1762,10 +1980,10 @@ private theorem execStp_masked_step (keepDom : BitVec 64 → Bool)
     have hmw := memWriteRel_writeSized (s.readReg64 rt2)
       (memWriteRel_writeSized (s.readReg64 rt1) (memWriteRel_refl keepDom s.mem) hcw1) hcw2
     cases (evalAddrMode s addr).2 with
-    | none => exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    | none => exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_setMem hrefl hmw))
+      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_storeMem hrefl hmw))
   }
 
 private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
@@ -1799,10 +2017,10 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
     have hmw := memWriteRel_writeSized (s.readReg64 rt) hmrefl hcw
     cases (evalAddrMode s addr).2 with
-    | none => exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    | none => exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_setMem hrefl hmw))
+      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_storeMem hrefl hmw))
   | ldp w signed rt1 rt2 addr => exact execLdp_masked_step keepDom w signed rt1 rt2 addr s hrun'
   | stp w rt1 rt2 addr => exact execStp_masked_step keepDom w rt1 rt2 addr s hrun'
   | ldnp sz rn rt rt2 offset =>
@@ -1829,10 +2047,10 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     have hmw := memWriteRel_writeSimdSized (s.readVReg128 vt2)
       (memWriteRel_writeSimdSized (s.readVReg128 vt1) hmrefl hcw1) hcw2
     cases (evalAddrMode s addr).2 with
-    | none => exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    | none => exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_setMem hrefl hmw))
+      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_storeMem hrefl hmw))
   | ldrSimd sz vt addr =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkAddrSPAligned, withMem_evalAddrMode, withMem_untagDataAddr] at hrun' ⊢
@@ -1851,10 +2069,10 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
     have hmw := memWriteRel_writeSimdSized (s.readVReg128 vt) hmrefl hcw
     cases (evalAddrMode s addr).2 with
-    | none => exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    | none => exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
     | some p =>
       rcases p with ⟨base, newBase⟩
-      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_setMem hrefl hmw))
+      exact stepRel_advancePC (stepRel_writeReg64 base newBase (stepRel_storeMem hrefl hmw))
   | ldrSimdLit sz vt offset =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_untagDataAddr] at hrun' ⊢
@@ -1875,7 +2093,7 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_canWrite2 hrun' fun hcw1 hcw2 _ _ _ => ?_
     have hmw := memWriteRel_writeSimdSized (s.readVReg128 vt2)
       (memWriteRel_writeSimdSized (s.readVReg128 vt1) hmrefl hcw1) hcw2
-    exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
   | st1SinglePost q rm opcode sBit size rn vt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
@@ -1886,17 +2104,17 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     · simp only [h0, ↓reduceIte] at hcw ⊢
       have hw0 : writableIn s.mem keepDom (s.untagDataAddr (s.readReg64 rn)) = true := by
         simpa using (maskMem_canWrite_elim hcw).1 0 (by decide)
-      exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl (memWriteRel_write8 _ hmrefl hw0)))
+      exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl (memWriteRel_write8 _ hmrefl hw0)))
     · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
       by_cases h1 : opcode.extractLsb' 1 2 == 1#2
       · simp only [h1, ↓reduceIte] at hcw ⊢
-        exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl (memWriteRel_write16 _ hmrefl hcw)))
+        exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl (memWriteRel_write16 _ hmrefl hcw)))
       · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
         by_cases h2 : size.extractLsb' 0 1 == 0#1
         · simp only [h2, ↓reduceIte] at hcw ⊢
-          exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl (memWriteRel_write32 _ hmrefl hcw)))
+          exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl (memWriteRel_write32 _ hmrefl hcw)))
         · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hcw ⊢
-          exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl (memWriteRel_write64 _ hmrefl hcw)))
+          exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl (memWriteRel_write64 _ hmrefl hcw)))
   | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
@@ -1906,8 +2124,8 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     · simp only [Bool.false_eq_true, ↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
       cases postIdx
-      · exact stepRel_advancePC (stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
-      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw)))
+      · exact stepRel_advancePC (stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
+      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw)))
     · simp only [↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
       rw [readSized_eq_of_maskMem_canRead hcr]
@@ -1936,29 +2154,29 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
         simp only [simdCanWriteElems, withMem_untagDataAddr, Bool.and_true, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1⟩ := hcw
         cases postIdx
-        · exact stepRel_advancePC (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_storeMem hrefl
             (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1))
-        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl
             (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1)))
       · simp only [(by decide : 3 ≥ 3), (by decide : ¬(3 ≥ 4)), ↓reduceIte]
         simp only [simdCanWriteElems, withMem_untagDataAddr, Bool.and_true, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1, hcw2⟩ := hcw
         cases postIdx
-        · exact stepRel_advancePC (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_storeMem hrefl
             (memWriteRel_writeSized _
               (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1) hcw2))
-        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl
             (memWriteRel_writeSized _
               (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1) hcw2)))
       · simp only [(by decide : 4 ≥ 3), (by decide : 4 ≥ 4), ↓reduceIte]
         simp only [simdCanWriteElems, withMem_untagDataAddr, Bool.and_true, Bool.and_eq_true] at hcw
         obtain ⟨hcw0, hcw1, hcw2, hcw3⟩ := hcw
         cases postIdx
-        · exact stepRel_advancePC (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_storeMem hrefl
             (memWriteRel_writeSized _
               (memWriteRel_writeSized _
                 (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1) hcw2) hcw3))
-        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl
+        · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl
             (memWriteRel_writeSized _
               (memWriteRel_writeSized _
                 (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw0) hcw1) hcw2) hcw3)))
@@ -2004,8 +2222,8 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
       rw [hr_eq, withMem_untagDataAddr_fn]
       have hmw := memWriteRel_simdStoreRegsUntag (SimdMemSize.ofQ q) s.readVReg128 nregs vt (s.readReg64 rn) hmrefl hcw
       cases postIdx
-      · exact stepRel_advancePC (stepRel_setMem hrefl hmw)
-      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl hmw))
+      · exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
+      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl hmw))
     · simp only [↓reduceIte] at hrun' ⊢
       refine stepRel_guard_simdCanReadElems hrun' fun hcr _ _ => ?_
       rw [withMem_untagDataAddr_fn]
@@ -2034,8 +2252,8 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
       have hmw := memWriteRel_simdStoreRegsUntag (SimdMemSize.ofQ q)
         (simdInterleaveChunk q size selem vt s.readVReg128) selem vt (s.readReg64 rn) hmrefl hcw
       cases postIdx
-      · exact stepRel_advancePC (stepRel_setMem hrefl hmw)
-      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_setMem hrefl hmw))
+      · exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
+      · exact stepRel_advancePC (stepRel_writeReg64 rn _ (stepRel_storeMem hrefl hmw))
     · simp only [↓reduceIte] at hrun' ⊢
       refine stepRel_guard_simdCanReadElems hrun' fun hcr _ _ => ?_
       change StepRel keepDom s _ _
@@ -2135,8 +2353,10 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
     refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
-    have hmw := memWriteRel_simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 _ hmrefl hcw
-    exact stepRel_advancePC (stepRel_setMem hrefl hmw)
+    have hzg : s.zvaGranule.quads * SimdMemSize.Q128.bytes = s.zvaGranule.bytes := by
+      cases s.zvaGranule <;> rfl
+    have hmw := memWriteRel_simdStoreRegs .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5 _ hmrefl (hzg.symm ▸ hcw)
+    exact stepRel_advancePC (stepRel_storeMem hrefl hmw)
   | dcCvau rt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
@@ -2155,7 +2375,7 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     cases isLoad
     · simp only [Bool.false_eq_true, ↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
-      exact stepRel_advancePC (stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
+      exact stepRel_advancePC (stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
     · simp only [↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
       rw [readSized_eq_of_maskMem_canRead hcr]
@@ -2167,18 +2387,31 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
     rw [readSized_eq_of_maskMem_canRead hcr]
-    exact stepRel_advancePC (stepRel_writeReg _ rt _ hrefl)
+    exact stepRel_advancePC (stepRel_setExclMon _ (stepRel_writeReg _ rt _ hrefl))
   | stxr sz _ rs rn rt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
-    apply stepRel_ite
-    · intro _; exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64 (stepRel_stepExclOracle hrefl))
-    · intro _
-      exact stepRel_advancePC (stepRel_writeReg .W32 rs 0#64
-        (stepRel_setMem (stepRel_stepExclOracle hrefl) (memWriteRel_writeSized _ hmrefl hcw)))
+    cases hMon : s.exclMon with
+    | none =>
+      have hrefl' : StepRel keepDom s s { s with mem := maskMem s.mem keepDom, exclMon := none } := by
+        simpa [hMon] using hrefl
+      exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64 (stepRel_clearExclMon hrefl'))
+    | some mon =>
+      have hrefl' : StepRel keepDom s s { s with mem := maskMem s.mem keepDom, exclMon := some mon } := by
+        simpa [hMon] using hrefl
+      apply stepRel_ite
+      · intro _; exact stepRel_setStatus _ hrefl'
+      · intro _
+        apply stepRel_ite
+        · intro _
+          exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64
+            (stepRel_clearExclMon (stepRel_stepExclOracle hrefl')))
+        · intro _
+          exact stepRel_advancePC (stepRel_writeReg .W32 rs 0#64
+            (stepRel_storeMem (stepRel_stepExclOracle hrefl') (memWriteRel_writeSized _ hmrefl hcw)))
   | ldxp sz _ rn rt rt2 =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
@@ -2187,7 +2420,7 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
     obtain ⟨hcr1, hcr2⟩ := canRead_two_mul hcr
     rw [readSized_eq_of_maskMem_canRead hcr1, readSized_eq_of_maskMem_canRead hcr2]
-    exact stepRel_advancePC (stepRel_writeReg _ rt2 _ (stepRel_writeReg _ rt _ hrefl))
+    exact stepRel_advancePC (stepRel_setExclMon _ (stepRel_writeReg _ rt2 _ (stepRel_writeReg _ rt _ hrefl)))
   | stxp sz _ rs rn rt rt2 =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
@@ -2195,26 +2428,41 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
     obtain ⟨hcw1, hcw2⟩ := canWrite_two_mul hcw
-    apply stepRel_ite
-    · intro _; exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64 (stepRel_stepExclOracle hrefl))
-    · intro _
-      have hmw := memWriteRel_writeSized (s.readReg64 rt2)
-        (memWriteRel_writeSized (s.readReg64 rt) hmrefl hcw1) hcw2
-      exact stepRel_advancePC (stepRel_writeReg .W32 rs 0#64 (stepRel_setMem (stepRel_stepExclOracle hrefl) hmw))
+    cases hMon : s.exclMon with
+    | none =>
+      have hrefl' : StepRel keepDom s s { s with mem := maskMem s.mem keepDom, exclMon := none } := by
+        simpa [hMon] using hrefl
+      exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64 (stepRel_clearExclMon hrefl'))
+    | some mon =>
+      have hrefl' : StepRel keepDom s s { s with mem := maskMem s.mem keepDom, exclMon := some mon } := by
+        simpa [hMon] using hrefl
+      apply stepRel_ite
+      · intro _; exact stepRel_setStatus _ hrefl'
+      · intro _
+        apply stepRel_ite
+        · intro _
+          exact stepRel_advancePC (stepRel_writeReg .W32 rs 1#64
+            (stepRel_clearExclMon (stepRel_stepExclOracle hrefl')))
+        · intro _
+          have hmw := memWriteRel_writeSized (s.readReg64 rt2)
+            (memWriteRel_writeSized (s.readReg64 rt) hmrefl hcw1) hcw2
+          exact stepRel_advancePC (stepRel_writeReg .W32 rs 0#64 (stepRel_storeMem (stepRel_stepExclOracle hrefl') hmw))
   | cas sz _ _ rs rn rt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
+    refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canReadWrite hrun' fun hcr hcw _ _ _ => ?_
     rw [readSized_eq_of_maskMem_canRead hcr]
     refine stepRel_advancePC (stepRel_writeReg _ rs _ ?_)
     apply stepRel_ite
-    · intro _; exact stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw)
-    · intro _; exact hrefl
+    · intro _; exact stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw)
+    · intro _; exact stepRel_clearExclMon hrefl
   | casp sz _ _ rs rs2 rn rt rt2 =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_readReg, withMem_untagDataAddr] at hrun' ⊢
+    refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canReadWrite hrun' fun hcr hcw _ _ _ => ?_
@@ -2224,19 +2472,21 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     refine stepRel_advancePC (stepRel_writeReg _ rs2 _ (stepRel_writeReg _ rs _ ?_))
     apply stepRel_ite
     · intro _
-      exact stepRel_setMem hrefl (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw1) hcw2)
-    · intro _; exact hrefl
+      exact stepRel_storeMem hrefl (memWriteRel_writeSized _ (memWriteRel_writeSized _ hmrefl hcw1) hcw2)
+    · intro _; exact stepRel_clearExclMon hrefl
   | atomicRmw op sz _ _ rs rn rt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
+    refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canReadWrite hrun' fun hcr hcw _ _ _ => ?_
     rw [readSized_eq_of_maskMem_canRead hcr]
-    exact stepRel_advancePC (stepRel_writeReg _ rt _ (stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw)))
+    exact stepRel_advancePC (stepRel_writeReg _ rt _ (stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw)))
   | ldapr sz rn rt =>
     dsimp only [execInstPure] at hrun' ⊢
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
+    refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
@@ -2247,10 +2497,11 @@ private theorem execInstPure_masked_mem (keepDom : BitVec 64 → Bool)
     simp only [withMem_checkRegSPAligned, withMem_readReg64, withMem_untagDataAddr] at hrun' ⊢
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
+    refine stepRel_guard_cond (by decide) hrun' fun _ hrun' => ?_
     by_cases h0 : opc == 0#2
     · simp only [h0, ↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canWrite hrun' fun hcw _ _ => ?_
-      exact stepRel_advancePC (stepRel_setMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
+      exact stepRel_advancePC (stepRel_storeMem hrefl (memWriteRel_writeSized _ hmrefl hcw))
     · simp only [h0, Bool.false_eq_true, ↓reduceIte] at hrun' ⊢
       refine stepRel_guard_canRead hrun' fun hcr _ _ => ?_
       by_cases h1 : opc == 1#2
@@ -2427,15 +2678,29 @@ private theorem execInstPure_masked_pure (keepDom : BitVec 64 → Bool)
     dsimp (config := { zeta := false }) only [execInstPure]
     exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | cryptoSha2Reg opcode rn rd =>
-    dsimp only [execInstPure]; exact stepRel_applySimdResult rd _ hrefl
+    dsimp only [execInstPure]
+    repeat (first
+      | (apply stepRel_ite <;> intro _)
+      | exact stepRel_setStatus _ hrefl
+      | exact stepRel_applySimdResult rd _ hrefl)
   | cryptoSha3Reg opcode rm rn rd =>
-    dsimp only [execInstPure]; exact stepRel_applySimdResult rd _ hrefl
+    dsimp only [execInstPure]
+    repeat (first
+      | (apply stepRel_ite <;> intro _)
+      | exact stepRel_setStatus _ hrefl
+      | exact stepRel_applySimdResult rd _ hrefl)
   | simdElem op =>
     dsimp only [execInstPure]
-    apply stepRel_ite
-    · intro _; exact stepRel_setStatus _ hrefl
-    · intro _; rcases op.regs with ⟨rm, rn, rd⟩
-      exact stepRel_applySimdSatResult rd _ _ hrefl
+    split
+    · rename_i msg heq
+      rw [heq]
+      exact stepRel_setStatus _ hrefl
+    · rename_i heq
+      rw [heq]
+      apply stepRel_ite
+      · intro _; exact stepRel_setStatus _ hrefl
+      · intro _; rcases op.regs with ⟨rm, rn, rd⟩
+        exact stepRel_applySimdSatResult rd _ _ hrefl
   | simdScalar op =>
     dsimp only [execInstPure]
     apply stepRel_ite
@@ -2443,18 +2708,29 @@ private theorem execInstPure_masked_pure (keepDom : BitVec 64 → Bool)
     · intro _; rcases op.regs with ⟨rm, rn, rd⟩
       exact stepRel_applySimdSatResult rd _ _ hrefl
   | nop => dsimp only [execInstPure]; exact stepRel_advancePC hrefl
-  | hint _ => dsimp only [execInstPure]; exact stepRel_advancePC hrefl
+  | hint _ =>
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_advancePC hrefl
+    · intro _; exact stepRel_setStatus _ hrefl
   | barrier _ _ =>
     dsimp only [execInstPure]
     apply stepRel_ite
-    · intro _; exact stepRel_advancePC (stepRel_dsbIcache hrefl)
+    · intro _; exact stepRel_advancePC (stepRel_clearExclMon hrefl)
     · intro _
       apply stepRel_ite
-      · intro _; exact stepRel_advancePC (stepRel_isbIcache hrefl)
-      · intro _; exact stepRel_advancePC hrefl
+      · intro _; exact stepRel_advancePC (stepRel_dsbIcache hrefl)
+      · intro _
+        apply stepRel_ite
+        · intro _; exact stepRel_advancePC (stepRel_isbIcache hrefl)
+        · intro _; exact stepRel_advancePC hrefl
   | prfm _ _ => dsimp only [execInstPure]; exact stepRel_advancePC hrefl
   | prfmLit _ _ => dsimp only [execInstPure]; exact stepRel_advancePC hrefl
-  | msrDitImm _ => dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_setDit _ hrefl)
+  | msrDitImm _ =>
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_setDit _ hrefl)
   | udf _ => dsimp only [execInstPure]; exact stepRel_setStatus _ hrefl
   | system _ _ =>
     dsimp only [execInstPure]
@@ -2493,19 +2769,42 @@ private theorem execInstPure_masked_pure (keepDom : BitVec 64 → Bool)
     dsimp only [execInstPure, execDataProc2]; rw [withMem_readReg, withMem_readReg]
     exact stepRel_advancePC (stepRel_writeReg _ _ _ hrefl)
   | crc32 _ _ _ _ _ =>
-    dsimp only [execInstPure]; rw [withMem_readReg32, withMem_readReg64]
-    exact stepRel_advancePC (stepRel_writeReg32 _ _ hrefl)
-  | aes _ _ _ => dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; rw [withMem_readReg32, withMem_readReg64]
+      exact stepRel_advancePC (stepRel_writeReg32 _ _ hrefl)
+  | aes _ _ _ =>
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | simdPmull _ _ _ _ _ =>
-    dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | cryptoSha512Reg2 _ _ =>
-    dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | cryptoXar _ _ _ _ =>
-    dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | cryptoSha512Reg3 _ _ _ _ =>
-    dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    repeat (first
+      | (apply stepRel_ite <;> intro _)
+      | exact stepRel_setStatus _ hrefl
+      | exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl))
   | cryptoSha3FourReg _ _ _ _ _ =>
-    dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
+    dsimp only [execInstPure]
+    apply stepRel_ite
+    · intro _; exact stepRel_setStatus _ hrefl
+    · intro _; exact stepRel_advancePC (stepRel_writeVReg128 _ _ hrefl)
   | simdAddpScalar _ _ =>
     dsimp only [execInstPure]; exact stepRel_advancePC (stepRel_writeVReg64 _ _ hrefl)
   | simdShlScalar _ _ _ =>
@@ -2680,26 +2979,112 @@ private theorem stepReaches_running_of_post_running {prog : Program} {Q : State 
   | here h => exact hQ _ h
   | step hrun _ _ => exact hrun
 
-private theorem stepReaches_lift_masked_nosvc_aux {keepDom : BitVec 64 → Bool} {Q_sub : State → Prop}
+/-- Monotonicity of `Arm64.Process.MonStepReachesTrace`. -/
+theorem monStepReachesTrace_mono {prog : Program}
+    {Q₁ Q₂ : Bool → State → List Effect → Prop}
+    {mon : Bool} {s : State} {tr : List Effect}
+    (himp : ∀ m sf trf, Q₁ m sf trf → Q₂ m sf trf)
+    (hr : Arm64.Process.MonStepReachesTrace prog Q₁ mon s tr) :
+    Arm64.Process.MonStepReachesTrace prog Q₂ mon s tr := by
+  induction hr with
+  | here h => exact .here (himp _ _ _ h)
+  | step hrun hready hprog _ ih => exact .step hrun hready hprog ih
+
+/-- Sequential composition (`bind`) for `Arm64.Process.MonStepReachesTrace`. -/
+theorem monStepReachesTrace_bind {prog : Program}
+    {Q₁ Q₂ : Bool → State → List Effect → Prop}
+    {mon : Bool} {s : State} {tr : List Effect}
+    (h1 : Arm64.Process.MonStepReachesTrace prog Q₁ mon s tr)
+    (h2 : ∀ m sf trf, Q₁ m sf trf → Arm64.Process.MonStepReachesTrace prog Q₂ m sf trf) :
+    Arm64.Process.MonStepReachesTrace prog Q₂ mon s tr := by
+  induction h1 with
+  | here h => exact h2 _ _ _ h
+  | step hrun hready hprog _ ih => exact .step hrun hready hprog ih
+
+/-- Monotonicity of `Arm64.Process.MonStepReachesTrace` in the tracked exclusive-monitor bit
+    (`m1 = true → m2 = true`): any monitored execution starting from an unarmed monitor (`false`)
+    also runs safely from an armed monitor (`true`). -/
+theorem monStepReachesTrace_mono_mon {prog : Program}
+    {Q : Bool → State → List Effect → Prop}
+    (hQ : ∀ m1 m2 sf trf, (m1 = true → m2 = true) → Q m1 sf trf → Q m2 sf trf)
+    {m1 m2 : Bool} {s : State} {tr : List Effect}
+    (hle : m1 = true → m2 = true)
+    (hr : Arm64.Process.MonStepReachesTrace prog Q m1 s tr) :
+    Arm64.Process.MonStepReachesTrace prog Q m2 s tr := by
+  induction hr generalizing m2 with
+  | @here m1' s' tr' h => exact .here (hQ m1' m2 s' tr' hle h)
+  | @step m1' s' tr' hrun hready hprog _ ih =>
+    have hready2 : Arm64.Process.arm64ExclMonReady prog s' m2 := by
+      cases m1' <;> cases m2
+      · exact hready
+      · exact Arm64.Process.arm64ExclMonReady_true prog s'
+      · exact False.elim (Bool.false_ne_true (hle rfl))
+      · exact hready
+    refine .step hrun hready2 hprog fun s'' hs'' => ih s'' hs'' ?_
+    intro hnext1
+    cases m1' <;> cases m2
+    · exact hnext1
+    · unfold Arm64.Process.arm64ExclMonNext at hnext1 ⊢
+      generalize prog.fetchState s' = o at hnext1 ⊢
+      cases o with
+      | none => exact hnext1
+      | some inst =>
+        cases inst with
+        | ldxr _ _ _ _ => exact hnext1
+        | ldxp _ _ _ _ _ => exact hnext1
+        | stxr _ _ _ _ _ => exact hnext1
+        | stxp _ _ _ _ _ _ => exact hnext1
+        | barrier _ op2 =>
+          dsimp only at hnext1 ⊢
+          cases (op2 == 2#3) <;> simp at hnext1
+        | system isHvc imm =>
+          dsimp only at hnext1 ⊢
+          cases (!isHvc && imm == 0#16) <;> simp at hnext1
+        | _ => rfl
+    · exact False.elim (Bool.false_ne_true (hle rfl))
+    · exact hnext1
+
+/-- Forget the monitor bit and trace from `Arm64.Process.MonStepReachesTrace` to recover
+    ordinary `Arm64.StepReaches`. -/
+theorem stepReaches_of_monStepReachesTrace {prog : Program}
+    {Qmon : Bool → State → List Effect → Prop} {Q : State → Prop}
+    {mon : Bool} {s : State} {tr : List Effect}
+    (himp : ∀ m sf trf, Qmon m sf trf → Q sf)
+    (hr : Arm64.Process.MonStepReachesTrace prog Qmon mon s tr) :
+    StepReaches prog Q s := by
+  induction hr with
+  | here h => exact .here (himp _ _ _ h)
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+private theorem execInstCore_eq_det_of_ne {inst : Instr} (u : State)
+    (hneSve : ∀ op, inst ≠ .sve op) :
+    execInstCore inst u = .det (execInstPure inst u) := by
+  unfold execInstCore
+  split
+  · rename_i pn; exact absurd rfl (hneSve (.wrffr pn))
+  · rfl
+
+private theorem monStepReachesTrace_lift_masked_nosvc_aux {keepDom : BitVec 64 → Bool}
+    {Q_sub : State → Prop}
     (hQ_run : ∀ sf_sub, Q_sub sf_sub → sf_sub.status = .Running)
     {s_sub : State}
     (hreach : StepReaches Program.pureMem Q_sub s_sub) :
-    ∀ s : State,
+    ∀ (mon : Bool) (s : State) (tr : List Effect),
       s_sub = { s with mem := maskMem s.mem keepDom } →
       NoSvcInMem (maskMem s.mem keepDom) →
-      StepReaches Program.pureMem
-        (fun sf => ∃ sf_sub, Q_sub sf_sub ∧
+      Arm64.Process.MonStepReachesTrace Program.pureMem
+        (fun _ sf _ => ∃ sf_sub, Q_sub sf_sub ∧
           sf.status = .Running ∧
           MaskedPostRel keepDom (writableIn s.mem keepDom) s sf sf_sub)
-        s := by
+        mon s tr := by
   induction hreach with
   | @here s_sub hdone =>
-    intro s heq _
+    intro mon s tr heq _
     subst heq
     exact .here ⟨_, hdone, hQ_run { s with mem := maskMem s.mem keepDom } hdone,
       maskedPostRel_refl keepDom s⟩
   | @step s_sub hrun_sub _ hnext_sub ih =>
-    intro s heq hns
+    intro mon s tr heq hns
     subst heq
     have hrun_real : s.status = .Running := hrun_sub
     cases hfetch_sub : Program.pureMem.fetchState { s with mem := maskMem s.mem keepDom } with
@@ -2715,34 +3100,169 @@ private theorem stepReaches_lift_masked_nosvc_aux {keepDom : BitVec 64 → Bool}
         noSvcInMem_decode_ne_svc0 hns halign hce (hsvc ▸ hdec)
       have hnot_sve : ∀ op, inst ≠ .sve op := fun op hsve =>
         noSvcInMem_decode_ne_sve hns halign hce op (hsve ▸ hdec)
-      have hstep_sub : Step Program.pureMem { s with mem := maskMem s.mem keepDom }
-          (execInstPure inst { s with mem := maskMem s.mem keepDom }) :=
-        Step.exec hrun_sub hfetch_sub hne_svc
-      have hreach_sub' := hnext_sub _ hstep_sub
-      have hrun_sub' : (execInstPure inst { s with mem := maskMem s.mem keepDom }).status = .Running :=
-        stepReaches_running_of_post_running hQ_run hreach_sub'
-      have hstep_rel := execInstPure_masked_step keepDom inst s hnot_sve hrun_sub'
-      have hns' : NoSvcInMem (maskMem (execInstPure inst s).mem keepDom) :=
-        noSvcInMem_of_maskedPostRel hns hstep_rel
+      have hnot_stxr : ∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt :=
+        fun sz rel rs rn rt hstxr =>
+          noSvcInMem_decode_ne_stxr hns halign hce sz rel rs rn rt (hstxr ▸ hdec)
+      have hnot_stxp : ∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2 :=
+        fun sz rel rs rn rt rt2 hstxp =>
+          noSvcInMem_decode_ne_stxp hns halign hce sz rel rs rn rt rt2 (hstxp ▸ hdec)
       have hfetch_real : Program.pureMem.fetchState s = some inst :=
         fetchState_of_maskMem hfetch_sub
-      have hstep_real : Step Program.pureMem s (execInstPure inst s) :=
-        Step.exec hrun_real hfetch_real hne_svc
-      refine StepReaches.step hrun_real ⟨_, hstep_real⟩ ?_
+      have hfetch_mem : Program.pureMem.fetchMem s.mem s.pc = some inst := by
+        unfold CpuProgram.fetchState at hfetch_real
+        split at hfetch_real
+        · cases hfetch_real
+        · exact hfetch_real
+      have hready : Arm64.Process.arm64ExclMonReady Program.pureMem s mon :=
+        Arm64.Process.arm64ExclMonReady_of_not_stx hfetch_mem hnot_stxr hnot_stxp
+      have hexec_sub_of_real : ∀ s1, (execInst inst s).Rel s1 →
+          ∃ s1_sub, (execInst inst { s with mem := maskMem s.mem keepDom }).Rel s1_sub ∧
+            (s1_sub.status = .Running → StepRel keepDom s s1 s1_sub) := by
+        intro s1 hrel
+        have hcore : ∀ (t : State) (ht : StepRel keepDom s t { t with mem := maskMem t.mem keepDom }),
+            (execInstCore inst t).Rel s1 →
+            ∃ s1_sub, (execInstCore inst { t with mem := maskMem t.mem keepDom }).Rel s1_sub ∧
+              (s1_sub.status = .Running → StepRel keepDom s s1 s1_sub) := by
+          intro t ht hcrel
+          rw [execInstCore_eq_det_of_ne t hnot_sve] at hcrel
+          rw [execInstCore_eq_det_of_ne { t with mem := maskMem t.mem keepDom } hnot_sve]
+          refine ⟨_, rfl, fun hrun_sub' => ?_⟩
+          rw [hcrel]
+          exact maskedPostRel_trans ht (execInstPure_masked_step keepDom inst t hnot_sve hrun_sub')
+        unfold execInst at hrel ⊢
+        cases hmp : s.sve.pendingMovprfx with
+        | none =>
+          rw [hmp] at hrel
+          exact hcore s (stepRel_refl keepDom s) hrel
+        | some mp =>
+          rw [hmp] at hrel
+          dsimp only at hrel ⊢
+          split at hrel
+          · rename_i hval
+            simp only [hval, ↓reduceIte]
+            exact hcore { s with sve := { s.sve with pendingMovprfx := none } }
+              (stepRel_clearPendingMovprfx (stepRel_refl keepDom s)) hrel
+          · rename_i hval
+            simp only [hval]
+            exact ⟨_, rfl, fun hrun_exc => by cases hrun_exc⟩
+      have hprog_core : ∀ u : State, ∃ s1, (execInstCore inst u).Rel s1 := fun u => by
+        rw [execInstCore_eq_det_of_ne u hnot_sve]
+        exact ⟨_, rfl⟩
+      have hprog_real : ∃ s1, Step Program.pureMem s s1 := by
+        cases hmp : s.sve.pendingMovprfx with
+        | none =>
+          obtain ⟨s1, hs1⟩ := hprog_core s
+          exact ⟨s1, Step.exec hrun_real hfetch_real hne_svc (by unfold execInst; rw [hmp]; exact hs1)⟩
+        | some mp =>
+          by_cases hval : Sve.isValidMovprfxTarget mp inst = true
+          · obtain ⟨s1, hs1⟩ := hprog_core { s with sve := { s.sve with pendingMovprfx := none } }
+            exact ⟨s1, Step.exec hrun_real hfetch_real hne_svc
+              (by unfold execInst; rw [hmp]; simp only [hval, ↓reduceIte]; exact hs1)⟩
+          · have hvalF : Sve.isValidMovprfxTarget mp inst = false := Bool.eq_false_iff.mpr hval
+            exact ⟨_, Step.exec hrun_real hfetch_real hne_svc
+              (by unfold execInst; rw [hmp]; simp only [hvalF, Bool.false_eq_true, ↓reduceIte]; rfl)⟩
+      refine Arm64.Process.MonStepReachesTrace.step hrun_real hready hprog_real ?_
       intro s1 hs1
       cases hs1 with
       | halt_unmapped _ hf => rw [hfetch_real] at hf; cases hf
-      | exec_svc _ hf _ =>
+      | exec_svc _ hf _ _ =>
         rw [hfetch_real] at hf
         injection hf with hinst
         exact absurd hinst hne_svc
-      | @exec inst' _ hf _ =>
+      | exec_svc_movprfx _ hf _ =>
+        rw [hfetch_real] at hf
+        injection hf with hinst
+        exact absurd hinst hne_svc
+      | @exec _ inst' _ hf _ hrel =>
         rw [hfetch_real] at hf
         injection hf with hinst
         subst hinst
-        have hih := ih _ hstep_sub (execInstPure inst s) hstep_rel.sub_eq hns'
-        refine stepReaches_mono (fun sf ⟨sf_sub, hq, hrun_sf, hrel_rest⟩ =>
+        obtain ⟨s1_sub, hrel_sub, hmk_stepRel⟩ := hexec_sub_of_real s1 hrel
+        have hstep_sub : Step Program.pureMem { s with mem := maskMem s.mem keepDom } s1_sub :=
+          Step.exec hrun_sub hfetch_sub hne_svc hrel_sub
+        have hreach_sub' := hnext_sub _ hstep_sub
+        have hrun_sub' : s1_sub.status = .Running :=
+          stepReaches_running_of_post_running hQ_run hreach_sub'
+        have hstep_rel := hmk_stepRel hrun_sub'
+        have hns' : NoSvcInMem (maskMem s1.mem keepDom) :=
+          noSvcInMem_of_maskedPostRel hns hstep_rel
+        have hih := ih _ hstep_sub
+          (Arm64.Process.arm64ExclMonNext Program.pureMem s s1 mon)
+          s1
+          (tr ++ stepEffects Program.pureMem s s1)
+          hstep_rel.sub_eq hns'
+        refine monStepReachesTrace_mono (fun _ sf _ ⟨sf_sub, hq, hrun_sf, hrel_rest⟩ =>
           ⟨sf_sub, hq, hrun_sf, maskedPostRel_trans hstep_rel hrel_rest⟩) hih
+
+/-- Core monitored Masked-Substate Non-Syscall Frame Theorem over `keepDom`: lifts any
+    non-faulting `StepReaches Program.pureMem` derivation on `{ s0 with mem := maskMem s0.mem keepDom }`
+    to `Arm64.Process.MonStepReachesTrace Program.pureMem` for any initial monitor bit `mon` and
+    trace prefix `tr`. -/
+theorem monStepReachesTrace_lift_masked_nosvc_core
+    {s0 : State} {keepDom : BitVec 64 → Bool} {Q_sub : State → Prop}
+    {mon : Bool} {tr : List Effect}
+    (hQ_run : ∀ sf_sub, Q_sub sf_sub → sf_sub.status = .Running)
+    (hns : NoSvcInMem (maskMem s0.mem keepDom))
+    (hreach : StepReaches Program.pureMem Q_sub { s0 with mem := maskMem s0.mem keepDom }) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem
+      (fun _ sf _ => ∃ sf_sub, Q_sub sf_sub ∧
+        sf.status = .Running ∧
+        MaskedPostRel keepDom (writableIn s0.mem keepDom) s0 sf sf_sub)
+      mon s0 tr :=
+  monStepReachesTrace_lift_masked_nosvc_aux hQ_run hreach mon s0 tr rfl hns
+
+/-- Monitored Masked-Substate Non-Syscall Frame Theorem over `keepDom = frozenDom || writableDom`. -/
+theorem monStepReachesTrace_lift_masked_nosvc
+    {s0 : State} {frozenDom writableDom : BitVec 64 → Bool} {Q_sub : State → Prop}
+    {mon : Bool} {tr : List Effect}
+    (hQ_run : ∀ sf_sub, Q_sub sf_sub → sf_sub.status = .Running)
+    (hfrozen_nw : ∀ a, frozenDom a = true → (s0.mem.perm a).w = false)
+    (hns : NoSvcInMem (maskMem s0.mem (fun a => frozenDom a || writableDom a)))
+    (hreach : StepReaches Program.pureMem Q_sub
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || writableDom a) }) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem
+      (fun _ sf _ => ∃ sf_sub, Q_sub sf_sub ∧
+        sf.status = .Running ∧
+        MaskedPostRel (fun a => frozenDom a || writableDom a) writableDom s0 sf sf_sub)
+      mon s0 tr := by
+  have hcore := monStepReachesTrace_lift_masked_nosvc_core (mon := mon) (tr := tr) hQ_run hns hreach
+  refine monStepReachesTrace_mono (fun _ sf _ ⟨sf_sub, hq, hrun_sf, hrel⟩ =>
+    ⟨sf_sub, hq, hrun_sf, hrel.mono_writable ?_⟩) hcore
+  intro a hw
+  simp only [writableIn, Bool.and_eq_true, Bool.or_eq_true] at hw
+  rcases hw.1.1 with hf | hwd
+  · rw [hfrozen_nw a hf] at hw
+    cases hw.1.2
+  · exact hwd
+
+/-- Monitored three-domain Masked-Substate Non-Syscall Frame Theorem splitting
+    `keepDom = frozenDom || preDom`. -/
+theorem monStepReachesTrace_lift_masked_nosvc_split
+    {s0 : State} {frozenDom preDom writableDom : BitVec 64 → Bool} {Q_sub : State → Prop}
+    {mon : Bool} {tr : List Effect}
+    (hQ_run : ∀ sf_sub, Q_sub sf_sub → sf_sub.status = .Running)
+    (hfrozen_nw : ∀ a, frozenDom a = true → (s0.mem.perm a).w = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hreach : StepReaches Program.pureMem Q_sub
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || preDom a) }) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem
+      (fun _ sf _ => ∃ sf_sub, Q_sub sf_sub ∧
+        sf.status = .Running ∧
+        MaskedPostRel (fun a => frozenDom a || preDom a) writableDom s0 sf sf_sub)
+      mon s0 tr := by
+  have hns_union : NoSvcInMem (maskMem s0.mem (fun a => frozenDom a || preDom a)) :=
+    noSvcInMem_maskMem_union hns hpre_nx
+  have hcore := monStepReachesTrace_lift_masked_nosvc_core (mon := mon) (tr := tr) hQ_run hns_union hreach
+  refine monStepReachesTrace_mono (fun _ sf _ ⟨sf_sub, hq, hrun_sf, hrel⟩ =>
+    ⟨sf_sub, hq, hrun_sf, hrel.mono_writable ?_⟩) hcore
+  intro a hw
+  simp only [writableIn, Bool.and_eq_true, Bool.or_eq_true] at hw
+  rcases hw.1.1 with hf | hp
+  · rw [hfrozen_nw a hf] at hw
+    cases hw.1.2
+  · exact hwritable a hp hw.1.2
 
 /-- Core Masked-Substate Non-Syscall Frame Theorem over a single domain `keepDom`: lifts any
     non-faulting `StepReaches Program.pureMem` derivation on `{ s0 with mem := maskMem s0.mem keepDom }`
@@ -2758,7 +3278,8 @@ theorem stepReaches_lift_masked_nosvc_core
         sf.status = .Running ∧
         MaskedPostRel keepDom (writableIn s0.mem keepDom) s0 sf sf_sub)
       s0 :=
-  stepReaches_lift_masked_nosvc_aux hQ_run hreach s0 rfl hns
+  stepReaches_of_monStepReachesTrace (fun _ _ _ h => h)
+    (monStepReachesTrace_lift_masked_nosvc_core (mon := false) (tr := []) hQ_run hns hreach)
 
 /-- Masked-Substate Non-Syscall Frame Theorem over `keepDom = frozenDom || writableDom`: lifts any
     non-faulting `StepReaches Program.pureMem Q_sub` on `{ s0 with mem := maskMem s0.mem keepDom }`
@@ -3257,6 +3778,119 @@ theorem groundHoldsAt_ptsToUninit_rw
 
 /-! ## 6. General `Reaches` Masked-Substate Hoare Hook Bridges -/
 
+/-- Monitored `Reaches` masked-substate bridge with an initial basic update `P_pre_in ⊢ |==> P_pre`,
+    arbitrary continuation address `nextPc : BitVec 64`, and arbitrary register postcondition
+    `P_reg : MachineRegs → Prop`, producing `Arm64.Process.MonStepReachesTrace Program.pureMem`
+    from any initial monitor bit `mon` and trace prefix `tr`. -/
+theorem reaches_monStepReachesTrace_nosvc_bupd
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_pre_in P_pre : SepProp}
+    {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
+    {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (R_post rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre : GroundHoldsAt
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || preDom a) }
+      h_pre P_pre_in)
+    (hbupd : P_pre_in ⊢ |==> P_pre)
+    (hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre)
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ R_post rb'))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = nextPc ∧
+        P_reg (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+  let s0_sub : State := { s0 with mem := maskMem s0.mem keepDom }
+  have hrb_eq : MachineRegs.ofState s0_sub = MachineRegs.ofState s0 := rfl
+  have hva_sub : UserVaMappedMem s0_sub.mem := userVaMappedMem_maskMem hva
+  have hsig_sub : SigStateInvState s0_sub := hsig
+  have hfrozen_sub : ∀ a, frozenDom a = true →
+      (s0_sub.mem.perm a = some Perm.rx ∨ s0_sub.mem.perm a = some Perm.ro) ∧
+      s0_sub.mem.isLazyFree a = false := by
+    intro a ha
+    have hkd : keepDom a = true := by simp only [keepDom, ha, Bool.true_or]
+    rw [maskMem_perm_of_mem hkd, maskMem_isLazyFree_of_mem hkd]
+    exact hfrozen a ha
+  have hfrozen_nw : ∀ a, frozenDom a = true → (s0.mem.perm a).w = false := by
+    intro a ha
+    rcases (hfrozen a ha).1 with h | h <;> rw [h] <;> rfl
+  have hd_empty : h_pre.Disjoint GroundHeap.empty := gh_disjoint_empty_right h_pre
+  have hm_union : (h_pre.union GroundHeap.empty).Matches s0_sub.mem := by
+    rwa [gh_union_empty_right]
+  have hpre_bupd :
+      (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre_in) ⊢
+        |==> (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre) := by
+    refine Entails.trans
+      (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) hbupd)) ?_
+    refine Entails.trans (sepConj_mono (Entails.refl _) (bupd_frame_l _ _)) ?_
+    exact bupd_frame_l _ _
+  haveI : ∀ (_pc' : BitVec 64) (rb' : MachineRegs), SepNoStop (R_post rb') :=
+    fun _ rb' => hns_post rb'
+  have hreaches' :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre_in)
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ R_post rb') :=
+    Reaches.bupd_left hpre_bupd (hrb_eq ▸ hreaches)
+  have hreach_sub :=
+    Reaches.ground_adequacy_stepReaches
+      (s0 := s0_sub) (h_pre := h_pre) (h_frame := GroundHeap.empty)
+      (hrun := hrun) (hpc := hpc) (hva := hva_sub) (hsig := hsig_sub)
+      (hd := hd_empty) (hm := hm_union)
+      (hfrozen := hfrozen_sub) (hctx := hctx) (hpre := hpre)
+      hreaches' (hicache := fun a _ _ => hicache a)
+  have hlifted :=
+    monStepReachesTrace_lift_masked_nosvc_split
+      (s0 := s0) (frozenDom := frozenDom) (preDom := preDom) (writableDom := writableDom)
+      (mon := mon) (tr := tr)
+      (hQ_run := fun _ ⟨_, hst, _⟩ => hst)
+      hfrozen_nw hpre_nx hwritable hns_svc hreach_sub
+  refine monStepReachesTrace_mono ?_ hlifted
+  intro _ sf _ ⟨sf_sub, ⟨h_post, _, ⟨hsf_sub_pc, hpreg_sub⟩, _, hm_post_u, hpost_at⟩, hsf_run, hrel⟩
+  have hsf_sub_eq : sf_sub = { sf with mem := maskMem sf.mem keepDom } := hrel.sub_eq
+  have hm_post : h_post.Matches sf_sub.mem := by rwa [gh_union_empty_right] at hm_post_u
+  have hsf_pc : sf.pc = nextPc := hrel.pc_eq.trans hsf_sub_pc
+  have hpreg : P_reg (MachineRegs.ofState sf) := by
+    rwa [hrel.machineRegs_eq]
+  have hpost_sf : GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
+      (R_post (MachineRegs.ofState sf)) := by
+    rw [hrel.machineRegs_eq, ← hsf_sub_eq]
+    exact hpost_at
+  refine ⟨h_post, hsf_sub_eq ▸ hrel, hsf_run, hsf_pc, hpreg,
+    hrel.userVaMapped hva, hrel.sigStateInv hsig, hsf_sub_eq ▸ hm_post, hpost_sf⟩
+
 /-- General `Reaches` masked-substate bridge with an initial basic update `P_pre_in ⊢ |==> P_pre`,
     arbitrary continuation address `nextPc : BitVec 64`, and arbitrary register postcondition
     `P_reg : MachineRegs → Prop`. -/
@@ -3307,66 +3941,61 @@ theorem reaches_stepReaches_nosvc_bupd
         SigStateInvState sf ∧
         h_post.Matches sf_sub.mem ∧
         GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
-      s0 := by
-  let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
-  let s0_sub : State := { s0 with mem := maskMem s0.mem keepDom }
-  have hrb_eq : MachineRegs.ofState s0_sub = MachineRegs.ofState s0 := rfl
-  have hva_sub : UserVaMappedMem s0_sub.mem := userVaMappedMem_maskMem hva
-  have hsig_sub : SigStateInvState s0_sub := hsig
-  have hfrozen_sub : ∀ a, frozenDom a = true →
-      (s0_sub.mem.perm a = some Perm.rx ∨ s0_sub.mem.perm a = some Perm.ro) ∧
-      s0_sub.mem.isLazyFree a = false := by
-    intro a ha
-    have hkd : keepDom a = true := by simp only [keepDom, ha, Bool.true_or]
-    rw [maskMem_perm_of_mem hkd, maskMem_isLazyFree_of_mem hkd]
-    exact hfrozen a ha
-  have hfrozen_nw : ∀ a, frozenDom a = true → (s0.mem.perm a).w = false := by
-    intro a ha
-    rcases (hfrozen a ha).1 with h | h <;> rw [h] <;> rfl
-  have hd_empty : h_pre.Disjoint GroundHeap.empty := gh_disjoint_empty_right h_pre
-  have hm_union : (h_pre.union GroundHeap.empty).Matches s0_sub.mem := by
-    rwa [gh_union_empty_right]
-  have hpre_bupd :
-      (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre_in) ⊢
-        |==> (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre) := by
-    refine Entails.trans
-      (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) hbupd)) ?_
-    refine Entails.trans (sepConj_mono (Entails.refl _) (bupd_frame_l _ _)) ?_
-    exact bupd_frame_l _ _
-  haveI : ∀ (_pc' : BitVec 64) (rb' : MachineRegs), SepNoStop (R_post rb') :=
-    fun _ rb' => hns_post rb'
-  have hreaches' :
+      s0 :=
+  stepReaches_of_monStepReachesTrace (fun _ _ _ h => h)
+    (reaches_monStepReachesTrace_nosvc_bupd (mon := false) (tr := [])
+      hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc hctx hm_pre hpre hbupd hreaches hicache)
+
+/-- Direct monitored `Reaches` masked-substate bridge without an initial `|==>` update. -/
+theorem reaches_monStepReachesTrace_nosvc
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_pre : SepProp}
+    {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
+    {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (R_post rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre : GroundHoldsAt
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || preDom a) }
+      h_pre P_pre)
+    (hreaches :
       Reaches (fun _ => False) entryPc
-        (ctx ∗ regsOwn (MachineRegs.ofState s0_sub) ∗ P_pre_in)
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre)
         (fun pc' => ∃ₛ rb',
           ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
-          regsOwn rb' ∗ R_post rb') :=
-    Reaches.bupd_left hpre_bupd (hrb_eq ▸ hreaches)
-  have hreach_sub :=
-    Reaches.ground_adequacy_stepReaches
-      (s0 := s0_sub) (h_pre := h_pre) (h_frame := GroundHeap.empty)
-      (hrun := hrun) (hpc := hpc) (hva := hva_sub) (hsig := hsig_sub)
-      (hd := hd_empty) (hm := hm_union)
-      (hfrozen := hfrozen_sub) (hctx := hctx) (hpre := hpre)
-      hreaches' (hicache := fun a _ _ => hicache a)
-  have hlifted :=
-    stepReaches_lift_masked_nosvc_split
-      (s0 := s0) (frozenDom := frozenDom) (preDom := preDom) (writableDom := writableDom)
-      (hQ_run := fun _ ⟨_, hst, _⟩ => hst)
-      hfrozen_nw hpre_nx hwritable hns_svc hreach_sub
-  refine stepReaches_mono ?_ hlifted
-  intro sf ⟨sf_sub, ⟨h_post, _, ⟨hsf_sub_pc, hpreg_sub⟩, _, hm_post_u, hpost_at⟩, hsf_run, hrel⟩
-  have hsf_sub_eq : sf_sub = { sf with mem := maskMem sf.mem keepDom } := hrel.sub_eq
-  have hm_post : h_post.Matches sf_sub.mem := by rwa [gh_union_empty_right] at hm_post_u
-  have hsf_pc : sf.pc = nextPc := hrel.pc_eq.trans hsf_sub_pc
-  have hpreg : P_reg (MachineRegs.ofState sf) := by
-    rwa [hrel.machineRegs_eq]
-  have hpost_sf : GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
-      (R_post (MachineRegs.ofState sf)) := by
-    rw [hrel.machineRegs_eq, ← hsf_sub_eq]
-    exact hpost_at
-  refine ⟨h_post, hsf_sub_eq ▸ hrel, hsf_run, hsf_pc, hpreg,
-    hrel.userVaMapped hva, hrel.sigStateInv hsig, hsf_sub_eq ▸ hm_post, hpost_sf⟩
+          regsOwn rb' ∗ R_post rb'))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = nextPc ∧
+        P_reg (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
+      mon s0 tr :=
+  reaches_monStepReachesTrace_nosvc_bupd hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc hctx
+    hm_pre hpre (bupd_intro _) hreaches hicache
 
 /-- Direct `Reaches` masked-substate bridge without an initial `|==>` update. -/
 theorem reaches_stepReaches_nosvc
@@ -3419,11 +4048,10 @@ theorem reaches_stepReaches_nosvc
   reaches_stepReaches_nosvc_bupd hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc hctx hm_pre
     hpre (bupd_intro _) hreaches hicache
 
-/-- Turnkey `GroundHoldsExact` + persistent `tpidrOwn .discarded` bridge for arbitrary `Reaches`
-    transitions ending at `nextPc : BitVec 64`: automatically frames `tpidrOwn .discarded s0.tpidrEl0`
-    around `hreaches` and unconditionally establishes `sf.tpidrEl0 = s0.tpidrEl0`. -/
-theorem reaches_stepReaches_nosvc_exact
-    {s0 : State} {entryPc nextPc : BitVec 64}
+/-- Turnkey monitored `GroundHoldsExact` + persistent `tpidrOwn .discarded` bridge for arbitrary
+    `Reaches` transitions ending at `nextPc : BitVec 64`. -/
+theorem reaches_monStepReachesTrace_nosvc_exact
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
     {frozenDom preDom writableDom : BitVec 64 → Bool}
     {ctx P_exact P_pre : SepProp}
     {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
@@ -3459,8 +4087,13 @@ theorem reaches_stepReaches_nosvc_exact
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
       ∃ h_post : GroundHeap,
@@ -3473,12 +4106,12 @@ theorem reaches_stepReaches_nosvc_exact
         SigStateInvState sf ∧
         h_post.Matches sf_sub.mem ∧
         GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
-      s0 := by
+      mon s0 tr := by
   let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
   let s0_sub : State := { s0 with mem := maskMem s0.mem keepDom }
   have hva_sub : UserVaMappedMem s0_sub.mem := userVaMappedMem_maskMem hva
   have htpidr0 : GroundHoldsAt s0_sub GroundHeap.empty (tpidrOwn .full s0.tpidrEl0) :=
-    GroundHoldsAt.tpidrOwn_full_holdsAt hva_sub hsig hfpcr
+    GroundHoldsAt.tpidrOwn_full_holdsAt hva_sub hsig hfpcr hmov
   have hpre_at : GroundHoldsAt s0_sub h_pre (P_exact ∗ tpidrOwn .full s0.tpidrEl0) := by
     have hsep := GroundHoldsExact.sep_holdsAt (gh_disjoint_empty_right h_pre) hm_pre hpre_exact htpidr0
     rwa [gh_union_empty_right] at hsep
@@ -3519,12 +4152,13 @@ theorem reaches_stepReaches_nosvc_exact
       ac_rfl
     exact Entails.of_eq hpost_eq
   have hreach :=
-    reaches_stepReaches_nosvc_bupd
+    reaches_monStepReachesTrace_nosvc_bupd
+      (mon := mon) (tr := tr)
       (R_post := fun rb' => R_post rb' ∗ tpDisc)
       hrun hpc hva hsig hfrozen hpre_nx hwritable
       hns_svc hctx hm_pre hpre_at hbupd_framed hreaches_framed hicache
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hpreg, hva_sf, hsig_sf, hm_post, hpost_at⟩
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨h_post, hrel, hsf_run, hsf_pc, hpreg, hva_sf, hsig_sf, hm_post, hpost_at⟩
   have htpidr_at : GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post tpDisc :=
     hpost_at.entails (sepConj_elim_right _ _)
   have htpidr_eq : sf.tpidrEl0 = s0.tpidrEl0 :=
@@ -3534,6 +4168,285 @@ theorem reaches_stepReaches_nosvc_exact
       (R_post (MachineRegs.ofState sf)) :=
     hpost_at.entails (sepConj_elim_left _ _)
   exact ⟨h_post, hrel, hsf_run, hsf_pc, htpidr_eq, hpreg, hva_sf, hsig_sf, hm_post, hpost_clean⟩
+
+/-- Turnkey monitored `GroundHoldsExact` + persistent `tpidrOwn .discarded` + persistent
+    `cpuProfileOwn s0.cpu` bridge for arbitrary `Reaches` transitions ending at `nextPc : BitVec 64`.
+    Mints `cpuProfileOwn s0.cpu` via `GroundHoldsAt.with_cpuProfileOwn` and supplies it to both
+    `hctx` and `hbupd`. -/
+theorem reaches_monStepReachesTrace_nosvc_exact_cpu
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact P_pre : SepProp}
+    {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
+    {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (R_post rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : (memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ∗
+      cpuProfileOwn s0.cpu) ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0 ∗ cpuProfileOwn s0.cpu) ⊢ |==> P_pre)
+    (hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre)
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ R_post rb'))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = nextPc ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        P_reg (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+  let s0_sub : State := { s0 with mem := maskMem s0.mem keepDom }
+  have hva_sub : UserVaMappedMem s0_sub.mem := userVaMappedMem_maskMem hva
+  have htpidr0 : GroundHoldsAt s0_sub GroundHeap.empty (tpidrOwn .full s0.tpidrEl0) :=
+    GroundHoldsAt.tpidrOwn_full_holdsAt hva_sub hsig hfpcr hmov
+  have hpre_at0 : GroundHoldsAt s0_sub h_pre (P_exact ∗ tpidrOwn .full s0.tpidrEl0) := by
+    have hsep := GroundHoldsExact.sep_holdsAt (gh_disjoint_empty_right h_pre) hm_pre hpre_exact htpidr0
+    rwa [gh_union_empty_right] at hsep
+  have hpre_at : GroundHoldsAt s0_sub h_pre
+      (cpuProfileOwn s0.cpu ∗ (P_exact ∗ tpidrOwn .full s0.tpidrEl0)) :=
+    hpre_at0.with_cpuProfileOwn
+  let tpDisc : SepProp := tpidrOwn .discarded s0.tpidrEl0
+  let cpuOwn : SepProp := cpuProfileOwn s0.cpu
+  let rawPool : SepProp := memPool (maskMem s0.mem keepDom) frozenDom
+  haveI : ∀ rb', SepNoStop (R_post rb' ∗ tpDisc) :=
+    fun rb' => @sepNoStop_sepConj _ _ (hns_post rb') (sepNoStop_tpidrOwn _ _)
+  have hbupd_framed :
+      (cpuOwn ∗ (P_exact ∗ tpidrOwn .full s0.tpidrEl0)) ⊢ |==> (cpuOwn ∗ P_pre ∗ tpDisc) := by
+    have hstep1 :
+        (cpuOwn ∗ (P_exact ∗ tpidrOwn .full s0.tpidrEl0)) ⊢ |==> (cpuOwn ∗ (P_exact ∗ tpDisc)) :=
+      Entails.trans
+        (sepConj_mono (Entails.refl _)
+          (Entails.trans (sepConj_mono (Entails.refl _) (tpidrOwn_persist .full s0.tpidrEl0))
+            (bupd_frame_l _ _)))
+        (bupd_frame_l _ _)
+    have hdup : (cpuOwn ∗ (P_exact ∗ tpDisc)) ⊢
+        (cpuOwn ∗ ((P_exact ∗ tpDisc ∗ cpuOwn) ∗ tpDisc)) := by
+      have h1 : (cpuOwn ∗ (P_exact ∗ tpDisc)) =
+          ((cpuOwn ∗ cpuOwn) ∗ (P_exact ∗ (tpDisc ∗ tpDisc))) :=
+        (congrArg (· ∗ (P_exact ∗ tpDisc)) (pers_dup cpuOwn)).trans
+          (congrArg ((cpuOwn ∗ cpuOwn) ∗ ·) (congrArg (P_exact ∗ ·) (pers_dup tpDisc)))
+      have h2 : ((cpuOwn ∗ cpuOwn) ∗ (P_exact ∗ (tpDisc ∗ tpDisc))) =
+          (cpuOwn ∗ ((P_exact ∗ tpDisc ∗ cpuOwn) ∗ tpDisc)) := by
+        ac_rfl
+      exact Entails.of_eq (h1.trans h2)
+    have hstep2 :
+        (cpuOwn ∗ ((P_exact ∗ tpDisc ∗ cpuOwn) ∗ tpDisc)) ⊢ |==> (cpuOwn ∗ P_pre ∗ tpDisc) :=
+      Entails.trans
+        (sepConj_mono (Entails.refl _)
+          (Entails.trans (sepConj_mono hbupd (Entails.refl _)) (bupd_frame_r _ _)))
+        (bupd_frame_l _ _)
+    exact Entails.trans hstep1
+      (Entails.trans (bupd_mono (Entails.trans hdup hstep2)) (Entails.of_eq (bupd_trans _)))
+  have hreaches_framed :
+      Reaches (fun _ => False) entryPc
+        (rawPool ∗ regsOwn (MachineRegs.ofState s0) ∗ (cpuOwn ∗ P_pre ∗ tpDisc))
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ (R_post rb' ∗ tpDisc)) := by
+    have hpre_bupd :
+        (rawPool ∗ regsOwn (MachineRegs.ofState s0) ∗ (cpuOwn ∗ P_pre ∗ tpDisc)) ⊢
+          |==> ((ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre) ∗ tpDisc) := by
+      have hrearr1 :
+          (rawPool ∗ regsOwn (MachineRegs.ofState s0) ∗ (cpuOwn ∗ P_pre ∗ tpDisc)) =
+          ((rawPool ∗ cpuOwn) ∗ (regsOwn (MachineRegs.ofState s0) ∗ P_pre ∗ tpDisc)) := by
+        ac_rfl
+      have hrearr2 :
+          (ctx ∗ (regsOwn (MachineRegs.ofState s0) ∗ P_pre ∗ tpDisc)) =
+          ((ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre) ∗ tpDisc) := by
+        ac_rfl
+      rw [hrearr1, ← hrearr2]
+      exact Entails.trans (sepConj_mono hctx (Entails.refl _)) (bupd_frame_r _ _)
+    refine Reaches.bupd_left hpre_bupd ?_
+    refine Reaches.mono_post (fun pc' => ?_) (Reaches.frame tpDisc hreaches)
+    rw [sepExists_sepConj_left]
+    refine sepExists_elim fun rb' => ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb')
+    have hpost_eq :
+        ((⌜pc' = nextPc ∧ P_reg rb'⌝ ∗ regsOwn rb' ∗ R_post rb') ∗ tpDisc) =
+        (⌜pc' = nextPc ∧ P_reg rb'⌝ ∗ regsOwn rb' ∗ (R_post rb' ∗ tpDisc)) := by
+      ac_rfl
+    exact Entails.of_eq hpost_eq
+  have hreach :=
+    reaches_monStepReachesTrace_nosvc_bupd
+      (mon := mon) (tr := tr)
+      (R_post := fun rb' => R_post rb' ∗ tpDisc)
+      hrun hpc hva hsig hfrozen hpre_nx hwritable
+      hns_svc (bupd_intro rawPool) hm_pre hpre_at hbupd_framed hreaches_framed hicache
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨h_post, hrel, hsf_run, hsf_pc, hpreg, hva_sf, hsig_sf, hm_post, hpost_at⟩
+  have htpidr_at : GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post tpDisc :=
+    hpost_at.entails (sepConj_elim_right _ _)
+  have htpidr_eq : sf.tpidrEl0 = s0.tpidrEl0 :=
+    show ({ sf with mem := maskMem sf.mem keepDom } : State).tpidrEl0 = s0.tpidrEl0 from
+      GroundHoldsAt.tpidrOwn_sound htpidr_at
+  have hpost_clean : GroundHoldsAt { sf with mem := maskMem sf.mem keepDom } h_post
+      (R_post (MachineRegs.ofState sf)) :=
+    hpost_at.entails (sepConj_elim_left _ _)
+  exact ⟨h_post, hrel, hsf_run, hsf_pc, htpidr_eq, hpreg, hva_sf, hsig_sf, hm_post, hpost_clean⟩
+
+/-- Convenience monitored `GroundHoldsExactBupd` wrapper over
+    `reaches_monStepReachesTrace_nosvc_exact`. -/
+theorem reaches_monStepReachesTrace_nosvc_ground
+    {s0 : State} {entryPc nextPc : BitVec 64} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_pre : SepProp}
+    {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
+    {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (R_post rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_ground : GroundHoldsExactBupd h_pre P_pre)
+    (hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre)
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ R_post rb'))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = nextPc ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        P_reg (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  obtain ⟨P_exact, hbupd, hexact⟩ := hpre_ground
+  exact reaches_monStepReachesTrace_nosvc_exact hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc
+    hctx hm_pre hexact (Entails.trans (sepConj_elim_left _ _) hbupd) hreaches hicache hfpcr
+
+/-- Turnkey `GroundHoldsExact` + persistent `tpidrOwn .discarded` bridge for arbitrary `Reaches`
+    transitions ending at `nextPc : BitVec 64`: automatically frames `tpidrOwn .discarded s0.tpidrEl0`
+    around `hreaches` and unconditionally establishes `sf.tpidrEl0 = s0.tpidrEl0`. -/
+theorem reaches_stepReaches_nosvc_exact
+    {s0 : State} {entryPc nextPc : BitVec 64}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact P_pre : SepProp}
+    {P_reg : MachineRegs → Prop} {R_post : MachineRegs → SepProp}
+    {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (R_post rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢ |==> P_pre)
+    (hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗ P_pre)
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = nextPc ∧ P_reg rb'⌝ ∗
+          regsOwn rb' ∗ R_post rb'))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    StepReaches Program.pureMem (fun sf =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = nextPc ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        P_reg (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post (R_post (MachineRegs.ofState sf)))
+      s0 :=
+  stepReaches_of_monStepReachesTrace (fun _ _ _ h => h)
+    (reaches_monStepReachesTrace_nosvc_exact (mon := false) (tr := [])
+      hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc hctx hm_pre hpre_exact hbupd hreaches
+      hicache hfpcr)
 
 /-- Convenience `GroundHoldsExactBupd` wrapper over `reaches_stepReaches_nosvc_exact` when the
     precondition `P_pre` is assembled directly via `GroundHoldsExactBupd` combinators. -/
@@ -3573,7 +4486,12 @@ theorem reaches_stepReaches_nosvc_ground
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -3754,7 +4672,12 @@ theorem abiCallOk_stepReaches_nosvc_exact
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -3835,7 +4758,12 @@ theorem abiCallOk_stepReaches_nosvc_ground
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -3893,7 +4821,12 @@ theorem arm64CcCallOk_stepReaches_nosvc_exact
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -3956,7 +4889,12 @@ theorem wpFn_stepReaches_nosvc_exact
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -4022,7 +4960,12 @@ theorem wpFnTerm_stepReaches_nosvc_exact
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
       let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
@@ -4042,6 +4985,1755 @@ theorem wpFnTerm_stepReaches_nosvc_exact
   arm64CcCallOk_stepReaches_nosvc_exact hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx hwritable
     hns_svc hctx hm_pre hpre_exact hbupd hPres
     (arm64CcCallOk_of_wpFnTerm hLower hWp) hicache hfpcr
+
+/-- Monitored `AbiCallOk .sysv` masked-substate bridge with an initial basic update. -/
+theorem abiCallOk_monStepReachesTrace_nosvc_bupd
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_pre : SepProp} {spec : AbiSpec} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre : GroundHoldsAt
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || preDom a) }
+      h_pre P_pre)
+    (hbupd : P_pre ⊢ |==> (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  haveI : ∀ rb', SepNoStop (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb') :=
+    fun rb' => @sepNoStop_sepConj _ _ (sepNoStop_stackBelow _ _) (hns_post rb')
+  have hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = s0.readReg64 Reg.x30 ∧
+            CalleeSavedPreserved (MachineRegs.ofState s0) rb'⌝ ∗
+          regsOwn rb' ∗
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb')) := by
+    have hraw := hcall (MachineRegs.ofState s0) cap hsp16 hcap
+    have hpre_eq :
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0))) =
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          StackBelow (MachineRegs.ofState s0).sp cap ∗ spec.pre (MachineRegs.ofState s0)) := by
+      rfl
+    rw [hpre_eq]
+    refine Reaches.mono_post (fun pc' => ?_) hraw
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun rb' => ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb')
+    have hx30 : (MachineRegs.ofState s0).x30 = s0.readReg64 Reg.x30 := rfl
+    rw [hx30, ← sepConj_assoc ⌜pc' = s0.readReg64 Reg.x30⌝, pure_sepConj_pure]
+    exact sepConj_mono (pure_elim fun ⟨hpc', hcs⟩ => pure_intro ⟨hpc', hcs⟩) (Entails.refl _)
+  exact reaches_monStepReachesTrace_nosvc_bupd hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc
+    hctx hm_pre hpre hbupd hreaches hicache
+
+/-- Direct monitored `AbiCallOk .sysv` masked-substate bridge without an initial `|==>` update. -/
+theorem abiCallOk_monStepReachesTrace_nosvc
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx : SepProp} {spec : AbiSpec} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre : GroundHoldsAt
+      { s0 with mem := maskMem s0.mem (fun a => frozenDom a || preDom a) }
+      h_pre (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr :=
+  abiCallOk_monStepReachesTrace_nosvc_bupd hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx hwritable
+    hns_svc hctx hm_pre hpre (bupd_intro _) hcall hicache
+
+/-- Turnkey monitored `GroundHoldsExact` + persistent `tpidrOwn .discarded` bridge for
+    `AbiCallOk .sysv`. -/
+theorem abiCallOk_monStepReachesTrace_nosvc_exact
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact : SepProp} {spec : AbiSpec} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢
+      |==> (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  haveI : ∀ rb', SepNoStop (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb') :=
+    fun rb' => @sepNoStop_sepConj _ _ (sepNoStop_stackBelow _ _) (hns_post rb')
+  have hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = s0.readReg64 Reg.x30 ∧
+            CalleeSavedPreserved (MachineRegs.ofState s0) rb'⌝ ∗
+          regsOwn rb' ∗
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb')) := by
+    have hraw := hcall (MachineRegs.ofState s0) cap hsp16 hcap
+    have hpre_eq :
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0))) =
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          StackBelow (MachineRegs.ofState s0).sp cap ∗ spec.pre (MachineRegs.ofState s0)) := by
+      rfl
+    rw [hpre_eq]
+    refine Reaches.mono_post (fun pc' => ?_) hraw
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun rb' => ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb')
+    have hx30 : (MachineRegs.ofState s0).x30 = s0.readReg64 Reg.x30 := rfl
+    rw [hx30, ← sepConj_assoc ⌜pc' = s0.readReg64 Reg.x30⌝, pure_sepConj_pure]
+    exact sepConj_mono (pure_elim fun ⟨hpc', hcs⟩ => pure_intro ⟨hpc', hcs⟩) (Entails.refl _)
+  exact reaches_monStepReachesTrace_nosvc_exact hrun hpc hva hsig hfrozen hpre_nx hwritable hns_svc
+    hctx hm_pre hpre_exact hbupd hreaches hicache hfpcr
+
+/-- Turnkey monitored `GroundHoldsExact` + persistent `tpidrOwn .discarded` + persistent
+    `cpuProfileOwn s0.cpu` bridge for `AbiCallOk .sysv`. Mints `cpuProfileOwn s0.cpu` via
+    `GroundHoldsAt.with_cpuProfileOwn` and supplies it to both `hctx` and `hbupd`. -/
+theorem abiCallOk_monStepReachesTrace_nosvc_exact_cpu
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact : SepProp} {spec : AbiSpec} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : (memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ∗
+      cpuProfileOwn s0.cpu) ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0 ∗ cpuProfileOwn s0.cpu) ⊢
+      |==> (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  haveI : ∀ rb', SepNoStop (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb') :=
+    fun rb' => @sepNoStop_sepConj _ _ (sepNoStop_stackBelow _ _) (hns_post rb')
+  have hreaches :
+      Reaches (fun _ => False) entryPc
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+        (fun pc' => ∃ₛ rb',
+          ⌜pc' = s0.readReg64 Reg.x30 ∧
+            CalleeSavedPreserved (MachineRegs.ofState s0) rb'⌝ ∗
+          regsOwn rb' ∗
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) rb')) := by
+    have hraw := hcall (MachineRegs.ofState s0) cap hsp16 hcap
+    have hpre_eq :
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0))) =
+        (ctx ∗ regsOwn (MachineRegs.ofState s0) ∗
+          StackBelow (MachineRegs.ofState s0).sp cap ∗ spec.pre (MachineRegs.ofState s0)) := by
+      rfl
+    rw [hpre_eq]
+    refine Reaches.mono_post (fun pc' => ?_) hraw
+    rw [sepExists_sepConj_right]
+    refine sepExists_elim fun rb' => ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb')
+    have hx30 : (MachineRegs.ofState s0).x30 = s0.readReg64 Reg.x30 := rfl
+    rw [hx30, ← sepConj_assoc ⌜pc' = s0.readReg64 Reg.x30⌝, pure_sepConj_pure]
+    exact sepConj_mono (pure_elim fun ⟨hpc', hcs⟩ => pure_intro ⟨hpc', hcs⟩) (Entails.refl _)
+  exact reaches_monStepReachesTrace_nosvc_exact_cpu hrun hpc hva hsig hfrozen hpre_nx hwritable
+    hns_svc hctx hm_pre hpre_exact hbupd hreaches hicache hfpcr hmov
+
+/-- Ergonomic monitored `GroundHoldsExactBupd` bridge for `AbiCallOk .sysv`. -/
+theorem abiCallOk_monStepReachesTrace_nosvc_ground
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx : SepProp} {spec : AbiSpec} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_ground : GroundHoldsExactBupd h_pre
+      (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
+    (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗ spec.post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr := by
+  obtain ⟨P_exact, hbupd, hexact⟩ := hpre_ground
+  exact abiCallOk_monStepReachesTrace_nosvc_exact hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx
+    hwritable hns_svc hctx hm_pre hexact (Entails.trans (sepConj_elim_left _ _) hbupd) hcall hicache hfpcr
+
+/-- Monitored ProofLib V4 adapter lifting any `Arm64CcCallOk` contract directly onto full unmasked
+    `Arm64.State` execution via `abiCallOk_of_arm64CcCallOk`. -/
+theorem arm64CcCallOk_monStepReachesTrace_nosvc_exact
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact : SepProp}
+    {cc : ProofLib.V4.CallConv Arm64Loc} {stackNeed : Nat}
+    {spec : ProofLib.V4.V4CallSpec SepProp} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop ((V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢
+      |==> (StackBelow s0.sp cap ∗ (V4CallSpec.toAbiSpec cc stackNeed spec).pre (MachineRegs.ofState s0)))
+    (hPres : ∀ rb rb', CallConvPreserved cc rb rb' → CalleeSavedPreserved rb rb')
+    (hok : Arm64CcCallOk (fun _ => False) entryPc ctx cc stackNeed spec)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗
+            (V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr :=
+  abiCallOk_monStepReachesTrace_nosvc_exact hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx hwritable
+    hns_svc hctx hm_pre hpre_exact hbupd
+    (abiCallOk_of_arm64CcCallOk (flavor := .sysv) hPres hok) hicache hfpcr
+
+/-- Monitored ProofLib V4 adapter lifting any `wpFn` + `Arm64FnLowerSound` verification. -/
+theorem wpFn_monStepReachesTrace_nosvc_exact
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact : SepProp}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {cc : ProofLib.V4.CallConv Arm64Loc} {stackNeed : Nat}
+    {fn : ProofLib.V4.V4Fn} {spec : ProofLib.V4.V4CallSpec SepProp} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop ((V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢
+      |==> (StackBelow s0.sp cap ∗ (V4CallSpec.toAbiSpec cc stackNeed spec).pre (MachineRegs.ofState s0)))
+    (hPres : ∀ rb rb', CallConvPreserved cc rb rb' → CalleeSavedPreserved rb rb')
+    (hLower : Arm64FnLowerSound entryPc ctx envCtx cfg cc stackNeed fn)
+    (hWp : ∀ (args : List ProofLib.V4.Val) (ab : ProofLib.V4.AllocaId → BitVec 64),
+      spec.pre args ⊢ ProofLib.V4.wpFn arm64V4Arch .erased envCtx cfg fn ab
+        (spec.post args) (spec.post args) (fun _ _ => False) args)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗
+            (V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr :=
+  abiCallOk_monStepReachesTrace_nosvc_exact hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx hwritable
+    hns_svc hctx hm_pre hpre_exact hbupd
+    (abiCallOk_of_wpFn (flavor := .sysv) hPres hLower hWp) hicache hfpcr
+
+/-- Monitored ProofLib V4 adapter lifting any `wpFnTerm` + `Arm64FnLowerSoundTerm` verification. -/
+theorem wpFnTerm_monStepReachesTrace_nosvc_exact
+    {s0 : State} {entryPc : BitVec 64} {cap : Nat} {mon : Bool} {tr : List Effect}
+    {frozenDom preDom writableDom : BitVec 64 → Bool}
+    {ctx P_exact : SepProp}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {cc : ProofLib.V4.CallConv Arm64Loc} {stackNeed : Nat}
+    {fn : ProofLib.V4.V4Fn} {spec : ProofLib.V4.V4CallSpec SepProp} {h_pre : GroundHeap}
+    [hns_post : ∀ rb', SepNoStop ((V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hsp16 : s0.sp.toNat % 16 = 0)
+    (hcap : stackNeed ≤ cap)
+    (hva : UserVaMappedMem s0.mem)
+    (hsig : SigStateInvState s0)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some Perm.rx ∨ s0.mem.perm a = some Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hpre_nx : ∀ a, preDom a = true → (s0.mem.perm a).x = false)
+    (hwritable : ∀ a, preDom a = true → (s0.mem.perm a).w = true → writableDom a = true)
+    (hns_svc : NoSvcInMem (maskMem s0.mem frozenDom))
+    (hctx : memPool (maskMem s0.mem (fun a => frozenDom a || preDom a)) frozenDom ⊢ |==> ctx)
+    (hm_pre : h_pre.Matches (maskMem s0.mem (fun a => frozenDom a || preDom a)))
+    (hpre_exact : GroundHoldsExact h_pre P_exact)
+    (hbupd : (P_exact ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢
+      |==> (StackBelow s0.sp cap ∗ (V4CallSpec.toAbiSpec cc stackNeed spec).pre (MachineRegs.ofState s0)))
+    (hPres : ∀ rb rb', CallConvPreserved cc rb rb' → CalleeSavedPreserved rb rb')
+    (hLower : Arm64FnLowerSoundTerm entryPc ctx envCtx cfg cc stackNeed fn)
+    (hWp : ∀ (args : List ProofLib.V4.Val) (ab : ProofLib.V4.AllocaId → BitVec 64),
+      (spec.pre args ∗ allocaRes fn.allocas ab) ⊢
+        ProofLib.V4.wpFnTerm arm64V4Arch .erased envCtx cfg fn ab
+          (fun rets => allocaRes fn.allocas ab ∗ spec.post args rets)
+          (fun rets => allocaRes fn.allocas ab ∗ spec.post args rets)
+          (fun _ _ => False) args)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
+      let keepDom : BitVec 64 → Bool := fun a => frozenDom a || preDom a
+      let sf_sub : State := { sf with mem := maskMem sf.mem keepDom }
+      ∃ h_post : GroundHeap,
+        MaskedPostRel keepDom writableDom s0 sf sf_sub ∧
+        sf.status = .Running ∧
+        sf.pc = s0.readReg64 Reg.x30 ∧
+        sf.tpidrEl0 = s0.tpidrEl0 ∧
+        CalleeSavedPreserved (MachineRegs.ofState s0) (MachineRegs.ofState sf) ∧
+        UserVaMappedMem sf.mem ∧
+        SigStateInvState sf ∧
+        h_post.Matches sf_sub.mem ∧
+        GroundHoldsAt sf_sub h_post
+          (StackBelow s0.sp cap ∗
+            (V4CallSpec.toAbiSpec cc stackNeed spec).post (MachineRegs.ofState s0) (MachineRegs.ofState sf)))
+      mon s0 tr :=
+  arm64CcCallOk_monStepReachesTrace_nosvc_exact hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx
+    hwritable hns_svc hctx hm_pre hpre_exact hbupd hPres
+    (arm64CcCallOk_of_wpFnTerm hLower hWp) hicache hfpcr
+
+/-! ## 8b. `Perm.rx` Preservation Under `Program.pureMem` & Unified `MtState` Lifting -/
+
+/-- Every executable byte in `m` is frozen (W^X) and every 4-byte-aligned executable
+    (`canExec pc 4`) instruction word in `m` matches none of the `STXR`, `STXP`, or SVE encoding
+    spaces. Automatically preserved by every `.Running` `Arm64.Step Program.pureMem` transition
+    because `Program.pureMem` never creates or mutates executable cells. -/
+@[expose] def MemNoLlscOrSveRx (m : Memory) : Prop :=
+  (∀ a : BitVec 64, (m.perm a).x = true → (m.perm a).frozen = true) ∧
+  (∀ pc : BitVec 64,
+    pc.toNat % 4 = 0 →
+    m.canExec pc 4 = true →
+    (m.read32 pc &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+    (m.read32 pc &&& 0xbfe00000#32) ≠ 0x88200000#32 ∧
+    (m.read32 pc &&& 0x1e000000#32) ≠ 0x04000000#32)
+
+theorem noLlscStore_of_memNoLlscOrSveRx {s : State} (h : MemNoLlscOrSveRx s.mem) :
+    Arm64.Process.NoLlscStore s := by
+  unfold Arm64.Process.NoLlscStore
+  cases hfetch : Program.pureMem.fetchState s with
+  | none => trivial
+  | some inst =>
+    have hfetchMem : Program.pureMem.fetchMem s.mem s.pc = some inst := by
+      unfold CpuProgram.fetchState at hfetch
+      split at hfetch
+      · cases hfetch
+      · exact hfetch
+    obtain ⟨halign, hce, hdec⟩ := fetchMem_some_parts hfetchMem
+    obtain ⟨hstxr, hstxp, _⟩ := h.2 s.pc halign hce
+    cases inst with
+    | stxr sz rel rs rn rt => exact hstxr (decode_eq_stxr_imp _ hdec)
+    | stxp sz rel rs rn rt rt2 => exact hstxp (decode_eq_stxp_imp _ hdec)
+    | _ => trivial
+
+private theorem fetchMem_ne_sve_of_memNoLlscOrSveRx {s : State} {inst : Instr}
+    (h : MemNoLlscOrSveRx s.mem) (hfetch : Program.pureMem.fetchMem s.mem s.pc = some inst) :
+    ∀ op, inst ≠ .sve op := by
+  intro op heq
+  subst heq
+  obtain ⟨halign, hce, hdec⟩ := fetchMem_some_parts hfetch
+  exact (h.2 s.pc halign hce).2.2 (decode_eq_sve_imp _ op hdec)
+
+private theorem maskMem_true_eq (m : Memory) : maskMem m (fun _ => true) = m := by
+  cases m; rfl
+
+private theorem execInstPure_preserves_x_of_running {inst : Instr} {s : State}
+    (hnot_sve : ∀ op, inst ≠ .sve op)
+    (hwx : ∀ a, (s.mem.perm a).x = true → (s.mem.perm a).frozen = true)
+    (hrun' : (execInstPure inst s).status = .Running) :
+    ∀ a, ((execInstPure inst s).mem.perm a).x = true →
+      (s.mem.perm a).x = true ∧
+      ((execInstPure inst s).mem.perm a).frozen = true ∧
+      (execInstPure inst s).mem.read8 a = s.mem.read8 a := by
+  have hsub_eq : ({ s with mem := maskMem s.mem (fun _ => true) } : State) = s := by
+    cases s; simp [maskMem_true_eq]
+  have hrel := execInstPure_masked_step (fun _ => true) inst s hnot_sve (by rwa [hsub_eq])
+  intro a hx
+  have hp : (execInstPure inst s).mem.perm a = s.mem.perm a := hrel.mem_perm a
+  have hxs : (s.mem.perm a).x = true := by rwa [hp] at hx
+  have hfrz : (s.mem.perm a).frozen = true := hwx a hxs
+  have hcells := hrel.keeps_frozen a hfrz
+  exact ⟨hxs, by rw [hp]; exact hfrz, hcells.1⟩
+
+private def NoNewRx (m m' : Memory) : Prop :=
+  ∀ a, (m'.perm a).x = true → (m.perm a).x = true
+
+private structure NoNewRxSr (m : Memory) (r : SyscallResult) : Prop where
+  ok : NoNewRx m r.mem
+
+private theorem noNewRx_refl (m : Memory) : NoNewRx m m := fun _ h => h
+
+private theorem noNewRx_of_eq {s s' t : State} (h : s' = t)
+    (ht : NoNewRx s.mem t.mem := by exact noNewRx_refl _) : NoNewRx s.mem s'.mem := h ▸ ht
+
+private theorem noNewRx_trans {m₁ m₂ m₃ : Memory} (h1 : NoNewRx m₁ m₂) (h2 : NoNewRx m₂ m₃) :
+    NoNewRx m₁ m₃ := fun a h => h1 a (h2 a h)
+
+private theorem noNewRx_write8 (m : Memory) (addr : BitVec 64) (v : BitVec 8) :
+    NoNewRx m (m.write8 addr v) := by
+  intro a h
+  by_cases ha : a = addr
+  · subst ha
+    unfold Mem.perm Mem.write8 at h
+    simp only [↓reduceIte] at h
+    cases hc : m.cells a with
+    | none => rw [hc] at h; cases h
+    | some c =>
+      rcases c with ⟨pv, b⟩
+      cases pv with
+      | none => rw [hc] at h; cases h
+      | some pv' =>
+        rcases pv' with ⟨p, _⟩
+        rw [hc] at h
+        simpa [Mem.perm, hc] using h
+  · unfold Mem.perm Mem.write8 at h
+    simp only [ha, ↓reduceIte] at h
+    exact h
+
+private theorem noNewRx_writeBytes (m : Memory) (addr : BitVec 64) (bs : List (BitVec 8)) :
+    NoNewRx m (m.writeBytes addr bs) := by
+  induction bs generalizing m addr with
+  | nil => exact noNewRx_refl m
+  | cons b rest ih =>
+    exact noNewRx_trans (noNewRx_write8 m addr b) (ih (m.write8 addr b) (addr + 1#64))
+
+private theorem noNewRx_write16 (m : Memory) (addr : BitVec 64) (v : BitVec 16) :
+    NoNewRx m (m.write16 addr v) := by
+  unfold Mem.write16
+  exact noNewRx_trans (noNewRx_write8 _ _ _) (noNewRx_write8 _ _ _)
+
+private theorem noNewRx_mapZero (m : Memory) (base : BitVec 64) (len : Nat) :
+    NoNewRx m (m.mapZero base len) := by
+  intro a h
+  unfold Mem.perm Mem.mapZero at h
+  by_cases hc : (decide ((a - base).toNat < len) && !(m.perm a).mapped) = true
+  · simp only [hc, ↓reduceIte] at h; cases h
+  · simp only [hc] at h; exact h
+
+private theorem noNewRx_unmapNonFrozen (m : Memory) (base : BitVec 64) (len : Nat) :
+    NoNewRx m (m.unmapNonFrozen base len) := by
+  intro a h
+  unfold Mem.perm Mem.unmapNonFrozen at h
+  by_cases hc : (decide ((a - base).toNat < len) && !(m.perm a).frozen) = true
+  · simp only [hc, ↓reduceIte] at h; cases h
+  · simp only [hc] at h; exact h
+
+private theorem noNewRx_setPermNonFrozen {m : Memory} {base : BitVec 64} {len : Nat} {p : Perm}
+    (hp : p.x = false) :
+    NoNewRx m (m.setPermNonFrozen base len p) := by
+  intro a h
+  unfold Mem.perm Mem.setPermNonFrozen at h
+  by_cases hc : (decide ((a - base).toNat < len) && (m.perm a).mapped && !(m.perm a).frozen) = true
+  · simp only [hc, ↓reduceIte, Option.x, hp] at h; cases h
+  · simp only [hc] at h; exact h
+
+private theorem noNewRx_zeroNonFrozen (m : Memory) (base : BitVec 64) (len : Nat) :
+    NoNewRx m (m.zeroNonFrozen base len) := by
+  intro a h
+  unfold Mem.perm Mem.zeroNonFrozen at h
+  by_cases hc : (decide ((a - base).toNat < len) && (m.perm a).mapped && !(m.perm a).frozen) = true
+  · simp only [hc, ↓reduceIte] at h
+    cases hp : m.perm a with
+    | none => rw [hp] at h; cases h
+    | some p => rw [hp] at h; simpa [hp] using h
+  · simp only [hc] at h; exact h
+
+private theorem noNewRx_madvFreeNonFrozen (m : Memory) (base : BitVec 64) (len : Nat) :
+    NoNewRx m (m.madvFreeNonFrozen base len) := by
+  intro a h
+  unfold Mem.perm Mem.madvFreeNonFrozen at h
+  by_cases hc : (decide ((a - base).toNat < len) && (m.perm a).mapped && !(m.perm a).frozen) = true
+  · simp only [hc, ↓reduceIte] at h
+    cases hp : m.perm a with
+    | none => rw [hp] at h; cases h
+    | some p => rw [hp] at h; simpa [hp] using h
+  · simp only [hc] at h; exact h
+
+private theorem noNewRx_remapRw (m : Memory) (oldBase : BitVec 64) (oldSize : Nat)
+    (newBase : BitVec 64) (newSize : Nat) :
+    NoNewRx m (m.remapRw oldBase oldSize newBase newSize) := by
+  intro a h
+  unfold Mem.perm Mem.remapRw at h
+  by_cases hf : (m.perm a).frozen = true
+  · simp only [hf, ↓reduceIte] at h; exact h
+  · simp only [hf] at h
+    by_cases hnew : (a - newBase).toNat < newSize
+    · simp only [hnew, ↓reduceIte] at h; cases h
+    · simp only [hnew, ↓reduceIte] at h
+      by_cases hold : (a - oldBase).toNat < oldSize
+      · simp only [hold, ↓reduceIte] at h; cases h
+      · simp only [hold, ↓reduceIte] at h; exact h
+
+private theorem NoNewRxSr.ite {c : Prop} [inst : Decidable c] {m : Memory} {r₁ r₂ : SyscallResult}
+    (h1 : NoNewRxSr m r₁) (h2 : NoNewRxSr m r₂) :
+    NoNewRxSr m (if c then r₁ else r₂) := by
+  cases inst
+  · exact h2
+  · exact h1
+
+private theorem NoNewRxSr.ite_bool {b : Bool} {m : Memory} {r₁ r₂ : SyscallResult}
+    (h1 : NoNewRxSr m r₁) (h2 : NoNewRxSr m r₂) :
+    NoNewRxSr m (if b = true then r₁ else r₂) := by
+  cases b
+  · exact h2
+  · exact h1
+
+private theorem NoNewRxSr.retVal_refl {m : Memory} {os : LinuxOsState} {ret : BitVec 64} :
+    NoNewRxSr m (SyscallResult.retVal m os ret) := ⟨noNewRx_refl m⟩
+
+private theorem NoNewRxSr.trap_refl {m : Memory} {os : LinuxOsState} {msg : String} :
+    NoNewRxSr m (SyscallResult.trap m os msg) := ⟨noNewRx_refl m⟩
+
+private theorem NoNewRxSr.halt_refl {m : Memory} {os : LinuxOsState} {st : ExecStatus} :
+    NoNewRxSr m (SyscallResult.halt m os st) := ⟨noNewRx_refl m⟩
+
+private theorem NoNewRxSr.retVal_writeBytes {m : Memory} {addr : BitVec 64} {bs : List (BitVec 8)}
+    {os : LinuxOsState} {ret : BitVec 64} :
+    NoNewRxSr m (SyscallResult.retVal (m.writeBytes addr bs) os ret) := ⟨noNewRx_writeBytes m addr bs⟩
+
+private theorem NoNewRxSr.toApply {s : State} {r : SyscallResult}
+    (h : NoNewRxSr s.mem r) : NoNewRx s.mem (applySyscallResult s r).mem := h.ok
+
+private theorem ex_post_of_noNewRxSr {mem : Memory} {post : SyscallResult → Prop} {r : SyscallResult}
+    (h : post r) (hsr : NoNewRxSr mem r) : ∃ r', post r' ∧ NoNewRx mem r'.mem :=
+  ⟨r, h, hsr.ok⟩
+
+private theorem ex_retVal_refl {mem : Memory} {post : SyscallResult → Prop}
+    {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal mem os ret)) : ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_refl mem⟩
+
+private theorem ex_trap_refl {mem : Memory} {post : SyscallResult → Prop}
+    {os : LinuxOsState} {msg : String}
+    (h : post (SyscallResult.trap mem os msg)) : ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_refl mem⟩
+
+private theorem ex_halt_refl {mem : Memory} {post : SyscallResult → Prop}
+    {os : LinuxOsState} {st : ExecStatus}
+    (h : post (SyscallResult.halt mem os st)) : ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_refl mem⟩
+
+private theorem ex_retVal_writeBytes {mem : Memory} {post : SyscallResult → Prop}
+    {addr : BitVec 64} {bs : List (BitVec 8)} {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal (mem.writeBytes addr bs) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_writeBytes mem addr bs⟩
+
+private theorem ex_retVal_writeBytes2 {mem : Memory} {post : SyscallResult → Prop}
+    {a1 a2 : BitVec 64} {bs1 bs2 : List (BitVec 8)} {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal ((mem.writeBytes a1 bs1).writeBytes a2 bs2) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_trans (noNewRx_writeBytes mem a1 bs1) (noNewRx_writeBytes _ a2 bs2)⟩
+
+private theorem ex_retVal_ite_writeBytes3 {mem : Memory} {post : SyscallResult → Prop}
+    {c : Prop} [Decidable c] {a1 a2 a3 : BitVec 64} {bs1 bs2 bs3 : List (BitVec 8)}
+    {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal
+      (if c then ((mem.writeBytes a1 bs1).writeBytes a2 bs2).writeBytes a3 bs3
+       else (mem.writeBytes a1 bs1).writeBytes a2 bs2) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  refine ⟨_, h, ?_⟩
+  by_cases hc : c
+  · simp only [hc, ↓reduceIte]
+    exact noNewRx_trans (noNewRx_writeBytes _ _ _)
+      (noNewRx_trans (noNewRx_writeBytes _ _ _) (noNewRx_writeBytes _ _ _))
+  · simp only [hc, ↓reduceIte]
+    exact noNewRx_trans (noNewRx_writeBytes _ _ _) (noNewRx_writeBytes _ _ _)
+
+private theorem noNewRx_ite_prop {P : Prop} [inst : Decidable P] {A B C : Prop}
+    (ha : A → C) (hb : B → C) (h : if P then A else B) : C := by
+  cases inst with
+  | isTrue hp => simp only [hp, ↓reduceIte] at h; exact ha h
+  | isFalse hp => simp only [hp, ↓reduceIte] at h; exact hb h
+
+private theorem elim_ite_prop {P : Prop} [inst : Decidable P] {A B C : Prop}
+    (h : if P then A else B) (ha : A → C) (hb : B → C) : C :=
+  noNewRx_ite_prop ha hb h
+
+private theorem ex_or {A B C : Prop} (h : A ∨ B) (ha : A → C) (hb : B → C) : C :=
+  h.elim ha hb
+
+private theorem ex_and {A B C : Prop} (h : A ∧ B) (hb : B → C) : C :=
+  hb h.2
+
+private theorem ex_exists {α : Type} {P : α → Prop} {C : Prop}
+    (h : ∃ x, P x) (hp : ∀ x, P x → C) : C :=
+  let ⟨x, hx⟩ := h; hp x hx
+
+private theorem eq_error_ite_except {c : Prop} [Decidable c] {α β : Type} {a : α} {b : β} {x : α}
+    (h : (if c then Except.error a else Except.ok b) = Except.error x) : x = a := by
+  by_cases hc : c <;> simp only [hc, ↓reduceIte] at h
+  · injection h with h'; exact h'.symm
+  · cases h
+
+private theorem eq_some_ite_option {c : Prop} [Decidable c] {α : Type} {a x : α}
+    (h : (if c then some a else none) = some x) : x = a := by
+  by_cases hc : c <;> simp only [hc, ↓reduceIte] at h
+  · injection h with h'; exact h'.symm
+  · cases h
+
+private theorem eq_some_ite_none {c : Prop} [Decidable c] {α : Type} {x : α}
+    (h : (if c then (none : Option α) else none) = some x) : False := by
+  by_cases hc : c <;> simp only [hc, ↓reduceIte] at h <;> cases h
+
+private theorem eq_some_ite_ite_option {c₁ c₂ : Prop} [Decidable c₁] [Decidable c₂] {α : Type}
+    {a x : α} (h : (if c₁ then (if c₂ then some a else none) else none) = some x) : x = a := by
+  by_cases hc₁ : c₁ <;> simp only [hc₁, ↓reduceIte] at h
+  · exact eq_some_ite_option h
+  · cases h
+
+private theorem noNewRx_evalPpollEntries (fs : FsState) (ufds : BitVec 64) :
+    ∀ (rem idx count : Nat) (m m' : Memory) (c' : Nat),
+      evalPpollEntries fs m ufds rem idx count = some (m', c') → NoNewRx m m'
+  | 0, _, _, m, m', _, h => by
+    simp only [evalPpollEntries, Option.some.injEq, Prod.mk.injEq] at h
+    rw [← h.1]; exact noNewRx_refl m
+  | rem + 1, idx, count, m, m', c', h => by
+    unfold evalPpollEntries at h
+    dsimp only at h
+    split at h
+    · exact noNewRx_trans (noNewRx_write16 m _ _)
+        (noNewRx_evalPpollEntries fs ufds rem (idx + 1) count _ m' c' h)
+    · split at h
+      · cases h
+      · cases hfd : fs.fds ((m.read32 (ufds + BitVec.ofNat 64 (idx * 8))).zeroExtend 64) with
+        | none =>
+          rw [hfd] at h; dsimp only at h
+          split at h
+          · exact noNewRx_trans (noNewRx_write16 m _ _)
+              (noNewRx_evalPpollEntries fs ufds rem (idx + 1) (count + 1) _ m' c' h)
+          · cases h
+        | some desc =>
+          rw [hfd] at h; dsimp only at h
+          split at h
+          · exact noNewRx_trans (noNewRx_write16 m _ _)
+              (noNewRx_evalPpollEntries fs ufds rem (idx + 1) count _ m' c' h)
+          · cases h
+
+private theorem noNewRx_writePollRevents (m : Memory) (ufds : BitVec 64) :
+    ∀ revs, NoNewRx m (writePollRevents m ufds revs)
+  | [] => noNewRx_refl m
+  | rev :: rest =>
+    noNewRx_trans (noNewRx_write16 m (ufds + 6#64) rev)
+      (noNewRx_writePollRevents (m.write16 (ufds + 6#64) rev) (ufds + 8#64) rest)
+
+private theorem noNewRx_write32 (m : Memory) (addr : BitVec 64) (v : BitVec 32) :
+    NoNewRx m (m.write32 addr v) := by
+  unfold Mem.write32
+  exact noNewRx_trans (noNewRx_write8 _ _ _)
+    (noNewRx_trans (noNewRx_write8 _ _ _)
+      (noNewRx_trans (noNewRx_write8 _ _ _) (noNewRx_write8 _ _ _)))
+
+private theorem noNewRx_write64 (m : Memory) (addr : BitVec 64) (v : BitVec 64) :
+    NoNewRx m (m.write64 addr v) := by
+  unfold Mem.write64
+  exact noNewRx_trans (noNewRx_write8 _ _ _)
+    (noNewRx_trans (noNewRx_write8 _ _ _)
+      (noNewRx_trans (noNewRx_write8 _ _ _)
+        (noNewRx_trans (noNewRx_write8 _ _ _)
+          (noNewRx_trans (noNewRx_write8 _ _ _)
+            (noNewRx_trans (noNewRx_write8 _ _ _)
+              (noNewRx_trans (noNewRx_write8 _ _ _) (noNewRx_write8 _ _ _)))))))
+
+private theorem noNewRx_writeEpollEvents (abi : SyscallAbi) (m : Memory) (ptr : BitVec 64) :
+    ∀ evs, NoNewRx m (writeEpollEvents abi m ptr evs)
+  | [] => noNewRx_refl m
+  | ev :: rest =>
+    have h1 : NoNewRx m (writeEpollEvent abi m ptr ev) := by
+      unfold writeEpollEvent
+      exact noNewRx_trans (noNewRx_write32 m ptr ev.events)
+        (noNewRx_write64 (m.write32 ptr ev.events) (ptr + epollEventDataOff abi) ev.data)
+    noNewRx_trans h1
+      (noNewRx_writeEpollEvents abi (writeEpollEvent abi m ptr ev)
+        (ptr + BitVec.ofNat 64 (epollEventSize abi)) rest)
+
+private theorem ex_retVal_writeEpollEvents {abi : SyscallAbi} {mem : Memory} {post : SyscallResult → Prop}
+    {ptr : BitVec 64} {evs : List EpollEvent} {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal (writeEpollEvents abi mem ptr evs) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_writeEpollEvents abi mem ptr evs⟩
+
+private theorem ex_retVal_writePollRevents {mem : Memory} {post : SyscallResult → Prop}
+    {ufds : BitVec 64} {revs : List (BitVec 16)} {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal (writePollRevents mem ufds revs) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_writePollRevents mem ufds revs⟩
+
+private theorem ex_retVal_writePollRevents_writeBytes {mem : Memory} {post : SyscallResult → Prop}
+    {ufds addr : BitVec 64} {revs : List (BitVec 16)} {bs : List (BitVec 8)}
+    {os : LinuxOsState} {ret : BitVec 64}
+    (h : post (SyscallResult.retVal ((writePollRevents mem ufds revs).writeBytes addr bs) os ret)) :
+    ∃ r, post r ∧ NoNewRx mem r.mem :=
+  ⟨_, h, noNewRx_trans (noNewRx_writePollRevents mem ufds revs) (noNewRx_writeBytes _ addr bs)⟩
+
+private theorem noNewRx_fsizeExceededResult (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.fsizeExceededResult mem os) := by
+  unfold AsmCore.fsizeExceededResult; dsimp only
+  repeat (first
+    | with_reducible apply NoNewRxSr.retVal_refl
+    | with_reducible apply NoNewRxSr.trap_refl
+    | with_reducible apply NoNewRxSr.halt_refl
+    | with_reducible apply NoNewRxSr.ite_bool
+    | with_reducible apply NoNewRxSr.ite)
+
+private theorem noNewRx_applyOpenVerdict (mem : Memory) (os : LinuxOsState) (v : OpenVerdict) :
+    NoNewRxSr mem (applyOpenVerdict mem os v) := by
+  cases v with
+  | opened _ _ ch => cases ch <;> exact ⟨noNewRx_refl _⟩
+  | _ => exact ⟨noNewRx_refl _⟩
+
+private theorem noNewRx_execEventfdRead (abi : SyscallAbi) (buf count fd : BitVec 64)
+    (desc : FdEntry) (efd : EventfdDesc) (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execEventfdRead abi buf count fd desc efd mem os) := by
+  unfold AsmCore.execEventfdRead; dsimp only
+  repeat (first
+    | with_reducible apply NoNewRxSr.retVal_refl
+    | with_reducible apply NoNewRxSr.trap_refl
+    | with_reducible apply NoNewRxSr.retVal_writeBytes
+    | with_reducible apply NoNewRxSr.ite_bool
+    | with_reducible apply NoNewRxSr.ite)
+
+private theorem noNewRx_execEventfdWrite (abi : SyscallAbi) (buf count fd : BitVec 64)
+    (desc : FdEntry) (efd : EventfdDesc) (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execEventfdWrite abi buf count fd desc efd mem os) := by
+  unfold AsmCore.execEventfdWrite; dsimp only
+  repeat (first
+    | with_reducible apply NoNewRxSr.retVal_refl
+    | with_reducible apply NoNewRxSr.trap_refl
+    | with_reducible apply NoNewRxSr.ite_bool
+    | with_reducible apply NoNewRxSr.ite)
+
+local macro "solve_noNewRxSr" : tactic =>
+  `(tactic| repeat (first
+    | with_reducible apply NoNewRxSr.retVal_refl
+    | with_reducible apply NoNewRxSr.trap_refl
+    | with_reducible apply NoNewRxSr.halt_refl
+    | with_reducible apply NoNewRxSr.retVal_writeBytes
+    | with_reducible apply noNewRx_applyOpenVerdict
+    | with_reducible apply noNewRx_fsizeExceededResult
+    | with_reducible apply noNewRx_execEventfdRead
+    | with_reducible apply noNewRx_execEventfdWrite
+    | with_reducible apply NoNewRxSr.ite_bool
+    | with_reducible apply NoNewRxSr.ite
+    | split))
+
+local macro "solve_noNewRxRel" h:ident : tactic =>
+  `(tactic| repeat (first
+    | with_reducible exact ex_retVal_refl $h
+    | with_reducible exact ex_trap_refl $h
+    | with_reducible exact ex_halt_refl $h
+    | with_reducible exact ex_retVal_writeBytes $h
+    | with_reducible exact ex_retVal_writeBytes2 $h
+    | with_reducible exact ex_retVal_ite_writeBytes3 $h
+    | with_reducible exact ex_retVal_writePollRevents $h
+    | with_reducible exact ex_retVal_writePollRevents_writeBytes $h
+    | (with_reducible apply elim_ite_prop $h <;> intro $h:ident)
+    | (with_reducible apply ex_or $h <;> intro $h:ident)
+    | (with_reducible apply ex_and $h; intro $h:ident)
+    | (with_reducible apply ex_exists $h; intro _ $h:ident)
+    | split at $h:ident))
+
+private theorem noNewRx_execRead (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execRead abi args mem os) := by
+  unfold AsmCore.execRead; dsimp only; solve_noNewRxSr
+
+private theorem noNewRx_execWriteCommon (useExplicitPos : Bool) (abi : SyscallAbi)
+    (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execWriteCommon abi args mem os useExplicitPos) := by
+  unfold AsmCore.execWriteCommon
+  cases os.rlimits.rlimFsize with
+  | none => dsimp only; solve_noNewRxSr
+  | some _ =>
+    dsimp only
+    solve_noNewRxSr
+    · rename_i heq; rw [eq_error_ite_except heq]; exact noNewRx_fsizeExceededResult _ _
+    · solve_noNewRxSr
+
+private theorem noNewRx_execWrite (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execWrite abi args mem os) :=
+  noNewRx_execWriteCommon false abi args mem os
+
+private theorem noNewRx_readIovecs_error (mem : Memory) (os : LinuxOsState) (base : BitVec 64)
+    (n : Nat) (e : SyscallResult) (h : readIovecs mem os base n = .error e) :
+    NoNewRxSr mem e := by
+  induction n generalizing base e with
+  | zero => simp [readIovecs] at h
+  | succ k ih =>
+    unfold readIovecs at h
+    dsimp only at h
+    split at h
+    · injection h with he; rw [← he]; exact ⟨noNewRx_refl _⟩
+    · split at h
+      · injection h with he; rw [← he]; exact ⟨noNewRx_refl _⟩
+      · split at h
+        · injection h with he; rw [← he]; exact ⟨noNewRx_refl _⟩
+        · cases hr : readIovecs mem os (base + 16#64) k with
+          | error e' =>
+            rw [hr] at h; injection h with he; rw [← he]
+            exact ih (base + 16#64) e' hr
+          | ok _ => rw [hr] at h; cases h
+
+private theorem noNewRx_execIovLoop {step : SyscallHandler}
+    (hstep : ∀ abi args mem os, NoNewRxSr mem (step abi args mem os))
+    (abi : SyscallAbi) (args : SyscallArgs) :
+    ∀ (segs : List (BitVec 64 × BitVec 64)) (mem : Memory) (os : LinuxOsState) (total : Nat),
+      NoNewRxSr mem (execIovLoop step abi args mem os total segs)
+  | [], _, _, _ => ⟨noNewRx_refl _⟩
+  | (b, len) :: rest, mem, os, total => by
+    unfold execIovLoop; dsimp only
+    have h1 := hstep abi { args with a1 := b, a2 := len } mem os
+    generalize step abi { args with a1 := b, a2 := len } mem os = r at h1 ⊢
+    cases r.status
+    · dsimp only
+      with_reducible apply NoNewRxSr.ite
+      · exact NoNewRxSr.ite ⟨h1.ok⟩ ⟨h1.ok⟩
+      · with_reducible apply NoNewRxSr.ite
+        · exact ⟨h1.ok⟩
+        · exact ⟨noNewRx_trans h1.ok (noNewRx_execIovLoop hstep abi args rest r.mem r.os _).ok⟩
+    all_goals exact h1
+
+private theorem noNewRx_execRwvCommon {step : SyscallHandler}
+    (hstep : ∀ abi args mem os, NoNewRxSr mem (step abi args mem os))
+    (isRead : Bool) (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (execRwvCommon step isRead abi args mem os) := by
+  unfold execRwvCommon; dsimp only
+  with_reducible apply NoNewRxSr.ite_bool
+  · repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)
+    cases hr : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
+    | error e => exact noNewRx_readIovecs_error mem os _ _ e hr
+    | ok segs =>
+      dsimp only
+      repeat (first | with_reducible apply NoNewRxSr.ite_bool | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)
+  · generalize step abi { args with a1 := 0#64, a2 := 0#64 } mem os = probe
+    cases probe.status
+    · dsimp only
+      repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)
+      cases hr : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
+      | error e => exact noNewRx_readIovecs_error mem os _ _ e hr
+      | ok segs =>
+        dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ => exact ⟨noNewRx_refl _⟩
+        | trap _ => exact ⟨noNewRx_refl _⟩
+        | ok p =>
+          rcases p with ⟨_, desc⟩; dsimp only
+          with_reducible apply NoNewRxSr.ite_bool; · exact ⟨noNewRx_refl _⟩
+          with_reducible apply NoNewRxSr.ite_bool
+          · cases os.rlimits.rlimFsize with
+            | none => exact noNewRx_execIovLoop hstep abi args segs mem os 0
+            | some lim =>
+              dsimp only
+              with_reducible apply NoNewRxSr.ite_bool
+              · exact noNewRx_fsizeExceededResult mem os
+              · exact noNewRx_execIovLoop hstep abi args _ mem os 0
+          · exact noNewRx_execIovLoop hstep abi args segs mem os 0
+    all_goals exact ⟨noNewRx_refl _⟩
+
+private theorem noNewRx_execMmapAt (mem : Memory) (os : LinuxOsState)
+    (base : BitVec 64) (size : Nat) (prot : BitVec 64) (baseMem : Memory)
+    (reclaimed oldMapped oldData : Nat) (hbase : NoNewRx mem baseMem) :
+    NoNewRxSr mem (AsmCore.execMmapAt mem os base size prot baseMem reclaimed oldMapped oldData) := by
+  unfold AsmCore.execMmapAt
+  with_reducible apply NoNewRxSr.ite_bool
+  · with_reducible apply NoNewRxSr.ite_bool; · exact ⟨noNewRx_refl _⟩
+    cases reclaimed == 0 <;>
+      exact ⟨noNewRx_trans hbase (noNewRx_trans (noNewRx_mapZero _ _ _)
+        (noNewRx_setPermNonFrozen (by decide)))⟩
+  · with_reducible apply NoNewRxSr.ite_bool
+    · with_reducible apply NoNewRxSr.ite_bool; · exact ⟨noNewRx_refl _⟩
+      cases reclaimed == 0 <;>
+        exact ⟨noNewRx_trans hbase (noNewRx_trans (noNewRx_mapZero _ _ _)
+          (noNewRx_setPermNonFrozen (by decide)))⟩
+    · with_reducible apply NoNewRxSr.ite_bool; · exact ⟨noNewRx_refl _⟩
+      with_reducible apply NoNewRxSr.ite_bool
+      · exact ⟨noNewRx_refl _⟩
+      · exact ⟨noNewRx_trans hbase (noNewRx_mapZero _ _ _)⟩
+
+private def SvcNoNewRx (R : State → State → Prop) : Prop :=
+  ∀ s s', (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+    R s s' → NoNewRx s.mem s'.mem
+
+private theorem svcNoNewRx_ofFn {f : State → State} (hf : ∀ s, NoNewRx s.mem (f s).mem) :
+    SvcNoNewRx (SvcRel.ofFn f) := fun s _ _ h => h ▸ hf s
+
+private theorem svcNoNewRx_ofRel
+    {R : SyscallAbi → SyscallArgs → Memory → LinuxOsState → (SyscallResult → Prop) → Prop}
+    (hR : ∀ abi args mem os post, R abi args mem os post → ∃ r, post r ∧ NoNewRx mem r.mem) :
+    SvcNoNewRx (fun s s' => R arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)) := by
+  intro s s' _ h
+  rcases hR _ _ _ _ _ h with ⟨r, rfl, hr⟩
+  exact hr
+
+private theorem noNewRx_execDevUrandomReadRel (abi : SyscallAbi) (buf count : BitVec 64) (pos : Nat)
+    (acc : FdAccessMode) (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execDevUrandomReadRel abi buf count pos acc mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execDevUrandomReadRel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem noNewRx_execReadRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execReadRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execReadRel at h
+  cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
+  | errno _ => rw [hlk] at h; exact ⟨_, h, (noNewRx_execRead abi args mem os).ok⟩
+  | trap _ => rw [hlk] at h; exact ⟨_, h, (noNewRx_execRead abi args mem os).ok⟩
+  | ok p =>
+    rcases p with ⟨_, desc⟩
+    rw [hlk] at h; dsimp only at h
+    split at h
+    · exact noNewRx_execDevUrandomReadRel abi args.a1 args.a2 0 desc.accMode mem os post h
+    · exact ⟨_, h, (noNewRx_execRead abi args mem os).ok⟩
+
+private theorem noNewRx_execRenameatCommon (flags : BitVec 32) (abi : SyscallAbi)
+    (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) :
+    NoNewRxSr mem (AsmCore.execRenameatCommon flags abi args mem os) := by
+  unfold AsmCore.execRenameatCommon; dsimp only; solve_noNewRxSr
+
+private theorem noNewRx_execPread64Rel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execPread64Rel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execPread64Rel AsmCore.execDevUrandomReadRel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem noNewRx_execGetdents64Rel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execGetdents64Rel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execGetdents64Rel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem noNewRx_execReadlinkatRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execReadlinkatRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execReadlinkatRel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem noNewRx_execPpollRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execPpollRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execPpollRel at h; dsimp only at h
+  cases hp : evalPpollEntries os.fs mem args.a0 (args.a1.truncate 32).toNat 0 0 with
+  | none =>
+    rw [hp] at h; dsimp only at h; solve_noNewRxRel h
+  | some p =>
+    rcases p with ⟨m', c'⟩
+    have hm' := noNewRx_evalPpollEntries os.fs args.a0 (args.a1.truncate 32).toNat 0 0 mem m' c' hp
+    rw [hp] at h; dsimp only at h
+    repeat (first
+      | with_reducible exact ex_retVal_refl h
+      | with_reducible exact ex_trap_refl h
+      | with_reducible exact ex_retVal_writeBytes h
+      | with_reducible exact ex_retVal_writePollRevents h
+      | with_reducible exact ex_retVal_writePollRevents_writeBytes h
+      | exact ⟨_, h, hm'⟩
+      | (with_reducible apply elim_ite_prop h <;> intro h)
+      | (with_reducible apply ex_or h <;> intro h)
+      | (with_reducible apply ex_and h; intro h)
+      | (with_reducible apply ex_exists h; intro _ h)
+      | split at h)
+
+private theorem noNewRx_execEpollPwaitRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execEpollPwaitRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execEpollPwaitRel AsmCore.ValidEpollDelivery at h; dsimp only at h
+  repeat (first
+    | with_reducible exact ex_retVal_refl h
+    | with_reducible exact ex_trap_refl h
+    | with_reducible exact ex_retVal_writeEpollEvents h
+    | (with_reducible apply elim_ite_prop h <;> intro h)
+    | (with_reducible apply ex_or h <;> intro h)
+    | (with_reducible apply ex_and h; intro h)
+    | (with_reducible apply ex_exists h; intro _ h)
+    | split at h)
+
+private theorem noNewRx_execConnectRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execConnectRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execConnectRel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem noNewRx_execSendtoRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execSendtoRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execSendtoRel at h; dsimp only at h
+  repeat (first
+    | with_reducible exact ex_retVal_refl h
+    | with_reducible exact ex_trap_refl h
+    | (with_reducible apply ex_post_of_noNewRxSr h; solve_noNewRxSr)
+    | (with_reducible apply elim_ite_prop h <;> intro h)
+    | (with_reducible apply ex_or h <;> intro h)
+    | (with_reducible apply ex_and h; intro h)
+    | (with_reducible apply ex_exists h; intro _ h)
+    | split at h)
+
+private theorem noNewRx_execRecvfromRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execRecvfromRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execRecvfromRel at h; dsimp only [id] at h; solve_noNewRxRel h
+
+private theorem noNewRx_execGetsockoptRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execGetsockoptRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execGetsockoptRel at h; dsimp only at h
+  cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
+  | errno _ => rw [hlk] at h; exact ⟨_, h, noNewRx_refl _⟩
+  | trap _ => rw [hlk] at h; exact ⟨_, h, noNewRx_refl _⟩
+  | ok p =>
+    rcases p with ⟨_, desc⟩
+    rw [hlk] at h; dsimp only at h
+    cases hk : desc.kind with
+    | socket sock =>
+      rw [hk] at h
+      cases sock with
+      | unix _ => dsimp only at h; solve_noNewRxRel h
+      | inet _ state => cases state <;> (dsimp only at h; solve_noNewRxRel h)
+    | _ => rw [hk] at h; exact ⟨_, h, noNewRx_refl _⟩
+
+private theorem noNewRx_execShutdownRel (abi : SyscallAbi) (args : SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) (post : SyscallResult → Prop)
+    (h : AsmCore.execShutdownRel abi args mem os post) :
+    ∃ r, post r ∧ NoNewRx mem r.mem := by
+  unfold AsmCore.execShutdownRel at h; dsimp only at h; solve_noNewRxRel h
+
+private theorem svcNoNewRx_dispatch :
+    ∀ (table : List (BitVec 64 × Syscall.SyscallRel)),
+      (∀ p ∈ table, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+        (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+        p.2 s s' → NoNewRx s.mem s'.mem) →
+      SvcNoNewRx (Arm64.Syscall.dispatch table)
+  | [], _ => fun _ _ _ h => h ▸ noNewRx_refl _
+  | (nr, h) :: rest, hall => fun s s' hnm hrel => by
+    unfold Arm64.Syscall.dispatch List.find? at hrel
+    cases hnr : nr == s.readReg64 Reg.x8
+    · rw [hnr] at hrel
+      exact svcNoNewRx_dispatch rest (fun p hp => hall p (List.mem_cons_of_mem _ hp)) s s' hnm hrel
+    · rw [hnr] at hrel
+      exact hall (nr, h) (List.Mem.head _) s s' (beq_iff_eq.mp hnr) hnm hrel
+
+private theorem svcNoNewRx_cons {nr : BitVec 64} {R : Syscall.SyscallRel}
+    {rest : List (BitVec 64 × Syscall.SyscallRel)}
+    (hf : SvcNoNewRx R)
+    (hrest : ∀ p ∈ rest, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem) :
+    ∀ p ∈ (nr, R) :: rest, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem := by
+  intro p hp; cases hp with
+  | head => intro s s' _ hnm h; exact hf s s' hnm h
+  | tail _ hm => exact hrest p hm
+
+private theorem svcNoNewRx_cons_at {nr : BitVec 64} {R : Syscall.SyscallRel}
+    {rest : List (BitVec 64 × Syscall.SyscallRel)}
+    (hf : ∀ s s', nr = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      R s s' → NoNewRx s.mem s'.mem)
+    (hrest : ∀ p ∈ rest, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem) :
+    ∀ p ∈ (nr, R) :: rest, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem := by
+  intro p hp; cases hp with
+  | head => exact hf
+  | tail _ hm => exact hrest p hm
+
+private theorem svcNoNewRx_append {t1 t2 : List (BitVec 64 × Syscall.SyscallRel)}
+    (h1 : ∀ p ∈ t1, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem)
+    (h2 : ∀ p ∈ t2, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem) :
+    ∀ p ∈ t1 ++ t2, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem := by
+  intro p hp; rcases List.mem_append.mp hp with hp1 | hp2
+  · exact h1 p hp1
+  · exact h2 p hp2
+
+private theorem svcNoNewRx_overrideEntry {nr : BitVec 64} {R : Syscall.SyscallRel}
+    {t : List (BitVec 64 × Syscall.SyscallRel)}
+    (hR : ∀ s s', nr = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      R s s' → NoNewRx s.mem s'.mem)
+    (ht : ∀ p ∈ t, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem) :
+    ∀ p ∈ AsmCore.Syscall.overrideEntry nr R t, ∀ s s', p.1 = s.readReg64 Reg.x8 →
+      (s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX) →
+      p.2 s s' → NoNewRx s.mem s'.mem := by
+  induction t with
+  | nil => exact fun _ hp => nomatch hp
+  | cons hd tl ih =>
+    intro p hp
+    cases hp with
+    | head =>
+      dsimp only []
+      split
+      · rename_i heq
+        have hnr : hd.1 = nr := beq_iff_eq.mp heq
+        intro s s' hx8; rw [hnr] at hx8; exact hR s s' hx8
+      · exact ht hd (List.Mem.head tl)
+    | tail _ hmem =>
+      exact ih (fun q hq => ht q (List.Mem.tail hd hq)) p hmem
+
+private theorem svcNoNewRx_standard : SvcNoNewRx Syscall.standard := by
+  refine svcNoNewRx_dispatch Syscall.standardTable
+    (svcNoNewRx_append
+      (svcNoNewRx_append
+        (svcNoNewRx_append
+          (svcNoNewRx_append
+            (svcNoNewRx_append
+              (svcNoNewRx_append
+                (svcNoNewRx_append
+                  (svcNoNewRx_append
+                    (svcNoNewRx_append ?_ ?_) ?_) ?_) ?_) ?_) ?_) ?_) ?_) ?_)
+  · -- stdioTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execReadRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execWrite _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execRwvCommon noNewRx_execRead true _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execRwvCommon noNewRx_execWrite false _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) (fun _ h => nomatch h)
+  · -- fileIoOnlyTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFcntl; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execIoctl; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execUnlinkat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execRenameatCommon 0#32 _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFtruncate; apply NoNewRxSr.toApply
+        cases s.os.rlimits.rlimFsize with
+        | none =>
+          dsimp only; solve_noNewRxSr
+          · rename_i heq; exact absurd heq eq_some_ite_none
+          · solve_noNewRxSr
+        | some _ =>
+          dsimp only; solve_noNewRxSr
+          · rename_i heq; rw [eq_some_ite_ite_option heq]; exact noNewRx_fsizeExceededResult _ _
+          · solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFchdir; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execOpenat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execClose; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execLseek; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execPread64Rel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execWriteCommon true _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execNewfstatat AsmCore.execFstat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFstat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFsync; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => (noNewRx_execRenameatCommon _ _ _ _ _).toApply) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execMkdirat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execSymlinkat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFallocate; apply NoNewRxSr.toApply
+        cases s.os.rlimits.rlimFsize with
+        | none => dsimp only; solve_noNewRxSr
+        | some _ =>
+          dsimp only; solve_noNewRxSr
+          · rename_i heq; split at heq <;> cases heq; exact noNewRx_fsizeExceededResult _ _
+          · solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFchmod; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFchmodat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execGetdents64Rel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execReadlinkatRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execUtimensat; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execStatx; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execOpenat2; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr)
+      (fun _ h => nomatch h)
+  · -- pollTable
+    exact svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execPpollRel) (fun _ h => nomatch h)
+  · -- eventpollTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execEventfd2; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execEpollCreate1; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execEpollCtl; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execEpollPwaitRel) (fun _ h => nomatch h)
+  · -- allocTable
+    refine svcNoNewRx_overrideEntry (fun s s' hnr hnm hrel => by
+        subst hrel
+        have hne : (arm64Args s).a2 ≠ MMAP_PROT_RX := hnm hnr.symm
+        have hprot : ((arm64Args s).a2 == MMAP_PROT_RX) = false := beq_eq_false_iff_ne.mpr hne
+        unfold Arm64.execMprotect Arm64.execMprotectDirtySpan AsmCore.execMprotect AsmCore.execMprotectMapped
+        simp only [hprot, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        apply NoNewRxSr.toApply
+        repeat (first
+          | with_reducible apply NoNewRxSr.ite_bool
+          | with_reducible apply NoNewRxSr.ite
+          | exact ⟨noNewRx_refl _⟩
+          | exact ⟨noNewRx_setPermNonFrozen (by decide)⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execBrk; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite_bool | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩ | exact ⟨noNewRx_unmapNonFrozen _ _ _⟩ | exact ⟨noNewRx_mapZero _ _ _⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execMunmap; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite_bool | exact ⟨noNewRx_refl _⟩ | exact ⟨noNewRx_unmapNonFrozen _ _ _⟩)) <|
+      svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execMremapRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        rcases hrel with rfl | hrel
+        · exact noNewRx_refl _
+        · refine noNewRx_ite_prop
+            (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h)
+              (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h)
+                (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h) hrel) hrel) hrel)
+            (fun hrel => by
+              refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+              refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+              refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+              refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+              rcases hrel with rfl | hrel
+              · exact noNewRx_refl _
+              · refine noNewRx_ite_prop (fun hrel => ?_) (fun hrel => ?_) hrel
+                · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h (noNewRx_remapRw _ _ _ _ _)) (fun hrel => ?_) hrel
+                  refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+                  refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+                  exact noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h (noNewRx_remapRw _ _ _ _ _)) hrel
+                · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+                  rcases hrel with ⟨_, _, rfl⟩ | ⟨_, rfl⟩
+                  · exact NoNewRxSr.toApply (NoNewRxSr.ite_bool ⟨noNewRx_refl _⟩ ⟨noNewRx_remapRw _ _ _ _ _⟩)
+                  · exact noNewRx_refl _) hrel) <|
+      svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execMmapRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun hrel => ?_) (fun hrel => ?_) hrel
+        · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+          refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+          refine noNewRx_ite_prop (fun h => ?_) (fun hrel => ?_) hrel
+          · refine noNewRx_ite_prop (fun h => ?_) (fun h => noNewRx_of_eq h) h
+            rcases h with h | h | h <;> exact noNewRx_of_eq h
+          · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => ?_) hrel
+            rw [h]; exact (noNewRx_execMmapAt _ _ _ _ _ _ _ _ _ (noNewRx_refl _)).toApply
+        · refine noNewRx_ite_prop (fun hrel => ?_) (fun hrel => ?_) hrel
+          · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+            refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => ?_) hrel
+            rw [h]; exact (noNewRx_execMmapAt _ _ _ _ _ _ _ _ _ (noNewRx_unmapNonFrozen _ _ _)).toApply
+          · rcases hrel with ⟨_, _, rfl⟩ | ⟨_, rfl⟩
+            · exact (noNewRx_execMmapAt _ _ _ _ _ _ _ _ _ (noNewRx_refl _)).toApply
+            · exact noNewRx_refl _) <|
+      svcNoNewRx_cons_at (fun s s' hnr hnm hrel => by
+        subst hrel
+        have hne : (arm64Args s).a2 ≠ MMAP_PROT_RX := hnm hnr.symm
+        have hprot : ((arm64Args s).a2 == MMAP_PROT_RX) = false := beq_eq_false_iff_ne.mpr hne
+        unfold AsmCore.execMprotect AsmCore.execMprotectMapped
+        simp only [hprot, Bool.false_eq_true, ↓reduceIte]
+        apply NoNewRxSr.toApply
+        repeat (first
+          | with_reducible apply NoNewRxSr.ite_bool
+          | with_reducible apply NoNewRxSr.ite
+          | exact ⟨noNewRx_refl _⟩
+          | exact ⟨noNewRx_setPermNonFrozen (by decide)⟩)) <|
+      svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execMadviseRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun hrel => ?_) (fun hrel => ?_) hrel
+        · revert hrel
+          repeat (first
+            | refine noNewRx_ite_prop ?_ ?_
+            | exact fun h => noNewRx_of_eq h
+            | refine fun h => h.elim ?_ ?_)
+        · rw [hrel]; unfold AsmCore.execMadvise; apply NoNewRxSr.toApply; dsimp only
+          repeat (first
+            | with_reducible apply NoNewRxSr.ite_bool
+            | exact ⟨noNewRx_refl _⟩
+            | exact ⟨noNewRx_zeroNonFrozen _ _ _⟩
+            | exact ⟨noNewRx_madvFreeNonFrozen _ _ _⟩)) (fun _ h => nomatch h)
+  · -- signalsTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execTkill; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execTgkill; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execSigaltstack; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite_bool | exact ⟨noNewRx_refl _⟩ | exact ⟨noNewRx_writeBytes _ _ _⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execRtSigaction; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩ | exact ⟨noNewRx_writeBytes _ _ _⟩)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execRtSigprocmask; apply NoNewRxSr.toApply; dsimp only
+        have hm : NoNewRx s.mem
+            (if (s.readReg64 Reg.x2 == 0#64) = true then (s.mem, 0#64)
+             else if (!decide ((s.readReg64 Reg.x2).toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) || !s.mem.canWrite (s.readReg64 Reg.x2) 8) = true
+               then (s.mem, EFAULT_RET)
+             else (s.mem.writeBytes (s.readReg64 Reg.x2) (leBytes64 s.os.sigMask), 0#64)).1 := by
+          cases s.readReg64 Reg.x2 == 0#64
+          · cases (!decide ((s.readReg64 Reg.x2).toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) || !s.mem.canWrite (s.readReg64 Reg.x2) 8)
+            · exact noNewRx_writeBytes _ _ _
+            · exact noNewRx_refl _
+          · exact noNewRx_refl _
+        generalize (if (s.readReg64 Reg.x2 == 0#64) = true then (s.mem, 0#64)
+             else if (!decide ((s.readReg64 Reg.x2).toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) || !s.mem.canWrite (s.readReg64 Reg.x2) 8) = true
+               then (s.mem, EFAULT_RET)
+             else (s.mem.writeBytes (s.readReg64 Reg.x2) (leBytes64 s.os.sigMask), 0#64)) = mp at hm ⊢
+        repeat (first | with_reducible apply NoNewRxSr.ite_bool | with_reducible apply NoNewRxSr.ite | exact ⟨noNewRx_refl _⟩ | exact ⟨hm⟩))
+      (fun _ h => nomatch h)
+  · -- timeTable
+    refine svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execClockGettimeRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop
+          (fun h => noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h) h)
+          (fun hrel => ?_) hrel
+        rcases hrel with ⟨_, rfl⟩; exact noNewRx_writeBytes _ _ _) (fun _ h => nomatch h)
+  · -- randomTable
+    refine svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execGetrandomRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        refine noNewRx_ite_prop
+          (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h) hrel)
+          (fun hrel => noNewRx_ite_prop
+            (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h) hrel)
+            (fun hrel => by rcases hrel with ⟨_, _, rfl⟩; exact noNewRx_writeBytes _ _ _) hrel) hrel)
+      (fun _ h => nomatch h)
+  · -- miscTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execFutex; apply NoNewRxSr.toApply; dsimp only
+        repeat (first | with_reducible apply NoNewRxSr.ite_bool | exact ⟨noNewRx_refl _⟩)) <|
+      svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execSchedGetaffinityRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        rcases hrel with ⟨_, _, _, hrel⟩
+        refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+        rcases hrel with rfl | hrel
+        · exact noNewRx_refl _
+        · refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+          refine noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun hrel => ?_) hrel
+          rcases hrel with rfl | hrel
+          · exact noNewRx_refl _
+          · refine noNewRx_ite_prop
+              (fun hrel => noNewRx_ite_prop (fun h => noNewRx_of_eq h) (fun h => noNewRx_of_eq h) hrel)
+              (fun hrel => by rcases hrel with ⟨_, rfl⟩; exact noNewRx_writeBytes _ _ _) hrel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) <|
+      svcNoNewRx_cons (fun s s' _ hrel => by
+        unfold Arm64.liftRel AsmCore.execPrctlRel at hrel
+        dsimp only [arm64Abi, arm64Args] at hrel
+        revert hrel
+        repeat (first
+          | refine noNewRx_ite_prop ?_ ?_
+          | (split; try dsimp only)
+          | exact fun h => noNewRx_of_eq h
+          | refine fun h => h.elim ?_ ?_)) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => noNewRx_refl _) (fun _ h => nomatch h)
+  · -- netTable
+    refine svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execSocket; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execConnectRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execSendtoRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execRecvfromRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofFn fun s => by
+        unfold AsmCore.execSetsockopt; apply NoNewRxSr.toApply; dsimp only; solve_noNewRxSr) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execGetsockoptRel) <|
+      svcNoNewRx_cons (svcNoNewRx_ofRel noNewRx_execShutdownRel) (fun _ h => nomatch h)
+
+private theorem evalSvcRel_standard_preserves_x {s s' : State}
+    (hwx : ∀ a, (s.mem.perm a).x = true → (s.mem.perm a).frozen = true)
+    (hnm : s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX)
+    (hsvc : evalSvcRel Syscall.standard s s') :
+    ∀ a, (s'.mem.perm a).x = true →
+      (s.mem.perm a).x = true ∧ (s'.mem.perm a).frozen = true ∧ s'.mem.read8 a = s.mem.read8 a := by
+  rcases hsvc with ⟨sRaw, sve', hsRaw, _, _, rfl⟩
+  intro a hx
+  by_cases hf : (s.mem.perm a).frozen = true
+  · have hc : (wrapSvcState s sRaw).mem.cells a = s.mem.cells a := by
+      unfold wrapSvcState; simp only [hf, ↓reduceIte]
+    have hxs : (s.mem.perm a).x = true := by simpa [Mem.perm, hc] using hx
+    exact ⟨hxs, by simpa [Mem.perm, hc] using hf, by simp only [Mem.read8, hc]⟩
+  · have hc : (wrapSvcState s sRaw).mem.cells a = sRaw.mem.cells a := by
+      unfold wrapSvcState; simp only [hf, Bool.false_eq_true, ↓reduceIte]
+    have hraw_x : (sRaw.mem.perm a).x = true := by simpa [Mem.perm, hc] using hx
+    have hs_x : (s.mem.perm a).x = true := svcNoNewRx_standard s sRaw hnm hsRaw a hraw_x
+    exact absurd (hwx a hs_x) hf
+
+/-- Any `.Running` `Step Program.pureMem` transition that does not invoke `mprotect(..., PROT_RX)`
+    preserves `MemNoLlscOrSveRx`. -/
+theorem step_pureMem_preserves_memNoLlscOrSveRx {s s' : State}
+    (hno : MemNoLlscOrSveRx s.mem)
+    (hnm : Program.pureMem.fetchState s = some (.system false 0#16) →
+      s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX)
+    (hstep : Step Program.pureMem s s')
+    (hrun' : s'.status = .Running) :
+    MemNoLlscOrSveRx s'.mem := by
+  have hpres : ∀ a, (s'.mem.perm a).x = true →
+      (s.mem.perm a).x = true ∧ (s'.mem.perm a).frozen = true ∧ s'.mem.read8 a = s.mem.read8 a := by
+    cases hstep with
+    | exec hrun_s hfetch hne_s hexec =>
+      rename_i inst
+      unfold CpuProgram.fetchState at hfetch
+      split at hfetch
+      · cases hfetch
+      · have hneSve := fetchMem_ne_sve_of_memNoLlscOrSveRx hno hfetch
+        have hcoreMem : ∀ (t : State), t.mem = s.mem → (execInstCore inst t).Rel s' →
+            ∀ a, (s'.mem.perm a).x = true →
+              (s.mem.perm a).x = true ∧ (s'.mem.perm a).frozen = true ∧ s'.mem.read8 a = s.mem.read8 a := by
+          intro t htm hrel
+          rw [execInstCore_eq_det_of_ne t hneSve] at hrel
+          rw [hrel] at hrun' ⊢
+          simpa only [htm] using execInstPure_preserves_x_of_running
+            hneSve (htm ▸ hno.1) hrun'
+        unfold execInst at hexec
+        cases hmp : s.sve.pendingMovprfx with
+        | none => rw [hmp] at hexec; exact hcoreMem s rfl hexec
+        | some mp =>
+          rw [hmp] at hexec; dsimp only at hexec
+          split at hexec
+          · exact hcoreMem { s with sve := { s.sve with pendingMovprfx := none } } rfl hexec
+          · rw [hexec] at hrun'; cases hrun'
+    | exec_svc _ hfetch _ hsvc =>
+      exact evalSvcRel_standard_preserves_x hno.1 (hnm hfetch) hsvc
+    | exec_svc_movprfx _ _ _ =>
+      cases hrun'
+    | halt_unmapped _ _ =>
+      intro a hx; exact ⟨hx, hno.1 a hx, rfl⟩
+  refine ⟨fun a hx => (hpres a hx).2.1, fun pc halign hce' => ?_⟩
+  unfold Mem.canExec at hce'
+  simp only [Mem.allPerm, Bool.and_eq_true, Bool.and_true] at hce'
+  obtain ⟨hx0, hx1, hx2, hx3⟩ := hce'
+  have hp0 := hpres _ hx0
+  have hp1 := hpres _ hx1
+  have hp2 := hpres _ hx2
+  have hp3 := hpres _ hx3
+  have hce : s.mem.canExec pc 4 = true := by
+    unfold Mem.canExec
+    simp only [Mem.allPerm, hp0.1, hp1.1, hp2.1, hp3.1, Bool.and_self]
+  have hr32 : s'.mem.read32 pc = s.mem.read32 pc := by
+    unfold Mem.read32
+    have h0 : s'.mem.read8 (pc + 0#64) = s.mem.read8 (pc + 0#64) := by
+      simpa [BitVec.add_zero] using hp0.2.2
+    have h1 : s'.mem.read8 (pc + 1#64) = s.mem.read8 (pc + 1#64) := hp1.2.2
+    have h2 : s'.mem.read8 (pc + 2#64) = s.mem.read8 (pc + 2#64) := by
+      simpa [BitVec.add_assoc] using hp2.2.2
+    have h3 : s'.mem.read8 (pc + 3#64) = s.mem.read8 (pc + 3#64) := by
+      simpa [BitVec.add_assoc] using hp3.2.2
+    dsimp only
+    rw [h0, h1, h2, h3]
+  rw [hr32]
+  exact hno.2 pc halign hce
+
+private theorem step_running_of_step {prog : Program} {s s' : State}
+    (h : Step prog s s') : s.status = .Running := by
+  cases h with
+  | exec hrun _ _ _ => exact hrun
+  | exec_svc hrun _ _ _ => exact hrun
+  | exec_svc_movprfx hrun _ _ => exact hrun
+  | halt_unmapped hrun _ => exact hrun
+
+/-- Lift any single-threaded `SingleProcessRunsTo Program.pureMem` derivation from a state
+    satisfying `MemNoLlscOrSveRx s0.mem` (and never invoking `mprotect(..., PROT_RX)` during
+    execution) directly to unified multi-threaded `Arm64.Process.ProcessRunsTo Program.pureMem (MtState.ofSingle s0)`. -/
+theorem singleProcessRunsTo_to_mt_of_memNoLlscOrSveRx {s0 : State}
+    {post : ProcessOutcome → Prop}
+    {oom : State → Prop} {oomMt : Arm64.Process.MtState → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (hsingle : SingleProcessRunsTo Program.pureMem s0 post oom tracePost)
+    (hno : MemNoLlscOrSveRx s0.mem)
+    (hnm : ∀ s, Program.pureMem.fetchState s = some (.system false 0#16) →
+      s.readReg64 Reg.x8 = SYS_MPROTECT → s.readReg64 Reg.x2 ≠ MMAP_PROT_RX)
+    (hoom : ∀ s ms, Arm64.Process.IsSingleThreadOf ms s → oom s → oomMt ms)
+    (hsig0 : Arm64.Process.SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessRunsTo Program.pureMem (Arm64.Process.MtState.ofSingle s0) post oomMt tracePost := by
+  have hmon := Arm64.Process.monStepReachesTrace_of_stepReachesTrace_inv
+    (Inv := fun _ s _ => s.status = .Running → MemNoLlscOrSveRx s.mem)
+    (mon0 := false) hsingle (fun _ => hno)
+    (fun _ s _ hrun hinv =>
+      Arm64.Process.arm64ExclMonReady_of_noLlscStore (noLlscStore_of_memNoLlscOrSveRx (hinv hrun)))
+    (fun _ s s' _ hinv hstep hrun' =>
+      step_pureMem_preserves_memNoLlscOrSveRx (hinv (step_running_of_step hstep)) (hnm s) hstep hrun')
+  refine Arm64.Process.mon_to_mt_stepReachesTrace_pureMem hmon ?_ ?_ hsig0
+  · intro _ s _ msg hex ⟨hd, _⟩
+    rcases hd with ⟨_, hterm, _, _⟩ | ⟨hoom_st, _⟩
+    · rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> (change s.status = _ at hst; rw [hex] at hst; cases hst)
+    · change s.status = _ at hoom_st; rw [hex] at hoom_st; cases hoom_st
+  · intro _ s ms _ his ⟨hd, _⟩
+    rcases hd with ⟨out, hterm, hpost, htr⟩ | ⟨hoom_st, hoom_s⟩
+    · exact Or.inl ⟨out, (Arm64.Process.terminatedOutcome_of_isSingle his.1).mpr hterm, hpost, htr⟩
+    · exact Or.inr ⟨(Arm64.Process.procStatus_of_isSingle his.1).trans hoom_st, hoom s ms his.1 hoom_s⟩
 
 /-! ## 9. Compact ELF Carve & `NoSvcInMem` Kernel Checkers -/
 
@@ -4120,13 +6812,16 @@ private theorem inFrozenRange_of_addrRangeDom {r : FrozenRange}
   have hsub_lt : (a - r.vaddr).toNat < r.len := decide_eq_true_eq.mp ha
   exact (inFrozenRange_eq_true_iff r a).mpr (mem_range_bounds_of_sub_lt hnoWrap hsub_lt)
 
-/-- Check that every 4-byte little-endian word in `bs` is neither `0xd4000001#32` (`SVC #0`) nor
-    an SVE/SVE2 instruction word (`op0 = 0b0010`, `(w &&& 0x1e000000#32) = 0x04000000#32`), and that
-    `bs.length` is a multiple of 4. Short-circuits on bytes 0 and 3 for `O(|bs|)` kernel reduction. -/
+/-- Check that every 4-byte little-endian word in `bs` is none of `0xd4000001#32` (`SVC #0`),
+    an SVE/SVE2 instruction word (`op0 = 0b0010`), or an LL/SC store-exclusive (`STXR`/`STXP`)
+    word, and that `bs.length` is a multiple of 4. Short-circuits on bytes 0..3 for `O(|bs|)`
+    kernel reduction. -/
 @[expose] def sliceNoSvc : List (BitVec 8) → Bool
   | b0 :: b1 :: b2 :: b3 :: rest =>
     !(b0 == 0x01#8 && b1 == 0x00#8 && b2 == 0x00#8 && b3 == 0xd4#8) &&
     !((b3 &&& 0x1e#8) == 0x04#8) &&
+    !((b3 &&& 0x3f#8) == 0x08#8 && (b2 &&& 0xe0#8) == 0x00#8 && (b1 &&& 0x7c#8) == 0x7c#8) &&
+    !((b3 &&& 0xbf#8) == 0x88#8 && (b2 &&& 0xe0#8) == 0x20#8) &&
     sliceNoSvc rest
   | [] => true
   | _ => false
@@ -4216,6 +6911,71 @@ private theorem word32_sve_op0_iff (b0 b1 b2 b3 : BitVec 8) :
     · have hlt24 : i < 24 := by omega
       simp only [BitVec.getLsbD_and, hmask_lo i hlt24, Bool.and_false, hval_lo i hlt24]
 
+private theorem word32_byte_mask_eq (b0 b1 b2 b3 m0 m1 m2 m3 v0 v1 v2 v3 : BitVec 8) :
+    ((b3 ++ b2 ++ b1 ++ b0) &&& (m3 ++ m2 ++ m1 ++ m0)) = (v3 ++ v2 ++ v1 ++ v0) ↔
+      (b0 &&& m0) = v0 ∧ (b1 &&& m1) = v1 ∧ (b2 &&& m2) = v2 ∧ (b3 &&& m3) = v3 := by
+  have hext0 : ∀ (x0 x1 x2 x3 : BitVec 8), (x3 ++ x2 ++ x1 ++ x0).extractLsb' 0 8 = x0 := by
+    intro x0 x1 x2 x3; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, Nat.zero_add,
+      BitVec.getLsbD_append, ↓reduceIte]
+  have hext1 : ∀ (x0 x1 x2 x3 : BitVec 8), (x3 ++ x2 ++ x1 ++ x0).extractLsb' 8 8 = x1 := by
+    intro x0 x1 x2 x3; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
+      BitVec.getLsbD_append, show ¬ (8 + i < 8) by omega, ↓reduceIte,
+      show 8 + i - 8 = i by omega]
+  have hext2 : ∀ (x0 x1 x2 x3 : BitVec 8), (x3 ++ x2 ++ x1 ++ x0).extractLsb' 16 8 = x2 := by
+    intro x0 x1 x2 x3; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
+      BitVec.getLsbD_append, show ¬ (16 + i < 8) by omega, show ¬ (16 + i - 8 < 8) by omega,
+      ↓reduceIte, show 16 + i - 8 - 8 = i by omega]
+  have hext3 : ∀ (x0 x1 x2 x3 : BitVec 8), (x3 ++ x2 ++ x1 ++ x0).extractLsb' 24 8 = x3 := by
+    intro x0 x1 x2 x3; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
+      BitVec.getLsbD_append, show ¬ (24 + i < 8) by omega, show ¬ (24 + i - 8 < 8) by omega,
+      show ¬ (24 + i - 8 - 8 < 8) by omega, ↓reduceIte, show 24 + i - 8 - 8 - 8 = i by omega]
+  have hand_app :
+      ((b3 ++ b2 ++ b1 ++ b0) &&& (m3 ++ m2 ++ m1 ++ m0)) =
+        ((b3 &&& m3) ++ (b2 &&& m2) ++ (b1 &&& m1) ++ (b0 &&& m0)) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_append]
+    by_cases h1 : i < 8
+    · simp [h1]
+    · by_cases h2 : i - 8 < 8
+      · simp [h1, h2]
+      · by_cases h3 : i - 8 - 8 < 8 <;> simp [h1, h2, h3]
+  rw [hand_app]
+  constructor
+  · intro h
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · have h0 := congrArg (fun x : BitVec 32 => x.extractLsb' 0 8) h
+      rwa [hext0, hext0] at h0
+    · have h1 := congrArg (fun x : BitVec 32 => x.extractLsb' 8 8) h
+      rwa [hext1, hext1] at h1
+    · have h2 := congrArg (fun x : BitVec 32 => x.extractLsb' 16 8) h
+      rwa [hext2, hext2] at h2
+    · have h3 := congrArg (fun x : BitVec 32 => x.extractLsb' 24 8) h
+      rwa [hext3, hext3] at h3
+  · rintro ⟨h0, h1, h2, h3⟩
+    rw [h0, h1, h2, h3]
+
+private theorem word32_stxr_iff (b0 b1 b2 b3 : BitVec 8) :
+    ((b3 ++ b2 ++ b1 ++ b0) &&& 0x3fe07c00#32) = 0x08007c00#32 ↔
+      (b3 &&& 0x3f#8) = 0x08#8 ∧ (b2 &&& 0xe0#8) = 0x00#8 ∧ (b1 &&& 0x7c#8) = 0x7c#8 := by
+  have hm : (0x3fe07c00#32 : BitVec 32) = (0x3f#8 ++ 0xe0#8 ++ 0x7c#8 ++ 0x00#8) := by decide
+  have hv : (0x08007c00#32 : BitVec 32) = (0x08#8 ++ 0x00#8 ++ 0x7c#8 ++ 0x00#8) := by decide
+  rw [hm, hv, word32_byte_mask_eq]
+  simp only [BitVec.and_zero, true_and]
+  exact ⟨fun ⟨h1, h2, h3⟩ => ⟨h3, h2, h1⟩, fun ⟨h3, h2, h1⟩ => ⟨h1, h2, h3⟩⟩
+
+private theorem word32_stxp_iff (b0 b1 b2 b3 : BitVec 8) :
+    ((b3 ++ b2 ++ b1 ++ b0) &&& 0xbfe00000#32) = 0x88200000#32 ↔
+      (b3 &&& 0xbf#8) = 0x88#8 ∧ (b2 &&& 0xe0#8) = 0x20#8 := by
+  have hm : (0xbfe00000#32 : BitVec 32) = (0xbf#8 ++ 0xe0#8 ++ 0x00#8 ++ 0x00#8) := by decide
+  have hv : (0x88200000#32 : BitVec 32) = (0x88#8 ++ 0x20#8 ++ 0x00#8 ++ 0x00#8) := by decide
+  rw [hm, hv, word32_byte_mask_eq]
+  simp only [BitVec.and_zero, true_and]
+  exact ⟨fun ⟨h2, h3⟩ => ⟨h3, h2⟩, fun ⟨h3, h2⟩ => ⟨h2, h3⟩⟩
+
 theorem sliceNoSvc_sound :
     ∀ (bs : List (BitVec 8)), sliceNoSvc bs = true →
       bs.length % 4 = 0 ∧
@@ -4223,7 +6983,11 @@ theorem sliceNoSvc_sound :
         (bs[off + 3]'(by omega) ++ bs[off + 2]'(by omega) ++
           bs[off + 1]'(by omega) ++ bs[off]'(by omega)) ≠ 0xd4000001#32 ∧
         ((bs[off + 3]'(by omega) ++ bs[off + 2]'(by omega) ++
-          bs[off + 1]'(by omega) ++ bs[off]'(by omega)) &&& 0x1e000000#32) ≠ 0x04000000#32
+          bs[off + 1]'(by omega) ++ bs[off]'(by omega)) &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+        ((bs[off + 3]'(by omega) ++ bs[off + 2]'(by omega) ++
+          bs[off + 1]'(by omega) ++ bs[off]'(by omega)) &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+        ((bs[off + 3]'(by omega) ++ bs[off + 2]'(by omega) ++
+          bs[off + 1]'(by omega) ++ bs[off]'(by omega)) &&& 0xbfe00000#32) ≠ 0x88200000#32
   | [], _ => ⟨rfl, fun _ _ h4 => by simp at h4⟩
   | [_], h => by simp [sliceNoSvc] at h
   | [_, _], h => by simp [sliceNoSvc] at h
@@ -4231,12 +6995,12 @@ theorem sliceNoSvc_sound :
   | b0 :: b1 :: b2 :: b3 :: rest, h => by
     unfold sliceNoSvc at h
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨hcur_svc, hcur_sve⟩, hrest⟩ := h
+    obtain ⟨⟨⟨⟨hcur_svc, hcur_sve⟩, hcur_stxr⟩, hcur_stxp⟩, hrest⟩ := h
     obtain ⟨hlen, hrec⟩ := sliceNoSvc_sound rest hrest
     refine ⟨by simp only [List.length_cons]; omega, ?_⟩
     intro off hoff4 h4
     rcases off with _ | _ | _ | _ | k
-    · constructor
+    · refine ⟨?_, ?_, ?_, ?_⟩
       · intro heq
         obtain ⟨hb0, hb1, hb2, hb3⟩ := (word32_eq_svc0_iff b0 b1 b2 b3).mp heq
         subst hb0 hb1 hb2 hb3
@@ -4245,6 +7009,14 @@ theorem sliceNoSvc_sound :
         have hb3 := (word32_sve_op0_iff b0 b1 b2 b3).mp heq
         rw [hb3] at hcur_sve
         cases hcur_sve
+      · intro heq
+        obtain ⟨hb3, hb2, hb1⟩ := (word32_stxr_iff b0 b1 b2 b3).mp heq
+        rw [hb3, hb2, hb1] at hcur_stxr
+        cases hcur_stxr
+      · intro heq
+        obtain ⟨hb3, hb2⟩ := (word32_stxp_iff b0 b1 b2 b3).mp heq
+        rw [hb3, hb2] at hcur_stxp
+        cases hcur_stxp
     · omega
     · omega
     · omega
@@ -4450,11 +7222,36 @@ private theorem keepsFrozen_isLazyFree {m0 m : Memory} {a : BitVec 64}
           injection hvm with hv
           rw [hv]
 
+private theorem loadState_baseline_mem_eq {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = Except.ok s0) :
+    ∃ s0_base : State, img.loadState inputs = Except.ok s0_base ∧ s0_base.mem = s0.mem := by
+  have hguard : ∀ {c : Bool} {e : String} {x y : Except String State} {P : State → Prop},
+      (if c = true then Except.error e else x) = Except.ok s0 →
+      (x = Except.ok s0 → ∃ w, y = Except.ok w ∧ P w) →
+      ∃ w, (if c = true then Except.error e else y) = Except.ok w ∧ P w := by
+    intro c e x y P h hx; cases c
+    · exact hx h
+    · cases h
+  unfold AsmCore.Process.ElfImage.loadState at hload ⊢
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hload ⊢
+  refine hguard hload fun hload => hguard hload fun hload => hguard hload fun hload => ?_
+  cases hst : Arm64.Process.buildInitialStack img inputs with
+  | error e => rw [hst] at hload; cases hload
+  | ok p =>
+    rw [hst] at hload
+    dsimp only at hload ⊢
+    refine hguard hload fun hload => hguard hload fun hload => ?_
+    injection hload with hload
+    subst hload
+    exact ⟨_, rfl, rfl⟩
+
 private theorem entry_pointwise_of_checks
-    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs} {s0 s : State}
+    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 s : State}
     {hdrBytes : List (BitVec 8)} {ePhnum : Nat} {pl : LinkPlacement} {e : CarveEntry}
     (hparse : ElfImage.parse elfBytes = Except.ok img)
-    (hload : img.loadState inputs = Except.ok s0)
+    (hload : img.loadState inputs cpu = Except.ok s0)
     (hkf : s0.mem.KeepsFrozen s.mem)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hmatch : AllSlicesMatch elfBytes e.toSliceTree)
@@ -4470,11 +7267,14 @@ private theorem entry_pointwise_of_checks
       r.vaddr.toNat % 4 = 0 ∧ r.len % 4 = 0 ∧
       ∀ (off : Nat), off % 4 = 0 → off + 4 ≤ r.len →
         s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) ≠ 0xd4000001#32 ∧
-        (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x1e000000#32) ≠ 0x04000000#32) ∧
+        (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+        (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+        (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0xbfe00000#32) ≠ 0x88200000#32) ∧
     (∀ (m : Memory) (dom : BitVec 64 → Bool),
       (∀ a, inFrozenRange r a = true → dom a = true) →
       (∀ a, inFrozenRange r a = true → m.cells a = s.mem.cells a) →
       memPool m dom ⊢ e.loadedCtx pl) := by
+  obtain ⟨s0_base, hload_base, hmem_base⟩ := loadState_baseline_mem_eq hload
   cases e with
   | code fileOff len atom slice =>
     dsimp only [CarveEntry.toSliceTree, CarveEntry.toFrozenRange,
@@ -4486,7 +7286,8 @@ private theorem entry_pointwise_of_checks
     have hreal : codeAtomRealizesSlice atom pl slice = true :=
       fastCodeAtomRealizesSlice_sound hreal_fast
     obtain ⟨hbrk, hslen, _, hpt0⟩ :=
-      phdrMapsFileSlice_rx_sound hparse hload hhdr hmatch.2 hphdr
+      phdrMapsFileSlice_rx_sound hparse hload_base hhdr hmatch.2 hphdr
+    rw [hmem_base] at hpt0
     have hnoWrap : (pl.atomAddr atom.id).toNat + len ≤ 2 ^ 64 :=
       Nat.le_trans hbrk (Nat.le_of_lt img.brkStart.isLt)
     have hpt : ∀ i (hi : i < len),
@@ -4557,7 +7358,8 @@ private theorem entry_pointwise_of_checks
     have hphdr : phdrMapsFileSlice hdrBytes ePhnum fileOff vaddr len 5 2 = true :=
       fastPhdrMapsFileSlice_sound hphdr_fast
     obtain ⟨hbrk, hslen, _, hpt0⟩ :=
-      phdrMapsFileSlice_rx_sound hparse hload hhdr hmatch.2 hphdr
+      phdrMapsFileSlice_rx_sound hparse hload_base hhdr hmatch.2 hphdr
+    rw [hmem_base] at hpt0
     have hnoWrap : vaddr.toNat + len ≤ 2 ^ 64 :=
       Nat.le_trans hbrk (Nat.le_of_lt img.brkStart.isLt)
     have hpt : ∀ i (hi : i < len),
@@ -4624,7 +7426,8 @@ private theorem entry_pointwise_of_checks
     have hreal : dataAtomRealizesSlice atom pl slice = true :=
       fastDataAtomRealizesSlice_sound hreal_fast
     obtain ⟨hbrk, hslen, _, hpt0⟩ :=
-      phdrMapsFileSlice_ro_strict_sound hparse hload hhdr hmatch.2 hphdr
+      phdrMapsFileSlice_ro_strict_sound hparse hload_base hhdr hmatch.2 hphdr
+    rw [hmem_base] at hpt0
     have hnoWrap : (pl.atomAddr atom.id).toNat + len ≤ 2 ^ 64 :=
       Nat.le_trans hbrk (Nat.le_of_lt img.brkStart.isLt)
     have hpt : ∀ i (hi : i < len),
@@ -4681,7 +7484,8 @@ private theorem entry_pointwise_of_checks
       fastPhdrMapsFileSlice_sound hphdr_fast
     have hnorel : atom.relocs = [] := List.isEmpty_iff.mp hnorel_b
     obtain ⟨hbrk, hslen, _, hpt0⟩ :=
-      phdrMapsFileSlice_ro_strict_sound hparse hload hhdr hmatch.2 hphdr
+      phdrMapsFileSlice_ro_strict_sound hparse hload_base hhdr hmatch.2 hphdr
+    rw [hmem_base] at hpt0
     have hreal : dataAtomRealizesSlice atom pl atom.bytes = true :=
       dataAtomRealizesSlice_self_noRelocs hnorel (hslen.trans hlen_eq) halign hbnd
     have hnoWrap : (pl.atomAddr atom.id).toNat + len ≤ 2 ^ 64 :=
@@ -4733,10 +7537,11 @@ private theorem entry_pointwise_of_checks
         ptsTo (pl.atomAddr atom.id) .discarded sl) atom.bytes)
 
 private theorem tree_invariants_of_checks
-    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs} {s0 s : State}
+    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 s : State}
     {hdrBytes : List (BitVec 8)} {ePhnum : Nat} {pl : LinkPlacement}
     (hparse : ElfImage.parse elfBytes = Except.ok img)
-    (hload : img.loadState inputs = Except.ok s0)
+    (hload : img.loadState inputs cpu = Except.ok s0)
     (hkf : s0.mem.KeepsFrozen s.mem)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum)) :
     ∀ (t : CarveTree),
@@ -4753,7 +7558,9 @@ private theorem tree_invariants_of_checks
           r.vaddr.toNat % 4 = 0 ∧ r.len % 4 = 0 ∧
           ∀ (off : Nat), off % 4 = 0 → off + 4 ≤ r.len →
             s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) ≠ 0xd4000001#32 ∧
-            (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x1e000000#32) ≠ 0x04000000#32)) ∧
+            (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x1e000000#32) ≠ 0x04000000#32 ∧
+            (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0x3fe07c00#32) ≠ 0x08007c00#32 ∧
+            (s.mem.read32 (r.vaddr + BitVec.ofNat 64 off) &&& 0xbfe00000#32) ≠ 0x88200000#32)) ∧
       (∀ (m : Memory) (dom : BitVec 64 → Bool),
         (∀ a, dom a = true →
           (m.perm a = some Perm.rx ∨ m.perm a = some Perm.ro) ∧ m.isLazyFree a = false) →
@@ -4824,11 +7631,12 @@ private theorem add_sub_toNat_eq {v a : BitVec 64} (hle : v.toNat ≤ a.toNat) :
     3. `memPool m (inFrozenRanges ranges) ⊢ |==> t.loadedCtx pl` for every memory `m` agreeing with
        `s.mem` on `inFrozenRanges ranges`. -/
 theorem carveTree_sound
-    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs} {s0 s : State}
+    {elfBytes : List (BitVec 8)} {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 s : State}
     {hdrBytes : List (BitVec 8)} {ePhnum : Nat}
     {pl : LinkPlacement} {t : CarveTree} {ranges : List FrozenRange}
     (hparse : ElfImage.parse elfBytes = Except.ok img)
-    (hload : img.loadState inputs = Except.ok s0)
+    (hload : img.loadState inputs cpu = Except.ok s0)
     (hkf : s0.mem.KeepsFrozen s.mem)
     (hsliceTree : checkSliceTree elfBytes
       (.node (.leaf 0 (64 + 56 * ePhnum) hdrBytes) t.toSliceTree) = true)
@@ -5146,6 +7954,7 @@ theorem applyHookReturn_agrees_of_maskedPostRel {ρ : Nat → BitVec 64}
     (fun sa ra hsm hun hmw => by
       simp only [AsmCore.Mem.read8, hrel.mem_outside ra (hmem_outside sa ra hsm hun hmw)])
     (hrel.icache_synced h0.icacheSynced)
+    hrel.cpu_eq (hrel.mp_eq h0.pendingMovprfx)
 
 end Arm64PartialFastState
 

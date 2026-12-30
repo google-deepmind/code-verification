@@ -12,9 +12,8 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Pure.HashbrownPool
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinInit
 public import VerifiedLibraries.RustStd.Proofs.IfaceBase
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 
@@ -36,7 +35,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 /-! ## 1. Step-Indexed `malloc` / `__rdl_alloc` & Generic-Heap `__rdl_realloc` -/
 
@@ -735,6 +734,7 @@ theorem stdin_initialize_incomplete_custom_atom_ok {onExit : ProcessOutcome → 
       rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom pl)
     (hcode_cas : ctx ⊢ CodeAtomLoaded aarch64_cas4_acqAtom pl)
     (hcode_swp : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hvtab : ctx ⊢ RODataAtomLoaded stdinInitVtableDataAtom pl)
     (hsym_once :
       pl.symAddr "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call" =
@@ -804,7 +804,7 @@ theorem stdin_initialize_incomplete_custom_atom_ok {onExit : ProcessOutcome → 
     (pl.atomAddr stdinInitClosureAtom.id) dqLse .discarded lseFlag (32 + allocStackNeed)
     (stdinInitClosureCustomPre pl heapPre (rb.sp - 48#64 + 16#64) (rb.sp - 48#64))
     (stdinInitClosureCustomPost pl m heapPost (rb.sp - 48#64 + 16#64) (rb.sp - 48#64))
-    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp
+    hsym_once hsym_cas hsym_swp hcode_once hcode_cas hcode_swp hlse
     hven_once_60 hven_once_1f4 hven_once_124 hclos_ok
   let callSpec31 := onceCallIncompleteSpec (pl.symAddr "__aarch64_have_lse_atomics")
     (stdinInstanceAddr pl + 48#64) (rb.sp - 48#64 + 16#64)
@@ -889,6 +889,7 @@ theorem stdin_initialize_incomplete_pool_atom_ok {onExit : ProcessOutcome → Pr
     (physAvail slotsAvail allocStackNeed : Nat)
     (hpl : RustStdPlacement pl)
     (hcode_rs : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hshim : AbiCallOk onExit
       (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
       ctx rustNoAllocShimSpec)
@@ -926,7 +927,7 @@ theorem stdin_initialize_incomplete_pool_atom_ok {onExit : ProcessOutcome → Pr
     (initHeap 1 (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP))
     dqLse lseFlag allocStackNeed
-    hcode hcode_clos hcode_out72 hcode_out31 hcode_once hcode_cas hcode_swp hvtab
+    hcode hcode_clos hcode_out72 hcode_out31 hcode_once hcode_cas hcode_swp hlse hvtab
     hpl.sym_once_call hpl.sym_cas4_acq hpl.sym_swp4_rel
     hpl.ven_stdin_init_out72 hpl.ven_stdin_init_out31 hpl.ven_out31_10
     hpl.ven_stdin_clos_shim hpl.ven_stdin_clos_alloc
@@ -1080,6 +1081,7 @@ theorem stdin_first_pool_init_rust_sym_ok {onExit : ProcessOutcome → Prop} {pl
     (physAvail slotsAvail allocStackNeed : Nat)
     (hpl : RustStdPlacement pl)
     (hcode_rs : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hshim : AbiCallOk onExit
       (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
       ctx rustNoAllocShimSpec)
@@ -1092,7 +1094,7 @@ theorem stdin_first_pool_init_rust_sym_ok {onExit : ProcessOutcome → Prop} {pl
   have hcode : ctx ⊢ CodeAtomLoaded stdinAtom pl :=
     Entails.trans hcode_rs (by dsimp only [RustStdCodeCtx]; sep_cancel)
   have hinit_pool := stdin_initialize_incomplete_pool_atom_ok m initHeap dqLse lseFlag
-    physAvail slotsAvail allocStackNeed hpl hcode_rs hshim halloc
+    physAvail slotsAvail allocStackNeed hpl hcode_rs hlse hshim halloc
   have hinit : AbiCallOk onExit (pl.atomAddr stdinInitializeAtom.id) ctx
       (stdinInitializeIncompleteCustomSpec pl m
         (⌜Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
@@ -1141,6 +1143,7 @@ theorem stdin_first_pool_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (physAvail slotsAvail allocStackNeed : Nat)
     (hpl : RustStdPlacement pl)
     (hcode_rs : ctx ⊢ RustStdCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hextra : ctx ⊢ extraCtx)
     (hfwd : RustStdAllocShimFwd onExit pl extraCtx)
     (halloc01 : ∀ pa sa : Nat,
@@ -1153,7 +1156,7 @@ theorem stdin_first_pool_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have hrdl_ok := rdl_alloc_init_step_sym_ok initHeap m.Block 0 physAvail slotsAvail allocStackNeed
     hpl.sym_rdl_alloc hrdl_code hpl.ven_rdl_alloc (halloc01 physAvail slotsAvail)
   exact stdin_first_pool_init_rust_sym_ok m initHeap dqLse lseFlag
-    physAvail slotsAvail allocStackNeed hpl hcode_rs
+    physAvail slotsAvail allocStackNeed hpl hcode_rs hlse
     (AbiCallOk.mono_ctx hextra hfwd.no_alloc_shim_ok)
     (hfwd.rust_alloc_fwd hextra hrdl_ok)
 

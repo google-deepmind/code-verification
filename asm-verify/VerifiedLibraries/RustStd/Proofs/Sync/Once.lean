@@ -14,10 +14,8 @@ public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 import VerifiedLibraries.RustStd.Proofs.Sync.OnceV4
 
 /-!
@@ -149,7 +147,7 @@ theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom.id)
       ctx
       (onceCallCompleteSpec oncePtr) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.SyncV4 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.SyncV4 in
   let envCtx : Arm64EnvCtx :=
     { symAddr := fun _ => 0#64
       calls := fun _ _ _ => False
@@ -178,16 +176,15 @@ theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     refine pure_sepConj_elim_left fun ⟨hx0, honce_al⟩ => ?_
     refine pure_sepConj_elim_left fun hab0_bnd => ?_
     -- Block 0: assert aligned, loadAtm 0#32, branch on (x1 &&& 1) != 0
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     refine wpOps_assert_erased (A := arm64V4Arch)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool, hx0]
           exact bv64_and3_eq_zero_of_mod4 honce_al) ?_
     refine wpOps_loadAtm_ptsTo_erased (A := arm64V4Arch) (a := oncePtr) (dq := .full) (bs := leBytes32 0#32)
       (by simp [envGet, hx0]) (by simp [leBytes32]) ?_
     rw [val_decodeLE_w32]
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     have hpt0 : ptsTo oncePtr .full (leBytes32 0#32) = ptsToU32 oncePtr .full Pure.ONCE_COMPLETE := rfl
     rw [hpt0]
     have hret6 : (ptsToU32 oncePtr .full Pure.ONCE_COMPLETE ∗ ptsToUninit (ab 0) 24) ⊢
@@ -195,8 +192,7 @@ theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
           (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
           (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
           (fun out _ => onExit out) 6 [] := by
-      wp_erased_enter
-      wp_erased_term
+      prog_steps_block
       dsimp only [postV4]
       refine Entails.trans ?_ (bupd_intro _)
       refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0) 24 ∗ ptsToU32 oncePtr .full Pure.ONCE_COMPLETE) ?_
@@ -204,26 +200,14 @@ theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     cases ((rb.x1 &&& 1#64) != 0#64)
     · simp only [Bool.false_eq_true, ↓reduceIte]
       -- Block 1 → Block 7 → Block 8 → Block 6
-      wp_erased_enter
-      wp_erased_term
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_right_of_eq_false _ _ (by decide)]
-      wp_erased_enter
-      wp_erased_term
-      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      prog_steps_block
+      prog_steps_block
+      prog_steps_block
       exact hret6
     · simp only [↓reduceIte]
       -- Block 2 → Block 4 → Block 6
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_left_of_eq_true _ _ (by decide)]
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_left_of_eq_true _ _ (by decide)]
+      prog_steps_block
+      prog_steps_block
       exact hret6
   · intro pc'
     dsimp only [onceCallCompleteSpec]
@@ -281,7 +265,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       ctx
       (onceCallIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
         dqLse dqVtab lseFlag closureStack closurePre closurePost) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.SyncV4 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.SyncV4 in
   let casV4 : V4CallSpec SepProp :=
     { cc := ccId_gpr 3 1
       pre := fun args =>
@@ -408,14 +392,14 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
           [.int .w64 sb, .int .w64 oncePtr, .int .w64 closurePtr, .int .w64 vtablePtr] := by
       intro sb
       rw [ptsToUninit_split_24_4_1_19 (ab 0)]
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_load
-      wp_erased_pure
-      wp_erased_store
-      wp_erased_pure
-      wp_erased_store
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 128
+      prog_load
+      prog_pure_n 128
+      prog_store
+      prog_pure_n 128
+      prog_store
+      prog_pure_n 128
       refine wpOps_callInd_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (spec := fnV4)
         (F := ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
@@ -423,7 +407,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
           ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING)
         (by exact ⟨rfl, rfl, rfl⟩) ?_ ?_
       · simp only [fnV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          List.getElem?_cons_succ, Option.getD_some, List.map, Val.encodeLE,
           arm64V4Arch_logic_sepConj]
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢ closurePre ∗
@@ -435,9 +419,9 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         rw [arm64V4Arch_logic_sepConj]
         rcases fnRets with _ | _
         · dsimp only [fnV4]
-          wp_erased_pure
-          wp_erased_load
-          wp_erased_pure
+          prog_pure_n 128
+          prog_load
+          prog_pure_n 128
           refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
             (spec := swpV4)
             (F := ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
@@ -445,7 +429,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
               closurePost)
             (Or.inr ⟨rfl, rfl, rfl⟩) ?_ ?_
           · simp only [swpV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-              List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+              List.getElem?_cons_succ, Option.getD_some, List.map,
               arm64V4Arch_logic_sepConj]
             change _ ⊢ _
             refine Entails.trans (by sep_perm : _ ⊢
@@ -462,7 +446,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
               | int srw swpVal => cases srw with
                 | w64 =>
                   simp only [swpV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                    List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+                    List.getElem?_cons_succ, Option.getD_some, List.map]
                   refine Entails.trans (by sep_perm : _ ⊢
                     ⌜swpVal = Pure.ONCE_RUNNING.zeroExtend 64⌝ ∗
                     (ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
@@ -472,12 +456,9 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
                   refine pure_sepConj_elim_left fun hswpEq => ?_
                   have hswp1 : swpVal = 1#64 := hswpEq
                   subst hswp1
-                  wp_erased_pure
-                  wp_erased_term
-                  rw [ite_eq_left_of_eq_true _ _ (by decide)]
+                  prog_steps_block
                   -- Block 10: ret []
-                  wp_erased_enter
-                  wp_erased_term
+                  prog_steps_block
                   refine Entails.trans (sepConj_mono_left _ (reclaim_once_state24 (ab 0) 0#32 (sb.truncate 8))) ?_
                   refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
                   dsimp only [postV4]
@@ -489,41 +470,33 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
             · dsimp only [swpV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
         · dsimp only [fnV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
     -- Block 0: assert aligned, loadAtm 3#32, branch on (x1 &&& 1) != 0
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     refine wpOps_assert_erased (A := arm64V4Arch)
       (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool, hx0]
           exact bv64_and3_eq_zero_of_mod4 honce_al) ?_
     refine wpOps_loadAtm_ptsTo_erased (A := arm64V4Arch) (a := oncePtr) (dq := .full) (bs := leBytes32 3#32)
       (by simp [envGet, hx0]) (by simp [leBytes32]) ?_
     rw [val_decodeLE_w32]
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     have hpt3 : ptsTo oncePtr .full (leBytes32 3#32) = ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE := rfl
     rw [hpt3]
-    simp only [BitVec.zero_or, hx0, hx2, hx3]
+    simp only [hx0, hx2, hx3]
     cases ((rb.x1 &&& 1#64) != 0#64)
     · -- Arm 2: ignore_poisoning = false -> Block 1 -> 11 -> 14 -> 15 (CAS) -> 17 -> 8
       simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter
-      wp_erased_term
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_left_of_eq_true _ _ (by decide)]
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      prog_steps_block
+      prog_steps_block
+      prog_steps_block
       -- Block 15: call CAS(3, 1, oncePtr) -> 17 -> 8
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 128
       refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (spec := casV4)
         (F := ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)
         (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
       · simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          List.getElem?_cons_succ, Option.getD_some, List.map,
           arm64V4Arch_logic_sepConj]
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢
@@ -537,7 +510,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
           | int crw casVal => cases crw with
             | w64 =>
               simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+                List.getElem?_cons_succ, Option.getD_some, List.map]
               refine Entails.trans (by sep_perm : _ ⊢
                 ⌜casVal = Pure.ONCE_INCOMPLETE.zeroExtend 64⌝ ∗
                 (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING ∗
@@ -545,32 +518,25 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
               refine pure_sepConj_elim_left fun hcasEq => ?_
               have hcas3 : casVal = 3#64 := hcasEq
               subst hcas3
-              wp_erased_pure
-              wp_erased_term
-              rw [ite_eq_left_of_eq_true _ _ (by decide)]
+              prog_steps_block
               -- Block 17 -> Block 8
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               exact hBlock8 0#64
             | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
           | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
         · dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
     · -- Arm 1: ignore_poisoning = true -> Block 2 -> 3 (CAS) -> 7 -> 8
       simp only [↓reduceIte]
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      prog_steps_block
       -- Block 3: call CAS(3, 1, oncePtr) -> 7 -> 8
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 128
       refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (spec := casV4)
         (F := ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)
         (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
       · simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          List.getElem?_cons_succ, Option.getD_some, List.map,
           arm64V4Arch_logic_sepConj]
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢
@@ -584,7 +550,7 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
           | int crw casVal => cases crw with
             | w64 =>
               simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+                List.getElem?_cons_succ, Option.getD_some, List.map]
               refine Entails.trans (by sep_perm : _ ⊢
                 ⌜casVal = Pure.ONCE_INCOMPLETE.zeroExtend 64⌝ ∗
                 (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING ∗
@@ -592,13 +558,9 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
               refine pure_sepConj_elim_left fun hcasEq => ?_
               have hcas3 : casVal = 3#64 := hcasEq
               subst hcas3
-              wp_erased_pure
-              wp_erased_term
-              rw [ite_eq_left_of_eq_true _ _ (by decide)]
+              prog_steps_block
               -- Block 7 -> Block 8
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               exact hBlock8 _
             | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
           | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
@@ -670,6 +632,7 @@ theorem once_call_incomplete_builtins_sym_ok {onExit : ProcessOutcome → Prop} 
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom pl)
     (hcode_cas : ctx ⊢ CodeAtomLoaded aarch64_cas4_acqAtom pl)
     (hcode_swp : ctx ⊢ CodeAtomLoaded aarch64_swp4_relAtom pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hven_cas1 :
       pl.veneerAt
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom.id 0x60 = none)
@@ -691,8 +654,10 @@ theorem once_call_incomplete_builtins_sym_ok {onExit : ProcessOutcome → Prop} 
   once_call_incomplete_sym_ok (pl.symAddr "__aarch64_have_lse_atomics")
     oncePtr closurePtr vtablePtr fnPtr dqLse dqVtab lseFlag closureStack closurePre closurePost
     hsym hcode hven_cas1 hven_cas2 hven_swp
-    (AbiCallOk.mono_ctx hcode_cas (aarch64_cas4_acq_sym_ok dqLse lseFlag Pure.ONCE_INCOMPLETE hsym_cas))
-    (AbiCallOk.mono_ctx hcode_swp (aarch64_swp4_rel_sym_ok dqLse lseFlag Pure.ONCE_RUNNING hsym_swp))
+    (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hcode_cas hlse)
+      (aarch64_cas4_acq_sym_ok dqLse lseFlag Pure.ONCE_INCOMPLETE hsym_cas))
+    (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hcode_swp hlse)
+      (aarch64_swp4_rel_sym_ok dqLse lseFlag Pure.ONCE_RUNNING hsym_swp))
     hfn
 
 end VerifiedLibraries.RustStd

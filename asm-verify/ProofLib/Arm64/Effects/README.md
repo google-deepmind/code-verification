@@ -1,4 +1,4 @@
-# `ProofLib/Effects`: Constant-Time, Memory-Access Bounds, & Syscall-Equivalence Proof Library
+# `ProofLib/Arm64/Effects`: Constant-Time, Memory-Access Bounds, & Syscall-Equivalence Proof Library
 
 > [!NOTE]
 > **Experimental (constant-time specs & bridges):** Constant-time specifications ([`Specs/Dsl/Ct.lean`](../../../Specs/Dsl/Ct.lean)), leakage contracts, and the `SubroutineCt*` proof bridges in this directory are **experimental** and under active review — interfaces may change.
@@ -18,6 +18,9 @@
 | [`SubroutineCt.lean`](SubroutineCt.lean) | 0-TCB adequacy bridge from `ReachesEff` / `FnSpecEffAt` into `Specs.Dsl.Ct` (`subroutine_ct_with`, `ComputesCT`, `ElfLib.{uniqueSubroutineCt,computesCt,rustComputesCt}`) across all three `LeakageModel`s (`.armFeatDit`, `.armFeatDitPlusFmov`, `.classicCt`) and `EnvModel.{noSyscalls,linuxAlloc,linuxAllocRand}`, plus metadata-preserving `patchRwBytesOnly` / `totalOnSecrets_of_patchRw` and pigeonhole `exists_validMmapAddr_avoiding_ranges` |
 | [`SubroutineCtDeclass.lean`](SubroutineCtDeclass.lean) | Opt-in compositional proof bridge for `Specs.Dsl.Ct` static breakpoint-splicing declassification (`DeclassReaches` combinators, `AllocOracle.shift` / `phase2_linuxAlloc_adapter`, `Mem.writeBytes` & `spliceCopies?` multi-buffer framing, single-`.branch` / single-`.value` / multi-cut phase theorems; not imported by `ProofLib.Arm64.Effects`) |
 | [`SubroutineCtAlloc.lean`](SubroutineCtAlloc.lean) | Opt-in oracle-coupled `EnvModel.linuxAlloc` / `EnvModel.linuxAllocRand` and single-branch declassification bridge (`AllocVmPub`, `AllocCtExec`, `AllocCtExecRand`, `ReachesEffHistInv`, `computesCt_linuxAlloc_of_allocCtExec`, `computesCt_linuxAllocRand_of_allocCtExecRand`, `computesCt_linuxAlloc_of_reachesEffHistInv`, `computesCtDeclass_linuxAlloc_of_single_branch_alloc`, `computesCTDeclass_ofProgram_of_single_branch_reachesEff`, `elfLib_computesCtDeclass_of_fastCheck`) for non-fixed `SYS_mmap`, moving `SYS_mremap`, `SYS_munmap`, and strictly demonic `SYS_getrandom` |
+| [`SubroutineCtExt.lean`](SubroutineCtExt.lean) | Opt-in extensions for secret randomness tapes (`getrandomBytesDrawn`, `ModelStepReaches.lift_withRandTape`, `DeclassReaches.lift_withRandTape`, `computesCTRand_of_noGetrandom`), register/stack scrubbing (`ScrubPolicy.zeroSnapshot`), and stateful/streaming CT (`StreamingSpec`, `StreamingCt`, `StreamingCt.updateSchedule_traces`) |
+
+*(See also [`../CT.lean`](../CT.lean) for ISA-level certified functional-to-CT lifting [`checkCtAuto`/`checkCtBytes`, `computesCt_of_{subroutine_ok,abiCallOk}_ct_lift`, `elfLib_computesCt_of_subroutine_ok_ct_lift`], [`../V5/CtLift.lean`](../V5/CtLift.lean) for V5 `.erased` → `.traced` CT lifting [`checkV4FnCt`, `ctFnSpecAt_of_{wpFnTerm,bufReaches}_ct`], and [`../ABI/Frame/EffectsBridge.lean`](../ABI/Frame/EffectsBridge.lean) for certified CT prologue/epilogue frame stripping [`reachesEff_of_frameCert_ct_bytes`, `fnSpecEffAt_of_frameCert_ct`].)*
 
 ## Orthogonal Effect-Channel Resources
 

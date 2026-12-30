@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.F128.Atoms
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 import ProofLib.Arm64.ABI.FrameAuto
@@ -655,20 +656,6 @@ private theorem f64_subnormal_hi_lo (d : BitVec 64)
 
 /-! ## 2. `__extenddftf2` (`47` insns, `stackNeed = 32`, `0` relocs) -/
 
-public section
-
-/-- `compiler_rt` `__extenddftf2(d)` contract: exact widening conversion from `binary64` (`d0`)
-    to `binary128` (`q0`). -/
-@[expose] def extenddftf2Spec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.simd.v0 = f64ToF128 (rb.simd.v0.truncate 64)⌝
-
-#derive_abi_frames extenddftf2Spec
-
-end
-
 private def extenddftf2V4Spec : V4CallSpec SepProp where
   cc := 0
   pre := fun args => ⌜∃ v0 : BitVec 128, args = [.v128 v0]⌝
@@ -1041,20 +1028,6 @@ private theorem f32_subnormal_hi_lo (s : BitVec 32)
     rw [← Nat.pow_add, show (48 - k) + 64 = 112 - k by omega]
   rw [Nat.add_mul, Nat.mul_assoc, hp1, Nat.mul_assoc, hp2]
 
-public section
-
-/-- `compiler_rt` `__extendsftf2(s)` contract: exact widening conversion from `binary32` (`s0`)
-    to `binary128` (`q0`). -/
-@[expose] def extendsftf2Spec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.simd.v0 = f32ToF128 (rb.simd.v0.truncate 32)⌝
-
-#derive_abi_frames extendsftf2Spec
-
-end
-
 private def extendsftf2V4Spec : V4CallSpec SepProp where
   cc := 0
   pre := fun args => ⌜∃ v0 : BitVec 128, args = [.v128 v0]⌝
@@ -1219,32 +1192,6 @@ theorem extendsftf2_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
 end
 
 /-! ## 4. `frexpl` (`67` insns, `stackNeed = 80 + unordStack`, `1` `.sym "__unordtf2"` call reloc) -/
-
-public section
-
-/-- Callee contract for `__unordtf2(a, b)` required by `frexpl` (`stackNeed` parameterized so
-    `Extend.lean` stays independent of any sibling proof module). -/
-@[expose] def frexplUnordCalleeSpec (unordStack : Nat := 48) : AbiSpec where
-  stackNeed := unordStack
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.x0 = f128Unord rb.simd.v0 rb.simd.v1⌝
-
-#derive_abi_frames frexplUnordCalleeSpec
-
-/-- Musl / Zig 0.17.1 `frexpl(long double x, int *e)` contract: stores the base-2 exponent
-    `(frexplModel x).2` at `*e` and returns `(frexplModel x).1` in `q0`. -/
-@[expose] def frexplSpec (ePtr : BitVec 64) (oldE : BitVec 32)
-    (unordStack : Nat := 48) : AbiSpec where
-  stackNeed := 80 + unordStack
-  pre := fun rb => ⌜rb.x0 = ePtr⌝ ∗ ptsToU32 ePtr .full oldE
-  post := fun rb rb' =>
-    ptsToU32 ePtr .full (frexplModel rb.simd.v0).2 ∗
-      ⌜rb'.simd.v0 = (frexplModel rb.simd.v0).1⌝
-
-#derive_abi_frames frexplSpec
-
-end
 
 private def frexplUnordV4Spec : V4CallSpec SepProp where
   cc := 1

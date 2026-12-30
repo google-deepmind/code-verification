@@ -275,22 +275,26 @@ theorem vm_mmap_fixed_and_madvise_lifecycle
   rw [show (CodeAtomLoaded vmMmapFixedMadviseAtom pl ∗
         (regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗ anonRange rb0.x0 4096)) =
       (CodeAtomLoaded vmMmapFixedMadviseAtom pl ∗
-        regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗ anonRange rb0.x0 4096) by ac_rfl]
+        regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗
+        anonRange rb0.x0 (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗ emp) by
+        rw [hpg4k]; simp only [sepConj_emp]; ac_rfl]
   refine Reaches.step_sys_madvise_noop_ptsTo_in_ctx hcode2 halign2
     rfl (by dsimp only; decide) hpg (by dsimp only; decide)
     (by dsimp only; rw [hpg4k]; exact hlim) (by dsimp only; rw [hlen4k, hpg4k]) ?_
-  rw [atomAddr_off_add4]
+  rw [hpg4k, sepConj_emp, atomAddr_off_add4]
   sym_steps
   -- Offset 60: `SYS_madvise(..., MADV_NOHUGEPAGE = 15)`
   refine with_svc_word vmMmapFixedMadviseAtom 60 fun hcode3 halign3 => ?_
   rw [show (CodeAtomLoaded vmMmapFixedMadviseAtom pl ∗
         (regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗ anonRange rb0.x0 4096)) =
       (CodeAtomLoaded vmMmapFixedMadviseAtom pl ∗
-        regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗ anonRange rb0.x0 4096) by ac_rfl]
+        regsOwn _ ∗ ptsTo rb0.x0 .full (List.replicate 4096 0#8) ∗
+        anonRange rb0.x0 (Arm64.pageAlignUp (4096#64 : BitVec 64).toNat) ∗ emp) by
+        rw [hpg4k]; simp only [sepConj_emp]; ac_rfl]
   refine Reaches.step_sys_madvise_noop_ptsTo_in_ctx hcode3 halign3
     rfl (by dsimp only; decide) hpg (by dsimp only; decide)
     (by dsimp only; rw [hpg4k]; exact hlim) (by dsimp only; rw [hlen4k, hpg4k]) ?_
-  rw [atomAddr_off_add4]
+  rw [hpg4k, sepConj_emp, atomAddr_off_add4]
   sym_steps
   -- Offset 72: `SYS_madvise(..., MADV_FREE = 8)` -> `ptsToLazyFree`
   refine with_svc_word vmMmapFixedMadviseAtom 72 fun hcode4 halign4 => ?_
@@ -368,11 +372,13 @@ theorem vm_munmap_lazyFree_surface_test
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem 4096 ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToLazyFree rb.x0 4096 ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ ptsToLazyFree rb.x0 4096 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (4096 / PAGE_SIZE) ∗ R) post := by
   have hpg4k : Arm64.pageAlignUp rb.x1.toNat = 4096 := by rw [hlen]; decide
-  have hreg : MunmapRegion (ptsToLazyFree rb.x0 4096) rb.x0
+  have hreg : MunmapRegion (ptsToLazyFree rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) rb.x0
       (Arm64.pageAlignUp rb.x1.toNat) (Arm64.pageAlignUp rb.x1.toNat) := by
     rw [hpg4k]; exact MunmapRegion.lazyFree rb.x0 4096 (by decide)
+  rw [← hpg4k]
   refine Reaches.step_sys_munmap_in_ctx hcode halign hnr hpg
     (by rw [hlen]; decide) (by rw [hpg4k]; exact hlim) hreg ?_
   simpa only [hpg4k] using hcont
@@ -401,7 +407,9 @@ theorem test_step_sys_mremap_maymove_shrink_vma_at
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗
          ptsTo newBase .full (bs.take 4096) ∗
          ptsToUninit (newBase + BitVec.ofNat 64 (bs.take 4096).length) (4096 - (bs.take 4096).length) ∗
-         anonRange newBase 4096 ∗ vmaTokenAt g newBase 4096 ∗
+         anonRange newBase 4096 ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (4096 / PAGE_SIZE) ∗
+         vmaTokenAt g newBase 4096 ∗
          physMem 4096 ∗ vaSlotsAt g 2 ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
       errRet = -ENOMEM ∨ errRet = EFAULT_RET →
@@ -409,11 +417,15 @@ theorem test_step_sys_mremap_maymove_shrink_vma_at
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (8192 - bs.length) ∗
-         anonRange rb.x0 8192 ∗ vmaTokenAt g rb.x0 8192 ∗ vaSlotsAt g 2 ∗ R) post) :
+         anonRange rb.x0 8192 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (8192 / PAGE_SIZE) ∗
+         vmaTokenAt g rb.x0 8192 ∗ vaSlotsAt g 2 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (8192 - bs.length) ∗
-       anonRange rb.x0 8192 ∗ vmaTokenAt g rb.x0 8192 ∗ vaSlotsAt g 2 ∗ R) post := by
+       anonRange rb.x0 8192 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (8192 / PAGE_SIZE) ∗
+       vmaTokenAt g rb.x0 8192 ∗ vaSlotsAt g 2 ∗ R) post := by
   have hold_al : Arm64.pageAlignUp rb.x1.toNat = 8192 := by rw [hold]; decide
   have hnew_al : Arm64.pageAlignUp rb.x2.toNat = 4096 := by rw [hnew]; decide
   have hnew_slot : Arm64.pageAlignUp rb.x2.toNat ≤ g.slotBytes := by
@@ -450,18 +462,22 @@ theorem test_step_sys_mremap_shrink_zero
         (ctx ∗ regsOwn { rb with x0 := rb.x0 } ∗
          ptsTo rb.x0 .full (bs.take 4096) ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 (bs.take 4096).length) (4096 - (bs.take 4096).length) ∗
-         anonRange rb.x0 4096 ∗ physMem 4096 ∗ R) post)
+         anonRange rb.x0 4096 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (4096 / PAGE_SIZE) ∗
+         physMem 4096 ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
       errRet = -ENOMEM ∨ errRet = EFAULT_RET →
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (8192 - bs.length) ∗
-         anonRange rb.x0 8192 ∗ R) post) :
+         anonRange rb.x0 8192 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (8192 / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (8192 - bs.length) ∗
-       anonRange rb.x0 8192 ∗ R) post := by
+       anonRange rb.x0 8192 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (8192 / PAGE_SIZE) ∗ R) post := by
   have hold_al : Arm64.pageAlignUp rb.x1.toNat = 8192 := by rw [hold]; decide
   have hnew_al : Arm64.pageAlignUp rb.x2.toNat = 4096 := by rw [hnew]; decide
   simpa only [hold_al, hnew_al] using
@@ -503,14 +519,10 @@ theorem test_step_sys_madvise_wipeonfork_and_keeponfork
       Reaches.step_sys_madvise_wipeonfork_ptsTo_in_ctx hcode halign hnr hw hpg
         (by rw [hlen]; decide) (by rw [hpg4k]; exact hlim) (by rw [hpg4k]; exact hbs)
         (by simpa only [hpg4k] using hcont_wipe hw)
-  · rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 4096 ∗ R) =
-        (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ (anonRange rb.x0 4096 ∗ R)) by ac_rfl]
-    refine Reaches.step_sys_madvise_noop_ptsTo_in_ctx hcode halign hnr
-      (by rw [hk]; rfl) hpg (by rw [hlen]; decide) (by rw [hpg4k]; exact hlim)
-      (by rw [hpg4k]; exact hbs) ?_
-    rw [show (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ ptsTo rb.x0 .full bs ∗ (anonRange rb.x0 4096 ∗ R)) =
-        (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 4096 ∗ R) by ac_rfl]
-    exact hcont_keep hk
+  · simpa only [hpg4k] using
+      Reaches.step_sys_madvise_noop_ptsTo_in_ctx hcode halign hnr
+        (by rw [hk]; rfl) hpg (by rw [hlen]; decide) (by rw [hpg4k]; exact hlim)
+        (by rw [hpg4k]; exact hbs) (by simpa only [hpg4k] using hcont_keep hk)
 
 /-- Positive test: `step_sys_madvise_invalid_advice_in_ctx` steps invalid `W2` advice (`-1` with
     arbitrary upper 32 bits in `X2`) to `-EINVAL` without alignment, length, or memory tokens. -/
@@ -592,5 +604,63 @@ addr : BitVec 64
 example (addr : BitVec 64) :
     anonRange addr 4096 ⊢ anonRange addr 8192 := by
   sep_cancel
+
+/-! ## 6. `mappedPageTok` / `mappedPageRange` & `SYS_munmap` Authority Regression Tests -/
+
+theorem test_mappedPageTok_excl (p : Nat) :
+    (mappedPageTok p ∗ mappedPageTok p) ⊢ ⌜False⌝ :=
+  mappedPageTok_excl p
+
+theorem test_mappedPageRange_add (base a b : Nat) :
+    mappedPageRange base (a + b) = (mappedPageRange base a ∗ mappedPageRange (base + a) b) :=
+  mappedPageRange_add base a b
+
+theorem test_mappedPageRange_split_bytes :
+    mappedPageRange ((0x10000#64 : BitVec 64).toNat / PAGE_SIZE) ((4096 + 8192) / PAGE_SIZE) =
+      (mappedPageRange ((0x10000#64 : BitVec 64).toNat / PAGE_SIZE) (4096 / PAGE_SIZE) ∗
+       mappedPageRange ((0x10000#64 + BitVec.ofNat 64 4096).toNat / PAGE_SIZE) (8192 / PAGE_SIZE)) :=
+  mappedPageRange_split_bytes (addr := 0x10000#64) (n1 := 4096) (n2 := 8192)
+    (by decide) (by decide) (by decide) (by decide)
+
+/-- Positive test: `step_sys_munmap` accepts `ptsToUninit` paired with `mappedPageRange`. -/
+theorem test_step_sys_munmap_with_mappedPageRange
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (rb : MachineRegs)
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MUNMAP)
+    (hpg : rb.x0.toNat % PAGE_SIZE = 0)
+    (hlen : rb.x1 = 4096#64)
+    (hlim : rb.x0.toNat + 4096 ≤ USER_VA_LIMIT) :
+    Reaches onExit pc
+      (codeAt pc (leBytes32 svc0InstrWord) ∗
+        (regsOwn rb ∗ ptsToUninit rb.x0 4096 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (4096 / PAGE_SIZE)))
+      (fun pc' => ⌜pc' = pc + 4#64⌝ ∗
+        (regsOwn { rb with x0 := 0#64 } ∗ physMem 4096)) := by
+  have hpg4k : Arm64.pageAlignUp rb.x1.toNat = 4096 := by rw [hlen]; decide
+  have hreg : MunmapRegion (ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) rb.x0
+      (Arm64.pageAlignUp rb.x1.toNat) (Arm64.pageAlignUp rb.x1.toNat) := by
+    rw [hpg4k]; exact MunmapRegion.uninit rb.x0 4096 (by decide)
+  rw [← hpg4k]
+  exact Reaches.step_sys_munmap halign hnr hpg (by rw [hlen]; decide) (by rw [hpg4k]; exact hlim) hreg
+
+-- Negative test: `ptsToUninit` alone cannot satisfy `step_sys_munmap`'s `mappedPageRange` requirement.
+/--
+error: unsolved goals
+addr : BitVec 64
+⊢ emp ⊢ mappedPageRange (addr.toNat / PAGE_SIZE) 1
+-/
+#guard_msgs in
+example (addr : BitVec 64) :
+    ptsToUninit addr 4096 ⊢ (ptsToUninit addr 4096 ∗ mappedPageRange (addr.toNat / PAGE_SIZE) 1) := by
+  sep_cancel
+
+-- Negative test: `mappedPageTok` is module-sealed.
+/--
+error: Tactic `unfold` failed to unfold `mappedPageTok` in
+  mappedPageTok p = mappedPageTok p
+-/
+#guard_msgs in
+example (p : Nat) : mappedPageTok p = mappedPageTok p := by
+  unfold mappedPageTok
 
 end AtomSep.Testing

@@ -125,7 +125,6 @@ private theorem clear_growthLeft_arith {k : Nat} (hk2 : 2 ≤ k) (hk30 : k ≤ 3
 
 public section
 
-set_option maxRecDepth 4000 in
 /-- Whole-atom ProofLib V5 proof of `hashbrown_clear`. -/
 theorem hbClear_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -192,9 +191,9 @@ theorem hbClear_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       subst hmNil
       refine wpProgCall_enter_noAllocas (A := x86V4Arch) (MidProg.lookup_add_eq _ _ _) rfl rfl fun ab _ => ?_
       unfold rawMapHdrOwn X86.ptsToU64
-      prog_steps
+      prog_steps_block
       rw [hZero]; simp only [beq_self_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       refine X86.Entails.trans ?_ (X86.sepExists_intro _ entries)
       refine X86.pure_sepConj_intro_left ⟨rfl, Nat.le_refl _⟩ ?_
       refine X86.Entails.trans ?_ (X86.sepExists_intro _ h)
@@ -237,17 +236,17 @@ theorem hbClear_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           exact X86.Entails.trans (X86.bupd_frame_r _ _) (X86.bupd_mono (by sep_perm))) ?_
       refine wpProgCall_enter_noAllocas (A := x86V4Arch) (MidProg.lookup_add_eq _ _ _) rfl rfl fun ab _ => ?_
       unfold rawMapHdrOwn X86.ptsToU64
-      prog_steps
+      prog_steps_block
       have hItemsNe : (h.items == 0#64) = false := beq_eq_false_iff_ne.mpr hZero
       rw [hItemsNe]; simp only [Bool.false_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       have hMaskNe : (h.bucketMask == 0#64) = false := by
         simp only [beq_eq_false_iff_ne]; intro h0
         have hNat := congrArg BitVec.toNat h0
         rw [hMask, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hNat
         simp at hNat; omega
       rw [hMaskNe]; simp only [Bool.false_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       -- External `memset(h.ctrl, 0xff, h.bucketMask + 0x11)` call
       have hOldLen : oldCtrl.length = buckets + 16 :=
         mirrorCtrlBytes16_length (by simp [buckets]) (by rw [show buckets = 2 ^ k from hLenK]; exact pow2_ge_four_cases hk2)
@@ -287,7 +286,8 @@ theorem hbClear_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
             X86.ptsTo (p + 24#64) .full (AsmCore.leBytes64 h.items) ∗
             block allocBase req ∗ TableBucketsOwn h.ctrl entries'))) ?_
         refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-        prog_steps
+        prog_steps_block
+        prog_steps_block
         simp only [Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
         rw [show (3 % 2 ^ 8 % 2 ^ W.w64.bits % W.w64.bits) = 3 from rfl]
         let newGl := BitVec.ofNat 64 (fullCapacity (2 ^ k))
@@ -302,6 +302,7 @@ theorem hbClear_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
           rw [hMask, show buckets = 2 ^ k from hLenK]
           exact clear_growthLeft_arith hk2 hk30
         rw [hGlEq]
+        prog_steps_block
         -- Reconstruct `U64MapOwn block p entries' []`
         let h' : RawMapHdr := { ctrl := h.ctrl, bucketMask := h.bucketMask, growthLeft := newGl, items := 0#64 }
         have hNewGlNat : newGl.toNat = fullCapacity (2 ^ k) := by

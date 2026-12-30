@@ -13,9 +13,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallCp
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.MuslRust.Generated.WriteDecomp
 
@@ -23,7 +22,7 @@ import VerifiedLibraries.MuslRust.Generated.WriteDecomp
 # Musl `write` Proof (`VerifiedLibraries.MuslRust.Proofs.Leaves.Write`)
 
 Verifies `writeAtom` (`write(1, buf, count)` on standard output) against
-`muslStdoutWriteSpec dq bs outBytes` via ProofLib V4 (`IoSyscallsV4`), composing
+`muslStdoutWriteSpec dq bs outBytes` via ProofLib V5 (`MidProg`), composing
 `syscall_cp_write_sym_ok` (`bl __syscall_cp` at `+0x28`) and `syscall_ret_sym_fast_ok`
 (`b __syscall_ret` tail-call at `+0x30`, `stackNeed := 32`).
 -/
@@ -38,8 +37,9 @@ open AtomSep
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
 open ProofLib.V4
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 open VerifiedLibraries.MuslRust.Generated.WriteDecomp
 
@@ -150,11 +150,15 @@ theorem write_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl
   let cpSpec := sccpWriteCalleeV4Spec dq bs outBytes
   let retSpec := syscallRetOkV4Spec
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
+  let ext : Arm64EnvCtx :=
+    { symAddr := fun s =>
+        if s = 0 then pl.symAddr "__syscall_cp"
+        else if s = 1 then pl.symAddr "__syscall_ret"
+        else pl.atomAddr writeAtom.id
       calls := fun sym cc spec =>
         (sym = 0 ∧ cc = 1 ∧ spec = cpSpec) ∨ (sym = 1 ∧ cc = 2 ∧ spec = retSpec)
-      callsInd := fun _ _ _ => False }
+      callsInd := fun _ _ _ => False
+      callConvs := write_ccTable }
   have hVen : ctx ⊢ AtomVeneersLoaded writeAtom pl := by
     refine Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr hk => ?_)
     have hall : ∀ r ∈ writeAtom.relocs,
@@ -162,98 +166,112 @@ theorem write_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     rcases hall r hr hk with h28 | h30
     · rw [h28]; exact hven_cp
     · rw [h30]; exact hven_ret
-  have hLower := write_lowerSound onExit pl ctx envCtx
-    (sepConj_elim_left _ _) hVen
-    (fun desc calleeCc sig spec hMem hCc hSig hCall => by
-      simp only [write_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      rcases hMem with rfl | rfl
-      · change some cc7_1 = some calleeCc at hCc; cases hCc
-        rw [callConvToCallSig?_cc7_1] at hSig; cases hSig
-        rcases hCall with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
-        · refine ⟨rfl, ?_⟩
-          simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-            BitVec.add_zero] using
-            fnSpecAt_of_abiCallOk_v4 (cc := cc7_1) (stackNeed := 0)
-              (callConvToCallSig?_cc7_1 0) rfl (Nat.le_refl 0)
-              (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-              (AbiCallOk.mono_ctx (writeCtx_entails_cp pl)
-                (syscall_cp_write_sym_ok dq bs outBytes hsym_cp hsym_cp_c hndef_cp_c hven_cp_c))
-        · cases h01
-      · change some cc1_1 = some calleeCc at hCc; cases hCc
-        rw [callConvToCallSig?_cc1_1] at hSig; cases hSig
-        rcases hCall with ⟨h10, _, _⟩ | ⟨_, _, rfl⟩
-        · cases h10
-        · refine ⟨rfl, ?_⟩
-          simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-            BitVec.add_zero] using
-            fnSpecAt_of_abiCallOk_v4 (cc := cc1_1) (stackNeed := 32)
-              (callConvToCallSig?_cc1_1 32) rfl (Nat.le_refl 32)
-              (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-              (AbiCallOk.mono_ctx (writeCtx_entails_ret pl) (syscall_ret_sym_fast_ok hsym_ret)))
-  have hAlloc : write_l2.allocas = [] := by
-    rw [write_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas (cc := write_cc) (v4Spec := writeV4Spec dq bs outBytes)
-    hAlloc (Nat.le_refl 32) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro args ab
-  dsimp only [writeV4Spec]
-  split
-  · rename_i fd buf cnt
-    refine pure_sepConj_elim_left fun ⟨hfd, hlen, _hcnt, hzero⟩ => ?_
-    wp_erased_enter
-    wp_erased_steps
-    let n := min bs.length MAX_RW_COUNT
-    refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := cpSpec) (F := emp)
-      (postBody := fun r =>
-        ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo buf dq bs ∗ stdoutStream (outBytes ++ bs.take n))
-      (Or.inl ⟨rfl, rfl, rfl⟩)
-      (by
+  have hExt : ∀ s cId c sig sp,
+      ext.calls s cId sp → ext.callConvs.lookup cId = some c →
+      callConvToCallSig? c (if s = 0 then 0 else 32) .sysv = some sig →
+      ctx ⊢ FnSpecAt onExit (ext.symAddr s) (V4CallSpec.toCallSpec sig sp) := by
+    intro s cId c sig sp hCall hLookup hSig
+    rcases hCall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+    · change some (aapcs64CallConv 7 1 0 0 false) = some c at hLookup; cases hLookup
+      change callConvToCallSig? (aapcs64CallConv 7 1 0 0 false) 0 .sysv = some sig at hSig
+      have hSig0 : callConvToCallSig? (aapcs64CallConv 7 1 0 0 false) 0 .sysv =
+          some (CallSig.c 7 1 0 .sysv) := rfl
+      rw [hSig0] at hSig; cases hSig
+      change ctx ⊢ FnSpecAt onExit (pl.symAddr "__syscall_cp") _
+      exact fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 7 1 0 0 false) (stackNeed := 0)
+        hSig0 rfl (Nat.le_refl 0)
+        (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+        (AbiCallOk.mono_ctx (writeCtx_entails_cp pl)
+          (syscall_cp_write_sym_ok dq bs outBytes hsym_cp hsym_cp_c hndef_cp_c hven_cp_c))
+    · change some (aapcs64CallConv 1 1 0 0 false) = some c at hLookup; cases hLookup
+      change callConvToCallSig? (aapcs64CallConv 1 1 0 0 false) 32 .sysv = some sig at hSig
+      have hSig1 : callConvToCallSig? (aapcs64CallConv 1 1 0 0 false) 32 .sysv =
+          some (CallSig.c 1 1 32 .sysv) := rfl
+      rw [hSig1] at hSig; cases hSig
+      change ctx ⊢ FnSpecAt onExit (pl.symAddr "__syscall_ret") _
+      exact fnSpecAt_of_abiCallOk_v4 (cc := aapcs64CallConv 1 1 0 0 false) (stackNeed := 32)
+        hSig1 rfl (Nat.le_refl 32)
+        (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+        (AbiCallOk.mono_ctx (writeCtx_entails_ret pl) (syscall_ret_sym_fast_ok hsym_ret))
+  have hOk := abiCallOk_of_singleMidFn_noTpidr
+    (ext := ext) (stackOf := fun s => if s = 0 then 0 else 32) (sym := 2) (ccId := 0)
+    (spec := writeV4Spec dq bs outBytes)
+    hExt rfl (by change some (CallSig.c 3 1 32 .sysv) = some _; rfl)
+    (fun envCtx hSym _ _ hCalls =>
+      write_lowerSound onExit pl ctx envCtx (sepConj_elim_left _ _) hVen
+        (fun desc calleeCc sig spec hMem hCc hSig hCall => by
+          simp only [write_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+          rcases hMem with rfl | rfl
+          · have hFn := hCalls 0 1 calleeCc sig spec hCc hSig hCall
+            refine ⟨rfl, ?_⟩
+            simp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
+              BitVec.add_zero]
+            exact hFn
+          · have hFn := hCalls 1 2 calleeCc sig spec hCc hSig hCall
+            refine ⟨rfl, ?_⟩
+            simp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
+              BitVec.add_zero]
+            exact hFn))
+    (fun args => by
+      dsimp only [writeV4Spec]
+      split
+      · rename_i fd buf cnt
+        refine pure_sepConj_elim_left fun ⟨hfd, hlen, _hcnt, hzero⟩ => ?_
+        prog_inline
+        intro ab _
+        prog_steps
+        let n := min bs.length MAX_RW_COUNT
+        refine wpProgOps_call_ext (A := arm64V4Arch)
+          (P := MidProg.add MidProg.empty 2 { fn := write_l2, cc := 0 })
+          (ext := ext) (spec := cpSpec) (F := emp) rfl (Or.inl ⟨rfl, rfl, rfl⟩)
+          (by
+            simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
+              List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
+              cpSpec, sccpWriteCalleeV4Spec]
+            rw [shl32_ashr32_eq_one fd hfd]
+            exact Entails.trans (Entails.of_eq (sepConj_emp _).symm)
+              (sepConj_mono_left emp (pure_sepConj_intro_left ⟨trivial, by decide, hlen, hzero⟩ (Entails.refl _))))
+          fun rets => ?_
         simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
           List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteCalleeV4Spec]
-        rw [shl32_ashr32_eq_one fd hfd]
-        exact Entails.trans (Entails.of_eq (sepConj_emp _).symm)
-          (sepConj_mono_left emp (pure_sepConj_intro_left ⟨trivial, by decide, hlen, hzero⟩ (Entails.refl _))))
-      (fun r => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteCalleeV4Spec]
-        exact Entails.refl _)
-      (fun rets hne => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteCalleeV4Spec]
+          cpSpec, sccpWriteCalleeV4Spec]
         split
-        · exact False.elim (hne _ rfl)
-        · exact Entails.refl _)
-      (fun r => ?_)
-    refine Entails.trans (Entails.of_eq (sepConj_emp _)) (pure_sepConj_elim_left fun hr => ?_)
-    subst hr
-    have hlt_ret : BitVec.ofNat 64 n < syscallErrThreshold := by
-      rw [BitVec.lt_def, BitVec.toNat_ofNat]
-      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mod_le _ _) (Nat.min_le_right _ _)) (by decide)
-    wp_erased_steps
-    refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := retSpec)
-      (F := ptsTo buf dq bs ∗ stdoutStream (outBytes ++ bs.take n))
-      (Or.inr ⟨rfl, rfl, rfl⟩)
-      (by
-        simp only [retSpec, syscallRetOkV4Spec]
-        exact pure_sepConj_intro_left hlt_ret (Entails.refl _))
-      (fun rets => by
-        simp only [retSpec, syscallRetOkV4Spec]
-        rcases rets with _ | ⟨v, _ | _⟩
+        · rename_i hEq
+          simp only [List.cons.injEq, Val.int.injEq, heq_eq_eq, true_and] at hEq
+          rcases hEq with ⟨_, _, rfl, _, _, _, _⟩
+          refine Entails.trans (Entails.of_eq (sepConj_emp _)) (pure_sepConj_elim_left fun hr => ?_)
+          subst hr
+          have hlt_ret : BitVec.ofNat 64 n < syscallErrThreshold := by
+            rw [BitVec.lt_def, BitVec.toNat_ofNat]
+            exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mod_le _ _) (Nat.min_le_right _ _)) (by decide)
+          prog_steps
+          refine wpProgTerm_tailCall_ext (A := arm64V4Arch)
+            (P := MidProg.add MidProg.empty 2 { fn := write_l2, cc := 0 })
+            (ext := ext) (spec := retSpec)
+            (F := ptsTo buf dq bs ∗ stdoutStream (outBytes ++ bs.take n))
+            rfl (Or.inr ⟨rfl, rfl, rfl⟩)
+            (by
+              simp only [retSpec, syscallRetOkV4Spec]
+              exact pure_sepConj_intro_left hlt_ret (Entails.refl _))
+            fun rets => by
+              simp only [retSpec, syscallRetOkV4Spec]
+              rcases rets with _ | ⟨v, _ | _⟩
+              · exact pure_sepConj_elim_left False.elim
+              · cases v with
+                | int w rv =>
+                  cases w
+                  · exact pure_sepConj_elim_left False.elim
+                  · exact pure_sepConj_elim_left False.elim
+                  · exact pure_sepConj_elim_left False.elim
+                  · refine pure_sepConj_elim_left fun hrv => ?_
+                    exact pure_sepConj_intro_left hrv (Entails.refl _)
+                | bool _ => exact pure_sepConj_elim_left False.elim
+                | v128 _ => exact pure_sepConj_elim_left False.elim
+              · exact pure_sepConj_elim_left False.elim
         · exact pure_sepConj_elim_left False.elim
-        · cases v with
-          | int w rv =>
-            cases w
-            · exact pure_sepConj_elim_left False.elim
-            · exact pure_sepConj_elim_left False.elim
-            · exact pure_sepConj_elim_left False.elim
-            · refine pure_sepConj_elim_left fun hrv => ?_
-              exact pure_sepConj_intro_left hrv (Entails.refl _)
-          | bool _ => exact pure_sepConj_elim_left False.elim
-          | v128 _ => exact pure_sepConj_elim_left False.elim
-        · exact pure_sepConj_elim_left False.elim)
-  · exact pure_elim False.elim
+      · exact pure_elim False.elim)
+  change AbiCallOk onExit (pl.atomAddr writeAtom.id) ctx _ .sysv at hOk
+  exact AbiCallOk.conseq (Nat.le_refl 32) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hOk
 
 @[fn_spec "write"]
 theorem write_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

@@ -87,8 +87,9 @@ open BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers (
 open BugInjection.Proofs.Computational.Common.CarveKit (
   CliMiscLoadedCtx aliasUnit cliAllLoadedCtx_of_hrm roData_xfer spqrExtRoCtx_of_primary
 )
+open LibsignalBinary.Proofs.Cli.MainExecStartup1 (loadState_ok_iff_baseline)
 open BugInjection.Proofs.Computational.Tier1b.MutantStartup (
-  MutantStartupCoreLoaded MutantStartupCliCtx
+  MutantStartupCoreLoaded MutantStartupCliCtx cli_loadState_sve_false
 )
 open BugInjection.Proofs.Computational.Tier1b.StripExecAvoid (
   inRange stripExecMem checkPhdrsExecAreRx parse_execAreRx not_reaches_mov_trampoline isMovXWord
@@ -158,6 +159,16 @@ theorem bug17_carve_static {img : ElfImage} {inputs : ProcessInputs} {s0 : State
         (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
       |==> (bug17LoadedCtx ∗ bug17WritableInit) :=
   __strip_exec_carve_proof% __bug17Hdr_slice_tree_0_match
+    CryptoVerification.BugInjection.mutantCliBinCarveConfig 0x29f000 0x2d7000
+    CryptoVerification.BugInjection.mutantCliElfBytes bug17Hdr_hdr_eq
+    img inputs s0 hparse hload
+
+theorem bug17_carve_static_real {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (hparse : ElfImage.parse mutantCliElfBytes = Except.ok img)
+    (hload : ElfImage.loadState img inputs = Except.ok s0) :
+    memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
+      |==> (bug17LoadedCtx ∗ bug17WritableInit) :=
+  __strip_exec_carve_proof_real% __bug17Hdr_slice_tree_0_match
     CryptoVerification.BugInjection.mutantCliBinCarveConfig 0x29f000 0x2d7000
     CryptoVerification.BugInjection.mutantCliElfBytes bug17Hdr_hdr_eq
     img inputs s0 hparse hload
@@ -310,26 +321,35 @@ private theorem bug17Tramp_phdr_ok :
     AtomSep.ObjLink.phdrMapsFileSlice mutantCliBinHdrBytes 9 0xc9620 0x2d9620#64 52 5 2 = true := by
   decide
 
-theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
+theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs}
     (hparse : ElfImage.parse mutantCliElfBytes = Except.ok img)
-    (hload : img.loadState (cliProcessInputs i) = Except.ok s0)
-    (havoid : ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
-      ∀ k < 4, inRange 0x29f000 0x2d7000 (u.pc + BitVec.ofNat 64 k) = false) :
+    (havoid : ∀ (cpu : Arm64.CpuProfile) (s0 : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      img.loadState (cliProcessInputs i) cpu = Except.ok s0 →
+      ∀ u, Steps Program.pureMem s0 u → u.status = .Running →
+        ∀ k < 4, inRange 0x29f000 0x2d7000 (u.pc + BitVec.ofNat 64 k) = false) :
     ¬ CliReachesSampleNttStuck img i := by
   have hsym := LibsignalBinary.Proofs.Crypto.Symtab.Top.symtab_sound_proof bug17_symtab_fast_ok
     hparse
   have hslice := AtomSep.Process.AllSlicesMatch.leaf_eq (checkSliceTree_sound bug17Tramp_slice_ok)
+  rintro ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
+  obtain ⟨sBase, hloadBase, hs0_eq⟩ := loadState_ok_iff_baseline.mp hload
+  have hmem_eq : s0.mem = sBase.mem := by rw [hs0_eq]
+  have hicache : ∀ a, s0.icache a = .synced := fun a =>
+    AtomSep.loadState_icache_of_eq hload rfl a
+  have hmp0 : s0.sve.pendingMovprfx = none := AtomSep.loadState_pendingMovprfx hload
+  have hsve0 : s0.cpu.sve = false := cli_loadState_sve_false hvalid hauxv hload
+  have havoid_cpu := havoid cpu s0 hvalid hauxv hload
   have hrx (k : Nat) (hk : 4 * k + 4 ≤ 52) (w : BitVec 32)
       (hw : Arm64.word32OfBytesLE bug17TrampBytes (4 * k) = w) :
       BugInjection.Proofs.Computational.Tier1b.StripExecAvoid.RxWordAt s0.mem
-        (0x2d9620#64 + BitVec.ofNat 64 (4 * k)) w :=
-    rxWordAt_of_phdrMapsFileSlice_rx hparse hload bug17Hdr_hdr_eq hslice
+        (0x2d9620#64 + BitVec.ofNat 64 (4 * k)) w := by
+    rw [hmem_eq]
+    exact rxWordAt_of_phdrMapsFileSlice_rx hparse hloadBase bug17Hdr_hdr_eq hslice
       bug17Tramp_phdr_ok (by decide) hk hw
-  rintro ⟨s0', u, hload', hsteps, hrun, hstuck⟩
-  rw [hload] at hload'; injection hload' with hs; subst hs
   have direct : ∀ {v : BitVec 64}, u.pc = v → inRange 0x29f000 0x2d7000 v = true → False := by
     intro v hpc hin
-    have hf := havoid u hsteps hrun 0 (by decide)
+    have hf := havoid_cpu u hsteps hrun 0 (by decide)
     rw [BitVec.add_zero, hpc] at hf; exact absurd hf (by rw [hin]; decide)
   rcases hstuck with ⟨hl, _⟩ | ⟨hl, _⟩ | ⟨hl, _⟩ | ⟨hl, _⟩ | ⟨hl, _⟩
   · have hlk := hsym.lookup_kyber_encaps; dsimp only [kyberEncapsSym] at hlk
@@ -337,7 +357,7 @@ theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
     exact not_reaches_mov_trampoline (bad := inRange 0x29f000 0x2d7000)
       (entry := 0x2d9644#64) (target := 0x2c2efc#64)
       (movWords := [0xaa0103e2#32, 0xaa0003e1#32, 0xaa0803e0#32]) (bWord := 0x17ffa62b#32)
-      havoid (by decide)
+      havoid_cpu (by decide)
       (fun idx hidx => by
         match idx, hidx with
         | 0, _ => exact ⟨by simpa using hrx 9 (by decide) _ (by decide),
@@ -349,12 +369,13 @@ theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
         | _ + 3, h => dsimp only [List.length_cons, List.length_nil] at h; omega)
       ⟨by simpa using hrx 12 (by decide) _ (by decide), by decide⟩
       hsteps hrun (hl.symm.trans (by decide))
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
   · have hlk := hsym.lookup_kyber_decaps; dsimp only [kyberDecapsSym] at hlk
     rw [hlk, Option.some.injEq] at hl
     exact not_reaches_mov_trampoline (bad := inRange 0x29f000 0x2d7000)
       (entry := 0x2d9634#64) (target := 0x2b47cc#64)
       (movWords := [0xaa0103e2#32, 0xaa0003e1#32, 0xaa0803e0#32]) (bWord := 0x17ff6c63#32)
-      havoid (by decide)
+      havoid_cpu (by decide)
       (fun idx hidx => by
         match idx, hidx with
         | 0, _ => exact ⟨by simpa using hrx 5 (by decide) _ (by decide),
@@ -366,6 +387,7 @@ theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
         | _ + 3, h => dsimp only [List.length_cons, List.length_nil] at h; omega)
       ⟨by simpa using hrx 8 (by decide) _ (by decide), by decide⟩
       hsteps hrun (hl.symm.trans (by decide))
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
   · have hlk := hsym.lookup_mlkem_from_seed; dsimp only [mlkemFromSeedSym] at hlk
     rw [hlk, Option.some.injEq] at hl
     exact direct (v := 0x2d5610#64) (hl.symm.trans (by decide)) (by decide)
@@ -378,7 +400,7 @@ theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
       (entry := 0x2d9620#64) (target := 0x29f1a8#64)
       (movWords := [0xaa0203e3#32, 0xaa0103e2#32, 0xaa0003e1#32, 0xaa0803e0#32])
       (bWord := 0x17ff16de#32)
-      havoid (by decide)
+      havoid_cpu (by decide)
       (fun idx hidx => by
         match idx, hidx with
         | 0, _ => exact ⟨by simpa using hrx 0 (by decide) _ (by decide),
@@ -392,6 +414,7 @@ theorem bug17_not_reaches_sampleNtt {img : ElfImage} {i : Inputs} {s0 : State}
         | _ + 4, h => dsimp only [List.length_cons, List.length_nil] at h; omega)
       ⟨by simpa using hrx 4 (by decide) _ (by decide), by decide⟩
       hsteps hrun (hl.symm.trans (by decide))
+      (hicache := hicache) (hmp := Or.inr ⟨hmp0, hsve0⟩)
 
 /-! ## Rebound Context Augmentation & Subsystem Projections -/
 

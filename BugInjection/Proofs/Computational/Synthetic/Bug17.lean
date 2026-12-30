@@ -17,7 +17,6 @@ import VerifiedLibraries.Mallocng
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Top
-import LibsignalBinary.Proofs.Runtime.Utf8Core
 import LibsignalBinary.Proofs.Runtime.StartupCli.StackProj
 import LibsignalBinary.Proofs.Runtime.PanicHookSpec
 import LibsignalBinary.Proofs.Wire.Top
@@ -168,6 +167,7 @@ open LibsignalBinary.Proofs.Cli.MainExecDefs (
   coinsPathBytes cmdSendBytes commitStoresTree
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
+  cliDefaultCpuProfile cliDefaultCpuProfile_auxvConsistent cliDefaultCpuProfile_valid
   cliInputs0 cliInputs0_valid cliMainSym cli_loadState_sp_and_cap
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
 )
@@ -201,7 +201,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
   cliStartupPlacement_of_full panicHookExtraPlacement_of_full
   cliPanicLocContracts_of_nonProtocolNoMlKem
   cli_memcpy_uninit_of_nonProtocolNoMlKem cli_memset_uninit_of_nonProtocolNoMlKem
-  mainCtx_to_lse mainCtx_to_mCtx mainCtx_to_maxLogOff
+  mainCtx_to_lse mainCtx_to_lseFlagGuard mainCtx_to_mCtx mainCtx_to_maxLogOff
   noMlKem_to_cliAll noMlKem_to_memcpy noMlKem_to_panicHook noMlKem_to_panicHookExtra
   noMlKem_to_runtime noMlKem_to_wire
 )
@@ -242,7 +242,7 @@ open BugInjection.Proofs.Computational.Tier1b.Bug17Witness (
 )
 open BugInjection.Proofs.Computational.Bug17.Carve (
   bug17FullPlacement bug17LoadedCtx bug17MainAtom bug17Pl bug17TlsLayout bug17WritableInit
-  bug17_carve_static bug17_cliHrm_loaded_ok bug17_cliParse_loaded_ok
+  bug17_carve_static bug17_carve_static_real bug17_cliHrm_loaded_ok bug17_cliParse_loaded_ok
   bug17_cliSrcStr_loaded_ok bug17_cliStoresDirPut_ok bug17_exec_are_rx bug17_mutantMain_loaded_ok
   bug17_nonProtocolNoMlKem_loaded_ok bug17_not_reaches_sampleNtt
   bug17_panicLoc_loaded_ok bug17_panicStr_loaded_ok bug17_parse_ok
@@ -258,7 +258,7 @@ private theorem utf8ValidateAux_ascii : ∀ (bs : List (BitVec 8)) (idx : Nat),
     (∀ b ∈ bs, b.toNat < 0x80) → LibsignalBinary.Proofs.Runtime.Defs.utf8ValidateAux idx bs = none
   | [], _, _ => by unfold LibsignalBinary.Proofs.Runtime.Defs.utf8ValidateAux; rfl
   | b :: rest, idx, h => by
-      rw [LibsignalBinary.Proofs.Runtime.Utf8Core.utf8ValidateAux_step_ascii
+      rw [LibsignalBinary.Proofs.Runtime.Defs.utf8ValidateAux_step_ascii
         (h b (List.mem_cons_self ..))]
       exact utf8ValidateAux_ascii rest (idx + 1) fun x hx => h x (List.mem_cons_of_mem _ hx)
 
@@ -458,7 +458,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     rw [← hEq]
     exact pqInputsFor_coins_entry realPEParams hpair bug17StA2 cmd (extra := [])
       (by intro _ h; cases h) coinsBs stdinBs
-  have hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := fs0.tree } : FsState) AT_FDCWD_W32
+  have hcoins_res : fsResolveTargetIno? (resolveAtPath (FsState.ofTree fs0.tree) AT_FDCWD_W32
       (AtomSep.cStringOfBytes coinsPathBytes) (followLast := true)) =
       some (fs0.tree.lookupName (Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes))) := by
     have hstd : StdFsTree fs0.tree := StdFsTree.initFsState _
@@ -482,7 +482,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       (Arm64.normalizePath (AtomSep.cStringOfBytes idKeyPairFileBytes)) =
       some (.file bug17IdKeyPairBytes) := by
     rw [show idKeyPairFileBytes = idKeyPairPathBytes by decide]; exact hik_file
-  have hik_res' : fsResolveTargetIno? (resolveAtPath ({ tree := commitStoresTree fs0.tree st' } : FsState)
+  have hik_res' : fsResolveTargetIno? (resolveAtPath (FsState.ofTree (commitStoresTree fs0.tree st'))
       AT_FDCWD_W32 (AtomSep.cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
       some ((commitStoresTree fs0.tree st').lookupName
         (Arm64.normalizePath (AtomSep.cStringOfBytes idKeyPairFileBytes))) := by
@@ -512,10 +512,16 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     hplMut bug17TlsLayout hwf hentry hphdr hphent hphnum hbrk
     hascii_inp hfit_inp hdirs hfiles
     (fun s0 hload => bug17_carve_static hparse hload)
+    (fun s0 hload => bug17_carve_static_real hparse hload)
     bug17_startupCore_loaded_ok bug17_startupCli_loaded_ok bug17_writable_ok
     fun s0 hload γ lseFlag featWord _hnz => ?_
-  · obtain ⟨s0, hload, ⟨out, hexit, hsig, hstdout⟩, havoid⟩ := hres
-    have hNoStuck := bug17_not_reaches_sampleNtt hparse hload havoid
+  · have hNoStuck := bug17_not_reaches_sampleNtt hparse fun cpu s0 hvalid hauxv hload => by
+      obtain ⟨s0', hload', _, _, havoid⟩ := hres cpu hvalid hauxv
+      rw [hload] at hload'; injection hload' with hs; subst hs
+      exact havoid
+    obtain ⟨s0, hload, _, ⟨out, hexit, hsig, hstdout⟩, _⟩ :=
+      hres cliDefaultCpuProfile cliDefaultCpuProfile_valid
+        (cliDefaultCpuProfile_auxvConsistent bug17SendInp)
     have hunm : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out := by
       intro o ho
       cases o with
@@ -523,6 +529,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       | aborted => exact hstdout ho.2.2.1
     have hNone : cliRun elf bug17SendInp = none :=
       BugInjection.Computational.cliRun_eq_none_of_exitsWith_unmatched hload hexit hunm
+        cliDefaultCpuProfile_valid (cliDefaultCpuProfile_auxvConsistent bug17SendInp)
     refine BugInjection.Computational.binaryRefinementRefuted_of_not_correct hparse ?_
     intro hCorr
     let dummyX : UnreachedPqxdhPrimitives :=
@@ -863,7 +870,8 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         st' rfl hrun_dom hrun_eval hcommit_ok hout_lt hik_file' hik_res' hik_mode' hik_le
         bug17FullPlacement.panicHook (panicHookExtraPlacement_of_full bug17FullPlacement)
         (noMlKem_to_panicHook hnp) (noMlKem_to_panicHookExtra hnp)
-        htp htid hlse henv his_zero hphys_le hslots_le
+        htp htid (by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel) hlse
+        mainCtx_to_lseFlagGuard henv his_zero hphys_le hslots_le
     refine ⟨innerSpec, true, emp, ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩, hstk_le, hinner_ok, ?_, ?_⟩
     · intro rb_in hx0 hx1
       rw [hplen] at hx0

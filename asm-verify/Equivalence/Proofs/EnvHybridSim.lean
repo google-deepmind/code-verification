@@ -134,13 +134,13 @@ private theorem envStep_status_running {Env Ev Out : Type}
   | plain _ hs => cases hs <;> assumption
 
 private theorem envTerm_status_ne_running {s : State} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome s out) : s.status ≠ .Running := by
+    (hT : SingleTerminatedOutcome s out) : s.status ≠ .Running := by
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · intro hR; change s.status = _ at hEx; rw [hR] at hEx; cases hEx
   · intro hR; change s.status = _ at hSig; rw [hR] at hSig; cases hSig
 
 private theorem envTerm_status_ne_oom {s : State} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome s out) : s.status ≠ .OutOfMemory := by
+    (hT : SingleTerminatedOutcome s out) : s.status ≠ .OutOfMemory := by
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · intro hO; change s.status = _ at hEx; rw [hO] at hEx; cases hEx
   · intro hO; change s.status = _ at hSig; rw [hO] at hSig; cases hSig
@@ -148,7 +148,7 @@ private theorem envTerm_status_ne_oom {s : State} {out : ProcessOutcome}
 private theorem envTerm_not_wrong {Env Ev Out : Type}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
     {cf : EnvConfig Env Ev} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome cf.state out) : ¬ IsEnvWrongState obs strat cf := by
+    (hT : SingleTerminatedOutcome cf.state out) : ¬ IsEnvWrongState obs strat cf := by
   intro hW
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · change cf.state.status = _ at hEx
@@ -189,8 +189,9 @@ private theorem except_ite_ok_eq {α : Type} {b : Bool} {e : String} {m : Except
   cases b <;> simp at h; exact h
 
 /-- Every state produced by `ElfImage.loadState` starts with an empty `trace`. -/
-public theorem loadState_trace_nil {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (h : img.loadState inputs = .ok s0) : s0.trace = [] := by
+public theorem loadState_trace_nil {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (h : img.loadState inputs cpu = .ok s0) : s0.trace = [] := by
   simp only [ElfImage.loadState, bind, Except.bind, pure, Except.pure] at h
   have h := except_ite_ok_eq (except_ite_ok_eq (except_ite_ok_eq h))
   cases hStack : buildInitialStack img inputs with
@@ -376,15 +377,16 @@ public theorem hasEnvBehavior_none_iff_hasBehavior {Ev Out : Type}
 public theorem elfEnvRefines_none_iff_elfInteractiveRefines {Ev Out : Type}
     {elfB elfA : List (BitVec 8)} {pre : ProcessInputs → Prop}
     {obs : Observer Ev Out} {budget : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (hMono : TraceMonotone Program.linux) :
     ElfEnvRefines elfB elfA (fun inputs _ => pre inputs)
-      obs.toStepObserver EnvStrategy.none budget ↔
-    ElfInteractiveRefines elfB elfA pre obs budget := by
+      obs.toStepObserver EnvStrategy.none budget cpuPre ↔
+    ElfInteractiveRefines elfB elfA pre obs budget cpuPre := by
   unfold ElfEnvRefines ElfInteractiveRefines
   constructor
   · rintro ⟨imgA, imgB, hPA, hPB, hAll⟩
-    refine ⟨imgA, imgB, hPA, hPB, fun inputs hpre => ?_⟩
-    rcases hAll inputs () hpre with ⟨s0A, hLA, minB, hMinLe, hForAll⟩
+    refine ⟨imgA, imgB, hPA, hPB, fun cpu hcpu inputs hpre hauxv => ?_⟩
+    rcases hAll cpu hcpu inputs () hpre hauxv with ⟨s0A, hLA, minB, hMinLe, hForAll⟩
     have hTrA := loadState_trace_nil hLA
     refine ⟨s0A, hLA, minB, hMinLe, fun mB hmB => ?_⟩
     rcases hForAll mB hmB with ⟨s0B, hLB, hNoWB, hImpl⟩
@@ -398,9 +400,9 @@ public theorem elfEnvRefines_none_iff_elfInteractiveRefines {Ev Out : Type}
     exact ⟨fun tr h => hBNoO tr ((hEquivB (.oom tr)).mpr h),
       fun beh h => (hEquivA beh).mp (hRef beh ((hEquivB beh).mpr h))⟩
   · rintro ⟨imgA, imgB, hPA, hPB, hAll⟩
-    refine ⟨imgA, imgB, hPA, hPB, fun inputs env0 hpre => ?_⟩
+    refine ⟨imgA, imgB, hPA, hPB, fun cpu hcpu inputs env0 hpre hauxv => ?_⟩
     cases env0
-    rcases hAll inputs hpre with ⟨s0A, hLA, minB, hMinLe, hForAll⟩
+    rcases hAll cpu hcpu inputs hpre hauxv with ⟨s0A, hLA, minB, hMinLe, hForAll⟩
     have hTrA := loadState_trace_nil hLA
     refine ⟨s0A, hLA, minB, hMinLe, fun mB hmB => ?_⟩
     rcases hForAll mB hmB with ⟨s0B, hLB, hNoWB, hImpl⟩
@@ -430,10 +432,10 @@ public structure IsEnvHybridSim {Env Ev Out α : Type}
     (obs : StepObserver Ev Out) (strat : EnvStrategy Env Ev)
     (I : α → Bool → EnvConfig Env Ev → EnvConfig Env Ev → Prop) : Prop where
   noWrongB : ∀ k sync cA cB, I k sync cA cB →
-    cB.state.status = .Running ∨ ∃ outB, ProcessTerminatedOutcome cB.state outB
+    cB.state.status = .Running ∨ ∃ outB, SingleTerminatedOutcome cB.state outB
   syncEq : ∀ k cA cB, I k true cA cB → cA.events = cB.events
-  termMatch : ∀ k sync cA cB outB, I k sync cA cB → ProcessTerminatedOutcome cB.state outB →
-    ∃ cA' outA, EnvSteps obs strat cA cA' ∧ ProcessTerminatedOutcome cA'.state outA ∧
+  termMatch : ∀ k sync cA cB outB, I k sync cA cB → SingleTerminatedOutcome cB.state outB →
+    ∃ cA' outA, EnvSteps obs strat cA cA' ∧ SingleTerminatedOutcome cA'.state outA ∧
       cA'.events = cB.events ∧ obs.outcome outA = obs.outcome outB
   stepMatch : ∀ k sync cA cB, I k sync cA cB → cB.state.status = .Running →
     (∃ cB', EnvStep obs strat cB cB') ∧
@@ -711,17 +713,17 @@ public theorem hasEnvBehavior_refines_of_envHybridSim {Env Ev Out α : Type}
 public theorem elfEnvRefines_of_envHybridSim {Env Ev Out : Type}
     {elfB elfA : List (BitVec 8)} {pre : ProcessInputs → Env → Prop}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
-    {budget : Nat → MemLimit}
+    {budget : Nat → MemLimit} {cpuPre : CpuProfile → Prop}
     (imgA imgB : ElfImage)
     (hParseA : ElfImage.parse elfA = .ok imgA)
     (hParseB : ElfImage.parse elfB = .ok imgB)
-    (hInputs : ∀ inputs env0, pre inputs env0 →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧
+    (hInputs : ∀ cpu, cpuPre cpu → ∀ inputs env0, pre inputs env0 → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧
         let cfg0A : EnvConfig Env Ev := { state := s0A, env := env0 }
         ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
           ∀ mB, minB ≤ mB →
             ∃ s0B,
-              imgB.loadState (withPhysMem mB inputs) = .ok s0B ∧
+              imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B ∧
               let cfg0B : EnvConfig Env Ev := { state := s0B, env := env0 }
               (∀ tr, ¬ HasEnvBehavior obs strat cfg0B (.wrong tr)) ∧
               ((∀ tr, ¬ HasEnvBehavior obs strat cfg0A (.wrong tr)) →
@@ -729,9 +731,9 @@ public theorem elfEnvRefines_of_envHybridSim {Env Ev Out : Type}
                 ∃ (α : Type) (lt : α → α → Prop) (hwf : WellFounded lt)
                   (I : α → Bool → EnvConfig Env Ev → EnvConfig Env Ev → Prop) (k0 : α),
                   IsEnvHybridSim lt hwf obs strat I ∧ I k0 false cfg0A cfg0B)) :
-    ElfEnvRefines elfB elfA pre obs strat budget := by
-  refine ⟨imgA, imgB, hParseA, hParseB, fun inputs env0 hpre => ?_⟩
-  rcases hInputs inputs env0 hpre with ⟨s0A, hLoadA, minB, hMinLe, hForAll⟩
+    ElfEnvRefines elfB elfA pre obs strat budget cpuPre := by
+  refine ⟨imgA, imgB, hParseA, hParseB, fun cpu hcpu inputs env0 hpre hauxv => ?_⟩
+  rcases hInputs cpu hcpu inputs env0 hpre hauxv with ⟨s0A, hLoadA, minB, hMinLe, hForAll⟩
   refine ⟨s0A, hLoadA, minB, hMinLe, fun mB hmB => ?_⟩
   rcases hForAll mB hmB with ⟨s0B, hLoadB, hNoW, hSimEx⟩
   refine ⟨s0B, hLoadB, hNoW, fun hANoW hANoO => ?_⟩
@@ -747,13 +749,13 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
     (imgA imgB : ElfImage)
     (hParseA : ElfImage.parse elfA = .ok imgA)
     (hParseB : ElfImage.parse elfB = .ok imgB)
-    (hInputs : ∀ inputs chunks, pre inputs chunks →
-      ∃ s0A q0, loadStateInteractive imgA inputs chunks = .ok (s0A, q0) ∧
+    (hInputs : ∀ cpu, cpu.Valid → ∀ inputs chunks, pre inputs chunks → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0A q0, loadStateInteractive imgA inputs chunks cpu = .ok (s0A, q0) ∧
         let cfg0A : EnvConfig (List (List (BitVec 8))) Ev := { state := s0A, env := q0 }
         ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
           ∀ mB, minB ≤ mB →
             ∃ s0B q0B,
-              loadStateInteractive imgB (withPhysMem mB inputs) chunks = .ok (s0B, q0B) ∧
+              loadStateInteractive imgB (withPhysMem mB inputs) chunks cpu = .ok (s0B, q0B) ∧
               let cfg0B : EnvConfig (List (List (BitVec 8))) Ev := { state := s0B, env := q0B }
               (∀ tr, ¬ HasEnvBehavior obs EnvStrategy.ofChunks cfg0B (.wrong tr)) ∧
               ((∀ tr, ¬ HasEnvBehavior obs EnvStrategy.ofChunks cfg0A (.wrong tr)) →
@@ -764,15 +766,17 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
                   IsEnvHybridSim lt hwf obs EnvStrategy.ofChunks I ∧ I k0 false cfg0A cfg0B)) :
     ElfChunkedRefines elfB elfA pre obs budget := by
   refine elfEnvRefines_of_envHybridSim imgA imgB hParseA hParseB ?_
-  rintro inputs' q ⟨inputs, chunks, hpre, hInEq, hQEq⟩
-  rcases hInputs inputs chunks hpre with ⟨s0A, q0, hLA, minB, hMinLe, hForAll⟩
+  rintro cpu hcpu inputs' q ⟨inputs, chunks, hpre, hInEq, hQEq⟩ hauxv
+  have hauxvIn : cpu.AuxvConsistent inputs.init.auxv := by
+    cases hSplit0 : nextNonEmptyChunk chunks <;> simp only [hSplit0] at hInEq <;> rw [hInEq] at hauxv <;> exact hauxv
+  rcases hInputs cpu hcpu inputs chunks hpre hauxvIn with ⟨s0A, q0, hLA, minB, hMinLe, hForAll⟩
   unfold loadStateInteractive at hLA
   dsimp only at hLA
   cases hSplit : nextNonEmptyChunk chunks with
   | none =>
     simp only [hSplit] at hInEq hQEq hLA
     subst hInEq; subst hQEq
-    cases hLA' : imgA.loadState { inputs with stdin := [] } with
+    cases hLA' : imgA.loadState { inputs with stdin := [] } cpu with
     | error e => rw [hLA'] at hLA; cases hLA
     | ok sA =>
       rw [hLA'] at hLA
@@ -785,7 +789,7 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
       have hSwap : { withPhysMem mB inputs with stdin := [] } =
           withPhysMem mB { inputs with stdin := [] } := rfl
       rw [hSwap] at hLB
-      cases hLB' : imgB.loadState (withPhysMem mB { inputs with stdin := [] }) with
+      cases hLB' : imgB.loadState (withPhysMem mB { inputs with stdin := [] }) cpu with
       | error e => rw [hLB'] at hLB; cases hLB
       | ok sB =>
         rw [hLB'] at hLB
@@ -796,7 +800,7 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
     rcases p with ⟨firstChunk, restChunks⟩
     simp only [hSplit] at hInEq hQEq hLA
     subst hInEq; subst hQEq
-    cases hLA' : imgA.loadState { inputs with stdin := firstChunk } with
+    cases hLA' : imgA.loadState { inputs with stdin := firstChunk } cpu with
     | error e => rw [hLA'] at hLA; cases hLA
     | ok sA =>
       rw [hLA'] at hLA
@@ -809,7 +813,7 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
       have hSwap : { withPhysMem mB inputs with stdin := firstChunk } =
           withPhysMem mB { inputs with stdin := firstChunk } := rfl
       rw [hSwap] at hLB
-      cases hLB' : imgB.loadState (withPhysMem mB { inputs with stdin := firstChunk }) with
+      cases hLB' : imgB.loadState (withPhysMem mB { inputs with stdin := firstChunk }) cpu with
       | error e => rw [hLB'] at hLB; cases hLB
       | ok sB =>
         rw [hLB'] at hLB
@@ -823,12 +827,12 @@ public theorem elfChunkedRefines_of_envHybridSim {Ev Out : Type}
 public theorem elfEnvRefines_to_noLimit {Env Ev Out : Type}
     {elfB elfA : List (BitVec 8)} {pre : ProcessInputs → Env → Prop}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
-    {budget : Nat → MemLimit}
-    (h : ElfEnvRefines elfB elfA pre obs strat budget) :
-    ElfEnvRefines elfB elfA pre obs strat MemLimit.noLimit := by
+    {budget : Nat → MemLimit} {cpuPre : CpuProfile → Prop}
+    (h : ElfEnvRefines elfB elfA pre obs strat budget cpuPre) :
+    ElfEnvRefines elfB elfA pre obs strat MemLimit.noLimit cpuPre := by
   rcases h with ⟨imgA, imgB, hPA, hPB, hAll⟩
-  refine ⟨imgA, imgB, hPA, hPB, fun inputs env0 hpre => ?_⟩
-  rcases hAll inputs env0 hpre with ⟨s0A, hLA, minB, _, hForAll⟩
+  refine ⟨imgA, imgB, hPA, hPB, fun cpu hcpu inputs env0 hpre hauxv => ?_⟩
+  rcases hAll cpu hcpu inputs env0 hpre hauxv with ⟨s0A, hLA, minB, _, hForAll⟩
   exact ⟨s0A, hLA, minB, trivial, hForAll⟩
 
 /-- Upward `physMemAvail` monotonicity for closed-loop `HasEnvBehavior` when `obs.stepEvents` is
@@ -1013,19 +1017,20 @@ public theorem hasEnvBehavior_refines_of_physMem_add {Env Ev Out : Type}
 public theorem elfEnvRefines_refl {Env Ev Out : Type}
     {elfA : List (BitVec 8)} {pre : ProcessInputs → Env → Prop}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
+    {cpuPre : CpuProfile → Prop}
     (imgA : ElfImage) (hParse : ElfImage.parse elfA = .ok imgA)
     (hPreShift : ∀ inputs env0 m, pre inputs env0 → inputs.init.physMemAvail ≤ m →
       pre (withPhysMem m inputs) env0)
     (hObsPhys : ∀ s s' m m',
       obs.stepEvents (s.setPhysMemAvail m) (s'.setPhysMemAvail m') = obs.stepEvents s s')
-    (hLoad : ∀ inputs env0, pre inputs env0 →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧
+    (hLoad : ∀ cpu, cpuPre cpu → ∀ inputs env0, pre inputs env0 → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧
         ∀ tr, ¬ HasEnvBehavior obs strat { state := s0A, env := env0 } (.wrong tr)) :
-    ElfEnvRefines elfA elfA pre obs strat (MemLimit.scaled 1 0) := by
-  refine ⟨imgA, imgA, hParse, hParse, fun inputs env0 hpre => ?_⟩
-  rcases hLoad inputs env0 hpre with ⟨s0A, hLA, _⟩
+    ElfEnvRefines elfA elfA pre obs strat (MemLimit.scaled 1 0) cpuPre := by
+  refine ⟨imgA, imgA, hParse, hParse, fun cpu hcpu inputs env0 hpre hauxv => ?_⟩
+  rcases hLoad cpu hcpu inputs env0 hpre hauxv with ⟨s0A, hLA, _⟩
   have hPhys0 : s0A.physMemAvail = inputs.init.physMemAvail := by
-    have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs inputs.init.physMemAvail
+    have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs inputs.init.physMemAvail cpu
     have hId : ({ inputs with init := { inputs.init with physMemAvail := inputs.init.physMemAvail } } :
         ProcessInputs) = inputs := withPhysMem_self inputs
     rw [hId, hLA] at hMap
@@ -1034,10 +1039,10 @@ public theorem elfEnvRefines_refl {Env Ev Out : Type}
   refine ⟨s0A, hLA, inputs.init.physMemAvail,
     by change inputs.init.physMemAvail ≤ 1 * inputs.init.physMemAvail + 0; omega,
     fun mB hmB => ?_⟩
-  have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs mB
+  have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs mB cpu
   rw [hLA] at hMap
-  have hLB : imgA.loadState (withPhysMem mB inputs) = .ok (s0A.setPhysMemAvail mB) := hMap
-  rcases hLoad (withPhysMem mB inputs) env0 (hPreShift inputs env0 mB hpre hmB) with
+  have hLB : imgA.loadState (withPhysMem mB inputs) cpu = .ok (s0A.setPhysMemAvail mB) := hMap
+  rcases hLoad cpu hcpu (withPhysMem mB inputs) env0 (hPreShift inputs env0 mB hpre hmB) hauxv with
     ⟨s0B', hLB', hNoWB'⟩
   have hEqB : s0B' = s0A.setPhysMemAvail mB := by rw [hLB] at hLB'; exact (Except.ok.inj hLB').symm
   subst hEqB
@@ -1053,22 +1058,22 @@ public theorem elfEnvRefines_trans {Env Ev Out : Type}
     {elfC elfB elfA : List (BitVec 8)}
     {preA preB : ProcessInputs → Env → Prop}
     {obs : StepObserver Ev Out} {strat : EnvStrategy Env Ev}
-    {b1 b2 : Nat → MemLimit}
+    {b1 b2 : Nat → MemLimit} {cpuPre : CpuProfile → Prop}
     (hPre : ∀ inputs env0 mB, preA inputs env0 → preB (withPhysMem mB inputs) env0)
-    (hCB : ElfEnvRefines elfC elfB preB obs strat b2)
-    (hBA : ElfEnvRefines elfB elfA preA obs strat b1) :
-    ElfEnvRefines elfC elfA preA obs strat (budgetComp b2 b1) := by
+    (hCB : ElfEnvRefines elfC elfB preB obs strat b2 cpuPre)
+    (hBA : ElfEnvRefines elfB elfA preA obs strat b1 cpuPre) :
+    ElfEnvRefines elfC elfA preA obs strat (budgetComp b2 b1) cpuPre := by
   rcases hBA with ⟨imgA, imgB1, hPA, hPB1, hBA'⟩
   rcases hCB with ⟨imgB2, imgC, hPB2, hPC, hCB'⟩
   have hImgEq : imgB2 = imgB1 := by rw [hPB1] at hPB2; exact (Except.ok.inj hPB2).symm
   subst hImgEq
-  refine ⟨imgA, imgC, hPA, hPC, fun inputs env0 hpreA => ?_⟩
-  rcases hBA' inputs env0 hpreA with ⟨s0A, hLA, minB, hMinBLe, hForAllB⟩
+  refine ⟨imgA, imgC, hPA, hPC, fun cpu hcpu inputs env0 hpreA hauxv => ?_⟩
+  rcases hBA' cpu hcpu inputs env0 hpreA hauxv with ⟨s0A, hLA, minB, hMinBLe, hForAllB⟩
   refine ⟨s0A, hLA, ?_⟩
   have hLift : ∀ mB, minB ≤ mB →
       ∃ minC : Nat, MemLimit.finite minC ≤ b2 mB ∧
         ∀ mC, minC ≤ mC →
-          ∃ s0C, imgC.loadState (withPhysMem mC inputs) = .ok s0C ∧
+          ∃ s0C, imgC.loadState (withPhysMem mC inputs) cpu = .ok s0C ∧
             (∀ tr, ¬ HasEnvBehavior obs strat { state := s0C, env := env0 } (.wrong tr)) ∧
             ((∀ tr, ¬ HasEnvBehavior obs strat { state := s0A, env := env0 } (.wrong tr)) →
              (∀ tr, ¬ HasEnvBehavior obs strat { state := s0A, env := env0 } (.oom tr)) →
@@ -1077,7 +1082,7 @@ public theorem elfEnvRefines_trans {Env Ev Out : Type}
                 HasEnvBehavior obs strat { state := s0A, env := env0 } beh)) := by
     intro mB hmB
     rcases hForAllB mB hmB with ⟨s0B1, hLB1, hNoWB, hRefBA⟩
-    rcases hCB' (withPhysMem mB inputs) env0 (hPre inputs env0 mB hpreA) with
+    rcases hCB' cpu hcpu (withPhysMem mB inputs) env0 (hPre inputs env0 mB hpreA) hauxv with
       ⟨s0B2, hLB2, minC, hMinCLe, hForAllC⟩
     have hEqB : s0B2 = s0B1 := by rw [hLB1] at hLB2; exact (Except.ok.inj hLB2).symm
     subst hEqB

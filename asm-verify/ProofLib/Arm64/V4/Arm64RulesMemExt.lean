@@ -2801,7 +2801,11 @@ private theorem arm64_wpAtEffMem_step_mem_read_pair_erased
       AtomSep.ExecAtEffMem.MemReadOk m ea bs1 ∧
       AtomSep.ExecAtEffMem.MemReadOk m (ea + BitVec.ofNat 64 bs1.length) bs2)
     (hPost : (arm64StateOwnOpt useTpidr (arm64ApplyRegs rb' s) ∗ R) ⊢ Qpost)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (hdet : AtomSep.isDetPureInst inst = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : AtomSep.isExclLoadInst inst = false := by rfl)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     (arm64ModeCtx .erased ∗ arm64DecodedAt pc inst ∗ arm64StateOwnOpt useTpidr s ∗ R) ⊢
       AtomSep.Effects.WpAtEffMem onExit pc Pmem (fun pc' => ⌜pc' = nextPc⌝ ∗ Qpost) := by
   simp only [arm64ModeCtx, arm64DecodedAt, arm64StateOwnOpt]
@@ -2819,6 +2823,7 @@ private theorem arm64_wpAtEffMem_step_mem_read_pair_erased
       obtain ⟨hOk1, hOk2⟩ := hPmem s0.mem hpm
       obtain ⟨hcan, hread8⟩ := memReadOk_pair_append hOk1 hOk2
       have hst := AtomSep.evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+        (AtomSep.instrSupportedBy_of_baseline hcpu s0.cpu)
       dsimp only
       refine ⟨by rw [hst]; exact hrun, by rw [hst]; rfl,
         by rw [hst]; exact AtomSep.MachineRegs.ofState_applyToState _ _,
@@ -2827,7 +2832,7 @@ private theorem arm64_wpAtEffMem_step_mem_read_pair_erased
         by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
         by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
         by rw [hst]; rfl⟩)
-    h_not_svc (fun rt h => by subst h; simp [AtomSep.evalMemReadAddr?] at had)
+    h_not_svc (fun rt h => by subst h; simp [AtomSep.evalMemReadAddr?] at had) hdet hnm hnot_ldxr
   have hMono :
       AtomSep.Effects.WpAtEffMem onExit pc Pmem
         (fun pc' => (arm64TpidrOwnOpt useTpidr s.tpidrEl0 ∗ R) ∗

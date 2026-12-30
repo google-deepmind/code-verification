@@ -1058,4 +1058,224 @@ theorem l1StepRel_kill {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
   exact A.logic.pure_sepConj_intro_left ⟨LocMap.envMatches_kill hMatch l, hSp, hTls⟩
     (A.logic.entails_refl _)
 
+/-! ## 5. Monitor-Tracked Step Relation (`L1StepRelMon`) -/
+
+/-- Monitor-tracked L1 step relation matching `L1StepRel`, using `M.stateOwnMon (some p) s` when
+    `mon = some p` and `M.stateOwn s` when `mon = none` (so `L1StepRelMon ... none = L1StepRel ...`
+    holds by `rfl`). -/
+@[expose] def L1StepRelMon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State) : Prop_ :=
+  let L := A.logic
+  L.sepConj
+    (L.pure (
+      @LocMap.EnvMatches M.State A.Loc M.locDecEq M.readLoc locMap env s ∧
+      M.readSp s = fs.currentSp ∧
+      M.readTls s = A.tlsBase cfg))
+    (L.sepConj (match mon with | none => M.stateOwn s | some p => M.stateOwnMon (some p) s)
+      (L.sepConj (M.leakRes lm tr)
+        (L.sepConj (PreservedMap.interp M fs savedMap s)
+          (retAddrRes M cc fs retState s))))
+
+/-- `L1StepRelMon` at `mon = none` is definitionally `L1StepRel`. -/
+theorem l1StepRelMon_none_eq {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (env : List Val) (tr : List (AsmCore.Effect A.DivW)) (s : M.State) :
+    L1StepRelMon M lm cfg cc fs locMap savedMap retState none env tr s =
+      L1StepRel M lm cfg cc fs locMap savedMap retState env tr s :=
+  rfl
+
+/-- `L1StepRelMon` carries `M.stateOwnMon mon s` for every `mon : Option (BitVec 64 × Nat)`. -/
+theorem l1StepRelMon_eq_stateOwnMon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State) :
+    L1StepRelMon M lm cfg cc fs locMap savedMap retState mon env tr s =
+      A.logic.sepConj
+        (A.logic.pure (
+          @LocMap.EnvMatches M.State A.Loc M.locDecEq M.readLoc locMap env s ∧
+          M.readSp s = fs.currentSp ∧
+          M.readTls s = A.tlsBase cfg))
+        (A.logic.sepConj (M.stateOwnMon mon s)
+          (A.logic.sepConj (M.leakRes lm tr)
+            (A.logic.sepConj (PreservedMap.interp M fs savedMap s)
+              (retAddrRes M cc fs retState s)))) := by
+  cases mon with
+  | none => simp [L1StepRelMon, M.stateOwnMon_none]
+  | some _ => rfl
+
+/-- Forgetting an armed local exclusive monitor in the precondition of `M.execAtEff`. -/
+theorem l1StepRelMon_forget_execAtEff {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State)
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {pc : BitVec 64} {R : Prop_}
+    (h : A.logic.Entails
+      (A.logic.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env tr s) R)
+      (M.execAtEff onExit pc)) :
+    A.logic.Entails
+      (A.logic.sepConj (L1StepRelMon M lm cfg cc fs locMap savedMap retState mon env tr s) R)
+      (M.execAtEff onExit pc) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  rw [l1StepRelMon_eq_stateOwnMon]
+  let rest := L.sepConj (M.leakRes lm tr)
+    (L.sepConj (PreservedMap.interp M fs savedMap s) (retAddrRes M cc fs retState s))
+  let Ppure := L.pure (
+    @LocMap.EnvMatches M.State A.Loc M.locDecEq M.readLoc locMap env s ∧
+    M.readSp s = fs.currentSp ∧
+    M.readTls s = A.tlsBase cfg)
+  have h1 : L.Entails (L.sepConj (L.sepConj Ppure (L.sepConj (M.stateOwnMon mon s) rest)) R)
+      (L.sepConj (M.stateOwnMon mon s) (L.sepConj Ppure (L.sepConj rest R))) := by
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc Ppure _ R)) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_right _ (IpmLogic.entails_of_eq (L.sepConj_assoc _ rest R))) ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc Ppure _ _).symm) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_left _ (IpmLogic.entails_of_eq (L.sepConj_comm Ppure _))) ?_
+    exact IpmLogic.entails_of_eq (L.sepConj_assoc _ Ppure _)
+  refine L.entails_trans h1 (M.stateOwnMon_forget_execAtEff mon s onExit pc _ ?_)
+  refine L.entails_trans ?_ h
+  unfold L1StepRel
+  refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ Ppure _).symm) ?_
+  refine L.entails_trans (IpmLogic.sepConj_mono_left _ (IpmLogic.entails_of_eq (L.sepConj_comm _ Ppure))) ?_
+  refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc Ppure _ _)) ?_
+  refine L.entails_trans (IpmLogic.sepConj_mono_right _ (IpmLogic.entails_of_eq (L.sepConj_assoc _ rest R).symm)) ?_
+  exact IpmLogic.entails_of_eq (L.sepConj_assoc Ppure _ R).symm
+
+/-- Forgetting an armed local exclusive monitor in the precondition of `M.wpAtEff`. -/
+theorem l1StepRelMon_forget_wpAtEff {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State)
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {pc : BitVec 64} {R : Prop_} {Q : BitVec 64 → Prop_}
+    (h : A.logic.Entails
+      (A.logic.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env tr s) R)
+      (M.wpAtEff onExit pc Q)) :
+    A.logic.Entails
+      (A.logic.sepConj (L1StepRelMon M lm cfg cc fs locMap savedMap retState mon env tr s) R)
+      (M.wpAtEff onExit pc Q) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  unfold L0Machine.wpAtEff
+  refine L.sepImp_intro ?_
+  refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ R _)) ?_
+  refine l1StepRelMon_forget_execAtEff M lm cfg cc fs locMap savedMap retState mon env tr s ?_
+  refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ R _).symm) ?_
+  exact L.entails_trans (IpmLogic.sepConj_mono_left _ h) (IpmLogic.sepImp_mp _ _)
+
+/-- Forgetting an armed local exclusive monitor in the precondition of `M.wpAtEffAt`. -/
+theorem l1StepRelMon_forget_wpAtEffAt {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State)
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {pc nextPc : BitVec 64} {R Q : Prop_}
+    (h : A.logic.Entails
+      (A.logic.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env tr s) R)
+      (M.wpAtEffAt onExit pc nextPc Q)) :
+    A.logic.Entails
+      (A.logic.sepConj (L1StepRelMon M lm cfg cc fs locMap savedMap retState mon env tr s) R)
+      (M.wpAtEffAt onExit pc nextPc Q) :=
+  l1StepRelMon_forget_wpAtEff M lm cfg cc fs locMap savedMap retState mon env tr s h
+
+/-- Forgetting the monitor in the existential postcondition of `M.wpAtEffAt`
+    (`∃ s' m' env' tr', L1StepRelMon ... m' ... ∗ k env' ⇝ ∃ s' env' tr', L1StepRel ... ∗ k env'`). -/
+theorem wpAtEffAt_post_forget_l1StepRelMon {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {pc nextPc : BitVec 64} {k : List Val → Prop_} :
+    A.logic.Entails
+      (M.wpAtEffAt onExit pc nextPc
+        (A.logic.sepExistsT fun s' : M.State =>
+          A.logic.sepExistsT fun m' : Option (BitVec 64 × Nat) =>
+            A.logic.sepExistsT fun env' : List Val =>
+              A.logic.sepExistsT fun tr' : List (AsmCore.Effect A.DivW) =>
+                A.logic.sepConj
+                  (L1StepRelMon M lm cfg cc fs locMap savedMap retState m' env' tr' s')
+                  (k env')))
+      (M.wpAtEffAt onExit pc nextPc
+        (A.logic.sepExistsT fun s' : M.State =>
+          A.logic.sepExistsT fun env' : List Val =>
+            A.logic.sepExistsT fun tr' : List (AsmCore.Effect A.DivW) =>
+              A.logic.sepConj
+                (L1StepRel M lm cfg cc fs locMap savedMap retState env' tr' s')
+                (k env'))) := by
+  let L := A.logic
+  letI : IpmLogic Prop_ := L
+  unfold L0Machine.wpAtEffAt L0Machine.wpAtEff
+  refine L.sepImp_intro ?_
+  have hCont : L.Entails
+      (L.sepForallT fun pc' : BitVec 64 =>
+        L.sepImp
+          (L.sepConj (L.pure (pc' = nextPc))
+            (L.sepExistsT fun s' => L.sepExistsT fun env' => L.sepExistsT fun tr' =>
+              L.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env' tr' s') (k env')))
+          (M.execAtEff onExit pc'))
+      (L.sepForallT fun pc' : BitVec 64 =>
+        L.sepImp
+          (L.sepConj (L.pure (pc' = nextPc))
+            (L.sepExistsT fun s' => L.sepExistsT fun m' => L.sepExistsT fun env' => L.sepExistsT fun tr' =>
+              L.sepConj (L1StepRelMon M lm cfg cc fs locMap savedMap retState m' env' tr' s') (k env')))
+          (M.execAtEff onExit pc')) := by
+    refine L.sepForallT_intro fun pc' => ?_
+    refine L.entails_trans (L.sepForallT_elim _ pc') ?_
+    refine L.sepImp_intro ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_comm _ _)) ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ _ _)) ?_
+    refine L.pure_sepConj_elim_left fun hEq => ?_
+    rw [IpmLogic.sepExistsT_sepConj_left]
+    refine L.sepExistsT_elim fun s' => ?_
+    rw [IpmLogic.sepExistsT_sepConj_left]
+    refine L.sepExistsT_elim fun m' => ?_
+    rw [IpmLogic.sepExistsT_sepConj_left]
+    refine L.sepExistsT_elim fun env' => ?_
+    rw [IpmLogic.sepExistsT_sepConj_left]
+    refine L.sepExistsT_elim fun tr' => ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ _ _)) ?_
+    refine l1StepRelMon_forget_execAtEff M lm cfg cc fs locMap savedMap retState m' env' tr' s' ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ _ _).symm) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_left _
+      (L.sepExistsT_intro (fun tr' => L.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env' tr' s') (k env')) tr')) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_left _
+      (L.sepExistsT_intro (fun env' => L.sepExistsT fun tr' => L.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env' tr' s') (k env')) env')) ?_
+    refine L.entails_trans (IpmLogic.sepConj_mono_left _
+      (L.sepExistsT_intro (fun s' => L.sepExistsT fun env' => L.sepExistsT fun tr' => L.sepConj (L1StepRel M lm cfg cc fs locMap savedMap retState env' tr' s') (k env')) s')) ?_
+    refine L.entails_trans (L.pure_sepConj_intro_left hEq (L.entails_refl _)) ?_
+    refine L.entails_trans (IpmLogic.entails_of_eq (L.sepConj_assoc _ _ _).symm) ?_
+    exact IpmLogic.sepImp_mp_symm _ _
+  exact L.entails_trans (IpmLogic.sepConj_mono_right _ hCont) (IpmLogic.sepImp_mp _ _)
+
+/-- First-class location-kill step on `L1StepRelMon`. -/
+theorem l1StepRelMon_kill {Prop_ : Type} {A : V4Arch Prop_} {Insn : Type}
+    (M : L0Machine Prop_ A Insn) (lm : LeakModel) (cfg : A.CallCfg)
+    (cc : CallConv A.Loc) (fs : FrameState A.Loc)
+    (locMap : LocMap A.Loc) (savedMap : PreservedMap A.Loc) (retState : SavedLocState)
+    (mon : Option (BitVec 64 × Nat)) (env : List Val) (tr : List (AsmCore.Effect A.DivW))
+    (s : M.State) (l : A.Loc) :
+    A.logic.Entails
+      (L1StepRelMon M lm cfg cc fs locMap savedMap retState mon env tr s)
+      (L1StepRelMon M lm cfg cc fs (@LocMap.kill A.Loc M.locDecEq locMap l) savedMap retState mon env tr s) := by
+  letI := M.locDecEq
+  unfold L1StepRelMon
+  apply A.logic.pure_sepConj_elim_left
+  rintro ⟨hMatch, hSp, hTls⟩
+  exact A.logic.pure_sepConj_intro_left ⟨LocMap.envMatches_kill hMatch l, hSp, hTls⟩
+    (A.logic.entails_refl _)
+
 end ProofLib.V4.L1

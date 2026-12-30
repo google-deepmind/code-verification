@@ -147,14 +147,14 @@ fn check_supported(objs: &[ObjObject]) -> Result<()> {
             );
         }
         for s in &o.sections {
-            if (s.sh_flags & (object::elf::SHF_GROUP as u64)) != 0 {
+            if (s.sh_flags & object::elf::SHF_GROUP.0) != 0 {
                 bail!(
                     "unsupported (comdat): {}: section `{}` has SHF_GROUP",
                     o.name,
                     s.name
                 );
             }
-            if (s.sh_flags & (object::elf::SHF_TLS as u64)) != 0 {
+            if (s.sh_flags & object::elf::SHF_TLS.0) != 0 {
                 bail!(
                     "unsupported (tls): {}: TLS section `{}` (SHF_TLS) is not yet supported",
                     o.name,
@@ -207,7 +207,7 @@ fn check_inputs(objs: &[ObjObject], externs: &[ExternDecl]) -> Result<()> {
             bail!("duplicate object name {}", o.name);
         }
         for s in &o.sections {
-            if (s.sh_flags & (object::elf::SHF_ALLOC as u64)) != 0
+            if (s.sh_flags & object::elf::SHF_ALLOC.0) != 0
                 && s.name != ".eh_frame"
                 && s.kind().is_none()
             {

@@ -40,6 +40,8 @@ globs = [
   "X86.Testing.Harness.Serve",
   "X86.Testing.Harness.DifferentialEval",
   "X86.Testing.Proofs.EncoderDecoder",
+  "X86.Testing.Regression.MtSemantics",
+  "X86.Testing.Regression.SyscallParityAndMm",
   "X86.Testing",
 ]
 

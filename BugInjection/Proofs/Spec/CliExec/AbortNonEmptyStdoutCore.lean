@@ -29,9 +29,10 @@ set_option autoImplicit false
 
 open Arm64 (Program State)
 open ProofLib.Arm64.FastExec (
-  Arm64PartialFastState PartialReachableSafe StepReachesSafe checkPartialAbortedNonEmptyStdout
-  fastFetchDecode fastFetchDecode_sound fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded
-  fastRunExactPartialAvoidPcs fastRunExactPartialGuarded forkCbzPartial forkCbzPartial_sound
+  Arm64PartialFastState MonStepReachesSafe PartialReachableSafe StepReachesSafe
+  checkPartialAbortedNonEmptyStdout fastFetchDecode fastFetchDecode_sound
+  fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartialAvoidPcs
+  fastRunExactPartialGuarded forkCbzPartial forkCbzPartial_sound
 )
 
 /-! ## 1. `SampleNTT` Entry-Point Addresses & Guard Predicate -/
@@ -204,6 +205,86 @@ entry points (without mutating `decCache`). -/
       | none => none
     | _ => none
 
+theorem monStepReachesSafe_of_forkAvoidSampleNtt
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {ρ : Nat → BitVec 64} {ps b0 b1 : Arm64PartialFastState} {mon : Bool} {u : State}
+    {Q : Bool → State → Prop}
+    (hag : ps.Agrees ρ u)
+    (hle : ps.exclMon = true → mon = true)
+    (hfork : runPartialForkAvoidSampleNtt s ps = some (b0, b1))
+    (h0 : ∀ u', b0.Agrees ρ u' → (b0.exclMon = true → mon = true) →
+      MonStepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q mon u')
+    (h1 : ∀ u', b1.Agrees ρ u' → (b1.exclMon = true → mon = true) →
+      MonStepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q mon u') :
+    MonStepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q mon u := by
+  unfold runPartialForkAvoidSampleNtt at hfork
+  cases hcont : s.allPcs.contains ps.fs.pc with
+  | true => rw [hcont] at hfork; cases hfork
+  | false =>
+    rw [hcont] at hfork
+    simp only [Bool.false_eq_true, ↓reduceIte] at hfork
+    cases hst : ps.fs.status with
+    | Running =>
+      rw [hst] at hfork
+      dsimp only at hfork
+      cases hfd : fastFetchDecode ps with
+      | none => rw [hfd] at hfork; cases hfork
+      | some pair =>
+        rcases pair with ⟨inst, ps1⟩
+        rw [hfd] at hfork
+        dsimp only at hfork
+        obtain ⟨hfetchMem, _⟩ := fastFetchDecode_sound hag hfd
+        have hfetch : Program.pureMem.fetchState u = some inst :=
+          (hag.fetchState_eq_fetchMem Program.pureMem).trans hfetchMem
+        obtain ⟨_, _, _, _, _, _, hor⟩ := forkCbzPartial_sound hag hfork
+        have hcbz : ∃ sf isNz rt offset, inst = .cbz sf isNz rt offset ∧
+            b0 = ps.setPc (ps.fs.pc + offset) ∧ b1 = ps.advancePc := by
+          unfold forkCbzPartial at hfork
+          cases inst with
+          | cbz sf isNz rt offset =>
+            injection hfork with hp
+            rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
+            exact ⟨sf, isNz, rt, offset, rfl, rfl, rfl⟩
+          | _ => cases hfork
+        rcases hcbz with ⟨sf, isNz, rt, offset, rfl, rfl, rfl⟩
+        have hne : Arm64.Instr.cbz sf isNz rt offset ≠ .system false 0#16 := fun h => by cases h
+        have hrun : u.status = .Running := hag.status.trans hst
+        have hsafe : SampleNttSafe s allowedSeed u := by
+          apply sampleNttSafe_of_avoidAllPcs
+          intro va hva heq
+          have hmem : ps.fs.pc ∈ s.allPcs := by rwa [← hag.pc, heq]
+          have htrue : s.allPcs.contains ps.fs.pc = true := List.contains_iff_mem.mpr hmem
+          rw [hcont] at htrue
+          cases htrue
+        have hrdy : Arm64.Process.arm64ExclMonReady Program.pureMem u mon := by
+          unfold Arm64.Process.arm64ExclMonReady; rw [hfetch]; trivial
+        have hexec : (Arm64.execInst (.cbz sf isNz rt offset) u).Rel (Arm64.execInstPure (.cbz sf isNz rt offset) u) := by
+          simp [Arm64.execInst, Arm64.execInstCore, hag.pendingMovprfx, Arm64.ExecResult.Rel]
+        refine .step hrun hrdy hsafe ⟨Arm64.execInstPure (.cbz sf isNz rt offset) u,
+            Arm64.Step.exec hrun hfetch hne hexec⟩ fun u' hu' => ?_
+        have hnext_mon : Arm64.Process.arm64ExclMonNext Program.pureMem u u' mon = mon := by
+          unfold Arm64.Process.arm64ExclMonNext; rw [hfetch]
+        rw [hnext_mon]
+        have hu'_eq : u' = Arm64.execInstPure (.cbz sf isNz rt offset) u := by
+          cases hu' with
+          | exec _ hfetch' _ hrel =>
+            rw [hfetch] at hfetch'
+            injection hfetch' with hi
+            subst hi
+            simp [Arm64.execInst, Arm64.execInstCore, hag.pendingMovprfx, Arm64.ExecResult.Rel] at hrel
+            exact hrel
+          | exec_svc _ hfetch' _ _ =>
+            rw [hfetch] at hfetch'; cases hfetch'
+          | exec_svc_movprfx _ hfetch' _ =>
+            rw [hfetch] at hfetch'; cases hfetch'
+          | halt_unmapped _ hfetch' =>
+            rw [hfetch] at hfetch'; cases hfetch'
+        rw [hu'_eq]
+        rcases hor with hleft | hright
+        · exact h0 _ hleft hle
+        · exact h1 _ hright hle
+    | _ => rw [hst] at hfork; cases hfork
+
 theorem stepReachesSafe_of_forkAvoidSampleNtt
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
     {ρ : Nat → BitVec 64} {ps b0 b1 : Arm64PartialFastState} {u : State}
@@ -246,16 +327,29 @@ theorem stepReachesSafe_of_forkAvoidSampleNtt
           have htrue : s.allPcs.contains ps.fs.pc = true := List.contains_iff_mem.mpr hmem
           rw [hcont] at htrue
           cases htrue
-        refine .step hrun hsafe ⟨Arm64.execInstPure inst u, Arm64.Step.exec hrun hfetch hne⟩
+        have hcbz : ∃ sf isNz rt offset, inst = .cbz sf isNz rt offset := by
+          unfold forkCbzPartial at hfork
+          cases inst with
+          | cbz sf isNz rt offset => exact ⟨sf, isNz, rt, offset, rfl⟩
+          | _ => cases hfork
+        rcases hcbz with ⟨sf, isNz, rt, offset, rfl⟩
+        have hexec : (Arm64.execInst (.cbz sf isNz rt offset) u).Rel (Arm64.execInstPure (.cbz sf isNz rt offset) u) := by
+          simp [Arm64.execInst, Arm64.execInstCore, hag.pendingMovprfx, Arm64.ExecResult.Rel]
+        refine .step hrun hsafe ⟨Arm64.execInstPure (.cbz sf isNz rt offset) u, Arm64.Step.exec hrun hfetch hne hexec⟩
           fun u' hu' => ?_
-        have hu'_eq : u' = Arm64.execInstPure inst u := by
+        have hu'_eq : u' = Arm64.execInstPure (.cbz sf isNz rt offset) u := by
           cases hu' with
-          | exec _ hfetch' _ =>
+          | exec _ hfetch' _ hrel =>
             rw [hfetch] at hfetch'
             injection hfetch' with hi
             subst hi
-            rfl
-          | exec_svc _ hfetch' _ =>
+            simp [Arm64.execInst, Arm64.execInstCore, hag.pendingMovprfx, Arm64.ExecResult.Rel] at hrel
+            exact hrel
+          | exec_svc _ hfetch' _ _ =>
+            rw [hfetch] at hfetch'
+            injection hfetch' with hi
+            exact absurd hi hne
+          | exec_svc_movprfx _ hfetch' _ =>
             rw [hfetch] at hfetch'
             injection hfetch' with hi
             exact absurd hi hne

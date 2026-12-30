@@ -89,8 +89,8 @@ STATEMENT_ROOTS = (
     # CLI refinement statement. `ElfBinding.lean`, `Security/Binary.lean`, and
     # `RefinementPreservation.lean` are checked under `HEADLINE_ROOTS` (rule 5) instead because
     # `HooksMatchInterpretation` imports `LibsignalBinary.Specifications.CryptoGames`;
-    # `machine_free_check.py` checks constant-level machine-freedom of `Statement.lean`,
-    # `CliSetup.lean`, and `Security/AsmSecure.lean`.
+    # `check_symbolic_spec_isolation.py` checks constant-level machine-freedom of
+    # `Statement.lean` and `Security/AsmSecure.lean`.
     "Symbolic.Specifications.Refinement.Statement",
     # Hardware-trace attacker and security queries.
     "Symbolic.Specifications.Security.AsmSecure",

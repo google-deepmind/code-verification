@@ -143,7 +143,7 @@ open ProofLib.Core.FastExec
   else
     Option.casesOn (motive := fun _ => Option Arm64PartialFastState)
       (ps1.writeBytesConcrete? uossAddr uossTag oldBytes)
-      (if uossTag.isConc && decide (uossAddr.toNat + 24 > Arm64.USER_VA_LIMIT) then
+      (if uossTag.isConc && decide (uossAddr.toNat ≥ Arm64.USER_VA_LIMIT) then
         some (sigRetConc ps1 AsmCore.EFAULT_RET)
        else none)
       fun ps2 => some (sigRetConc ps2 0#64)
@@ -204,7 +204,7 @@ open ProofLib.Core.FastExec
   else
     Option.casesOn (motive := fun _ => Option Arm64PartialFastState)
       (ps1.writeBytesConcrete? oldactAddr oldactTag old.toBytes)
-      (if oldactTag.isConc && decide (oldactAddr.toNat + 32 > Arm64.USER_VA_LIMIT) then
+      (if oldactTag.isConc && decide (oldactAddr.toNat ≥ Arm64.USER_VA_LIMIT) then
         some (sigRetConc ps1 AsmCore.EFAULT_RET)
        else none)
       fun ps2 => some (sigRetConc ps2 0#64)
@@ -253,22 +253,18 @@ open ProofLib.Core.FastExec
               none
             else
               let handler := ps.fs.mem.read64 sa
-              if handler != AsmCore.SIG_DFL && handler != AsmCore.SIG_IGN &&
-                  signum != AsmCore.LINUX_SIGSEGV && signum != AsmCore.LINUX_SIGBUS then
-                none
-              else
-                let old := ps.fs.getSigAction signum
-                let newAct : AsmCore.SigAction :=
-                  { handler := handler
-                    flags := ps.fs.mem.read64 (sa + 8#64) &&& Arm64.UAPI_SA_FLAGS
-                    restorer := ps.fs.mem.read64 (sa + 16#64)
-                    mask := ps.fs.mem.read64 (sa + 24#64) &&& ~~~AsmCore.SIG_UNBLOCKABLE_MASK }
-                let psAct := psSetSigAction ps signum newAct
-                let ps1 :=
-                  if signum == AsmCore.LINUX_SIGABRT && handler == AsmCore.SIG_IGN then
-                    psWithSigPending psAct (psAct.fs.sigPending &&& ~~~AsmCore.SIGABRT_MASK)
-                  else psAct
-                fastExecRtSigactionWriteOld ps1 oldactAddr oldactTag old
+              let old := ps.fs.getSigAction signum
+              let newAct : AsmCore.SigAction :=
+                { handler := handler
+                  flags := ps.fs.mem.read64 (sa + 8#64) &&& Arm64.UAPI_SA_FLAGS
+                  restorer := ps.fs.mem.read64 (sa + 16#64)
+                  mask := ps.fs.mem.read64 (sa + 24#64) &&& ~~~AsmCore.SIG_UNBLOCKABLE_MASK }
+              let psAct := psSetSigAction ps signum newAct
+              let ps1 :=
+                if signum == AsmCore.LINUX_SIGABRT && handler == AsmCore.SIG_IGN then
+                  psWithSigPending psAct (psAct.fs.sigPending &&& ~~~AsmCore.SIGABRT_MASK)
+                else psAct
+              fastExecRtSigactionWriteOld ps1 oldactAddr oldactTag old
 
 /-- Helper writing `oldMask` to `oldset` (null, static, or `.relPtr`), installing `newMask`,
     and synchronously delivering any unblocked pending `SIGABRT` for `SYS_rt_sigprocmask` (`135`). -/
@@ -281,7 +277,7 @@ open ProofLib.Core.FastExec
     else
       Option.casesOn (motive := fun _ => Option (Arm64PartialFastState × BitVec 64))
         (ps.writeBytesConcrete? oldsetAddr oldsetTag (AsmCore.leBytes64 oldMask))
-        (if oldsetTag.isConc && decide (oldsetAddr.toNat + 8 > Arm64.USER_VA_LIMIT) then
+        (if oldsetTag.isConc && decide (oldsetAddr.toNat ≥ Arm64.USER_VA_LIMIT) then
           some (ps, AsmCore.EFAULT_RET)
          else none)
         fun psW => some (psW, 0#64)
@@ -376,10 +372,8 @@ open ProofLib.Core.FastExec
             some (sigRetConc ps AsmCore.EFAULT_RET)
           else none
 
-/-- Partial Linux AArch64 signal & futex syscall dispatcher covering `SYS_tkill` (`130`),
-    `SYS_tgkill` (`131`), `SYS_sigaltstack` (`132`), `SYS_rt_sigaction` (`134`),
-    `SYS_rt_sigprocmask` (`135`), and `SYS_futex` (`98`). -/
-@[expose] def fastExecSignalSyscallPartial (nr : BitVec 64) (ps : Arm64PartialFastState) :
+/-- Core partial Linux AArch64 signal & futex syscall dispatcher (before clearing `exclMonState`). -/
+@[expose] def fastExecSignalSyscallPartialCore (nr : BitVec 64) (ps : Arm64PartialFastState) :
     Option Arm64PartialFastState :=
   if nr == Arm64.SYS_TKILL then fastExecTkillPartial ps
   else if nr == Arm64.SYS_TGKILL then fastExecTgkillPartial ps
@@ -388,6 +382,14 @@ open ProofLib.Core.FastExec
   else if nr == Arm64.SYS_RT_SIGPROCMASK then fastExecRtSigprocmaskPartial ps
   else if nr == Arm64.SYS_FUTEX then fastExecFutexPartial ps
   else none
+
+/-- Partial Linux AArch64 signal & futex syscall dispatcher covering `SYS_tkill` (`130`),
+    `SYS_tgkill` (`131`), `SYS_sigaltstack` (`132`), `SYS_rt_sigaction` (`134`),
+    `SYS_rt_sigprocmask` (`135`), and `SYS_futex` (`98`), clearing the local exclusive monitor
+    across the `SVC #0` exception boundary. -/
+@[expose] def fastExecSignalSyscallPartial (nr : BitVec 64) (ps : Arm64PartialFastState) :
+    Option Arm64PartialFastState :=
+  (fastExecSignalSyscallPartialCore nr ps).map Arm64PartialFastState.clearExclMonState
 
 /-! ## 3. Core Bridge, Pointer, Memory, & Signal-Invariant Soundness Lemmas -/
 
@@ -562,55 +564,9 @@ private theorem writeBytesConcrete?_bounds {ρ : Nat → BitVec 64} {ps ps' : Ar
     refine ⟨by rw [← hre]; exact resolvedAddr_realEa_add_le_userVaLimit h hval,
       fun hpos hnn => resolvedAddr_realEa_ne_zero h hpos hnn hres htag⟩
 
-private theorem not_allPerm_r_of_gt_userVa {m : AsmCore.Memory}
-    (hva : AtomSep.UserVaMappedMem m) {addr : BitVec 64} {len : Nat}
-    (hlen : 0 < len) (hgt : Arm64.USER_VA_LIMIT < addr.toNat + len)
-    (hle64 : addr.toNat + len ≤ 2 ^ 64) :
-    m.allPerm (·.r) addr len = false := by
-  rw [Bool.eq_false_iff, ne_eq, allPerm_iff_forall]
-  intro hall
-  have hlast := hall (len - 1) (by omega)
-  have hmap : (m.perm (addr + BitVec.ofNat 64 (len - 1))).mapped = true := by
-    cases hp : m.perm (addr + BitVec.ofNat 64 (len - 1)) with
-    | none => rw [hp] at hlast; cases hlast
-    | some _ => rfl
-  have hlt := hva _ hmap
-  rw [bv64_add_ofNat_toNat (by omega)] at hlt
-  omega
-
-private theorem not_canWrite_of_gt_userVa {m : AsmCore.Memory}
-    (hva : AtomSep.UserVaMappedMem m) {addr : BitVec 64} {len : Nat}
-    (hlen : 0 < len) (hgt : Arm64.USER_VA_LIMIT < addr.toNat + len)
-    (hle64 : addr.toNat + len ≤ 2 ^ 64) :
-    m.canWrite addr len = false := by
-  rw [Bool.eq_false_iff, ne_eq]
-  unfold AsmCore.Mem.canWrite
-  rw [allPerm_iff_forall]
-  intro hall
-  have hlast := hall (len - 1) (by omega)
-  have hmap : (m.perm (addr + BitVec.ofNat 64 (len - 1))).mapped = true := by
-    cases hp : m.perm (addr + BitVec.ofNat 64 (len - 1)) with
-    | none => rw [hp] at hlast; cases hlast
-    | some _ => rfl
-  have hlt := hva _ hmap
-  rw [bv64_add_ofNat_toNat (by omega)] at hlt
-  omega
-
-private theorem efault_read_cond_of_gt_userVa {m : AsmCore.Memory}
-    (hva : AtomSep.UserVaMappedMem m) {addr : BitVec 64} {len : Nat}
-    (hlen : 0 < len) (hgt : Arm64.USER_VA_LIMIT < addr.toNat + len) :
-    (!decide (addr.toNat + len ≤ 2 ^ 64) || !m.allPerm (·.r) addr len) = true := by
-  by_cases hle64 : addr.toNat + len ≤ 2 ^ 64
-  · rw [not_allPerm_r_of_gt_userVa hva hlen hgt hle64]; simp
-  · simp [hle64]
-
-private theorem efault_write_cond_of_gt_userVa {m : AsmCore.Memory}
-    (hva : AtomSep.UserVaMappedMem m) {addr : BitVec 64} {len : Nat}
-    (hlen : 0 < len) (hgt : Arm64.USER_VA_LIMIT < addr.toNat + len) :
-    (!decide (addr.toNat + len ≤ 2 ^ 64) || !m.canWrite addr len) = true := by
-  by_cases hle64 : addr.toNat + len ≤ 2 ^ 64
-  · rw [not_canWrite_of_gt_userVa hva hlen hgt hle64]; simp
-  · simp [hle64]
+private theorem arm64Abi_userVaLimit_toNat :
+    Arm64.arm64Abi.userVaLimit.toNat = Arm64.USER_VA_LIMIT := by
+  unfold Arm64.arm64Abi Arm64.USER_VA_LIMIT; decide
 
 private theorem read32_eq_of_resolvedAddr_conc {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
     {s : Arm64.State} {len off : Nat} {ra : ResolvedAddr}
@@ -903,23 +859,26 @@ private theorem sig_guarded_of_write_post {ps0 ps1 ps' : Arm64PartialFastState}
 
 private theorem step_pureMem_svc_iff {s s' : Arm64.State}
     (hrun : s.status = .Running)
-    (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16)) :
+    (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
+    (hmp : s.sve.pendingMovprfx = none) :
     Arm64.Step Arm64.Program.pureMem s s' ↔ Arm64.evalSvcRel Arm64.Syscall.standard s s' := by
   constructor
   · intro hstep
     cases hstep with
-    | exec _ hf hnot =>
+    | exec _ hf hnot _ =>
       rw [hfetch] at hf
       injection hf with heq
       exact absurd heq.symm hnot
-    | exec_svc _ _ hsvc => exact hsvc
+    | exec_svc _ _ _ hsvc => exact hsvc
+    | exec_svc_movprfx _ _ hmp' => rw [hmp] at hmp'; cases hmp'
     | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
-  · exact Arm64.Step.exec_svc hrun hfetch
+  · exact Arm64.Step.exec_svc hrun hfetch hmp
 
 private theorem wrapSvcState_eq_of_keepsFrozen {s sRaw : Arm64.State}
     (hkf : s.mem.KeepsFrozen sRaw.mem) (htpidr : sRaw.tpidrEl0 = s.tpidrEl0)
-    (hicache : ∀ a, sRaw.icache a = .synced) :
-    Arm64.wrapSvcState s sRaw = sRaw := by
+    (hicache : ∀ a, sRaw.icache a = .synced)
+    (hcpu : sRaw.cpu = s.cpu) :
+    Arm64.wrapSvcState s sRaw = { sRaw with exclMon := none } := by
   have hmem :
       (⟨fun a => if (s.mem.perm a).frozen then s.mem.cells a else sRaw.mem.cells a⟩ : AsmCore.Memory) =
         sRaw.mem := by
@@ -946,11 +905,12 @@ private theorem wrapSvcState_eq_of_keepsFrozen {s sRaw : Arm64.State}
     funext a
     split <;> simp [hicache a]
   cases sRaw
-  dsimp only [Arm64.wrapSvcState] at hmem htpidr hic ⊢
-  simp only [hmem, htpidr, hic]
+  dsimp only [Arm64.wrapSvcState] at hmem htpidr hic hcpu ⊢
+  simp only [hmem, htpidr, hic, hcpu]
 
 private theorem step_of_evalSvcRel_det_guarded {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s sRaw : Arm64.State}
+    (hag : ps.Agrees ρ s)
     (hrun : s.status = .Running)
     (hfetch : Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
     (hsvc : ∀ sr, Arm64.Syscall.standard s sr ↔ sr = sRaw)
@@ -959,23 +919,26 @@ private theorem step_of_evalSvcRel_det_guarded {ρ : Nat → BitVec 64}
     (htpidr : sRaw.tpidrEl0 = s.tpidrEl0)
     (hgs : ps'.guardedStatic = ps.guardedStatic)
     (hgm : GuardedStaticMapped ps →
-      GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem sRaw.mem) :
+      GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem sRaw.mem)
+    (hcpu : sRaw.cpu = s.cpu := by first | rfl | assumption) :
     (∃ s', Arm64.Step Arm64.Program.pureMem s s') ∧
     (∀ s', Arm64.Step Arm64.Program.pureMem s s' →
-      ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
-        ps'.guardedStatic = ps.guardedStatic ∧
+      ∃ ρ', ps'.clearExclMonState.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        ps'.clearExclMonState.guardedStatic = ps.guardedStatic ∧
         (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
-  have hwrap : Arm64.wrapSvcState s sRaw = sRaw :=
-    wrapSvcState_eq_of_keepsFrozen hkf htpidr hag'.icacheSynced
-  refine ⟨⟨{ sRaw with sve := s.sve }, (step_pureMem_svc_iff hrun hfetch).mpr
-      ⟨sRaw, s.sve, (hsvc sRaw).mpr rfl, rfl, by rw [hwrap]⟩⟩,
+          GuardedStaticMapped ps'.clearExclMonState ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) := by
+  have hwrap : Arm64.wrapSvcState s sRaw = { sRaw with exclMon := none } :=
+    wrapSvcState_eq_of_keepsFrozen hkf htpidr hag'.icacheSynced hcpu
+  refine ⟨⟨{ sRaw with exclMon := none, sve := s.sve },
+      (step_pureMem_svc_iff hrun hfetch hag.pendingMovprfx).mpr
+        ⟨sRaw, s.sve, (hsvc sRaw).mpr rfl, rfl, hag.pendingMovprfx, by rw [hwrap]⟩⟩,
     fun s' hstep => ?_⟩
-  obtain ⟨sr, sve', hsr, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  obtain ⟨sr, sve', hsr, _, hmp', rfl⟩ :=
+    (step_pureMem_svc_iff hrun hfetch hag.pendingMovprfx).mp hstep
   have hsr_eq : sr = sRaw := (hsvc sr).mp hsr
   subst hsr_eq
   rw [hwrap]
-  exact ⟨ρ, hag'.setSve sve', hkf, hgs, hgm⟩
+  exact ⟨ρ, hag'.clearExclMonState_none.setSve sve' hmp', hkf, hgs, hgm⟩
 
 private theorem standard_dispatch_of_find {s s' : Arm64.State} {nr : BitVec 64}
     {h : Arm64.Syscall.SyscallRel}
@@ -1275,8 +1238,13 @@ private theorem fastExecSigaltstackWriteOld_sound {ρ : Nat → BitVec 64}
     (hw : fastExecSigaltstackWriteOld ps1 uossAddr uossTag oldBytes = some ps') :
     let res : AsmCore.SyscallResult :=
       if actualUoss == 0#64 then AsmCore.SyscallResult.retVal s1.mem s1.os 0#64
-      else if !decide (actualUoss.toNat + 24 ≤ 2 ^ 64) || !s1.mem.canWrite actualUoss 24 then
+      else if !decide (actualUoss.toNat + 24 ≤ Arm64.USER_VA_LIMIT) then
         AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
+      else if !s1.mem.canWrite actualUoss 24 then
+        if s1.mem.canWrite actualUoss 1 then
+          AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled sigaltstack partial-fault uoss"
+        else
+          AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
       else AsmCore.SyscallResult.retVal (s1.mem.writeBytes actualUoss oldBytes) s1.os 0#64
     ps'.Agrees ρ (Arm64.applySyscallResult s1 res) ∧
       s1.mem.KeepsFrozen (Arm64.applySyscallResult s1 res).mem ∧
@@ -1309,23 +1277,24 @@ private theorem fastExecSigaltstackWriteOld_sound {ρ : Nat → BitVec 64}
     rw [hlen24] at hcw hlim
     have hne : actualUoss ≠ 0#64 := hne0 (by omega) hnn
     have hbeqF : (actualUoss == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-    have hwrap : decide (actualUoss.toNat + 24 ≤ 2 ^ 64) = true :=
-      decide_eq_true (by unfold Arm64.USER_VA_LIMIT at hlim; omega)
-    simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hwrap, hcw, Bool.not_true, Bool.or_self]
+    have hwrap : decide (actualUoss.toNat + 24 ≤ Arm64.USER_VA_LIMIT) = true :=
+      decide_eq_true hlim
+    simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hwrap, hcw, Bool.not_true]
     exact ⟨sigRetConc_agrees hag2 0#64, hkf, trivial,
       sig_guarded_of_write_post hgs2 hperm2 hgp2
         (sigRetConc_guardedStatic ps2 0#64) (sigRetConc_fs_mem ps2 0#64) rfl⟩
   | none =>
     rw [hwb] at hw; dsimp only at hw
-    by_cases hef : (uossTag.isConc && decide (uossAddr.toNat + 24 > Arm64.USER_VA_LIMIT)) = true
+    by_cases hef : (uossTag.isConc && decide (uossAddr.toNat ≥ Arm64.USER_VA_LIMIT)) = true
     · simp only [hef, ↓reduceIte] at hw; injection hw with hps'; subst hps'
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hef
       have htagc := regTag_eq_conc_of_isConc hef.1
       rw [htagc] at huoss_ag; rw [huoss_ag]
       have hne : uossAddr ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
       have hbeqF : (uossAddr == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-      have hefCond := efault_write_cond_of_gt_userVa h1.userVa (by decide) hef.2
-      simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hefCond]
+      have hgtF : decide (uossAddr.toNat + 24 ≤ Arm64.USER_VA_LIMIT) = false :=
+        decide_eq_false (by omega)
+      simp only [hbeqF, hgtF, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
       exact ⟨sigRetConc_agrees h1 AsmCore.EFAULT_RET, keepsFrozen_refl s1.mem, trivial,
         sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
     · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hw; cases hw
@@ -1355,14 +1324,18 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
     have hexec : Arm64.execSigaltstack s =
         Arm64.applySyscallResult s
           (if s.readReg64 .x1 == 0#64 then AsmCore.SyscallResult.retVal s.mem s.os 0#64
-           else if !decide ((s.readReg64 .x1).toNat + 24 ≤ 2 ^ 64) ||
-               !s.mem.canWrite (s.readReg64 .x1) 24 then
+           else if !decide ((s.readReg64 .x1).toNat + 24 ≤ Arm64.USER_VA_LIMIT) then
              AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET
+           else if !s.mem.canWrite (s.readReg64 .x1) 24 then
+             if s.mem.canWrite (s.readReg64 .x1) 1 then
+               AsmCore.SyscallResult.trap s.mem s.os "unmodeled sigaltstack partial-fault uoss"
+             else
+               AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET
            else
              AsmCore.SyscallResult.retVal
                (s.mem.writeBytes (s.readReg64 .x1) (ps.fs.sigAltStack.toBytes ps.fs.sp)) s.os 0#64) := by
       unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only
-      rw [hx0_eq, h.sigAltStack, h.sp]
+      rw [hx0_eq, h.sigAltStack, h.sp, arm64Abi_userVaLimit_toNat]
       simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
     rw [hexec]; exact htail
   have hnullF := Bool.eq_false_iff.mpr hnull
@@ -1381,10 +1354,12 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
         have := h.readReg64_agrees .x0; rwa [ht0] at this
       have hne0 : ps.fs.readReg64 .x0 ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
       have hbne : (ps.fs.readReg64 .x0 != 0#64) = true := bne_iff_ne.mpr hne0
-      have hefCond := efault_read_cond_of_gt_userVa h.userVa (by decide) hef.2
+      have hgtF : decide ((ps.fs.readReg64 .x0).toNat + 24 ≤ Arm64.USER_VA_LIMIT) = false :=
+        decide_eq_false (by omega)
       have hexec : Arm64.execSigaltstack s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
         unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only
-        rw [hx0_eq, hbne, hefCond]; rfl
+        rw [hx0_eq, hbne, arm64Abi_userVaLimit_toNat, hgtF]
+        simp only [Bool.not_false, Bool.true_or, Bool.and_self, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨sigRetConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
         sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
     · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
@@ -1396,8 +1371,8 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
       resolvedAddr_realEa_ne_zero h (by decide) hnn hres (h.readReg64_agrees .x0)
     have hbeqF : (s.readReg64 .x0 == 0#64) = false := beq_eq_false_iff_ne.mpr hne0
     have hbneT : (s.readReg64 .x0 != 0#64) = true := bne_iff_ne.mpr hne0
-    have hwrap : decide ((s.readReg64 .x0).toNat + 24 ≤ 2 ^ 64) = true :=
-      decide_eq_true (by rw [← hre]; unfold Arm64.USER_VA_LIMIT at hlim; omega)
+    have hwrap : decide ((s.readReg64 .x0).toNat + 24 ≤ Arm64.USER_VA_LIMIT) = true :=
+      decide_eq_true (by rw [← hre]; exact hlim)
     by_cases hcr : ps.fs.mem.fastCanRead ra.shadowEa 24 = true
     · simp only [hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
       obtain ⟨hscr, hbytes⟩ := h.resolvedAddr_canRead hval hcr
@@ -1408,7 +1383,7 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
       · simp only [hon, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execSigaltstack s = (s.writeReg64 .x0 (-AsmCore.EPERM)).advancePC := by
           unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only
-          rw [hbneT, hwrap, hallR, hscr, h.sigAltStack, h.sp, hon]
+          rw [hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, h.sigAltStack, h.sp, hon]
           simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true,
             Bool.and_true, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EPERM), keepsFrozen_refl s.mem, rfl,
@@ -1426,7 +1401,8 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
         · simp only [hbadm, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
           have hexec : Arm64.execSigaltstack s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
             unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only
-            rw [hbneT, hwrap, hallR, hscr, h.sigAltStack, h.sp, honF, hfl_eq, hmd_def]
+            rw [hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, h.sigAltStack, h.sp, honF,
+              hfl_eq, hmd_def]
             simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true,
               Bool.true_and, ↓reduceIte] at hbadm ⊢
             simp only [Bool.and_eq_true] at hbadm
@@ -1453,16 +1429,20 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
           have hexec : Arm64.execSigaltstack s =
               Arm64.applySyscallResult s1
                 (if s1.readReg64 .x1 == 0#64 then AsmCore.SyscallResult.retVal s1.mem s1.os 0#64
-                 else if !decide ((s1.readReg64 .x1).toNat + 24 ≤ 2 ^ 64) ||
-                     !s1.mem.canWrite (s1.readReg64 .x1) 24 then
+                 else if !decide ((s1.readReg64 .x1).toNat + 24 ≤ Arm64.USER_VA_LIMIT) then
                    AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
+                 else if !s1.mem.canWrite (s1.readReg64 .x1) 24 then
+                   if s1.mem.canWrite (s1.readReg64 .x1) 1 then
+                     AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled sigaltstack partial-fault uoss"
+                   else
+                     AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
                  else
                    AsmCore.SyscallResult.retVal
                      (s1.mem.writeBytes (s1.readReg64 .x1) (ps.fs.sigAltStack.toBytes ps.fs.sp))
                      s1.os 0#64) := by
             unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only [s1]
-            rw [hbneT, hbeqF, hwrap, hallR, hscr, hsp_on, htoB, hfl_eq, hmd_def,
-              hbadm_arg, hdis_bne, hdis]
+            rw [hbneT, hbeqF, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hsp_on, htoB, hfl_eq,
+              hmd_def, hbadm_arg, hdis_bne, hdis]
             simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_and,
               Bool.false_eq_true, ↓reduceIte]
             rfl
@@ -1495,8 +1475,8 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
                 simpa [Bool.true_and] using hnomem
               have hexec : Arm64.execSigaltstack s = (s.writeReg64 .x0 (-AsmCore.ENOMEM)).advancePC := by
                 unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only
-                rw [hbneT, hwrap, hallR, hscr, h.sigAltStack, h.sp, honF, hfl_eq, hsp_eq, hsz_eq,
-                  hmd_def, hbadm_arg, hdis_bne, hmin_eq, hnomem']
+                rw [hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, h.sigAltStack, h.sp,
+                  honF, hfl_eq, hsp_eq, hsz_eq, hmd_def, hbadm_arg, hdis_bne, hmin_eq, hnomem']
                 simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
                 rfl
               rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.ENOMEM), keepsFrozen_refl s.mem, rfl,
@@ -1519,16 +1499,21 @@ private theorem fastExecSigaltstackPartial_guarded_sound {ρ : Nat → BitVec 64
               have hexec : Arm64.execSigaltstack s =
                   Arm64.applySyscallResult s1
                     (if s1.readReg64 .x1 == 0#64 then AsmCore.SyscallResult.retVal s1.mem s1.os 0#64
-                     else if !decide ((s1.readReg64 .x1).toNat + 24 ≤ 2 ^ 64) ||
-                         !s1.mem.canWrite (s1.readReg64 .x1) 24 then
+                     else if !decide ((s1.readReg64 .x1).toNat + 24 ≤ Arm64.USER_VA_LIMIT) then
                        AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
+                     else if !s1.mem.canWrite (s1.readReg64 .x1) 24 then
+                       if s1.mem.canWrite (s1.readReg64 .x1) 1 then
+                         AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled sigaltstack partial-fault uoss"
+                       else
+                         AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
                      else
                        AsmCore.SyscallResult.retVal
                          (s1.mem.writeBytes (s1.readReg64 .x1) (ps.fs.sigAltStack.toBytes ps.fs.sp))
                          s1.os 0#64) := by
                 unfold Arm64.execSigaltstack AsmCore.execSigaltstack Arm64.arm64Args; dsimp only [s1]
-                rw [hbneT, hbeqF, hwrap, hallR, hscr, hsp_on, htoB, h.sigAltStack, hfl_eq, hsp_eq,
-                  hsz_eq, hmd_def, hbadm_arg, hdis_bne, hmin_eq, hnomemF', hdisF]
+                rw [hbneT, hbeqF, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hsp_on, htoB,
+                  h.sigAltStack, hfl_eq, hsp_eq, hsz_eq, hmd_def, hbadm_arg, hdis_bne, hmin_eq,
+                  hnomemF', hdisF]
                 simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
                 rfl
               rw [hexec]; exact htail
@@ -1557,8 +1542,13 @@ private theorem fastExecRtSigactionWriteOld_sound {ρ : Nat → BitVec 64}
     (hw : fastExecRtSigactionWriteOld ps1 oldactAddr oldactTag old = some ps') :
     let res : AsmCore.SyscallResult :=
       if actualOldact == 0#64 then AsmCore.SyscallResult.retVal s1.mem s1.os 0#64
-      else if !decide (actualOldact.toNat + 32 ≤ 2 ^ 64) || !s1.mem.canWrite actualOldact 32 then
+      else if !decide (actualOldact.toNat + 32 ≤ Arm64.USER_VA_LIMIT) then
         AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
+      else if !s1.mem.canWrite actualOldact 32 then
+        if s1.mem.canWrite actualOldact 1 then
+          AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled rt_sigaction partial-fault oldact"
+        else
+          AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
       else AsmCore.SyscallResult.retVal (s1.mem.writeBytes actualOldact old.toBytes) s1.os 0#64
     ps'.Agrees ρ (Arm64.applySyscallResult s1 res) ∧
       s1.mem.KeepsFrozen (Arm64.applySyscallResult s1 res).mem ∧
@@ -1593,23 +1583,24 @@ private theorem fastExecRtSigactionWriteOld_sound {ρ : Nat → BitVec 64}
     rw [hlen32] at hcw hlim
     have hne : actualOldact ≠ 0#64 := hne0 (by omega) hnn
     have hbeqF : (actualOldact == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-    have hwrap : decide (actualOldact.toNat + 32 ≤ 2 ^ 64) = true :=
-      decide_eq_true (by unfold Arm64.USER_VA_LIMIT at hlim; omega)
-    simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hwrap, hcw, Bool.not_true, Bool.or_self]
+    have hwrap : decide (actualOldact.toNat + 32 ≤ Arm64.USER_VA_LIMIT) = true :=
+      decide_eq_true hlim
+    simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hwrap, hcw, Bool.not_true]
     exact ⟨sigRetConc_agrees hag2 0#64, hkf, trivial,
       sig_guarded_of_write_post hgs2 hperm2 hgp2
         (sigRetConc_guardedStatic ps2 0#64) (sigRetConc_fs_mem ps2 0#64) rfl⟩
   | none =>
     rw [hwb] at hw; dsimp only at hw
-    by_cases hef : (oldactTag.isConc && decide (oldactAddr.toNat + 32 > Arm64.USER_VA_LIMIT)) = true
+    by_cases hef : (oldactTag.isConc && decide (oldactAddr.toNat ≥ Arm64.USER_VA_LIMIT)) = true
     · simp only [hef, ↓reduceIte] at hw; injection hw with hps'; subst hps'
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hef
       have htagc := regTag_eq_conc_of_isConc hef.1
       rw [htagc] at hold_ag; rw [hold_ag]
       have hne : oldactAddr ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
       have hbeqF : (oldactAddr == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-      have hefCond := efault_write_cond_of_gt_userVa h1.userVa (by decide) hef.2
-      simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hefCond]
+      have hgtF : decide (oldactAddr.toNat + 32 ≤ Arm64.USER_VA_LIMIT) = false :=
+        decide_eq_false (by omega)
+      simp only [hbeqF, hgtF, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
       exact ⟨sigRetConc_agrees h1 AsmCore.EFAULT_RET, keepsFrozen_refl s1.mem, trivial,
         sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
     · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hw; cases hw
@@ -1670,15 +1661,19 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
     have hexec : Arm64.execRtSigaction s =
         Arm64.applySyscallResult s
           (if s.readReg64 .x2 == 0#64 then AsmCore.SyscallResult.retVal s.mem s.os 0#64
-           else if !decide ((s.readReg64 .x2).toNat + 32 ≤ 2 ^ 64) ||
-               !s.mem.canWrite (s.readReg64 .x2) 32 then
+           else if !decide ((s.readReg64 .x2).toNat + 32 ≤ Arm64.USER_VA_LIMIT) then
              AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET
+           else if !s.mem.canWrite (s.readReg64 .x2) 32 then
+             if s.mem.canWrite (s.readReg64 .x2) 1 then
+               AsmCore.SyscallResult.trap s.mem s.os "unmodeled rt_sigaction partial-fault oldact"
+             else
+               AsmCore.SyscallResult.retVal s.mem s.os AsmCore.EFAULT_RET
            else
              AsmCore.SyscallResult.retVal
                (s.mem.writeBytes (s.readReg64 .x2)
                  (ps.fs.getSigAction (ps.fs.readReg32 .x0)).toBytes) s.os 0#64) := by
       unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args; dsimp only
-      rw [hx3_eq, hszF, hx1_eq, hx0_eq, hbadsigF, hget_eq]
+      rw [hx3_eq, hszF, hx1_eq, hx0_eq, hbadsigF, hget_eq, arm64Abi_userVaLimit_toNat]
       simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
     rw [hexec]; exact htail
   have hnullF := Bool.eq_false_iff.mpr hnull
@@ -1697,11 +1692,12 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
         have := h.readReg64_agrees .x1; rwa [ht1] at this
       have hne0 : ps.fs.readReg64 .x1 ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
       have hbne : (ps.fs.readReg64 .x1 != 0#64) = true := bne_iff_ne.mpr hne0
-      have hefCond := efault_read_cond_of_gt_userVa h.userVa (by decide) hef.2
+      have hgtF : decide ((ps.fs.readReg64 .x1).toNat + 32 ≤ Arm64.USER_VA_LIMIT) = false :=
+        decide_eq_false (by omega)
       have hexec : Arm64.execRtSigaction s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
         unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args; dsimp only
-        rw [hx3_eq, hszF, hx1_eq, hbne, hefCond]
-        simp only [Bool.false_eq_true, Bool.and_self, ↓reduceIte]; rfl
+        rw [hx3_eq, hszF, hx1_eq, hbne, arm64Abi_userVaLimit_toNat, hgtF]
+        simp only [Bool.false_eq_true, Bool.not_false, Bool.true_or, Bool.and_self, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨sigRetConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
         sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
     · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
@@ -1713,8 +1709,8 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
       resolvedAddr_realEa_ne_zero h (by decide) hnn hres (h.readReg64_agrees .x1)
     have hbeqF : (s.readReg64 .x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hne0
     have hbneT : (s.readReg64 .x1 != 0#64) = true := bne_iff_ne.mpr hne0
-    have hwrap : decide ((s.readReg64 .x1).toNat + 32 ≤ 2 ^ 64) = true :=
-      decide_eq_true (by rw [← hre]; unfold Arm64.USER_VA_LIMIT at hlim; omega)
+    have hwrap : decide ((s.readReg64 .x1).toNat + 32 ≤ Arm64.USER_VA_LIMIT) = true :=
+      decide_eq_true (by rw [← hre]; exact hlim)
     by_cases hcr : ps.fs.mem.fastCanRead ra.shadowEa 32 = true
     · simp only [hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
       obtain ⟨hscr, hbytes⟩ := h.resolvedAddr_canRead hval hcr
@@ -1731,7 +1727,7 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
       · simp only [hbadsig, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execRtSigaction s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
           unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args; dsimp only
-          rw [hx3_eq, hszF, hbneT, hwrap, hallR, hscr, hx0_eq, hbadsig]
+          rw [hx3_eq, hszF, hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hx0_eq, hbadsig]
           simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
           rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
@@ -1743,7 +1739,8 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
       · simp only [hks, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execRtSigaction s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
           unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args; dsimp only
-          rw [hx3_eq, hszF, hbneT, hwrap, hallR, hscr, hx0_eq, hbadsigF, hks]
+          rw [hx3_eq, hszF, hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hx0_eq,
+            hbadsigF, hks]
           simp only [Bool.not_true, Bool.or_self, Bool.and_false, Bool.false_eq_true,
             Bool.true_and, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
@@ -1773,16 +1770,6 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
           exact read64_eq_of_resolvedAddr_forall hbytes (by omega)
             (fun j hj => hall32 (24 + j) (by omega))
         generalize hh_def : ps.fs.mem.read64 ra.shadowEa = handler at hstep hr0
-        by_cases hunmod : (handler != AsmCore.SIG_DFL && handler != AsmCore.SIG_IGN &&
-            ps.fs.readReg32 .x0 != AsmCore.LINUX_SIGSEGV &&
-            ps.fs.readReg32 .x0 != AsmCore.LINUX_SIGBUS) = true
-        · simp only [hunmod, ↓reduceIte] at hstep; cases hstep
-        have hunmodF := Bool.eq_false_iff.mpr hunmod
-        simp only [hunmodF, Bool.false_eq_true, ↓reduceIte] at hstep
-        have hunmodF' : (true && handler != AsmCore.SIG_DFL && handler != AsmCore.SIG_IGN &&
-            ps.fs.readReg32 .x0 != AsmCore.LINUX_SIGSEGV &&
-            ps.fs.readReg32 .x0 != AsmCore.LINUX_SIGBUS) = false := by
-          simpa [Bool.true_and] using hunmodF
         let signum := ps.fs.readReg32 .x0
         let newAct : AsmCore.SigAction :=
           { handler := handler
@@ -1815,17 +1802,21 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
           have hexec : Arm64.execRtSigaction s =
               Arm64.applySyscallResult s1
                 (if s1.readReg64 .x2 == 0#64 then AsmCore.SyscallResult.retVal s1.mem s1.os 0#64
-                 else if !decide ((s1.readReg64 .x2).toNat + 32 ≤ 2 ^ 64) ||
-                     !s1.mem.canWrite (s1.readReg64 .x2) 32 then
+                 else if !decide ((s1.readReg64 .x2).toNat + 32 ≤ Arm64.USER_VA_LIMIT) then
                    AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
+                 else if !s1.mem.canWrite (s1.readReg64 .x2) 32 then
+                   if s1.mem.canWrite (s1.readReg64 .x2) 1 then
+                     AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled rt_sigaction partial-fault oldact"
+                   else
+                     AsmCore.SyscallResult.retVal s1.mem s1.os AsmCore.EFAULT_RET
                  else
                    AsmCore.SyscallResult.retVal
                      (s1.mem.writeBytes (s1.readReg64 .x2) (ps.fs.getSigAction signum).toBytes)
                      s1.os 0#64) := by
-            unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args
             dsimp only [s1, sAct, signum, newAct]
-            rw [hx3_eq, hszF, hbneT, hbeqF, hwrap, hallR, hscr, hx0_eq, hbadsigF, hksF,
-              hr0, hr8, hr16, hr24, hunmodF', hget_eq, hflush]
+            rw [hx3_eq, hszF, hbneT, hbeqF, arm64Abi_userVaLimit_toNat,
+              hwrap, hallR, hscr, hx0_eq, hbadsigF, hksF, hr0, hr8, hr16, hr24, hget_eq, hflush]
             simp only [Bool.not_true, Bool.or_self, Bool.and_false,
               Bool.false_eq_true, ↓reduceIte]
             rfl
@@ -1841,17 +1832,21 @@ private theorem fastExecRtSigactionPartial_guarded_sound {ρ : Nat → BitVec 64
           have hexec : Arm64.execRtSigaction s =
               Arm64.applySyscallResult sAct
                 (if sAct.readReg64 .x2 == 0#64 then AsmCore.SyscallResult.retVal sAct.mem sAct.os 0#64
-                 else if !decide ((sAct.readReg64 .x2).toNat + 32 ≤ 2 ^ 64) ||
-                     !sAct.mem.canWrite (sAct.readReg64 .x2) 32 then
+                 else if !decide ((sAct.readReg64 .x2).toNat + 32 ≤ Arm64.USER_VA_LIMIT) then
                    AsmCore.SyscallResult.retVal sAct.mem sAct.os AsmCore.EFAULT_RET
+                 else if !sAct.mem.canWrite (sAct.readReg64 .x2) 32 then
+                   if sAct.mem.canWrite (sAct.readReg64 .x2) 1 then
+                     AsmCore.SyscallResult.trap sAct.mem sAct.os "unmodeled rt_sigaction partial-fault oldact"
+                   else
+                     AsmCore.SyscallResult.retVal sAct.mem sAct.os AsmCore.EFAULT_RET
                  else
                    AsmCore.SyscallResult.retVal
                      (sAct.mem.writeBytes (sAct.readReg64 .x2) (ps.fs.getSigAction signum).toBytes)
                      sAct.os 0#64) := by
-            unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args Arm64.arm64Abi
+            unfold Arm64.execRtSigaction AsmCore.execRtSigaction Arm64.arm64Args
             dsimp only [sAct, signum, newAct]
-            rw [hx3_eq, hszF, hbneT, hbeqF, hwrap, hallR, hscr, hx0_eq, hbadsigF, hksF,
-              hr0, hr8, hr16, hr24, hunmodF', hget_eq, hflushF]
+            rw [hx3_eq, hszF, hbneT, hbeqF, arm64Abi_userVaLimit_toNat,
+              hwrap, hallR, hscr, hx0_eq, hbadsigF, hksF, hr0, hr8, hr16, hr24, hget_eq, hflushF]
             simp only [Bool.not_true, Bool.or_self, Bool.and_false,
               Bool.false_eq_true, ↓reduceIte]
             rfl
@@ -1887,9 +1882,13 @@ private theorem fastExecRtSigprocmaskFinish_sound {ρ : Nat → BitVec 64}
       some ps') :
     let os1 : AsmCore.LinuxOsState := if updateMask then s.os.setSigMask newMask else s.os
     let res : AsmCore.SyscallResult :=
+      if actualOldset != 0#64 && decide (actualOldset.toNat + 8 ≤ Arm64.USER_VA_LIMIT) &&
+          s.mem.canWrite actualOldset 1 && !s.mem.canWrite actualOldset 8 then
+        AsmCore.SyscallResult.trap s.mem s.os "unmodeled rt_sigprocmask partial-fault oldset"
+      else
       match
         if actualOldset == 0#64 then (s.mem, 0#64)
-        else if !decide (actualOldset.toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite actualOldset 8 then
+        else if !decide (actualOldset.toNat + 8 ≤ Arm64.USER_VA_LIMIT) || !s.mem.canWrite actualOldset 8 then
           (s.mem, AsmCore.EFAULT_RET)
         else (s.mem.writeBytes actualOldset (AsmCore.leBytes64 oldMask), 0#64) with
       | (mem2, ret2) =>
@@ -1920,16 +1919,18 @@ private theorem fastExecRtSigprocmaskFinish_sound {ρ : Nat → BitVec 64}
   have hlen8 : (AsmCore.leBytes64 oldMask).length = 8 := by simp [AsmCore.leBytes64]
   have hstep2 :
       ∃ psW mem2 ret2,
+        (actualOldset != 0#64 && decide (actualOldset.toNat + 8 ≤ Arm64.USER_VA_LIMIT) &&
+            s.mem.canWrite actualOldset 1 && !s.mem.canWrite actualOldset 8) = false ∧
         (if oldsetTag.isConc && oldsetAddr == 0#64 then some (ps, 0#64)
          else
            Option.casesOn (motive := fun _ => Option (Arm64PartialFastState × BitVec 64))
              (ps.writeBytesConcrete? oldsetAddr oldsetTag (AsmCore.leBytes64 oldMask))
-             (if oldsetTag.isConc && decide (oldsetAddr.toNat + 8 > Arm64.USER_VA_LIMIT) then
+             (if oldsetTag.isConc && decide (oldsetAddr.toNat ≥ Arm64.USER_VA_LIMIT) then
                some (ps, AsmCore.EFAULT_RET)
               else none)
              fun psW => some (psW, 0#64)) = some (psW, ret2) ∧
         (if actualOldset == 0#64 then (s.mem, 0#64)
-         else if !decide (actualOldset.toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite actualOldset 8 then
+         else if !decide (actualOldset.toNat + 8 ≤ Arm64.USER_VA_LIMIT) || !s.mem.canWrite actualOldset 8 then
            (s.mem, AsmCore.EFAULT_RET)
          else (s.mem.writeBytes actualOldset (AsmCore.leBytes64 oldMask), 0#64)) = (mem2, ret2) ∧
         psW.Agrees ρ (s.setMem mem2) ∧
@@ -1942,7 +1943,7 @@ private theorem fastExecRtSigprocmaskFinish_sound {ρ : Nat → BitVec 64}
       simp only [Bool.and_eq_true, beq_iff_eq] at hnull
       have htagc := regTag_eq_conc_of_isConc hnull.1
       rw [htagc, hnull.2] at hold_ag; rw [hold_ag]
-      exact ⟨ps, s.mem, 0#64, rfl, by simp, h, keepsFrozen_refl s.mem,
+      exact ⟨ps, s.mem, 0#64, by simp, rfl, by simp, h, keepsFrozen_refl s.mem,
         rfl, fun _ => rfl, fun _ => GuardedPreserved.refl _ _⟩
     · have hnullF := Bool.eq_false_iff.mpr hnull
       simp only [hnullF, Bool.false_eq_true, ↓reduceIte] at hfin ⊢
@@ -1956,29 +1957,35 @@ private theorem fastExecRtSigprocmaskFinish_sound {ρ : Nat → BitVec 64}
         rw [hlen8] at hcw hlim
         have hne : actualOldset ≠ 0#64 := hne0 (by omega) hnn
         have hbeqF : (actualOldset == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-        have hwrap : decide (actualOldset.toNat + 8 ≤ 2 ^ 64) = true :=
-          decide_eq_true (by unfold Arm64.USER_VA_LIMIT at hlim; omega)
-        refine ⟨psW, s.mem.writeBytes actualOldset (AsmCore.leBytes64 oldMask), 0#64, rfl, ?_,
-          hagW, hkf, hgsW, hpermW, hgpW⟩
+        have hwrap : decide (actualOldset.toNat + 8 ≤ Arm64.USER_VA_LIMIT) = true :=
+          decide_eq_true hlim
+        refine ⟨psW, s.mem.writeBytes actualOldset (AsmCore.leBytes64 oldMask), 0#64,
+          by simp [hcw], rfl, ?_, hagW, hkf, hgsW, hpermW, hgpW⟩
         simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hwrap, hcw, Bool.not_true, Bool.or_self]
       | none =>
         rw [hwb] at hfin
         dsimp only at hfin ⊢
         by_cases hef : (oldsetTag.isConc &&
-            decide (oldsetAddr.toNat + 8 > Arm64.USER_VA_LIMIT)) = true
+            decide (oldsetAddr.toNat ≥ Arm64.USER_VA_LIMIT)) = true
         · simp only [hef, ↓reduceIte]
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hef
           have htagc := regTag_eq_conc_of_isConc hef.1
           rw [htagc] at hold_ag; rw [hold_ag]
           have hne : oldsetAddr ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
           have hbeqF : (oldsetAddr == 0#64) = false := beq_eq_false_iff_ne.mpr hne
-          have hefCond := efault_write_cond_of_gt_userVa h.userVa (by decide) hef.2
-          refine ⟨ps, s.mem, AsmCore.EFAULT_RET, rfl, ?_, h, keepsFrozen_refl s.mem,
+          have hgtF : decide (oldsetAddr.toNat + 8 ≤ Arm64.USER_VA_LIMIT) = false :=
+            decide_eq_false (by omega)
+          have hnoTrap :
+              (oldsetAddr != 0#64 && decide (oldsetAddr.toNat + 8 ≤ Arm64.USER_VA_LIMIT) &&
+                s.mem.canWrite oldsetAddr 1 && !s.mem.canWrite oldsetAddr 8) = false := by
+            simp [hgtF]
+          refine ⟨ps, s.mem, AsmCore.EFAULT_RET, hnoTrap, rfl, ?_, h, keepsFrozen_refl s.mem,
             rfl, fun _ => rfl, fun _ => GuardedPreserved.refl _ _⟩
-          simp only [hbeqF, Bool.false_eq_true, ↓reduceIte, hefCond]
+          simp only [hbeqF, hgtF, Bool.not_false, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
         · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hfin
           cases hfin
-  obtain ⟨psW, mem2, ret2, hstep2_ps, hstep2_s, hagW, hkf, hgsW, hpermW, hgpW⟩ := hstep2
+  obtain ⟨psW, mem2, ret2, hnoTrap, hstep2_ps, hstep2_s, hagW, hkf, hgsW, hpermW, hgpW⟩ := hstep2
+  rw [hnoTrap]; simp only [Bool.false_eq_true, ↓reduceIte]
   rw [hstep2_ps] at hfin
   rw [hstep2_s]
   dsimp only at hfin ⊢
@@ -2138,9 +2145,13 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
     have htail := fastExecRtSigprocmaskFinish_sound h (h.readReg64_agrees .x2) hstep
     have hexec : Arm64.execRtSigprocmask s =
         Arm64.applySyscallResult s
-          (match
+          (if s.readReg64 .x2 != 0#64 && decide ((s.readReg64 .x2).toNat + 8 ≤ Arm64.USER_VA_LIMIT) &&
+              s.mem.canWrite (s.readReg64 .x2) 1 && !s.mem.canWrite (s.readReg64 .x2) 8 then
+            AsmCore.SyscallResult.trap s.mem s.os "unmodeled rt_sigprocmask partial-fault oldset"
+          else
+          match
             if s.readReg64 .x2 == 0#64 then (s.mem, 0#64)
-            else if !decide ((s.readReg64 .x2).toNat + 8 ≤ 2 ^ 64) ||
+            else if !decide ((s.readReg64 .x2).toNat + 8 ≤ Arm64.USER_VA_LIMIT) ||
                 !s.mem.canWrite (s.readReg64 .x2) 8 then
               (s.mem, AsmCore.EFAULT_RET)
             else (s.mem.writeBytes (s.readReg64 .x2) (AsmCore.leBytes64 ps.fs.sigMask), 0#64) with
@@ -2162,7 +2173,7 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
       unfold Arm64.execRtSigprocmask AsmCore.execRtSigprocmask Arm64.arm64Args; dsimp only
       have hle : AsmCore.leBytes64 s.os.sigMask = AsmCore.leBytes64 ps.fs.sigMask :=
         congrArg AsmCore.leBytes64 h.sigMask
-      rw [hx3_eq, hszF, hx1_eq, hle]
+      rw [hx3_eq, hszF, hx1_eq, hle, arm64Abi_userVaLimit_toNat]
       simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
     rw [hexec]; exact htail
   have hnullF := Bool.eq_false_iff.mpr hnull
@@ -2181,15 +2192,12 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
         have := h.readReg64_agrees .x1; rwa [ht1] at this
       have hne0 : ps.fs.readReg64 .x1 ≠ 0#64 := fun h0 => hnn ⟨hef.1, h0⟩
       have hbne : (ps.fs.readReg64 .x1 != 0#64) = true := bne_iff_ne.mpr hne0
+      have hgtF : decide ((ps.fs.readReg64 .x1).toNat + 8 ≤ Arm64.USER_VA_LIMIT) = false :=
+        decide_eq_false (by omega)
       have hexec : Arm64.execRtSigprocmask s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
         unfold Arm64.execRtSigprocmask AsmCore.execRtSigprocmask Arm64.arm64Args; dsimp only
-        rw [hx3_eq, hszF, hx1_eq, hbne]
-        by_cases hle64 : (ps.fs.readReg64 .x1).toNat + 8 ≤ 2 ^ 64
-        · have hallR := not_allPerm_r_of_gt_userVa h.userVa (by decide) hef.2 hle64
-          simp only [hle64, decide_true, Bool.not_true, Bool.and_false, hallR, Bool.not_false,
-            Bool.and_true, Bool.false_eq_true, ↓reduceIte]; rfl
-        · simp only [hle64, decide_false, Bool.not_false, Bool.and_true, Bool.false_eq_true,
-            ↓reduceIte]; rfl
+        rw [hx3_eq, hszF, hx1_eq, hbne, arm64Abi_userVaLimit_toNat, hgtF]
+        simp only [Bool.not_false, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨sigRetConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
         sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
     · simp only [Bool.eq_false_iff.mpr hef, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
@@ -2201,8 +2209,8 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
       resolvedAddr_realEa_ne_zero h (by decide) hnn hres (h.readReg64_agrees .x1)
     have hbeqF : (s.readReg64 .x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hne0
     have hbneT : (s.readReg64 .x1 != 0#64) = true := bne_iff_ne.mpr hne0
-    have hwrap : decide ((s.readReg64 .x1).toNat + 8 ≤ 2 ^ 64) = true :=
-      decide_eq_true (by rw [← hre]; unfold Arm64.USER_VA_LIMIT at hlim; omega)
+    have hwrap : decide ((s.readReg64 .x1).toNat + 8 ≤ Arm64.USER_VA_LIMIT) = true :=
+      decide_eq_true (by rw [← hre]; exact hlim)
     by_cases hcr : ps.fs.mem.fastCanRead ra.shadowEa 8 = true
     · simp only [hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
       obtain ⟨hscr, hbytes⟩ := h.resolvedAddr_canRead hval hcr
@@ -2221,7 +2229,7 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
             ps.fs.readReg32 .x0 != 2#32) = true := by simpa [Bool.true_and] using hbadhow
         have hexec : Arm64.execRtSigprocmask s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
           unfold Arm64.execRtSigprocmask AsmCore.execRtSigprocmask Arm64.arm64Args; dsimp only
-          rw [hx3_eq, hszF, hbneT, hwrap, hallR, hscr, hx0_eq, hbadhow']
+          rw [hx3_eq, hszF, hbneT, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hx0_eq, hbadhow']
           simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
           sig_guarded_of_same_mem (by simp) (by simp) rfl⟩
@@ -2246,9 +2254,13 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
         have hexec : Arm64.execRtSigprocmask s =
             Arm64.applySyscallResult s
               (let os1 := s.os.setSigMask newMask
+               if s.readReg64 .x2 != 0#64 && decide ((s.readReg64 .x2).toNat + 8 ≤ Arm64.USER_VA_LIMIT) &&
+                   s.mem.canWrite (s.readReg64 .x2) 1 && !s.mem.canWrite (s.readReg64 .x2) 8 then
+                 AsmCore.SyscallResult.trap s.mem s.os "unmodeled rt_sigprocmask partial-fault oldset"
+               else
                match
                  if s.readReg64 .x2 == 0#64 then (s.mem, 0#64)
-                 else if !decide ((s.readReg64 .x2).toNat + 8 ≤ 2 ^ 64) ||
+                 else if !decide ((s.readReg64 .x2).toNat + 8 ≤ Arm64.USER_VA_LIMIT) ||
                      !s.mem.canWrite (s.readReg64 .x2) 8 then
                    (s.mem, AsmCore.EFAULT_RET)
                  else (s.mem.writeBytes (s.readReg64 .x2) (AsmCore.leBytes64 ps.fs.sigMask), 0#64) with
@@ -2269,7 +2281,8 @@ private theorem fastExecRtSigprocmaskPartial_guarded_sound {ρ : Nat → BitVec 
                      status := .Exception "unmodeled pending signal delivery", ret := ret2 }) := by
           unfold Arm64.execRtSigprocmask AsmCore.execRtSigprocmask Arm64.arm64Args
           dsimp only [newMask]
-          rw [hx3_eq, hszF, hbneT, hbeqF, hwrap, hallR, hscr, hx0_eq, hbadhowF', h.sigMask, hr64]
+          rw [hx3_eq, hszF, hbneT, hbeqF, arm64Abi_userVaLimit_toNat, hwrap, hallR, hscr, hx0_eq,
+            hbadhowF', h.sigMask, hr64]
           simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
         rw [hexec]; exact htail
       · simp only [Bool.eq_false_iff.mpr hconc8, Bool.not_false, ↓reduceIte] at hstep; cases hstep
@@ -2322,7 +2335,7 @@ private theorem fastExecFutexPartial_guarded_sound {ρ : Nat → BitVec 64}
       by_cases hmis : ((ps.fs.readReg64 .x0).toNat % 4 != 0) = true
       · simp only [hmis, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execFutex s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-          unfold Arm64.execFutex AsmCore.execFutex Arm64.arm64Args; dsimp only
+          unfold Arm64.execFutex Arm64.liftHandler AsmCore.execFutex Arm64.arm64Args; dsimp only
           rw [hx0_eq, hx1_eq, hnwakeF, hmis]
           simp only [Bool.false_eq_true, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
@@ -2332,7 +2345,7 @@ private theorem fastExecFutexPartial_guarded_sound {ρ : Nat → BitVec 64}
       by_cases hoob : (!decide ((ps.fs.readReg64 .x0).toNat + 4 ≤ Arm64.USER_VA_LIMIT)) = true
       · simp only [hoob, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
         have hexec : Arm64.execFutex s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
-          unfold Arm64.execFutex AsmCore.execFutex Arm64.arm64Args; dsimp only
+          unfold Arm64.execFutex Arm64.liftHandler AsmCore.execFutex Arm64.arm64Args; dsimp only
           rw [hx0_eq, hx1_eq, hnwakeF, hmisF, hvalim, hoob]
           simp only [Bool.false_eq_true, ↓reduceIte]; rfl
         rw [hexec]; exact ⟨sigRetConc_agrees h AsmCore.EFAULT_RET, keepsFrozen_refl s.mem, rfl,
@@ -2350,7 +2363,7 @@ private theorem fastExecFutexPartial_guarded_sound {ρ : Nat → BitVec 64}
     by_cases hmis : (ra.shadowEa.toNat % 4 != 0) = true
     · simp only [hmis, ↓reduceIte] at hstep; injection hstep with hps'; subst hps'
       have hexec : Arm64.execFutex s = (s.writeReg64 .x0 (-AsmCore.EINVAL)).advancePC := by
-        unfold Arm64.execFutex AsmCore.execFutex Arm64.arm64Args; dsimp only
+        unfold Arm64.execFutex Arm64.liftHandler AsmCore.execFutex Arm64.arm64Args; dsimp only
         rw [hx1_eq, hnwakeF, hmod, hmis]
         simp only [Bool.false_eq_true, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨sigRetConc_agrees h (-AsmCore.EINVAL), keepsFrozen_refl s.mem, rfl,
@@ -2367,7 +2380,7 @@ private theorem fastExecFutexPartial_guarded_sound {ρ : Nat → BitVec 64}
         · exact Or.inl hpriv
         · right; rw [← hre]; exact h.resolvedAddr_canWrite hval hcw
       have hexec : Arm64.execFutex s = (s.writeReg64 .x0 0#64).advancePC := by
-        unfold Arm64.execFutex AsmCore.execFutex Arm64.arm64Args; dsimp only
+        unfold Arm64.execFutex Arm64.liftHandler AsmCore.execFutex Arm64.arm64Args; dsimp only
         rw [hx1_eq, hnwakeF, hmod, hmisF, hvalim, hle_va, hok_s]
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
       rw [hexec]; exact ⟨sigRetConc_agrees h 0#64, keepsFrozen_refl s.mem, rfl,
@@ -2430,7 +2443,7 @@ private theorem fastExecFutexPartial_guarded_sound {ρ : Nat → BitVec 64}
             exact absurd hcw_sh (by simp [hokF.2])
         rw [hallR_s] at hbad; cases hbad
       have hexec : Arm64.execFutex s = (s.writeReg64 .x0 AsmCore.EFAULT_RET).advancePC := by
-        unfold Arm64.execFutex AsmCore.execFutex Arm64.arm64Args; dsimp only
+        unfold Arm64.execFutex Arm64.liftHandler AsmCore.execFutex Arm64.arm64Args; dsimp only
         rw [hx1_eq, hnwakeF, hmod, hmisF, hvalim, hle_va, hokF.1, hcw_s, hallR_s]
         simp only [Bool.not_true, Bool.not_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
         rfl
@@ -2472,43 +2485,45 @@ theorem fastExecSignalSyscallPartial_guarded_step_sound
   have hx8_eq : s.readReg64 .x8 = ps.fs.readReg64 .x8 := by
     have := hag.readReg64_agrees .x8; rwa [ht8] at this
   unfold fastExecSignalSyscallPartial at hstep
+  obtain ⟨psRaw, hraw, rfl⟩ := Option.map_eq_some_iff.mp hstep
+  unfold fastExecSignalSyscallPartialCore at hraw
   by_cases h1 : (ps.fs.readReg64 .x8 == Arm64.SYS_TKILL) = true
-  · simp only [h1, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecTkillPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h1, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecTkillPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_tkill (hx8_eq.trans (beq_iff_eq.mp h1))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h1, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h1, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h2 : (ps.fs.readReg64 .x8 == Arm64.SYS_TGKILL) = true
-  · simp only [h2, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecTgkillPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h2, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecTgkillPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_tgkill (hx8_eq.trans (beq_iff_eq.mp h2))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h2, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h2, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h3 : (ps.fs.readReg64 .x8 == Arm64.SYS_SIGALTSTACK) = true
-  · simp only [h3, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecSigaltstackPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h3, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecSigaltstackPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_sigaltstack (hx8_eq.trans (beq_iff_eq.mp h3))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h3, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h3, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h4 : (ps.fs.readReg64 .x8 == Arm64.SYS_RT_SIGACTION) = true
-  · simp only [h4, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecRtSigactionPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h4, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecRtSigactionPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_rt_sigaction (hx8_eq.trans (beq_iff_eq.mp h4))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h4, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h4, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h5 : (ps.fs.readReg64 .x8 == Arm64.SYS_RT_SIGPROCMASK) = true
-  · simp only [h5, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecRtSigprocmaskPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h5, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecRtSigprocmaskPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_rt_sigprocmask (hx8_eq.trans (beq_iff_eq.mp h5))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h5, Bool.false_eq_true, ↓reduceIte] at hstep
+  simp only [Bool.eq_false_iff.mpr h5, Bool.false_eq_true, ↓reduceIte] at hraw
   by_cases h6 : (ps.fs.readReg64 .x8 == Arm64.SYS_FUTEX) = true
-  · simp only [h6, ↓reduceIte] at hstep
-    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFutexPartial_guarded_sound hag hstep
-    exact step_of_evalSvcRel_det_guarded hrun hfetchS
+  · simp only [h6, ↓reduceIte] at hraw
+    obtain ⟨hag', hkf, htp, hgs, hgm⟩ := fastExecFutexPartial_guarded_sound hag hraw
+    exact step_of_evalSvcRel_det_guarded hag hrun hfetchS
       (fun _ => standard_dispatch_futex (hx8_eq.trans (beq_iff_eq.mp h6))) hag' hkf htp hgs hgm
-  simp only [Bool.eq_false_iff.mpr h6, Bool.false_eq_true, ↓reduceIte] at hstep
-  cases hstep
+  simp only [Bool.eq_false_iff.mpr h6, Bool.false_eq_true, ↓reduceIte] at hraw
+  cases hraw
 
 /-- Single-step soundness theorem for `fastExecSignalSyscallPartial`: whenever `ps.Agrees ρ s`,
     `s.status = .Running`, the current instruction is `SVC #0` (`.system false 0#16`),

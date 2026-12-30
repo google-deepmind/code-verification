@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.F128.Atoms
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 
@@ -101,26 +102,6 @@ instance instSepPersistentF128CmpRodataBundleLoaded (b : F128CmpRodataBundle) (p
     SepPersistent (b.loaded pl) := by
   dsimp only [F128CmpRodataBundle.loaded]
   infer_instance
-
-/-- Unrestricted IEEE-754 `binary128` specification for `__cmptf2`
-    (also `__eqtf2`, `__netf2`, `__lttf2`, `__letf2`):
-    returns `(f128CmpLe q0 q1).zeroExtend 64` in `x0`
-    (`1` on NaN, `0` if equal including `±0`, `0xffffffff` if `a < b`, `1` if `a > b`). -/
-@[expose] def cmptf2Spec : AbiSpec where
-  stackNeed := 48
-  pre _ := emp
-  post rb rb' := ⌜rb'.x0 = (f128CmpLe rb.simd.v0 rb.simd.v1).zeroExtend 64⌝
-
-/-- Unrestricted IEEE-754 `binary128` specification for `__getf2` (also `__gttf2`):
-    returns `(f128CmpGe q0 q1).zeroExtend 64` in `x0`
-    (`0xffffffff` on NaN, `0` if equal including `±0`, `0xffffffff` if `a < b`, `1` if `a > b`). -/
-@[expose] def getf2Spec : AbiSpec where
-  stackNeed := 48
-  pre _ := emp
-  post rb rb' := ⌜rb'.x0 = (f128CmpGe rb.simd.v0 rb.simd.v1).zeroExtend 64⌝
-
-#derive_abi_frames cmptf2Spec
-#derive_abi_frames getf2Spec
 
 end
 

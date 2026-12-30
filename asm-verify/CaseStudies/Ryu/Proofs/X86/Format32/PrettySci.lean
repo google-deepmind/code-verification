@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.X86.Format32.Common
-public import CaseStudies.Ryu.Proofs.Shared.Format32.PrettyLemmas
 
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
 import CaseStudies.Ryu.Proofs.Math.Render32Length
@@ -161,7 +160,6 @@ local macro "sci_exp_split" "(" kk:term "," hBound:term "," preE:term "," bufE:t
       · rename_i hLe9; exfalso; rw [hExpNat, bv64_ule_ofNat (by omega) (by decide)] at hLe9; omega
       · ($baseRw:tacticSeq); exact fmt32_sci_exp_ge10_pos $blkSide $hBound hLen0 (by omega) (by omega) (by omega) (by omega) hTake0 $hRendE))
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_sci_4b_b113 {d : Nat} {k : Int} {buf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hDlGe2 : 2 ≤ decimalLength d)
     (hCase4 : (decimalLength d : Int) + k < -5 ∨ 13 < (decimalLength d : Int) + k)
@@ -213,7 +211,6 @@ private theorem fmt32_sci_4b_b113 {d : Nat} {k : Int} {buf : List (BitVec 8)}
       { rw [hBaseEq, bv64_add_ofNat]; try rw [show sign.toNat + decimalLength d + 3 = base + (decide (kk - 1 < 0)).toNat by simp [base, show kk - 1 < 0 by omega]; omega]
         try rw [show sign.toNat + decimalLength d + 2 = base by simp [base]; omega] }
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_sci_4b_b109 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hDlGe2 : 2 ≤ decimalLength d)
     (hv : v < 100) (hSplit : asc d = asc v ++ suf)
@@ -249,7 +246,6 @@ private theorem fmt32_sci_4b_b109 {d v : Nat} {k : Int} {buf suf : List (BitVec 
     rw [hSplit, asc_2 hvGe10 hv, hDlEq, hDlV, show 2 + suf.length = (pr v ++ suf).length by simp [pr]; omega]
     exact writeSlice_drop_take_prepend (by simp [hLen, hRyu, pr]; omega) (by simpa [pr, hDlV, Nat.add_assoc] using hSuf)
 
-set_option maxRecDepth 8192 in
 private theorem fmt32_sci_4b_b107 {d v : Nat} {k : Int} {buf suf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hDlGe2 : 2 ≤ decimalLength d)
     (hv : v < 10000) (hSplit : asc d = asc v ++ suf)
@@ -280,7 +276,6 @@ private theorem fmt32_sci_4b_b107 {d v : Nat} {k : Int} {buf suf : List (BitVec 
       (by rw [hLen, hRyu]) (by omega) hOut.hSignBuf (by simpa [hDlStep, Nat.add_assoc] using hSuf) hvGe100 hSplit
     exact fmt32_sci_4b_b109 (hOut.withBuf (by simpa [hRyu, Nat.add_assoc] using hL') (by simpa [Nat.add_assoc] using hS')) hDlGe2 (by omega) hSp' hCase4 (by simpa [Nat.add_assoc] using hSf')
 
-set_option maxRecDepth 16384 in
 private theorem fmt32_sci_4b_b106 {d : Nat} {k : Int} (hBound : (ab 0).toNat + 24 ≤ 2 ^ 64)
     (hd1 : 1 ≤ d) (hd2 : d < 10 ^ 9) (hDlGe2 : 2 ≤ decimalLength d) (hkLo : -45 ≤ k) (hkHi : k ≤ 38)
     (hCase4 : (decimalLength d : Int) + k < -5 ∨ 13 < (decimalLength d : Int) + k) (hRend : render32 x = ryuLayout32 sign d k) :
@@ -329,7 +324,6 @@ private theorem fmt32_sci_4b_b106 {d : Nat} {k : Int} (hBound : (ab 0).toNat + 2
       exact fmt32_sci_4b_b107 ⟨hBound, by simpa [r, buf1, hRyu, Nat.add_assoc] using hL2, hd1, hd2, hkLo, hkHi,
         by simpa [r, buf1, Nat.add_assoc] using hS2, hRend⟩ hDlGe2 (by omega) hSp2 hCase4 (by simpa [r, buf1, Nat.add_assoc] using hSf2)
 
-set_option maxRecDepth 8192 in
 /-- Case 4 (`kk < -5 ∨ 13 < kk`) scientific-notation formatter starting at `B99`. -/
 theorem fmt32_pretty_sci_b99 {d : Nat} {k : Int} {buf : List (BitVec 8)}
     (hOut : Fmt32OutSpec x ab sign buf d k) (hCase4 : (decimalLength d : Int) + k < -5 ∨ 13 < (decimalLength d : Int) + k) :

@@ -49,7 +49,7 @@ theorem readReg64_writeReg64_ne (rb : X86Regs) {r1 r2 : Reg64} (hne : r1 ≠ r2)
   cases r1 <;> cases r2 <;> first | exact absurd rfl hne | rfl
 
 theorem readReg64_mk_flags (rb : X86Regs) (fl : RFlags) (r : Reg64) :
-    ({ regs := rb.regs, xmms := rb.xmms, rflags := fl, mxcsr := rb.mxcsr } : X86Regs).readReg64 r =
+    ({ rb with rflags := fl } : X86Regs).readReg64 r =
       rb.readReg64 r := rfl
 
 theorem rflags_writeReg64 (rb : X86Regs) (r : Reg64) (v : BitVec 64) :

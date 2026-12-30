@@ -34,7 +34,7 @@ if ! command -v "$LLVM_AR_BIN" >/dev/null 2>&1; then
 fi
 IMPL_DIR="../../Implementation"
 REPO_ROOT="$(cd ../../../.. && pwd)"
-HASHBROWN_UPSTREAM="${HASHBROWN_SRC:-$REPO_ROOT/third_party/hashbrown-0.17.1}"
+HASHBROWN_UPSTREAM="${HASHBROWN_SRC:-$(dirname "$REPO_ROOT")/third_party/hashbrown-0.17.1}"
 if [ ! -f "$HASHBROWN_UPSTREAM/Cargo.toml" ]; then
   "$REPO_ROOT/scripts/fetch-upstream-sources.sh" hashbrown >&2
 fi

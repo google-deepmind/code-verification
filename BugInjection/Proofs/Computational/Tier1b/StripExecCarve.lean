@@ -55,9 +55,20 @@ open AtomSep.ObjLink (
 )
 open AtomSep.Process (staticRangeDom memPool_sub_addrRange)
 open BugInjection.Proofs.Computational.Tier1b.StripExecAvoid (
-  inRange stripExecPerm stripExecMem stripExecMem_perm stripExecMem_read8
+  inRange stripExecCell stripExecPerm stripExecMem stripExecMem_perm stripExecMem_read8
   stripExecMem_isLazyFree RxWordAt
 )
+
+private theorem stripExecMem_inRange_zero (m : Memory) :
+    stripExecMem (inRange 0 0) m = m := by
+  rcases m with ⟨c⟩
+  unfold stripExecMem stripExecCell inRange
+  simp
+
+theorem carve_root_real_of_stripZero {m : Memory} {bound : Nat} {P : SepProp}
+    (h : memPool (stripExecMem (inRange 0 0) m) (fun a => decide (a.toNat < bound)) ⊢ P) :
+    memPool m (fun a => decide (a.toNat < bound)) ⊢ P := by
+  rwa [stripExecMem_inRange_zero] at h
 
 /-! ## 1. Pointwise `stripExecMem` Bridges & Leaf Carving Helpers -/
 
@@ -751,6 +762,57 @@ def elabStripExecProofTerm : Term.TermElab := fun stx _ => do
       return mkAppN (mkConst ``AtomSep.Process.carve_root_pers) #[stripMemE, boundE, p, prf]
     | .rw w prf =>
       return mkAppN (mkConst ``AtomSep.Process.carve_root_rw) #[stripMemE, boundE, w, prf]
+  | _ => throwUnsupportedSyntax
+
+syntax (name := stripExecProofRealTerm)
+  "__strip_exec_carve_proof_real% " ident ppSpace ident ppSpace num ppSpace num ppSpace
+    ident ppSpace ident ppSpace ident ppSpace ident ppSpace ident ppSpace ident ppSpace ident : term
+
+@[term_elab stripExecProofRealTerm]
+def elabStripExecProofRealTerm : Term.TermElab := fun stx _ => do
+  match stx with
+  | `(__strip_exec_carve_proof_real% $matchId:ident $cfgId:ident $loNum:num $hiNum:num
+        $elfBytesT:ident $hdrEqT:ident $imgT:ident $inputsT:ident $s0T:ident
+        $hparseT:ident $hloadT:ident) =>
+    let badLo := loNum.getNat; let badHi := hiNum.getNat
+    let cfg ← decFilteredConfig (← realizeGlobalConstNoOverload cfgId) badLo badHi
+    let el (t : Ident) := Term.elabTerm t none
+    let elfBytesE ← el elfBytesT; let hdrEqE ← el hdrEqT; let imgE ← el imgT
+    let inputsE ← el inputsT; let s0E ← el s0T; let hparseE ← el hparseT
+    let hloadE ← el hloadT; let matchE ← el matchId
+    let runs := buildStripSliceRuns cfg.entries
+    if runs.size != 1 then
+      throwError "strip_exec_carve_real: expected 1 slice run, got {runs.size}"
+    let run := runs[0]!
+    let sliceMap := collectStripSliceProofs elfBytesE (buildStripSliceTree run 0 run.size) matchE {}
+    let zeroE := mkNatLit 0
+    let s0MemE := mkApp3 (mkConst ``Arm64.CpuState.mem)
+      (mkConst ``Arm64.LinuxOsState) (mkConst ``Arm64.LinuxVmMeta) s0E
+    let stripMemE := mkApp2 (mkConst ``stripExecMem)
+      (mkApp2 (mkConst ``inRange) zeroE zeroE) s0MemE
+    let boundE := mkConst ``Arm64.Process.STACK_BASE_MIN
+    let wrap (prf : Expr) (P : Expr) : Expr :=
+      mkAppN (mkConst ``carve_root_real_of_stripZero) #[s0MemE, boundE, P, prf]
+    if cfg.entries.isEmpty then
+      let p := mkApp (mkConst ``AtomSep.bupd)
+        (mkApp2 (mkConst ``AtomSep.sepConj) (mkConst ``AtomSep.emp) (mkConst ``AtomSep.emp))
+      return wrap (mkApp2 (mkConst ``AtomSep.Process.carve_root_empty) stripMemE boundE) p
+    let eqT := mkReflBoolTrue
+    let root := buildStripTree cfg.entries
+      (buildStripCarveLeaf cfg sliceMap zeroE zeroE elfBytesE hdrEqE imgE inputsE s0E hparseE hloadE)
+      (fun lo cut hi thm ps hl hr =>
+        mkAppN (mkConst thm) (#[stripMemE, mkNatLit lo, mkNatLit cut, mkNatLit hi] ++ ps ++ #[eqT, eqT, hl, hr]))
+      0 cfg.entries.size 0 Arm64.Process.STACK_BASE_MIN
+    match root with
+    | .both p _ w prf =>
+      let target := mkApp (mkConst ``AtomSep.bupd) (mkApp2 (mkConst ``AtomSep.sepConj) p w)
+      return wrap (mkAppN (mkConst ``AtomSep.Process.carve_root_both) #[stripMemE, boundE, p, w, prf]) target
+    | .pers p _ prf =>
+      let target := mkApp (mkConst ``AtomSep.bupd) (mkApp2 (mkConst ``AtomSep.sepConj) p (mkConst ``AtomSep.emp))
+      return wrap (mkAppN (mkConst ``AtomSep.Process.carve_root_pers) #[stripMemE, boundE, p, prf]) target
+    | .rw w prf =>
+      let target := mkApp (mkConst ``AtomSep.bupd) (mkApp2 (mkConst ``AtomSep.sepConj) (mkConst ``AtomSep.emp) w)
+      return wrap (mkAppN (mkConst ``AtomSep.Process.carve_root_rw) #[stripMemE, boundE, w, prf]) target
   | _ => throwUnsupportedSyntax
 
 end

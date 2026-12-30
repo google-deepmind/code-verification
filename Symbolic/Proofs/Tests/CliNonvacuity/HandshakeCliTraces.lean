@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel -- proof-setup: allow-public-import
-import all Init.Data.Repr
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD7PureGates
 import Symbolic.Proofs.Swarm.CREF.Cli.DirCodecBridge
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
@@ -149,6 +148,22 @@ private theorem pubBytes_rep_eq (b : BitVec 8) {v : List.Vector (BitVec 8) 32}
   change pubBytes myInterp (List.Vector.replicate 32 b).toList = v.toList
   rw [pubBytes_eq_keyPairOf_of_modelAgree hag, h]
 
+private theorem toString_nat_1 : toString (1 : Nat) = "1" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 1 < 10),
+    Nat.digitChar_eq_one.mpr rfl]
+
+private theorem toString_nat_2 : toString (2 : Nat) = "2" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 2 < 10),
+    Nat.digitChar_eq_two.mpr rfl]
+
+private theorem toString_nat_3 : toString (3 : Nat) = "3" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 3 < 10),
+    Nat.digitChar_eq_three.mpr rfl]
+
+private theorem bv32_1_toNat : (1#32).toNat = 1 := rfl
+private theorem bv32_2_toNat : (2#32).toNat = 2 := rfl
+private theorem bv32_3_toNat : (3#32).toNat = 3 := rfl
+
 private theorem initDirs_alice_eq (withOpk : Bool) :
     initDirs myInterp (mkRecords withOpk) "alice" = filesOf (encodeDir myParams (stA0_cli withOpk)) := by
   have ha : ("alice" : String) = (mkRecords withOpk).alice := by cases withOpk <;> rfl
@@ -156,7 +171,8 @@ private theorem initDirs_alice_eq (withOpk : Bool) :
   simp only [ha, ↓reduceIte, mkRecords_sec0, mkRecords_sec1,
     pubBytes_rep_eq 1#8 keyPair_idA, pubBytes_rep_eq 9#8 keyPair_idB]
   apply congrArg filesOf; unfold encodeDir stA0_cli; dsimp only; rw [keyPair_idA]
-  cases withOpk <;> decide +kernel
+  cases withOpk <;>
+    (simp only [DY.Libsignal.Composed.Refinement.Cli.addrOf, partyAddress, Address.text, toString_nat_1]; decide +kernel)
 
 private theorem filesOf_eq_of_mem_iff {l₁ l₂ : List (String × HwBytes)}
     (hreg₁ : RegularFileList l₁) (hreg₂ : RegularFileList l₂)
@@ -177,12 +193,21 @@ private theorem initDirs_bob_eq (withOpk : Bool) :
   have hb : (("bob" : String) = (mkRecords withOpk).bob) = True := eq_true (by cases withOpk <;> rfl)
   unfold initDirs commonFiles bobPreKeyFiles idSecret peerIdSecret
     ikASecBytes ikBSecBytes spkSecBytes spkSigTerm pqpkPubTerm pqpkSigTerm opkSecBytes
-  simp only [hne, hb, ↓reduceIte, mkRecords_sec0, mkRecords_sec1, mkRecords_sec2,
+  have hspk : (mkRecords withOpk).spkId = 1#32 := by cases withOpk <;> rfl
+  have hkpk : (mkRecords withOpk).kpkId = 2#32 := by cases withOpk <;> rfl
+  have hopk : (mkRecords withOpk).opkId = 3#32 := by cases withOpk <;> rfl
+  simp only [hne, hb, hspk, hkpk, hopk, ↓reduceIte, mkRecords_sec0, mkRecords_sec1, mkRecords_sec2,
     mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7,
     pubBytes_rep_eq 1#8 keyPair_idA, pubBytes_rep_eq 9#8 keyPair_idB, pubBytes_rep_eq 11#8 keyPair_spkB]
   cases withOpk
   · apply congrArg filesOf; unfold encodeDir signedRecordBytes stB0_cli
-    simp only [Bool.false_eq_true, ↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB]; decide +kernel
+    simp only [Bool.false_eq_true, ↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB]
+    simp only [DY.Libsignal.Composed.Refinement.Cli.addrOf, partyAddress, Address.text,
+      CryptoVerification.SignalSession.signedPreKeyFile,
+      CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+      CryptoVerification.SignalSession.baseKeysFile,
+      bv32_1_toNat, bv32_2_toNat, toString_nat_1, toString_nat_2]
+    decide +kernel
   · rw [mkRecords_sec6, pubBytes_rep_eq 23#8 keyPair_opkB]
     have hnd2 := encodeDir_norm_nodup myParams (stB0_cli true) (by decide) (by decide) rfl (by decide)
     have hreg2 := regularFileList_encodeDir myParams (stB0_cli true)
@@ -194,9 +219,23 @@ private theorem initDirs_bob_eq (withOpk : Bool) :
         ⟨fun hx => by simpa [List.contains_eq_mem] using List.all_eq_true.mp h12 x hx,
          fun hx => by simpa [List.contains_eq_mem] using List.all_eq_true.mp h21 x hx⟩
       exact filesOf_eq_of_mem_iff (fun f hf => hreg2 f ((hiff f).mp hf)) hreg2 hnd1 hnd2 hiff
-    refine hperm _ ?_ ?_ (by decide +kernel) <;>
+    refine hperm _ ?_ ?_ (by
+      simp only [DY.Libsignal.Composed.Refinement.Cli.addrOf, Address.text,
+        CryptoVerification.SignalSession.signedPreKeyFile,
+        CryptoVerification.SignalSession.oneTimePreKeyFile,
+        CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+        CryptoVerification.SignalSession.baseKeysFile,
+        bv32_1_toNat, bv32_2_toNat, bv32_3_toNat, toString_nat_1, toString_nat_2, toString_nat_3]
+      decide +kernel) <;>
       (unfold encodeDir signedRecordBytes oneTimeRecordBytes stB0_cli
-       simp only [↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB, keyPair_opkB]; decide +kernel)
+       simp only [↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB, keyPair_opkB]
+       simp only [DY.Libsignal.Composed.Refinement.Cli.addrOf, partyAddress, Address.text,
+         CryptoVerification.SignalSession.signedPreKeyFile,
+         CryptoVerification.SignalSession.oneTimePreKeyFile,
+         CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+         CryptoVerification.SignalSession.baseKeysFile,
+         bv32_1_toNat, bv32_2_toNat, bv32_3_toNat, toString_nat_1, toString_nat_2, toString_nat_3]
+       decide +kernel)
 
 theorem initTurn_eq (withOpk : Bool) :
     CliTurn.init (initDirs myInterp (mkRecords withOpk)) = mkTurn (stA0_cli withOpk) (stB0_cli withOpk) [] := by
@@ -499,8 +538,14 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
     (.inl (by cases withOpk <;> rfl)) (by simp [mkTurn, call1])
     (by cases withOpk <;> rfl) (by cases withOpk <;> rfl) rfl rfl rfl
     (by cases withOpk <;> decide) (by cases withOpk <;> decide) (by decide) (sendStep_eq withOpk)
-    (by cases withOpk <;> (dsimp only [encodeDir, stA1_cli, stA0_cli, List.map, List.flatten]; decide))
-    (by cases withOpk <;> (dsimp only [encodeDir, stA1_cli, stA2_cli, stA0_cli, List.map, List.flatten]; decide))
+    (by cases withOpk <;> (
+          dsimp only [EncPathsOk, encodeDir, stA1_cli, stA0_cli, List.map, List.flatten]
+          simp only [sessionFile, partyAddress, CryptoGames.Party.other, Address.text, toString_nat_1]
+          decide))
+    (by cases withOpk <;> (
+          dsimp only [EncPathsSub, encodeDir, stA1_cli, stA2_cli, stA0_cli, List.map, List.flatten]
+          simp only [sessionFile, partyAddress, CryptoGames.Party.other, Address.text, toString_nat_1]
+          decide))
     (fun _ hscr => after_alice rfl hscr (by simp [call1, hsent0])) (fun _ h => nomatch h)
     (step_recv_prekey_bob hSpec (wfPq_stB0 withOpk) (by cases withOpk <;> rfl)
       (c := call2 withOpk) rfl rfl rfl (wire0_eq withOpk) (keyToBytes32_rcVal withOpk)
@@ -508,8 +553,40 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
       (stdinBounded_recv_of_len rfl (by cases withOpk <;> decide +kernel) (by cases withOpk <;> decide +kernel))
       (by cases withOpk <;> decide +kernel) (fun _ _ hs => by cases withOpk <;> cases hs)
       (fun q hq => pqFromHonest_of_mem (by rw [hmsg0 q hq]; simp)) (recvStep_eq_any X withOpk) hnm2
-      (by cases withOpk <;> (dsimp only [encodeDir, stB0_cli, List.map, List.flatten]; decide))
-      (by cases withOpk <;> (dsimp only [encodeDir, stB0_cli, stB1_cli, List.map, List.flatten]; decide))
+      (by cases withOpk
+          · dsimp only [EncPathsOk, encodeDir, stB0_cli, List.map, List.flatten]
+            simp only [Bool.false_eq_true, ↓reduceIte, List.map,
+              CryptoVerification.SignalSession.signedPreKeyFile,
+              CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+              CryptoVerification.SignalSession.baseKeysFile,
+              bv32_1_toNat, bv32_2_toNat, toString_nat_1, toString_nat_2]
+            decide
+          · dsimp only [EncPathsOk, encodeDir, stB0_cli, List.map, List.flatten]
+            simp only [↓reduceIte, List.map,
+              CryptoVerification.SignalSession.signedPreKeyFile,
+              CryptoVerification.SignalSession.oneTimePreKeyFile,
+              CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+              CryptoVerification.SignalSession.baseKeysFile,
+              bv32_1_toNat, bv32_2_toNat, bv32_3_toNat, toString_nat_1, toString_nat_2, toString_nat_3]
+            decide)
+      (by cases withOpk
+          · dsimp only [EncPathsSub, encodeDir, stB0_cli, stB1_cli, HandshakeModel.stB0Marked, List.map, List.flatten]
+            simp only [Bool.false_eq_true, ↓reduceIte, List.map,
+              sessionFile, partyAddress, CryptoGames.Party.other, Address.text,
+              CryptoVerification.SignalSession.signedPreKeyFile,
+              CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+              CryptoVerification.SignalSession.baseKeysFile,
+              bv32_1_toNat, bv32_2_toNat, toString_nat_1, toString_nat_2]
+            decide
+          · dsimp only [EncPathsSub, encodeDir, stB0_cli, stB1_cli, HandshakeModel.stB0Marked, List.map, List.flatten]
+            simp only [↓reduceIte, List.map,
+              sessionFile, partyAddress, CryptoGames.Party.other, Address.text,
+              CryptoVerification.SignalSession.signedPreKeyFile,
+              CryptoVerification.SignalSession.oneTimePreKeyFile,
+              CryptoVerification.SignalSession.lastResortKyberPreKeyFile,
+              CryptoVerification.SignalSession.baseKeysFile,
+              bv32_1_toNat, bv32_2_toNat, bv32_3_toNat, toString_nat_1, toString_nat_2, toString_nat_3]
+            decide)
       (CliTraces.done _)))
 
 end Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces

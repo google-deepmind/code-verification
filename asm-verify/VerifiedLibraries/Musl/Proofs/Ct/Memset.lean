@@ -122,6 +122,92 @@ private theorem post_pack {base dstPtr : BitVec 64} {ws : List (BitVec 32)} {n :
     (Entails.trans (pure_sepConj_intro_left hp Entails.rfl)
       (sepExists_intro (Φ := fun r => ⌜P r⌝ ∗ regsOwn r) rb'))))
 
+private theorem frame_zva {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc base : BitVec 64} {ws : List (BitVec 32)} {g : AsmCore.CacheLineSize}
+    {R1 R2 : SepProp}
+    (h : ReachesEffAt onExit pc (ctCodeCtx base ws ∗ R1) nextPc (ctCodeCtx base ws ∗ R2)) :
+    ReachesEffAt onExit pc
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ R1)
+      nextPc
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ R2) :=
+  (h.frame (zvaGranuleOwn g)).conseq (by sep_perm) (by sep_perm)
+
+private theorem post_pack_zva {base dstPtr : BitVec 64} {ws : List (BitVec 32)}
+    {g : AsmCore.CacheLineSize} {n : Nat}
+    {P : MachineRegs → Prop} {rb' : MachineRegs} {ct : List Effect}
+    (hp : P rb') :
+    (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct ∗ regsOwn rb' ∗ ptsToAny dstPtr n) ⊢
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct ∗ (∃ₛ r, ⌜P r⌝ ∗ regsOwn r) ∗ ptsToAny dstPtr n) :=
+  sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _
+    (Entails.trans (pure_sepConj_intro_left hp Entails.rfl)
+      (sepExists_intro (Φ := fun r => ⌜P r⌝ ∗ regsOwn r) rb')))))
+
+private theorem bind_exists_reg_zva {onExit : ProcessOutcome → List Effect → Prop}
+    {pc mid endPc base : BitVec 64} {ws : List (BitVec 32)} {g : AsmCore.CacheLineSize}
+    {P Q H : SepProp} {tr : List Effect} {Pred : MachineRegs → Prop}
+    (h1 : ReachesEffAt onExit pc P mid
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn tr ∗ (∃ₛ rb', ⌜Pred rb'⌝ ∗ regsOwn rb') ∗ H))
+    (h2 : ∀ rb', Pred rb' →
+      ReachesEffAt onExit mid
+        (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn tr ∗ regsOwn rb' ∗ H) endPc Q) :
+    ReachesEffAt onExit pc P endPc Q := by
+  refine h1.bind ?_
+  refine ReachesEffAt.conseq (P := ∃ₛ rb', ⌜Pred rb'⌝ ∗
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn tr ∗ regsOwn rb' ∗ H)) ?_ ?_ Entails.rfl
+  · rw [sepExists_sepConj_left, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
+    refine sepExists_elim fun rb' => ?_
+    exact Entails.trans (by sep_perm)
+      (sepExists_intro (Φ := fun r => ⌜Pred r⌝ ∗
+        (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn tr ∗ regsOwn r ∗ H)) rb')
+  · exact ReachesEffAt.exists_left fun rb' => ReachesEffAt.pure_left fun hp => h2 rb' hp
+
+/-- Exact secret-independent CT trace of musl `memset(dstPtr, 0, n)` for `n ≥ 160` on hardware
+    with 128-byte `DC ZVA` granule (`DCZID_EL0 = 5`, branching at idx 41 to the `STP Q0, Q0` loop
+    at `0xdc` and returning at `0x100`). -/
+@[expose] public def memsetZeroGe160B128Delta (base dstPtr : BitVec 64) (n : Nat) : List Effect :=
+  let endPtr := dstPtr + BitVec.ofNat 64 n
+  let a16 := dstPtr &&& 0xfffffffffffffff0#64
+  let rem0 := (endPtr - a16).toNat - 80
+  let iters := (rem0 + 63) / 64
+  [Effect.pc base,
+   Effect.pc (base + 4#64),
+   Effect.pc (base + 8#64),
+   Effect.pc (base + 12#64), Effect.branch true,
+   Effect.pc (base + 0x80#64),
+   Effect.pc (base + 0x84#64),
+   Effect.pc (base + 0x88#64), Effect.memWrite dstPtr 16,
+   Effect.pc (base + 0x8c#64),
+   Effect.pc (base + 0x90#64),
+   Effect.pc (base + 0x94#64), Effect.branch false,
+   Effect.pc (base + 0x98#64), Effect.nonDit [5#64],
+   Effect.pc (base + 0x9c#64),
+   Effect.pc (base + 0xa0#64),
+   Effect.pc (base + 0xa4#64), Effect.branch true,
+   Effect.pc (base + 0xdc#64),
+   Effect.pc (base + 0xe0#64),
+   Effect.pc (base + 0xe4#64)] ++
+  memsetStpLoopDelta base (a16 - 0x10#64) iters ++
+  [Effect.pc (base + 0xf8#64), Effect.memWrite (endPtr - 0x40#64) 16, Effect.memWrite (endPtr - 0x30#64) 16,
+   Effect.pc (base + 0xfc#64), Effect.memWrite (endPtr - 0x20#64) 16, Effect.memWrite (endPtr - 0x10#64) 16,
+   Effect.pc (base + 0x100#64)]
+
+/-- Exact secret-independent CT trace of musl `memset(dstPtr, c, n)` parameterized by the hardware
+    `DC ZVA` block granule `g : AsmCore.CacheLineSize` (`.b64` uses the `DC ZVA` loop when
+    `isZero ∧ n ≥ 160`; `.b128` reads `DCZID_EL0 = 5` and falls back to the `STP Q0, Q0` loop). -/
+@[expose] public def memsetCtDeltaAt :
+    AsmCore.CacheLineSize → BitVec 64 → BitVec 64 → Bool → Nat → List Effect
+  | .b64, base, dstPtr, isZero, n => memsetCtDelta base dstPtr isZero n
+  | .b128, base, dstPtr, isZero, n =>
+    if n > 96 ∧ (isZero && decide (n ≥ 160)) = true then
+      memsetZeroGe160B128Delta base dstPtr n
+    else
+      memsetCtDelta base dstPtr isZero n
+
+/-- Exact secret-independent CT trace of musl `memset(dstPtr, 0, n)` parameterized by `g`. -/
+public abbrev memsetZeroCtDeltaAt (g : AsmCore.CacheLineSize) (base dstPtr : BitVec 64)
+    (n : Nat) : List Effect :=
+  memsetCtDeltaAt g base dstPtr true n
+
 private theorem memset_zva_loop_ct {onExit : ProcessOutcome → List Effect → Prop}
     {base dstPtr : BitVec 64} {n : Nat} (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24) :
     ∀ (iters rem off : Nat) (curAddr : BitVec 64) (rb : MachineRegs) (ct0 : List Effect),
@@ -132,9 +218,9 @@ private theorem memset_zva_loop_ct {onExit : ProcessOutcome → List Effect → 
       rb.x2 = BitVec.ofNat 64 rem →
       rb.x3 = curAddr →
       ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 48))
-        (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+        (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
         (base + BitVec.ofNat 64 (4 * 52))
-        (ctCodeCtx base memsetWords ∗
+        (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
           ctTraceOwn (ct0 ++ memsetZvaLoopDelta base curAddr iters) ∗
           (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ rb'.x0 = rb.x0 ∧ rb'.x4 = rb.x4 ∧
             rb'.simd = rb.simd⌝ ∗ regsOwn rb') ∗
@@ -173,16 +259,17 @@ private theorem memset_zva_loop_ct {onExit : ProcessOutcome → List Effect → 
         apply BitVec.eq_of_toNat_eq; rw [h1, hnextAl]; rfl
       exact bv_eq_and_not63 h0
     have hs49 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 49))
-        (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ [Effect.pc (base + 0xc0#64)]) ∗
+        (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
+          ctTraceOwn (ct0 ++ [Effect.pc (base + 0xc0#64)]) ∗
           regsOwn rb49 ∗ ptsToAny dstPtr n)
         (base + BitVec.ofNat 64 (4 * 50))
-        (ctCodeCtx base memsetWords ∗
+        (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
           ctTraceOwn ((ct0 ++ [Effect.pc (base + 0xc0#64)]) ++
             [Effect.pc (base + 0xc4#64), Effect.memWrite nextAddr 64, Effect.nonDit [nextAddr]]) ∗
           regsOwn rb49 ∗ ptsToAny dstPtr n) := by
       exact step_dcZva_anySlice_ct_w (ws := memsetWords) (idx := 49)
-        (bufBase := dstPtr) (off := off) (totalLen := n) (rt := .x3) (ea := nextAddr)
-        hbase hlen (by decide) (by decide) hnextMask hcurOff (by omega) hn64
+        (bufBase := dstPtr) (off := off) (totalLen := n) (rt := .x3) (g := .b64) (ea := nextAddr)
+        hbase hlen (by decide) (by decide) hnextMask hcurOff (by change off + 64 ≤ n; omega) hn64
     -- idx 50: subs x2, x2, #0x40
     let ct49 := (ct0 ++ [Effect.pc (base + 0xc0#64)]) ++
       [Effect.pc (base + 0xc4#64), Effect.memWrite nextAddr 64, Effect.nonDit [nextAddr]]
@@ -221,11 +308,11 @@ private theorem memset_zva_loop_ct {onExit : ProcessOutcome → List Effect → 
           ((ct49 ++ [Effect.pc (base + 0xc8#64)]) ++ [Effect.pc (base + 0xcc#64), Effect.branch false]) =
           ct0 ++ memsetZvaLoopDelta base curAddr 1 := by
         dsimp only [ct49, memsetZvaLoopDelta, nextAddr]; simp [List.append_assoc]
-      have hstep := (frame_any hs48).bind (hs49.bind (frame_any (hs50.bind hs51)))
+      have hstep := (frame_zva (frame_any hs48)).bind (hs49.bind (frame_zva (frame_any (hs50.bind hs51))))
       rw [htrEq] at hstep
       have hm : GprMaskEq 0xfff80000#32 rb rb51 :=
         gprMaskEq_callee_of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      exact hstep.conseq Entails.rfl (post_pack ⟨hm, rfl, rfl, rfl⟩)
+      exact hstep.conseq Entails.rfl (post_pack_zva ⟨hm, rfl, rfl, rfl⟩)
     | succ m =>
       have hgt64 : rem > 64 := by omega
       have hs51 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 51))
@@ -259,9 +346,9 @@ private theorem memset_zva_loop_ct {onExit : ProcessOutcome → List Effect → 
           ct0 ++ memsetZvaLoopDelta base curAddr (m + 2) := by
         dsimp only [ct49, memsetZvaLoopDelta, nextAddr]; simp [List.append_assoc]
       rw [htrEq] at hrec
-      have hstep := ((frame_any hs48).bind (hs49.bind (frame_any (hs50.bind hs51)))).bind hrec
+      have hstep := ((frame_zva (frame_any hs48)).bind (hs49.bind (frame_zva (frame_any (hs50.bind hs51))))).bind hrec
       refine hstep.conseq Entails.rfl ?_
-      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_))
+      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_)))
       refine sepExists_elim fun rb' => pure_sepConj_elim_left fun ⟨hm', hx0', hx4', hsm'⟩ => ?_
       have hm0 : GprMaskEq 0xfff80000#32 rb rb51 :=
         gprMaskEq_callee_of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -672,9 +759,10 @@ private theorem memsetZero_ge160_from32_to_ret_ct {onExit : ProcessOutcome → L
     (hv0 : rb3.readVReg128 0#5 = v0Val) :
     let ct3 := (ct0 ++ pcRange base 0 3) ++ [Effect.pc (base + 12#64), Effect.branch true]
     ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 32))
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct3 ∗ regsOwn rb3 ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct3 ∗ regsOwn rb3 ∗ ptsToAny dstPtr n)
       (base + 0xd8#64)
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
+        ctTraceOwn (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ∗
         (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb3 rb' ∧ VregMaskEq calleeSavedVregMask rb3 rb' ∧
           rb'.x0 = dstPtr ∧ rb'.x30 = rb3.x30⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
   intro ct3
@@ -702,17 +790,17 @@ private theorem memsetZero_ge160_from32_to_ret_ct {onExit : ProcessOutcome → L
       (inst := .bCond .NE 0x48#64) hbase hlen (by decide) (by decide)
       (by simp [evalPureInstr?, ConditionHolds, rb37, hps36_z, BitVec.add_assoc])
       (by simp [condBrTaken?, ConditionHolds, rb37, hps36_z])
-  -- idx 38: mrs x5, DCZID_EL0 (= 4#64)
+  -- idx 38: mrs x5, DCZID_EL0 (= dczidVal .b64 = 4#64)
   let rb39 : MachineRegs := { rb37 with x5 := 4#64 }
   let ct37 := ct36 ++ [Effect.pc (base + 0x94#64), Effect.branch false]
   have hs38 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 38))
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct37 ∗ regsOwn rb37)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct37 ∗ regsOwn rb37)
       (base + BitVec.ofNat 64 (4 * 39))
-      (ctCodeCtx base memsetWords ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
         ctTraceOwn (ct37 ++ [Effect.pc (base + 0x98#64), Effect.nonDit [4#64]]) ∗ regsOwn rb39) := by
     have h := step_mrs_dczid_ct_w (onExit := onExit) (base := base) (ws := memsetWords)
-      (idx := 38) (rt := .x5) (rb := rb37) (ct0 := ct37) hbase hlen (by decide) (by decide)
-    simpa [rb39, MachineRegs.writeReg64, MachineRegs.writeGpr] using h
+      (idx := 38) (rt := .x5) (rb := rb37) (g := .b64) (ct0 := ct37) hbase hlen (by decide) (by decide)
+    simpa [rb39, dczidVal, AsmCore.CacheLineSize.log2Words, MachineRegs.writeReg64, MachineRegs.writeGpr] using h
   -- idx 39..40: and x5, x5, #0x1f (= 4); cmp x5, #4; idx 41: b.ne (not taken)
   let rb41 : MachineRegs := { rb39 with pstate := subPState 4#64 4#64 }
   let ct38 := ct37 ++ [Effect.pc (base + 0x98#64), Effect.nonDit [4#64]]
@@ -826,14 +914,17 @@ private theorem memsetZero_ge160_from32_to_ret_ct {onExit : ProcessOutcome → L
     hbase hn ((rem0 + 63) / 64) rem0 off64 a64 rb48 (ct43 ++ pcRange base 44 4)
     (by dsimp only [rem0]; omega) (by dsimp only [rem0]; omega) (by dsimp only [rem0]; omega)
     rfl ha64_al ha64_off (by dsimp only [rem0, off64]; split <;> omega) rfl rfl
-  have hpre := hpro.bind
-    ((frame_any (hs37.bind (hs38.bind (hs39_40.bind hs41)))).bind
-      (hs42.bind (hs43.bind ((frame_any hs44_47).bind hloop))))
-  refine bind_exists_reg hpre fun rb52 ⟨hm52, hx0_52, hx4_52, hsm52⟩ => ?_
+  have hpre := (frame_zva (g := .b64) hpro).bind
+    (((frame_zva (g := .b64) (frame_any hs37)).bind
+      (((hs38.frame (ptsToAny dstPtr n)).conseq (by sep_perm) (by sep_perm)).bind
+        (frame_zva (g := .b64) (frame_any (hs39_40.bind hs41))))).bind
+      ((frame_zva (g := .b64) hs42).bind
+        ((frame_zva (g := .b64) hs43).bind ((frame_zva (g := .b64) (frame_any hs44_47)).bind hloop))))
+  refine bind_exists_reg_zva hpre fun rb52 ⟨hm52, hx0_52, hx4_52, hsm52⟩ => ?_
   let ct52 := (ct43 ++ pcRange base 44 4) ++ memsetZvaLoopDelta base a64 ((rem0 + 63) / 64)
   have hx4_52' : rb52.x4 = dstPtr + BitVec.ofNat 64 n := hx4_52.trans hx4
-  have htail := memset_tail64_preRet_ct (onExit := onExit) (base := base) (dstPtr := dstPtr)
-    (n := n) (idx0 := 52) (rb := rb52) (ct0 := ct52) hbase hn (by omega) hx4_52' (Or.inl rfl)
+  have htail := frame_zva (g := .b64) (memset_tail64_preRet_ct (onExit := onExit) (base := base)
+    (dstPtr := dstPtr) (n := n) (idx0 := 52) (rb := rb52) (ct0 := ct52) hbase hn (by omega) hx4_52' (Or.inl rfl))
   have hx0_52' : rb52.x0 = dstPtr := hx0_52.trans hx0
   have hx30_eq : rb52.x30 = rb3.x30 := hm52.1 30#5 (by decide) (by decide)
   have hrb48_callee : GprMaskEq 0xfff80000#32 rb3 rb48 :=
@@ -853,7 +944,148 @@ private theorem memsetZero_ge160_from32_to_ret_ct {onExit : ProcessOutcome → L
       memsetZeroGe160PreRetDelta, a64, a16, rem0, endPtr]
     simp only [List.append_assoc, List.cons_append, List.nil_append, base_add_4_0]
   rw [htrEq] at htail
-  exact htail.conseq Entails.rfl (post_pack ⟨hmOut, hvOut, hx0_52', hx30_eq⟩)
+  exact htail.conseq Entails.rfl (post_pack_zva ⟨hmOut, hvOut, hx0_52', hx30_eq⟩)
+
+/-- Fallback `STP Q0, Q0` path for `n ≥ 160`, `isZero = true`, and 128-byte `DC ZVA` granule
+    (`DCZID_EL0 = 5`, branching at idx 41 to idx 55 `0xdc`) from idx `32` to `rb3.x30`. -/
+private theorem memsetZero_ge160_b128_from32_ct {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {v0Val : BitVec 128} {rb3 : MachineRegs} {ct0 : List Effect}
+    (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24) (hge160 : n ≥ 160)
+    (hx0 : rb3.x0 = dstPtr) (hx1 : (rb3.x1.truncate 32 &&& 0xff#32) = 0#32)
+    (hx2 : rb3.x2 = BitVec.ofNat 64 n) (hx4 : rb3.x4 = dstPtr + BitVec.ofNat 64 n)
+    (hv0 : rb3.readVReg128 0#5 = v0Val) :
+    let ct3 := (ct0 ++ pcRange base 0 3) ++ [Effect.pc (base + 12#64), Effect.branch true]
+    ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 32))
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b128 ∗ ctTraceOwn ct3 ∗ regsOwn rb3 ∗ ptsToAny dstPtr n)
+      rb3.x30
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b128 ∗
+        ctTraceOwn (ct0 ++ memsetZeroGe160B128Delta base dstPtr n) ∗
+        (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb3 rb' ∧ VregMaskEq calleeSavedVregMask rb3 rb' ∧
+          rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
+  intro ct3
+  have hlen : 4 * memsetWords.length ≤ 2 ^ 64 := by decide
+  have hgt96 : n > 96 := by omega
+  let endPtr := dstPtr + BitVec.ofNat 64 n
+  let b32 : BitVec 32 := rb3.x1.truncate 32 &&& 0xff#32
+  let a16 := dstPtr &&& 0xfffffffffffffff0#64
+  let ps36 : PState := if n ≥ 160 then subPState b32 0#32 else PState.ofBits4 0#4
+  let rb37 : MachineRegs := { rb3 with x1 := b32.zeroExtend 64, x3 := a16, pstate := ps36 }
+  let ct36 := ((ct3 ++ pcRange base 32 2) ++ [Effect.pc (base + 0x88#64), Effect.memWrite dstPtr 16]) ++
+    pcRange base 35 2
+  have hpro := memset_gt96_pro_ct (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
+    (v0Val := v0Val) (rb3 := rb3) (ct3 := ct3) hbase hn hgt96 hx0 hx2 hv0
+  have ha16 := bv_and_align16_props dstPtr
+  have hps36_z : ps36.z = true := by
+    simp [ps36, hge160, b32, hx1]
+  have hs37 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 37))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct36 ∗ regsOwn rb37)
+      (base + BitVec.ofNat 64 (4 * 38))
+      (ctCodeCtx base memsetWords ∗
+        ctTraceOwn (ct36 ++ [Effect.pc (base + 0x94#64), Effect.branch false]) ∗ regsOwn rb37) := by
+    refine step_condBr_ct_w (ws := memsetWords) (idx := 37) (taken := false)
+      (inst := .bCond .NE 0x48#64) hbase hlen (by decide) (by decide)
+      (by simp [evalPureInstr?, ConditionHolds, rb37, hps36_z, BitVec.add_assoc])
+      (by simp [condBrTaken?, ConditionHolds, rb37, hps36_z])
+  -- idx 38: mrs x5, DCZID_EL0 (= dczidVal .b128 = 5#64)
+  let rb39 : MachineRegs := { rb37 with x5 := 5#64 }
+  let ct37 := ct36 ++ [Effect.pc (base + 0x94#64), Effect.branch false]
+  have hs38 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 38))
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b128 ∗ ctTraceOwn ct37 ∗ regsOwn rb37)
+      (base + BitVec.ofNat 64 (4 * 39))
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b128 ∗
+        ctTraceOwn (ct37 ++ [Effect.pc (base + 0x98#64), Effect.nonDit [5#64]]) ∗ regsOwn rb39) := by
+    have h := step_mrs_dczid_ct_w (onExit := onExit) (base := base) (ws := memsetWords)
+      (idx := 38) (rt := .x5) (rb := rb37) (g := .b128) (ct0 := ct37) hbase hlen (by decide) (by decide)
+    simpa [rb39, dczidVal, AsmCore.CacheLineSize.log2Words, MachineRegs.writeReg64, MachineRegs.writeGpr] using h
+  -- idx 39..40: and x5, x5, #0x1f (= 5); cmp x5, #4; idx 41: b.ne +0x38 (taken -> idx 55)
+  let rb41 : MachineRegs := { rb39 with pstate := subPState 5#64 4#64 }
+  let ct38 := ct37 ++ [Effect.pc (base + 0x98#64), Effect.nonDit [5#64]]
+  have hs39_40 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 39))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct38 ∗ regsOwn rb39)
+      (base + BitVec.ofNat 64 (4 * 41))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct38 ++ pcRange base 39 2) ∗ regsOwn rb41) := by
+    refine step_pureSeq_ct (ws := memsetWords) (idx := 39) (n := 2)
+      (instrs := [.logicalImm .W64 .AND .x5 .x5 0x1f#64, .addSubImm .W64 .SUBS .xzr .x5 4#12 false])
+      hbase hlen (by decide) (by decide) ?_
+    ct_eval; dsimp only [rb39, rb41]; rfl
+  have hs41 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 41))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct38 ++ pcRange base 39 2) ∗ regsOwn rb41)
+      (base + BitVec.ofNat 64 (4 * 55))
+      (ctCodeCtx base memsetWords ∗
+        ctTraceOwn ((ct38 ++ pcRange base 39 2) ++ [Effect.pc (base + 0xa4#64), Effect.branch true]) ∗
+        regsOwn rb41) := by
+    refine step_condBr_ct_w (ws := memsetWords) (idx := 41) (taken := true)
+      (inst := .bCond .NE 0x38#64) hbase hlen (by decide) (by decide)
+      (by ct_eval; simp [rb41, BitVec.add_assoc])
+      (by dsimp only [condBrTaken?, rb41]; rfl)
+  -- idx 55..57: sub x2, x4, x3; sub x3, x3, #0x10; sub x2, x2, #0x50
+  have hdiff16 : (endPtr - a16).toNat = n + dstPtr.toNat % 16 := by
+    have h1 : endPtr - a16 = BitVec.ofNat 64 (n + dstPtr.toNat % 16) := by
+      have hd : dstPtr = a16 + BitVec.ofNat 64 (dstPtr.toNat % 16) := ha16.2.symm
+      dsimp only [endPtr]
+      conv => lhs; rw [hd]
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_comm]
+      exact bv_add_sub_cancel a16 _
+    rw [h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  let rem0 := (endPtr - a16).toNat - 80
+  have hrem0_bv : (endPtr - a16) - 0x50#64 = BitVec.ofNat 64 rem0 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, hdiff16]; omega), hdiff16]
+    simp [rem0, hdiff16, Nat.mod_eq_of_lt (by omega : n + dstPtr.toNat % 16 - 80 < 2 ^ 64)]
+  let rb58 : MachineRegs := { rb41 with x3 := a16 - 0x10#64, x2 := BitVec.ofNat 64 rem0 }
+  let ct41 := (ct38 ++ pcRange base 39 2) ++ [Effect.pc (base + 0xa4#64), Effect.branch true]
+  have hs55_57 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 55))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct41 ∗ regsOwn rb41)
+      (base + BitVec.ofNat 64 (4 * 58))
+      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct41 ++ pcRange base 55 3) ∗ regsOwn rb58) := by
+    refine step_pureSeq_ct (ws := memsetWords) (idx := 55) (n := 3)
+      (instrs := [.addSubShift .W64 .SUB .x2 .x4 .x3 .LSL 0,
+        .addSubImm .W64 .SUB .x3 .x3 0x010#12 false, .addSubImm .W64 .SUB .x2 .x2 0x050#12 false])
+      hbase hlen (by decide) (by decide) ?_
+    ct_eval; simp [rb41, rb39, rb37, hx4, endPtr, hrem0_bv, rb58]
+  let off16 := 16 - dstPtr.toNat % 16
+  have ha16_off : (a16 - 0x10#64) + 0x20#64 = dstPtr + BitVec.ofNat 64 off16 := by
+    have h1 : (a16 - 0x10#64) + 0x20#64 = a16 + BitVec.ofNat 64 16 := by
+      rw [bv_sub_add_const]; exact (BitVec.sub_eq_add_neg _ _).trans rfl
+    have hd : dstPtr = a16 + BitVec.ofNat 64 (dstPtr.toNat % 16) := ha16.2.symm
+    rw [h1]; conv => rhs; rw [hd]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    congr 2; omega
+  have hloop := frame_zva (g := .b128) (memset_stp_loop_ct (onExit := onExit) (base := base)
+    (dstPtr := dstPtr) (n := n) hbase hn ((rem0 + 63) / 64) rem0 off16 (a16 - 0x10#64) rb58
+    (ct41 ++ pcRange base 55 3) (by dsimp only [rem0]; omega) (by dsimp only [rem0]; omega)
+    (by dsimp only [rem0]; omega) rfl ha16_off (by dsimp only [rem0, off16]; split <;> omega) rfl rfl)
+  have hpre := (frame_zva (g := .b128) hpro).bind
+    (((frame_zva (g := .b128) (frame_any hs37)).bind
+      (((hs38.frame (ptsToAny dstPtr n)).conseq (by sep_perm) (by sep_perm)).bind
+        (frame_zva (g := .b128) (frame_any (hs39_40.bind (hs41.bind hs55_57)))))).bind hloop)
+  refine bind_exists_reg_zva hpre fun rb62 ⟨hm62, hx0_62, hx4_62, hsm62⟩ => ?_
+  let ct62 := (ct41 ++ pcRange base 55 3) ++ memsetStpLoopDelta base (a16 - 0x10#64) ((rem0 + 63) / 64)
+  have hx4_62' : rb62.x4 = dstPtr + BitVec.ofNat 64 n := hx4_62.trans hx4
+  have htail := frame_zva (g := .b128) (memset_tail64_ct (onExit := onExit) (base := base)
+    (dstPtr := dstPtr) (n := n) (idx0 := 62) (rb := rb62) (ct0 := ct62) hbase hn (by omega)
+    hx4_62' (Or.inr rfl))
+  have hx0_62' : rb62.x0 = dstPtr := hx0_62.trans hx0
+  have hx30_eq : rb62.x30 = rb3.x30 := hm62.1 30#5 (by decide) (by decide)
+  have hrb58_callee : GprMaskEq 0xfff80000#32 rb3 rb58 :=
+    gprMaskEq_callee_of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  have hmOut : GprMaskEq 0xfff80000#32 rb3 rb62 := gprMaskEq_trans hrb58_callee hm62
+  have hvOut : VregMaskEq calleeSavedVregMask rb3 rb62 := vregMaskEq_of_simd_eq hsm62
+  have htrEq :
+      (ct62 ++
+        [Effect.pc (base + BitVec.ofNat 64 (4 * 62)),
+         Effect.memWrite ((dstPtr + BitVec.ofNat 64 n) - 0x40#64) 16,
+         Effect.memWrite ((dstPtr + BitVec.ofNat 64 n) - 0x30#64) 16,
+         Effect.pc (base + BitVec.ofNat 64 (4 * (62 + 1))),
+         Effect.memWrite ((dstPtr + BitVec.ofNat 64 n) - 0x20#64) 16,
+         Effect.memWrite ((dstPtr + BitVec.ofNat 64 n) - 0x10#64) 16,
+         Effect.pc (base + BitVec.ofNat 64 (4 * (62 + 2)))]) =
+      ct0 ++ memsetZeroGe160B128Delta base dstPtr n := by
+    dsimp only [ct62, ct41, ct38, ct37, ct36, ct3, pcRange,
+      memsetZeroGe160B128Delta, a16, rem0, endPtr]
+    simp only [List.append_assoc, List.cons_append, List.nil_append, base_add_4_0]
+  rw [hx30_eq, htrEq] at htail
+  exact htail.conseq Entails.rfl (post_pack_zva ⟨hmOut, hvOut, hx0_62'⟩)
 
 /-- `STP Q0, Q0` loop path (`n > 96` and `¬(isZero && decide (n ≥ 160))`) from idx `32` to `rb3.x30`. -/
 private theorem memset_gt96_stp_from32_ct {onExit : ProcessOutcome → List Effect → Prop}
@@ -962,18 +1194,19 @@ private theorem memset_gt96_stp_from32_ct {onExit : ProcessOutcome → List Effe
   rw [hx30_eq, htrEq] at htail
   exact htail.conseq Entails.rfl (post_pack ⟨hmOut, hvOut, hx0_62'⟩)
 
-/-- Strict-`FEAT_DIT` pre-`ret` CT contract for musl `memset(dstPtr, c, n)` on the `DC ZVA` path
-    (`160 ≤ n ≤ 2 ^ 24`, low byte of `rb.x1` is `0`), stopping immediately before `base + 0xd8#64`
-    (`ret x30` at word `54`). -/
+/-- Strict-`FEAT_DIT` pre-`ret` CT contract for musl `memset(dstPtr, c, n)` on the 64-byte `DC ZVA`
+    path (`160 ≤ n ≤ 2 ^ 24`, low byte of `rb.x1` is `0`, `zvaGranuleOwn .b64`), stopping
+    immediately before `base + 0xd8#64` (`ret x30` at word `54`). -/
 public theorem memsetZero_ge160_to_ret_reachesEff_ct {onExit : ProcessOutcome → List Effect → Prop}
     {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hge160 : 160 ≤ n) (hn : n ≤ 2 ^ 24)
     (hx0 : rb.x0 = dstPtr) (hx1 : (rb.x1.truncate 32 &&& 0xff#32) = 0#32)
     (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       (base + 0xd8#64)
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
+        ctTraceOwn (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ∗
         (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
           rb'.x0 = dstPtr ∧ rb'.x30 = rb.x30⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
   have hlen : 4 * memsetWords.length ≤ 2 ^ 64 := by decide
@@ -1010,9 +1243,9 @@ public theorem memsetZero_ge160_to_ret_reachesEff_ct {onExit : ProcessOutcome �
   have hrest := memsetZero_ge160_from32_to_ret_ct (onExit := onExit) (base := base)
     (dstPtr := dstPtr) (n := n) (v0Val := v0Val) (rb3 := rb3) (ct0 := ct0)
     hbase hn hge160 hx0 hx1 hx2 rfl hrb3_v0
-  have hfull := (frame_any (hs0_2.bind hs3)).bind hrest
+  have hfull := (frame_zva (g := .b64) (frame_any (hs0_2.bind hs3))).bind hrest
   refine hfull.conseq Entails.rfl ?_
-  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_))
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_)))
   refine sepExists_elim fun rb' => pure_sepConj_elim_left fun ⟨hm', hv', hx0', hx30'⟩ => ?_
   exact Entails.trans
     (pure_sepConj_intro_left
@@ -1020,41 +1253,92 @@ public theorem memsetZero_ge160_to_ret_reachesEff_ct {onExit : ProcessOutcome �
     (sepExists_intro (Φ := fun r => ⌜_⌝ ∗ regsOwn r) rb')
 
 /-- Strict-`FEAT_DIT` CT contract for musl `memset(dstPtr, c, n)` across arbitrary 4-byte-aligned
-    `base`, arbitrary fill byte `rb.x1`, arbitrary `dstPtr` alignment, and `0 ≤ n ≤ 2 ^ 24` (`0 B` stack). -/
-public theorem memset_reachesEff_ct {onExit : ProcessOutcome → List Effect → Prop}
-    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
+    `base`, arbitrary fill byte `rb.x1`, arbitrary `dstPtr` alignment, arbitrary `DC ZVA` granule
+    `g : AsmCore.CacheLineSize` (`.b64` or `.b128`), and `0 ≤ n ≤ 2 ^ 24` (`0 B` stack). -/
+public theorem memset_reachesEff_ct_at {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
     (hx0 : rb.x0 = dstPtr) (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       rb.x30
-      (ctCodeCtx base memsetWords ∗
-        ctTraceOwn (ct0 ++ memsetCtDelta base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗
+        ctTraceOwn (ct0 ++ memsetCtDeltaAt g base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
         (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
           rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
   by_cases hgt96 : n > 96
   · have hlen : 4 * memsetWords.length ≤ 2 ^ 64 := by decide
     cases hzva : (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) && decide (n ≥ 160)) with
     | true =>
+      have hzva_orig := hzva
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hzva
       obtain ⟨hx1z, hge160⟩ := hzva
-      have hpre := memsetZero_ge160_to_ret_reachesEff_ct (onExit := onExit) (base := base)
-        (dstPtr := dstPtr) (n := n) (rb := rb) (ct0 := ct0) hbase hge160 hn hx0 hx1z hx2
-      refine bind_exists_reg hpre fun rb' ⟨hm', hv', hx0', hx30'⟩ => ?_
-      have hret := step_ret_x30_ct_w (onExit := onExit) (ws := memsetWords) (idx := 54)
-        (rb := rb') (ct0 := ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n)
-        hbase hlen (by decide) (by decide) hx30'
-      have htrEq :
-          (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ++
-            [Effect.pc (base + BitVec.ofNat 64 (4 * 54))] =
-          ct0 ++ memsetCtDelta base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n := by
-        have h1 : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by simp [hx1z]
-        rw [h1]
-        change (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ++ [Effect.pc (base + 0xd8#64)] =
-          ct0 ++ memsetZeroCtDelta base dstPtr n
-        rw [memsetZeroCtDelta_ge160_eq base dstPtr hge160, List.append_assoc]
-      rw [htrEq] at hret
-      exact (frame_any hret).conseq Entails.rfl (post_pack ⟨hm', hv', hx0'⟩)
+      cases g with
+      | b64 =>
+        have hpre := memsetZero_ge160_to_ret_reachesEff_ct (onExit := onExit) (base := base)
+          (dstPtr := dstPtr) (n := n) (rb := rb) (ct0 := ct0) hbase hge160 hn hx0 hx1z hx2
+        refine bind_exists_reg_zva hpre fun rb' ⟨hm', hv', hx0', hx30'⟩ => ?_
+        have hret := step_ret_x30_ct_w (onExit := onExit) (ws := memsetWords) (idx := 54)
+          (rb := rb') (ct0 := ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n)
+          hbase hlen (by decide) (by decide) hx30'
+        have htrEq :
+            (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ++
+              [Effect.pc (base + BitVec.ofNat 64 (4 * 54))] =
+            ct0 ++ memsetCtDeltaAt .b64 base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n := by
+          have h1 : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by simp [hx1z]
+          rw [h1]
+          change (ct0 ++ memsetZeroGe160PreRetDelta base dstPtr n) ++ [Effect.pc (base + 0xd8#64)] =
+            ct0 ++ memsetZeroCtDelta base dstPtr n
+          rw [memsetZeroCtDelta_ge160_eq base dstPtr hge160, List.append_assoc]
+        rw [htrEq] at hret
+        exact (frame_zva (g := .b64) (frame_any hret)).conseq Entails.rfl (post_pack_zva ⟨hm', hv', hx0'⟩)
+      | b128 =>
+        let endPtr := dstPtr + BitVec.ofNat 64 n
+        let v0Val : BitVec 128 := mapSimdLanes true 8 0#128
+          (fun _ => (rb.x1.zeroExtend 128) &&& ((1#128 <<< 8) - 1#128))
+        let ps2 := subPState (BitVec.ofNat 64 n) 0x60#64
+        let rb3 : MachineRegs := { rb.writeVReg128 0#5 v0Val with x4 := endPtr, pstate := ps2 }
+        have hs0_2 := memset_entry_pro_ct (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
+          (rb := rb) (ct0 := ct0) hbase hx0 hx2
+        have hrb3_callee : GprMaskEq 0xfff80000#32 rb rb3 :=
+          gprMaskEq_trans (gprMaskEq_writeVReg128 0xfff80000#32 rb 0#5 v0Val)
+            (gprMaskEq_callee_of_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+        have hrb3_vreg : VregMaskEq calleeSavedVregMask rb rb3 :=
+          vregMaskEq_trans (vregMaskEq_writeVReg128 (mask := calleeSavedVregMask) (rd := 0#5) (by decide) v0Val)
+            (vregMaskEq_of_simd_eq rfl)
+        have hrb3_v0 : rb3.readVReg128 0#5 = v0Val := by
+          simp [rb3, MachineRegs.readVReg128, MachineRegs.writeVReg128]
+        have hps2_hi : ConditionHolds .HI ps2 = decide (n > 96) := by
+          dsimp only [ps2]
+          have h96 : (0x60#64 : BitVec 64).toNat = 96 := rfl
+          rw [condHolds_hi_sub64, h96, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
+        have hs3 : ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * 3))
+            (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ pcRange base 0 3) ∗ regsOwn rb3)
+            (base + BitVec.ofNat 64 (4 * 32))
+            (ctCodeCtx base memsetWords ∗
+              ctTraceOwn ((ct0 ++ pcRange base 0 3) ++ [Effect.pc (base + 12#64), Effect.branch true]) ∗
+              regsOwn rb3) := by
+          refine step_condBr_ct_w (ws := memsetWords) (idx := 3) (taken := true)
+            (inst := .bCond .HI 0x74#64) hbase hlen (by decide) (by decide)
+            (by simp [evalPureInstr?, rb3, hps2_hi, hgt96, BitVec.add_assoc])
+            (by simp [condBrTaken?, rb3, hps2_hi, hgt96])
+        have hrest := memsetZero_ge160_b128_from32_ct (onExit := onExit) (base := base)
+          (dstPtr := dstPtr) (n := n) (v0Val := v0Val) (rb3 := rb3) (ct0 := ct0)
+          hbase hn hge160 hx0 hx1z hx2 rfl hrb3_v0
+        have hfull := (frame_zva (g := .b128) (frame_any (hs0_2.bind hs3))).bind hrest
+        have hdeltaEq :
+            memsetZeroGe160B128Delta base dstPtr n =
+              memsetCtDeltaAt .b128 base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n := by
+          simp [memsetCtDeltaAt, hgt96, hzva_orig]
+        rw [hdeltaEq] at hfull
+        refine hfull.conseq Entails.rfl ?_
+        refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_)))
+        refine sepExists_elim fun rb' => pure_sepConj_elim_left fun ⟨hm', hv', hx0'⟩ => ?_
+        exact Entails.trans
+          (pure_sepConj_intro_left
+            ⟨gprMaskEq_trans hrb3_callee hm', vregMaskEq_trans hrb3_vreg hv', hx0'⟩ Entails.rfl)
+          (sepExists_intro (Φ := fun r => ⌜_⌝ ∗ regsOwn r) rb')
     | false =>
       let endPtr := dstPtr + BitVec.ofNat 64 n
       let v0Val : BitVec 128 := mapSimdLanes true 8 0#128
@@ -1087,38 +1371,85 @@ public theorem memset_reachesEff_ct {onExit : ProcessOutcome → List Effect →
           (by simp [condBrTaken?, rb3, hps2_hi, hgt96])
       have hrest := memset_gt96_stp_from32_ct (onExit := onExit) (base := base) (dstPtr := dstPtr)
         (n := n) (v0Val := v0Val) (rb3 := rb3) (ct0 := ct0) hbase hn hgt96 hzva hx0 hx2 rfl hrb3_v0
-      have hfull := (frame_any (hs0_2.bind hs3)).bind hrest
+      have hfull := frame_zva (g := g) ((frame_any (hs0_2.bind hs3)).bind hrest)
+      have hdeltaEq :
+          memsetCtDelta base dstPtr (decide ((rb3.x1.truncate 32 &&& 0xff#32) = 0#32)) n =
+            memsetCtDeltaAt g base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n := by
+        have hx1_eq : rb3.x1 = rb.x1 := rfl
+        rw [hx1_eq]
+        cases g <;> simp [memsetCtDeltaAt, hzva]
+      rw [hdeltaEq] at hfull
       refine hfull.conseq Entails.rfl ?_
-      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_))
+      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_)))
       refine sepExists_elim fun rb' => pure_sepConj_elim_left fun ⟨hm', hv', hx0'⟩ => ?_
       exact Entails.trans
         (pure_sepConj_intro_left
           ⟨gprMaskEq_trans hrb3_callee hm', vregMaskEq_trans hrb3_vreg hv', hx0'⟩ Entails.rfl)
         (sepExists_intro (Φ := fun r => ⌜_⌝ ∗ regsOwn r) rb')
   · have hle96 : n ≤ 96 := by omega
-    have hsm := memsetSmall_fullCtx_reachesEff_ct (onExit := onExit) (base := base)
-      (dstPtr := dstPtr) (n := n) (rb := rb) (ct0 := ct0) hbase hle96 hx0 hx2
-    rw [← memsetCtDelta_le96_eq_zero base dstPtr _ hle96] at hsm
+    have hsm := frame_zva (g := g) (memsetSmall_fullCtx_reachesEff_ct (onExit := onExit) (base := base)
+      (dstPtr := dstPtr) (n := n) (rb := rb) (ct0 := ct0) hbase hle96 hx0 hx2)
+    have hdeltaEq :
+        memsetZeroCtDelta base dstPtr n =
+          memsetCtDeltaAt g base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n := by
+      cases g
+      · exact (memsetCtDelta_le96_eq_zero base dstPtr _ hle96).symm
+      · simp only [memsetCtDeltaAt, hgt96, false_and, ↓reduceIte]
+        exact (memsetCtDelta_le96_eq_zero base dstPtr _ hle96).symm
+    rw [hdeltaEq] at hsm
     exact hsm
 
+/-- Strict-`FEAT_DIT` CT contract for musl `memset(dstPtr, c, n)` on 64-byte `DC ZVA` hardware
+    (`zvaGranuleOwn .b64`) across arbitrary 4-byte-aligned `base`, arbitrary fill byte `rb.x1`,
+    arbitrary `dstPtr` alignment, and `0 ≤ n ≤ 2 ^ 24` (`0 B` stack). -/
+public theorem memset_reachesEff_ct {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
+    (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
+    (hx0 : rb.x0 = dstPtr) (hx2 : rb.x2 = BitVec.ofNat 64 n) :
+    ReachesEffAt onExit base
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      rb.x30
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
+        ctTraceOwn (ct0 ++ memsetCtDelta base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
+        (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
+          rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) :=
+  memset_reachesEff_ct_at (g := .b64) hbase hn hx0 hx2
+
 /-- Strict-`FEAT_DIT` CT contract for musl `memset(dstPtr, 0, n)` across arbitrary 4-byte-aligned
-    `base`, arbitrary `dstPtr` alignment, and `0 ≤ n ≤ 2 ^ 24` (`0 B` stack). -/
+    `base`, arbitrary `dstPtr` alignment, arbitrary `DC ZVA` granule `g`, and `0 ≤ n ≤ 2 ^ 24`. -/
+public theorem memsetZero_reachesEff_ct_at {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {ct0 : List Effect}
+    (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
+    (hx0 : rb.x0 = dstPtr) (hx1 : rb.x1.truncate 32 = 0#32)
+    (hx2 : rb.x2 = BitVec.ofNat 64 n) :
+    ReachesEffAt onExit base
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      rb.x30
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn (ct0 ++ memsetZeroCtDeltaAt g base dstPtr n) ∗
+        (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
+          rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
+  have h := memset_reachesEff_ct_at (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
+    (rb := rb) (g := g) (ct0 := ct0) hbase hn hx0 hx2
+  have hz : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by rw [hx1]; rfl
+  rw [hz] at h
+  exact h
+
+/-- Strict-`FEAT_DIT` CT contract for musl `memset(dstPtr, 0, n)` on 64-byte `DC ZVA` hardware
+    (`zvaGranuleOwn .b64`) across arbitrary 4-byte-aligned `base`, arbitrary `dstPtr` alignment,
+    and `0 ≤ n ≤ 2 ^ 24` (`0 B` stack). -/
 public theorem memsetZero_reachesEff_ct {onExit : ProcessOutcome → List Effect → Prop}
     {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
     (hx0 : rb.x0 = dstPtr) (hx1 : rb.x1.truncate 32 = 0#32)
     (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       rb.x30
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
         (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
-          rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) := by
-  have h := memset_reachesEff_ct (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
-    (rb := rb) (ct0 := ct0) hbase hn hx0 hx2
-  have hz : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by rw [hx1]; rfl
-  rw [hz] at h
-  exact h
+          rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) :=
+  memsetZero_reachesEff_ct_at (g := .b64) hbase hn hx0 hx1 hx2
 
 /-- Alias for `memsetZero_reachesEff_ct` accepting `ptsToAny dstPtr n` and `rb.x1.truncate 32 = 0#32`. -/
 public theorem memset_any_reachesEff_ct {onExit : ProcessOutcome → List Effect → Prop}
@@ -1127,50 +1458,84 @@ public theorem memset_any_reachesEff_ct {onExit : ProcessOutcome → List Effect
     (hx0 : rb.x0 = dstPtr) (hx1 : rb.x1.truncate 32 = 0#32)
     (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       rb.x30
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
         (∃ₛ rb', ⌜GprMaskEq 0xfff80000#32 rb rb' ∧ VregMaskEq calleeSavedVregMask rb rb' ∧
           rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗ ptsToAny dstPtr n) :=
   memsetZero_reachesEff_ct hbase hn hx0 hx1 hx2
 
-/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, c, n)`. -/
-public theorem memset_ct_ok {onExit : ProcessOutcome → List Effect → Prop}
-    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
+/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, c, n)` for
+    arbitrary `DC ZVA` granule `g : AsmCore.CacheLineSize`. -/
+public theorem memset_ct_ok_at {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
     (hx0 : rb.x0 = dstPtr) (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       rb.x30
-      (ctCodeCtx base memsetWords ∗
-        ctTraceOwn (ct0 ++ memsetCtDelta base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗
+        ctTraceOwn (ct0 ++ memsetCtDeltaAt g base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
         (∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb' ∧ rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗
         ptsToAny dstPtr n) := by
-  have h := memset_reachesEff_ct (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
-    (rb := rb) (ct0 := ct0) hbase hn hx0 hx2
+  have h := memset_reachesEff_ct_at (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
+    (rb := rb) (g := g) (ct0 := ct0) hbase hn hx0 hx2
   refine h.conseq Entails.rfl ?_
-  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_))
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ ?_)))
   refine sepExists_elim fun rb' => pure_sepConj_elim_left fun ⟨hm', hv', hx0'⟩ => ?_
   exact Entails.trans
     (pure_sepConj_intro_left ⟨calleeSavedPreservedFor_sysv_of_masks hm' hv', hx0'⟩ Entails.rfl)
     (sepExists_intro (Φ := fun r => ⌜CalleeSavedPreservedFor .sysv rb r ∧ r.x0 = dstPtr⌝ ∗ regsOwn r) rb')
 
-/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, 0, n)`. -/
+/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, c, n)` on
+    64-byte `DC ZVA` hardware (`zvaGranuleOwn .b64`). -/
+public theorem memset_ct_ok {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
+    (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
+    (hx0 : rb.x0 = dstPtr) (hx2 : rb.x2 = BitVec.ofNat 64 n) :
+    ReachesEffAt onExit base
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      rb.x30
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗
+        ctTraceOwn (ct0 ++ memsetCtDelta base dstPtr (decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32)) n) ∗
+        (∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb' ∧ rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗
+        ptsToAny dstPtr n) :=
+  memset_ct_ok_at (g := .b64) hbase hn hx0 hx2
+
+/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, 0, n)` for
+    arbitrary `DC ZVA` granule `g : AsmCore.CacheLineSize`. -/
+public theorem memsetZero_ct_ok_at {onExit : ProcessOutcome → List Effect → Prop}
+    {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {ct0 : List Effect}
+    (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
+    (hx0 : rb.x0 = dstPtr) (hx1 : rb.x1.truncate 32 = 0#32)
+    (hx2 : rb.x2 = BitVec.ofNat 64 n) :
+    ReachesEffAt onExit base
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      rb.x30
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn g ∗ ctTraceOwn (ct0 ++ memsetZeroCtDeltaAt g base dstPtr n) ∗
+        (∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb' ∧ rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗
+        ptsToAny dstPtr n) := by
+  have h := memset_ct_ok_at (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
+    (rb := rb) (g := g) (ct0 := ct0) hbase hn hx0 hx2
+  have hz : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by rw [hx1]; rfl
+  rw [hz] at h
+  exact h
+
+/-- AAPCS64 `.sysv` `CalleeSavedPreservedFor` corollary for musl `memset(dstPtr, 0, n)` on
+    64-byte `DC ZVA` hardware (`zvaGranuleOwn .b64`). -/
 public theorem memsetZero_ct_ok {onExit : ProcessOutcome → List Effect → Prop}
     {base dstPtr : BitVec 64} {n : Nat} {rb : MachineRegs} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hn : n ≤ 2 ^ 24)
     (hx0 : rb.x0 = dstPtr) (hx1 : rb.x1.truncate 32 = 0#32)
     (hx2 : rb.x2 = BitVec.ofNat 64 n) :
     ReachesEffAt onExit base
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny dstPtr n)
       rb.x30
-      (ctCodeCtx base memsetWords ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
+      (ctCodeCtx base memsetWords ∗ zvaGranuleOwn .b64 ∗ ctTraceOwn (ct0 ++ memsetZeroCtDelta base dstPtr n) ∗
         (∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb' ∧ rb'.x0 = dstPtr⌝ ∗ regsOwn rb') ∗
-        ptsToAny dstPtr n) := by
-  have h := memset_ct_ok (onExit := onExit) (base := base) (dstPtr := dstPtr) (n := n)
-    (rb := rb) (ct0 := ct0) hbase hn hx0 hx2
-  have hz : decide ((rb.x1.truncate 32 &&& 0xff#32) = 0#32) = true := by rw [hx1]; rfl
-  rw [hz] at h
-  exact h
+        ptsToAny dstPtr n) :=
+  memsetZero_ct_ok_at (g := .b64) hbase hn hx0 hx1 hx2
 
 end VerifiedLibraries.Musl.Ct

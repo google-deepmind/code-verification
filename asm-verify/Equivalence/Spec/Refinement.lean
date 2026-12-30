@@ -83,6 +83,13 @@ def IsWrongState (s : State) : Prop :=
   (∃ msg, s.status = .Exception msg) ∨
   (s.status = .Running ∧ ¬ ∃ s', Step Program.linux s s')
 
+/-- Single-threaded state `sf` has terminated normally (`SYS_exit` / `SYS_exit_group` with
+    `signal = none`) or by fatal signal (`ExecStatus.Signaled sig`), yielding observable
+    outcome `out`. -/
+abbrev SingleTerminatedOutcome (sf : State) (out : ProcessOutcome) : Prop :=
+  (∃ code, sf.status = .Exited code ∧ out = ProcessOutcome.ofOsState code sf.os) ∨
+  (∃ sig, sf.status = .Signaled sig ∧ out = ProcessOutcome.ofOsSignal sig sf.os)
+
 /-- Execution of `Program.linux` from initial state `s0` exhibits observable behavior `beh` under
     `obs`. -/
 def HasBehavior {Ev Out : Type} (obs : Observer Ev Out)
@@ -90,7 +97,7 @@ def HasBehavior {Ev Out : Type} (obs : Observer Ev Out)
   | .terminates tr out =>
       ∃ sf rawOut,
         Steps Program.linux s0 sf ∧
-        ProcessTerminatedOutcome sf rawOut ∧
+        SingleTerminatedOutcome sf rawOut ∧
         obs.projectTrace sf.trace = tr ∧
         obs.outcome rawOut = out
   | .reacts stream =>
@@ -195,26 +202,29 @@ def ElfInteractiveRefines {Ev Out : Type}
     (elfB elfA : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (obs : Observer Ev Out)
-    (budget : Nat → MemLimit := MemLimit.noLimit) : Prop :=
+    (budget : Nat → MemLimit := MemLimit.noLimit)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ imgA imgB,
     ElfImage.parse elfA = .ok imgA ∧
     ElfImage.parse elfB = .ok imgB ∧
-    ∀ inputs, pre inputs →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧
-        let a_exec := HasBehavior obs s0A
-        -- Some finite threshold within `budget` suffices; any larger RAM budget `mB` also works.
-        ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
-          ∀ mB, minB ≤ mB →
-            ∃ s0B, imgB.loadState (withPhysMem mB inputs) = .ok s0B ∧
-              let b_exec := HasBehavior obs s0B
-              -- B never faults, traps, or gets stuck, even if A faults or OOMs.
-              (∀ tr, ¬ b_exec (.wrong tr)) ∧
-              -- Whenever A neither faults nor OOMs, B must not OOM and every behavior of B
-              -- (terminating, reactive, or diverging) must also be a behavior of A.
-              ((∀ tr, ¬ a_exec (.wrong tr)) →
-               (∀ tr, ¬ a_exec (.oom tr)) →
-                (∀ tr, ¬ b_exec (.oom tr)) ∧
-                (∀ beh, b_exec beh → a_exec beh))
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs, pre inputs →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧
+            let a_exec := HasBehavior obs s0A
+            -- Some finite threshold within `budget` suffices; any larger RAM budget `mB` also works.
+            ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
+              ∀ mB, minB ≤ mB →
+                ∃ s0B, imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B ∧
+                  let b_exec := HasBehavior obs s0B
+                  -- B never faults, traps, or gets stuck, even if A faults or OOMs.
+                  (∀ tr, ¬ b_exec (.wrong tr)) ∧
+                  -- Whenever A neither faults nor OOMs, B must not OOM and every behavior of B
+                  -- (terminating, reactive, or diverging) must also be a behavior of A.
+                  ((∀ tr, ¬ a_exec (.wrong tr)) →
+                   (∀ tr, ¬ a_exec (.oom tr)) →
+                    (∀ tr, ¬ b_exec (.oom tr)) ∧
+                    (∀ beh, b_exec beh → a_exec beh))
 
 /-! ## Interactive Channels, Chunked `stdin`, & Adaptive `EnvStrategy` Refinement -/
 
@@ -305,7 +315,7 @@ end EnvStrategy
 
 /-- Append an interactive arrival chunk `chunk` to a process state's `stdin` buffer. -/
 def feedStdin (s : State) (chunk : List (BitVec 8)) : State :=
-  { s with os := s.os.setFs { s.os.fs with stdin := s.os.fs.stdin ++ chunk } }
+  { s with os := s.os.setFs (s.os.fs.setStdin (s.os.fs.stdin ++ chunk)) }
 
 /-- True when `s` is about to execute a `SYS_read` (`63`) or `SYS_readv` (`65`) supervisor call
     on a readable `.stdio` descriptor whose buffered `stdin` bytes are drained **and** whose
@@ -368,12 +378,13 @@ structure EnvConfig (Env Ev : Type) where
     `EnvStrategy.ofChunks` queue (empty `[]` placeholders are skipped consistently both here and
     in `EnvStrategy.ofChunks`). -/
 def loadStateInteractive (img : ElfImage) (inputs : ProcessInputs)
-    (stdinChunks : List (List (BitVec 8))) : Except String (State × List (List (BitVec 8))) :=
+    (stdinChunks : List (List (BitVec 8))) (cpu : CpuProfile := .baseline) :
+    Except String (State × List (List (BitVec 8))) :=
   let (firstChunk, restChunks) :=
     match nextNonEmptyChunk stdinChunks with
     | some p => p
     | none => ([], [])
-  (img.loadState { inputs with stdin := firstChunk }).map fun s0 => (s0, restChunks)
+  (img.loadState { inputs with stdin := firstChunk } cpu).map fun s0 => (s0, restChunks)
 
 /-- Single closed-loop interactive transition under `Program.linux`, step observer `obs`, and
     strategy `strat`. When `wantsStdinChunk cfg.state` holds and
@@ -422,7 +433,7 @@ def HasEnvBehavior {Env Ev Out : Type} (obs : StepObserver Ev Out)
   | .terminates tr out =>
       ∃ cf rawOut,
         EnvSteps obs strat cfg0 cf ∧
-        ProcessTerminatedOutcome cf.state rawOut ∧
+        SingleTerminatedOutcome cf.state rawOut ∧
         cf.events = tr ∧
         obs.outcome rawOut = out
   | .reacts stream =>
@@ -463,28 +474,31 @@ def ElfEnvRefines {Env Ev Out : Type}
     (pre : ProcessInputs → Env → Prop)
     (obs : StepObserver Ev Out)
     (strat : EnvStrategy Env Ev)
-    (budget : Nat → MemLimit := MemLimit.noLimit) : Prop :=
+    (budget : Nat → MemLimit := MemLimit.noLimit)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ imgA imgB,
     ElfImage.parse elfA = .ok imgA ∧
     ElfImage.parse elfB = .ok imgB ∧
-    ∀ inputs env0, pre inputs env0 →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧
-        let cfg0A : EnvConfig Env Ev := { state := s0A, env := env0 }
-        let a_exec := HasEnvBehavior obs strat cfg0A
-        -- Some finite threshold within `budget` suffices; any larger RAM budget `mB` also works.
-        ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
-          ∀ mB, minB ≤ mB →
-            ∃ s0B, imgB.loadState (withPhysMem mB inputs) = .ok s0B ∧
-              let cfg0B : EnvConfig Env Ev := { state := s0B, env := env0 }
-              let b_exec := HasEnvBehavior obs strat cfg0B
-              -- B never faults, traps, or gets stuck, even if A faults or OOMs.
-              (∀ tr, ¬ b_exec (.wrong tr)) ∧
-              -- Whenever A neither faults nor OOMs, B must not OOM and every behavior of B
-              -- (terminating, reactive, or diverging) must also be a behavior of A.
-              ((∀ tr, ¬ a_exec (.wrong tr)) →
-               (∀ tr, ¬ a_exec (.oom tr)) →
-                (∀ tr, ¬ b_exec (.oom tr)) ∧
-                (∀ beh, b_exec beh → a_exec beh))
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs env0, pre inputs env0 →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧
+            let cfg0A : EnvConfig Env Ev := { state := s0A, env := env0 }
+            let a_exec := HasEnvBehavior obs strat cfg0A
+            -- Some finite threshold within `budget` suffices; any larger RAM budget `mB` also works.
+            ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
+              ∀ mB, minB ≤ mB →
+                ∃ s0B, imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B ∧
+                  let cfg0B : EnvConfig Env Ev := { state := s0B, env := env0 }
+                  let b_exec := HasEnvBehavior obs strat cfg0B
+                  -- B never faults, traps, or gets stuck, even if A faults or OOMs.
+                  (∀ tr, ¬ b_exec (.wrong tr)) ∧
+                  -- Whenever A neither faults nor OOMs, B must not OOM and every behavior of B
+                  -- (terminating, reactive, or diverging) must also be a behavior of A.
+                  ((∀ tr, ¬ a_exec (.wrong tr)) →
+                   (∀ tr, ¬ a_exec (.oom tr)) →
+                    (∀ tr, ¬ b_exec (.oom tr)) ∧
+                    (∀ beh, b_exec beh → a_exec beh))
 
 /-- Specialized closed-loop refinement for interactive chunked `stdin` arrival schedules
     (`loadStateInteractive` + `EnvStrategy.ofChunks`), typically instantiated with byte-level

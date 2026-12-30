@@ -13,11 +13,9 @@ public import ProofLib.Arm64
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.DoCountCharsPure
-import ProofLib.Arm64.IPM
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Str.DoCountCharsBase
 import VerifiedLibraries.RustStd.Proofs.Str.DoCountCharsV4
 
@@ -40,7 +38,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink AtomSep.Pure
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure
 open VerifiedLibraries.RustStd.Str.DoCountCharsBase
 open VerifiedLibraries.RustStd.StrV4
@@ -95,20 +93,6 @@ local macro "step_pures" : tactic =>
     evalBinOp, evalUnOp, W.bits,
     sh_mod_64_3, sh_mod_64_5, sh_mod_64_6, sh_mod_64_7, sh_mod_64_8, sh_mod_64_48])
 
-private theorem val_decodeLE_w8_readSlice {bs : List (BitVec 8)} {off : Nat} (h : off < bs.length) :
-    Val.decodeLE .w8 (readSlice bs off 1) = .int .w8 (bs[off]'h) := by
-  rw [readSlice_one_getElem h, v4_val_decodeLE_w8]
-
-private theorem val_decodeLE_w64_readSlice {bs : List (BitVec 8)} {off : Nat}
-    (h : off + 8 ≤ bs.length) :
-    Val.decodeLE .w64 (readSlice bs off 8) = .int .w64 (word64OfBytesLE bs off) := by
-  rw [v4_val_decodeLE_w64, word64OfBytesLE_readSlice (by omega) h, Nat.add_zero]
-
-private theorem val_decodeLE_w128_readSlice {bs : List (BitVec 8)} {off : Nat}
-    (h : off + 16 ≤ bs.length) :
-    Val.decodeLE .w128 (readSlice bs off 16) = .v128 (word128OfBytesLE bs off) := by
-  rw [v4_val_decodeLE_w128, word128OfBytesLE_readSlice (by omega) h, Nat.add_zero]
-
 private theorem wpOps_load8_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -120,20 +104,9 @@ private theorem wpOps_load8_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
         (.int .w8 (bs[off]'hBnd) :: env) k) :
     ptsTo ptr dq bs ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w8 addrVar :: rest) env k := by
-  refine Entails.trans (shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))
-    (pure_sepConj_elim_left fun hNoWrap => ?_)
-  let st := memStateSingleImmut dq ptr bs
-  rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr (by simp [MemW.bytes]; omega) ?_
-  rw [sepConj_emp, memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal .w8 ⟨0, off, MemW.w8.bytes⟩ = .int .w8 (bs[off]'hBnd) := by
-    simp only [st, MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-      MemW.bytes, List.getElem?_cons_zero]
-    exact val_decodeLE_w8_readSlice hBnd
-  rw [hVal]
-  exact hRest
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w8 addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_u8_pulled_erased (A := arm64V4Arch) (F := emp)
+    (sepConj_emp _).symm hAddr hBnd hRest
 
 private theorem wpOps_load64_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
@@ -146,20 +119,9 @@ private theorem wpOps_load64_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
         (.int .w64 (word64OfBytesLE bs off) :: env) k) :
     ptsTo ptr dq bs ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w64 addrVar :: rest) env k := by
-  refine Entails.trans (shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))
-    (pure_sepConj_elim_left fun hNoWrap => ?_)
-  let st := memStateSingleImmut dq ptr bs
-  rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr (by simp [MemW.bytes]; omega) ?_
-  rw [sepConj_emp, memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal .w64 ⟨0, off, MemW.w64.bytes⟩ = .int .w64 (word64OfBytesLE bs off) := by
-    simp only [st, MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-      MemW.bytes, List.getElem?_cons_zero]
-    exact val_decodeLE_w64_readSlice hBnd
-  rw [hVal]
-  exact hRest
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w64 addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_u64_pulled_erased (A := arm64V4Arch) (F := emp)
+    (sepConj_emp _).symm hAddr hBnd hRest
 
 private theorem wpOps_load128_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
@@ -172,20 +134,9 @@ private theorem wpOps_load128_ro {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
         (.v128 (word128OfBytesLE bs off) :: env) k) :
     ptsTo ptr dq bs ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w128 addrVar :: rest) env k := by
-  refine Entails.trans (shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))
-    (pure_sepConj_elim_left fun hNoWrap => ?_)
-  let st := memStateSingleImmut dq ptr bs
-  rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr (by simp [MemW.bytes]; omega) ?_
-  rw [sepConj_emp, memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal .w128 ⟨0, off, MemW.w128.bytes⟩ = .v128 (word128OfBytesLE bs off) := by
-    simp only [st, MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-      MemW.bytes, List.getElem?_cons_zero]
-    exact val_decodeLE_w128_readSlice hBnd
-  rw [hVal]
-  exact hRest
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w128 addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_u128_pulled_erased (A := arm64V4Arch) (F := emp)
+    (sepConj_emp _).symm hAddr hBnd hRest
 
 private theorem wpTerm_condBr_eval {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}

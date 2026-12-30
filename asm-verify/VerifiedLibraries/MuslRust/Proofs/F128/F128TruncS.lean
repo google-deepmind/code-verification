@@ -23,7 +23,6 @@ Placement-generic AtomSep machine-code proof for `__trunctfsf2` (`trunctfsf2Atom
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 namespace VerifiedLibraries.MuslRust
 

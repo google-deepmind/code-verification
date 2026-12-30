@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Containers.ElemRep
-import ProofLib.Arm64.IPM
 
 /-!
 # Shared 16-Byte POD Element & Lexicographical Slice Models for `libc++` Sort Templates
@@ -174,9 +173,8 @@ theorem pod16Array_focus_elem (base : BitVec 64) (dq : Dfrac) (xs : List Pod16)
         ptsTo (base + BitVec.ofNat 64 (16 * i + 16)) dq (pod16ListBytes (xs.drop (i + 1))) := by
     rw [hbytes, ptsTo_split3 (by rw [hlen1, pod16Bytes_length, hlen3]; omega), hlen1, pod16Bytes_length]
   rw [hSplit]
-  ipm enter as [hPre, hCur, hPost]
-  ipm frame [hCur]
-  ipm intro pure v, hNew
+  refine Entails.trans (Entails.of_eq (sepConj_left_comm _ _ _))
+    (sepConj_mono_right _ (sepForall_intro fun v => sepImp_intro ?_))
   have hset := pod16List_set_decompose xs i v hi
   have hsetBytes : pod16ListBytes (xs.set i v) =
       pod16ListBytes (xs.take i) ++ pod16Bytes v ++ pod16ListBytes (xs.drop (i + 1)) := by
@@ -190,7 +188,7 @@ theorem pod16Array_focus_elem (base : BitVec 64) (dq : Dfrac) (xs : List Pod16)
     rw [hsetBytes, ptsTo_split3 (by rw [hlen1, pod16Bytes_length, hlen3]; omega),
       hlen1, pod16Bytes_length]
   rw [hSplitSet]
-  ipm frame!
+  exact Entails.of_eq (by rw [sepConj_right_comm, sepConj_assoc])
 
 /-- Split a `Pod16` array at index `k ≤ xs.length`. -/
 theorem pod16Array_split_at (base : BitVec 64) (dq : Dfrac) (xs : List Pod16)
@@ -229,20 +227,16 @@ theorem ptsTo_pod16List_va_bound (base : BitVec 64) (dq : Dfrac) (xs : List Pod1
     ptsTo base dq (pod16ListBytes xs) ⊢ ⌜16 * xs.length ≤ 2 ^ 48⌝ := by
   by_cases hne : xs = []
   · subst hne
-    ipm enter as [_]
-    ipm goal pure
-    simp
+    exact pure_intro (by simp)
   · have hpos : (pod16ListBytes xs).length > 0 := by
       rw [pod16ListBytes_length]
       have : xs.length > 0 := List.length_pos_iff.mpr hne
       omega
     have hneBs : pod16ListBytes xs ≠ [] := by intro h; rw [h] at hpos; simp at hpos
-    ipm enter as [hArr]
-    ipm have [pure hBnd] consuming hArr by ptsTo_va_bound hneBs
-    rw [pod16ListBytes_length] at hBnd
-    dsimp only [Arm64.USER_VA_LIMIT] at hBnd
-    ipm goal pure
-    omega
+    exact (ptsTo_va_bound hneBs).trans (pure_elim fun hBnd => pure_intro (by
+      rw [pod16ListBytes_length] at hBnd
+      dsimp only [Arm64.USER_VA_LIMIT] at hBnd
+      omega))
 
 /-- Extract `base.toNat + 16 * xs.length ≤ 2^48` when `xs ≠ []`. -/
 theorem ptsTo_pod16List_va_bound_ne (base : BitVec 64) (dq : Dfrac) (xs : List Pod16)
@@ -253,12 +247,10 @@ theorem ptsTo_pod16List_va_bound_ne (base : BitVec 64) (dq : Dfrac) (xs : List P
     have : xs.length > 0 := List.length_pos_iff.mpr hne
     omega
   have hneBs : pod16ListBytes xs ≠ [] := by intro h; rw [h] at hpos; simp at hpos
-  ipm enter as [hArr]
-  ipm have [pure hBnd] consuming hArr by ptsTo_va_bound hneBs
-  rw [pod16ListBytes_length] at hBnd
-  dsimp only [Arm64.USER_VA_LIMIT] at hBnd
-  ipm goal pure
-  exact hBnd
+  exact (ptsTo_va_bound hneBs).trans (pure_elim fun hBnd => pure_intro (by
+    rw [pod16ListBytes_length] at hBnd
+    dsimp only [Arm64.USER_VA_LIMIT] at hBnd
+    exact hBnd))
 
 /-- Equivalence between `CxxElemsAt 16 (fun p x => ptsTo p .full (pod16Bytes x))` and
     `ptsTo base .full (pod16ListBytes xs)` under `16 * xs.length ≤ 2^64`. -/
@@ -515,10 +507,9 @@ theorem strictWeakOrder_lexLt (r : SliceBytesReader) : StrictWeakOrder r.lexLt :
               rw [ptsTo_split3 (by rw [hlen1, hlen3]; simp; omega), hlen1]
               rfl
       rw [hSplit]
-      ipm enter as [hPre, hCur, hPost]
-      ipm frame [hCur]
-      ipm intro hBack
-      ipm frame!
+      refine Entails.trans (Entails.of_eq (sepConj_left_comm _ _ _))
+        (sepConj_mono_right _ (sepImp_intro (Entails.of_eq ?_)))
+      rw [sepConj_right_comm, sepConj_assoc]
 
 end VerifiedLibraries.Libcxx.Sort
 

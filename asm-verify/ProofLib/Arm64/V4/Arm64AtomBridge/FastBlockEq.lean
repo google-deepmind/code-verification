@@ -91,7 +91,7 @@ private theorem checkArm64AtomNonRelocStepSlowRef_goMulti_rem
                | some (extra, st', fs') =>
                    NonRelocStepRes.goMulti extra (atom.bytes.drop (curOff + 4 * (extra + 1))) st' fs'
                | none =>
-                   match checkArm64AtomNoRelocStep cc localBaseOff insn st freeSlots remOps with
+                   match checkArm64AtomNoRelocStep cc localBaseOff insn st freeSlots remOps hints.reqCpu with
                    | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                    | none =>
                        match checkArm64AtomMixedStep cc localBaseOff insn st freeSlots remOps with
@@ -409,7 +409,7 @@ private theorem checkArm64AtomBlockInsnsFastLoop_eq_slow (atom : CodeAtom)
                                    | none =>
                                        match checkArm64AtomNoRelocStep cc
                                            (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                           insn st freeSlots remOps with
+                                           insn st freeSlots remOps hints.reqCpu with
                                        | some (st', fs', opsRest) =>
                                            checkArm64AtomBlockInsnsSlow atom ccTable cc hints mcfg0 initFreeSlots term
                                              n (curOff + 4) st' fs' d64Spills opsRest
@@ -556,7 +556,7 @@ private theorem checkArm64AtomBlockInsnsFastLoop_eq_slow (atom : CodeAtom)
                                      | none =>
                                          match checkArm64AtomNoRelocStep cc
                                              (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                             insn st freeSlots remOps with
+                                             insn st freeSlots remOps hints.reqCpu with
                                          | some (st', fs', opsRest) =>
                                              checkArm64AtomBlockInsnsSlow atom ccTable cc hints mcfg0 initFreeSlots term
                                                n (curOff + 4) st' fs' d64Spills opsRest
@@ -601,7 +601,7 @@ private theorem checkArm64AtomBlockInsnsFastLoop_eq_slow (atom : CodeAtom)
                                       | none =>
                                           cases checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                              insn st freeSlots remOps with
+                                              insn st freeSlots remOps hints.reqCpu with
                                           | some _ => rfl
                                           | none =>
                                               cases checkArm64AtomMixedStep cc

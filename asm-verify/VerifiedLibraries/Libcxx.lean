@@ -24,6 +24,7 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.HashMemory
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Deque
 public import VerifiedLibraries.Libcxx.Proofs.Containers.ElemRep
 public import VerifiedLibraries.Libcxx.Proofs.Containers.StringAt
+public import VerifiedLibraries.Libcxx.Proofs.Containers.StringRepack
 public import VerifiedLibraries.Libcxx.Proofs.Containers.StdExceptAt
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbTreeAt
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
@@ -35,6 +36,8 @@ public import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.SharedCount
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringCore
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringCtor
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringInitCopyExternalAtoms
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringInitCopyExternal
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringPushBack
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringGrow
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringAppendFill
@@ -67,8 +70,8 @@ public import VerifiedLibraries.Libcxx.Proofs.Iface
 - **Purpose**:
   1. Re-exports pure ABI/data-structure models (`Proofs.Pure.{SsoString,DecimalFormat,RbTree,RbPtrTree,RbTreeSlice,Introsort,StableSort,HashTable,HashTableOps,HashMemory,Deque}`),
      parametric C++ template container representations and ramified-frame loop rules
-     (`Proofs.Containers.{ElemRep,StringAt,StdExceptAt,RbTreeAt,RbPtrTreeAt,RbTreeSliceAt,DequeAt,HashTableAt,StdFuncAt}`), machine-code
-     runtime proofs (`Proofs.Runtime.{SharedCount,StringCore,StringCtor,StringPushBack,StringGrow,StringAppendFill,StringAssignExt,StringReserveAppend,StringErase,StringGrowBy,StringInsertAppend,ToString,ToStringExtra,StdExcept,StdExceptEhAtoms,StdExceptCtor,StdExceptDtor,RbTreeOps,RbTree.Top,Sort.Top,Hash.Top,Vector.Top,Deque.Top,StdFunc.Top}`),
+     (`Proofs.Containers.{ElemRep,StringAt,StringRepack,StdExceptAt,RbTreeAt,RbPtrTreeAt,RbTreeSliceAt,DequeAt,HashTableAt,StdFuncAt}`), machine-code
+     runtime proofs (`Proofs.Runtime.{SharedCount,StringCore,StringCtor,StringInitCopyExternalAtoms,StringInitCopyExternal,StringPushBack,StringGrow,StringAppendFill,StringAssignExt,StringReserveAppend,StringErase,StringGrowBy,StringInsertAppend,ToString,ToStringExtra,StdExcept,StdExceptEhAtoms,StdExceptCtor,StdExceptDtor,RbTreeOps,RbTree.Top,Sort.Top,Hash.Top,Vector.Top,Deque.Top,StdFunc.Top}`),
      and placement/existential interface bundles (`Proofs.Iface`).
   2. Verifies `@[fn_spec]` registry completeness across all 56 verified `memory.cpp`,
      `new_helpers.cpp`, `string.cpp`, `stdexcept.cpp`, and `exception.cpp` code atoms via

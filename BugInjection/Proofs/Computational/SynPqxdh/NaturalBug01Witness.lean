@@ -1065,12 +1065,11 @@ theorem natBug01_init_exec :
       { identityPeers := [(rName, bd.identityKey.publicKey.serialize)],
         sessions := [(addressTextBytes rName rDev,
           encodeRecordUnderExtras (fun _ => x_out) g_mut)] } := hcomMut.1
-  have hcomMut2 : fsView { natBug01InitFs0 with
-      tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
+  have hcomMut2 : fsView (natBug01InitFs0.setTree (LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
         natBug01InitFs0.tree
         { identityPeers := [(rName, bd.identityKey.publicKey.serialize)],
           sessions := [(addressTextBytes rName rDev,
-            encodeRecordUnderExtras (fun x => x_out) g_mut)] } } =
+            encodeRecordUnderExtras (fun x => x_out) g_mut)] })) =
       filesOf (natBug01InitInp.files ++ encodeDirFor realPEParams (partyAddress .A) (partyAddress .B)
         { synStA0 with peerId := some ⟨⟨synBundleB.idPub⟩⟩, session := some (x_out, g_mut) }) := by
     rw [← hinp_eq]; exact hcomMut.2

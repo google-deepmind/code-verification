@@ -59,6 +59,16 @@ theorem envsEntails_stop_empty_pers {Prop_ : Type} [L : IpmLogic Prop_]
   rw [Env.interp, L.pers_emp, L.emp_sepConj]
   exact h
 
+/-- Clean exit from IPM mode when `Δp = .empty`, exposing canonical left-associated
+    `(Env.flattenLeft .empty Δs).interp` so internal `Env.flattenBalanced` balancing (`≥ 8` leaves)
+    never leaks into downstream `ipm enter` ordering or auto-generated `H<n>` names. -/
+theorem envsEntails_stop_empty_pers_left {Prop_ : Type} [L : IpmLogic Prop_]
+    {Δs : Env Prop_} {Q : Prop_}
+    (h : L.Entails (Env.flattenLeft .empty Δs).interp Q) :
+    EnvsEntails (.empty : Env Prop_) Δs Q := by
+  rw [Env.interp_flattenLeft, Env.interp, L.emp_sepConj] at h
+  exact envsEntails_stop_empty_pers h
+
 /-- Clean exit from IPM mode when `Δp` is a single `[IsPersistent P]` leaf (e.g. `ptsTo ro .discarded bs`),
     stripping the redundant outer `□` so `prog_steps_block` / `v5_vcgen` see `ptsTo` directly. -/
 theorem envsEntails_stop_pers_leaf {Prop_ : Type} [L : IpmLogic Prop_]
@@ -68,6 +78,16 @@ theorem envsEntails_stop_pers_leaf {Prop_ : Type} [L : IpmLogic Prop_]
   unfold EnvsEntails
   rw [Env.interp, L.pers_eq_self P hPers.persistent]
   exact h
+
+/-- Clean exit from IPM mode when `Δp` is a single `[IsPersistent P]` leaf, exposing canonical
+    left-associated `(Env.flattenLeft .empty Δs).interp` so internal `Env.flattenBalanced`
+    balancing (`≥ 8` leaves) never leaks into downstream `ipm enter` ordering or `H<n>` names. -/
+theorem envsEntails_stop_pers_leaf_left {Prop_ : Type} [L : IpmLogic Prop_]
+    {name : String} {P : Prop_} [hPers : IsPersistent P] {Δs : Env Prop_} {Q : Prop_}
+    (h : L.Entails (L.sepConj P (Env.flattenLeft .empty Δs).interp) Q) :
+    EnvsEntails (.leaf name P) Δs Q := by
+  rw [Env.interp_flattenLeft, Env.interp, L.emp_sepConj] at h
+  exact envsEntails_stop_pers_leaf h
 
 /-- Eliminate redundant `□` around any `[IsPersistent P]` proposition (`□ P = P`). -/
 theorem pers_strip_of_persistent {Prop_ : Type} [L : IpmLogic Prop_]
@@ -524,15 +544,20 @@ def isIpmGoal (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
     `P ∗ Δs.interp ⊢ Q` when `Δp = .leaf _ P` with `[IsPersistent P]`, otherwise
     `(□ Δp.interp ∗ Δs.interp) ⊢ Q`), preserving concrete `⊢`. -/
 def v5ExitIpmClean (mvarId : MVarId) : TacticM MVarId := do
+  let mvarId ← normIpmGoal mvarId
   let some (ctx, Δp, Δs, Q) ← mvarId.withContext do
     parseEnvsEntailsCtx? (← instantiateMVars (← mvarId.getType))
     | return mvarId
   let dpW ← mvarId.withContext (whnfR Δp)
+  let useLeft := !isLeftSpineEnv Δs && isAllConcreteEnv Δs
   if dpW.isAppOfArity ``Env.empty 1 then
-    let [g'] ← mvarId.apply (ctx.mkApp ``envsEntails_stop_empty_pers #[])
+    let stopConst :=
+      if useLeft then ``envsEntails_stop_empty_pers_left else ``envsEntails_stop_empty_pers
+    let [g'] ← mvarId.apply (ctx.mkApp stopConst #[])
       | return mvarId
     g'.withContext do
-      let sExpr ← interpEnvConcrete ctx Δs
+      let ΔsOut := if useLeft then flattenLeftMeta ctx ctx.mkEnvEmpty Δs else Δs
+      let sExpr ← interpEnvConcrete ctx ΔsOut
       let qExpr := unfoldIpmProj ctx (← instantiateMVars Q)
       g'.change (ctx.mkEntails sExpr qExpr)
   else if dpW.isAppOfArity ``Env.leaf 3 then
@@ -550,15 +575,18 @@ def v5ExitIpmClean (mvarId : MVarId) : TacticM MVarId := do
             return some inst
       return none
     if let some persInst := persInst? then
+      let stopConst :=
+        if useLeft then ``envsEntails_stop_pers_leaf_left else ``envsEntails_stop_pers_leaf
       let lem ← mvarId.withContext do
-        mkAppOptM ``envsEntails_stop_pers_leaf
+        mkAppOptM stopConst
           #[some ctx.propTy, some ctx.inst, some leafName, some leafProp, some persInst, some Δs, some Q]
       let st ← saveState
       try
         match ← mvarId.apply lem with
         | [g'] =>
           return ← g'.withContext do
-            let sExpr ← interpEnvConcrete ctx Δs
+            let ΔsOut := if useLeft then flattenLeftMeta ctx ctx.mkEnvEmpty Δs else Δs
+            let sExpr ← interpEnvConcrete ctx ΔsOut
             let qExpr := unfoldIpmProj ctx (← instantiateMVars Q)
             g'.change (ctx.mkEntails (ctx.mkSepConj (unfoldIpmProj ctx leafProp) sExpr) qExpr)
         | _ => restoreState st

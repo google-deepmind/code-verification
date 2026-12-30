@@ -992,6 +992,33 @@ theorem arm64Ct_compose_two_calls {Pub₁ Sec₁ Pub₂ Sec₂ : Type}
 
 /-! ## 4. Whole-Binary `ElfRunsTo` (`memAccessBytes`) Adequacy Bridges -/
 
+private theorem loadState_cpu_transport {img : AsmCore.Process.ElfImage}
+    {inputs : AsmCore.Process.ProcessInputs} {cpu : _root_.Arm64.CpuProfile}
+    {s0 : _root_.Arm64.State}
+    (hload : img.loadState inputs .baseline = .ok s0) :
+    let s1 : _root_.Arm64.State :=
+      { s0 with cpu := cpu, sve := _root_.Arm64.SveState.ofVlLen cpu.sveVl.toVlLen }
+    img.loadState inputs cpu = .ok s1 ∧ AtomSep.fullStateWorld s1 = AtomSep.fullStateWorld s0 := by
+  have hmap : img.loadState inputs cpu =
+      (img.loadState inputs .baseline).map
+        (fun s => { s with cpu := cpu, sve := _root_.Arm64.SveState.ofVlLen cpu.sveVl.toVlLen }) := by
+    unfold AsmCore.Process.ElfImage.loadState
+    dsimp only [bind, Except.bind, pure, Except.pure, Except.map]
+    split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · cases _root_.Arm64.Process.buildInitialStack img inputs with
+          | error _ => rfl
+          | ok _ =>
+            dsimp only
+            repeat (first | rfl | split)
+  refine ⟨by rw [hmap, hload]; rfl, ?_⟩
+  simp only [AtomSep.fullStateWorld_eq, AtomSep.stateBaseWorld_eq]
+  rfl
+
 /-- Bridge a V4 traced whole-ELF execution proof under `ctModeCtx ∗ ctTraceOwn [] ∗
     ditOwn .full false ∗ memBoundCap (B inputs) ∗ memCredits (B inputs)` directly to
     `Arm64.Process.ElfRunsTo` with upper memory-access bound `memAccessBytes tr ≤ B inputs`. -/
@@ -999,6 +1026,7 @@ theorem elfRunsTo_memBound_of_v4_traced
     {elfBytes : List (BitVec 8)} {valid : AsmCore.Process.ProcessInputs → Prop}
     {post : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → Prop}
     {B : AsmCore.Process.ProcessInputs → Nat} {img : AsmCore.Process.ElfImage}
+    {cpuPre : _root_.Arm64.CpuProfile → Prop}
     (hparse : AsmCore.Process.ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, valid inputs → inputs.init.stackTop.toNat ≤ _root_.Arm64.USER_VA_LIMIT)
     (hrlim : ∀ inputs, valid inputs → inputs.init.rlimits = {})
@@ -1013,12 +1041,14 @@ theorem elfRunsTo_memBound_of_v4_traced
           (fun out tr => post inputs out ∧ AsmCore.memAccessBytes tr ≤ B inputs)
           img.entry) :
     _root_.Arm64.Process.ElfRunsTo elfBytes valid post (fun _ _ => False) _root_.Arm64.Program.pureMem
-      (fun inputs _ tr => AsmCore.memAccessBytes tr ≤ B inputs) := by
-  refine ⟨img, hparse, fun inputs hv => ?_⟩
+      (fun inputs _ tr => AsmCore.memAccessBytes tr ≤ B inputs) (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hv _ => ?_⟩
   obtain ⟨s0, hload⟩ := hload_ex inputs hv
-  exact ⟨s0, hload,
-    AtomSep.Effects.elf_adequacy_ct_memBound (B inputs) (htop inputs hv) (hrlim inputs hv) hload
-      (hexec inputs s0 hv hload)⟩
+  obtain ⟨hload1, hfw⟩ := loadState_cpu_transport (cpu := cpu) hload
+  refine ⟨_, hload1,
+    AtomSep.Effects.elf_adequacy_ct_memBound (B inputs) (htop inputs hv) (hrlim inputs hv) hload1 ?_⟩
+  rw [hfw]
+  exact hexec inputs s0 hv hload
 
 /-- Bridge a V4 traced whole-ELF execution proof under `ctModeCtx ∗ ctTraceOwn [] ∗
     ditOwn .full false ∗ memBoundCap (B inputs) ∗ memCredits (B inputs)` directly to
@@ -1027,6 +1057,7 @@ theorem elfRunsTo_memExact_of_v4_traced
     {elfBytes : List (BitVec 8)} {valid : AsmCore.Process.ProcessInputs → Prop}
     {post : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → Prop}
     {B : AsmCore.Process.ProcessInputs → Nat} {img : AsmCore.Process.ElfImage}
+    {cpuPre : _root_.Arm64.CpuProfile → Prop}
     (hparse : AsmCore.Process.ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, valid inputs → inputs.init.stackTop.toNat ≤ _root_.Arm64.USER_VA_LIMIT)
     (hrlim : ∀ inputs, valid inputs → inputs.init.rlimits = {})
@@ -1041,12 +1072,14 @@ theorem elfRunsTo_memExact_of_v4_traced
           (fun out tr => post inputs out ∧ AsmCore.memAccessBytes tr = B inputs)
           img.entry) :
     _root_.Arm64.Process.ElfRunsTo elfBytes valid post (fun _ _ => False) _root_.Arm64.Program.pureMem
-      (fun inputs _ tr => AsmCore.memAccessBytes tr = B inputs) := by
-  refine ⟨img, hparse, fun inputs hv => ?_⟩
+      (fun inputs _ tr => AsmCore.memAccessBytes tr = B inputs) (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hv _ => ?_⟩
   obtain ⟨s0, hload⟩ := hload_ex inputs hv
-  exact ⟨s0, hload,
-    AtomSep.Effects.elf_adequacy_ct_memBound (B inputs) (htop inputs hv) (hrlim inputs hv) hload
-      (hexec inputs s0 hv hload)⟩
+  obtain ⟨hload1, hfw⟩ := loadState_cpu_transport (cpu := cpu) hload
+  refine ⟨_, hload1,
+    AtomSep.Effects.elf_adequacy_ct_memBound (B inputs) (htop inputs hv) (hrlim inputs hv) hload1 ?_⟩
+  rw [hfw]
+  exact hexec inputs s0 hv hload
 
 end
 

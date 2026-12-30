@@ -13,15 +13,18 @@ public import ProofLib.X86.ABI.Contract
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 public import VerifiedLibraries.MallocngX86.Proofs.Deps
-public import VerifiedLibraries.MallocngX86.Proofs.MallocImplEnframe
-public import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
-public import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSlow
+public import VerifiedLibraries.MallocngX86.Proofs.FreeImplDefs
 public import VerifiedLibraries.MallocngX86.Proofs.Iface
+public import VerifiedLibraries.MallocngX86.Proofs.TurnkeyDefs
+
+import VerifiedLibraries.MallocngX86.Proofs.MallocImplEnframe
+import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSpecs
 
 import ProofLib.X86.Sep.Tactics
 import VerifiedLibraries.Mallocng.Proofs.Pure.FreePure
 import VerifiedLibraries.MallocngX86.Proofs.HeapOps
 import VerifiedLibraries.MallocngX86.Proofs.Leaves
+import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
 import VerifiedLibraries.MallocngX86.Proofs.AllocMeta
 import VerifiedLibraries.MallocngX86.Proofs.AllocSlot
 import VerifiedLibraries.MallocngX86.Proofs.MallocImpl
@@ -237,20 +240,6 @@ public theorem libc_free_closed_fnSpecAt {runCfg : X86.RunCfg}
 
 /-! ## 3. Ghost-Map Interface & Existential Heap / Block Predicates -/
 
-/-- Canonical authoritative `Nat → Option (List (BitVec 8))` ghost-map operations over `X86.SepProp`
-    (re-exported from `ProofLib.X86.Logic.Core`, instantiated canonically by `X86.ghostNatMapOps`). -/
-public abbrev X86GhostNatMapOps := X86.GhostNatMapOps
-
-/-- Per-allocation metadata token backed by `ghost.frag γ aid .full (Pure.encodeBlockInfo info)`,
-    strictly separated from the caller's byte payload `X86.ptsToUninit ptr req`. -/
-@[expose] public def MallocngX86Block (ghost : X86GhostNatMapOps := X86.ghostNatMapOps)
-    (γ : ghost.GName) (ptr : BitVec 64) (req : Nat) : X86.SepProp :=
-  ∃ₛ (aid : Nat) (info : Pure.BlockInfo),
-    ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧
-      ptr.toNat + req ≤ X86_USER_VA_LIMIT.toNat ∧ ptr.toNat + req ≤ 2 ^ 64 ∧
-      info.ptr = ptr ∧ info.reqSize = req⌝ ∗
-    ghost.frag γ aid .full (Pure.encodeBlockInfo info)
-
 /-- Existential x86-64 `mallocng` heap ownership parameterized by guaranteed `(physAvail, slotsAvail)`
     headroom, hiding internal `Pure.MallocngState`, slack `(physExtra, slotsExtra)`, retired
     tombstone fragments, `AllocatorExtraInv`, and `ErrnoOwn tp`. -/
@@ -341,31 +330,6 @@ public theorem mallocngX86Heap_init (ghost : X86GhostNatMapOps := X86.ghostNatMa
 
 /-! ## 4. Turnkey Link, Context, & Dependency Bundles -/
 
-/-- Minimal non-weak relocation target obligations for linking the core x86-64 `mallocng` cluster
-    (`malloc`, `__libc_malloc_impl`, `__malloc_alloc_meta`, `alloc_slot`, `free`, `__libc_free`,
-    `nontrivial_free`, `realloc`, `__libc_realloc` — zero `calloc`/`aligned_alloc`/
-    `malloc_usable_size`/`__malloc_allzerop`/`__malloc_replaced`/`memset` obligations). -/
-public structure MallocngX86CoreLinkHyps (pl : LinkPlacement) : Prop where
-  ndef_ctx : pl.isUndefWeakTarget (.sym "__malloc_context" false) = false
-  ndef_sc : pl.isUndefWeakTarget (.sym "__malloc_size_classes" false) = false
-  ndef_libc : pl.isUndefWeakTarget (.sym "__libc" false) = false
-  ndef_lockData : pl.isUndefWeakTarget (.sym "__malloc_lock" false) = false
-  ndef_lockFn : pl.isUndefWeakTarget (.sym "__lock" false) = false
-  ndef_unlock : pl.isUndefWeakTarget (.sym "__unlock" false) = false
-  ndef_errno : pl.isUndefWeakTarget (.sym "___errno_location" false) = false
-  ndef_mmap : pl.isUndefWeakTarget (.sym "__mmap" false) = false
-  ndef_mprotect : pl.isUndefWeakTarget (.sym "mprotect" false) = false
-  ndef_munmap : pl.isUndefWeakTarget (.sym "munmap" false) = false
-  ndef_mremap : pl.isUndefWeakTarget (.sym "__mremap" false) = false
-  ndef_memcpy : pl.isUndefWeakTarget (.sym "memcpy" false) = false
-  ndef_implWeak : pl.isUndefWeakTarget (.sym "__libc_malloc_impl" true) = false
-  ndef_ntf : pl.isUndefWeakTarget (.atom nontrivial_freeAtomId 0) = false
-  ndef_allocSlot : pl.isUndefWeakTarget (.atom alloc_slotAtomId 0) = false
-  ndef_db3108 : pl.isUndefWeakTarget (.atom debruijn32_3108AtomId 0) = false
-  ndef_db3475 : pl.isUndefWeakTarget (.atom debruijn32_3475AtomId 0) = false
-  ndef_smallTab : pl.isUndefWeakTarget (.atom small_cnt_tabAtomId 0) = false
-  ndef_medTab : pl.isUndefWeakTarget (.atom med_cnt_tabAtomId 0) = false
-
 private theorem MallocngX86CoreLinkHyps.toAllocMeta {pl : LinkPlacement}
     (h : MallocngX86CoreLinkHyps pl) : AllocMetaSlow.AllocMetaLinkHyps pl where
   ndef_ctx := h.ndef_ctx
@@ -391,29 +355,6 @@ private theorem MallocngX86LinkHyps.toAllocMeta {pl : LinkPlacement}
     (h : MallocngX86LinkHyps pl) : AllocMetaSlow.AllocMetaLinkHyps pl :=
   h.toMallocngX86CoreLinkHyps.toAllocMeta
 
-/-- Persistent core code, `.rodata`, `__libc`/`auxv`, TLS `fs_base`, and external runtime
-    dependency context for core-only turnkey `MallocngX86` (zero `libc_mallocAtom`,
-    `callocAtom`, `aligned_allocAtom`, `malloc_usable_sizeAtom`, `__malloc_allzerop`, or
-    `__malloc_replaced`). -/
-@[expose] public def MallocngX86CoreTurnkeyCtx (pl : LinkPlacement)
-    (tp auxvPtr randPtr : BitVec 64) (auxvPairs : List (BitVec 64 × BitVec 64))
-    (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
-    (depsCtx : X86.SepProp) : X86.SepProp :=
-  MallocngX86CoreLoadedAtoms pl ∗
-  MallocngX86RodataLoadedAtoms pl ∗
-  MallocngX86LibcAuxvCtx (pl.symAddr "__libc") auxvPtr auxvPairs randPtr rand16 secureByte ∗
-  tlsRes (some tp) ∗
-  depsCtx
-
-public instance sepPersistent_mallocngX86CoreTurnkeyCtx (pl : LinkPlacement)
-    (tp auxvPtr randPtr : BitVec 64) (auxvPairs : List (BitVec 64 × BitVec 64))
-    (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
-    (depsCtx : X86.SepProp) [X86.SepPersistent depsCtx] :
-    X86.SepPersistent
-      (MallocngX86CoreTurnkeyCtx pl tp auxvPtr randPtr auxvPairs rand16 secureByte depsCtx) := by
-  unfold MallocngX86CoreTurnkeyCtx tlsRes
-  infer_instance
-
 /-- Persistent code, `.rodata`, `__libc`/`auxv`, TLS `fs_base`, `__malloc_replaced = 0`, and
     external runtime dependency context for full extended turnkey `MallocngX86`. -/
 @[expose] public def MallocngX86TurnkeyCtx (pl : LinkPlacement)
@@ -435,44 +376,6 @@ public instance sepPersistent_mallocngX86TurnkeyCtx (pl : LinkPlacement)
       (MallocngX86TurnkeyCtx pl tp auxvPtr randPtr auxvPairs rand16 secureByte depsCtx) := by
   unfold MallocngX86TurnkeyCtx tlsRes
   infer_instance
-
-/-- Minimal external runtime dependencies needed to close the core `malloc` / `free` / `realloc`
-    cluster (7 runtime symbols: `mmap`, `mprotect`, `munmap`, `mremap`, `memcpy`,
-    `__errno_location`, and single-threaded `__unlock` — zero `memset`, `madvise`, or
-    `getauxval` obligations). -/
-public structure MallocngX86CoreTurnkeyDeps (vg : VaGranularity) (cfg : X86.RunCfg)
-    (pl : LinkPlacement) (tp : BitVec 64) where
-  Ctx : X86.SepProp
-  ctx_pers : X86.SepPersistent Ctx
-  mmap_anon_rw_zero_vma : ∀ len,
-    FnSpecAt cfg (pl.symAddr "mmap") Ctx (mmapAnonRwZeroVmaFnSpecAt vg len)
-  mmap_anon_protNone : ∀ len,
-    FnSpecAt cfg (pl.symAddr "mmap") Ctx (mmapAnonProtNoneFnSpecAt vg len)
-  mmap_fixed_protNone : ∀ addr len Preg refund,
-    X86.MunmapRegion Preg addr (AsmCore.pageAlignUp len) refund →
-    FnSpecAt cfg (pl.symAddr "mmap") Ctx (mmapFixedProtNoneFnSpec addr len Preg refund)
-  mprotect_protNone_to_uninit : ∀ addr len,
-    FnSpecAt cfg (pl.symAddr "mprotect") Ctx (mprotectProtNoneToUninitFnSpec addr len)
-  munmap_vma_exact : ∀ addr len Preg refund,
-    X86.MunmapRegion Preg addr (AsmCore.pageAlignUp len) refund →
-    FnSpecAt cfg (pl.symAddr "munmap") Ctx (munmapVmaExactFnSpecAt vg addr len Preg refund)
-  mremap_maymove_vma : ∀ oldAddr oldSize newSize bs,
-    FnSpecAt cfg (pl.symAddr "mremap") Ctx (mremapMaymoveVmaFnSpecAt vg tp oldAddr oldSize newSize bs)
-  memcpy_ok : ∀ dst src qSrc srcBs dstOld,
-    FnSpecAt cfg (pl.symAddr "memcpy") Ctx (memcpyFnSpec dst src qSrc srcBs dstOld)
-  memcpy_uninit_ok : ∀ dst src qSrc srcBs,
-    FnSpecAt cfg (pl.symAddr "memcpy") Ctx (memcpyUninitFnSpec dst src qSrc srcBs)
-  errno_location_ok :
-    FnSpecAt cfg (pl.symAddr "__errno_location") Ctx (errnoLocationFnSpec tp)
-  unlockStack : Nat
-  unlock_sysv6 :
-    FnSpecAt cfg (pl.symAddr "__unlock") Ctx
-      (unlockNoopSysv6FnSpec (pl.atomAddr malloc_lockAtomId) unlockStack)
-  unlock_ret2 :
-    FnSpecAt cfg (pl.symAddr "__unlock") Ctx
-      { unlockNoopFnSpec (pl.atomAddr malloc_lockAtomId) unlockStack with tls := some tp }
-
-attribute [instance] MallocngX86CoreTurnkeyDeps.ctx_pers
 
 private theorem MallocngX86CoreTurnkeyDeps.mmap_internal_rw_zero_vma
     {vg : VaGranularity} {cfg : X86.RunCfg} {pl : LinkPlacement} {tp : BitVec 64}
@@ -2846,7 +2749,45 @@ public abbrev mkMallocngX86ExtIface := @mkMallocngX86Iface
       (maxReq := maxReq) ghost γ hPl hLh hvg hMaxReq hRandUnique td).maxReq = maxReq := by
   rfl
 
-set_option maxRecDepth 2000 in
+private theorem mallocUsableSizeFnSpec_weaken_heap
+    {runCfg : X86.RunCfg} {addr : BitVec 64} {ctx : X86.SepProp}
+    {H₁ H₂ : Nat → Nat → X86.SepProp} {B : BitVec 64 → Nat → X86.SepProp}
+    {ptr : BitVec 64} {req p s sn : Nat}
+    (hPre : H₂ p s ⊢ H₁ p s)
+    (hPost : H₁ p s ⊢ H₂ p s)
+    (hOk : FnSpecAt runCfg addr ctx (mallocUsableSizeFnSpec H₁ B ptr req p s sn)) :
+    FnSpecAt runCfg addr ctx (mallocUsableSizeFnSpec H₂ B ptr req p s sn) := by
+  refine FnSpec.weaken (Nat.le_refl sn)
+    (pre' := (mallocUsableSizeFnSpec H₂ B ptr req p s sn).spec.pre)
+    (post' := (mallocUsableSizeFnSpec H₂ B ptr req p s sn).spec.post)
+    (fun args => ?_) (fun _ rets => ?_) hOk
+  · dsimp only [mallocUsableSizeFnSpec]
+    cases args with
+    | nil => exact X86.Entails.rfl
+    | cons a0 _ =>
+      cases a0 with
+      | int w0 _ =>
+        cases w0 with
+        | w64 => exact X86.sepConj_mono_right _ (X86.sepConj_mono_right _ hPre)
+        | w8 | w16 | w32 => exact X86.Entails.rfl
+      | _ => exact X86.Entails.rfl
+  · dsimp only [mallocUsableSizeFnSpec]
+    cases rets with
+    | nil => exact X86.Entails.rfl
+    | cons r0 rs =>
+      cases rs with
+      | nil =>
+        cases r0 with
+        | int wr _ =>
+          cases wr with
+          | w64 => exact X86.sepConj_mono_right _ (X86.sepConj_mono_right _ hPost)
+          | w8 | w16 | w32 => exact X86.Entails.rfl
+        | _ => exact X86.Entails.rfl
+      | cons _ _ =>
+        cases r0 with
+        | int w _ => cases w <;> exact X86.Entails.rfl
+        | _ => exact X86.Entails.rfl
+
 /-- Turnkey `.oomAllowed` extended `MallocngX86ExtOomIface` constructor wiring all verified
     x86-64 `mallocng` atoms including `alloc_slot` and `malloc_usable_size` with zero open
     internal allocator obligations (requires only an `.oomAllowed` budget-refill witness
@@ -2935,37 +2876,14 @@ public def mkMallocngX86OomIface
         (malloc_usable_size_null_fnSpecAt rfl coreStack)
     malloc_usable_size_ok := fun ptr req => by
       rw [hPl.sym_malloc_usable_size]
-      refine FnSpec.weaken (Nat.le_refl coreStack) (fun args => ?_) (fun _ rets => ?_)
+      exact mallocUsableSizeFnSpec_weaken_heap (hHeapInf 0 0) (hToEx 0 0)
         (malloc_usable_size_closed_fnSpecAt (runCfg := cfg) (vg := vg) (pl := pl) (tp := tp)
           (ghost := ghost) (γ := γ) (ctx := Ctx) (ptr := ptr) (req := req)
           (physAvail := 0) (slotsAvail := 0) (stackNeed := coreStack)
           hNoExt hPl.toMallocngX86Placement
           (X86.Entails.trans ctx_loaded loaded_code_usableSize)
           (X86.Entails.trans ctx_loaded loaded_rodata_sc)
-          hLh.ndef_ctx hLh.ndef_sc)
-      · dsimp only [mallocUsableSizeFnSpec]
-        cases args with
-        | nil => exact X86.Entails.rfl
-        | cons a0 _ =>
-          cases a0 with
-          | int w0 _ =>
-            cases w0 with
-            | w64 => exact X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (hHeapInf 0 0))
-            | w8 | w16 | w32 => exact X86.Entails.rfl
-          | _ => exact X86.Entails.rfl
-      · dsimp only [mallocUsableSizeFnSpec]
-        cases rets with
-        | nil => exact X86.Entails.rfl
-        | cons r0 rs =>
-          cases rs with
-          | nil =>
-            cases r0 with
-            | int wr _ =>
-              cases wr with
-              | w64 => exact X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (hToEx _ _))
-              | w8 | w16 | w32 => exact X86.Entails.rfl
-            | _ => exact X86.Entails.rfl
-          | cons _ _ => cases r0 with | int w _ => (cases w <;> exact X86.Entails.rfl) | _ => exact X86.Entails.rfl }
+          hLh.ndef_ctx hLh.ndef_sc) }
 
 @[simp] public theorem mkMallocngX86OomIface_Ctx
     {onExit : AsmCore.Process.ProcessOutcome → Prop}

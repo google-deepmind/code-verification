@@ -122,7 +122,8 @@ private theorem driftsortMain_l2_lowerSound_tailAlloca
     (hNoTailAlloc : hints.tailAllocCallees = [] := by decide)
     (hNoIndExt : hints.indCalleesExt = [] := by decide)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by decide)
-    (hJumpTables : hints.jumpTablesExt = [] := by decide) :
+    (hJumpTables : hints.jumpTablesExt = [] := by decide)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fnL1 = true := by decide) :
     Arm64AbiLowerSoundTermNoTpidrWithTailAlloca onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fnL2 := by
@@ -149,6 +150,7 @@ private theorem driftsortMain_l2_lowerSound_tailAlloca
     (hNoIndExt := fun d hd => by rw [hNoIndExt] at hd; cases hd)
     (hNoTailInd := fun d hd => by rw [hNoTailInd] at hd; cases hd)
     (hJumpTablesExt := fun _ d _ hd => by rw [hJumpTables] at hd; cases hd)
+    (hNoStxr := hNoStxr)
   have hEmpPers : arm64V4Arch.logic.Persistent (emp : SepProp) :=
     ⟨SepPersistent.persistent (P := emp)⟩
   have hRef : FnRefinesTerm arm64V4Arch .erased emp hEmpPers fnL2 fnL1 := by
@@ -524,7 +526,8 @@ private theorem driftsortMain_canon_full_fnSpecAt
           (fun rets => |==>
             (V4CallSpec.ofCallSpecExact 0 3 0
               (driftsortMainSpec ops elemSize elemAlign b ptr len cmpPtr P Q driftStackNeed)).post args rets)
-          (fun out _ => onExit out) args) :
+          (fun out _ => onExit out) args)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fnL1 = true := by decide) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr canonAtom.id)
       (driftsortMainSpec ops elemSize elemAlign b ptr len cmpPtr P Q driftStackNeed) := by
   let maxCS := max driftStackNeed (max ops.allocStackNeed ops.deallocStackNeed)
@@ -662,7 +665,7 @@ private theorem driftsortMain_canon_full_fnSpecAt
               (Entails.trans hOpsCtx
                 (ops.rust_dealloc_fnSpecAt (ops.afterAlloc b req) p req elemAlign hval hcan)))
     hDataRefs hIndCalls hGotRefs hSyms hIndCallees hGotPairs hTlsDescRefs
-    hNoTailAlloc hNoIndExt hNoTailInd hJumpTables
+    hNoTailAlloc hNoIndExt hNoTailInd hJumpTables (hNoStxr := hNoStxr)
   have hMainStack : hints.frameSize + maxCS =
       driftsortMainStackNeed driftStackNeed ops.allocStackNeed ops.deallocStackNeed := by
     rw [hFrame]; rfl
@@ -720,7 +723,8 @@ private theorem driftsortMain_canon_stack_only_fnSpecAt
           (fun rets => |==>
             (V4CallSpec.ofCallSpecExact 0 3 0
               (driftsortMainStackOnlySpec elemSize ptr len cmpPtr P Q driftStackNeed)).post args rets)
-          (fun out _ => onExit out) args) :
+          (fun out _ => onExit out) args)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fnL1 = true := by decide) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr canonAtom.id)
       (driftsortMainStackOnlySpec elemSize ptr len cmpPtr P Q driftStackNeed) := by
   have hMemInfo : ∀ d ∈ hints.callees,
@@ -766,7 +770,7 @@ private theorem driftsortMain_canon_stack_only_fnSpecAt
       rw [hterm, hs] at h
       cases h)
     hDataRefs hIndCalls hGotRefs hSyms hIndCallees hGotPairs hTlsDescRefs
-    hNoTailAlloc hNoIndExt hNoTailInd hJumpTables
+    hNoTailAlloc hNoIndExt hNoTailInd hJumpTables (hNoStxr := hNoStxr)
   have hMainStack : hints.frameSize + driftStackNeed = driftsortMainStackOnlyNeed driftStackNeed := by
     rw [hFrame]; rfl
   rw [hMainStack, hccEq] at hLower

@@ -855,6 +855,34 @@ private theorem fastCodeWordsLoop_eq (atom : CodeAtom) (pl : LinkPlacement) (bas
       exact fastCodeWordsLoop_eq atom pl base slice fuel k' (off + 8) (by omega)
     · exact fastCodeWordsLoop_eq atom pl base slice fuel (k' + 1) (off + 4) (by omega)
 
+@[expose] def processCodeRelocAt (atomId : AtomId) (pl : LinkPlacement) (base : BitVec 64)
+    (ih : Nat → Nat → List RelocSite → List (BitVec 8) → List (BitVec 8) → Bool)
+    (m off : Nat) (r : RelocSite) (cur : List RelocSite) (cs es : List (BitVec 8)) : Bool :=
+  @Nat.rec (fun _ => Bool)
+    (withBV64 (base + BitVec.ofNat 64 off) fun pc =>
+     withBV32 (headWord4 cs) fun w0 =>
+     withBV32 (headWord4 es) fun wElf0 =>
+     fastSingleRelocRealizesWord atomId pl pc off w0 wElf0 r)
+    (fun k' _ =>
+      withBV64 (base + BitVec.ofNat 64 off) fun pc =>
+      withList (drop4B cs) fun cs4 =>
+      withList (drop4B es) fun es4 =>
+      withNat (off + 4) fun off4 =>
+      withBV32 (headWord4 cs) fun w0 =>
+      withBV32 (headWord4 es) fun wElf0 =>
+      withBV32 (headWord4 cs4) fun w1 =>
+      withBV32 (headWord4 es4) fun wElf1 =>
+      let cur4 := dropRelocsBefore off4 cur
+      stepRelocPair atomId pl pc off w0 wElf0 w1 wElf1
+        (some r) (headRelocAt off4 cur4)
+        (fun () =>
+          withList (drop4B cs4) fun cs8 =>
+          withList (drop4B es4) fun es8 =>
+          withNat (off + 8) fun off8 =>
+          ih k' off8 (dropRelocsBefore off8 cur4) cs8 es8)
+        (fun () => ih (k' + 1) off4 cur4 cs4 es4))
+    m
+
 @[expose] def fastCodeWordsSortedStep (atomId : AtomId) (pl : LinkPlacement) (base : BitVec 64)
     (ih : Nat → Nat → List RelocSite → List (BitVec 8) → List (BitVec 8) → Bool)
     (wordsRem off : Nat) (cur : List RelocSite) (cs es : List (BitVec 8)) : Bool :=
@@ -863,66 +891,126 @@ private theorem fastCodeWordsLoop_eq (atom : CodeAtom) (pl : LinkPlacement) (bas
       @List.rec RelocSite (fun _ => Bool)
         (fastMatchBytes es cs).isSome
         (fun r _ _ =>
+          withNat r.offset fun roff =>
           @Bool.rec (fun _ => Bool)
-            (withNat (off + 4) fun off4 =>
-              matchWord4AndCont cs es (fun cs4 es4 =>
-                ih m off4 (dropRelocsBefore off4 cur) cs4 es4))
-            (@Nat.rec (fun _ => Bool)
-              (withBV64 (base + BitVec.ofNat 64 off) fun pc =>
-               withBV32 (headWord4 cs) fun w0 =>
-               withBV32 (headWord4 es) fun wElf0 =>
-               fastSingleRelocRealizesWord atomId pl pc off w0 wElf0 r)
-              (fun k' _ =>
-                withBV64 (base + BitVec.ofNat 64 off) fun pc =>
-                withList (drop4B cs) fun cs4 =>
-                withList (drop4B es) fun es4 =>
-                withNat (off + 4) fun off4 =>
-                withBV32 (headWord4 cs) fun w0 =>
-                withBV32 (headWord4 es) fun wElf0 =>
-                withBV32 (headWord4 cs4) fun w1 =>
-                withBV32 (headWord4 es4) fun wElf1 =>
-                let cur4 := dropRelocsBefore off4 cur
-                stepRelocPair atomId pl pc off w0 wElf0 w1 wElf1
-                  (some r) (headRelocAt off4 cur4)
-                  (fun () =>
-                    withList (drop4B cs4) fun cs8 =>
-                    withList (drop4B es4) fun es8 =>
-                    withNat (off + 8) fun off8 =>
-                    ih k' off8 (dropRelocsBefore off8 cur4) cs8 es8)
-                  (fun () => ih (k' + 1) off4 cur4 cs4 es4))
-              m)
-            (Nat.beq r.offset off))
+            (withNat (roff - off) fun gap =>
+              @MatchNRes.rec (fun _ => Bool) false
+                (fun cs' es' =>
+                  withNat (m - gap / 4) fun m' =>
+                  processCodeRelocAt atomId pl base ih m' roff r cur cs' es')
+                (fastMatchN gap cs es))
+            (processCodeRelocAt atomId pl base ih m off r cur cs es)
+            (Nat.beq roff off))
         cur)
     wordsRem
 
-/-- Sorted-relocation `O(|atom| + |relocs|)` code-word realization loop compiled directly to
-    `Nat.rec` + `List.rec` + `Bool.rec` (`0` `Nat.brecOn`, `0` `.match_1`). -/
+/-- Sorted-relocation `O(|atom| + |relocs|)` gap-jumping code-word realization loop compiled
+    directly to `Nat.rec` + `List.rec` + `Bool.rec` + `fastMatchN` (`O(|relocs|)` outer steps). -/
 @[expose] def fastCodeWordsSorted (atomId : AtomId) (pl : LinkPlacement) (base : BitVec 64) :
     Nat → Nat → Nat → List RelocSite → List (BitVec 8) → List (BitVec 8) → Bool :=
   @Nat.rec (fun _ => Nat → Nat → List RelocSite → List (BitVec 8) → List (BitVec 8) → Bool)
     (fun wordsRem _ _ _ _ => Nat.beq wordsRem 0)
     (fun _ ih => fastCodeWordsSortedStep atomId pl base ih)
 
+private theorem mem_of_dropRelocsBefore {minOff : Nat} :
+    ∀ {rs : List RelocSite} {r : RelocSite}, r ∈ dropRelocsBefore minOff rs → r ∈ rs
+  | [], _, h => nomatch h
+  | x :: xs, r, h => by
+    change r ∈ @Bool.rec (fun _ => List RelocSite) (x :: xs) (dropRelocsBefore minOff xs)
+      (Nat.blt x.offset minOff) at h
+    cases hlt : Nat.blt x.offset minOff
+    · rw [hlt] at h; exact h
+    · rw [hlt] at h; exact List.mem_cons_of_mem _ (mem_of_dropRelocsBefore h)
+
+private theorem codeAtomRealizesWords_matchN1Iter4 (atom : CodeAtom) (pl : LinkPlacement)
+    (base : BitVec 64) :
+    ∀ (g m off : Nat) (cs es : List (BitVec 8))
+      (k : List (BitVec 8) → List (BitVec 8) → Bool),
+      g ≤ m →
+      4 * g ≤ cs.length →
+      4 * g ≤ es.length →
+      (∀ q, off ≤ q → q < off + 4 * g → relocSiteAt atom.relocs q = none) →
+      k (cs.drop (4 * g)) (es.drop (4 * g)) =
+        codeAtomRealizesWords atom pl base (m + 1 - g) (off + 4 * g)
+          (cs.drop (4 * g)) (es.drop (4 * g)) →
+      @MatchNRes.rec (fun _ => Bool) false k (matchN1Iter (4 * g) cs es) =
+        codeAtomRealizesWords atom pl base (m + 1) off cs es
+  | 0, _, _, cs, es, k, _, _, _, _, hk => by
+    change k cs es = _
+    simpa using hk
+  | g + 1, m, off, cs, es, k, hgm, hcs, hes, hnone, hk => by
+    obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
+    have hn0 : relocSiteAt atom.relocs off = none := hnone off (Nat.le_refl _) (by omega)
+    have hra : relaxableAdrpAddAt atom off = none := by unfold relaxableAdrpAddAt; rw [hn0]
+    have hrg : relaxableGotPairAt atom off = none := by unfold relaxableGotPairAt; rw [hn0]
+    have hrt : relaxableTlsIePairAt atom off = none := by unfold relaxableTlsIePairAt; rw [hn0]
+    simp only [codeAtomRealizesWords, hra, hrg, hrt, hn0]
+    rw [word32_zero_beq_eq_take4_beq (by omega) (by omega)]
+    rcases cs with _ | ⟨c0, _ | ⟨c1, _ | ⟨c2, _ | ⟨c3, cs4⟩⟩⟩⟩
+    · simp at hcs
+    · simp at hcs; omega
+    · simp at hcs; omega
+    · simp at hcs; omega
+    rcases es with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ | ⟨e3, es4⟩⟩⟩⟩
+    · simp at hes
+    · simp at hes; omega
+    · simp at hes; omega
+    · simp at hes; omega
+    have h4 : 4 * (g + 1) = (((4 * g + 1) + 1) + 1) + 1 := by omega
+    rw [h4]
+    change @MatchNRes.rec (fun _ => Bool) false k
+      (@Bool.rec (fun _ => MatchNRes) MatchNRes.fail
+        (@Bool.rec (fun _ => MatchNRes) MatchNRes.fail
+          (@Bool.rec (fun _ => MatchNRes) MatchNRes.fail
+            (@Bool.rec (fun _ => MatchNRes) MatchNRes.fail
+              (matchN1Iter (4 * g) cs4 es4)
+              (Nat.beq e3.toFin.val c3.toFin.val))
+            (Nat.beq e2.toFin.val c2.toFin.val))
+          (Nat.beq e1.toFin.val c1.toFin.val))
+        (Nat.beq e0.toFin.val c0.toFin.val)) =
+      (([e0, e1, e2, e3] == [c0, c1, c2, c3]) &&
+        codeAtomRealizesWords atom pl base (m' + 1) (off + 4) cs4 es4)
+    rw [bv8_nat_beq_eq, bv8_nat_beq_eq, bv8_nat_beq_eq, bv8_nat_beq_eq]
+    change _ = ((e0 == c0 && (e1 == c1 && (e2 == c2 && (e3 == c3 && true)))) && _)
+    cases (e0 == c0) <;> try rfl
+    cases (e1 == c1) <;> try rfl
+    cases (e2 == c2) <;> try rfl
+    cases (e3 == c3) <;> try rfl
+    dsimp only [Bool.true_and]
+    refine codeAtomRealizesWords_matchN1Iter4 atom pl base g m' (off + 4) cs4 es4 k
+      (by omega) (by simp at hcs; omega) (by simp at hes; omega)
+      (fun q hq1 hq2 => hnone q (by omega) (by omega)) ?_
+    have hdrop_cs : (c0 :: c1 :: c2 :: c3 :: cs4).drop (4 * (g + 1)) = cs4.drop (4 * g) := by
+      rw [show 4 * (g + 1) = 4 * g + 4 by omega]; rfl
+    have hdrop_es : (e0 :: e1 :: e2 :: e3 :: es4).drop (4 * (g + 1)) = es4.drop (4 * g) := by
+      rw [show 4 * (g + 1) = 4 * g + 4 by omega]; rfl
+    rw [hdrop_cs, hdrop_es, show m' + 1 + 1 - (g + 1) = m' + 1 - g by omega,
+      show off + 4 * (g + 1) = off + 4 + 4 * g by omega] at hk
+    exact hk
+
 private theorem fastCodeWordsSorted_eq (atom : CodeAtom) (pl : LinkPlacement) (base : BitVec 64)
-    (slice : List (BitVec 8)) (hnd : relocsNonDec atom.relocs = true) :
+    (slice : List (BitVec 8))
+    (hnd : relocsNonDec atom.relocs = true)
+    (hall : ∀ r ∈ atom.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ atom.bytes.length) :
     ∀ (fuel wordsRem off : Nat),
       wordsRem ≤ fuel →
+      off % 4 = 0 →
+      off + 4 * wordsRem = atom.bytes.length →
       (atom.bytes.drop off).length = 4 * wordsRem →
       (slice.drop off).length = 4 * wordsRem →
       fastCodeWordsSorted atom.id pl base fuel wordsRem off
         (dropRelocsBefore off atom.relocs) (atom.bytes.drop off) (slice.drop off) =
       codeAtomRealizesWords atom pl base wordsRem off (atom.bytes.drop off) (slice.drop off)
-  | 0, wordsRem, _, hle, _, _ => by
+  | 0, wordsRem, _, hle, _, _, _, _ => by
     have hw : wordsRem = 0 := by omega
     subst hw; rfl
-  | _ + 1, 0, _, _, _, _ => rfl
-  | fuel + 1, m + 1, off, hle, hca, hcs => by
+  | _ + 1, 0, _, _, _, _, _, _ => rfl
+  | fuel + 1, m + 1, off, hle, hoff4, hlen, hca, hcs => by
     change fastCodeWordsSortedStep atom.id pl base
       (fastCodeWordsSorted atom.id pl base fuel) (m + 1) off
       (dropRelocsBefore off atom.relocs) (atom.bytes.drop off) (slice.drop off) = _
     unfold fastCodeWordsSortedStep
     dsimp only
-    have hhead := headRelocAtFor_dropRelocsBeforeFor_eq (off := off) hnd
     cases hd : dropRelocsBeforeFor arm64RelocArch off atom.relocs with
     | nil =>
       have hd' : dropRelocsBefore off atom.relocs = [] := hd
@@ -936,39 +1024,39 @@ private theorem fastCodeWordsSorted_eq (atom : CodeAtom) (pl : LinkPlacement) (b
     | cons r rest =>
       have hd' : dropRelocsBefore off atom.relocs = r :: rest := hd
       rw [hd']
-      rw [hd] at hhead
-      have hd4a : (atom.bytes.drop off).drop 4 = atom.bytes.drop (off + 4) := by
-        rw [List.drop_drop, Nat.add_comm]
-      have hd4s : (slice.drop off).drop 4 = slice.drop (off + 4) := by
-        rw [List.drop_drop, Nat.add_comm]
-      have hcur4 : dropRelocsBefore (off + 4) (r :: rest) =
-          dropRelocsBefore (off + 4) atom.relocs := by
-        change dropRelocsBeforeFor arm64RelocArch (off + 4) (r :: rest) =
-          dropRelocsBeforeFor arm64RelocArch (off + 4) atom.relocs
-        rw [← hd, dropRelocsBeforeFor_idem_le (by omega)]
       dsimp only
-      cases hbeq : Nat.beq r.offset off
-      · change @Bool.rec (fun _ => Option RelocSite) none (some r) (Nat.beq r.offset off) =
-            relocSiteAt atom.relocs off at hhead
-        rw [hbeq] at hhead
-        have hn0 : relocSiteAt atom.relocs off = none := hhead.symm
-        dsimp only
-        rw [withNat_eq, matchWord4AndCont_eq _ (by omega) (by omega), hcur4, hd4a, hd4s]
-        rw [fastCodeWordsSorted_eq atom pl base slice hnd fuel m (off + 4) (by omega)
-          (by rw [← hd4a, List.length_drop]; omega)
-          (by rw [← hd4s, List.length_drop]; omega)]
-        cases m with
-        | zero => simp [codeAtomRealizesWords, hn0]
-        | succ k' =>
-          have hra : relaxableAdrpAddAt atom off = none := by unfold relaxableAdrpAddAt; rw [hn0]
-          have hrg : relaxableGotPairAt atom off = none := by unfold relaxableGotPairAt; rw [hn0]
-          have hrt : relaxableTlsIePairAt atom off = none := by unfold relaxableTlsIePairAt; rw [hn0]
-          simp [codeAtomRealizesWords, hra, hrg, hrt, hn0, hd4a, hd4s]
-      · change @Bool.rec (fun _ => Option RelocSite) none (some r) (Nat.beq r.offset off) =
-            relocSiteAt atom.relocs off at hhead
-        rw [hbeq] at hhead
-        have hr0 : relocSiteAt atom.relocs off = some r := hhead.symm
-        cases m with
+      rw [withNat_eq]
+      have hge : off ≤ r.offset := head_ge_of_dropRelocsBeforeFor hd
+      have hrmem : r ∈ atom.relocs := mem_of_dropRelocsBefore (by rw [hd']; exact List.mem_cons_self)
+      obtain ⟨hrmod, hrbnd⟩ := hall r hrmem
+      have hprocess :
+          ∀ (m1 : Nat), m1 ≤ m → r.offset + 4 * (m1 + 1) = atom.bytes.length →
+            (atom.bytes.drop r.offset).length = 4 * (m1 + 1) →
+            (slice.drop r.offset).length = 4 * (m1 + 1) →
+            processCodeRelocAt atom.id pl base (fastCodeWordsSorted atom.id pl base fuel)
+              m1 r.offset r (r :: rest) (atom.bytes.drop r.offset) (slice.drop r.offset) =
+            codeAtomRealizesWords atom pl base (m1 + 1) r.offset
+              (atom.bytes.drop r.offset) (slice.drop r.offset) := by
+        intro m1 hm1 hlen1 hca1 hcs1
+        have hdrop_r : dropRelocsBefore r.offset atom.relocs = r :: rest := by
+          change dropRelocsBeforeFor arm64RelocArch r.offset atom.relocs = r :: rest
+          rw [← dropRelocsBeforeFor_idem_le (arch := arm64RelocArch) hge atom.relocs, hd]
+          change @Bool.rec (fun _ => List RelocSite) (r :: rest)
+            (dropRelocsBeforeFor arm64RelocArch r.offset rest) (Nat.blt r.offset r.offset) = r :: rest
+          have : Nat.blt r.offset r.offset = false := by
+            cases h : Nat.blt r.offset r.offset
+            · rfl
+            · have := nat_lt_of_blt_eq_true h; omega
+          rw [this]
+        have hr0 : relocSiteAt atom.relocs r.offset = some r := by
+          have hh := headRelocAtFor_dropRelocsBeforeFor_eq (off := r.offset) hnd
+          change headRelocAt r.offset (dropRelocsBefore r.offset atom.relocs) = _ at hh
+          rw [hdrop_r] at hh
+          change @Bool.rec (fun _ => Option RelocSite) none (some r) (Nat.beq r.offset r.offset) = _ at hh
+          rw [Nat.beq_refl] at hh
+          exact hh.symm
+        unfold processCodeRelocAt
+        cases m1 with
         | zero =>
           dsimp only
           simp only [withBV64_eq, withBV32_eq, fastSingleRelocRealizesWord_eq]
@@ -976,24 +1064,64 @@ private theorem fastCodeWordsSorted_eq (atom : CodeAtom) (pl : LinkPlacement) (b
           rw [hr0, headWord4_eq_word32_zero, headWord4_eq_word32_zero]
           rfl
         | succ k' =>
+          have hd4a : (atom.bytes.drop r.offset).drop 4 = atom.bytes.drop (r.offset + 4) := by
+            rw [List.drop_drop, Nat.add_comm]
+          have hd4s : (slice.drop r.offset).drop 4 = slice.drop (r.offset + 4) := by
+            rw [List.drop_drop, Nat.add_comm]
+          have hd8a : (atom.bytes.drop (r.offset + 4)).drop 4 = atom.bytes.drop (r.offset + 8) := by
+            rw [List.drop_drop, Nat.add_assoc]
+          have hd8s : (slice.drop (r.offset + 4)).drop 4 = slice.drop (r.offset + 8) := by
+            rw [List.drop_drop, Nat.add_assoc]
+          have hcur4 : dropRelocsBefore (r.offset + 4) (r :: rest) =
+              dropRelocsBefore (r.offset + 4) atom.relocs := by
+            change dropRelocsBeforeFor arm64RelocArch (r.offset + 4) (r :: rest) =
+              dropRelocsBeforeFor arm64RelocArch (r.offset + 4) atom.relocs
+            rw [← hdrop_r, dropRelocsBeforeFor_idem_le (by omega)]
+          have hcur8 : dropRelocsBefore (r.offset + 8) (dropRelocsBefore (r.offset + 4) atom.relocs) =
+              dropRelocsBefore (r.offset + 8) atom.relocs :=
+            dropRelocsBeforeFor_idem_le (by omega) _
           dsimp only
           simp only [withBV64_eq, withBV32_eq, withList_eq, withNat_eq, drop4B_eq_drop, hd4a, hd4s, hcur4]
-          have hd8a : (atom.bytes.drop (off + 4)).drop 4 = atom.bytes.drop (off + 8) := by
-            rw [List.drop_drop, Nat.add_assoc]
-          have hd8s : (slice.drop (off + 4)).drop 4 = slice.drop (off + 8) := by
-            rw [List.drop_drop, Nat.add_assoc]
-          have hcur8 : dropRelocsBefore (off + 8) (dropRelocsBefore (off + 4) atom.relocs) =
-              dropRelocsBefore (off + 8) atom.relocs :=
-            dropRelocsBeforeFor_idem_le (by omega) _
-          refine stepRelocPair_eq atom pl base slice k' off hr0.symm
+          refine stepRelocPair_eq atom pl base slice k' r.offset hr0.symm
             (headRelocAtFor_dropRelocsBeforeFor_eq hnd) ?_ ?_
           · rw [hd8a, hd8s, hcur8]
-            exact fastCodeWordsSorted_eq atom pl base slice hnd fuel k' (off + 8) (by omega)
+            exact fastCodeWordsSorted_eq atom pl base slice hnd hall fuel k' (r.offset + 8)
+              (by omega) (by omega) (by omega)
               (by rw [← hd8a, ← hd4a, List.length_drop, List.length_drop]; omega)
               (by rw [← hd8s, ← hd4s, List.length_drop, List.length_drop]; omega)
-          · exact fastCodeWordsSorted_eq atom pl base slice hnd fuel (k' + 1) (off + 4) (by omega)
+          · exact fastCodeWordsSorted_eq atom pl base slice hnd hall fuel (k' + 1) (r.offset + 4)
+              (by omega) (by omega) (by omega)
               (by rw [← hd4a, List.length_drop]; omega)
               (by rw [← hd4s, List.length_drop]; omega)
+      cases hbeq : Nat.beq r.offset off
+      · dsimp only
+        rw [withNat_eq, fastMatchN_eq]
+        have hgap4 : r.offset - off = 4 * ((r.offset - off) / 4) := by omega
+        have hgm : (r.offset - off) / 4 ≤ m := by omega
+        have hnd' := relocsNonDecFor_dropRelocsBeforeFor arm64RelocArch off hnd
+        rw [hd] at hnd'
+        rw [hgap4]
+        refine codeAtomRealizesWords_matchN1Iter4 atom pl base ((r.offset - off) / 4) m off
+          (atom.bytes.drop off) (slice.drop off) _ hgm (by omega) (by omega) ?_ ?_
+        · intro q hq1 hq2
+          change relocSiteAtFor arm64RelocArch atom.relocs q = none
+          rw [← relocSiteAtFor_dropRelocsBeforeFor (arch := arm64RelocArch) hq1 atom.relocs, hd]
+          exact relocSiteAtFor_eq_none_of_lt_head hnd' (by change q < r.offset; omega)
+        · have hsub : off + 4 * ((r.offset - off) / 4) = r.offset := by omega
+          have hdra : (atom.bytes.drop off).drop (4 * ((r.offset - off) / 4)) = atom.bytes.drop r.offset := by
+            rw [List.drop_drop, hsub]
+          have hdrs : (slice.drop off).drop (4 * ((r.offset - off) / 4)) = slice.drop r.offset := by
+            rw [List.drop_drop, hsub]
+          have hm' : m + 1 - (r.offset - off) / 4 = (m - (r.offset - off) / 4) + 1 := by omega
+          rw [withNat_eq, hsub, hdra, hdrs, hm',
+            show 4 * ((r.offset - off) / 4) / 4 = (r.offset - off) / 4 by omega]
+          exact hprocess (m - (r.offset - off) / 4) (by omega) (by omega)
+            (by rw [← hdra, List.length_drop]; omega)
+            (by rw [← hdrs, List.length_drop]; omega)
+      · have hoff_eq : r.offset = off := Nat.eq_of_beq_eq_true hbeq
+        dsimp only
+        rw [← hoff_eq]
+        exact hprocess m (Nat.le_refl _) (by omega) (by rw [hoff_eq]; exact hca) (by rw [hoff_eq]; exact hcs)
 
 @[expose] def fastCodeAtomRealizesSliceWithBaseAndLen (base : BitVec 64) (cLen : Nat)
     (atom : CodeAtom) (pl : LinkPlacement) (slice : List (BitVec 8)) : Bool :=
@@ -1027,20 +1155,27 @@ theorem fastCodeAtomRealizesSlice_eq (atom : CodeAtom) (pl : LinkPlacement)
   · simp [Bool.false_and]
   · cases hs : (slice.length == atom.bytes.length)
     · simp [Bool.false_and]
-    · have hmod : atom.bytes.length % 4 = 0 := beq_iff_eq.mp hc
-      have hslen : slice.length = atom.bytes.length := beq_iff_eq.mp hs
-      cases hnd : relocsNonDec atom.relocs
-      · simp only [Bool.cond_false]
-        have h := fastCodeWordsLoop_eq atom pl (pl.atomAddr atom.id) slice
-          (atom.bytes.length / 4) (atom.bytes.length / 4) 0 (Nat.le_refl _)
-        simp only [List.drop_zero] at h
-        rw [h]
-      · simp only [Bool.cond_true]
-        have h := fastCodeWordsSorted_eq atom pl (pl.atomAddr atom.id) slice hnd
-          (atom.bytes.length / 4) (atom.bytes.length / 4) 0 (Nat.le_refl _)
-          (by simp; omega) (by simp; omega)
-        simp only [List.drop_zero] at h
-        rw [h]
+    · cases hall : atom.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ atom.bytes.length))
+      · simp [Bool.false_and, Bool.and_false]
+      · have hmod : atom.bytes.length % 4 = 0 := beq_iff_eq.mp hc
+        have hslen : slice.length = atom.bytes.length := beq_iff_eq.mp hs
+        have hall' : ∀ r ∈ atom.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ atom.bytes.length := by
+          intro r hr
+          have hmem := List.all_eq_true.mp hall r hr
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hmem
+          exact hmem
+        cases hnd : relocsNonDec atom.relocs
+        · simp only [Bool.cond_false]
+          have h := fastCodeWordsLoop_eq atom pl (pl.atomAddr atom.id) slice
+            (atom.bytes.length / 4) (atom.bytes.length / 4) 0 (Nat.le_refl _)
+          simp only [List.drop_zero] at h
+          rw [h]
+        · simp only [Bool.cond_true]
+          have h := fastCodeWordsSorted_eq atom pl (pl.atomAddr atom.id) slice hnd hall'
+            (atom.bytes.length / 4) (atom.bytes.length / 4) 0 (Nat.le_refl _)
+            (by decide) (by omega) (by simp; omega) (by simp; omega)
+          simp only [List.drop_zero] at h
+          rw [h]
 
 theorem fastCodeAtomRealizesSlice_sound {atom : CodeAtom} {pl : LinkPlacement}
     {slice : List (BitVec 8)}

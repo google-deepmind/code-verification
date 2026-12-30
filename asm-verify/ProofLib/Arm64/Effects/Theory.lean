@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Core.Effects.TheoryCore
+public import ProofLib.Arm64.Process.MtPhysMem
 public import Arm64.Trusted.Process
 
 /-!
@@ -88,12 +89,12 @@ theorem stepsTrace_of_not_running {prog : Program} {s s' : State} {tr : List Eff
   | step h1 _ => exact absurd (step_status_running h1) hnr
 
 /-- A terminated state (`ProcessTerminatedOutcome`) is not `.Running`. -/
-theorem terminated_not_running {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running :=
+theorem terminated_not_running {sf : MtState} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.procStatus ≠ .Running :=
   terminated_not_running_for h
 
 /-- `ProcessTerminatedOutcome` uniquely determines `out`. -/
-theorem terminated_outcome_unique {sf : State} {out1 out2 : ProcessOutcome}
+theorem terminated_outcome_unique {sf : MtState} {out1 out2 : ProcessOutcome}
     (h1 : ProcessTerminatedOutcome sf out1) (h2 : ProcessTerminatedOutcome sf out2) :
     out1 = out2 :=
   terminated_outcome_unique_for h1 h2
@@ -108,43 +109,14 @@ theorem stepReachesTrace_mono {prog : Program} {done1 done2 : State → List Eff
   | here hdone => exact .here (himp _ _ hdone)
   | step hrun hprog _ ih => exact .step hrun hprog ih
 
-private theorem stepReachesTrace_exitsWith_spec {prog : Program}
-    {post : ProcessOutcome → Prop}
-    {tracePost : ProcessOutcome → List Effect → Prop}
-    {s0 sf : State} {pfx tr : List Effect} {out : ProcessOutcome}
-    (hreach : StepReachesTrace prog (fun sf tr =>
-      (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
-    (hsteps : StepsTrace prog s0 sf tr)
-    (hterm : ProcessTerminatedOutcome sf out) :
-    post out ∧ tracePost out (pfx ++ tr) := by
-  induction hreach generalizing tr with
-  | @here s pfx hdone =>
-    rcases hdone with ⟨out', hterm', hp', ht'⟩ | ⟨_, hf⟩
-    · have ⟨heq, htr_nil⟩ := stepsTrace_of_not_running hsteps (terminated_not_running hterm')
-      subst heq; subst htr_nil
-      have hout := terminated_outcome_unique hterm hterm'
-      subst hout
-      simpa using And.intro hp' ht'
-    · exact False.elim hf
-  | @step s pfx hrun _ _ ih =>
-    cases hsteps with
-    | refl _ =>
-      exact absurd hrun (terminated_not_running hterm)
-    | @step _ s2 _ trRest h1 hrest =>
-      have hres := ih s2 h1 hrest
-      simpa [List.append_assoc] using hres
-
-instance instMachineTraceLawsArm64 : MachineTraceLaws arm64Machine where
-  stepsTrace_to_steps := stepsTrace_to_steps
-  steps_to_stepsTrace := steps_to_stepsTrace
-  stepReachesTrace_mono := stepReachesTrace_mono
-  stepReachesTrace_exitsWith_spec := stepReachesTrace_exitsWith_spec
+/-- Unified `MachineTraceLaws` instance for `arm64Machine` (re-exported from `MtPhysMem`). -/
+abbrev instMachineTraceLawsArm64 : MachineTraceLaws arm64Machine :=
+  Arm64.Process.instMachineTraceLawsArm64Mt
 
 /-- Monotonicity of `ProcessRunsTo` in its outcome, OOM, and trace postconditions. -/
-theorem processRunsTo_mono {prog : Program} {s0 : State}
+theorem processRunsTo_mono {prog : Program} {s0 : MtState}
     {post1 post2 : ProcessOutcome → Prop}
-    {oom1 oom2 : State → Prop}
+    {oom1 oom2 : MtState → Prop}
     {tracePost1 tracePost2 : ProcessOutcome → List Effect → Prop}
     (h : ProcessRunsTo prog s0 post1 oom1 tracePost1)
     (hpost : ∀ out, post1 out → post2 out)
@@ -154,13 +126,13 @@ theorem processRunsTo_mono {prog : Program} {s0 : State}
   processRunsTo_mono_for h hpost hoom htr
 
 /-- `ProcessExitsWith` is equivalent to `∃ tr, ProcessExitsWithTrace`. -/
-theorem processExitsWith_iff_exists_trace {prog : Program} {s0 : State} {out : ProcessOutcome} :
+theorem processExitsWith_iff_exists_trace {prog : Program} {s0 : MtState} {out : ProcessOutcome} :
     ProcessExitsWith prog s0 out ↔ ∃ tr, ProcessExitsWithTrace prog s0 out tr :=
   processExitsWith_iff_exists_trace_for (M := arm64Machine)
 
 /-- Every exiting trace `(out, tr)` of a process satisfying
     `ProcessRunsTo prog s0 post (fun _ => False) tracePost` satisfies `post out ∧ tracePost out tr`. -/
-theorem processRunsTo_exitsWithTrace_spec {prog : Program} {s0 : State}
+theorem processRunsTo_exitsWithTrace_spec {prog : Program} {s0 : MtState}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
     {out : ProcessOutcome} {tr : List Effect}
@@ -171,7 +143,7 @@ theorem processRunsTo_exitsWithTrace_spec {prog : Program} {s0 : State}
 
 /-- Every exiting outcome `out` of a process satisfying
     `ProcessRunsTo prog s0 post (fun _ => False) tracePost` satisfies `post out`. -/
-theorem processRunsTo_exitsWith_spec {prog : Program} {s0 : State}
+theorem processRunsTo_exitsWith_spec {prog : Program} {s0 : MtState}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
     {out : ProcessOutcome}
@@ -212,15 +184,39 @@ theorem ctTraceEquiv_iff_demonic_realizations (tr₁ tr₂ : List Effect) :
   match inst with
   | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
   | .b .. | .bl .. | .br .. | .blr .. | .ret ..
-  | .nop | .hint .. | .barrier .. | .msrDitImm ..
+  | .nop | .hint .. | .barrier ..
+  | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
+  | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
+  | .dataProc3 ..
+  | .simdImmShift .. | .simdInsDup .. | .simdThreeSame .. | .simdTwoRegMisc ..
+  | .simdAcrossLanes .. | .simdPermute .. | .simdExt .. | .simdTbl ..
+  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar ..
+  | .simdThreeDiff .. => true
+  | .simdPmull _ is64 .. => !is64
+  | .dataProc2 _ .LSLV _ _ _ | .dataProc2 _ .LSRV _ _ _
+  | .dataProc2 _ .ASRV _ _ _ | .dataProc2 _ .RORV _ _ _ => true
+  | _ => false
+
+/-- Extended `isCtPureNoEff` predicate that additionally includes optional-ISA pure instructions
+    (`CRC32`, 64-bit `PMULL`/`PMULL2`, `FEAT_AES`, `FEAT_SHA1`/`FEAT_SHA256`/`FEAT_SHA512`/
+    `FEAT_SHA3`, `FEAT_RDM`/`FEAT_DotProd` DIT-safe `simdElem`, and DIT-safe `simdScalar`).
+    Under `PSTATE.DIT = 1` AND `instrSupportedBy s.cpu inst = true`, these emit only `[.pc pc]`. -/
+@[expose] def isCtPureNoEffCpu (inst : Instr) : Bool :=
+  isDitCovered inst &&
+  match inst with
+  | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
+  | .b .. | .bl .. | .br .. | .blr .. | .ret ..
+  | .nop | .hint .. | .barrier ..
   | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
   | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
   | .dataProc3 .. | .crc32 ..
   | .simdImmShift .. | .simdInsDup .. | .simdThreeSame .. | .simdTwoRegMisc ..
   | .simdAcrossLanes .. | .simdPermute .. | .simdExt .. | .simdTbl ..
-  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull ..
-  | .simdThreeDiff .. | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg ..
-  | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => true
+  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar ..
+  | .simdThreeDiff .. | .simdPmull ..
+  | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. | .cryptoSha512Reg2 ..
+  | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar ..
+  | .simdElem .. | .simdScalar .. => true
   | .dataProc2 _ .LSLV _ _ _ | .dataProc2 _ .LSRV _ _ _
   | .dataProc2 _ .ASRV _ _ _ | .dataProc2 _ .RORV _ _ _ => true
   | _ => false
@@ -258,6 +254,28 @@ theorem isZeroMemNoSvc_of_isCtPureNoEff {inst : Instr} (h : isCtPureNoEff inst =
 theorem isDitCovered_of_isCtPureNoEff {inst : Instr} (h : isCtPureNoEff inst = true) :
     isDitCovered inst = true := by
   unfold isCtPureNoEff at h
+  exact (Bool.and_eq_true _ _ ▸ h).1
+
+theorem isCtPureNoEffCpu_of_isCtPureNoEff {inst : Instr} (h : isCtPureNoEff inst = true) :
+    isCtPureNoEffCpu inst = true := by
+  unfold isCtPureNoEff at h
+  have h1 := (Bool.and_eq_true _ _ ▸ h).1
+  have h2 := (Bool.and_eq_true _ _ ▸ h).2
+  unfold isCtPureNoEffCpu
+  rw [h1, Bool.true_and]
+  cases inst with
+  | dataProc2 _ op _ _ _ => cases op <;> first | rfl | cases h2
+  | _ => first | rfl | cases h2
+
+theorem isZeroMemNoSvc_of_isCtPureNoEffCpu {inst : Instr} (h : isCtPureNoEffCpu inst = true) :
+    isZeroMemNoSvc inst = true := by
+  unfold isCtPureNoEffCpu at h
+  have h2 := (Bool.and_eq_true _ _ ▸ h).2
+  cases inst <;> first | rfl | cases h2
+
+theorem isDitCovered_of_isCtPureNoEffCpu {inst : Instr} (h : isCtPureNoEffCpu inst = true) :
+    isDitCovered inst = true := by
+  unfold isCtPureNoEffCpu at h
   exact (Bool.and_eq_true _ _ ▸ h).1
 
 theorem instEffectsBase_eq_nil_of_isCtPureNoEff {s s' : State} {inst : Instr}
@@ -301,6 +319,14 @@ theorem instEffectsBase_eq_nil_of_isCtPureNoEff {s s' : State} {inst : Instr}
     change (simdThreeDiffOpTiming size opc == .ditSafe) = true at hdit
     change (if simdThreeDiffOpTiming size opc == .varTime then ([.varTime] : List Effect) else []) = []
     cases ht : simdThreeDiffOpTiming size opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | hint imm =>
+    change isPureNopHint imm = true at hdit
+    change (if isPureNopHint imm then ([] : List Effect) else [.varTime]) = []
+    rw [hdit]; rfl
+  | simdPmull _ is64 _ _ _ =>
+    cases is64
+    · rfl
+    · cases h2
   | _ =>
     first | rfl | cases h2
 
@@ -336,9 +362,25 @@ theorem memAccessBytes_instEffects_zero_of_isZeroMemNoSvc {s s' : State} {inst :
   cases inst with
   | dataProc2 w op rd rn rm =>
     cases op <;> rfl
-  | sysReg _ _ _ | fmovGprVec _ _ _ _ _ _
-  | simdInsDup _ _ _ _ _ _ | simdPermute _ _ _ _ _ _ | simdExt _ _ _ _ _ =>
+  | sysReg isRead sysreg rt =>
+    cases isRead
+    · simp only [instEffectsBase, Bool.false_eq_true, ↓reduceIte]
+      split
+      · rfl
+      · exact memAccessBytes_ite_varTime_r _
+    · simp only [instEffectsBase, ↓reduceIte]
+      exact memAccessBytes_ite_varTime_r _
+  | hint _ | fmovGprVec _ _ _ _ _ _
+  | simdInsDup _ _ _ _ _ _ | simdPermute _ _ _ _ _ _ | simdExt _ _ _ _ _
+  | msrDitImm _ | crc32 _ _ _ _ _ | simdPmull _ _ _ _ _ | aes _ _ _
+  | cryptoSha512Reg2 _ _ | cryptoSha3FourReg _ _ _ _ _ | cryptoXar _ _ _ _ =>
     exact memAccessBytes_ite_varTime_r _
+  | cryptoSha2Reg _ _ _ | cryptoSha3Reg _ _ _ _ =>
+    dsimp only [instEffectsBase]
+    repeat (first | exact memAccessBytes_ite_varTime_l _ | (split; · rfl))
+  | cryptoSha512Reg3 _ _ _ _ =>
+    dsimp only [instEffectsBase]
+    split <;> exact memAccessBytes_ite_varTime_r _
   | simdImmShift _ _ _ _ _ _ _
   | simdThreeSame _ _ _ _ _ _ _ | simdTwoRegMisc _ _ _ _ _ _
   | simdAcrossLanes _ _ _ _ _ _ | simdThreeDiff _ _ _ _ _ _ _
@@ -372,9 +414,25 @@ theorem syscallTrace_instEffects_nil_of_isZeroMemNoSvc {s s' : State} {inst : In
   cases inst with
   | dataProc2 w op rd rn rm =>
     cases op <;> rfl
-  | sysReg _ _ _ | fmovGprVec _ _ _ _ _ _
-  | simdInsDup _ _ _ _ _ _ | simdPermute _ _ _ _ _ _ | simdExt _ _ _ _ _ =>
+  | sysReg isRead sysreg rt =>
+    cases isRead
+    · simp only [instEffectsBase, Bool.false_eq_true, ↓reduceIte]
+      split
+      · rfl
+      · exact syscallTrace_ite_varTime_r _
+    · simp only [instEffectsBase, ↓reduceIte]
+      exact syscallTrace_ite_varTime_r _
+  | hint _ | fmovGprVec _ _ _ _ _ _
+  | simdInsDup _ _ _ _ _ _ | simdPermute _ _ _ _ _ _ | simdExt _ _ _ _ _
+  | msrDitImm _ | crc32 _ _ _ _ _ | simdPmull _ _ _ _ _ | aes _ _ _
+  | cryptoSha512Reg2 _ _ | cryptoSha3FourReg _ _ _ _ _ | cryptoXar _ _ _ _ =>
     exact syscallTrace_ite_varTime_r _
+  | cryptoSha2Reg _ _ _ | cryptoSha3Reg _ _ _ _ =>
+    dsimp only [instEffectsBase]
+    repeat (first | exact syscallTrace_ite_varTime_l _ | (split; · rfl))
+  | cryptoSha512Reg3 _ _ _ _ =>
+    dsimp only [instEffectsBase]
+    split <;> exact syscallTrace_ite_varTime_r _
   | simdImmShift _ _ _ _ _ _ _
   | simdThreeSame _ _ _ _ _ _ _ | simdTwoRegMisc _ _ _ _ _ _
   | simdAcrossLanes _ _ _ _ _ _ | simdThreeDiff _ _ _ _ _ _ _
@@ -436,6 +494,14 @@ theorem loadState_public_eq {img : ElfImage} {i₁ i₂ : ProcessInputs} {s0₁ 
     subst hs1; subst hs2
     simp [hargv, henvp, hexecfn, hinit, initialMappedStackBytes]
 
+private theorem arm64_loadState_ok_iff (img : ElfImage) (inputs : ProcessInputs) (ms0 : MtState) :
+    arm64Machine.loadState img inputs = .ok ms0 ↔
+      ∃ s0, img.loadState inputs = .ok s0 ∧ ms0 = MtState.ofSingle s0 := by
+  change (img.loadState inputs).map MtState.ofSingle = .ok ms0 ↔ _
+  cases img.loadState inputs with
+  | error e => simp [Except.map]
+  | ok s0 => simp [Except.map, eq_comm]
+
 /-- Whole-binary observational syscall-trace equivalence reduction: if two binaries both load and
     satisfy `ProcessRunsTo` producing the same logical `syscallTrace` (`syscOf inputs`) and
     identical observable outcomes (`outPost inputs`), then `ElfSyscallEquiv` holds. -/
@@ -444,15 +510,20 @@ theorem elfSyscallEquiv_of_runsTo
     {img₁ img₂ : ElfImage}
     {outPost : ProcessInputs → ProcessOutcome → Prop}
     {syscOf : ProcessInputs → List SyscallEvent}
+    {cpuPre : CpuProfile → Prop}
     (hparse₁ : ElfImage.parse elf₁ = .ok img₁)
     (hparse₂ : ElfImage.parse elf₂ = .ok img₂)
-    (hload₁ : ∀ inputs, valid inputs → ∃ s0, img₁.loadState inputs = .ok s0)
-    (hload₂ : ∀ inputs, valid inputs → ∃ s0, img₂.loadState inputs = .ok s0)
-    (hrun₁ : ∀ inputs s0, valid inputs → img₁.loadState inputs = .ok s0 →
-      ProcessRunsTo Program.pureMem s0 (outPost inputs) (fun _ => False)
+    (hload₁ : ∀ cpu, cpuPre cpu → ∀ inputs, valid inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0, img₁.loadState inputs cpu = .ok s0)
+    (hload₂ : ∀ cpu, cpuPre cpu → ∀ inputs, valid inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0, img₂.loadState inputs cpu = .ok s0)
+    (hrun₁ : ∀ cpu, cpuPre cpu → ∀ inputs s0, valid inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img₁.loadState inputs cpu = .ok s0 →
+      ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (outPost inputs) (fun _ => False)
         (fun _ tr => syscallTrace tr = syscOf inputs))
-    (hrun₂ : ∀ inputs s0, valid inputs → img₂.loadState inputs = .ok s0 →
-      ProcessRunsTo Program.pureMem s0 (outPost inputs) (fun _ => False)
+    (hrun₂ : ∀ cpu, cpuPre cpu → ∀ inputs s0, valid inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img₂.loadState inputs cpu = .ok s0 →
+      ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (outPost inputs) (fun _ => False)
         (fun _ tr => syscallTrace tr = syscOf inputs))
     (hobs_eq : ∀ inputs out₁ out₂, valid inputs → outPost inputs out₁ → outPost inputs out₂ →
       out₁.exitCode = out₂.exitCode ∧
@@ -460,9 +531,20 @@ theorem elfSyscallEquiv_of_runsTo
       out₁.stdout = out₂.stdout ∧
       out₁.stderr = out₂.stderr ∧
       out₁.fs.entries = out₂.fs.entries) :
-    ElfSyscallEquiv elf₁ elf₂ valid :=
-  elfSyscallEquivFor_of_runsTo (M := arm64Machine) (prog := Program.pureMem) rfl
-    hparse₁ hparse₂ hload₁ hload₂ hrun₁ hrun₂ hobs_eq
+    ElfSyscallEquiv elf₁ elf₂ valid Program.pureMem cpuPre := by
+  refine ⟨img₁, img₂, hparse₁, hparse₂, fun cpu hcpu inputs hv hauxv => ?_⟩
+  obtain ⟨s₁, hs₁⟩ := hload₁ cpu hcpu inputs hv hauxv
+  obtain ⟨s₂, hs₂⟩ := hload₂ cpu hcpu inputs hv hauxv
+  have hr₁ := hrun₁ cpu hcpu inputs s₁ hv hauxv hs₁
+  have hr₂ := hrun₂ cpu hcpu inputs s₂ hv hauxv hs₂
+  refine ⟨s₁, s₂, hs₁, hs₂,
+    processRunsTo_mono_for hr₁ (fun _ _ => trivial) (fun _ h => h) (fun _ _ _ _ => trivial),
+    processRunsTo_mono_for hr₂ (fun _ _ => trivial) (fun _ h => h) (fun _ _ _ _ => trivial),
+    fun out₁ tr₁ out₂ tr₂ hex₁ hex₂ => ?_⟩
+  obtain ⟨ho₁, hs₁'⟩ := processRunsTo_exitsWithTrace_spec_for hr₁ hex₁
+  obtain ⟨ho₂, hs₂'⟩ := processRunsTo_exitsWithTrace_spec_for hr₂ hex₂
+  obtain ⟨he, hsig, hout, herr, hfs⟩ := hobs_eq inputs out₁ out₂ hv ho₁ ho₂
+  exact ⟨hs₁'.trans hs₂'.symm, he, hsig, hout, herr, hfs⟩
 
 end AtomSep.Effects
 

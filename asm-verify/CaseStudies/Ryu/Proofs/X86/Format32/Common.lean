@@ -108,6 +108,40 @@ theorem Fmt32OutSpec.withBuf {x ab sign buf buf' d k} (h : Fmt32OutSpec x ab sig
     (hLen : buf'.length = ryuBufferBytes) (hSignBuf : buf'.take sign.toNat = signBytes sign) : Fmt32OutSpec x ab sign buf' d k :=
   ⟨h.hBound, hLen, h.hd1, h.hd2, h.hkLo, h.hkHi, hSignBuf, h.hRend⟩
 
+/-- Continuation contract for the pretty-printer dispatcher at `B58`. -/
+abbrev Fmt32PrettyCont (runCfg : X86.RunCfg) (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (tls : Option (BitVec 64)) (x : BitVec 32) (p : BitVec 64) (ab : AllocaId → BitVec 64)
+    (s1 s2 : BitVec 64) (sign : Bool) (buf : List (BitVec 8)) (d : Nat) (k : Int) : Prop :=
+  ∀ (u4 u5 : BitVec 64),
+    (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+      fmt32Wp runCfg pl ctx tls x p ab 58 [.int .w64 (BitVec.ofNat 64 (decimalLength d)), .int .w64 (BitVec.ofNat 64 d),
+        .int .w64 (BitVec.zeroExtend 64 (BitVec.ofInt 32 k)), .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 (BitVec.ofNat 64 sign.toNat)]
+
+/-- Continuation contract for the Step 4 common branch at `B35`. -/
+abbrev Fmt32CommonCont (runCfg : X86.RunCfg) (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (tls : Option (BitVec 64)) (x : BitVec 32) (p : BitVec 64) (ab : AllocaId → BitVec 64)
+    (s1 s2 : BitVec 64) (sign : Bool) (buf : List (BitVec 8)) (s : F2DStep3) : Prop :=
+  ∀ {vrRaw vmRaw e10Raw lrdRaw vpRaw : BitVec 64},
+    s.vmTz = false ∧ s.vrTz = false → s.vr < 2 ^ 32 → s.vp < 2 ^ 32 → s.vm < 2 ^ 32 → s.lrd < 10 →
+    BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr → BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp →
+    BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm → BitVec.truncate 32 e10Raw = BitVec.ofInt 32 s.e10 →
+    BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 s.lrd →
+    (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+      fmt32Wp runCfg pl ctx tls x p ab 35 [.int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw]
+
+/-- Continuation contract for the Step 4 general branch at `B42`. -/
+abbrev Fmt32GeneralCont (runCfg : X86.RunCfg) (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (tls : Option (BitVec 64)) (x : BitVec 32) (p : BitVec 64) (ab : AllocaId → BitVec 64)
+    (s1 s2 : BitVec 64) (sign : Bool) (buf : List (BitVec 8)) (s : F2DStep3) (acceptBounds : Bool) : Prop :=
+  ∀ {vrTzRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw vpRaw notAccRaw : BitVec 64},
+    (s.vmTz = true ∨ s.vrTz = true) → s.Sane → s.vr < 2 ^ 32 → s.vp < 2 ^ 32 → s.vm < 2 ^ 32 → s.lrd < 10 →
+    BitVec.truncate 8 vrTzRaw = (if s.vrTz then 1#8 else 0#8) → BitVec.truncate 8 vmTzRaw = (if s.vmTz then 1#8 else 0#8) →
+    BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr → BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp →
+    BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm → BitVec.truncate 32 e10Raw = BitVec.ofInt 32 s.e10 →
+    BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 s.lrd → ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds →
+    (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
+      fmt32Wp runCfg pl ctx tls x p ab 42 [.int .w64 vrTzRaw, .int .w64 vmTzRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 notAccRaw]
+
 section
 variable {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
 

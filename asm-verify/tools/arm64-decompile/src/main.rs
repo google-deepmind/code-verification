@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+/// Deprecated single-variant lifting mode (only `fn` exists; kept for downstream CLI compatibility).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Mode {
     Fn,
@@ -55,7 +56,7 @@ struct Cli {
     /// Filter `--config` targets by `atom`, `fn_name`, or output stem (repeatable).
     #[arg(long)]
     only: Vec<String>,
-    /// Lifting mode: `fn` (stack frames, spills, allocas, calls, SIMD).
+    /// Deprecated no-op lifting mode (only `fn` exists; kept for downstream CLI compatibility).
     #[arg(long, value_enum, default_value_t = Mode::Fn)]
     mode: Mode,
     /// Path to generated `*Atoms.lean` file.
@@ -191,6 +192,11 @@ struct Cli {
     /// `--v4-atom-bridge` (repeatable).
     #[arg(long = "v4-dead-offset", value_name = "OFF")]
     v4_dead_offsets: Vec<String>,
+    /// Optional explicit AArch64 CPU feature (`aes`, `pmull`, `sha256`, `sha512`, `sha3`,
+    /// `crc32`, `rdm`, `lse`, `fp16`, `dotprod`, `lrcpc`, `lrcpc2`, `dit`) for
+    /// `--v4-atom-bridge` `reqCpu` (repeatable; merged with auto-inferred features).
+    #[arg(long = "v4-req-cpu", value_name = "FEAT")]
+    v4_req_cpu: Vec<String>,
     /// V4 ABI flavor (`sysv`, `fixed_x18`, `go` / `go_internal`; default: `sysv`).
     #[arg(long = "v4-abi", value_name = "ABI")]
     v4_abi: Option<String>,
@@ -256,19 +262,6 @@ struct Cli {
     /// in generated proof skeletons (`--mode fn`, requires `--emit-skeleton` or `--skeleton-out`).
     #[arg(long, default_value_t = false)]
     bv_oracle: bool,
-    /// Run concrete `IrFn` trace mining + Z3 Houdini loop-invariant synthesis (`--mode fn`).
-    /// When combined with `--emit-skeleton` / `--skeleton-out`, injects surviving Z3-inductive
-    /// invariants and termination measures into the emitted proof skeleton; when passed standalone
-    /// (without `--out` / `--emit-skeleton`), prints the Markdown synthesis report.
-    #[arg(long, default_value_t = false)]
-    synth_invariants: bool,
-    /// Write machine-readable JSON loop-invariant synthesis report to `<PATH>`
-    /// (implies `--synth-invariants`).
-    #[arg(long)]
-    synth_json: Option<PathBuf>,
-    /// Disable Z3 Houdini pre-filtering in `--synth-invariants` (trace-only mode).
-    #[arg(long, default_value_t = false)]
-    no_z3: bool,
     /// Function symbol / source name to match inside `--dwarf` (default: atom debugName / ident).
     #[arg(long)]
     dwarf_fn: Option<String>,
@@ -930,6 +923,7 @@ fn target_to_cli(
             .into_iter()
             .map(|o| format!("0x{o:x}"))
             .collect(),
+        v4_req_cpu: t.v4_req_cpu,
         v4_abi: cli_v4_abi.map(str::to_string).or_else(|| match t.v4_abi {
             vdec_core::call_conv::AbiFlavor::Sysv => None,
             vdec_core::call_conv::AbiFlavor::FixedX18 => Some("fixed_x18".to_string()),
@@ -951,9 +945,6 @@ fn target_to_cli(
         split_arms: t.split_arms,
         max_arms: t.max_arms,
         bv_oracle: false,
-        synth_invariants: false,
-        synth_json: None,
-        no_z3: false,
         dwarf_fn: t.dwarf_fn,
         names: t.names,
         layout_json,
@@ -1068,6 +1059,7 @@ fn equiv_target_to_cli(
         v4_max_callee_stack: None,
         v4_callee_stacks: Vec::new(),
         v4_dead_offsets: Vec::new(),
+        v4_req_cpu: Vec::new(),
         v4_abi: None,
         no_go_wb_cold: false,
         list: false,
@@ -1084,9 +1076,6 @@ fn equiv_target_to_cli(
         split_arms: None,
         max_arms: arm_split::DEFAULT_MAX_ARMS,
         bv_oracle: false,
-        synth_invariants: false,
-        synth_json: None,
-        no_z3: false,
         dwarf_fn: None,
         names: None,
         layout_json: None,
@@ -1243,7 +1232,6 @@ fn load_crate_shared_lenses_hints(
     if layout_json_path.is_some() || !struct_specs.is_empty() {
         let (overrides, _) =
             dwarf_hints::resolve_hints_with_warnings(&dwarf_hints::HintInputs {
-                dwarf_path: None,
                 dwarf_paths: &[],
                 auto_dwarf_paths: &[],
                 dwarf_fn: None,
@@ -1476,7 +1464,6 @@ fn run_plan(cli: &Cli, cache: &mut BatchCache) -> Result<()> {
 
     let (global_hints, hint_warnings) =
         dwarf_hints::resolve_hints_with_warnings(&dwarf_hints::HintInputs {
-            dwarf_path: None,
             dwarf_paths: &cli.dwarf_paths,
             auto_dwarf_paths: &discovered_dwarf_paths,
             dwarf_fn: None,
@@ -2001,7 +1988,6 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
             || cli.names.is_some()
         {
             dwarf_hints::resolve_hints_with_warnings(&dwarf_hints::HintInputs {
-                dwarf_path: None,
                 dwarf_paths: &cli.dwarf_paths,
                 auto_dwarf_paths: &auto_dwarf,
                 dwarf_fn: cli.dwarf_fn.as_deref(),
@@ -2771,6 +2757,12 @@ fn run_v4_outputs(cli: &Cli) -> Result<Vec<PathBuf>> {
         } else {
             None
         };
+        let mut req_cpu = vdec_arm64::Arm64CpuProfileReq::default();
+        for feat in &cli.v4_req_cpu {
+            req_cpu
+                .add_feature_name(feat)
+                .map_err(|msg| anyhow::anyhow!("invalid --v4-req-cpu: {msg}"))?;
+        }
         let ab_cfg = vdec_core::emit_v4::AtomBridgeEmitConfig {
             namespace: namespace.clone(),
             fn_ident: fn_name.clone(),
@@ -2795,6 +2787,7 @@ fn run_v4_outputs(cli: &Cli) -> Result<Vec<PathBuf>> {
             callee_stacks,
             target_ref_by_off,
             abi_flavor,
+            req_cpu,
         };
         let emitted = vdec_arm64::emit_arm64_v4_atom_bridge(&lifted, &ab_cfg);
 
@@ -3538,7 +3531,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
             if cli.bv_oracle && !want_skeleton {
                 bail!("--bv-oracle requires --emit-skeleton or --skeleton-out");
             }
-            let want_synth = cli.synth_invariants || cli.synth_json.is_some();
             let effective_emit_high = cli.emit_high || (cli.typed_calls && cli.emit_monadic);
             if cli.typed_calls && !effective_emit_high && !cli.quiet {
                 eprintln!(
@@ -3550,7 +3542,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 || effective_emit_high
                 || cli.emit_lenses
                 || want_skeleton
-                || want_synth
             {
                 let mut cands: Vec<&str> = Vec::new();
                 cands.push(&atom.debug_name);
@@ -3563,7 +3554,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 }
                 let (hints_val, warnings) =
                     dwarf_hints::resolve_hints_with_warnings(&dwarf_hints::HintInputs {
-                        dwarf_path: None,
                         dwarf_paths: &cli.dwarf_paths,
                         auto_dwarf_paths: &discovered_dwarf_paths,
                         dwarf_fn: cli.dwarf_fn.as_deref(),
@@ -3598,7 +3588,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 .or(shared_lenses_imp);
             let use_shared_lenses = shared_lenses_imp.is_some();
 
-            let interproc_hints = if want_skeleton || want_synth {
+            let interproc_hints = if want_skeleton {
                 Some(build_interproc_skeleton_hints(
                     atoms_path,
                     &atoms,
@@ -3617,59 +3607,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 ))
             } else {
                 None
-            };
-
-            let loop_invs: Vec<skeleton_emit::SkeletonLoopInvHint> = if want_synth {
-                let synth_param_names = effective_hints.resolve_param_names(ir.params.len());
-                let mut param_is_ptr = vec![false; ir.params.len()];
-                if let Some(ip) = interproc_hints.as_ref() {
-                    for (idx, acc) in &ip.param_access {
-                        if *idx < param_is_ptr.len() {
-                            param_is_ptr[*idx] =
-                                !matches!(acc, skeleton_emit::SkeletonParamAccess::Scalar);
-                        }
-                    }
-                }
-                let synth_opts = inv_synth::SynthOptions {
-                    dwarf_hints: resolved_hints.as_ref(),
-                    param_names: &synth_param_names,
-                    param_is_ptr: &param_is_ptr,
-                    use_z3: !cli.no_z3,
-                    ..inv_synth::SynthOptions::new(fn_name)
-                };
-                let report = inv_synth::synthesize_fn_invariants(&ir, &synth_opts);
-                if let Some(json_path) = &cli.synth_json {
-                    if let Some(parent) = json_path.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(json_path, inv_synth::format_synth_json(&report))?;
-                }
-                if !cli.quiet {
-                    let total_invs: usize = report.loops.iter().map(|l| l.invariants.len()).sum();
-                    let z3_invs: usize = report
-                        .loops
-                        .iter()
-                        .flat_map(|l| l.invariants.iter())
-                        .filter(|i| i.provenance == inv_synth::InvariantProvenance::Z3Inductive)
-                        .count();
-                    let meas_count: usize =
-                        report.loops.iter().filter(|l| l.measure.is_some()).count();
-                    eprintln!(
-                        "  synth:  {} loop(s), {} invariant(s) ({} Z3-inductive), {} measure(s){}",
-                        report.loops.len(),
-                        total_invs,
-                        z3_invs,
-                        meas_count,
-                        if cli.no_z3 { " [--no-z3]" } else { "" },
-                    );
-                }
-                if !want_skeleton && cli.out.is_none() {
-                    print!("{}", inv_synth::format_synth_markdown(&report));
-                    return Ok(Vec::new());
-                }
-                synth_report_to_skeleton_hints(&report, cli.emit_lenses || use_shared_lenses)
-            } else {
-                Vec::new()
             };
 
             let high_opts = high_emit::HighEmitOptions {
@@ -3875,7 +3812,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                         emit_monadic,
                         resolved_hints.as_ref(),
                         interproc_hints.as_ref(),
-                        &loop_invs,
+                        &[],
                     )
                 }
             };
@@ -4047,38 +3984,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(written_outs)
-}
-
-fn synth_report_to_skeleton_hints(
-    report: &inv_synth::FnSynthReport,
-    lenses_available: bool,
-) -> Vec<skeleton_emit::SkeletonLoopInvHint> {
-    report
-        .loops
-        .iter()
-        .map(|lp| skeleton_emit::SkeletonLoopInvHint {
-            header_block: lp.header_block,
-            state_var_names: lp.state_var_names.clone(),
-            clauses: lp
-                .invariants
-                .iter()
-                .filter(|inv| {
-                    lenses_available
-                        || !matches!(
-                            inv.kind,
-                            inv_synth::CandidateKind::UnchangedStructField { .. }
-                        )
-                })
-                .map(|inv| skeleton_emit::SkeletonInvClause {
-                    lean_prop: inv.lean_prop.clone(),
-                    z3_inductive: inv.provenance == inv_synth::InvariantProvenance::Z3Inductive,
-                    requires_no_wrap: inv.requires_no_wrap,
-                })
-                .collect(),
-            measure_lean: lp.measure.as_ref().map(|m| m.lean_expr.clone()),
-            measure_z3_verified: lp.measure.as_ref().is_some_and(|m| m.z3_verified),
-        })
-        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8943,252 +8848,6 @@ uint64_t dead_cold_helper_2(uint64_t x, uint64_t y) {
             pos_rebal < pos_apply && pos_apply < pos_merge,
             "top_process_pair_callees must preserve exact mach.sym_sigs SymId order (not alphabetical):\n{}",
             ord_skel_src
-        );
-
-        let _ = fs::remove_dir_all(&scratch);
-    }
-
-    #[test]
-    fn w9_1_cli_synth_invariants_and_skeleton_injection() {
-        use std::process::{Command, Stdio};
-
-        let scratch = std::env::temp_dir().join(format!(
-            "arm64_decompile_w91_synth_{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&scratch);
-        let gen_dir = scratch.join("Generated");
-        fs::create_dir_all(&gen_dir).unwrap();
-
-        let c_path = scratch.join("w91_loops.c");
-        let o_path = scratch.join("w91_loops.o");
-        fs::write(
-            &c_path,
-            r#"#include <stdint.h>
-
-void scale_inplace(uint64_t *dst, uint64_t n, uint64_t k) {
-    for (uint64_t i = 0; i < n; ++i) {
-        dst[i] = dst[i] * k;
-    }
-}
-
-struct Counter {
-    uint64_t sum;
-    uint64_t tag;
-};
-
-void accum_counter(struct Counter *ctr, const uint64_t *arr, uint64_t n) {
-    for (uint64_t i = 0; i < n; ++i) {
-        ctr->sum += arr[i];
-    }
-}
-"#,
-        )
-        .unwrap();
-
-        let compiled = test_compile_aarch64_c(
-            &c_path,
-            &o_path,
-            &[
-                "-O2",
-                "-g",
-                "-fno-vectorize",
-                "-fno-slp-vectorize",
-                "-fno-unroll-loops",
-                "-ffunction-sections",
-                "-fdata-sections",
-            ],
-        );
-        if !compiled {
-            let _ = fs::remove_dir_all(&scratch);
-            return;
-        }
-
-        let has_z3 = Command::new("z3")
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-
-        let elf_bytes = fs::read(&o_path).unwrap();
-        let obj = elf2lean::trusted_extractor::parse_c_object("w91_loops.o", elf_bytes)
-            .expect("parse_c_object");
-        let bundle = elf2lean::untrusted_atoms::extract::extract_atoms_from_objects(
-            &[obj],
-            &elf2lean::untrusted_atoms::extract::ExtractOptions::default(),
-        )
-        .expect("extract_atoms_from_objects");
-
-        let atoms_path = gen_dir.join("W91LoopsAtoms.lean");
-        let emit_opts = elf2lean::untrusted_atoms::emit::EmitAtomsOptions {
-            namespace: Some("W91LoopsAtoms".to_string()),
-            ..Default::default()
-        };
-        let emitted = elf2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
-        fs::write(&atoms_path, &emitted.lean_src).unwrap();
-
-        for (fn_sym, stem) in [
-            ("scale_inplace", "ScaleInplace"),
-            ("accum_counter", "AccumCounter"),
-        ] {
-            let decomp_path = gen_dir.join(format!("{}Decomp.lean", stem));
-            let skel_path = gen_dir.join(format!("{}Proof.lean", stem));
-            let json_path = scratch.join(format!("{}_synth.json", fn_sym));
-
-            let cli = Cli::try_parse_from([
-                "arm64-decompile",
-                "--atoms",
-                atoms_path.to_str().unwrap(),
-                "--atom",
-                fn_sym,
-                "--dwarf",
-                o_path.to_str().unwrap(),
-                "--emit-high",
-                "--emit-lenses",
-                "--emit-skeleton",
-                "--skeleton-out",
-                skel_path.to_str().unwrap(),
-                "--out",
-                decomp_path.to_str().unwrap(),
-                "--synth-invariants",
-                "--synth-json",
-                json_path.to_str().unwrap(),
-                "--quiet",
-            ])
-            .unwrap();
-            run(cli).unwrap_or_else(|e| {
-                panic!("--synth-invariants + --emit-skeleton failed for {}: {}", fn_sym, e)
-            });
-
-            let json_text = fs::read_to_string(&json_path).unwrap();
-            let report: serde_json::Value = serde_json::from_str(&json_text).unwrap();
-            assert_eq!(report["fn_name"].as_str(), Some(fn_sym));
-            let loops = report["loops"].as_array().unwrap();
-            assert_eq!(loops.len(), 1, "{} expected 1 natural loop", fn_sym);
-            let lp = &loops[0];
-            assert!(
-                lp["iterations_observed"].as_u64().unwrap() >= 20,
-                "{} expected >= 20 observed iterations",
-                fn_sym
-            );
-            let invs = lp["invariants"].as_array().unwrap();
-            assert!(
-                !invs.is_empty(),
-                "{} expected synthesized invariants in JSON:\n{}",
-                fn_sym,
-                json_text
-            );
-
-            let skel_src = fs::read_to_string(&skel_path).unwrap();
-            assert!(
-                skel_src.contains(&format!("private def {}LoopInv_blk", fn_sym)),
-                "{} skeleton missing {}LoopInv_blk*:\n{}",
-                fn_sym,
-                fn_sym,
-                skel_src
-            );
-            assert!(
-                skel_src.contains(&format!("private def {}LoopMeas_blk", fn_sym)),
-                "{} skeleton missing {}LoopMeas_blk*:\n{}",
-                fn_sym,
-                fn_sym,
-                skel_src
-            );
-            let inv_def_line = skel_src
-                .lines()
-                .find(|l| l.starts_with(&format!("private def {}LoopInv_blk", fn_sym)))
-                .unwrap();
-            assert!(
-                inv_def_line.contains("_0 : "),
-                "{} LoopInv signature must bind `_0` initial-state variables, got: {}",
-                fn_sym,
-                inv_def_line
-            );
-            assert!(
-                skel_src.contains("List RWRegion) → Prop :="),
-                "{} stateful loop template must include `List RWRegion` in state tuple:\n{}",
-                fn_sym,
-                skel_src
-            );
-            assert!(
-                !skel_src.contains("readFieldRW rw "),
-                "{} skeleton must use `readFieldRW <Lens> ro rw <base>` argument order",
-                fn_sym
-            );
-            for forbidden in ["bv_decide", "bv_oracle", "import Z3", "Z3."] {
-                assert!(
-                    !skel_src.contains(forbidden),
-                    "{} skeleton must never contain `{}`:\n{}",
-                    fn_sym,
-                    forbidden,
-                    skel_src
-                );
-            }
-
-            if has_z3 {
-                let has_z3_inv = invs
-                    .iter()
-                    .any(|inv| inv["provenance"].as_str() == Some("Z3Inductive"));
-                assert!(
-                    has_z3_inv,
-                    "{} JSON missing Z3Inductive invariants:\n{}",
-                    fn_sym,
-                    json_text
-                );
-                let meas = &lp["measure"];
-                assert_eq!(
-                    meas["z3_verified"].as_bool(),
-                    Some(true),
-                    "{} measure must be Z3-verified: {}",
-                    fn_sym,
-                    meas
-                );
-                assert_eq!(
-                    meas["lean_expr"].as_str(),
-                    Some("n.toNat"),
-                    "{} expected termination measure `n.toNat`, got: {}",
-                    fn_sym,
-                    meas
-                );
-                assert!(
-                    skel_src.contains("[Houdini-inductive]"),
-                    "{} skeleton missing `[Houdini-inductive]` tag:\n{}",
-                    fn_sym,
-                    skel_src
-                );
-            }
-        }
-
-        // Verify standalone `--synth-invariants --no-z3 --synth-json` (trace-only mode).
-        let noz3_json_path = scratch.join("scale_inplace_noz3.json");
-        let noz3_cli = Cli::try_parse_from([
-            "arm64-decompile",
-            "--atoms",
-            atoms_path.to_str().unwrap(),
-            "--atom",
-            "scale_inplace",
-            "--dwarf",
-            o_path.to_str().unwrap(),
-            "--synth-invariants",
-            "--no-z3",
-            "--synth-json",
-            noz3_json_path.to_str().unwrap(),
-            "--quiet",
-        ])
-        .unwrap();
-        run(noz3_cli).expect("standalone --synth-invariants --no-z3 should succeed");
-        let noz3_json: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&noz3_json_path).unwrap()).unwrap();
-        let noz3_loop = &noz3_json["loops"][0];
-        assert_eq!(noz3_loop["houdini_rounds"].as_u64(), Some(0));
-        assert!(
-            noz3_loop["invariants"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|inv| inv["provenance"].as_str() == Some("TraceOnly")),
-            "--no-z3 should emit only TraceOnly invariants"
         );
 
         let _ = fs::remove_dir_all(&scratch);

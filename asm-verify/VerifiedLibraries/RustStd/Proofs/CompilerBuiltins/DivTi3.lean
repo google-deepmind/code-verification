@@ -11,9 +11,8 @@ module
 
 public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivContracts
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.DivTi3V4
 
 /-!
@@ -32,7 +31,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 
 private theorem u128OfPair_msb (lo hi : BitVec 64) :
     (u128OfPair lo hi).msb = hi.msb := by
@@ -333,12 +332,13 @@ theorem udivti3_atom_ok
   dsimp only [udivti3V4Spec]
   split
   · rename_i nLo nHi dLo dHi
-    dsimp only [udivti3_l2, allocaRes_singleton]
+    have hAlloc : allocaRes udivti3_l2.allocas ab =
+        (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 32 ∗ emp) := rfl
+    rw [hAlloc]
     refine pure_sepConj_elim_left fun hd_ne => ?_
     refine pure_sepConj_elim_left fun hab_bnd => ?_
     refine Entails.trans (sepConj_elim_left _ _) ?_
-    wp_erased_enter
-    wp_erased_pure
+    prog_steps_block
     refine wpOps_call_erased_rule arm64V4Arch divTi3EnvCtx { tlsBase := tp } ab (fun out _ => onExit out)
       (spec := u128DivRemV4Spec) (F := emp) ⟨rfl, rfl, rfl⟩ ?_ fun retVals => ?_
     · dsimp only [envGetList, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
@@ -349,47 +349,12 @@ theorem udivti3_atom_ok
         Option.getD_some, List.map, u128DivRemV4Spec]
       rcases retVals with _ | _
       · refine Entails.trans (sepConj_elim_left _ _) ?_
-        let q := u128OfPair nLo nHi / u128OfPair dLo dHi
-        let r := u128OfPair nLo nHi % u128OfPair dLo dHi
-        let st := memState4
-          ⟨.mut, ⟨ab 0, 8⟩⟩ (leBytes64 (u128Lo q))
-          ⟨.mut, ⟨ab 0 + 8#64, 8⟩⟩ (leBytes64 (u128Hi q))
-          ⟨.mut, ⟨ab 0 + 16#64, 8⟩⟩ (leBytes64 (u128Lo r))
-          ⟨.mut, ⟨ab 0 + 24#64, 8⟩⟩ (leBytes64 (u128Hi r))
-        have hStEq : (ptsToU64 (ab 0) .full (u128Lo q) ∗ ptsToU64 (ab 0 + 8#64) .full (u128Hi q) ∗
-            ptsToU64 (ab 0 + 16#64) .full (u128Lo r) ∗ ptsToU64 (ab 0 + 24#64) .full (u128Hi r)) =
-            Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-          change _ = (ptsToU64 (ab 0) .full (u128Lo q) ∗ (ptsToU64 (ab 0 + 8#64) .full (u128Hi q) ∗
-            (ptsToU64 (ab 0 + 16#64) .full (u128Lo r) ∗ (ptsToU64 (ab 0 + 24#64) .full (u128Hi r) ∗ emp)))) ∗ emp
-          rw [sepConj_emp, sepConj_emp]
-        have hWs : st.WellSized := memStateOfEntries_wellSized _ fun i o bs h => by
-          match i with
-          | 0 => simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 1 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 2 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 3 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | _ + 4 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at h
-        have hNw0 : (ab 0).toNat + 8 ≤ 2 ^ 64 := by omega
-        have hNw1 : (ab 0 + 8#64).toNat + 8 ≤ 2 ^ 64 := by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
         dsimp only
-        rw [hStEq]
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0)
-          rfl hNw0 hWs (by simp) (by simp [MemW.bytes]) ?_
-        rw [loadVal_w64_eq (v := u128Lo q) (by
-          simp only [st, MemState.readSlice, memState4, memStateOfEntries,
-            List.getElem?_cons_zero, MemW.bytes, List.drop_zero]
-          exact List.take_of_length_le (Nat.le_of_eq (length_leBytes64 _)))]
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 1) (off := 0)
-          rfl hNw1 hWs (by simp) (by simp [MemW.bytes]) ?_
-        rw [loadVal_w64_eq (v := u128Hi q) (by
-          simp only [st, MemState.readSlice, memState4, memStateOfEntries,
-            List.getElem?_cons_succ, List.getElem?_cons_zero, MemW.bytes, List.drop_zero]
-          exact List.take_of_length_le (Nat.le_of_eq (length_leBytes64 _)))]
-        wp_erased_steps
-        rw [← hStEq]
+        prog_pure_n 128
+        prog_load
+        prog_pure_n 128
+        prog_load
+        prog_steps
         refine Entails.trans (ptsToU64_quad_to_uninit (ab 0) _ _ _ _) ?_
         refine bupd_mono ?_
         refine pure_sepConj_intro_right ⟨rfl, rfl⟩ ?_
@@ -446,7 +411,9 @@ theorem divti3_atom_ok
   dsimp only [divti3V4Spec]
   split
   · rename_i nLo nHi dLo dHi
-    dsimp only [divti3_l2, allocaRes_singleton]
+    have hAlloc : allocaRes divti3_l2.allocas ab =
+        (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 32 ∗ emp) := rfl
+    rw [hAlloc]
     refine pure_sepConj_elim_left fun hd_ne => ?_
     refine pure_sepConj_elim_left fun hab_bnd => ?_
     refine Entails.trans (sepConj_elim_left _ _) ?_
@@ -459,9 +426,8 @@ theorem divti3_atom_ok
             if BitVec.ult (dLo ^^^ dHi.sshiftRight 63) (dHi.sshiftRight 63) = true then 1#64 else 0#64) ≠ 0#128 := by
       rw [habsD]
       exact abs128_ne_zero hd_ne
-    wp_erased_enter
-    wp_erased_pure
-    simp only [BitVec.zero_or, evalSbb, bv64_ofNat_ite01]
+    prog_steps_block
+    simp only [evalSbb, bv64_ofNat_ite01]
     refine wpOps_call_erased_rule arm64V4Arch divTi3EnvCtx { tlsBase := tp } ab (fun out _ => onExit out)
       (spec := u128DivRemV4Spec) (F := emp) ⟨rfl, rfl, rfl⟩ ?_ fun retVals => ?_
     · dsimp only [envGetList, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
@@ -479,52 +445,13 @@ theorem divti3_atom_ok
           u128OfPair ((dLo ^^^ dHi.sshiftRight 63) - dHi.sshiftRight 63)
             ((dHi ^^^ dHi.sshiftRight 63) - dHi.sshiftRight 63 -
               if BitVec.ult (dLo ^^^ dHi.sshiftRight 63) (dHi.sshiftRight 63) = true then 1#64 else 0#64)
-        let rAbs :=
-          u128OfPair ((nLo ^^^ nHi.sshiftRight 63) - nHi.sshiftRight 63)
-            ((nHi ^^^ nHi.sshiftRight 63) - nHi.sshiftRight 63 -
-              if BitVec.ult (nLo ^^^ nHi.sshiftRight 63) (nHi.sshiftRight 63) = true then 1#64 else 0#64) %
-          u128OfPair ((dLo ^^^ dHi.sshiftRight 63) - dHi.sshiftRight 63)
-            ((dHi ^^^ dHi.sshiftRight 63) - dHi.sshiftRight 63 -
-              if BitVec.ult (dLo ^^^ dHi.sshiftRight 63) (dHi.sshiftRight 63) = true then 1#64 else 0#64)
-        let st := memState4
-          ⟨.mut, ⟨ab 0, 8⟩⟩ (leBytes64 (u128Lo qAbs))
-          ⟨.mut, ⟨ab 0 + 8#64, 8⟩⟩ (leBytes64 (u128Hi qAbs))
-          ⟨.mut, ⟨ab 0 + 16#64, 8⟩⟩ (leBytes64 (u128Lo rAbs))
-          ⟨.mut, ⟨ab 0 + 24#64, 8⟩⟩ (leBytes64 (u128Hi rAbs))
-        have hStEq : (ptsToU64 (ab 0) .full (u128Lo qAbs) ∗ ptsToU64 (ab 0 + 8#64) .full (u128Hi qAbs) ∗
-            ptsToU64 (ab 0 + 16#64) .full (u128Lo rAbs) ∗ ptsToU64 (ab 0 + 24#64) .full (u128Hi rAbs)) =
-            Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-          change _ = (ptsToU64 (ab 0) .full (u128Lo qAbs) ∗ (ptsToU64 (ab 0 + 8#64) .full (u128Hi qAbs) ∗
-            (ptsToU64 (ab 0 + 16#64) .full (u128Lo rAbs) ∗ (ptsToU64 (ab 0 + 24#64) .full (u128Hi rAbs) ∗ emp)))) ∗ emp
-          rw [sepConj_emp, sepConj_emp]
-        have hWs : st.WellSized := memStateOfEntries_wellSized _ fun i o bs h => by
-          match i with
-          | 0 => simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 1 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 2 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | 3 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact length_leBytes64 _
-          | _ + 4 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at h
-        have hNw0 : (ab 0).toNat + 8 ≤ 2 ^ 64 := by omega
-        have hNw1 : (ab 0 + 8#64).toNat + 8 ≤ 2 ^ 64 := by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
         dsimp only
-        rw [hStEq]
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0)
-          rfl hNw0 hWs (by simp) (by simp [MemW.bytes]) ?_
-        rw [loadVal_w64_eq (v := u128Lo qAbs) (by
-          simp only [st, MemState.readSlice, memState4, memStateOfEntries,
-            List.getElem?_cons_zero, MemW.bytes, List.drop_zero]
-          exact List.take_of_length_le (Nat.le_of_eq (length_leBytes64 _)))]
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 1) (off := 0)
-          rfl hNw1 hWs (by simp) (by simp [MemW.bytes]) ?_
-        rw [loadVal_w64_eq (v := u128Hi qAbs) (by
-          simp only [st, MemState.readSlice, memState4, memStateOfEntries,
-            List.getElem?_cons_succ, List.getElem?_cons_zero, MemW.bytes, List.drop_zero]
-          exact List.take_of_length_le (Nat.le_of_eq (length_leBytes64 _)))]
-        wp_erased_steps
-        simp only [evalSbb, bv64_ofNat_ite01, val_ite_w64, Val.ty, ↓reduceIte]
+        prog_pure_n 128
+        prog_load
+        prog_pure_n 128
+        prog_load
+        prog_steps
+        simp only [evalSbb, bv64_ofNat_ite01]
         have hqAbs_eq : qAbs =
             (if (u128OfPair nLo nHi).msb then -(u128OfPair nLo nHi) else u128OfPair nLo nHi) /
             (if (u128OfPair dLo dHi).msb then -(u128OfPair dLo dHi) else u128OfPair dLo dHi) := by
@@ -556,7 +483,6 @@ theorem divti3_atom_ok
           cases nHi.msb <;> cases dHi.msb <;>
             simp only [Bool.xor_false, Bool.xor_true, Bool.false_eq_true, ↓reduceIte] <;>
             exact ⟨rfl, rfl⟩
-        rw [← hStEq]
         refine Entails.trans (ptsToU64_quad_to_uninit (ab 0) _ _ _ _) ?_
         refine bupd_mono ?_
         refine pure_sepConj_intro_right hres ?_

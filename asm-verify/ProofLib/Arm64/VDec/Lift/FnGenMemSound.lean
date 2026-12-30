@@ -80,7 +80,7 @@ theorem liftFnLdrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rw : RegWidth} {mw : MemWidth} {signed : Bool} {rt : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -93,10 +93,10 @@ theorem liftFnLdrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnLdrGen at hlift
   cases ha_m : liftFnAddrMode lay st addr with
@@ -195,9 +195,9 @@ theorem liftFnLdrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       exact framePrivateOwn_mono_env hpres02 hrel.slots_wf
     have hsp_ok : checkMemSPAligned (.ldr rw mw signed rt addr) rb = true :=
       fnStateRel_checkAddrSPAligned hrel addr
-    have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+    have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-        ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+        ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
         (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) := by
       refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -207,10 +207,10 @@ theorem liftFnLdrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok
       (by simp [evalMemReadAddr?]) hlen hfin ?_
     refine Reaches.conseq (Entails.of_eq (show
-      ctx ∗ regsOwn rb' ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+      ctx ∗ regsOwnMon mon rb' ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
         (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) =
-      ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R)
       by sep_perm)) (fun _ => Entails.rfl) ?_
     exact hcont env2 (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R) rb' hrel' hwp2
@@ -219,7 +219,7 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {mw : MemWidth} {rt : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -235,7 +235,7 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnStrGen at hlift
   cases ha_m : liftFnAddrMode lay st addr with
@@ -256,7 +256,7 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
               else (st2.pushEffect (.store mw (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))).writeGpr rn (.ssa wbId .i64)) =
           some st' →
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-          (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
       intro wb_opt valId st2 hwb_eq prV hfin_str
       subst hwb_eq
@@ -289,7 +289,7 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       have hrel3 : FnStateRel pl lay rb0 st3 env2 rb atomBase :=
         ⟨hrel2.depth, hrel2.vdepth, hrel2.slots_len, hrel2.len_eq, hrel2.sp_bound, hrel2.sp_align,
          hrel2.sp_eq, hrel2.sp_range, hrel2.sp_off_align, hrel2.d_saved,
-         hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok⟩
+         hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok, hrel2.excl_ok⟩
       have hrb_fin : ∃ rb',
           evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) (.str mw rt addr) rb =
             some ((evalAddrModePure rb addr).1, encodeMemSizedPure mw (rb.readReg64 rt),
@@ -331,9 +331,9 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       have hsp_ok : checkMemSPAligned (.str mw rt addr) rb = true :=
         fnStateRel_checkAddrSPAligned hrel addr
       rcases hpre with huninit | ⟨oldBs, hold_len, hinit⟩
-      · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-            ctx ∗ regsOwn rb ∗ ptsToUninit (evalAddrModePure rb addr).1 mw.bytes ∗
+            ctx ∗ regsOwnMon mon rb ∗ ptsToUninit (evalAddrModePure rb addr).1 mw.bytes ∗
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) := by
           refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -350,9 +350,9 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
             (ptsTo (evalAddrModePure rb addr).1 .full (encodeMemSizedPure mw (rb.readReg64 rt)) ∗ R)
           by sep_perm)) (fun _ => Entails.rfl) ?_
         exact hcont env2 _ rb' hrel' hwp3
-      · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
             framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-            ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 .full oldBs ∗
+            ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 .full oldBs ∗
             (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env2 st'.nextId st'.slots atomBase ∗ R) := by
           refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -410,7 +410,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt : Reg} {imm : BitVec 64} {addr : AddrMode} {eaOff : Int}
     {st st1 st2 : FnLiftState} {addrId valId : Nat}
-    {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -435,7 +435,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st2.nextId st2.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   let storeOp : Op := .store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
   let newOff : Int := st.spOff + imm.toInt
@@ -463,7 +463,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
   have hrel3 : FnStateRel pl lay rb0 (st2.pushEffect storeOp) env2 rb atomBase :=
     ⟨hrel2.depth, hrel2.vdepth, hrel2.slots_len, hrel2.len_eq, hrel2.sp_bound, hrel2.sp_align,
      hrel2.sp_eq, hrel2.sp_range, hrel2.sp_off_align, hrel2.d_saved,
-     hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok⟩
+     hrel2.gpr_ok, hrel2.vreg_ok, hrel2.slots_wf, hrel2.flags_ok, hrel2.excl_ok⟩
   have hrel' : FnStateRel pl lay rb0 st' env2 (rb.writeReg64 .sp (rb.sp + imm)) atomBase :=
     fnStateRel_setSpOff hrel3 hsp_new ⟨hlo, hhi⟩ hal
   have hpriv_mono : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
@@ -478,9 +478,9 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
     dsimp only [evalMemWrite?, encodeMemSizedPure]
     rw [haddr_eval]; dsimp only [applyAddrWritebackPure]; rw [atomOff_add4]
   rcases hpre with huninit | ⟨oldBs, hold_len, hinit⟩
-  · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+  · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-        ctx ∗ regsOwn rb ∗ ptsToUninit (rb0.sp + BitVec.ofInt 64 eaOff) 8 ∗
+        ctx ∗ regsOwnMon mon rb ∗ ptsToUninit (rb0.sp + BitVec.ofInt 64 eaOff) 8 ∗
         (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env2 st2.nextId st2.slots atomBase ∗ R) := by
       refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -499,9 +499,9 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
         (ptsTo (rb0.sp + BitVec.ofInt 64 eaOff) .full (leBytes64 (rb.readReg64 rt)) ∗ R)
       by sep_perm)) (fun _ => Entails.rfl) ?_
     exact hcont env2 _ _ hrel' hwp3
-  · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+  · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-        ctx ∗ regsOwn rb ∗ ptsTo (rb0.sp + BitVec.ofInt 64 eaOff) .full oldBs ∗
+        ctx ∗ regsOwnMon mon rb ∗ ptsTo (rb0.sp + BitVec.ofInt 64 eaOff) .full oldBs ∗
         (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env2 st2.nextId st2.slots atomBase ∗ R) := by
       refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -548,7 +548,7 @@ theorem liftFnLdpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt1 rt2 : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -561,10 +561,10 @@ theorem liftFnLdpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnLdpGen32 at hlift
   by_cases heq : (rt1 == rt2) = true
@@ -750,9 +750,9 @@ theorem liftFnLdpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             dsimp only [evalMemReadFinish?, decodeMemSizedPure, MemWidth.bytes, rb1]
             simp only [Bool.false_eq_true, ↓reduceIte]
             rw [hwr32, hwr32, atomOff_add4]
-          have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-              ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+              ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 env5 st'.nextId st'.slots atomBase ∗ R) := by
             refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -761,10 +761,10 @@ theorem liftFnLdpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
           refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok had hlen hfin ?_
           refine Reaches.conseq (Entails.of_eq (show
-            ctx ∗ regsOwn ((rb1.writeReg32 rt1 v1).writeReg32 rt2 v2) ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+            ctx ∗ regsOwnMon mon ((rb1.writeReg32 rt1 v1).writeReg32 rt2 v2) ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 env5 st'.nextId st'.slots atomBase ∗ R) =
-            ctx ∗ regsOwn ((rb1.writeReg32 rt1 v1).writeReg32 rt2 v2) ∗
+            ctx ∗ regsOwnMon mon ((rb1.writeReg32 rt1 v1).writeReg32 rt2 v2) ∗
               StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env5 st'.nextId st'.slots atomBase ∗
               (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R)
@@ -777,7 +777,7 @@ theorem liftFnLdpGenSW_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt1 rt2 : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -790,10 +790,10 @@ theorem liftFnLdpGenSW_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
       wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        (ctx ∗ regsOwnMon mon rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnLdpGenSW at hlift
   by_cases heq : (rt1 == rt2) = true
@@ -1003,9 +1003,9 @@ theorem liftFnLdpGenSW_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             dsimp only [evalMemReadFinish?, decodeMemSizedPure, MemWidth.bytes, MachineRegs.writeReg, rb1, v1, v2, lo32, hi32]
             simp only [↓reduceIte]
             rw [atomOff_add4]
-          have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-              ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+              ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 env7 st'.nextId st'.slots atomBase ∗ R) := by
             refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -1014,10 +1014,10 @@ theorem liftFnLdpGenSW_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           refine Reaches.conseq hpre_rw (fun _ => Entails.rfl) ?_
           refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok had hlen hfin ?_
           refine Reaches.conseq (Entails.of_eq (show
-            ctx ∗ regsOwn ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
+            ctx ∗ regsOwnMon mon ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗ ptsTo (evalAddrModePure rb addr).1 dq bs ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 env7 st'.nextId st'.slots atomBase ∗ R) =
-            ctx ∗ regsOwn ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
+            ctx ∗ regsOwnMon mon ((rb1.writeReg64 rt1 v1).writeReg64 rt2 v2) ∗
               StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env7 st'.nextId st'.slots atomBase ∗
               (ptsTo (evalAddrModePure rb addr).1 dq bs ∗ R)
@@ -1050,7 +1050,7 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
     {off : Nat} {rt1 rt2 : Reg} {addr : AddrMode}
-    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {mon : Option (BitVec 64 × Nat)} {rb : MachineRegs}
     {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
     (hvalid : lay.checkValid = true)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -1066,7 +1066,7 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
           framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      (ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnStpGen32 at hlift
   cases hr1 : st.readReg32OrUndef rt1 with
@@ -1156,7 +1156,7 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         have hrelB : FnStateRel pl lay rb0 stB envA rb atomBase :=
           ⟨hrelA.depth, hrelA.vdepth, hrelA.slots_len, hrelA.len_eq, hrelA.sp_bound, hrelA.sp_align,
            hrelA.sp_eq, hrelA.sp_range, hrelA.sp_off_align, hrelA.d_saved,
-           hrelA.gpr_ok, hrelA.vreg_ok, hrelA.slots_wf, hrelA.flags_ok⟩
+           hrelA.gpr_ok, hrelA.vreg_ok, hrelA.slots_wf, hrelA.flags_ok, hrelA.excl_ok⟩
         let rb' := applyAddrWritebackPure rb (evalAddrModePure rb addr).2
         have hrel_fin : FnStateRel pl lay rb0 st' envA rb' atomBase := by
           dsimp only [rb']
@@ -1191,9 +1191,9 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         have hlen8 : (leBytes32 (rb.readReg32 rt1) ++ leBytes32 (rb.readReg32 rt2)).length = 8 := by
           simp [leBytes32]
         rcases hpre with huninit | ⟨oldBs, hold_len, hinit⟩
-        · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-              ctx ∗ regsOwn rb ∗ ptsToUninit (evalAddrModePure rb addr).1 8 ∗
+              ctx ∗ regsOwnMon mon rb ∗ ptsToUninit (evalAddrModePure rb addr).1 8 ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 envA st'.nextId st'.slots atomBase ∗ R) := by
             refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -1212,9 +1212,9 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                 (leBytes32 (rb.readReg32 rt1) ++ leBytes32 (rb.readReg32 rt2)) ∗ R)
             by sep_perm)) (fun _ => Entails.rfl) ?_
           exact hcont envA _ rb' hrel_fin hwpB
-        · have hpre_rw : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        · have hpre_rw : ctx ∗ regsOwnMon mon rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
               framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
-              ctx ∗ regsOwn rb ∗ ptsTo (evalAddrModePure rb addr).1 .full oldBs ∗
+              ctx ∗ regsOwnMon mon rb ∗ ptsTo (evalAddrModePure rb addr).1 .full oldBs ∗
               (StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
                 framePrivateOwn pl lay rb0 envA st'.nextId st'.slots atomBase ∗ R) := by
             refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _

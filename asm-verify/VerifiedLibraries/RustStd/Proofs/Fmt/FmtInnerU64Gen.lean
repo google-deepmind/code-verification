@@ -13,9 +13,7 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.Decimal
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.RustStd.Proofs.Fmt.FmtInnerU64V4
 
@@ -35,7 +33,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure
 
 public section
@@ -92,7 +90,7 @@ private theorem wp_nil_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {env : List Val} {k : List Val → SepProp} {P : SepProp}
     (h : P ⊢ k env) :
     P ⊢ wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit [] env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_nil_erased envCtx { tlsBase := 0#64 } ab onExit env k P h
+  ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) h
 
 private theorem wp_load_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -104,8 +102,8 @@ private theorem wp_load_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest (Val.decodeLE w bs :: env) k) :
     (ptsTo addr dq bs ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.load w addrVar :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_load_erased envCtx { tlsBase := 0#64 } ab onExit w addrVar rest env k
-    P addr dq bs hAddr hLen hRest
+  ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr hLen
+    (by change (ptsTo addr dq bs ∗ P) ⊢ _; rw [sepConj_comm]; exact hRest)
 
 private theorem wp_store_u_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -120,9 +118,9 @@ private theorem wp_store_u_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64
     (ptsToUninit addr n ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.store w addrVar valVar :: rest) env k := by
   subst hLen
-  refine ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_store_uninit_erased envCtx { tlsBase := 0#64 } ab onExit w addrVar valVar rest env k
-    P addr hAddr ?_
-  rw [hVal, Val.encodeLE_decodeLE w hBsLen]
+  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) hAddr ?_
+  change (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ P) ⊢ _
+  rw [hVal, Val.encodeLE_decodeLE w hBsLen, sepConj_comm]
   exact hRest
 
 private theorem wp_umulh_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
@@ -134,7 +132,7 @@ private theorem wp_umulh_e {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
       wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
         (.int .w64 (((vn.zeroExtend 128 * vm.zeroExtend 128) >>> 64).truncate 64) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (Op.isaRaw 10 [v1, v2] :: rest) env k :=
-  ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_umulh_erased envCtx { tlsBase := 0#64 } ab onExit v1 v2 rest env k P vn vm hIns hRest
+  ProofLib.Arm64.V5.wpOps_isaRaw_umulh hIns hRest
 
 private theorem pure_sep_intro {P Q : SepProp} {φ : Prop} (hφ : φ) (hPQ : P ⊢ Q) :
     P ⊢ ⌜φ⌝ ∗ Q :=

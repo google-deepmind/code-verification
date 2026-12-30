@@ -34,6 +34,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendRawVec
 import LibsignalBinary.Proofs.Cli.SpqrSendReloc
 import LibsignalBinary.Proofs.Cli.SpqrSendKemHelpers
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecArmsSimple
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # VDec `States::KeysUnsampled` Arm (`B7..B12`, `B41..B49`, `B508`) (`Cli.SpqrSendVDecArmKU`)
@@ -49,6 +50,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecArmKU
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -367,7 +369,7 @@ private theorem polyEncoderOwn_split_tag64 (block : BitVec 64 → Nat → SepPro
         (pure_sepConj_intro_left hlen Entails.rfl))))
     · refine Entails.trans (by sep_perm : _ ⊢ (ptsToU32 ptr .full tag32 ∗ ptsTo (ptr + 4#64) .full pad0) ∗ _) ?_
       rw [hw_eq]
-      exact Entails.trans (by sep_perm : _ ⊢ ⌜lenP⌝ ∗ _) (pure_sepConj_elim_left fun _ => by sep_perm)
+      sep_perm
   unfold PolyEncoderOwn
   apply sepExists_elim; intro pad0; apply sepExists_elim; intro pad1
   apply pure_sepConj_elim_left; rintro ⟨hbnd, hpad0, hpad1⟩
@@ -1322,7 +1324,7 @@ theorem b7_arm_keysUnsampled_ok
                             rw [show ab 0 + 0x1be0#64 + 16#64 = ab 0 + 0x1bf0#64 by simp only [BitVec.add_assoc]; rfl,
                                 show ab 0 + 0x1be0#64 + 32#64 = ab 0 + 0x1c00#64 by simp only [BitVec.add_assoc]; rfl] at hrejoin
                             sep_rw [hrejoin]
-                            refine pull_5th ?_
+                            refine Entails.trans (by sep_perm : _ ⊢ SpqrByteVecOwn m.Block (ab 0 + 0x12e0#64) .full mac ∗ _) ?_
                             dsimp only [SpqrByteVecOwn, Protocol.DefsLayout.RustVecU8Own]
                             rw [sepExists_sepConj_left]; refine sepExists_elim fun macCap => ?_
                             rw [sepExists_sepConj_left]; refine sepExists_elim fun macPtr => ?_

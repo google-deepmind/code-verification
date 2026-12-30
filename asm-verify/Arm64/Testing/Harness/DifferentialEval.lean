@@ -198,7 +198,7 @@ private def execElfState (s0 : Arm64.State) (maxSteps : Nat) (trace : Bool := fa
 
 /-- Load and execute a static AArch64 `ET_EXEC` ELF file from disk. -/
 private def runElfFile (path : String) (stdinBytes : List (BitVec 8)) (maxSteps : Nat)
-    (trace : Bool) : IO UInt32 := do
+    (trace : Bool) (cpu : CpuProfile := CpuProfile.baseline) : IO UInt32 := do
   let raw ← IO.FS.readBinFile path
   let elfBytes := byteArrayToBitVecList raw
   let img ←
@@ -207,10 +207,16 @@ private def runElfFile (path : String) (stdinBytes : List (BitVec 8)) (maxSteps 
     | .error err =>
       IO.eprintln s!"ELF parse error: {err}"
       return 1
-  let inputs : AsmCore.Process.ProcessInputs :=
+  let baseInputs : AsmCore.Process.ProcessInputs :=
     AsmCore.Process.ProcessInputs.ofStrings (argv := [path]) (stdin := stdinBytes)
+  let inputs : AsmCore.Process.ProcessInputs :=
+    { baseInputs with
+      init := { baseInputs.init with
+        auxv := { baseInputs.init.auxv with
+          hwcap := cpu.hwcap
+          hwcap2 := cpu.hwcap2 } } }
   let s0 ←
-    match Arm64.Process.ElfImage.loadState img inputs with
+    match Arm64.Process.ElfImage.loadState img inputs cpu with
     | .ok s => pure s
     | .error err =>
       IO.eprintln s!"ELF loadState error: {err}"
@@ -245,12 +251,13 @@ private def runElfFile (path : String) (stdinBytes : List (BitVec 8)) (maxSteps 
   | _ => return 1
 
 private structure RunElfOpts where
-  path      : String
-  stdinText : Option String := none
-  stdinFile : Option String := none
-  readStdin : Bool := false
-  maxSteps  : Nat := 500000
-  trace     : Bool := false
+  path       : String
+  stdinText  : Option String := none
+  stdinFile  : Option String := none
+  readStdin  : Bool := false
+  maxSteps   : Nat := 500000
+  trace      : Bool := false
+  cpuProfile : CpuProfile := CpuProfile.baseline
 
 private def parseRunElfArgs (path : String) (rest : List String) : Except String RunElfOpts :=
   go { path := path } rest
@@ -264,6 +271,9 @@ where
       match nStr.toNat? with
       | some n => go { acc with maxSteps := n } tl
       | none   => .error s!"invalid --max-steps value: {nStr}"
+    | "--cpu-profile" :: spec :: tl => do
+      let prof ← parseArm64CpuProfileArg spec
+      go { acc with cpuProfile := prof } tl
     | "--trace" :: tl => go { acc with trace := true } tl
     | flag :: _ => .error s!"unknown flag for --run-elf: {flag}"
 
@@ -280,6 +290,12 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--serve"] =>
     serveLoop
+  | ["--serve", "--cpu-profile", spec] =>
+    match parseArm64CpuProfileArg spec with
+    | .ok prof => serveLoop prof
+    | .error err =>
+      IO.eprintln err
+      return 2
   | "--run-elf" :: path :: rest =>
     match parseRunElfArgs path rest with
     | .error err =>
@@ -296,7 +312,7 @@ def main (args : List String) : IO UInt32 := do
           readAllStdinBytes
         else
           pure []
-      runElfFile opts.path stdinBytes opts.maxSteps opts.trace
+      runElfFile opts.path stdinBytes opts.maxSteps opts.trace opts.cpuProfile
   | ["--dump-suite"] =>
     IO.println (dumpTrustedSuiteJson none)
     return 0

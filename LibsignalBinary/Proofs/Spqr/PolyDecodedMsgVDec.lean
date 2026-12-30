@@ -25,6 +25,8 @@ public import LibsignalBinary.Proofs.Spqr.PolyDecodedMsgBase -- proof-setup: all
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5PolyDecodedMsgDecomp
 import LibsignalBinary.Proofs.Common.V5Kit
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # SPQR v1.6.0 `PolyDecoder::decoded_message` V5 Core Proof (`PolyDecodedMsgVDec`)
@@ -38,6 +40,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.PolyDecodedMsgVDec
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -200,6 +203,154 @@ private theorem dmL2Dead_block (i : Nat) (hnd : dmDeadBids.contains i = false) :
   | none => rfl
   | some b => simp only [Option.map_some, markDeadBlock, hnd, Bool.false_eq_true, ↓reduceIte]
 
+private def dmIsDeadFast (i : Nat) : Bool :=
+  decide (105 ≤ i && i < 113) || i == 9 || i == 19 || i == 59 || i == 63 || i == 66 || i == 68 || i == 69
+
+private theorem dmIsDeadFast_eq (i : Nat) :
+    dmDeadBids.contains i = dmIsDeadFast i := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [dmDeadBids, dmIsDeadFast, List.contains_eq_mem, List.mem_cons, List.not_mem_nil,
+    or_false, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.and_eq_true]
+  omega
+
+private theorem dm_raiseFn_markDead_getElem? (bid : BlockId) {b1 b2 : V4Block}
+    (hLive : dmIsDeadFast bid = false)
+    (h1 : spqrPolyDecodedMsg_l1.blocks[bid]? = some b1)
+    (h2 : ProofLib.V4.L2.raiseBlock .erased ProofLib.V4.L2.L2Hints.default b1 = b2) :
+    dmL2Dead.blocks[bid]? = some b2 := by
+  refine ProofLib.V4.L2.raiseFn_blocks_getElem?_eq_of_raiseBlock .erased dmL1Dead
+    ProofLib.V4.L2.L2Hints.default bid (Or.inl rfl) ?_ h2
+  change (LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast
+    (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlock dmDeadBids) 0
+    spqrPolyDecodedMsg_l1.blocks)[bid]? = some b1
+  rw [LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast_getElem?, Nat.zero_add, h1]
+  simp only [Option.map_some, LibsignalBinary.Proofs.Common.V5Kit.markDeadBlock,
+    dmIsDeadFast_eq bid, hLive, Bool.false_eq_true, ↓reduceIte]
+
+private meta def dmNatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def dmBlkEqName (ns : Lean.Name) (k : Nat) : Lean.CoreM Lean.Name := do
+  return Lean.mkPrivateName (← Lean.getEnv) (ns ++ Lean.Name.mkSimple s!"dmBlkEq_{k}")
+
+private meta def dmComputeBlockEq? (k : Nat) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let fn1 := Lean.mkConst ``GeneratedLean.VDec.SpqrV5PolyDecodedMsgDecomp.spqrPolyDecodedMsg_l1
+  let blocks1 := Lean.mkApp (Lean.mkConst ``ProofLib.V4.V4Fn.blocks) fn1
+  let blkId := Lean.mkNatLit k
+  let lookup1 ← Lean.Meta.mkAppM ``GetElem?.getElem? #[blocks1, blkId]
+  let lookup1W ← Lean.Meta.withTransparency .default <| Lean.Meta.whnf lookup1
+  let (``Option.some, #[_, b1Raw]) := lookup1W.consumeMData.getAppFnArgs | return none
+  let lmE := Lean.mkConst ``ProofLib.V4.LeakModel.erased
+  let hintsE := Lean.mkConst ``ProofLib.V4.L2.L2Hints.default
+  let some (b2, h2) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+    (ProofLib.V4.Tactics.reduceL2BlockProof lmE hintsE b1Raw) | return none
+  let b1 := if h2.isAppOfArity ``ProofLib.V4.L2.raiseBlock_eq 7 then h2.getAppArgs[3]! else b1Raw
+  let hLive ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.false)
+  let h1 ← Lean.Meta.mkEqRefl (Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``ProofLib.V4.V4Block) b1)
+  let hBlk := Lean.mkAppN (Lean.mkConst ``dm_raiseFn_markDead_getElem?) #[blkId, b1, b2, hLive, h1, h2]
+  return some (b2, hBlk)
+
+local elab "declare_dm_blk_cache_all" : command => do
+  let ns ← Lean.getCurrNamespace
+  let dead : Array Nat := #[9, 18, 19, 22, 57, 58, 59, 62, 63, 66, 68, 69, 104]
+  for k in [:105] do
+    if dead.contains k then continue
+    let thmName ← Lean.Elab.Command.liftCoreM (dmBlkEqName ns k)
+    Lean.Elab.Command.liftTermElabM do
+      let some (_, hBlk) ← dmComputeBlockEq? k
+        | throwError "declare_dm_blk_cache_all: failed for block {k}"
+      let ty ← Lean.Meta.inferType hBlk
+      Lean.addDecl (.thmDecl { name := thmName, levelParams := [], type := ty, value := hBlk })
+
+declare_dm_blk_cache_all
+
+private meta partial def dmValListToList : Lean.Expr → Option (List Lean.Expr)
+  | e => match e.consumeMData.getAppFnArgs with
+    | (``List.nil, _) => some []
+    | (``List.cons, #[_, hd, tl]) => (dmValListToList tl).map (hd :: ·)
+    | (``List.map, #[_, _, f, l]) => (dmValListToList l).map (·.map (Lean.mkApp f))
+    | _ => none
+
+private meta def dmCachedBlockEq? (blkId : Lean.Expr) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let bidW ← Lean.Meta.whnf blkId
+  let some k := dmNatLit? bidW | return none
+  let thmName ← dmBlkEqName (← Lean.getCurrNamespace) k
+  if let some ci := (← Lean.getEnv).find? thmName then
+    if ci.type.isAppOfArity ``Eq 3 then
+      let rhs := ci.type.getArg! 2
+      if rhs.isAppOfArity ``Option.some 2 then
+        return some (rhs.appArg!, Lean.mkConst thmName)
+  return none
+
+local elab "dm_blk_eq%" bid:num : term => do
+  let some (_, hBlk) ← dmCachedBlockEq? (Lean.mkNatLit bid.getNat)
+    | throwError "dm_blk_eq%: missing cached block {bid.getNat}"
+  return hBlk
+
+local macro "orig_dm_prog_enter" : tactic => `(tactic| prog_enter)
+
+local syntax (priority := high) "prog_enter" : tactic
+
+local elab_rules : tactic
+  | `(tactic| prog_enter) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let handled ← g.withContext do
+      let ty ← Lean.instantiateMVars (← g.getType)
+      let tyW ← Lean.Meta.whnfR ty
+      let some (pre, rhs0) :=
+        (match tyW.consumeMData.getAppFnArgs with
+        | (``AtomSep.Entails, #[p, q]) => some (p, q)
+        | (``AtomSep.IPM.IpmLogic.Entails, #[_, _, p, q]) => some (p, q)
+        | _ => none)
+        | return false
+      let mut rhs ← Lean.Meta.whnfR rhs0
+      if rhs.consumeMData.isAppOf ``ProofLib.Core.V5.MidBlockCtx.wpBlk then
+        if let some rhs' ← Lean.Meta.unfoldDefinition? rhs then
+          rhs ← Lean.Meta.whnfR rhs'
+      let (``ProofLib.V4.wpBlockTerm, #[propTy, arch, lm, envCtx, cfg, fnExpr0, ab, post, tailPost, onExit, blkId, blkArgs]) :=
+        rhs.consumeMData.getAppFnArgs | return false
+      if !lm.consumeMData.isConstOf ``ProofLib.V4.LeakModel.erased then return false
+      let fnW ← Lean.Meta.whnfR fnExpr0
+      let isDm := fnW.consumeMData.isConstOf ``dmL2Dead ||
+        (fnW.consumeMData.constName?.map (·.toString.endsWith ".dmL2Dead")).getD false
+      if !isDm then return false
+      let fnExpr := fnW.consumeMData
+      let some (b2, hBlk) ← dmCachedBlockEq? blkId | throwError "dm_prog_enter: missing cache for {blkId}"
+      let some xs := dmValListToList blkArgs | throwError "dm_prog_enter: non-literal args {blkArgs}"
+      let valTy := Lean.mkConst ``ProofLib.V4.Val
+      let revArgs := xs.reverse.foldr (fun x acc => Lean.mkApp3 (Lean.mkConst ``List.cons [0]) valTy x acc)
+        (Lean.mkApp (Lean.mkConst ``List.nil [0]) valTy)
+      let b2W ← Lean.Meta.whnfR b2
+      let (``ProofLib.V4.V4Block.mk, #[_, ops2, term2]) := b2W.getAppFnArgs
+        | throwError "dm_prog_enter: non-ctor block"
+      let listValTy := Lean.mkApp (Lean.mkConst ``List [0]) valTy
+      let jumpFn := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpBlockTerm)
+        #[propTy, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit]
+      let kLam := Lean.Expr.lam `env' listValTy
+        (Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpTerm)
+          #[propTy, arch, lm, envCtx, blkId, jumpFn, post, tailPost, term2, Lean.Expr.bvar 0]) .default
+      let nextWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+        #[propTy, arch, lm, envCtx, cfg, ab, onExit, ops2, revArgs, kLam]
+      let mv ← Lean.Meta.mkFreshExprMVar (Lean.mkApp2 (Lean.mkConst ``AtomSep.Entails) pre nextWp)
+      let hRev ← Lean.Meta.mkEqRefl revArgs
+      let pf := Lean.mkAppN (Lean.mkConst ``ProofLib.Core.V5.wpBlockTerm_enter_erased_eq)
+        #[propTy, arch, envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs, revArgs, b2, pre, hBlk, hRev, mv]
+      if !(← Lean.Meta.isDefEq (← Lean.Meta.inferType pf) ty) then
+        throwError "dm_prog_enter: isDefEq failed"
+      g.assign pf
+      Lean.Elab.Tactic.replaceMainGoal [mv.mvarId!]
+      return true
+    if !handled then
+      Lean.Elab.Tactic.evalTactic (← `(tactic| orig_dm_prog_enter))
+
 private theorem dm_atom_dead_ok :
     checkArm64Atom polyDecoderDecodedMsgAtom spqrPolyDecodedMsg_ccTable dmHintsDead dmL1Dead = true :=
   checkArm64Atom_markDead polyDecoderDecodedMsgAtom spqrPolyDecodedMsg_ccTable
@@ -207,6 +358,31 @@ private theorem dm_atom_dead_ok :
 
 private theorem dm_no_tls : fnUsesTlsBase dmL1Dead = false :=
   fnUsesTlsBase_markDead spqrPolyDecodedMsg_l1 dmDeadBids (by decide +kernel)
+
+private def dmAnyLiveHit (off : Nat) : Nat → List Arm64AtomBlockHint → Bool
+  | _, [] => false
+  | i, b :: bs =>
+    (!(b.dead || dmIsDeadFast i) && decide (b.off ≤ off) && decide (off < b.off + b.insnsLen * 4)) ||
+    dmAnyLiveHit off (i + 1) bs
+
+private theorem dmAnyLiveHit_eq (off : Nat) :
+    ∀ (i : Nat) (bs : List Arm64AtomBlockHint),
+      (LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast
+        (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint dmDeadBids) i bs).any
+        (fun b => !b.dead && decide (b.off ≤ off) && decide (off < b.off + b.insnsLen * 4)) =
+      dmAnyLiveHit off i bs
+  | _, [] => rfl
+  | i, b :: bs => by
+    simp only [LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast, List.any_cons, dmAnyLiveHit]
+    have hEq := dmIsDeadFast_eq i
+    have hHead : (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint dmDeadBids i b).dead =
+        (b.dead || dmIsDeadFast i) ∧
+        (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint dmDeadBids i b).off = b.off ∧
+        (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint dmDeadBids i b).insnsLen = b.insnsLen := by
+      unfold LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint
+      rw [hEq]
+      cases dmIsDeadFast i <;> simp
+    rw [hHead.1, hHead.2.1, hHead.2.2, dmAnyLiveHit_eq off (i + 1) bs]
 
 private theorem dm_live_relocs_ok :
     polyDecoderDecodedMsgAtom.relocs.all (fun r =>
@@ -216,7 +392,25 @@ private theorem dm_live_relocs_ok :
           decodedMsgCallOffsets.contains r.offset
         else true
       else true) = true := by
-  decide +kernel
+  have hfast : polyDecoderDecodedMsgAtom.relocs.all (fun r =>
+      if r.kind == .call26 || r.kind == .jump26 then
+        if decodedMsgCallOffsets.contains r.offset then true
+        else !dmAnyLiveHit r.offset 0 spqrPolyDecodedMsg_hints.blocks
+      else true) = true := by decide +kernel
+  refine List.all_eq_true.mpr fun r hr => ?_
+  have hf := List.all_eq_true.mp hfast r hr
+  have hany : dmHintsDead.blocks.any (fun b =>
+      !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) =
+      dmAnyLiveHit r.offset 0 spqrPolyDecodedMsg_hints.blocks :=
+    dmAnyLiveHit_eq r.offset 0 spqrPolyDecodedMsg_hints.blocks
+  rw [hany]
+  cases hk : (r.kind == .call26 || r.kind == .jump26)
+  · rfl
+  · simp only [hk, ↓reduceIte] at hf ⊢
+    cases hc : decodedMsgCallOffsets.contains r.offset
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true'] at hf ⊢
+      rw [hf]; rfl
+    · cases dmAnyLiveHit r.offset 0 spqrPolyDecodedMsg_hints.blocks <;> simp
 
 private def dmEntrySym : SymId := 100
 
@@ -844,13 +1038,10 @@ private theorem init_optPolySlice_none {block : BitVec 64 → Nat → SepProp} (
 
 /-! ## 4. Exit, Drop, & Binary Search V5 Lemmas -/
 
-private def dmBlockStartsWithAllocaLoad (bid : BlockId) : Bool :=
-  !dmDeadBids.contains bid &&
-  match spqrPolyDecodedMsg_l2.blocks[bid]? with
-  | some blk => match blk.ops with
-    | .pure (.allocaAddr _ _) [] :: .load _ _ :: _ => true
-    | _ => false
-  | none => false
+private def v4BlockStartsWithAllocaLoad (blk : V4Block) : Bool :=
+  match blk.ops with
+  | .pure (.allocaAddr _ _) [] :: .load _ _ :: _ => true
+  | _ => false
 
 private theorem dmL2Dead_allocas : dmL2Dead.allocas = [{ size := 624, align := 16 }] :=
   (ProofLib.V4.L2.raiseFn_meta .erased dmL1Dead ProofLib.V4.L2.L2Hints.default).2.2
@@ -858,8 +1049,9 @@ private theorem dmL2Dead_allocas : dmL2Dead.allocas = [{ size := 624, align := 1
 private theorem dmWpBlk_bupd_of_alloca_load {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {A : AllocIface onExit pl ctx} {dqDec : Dfrac} {cpuInv : SepProp}
     {tp : BitVec 64} {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {bid : BlockId} {args : List Val} {P : SepProp}
-    (hOk : dmBlockStartsWithAllocaLoad bid = true)
+    {bid : BlockId} {args : List Val} {P : SepProp} {blk : V4Block}
+    (hBlk : dmL2Dead.blocks[bid]? = some blk)
+    (hOk : v4BlockStartsWithAllocaLoad blk = true)
     (h : P ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid args) :
     (|==> P) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid args := by
   refine Entails.trans (bupd_mono h) ?_
@@ -869,62 +1061,53 @@ private theorem dmWpBlk_bupd_of_alloca_load {onExit : ProcessOutcome → Prop} {
       (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..))
     (Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
       (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..))
-  unfold dmBlockStartsWithAllocaLoad at hOk
-  rw [Bool.and_eq_true, Bool.not_eq_true'] at hOk
-  rcases hOk with ⟨hnd, hOk⟩
+  unfold v4BlockStartsWithAllocaLoad at hOk
   split at hOk
-  · rename_i blk hB
-    split at hOk
-    · rename_i aid off w v rest hO
-      dsimp only [ProofLib.V4.wpBlockStep]
-      rw [dmL2Dead_block bid hnd, hB]; dsimp only; rw [hO]
-      dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
-        ProofLib.Arm64.V4.arm64EmitLeak,
-        ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList]
-      change (|==> (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))) ⊢
-        (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))
-      simp only [emp_sepConj]
-      exact ProofLib.V4.uninitBupd_bupd arm64V4Arch.logic _
-    · simp at hOk
+  · rename_i aid off w v rest hO
+    dsimp only [ProofLib.V4.wpBlockStep]
+    rw [hBlk]; dsimp only; rw [hO]
+    dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
+      ProofLib.Arm64.V4.arm64EmitLeak,
+      ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList]
+    change (|==> (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))) ⊢
+      (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))
+    simp only [emp_sepConj]
+    exact ProofLib.V4.uninitBupd_bupd arm64V4Arch.logic _
   · simp at hOk
 
 private theorem dmWpBlk_materialize_of_alloca_load {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {A : AllocIface onExit pl ctx} {dqDec : Dfrac} {cpuInv : SepProp}
     {tp : BitVec 64} {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {bid : BlockId} {args : List Val} {addr : BitVec 64} {len : Nat} {R : SepProp}
-    (hOk : dmBlockStartsWithAllocaLoad bid = true)
+    {bid : BlockId} {args : List Val} {addr : BitVec 64} {len : Nat} {R : SepProp} {blk : V4Block}
+    (hBlk : dmL2Dead.blocks[bid]? = some blk)
+    (hOk : v4BlockStartsWithAllocaLoad blk = true)
     (h : ∀ bs : List (BitVec 8), bs.length = len →
       (ptsTo addr .full bs ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid args) :
     (ptsToUninit addr len ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid args := by
   dsimp only [MidBlockCtx.wpBlk] at h ⊢
   refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
     (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
-  unfold dmBlockStartsWithAllocaLoad at hOk
-  rw [Bool.and_eq_true, Bool.not_eq_true'] at hOk
-  rcases hOk with ⟨hnd, hOk⟩
+  unfold v4BlockStartsWithAllocaLoad at hOk
   split at hOk
-  · rename_i blk hB
-    split at hOk
-    · rename_i aid off w v rest hO
-      dsimp only [ProofLib.V4.wpBlockStep]
-      rw [dmL2Dead_block bid hnd, hB]; dsimp only; rw [hO]
-      dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
-        ProofLib.Arm64.V4.arm64EmitLeak,
-        ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList]
-      change (ptsToUninit addr len ∗ R) ⊢ (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))
-      simp only [emp_sepConj]
-      refine ProofLib.V4.uninitBupd_materialize arm64V4Arch.logic addr len R _ fun bs hbs => ?_
-      have h' := Entails.trans (h bs hbs) (ProofLib.V4.wpBlockTerm_elim
-        (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
-      dsimp only [ProofLib.V4.wpBlockStep] at h'
-      rw [dmL2Dead_block bid hnd, hB] at h'; dsimp only at h'; rw [hO] at h'
-      dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
-        ProofLib.Arm64.V4.arm64EmitLeak,
-        ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList] at h'
-      change (ptsTo addr .full bs ∗ R) ⊢ (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _)) at h'
-      simp only [emp_sepConj] at h'
-      exact h'
-    · simp at hOk
+  · rename_i aid off w v rest hO
+    dsimp only [ProofLib.V4.wpBlockStep]
+    rw [hBlk]; dsimp only; rw [hO]
+    dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
+      ProofLib.Arm64.V4.arm64EmitLeak,
+      ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList]
+    change (ptsToUninit addr len ∗ R) ⊢ (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _))
+    simp only [emp_sepConj]
+    refine ProofLib.V4.uninitBupd_materialize arm64V4Arch.logic addr len R _ fun bs hbs => ?_
+    have h' := Entails.trans (h bs hbs) (ProofLib.V4.wpBlockTerm_elim
+      (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
+    dsimp only [ProofLib.V4.wpBlockStep] at h'
+    rw [hBlk] at h'; dsimp only at h'; rw [hO] at h'
+    dsimp only [ProofLib.Core.V5.progArch, ProofLib.Core.V5.midArch, ProofLib.Arm64.V4.arm64V4Arch,
+      ProofLib.Arm64.V4.arm64EmitLeak,
+      ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList] at h'
+    change (ptsTo addr .full bs ∗ R) ⊢ (emp ∗ (emp ∗ ProofLib.V4.uninitBupd arm64V4Arch.logic _)) at h'
+    simp only [emp_sepConj] at h'
+    exact h'
   · simp at hOk
 
 private theorem v5_exit_from_14 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -975,7 +1158,7 @@ private theorem v5_exit_from_14 {onExit : ProcessOutcome → Prop} {pl : LinkPla
 private theorem v5_drop_poly_slot {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (A : AllocIface onExit pl ctx) (dqDec : Dfrac) (cpuInv : SepProp)
     (tp : BitVec 64) (ab : AllocaId → BitVec 64) (post : List Val → SepProp)
-    (bidChk bidFree bidNext off pa sa : Nat) (R : SepProp)
+    (bidChk bidFree bidNext off pa sa : Nat) (R : SepProp) {blkNext : V4Block}
     (hchk : dmL2Dead.blocks[bidChk]? = some {
       params := [],
       ops := [
@@ -997,7 +1180,8 @@ private theorem v5_drop_poly_slot {onExit : ProcessOutcome → Prop} {pl : LinkP
         .call 3 4 [4, 2, 0]
       ],
       term := .br bidNext [] })
-    (hnext : dmBlockStartsWithAllocaLoad bidNext = true)
+    (hnextBlk : dmL2Dead.blocks[bidNext]? = some blkNext)
+    (hnext : v4BlockStartsWithAllocaLoad blkNext = true)
     (hcont : (ptsToUninit (ab 0 + BitVec.ofNat 64 off) 24 ∗ A.Heap pa sa ∗ R) ⊢
       (dmCtx A dqDec cpuInv tp ab post).wpBlk bidNext []) :
     (OptPolySlotReady A.Block (ab 0 + BitVec.ofNat 64 off) ∗ A.Heap pa sa ∗ R) ⊢
@@ -1026,7 +1210,7 @@ private theorem v5_drop_poly_slot {onExit : ProcessOutcome → Prop} {pl : LinkP
       exact Entails.rfl
     refine Entails.trans (by sep_perm)
       (Entails.trans (sepConj_mono_left _ hjoin) (Entails.trans (bupd_frame_r _ _)
-        (dmWpBlk_bupd_of_alloca_load hnext hcont)))
+        (dmWpBlk_bupd_of_alloca_load hnextBlk hnext hcont)))
   · have hcap_ne : cap ≠ 0 := by omega
     simp only [hcap_ne, ↓reduceIte]
     refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased
@@ -1064,7 +1248,7 @@ private theorem v5_drop_poly_slot {onExit : ProcessOutcome → Prop} {pl : LinkP
       exact Entails.rfl
     refine Entails.trans (by sep_perm)
       (Entails.trans (sepConj_mono_left _ hjoin) (Entails.trans (bupd_frame_r _ _)
-        (dmWpBlk_bupd_of_alloca_load hnext hcont)))
+        (dmWpBlk_bupd_of_alloca_load hnextBlk hnext hcont)))
 
 private theorem v5_exit_from_73 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (A : AllocIface onExit pl ctx) (dqDec : Dfrac) (cpuInv : SepProp)
@@ -1094,21 +1278,21 @@ private theorem v5_exit_from_73 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ptsToUninit (ab 0 + 504#64) 120 ∗
       ptsToUninit pvPtr 256 ∗ A.Block pvPtr 256 ∗ A.Heap pa sa ∗ R) ⊢
     (dmCtx A dqDec cpuInv tp ab post).wpBlk 73 [] := by
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 73 74 75 144 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 75 76 77 168 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 77 78 79 192 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 79 80 81 216 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 81 82 83 240 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 83 84 85 264 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 85 86 87 288 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 87 88 89 312 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 89 90 91 336 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 91 92 93 360 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 93 94 95 384 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 95 96 97 408 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 97 98 99 432 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 99 100 101 456 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
-  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 101 102 103 480 pa sa _ (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by rw [dmL2Dead_block _ (by decide)]; decide +kernel) (by decide +kernel) ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 73 74 75 144 pa sa _ (dm_blk_eq% 73) (dm_blk_eq% 74) (dm_blk_eq% 75) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 75 76 77 168 pa sa _ (dm_blk_eq% 75) (dm_blk_eq% 76) (dm_blk_eq% 77) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 77 78 79 192 pa sa _ (dm_blk_eq% 77) (dm_blk_eq% 78) (dm_blk_eq% 79) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 79 80 81 216 pa sa _ (dm_blk_eq% 79) (dm_blk_eq% 80) (dm_blk_eq% 81) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 81 82 83 240 pa sa _ (dm_blk_eq% 81) (dm_blk_eq% 82) (dm_blk_eq% 83) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 83 84 85 264 pa sa _ (dm_blk_eq% 83) (dm_blk_eq% 84) (dm_blk_eq% 85) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 85 86 87 288 pa sa _ (dm_blk_eq% 85) (dm_blk_eq% 86) (dm_blk_eq% 87) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 87 88 89 312 pa sa _ (dm_blk_eq% 87) (dm_blk_eq% 88) (dm_blk_eq% 89) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 89 90 91 336 pa sa _ (dm_blk_eq% 89) (dm_blk_eq% 90) (dm_blk_eq% 91) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 91 92 93 360 pa sa _ (dm_blk_eq% 91) (dm_blk_eq% 92) (dm_blk_eq% 93) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 93 94 95 384 pa sa _ (dm_blk_eq% 93) (dm_blk_eq% 94) (dm_blk_eq% 95) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 95 96 97 408 pa sa _ (dm_blk_eq% 95) (dm_blk_eq% 96) (dm_blk_eq% 97) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 97 98 99 432 pa sa _ (dm_blk_eq% 97) (dm_blk_eq% 98) (dm_blk_eq% 99) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 99 100 101 456 pa sa _ (dm_blk_eq% 99) (dm_blk_eq% 100) (dm_blk_eq% 101) rfl ?_)
+  refine Entails.trans (by sep_perm) (v5_drop_poly_slot A dqDec cpuInv tp ab post 101 102 103 480 pa sa _ (dm_blk_eq% 101) (dm_blk_eq% 102) (dm_blk_eq% 103) rfl ?_)
   prog_enter
   prog_steps_block
   have h512 :
@@ -1162,7 +1346,7 @@ private theorem v5_exit_none_from_13 {onExit : ProcessOutcome → Prop} {pl : Li
     rw [show sretPtr + 8#64 = sretPtr + BitVec.ofNat 64 8 from rfl, ← ptsToUninit_add (by decide : 8 + 16 ≤ 2 ^ 64)]
   rw [hsret24]
   refine Entails.trans (by sep_perm)
-    (dmWpBlk_materialize_of_alloca_load (bid := 13) (addr := sretPtr + 8#64) (len := 16) (by decide +kernel) ?_)
+    (dmWpBlk_materialize_of_alloca_load (bid := 13) (addr := sretPtr + 8#64) (len := 16) (dm_blk_eq% 13) rfl ?_)
   intro tail htail
   prog_enter
   prog_steps_block
@@ -1211,7 +1395,7 @@ private theorem v5_exit_none_from_13 {onExit : ProcessOutcome → Prop} {pl : Li
       (bupd_sepConj _ _)
   refine Entails.trans (by sep_perm)
     (Entails.trans (sepConj_mono_left _ hmerge) (Entails.trans (bupd_frame_r _ _)
-      (dmWpBlk_bupd_of_alloca_load (bid := 14) (by decide +kernel) ?_)))
+      (dmWpBlk_bupd_of_alloca_load (bid := 14) (dm_blk_eq% 14) rfl ?_)))
   exact Entails.trans (by sep_perm)
     (v5_exit_from_14 A dqDec cpuInv tp ab post pvPtr pa sa
       (SpqrOptByteVecOwn A.Block sretPtr .full none ∗ R) ha0_bnd hpv_ne
@@ -1876,8 +2060,15 @@ private theorem dm_blk50 : dmL2Dead.blocks[50]? = some {
       .pure (.bin .add .w64) [41, 0]
     ],
     term := .condBr 18 51 [41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31]
-      50 [0, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 21, 8] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+      50 [0, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 21, 8] } :=
+  dm_blk_eq% 50
+
+private theorem dm_cnt_step (k : Nat) :
+    (0#64 - BitVec.ofNat 64 ((k + 1) * 16)) + 16#64 = 0#64 - BitVec.ofNat 64 (k * 16) := by
+  rw [Nat.succ_mul, BitVec.ofNat_add]; bv_omega
+
+private theorem dm_neg_eq_zero {x : BitVec 64} (h : 0#64 - x = 0#64) : x = 0#64 := by
+  bv_omega
 
 set_option maxHeartbeats 800000 in
 /-- SIMD 16-element (32-byte) XOR loop (`blk 49 -> blk 50 -> blk 51 -> blk 52`). -/
@@ -2043,11 +2234,8 @@ private theorem v5_simd_xor_from_49 {onExit : ProcessOutcome → Prop} {pl : Lin
         ptsTo (workPtr + 2#64) .full (gf16ListLeBytes workRest) := by
       rw [ptsTo_gf16_window (workPtr + 2#64) workRest j 16 (by omega) (by omega), hw_split32]
       sep_perm
-    have hcnt_step : (0#64 - BitVec.ofNat 64 ((k + 1) * 16)) + 16#64 = 0#64 - BitVec.ofNat 64 (k * 16) := by
-      apply BitVec.eq_of_toNat_eq
-      have h1 : (k + 1) * 16 = k * 16 + 16 := by omega
-      rw [h1, BitVec.ofNat_add]
-      bv_omega
+    have hcnt_step : (0#64 - BitVec.ofNat 64 ((k + 1) * 16)) + 16#64 = 0#64 - BitVec.ofNat 64 (k * 16) :=
+      dm_cnt_step k
     cases k with
     | zero =>
       have hj_end : j + 16 = nVec := by omega
@@ -2061,7 +2249,7 @@ private theorem v5_simd_xor_from_49 {onExit : ProcessOutcome → Prop} {pl : Lin
       have hcnt_ne : ((0#64 - BitVec.ofNat 64 ((k' + 1 + 1) * 16)) + 16#64 == 0#64) = false := by
         rw [hcnt_step, beq_eq_false_iff_ne]
         intro heq
-        have hmul : BitVec.ofNat 64 ((k' + 1) * 16) = 0#64 := by bv_omega
+        have hmul : BitVec.ofNat 64 ((k' + 1) * 16) = 0#64 := dm_neg_eq_zero heq
         have := congrArg BitVec.toNat hmul
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : (k' + 1) * 16 < 2 ^ 64)] at this
         omega
@@ -2237,25 +2425,24 @@ private theorem not_sub1_add_eq_neg_sub (n r : Nat) (hn1 : 1 ≤ n) (hr : r ≤ 
       Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64), Nat.mod_eq_of_lt hn64]
     omega
   rw [h2]
-  have h3 : BitVec.ofNat 64 (n - r) + BitVec.ofNat 64 r = BitVec.ofNat 64 n := by
-    rw [← BitVec.ofNat_add, Nat.sub_add_cancel hr]
-  rw [← h3]
-  bv_omega
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hn64, Nat.mod_eq_of_lt (by omega : r < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : n - r < 2 ^ 64)]
+  omega
 
-private def dmBlockStartsWithConstAddLoad (bid : BlockId) (maxIdx : Nat) : Bool :=
-  !dmDeadBids.contains bid &&
-  match spqrPolyDecodedMsg_l2.blocks[bid]? with
-  | some blk => match blk.ops with
-    | .pure (.const .w64 _) [] :: .pure (.bin .add .w64) [idx, 0] :: .load _ 0 :: _ =>
-      decide (1 ≤ idx ∧ idx ≤ maxIdx)
-    | _ => false
-  | none => false
+private def v4BlockStartsWithConstAddLoad (blk : V4Block) (maxIdx : Nat) : Bool :=
+  match blk.ops with
+  | .pure (.const .w64 _) [] :: .pure (.bin .add .w64) [idx, 0] :: .load _ 0 :: _ =>
+    decide (1 ≤ idx ∧ idx ≤ maxIdx)
+  | _ => false
 
 private theorem dmWpBlk_bupd_of_const_add_load {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {A : AllocIface onExit pl ctx} {dqDec : Dfrac} {cpuInv : SepProp}
     {tp : BitVec 64} {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {bid : BlockId} {ws : List (BitVec 64)} {P : SepProp}
-    (hOk : dmBlockStartsWithConstAddLoad bid ws.length = true)
+    {bid : BlockId} {ws : List (BitVec 64)} {P : SepProp} {blk : V4Block}
+    (hBlk : dmL2Dead.blocks[bid]? = some blk)
+    (hOk : v4BlockStartsWithConstAddLoad blk ws.length = true)
     (h : P ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid (ws.map (Val.int .w64))) :
     (|==> P) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk bid (ws.map (Val.int .w64)) := by
   refine Entails.trans (bupd_mono h) ?_
@@ -2265,51 +2452,46 @@ private theorem dmWpBlk_bupd_of_const_add_load {onExit : ProcessOutcome → Prop
       (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..))
     (Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
       (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..))
-  unfold dmBlockStartsWithConstAddLoad at hOk
-  rw [Bool.and_eq_true, Bool.not_eq_true'] at hOk
-  rcases hOk with ⟨hnd, hOk⟩
+  unfold v4BlockStartsWithConstAddLoad at hOk
   split at hOk
-  · rename_i blk hB
-    split at hOk
-    · rename_i c idx w rest hO
-      simp only [decide_eq_true_eq] at hOk
-      rcases hOk with ⟨hidx1, hidx_le⟩
-      dsimp only [ProofLib.V4.wpBlockStep]
-      rw [dmL2Dead_block bid hnd, hB]; dsimp only; rw [hO]
-      have hidx_lt : idx - 1 < ws.reverse.length := by
-        rw [List.length_reverse]
-        exact Nat.sub_lt_left_of_lt_add hidx1 (by rw [Nat.add_comm]; exact Nat.lt_succ_of_le hidx_le)
-      have hget : ProofLib.V4.envGet (Val.int W.w64 c :: (ws.map (Val.int .w64)).reverse) idx =
-          Val.int W.w64 (ws.reverse[idx - 1]'hidx_lt) := by
-        rcases Nat.exists_eq_succ_of_ne_zero (Nat.pos_iff_ne_zero.mp hidx1) with ⟨k, hk⟩
-        subst hk
-        dsimp only [ProofLib.V4.envGet]
-        rw [List.getD_cons_succ, List.getD_eq_getElem?_getD, ← List.map_reverse,
-          List.getElem?_eq_getElem (by rw [List.length_map]; exact hidx_lt)]
-        simp
-      have hstep : ∀ (A' : ProofLib.V4.V4Arch SepProp) (envCtx' : A'.EnvCtx) (cfg' : A'.CallCfg)
-          (onExit' : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A'.DivW) → Prop)
-          (k' : List Val → SepProp),
-          A'.logic.Entails
-            (A'.logic.bupd (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry bid))
-              (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
-                (.pure (.const .w64 c) [] :: .pure (.bin .add .w64) [idx, 0] :: .load w 0 :: rest)
-                (ws.map (Val.int .w64)).reverse k')))
-            (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry bid))
-              (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
-                (.pure (.const .w64 c) [] :: .pure (.bin .add .w64) [idx, 0] :: .load w 0 :: rest)
-                (ws.map (Val.int .w64)).reverse k')) := by
-        intro A' envCtx' cfg' onExit' k'
-        dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp,
-          ProofLib.V4.envGetList, List.map, ProofLib.V4.BinOp.isDiv, Bool.false_eq_true, ↓reduceIte]
-        rw [hget]
-        dsimp only [ProofLib.V4.envGet, ProofLib.V4.evalCorePureOp, ProofLib.V4.evalBinOp,
-          ProofLib.V4.wpOps, ProofLib.V4.wpOp]
-        simp only [A'.emitLeak_erased, A'.logic.emp_sepConj]
-        exact ProofLib.V4.uninitBupd_bupd A'.logic _
-      exact hstep (ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv)
-        { tlsBase := tp } (fun o _ => onExit o)) _ _ _ _
-    · simp at hOk
+  · rename_i c idx w rest hO
+    simp only [decide_eq_true_eq] at hOk
+    rcases hOk with ⟨hidx1, hidx_le⟩
+    dsimp only [ProofLib.V4.wpBlockStep]
+    rw [hBlk]; dsimp only; rw [hO]
+    have hidx_lt : idx - 1 < ws.reverse.length := by
+      rw [List.length_reverse]
+      exact Nat.sub_lt_left_of_lt_add hidx1 (by rw [Nat.add_comm]; exact Nat.lt_succ_of_le hidx_le)
+    have hget : ProofLib.V4.envGet (Val.int W.w64 c :: (ws.map (Val.int .w64)).reverse) idx =
+        Val.int W.w64 (ws.reverse[idx - 1]'hidx_lt) := by
+      rcases Nat.exists_eq_succ_of_ne_zero (Nat.pos_iff_ne_zero.mp hidx1) with ⟨k, hk⟩
+      subst hk
+      dsimp only [ProofLib.V4.envGet]
+      rw [List.getD_cons_succ, List.getD_eq_getElem?_getD, ← List.map_reverse,
+        List.getElem?_eq_getElem (by rw [List.length_map]; exact hidx_lt)]
+      simp
+    have hstep : ∀ (A' : ProofLib.V4.V4Arch SepProp) (envCtx' : A'.EnvCtx) (cfg' : A'.CallCfg)
+        (onExit' : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A'.DivW) → Prop)
+        (k' : List Val → SepProp),
+        A'.logic.Entails
+          (A'.logic.bupd (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry bid))
+            (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
+              (.pure (.const .w64 c) [] :: .pure (.bin .add .w64) [idx, 0] :: .load w 0 :: rest)
+              (ws.map (Val.int .w64)).reverse k')))
+          (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry bid))
+            (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
+              (.pure (.const .w64 c) [] :: .pure (.bin .add .w64) [idx, 0] :: .load w 0 :: rest)
+              (ws.map (Val.int .w64)).reverse k')) := by
+      intro A' envCtx' cfg' onExit' k'
+      dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp,
+        ProofLib.V4.envGetList, List.map, ProofLib.V4.BinOp.isDiv, Bool.false_eq_true, ↓reduceIte]
+      rw [hget]
+      dsimp only [ProofLib.V4.envGet, ProofLib.V4.evalCorePureOp, ProofLib.V4.evalBinOp,
+        ProofLib.V4.wpOps, ProofLib.V4.wpOp]
+      simp only [A'.emitLeak_erased, A'.logic.emp_sepConj]
+      exact ProofLib.V4.uninitBupd_bupd A'.logic _
+    exact hstep (ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv)
+      { tlsBase := tp } (fun o _ => onExit o)) _ _ _ _
   · simp at hOk
 
 private theorem entails_lhs_eq {P1 P2 Q : SepProp} (heq : P1 = P2) (h : P2 ⊢ Q) : P1 ⊢ Q :=
@@ -2340,8 +2522,8 @@ private theorem dm_blk44 : dmL2Dead.blocks[44]? = some {
       .pure (.bin .add .w64) [11, 0],
       .store .w64 0 4
     ],
-    term := .condBr 2 60 [12, 11, 10, 9, 7, 6] 45 [13, 12, 11, 10, 4, 9, 8, 7, 6, 5] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .condBr 2 60 [12, 11, 10, 9, 7, 6] 45 [13, 12, 11, 10, 4, 9, 8, 7, 6, 5] } :=
+  dm_blk_eq% 44
 
 private theorem dm_blk46 : dmL2Dead.blocks[46]? = some {
     params := List.replicate 10 (.int .w64),
@@ -2390,12 +2572,53 @@ private theorem dm_blk46 : dmL2Dead.blocks[46]? = some {
       .pure (.bin .add .w64) [1, 0],
       .store .w64 0 4
     ],
-    term := .br 47 [47, 46, 45, 44, 43, 36, 41, 40, 39, 35] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .br 47 [47, 46, 45, 44, 43, 36, 41, 40, 39, 35] } :=
+  dm_blk_eq% 46
 
 set_option maxHeartbeats 1200000 in
 /-- Interpolation path (`blk 36 .. blk 64 -> blk 65`): interpolates `pts = pointsVecs[idx]`
     and stores `some (polyLagrangeInterpVal pts)` into `polys[idx]`. -/
+private theorem dm_sub1_ult {n : Nat} (h2 : 2 ≤ n) (hlt : n < 2 ^ 63) :
+    (BitVec.ofNat 64 n - 1#64).ult (BitVec.ofNat 64 n) = true := by
+  have hs : BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_sub, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)]
+    omega
+  rw [hs]; simp only [BitVec.ult, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
+  simp; omega
+
+private theorem dm_rem16_bv {n : Nat} (hlt : n < 2 ^ 63) :
+    (if ((BitVec.ofNat 64 n) &&& 15#64 == 0#64) = true then 16#64 else (BitVec.ofNat 64 n) &&& 15#64) =
+      BitVec.ofNat 64 (if n % 16 = 0 then 16 else n % 16) := by
+  rw [and15_ofNat64 (by omega)]
+  by_cases h0 : n % 16 = 0
+  · simp [h0]
+  · have hne0 : (BitVec.ofNat 64 (n % 16) == 0#64) = false := by
+      rw [beq_eq_false_iff_ne]; intro heq; have := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n % 16 < 2 ^ 64)] at this; omega
+    simp [h0, hne0]
+
+private theorem dm_nVec_bv {n : Nat} (h2 : 2 ≤ n) (hlt : n < 2 ^ 63) :
+    BitVec.ofNat 64 n - BitVec.ofNat 64 (if n % 16 = 0 then 16 else n % 16) =
+      BitVec.ofNat 64 (n - (if n % 16 = 0 then 16 else n % 16)) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : n < 2 ^ 64),
+    Nat.mod_eq_of_lt (by split <;> omega : (if n % 16 = 0 then 16 else n % 16) < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : n - (if n % 16 = 0 then 16 else n % 16) < 2 ^ 64)]
+  split <;> omega
+
+private theorem dm_nVec_ge16 {n : Nat} (h17 : 17 ≤ n) :
+    16 ≤ n - (if n % 16 = 0 then 16 else n % 16) := by split <;> omega
+
+private theorem dm_nVec_lt {n : Nat} (h17 : 17 ≤ n) :
+    n - (if n % 16 = 0 then 16 else n % 16) < n := by split <;> omega
+
+private theorem dm_nVec_div {n : Nat} (h17 : 17 ≤ n) :
+    (n - (if n % 16 = 0 then 16 else n % 16)) % 16 = 0 := by split <;> omega
+
 private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (A : AllocIface onExit pl ctx) (dqDec : Dfrac) (cpuInv : SepProp)
     (tp : BitVec 64) (ab : AllocaId → BitVec 64) (post : List Val → SepProp)
@@ -2919,7 +3142,7 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
               (ws := [a0 + 624#64, BitVec.ofNat 64 pts.length, BitVec.ofNat 64 pts.length,
                       BitVec.ofNat 64 ptsNeeded, 24#64, selfPtr,
                       a0 + BitVec.ofNat 64 (120 + idx * 24), BitVec.ofNat 64 x, a0 + 120#64])
-              (by change dmBlockStartsWithConstAddLoad 64 9 = true; decide +kernel) ?_)))
+              (dm_blk_eq% 64) rfl ?_)))
         prog_enter
         prog_steps_block
         have hw128_eq :
@@ -3050,7 +3273,7 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
             (dmWpBlk_bupd_of_const_add_load (bid := 65)
               (ws := [a0 + 624#64, BitVec.ofNat 64 ptsNeeded, 24#64, selfPtr,
                       a0 + BitVec.ofNat 64 (120 + idx * 24), BitVec.ofNat 64 x, a0 + 120#64])
-              (by change dmBlockStartsWithConstAddLoad 65 7 = true; decide +kernel) ?_)))
+              (dm_blk_eq% 65) rfl ?_)))
         exact Entails.trans (by sep_perm) hcont
   -- Branch in `blk 44`: `n == 1` vs `n ≥ 2`
   have hne_b : pts.isEmpty = false := by cases pts with | nil => simp at hpts_pos | cons _ _ => rfl
@@ -3100,45 +3323,19 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
       (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o))
       dm_blk46 ?_
     prog_steps_block
-    have hsub1_ult : (BitVec.ofNat 64 pts.length - 1#64).ult (BitVec.ofNat 64 pts.length) = true := by
-      have hs : BitVec.ofNat 64 pts.length - 1#64 = BitVec.ofNat 64 (pts.length - 1) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_sub, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : pts.length < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : pts.length - 1 < 2 ^ 64)]
-        omega
-      rw [hs]; simp only [BitVec.ult, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : pts.length - 1 < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : pts.length < 2 ^ 64)]
-      simp; omega
+    have hsub1_ult : (BitVec.ofNat 64 pts.length - 1#64).ult (BitVec.ofNat 64 pts.length) = true :=
+      dm_sub1_ult hn_ge2 hn_lt63
     have hsub1_add1 : (BitVec.ofNat 64 pts.length - 1#64) + 1#64 = BitVec.ofNat 64 pts.length := by bv_omega
     set rem16 : Nat := if pts.length % 16 = 0 then 16 else pts.length % 16
     set nVec : Nat := pts.length - rem16
-    have hand15_n : (BitVec.ofNat 64 pts.length) &&& 15#64 = BitVec.ofNat 64 (pts.length % 16) :=
-      and15_ofNat64 (by omega)
     have hrem16_bv :
         (if ((BitVec.ofNat 64 pts.length) &&& 15#64 == 0#64) = true then 16#64 else (BitVec.ofNat 64 pts.length) &&& 15#64) =
-        BitVec.ofNat 64 rem16 := by
-      rw [hand15_n]; dsimp only [rem16]
-      by_cases h0 : pts.length % 16 = 0
-      · simp [h0]
-      · have hne0 : (BitVec.ofNat 64 (pts.length % 16) == 0#64) = false := by
-          rw [beq_eq_false_iff_ne]
-          intro heq
-          have := congrArg BitVec.toNat heq
-          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : pts.length % 16 < 2 ^ 64)] at this
-          omega
-        simp [h0, hne0]
+        BitVec.ofNat 64 rem16 := dm_rem16_bv hn_lt63
     have hneg_nVec : (~~~(BitVec.ofNat 64 pts.length - 1#64)) + BitVec.ofNat 64 rem16 =
         0#64 - BitVec.ofNat 64 nVec :=
       not_sub1_add_eq_neg_sub pts.length rem16 (by omega) (by dsimp [rem16]; split <;> omega) (by omega)
-    have hnVec_bv : BitVec.ofNat 64 pts.length - BitVec.ofNat 64 rem16 = BitVec.ofNat 64 nVec := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : pts.length < 2 ^ 64),
-        Nat.mod_eq_of_lt (by dsimp [rem16]; split <;> omega : rem16 < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : nVec < 2 ^ 64)]
-      dsimp [nVec, rem16]; split <;> omega
+    have hnVec_bv : BitVec.ofNat 64 pts.length - BitVec.ofNat 64 rem16 = BitVec.ofNat 64 nVec :=
+      dm_nVec_bv hn_ge2 hn_lt63
     refine entails_lhs_eq (by
       conv => lhs; simp only [ptsTo_encodeLE_w64, ptsTo_encodeLE_w32,
         hsub1_ult, ↓reduceIte, hsub1_add1, hrem16_bv, hneg_nVec, hnVec_bv, ha568_eq]) ?_
@@ -3151,7 +3348,7 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
       rw [← hl]; exact ptsTo_uninit_of_full workPtr _
     refine Entails.trans (by sep_perm)
       (Entails.trans (sepConj_mono_left _ hw0_u) (Entails.trans (bupd_frame_r _ _)
-        (dmWpBlk_bupd_of_alloca_load (bid := 47) (by decide +kernel) ?_)))
+        (dmWpBlk_bupd_of_alloca_load (bid := 47) (dm_blk_eq% 47) rfl ?_)))
     -- Induction on remaining iterations `remK = pts.length - k` (`blk 47 .. blk 55 -> blk 56 -> blk 60`)!
     suffices hloopK : ∀ (ovFlag : BitVec 32) (remK k : Nat) (acc : List GF16),
         k + remK = pts.length → 1 ≤ remK → 1 ≤ k → acc.length = pts.length →
@@ -3215,6 +3412,8 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
              .int .w64 workPtr, .int .w64 polyPtr, .int .w64 1#64] := fun ov =>
         Entails.trans (by dsimp only [F_base]; sep_perm)
           (hloopK ov (pts.length - 1) 1 rest0 (by omega) (by omega) (by omega) hrest0_len hinit_loop)
+      dsimp only [F_base] at hcall
+      simp only [sepConj_assoc]
       exact hcall _
     intro ovFlag remK
     induction remK with
@@ -3360,7 +3559,7 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
           refine entails_ite_true hne_t ?_
           refine Entails.trans (by sep_perm)
             (Entails.trans (sepConj_mono_left _ hw_rej) (Entails.trans (bupd_frame_r _ _)
-              (dmWpBlk_bupd_of_alloca_load (bid := 47) (by decide +kernel) ?_)))
+              (dmWpBlk_bupd_of_alloca_load (bid := 47) (dm_blk_eq% 47) rfl ?_)))
           exact Entails.trans (by sep_perm)
             (ihK (k + 1) (List.zipWith GF16.add acc workRest) (by omega) (by omega) (by omega)
               (by simp [hacc_len, hwr_len]) hstep_eq)
@@ -3388,9 +3587,9 @@ private theorem v5_interp_from_36 {onExit : ProcessOutcome → Prop} {pl : LinkP
           ((BitVec.zeroExtend 64 (ge17_32 ||| ovFlag) &&& 1#64) == 0#64) = true
       · refine entails_ite_true hsimd ?_
         have hge17 : 17 ≤ pts.length := hsimd_cond _ rfl hsimd
-        have hnVec_ge16 : 16 ≤ nVec := by dsimp [nVec, rem16]; split <;> omega
-        have hnVec_lt : nVec < pts.length := by dsimp [nVec, rem16]; split <;> omega
-        have hnVec_div : nVec % 16 = 0 := by dsimp [nVec, rem16]; split <;> omega
+        have hnVec_ge16 : 16 ≤ nVec := dm_nVec_ge16 hge17
+        have hnVec_lt : nVec < pts.length := dm_nVec_lt hge17
+        have hnVec_div : nVec % 16 = 0 := dm_nVec_div hge17
         refine Entails.trans (by sep_perm)
           (v5_simd_xor_from_49 A dqDec cpuInv tp ab post polyPtr workPtr acc workRest nVec
             (a0 + 624#64) (BitVec.ofNat 64 pts.length) (BitVec.ofNat 64 pts.length) (BitVec.ofNat 64 pts.length)
@@ -3434,8 +3633,8 @@ private theorem dm_blk27 : dmL2Dead.blocks[27]? = some {
       .pure (.const .w64 0x0000000000000000#64) [],
       .pure (.cmp .eq .w64) [1, 0]
     ],
-    term := .condBr 0 35 [11, 20, 19, 18, 17, 16, 15, 14, 13] 28 [5, 11, 20, 19, 18, 17, 16, 15, 14, 13, 2] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .condBr 0 35 [11, 20, 19, 18, 17, 16, 15, 14, 13] 28 [5, 11, 20, 19, 18, 17, 16, 15, 14, 13, 2] } :=
+  dm_blk_eq% 27
 
 private theorem dm_blk35 : dmL2Dead.blocks[35]? = some {
     params := [.int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64],
@@ -3452,8 +3651,8 @@ private theorem dm_blk35 : dmL2Dead.blocks[35]? = some {
       .pure (.const .w64 0x0000000000000000#64) [],
       .pure (.cmp .ne .w64) [1, 0]
     ],
-    term := .condBr 0 65 [18, 15, 14, 13, 5, 12, 11] 36 [19, 18, 17, 16, 15, 14, 13, 5, 12, 11] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .condBr 0 65 [18, 15, 14, 13, 5, 12, 11] 36 [19, 18, 17, 16, 15, 14, 13, 5, 12, 11] } :=
+  dm_blk_eq% 35
 
 private theorem dm_blk70 : dmL2Dead.blocks[70]? = some {
     params := [.int .w64],
@@ -3475,8 +3674,8 @@ private theorem dm_blk70 : dmL2Dead.blocks[70]? = some {
       .store .w64 0 3,
       .pure (.cmp .slt .w64) [11, 2]
     ],
-    term := .condBr 0 73 [] 71 [12] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .condBr 0 73 [] 71 [12] } :=
+  dm_blk_eq% 70
 
 private theorem dm_blk71 : dmL2Dead.blocks[71]? = some {
     params := [.int .w64],
@@ -3489,8 +3688,8 @@ private theorem dm_blk71 : dmL2Dead.blocks[71]? = some {
       .pure (.const .w64 0x0000000000000002#64) [],
       .call 3 4 [4, 2, 0]
     ],
-    term := .br 73 [] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .br 73 [] } :=
+  dm_blk_eq% 71
 
 private theorem trunc8_zext64_zext32_shr8 (v : BitVec 16) :
     (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 v >>> 8)).truncate 8 =
@@ -3533,6 +3732,120 @@ private theorem optPolySliceReady15_unfold (block : BitVec 64 → Nat → SepPro
     show a0 + 408#64 + 24#64 = a0 + 432#64 by rw [BitVec.add_assoc]; rfl,
     show a0 + 432#64 + 24#64 = a0 + 456#64 by rw [BitVec.add_assoc]; rfl,
     show a0 + 456#64 + 24#64 = a0 + 480#64 by rw [BitVec.add_assoc]; rfl]
+
+private theorem dm_nat_eval_need_le {need peak step m rem paE : Nat}
+    (hneed : need ≤ peak + step) (hpaE : m + peak + step * (rem + 1) ≤ paE) : need ≤ paE := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hpaE
+  have h1 : peak + step ≤ m + peak + step * rem + step :=
+    Nat.add_le_add_right (Nat.le_trans (Nat.le_add_left peak m) (Nat.le_add_right _ _)) step
+  exact Nat.le_trans hneed (Nat.le_trans h1 hpaE)
+
+private theorem dm_nat_eval_s_le {cost step m rem saE : Nat}
+    (hcost : cost ≤ step) (hsaE : m + step * (rem + 1) ≤ saE) : cost ≤ saE := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hsaE
+  exact Nat.le_trans hcost (Nat.le_trans (Nat.le_add_left step _) hsaE)
+
+private theorem dm_nat_eval_p_step {m peak step rem paE cost : Nat}
+    (hpaE : m + peak + step * (rem + 1) ≤ paE) (heval : cost ≤ step) :
+    m + peak + step * rem ≤ paE - cost := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hpaE
+  exact Nat.add_sub_cancel (m + peak + step * rem) cost ▸
+    Nat.sub_le_sub_right (Nat.le_trans (Nat.add_le_add_left heval _) hpaE) cost
+
+private theorem dm_nat_eval_s_step {m step rem saE cost : Nat}
+    (hsaE : m + step * (rem + 1) ≤ saE) (heval : cost ≤ step) :
+    m + step * rem ≤ saE - cost := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hsaE
+  exact Nat.add_sub_cancel (m + step * rem) cost ▸
+    Nat.sub_le_sub_right (Nat.le_trans (Nat.add_le_add_left heval _) hsaE) cost
+
+private theorem dm_nat_eval_p_lb {lb m peak step rem paE cost : Nat}
+    (hlb : lb ≤ paE - (m + peak + step * (rem + 1))) (heval : cost ≤ step) :
+    lb ≤ (paE - cost) - (m + peak + step * rem) := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hlb
+  rw [← Nat.sub_add_eq, Nat.add_comm cost _]
+  exact Nat.le_trans hlb (Nat.sub_le_sub_left (Nat.add_le_add_left heval _) paE)
+
+private theorem dm_nat_eval_s_lb {lb m step rem saE cost : Nat}
+    (hlb : lb ≤ saE - (m + step * (rem + 1))) (heval : cost ≤ step) :
+    lb ≤ (saE - cost) - (m + step * rem) := by
+  rw [Nat.mul_succ, ← Nat.add_assoc] at hlb
+  rw [← Nat.sub_add_eq, Nat.add_comm cost _]
+  exact Nat.le_trans hlb (Nat.sub_le_sub_left (Nat.add_le_add_left heval _) saE)
+
+private theorem dm_nat_interp_p_step {m0 m1 step peak tail paC c1 c2 c3 : Nat}
+    (hm : m0 = m1 + step) (hpa : m0 + peak + tail ≤ paC) (hc : c1 + c2 + c3 ≤ step) :
+    m1 + peak + tail ≤ paC - c1 - c2 - c3 := by
+  rw [hm] at hpa
+  have h1 : (m1 + peak + tail) + (c1 + c2 + c3) ≤ paC := by
+    have hcomm : (m1 + peak + tail) + step = (m1 + step) + peak + tail := by
+      rw [Nat.add_assoc m1 peak tail, Nat.add_assoc m1 (peak + tail) step,
+        Nat.add_comm (peak + tail) step, ← Nat.add_assoc m1 step (peak + tail), ← Nat.add_assoc]
+    exact Nat.le_trans (Nat.add_le_add_left hc _) (hcomm.symm ▸ hpa)
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc]
+  exact Nat.add_sub_cancel (m1 + peak + tail) (c1 + c2 + c3) ▸ Nat.sub_le_sub_right h1 (c1 + c2 + c3)
+
+private theorem dm_nat_interp_s_step {m0 m1 step tail saC s1 s2 s3 : Nat}
+    (hm : m0 = m1 + step) (hsa : m0 + tail ≤ saC) (hs : s1 + s2 + s3 ≤ step) :
+    m1 + tail ≤ saC - s1 - s2 - s3 := by
+  rw [hm] at hsa
+  have h1 : (m1 + tail) + (s1 + s2 + s3) ≤ saC := by
+    have hcomm : (m1 + tail) + step = (m1 + step) + tail := by
+      rw [Nat.add_assoc m1 tail step, Nat.add_comm tail step, ← Nat.add_assoc]
+    exact Nat.le_trans (Nat.add_le_add_left hs _) (hcomm.symm ▸ hsa)
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc]
+  exact Nat.add_sub_cancel (m1 + tail) (s1 + s2 + s3) ▸ Nat.sub_le_sub_right h1 (s1 + s2 + s3)
+
+private theorem dm_nat_interp_p_lb {lb m0 m1 step peak tail paC c1 c2 c3 : Nat}
+    (hm : m0 = m1 + step) (hlb : lb ≤ paC - (m0 + peak + tail)) (hc : c1 + c2 + c3 ≤ step) :
+    lb ≤ (paC - c1 - c2 - c3) - (m1 + peak + tail) := by
+  rw [hm] at hlb
+  have hcomm : (c1 + c2 + c3) + (m1 + peak + tail) ≤ (m1 + step) + peak + tail := by
+    rw [Nat.add_comm (c1 + c2 + c3) _, Nat.add_assoc m1 peak tail, Nat.add_assoc m1 (peak + tail) _,
+      Nat.add_comm (peak + tail) _, ← Nat.add_assoc m1 _ (peak + tail), ← Nat.add_assoc]
+    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left hc m1) peak) tail
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc, ← Nat.add_assoc]
+  exact Nat.le_trans hlb (Nat.sub_le_sub_left hcomm paC)
+
+private theorem dm_nat_interp_s_lb {lb m0 m1 step tail saC s1 s2 s3 : Nat}
+    (hm : m0 = m1 + step) (hlb : lb ≤ saC - (m0 + tail)) (hs : s1 + s2 + s3 ≤ step) :
+    lb ≤ (saC - s1 - s2 - s3) - (m1 + tail) := by
+  rw [hm] at hlb
+  have hcomm : (s1 + s2 + s3) + (m1 + tail) ≤ (m1 + step) + tail := by
+    rw [Nat.add_comm (s1 + s2 + s3) _, Nat.add_assoc m1 tail _, Nat.add_comm tail _, ← Nat.add_assoc]
+    exact Nat.add_le_add_right (Nat.add_le_add_left hs m1) tail
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc, ← Nat.add_assoc]
+  exact Nat.le_trans hlb (Nat.sub_le_sub_left hcomm saC)
+
+private theorem dm_nat_core_p_in {a b c d e tot avail : Nat}
+    (h1 : a + b + c + d + e ≤ tot) (h2 : tot ≤ avail) : c + d + e ≤ avail - a - b := by
+  have hle : a + b + (c + d + e) ≤ avail := by
+    rw [Nat.add_assoc (a + b) c d, Nat.add_assoc (a + b) (c + d) e] at h1
+    exact Nat.le_trans h1 h2
+  rw [← Nat.sub_add_eq]
+  exact Nat.add_sub_cancel_left (a + b) (c + d + e) ▸ Nat.sub_le_sub_right hle (a + b)
+
+private theorem dm_nat_core_s_in {a b c d tot avail : Nat}
+    (h1 : a + b + c + d ≤ tot) (h2 : tot ≤ avail) : c + d ≤ avail - a - b := by
+  have hle : a + b + (c + d) ≤ avail := by
+    rw [Nat.add_assoc (a + b) c d] at h1
+    exact Nat.le_trans h1 h2
+  rw [← Nat.sub_add_eq]
+  exact Nat.add_sub_cancel_left (a + b) (c + d) ▸ Nat.sub_le_sub_right hle (a + b)
+
+private theorem dm_nat_core_p_fin {a b c d e tot avail fin : Nat}
+    (h1 : a + b + c + d + e ≤ tot) (hfin : (avail - a - b) - (c + d + e) ≤ fin) :
+    avail - tot ≤ fin := by
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc] at hfin
+  rw [Nat.add_assoc (a + b) c d, Nat.add_assoc (a + b) (c + d) e] at h1
+  exact Nat.le_trans (Nat.sub_le_sub_left h1 avail) hfin
+
+private theorem dm_nat_core_s_fin {a b c d tot avail fin : Nat}
+    (h1 : a + b + c + d ≤ tot) (hfin : (avail - a - b) - (c + d) ≤ fin) :
+    avail - tot ≤ fin := by
+  rw [← Nat.sub_add_eq, ← Nat.sub_add_eq, ← Nat.add_assoc] at hfin
+  rw [Nat.add_assoc (a + b) c d] at h1
+  exact Nat.le_trans (Nat.sub_le_sub_left h1 avail) hfin
 
 set_option maxHeartbeats 1600000 in
 /-- Main decoding loop (`blk 27 .. 26 -> blk 70 -> blk 73 .. 103 -> blk 14 -> 15`). -/
@@ -3754,7 +4067,7 @@ private theorem v5_main_loop_from_27 {onExit : ProcessOutcome → Prop} {pl : Li
           simpa [OptPolySliceReady, show a0 + 120#64 + 24#64 = a0 + 144#64 by rw [BitVec.add_assoc]; rfl] using h
         refine Entails.trans (by sep_perm)
           (Entails.trans (sepConj_mono_left _ hpolys_ready) (Entails.trans (bupd_frame_r _ _)
-            (dmWpBlk_bupd_of_alloca_load (bid := 70) (by decide +kernel) ?_)))
+            (dmWpBlk_bupd_of_alloca_load (bid := 70) (dm_blk_eq% 70) rfl ?_)))
         have hout_pair : (ptsToU64 (a0 + 504#64) .full (BitVec.ofNat 64 (2 * dec.ptsNeeded)) ∗
             ptsToU64 (a0 + 512#64) .full outPtr) =
             ptsTo (a0 + 504#64) .full
@@ -3885,7 +4198,7 @@ private theorem v5_main_loop_from_27 {onExit : ProcessOutcome → Prop} {pl : Li
           refine entails_lhs_eq (by conv => lhs; simp only [↓reduceIte]) ?_
           refine Entails.trans (by sep_perm)
             (Entails.trans (sepConj_mono_left _ hall) (Entails.trans (bupd_frame_r _ _)
-              (dmWpBlk_bupd_of_alloca_load (bid := 73) (by decide +kernel) ?_)))
+              (dmWpBlk_bupd_of_alloca_load (bid := 73) (dm_blk_eq% 73) rfl ?_)))
           exact Entails.trans (by sep_perm) hfin73
         · have hc0_ne : cap0 ≠ 0 := by omega
           refine entails_ite_false hslt_f0 ?_
@@ -4114,7 +4427,8 @@ private theorem v5_main_loop_from_27 {onExit : ProcessOutcome → Prop} {pl : Li
           (dmExt_calls_eval A dqDec cpuInv pBuf p target.x paE saE) rfl rfl ?_ ?_
         · dsimp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, F_eval]
           refine Entails.trans ?_ (sepConj_mono_left _
-            (pure_sepConj_intro_left ⟨rfl, rfl, hx16, by omega, hmax8, hmax_p, by omega, by omega⟩ Entails.rfl))
+            (pure_sepConj_intro_left ⟨rfl, rfl, hx16, by omega, hmax8, hmax_p,
+              dm_nat_eval_need_le heval_need hpaE, dm_nat_eval_s_le heval_costs hsaE⟩ Entails.rfl))
           sep_perm
         intro evalRet
         dsimp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, F_eval]
@@ -4165,15 +4479,19 @@ private theorem v5_main_loop_from_27 {onExit : ProcessOutcome → Prop} {pl : Li
               a0 + BitVec.ofNat 64 (120 + idx * 24) + 16#64 by rw [BitVec.add_assoc]; rfl]
           sep_perm
         have hpa_e' : (polys'.filter Option.isNone).length * interpPhysStep + evalPhysPeak + evalPhysStep * rem ≤
-            paE - polyComputeAtPhysCostGen A.allocPhys A.reallocPhys A.freeRefund p.coefficients.length := by omega
+            paE - polyComputeAtPhysCostGen A.allocPhys A.reallocPhys A.freeRefund p.coefficients.length :=
+          dm_nat_eval_p_step hpaE heval_costp
         have hsa_e' : (polys'.filter Option.isNone).length * interpSlotsStep + evalSlotsStep * rem ≤
-            saE - polyComputeAtSlotsCostGen A.allocSlots A.reallocSlots p.coefficients.length := by omega
+            saE - polyComputeAtSlotsCostGen A.allocSlots A.reallocSlots p.coefficients.length :=
+          dm_nat_eval_s_step hsaE heval_costs
         have hpa_lbe' : pa - (16 * interpPhysStep + evalPhysPeak + evalPhysStep * dec.ptsNeeded) ≤
             (paE - polyComputeAtPhysCostGen A.allocPhys A.reallocPhys A.freeRefund p.coefficients.length) -
-              ((polys'.filter Option.isNone).length * interpPhysStep + evalPhysPeak + evalPhysStep * rem) := by omega
+              ((polys'.filter Option.isNone).length * interpPhysStep + evalPhysPeak + evalPhysStep * rem) :=
+          dm_nat_eval_p_lb hpa_lbE heval_costp
         have hsa_lbe' : sa - (interpSlotsStep * 16 + evalSlotsStep * dec.ptsNeeded) ≤
             (saE - polyComputeAtSlotsCostGen A.allocSlots A.reallocSlots p.coefficients.length) -
-              ((polys'.filter Option.isNone).length * interpSlotsStep + evalSlotsStep * rem) := by omega
+              ((polys'.filter Option.isNone).length * interpSlotsStep + evalSlotsStep * rem) :=
+          dm_nat_eval_s_lb hsa_lbE heval_costs
         refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hfold_p) ?_)
         refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _
           (Entails.of_eq (optPolySliceOwn_focus A.Block polys' (a0 + 120#64) idx (by omega) ha120_bnd).symm)) ?_)
@@ -4345,7 +4663,8 @@ private theorem v5_main_loop_from_27 {onExit : ProcessOutcome → Prop} {pl : Li
             (paC - A.allocPhys (2 * nec) - A.allocPhys (2 * (nec + 1)) - A.allocPhys (2 * (nec + 1)))
             (saC - A.allocSlots (2 * nec) - A.allocSlots (2 * (nec + 1)) - A.allocSlots (2 * (nec + 1)))
             hpl1_len hpl1_get hpNew_len hpl1_inv
-            (by omega) (by omega) (by omega) (by omega) hok1)
+            (dm_nat_interp_p_step hmul_p_c hpaC hip) (dm_nat_interp_s_step hmul_s_c hsaC his)
+            (dm_nat_interp_p_lb hmul_p_c hpa_lb hip) (dm_nat_interp_s_lb hmul_s_c hsa_lb his) hok1)
       · -- `polys[idx] = some pCached`: `blk 35 -> blk 65`!
         refine Entails.trans (by sep_perm : _ ⊢
           OptPolyOwn A.Block ((a0 + 120#64) + BitVec.ofNat 64 (idx * 24)) (some pCached) ∗ _) ?_
@@ -4624,8 +4943,8 @@ private theorem dm_blk16 : dmL2Dead.blocks[16]? = some {
       .pure (.const .w64 0x0000000000000000#64) [],
       .pure (.cmp .ne .w64) [1, 0]
     ],
-    term := .condBr 0 112 [23] 17 [25, 21, 24] } := by
-  rw [dmL2Dead_block _ (by decide)]; decide +kernel
+    term := .condBr 0 112 [23] 17 [25, 21, 24] } :=
+  dm_blk_eq% 16
 
 private theorem bv_and_signbit_eq_zero (n : Nat) (hlt : n < 2 ^ 63) :
     (BitVec.ofNat 64 n &&& 0x8000000000000000#64) = 0#64 := by
@@ -4651,14 +4970,61 @@ private theorem midAllocaRes_dm_eq (ab : AllocaId → BitVec 64) :
       (⌜(ab 0).toNat + 624 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 624 ∗ emp) := by
   rw [dmL2Dead_allocas]; rfl
 
-private def dmBlock0StartsWithLoad : Bool :=
-  !dmDeadBids.contains 0 &&
-  match spqrPolyDecodedMsg_l2.blocks[0]? with
-  | some blk => match blk.ops with
-    | .pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
-      .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: _ => true
-    | _ => false
-  | none => false
+private def v4Block0StartsWithLoad (blk : V4Block) : Bool :=
+  match blk.ops with
+  | .pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
+    .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: _ => true
+  | _ => false
+
+private theorem dmWpBlk0_materialize_of_blk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} (A : AllocIface onExit pl ctx) (dqDec : Dfrac) (cpuInv : SepProp)
+    (tp : BitVec 64) (ab : AllocaId → BitVec 64) (post : List Val → SepProp)
+    (sretPtr selfPtr addr : BitVec 64) (len : Nat) (R : SepProp) {blk : V4Block}
+    (hB : dmL2Dead.blocks[0]? = some blk)
+    (hOk : v4Block0StartsWithLoad blk = true)
+    (h : ∀ bs : List (BitVec 8), bs.length = len →
+      (ptsTo addr .full bs ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk 0 [.int .w64 sretPtr, .int .w64 selfPtr]) :
+    (ptsToUninit addr len ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk 0 [.int .w64 sretPtr, .int .w64 selfPtr] := by
+  unfold v4Block0StartsWithLoad at hOk
+  split at hOk
+  · rename_i rest hO
+    dsimp only [MidBlockCtx.wpBlk] at h ⊢
+    refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
+      (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
+    have hstep : ∀ (A' : ProofLib.V4.V4Arch SepProp) (envCtx' : A'.EnvCtx) (cfg' : A'.CallCfg)
+        (onExit' : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A'.DivW) → Prop)
+        (k' : List Val → SepProp),
+        (∀ bs : List (BitVec 8), bs.length = len →
+          A'.logic.Entails (A'.logic.sepConj (A'.logic.ptsTo addr .full bs) R)
+            (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry 0))
+              (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
+                (.pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
+                  .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: rest)
+                ([.int .w64 sretPtr, .int .w64 selfPtr] : List Val).reverse k'))) →
+        A'.logic.Entails (A'.logic.sepConj (A'.logic.ptsToUninit addr len) R)
+          (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry 0))
+            (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
+              (.pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
+                .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: rest)
+              ([.int .w64 sretPtr, .int .w64 selfPtr] : List Val).reverse k')) := by
+      intro A' envCtx' cfg' onExit' k' hbody
+      dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.evalBinOp,
+        ProofLib.V4.envGetList, ProofLib.V4.envGet, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+        ProofLib.V4.BinOp.isDiv,
+        List.reverse, List.reverseAux, List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some, Bool.false_eq_true, ↓reduceIte] at hbody ⊢
+      simp only [A'.emitLeak_erased, A'.logic.emp_sepConj] at hbody ⊢
+      exact ProofLib.V4.uninitBupd_materialize A'.logic addr len R _ hbody
+    dsimp only [ProofLib.V4.wpBlockStep]
+    rw [hB]; dsimp only; rw [hO]
+    refine hstep (ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv)
+      { tlsBase := tp } (fun o _ => onExit o)) _ _ _ _ fun bs hbs => ?_
+    have h' := Entails.trans (h bs hbs) (ProofLib.V4.wpBlockTerm_elim
+      (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
+    dsimp only [ProofLib.V4.wpBlockStep] at h'
+    rw [hB] at h'; dsimp only at h'; rw [hO] at h'
+    exact h'
+  · simp at hOk
 
 private theorem dmWpBlk0_materialize {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (A : AllocIface onExit pl ctx) (dqDec : Dfrac) (cpuInv : SepProp)
@@ -4666,53 +5032,8 @@ private theorem dmWpBlk0_materialize {onExit : ProcessOutcome → Prop} {pl : Li
     (sretPtr selfPtr addr : BitVec 64) (len : Nat) (R : SepProp)
     (h : ∀ bs : List (BitVec 8), bs.length = len →
       (ptsTo addr .full bs ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk 0 [.int .w64 sretPtr, .int .w64 selfPtr]) :
-    (ptsToUninit addr len ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk 0 [.int .w64 sretPtr, .int .w64 selfPtr] := by
-  have hOk : dmBlock0StartsWithLoad = true := by decide +kernel
-  unfold dmBlock0StartsWithLoad at hOk
-  rw [Bool.and_eq_true, Bool.not_eq_true'] at hOk
-  rcases hOk with ⟨hnd, hOk⟩
-  split at hOk
-  · rename_i blk hB
-    split at hOk
-    · rename_i rest hO
-      dsimp only [MidBlockCtx.wpBlk] at h ⊢
-      refine Entails.trans ?_ (ProofLib.V4.wpBlockTerm_unfold
-        (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
-      have hstep : ∀ (A' : ProofLib.V4.V4Arch SepProp) (envCtx' : A'.EnvCtx) (cfg' : A'.CallCfg)
-          (onExit' : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A'.DivW) → Prop)
-          (k' : List Val → SepProp),
-          (∀ bs : List (BitVec 8), bs.length = len →
-            A'.logic.Entails (A'.logic.sepConj (A'.logic.ptsTo addr .full bs) R)
-              (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry 0))
-                (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
-                  (.pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
-                    .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: rest)
-                  ([.int .w64 sretPtr, .int .w64 selfPtr] : List Val).reverse k'))) →
-          A'.logic.Entails (A'.logic.sepConj (A'.logic.ptsToUninit addr len) R)
-            (A'.logic.sepConj (A'.emitLeak .erased (.blockEntry 0))
-              (ProofLib.V4.wpOps A' .erased envCtx' cfg' ab onExit'
-                (.pure (.allocaAddr 0 624) [] :: .pure (.const .w64 0x188#64) [] ::
-                  .pure (.bin .add .w64) [2, 0] :: .load .w8 0 :: rest)
-                ([.int .w64 sretPtr, .int .w64 selfPtr] : List Val).reverse k')) := by
-        intro A' envCtx' cfg' onExit' k' hbody
-        dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpOp, ProofLib.V4.evalCorePureOp, ProofLib.V4.evalBinOp,
-          ProofLib.V4.envGetList, ProofLib.V4.envGet, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
-          ProofLib.V4.BinOp.isDiv,
-          List.reverse, List.reverseAux, List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-          Option.getD_some, Bool.false_eq_true, ↓reduceIte] at hbody ⊢
-        simp only [A'.emitLeak_erased, A'.logic.emp_sepConj] at hbody ⊢
-        exact ProofLib.V4.uninitBupd_materialize A'.logic addr len R _ hbody
-      dsimp only [ProofLib.V4.wpBlockStep]
-      rw [dmL2Dead_block 0 hnd, hB]; dsimp only; rw [hO]
-      refine hstep (ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv)
-        { tlsBase := tp } (fun o _ => onExit o)) _ _ _ _ fun bs hbs => ?_
-      have h' := Entails.trans (h bs hbs) (ProofLib.V4.wpBlockTerm_elim
-        (A := ProofLib.Core.V5.progArch arm64V4Arch .erased dmProg (dmExt A dqDec cpuInv) { tlsBase := tp } (fun o _ => onExit o)) ..)
-      dsimp only [ProofLib.V4.wpBlockStep] at h'
-      rw [dmL2Dead_block 0 hnd, hB] at h'; dsimp only at h'; rw [hO] at h'
-      exact h'
-    · simp at hOk
-  · simp at hOk
+    (ptsToUninit addr len ∗ R) ⊢ (dmCtx A dqDec cpuInv tp ab post).wpBlk 0 [.int .w64 sretPtr, .int .w64 selfPtr] :=
+  dmWpBlk0_materialize_of_blk A dqDec cpuInv tp ab post sretPtr selfPtr addr len R (dm_blk_eq% 0) rfl h
 
 set_option maxHeartbeats 1200000 in
 /-- Top-level VDec core theorem for `<PolyDecoder as Decoder>::decoded_message`. -/
@@ -5217,7 +5538,7 @@ public theorem poly_decoder_decoded_msg_vdec_core {onExit : ProcessOutcome → P
                   conv => lhs; simp only [ptsTo_encodeLE_w128, ptsTo_encodeLE_w64]; rw [h128_const, hsret_w128, hrep16]) ?_
                 refine Entails.trans (by sep_perm)
                   (Entails.trans (sepConj_mono_left _ hall0) (Entails.trans (bupd_frame_r _ _)
-                    (dmWpBlk_bupd_of_alloca_load (bid := 73) (by decide +kernel) ?_)))
+                    (dmWpBlk_bupd_of_alloca_load (bid := 73) (dm_blk_eq% 73) rfl ?_)))
                 have hhm := D.A.Heap_mono (pa := pa1) (pa' := physAvail - totalPhys) (sa := sa1) (sa' := slotsAvail - totalSlots)
                   (by dsimp [pa1]; omega) (by dsimp [sa1]; omega)
                 refine entails_lhs_eq (by conv => lhs; rw [optPolySliceReady15_unfold]) ?_
@@ -5329,11 +5650,11 @@ public theorem poly_decoder_decoded_msg_vdec_core {onExit : ProcessOutcome → P
                     h16 hbps16 hwf hreq hself_bnd hsret_bnd ha0_bnd hpv_ne hpv_bnd256 hout_ne hout_bnd rfl
                     (fun k hk => hge_all k (Nat.zero_le k) hk)
                     hmax_nec hinterp_p hinterp_s heval_need_p heval_cost_p heval_cost_s hpn1 hmax8
-                    (by dsimp [pa1]; omega) (by dsimp [sa1]; omega) hloop_ok
+                    (dm_nat_core_p_in hpa_f hphys) (dm_nat_core_s_in hsa_f hslots) hloop_ok
                     (fun paFin saFin hpaFin hsaFin => by
                       have hhm := D.A.Heap_mono (pa := paFin) (pa' := physAvail - totalPhys)
                         (sa := saFin) (sa' := slotsAvail - totalSlots)
-                        (by dsimp [pa1] at hpaFin; omega) (by dsimp [sa1] at hsaFin; omega)
+                        (dm_nat_core_p_fin hpa_f hpaFin) (dm_nat_core_s_fin hsa_f hsaFin)
                       dsimp only [post0, postFn, ProofLib.Arm64.V5.matchGprList]
                       refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _
                         (sortedSetSliceWithPtrs_to_own D.A.Block dqDec dec.pts bps selfPtr hbps_len)) ?_)

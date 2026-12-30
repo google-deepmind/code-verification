@@ -22,7 +22,6 @@ import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPureBridge
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 /-!
 # Full Musl `decfloat` Machine Proof (`+0000..+0cd8`)
@@ -90,6 +89,20 @@ private theorem decfloatFullCodeCtx_materialize (pl : LinkPlacement) :
   unfold decfloatFullCodeCtx
   exact Entails.trans (sepConj_mono (decfloatCodeCtx_to_roundRodata pl) (Entails.refl _)) (by sep_perm)
 
+private theorem bv64_sub_add_df (sp0 a b : BitVec 64) (n : Nat) (h : b + BitVec.ofNat 64 n = a) :
+    sp0 - a + BitVec.ofNat 64 n = sp0 - b := by
+  rw [← h]; bv_omega
+
+private theorem bv64_add_zero_df (x : BitVec 64) : x + BitVec.ofNat 64 (4 * 0) = x := by
+  exact BitVec.add_zero x
+
+private theorem sp_sub_2000_arrBd_df (sp0 : BitVec 64) (h : 0x20b0 ≤ sp0.toNat) :
+    (sp0 - 0x2000#64).toNat + 8192 ≤ 2 ^ 64 := by
+  rw [BitVec.toNat_sub_of_le (by show (0x2000 : Nat) ≤ sp0.toNat; omega)]
+  have := sp0.isLt
+  show sp0.toNat - 0x2000 + 8192 ≤ 2 ^ 64
+  omega
+
 private theorem decfloat_frame_split_20b0 (sp0 : BitVec 64) :
     ptsToUninit (sp0 - 0x20b0#64) 0x20b0 ⊢
       ptsToUninit (sp0 - 0x20b0#64) 16 ∗ ptsToUninit (sp0 - 0x20a0#64) 16 ∗
@@ -100,40 +113,24 @@ private theorem decfloat_frame_split_20b0 (sp0 : BitVec 64) :
       ptsToUninit (sp0 - 0x2030#64) 4 ∗ ptsToUninit (sp0 - 0x202c#64) 12 ∗
       ptsToUninit (sp0 - 0x2020#64) 16 ∗ ptsToUninit (sp0 - 0x2010#64) 16 ∗
       ptsToUninit (sp0 - 0x2000#64) (4 * 2048) := by
-  have spU : ∀ (a : BitVec 64) (m n : Nat), m + n ≤ 0x20b0 →
-      ptsToUninit a (m + n) = (ptsToUninit a m ∗ ptsToUninit (a + BitVec.ofNat 64 m) n) :=
-    fun a m n h => ptsToUninit_split a m n (by omega)
-  have s1 := spU (sp0 - 0x20b0#64) 16 (0x20b0 - 16) (by decide)
-  have s2 := spU (sp0 - 0x20a0#64) 16 (0x20a0 - 16) (by decide)
-  have s3 := spU (sp0 - 0x2090#64) 16 (0x2090 - 16) (by decide)
-  have s4 := spU (sp0 - 0x2080#64) 16 (0x2080 - 16) (by decide)
-  have s5 := spU (sp0 - 0x2070#64) 16 (0x2070 - 16) (by decide)
-  have s6 := spU (sp0 - 0x2060#64) 16 (0x2060 - 16) (by decide)
-  have s7 := spU (sp0 - 0x2050#64) 4 (0x2050 - 4) (by decide)
-  have s8 := spU (sp0 - 0x204c#64) 12 (0x204c - 12) (by decide)
-  have s9 := spU (sp0 - 0x2040#64) 4 (0x2040 - 4) (by decide)
-  have s10 := spU (sp0 - 0x203c#64) 12 (0x203c - 12) (by decide)
-  have s11 := spU (sp0 - 0x2030#64) 4 (0x2030 - 4) (by decide)
-  have s12 := spU (sp0 - 0x202c#64) 12 (0x202c - 12) (by decide)
-  have s13 := spU (sp0 - 0x2020#64) 16 (0x2020 - 16) (by decide)
-  have s14 := spU (sp0 - 0x2010#64) 16 (4 * 2048) (by decide)
-  have a1 : sp0 - 0x20b0#64 + BitVec.ofNat 64 16 = sp0 - 0x20a0#64 := by bv_omega
-  have a2 : sp0 - 0x20a0#64 + BitVec.ofNat 64 16 = sp0 - 0x2090#64 := by bv_omega
-  have a3 : sp0 - 0x2090#64 + BitVec.ofNat 64 16 = sp0 - 0x2080#64 := by bv_omega
-  have a4 : sp0 - 0x2080#64 + BitVec.ofNat 64 16 = sp0 - 0x2070#64 := by bv_omega
-  have a5 : sp0 - 0x2070#64 + BitVec.ofNat 64 16 = sp0 - 0x2060#64 := by bv_omega
-  have a6 : sp0 - 0x2060#64 + BitVec.ofNat 64 16 = sp0 - 0x2050#64 := by bv_omega
-  have a7 : sp0 - 0x2050#64 + BitVec.ofNat 64 4 = sp0 - 0x204c#64 := by bv_omega
-  have a8 : sp0 - 0x204c#64 + BitVec.ofNat 64 12 = sp0 - 0x2040#64 := by bv_omega
-  have a9 : sp0 - 0x2040#64 + BitVec.ofNat 64 4 = sp0 - 0x203c#64 := by bv_omega
-  have a10 : sp0 - 0x203c#64 + BitVec.ofNat 64 12 = sp0 - 0x2030#64 := by bv_omega
-  have a11 : sp0 - 0x2030#64 + BitVec.ofNat 64 4 = sp0 - 0x202c#64 := by bv_omega
-  have a12 : sp0 - 0x202c#64 + BitVec.ofNat 64 12 = sp0 - 0x2020#64 := by bv_omega
-  have a13 : sp0 - 0x2020#64 + BitVec.ofNat 64 16 = sp0 - 0x2010#64 := by bv_omega
-  have a14 : sp0 - 0x2010#64 + BitVec.ofNat 64 16 = sp0 - 0x2000#64 := by bv_omega
-  rw [a1] at s1; rw [a2] at s2; rw [a3] at s3; rw [a4] at s4; rw [a5] at s5; rw [a6] at s6
-  rw [a7] at s7; rw [a8] at s8; rw [a9] at s9; rw [a10] at s10; rw [a11] at s11; rw [a12] at s12
-  rw [a13] at s13; rw [a14] at s14
+  have spU : ∀ (a b : BitVec 64) (m n : Nat), m + n ≤ 0x20b0 → b + BitVec.ofNat 64 m = a →
+      ptsToUninit (sp0 - a) (m + n) = (ptsToUninit (sp0 - a) m ∗ ptsToUninit (sp0 - b) n) := by
+    intro a b m n hmn hab
+    rw [ptsToUninit_split (sp0 - a) m n (by omega), bv64_sub_add_df sp0 a b m hab]
+  have s1 := spU 0x20b0#64 0x20a0#64 16 (0x20b0 - 16) (by omega) rfl
+  have s2 := spU 0x20a0#64 0x2090#64 16 (0x20a0 - 16) (by omega) rfl
+  have s3 := spU 0x2090#64 0x2080#64 16 (0x2090 - 16) (by omega) rfl
+  have s4 := spU 0x2080#64 0x2070#64 16 (0x2080 - 16) (by omega) rfl
+  have s5 := spU 0x2070#64 0x2060#64 16 (0x2070 - 16) (by omega) rfl
+  have s6 := spU 0x2060#64 0x2050#64 16 (0x2060 - 16) (by omega) rfl
+  have s7 := spU 0x2050#64 0x204c#64 4 (0x2050 - 4) (by omega) rfl
+  have s8 := spU 0x204c#64 0x2040#64 12 (0x204c - 12) (by omega) rfl
+  have s9 := spU 0x2040#64 0x203c#64 4 (0x2040 - 4) (by omega) rfl
+  have s10 := spU 0x203c#64 0x2030#64 12 (0x203c - 12) (by omega) rfl
+  have s11 := spU 0x2030#64 0x202c#64 4 (0x2030 - 4) (by omega) rfl
+  have s12 := spU 0x202c#64 0x2020#64 12 (0x202c - 12) (by omega) rfl
+  have s13 := spU 0x2020#64 0x2010#64 16 (0x2020 - 16) (by omega) rfl
+  have s14 := spU 0x2010#64 0x2000#64 16 (4 * 2048) (by omega) rfl
   exact Entails.of_eq (by
     change ptsToUninit (sp0 - 0x20b0#64) (16 + (0x20b0 - 16)) = _
     rw [s1, show (0x20b0 - 16 : Nat) = 16 + (0x20a0 - 16) from rfl, s2,
@@ -198,7 +195,43 @@ private theorem calleeSavedSimd_of_eq_df {rb0 rb1 rb2 : MachineRegs} (h : Callee
   exact ⟨by rw [h8]; exact s8, by rw [h9]; exact s9, by rw [h10]; exact s10, by rw [h11]; exact s11,
     by rw [h12]; exact s12, by rw [h13]; exact s13, by rw [h14]; exact s14, by rw [h15]; exact s15⟩
 
-private theorem sp_sub_20b0_add_b0 (sp0 : BitVec 64) : sp0 - 0x20b0#64 + 0xb0#64 = sp0 - 0x2000#64 := by bv_omega
+private theorem sp_sub_20b0_add_b0 (sp0 : BitVec 64) : sp0 - 0x20b0#64 + 0xb0#64 = sp0 - 0x2000#64 :=
+  bv64_sub_add_df sp0 0x20b0#64 0x2000#64 0xb0 rfl
+
+private theorem decfloat_init_88_step (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (f : BitVec 64) (rb0 rb88 : MachineRegs) (initArr : List (BitVec 32))
+    (rp0 : BitVec 64) (F : SepProp) (Q : BitVec 64 → SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0x20b0 ≤ rb0.sp.toNat) (hInitLen : initArr.length = 2048)
+    (hsp88 : rb88.sp = rb0.sp - 0x20b0#64) (hx2288 : rb88.x22 = f) (hx2888 : rb88.x28 = rp0)
+    (hCont : ∀ rb13c : MachineRegs,
+      rb13c.sp = rb0.sp - 0x20b0#64 →
+      rb13c.x0 = rb88.x0 → rb13c.x19 = rb88.x19 → rb13c.x20 = rb88.x20 →
+      rb13c.x21 = rb0.sp - 0x2000#64 → rb13c.x22 = f →
+      BitVec.truncate 32 rb13c.x23 = 0#32 → rb13c.x24 = 0#64 →
+      BitVec.truncate 32 rb13c.x25 = 0#32 → rb13c.x26 = rb88.x26 →
+      BitVec.truncate 32 rb13c.x27 = 0#32 → rb13c.x28 = rp0 →
+      rb13c.simd = rb88.simd →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x13c#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rb13c ∗
+          ptsToWords32 (rb0.sp - 0x2000#64) (initArr.set 0 0#32) ∗ F) Q) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x88#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rb88 ∗
+        ptsToWords32 (rb0.sp - 0x2000#64) initArr ∗ F) Q := by
+  have hSpAlign : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
+  have hrb88 : rb88 = { rb88 with sp := rb0.sp - 0x20b0#64, x22 := f, x28 := rp0 } := by
+    cases rb88; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx2288, hx2888, hsp88⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrb88))
+  sep_apply (ptsTo_focus_u32_at (base := rb0.sp - 0x2000#64) (arr := initArr) 0 (by omega)
+    (by rw [hInitLen]; exact sp_sub_2000_arrBd_df rb0.sp hsp_le))
+  sym_open_inv as ⟨Rw0, hRestoreW0⟩
+  rw [bv64_add_zero_df (rb0.sp - 0x2000#64)] at hRestoreW0 ⊢
+  sym_steps 5
+  rw [sp_sub_20b0_add_b0 rb0.sp]
+  sym_steps 2
+  sep_apply (hRestoreW0 0#32)
+  sym_bind_regs rb13c
+  exact Reaches.mono_pre (by sep_perm)
+    (hCont rb13c rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
 
 /-! ## 3. Leading-Zero Skip Loops (`+0050..+0074` and `+00e0..+0108`) -/
 
@@ -470,15 +503,25 @@ theorem decfloat_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
             (decfloatPostRes ops bs cIdx
               (decfloatParseDigits initPure (bs.drop (cIdx + 1 + n1 + n2))) bits emin sign pok)) := by
     intro c2 n1 n2 rp0 gd2 gr2 rb88 hLe2 hZ2 hsp88 hw088 hw1988 hw2088 hx2288 hw2688 hx2888 hSimd88
-    have hrb88 : rb88 = { rb88 with sp := rb0.sp - 0x20b0#64, x22 := f, x28 := rp0 } := by
-      cases rb88; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx2288, hx2888, hsp88⟩
-    sep_apply (Entails.of_eq (congrArg regsOwn hrb88))
-    sep_apply (ptsTo_focus_u32_at (base := rb0.sp - 0x2000#64) (arr := initArr) 0 (by omega)
-      (by rw [hInitLen]; bv_omega))
-    sym_open_inv as ⟨Rw0, hRestoreW0⟩
-    rw [show rb0.sp - 0x2000#64 + BitVec.ofNat 64 (4 * 0) = rb0.sp - 0x2000#64 by bv_omega] at hRestoreW0 ⊢
-    sym_steps 7
-    sep_apply (hRestoreW0 0#32)
+    let RShared : SepProp :=
+      decfloatPostCode pl ∗ decfloatCode pl ∗ decfloatAfterExpCode pl ∗ decfloatRoundRodata pl ∗
+      C.hex.ctx ∗ C.ctxEx ∗ ctxSh ∗
+      StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+      DecfloatSavedRegs rb0.sp rb0 ∗
+      ptsTo (rb0.sp - 0x2050#64) .full (leBytes32 sign) ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 ∗
+      ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
+      ptsTo (rb0.sp - 0x2030#64) .full (leBytes32 pok) ∗ ptsToUninit (rb0.sp - 0x202c#64) 12 ∗
+      ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
+      ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗
+      tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ PSh
+    let F88 : SepProp :=
+      decfloatParseCode pl ∗
+      ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (cIdx + 1 + n1 + n2))) ∗
+      ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+      ptsTo rpos dqBuf bs ∗ RShared
+    refine Reaches.mono_pre (by dsimp only [F88, RShared]; sep_perm)
+      (decfloat_init_88_step onExit pl f rb0 rb88 initArr rp0 F88 _ hsp0 hsp_le hInitLen hsp88 hx2288 hx2888
+        fun rb13c hsp13 hx013 hx1913 hx2013 hx2113 hx2213 hw2313 hx2413 hw2513 hx2613 hw2713 hx2813 hSimdStep => ?_)
     let stPhys : DecParseState :=
       { arr := initArr.set 0 0#32, k := 0, j := 0, l := 0#64, rp := rp0,
         lastrp := 0#32, gotdig := gd2, gotrad := gr2, c := c2, consumed := 1 + n1 + n2 }
@@ -509,23 +552,16 @@ theorem decfloat_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
         decfloatPostRes ops bs cIdx (decfloatParseDigits stPure (bs.drop (cIdx + 1 + n1 + n2))) bits emin sign pok :=
       decfloatPostRes_congr ops bs cIdx bits emin sign pok hEmin hInvFin hAgreeFin
     rw [← hResEq]
-    sym_bind_regs rb13c
-    let RShared : SepProp :=
-      decfloatPostCode pl ∗ decfloatCode pl ∗ decfloatAfterExpCode pl ∗ decfloatRoundRodata pl ∗
-      C.hex.ctx ∗ C.ctxEx ∗ ctxSh ∗
-      StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-      DecfloatSavedRegs rb0.sp rb0 ∗
-      ptsTo (rb0.sp - 0x2050#64) .full (leBytes32 sign) ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 ∗
-      ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
-      ptsTo (rb0.sp - 0x2030#64) .full (leBytes32 pok) ∗ ptsToUninit (rb0.sp - 0x202c#64) 12 ∗
-      ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-      ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗
-      tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ PSh
+    have hSimd13 : CalleeSavedSimd rb0 rb13c :=
+      calleeSavedSimd_of_eq_df hSimd88 (congrArg SimdRegs.v8 hSimdStep) (congrArg SimdRegs.v9 hSimdStep)
+        (congrArg SimdRegs.v10 hSimdStep) (congrArg SimdRegs.v11 hSimdStep)
+        (congrArg SimdRegs.v12 hSimdStep) (congrArg SimdRegs.v13 hSimdStep)
+        (congrArg SimdRegs.v14 hSimdStep) (congrArg SimdRegs.v15 hSimdStep)
     have hParse := decfloat_parse_digits_13c_ok onExit pl f rpos shend dqBuf dqShend bs cIdx emin
       rb0 RShared
       (fun stF => dfSpecPost f rpos shend shlim tp dqBuf dqShend dqShlim bs cIdx oldErrno rb0 cap PSh QSh
         (decfloatPostRes ops bs cIdx stF bits emin sign pok))
-      hsp0 (by bv_omega) hbd hLen hNoShend
+      hsp0 (sp_sub_2000_arrBd_df rb0.sp hsp_le) hbd hLen hNoShend
       (fun stF rb1 hInvF hCons1F hLeF hZF _ _ hsp1 hw01 hw191 hw201 hx221 hw231 hx241 hw251 hw261 hw271 hx281 hSimd1 =>
         Reaches.mono_pre (by unfold RShared; sep_frame)
           (decfloat_post_digit_1d0_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs cIdx stF
@@ -541,12 +577,11 @@ theorem decfloat_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (by change (0#64).toNat + (bs.length - (cIdx + (1 + n1 + n2))) ≤ bs.length
           simp only [BitVec.toNat_ofNat]; omega)
       (by dsimp only [stPhys]; rw [show cIdx + (1 + n1 + n2) = cIdx + 1 + n1 + n2 by omega]; exact hZ2)
-      rfl hw088 hw1988 hw2088 (by dsimp only [rb13c]; exact sp_sub_20b0_add_b0 rb0.sp) rfl
-      rfl rfl rfl hw2688 rfl rfl
-      (calleeSavedSimd_of_eq_df hSimd88)
+      hsp13 (by rw [hx013]; exact hw088) (by rw [hx1913]; exact hw1988) (by rw [hx2013]; exact hw2088)
+      hx2113 hx2213 hw2313 hx2413 hw2513 (by rw [hx2613]; exact hw2688) hw2713 hx2813 hSimd13
     unfold decfloatAddr at hParse; rw [decfloatAtom_id_eq_df] at hParse
     rw [show cIdx + stPhys.consumed = cIdx + 1 + n1 + n2 by dsimp only [stPhys]; omega] at hParse
-    exact Reaches.mono_pre (by unfold RShared; sep_frame) hParse
+    exact Reaches.mono_pre (by dsimp only [F88]; exact Entails.trans (by sep_perm) (sepConj_elim_right (CodeAtomLoaded decfloatAtom pl) _)) hParse
   -- Continuation at `+0078` after `decfloat_skip_zeros_50_ok`
   let RSkip : SepProp :=
     decfloatPostCode pl ∗ decfloatCode pl ∗ decfloatAfterExpCode pl ∗ decfloatRoundRodata pl ∗

@@ -223,6 +223,10 @@ open ProofLib.Core.FastExec
     (.gpr 4#5) 0#64).setReg64 (.gpr 7#5) 0#64 .unknown).setReg64 (.gpr 8#5) 0#64
     .unknown).poisonPState).setPc pc'
 
+@[simp] theorem zeroSlackDiamondPostState_exclMon (ps : Arm64PartialFastState) :
+    (zeroSlackDiamondPostState ps).exclMon = ps.exclMon := by
+  simp [zeroSlackDiamondPostState]
+
 /-- Diamond-merge step for a read-only zero-slack reconvergent branch diamond entered at
     `cbz w4, +0x10`.
 
@@ -620,10 +624,13 @@ private structure DiamondBaseEq (s s' : Arm64.State) : Prop where
   fpcr      : s'.fpcr = s.fpcr
   tbi0      : s'.tbi0 = s.tbi0
   dit       : s'.dit = s.dit
-  exclFails : s'.exclFails = s.exclFails
-  icache    : s'.icache = s.icache
-  status    : s'.status = s.status
-  os        : s'.os = s.os
+  exclFails  : s'.exclFails = s.exclFails
+  exclMon    : s'.exclMon = s.exclMon
+  cpu        : s'.cpu = s.cpu
+  sve        : s'.sve = s.sve
+  icache     : s'.icache = s.icache
+  status     : s'.status = s.status
+  os         : s'.os = s.os
 
 /-- Any concrete state `sf` agreeing with `s` on `DiamondBaseEq`, having `pc = s.pc + 0x58`,
     `x1 = 0`, `x4 = 0`, and unchanged registers outside `{x1, x3, x4, x7, x8}` satisfies
@@ -648,16 +655,10 @@ private theorem zeroSlackDiamondPostState_agrees {ρ : Nat → BitVec 64}
     (val := 0#64) (aval := sf.regs.read 8#5) (tag := .unknown) trivial trivial (fun h => by cases h)
   have h6 := Arm64PartialFastState.poisonPState_agrees h5 sf.pstate
   have h7 := Arm64PartialFastState.setPc_agrees h6 (ps.fs.pc + 0x58#64)
-  have h7' : (zeroSlackDiamondPostState ps).Agrees ρ
-      { (((((((s.writeReg64 (.gpr 1#5) 0#64).writeReg64 (.gpr 3#5) (sf.regs.read 3#5)).writeReg64
-        (.gpr 4#5) 0#64).writeReg64 (.gpr 7#5) (sf.regs.read 7#5)).writeReg64
-        (.gpr 8#5) (sf.regs.read 8#5)).setPState sf.pstate).setPC (ps.fs.pc + 0x58#64)) with
-        sve := sf.sve } := { h7 with }
   have hsf_eq :
-      { (((((((s.writeReg64 (.gpr 1#5) 0#64).writeReg64 (.gpr 3#5) (sf.regs.read 3#5)).writeReg64
+      (((((((s.writeReg64 (.gpr 1#5) 0#64).writeReg64 (.gpr 3#5) (sf.regs.read 3#5)).writeReg64
         (.gpr 4#5) 0#64).writeReg64 (.gpr 7#5) (sf.regs.read 7#5)).writeReg64
-        (.gpr 8#5) (sf.regs.read 8#5)).setPState sf.pstate).setPC (ps.fs.pc + 0x58#64)) with
-        sve := sf.sve } = sf := by
+        (.gpr 8#5) (sf.regs.read 8#5)).setPState sf.pstate).setPC (ps.fs.pc + 0x58#64)) = sf := by
     apply Arm64.CpuState.ext
     · apply Arm64.RegFile.ext
       funext i
@@ -693,11 +694,13 @@ private theorem zeroSlackDiamondPostState_agrees {ρ : Nat → BitVec 64}
     · exact hbase.tbi0.symm
     · exact hbase.dit.symm
     · exact hbase.exclFails.symm
-    · rfl
+    · exact hbase.exclMon.symm
+    · exact hbase.cpu.symm
+    · exact hbase.sve.symm
     · exact hbase.icache.symm
     · exact hbase.status.symm
     · exact hbase.os.symm
-  simpa only [zeroSlackDiamondPostState, hsf_eq] using h7'
+  simpa only [zeroSlackDiamondPostState, hsf_eq] using h7
 
 private theorem ctTrace?_append_isSome {tr1 tr2 : List Arm64.Effect}
     (h1 : (AsmCore.ctTrace? tr1).isSome = true)
@@ -713,15 +716,21 @@ private theorem step_det_of_non_svc {prog : Arm64.Program} {s s' : Arm64.State}
     {inst : Arm64.Instr}
     (hfetch : prog.fetchState s = some inst)
     (hne : inst ≠ .system false 0#16)
+    (hdet : Arm64.execInst inst s = .det (Arm64.execInstPure inst s))
     (hstep : Arm64.Step prog s s') :
     s' = Arm64.execInstPure inst s := by
   cases hstep with
-  | exec _ hfetch' _ =>
+  | exec _ hfetch' _ hexec =>
     rw [hfetch] at hfetch'
     injection hfetch' with hi
     subst hi
-    rfl
-  | exec_svc _ hfetch' _ =>
+    rw [hdet] at hexec
+    exact hexec
+  | exec_svc _ hfetch' _ _ =>
+    rw [hfetch] at hfetch'
+    injection hfetch' with hi
+    exact absurd hi hne
+  | exec_svc_movprfx _ hfetch' _ =>
     rw [hfetch] at hfetch'
     injection hfetch' with hi
     exact absurd hi hne
@@ -729,25 +738,97 @@ private theorem step_det_of_non_svc {prog : Arm64.Program} {s s' : Arm64.State}
     rw [hfetch] at hfetch'
     cases hfetch'
 
+/-- True iff `inst` is neither an exclusive load/store (`LDXR`/`LDXP`/`STXR`/`STXP`), a barrier
+    (`CLREX`/`DMB`/`DSB`/`ISB`), nor a `.system` instruction (`SVC`/`HVC`), so executing `inst`
+    is unconditionally ready under any exclusive-monitor state `mon` and leaves `mon` unchanged. -/
+@[expose] def instPreservesExclMon : Arm64.Instr → Bool
+  | .ldxr .. | .ldxp .. | .stxr .. | .stxp .. | .barrier .. | .system .. => false
+  | _ => true
+
+private theorem arm64ExclMonReady_of_preserves {prog : Arm64.Program} {s : Arm64.State}
+    {inst : Arm64.Instr} {mon : Bool}
+    (hfetch : prog.fetchState s = some inst)
+    (hpres : instPreservesExclMon inst = true) :
+    Arm64.Process.arm64ExclMonReady prog s mon := by
+  unfold Arm64.Process.arm64ExclMonReady; rw [hfetch]
+  cases inst <;> simp_all [instPreservesExclMon]
+
+private theorem arm64ExclMonNext_of_preserves {prog : Arm64.Program} {s s' : Arm64.State}
+    {inst : Arm64.Instr} {mon : Bool}
+    (hfetch : prog.fetchState s = some inst)
+    (hpres : instPreservesExclMon inst = true) :
+    Arm64.Process.arm64ExclMonNext prog s s' mon = mon := by
+  unfold Arm64.Process.arm64ExclMonNext; rw [hfetch]
+  cases inst <;> simp_all [instPreservesExclMon]
+
+private theorem execInst_eq_det_of_pendingMovprfx_none {inst : Arm64.Instr} {s : Arm64.State}
+    (hmp : s.sve.pendingMovprfx = none)
+    (hcore : Arm64.execInstCore inst s = .det (Arm64.execInstPure inst s) := by rfl) :
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) := by
+  unfold Arm64.execInst; rw [hmp]; exact hcore
+
 private theorem stepReachesTrace_pure_step
-    {Q : Arm64.State → List Arm64.Effect → Prop}
-    {s : Arm64.State} {tr : List Arm64.Effect} {inst : Arm64.Instr}
+    {Q : Bool → Arm64.State → List Arm64.Effect → Prop}
+    {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect} {inst : Arm64.Instr}
     (hrun : s.status = .Running)
     (hsync : ∀ a, s.icache a = .synced)
     (hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst)
     (hnvt : instIsNoVarTime inst = true)
     (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
     (hcont : ∀ tr', (AsmCore.ctTrace? tr').isSome = true →
-      Arm64.StepReachesTrace Arm64.Program.pureMem Q (Arm64.execInstPure inst s) tr') :
-    Arm64.StepReachesTrace Arm64.Program.pureMem Q s tr := by
+      Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem Q mon (Arm64.execInstPure inst s) tr')
+    (hpres : instPreservesExclMon inst = true := by rfl)
+    (hdet : Arm64.execInst inst s = .det (Arm64.execInstPure inst s) := by
+      exact execInst_eq_det_of_pendingMovprfx_none (by assumption)) :
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem Q mon s tr := by
   have hne : inst ≠ .system false 0#16 := ne_svc0_of_instIsNoVarTime hnvt
   have hfetchS : Arm64.Program.pureMem.fetchState s = some inst :=
     (fetchState_eq_fetchMem_of_synced Arm64.Program.pureMem hsync).trans hfetch
-  refine Arm64.StepReachesTrace.step hrun
-    ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne⟩
+  refine Arm64.Process.MonStepReachesTrace.step hrun
+    (arm64ExclMonReady_of_preserves hfetchS hpres)
+    ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne (by rw [hdet]; rfl)⟩
     fun s' hs' => ?_
-  rw [step_det_of_non_svc hfetchS hne hs']
+  rw [step_det_of_non_svc hfetchS hne hdet hs', arm64ExclMonNext_of_preserves hfetchS hpres]
   exact hcont _ (ctTrace?_append_isSome hct_tr (ctTrace?_stepEffects_of_exec hfetchS hnvt))
+
+private theorem monStepReachesTrace_mono {prog : Arm64.Program}
+    {Q₁ Q₂ : Bool → Arm64.State → List Arm64.Effect → Prop}
+    {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
+    (himp : ∀ mon' s' tr', Q₁ mon' s' tr' → Q₂ mon' s' tr')
+    (h : Arm64.Process.MonStepReachesTrace prog Q₁ mon s tr) :
+    Arm64.Process.MonStepReachesTrace prog Q₂ mon s tr := by
+  induction h with
+  | here hq => exact .here (himp _ _ _ hq)
+  | step hrun hready hprog _ ih => exact .step hrun hready hprog ih
+
+private theorem monStepReachesTrace_bind {prog : Arm64.Program}
+    {Q₁ Q₂ : Bool → Arm64.State → List Arm64.Effect → Prop}
+    {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
+    (h1 : Arm64.Process.MonStepReachesTrace prog Q₁ mon s tr)
+    (h2 : ∀ mon' s' tr', Q₁ mon' s' tr' → Arm64.Process.MonStepReachesTrace prog Q₂ mon' s' tr') :
+    Arm64.Process.MonStepReachesTrace prog Q₂ mon s tr := by
+  induction h1 with
+  | here hq => exact h2 _ _ _ hq
+  | step hrun hready hprog _ ih => exact .step hrun hready hprog ih
+
+private theorem stepReaches_of_monStepReachesTrace {prog : Arm64.Program}
+    {Q : Arm64.State → Prop} {Qmon : Bool → Arm64.State → List Arm64.Effect → Prop}
+    {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
+    (himp : ∀ mon' sf trf, Qmon mon' sf trf → Q sf)
+    (hr : Arm64.Process.MonStepReachesTrace prog Qmon mon s tr) :
+    Arm64.StepReaches prog Q s := by
+  induction hr with
+  | here hq => exact .here (himp _ _ _ hq)
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+private theorem stepReaches_bind_local {prog : Arm64.Program} {Q₁ Q₂ : Arm64.State → Prop}
+    {s : Arm64.State}
+    (h1 : Arm64.StepReaches prog Q₁ s)
+    (h2 : ∀ s', Q₁ s' → Arm64.StepReaches prog Q₂ s') :
+    Arm64.StepReaches prog Q₂ s := by
+  induction h1 with
+  | here hq => exact h2 _ hq
+  | step hrun hprog _ ih => exact .step hrun hprog ih
 
 private theorem stepReaches_of_stepReachesTrace {prog : Arm64.Program}
     {Q : Arm64.State → Prop} {Qtr : Arm64.State → List Arm64.Effect → Prop}
@@ -764,16 +845,16 @@ private theorem stepReaches_of_stepReachesTrace {prog : Arm64.Program}
 /-- Internal constant-time soundness of `tryStepZeroSlackDiamond` additionally preserving exact
     memory equality `s'.mem = s.mem`, `ps'.fs.mem = ps.fs.mem`, and `ps'.guardedStatic = ps.guardedStatic`. -/
 private theorem tryStepZeroSlackDiamond_sound_ct_full
-    {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState} {s : Arm64.State}
+    {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State}
     {tr : List Arm64.Effect}
     (hag : ps.Agrees ρ s)
     (hrun : s.status = .Running)
     (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
     (hstep : tryStepZeroSlackDiamond ps = some ps') :
-    Arm64.StepReachesTrace Arm64.Program.pureMem
-      (fun s' tr' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' tr' => mon' = mon ∧ ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
         s'.mem = s.mem ∧ ps'.fs.mem = ps.fs.mem ∧ ps'.guardedStatic = ps.guardedStatic ∧
-        (AsmCore.ctTrace? tr').isSome = true) s tr := by
+        (AsmCore.ctTrace? tr').isSome = true) mon s tr := by
   unfold tryStepZeroSlackDiamond at hstep
   dsimp only at hstep
   by_cases hpre :
@@ -927,15 +1008,16 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             (∀ i : BitVec 5, i ≠ 1#5 → i ≠ 3#5 → i ≠ 4#5 → i ≠ 7#5 → i ≠ 8#5 →
               s17.regs.read i = s.regs.read i) →
             (AsmCore.ctTrace? tr17).isSome = true →
-            Arm64.StepReachesTrace Arm64.Program.pureMem
-              (fun sf trf => ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
+            Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+              (fun mon' sf trf => mon' = mon ∧ ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
                 s.mem.KeepsFrozen sf.mem ∧
                 sf.mem = s.mem ∧
                 (zeroSlackDiamondPostState ps).fs.mem = ps.fs.mem ∧
                 (zeroSlackDiamondPostState ps).guardedStatic = ps.guardedStatic ∧
-                (AsmCore.ctTrace? trf).isSome = true) s17 tr17 := by
+                (AsmCore.ctTrace? trf).isSome = true) mon s17 tr17 := by
           intro s17 tr17 h17base h17pc h17x5 h17x1 h17x4 h17x8 h17other h17ct
           have h17st : s17.status = .Running := h17base.status.trans hrun
+          have h17mp : s17.sve.pendingMovprfx = none := by rw [h17base.sve]; exact hag.pendingMovprfx
           have h17ic : ∀ a, s17.icache a = .synced := fun a => by
             rw [h17base.icache]; exact hag.icacheSynced a
           -- Slot 17: cmp x5, x1 => pstate := pZero (c = true)
@@ -948,7 +1030,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [h17x5, h17x1]; rfl
           rw [hs18_eq]
           let s18 := (s17.setPState pZero).advancePC
-          change Arm64.StepReachesTrace _ _ s18 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s18 _
           have hs18_pc : s18.pc = s.pc + 0x48#64 := by
             dsimp only [s18, Arm64.CpuState.advancePC, Arm64.CpuState.setPState]
             rw [h17pc]; bv_omega
@@ -962,7 +1044,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               (s18.writeReg .W32 (.gpr 1#5) v18).advancePC := rfl
           rw [hs19_eq]
           let s19 := (s18.writeReg .W32 (.gpr 1#5) v18).advancePC
-          change Arm64.StepReachesTrace _ _ s19 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s19 _
           have hs19_pc : s19.pc = s.pc + 0x4c#64 := by
             dsimp only [s19, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -991,7 +1073,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             simp [Arm64.execInstPure, Arm64.execCondSelect, hs19_cc, hs19_w8]
           rw [hs20_eq]
           let s20 := (s19.writeReg .W32 (.gpr 1#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s20 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s20 _
           have hs20_pc : s20.pc = s.pc + 0x50#64 := by
             dsimp only [s20, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1018,7 +1100,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [hs20_x5, hs20_x1]; rfl
           rw [hs21_eq]
           let s21 := (s20.setPState pZero).advancePC
-          change Arm64.StepReachesTrace _ _ s21 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s21 _
           have hs21_pc : s21.pc = s.pc + 0x54#64 := by
             dsimp only [s21, Arm64.CpuState.advancePC, Arm64.CpuState.setPState]
             rw [hs20_pc]; bv_omega
@@ -1030,14 +1112,15 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             have hcc : Arm64.ConditionHolds .CC pZero = false := by decide
             simp [Arm64.execInstPure, s21, Arm64.CpuState.advancePC, Arm64.CpuState.setPState, hcc]
           rw [hsf_eq]
-          refine .here ⟨ρ, ?_,
+          refine .here ⟨rfl, ρ, ?_,
             (by rw [show s21.advancePC.mem = s.mem from h17base.mem]; exact DecCache.keepsFrozen_of_cells fun _ _ => rfl),
             h17base.mem, (by simp [zeroSlackDiamondPostState]),
             (by simp [zeroSlackDiamondPostState]), hfct⟩
           refine zeroSlackDiamondPostState_agrees hag
             ⟨h17base.vregs, h17base.sp, h17base.mem, h17base.tpidrEl0, h17base.fpsr,
              h17base.fpcr, h17base.tbi0,
-             h17base.dit, h17base.exclFails, h17base.icache, h17base.status, h17base.os⟩
+             h17base.dit, h17base.exclFails, h17base.exclMon, h17base.cpu,
+             h17base.sve, h17base.icache, h17base.status, h17base.os⟩
             (by dsimp only [Arm64.CpuState.advancePC]; rw [hs21_pc]; bv_omega)
             (by
               dsimp only [s21, s20, Arm64.CpuState.advancePC, Arm64.CpuState.setPState,
@@ -1067,15 +1150,16 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             (∀ i : BitVec 5, i ≠ 1#5 → i ≠ 3#5 → i ≠ 4#5 → i ≠ 7#5 → i ≠ 8#5 →
               s11.regs.read i = s.regs.read i) →
             (AsmCore.ctTrace? tr11).isSome = true →
-            Arm64.StepReachesTrace Arm64.Program.pureMem
-              (fun sf trf => ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
+            Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+              (fun mon' sf trf => mon' = mon ∧ ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
                 s.mem.KeepsFrozen sf.mem ∧
                 sf.mem = s.mem ∧
                 (zeroSlackDiamondPostState ps).fs.mem = ps.fs.mem ∧
                 (zeroSlackDiamondPostState ps).guardedStatic = ps.guardedStatic ∧
-                (AsmCore.ctTrace? trf).isSome = true) s11 tr11 := by
+                (AsmCore.ctTrace? trf).isSome = true) mon s11 tr11 := by
           intro s11 tr11 h11base h11pc h11x5 h11x3 h11x4 h11other h11ct
           have h11st : s11.status = .Running := h11base.status.trans hrun
+          have h11mp : s11.sve.pendingMovprfx = none := by rw [h11base.sve]; exact hag.pendingMovprfx
           have h11ic : ∀ a, s11.icache a = .synced := fun a => by
             rw [h11base.icache]; exact hag.icacheSynced a
           -- Slot 11: orr x3, x5, x3, lsr #5 => x3 := 0
@@ -1089,7 +1173,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             simp [bv64_ushr5_eq_zero_of_lt32 h11x3]
           rw [hs12_eq]
           let s12 := (s11.writeReg .W64 (.gpr 3#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s12 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s12 _
           have hs12_pc : s12.pc = s.pc + 0x30#64 := by
             dsimp only [s12, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1104,7 +1188,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               (s12.writeReg .W32 (.gpr 7#5) v12).advancePC := rfl
           rw [hs13_eq]
           let s13 := (s12.writeReg .W32 (.gpr 7#5) v12).advancePC
-          change Arm64.StepReachesTrace _ _ s13 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s13 _
           have hs13_pc : s13.pc = s.pc + 0x34#64 := by
             dsimp only [s13, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1124,7 +1208,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [hs13_x3]; rfl
           rw [hs14_eq]
           let s14 := (s13.writeReg .W64 (.gpr 3#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s14 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s14 _
           have hs14_pc : s14.pc = s.pc + 0x38#64 := by
             dsimp only [s14, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1144,7 +1228,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [hs14_x3]; rfl
           rw [hs15_eq]
           let s15 := (s14.writeReg .W64 (.gpr 3#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s15 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s15 _
           have hs15_pc : s15.pc = s.pc + 0x3c#64 := by
             dsimp only [s15, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1164,7 +1248,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [hs15_w3]; unfold Arm64.shiftVal Arm64.shift32 Arm64.evalLogical; simp
           rw [hs16_eq]
           let s16 := (s15.writeReg .W32 (.gpr 8#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s16 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s16 _
           have hs16_pc : s16.pc = s.pc + 0x40#64 := by
             dsimp only [s16, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1186,7 +1270,8 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
           refine htail ((s16.writeReg .W32 (.gpr 1#5) 0#64).advancePC) tr17
             ⟨h11base.vregs, h11base.sp, h11base.mem, h11base.tpidrEl0, h11base.fpsr,
              h11base.fpcr, h11base.tbi0,
-             h11base.dit, h11base.exclFails, h11base.icache, h11base.status, h11base.os⟩
+             h11base.dit, h11base.exclFails, h11base.exclMon, h11base.cpu,
+             h11base.sve, h11base.icache, h11base.status, h11base.os⟩
             (by dsimp only [Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
                   Arm64.CpuState.writeReg64]; rw [hs16_pc]; bv_omega)
             (by
@@ -1237,15 +1322,16 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             (s4.readReg64 (.gpr 1#5)).extractLsb' 32 32 = 0#32 →
             (∀ i : BitVec 5, i ≠ 1#5 → s4.regs.read i = s.regs.read i) →
             (AsmCore.ctTrace? tr4).isSome = true →
-            Arm64.StepReachesTrace Arm64.Program.pureMem
-              (fun sf trf => ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
+            Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+              (fun mon' sf trf => mon' = mon ∧ ∃ ρ', (zeroSlackDiamondPostState ps).Agrees ρ' sf ∧
                 s.mem.KeepsFrozen sf.mem ∧
                 sf.mem = s.mem ∧
                 (zeroSlackDiamondPostState ps).fs.mem = ps.fs.mem ∧
                 (zeroSlackDiamondPostState ps).guardedStatic = ps.guardedStatic ∧
-                (AsmCore.ctTrace? trf).isSome = true) s4 tr4 := by
+                (AsmCore.ctTrace? trf).isSome = true) mon s4 tr4 := by
           intro s4 tr4 h4base h4pc h4x1hi h4regs h4ct
           have h4st : s4.status = .Running := h4base.status.trans hrun
+          have h4mp : s4.sve.pendingMovprfx = none := by rw [h4base.sve]; exact hag.pendingMovprfx
           have h4ic : ∀ a, s4.icache a = .synced := fun a => by
             rw [h4base.icache]; exact hag.icacheSynced a
           have h4x0 : s4.readReg64 (.gpr 0#5) = s.readReg64 (.gpr 0#5) := by
@@ -1273,7 +1359,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rfl
           rw [hs5_eq]
           let s5 := (s4.writeReg .W32 (.gpr 4#5) 0#64).advancePC
-          change Arm64.StepReachesTrace _ _ s5 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s5 _
           have hs5_pc : s5.pc = s.pc + 0x14#64 := by
             dsimp only [s5, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1292,7 +1378,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             simp [Arm64.execInstPure, hs5_w4]
           rw [hs9_eq]
           let s9 := s5.setPC (s5.pc + 0x10#64)
-          change Arm64.StepReachesTrace _ _ s9 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s9 _
           have hs9_pc : s9.pc = s.pc + 0x24#64 := by
             dsimp only [s9, Arm64.CpuState.setPC]; rw [hs5_pc]; bv_omega
           -- Slot 9: cmp x5, w1, sxtw
@@ -1313,7 +1399,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               Arm64.RegFile.read, Arm64.RegFile.write]
             simp [show (1#5 : BitVec 5) ≠ 4#5 by decide]
           let s10 := Arm64.execInstPure (.addSubExt .W64 .SUBS .xzr (.gpr 5#5) (.gpr 1#5) .SXTW 0) s9
-          change Arm64.StepReachesTrace _ _ s10 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s10 _
           have hs10_eq : s10 =
               (s9.setPState (Arm64.AddWithCarry64 0#64 (~~~(Arm64.extendVal .W64 v1 .SXTW 0)) true).2).advancePC := by
             dsimp only [s10, Arm64.execInstPure, Arm64.execAddSubExt]
@@ -1323,7 +1409,9 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             rw [hs10_eq]
             exact ⟨h4base.vregs, h4base.sp, h4base.mem, h4base.tpidrEl0, h4base.fpsr,
               h4base.fpcr, h4base.tbi0,
-              h4base.dit, h4base.exclFails, h4base.icache, h4base.status, h4base.os⟩
+              h4base.dit, h4base.exclFails, h4base.exclMon, h4base.cpu,
+              h4base.sve, h4base.icache, h4base.status, h4base.os⟩
+          have hs10_mp : s10.sve.pendingMovprfx = none := by rw [hs10_base.sve]; exact hag.pendingMovprfx
           have hs10_pc : s10.pc = s.pc + 0x28#64 := by
             rw [hs10_eq]; dsimp only [Arm64.CpuState.advancePC, Arm64.CpuState.setPState]
             rw [hs9_pc]; bv_omega
@@ -1348,14 +1436,15 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
                 s10.setPC (s10.pc + 0x30#64) := by
               simp [Arm64.execInstPure, hcond_cs]
             rw [hsf_eq]
-            refine .here ⟨ρ, ?_,
+            refine .here ⟨rfl, ρ, ?_,
               (by rw [show (s10.setPC (s10.pc + 0x30#64)).mem = s.mem from hs10_base.mem]; exact DecCache.keepsFrozen_of_cells fun _ _ => rfl),
               hs10_base.mem, (by simp [zeroSlackDiamondPostState]),
               (by simp [zeroSlackDiamondPostState]), h11ct⟩
             refine zeroSlackDiamondPostState_agrees hag
               ⟨hs10_base.vregs, hs10_base.sp, hs10_base.mem, hs10_base.tpidrEl0, hs10_base.fpsr,
                hs10_base.fpcr, hs10_base.tbi0,
-               hs10_base.dit, hs10_base.exclFails, hs10_base.icache, hs10_base.status, hs10_base.os⟩
+               hs10_base.dit, hs10_base.exclFails, hs10_base.exclMon, hs10_base.cpu,
+               hs10_base.sve, hs10_base.icache, hs10_base.status, hs10_base.os⟩
               (by dsimp only [Arm64.CpuState.setPC]; rw [hs10_pc]; bv_omega)
               (by
                 rw [hs10_eq]
@@ -1387,7 +1476,8 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
             exact hmid s10.advancePC tr11
               ⟨hs10_base.vregs, hs10_base.sp, hs10_base.mem, hs10_base.tpidrEl0, hs10_base.fpsr,
                hs10_base.fpcr, hs10_base.tbi0,
-               hs10_base.dit, hs10_base.exclFails, hs10_base.icache, hs10_base.status, hs10_base.os⟩
+               hs10_base.dit, hs10_base.exclFails, hs10_base.exclMon, hs10_base.cpu,
+               hs10_base.sve, hs10_base.icache, hs10_base.status, hs10_base.os⟩
               (by dsimp only [Arm64.CpuState.advancePC]; rw [hs10_pc]; bv_omega)
               (by dsimp only [Arm64.CpuState.advancePC]; rw [hs10_eq]; exact hs9_x5)
               (by
@@ -1414,6 +1504,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
                 exact h4regs i hi1)
               h11ct
         -- Entry slot 0: cbz w4, +0x10
+        have hs_mp : s.sve.pendingMovprfx = none := hag.pendingMovprfx
         refine stepReachesTrace_pure_step hrun hag.icacheSynced hf0 rfl hct_tr fun tr1 h1ct => ?_
         by_cases hw4 : (s.readReg .W32 (.gpr 4#5) == 0#64) = true
         · -- Path A: w4 == 0, jumps directly to slot 4
@@ -1421,14 +1512,14 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               s.setPC (s.pc + 0x10#64) := by
             simp [Arm64.execInstPure, hw4]
           rw [hcbz]
-          exact hcont (s.setPC (s.pc + 0x10#64)) tr1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          exact hcont (s.setPC (s.pc + 0x10#64)) tr1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
             rfl hs_x1hi (fun _ _ => rfl) h1ct
         · -- Path B: w4 ≠ 0, executes slots 1, 2, 3 to reach slot 4
           have hcbz : Arm64.execInstPure (.cbz .W32 false (.gpr 4#5) 0x10#64) s = s.advancePC := by
             simp [Arm64.execInstPure, Bool.eq_false_iff.mpr hw4]
           rw [hcbz]
           let s1 := s.advancePC
-          change Arm64.StepReachesTrace _ _ s1 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s1 _
           have hs1_pc : s1.pc = s.pc + 0x04#64 := rfl
           -- Slot 1: ldurh w1, [x0, #-2]
           refine stepReachesTrace_pure_step hrun hag.icacheSynced (by rw [hs1_pc]; exact hf1)
@@ -1449,7 +1540,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
           rw [hs2_eq]
           let v2 := s.mem.readSized .H16 false (s.readReg64 (.gpr 0#5) + 0xfffffffffffffffe#64)
           let s2 := (s1.writeReg .W32 (.gpr 1#5) v2).advancePC
-          change Arm64.StepReachesTrace _ _ s2 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s2 _
           have hs2_pc : s2.pc = s.pc + 0x08#64 := by
             dsimp only [s2, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1463,7 +1554,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               (s2.writeReg .W32 (.gpr 1#5) v3).advancePC := rfl
           rw [hs3_eq]
           let s3 := (s2.writeReg .W32 (.gpr 1#5) v3).advancePC
-          change Arm64.StepReachesTrace _ _ s3 _
+          change Arm64.Process.MonStepReachesTrace _ _ mon s3 _
           have hs3_pc : s3.pc = s.pc + 0x0c#64 := by
             dsimp only [s3, Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
               Arm64.CpuState.writeReg64]
@@ -1477,7 +1568,7 @@ private theorem tryStepZeroSlackDiamond_sound_ct_full
               (s3.writeReg .W32 (.gpr 1#5) v4').advancePC := rfl
           rw [hs4'_eq]
           refine hcont ((s3.writeReg .W32 (.gpr 1#5) v4').advancePC) tr4
-            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
             (by dsimp only [Arm64.CpuState.advancePC, Arm64.CpuState.writeReg,
                   Arm64.CpuState.writeReg64]; rw [hs3_pc]; bv_omega)
             (by
@@ -1510,6 +1601,43 @@ private theorem stepReachesTrace_mono {P : Arm64.Program}
   | here hp => exact .here (himp _ _ hp)
   | step hrun' hprog _ ih => exact .step hrun' hprog ih
 
+/-- Monitored constant-time (`MonStepReachesTrace`) soundness of `tryStepZeroSlackDiamond`:
+    every dynamic path preserves the local exclusive monitor bit `mon`, `Agrees`, `KeepsFrozen`,
+    `guardedStatic`, `GuardedStaticMapped`, `GuardedPreserved`, and `(ctTrace? tr').isSome = true`. -/
+theorem tryStepZeroSlackDiamond_guarded_mon_sound_ct
+    {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State}
+    {tr : List Arm64.Effect}
+    (hag : ps.Agrees ρ s)
+    (hrun : s.status = .Running)
+    (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
+    (hstep : tryStepZeroSlackDiamond ps = some ps') :
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' tr' => mon' = mon ∧ ps'.exclMon = ps.exclMon ∧
+        ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+          ps'.guardedStatic = ps.guardedStatic ∧
+          (GuardedStaticMapped ps →
+            GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
+          (AsmCore.ctTrace? tr').isSome = true) mon s tr := by
+  have hexcl : ps'.exclMon = ps.exclMon := by
+    unfold tryStepZeroSlackDiamond at hstep
+    dsimp only at hstep
+    split at hstep
+    · cases hstep
+    · cases hres : ps.resolveAddr (ps.fs.readReg64 (.gpr 0#5)) (ps.getGprTag (.gpr 0#5))
+          0xfffffffffffffffc#64 4 with
+      | none => rw [hres] at hstep; cases hstep
+      | some ra =>
+        rw [hres] at hstep; dsimp only at hstep
+        split at hstep
+        · cases hstep
+        · injection hstep with hps'; subst hps'; exact zeroSlackDiamondPostState_exclMon ps
+  exact monStepReachesTrace_mono
+    (fun _ _ _ ⟨hmon, ρ', hag', hkf, hmem, hfm, hgs, hct⟩ =>
+      ⟨hmon, hexcl, ρ', hag', hkf, hgs, fun hgm =>
+        ⟨guardedStaticMapped_of_same_perm hgs (fun a _ hm => by rw [hfm]; exact hm) hgm,
+         GuardedPreserved.of_eq hmem⟩, hct⟩)
+    (tryStepZeroSlackDiamond_sound_ct_full (mon := mon) hag hrun hct_tr hstep)
+
 /-- Constant-time (`StepReachesTrace`) soundness of `tryStepZeroSlackDiamond` under
     `Arm64.Program.pureMem`: every dynamic path through the zero-slack diamond executes only pure,
     read-only, `.varTime`-free instructions and reconverges at `ps'` while preserving `Agrees`,
@@ -1525,8 +1653,9 @@ theorem tryStepZeroSlackDiamond_sound_ct
       (fun s' tr' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
         (AsmCore.ctTrace? tr').isSome = true) s tr :=
   stepReachesTrace_mono
-    (fun _ _ ⟨ρ', hag', hkf, _, _, _, hct⟩ => ⟨ρ', hag', hkf, hct⟩)
-    (tryStepZeroSlackDiamond_sound_ct_full hag hrun hct_tr hstep)
+    (fun _ _ ⟨_, _, ρ', hag', hkf, _, _, _, hct⟩ => ⟨ρ', hag', hkf, hct⟩)
+    (Arm64.Process.stepReachesTrace_of_monStepReachesTrace
+      (tryStepZeroSlackDiamond_sound_ct_full (mon := false) hag hrun hct_tr hstep))
 
 /-- Guarded constant-time (`StepReachesTrace`) soundness of `tryStepZeroSlackDiamond`: preserves
     `Agrees`, `KeepsFrozen`, `s'.mem = s.mem`, `ps'.fs.mem = ps.fs.mem`,
@@ -1545,11 +1674,9 @@ theorem tryStepZeroSlackDiamond_guarded_sound_ct
           GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
         (AsmCore.ctTrace? tr').isSome = true) s tr :=
   stepReachesTrace_mono
-    (fun _ _ ⟨ρ', hag', hkf, hmem, hfm, hgs, hct⟩ =>
-      ⟨ρ', hag', hkf, hgs, fun hgm =>
-        ⟨guardedStaticMapped_of_same_perm hgs (fun a _ hm => by rw [hfm]; exact hm) hgm,
-         GuardedPreserved.of_eq hmem⟩, hct⟩)
-    (tryStepZeroSlackDiamond_sound_ct_full hag hrun hct_tr hstep)
+    (fun _ _ ⟨_, _, _, ρ', hag', hkf, hgs, hg, hct⟩ => ⟨ρ', hag', hkf, hgs, hg, hct⟩)
+    (Arm64.Process.stepReachesTrace_of_monStepReachesTrace
+      (tryStepZeroSlackDiamond_guarded_mon_sound_ct (mon := false) hag hrun hct_tr hstep))
 
 /-- Guarded relational soundness of `tryStepZeroSlackDiamond` under `Arm64.Program.pureMem`:
     preserves `Agrees`, `KeepsFrozen`, `ps'.guardedStatic = ps.guardedStatic`,
@@ -1710,14 +1837,17 @@ theorem tryStepZeroSlackDiamond_sound
   | _ => false
 
 /-- Single read-only non-syscall partial instruction evaluator for bounded `cbz` reconvergence:
-    dispatches `evalHotAluPartial` → read-only `evalHotMemPartial` (loads/prefetches) →
-    `evalPureFallbackPartial` (pure non-memory fallback instructions). Never mutates memory,
-    memory tags, `decCache`, `mmaps`, OS state, or `guardedStatic`. -/
+    requires `instPreservesExclMon inst = true` (excluding LL/SC, barriers including `CLREX`, and
+    `.system`) and dispatches `evalHotAluPartial` → read-only `evalHotMemPartial` (loads/prefetches)
+    → `evalPureFallbackPartial` (pure non-memory fallback instructions). Never mutates memory,
+    memory tags, `decCache`, `mmaps`, OS state, `guardedStatic`, or `exclMon`. -/
 @[expose] def evalReadOnlyPartial (ps : Arm64PartialFastState) (inst : Arm64.Instr) :
     Option Arm64PartialFastState :=
-  optOrElse (evalHotAluPartial ps inst) fun _ =>
-    optOrElse (if isReadOnlyHotMemInst inst then evalHotMemPartial ps inst else none) fun _ =>
-      evalPureFallbackPartial ps inst
+  if !instPreservesExclMon inst then none
+  else
+    optOrElse (evalHotAluPartial ps inst) fun _ =>
+      optOrElse (if isReadOnlyHotMemInst inst then evalHotMemPartial ps inst else none) fun _ =>
+        evalPureFallbackPartial ps inst
 
 /-- Single read-only non-forking partial step without mutating `decCache`. -/
 @[expose] def stepReadOnlyPartial (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
@@ -1926,6 +2056,10 @@ private structure HeavyProjection where
   staticLoEnd   : Nat
   staticHiStart : Nat
   guardedStatic : List (BitVec 64 × Nat)
+  exclMon       : Bool
+  exclMonState  : PartialExclMon
+  cpu           : Arm64.CpuProfile
+  cpuExact      : Bool
 
 private def heavyProj (ps : Arm64PartialFastState) : HeavyProjection :=
   { mem := ps.fs.mem, fs := ps.fs.fs, decCache := ps.fs.decCache,
@@ -1934,7 +2068,8 @@ private def heavyProj (ps : Arm64PartialFastState) : HeavyProjection :=
     sigMask := ps.fs.sigMask, sigPending := ps.fs.sigPending,
     memTags := ps.memTags, mmaps := ps.mmaps, nextMmapId := ps.nextMmapId,
     staticLoEnd := ps.staticLoEnd, staticHiStart := ps.staticHiStart,
-    guardedStatic := ps.guardedStatic }
+    guardedStatic := ps.guardedStatic, exclMon := ps.exclMon,
+    exclMonState := ps.exclMonState, cpu := ps.fs.cpu, cpuExact := ps.cpuExact }
 
 private theorem agrees_of_heavyProj_eqNoMem {ρ : Nat → BitVec 64}
     {a b : Arm64PartialFastState} {s : Arm64.State}
@@ -1957,6 +2092,9 @@ private theorem agrees_of_heavyProj_eqNoMem {ρ : Nat → BitVec 64}
   have hnm : a.nextMmapId = b.nextMmapId := congrArg HeavyProjection.nextMmapId hh
   have hlo : a.staticLoEnd = b.staticLoEnd := congrArg HeavyProjection.staticLoEnd hh
   have hhi : a.staticHiStart = b.staticHiStart := congrArg HeavyProjection.staticHiStart hh
+  have hems : a.exclMonState = b.exclMonState := congrArg HeavyProjection.exclMonState hh
+  have hcpu : a.fs.cpu = b.fs.cpu := congrArg HeavyProjection.cpu hh
+  have hce : a.cpuExact = b.cpuExact := congrArg HeavyProjection.cpuExact hh
   simp only [partialStateEqNoMem, Bool.and_eq_true, beq_iff_eq] at heq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hpc, hspv⟩, hst_b⟩, htp⟩, hex_b⟩, ⟨hps_p, hps_v⟩⟩, ⟨hfp_p, hfp_v⟩⟩,
     ⟨hfpc_p, hfpc_v⟩⟩, ⟨hdt_p, hdt_v⟩⟩, hgpr_b⟩, hvreg_b⟩ := heq
@@ -2049,6 +2187,12 @@ private theorem agrees_of_heavyProj_eqNoMem {ρ : Nat → BitVec 64}
     decCacheInv := hdc ▸ hag.decCacheInv
     brkBounds := hbs ▸ hbk ▸ hlo ▸ hag.brkBounds
     icacheSynced := hag.icacheSynced
+    exclMonArch := hems ▸ hag.exclMonArch
+    exclMonIdsLt := hems ▸ hnm ▸ hag.exclMonIdsLt
+    cpuFeat := hcpu.symm ▸ hag.cpuFeat
+    cpuExact := fun hex => (hag.cpuExact (hce.symm.trans hex)).trans hcpu.symm
+    pendingMovprfx := hag.pendingMovprfx
+    noStackBelowHi := hhi ▸ hmm ▸ hag.noStackBelowHi
   }
 
 @[local simp] private theorem heavyProj_setReg64 (ps : Arm64PartialFastState) (r : Arm64.Reg)
@@ -2374,6 +2518,7 @@ private theorem heavyProj_logicalCore {ps ps' : Arm64PartialFastState} {w : Arm6
   solve_heavy h
 
 private theorem evalHotAluPartial_heavyProj {ps ps' : Arm64PartialFastState} {inst : Arm64.Instr}
+    (hpres : instPreservesExclMon inst = true)
     (h : evalHotAluPartial ps inst = some ps') : heavyProj ps' = heavyProj ps := by
   cases inst with
   | adr page rd offset =>
@@ -2414,8 +2559,9 @@ private theorem evalHotAluPartial_heavyProj {ps ps' : Arm64PartialFastState} {in
     dsimp only [evalHotAluPartial, evalFmovGprVecPartial] at h; solve_heavy h
   | simdInsDup q op imm5 imm4 rn rd =>
     dsimp only [evalHotAluPartial, evalSimdInsDupPartial] at h; solve_heavy h
-  | b offset | bl offset | bCond _ _ | br _ | blr _ | ret _ | nop | hint _ | barrier _ _ | msrDitImm _ =>
+  | b offset | bl offset | bCond _ _ | br _ | blr _ | ret _ | nop | hint _ | msrDitImm _ =>
     dsimp only [evalHotAluPartial] at h; solve_heavy h
+  | barrier _ _ => cases hpres
   | cbz w isNonZero rt offset =>
     dsimp only [evalHotAluPartial, evalCbzPartial] at h; solve_heavy h
   | tbz _ isNonZero rt bitPos offset =>
@@ -2546,7 +2692,7 @@ private theorem evalPureFallbackPartial_heavyProj {ps ps' : Arm64PartialFastStat
   | none =>
     rw [h1] at h; dsimp only [optOrElse] at h
     unfold evalPureFallbackWithFootprint at h
-    cases hfp : pureFootprint inst with
+    cases hfp : pureFootprint ps.fs.cpu inst with
     | none => rw [hfp] at h; cases h
     | some fp =>
       rw [hfp] at h; dsimp only at h
@@ -2559,24 +2705,29 @@ private theorem evalReadOnlyPartial_heavyProj {ps ps' : Arm64PartialFastState}
     {inst : Arm64.Instr}
     (h : evalReadOnlyPartial ps inst = some ps') : heavyProj ps' = heavyProj ps := by
   unfold evalReadOnlyPartial at h
-  cases h1 : evalHotAluPartial ps inst with
-  | some ps1 =>
-    rw [h1] at h; injection h with h'; subst h'
-    exact evalHotAluPartial_heavyProj h1
-  | none =>
-    rw [h1] at h; dsimp only [optOrElse] at h
-    by_cases hro : isReadOnlyHotMemInst inst = true
-    · simp only [hro, ↓reduceIte] at h
-      cases h2 : evalHotMemPartial ps inst with
-      | some ps2 =>
-        rw [h2] at h; injection h with h'; subst h'
-        exact evalHotMemReadOnly_heavyProj hro h2
-      | none =>
-        rw [h2] at h; dsimp only [optOrElse] at h
+  by_cases hpres : instPreservesExclMon inst = true
+  · simp only [hpres, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    cases h1 : evalHotAluPartial ps inst with
+    | some ps1 =>
+      rw [h1] at h; injection h with h'; subst h'
+      exact evalHotAluPartial_heavyProj hpres h1
+    | none =>
+      rw [h1] at h; dsimp only [optOrElse] at h
+      by_cases hro : isReadOnlyHotMemInst inst = true
+      · simp only [hro, ↓reduceIte] at h
+        cases h2 : evalHotMemPartial ps inst with
+        | some ps2 =>
+          rw [h2] at h; injection h with h'; subst h'
+          exact evalHotMemReadOnly_heavyProj hro h2
+        | none =>
+          rw [h2] at h; dsimp only [optOrElse] at h
+          exact evalPureFallbackPartial_heavyProj h
+      · have hro_f : isReadOnlyHotMemInst inst = false := Bool.eq_false_iff.mpr hro
+        simp only [hro_f, Bool.false_eq_true, ↓reduceIte] at h
         exact evalPureFallbackPartial_heavyProj h
-    · have hro_f : isReadOnlyHotMemInst inst = false := Bool.eq_false_iff.mpr hro
-      simp only [hro_f, Bool.false_eq_true, ↓reduceIte] at h
-      exact evalPureFallbackPartial_heavyProj h
+  · have hpres_f : instPreservesExclMon inst = false := Bool.eq_false_iff.mpr hpres
+    simp only [hpres_f, Bool.not_false, ↓reduceIte] at h
+    cases h
 
 private theorem evalReadOnlyPartial_guarded_sound {ρ : Nat → BitVec 64}
     {ps ps' : Arm64PartialFastState} {s : Arm64.State} {inst : Arm64.Instr}
@@ -2585,53 +2736,43 @@ private theorem evalReadOnlyPartial_guarded_sound {ρ : Nat → BitVec 64}
     ps'.Agrees ρ (Arm64.execInstPure inst s) ∧
     s.mem.KeepsFrozen (Arm64.execInstPure inst s).mem ∧
     inst ≠ .system false 0#16 ∧
+    instPreservesExclMon inst = true ∧
     heavyProj ps' = heavyProj ps ∧
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) ∧
     (GuardedStaticMapped ps →
       GuardedStaticMapped ps' ∧
       GuardedPreserved ps.guardedStatic s.mem (Arm64.execInstPure inst s).mem) := by
   have hhp := evalReadOnlyPartial_heavyProj hstep
   unfold evalReadOnlyPartial at hstep
-  cases h1 : evalHotAluPartial ps inst with
-  | some ps1 =>
-    rw [h1] at hstep; injection hstep with h'; subst h'
-    obtain ⟨ha, hk, hne, _, hg⟩ := evalHotAluPartial_guarded_sound hag h1
-    exact ⟨ha, hk, hne, hhp, hg⟩
-  | none =>
-    rw [h1] at hstep; dsimp only [optOrElse] at hstep
-    by_cases hro : isReadOnlyHotMemInst inst = true
-    · simp only [hro, ↓reduceIte] at hstep
-      cases h2 : evalHotMemPartial ps inst with
-      | some ps2 =>
-        rw [h2] at hstep; injection hstep with h'; subst h'
-        obtain ⟨ha, hk, hne, _, hg⟩ := evalHotMemPartial_guarded_sound hag h2
-        exact ⟨ha, hk, hne, hhp, hg⟩
-      | none =>
-        rw [h2] at hstep; dsimp only [optOrElse] at hstep
+  by_cases hpres : instPreservesExclMon inst = true
+  · simp only [hpres, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+    cases h1 : evalHotAluPartial ps inst with
+    | some ps1 =>
+      rw [h1] at hstep; injection hstep with h'; subst h'
+      obtain ⟨ha, hk, hne, _, hg⟩ := evalHotAluPartial_guarded_sound hag h1
+      exact ⟨ha, hk, hne, hpres, hhp, evalHotAluPartial_execInst_eq_det hag h1, hg⟩
+    | none =>
+      rw [h1] at hstep; dsimp only [optOrElse] at hstep
+      by_cases hro : isReadOnlyHotMemInst inst = true
+      · simp only [hro, ↓reduceIte] at hstep
+        cases h2 : evalHotMemPartial ps inst with
+        | some ps2 =>
+          rw [h2] at hstep; injection hstep with h'; subst h'
+          obtain ⟨ha, hk, hne, _, hg⟩ := evalHotMemPartial_guarded_sound hag h2
+          exact ⟨ha, hk, hne, hpres, hhp, evalHotMemPartial_execInst_eq_det hag h2, hg⟩
+        | none =>
+          rw [h2] at hstep; dsimp only [optOrElse] at hstep
+          obtain ⟨ha, hk, hne, _, hg⟩ := evalPureFallbackPartial_guarded_sound hag hstep
+          have hdet := evalFallbackPartial_execInst_eq_det hag (by unfold evalFallbackPartial; rw [hstep]; rfl)
+          exact ⟨ha, hk, hne, hpres, hhp, hdet, hg⟩
+      · have hro_f : isReadOnlyHotMemInst inst = false := Bool.eq_false_iff.mpr hro
+        simp only [hro_f, Bool.false_eq_true, ↓reduceIte] at hstep
         obtain ⟨ha, hk, hne, _, hg⟩ := evalPureFallbackPartial_guarded_sound hag hstep
-        exact ⟨ha, hk, hne, hhp, hg⟩
-    · have hro_f : isReadOnlyHotMemInst inst = false := Bool.eq_false_iff.mpr hro
-      simp only [hro_f, Bool.false_eq_true, ↓reduceIte] at hstep
-      obtain ⟨ha, hk, hne, _, hg⟩ := evalPureFallbackPartial_guarded_sound hag hstep
-      exact ⟨ha, hk, hne, hhp, hg⟩
-
-private theorem stepReaches_bind_local {prog : Arm64.Program} {Q₁ Q₂ : Arm64.State → Prop}
-    {s : Arm64.State}
-    (h1 : Arm64.StepReaches prog Q₁ s)
-    (h2 : ∀ sf, Q₁ sf → Arm64.StepReaches prog Q₂ sf) :
-    Arm64.StepReaches prog Q₂ s := by
-  induction h1 with
-  | here h => exact h2 _ h
-  | step hrun hprog _ ih => exact .step hrun hprog ih
-
-private theorem stepReachesTrace_bind_local {prog : Arm64.Program}
-    {Q₁ Q₂ : Arm64.State → List Arm64.Effect → Prop}
-    {s : Arm64.State} {tr : List Arm64.Effect}
-    (h1 : Arm64.StepReachesTrace prog Q₁ s tr)
-    (h2 : ∀ sf tr', Q₁ sf tr' → Arm64.StepReachesTrace prog Q₂ sf tr') :
-    Arm64.StepReachesTrace prog Q₂ s tr := by
-  induction h1 with
-  | here h => exact h2 _ _ h
-  | step hrun hprog _ ih => exact .step hrun hprog ih
+        have hdet := evalFallbackPartial_execInst_eq_det hag (by unfold evalFallbackPartial; rw [hstep]; rfl)
+        exact ⟨ha, hk, hne, hpres, hhp, hdet, hg⟩
+  · have hpres_f : instPreservesExclMon inst = false := Bool.eq_false_iff.mpr hpres
+    simp only [hpres_f, Bool.not_false, ↓reduceIte] at hstep
+    cases hstep
 
 private theorem stepReadOnlyPartial_heavyProj {ps ps' : Arm64PartialFastState}
     (h : stepReadOnlyPartial ps = some ps') : heavyProj ps' = heavyProj ps := by
@@ -2665,14 +2806,14 @@ private theorem stepReadOnlyPartialCt_heavyProj {ps ps' : Arm64PartialFastState}
         · cases h
   | _ => rw [hst] at h; cases h
 
-private theorem stepReadOnlyPartial_guarded_sound {ρ : Nat → BitVec 64}
-    {ps ps' : Arm64PartialFastState} {s : Arm64.State}
+private theorem stepReadOnlyPartial_guarded_mon_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
     (hag : ps.Agrees ρ s)
     (hstep : stepReadOnlyPartial ps = some ps') :
-    Arm64.StepReaches Arm64.Program.pureMem
-      (fun s' => ps'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' _ => mon' = mon ∧ ps'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
         (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) s := by
+          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) mon s tr := by
   unfold stepReadOnlyPartial at hstep
   cases hst : ps.fs.status with
   | Running =>
@@ -2690,28 +2831,29 @@ private theorem stepReadOnlyPartial_guarded_sound {ρ : Nat → BitVec 64}
         rw [hfd] at hstep; dsimp only [optBind] at hstep
         have hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst := by
           rw [hag.pc]; exact fetchDiamondInstr?_sound hag hmod hlim hfd
-        obtain ⟨hag', hkf, hne, _, hg⟩ := evalReadOnlyPartial_guarded_sound hag hstep
+        obtain ⟨hag', hkf, hne, hpres, _, hdet, hg⟩ := evalReadOnlyPartial_guarded_sound hag hstep
         have hrun : s.status = .Running := hag.status.trans hst
         have hfetchS : Arm64.Program.pureMem.fetchState s = some inst :=
           (hag.fetchState_eq_fetchMem Arm64.Program.pureMem).trans hfetch
-        refine Arm64.StepReaches.step hrun
-          ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne⟩
+        refine Arm64.Process.MonStepReachesTrace.step hrun
+          (arm64ExclMonReady_of_preserves hfetchS hpres)
+          ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne (by rw [hdet]; rfl)⟩
           fun s' hs' => ?_
-        rw [step_det_of_non_svc hfetchS hne hs']
-        exact Arm64.StepReaches.here ⟨hag', hkf, hg⟩
+        rw [step_det_of_non_svc hfetchS hne hdet hs', arm64ExclMonNext_of_preserves hfetchS hpres]
+        exact Arm64.Process.MonStepReachesTrace.here ⟨rfl, hag', hkf, hg⟩
     · simp only [hpc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
   | _ => rw [hst] at hstep; cases hstep
 
-private theorem stepReadOnlyPartialCt_guarded_sound {ρ : Nat → BitVec 64}
-    {ps ps' : Arm64PartialFastState} {s : Arm64.State} {tr : List Arm64.Effect}
+private theorem stepReadOnlyPartialCt_guarded_mon_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
     (hag : ps.Agrees ρ s)
     (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
     (hstep : stepReadOnlyPartialCt ps = some ps') :
-    Arm64.StepReachesTrace Arm64.Program.pureMem
-      (fun s' tr' => ps'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' tr' => mon' = mon ∧ ps'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
         (GuardedStaticMapped ps →
           GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
-        (AsmCore.ctTrace? tr').isSome = true) s tr := by
+        (AsmCore.ctTrace? tr').isSome = true) mon s tr := by
   unfold stepReadOnlyPartialCt at hstep
   cases hst : ps.fs.status with
   | Running =>
@@ -2731,10 +2873,11 @@ private theorem stepReadOnlyPartialCt_guarded_sound {ρ : Nat → BitVec 64}
         · simp only [hnvt, ↓reduceIte] at hstep
           have hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst := by
             rw [hag.pc]; exact fetchDiamondInstr?_sound hag hmod hlim hfd
-          obtain ⟨hag', hkf, _, _, hg⟩ := evalReadOnlyPartial_guarded_sound hag hstep
+          obtain ⟨hag', hkf, _, hpres, _, hdet, hg⟩ := evalReadOnlyPartial_guarded_sound hag hstep
           have hrun : s.status = .Running := hag.status.trans hst
-          exact stepReachesTrace_pure_step hrun hag.icacheSynced hfetch hnvt hct_tr fun tr' hct' =>
-            Arm64.StepReachesTrace.here ⟨hag', hkf, hg, hct'⟩
+          exact stepReachesTrace_pure_step hrun hag.icacheSynced hfetch hnvt hct_tr
+            (fun tr' hct' => Arm64.Process.MonStepReachesTrace.here ⟨rfl, hag', hkf, hg, hct'⟩)
+            hpres hdet
         · have hnvt_f : instIsNoVarTime inst = false := Bool.eq_false_iff.mpr hnvt
           simp only [hnvt_f, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
     · simp only [hpc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
@@ -2750,33 +2893,34 @@ private theorem guardedStaticMapped_of_heavyProj {a b : Arm64PartialFastState}
       rw [hmem]; exact hm)
     hgm
 
-private theorem tryJoinLoop_guarded_sound
+private theorem tryJoinLoop_guarded_mon_sound
     (stepRO : Arm64PartialFastState → Option Arm64PartialFastState)
     (hheavy : ∀ a a', stepRO a = some a' → heavyProj a' = heavyProj a)
-    (hstep : ∀ ρ a a' s, a.Agrees ρ s → stepRO a = some a' →
-      Arm64.StepReaches Arm64.Program.pureMem
-        (fun s' => a'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+    (hstep : ∀ ρ a a' mon s tr, a.Agrees ρ s → stepRO a = some a' →
+      Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+        (fun mon' s' _ => mon' = mon ∧ a'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
           (GuardedStaticMapped a →
-            GuardedStaticMapped a' ∧ GuardedPreserved a.guardedStatic s.mem s'.mem)) s) :
+            GuardedStaticMapped a' ∧ GuardedPreserved a.guardedStatic s.mem s'.mem)) mon s tr) :
     ∀ fuel ps0 ps1 psOut,
       heavyProj ps0 = heavyProj ps1 →
       tryJoinLoop stepRO fuel ps0 ps1 = some psOut →
       heavyProj psOut = heavyProj ps0 ∧
-      (∀ ρ s, (ps0.Agrees ρ s ∨ ps1.Agrees ρ s) →
-        Arm64.StepReaches Arm64.Program.pureMem
-          (fun s' => psOut.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+      (∀ ρ mon s tr, (ps0.Agrees ρ s ∨ ps1.Agrees ρ s) →
+        Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+          (fun mon' s' _ => mon' = mon ∧ psOut.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
             (GuardedStaticMapped ps0 →
-              GuardedStaticMapped psOut ∧ GuardedPreserved ps0.guardedStatic s.mem s'.mem)) s)
+              GuardedStaticMapped psOut ∧ GuardedPreserved ps0.guardedStatic s.mem s'.mem))
+          mon s tr)
   | fuel, ps0, ps1, psOut, hh, hjoin => by
     unfold tryJoinLoop at hjoin
     by_cases heq : (ps0.fs.pc == ps1.fs.pc && partialStateEqNoMem ps0 ps1) = true
     · simp only [heq, ↓reduceIte, Option.some.injEq] at hjoin
       subst hjoin
       simp only [Bool.and_eq_true] at heq
-      refine ⟨rfl, fun ρ s hor => Arm64.StepReaches.here ?_⟩
+      refine ⟨rfl, fun ρ mon s tr hor => Arm64.Process.MonStepReachesTrace.here ?_⟩
       rcases hor with h0 | h1
-      · exact ⟨h0, keepsFrozen_refl s.mem, fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩⟩
-      · exact ⟨agrees_of_heavyProj_eqNoMem hh heq.2 h1, keepsFrozen_refl s.mem,
+      · exact ⟨rfl, h0, keepsFrozen_refl s.mem, fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩⟩
+      · exact ⟨rfl, agrees_of_heavyProj_eqNoMem hh heq.2 h1, keepsFrozen_refl s.mem,
           fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩⟩
     · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hjoin
       cases fuel with
@@ -2791,23 +2935,27 @@ private theorem tryJoinLoop_guarded_sound
             rw [hs0] at hjoin; dsimp only [optBind] at hjoin
             have hh0 := hheavy ps0 ps0' hs0
             obtain ⟨hhOut, hreach⟩ :=
-              tryJoinLoop_guarded_sound stepRO hheavy hstep fuel' ps0' ps1 psOut
+              tryJoinLoop_guarded_mon_sound stepRO hheavy hstep fuel' ps0' ps1 psOut
                 (hh0.trans hh) hjoin
-            refine ⟨hhOut.trans hh0, fun ρ s hor => ?_⟩
+            refine ⟨hhOut.trans hh0, fun ρ mon s tr hor => ?_⟩
             have hgs0 : ps0'.guardedStatic = ps0.guardedStatic :=
               congrArg HeavyProjection.guardedStatic hh0
             rcases hor with h0 | h1
-            · refine stepReaches_bind_local (hstep ρ ps0 ps0' s h0 hs0) fun s1 h1' => ?_
-              obtain ⟨hag1, hkf1, hg1⟩ := h1'
-              refine stepReaches_bind_local (hreach ρ s1 (Or.inl hag1)) fun s2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2⟩ := h2'
-              exact Arm64.StepReaches.here ⟨hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
-                let ⟨hgm1, hgp1⟩ := hg1 hgm0
-                let ⟨hgm2, hgp2⟩ := hg2 hgm1
-                ⟨hgm2, GuardedPreserved.trans hgp1 (by rw [← hgs0]; exact hgp2)⟩⟩
-            · refine stepReaches_bind_local (hreach ρ s (Or.inr h1)) fun s2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2⟩ := h2'
-              exact Arm64.StepReaches.here ⟨hag2, hkf2, fun hgm0 =>
+            · refine monStepReachesTrace_bind (hstep ρ ps0 ps0' mon s tr h0 hs0)
+                fun mon1 s1 tr1 h1' => ?_
+              obtain ⟨hmon1, hag1, hkf1, hg1⟩ := h1'
+              refine monStepReachesTrace_bind (hreach ρ mon1 s1 tr1 (Or.inl hag1))
+                fun mon2 s2 _ h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here
+                ⟨hmon2.trans hmon1, hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
+                  let ⟨hgm1, hgp1⟩ := hg1 hgm0
+                  let ⟨hgm2, hgp2⟩ := hg2 hgm1
+                  ⟨hgm2, GuardedPreserved.trans hgp1 (by rw [← hgs0]; exact hgp2)⟩⟩
+            · refine monStepReachesTrace_bind (hreach ρ mon s tr (Or.inr h1))
+                fun mon2 s2 _ h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here ⟨hmon2, hag2, hkf2, fun hgm0 =>
                 let ⟨hgm2, hgp2⟩ := hg2 (guardedStaticMapped_of_heavyProj hh0 hgm0)
                 ⟨hgm2, by rw [← hgs0]; exact hgp2⟩⟩
         · simp only [hle, ↓reduceIte] at hjoin
@@ -2817,53 +2965,56 @@ private theorem tryJoinLoop_guarded_sound
             rw [hs1] at hjoin; dsimp only [optBind] at hjoin
             have hh1 := hheavy ps1 ps1' hs1
             obtain ⟨hhOut, hreach⟩ :=
-              tryJoinLoop_guarded_sound stepRO hheavy hstep fuel' ps0 ps1' psOut
+              tryJoinLoop_guarded_mon_sound stepRO hheavy hstep fuel' ps0 ps1' psOut
                 (hh.trans hh1.symm) hjoin
-            refine ⟨hhOut, fun ρ s hor => ?_⟩
+            refine ⟨hhOut, fun ρ mon s tr hor => ?_⟩
             have hgs01 : ps1.guardedStatic = ps0.guardedStatic :=
               congrArg HeavyProjection.guardedStatic hh.symm
             rcases hor with h0 | h1
-            · exact hreach ρ s (Or.inl h0)
-            · refine stepReaches_bind_local (hstep ρ ps1 ps1' s h1 hs1) fun s1 h1' => ?_
-              obtain ⟨hag1, hkf1, hg1⟩ := h1'
-              refine stepReaches_bind_local (hreach ρ s1 (Or.inr hag1)) fun s2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2⟩ := h2'
-              exact Arm64.StepReaches.here ⟨hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
-                let ⟨_, hgp1⟩ := hg1 (guardedStaticMapped_of_heavyProj hh.symm hgm0)
-                let ⟨hgm2, hgp2⟩ := hg2 hgm0
-                ⟨hgm2, GuardedPreserved.trans (by rw [← hgs01]; exact hgp1) hgp2⟩⟩
+            · exact hreach ρ mon s tr (Or.inl h0)
+            · refine monStepReachesTrace_bind (hstep ρ ps1 ps1' mon s tr h1 hs1)
+                fun mon1 s1 tr1 h1' => ?_
+              obtain ⟨hmon1, hag1, hkf1, hg1⟩ := h1'
+              refine monStepReachesTrace_bind (hreach ρ mon1 s1 tr1 (Or.inr hag1))
+                fun mon2 s2 _ h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here
+                ⟨hmon2.trans hmon1, hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
+                  let ⟨_, hgp1⟩ := hg1 (guardedStaticMapped_of_heavyProj hh.symm hgm0)
+                  let ⟨hgm2, hgp2⟩ := hg2 hgm0
+                  ⟨hgm2, GuardedPreserved.trans (by rw [← hgs01]; exact hgp1) hgp2⟩⟩
 
-private theorem tryJoinLoop_guarded_sound_ct
+private theorem tryJoinLoop_guarded_mon_sound_ct
     (stepRO : Arm64PartialFastState → Option Arm64PartialFastState)
     (hheavy : ∀ a a', stepRO a = some a' → heavyProj a' = heavyProj a)
-    (hstep : ∀ ρ a a' s tr, a.Agrees ρ s → (AsmCore.ctTrace? tr).isSome = true →
+    (hstep : ∀ ρ a a' mon s tr, a.Agrees ρ s → (AsmCore.ctTrace? tr).isSome = true →
       stepRO a = some a' →
-      Arm64.StepReachesTrace Arm64.Program.pureMem
-        (fun s' tr' => a'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+      Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+        (fun mon' s' tr' => mon' = mon ∧ a'.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
           (GuardedStaticMapped a →
             GuardedStaticMapped a' ∧ GuardedPreserved a.guardedStatic s.mem s'.mem) ∧
-          (AsmCore.ctTrace? tr').isSome = true) s tr) :
+          (AsmCore.ctTrace? tr').isSome = true) mon s tr) :
     ∀ fuel ps0 ps1 psOut,
       heavyProj ps0 = heavyProj ps1 →
       tryJoinLoop stepRO fuel ps0 ps1 = some psOut →
       heavyProj psOut = heavyProj ps0 ∧
-      (∀ ρ s tr, (ps0.Agrees ρ s ∨ ps1.Agrees ρ s) →
+      (∀ ρ mon s tr, (ps0.Agrees ρ s ∨ ps1.Agrees ρ s) →
         (AsmCore.ctTrace? tr).isSome = true →
-        Arm64.StepReachesTrace Arm64.Program.pureMem
-          (fun s' tr' => psOut.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+          (fun mon' s' tr' => mon' = mon ∧ psOut.Agrees ρ s' ∧ s.mem.KeepsFrozen s'.mem ∧
             (GuardedStaticMapped ps0 →
               GuardedStaticMapped psOut ∧ GuardedPreserved ps0.guardedStatic s.mem s'.mem) ∧
-            (AsmCore.ctTrace? tr').isSome = true) s tr)
+            (AsmCore.ctTrace? tr').isSome = true) mon s tr)
   | fuel, ps0, ps1, psOut, hh, hjoin => by
     unfold tryJoinLoop at hjoin
     by_cases heq : (ps0.fs.pc == ps1.fs.pc && partialStateEqNoMem ps0 ps1) = true
     · simp only [heq, ↓reduceIte, Option.some.injEq] at hjoin
       subst hjoin
       simp only [Bool.and_eq_true] at heq
-      refine ⟨rfl, fun ρ s tr hor hct => Arm64.StepReachesTrace.here ?_⟩
+      refine ⟨rfl, fun ρ mon s tr hor hct => Arm64.Process.MonStepReachesTrace.here ?_⟩
       rcases hor with h0 | h1
-      · exact ⟨h0, keepsFrozen_refl s.mem, fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩, hct⟩
-      · exact ⟨agrees_of_heavyProj_eqNoMem hh heq.2 h1, keepsFrozen_refl s.mem,
+      · exact ⟨rfl, h0, keepsFrozen_refl s.mem, fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩, hct⟩
+      · exact ⟨rfl, agrees_of_heavyProj_eqNoMem hh heq.2 h1, keepsFrozen_refl s.mem,
           fun hgm => ⟨hgm, GuardedPreserved.refl _ _⟩, hct⟩
     · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hjoin
       cases fuel with
@@ -2878,23 +3029,27 @@ private theorem tryJoinLoop_guarded_sound_ct
             rw [hs0] at hjoin; dsimp only [optBind] at hjoin
             have hh0 := hheavy ps0 ps0' hs0
             obtain ⟨hhOut, hreach⟩ :=
-              tryJoinLoop_guarded_sound_ct stepRO hheavy hstep fuel' ps0' ps1 psOut
+              tryJoinLoop_guarded_mon_sound_ct stepRO hheavy hstep fuel' ps0' ps1 psOut
                 (hh0.trans hh) hjoin
-            refine ⟨hhOut.trans hh0, fun ρ s tr hor hct => ?_⟩
+            refine ⟨hhOut.trans hh0, fun ρ mon s tr hor hct => ?_⟩
             have hgs0 : ps0'.guardedStatic = ps0.guardedStatic :=
               congrArg HeavyProjection.guardedStatic hh0
             rcases hor with h0 | h1
-            · refine stepReachesTrace_bind_local (hstep ρ ps0 ps0' s tr h0 hct hs0) fun s1 tr1 h1' => ?_
-              obtain ⟨hag1, hkf1, hg1, hct1⟩ := h1'
-              refine stepReachesTrace_bind_local (hreach ρ s1 tr1 (Or.inl hag1) hct1) fun s2 tr2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2, hct2⟩ := h2'
-              exact Arm64.StepReachesTrace.here ⟨hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
-                let ⟨hgm1, hgp1⟩ := hg1 hgm0
-                let ⟨hgm2, hgp2⟩ := hg2 hgm1
-                ⟨hgm2, GuardedPreserved.trans hgp1 (by rw [← hgs0]; exact hgp2)⟩, hct2⟩
-            · refine stepReachesTrace_bind_local (hreach ρ s tr (Or.inr h1) hct) fun s2 tr2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2, hct2⟩ := h2'
-              exact Arm64.StepReachesTrace.here ⟨hag2, hkf2, fun hgm0 =>
+            · refine monStepReachesTrace_bind (hstep ρ ps0 ps0' mon s tr h0 hct hs0)
+                fun mon1 s1 tr1 h1' => ?_
+              obtain ⟨hmon1, hag1, hkf1, hg1, hct1⟩ := h1'
+              refine monStepReachesTrace_bind (hreach ρ mon1 s1 tr1 (Or.inl hag1) hct1)
+                fun mon2 s2 tr2 h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2, hct2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here
+                ⟨hmon2.trans hmon1, hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
+                  let ⟨hgm1, hgp1⟩ := hg1 hgm0
+                  let ⟨hgm2, hgp2⟩ := hg2 hgm1
+                  ⟨hgm2, GuardedPreserved.trans hgp1 (by rw [← hgs0]; exact hgp2)⟩, hct2⟩
+            · refine monStepReachesTrace_bind (hreach ρ mon s tr (Or.inr h1) hct)
+                fun mon2 s2 tr2 h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2, hct2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here ⟨hmon2, hag2, hkf2, fun hgm0 =>
                 let ⟨hgm2, hgp2⟩ := hg2 (guardedStaticMapped_of_heavyProj hh0 hgm0)
                 ⟨hgm2, by rw [← hgs0]; exact hgp2⟩, hct2⟩
         · simp only [hle, ↓reduceIte] at hjoin
@@ -2904,21 +3059,24 @@ private theorem tryJoinLoop_guarded_sound_ct
             rw [hs1] at hjoin; dsimp only [optBind] at hjoin
             have hh1 := hheavy ps1 ps1' hs1
             obtain ⟨hhOut, hreach⟩ :=
-              tryJoinLoop_guarded_sound_ct stepRO hheavy hstep fuel' ps0 ps1' psOut
+              tryJoinLoop_guarded_mon_sound_ct stepRO hheavy hstep fuel' ps0 ps1' psOut
                 (hh.trans hh1.symm) hjoin
-            refine ⟨hhOut, fun ρ s tr hor hct => ?_⟩
+            refine ⟨hhOut, fun ρ mon s tr hor hct => ?_⟩
             have hgs01 : ps1.guardedStatic = ps0.guardedStatic :=
               congrArg HeavyProjection.guardedStatic hh.symm
             rcases hor with h0 | h1
-            · exact hreach ρ s tr (Or.inl h0) hct
-            · refine stepReachesTrace_bind_local (hstep ρ ps1 ps1' s tr h1 hct hs1) fun s1 tr1 h1' => ?_
-              obtain ⟨hag1, hkf1, hg1, hct1⟩ := h1'
-              refine stepReachesTrace_bind_local (hreach ρ s1 tr1 (Or.inr hag1) hct1) fun s2 tr2 h2' => ?_
-              obtain ⟨hag2, hkf2, hg2, hct2⟩ := h2'
-              exact Arm64.StepReachesTrace.here ⟨hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
-                let ⟨_, hgp1⟩ := hg1 (guardedStaticMapped_of_heavyProj hh.symm hgm0)
-                let ⟨hgm2, hgp2⟩ := hg2 hgm0
-                ⟨hgm2, GuardedPreserved.trans (by rw [← hgs01]; exact hgp1) hgp2⟩, hct2⟩
+            · exact hreach ρ mon s tr (Or.inl h0) hct
+            · refine monStepReachesTrace_bind (hstep ρ ps1 ps1' mon s tr h1 hct hs1)
+                fun mon1 s1 tr1 h1' => ?_
+              obtain ⟨hmon1, hag1, hkf1, hg1, hct1⟩ := h1'
+              refine monStepReachesTrace_bind (hreach ρ mon1 s1 tr1 (Or.inr hag1) hct1)
+                fun mon2 s2 tr2 h2' => ?_
+              obtain ⟨hmon2, hag2, hkf2, hg2, hct2⟩ := h2'
+              exact Arm64.Process.MonStepReachesTrace.here
+                ⟨hmon2.trans hmon1, hag2, keepsFrozen_trans hkf1 hkf2, fun hgm0 =>
+                  let ⟨_, hgp1⟩ := hg1 (guardedStaticMapped_of_heavyProj hh.symm hgm0)
+                  let ⟨hgm2, hgp2⟩ := hg2 hgm0
+                  ⟨hgm2, GuardedPreserved.trans (by rw [← hgs01]; exact hgp1) hgp2⟩, hct2⟩
 
 private theorem forkCbzPartial_heavyProj {inst : Arm64.Instr}
     {ps ps0 ps1 : Arm64PartialFastState}
@@ -2955,7 +3113,9 @@ private theorem forkCbzPartial_heavyProj_sound {ρ : Nat → BitVec 64}
     (hag : ps.Agrees ρ s)
     (hfork : forkCbzPartial inst ps = some (ps0, ps1)) :
     instIsNoVarTime inst = true ∧
+    instPreservesExclMon inst = true ∧
     (Arm64.execInstPure inst s).mem = s.mem ∧
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) ∧
     heavyProj ps0 = heavyProj ps ∧
     heavyProj ps1 = heavyProj ps ∧
     (ps0.Agrees ρ (Arm64.execInstPure inst s) ∨ ps1.Agrees ρ (Arm64.execInstPure inst s)) := by
@@ -2966,7 +3126,7 @@ private theorem forkCbzPartial_heavyProj_sound {ρ : Nat → BitVec 64}
     have h0 : ps0 = ps.setPc (ps.fs.pc + offset) := (Prod.mk.inj hp).1.symm
     have h1 : ps1 = ps.advancePc := (Prod.mk.inj hp).2.symm
     subst h0 h1
-    refine ⟨rfl, ?_, by simp, by simp, ?_⟩
+    refine ⟨rfl, rfl, ?_, by unfold Arm64.execInst; rw [hag.pendingMovprfx]; rfl, by simp, by simp, ?_⟩
     · change (if (if isNonZero then (s.readReg w rt == 0#64) != true else s.readReg w rt == 0#64)
         then s.setPC (s.pc + offset) else s.advancePC).mem = s.mem
       cases (if isNonZero then (s.readReg w rt == 0#64) != true else s.readReg w rt == 0#64) <;> rfl
@@ -3000,7 +3160,7 @@ theorem forkCbzPartial_sound {ρ : Nat → BitVec 64}
     ps0.fs.mem = ps.fs.mem ∧
     ps1.fs.mem = ps.fs.mem ∧
     (ps0.Agrees ρ (Arm64.execInstPure inst s) ∨ ps1.Agrees ρ (Arm64.execInstPure inst s)) := by
-  obtain ⟨hnvt, hmem, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfork
+  obtain ⟨hnvt, _, hmem, _, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfork
   exact ⟨hnvt, hmem,
     congrArg HeavyProjection.guardedStatic hh0,
     congrArg HeavyProjection.guardedStatic hh1,
@@ -3054,15 +3214,19 @@ theorem tryForkCbzPartial_stepReaches {ρ : Nat → BitVec 64}
         rw [hfd] at hfork; dsimp only [optBind] at hfork
         have hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst := by
           rw [hag.pc]; exact fetchDiamondInstr?_sound hag hmod hlim hfd
-        obtain ⟨hnvt, hmem_cbz, hgs0, hgs1, hfm0, hfm1, hor⟩ := forkCbzPartial_sound hag hfork
+        obtain ⟨hnvt, _, hmem_cbz, hdet, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfork
+        have hgs0 : ps0.guardedStatic = ps.guardedStatic := congrArg HeavyProjection.guardedStatic hh0
+        have hgs1 : ps1.guardedStatic = ps.guardedStatic := congrArg HeavyProjection.guardedStatic hh1
+        have hfm0 : ps0.fs.mem = ps.fs.mem := congrArg HeavyProjection.mem hh0
+        have hfm1 : ps1.fs.mem = ps.fs.mem := congrArg HeavyProjection.mem hh1
         have hne : inst ≠ .system false 0#16 := ne_svc0_of_instIsNoVarTime hnvt
         have hrun : s.status = .Running := hag.status.trans hst
         have hfetchS : Arm64.Program.pureMem.fetchState s = some inst :=
           (hag.fetchState_eq_fetchMem Arm64.Program.pureMem).trans hfetch
         refine Arm64.StepReaches.step hrun
-          ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne⟩
+          ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne (by rw [hdet]; rfl)⟩
           fun s1 hs1 => ?_
-        rw [step_det_of_non_svc hfetchS hne hs1]
+        rw [step_det_of_non_svc hfetchS hne hdet hs1]
         exact Arm64.StepReaches.here ⟨hor, hmem_cbz, hgs0, hgs1, hfm0, hfm1⟩
     · simp only [hpc, Bool.not_false, ↓reduceIte] at hfork; cases hfork
   | _ => rw [hst] at hfork; cases hfork
@@ -3116,19 +3280,21 @@ theorem tryForkCbzPartial_sound {ρ : Nat → BitVec 64}
 
 /-! ### 5.5 Master Soundness Theorems for `tryStepCbzDiamond` & `tryStepCbzDiamondCt` -/
 
-/-- Guarded relational soundness of `tryStepCbzDiamond` under `Arm64.Program.pureMem`: every
-    dynamic path through the bounded read-only `cbz`/`cbnz` diamond reconverges at `ps'` while
-    preserving `Agrees`, `KeepsFrozen`, `guardedStatic`, `GuardedStaticMapped`, and
-    `GuardedPreserved`. -/
-theorem tryStepCbzDiamond_guarded_sound {ρ : Nat → BitVec 64}
-    {ps ps' : Arm64PartialFastState} {s : Arm64.State}
+/-- Monitored guarded relational soundness of `tryStepCbzDiamond` under `Arm64.Program.pureMem`:
+    every dynamic path through the bounded read-only `cbz`/`cbnz` diamond preserves the local
+    exclusive monitor bit `mon`, `ps.exclMon`, `Agrees`, `KeepsFrozen`, `guardedStatic`,
+    `GuardedStaticMapped`, and `GuardedPreserved`. -/
+theorem tryStepCbzDiamond_guarded_mon_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
     (hag : ps.Agrees ρ s)
     (hstep : tryStepCbzDiamond ps = some ps') :
-    Arm64.StepReaches Arm64.Program.pureMem
-      (fun s' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
-        ps'.guardedStatic = ps.guardedStatic ∧
-        (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) s := by
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' _ => mon' = mon ∧ ps'.exclMon = ps.exclMon ∧
+        ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+          ps'.guardedStatic = ps.guardedStatic ∧
+          (GuardedStaticMapped ps →
+            GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem))
+      mon s tr := by
   unfold tryStepCbzDiamond tryStepCbzDiamondBy at hstep
   cases hst : ps.fs.status with
   | Running =>
@@ -3151,31 +3317,52 @@ theorem tryStepCbzDiamond_guarded_sound {ρ : Nat → BitVec 64}
           rw [hfk] at hstep; dsimp only [optBind] at hstep
           have hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst := by
             rw [hag.pc]; exact fetchDiamondInstr?_sound hag hmod hlim hfd
-          obtain ⟨hnvt, hmem_cbz, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfk
+          obtain ⟨hnvt, hpres, hmem_cbz, hdet, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfk
           have hne : inst ≠ .system false 0#16 := ne_svc0_of_instIsNoVarTime hnvt
           have hrun : s.status = .Running := hag.status.trans hst
           obtain ⟨hhOut, hreach⟩ :=
-            tryJoinLoop_guarded_sound stepReadOnlyPartial
+            tryJoinLoop_guarded_mon_sound stepReadOnlyPartial
               (fun _ _ h => stepReadOnlyPartial_heavyProj h)
-              (fun ρ' a a' u hu hs => stepReadOnlyPartial_guarded_sound hu hs)
+              (fun ρ' a a' _ u _ hu hs => stepReadOnlyPartial_guarded_mon_sound hu hs)
               cbzDiamondFuel ps0 ps1 ps' (hh0.trans hh1.symm) hstep
+          have hexcl_out : ps'.exclMon = ps.exclMon :=
+            congrArg HeavyProjection.exclMon (hhOut.trans hh0)
           have hgs_out : ps'.guardedStatic = ps.guardedStatic :=
             congrArg HeavyProjection.guardedStatic (hhOut.trans hh0)
           have hgs0 : ps0.guardedStatic = ps.guardedStatic :=
             congrArg HeavyProjection.guardedStatic hh0
           have hfetchS : Arm64.Program.pureMem.fetchState s = some inst :=
             (hag.fetchState_eq_fetchMem Arm64.Program.pureMem).trans hfetch
-          refine Arm64.StepReaches.step hrun
-            ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne⟩
+          refine Arm64.Process.MonStepReachesTrace.step hrun
+            (arm64ExclMonReady_of_preserves hfetchS hpres)
+            ⟨Arm64.execInstPure inst s, Arm64.Step.exec hrun hfetchS hne (by rw [hdet]; rfl)⟩
             fun s1 hs1 => ?_
-          rw [step_det_of_non_svc hfetchS hne hs1]
-          refine stepReaches_bind_local (hreach ρ (Arm64.execInstPure inst s) hor) fun sf hf => ?_
-          obtain ⟨hagf, hkff, hgf⟩ := hf
-          exact Arm64.StepReaches.here ⟨ρ, hagf, by rwa [hmem_cbz] at hkff, hgs_out, fun hgm =>
-            let ⟨hgmf, hgpf⟩ := hgf (guardedStaticMapped_of_heavyProj hh0 hgm)
-            ⟨hgmf, by rw [← hgs0, ← hmem_cbz]; exact hgpf⟩⟩
+          rw [step_det_of_non_svc hfetchS hne hdet hs1, arm64ExclMonNext_of_preserves hfetchS hpres]
+          refine monStepReachesTrace_bind
+            (hreach ρ mon (Arm64.execInstPure inst s) _ hor) fun monf sf _ hf => ?_
+          obtain ⟨hmonf, hagf, hkff, hgf⟩ := hf
+          exact Arm64.Process.MonStepReachesTrace.here
+            ⟨hmonf, hexcl_out, ρ, hagf, by rwa [hmem_cbz] at hkff, hgs_out, fun hgm =>
+              let ⟨hgmf, hgpf⟩ := hgf (guardedStaticMapped_of_heavyProj hh0 hgm)
+              ⟨hgmf, by rw [← hgs0, ← hmem_cbz]; exact hgpf⟩⟩
     · simp only [hpc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
   | _ => rw [hst] at hstep; cases hstep
+
+/-- Guarded relational soundness of `tryStepCbzDiamond` under `Arm64.Program.pureMem`: every
+    dynamic path through the bounded read-only `cbz`/`cbnz` diamond reconverges at `ps'` while
+    preserving `Agrees`, `KeepsFrozen`, `guardedStatic`, `GuardedStaticMapped`, and
+    `GuardedPreserved`. -/
+theorem tryStepCbzDiamond_guarded_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {s : Arm64.State}
+    (hag : ps.Agrees ρ s)
+    (hstep : tryStepCbzDiamond ps = some ps') :
+    Arm64.StepReaches Arm64.Program.pureMem
+      (fun s' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        ps'.guardedStatic = ps.guardedStatic ∧
+        (GuardedStaticMapped ps →
+          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem)) s :=
+  stepReaches_of_monStepReachesTrace (fun _ _ _ ⟨_, _, h⟩ => h)
+    (tryStepCbzDiamond_guarded_mon_sound (mon := false) (tr := []) hag hstep)
 
 /-- Relational soundness of `tryStepCbzDiamond` under `Arm64.Program.pureMem`. -/
 theorem tryStepCbzDiamond_sound {ρ : Nat → BitVec 64}
@@ -3184,25 +3371,27 @@ theorem tryStepCbzDiamond_sound {ρ : Nat → BitVec 64}
     (hstep : tryStepCbzDiamond ps = some ps') :
     Arm64.StepReaches Arm64.Program.pureMem
       (fun s' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem) s :=
-  stepReaches_bind_local (tryStepCbzDiamond_guarded_sound hag hstep)
-    fun _ ⟨ρ', hag', hkf, _, _⟩ => Arm64.StepReaches.here ⟨ρ', hag', hkf⟩
+  stepReaches_of_monStepReachesTrace
+    (fun _ _ _ ⟨_, _, ρ', hag', hkf, _, _⟩ => ⟨ρ', hag', hkf⟩)
+    (tryStepCbzDiamond_guarded_mon_sound (mon := false) (tr := []) hag hstep)
 
-/-- Guarded constant-time (`StepReachesTrace`) soundness of `tryStepCbzDiamondCt` under
-    `Arm64.Program.pureMem`: every dynamic path through the bounded `.varTime`-free read-only
-    `cbz`/`cbnz` diamond reconverges at `ps'` while preserving `Agrees`, `KeepsFrozen`,
-    `guardedStatic`, `GuardedStaticMapped`, `GuardedPreserved`, and
+/-- Monitored guarded constant-time (`MonStepReachesTrace`) soundness of `tryStepCbzDiamondCt`
+    under `Arm64.Program.pureMem`: every dynamic path through the bounded `.varTime`-free
+    read-only `cbz`/`cbnz` diamond preserves the local exclusive monitor bit `mon`, `ps.exclMon`,
+    `Agrees`, `KeepsFrozen`, `guardedStatic`, `GuardedStaticMapped`, `GuardedPreserved`, and
     `(AsmCore.ctTrace? tr').isSome = true`. -/
-theorem tryStepCbzDiamondCt_guarded_sound {ρ : Nat → BitVec 64}
-    {ps ps' : Arm64PartialFastState} {s : Arm64.State} {tr : List Arm64.Effect}
+theorem tryStepCbzDiamondCt_guarded_mon_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {mon : Bool} {s : Arm64.State} {tr : List Arm64.Effect}
     (hag : ps.Agrees ρ s)
     (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
     (hstep : tryStepCbzDiamondCt ps = some ps') :
-    Arm64.StepReachesTrace Arm64.Program.pureMem
-      (fun s' tr' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
-        ps'.guardedStatic = ps.guardedStatic ∧
-        (GuardedStaticMapped ps →
-          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
-        (AsmCore.ctTrace? tr').isSome = true) s tr := by
+    Arm64.Process.MonStepReachesTrace Arm64.Program.pureMem
+      (fun mon' s' tr' => mon' = mon ∧ ps'.exclMon = ps.exclMon ∧
+        ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+          ps'.guardedStatic = ps.guardedStatic ∧
+          (GuardedStaticMapped ps →
+            GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
+          (AsmCore.ctTrace? tr').isSome = true) mon s tr := by
   unfold tryStepCbzDiamondCt tryStepCbzDiamondBy at hstep
   cases hst : ps.fs.status with
   | Running =>
@@ -3225,26 +3414,50 @@ theorem tryStepCbzDiamondCt_guarded_sound {ρ : Nat → BitVec 64}
           rw [hfk] at hstep; dsimp only [optBind] at hstep
           have hfetch : Arm64.Program.pureMem.fetchMem s.mem s.pc = some inst := by
             rw [hag.pc]; exact fetchDiamondInstr?_sound hag hmod hlim hfd
-          obtain ⟨hnvt, hmem_cbz, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfk
+          obtain ⟨hnvt, hpres, hmem_cbz, hdet, hh0, hh1, hor⟩ := forkCbzPartial_heavyProj_sound hag hfk
           have hrun : s.status = .Running := hag.status.trans hst
           obtain ⟨hhOut, hreach⟩ :=
-            tryJoinLoop_guarded_sound_ct stepReadOnlyPartialCt
+            tryJoinLoop_guarded_mon_sound_ct stepReadOnlyPartialCt
               (fun _ _ h => stepReadOnlyPartialCt_heavyProj h)
-              (fun ρ' a a' u tru hu hctu hs => stepReadOnlyPartialCt_guarded_sound hu hctu hs)
+              (fun ρ' a a' _ u _ hu hctu hs => stepReadOnlyPartialCt_guarded_mon_sound hu hctu hs)
               cbzDiamondFuel ps0 ps1 ps' (hh0.trans hh1.symm) hstep
+          have hexcl_out : ps'.exclMon = ps.exclMon :=
+            congrArg HeavyProjection.exclMon (hhOut.trans hh0)
           have hgs_out : ps'.guardedStatic = ps.guardedStatic :=
             congrArg HeavyProjection.guardedStatic (hhOut.trans hh0)
           have hgs0 : ps0.guardedStatic = ps.guardedStatic :=
             congrArg HeavyProjection.guardedStatic hh0
-          refine stepReachesTrace_pure_step hrun hag.icacheSynced hfetch hnvt hct_tr fun tr1 hct1 => ?_
-          refine stepReachesTrace_bind_local
-            (hreach ρ (Arm64.execInstPure inst s) tr1 hor hct1) fun sf trf hf => ?_
-          obtain ⟨hagf, hkff, hgf, hctf⟩ := hf
-          exact Arm64.StepReachesTrace.here ⟨ρ, hagf, by rwa [hmem_cbz] at hkff, hgs_out, fun hgm =>
-            let ⟨hgmf, hgpf⟩ := hgf (guardedStaticMapped_of_heavyProj hh0 hgm)
-            ⟨hgmf, by rw [← hgs0, ← hmem_cbz]; exact hgpf⟩, hctf⟩
+          refine stepReachesTrace_pure_step hrun hag.icacheSynced hfetch hnvt hct_tr (fun tr1 hct1 => ?_) hpres hdet
+          refine monStepReachesTrace_bind
+            (hreach ρ mon (Arm64.execInstPure inst s) tr1 hor hct1) fun monf sf trf hf => ?_
+          obtain ⟨hmonf, hagf, hkff, hgf, hctf⟩ := hf
+          exact Arm64.Process.MonStepReachesTrace.here
+            ⟨hmonf, hexcl_out, ρ, hagf, by rwa [hmem_cbz] at hkff, hgs_out, fun hgm =>
+              let ⟨hgmf, hgpf⟩ := hgf (guardedStaticMapped_of_heavyProj hh0 hgm)
+              ⟨hgmf, by rw [← hgs0, ← hmem_cbz]; exact hgpf⟩, hctf⟩
     · simp only [hpc, Bool.not_false, ↓reduceIte] at hstep; cases hstep
   | _ => rw [hst] at hstep; cases hstep
+
+/-- Guarded constant-time (`StepReachesTrace`) soundness of `tryStepCbzDiamondCt` under
+    `Arm64.Program.pureMem`: every dynamic path through the bounded `.varTime`-free read-only
+    `cbz`/`cbnz` diamond reconverges at `ps'` while preserving `Agrees`, `KeepsFrozen`,
+    `guardedStatic`, `GuardedStaticMapped`, `GuardedPreserved`, and
+    `(AsmCore.ctTrace? tr').isSome = true`. -/
+theorem tryStepCbzDiamondCt_guarded_sound {ρ : Nat → BitVec 64}
+    {ps ps' : Arm64PartialFastState} {s : Arm64.State} {tr : List Arm64.Effect}
+    (hag : ps.Agrees ρ s)
+    (hct_tr : (AsmCore.ctTrace? tr).isSome = true)
+    (hstep : tryStepCbzDiamondCt ps = some ps') :
+    Arm64.StepReachesTrace Arm64.Program.pureMem
+      (fun s' tr' => ∃ ρ', ps'.Agrees ρ' s' ∧ s.mem.KeepsFrozen s'.mem ∧
+        ps'.guardedStatic = ps.guardedStatic ∧
+        (GuardedStaticMapped ps →
+          GuardedStaticMapped ps' ∧ GuardedPreserved ps.guardedStatic s.mem s'.mem) ∧
+        (AsmCore.ctTrace? tr').isSome = true) s tr :=
+  stepReachesTrace_mono
+    (fun _ _ ⟨_, _, _, h⟩ => h)
+    (Arm64.Process.stepReachesTrace_of_monStepReachesTrace
+      (tryStepCbzDiamondCt_guarded_mon_sound (mon := false) hag hct_tr hstep))
 
 /-- Guarded relational (`StepReaches`) soundness of `tryStepCbzDiamondCt`. -/
 theorem tryStepCbzDiamondCt_guarded_sound_reaches {ρ : Nat → BitVec 64}

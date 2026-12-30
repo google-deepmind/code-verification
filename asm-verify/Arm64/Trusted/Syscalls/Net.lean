@@ -26,18 +26,22 @@ public import Arm64.Trusted.Syscalls.Net.Socket
 
 namespace Arm64
 
+/-- Linux AArch64 syscall numbers for the `Net` socket family. -/
+def arm64NetNrs : AsmCore.NetNrs where
+  socket     := SYS_SOCKET
+  connect    := SYS_CONNECT
+  sendto     := SYS_SENDTO
+  recvfrom   := SYS_RECVFROM
+  setsockopt := SYS_SETSOCKOPT
+  getsockopt := SYS_GETSOCKOPT
+  shutdown   := SYS_SHUTDOWN
+
 namespace Syscall
 
 /-- Dispatch table for network socket syscalls (`socket`, `connect`, `sendto`, `recvfrom`,
     `setsockopt`, `getsockopt`, `shutdown`). -/
 def netTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_SOCKET, SvcRel.ofFn execSocket),
-   (SYS_CONNECT, execConnectRel),
-   (SYS_SENDTO, execSendtoRel),
-   (SYS_RECVFROM, execRecvfromRel),
-   (SYS_SETSOCKOPT, SvcRel.ofFn execSetsockopt),
-   (SYS_GETSOCKOPT, execGetsockoptRel),
-   (SYS_SHUTDOWN, execShutdownRel)]
+  liftTable (AsmCore.Syscall.netTable arm64NetNrs)
 
 /-- Bundle permitting modeled Linux AArch64 socket syscalls (`7` syscalls). -/
 def net : SyscallRel := dispatch netTable

@@ -15,7 +15,6 @@ public import LibsignalBinary.Proofs.Protocol.TripleRatchet4 -- proof-setup: all
 public import LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt0 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.RecordCodecs.RoundTrip
-import LibsignalBinary.Proofs.Runtime.Utf8Core
 import LibsignalBinary.Proofs.Cli.SpqrSendPureBridge
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap
@@ -92,8 +91,7 @@ open CryptoVerification.SignalSession (
 open CryptoVerification.SignalSession.Cli.RunProofs.Pksm (
   decodeProto decodeProtoLoop emptyProto kyberOk kyberPayloadOf mergeProtoField pksmParse
 )
-open LibsignalBinary.Proofs.Runtime.Defs (utf8Validate utf8ValidateAux)
-open LibsignalBinary.Proofs.Runtime.Utf8Core (utf8ValidateAux_step_ascii)
+open LibsignalBinary.Proofs.Runtime.Defs (utf8Validate utf8ValidateAux utf8ValidateAux_step_ascii)
 open LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight (
   TopStateTight TopStateTightW TopWitness sendAfterStates_err_of_sendKey_err sendKey_err_of_ge topStateTightW_length_le
 )
@@ -413,11 +411,11 @@ private theorem commit_stores_core_for {pi : ProcessInputs}
         kyberOneTime := cOt, kyberLastResort := cLr, oneTime := cOpk, sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
     let st_new : PqParty := { st_mid with peerId := some idA, session := some (x', g') }
     CommitStoresValid (initFsState pi).tree stStores ∧
-    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs ∧
+    fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) (sessionFile peerAddr) = some serBs ∧
     (∀ q, normalizePath q ≠ normalizePath (sessionFile peerAddr) →
-      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } q = filesOf (pi.files ++ encodeDirFor W aA aB st_new) q) ∧
+      fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) q = filesOf (pi.files ++ encodeDirFor W aA aB st_new) q) ∧
     (serBs = encodeRecordUnderExtras (fun _ => x') g' →
-      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (pi.files ++ encodeDirFor W aA aB st_new)) := by
+      fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) = filesOf (pi.files ++ encodeDirFor W aA aB st_new)) := by
   dsimp only; set peerAddr := addrOfParty aA aB st.party.other
   set stStores : StoresState :=
     { identityOwn := [], signed := [], pubDir := [], identityPeers := [(bytesOfString peerAddr.name, idA.publicKey.serialize)],
@@ -450,14 +448,14 @@ private theorem commit_stores_core_for {pi : ProcessInputs}
     · obtain ⟨sub, h⟩ := hklr_sec f hf3; exact ⟨"last-resort-kyber-pre-keys", by decide, sub, h⟩
     · obtain ⟨sub, h⟩ := hopk_sec f hf4; exact ⟨"one-time-pre-keys", by decide, sub, h⟩
     · simp at hf5; subst hf5; exact ⟨"sessions", by decide, _, hn_se⟩
-  have hse_at : fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs := by
+  have hse_at : fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) (sessionFile peerAddr) = some serBs := by
     rw [hfs, filesOf_eq_of_flat hflat_lhs (sessionFile peerAddr), hp0.2.2.2.2.2.1]
     have hns : ["sessions", peerAddr.text] ∉ stdioPaths.map normalizePath := fun hm => (by decide : ∀ q ∈ stdioPaths.map normalizePath, q.head? ≠ some "sessions") _ hm rfl
     have hfq : isFileQueryPathB ["sessions", peerAddr.text] = true := (MainBridge1.isFileQueryPathB_iff _).mpr ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
     simp only [hns, ↓reduceIte, hfq, revLookup_append]; unfold storesChangesToFiles; dsimp only [stStores]
     simp [revLookup_append, MainBridge1.dirChangesToFiles, revLookup, hn_se]
   have hpointwise : ∀ p : String, (normalizePath p ≠ ["sessions", peerAddr.text] ∨ serBs = encodeRecordUnderExtras (fun _ => x') g') →
-      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } p = filesOf (pi.files ++ encodeDirFor W aA aB st_new) p := fun p hcond => by
+      fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) p = filesOf (pi.files ++ encodeDirFor W aA aB st_new) p := fun p hcond => by
     rw [hfs, filesOf_eq_of_flat hflat_lhs p, filesOf_eq_of_flat hflat_rhs p]
     by_cases hstd : normalizePath p ∈ stdioPaths.map normalizePath
     · simp [hstd]
@@ -542,7 +540,7 @@ theorem commit_peer_session_fsView_for {W : PEParams} {aA aB : Address} {st : Pq
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), encodeRecordUnderExtras (fun _ => x') g')] }
     let st_new : PqParty := { st with peerId := some idA, session := some (x', g') }
     CommitStoresValid (initFsState pi).tree stStores ∧
-    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new) := by
+    fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) = filesOf (inp.files ++ encodeDirFor W aA aB st_new) := by
   have hc := commit_stores_core_for (pi := cliProcessInputs (pqInputsFor W aA aB st cmd extra coins stdin))
     (W := W) (aA := aA) (aB := aB) (st := st) (st_mid := st) (cmd := cmd) (extra := extra) (coins := coins)
     (cOt := []) (cLr := []) (cOpk := []) (idA := idA) (x' := x') (g' := g')
@@ -637,11 +635,11 @@ theorem commit_prekey_recv_fsView_for {W : PEParams} {aA aB : Address} {st st1 :
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
     let st_new : PqParty := { removeOpk st1 m with peerId := some idA, session := some (x', g') }
     CommitStoresValid (initFsState pi).tree stStores ∧
-    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs ∧
+    fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) (sessionFile peerAddr) = some serBs ∧
     (∀ q, normalizePath q ≠ normalizePath (sessionFile peerAddr) →
-      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } q = filesOf (inp.files ++ encodeDirFor W aA aB st_new) q) ∧
+      fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) q = filesOf (inp.files ++ encodeDirFor W aA aB st_new) q) ∧
     (serBs = encodeRecordUnderExtras (fun _ => x') g' →
-      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new)) := by
+      fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores)) = filesOf (inp.files ++ encodeDirFor W aA aB st_new)) := by
   have hpeer := validCliAddress_of_pair hpair st.party.other
   set cOpk0 : List (List (BitVec 8) × List (BitVec 8)) := match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => []
   have hlr_step (h : (match List.lookup m.kpkId st.kyberLastResort with

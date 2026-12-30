@@ -42,7 +42,7 @@ open AtomSep (
 )
 open AtomSep.ObjLink (LinkPlacement)
 open ProofLib.Arm64.FastExec (
-  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem stepReaches_mono
+  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem monStepReachesTrace_mono
 )
 open VerifiedLibraries.Common (edBasepoint edSmul encodeEd leBytesToNat)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
@@ -82,7 +82,7 @@ abbrev Stage2aHookPost (writableDom : BitVec 64 → Bool) (nextPc : BitVec 64)
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for any 4-instruction
     `bl mul; add x8, sp, #outOff; add x0, sp, #tmpOff; bl compress` sequence (`stackNeed = 1696`). -/
 theorem hook_edwards_mul_base_compress_seq_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pc0 scalarPtr : BitVec 64} {tmpOff outOff : Nat}
     {slice sBytes : List (BitVec 8)}
     (hrun : s0.status = .Running)
@@ -136,15 +136,22 @@ theorem hook_edwards_mul_base_compress_seq_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp
           (s0.sp + BitVec.ofNat 64 tmpOff)
           (s0.sp + BitVec.ofNat 64 outOff))
         (pc0 + 16#64) s0 sf ∧
       sf.mem.readBytes (s0.sp + BitVec.ofNat 64 outOff) 32 =
-        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) s0 := by
+        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) mon s0 tr := by
   let tmpPtr : BitVec 64 := s0.sp + BitVec.ofNat 64 tmpOff
   let outPtr : BitVec 64 := s0.sp + BitVec.ofNat 64 outOff
   let wDom := edwardsMulCompressWritableDom s0.sp tmpPtr outPtr
@@ -205,7 +212,7 @@ theorem hook_edwards_mul_base_compress_seq_stepReaches
     have hsp_rb : (MachineRegs.ofState s0).sp = s0.sp := rfl
     rw [hsp_rb] at hraw
     simpa only [P_pre, R_post, tmpPtr, outPtr, sepConj_assoc] using hraw
-  have hreach := reaches_slices_stepReaches hwDom hrun hpc hva hsig hfrozen hns_svc
+  have hreach := reaches_slices_stepReaches (mon := mon) (tr := tr) hwDom hrun hpc hva hsig hfrozen hns_svc
     hrw hrw_disj
     (by intro r hr; rcases List.mem_singleton.mp hr with rfl; exact ⟨hscalar_rd, by dsimp only; omega⟩)
     (by intro r hr a hw; rcases List.mem_singleton.mp hr with rfl
@@ -215,9 +222,9 @@ theorem hook_edwards_mul_base_compress_seq_stepReaches
       rcases List.mem_singleton.mp hr with rfl
       exact Entails.trans (sepConj_elim_right _ _)
         (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)))
-    hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨hpost, _, _, _, hrel, hpost_at⟩
+    hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨hpost, _, _, _, hrel, hpost_at⟩
   have hpost_out := hpost_at.entails (Entails.trans (sepConj_elim_right _ _)
     (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)))
   have hr := groundHoldsAt_ptsTo_full_readBytes hrel hpost_out
@@ -257,7 +264,7 @@ private theorem disjoint_sp_ranges {sp : BitVec 64} {off1 len1 off2 len2 : Nat}
   | true => rw [inRange_iff_noWrap (by omega)] at h2; omega
 
 private theorem hook_xeddsa_site_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pc0 : BitVec 64} {scOff tmpOff outOff : Nat} {slice sBytes : List (BitVec 8)}
     (hrun : s0.status = .Running) (hpc : s0.pc = pc0)
     (hsp16 : s0.sp.toNat % 16 = 0) (hsp_ge : 1696 ≤ s0.sp.toNat)
@@ -299,14 +306,21 @@ private theorem hook_xeddsa_site_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp
           (s0.sp + BitVec.ofNat 64 tmpOff) (s0.sp + BitVec.ofNat 64 outOff))
         (pc0 + 16#64) s0 sf ∧
       sf.mem.readBytes (s0.sp + BitVec.ofNat 64 outOff) 32 =
-        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) s0 :=
+        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) mon s0 tr :=
   hook_edwards_mul_base_compress_seq_stepReaches
     (tmpOff := tmpOff) (outOff := outOff) (scalarPtr := s0.sp + BitVec.ofNat 64 scOff)
     hrun hpc hsp16 hsp_ge hx8 hx0 hx1 hseq hsLen
@@ -324,11 +338,11 @@ private theorem hook_xeddsa_site_stepReaches
       · exact disjoint_stack_above hsp_ge (by decide) hb_sc a hst
       · exact disjoint_sp_ranges (by decide) (by decide) hb_tmp hb_sc hd_tmp_sc a htmp
       · exact disjoint_sp_ranges (by decide) (by decide) hb_out hb_sc hd_out_sc a hout)
-    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr hmov
 
 /-- Specialization of `hook_edwards_mul_base_compress_seq_stepReaches` to **Site 1** (`+0x098 → +0x0a8`). -/
 theorem hook_xeddsa_site1_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pc0 : BitVec 64} {slice sBytes : List (BitVec 8)}
     (hrun : s0.status = .Running) (hpc : s0.pc = pc0)
     (hsp16 : s0.sp.toNat % 16 = 0) (hsp_ge : 1696 ≤ s0.sp.toNat)
@@ -365,22 +379,29 @@ theorem hook_xeddsa_site1_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp (s0.sp + 0xc0#64) (s0.sp + 0x160#64))
         (pc0 + 16#64) s0 sf ∧
       sf.mem.readBytes (s0.sp + 0x160#64) 32 =
-        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) s0 :=
+        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) mon s0 tr :=
   hook_xeddsa_site_stepReaches hrun hpc hsp16 hsp_ge
     (by omega) (by omega) (by omega)
     (Or.inl (by decide)) (Or.inr (by decide)) (Or.inr (by decide))
     hx8 hx0 hx1 hseq hsLen hsMsb hstack_rw htmp_rw hout_rw hscalar_rd
-    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr hmov
 
 /-- Specialization of `hook_edwards_mul_base_compress_seq_stepReaches` to **Site 2** (`+0x298 → +0x2a8`). -/
 theorem hook_xeddsa_site2_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pc0 : BitVec 64} {slice sBytes : List (BitVec 8)}
     (hrun : s0.status = .Running) (hpc : s0.pc = pc0)
     (hsp16 : s0.sp.toNat % 16 = 0) (hsp_ge : 1696 ≤ s0.sp.toNat)
@@ -417,18 +438,25 @@ theorem hook_xeddsa_site2_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp (s0.sp + 0x380#64) (s0.sp + 0x270#64))
         (pc0 + 16#64) s0 sf ∧
       sf.mem.readBytes (s0.sp + 0x270#64) 32 =
-        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) s0 :=
+        encodeEd (edSmul (leBytesToNat sBytes) edBasepoint)) mon s0 tr :=
   hook_xeddsa_site_stepReaches hrun hpc hsp16 hsp_ge
     (by omega) (by omega) (by omega)
     (Or.inr (by decide)) (Or.inr (by decide)) (Or.inr (by decide))
     hx8 hx0 hx1 hseq hsLen hsMsb hstack_rw htmp_rw hout_rw hscalar_rd
-    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr hmov
 
 end Symbolic.BugInjection.Proofs.CliExec.Stage2aHookRules
 

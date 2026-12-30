@@ -16,14 +16,11 @@
 //! - [`TargetSymbolIndex`], [`FunctionIndexEntry`], [`CalleeInfo`], [`StubIndexEntry`].
 //! - [`DwarfFunctionInfo`], [`DwarfParam`], [`DwarfLineEntry`], [`DwarfVarLocation`],
 //!   [`DwarfVariable`], [`DwarfMember`], [`DwarfTypeLayout`].
-//! - [`GENERATED_DIR`], [`symbol_index_paths`], [`load_symbol_indices`], [`default_repo_root`].
+//! - [`symbol_index_paths`], [`load_symbol_indices`], [`default_repo_root`].
 
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// Legacy root-level directory of `elf2lean` generated output.
-pub const GENERATED_DIR: &str = "Examples/Generated";
 
 /// Resolve the repository root (`../..` from `tools/elf2lean`, else nearest ancestor
 /// containing `lakefile.lean` and `Arm64/Trusted/`, else current directory).
@@ -300,13 +297,13 @@ pub struct TargetSymbolIndex {
     pub dwarf_types: Vec<DwarfTypeLayout>,
 }
 
-/// Paths of every `<GENERATED_DIR>/*Index.json`, `Arm64/Testing/Generated/*Index.json`,
+/// Paths of every `Arm64/Testing/Generated/*Index.json`,
+/// `Arm64/Testing/Fixtures/Generated/*Index.json`,
 /// `VerifiedLibraries/<Lib>/Generated/*Index.json`, and
 /// `CaseStudies/<Lib>/Generated/*Index.json` under `root`, sorted (empty if the
 /// directories are missing, e.g. before the first `lake build`).
 pub fn symbol_index_paths(root: &Path) -> Vec<PathBuf> {
     let mut gen_dirs = vec![
-        root.join(GENERATED_DIR),
         root.join("Arm64/Testing/Generated"),
         root.join("Arm64/Testing/Fixtures/Generated"),
     ];

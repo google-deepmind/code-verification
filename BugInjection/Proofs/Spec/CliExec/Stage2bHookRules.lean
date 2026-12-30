@@ -59,7 +59,7 @@ open AtomSep (
 )
 open AtomSep.ObjLink (LinkPlacement)
 open ProofLib.Arm64.FastExec (
-  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem stepReaches_mono
+  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem monStepReachesTrace_mono
 )
 open CryptoGames.MLKEM (
   Kyber1024DecapsTerminates Kyber1024EncapsTerminates Kyber1024KeyGenTerminates
@@ -142,7 +142,7 @@ private theorem kyber1024Decaps_len (sk ct : List (BitVec 8)) :
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libcrux_ml_kem::mlkem1024::kyber::generate_key_pair` (`stackNeed = 26736`). -/
 theorem hook_kyber1024_keygen_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {seedPtr sretPtr : BitVec 64} {seed : List.Vector (BitVec 8) 64}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr kyberKeyGenSym)
@@ -180,11 +180,18 @@ theorem hook_kyber1024_keygen_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       let (pk, sk) := kyber1024KeyPair seed.toList
       Stage2bHookPost (kyber1024KeygenWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 4736 = sk ++ pk) s0 := by
+      sf.mem.readBytes sretPtr 4736 = sk ++ pk) mon s0 tr := by
   let spec : AbiSpec := kyberKeyGenCallSpec sretPtr seedPtr .discarded seed 26736
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
     dsimp only [spec, kyberKeyGenCallSpec]; infer_instance
@@ -207,7 +214,7 @@ theorem hook_kyber1024_keygen_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, kyberKeyGenCallSpec]; rw [hkp]; exact sepConj_elim_right _ _)
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, kyberKeyGenCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx8, hx0, hterm, hseed_bnd, hsret_bnd⟩ Entails.rfl
@@ -222,7 +229,7 @@ theorem hook_kyber1024_keygen_stepReaches
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libcrux_ml_kem::mlkem1024::kyber::encapsulate` (`stackNeed = 34288`). -/
 theorem hook_kyber1024_encaps_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pkPtr coinsPtr sretPtr : BitVec 64} {pkBs coinsBs : List (BitVec 8)}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr kyberEncapsSym)
@@ -267,11 +274,18 @@ theorem hook_kyber1024_encaps_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       let (ct, ss) := kyber1024Encaps pkBs coinsBs
       Stage2bHookPost (kyber1024EncapsWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 1600 = ct ++ ss) s0 := by
+      sf.mem.readBytes sretPtr 1600 = ct ++ ss) mon s0 tr := by
   let spec : AbiSpec :=
     kyber1024EncapsulateCallSpec sretPtr pkPtr coinsPtr .discarded .discarded pkBs coinsBs 34288
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
@@ -303,7 +317,7 @@ theorem hook_kyber1024_encaps_stepReaches
       rcases hr with rfl | rfl
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, kyber1024EncapsulateCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -320,7 +334,7 @@ theorem hook_kyber1024_encaps_stepReaches
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libcrux_ml_kem::mlkem1024::kyber::decapsulate` (`stackNeed = 36096`). -/
 theorem hook_kyber1024_decaps_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {dkPtr ctPtr sretPtr : BitVec 64} {dkBs ctBs : List (BitVec 8)}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr kyberDecapsSym)
@@ -365,10 +379,17 @@ theorem hook_kyber1024_decaps_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2bHookPost (kyber1024DecapsWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 32 = kyber1024Decaps dkBs ctBs) s0 := by
+      sf.mem.readBytes sretPtr 32 = kyber1024Decaps dkBs ctBs) mon s0 tr := by
   let spec : AbiSpec :=
     kyber1024DecapsulateTermCallSpec 36096 dkPtr ctPtr sretPtr .discarded .discarded dkBs ctBs
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
@@ -399,7 +420,7 @@ theorem hook_kyber1024_decaps_stepReaches
       rcases hr with rfl | rfl
       · exact sepConj_elim_left _ _
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, kyber1024DecapsulateTermCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -417,7 +438,7 @@ theorem hook_kyber1024_decaps_stepReaches
     `libcrux_ml_kem::mlkem768::incremental::KeyPairCompressedBytes::from_seed`
     (`stackNeed = 33712`). -/
 theorem hook_mlkem768_from_seed_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {seedPtr sretPtr : BitVec 64} {seed : List.Vector (BitVec 8) 64}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr mlkemFromSeedSym)
@@ -455,10 +476,17 @@ theorem hook_mlkem768_from_seed_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2bHookPost (mlkem768FromSeedWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 2400 = (mlkem768Incremental.keyPair seed).toList) s0 := by
+      sf.mem.readBytes sretPtr 2400 = (mlkem768Incremental.keyPair seed).toList) mon s0 tr := by
   let spec : AbiSpec :=
     mlkemFromSeedCallSpec mlkem768Incremental seedPtr sretPtr .discarded seed 33712
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
@@ -479,7 +507,7 @@ theorem hook_mlkem768_from_seed_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, mlkemFromSeedCallSpec]; exact sepConj_elim_right _ _)
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, mlkemFromSeedCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx0, hx8, hterm, hseed_bnd, hsret_bnd⟩ Entails.rfl
@@ -507,7 +535,7 @@ theorem hook_mlkem768_from_seed_stepReaches
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libcrux_ml_kem::mlkem768::incremental::encapsulate1` (`stackNeed = 18336`). -/
 theorem hook_mlkem768_encaps1_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64}
     {hdr : List (BitVec 8)} {rand : List.Vector (BitVec 8) 32}
     (hrun : s0.status = .Running)
@@ -567,11 +595,18 @@ theorem hook_mlkem768_encaps1_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2bHookPost (mlkem768Encaps1WritableDom s0.sp esPtr ssPtr sretPtr) s0 sf ∧
       Mlkem768Encaps1MemPost sf.mem esPtr ssPtr sretPtr
-        (mlkem768Incremental.encaps1 hdr rand)) s0 := by
+        (mlkem768Incremental.encaps1 hdr rand)) mon s0 tr := by
   let rwSlices : List (BitVec 64 × Nat) :=
     [(s0.sp - 18336#64, 18336), (esPtr, 2080), (ssPtr, 32), (sretPtr, 961)]
   let roSlices : List (BitVec 64 × List (BitVec 8)) := [(hdrPtr, hdr), (randPtr, rand.toList)]
@@ -625,7 +660,7 @@ theorem hook_mlkem768_encaps1_stepReaches
     cases mlkem768Incremental.encaps1 hdr rand with
     | none => dsimp only [MlkemEncaps1OutOwn, ptsToU8, ptsToUninit]; infer_instance
     | some out => rcases out with ⟨_, _, _⟩; dsimp only [MlkemEncaps1OutOwn, ptsToU8]; infer_instance
-  have hreach := abiCallOk_slices_stepReaches (cap := 18336) (spec := spec)
+  have hreach := abiCallOk_slices_stepReaches (cap := 18336) (mon := mon) (tr := tr) (spec := spec)
     hwDom hrun hpc hsp16 (Nat.le_refl 18336) hva hsig hfrozen hns_svc hrw hrw_disj
     (by intro r hr; simp only [roSlices, List.mem_cons, List.not_mem_nil, or_false] at hr
         rcases hr with rfl | rfl
@@ -644,9 +679,9 @@ theorem hook_mlkem768_encaps1_stepReaches
       rcases hr with rfl | rfl
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
-    hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨hpost, _, _, _, hrel, hpost_spec⟩
+    hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨hpost, _, _, _, hrel, hpost_spec⟩
   have hout_post := hpost_spec.entails (sepConj_elim_left _ _)
   refine ⟨hpost, ?_⟩
   cases hres : mlkem768Incremental.encaps1 hdr rand with
@@ -692,7 +727,7 @@ theorem hook_mlkem768_encaps1_stepReaches
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libcrux_ml_kem::mlkem768::incremental::decapsulate_compressed_key` (`stackNeed = 27088`). -/
 theorem hook_mlkem768_decaps_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {dkPtr ct1Ptr ct2Ptr sretPtr : BitVec 64}
     {dkVec : List.Vector (BitVec 8) 2400}
     {ct1Vec : List.Vector (BitVec 8) 960}
@@ -741,10 +776,17 @@ theorem hook_mlkem768_decaps_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage2bHookPost (mlkem768DecapsWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 32 = (mlkem768Incremental.decaps dkVec ct1Vec ct2Vec).toList) s0 := by
+      sf.mem.readBytes sretPtr 32 = (mlkem768Incremental.decaps dkVec ct1Vec ct2Vec).toList) mon s0 tr := by
   let spec : AbiSpec :=
     mlKemDecapsCallSpec mlkem768Incremental 27088 dkPtr ct1Ptr ct2Ptr sretPtr
       .discarded .discarded .discarded dkVec ct1Vec ct2Vec
@@ -784,7 +826,7 @@ theorem hook_mlkem768_decaps_stepReaches
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _)
           (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)))
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, mlKemDecapsCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left

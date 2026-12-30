@@ -26,6 +26,8 @@ import LibsignalBinary.Proofs.Cli.KeygenPlacement
 import LibsignalBinary.Proofs.Cli.KeygenPoolDefs
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import GeneratedLean.CliAtoms
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` `Call::Keygen` Loop Body — OPK Half (`Cli.MainRunKeygenLoopOpk`)
@@ -41,6 +43,8 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunKeygenLoopOpk
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

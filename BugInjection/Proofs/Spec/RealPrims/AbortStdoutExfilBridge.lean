@@ -37,7 +37,7 @@ set_option maxRecDepth 200000
 
 namespace Symbolic.BugInjection.Proofs.RealPrims.AbortStdoutExfilBridge
 
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
+open Arm64.Process (ElfImage MtState ProcessExitsWith ProcessOutcome)
 open CryptoVerification.SignalSession
   (CliElfAddrs CliReachesSampleNttStuckElf Inputs Outcome OutcomeMatchesProcess
    cliProgElf cliProcessInputs cliReachesSampleNttStuck_imp_elf cliRunElf filesOf resolveCliElfAddrs)
@@ -65,24 +65,27 @@ open Symbolic.Proofs.Tests.Refinement.Cli
 /-- Determinism of `ProcessExitsWith`: if `s0` exits with `out` and no `Outcome` matches `out`
 (`∀ o, ¬ OutcomeMatchesProcess o out`), then `cliRunElf elf addrs i = none`. -/
 theorem cliRunElf_eq_none_of_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
-    {i : Inputs} {s0 : Arm64.State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     cliRunElf elf addrs i = none := by
   unfold cliRunElf CryptoVerification.SignalSession.cliRun
   split
   · next h =>
-    obtain ⟨o, s0', hload', hruns⟩ := h
+    obtain ⟨o, hruns_all⟩ := h
+    obtain ⟨s0', hload', hruns⟩ := hruns_all cpu hvalid hauxv
     rw [hload] at hload'
     injection hload' with hs0
     subst hs0
     obtain ⟨sf, hsteps, htermOut⟩ := hexit
-    have haux : ∀ {s : Arm64.State} {tr : List Arm64.Effect},
-        Arm64.StepReachesTrace Arm64.Program.pureMem (fun s' _ =>
+    have haux : ∀ {s : MtState} {tr : List Arm64.Effect},
+        Arm64.Process.MtStepReachesTrace Arm64.Program.pureMem (fun s' _ =>
           (∃ out', Arm64.Process.ProcessTerminatedOutcome s' out' ∧ OutcomeMatchesProcess o out' ∧ True) ∨
-          (s'.status = .OutOfMemory ∧ False)) s tr →
-        Arm64.Steps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
+          (s'.procStatus = .OutOfMemory ∧ False)) s tr →
+        Arm64.Process.MtSteps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
       intro s tr hreach
       induction hreach with
       | @here s _ hdone =>
@@ -96,7 +99,8 @@ theorem cliRunElf_eq_none_of_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
                 rw [hs1] at hs2 <;> cases hs2 <;> rfl
             exact hout_eq ▸ hmatch
           | step h1 _ =>
-            have hrun : s.status = .Running := by cases h1 <;> assumption
+            obtain ⟨_, hs1⟩ := h1
+            have hrun : s.procStatus = .Running := by cases hs1 <;> simp [MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
             rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
               dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
         · exact False.elim hfalse
@@ -107,7 +111,8 @@ theorem cliRunElf_eq_none_of_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
           rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
             dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
         | step h1 hrest =>
-          exact ih _ h1 hrest
+          obtain ⟨tid, hs1⟩ := h1
+          exact ih tid _ hs1 hrest
     exact False.elim (hunmatched o (haux hruns hsteps))
   · rfl
 
@@ -233,9 +238,11 @@ theorem not_signalSessionSecureReal_pa_of_unmatched
     (hValid0 : ValidRealCall0Files files0 = true)
     (hRun0 : cliRunElf elf addrs (ssInp0 Synthetic.Witnesses.PreAbortStdoutExfilCli.setup) =
       some (ssOut0 files0))
-    {s0 : Arm64.State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs (sendInpOf paPtExfil paCoins1 files0)) :
     ¬ SignalSessionSecureLegacy bytes := by
@@ -247,7 +254,7 @@ theorem not_signalSessionSecureReal_pa_of_unmatched
   exact not_cliElfProgressReal_of_call1_unmatched_elf
     paSetup_plausible realPubKeysMatchTable_pa rfl rfl rfl
     paCoins1_length paPtExfil_lt hres0 files0 hValid0 hRun0
-    (cliRunElf_eq_none_of_unmatched hload hexit hunmatched) hNoStuck hprog
+    (cliRunElf_eq_none_of_unmatched hload hvalid hauxv hexit hunmatched) hNoStuck hprog
 
 /-- Ready-to-link `¬ CompRefinesCliBinaryLegacy bytes` disproof for the `pre-abort-stdout-exfil` mutant
 (`SyntheticPreAbortStdoutExfil`). -/
@@ -259,9 +266,11 @@ theorem not_compRefinesCliBinaryReal_pa_of_unmatched
     (hValid0 : ValidRealCall0Files files0 = true)
     (hRun0 : cliRunElf elf addrs (ssInp0 Synthetic.Witnesses.PreAbortStdoutExfilCli.setup) =
       some (ssOut0 files0))
-    {s0 : Arm64.State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (sendInpOf paPtExfil paCoins1 files0)).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs (sendInpOf paPtExfil paCoins1 files0)) :
     ¬ CompRefinesCliBinaryLegacy bytes := by
@@ -273,6 +282,6 @@ theorem not_compRefinesCliBinaryReal_pa_of_unmatched
   exact not_cliElfProgressReal_of_call1_unmatched_elf
     paSetup_plausible realPubKeysMatchTable_pa rfl rfl rfl
     paCoins1_length paPtExfil_lt hres0 files0 hValid0 hRun0
-    (cliRunElf_eq_none_of_unmatched hload hexit hunmatched) hNoStuck hprog
+    (cliRunElf_eq_none_of_unmatched hload hvalid hauxv hexit hunmatched) hNoStuck hprog
 
 end Symbolic.BugInjection.Proofs.RealPrims.AbortStdoutExfilBridge

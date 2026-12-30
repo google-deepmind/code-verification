@@ -70,10 +70,10 @@ def SigStateInv (s : State) : Prop :=
   (s.sigPending &&& ~~~SIGABRT_MASK) = 0#64
 
 /-- User-space entry well-formedness for AArch64 Linux execution under `Program.pureMem`:
-    canonical 48-bit user virtual addresses, signal-mask invariant, and default IEEE-754
-    rounding mode (`FPCR = 0`). -/
+    canonical 48-bit user virtual addresses, signal-mask invariant, default IEEE-754
+    rounding mode (`FPCR = 0`), and no pending SVE `MOVPRFX` prefix. -/
 def WellFormedEntry (s : State) : Prop :=
-  UserVaMapped s.mem ∧ SigStateInv s ∧ s.fpcr = 0#32
+  UserVaMapped s.mem ∧ SigStateInv s ∧ s.fpcr = 0#32 ∧ s.sve.pendingMovprfx = none
 
 /-- Snapshot of the 8 AAPCS64 callee-saved SIMD registers (`D8..D15`, low 64 bits of `V8..V15`). -/
 def calleeSavedVRegs (s : State) :

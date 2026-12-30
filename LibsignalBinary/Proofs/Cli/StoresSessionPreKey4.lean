@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
 import GeneratedLean.VDec.CliV5StoresGetOpkPollDecomp
 import GeneratedLean.VDec.CliV5StoresGetSpkPollDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `OneTimePreKeyFiles::get_pre_key` & `SignedPreKeyFiles::get_signed_pre_key` Poll Proofs (`Cli.StoresSessionPreKey4`)
@@ -34,6 +35,7 @@ Proves the `0-sorry` `AbiCallOk` contracts for `OneTimePreKeyFiles::get_pre_key:
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey4
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

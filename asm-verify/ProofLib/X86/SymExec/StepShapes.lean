@@ -326,13 +326,15 @@ theorem step_imul2_reg {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
   cases sz <;>
     exact ⟨hrun, rfl, by dsimp only [rb']; rw [← hrb]; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- Single-step rule for register `bsf dst, src` (`sz`): computes exact `ZF` and `dst` (preserving
-    `dst` when `src = 0`) while leaving `bsfBsrUndefFlags` (`CF, OF, SF, AF, PF`) arbitrary. -/
+/-- Single-step rule for register `bsf dst, src` (`sz ≠ .D32`): computes exact `ZF` and `dst`
+    (preserving `dst` when `src = 0`) while leaving `bsfBsrUndefFlags` (`CF, OF, SF, AF, PF`)
+    arbitrary. (For 32-bit `bsf`, `dst[63:32]` is architecturally undefined when `src = 0`.) -/
 theorem step_bsf_reg {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {sz : OpSize} {dst src : Reg64} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none)
     (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
-    (hdec : X86.decode bs = some (.bsf sz dst (.reg src), bs.length)) :
+    (hdec : X86.decode bs = some (.bsf sz dst (.reg src), bs.length))
+    (hsz : sz ≠ .D32 := by decide) :
     let rb' := match lowestSetBitAux (rb.readRegSize sz src) sz.bits sz.bits with
       | none     => rb.setRFlags { rb.rflags with zf := true }
       | some idx => (rb.writeRegSize sz dst (BitVec.ofNat 64 idx)).setRFlags { rb.rflags with zf := false }
@@ -340,17 +342,21 @@ theorem step_bsf_reg {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         ∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept 0#16 bsfBsrUndefFlags rb' rbFinal⌝ ∗ regsOwn rbFinal) := by
   intro rb'
-  refine Reaches.step_pure hext hpos hle15 hdec fun s hrun hrip hrb => ?_
+  have hnoHi32 : (Instr.bsf sz dst (.reg src)).mayUndefGprHi32 = false := by
+    cases sz <;> first | exact absurd rfl hsz | rfl
+  have hne32 : (sz == .D32) = false := by
+    cases sz <;> first | exact absurd rfl hsz | rfl
+  refine Reaches.step_pure hext hpos hle15 hdec (fun s hrun hrip hrb => ?_) (hnoHi32 := hnoHi32)
   have hv : s.readRegSize sz src = rb.readRegSize sz src := readRegSize_ofState hrb sz src
   have hf : s.rflags = rb.rflags := state_rflags_eq hrb
   cases hfound : lowestSetBitAux (rb.readRegSize sz src) sz.bits sz.bits with
   | none =>
     have hres : X86.execInstPure (.bsf sz dst (.reg src)) bs.length s =
         { state := (s.setRFlags { rb.rflags with zf := true }).setRip (pc + BitVec.ofNat 64 bs.length)
-          undefFlags := bsfBsrUndefFlags, undefGpr := 0#16 } := by
+          undefFlags := bsfBsrUndefFlags, undefGpr := 0#16, undefGprHi32 := 0#16 } := by
       dsimp only [execInstPure, execInstWithSvc, evalBitScan, readRmOperand]
       rw [hv, hrip, hf]
-      simp only [Bool.false_eq_true, ↓reduceIte, hfound]
+      simp only [Bool.false_eq_true, ↓reduceIte, hfound, hne32]
     dsimp only; rw [hres]
     refine ⟨hrun, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
     dsimp only [rb']; rw [hfound, ← hrb]; rfl
@@ -923,5 +929,152 @@ theorem step_syscall_6arg_ret {cfg : RunCfg} {pc : BitVec 64} {rb : X86Regs}
   have hmem : (X86.syscallPreState 2 s).mem = s.mem := rfl
   have hos : (X86.syscallPreState 2 s).os = s.os := rfl
   rw [hargs, hmem, hos, hret s hrun hrip hrb]
+
+/-! ## Shape 9: Hardware-Nondeterministic Feature Queries (`CPUID`, `XGETBV`) -/
+
+private theorem bit32_and_true (b : Bool) (n : Nat) :
+    (CpuProfile.bit32 b n &&& CpuProfile.bit32 true n) = CpuProfile.bit32 b n := by
+  cases b <;> simp [CpuProfile.bit32]
+
+private theorem bit32_and_or_subset {a b c d : BitVec 32}
+    (h1 : (a &&& c) = a) (h2 : (b &&& d) = b) :
+    ((a ||| b) &&& (c ||| d)) = (a ||| b) := by
+  apply BitVec.eq_of_getElem_eq
+  intro i hi
+  have h1i := congrArg (fun v : BitVec 32 => v[i]) h1
+  have h2i := congrArg (fun v : BitVec 32 => v[i]) h2
+  simp only [BitVec.getElem_and] at h1i h2i
+  simp only [BitVec.getElem_and, BitVec.getElem_or]
+  cases ha : a[i] <;> cases hb : b[i] <;> cases hc : c[i] <;> cases hd : d[i] <;> simp_all
+
+/-- The reference `CpuProfile.cpuidLeaf` output always satisfies `CpuProfile.cpuidAgrees`, providing
+    a concrete progress witness for `NondetHwStep .cpuid`. -/
+theorem cpuidAgrees_cpuidLeaf (c : CpuProfile) (leaf subleaf : BitVec 32) :
+    let (eax, ebx, ecx, edx) := c.cpuidLeaf leaf subleaf
+    c.cpuidAgrees leaf subleaf eax ebx ecx edx := by
+  dsimp only [CpuProfile.cpuidAgrees, CpuProfile.cpuidLeaf]
+  split
+  · simp only
+    cases c.vendor <;> simp
+  · simp only
+    refine ⟨?_, by decide⟩
+    simp only [CpuProfile.cpuidLeaf1EcxMask]
+    repeat (first | apply bit32_and_or_subset | exact bit32_and_true _ _)
+  · simp only
+    split
+    · simp only
+      refine ⟨?_, ?_, ?_⟩
+      · simp only [CpuProfile.cpuidLeaf7EbxMask]
+        repeat (first | apply bit32_and_or_subset | exact bit32_and_true _ _)
+      · simp only [CpuProfile.cpuidLeaf7EcxMask]
+        repeat (first | apply bit32_and_or_subset | exact bit32_and_true _ _)
+      · simp only [CpuProfile.cpuidLeaf7EdxMask]
+        exact bit32_and_true _ _
+    · trivial
+  · simp only; decide
+  · simp only
+    refine ⟨?_, ?_⟩
+    · simp only [CpuProfile.cpuidExt1EcxMask]
+      repeat (first | apply bit32_and_or_subset | exact bit32_and_true _ _)
+    · simp only [CpuProfile.cpuidExt1EdxMask]
+      repeat (first | apply bit32_and_or_subset | exact bit32_and_true _ _)
+  · trivial
+
+/-- The reference `CpuProfile.xcr0Value` always satisfies `CpuProfile.xcr0Agrees`, providing a
+    concrete progress witness for `NondetHwStep .xgetbv`. -/
+theorem xcr0Agrees_xcr0Value (c : CpuProfile) : c.xcr0Agrees c.xcr0Value := by
+  unfold CpuProfile.xcr0Agrees CpuProfile.xcr0Value
+  cases c.osAvx <;> cases c.osAvx512 <;> decide
+
+/-- Single-step rule for `CPUID` (`0F A2`) reading `cpuOwn c`: returns an existentially quantified
+    `(eax, ebx, ecx, edx)` satisfying `c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx)` and
+    writes those 32-bit zero-extended results into `rax, rbx, rcx, rdx`. -/
+theorem step_cpuid {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
+    {rb : X86Regs} {c : CpuProfile}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.cpuid, bs.length)) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+        (∃ₛ eax : BitVec 32, ∃ₛ ebx : BitVec 32, ∃ₛ ecx : BitVec 32, ∃ₛ edx : BitVec 32,
+          ⌜c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax ebx ecx edx⌝ ∗
+          regsOwn ((((rb.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx).writeReg32 .rdx edx)) ∗
+        cpuOwn c) := by
+  let Ppost : X86Regs → Prop := fun rb' =>
+    ∃ eax ebx ecx edx : BitVec 32,
+      c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax ebx ecx edx ∧
+      rb' = (((rb.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx).writeReg32 .rdx edx
+  have hraw : Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜Ppost rbFinal⌝ ∗ regsOwn rbFinal) ∗ cpuOwn c) := by
+    refine Reaches.step_nondet_hw hext hpos hle15 hdec rfl fun s _ hrip hrb hcpu => ?_
+    have hrax : s.readReg32 .rax = rb.readReg32 .rax := by subst hrb; rfl
+    have hrcx : s.readReg32 .rcx = rb.readReg32 .rcx := by subst hrb; rfl
+    constructor
+    · have hleaf := cpuidAgrees_cpuidLeaf c (rb.readReg32 .rax) (rb.readReg32 .rcx)
+      rcases hval : c.cpuidLeaf (rb.readReg32 .rax) (rb.readReg32 .rcx) with ⟨eax, ebx, ecx, edx⟩
+      rw [hval] at hleaf
+      refine ⟨((((s.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx).writeReg32 .rdx edx).setRip
+        (s.rip + BitVec.ofNat 64 bs.length), ?_⟩
+      exact ⟨eax, ebx, ecx, edx, by rw [hcpu, hrax, hrcx]; exact hleaf, rfl⟩
+    · intro s' hhw
+      rcases hhw with ⟨eax, ebx, ecx, edx, hag, rfl⟩
+      refine ⟨by simp [CpuState.setRip, hrip], eax, ebx, ecx, edx, ?_, ?_⟩
+      · rw [hcpu, hrax, hrcx] at hag; exact hag
+      · subst hrb; rfl
+  refine Reaches.mono_post (fun pc' => ?_) hraw
+  refine sepConj_mono_right _ (sepConj_mono_left _ ?_)
+  refine sepExists_elim fun rbFinal => pure_sepConj_elim_left fun ⟨eax, ebx, ecx, edx, hag, hEq⟩ => ?_
+  subst hEq
+  refine Entails.trans (pure_sepConj_intro_left hag Entails.rfl) ?_
+  exact Entails.trans (sepExists_intro (Φ := fun edx' => ⌜c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax ebx ecx edx'⌝ ∗ regsOwn ((((rb.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx).writeReg32 .rdx edx')) edx)
+    (Entails.trans (sepExists_intro (Φ := fun ecx' => ∃ₛ edx' : BitVec 32, ⌜c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax ebx ecx' edx'⌝ ∗ regsOwn ((((rb.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx').writeReg32 .rdx edx')) ecx)
+      (Entails.trans (sepExists_intro (Φ := fun ebx' => ∃ₛ ecx' : BitVec 32, ∃ₛ edx' : BitVec 32, ⌜c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax ebx' ecx' edx'⌝ ∗ regsOwn ((((rb.writeReg32 .rax eax).writeReg32 .rbx ebx').writeReg32 .rcx ecx').writeReg32 .rdx edx')) ebx)
+        (sepExists_intro (Φ := fun eax' => ∃ₛ ebx' : BitVec 32, ∃ₛ ecx' : BitVec 32, ∃ₛ edx' : BitVec 32, ⌜c.cpuidAgrees (rb.readReg32 .rax) (rb.readReg32 .rcx) eax' ebx' ecx' edx'⌝ ∗ regsOwn ((((rb.writeReg32 .rax eax').writeReg32 .rbx ebx').writeReg32 .rcx ecx').writeReg32 .rdx edx')) eax)))
+
+/-- Single-step rule for `XGETBV` (`0F 01 D0`) reading `cpuOwn c`: requires `c.Valid`,
+    `c.osxsave = true` (which implies `c.xsave = true` via `c.Valid`), and `ecx = 0`, and returns an
+    existentially quantified `xcr0 : BitVec 64` satisfying `c.xcr0Agrees xcr0` in `edx:eax`. -/
+theorem step_xgetbv {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
+    {rb : X86Regs} {c : CpuProfile}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.xgetbv, bs.length))
+    (hvalid : c.Valid)
+    (hosxsave : c.osxsave = true)
+    (hrcx : rb.readReg32 .rcx = 0#32) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+        (∃ₛ xcr0 : BitVec 64, ⌜c.xcr0Agrees xcr0⌝ ∗
+          regsOwn ((rb.writeReg32 .rax (xcr0.extractLsb' 0 32)).writeReg32 .rdx
+            (xcr0.extractLsb' 32 32))) ∗
+        cpuOwn c) := by
+  have hxsave : c.xsave = true := hvalid.1 hosxsave
+  let Ppost : X86Regs → Prop := fun rb' =>
+    ∃ xcr0 : BitVec 64, c.xcr0Agrees xcr0 ∧
+      rb' = (rb.writeReg32 .rax (xcr0.extractLsb' 0 32)).writeReg32 .rdx (xcr0.extractLsb' 32 32)
+  have hraw : Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜Ppost rbFinal⌝ ∗ regsOwn rbFinal) ∗ cpuOwn c) := by
+    refine Reaches.step_nondet_hw hext hpos hle15 hdec rfl fun s _ hrip hrb hcpu => ?_
+    have hrcxS : s.readReg32 .rcx = 0#32 := by subst hrb; exact hrcx
+    constructor
+    · refine ⟨((s.writeReg32 .rax (c.xcr0Value.extractLsb' 0 32)).writeReg32 .rdx
+        (c.xcr0Value.extractLsb' 32 32)).setRip (s.rip + BitVec.ofNat 64 bs.length), ?_⟩
+      exact ⟨by rw [hcpu]; exact hxsave, by rw [hcpu]; exact hosxsave, hrcxS,
+        c.xcr0Value, by rw [hcpu]; exact xcr0Agrees_xcr0Value c, rfl⟩
+    · intro s' hhw
+      rcases hhw with ⟨_, _, _, xcr0, hag, rfl⟩
+      refine ⟨by simp [CpuState.setRip, hrip], xcr0, ?_, ?_⟩
+      · rw [hcpu] at hag; exact hag
+      · subst hrb; rfl
+  refine Reaches.mono_post (fun pc' => ?_) hraw
+  refine sepConj_mono_right _ (sepConj_mono_left _ ?_)
+  refine sepExists_elim fun rbFinal => pure_sepConj_elim_left fun ⟨xcr0, hag, hEq⟩ => ?_
+  subst hEq
+  exact Entails.trans (pure_sepConj_intro_left hag Entails.rfl)
+    (sepExists_intro (Φ := fun xcr0' : BitVec 64 => ⌜c.xcr0Agrees xcr0'⌝ ∗
+      regsOwn ((rb.writeReg32 .rax (xcr0'.extractLsb' 0 32)).writeReg32 .rdx
+        (xcr0'.extractLsb' 32 32))) xcr0)
 
 end X86

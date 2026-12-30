@@ -17,12 +17,14 @@ public import ProofLib.Arm64.Effects.Tactics
 public import ProofLib.Arm64.Sep.Tactics
 
 import ProofLib.Arm64.IPM
+import ProofLib.Arm64.Process.MtCompat
+import ProofLib.Arm64.V5.Functionalize
 
 /-!
 # ProofLib V5 Trace-Threaded Constant-Time Regression & Soundness Suite (`ProofLib.Arm64.Testing.V5.CtTests`)
 
 End-to-end positive and negative regression suite exercising `ProofLib.Core.V5.MidProg.TracedRules`
-and `ProofLib.Arm64.V5.Arm64CtBridge` with zero Shallow V4 `Origins`/`MemState`/`v4_vcgen`
+and `ProofLib.Arm64.V5.Arm64CtBridge` with zero Shallow V4 `Origins`/`MemState`
 dependencies and **closed, zero-hypothesis** `Arm64FnLowerSoundTraced` inhabitants proved directly
 from compiled AArch64 machine bytes (`codeAt` → `ReachesEff` → `CtFnSpecAt`):
 
@@ -1544,12 +1546,13 @@ private theorem wpAtEff_step_pure_frame
     (hpure : isCtPureNoEff inst = true)
     (hdit_pres : ∀ s : _root_.Arm64.State, (execInstPure inst s).dit = s.dit)
     (hCont : (effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn .discarded true ∗
-      regsOwn rb' ∗ K ∗ Frame) ⊢ WpAtEff onExit nextPc Qpost) :
+      regsOwn rb' ∗ K ∗ Frame) ⊢ WpAtEff onExit nextPc Qpost)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ regsOwn rb ∗ K ∗
       (codeAt pc (leBytes32 word) ∗ Frame)) ⊢ WpAtEff onExit pc Qpost := by
   have hStep := wpAtEff_of_reachesEff (step_pure_ct (onExit := onExit)
     (pc := pc) (nextPc := nextPc) (word := word) (inst := inst)
-    (rb := rb) (rb' := rb') (dq := .discarded) (ct0 := ct0) halign hdec heval hpure hdit_pres)
+    (rb := rb) (rb' := rb') (dq := .discarded) (ct0 := ct0) halign hdec heval hpure hdit_pres hcpu)
   have hFramed :
       (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ regsOwn rb ∗ K ∗
         (codeAt pc (leBytes32 word) ∗ Frame)) ⊢
@@ -1794,7 +1797,7 @@ theorem fieldFromBytesCt_hwDelta_clean (entry dst src : BitVec 64) :
     AsmCore.ctTrace?, AsmCore.ctEffect?]
 
 /-- Pure V5 trace-threaded `wpTracedFn` proof for `fieldFromBytesCt_l1` with exact `memCredits 64`
-    (ZERO Shallow V4 `Origins`/`MemState`/`v4_vcgen`). -/
+    (ZERO Shallow V4 `Origins`/`MemState`). -/
 theorem fieldFromBytesCt_wpTracedFn_exact
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {callRec : TracedCallHandler SepProp AsmCore.RegWidth}
@@ -1967,7 +1970,7 @@ theorem fieldFromBytesCt_ctFnSpecAt_exact
     exact pure_sepConj_elim_left fun _ => Entails.rfl
 
 /-- `Arm64CtWitness` for `fieldFromBytesCt` built directly from V5's pure `fieldFromBytesCt_hwDelta`
-    (`memCost = 64`, ZERO Shallow V4 `Origins`/`MemState`/`v4_vcgen`). -/
+    (`memCost = 64`, ZERO Shallow V4 `Origins`/`MemState`). -/
 @[expose] def fieldFromBytesCt_witness (entry : BitVec 64) : Arm64CtWitness FieldPub FieldSec :=
   Arm64CtWitness.ofV5Trace
     (fun pub => fieldFromBytesCt_hwDelta entry pub.1 pub.2.1)
@@ -3341,65 +3344,9 @@ theorem twoCallWrapper_wholeElf_memExact
 Proves the 71-instruction, 3-block `FEAT_DIT` squaring loop `fieldSqrDitLoop_l1` (14 `UMULH`
 `.ditSafe` raw islands per iteration, `0` bytes of memory traffic) using V5 trace-threaded
 strong `Nat` loop induction `wpTracedBlock_loop_gen` (ZERO fuel induction, ZERO Shallow V4
-`Origins`/`MemState`/`v4_vcgen`). Unlike non-trace-threaded WP, `wpTracedFn` directly proves
+`Origins`/`MemState`). Unlike non-trace-threaded WP, `wpTracedFn` directly proves
 that the exact accumulated IR trace delta equals `fieldSqrDitLoop_irDelta n` (depending strictly
 on the public iteration count `n ≥ 1`, never on the four secret limbs `(x0, x1, x2, x3)`). -/
-
-private def isDitSafe1Op : Op → Bool
-  | .pure pop _ => !pop.isDiv
-  | .isaRaw id _ => id == 10
-  | _ => false
-
-private theorem wpTracedOps_ditSafe1 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {callRec : TracedCallHandler SepProp RegWidth} {callInd : TracedCallIndEnv SepProp RegWidth}
-    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List _root_.Arm64.Effect → Prop}
-    (ops : List Op) (hSafe : ops.all isDitSafe1Op = true)
-    (env : List Val) (tr : List _root_.Arm64.Effect) (P : SepProp)
-    (k : List Val → List _root_.Arm64.Effect → SepProp)
-    (hk : ∀ vals : List Val, vals.length = ops.length → P ⊢ k (vals ++ env) tr) :
-    P ⊢ wpTracedOps arm64TracedArch envCtx cfg callRec callInd ab onExit ops env tr k := by
-  induction ops generalizing env k with
-  | nil =>
-      refine wpTracedOps_nil (T := arm64TracedArch) ?_
-      change P ⊢ k env tr
-      exact hk [] rfl
-  | cons op rest ih =>
-      simp only [List.all_cons, Bool.and_eq_true] at hSafe
-      rcases hSafe with ⟨hOp, hRest⟩
-      cases op with
-      | pure pop args =>
-          refine arm64WpTracedOps_pure_nonDiv (by simpa [isDitSafe1Op] using hOp) ?_
-          exact ih hRest _ _ fun vals hlen => by
-            simpa [List.append_assoc] using
-              hk (vals ++ [evalCorePureOp (arm64V4Arch.symAddr envCtx) ab
-                (arm64V4Arch.tlsBase cfg) pop (envGetList env args)]) (by simp [hlen])
-      | isaRaw id args =>
-          have hId : id = 10 := by simpa [isDitSafe1Op] using hOp
-          subst hId
-          refine arm64WpTracedOps_isaRaw_ditSafe (id := 10) (eff := .pureDet) (retTys := [.int .w64])
-            (by decide) fun outs _ hLen => ?_
-          exact ih hRest (outs.reverse ++ env) k fun vals hv => by
-            simpa [List.append_assoc] using hk (vals ++ outs.reverse) (by simp [hv, hLen])
-      | _ => simp [isDitSafe1Op] at hOp
-
-private def isDitLoopL1Fn (fn : V4Fn) : Bool :=
-  match fn.entry, fn.blocks with
-  | 0, [b0, b1, b2] =>
-    b0.ops.all isDitSafe1Op && (b0.ops.length == 2) &&
-    (match b0.term with | .br 1 [6, 5, 4, 3, 2, 1, 0] => true | _ => false) &&
-    (8 ≤ b1.ops.length) && (b1.ops.take (b1.ops.length - 8)).all isDitSafe1Op &&
-    (let k := b1.ops.length - 8
-     match b1.ops.drop k with
-     | [.pure (.const .w64 1#64) [], .pure (.bin .sub .w64) [aSub, 0], .pure (.const .w64 0#64) [],
-        .pure (.cmp .slt .w64) [1, 0], .pure (.cmp .eq .w64) [2, 1], .pure (.cmp .uge .w64) [_, 4],
-        .pure (.ovf .subS .w64) [_, 5], .pure .boolNot [2]] => aSub == k + 3
-     | _ => false) &&
-    (match b1.term with | .condBr 0 1 [_, _, _, _, 6, _, _] 2 [_, _] => true | _ => false) &&
-    b2.ops.isEmpty && (match b2.term with | .ret [1, 0] => true | _ => false)
-  | _, _ => false
-
-private theorem fieldSqrDitLoop_l1_isDitLoop : isDitLoopL1Fn fieldSqrDitLoop_l1 = true := by
-  decide
 
 /-- Exact per-iteration IR trace emitted by block 1 (plus final exit block 2) of
     `fieldSqrDitLoop_l1` for `n` remaining squaring iterations. -/
@@ -3451,155 +3398,37 @@ theorem fieldSqrDitLoop_irDelta_memBytes (n : Nat) :
     fieldSqrDitLoop_loopTrace_memBytes]
   rfl
 
-/-- Fuel-free strong `Nat` loop proof for any `isDitLoopL1Fn` function via
-    `wpTracedBlock_loop_gen`, proving exact trace accumulation `tr ++ fieldSqrDitLoop_loopTrace n`. -/
-private theorem wpTracedBlock_ditLoop
-    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {callRec : TracedCallHandler SepProp RegWidth}
-    (hCallMono : TracedCallHandlerMono arm64V4Arch.logic callRec)
-    {callInd : TracedCallIndEnv SepProp RegWidth}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List _root_.Arm64.Effect → Prop}
-    {fn : V4Fn} (hLoop : isDitLoopL1Fn fn = true)
-    {trGoal : List _root_.Arm64.Effect}
-    {post tailPost : List Val → List _root_.Arm64.Effect → SepProp}
-    (hPost : ∀ v0 v1 : Val, ditOwn .discarded true ⊢ post [v0, v1] trGoal) :
-    ∀ (n : Nat) (args : List Val) (tr : List _root_.Arm64.Effect),
-      (⌜1 ≤ n ∧ n < 2 ^ 64 ∧ tr ++ fieldSqrDitLoop_loopTrace n = trGoal ∧
-          ∃ x0 x1 x2 x3 c0 c1 : Val,
-            args = [x0, x1, x2, x3, .int .w64 (BitVec.ofNat 64 n), c0, c1]⌝ ∗
-        ditOwn .discarded true) ⊢
-        wpTracedBlock arm64TracedArch envCtx cfg callRec callInd fn ab post tailPost onExit
-          1 args tr := by
-  refine wpTracedBlock_loop_gen (T := arm64TracedArch) 1
-    (fun n args (tr : List _root_.Arm64.Effect) =>
-      ⌜1 ≤ n ∧ n < 2 ^ 64 ∧ tr ++ fieldSqrDitLoop_loopTrace n = trGoal ∧
-        ∃ x0 x1 x2 x3 c0 c1 : Val,
-          args = [x0, x1, x2, x3, .int .w64 (BitVec.ofNat 64 n), c0, c1]⌝ ∗
-      ditOwn .discarded true) ?_
-  intro n args (tr : List _root_.Arm64.Effect) ih
-  refine pure_sepConj_elim_left fun ⟨hn1, hnLt, hTrEq, x0, x1, x2, x3, c0, c1, hArgs⟩ => ?_
-  subst hArgs
-  rcases fn with ⟨cc, entry, allocas, blocks⟩
-  cases entry with
-  | succ _ => simp [isDitLoopL1Fn] at hLoop
-  | zero =>
-      rcases blocks with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | _⟩⟩⟩ <;>
-        try (simp [isDitLoopL1Fn] at hLoop; done)
-      simp only [isDitLoopL1Fn, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hLoop
-      rcases hLoop with ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hLenGe⟩, hPrefSafe⟩, hDropMatch⟩, hTerm1⟩, hB2Ops⟩, hB2Term⟩
-      have hB2Empty : b2.ops = [] := List.isEmpty_iff.mp hB2Ops
-      refine Entails.trans (Entails.of_eq (emp_sepConj _).symm)
-        (arm64WpTracedBlock_enter_dit (P := emp) hCallMono
-          (by simp : ([b0, b1, b2] : List V4Block)[1]? = some b1) ?_)
-      refine Entails.trans (Entails.of_eq (emp_sepConj _)) ?_
-      rw [(List.take_append_drop (b1.ops.length - 8) b1.ops).symm,
-        wpTracedOps_append arm64TracedArch envCtx cfg callRec callInd ab onExit]
-      refine wpTracedOps_ditSafe1 _ hPrefSafe _ _ _ _ fun vals hValsLen => ?_
-      have hK : vals.length = b1.ops.length - 8 := by rw [hValsLen, List.length_take]; omega
-      split at hDropMatch
-      · rename_i aSub u0 o0 hDrop
-        rw [hDrop]
-        simp only [beq_iff_eq] at hDropMatch
-        subst hDropMatch
-        refine arm64WpTracedOps_pure_nonDiv rfl (arm64WpTracedOps_pure_nonDiv rfl
-          (arm64WpTracedOps_pure_nonDiv rfl (arm64WpTracedOps_pure_nonDiv rfl
-          (arm64WpTracedOps_pure_nonDiv rfl (arm64WpTracedOps_pure_nonDiv rfl
-          (arm64WpTracedOps_pure_nonDiv rfl (arm64WpTracedOps_pure_nonDiv rfl ?_)))))))
-        refine wpTracedOps_nil (T := arm64TracedArch) ?_
-        let nv := BitVec.ofNat 64 n
-        rw [show [x0, x1, x2, x3, .int .w64 nv, c0, c1].reverse =
-            [c1, c0, .int .w64 nv, x3, x2, x1, x0] from rfl]
-        have hEnvN : envGet (Val.int .w64 1#64 :: (vals ++ [c1, c0, .int .w64 nv, x3, x2, x1, x0]))
-            (b1.ops.length - 8 + 3) = .int .w64 nv := by
-          rw [← List.cons_append, envGet, List.getD_eq_getElem?_getD,
-            List.getElem?_append_right
-              (by simp; omega : (Val.int .w64 1#64 :: vals).length ≤ b1.ops.length - 8 + 3),
-            show b1.ops.length - 8 + 3 - (Val.int .w64 1#64 :: vals).length = 2 by simp; omega]
-          rfl
-        have hSub : evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
-            (.bin .sub .w64)
-            (envGetList (Val.int .w64 1#64 :: (vals ++ [c1, c0, .int .w64 nv, x3, x2, x1, x0]))
-              [b1.ops.length - 8 + 3, 0]) = .int .w64 (nv - 1#64) := by
-          simp only [evalCorePureOp, envGetList, List.map, argAt, hEnvN,
-            List.getD_cons_zero, List.getD_cons_succ, Val.asInt, evalBinOp, ↓reduceDIte]
-        have hConst : ∀ (v : BitVec 64) e,
-            evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
-              (.const .w64 v) (envGetList e []) = .int .w64 v := fun _ _ => rfl
-        have hEq0 : ∀ e0 e1,
-            evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
-              (.cmp .eq .w64)
-              (envGetList (e0 :: .int .w64 0#64 :: .int .w64 (nv - 1#64) :: e1) [2, 1]) =
-            .bool (nv - 1#64 == 0#64) :=
-          fun _ _ => by simp [evalCorePureOp, envGetList, argAt, envGet, Val.asInt, evalCmpPred]
-        have hNot : ∀ e0 e1 e2,
-            evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg) .boolNot
-              (envGetList (e0 :: e1 :: .bool (nv - 1#64 == 0#64) :: e2) [2]) =
-            .bool (!(nv - 1#64 == 0#64)) := fun _ _ _ => rfl
-        simp only [hConst, hSub, hEq0, hNot]
-        split at hTerm1
-        · rename_i a0 a1 a2 a3 a5 a6 r0 r1 hT
-          rw [hT]
-          refine Entails.trans (Entails.of_eq (emp_sepConj _).symm) ?_
-          refine arm64WpTracedTerm_condBr_dit (Pre := emp) (taken := !(nv - 1#64 == 0#64)) rfl ?_
-          refine Entails.trans (Entails.of_eq (emp_sepConj _)) ?_
-          by_cases hEq1 : n = 1
-          · subst hEq1
-            have hTakenFalse : (!(BitVec.ofNat 64 1 - 1#64 == 0#64)) = false := by decide
-            simp only [nv, hTakenFalse, Bool.false_eq_true, ↓reduceIte]
-            split at hB2Term
-            · rename_i hT2
-              refine Entails.trans (Entails.of_eq (emp_sepConj _).symm)
-                (arm64WpTracedBlock_enter_dit (P := emp) hCallMono
-                  (by simp : ([b0, b1, b2] : List V4Block)[2]? = some b2) ?_)
-              refine Entails.trans (Entails.of_eq (emp_sepConj _)) ?_
-              rw [hB2Empty, hT2]
-              refine wpTracedOps_nil (T := arm64TracedArch) (arm64WpTracedTerm_ret ?_)
-              have hTrFin :
-                  tr ++ [_root_.Arm64.Effect.pc 1#64] ++
-                      [_root_.Arm64.Effect.pc 1#64, .pc 0#64] ++ [_root_.Arm64.Effect.pc 2#64] =
-                    trGoal := by
-                simpa [fieldSqrDitLoop_loopTrace, List.append_assoc] using hTrEq
-              change ditOwn .discarded true ⊢
-                post (envGetList (envGetList _ [r0, r1]).reverse [1, 0])
-                  (tr ++ [_root_.Arm64.Effect.pc 1#64] ++
-                      [_root_.Arm64.Effect.pc 1#64, .pc 0#64] ++ [_root_.Arm64.Effect.pc 2#64])
-              rw [hTrFin]
-              simp only [envGetList, List.map, List.reverse_cons, List.reverse_nil,
-                List.nil_append, List.singleton_append, envGet,
-                List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-                Option.getD_some]
-              exact hPost _ _
-            · cases hB2Term
-          · have hSubNat : nv - 1#64 = BitVec.ofNat 64 (n - 1) := BitVec.eq_of_toNat_eq (by
-              simp only [nv, BitVec.toNat_sub, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt hnLt, Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)]
-              omega)
-            have hNe : (!(nv - 1#64 == 0#64)) = true := by
-              rw [hSubNat]
-              simp only [Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq]
-              intro h
-              have hNat := congrArg BitVec.toNat h
-              simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)] at hNat
-              omega
-            simp only [hNe, ↓reduceIte, envGetList, List.map, envGet,
-              List.getD_eq_getElem?_getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-              Option.getD_some]
-            rw [hSubNat]
-            have hTrStep :
-                (tr ++ [_root_.Arm64.Effect.pc 1#64] ++ [_root_.Arm64.Effect.pc 1#64, .pc 1#64]) ++
-                    fieldSqrDitLoop_loopTrace (n - 1) = trGoal := by
-              obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n - 2, by omega⟩
-              simpa [fieldSqrDitLoop_loopTrace, List.append_assoc] using hTrEq
-            refine Entails.trans ?_ (ih (n - 1) _ _ (by omega))
-            exact pure_sepConj_intro_left
-              ⟨by omega, by omega, hTrStep, _, _, _, _, _, _, rfl⟩ (Entails.refl _)
-        · cases hTerm1
-      · cases hDropMatch
+private theorem fieldSqrDitLoop_loopTrace_eq_ditSafe (m : Nat) :
+    PureLoopInfo.ditSafeLoopTrace 1 true m ++ [_root_.Arm64.Effect.pc 2#64] =
+      fieldSqrDitLoop_loopTrace (m + 1) := by
+  induction m with
+  | zero => rfl
+  | succ k ih =>
+      simp only [PureLoopInfo.ditSafeLoopTrace, List.replicate_succ, List.flatten_cons,
+        List.append_assoc, fieldSqrDitLoop_loopTrace] at ih ⊢
+      exact congrArg ([_root_.Arm64.Effect.pc 1#64, .pc 1#64, .pc 1#64] ++ ·) ih
+
+private abbrev fieldSqrDitLoop_blk1 : V4Block := fieldSqrDitLoop_l1.blocks[1]!
+private abbrev fieldSqrDitLoop_blk1_pref : List Op := fieldSqrDitLoop_blk1.ops.take 246
+private abbrev fieldSqrDitLoop_blk1_suf : List Op := fieldSqrDitLoop_blk1.ops.drop 246
+
+private theorem fieldSqrDitLoop_blk1_pref_chk :
+    ∃ tenvP, checkPureTypedOps fieldSqrDitLoop_blk1.params.reverse fieldSqrDitLoop_blk1_pref = some tenvP ∧
+      tenvP.length - fieldSqrDitLoop_blk1.params.reverse.length = 246 :=
+  ⟨(checkPureTypedOps fieldSqrDitLoop_blk1.params.reverse fieldSqrDitLoop_blk1_pref).get (by decide),
+    by simp, by decide⟩
+
+private theorem fieldSqrDitLoop_blk1_info :
+    ∃ info, checkPureCountedLoop fieldSqrDitLoop_l1 1 = some info ∧
+      info.blk = fieldSqrDitLoop_blk1 ∧ info.condVar = 0 ∧ info.backOnTrue = true ∧
+      info.backArgs = [27, 21, 15, 8, 6, 255, 254] ∧ info.exitBlk = 2 ∧ info.exitArgs = [27, 21] :=
+  ⟨(checkPureCountedLoop fieldSqrDitLoop_l1 1).get (by decide), by simp, by decide, by decide,
+    by decide, by decide, by decide, by decide⟩
 
 /-- Trace-threaded V5 `wpTracedFn` theorem for the 71-instruction, 3-block `FEAT_DIT` loop
-    `fieldSqrDitLoop_l1`: `0` memory accesses, 14 `.ditSafe` `UMULH` islands per iteration,
-    exact trace delta `fieldSqrDitLoop_irDelta n` parameterized strictly by public `n ≥ 1`. -/
+    `fieldSqrDitLoop_l1`: proved via the one-time `ProofLib.Arm64.V5.FunctionalizeLoop`
+    metatheorem (`wpTracedBlock_of_ditSafePureCountedLoop` + O(1) prefix-slice lookup
+    `evalPureTypedOps_envGet_old`), with zero ad-hoc loop tactics or manual op stepping. -/
 theorem fieldSqrDitLoop_wpTracedFn
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {callRec : TracedCallHandler SepProp RegWidth}
@@ -3618,43 +3447,90 @@ theorem fieldSqrDitLoop_wpTracedFn
         onExit
         [.int .w64 x0, .int .w64 x1, .int .w64 x2, .int .w64 x3, .int .w64 (BitVec.ofNat 64 n)]
         tr := by
-  have hLoop := fieldSqrDitLoop_l1_isDitLoop
-  generalize hFn : fieldSqrDitLoop_l1 = fn at hLoop ⊢
-  rcases fn with ⟨cc, entry, allocas, blocks⟩
-  cases entry with
-  | succ _ => simp [isDitLoopL1Fn] at hLoop
-  | zero =>
-      rcases blocks with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | _⟩⟩⟩ <;>
-        try (simp [isDitLoopL1Fn] at hLoop; done)
-      have hLoop' := hLoop
-      simp only [isDitLoopL1Fn, Bool.and_eq_true, beq_iff_eq] at hLoop
-      rcases hLoop with ⟨⟨⟨⟨⟨⟨⟨⟨hB0Safe, hB0Len⟩, hB0Term⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
-      unfold wpTracedFn
-      refine Entails.trans (Entails.of_eq (emp_sepConj _).symm)
-        (arm64WpTracedBlock_enter_dit (P := emp) hCallMono
-          (by simp : ([b0, b1, b2] : List V4Block)[0]? = some b0) ?_)
-      refine Entails.trans (Entails.of_eq (emp_sepConj _)) ?_
-      refine wpTracedOps_ditSafe1 _ hB0Safe _ _ _ _ fun vals hValsLen => ?_
-      split at hB0Term
-      · rename_i hT0
-        rw [hT0]
-        refine arm64WpTracedTerm_br ?_
-        rcases vals with _ | ⟨v1, _ | ⟨v0, _ | _⟩⟩ <;> simp [hB0Len] at hValsLen
-        simp only [envGetList, List.map, List.reverse_cons, List.reverse_nil,
-          List.nil_append, List.cons_append, envGet,
-          List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-          Option.getD_some]
-        have hTr0 : (tr ++ [_root_.Arm64.Effect.pc 0#64]) ++ fieldSqrDitLoop_loopTrace n =
-            tr ++ fieldSqrDitLoop_irDelta n := by
-          simp [fieldSqrDitLoop_irDelta, List.append_assoc]
-        refine Entails.trans ?_
-          (wpTracedBlock_ditLoop hCallMono hLoop'
-            (trGoal := tr ++ fieldSqrDitLoop_irDelta n)
-            (fun _ _ => pure_sepConj_intro_left ⟨rfl, rfl⟩ (Entails.refl _))
-            n _ (tr ++ [_root_.Arm64.Effect.pc 0#64]))
-        exact pure_sepConj_intro_left
-          ⟨hn1, hnLt, hTr0, _, _, _, _, _, _, rfl⟩ (Entails.refl _)
-      · cases hB0Term
+  obtain ⟨info, hLoop, hBlk1Eq, hCondVar, hBackDir, hBackArgs, hExitBlk, hExitArgs⟩ :=
+    fieldSqrDitLoop_blk1_info
+  obtain ⟨tenvP, hPrefChk, hPrefLen⟩ := fieldSqrDitLoop_blk1_pref_chk
+  have hSplitOps : fieldSqrDitLoop_blk1.ops = fieldSqrDitLoop_blk1_pref ++ fieldSqrDitLoop_blk1_suf :=
+    (List.take_append_drop 246 fieldSqrDitLoop_blk1.ops).symm
+  have hStepOld : ∀ (args : List Val) (cnt : BitVec 64),
+      args.length = 7 → args[4]? = some (.int .w64 cnt) →
+      let env' := info.stepEnv (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg) args
+      info.shouldContinue env' = (!(cnt - 1#64 == 0#64)) ∧
+      (info.nextArgs env').length = 7 ∧
+      (info.nextArgs env')[4]? = some (.int .w64 (cnt - 1#64)) := by
+    intro args cnt hLen hAt4
+    have hOld2 : envGet (evalPureTypedOps (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
+        fieldSqrDitLoop_blk1_pref args.reverse) 248 = .int .w64 cnt := by
+      have hG := evalPureTypedOps_envGet_old (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
+        hPrefChk (env := args.reverse) 2
+      rw [hPrefLen] at hG
+      rw [hG, envGet, List.getD_eq_getElem?_getD, List.getElem?_reverse (by omega)]
+      simp only [show args.length - 1 - 2 = 4 by omega, hAt4, Option.getD_some]
+    have hStepEq : info.stepEnv (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg) args =
+        evalPureTypedOps (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
+          fieldSqrDitLoop_blk1_suf
+          (evalPureTypedOps (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
+            fieldSqrDitLoop_blk1_pref args.reverse) := by
+      rw [PureLoopInfo.stepEnv, hBlk1Eq, hSplitOps]
+      exact evalPureTypedOps_append _ _ _ _ _ _ (by decide)
+    simp only [PureLoopInfo.shouldContinue, PureLoopInfo.nextArgs, hBackDir, hCondVar, hBackArgs,
+      hStepEq, ↓reduceIte]
+    have hSufEq : fieldSqrDitLoop_blk1_suf =
+        [.pure (.const .w64 1#64) [], .pure (.bin .sub .w64) [249, 0], .pure (.const .w64 0#64) [],
+         .pure (.cmp .slt .w64) [1, 0], .pure (.cmp .eq .w64) [2, 1], .pure (.cmp .uge .w64) [253, 4],
+         .pure (.ovf .subS .w64) [254, 5], .pure .boolNot [2]] := rfl
+    rw [hSufEq]
+    simp only [evalPureTypedOps, evalCorePureOpCtor_eq, evalCorePureOp, evalBinOp, evalCmpPred, evalOvfPred,
+      argAt, envGetList, List.map, List.length_cons, List.length_nil,
+      List.getElem?_cons_succ, List.getElem?_cons_zero]
+    have h249 : ∀ v : Val, envGet (v :: evalPureTypedOps (arm64V4Arch.symAddr envCtx) ab
+        (arm64V4Arch.tlsBase cfg) fieldSqrDitLoop_blk1_pref args.reverse) 249 = .int .w64 cnt :=
+      fun _ => by simpa [envGet] using hOld2
+    simp only [h249, envGet, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.asBool,
+      ↓reduceDIte]
+    exact ⟨trivial, trivial, trivial⟩
+  unfold wpTracedFn
+  refine Entails.trans (by sep_perm : ditOwn .discarded true ⊢ ditOwn .discarded true ∗ emp) ?_
+  refine wpTracedBlock_of_ditSafePureTypedBlock (blk := fieldSqrDitLoop_l1.blocks[0]!)
+    (tenv' := [.int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64, .int .w64])
+    hCallMono rfl (by decide) (by decide) (by simp [valsHaveTys, fieldSqrDitLoop_l1, Val.ty]) ?_
+  refine wpTracedTerm_of_evalCtFuncTerm_dit (hNoSwitch := trivial)
+    (out := .jump 1 [.int .w64 x0, .int .w64 x1, .int .w64 x2, .int .w64 x3,
+      .int .w64 (BitVec.ofNat 64 n), .int .w64 38#64, .int .w64 19#64])
+    (tr' := tr ++ [_root_.Arm64.Effect.pc 0#64]) (by rfl) ?_
+  let Inv : Nat → List Val → Prop := fun rem args =>
+    args.length = 7 ∧ rem + 1 < 2 ^ 64 ∧ args[4]? = some (.int .w64 (BitVec.ofNat 64 (rem + 1)))
+  have hDit1 : checkDitSafePureOps info.blk.ops = true := by rw [hBlk1Eq]; decide
+  refine wpTracedBlock_of_ditSafePureCountedLoop (F := emp) hCallMono hLoop hDit1 Inv
+    (hStep := fun k args ⟨hLen, hLt, hAt4⟩ => by
+      obtain ⟨hC, hLen', hAt4'⟩ := hStepOld args (BitVec.ofNat 64 (k + 2)) hLen hAt4
+      have hSubNat : (BitVec.ofNat 64 (k + 2)).toNat = k + 2 := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt]
+      obtain ⟨hSub, hNe⟩ := affineCountdown64_step hSubNat
+      refine ⟨by rw [hC, hNe], hLen', by omega, ?_⟩
+      have hBv : BitVec.ofNat 64 (k + 2) - 1#64 = BitVec.ofNat 64 (k + 1) :=
+        BitVec.eq_of_toNat_eq (by rw [hSub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+      rwa [hBv] at hAt4')
+    (hDone := fun args ⟨hLen, _, hAt4⟩ => by
+      dsimp only []
+      obtain ⟨hC, _, _⟩ := hStepOld args (BitVec.ofNat 64 1) hLen hAt4
+      rw [hC]; exact affineCountdown64_done (by decide))
+    (n - 1) _ (tr ++ [_root_.Arm64.Effect.pc 0#64])
+    (by rw [hBlk1Eq]; simp [valsHaveTys, fieldSqrDitLoop_l1, Val.ty])
+    ⟨rfl, by omega, by simp [show n - 1 + 1 = n by omega]⟩
+    (hExit := fun finalArgs _ => by
+      dsimp only []
+      rw [hBackDir, hExitBlk]
+      refine Entails.trans (by sep_perm)
+        (arm64WpTracedBlock_enter_dit (P := emp) hCallMono (by rfl : fieldSqrDitLoop_l1.blocks[2]? = some _) ?_)
+      refine wpTracedOps_nil (T := arm64TracedArch) (arm64WpTracedTerm_ret ?_)
+      have hTrEq : (tr ++ [_root_.Arm64.Effect.pc 0#64]) ++ PureLoopInfo.ditSafeLoopTrace 1 true (n - 1) ++
+          [_root_.Arm64.Effect.pc 2#64] = tr ++ fieldSqrDitLoop_irDelta n := by
+        rw [List.append_assoc, List.append_assoc, fieldSqrDitLoop_loopTrace_eq_ditSafe,
+          show n - 1 + 1 = n by omega]
+        simp [fieldSqrDitLoop_irDelta]
+      exact Entails.trans (by sep_perm)
+        (pure_sepConj_intro_left ⟨by simp [PureLoopInfo.exitVals, hExitArgs, envGetList], hTrEq⟩ (Entails.refl _)))
 
 /-- Public iteration count parameter for `fieldSqrDitLoop_l1`. -/
 abbrev SqrPub := Nat
@@ -3838,18 +3714,37 @@ def negTinyImg : ElfImage where
 /-- Default valid `ProcessInputs` for `negTinyImg`. -/
 def negTinyInputs : ProcessInputs := {}
 
-/-- Concrete initial machine state loaded from `negTinyImg` under `negTinyInputs`. -/
+/-- CPU profile with `FEAT_DIT` enabled for `negTinyImg` (`MSR DIT, #1`). -/
+def negTinyCpu : _root_.Arm64.CpuProfile := { _root_.Arm64.CpuProfile.baseline with dit := true }
+
+/-- Concrete initial machine state loaded from `negTinyImg` under `negTinyInputs` and `negTinyCpu`. -/
 def negTinyS0 : _root_.Arm64.State :=
-  match negTinyImg.loadState negTinyInputs with
+  match negTinyImg.loadState negTinyInputs negTinyCpu with
   | .ok s => s
   | .error _ => default
 
-private theorem negTinyImg_load_ok : negTinyImg.loadState negTinyInputs = .ok negTinyS0 := by
-  have h : (negTinyImg.loadState negTinyInputs).isOk = true := by decide +kernel
+private theorem negTinyImg_load_ok : negTinyImg.loadState negTinyInputs negTinyCpu = .ok negTinyS0 := by
+  have h : (negTinyImg.loadState negTinyInputs negTinyCpu).isOk = true := by decide +kernel
   unfold negTinyS0
-  cases hl : negTinyImg.loadState negTinyInputs with
+  cases hl : negTinyImg.loadState negTinyInputs negTinyCpu with
   | error _ => rw [hl] at h; cases h
   | ok _ => rfl
+
+private theorem negTiny_adequacy_ct_unbounded
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    {tracePost : ProcessOutcome → List _root_.Arm64.Effect → Prop}
+    (hexec : (fullStateWorld negTinyS0 ∗ cpuDit ∗
+        (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) negTinyImg.entry) :
+    _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0)
+      onExit oom tracePost := by
+  refine elf_loadState_adequacy_eff_unbounded_at_cpu .gib64 (by decide) rfl negTinyImg_load_ok ?_
+  rw [fullStateWorldAt_gib64]
+  have hdit : negTinyS0.cpu.dit = true := by decide +kernel
+  refine ExecAtEff.bupd_left
+    (Entails.trans (sepConj_mono (sepConj_mono Entails.rfl (cpuDit_of_profile hdit)) enter_ctUnboundedCtx)
+      (AtomSep.bupd_frame_l _ _)) ?_
+  exact Entails.trans (by sep_perm) hexec
 
 private theorem negTinyS0_code_rx :
     ∀ i (hi : i < negProgBytes.length),
@@ -3872,49 +3767,53 @@ private theorem neg_stackBelow_zero (sp : BitVec 64) : (emp : SepProp) ⊢ Stack
   simp only [ptsToUninit_zero]
   exact pure_sepConj_intro_left (Nat.zero_le _) (Entails.refl _)
 
-private theorem neg_step_of_not_term {s : _root_.Arm64.State}
+private theorem neg_step_of_not_term {ms : MtState}
     {onExit : ProcessOutcome → List _root_.Arm64.Effect → Prop}
-    (hrun : s.status = .Running)
-    (hR : ProcessRunsTo _root_.Arm64.Program.pureMem s (fun _ => True) (fun _ => False)
+    (hrun : ms.procStatus = .Running)
+    (hR : _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem ms (fun _ => True) (fun _ => False)
       (fun _ tr' => onExit default tr'))
-    {s' : _root_.Arm64.State} (hs : _root_.Arm64.Step _root_.Arm64.Program.pureMem s s') :
-    StepReachesTrace _root_.Arm64.Program.pureMem
+    {tid : Tid} {ms' : MtState} (hs : MtStep _root_.Arm64.Program.pureMem ms tid ms') :
+    MtStepReachesTrace _root_.Arm64.Program.pureMem
       (fun sf tr' =>
-        (∃ out, ProcessTerminatedOutcome arm64Machine sf out ∧ True ∧ onExit default tr') ∨
-        sf.status = .OutOfMemory ∧ False)
-      s' ([] ++ stepEffects _root_.Arm64.Program.pureMem s s') := by
+        (∃ out, _root_.Arm64.Process.ProcessTerminatedOutcome sf out ∧ True ∧ onExit default tr') ∨
+        sf.procStatus = .OutOfMemory ∧ False)
+      ms' ([] ++ mtStepEffects _root_.Arm64.Program.pureMem ms tid ms') := by
   cases hR with
   | here hdone =>
       rcases hdone with ⟨out, hterm, _, _⟩ | ⟨_, hfalse⟩
       · rcases hterm with ⟨_, hex, _⟩ | ⟨_, hsig, _⟩
-        · change s.status = _ at hex; rw [hrun] at hex; cases hex
-        · change s.status = _ at hsig; rw [hrun] at hsig; cases hsig
+        · change ms.procStatus = _ at hex; rw [hrun] at hex; cases hex
+        · change ms.procStatus = _ at hsig; rw [hrun] at hsig; cases hsig
       · exact False.elim hfalse
-  | step _ _ hnext => exact hnext s' hs
+  | step _ _ hnext => exact hnext tid ms' hs
 
-private theorem neg_step_reaches_advance {s s' : _root_.Arm64.State}
+private theorem neg_step_reaches_advance {ms ms' : MtState} {tid : Tid}
     {tr : List _root_.Arm64.Effect}
     {onExit : ProcessOutcome → List _root_.Arm64.Effect → Prop}
-    (hrun : s.status = .Running)
-    (hR : StepReachesTrace _root_.Arm64.Program.pureMem
+    (hrun : ms.procStatus = .Running)
+    (hR : MtStepReachesTrace _root_.Arm64.Program.pureMem
       (fun sf tr' =>
-        (∃ out, ProcessTerminatedOutcome arm64Machine sf out ∧ True ∧ onExit default tr') ∨
-        sf.status = .OutOfMemory ∧ False)
-      s tr)
-    (hs : _root_.Arm64.Step _root_.Arm64.Program.pureMem s s') :
-    StepReachesTrace _root_.Arm64.Program.pureMem
+        (∃ out, _root_.Arm64.Process.ProcessTerminatedOutcome sf out ∧ True ∧ onExit default tr') ∨
+        sf.procStatus = .OutOfMemory ∧ False)
+      ms tr)
+    (hs : MtStep _root_.Arm64.Program.pureMem ms tid ms') :
+    MtStepReachesTrace _root_.Arm64.Program.pureMem
       (fun sf tr' =>
-        (∃ out, ProcessTerminatedOutcome arm64Machine sf out ∧ True ∧ onExit default tr') ∨
-        sf.status = .OutOfMemory ∧ False)
-      s' (tr ++ stepEffects _root_.Arm64.Program.pureMem s s') := by
+        (∃ out, _root_.Arm64.Process.ProcessTerminatedOutcome sf out ∧ True ∧ onExit default tr') ∨
+        sf.procStatus = .OutOfMemory ∧ False)
+      ms' (tr ++ mtStepEffects _root_.Arm64.Program.pureMem ms tid ms') := by
   cases hR with
   | here hdone =>
       rcases hdone with ⟨out, hterm, _, _⟩ | ⟨_, hfalse⟩
       · rcases hterm with ⟨_, hex, _⟩ | ⟨_, hsig, _⟩
-        · change s.status = _ at hex; rw [hrun] at hex; cases hex
-        · change s.status = _ at hsig; rw [hrun] at hsig; cases hsig
+        · change ms.procStatus = _ at hex; rw [hrun] at hex; cases hex
+        · change ms.procStatus = _ at hsig; rw [hrun] at hsig; cases hsig
       · exact False.elim hfalse
-  | step _ _ hnext => exact hnext s' hs
+  | step _ _ hnext => exact hnext tid ms' hs
+
+private theorem neg_standardTable_find_93 :
+    List.find? (fun x => x.1 == 93#64) _root_.Arm64.Syscall.standardTable =
+      some (93#64, SvcRel.ofFn _root_.Arm64.execExit) := rfl
 
 private theorem neg_svc_exit_standard (s : _root_.Arm64.State) (hx8 : s.readReg64 .x8 = 93#64) :
     _root_.Arm64.Syscall.standard s (_root_.Arm64.applySyscallResult s
@@ -3922,57 +3821,84 @@ private theorem neg_svc_exit_standard (s : _root_.Arm64.State) (hx8 : s.readReg6
         ret := 0#64, writeRet := false, advancePc := false }) := by
   show _root_.Arm64.Syscall.dispatch _root_.Arm64.Syscall.standardTable s _
   unfold _root_.Arm64.Syscall.dispatch
-  rw [hx8]
-  have hfind : List.find? (fun x => x.1 == 93#64) _root_.Arm64.Syscall.standardTable =
-      some (93#64, SvcRel.ofFn _root_.Arm64.execExit) := by
-    simp [_root_.Arm64.Syscall.standardTable, _root_.Arm64.Syscall.stdioTable,
-      _root_.Arm64.Syscall.fileIoOnlyTable, _root_.Arm64.Syscall.pollTable,
-      _root_.Arm64.Syscall.allocTable, _root_.Arm64.Syscall.signalsTable,
-      _root_.Arm64.Syscall.timeTable, _root_.Arm64.Syscall.randomTable,
-      _root_.Arm64.Syscall.miscTable, _root_.Arm64.SYS_EXIT, _root_.Arm64.SYS_EXIT_GROUP,
-      _root_.Arm64.SYS_READ, _root_.Arm64.SYS_WRITE, _root_.Arm64.SYS_READV,
-      _root_.Arm64.SYS_WRITEV, _root_.Arm64.SYS_OPENAT, _root_.Arm64.SYS_CLOSE,
-      _root_.Arm64.SYS_LSEEK, _root_.Arm64.SYS_PREAD64, _root_.Arm64.SYS_FSTAT,
-      _root_.Arm64.SYS_FCNTL, _root_.Arm64.SYS_IOCTL, _root_.Arm64.SYS_PPOLL,
-      _root_.Arm64.SYS_BRK, _root_.Arm64.SYS_MMAP, _root_.Arm64.SYS_MUNMAP,
-      _root_.Arm64.SYS_MREMAP, _root_.Arm64.SYS_MPROTECT, _root_.Arm64.SYS_MADVISE,
-      _root_.Arm64.SYS_RT_SIGACTION, _root_.Arm64.SYS_RT_SIGPROCMASK,
-      _root_.Arm64.SYS_SIGALTSTACK, _root_.Arm64.SYS_TGKILL, _root_.Arm64.SYS_TKILL,
-      _root_.Arm64.SYS_CLOCK_GETTIME, _root_.Arm64.SYS_GETRANDOM,
-      _root_.Arm64.SYS_SET_TID_ADDRESS, _root_.Arm64.SYS_FUTEX,
-      _root_.Arm64.SYS_SCHED_GETAFFINITY, _root_.Arm64.SYS_GETPID, _root_.Arm64.SYS_GETTID]
-  rw [hfind]
+  rw [hx8, neg_standardTable_find_93]
   simp [SvcRel.ofFn, _root_.Arm64.execExit, AsmCore.execExit, AsmCore.SyscallResult.halt]
 
 private theorem neg_step_svc_exit (s : _root_.Arm64.State)
     (hr : s.status = .Running)
     (hf : _root_.Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none)
     (hx8 : s.readReg64 .x8 = 93#64) :
     _root_.Arm64.Step _root_.Arm64.Program.pureMem s
       (_root_.Arm64.wrapSvcState s (_root_.Arm64.applySyscallResult s
         { mem := s.mem, os := s.os, status := .Exited (s.readReg64 .x0 &&& 0xff#64),
           ret := 0#64, writeRet := false, advancePc := false })) :=
-  _root_.Arm64.Step.exec_svc hr hf ⟨_, s.sve, neg_svc_exit_standard s hx8, rfl, rfl⟩
+  _root_.Arm64.Step.exec_svc hr hf hmov ⟨_, s.sve, neg_svc_exit_standard s hx8, rfl, hmov, rfl⟩
+
+private theorem neg_no_trap_pure {s : _root_.Arm64.State} {inst : Instr}
+    (hfetch : _root_.Arm64.Program.pureMem.fetchState s = some inst)
+    (hnot_svc : inst ≠ .system false 0#16)
+    (hmov : s.sve.pendingMovprfx = none)
+    (hdet : execInstCore inst s = .det (execInstPure inst s))
+    (hrun' : (execInstPure inst s).status = .Running) :
+    ∀ s' msg, s'.status = .Exception msg → ¬ _root_.Arm64.Step _root_.Arm64.Program.pureMem s s' := by
+  intro s' msg hst' hst
+  cases hst with
+  | exec _ hf _ hrel =>
+      rw [hfetch] at hf; injection hf with hinst; subst hinst
+      simp only [execInst, hmov, hdet, ExecResult.Rel] at hrel
+      subst hrel
+      rw [hrun'] at hst'; cases hst'
+  | exec_svc _ hf _ _ =>
+      rw [hfetch] at hf; injection hf with hinst; exact hnot_svc hinst
+  | exec_svc_movprfx _ hf _ =>
+      rw [hfetch] at hf; injection hf with hinst; exact hnot_svc hinst
+  | halt_unmapped _ hf =>
+      rw [hfetch] at hf; cases hf
+
+private theorem neg_no_trap_svc_exit {s : _root_.Arm64.State}
+    (hfetch : _root_.Arm64.Program.pureMem.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none)
+    (hx8 : s.readReg64 .x8 = 93#64) :
+    ∀ s' msg, s'.status = .Exception msg → ¬ _root_.Arm64.Step _root_.Arm64.Program.pureMem s s' := by
+  intro s' msg hst' hst
+  cases hst with
+  | exec _ hf hnot _ =>
+      rw [hfetch] at hf; injection hf with hinst; exact hnot hinst.symm
+  | halt_unmapped _ hf =>
+      rw [hfetch] at hf; cases hf
+  | exec_svc_movprfx _ _ hmp =>
+      rw [hmov] at hmp; cases hmp
+  | exec_svc _ _ _ hsvc =>
+      rcases hsvc with ⟨sRaw, sve', hdisp, _, _, hwrap⟩
+      change _root_.Arm64.Syscall.dispatch _root_.Arm64.Syscall.standardTable s sRaw at hdisp
+      unfold _root_.Arm64.Syscall.dispatch at hdisp
+      rw [hx8, neg_standardTable_find_93] at hdisp
+      change sRaw = _root_.Arm64.execExit s at hdisp
+      subst hdisp
+      rw [hwrap] at hst'
+      simp [_root_.Arm64.wrapSvcState, _root_.Arm64.execExit, AsmCore.execExit,
+        AsmCore.SyscallResult.halt, _root_.Arm64.applySyscallResult] at hst'
 
 private theorem negTinyS0_concrete_run_len_7 :
-    ∃ s1 s2 s3 s4 s5,
-      negTinyS0.status = .Running ∧
-      s1.status = .Running ∧
-      s2.status = .Running ∧
-      s3.status = .Running ∧
-      s4.status = .Running ∧
-      s5.status ≠ .Running ∧
-      _root_.Arm64.Step _root_.Arm64.Program.pureMem negTinyS0 s1 ∧
-      _root_.Arm64.Step _root_.Arm64.Program.pureMem s1 s2 ∧
-      _root_.Arm64.Step _root_.Arm64.Program.pureMem s2 s3 ∧
-      _root_.Arm64.Step _root_.Arm64.Program.pureMem s3 s4 ∧
-      _root_.Arm64.Step _root_.Arm64.Program.pureMem s4 s5 ∧
+    ∃ ms1 ms2 ms3 ms4 ms5,
+      (MtState.ofSingle negTinyS0).procStatus = .Running ∧
+      ms1.procStatus = .Running ∧
+      ms2.procStatus = .Running ∧
+      ms3.procStatus = .Running ∧
+      ms4.procStatus = .Running ∧
+      ms5.procStatus ≠ .Running ∧
+      MtStep _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0) mainTid ms1 ∧
+      MtStep _root_.Arm64.Program.pureMem ms1 mainTid ms2 ∧
+      MtStep _root_.Arm64.Program.pureMem ms2 mainTid ms3 ∧
+      MtStep _root_.Arm64.Program.pureMem ms3 mainTid ms4 ∧
+      MtStep _root_.Arm64.Program.pureMem ms4 mainTid ms5 ∧
       (AsmCore.ctTrace?
-        ((((([] ++ stepEffects _root_.Arm64.Program.pureMem negTinyS0 s1) ++
-          stepEffects _root_.Arm64.Program.pureMem s1 s2) ++
-          stepEffects _root_.Arm64.Program.pureMem s2 s3) ++
-          stepEffects _root_.Arm64.Program.pureMem s3 s4) ++
-          stepEffects _root_.Arm64.Program.pureMem s4 s5)).map List.length = some 7 := by
+        ((((([] ++ mtStepEffects _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0) mainTid ms1) ++
+          mtStepEffects _root_.Arm64.Program.pureMem ms1 mainTid ms2) ++
+          mtStepEffects _root_.Arm64.Program.pureMem ms2 mainTid ms3) ++
+          mtStepEffects _root_.Arm64.Program.pureMem ms3 mainTid ms4) ++
+          mtStepEffects _root_.Arm64.Program.pureMem ms4 mainTid ms5)).map List.length = some 7 := by
   let s1 := execInstPure (.msrDitImm 1#4) negTinyS0
   let s2 := execInstPure (.bl 12#64) s1
   let s3 := execInstPure (.ret .x30) s2
@@ -3986,16 +3912,54 @@ private theorem negTinyS0_concrete_run_len_7 :
   have hr3 : s3.status = .Running := by decide +kernel
   have hr4 : s4.status = .Running := by decide +kernel
   have hr5 : s5.status ≠ .Running := by decide +kernel
+  have hf0 : _root_.Arm64.Program.pureMem.fetchState negTinyS0 =
+      some (.msrDitImm 1#4) := by decide +kernel
+  have hf1 : _root_.Arm64.Program.pureMem.fetchState s1 =
+      some (.bl 12#64) := by decide +kernel
+  have hf2 : _root_.Arm64.Program.pureMem.fetchState s2 =
+      some (.ret .x30) := by decide +kernel
+  have hf3 : _root_.Arm64.Program.pureMem.fetchState s3 =
+      some (.moveWide .W64 .MOVZ .x8 93#16 0) := by decide +kernel
+  have hf4 : _root_.Arm64.Program.pureMem.fetchState s4 =
+      some (.system false 0#16) := by decide +kernel
+  have hx8_4 : s4.readReg64 .x8 = 93#64 := by decide +kernel
+  have hm0 : negTinyS0.sve.pendingMovprfx = none := by decide +kernel
+  have hm1 : s1.sve.pendingMovprfx = none := by decide +kernel
+  have hm2 : s2.sve.pendingMovprfx = none := by decide +kernel
+  have hm3 : s3.sve.pendingMovprfx = none := by decide +kernel
+  have hm4 : s4.sve.pendingMovprfx = none := by decide +kernel
   have hs1 : _root_.Arm64.Step _root_.Arm64.Program.pureMem negTinyS0 s1 :=
-    _root_.Arm64.Step.exec hr0 (by decide +kernel) (by decide)
+    _root_.Arm64.Step.exec hr0 hf0 (by decide) (by rw [show execInst (.msrDitImm 1#4) negTinyS0 = .det s1 by simp only [execInst, hm0]; rfl]; rfl)
   have hs2 : _root_.Arm64.Step _root_.Arm64.Program.pureMem s1 s2 :=
-    _root_.Arm64.Step.exec hr1 (by decide +kernel) (by decide)
+    _root_.Arm64.Step.exec hr1 hf1 (by decide) (by rw [show execInst (.bl 12#64) s1 = .det s2 by simp only [execInst, hm1]; rfl]; rfl)
   have hs3 : _root_.Arm64.Step _root_.Arm64.Program.pureMem s2 s3 :=
-    _root_.Arm64.Step.exec hr2 (by decide +kernel) (by decide)
+    _root_.Arm64.Step.exec hr2 hf2 (by decide) (by rw [show execInst (.ret .x30) s2 = .det s3 by simp only [execInst, hm2]; rfl]; rfl)
   have hs4 : _root_.Arm64.Step _root_.Arm64.Program.pureMem s3 s4 :=
-    _root_.Arm64.Step.exec hr3 (by decide +kernel) (by decide)
+    _root_.Arm64.Step.exec hr3 hf3 (by decide) (by rw [show execInst (.moveWide .W64 .MOVZ .x8 93#16 0) s3 = .det s4 by simp only [execInst, hm3]; rfl]; rfl)
   have hs5 : _root_.Arm64.Step _root_.Arm64.Program.pureMem s4 s5 :=
-    neg_step_svc_exit s4 hr4 (by decide +kernel) (by decide +kernel)
+    neg_step_svc_exit s4 hr4 hf4 hm4 hx8_4
+  have his0 : IsSingleThreadMonOf (MtState.ofSingle negTinyS0) negTinyS0 false :=
+    isSingleThreadMonOf_ofSingle negTinyS0
+  have hsig0 : SingleSigInv negTinyS0 := loadState_singleSigInv negTinyImg_load_ok
+  have hsig1 : SingleSigInv s1 := step_pureMem_singleSigInv hs1 hsig0
+  have hsig2 : SingleSigInv s2 := step_pureMem_singleSigInv hs2 hsig1
+  have hsig3 : SingleSigInv s3 := step_pureMem_singleSigInv hs3 hsig2
+  have hsig4 : SingleSigInv s4 := step_pureMem_singleSigInv hs4 hsig3
+  obtain ⟨ms1, hmt1, his1⟩ := single_to_mt_step_mon_pureMem his0
+    (by unfold arm64ExclMonReady; rw [hf0]; trivial)
+    (neg_no_trap_pure hf0 (by decide) hm0 rfl hr1) hs1 hsig0
+  obtain ⟨ms2, hmt2, his2⟩ := single_to_mt_step_mon_pureMem his1
+    (by unfold arm64ExclMonReady; rw [hf1]; trivial)
+    (neg_no_trap_pure hf1 (by decide) hm1 rfl hr2) hs2 hsig1
+  obtain ⟨ms3, hmt3, his3⟩ := single_to_mt_step_mon_pureMem his2
+    (by unfold arm64ExclMonReady; rw [hf2]; trivial)
+    (neg_no_trap_pure hf2 (by decide) hm2 rfl hr3) hs3 hsig2
+  obtain ⟨ms4, hmt4, his4⟩ := single_to_mt_step_mon_pureMem his3
+    (by unfold arm64ExclMonReady; rw [hf3]; trivial)
+    (neg_no_trap_pure hf3 (by decide) hm3 rfl hr4) hs4 hsig3
+  obtain ⟨ms5, hmt5, his5⟩ := single_to_mt_step_mon_pureMem his4
+    (by unfold arm64ExclMonReady; rw [hf4]; trivial)
+    (neg_no_trap_svc_exit hf4 hm4 hx8_4) hs5 hsig4
   have h7 : (AsmCore.ctTrace?
       ((((([] ++ stepEffects _root_.Arm64.Program.pureMem negTinyS0 s1) ++
         stepEffects _root_.Arm64.Program.pureMem s1 s2) ++
@@ -4003,15 +3967,35 @@ private theorem negTinyS0_concrete_run_len_7 :
         stepEffects _root_.Arm64.Program.pureMem s3 s4) ++
         stepEffects _root_.Arm64.Program.pureMem s4 s5)).map List.length = some 7 := by
     decide +kernel
-  exact ⟨s1, s2, s3, s4, s5, hr0, hr1, hr2, hr3, hr4, hr5, hs1, hs2, hs3, hs4, hs5, h7⟩
+  have h7mt : (AsmCore.ctTrace?
+      ((((([] ++ mtStepEffects _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0) mainTid ms1) ++
+        mtStepEffects _root_.Arm64.Program.pureMem ms1 mainTid ms2) ++
+        mtStepEffects _root_.Arm64.Program.pureMem ms2 mainTid ms3) ++
+        mtStepEffects _root_.Arm64.Program.pureMem ms3 mainTid ms4) ++
+        mtStepEffects _root_.Arm64.Program.pureMem ms4 mainTid ms5)).map List.length = some 7 := by
+    rw [single_to_mt_stepEffects_mon his0 his1.1 (by unfold arm64ExclMonReady; rw [hf0]; trivial) (fun _ => hsig0),
+      single_to_mt_stepEffects_mon his1 his2.1 (by unfold arm64ExclMonReady; rw [hf1]; trivial) (fun _ => hsig1),
+      single_to_mt_stepEffects_mon his2 his3.1 (by unfold arm64ExclMonReady; rw [hf2]; trivial) (fun _ => hsig2),
+      single_to_mt_stepEffects_mon his3 his4.1 (by unfold arm64ExclMonReady; rw [hf3]; trivial) (fun _ => hsig3),
+      single_to_mt_stepEffects_mon his4 his5.1 (by unfold arm64ExclMonReady; rw [hf4]; trivial) (fun _ => hsig4)]
+    exact h7
+  exact ⟨ms1, ms2, ms3, ms4, ms5,
+    (procStatus_of_isSingle his0.1).trans hr0,
+    (procStatus_of_isSingle his1.1).trans hr1,
+    (procStatus_of_isSingle his2.1).trans hr2,
+    (procStatus_of_isSingle his3.1).trans hr3,
+    (procStatus_of_isSingle his4.1).trans hr4,
+    by rw [procStatus_of_isSingle his5.1]; exact hr5,
+    hmt1, hmt2, hmt3, hmt4, hmt5, h7mt⟩
 
 /-- **Negative Theorem 1 (Soundness Anchor)**: `ditOwn .discarded true ⊢ ⌜False⌝` is provably
     impossible, anchored via `elf_adequacy_ct_unbounded` and concrete 5-step execution of
     `negTinyImg`. -/
 theorem ditOwn_not_entails_false (hFalse : ditOwn .discarded true ⊢ ⌜False⌝) : False := by
-  have hRuns : ProcessRunsTo _root_.Arm64.Program.pureMem negTinyS0
+  have hRuns : _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem
+      (MtState.ofSingle negTinyS0)
       (fun _ => True) (fun _ => False) (fun _ _ => False) := by
-    refine elf_adequacy_ct_unbounded (by decide) rfl negTinyImg_load_ok ?_
+    refine negTiny_adequacy_ct_unbounded ?_
     have hcodeRx := negTinyS0_code_rx
     generalize hs0 : negTinyS0 = s0 at hcodeRx ⊢
     rw [fullStateWorld_eq, stateBaseWorld_eq]
@@ -4027,11 +4011,11 @@ theorem ditOwn_not_entails_false (hFalse : ditOwn .discarded true ⊢ ⌜False�
       refine Entails.trans (Entails.of_eq (pers_dup ctUnboundedCtx)) (sepConj_mono ?_ Entails.rfl)
       unfold ctUnboundedCtx; exact sepConj_elim_left _ _
     have hStep1' :
-        (codeAt negProgBase negProgBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) ⊢
+        (codeAt negProgBase negProgBytes ∗ cpuDit ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) ⊢
           ExecAtEff (fun _ _ => True ∧ False) negProgBase := by
       refine ReachesEffAt.to_exec
         (ReachesEffAt.conseq
-          (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono hEffOfUnb Entails.rfl))
+          (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono hEffOfUnb Entails.rfl)))
             (by sep_perm))
           (ReachesEffAt.frame ctUnboundedCtx hStep1) Entails.rfl) ?_
       refine ExecAtEff.bupd_left
@@ -4041,7 +4025,7 @@ theorem ditOwn_not_entails_false (hFalse : ditOwn .discarded true ⊢ ⌜False�
       refine Entails.trans (sepConj_mono hFalse Entails.rfl) ?_
       exact pure_sepConj_elim_left False.elim
     refine Entails.trans (by sep_perm : _ ⊢
-      (codeAt negProgBase negProgBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) ∗ _) ?_
+      (codeAt negProgBase negProgBytes ∗ cpuDit ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) ∗ _) ?_
     exact ExecAtEff.frame_drop _ hStep1'
   obtain ⟨s1, s2, s3, s4, s5, hr0, hr1, hr2, hr3, hr4, hr5, hs1, hs2, hs3, hs4, hs5, _⟩ :=
     negTinyS0_concrete_run_len_7
@@ -4351,9 +4335,9 @@ private theorem negTinyImg_run_of_retSpec
           [_root_.Arm64.Effect.pc 0x10008#64]) →
       Pexit (eff ++ [_root_.Arm64.Effect.pc 0x1000c#64, .svcObs 93#64 [x0Val],
         .syscall (.exit (x0Val &&& 0xff#64))])) :
-    ProcessRunsTo _root_.Arm64.Program.pureMem negTinyS0
+    _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0)
       (fun _ => True) (fun _ => False) (fun _ tr => Pexit tr) := by
-  refine elf_adequacy_ct_unbounded (by decide) rfl negTinyImg_load_ok ?_
+  refine negTiny_adequacy_ct_unbounded ?_
   generalize hsp0 : (MachineRegs.ofState negTinyS0).sp.toNat % 16 = spMod
   have hspMod : spMod = 0 := hsp0 ▸ negTinyS0_sp_aligned
   have hcodeRx := negTinyS0_code_rx
@@ -4389,14 +4373,14 @@ private theorem negTinyImg_run_of_retSpec
     refine Entails.trans hUnbDup (sepConj_mono ?_ Entails.rfl)
     unfold ctUnboundedCtx; exact sepConj_elim_left _ _
   have hExec0 :
-      (codeAt negProgBase negProgBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
+      (codeAt negProgBase negProgBytes ∗ cpuDit ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
         regsOwn rb0 ∗ stdoutStream (ProcessOutcome.traceStreamBytes .stdout s0.trace) ∗
         stderrStream (ProcessOutcome.traceStreamBytes .stderr s0.trace) ∗
         fsEntries .full s0.fs.entries) ⊢
       ExecAtEff (fun _ tr => True ∧ Pexit tr) negProgBase := by
     refine ReachesEffAt.to_exec
       (ReachesEffAt.conseq
-        (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono hEffOfUnb Entails.rfl))
+        (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono hEffOfUnb Entails.rfl)))
           (by sep_perm))
         (ReachesEffAt.frame (ctUnboundedCtx ∗ regsOwn rb0 ∗
           stdoutStream (ProcessOutcome.traceStreamBytes .stdout s0.trace) ∗
@@ -4513,9 +4497,17 @@ private theorem negTinyImg_run_of_retSpec
              fsEntries .full s0.fs.entries)) ∗
           StackBelow rb0.sp 0) ?_
       exact sepConj_elim_left _ _
-    · exact Entails.trans (by sep_perm) (ExecAtEff.frame_drop (effectsIgnored ∗ ditOwn .discarded true) hExit)
+    · refine Entails.trans (by sep_perm)
+        (ExecAtEff.intro_singleThread_of_ctTraceOwn
+          (ct := ctAfterCall ++ [_root_.Arm64.Effect.pc 0x10008#64])
+          (P := codeAt negProgBase negProgBytes ∗ effectsIgnored ∗ ditOwn .discarded true ∗ regsOwn rb2 ∗
+            stdoutStream (ProcessOutcome.traceStreamBytes .stdout s0.trace) ∗
+            stderrStream (ProcessOutcome.traceStreamBytes .stderr s0.trace) ∗
+            fsEntries .full s0.fs.entries)
+          (Entails.trans (by sep_perm)
+            (ExecAtEff.frame_drop (effectsIgnored ∗ ditOwn .discarded true) hExit)))
   refine Entails.trans (by sep_perm : _ ⊢
-    (codeAt negProgBase negProgBytes ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
+    (codeAt negProgBase negProgBytes ∗ cpuDit ∗ ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗
       regsOwn rb0 ∗ stdoutStream (ProcessOutcome.traceStreamBytes .stdout s0.trace) ∗
       stderrStream (ProcessOutcome.traceStreamBytes .stderr s0.trace) ∗
       fsEntries .full s0.fs.entries) ∗ _) ?_
@@ -4556,7 +4548,7 @@ private theorem memAccessBytes_eq_of_ctTrace?_eq {tr ct : List _root_.Arm64.Effe
     at `0x10010#64`, proving exact 7-effect CT trace and `0`-byte memory accounting with ZERO
     abstract image/state hypotheses. -/
 theorem retTinyImg_closed_ct_and_memExact :
-    _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem negTinyS0
+    _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem (MtState.ofSingle negTinyS0)
       (fun _ => True) (fun _ => False)
       (fun _ tr =>
         (∃ x0Val : BitVec 64,
@@ -4603,7 +4595,8 @@ theorem neg_retAtom_wrong_ctDelta_false
               post := fun _ _ => emp }
             [_root_.Arm64.Effect.pc negProgBase, _root_.Arm64.Effect.pc 0x10004#64] [])) :
     False := by
-  have hRuns : _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem negTinyS0
+  have hRuns : _root_.Arm64.Process.ProcessRunsTo _root_.Arm64.Program.pureMem
+      (MtState.ofSingle negTinyS0)
       (fun _ => True) (fun _ => False)
       (fun _ tr => (AsmCore.ctTrace? tr).map List.length = some 6) :=
     negTinyImg_run_of_retSpec hWrong fun eff x0Val hct => by

@@ -12,7 +12,6 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetAtoms
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeMergeTrackingUsizeDecomp
 
 /-!
@@ -2171,10 +2170,15 @@ private theorem btreeMerge_wp_ok {B : Type} {onExit : ProcessOutcome → Prop}
         Nat.mod_eq_of_lt (by omega)]
       exact decide_eq_false (by omega)
     rw [hNotHs]; simp only [Bool.false_eq_true, ↓reduceIte]
-    -- Normalize `parentPtr + (pL <<< 3) + 8` and `parent.len` before stepping block 4.
+    -- Normalize `parentPtr + (pL <<< 3) + 8` and `parent.len` after stepping block 4 to Call 1.
     have hSepAddr : parentPtr + (BitVec.ofNat 64 pLks.length <<< 3) + 8#64 =
         parentPtr + BitVec.ofNat 64 (8 + 8 * pLks.length) := by
       rw [bv64_shl3_eq_mul8 (by omega), BitVec.add_assoc, ← BitVec.ofNat_add]
+      exact congrArg (parentPtr + BitVec.ofNat 64 ·) (by omega)
+    have hSepAddr16 : parentPtr + (BitVec.ofNat 64 pLks.length <<< 3) + 16#64 =
+        parentPtr + BitVec.ofNat 64 (8 + 8 * pLks.length) + 8#64 := by
+      rw [bv64_shl3_eq_mul8 (by omega), BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add,
+        ← BitVec.ofNat_add]
       exact congrArg (parentPtr + BitVec.ofNat 64 ·) (by omega)
     have hParLenEq : (pLks ++ (sep, ()) :: pRks).length = pLks.length + 1 + pRks.length := by
       simp; omega
@@ -2187,8 +2191,7 @@ private theorem btreeMerge_wp_ok {B : Type} {onExit : ProcessOutcome → Prop}
           BitVec.ofNat 64 (8 * pRks.length) :=
       btree_rem_keys_shift hParLen11
     prog_steps_block
-    rw [hSepAddr, hParLenZext, hRemShift]
-    prog_steps_block
+    rw [hSepAddr, hSepAddr16, hParLenZext, hRemShift]
     -- Call 1 (`+0x9c`): `memmove` shifting `pRks` left over `sep`.
     have hParTailJoin :
         (ptsToU64 (parentPtr + BitVec.ofNat 64 (8 + 8 * pLks.length)) .full sep ∗
@@ -2323,6 +2326,7 @@ private theorem btreeMerge_wp_ok {B : Type} {onExit : ProcessOutcome → Prop}
       refine Entails.trans ?_ hBlk7
       rw [rustBTreeChildrenAt_nil, rustBTreeChildrenAt_nil]
       dsimp only [parData, leftRest, rightRest, BTreeBalancingCtxHdrAt]
+      simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ProofLib.V4.Tactics.val_encodeLE_w16]
       ipm enter; ipm frame!
     · -- At least one shifted right sibling (`1 ≤ pRks.length`): Block 5 -> Block 6 (Loop 1) -> Block 7.
       have hUle : (BitVec.ofNat 64 (pLks.length + 1 + pRks.length)).ule
@@ -2386,6 +2390,7 @@ private theorem btreeMerge_wp_ok {B : Type} {onExit : ProcessOutcome → Prop}
           parentPtr (pLks.length + 2 + ([] : List (BitVec 64)).length) pRps pRcs ∗ F1) ?_ ?_
       · rw [hEdgeSplit, List.nil_append, rustBTreeChildrenAt_nil, emp_sepConj, List.length_nil, Nat.add_zero]
         dsimp only [F1, BTreeBalancingCtxHdrAt]
+        simp only [ProofLib.V4.Tactics.val_encodeLE_w64, ProofLib.V4.Tactics.val_encodeLE_w16]
         ipm enter; ipm frame!
       refine hLoop1 ?_
       rw [List.nil_append, List.nil_append]

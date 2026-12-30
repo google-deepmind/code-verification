@@ -48,7 +48,7 @@ public section
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
+open Arm64.Process (ElfImage MtState ProcessExitsWith ProcessOutcome)
 open CryptoGames.MLKEM (
   Mlkem768FromSeedTerminates Poly Shake128MatrixTerminates Shake128SeedTerminates
 )
@@ -202,9 +202,11 @@ theorem not_signalSessionSecureReal_of_two_calls_elf
     (files0 : List (String × HwBytes))
     (hValid0 : ValidCall0Files files0 = true)
     (hRun0 : cliRunElf elf addrs paInp0 = some (paOut0 files0))
-    {s0 : Arm64.State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs (paInp1 files0)) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs (paInp1 files0)) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs (paInp1 files0)).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs (paInp1 files0)) :
     ¬ SignalSessionSecureLegacy bytes := by
@@ -212,10 +214,10 @@ theorem not_signalSessionSecureReal_of_two_calls_elf
     rintro (⟨code, stdout, dir⟩ | _) hmatch
     · exact absurd hmatch.1 (by simp [hsig])
     · exact hstdout hmatch.2.2.1
-  rw [paInp1_eq_sendInpOf files0] at hload hNoStuck
+  rw [paInp1_eq_sendInpOf files0] at hauxv hload hNoStuck
   exact not_signalSessionSecureReal_pa_of_unmatched hparse hres files0
     (validRealCall0Files_of_validCall0Files hValid0)
-    hRun0 hload hexit hunmatched hNoStuck
+    hRun0 hload hvalid hauxv hexit hunmatched hNoStuck
 
 end
 

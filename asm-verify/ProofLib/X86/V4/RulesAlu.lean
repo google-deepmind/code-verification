@@ -202,16 +202,16 @@ private theorem x86LocEnv_writeReg64_ne (rb : X86Regs) (dst : Reg64) (v : BitVec
   cases l with
   | gpr r => have hr : r ≠ dst := fun h => hne (by subst h; rfl)
              simp only [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64]; cases r <;> cases dst <;> first | exact absurd rfl hr | rfl
-  | xmm _ => rfl | flag f => cases f <;> rfl
+  | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 private theorem x86LocEnv_setRFlags_preserves_nonArith (rb : X86Regs) (rf : RFlags) (hdf : rf.df = rb.rflags.df)
     (l : X86Loc) (h : l ≠ .flag .cf ∧ l ≠ .flag .pf ∧ l ≠ .flag .af ∧ l ≠ .flag .zf ∧ l ≠ .flag .sf ∧ l ≠ .flag .of) :
     x86LocEnv (rb.setRFlags rf) l = x86LocEnv rb l := by
-  cases l with | gpr _ | xmm _ => rfl | flag f => cases f <;> simp_all [x86LocEnv, X86Regs.setRFlags]
+  cases l with | gpr _ | xmm _ | ymmHi _ => rfl | flag f => cases f <;> simp_all [x86LocEnv, X86Regs.setRFlags]
 private theorem x86EnvAgrees_agreeExcept_af {locMap : X86LocMap} {env : List Val} {rb' rbF : X86Regs}
     (hag : x86EnvAgrees (killLocMap locMap (.flag .af)) env rb') (hAgr : X86Regs.agreeExcept 0#16 { af := true } rb' rbF) :
     x86EnvAgrees (killLocMap locMap (.flag .af)) env rbF := by
   apply x86EnvAgrees_of_eq_on hag; intro l hSome; apply x86LocEnv_eq_of_agreeExcept hAgr
-  cases l with | gpr _ => simp [agreeExceptPreservesLoc] | xmm _ => rfl | flag f => cases f with | af => simp [killLocMap] at hSome | _ => rfl
+  cases l with | gpr _ => simp [agreeExceptPreservesLoc] | xmm _ | ymmHi _ => rfl | flag f => cases f with | af => simp [killLocMap] at hSome | _ => rfl
 
 local macro "simp_pure" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [evalPureOps, evalCorePureOp, evalBinOp, evalUnOp, evalCmpPred, envGetList,
@@ -287,7 +287,7 @@ private theorem x86EnvAgrees_aluFlags_pure {A : V4Arch X86.SepProp} (ctx : X86L1
   have hEq : aluFlagsLocMap locMap dst xs.length vRes vCf vPf vZf vSf vOf = setLocsMap (shiftLocMap xs.length (killLocMap locMap (.flag .af)))
       [(.gpr dst, vRes), (.flag .cf, vCf), (.flag .pf, vPf), (.flag .zf, vZf), (.flag .sf, vSf), (.flag .of, vOf)] := by
     funext l; cases l with
-    | gpr _ | xmm _ => simp [aluFlagsLocMap, killLocMap, setLocsMap, setLocMap, shiftLocMap]
+    | gpr _ | xmm _ | ymmHi _ => simp [aluFlagsLocMap, killLocMap, setLocsMap, setLocMap, shiftLocMap]
     | flag f => cases f <;> simp [aluFlagsLocMap, killLocMap, setLocsMap, setLocMap, shiftLocMap]
   rw [hEq]; apply x86EnvAgrees_update hKill
   · intro l v hmem; simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
@@ -311,14 +311,15 @@ private theorem l1_rule_alu {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : Bi
     (hFlags : ∀ (rb : X86Regs) (env : List Val), x86EnvAgrees locMap env rb → let e := evalPureOps ctx ops env
       (f rb).2.df = rb.rflags.df ∧ envGet e vRes = .int .w64 (f rb).1 ∧ envGet e vCf = .bool (f rb).2.cf ∧
       envGet e vPf = .bool (f rb).2.pf ∧ envGet e vZf = .bool (f rb).2.zf ∧ envGet e vSf = .bool (f rb).2.sf ∧ envGet e vOf = .bool (f rb).2.of)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (aluFlagsLocMap locMap dst n vRes vCf vPf vZf vSf vOf) ops := by
   subst hn; intro rb env k _; apply l1_start; intro hag; rcases hFlags rb env hag with ⟨hdf, hR, hC, hP, hZ, hS, hO⟩
   have hAg := x86EnvAgrees_aluFlags_pure ctx ops hPure hag dst (f rb).1 (f rb).2 hdf vRes vCf vPf vZf vSf vOf hR hC hP hZ hS hO
   rw [wpOps_pure_eq ctx ops hPure env k]; rcases hUf with rfl | rfl
-  · exact reaches_lift_det (reaches_step_pure_det hext hpos hle15 hdec (heval rb) hdet) hAg rfl
-  · exact reaches_lift_undef (reaches_step_pure hext hpos hle15 hdec (heval rb) hdet) fun _ h => ⟨_, X86.Entails.rfl, x86EnvAgrees_agreeExcept_af hAg h, rfl⟩
+  · exact reaches_lift_det (reaches_step_pure_det hext hpos hle15 hdec (heval rb) hdet hnoHi32) hAg rfl
+  · exact reaches_lift_undef (reaches_step_pure hext hpos hle15 hdec (heval rb) hdet hnoHi32) fun _ h => ⟨_, X86.Entails.rfl, x86EnvAgrees_agreeExcept_af hAg h, rfl⟩
 
 private theorem l1_rule_gpr_det {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {dst : Reg64} {locMap : X86LocMap} {ops : List Op} {n : Nat} {vRes : VarId}
@@ -329,11 +330,12 @@ private theorem l1_rule_gpr_det {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) {pc 
       X86Regs.ofState res.state = rb.writeReg64 dst (f rb) ∧ res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧
       res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
     (hRes : ∀ (rb : X86Regs) (env : List Val), x86EnvAgrees locMap env rb → envGet (evalPureOps ctx ops env) vRes = .int .w64 (f rb))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (setLocMap (shiftLocMap n locMap) (.gpr dst) vRes) ops := by
   subst hn; intro rb env k _; apply l1_start; intro hag; rw [wpOps_pure_eq ctx ops hPure env k]
-  refine reaches_lift_det (reaches_step_pure_det hext hpos hle15 hdec (heval rb) hdet) ?_ rfl
+  refine reaches_lift_det (reaches_step_pure_det hext hpos hle15 hdec (heval rb) hdet hnoHi32) ?_ rfl
   rcases evalPureOps_append ctx ops hPure env with ⟨xs, hlen, heq⟩
   have hr := hRes rb env hag; rw [heq] at hr ⊢; rw [← hlen]; have h1 := x86EnvAgrees_push_list hag xs; intro l id hl
   by_cases hEq : l = .gpr dst

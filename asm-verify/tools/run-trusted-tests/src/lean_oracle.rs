@@ -47,6 +47,7 @@ const CMD_RUN_BATCH: u8 = 0x05;
 const CMD_STEP_EFFECTS: u8 = 0x06;
 const CMD_RUN_BATCH_EFFECTS: u8 = 0x07;
 const CMD_RUN_EFFECTS: u8 = 0x08;
+const CMD_SET_CPU_PROFILE: u8 = 0x09;
 
 /// Serialize a [`CpuState`] (`801` bytes, little-endian) into `buf`.
 pub fn encode_cpu_state(buf: &mut Vec<u8>, state: &CpuState) {
@@ -324,6 +325,54 @@ impl LeanOracle {
         let mut cmd = Command::new(&bin);
         cmd.arg("--serve");
         Self::spawn_with_command(&mut cmd, bin)
+    }
+
+    /// Spawn `diff_eval --serve --cpu-profile <profile>` configured with a specific
+    /// [`crate::host_assumptions::Arm64CpuProfile`].
+    pub fn new_with_cpu_profile(
+        diff_eval_bin: impl AsRef<Path>,
+        profile: &crate::host_assumptions::Arm64CpuProfile,
+    ) -> Result<Self, String> {
+        profile
+            .validate()
+            .map_err(|e| format!("invalid Arm64CpuProfile: {e}"))?;
+        let bin = diff_eval_bin.as_ref().to_path_buf();
+        let mut cmd = Command::new(&bin);
+        cmd.args(["--serve", "--cpu-profile", &profile.to_lean_json().to_string()]);
+        Self::spawn_with_command(&mut cmd, bin)
+    }
+
+    /// Reconfigure the active `Arm64.CpuProfile` on this running `diff_eval --serve` process via
+    /// `CMD_SET_CPU_PROFILE` (`0x09`).
+    pub fn set_cpu_profile(
+        &mut self,
+        profile: &crate::host_assumptions::Arm64CpuProfile,
+    ) -> Result<(), String> {
+        profile
+            .validate()
+            .map_err(|e| format!("invalid Arm64CpuProfile: {e}"))?;
+        let spec = profile.to_lean_json().to_string();
+        self.set_cpu_profile_raw(&spec)
+    }
+
+    /// Send a raw preset name or JSON string over `CMD_SET_CPU_PROFILE` (`0x09`).
+    pub fn set_cpu_profile_raw(&mut self, spec: &str) -> Result<(), String> {
+        self.tx_buf.clear();
+        self.tx_buf.push(CMD_SET_CPU_PROFILE);
+        self.tx_buf.extend_from_slice(spec.as_bytes());
+        let payload = std::mem::take(&mut self.tx_buf);
+        let send_res = self.send_frame(&payload);
+        self.tx_buf = payload;
+        send_res?;
+        let resp = self.recv_frame()?;
+        match resp.first().copied() {
+            Some(0) => Ok(()),
+            Some(_) => Err(format!(
+                "diff_eval --serve rejected CMD_SET_CPU_PROFILE: {}",
+                String::from_utf8_lossy(&resp[1..])
+            )),
+            None => Err("empty response to CMD_SET_CPU_PROFILE".to_string()),
+        }
     }
 
     pub(crate) fn spawn_with_command(
@@ -818,5 +867,97 @@ mod tests {
             }
             other => panic!("expected Ok outcomes from Lean and Sail AdvSIMD FP probe, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_lean_oracle_dynamic_cpu_profile_and_oracle_probing() {
+        use crate::host_assumptions::{
+            Arm64CpuProfile, oracle_probe::probe_arm64_oracle_cpu_profile,
+        };
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("canonicalize repo root");
+        let diff_eval_bin =
+            crate::ensure_diff_eval_bin(&root, None).expect("ensure_diff_eval_bin succeeds");
+        let mut oracle = LeanOracle::new(&diff_eval_bin).expect("LeanOracle::new succeeds");
+
+        let mk_single = |word: u32| TestInput {
+            state: CpuState::new(CODE_BASE, STACK_BASE),
+            code: vec![(CODE_BASE, vec![word])],
+            mem: Vec::new(),
+            mapped: vec![CODE_BASE..(CODE_BASE + 0x1000)],
+            watch: Vec::new(),
+            exit_pc: CODE_BASE + 4,
+            max_steps: 2,
+        };
+
+        // 1. Switch to `baseline`: optional CRC32B & MRS DIT must trap, DCZID_EL0 == 4 (64B).
+        oracle
+            .set_cpu_profile(&Arm64CpuProfile::baseline())
+            .expect("set baseline CpuProfile");
+        assert!(
+            matches!(oracle.run(&mk_single(0x1ac1_4000)), Outcome::Fault { .. }),
+            "CRC32B must fault under baseline CpuProfile"
+        );
+        assert!(
+            matches!(oracle.run(&mk_single(0xd53b_42a0)), Outcome::Fault { .. }),
+            "MRS X0, DIT must fault under baseline CpuProfile"
+        );
+        match oracle.run(&mk_single(0xd53b_00e0)) {
+            Outcome::Ok { state, .. } => assert_eq!(state.x(0), 4, "baseline DCZID_EL0 == 4 (64B)"),
+            other => panic!("expected Ok on MRS DCZID_EL0, got {other:?}"),
+        }
+
+        // 2. Switch to custom 128B granule + CRC32 + DIT profile: both succeed and granules update.
+        let custom = Arm64CpuProfile {
+            zva_granule: 128,
+            cache_line: 128,
+            crc32: true,
+            dit: true,
+            ..Arm64CpuProfile::baseline()
+        };
+        oracle
+            .set_cpu_profile(&custom)
+            .expect("set custom 128B+crc32+dit CpuProfile");
+        assert!(
+            matches!(oracle.run(&mk_single(0x1ac1_4000)), Outcome::Ok { .. }),
+            "CRC32B must succeed when crc32=true"
+        );
+        assert!(
+            matches!(oracle.run(&mk_single(0xd53b_42a0)), Outcome::Ok { .. }),
+            "MRS X0, DIT must succeed when dit=true"
+        );
+        match oracle.run(&mk_single(0xd53b_00e0)) {
+            Outcome::Ok { state, .. } => assert_eq!(state.x(0), 5, "128B DCZID_EL0 == 5"),
+            other => panic!("expected Ok on 128B MRS DCZID_EL0, got {other:?}"),
+        }
+        match oracle.run(&mk_single(0xd53b_0020)) {
+            Outcome::Ok { state, .. } => {
+                assert_eq!(state.x(0), 0x8555_c005, "128B CTR_EL0 == 0x8555c005")
+            }
+            other => panic!("expected Ok on 128B MRS CTR_EL0, got {other:?}"),
+        }
+
+        // 3. Invalid CpuProfile (pmull without aes) must be rejected by diff_eval --serve.
+        let invalid_json = r#"{"base":"baseline","pmull":true}"#;
+        assert!(
+            oracle.set_cpu_profile_raw(invalid_json).is_err(),
+            "CMD_SET_CPU_PROFILE must reject pmull=true without aes=true"
+        );
+
+        // 4. Live oracle feature probing on both Unicorn and Sail produces valid profiles accepted by Lean.
+        let mut uc = unicorn_aarch64::UnicornOracle::new().expect("UnicornOracle::new");
+        let uc_probe = probe_arm64_oracle_cpu_profile(&mut uc).expect("probe Unicorn CpuProfile");
+        oracle
+            .set_cpu_profile(&uc_probe.profile)
+            .expect("apply Unicorn-probed CpuProfile to LeanOracle");
+
+        let mut sail = sail_aarch64::SailOracle::new().expect("SailOracle::new");
+        let sail_probe = probe_arm64_oracle_cpu_profile(&mut sail).expect("probe Sail CpuProfile");
+        oracle
+            .set_cpu_profile(&sail_probe.profile)
+            .expect("apply Sail-probed CpuProfile to LeanOracle");
     }
 }

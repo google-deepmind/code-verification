@@ -567,7 +567,9 @@ pub fn analyze_origin_hints(fn_ir: &V4Fn, param_names: &[Option<String>]) -> Ori
 
         for (si, stmt) in blk.stmts.iter().enumerate() {
             match &stmt.op {
-                Op::Load { w, addr } | Op::LoadAtm { w, addr, .. } => {
+                Op::Load { w, addr }
+                | Op::LoadAtm { w, addr, .. }
+                | Op::LoadExcl { w, addr, .. } => {
                     let slice = make_slice(*addr, w.bytes(), &origins);
                     let fallback = slice
                         .as_ref()

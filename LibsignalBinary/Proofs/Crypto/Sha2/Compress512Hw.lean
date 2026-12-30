@@ -78,9 +78,10 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwLoop (
 
 /-! ## 1. Context, `AbiSpec`, & Byte-Layout Helpers -/
 
-/-- Persistent code and `.rodata` context required by `aarch64_sha3::compress`. -/
+/-- Persistent code, `.rodata`, and `AtomSep.cpuSha512` context required by `aarch64_sha3::compress`. -/
 @[expose] def Aarch64Sha3Ctx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
+  AtomSep.cpuSha512 ∗
   RODataAtomLoaded lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom pl ∗
   Sha512Cst16Ctx pl
 
@@ -192,7 +193,7 @@ private theorem aarch64_sha3_epilogue_add (endPtr kEndPtr : BitVec 64)
   sym_steps to 0x344
   simp only [zipSimdLanes_add64_eq_simdAdd2D, hx8, hq0, hq1, hq2, hq3]
   sym_bind_regs rbOut
-  exact hcont rbOut {} rfl rfl rfl rfl rfl
+  exact Reaches.mono_pre (by sep_perm) (hcont rbOut {} rfl rfl rfl rfl rfl)
 
 attribute [local irreducible]
   packSha512State128 sha512CompressState
@@ -241,7 +242,6 @@ private theorem aarch64_sha3_one_block (bPtr endPtr : BitVec 64) (dqBlk : Dfrac)
   dsimp only [rbMid, p] at h2
   refine Reaches.mono_pre (by sep_perm) (h2 ?_)
   intro v8i v9i v10i v11i
-  dsimp (config := { zeta := true, zetaDelta := false, failIfUnchanged := false }) only []
   rcases hout2 : initHalf2Spec ab4 cd4 ef4 gh4 s0 s1 s2 s3 s4 s5 (w 6) (w 7)
     with ⟨⟨ab8, cd8, ef8, gh8⟩, sInit⟩
   dsimp (config := { zeta := false, zetaDelta := false, failIfUnchanged := false }) only []
@@ -254,7 +254,6 @@ private theorem aarch64_sha3_one_block (bPtr endPtr : BitVec 64) (dqBlk : Dfrac)
   dsimp only [rbIn, blkP, p] at h4
   refine Reaches.mono_pre (by rw [hx9]; sep_perm) (h4 ?_)
   intro v8f v9f v10f v11f v12f v13f
-  dsimp (config := { zeta := true, zetaDelta := false, failIfUnchanged := false }) only []
   rcases hst1 : armv8Sha512InnerIter 0 ((ab8, cd8, ef8, gh8), sInit) with ⟨p1, s1_it⟩
   rcases hst2 : armv8Sha512InnerIter 1 (p1, s1_it) with ⟨p2, s2_it⟩
   rcases hst3 : armv8Sha512InnerIter 2 (p2, s2_it) with ⟨p3, s3_it⟩
@@ -340,7 +339,8 @@ private theorem aarch64_sha3_loop (dqBlk : Dfrac) :
     sym_branch
     have hk := hpost { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) } (hsav.trans {})
     rw [hchunks, List.foldl_cons, List.foldl_nil] at hk
-    exact hk (by dsimp only [StateLoaded]; rw [← hsimd']; exact ⟨rfl, rfl, rfl, rfl⟩)
+    exact Reaches.mono_pre (by sep_perm)
+      (hk (by dsimp only [StateLoaded]; rw [← hsimd']; exact ⟨rfl, rfl, rfl, rfl⟩))
   | rem + 1, bPtr, curBytes, curSt, rb, R, post, hlen, hbnd, hx1, hx8, hx9, hsimd, hpost => by
     have hsplit : ptsTo bPtr dqBlk curBytes =
         (ptsTo bPtr dqBlk (curBytes.take 128) ∗ ptsTo (bPtr + 128#64) dqBlk (curBytes.drop 128)) := by
@@ -421,11 +421,12 @@ theorem aarch64_sha3_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   | succ m =>
     have hext : Aarch64Sha3Ctx pl ⊢
         CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
+        AtomSep.cpuSha512 ∗
         Sha512AllIterK pl ∗ Sha512Cst16PtsTo pl := by
       unfold Aarch64Sha3Ctx
-      exact sepConj_mono_right _ (Entails.trans
+      exact sepConj_mono_right _ (sepConj_mono_right _ (Entails.trans
         (sepConj_mono_left _ (roData_lanon_allIterK pl))
-        (sepConj_mono_right _ (sha512Cst16Ctx_ptsTo pl)))
+        (sepConj_mono_right _ (sha512Cst16Ctx_ptsTo pl))))
     refine Reaches.mono_pre (sepConj_mono_left _ hext) ?_
     rw [show rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } by
           rw [← hx0, ← hx1, ← hx2],

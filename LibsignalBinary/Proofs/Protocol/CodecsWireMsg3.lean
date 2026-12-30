@@ -23,6 +23,7 @@ import GeneratedLean.VDec.ProtoV5SignalMsgComputeMacDecomp
 import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.CryptoHmacInit
 import LibsignalBinary.Proofs.Protocol.CryptoHmac
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SignalMessage::compute_mac` Top-Level Proof (`Protocol.CodecsWireMsg3`)
@@ -39,6 +40,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg3
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded bupd_mono

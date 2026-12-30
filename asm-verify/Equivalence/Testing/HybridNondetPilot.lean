@@ -135,8 +135,8 @@ private theorem nondetAImg_fetches :
 
 /-- Deterministic 11-step execution of `canonBElf`: always writes `'0'` (`0x30#8`) to
     stdout and terminates with exit code `0`. -/
-private def canonB_run {inputs : ProcessInputs} {s0 : State}
-    (hvalid : inputs.Valid) (hload : canonBImg.loadState inputs = .ok s0) :
+private def canonB_run {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid) (hload : canonBImg.loadState inputs cpu = .ok s0) :
     Σ sf : State, DetChain s0 sf 11 ×
       PLift (sf.status = .Exited 0#64 ∧
         sf.trace = [.stdout 0x30#8] ∧
@@ -157,7 +157,7 @@ private def canonB_run {inputs : ProcessInputs} {s0 : State}
   have hf := canonBImg_fetches
   let s1 := (s0.writeReg64 Reg.x3 0x410000#64).advancePC
   let s2 := (s1.writeReg64 Reg.x0 0x30#64).advancePC
-  let s3 := (s2.setMem (s2.mem.write8 0x410000#64 0x30#8)).advancePC
+  let s3 := (s2.storeMem (s2.mem.write8 0x410000#64 0x30#8)).advancePC
   let s4 := (s3.writeReg64 Reg.x0 1#64).advancePC
   let s5 := (s4.writeReg64 Reg.x1 0x410000#64).advancePC
   let s6 := (s5.writeReg64 Reg.x2 1#64).advancePC
@@ -180,7 +180,7 @@ private def canonB_run {inputs : ProcessInputs} {s0 : State}
   have hrun10 : s10.status = .Running := hrun9
   have hpc1 : s1.pc = 0x400104#64 := by rw [pc_writeReg64_adv, hpc0]; decide +kernel
   have hpc2 : s2.pc = 0x400108#64 := by rw [pc_writeReg64_adv, hpc1]; decide +kernel
-  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_setMem_adv, hpc2]; decide +kernel
+  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_storeMem_adv, hpc2]; decide +kernel
   have hpc4 : s4.pc = 0x400110#64 := by rw [pc_writeReg64_adv, hpc3]; decide +kernel
   have hpc5 : s5.pc = 0x400114#64 := by rw [pc_writeReg64_adv, hpc4]; decide +kernel
   have hpc6 : s6.pc = 0x400118#64 := by rw [pc_writeReg64_adv, hpc5]; decide +kernel
@@ -262,10 +262,11 @@ private def canonB_run {inputs : ProcessInputs} {s0 : State}
     have hopen7 : StdoutOpen s7.os.fs := by
       have hfs7 : s7.os.fs = s0.os.fs := rfl
       rw [hfs7, hfs0]; exact stdoutOpen_initFsState _
-    exact step_svc_mod_sve (s := s7) (s1 := s8) (fun sve s' => by
+    exact step_svc_mod_sve (s := s7) (s1 := s8) (fun sve hmov s' => by
       have hrb' : ({ s7 with sve := sve } : State).mem.readBytes pilotBufAddr 1 = [0x30#8] := hrb
       rw [step_write_stdout_iff (s := { s7 with sve := sve }) hrun7 hF hx8 hx0 hx1 hx2
-        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf7) hopen7]
+        (by omega) (by decide +kernel) (by decide +kernel) (pilotBufReady_canRead1 hBuf7) hopen7
+        hIc0 hmov]
       rw [hrb']; simp only [TraceEvent.ofBytes, List.map_cons, List.map_nil]; rfl)
   have hs8 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx8 (pc := 0x400120#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.1
@@ -283,9 +284,9 @@ private def canonB_run {inputs : ProcessInputs} {s0 : State}
     have hx8 : s10.readReg64 Reg.x8 = SYS_EXIT_GROUP := readReg64_writeReg64_eq _ (by decide) _
     have hx0 : s10.readReg64 Reg.x0 = 0#64 := by
       rw [readReg64_writeReg64_ne _ (by decide), readReg64_writeReg64_eq _ (by decide)]
-    exact step_svc_mod_sve (s := s10) (s1 := s11) (fun sve s' => by
+    exact step_svc_mod_sve (s := s10) (s1 := s11) (fun sve hmov s' => by
       have hx0' : ({ s10 with sve := sve } : State).readReg64 Reg.x0 = 0#64 := hx0
-      rw [step_exitGroup_iff (s := { s10 with sve := sve }) hrun10 hF hx8, hx0']
+      rw [step_exitGroup_iff (s := { s10 with sve := sve }) hrun10 hF hx8 hIc8 hmov, hx0']
       rfl)
   refine ⟨s11,
     detChain_cons hrun0 hs0 (detChain_cons hrun1 hs1 (detChain_cons hrun2 hs2
@@ -300,11 +301,11 @@ private def canonB_run {inputs : ProcessInputs} {s0 : State}
 private theorem nondetA_phase1 {s0 : State}
     (hrun0 : s0.status = .Running) (hpc0 : s0.pc = 0x400100#64)
     (hRx0 : PilotRxLoaded nondetAImg s0.mem) (hBuf0 : PilotBufReady s0.mem)
-    (hIc0 : ∀ a, s0.icache a = .synced) (b : BitVec 8) :
+    (hIc0 : ∀ a, s0.icache a = .synced) (hMov0 : s0.sve.pendingMovprfx = none) (b : BitVec 8) :
     ∃ s5 : State, Steps Program.pureMem s0 s5 ∧
       s5.status = .Running ∧ s5.pc = 0x400114#64 ∧
       PilotRxLoaded nondetAImg s5.mem ∧ PilotBufReady s5.mem ∧
-      (∀ a, s5.icache a = .synced) ∧
+      (∀ a, s5.icache a = .synced) ∧ s5.sve.pendingMovprfx = none ∧
       s5.mem.read8 pilotBufAddr = b ∧ s5.os = s0.os := by
   have hf := nondetAImg_fetches
   let s1 := (s0.writeReg64 Reg.x0 0x410000#64).advancePC
@@ -334,19 +335,19 @@ private theorem nondetA_phase1 {s0 : State}
   have hstep0 : Step Program.pureMem s0 s1 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx0 (pc := 0x400100#64) (by decide +kernel) (by decide +kernel)).trans hf.1
     rw [← hpc0] at hF
-    rw [step_pure_iff hrun0 hF (by decide), exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
+    rw [step_pure_iff hrun0 hF (by decide) hIc0 hMov0, exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
   have hstep1 : Step Program.pureMem s1 s2 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx1 (pc := 0x400104#64) (by decide +kernel) (by decide +kernel)).trans hf.2.1
     rw [← hpc1] at hF
-    rw [step_pure_iff hrun1 hF (by decide), exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
+    rw [step_pure_iff hrun1 hF (by decide) hIc0 hMov0, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
   have hstep2 : Step Program.pureMem s2 s3 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx2 (pc := 0x400108#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.1
     rw [← hpc2] at hF
-    rw [step_pure_iff hrun2 hF (by decide), exec_movz_x_eq _ _ _ _ 0#64 (by decide +kernel)]
+    rw [step_pure_iff hrun2 hF (by decide) hIc0 hMov0, exec_movz_x_eq _ _ _ _ 0#64 (by decide +kernel)]
   have hstep3 : Step Program.pureMem s3 s4 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx3 (pc := 0x40010c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.1
     rw [← hpc3] at hF
-    rw [step_pure_iff hrun3 hF (by decide), exec_movz_x_eq _ _ _ _ 278#64 (by decide +kernel)]
+    rw [step_pure_iff hrun3 hF (by decide) hIc0 hMov0, exec_movz_x_eq _ _ _ _ 278#64 (by decide +kernel)]
   have hstep4 : Step Program.pureMem s4 s5 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx4 (pc := 0x400110#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.1
     rw [← hpc4] at hF
@@ -359,24 +360,24 @@ private theorem nondetA_phase1 {s0 : State}
           readReg64_writeReg64_eq _ (by decide)]
     have hx2 : s4.readReg64 Reg.x2 = 0#64 := by
       rw [readReg64_writeReg64_ne _ (by decide), readReg64_writeReg64_eq _ (by decide)]
-    rw [step_getrandom1_iff hrun4 hF hx8 hx0 hx1 hx2 (pilotBufReady_canWrite1 hBuf4)]
-    exact ⟨b, s4.sve, rfl, rfl⟩
+    rw [step_getrandom1_iff hrun4 hF hx8 hx0 hx1 hx2 (pilotBufReady_canWrite1 hBuf4) hIc0 hMov0]
+    exact ⟨b, s4.sve, rfl, hMov0, rfl⟩
   have hread5 : s5.mem.read8 pilotBufAddr = b := by
     rw [wrapSvcState_read8_of_rw hBuf4.1]
     exact read8_write8_eq s4.mem pilotBufAddr b
   exact ⟨s5, .step hstep0 (.step hstep1 (.step hstep2 (.step hstep3 (.step hstep4 (.refl s5))))),
-    hrun5, hpc5, hRx5, hBuf5, icache_synced_wrapSvc hIc0 hIc0, hread5, rfl⟩
+    hrun5, hpc5, hRx5, hBuf5, icache_synced_wrapSvc hIc0 hIc0, hMov0, hread5, rfl⟩
 
 /-- Phase 2 of `nondetAElf` (steps 5–9): loads `b`, masks bit 0, adds `'0'`, stores `outByte`. -/
 private theorem nondetA_phase2 {s5 : State} {b : BitVec 8}
     (hrun5 : s5.status = .Running) (hpc5 : s5.pc = 0x400114#64)
     (hRx5 : PilotRxLoaded nondetAImg s5.mem) (hBuf5 : PilotBufReady s5.mem)
-    (hIc5 : ∀ a, s5.icache a = .synced)
+    (hIc5 : ∀ a, s5.icache a = .synced) (hMov5 : s5.sve.pendingMovprfx = none)
     (hread5 : s5.mem.read8 pilotBufAddr = b) :
     ∃ s10 : State, Steps Program.pureMem s5 s10 ∧
       s10.status = .Running ∧ s10.pc = 0x400128#64 ∧
       PilotRxLoaded nondetAImg s10.mem ∧ PilotBufReady s10.mem ∧
-      (∀ a, s10.icache a = .synced) ∧
+      (∀ a, s10.icache a = .synced) ∧ s10.sve.pendingMovprfx = none ∧
       s10.mem.read8 pilotBufAddr = 0x30#8 + (b &&& 1#8) ∧ s10.os = s5.os := by
   have hf := nondetAImg_fetches
   let outByte : BitVec 8 := 0x30#8 + (b &&& 1#8)
@@ -384,7 +385,7 @@ private theorem nondetA_phase2 {s5 : State} {b : BitVec 8}
   let s7 := (s6.writeReg64 Reg.x0 (b.zeroExtend 64)).advancePC
   let s8 := (s7.writeReg64 Reg.x0 (b.zeroExtend 64 &&& 1#64)).advancePC
   let s9 := (s8.writeReg64 Reg.x0 ((b.zeroExtend 64 &&& 1#64) + 0x30#64)).advancePC
-  let s10 := (s9.setMem (s9.mem.write8 pilotBufAddr outByte)).advancePC
+  let s10 := (s9.storeMem (s9.mem.write8 pilotBufAddr outByte)).advancePC
   have hrun6 : s6.status = .Running := hrun5
   have hrun7 : s7.status = .Running := hrun6
   have hrun8 : s8.status = .Running := hrun7
@@ -394,7 +395,7 @@ private theorem nondetA_phase2 {s5 : State} {b : BitVec 8}
   have hpc7 : s7.pc = 0x40011c#64 := by rw [pc_writeReg64_adv, hpc6]; decide +kernel
   have hpc8 : s8.pc = 0x400120#64 := by rw [pc_writeReg64_adv, hpc7]; decide +kernel
   have hpc9 : s9.pc = 0x400124#64 := by rw [pc_writeReg64_adv, hpc8]; decide +kernel
-  have hpc10 : s10.pc = 0x400128#64 := by rw [pc_setMem_adv, hpc9]; decide +kernel
+  have hpc10 : s10.pc = 0x400128#64 := by rw [pc_storeMem_adv, hpc9]; decide +kernel
   have hRx6 : PilotRxLoaded nondetAImg s6.mem := hRx5
   have hRx7 : PilotRxLoaded nondetAImg s7.mem := hRx6
   have hRx8 : PilotRxLoaded nondetAImg s8.mem := hRx7
@@ -407,23 +408,23 @@ private theorem nondetA_phase2 {s5 : State} {b : BitVec 8}
   have hstep5 : Step Program.pureMem s5 s6 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx5 (pc := 0x400114#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.1
     rw [← hpc5] at hF
-    rw [step_pure_iff hrun5 hF (by decide), exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
+    rw [step_pure_iff hrun5 hF (by decide) hIc5 hMov5, exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
   have hstep6 : Step Program.pureMem s6 s7 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx6 (pc := 0x400118#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.1
     rw [← hpc6] at hF
     have hx3 : s6.readReg64 Reg.x3 + 0#64 = pilotBufAddr := by
       rw [readReg64_writeReg64_eq _ (by decide), BitVec.add_zero]; rfl
-    rw [step_pure_iff hrun6 hF (by decide),
+    rw [step_pure_iff hrun6 hF (by decide) hIc5 hMov5,
       exec_ldrb_imm _ _ _ _ (by decide) (by rw [hx3]; exact pilotBufReady_canRead1 hBuf6)]
     rw [hx3, show s6.mem.read8 pilotBufAddr = b from hread5]
   have hstep7 : Step Program.pureMem s7 s8 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx7 (pc := 0x40011c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.1
-    rw [← hpc7] at hF; rw [step_pure_iff hrun7 hF (by decide), exec_and_x0_1]
+    rw [← hpc7] at hF; rw [step_pure_iff hrun7 hF (by decide) hIc5 hMov5, exec_and_x0_1]
     rw [readReg64_writeReg64_eq _ (by decide)]
   have hstep8 : Step Program.pureMem s8 s9 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx8 (pc := 0x400120#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.1
     rw [← hpc8] at hF
-    rw [step_pure_iff hrun8 hF (by decide), exec_add_imm_x_eq _ _ _ _ _ 0x30#64 (by decide +kernel)]
+    rw [step_pure_iff hrun8 hF (by decide) hIc5 hMov5, exec_add_imm_x_eq _ _ _ _ _ 0x30#64 (by decide +kernel)]
     rw [readReg64_writeReg64_eq _ (by decide)]
   have hstep9 : Step Program.pureMem s9 s10 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx9 (pc := 0x400124#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.1
@@ -445,18 +446,18 @@ private theorem nondetA_phase2 {s5 : State} {b : BitVec 8}
       have h30 : (0x30#64 : BitVec 64).toNat = 0x30 := by decide +kernel
       have h30_8 : (0x30#8 : BitVec 8).toNat = 0x30 := by decide
       rw [h30, h30_8]; omega
-    rw [step_pure_iff hrun9 hF (by decide),
+    rw [step_pure_iff hrun9 hF (by decide) hIc5 hMov5,
       exec_strb_imm _ _ _ _ (by decide) (by rw [hx3]; exact pilotBufReady_canWrite1 hBuf9)]
     rw [hx3, hx0]
   have hread10 : s10.mem.read8 pilotBufAddr = outByte := read8_write8_eq s9.mem pilotBufAddr outByte
   exact ⟨s10, .step hstep5 (.step hstep6 (.step hstep7 (.step hstep8 (.step hstep9 (.refl s10))))),
-    hrun10, hpc10, hRx10, hBuf10, hIc5, hread10, rfl⟩
+    hrun10, hpc10, hRx10, hBuf10, hIc5, hMov5, hread10, rfl⟩
 
 /-- Phase 3 of `nondetAElf` (steps 10–17): `SYS_WRITE` of `outByte` followed by `SYS_EXIT_GROUP 0`. -/
 private theorem nondetA_phase3 {s10 : State} {outByte : BitVec 8}
     (hrun10 : s10.status = .Running) (hpc10 : s10.pc = 0x400128#64)
     (hRx10 : PilotRxLoaded nondetAImg s10.mem) (hBuf10 : PilotBufReady s10.mem)
-    (hIc10 : ∀ a, s10.icache a = .synced)
+    (hIc10 : ∀ a, s10.icache a = .synced) (hMov10 : s10.sve.pendingMovprfx = none)
     (hread10 : s10.mem.read8 pilotBufAddr = outByte)
     (hopen10 : StdoutOpen s10.os.fs) :
     ∃ s18 : State, Steps Program.pureMem s10 s18 ∧
@@ -499,19 +500,19 @@ private theorem nondetA_phase3 {s10 : State} {outByte : BitVec 8}
   have hstep10 : Step Program.pureMem s10 s11 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx10 (pc := 0x400128#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc10] at hF
-    rw [step_pure_iff hrun10 hF (by decide), exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
+    rw [step_pure_iff hrun10 hF (by decide) hIc10 hMov10, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
   have hstep11 : Step Program.pureMem s11 s12 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx11 (pc := 0x40012c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc11] at hF
-    rw [step_pure_iff hrun11 hF (by decide), exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
+    rw [step_pure_iff hrun11 hF (by decide) hIc10 hMov10, exec_movz_x_eq _ _ _ _ 0x410000#64 (by decide +kernel)]
   have hstep12 : Step Program.pureMem s12 s13 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx12 (pc := 0x400130#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc12] at hF
-    rw [step_pure_iff hrun12 hF (by decide), exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
+    rw [step_pure_iff hrun12 hF (by decide) hIc10 hMov10, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
   have hstep13 : Step Program.pureMem s13 s14 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx13 (pc := 0x400134#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc13] at hF
-    rw [step_pure_iff hrun13 hF (by decide), exec_movz_x_eq _ _ _ _ 64#64 (by decide +kernel)]
+    rw [step_pure_iff hrun13 hF (by decide) hIc10 hMov10, exec_movz_x_eq _ _ _ _ 64#64 (by decide +kernel)]
   have hstep14 : Step Program.pureMem s14 s15 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx14 (pc := 0x400138#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc14] at hF
@@ -530,25 +531,25 @@ private theorem nondetA_phase3 {s10 : State} {outByte : BitVec 8}
       have hfs14 : s14.os.fs = s10.os.fs := rfl
       rw [hfs14]; exact hopen10
     rw [step_write_stdout_iff hrun14 hF hx8 hx0 hx1 hx2 (by omega) (by decide +kernel) (by decide +kernel)
-      (pilotBufReady_canRead1 hBuf14) hopen14]
+      (pilotBufReady_canRead1 hBuf14) hopen14 hIc10 hMov10]
     rw [hrb]; simp only [TraceEvent.ofBytes, List.map_cons, List.map_nil]
-    exact ⟨s14.sve, rfl, rfl⟩
+    exact ⟨s14.sve, rfl, hMov10, rfl⟩
   have hstep15 : Step Program.pureMem s15 s16 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx15 (pc := 0x40013c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc15] at hF
-    rw [step_pure_iff hrun15 hF (by decide), exec_movz_x_eq _ _ _ _ 0#64 (by decide +kernel)]
+    rw [step_pure_iff hrun15 hF (by decide) hIc15 hMov10, exec_movz_x_eq _ _ _ _ 0#64 (by decide +kernel)]
   have hstep16 : Step Program.pureMem s16 s17 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx16 (pc := 0x400140#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [← hpc16] at hF
-    rw [step_pure_iff hrun16 hF (by decide), exec_movz_x_eq _ _ _ _ 94#64 (by decide +kernel)]
+    rw [step_pure_iff hrun16 hF (by decide) hIc15 hMov10, exec_movz_x_eq _ _ _ _ 94#64 (by decide +kernel)]
   have hstep17 : Step Program.pureMem s17 s18 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx17 (pc := 0x400144#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     rw [← hpc17] at hF
     have hx8 : s17.readReg64 Reg.x8 = SYS_EXIT_GROUP := readReg64_writeReg64_eq _ (by decide) _
     have hx0 : s17.readReg64 Reg.x0 = 0#64 := by
       rw [readReg64_writeReg64_ne _ (by decide), readReg64_writeReg64_eq _ (by decide)]
-    rw [step_exitGroup_iff hrun17 hF hx8, hx0]
-    exact ⟨s17.sve, rfl, rfl⟩
+    rw [step_exitGroup_iff hrun17 hF hx8 hIc15 hMov10, hx0]
+    exact ⟨s17.sve, rfl, hMov10, rfl⟩
   exact ⟨s18,
     .step hstep10 (.step hstep11 (.step hstep12 (.step hstep13 (.step hstep14 (.step hstep15
       (.step hstep16 (.step hstep17 (.refl s18)))))))),
@@ -556,8 +557,8 @@ private theorem nondetA_phase3 {s10 : State} {outByte : BitVec 8}
 
 /-- Angelic 18-step execution of `nondetAElf` parameterized by the chosen random byte `b : BitVec 8`
     returned by `SYS_GETRANDOM`: outputs `0x30 + (b &&& 1)` (`'0'` or `'1'`) and exits `0`. -/
-private theorem nondetA_run {inputs : ProcessInputs} {s0 : State}
-    (hvalid : inputs.Valid) (hload : nondetAImg.loadState inputs = .ok s0) (b : BitVec 8) :
+private theorem nondetA_run {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid) (hload : nondetAImg.loadState inputs cpu = .ok s0) (b : BitVec 8) :
     ∃ sf : State, Steps Program.pureMem s0 sf ∧
       sf.status = .Exited 0#64 ∧
       sf.trace = [.stdout (0x30#8 + (b &&& 1#8))] ∧
@@ -571,18 +572,19 @@ private theorem nondetA_run {inputs : ProcessInputs} {s0 : State}
   have hRx0 : PilotRxLoaded nondetAImg s0.mem := pilotRxLoaded_of_segments hCells
   have hBuf0 : PilotBufReady s0.mem := pilotBufReady_of_segments hCells nondetAImg_props.2.2.2
   have hIc0 : ∀ a, s0.icache a = .synced := _root_.AtomSep.loadState_icache_of_eq hload rfl
+  have hMov0 : s0.sve.pendingMovprfx = none := _root_.AtomSep.loadState_pendingMovprfx_of_eq hload rfl
   have hrun0 : s0.status = .Running := hp.2.1
   have hpc0 : s0.pc = 0x400100#64 := hp.2.2.1.trans nondetAImg_props.2.1
   have hfs0 : s0.os.fs = initFsState inputs := hp.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have htr0 : s0.trace = [] := hp.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  obtain ⟨s5, hSt1, hrun5, hpc5, hRx5, hBuf5, hIc5, hread5, hos5⟩ :=
-    nondetA_phase1 hrun0 hpc0 hRx0 hBuf0 hIc0 b
-  obtain ⟨s10, hSt2, hrun10, hpc10, hRx10, hBuf10, hIc10, hread10, hos10⟩ :=
-    nondetA_phase2 hrun5 hpc5 hRx5 hBuf5 hIc5 hread5
+  obtain ⟨s5, hSt1, hrun5, hpc5, hRx5, hBuf5, hIc5, hMov5, hread5, hos5⟩ :=
+    nondetA_phase1 hrun0 hpc0 hRx0 hBuf0 hIc0 hMov0 b
+  obtain ⟨s10, hSt2, hrun10, hpc10, hRx10, hBuf10, hIc10, hMov10, hread10, hos10⟩ :=
+    nondetA_phase2 hrun5 hpc5 hRx5 hBuf5 hIc5 hMov5 hread5
   have hopen10 : StdoutOpen s10.os.fs := by
     rw [hos10, hos5, hfs0]; exact stdoutOpen_initFsState _
   obtain ⟨s18, hSt3, hEx18, hos18⟩ :=
-    nondetA_phase3 hrun10 hpc10 hRx10 hBuf10 hIc10 hread10 hopen10
+    nondetA_phase3 hrun10 hpc10 hRx10 hBuf10 hIc10 hMov10 hread10 hopen10
   refine ⟨s18, steps_trans (steps_trans hSt1 hSt2) hSt3, hEx18, ?_, ?_⟩
   · change s18.os.trace = [.stdout (0x30#8 + (b &&& 1#8))]
     rw [hos18, hos10, hos5]
@@ -597,17 +599,17 @@ public theorem pilot1_nondet_refines_scaled :
       (MemLimit.scaled 1 0) := by
   refine elfInteractiveRefines_of_hybridSim traceMonotone_pureMem
     nondetAImg canonBImg nondetAElf_parse canonBElf_parse ?_
-  intro inputs hvalid
+  intro cpu _ inputs hvalid _
   have hbrkA : nondetAImg.brkStart.toNat ≤ STACK_BASE_MIN := by
     rw [nondetAImg_props.2.2.1]; decide +kernel
   have hbrkB : canonBImg.brkStart.toNat ≤ STACK_BASE_MIN := by
     rw [canonBImg_props.2.2.1]; decide +kernel
-  obtain ⟨s0A, hLoadA⟩ := loadState_ok_of_valid nondetAImg_props.1 hbrkA hvalid
+  obtain ⟨s0A, hLoadA⟩ := loadState_ok_of_valid nondetAImg_props.1 hbrkA hvalid cpu
   refine ⟨s0A, hLoadA, inputs.init.physMemAvail,
     by change inputs.init.physMemAvail ≤ 1 * inputs.init.physMemAvail + 0; omega,
     fun mB _ => ?_⟩
   have hvalidB := withPhysMem_valid hvalid mB
-  obtain ⟨s0B, hLoadB⟩ := loadState_ok_of_valid canonBImg_props.1 hbrkB hvalidB
+  obtain ⟨s0B, hLoadB⟩ := loadState_ok_of_valid canonBImg_props.1 hbrkB hvalidB cpu
   refine ⟨s0B, hLoadB, ?_, ?_⟩
   · rcases canonB_run hvalidB hLoadB with ⟨sfB, cB, ⟨hExB, _, _⟩⟩
     exact cB.noWrong (exited_no_step hExB) (not_isWrongState_exited hExB)
@@ -639,14 +641,16 @@ public theorem pilot1_not_symmetric_equiv :
   rintro ⟨imgB, imgA, hPB, hPA, hAll⟩
   rw [canonBElf_parse] at hPB; injection hPB with hB; subst hB
   rw [nondetAElf_parse] at hPA; injection hPA with hA; subst hA
-  rcases hAll pilotWitnessInputs pilotWitnessInputs_valid with ⟨s0B, hLoadB, minA, _, hForAll⟩
+  rcases hAll .baseline (by decide) pilotWitnessInputs pilotWitnessInputs_valid (by decide) with
+    ⟨s0B, hLoadB, minA, _, hForAll⟩
   rcases hForAll minA (Nat.le_refl minA) with ⟨s0A, hLoadA, _, hRef⟩
   have hvalidA := withPhysMem_valid pilotWitnessInputs_valid minA
   rcases canonB_run pilotWitnessInputs_valid hLoadB with ⟨sfB, cB, ⟨hExB, hTrB, _⟩⟩
-  have hBNoW := cB.noWrong (obs := Observer.stdio) (exited_no_step hExB) (not_isWrongState_exited hExB)
+  have hMovB : s0B.sve.pendingMovprfx = none := _root_.AtomSep.loadState_pendingMovprfx_of_eq hLoadB rfl
+  have hBNoW := cB.noWrong (obs := Observer.stdio) (exited_no_step hExB) (not_isWrongState_exited hExB) hMovB
   have hBNoO : ∀ tr, ¬ HasBehavior Observer.stdio s0B (.oom tr) := by
     rintro tr ⟨u, hSt, hOom, _⟩
-    rcases cB.reachable_mem (fun sve => exited_no_step (s := { sfB with sve := sve }) hExB) hSt with ⟨i, sve, rfl⟩
+    rcases cB.reachable_mem (fun sve => exited_no_step (s := { sfB with sve := sve }) hExB) hSt hMovB with ⟨i, sve, _, rfl⟩
     by_cases hlt : i.1 < 11
     · have hrun := (cB.hstep ⟨i.1, hlt⟩).1
       change (cB.states i).status = .OutOfMemory at hOom
@@ -663,7 +667,7 @@ public theorem pilot1_not_symmetric_equiv :
     ⟨sfA, ProcessOutcome.ofOsState 0#64 sfA.os, hStA, terminated_of_exited hExA, rfl, rfl⟩
   have hBehB := hSub _ hBehA
   rcases hBehB with ⟨uB, _, hStB, hTB, hTrEq, _⟩
-  rcases cB.reachable_mem (fun sve => exited_no_step (s := { sfB with sve := sve }) hExB) hStB with ⟨i, sve, rfl⟩
+  rcases cB.reachable_mem (fun sve => exited_no_step (s := { sfB with sve := sve }) hExB) hStB hMovB with ⟨i, sve, _, rfl⟩
   by_cases hlt : i.1 < 11
   · have hrun : (cB.states i).status = .Running := (cB.hstep ⟨i.1, hlt⟩).1
     rcases hTB with ⟨_, hS, _⟩ | ⟨_, hS, _⟩

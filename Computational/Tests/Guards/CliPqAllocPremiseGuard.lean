@@ -17,9 +17,9 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 
 **Checked by Lean.** Compile-time guard in `ComputationalTests` (`Computational/Tests.lean`, built
 by default `lake build`) pinning:
-* `Program.pureMem` configuration (`Program.pureMem = CpuProgram.mk Syscall.standard`, pinning that
-  `CpuProgram` carries only the single `svc` field with zero override/extern/stub/code hook fields,
-  `Program.pureMem.svc = Syscall.standard`, `Program.pureMem = Program.linux`, and
+* `Program.pureMem` configuration (`Program.pureMem = CpuProgram.mk Syscall.standard .multiThread`,
+  pinning that `CpuProgram` carries only `svc` and `threading` with zero override/extern/stub/code
+  hook fields, `Program.pureMem.svc = Syscall.standard`, `Program.pureMem = Program.linux`, and
   `Program.pureMem.fetchMem` decodes directly from executable memory).
 * `outcomeOrExcusedAbort_ok_branch_nonvacuous_guard`,
   `outcomeOrExcusedAbort_exc_branch_nonvacuous_guard`,
@@ -53,10 +53,11 @@ theorem pureMem_svc_eq_standard_guard :
     Program.pureMem.svc = Syscall.standard :=
   rfl
 
-/-- Pins both `Program.pureMem.svc = Syscall.standard` and that `CpuProgram` has only a single
-    field (no `overrides`, `externs`, `stubs`, or synthetic `code` hook fields). -/
+/-- Pins `Program.pureMem.svc = Syscall.standard`, `Program.pureMem.threading = .multiThread`, and
+    that `CpuProgram` has only those two fields (no `overrides`, `externs`, `stubs`, or synthetic
+    `code` hook fields). -/
 theorem pureMem_mk_singleton_guard :
-    Program.pureMem = CpuProgram.mk Syscall.standard :=
+    Program.pureMem = CpuProgram.mk Syscall.standard .multiThread :=
   rfl
 
 theorem pureMem_eq_linux_guard :

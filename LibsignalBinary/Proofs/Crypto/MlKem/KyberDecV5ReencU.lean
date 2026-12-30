@@ -40,6 +40,10 @@ import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedMulBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SimdBridgesWave4
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.RflKernel
+meta import Lean
 
 /-!
 # Wave 4C Phase 7 (`b288..b332` → `b333`): `kyber_decapsulate` `u'` + `ct1'` (ProofLib V5)
@@ -68,6 +72,68 @@ set_option maxHeartbeats 400000
 set_option maxRecDepth 4096
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecV5ReencU
+
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.RflKernel
+
+private theorem list_drop_eq_cons {α : Type _} {l : List α} {k : Nat} (h : k < l.length) :
+    l.drop k = l[k] :: l.drop (k + 1) := by
+  induction l generalizing k with
+  | nil => cases h
+  | cons _ _ ih =>
+      cases k with
+      | zero => rfl
+      | succ m => exact ih (Nat.lt_of_succ_lt_succ h)
+
+private theorem list_eq_14_cons {α : Type _} (l : List α) (h : 14 ≤ l.length) :
+    ∃ v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 rest,
+      l = v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: rest := by
+  let g (k : Nat) (hk : k < 14) : α := l[k]'(Nat.lt_of_lt_of_le hk h)
+  have s : ∀ k, (hk : k < 14) → l.drop k = g k hk :: l.drop (k + 1) :=
+    fun _ hk => list_drop_eq_cons (Nat.lt_of_lt_of_le hk h)
+  refine ⟨g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide), g 4 (by decide),
+    g 5 (by decide), g 6 (by decide), g 7 (by decide), g 8 (by decide), g 9 (by decide),
+    g 10 (by decide), g 11 (by decide), g 12 (by decide), g 13 (by decide), l.drop 14, ?_⟩
+  change l.drop 0 = _
+  rw [s 0 (by decide), s 1 (by decide), s 2 (by decide), s 3 (by decide), s 4 (by decide),
+      s 5 (by decide), s 6 (by decide), s 7 (by decide), s 8 (by decide), s 9 (by decide),
+      s 10 (by decide), s 11 (by decide), s 12 (by decide), s 13 (by decide)]
+
+private theorem list_eq_17 {α : Type _} (l : List α) (h : l.length = 17) :
+    ∃ s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16,
+      l = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16] := by
+  have hLe : 17 ≤ l.length := Nat.le_of_eq h.symm
+  let g (k : Nat) (hk : k < 17) : α := l[k]'(Nat.lt_of_lt_of_le hk hLe)
+  have s : ∀ k, (hk : k < 17) → l.drop k = g k hk :: l.drop (k + 1) :=
+    fun _ hk => list_drop_eq_cons (Nat.lt_of_lt_of_le hk hLe)
+  refine ⟨g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide), g 4 (by decide),
+    g 5 (by decide), g 6 (by decide), g 7 (by decide), g 8 (by decide), g 9 (by decide),
+    g 10 (by decide), g 11 (by decide), g 12 (by decide), g 13 (by decide), g 14 (by decide),
+    g 15 (by decide), g 16 (by decide), ?_⟩
+  change l.drop 0 = _
+  rw [s 0 (by decide), s 1 (by decide), s 2 (by decide), s 3 (by decide), s 4 (by decide),
+      s 5 (by decide), s 6 (by decide), s 7 (by decide), s 8 (by decide), s 9 (by decide),
+      s 10 (by decide), s 11 (by decide), s 12 (by decide), s 13 (by decide), s 14 (by decide),
+      s 15 (by decide), s 16 (by decide), List.drop_eq_nil_of_le (Nat.le_of_eq h)]
+
+private theorem list_eq_23_cons {α : Type _} (l : List α) (h : 23 ≤ l.length) :
+    ∃ v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 : α,
+      l = v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 ::
+          v12 :: v13 :: v14 :: v15 :: v16 :: v17 :: v18 :: v19 :: v20 :: v21 :: v22 :: l.drop 23 := by
+  let g (k : Nat) (hk : k < 23) : α := l[k]'(Nat.lt_of_lt_of_le hk h)
+  have s : ∀ k, (hk : k < 23) → l.drop k = g k hk :: l.drop (k + 1) :=
+    fun _ hk => list_drop_eq_cons (Nat.lt_of_lt_of_le hk h)
+  refine ⟨g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide), g 4 (by decide),
+    g 5 (by decide), g 6 (by decide), g 7 (by decide), g 8 (by decide), g 9 (by decide),
+    g 10 (by decide), g 11 (by decide), g 12 (by decide), g 13 (by decide), g 14 (by decide),
+    g 15 (by decide), g 16 (by decide), g 17 (by decide), g 18 (by decide), g 19 (by decide),
+    g 20 (by decide), g 21 (by decide), g 22 (by decide), ?_⟩
+  change l.drop 0 = _
+  rw [s 0 (by decide), s 1 (by decide), s 2 (by decide), s 3 (by decide), s 4 (by decide),
+      s 5 (by decide), s 6 (by decide), s 7 (by decide), s 8 (by decide), s 9 (by decide),
+      s 10 (by decide), s 11 (by decide), s 12 (by decide), s 13 (by decide), s 14 (by decide),
+      s 15 (by decide), s 16 (by decide), s 17 (by decide), s 18 (by decide), s 19 (by decide),
+      s 20 (by decide), s 21 (by decide), s 22 (by decide)]
 
 open _root_.Arm64 _root_.Arm64.Process
 open AtomSep (
@@ -1082,19 +1148,73 @@ private def stepInvPure (p : CorePureOp) (args : List InvVal) : Option InvVal :=
       if Nat.blt k.toNat 512 then some (.uPtr (off + k.toNat)) else none
   | _, _ => none
 
+private def InvVal.asVec? : InvVal → Option InvExpr
+  | .vec e => some e
+  | _ => none
+
+private theorem InvVal.asVec?_some {v : InvVal} {e : InvExpr} (h : v.asVec? = some e) : v = .vec e := by
+  cases v <;> cases h; rfl
+
+private def invRaw1 (f : InvExpr → InvExpr) : List InvVal → Option InvVal
+  | [a] => a.asVec?.map fun x => .vec (f x)
+  | _ => none
+
+private def invRaw2 (f : InvExpr → InvExpr → InvExpr) : List InvVal → Option InvVal
+  | [a, b] => a.asVec?.bind fun x => b.asVec?.map fun y => .vec (f x y)
+  | _ => none
+
+private def invRaw3 (f : InvExpr → InvExpr → InvExpr → InvExpr) : List InvVal → Option InvVal
+  | [d, a, b] => d.asVec?.bind fun x => a.asVec?.bind fun y => b.asVec?.map fun z => .vec (f x y z)
+  | _ => none
+
+private def invRawDup16 : List InvVal → Option InvVal
+  | [.c64 c] => some (.vec (.dup16 (c.truncate 16)))
+  | _ => none
+
+private def invRawOrr : List InvVal → Option InvVal
+  | [.vec a, .vec b] => if a.beq b then some (.vec a) else none
+  | [.s128 i, .s128 j] => if Nat.beq i j then some (.s128 i) else none
+  | _ => none
+
+private theorem invRaw1_some {f : InvExpr → InvExpr} {args : List InvVal} {v : InvVal}
+    (h : invRaw1 f args = some v) : ∃ x, args = [.vec x] ∧ v = .vec (f x) := by
+  match args with
+  | [a] =>
+      simp only [invRaw1, Option.map_eq_some_iff] at h
+      rcases h with ⟨x, hx, rfl⟩
+      exact ⟨x, by rw [InvVal.asVec?_some hx], rfl⟩
+  | [] | _ :: _ :: _ => cases h
+
+private theorem invRaw2_some {f : InvExpr → InvExpr → InvExpr} {args : List InvVal} {v : InvVal}
+    (h : invRaw2 f args = some v) : ∃ x y, args = [.vec x, .vec y] ∧ v = .vec (f x y) := by
+  match args with
+  | [a, b] =>
+      simp only [invRaw2, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      rcases h with ⟨x, hx, y, hy, rfl⟩
+      exact ⟨x, y, by rw [InvVal.asVec?_some hx, InvVal.asVec?_some hy], rfl⟩
+  | [] | [_] | _ :: _ :: _ :: _ => cases h
+
+private theorem invRaw3_some {f : InvExpr → InvExpr → InvExpr → InvExpr} {args : List InvVal} {v : InvVal}
+    (h : invRaw3 f args = some v) : ∃ x y z, args = [.vec x, .vec y, .vec z] ∧ v = .vec (f x y z) := by
+  match args with
+  | [d, a, b] =>
+      simp only [invRaw3, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      rcases h with ⟨x, hx, y, hy, z, hz, rfl⟩
+      exact ⟨x, y, z, by rw [InvVal.asVec?_some hx, InvVal.asVec?_some hy, InvVal.asVec?_some hz], rfl⟩
+  | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => cases h
+
 private def stepInvRaw (id : RawId) (args : List InvVal) : Option InvVal :=
-  match id, args with
-  | 5153, [.c64 c] => some (.vec (.dup16 (c.truncate 16)))
-  | 816, [.vec a, .vec b] => some (.vec (foldAdd a b))
-  | 944, [.vec a, .vec b] => some (.vec (foldSub a b))
-  | 819, [.vec a, .vec b] => some (.vec (.mul a b))
-  | 822, [.vec a, .vec b] => some (.vec (.sqdmulh a b))
-  | 818, [.vec d, .vec a, .vec b] => some (.vec (foldMla d a b))
-  | 835, [.vec a, .vec b] => if a.beq b then some (.vec a) else none
-  | 835, [.s128 i, .s128 j] => if Nat.beq i j then some (.s128 i) else none
-  | 25568, [.vec a] => some (.vec (.sshr1 a))
-  | 25248, [.vec a] => some (.vec (.sshr11 a))
-  | _, _ => none
+  match id with
+  | 5153 => invRawDup16 args
+  | 816 => invRaw2 foldAdd args
+  | 944 => invRaw2 foldSub args
+  | 819 => invRaw2 .mul args
+  | 822 => invRaw2 .sqdmulh args
+  | 818 => invRaw3 foldMla args
+  | 835 => invRawOrr args
+  | 25568 => invRaw1 .sshr1 args
+  | 25248 => invRaw1 .sshr11 args
+  | _ => none
 
 private def stepInvOp (op : Op) (env : List InvVal)
     (uMap spMap : List (Nat × InvExpr)) :
@@ -1383,24 +1503,29 @@ private theorem stepInvRaw_sound {s64Env : Nat → BitVec 64} {s128Env : Nat →
       some [v.eval s64Env s128Env uBase spBase s0] := by
   unfold stepInvRaw at h
   split at h
-  · cases h; rfl
-  · cases h; simp [evalMlKemRaw, InvVal.eval, foldAdd_eval]
-  · cases h; simp [evalMlKemRaw, InvVal.eval, foldSub_eval]
-  · cases h; rfl
-  · cases h; rfl
-  · cases h; simp [evalMlKemRaw, InvVal.eval, foldMla_eval]
-  · split at h
-    · rename_i hEq; cases h
-      have he := InvExpr.beq_sound hEq; subst he
-      simp [evalMlKemRaw, InvVal.eval]
+  · dsimp only [invRawDup16] at h; split at h
+    · cases h; rfl
     · cases h
-  · split at h
-    · rename_i hEq; cases h
-      have he := Nat.beq_eq.mp hEq; subst he
-      simp [evalMlKemRaw, InvVal.eval]
+  · rcases invRaw2_some h with ⟨a, b, rfl, rfl⟩
+    simp only [List.map, evalMlKemRaw, InvVal.eval, foldAdd_eval]
+  · rcases invRaw2_some h with ⟨a, b, rfl, rfl⟩
+    simp only [List.map, evalMlKemRaw, InvVal.eval, foldSub_eval]
+  · rcases invRaw2_some h with ⟨a, b, rfl, rfl⟩; rfl
+  · rcases invRaw2_some h with ⟨a, b, rfl, rfl⟩; rfl
+  · rcases invRaw3_some h with ⟨d, a, b, rfl, rfl⟩
+    simp only [List.map, evalMlKemRaw, InvVal.eval, foldMla_eval]
+  · dsimp only [invRawOrr] at h; split at h
+    · split at h
+      · rename_i hEq; cases h; have he := InvExpr.beq_sound hEq; subst he
+        simp [evalMlKemRaw, InvVal.eval]
+      · cases h
+    · split at h
+      · rename_i hEq; cases h; have he := Nat.beq_eq.mp hEq; subst he
+        simp [evalMlKemRaw, InvVal.eval]
+      · cases h
     · cases h
-  · cases h; rfl
-  · cases h; rfl
+  · rcases invRaw1_some h with ⟨a, rfl, rfl⟩; rfl
+  · rcases invRaw1_some h with ⟨a, rfl, rfl⟩; rfl
   · cases h
 
 private theorem stepInvOp_sound {α : Type}
@@ -1991,39 +2116,644 @@ private def invUMap322 : List (Nat × InvExpr) :=
       (16, InvExpr.slot 5 1), (0, InvExpr.slot 5 0), (496, InvExpr.slot 4 31), (480, InvExpr.slot 4 30),
       (464, InvExpr.slot 4 29), (448, InvExpr.slot 4 28), (240, InvExpr.slot 4 15), (224, InvExpr.slot 4 14)]
 
-private theorem invChain_303_307_chk :
-    checkInvChunkCore mlkemV5KyberDec_l1 4 303 b303InvArgs [] [] 307 invArgs307 invUMap307 invSpMap307 = true := rfl
+private def kyberDecForceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+  match n with | 0 => k 0 | m + 1 => k (m + 1)
 
-private theorem invChain_307_311_chk :
-    checkInvChunkCore mlkemV5KyberDec_l1 4 307 invArgs307 invUMap307 invSpMap307 311 invArgs311 invUMap311 invSpMap311 = true := rfl
+private theorem kyberDecForceNat_eq {β : Type} (n : Nat) (k : Nat → β) :
+    kyberDecForceNat n k = k n := by
+  cases n <;> rfl
 
-private theorem invChain_311_315_chk :
-    checkInvChunkCore mlkemV5KyberDec_l1 4 311 invArgs311 invUMap311 invSpMap311 315 invArgs315 invUMap315 invSpMap315 = true := rfl
+private def kyberDecForceIdxTree {α β : Type} :
+    ProofLib.Arm64.V4.IdxTree α → (ProofLib.Arm64.V4.IdxTree α → β) → β
+  | .empty, k => k .empty
+  | .leaf a, k => k (.leaf a)
+  | .node s l r, k =>
+      kyberDecForceNat s fun s' =>
+        kyberDecForceIdxTree l fun l' =>
+          kyberDecForceIdxTree r fun r' => k (.node s' l' r')
 
-private theorem invChain_315_319_chk :
-    checkInvChunkCore mlkemV5KyberDec_l1 4 315 invArgs315 invUMap315 invSpMap315 319 invArgs319 invUMap319 invSpMap315 = true := rfl
+private theorem kyberDecForceIdxTree_eq {α β : Type} :
+    ∀ (t : ProofLib.Arm64.V4.IdxTree α) (k : ProofLib.Arm64.V4.IdxTree α → β),
+      kyberDecForceIdxTree t k = k t
+  | .empty, _ => rfl
+  | .leaf _, _ => rfl
+  | .node s l r, k => by
+      dsimp only [kyberDecForceIdxTree]
+      rw [kyberDecForceNat_eq, kyberDecForceIdxTree_eq l, kyberDecForceIdxTree_eq r]
 
-private theorem invChain_319_322_chk :
-    checkInvChunkCore mlkemV5KyberDec_l1 3 319 invArgs319 invUMap319 invSpMap315 322 invArgs322 invUMap322 invSpMap315 = true := rfl
+private def kyberDecBlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList ((mlkemV5KyberDec_l1.blocks.drop 303).take 22)
 
-private theorem invChain_322_325_chk :
-    checkInvFinalCore mlkemV5KyberDec_l1 3 322 invArgs322 invUMap322 invSpMap315 325 b325InvArgs = true := rfl
+private theorem kyberDecBlkTree_get? (i : Nat) (hLo : 303 ≤ i) (hHi : i < 325) :
+    kyberDecBlkTree.get? (i - 303) = mlkemV5KyberDec_l1.blocks[i]? := by
+  rw [kyberDecBlkTree, MlKemV5SymEngine.get?_idxTreeOfList,
+    List.getElem?_take_of_lt (by omega), List.getElem?_drop, show 303 + (i - 303) = i by omega]
+
+private structure InvChunk8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def InvChunk8.get {α : Type} (c : InvChunk8 α) (k : Nat) : α :=
+  match k with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | _ => c.a7
+
+private def InvChunk8.set {α : Type} (c : InvChunk8 α) (k : Nat) (v : α) : InvChunk8 α :=
+  match k with
+  | 0 => { c with a0 := v } | 1 => { c with a1 := v }
+  | 2 => { c with a2 := v } | 3 => { c with a3 := v }
+  | 4 => { c with a4 := v } | 5 => { c with a5 := v }
+  | 6 => { c with a6 := v } | _ => { c with a7 := v }
+
+private theorem InvChunk8.get_set {α : Type} (c : InvChunk8 α) {i k : Nat} (hi : i < 8) (hk : k < 8) (v : α) :
+    (c.set i v).get k = if k = i then v else c.get k := by
+  match i, hi, k, hk with
+  | 0, _, 0, _ | 1, _, 1, _ | 2, _, 2, _ | 3, _, 3, _
+  | 4, _, 4, _ | 5, _, 5, _ | 6, _, 6, _ | 7, _, 7, _ => rfl
+  | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _ | 0, _, 4, _ | 0, _, 5, _ | 0, _, 6, _ | 0, _, 7, _
+  | 1, _, 0, _ | 1, _, 2, _ | 1, _, 3, _ | 1, _, 4, _ | 1, _, 5, _ | 1, _, 6, _ | 1, _, 7, _
+  | 2, _, 0, _ | 2, _, 1, _ | 2, _, 3, _ | 2, _, 4, _ | 2, _, 5, _ | 2, _, 6, _ | 2, _, 7, _
+  | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ | 3, _, 4, _ | 3, _, 5, _ | 3, _, 6, _ | 3, _, 7, _
+  | 4, _, 0, _ | 4, _, 1, _ | 4, _, 2, _ | 4, _, 3, _ | 4, _, 5, _ | 4, _, 6, _ | 4, _, 7, _
+  | 5, _, 0, _ | 5, _, 1, _ | 5, _, 2, _ | 5, _, 3, _ | 5, _, 4, _ | 5, _, 6, _ | 5, _, 7, _
+  | 6, _, 0, _ | 6, _, 1, _ | 6, _, 2, _ | 6, _, 3, _ | 6, _, 4, _ | 6, _, 5, _ | 6, _, 7, _
+  | 7, _, 0, _ | 7, _, 1, _ | 7, _, 2, _ | 7, _, 3, _ | 7, _, 4, _ | 7, _, 5, _ | 7, _, 6, _ => rfl
+
+private def invChunksToList {α : Type} : List (InvChunk8 α) → List α
+  | [] => []
+  | c :: rest => c.a0 :: c.a1 :: c.a2 :: c.a3 :: c.a4 :: c.a5 :: c.a6 :: c.a7 :: invChunksToList rest
+
+private def invChunksGetD {α : Type} (dflt : α) : List (InvChunk8 α) → Nat → Nat → α
+  | [], _, _ => dflt
+  | c :: _, 0, m => c.get m
+  | _ :: rest, q + 1, m => invChunksGetD dflt rest q m
+
+private theorem invChunksGetD_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (InvChunk8 α)) (j : Nat),
+      invChunksGetD dflt cs (Nat.div j 8) (Nat.mod j 8) = (invChunksToList cs).getD j dflt
+  | [], _ => by simp [invChunksGetD, invChunksToList]
+  | c :: rest, j => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ | k
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hDiv : Nat.div (k + 8) 8 = Nat.div k 8 + 1 := by change (k + 8) / 8 = k / 8 + 1; omega
+        have hMod : Nat.mod (k + 8) 8 = Nat.mod k 8 := by change (k + 8) % 8 = k % 8; omega
+        rw [hDiv, hMod]
+        exact invChunksGetD_eq dflt rest k
+
+private inductive InvChunkEnv (α : Type) where
+  | c0 (r : List (InvChunk8 α))
+  | c1 (a0 : α) (r : List (InvChunk8 α))
+  | c2 (a0 a1 : α) (r : List (InvChunk8 α))
+  | c3 (a0 a1 a2 : α) (r : List (InvChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (r : List (InvChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (r : List (InvChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : List (InvChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : List (InvChunk8 α))
+
+private def InvChunkEnv.push {α : Type} (e : InvChunkEnv α) (v : α) : InvChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def InvChunkEnv.pushList {α : Type} (e : InvChunkEnv α) : List α → InvChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def InvChunkEnv.ofArgs {α : Type} (args : List α) : InvChunkEnv α :=
+  (InvChunkEnv.c0 []).pushList args
+
+private def InvChunkEnv.getD {α : Type} (e : InvChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => invChunksGetD dflt r (Nat.div i 8) (Nat.mod i 8)
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => invChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+
+private def InvChunkEnv.toList {α : Type} : InvChunkEnv α → List α
+  | .c0 r => invChunksToList r
+  | .c1 a0 r => a0 :: invChunksToList r
+  | .c2 a0 a1 r => a0 :: a1 :: invChunksToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: invChunksToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: invChunksToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: invChunksToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: invChunksToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: invChunksToList r
+
+private theorem InvChunkEnv.toList_push {α : Type} (e : InvChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by cases e <;> rfl
+
+private theorem InvChunkEnv.toList_pushList {α : Type} :
+    ∀ (e : InvChunkEnv α) (vs : List α), (e.pushList vs).toList = vs.reverse ++ e.toList
+  | _, [] => rfl
+  | e, v :: vs => by simp [InvChunkEnv.pushList, toList_pushList, toList_push]
+
+private theorem InvChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (InvChunkEnv.ofArgs args).toList = args.reverse := by
+  simpa [InvChunkEnv.ofArgs, InvChunkEnv.toList, invChunksToList] using
+    InvChunkEnv.toList_pushList (InvChunkEnv.c0 []) args
+
+private theorem InvChunkEnv.getD_eq {α : Type} (e : InvChunkEnv α) (i : Nat) (dflt : α) :
+    e.getD i dflt = e.toList.getD i dflt := by
+  cases e <;> dsimp only [InvChunkEnv.getD, InvChunkEnv.toList]
+  · exact invChunksGetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact invChunksGetD_eq dflt _ j
+
+private structure InvArr32 (α : Type) where
+  g0 : InvChunk8 α
+  g1 : InvChunk8 α
+  g2 : InvChunk8 α
+  g3 : InvChunk8 α
+
+private def InvArr32.get {α : Type} (a : InvArr32 α) (k : Nat) : α :=
+  match Nat.div k 8 with
+  | 0 => a.g0.get (Nat.mod k 8)
+  | 1 => a.g1.get (Nat.mod k 8)
+  | 2 => a.g2.get (Nat.mod k 8)
+  | _ => a.g3.get (Nat.mod k 8)
+
+private def InvArr32.set {α : Type} (a : InvArr32 α) (k : Nat) (v : α) : InvArr32 α :=
+  match Nat.div k 8 with
+  | 0 => { a with g0 := a.g0.set (Nat.mod k 8) v }
+  | 1 => { a with g1 := a.g1.set (Nat.mod k 8) v }
+  | 2 => { a with g2 := a.g2.set (Nat.mod k 8) v }
+  | _ => { a with g3 := a.g3.set (Nat.mod k 8) v }
+
+private theorem InvArr32.get_set {α : Type} (a : InvArr32 α) {i k : Nat} (hi : i < 32) (hk : k < 32) (v : α) :
+    (a.set i v).get k = if k = i then v else a.get k := by
+  have hmi : Nat.mod i 8 < 8 := Nat.mod_lt i (by decide)
+  have hmk : Nat.mod k 8 < 8 := Nat.mod_lt k (by decide)
+  have hdi : Nat.div i 8 < 4 := by change i / 8 < 4; omega
+  have hdk : Nat.div k 8 < 4 := by change k / 8 < 4; omega
+  dsimp only [InvArr32.get, InvArr32.set]
+  by_cases hEqD : Nat.div k 8 = Nat.div i 8
+  · have hEqM : (k = i) ↔ (Nat.mod k 8 = Nat.mod i 8) := by
+      change (k = i) ↔ (k % 8 = i % 8)
+      have : k / 8 = i / 8 := hEqD
+      omega
+    rw [hEqD]
+    rcases h : Nat.div i 8 with _ | _ | _ | _ | n
+    · change (a.g0.set (Nat.mod i 8) v).get (Nat.mod k 8) = if k = i then v else a.g0.get (Nat.mod k 8)
+      rw [InvChunk8.get_set _ hmi hmk]; simp only [hEqM]
+    · change (a.g1.set (Nat.mod i 8) v).get (Nat.mod k 8) = if k = i then v else a.g1.get (Nat.mod k 8)
+      rw [InvChunk8.get_set _ hmi hmk]; simp only [hEqM]
+    · change (a.g2.set (Nat.mod i 8) v).get (Nat.mod k 8) = if k = i then v else a.g2.get (Nat.mod k 8)
+      rw [InvChunk8.get_set _ hmi hmk]; simp only [hEqM]
+    · change (a.g3.set (Nat.mod i 8) v).get (Nat.mod k 8) = if k = i then v else a.g3.get (Nat.mod k 8)
+      rw [InvChunk8.get_set _ hmi hmk]; simp only [hEqM]
+    · omega
+  · have hNe : k ≠ i := fun h => hEqD (by rw [h])
+    simp only [hNe, ↓reduceIte]
+    rcases h1 : Nat.div i 8 with _ | _ | _ | _ | n <;>
+    rcases h2 : Nat.div k 8 with _ | _ | _ | _ | m <;>
+    first | rfl | omega
+
+private def invInitUArr : InvArr32 InvExpr :=
+  { g0 := ⟨.slot 0 0, .slot 0 1, .slot 0 2, .slot 0 3, .slot 0 4, .slot 0 5, .slot 0 6, .slot 0 7⟩,
+    g1 := ⟨.slot 0 8, .slot 0 9, .slot 0 10, .slot 0 11, .slot 0 12, .slot 0 13, .slot 0 14, .slot 0 15⟩,
+    g2 := ⟨.slot 0 16, .slot 0 17, .slot 0 18, .slot 0 19, .slot 0 20, .slot 0 21, .slot 0 22, .slot 0 23⟩,
+    g3 := ⟨.slot 0 24, .slot 0 25, .slot 0 26, .slot 0 27, .slot 0 28, .slot 0 29, .slot 0 30, .slot 0 31⟩ }
+
+private def invInitSpArr : InvArr32 (Option InvExpr) :=
+  let c : InvChunk8 (Option InvExpr) := ⟨none, none, none, none, none, none, none, none⟩
+  ⟨c, c, c, c⟩
+
+private theorem invInitUArr_get {k : Nat} (hk : k < 32) :
+    invInitUArr.get k = .slot 0 k := by
+  match k, hk with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _
+  | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ | 23, _
+  | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _ => rfl
+  | _ + 32, hk => omega
+
+private theorem invInitSpArr_get {k : Nat} (hk : k < 32) :
+    invInitSpArr.get k = none := by
+  match k, hk with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _
+  | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ | 23, _
+  | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _ => rfl
+  | _ + 32, hk => omega
+
+private def strictInvExpr {β : Type} (e : InvExpr) (k : InvExpr → β) : β :=
+  match e with
+  | .slot s i => k (.slot s i)
+  | .dup16 c => k (.dup16 c)
+  | .add a b => k (.add a b)
+  | .sub a b => k (.sub a b)
+  | .mul a b => k (.mul a b)
+  | .sqdmulh a b => k (.sqdmulh a b)
+  | .mla d a b => k (.mla d a b)
+  | .sshr1 a => k (.sshr1 a)
+  | .sshr11 a => k (.sshr11 a)
+  | .other v => k (.other v)
+
+private def strictInvVal {β : Type} (v : InvVal) (k : InvVal → β) : β :=
+  match v with
+  | .c32 c => k (.c32 c)
+  | .c64 c => k (.c64 c)
+  | .s64 i => k (.s64 i)
+  | .s128 i => k (.s128 i)
+  | .uPtr o => k (.uPtr o)
+  | .spPtr o => k (.spPtr o)
+  | .vec e => strictInvExpr e fun e' => k (.vec e')
+
+private def strictInvEnv {β : Type} (fe : InvChunkEnv InvVal) (k : InvChunkEnv InvVal → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictInvExpr_eq {β : Type} (e : InvExpr) (k : InvExpr → β) :
+    strictInvExpr e k = k e := by cases e <;> rfl
+
+private theorem strictInvVal_eq {β : Type} (v : InvVal) (k : InvVal → β) :
+    strictInvVal v k = k v := by cases v <;> simp [strictInvVal, strictInvExpr_eq]
+
+private def strictInvChunk8 {α β : Type} (c : InvChunk8 α) (k : InvChunk8 α → β) : β :=
+  match c with | ⟨a0, a1, a2, a3, a4, a5, a6, a7⟩ => k ⟨a0, a1, a2, a3, a4, a5, a6, a7⟩
+
+private def strictInvArr32 {α β : Type} (a : InvArr32 α) (k : InvArr32 α → β) : β :=
+  match a with
+  | ⟨g0, g1, g2, g3⟩ =>
+      strictInvChunk8 g0 fun g0' => strictInvChunk8 g1 fun g1' =>
+        strictInvChunk8 g2 fun g2' => strictInvChunk8 g3 fun g3' => k ⟨g0', g1', g2', g3'⟩
+
+private theorem strictInvChunk8_eq {α β : Type} (c : InvChunk8 α) (k : InvChunk8 α → β) :
+    strictInvChunk8 c k = k c := by cases c; rfl
+
+private theorem strictInvArr32_eq {α β : Type} (a : InvArr32 α) (k : InvArr32 α → β) :
+    strictInvArr32 a k = k a := by cases a; simp [strictInvArr32, strictInvChunk8_eq]
+
+private theorem strictInvEnv_eq {β : Type} (fe : InvChunkEnv InvVal) (k : InvChunkEnv InvVal → β) :
+    strictInvEnv fe k = k fe := by cases fe <;> rfl
+
+private theorem inv_land15_eq_mod16 (n : Nat) : Nat.land n 15 = n % 16 :=
+  Nat.and_two_pow_sub_one_eq_mod n 4
+
+private theorem inv_shr4_eq_div16 (n : Nat) : Nat.shiftRight n 4 = n / 16 :=
+  Nat.shiftRight_eq_div_pow n 4
+
+private def invEnvGetFast (fe : InvChunkEnv InvVal) (v : VarId) : InvVal :=
+  fe.getD v (.c64 0#64)
+
+private theorem invEnvGetFast_eq {fe : InvChunkEnv InvVal} {env : List InvVal}
+    (hE : fe.toList = env) (v : VarId) : invEnvGetFast fe v = invEnvGet env v := by
+  rw [← hE]; exact fe.getD_eq v (.c64 0#64)
+
+private def stepInvOpFast (op : Op) (fe : InvChunkEnv InvVal)
+    (uArr : InvArr32 InvExpr) (spArr : InvArr32 (Option InvExpr)) :
+    Option (InvChunkEnv InvVal × InvArr32 InvExpr × InvArr32 (Option InvExpr)) :=
+  match op with
+  | .pure p argVars =>
+      match stepInvPure p (argVars.map (invEnvGetFast fe)) with
+      | some v => strictInvVal v fun v' => some (fe.push v', uArr, spArr)
+      | none => none
+  | .isaRaw id argVars =>
+      match stepInvRaw id (argVars.map (invEnvGetFast fe)) with
+      | some v => strictInvVal v fun v' => some (fe.push v', uArr, spArr)
+      | none => none
+  | .load .w128 addrVar =>
+      match invEnvGetFast fe addrVar with
+      | .uPtr off =>
+          if Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 512 then
+            some (fe.push (.vec (uArr.get (Nat.shiftRight off 4))), uArr, spArr)
+          else none
+      | .spPtr off =>
+          if Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 400 then
+            match spArr.get (Nat.shiftRight off 4) with
+            | some e => some (fe.push (.vec e), uArr, spArr)
+            | none => none
+          else none
+      | _ => none
+  | .store .w128 addrVar valVar =>
+      match invEnvGetFast fe addrVar, invEnvGetFast fe valVar with
+      | .uPtr off, .vec e =>
+          if Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 512 then
+            some (fe, uArr.set (Nat.shiftRight off 4) e, spArr)
+          else none
+      | .spPtr off, .vec e =>
+          if Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 400 then
+            some (fe, uArr, spArr.set (Nat.shiftRight off 4) (some e))
+          else none
+      | _, _ => none
+  | _ => none
+
+private def stepInvOpsFast : List Op → InvChunkEnv InvVal →
+    InvArr32 InvExpr → InvArr32 (Option InvExpr) →
+    Option (InvChunkEnv InvVal × InvArr32 InvExpr × InvArr32 (Option InvExpr))
+  | [], fe, uArr, spArr => some (fe, uArr, spArr)
+  | op :: rest, fe, uArr, spArr =>
+      match stepInvOpFast op fe uArr spArr with
+      | none => none
+      | some (fe', uArr', spArr') =>
+          match op with
+          | .store _ _ _ =>
+              strictInvArr32 uArr' fun uArr'' =>
+                strictInvArr32 spArr' fun spArr'' =>
+                  stepInvOpsFast rest fe' uArr'' spArr''
+          | _ =>
+              strictInvEnv fe' fun fe'' => stepInvOpsFast rest fe'' uArr' spArr'
+
+private def runInvChainFast (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Nat → BlockId → List InvVal →
+    InvArr32 InvExpr → InvArr32 (Option InvExpr) →
+    Option (BlockId × List InvVal × InvArr32 InvExpr × InvArr32 (Option InvExpr))
+  | 0, b, args, uArr, spArr => some (b, args, uArr, spArr)
+  | n + 1, b, args, uArr, spArr =>
+      if Nat.ble 303 b && Nat.blt b 325 then
+        match bt.get? (b - 303) with
+        | some blk =>
+            match blk.term with
+            | .br nb nextVars =>
+                match stepInvOpsFast blk.ops (InvChunkEnv.ofArgs args) uArr spArr with
+                | some (fe', uArr', spArr') =>
+                    runInvChainFast bt n nb (nextVars.map (invEnvGetFast fe')) uArr' spArr'
+                | none => none
+            | _ => none
+        | none => none
+      else none
+
+private def InvMemEquiv (uArr : InvArr32 InvExpr) (spArr : InvArr32 (Option InvExpr))
+    (uMap spMap : List (Nat × InvExpr)) : Prop :=
+  (∀ k < 32, uArr.get k = uLookup uMap (16 * k)) ∧
+  (∀ k < 25, spArr.get k = lookupNat spMap (16 * k))
+
+private theorem stepInvOpFast_sound {op : Op} {fe : InvChunkEnv InvVal} {env : List InvVal}
+    {uArr : InvArr32 InvExpr} {spArr : InvArr32 (Option InvExpr)}
+    {uMap spMap : List (Nat × InvExpr)}
+    {fe' : InvChunkEnv InvVal} {uArr' : InvArr32 InvExpr} {spArr' : InvArr32 (Option InvExpr)}
+    (hE : fe.toList = env) (hM : InvMemEquiv uArr spArr uMap spMap)
+    (hStep : stepInvOpFast op fe uArr spArr = some (fe', uArr', spArr')) :
+    ∃ env' uMap' spMap',
+      stepInvOp op env uMap spMap = some (env', uMap', spMap') ∧
+      fe'.toList = env' ∧ InvMemEquiv uArr' spArr' uMap' spMap' := by
+  have hMap : ∀ vs : List VarId, vs.map (invEnvGetFast fe) = vs.map (invEnvGet env) :=
+    fun vs => List.map_congr_left fun v _ => invEnvGetFast_eq hE v
+  cases op with
+  | pure p argVars =>
+      simp only [stepInvOpFast, hMap] at hStep
+      cases hP : stepInvPure p (argVars.map (invEnvGet env)) with
+      | none => rw [hP] at hStep; cases hStep
+      | some v =>
+          rw [hP] at hStep; dsimp only at hStep; rw [strictInvVal_eq] at hStep; cases hStep
+          exact ⟨v :: env, uMap, spMap, by simp [stepInvOp, hP], by rw [InvChunkEnv.toList_push, hE], hM⟩
+  | isaRaw id argVars =>
+      simp only [stepInvOpFast, hMap] at hStep
+      cases hR : stepInvRaw id (argVars.map (invEnvGet env)) with
+      | none => rw [hR] at hStep; cases hStep
+      | some v =>
+          rw [hR] at hStep; dsimp only at hStep; rw [strictInvVal_eq] at hStep; cases hStep
+          exact ⟨v :: env, uMap, spMap, by simp [stepInvOp, hR], by rw [InvChunkEnv.toList_push, hE], hM⟩
+  | load w addrVar =>
+      cases w with
+      | w128 =>
+          simp only [stepInvOpFast, invEnvGetFast_eq hE] at hStep
+          cases hA : invEnvGet env addrVar with
+          | uPtr off =>
+              rw [hA] at hStep; dsimp only at hStep
+              cases hC : (Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 512) with
+              | false => rw [hC] at hStep; cases hStep
+              | true =>
+                  simp only [hC, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hStep
+                  rcases hStep with ⟨rfl, rfl, rfl⟩
+                  have hC' : (Nat.beq (off % 16) 0 && Nat.ble (off + 16) 512) = true := by
+                    simpa only [inv_land15_eq_mod16] using hC
+                  have hMod : off % 16 = 0 := Nat.beq_eq.mp ((Bool.and_eq_true _ _).mp hC').1
+                  have hLe : off + 16 ≤ 512 := Nat.ble_eq.mp ((Bool.and_eq_true _ _).mp hC').2
+                  have hDivLt : off / 16 < 32 := by omega
+                  have hMul : 16 * (off / 16) = off := by omega
+                  have hGet : uArr.get (Nat.shiftRight off 4) = uLookup uMap off := by
+                    rw [inv_shr4_eq_div16, hM.1 (off / 16) hDivLt, hMul]
+                  exact ⟨.vec (uLookup uMap off) :: env, uMap, spMap,
+                    by simp [stepInvOp, hA, hC'], by rw [InvChunkEnv.toList_push, hE, hGet], hM⟩
+          | spPtr off =>
+              rw [hA] at hStep; dsimp only at hStep
+              cases hC : (Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 400) with
+              | false => rw [hC] at hStep; cases hStep
+              | true =>
+                  simp only [hC, ↓reduceIte] at hStep
+                  have hC' : (Nat.beq (off % 16) 0 && Nat.ble (off + 16) 400) = true := by
+                    simpa only [inv_land15_eq_mod16] using hC
+                  have hMod : off % 16 = 0 := Nat.beq_eq.mp ((Bool.and_eq_true _ _).mp hC').1
+                  have hLe : off + 16 ≤ 400 := Nat.ble_eq.mp ((Bool.and_eq_true _ _).mp hC').2
+                  have hDivLt : off / 16 < 25 := by omega
+                  have hMul : 16 * (off / 16) = off := by omega
+                  have hGet : spArr.get (Nat.shiftRight off 4) = lookupNat spMap off := by
+                    rw [inv_shr4_eq_div16, hM.2 (off / 16) hDivLt, hMul]
+                  rw [hGet] at hStep
+                  cases hLk : lookupNat spMap off with
+                  | none => rw [hLk] at hStep; cases hStep
+                  | some e =>
+                      rw [hLk] at hStep; cases hStep
+                      exact ⟨.vec e :: env, uMap, spMap,
+                        by simp [stepInvOp, hA, hC', hLk], by rw [InvChunkEnv.toList_push, hE], hM⟩
+          | _ => rw [hA] at hStep; cases hStep
+      | _ => cases hStep
+  | store w addrVar valVar =>
+      cases w with
+      | w128 =>
+          simp only [stepInvOpFast, invEnvGetFast_eq hE] at hStep
+          cases hA : invEnvGet env addrVar <;> cases hV : invEnvGet env valVar <;>
+            simp only [hA, hV] at hStep
+          all_goals try cases hStep
+          · rename_i off e
+            cases hC : (Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 512) with
+            | false => rw [hC] at hStep; cases hStep
+            | true =>
+                simp only [hC, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hStep
+                rcases hStep with ⟨rfl, rfl, rfl⟩
+                have hC' : (Nat.beq (off % 16) 0 && Nat.ble (off + 16) 512) = true := by
+                  simpa only [inv_land15_eq_mod16] using hC
+                have hMod : off % 16 = 0 := Nat.beq_eq.mp ((Bool.and_eq_true _ _).mp hC').1
+                have hLe : off + 16 ≤ 512 := Nat.ble_eq.mp ((Bool.and_eq_true _ _).mp hC').2
+                have hDivLt : off / 16 < 32 := by omega
+                refine ⟨env, invMapSet uMap off e, spMap, by simp [stepInvOp, hA, hV, hC'], hE, ?_, hM.2⟩
+                intro k hk
+                rw [inv_shr4_eq_div16, InvArr32.get_set _ hDivLt hk]
+                by_cases hEq : k = off / 16
+                · subst hEq
+                  have hMul : 16 * (off / 16) = off := by omega
+                  simp [hMul, uLookup, lookupNat_invMapSet_self]
+                · have hNe : 16 * k ≠ off := by omega
+                  simp only [hEq, ↓reduceIte, uLookup, lookupNat_invMapSet_ne uMap e hNe]
+                  exact hM.1 k hk
+          · rename_i off e
+            cases hC : (Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 400) with
+            | false => rw [hC] at hStep; cases hStep
+            | true =>
+                simp only [hC, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hStep
+                rcases hStep with ⟨rfl, rfl, rfl⟩
+                have hC' : (Nat.beq (off % 16) 0 && Nat.ble (off + 16) 400) = true := by
+                  simpa only [inv_land15_eq_mod16] using hC
+                have hMod : off % 16 = 0 := Nat.beq_eq.mp ((Bool.and_eq_true _ _).mp hC').1
+                have hLe : off + 16 ≤ 400 := Nat.ble_eq.mp ((Bool.and_eq_true _ _).mp hC').2
+                have hDivLt : off / 16 < 25 := by omega
+                refine ⟨env, uMap, invMapSet spMap off e, by simp [stepInvOp, hA, hV, hC'], hE, hM.1, ?_⟩
+                intro k hk
+                rw [inv_shr4_eq_div16, InvArr32.get_set _ (by omega) (by omega)]
+                by_cases hEq : k = off / 16
+                · subst hEq
+                  have hMul : 16 * (off / 16) = off := by omega
+                  simp [hMul, lookupNat_invMapSet_self]
+                · have hNe : 16 * k ≠ off := by omega
+                  simp only [hEq, ↓reduceIte, lookupNat_invMapSet_ne spMap e hNe]
+                  exact hM.2 k hk
+      | _ => cases hStep
+  | _ => cases hStep
+
+private theorem stepInvOpsFast_sound :
+    ∀ (ops : List Op) {fe fe' : InvChunkEnv InvVal} {env : List InvVal}
+      {uArr uArr' : InvArr32 InvExpr} {spArr spArr' : InvArr32 (Option InvExpr)}
+      {uMap spMap : List (Nat × InvExpr)},
+      fe.toList = env → InvMemEquiv uArr spArr uMap spMap →
+      stepInvOpsFast ops fe uArr spArr = some (fe', uArr', spArr') →
+      ∃ env' uMap' spMap',
+        stepInvOps ops env uMap spMap = some (env', uMap', spMap') ∧
+        fe'.toList = env' ∧ InvMemEquiv uArr' spArr' uMap' spMap'
+  | [], _, _, _, _, _, _, _, _, _, hE, hM, hStep => by
+      cases hStep; exact ⟨_, _, _, rfl, hE, hM⟩
+  | op :: rest, fe, fe', env, uArr, uArr', spArr, spArr', uMap, spMap, hE, hM, hStep => by
+      simp only [stepInvOpsFast] at hStep
+      cases h1 : stepInvOpFast op fe uArr spArr with
+      | none => rw [h1] at hStep; cases hStep
+      | some p =>
+          rcases p with ⟨fe1, u1, sp1⟩
+          rw [h1] at hStep; dsimp only at hStep
+          have hStep' : stepInvOpsFast rest fe1 u1 sp1 = some (fe', uArr', spArr') := by
+            cases op <;> simp only [strictInvEnv_eq, strictInvArr32_eq] at hStep <;> exact hStep
+          obtain ⟨env1, uMap1, spMap1, hO1, hE1, hM1⟩ := stepInvOpFast_sound hE hM h1
+          obtain ⟨env2, uMap2, spMap2, hO2, hE2, hM2⟩ := stepInvOpsFast_sound rest hE1 hM1 hStep'
+          refine ⟨env2, uMap2, spMap2, ?_, hE2, hM2⟩
+          simp only [stepInvOps, hO1]
+          cases op <;> simp only [strictInvHead_eq, strictInvMap_eq] <;> exact hO2
+
+private theorem runInvChainFast_sound (bt : ProofLib.Arm64.V4.IdxTree V4Block)
+    (hBt : ∀ b, 303 ≤ b → b < 325 → bt.get? (b - 303) = mlkemV5KyberDec_l1.blocks[b]?) :
+    ∀ (n : Nat) {b bEnd : BlockId} {args argsEnd : List InvVal}
+      {uArr uArr' : InvArr32 InvExpr} {spArr spArr' : InvArr32 (Option InvExpr)}
+      {uMap spMap : List (Nat × InvExpr)},
+      InvMemEquiv uArr spArr uMap spMap →
+      runInvChainFast bt n b args uArr spArr = some (bEnd, argsEnd, uArr', spArr') →
+      ∃ uMapEnd spMapEnd,
+        runInvChain mlkemV5KyberDec_l1 n b args uMap spMap = some (bEnd, argsEnd, uMapEnd, spMapEnd) ∧
+        InvMemEquiv uArr' spArr' uMapEnd spMapEnd
+  | 0, _, _, _, _, _, _, _, _, _, _, hM, hRun => by
+      cases hRun; exact ⟨_, _, rfl, hM⟩
+  | n + 1, b, bEnd, args, argsEnd, uArr, uArr', spArr, spArr', uMap, spMap, hM, hRun => by
+      simp only [runInvChainFast] at hRun
+      split at hRun
+      · rename_i hRng
+        simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hRng
+        rw [hBt b hRng.1 hRng.2] at hRun
+        cases hBlk : mlkemV5KyberDec_l1.blocks[b]? with
+        | none => rw [hBlk] at hRun; cases hRun
+        | some blk =>
+            rw [hBlk] at hRun; dsimp only at hRun
+            cases hTerm : blk.term with
+            | br nb nextVars =>
+                rw [hTerm] at hRun; dsimp only at hRun
+                cases hOps : stepInvOpsFast blk.ops (InvChunkEnv.ofArgs args) uArr spArr with
+                | none => rw [hOps] at hRun; cases hRun
+                | some p =>
+                    rcases p with ⟨fe1, u1, sp1⟩
+                    rw [hOps] at hRun; dsimp only at hRun
+                    obtain ⟨env1, uMap1, spMap1, hO1, hE1, hM1⟩ :=
+                      stepInvOpsFast_sound blk.ops (InvChunkEnv.toList_ofArgs args) hM hOps
+                    have hMap : nextVars.map (invEnvGetFast fe1) = nextVars.map (invEnvGet env1) :=
+                      List.map_congr_left fun v _ => invEnvGetFast_eq hE1 v
+                    rw [hMap] at hRun
+                    obtain ⟨uMapEnd, spMapEnd, hRest, hMEnd⟩ := runInvChainFast_sound bt hBt n hM1 hRun
+                    exact ⟨uMapEnd, spMapEnd, by simp only [runInvChain, hBlk, hTerm, hO1]; exact hRest, hMEnd⟩
+            | _ => rw [hTerm] at hRun; cases hRun
+      · cases hRun
+
+private def checkU32Fast (uArr : InvArr32 InvExpr) : Nat → Bool
+  | 0 => true
+  | n + 1 => (uArr.get n).beq (.slot 6 n) && checkU32Fast uArr n
+
+private theorem checkU32Fast_sound (uArr : InvArr32 InvExpr) :
+    ∀ n, checkU32Fast uArr n = true → ∀ k < n, uArr.get k = .slot 6 k
+  | 0, _, _, hk => absurd hk (Nat.not_lt_zero _)
+  | n + 1, h, k, hk => by
+      simp only [checkU32Fast, Bool.and_eq_true] at h
+      by_cases he : k = n
+      · subst he; exact InvExpr.beq_sound h.1
+      · exact checkU32Fast_sound uArr n h.2 k (by omega)
+
+private def checkInvChainFastAll (bt : ProofLib.Arm64.V4.IdxTree V4Block) : Bool :=
+  match runInvChainFast bt 22 303 b303InvArgs invInitUArr invInitSpArr with
+  | some (b', args', uArr', _) =>
+      Nat.beq b' 325 && listInvValBeq args' b325InvArgs && checkU32Fast uArr' 32
+  | none => false
+
+private theorem invChain_303_325_fast_chk :
+    checkInvChainFastAll kyberDecBlkTree = true := by
+  have h : kyberDecForceIdxTree kyberDecBlkTree checkInvChainFastAll = true := by
+    rfl_kernel
+  rw [kyberDecForceIdxTree_eq] at h
+  exact h
+
+private theorem runInvChain_of_checkInvChainFastAll (bt : ProofLib.Arm64.V4.IdxTree V4Block)
+    (hBt : ∀ b, 303 ≤ b → b < 325 → bt.get? (b - 303) = mlkemV5KyberDec_l1.blocks[b]?)
+    (hChk : checkInvChainFastAll bt = true) :
+    ∃ uMapEnd spMapEnd,
+      runInvChain mlkemV5KyberDec_l1 22 303 b303InvArgs [] [] =
+        some (325, b325InvArgs, uMapEnd, spMapEnd) ∧
+      ∀ k < 32, uLookup uMapEnd (16 * k) = .slot 6 k := by
+  unfold checkInvChainFastAll at hChk
+  cases hRun : runInvChainFast bt 22 303 b303InvArgs invInitUArr invInitSpArr with
+  | none => rw [hRun] at hChk; cases hChk
+  | some res =>
+      rcases res with ⟨b', args', uArr', spArr'⟩
+      rw [hRun] at hChk
+      simp only [Bool.and_eq_true, Nat.beq_eq] at hChk
+      rcases hChk with ⟨⟨rfl, hA⟩, hU⟩
+      rw [listInvValBeq_sound hA] at hRun
+      have hM0 : InvMemEquiv invInitUArr invInitSpArr [] [] :=
+        ⟨fun k hk => by rw [invInitUArr_get hk]; simp [uLookup, lookupNat, show 16 * k / 16 = k by omega],
+         fun k hk => by rw [invInitSpArr_get (by omega)]; rfl⟩
+      obtain ⟨uMapEnd, spMapEnd, hSlow, hMEnd⟩ := runInvChainFast_sound bt hBt 22 hM0 hRun
+      refine ⟨uMapEnd, spMapEnd, hSlow, fun k hk => ?_⟩
+      rw [← hMEnd.1 k hk]
+      exact checkU32Fast_sound uArr' 32 hU k hk
 
 private theorem runInvChain_303_325 :
     ∃ uMapEnd spMapEnd,
       runInvChain mlkemV5KyberDec_l1 22 303 b303InvArgs [] [] =
         some (325, b325InvArgs, uMapEnd, spMapEnd) ∧
-      ∀ k < 32, uLookup uMapEnd (16 * k) = .slot 6 k := by
-  have h1 := checkInvChunkCore_elim invChain_303_307_chk
-  have h2 := checkInvChunkCore_elim invChain_307_311_chk
-  have h3 := checkInvChunkCore_elim invChain_311_315_chk
-  have h4 := checkInvChunkCore_elim invChain_315_319_chk
-  have h5 := checkInvChunkCore_elim invChain_319_322_chk
-  rcases checkInvFinalCore_elim invChain_322_325_chk with ⟨uMapEnd, spMapEnd, h6, hU⟩
-  refine ⟨uMapEnd, spMapEnd, ?_, hU⟩
-  exact runInvChain_add _ 4 18 h1 (runInvChain_add _ 4 14 h2
-    (runInvChain_add _ 4 10 h3 (runInvChain_add _ 4 6 h4
-      (runInvChain_add _ 3 3 h5 h6))))
+      ∀ k < 32, uLookup uMapEnd (16 * k) = .slot 6 k :=
+  runInvChain_of_checkInvChainFastAll kyberDecBlkTree kyberDecBlkTree_get? invChain_303_325_fast_chk
 
 private theorem b303_to_b325_bufReaches {Stop : StepOutcome → BufMem → Prop}
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -3188,9 +3918,10 @@ private theorem b291_step_eq (ab : AllocaId → BitVec 64) (zetasPtr x29Val : Bi
   have hJ1 : BitVec.ofNat 64 (512 * j) + 512#64 = BitVec.ofNat 64 (512 * (j + 1)) :=
     bv64_ofNat_add (512 * j) 512
   refine ⟨_, _, rfl, ?_, rfl, rfl, rfl⟩
-  dsimp only [List.reverse, List.reverseAux, List.map, symEnvGet]
-  simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval,
-    evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hAdd, hJ1, BitVec.zero_or]
+  dsimp only [List.reverse, List.reverseAux, List.map, symEnvGet,
+    List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
+    Val.asInt, ↓reduceDIte, hAdd, hJ1, BitVec.zero_or]
 
 /-! #### Pure-chunk + load/store BufFuncMReaches helpers -/
 
@@ -3365,15 +4096,26 @@ private theorem polyAdd16_zero_left {p : Poly16} (hp : p.size = 256) :
 
 private theorem zetaTableAt_ne_0x8000 (k : Nat) (hk : k < 128) :
     ((BitVec.zeroExtend 64 (zetaTableAt k)).truncate 32 == 32768#32) = false := by
-  have hAll : ∀ i : Fin 128, ((BitVec.zeroExtend 64 (zetaTableAt i.val)).truncate 32 == 32768#32) = false := by
-    decide
-  exact hAll ⟨k, hk⟩
+  have hNe : zetaTableAt k ≠ 0x8000#16 := by
+    rw [← Ntt1024Rodata.zetaAtom_word16 hk]
+    exact Ntt1024Rodata.zetaAtom_word16_ne_0x8000 hk
+  rw [beq_eq_false_iff_ne]
+  intro h
+  apply hNe
+  apply BitVec.eq_of_toNat_eq
+  have ht := congrArg BitVec.toNat h
+  simp only [BitVec.truncate, BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat] at ht ⊢
+  have hz := (zetaTableAt k).isLt
+  omega
 
 private theorem zetaTableAt_sub_32768_ne_zero (k : Nat) (hk : k < 128) :
     (((BitVec.zeroExtend 64 (zetaTableAt k)).truncate 32 - 32768#32) == 0#32) = false := by
-  have hAll : ∀ i : Fin 128, (((BitVec.zeroExtend 64 (zetaTableAt i.val)).truncate 32 - 32768#32) == 0#32) = false := by
-    decide
-  exact hAll ⟨k, hk⟩
+  have h0 := zetaTableAt_ne_0x8000 k hk
+  rw [beq_eq_false_iff_ne] at h0 ⊢
+  intro h
+  have h1 := congrArg (· + 32768#32) h
+  simp only [BitVec.sub_add_cancel, BitVec.zero_add] at h1
+  exact h0 h1
 
 private theorem b292_to_b295_step_eq
     (ab : AllocaId → BitVec 64) (zetasPtr x29Val : BitVec 64) (row j c : Nat) (hc : c < 16) :
@@ -3471,18 +4213,18 @@ private theorem b292_to_b295_step_eq
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _ (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   refine buf_step_load_cell (idx := 0) (c := .init zetasPtr .discarded zetaAtom.bytes)
     (a := zetasPtr + BitVec.ofNat 64 (2 * (64 + 4 * c))) (v := .int .w16 z0)
-    (by dsimp only [s292, a292, List.reverse, List.reverseAux, List.map, envGet]
-        simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp,
-          evalBinOp, argAt, Val.asInt, ↓reduceDIte, hAddr0])
+    (by dsimp only [s292, a292, List.reverse, List.reverseAux, List.map, envGet,
+          List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hAddr0])
     rfl (bufCell_read_w16_zeta (by omega)) ?_
   rw [show (.int .w16 z0 :: _) = ((.val (.int .w16 z0) :: _).map (SymVal.eval (fun _ => 0#64))) from rfl]
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _
     (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   simp only [evalPromotedOps, hTerm292, evalPromotedTerm, envGet_map_symVal, envGetList_map_symVal]
-  dsimp only [symEnvGet, s292, a292, List.reverse, List.reverseAux, List.map]
-  simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp,
-    evalBinOp, evalCmpPred, argAt, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
+  dsimp only [symEnvGet, s292, a292, List.reverse, List.reverseAux, List.map,
+    List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
     show ((BitVec.zeroExtend 64 z0).truncate 32 - 32768#32 == 0#32) = false from
       zetaTableAt_sub_32768_ne_zero (64 + 4 * c) (by omega), Bool.false_eq_true, ↓reduceIte]
   refine BufFuncMReaches.ret ?_
@@ -3505,18 +4247,18 @@ private theorem b292_to_b295_step_eq
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _ (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   refine buf_step_load_cell (idx := 0) (c := .init zetasPtr .discarded zetaAtom.bytes)
     (a := zetasPtr + BitVec.ofNat 64 (2 * (64 + 4 * c + 2))) (v := .int .w16 z2)
-    (by dsimp only [s293, a293, a292, List.reverse, List.reverseAux, List.map, List.take, List.append, envGet]
-        simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-          SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hAddr2])
+    (by dsimp only [s293, a293, a292, List.reverse, List.reverseAux, List.map, List.take, List.append, envGet,
+          List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hAddr2])
     rfl (bufCell_read_w16_zeta (by omega)) ?_
   rw [show (.int .w16 z2 :: _) = ((.val (.int .w16 z2) :: _).map (SymVal.eval (fun _ => 0#64))) from rfl]
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _
     (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   simp only [evalPromotedOps, hTerm293, evalPromotedTerm, envGet_map_symVal, envGetList_map_symVal]
-  dsimp only [symEnvGet, s293, a293, a292, List.reverse, List.reverseAux, List.map, List.take, List.append]
-  simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-    SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
+  dsimp only [symEnvGet, s293, a293, a292, List.reverse, List.reverseAux, List.map, List.take, List.append,
+    List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
     show ((BitVec.zeroExtend 64 z2).truncate 32 - 32768#32 == 0#32) = false from
       zetaTableAt_sub_32768_ne_zero (64 + 4 * c + 2) (by omega), Bool.false_eq_true, ↓reduceIte]
   refine BufFuncMReaches.ret ?_
@@ -3539,18 +4281,18 @@ private theorem b292_to_b295_step_eq
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _ (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   refine buf_step_load_cell (idx := 0) (c := .init zetasPtr .discarded zetaAtom.bytes)
     (a := zetasPtr + BitVec.ofNat 64 (2 * (64 + 4 * c + 1))) (v := .int .w16 z1)
-    (by dsimp only [s294, a294, a292, List.reverse, List.reverseAux, List.map, List.take, List.append, envGet]
-        simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-          SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hAddr1])
+    (by dsimp only [s294, a294, a292, List.reverse, List.reverseAux, List.map, List.take, List.append, envGet,
+          List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hAddr1])
     rfl (bufCell_read_w16_zeta (by omega)) ?_
   rw [show (.int .w16 z1 :: _) = ((.val (.int .w16 z1) :: _).map (SymVal.eval (fun _ => 0#64))) from rfl]
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _
     (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   simp only [evalPromotedOps, hTerm294, evalPromotedTerm, envGet_map_symVal, envGetList_map_symVal]
-  dsimp only [symEnvGet, s294, a294, a292, List.reverse, List.reverseAux, List.map, List.take, List.append]
-  simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-    SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
+  dsimp only [symEnvGet, s294, a294, a292, List.reverse, List.reverseAux, List.map, List.take, List.append,
+    List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
     show ((BitVec.zeroExtend 64 z1).truncate 32 - 32768#32 == 0#32) = false from
       zetaTableAt_sub_32768_ne_zero (64 + 4 * c + 1) (by omega), Bool.false_eq_true, ↓reduceIte]
   refine BufFuncMReaches.ret ?_
@@ -3573,25 +4315,18 @@ private theorem b292_to_b295_step_eq
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _ (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   refine buf_step_load_cell (idx := 0) (c := .init zetasPtr .discarded zetaAtom.bytes)
     (a := zetasPtr + BitVec.ofNat 64 (2 * (64 + 4 * c + 3))) (v := .int .w16 z3)
-    (by dsimp only [s295, a295, a294, a292, List.take]
-        simp only [List.cons_append, List.nil_append]
-        dsimp only [List.take, List.drop]
-        simp only [List.cons_append, List.nil_append]
-        dsimp only [List.reverse, List.reverseAux, List.map, envGet]
-        simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, hAddr3])
+    (by dsimp only [s295, a295, a294, a292, List.take, List.drop, List.cons_append, List.nil_append,
+          List.reverse, List.reverseAux, List.map, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        exact congrArg (Val.int .w64) hAddr3)
     rfl (bufCell_read_w16_zeta (by omega)) ?_
   rw [show (.int .w16 z3 :: _) = ((.val (.int .w16 z3) :: _).map (SymVal.eval (fun _ => 0#64))) from rfl]
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) _
     (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   simp only [evalPromotedOps, hTerm295, evalPromotedTerm, envGet_map_symVal, envGetList_map_symVal]
-  dsimp only [symEnvGet, s295, a295, a294, a292, List.take]
-  simp only [List.cons_append, List.nil_append]
-  dsimp only [List.take, List.drop]
-  simp only [List.cons_append, List.nil_append]
-  dsimp only [List.reverse, List.reverseAux, List.map, List.append]
-  simp only [List.getD_cons_zero, List.getD_cons_succ,
-    SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
+  dsimp only [symEnvGet, s295, a295, a294, a292, List.take, List.drop, List.cons_append, List.nil_append,
+    List.reverse, List.reverseAux, List.map, List.append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.asBool, ↓reduceDIte, W.bits,
     show ((BitVec.zeroExtend 64 z3).truncate 32 - 32768#32 == 0#32) = false from
       zetaTableAt_sub_32768_ne_zero (64 + 4 * c + 3) (by omega), Bool.false_eq_true, ↓reduceIte, hAddrNext]
   exact BufFuncMReaches.ret hCont
@@ -3702,33 +4437,32 @@ private theorem b296_body_step_eq
       decide
     exact hAll ⟨c, hc⟩
   refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hAcc]
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, W.bits,
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hAcc]
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, W.bits,
       b296_neg16_trunc, b296_zext128_zext64, b296_trunc16_zext64,
       show BitVec.truncate 16 62209#64 = 62209#16 from rfl,
       show BitVec.truncate 16 3329#64 = 3329#16 from rfl,
       nttMulChunkVecs, Encaps2NttMulPure.unshufflePair]
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, W.bits,
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, W.bits,
       b296_neg16_trunc, b296_zext128_zext64, b296_trunc16_zext64,
       show BitVec.truncate 16 62209#64 = 62209#16 from rfl,
       show BitVec.truncate 16 3329#64 = 3329#16 from rfl,
       nttMulChunkVecs, Encaps2NttMulPure.unshufflePair]
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, ↓reduceDIte, hC1, hCmp]
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hC1]
-  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, show BitVec.truncate 16 3329#64 = 3329#16 from rfl,
-      show BitVec.truncate 16 62209#64 = 62209#16 from rfl]
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hC1, hCmp]
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hC1]
+  · dsimp only [List.reverse, List.reverseAux, List.append, List.map, symEnvGet,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    rfl
 
 private theorem b292_to_b297_bufReaches
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
@@ -4436,6 +5170,37 @@ private theorem halfAddSymBuf_matches (base : BitVec 64) (uPoly prodPoly : Poly1
   · simp only [h18, ↓reduceDIte]; exact hLo k h18
   · simp only [h18, ↓reduceDIte, hk32]; exact hHi k ⟨by omega, hk32⟩
 
+private theorem lookupNat_none_of_all_lt {c16 : List (Nat × BitVec 128)} {bound off : Nat}
+    (hAll : (c16.all fun p => Nat.blt p.1 bound) = true) (hGe : bound ≤ off) :
+    lookupNat c16 off = none :=
+  lookupNat_none_of_all fun p hp => by
+    have hLt := Nat.blt_eq.mp (List.all_eq_true.mp hAll p hp); omega
+
+private theorem lookupNat_none_of_all_ge {c16 : List (Nat × BitVec 128)} {bound off : Nat}
+    (hAll : (c16.all fun p => Nat.ble bound p.1) = true) (hLt : off < bound) :
+    lookupNat c16 off = none :=
+  lookupNat_none_of_all fun p hp => by
+    have hGe := Nat.ble_eq.mp (List.all_eq_true.mp hAll p hp); omega
+
+private theorem slice16_polyAdd_of_range {bs : List (BitVec 8)} {c16 : List (Nat × BitVec 128)}
+    {uPoly prodPoly : Poly16} {len start n : Nat} (hEnd : start + n ≤ 32)
+    (hC16 : ∀ off v, lookupNat c16 off = some v →
+      off % 16 = 0 ∧ off + 16 ≤ len ∧ (bs.drop off).take 16 = Val.encodeLE .w128 (.v128 v))
+    (hList : (List.range n).map (fun j => lookupNat c16 (16 * (start + j))) =
+      (List.range n).map (fun j => some (simdAdd8h
+        (PolyVec128 prodPoly ⟨(start + j) % 32, Nat.mod_lt _ (by decide)⟩)
+        (PolyVec128 uPoly ⟨(start + j) % 32, Nat.mod_lt _ (by decide)⟩))))
+    (k : Nat) (hLo : start ≤ k) (hHi : k < start + n) :
+    (bs.drop (16 * k)).take 16 =
+      Val.encodeLE .w128 (.v128 (PolyVec128 (polyAdd16 uPoly prodPoly) ⟨k, by omega⟩)) := by
+  have hj : k - start < n := by omega
+  have hAt := congrArg (fun l => l[k - start]?) hList
+  simp only [List.getElem?_map, List.getElem?_range hj, Option.map_some, Option.some.injEq] at hAt
+  have hEqK : start + (k - start) = k := by omega
+  have hMod : k % 32 = k := Nat.mod_eq_of_lt (by omega)
+  simp only [hEqK, hMod] at hAt
+  exact Eq.trans (hC16 _ _ hAt).2.2 (encodeLE_add128_eq rfl)
+
 private theorem b297_to_b298_bufReaches {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64}
     {tls : BitVec 64} {Stop : StepOutcome → BufMem → Prop}
     (zetasPtr x29Val : BitVec 64) (row j : Nat) (hj : j < 4) (uPoly prodPoly : Poly16)
@@ -4556,24 +5321,13 @@ private theorem b297_to_b298_bufReaches {symAddr : SymId → BitVec 64} {ab : Al
     refine eq_poly16ToBytes_of_chunk16 hL1 fun k hk => ?_
     simpa [polySymBuf, hk] using hCh16_1 _ k rfl rfl (by dsimp [polySymBuf]; omega)
   have hLo : ∀ (k : Nat) (hk : k < 18), (bs0.drop (16 * k)).take 16 =
-      Val.encodeLE .w128 (.v128 (PolyVec128 (polyAdd16 uPoly prodPoly) ⟨k, by omega⟩)) := by
-    intro k hk
-    have h18 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨
-        k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 ∨ k = 16 ∨ k = 17 := by
-      clear * - hk; omega
-    rcases h18 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals exact Eq.trans (hC16_0 _ _ rfl).2.2 (encodeLE_add128_eq rfl)
+      Val.encodeLE .w128 (.v128 (PolyVec128 (polyAdd16 uPoly prodPoly) ⟨k, by omega⟩)) :=
+    fun k hk => slice16_polyAdd_of_range (start := 0) (n := 18) (by decide) hC16_0 rfl k (Nat.zero_le k) hk
   have hHi : ∀ (k : Nat) (hk : 18 ≤ k ∧ k < 32), (bs0.drop (16 * k)).take 16 =
-      Val.encodeLE .w128 (.v128 (PolyVec128 uPoly ⟨k, hk.2⟩)) := by
-    intro k hk
+      Val.encodeLE .w128 (.v128 (PolyVec128 uPoly ⟨k, hk.2⟩)) := fun k hk => by
     simpa [polySymBuf, hk.2] using hCh16_0 _ k rfl
-      (lookupNat_none_of_all fun p hp => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-            rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          (dsimp only; exact nat_ne_mul16_lo (by decide) hk.1))
-      (by dsimp [polySymBuf]; clear * - hk; omega)
+      (lookupNat_none_of_all_lt (bound := 288) rfl (by omega))
+      (by dsimp [polySymBuf]; omega)
   rw [hBs1]
   rw [show List.map (symEnvGet _)
       [198, 197, 196, 195, 154, 193, 192, 191, 190, 189, 188, 0, 187, 186, 185, 184, 1, 183, 182, 105, 181, 180, 179, 148, 136, 102, 162, 178, 177, 176, 175, 174, 173, 172, 171] =
@@ -4756,20 +5510,13 @@ private theorem b298_bufReaches {symAddr : SymId → BitVec 64} {ab : AllocaId �
       refine eq_poly16ToBytes_of_chunk16 hL0 fun k hk => ?_
       by_cases h18 : k < 18
       · simpa [halfAddSymBuf, h18] using hCh16_0 _ k rfl
-          (lookupNat_none_of_all fun p hp => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-            rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-              (dsimp only; exact nat_ne_mul16_hi (by decide) h18))
-          (by dsimp [halfAddSymBuf]; clear * - hk; omega)
-      · have h14 : k = 18 ∨ k = 19 ∨ k = 20 ∨ k = 21 ∨ k = 22 ∨ k = 23 ∨ k = 24 ∨
-            k = 25 ∨ k = 26 ∨ k = 27 ∨ k = 28 ∨ k = 29 ∨ k = 30 ∨ k = 31 := by
-          clear * - h18 hk; omega
-        rcases h14 with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-            rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact (hC16_0 _ _ rfl).2.2
-        · exact (hC16_0 _ _ rfl).2.2
-        all_goals exact Eq.trans (hC16_0 _ _ rfl).2.2 (encodeLE_add128_eq rfl)
+          (lookupNat_none_of_all_ge (bound := 288) rfl (by omega))
+          (by dsimp [halfAddSymBuf]; omega)
+      · by_cases h18e : k = 18
+        · subst h18e; exact (hC16_0 _ _ rfl).2.2
+        · by_cases h19e : k = 19
+          · subst h19e; exact (hC16_0 _ _ rfl).2.2
+          · exact slice16_polyAdd_of_range (start := 20) (n := 12) (by decide) hC16_0 rfl k (by omega) hk
     have hBs1 : bs1 = poly16ToBytes prodPoly := by
       refine eq_poly16ToBytes_of_chunk16 hL1 fun k hk => ?_
       simpa [polySymBuf, hk] using hCh16_1 _ k rfl rfl (by dsimp [polySymBuf]; omega)
@@ -5107,45 +5854,42 @@ private theorem b300_body_step_eq
           .int .w64 (ab 0 + 14560#64), .int .w64 (zetasPtr + 134#64),
           .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 512 * row)) ] := by
   refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     rw [bv64_add_sub16 (ab 0) (30592 + 512 * row) (32 * c) (by omega),
         show 30592 + 512 * row - 16 = 30576 + 512 * row by omega]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
     refine congrArg Val.v128 ?_
     rw [tbl_zetaAtom_layer2 hc, show (20159#64 : BitVec 64).truncate 16 = 20159#16 from rfl,
         show (62207#16 : BitVec 16) = 0xf2ff#16 from rfl]
     exact congrArg Prod.fst (invNttLayer2VecPair_eq_asm vLo vHi (127 - 4 * c))
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
     refine congrArg Val.v128 ?_
     rw [tbl_zetaAtom_layer2 hc, show (20159#64 : BitVec 64).truncate 16 = 20159#16 from rfl,
         show (62207#16 : BitVec 16) = 0xf2ff#16 from rfl]
     exact congrArg Prod.snd (invNttLayer2VecPair_eq_asm vLo vHi (127 - 4 * c))
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     have hSub : BitVec.ofNat 64 (248 - 8 * c) - 8#64 = BitVec.ofNat 64 (248 - 8 * (c + 1)) := by
       rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, bv64_sub_ofNat (by omega),
           show 248 - 8 * c - 8 = 248 - 8 * (c + 1) by omega]
     rw [hSub, b300_done_flag hc]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     have hSub : BitVec.ofNat 64 (248 - 8 * c) - 8#64 = BitVec.ofNat 64 (248 - 8 * (c + 1)) := by
       rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, bv64_sub_ofNat (by omega),
           show 248 - 8 * c - 8 = 248 - 8 * (c + 1) by omega]
     rw [hSub]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, show (20159#64 : BitVec 64).truncate 16 = 20159#16 from rfl]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    rfl
 
 private theorem b300_loop_bufReaches {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64}
     {tls : BitVec 64} {Stop : StepOutcome → BufMem → Prop}
@@ -5628,43 +6372,40 @@ private theorem b302_body_step_eq
           .int .w64 (ab 0 + 14560#64), .int .w64 (zetasPtr + 134#64),
           .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 512 * row)) ] := by
   refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     rw [bv64_add_sub16 (ab 0) (30592 + 512 * row) (32 * c) (by omega),
         show 30592 + 512 * row - 16 = 30576 + 512 * row by omega]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, argAt, Val.as128]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.as128]
     refine congrArg Val.v128 ?_
     rw [insertLane128_64_orr_eq_zip1_2d, ntt768_simdZip1_eq, ntt768_simdZip2_eq, tbl_zetaAtom_layer4 hc]
     exact congrArg Prod.fst (invNttLayer4VecPair_eq_asm vLo vHi (63 - 2 * c))
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
     refine congrArg Val.v128 ?_
     rw [ntt768_simdZip2_eq, ntt768_simdZip1_eq, ntt768_simdZip2_eq, tbl_zetaAtom_layer4 hc]
     exact congrArg Prod.snd (invNttLayer4VecPair_eq_asm vLo vHi (63 - 2 * c))
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     have hSub : BitVec.ofNat 64 (124 - 4 * c) - 4#64 = BitVec.ofNat 64 (124 - 4 * (c + 1)) := by
       rw [show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, bv64_sub_ofNat (by omega),
           show 124 - 4 * c - 4 = 124 - 4 * (c + 1) by omega]
     rw [hSub, b302_done_flag hc]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     have hSub : BitVec.ofNat 64 (124 - 4 * c) - 4#64 = BitVec.ofNat 64 (124 - 4 * (c + 1)) := by
       rw [show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, bv64_sub_ofNat (by omega),
           show 124 - 4 * c - 4 = 124 - 4 * (c + 1) by omega]
     rw [hSub]
-  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map]
-    simp only [List.cons_append, List.nil_append, List.getD_cons_zero, List.getD_cons_succ,
-      SymVal.eval]
+  · dsimp only [symEnvGet, List.reverse, List.reverseAux, List.append, List.map,
+      List.cons_append, List.nil_append, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
 
 private theorem b302_loop_bufReaches {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64}
     {tls : BitVec 64} {Stop : StepOutcome → BufMem → Prop}
@@ -6394,18 +7135,10 @@ private theorem b325_loop_bufReaches {symAddr : SymId → BitVec 64} {ab : Alloc
     -- Expose 23 heads of senv1 so b325_post_step_eq applies!
     have hS1Len : 23 ≤ senv1.length := by
       have := congrArg List.length hS1Drop; simp at this; omega
-    have hS1Decomp : ∃ v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 : SymVal,
-        senv1 = v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 ::
-          v12 :: v13 :: v14 :: v15 :: v16 :: v17 :: v18 :: v19 :: v20 :: v21 :: v22 :: (senv1.drop 23) := by
-      match senv1, hS1Len with
-      | v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 ::
-        v12 :: v13 :: v14 :: v15 :: v16 :: v17 :: v18 :: v19 :: v20 :: v21 :: v22 :: rest, _ =>
-          exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17,
-            v18, v19, v20, v21, v22, rfl⟩
-    rcases hS1Decomp with ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
+    rcases list_eq_23_cons senv1 hS1Len with ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
       v16, v17, v18, v19, v20, v21, v22, hS1Eq⟩
     rw [hS1Eq, hS1Drop] at hS1_0 hS1_2 hS1_3 hS1_14 hS1_18 hS1_21 ⊢
-    simp only [symEnvGet, List.getD_cons_zero, List.getD_cons_succ] at hS1_0 hS1_2 hS1_3 hS1_14 hS1_18 hS1_21
+    dsimp only [symEnvGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some] at hS1_0 hS1_2 hS1_3 hS1_14 hS1_18 hS1_21
     -- Ops 36..49 (14 pure/SIMD ops)
     let mLo := simdMontMul8h uLo (dup8x16 1441#16)
     let mHi := simdMontMul8h uHi (dup8x16 1441#16)
@@ -6875,15 +7608,9 @@ private theorem neonPolyNttMul16_size (a b : Poly16) : (neonPolyNttMul16 a b).si
   simp [neonPolyNttMul16]
 
 private theorem vec32Get_ofPoly (p : Poly16) (k : Nat) (hk : k < 32) :
-    vec32Get (Vec32.ofPoly p) k = PolyVec128 p ⟨k, hk⟩ := by
-  have h32 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨
-      k = 8 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 ∨
-      k = 16 ∨ k = 17 ∨ k = 18 ∨ k = 19 ∨ k = 20 ∨ k = 21 ∨ k = 22 ∨ k = 23 ∨
-      k = 24 ∨ k = 25 ∨ k = 26 ∨ k = 27 ∨ k = 28 ∨ k = 29 ∨ k = 30 ∨ k = 31 := by omega
-  rcases h32 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    vec32Get (Vec32.ofPoly p) k = PolyVec128 p ⟨k, hk⟩ :=
+  (show ∀ j : Fin 32, vec32Get (Vec32.ofPoly p) j.val = PolyVec128 p j from by
+    intro j; fin_cases j <;> rfl) ⟨k, hk⟩
 
 private theorem col_b291_to_b298_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → Prop}
@@ -7687,16 +8414,11 @@ private theorem b327_to_b328_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         envPre = [v0, v1, .int .w64 (ab 0 + 30576#64), v3, .int .w64 (ab 0 + 14576#64),
           v5, v6, v7, v8, v9, v10, v11, v12, v13, v14,
           .int .w64 x29Val, .int .w64 (ab 0 + 12480#64)] := by
-      have hS : ∃ s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16,
-          senvPre = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16] := by
-        match senvPre, hPreLen with
-        | [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16], _ =>
-            exact ⟨s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, rfl⟩
-      rcases hS with ⟨s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, hSeq⟩
+      rcases list_eq_17 senvPre hPreLen with ⟨s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, hSeq⟩
       dsimp only [envPre]; rw [hSeq] at hE2 hE4 hE15 hE16 ⊢
-      simp only [symEnvGet, List.getD_cons_zero, List.getD_cons_succ] at hE2 hE4 hE15 hE16
+      dsimp only [symEnvGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some] at hE2 hE4 hE15 hE16
       exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _,
-        by simp only [List.map, hE2, hE4, hE15, hE16]; rfl⟩
+        by dsimp only [List.map]; rw [hE2, hE4, hE15, hE16]⟩
     rcases hDecomp with ⟨v0, v1, v3, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, hEnvEq⟩
     -- Step 3: ops 16..91 via b327_post_step_eq
     rcases b327_post_step_eq ab envCtx.symAddr x29Val (.int .w64 (ab 0 + 14576#64))
@@ -7843,11 +8565,12 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     have h1 : BitVec.ofNat 64 i <<< 9 = BitVec.ofNat 64 (512 * i) := by
       rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 by omega) with rfl | rfl | rfl | rfl <;> rfl
     rw [h1]; exact bv64_add_ofNat_assoc (ab 0) 14576 (512 * i)
-  have h30584 : ab 0 + 30576#64 + 8#64 = ab 0 + 30584#64 := by bv_solve
-  have h33136 : ab 0 + BitVec.ofInt 64 32768 + 368#64 = ab 0 + 33136#64 := by bv_solve
-  have h33144 : ab 0 + BitVec.ofInt 64 32768 + 368#64 + 8#64 = ab 0 + 33144#64 := by bv_solve
-  have h33144' : ab 0 + 33136#64 + 8#64 = ab 0 + 33144#64 := by bv_solve
-  have h30576 : ab 0 + BitVec.ofInt 64 28672 + 1904#64 = ab 0 + 30576#64 := by bv_solve
+  have h30584 : ab 0 + 30576#64 + 8#64 = ab 0 + 30584#64 := bv64_add_ofNat_assoc (ab 0) 30576 8
+  have h33136 : ab 0 + BitVec.ofInt 64 32768 + 368#64 = ab 0 + 33136#64 := bv64_add_ofNat_assoc (ab 0) 32768 368
+  have h33144 : ab 0 + BitVec.ofInt 64 32768 + 368#64 + 8#64 = ab 0 + 33144#64 := by
+    rw [h33136]; exact bv64_add_ofNat_assoc (ab 0) 33136 8
+  have h33144' : ab 0 + 33136#64 + 8#64 = ab 0 + 33144#64 := bv64_add_ofNat_assoc (ab 0) 33136 8
+  have h30576 : ab 0 + BitVec.ofInt 64 28672 + 1904#64 = ab 0 + 30576#64 := bv64_add_ofNat_assoc (ab 0) 28672 1904
   have h512 : BitVec.zeroExtend W.w64.bits 512#32 = 512#64 := by decide
   have h520 : BitVec.zeroExtend W.w64.bits 520#32 = 520#64 := by decide
   have hI1 : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := bv64_ofNat_add i 1
@@ -7882,8 +8605,9 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   rw [evalPromotedOps_call, envGetList_map_symVal]
   rw [show List.map (SymVal.eval (symBases [])) (List.map (symEnvGet _) [6, 8, 4]) =
       [.int .w64 (ab 0 + 30584#64), .int .w64 (ab 0 + BitVec.ofNat 64 (14576 + 512 * i)), .int .w64 512#64] by
-    dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp, argAt,
+    dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
       Val.asInt, ↓reduceDIte, show (9#64 : BitVec 64).toNat % W.w64.bits = 9 by decide, hShl, h30584, h512]]
   rw [ptsTo_split_at (base := ab 0 + 30576#64) (bs := tmp30576) (k := 8) (by omega) (by omega), h30584]
   have hNW_30584 : (ab 0 + 30584#64).toNat + 512 ≤ 2 ^ 64 := ab_slice_noWrap hAb (by omega)
@@ -7926,8 +8650,9 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     rw [evalPromotedOps_call, envGetList_map_symVal]
     rw [show List.map (SymVal.eval (symBases [])) (List.map (symEnvGet _) [2, 0, 4]) =
         [.int .w64 (ab 0 + 33136#64), .int .w64 (ab 0 + 30576#64), .int .w64 520#64] by
-      dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet]
-      simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp, argAt,
+      dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet,
+        List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+      simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
         Val.asInt, ↓reduceDIte, h33136, h30576, h520]]
     let bs520 := tmp30576.take 8 ++ poly16ToBytes uPoly
     have hBs520Len : bs520.length = 520 := by simp [bs520, hT30, poly16ToBytes_length]
@@ -7976,8 +8701,9 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       rw [evalPromotedOps_call, envGetList_map_symVal]
       rw [show List.map (SymVal.eval (symBases [])) (List.map (symEnvGet _) [0, 4, 2]) =
           [.int .w64 (ab 0 + 30576#64), .int .w64 (ab 0 + 33144#64), .int .w64 512#64] by
-        dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet]
-        simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp, argAt,
+        dsimp only [ops328, sargs0, List.reverse, List.reverseAux, List.map, symEnvGet,
+          List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
           Val.asInt, ↓reduceDIte, h33144', h30576, h512]]
       have hSplit33 : ptsTo (ab 0 + 33136#64) .full bs520 =
           (ptsTo (ab 0 + 33136#64) .full (tmp30576.take 8) ∗ ptsTo (ab 0 + 33144#64) .full (poly16ToBytes uPoly)) := by
@@ -7988,7 +8714,7 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       have hSplit30 : ptsTo (ab 0 + 30576#64) .full bs520 =
           (ptsTo (ab 0 + 30576#64) .full (bs520.take 512) ∗ ptsTo (ab 0 + 31088#64) .full (bs520.drop 512)) := by
         have hS := ptsTo_split_at (base := ab 0 + 30576#64) (dq := .full) (bs := bs520) (k := 512) (by omega) (by omega)
-        rwa [show ab 0 + 30576#64 + 512#64 = ab 0 + 31088#64 by bv_solve] at hS
+        rwa [show ab 0 + 30576#64 + 512#64 = ab 0 + 31088#64 from bv64_add_ofNat_assoc (ab 0) 30576 512] at hS
       rw [hSplit33, hSplit30]
       have hNW_30576_512 : (ab 0 + 30576#64).toNat + 512 ≤ 2 ^ 64 := ab_slice_noWrap hAb (by omega)
       have hNW_33144_512 : (ab 0 + 33144#64).toNat + 512 ≤ 2 ^ 64 := ab_slice_noWrap hAb (by omega)
@@ -8028,9 +8754,10 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         rw [interpBufMem_arm64_nil, emp_sepConj]
         simp only [evalPromotedOps, hTerm328, evalPromotedTerm, envGet_map_symVal, envGetList_map_symVal]
         rw [show (symEnvGet _ 2).eval (symBases []) = .bool false by
-          dsimp only [sargs0, List.reverse, List.reverseAux, symEnvGet]
-          simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp,
-            evalCmpPred, argAt, Val.asInt, ↓reduceDIte, hNot4]]
+          dsimp only [sargs0, List.reverse, List.reverseAux, symEnvGet,
+            List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+          simp only [evalCorePureOp, evalBinOp,
+            evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hNot4]]
         simp only [Val.asBool, Bool.false_eq_true, ↓reduceIte, arm64WpFuncM_ret]
         rw [show List.map (SymVal.eval (symBases []))
             (List.map (symEnvGet _) [67, 66, 7, 43, 64, 63, 62, 61, 60, 59, 14, 12, 11, 10, 13]) =
@@ -8039,8 +8766,9 @@ private theorem b328_to_b329_wp {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
               .int .w64 (ab 0 + 34016#64), .int .w64 x29Val, .int .w64 (ab 0 + 14576#64),
               .int .w64 (ab 0 + 33136#64), .int .w64 352#64, .int .w64 (ab 0 + 24832#64),
               .v128 v8_3, .v128 v10_3, .v128 v11_3, .v128 v12_3, .v128 v9_3 ] by
-          dsimp only [sargs0, List.reverse, List.reverseAux, List.map, symEnvGet]
-          simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp, argAt,
+          dsimp only [sargs0, List.reverse, List.reverseAux, List.map, symEnvGet,
+            List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+          simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ,
             Val.asInt, ↓reduceDIte, hMul352, hI1]]
         refine Entails.trans ?_
           (hCont (bs520.drop 512) (by simp [hBs520Len]) bs520 hBs520Len v8_3 v9_3 v10_3 v11_3 v12_3 hC3)
@@ -8178,12 +8906,8 @@ private theorem b329_to_b330_bufReaches {symAddr : SymId → BitVec 64} {ab : Al
     rcases hm with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rfl
   refine bufFuncMReaches_of_stepFlatOps hSlices (fun _ _ h => by cases h) (fun _ _ h => by cases h)
     _ (symBases_agree [cBuf, outBuf]) hStPre hM0 fun mMid hMMid => ?_
-  have hDecomp : ∃ v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 rest,
-      senvPre = v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: rest := by
-    match senvPre, hPreLen with
-    | v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: rest, _ =>
-        exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, rest, rfl⟩
-  rcases hDecomp with ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8', v9', v10', v11', v12', v13, rest, hPreEq⟩
+  rcases list_eq_14_cons senvPre (by omega) with
+    ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8', v9', v10', v11', v12', v13, rest, hPreEq⟩
   have hV13 : v13.eval (symBases [cBuf, outBuf]) = .v128 0#128 := by
     rw [hPreEq] at hPre13; simpa [symEnvGet] using hPre13
   let senvPre' : List SymVal :=
@@ -8445,7 +9169,18 @@ private theorem b330_compress_step_eq (ab : AllocaId → BitVec 64) (x29Val : Bi
       (symEnvGet senv1 30).eval (fun _ => 0#64) = .int .w64 (ab 0 + 30576#64 + BitVec.ofNat 64 (32 * (c + 1) + 16)) ∧
       (symEnvGet senv1 34).eval (fun _ => 0#64) = .bool (decide (c = 15)) ∧
       (symEnvGet senv1 39).eval (fun _ => 0#64) = .int .w64 (BitVec.ofNat 64 (22 * (c + 1))) ∧
-      (symEnvGet senv1 41).eval (fun _ => 0#64) = .int .w64 (ab 0 + 34016#64 + BitVec.ofNat 64 (22 * c)) := by
+      (symEnvGet senv1 41).eval (fun _ => 0#64) = .int .w64 (ab 0 + 34016#64 + BitVec.ofNat 64 (22 * c)) ∧
+      senv1.length = 71 ∧
+      ([42, 43, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68].map
+        (symEnvGet senv1)).map (SymVal.eval (fun _ => 0#64)) =
+        [ .v128 0#128, .v128 0#128,
+          .v128 v9, .v128 (dup4x32 134215680#32), .v128 (dup8x16 3329#16),
+          .v128 (dup4x32 10321340#32), .v128 (dup4x32 1664#32),
+          .v128 v12, .v128 v11, .v128 v10, .v128 v8,
+          .int .w64 (ab 0 + 24832#64), .int .w64 352#64, .int .w64 (ab 0 + 33136#64),
+          .int .w64 (ab 0 + 14576#64), .int .w64 x29Val, .int .w64 (ab 0 + 34016#64),
+          .int .w64 (BitVec.ofNat 64 (i + 1)), .int .w64 (BitVec.ofNat 64 (352 * i)),
+          .int .w64 (ab 0 + 30576#64), .int .w64 (ab 0 + 12480#64) ] := by
   intro ops330 senvPre
   have hInNext : ab 0 + 30576#64 + BitVec.ofNat 64 (32 * c + 16) + 32#64 =
       ab 0 + 30576#64 + BitVec.ofNat 64 (32 * (c + 1) + 16) := by
@@ -8454,30 +9189,77 @@ private theorem b330_compress_step_eq (ab : AllocaId → BitVec 64) (x29Val : Bi
   have hOffNext : BitVec.ofNat 64 (22 * c) + 22#64 = BitVec.ofNat 64 (22 * (c + 1)) := by
     rw [show (22#64 : BitVec 64) = BitVec.ofNat 64 22 from rfl, bv64_ofNat_add]
     exact congrArg (BitVec.ofNat 64) (by omega)
-  have hDone : (BitVec.ofNat 64 (22 * (c + 1)) - 352#64 == 0#64) = decide (c = 15) := by
-    have h16 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-        c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14 ∨ c = 15 := by omega
-    rcases h16 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_succ, SymVal.eval]
+  have hDone : (BitVec.ofNat 64 (22 * (c + 1)) - 352#64 == 0#64) = decide (c = 15) :=
+    (by decide : ∀ j : Fin 16, (BitVec.ofNat 64 (22 * (j.val + 1)) - 352#64 == 0#64) = decide (j.val = 15)) ⟨c, hc⟩
+  refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
     exact congrArg Val.v128 (Ntt1024Ser11Aux.ser11_compress_eq v0)
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
     exact congrArg Val.v128 (Ntt1024Ser11Aux.ser11_compress_eq v1)
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval,
-      evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hInNext]
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval,
-      evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, ↓reduceDIte, hOffNext, hDone]
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval,
-      evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte, hOffNext]
-  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval,
-      evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hInNext]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, evalCmpPred, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hOffNext, hDone]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hOffNext]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
+  · dsimp only [ops330, senvPre, ser11B330Args, List.reverse, List.reverseAux, List.map, List.append, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    rfl
+
+private def lookupSymOv : List (Nat × SymVal) → Nat → Option SymVal
+  | [], _ => none
+  | (k, v) :: t, i => if k == i then some v else lookupSymOv t i
+
+private def symEnvOfOvs (n : Nat) (ovs : List (Nat × SymVal)) (d : Nat → Val) : List SymVal :=
+  List.ofFn (n := n) fun i => (lookupSymOv ovs i.val).getD (.val (d i.val))
+
+private theorem symEnvOfOvs_eval_eq {n : Nat} {ovs : List (Nat × SymVal)} {e : List Val}
+    (hLen : e.length = n)
+    (hOvs : (ovs.map fun p => envGet e p.1) = ovs.map fun p => p.2.eval (fun _ => 0#64)) :
+    (symEnvOfOvs n ovs (envGet e)).map (SymVal.eval (fun _ => 0#64)) = e := by
+  have hLook : ∀ l : List (Nat × SymVal),
+      (l.map fun p => envGet e p.1) = (l.map fun p => p.2.eval (fun _ => 0#64)) →
+      ∀ i, ((lookupSymOv l i).getD (.val (envGet e i))).eval (fun _ => 0#64) = envGet e i := by
+    intro l
+    induction l with
+    | nil => intro _ _; rfl
+    | cons hd tl ih =>
+        intro hl i
+        simp only [List.map_cons, List.cons.injEq] at hl
+        simp only [lookupSymOv]
+        split
+        · rename_i heq; simp only [beq_iff_eq] at heq; subst heq; exact hl.1.symm
+        · exact ih hl.2 i
+  apply List.ext_getElem
+  · simp [symEnvOfOvs, hLen]
+  · intro i hi1 hi2
+    simp only [symEnvOfOvs, List.getElem_map, List.getElem_ofFn, hLook ovs hOvs i]
+    simp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2, Option.getD_some]
+
+private def b330MidOvs (c0 c1 : BitVec 128) (dst offNext inNext : BitVec 64) (doneFlag : Bool)
+    (ab : AllocaId → BitVec 64) (x29Val : BitVec 64) (i : Nat)
+    (v8 v9 v10 v11 v12 : BitVec 128) : List (Nat × SymVal) :=
+  [ (0, .val (.v128 c1)), (1, .val (.v128 c0)), (30, .val (.int .w64 inNext)),
+    (34, .val (.bool doneFlag)), (39, .val (.int .w64 offNext)), (41, .val (.int .w64 dst)),
+    (42, .val (.v128 0#128)), (43, .val (.v128 0#128)),
+    (50, .val (.v128 v9)), (51, .val (.v128 (dup4x32 134215680#32))),
+    (52, .val (.v128 (dup8x16 3329#16))), (53, .val (.v128 (dup4x32 10321340#32))),
+    (54, .val (.v128 (dup4x32 1664#32))), (55, .val (.v128 v12)),
+    (56, .val (.v128 v11)), (57, .val (.v128 v10)), (58, .val (.v128 v8)),
+    (59, .val (.int .w64 (ab 0 + 24832#64))), (60, .val (.int .w64 352#64)),
+    (61, .val (.int .w64 (ab 0 + 33136#64))), (62, .val (.int .w64 (ab 0 + 14576#64))),
+    (63, .val (.int .w64 x29Val)), (64, .val (.int .w64 (ab 0 + 34016#64))),
+    (65, .val (.int .w64 (BitVec.ofNat 64 (i + 1)))),
+    (66, .val (.int .w64 (BitVec.ofNat 64 (352 * i)))),
+    (67, .val (.int .w64 (ab 0 + 30576#64))), (68, .val (.int .w64 (ab 0 + 12480#64))) ]
 
 private def b330MidSymEnv (c0 c1 : BitVec 128) (dst offNext inNext : BitVec 64) (doneFlag : Bool)
     (ab : AllocaId → BitVec 64) (x29Val : BitVec 64) (i : Nat)
@@ -8501,9 +9283,17 @@ private def b330MidSymEnv (c0 c1 : BitVec 128) (dst offNext inNext : BitVec 64) 
     .val (.int .w64 (ab 0 + 30576#64)), .val (.int .w64 (ab 0 + 12480#64)),
     .val (d 69), .val (d 70) ]
 
+private theorem b330MidSymEnv_eq_ofFn (c0 c1 : BitVec 128) (dst offNext inNext : BitVec 64) (doneFlag : Bool)
+    (ab : AllocaId → BitVec 64) (x29Val : BitVec 64) (i : Nat)
+    (v8 v9 v10 v11 v12 : BitVec 128) (d : Nat → Val) :
+    b330MidSymEnv c0 c1 dst offNext inNext doneFlag ab x29Val i v8 v9 v10 v11 v12 d =
+    symEnvOfOvs 71 (b330MidOvs c0 c1 dst offNext inNext doneFlag ab x29Val i v8 v9 v10 v11 v12) d := rfl
+
 private theorem trunc64_and_of_trunc64 {a v : BitVec 128} {k : BitVec 64}
     (h : v.truncate 64 = k) : (a &&& v).truncate 64 = a.truncate 64 &&& k := by
-  subst h; bv_solve
+  subst h
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_and, hj, decide_true, Bool.true_and]
 
 private theorem simdUshl4h_of_trunc64 {a v : BitVec 128} {k : BitVec 64}
     (h : v.truncate 64 = k) :
@@ -8517,7 +9307,10 @@ private theorem simdUshl4h_of_trunc64 {a v : BitVec 128} {k : BitVec 64}
   · rename_i hi
     have hL : lane16 v i = lane16 (k.zeroExtend 128) i := by
       subst h
-      fin_cases i <;> simp only [lane16] at hi ⊢ <;> first | omega | bv_solve
+      apply BitVec.eq_of_getLsbD_eq; intro j hj
+      simp only [lane16, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hj,
+        show 16 * i.val + j < 64 by omega, show 16 * i.val + j < 128 by omega,
+        decide_true, Bool.true_and]
     rw [hL]
   · rfl
 
@@ -8534,7 +9327,10 @@ private theorem simdUshl2s_of_trunc64 {a v : BitVec 128} {k : BitVec 64}
     have hL : HookDischarge.CryptoMlKem.Poly.Lane16.lane32 v i =
         HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (k.zeroExtend 128) i := by
       subst h
-      fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32] at hi ⊢ <;> first | omega | bv_solve
+      apply BitVec.eq_of_getLsbD_eq; intro j hj
+      simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_setWidth, hj, show 32 * i.val + j < 64 by omega,
+        show 32 * i.val + j < 128 by omega, decide_true, Bool.true_and]
     rw [hL]
   · rfl
 
@@ -8566,533 +9362,387 @@ private theorem simdUshl8b_of_trunc64 {a v : BitVec 128} {k : BitVec 64}
     rw [hL]
   · rfl
 
-private theorem eq_word64OfBytesLE_of_lane8 (x : BitVec 128) (bs : List (BitVec 8))
-    (h0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 0 = bs.getD 0 0#8)
-    (h1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 1 = bs.getD 1 0#8)
-    (h2 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 2 = bs.getD 2 0#8)
-    (h3 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 3 = bs.getD 3 0#8)
-    (h4 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 4 = bs.getD 4 0#8)
-    (h5 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 5 = bs.getD 5 0#8)
-    (h6 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 6 = bs.getD 6 0#8)
-    (h7 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x 7 = bs.getD 7 0#8) :
-    x.truncate 64 = word64OfBytesLE bs 0 := by
-  simp only [word64OfBytesLE, word32OfBytesLE]
-  rw [← h0, ← h1, ← h2, ← h3, ← h4, ← h5, ← h6, ← h7]
-  simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8]
-  bv_solve
-
-private theorem lane8_of_pack4x32 (f : Fin 4 → BitVec 32) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 f) i =
-      (f ⟨i.val / 4, by omega⟩ >>> (8 * (i.val % 4))).truncate 8 := by
-  have h1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 f) i =
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 f)
-        ⟨i.val / 4, by omega⟩) >>> (8 * (i.val % 4))).truncate 8 := by
-    generalize HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 f = x
-    fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8,
-      HookDischarge.CryptoMlKem.Poly.Lane16.lane32] <;> bv_solve
-  rw [h1, HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32]
-
-private theorem lane8_of_bvInsertBits_0_16 (d s : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (bvInsertBits 0 16 d s) i =
-      if i.val < 2 then HookDischarge.CryptoMlKem.Poly.Lane16.lane8 s i
-      else HookDischarge.CryptoMlKem.Poly.Lane16.lane8 d i := by
-  apply BitVec.eq_of_getLsbD_eq; intro j hj
-  split
-  · rename_i hi
-    simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, BitVec.getLsbD_extractLsb',
-      hj, decide_true, Bool.true_and]
-    rw [bvInsertBits_getLsbD (hi := by omega)]
-    have hIn : (0 ≤ 8 * i.val + j ∧ 8 * i.val + j < 0 + 16) = True := eq_true ⟨by omega, by omega⟩
-    simp only [hIn, ↓reduceIte, Nat.sub_zero]
-  · rename_i hi
-    simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, BitVec.getLsbD_extractLsb',
-      hj, decide_true, Bool.true_and]
-    rw [bvInsertBits_getLsbD (hi := by omega)]
-    simp only [show ¬ (0 ≤ 8 * i.val + j ∧ 8 * i.val + j < 0 + 16) by omega,
-      ↓reduceIte]
-
-private theorem lane8_of_bvInsertBits_32_16 (d s : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (bvInsertBits 32 16 d s) i =
-      if 4 ≤ i.val ∧ i.val < 6 then HookDischarge.CryptoMlKem.Poly.Lane16.lane8 s ⟨i.val - 4, by omega⟩
-      else HookDischarge.CryptoMlKem.Poly.Lane16.lane8 d i := by
-  apply BitVec.eq_of_getLsbD_eq; intro j hj
-  split
-  · rename_i hi
-    simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, BitVec.getLsbD_extractLsb',
-      hj, decide_true, Bool.true_and]
-    rw [bvInsertBits_getLsbD (hi := by omega)]
-    have hIn : (32 ≤ 8 * i.val + j ∧ 8 * i.val + j < 32 + 16) = True := eq_true ⟨by omega, by omega⟩
-    simp only [hIn, ↓reduceIte, show 8 * i.val + j - 32 = 8 * (i.val - 4) + j by omega]
-  · rename_i hi
-    simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, BitVec.getLsbD_extractLsb',
-      hj, decide_true, Bool.true_and]
-    rw [bvInsertBits_getLsbD (hi := by omega)]
-    simp only [show ¬ (32 ≤ 8 * i.val + j ∧ 8 * i.val + j < 32 + 16) by omega,
-      ↓reduceIte]
-
-private theorem lane8_of_zext64 (x : BitVec 64) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (x.zeroExtend 128) i =
-      if i.val < 8 then (x >>> (8 * i.val)).truncate 8 else 0#8 := by
-  fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8] <;> bv_solve
-
-private theorem lane8_of_or (a b : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (a ||| b) i =
-      HookDischarge.CryptoMlKem.Poly.Lane16.lane8 a i ||| HookDischarge.CryptoMlKem.Poly.Lane16.lane8 b i := by
-  fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8] <;> bv_solve
-
-private theorem lane8_of_simdUshl4h (a b : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdUshl4h a b) i =
-      if i.val < 8 then
-        ((HookDischarge.CryptoMlKem.Poly.SimdOps.simdUshlElem16 (lane16 a ⟨i.val / 2, by omega⟩)
-          (lane16 b ⟨i.val / 2, by omega⟩)) >>> (8 * (i.val % 2))).truncate 8
-      else 0#8 := by
-  have h1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdUshl4h a b) i =
-      ((lane16 (Ntt768SimdBase.simdUshl4h a b) ⟨i.val / 2, by omega⟩) >>> (8 * (i.val % 2))).truncate 8 := by
-    generalize Ntt768SimdBase.simdUshl4h a b = x
-    fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, lane16] <;> bv_solve
-  rw [h1, Ntt768SimdBase.lane16_simdUshl4h]
-  split
-  · rename_i h; dsimp only at h
-    simp only [show i.val < 8 by omega, ↓reduceIte]
-  · rename_i h; dsimp only at h
-    simp only [show ¬ (i.val < 8) by omega, ↓reduceIte]; bv_solve
-
-private theorem lane8_of_simdUshl2s (a b : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (MlKemV5SimdBridgesWave4.simdUshl2s a b) i =
-      if i.val < 8 then
-        ((MlKemV5SimdBridgesWave4.simdUshlElem32
-          (HookDischarge.CryptoMlKem.Poly.Lane16.lane32 a ⟨i.val / 4, by omega⟩)
-          (HookDischarge.CryptoMlKem.Poly.Lane16.lane32 b ⟨i.val / 4, by omega⟩)) >>> (8 * (i.val % 4))).truncate 8
-      else 0#8 := by
-  have h1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (MlKemV5SimdBridgesWave4.simdUshl2s a b) i =
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (MlKemV5SimdBridgesWave4.simdUshl2s a b)
-        ⟨i.val / 4, by omega⟩) >>> (8 * (i.val % 4))).truncate 8 := by
-    generalize MlKemV5SimdBridgesWave4.simdUshl2s a b = x
-    fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8,
-      HookDischarge.CryptoMlKem.Poly.Lane16.lane32] <;> bv_solve
-  rw [h1, MlKemV5SimdBridgesWave4.lane32_simdUshl2s]
-  split
-  · rename_i h; dsimp only at h
-    simp only [show i.val < 8 by omega, ↓reduceIte]
-  · rename_i h; dsimp only at h
-    simp only [show ¬ (i.val < 8) by omega, ↓reduceIte]; bv_solve
-
-private theorem lane16_of_mask07ff {c : BitVec 128} (hc : c &&& dup8x16 0x07ff#16 = c) (i : Fin 8) :
-    lane16 c i &&& 0x07ff#16 = lane16 c i := by
-  have hAnd : lane16 (c &&& dup8x16 0x07ff#16) i = lane16 c i &&& lane16 (dup8x16 0x07ff#16) i := by
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    simp only [lane16, BitVec.getLsbD_extractLsb', BitVec.getLsbD_and,
-      hj, decide_true, Bool.true_and]
-  have h := congrArg (fun x => lane16 x i) hc
-  rw [hAnd, HookDischarge.CryptoMlKem.Poly.Lane16.lane16_dup8x16] at h
-  exact h
-
-private theorem lane8_eq_lane16 (v : BitVec 128) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 v i =
-      ((lane16 v ⟨i.val / 2, by omega⟩) >>> (8 * (i.val % 2))).truncate 8 := by
-  fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8, lane16] <;> bv_solve
-
-private theorem lane8_of_pack16x8 (f : Fin 16 → BitVec 8) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (HookDischarge.CryptoMlKem.Poly.Lane16.pack16x8 f) i = f i := by
-  fin_cases i <;>
-    simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane8,
-      HookDischarge.CryptoMlKem.Poly.Lane16.pack16x8] <;> bv_solve
-
-private theorem lane8_of_simdIns8 (vd : BitVec 128) (dstIdx : Nat) (val8 : BitVec 8) (i : Fin 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 vd dstIdx val8) i =
-      if i.val = dstIdx then val8 else HookDischarge.CryptoMlKem.Poly.Lane16.lane8 vd i := by
-  simp only [Ntt768SimdBase.simdIns8, lane8_of_pack16x8]
-
-private theorem lane16_of_simdExt16b_8 (v : BitVec 128) (i : Fin 8) :
-    lane16 (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b v v 8) i =
-      lane16 v ⟨(i.val + 4) % 8, by omega⟩ := by
-  have hL : ∀ (x : BitVec 128) (k : Fin 8),
-      lane16 x k =
-        (HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨2 * k.val, by omega⟩).zeroExtend 16 |||
-        ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨2 * k.val + 1, by omega⟩).zeroExtend 16 <<< 8) := by
-    intro x k
-    fin_cases k <;> simp only [lane16, HookDischarge.CryptoMlKem.Poly.Lane16.lane8] <;> bv_solve
-  rw [hL, hL]
-  simp only [HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b, lane8_of_pack16x8]
-  fin_cases i <;> rfl
-
-private theorem lane16_of_or (a b : BitVec 128) (i : Fin 8) :
-    lane16 (a ||| b) i = lane16 a i ||| lane16 b i := by
-  fin_cases i <;> simp only [lane16] <;> bv_solve
-
-private theorem lane32_of_simdIns8 (vd : BitVec 128) (dstIdx : Nat) (val8 : BitVec 8) (i : Fin 4) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (Ntt768SimdBase.simdIns8 vd dstIdx val8) i =
-      (HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 vd dstIdx val8) ⟨4 * i.val, by omega⟩).zeroExtend 32 |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 vd dstIdx val8) ⟨4 * i.val + 1, by omega⟩).zeroExtend 32 <<< 8) |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 vd dstIdx val8) ⟨4 * i.val + 2, by omega⟩).zeroExtend 32 <<< 16) |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 vd dstIdx val8) ⟨4 * i.val + 3, by omega⟩).zeroExtend 32 <<< 24) := by
-  generalize Ntt768SimdBase.simdIns8 vd dstIdx val8 = x
-  fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32,
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8] <;> bv_solve
-
-private theorem lane32_of_pack16x8 (f : Fin 16 → BitVec 8) (i : Fin 4) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (HookDischarge.CryptoMlKem.Poly.Lane16.pack16x8 f) i =
-      (f ⟨4 * i.val, by omega⟩).zeroExtend 32 |||
-      ((f ⟨4 * i.val + 1, by omega⟩).zeroExtend 32 <<< 8) |||
-      ((f ⟨4 * i.val + 2, by omega⟩).zeroExtend 32 <<< 16) |||
-      ((f ⟨4 * i.val + 3, by omega⟩).zeroExtend 32 <<< 24) := by
-  have h1 : ∀ (x : BitVec 128), HookDischarge.CryptoMlKem.Poly.Lane16.lane32 x i =
-      (HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨4 * i.val, by omega⟩).zeroExtend 32 |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨4 * i.val + 1, by omega⟩).zeroExtend 32 <<< 8) |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨4 * i.val + 2, by omega⟩).zeroExtend 32 <<< 16) |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 x ⟨4 * i.val + 3, by omega⟩).zeroExtend 32 <<< 24) := by
-    intro x
-    fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32,
-      HookDischarge.CryptoMlKem.Poly.Lane16.lane8] <;> bv_solve
-  rw [h1, lane8_of_pack16x8, lane8_of_pack16x8, lane8_of_pack16x8, lane8_of_pack16x8]
-
-private theorem lane32_of_zext64 (x : BitVec 64) (i : Fin 4) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32 (x.zeroExtend 128) i =
-      if i.val < 2 then (x >>> (32 * i.val)).truncate 32 else 0#32 := by
-  fin_cases i <;> simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32] <;> bv_solve
-
-private theorem lane16_of_zext64 (x : BitVec 64) (i : Fin 8) :
-    lane16 (x.zeroExtend 128) i =
-      if i.val < 4 then (x >>> (16 * i.val)).truncate 16 else 0#16 := by
-  fin_cases i <;> simp only [lane16] <;> bv_solve
-
-private theorem trunc64_of_pack4x32 (f : Fin 4 → BitVec 32) :
-    (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 f).truncate 64 =
-      (f 0).zeroExtend 64 ||| ((f 1).zeroExtend 64 <<< 32) := by
-  have h1 : ∀ (x : BitVec 128), x.truncate 64 =
-      (HookDischarge.CryptoMlKem.Poly.Lane16.lane32 x 0).zeroExtend 64 |||
-      ((HookDischarge.CryptoMlKem.Poly.Lane16.lane32 x 1).zeroExtend 64 <<< 32) := by
-    intro x; simp only [HookDischarge.CryptoMlKem.Poly.Lane16.lane32]; bv_solve
-  rw [h1, HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32,
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32]
-
-private theorem trunc64_of_simdIns16 (v : BitVec 128) (idx : Nat) (val : BitVec 16) :
-    (Ntt768SimdBase.simdIns16 v idx val).truncate 64 =
-      (lane16 (Ntt768SimdBase.simdIns16 v idx val) 0).zeroExtend 64 |||
-      ((lane16 (Ntt768SimdBase.simdIns16 v idx val) 1).zeroExtend 64 <<< 16) |||
-      ((lane16 (Ntt768SimdBase.simdIns16 v idx val) 2).zeroExtend 64 <<< 32) |||
-      ((lane16 (Ntt768SimdBase.simdIns16 v idx val) 3).zeroExtend 64 <<< 48) := by
-  generalize Ntt768SimdBase.simdIns16 v idx val = x
-  simp only [lane16]; bv_solve
-
-private theorem trunc64_of_simdZip1_8h (a b : BitVec 128) :
-    (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h a b).truncate 64 =
-      (lane16 a 0).zeroExtend 64 |||
-      ((lane16 b 0).zeroExtend 64 <<< 16) |||
-      ((lane16 a 1).zeroExtend 64 <<< 32) |||
-      ((lane16 b 1).zeroExtend 64 <<< 48) := by
-  have h1 : ∀ (x : BitVec 128), x.truncate 64 =
-      (lane16 x 0).zeroExtend 64 |||
-      ((lane16 x 1).zeroExtend 64 <<< 16) |||
-      ((lane16 x 2).zeroExtend 64 <<< 32) |||
-      ((lane16 x 3).zeroExtend 64 <<< 48) := by
-    intro x; simp only [lane16]; bv_solve
-  rw [h1]
-  simp only [HookDischarge.CryptoMlKem.Poly.SimdOps.lane16_simdZip1_8h]; rfl
-
-private theorem ser11_termA_lane32_0 (x : BitVec 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32
-      (Ntt768SimdBase.simdIns8
-        (MlKemV5SimdBridgesWave4.simdUshl2s
-          (BitVec.zeroExtend 128
-            ((HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x) else 0#32).truncate 64 &&&
-              0x0000ffff0000ffff#64))
-          ((0xfffffffe00000000#64 : BitVec 64).zeroExtend 128))
-        1
-        (HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-          (MlKemV5SimdBridgesWave4.simdUshl2s
-            (BitVec.zeroExtend 128
-              ((HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                  if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x) else 0#32).truncate 64 &&&
-                0x0000ffff0000ffff#64))
-            ((0xfffffffe00000000#64 : BitVec 64).zeroExtend 128))
-          4))
-      0 =
-      (x.truncate 8).zeroExtend 32 ||| (((x >>> 2).truncate 8).zeroExtend 32 <<< 8) := by
-  have hS0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane32 ((0xfffffffe00000000#64 : BitVec 64).zeroExtend 128) ⟨0, by omega⟩ = 0#32 := by decide
-  have hS1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane32 ((0xfffffffe00000000#64 : BitVec 64).zeroExtend 128) ⟨1, by omega⟩ = 0xfffffffe#32 := by decide
-  have hSh0 : ∀ a : BitVec 32, MlKemV5SimdBridgesWave4.simdUshlElem32 a 0#32 = a := fun a => by
-    unfold MlKemV5SimdBridgesWave4.simdUshlElem32
-    simp only [show (BitVec.truncate 8 0#32).toInt = 0 by decide,
-      show (0 : Int) ≥ 0 ↔ True by decide, ↓reduceIte, show (0 : Int).toNat = 0 by decide]
-    bv_solve
-  have hSh2 : ∀ a : BitVec 32, MlKemV5SimdBridgesWave4.simdUshlElem32 a 0xfffffffe#32 = a >>> 2 := fun a => by
-    unfold MlKemV5SimdBridgesWave4.simdUshlElem32
-    simp only [show (BitVec.truncate 8 0xfffffffe#32).toInt = -2 by decide,
-      show (-2 : Int) ≥ 0 ↔ False by decide, ↓reduceIte,
-      show (-(-2 : Int)).toNat = 2 by decide]
-  rw [lane32_of_simdIns8]
-  simp only [lane8_of_simdIns8, lane8_of_simdUshl2s, Fin.val_zero, Nat.mul_zero, Nat.zero_add,
-    show (0 : Nat) = 1 ↔ False by decide, show (2 : Nat) = 1 ↔ False by decide,
-    show (3 : Nat) = 1 ↔ False by decide, show (4 : Fin 16).val = 4 by rfl,
-    Nat.reduceLT, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte, hS0, hS1, hSh0, hSh2]
-  rw [trunc64_of_pack4x32, lane32_of_zext64, lane32_of_zext64]
-  simp only [show (0 : Fin 4).val < 2 by decide, show (1 : Fin 4).val < 2 by decide,
-    Nat.reduceLT, ↓reduceIte]
-  bv_solve
-
-private theorem ser11_termB_lane8 (x2 x3 : BitVec 16) (k : Fin 2) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-      (Ntt768SimdBase.simdIns8
-        (MlKemV5SimdBridgesWave4.simdUshl2s
-          (BitVec.zeroExtend 128
-            ((Ntt768SimdBase.simdIns16
-                (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                  if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32)
-                2 x3).truncate 64 &&& 0x0000ffff0000ffff#64))
-          ((0xfffffff9fffffff6#64 : BitVec 64).zeroExtend 128))
-        1
-        (HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-          (MlKemV5SimdBridgesWave4.simdUshl2s
-            (BitVec.zeroExtend 128
-              ((Ntt768SimdBase.simdIns16
-                  (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                    if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32)
-                  2 x3).truncate 64 &&& 0x0000ffff0000ffff#64))
-            ((0xfffffff9fffffff6#64 : BitVec 64).zeroExtend 128))
-          4))
-      ⟨k.val, by omega⟩ =
-      if k.val = 0 then (x2 >>> 10).truncate 8 else (x3 >>> 7).truncate 8 := by
-  have hBase : (Ntt768SimdBase.simdIns16
-      (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-        if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32)
-      2 x3).truncate 64 &&& 0x0000ffff0000ffff#64 =
-      x2.zeroExtend 64 ||| (x3.zeroExtend 64 <<< 32) := by
-    rw [trunc64_of_simdIns16]
-    simp only [Ntt768SimdBase.lane16_simdIns16]
-    have hL0 : ∀ v : BitVec 128, lane16 v 0 = (HookDischarge.CryptoMlKem.Poly.Lane16.lane32 v 0).truncate 16 := by
-      intro v; simp only [lane16, HookDischarge.CryptoMlKem.Poly.Lane16.lane32]; bv_solve
-    rw [hL0, HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32]
-    have h02 : (0 : Fin 4).val < 2 := by decide
-    simp only [h02, ↓reduceIte]
-    bv_solve
-  have hS0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane32 ((0xfffffff9fffffff6#64 : BitVec 64).zeroExtend 128) 0 = 0xfffffff6#32 := by decide
-  have hS1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane32 ((0xfffffff9fffffff6#64 : BitVec 64).zeroExtend 128) 1 = 0xfffffff9#32 := by decide
-  have hSh10 : ∀ a : BitVec 32, MlKemV5SimdBridgesWave4.simdUshlElem32 a 0xfffffff6#32 = a >>> 10 := fun a => by
-    unfold MlKemV5SimdBridgesWave4.simdUshlElem32
-    simp only [show (BitVec.truncate 8 0xfffffff6#32).toInt = -10 by decide,
-      show (-10 : Int) ≥ 0 ↔ False by decide, ↓reduceIte,
-      show (-(-10 : Int)).toNat = 10 by decide]
-  have hSh7 : ∀ a : BitVec 32, MlKemV5SimdBridgesWave4.simdUshlElem32 a 0xfffffff9#32 = a >>> 7 := fun a => by
-    unfold MlKemV5SimdBridgesWave4.simdUshlElem32
-    simp only [show (BitVec.truncate 8 0xfffffff9#32).toInt = -7 by decide,
-      show (-7 : Int) ≥ 0 ↔ False by decide, ↓reduceIte,
-      show (-(-7 : Int)).toNat = 7 by decide]
-  rw [hBase]
-  fin_cases k
-  · simp only [lane8_of_simdIns8, Fin.zero_eta, Fin.val_zero, show (0 : Nat) = 1 ↔ False by decide,
-      ↓reduceIte, lane8_of_simdUshl2s, Nat.reduceLT, Nat.reduceDiv, Nat.reduceMod]
-    rw [lane32_of_zext64]
-    simp only [Fin.val_zero, Nat.reduceLT, ↓reduceIte, hS0, hSh10]
-    bv_solve
-  · simp only [lane8_of_simdIns8, Fin.mk_one, Fin.val_one, ↓reduceIte,
-      show (1 : Nat) = 0 ↔ False by decide, lane8_of_simdUshl2s,
-      show (4 : Fin 16).val = 4 by rfl, Nat.reduceLT, Nat.reduceDiv, Nat.reduceMod]
-    rw [lane32_of_zext64]
-    simp only [Fin.val_one, Nat.reduceLT, ↓reduceIte, hS1, hSh7]
-    bv_solve
-
-private theorem ser11_termC_lane32_0 (c other : BitVec 128) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32
-      (HookDischarge.CryptoMlKem.Poly.Lane16.pack16x8 fun i =>
-        if h : ↑i < 4 then
-          HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-            (Ntt768SimdBase.simdUshl4h
-              (Ntt768SimdBase.simdIns16
-                (BitVec.zeroExtend 128
-                  (BitVec.truncate 64
-                    (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-                      (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-                      (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8))))
-                0 (lane16 c 3))
-              ((0xffff000000000000#64 : BitVec 64).zeroExtend 128))
-            ⟨2 * ↑i, by omega⟩
-        else if h2 : ↑i < 8 then
-          HookDischarge.CryptoMlKem.Poly.Lane16.lane8 other ⟨2 * (↑i - 4), by omega⟩
-        else 0#8)
-      0 =
-      ((lane16 c 3).truncate 8).zeroExtend 32 |||
-      (((lane16 c 4).truncate 8).zeroExtend 32 <<< 8) |||
-      (((lane16 c 5).truncate 8).zeroExtend 32 <<< 16) |||
-      ((((lane16 c 5) >>> 1).truncate 8).zeroExtend 32 <<< 24) := by
-  have hS0 : lane16 ((0xffff000000000000#64 : BitVec 64).zeroExtend 128) 0 = 0#16 := by decide
-  have hS1 : lane16 ((0xffff000000000000#64 : BitVec 64).zeroExtend 128) 1 = 0#16 := by decide
-  have hS2 : lane16 ((0xffff000000000000#64 : BitVec 64).zeroExtend 128) 2 = 0#16 := by decide
-  have hS3 : lane16 ((0xffff000000000000#64 : BitVec 64).zeroExtend 128) 3 = 0xffff#16 := by decide
-  have hSh0 : ∀ a : BitVec 16, HookDischarge.CryptoMlKem.Poly.SimdOps.simdUshlElem16 a 0#16 = a := fun a => by
-    unfold HookDischarge.CryptoMlKem.Poly.SimdOps.simdUshlElem16
-    simp only [show (BitVec.truncate 8 0#16).toInt = 0 by decide, show (0 : Int) ≥ 0 ↔ True by decide,
-      ↓reduceIte, show (0 : Int).toNat = 0 by decide]; bv_solve
-  have hSh1 : ∀ a : BitVec 16, HookDischarge.CryptoMlKem.Poly.SimdOps.simdUshlElem16 a 0xffff#16 = a >>> 1 := fun a => by
-    unfold HookDischarge.CryptoMlKem.Poly.SimdOps.simdUshlElem16
-    simp only [show (BitVec.truncate 8 0xffff#16).toInt = -1 by decide, show (-1 : Int) ≥ 0 ↔ False by decide,
-      ↓reduceIte, show (-(-1 : Int)).toNat = 1 by decide]
-  have hZ1 : lane16
-      (BitVec.zeroExtend 128
-        (BitVec.truncate 64
-          (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)))) 1 = lane16 c 4 := by
-    rw [lane16_of_zext64, trunc64_of_simdZip1_8h, lane16_of_simdExt16b_8, lane16_of_simdExt16b_8]
-    simp only [show (1 : Fin 8).val = 1 by rfl, Nat.reduceLT, ↓reduceIte]
-    bv_solve
-  have hZ2 : lane16
-      (BitVec.zeroExtend 128
-        (BitVec.truncate 64
-          (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)))) 2 = lane16 c 5 := by
-    rw [lane16_of_zext64, trunc64_of_simdZip1_8h, lane16_of_simdExt16b_8, lane16_of_simdExt16b_8]
-    simp only [show (2 : Fin 8).val = 2 by rfl, Nat.reduceLT, ↓reduceIte]
-    bv_solve
-  have hZ3 : lane16
-      (BitVec.zeroExtend 128
-        (BitVec.truncate 64
-          (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-            (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)))) 3 = lane16 c 5 := by
-    rw [lane16_of_zext64, trunc64_of_simdZip1_8h, lane16_of_simdExt16b_8, lane16_of_simdExt16b_8]
-    simp only [show (3 : Fin 8).val = 3 by rfl, Nat.reduceLT, ↓reduceIte]
-    bv_solve
-  have hE0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-      (Ntt768SimdBase.simdUshl4h
-        (Ntt768SimdBase.simdIns16
-          (BitVec.zeroExtend 128
-            (BitVec.truncate 64
-              (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8))))
-          0 (lane16 c 3))
-        ((0xffff000000000000#64 : BitVec 64).zeroExtend 128)) 0 = (lane16 c 3).truncate 8 := by
-    rw [lane8_of_simdUshl4h]
-    simp only [Fin.val_zero, Nat.reduceLT, ↓reduceIte, Nat.reduceDiv, Nat.reduceMod,
-      show (⟨0, by decide⟩ : Fin 8) = 0 from rfl, Ntt768SimdBase.lane16_simdIns16, hS0, hSh0,
-      Nat.mul_zero, BitVec.ushiftRight_zero]
-  have hE1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-      (Ntt768SimdBase.simdUshl4h
-        (Ntt768SimdBase.simdIns16
-          (BitVec.zeroExtend 128
-            (BitVec.truncate 64
-              (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8))))
-          0 (lane16 c 3))
-        ((0xffff000000000000#64 : BitVec 64).zeroExtend 128)) 2 = (lane16 c 4).truncate 8 := by
-    rw [lane8_of_simdUshl4h]
-    simp only [show (2 : Fin 16).val = 2 by rfl, Nat.reduceLT, ↓reduceIte, Nat.reduceDiv, Nat.reduceMod,
-      show (⟨1, by decide⟩ : Fin 8) = 1 from rfl, Ntt768SimdBase.lane16_simdIns16,
-      show (1 : Fin 8).val = 1 by rfl, show (1 : Nat) = 0 ↔ False by decide, hZ1, hS1, hSh0,
-      Nat.mul_zero, BitVec.ushiftRight_zero]
-  have hE2 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-      (Ntt768SimdBase.simdUshl4h
-        (Ntt768SimdBase.simdIns16
-          (BitVec.zeroExtend 128
-            (BitVec.truncate 64
-              (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8))))
-          0 (lane16 c 3))
-        ((0xffff000000000000#64 : BitVec 64).zeroExtend 128)) 4 = (lane16 c 5).truncate 8 := by
-    rw [lane8_of_simdUshl4h]
-    simp only [show (4 : Fin 16).val = 4 by rfl, Nat.reduceLT, ↓reduceIte, Nat.reduceDiv, Nat.reduceMod,
-      show (⟨2, by decide⟩ : Fin 8) = 2 from rfl, Ntt768SimdBase.lane16_simdIns16,
-      show (2 : Fin 8).val = 2 by rfl, show (2 : Nat) = 0 ↔ False by decide, hZ2, hS2, hSh0,
-      Nat.mul_zero, BitVec.ushiftRight_zero]
-  have hE3 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-      (Ntt768SimdBase.simdUshl4h
-        (Ntt768SimdBase.simdIns16
-          (BitVec.zeroExtend 128
-            (BitVec.truncate 64
-              (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8)
-                (HookDischarge.CryptoMlKem.Poly.SimdOps.simdExt16b c c 8))))
-          0 (lane16 c 3))
-        ((0xffff000000000000#64 : BitVec 64).zeroExtend 128)) 6 = ((lane16 c 5) >>> 1).truncate 8 := by
-    rw [lane8_of_simdUshl4h]
-    simp only [show (6 : Fin 16).val = 6 by rfl, Nat.reduceLT, ↓reduceIte, Nat.reduceDiv, Nat.reduceMod,
-      show (⟨3, by decide⟩ : Fin 8) = 3 from rfl, Ntt768SimdBase.lane16_simdIns16,
-      show (3 : Fin 8).val = 3 by rfl, show (3 : Nat) = 0 ↔ False by decide, hZ3, hS3, hSh1,
-      Nat.mul_zero, BitVec.ushiftRight_zero]
-  rw [lane32_of_pack16x8]
-  simp only [Fin.val_zero, Nat.mul_zero, Nat.zero_add, Nat.reduceLT, ↓reduceDIte,
-    show (⟨0, by omega⟩ : Fin 16) = 0 from rfl,
-    show (⟨2, by omega⟩ : Fin 16) = 2 from rfl,
-    show (⟨4, by omega⟩ : Fin 16) = 4 from rfl,
-    show (⟨6, by omega⟩ : Fin 16) = 6 from rfl,
-    hE0, hE1, hE2, hE3]
-
 private theorem trunc64_zext128_trunc64 (x : BitVec 128) :
     ((x.truncate 64).zeroExtend 128).truncate 64 = x.truncate 64 := by
-  bv_solve
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_setWidth, hj, show j < 128 by omega, decide_true, Bool.true_and]
 
-private theorem ser11_termZip_lane32_0 (x1 x2 : BitVec 16) :
-    HookDischarge.CryptoMlKem.Poly.Lane16.lane32
-      (BitVec.zeroExtend 128
-        (BitVec.truncate 64
-          (HookDischarge.CryptoMlKem.Poly.SimdOps.simdZip1_8h
-            (Ntt768SimdBase.simdIns8 (0#128) 1 (BitVec.truncate 8 (BitVec.zeroExtend 64 x1)))
-            (Ntt768SimdBase.simdIns8
-              (MlKemV5SimdBridgesWave4.simdUshl2s
-                (BitVec.zeroExtend 128
-                  (BitVec.truncate 64
-                      (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                        if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32) &&&
-                    0x0000ffff0000ffff#64))
-                (BitVec.zeroExtend 128 0xfffffffe00000000#64))
-              1
-              (HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-                (MlKemV5SimdBridgesWave4.simdUshl2s
-                  (BitVec.zeroExtend 128
-                    (BitVec.truncate 64
-                        (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                          if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32) &&&
-                      0x0000ffff0000ffff#64))
-                  (BitVec.zeroExtend 128 0xfffffffe00000000#64))
-                4)))))
-      0 =
-      ((x1.truncate 8).zeroExtend 32 <<< 8) |||
-      ((x2.truncate 8).zeroExtend 32 <<< 16) |||
-      (((x2 >>> 2).truncate 8).zeroExtend 32 <<< 24) := by
-  have hA16 : lane16
-      (Ntt768SimdBase.simdIns8
-        (MlKemV5SimdBridgesWave4.simdUshl2s
-          (BitVec.zeroExtend 128
-            (BitVec.truncate 64
-                (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                  if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32) &&&
-              0x0000ffff0000ffff#64))
-          (BitVec.zeroExtend 128 0xfffffffe00000000#64))
-        1
-        (HookDischarge.CryptoMlKem.Poly.Lane16.lane8
-          (MlKemV5SimdBridgesWave4.simdUshl2s
-            (BitVec.zeroExtend 128
-              (BitVec.truncate 64
-                  (HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 fun i =>
-                    if ↑i < 2 then BitVec.truncate 32 (BitVec.zeroExtend 64 x2) else 0#32) &&&
-                0x0000ffff0000ffff#64))
-            (BitVec.zeroExtend 128 0xfffffffe00000000#64))
-          4)) 0 =
-      (x2.truncate 8).zeroExtend 16 ||| (((x2 >>> 2).truncate 8).zeroExtend 16 <<< 8) := by
-    have h1 := congrArg (fun z : BitVec 32 => z.truncate 16) (ser11_termA_lane32_0 x2)
-    have hL : ∀ v : BitVec 128, lane16 v 0 = (HookDischarge.CryptoMlKem.Poly.Lane16.lane32 v 0).truncate 16 := by
-      intro v; simp only [lane16, HookDischarge.CryptoMlKem.Poly.Lane16.lane32]; bv_solve
-    rw [hL, h1]; bv_solve
-  have hL0 : lane16 (Ntt768SimdBase.simdIns8 (0#128) 1 (BitVec.truncate 8 (BitVec.zeroExtend 64 x1))) 0 =
-      (x1.truncate 8).zeroExtend 16 <<< 8 := by
-    have h1 : ∀ v : BitVec 128, lane16 v 0 =
-        (HookDischarge.CryptoMlKem.Poly.Lane16.lane8 v 0).zeroExtend 16 |||
-        ((HookDischarge.CryptoMlKem.Poly.Lane16.lane8 v 1).zeroExtend 16 <<< 8) := by
-      intro v; simp only [lane16, HookDischarge.CryptoMlKem.Poly.Lane16.lane8]; bv_solve
-    rw [h1, lane8_of_simdIns8, lane8_of_simdIns8]
-    simp only [Fin.val_zero, Fin.val_one, show (0 : Nat) = 1 ↔ False by decide, ↓reduceIte,
-      show HookDischarge.CryptoMlKem.Poly.Lane16.lane8 0#128 0 = 0#8 by decide]
-    bv_solve
-  rw [trunc64_of_simdZip1_8h, lane32_of_zext64]
-  simp only [Fin.val_zero, Nat.reduceLT, ↓reduceIte, hL0, hA16]
-  bv_solve
+private inductive BitSrc where
+  | zero
+  | one
+  | in0 (i : Nat)
+  | in1 (i : Nat)
+  | ambig
+  deriving DecidableEq
 
-set_option maxHeartbeats 800000 in
+private def BitSrc.eval (c0 c1 : BitVec 128) : BitSrc → Bool
+  | .zero => false
+  | .one => true
+  | .in0 i => c0.getLsbD i
+  | .in1 i => c1.getLsbD i
+  | .ambig => false
+
+private def BitSrc.ok (s : BitSrc) (c0 c1 : BitVec 128) (b : Bool) : Prop :=
+  s = .ambig ∨ b = s.eval c0 c1
+
+private def BitSrc.not : BitSrc → BitSrc
+  | .zero => .one
+  | .one => .zero
+  | _ => .ambig
+
+private def BitSrc.and : BitSrc → BitSrc → BitSrc
+  | .zero, _ => .zero
+  | _, .zero => .zero
+  | .one, b => b
+  | a, .one => a
+  | a, b => if a == b then a else .ambig
+
+private def BitSrc.or : BitSrc → BitSrc → BitSrc
+  | .zero, b => b
+  | a, .zero => a
+  | .one, _ => .one
+  | _, .one => .one
+  | a, b => if a == b then a else .ambig
+
+private theorem BitSrc.not_ok {s : BitSrc} {c0 c1 : BitVec 128} {b : Bool}
+    (h : s.ok c0 c1 b) : s.not.ok c0 c1 (!b) := by
+  rcases h with rfl | h
+  · left; rfl
+  · cases s with
+    | zero | one => right; simp [BitSrc.not, BitSrc.eval] at h ⊢; simp [h]
+    | in0 _ | in1 _ | ambig => left; rfl
+
+private theorem BitSrc.and_ok {s1 s2 : BitSrc} {c0 c1 : BitVec 128} {b1 b2 : Bool}
+    (h1 : s1.ok c0 c1 b1) (h2 : s2.ok c0 c1 b2) : (s1.and s2).ok c0 c1 (b1 && b2) := by
+  rcases h1 with rfl | h1
+  · cases s2 with
+    | zero =>
+      rcases h2 with h2 | h2
+      · cases h2
+      · exact Or.inr (by simp [BitSrc.and, BitSrc.eval] at h2 ⊢; simp [h2])
+    | one | in0 _ | in1 _ | ambig => exact Or.inl rfl
+  · rcases h2 with rfl | h2
+    · cases s1 with
+      | zero => exact Or.inr (by simp [BitSrc.and, BitSrc.eval] at h1 ⊢; simp [h1])
+      | one | in0 _ | in1 _ | ambig => exact Or.inl rfl
+    · subst h1; subst h2
+      cases s1 <;> cases s2 <;> simp only [BitSrc.and, BitSrc.ok]
+      all_goals
+        first
+        | exact Or.inl rfl
+        | (split
+           · rename_i heq; simp only [beq_iff_eq] at heq; cases heq
+             exact Or.inr (by simp [BitSrc.eval])
+           · exact Or.inl rfl)
+        | exact Or.inr (by simp [BitSrc.eval])
+
+private theorem BitSrc.or_ok {s1 s2 : BitSrc} {c0 c1 : BitVec 128} {b1 b2 : Bool}
+    (h1 : s1.ok c0 c1 b1) (h2 : s2.ok c0 c1 b2) : (s1.or s2).ok c0 c1 (b1 || b2) := by
+  rcases h1 with rfl | h1
+  · cases s2 with
+    | one =>
+      rcases h2 with h2 | h2
+      · cases h2
+      · exact Or.inr (by simp [BitSrc.or, BitSrc.eval] at h2 ⊢; simp [h2])
+    | zero | in0 _ | in1 _ | ambig => exact Or.inl rfl
+  · rcases h2 with rfl | h2
+    · cases s1 with
+      | one => exact Or.inr (by simp [BitSrc.or, BitSrc.eval] at h1 ⊢; simp [h1])
+      | zero | in0 _ | in1 _ | ambig => exact Or.inl rfl
+    · subst h1; subst h2
+      cases s1 <;> cases s2 <;> simp only [BitSrc.or, BitSrc.ok]
+      all_goals
+        first
+        | exact Or.inl rfl
+        | (split
+           · rename_i heq; simp only [beq_iff_eq] at heq; cases heq
+             exact Or.inr (by simp [BitSrc.eval])
+           · exact Or.inl rfl)
+        | exact Or.inr (by simp [BitSrc.eval])
+
+private inductive BvE : Nat → Type where
+  | var0 : BvE 128
+  | var1 : BvE 128
+  | const (w n : Nat) : BvE w
+  | not {w} : BvE w → BvE w
+  | and {w} : BvE w → BvE w → BvE w
+  | or {w} : BvE w → BvE w → BvE w
+  | shl {w} : BvE w → Nat → BvE w
+  | shr {w} : BvE w → Nat → BvE w
+  | setW {w} (w' : Nat) : BvE w → BvE w'
+  | ext {w} (s w' : Nat) : BvE w → BvE w'
+  | append {w1 w2} : BvE w1 → BvE w2 → BvE (w1 + w2)
+
+private def BvE.eval (c0 c1 : BitVec 128) : {w : Nat} → BvE w → BitVec w
+  | _, .var0 => c0
+  | _, .var1 => c1
+  | _, .const w n => BitVec.ofNat w n
+  | _, .not a => ~~~(a.eval c0 c1)
+  | _, .and a b => a.eval c0 c1 &&& b.eval c0 c1
+  | _, .or a b => a.eval c0 c1 ||| b.eval c0 c1
+  | _, .shl a n => a.eval c0 c1 <<< n
+  | _, .shr a n => a.eval c0 c1 >>> n
+  | _, .setW w' a => BitVec.setWidth w' (a.eval c0 c1)
+  | _, .ext s w' a => BitVec.extractLsb' s w' (a.eval c0 c1)
+  | _, .append a b => a.eval c0 c1 ++ b.eval c0 c1
+
+private def BvE.evalBit : {w : Nat} → BvE w → Nat → BitSrc
+  | _, .var0, k => if k < 128 then .in0 k else .zero
+  | _, .var1, k => if k < 128 then .in1 k else .zero
+  | _, .const w n, k => if k < w then if (n / 2 ^ k) % 2 == 1 then .one else .zero else .zero
+  | w, .not a, k => if k < w then (a.evalBit k).not else .zero
+  | _, .and a b, k =>
+      match b.evalBit k with
+      | .zero => .zero
+      | sb =>
+        match a.evalBit k with
+        | .zero => .zero
+        | sa => sa.and sb
+  | _, .or a b, k => (a.evalBit k).or (b.evalBit k)
+  | w, .shl a n, k => if k < w && n ≤ k then a.evalBit (k - n) else .zero
+  | w, .shr a n, k => if k + n < w then a.evalBit (n + k) else .zero
+  | _, .setW w' a, k => if k < w' then a.evalBit k else .zero
+  | _, .ext s w' a, k => if k < w' then a.evalBit (s + k) else .zero
+  | _, .append (w2 := w2) a b, k => if k < w2 then b.evalBit k else a.evalBit (k - w2)
+
+private theorem BvE.evalBit_ok (c0 c1 : BitVec 128) :
+    ∀ {w : Nat} (e : BvE w) (k : Nat), (e.evalBit k).ok c0 c1 ((e.eval c0 c1).getLsbD k)
+  | _, .var0, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    by_cases hk : k < 128
+    · right; simp [hk, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval, BitVec.getLsbD_of_ge c0 k (by omega)]
+  | _, .var1, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    by_cases hk : k < 128
+    · right; simp [hk, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval, BitVec.getLsbD_of_ge c1 k (by omega)]
+  | _, .const w n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_ofNat, Nat.testBit_eq_decide_div_mod_eq]
+    by_cases hk : k < w
+    · by_cases hb : (n / 2 ^ k) % 2 = 1
+      · right; simp [hk, hb, BitSrc.eval]
+      · right; simp [hk, hb, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval]
+  | w, .not a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_not]
+    by_cases hk : k < w
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BitSrc.not_ok (BvE.evalBit_ok c0 c1 a k)
+    · right; simp [hk, BitSrc.eval]
+  | _, .and a b, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_and]
+    have hcomb := BitSrc.and_ok (BvE.evalBit_ok c0 c1 a k) (BvE.evalBit_ok c0 c1 b k)
+    cases hsb : b.evalBit k <;> cases hsa : a.evalBit k <;>
+      rw [hsb, hsa] at hcomb <;> exact hcomb
+  | _, .or a b, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_or]
+    exact BitSrc.or_ok (BvE.evalBit_ok c0 c1 a k) (BvE.evalBit_ok c0 c1 b k)
+  | w, .shl a n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_shiftLeft]
+    by_cases h1 : k < w
+    · by_cases h2 : n ≤ k
+      · simp only [h1, h2, decide_true, Bool.and_self, ↓reduceIte, Bool.true_and,
+          show ¬(k < n) by omega, decide_false, Bool.not_false]
+        exact BvE.evalBit_ok c0 c1 a (k - n)
+      · right; simp [h1, h2, show k < n by omega, BitSrc.eval]
+    · right; simp [h1, BitSrc.eval]
+  | w, .shr a n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_ushiftRight]
+    by_cases h1 : k + n < w
+    · simp only [h1, ↓reduceIte]
+      exact BvE.evalBit_ok c0 c1 a (n + k)
+    · right
+      simp only [h1, ↓reduceIte, BitSrc.eval]
+      exact BitVec.getLsbD_of_ge (a.eval c0 c1) (n + k) (by omega)
+  | _, .setW w' a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_setWidth]
+    by_cases hk : k < w'
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BvE.evalBit_ok c0 c1 a k
+    · right; simp [hk, BitSrc.eval]
+  | _, .ext s w' a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_extractLsb']
+    by_cases hk : k < w'
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BvE.evalBit_ok c0 c1 a (s + k)
+    · right; simp [hk, BitSrc.eval]
+  | _, .append (w2 := w2) a b, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_append]
+    by_cases hk : k < w2
+    · simp only [hk, ↓reduceIte]; exact BvE.evalBit_ok c0 c1 b k
+    · simp only [hk, ↓reduceIte]; exact BvE.evalBit_ok c0 c1 a (k - w2)
+
+private def BvE.eqCheck {w : Nat} (e1 e2 : BvE w) : Bool :=
+  (List.range w).all fun k =>
+    let s1 := e1.evalBit k
+    let s2 := e2.evalBit k
+    s1 != .ambig && s1 == s2
+
+private theorem BvE.eq_of_eqCheck {w : Nat} (e1 e2 : BvE w) (h : BvE.eqCheck e1 e2 = true)
+    (c0 c1 : BitVec 128) : e1.eval c0 c1 = e2.eval c0 c1 := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  simp only [BvE.eqCheck, List.all_eq_true, List.mem_range, Bool.and_eq_true,
+    bne_iff_ne, beq_iff_eq] at h
+  obtain ⟨hne, heq⟩ := h k hk
+  have h1 := BvE.evalBit_ok c0 c1 e1 k
+  have h2 := BvE.evalBit_ok c0 c1 e2 k
+  rcases h1 with h1 | h1
+  · exact (hne h1).elim
+  · rcases h2 with h2 | h2
+    · exact (hne (heq.trans h2)).elim
+    · rw [h1, h2, heq]
+
+section ReifyBvE
+open Lean Meta Elab Tactic
+
+private meta partial def getNatLit? (e : Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | e =>
+    if e.isConstOf ``Nat.zero then some 0
+    else if e.isAppOfArity ``Nat.succ 1 then (getNatLit? e.appArg!).map (· + 1)
+    else if e.isAppOfArity ``OfNat.ofNat 3 then getNatLit? (e.getArg! 1)
+    else none
+
+private meta def getNatLitWhnf? (e : Expr) : MetaM (Option Nat) := do
+  if let some n := getNatLit? e then return some n
+  return getNatLit? (← whnf e)
+
+private meta def evalClosedBv? (e : Expr) : MetaM (Option (Nat × Expr)) := do
+  let ty ← whnf (← inferType e)
+  if !ty.isAppOfArity ``BitVec 1 then return none
+  let some w ← getNatLitWhnf? (ty.getArg! 0) | return none
+  let v ← whnf e
+  if v.isAppOfArity ``BitVec.ofFin 2 then
+    let finE ← whnf (v.getArg! 1)
+    if finE.isAppOfArity ``Fin.mk 3 then
+      if let some n ← getNatLitWhnf? (finE.getArg! 1) then
+        return some (w, mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  if v.isAppOfArity ``BitVec.ofNat 2 then
+    if let some n ← getNatLitWhnf? (v.getArg! 1) then
+      return some (w, mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  return none
+
+private meta partial def reifyBvE (c0 c1 : Expr) (e : Expr) :
+    StateT (Std.HashMap Expr (Nat × Expr)) MetaM (Nat × Expr) := do
+  let e := e.cleanupAnnotations
+  if let some hit := (← get).get? e then return hit
+  let save (w : Nat) (ast : Expr) : StateT (Std.HashMap Expr (Nat × Expr)) MetaM (Nat × Expr) := do
+    modify (·.insert e (w, ast))
+    return (w, ast)
+  if e == c0 then return ← save 128 (mkConst ``BvE.var0)
+  if e == c1 then return ← save 128 (mkConst ``BvE.var1)
+  if !e.hasFVar then
+    if let some (w, ast) ← evalClosedBv? e then
+      return ← save w ast
+  if e.isLet then
+    let (w, ast) ← reifyBvE c0 c1 (e.letBody!.instantiate1 e.letValue!)
+    return ← save w ast
+  if e.isAppOfArity ``BitVec.ofNat 2 then
+    if let (some w, some n) := (← getNatLitWhnf? (e.getArg! 0), ← getNatLitWhnf? (e.getArg! 1)) then
+      return ← save w (mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    let ty := (e.getArg! 0).cleanupAnnotations
+    if ty.isAppOfArity ``BitVec 1 then
+      if let (some w, some n) := (← getNatLitWhnf? (ty.getArg! 0), ← getNatLitWhnf? (e.getArg! 1)) then
+        return ← save w (mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  if e.isAppOfArity ``Complement.complement 3 || e.isAppOfArity ``BitVec.not 2 then
+    let arg := if e.isAppOfArity ``Complement.complement 3 then e.getArg! 2 else e.getArg! 1
+    let (w, a) ← reifyBvE c0 c1 arg
+    return ← save w (mkApp2 (mkConst ``BvE.not) (mkNatLit w) a)
+  if e.isAppOfArity ``HAnd.hAnd 6 || e.isAppOfArity ``BitVec.and 3 then
+    let (aE, bE) := if e.isAppOfArity ``HAnd.hAnd 6 then (e.getArg! 4, e.getArg! 5) else (e.getArg! 1, e.getArg! 2)
+    let (w, a) ← reifyBvE c0 c1 aE
+    let (_, b) ← reifyBvE c0 c1 bE
+    return ← save w (mkApp3 (mkConst ``BvE.and) (mkNatLit w) a b)
+  if e.isAppOfArity ``HOr.hOr 6 || e.isAppOfArity ``BitVec.or 3 then
+    let (aE, bE) := if e.isAppOfArity ``HOr.hOr 6 then (e.getArg! 4, e.getArg! 5) else (e.getArg! 1, e.getArg! 2)
+    let (w, a) ← reifyBvE c0 c1 aE
+    let (_, b) ← reifyBvE c0 c1 bE
+    return ← save w (mkApp3 (mkConst ``BvE.or) (mkNatLit w) a b)
+  if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 || e.isAppOfArity ``BitVec.shiftLeft 3 then
+    let (aE, nE) := if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 then (e.getArg! 4, e.getArg! 5) else (e.getArg! 1, e.getArg! 2)
+    let (w, a) ← reifyBvE c0 c1 aE
+    let some n ← getNatLitWhnf? nE | throwError "reifyBvE: non-nat shl {nE}"
+    return ← save w (mkApp3 (mkConst ``BvE.shl) (mkNatLit w) a (mkNatLit n))
+  if e.isAppOfArity ``HShiftRight.hShiftRight 6 || e.isAppOfArity ``BitVec.ushiftRight 3 then
+    let (aE, nE) := if e.isAppOfArity ``HShiftRight.hShiftRight 6 then (e.getArg! 4, e.getArg! 5) else (e.getArg! 1, e.getArg! 2)
+    let (w, a) ← reifyBvE c0 c1 aE
+    let some n ← getNatLitWhnf? nE | throwError "reifyBvE: non-nat shr {nE}"
+    return ← save w (mkApp3 (mkConst ``BvE.shr) (mkNatLit w) a (mkNatLit n))
+  if e.isAppOfArity ``HAppend.hAppend 6 || e.isAppOfArity ``BitVec.append 4 then
+    let (aE, bE) := if e.isAppOfArity ``HAppend.hAppend 6 then (e.getArg! 4, e.getArg! 5) else (e.getArg! 2, e.getArg! 3)
+    let (w1, a) ← reifyBvE c0 c1 aE
+    let (w2, b) ← reifyBvE c0 c1 bE
+    return ← save (w1 + w2) (mkApp4 (mkConst ``BvE.append) (mkNatLit w1) (mkNatLit w2) a b)
+  if e.isAppOfArity ``BitVec.setWidth 3 || e.isAppOfArity ``BitVec.truncate 3 ||
+     e.isAppOfArity ``BitVec.zeroExtend 3 then
+    let some w' ← getNatLitWhnf? (e.getArg! 1) | throwError "reifyBvE: non-nat setW {e.getArg! 1}"
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 2)
+    return ← save w' (mkApp3 (mkConst ``BvE.setW) (mkNatLit w) (mkNatLit w') a)
+  if e.isAppOfArity ``BitVec.extractLsb' 4 then
+    let some s ← getNatLitWhnf? (e.getArg! 1) | throwError "reifyBvE: non-nat ext s {e.getArg! 1}"
+    let some w' ← getNatLitWhnf? (e.getArg! 2) | throwError "reifyBvE: non-nat ext w' {e.getArg! 2}"
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 3)
+    return ← save w' (mkApp4 (mkConst ``BvE.ext) (mkNatLit w) (mkNatLit s) (mkNatLit w') a)
+  if e.isAppOfArity ``ite 5 then
+    let dec ← whnf (e.getArg! 2)
+    if dec.isAppOfArity ``Decidable.isTrue 2 then
+      let (w, ast) ← reifyBvE c0 c1 (e.getArg! 3); return ← save w ast
+    if dec.isAppOfArity ``Decidable.isFalse 2 then
+      let (w, ast) ← reifyBvE c0 c1 (e.getArg! 4); return ← save w ast
+  if e.isAppOfArity ``dite 5 then
+    let dec ← whnf (e.getArg! 2)
+    if dec.isAppOfArity ``Decidable.isTrue 2 then
+      let (w, ast) ← reifyBvE c0 c1 (Expr.app (e.getArg! 3) (dec.getArg! 1)); return ← save w ast
+    if dec.isAppOfArity ``Decidable.isFalse 2 then
+      let (w, ast) ← reifyBvE c0 c1 (Expr.app (e.getArg! 4) (dec.getArg! 1)); return ← save w ast
+  let e1 ← whnfCore e
+  if e1 != e then
+    let (w, ast) ← reifyBvE c0 c1 e1; return ← save w ast
+  if let some e2 ← unfoldDefinition? e then
+    if e2 != e then
+      let (w, ast) ← reifyBvE c0 c1 e2; return ← save w ast
+  throwError "reifyBvE: unsupported expr {e}"
+
+end ReifyBvE
+
+local syntax (name := bvRouteTac) "bv_route " ident ident : tactic
+
+open Lean Meta Elab Tactic in
+@[local tactic bvRouteTac]
+private meta def evalBvRoute : Tactic
+  | `(tactic| bv_route $c0Id:ident $c1Id:ident) => withMainContext do
+    let c0 ← getFVarFromUserName c0Id.getId
+    let c1 ← getFVarFromUserName c1Id.getId
+    let g ← getMainGoal
+    let gTy ← instantiateMVars (← g.getType)
+    let some (eqTy, lhs, rhs) := gTy.eq? | throwError "bv_route: expected equality"
+    let eqTyW ← whnf eqTy
+    if !eqTyW.isAppOfArity ``BitVec 1 then throwError "bv_route: expected BitVec equality, got {eqTyW}"
+    let some w ← getNatLitWhnf? (eqTyW.getArg! 0) | throwError "bv_route: non-literal width"
+    let ((lhsAst, rhsAst), _) ← (do
+      let (_, l) ← reifyBvE c0 c1 lhs
+      let (_, r) ← reifyBvE c0 c1 rhs
+      return (l, r)).run {}
+    let checkE := mkApp3 (mkConst ``BvE.eqCheck) (mkNatLit w) lhsAst rhsAst
+    let hCheck ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp3 (mkConst ``Eq [1]) (mkConst ``Bool) checkE (mkConst ``Bool.true))
+    let pf := mkApp6 (mkConst ``BvE.eq_of_eqCheck) (mkNatLit w) lhsAst rhsAst hCheck c0 c1
+    g.assign pf
+    setGoals [hCheck.mvarId!]
+  | _ => throwUnsupportedSyntax
+
 private theorem ser11_w64_helper (c : BitVec 128) (other : BitVec 128)
     (hc : c &&& dup8x16 0x07ff#16 = c) :
     (MlKemV5SimdBridgesWave4.simdUshl8b
@@ -9173,113 +9823,8 @@ private theorem ser11_w64_helper (c : BitVec 128) (other : BitVec 128)
       (BitVec.truncate 8
         (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (lane16 c 4)) >>> 4)))).truncate 64 =
     word64OfBytesLE (HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half c) 0 := by
-  have h0 := lane16_of_mask07ff hc 0
-  have h1 := lane16_of_mask07ff hc 1
-  have h2 := lane16_of_mask07ff hc 2
-  have h3 := lane16_of_mask07ff hc 3
-  have h4 := lane16_of_mask07ff hc 4
-  have h5 := lane16_of_mask07ff hc 5
-  have hZ := ser11_termZip_lane32_0 (lane16 c 1) (lane16 c 2)
-  have hB0 := ser11_termB_lane8 (lane16 c 2) (lane16 c 3) 0
-  have hB1 := ser11_termB_lane8 (lane16 c 2) (lane16 c 3) 1
-  have hC := ser11_termC_lane32_0 c other
-  simp only [Fin.val_zero, Fin.val_one, ↓reduceIte, show (1 : Nat) = 0 ↔ False by decide] at hB0 hB1
-  have hU8 : ∀ (k : Nat) (x : BitVec 8), k < 8 →
-      MlKemV5SimdBridgesWave4.simdUshlElem8 x (BitVec.ofNat 8 k) = x <<< k := by
-    intro k x hk
-    unfold MlKemV5SimdBridgesWave4.simdUshlElem8
-    have h8 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
-    rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · simp only [show (BitVec.ofNat 8 0).toInt = 0 by decide, show (0 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (0 : Int).toNat = 0 by decide]
-    · simp only [show (BitVec.ofNat 8 1).toInt = 1 by decide, show (1 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (1 : Int).toNat = 1 by decide]
-    · simp only [show (BitVec.ofNat 8 2).toInt = 2 by decide, show (2 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (2 : Int).toNat = 2 by decide]
-    · simp only [show (BitVec.ofNat 8 3).toInt = 3 by decide, show (3 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (3 : Int).toNat = 3 by decide]
-    · simp only [show (BitVec.ofNat 8 4).toInt = 4 by decide, show (4 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (4 : Int).toNat = 4 by decide]
-    · simp only [show (BitVec.ofNat 8 5).toInt = 5 by decide, show (5 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (5 : Int).toNat = 5 by decide]
-    · simp only [show (BitVec.ofNat 8 6).toInt = 6 by decide, show (6 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (6 : Int).toNat = 6 by decide]
-    · simp only [show (BitVec.ofNat 8 7).toInt = 7 by decide, show (7 : Int) ≥ 0 ↔ True by decide,
-        ↓reduceIte, show (7 : Int).toNat = 7 by decide]
-  have hS0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 0 = BitVec.ofNat 8 0 := by decide
-  have hS1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 1 = BitVec.ofNat 8 3 := by decide
-  have hS2 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 2 = BitVec.ofNat 8 6 := by decide
-  have hS3 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 3 = BitVec.ofNat 8 0 := by decide
-  have hS4 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 4 = BitVec.ofNat 8 1 := by decide
-  have hS5 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 5 = BitVec.ofNat 8 4 := by decide
-  have hS6 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 6 = BitVec.ofNat 8 7 := by decide
-  have hS7 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 ((0x0007040100060300#64 : BitVec 64).zeroExtend 128) 7 = BitVec.ofNat 8 0 := by decide
-  have hC0 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 c 0 = (lane16 c 0).truncate 8 := by
-    rw [lane8_eq_lane16]; simp only [show (0 : Fin 16).val = 0 by rfl, Nat.reduceDiv, Nat.reduceMod, Nat.mul_zero]; bv_solve
-  have hC1 : HookDischarge.CryptoMlKem.Poly.Lane16.lane8 c 1 = (lane16 c 0 >>> 8).truncate 8 := by
-    rw [lane8_eq_lane16]; simp only [show (1 : Fin 16).val = 1 by rfl, Nat.reduceDiv, Nat.reduceMod, Nat.mul_one]; rfl
-  have hZ0 : ∀ i : Fin 16, HookDischarge.CryptoMlKem.Poly.Lane16.lane8 0#128 i = 0#8 := fun i => by
-    fin_cases i <;> decide
-  refine eq_word64OfBytesLE_of_lane8 _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_bvInsertBits_0_16, lane8_of_pack4x32,
-      hS0, hC0, show (0 : Fin 16).val = 0 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.mul_zero,
-      show (0 : Nat) = 6 ↔ False by decide, show (0 : Nat) = 2 ↔ False by decide,
-      false_and, ↓reduceIte, hZ, hU8 0 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_bvInsertBits_0_16, lane8_of_pack4x32,
-      hS1, hC1, show (1 : Fin 16).val = 1 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.mul_one,
-      show (1 : Nat) = 6 ↔ False by decide, show (1 : Nat) = 2 ↔ False by decide,
-      false_and, ↓reduceIte, hZ, hU8 3 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_pack4x32,
-      hS2, show (2 : Fin 16).val = 2 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul,
-      show (2 : Nat) = 6 ↔ False by decide, false_and, ↓reduceIte, hZ, hU8 6 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_bvInsertBits_0_16, lane8_of_pack4x32,
-      hS3, hZ0, show (3 : Fin 16).val = 3 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul,
-      show (3 : Nat) = 6 ↔ False by decide, show (3 : Nat) = 2 ↔ False by decide,
-      false_and, ↓reduceIte, hZ, hU8 0 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_pack4x32, hS4, show (4 : Fin 16).val = 4 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.reduceSub, Nat.mul_zero,
-      show (4 : Nat) = 6 ↔ False by decide, show (1 : Nat) = 0 ↔ False by decide,
-      and_self, ↓reduceIte, hC, hB0, hU8 1 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_pack4x32, hS5, show (5 : Fin 16).val = 5 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.reduceSub, Nat.mul_one,
-      show (5 : Nat) = 6 ↔ False by decide, show (1 : Nat) = 0 ↔ False by decide,
-      and_self, ↓reduceIte, hC, hB1, hU8 4 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_pack4x32, hS6, show (6 : Fin 16).val = 6 by rfl,
-      Nat.reduceLT, Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul,
-      show (1 : Nat) = 0 ↔ False by decide, ↓reduceIte, hC, hU8 7 _ (by omega)]
-    bv_solve
-  · simp only [HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_zero, List.getD_cons_succ,
-      lane8_of_or, MlKemV5SimdBridgesWave4.lane8_simdUshl8b, lane8_of_simdIns8,
-      lane8_of_bvInsertBits_32_16, lane8_of_bvInsertBits_0_16, lane8_of_pack4x32, hS7, hZ0,
-      show (7 : Fin 16).val = 7 by rfl,
-      Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul,
-      show (7 : Nat) = 6 ↔ False by decide, show (7 : Nat) = 2 ↔ False by decide,
-      show (1 : Nat) = 0 ↔ False by decide, and_false, ↓reduceIte, hC, hU8 0 _ (by omega)]
-    bv_solve
+  rw [← hc]
+  bv_route c other; decide +kernel
 
 private theorem b330_b331_pack_step_eq (c0 c1 : BitVec 128) (dst offNext inNext : BitVec 64) (doneFlag : Bool)
     (ab : AllocaId → BitVec 64) (x29Val : BitVec 64) (i : Nat)
@@ -9346,72 +9891,62 @@ private theorem b330_b331_pack_step_eq (c0 c1 : BitVec 128) (dst offNext inNext 
   refine ⟨_, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · -- b8 (c0)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ, bvInsertBits]
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     apply congrArg (Val.int .w8)
-    have h5 := lane16_of_mask07ff hc0 5
-    have h6 := lane16_of_mask07ff hc0 6
-    bv_solve
+    rw [← hc0]; bv_route c0 c0; decide +kernel
   · -- b19 (c1)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ, bvInsertBits]
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     apply congrArg (Val.int .w8)
-    have h5 := lane16_of_mask07ff hc1 5
-    have h6 := lane16_of_mask07ff hc1 6
-    bv_solve
+    rw [← hc1]; bv_route c1 c1; decide +kernel
   · -- b10 (c0)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ]
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     apply congrArg (Val.int .w8)
-    have h7 := lane16_of_mask07ff hc0 7
-    bv_solve
+    rw [← hc0]; bv_route c0 c0; decide +kernel
   · -- b20 (c1)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte,
       show W.w32.bits = 32 from rfl,
       show (5#32 : BitVec 32).toNat % 32 = 5 by decide,
-      show (6#32 : BitVec 32).toNat % 32 = 6 by decide,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ]
+      show (6#32 : BitVec 32).toNat % 32 = 6 by decide]
     apply congrArg (Val.int .w8)
-    have h6 := lane16_of_mask07ff hc1 6
-    have h7 := lane16_of_mask07ff hc1 7
-    rw [h6, h7]
-    bv_solve
+    rw [← hc1]; bv_route c1 c1; decide +kernel
   · -- b21 (c1)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ]
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte]
     apply congrArg (Val.int .w8)
-    have h7 := lane16_of_mask07ff hc1 7
-    bv_solve
+    rw [← hc1]; bv_route c1 c1; decide +kernel
   · -- b9 (c0)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, SymVal.eval, evalCorePureOp, evalBinOp, argAt, Val.asInt, ↓reduceDIte,
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte,
       show W.w32.bits = 32 from rfl,
       show (5#32 : BitVec 32).toNat % 32 = 5 by decide,
-      show (6#32 : BitVec 32).toNat % 32 = 6 by decide,
-      HookDischarge.CryptoMlKem.Poly.Serialize.EncodeMid.neonSerialize11Half, List.getD_cons_succ]
+      show (6#32 : BitVec 32).toNat % 32 = 6 by decide]
     apply congrArg (Val.int .w8)
-    have h6 := lane16_of_mask07ff hc0 6
-    have h7 := lane16_of_mask07ff hc0 7
-    rw [h6, h7]
-    bv_solve
+    rw [← hc0]; bv_route c0 c0; decide +kernel
   · -- w64_hi (c1)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp,
-      argAt, Val.asInt, Val.as128, W.bits, ↓reduceDIte, trunc64_zext128_trunc64,
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp,
+      argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.as128, W.bits, ↓reduceDIte, trunc64_zext128_trunc64,
       show (5#32 : BitVec 32).toNat % 32 = 5 by decide,
       show (4#32 : BitVec 32).toNat % 32 = 4 by decide,
       trunc64_and_of_trunc64 hv9, simdUshl4h_of_trunc64 hv8, simdUshl2s_of_trunc64 hv10,
       simdUshl2s_of_trunc64 hv11, simdUshl8b_of_trunc64 hv12]
     exact congrArg (Val.int .w64) (ser11_w64_helper c1 c1 hc1)
   · -- w64_lo (c0)
-    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp,
-      argAt, Val.asInt, Val.as128, W.bits, ↓reduceDIte, trunc64_zext128_trunc64, BitVec.or_self,
+    dsimp only [ops330, ops331, senv0, b330MidSymEnv, List.reverse, List.reverseAux, List.map, symEnvGet,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp,
+      argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, Val.as128, W.bits, ↓reduceDIte, trunc64_zext128_trunc64, BitVec.or_self,
       show (5#32 : BitVec 32).toNat % 32 = 5 by decide,
       show (4#32 : BitVec 32).toNat % 32 = 4 by decide,
       trunc64_and_of_trunc64 hv9, simdUshl4h_of_trunc64 hv8, simdUshl2s_of_trunc64 hv10,
@@ -9665,26 +10200,27 @@ private theorem b330_b331_iter_bufReaches {symAddr : SymId → BitVec 64} {ab : 
   -- op 2: load v0
   refine buf_step_load_cell (idx := 0) (c := .init (ab 0 + 30576#64) .full (poly16ToBytes uPoly))
     (a := ab 0 + 30576#64 + BitVec.ofNat 64 (32 * c)) (v := .v128 v0)
-    (by dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map, envGet]
-        simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp,
-          evalBinOp, argAt, Val.asInt, ↓reduceDIte, hIn0])
+    (by dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map, envGet,
+          List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hIn0])
     rfl hRead0 ?_
   -- ops 3..4
   rw [show (.v128 v0 :: _) =
       ((.val (.v128 v0) :: .val (.int .w64 (ab 0 + 30576#64 + BitVec.ofNat 64 (32 * c))) ::
         .val (.int .w64 0xfffffffffffffff0#64) :: sargs0).map (SymVal.eval (fun _ => 0#64))) by
-    dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp,
-      argAt, Val.asInt, ↓reduceDIte, hIn0]]
+    dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp,
+      argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hIn0]]
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) ((ops330.drop 3).take 2)
     (rfl : stepMlKemOpsFast _ _ _ _ [] = some (_, [])) ?_
   -- op 5: load v1
   refine buf_step_load_cell (idx := 0) (c := .init (ab 0 + 30576#64) .full (poly16ToBytes uPoly))
     (a := ab 0 + 30576#64 + BitVec.ofNat 64 (32 * c + 16)) (v := .v128 v1)
-    (by dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map, envGet]
-        simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp,
-          evalBinOp, argAt, Val.asInt, ↓reduceDIte, hIn1])
+    (by dsimp only [ops330, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map, envGet,
+          List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+        simp only [evalCorePureOp, evalBinOp, argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hIn1])
     rfl hRead1 ?_
   -- ops 6..49: Compress11
   let senvPre : List SymVal :=
@@ -9693,11 +10229,12 @@ private theorem b330_b331_iter_bufReaches {symAddr : SymId → BitVec 64} {ab : 
     .val (.int .w64 (ab 0 + 30576#64 + BitVec.ofNat 64 (32 * c))) ::
     .val (.int .w64 0xfffffffffffffff0#64) :: sargs0
   rw [show (.v128 v1 :: _) = senvPre.map (SymVal.eval (fun _ => 0#64)) by
-    dsimp only [ops330, senvPre, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map]
-    simp only [List.getD_cons_zero, List.getD_cons_succ, SymVal.eval, evalCorePureOp, evalBinOp,
-      argAt, Val.asInt, ↓reduceDIte, hIn1]]
+    dsimp only [ops330, senvPre, sargs0, ser11B330Args, List.reverse, List.reverseAux, List.map,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, SymVal.eval]
+    simp only [evalCorePureOp, evalBinOp,
+      argAt, List.getD_cons_zero, List.getD_cons_succ, Val.asInt, ↓reduceDIte, hIn1]]
   rcases b330_compress_step_eq ab x29Val i c hc v8 v9 v10 v11 v12 v0 v1 with
-    ⟨senvComp, hStComp, hComp0, hComp1, hComp30, hComp34, hComp39, hComp41⟩
+    ⟨senvComp, hStComp, hComp0, hComp1, hComp30, hComp34, hComp39, hComp41, hCompLen, hCompFixed⟩
   refine bufFuncMReaches_of_stepPureOps (symMap := fun _ => none) (allocaMap := fun _ => none)
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) ((ops330.drop 6).take 44) hStComp ?_
   -- Rewrite senvComp into b330MidSymEnv
@@ -9710,64 +10247,13 @@ private theorem b330_b331_iter_bufReaches {symAddr : SymId → BitVec 64} {ab : 
   have hMidEq : compVals =
       (b330MidSymEnv c0 c1 dst offNext inNext doneFlag ab x29Val i v8 v9 v10 v11 v12 dFn).map
         (SymVal.eval (fun _ => 0#64)) := by
-    have hCompEq : senvComp = ((stepMlKemOpsFast (fun _ => none) (fun _ => none)
-        ((ops330.drop 6).take 44) senvPre []).getD ([], [])).1 := by
-      rw [hStComp]; rfl
-    have hAt : ∀ k, k < 71 → compVals[k]? =
-        ((b330MidSymEnv c0 c1 dst offNext inNext doneFlag ab x29Val i v8 v9 v10 v11 v12 dFn).map
-          (SymVal.eval (fun _ => 0#64)))[k]? := by
-      intro k hk
-      have hGet : ∀ (xs : List Val) (m : Nat), m < xs.length → xs[m]? = some (envGet xs m) := by
-        intro xs m hm; simp [envGet, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hm]
-      have hLenComp : compVals.length = 71 := by
-        dsimp only [compVals]; rw [List.length_map, hCompEq]; rfl
-      have hD : ∀ m, m < 71 → compVals[m]? = some (dFn m) := fun m hm =>
-        hGet compVals m (by omega)
-      have hIdx : ∀ m : Nat, compVals[m]? = (senvComp[m]?).map (SymVal.eval (fun _ => 0#64)) :=
-        fun _ => List.getElem?_map
-      have hEvalAt : ∀ (m : Nat) (v : Val), m < 71 → (symEnvGet senvComp m).eval (fun _ => 0#64) = v →
-          compVals[m]? = some v := by
-        intro m v hm hEq
-        rw [hGet compVals m (by omega), show envGet compVals m = (symEnvGet senvComp m).eval (fun _ => 0#64) from
-          envGet_map_symVal (fun _ => 0#64) senvComp m, hEq]
-      by_cases h0 : k = 0
-      · subst h0; exact hEvalAt 0 (.v128 c1) (by omega) hComp1
-      · by_cases h1 : k = 1
-        · subst h1; exact hEvalAt 1 (.v128 c0) (by omega) hComp0
-        · by_cases h30 : k = 30
-          · subst h30; exact hEvalAt 30 (.int .w64 inNext) (by omega) hComp30
-          · by_cases h34 : k = 34
-            · subst h34; exact hEvalAt 34 (.bool doneFlag) (by omega) hComp34
-            · by_cases h39 : k = 39
-              · subst h39; exact hEvalAt 39 (.int .w64 offNext) (by omega) hComp39
-              · by_cases h41 : k = 41
-                · subst h41; exact hEvalAt 41 (.int .w64 dst) (by omega) hComp41
-                · by_cases h42 : k = 42 ∨ k = 43 ∨ (50 ≤ k ∧ k ≤ 68)
-                  · rcases h42 with rfl | rfl | ⟨hLo, hHi⟩
-                    · rw [hIdx 42, hCompEq]; rfl
-                    · rw [hIdx 43, hCompEq]; rfl
-                    · have hRange : k = 50 ∨ k = 51 ∨ k = 52 ∨ k = 53 ∨ k = 54 ∨ k = 55 ∨ k = 56 ∨ k = 57 ∨
-                          k = 58 ∨ k = 59 ∨ k = 60 ∨ k = 61 ∨ k = 62 ∨ k = 63 ∨ k = 64 ∨ k = 65 ∨ k = 66 ∨ k = 67 ∨ k = 68 := by omega
-                      rcases hRange with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rw [hIdx _, hCompEq]; rfl)
-                  · rw [hD k hk]
-                    have hOther : k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨
-                        k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 ∨ k = 16 ∨ k = 17 ∨ k = 18 ∨ k = 19 ∨
-                        k = 20 ∨ k = 21 ∨ k = 22 ∨ k = 23 ∨ k = 24 ∨ k = 25 ∨ k = 26 ∨ k = 27 ∨ k = 28 ∨ k = 29 ∨
-                        k = 31 ∨ k = 32 ∨ k = 33 ∨ k = 35 ∨ k = 36 ∨ k = 37 ∨ k = 38 ∨ k = 40 ∨
-                        k = 44 ∨ k = 45 ∨ k = 46 ∨ k = 47 ∨ k = 48 ∨ k = 49 ∨ k = 69 ∨ k = 70 := by omega
-                    rcases hOther with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-                      rfl | rfl | rfl | rfl <;> rfl
-    apply List.ext_getElem?; intro k
-    by_cases hk : k < 71
-    · exact hAt k hk
-    · have hLen1 : compVals.length = 71 := by dsimp only [compVals]; rw [List.length_map, hCompEq]; rfl
-      have hLen2 : ((b330MidSymEnv c0 c1 dst offNext inNext doneFlag ab x29Val i v8 v9 v10 v11 v12 dFn).map
-          (SymVal.eval (fun _ => 0#64))).length = 71 := rfl
-      rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+    rw [b330MidSymEnv_eq_ofFn]
+    refine (symEnvOfOvs_eval_eq (by simp [compVals, hCompLen]) ?_).symm
+    dsimp only [b330MidOvs, compVals, c0, c1, dst, offNext, inNext, doneFlag, List.map, SymVal.eval]
+    simp only [envGet_map_symVal, hComp1, hComp0, hComp30, hComp34, hComp39, hComp41,
+      List.cons.injEq, true_and]
+    dsimp only [List.map] at hCompFixed
+    simpa only [List.cons.injEq, and_true] using hCompFixed
   change BufFuncMReaches _ (evalPromotedOps _ _ _ _ compVals _ _) _ _
   rw [hMidEq]
   -- ops 50..88 of b330 + all of b331

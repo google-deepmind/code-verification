@@ -1251,7 +1251,7 @@ private theorem writeMemSizedPartial_sound {ρ : Nat → BitVec 64}
     (hw : writeMemSizedPartial ps ra sv tag sz = some ps') :
     s.mem.canWrite (ra.realEa ρ) sz.bytes = true ∧
     s.mem.KeepsFrozen (s.mem.writeSized sz (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.writeSized sz (ra.realEa ρ) av)) ∧
+    ps'.Agrees ρ (s.storeMem (s.mem.writeSized sz (ra.realEa ρ) av)) ∧
     ps'.mmaps = ps.mmaps ∧ ps'.nextMmapId = ps.nextMmapId ∧
     ps'.guardedStatic = ps.guardedStatic ∧
     (∀ a, ps'.fs.mem.perm a = ps.fs.mem.perm a) ∧
@@ -1352,7 +1352,7 @@ private theorem writeMemSimdPartial_sound {ρ : Nat → BitVec 64}
     (hw : writeMemSimdPartial ps ra sv vt sz = some ps') :
     s.mem.canWrite (ra.realEa ρ) sz.bytes = true ∧
     s.mem.KeepsFrozen (s.mem.writeSimdSized sz (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.writeSimdSized sz (ra.realEa ρ) av)) ∧
+    ps'.Agrees ρ (s.storeMem (s.mem.writeSimdSized sz (ra.realEa ρ) av)) ∧
     ps'.mmaps = ps.mmaps ∧ ps'.nextMmapId = ps.nextMmapId ∧
     ps'.guardedStatic = ps.guardedStatic ∧
     (∀ a, ps'.fs.mem.perm a = ps.fs.mem.perm a) ∧
@@ -1724,7 +1724,7 @@ private theorem evalStpPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64Par
                 ((shiftResolvedAddr sz.bytes ra).realEa ρ) (s.readReg64 rt2)) :=
             keepsFrozen_trans hkf1 hkf2
           have hag2' : ps2.Agrees ρ
-              (s.setMem ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt1)).writeSized sz
+              (s.storeMem ((s.mem.writeSized sz (ra.realEa ρ) (s.readReg64 rt1)).writeSized sz
                 ((shiftResolvedAddr sz.bytes ra).realEa ρ) (s.readReg64 rt2))) := hag2
           rw [hre2, hre] at hcw2 hkf hag2' hgp
           rw [hre] at hcw1
@@ -2037,7 +2037,7 @@ private theorem evalStpSimdPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm6
                 ((shiftResolvedAddr sz.bytes ra).realEa ρ) (s.readVReg128 vt2)) :=
             keepsFrozen_trans hkf1 hkf2
           have hag2' : ps2.Agrees ρ
-              (s.setMem ((s.mem.writeSimdSized sz (ra.realEa ρ) (s.readVReg128 vt1)).writeSimdSized sz
+              (s.storeMem ((s.mem.writeSimdSized sz (ra.realEa ρ) (s.readVReg128 vt1)).writeSimdSized sz
                 ((shiftResolvedAddr sz.bytes ra).realEa ρ) (s.readVReg128 vt2))) := hag2
           rw [hre2, hre] at hcw2 hkf hag2' hgp
           rw [hre] at hcw1
@@ -2192,5 +2192,295 @@ theorem evalHotMemPartial_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialF
     inst ≠ .system false 0#16 := by
   obtain ⟨h1, h2, h3, _, _⟩ := evalHotMemPartial_guarded_sound hag hstep
   exact ⟨h1, h2, h3⟩
+
+private theorem applyPartialWriteback_exclMon (ps : Arm64PartialFastState) (wb : PartialWriteback) :
+    (applyPartialWriteback ps wb).exclMon = ps.exclMon := by
+  cases wb with
+  | none => rfl
+  | some p => simp [applyPartialWriteback]
+
+private theorem setRegByWidth_exclMon (ps : Arm64PartialFastState) (r : Arm64.Reg)
+    (val : BitVec 64) (tag : RegTag) (w : Arm64.Width) :
+    (setRegByWidth ps r val tag w).exclMon = ps.exclMon := by
+  cases w <;> simp [setRegByWidth]
+
+private theorem setRegChecked_exclMon {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {r : Arm64.Reg} {val : BitVec 64} {tag : RegTag}
+    (h : setRegChecked ps w r val tag = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold setRegChecked at h
+  split at h
+  · cases h
+  · injection h with h'; subst h'; exact setRegByWidth_exclMon ps r val tag w
+
+private theorem writeMemSizedPartial_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 64} {tag : RegTag} {sz : Arm64.MemWidth}
+    (h : writeMemSizedPartial ps ra val tag sz = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  cases sz with
+  | B8 => exact Arm64PartialFastState.writeMemPartial1_exclMon h
+  | H16 => exact Arm64PartialFastState.writeMemPartial2_exclMon h
+  | W32 => exact Arm64PartialFastState.writeMemPartial4_exclMon h
+  | X64 => exact Arm64PartialFastState.writeMemPartial8_exclMon h
+
+private theorem writeMemSimdPartial_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 128} {vt : VRegTag} {sz : Arm64.SimdMemSize}
+    (h : writeMemSimdPartial ps ra val vt sz = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  cases sz with
+  | B8 => exact Arm64PartialFastState.writeMemPartial1_exclMon h
+  | H16 => exact Arm64PartialFastState.writeMemPartial2_exclMon h
+  | S32 => exact Arm64PartialFastState.writeMemPartial4_exclMon h
+  | D64 => exact Arm64PartialFastState.writeMemPartial8_exclMon h
+  | Q128 => exact Arm64PartialFastState.writeMemPartial16_exclMon h
+
+private theorem evalLdrPartial_exclMon {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {sz : Arm64.MemWidth} {signed : Bool} {rt : Arm64.Reg} {addr : Arm64.AddrMode}
+    (h : evalLdrPartial ps w sz signed rt addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdrPartial at h
+  split at h
+  · cases h
+  · cases hr : resolveAddrMode ps sz.bytes addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hq : readMemSizedPartial ps p.1 signed sz with
+      | none => rw [hq] at h; cases h
+      | some q =>
+        rw [hq] at h; dsimp only at h
+        cases hs : setRegChecked (applyPartialWriteback ps p.2) w rt q.1 q.2 with
+        | none => rw [hs] at h; cases h
+        | some ps2 =>
+          rw [hs] at h; injection h with h'; subst h'
+          rw [Arm64PartialFastState.advancePc_exclMon, setRegChecked_exclMon hs,
+            applyPartialWriteback_exclMon]
+
+private theorem evalLdrLitPartial_exclMon {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {signed : Bool} {rt : Arm64.Reg} {offset : BitVec 64}
+    (h : evalLdrLitPartial ps w signed rt offset = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdrLitPartial at h; dsimp only at h
+  cases hr : ps.resolvePtr (ps.fs.pc + offset) .conc (if signed then Arm64.MemWidth.W32 else widthToMemWidth w).bytes with
+  | none => rw [hr] at h; cases h
+  | some ra =>
+    rw [hr] at h; dsimp only at h
+    cases hq : readMemSizedPartial ps ra signed (if signed then .W32 else widthToMemWidth w) with
+    | none => rw [hq] at h; cases h
+    | some q =>
+      rw [hq] at h; dsimp only at h
+      cases hs : setRegChecked ps w rt q.1 q.2 with
+      | none => rw [hs] at h; cases h
+      | some ps1 =>
+        rw [hs] at h; injection h with h'; subst h'
+        rw [Arm64PartialFastState.advancePc_exclMon, setRegChecked_exclMon hs]
+
+private theorem evalStrPartial_exclMon {ps ps' : Arm64PartialFastState} {sz : Arm64.MemWidth}
+    {rt : Arm64.Reg} {addr : Arm64.AddrMode}
+    (h : evalStrPartial ps sz rt addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalStrPartial at h
+  split at h
+  · cases h
+  · cases hr : resolveAddrMode ps sz.bytes addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hw : writeMemSizedPartial ps p.1 (ps.fs.readReg64 rt) (ps.getGprTag rt) sz with
+      | none => rw [hw] at h; cases h
+      | some ps1 =>
+        rw [hw] at h; injection h with h'; subst h'
+        rw [Arm64PartialFastState.advancePc_exclMon, applyPartialWriteback_exclMon,
+          writeMemSizedPartial_exclMon hw]
+
+private theorem evalLdpPartial_exclMon {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {signed : Bool} {rt1 rt2 : Arm64.Reg} {addr : Arm64.AddrMode}
+    (h : evalLdpPartial ps w signed rt1 rt2 addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdpPartial at h
+  split at h
+  · cases h
+  · dsimp only at h
+    cases hr : resolveAddrMode ps
+        ((if signed then Arm64.MemWidth.W32 else widthToMemWidth w).bytes +
+          (if signed then Arm64.MemWidth.W32 else widthToMemWidth w).bytes) addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hq1 : readMemSizedPartial ps p.1 signed (if signed then .W32 else widthToMemWidth w) with
+      | none => rw [hq1] at h; cases h
+      | some q1 =>
+        rw [hq1] at h; dsimp only at h
+        cases hq2 : readMemSizedPartial ps
+            (shiftResolvedAddr (if signed then Arm64.MemWidth.W32 else widthToMemWidth w).bytes p.1)
+            signed (if signed then .W32 else widthToMemWidth w) with
+        | none => rw [hq2] at h; cases h
+        | some q2 =>
+          rw [hq2] at h; dsimp only at h
+          cases hs1 : setRegChecked (applyPartialWriteback ps p.2) (if signed then .W64 else w) rt1 q1.1 q1.2 with
+          | none => rw [hs1] at h; cases h
+          | some ps2 =>
+            rw [hs1] at h; dsimp only at h
+            cases hs2 : setRegChecked ps2 (if signed then .W64 else w) rt2 q2.1 q2.2 with
+            | none => rw [hs2] at h; cases h
+            | some ps3 =>
+              rw [hs2] at h; injection h with h'; subst h'
+              rw [Arm64PartialFastState.advancePc_exclMon, setRegChecked_exclMon hs2,
+                setRegChecked_exclMon hs1, applyPartialWriteback_exclMon]
+
+private theorem evalStpPartial_exclMon {ps ps' : Arm64PartialFastState} {w : Arm64.Width}
+    {rt1 rt2 : Arm64.Reg} {addr : Arm64.AddrMode}
+    (h : evalStpPartial ps w rt1 rt2 addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalStpPartial at h
+  split at h
+  · cases h
+  · dsimp only at h
+    cases hr : resolveAddrMode ps ((widthToMemWidth w).bytes + (widthToMemWidth w).bytes) addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hw1 : writeMemSizedPartial ps p.1 (ps.fs.readReg64 rt1) (ps.getGprTag rt1) (widthToMemWidth w) with
+      | none => rw [hw1] at h; cases h
+      | some ps1 =>
+        rw [hw1] at h; dsimp only at h
+        cases hw2 : writeMemSizedPartial ps1 (shiftResolvedAddr (widthToMemWidth w).bytes p.1)
+            (ps.fs.readReg64 rt2) (ps.getGprTag rt2) (widthToMemWidth w) with
+        | none => rw [hw2] at h; cases h
+        | some ps2 =>
+          rw [hw2] at h; injection h with h'; subst h'
+          rw [Arm64PartialFastState.advancePc_exclMon, applyPartialWriteback_exclMon,
+            writeMemSizedPartial_exclMon hw2, writeMemSizedPartial_exclMon hw1]
+
+private theorem evalLdrSimdPartial_exclMon {ps ps' : Arm64PartialFastState} {sz : Arm64.SimdMemSize}
+    {vt : Arm64.VReg} {addr : Arm64.AddrMode}
+    (h : evalLdrSimdPartial ps sz vt addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdrSimdPartial at h
+  split at h
+  · cases h
+  · cases hr : resolveAddrMode ps sz.bytes addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hq : readMemSimdPartial ps p.1 sz with
+      | none => rw [hq] at h; cases h
+      | some q =>
+        rw [hq] at h; injection h with h'; subst h'
+        rw [Arm64PartialFastState.advancePc_exclMon, Arm64PartialFastState.setVReg_exclMon,
+          applyPartialWriteback_exclMon]
+
+private theorem evalLdrSimdLitPartial_exclMon {ps ps' : Arm64PartialFastState}
+    {sz : Arm64.SimdMemSize} {vt : Arm64.VReg} {offset : BitVec 64}
+    (h : evalLdrSimdLitPartial ps sz vt offset = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdrSimdLitPartial at h
+  cases hr : ps.resolvePtr (ps.fs.pc + offset) .conc sz.bytes with
+  | none => rw [hr] at h; cases h
+  | some ra =>
+    rw [hr] at h; dsimp only at h
+    cases hq : readMemSimdPartial ps ra sz with
+    | none => rw [hq] at h; cases h
+    | some q =>
+      rw [hq] at h; injection h with h'; subst h'
+      rw [Arm64PartialFastState.advancePc_exclMon, Arm64PartialFastState.setVReg_exclMon]
+
+private theorem evalStrSimdPartial_exclMon {ps ps' : Arm64PartialFastState} {sz : Arm64.SimdMemSize}
+    {vt : Arm64.VReg} {addr : Arm64.AddrMode}
+    (h : evalStrSimdPartial ps sz vt addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalStrSimdPartial at h
+  split at h
+  · cases h
+  · cases hr : resolveAddrMode ps sz.bytes addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hw : writeMemSimdPartial ps p.1 (ps.fs.readVReg vt) (ps.getVRegTag vt) sz with
+      | none => rw [hw] at h; cases h
+      | some ps1 =>
+        rw [hw] at h; injection h with h'; subst h'
+        rw [Arm64PartialFastState.advancePc_exclMon, applyPartialWriteback_exclMon,
+          writeMemSimdPartial_exclMon hw]
+
+private theorem evalLdpSimdPartial_exclMon {ps ps' : Arm64PartialFastState} {sz : Arm64.SimdMemSize}
+    {vt1 vt2 : Arm64.VReg} {addr : Arm64.AddrMode}
+    (h : evalLdpSimdPartial ps sz vt1 vt2 addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalLdpSimdPartial at h
+  split at h
+  · cases h
+  · dsimp only at h
+    cases hr : resolveAddrMode ps (sz.bytes + sz.bytes) addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hq1 : readMemSimdPartial ps p.1 sz with
+      | none => rw [hq1] at h; cases h
+      | some q1 =>
+        rw [hq1] at h; dsimp only at h
+        cases hq2 : readMemSimdPartial ps (shiftResolvedAddr sz.bytes p.1) sz with
+        | none => rw [hq2] at h; cases h
+        | some q2 =>
+          rw [hq2] at h; injection h with h'; subst h'
+          rw [Arm64PartialFastState.advancePc_exclMon, Arm64PartialFastState.setVReg_exclMon,
+            Arm64PartialFastState.setVReg_exclMon, applyPartialWriteback_exclMon]
+
+private theorem evalStpSimdPartial_exclMon {ps ps' : Arm64PartialFastState} {sz : Arm64.SimdMemSize}
+    {vt1 vt2 : Arm64.VReg} {addr : Arm64.AddrMode}
+    (h : evalStpSimdPartial ps sz vt1 vt2 addr = some ps') : ps'.exclMon = ps.exclMon := by
+  unfold evalStpSimdPartial at h
+  split at h
+  · cases h
+  · dsimp only at h
+    cases hr : resolveAddrMode ps (sz.bytes + sz.bytes) addr with
+    | none => rw [hr] at h; cases h
+    | some p =>
+      rw [hr] at h; dsimp only at h
+      cases hw1 : writeMemSimdPartial ps p.1 (ps.fs.readVReg vt1) (ps.getVRegTag vt1) sz with
+      | none => rw [hw1] at h; cases h
+      | some ps1 =>
+        rw [hw1] at h; dsimp only at h
+        cases hw2 : writeMemSimdPartial ps1 (shiftResolvedAddr sz.bytes p.1)
+            (ps.fs.readVReg vt2) (ps.getVRegTag vt2) sz with
+        | none => rw [hw2] at h; cases h
+        | some ps2 =>
+          rw [hw2] at h; injection h with h'; subst h'
+          rw [Arm64PartialFastState.advancePc_exclMon, applyPartialWriteback_exclMon,
+            writeMemSimdPartial_exclMon hw2, writeMemSimdPartial_exclMon hw1]
+
+/-- Exclusive-monitor invariant for `evalHotMemPartial`: never matches LL/SC, `.barrier`, or
+    `.system` instructions, and preserves `ps.exclMon` verbatim. -/
+theorem evalHotMemPartial_exclMon {ps ps' : Arm64PartialFastState} {inst : Arm64.Instr}
+    (hstep : evalHotMemPartial ps inst = some ps') :
+    ps'.exclMon = ps.exclMon ∧
+    (match inst with
+     | .ldxr .. | .ldxp .. | .stxr .. | .stxp .. | .barrier .. | .system .. => False
+     | _ => True) := by
+  cases inst with
+  | ldr => exact ⟨evalLdrPartial_exclMon hstep, trivial⟩
+  | ldrLit => exact ⟨evalLdrLitPartial_exclMon hstep, trivial⟩
+  | str => exact ⟨evalStrPartial_exclMon hstep, trivial⟩
+  | ldp => exact ⟨evalLdpPartial_exclMon hstep, trivial⟩
+  | stp => exact ⟨evalStpPartial_exclMon hstep, trivial⟩
+  | ldnp => exact ⟨evalLdpPartial_exclMon hstep, trivial⟩
+  | stnp => exact ⟨evalStpPartial_exclMon hstep, trivial⟩
+  | prfm _ _ =>
+    simp only [evalHotMemPartial] at hstep
+    injection hstep with h'; subst h'; exact ⟨rfl, trivial⟩
+  | prfmLit _ _ =>
+    simp only [evalHotMemPartial] at hstep
+    injection hstep with h'; subst h'; exact ⟨rfl, trivial⟩
+  | ldrSimd => exact ⟨evalLdrSimdPartial_exclMon hstep, trivial⟩
+  | ldrSimdLit => exact ⟨evalLdrSimdLitPartial_exclMon hstep, trivial⟩
+  | strSimd => exact ⟨evalStrSimdPartial_exclMon hstep, trivial⟩
+  | ldpSimd => exact ⟨evalLdpSimdPartial_exclMon hstep, trivial⟩
+  | stpSimd => exact ⟨evalStpSimdPartial_exclMon hstep, trivial⟩
+  | ldnpSimd => exact ⟨evalLdpSimdPartial_exclMon hstep, trivial⟩
+  | stnpSimd => exact ⟨evalStpSimdPartial_exclMon hstep, trivial⟩
+  | _ => cases hstep
+
+/-- Every instruction accepted by `evalHotMemPartial` executes deterministically under
+    `Arm64.execInst`, matching `.det (Arm64.execInstPure inst s)`. -/
+theorem evalHotMemPartial_execInst_eq_det {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
+    {s : Arm64.State} {inst : Arm64.Instr}
+    (hag : ps.Agrees ρ s)
+    (hstep : evalHotMemPartial ps inst = some ps') :
+    Arm64.execInst inst s = .det (Arm64.execInstPure inst s) := by
+  unfold Arm64.execInst
+  rw [hag.pendingMovprfx]
+  dsimp only
+  cases inst <;> first | rfl | cases hstep
 
 end ProofLib.Arm64.FastExec

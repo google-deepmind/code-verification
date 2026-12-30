@@ -15,10 +15,12 @@ public import Arm64.Trusted.ISA.Eval
 /-!
 # Condition Flag Characterizations (`ProofLib.BV.Flags`)
 
+- **Status**: **Deprecated compatibility barrel** — prefer importing `ProofLib.Core.BV.FlagsCore`
+  directly (alongside `Arm64.Trusted.ISA.Eval` when AArch64 ISA definitions are needed).
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, compatibility barrel).
 - **Purpose**: Re-exports all architecture-neutral `AddWithCarry`, symbolic flag carrier
   (`subPState`, `addPState`, `adcVal`, `adcPState`, `sbcVal`, `sbcPState`, `logicalPState`),
-  and `@[simp]` `ConditionHolds` characterizations from `ProofLib.BV.FlagsCore` alongside
+  and `@[simp]` `ConditionHolds` characterizations from `ProofLib.Core.BV.FlagsCore` alongside
   `Arm64.Trusted.ISA.Eval`.
 -/
 

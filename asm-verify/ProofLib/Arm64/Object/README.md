@@ -111,7 +111,7 @@ structure WidgetPlacement (pl : LinkPlacement) : Prop where
 
 **Why this pattern scales:**
 1. Every subsystem proof file depends only on `hpl : WidgetPlacement pl` and `(hctx : ctx ⊢ WidgetLoadedCtx pl)`.
-2. Finding required `veneerAt` offsets takes 2 seconds: run `.agents/skills/lean-ide/arm64-dev disasm <Path/To/Generated/TargetAtoms.lean> widget_step` and list every `.call26` / `.jump26` offset.
+2. Finding required `veneerAt` offsets takes 2 seconds: inspect `widget_step`'s relocations in `<Path/To/Generated/TargetAtoms.lean>` and list every `.call26` / `.jump26` offset.
 3. In `Link.lean`, instantiating `WidgetPlacement concreteBinPl` is literally **`{}`** because every field default (`by rfl` / `by decide`) discharges automatically on the concrete placement!
 
 ---

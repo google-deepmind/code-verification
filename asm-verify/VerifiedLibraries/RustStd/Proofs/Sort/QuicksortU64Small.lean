@@ -711,6 +711,7 @@ private theorem checkNetOps_sound {n : Nat} {net : List (Nat × Nat)}
       | storeAtm _ _ _ _ => simp [stepNetOp] at hStep
       | rmwAtm _ _ _ _ _ => simp [stepNetOp] at hStep
       | casAtm _ _ _ _ _ => simp [stepNetOp] at hStep
+      | loadExcl _ _ _ => simp [stepNetOp] at hStep
       | storeExcl _ _ _ _ => simp [stepNetOp] at hStep
       | call _ _ _ => simp [stepNetOp] at hStep
       | callInd _ _ _ => simp [stepNetOp] at hStep

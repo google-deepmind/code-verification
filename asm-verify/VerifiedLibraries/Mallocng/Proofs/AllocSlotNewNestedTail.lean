@@ -13,10 +13,7 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotNewNestedMid
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeSlotSep
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotNewMmapBase
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -38,7 +35,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5 VerifiedLibraries.MuslRust
 
 /-! ## 1. Zero-Slack Parent `enframe` (`blk 99..106, 109 -> blk 110`) -/
 
@@ -84,13 +81,13 @@ private theorem blk109_hdr_byte_bv {pIdx : Nat} (hpIdx : pIdx < 32) :
     BitVec.truncate 8 (BitVec.zeroExtend 64
       ((BitVec.truncate 32 (BitVec.zeroExtend 64
         (BitVec.truncate 8 (BitVec.zeroExtend 64
-          (BitVec.truncate 32 0#64 + (BitVec.truncate 32 (BitVec.ofNat 64 pIdx) &&& 0x1f#32))))) &&& 0x1f#32) ||| 0xffffffc0#32)) =
+          (BitVec.truncate 32 (BitVec.ofNat 64 pIdx) &&& 0x1f#32)))) &&& 0x1f#32) ||| 0xffffffc0#32)) =
     BitVec.ofNat 8 (pIdx % 32) ||| 0xc0#8 :=
   (by decide : ∀ k : Fin 32,
     BitVec.truncate 8 (BitVec.zeroExtend 64
       ((BitVec.truncate 32 (BitVec.zeroExtend 64
         (BitVec.truncate 8 (BitVec.zeroExtend 64
-          (BitVec.truncate 32 0#64 + (BitVec.truncate 32 (BitVec.ofNat 64 k.val) &&& 0x1f#32))))) &&& 0x1f#32) ||| 0xffffffc0#32)) =
+          (BitVec.truncate 32 (BitVec.ofNat 64 k.val) &&& 0x1f#32)))) &&& 0x1f#32) ||| 0xffffffc0#32)) =
     BitVec.ofNat 8 (k.val % 32) ||| 0xc0#8) ⟨pIdx, hpIdx⟩
 
 private theorem blk109_mask_hi52 (w_raw : BitVec 64) :
@@ -99,10 +96,11 @@ private theorem blk109_mask_hi52 (w_raw : BitVec 64) :
 
 /-- Steps `alloc_slot+0x790 .. 0x8a0` (`blk 99..106, 109 -> blk 110`) in ProofLib V4:
     computes `slot = pg.slotAddr pIdx`, performs zero-slack cycling (`blk 99..104`) via
-    `ShallowHelpers.wpOps_cons_load_uninit_w{8,16}_erased`, writes the `.nestedGroup` header
+    `as_load_uninit_w{8,16}`, writes the `.nestedGroup` header
     (`blk 106, 109`), clears the upper 52 bits of `[m + 32]` via
-    `ShallowHelpers.wpOps_cons_load_uninit_w64_erased`, and enters the canary loop `blk 110`. -/
+    `as_load_uninit_w64`, and enters the canary loop `blk 110`. -/
 theorem step_enframe_nested_v4
+    {Φ : CallHandler SepProp}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {rPost ePost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -116,7 +114,7 @@ theorem step_enframe_nested_v4
       (ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
         slotSep pg (.nestedGroup gid (pg.stride - 4) 0, pIdx) ∗
         ptsToU64 (m + 32#64) .full w_flags0 ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 110
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 110
           [.int .w64 (pg.slotAddr pIdx), .int .w64 (pg.slotAddr pIdx + 12#64),
             .int .w64 0#64, .int .w64 (BitVec.ofNat 64 (cnt + 1)),
             .int .w64 m, .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22,
@@ -128,7 +126,7 @@ theorem step_enframe_nested_v4
         | some (b3, off16) =>
             ptsToU8 (pg.slotAddr pIdx - 3#64) .full b3 ∗ ptsToU16 (pg.slotAddr pIdx - 2#64) .full off16) ∗
       ptsToUninit (m + 32#64) 8 ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 99
+      wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 99
         [.int .w64 (BitVec.ofNat 64 pIdx),
           .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 mc)),
           .int .w64 (BitVec.ofNat 64 (pg.stride - 4)),
@@ -160,7 +158,7 @@ theorem step_enframe_nested_v4
         ptsToU8 (slot - 3#64) .full b3 ∗
         (match opt16 with | none => ptsToUninit (slot - 2#64) 2 | some v => ptsToU16 (slot - 2#64) .full v) ∗
         ptsToUninit (m + 32#64) 8 ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 106
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 106
           [.int .w64 slot, .int .w64 (BitVec.ofNat 64 pIdx), .int .w64 (pg.groupAddr + 16#64),
             .int .w64 (BitVec.ofNat 64 (pg.stride - 4)), .int .w64 0#64,
             .int .w64 (slot + (BitVec.ofNat 64 pg.stride - 4#64)),
@@ -173,49 +171,31 @@ theorem step_enframe_nested_v4
           ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
           ptsTo (slot - 4#64) .full [0#8] ∗
           ptsToUninit (m + 32#64) 8 ∗ F) ⊢
-          wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 109
+          wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 109
             [.int .w64 slot, .int .w64 (BitVec.ofNat 64 pIdx), .int .w64 0#64,
               .int .w64 m, .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22,
               .int .w64 x23, .int .w64 x24, .int .w64 x28] := by
-      wp_erased_enter
-      wp_erased_pure
-      rw [hsub3]
-      wp_erased_store
-      wp_erased_pure
-      refine Entails.trans
-        (Q := ptsToUninit (m + 32#64) 8 ∗
-          (ptsToU8 (slot - 3#64) .full (BitVec.truncate 8 (BitVec.zeroExtend 64
-            (BitVec.truncate 32 0#64 + (BitVec.truncate 32 (BitVec.ofNat 64 pIdx) &&& 0x1f#32)))) ∗
-          ptsToU16 (slot - 2#64) .full (BitVec.ofNat 16 (pIdx * (pg.stride / 16))) ∗
-          ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
-          ptsTo (slot - 4#64) .full [0#8] ∗ F))
-        (by rw [bv_trunc32_zext64_nt]; sep_frame)
-        (ShallowHelpers.wpOps_cons_load_uninit_w64_erased rfl fun w_raw => ?_)
-      wp_erased_pure
-      wp_erased_store
-      wp_erased_pure
-      rw [hsub3]
-      wp_erased_load
-      wp_erased_pure
-      rw [hsub3]
-      wp_erased_store
-      wp_erased_term
+      prog_steps_block
+      rename_i bs _hbs
+      have hdec_ex : ∃ w_raw : BitVec 64, Val.decodeLE MemW.w64 bs = Val.int W.w64 w_raw := by
+        have hty := Val.decodeLE_ty MemW.w64 bs
+        cases h' : Val.decodeLE MemW.w64 bs with
+        | int w v => cases w <;> simp [h'] at hty; exact ⟨v, rfl⟩
+        | _ => simp [h'] at hty
+      obtain ⟨w_raw, hdec_w64⟩ := hdec_ex
+      rw [hdec_w64]
+      dsimp only [↓reduceDIte]
       have hcnt1_bv : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 cnt) + 1#32) =
           BitVec.ofNat 64 (cnt + 1) :=
         (by decide : ∀ c : Fin 32,
           BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 c.val) + 1#32) =
             BitVec.ofNat 64 (c.val + 1)) ⟨cnt, by omega⟩
-      have h0_bv : BitVec.zeroExtend 64 0#32 = 0#64 := rfl
-      rw [hcnt1_bv, h0_bv]
+      rw [hcnt1_bv]
       refine Entails.trans ?_ (hcont (w_raw &&& 0xfff#64) (blk109_mask_hi52 w_raw))
-      rw [bv_trunc32_zext64_nt, blk109_hdr_byte_bv hpIdx, ← nestedSlot_reassemble pg gid pIdx]
-      change _ ⊢ _ ∗ (ptsTo (slot - 4#64) .full [0#8] ∗ ptsToU8 (slot - 3#64) .full _ ∗ ptsToU16 (slot - 2#64) .full _) ∗ _
+      rw [blk109_hdr_byte_bv hpIdx, ← nestedSlot_reassemble pg gid pIdx]
+      change _ ⊢ _ ∗ (ptsTo (slot - 4#64) .full [0#8] ∗ ptsTo (slot - 3#64) .full [_] ∗ ptsToU16 (slot - 2#64) .full _) ∗ _
       sep_frame
-    wp_erased_enter
-    wp_erased_pure
-    rw [hsub3]
-    wp_erased_store
-    wp_erased_pure
+    prog_steps_block
     rw [hsub2]
     have hsub_slot : slot + (BitVec.ofNat 64 pg.stride - 4#64) - slot = BitVec.ofNat 64 (pg.stride - 4) := by
       rw [hstr4_bv]; bv_omega
@@ -231,27 +211,16 @@ theorem step_enframe_nested_v4
     cases opt16 with
     | none =>
       dsimp only
-      refine Entails.trans
-        (Q := ptsToUninit (slot - 2#64) 2 ∗
-          (ptsToU8 (slot - 3#64) .full (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 pIdx) &&& 0xff#32))) ∗
-          ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
-          ptsTo (slot - 4#64) .full [0#8] ∗
-          ptsToUninit (m + 32#64) 8 ∗ F))
-        (by sep_frame)
-        (ShallowHelpers.wpOps_store_uninit_u16_erased rfl rfl ?_)
-      wp_erased_pure
-      wp_erased_term
-      rw [hsub_slot, BitVec.sub_self]
+      prog_steps_block
+      rw [ptsTo_encodeLE_w16, hsub_slot, BitVec.sub_self]
       simp only [beq_self_eq_true, ↓reduceIte]
       rw [hoff, hpIdx_mask]
       refine Entails.trans ?_ hgo_109
       rw [hpIdx_mask]; sep_frame
     | some v16 =>
       dsimp only
-      wp_erased_store
-      wp_erased_pure
-      wp_erased_term
-      rw [hsub_slot, BitVec.sub_self]
+      prog_steps_block
+      rw [ptsTo_encodeLE_w16, hsub_slot, BitVec.sub_self]
       simp only [beq_self_eq_true, ↓reduceIte]
       rw [hoff, hpIdx_mask]
       refine Entails.trans ?_ hgo_109
@@ -263,7 +232,7 @@ theorem step_enframe_nested_v4
         ptsToU8 (slot - 3#64) .full b3 ∗
         (match opt16 with | none => ptsToUninit (slot - 2#64) 2 | some v => ptsToU16 (slot - 2#64) .full v) ∗
         ptsToUninit (m + 32#64) 8 ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 101
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 101
           [.int .w64 slot, .int .w64 (BitVec.ofNat 64 pIdx), .int .w64 (BitVec.ofNat 64 c),
             .int .w64 0#64, .int .w64 (pg.groupAddr + 16#64),
             .int .w64 (BitVec.ofNat 64 (pg.stride - 4)), .int .w64 pg.metaAddr,
@@ -273,35 +242,23 @@ theorem step_enframe_nested_v4
     intro c b3 opt16 hc_lt
     have hpts4 : ptsTo (slot - 4#64) .full [0#8] = ptsToU8 (slot - 4#64) .full 0#8 := rfl
     rw [hpts4]
-    wp_erased_enter
-    wp_erased_pure
-    rw [hsub4]
-    wp_erased_load
-    wp_erased_pure
-    wp_erased_term
-    simp only [show (BitVec.truncate 32 (BitVec.zeroExtend 64 0#8) != 0#32) = false from rfl,
-      Bool.false_eq_true, ↓reduceIte]
+    prog_steps_block
     -- `blk 102`: compare `0#64 ≥u c`
-    wp_erased_enter
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     rw [blk102_sxtw_c hc_lt]
     have hgo_104 :
         (ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗ ptsToU8 (slot - 4#64) .full 0#8 ∗
           ptsToU8 (slot - 3#64) .full b3 ∗
           (match opt16 with | none => ptsToUninit (slot - 2#64) 2 | some v => ptsToU16 (slot - 2#64) .full v) ∗
           ptsToUninit (m + 32#64) 8 ∗ F) ⊢
-          wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 104
+          wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 104
             [.int .w64 slot, .int .w64 (BitVec.ofNat 64 pIdx), .int .w64 0#64,
               .int .w64 (pg.groupAddr + 16#64), .int .w64 (BitVec.ofNat 64 (pg.stride - 4)),
               .int .w64 0#64, .int .w64 pg.metaAddr,
               .int .w64 (slot + (BitVec.ofNat 64 pg.stride - 4#64)),
               .int .w64 m, .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22,
               .int .w64 x23, .int .w64 x24, .int .w64 x28] := by
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      simp only [show (BitVec.truncate 32 0#64 == 0#32) = true from rfl, ↓reduceIte]
+      prog_steps_block
       refine Entails.trans ?_ (hgo_106 b3 opt16)
       rw [hpts4]; sep_frame
     by_cases hc0 : c = 0
@@ -313,13 +270,10 @@ theorem step_enframe_nested_v4
         exact decide_eq_false (by simp [Nat.mod_eq_of_lt (by omega : c < 2 ^ 64)]; omega)
       simp only [hule_f, Bool.false_eq_true, ↓reduceIte]
       -- `blk 103`: mask `c` with `slack = 0` -> yields `0`, branch `0 < 0` is `false` -> `blk 104`
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      simp only [bv_trunc32_zext64_nt]
+      prog_steps_block
       have hmask_eq : (BitVec.truncate 32 (BitVec.ofNat 64 c) &&&
-          BitVec.truncate 32 ((0#64 ||| 0#64 >>> 5) ||| ((0#64 ||| 0#64 >>> 5) >>> 2) |||
-            (((0#64 ||| 0#64 >>> 5) ||| ((0#64 ||| 0#64 >>> 5) >>> 2)) >>> 4))) = 0#32 := by
+          BitVec.truncate 32 (0#64 >>> 5 ||| 0#64 >>> 5 >>> 2 |||
+            (0#64 >>> 5 ||| 0#64 >>> 5 >>> 2) >>> 4)) = 0#32 := by
         simp
       rw [hmask_eq]
       simp only [show BitVec.zeroExtend 64 0#32 = 0#64 from rfl,
@@ -327,10 +281,7 @@ theorem step_enframe_nested_v4
         show BitVec.signExtend 64 0#32 = 0#64 from rfl]
       exact hgo_104
   -- `blk 99`: load `pg.groupAddr`, compute `slot`, `slack = 0`, `c0 = mc % 256`, uninit-load `slot - 3`
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
+  prog_steps_block
   have hslack0 : BitVec.ofNat 64 pg.stride - BitVec.ofNat 64 (pg.stride - 4) - 4#64 = 0#64 := by
     rw [← hstr4_bv]; bv_omega
   rw [blk99_pIdx_sxtw hpIdx, hslot_eq, hsub3, hslack0]
@@ -359,14 +310,12 @@ theorem step_enframe_nested_v4
           ptsTo (slot - 4#64) .full [0#8] ∗
           ptsToUninit (slot - 2#64) 2 ∗ ptsToUninit (m + 32#64) 8 ∗ F))
       (by sep_frame)
-      (ShallowHelpers.wpOps_cons_load_uninit_w8_erased rfl fun b3 => ?_)
-    wp_erased_pure
-    wp_erased_term
-    rw [bv_trunc32_zext64_nt, hc0_eq]
+      (as_load_uninit_w8 rfl fun b3 => ?_)
+    prog_steps_block
+    rw [hc0_eq]
     cases hb3_z : (BitVec.truncate 32 (BitVec.zeroExtend 64 b3) == 0#32)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter
-      wp_erased_pure
+      prog_steps_block
       rw [hsub2]
       refine Entails.trans
         (Q := ptsToUninit (slot - 2#64) 2 ∗
@@ -374,10 +323,8 @@ theorem step_enframe_nested_v4
             ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
             ptsTo (slot - 4#64) .full [0#8] ∗ ptsToUninit (m + 32#64) 8 ∗ F))
         (by sep_frame)
-        (ShallowHelpers.wpOps_cons_load_uninit_w16_erased rfl fun off16 => ?_)
-      wp_erased_pure
-      wp_erased_term
-      rw [bv_trunc32_zext64_nt]
+        (as_load_uninit_w16 rfl fun off16 => ?_)
+      prog_steps_block
       have hc1_lt := hc1_lt_of off16
       generalize hc1_eq : BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.zeroExtend 64 off16) + 1#32) &&& 0xff#32) = c1_bv
       rw [hc1_eq] at hc1_lt
@@ -391,19 +338,11 @@ theorem step_enframe_nested_v4
   | some p =>
     rcases p with ⟨b3, off16⟩
     dsimp only
-    wp_erased_load
-    wp_erased_pure
-    wp_erased_term
-    rw [bv_trunc32_zext64_nt, hc0_eq]
+    prog_steps_block
+    rw [hc0_eq]
     cases hb3_z : (BitVec.truncate 32 (BitVec.zeroExtend 64 b3) == 0#32)
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter
-      wp_erased_pure
-      rw [hsub2]
-      wp_erased_load
-      wp_erased_pure
-      wp_erased_term
-      rw [bv_trunc32_zext64_nt]
+      prog_steps_block
       have hc1_lt := hc1_lt_of off16
       generalize hc1_eq : BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.zeroExtend 64 off16) + 1#32) &&& 0xff#32) = c1_bv
       rw [hc1_eq] at hc1_lt
@@ -440,6 +379,7 @@ private theorem newGroupBodyTailSep_nested_ge {vg : VaGranularity} (childG : Pur
     runs the child-slot canary loop (`i = 0 .. cnt - 1`), writes the final end-canary (`i = cnt`),
     reassembles `st3.groups.set pPos pg'` and `newGroupBodyTailSepAt vg childG`, and jumps to `blk 65`. -/
 theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
+    {Φ : CallHandler SepProp}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {rPost ePost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
@@ -460,7 +400,7 @@ theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
       (sepList (groupSepAt vg) (st3.groups.set pPos pg') ∗
         ptsToUninit childG.groupAddr 8 ∗ ptsToUninit (childG.groupAddr + 8#64) 1 ∗
         ptsToUninit (childG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg childG ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 65
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 65
           [.int .w64 childG.groupAddr, .int .w64 (BitVec.ofNat 64 (cnt - 1)),
             .int .w64 (BitVec.ofNat 64 (cnt - 1)), .int .w64 m, .int .w64 x21,
             .int .w64 x22, .int .w64 x23, .int .w64 x28]) :
@@ -471,7 +411,7 @@ theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
       groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗
       sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
       groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 110
+      wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 110
         [.int .w64 (pg.slotAddr pIdx), .int .w64 (pg.slotAddr pIdx + 12#64),
           .int .w64 0#64, .int .w64 (BitVec.ofNat 64 (cnt + 1)),
           .int .w64 m, .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22,
@@ -537,20 +477,16 @@ theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
       (sepList (groupSepAt vg) (st3.groups.set pPos pg') ∗
         ptsToUninit childG.groupAddr 8 ∗ ptsToUninit (childG.groupAddr + 8#64) 1 ∗
         ptsToUninit (childG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg childG ∗ F) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 111
+        wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab rPost ePost onExit 111
           [.int .w64 childG.groupAddr, .int .w64 m, .int .w64 (BitVec.ofNat 64 cnt),
             .int .w64 x21, .int .w64 x22, .int .w64 x23, .int .w64 x28] := by
-    wp_erased_enter
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     have hcm1 : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 cnt) - 1#32) =
         BitVec.ofNat 64 (cnt - 1) :=
       (by decide : ∀ c : Fin 32, 2 ≤ c.val →
         BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 c.val) - 1#32) =
           BitVec.ofNat 64 (c.val - 1)) ⟨cnt, by omega⟩ hcnt2
-    have hcm1_or : BitVec.zeroExtend 64 (0#32 ||| (BitVec.truncate 32 (BitVec.ofNat 64 cnt) - 1#32)) =
-        BitVec.ofNat 64 (cnt - 1) := by rw [BitVec.zero_or, hcm1]
-    rw [bv_trunc32_zext64_nt, hcm1, hcm1_or]
+    rw [hcm1]
     exact hcont
   have hdone_cond :
       (!((BitVec.truncate 32 (BitVec.ofNat 64 cnt) + 1#32) - BitVec.truncate 32 (BitVec.ofNat 64 (cnt + 1)) == 0#32)) =
@@ -581,23 +517,8 @@ theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
           1 + ((pg.stride - 4) - (13 + cnt * childG.stride)) by omega]
         exact ptsToUninit_add (by omega)
       rw [hsp_tail]
-      wp_erased_enter
-      wp_erased_pure
-      refine Entails.trans
-        (Q := ptsToUninit endAll 1 ∗
-          (sepList (slotSep childG) childG.slots.zipIdx ∗
-            ptsToUninit childG.groupAddr 8 ∗ ptsToUninit (childG.groupAddr + 8#64) 1 ∗
-            ptsToUninit (childG.groupAddr + 9#64) 3 ∗
-            ptsToUninit (endAll + 1#64) ((pg.stride - 4) - (13 + cnt * childG.stride)) ∗
-            slotSep pg (.nestedGroup st3.nextGroupId (pg.stride - 4) 0, pIdx) ∗
-            groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗
-            sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
-            groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos) ∗ F))
-        (by sep_frame)
-        (ShallowHelpers.wpOps_store_uninit_u8_erased rfl rfl ?_)
-      wp_erased_pure
-      wp_erased_term
-      rw [bv_trunc32_zext64_nt, hdone_cond]; simp only [Bool.false_eq_true, ↓reduceIte]
+      prog_steps_block
+      rw [ptsTo_encodeLE_w8, hdone_cond]; simp only [Bool.false_eq_true, ↓reduceIte]
       have htail_eq := newGroupBodyTailSep_nested_lt (vg := vg) childG rfl (by rw [hc_cnt]; exact hlt)
       dsimp only at htail_eq; rw [hc_cnt] at htail_eq
       refine Entails.trans ?_ hgo_111
@@ -618,20 +539,8 @@ theorem step_8a0_to_4a4_nested_v4 {vg : VaGranularity}
         rw [← hend_slot]
         exact Eq.trans (by dsimp only [pg]; ac_rfl) (Eq.trans (congrArg (· ∗ F) hRest) (by dsimp only [pg]; ac_rfl))
       rw [hzero_tail, hRestF]
-      wp_erased_enter
-      wp_erased_pure
-      refine Entails.trans
-        (Q := ptsToU8 endAll .full 0#8 ∗
-          (sepList (slotSep childG) childG.slots.zipIdx ∗
-            ptsToUninit childG.groupAddr 8 ∗ ptsToUninit (childG.groupAddr + 8#64) 1 ∗
-            ptsToUninit (childG.groupAddr + 9#64) 3 ∗ emp ∗
-            slotSep pg (.nestedGroup st3.nextGroupId (pg.stride - 4) 0, pIdx) ∗
-            groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗ Rest ∗ F))
-        (by sep_frame)
-        (ShallowHelpers.wpOps_store_u8_erased rfl rfl ?_)
-      wp_erased_pure
-      wp_erased_term
-      rw [bv_trunc32_zext64_nt, hdone_cond]; simp only [Bool.false_eq_true, ↓reduceIte]
+      prog_steps_block
+      rw [ptsTo_encodeLE_w8, hdone_cond]; simp only [Bool.false_eq_true, ↓reduceIte]
       have htail_eq := newGroupBodyTailSep_nested_ge (vg := vg) childG rfl (by rw [hc_cnt]; exact hlt)
       refine Entails.trans ?_ hgo_111
       rw [htail_eq, ← hparent_reasm, hRest, hend_slot]

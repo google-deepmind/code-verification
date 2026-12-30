@@ -1041,16 +1041,503 @@ private theorem compSafeB_rename {C : ChallengerOracle} {Γ Δ : PCtx} {t : PTy}
   | iter _ _ _ ihb => simp [compRename, compSafeB, exprSafeB_rename, ihb]
   | findM _ _ _ | anyM _ _ _ | mapM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ => rfl
 
+private theorem exprSafeB_mono {Γ : PCtx} {t : PTy} :
+    ∀ (e : HExpr Γ t) {c1 c2 : Bool} {a1 a2 d1 d2 l1 l2 : ℕ},
+      (c1 = false ∨ c2 = true) → a1 ≤ a2 → d1 ≤ d2 → l1 ≤ l2 →
+      exprSafeB c1 a1 d1 l1 e = true → exprSafeB c2 a2 d2 l2 e = true := by
+  intro e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil | appendL _ _ _ | tconst _ | tget _ _ | tset _ _ _ | divK _ _ | modK _ _ =>
+      intro _ _ _ _ _ _ _ _ _ _ _ _ h; exact h
+  | add a b iha ihb =>
+      intro c1 c2 a1 a2 d1 d2 l1 l2 hc ha hd hl h
+      cases c1 <;> cases c2
+      · simp only [exprSafeB, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+        exact ⟨⟨h.1.1, by clear * - ha h; omega⟩, iha (.inl rfl) (by clear * - ha; omega) hd hl h.2⟩
+      · simp only [exprSafeB, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+        obtain ⟨_, rfl⟩ := isNatOne_spec b h.1.1
+        exact ⟨⟨by clear * - ha h; omega, iha (.inl rfl) (by clear * - ha; omega) hd hl h.2⟩, rfl⟩
+      · cases hc with | inl h1 => cases h1 | inr h2 => cases h2
+      · simp only [exprSafeB, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+        exact ⟨⟨by clear * - ha h; omega, iha (.inr rfl) (by clear * - ha; omega) hd hl h.1.2⟩,
+          ihb (.inl rfl) le_rfl hd hl h.2⟩
+  | sub _ _ iha ihb =>
+      intro _ _ _ _ _ _ _ _ _ _ hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨iha (.inl rfl) le_rfl hd hl h.1, ihb (.inl rfl) le_rfl hd hl h.2⟩
+  | mulK _ _ iha =>
+      intro c1 c2 _ _ _ _ _ _ hc _ hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨by cases c1 <;> cases c2 <;> simp_all, iha (.inl rfl) le_rfl hd hl h.2⟩
+  | lt _ _ _ _ | eqN _ _ _ _ | not _ _ | and _ _ _ _ | findB _ _ _ _ _ | anyB _ _ _ _ _ | mapB _ _ _ _ _
+  | foldrB _ _ _ _ _ _ _ =>
+      intro _ _ _ _ _ _ _ _ _ _ _ _ h; exact h
+  | ite _ _ _ _ iha ihb =>
+      intro _ _ _ _ _ _ _ _ hc ha hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, iha hc ha hd hl h.1.2⟩, ihb hc ha hd hl h.2⟩
+  | pair _ _ iha ihb =>
+      intro _ _ _ _ _ _ _ _ hc ha hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨iha hc ha hd hl h.1, ihb hc ha hd hl h.2⟩
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih =>
+      intro _ _ _ _ _ _ _ _ hc ha hd hl h; exact ih hc ha hd hl h
+  | len _ ih =>
+      intro _ _ _ _ _ _ _ _ _ _ _ hl h; exact ih (.inl rfl) le_rfl le_rfl hl h
+  | caseOpt _ _ _ _ ihn ihs | caseSum _ _ _ _ ihn ihs =>
+      intro _ _ _ _ _ _ _ _ hc ha hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, ihn hc ha hd hl h.1.2⟩, ihs hc ha hd hl h.2⟩
+  | letE _ _ _ ihb =>
+      intro _ _ _ _ _ _ _ _ hc ha hd hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨h.1, ihb hc ha hd hl h.2⟩
+  | cons _ _ _ ihl =>
+      intro _ _ _ _ _ _ _ _ _ _ _ hl h
+      simp only [exprSafeB, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+      exact ⟨⟨by clear * - hl h; omega, h.1.2⟩, ihl (.inl rfl) le_rfl le_rfl (by clear * - hl; omega) h.2⟩
+  | take _ _ _ ihl =>
+      intro _ _ _ _ _ _ _ _ _ _ _ hl h
+      simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+      exact ⟨h.1, ihl (.inl rfl) le_rfl le_rfl hl h.2⟩
+  | op o _ ih =>
+      intro c1 c2 _ _ _ _ _ _ hc _ hd _ h
+      cases o with
+      | pbytesWiden _ _ => exact ih (.inl rfl) le_rfl hd le_rfl h
+      | pbytesCons _ _ | pbytesCat _ _ =>
+          simp only [exprSafeB, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+          exact ⟨by clear * - hd h; omega, ih (.inl rfl) le_rfl (by clear * - hd; omega) le_rfl h.2⟩
+      | pbytesLen _ =>
+          simp only [exprSafeB, Bool.and_eq_true] at h ⊢
+          exact ⟨by cases c1 <;> cases c2 <;> simp_all, h.2⟩
+      | _ => exact h
+
+private abbrev ES0 {Γ : PCtx} {t : PTy} (e : HExpr Γ t) : Prop := exprSafeB false 0 0 0 e = true
+private abbrev ES1 {Γ : PCtx} {t : PTy} (e : HExpr Γ t) : Prop := exprSafeB false 0 1 0 e = true
+private abbrev ES5 {Γ : PCtx} {t : PTy} (e : HExpr Γ t) : Prop := exprSafeB false 0 5 0 e = true
+private abbrev ESA {Γ : PCtx} {t : PTy} (e : HExpr Γ t) : Prop := exprSafeB false 1 0 1 e = true
+private abbrev ESC {Γ : PCtx} {t : PTy} (e : HExpr Γ t) : Prop := exprSafeB true 2 5 0 e = true
+
+private theorem es0_to_es1 {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (h : ES0 e) : ES1 e :=
+  exprSafeB_mono e (.inl rfl) le_rfl (Nat.zero_le 1) le_rfl h
+private theorem es0_to_es5 {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (h : ES0 e) : ES5 e :=
+  exprSafeB_mono e (.inl rfl) le_rfl (Nat.zero_le 5) le_rfl h
+private theorem es1_to_es5 {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (h : ES1 e) : ES5 e :=
+  exprSafeB_mono e (.inl rfl) le_rfl (by decide) le_rfl h
+private theorem es0_to_esA {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (h : ES0 e) : ESA e :=
+  exprSafeB_mono e (.inl rfl) (Nat.zero_le 1) le_rfl (Nat.zero_le 1) h
+private theorem es0_to_esC {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (h : ES0 e) : ESC e :=
+  exprSafeB_mono e (.inl rfl) (Nat.zero_le 2) (Nat.zero_le 5) le_rfl h
+
+private theorem es_wkE {Γ : PCtx} {σ τ : PTy} {c : Bool} {a d l : ℕ} {e : HExpr Γ τ}
+    (h : exprSafeB c a d l e = true) : exprSafeB c a d l (ActiveProgs.wkE (σ := σ) e) = true :=
+  (exprSafeB_rename c a d l e _).trans h
+private theorem es_pair {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ} {x : HExpr Γ t} {y : HExpr Γ u}
+    (hx : exprSafeB c a d l x = true) (hy : exprSafeB c a d l y = true) :
+    exprSafeB c a d l (.pair x y) = true := by simp only [exprSafeB, hx, hy, Bool.and_self]
+private theorem es_and {Γ : PCtx} {c : Bool} {a d l : ℕ} {x y : HExpr Γ .bool}
+    (hx : ES5 x) (hy : ES5 y) : exprSafeB c a d l (.and x y) = true := by
+  simp only [exprSafeB, hx, hy, Bool.and_self]
+private theorem es_not {Γ : PCtx} {c : Bool} {a d l : ℕ} {x : HExpr Γ .bool} (hx : ES5 x) :
+    exprSafeB c a d l (.not x) = true := hx
+private theorem es_eqN {Γ : PCtx} {c : Bool} {a d l : ℕ} {x y : HExpr Γ .nat} (hx : ESC x) (hy : ESC y) :
+    exprSafeB c a d l (.eqN x y) = true := by simp only [exprSafeB, hx, hy, Bool.and_self]
+private theorem es_lt {Γ : PCtx} {c : Bool} {a d l : ℕ} {x y : HExpr Γ .nat} (hx : ESC x) (hy : ESC y) :
+    exprSafeB c a d l (.lt x y) = true := by simp only [exprSafeB, hx, hy, Bool.and_self]
+private theorem es_ite {Γ : PCtx} {t : PTy} {c : Bool} {a d l : ℕ}
+    {b : HExpr Γ .bool} {x y : HExpr Γ t}
+    (hb : ES5 b) (hx : exprSafeB c a d l x = true) (hy : exprSafeB c a d l y = true) :
+    exprSafeB c a d l (.ite b x y) = true := by simp only [exprSafeB, hb, hx, hy, Bool.and_self]
+private theorem es_caseOpt {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ}
+    {e : HExpr Γ (.opt t)} {n : HExpr Γ u} {s : HExpr (t :: Γ) u}
+    (he : ES0 e) (hn : exprSafeB c a d l n = true) (hs : exprSafeB c a d l s = true) :
+    exprSafeB c a d l (.caseOpt e n s) = true := by simp only [exprSafeB, he, hn, hs, Bool.and_self]
+private theorem es_letE {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ}
+    {e : HExpr Γ t} {b : HExpr (t :: Γ) u}
+    (he : ES0 e) (hb : exprSafeB c a d l b = true) :
+    exprSafeB c a d l (.letE e b) = true := by simp only [exprSafeB, he, hb, Bool.and_self]
+private theorem es_findB {Γ : PCtx} {t : PTy} {c : Bool} {a d l : ℕ} {M : ℕ}
+    {xs : HExpr Γ (.list t)} {p : HExpr (t :: Γ) .bool} (hx : ES0 xs) (hp : ES5 p) :
+    exprSafeB c a d l (.findB M xs p) = true := by simp only [exprSafeB, hx, hp, Bool.and_self]
+private theorem es_anyB {Γ : PCtx} {t : PTy} {c : Bool} {a d l : ℕ} {M : ℕ}
+    {xs : HExpr Γ (.list t)} {p : HExpr (t :: Γ) .bool} (hx : ES0 xs) (hp : ES5 p) :
+    exprSafeB c a d l (.anyB M xs p) = true := by simp only [exprSafeB, hx, hp, Bool.and_self]
+private theorem es_mapB {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ} {M : ℕ}
+    {xs : HExpr Γ (.list t)} {f : HExpr (t :: Γ) u} (hx : ES0 xs) (hf : ES0 f) :
+    exprSafeB c a d l (.mapB M xs f) = true := by simp only [exprSafeB, hx, hf, Bool.and_self]
+private theorem es_foldrB {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ} {M : ℕ}
+    {xs : HExpr Γ (.list t)} {z : HExpr Γ u} {f : HExpr (t :: u :: Γ) u}
+    (hx : ES0 xs) (hz : ES0 z) (hf : ES0 f) :
+    exprSafeB c a d l (.foldrB M xs z f) = true := by simp only [exprSafeB, hx, hz, hf, Bool.and_self]
+private theorem es_var {Γ : PCtx} {t : PTy} {c : Bool} {a d l : ℕ} {v : Var Γ t} :
+    exprSafeB c a d l (.var v) = true := rfl
+private theorem es_snd {Γ : PCtx} {t u : PTy} {c : Bool} {a d l : ℕ} {e : HExpr Γ (.prod t u)}
+    (h : exprSafeB c a d l e = true) : exprSafeB c a d l (.snd e) = true := h
+private theorem esA_add1 {Γ : PCtx} {x : HExpr Γ .nat} (hx : ES0 x) : ESA (.add x (.nat 1)) := by
+  dsimp only [ESA, exprSafeB, isNatOne]
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.true_and, Nat.reduceLT, decide_true, Nat.reduceSub]
+  exact exprSafeB_mono x (c2 := false) (a2 := 0) (d2 := 0) (l2 := 1) (.inl rfl) le_rfl le_rfl (by decide) hx
+private theorem esA_cons {Γ : PCtx} {t : PTy} {x : HExpr Γ t} {l : HExpr Γ (.list t)}
+    (hx : ES0 x) (hl : ES0 l) : ESA (.cons x l) := by
+  dsimp only [ESA, exprSafeB]; rw [hx, hl]; rfl
+private theorem es_sub {Γ : PCtx} {c : Bool} {a d l : ℕ} {x y : HExpr Γ .nat}
+    (hx : exprSafeB false 0 d l x = true) (hy : exprSafeB false 0 d l y = true) :
+    exprSafeB c a d l (.sub x y) = true := by simp only [exprSafeB, hx, hy, Bool.and_self]
+private theorem esC_add {Γ : PCtx} {x y : HExpr Γ .nat}
+    (hx : exprSafeB true 1 5 0 x = true) (hy : ES5 y) : ESC (.add x y) := by
+  dsimp only [ESC, exprSafeB]; rw [hx, hy]; rfl
+private theorem esC1_add {Γ : PCtx} {x y : HExpr Γ .nat}
+    (hx : exprSafeB true 0 5 0 x = true) (hy : ES5 y) : exprSafeB true 1 5 0 (.add x y) = true := by
+  dsimp only [exprSafeB]; rw [hx, hy]; rfl
+private theorem esC0_mulK {Γ : PCtx} {k : ℕ} {x : HExpr Γ .nat} (hx : ES5 x) :
+    exprSafeB true 0 5 0 (.mulK k x) = true := by dsimp only [exprSafeB]; exact hx
+private theorem esC_pbytesLen {Γ : PCtx} {m : ℕ+} {x : HExpr Γ (PB m)} (hx : ES5 x) :
+    ESC (ActiveProgs.ePbLen m x) := by dsimp only [ActiveProgs.ePbLen, ActiveProgs.pqOp, exprSafeB]; exact hx
+private theorem es0_eOr {Γ : PCtx} {a b : HExpr Γ .bool} (ha : ES0 a) (hb : ES0 b) : ES0 (ActiveProgs.eOr a b) :=
+  es_ite (es0_to_es5 ha) rfl hb
+private theorem es0_eBoolEq {Γ : PCtx} {a b : HExpr Γ .bool} (ha : ES0 a) (hb : ES0 b) : ES0 (ActiveProgs.eBoolEq a b) :=
+  es_ite (es0_to_es5 ha) hb (es_not (es0_to_es5 hb))
+private theorem es0_ePbEq {Γ : PCtx} {m n : ℕ+} {a : HExpr Γ (PB m)} {b : HExpr Γ (PB n)}
+    (ha : ES5 a) (hb : ES5 b) : ES0 (ActiveProgs.ePbEq m n a b) :=
+  es_pair ha hb
+private theorem es0_eU32Eq {Γ : PCtx} {a b : HExpr Γ PU32} (ha : ES0 a) (hb : ES0 b) : ES0 (ActiveProgs.eU32Eq a b) :=
+  es_pair ha hb
+private theorem es0_eNat2Eq {Γ : PCtx} {a b : HExpr Γ (.prod .nat .nat)} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.eNat2Eq a b) :=
+  es_and (es_eqN (es0_to_esC ha) (es0_to_esC hb)) (es_eqN (es0_to_esC ha) (es0_to_esC hb))
+private theorem es0_eNat3Eq {Γ : PCtx} {a b : HExpr Γ (.prod .nat (.prod .nat .nat))} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.eNat3Eq a b) :=
+  es_and (es_eqN (es0_to_esC ha) (es0_to_esC hb)) (es0_to_es5 (es0_eNat2Eq ha hb))
+private theorem es0_eOptPb32Eq {Γ : PCtx} {a b : HExpr Γ (.opt (PB 32))} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.eOptPb32Eq a b) :=
+  es_caseOpt ha (es_caseOpt hb rfl rfl) (es_caseOpt (es_wkE hb) rfl (es0_ePbEq rfl rfl))
+private theorem es0_eOptU32Eq {Γ : PCtx} {a b : HExpr Γ (.opt PU32)} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.eOptU32Eq a b) :=
+  es_caseOpt ha (es_caseOpt hb rfl rfl) (es_caseOpt (es_wkE hb) rfl (es0_eU32Eq rfl rfl))
+private theorem es0_eSidEq {Γ : PCtx} (S : Setup) {a b : HExpr Γ (sidT S)} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.eSidEq S a b) := by
+  dsimp only [ES0] at ha hb ⊢
+  simp only [ActiveProgs.eSidEq, ActiveProgs.pqOp, ActiveProgs.wkE, exprSafeB, exprSafeB_rename, ha, hb, Bool.and_self]
+private theorem es0_ePartnerKeysEq {Γ : PCtx} {a b : HExpr Γ partnerKeysT} (ha : ES0 a) (hb : ES0 b) :
+    ES0 (ActiveProgs.ePartnerKeysEq a b) :=
+  es_and (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb)))
+  (es_and (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb)))
+  (es_and (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb)))
+  (es_and (es0_to_es5 (es0_eOptPb32Eq ha hb))
+  (es_and (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb)))
+  (es_and (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb)))
+          (es0_to_es5 (es0_ePbEq (es0_to_es5 ha) (es0_to_es5 hb))))))))
+private theorem es0_eFindHonestPrin {Γ : PCtx} {M : ℕ} {prins pkP8} (hp : ES0 prins) (hk : ES0 pkP8) :
+    ES0 (ActiveProgs.eFindHonestPrin (Γ := Γ) M prins pkP8) :=
+  es_findB hp (es0_to_es5 (es0_ePbEq (es_wkE (es0_to_es5 hk)) rfl))
+private theorem es0_eIsHonestUncorrupted {Γ : PCtx} {M : ℕ} {prins pkP8} (hp : ES0 prins) (hk : ES0 pkP8) :
+    ES0 (ActiveProgs.eIsHonestUncorrupted (Γ := Γ) M prins pkP8) :=
+  es_caseOpt (es0_eFindHonestPrin hp hk) rfl rfl
+private theorem es0_eResolveSigPk {Γ : PCtx} {M : ℕ} {prins ikB ikBP8}
+    (hp : ES0 prins) (hi : ES0 ikB) (hk : ES0 ikBP8) :
+    ES0 (ActiveProgs.eResolveSigPk (Γ := Γ) M prins ikB ikBP8) :=
+  es_caseOpt (es0_eFindHonestPrin hp hk) hi rfl
+private theorem es0_eIsAdvReg {Γ : PCtx} {M : ℕ} {adv pkP8} (ha : ES0 adv) (hk : ES0 pkP8) :
+    ES0 (ActiveProgs.eIsAdvReg (Γ := Γ) M adv pkP8) :=
+  es_anyB ha (es0_to_es5 (es0_ePbEq (es_wkE (es0_to_es5 hk)) rfl))
+private theorem es0_eKoskBundleOk {Γ : PCtx} {M1 M2 M3 M4 : ℕ} {prins spks opks adv ikBP8 spkBP8 opkBP8?}
+    (h1 : ES0 prins) (h2 : ES0 spks) (h3 : ES0 opks) (h4 : ES0 adv)
+    (h5 : ES0 ikBP8) (h6 : ES0 spkBP8) (h7 : ES0 opkBP8?) :
+    ES0 (ActiveProgs.eKoskBundleOk (Γ := Γ) M1 M2 M3 M4 prins spks opks adv ikBP8 spkBP8 opkBP8?) :=
+  es_and
+    (es0_to_es5 (es0_eOr (es_caseOpt (es0_eFindHonestPrin h1 h5) rfl rfl) (es0_eIsAdvReg h4 h5)))
+    (es_and
+      (es0_to_es5 (es0_eOr (es_anyB h2 (es0_to_es5 (es0_ePbEq (es_wkE (es0_to_es5 h6)) rfl))) (es0_eIsAdvReg h4 h6)))
+      (es0_to_es5 (es_caseOpt h7 rfl
+        (es0_eOr (es_anyB (es_wkE h3) (es0_to_es5 (es0_ePbEq rfl rfl))) (es0_eIsAdvReg (es_wkE h4) rfl)))))
+private theorem es0_eKoskSenderOk {Γ : PCtx} {M1 M2 : ℕ} {prins adv ikAP8}
+    (h1 : ES0 prins) (h2 : ES0 adv) (h3 : ES0 ikAP8) :
+    ES0 (ActiveProgs.eKoskSenderOk (Γ := Γ) M1 M2 prins adv ikAP8) :=
+  es0_eOr (es_caseOpt (es0_eFindHonestPrin h1 h3) rfl rfl) (es0_eIsAdvReg h2 h3)
+private theorem es0_eCheckBundleProv {Γ : PCtx} {M1 M2 M3 : ℕ} {prins spks opks ikBP8 spkBP8 opkBP8? pqspkB}
+    (h1 : ES0 prins) (h2 : ES0 spks) (h3 : ES0 opks)
+    (h4 : ES0 ikBP8) (h5 : ES0 spkBP8) (h6 : ES0 opkBP8?) (h7 : ES0 pqspkB) :
+    ES0 (ActiveProgs.eCheckBundleProv (Γ := Γ) M1 M2 M3 prins spks opks ikBP8 spkBP8 opkBP8? pqspkB) :=
+  es_caseOpt (es0_eFindHonestPrin h1 h4) rfl
+    (es_letE rfl (es_pair
+      (es_anyB (es_wkE (es_wkE h2)) (es_and (es_eqN rfl rfl) (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es_wkE (es0_to_es5 h5)))) rfl))))
+      (es_pair
+        (es_caseOpt (es_wkE (es_wkE h6)) rfl
+          (es_anyB (es_wkE (es_wkE (es_wkE h3))) (es_and (es_eqN rfl rfl) (es0_to_es5 (es0_ePbEq rfl rfl)))))
+        (es_anyB (es_wkE (es_wkE h2)) (es_and (es_eqN rfl rfl) (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es_wkE (es0_to_es5 h7)))) rfl)))))))
+private theorem es0_eIsSpkRevealed {Γ : PCtx} {M : ℕ} {spks pkP8} (hs : ES0 spks) (hk : ES0 pkP8) :
+    ES0 (ActiveProgs.eIsSpkRevealed (Γ := Γ) M spks pkP8) :=
+  es_anyB hs (es_and rfl (es0_to_es5 (es0_ePbEq (es_wkE (es0_to_es5 hk)) rfl)))
+private theorem es0_eFirstSlotBelow {Γ : PCtx} {M : ℕ} {revSlots bIdx kCutoff ct}
+    (h1 : ES0 revSlots) (h2 : ES0 bIdx) (h3 : ESC kCutoff) (h4 : ES0 ct) :
+    ES0 (ActiveProgs.eFirstSlotBelow (Γ := Γ) M revSlots bIdx kCutoff ct) :=
+  es_foldrB h1 rfl
+    (es_caseOpt rfl
+      (es_ite
+        (es_and
+          (es_lt (esC_add (esC0_mulK (es_wkE (es_wkE (es0_to_es5 h2))) |> fun hx =>
+              exprSafeB_mono _ (.inr rfl) (Nat.zero_le 1) le_rfl le_rfl hx) rfl)
+            (es_wkE (es_wkE h3)))
+          (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es0_to_es5 h4))) rfl)))
+        rfl rfl)
+      rfl)
+private theorem es0_eFirstSlot {Γ : PCtx} {M : ℕ} {revSlots ct} (h1 : ES0 revSlots) (h2 : ES0 ct) :
+    ES0 (ActiveProgs.eFirstSlot (Γ := Γ) M revSlots ct) :=
+  es_foldrB h1 rfl (es_caseOpt rfl (es_ite (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es0_to_es5 h2))) rfl)) rfl rfl) rfl)
+private theorem es0_eFindPrfCache {Γ : PCtx} {M : ℕ} {cache bIdx sIdx dh1 dh2 dh3 dh4?}
+    (h0 : ES0 cache) (h1 : ES0 bIdx) (h2 : ES0 sIdx) (h3 : ES0 dh1) (h4 : ES0 dh2) (h5 : ES0 dh3) (h6 : ES0 dh4?) :
+    ES0 (ActiveProgs.eFindPrfCache (Γ := Γ) M cache bIdx sIdx dh1 dh2 dh3 dh4?) :=
+  es_caseOpt
+    (es_findB h0
+      (es_and (es0_to_es5 (es0_eNat2Eq rfl (es_pair (es_wkE h1) (es_wkE h2))))
+        (es_letE rfl
+          (es_and (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es0_to_es5 h3))) rfl))
+          (es_and (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es0_to_es5 h4))) rfl))
+          (es_and (es0_to_es5 (es0_ePbEq (es_wkE (es_wkE (es0_to_es5 h5))) rfl))
+                  (es0_to_es5 (es0_eOptPb32Eq (es_wkE (es_wkE h6)) rfl))))))))
+    rfl rfl
+private theorem es0_eAllTestedCleanMode (S : Setup) (b : QueryBudget) (useRo : Bool)
+    {Γ : PCtx} {st : HExpr Γ (hndlStateT S)} (hst : ES0 st) :
+    ES0 (ActiveProgs.eAllTestedCleanMode S b useRo st) := by
+  unfold ActiveProgs.eAllTestedCleanMode
+  refine es_and (es_not (es_anyB hst (es_and rfl (es_not (es_letE (es_wkE hst) (es_and ?_ (es_and rfl (es_not
+    (es_anyB rfl (es_and (es0_to_es5 (es0_ePartnerKeysEq (es_wkE rfl) rfl)) (es_not (es_and rfl rfl))))))))))))
+    (es_not (es_anyB hst (es_and rfl (es_not (es_letE (es_wkE hst) (es_and rfl (es_and rfl (es_ite
+      (es_anyB rfl (es0_to_es5 (es0_ePartnerKeysEq rfl (es_wkE rfl))))
+      (es_not (es_anyB rfl (es_and (es0_to_es5 (es0_ePartnerKeysEq rfl (es_wkE rfl))) (es_not (es_and rfl ?_)))))
+      ?_))))))))
+  · cases useRo
+    · exact es_and rfl rfl
+    · exact es_and rfl (es0_to_es5 (es0_eOr (es0_eIsHonestUncorrupted rfl rfl)
+        (es0_eOr (es_and rfl (es_not (es0_to_es5 (es0_eIsSpkRevealed rfl rfl)))) rfl)))
+  · cases useRo
+    · exact es_and rfl rfl
+    · exact es_and rfl (es0_to_es5 (es0_eOr (es0_eIsHonestUncorrupted (es_wkE rfl) rfl)
+        (es0_eOr (es_and rfl (es_not (es0_to_es5 (es0_eIsSpkRevealed (es_wkE rfl) rfl)))) rfl)))
+  · cases useRo
+    · rfl
+    · exact es_and (es0_to_es5 (es0_eIsHonestUncorrupted rfl rfl)) (es_not (es0_to_es5 (es0_eIsSpkRevealed rfl rfl)))
+private theorem es0_eAllTestedClean (S : Setup) (b : QueryBudget) (hybridCheck : Bool)
+    {Γ : PCtx} {st : HExpr Γ (hndlStateT S)} (hst : ES0 st) :
+    ES0 (ActiveProgs.eAllTestedClean S b hybridCheck st) := by
+  cases hybridCheck
+  · exact es0_eAllTestedCleanMode S b false hst
+  · exact es_and (es0_to_es5 (es0_eAllTestedCleanMode S b true hst)) (es0_to_es5 (es0_eAllTestedCleanMode S b false hst))
+private theorem es1_eEncodeEC1569 {Γ : PCtx} {pk : HExpr Γ (PB 32)} (h : ES0 pk) :
+    ES1 (ActiveProgs.eEncodeEC1569 pk) := by
+  dsimp only [ActiveProgs.eEncodeEC1569, ActiveProgs.pqOp, exprSafeB]; exact h
+private theorem es1_eEncodeKEM1569 {Γ : PCtx} {pk : HExpr Γ (PB 1568)} (h : ES0 pk) :
+    ES1 (ActiveProgs.eEncodeKEM1569 pk) := by
+  dsimp only [ActiveProgs.eEncodeKEM1569, ActiveProgs.pqOp, exprSafeB]; exact h
+private theorem es5_eBuildSecrets3 {Γ : PCtx} {d1 d2 d3 ss : HExpr Γ (PB 32)}
+    (h1 : ES0 d1) (h2 : ES0 d2) (h3 : ES0 d3) (h4 : ES0 ss) :
+    ES5 (ActiveProgs.eBuildSecrets3 d1 d2 d3 ss) := by
+  have h1' := exprSafeB_mono d1 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 1) le_rfl h1
+  have h2' := exprSafeB_mono d2 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 2) le_rfl h2
+  have h3' := exprSafeB_mono d3 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 3) le_rfl h3
+  have h4' := exprSafeB_mono ss (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 4) le_rfl h4
+  dsimp only [ES5, ActiveProgs.eBuildSecrets3, ActiveProgs.eFX25519, ActiveProgs.pqOp, exprSafeB]
+  rw [h1', h2', h3', h4']; rfl
+private theorem es5_eBuildSecrets4 {Γ : PCtx} {d1 d2 d3 d4 ss : HExpr Γ (PB 32)}
+    (h1 : ES0 d1) (h2 : ES0 d2) (h3 : ES0 d3) (h4 : ES0 d4) (h5 : ES0 ss) :
+    ES5 (ActiveProgs.eBuildSecrets4 d1 d2 d3 d4 ss) := by
+  have h2' := exprSafeB_mono d2 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 1) le_rfl h2
+  have h3' := exprSafeB_mono d3 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 2) le_rfl h3
+  have h4' := exprSafeB_mono d4 (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 3) le_rfl h4
+  have h5' := exprSafeB_mono ss (c2 := false) (.inl rfl) le_rfl (by decide : 0 ≤ 4) le_rfl h5
+  dsimp only [ES5, ActiveProgs.eBuildSecrets4, ActiveProgs.eFX25519, ActiveProgs.pqOp, exprSafeB]
+  rw [h1, h2', h3', h4', h5']; rfl
+private theorem esA_incOnState {S : Setup} {Γ : PCtx} {st : HExpr Γ (hndlStateT S)} (h : ES0 st) :
+    ESA (incOnState st) :=
+  es_pair (es0_to_esA h) (es_pair (es0_to_esA h)
+    (es_letE h (es_letE rfl
+      (es_pair rfl (es_pair rfl (es_pair rfl (es_pair rfl (es_pair (es_pair (esA_add1 rfl) rfl) rfl))))))))
+private theorem esA_mkState {S : Setup} {Γ : PCtx}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19}
+    (h1 : ESA a1) (h2 : ESA a2) (h3 : ESA a3) (h4 : ESA a4) (h5 : ESA a5) (h6 : ESA a6)
+    (h7 : ESA a7) (h8 : ESA a8) (h9 : ESA a9) (h10 : ESA a10) (h11 : ESA a11) (h12 : ESA a12)
+    (h13 : ESA a13) (h14 : ESA a14) (h15 : ESA a15) (h16 : ESA a16) (h17 : ESA a17) (h18 : ESA a18) (h19 : ESA a19) :
+    ESA (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) :=
+  es_pair (es_pair (es_pair h1 (es_pair h2 (es_pair h3 h4))) (es_pair h5 h6))
+    (es_pair (es_pair h7 (es_pair h8 h9))
+      (es_pair h10 (es_pair h11 (es_pair h12 (es_pair h13
+        (es_pair (es_pair h14 (es_pair h15 (es_pair h16 (es_pair h17 h18)))) h19))))))
+private theorem es0_mkState {S : Setup} {Γ : PCtx}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19}
+    (h1 : ES0 a1) (h2 : ES0 a2) (h3 : ES0 a3) (h4 : ES0 a4) (h5 : ES0 a5) (h6 : ES0 a6)
+    (h7 : ES0 a7) (h8 : ES0 a8) (h9 : ES0 a9) (h10 : ES0 a10) (h11 : ES0 a11) (h12 : ES0 a12)
+    (h13 : ES0 a13) (h14 : ES0 a14) (h15 : ES0 a15) (h16 : ES0 a16) (h17 : ES0 a17) (h18 : ES0 a18) (h19 : ES0 a19) :
+    ES0 (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) :=
+  es_pair (es_pair (es_pair h1 (es_pair h2 (es_pair h3 h4))) (es_pair h5 h6))
+    (es_pair (es_pair h7 (es_pair h8 h9))
+      (es_pair h10 (es_pair h11 (es_pair h12 (es_pair h13
+        (es_pair (es_pair h14 (es_pair h15 (es_pair h16 (es_pair h17 h18)))) h19))))))
+
+private theorem es1_false_pair_l {Γ : PCtx} {t u : PTy} {a : HExpr Γ t} {b : HExpr Γ u}
+    (h : exprSafeB false 0 1 0 a = false) : exprSafeB false 0 1 0 (.pair a b) = false := by
+  simp only [exprSafeB, h, Bool.false_and]
+private theorem es1_false_pair_r {Γ : PCtx} {t u : PTy} {a : HExpr Γ t} {b : HExpr Γ u}
+    (h : exprSafeB false 0 1 0 b = false) : exprSafeB false 0 1 0 (.pair a b) = false := by
+  simp only [exprSafeB, h, Bool.and_false]
+private theorem es1_false_wkE {Γ : PCtx} {σ τ : PTy} {e : HExpr Γ τ}
+    (h : exprSafeB false 0 1 0 e = false) : exprSafeB false 0 1 0 (ActiveProgs.wkE (σ := σ) e) = false :=
+  (exprSafeB_rename false 0 1 0 e _).trans h
+private theorem es1_false_letE_r {Γ : PCtx} {t u : PTy} {e : HExpr Γ t} {b : HExpr (t :: Γ) u}
+    (h : exprSafeB false 0 1 0 b = false) : exprSafeB false 0 1 0 (.letE e b) = false := by
+  simp only [exprSafeB, h, Bool.and_false]
+private theorem es1_false_incOnState {S : Setup} {Γ : PCtx} (st : HExpr Γ (hndlStateT S)) :
+    exprSafeB false 0 1 0 (incOnState st) = false :=
+  es1_false_pair_r (es1_false_pair_r (es1_false_letE_r (es1_false_letE_r
+    (es1_false_pair_r (es1_false_pair_r (es1_false_pair_r (es1_false_pair_r
+      (es1_false_pair_l (es1_false_pair_l rfl)))))))))
+private theorem es1_false_mkState_on {S : Setup} {Γ : PCtx}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19}
+    (h14 : exprSafeB false 0 1 0 a14 = false) :
+    exprSafeB false 0 1 0 (mkState (S := S) (Γ := Γ) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19) = false :=
+  es1_false_pair_r (es1_false_pair_r (es1_false_pair_r (es1_false_pair_r (es1_false_pair_r (es1_false_pair_r
+    (es1_false_pair_l (es1_false_pair_l h14)))))))
+
 private def compSafeLe (maxN maxL maxC : ℕ) (r : Bool × Bool × ℕ × ℕ × ℕ) : Prop :=
   r.1 = true ∧ r.2.2.1 ≤ maxN ∧ r.2.2.2.1 ≤ maxL ∧ r.2.2.2.2 ≤ maxC
 
-private def compSafeOk (r : Bool × Bool × ℕ × ℕ × ℕ) : Bool :=
-  r.1 && decide (r.2.2.1 ≤ 3) && decide (r.2.2.2.1 ≤ 3) && decide (r.2.2.2.2 ≤ 3)
+private def CSB (hi : Bool) (n l c : ℕ) (r : Bool × Bool × ℕ × ℕ × ℕ) : Prop :=
+  r.1 = true ∧ (r.2.1 = false ∨ hi = true) ∧ r.2.2.1 ≤ n ∧ r.2.2.2.1 ≤ l ∧ r.2.2.2.2 ≤ c
 
-private theorem compSafeLe_of_bool {r : Bool × Bool × ℕ × ℕ × ℕ} (h : compSafeOk r = true) :
-    compSafeLe 3 3 3 r := by
-  simp only [compSafeOk, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+private theorem csb_okB {hi : Bool} {n l c : ℕ} {r} (hn : n ≤ 3) (hl : l ≤ 3) (hc : c ≤ 3)
+    (h : CSB hi n l c r) : compSafeLe 3 3 3 r :=
+  ⟨h.1, h.2.2.1.trans hn, h.2.2.2.1.trans hl, h.2.2.2.2.trans hc⟩
+private theorem csb_okB_of {hi : Bool} {n l c : ℕ} {r} (h : CSB hi n l c r)
+    (hn : n ≤ 3 := by decide) (hl : l ≤ 3 := by decide) (hc : c ≤ 3 := by decide) :
+    compSafeLe 3 3 3 r :=
+  ⟨h.1, h.2.2.1.trans hn, h.2.2.2.1.trans hl, h.2.2.2.2.trans hc⟩
+private theorem csb_to_le {hi : Bool} {n l c : ℕ} {r} (h : CSB hi n l c r) : compSafeLe n l c r :=
+  ⟨h.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+private theorem csb_mono {hi1 hi2 : Bool} {n1 n2 l1 l2 c1 c2 : ℕ} {r}
+    (h : CSB hi1 n1 l1 c1 r)
+    (hhi : hi1 = false ∨ hi2 = true := by decide)
+    (hn : n1 ≤ n2 := by decide) (hl : l1 ≤ l2 := by decide) (hc : c1 ≤ c2 := by decide) :
+    CSB hi2 n2 l2 c2 r :=
+  ⟨h.1, by rcases h.2.1 with h1 | h1 <;> rcases hhi with h2 | h2 <;> simp_all,
+    h.2.2.1.trans hn, h.2.2.2.1.trans hl, h.2.2.2.2.trans hc⟩
+private theorem csb_ret0 {C : ChallengerOracle} {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (he : ES0 e) :
+    CSB false 0 0 0 (compSafeB (C := C) (.ret e)) := by
+  simp only [compSafeB, he, ↓reduceIte]; exact ⟨rfl, .inl rfl, le_rfl, le_rfl, le_rfl⟩
+private theorem csb_ret1 {C : ChallengerOracle} {Γ : PCtx} {t : PTy} {e : HExpr Γ t} (he : ES1 e) :
+    CSB false 0 0 1 (compSafeB (C := C) (.ret e)) := by
+  simp only [compSafeB, he, ↓reduceIte]; split_ifs
+  · exact ⟨rfl, .inl rfl, le_rfl, le_rfl, Nat.zero_le 1⟩
+  · exact ⟨rfl, .inl rfl, le_rfl, le_rfl, le_rfl⟩
+private theorem csb_retAdd {C : ChallengerOracle} {Γ : PCtx} {t : PTy} {e : HExpr Γ t}
+    (hno1 : exprSafeB false 0 1 0 e = false) (he : ESA e) :
+    CSB false 1 1 0 (compSafeB (C := C) (.ret e)) := by
+  simp only [compSafeB, hno1, he, ↓reduceIte, Bool.false_eq_true]; split_ifs
+  · exact ⟨rfl, .inl rfl, Nat.zero_le 1, Nat.zero_le 1, le_rfl⟩
+  · exact ⟨rfl, .inl rfl, le_rfl, le_rfl, le_rfl⟩
+private theorem csb_bindV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {m : HComp C Γ t} {k : HComp C (t :: Γ) u}
+    {hi1 hi2 : Bool} {n1 n2 l1 l2 c1 c2 : ℕ}
+    (hm : CSB hi1 n1 l1 c1 (compSafeB m)) (hk : CSB hi2 n2 l2 c2 (compSafeB k)) :
+    CSB (hi1 || hi2) (n1 + n2) (l1 + l2) (c1 + c2) (compSafeB (.bind m k)) := by
+  dsimp only [compSafeB]
+  rcases h1 : compSafeB m with ⟨om, im, nm, lm, cm⟩
+  rcases h2 : compSafeB k with ⟨ok, ik, nk, lk, ck⟩
+  rw [h1] at hm; rw [h2] at hk; dsimp only [CSB] at hm hk ⊢
+  exact ⟨by rw [hm.1, hk.1]; rfl, by rcases hm.2.1 with ha | ha <;> rcases hk.2.1 with hb | hb <;> simp_all,
+    Nat.add_le_add hm.2.2.1 hk.2.2.1, Nat.add_le_add hm.2.2.2.1 hk.2.2.2.1, Nat.add_le_add hm.2.2.2.2 hk.2.2.2.2⟩
+private theorem csb_bindV0 {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {m : HComp C Γ t} {k : HComp C (t :: Γ) u}
+    {hi : Bool} {n l c : ℕ}
+    (hm : CSB false 0 0 0 (compSafeB m)) (hk : CSB hi n l c (compSafeB k)) :
+    CSB hi n l c (compSafeB (.bind m k)) := by
+  simpa only [Bool.false_or, Nat.zero_add] using csb_bindV hm hk
+private theorem csb_letV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {e : HExpr Γ t} {k : HComp C (t :: Γ) u}
+    {hi : Bool} {n l c : ℕ}
+    (he : ES0 e) (hk : CSB hi n l c (compSafeB k)) :
+    CSB hi n l c (compSafeB (.bind (.ret e) k)) :=
+  csb_bindV0 (csb_ret0 he) hk
+private theorem csb_ite {C : ChallengerOracle} {Γ : PCtx} {t : PTy}
+    {b : HExpr Γ .bool} {c d : HComp C Γ t}
+    {hi1 hi2 : Bool} {n1 n2 l1 l2 c1 c2 : ℕ}
+    (hb : ES5 b) (hc : CSB hi1 n1 l1 c1 (compSafeB c)) (hd : CSB hi2 n2 l2 c2 (compSafeB d)) :
+    CSB (hi1 || hi2) (max n1 n2) (max l1 l2) (max c1 c2) (compSafeB (.ite b c d)) := by
+  dsimp only [compSafeB]
+  rcases h1 : compSafeB c with ⟨oc, ic, nc, lc, cc⟩
+  rcases h2 : compSafeB d with ⟨od, id_, nd, ld, cd⟩
+  rw [h1] at hc; rw [h2] at hd; dsimp only [CSB] at hc hd ⊢
+  exact ⟨by rw [hb, hc.1, hd.1]; rfl,
+    by rcases hc.2.1 with ha | ha <;> rcases hd.2.1 with hb' | hb' <;> simp_all,
+    Nat.max_le.mpr ⟨hc.2.2.1.trans (Nat.le_max_left _ _), hd.2.2.1.trans (Nat.le_max_right _ _)⟩,
+    Nat.max_le.mpr ⟨hc.2.2.2.1.trans (Nat.le_max_left _ _), hd.2.2.2.1.trans (Nat.le_max_right _ _)⟩,
+    Nat.max_le.mpr ⟨hc.2.2.2.2.trans (Nat.le_max_left _ _), hd.2.2.2.2.trans (Nat.le_max_right _ _)⟩⟩
+private theorem csb_caseOptV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {e : HExpr Γ (.opt t)} {n_ : HComp C Γ u} {s : HComp C (t :: Γ) u}
+    {hi1 hi2 : Bool} {n1 n2 l1 l2 c1 c2 : ℕ}
+    (he : ES0 e) (hn : CSB hi1 n1 l1 c1 (compSafeB n_)) (hs : CSB hi2 n2 l2 c2 (compSafeB s)) :
+    CSB (hi1 || hi2) (max n1 n2) (max l1 l2) (max c1 c2) (compSafeB (.caseOpt e n_ s)) := by
+  dsimp only [compSafeB]
+  rcases h1 : compSafeB n_ with ⟨on_, in_, nn, ln, cn⟩
+  rcases h2 : compSafeB s with ⟨os, is_, ns, ls, cs⟩
+  rw [h1] at hn; rw [h2] at hs; dsimp only [CSB] at hn hs ⊢
+  exact ⟨by rw [he, hn.1, hs.1]; rfl,
+    by rcases hn.2.1 with ha | ha <;> rcases hs.2.1 with hb' | hb' <;> simp_all,
+    Nat.max_le.mpr ⟨hn.2.2.1.trans (Nat.le_max_left _ _), hs.2.2.1.trans (Nat.le_max_right _ _)⟩,
+    Nat.max_le.mpr ⟨hn.2.2.2.1.trans (Nat.le_max_left _ _), hs.2.2.2.1.trans (Nat.le_max_right _ _)⟩,
+    Nat.max_le.mpr ⟨hn.2.2.2.2.trans (Nat.le_max_left _ _), hs.2.2.2.2.trans (Nat.le_max_right _ _)⟩⟩
+private theorem csb_guardOnline {C : ChallengerOracle} (S : Setup) (b : QueryBudget) {qT : PTy}
+    {body : Var [qT, hndlStateT S, keyIndQT S] qT →
+            Var [qT, hndlStateT S, keyIndQT S] (hndlStateT S) →
+            HComp C [qT, hndlStateT S, keyIndQT S] (.prod keyIndRT (hndlStateT S))}
+    {hi : Bool} {n l c : ℕ}
+    (hb : CSB hi n l c (compSafeB (body .zero (.succ .zero)))) :
+    CSB hi n l c (compSafeB (guardOnline (C := C) S b body)) :=
+  csb_mono (csb_ite (es_lt rfl rfl) hb (csb_ret0 rfl))
+    (by cases hi <;> simp) (Nat.max_le.mpr ⟨le_rfl, Nat.zero_le _⟩)
+    (Nat.max_le.mpr ⟨le_rfl, Nat.zero_le _⟩) (Nat.max_le.mpr ⟨le_rfl, Nat.zero_le _⟩)
+private theorem csb_sample {C : ChallengerOracle} {Γ : PCtx} {s : (pqAuthChalIface C).smp.Samp}
+    {e : HExpr Γ ((pqAuthChalIface C).smp.sDom s)} (he : ES0 e) :
+    CSB false 0 0 0 (compSafeB (C := C) (.sample s e)) :=
+  ⟨he, .inl rfl, le_rfl, le_rfl, le_rfl⟩
+private theorem csb_query {C : ChallengerOracle} {Γ : PCtx} {g : (pqAuthChalIface C).Tag}
+    {e : HExpr Γ ((pqAuthChalIface C).dom g)} (hg : isValidHndlTagB g = true) (he : ES5 e) :
+    CSB false 0 0 0 (compSafeB (C := C) (.query g e)) :=
+  ⟨by simp only [compSafeB, hg, he, Bool.and_self], .inl rfl, le_rfl, le_rfl, le_rfl⟩
+private theorem csb_qPrim {C : ChallengerOracle} {Γ : PCtx} {p : PTag} {e : HExpr Γ p.dom} (he : ES5 e) :
+    CSB false 0 0 0 (compSafeB (C := C) (qPrim p e)) :=
+  csb_query rfl he
+private theorem csb_iter {C : ChallengerOracle} {Γ : PCtx} {t : PTy} {M : ℕ}
+    {e : HExpr Γ t} {body : HComp C (t :: Γ) t}
+    (he : ES0 e) (hb : CSB false 1 1 0 (compSafeB body)) :
+    CSB true 1 1 0 (compSafeB (.iter M e body)) := by
+  dsimp only [compSafeB]
+  rcases h1 : compSafeB body with ⟨ob, ib, nb, lb, cb⟩
+  rw [h1] at hb; dsimp only [CSB] at hb ⊢
+  have hib : ib = false := by rcases hb.2.1 with h | h <;> simp_all
+  have hcb : cb = 0 := Nat.le_zero.mp hb.2.2.2.2
+  exact ⟨by rw [he, hb.1, hib, decide_eq_true hb.2.2.1, decide_eq_true hb.2.2.2.1, hcb]; rfl,
+    .inr rfl, le_rfl, le_rfl, le_rfl⟩
+
+private theorem csb_ret_incOn {C : ChallengerOracle} {S : Setup} {Γ Γ₀ : PCtx} [HExt Γ₀ Γ]
+    {st : Var Γ₀ (hndlStateT S)} :
+    CSB false 1 1 0 (compSafeB (C := C) (.ret (.pair rNone (incOnState (ActiveProgs.hv (Δ := Γ) st))))) :=
+  csb_retAdd (es1_false_pair_r (es1_false_incOnState _)) (es_pair rfl (esA_incOnState rfl))
+private theorem csb_sampBytes32 {C : ChallengerOracle} {Γ : PCtx} :
+    CSB false 0 0 0 (compSafeB (C := C) (sampBytes32 (Γ := Γ))) :=
+  csb_bindV0 (csb_sample rfl) (csb_ret0 rfl)
+private theorem csb_sampRandom64 {C : ChallengerOracle} {Γ : PCtx} :
+    CSB false 0 0 1 (compSafeB (C := C) (sampRandom64 (Γ := Γ))) :=
+  csb_bindV0 csb_sampBytes32 (csb_bindV0 csb_sampBytes32 (csb_ret1 (by dsimp only [ActiveProgs.pqOp]; rfl)))
+private theorem csb_sampDRKey96 {C : ChallengerOracle} {Γ : PCtx} :
+    CSB false 0 0 0 (compSafeB (C := C) (sampDRKey96 (Γ := Γ))) :=
+  csb_bindV0 csb_sampBytes32 (csb_bindV0 csb_sampBytes32 (csb_bindV0 csb_sampBytes32 (csb_ret0 rfl)))
+private theorem csb_deriveRealHkdfC {C : ChallengerOracle} {Γ Γ₀ : PCtx} [HExt Γ₀ Γ]
+    (dh1 dh2 dh3 ss : Var Γ₀ (PB 32)) (dh4? : Var Γ₀ (.opt (PB 32))) :
+    CSB false 0 0 0 (compSafeB (C := C) (deriveRealHkdfC (Γ := Γ) dh1 dh2 dh3 ss dh4?)) :=
+  csb_caseOptV rfl (csb_qPrim (es5_eBuildSecrets3 rfl rfl rfl rfl))
+    (csb_qPrim (es5_eBuildSecrets4 rfl rfl rfl rfl rfl))
+
+private theorem compSafeLe_of_bool {r : Bool × Bool × ℕ × ℕ × ℕ} (h : compSafeLe 3 3 3 r) :
+    compSafeLe 3 3 3 r := h
 
 private theorem compSafeLe_merge {maxN maxL maxC : ℕ} {a b : Bool × Bool × ℕ × ℕ × ℕ}
     (ha : compSafeLe maxN maxL maxC a) (hb : compSafeLe maxN maxL maxC b) :
@@ -1119,17 +1606,49 @@ private abbrev activeHandleC {C : ChallengerOracle} (S : Setup) (b : QueryBudget
     (revealSessionKeyArm S b) (registerKeyArm S b) (revealSpkSkArm S b)
 
 private abbrev okB {C : ChallengerOracle} {Γ : PCtx} {t : PTy} (c : HComp C Γ t) : Prop :=
-  compSafeOk (compSafeB c) = true
+  compSafeLe 3 3 3 (compSafeB c)
 
-local macro "ok_rfl" : tactic => `(tactic| (dsimp only [okB]; as_aux_lemma => kernel_rfl))
+private theorem safeB_kemInit (S : Setup) (b : QueryBudget) : okB (hndlKemCcaClampedInitC S b) :=
+  csb_okB (Nat.zero_le 3) (Nat.zero_le 3) (Nat.zero_le 3) <|
+    csb_letV (es_ite (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+        (es_and (es_eqN (esC_pbytesLen rfl) rfl) (es_eqN (esC_pbytesLen rfl) rfl))) rfl rfl) <|
+    csb_bindV0 (csb_sample rfl) <| csb_bindV0 (csb_sample rfl) <| csb_bindV0 (csb_sample rfl) <|
+    csb_ret0 (es_pair rfl (es0_mkState rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl))
 
-private theorem safeB_kemInit (S : Setup) (b : QueryBudget) : okB (hndlKemCcaClampedInitC S b) := by ok_rfl
-
-private theorem safeB_hkdfInit (S : Setup) (b : QueryBudget) : okB (hndlHkdfPrfInitC S b) := by ok_rfl
+private theorem safeB_hkdfInit (S : Setup) (b : QueryBudget) : okB (hndlHkdfPrfInitC S b) :=
+  csb_okB (Nat.zero_le 3) (Nat.zero_le 3) (Nat.zero_le 3) <|
+    csb_bindV0 (csb_sample rfl) <| csb_bindV0 (csb_sample rfl) <| csb_bindV0 (csb_sample rfl) <|
+    csb_ret0 (es_pair rfl (es0_mkState rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl))
 
 private theorem safeB_finish {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (hybridCheck : Bool) :
-    okB (hndlFinishC (C := C) S b hybridCheck) := by
-  cases hybridCheck <;> ok_rfl
+    okB (hndlFinishC (C := C) S b hybridCheck) :=
+  csb_okB (Nat.zero_le 3) (Nat.zero_le 3) (Nat.zero_le 3) <|
+    csb_ite (es0_to_es5 (es0_eAllTestedClean S b hybridCheck rfl))
+      (csb_ret0 (es0_eBoolEq rfl rfl)) (csb_sample rfl)
+
+private theorem csb_genNormalSlotsC {C : ChallengerOracle} {Γ Γ₀ : PCtx} [HExt Γ₀ Γ]
+    (M_send : ℕ) (pqPk : Var Γ₀ (PB 1568)) :
+    CSB true 1 1 0 (compSafeB (C := C) (genNormalSlotsC (Γ := Γ) M_send pqPk)) := by
+  unfold genNormalSlotsC
+  exact csb_bindV (csb_iter rfl
+    (csb_bindV0 csb_sampBytes32 <| csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <|
+      csb_caseOptV rfl
+        (csb_retAdd (es1_false_pair_l rfl) (es_pair (esA_add1 rfl) rfl))
+        (csb_retAdd (es1_false_pair_l (es1_false_wkE rfl)) (es_pair (es_wkE (esA_add1 rfl)) (esA_cons rfl rfl)))))
+    (csb_ret0 rfl)
+
+private theorem csb_genChalSlotsC {C : ChallengerOracle} {Γ Γ₀ : PCtx} [HExt Γ₀ Γ]
+    (M_send : ℕ) (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat) :
+    CSB true 1 1 0 (compSafeB (C := C) (genChalSlotsC (Γ := Γ) M_send pkStar ctStar ssStar sStar)) := by
+  unfold genChalSlotsC
+  exact csb_bindV (csb_iter rfl
+    (csb_ite (es_eqN rfl rfl)
+      (csb_retAdd (es1_false_pair_l rfl) (es_pair (esA_add1 rfl) (esA_cons rfl rfl)))
+      (csb_bindV0 csb_sampBytes32 <| csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <|
+        csb_caseOptV rfl
+          (csb_retAdd (es1_false_pair_l rfl) (es_pair (esA_add1 rfl) rfl))
+          (csb_retAdd (es1_false_pair_l rfl) (es_pair (esA_add1 rfl) (esA_cons rfl rfl))))))
+    (csb_ret0 rfl)
 
 private theorem safeB_sharedArms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (useChal roMode allowRevealDh : Bool) :
@@ -1138,19 +1657,428 @@ private theorem safeB_sharedArms {C : ChallengerOracle} (S : Setup) (b : QueryBu
     okB (testSessionArm (C := C) S b) ∧ okB (roQueryArm (C := C) S roMode) ∧
     okB (revealDhSecretsArm (C := C) S b allowRevealDh) ∧
     okB (revealSessionKeyArm (C := C) S b) ∧ okB (registerKeyArm (C := C) S b) ∧
-    okB (revealSpkSkArm (C := C) S b) :=
-  ⟨by ok_rfl, by ok_rfl, by cases useChal <;> ok_rfl, by ok_rfl, by ok_rfl,
-   by cases roMode <;> ok_rfl, by cases allowRevealDh <;> ok_rfl, by ok_rfl, by ok_rfl, by ok_rfl⟩
+    okB (revealSpkSkArm (C := C) S b) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · -- initPrinArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_ite (es0_to_es5 (es0_eOr (es_anyB rfl (es_eqN rfl (es_wkE rfl))) (es_not (es_lt rfl rfl))))
+        csb_ret_incOn
+        (csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+          csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+            (es_pair rfl (esA_mkState (esA_cons rfl rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+  · -- corruptIKArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE rfl))) csb_ret_incOn
+        (csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+          (es_pair rfl (esA_mkState (es0_to_esA (es_mapB rfl (es_ite (es_eqN rfl (es_wkE rfl)) rfl rfl)))
+            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+  · -- genSpkArm
+    have hNorm : ∀ {Γ : PCtx},
+        CSB true 1 1 1 (compSafeB (C := C) (Γ := Γ)
+          (bindV sampRandom64 fun seed =>
+           bindV (qPrim .kemKeyGen (ActiveProgs.hv seed)) fun kp =>
+           letV (.fst (ActiveProgs.hv kp)) fun pqPk =>
+           bindV (genNormalSlotsC (activeMSend S b) pqPk) fun slots =>
+           .ret (.pair (ActiveProgs.hv pqPk) (.pair (.snd (ActiveProgs.hv kp)) (ActiveProgs.hv slots))))) :=
+      csb_mono <|
+        csb_bindV csb_sampRandom64 <| csb_bindV0 (csb_qPrim rfl) <| csb_letV rfl <|
+          csb_bindV (csb_genNormalSlotsC (activeMSend S b) _)
+            (csb_ret0 (es_pair (c := false) (a := 0) (d := 0) (l := 0) es_var
+              (es_pair (c := false) (a := 0) (d := 0) (l := 0) (es_snd es_var) es_var)))
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_ite (es0_to_es5 (es0_eOr (es_anyB rfl (es0_to_es5 (es0_eNat2Eq rfl (es_wkE rfl)))) (es_not (es_lt rfl rfl))))
+        csb_ret_incOn <|
+      csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE rfl)))
+        csb_ret_incOn <|
+      csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+      csb_bindV csb_sampRandom64 <| csb_bindV0 (csb_qPrim (es_pair rfl (es_pair (es1_to_es5 (es1_eEncodeEC1569 rfl)) rfl))) <|
+      csb_bindV (show CSB true 1 1 1 _ from by
+        cases useChal
+        · exact hNorm
+        · exact csb_mono <| csb_ite (es_eqN rfl rfl)
+            (csb_letV rfl <| csb_letV rfl <| csb_letV rfl <| csb_letV rfl <|
+              csb_bindV (csb_genChalSlotsC (activeMSend S b) _ _ _ _)
+                (csb_ret0 (es_pair (c := false) (a := 0) (d := 0) (l := 0) es_var
+                  (es_pair (c := false) (a := 0) (d := 0) (l := 0) rfl es_var))))
+            hNorm) <|
+      csb_bindV csb_sampRandom64 <|
+      csb_bindV0 (csb_qPrim (es_pair rfl (es_pair (es1_to_es5 (es1_eEncodeKEM1569 rfl)) rfl))) <|
+      csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+        (es_pair rfl (esA_mkState rfl (esA_cons rfl rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          (esA_add1 rfl) (esA_add1 rfl) rfl rfl rfl rfl))
+  · -- genOPKArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_ite (es0_to_es5 (es0_eOr (es_anyB rfl (es0_to_es5 (es0_eNat3Eq rfl (es_wkE rfl)))) (es_not (es_lt rfl rfl))))
+        csb_ret_incOn
+        (csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+          csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+            (es_pair rfl (esA_mkState rfl rfl (esA_cons rfl rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+  · -- testSessionArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))))
+        (csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl)))) csb_ret_incOn <|
+          csb_ite (es_and rfl (es_and rfl rfl))
+            (csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+              (es_pair (es_ite rfl rfl rfl)
+                (esA_mkState rfl rfl rfl rfl rfl
+                  (es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))) rfl rfl)))
+                  rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+            csb_ret_incOn) <|
+      csb_ite (es_and rfl (es_and rfl rfl))
+        (csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+          (es_pair (es_ite rfl rfl rfl)
+            (esA_mkState rfl rfl rfl rfl
+              (es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))) rfl rfl)))
+              rfl rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+        csb_ret_incOn
+  · -- roQueryArm
+    refine csb_okB (hi := false) (Nat.zero_le 3) (Nat.zero_le 3) (Nat.zero_le 3) ?_
+    cases roMode
+    · exact csb_ret0 rfl
+    · exact csb_bindV0 (csb_qPrim rfl) (csb_ret0 rfl)
+  · -- revealDhSecretsArm
+    refine csb_okB (hi := false) (n := 1) (l := 1) (c := 0) (by decide) (by decide) (by decide) <| csb_guardOnline S b ?_
+    cases allowRevealDh
+    · exact csb_ret_incOn
+    · exact csb_retAdd (es1_false_pair_r (es1_false_incOnState _))
+        (es_pair (es0_to_esA (es_pair (es_mapB rfl rfl) (es_pair (es_mapB rfl rfl) (es_pair (es_mapB rfl rfl) (es_mapB rfl rfl)))))
+          (esA_incOnState rfl))
+  · -- revealSessionKeyArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))))
+        (csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl)))) csb_ret_incOn <|
+          csb_ite rfl csb_ret_incOn <|
+            csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+              (es_pair rfl (esA_mkState rfl rfl rfl rfl rfl
+                (es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))) rfl rfl)))
+                rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl))) <|
+      csb_ite rfl csb_ret_incOn <|
+        csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+          (es_pair rfl (esA_mkState rfl rfl rfl rfl
+            (es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))) rfl rfl)))
+            rfl rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl))
+  · -- registerKeyArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_ite (es_eqN (esC_pbytesLen rfl) rfl)
+        (csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+          csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+            (es_pair rfl (esA_mkState rfl rfl rfl (esA_cons rfl rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              (esA_add1 rfl) rfl rfl rfl rfl rfl)))
+        csb_ret_incOn
+  · -- revealSpkSkArm
+    refine csb_okB_of <| csb_guardOnline S b <|
+      csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eNat2Eq rfl (es_wkE rfl)))) csb_ret_incOn <|
+        csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+          (es_pair rfl (esA_mkState rfl
+            (es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eNat2Eq rfl (es_wkE rfl))) rfl rfl)))
+            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (esA_add1 rfl) rfl rfl rfl rfl rfl))
+
+private theorem csb_initiateCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : PTy}
+    {mkSid : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ (sidT S)}
+    {getU : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ (FinT S.N_id)}
+    {getBu : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ bundleT}
+    (hSid : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (mkSid e))
+    (hU : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getU e))
+    (hBu : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getBu e))
+    {kdfPlug : InitPlugT C S}
+    (hPlug : ∀ {Δ} st bu d1 d2 d3 d4?, CSB false 1 1 0 (compSafeB (kdfPlug (Δ := Δ) st bu d1 d2 d3 d4?))) :
+    okB (initiateCoreC (C := C) S b isOpk mkSid getU getBu kdfPlug) := by
+  have hOpkOk : ∀ {Δ} (bu : Var Δ bundleT),
+      ES5 (if isOpk then Expr.caseOpt (ActiveProgs.buOpkB? (ActiveProgs.hv (Δ := Δ) bu)) (.bool false) (.bool true)
+           else .caseOpt (ActiveProgs.buOpkB? (ActiveProgs.hv (Δ := Δ) bu)) (.bool true) (.bool false)) := by
+    intro _ _; cases isOpk <;> exact es_caseOpt rfl rfl rfl
+  refine csb_okB_of <| csb_guardOnline S b <|
+    csb_letV (hSid rfl) <| csb_letV (hBu rfl) <|
+    csb_ite
+      (es_and (hOpkOk _)
+        (es_and (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+                (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+                (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+                        (es_caseOpt rfl rfl (es_eqN (esC_pbytesLen rfl) rfl)))))
+        (es_and (es_lt rfl rfl) (es_not (es_anyB rfl (es0_to_es5 (es0_eSidEq S rfl (es_wkE rfl))))))))
+      (csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE (exprSafeB_mono _ (c2 := true) (a2 := 2) (d2 := 5) (l2 := 0) (.inl rfl) (Nat.zero_le 2) (Nat.zero_le 5) le_rfl (show ES0 (ActiveProgs.eFinVal (getU (.var (.succ (.succ .zero))))) from hU rfl)))))
+        csb_ret_incOn <|
+       csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+       csb_bindV0 (csb_caseOptV rfl (csb_ret0 rfl) (csb_bindV0 (csb_qPrim rfl) (csb_ret0 rfl))) <|
+       csb_ite (es0_to_es5 (es0_eKoskBundleOk rfl rfl rfl rfl rfl rfl rfl))
+         (csb_letV (es0_eResolveSigPk rfl rfl rfl) <|
+          csb_bindV0 (csb_qPrim (es_pair rfl (es_pair (es1_to_es5 (es1_eEncodeEC1569 rfl)) rfl))) <|
+          csb_bindV0 (csb_qPrim (es_pair rfl (es_pair (es1_to_es5 (es1_eEncodeKEM1569 rfl)) rfl))) <|
+          csb_ite (es_and rfl rfl)
+            (csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <|
+             csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+             csb_bindV0 (csb_caseOptV rfl (csb_ret0 rfl) (csb_bindV0 (csb_qPrim rfl) (csb_ret0 rfl))) <|
+             csb_bindV (hPlug _ _ _ _ _ _) <|
+             csb_caseOptV rfl csb_ret_incOn <|
+             csb_letV rfl <| csb_letV rfl <| csb_letV rfl <| csb_letV rfl <| csb_letV rfl <|
+             csb_bindV0 (csb_caseOptV (es_findB rfl (es0_to_es5 (es0_ePartnerKeysEq (es_wkE rfl) rfl)))
+               csb_sampDRKey96 (csb_ret0 rfl)) <|
+             csb_letV (es0_eIsHonestUncorrupted rfl rfl) <|
+             csb_letV (es0_eCheckBundleProv rfl rfl rfl rfl rfl rfl rfl) <|
+             csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+               (es_pair
+                 (es0_to_esA (es_caseOpt (es0_eFindHonestPrin rfl rfl)
+                   (es_pair rfl (es_pair rfl (es_pair rfl (es_pair rfl (es_pair (es_caseOpt rfl rfl rfl) rfl)))))
+                   (es_wkE (es_pair rfl (es_pair rfl (es_pair rfl (es_pair (es_caseOpt rfl rfl rfl) rfl)))))))
+                 (esA_mkState rfl rfl rfl rfl (esA_cons rfl rfl) rfl rfl rfl rfl rfl rfl rfl rfl
+                   (esA_add1 rfl) rfl (esA_add1 rfl) rfl rfl rfl)))
+            csb_ret_incOn)
+         csb_ret_incOn)
+      csb_ret_incOn
+
+private theorem csb_acceptCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : PTy}
+    {mkSid : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ (sidT S)}
+    {getK : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ (FinT S.N_id)}
+    {getJ : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ (FinT S.N_recv)}
+    {getOL : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ .nat}
+    {getHdr : ∀ {Δ : PCtx}, HExpr Δ qT → HExpr Δ hdrT}
+    (hSid : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (mkSid e))
+    (hK : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getK e))
+    (hJ : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getJ e))
+    (hOL : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getOL e))
+    (hHdr : ∀ {Δ} {e : HExpr Δ qT}, ES0 e → ES0 (getHdr e))
+    {decKdfPlug : DecPlugT C S}
+    (hPlug : ∀ {Δ} st bE hdr d1 d2 d3 d4?, CSB false 1 1 0 (compSafeB (decKdfPlug (Δ := Δ) st bE hdr d1 d2 d3 d4?))) :
+    okB (acceptCoreC (C := C) S b isOpk mkSid getK getJ getOL getHdr decKdfPlug) := by
+  have hOpkIdOk : ∀ {Δ} (hdr : Var Δ hdrT) (olVal : Var Δ .nat),
+      ES5 (if isOpk then ActiveProgs.eOptU32Eq (ActiveProgs.hdOpkId? (ActiveProgs.hv (Δ := Δ) hdr)) (.some (ActiveProgs.eU32OfNat (ActiveProgs.hv (Δ := Δ) olVal)))
+           else ActiveProgs.eOptU32Eq (ActiveProgs.hdOpkId? (ActiveProgs.hv (Δ := Δ) hdr)) .none) := by
+    intro _ _ _; cases isOpk <;> exact es0_to_es5 (es0_eOptU32Eq rfl rfl)
+  have hUsedOk : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3 : HExpr Δ (.prod .nat (.prod .nat .nat))),
+      ES0 k3 →
+      ES5 (if isOpk then .not (.anyB (activeMRecv S b) (ActiveProgs.stUsedOpk (ActiveProgs.hv (Δ := Δ) st)) (ActiveProgs.eNat3Eq (.var .zero) (ActiveProgs.wkE k3)))
+           else .not (.anyB (activeMRecv S b) (ActiveProgs.stUsedNoOpk (ActiveProgs.hv (Δ := Δ) st)) (ActiveProgs.eNat3Eq (.var .zero) (ActiveProgs.wkE k3)))) := by
+    intro _ _ _ hk3; cases isOpk <;> exact es_not (es_anyB rfl (es0_to_es5 (es0_eNat3Eq rfl (es_wkE hk3))))
+  have hOpkLookup : ∀ {Δ} (st : Var Δ (hndlStateT S)) (kVal jVal olVal : Var Δ .nat),
+      ES0 (if isOpk then
+             Expr.caseOpt (.findB (activeMOpk S b) (ActiveProgs.stOpks (ActiveProgs.hv (Δ := Δ) st))
+               (ActiveProgs.eNat3Eq (.fst (.var .zero))
+                 (.pair (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) kVal)) (.pair (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) jVal)) (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) olVal))))))
+               .none (.ite (ActiveProgs.oeCons (.snd (.var .zero))) .none (.some (.snd (.var .zero))))
+           else .some (.pair (ActiveProgs.eEmptyPb 32) (.pair (ActiveProgs.eEmptyPb 32) (.pair (ActiveProgs.eEmptyPb 32) (.bool false))))) := by
+    intro _ _ _ _ _; cases isOpk
+    · rfl
+    · exact es_caseOpt (es_findB rfl (es0_to_es5 (es0_eNat3Eq rfl (es_pair (es_wkE rfl) (es_pair (es_wkE rfl) (es_wkE rfl))))))
+        rfl (es_ite rfl rfl rfl)
+  have hDh4 : ∀ {Δ} (oEntry : Var Δ ActiveProgs.opkEntryT) (hdr : Var Δ hdrT),
+      CSB false 0 0 0 (compSafeB (C := C)
+        (if isOpk then bindV (qPrim .x25519 (.pair (ActiveProgs.oeOpkSk (ActiveProgs.hv (Δ := Δ) oEntry)) (ActiveProgs.hdEkAPk (ActiveProgs.hv (Δ := Δ) hdr)))) fun d4 => .ret (.some (ActiveProgs.hv d4))
+         else .ret .none)) := by
+    intro _ _ _; cases isOpk
+    · exact csb_ret0 rfl
+    · exact csb_bindV0 (csb_qPrim rfl) (csb_ret0 rfl)
+  have hOpkP8 : ∀ {Δ} (oEntry : Var Δ ActiveProgs.opkEntryT),
+      ES0 (if isOpk then Expr.some (ActiveProgs.oeOpkPkP8 (ActiveProgs.hv (Δ := Δ) oEntry)) else .none) := by
+    intro _ _; cases isOpk <;> rfl
+  have hOpks' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (kVal jVal olVal : Var Δ .nat),
+      ESA (if isOpk then
+             Expr.mapB (activeMOpk S b) (ActiveProgs.stOpks (ActiveProgs.hv (Δ := Δ) st))
+               (.ite (ActiveProgs.eNat3Eq (.fst (.var .zero))
+                   (.pair (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) kVal)) (.pair (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) jVal)) (ActiveProgs.wkE (ActiveProgs.hv (Δ := Δ) olVal)))))
+                 (.pair (.fst (.var .zero))
+                   (.pair (ActiveProgs.oeOpkSk (.snd (.var .zero)))
+                     (.pair (ActiveProgs.oeOpkPk (.snd (.var .zero)))
+                       (.pair (ActiveProgs.oeOpkPkP8 (.snd (.var .zero))) (.bool true)))))
+                 (.var .zero))
+           else ActiveProgs.stOpks (ActiveProgs.hv st)) := by
+    intro _ _ _ _ _; cases isOpk
+    · rfl
+    · exact es0_to_esA (es_mapB rfl (es_ite (es0_to_es5 (es0_eNat3Eq rfl (es_pair (es_wkE rfl) (es_pair (es_wkE rfl) (es_wkE rfl))))) rfl rfl))
+  have hUOpk' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3' : HExpr Δ (.prod .nat (.prod .nat .nat))),
+      ES0 k3' →
+      ESA (if isOpk then .cons k3' (ActiveProgs.stUsedOpk (ActiveProgs.hv (Δ := Δ) st)) else ActiveProgs.stUsedOpk (ActiveProgs.hv (Δ := Δ) st)) := by
+    intro _ _ _ hk; cases isOpk
+    · rfl
+    · exact esA_cons hk rfl
+  have hUNoOpk' : ∀ {Δ} (st : Var Δ (hndlStateT S)) (k3' : HExpr Δ (.prod .nat (.prod .nat .nat))),
+      ES0 k3' →
+      ESA (if isOpk then ActiveProgs.stUsedNoOpk (ActiveProgs.hv (Δ := Δ) st) else .cons k3' (ActiveProgs.stUsedNoOpk (ActiveProgs.hv (Δ := Δ) st))) := by
+    intro _ _ _ hk; cases isOpk
+    · exact esA_cons hk rfl
+    · rfl
+  refine csb_okB_of <| csb_guardOnline S b <|
+    csb_letV (hSid rfl) <| csb_letV (hK rfl) <| csb_letV (hJ rfl) <| csb_letV (hOL rfl) <| csb_letV (hHdr rfl) <|
+    csb_ite
+      (es_and
+        (es_and (es0_to_es5 (es0_eU32Eq rfl rfl))
+        (es_and (es0_to_es5 (es0_eU32Eq rfl rfl))
+        (es_and (hOpkIdOk _ _)
+        (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+        (es_and (es_eqN (esC_pbytesLen rfl) rfl)
+        (es_and (es_eqN (esC_pbytesLen rfl) rfl) (es_lt rfl rfl)))))))
+        (hUsedOk _ _ rfl))
+      (csb_bindV0 (csb_qPrim rfl) <|
+       csb_ite (es0_to_es5 (es0_eKoskSenderOk rfl rfl rfl))
+         (csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE rfl)))
+            csb_ret_incOn <|
+          csb_caseOptV (es_findB rfl (es0_to_es5 (es0_eNat2Eq rfl (es_pair (es_wkE rfl) (es_wkE rfl)))))
+            csb_ret_incOn <|
+          csb_letV rfl <|
+          csb_caseOptV (hOpkLookup _ _ _ _)
+            csb_ret_incOn <|
+          csb_ite
+            (es_not (es_anyB rfl
+              (es_and (es_eqN rfl (es_wkE rfl))
+              (es_and (es0_to_es5 (es0_eU32Eq rfl (es_wkE rfl)))
+              (es_and (es0_to_es5 (es0_eU32Eq rfl (es_wkE rfl)))
+                      (es0_to_es5 (es0_ePbEq (es_wkE rfl) rfl)))))))
+            (csb_bindV0 (csb_qPrim rfl) <|
+             csb_ite rfl
+               (csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <| csb_bindV0 (csb_qPrim rfl) <|
+                csb_bindV0 (hDh4 _ _) <|
+                csb_ite
+                  (es_and (es_not (es0_to_es5 (es0_ePbEq rfl rfl)))
+                  (es_and (es_not (es0_to_es5 (es0_ePbEq rfl rfl)))
+                  (es_and (es_not (es0_to_es5 (es0_ePbEq rfl rfl)))
+                          (es_caseOpt rfl rfl (es_not (es0_to_es5 (es0_ePbEq rfl rfl)))))))
+                  (csb_bindV (hPlug _ _ _ _ _ _ _) <|
+                   csb_letV rfl <| csb_letV rfl <|
+                   csb_caseOptV rfl
+                     (csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+                       (es_pair rfl (esA_mkState rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                         (esA_add1 rfl) rfl rfl rfl rfl rfl))) <|
+                   csb_letV (es_pair rfl (es_pair rfl (es_pair rfl (es_pair (hOpkP8 _) rfl)))) <|
+                   csb_bindV0 (csb_caseOptV (es_findB rfl (es0_to_es5 (es0_ePartnerKeysEq rfl (es_wkE rfl))))
+                     csb_sampDRKey96 (csb_ret0 rfl)) <|
+                   csb_letV (es_caseOpt (es0_eFindHonestPrin rfl rfl) rfl rfl) <|
+                   csb_retAdd (es1_false_pair_r (es1_false_mkState_on rfl))
+                     (es_pair (es_ite rfl rfl rfl)
+                       (esA_mkState rfl rfl (hOpks' _ _ _ _) rfl rfl (esA_cons rfl rfl)
+                         (hUOpk' _ _ rfl) (hUNoOpk' _ _ rfl) (esA_cons rfl rfl) rfl rfl rfl rfl
+                         (esA_add1 rfl) rfl rfl (esA_add1 rfl) rfl rfl)))
+                  csb_ret_incOn)
+               csb_ret_incOn)
+            csb_ret_incOn)
+         csb_ret_incOn)
+      csb_ret_incOn
+
+private theorem csb_kemCcaInitPlug (S : Setup) (b : QueryBudget) {Δ : PCtx}
+    (st : Var Δ (hndlStateT S)) (bu : Var Δ bundleT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CSB false 1 1 0 (compSafeB (kemCcaInitPlug S b st bu d1 d2 d3 d4?)) :=
+  csb_mono <|
+    csb_caseOptV (es_findB rfl (es0_to_es5 (es0_ePbEq (es_wkE rfl) rfl)))
+      (csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <|
+       csb_caseOptV rfl (csb_ret0 rfl) <| csb_letV rfl <|
+       csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)) <|
+    csb_letV rfl <|
+    csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE rfl))) (csb_ret0 rfl) <|
+    csb_letV rfl <|
+    csb_letV (es_caseOpt (es0_eFirstSlotBelow rfl rfl (esC_add (esC1_add (esC0_mulK rfl) rfl) rfl) rfl) rfl rfl) <|
+    csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)
+
+private theorem csb_kemCcaDecPlug (S : Setup) (b : QueryBudget) {Δ : PCtx}
+    (st : Var Δ (hndlStateT S)) (bE : Var Δ spkEntryT) (hdr : Var Δ hdrT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CSB false 1 1 0 (compSafeB (kemCcaDecPlug S b st bE hdr d1 d2 d3 d4?)) :=
+  csb_mono <|
+    csb_caseOptV (es0_eFirstSlotBelow rfl rfl (esC_add (esC1_add (esC0_mulK rfl) rfl) rfl) rfl)
+      (csb_ite (es_eqN rfl rfl)
+        (csb_ite (es_lt rfl rfl)
+          (csb_letV (es_sub rfl rfl) <| csb_bindV0 (csb_query rfl rfl) <|
+           csb_caseOptV rfl (csb_ret0 rfl) <| csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl))
+          (csb_ret0 rfl))
+        (csb_bindV0 (csb_qPrim rfl) <| csb_caseOptV rfl (csb_ret0 rfl) <|
+         csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl))) <|
+    csb_letV rfl <| csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)
+
+private theorem csb_evalSlotKdfPrfC (S : Setup) (b : QueryBudget) {Δ : PCtx}
+    (st : Var Δ (hndlStateT S)) (bIdx sMin : Var Δ .nat)
+    (randSs d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CSB false 1 1 0 (compSafeB (evalSlotKdfPrfC S b st bIdx sMin randSs d1 d2 d3 d4?)) :=
+  csb_mono <|
+    csb_ite (es_lt (esC_add (exprSafeB_mono _ (.inr rfl) (Nat.zero_le 1) le_rfl le_rfl (esC0_mulK rfl)) rfl)
+                   (esC_add (exprSafeB_mono _ (.inr rfl) (Nat.zero_le 1) le_rfl le_rfl (esC0_mulK rfl)) rfl))
+      (csb_caseOptV (es0_eFindPrfCache rfl rfl rfl rfl rfl rfl rfl)
+        (csb_bindV0 csb_sampDRKey96 <|
+          csb_retAdd (es1_false_pair_r (es1_false_pair_r rfl)) (es_pair rfl (es_pair rfl (esA_cons rfl rfl))))
+        (csb_ret0 rfl)) <|
+    csb_ite (es_eqN (esC_add (exprSafeB_mono _ (.inr rfl) (Nat.zero_le 1) le_rfl le_rfl (esC0_mulK rfl)) rfl)
+                    (esC_add (exprSafeB_mono _ (.inr rfl) (Nat.zero_le 1) le_rfl le_rfl (esC0_mulK rfl)) rfl))
+      (csb_ite (es_lt rfl rfl)
+        (csb_letV (es_sub rfl rfl) <|
+         csb_bindV (csb_caseOptV rfl (csb_query rfl rfl) (csb_query rfl rfl)) (csb_ret0 rfl))
+        (csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)))
+      (csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl))
+
+private theorem csb_hkdfPrfInitPlug (S : Setup) (b : QueryBudget) {Δ : PCtx}
+    (st : Var Δ (hndlStateT S)) (bu : Var Δ bundleT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CSB false 1 1 0 (compSafeB (hkdfPrfInitPlug S b st bu d1 d2 d3 d4?)) :=
+  csb_mono <|
+    csb_caseOptV (es_findB rfl (es0_to_es5 (es0_ePbEq (es_wkE rfl) rfl)))
+      (csb_bindV0 csb_sampBytes32 <| csb_bindV0 (csb_qPrim rfl) <|
+       csb_caseOptV rfl (csb_ret0 rfl) <| csb_letV rfl <|
+       csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)) <|
+    csb_letV rfl <|
+    csb_caseOptV (es_findB rfl (es_eqN rfl (es_wkE rfl)))
+      (csb_ret0 rfl) <|
+    csb_letV rfl <|
+    csb_caseOptV (es0_eFirstSlot rfl rfl)
+      (csb_ret0 rfl) <|
+    csb_letV rfl <| csb_letV rfl <| csb_letV rfl <|
+    csb_bindV (csb_evalSlotKdfPrfC S b _ _ _ _ _ _ _ _) (csb_ret0 rfl)
+
+private theorem csb_hkdfPrfDecPlug (S : Setup) (b : QueryBudget) {Δ : PCtx}
+    (st : Var Δ (hndlStateT S)) (bE : Var Δ spkEntryT) (hdr : Var Δ hdrT)
+    (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) :
+    CSB false 1 1 0 (compSafeB (hkdfPrfDecPlug S b st bE hdr d1 d2 d3 d4?)) :=
+  csb_mono <|
+    csb_caseOptV (es0_eFirstSlot rfl rfl)
+      (csb_bindV0 (csb_qPrim rfl) <| csb_caseOptV rfl (csb_ret0 rfl) <|
+       csb_bindV0 (csb_deriveRealHkdfC _ _ _ _ _) (csb_ret0 rfl)) <|
+    csb_letV rfl <| csb_letV rfl <| csb_letV rfl <|
+    csb_bindV (csb_evalSlotKdfPrfC S b _ _ _ _ _ _ _ _) (csb_ret0 rfl)
 
 private theorem safeB_kem_core (S : Setup) (b : QueryBudget) :
     okB (activeInitOpkC S b (kemCcaInitPlug S b)) ∧ okB (activeInitNoOpkC S b (kemCcaInitPlug S b)) ∧
     okB (activeAcceptOpkC S b (kemCcaDecPlug S b)) ∧ okB (activeAcceptNoOpkC S b (kemCcaDecPlug S b)) :=
-  ⟨by ok_rfl, by ok_rfl, by ok_rfl, by ok_rfl⟩
+  ⟨csb_initiateCoreC S b true
+     (mkSid := fun q => .inl (.pair (.fst q) (.fst (.snd q))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := kemCcaInitPlug S b)
+     (fun h => es_pair h h) (fun h => h) (fun h => h) (csb_kemCcaInitPlug S b),
+   csb_initiateCoreC S b false
+     (mkSid := fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := kemCcaInitPlug S b)
+     (fun h => es_pair h h) (fun h => h) (fun h => h) (csb_kemCcaInitPlug S b),
+   csb_acceptCoreC S b true
+     (mkSid := fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := kemCcaDecPlug S b)
+     (fun h => es_pair h (es_pair h h)) (fun h => h) (fun h => h) (fun h => h) (fun h => h) (csb_kemCcaDecPlug S b),
+   csb_acceptCoreC S b false
+     (mkSid := fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := kemCcaDecPlug S b)
+     (fun h => es_pair h (es_pair h h)) (fun h => h) (fun h => h) (fun h => h) (fun h => h) (csb_kemCcaDecPlug S b)⟩
 
 private theorem safeB_hkdf_core (S : Setup) (b : QueryBudget) :
     okB (activeInitOpkC S b (hkdfPrfInitPlug S b)) ∧ okB (activeInitNoOpkC S b (hkdfPrfInitPlug S b)) ∧
     okB (activeAcceptOpkC S b (hkdfPrfDecPlug S b)) ∧ okB (activeAcceptNoOpkC S b (hkdfPrfDecPlug S b)) :=
-  ⟨by ok_rfl, by ok_rfl, by ok_rfl, by ok_rfl⟩
+  ⟨csb_initiateCoreC S b true
+     (mkSid := fun q => .inl (.pair (.fst q) (.fst (.snd q))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := hkdfPrfInitPlug S b)
+     (fun h => es_pair h h) (fun h => h) (fun h => h) (csb_hkdfPrfInitPlug S b),
+   csb_initiateCoreC S b false
+     (mkSid := fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := hkdfPrfInitPlug S b)
+     (fun h => es_pair h h) (fun h => h) (fun h => h) (csb_hkdfPrfInitPlug S b),
+   csb_acceptCoreC S b true
+     (mkSid := fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := hkdfPrfDecPlug S b)
+     (fun h => es_pair h (es_pair h h)) (fun h => h) (fun h => h) (fun h => h) (fun h => h) (csb_hkdfPrfDecPlug S b),
+   csb_acceptCoreC S b false
+     (mkSid := fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := hkdfPrfDecPlug S b)
+     (fun h => es_pair h (es_pair h h)) (fun h => h) (fun h => h) (fun h => h) (fun h => h) (csb_hkdfPrfDecPlug S b)⟩
 
 private theorem hndlKemCcaClampedInitC_sampLe (S : Setup) (b : QueryBudget) :
     compSampLe (hndlMaxConst S b) (hndlKemCcaClampedInitC S b) := by
@@ -1167,7 +2095,7 @@ private theorem hndlHkdfPrfInitC_sampLe (S : Setup) (b : QueryBudget) :
 private theorem hndlFinishC_sampLe {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (hybridCheck : Bool) :
     compSampLe (hndlMaxConst S b) (hndlFinishC (C := C) S b hybridCheck) :=
-  compSampLe_of_noIdx _ _ (by cases hybridCheck <;> (as_aux_lemma => kernel_rfl))
+  ⟨trivial, trivial⟩
 
 private theorem compNoIdxB_rename {C : ChallengerOracle} {Γ Δ : PCtx} {t : PTy}
     (ξ : ∀ {u}, Var Γ u → Var Δ u) (c : HComp C Γ t) :
@@ -1175,6 +2103,39 @@ private theorem compNoIdxB_rename {C : ChallengerOracle} {Γ Δ : PCtx} {t : PTy
   induction c generalizing Δ with
   | sample s _ => cases s <;> rfl
   | _ => simp only [compRename, compNoIdxB, *]
+
+private theorem compNoIdxB_bindV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {m : HComp C Γ t} {k : HComp C (t :: Γ) u}
+    (hm : compNoIdxB m = true) (hk : compNoIdxB k = true) :
+    compNoIdxB (.bind m k) = true := by simp only [compNoIdxB, hm, hk, Bool.and_self]
+private theorem compNoIdxB_letV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {e : HExpr Γ t} {k : HComp C (t :: Γ) u}
+    (hk : compNoIdxB k = true) : compNoIdxB (.bind (.ret e) k) = true :=
+  compNoIdxB_bindV rfl hk
+private theorem compNoIdxB_ite {C : ChallengerOracle} {Γ : PCtx} {t : PTy}
+    {b : HExpr Γ .bool} {c d : HComp C Γ t}
+    (hc : compNoIdxB c = true) (hd : compNoIdxB d = true) :
+    compNoIdxB (.ite b c d) = true := by simp only [compNoIdxB, hc, hd, Bool.and_self]
+private theorem compNoIdxB_caseOptV {C : ChallengerOracle} {Γ : PCtx} {t u : PTy}
+    {e : HExpr Γ (.opt t)} {n : HComp C Γ u} {s : HComp C (t :: Γ) u}
+    (hn : compNoIdxB n = true) (hs : compNoIdxB s = true) :
+    compNoIdxB (.caseOpt e n s) = true := by simp only [compNoIdxB, hn, hs, Bool.and_self]
+private theorem compNoIdxB_guardOnline {C : ChallengerOracle} (S : Setup) (b : QueryBudget) {qT : PTy}
+    {body : Var [qT, hndlStateT S, keyIndQT S] qT →
+            Var [qT, hndlStateT S, keyIndQT S] (hndlStateT S) →
+            HComp C [qT, hndlStateT S, keyIndQT S] (.prod keyIndRT (hndlStateT S))}
+    (hb : compNoIdxB (body .zero (.succ .zero)) = true) :
+    compNoIdxB (guardOnline (C := C) S b body) = true :=
+  compNoIdxB_ite hb rfl
+private theorem compNoIdxB_sampBytes32 {C : ChallengerOracle} {Γ : PCtx} :
+    compNoIdxB (C := C) (sampBytes32 (Γ := Γ)) = true := rfl
+private theorem compNoIdxB_sampRandom64 {C : ChallengerOracle} {Γ : PCtx} :
+    compNoIdxB (C := C) (sampRandom64 (Γ := Γ)) = true := rfl
+private theorem compNoIdxB_sampDRKey96 {C : ChallengerOracle} {Γ : PCtx} :
+    compNoIdxB (C := C) (sampDRKey96 (Γ := Γ)) = true := rfl
+private theorem compNoIdxB_deriveRealHkdfC {C : ChallengerOracle} {Γ Γ₀ : PCtx} [HExt Γ₀ Γ]
+    (dh1 dh2 dh3 ss : Var Γ₀ (PB 32)) (dh4? : Var Γ₀ (.opt (PB 32))) :
+    compNoIdxB (C := C) (deriveRealHkdfC (Γ := Γ) dh1 dh2 dh3 ss dh4?) = true := rfl
 
 private theorem compNoIdxB_dispatchKeyIndQ {C : ChallengerOracle} (S : Setup)
     {Γ : PCtx} {R : PTy} {qE : HExpr Γ (pqKeyIndCodec S).Q}
@@ -1197,27 +2158,124 @@ private theorem noIdxB_sharedArms {C : ChallengerOracle} (S : Setup) (b : QueryB
     compNoIdxB (revealDhSecretsArm (C := C) S b allowRevealDh) = true ∧
     compNoIdxB (revealSessionKeyArm (C := C) S b) = true ∧ compNoIdxB (registerKeyArm (C := C) S b) = true ∧
     compNoIdxB (revealSpkSkArm (C := C) S b) = true :=
-  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
-   by cases useChal <;> as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
-   by as_aux_lemma => kernel_rfl, by cases roMode <;> as_aux_lemma => kernel_rfl,
-   by cases allowRevealDh <;> as_aux_lemma => kernel_rfl,
-   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+  ⟨compNoIdxB_guardOnline S b (compNoIdxB_ite rfl (compNoIdxB_bindV compNoIdxB_sampBytes32 (compNoIdxB_bindV rfl (compNoIdxB_bindV rfl rfl)))),
+   compNoIdxB_guardOnline S b (compNoIdxB_caseOptV rfl rfl),
+   compNoIdxB_guardOnline S b (compNoIdxB_ite rfl (compNoIdxB_caseOptV rfl
+     (compNoIdxB_bindV compNoIdxB_sampBytes32 <| compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <|
+      compNoIdxB_bindV compNoIdxB_sampRandom64 <| compNoIdxB_bindV rfl <|
+      compNoIdxB_bindV (by
+        cases useChal
+        · exact compNoIdxB_bindV compNoIdxB_sampRandom64 (compNoIdxB_bindV rfl (compNoIdxB_letV (compNoIdxB_bindV rfl rfl)))
+        · exact compNoIdxB_ite (compNoIdxB_letV (compNoIdxB_letV (compNoIdxB_letV (compNoIdxB_letV (compNoIdxB_bindV rfl rfl)))))
+            (compNoIdxB_bindV compNoIdxB_sampRandom64 (compNoIdxB_bindV rfl (compNoIdxB_letV (compNoIdxB_bindV rfl rfl))))) <|
+      compNoIdxB_bindV compNoIdxB_sampRandom64 <| compNoIdxB_bindV rfl rfl))),
+   compNoIdxB_guardOnline S b (compNoIdxB_ite rfl (compNoIdxB_bindV compNoIdxB_sampBytes32 (compNoIdxB_bindV rfl (compNoIdxB_bindV rfl rfl)))),
+   compNoIdxB_guardOnline S b (compNoIdxB_caseOptV (compNoIdxB_caseOptV rfl (compNoIdxB_ite rfl rfl)) (compNoIdxB_ite rfl rfl)),
+   by cases roMode <;> rfl,
+   compNoIdxB_guardOnline S b (by cases allowRevealDh <;> rfl),
+   compNoIdxB_guardOnline S b (compNoIdxB_caseOptV (compNoIdxB_caseOptV rfl (compNoIdxB_ite rfl rfl)) (compNoIdxB_ite rfl rfl)),
+   compNoIdxB_guardOnline S b (compNoIdxB_ite (compNoIdxB_bindV rfl (compNoIdxB_bindV rfl rfl)) rfl),
+   compNoIdxB_guardOnline S b (compNoIdxB_caseOptV rfl rfl)⟩
+
+private theorem compNoIdxB_initiateCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : PTy}
+    {mkSid getU getBu} {kdfPlug : InitPlugT C S}
+    (hPlug : ∀ {Δ} st bu d1 d2 d3 d4?, compNoIdxB (kdfPlug (Δ := Δ) st bu d1 d2 d3 d4?) = true) :
+    compNoIdxB (initiateCoreC (C := C) S b isOpk (qT := qT) mkSid getU getBu kdfPlug) = true :=
+  compNoIdxB_guardOnline S b <| compNoIdxB_letV <| compNoIdxB_letV <|
+    compNoIdxB_ite (compNoIdxB_caseOptV rfl <|
+      compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <|
+      compNoIdxB_bindV (compNoIdxB_caseOptV rfl (compNoIdxB_bindV rfl rfl)) <|
+      compNoIdxB_ite (compNoIdxB_letV <| compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <|
+        compNoIdxB_ite (compNoIdxB_bindV compNoIdxB_sampBytes32 <| compNoIdxB_bindV rfl <|
+          compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <|
+          compNoIdxB_bindV (compNoIdxB_caseOptV rfl (compNoIdxB_bindV rfl rfl)) <|
+          compNoIdxB_bindV (hPlug _ _ _ _ _ _) <|
+          compNoIdxB_caseOptV rfl <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <|
+          compNoIdxB_letV <| compNoIdxB_letV <|
+          compNoIdxB_bindV (compNoIdxB_caseOptV compNoIdxB_sampDRKey96 rfl) <|
+          compNoIdxB_letV <| compNoIdxB_letV rfl) rfl) rfl) rfl
+
+private theorem compNoIdxB_acceptCoreC {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : PTy}
+    {mkSid getK getJ getOL getHdr} {decKdfPlug : DecPlugT C S}
+    (hPlug : ∀ {Δ} st bE hdr d1 d2 d3 d4?, compNoIdxB (decKdfPlug (Δ := Δ) st bE hdr d1 d2 d3 d4?) = true) :
+    compNoIdxB (acceptCoreC (C := C) S b isOpk (qT := qT) mkSid getK getJ getOL getHdr decKdfPlug) = true :=
+  compNoIdxB_guardOnline S b <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <|
+    compNoIdxB_ite (compNoIdxB_bindV rfl <|
+      compNoIdxB_ite (compNoIdxB_caseOptV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <|
+        compNoIdxB_caseOptV rfl <| compNoIdxB_ite (compNoIdxB_bindV rfl <|
+          compNoIdxB_ite (compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <| compNoIdxB_bindV rfl <|
+            compNoIdxB_bindV (by cases isOpk; exact rfl; exact compNoIdxB_bindV rfl rfl) <|
+            compNoIdxB_ite (compNoIdxB_bindV (hPlug _ _ _ _ _ _ _) <|
+              compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <|
+              compNoIdxB_bindV (compNoIdxB_caseOptV compNoIdxB_sampDRKey96 rfl) <| compNoIdxB_letV rfl) rfl) rfl) rfl) rfl) rfl
 
 private theorem noIdxB_kem_core (S : Setup) (b : QueryBudget) :
     compNoIdxB (activeInitOpkC S b (kemCcaInitPlug S b)) = true ∧
     compNoIdxB (activeInitNoOpkC S b (kemCcaInitPlug S b)) = true ∧
     compNoIdxB (activeAcceptOpkC S b (kemCcaDecPlug S b)) = true ∧
     compNoIdxB (activeAcceptNoOpkC S b (kemCcaDecPlug S b)) = true :=
-  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
-   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+  have hI : ∀ {Δ} st bu d1 d2 d3 d4?, compNoIdxB (kemCcaInitPlug S b (Δ := Δ) st bu d1 d2 d3 d4?) = true := fun _ _ _ _ _ _ =>
+    compNoIdxB_caseOptV
+      (compNoIdxB_bindV compNoIdxB_sampBytes32 <| compNoIdxB_bindV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl)
+      (compNoIdxB_letV <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl)
+  have hD : ∀ {Δ} st bE hdr d1 d2 d3 d4?, compNoIdxB (kemCcaDecPlug S b (Δ := Δ) st bE hdr d1 d2 d3 d4?) = true := fun _ _ _ _ _ _ _ =>
+    compNoIdxB_caseOptV
+      (compNoIdxB_ite (compNoIdxB_ite (compNoIdxB_letV <| compNoIdxB_bindV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl) rfl)
+        (compNoIdxB_bindV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl))
+      (compNoIdxB_letV <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl)
+  ⟨compNoIdxB_initiateCoreC S b true
+     (mkSid := fun q => .inl (.pair (.fst q) (.fst (.snd q))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := kemCcaInitPlug S b) hI,
+   compNoIdxB_initiateCoreC S b false
+     (mkSid := fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := kemCcaInitPlug S b) hI,
+   compNoIdxB_acceptCoreC S b true
+     (mkSid := fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := kemCcaDecPlug S b) hD,
+   compNoIdxB_acceptCoreC S b false
+     (mkSid := fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := kemCcaDecPlug S b) hD⟩
 
 private theorem noIdxB_hkdf_core (S : Setup) (b : QueryBudget) :
     compNoIdxB (activeInitOpkC S b (hkdfPrfInitPlug S b)) = true ∧
     compNoIdxB (activeInitNoOpkC S b (hkdfPrfInitPlug S b)) = true ∧
     compNoIdxB (activeAcceptOpkC S b (hkdfPrfDecPlug S b)) = true ∧
     compNoIdxB (activeAcceptNoOpkC S b (hkdfPrfDecPlug S b)) = true :=
-  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
-   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+  have hE : ∀ {Δ} st bI sM rS d1 d2 d3 d4?, compNoIdxB (evalSlotKdfPrfC S b (Δ := Δ) st bI sM rS d1 d2 d3 d4?) = true :=
+    fun _ _ _ _ _ _ _ _ =>
+      compNoIdxB_ite (compNoIdxB_caseOptV (compNoIdxB_bindV compNoIdxB_sampDRKey96 rfl) rfl)
+        (compNoIdxB_ite (compNoIdxB_ite (compNoIdxB_letV <| compNoIdxB_bindV (compNoIdxB_caseOptV rfl rfl) rfl)
+          (compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl))
+          (compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl))
+  have hI : ∀ {Δ} st bu d1 d2 d3 d4?, compNoIdxB (hkdfPrfInitPlug S b (Δ := Δ) st bu d1 d2 d3 d4?) = true := fun _ _ _ _ _ _ =>
+    compNoIdxB_caseOptV
+      (compNoIdxB_bindV compNoIdxB_sampBytes32 <| compNoIdxB_bindV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl)
+      (compNoIdxB_letV <| compNoIdxB_caseOptV rfl <| compNoIdxB_letV <| compNoIdxB_caseOptV rfl <|
+       compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_bindV (hE _ _ _ _ _ _ _ _) rfl)
+  have hD : ∀ {Δ} st bE hdr d1 d2 d3 d4?, compNoIdxB (hkdfPrfDecPlug S b (Δ := Δ) st bE hdr d1 d2 d3 d4?) = true := fun _ _ _ _ _ _ _ =>
+    compNoIdxB_caseOptV
+      (compNoIdxB_bindV rfl <| compNoIdxB_caseOptV rfl <| compNoIdxB_bindV (compNoIdxB_deriveRealHkdfC _ _ _ _ _) rfl)
+      (compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_letV <| compNoIdxB_bindV (hE _ _ _ _ _ _ _ _) rfl)
+  ⟨compNoIdxB_initiateCoreC S b true
+     (mkSid := fun q => .inl (.pair (.fst q) (.fst (.snd q))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := hkdfPrfInitPlug S b) hI,
+   compNoIdxB_initiateCoreC S b false
+     (mkSid := fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
+     (getU := fun q => .fst q) (getBu := fun q => .snd (.snd q)) (kdfPlug := hkdfPrfInitPlug S b) hI,
+   compNoIdxB_acceptCoreC S b true
+     (mkSid := fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := hkdfPrfDecPlug S b) hD,
+   compNoIdxB_acceptCoreC S b false
+     (mkSid := fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+     (getK := fun q => .fst q) (getJ := fun q => .fst (.snd q))
+     (getOL := fun q => eFinVal (.fst (.snd (.snd q)))) (getHdr := fun q => .snd (.snd (.snd q)))
+     (decKdfPlug := hkdfPrfDecPlug S b) hD⟩
 
 private theorem hndlKemCcaHandleC_sampLe (S : Setup) (b : QueryBudget) (roMode allowRevealDh : Bool) :
     compSampLe (hndlMaxConst S b) (hndlKemCcaHandleC S b roMode allowRevealDh) :=

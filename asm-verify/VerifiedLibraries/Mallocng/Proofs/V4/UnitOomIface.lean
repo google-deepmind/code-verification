@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AllocBridge
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 import ProofLib.Arm64.Sep.Tactics
 
@@ -25,18 +24,15 @@ import ProofLib.Arm64.Sep.Tactics
     that is replenished on demand before every allocation via `oomAllowed` ghost updates.
   - `CanAlloc () req _align := 1 ≤ req ∧ req ≤ maxSingleReq` (defaulting to
     `Pure.MAX_MALLOC_REQ = 20 GiB`), with `afterAlloc`/`afterFree`/`afterRealloc := ()`.
-  - Projects cleanly with zero re-proving to:
-    1. `MallocngIface onExit pl maxSingleReq` (`toMallocngIface`), whose `Heap pa sa` is
-       budget-invariant (`Heap pa sa = Heap pa' sa'`), so existing `MallocngIface`-based
-       subroutine proofs require zero pool rewrites;
-    2. `Arm64AllocBackend onExit .oomAllowed` (`toArm64AllocBackend`), with
-       `maxLiveAllocs := none` and `maxTotalOps := none`.
+  - Projects cleanly with zero re-proving to `MallocngIface onExit pl maxSingleReq`
+    (`toMallocngIface`), whose `Heap pa sa` is budget-invariant (`Heap pa sa = Heap pa' sa'`),
+    so existing `MallocngIface`-based subroutine proofs require zero pool rewrites.
 -/
 
 set_option autoImplicit false
 
 open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.ObjLink
-open ProofLib.V4.Shallow ProofLib.Arm64.V4 VerifiedLibraries.MuslRust
+open VerifiedLibraries.MuslRust
 
 namespace VerifiedLibraries.Mallocng
 
@@ -410,7 +406,7 @@ theorem libc_free_block_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkP
     (Entails.trans (sepExists_intro (fun r => ⌜rb.x0 ≠ 0#64⌝ ∗ ptsToUninit rb.x0 r ∗ u.Block rb.x0 r) req)
       (sepOr_intro_right _ _))
 
-/-! ### Projections to `MallocngIface` and `Arm64AllocBackend .oomAllowed` -/
+/-! ### Projection to `MallocngIface` -/
 
 /-- Project `MallocngUnitOomIface` to a budget-invariant `MallocngIface onExit pl maxSingleReq`
     whose `Heap pa sa = u.Heap ()` ignores `(pa, sa)` completely. Existing `MallocngIface`-based
@@ -572,224 +568,6 @@ theorem toMallocngIface_hasBlockVaLimit {onExit : ProcessOutcome → Prop} {pl :
   intro ptr req _ _ _
   refine Entails.trans (sepConj_mono_left _ (u.toMallocngIface_block_bounds ptr req)) ?_
   sep_frame
-
-/-- Project `MallocngUnitOomIface` directly to an unbounded `Arm64AllocBackend onExit .oomAllowed`
-    (`maxLiveAllocs := none`, `maxTotalOps := none`). -/
-def toArm64AllocBackend {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    Arm64AllocBackend onExit .oomAllowed where
-  Ctx := u.Ctx
-  ctx_pers := u.isPers
-  Heap := fun s => ⌜s.WellFormed⌝ ∗ u.Heap ()
-  Block := u.Block
-  maxReq := maxSingleReq
-  maxLiveAllocs := none
-  maxTotalOps := none
-  mallocAddr := pl.symAddr "malloc"
-  freeAddr := pl.symAddr "free"
-  reallocAddr := pl.symAddr "realloc"
-  mallocStackNeed := u.mallocStackNeed
-  freeStackNeed := u.freeStackNeed
-  reallocStackNeed := u.reallocStackNeed
-  malloc_ok := fun s => by
-    have hAbi : AbiCallOk onExit (pl.symAddr "malloc") u.Ctx
-        (arm64AllocMallocCallSpec .oomAllowed maxSingleReq none none
-          (fun st => ⌜st.WellFormed⌝ ∗ u.Heap ()) u.Block s u.mallocStackNeed).toAbiSpec := by
-      apply AbiCallOk.of_exact_stack
-      intro rb hsp
-      change Reaches onExit (pl.symAddr "malloc")
-        (u.Ctx ∗ regsOwn rb ∗ StackBelow rb.sp u.mallocStackNeed ∗
-          (⌜1 ≤ rb.x0.toNat ∧ rb.x0.toNat ≤ maxSingleReq ∧ True ∧ True ∧ True⌝ ∗
-            ⌜s.WellFormed⌝ ∗ u.Heap ()))
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp u.mallocStackNeed ∗
-          (⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧
-            rb'.x0.toNat + rb.x0.toNat ≤ USER_VA_LIMIT ∧ rb'.x0.toNat + rb.x0.toNat ≤ 2 ^ 64⌝ ∗
-           ptsToUninit rb'.x0 rb.x0.toNat ∗
-           u.Block rb'.x0 rb.x0.toNat ∗
-           ⌜(s.recordAlloc rb.x0.toNat).WellFormed⌝ ∗ u.Heap ()))
-      refine Reaches.assert_pure
-        (φ := 1 ≤ rb.x0.toNat ∧ rb.x0.toNat ≤ maxSingleReq ∧ s.WellFormed)
-        (by sep_frame; exact ⟨hpure.1, hpure.2.1, hpure_1⟩) fun ⟨h1, hmr, hwf⟩ => ?_
-      have hcall := u.malloc_ok rb u.mallocStackNeed hsp (Nat.le_refl _)
-      refine Reaches.conseq ?_ ?_ hcall
-      · dsimp only [mallocUnitSpec]
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left ⟨h1, hmr⟩ (by sep_frame)
-      · intro pc
-        dsimp only [mallocUnitSpec]
-        refine sepConj_mono Entails.rfl (sepExists_mono fun rb' =>
-          sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left (AllocState.wellFormed_recordAlloc hwf _) Entails.rfl
-    exact fnSpecAt_of_abiCallOk hAbi
-  free_block_ok := fun ptr req s => by
-    have hAbi : AbiCallOk onExit (pl.symAddr "free") u.Ctx
-        (arm64AllocFreeBlockCallSpec (fun st => ⌜st.WellFormed⌝ ∗ u.Heap ()) u.Block
-          ptr req s u.freeStackNeed).toAbiSpec := by
-      apply AbiCallOk.of_exact_stack
-      intro rb hsp
-      change Reaches onExit (pl.symAddr "free")
-        (u.Ctx ∗ regsOwn rb ∗ StackBelow rb.sp u.freeStackNeed ∗
-          (⌜rb.x0 = ptr ∧ ptr ≠ 0#64 ∧ req ≤ s.liveBytes ∧ 1 ≤ s.liveAllocs⌝ ∗
-           ptsToUninit ptr req ∗ u.Block ptr req ∗
-           ⌜s.WellFormed⌝ ∗ u.Heap ()))
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp u.freeStackNeed ∗
-          ⌜(s.recordFree req).WellFormed⌝ ∗ u.Heap ())
-      refine Reaches.assert_pure
-        (φ := rb.x0 = ptr ∧ ptr ≠ 0#64 ∧ s.WellFormed)
-        (by sep_frame; exact ⟨hpure.1, hpure.2.1, hpure_1⟩) fun ⟨hp, hne, hwf⟩ => ?_
-      have hcall := u.free_block_ok_in_ctx Entails.rfl ptr req rb u.freeStackNeed hsp (Nat.le_refl _)
-      refine Reaches.conseq ?_ ?_ hcall
-      · dsimp only [freeBlockUnitSpec]
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left ⟨hp, hne⟩ (by sep_frame)
-      · intro pc
-        dsimp only [freeBlockUnitSpec]
-        refine sepConj_mono Entails.rfl (sepExists_mono fun rb' =>
-          sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        exact pure_sepConj_intro_left (AllocState.wellFormed_recordFree hwf _) Entails.rfl
-    exact fnSpecAt_of_abiCallOk hAbi
-  free_null_ok := fun s => by
-    have hAbi : AbiCallOk onExit (pl.symAddr "free") u.Ctx
-        (arm64AllocFreeNullCallSpec (fun st => ⌜st.WellFormed⌝ ∗ u.Heap ())
-          s u.freeStackNeed).toAbiSpec := by
-      apply AbiCallOk.of_exact_stack
-      intro rb hsp
-      change Reaches onExit (pl.symAddr "free")
-        (u.Ctx ∗ regsOwn rb ∗ StackBelow rb.sp u.freeStackNeed ∗
-          (⌜rb.x0 = 0#64⌝ ∗ ⌜s.WellFormed⌝ ∗ u.Heap ()))
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp u.freeStackNeed ∗
-          ⌜s.WellFormed⌝ ∗ u.Heap ())
-      refine Reaches.assert_pure (φ := rb.x0 = 0#64 ∧ s.WellFormed)
-        (by sep_frame) fun ⟨hnull, hwf⟩ => ?_
-      have hcall := u.free_null_ok_in_ctx Entails.rfl rb u.freeStackNeed hsp (Nat.le_refl _)
-      refine Reaches.conseq ?_ ?_ hcall
-      · dsimp only [freeNullUnitSpec]
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left hnull (by sep_frame)
-      · intro pc
-        dsimp only [freeNullUnitSpec]
-        refine sepConj_mono Entails.rfl (sepExists_mono fun rb' =>
-          sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        exact pure_sepConj_intro_left hwf Entails.rfl
-    exact fnSpecAt_of_abiCallOk hAbi
-  realloc_null_ok := fun s => by
-    have hAbi : AbiCallOk onExit (pl.symAddr "realloc") u.Ctx
-        (arm64AllocReallocNullCallSpec .oomAllowed maxSingleReq none none
-          (fun st => ⌜st.WellFormed⌝ ∗ u.Heap ()) u.Block s u.reallocStackNeed).toAbiSpec := by
-      apply AbiCallOk.of_exact_stack
-      intro rb hsp
-      change Reaches onExit (pl.symAddr "realloc")
-        (u.Ctx ∗ regsOwn rb ∗ StackBelow rb.sp u.reallocStackNeed ∗
-          (⌜rb.x0 = 0#64 ∧ 1 ≤ rb.x1.toNat ∧ rb.x1.toNat ≤ maxSingleReq ∧ True ∧ True ∧ True⌝ ∗
-            ⌜s.WellFormed⌝ ∗ u.Heap ()))
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp u.reallocStackNeed ∗
-          (⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧
-            rb'.x0.toNat + rb.x1.toNat ≤ USER_VA_LIMIT ∧ rb'.x0.toNat + rb.x1.toNat ≤ 2 ^ 64⌝ ∗
-           ptsToUninit rb'.x0 rb.x1.toNat ∗
-           u.Block rb'.x0 rb.x1.toNat ∗
-           ⌜(s.recordAlloc rb.x1.toNat).WellFormed⌝ ∗ u.Heap ()))
-      refine Reaches.assert_pure
-        (φ := rb.x0 = 0#64 ∧ 1 ≤ rb.x1.toNat ∧ rb.x1.toNat ≤ maxSingleReq ∧ s.WellFormed)
-        (by sep_frame; exact ⟨hpure.1, hpure.2.1, hpure.2.2.1, hpure_1⟩) fun ⟨hx0, h1, hmr, hwf⟩ => ?_
-      have hcall := u.realloc_null_ok rb u.reallocStackNeed hsp (Nat.le_refl _)
-      refine Reaches.conseq ?_ ?_ hcall
-      · dsimp only [reallocNullUnitSpec]
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left ⟨hx0, h1, hmr⟩ (by sep_frame)
-      · intro pc
-        dsimp only [reallocNullUnitSpec]
-        refine sepConj_mono Entails.rfl (sepExists_mono fun rb' =>
-          sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left (AllocState.wellFormed_recordAlloc hwf _) Entails.rfl
-    exact fnSpecAt_of_abiCallOk hAbi
-  realloc_grow_ok := fun ptr bs oldReq s => by
-    have hAbi : AbiCallOk onExit (pl.symAddr "realloc") u.Ctx
-        (arm64AllocReallocGrowCallSpec .oomAllowed maxSingleReq none none
-          (fun st => ⌜st.WellFormed⌝ ∗ u.Heap ()) u.Block ptr bs oldReq s
-          u.reallocStackNeed).toAbiSpec := by
-      apply AbiCallOk.of_exact_stack
-      intro rb hsp
-      change Reaches onExit (pl.symAddr "realloc")
-        (u.Ctx ∗ regsOwn rb ∗ StackBelow rb.sp u.reallocStackNeed ∗
-          (⌜rb.x0 = ptr ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ rb.x1.toNat ∧
-            1 ≤ oldReq ∧ 1 ≤ rb.x1.toNat ∧ rb.x1.toNat ≤ maxSingleReq ∧
-            oldReq ≤ s.liveBytes ∧ 1 ≤ s.liveAllocs ∧ True ∧ True ∧ True⌝ ∗
-           ptsTo ptr .full bs ∗
-           ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
-           u.Block ptr oldReq ∗
-           ⌜s.WellFormed⌝ ∗ u.Heap ()))
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp u.reallocStackNeed ∗
-          (⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧
-            rb'.x0.toNat + rb.x1.toNat ≤ USER_VA_LIMIT ∧ rb'.x0.toNat + rb.x1.toNat ≤ 2 ^ 64⌝ ∗
-           ptsTo rb'.x0 .full bs ∗
-           ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (rb.x1.toNat - bs.length) ∗
-           u.Block rb'.x0 rb.x1.toNat ∗
-           ⌜(s.recordReallocGrow oldReq rb.x1.toNat).WellFormed⌝ ∗ u.Heap ()))
-      refine Reaches.assert_pure
-        (φ := rb.x0 = ptr ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ rb.x1.toNat ∧
-          1 ≤ rb.x1.toNat ∧ rb.x1.toNat ≤ maxSingleReq ∧ s.WellFormed)
-        (by
-          sep_frame
-          exact ⟨hpure.1, hpure.2.1, hpure.2.2.1, hpure.2.2.2.1,
-            hpure.2.2.2.2.2.1, hpure.2.2.2.2.2.2.1, hpure_1⟩)
-        fun ⟨hp, hne, hbs, hle, hn1, hmr, hwf⟩ => ?_
-      have hcall := u.realloc_ok ptr bs oldReq rb u.reallocStackNeed hsp (Nat.le_refl _)
-      refine Reaches.conseq ?_ ?_ hcall
-      · dsimp only [reallocGrowUnitSpec]
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
-        exact pure_sepConj_intro_left ⟨hp, hne, hbs, hle, hn1, hmr⟩ (by sep_frame)
-      · intro pc
-        dsimp only [reallocGrowUnitSpec]
-        refine sepConj_mono Entails.rfl (sepExists_mono fun rb' =>
-          sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
-          (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-        exact pure_sepConj_intro_left (AllocState.wellFormed_recordReallocGrow hwf _ _) Entails.rfl
-    exact fnSpecAt_of_abiCallOk hAbi
-
-@[simp] theorem toArm64AllocBackend_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    u.toArm64AllocBackend.Ctx = u.Ctx := by
-  unfold toArm64AllocBackend; rfl
-
-@[simp] theorem toArm64AllocBackend_heap {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) (s : AllocState) :
-    u.toArm64AllocBackend.Heap s = (⌜s.WellFormed⌝ ∗ u.Heap ()) := by
-  unfold toArm64AllocBackend; rfl
-
-@[simp] theorem toArm64AllocBackend_block {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    u.toArm64AllocBackend.Block = u.Block := by
-  unfold toArm64AllocBackend; rfl
-
-@[simp] theorem toArm64AllocBackend_maxReq {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    u.toArm64AllocBackend.maxReq = maxSingleReq := by
-  unfold toArm64AllocBackend; rfl
-
-@[simp] theorem toArm64AllocBackend_maxLiveAllocs {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    u.toArm64AllocBackend.maxLiveAllocs = none := by
-  unfold toArm64AllocBackend; rfl
-
-@[simp] theorem toArm64AllocBackend_maxTotalOps {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) :
-    u.toArm64AllocBackend.maxTotalOps = none := by
-  unfold toArm64AllocBackend; rfl
-
-theorem toArm64AllocBackend_heap_wellFormed {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxSingleReq : Nat} (u : MallocngUnitOomIface onExit pl maxSingleReq) (s : AllocState) :
-    u.toArm64AllocBackend.Heap s ⊢ ⌜s.WellFormed⌝ ∗ u.toArm64AllocBackend.Heap s := by
-  rw [toArm64AllocBackend_heap]
-  exact pure_sepConj_elim_left fun hwf =>
-    pure_sepConj_intro_left hwf (pure_sepConj_intro_left hwf Entails.rfl)
 
 end MallocngUnitOomIface
 
@@ -2360,6 +2138,38 @@ def mkMallocngUnitOomShrinkIfaceOfMax {onExit : ProcessOutcome → Prop} {pl : L
       h_libc_realloc_any).toMallocngUnitOomIface =
       mkMallocngUnitOomIfaceOfMax m hMaxReq hReplenish := by
   unfold mkMallocngUnitOomShrinkIfaceOfMax; rfl
+
+/-! ## Pure Linear Envelope Lemmas for `MallocngIface` -/
+
+/-- Worst-case per-call fixed physical overhead (`1,081,344` B ≈ `1.03 MiB`) above `req` for
+    `Pure.mallocPhysCost req` across both slotted and `mmap` regimes. -/
+@[expose] def OOM_IFACE_PER_OP_PHYS : Nat := 1081344
+
+/-- Worst-case per-call `vaSlots` overhead (`36` slots) across `malloc` (`≤ 32`) and `realloc` (`≤ 36`). -/
+@[expose] def OOM_IFACE_PER_OP_SLOTS : Nat := 36
+
+theorem mallocPhysCost_le_linear (req : Nat) :
+    Pure.mallocPhysCost req ≤ req + OOM_IFACE_PER_OP_PHYS := by
+  unfold Pure.mallocPhysCost OOM_IFACE_PER_OP_PHYS
+  split
+  · simp only [Nat.min_def]; split <;> omega
+  · unfold Arm64.Process.pageAlignUp Arm64.Obj.pageSize; omega
+
+theorem mallocSlotsCost_le_per_op (req : Nat) :
+    Pure.mallocSlotsCost req ≤ OOM_IFACE_PER_OP_SLOTS := by
+  unfold Pure.mallocSlotsCost OOM_IFACE_PER_OP_SLOTS
+  split <;> omega
+
+theorem reallocPhysCost_le_linear (newReq : Nat) :
+    Pure.reallocPhysCost newReq ≤ newReq + OOM_IFACE_PER_OP_PHYS :=
+  mallocPhysCost_le_linear newReq
+
+theorem reallocSlotsCost_le_per_op (newReq : Nat) :
+    Pure.reallocSlotsCost newReq ≤ OOM_IFACE_PER_OP_SLOTS := by
+  unfold Pure.reallocSlotsCost OOM_IFACE_PER_OP_SLOTS
+  have h := mallocSlotsCost_le_per_op newReq
+  unfold Pure.mallocSlotsCost at h ⊢
+  split <;> omega
 
 end
 

@@ -45,8 +45,7 @@ open Arm64.Process (ElfImage ProcessInit ProcessInputs ProcessOutcome STACK_BASE
   initFsState ProcessRunsTo)
 open AtomSep (SepProp SepPersistent GName VaGranularity Entails AbiCallOk ExecAt fullStateWorldTreeAt memPool
   emp stdinStream fdCredit fsTreeOwn stdoutStream stderrStream
-  pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp
-  elf_loadState_adequacy_fsTree_at)
+  pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp)
 open AtomSep.ObjLink (LinkPlacement)
 open AtomSep.Process (execveArgvPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout builtin_tlsAtom)
@@ -76,8 +75,10 @@ open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllLoadedCtx)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (CliArgvCstrsOwn)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (mainStackNeed MAIN_MALFORMED_PHYS MAIN_MALFORMED_SLOTS)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
-  SampleNttStuckAdequacyDet
-  cliRun_eq_some_of_runsTo cliInputs0 cliInputs0_valid cli_loadState_ok cli_loadState_sp_and_cap
+  CliCpuCryptoCtx SampleNttStuckAdequacyDet
+  cliRunsTo_of_execAt_at cliRun_eq_some_of_runsTo cliInputs0 cliInputs0_valid
+  cli_loadState_ok cli_loadState_sp_and_cap
+  loadState_ok_iff_baseline loadState_sp_eq_of_cpu loadState_carve_of_baseline
   brk_bounds_of_wellFormed transparentArgvPairs_cliInputs0_length
   transparentArgvPairs_cliInputs0_snd
   cliMuslAllocDepsGib2 cliMuslAllocDepsGib2_ctx
@@ -88,17 +89,6 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   cli_start_execAt_of_mallocng)
 
 /-! ## 1. `.gib2` Whole-Process Adequacy & Malformed Command-Line Rejection -/
-
-private theorem processRunsTo_mono {prog : Program} {s0 : State} {p1 p2 : ProcessOutcome → Prop}
-    (hp : ∀ out, p1 out → p2 out) (h : ProcessRunsTo prog s0 p1) : ProcessRunsTo prog s0 p2 := by
-  unfold ProcessRunsTo AsmCore.Process.ProcessRunsTo at h ⊢
-  dsimp only [Arm64.Process.arm64Machine] at h ⊢
-  generalize ([] : List Effect) = tr at h ⊢
-  induction h with
-  | here hd =>
-    exact .here (hd.imp (fun ⟨out, hterm, hp1, htr⟩ => ⟨out, hterm, hp out hp1, htr⟩) id)
-  | step hrun hprog _ ih =>
-    exact .step hrun hprog ih
 
 /-- Combined hardware SHA-256 and SHA-512 lazy `cpufeatures` storage invariant. -/
 @[expose] def cliShaHwStorageInv (pl : LinkPlacement) : SepProp :=
@@ -144,8 +134,30 @@ bundling `cliShaHwStorageInv pl` into `Heap` / `HeapCore`. -/
     MallocngIface (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl :=
   mallocngWithFrame (cliMkMallocngGib2Raw hpl sp0 i P phdrAddr phnum γ) (cliShaHwStorageInv pl)
 
+/-- Projects `CliCpuCryptoCtx` from `(cliMkMallocngGib2OnExit ...).Ctx`. -/
+theorem cliMkMallocngGib2OnExit_ctx_to_cpuCrypto (onExit : ProcessOutcome → Prop)
+    {pl : LinkPlacement} {entryAddr : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (sp0 : BitVec 64) (i : Inputs)
+    (phdrAddr : BitVec 64) (phnum : Nat) (γ : GName) :
+    (cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ).Ctx ⊢ CliCpuCryptoCtx := by
+  dsimp only [cliMkMallocngGib2OnExit, cliMkMallocngGib2RawOnExit, mallocngWithFrame,
+    mkMallocngIfaceGib2, VerifiedLibraries.Mallocng.mkMallocngIface,
+    VerifiedLibraries.Mallocng.MallocngCodeRodataCtx,
+    VerifiedLibraries.Mallocng.MallocngDepsIfaceAt.ofMuslAllocVmaDeps,
+    VerifiedLibraries.Mallocng.MallocngDepsIfaceAt.ofMuslAllocDeps]
+  rw [cliMuslAllocDepsGib2_ctx]
+  sep_frame
+
+/-- Projects `CliCpuCryptoCtx` from `(cliMkMallocngGib2 ...).Ctx`. -/
+theorem cliMkMallocngGib2_ctx_to_cpuCrypto {pl : LinkPlacement} {entryAddr : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (sp0 : BitVec 64) (i : Inputs)
+    (P : Outcome → Prop) (phdrAddr : BitVec 64) (phnum : Nat) (γ : GName) :
+    (cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ).Ctx ⊢ CliCpuCryptoCtx :=
+  cliMkMallocngGib2OnExit_ctx_to_cpuCrypto _ hpl sp0 i phdrAddr phnum γ
+
 /-- `.gib2` whole-process `ExecAt` specialization using `mkMallocngIfaceGib2` (`130,800` 2-MiB VA slots). -/
-theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
+theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
     {P : Outcome → Prop} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
     {finalTree : FsTree} {LoadedCtx ExtraCtx WritableInit : SepProp}
@@ -155,7 +167,8 @@ theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
     (hentry : elf.entry = entryAddr) (hphdr : elf.phdrVaddr = phdrAddr)
     (hphent : elf.phent = 56) (hphnum : elf.phnum = phnum) (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
     (hcarve : memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢ |==> (LoadedCtx ∗ WritableInit))
     (hloaded_static : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
     (hloaded_cli : LoadedCtx ⊢ CliAllLoadedCtx pl)
@@ -163,13 +176,13 @@ theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
     (hmain : CliMainStepPlainAt .gib2 pl (LoadedCtx ∗ ExtraCtx) s0.sp i P
       (cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum)
       phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
-    (fullStateWorldTreeAt .gib2 s0 ∗ ExtraCtx) ⊢
+    (fullStateWorldTreeAt .gib2 s0 ∗ AtomSep.cpuProfileOwn s0.cpu ∗ ExtraCtx) ⊢
       ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
   have hwf := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
   obtain ⟨hb_min, hb_lim⟩ := brk_bounds_of_wellFormed hwf hentry hpl.full.entry_ge_mmap_min hbrk
   let muslDeps := cliMuslAllocDepsGib2 (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) hpl.cliAll hpl.sym_errno
   exact cli_start_execAt_of_mallocng .gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii
-    hfit hload hcarve hloaded_static hloaded_cli hwritable
+    hfit hvalid hauxv hload hcarve hloaded_static hloaded_cli hwritable
     (cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum)
     (fun γ => by
       have hc := mkMallocngIfaceGib2_ctx_of_loaded hpl.full.mallocng muslDeps
@@ -216,12 +229,15 @@ theorem cli_elf_run_plain_adequacy_of_main_gib2 {elf : ElfImage} {i : Inputs} {P
         s0.sp i P (cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum)
         phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
     OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P := by
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  exact hadeq i s0 P hdet hload hsymtab
-    (cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
-      (hcarve s0 hload) hloaded_static hloaded_cli hwritable (hmain s0 hload))
+  refine hadeq i P hdet (fun cpu _ _ => cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles cpu) hsymtab ?_
+  intro cpu s0 hvalid hauxv hload
+  obtain ⟨sBase, hloadBase, _⟩ := loadState_ok_iff_baseline.mp hload
+  have hsp_eq : s0.sp = sBase.sp := loadState_sp_eq_of_cpu hloadBase hload
+  exact cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit
+    hvalid hauxv hload (loadState_carve_of_baseline hcarve hload)
+    hloaded_static hloaded_cli hwritable (hsp_eq ▸ hmain sBase hloadBase)
 
-/-- Unconditional (`0`-excuse) `.gib2` `cliRun elf i = some o` adequacy via `elf_loadState_adequacy_fsTree_at`. -/
+/-- Unconditional (`0`-excuse) `.gib2` `cliRun elf i = some o` adequacy via `cliRunsTo_of_execAt_at`. -/
 theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
     {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
@@ -243,18 +259,19 @@ theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
         (cliMkMallocngGib2 hpl s0.sp i (· = o) phdrAddr phnum)
         phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
     CliRunsTo elf i o ∧ cliRun elf i = some o := by
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  have hexec : fullStateWorldTreeAt .gib2 s0 ⊢
-      ExecAt (fun out => ∃ o', o' = o ∧ OutcomeMatchesProcess o' out) elf.entry := by
-    rw [← sepConj_emp (fullStateWorldTreeAt .gib2 s0)]
-    exact cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
-      (hcarve s0 hload) hloaded_static hloaded_cli hwritable (hmain s0 hload)
-  have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
-    change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤ USER_VA_LIMIT
-    decide
   have hruns : CliRunsTo elf i o :=
-    ⟨s0, hload, processRunsTo_mono (fun _ ⟨_, rfl, hm⟩ => hm)
-      (elf_loadState_adequacy_fsTree_at .gib2 htop rfl hload hexec)⟩
+    cliRunsTo_of_execAt_at .gib2
+      (fun cpu _ _ => cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles cpu)
+      fun cpu s0 hvalid hauxv hload => by
+        obtain ⟨sBase, hloadBase, _⟩ := loadState_ok_iff_baseline.mp hload
+        have hsp_eq : s0.sp = sBase.sp := loadState_sp_eq_of_cpu hloadBase hload
+        have hexec := cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit
+          hvalid hauxv hload (loadState_carve_of_baseline hcarve hload)
+          hloaded_static hloaded_cli hwritable (hsp_eq ▸ hmain sBase hloadBase)
+        refine Entails.trans (by sep_perm :
+          (fullStateWorldTreeAt .gib2 s0 ∗ AtomSep.cpuProfileOwn s0.cpu) ⊢
+            fullStateWorldTreeAt .gib2 s0 ∗ AtomSep.cpuProfileOwn s0.cpu ∗ emp) ?_
+        exact Entails.trans hexec (AtomSep.ExecAt.mono (fun _ ⟨_, rfl, hm⟩ => hm) elf.entry)
   exact ⟨hruns, cliRun_eq_some_of_runsTo hruns⟩
 
 /-- Complete (`0`-excuse, `0`-`hpanic_hook`) `.gib2` `cliRun elf i = some (.exited 2 [] ...)` rejection of

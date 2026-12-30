@@ -593,9 +593,32 @@ private theorem evexWriteMaskedMem_write_footprint (nBytes : Nat) (elem : SseEle
       exact ⟨evalAddr s addr insnLen, nBytes, by simp [memWriteEff, hcw], hsp⟩
     · have hk0F := Bool.eq_false_iff.mpr hk0
       simp only [hk0F, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      exact evexWriteMaskedMem_go_write_footprint elem s (evalAddr s addr insnLen) val
-        (nBytes / elem.bytes) (s.readKMask mask.mask) a (nBytes / elem.bytes) 0 s.mem m'
-        (Nat.sub_zero _) (fun _ => rfl) hw hdiff
+      by_cases hact : evexAnyActiveMask s mask (nBytes / elem.bytes) = true
+      · simp only [hact, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact evexWriteMaskedMem_go_write_footprint elem s (evalAddr s addr insnLen) val
+          (nBytes / elem.bytes) (s.readKMask mask.mask) a (nBytes / elem.bytes) 0 s.mem m'
+          (Nat.sub_zero _) (fun _ => rfl) hw hdiff
+      · have hactF := Bool.eq_false_iff.mpr hact
+        have hzero : ∀ j, j < nBytes / elem.bytes → (s.readKMask mask.mask).getLsbD j = false := by
+          unfold evexAnyActiveMask at hactF
+          simp only [hk0F, Bool.false_eq_true, ↓reduceIte, List.any_eq_false, List.mem_range] at hactF
+          intro j hj
+          have h := hactF j hj
+          cases hbit : (s.readKMask mask.mask).getLsbD j <;> simp_all
+        have hnoop : ∀ (k i : Nat) (m : Memory),
+            nBytes / elem.bytes - i = k →
+            evexWriteMaskedMem.go elem val (evalAddr s addr insnLen) (nBytes / elem.bytes)
+              elem.bits (s.readKMask mask.mask) i m = .ok m := by
+          intro k; induction k with
+          | zero =>
+            intro i m hk; have hge : ¬ (i < nBytes / elem.bytes) := by omega
+            rw [evexWriteMaskedMem.go.eq_def]; simp [hge]
+          | succ k ih =>
+            intro i m hk; have hlt : i < nBytes / elem.bytes := by omega
+            rw [evexWriteMaskedMem.go.eq_def]; simp [hlt, hzero i hlt]
+            exact ih (i + 1) m (by omega)
+        rw [hnoop (nBytes / elem.bytes) 0 s.mem (Nat.sub_zero _)] at hw
+        injection hw with hm; exact absurd (congrArg (fun mem => mem.cells a) hm.symm) hdiff
 
 private theorem evexCompressExpand_writeDense_cells_diff (sz : SseElemSize) (va : BitVec 64)
     (dense : BitVec 512) (cnt : Nat) (a : BitVec 64) :
@@ -895,21 +918,21 @@ private theorem evalPinsrw_mem (dst : XmmReg) (src : RmOperand) (imm : BitVec 8)
 
 private theorem evalSseFpBin_mem (op : SseFpBinOp) (w : SseScalarWidth) (dst : XmmReg) (src : XmmRm)
     (insnLen : Nat) (s : State) : (evalSseFpBin op w dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalSseFpBin]
+  dsimp only [evalSseFpBin]; split; · rfl
   cases w with
   | f32 => cases readXmmRm32 s src insnLen <;> rfl
   | f64 => cases readXmmRm64 s src insnLen <;> rfl
 
 private theorem evalSseFpSqrt_mem (w : SseScalarWidth) (dst : XmmReg) (src : XmmRm)
     (insnLen : Nat) (s : State) : (evalSseFpSqrt w dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalSseFpSqrt]
+  dsimp only [evalSseFpSqrt]; split; · rfl
   cases w with
   | f32 => cases readXmmRm32 s src insnLen <;> rfl
   | f64 => cases readXmmRm64 s src insnLen <;> rfl
 
 private theorem evalSseFpCmp_mem (ord : Bool) (w : SseScalarWidth) (lhs : XmmReg) (rhs : XmmRm)
     (insnLen : Nat) (s : State) : (evalSseFpCmp ord w lhs rhs insnLen s).state.mem = s.mem := by
-  dsimp only [evalSseFpCmp]
+  dsimp only [evalSseFpCmp]; split; · rfl
   cases w with
   | f32 => dsimp only; cases readXmmRm32 s rhs insnLen <;> rfl
   | f64 => dsimp only; cases readXmmRm64 s rhs insnLen <;> rfl
@@ -917,12 +940,13 @@ private theorem evalSseFpCmp_mem (ord : Bool) (w : SseScalarWidth) (lhs : XmmReg
 private theorem evalCvtSi2S_mem (w : SseScalarWidth) (srcSz : OpSize) (dst : XmmReg)
     (src : RmOperand) (insnLen : Nat) (s : State) :
     (evalCvtSi2S w srcSz dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalCvtSi2S]; cases readRmOperand s srcSz src insnLen <;> (try cases w) <;> rfl
+  dsimp only [evalCvtSi2S]; split; · rfl
+  cases readRmOperand s srcSz src insnLen <;> (try cases w) <;> rfl
 
 private theorem evalCvtS2Si_mem (tr : Bool) (w : SseScalarWidth) (dstSz : OpSize) (dst : Reg64)
     (src : XmmRm) (insnLen : Nat) (s : State) :
     (evalCvtS2Si tr w dstSz dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalCvtS2Si]
+  dsimp only [evalCvtS2Si]; split; · rfl
   cases w with
   | f32 => cases readXmmRm32 s src insnLen <;> simp
   | f64 => cases readXmmRm64 s src insnLen <;> simp
@@ -935,20 +959,24 @@ private theorem evalSsePackedIntExt_mem (op : SsePackedIntExtOp) (dst : XmmReg) 
 private theorem evalSsePackedFp_mem (op : SsePackedFpOp) (w : SsePackedFpWidth) (dst : XmmReg)
     (src : XmmRm) (insnLen : Nat) (s : State) :
     (evalSsePackedFp op w dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalSsePackedFp]; cases readXmmRm128 s src insnLen true <;> rfl
+  dsimp only [evalSsePackedFp]; split; · rfl
+  cases readXmmRm128 s src insnLen true <;> rfl
 
 private theorem evalSsePackedFpCmp_mem (w : SsePackedFpWidth) (dst : XmmReg) (src : XmmRm)
     (imm : BitVec 8) (insnLen : Nat) (s : State) :
     (evalSsePackedFpCmp w dst src imm insnLen s).state.mem = s.mem := by
-  dsimp only [evalSsePackedFpCmp]; cases readXmmRm128 s src insnLen true <;> rfl
+  dsimp only [evalSsePackedFpCmp]; split; · rfl
+  cases readXmmRm128 s src insnLen true <;> rfl
 
 private theorem evalSseCvt_mem (op : SseCvtOp) (dst : XmmReg) (src : XmmRm) (insnLen : Nat)
     (s : State) : (evalSseCvt op dst src insnLen s).state.mem = s.mem := by
-  dsimp only [evalSseCvt]; cases op <;> (dsimp only; split <;> rfl)
+  dsimp only [evalSseCvt]; split; · rfl
+  cases op <;> (dsimp only; split <;> rfl)
 
 private theorem evalSseRound_mem (kind : SseRoundKind) (dst : XmmReg) (src : XmmRm) (imm : BitVec 8)
     (insnLen : Nat) (s : State) : (evalSseRound kind dst src imm insnLen s).state.mem = s.mem := by
   dsimp only [evalSseRound]; split; · rfl
+  split; · rfl
   cases kind <;> (dsimp only; split <;> rfl)
 
 private theorem evalSseShufFp_mem (isPd : Bool) (dst : XmmReg) (src : XmmRm) (imm : BitVec 8)
@@ -1236,6 +1264,7 @@ private theorem evalVexScalarFp_mem (op : SseScalarFpOp) (isSd : Bool) (dst src1
     (src2 : XmmRm) (insnLen : Nat) (s : State) :
     (evalVexScalarFp op isSd dst src1 src2 insnLen s).state.mem = s.mem := by
   dsimp only [evalVexScalarFp]; split; · rfl
+  split; · rfl
   cases isSd
   · cases readXmmRm32 s src2 insnLen <;> rfl
   · cases readXmmRm64 s src2 insnLen <;> rfl
@@ -1244,6 +1273,7 @@ private theorem evalVexScalarFpCmp_mem (isSd : Bool) (dst src1 : XmmReg) (src2 :
     (imm : BitVec 8) (insnLen : Nat) (s : State) :
     (evalVexScalarFpCmp isSd dst src1 src2 imm insnLen s).state.mem = s.mem := by
   dsimp only [evalVexScalarFpCmp]; split; · rfl
+  split; · rfl
   cases isSd
   · cases readXmmRm32 s src2 insnLen <;> rfl
   · cases readXmmRm64 s src2 insnLen <;> rfl
@@ -1258,6 +1288,7 @@ private theorem evalVexScalarCvt_mem (op : VexScalarCvtOp) (dst src1 : XmmReg) (
     (insnLen : Nat) (s : State) :
     (evalVexScalarCvt op dst src1 src2 insnLen s).state.mem = s.mem := by
   dsimp only [evalVexScalarCvt]; split; · rfl
+  split; · rfl
   cases op with
   | cvtss2sd => cases readXmmRm32 s src2 insnLen <;> rfl
   | cvtsd2ss => cases readXmmRm64 s src2 insnLen <;> rfl
@@ -1272,6 +1303,7 @@ private theorem evalVexCvtGpToFp_mem (isSd : Bool) (srcSz : OpSize) (dst src1 : 
     (src2 : RmOperand) (insnLen : Nat) (s : State) :
     (evalVexCvtGpToFp isSd srcSz dst src1 src2 insnLen s).state.mem = s.mem := by
   dsimp only [evalVexCvtGpToFp]; split; · rfl
+  split; · rfl
   cases readRmOperand s srcSz src2 insnLen
   · rfl
   · cases isSd <;> rfl
@@ -1280,6 +1312,7 @@ private theorem evalVexPackedFp_mem (w : VexWidth) (op : SsePackedFpOp) (fpW : S
     (dst src1 : XmmReg) (src2 : XmmRm) (insnLen : Nat) (s : State) :
     (evalVexPackedFp w op fpW dst src1 src2 insnLen s).state.mem = s.mem := by
   dsimp only [evalVexPackedFp]; split; · rfl
+  split; · rfl
   cases readVecRm s w.is256 false src2 insnLen
   · rfl
   · cases w <;> rfl
@@ -1288,6 +1321,7 @@ private theorem evalVexPackedFpCmp_mem (w : VexWidth) (fpW : SsePackedFpWidth) (
     (src2 : XmmRm) (imm : BitVec 8) (insnLen : Nat) (s : State) :
     (evalVexPackedFpCmp w fpW dst src1 src2 imm insnLen s).state.mem = s.mem := by
   dsimp only [evalVexPackedFpCmp]; split; · rfl
+  split; · rfl
   cases readVecRm s w.is256 false src2 insnLen
   · rfl
   · cases w <;> rfl
@@ -1296,6 +1330,7 @@ private theorem evalVexCvt_mem (w : VexWidth) (op : SseCvtOp) (dst : XmmReg) (sr
     (insnLen : Nat) (s : State) :
     (evalVexCvt w op dst src insnLen s).state.mem = s.mem := by
   dsimp only [evalVexCvt]; split; · rfl
+  split; · rfl
   cases op with
   | cvtps2pd | cvtdq2pd =>
     cases w with
@@ -1310,6 +1345,7 @@ private theorem evalVexRound_mem (w : VexWidth) (kind : SseRoundKind) (dst src1 
     (src2 : XmmRm) (imm : BitVec 8) (insnLen : Nat) (s : State) :
     (evalVexRound w kind dst src1 src2 imm insnLen s).state.mem = s.mem := by
   dsimp only [evalVexRound]; split; · rfl
+  split; · rfl
   cases kind with
   | roundss => cases readXmmRm32 s src2 insnLen <;> rfl
   | roundsd => cases readXmmRm64 s src2 insnLen <;> rfl
@@ -1321,6 +1357,7 @@ private theorem evalVexRound_mem (w : VexWidth) (kind : SseRoundKind) (dst src1 
 private theorem evalVcvtph2ps_mem (w : VexWidth) (dst : XmmReg) (src : XmmRm) (insnLen : Nat)
     (s : State) : (evalVcvtph2ps w dst src insnLen s).state.mem = s.mem := by
   dsimp only [evalVcvtph2ps]; split; · rfl
+  split; · rfl
   cases w with
   | w128 => cases readXmmRm64 s src insnLen <;> rfl
   | w256 => cases readXmmRm128 s src insnLen false <;> rfl
@@ -1329,6 +1366,7 @@ private theorem evalVexFma_mem (kind : FmaKind) (order : FmaOrder) (shape : FmaS
     (dst src1 : XmmReg) (src2 : XmmRm) (insnLen : Nat) (s : State) :
     (evalVexFma kind order shape dst src1 src2 insnLen s).state.mem = s.mem := by
   dsimp only [evalVexFma]; split; · rfl
+  split; · rfl
   cases shape with
   | ss => cases readXmmRm32 s src2 insnLen <;> rfl
   | sd => cases readXmmRm64 s src2 insnLen <;> rfl
@@ -1382,12 +1420,12 @@ private theorem evalVpclmulqdq_mem (w : VexWidth) (dst src1 : XmmReg) (src2 : Xm
 private theorem evalShaOp_mem (op : ShaOp) (dst : XmmReg) (src : XmmRm) (insnLen : Nat)
     (s : State) : (evalShaOp op dst src insnLen s).state.mem = s.mem := by
   dsimp only [evalShaOp]; split; · rfl
-  cases readXmmRm128 s src insnLen false <;> rfl
+  cases readXmmRm128 s src insnLen true <;> rfl
 
 private theorem evalSha1Rnds4_mem (dst : XmmReg) (src : XmmRm) (imm : BitVec 8) (insnLen : Nat)
     (s : State) : (evalSha1Rnds4 dst src imm insnLen s).state.mem = s.mem := by
   dsimp only [evalSha1Rnds4]; split; · rfl
-  cases readXmmRm128 s src insnLen false <;> rfl
+  cases readXmmRm128 s src insnLen true <;> rfl
 
 private theorem evalGf2p8Affine_mem (op : GfniAffineOp) (dst : XmmReg) (src : XmmRm)
     (imm : BitVec 8) (insnLen : Nat) (s : State) :
@@ -1663,8 +1701,9 @@ private theorem evalBitTest_write_footprint (op : BitTestOp) (sz : OpSize) (dst 
     | error msg => simp [hr] at hdiff
     | ok _ => simp only [hr] at hdiff; split at hdiff <;> simp at hdiff
   | mem addr =>
-    cases bit <;>
+    cases hseg : addr.seg <;> cases bit <;>
     · dsimp only at hdiff
+      simp only [hseg] at hdiff
       split at hdiff; · simp at hdiff
       rename_i oldVal hr
       cases op with
@@ -1683,7 +1722,7 @@ private theorem evalBitTest_write_footprint (op : BitTestOp) (sz : OpSize) (dst 
           refine ⟨_, sz.bytes, ?_, writeOpSize_cells_diff hw_eq hdiff⟩
           have hcr := readOpSize_some_canRead hr
           have hcw := writeOpSize_some_canWrite hw_eq
-          dsimp only [instEffectsBase]; simp only [bitTestMemAddr, memRmwEff, hcr, hcw, ↓reduceIte, List.mem_cons, true_or, or_true]
+          dsimp only [instEffectsBase]; simp only [bitTestMemAddr, hseg, memRmwEff, hcr, hcw, ↓reduceIte, List.mem_cons, true_or, or_true]
 
 private theorem evalCmpxchg_write_footprint (sz : OpSize) (dst src : RmOperand)
     (insnLen : Nat) (s : State) (a : BitVec 64)
@@ -1817,10 +1856,14 @@ public theorem execInstPure_write_footprint (inst : Instr) (insnLen : Nat) (s : 
   | signExt op =>
     cases op <;> (dsimp only [execInstPure, execInstWithSvc] at hdiff; simp at hdiff)
   | movzx _ _ _ _ | movsx _ _ _ _ | movsxd _ _ _ | jmpInd _ | ret _
-  | movdToXmm _ _ | movqToXmm _ _ | sseShuffle _ _ _ _ | sseShiftReg _ _ _
+  | movdToXmm _ _ | movqToXmm _ _ | sseShuffle _ _ _ _ | sseShiftReg _ _ _ =>
+    all_goals
+      dsimp only [execInstPure, execInstWithSvc] at hdiff
+      split at hdiff <;> simp at hdiff
   | cvtss2sd _ _ | cvtsd2ss _ _ =>
     all_goals
       dsimp only [execInstPure, execInstWithSvc] at hdiff
+      split at hdiff; · simp at hdiff
       split at hdiff <;> simp at hdiff
   | cmovcc _ _ _ _ =>
     dsimp only [execInstPure, execInstWithSvc] at hdiff
@@ -2237,12 +2280,11 @@ public theorem execInstPure_write_footprint (inst : Instr) (insnLen : Nat) (s : 
     · simp at hdiff
   | stmxcsr dst =>
     dsimp only [execInstPure, execInstWithSvc] at hdiff
-    cases hw : writeOpSize s.mem .D32 (evalAddr s dst insnLen) (s.mxcsr.zeroExtend 64) with
-    | none => simp [hw] at hdiff
-    | some m' =>
-      simp only [hw, evalResult_pure_mem, setRip_mem, setMem_mem] at hdiff
-      refine ⟨evalAddr s dst insnLen, 4, ?_, writeOpSize_cells_diff hw hdiff⟩
-      dsimp only [instEffectsBase]; simp [memWriteEff, writeOpSize_some_canWrite hw]
+    split at hdiff; · simp at hdiff
+    rename_i m' hw
+    simp only [evalResult_pure_mem, setRip_mem, setMem_mem] at hdiff
+    refine ⟨evalAddr s dst insnLen, 4, ?_, writeOpSize_cells_diff hw hdiff⟩
+    dsimp only [instEffectsBase]; simp [memWriteEff, writeOpSize_some_canWrite hw]
   | sseHalfMem op reg addr =>
     dsimp only [execInstPure, execInstWithSvc, evalSseHalfMem] at hdiff
     cases op with
@@ -2499,15 +2541,44 @@ public theorem execInstPure_write_footprint (inst : Instr) (insnLen : Nat) (s : 
       rename_i m' hgo
       simp only [evalResult_pure_mem, setRip_mem, setMem_mem] at hdiff
       dsimp only [instEffectsBase]; simp only [hc, ↓reduceIte, vexMaskmovStoreEff]
-      exact evalVexMaskmovStore_go_write_footprint w kind s (evalAddr s addr insnLen)
-        (readVexReg w mask s) (readVexReg w src s) a (w.bytes / kind.elemBytes) 0 s.mem m'
-        (Nat.sub_zero _) (fun _ => rfl) hgo hdiff
+      by_cases hact : vexMaskmovAnyActive (readVexReg w mask s) (kind.elemBytes * 8)
+          (w.bytes / kind.elemBytes) = true
+      · simp only [hact, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact evalVexMaskmovStore_go_write_footprint w kind s (evalAddr s addr insnLen)
+          (readVexReg w mask s) (readVexReg w src s) a (w.bytes / kind.elemBytes) 0 s.mem m'
+          (Nat.sub_zero _) (fun _ => rfl) hgo hdiff
+      · have hactF := Bool.eq_false_iff.mpr hact
+        have hzero : ∀ j, j < w.bytes / kind.elemBytes →
+            (readVexReg w mask s).getLsbD (j * (kind.elemBytes * 8) + kind.elemBytes * 8 - 1) = false := by
+          unfold vexMaskmovAnyActive at hactF
+          simp only [List.any_eq_false, List.mem_range] at hactF
+          intro j hj
+          have h := hactF j hj
+          cases hbit : (readVexReg w mask s).getLsbD (j * (kind.elemBytes * 8) + kind.elemBytes * 8 - 1) <;> simp_all
+        have hnoop : ∀ (k i : Nat) (m : Memory),
+            w.bytes / kind.elemBytes - i = k →
+            evalVexMaskmovStore.go (evalAddr s addr insnLen) (readVexReg w mask s)
+              (readVexReg w src s) kind.elemBytes (kind.elemBytes * 8)
+              (if kind.elemBytes == 4 then .D32 else .Q64)
+              (w.bytes / kind.elemBytes) i m = .ok m := by
+          intro k; induction k with
+          | zero =>
+            intro i m hk; have hge : ¬ (i < w.bytes / kind.elemBytes) := by omega
+            rw [evalVexMaskmovStore.go.eq_def]; simp [hge]
+          | succ k ih =>
+            intro i m hk; have hlt : i < w.bytes / kind.elemBytes := by omega
+            rw [evalVexMaskmovStore.go.eq_def]
+            simp only [hlt, ↓reduceDIte, hzero i hlt, Bool.false_eq_true, ↓reduceIte]
+            exact ih (i + 1) m (by omega)
+        rw [hnoop (w.bytes / kind.elemBytes) 0 s.mem (Nat.sub_zero _)] at hgo
+        injection hgo with hm; exact absurd (congrArg (fun mem => mem.cells a) hm.symm) hdiff
   | vcvtps2ph w dst src imm =>
     dsimp only [execInstPure, execInstWithSvc, evalVcvtps2ph] at hdiff
     cases hc : (s.cpu.avxEnabled && s.cpu.f16c) with
     | false => simp [hc] at hdiff
     | true =>
       simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hdiff
+      split at hdiff; · simp at hdiff
       cases w with
       | w128 =>
         cases dst with
@@ -2664,13 +2735,17 @@ public theorem execInstPure_write_footprint (inst : Instr) (insnLen : Nat) (s : 
         | reg _ => simp at hdiff
         | mem addr =>
           dsimp only at hdiff
-          split at hdiff
-          · simp at hdiff
-          · rename_i m' hw
-            simp only [evalResult_pure_mem, setRip_mem, setMem_mem] at hdiff
-            dsimp only [instEffectsBase]; simpa only [hc, ↓reduceIte] using
-              evexWriteMaskedMem_write_footprint op.subBytes op.maskElem mask false 0#64
-                addr _ insnLen s a hw hdiff
+          cases hcw : s.mem.canWrite (evalAddr s addr insnLen) op.subBytes with
+          | false => simp [hcw] at hdiff
+          | true =>
+            simp only [hcw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hdiff
+            split at hdiff
+            · simp at hdiff
+            · rename_i m' hw
+              simp only [evalResult_pure_mem, setRip_mem, setMem_mem] at hdiff
+              dsimp only [instEffectsBase]; simpa only [hc, hcw, ↓reduceIte] using
+                evexWriteMaskedMem_write_footprint op.subBytes op.maskElem mask false 0#64
+                  addr _ insnLen s a hw hdiff
   | evexCompressExpand isComp sz w dst src mask =>
     dsimp only [execInstPure, execInstWithSvc, evalEvexCompressExpand] at hdiff
     cases hc : evexCompressExpandEnabled sz w s.cpu with
@@ -2756,6 +2831,12 @@ public theorem nondetHwStep_preserves_mem_cpu_kmasks (inst : Instr) (insnLen : N
     exact ⟨rfl, rfl, rfl⟩
   | rdtscp =>
     rcases h with ⟨_, lo, hi, aux, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
+  | cpuid =>
+    rcases h with ⟨eax, ebx, ecx, edx, _, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
+  | xgetbv =>
+    rcases h with ⟨_, _, _, xcr0, _, rfl⟩
     exact ⟨rfl, rfl, rfl⟩
   | _ => cases h
 

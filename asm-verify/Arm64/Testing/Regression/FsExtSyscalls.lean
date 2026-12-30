@@ -210,7 +210,7 @@ def checkOpenat2 : Bool :=
      { start := BitVec.ofNat 64 USER_VA_LIMIT, perm := .rw, bytes := openHowBytes 0#64 0#64 0#64 },
      { start := 0x91000#64 + 24#64, perm := .rw, bytes := List.replicate 7 0#8 ++ [0x01#8] }]
   let fsBase := withStdio
-    (({ umask := 0o027#16 } : FsState)
+    ((({} : FsState).setUmask 0o027#16)
       |>.setEntry ["outside.txt"] (some (.file [0x99#8]))
       |>.setEntry ["sub"] (some .dir)
       |>.setEntry ["sub", "file.txt"] (some (.file [0x61#8, 0x62#8]))
@@ -354,7 +354,7 @@ def checkPwriteAndFsync : Bool :=
   let opIno   := (fsBase.tree.lookupName ["op.bin"]).getD 0
   let subIno  := (fsBase.tree.lookupName ["sub"]).getD 0
   let (t1, memIno) := fsBase.tree.allocInode { mode := 0o600#16, content := .file [0x11#8] }
-  let fs0 := ({ fsBase with tree := t1 })
+  let fs0 := (fsBase.setTree t1)
     |>.setFd 3#64 (some { ino := dataIno, accMode := .rdwr, offset := 1, kind := .localFile })
     |>.setFd 4#64 (some { ino := dataIno, accMode := .wronly, append := true, offset := 0, kind := .localFile })
     |>.setFd 5#64 (some { ino := opIno, accMode := .rdwr, offset := 0, kind := .localFile })
@@ -371,9 +371,9 @@ def checkPwriteAndFsync : Bool :=
   let sLimBlk : State :=
     { sLimIgn with os := sLimIgn.os.setSigMask (1#64 <<< 24) }
   let sStdReg : State :=
-    { s0 with os := s0.os.setFs { s0.fs with stdoutKind := .regFile } }
+    { s0 with os := s0.os.setFs (s0.fs.setStdoutKind .regFile) }
   let sStdTty : State :=
-    { s0 with os := s0.os.setFs { s0.fs with stdoutKind := .tty } }
+    { s0 with os := s0.os.setFs (s0.fs.setStdoutKind .tty) }
   let b0 := mem0.read8 bufAddr
   let b1 := mem0.read8 (bufAddr + 1#64)
   -- `pwrite64`
@@ -475,7 +475,7 @@ def checkFtruncateAndFallocate : Bool :=
   let opIno  := (fsBase.tree.lookupName ["op.bin"]).getD 0
   let subIno := (fsBase.tree.lookupName ["sub"]).getD 0
   let (t1, memIno) := fsBase.tree.allocInode { mode := 0o600#16, content := .file [0xaa#8, 0xbb#8] }
-  let fs0 := ({ fsBase with tree := t1 })
+  let fs0 := (fsBase.setTree t1)
     |>.setFd 3#64 (some { ino := fIno, accMode := .rdwr, offset := 3, kind := .localFile })
     |>.setFd 4#64 (some { ino := fIno, accMode := .rdonly, offset := 0, kind := .localFile })
     |>.setFd 5#64 (some { ino := opIno, accMode := .rdwr, offset := 0, kind := .localFile })
@@ -487,7 +487,7 @@ def checkFtruncateAndFallocate : Bool :=
   let sLimDfl : State := { s0 with os := { s0.os with rlimits := { rlimFsize := some 8 } } }
   let sLimIgn : State := { sLimDfl with os := sLimDfl.os.setSigAction 25#32 { handler := 1#64 } }
   let sLimSmall : State := { s0 with os := { s0.os with rlimits := { rlimFsize := some 3 } } }
-  let sStdTty : State := { s0 with os := s0.os.setFs { s0.fs with stdoutKind := .tty } }
+  let sStdTty : State := { s0 with os := s0.os.setFs (s0.fs.setStdoutKind .tty) }
   -- `ftruncate`
   let sTrShrink  := callSyscall6 s0        SYS_FTRUNCATE 3#64 2#64 0#64 0#64 0#64 0#64
   let sTrExtend  := callSyscall6 sTrShrink SYS_FTRUNCATE 3#64 4#64 0#64 0#64 0#64 0#64
@@ -626,7 +626,7 @@ def checkStatx : Bool :=
   let aIno    := (fsBase.tree.lookupName ["sub", "a.txt"]).getD 0
   let lIno    := (fsBase.tree.lookupName ["sub", "l.lnk"]).getD 0
   let (t1, memIno) := fsBase.tree.allocInode { mode := 0o600#16, content := .file [0x55#8, 0x66#8] }
-  let fs0 := ({ fsBase with tree := t1 })
+  let fs0 := (fsBase.setTree t1)
     |>.setFd 3#64 (some { ino := aIno, accMode := .rdonly, kind := .localFile })
     |>.setFd 4#64 (some { ino := subIno, accMode := .rdonly, kind := .localDir })
     |>.setFd 5#64 (some { ino := lIno, accMode := .rdonly, kind := .oPath })
@@ -819,7 +819,7 @@ def checkNameiAndReadlinkat : Bool :=
      { start := rlBuf,     perm := .rw, bytes := List.replicate 16 0xaa#8 },
      { start := stBuf,     perm := .rw, bytes := List.replicate 256 0xbb#8 }]
   let fsBase := withStdio
-    (({ umask := 0o022#16 } : FsState)
+    ((({} : FsState).setUmask 0o022#16)
       |>.setEntry ["dirA"] (some .dir)
       |>.setEntry ["dirA", "child.txt"] (some (.file [0x77#8]))
       |>.setEntry ["emptydir"] (some .dir)
@@ -830,7 +830,7 @@ def checkNameiAndReadlinkat : Bool :=
   let fs0 := (fsBase.setFd 3#64 (some { ino := origIno, accMode := .rdwr, kind := .localFile }))
     |>.setFd 4#64 (some { ino := rootInodeId, accMode := .rdonly, kind := .localDir })
   let s0 : State := { pc := 0x1000#64, mem := mem0, os := { fs := fs0 } }
-  let sInDirA : State := { pc := 0x1000#64, mem := mem0, os := { fs := { fs0 with cwd := dirAIno } } }
+  let sInDirA : State := { pc := 0x1000#64, mem := mem0, os := { fs := fs0.setCwd dirAIno } }
   let rmDirFlag : BitVec 64 := AT_REMOVEDIR_W32.zeroExtend 64
   let noRepFlag : BitVec 64 := RENAME_NOREPLACE_W32.zeroExtend 64
   -- 1. `mkdirat`
@@ -1049,7 +1049,7 @@ def checkChmodAndUtimensat : Bool :=
   let fIno   := (fsBase.tree.lookupName ["f.bin"]).getD 0
   let subIno := (fsBase.tree.lookupName ["sub"]).getD 0
   let (t1, memIno) := fsBase.tree.allocInode { mode := 0o600#16, content := .file [0x02#8] }
-  let fs0 := ({ fsBase with tree := t1 })
+  let fs0 := (fsBase.setTree t1)
     |>.setFd 3#64 (some { ino := fIno, accMode := .rdwr, kind := .localFile })
     |>.setFd 4#64 (some { ino := subIno, accMode := .rdonly, kind := .localDir })
     |>.setFd 5#64 (some { ino := memIno, accMode := .rdwr, kind := .memfd })
@@ -1197,13 +1197,13 @@ def checkInodeCwdRawBytesTrailingSlashAndNameiDac : Bool :=
   let roDirIno  := (fsBase.tree.lookupName ["rodir"]).getD 0
   let tRo := fsBase.tree.setInode roDirIno (some { mode := 0o555#16, content := .dir })
   let fs0 : FsState :=
-    ({ fsBase with tree := tRo })
+    (fsBase.setTree tRo)
       |>.setFd 3#64 (some { ino := rootInodeId, accMode := .rdonly, kind := .localDir })
       |>.setFd 4#64 (some { ino := goneIno, accMode := .rdonly, kind := .localDir })
       |>.setFd 5#64 (some { ino := rawDirIno, accMode := .rdonly, kind := .localDir })
   let s0 : State := { pc := 0x1000#64, mem := mem0, os := { fs := fs0 } }
   -- 1. `InodeId` `cwd` survives renaming parent `"p1"` -> `"p2"`; `fchdir` on unlinked `"gone"` succeeds.
-  let sInInner : State := { s0 with os := s0.os.setFs { fs0 with cwd := innerIno } }
+  let sInInner : State := { s0 with os := s0.os.setFs (fs0.setCwd innerIno) }
   let sRnParent := callSyscall6 sInInner SYS_RENAMEAT2 3#64 pParent1 3#64 pParent2 0#64 0#64
   let sOpenRel  := callSyscall6 sRnParent SYS_OPENAT atFdcwd64 pLeaf 0#64 0#64 0#64 0#64
   -- Plain absolute lookups fail closed: `FsTree` models only the initial working-directory subtree.
@@ -1301,16 +1301,19 @@ theorem execFchmodat_ignores_x3 (s : State) (v : BitVec 64) :
     validating `dfd` (`X0`), `pathname` (`X1`), or `flags` (`X3`). -/
 theorem execUtimensat_both_omit_shortcircuit (s : State)
     (hnn : s.readReg64 .x2 ≠ 0#64)
-    (hwrap : (s.readReg64 .x2).toNat + 32 ≤ 2 ^ 64)
+    (hwrap : (s.readReg64 .x2).toNat + 32 ≤ USER_VA_LIMIT)
     (sec0 sec1 : BitVec 64)
     (ht0 : readTimespec s.mem (s.readReg64 .x2) = .ok (sec0, UTIME_OMIT))
     (ht1 : readTimespec s.mem (s.readReg64 .x2 + 16#64) = .ok (sec1, UTIME_OMIT)) :
     execUtimensat s = (s.writeReg64 .x0 0#64).advancePC := by
   unfold execUtimensat AsmCore.execUtimensat
   dsimp only [arm64Abi, arm64Args, applySyscallResult]
+  have hlim : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := by decide
+  have hwrap16 : (s.readReg64 .x2).toNat + 16 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat := by omega
+  have hwrap32 : (s.readReg64 .x2).toNat + 32 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat := by omega
   have hbeq : (s.readReg64 .x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hnn
-  simp only [hbeq, Bool.false_eq_true, ↓reduceIte, ht0, ht1, decide_eq_true hwrap,
-    Bool.not_true, beq_self_eq_true, Bool.and_self]
+  simp only [hbeq, Bool.false_eq_true, ↓reduceIte, decide_eq_true hwrap16, decide_eq_true hwrap32,
+    Bool.not_true, ht0, ht1, beq_self_eq_true, Bool.and_self]
   rfl
 
 /-- `pwrite64(2)` checks `pos < 0` (`X3 < 0`, signed 64-bit) before looking up `fd` (`X0`),
@@ -1442,7 +1445,7 @@ def checkFchdirSuite : Bool :=
   -- non-searchable directory inode (`0o644`, missing `S_IXUSR`).
   let (tUnlinked, unlinkedDirIno) := fsBase.tree.allocInode { mode := 0o755#16, content := .dir }
   let (tNoExec, noExecDirIno) := tUnlinked.allocInode { mode := 0o644#16, content := .dir }
-  let fs0 := ({ fsBase with tree := tNoExec })
+  let fs0 := (fsBase.setTree tNoExec)
     |>.setFd 0#64 (some { accMode := .rdonly, kind := .stdio })
     |>.setFd 3#64 (some { ino := subIno, accMode := .rdonly, kind := .localDir })
     |>.setFd 4#64 (some { ino := subIno, accMode := .rdonly, kind := .oPath })
@@ -1455,7 +1458,7 @@ def checkFchdirSuite : Bool :=
     |>.setFd 11#64 (some { ino := 0, accMode := .rdonly, kind := .custom 0 })
     |>.setFd 12#64 (some { ino := noExecDirIno, accMode := .rdonly, kind := .localDir })
   let os0 : LinuxOsState := { fs := fs0 }
-  let fsClosedStdio := { fs0 with stdioClosed := 1#3 }.setFd 0#64 none
+  let fsClosedStdio := (fs0.setStdioClosed 1#3).setFd 0#64 none
   let sLocalDir := execFchdir (mkState os0 3#64)
   let sOpathDir := execFchdir (mkState os0 4#64)
   let sRegFile := execFchdir (mkState os0 5#64)
@@ -1509,7 +1512,94 @@ theorem execUmask_masks_to_irwxugo (s : State) :
     ((execUmask s).os.fs.umask &&& ~~~S_IRWXUGO) = 0#16 ∧
     (execUmask s).readReg64 .x0 = s.os.fs.umask.zeroExtend 64 := by
   refine ⟨rfl, bv16_and_irwxugo_not _, ?_⟩
-  simp [execUmask, AsmCore.execUmask, applySyscallResult, AsmCore.SyscallResult.retVal,
+  simp [execUmask, AsmCore.execUmask, AsmCore.SyscallResult.retVal,
     CpuState.readReg64, RegFile.read, RegFile.write]
+
+/-- Regression check: renaming a directory across different parents invalidates cached
+    `dirSnapshot` entries on any open `dirfd` for the moved directory inode so subsequent
+    `getdents64` traps instead of returning a stale `..` parent inode, while rewinding via
+    `lseek(0)` rebuilds the snapshot with the new parent inode; a same-parent rename preserves
+    the moved directory's snapshot. -/
+def checkCrossParentDirRenameInvalidatesSnapshot : Bool :=
+  let pSrcSub : BitVec 64 := 0x60000#64
+  let pDstSub : BitVec 64 := 0x60020#64
+  let pSameSub : BitVec 64 := 0x60040#64
+  let dentBuf : BitVec 64 := 0x62000#64
+  let memStrs := memOfRegions
+    [{ start := pSrcSub,  perm := .rw, bytes := cstrBytes "src/sub" },
+     { start := pDstSub,  perm := .rw, bytes := cstrBytes "dst/sub" },
+     { start := pSameSub, perm := .rw, bytes := cstrBytes "src/sub2" }]
+  let mem0 := withRwRange memStrs 0x62000 0x620ff 0#8
+  let fsBase := withStdio
+    (({} : FsState)
+      |>.setEntry ["src"] (some .dir)
+      |>.setEntry ["src", "sub"] (some .dir)
+      |>.setEntry ["src", "sub", "f.txt"] (some (.file [0x41#8]))
+      |>.setEntry ["dst"] (some .dir))
+  let subIno := (fsBase.tree.lookupName ["src", "sub"]).getD 0
+  let dstIno := (fsBase.tree.lookupName ["dst"]).getD 0
+  let fs0 := fsBase.setFd 4#64 (some { ino := subIno, accMode := .rdonly, kind := .localDir })
+  let s0 : State := { pc := 0x1000#64, mem := mem0, os := { fs := fs0 } }
+  -- Read first record (`.`) only so `dirSnapshot` is cached and `..` is still unread.
+  let sPg1 := callSyscall6 s0 SYS_GETDENTS64 4#64 dentBuf 24#64 0#64 0#64 0#64
+  -- Cross-parent rename `"src/sub"` -> `"dst/sub"`: must invalidate `subIno`'s snapshot.
+  let sCrossRen := callSyscall6 sPg1 SYS_RENAMEAT2 atFdcwd64 pSrcSub atFdcwd64 pDstSub 0#64 0#64
+  let sCrossTrap := callSyscall6 sCrossRen SYS_GETDENTS64 4#64 dentBuf 128#64 0#64 0#64 0#64
+  -- Rewinding `lseek(0)` recovers and reports `..` with `dstIno`.
+  let sRew := callSyscall6 sCrossRen SYS_LSEEK 4#64 0#64 0#64 0#64 0#64 0#64
+  let sRecov := callSyscall6 sRew SYS_GETDENTS64 4#64 dentBuf 128#64 0#64 0#64 0#64
+  let expDot := expectedDirent64Bytes (BitVec.ofNat 64 subIno) 1#64 DT_DIR [0x2e#8]
+  let expNewDot2 := expectedDirent64Bytes (BitVec.ofNat 64 dstIno) 2#64 DT_DIR [0x2e#8, 0x2e#8]
+  -- Same-parent rename `"src/sub"` -> `"src/sub2"` keeps `..` unchanged and preserves the snapshot.
+  let sSameRen := callSyscall6 sPg1 SYS_RENAMEAT2 atFdcwd64 pSrcSub atFdcwd64 pSameSub 0#64 0#64
+  let sSameCont := callSyscall6 sSameRen SYS_GETDENTS64 4#64 dentBuf 128#64 0#64 0#64 0#64
+  sPg1.status == .Running && sPg1.readReg64 .x0 == 24#64 &&
+  sCrossRen.status == .Running && sCrossRen.readReg64 .x0 == 0#64 &&
+  isExceptionStatus sCrossTrap.status &&
+  sRecov.status == .Running &&
+  sRecov.mem.readBytes dentBuf (expDot.length + expNewDot2.length) == expDot ++ expNewDot2 &&
+  sSameRen.status == .Running && sSameRen.readReg64 .x0 == 0#64 &&
+  sSameCont.status == .Running && sSameCont.readReg64 .x0 != 0#64
+
+theorem renameat_cross_parent_invalidates_moved_dir_snapshot_ok :
+    checkCrossParentDirRenameInvalidatesSnapshot = true := by
+  decide +kernel
+
+/-- FS-#5 & FS-#8: `newfstatat(fd, NULL, &st, AT_EMPTY_PATH)` succeeds via `execFstat` (writing the
+    identical 128-byte AArch64 `struct stat`), and a partially-writable `statbuf` (first byte
+    writable, full 128 bytes not writable) traps fail-closed in both `fstat` and `newfstatat`. -/
+def checkNewfstatatNullEmptyPathAndPartialFault : Bool :=
+  let pathPtr : BitVec 64 := 0x60000#64
+  let fullBuf : BitVec 64 := 0x62000#64
+  let partBuf : BitVec 64 := 0x64000#64
+  let unmapBuf : BitVec 64 := 0x70000#64
+  let payload : List (BitVec 8) := [0x68#8, 0x65#8, 0x6c#8, 0x6c#8, 0x6f#8]
+  let fsBase := withStdio (({} : FsState).setEntry ["hello.txt"] (some (.file payload)))
+  let fileIno := (fsBase.tree.lookupName ["hello.txt"]).getD 0
+  let fs0 := fsBase.setFd 4#64 (some { ino := fileIno, accMode := .rdonly, kind := .localFile })
+  let m0 := memOfRegions [{ start := pathPtr, perm := .rw, bytes := cstrBytes "hello.txt" }]
+  let mFull := withRwRange m0 0x62000 0x620ff 0#8
+  let mPart := withRwRange mFull 0x64000 0x6403f 0#8
+  let s0 : State := { pc := 0x1000#64, mem := mPart, os := { fs := fs0 } }
+  -- FS-#5: newfstatat(4, NULL, fullBuf, AT_EMPTY_PATH) matches fstat(4, fullBuf)
+  let sFstat := callSyscall6 s0 SYS_FSTAT 4#64 fullBuf 0#64 0#64 0#64 0#64
+  let sNullAt := callSyscall6 s0 SYS_NEWFSTATAT 4#64 0#64 fullBuf (AT_EMPTY_PATH_W32.zeroExtend 64) 0#64 0#64
+  -- FS-#8: partial-fault statbuf traps fail-closed; fully unmapped statbuf returns -EFAULT
+  let sFstatPart := callSyscall6 s0 SYS_FSTAT 4#64 partBuf 0#64 0#64 0#64 0#64
+  let sNewfPart := callSyscall6 s0 SYS_NEWFSTATAT atFdcwd64 pathPtr partBuf 0#64 0#64 0#64
+  let sFstatUnmap := callSyscall6 s0 SYS_FSTAT 4#64 unmapBuf 0#64 0#64 0#64 0#64
+  let sNewfUnmap := callSyscall6 s0 SYS_NEWFSTATAT atFdcwd64 pathPtr unmapBuf 0#64 0#64 0#64
+  sFstat.status == .Running && sFstat.readReg64 .x0 == 0#64 &&
+  sNullAt.status == .Running && sNullAt.readReg64 .x0 == 0#64 &&
+  sNullAt.mem.readBytes fullBuf 128 == sFstat.mem.readBytes fullBuf 128 &&
+  sNullAt.mem.read64 (fullBuf + 48#64) == 5#64 &&
+  sFstatPart.status == .Exception "unmodeled fstat partial-fault statbuf" &&
+  sNewfPart.status == .Exception "unmodeled newfstatat partial-fault statbuf" &&
+  sFstatUnmap.status == .Running && sFstatUnmap.readReg64 .x0 == EFAULT_RET &&
+  sNewfUnmap.status == .Running && sNewfUnmap.readReg64 .x0 == EFAULT_RET
+
+theorem newfstatat_null_empty_path_and_partial_fault_ok :
+    checkNewfstatatNullEmptyPathAndPartialFault = true := by
+  decide +kernel
 
 end Arm64.Testing.Regression.FsExtSyscalls

@@ -12,6 +12,7 @@ module
 public import ProofLib.Core.V5.CorePureEval
 public import ProofLib.Core.V5.Helpers
 public import ProofLib.Core.V5.MidProg.Semantics
+public import ProofLib.Core.V5.MidProg.Concurrent
 public import ProofLib.Core.V5.MidProg.Rules
 public import ProofLib.Core.V5.MidProg.Tactics
 public import ProofLib.Core.V5.MidProg.TracedRules

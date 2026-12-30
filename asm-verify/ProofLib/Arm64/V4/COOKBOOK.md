@@ -1,9 +1,9 @@
 # ProofLib V4 AArch64 Cookbook (`ProofLib/Arm64/V4/`) — Legacy Maintenance Reference
 
 > [!CAUTION]
-> **Deprecated — Legacy Maintenance Only:** **Shallow V4** (`Origins`/`MemState`/`WorldState`/`v4_vcgen`) is **deprecated for all new proofs** (`2.00×` V2 spend and `1.31×` slower Lean builds in clean-room evals).
-> - For **new ARM64 production proofs**, use **ProofLib V2** ([`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md) — ARM64 production default through V5 Iter-2).
-> - For **new IR proofs** (`.erased` scalar FP raw islands, scalar loops, NEON SIMD; planned target scope includes x86-64 and `.traced` CT), use **ProofLib V5** Tier 0 (`MidProg`) + Tier 1 (`Mem2Reg` + `BufReaches`) ([`ProofLib/Arm64/V5/COOKBOOK.md`](../V5/COOKBOOK.md)). For current `.traced` CT proofs today, use [`ProofLib/Arm64/Effects/README.md`](../Effects/README.md) (`CtFnSpecAt` / `WpAtEff`) or [Recipe 5](#recipe-5-constant-time--memory-bound-proofs-leakmodeltraced) (`Arm64CtBridge` / `v4_ct_call`) until V5 `.traced` tactics and bridges land.
+> **Deprecated — Legacy Maintenance Only:** **Shallow V4** (`Origins`/`MemState`/`WorldState`) is **deprecated for all new proofs** (`2.00×` V2 spend and `1.31×` slower Lean builds in clean-room evals).
+> - For **new ARM64 production proofs**, use **ProofLib V2** ([`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md) — ARM64 production default through V5 Iter-3).
+> - For **new IR proofs** (`.erased` scalar FP raw islands, scalar loops, NEON SIMD, experimental `.traced` CT via [`Arm64/V5/Arm64CtBridge.lean`](../V5/Arm64CtBridge.lean), and experimental x86-64 in [`ProofLib/X86/README.md`](../../X86/README.md)), use **ProofLib V5** Tier 0 (`MidProg`) + Tier 1 (`Mem2Reg` + `BufReaches`) ([`ProofLib/Arm64/V5/COOKBOOK.md`](../V5/COOKBOOK.md)). For `.traced` CT proofs, use [`Arm64/V5/Arm64CtBridge.lean`](../V5/Arm64CtBridge.lean), [`ProofLib/Arm64/Effects/README.md`](../Effects/README.md) (`CtFnSpecAt` / `WpAtEff`), or legacy [Recipe 5](#recipe-5-constant-time--memory-bound-proofs-leakmodeltraced) (`Arm64CtBridge` / `v4_ct_call`).
 > - Existing compiled V4 proofs remain intact and compose with V2 and V5 over `FnSpecAt`/`AbiCallOk` (zero new V4 migrations). The recipes below are preserved solely as a reference for maintaining already-landed V4 proofs.
 
 Worked legacy maintenance recipes for compiled Linux AArch64 functions verified with ProofLib V4 ([`ProofLib.Arm64.V4`](../V4.lean), [`Upper.lean`](Upper.lean), [`Arm64ShallowBridges.lean`](Arm64ShallowBridges.lean), [`Arm64ErasedBridges.lean`](Arm64ErasedBridges.lean), [`ProofLib/Core/V4`](../../Core/V4/README.md); `Role::Proof`, `0 TCB`). See `AGENT_MEMORY.md` for the legacy cheatsheet and error→fix table, and [`README.md`](README.md) for backend architecture.
@@ -19,12 +19,12 @@ Worked legacy maintenance recipes for compiled Linux AArch64 functions verified 
 | Scenario (Existing V4 Proofs Only) | Jump to |
 |---|---|
 | **Multi-buffer, callee calls, or stateful functions (Legacy Shallow)**: `Origins` / `MemState` + `CallSummary` / `WorldCallSummary` + `InstOk` + `WorldState` / `FdTable` / `LinuxSyscalls` + `Arm64ShallowBridges` + `v4_call_with` / `v4_frame` / `v4_origin_rw` | **[Recipe 1](#recipe-1-legacy-shallow-codeatom-proof-origins--callsummary--worldstate)** |
-| **Multi-exit loops (`RegionLiftTerm`), flat CFG tables (`v4_cfg_cases`/`v4_vcgen`), `v4_state_simp`, `UninitRegion`, or raw slab/allocator pointer math (`FlatFallback`)**: `fnSpecAt_of_cfgTable_*`, `wpFnTerm_of_cfgTable*`, `v4_cfg_cases`, `v4_vcgen`, `v4_state_simp`, `regionLiftTerm_tailrec_loop`, `regionLiftTerm_arm64_{single_block,loop}`, `regionLiftTerm_then{,_link}`, `fnSpecAt_of_regionLiftTerm_*`, `wpOps_materialize_uninit`, `wpOps_cons_{load,store}_slab_erased`, `arm64Wp{Fn,Block}Term_of_flatFallback_*` | **[Recipe 2](#recipe-2-multi-exit-regionliftterm-loops--flatfallback-slab-interop)** |
+| **Multi-exit loops (`RegionLiftTerm`), flat CFG tables, `UninitRegion`, or raw slab/allocator pointer math (`FlatFallback`)**: `fnSpecAt_of_cfgTable_*`, `wpFnTerm_of_cfgTable*`, `regionLiftTerm_tailrec_loop`, `regionLiftTerm_arm64_{single_block,loop}`, `regionLiftTerm_then{,_link}`, `fnSpecAt_of_regionLiftTerm_*`, `wpOps_materialize_uninit`, `wpOps_cons_{load,store}_slab_erased`, `arm64Wp{Fn,Block}Term_of_flatFallback_*` | **[Recipe 2](#recipe-2-multi-exit-regionliftterm-loops--flatfallback-slab-interop)** |
 | **Direct `tools/vdec` emission into `.gitignore`d `Generated/`** (also used by ProofLib V5): `Proofs/Build/decompile.toml` (`v4_atom_bridge = true`, `v4_no_tpidr = true`, `v4_emit_with = true`, `v4_l2 = true`, `shards = N`), `ensureDecompiles`, `no-committed-v4-ir` lint | **[Recipe 3](#recipe-3-direct-toolsvdec-emission-to-gitignored-generated-v4_atom_bridge--true)** |
 | **Tiny scalar/register-only leaves (flat `wp_erased_*` without `Shallow`), stack allocas (`wp_alloca_reclaim`), TLS, & pure `Op.isaRaw` islands** | **[Recipe 4](#recipe-4-flat-wp_erased_-escape-hatch-allocas-tls--raw-islands)** |
 | **Constant-time (`CtFnSpecAt` / `Specs.Dsl.Ct`) and/or `memAccessBytes` bounds** (`.traced`, `FEAT_DIT`, `CtCallSummary`, `v4_ct_call`) | **[Recipe 5](#recipe-5-constant-time--memory-bound-proofs-leakmodeltraced)** |
 | **Custom `CallConv` profiles & hand-written `.S` kernels / multi-SP prologues** | **[Recipe 6](#recipe-6-callconv-profiles--custom-s-kernels)** |
-| **Orthogonal heap-budget reasoning (`AllocModel`, `MallocngBudgetIface`/`MallocngOomIface`, & `origin_budget_solve`)** | **[Recipe 7](#recipe-7-orthogonal-heap-budgets-allocmodel-mallocng-adapters--origin_budget_solve)** |
+| **Orthogonal heap-budget reasoning (`AllocModel` & `Mallocng` adapters)** | **[Recipe 7](#recipe-7-orthogonal-heap-budgets-allocmodel--mallocng-adapters)** |
 
 ---
 
@@ -225,27 +225,24 @@ refine wpOps_cons_store_shallow_erased (w := .w64) (s := Slice.fullOrigin oid 8)
 -- Absorb tombstoned origin back into surrounding slab via `Shallow.interp_free_absorb`
 ```
 
-### 2.3 Flat CFG Invariant Tables (`v4_cfg_cases`), Shallow VCGen (`v4_vcgen`), Pointer-Cached State Folding (`v4_state_simp`), & Ghost-Update `tailrec_loop`
+### 2.3 Flat CFG Invariant Tables & Ghost-Update `tailrec_loop`
 
-*(High-level designs adopted cleanly from Kraken [`AeneasVerif/kraken`] and re-implemented from scratch over ProofLib V4's `IpmLogic` and Knaster-Tarski `wpBlockTerm`, `0` TCB.)*
-
-- **Flat CFG invariant tables (`fnSpecAt_of_cfgTable_*`, `wpFnTerm_of_cfgTable{,_blocks,_wf,_sep}`, `regionLiftTerm_of_cfgTable*`) + `v4_cfg_cases`:** For multi-loop, nested-loop, diamond-join, switch-dispatcher, or irreducible CFGs, replace nested `regionLiftTerm_seq`/`regionLiftTerm_loop` combinators with a single flat invariant table `T : BlockId → List Val → WorldState S → Prop` and variant `μ` (either `Nat` or any `WellFounded` relation `R`, e.g., `Prod.Lex` for nested loops). Call `v4_cfg_cases` (or `v4_cfg_cases [0, 1, ...]`) to split the universal block obligation into one independent tagged subgoal `case block_<id>` per block/cutpoint; non-cutpoint straight-line blocks are stepped inline automatically.
-- **Automated Shallow basic-block VCGen (`v4_vcgen [h₁, ...]`):** Inside each block VC, `v4_vcgen` enters the block (L2-aware), collapses `Op.pure` prefixes in `O(1)`, automatically steps Shallow `Op.load`/`Op.store` directly over `Shallow.interp`/`Shallow.interpWorld` (using local or hint `Resolves`/`Writable`/`WellSized` proofs), splits `condBr`, folds updated states via `v4_state_simp`, and dispatches CFG-table `hJump`/`hExit` edges — leaving only pure invariant and measure VCs.
-- **Pointer-cached `Sym.Simp` state folding (`v4_state_simp [extra,*] (at loc)?` & `@[v4_state_simp_rule]`):** Normalizes stacked `MemState` (`writeOrigin_writeOrigin_self`, `writeSlice_writeSlice_self`, `storeVal_storeVal_self`, read-after-write, `origins`, `liveBytes`/`liveCount`), `WorldState`, `FdTable`, `Val`/`Slice`, and `BitVec` pointer offsets (`(p + a) + b = p + (a + b)`) bottom-up in `O(N)` over Lean 4's maximally shared `Sym.Simp` DAG without unfolding `interp`/`wp*`/`V4Fn`. Runs automatically inside `v4_vcgen` and can replace `v4_origin_rw` on new stacked-update proofs.
+- **Flat CFG invariant tables (`fnSpecAt_of_cfgTable_*`, `wpFnTerm_of_cfgTable{,_blocks,_wf,_sep}`, `regionLiftTerm_of_cfgTable*`):** For multi-loop, nested-loop, diamond-join, switch-dispatcher, or irreducible CFGs, replace nested `regionLiftTerm_seq`/`regionLiftTerm_loop` combinators with a single flat invariant table `T : BlockId → List Val → WorldState S → Prop` and variant `μ` (either `Nat` or any `WellFounded` relation `R`, e.g., `Prod.Lex` for nested loops), stepping each block with `wp_erased_*`.
 - **Closed-first, fuel-bounded separation cancellation (`v4_frame` / `v4_call_with`):** Cancels all closed (`!hasExprMVar`) clauses with fuel-bounded `matchClosedAtom (fuel := 2)` before touching metavariables (`?F`) and without unfolding opaque heads (`Shallow.interp`, `FlatSlab.interp`, `uninitRegionState`, `ptsTo`, `wp*`).
 - **Ghost-update `tailrec_loop` (`regionLiftTerm_tailrec_loop{,_wf}`, `wpBlockTerm_tailrec_loop`):** For suffix-fold streaming loops (parsers, hashes, reductions), thread a ghost state `g ↦ g'` with a 1-step suffix-update implication `onExit g' → onExit g` instead of manual accumulator invariants.
 
-Compiled regression tests: `widgetCfgTableLoop_fnSpecAt` in [`ShallowCookbookTests.lean`](../Testing/V4/ShallowCookbookTests.lean) and [`KrakenAutomationTests.lean`](../../Core/Testing/V4/KrakenAutomationTests.lean).
+Compiled regression test: `widgetCfgTableLoop_fnSpecAt` in [`ShallowCookbookTests.lean`](../Testing/V4/ShallowCookbookTests.lean).
 
 ```lean
--- Flat CFG table + `v4_cfg_cases` + `v4_vcgen` on Arm64 `FnSpecAt` (zero nested `RegionView`s):
+-- Flat CFG table + `wp_erased_*` on Arm64 `FnSpecAt` (zero nested `RegionView`s):
 refine fnSpecAt_of_cfgTable_mem_abiNoTpidr_noAllocas
   (pre := pre0) [0, 1, 2, 3] T μ (callConvToCallSig?_aapcs64C 2 1 16) hLower hPack
   (by decide) hInit ?_
-intro args0 ab stInit ⟨hArgs0, hStInit⟩
-v4_cfg_cases
+intro args0 ab stInit ⟨hArgs0, hStInit⟩ b hb args w F m hInv hMeas hJump
+simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+rcases hb with rfl | rfl | rfl | rfl
 · rcases hInv with ⟨rfl, n, bad, rfl⟩
-  v4_vcgen                -- enters block 0, steps pure/load/store, splits condBr, dispatches hJump
+  wp_erased_steps; wp_erased_split hCond
   · ...
 · ...
 ```
@@ -300,7 +297,6 @@ One-off CLI invocation (always targeting `.gitignore`d `Generated/`):
 - **Fast L2 block reduction (`v4_reduce_l2_block` / `L2.raiseBlock_eq` & `wp_erased_{enter_l2,steps_l2,steps_block}`)**: When opening a raised L2 block (`(raiseFn .erased fn hints).blocks[bid]? = some blk`), use `v4_reduce_l2_block` (which leverages the `countStores = 0` shortcut in `L2.raiseBlock_eq` to avoid quadratic `rfl` kernel reduction), or enter/step directly with `wp_erased_enter_l2` / `wp_erased_steps_l2` / `wp_erased_steps_block` (the latter stops cleanly at `wpTerm`). Explicit `wp_erased_term` and `wp_erased_split` directly reduce `Expr.proj` on `(L2.dceBlock ...).term` and auto-discharge empty `wpOps ... []`.
 - **Namespace disambiguation (`ProofLib.Arm64.V4.ErasedSteps`)**: Legacy low-level steppers in `Arm64ErasedSteps.lean` live under `ProofLib.Arm64.V4.ErasedSteps`, so importing `Arm64ErasedSteps` alongside `Arm64WpSteps` never causes ambiguous-identifier collisions.
 - **Large atoms (`> 150` instructions)**: set `shards = 4` (up to `32–50` for 300+ block functions) in `decompile.toml` so `decide +kernel` stays `< 2–4 GiB` RSS and edits to WP proofs never re-run `decide +kernel`.
-- **No-committed-IR lint (`no-committed-v4-ir`)**: `repo-lints` / `check-trust-guards` / `pre-push-check` enforce a strictly shrink-only allowlist (`scripts/ci/committed-v4-ir-allowlist.txt`) forbidding any new `Arm64AtomHints`/`CpsAtomHints`/`V4Fn`/`V4Block` AST literals, `tools/vdec` banners, or committed Cert 1/2 `decide +kernel` shards inside `Proofs/`. After migrating a legacy file to `decompile.toml` → `Generated/`, shrink the allowlist with `tools/target/release/repo-lints --update-committed-v4-ir-allowlist`.
 - **Exposed `DecidableEq` rule (`v4-exposed-decidable-eq`)**: When adding public V4 AST types under `ProofLib/Core/V4/` or `ProofLib/Arm64/V4/`, place `deriving instance DecidableEq for ...` inside `@[expose] section` so `decide +kernel` reduces across Lean 4.35 `module` boundaries.
 - See [`ProofLib/Arm64/Testing/V4/AtomBridgeDirectEmitTests.lean`](../Testing/V4/AtomBridgeDirectEmitTests.lean) for a kernel-checked E2E test of single-file, sharded, L2, `NoTpidr`, and `With` certificates.
 
@@ -419,30 +415,18 @@ have hPrologueValid : (scanMultiSpPrologue prologueInsns).isValidArm64 = true :=
 
 ---
 
-## Recipe 7: Orthogonal Heap Budgets (`AllocModel`, `Mallocng` Adapters, & `origin_budget_solve`)
+## Recipe 7: Orthogonal Heap Budgets (`AllocModel` & `Mallocng` Adapters)
 
-Keep functional leaf proofs independent of concrete allocator internals (`vaSlots`, `VaGranularity`, `SlabPoolBounds`, and custom recycle pools) by parameterizing over `AllocModel` (`.oomAllowed`, `.monotonic B`, `.reclaiming B`) in [`ProofLib/Core/V4/Shallow/AllocModel.lean`](../../Core/V4/Shallow/AllocModel.lean) and [`Arm64AllocBridge.lean`](Arm64AllocBridge.lean) (compiled tests in [`AllocModelTests.lean`](../../Core/Testing/V4/AllocModelTests.lean) and [`Arm64AllocBridgeTests.lean`](../Testing/V4/Arm64AllocBridgeTests.lean)).
+Keep functional leaf proofs independent of concrete allocator internals (`vaSlots`, `VaGranularity`, `SlabPoolBounds`, and custom recycle pools) by parameterizing over `AllocModel` (`.oomAllowed`, `.monotonic B`, `.reclaiming B`) in [`ProofLib/Core/V4/Shallow/AllocModel.lean`](../../Core/V4/Shallow/AllocModel.lean) (compiled tests in [`AllocModelTests.lean`](../../Core/Testing/V4/AllocModelTests.lean)).
 
-### Step 1: Write Allocating Leaves Once Over `AllocModel` & `Arm64AllocBackend`
-1. Attach an `AllocDelta` (`ofAlloc`, `ofFree`, `ofRealloc`, `seq`) to a `WorldCallSummary` via `AllocCallSummary U RegWidth`, then project uniformly with `V4CallSpec.ofAllocCallSummaryAt ccId am userSpec alloc summary w σ`.
-2. Prove each leaf once as an `Arm64AllocLeafProof` polymorphic in `(am : AllocModel)` and `(alloc : Arm64AllocBackend onExit am)`. Instantiate immediately via `.instOomAllowed`, `.instMonotonic`, or `.instReclaiming` with zero re-proving.
-3. Discharge straight-line and loop `MemState.liveBytes` / `liveCount`, `AllocState` / `AllocDelta`, and `OriginsAllocSync` conservation goals in one call via **`origin_budget_solve`** (which extends `bound_solve` without unfolding `interp` or `wp*`).
-
-```lean
--- Discharge `realloc` (`free` + `alloc`) or loop byte conservation in 1 tactic call:
-example (st : MemState) (oid : OriginId) (oOld oNew : Origin) (newBs : Bytes)
-    (ho : st.origins[oid]? = some (some oOld))
-    (hOld : oOld.ext.len = 64) (hNew : oNew.ext.len = 128) (hB : st.liveBytes + 64 ≤ 512) :
-    let st' := ((st.free oid).alloc oNew newBs).1
-    st'.liveBytes ≤ 512 ∧ st'.liveCount = st.liveCount := by
-  dsimp only []
-  origin_budget_solve [hOld, hNew]
-```
+### Step 1: Write Allocating Leaves Once Over `AllocModel`
+1. Attach an `AllocDelta` (`ofAlloc`, `ofFree`, `ofRealloc`, `seq`) to a `WorldCallSummary` via `AllocCallSummary U RegWidth`, then weaken between `.monotonic B`, `.reclaiming B`, and `.oomAllowed` via `AllocCallSummary.pre_weaken` / `AllocDelta.allows_of_weaker`.
+2. Discharge `AllocState` / `AllocDelta` conservation goals directly via `simp only [AllocDelta.Allows, AllocDelta.seq, AllocDelta.ofAlloc, AllocDelta.ofFree]; omega` (or `bound_solve`).
 
 ### Step 2: Instantiate Whole Binaries With the Two Canonical `VerifiedLibraries.Mallocng` Adapters
 Never write per-campaign `*HybridPool` or `*RecyclePool` wrappers. Choose one of the two canonical adapters in `VerifiedLibraries.Mallocng`:
 
 | Whole-Binary Target | Canonical Adapter | What It Hides & Exposes |
 |---|---|---|
-| **Bounded RAM (`.bounded`, `oom := False`)** | `MallocngBudgetIface` (`VerifiedLibraries/Mallocng/Proofs/V4/BudgetIface.lean`) | Wraps `LiveSlabPool` behind a single scalar `liveBytes ≤ maxBytes ∧ liveAllocs ≤ maxAllocs` (`≤ 128 MiB`, `≤ 32` concurrent blocks, unlimited recycled calls); projects to `Arm64AllocBackend` via `toArm64AllocBackend_{reclaiming,monotonic}` and closes `ElfRunsTo` via `elfRunsTo_bounded_of_alloc`. |
+| **Bounded RAM (`.bounded`, `oom := False`)** | `MallocngBudgetIface` (`VerifiedLibraries/Mallocng/Proofs/V4/BudgetIface.lean`) | Wraps `LiveSlabPool` behind a single scalar `liveBytes ≤ maxBytes ∧ liveAllocs ≤ maxAllocs` (`≤ 128 MiB`, `≤ 32` concurrent blocks, unlimited recycled calls). |
 | **Functional-First (`.oomAllowed`, `oom := True`)** | `MallocngOomIface` (`VerifiedLibraries/Mallocng/Proofs/V4/OomIface.lean`) | Hides `SlabPool`, `vaSlots`, `VaGranularity`, and `physMemAvail` completely (via `mkMallocngOomIface` over `MallocngIface` or `MallocngOomIface.ofBudgetIface` for recycled cycles) and closes `ElfRunsTo ... (oom := fun _ _ => True)` via `MallocngOomIface.elfRunsTo_oomAllowed` with zero `MemOk` in `Spec/Top.lean`. |

@@ -24,18 +24,22 @@ public import LibsignalBinary.Proofs.Cli.MainExecParse1 -- proof-setup: allow-pu
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase
 
 /-!
-# `libsignal-cli` Whole-Process Loader, Transparent Stack-to-`argv`, & `Mallocng` Helpers (`Cli.MainExecStartup1`)
+# `libsignal-cli` Whole-Process Loader, `CpuProfile`, Transparent Stack-to-`argv`, & `Mallocng` Helpers (`Cli.MainExecStartup1`)
 
 Proves:
-1. `OutcomeMatchesProcess` injectivity, `CliRunsTo` determinism, and `cliRun` characterization,
-2. Zero-`FsValid` `cliProcessInputs` `loadState` non-vacuity (`cli_loadState_ok`) and
-   `VaGranularity`-polymorphic initial world unpacking (`cli_world_init_at`) over
-   `TransparentExecveStackLayout`,
+1. `cliDefaultCpuProfile`, `CliCpuFeatures`, `cpuProfileOwn` feature entailments (`CliCpuCryptoCtx`,
+   `cpuProfileOwn_cli_lseFlagGuard`), `OutcomeMatchesProcess` injectivity, `CliRunsTo` determinism,
+   `cliRun` characterization, and `CpuProfile`-universal `cliRunsTo_of_execAt_at` /
+   `cliRun_eq_none_of_runsTo_unmatched_at_cpu`,
+2. `ElfImage.loadState` CPU-profile transfer (`loadState_cpu_transfer`, `loadState_ok_iff_baseline`,
+   `loadState_carve_of_baseline`), zero-`FsValid` `cliProcessInputs` `loadState` non-vacuity
+   (`cli_loadState_ok`), and `VaGranularity`-polymorphic initial world unpacking (`cli_world_init_at`)
+   over `TransparentExecveStackLayout`,
 3. Zero-`ExecveInfoUnfold` `CliArgvCstrsOwn` extraction (`transparent_cliArgvCstrsOwn`) via
    `LibsignalBinary.Proofs.Runtime.StartupCli.Top`,
-4. `mkMallocngIfaceGib2_hasBlockVaLimit`, `cliMuslAllocDepsGib2` (`.gib2`), `CliStartupPlacement`,
-   and `.init_array` / `.fini_array` `.data.rel.ro` projection (`staticLoaded_to_muslStartCtx`) for
-   [LibsignalBinary](../../../README.md).
+4. `mkMallocngIfaceGib2_hasBlockVaLimit`, `cliMuslAllocDepsGib2` (`.gib2`), `D1.A` `SampleNttStuckAdequacyDetAt`,
+   `CliStartupPlacement`, and `.init_array` / `.fini_array` `.data.rel.ro` projection
+   (`staticLoaded_to_muslStartCtx`) for [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -45,10 +49,11 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainExecStartup1
 
 open Arm64 ProofLib
-open Arm64.Process (ElfImage ProcessInputs ProcessInit ProcessOutcome ProcessTerminatedOutcome
-  ProcessRunsTo ArgsValid FsValid MAX_ARG_STRLEN STACK_BASE_MIN
+open Arm64.Process (ElfImage MtState MtStep MtStepReachesTrace MtSteps MtStepU
+  ProcessInputs ProcessInit ProcessOutcome ProcessTerminatedOutcome
+  ProcessRunsTo Tid ArgsValid FsValid MAX_ARG_STRLEN STACK_BASE_MIN
   argBytes argLimit bytesOfString buildInitialStack initFsState entryInExecRegion)
-open AtomSep (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt
+open AtomSep (SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs ExecAt
   fullStateWorldAt fullStateWorldTreeAt fullStateWorldTreeAt_eq stateBaseWorldTreeAt_eq
   memPool StackBelow ptsTo ptsToU32 ptsToU64 ptsTo_append
   regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt vaSlotsAt_add
@@ -58,11 +63,17 @@ open AtomSep (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt
   pure_sepConj_elim_left sepExists_elim sepConj_emp
   sepConj_mono sepConj_mono_left sepConj_mono_right bupd_bind bupd_frame_l
   bupd_frame_r bupd_mono ghostNatMapAuth ghostNatMapFrag ghostNatMap_lookup protNoneRange
-  stopAllowed elf_loadState_adequacy_or_stop_fsTree_at pureMem_not_processRunsTo_of_steps_diverges)
+  stopAllowed cpuProfileOwn cpuProfileOwn_dup
+  cpuLse cpuCrc32 cpuRdm cpuAes cpuPmull cpuSha1 cpuSha256 cpuSha2 cpuSha512 cpuSha3
+  cpuLse_of_profile cpuCrc32_of_profile cpuRdm_of_profile cpuAes_of_profile cpuPmull_of_profile
+  cpuSha1_of_profile cpuSha256_of_profile cpuSha2_of_profile cpuSha512_of_profile cpuSha3_of_profile
+  elf_loadState_adequacy_fsTree_at_cpu
+  elf_loadState_adequacy_or_stop_fsTree_at_cpu
+  elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu pureMem_not_mt_processRunsTo_of_steps_diverges)
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom TargetRef CodeAtomLoaded RODataAtomLoaded
   relocSiteAt dataAtomRealizesSlice dataAtomRealizesBytes)
 open AtomSep.Process (initMachineRegs memPool_split_at_bound execveStackBaseNat execveArgvPtr
-  loadState_ok_of_valid loadState_state_props
+  loadState_ok_of_valid loadState_state_props loadState_cpu_eq
   loadState_vaSlots_and_sigAltStack_at loadState_sigActions loadState_sigMask_and_sigPending)
 open VerifiedLibraries.MuslRust (MuslAllocDepsCtx MuslAllocVmaDepsIfaceAt
   muslAllocVmaDepsIfaceAt muslAllocVmaDepsIfaceAt_ctx errno_locationAtom getauxvalAtom memsetAtom
@@ -73,7 +84,7 @@ open VerifiedLibraries.Mallocng (HasBlockVaLimit MallocngPlacement MallocngLoade
   mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred sepList mallocCtxSep metaAreaSep freeMetaNodeSep
   groupSepAt malloc_contextAtom malloc_lockAtom malloc_replacedAtom)
 open VerifiedLibraries.RustStd (s_00090Atom cb_aarch64_cpu_features_init_array_s8Atom
-  init_have_lse_atomicsAtom)
+  init_have_lse_atomicsAtom lseFlagGuard lseFlagGuard_of_cpuLse)
 open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess OutcomeOrExcusedAbort
   CliReachesSampleNttStuck cliAbortStderrBanners cliProcessInputs processInputs CliRunsTo cliRun fsView
   PrintableAsciiArg ArgvFitsInitialStack LoadablePath)
@@ -94,7 +105,177 @@ open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx SampleNttSt
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (printableAsciiArg_bytesOfString
   argvFitsInitialStack_count_and_len CliArgvCstrsOwn)
 
-/-! ## 1. `OutcomeMatchesProcess` Injectivity, `CliRunsTo` Uniqueness, & `cliRun` -/
+/-! ## 1. CLI `CpuProfile`, `OutcomeMatchesProcess` Injectivity, `CliRunsTo` Uniqueness, & `cliRun` -/
+
+/-- Default valid AArch64 CPU profile consistent with `libsignal-cli`'s pinned `AT_HWCAP`
+(`0x2319fb`, `AT_HWCAP2 = 0`). -/
+@[expose] def cliDefaultCpuProfile : Arm64.CpuProfile :=
+  { lse := true, crc32 := true, rdm := true, aes := true, pmull := true,
+    sha1 := true, sha256 := true, sha512 := true, sha3 := true }
+
+theorem cliDefaultCpuProfile_valid : cliDefaultCpuProfile.Valid := by
+  decide
+
+theorem cliDefaultCpuProfile_auxvConsistent (i : Inputs) :
+    cliDefaultCpuProfile.AuxvConsistent (cliProcessInputs i).init.auxv := by
+  change cliDefaultCpuProfile.AuxvConsistent { hwcap := 0x2319fb#64 }
+  decide
+
+/-- Architectural feature flags implied by `c.Valid ∧ c.AuxvConsistent (cliProcessInputs i).init.auxv`
+for `libsignal-cli`'s pinned auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`). -/
+@[expose] def CliCpuFeatures (c : Arm64.CpuProfile) : Prop :=
+  c.lse = true ∧ c.crc32 = true ∧ c.rdm = true ∧ c.aes = true ∧ c.pmullEnabled = true ∧
+  c.sha1 = true ∧ c.sha256 = true ∧ c.sha512Enabled = true ∧ c.sha3 = true ∧ c.sve = false
+
+private theorem bit64_getLsbD_eq (b : Bool) (n k : Nat) (hk : k < 64) :
+    (Arm64.CpuProfile.bit64 b n).getLsbD k = (b && decide (n = k)) := by
+  cases b
+  · simp [Arm64.CpuProfile.bit64]
+  · simp only [Arm64.CpuProfile.bit64, ↓reduceIte, Bool.true_and, BitVec.getLsbD_shiftLeft, hk,
+      decide_true, BitVec.getLsbD_one]
+    by_cases hnk : n = k
+    · subst hnk; simp
+    · by_cases hlt : k < n
+      · simp [hlt, hnk]
+      · have hne : k - n ≠ 0 := by omega
+        simp [hlt, hnk, hne]
+
+theorem cliCpuFeatures_of_auxv {i : Inputs} {c : Arm64.CpuProfile}
+    (hvalid : c.Valid) (hauxv : c.AuxvConsistent (cliProcessInputs i).init.auxv) :
+    CliCpuFeatures c := by
+  have _ := hvalid
+  have hhw : (0x2319fb#64 &&& Arm64.CpuProfile.hwcapMask) = c.hwcap := hauxv.1
+  have hbit : ∀ (k : Nat), k < 64 →
+      (c.hwcap).getLsbD k = (0x2319fb#64 &&& Arm64.CpuProfile.hwcapMask).getLsbD k := by
+    intro k _; rw [← hhw]
+  have hbit_eval : ∀ (k : Nat) (hk : k < 64),
+      (c.hwcap).getLsbD k =
+        (decide (0 = k) || decide (1 = k) || (c.aes && decide (3 = k)) ||
+         (c.pmullEnabled && decide (4 = k)) || (c.sha1 && decide (5 = k)) ||
+         (c.sha256 && decide (6 = k)) || (c.crc32 && decide (7 = k)) ||
+         (c.lse && decide (8 = k)) || (c.fp16 && decide (9 = k)) ||
+         (c.fp16 && decide (10 = k)) || (c.rdm && decide (12 = k)) ||
+         (c.lrcpc && decide (15 = k)) || (c.sha3 && decide (17 = k)) ||
+         (c.dotprod && decide (20 = k)) || (c.sha512Enabled && decide (21 = k)) ||
+         (c.sve && decide (22 = k)) || (c.dit && decide (24 = k)) ||
+         (c.lrcpc2Enabled && decide (26 = k))) := by
+    intro k hk
+    simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD_eq _ _ k hk, Bool.true_and]
+  have get_k : ∀ (k : Nat) (hk : k < 64) (v : Bool),
+      (0x2319fb#64 &&& Arm64.CpuProfile.hwcapMask).getLsbD k = v →
+      (c.hwcap).getLsbD k = v := fun k hk _ hv => (hbit k hk).trans hv
+  have h_lse : c.lse = true := by
+    have h := get_k 8 (by decide) true (by decide); rw [hbit_eval 8 (by decide)] at h; simpa using h
+  have h_crc32 : c.crc32 = true := by
+    have h := get_k 7 (by decide) true (by decide); rw [hbit_eval 7 (by decide)] at h; simpa using h
+  have h_rdm : c.rdm = true := by
+    have h := get_k 12 (by decide) true (by decide); rw [hbit_eval 12 (by decide)] at h; simpa using h
+  have h_aes : c.aes = true := by
+    have h := get_k 3 (by decide) true (by decide); rw [hbit_eval 3 (by decide)] at h; simpa using h
+  have h_pmull : c.pmullEnabled = true := by
+    have h := get_k 4 (by decide) true (by decide); rw [hbit_eval 4 (by decide)] at h; simpa using h
+  have h_sha1 : c.sha1 = true := by
+    have h := get_k 5 (by decide) true (by decide); rw [hbit_eval 5 (by decide)] at h; simpa using h
+  have h_sha256 : c.sha256 = true := by
+    have h := get_k 6 (by decide) true (by decide); rw [hbit_eval 6 (by decide)] at h; simpa using h
+  have h_sha512 : c.sha512Enabled = true := by
+    have h := get_k 21 (by decide) true (by decide); rw [hbit_eval 21 (by decide)] at h; simpa using h
+  have h_sha3 : c.sha3 = true := by
+    have h := get_k 17 (by decide) true (by decide); rw [hbit_eval 17 (by decide)] at h; simpa using h
+  have h_sve : c.sve = false := by
+    have h := get_k 22 (by decide) false (by decide); rw [hbit_eval 22 (by decide)] at h; simpa using h
+  exact ⟨h_lse, h_crc32, h_rdm, h_aes, h_pmull, h_sha1, h_sha256, h_sha512, h_sha3, h_sve⟩
+
+theorem cpuProfileOwn_cli_lse {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuLse :=
+  cpuLse_of_profile hf.1
+
+theorem cpuProfileOwn_cli_crc32 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuCrc32 :=
+  cpuCrc32_of_profile hf.2.1
+
+theorem cpuProfileOwn_cli_rdm {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuRdm :=
+  cpuRdm_of_profile hf.2.2.1
+
+theorem cpuProfileOwn_cli_aes {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuAes :=
+  cpuAes_of_profile hf.2.2.2.1
+
+theorem cpuProfileOwn_cli_pmull {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuPmull :=
+  cpuPmull_of_profile hf.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_sha1 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuSha1 :=
+  cpuSha1_of_profile hf.2.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_sha256 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuSha256 :=
+  cpuSha256_of_profile hf.2.2.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_sha2 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuSha2 :=
+  cpuSha2_of_profile hf.2.2.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_sha512 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuSha512 :=
+  cpuSha512_of_profile hf.2.2.2.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_sha3 {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ cpuSha3 :=
+  cpuSha3_of_profile hf.2.2.2.2.2.2.2.2.1
+
+theorem cpuProfileOwn_cli_lseFlagGuard {c : Arm64.CpuProfile} (hf : CliCpuFeatures c)
+    (lseFlag : BitVec 8) :
+    cpuProfileOwn c ⊢ lseFlagGuard lseFlag :=
+  Entails.trans (cpuProfileOwn_cli_lse hf) (lseFlagGuard_of_cpuLse lseFlag)
+
+/-- Persistent bundle of all `AtomSep` CPU feature tokens guaranteed by `CliCpuFeatures`. -/
+@[expose] def CliCpuCryptoCtx : SepProp :=
+  cpuLse ∗ cpuCrc32 ∗ cpuRdm ∗ cpuAes ∗ cpuPmull ∗ cpuSha1 ∗ cpuSha256 ∗ cpuSha512 ∗ cpuSha3
+
+instance instSepPersistentCliCpuCryptoCtx : SepPersistent CliCpuCryptoCtx := by
+  unfold CliCpuCryptoCtx; infer_instance
+
+theorem cpuProfileOwn_to_cliCpuCryptoCtx {c : Arm64.CpuProfile} (hf : CliCpuFeatures c) :
+    cpuProfileOwn c ⊢ CliCpuCryptoCtx := by
+  unfold CliCpuCryptoCtx
+  have hdup2 : ∀ (P : SepProp), cpuProfileOwn c ⊢ P →
+      cpuProfileOwn c ⊢ cpuProfileOwn c ∗ P := fun P hP =>
+    Entails.trans (Entails.of_eq (cpuProfileOwn_dup c)) (sepConj_mono (Entails.refl _) hP)
+  have h1 := Entails.trans (hdup2 _ (cpuProfileOwn_cli_lse hf))
+    (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_crc32 hf))
+      (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_rdm hf))
+        (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_aes hf))
+          (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_pmull hf))
+            (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_sha1 hf))
+              (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_sha256 hf))
+                (sepConj_mono_left _ (Entails.trans (hdup2 _ (cpuProfileOwn_cli_sha512 hf))
+                  (sepConj_mono_left _ (cpuProfileOwn_cli_sha3 hf))))))))))))))))
+  exact Entails.trans h1 (by sep_perm)
+
+theorem cli_loadState_cpu_features {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0) :
+    s0.cpu = cpu ∧ CliCpuFeatures s0.cpu := by
+  have hcpu : s0.cpu = cpu := loadState_cpu_eq hload
+  exact ⟨hcpu, hcpu ▸ cliCpuFeatures_of_auxv hvalid hauxv⟩
+
+theorem cli_loadState_cpuProfileOwn_ctx {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0) :
+    cpuProfileOwn s0.cpu ⊢ CliCpuCryptoCtx :=
+  cpuProfileOwn_to_cliCpuCryptoCtx (cli_loadState_cpu_features hvalid hauxv hload).2
+
+theorem cli_loadState_cpuProfileOwn_lseFlagGuard {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0) (lseFlag : BitVec 8) :
+    cpuProfileOwn s0.cpu ⊢ lseFlagGuard lseFlag :=
+  cpuProfileOwn_cli_lseFlagGuard (cli_loadState_cpu_features hvalid hauxv hload).2 lseFlag
 
 theorem outcomeMatchesProcess_inj {o o' : Outcome} {out : ProcessOutcome}
     (h1 : OutcomeMatchesProcess o out) (h2 : OutcomeMatchesProcess o' out) : o = o' := by
@@ -105,7 +286,7 @@ theorem outcomeMatchesProcess_inj {o o' : Outcome} {out : ProcessOutcome}
   · simp [OutcomeMatchesProcess] at h1 h2; rw [h2.1] at h1; cases h1.1
   · rfl
 
-private theorem processTerminatedOutcome_inj {sf : State} {out1 out2 : ProcessOutcome}
+private theorem processTerminatedOutcome_inj {sf : MtState} {out1 out2 : ProcessOutcome}
     (h1 : ProcessTerminatedOutcome sf out1) (h2 : ProcessTerminatedOutcome sf out2) :
     out1 = out2 := by
   rcases h1 with ⟨c1, hs1, rfl⟩ | ⟨g1, hs1, rfl⟩ <;> rcases h2 with ⟨c2, hs2, rfl⟩ | ⟨g2, hs2, rfl⟩
@@ -114,21 +295,25 @@ private theorem processTerminatedOutcome_inj {sf : State} {out1 out2 : ProcessOu
   · rw [hs1] at hs2; cases hs2
   · rw [hs1] at hs2; injection hs2 with h; subst h; rfl
 
+private theorem mtStep_procStatus_running_local {prog : Program} {ms ms' : MtState} {tid : Tid}
+    (h : MtStep prog ms tid ms') : ms.procStatus = .Running := by
+  cases h <;> simp [MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
+
 private theorem stepReachesTrace_exists_done {prog : Program}
-    {done : State → List Effect → Prop} {s : State} {tr : List Effect}
-    (h : StepReachesTrace prog done s tr) :
-    ∃ sf tr', Steps prog s sf ∧ done sf tr' := by
+    {done : MtState → List Effect → Prop} {s : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog done s tr) :
+    ∃ sf tr', MtSteps prog s sf ∧ done sf tr' := by
   induction h with
   | here hd => exact ⟨_, _, .refl _, hd⟩
   | step _ hprog _ ih =>
-    obtain ⟨s', hstep⟩ := hprog
-    obtain ⟨sf, tr', hsteps, hd⟩ := ih s' hstep
-    exact ⟨sf, tr', .step hstep hsteps, hd⟩
+    obtain ⟨tid, s', hstep⟩ := hprog
+    obtain ⟨sf, tr', hsteps, hd⟩ := ih tid s' hstep
+    exact ⟨sf, tr', .step ⟨tid, hstep⟩ hsteps, hd⟩
 
 private theorem stepReachesTrace_steps_done {prog : Program}
-    {done : State → List Effect → Prop} {s sf : State} {tr : List Effect}
-    (h : StepReachesTrace prog done s tr) (hsteps : Steps prog s sf)
-    (hnot : ∀ u tr', done u tr' → u.status ≠ .Running) (hsf : sf.status ≠ .Running) :
+    {done : MtState → List Effect → Prop} {s sf : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog done s tr) (hsteps : MtSteps prog s sf)
+    (hnot : ∀ u tr', done u tr' → u.procStatus ≠ .Running) (hsf : sf.procStatus ≠ .Running) :
     ∃ tr', done sf tr' := by
   induction hsteps generalizing tr with
   | refl =>
@@ -136,26 +321,29 @@ private theorem stepReachesTrace_steps_done {prog : Program}
     | here hd => exact ⟨_, hd⟩
     | step hrun _ _ => exact False.elim (hsf hrun)
   | step h1 _ ih =>
+    obtain ⟨tid, hs1⟩ := h1
     cases h with
-    | here hd => exact False.elim (hnot _ _ hd (by cases h1 <;> assumption))
-    | step _ _ hnext => exact ih (hnext _ h1) hsf
+    | here hd => exact False.elim (hnot _ _ hd (mtStep_procStatus_running_local hs1))
+    | step _ _ hnext => exact ih (hnext tid _ hs1) hsf
 
 private theorem stepReachesTrace_mono_local {prog : Program}
-    {done1 done2 : State → List Effect → Prop} {s : State} {tr : List Effect}
-    (h : StepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
-    StepReachesTrace prog done2 s tr := by
+    {done1 done2 : MtState → List Effect → Prop} {s : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
+    MtStepReachesTrace prog done2 s tr := by
   induction h with
   | here hd => exact .here (himp _ _ hd)
   | step hrun hprog _ ih => exact .step hrun hprog ih
 
-private theorem not_running_of_terminated_local {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (change sf.status = _ at hs; rw [hs]; intro h'; nomatch h')
+private theorem not_running_of_terminated_local {sf : MtState} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.procStatus ≠ .Running := by
+  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (change sf.procStatus = _ at hs; rw [hs]; intro h'; nomatch h')
 
 theorem cliRunsTo_unique {elf : ElfImage} {i : Inputs} {o o' : Outcome}
     (h1 : CliRunsTo elf i o) (h2 : CliRunsTo elf i o') : o' = o := by
-  rcases h1 with ⟨s1, hl1, hpr1⟩
-  rcases h2 with ⟨s2, hl2, hpr2⟩
+  rcases h1 cliDefaultCpuProfile cliDefaultCpuProfile_valid (cliDefaultCpuProfile_auxvConsistent i)
+    with ⟨s1, hl1, hpr1⟩
+  rcases h2 cliDefaultCpuProfile cliDefaultCpuProfile_valid (cliDefaultCpuProfile_auxvConsistent i)
+    with ⟨s2, hl2, hpr2⟩
   rw [hl1] at hl2; injection hl2 with hs_eq; subst hs_eq
   obtain ⟨sf, _, hsteps, hd1⟩ := stepReachesTrace_exists_done hpr1
   rcases hd1 with ⟨out1, htout1, hm1, _⟩ | ⟨_, hfalse⟩
@@ -176,6 +364,53 @@ theorem cliRun_eq_some_of_runsTo {elf : ElfImage} {i : Inputs} {o : Outcome}
   have hex : ∃ o', CliRunsTo elf i o' := ⟨o, h⟩
   simp only [cliRun, hex, ↓reduceDIte]
   exact congrArg some (cliRunsTo_unique h (Classical.choose_spec hex))
+
+/-- Whole-process `CliRunsTo elf i o` discharge via `elf_loadState_adequacy_fsTree_at_cpu`. -/
+theorem cliRunsTo_of_execAt_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {o : Outcome}
+    (hload_all : ∀ cpu : Arm64.CpuProfile, cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hexec : ∀ (cpu : Arm64.CpuProfile) (s0 : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+      (fullStateWorldTreeAt vg s0 ∗ cpuProfileOwn s0.cpu) ⊢
+        ExecAt (OutcomeMatchesProcess o) elf.entry) :
+    CliRunsTo elf i o := by
+  have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
+    change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤ USER_VA_LIMIT
+    decide
+  intro cpu hvalid hauxv
+  obtain ⟨s0, hload⟩ := hload_all cpu hvalid hauxv
+  exact ⟨s0, hload, elf_loadState_adequacy_fsTree_at_cpu vg htop rfl hload (hexec cpu s0 hvalid hauxv hload)⟩
+
+/-- If execution on some valid auxv-consistent `cpu` terminates in `P`, and no `P`-outcome matches
+any `Outcome`, then `cliRun elf i = none`. -/
+theorem cliRun_eq_none_of_runsTo_unmatched_at_cpu {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State} {P : ProcessOutcome → Prop}
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hruns : ProcessRunsTo Program.pureMem (MtState.ofSingle s0) P (fun _ => False))
+    (hunm : ∀ out, P out → ∀ o, ¬ OutcomeMatchesProcess o out) :
+    cliRun elf i = none := by
+  unfold cliRun
+  split_ifs with hex
+  · exfalso
+    rcases hex with ⟨o, hruns_all⟩
+    rcases hruns_all cpu hvalid hauxv with ⟨s0', hload', hpr⟩
+    rw [hload] at hload'; injection hload' with hs_eq; subst hs_eq
+    obtain ⟨sf, _, hsteps, hd1⟩ := stepReachesTrace_exists_done hruns
+    rcases hd1 with ⟨out1, htout1, hP1, _⟩ | ⟨_, hf⟩
+    · obtain ⟨_, hd2⟩ := stepReachesTrace_steps_done hpr hsteps
+        (fun _ _ hd => by
+          rcases hd with ⟨_, ht, _, _⟩ | ⟨_, hf⟩
+          · exact not_running_of_terminated_local ht
+          · exact False.elim hf)
+        (not_running_of_terminated_local htout1)
+      rcases hd2 with ⟨out2, htout2, hm2, _⟩ | ⟨_, hf⟩
+      · rw [← processTerminatedOutcome_inj htout1 htout2] at hm2
+        exact hunm out1 hP1 o hm2
+      · exact False.elim hf
+    · exact False.elim hf
+  · rfl
 
 theorem outcomeMatchesProcess_exited_of_u8 {code : Nat} {outBytes : List (BitVec 8)}
     {fs : FsState} (hcode : code < 256) :
@@ -228,7 +463,7 @@ private theorem cliProcessInit_valid :
   ⟨⟨by decide, rfl, ⟨rfl, rfl⟩, by decide, ⟨List.Pairwise.nil, (fun _ h => nomatch h)⟩,
       (fun _ h => nomatch h), by decide, (fun _ h => nomatch h), by decide⟩,
     ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide, by decide⟩,
-    ⟨rfl, rfl, rfl⟩⟩
+    ⟨rfl, rfl, rfl⟩, rfl⟩
 
 theorem cliInputs0_valid {i : Inputs}
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a)
@@ -281,9 +516,84 @@ private theorem except_ite_err_ok {ε α : Type} {P : Prop} [Decidable P]
   · cases h
   · rename_i hnp; exact ⟨hnp, h⟩
 
-private theorem loadState_cli_relate {elf : ElfImage} {i : Inputs} {s0 s0_0 : State}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hload0 : elf.loadState (cliInputs0 i) = .ok s0_0) :
+/-- `ElfImage.loadState` builds the exact same memory, registers, stack, and OS state across all
+CPU profiles, differing only in `.cpu` and `.sve`. -/
+theorem loadState_cpu_transfer {img : ElfImage} {inputs : ProcessInputs}
+    {cpu1 cpu2 : Arm64.CpuProfile} {s1 : State}
+    (hload : img.loadState inputs cpu1 = .ok s1) :
+    ∃ s2, img.loadState inputs cpu2 = .ok s2 ∧
+      s2 = { s1 with cpu := cpu2, sve := SveState.ofVlLen cpu2.sveVl.toVlLen } ∧
+      s2.mem = s1.mem ∧ s2.sp = s1.sp ∧ s2.pc = s1.pc ∧ s2.os = s1.os ∧ s2.cpu = cpu2 := by
+  unfold ElfImage.loadState at hload ⊢
+  dsimp only at hload ⊢
+  obtain ⟨hn1, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hn2, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hn3, hload⟩ := except_ite_err_ok hload
+  simp only [hn1, hn2, hn3]
+  cases hb : buildInitialStack img inputs with
+  | error _ => rw [hb] at hload; cases hload
+  | ok pair =>
+    rcases pair with ⟨sp, reg⟩
+    rw [hb] at hload
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hload ⊢
+    obtain ⟨hn4, hload⟩ := except_ite_err_ok hload
+    obtain ⟨hn5, hload⟩ := except_ite_err_ok hload
+    simp only [hn4, hn5]
+    injection hload with hs1; subst hs1
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem loadState_eq_with_cpu {img : ElfImage} {inputs : ProcessInputs}
+    {cpu1 cpu2 : Arm64.CpuProfile} {s1 s2 : State}
+    (h1 : img.loadState inputs cpu1 = .ok s1) (h2 : img.loadState inputs cpu2 = .ok s2) :
+    s2 = { s1 with cpu := cpu2, sve := SveState.ofVlLen cpu2.sveVl.toVlLen } := by
+  obtain ⟨s2', h2', heq, _⟩ := loadState_cpu_transfer (cpu2 := cpu2) h1
+  rw [h2] at h2'; injection h2' with hs; subst hs; exact heq
+
+theorem loadState_mem_eq_of_cpu {img : ElfImage} {inputs : ProcessInputs}
+    {cpu1 cpu2 : Arm64.CpuProfile} {s1 s2 : State}
+    (h1 : img.loadState inputs cpu1 = .ok s1) (h2 : img.loadState inputs cpu2 = .ok s2) :
+    s2.mem = s1.mem := by
+  rw [loadState_eq_with_cpu h1 h2]
+
+theorem loadState_sp_eq_of_cpu {img : ElfImage} {inputs : ProcessInputs}
+    {cpu1 cpu2 : Arm64.CpuProfile} {s1 s2 : State}
+    (h1 : img.loadState inputs cpu1 = .ok s1) (h2 : img.loadState inputs cpu2 = .ok s2) :
+    s2.sp = s1.sp := by
+  rw [loadState_eq_with_cpu h1 h2]
+
+theorem loadState_ok_iff_baseline {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 : State} :
+    img.loadState inputs cpu = .ok s0 ↔
+      ∃ sBase, img.loadState inputs .baseline = .ok sBase ∧
+        s0 = { sBase with cpu := cpu, sve := SveState.ofVlLen cpu.sveVl.toVlLen } := by
+  constructor
+  · intro hload
+    obtain ⟨sBase, hbase, _, _⟩ := loadState_cpu_transfer (cpu2 := .baseline) hload
+    exact ⟨sBase, hbase, loadState_eq_with_cpu hbase hload⟩
+  · rintro ⟨sBase, hbase, rfl⟩
+    obtain ⟨s2, hload2, heq, _⟩ := loadState_cpu_transfer (cpu2 := cpu) hbase
+    rwa [← heq]
+
+theorem loadState_ok_of_baseline {img : ElfImage} {inputs : ProcessInputs} {sBase : State}
+    (hload : img.loadState inputs .baseline = .ok sBase) (cpu : Arm64.CpuProfile) :
+    ∃ s0, img.loadState inputs cpu = .ok s0 := by
+  obtain ⟨s0, hload0, _⟩ := loadState_cpu_transfer (cpu2 := cpu) hload
+  exact ⟨s0, hload0⟩
+
+/-- Transfers a `.baseline`-stated initial-memory carving hypothesis `hcarve` to any `cpu : CpuProfile`. -/
+theorem loadState_carve_of_baseline {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : Arm64.CpuProfile} {s0 : State} {P : SepProp}
+    (hcarve : ∀ sBase : State, img.loadState inputs .baseline = .ok sBase →
+      memPool sBase.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢ P)
+    (hload : img.loadState inputs cpu = .ok s0) :
+    memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢ P := by
+  obtain ⟨sBase, hbase, hs0⟩ := loadState_ok_iff_baseline.mp hload
+  rw [hs0]; exact hcarve sBase hbase
+
+private theorem loadState_cli_relate {elf : ElfImage} {i : Inputs} {cpu : Arm64.CpuProfile}
+    {s0 s0_0 : State}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hload0 : elf.loadState (cliInputs0 i) cpu = .ok s0_0) :
     s0 = { s0_0 with os := { s0_0.os with fs := initFsState (cliProcessInputs i) } } ∧
     s0_0.fs = initFsState (cliInputs0 i) := by
   have hbld_eq : buildInitialStack elf (cliProcessInputs i) = buildInitialStack elf (cliInputs0 i) := rfl
@@ -309,9 +619,10 @@ private theorem loadState_cli_relate {elf : ElfImage} {i : Inputs} {s0 s0_0 : St
 theorem cli_loadState_ok {elf : ElfImage} {i : Inputs}
     (hwf : elf.WellFormed = true) (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
-    (hdirs : ∀ d ∈ i.dirs, LoadablePath d) (hfiles : ∀ f ∈ i.files, LoadableFile f) :
-    ∃ s0, elf.loadState (cliProcessInputs i) = .ok s0 := by
-  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk (cliInputs0_valid hascii hfit)
+    (hdirs : ∀ d ∈ i.dirs, LoadablePath d) (hfiles : ∀ f ∈ i.files, LoadableFile f)
+    (cpu : Arm64.CpuProfile := .baseline) :
+    ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0 := by
+  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk (cliInputs0_valid hascii hfit) cpu
   have hd_false : ((cliProcessInputs i).dirs.any fun d => hasLeadingSlash d || hasDotDot d) = false :=
     dirs_any_bad_false hdirs
   have hf_false : ((cliProcessInputs i).files.any fun (p, bs) =>
@@ -379,10 +690,10 @@ private theorem cliInputs0_stack_cap_ge_6287360 {i : Inputs} (hv0 : (cliInputs0 
       AtomSep.Process.execveInitialSpNat (cliInputs0 i) := hb.2.2.2.2.2.2.1
   omega
 
-theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {s0 : State}
+theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State}
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0) :
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0) :
     elf.WellFormed = true ∧ s0.sp = transparentInitialSp (cliInputs0 i) ∧
     s0.sp.toNat % 16 = 0 ∧ 6287360 ≤ s0.sp.toNat - execveStackBaseNat (cliInputs0 i) := by
   have hwf : elf.WellFormed = true := by
@@ -390,7 +701,7 @@ theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {s0 : State}
     obtain ⟨hnwf, _⟩ := except_ite_err_ok hload
     simpa using hnwf
   have hv0 := cliInputs0_valid hascii hfit
-  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0
+  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0 cpu
   obtain ⟨hs0_eq, _⟩ := loadState_cli_relate hload hload0
   have hsp0 := loadState_transparent_sp hv0 hbrk hload0
   dsimp only at hsp0
@@ -398,7 +709,8 @@ theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {s0 : State}
   have hcap := cliInputs0_stack_cap_ge_6287360 hv0
   rw [hs0_eq]; exact ⟨hwf, hsp0.2.1, hp0.2.2.2.2.1, by rw [hsp0.2.1]; exact hcap⟩
 
-theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0 : State}
+theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State}
     {LoadedCtx WritableInit : SepProp} {entry phdrVaddr : BitVec 64} {phnum : Nat}
     (hcarve : memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
       |==> (LoadedCtx ∗ WritableInit))
@@ -406,7 +718,7 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
     (hphent : elf.phent = 56) (hphnum : elf.phnum = phnum)
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0) :
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0) :
     fullStateWorldTreeAt vg s0 ⊢
       |==> (LoadedCtx ∗ WritableInit ∗ regsOwn (initMachineRegs s0.sp) ∗
             TransparentExecveStackLayout s0.sp (cliInputs0 i) phdrVaddr 56 phnum entry ∗
@@ -420,7 +732,7 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
             fsTreeOwn .full (initFsState (cliProcessInputs i)).tree) := by
   have hwf := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
   have hv0 := cliInputs0_valid hascii hfit
-  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0
+  obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0 cpu
   obtain ⟨hs0_eq, _⟩ := loadState_cli_relate hload hload0
   rcases loadState_state_props hv0 hbrk hload0 with
     ⟨_, _, _, _, _, _, _, hmregs0, _, htp0, hbrks0, hbrke0, hpm0, _, htr0⟩
@@ -604,15 +916,43 @@ theorem mkMallocngIfaceGib2_hasBlockVaLimit {onExit : ProcessOutcome → Prop} {
 @[expose] def cliMuslAllocDepsGib2 (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
     (hpl : CliAllPlacement pl) (he : pl.symAddr "__errno_location" = pl.atomAddr errno_locationAtom.id) :
     MuslAllocVmaDepsIfaceAt .gib2 onExit pl :=
-  muslAllocVmaDepsIfaceAt .gib2 onExit pl he hpl.sym_errno_alias hpl.sym_lock hpl.sym_unlock hpl.hrm.sym_memcpy
+  let d := muslAllocVmaDepsIfaceAt .gib2 onExit pl he hpl.sym_errno_alias hpl.sym_lock hpl.sym_unlock hpl.hrm.sym_memcpy
     hpl.sym_vw hpl.ndef_vw hpl.sym_ret hpl.sym_mmap hpl.sym_mprotect hpl.sym_munmap hpl.sym_mremap
     hpl.ven_mmap_ret hpl.ven_mmap_vw hpl.ven_mprotect_ret hpl.ven_munmap_vw hpl.ven_munmap_ret
     hpl.ven_mremap_ret hpl.ven_syscall_ret_errno
+  let w {entry : BitVec 64} {spec : AtomSep.AbiSpec} (h : AtomSep.AbiCallOk onExit entry d.Ctx spec) :
+      AtomSep.AbiCallOk onExit entry (MuslAllocDepsCtx pl ∗ CliCpuCryptoCtx) spec :=
+    AtomSep.AbiCallOk.mono_ctx
+      (Entails.trans (AtomSep.sepConj_elim_left _ _)
+        (Entails.of_eq (muslAllocVmaDepsIfaceAt_ctx .gib2 onExit pl).symm)) h
+  { Ctx := MuslAllocDepsCtx pl ∗ CliCpuCryptoCtx
+    isPers := by unfold MuslAllocDepsCtx; infer_instance
+    errno_location_ok := fun tp => w (d.errno_location_ok tp)
+    lock_ok := fun dq => w (d.lock_ok dq)
+    unlock_ok := fun dq => w (d.unlock_ok dq)
+    memcpy_uninit_ok := fun dq src => w (d.memcpy_uninit_ok dq src)
+    memcpy_ok := fun dq dst src => w (d.memcpy_ok dq dst src)
+    mmap_anon_rw_ok := w d.mmap_anon_rw_ok
+    mmap_anon_rw_zero_ok := w d.mmap_anon_rw_zero_ok
+    mmap_anon_protNone_ok := w d.mmap_anon_protNone_ok
+    mmap_anon_protNone_flex_ok := fun h ex => w (d.mmap_anon_protNone_flex_ok h ex)
+    mmap_fixed_protNone_ok := fun P ref => w (d.mmap_fixed_protNone_ok P ref)
+    mprotect_uninit_to_protNone_ok := fun dq => w (d.mprotect_uninit_to_protNone_ok dq)
+    mprotect_protNone_to_uninit_ok := fun dq => w (d.mprotect_protNone_to_uninit_ok dq)
+    munmap_ok := fun P ref => w (d.munmap_ok P ref)
+    mremap_maymove_ok := fun bs => w (d.mremap_maymove_ok bs)
+    mmap_anon_rw_vma_ok := w d.mmap_anon_rw_vma_ok
+    mmap_anon_rw_zero_vma_ok := w d.mmap_anon_rw_zero_vma_ok
+    munmap_vma_ok := fun P ref => w (d.munmap_vma_ok P ref)
+    mremap_maymove_vma_ok := fun bs => w (d.mremap_maymove_vma_ok bs)
+    mmap_anon_rw_zero_vma_large_ok := fun k => w (d.mmap_anon_rw_zero_vma_large_ok k)
+    munmap_vma_exact_ok := fun P ref => w (d.munmap_vma_exact_ok P ref)
+    mremap_maymove_vma_large_ok := fun bs k => w (d.mremap_maymove_vma_large_ok bs k) }
 
 @[simp] theorem cliMuslAllocDepsGib2_ctx (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
     (hpl : CliAllPlacement pl) (he : pl.symAddr "__errno_location" = pl.atomAddr errno_locationAtom.id) :
-    (cliMuslAllocDepsGib2 onExit hpl he).Ctx = MuslAllocDepsCtx pl :=
-  muslAllocVmaDepsIfaceAt_ctx .gib2 onExit pl
+    (cliMuslAllocDepsGib2 onExit hpl he).Ctx = (MuslAllocDepsCtx pl ∗ CliCpuCryptoCtx) :=
+  rfl
 
 @[expose] def cliMainSym : String := "main"
 
@@ -629,53 +969,96 @@ theorem mkMallocngIfaceGib2_hasBlockVaLimit {onExit : ProcessOutcome → Prop} {
 @[simp] theorem sampleNttStuckAdequacyAt_gib2 (elf : ElfImage) (pl : LinkPlacement) :
     SampleNttStuckAdequacyAt .gib2 elf pl = SampleNttStuckAdequacy elf pl := rfl
 
-/-- Deterministic-predicate variant of `SampleNttStuckAdequacyAt` sound under relational syscalls:
-when `P` identifies at most one `Outcome`, demonic `ProcessRunsTo` for `∃ o, P o ∧ OutcomeMatchesProcess o`
-lifts to `CliRunsTo elf i o₀` for the unique `o₀` satisfying `P`. -/
+/-- Deterministic-predicate variant of `SampleNttStuckAdequacyAt` sound under relational syscalls
+and universal `CpuProfile` quantification (`D1.A`): when `P` identifies at most one `Outcome`,
+demonic `ProcessRunsTo` for `∃ o, P o ∧ OutcomeMatchesProcess o` across every valid auxv-consistent
+CPU profile lifts to `CliRunsTo elf i o₀` for the unique `o₀` satisfying `P`, or otherwise reaches
+a diverging `SampleNTT` entry point under some valid auxv-consistent CPU profile. -/
 @[expose] def SampleNttStuckAdequacyDetAt (vg : VaGranularity)
     (elf : ElfImage) (pl : LinkPlacement) : Prop :=
-  ∀ (i : Inputs) (s0 : State) (P : Outcome → Prop),
+  ∀ (i : Inputs) (P : Outcome → Prop),
     (∀ o1 o2, P o1 → P o2 → o1 = o2) →
-    elf.loadState (cliProcessInputs i) = .ok s0 →
+    (∀ cpu : Arm64.CpuProfile, cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0) →
     CryptoSampleNttSymtab elf pl →
-    ((fullStateWorldTreeAt vg s0 ∗
-      SampleNttExcuseCtx (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
-      ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
+    (∀ (cpu : Arm64.CpuProfile) (s0 : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+      (fullStateWorldTreeAt vg s0 ∗ cpuProfileOwn s0.cpu ∗
+        SampleNttExcuseCtx (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
+        ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
     OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P
 
 abbrev SampleNttStuckAdequacyDet (elf : ElfImage) (pl : LinkPlacement) : Prop :=
   SampleNttStuckAdequacyDetAt .gib2 elf pl
 
-/-- Whole-process `SampleNttStuckAdequacyDetAt vg` discharge via `elf_loadState_adequacy_or_stop_fsTree_at`. -/
+/-- Whole-process `SampleNttStuckAdequacyDetAt vg` discharge via
+`elf_loadState_adequacy_or_stop_fsTree_at_cpu` and `elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu`. -/
 theorem sampleNttStuckAdequacyDetAt_holds (vg : VaGranularity)
     (elf : ElfImage) (pl : LinkPlacement) : SampleNttStuckAdequacyDetAt vg elf pl := by
-  intro i s0 P hdet hload hsym hexec
+  intro i P hdet hload_all hsym hexec
   have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤ USER_VA_LIMIT
     decide
-  have hexec' := Entails.trans
-    (sepConj_mono_right (fullStateWorldTreeAt vg s0) (stopAllowed_entails_sampleNttExcuseCtx _ pl))
-    hexec
-  rcases elf_loadState_adequacy_or_stop_fsTree_at vg htop rfl hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
-  · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done hruns
+  let onExit : ProcessOutcome → Prop := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+  have hexec_stop : ∀ {cpu : Arm64.CpuProfile} {s0 : State},
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+      (fullStateWorldTreeAt vg s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase.SampleNttDivergesAtPl pl)) ⊢
+        ExecAt onExit elf.entry := fun {cpu s0} hvalid hauxv hload =>
+    Entails.trans
+      (sepConj_mono_right (fullStateWorldTreeAt vg s0)
+        (sepConj_mono_right (cpuProfileOwn s0.cpu)
+          (stopAllowed_entails_sampleNttExcuseCtx onExit pl)))
+      (hexec cpu s0 hvalid hauxv hload)
+  by_cases hnot :
+      ∃ cpu : Arm64.CpuProfile, cpu.Valid ∧ cpu.AuxvConsistent (cliProcessInputs i).init.auxv ∧
+        ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+          ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False)
+  · rcases hnot with ⟨cpu, hvalid, hauxv, s0, hload, hno_run⟩
+    have hexec' := hexec_stop hvalid hauxv hload
+    rcases elf_loadState_adequacy_or_stop_fsTree_at_cpu vg htop rfl hload hexec' with
+      hruns | ⟨u, hsteps, hrun_u, hdiv⟩
+    · exact False.elim (hno_run hruns)
+    · rcases elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu vg htop rfl hload hexec' with
+        hruns_mt | ⟨u', mu', mon', hmt_steps, his', _, hdiv'⟩
+      · exact False.elim (hno_run hruns_mt)
+      · have hnone : cliRun elf i = none := by
+          unfold cliRun
+          split_ifs with hex
+          · exfalso
+            rcases hex with ⟨o, hruns_all⟩
+            rcases hruns_all cpu hvalid hauxv with ⟨s0', hload', hpr⟩
+            rw [hload] at hload'; injection hload' with hs_eq; subst hs_eq
+            exact pureMem_not_mt_processRunsTo_of_steps_diverges hmt_steps (hdiv'.2.2 mu' mon' his') hpr
+          · rfl
+        exact Or.inr ⟨hnone, cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun_u,
+          sampleNttStuckAtPl_to_elf hsym hdiv.2.1⟩
+  · have hall_runs : ∀ (cpu : Arm64.CpuProfile) (s0 : State),
+        cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+        elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+        ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False) := by
+      intro cpu s0 hvalid hauxv hload
+      exact Classical.byContradiction fun hn => hnot ⟨cpu, hvalid, hauxv, s0, hload, hn⟩
+    obtain ⟨sDef, hloadDef⟩ :=
+      hload_all cliDefaultCpuProfile cliDefaultCpuProfile_valid (cliDefaultCpuProfile_auxvConsistent i)
+    have hrunsDef :=
+      hall_runs cliDefaultCpuProfile sDef cliDefaultCpuProfile_valid
+        (cliDefaultCpuProfile_auxvConsistent i) hloadDef
+    obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done hrunsDef
     rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
-    · have hruns_o : CliRunsTo elf i o0 :=
-        ⟨s0, hload, stepReachesTrace_mono_local hruns fun _ _ hd => by
-          rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
-          · rw [hdet o' o0 hPo' hPo0] at hm'
-            exact Or.inl ⟨out', htout', hm', htr'⟩
-          · exact False.elim hf⟩
+    · have hruns_o : CliRunsTo elf i o0 := by
+        intro cpu hvalid hauxv
+        obtain ⟨s0, hload⟩ := hload_all cpu hvalid hauxv
+        have hruns := hall_runs cpu s0 hvalid hauxv hload
+        refine ⟨s0, hload, stepReachesTrace_mono_local hruns fun _ _ hd => ?_⟩
+        rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
+        · rw [hdet o' o0 hPo' hPo0] at hm'
+          exact Or.inl ⟨out', htout', hm', htr'⟩
+        · exact False.elim hf
       exact Or.inl ⟨o0, cliRun_eq_some_of_runsTo hruns_o, hPo0⟩
     · exact False.elim hfalse
-  · have hnone : cliRun elf i = none := by
-      unfold cliRun
-      split_ifs with hex
-      · exfalso
-        rcases hex with ⟨o, s0', hload', hpr⟩
-        rw [hload] at hload'; injection hload' with hs_eq; subst hs_eq
-        exact pureMem_not_processRunsTo_of_steps_diverges hsteps hdiv.2.2 hpr
-      · rfl
-    exact Or.inr ⟨hnone, s0, u, hload, hsteps, hrun_u, sampleNttStuckAtPl_to_elf hsym hdiv.2.1⟩
 
 /-- `.gib2` whole-process `SampleNttStuckAdequacyDet elf pl` discharge. -/
 theorem sampleNttStuckAdequacyDet_holds (elf : ElfImage) (pl : LinkPlacement) :

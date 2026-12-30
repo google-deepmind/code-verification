@@ -37,6 +37,7 @@ import LibsignalBinary.Proofs.Cli.MainExecParse3
 import LibsignalBinary.Proofs.Cli.MainExecParse4
 import LibsignalBinary.Proofs.Cli.MainExecParse7
 import LibsignalBinary.Proofs.Cli.MainExecMain2a
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal-cli` `Call::Keygen` V5 Parsing & Pre-`cli::run` Setup (`Cli.MainExecParseKeygen`)
@@ -129,6 +130,7 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_97Atom
 )
 open GeneratedLean.VDec.CliV5MainDecomp (cliMain_l2)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Pure Decimal `u32` Parsing & `CliCallOwn .keygen` Packing -/
 
@@ -430,7 +432,8 @@ structure KeygenMainCalls {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           | [p0, lenW] =>
             ⌜p0 = slicePtr ∧ lenW = BitVec.ofNat 64 bs.length ∧ sret = sretPtr ∧
               slicePtr ≠ 0#64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
-              sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+              sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+              bs.length < 2 ^ 63⌝ ∗
             ptsTo slicePtr .discarded bs ∗ ptsToUninit sretPtr 24
           | _ => ⌜False⌝)
         (fun _ _ => ptsTo slicePtr .discarded bs ∗ FromUtf8ResultOwn sretPtr slicePtr bs.length (utf8Validate bs)))
@@ -1075,7 +1078,16 @@ private theorem kg_u32_b25_to_b78 {onExit : ProcessOutcome → Prop} {P : MidPro
     have hplus32 : (b0.zeroExtend 32 == 0x2b#32) = false := by
       rw [beq_eq_false_iff_ne]; intro h; apply hb0_ne_plus; bv_omega
     have hminus32 : (BitVec.truncate 32 (b0.zeroExtend 64) == 0x2d#32) = false := by
-      rw [beq_eq_false_iff_ne]; intro h; bv_omega
+      rw [beq_eq_false_iff_ne]; intro h
+      have htn := congrArg BitVec.toNat h
+      have hb0 := b0.isLt
+      simp only [BitVec.truncate_eq_setWidth, BitVec.zeroExtend, BitVec.toNat_setWidth,
+        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32)] at htn
+      have hsub := hb0_digit
+      rw [BitVec.toNat_sub] at hsub
+      change (256 - 48 + b0.toNat) % 256 ≤ 9 at hsub
+      omega
     simp only [List.length_nil, Nat.zero_add]
     rw [show (BitVec.ofNat 64 1 != 1#64) = false by decide,
         ite_eq_right_iff.mpr (fun h => False.elim (Bool.false_ne_true h))]
@@ -1201,6 +1213,7 @@ private theorem kg_push_str_step {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (pairs : List (BitVec 64 × List (BitVec 8)))
     (pushed : Nat) (w0 w1 w2 : BitVec 64) (R : SepProp)
     (hp_ge : 1 ≤ pushed) (hp_lt : pushed < 3) (hlen3 : pairs.length = 3)
+    (hlen63 : (pairs[pushed]'(by omega)).2.length < 2 ^ 63)
     (hutf8 : utf8Validate (pairs[pushed]'(by omega)).2 = none)
     (hargv_bnd : argvPlus8.toNat + 24 ≤ 2 ^ 64)
     (hcb_bnd : cstrBufPtr.toNat + 48 ≤ 2 ^ 64)
@@ -1337,7 +1350,7 @@ private theorem kg_push_str_step {onExit : ProcessOutcome → Prop} {pl : LinkPl
     refine Entails.trans (sepConj_mono h440_un Entails.rfl) ?_
     refine Entails.trans (AtomSep.bupd_frame_r _ _) (bupd_mono ?_)
     exact Entails.trans (by sep_perm)
-      (sepConj_mono (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp_nz, by omega, hab440_nz, hab440_al, hab440_bnd⟩ Entails.rfl) Entails.rfl)
+      (sepConj_mono (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp_nz, by omega, hab440_nz, hab440_al, hab440_bnd, hlen63⟩ Entails.rfl) Entails.rfl)
   · unfold FromUtf8ResultOwn; simp only [hutf8]
     rw [show (ab 0 + 440#64) + 8#64 = ab 0 + 448#64 by bv_omega,
         show (ab 0 + 440#64) + 16#64 = ab 0 + 456#64 by bv_omega]
@@ -1404,7 +1417,11 @@ private theorem kg_push_str_step {onExit : ProcessOutcome → Prop} {pl : LinkPl
     · have hp1 : pushed = 1 := by omega
       subst hp1
       have hEndNe : (cstrBufPtr + 48#64 != cstrBufPtr + 32#64) = true := by
-        rw [bne_iff_ne]; intro h; bv_omega
+        rw [bne_iff_ne]; intro h
+        have h' := congrArg (fun x => x - cstrBufPtr) h
+        rw [BitVec.add_comm cstrBufPtr 48#64, BitVec.add_sub_cancel,
+            BitVec.add_comm cstrBufPtr 32#64, BitVec.add_sub_cancel] at h'
+        exact absurd h' (by decide)
       rw [show cstrBufPtr + BitVec.ofNat 64 (16 * 1) + 16#64 = cstrBufPtr + 32#64 by bv_omega,
           hEndNe, ite_eq_left_iff.mpr (fun h => False.elim (h rfl))]
       simp only [Nat.reduceAdd, Nat.reduceLT, ↓reduceDIte] at hCont
@@ -1505,6 +1522,12 @@ theorem main_parse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     rw [h1_bs]; exact (printableAsciiArg_bytesOfString (hascii addrStr (by simp))).2.2.2.2
   have hutf8_2 : utf8Validate (pairs[2]'(by omega)).2 = none := by
     rw [h2_bs]; exact (printableAsciiArg_bytesOfString (hascii countStr (by simp))).2.2.2.2
+  have hlen63_0 : (pairs[0]'(by omega)).2.length < 2 ^ 63 := by
+    rw [h0_bs]; have := hfit_props.2 "keygen" (by simp); omega
+  have hlen63_1 : (pairs[1]'(by omega)).2.length < 2 ^ 63 := by
+    rw [h1_bs]; have := hfit_props.2 addrStr (by simp); omega
+  have hlen63_2 : (pairs[2]'(by omega)).2.length < 2 ^ 63 := by
+    rw [h2_bs]; have := hfit_props.2 countStr (by simp); omega
   have hAlloc48Pa : mallocPhysCost 48 ≤ physAvail := by
     have := mallocPhysCost_le_io_step (req := 48) (by dsimp [FILE_CAP]; decide); omega
   have hAlloc48Sa : mallocSlotsCost 48 ≤ slotsAvail := by
@@ -1584,7 +1607,7 @@ theorem main_parse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   -- At `b8`: `from_utf8` on `pairs[0]`
   obtain ⟨p0, p1, p2, hp_eq⟩ := pairs_eq_of_len3 hlen3
   subst hp_eq
-  simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0_bs h1_bs h2_bs hutf8_0 hutf8_1 hutf8_2 ⊢
+  simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0_bs h1_bs h2_bs hutf8_0 hutf8_1 hutf8_2 hlen63_0 hlen63_1 hlen63_2 ⊢
   have hs0 := cliArgvCstrsOwn_slice_ptsTo (argvPtr := argv0Ptr + 8#64) (pairs := [p0, p1, p2]) (k := 0) (by simp) (by simpa using hargv_bnd)
   simp only [List.getElem_cons_zero] at hs0
   refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup _))) ?_
@@ -1605,7 +1628,7 @@ theorem main_parse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hCalls.call_fromUtf8 p0.1 (ab 0 + 440#64) p0.2)
     (xs := [p0.1, BitVec.ofNat 64 p0.2.length]) (sretPtr := ab 0 + 440#64) (F := _) rfl rfl
     (Entails.trans (by sep_perm)
-      (sepConj_mono (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp0_nz, by omega, hab440_nz, hab440_al, hBnd 440 24 (by decide) (by decide)⟩ Entails.rfl) Entails.rfl)) ?_
+      (sepConj_mono (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp0_nz, by omega, hab440_nz, hab440_al, hBnd 440 24 (by decide) (by decide), hlen63_0⟩ Entails.rfl) Entails.rfl)) ?_
   unfold FromUtf8ResultOwn; simp only [hutf8_0]
   rw [show (ab 0 + 440#64) + 8#64 = ab 0 + 448#64 by bv_omega,
       show (ab 0 + 440#64) + 16#64 = ab 0 + 456#64 by bv_omega]
@@ -1692,12 +1715,12 @@ theorem main_parse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine Entails.trans (by dsimp only [Rpush]; sep_perm)
     (kg_push_str_step hCalls (argv0Ptr + 8#64) cstrBufPtr strPtr [p0, p1, p2] 1
       0#64 p0.1 (BitVec.ofNat 64 p0.2.length) Rpush
-      (by decide) (by decide) rfl hutf8_1 hargv_bnd hcb_bnd hstr_bnd hab hab8 hcb_nz hcb_al ?_)
+      (by decide) (by decide) rfl hlen63_1 hutf8_1 hargv_bnd hcb_bnd hstr_bnd hab hab8 hcb_nz hcb_al ?_)
   simp only [Nat.reduceAdd, Nat.reduceLT, ↓reduceDIte]
   refine Entails.trans (by sep_perm)
     (kg_push_str_step hCalls (argv0Ptr + 8#64) cstrBufPtr strPtr [p0, p1, p2] 2
       0#64 p1.1 (BitVec.ofNat 64 p1.2.length) Rpush
-      (by decide) (by decide) rfl hutf8_2 hargv_bnd hcb_bnd hstr_bnd hab hab8 hcb_nz hcb_al ?_)
+      (by decide) (by decide) rfl hlen63_2 hutf8_2 hargv_bnd hcb_bnd hstr_bnd hab hab8 hcb_nz hcb_al ?_)
   simp only [Nat.reduceAdd, Nat.lt_irrefl, ↓reduceDIte]
   -- At `b39`: extract `p0`, `p1`, `p2` slices and step `b39 -> b20 -> b21 -> b22 -> b23 -> b24`
   have hs0' := cliArgvCstrsOwn_slice_ptsTo (argvPtr := argv0Ptr + 8#64) (pairs := [p0, p1, p2]) (k := 0) (by simp) (by simpa using hargv_bnd)
@@ -2253,13 +2276,13 @@ theorem main_postparse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       ptsToU64 (ab 0 + 1088#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id) ∗
       ptsToU64 (ab 0 + 1096#64) .full 6#64 ⊢ StoresOwn pl m.Block (ab 0 + 784#64) .full {} :=
     pack_empty_stores_at_310 pl m.Block (hBnd 784 320 (by decide) (by decide))
+  rw [← hc40, ← hc50, ← hc60, ← hc70, ← hc80, ← hc90] at hPackStores
   have hDec1 : ProofLib.V4.Val.decodeLE .w64 (List.take 8 (List.drop 0 (leBytes64 1#64))) =
       Val.int .w64 1#64 := by decide
   rw [hDec1, hProgSym 27]
-  dsimp only [ProofLib.V4.Val.encodeLE, speTagBaseWord]
-  refine Entails.trans (by sep_perm : _ ⊢
-    (⌜cCap ≤ FILE_CAP ∧ pa0 - IO_CALL_PHYS ≤ pa1 ∧ sa0 - IO_CALL_SLOTS ≤ sa1⌝ ∗
-     ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_97Atom.id) .discarded coinsPathBytes) ∗
+  dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.as64, ProofLib.V4.Val.as128, speTagBaseWord]
+  conv_lhs => rw [← hc90]
+  refine Entails.trans (by dsimp only [ptsToU64, speTagBaseWord]; sep_perm : _ ⊢
     (VecHeapOwn m.Block nameCap namePtr meName ∗
      ptsToU64 (ab 0 + 120#64) .full speTagBaseWord ∗
      ptsToU64 (ab 0 + 128#64) .full (BitVec.ofNat 64 nameCap) ∗
@@ -2273,26 +2296,25 @@ theorem main_postparse_keygen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
      ptsToU64 (ab 0 + 816#64) .full 0#64 ∗ ptsToU64 (ab 0 + 824#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 832#64) .full 8#64 ∗ ptsToU64 (ab 0 + 840#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 848#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) ∗
-     ptsTo (ab 0 + 856#64) .full (leBytes128 (word128OfBytesLE cst16_off40Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 856#64) .full cst16_off40Atom.bytes ∗
      ptsToU64 (ab 0 + 872#64) .full 8#64 ∗ ptsToU64 (ab 0 + 880#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 888#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) ∗
-     ptsTo (ab 0 + 896#64) .full (leBytes128 (word128OfBytesLE cst16_off50Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 896#64) .full cst16_off50Atom.bytes ∗
      ptsToU64 (ab 0 + 912#64) .full 8#64 ∗ ptsToU64 (ab 0 + 920#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 928#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) ∗
-     ptsTo (ab 0 + 936#64) .full (leBytes128 (word128OfBytesLE cst16_off60Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 936#64) .full cst16_off60Atom.bytes ∗
      ptsToU64 (ab 0 + 952#64) .full 8#64 ∗ ptsToU64 (ab 0 + 960#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 968#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) ∗
-     ptsTo (ab 0 + 976#64) .full (leBytes128 (word128OfBytesLE cst16_off70Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 976#64) .full cst16_off70Atom.bytes ∗
      ptsToU64 (ab 0 + 992#64) .full 8#64 ∗ ptsToU64 (ab 0 + 1000#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 1008#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) ∗
-     ptsTo (ab 0 + 1016#64) .full (leBytes128 (word128OfBytesLE cst16_off80Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 1016#64) .full cst16_off80Atom.bytes ∗
      ptsToU64 (ab 0 + 1032#64) .full 8#64 ∗ ptsToU64 (ab 0 + 1040#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 1048#64) .full (pl.atomAddr cst8Atom.id) ∗
-     ptsTo (ab 0 + 1056#64) .full (leBytes128 (word128OfBytesLE cst16_off90Atom.bytes 0)) ∗
+     ptsTo (ab 0 + 1056#64) .full cst16_off90Atom.bytes ∗
      ptsToU64 (ab 0 + 1072#64) .full 8#64 ∗ ptsToU64 (ab 0 + 1080#64) .full 0#64 ∗
      ptsToU64 (ab 0 + 1088#64) .full (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id) ∗
      ptsToU64 (ab 0 + 1096#64) .full 6#64) ∗ _) ?_
-  refine Entails.trans (sepConj_elim_right _ _) ?_
   refine Entails.trans (sepConj_mono hPackCall (sepConj_mono hPackStores Entails.rfl)) ?_
   change _ ⊢ kgAtCliRun onExit P ext ab tp Q cstrBufPtr (ext.symAddr 27)
   exact Entails.trans (by unfold Cst16Ro; sep_perm) (hCont pa1 sa1 cPtr (ext.symAddr 27) hpa1 hsa1)

@@ -345,7 +345,7 @@ fn emit_rejects_what_the_trim_cannot_represent() {
     });
     assert!(format!("{:#}", emit(&t).unwrap_err()).contains("section group"));
     let mut t = trim();
-    t.sections[0].sh_flags |= u64::from(elf::SHF_GROUP);
+    t.sections[0].sh_flags |= elf::SHF_GROUP.0;
     assert!(format!("{:#}", emit(&t).unwrap_err()).contains("SHF_GROUP"));
     let mut t = trim();
     let h = t
